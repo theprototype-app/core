@@ -1361,7 +1361,7 @@
 
 <!-- TOP of the middle pane: the transport and the view tools -->
 {#snippet tlBar()}
-	<div class="tl-bar">
+	<div class="tl-bar tp-noscrollbar">
 		<!-- a phone or a handheld opens with the side panes put away: the picker keeps switching one tap away -->
 		<div class="tl-seq-pick tl-phone-only" title="Sequence">
 			<ThemedSelect
@@ -2685,6 +2685,21 @@
 	:global(:root.phone-shell) .tl-seq-pick-btn {
 		min-height: 40px;
 	}
+	/* 77: the bar is ONE row that scrolls sideways (the cut's buttons made it four rows on a
+	   folded phone), and the inspector scrolls inside a cap, so the lanes always keep room */
+	:global(:root.phone-shell) .tl-bar {
+		flex-wrap: nowrap;
+		overflow-x: auto;
+	}
+	:global(:root.phone-shell) .tl-bar > :global(*) {
+		flex: 0 0 auto;
+	}
+	:global(:root.phone-shell) .tl-bar .flex-1 {
+		display: none;
+	}
+	:global(:root.phone-shell) .tl-grid {
+		min-height: 128px;
+	}
 	/* the name needs the room: Mute lives in the track menu there */
 	:global(:root.phone-shell) .tl-mute {
 		display: none;
@@ -2694,5 +2709,14 @@
 	}
 	:global(:root.phone-shell) .tl-item:not(.tl-event) {
 		padding: 0 18px;
+	}
+	/* 77: a finger anywhere (an unfolded phone, a tablet) gets the finger-sized grips too */
+	@media (pointer: coarse) {
+		.tl-grip {
+			width: 16px;
+		}
+		.tl-item:not(.tl-event) {
+			padding: 0 18px;
+		}
 	}
 </style>

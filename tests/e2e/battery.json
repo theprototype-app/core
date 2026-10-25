@@ -1276,6 +1276,7 @@
 		"tidy-layers": 65,
 		"timeline": 132,
 		"timeline-curves": 79,
+		"timeline-cut": 300,
 		"timeline-export": 120,
 		"timeline-panes": 53,
 		"timeline-phone": 25,

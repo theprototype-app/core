@@ -4144,6 +4144,17 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   re-applies the cap. Suites: unit `shadowLevel106`; e2e `shadow-sync-106`, `shadow-levels-106`,
   `shadow-identity-106` (release gate vs BASE_URL); S0 driver `shadow-frames-106.cjs` + page half
   `shadow-s0-106.page.js` (also evaluated on the HONOR over raw CDP).
+- **ROADMAP 75 — MUSIC (75-music)**: `midiInput.js` = Web MIDI input. NOTHING NEW ON THE WIRE: a key is the same
+  `noteDevice` call a click makes (local onNote + one stamped `devicenote`), so every peer hears it; the MIDI side
+  (inputs, target, permission) is LOCAL. `requestMIDIAccess` is NEVER called at boot: the Music toolbox's
+  `MidiInputSection.svelte` explains once (`#midi-explain`), then asks (sysex off); `resumeMidiIfGranted` (from
+  `startMusicToolbox`) reconnects silently only when `safeStorage.midiInput === '1'` AND `navigator.permissions` says
+  `granted`. Target = `midiTarget` (a picked uuid) else the LAST selected device with an `onNote` (sticky across a
+  deselect) else the only one. `spec.heldNotes` opts a device into `{gate: 0}` on key down + `{velocity: 0, off: true}`
+  on key up (music-voice's VR-trigger shape); without it a key plays the device's own length and NO off goes out (an
+  older device would read an off as a second note). An off goes to the device its note-on went to; CC 64 defers offs.
+  SDK: `api.audio.onMidi(fn)` (registers, journaled synchronously) + `api.audio.midi()`. Suites: vitest `midiInput`,
+  e2e `midi-input` (a faked MIDIAccess init script, two peers + N6 folded/unfolded).
 
 ## UI design system (redesign epic)
 

@@ -29,8 +29,9 @@ const MAX_BITRATE = 25_000_000;
 
 /** @typedef {{mode: 'turntable'|'flythrough'|'timeline', target: 'selection'|'scene', resolution: string, fps: number,
  *   duration: number, quality: 'low'|'medium'|'high', revolutions: number, direction: 'cw'|'ccw',
- *   frame: boolean, hideHelpers: boolean, format: string, sequence: string, transparent: boolean, sound: boolean}} RecordingPrefs
- * (102b-sound: `sound` = put the scene's own sound in an MP4 / WebM — music and sound effects, never voices or a mic) */
+ *   frame: boolean, hideHelpers: boolean, format: string, sequence: string, transparent: boolean, sound: boolean, captions: boolean}} RecordingPrefs
+ * (102b-sound: `sound` = put the scene's own sound in an MP4 / WebM — music and sound effects, never voices or a mic;
+ *  77 C1: `captions` = burn the on-screen captions and the sequence's subtitles into the frames) */
 
 /** @type {RecordingPrefs} */
 export const DEFAULT_RECORDING_PREFS = Object.freeze({
@@ -49,7 +50,9 @@ export const DEFAULT_RECORDING_PREFS = Object.freeze({
 	sequence: '',
 	transparent: false,
 	// 102b-sound
-	sound: true
+	sound: true,
+	// 77 C1
+	captions: true
 });
 
 /** Typed, clamped prefs from whatever was stored (unknown keys dropped). @param {any} raw @returns {RecordingPrefs} */
@@ -74,7 +77,9 @@ export function coerceRecordingPrefs(raw) {
 		format: EXPORT_FORMATS.includes(r.format) ? r.format : d.format,
 		sequence: typeof r.sequence === 'string' ? r.sequence.slice(0, 200) : d.sequence,
 		transparent: bool(r.transparent, d.transparent),
-		sound: bool(r.sound, d.sound)
+		sound: bool(r.sound, d.sound),
+		// 77 C1: burn the on-screen captions (subtitles + the caption bus) into the frames
+		captions: bool(r.captions, d.captions)
 	};
 }
 

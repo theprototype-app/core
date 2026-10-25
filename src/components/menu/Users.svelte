@@ -146,6 +146,7 @@
 	import { together3On } from '$lib/ai/together3.js';
 	import { runningRequest, samePeer } from '$lib/agentChatCore';
 	import { safeStorage } from '$lib/safeStorage';
+	import { consentingSpeakers } from '$lib/liveCaptions';
 	// 45 N4: a pinned / closed right sidebar moves the profile circle while its menu may be open
 	import { geometry as sidebarGeometry } from '$lib/sidebars';
 	import { hudGrid } from '$lib/hudGrid'; // 103 H15: the stack decision reads the grid's numbers
@@ -1158,6 +1159,8 @@
 						><Icon name={PRESENCE_ICON[presenceOf(user) || 'available']} size={16} aria-hidden="true" /><span class="sr-only">{PRESENCE_LABEL[presenceOf(user) || 'available']}</span></span
 					>
 				{/if}
+				<!-- 77 C3: this person lets the session caption their voice -->
+				{#if $consentingSpeakers.includes(user[0])}<span class="peer-cc" title={self ? 'Your voice is captioned for the session (Settings ▸ Accessibility ▸ Live captions)' : 'Allows live captions of their voice'} aria-label="Live captions on">CC</span>{/if}
 			</div>
 			<div class="peer-meta">
 				<!-- P2b: where this peer is. Absent means we have not been told — which is
@@ -1955,6 +1958,8 @@
 	.peers-inv-btn { flex: 0 0 auto; padding: 1px 6px; border-radius: 6px; font-size: var(--fs-badge); text-transform: none; letter-spacing: 0; color: var(--accent-text); }
 	.peers-inv-btn:hover { background: var(--surface-hover); }
 	.peers-inv-danger { color: var(--warn-text); }
+	/* 77 C3: the "captions on" marker — a small outlined CC, readable in both themes */
+	.peer-cc { flex: 0 0 auto; padding: 0 3px; border: 1px solid var(--border-strong); border-radius: 3px; font-size: var(--fs-badge); font-weight: 700; line-height: 1.3; color: var(--text-muted); }
 	.peer-meta { display: flex; align-items: center; gap: 6px; min-width: 0; margin-top: 2px; overflow: hidden; white-space: nowrap; font-size: var(--fs-badge); color: var(--text-muted); }
 	.peer-meta > * { flex: 0 0 auto; }
 	.peer-meta > .scene-chip { flex: 0 1 auto; }

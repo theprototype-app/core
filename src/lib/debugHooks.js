@@ -480,6 +480,11 @@ export const DEBUG_HOOKS = [
 	['traaPass', () => import('./post/traaPass.js')],
 	['xrLook', () => import('./xrLook.js')],
 	['xrLookCore', () => import('./xrLookCore.js')],
+	// 77 L1: the film look (lens, focus pull, matte, live look props, tap-to-focus)
+	['filmLook', () => import('./filmLook')],
+	['filmLookCore', () => import('./filmLookCore')],
+	['lookProps', () => import('./lookProps')],
+	['focusPick', () => import('./focusPick')],
 	['viewportOverrides', () => import('./viewportOverrides')],
 	['postprocessing', () => import('postprocessing')],
 	['shaderBackends', () => import('./shaderBackends')],

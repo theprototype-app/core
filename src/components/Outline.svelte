@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { createRenderTarget } from '$lib/render/renderTargets.js'; // 101 F3: the one factory
 	import { objectsGroup, selectedObjects, lockedObjects, viewMode, isLocked, editorMode } from '../stores/sceneStore.js';
+	import { drawProgramOverlay } from '$lib/programOverlay'; // 77: the cut's overlay
 	import { showToast } from '../stores/appStore.js';
 	import { get } from 'svelte/store';
 	import { chromiumMajor, postSupported, drawAsWantsAo } from '$lib/viewMode'; // 103 H11: Ambient occlusion only asks for the personal AO pass
@@ -581,13 +582,17 @@
 			const unview = applyPlayView(camera.current, renderer.xr.isPresenting);
 			const unshake = applyShake(camera.current, renderer.xr.isPresenting);
 			if (!renderer.xr.isPresenting && mainViewCovered()) noteMainSkipped();
-			else if (renderer.xr.isPresenting || nothingToCompose) renderer.render(scene, camera.current);
 			else {
-				// 106 S2b: the contact cost meter times this frame's GPU work (lazy; null until loaded)
-				const probe = contactFrameProbe.on;
-				probe?.begin(renderer);
-				composer.render(delta);
-				probe?.end(contactInStack);
+				if (renderer.xr.isPresenting || nothingToCompose) renderer.render(scene, camera.current);
+				else {
+					// 106 S2b: the contact cost meter times this frame's GPU work (lazy; null until loaded)
+					const probe = contactFrameProbe.on;
+					probe?.begin(renderer);
+					composer.render(delta);
+					probe?.end(contactInStack);
+				}
+				// 77: the cut's clips / titles / transitions, over the finished frame
+				if (!renderer.xr.isPresenting) drawProgramOverlay(renderer, scene, camera.current);
 			}
 			unshake?.();
 			unview?.();

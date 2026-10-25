@@ -10,7 +10,8 @@ import {
 	addItemFromBytes,
 	replaceItemBytes,
 	hashBytes,
-	patchRecord
+	patchRecord,
+	maxItemBytes
 } from './explorer';
 import { projectManifest, isSyntheticId, itemRowLive } from './projectManifest';
 import { idbGet, idbPut } from './idb';
@@ -37,6 +38,12 @@ import {
  * user-visible thing chunking unlocked.
  */
 export const MAX_SHARED_BYTES = 25 * 1024 * 1024;
+/** 77 K1: the per-kind cap (a video clip may be up to explorer's MAX_VIDEO_BYTES); an older
+ * receiver keeps refusing anything over 25 MB, which is right — it cannot play the clip
+ * @param {string|null|undefined} kind */
+export function maxSharedBytes(kind) {
+	return Math.max(MAX_SHARED_BYTES, maxItemBytes(kind));
+}
 
 // R22 round 9: `sharedFolderId` is GONE, along with the last thing in the app that could
 // create a `Shared` folder. Round 2 narrowed it to "only when the asset has nowhere else
@@ -99,12 +106,14 @@ function destinationFor(hash) {
  * them, whatever owner the row claims). `from` is absent when the caller is this device reading its own file
  * (a project or session import), and then nothing is stamped.
  * @param {string} hash @param {string} name @param {ArrayBuffer} buffer @param {string} [from]
+ * @param {string} [kind] 77: the sender's kind when its name cannot say it (a recorded .webm video)
  */
-async function landBytes(hash, name, buffer, from) {
+async function landBytes(hash, name, buffer, from, kind) {
 	const sender = from ? String(from) : '';
 	const senderName = sender ? ((/** @type {any[]} */ (get(userdata)) ?? []).find((e) => e?.[0] === sender)?.[1] ?? '') : '';
 	// the participant the bytes came from, never the owner a row claims (anyone can write that)
 	const stamp = () => (sender ? sharerStamp(sender, senderName) : null);
+	const kindOpt = kind ? { kind } : {};
 	/** @type {any} */
 	const doc = get(projectManifest);
 	const tombs = doc?.removed?.items ?? {};
@@ -113,7 +122,7 @@ async function landBytes(hash, name, buffer, from) {
 	);
 	if (!rows.length) {
 		const sharedBy = stamp();
-		await addItemFromBytes(buffer, name, destinationFor(hash), sharedBy ? { sharedBy } : {});
+		await addItemFromBytes(buffer, name, destinationFor(hash), sharedBy ? { sharedBy, ...kindOpt } : kindOpt);
 		return;
 	}
 	for (const row of rows) {
@@ -122,7 +131,7 @@ async function landBytes(hash, name, buffer, from) {
 		const sharedBy = stamp();
 		if (isSyntheticId(row.id)) {
 			// a pre-24 row: by hash, through the dedupe — the sweep marks whatever record holds it
-			await addItemFromBytes(buffer, row.name ?? name, folder, sharedBy ? { sharedBy } : {});
+			await addItemFromBytes(buffer, row.name ?? name, folder, sharedBy ? { sharedBy, ...kindOpt } : kindOpt);
 			continue;
 		}
 		const held = itemById(row.id);
@@ -135,6 +144,7 @@ async function landBytes(hash, name, buffer, from) {
 			continue;
 		}
 		await addItemFromBytes(buffer, row.name ?? name, folder, {
+			...kindOpt,
 			id: row.id,
 			share: 'peer',
 			owner: row.owner,
@@ -195,8 +205,8 @@ export async function sendAsset(hash) {
 	await markSharedForScene(hash);
 	const blob = await itemBlob(item.id);
 	if (!blob) return;
-	if (blob.size > MAX_SHARED_BYTES) {
-		showToast(item.name + ' is over the ' + Math.round(MAX_SHARED_BYTES / 1048576) + ' MB sharing limit — peers will not receive it');
+	if (blob.size > maxSharedBytes(item.kind)) {
+		showToast(item.name + ' is over the ' + Math.round(maxSharedBytes(item.kind) / 1048576) + ' MB sharing limit — peers will not receive it');
 		return;
 	}
 	const conns = Object.entries(peer.connections ?? {});
@@ -267,7 +277,7 @@ export async function applyAssetFile(data, from) {
 		});
 	activateTransfer(tx, buffer.byteLength);
 	// 56 C13: a session-volume pull hands the bytes to its opener and never lands them here
-	if (!deliverToVolume(data.hash, buffer)) await landBytes(data.hash, data.name ?? 'shared-asset', buffer, from);
+	if (!deliverToVolume(data.hash, buffer)) await landBytes(data.hash, data.name ?? 'shared-asset', buffer, from, data.kind === 'video' ? 'video' : undefined);
 	finishTransfer(tx);
 	settlePull(data.hash);
 }
@@ -297,7 +307,7 @@ export async function answerAssetRequest(peerId, data, opts = {}) {
 	// hold, so the asker had to discover it with a timer — and could not tell "nobody
 	// has this" from "the one peer who has it is slow". One tiny message removes the
 	// guess entirely.
-	if (!blob || blob.size > MAX_SHARED_BYTES) {
+	if (!blob || blob.size > maxSharedBytes(item?.kind)) {
 		conn.send({ type: 'assetmissing', hash: String(data?.hash ?? '') });
 		return;
 	}
@@ -558,7 +568,7 @@ const BUFFER_HIGH = 4 * 1024 * 1024;
  */
 const SEND_CONCURRENCY = 3;
 
-/** hash -> reassembly state @type {Map<string, {name: string, size: number, chunks: number,
+/** hash -> reassembly state @type {Map<string, {name: string, kind?: string, size: number, chunks: number,
  *  parts: (Uint8Array|null)[], have: number, bytes: number, tx: string, at: number, from?: string}>} */
 const incoming = new Map();
 
@@ -607,12 +617,14 @@ async function sendSliced(conn, item, blob, peerId, allow) {
 	try {
 		if (size <= SINGLE_SHOT_BYTES) {
 			activateTransfer(tx, size);
-			conn.send({ type: 'assetfile', hash: item.hash, name: item.name, buffer: await blob.arrayBuffer() });
+			conn.send({ type: 'assetfile', hash: item.hash, name: item.name, buffer: await blob.arrayBuffer(), ...(item.kind === 'video' ? { kind: 'video' } : {}) });
 			finishTransfer(tx);
 			return;
 		}
 		const chunks = Math.ceil(size / CHUNK_BYTES);
-		conn.send({ type: 'assetstart', hash: item.hash, name: item.name, size, chunks });
+		// 77: `kind` rides along (additive) so a video keeps its kind — a recorded .webm would
+		// otherwise land as audio by its extension — and may use the video size cap
+		conn.send({ type: 'assetstart', hash: item.hash, name: item.name, size, chunks, ...(item.kind === 'video' ? { kind: 'video' } : {}) });
 		activateTransfer(tx, size);
 		let sent = 0;
 		for (let seq = 0; seq < chunks; seq++) {
@@ -671,7 +683,9 @@ export function applyAssetStart(data, from) {
 	const pull = volumePulls.get(hash);
 	if (pull && from && from !== pull.peer) return; // this pull is from one peer
 	if (itemByHash(hash) && !pull) return; // already here; the sender is behind, not wrong
-	if (size > MAX_SHARED_BYTES) return;
+	// 77: a video may be bigger than the shared-file cap (its own cap, maxItemBytes)
+	const kind = data?.kind === 'video' ? 'video' : undefined;
+	if (size > maxSharedBytes(kind)) return;
 	if (pull && size > pull.max) return refuseVolumePull(hash);
 	if (!incoming.has(hash) && incoming.size >= MAX_INCOMING) return;
 	const name = String(data?.name ?? 'shared-asset');
@@ -688,6 +702,7 @@ export function applyAssetStart(data, from) {
 	const tx = pullsInFlight.get(hash)?.tx ?? beginTransfer({ hash, name, dir: 'in', size });
 	incoming.set(hash, {
 		name,
+		kind,
 		size,
 		chunks,
 		parts: new Array(chunks).fill(null),
@@ -753,7 +768,7 @@ export async function applyAssetChunk(data) {
 		next.delete(hash);
 		return next;
 	});
-	if (!deliverToVolume(hash, whole.buffer)) await landBytes(hash, state.name, whole.buffer, state.from);
+	if (!deliverToVolume(hash, whole.buffer)) await landBytes(hash, state.name, whole.buffer, state.from, state.kind);
 	finishTransfer(state.tx);
 	settlePull(hash);
 }

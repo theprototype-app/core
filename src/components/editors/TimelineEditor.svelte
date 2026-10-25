@@ -138,7 +138,9 @@
 		audio: 'volume-2',
 		event: 'zap',
 		prop: 'sliders-horizontal', // 68: a property track (keys of one value: a recorded take, FOV, focus…)
-		caption: 'captions'
+		caption: 'captions',
+		video: 'video',
+		title: 'type'
 	};
 	const KIND_COLOR: Record<string, string> = {
 		camera: 'var(--icon-object)',
@@ -146,7 +148,9 @@
 		audio: 'var(--icon-audio)',
 		event: 'var(--ink-warn)',
 		prop: 'var(--accent)',
-		caption: 'var(--icon-doc)'
+		caption: 'var(--icon-doc)',
+		video: 'var(--icon-image)',
+		title: 'var(--ink-good)'
 	};
 	/** 68-int: what a track head and lane say about a track kind this version does not know (a newer one) */
 	const NEWER_NOTE = 'Made with a newer version of the app: kept and shared, but this version cannot play or edit it';

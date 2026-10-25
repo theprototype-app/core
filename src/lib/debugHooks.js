@@ -548,6 +548,10 @@ export const DEBUG_HOOKS = [
 	// 68 V7: who is filming (presence) + the prop-playback ledger a presence pose sits in
 	['filmPresence', () => import('./film/filmPresence')],
 	['propPlayback', () => import('./propPlayback')],
+	// 77: the cut's import path and in-page test clips (cutState() rides sequencePlayer)
+	['cutImport', () => import('./cut/clipImport.js')],
+	['cutTestClips', () => import('./cut/testClips.js')],
+	['cutCore', () => import('./cutCore')],
 	['idb', () => import('./idb')],
 	['hudKinds', () => import('./hudKinds')],
 	['hudImages', () => import('./hudImages')],

@@ -44,6 +44,7 @@ import {
 	createJointsTool,
 	controlSimulationTool
 } from './flowTools.js';
+import { RIG_AI_TOOLS } from '$lib/rig/rigSchema.js';
 import { GEOMETRY_TOOL_NAMES, GEOMETRY_AI_TOOLS, GEOMETRY_PROMPT, geometryTool } from './geometryTools.js';
 import { LOOK_TOOL_NAMES, LOOK_AI_TOOLS, LOOK_PROMPT, lookTool } from './lookTools.js';
 
@@ -609,6 +610,8 @@ async function updateOne(spec) {
 const TOOL_NAMES = [
 	'list_scene',
 	'animate_parts', // 57 M12
+	'create_bones', // 96 B1 (prototype)
+	'measure_motion', // 96 P7 (prototype)
 	'create_objects',
 	'update_objects',
 	'delete_objects',
@@ -1026,6 +1029,14 @@ async function runAiTool(rawName, rawArgs, opts) {
 						' Do not call generate_mesh again for the same request.'
 				};
 			}
+
+			case 'create_bones':
+				// 96 B1 (prototype): bones + automatic weights, swapped in as a rigged GLB (rig/rigTool.js)
+				return await (await import('$lib/rig/rigTool.js')).createBonesTool(args);
+
+			case 'measure_motion':
+				// 96 P7 (prototype): grade a walk (foot slide per planted foot), read-only
+				return await (await import('$lib/rig/rigMeasure.js')).measureMotionTool(args);
 
 			case 'import_model':
 				// 56 C9: a self-contained GLB through the app's own import path (one undo, synced)
@@ -1552,7 +1563,7 @@ const PHYSICS_AI_TOOLS = [
  * Call this per turn (readiness can change). @param {ToolOpts} [opts] @returns {any[]} */
 export function getAiTools(opts) {
 	const physics = !!opts?.physics || physicsToolsEnabled();
-	const tools = [...AI_TOOLS, ...GEOMETRY_AI_TOOLS, ...LOOK_AI_TOOLS, ...ASSIST_AI_TOOLS, ...flowToolSchemas(physics), ...behaviourToolSchemas()];
+	const tools = [...AI_TOOLS, ...RIG_AI_TOOLS, ...GEOMETRY_AI_TOOLS, ...LOOK_AI_TOOLS, ...ASSIST_AI_TOOLS, ...flowToolSchemas(physics), ...behaviourToolSchemas()];
 	if (physics) tools.push(...PHYSICS_AI_TOOLS);
 	if (meshGenReady()) tools.push(MESH_TOOL);
 	return tools;

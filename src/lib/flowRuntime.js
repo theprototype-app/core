@@ -2758,6 +2758,69 @@ function objectView(object) {
 	return Object.freeze({ uuid: object.uuid, name: object.name ?? '', position: [p.x, p.y, p.z] });
 }
 
+const groundRay = new THREE.Raycaster();
+const DOWN = new THREE.Vector3(0, -1, 0);
+/** @param {any} at THREE.Vector3 @param {string} ignore @param {any} max */
+function groundUnder(at, ignore, max) {
+	groundRay.set(new THREE.Vector3(at.x, at.y + 2, at.z), DOWN);
+	groundRay.far = 2 + (Math.max(0, num(max)) || 20);
+	const hits = groundRay.intersectObjects(sceneObjects.children.filter((/** @type {any} */ c) => c.uuid !== ignore), true);
+	for (const hit of hits) {
+		if (!hit.object.visible || hit.object.userData?.helper || /** @type {any} */ (hit.object).isSkinnedMesh) continue;
+		const owner = sceneObjectOf(hit.object);
+		if (!owner) continue;
+		const n = hit.face ? hit.face.normal.clone().transformDirection(hit.object.matrixWorld) : new THREE.Vector3(0, 1, 0);
+		if (n.y < 0) n.negate();
+		return Object.freeze({ height: hit.point.y, point: [hit.point.x, hit.point.y, hit.point.z], normal: [n.x, n.y, n.z], uuid: owner.uuid, name: owner.name ?? '' });
+	}
+	return null;
+}
+
+/** uuid -> what motion() measured last @type {Map<string, any>} */
+const motionTrack = new Map();
+/** @param {string} uuid */
+function motionOf(uuid) {
+	const object = uuid && sceneObjects?.getObjectByProperty('uuid', uuid);
+	if (!object) return null;
+	const t = performance.now() / 1000;
+	object.updateWorldMatrix(true, false);
+	const p = new THREE.Vector3().setFromMatrixPosition(object.matrixWorld);
+	const fwd = new THREE.Vector3(0, 0, 1).transformDirection(object.matrixWorld);
+	const heading = Math.atan2(fwd.x, fwd.z);
+	let m = motionTrack.get(uuid);
+	if (!m) {
+		m = { t, p: p.clone(), heading, v: [0, 0, 0], speed: 0, turn: 0, distance: 0 };
+		if (motionTrack.size > 512) motionTrack.clear();
+		motionTrack.set(uuid, m);
+	} else if (t > m.t) {
+		const dt = Math.min(0.25, t - m.t);
+		const d = p.clone().sub(m.p);
+		const k = 1 - Math.exp(-dt / 0.12); // ~0.12 s smoothing: one frame's jitter is not a speed
+		const v = [d.x / dt, d.y / dt, d.z / dt];
+		m.v = m.v.map((/** @type {number} */ x, /** @type {number} */ i) => x + (v[i] - x) * k);
+		m.speed = Math.hypot(m.v[0], m.v[2]);
+		let dh = heading - m.heading;
+		dh = Math.atan2(Math.sin(dh), Math.cos(dh));
+		m.turn += (dh / dt - m.turn) * k;
+		m.distance += Math.hypot(d.x, d.z);
+		m.t = t;
+		m.p.copy(p);
+		m.heading = heading;
+	}
+	const g = groundUnder(p, uuid, 2);
+	const forwardSpeed = m.v[0] * Math.sin(heading) + m.v[2] * Math.cos(heading);
+	return Object.freeze({
+		velocity: [...m.v],
+		speed: m.speed,
+		forwardSpeed,
+		distance: m.distance,
+		heading,
+		turnRate: m.turn,
+		grounded: !!g && p.y - g.height < 0.15,
+		groundHeight: g ? g.height : null
+	});
+}
+
 /**
  * The api object a script gets. Built per call (cheap: four closures) so a value script
  * and an effect script of the same node cannot share a refusal by accident.
@@ -2790,6 +2853,18 @@ export function scriptApi(nodeId, code, kind) {
 				});
 			}
 			return null;
+		},
+		// 96 P3 (prototype): the ground under a point — a ray straight down from 2 m above it, past
+		// the script's own object (a foot must not stand on its own leg). {height, point, normal, uuid, name}
+		ground(/** @type {any} */ point, /** @type {any} */ ignore, max = 20) {
+			const at = vec3Of(point);
+			if (!sceneObjects || !at) return null;
+			return groundUnder(at, typeof ignore === 'string' ? ignore : '', max);
+		},
+		// 96 P4 (prototype): how the script's object is MOVING, measured from its world pose on this
+		// peer frame to frame (whatever moves it: a Follow Path, physics, a controller, the script)
+		motion(/** @type {any} */ uuid) {
+			return motionOf(typeof uuid === 'string' ? uuid : '');
 		},
 		keys() {
 			if (kind === 'value')

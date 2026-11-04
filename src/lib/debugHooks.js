@@ -265,6 +265,8 @@ export const DEBUG_HOOKS = [
 	['animationPreview', () => import('./animationPreview')],
 	['aiProviders', () => import('./ai/providers')],
 	['aiTools', () => import('./ai/tools')],
+	// 96 (prototype): per-script cost
+	['scriptRuntime', () => import('./scriptRuntime')],
 	['aiAssistant', () => import('./ai/assistant')],
 	['meshProviders', () => import('./ai/meshProviders')],
 	['toolStatus', () => import('./tools/toolStatus.js')],

@@ -106,6 +106,14 @@ const PAUSED_BADGE = 'paused: too slow';
 
 /** @type {Map<string, {code: string, slow: number, paused: boolean}>} */
 const budget = new Map();
+/** 96 (prototype): node id -> {n, sum, max} ms per call @type {Map<string, {n: number, sum: number, max: number}>} */
+const scriptCost = new Map();
+/** 96 (prototype): read and reset the per-script cost */
+export function scriptCostStats() {
+	const out = Object.fromEntries([...scriptCost].map(([id, c]) => [id, { calls: c.n, meanMs: Math.round((c.sum / Math.max(1, c.n)) * 1000) / 1000, maxMs: Math.round(c.max * 1000) / 1000 }]));
+	scriptCost.clear();
+	return out;
+}
 
 // toast each distinct error once per node (the badge stays until it runs clean)
 const toasted = new Map();
@@ -160,6 +168,12 @@ function timed(nodeId, code, entry, call) {
 	try {
 		const result = call(fn);
 		const ms = performance.now() - started;
+		// 96 (prototype): what each script costs per call, for the walk's phone-profile numbers
+		const c = scriptCost.get(nodeId) ?? { n: 0, sum: 0, max: 0 };
+		c.n++;
+		c.sum += ms;
+		c.max = Math.max(c.max, ms);
+		scriptCost.set(nodeId, c);
 		if (ms > SLOW_MS) {
 			b.slow++;
 			if (b.slow >= SLOW_FRAMES) {

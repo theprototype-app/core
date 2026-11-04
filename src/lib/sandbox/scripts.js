@@ -12,8 +12,10 @@
 // each through an allowlist with type checks. Calls stay synchronous, so a script still sees the
 // pose the animations before it in the chain produced, in the same frame.
 
+import * as THREE from 'three';
 import { newGuest } from './engine.js';
 import { GUEST_MATH } from './guestMath.js';
+import { GUEST_RIG } from './guestRig.js';
 
 /** userData keys a script may not write (prototype keys; everything else is the scene author's) */
 const BLOCKED_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
@@ -60,7 +62,67 @@ function userDataView(userData) {
 	return out;
 }
 
+// ---- 96 P1 (prototype): the bones of the object a script runs on -----------------------------
+/** root -> its rig (bones in traverse order, the static facts the guest caches by id) @type {WeakMap<any, any>} */
+const rigs = new WeakMap();
+let rigIds = 0;
+const _m = new THREE.Matrix4(), _p = new THREE.Vector3(), _q = new THREE.Quaternion(), _s = new THREE.Vector3();
+/** @param {any} m @returns {number[]} p3 q4 s(uniform) */
+function trsOf(m) {
+	m.decompose(_p, _q, _s);
+	return [_p.x, _p.y, _p.z, _q.x, _q.y, _q.z, _q.w, _s.x];
+}
+/** @param {any} root */
+function rigOf(root) {
+	const held = rigs.get(root);
+	if (held) return held;
+	/** @type {any[]} */
+	const bones = [];
+	root.traverse((/** @type {any} */ o) => o.isBone && bones.push(o));
+	if (!bones.length) return null; // not cached: a model's nodes can land a moment later
+	const index = new Map(bones.map((b, i) => [b, i]));
+	// the REST pose = the skin's bind pose (a bone's bind matrix relative to its parent's), else its pose now
+	/** @type {Map<any, any>} */
+	const bind = new Map();
+	root.traverse((/** @type {any} */ o) => {
+		if (o.isSkinnedMesh && o.skeleton) o.skeleton.bones.forEach((/** @type {any} */ b, /** @type {number} */ i) => bind.has(b) || bind.set(b, new THREE.Matrix4().copy(o.skeleton.boneInverses[i]).invert()));
+	});
+	root.updateMatrixWorld(true);
+	const inv = new THREE.Matrix4().copy(root.matrixWorld).invert();
+	/** @type {number[]} */
+	const rest = [];
+	const rig = {
+		id: ++rigIds,
+		bones,
+		n: bones.map((b) => String(b.name)),
+		par: bones.map((b) => (index.has(b.parent) ? /** @type {number} */ (index.get(b.parent)) : -1)),
+		base: bones.map((b) => (index.has(b.parent) ? null : trsOf(_m.multiplyMatrices(inv, b.parent.matrixWorld)))),
+		rest
+	};
+	for (const b of bones) {
+		const w = bind.get(b), pw = bind.get(b.parent);
+		if (w && pw) {
+			const t = trsOf(new THREE.Matrix4().copy(pw).invert().multiply(w));
+			rest.push(t[0], t[1], t[2], t[3], t[4], t[5], t[6]);
+		} else rest.push(b.position.x, b.position.y, b.position.z, b.quaternion.x, b.quaternion.y, b.quaternion.z, b.quaternion.w);
+	}
+	rigs.set(root, rig);
+	return rig;
+}
+
 const ops = {
+	/** @param {number} have the rig id the guest already holds (-1 = none) */
+	bones: (have) => {
+		const rig = current ? rigOf(current) : null;
+		if (!rig) return null;
+		/** @type {number[]} */
+		const loc = [];
+		for (const b of rig.bones) loc.push(b.position.x, b.position.y, b.position.z, b.quaternion.x, b.quaternion.y, b.quaternion.z, b.quaternion.w);
+		const parent = current.parent;
+		const pw = parent ? (parent.updateWorldMatrix(true, false), trsOf(parent.matrixWorld)) : [0, 0, 0, 0, 0, 0, 1, 1];
+		if (have === rig.id) return { id: rig.id, loc, pw };
+		return { id: rig.id, n: rig.n, par: rig.par, base: rig.base, rest: rig.rest, loc, pw };
+	},
 	ud: () => (current ? userDataView(current.userData) : null),
 	mat: () => (current ? materialView(current.material) : null),
 	/** @param {string} name @param {any[]} args */
@@ -82,7 +144,7 @@ function scriptGuest() {
 		syncElapsed(guest);
 		return guest;
 	}
-	guest = newGuest(ops, [GUEST_MATH, SCRIPT_PRELUDE]);
+	guest = newGuest(ops, [GUEST_MATH, GUEST_RIG, SCRIPT_PRELUDE]);
 	sent.clear();
 	elapsedSent = NaN;
 	if (guest) syncElapsed(guest);
@@ -194,6 +256,16 @@ export function applyObjectPatch(object, p) {
 	}
 	if (Array.isArray(p.udDel) && object.userData) {
 		for (const key of p.udDel) if (typeof key === 'string' && !BLOCKED_KEYS.has(key)) delete object.userData[key];
+	}
+	// 96 P1: bone poses, only for THIS object's own bones (index into its rig), finite numbers only
+	if (Array.isArray(p.bn)) {
+		const rig = rigs.get(object);
+		for (const row of p.bn) {
+			const b = Array.isArray(row) && row.length === 8 ? rig?.bones[row[0]] : null;
+			if (!b || !row.every(finite)) continue;
+			b.position.set(row[1], row[2], row[3]);
+			b.quaternion.set(row[4], row[5], row[6], row[7]).normalize();
+		}
 	}
 	const m = p.m;
 	const material = object.material;
@@ -315,7 +387,13 @@ const SCRIPT_PRELUDE = String.raw`
 		object: (ref) => B.call('api', 'object', [ref && typeof ref === 'object' ? { uuid: ref.uuid } : ref]),
 		raycast: (from, dir, max) => B.call('api', 'raycast', max === undefined ? [from, dir] : [from, dir, max]),
 		keys: () => B.call('api', 'keys', []),
-		spawn: (command) => B.call('api', 'spawn', [command])
+		spawn: (command) => B.call('api', 'spawn', [command]),
+		// 96 P1-P4 (prototype)
+		bone: (name) => __rig.bone(name),
+		bones: () => __rig.names(),
+		ik: (spec) => __rig.ik(spec),
+		ground: (point, max) => B.call('api', 'ground', max === undefined ? [point, __rig.uuid()] : [point, __rig.uuid(), max]),
+		motion: () => B.call('api', 'motion', [__rig.uuid()])
 	});
 
 	const fns = new Map();
@@ -517,6 +595,7 @@ const SCRIPT_PRELUDE = String.raw`
 				object.visible = n[14] === '1';
 			} else n = nums.split(',');
 			const time = +n[n.length - 1];
+			__rig.begin(uuid, object);
 			const base = cached(baseCache, key + '\u0000' + uuid, baseJ);
 			const shared = cached(dataCache, key, dataJ);
 			// a fresh top level per call, as resolveInputs built one per frame
@@ -526,7 +605,9 @@ const SCRIPT_PRELUDE = String.raw`
 				: fn(object, base, data, time, data);
 			const t = object ? transformPatch(object) : '';
 			const extra = object ? extraPatch(object, {}) : {};
-			if (result === undefined && !extra.ud && !extra.udDel && !extra.m) return t;
+			const bn = __rig.patch();
+			if (bn) extra.bn = bn;
+			if (result === undefined && !extra.ud && !extra.udDel && !extra.m && !extra.bn) return t;
 			return JSON.stringify({ v: { t, p: extra, r: result } });
 		}
 	});

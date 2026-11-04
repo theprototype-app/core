@@ -121,6 +121,8 @@ export const SCREENSHOT_DEFAULT_SIZE = 768;
  * @property {number} [margin] room around the subject: 1 touches the frame, default 1.15
  * @property {number} [size] longest side in px (default 768, max 2048)
  * @property {boolean} [grid] draw the grid (default false)
+ * @property {boolean} [bones] 96 P7 (prototype): draw the skeletons of rigged objects on top
+ * @property {string} [weights] 96 P7 (prototype): show this bone's skin weights as a heat map (blue 0, red 1)
  */
 
 /**

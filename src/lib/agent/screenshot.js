@@ -23,6 +23,8 @@ import { isEditorHelper } from '$lib/water/waterRuntime.js';
 import { planShot, viewPose, boundsOf, linearFrameToSrgb } from './screenshotCore.js';
 // 55 A7 (union): every peer draws the "AI" camera marker where this shot looked (agentLog is store-only)
 import { noteAgentView } from '$lib/agentLog';
+// 96 P7 (prototype): bones + weights drawn for one shot
+import { rigOverlay } from '$lib/rig/rigOverlay.js';
 
 /** supersampling factor (the target is not multisampled: an MSAA target reads back as zeros) */
 const SUPERSAMPLE = 2;
@@ -172,7 +174,17 @@ export async function takeScreenshot(opts = {}) {
 		type: float ? THREE.FloatType : THREE.UnsignedByteType,
 		depthBuffer: true
 	});
-	const restore = hideHelpers(scene, renderer, !!opts.grid);
+	const hide = hideHelpers(scene, renderer, !!opts.grid);
+	/** @type {any} */
+	const o = opts;
+	const unRig =
+		o.bones || o.weights
+			? rigOverlay(subject.uuids ? subject.uuids.map((u) => group?.getObjectByProperty?.('uuid', u)).filter(Boolean) : [...(group?.children ?? [])], { bones: !!o.bones, weights: o.weights })
+			: null;
+	const restore = () => {
+		unRig?.();
+		hide();
+	};
 	const previous = renderer.getRenderTarget();
 	const autoClear = renderer.autoClear;
 	/** @type {Float32Array|Uint8Array} */

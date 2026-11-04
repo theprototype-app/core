@@ -2857,6 +2857,11 @@ export function scriptApi(nodeId, code, kind) {
 		// 96 P3 (prototype): the ground under a point — a ray straight down from 2 m above it, past
 		// the script's own object (a foot must not stand on its own leg). {height, point, normal, uuid, name}
 		ground(/** @type {any} */ point, /** @type {any} */ ignore, max = 20) {
+			if (Array.isArray(point) && Array.isArray(point[0]))
+				return point.slice(0, 64).map((/** @type {any} */ p) => {
+					const v = vec3Of(p);
+					return v && sceneObjects ? groundUnder(v, typeof ignore === 'string' ? ignore : '', max) : null;
+				});
 			const at = vec3Of(point);
 			if (!sceneObjects || !at) return null;
 			return groundUnder(at, typeof ignore === 'string' ? ignore : '', max);

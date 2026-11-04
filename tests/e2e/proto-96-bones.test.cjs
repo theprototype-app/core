@@ -258,6 +258,57 @@ for (let i = 1; i <= 4; i++) { const b = api.bone('tail' + i); b.reset(); b.rota
 const head = api.bone('head'); head.reset(); head.rotateX(Math.sin(phase * Math.PI * 4) * 0.05);
 `;
 
+// ITERATION 3, after the script budget paused iteration 2 on a slow CPU: the same walk, but every
+// ground height of the frame in ONE api.ground([...]) call (12 crossings into the host -> 1).
+const WALK3 = String.raw`
+const m = api.motion();
+if (!m) return;
+const STRIDE = 0.30, DUTY = 0.62, LIFT = 0.06, ANKLE = 0.03;
+const fwd = [Math.sin(m.heading), Math.cos(m.heading)];
+const phase = m.distance / STRIDE;
+const feet = object.__feet || (object.__feet = {});
+const legs = [
+  { k: 'HL', off: 0.00, z: -0.22, x: 0.08, pole: 1 },
+  { k: 'FL', off: 0.25, z: 0.20, x: 0.08, pole: -1 },
+  { k: 'HR', off: 0.50, z: -0.22, x: -0.08, pole: 1 },
+  { k: 'FR', off: 0.75, z: 0.20, x: -0.08, pole: -1 }
+];
+const at = (lx, lz) => [object.position.x + fwd[0] * lz + fwd[1] * lx, object.position.y + 1, object.position.z + fwd[1] * lz - fwd[0] * lx];
+// every point this frame needs the ground under: 4 for the body, then each leg's landing and planting spot
+const pts = [at(0.08, 0.2), at(-0.08, 0.2), at(0.08, -0.22), at(-0.08, -0.22)];
+for (const L of legs) {
+  L.u = (((phase + L.off) % 1) + 1) % 1;
+  pts.push(at(L.x, L.z + 0.5 * STRIDE * DUTY), at(L.x, L.z + (0.5 - Math.min(L.u, DUTY) / DUTY) * STRIDE * DUTY));
+}
+const gr = api.ground(pts, 3).map((r) => (r ? r.height : 0));
+const hF = (gr[0] + gr[1]) / 2, hH = (gr[2] + gr[3]) / 2;
+const lift0 = (hF + hH) / 2 + 0.01 * Math.sin(phase * Math.PI * 4) - object.position.y;
+object.position.y += lift0;
+object.rotateX(-Math.atan2(hF - hH, 0.42));
+legs.forEach((L, n) => {
+  const land = pts[4 + n * 2], plant = pts[5 + n * 2];
+  const landing = [land[0], gr[4 + n * 2] + ANKLE, land[2]];
+  const f = feet[L.k] || (feet[L.k] = { planted: null, from: null });
+  let target;
+  if (L.u < DUTY) {
+    if (!f.planted) f.planted = f.from ? landing : [plant[0], gr[5 + n * 2] + ANKLE, plant[2]];
+    f.from = null;
+    target = f.planted;
+  } else {
+    if (!f.from) f.from = f.planted || landing;
+    f.planted = null;
+    const w = (L.u - DUTY) / (1 - DUTY), e = w * w * (3 - 2 * w);
+    target = [f.from[0] + (landing[0] - f.from[0]) * e, f.from[1] + (landing[1] - f.from[1]) * e + Math.sqrt(Math.sin(w * Math.PI)) * LIFT, f.from[2] + (landing[2] - f.from[2]) * e];
+  }
+  const hip = api.bone('leg' + L.k + '1').worldPosition();
+  api.ik({ chain: ['leg' + L.k + '1', 'leg' + L.k + '2', 'leg' + L.k + '3'], target,
+           pole: [hip.x + fwd[0] * 0.3 * L.pole, hip.y - 0.1, hip.z + fwd[1] * 0.3 * L.pole] });
+  api.bone('leg' + L.k + '3').reset();
+});
+for (let i = 1; i <= 4; i++) { const b = api.bone('tail' + i); b.reset(); b.rotateY(Math.sin(phase * Math.PI * 2 - i * 0.6) * 0.18); b.rotateX(0.08); }
+const head = api.bone('head'); head.reset(); head.rotateX(Math.sin(phase * Math.PI * 4) * 0.05);
+`;
+
 const tool = (page, name, args) => page.evaluate(([n, a]) => window.__stores.aiTools.executeAiTool(n, a), [name, args]);
 async function shot(page, file, opts) {
 	const url = await page.evaluate(async (o) => (await import('/src/lib/agent/screenshot.js')).takeScreenshot({ quiet: true, ...o }), opts);
@@ -471,11 +522,20 @@ h.run(async () => {
 		const graded2 = await tool(page, 'measure_motion', { object: foxUuid, bones: feet, seconds: 8, contact: 0.045 });
 		facts.graded2 = graded2;
 		console.log('measure_motion 2', JSON.stringify(graded2));
+		facts.errorsAfter2 = await page.evaluate(() => { let e; window.__stores.scriptErrors.subscribe((x) => (e = x))(); return e; });
+		console.log('script errors after iteration 2', JSON.stringify(facts.errorsAfter2));
 		h.check(!graded2.error && graded2.slidePerMetre < graded.slidePerMetre, '5 iteration 2 slides less: ' + graded2.slidePerMetre + ' m/m (was ' + graded.slidePerMetre + ')');
 		for (let i = 0; i < 12; i++) {
 			await shot(page, '5-walk2-' + String(i).padStart(2, '0') + '.png', { uuid: foxUuid, view: 'focus', from: 'left', size: 480, margin: 1.7 });
 			await page.waitForTimeout(90);
 		}
+		await tool(page, 'update_flow_nodes', { graph: foxUuid, updates: [{ id: walkId, data: { code: WALK3 } }] });
+		await page.waitForTimeout(1500);
+		const graded3 = await tool(page, 'measure_motion', { object: foxUuid, bones: feet, seconds: 8, contact: 0.045 });
+		facts.graded3 = graded3;
+		facts.errorsAfter3 = await page.evaluate(() => { let e; window.__stores.scriptErrors.subscribe((x) => (e = x))(); return e; });
+		console.log('measure_motion 3', JSON.stringify(graded3), 'errors', JSON.stringify(facts.errorsAfter3));
+		h.check(!graded3.error && graded3.slidePerMetre < 0.05 && !Object.keys(facts.errorsAfter3 ?? {}).length, '5 iteration 3 (one ground call) keeps the grade: ' + graded3.slidePerMetre + ' m/m, fps ' + graded3.fps);
 		const withScript = await fps(4000);
 		// the script's own cost per frame (scriptRuntime's timer around the guest call)
 		await page.evaluate(() => window.__stores.scriptRuntime.scriptCostStats());
@@ -487,7 +547,50 @@ h.run(async () => {
 		const without = await fps(4000);
 		facts.fps = { withScript, without };
 		console.log('fps with the walk script', withScript, 'without', without);
-		await tool(page, 'update_flow_nodes', { graph: foxUuid, updates: [{ id: walkId, data: { code: WALK2 } }] });
+		await tool(page, 'update_flow_nodes', { graph: foxUuid, updates: [{ id: walkId, data: { code: WALK3 } }] });
+	}
+
+	// ---- 8 a clip: frames of the walk (iteration 3), the camera framing the fox -----------------------
+	if (ONLY.includes('8')) {
+		const walkId = facts.flow?.created?.find?.((c) => c.ref === 'walk')?.id ?? '';
+		await tool(page, 'update_flow_nodes', { graph: foxUuid, updates: [{ id: walkId, data: { code: WALK3 } }] });
+		await page.waitForTimeout(1000);
+		const dir = path.join(OUT, 'clip');
+		fs.mkdirSync(dir, { recursive: true });
+		const stamps = [];
+		const t0 = Date.now();
+		for (let i = 0; i < 60; i++) {
+			await shot(page, 'clip/f' + String(i).padStart(3, '0') + '.png', { uuid: foxUuid, view: 'focus', from: { yaw: 60, pitch: 15 }, size: 480, margin: 1.8, bones: process.env.PROTO_CLIP_BONES === '1' });
+			stamps.push(Date.now() - t0);
+		}
+		fs.writeFileSync(path.join(dir, 'stamps.json'), JSON.stringify(stamps));
+		console.log('clip frames', stamps.length, 'in', stamps[stamps.length - 1], 'ms');
+	}
+
+	// ---- 7 where the script's time goes (one variant at a time, 2 s each) ------------------------------
+	if (ONLY.includes('7')) {
+		const walkId = facts.flow?.created?.find?.((c) => c.ref === 'walk')?.id ?? '';
+		const P = 'const p = [object.position.x, 1, object.position.z];';
+		const variants = {
+			empty: 'return;',
+			motion: 'const m = api.motion();',
+			ground12: P + ' for (let i = 0; i < 12; i++) api.ground(p, 3);',
+			bones21: 'api.bone("legFL1"); api.bone("tail4").rotateY(0.001);',
+			world8: 'for (const k of ["FL","FR","HL","HR"]) { api.bone("leg" + k + "1").worldPosition(); api.bone("leg" + k + "3").worldPosition(); }',
+			ik4: 'for (const k of ["FL","FR","HL","HR"]) { const h = api.bone("leg" + k + "1").worldPosition(); api.ik({ chain: ["leg" + k + "1", "leg" + k + "2", "leg" + k + "3"], target: [h.x, h.y - 0.3, h.z + 0.05], pole: [h.x, h.y, h.z + 1] }); }',
+			walk2: WALK2,
+			ground12batched: P + ' api.ground([p, p, p, p, p, p, p, p, p, p, p, p], 3);',
+			walk3: WALK3
+		};
+		facts.bench = {};
+		for (const [name, code] of Object.entries(variants)) {
+			await tool(page, 'update_flow_nodes', { graph: foxUuid, updates: [{ id: walkId, data: { code } }] });
+			await page.waitForTimeout(500);
+			await page.evaluate(() => window.__stores.scriptRuntime.scriptCostStats());
+			await page.waitForTimeout(2000);
+			facts.bench[name] = (await page.evaluate(() => window.__stores.scriptRuntime.scriptCostStats()))[walkId] ?? null;
+		}
+		console.log('bench', JSON.stringify(facts.bench));
 	}
 
 	// ---- 6 save / load, GLB export, a late joiner (P9) ----------------------------------------------

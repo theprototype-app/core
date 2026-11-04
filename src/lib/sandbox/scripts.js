@@ -16,6 +16,7 @@ import * as THREE from 'three';
 import { newGuest } from './engine.js';
 import { GUEST_MATH } from './guestMath.js';
 import { GUEST_RIG } from './guestRig.js';
+import { solveIk } from '../rig/ikCore.js';
 
 /** userData keys a script may not write (prototype keys; everything else is the scene author's) */
 const BLOCKED_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
@@ -122,6 +123,26 @@ const ops = {
 		const pw = parent ? (parent.updateWorldMatrix(true, false), trsOf(parent.matrixWorld)) : [0, 0, 0, 0, 0, 0, 1, 1];
 		if (have === rig.id) return { id: rig.id, loc, pw };
 		return { id: rig.id, n: rig.n, par: rig.par, base: rig.base, rest: rig.rest, loc, pw };
+	},
+	/** 96 P2: solve one IK chain for the guest (V8 maths: ~50x the guest's speed) @param {any} job */
+	ik: (job) => {
+		const rig = current ? rigOf(current) : null;
+		if (!rig || !job || typeof job !== 'object') return { error: 'no bones' };
+		const n = rig.bones.length;
+		const chain = Array.isArray(job.chain) ? job.chain.filter((/** @type {any} */ i) => Number.isInteger(i) && i >= 0 && i < n) : [];
+		/** @type {Record<number, number[]>} */
+		const rest = {};
+		for (const i of chain) rest[i] = rig.rest.slice(i * 7, i * 7 + 7);
+		const nums = (/** @type {any} */ a, /** @type {number} */ len) => Array.isArray(a) && a.length >= len && a.slice(0, len).every(finite);
+		if (!nums(job.target, 3) || !nums(job.root, 8)) return { error: 'ik: bad target' };
+		/** @type {Record<number, number[]>} */
+		const loc = {};
+		for (const [k, v] of Object.entries(job.loc ?? {})) if (Number(k) >= 0 && Number(k) < n && nums(v, 7)) loc[Number(k)] = v;
+		try {
+			return solveIk({ chain, par: rig.par, base: rig.base, root: job.root, loc, rest, target: job.target, pole: nums(job.pole, 3) ? job.pole : null, limits: job.limits, iterations: job.iterations, fromRest: job.fromRest !== false, solver: job.solver });
+		} catch (error) {
+			return { error: String(/** @type {any} */ (error)?.message ?? error) };
+		}
 	},
 	ud: () => (current ? userDataView(current.userData) : null),
 	mat: () => (current ? materialView(current.material) : null),
@@ -392,6 +413,7 @@ const SCRIPT_PRELUDE = String.raw`
 		bone: (name) => __rig.bone(name),
 		bones: () => __rig.names(),
 		ik: (spec) => __rig.ik(spec),
+		// one point -> one answer; a list of points -> a list, in ONE crossing (a walk asks for ~12 a frame)
 		ground: (point, max) => B.call('api', 'ground', max === undefined ? [point, __rig.uuid()] : [point, __rig.uuid(), max]),
 		motion: () => B.call('api', 'motion', [__rig.uuid()])
 	});

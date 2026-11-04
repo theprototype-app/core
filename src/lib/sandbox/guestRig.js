@@ -8,11 +8,11 @@
 // host applies them to THAT object's bones only (scripts.js applyObjectPatch). Nothing replicates:
 // every peer runs every effect script, so every peer poses its own copy (P9).
 //
-// `api.ik({chain, target, pole?, limits?, iterations?, fromRest?})` solves IN the guest from the
-// views (no host round trip): a 3-bone chain [upper, lower, end] is the analytic two-bone solve
-// (pole = which way the knee points), a longer one is CCD; `limits` = {boneName: max degrees from its
-// rest}. It starts from the rest pose by default, so the result is a function of the target alone
-// (no twist creeping in frame after frame).
+// `api.ik({chain, target, pole?, limits?, iterations?, fromRest?})` sends the chain's current poses to
+// the host and applies the rotations it solves (rig/ikCore.js: analytic two-bone for [upper, lower,
+// end] with a pole, CCD for longer chains, cone limits {boneName: degrees}, from rest by default).
+// It ran in here first; the same maths in QuickJS cost ~0.35 ms a leg, enough to get a 4-leg walk
+// paused by the script budget on a phone-class CPU.
 //
 // World space: the object's own view (position / rotation / scale as the script left them) on top
 // of its parent's world transform from the host. Scale is taken as UNIFORM (x).
@@ -30,14 +30,6 @@ export const GUEST_RIG = String.raw`
 		if (v && typeof v === 'object') return new Vector3(+v.x || 0, +v.y || 0, +v.z || 0);
 		return null;
 	};
-	function fromUnit(u, v) {
-		const r = u.dot(v) + 1;
-		if (r < 1e-6) return (Math.abs(u.x) > Math.abs(u.z) ? new Quaternion(-u.y, u.x, 0, 0) : new Quaternion(0, -u.z, u.y, 0)).normalize();
-		const c = new Vector3().crossVectors(u, v);
-		return new Quaternion(c.x, c.y, c.z, r).normalize();
-	}
-	const angleOf = (q) => 2 * Math.acos(Math.min(1, Math.abs(q.w)));
-
 	const rigs = new Map(); // uuid -> static rig {id, n, par, base, rest, views}
 	let now = null; // this call: {rig, loc, pw, object, memo}
 	let cur = null; // {uuid, object}
@@ -45,32 +37,44 @@ export const GUEST_RIG = String.raw`
 	const BONE = {
 		reset() {
 			this.position.copy(this.rest.position);
-			this.quaternion.copy(this.rest.quaternion);
-			this.rotation.setFromQuaternion(this.quaternion);
-			snap(this);
+			setQ(this, this.rest.quaternion);
 			return this;
 		},
-		rotateOnAxis(axis, a) { this.quaternion.copy(effQ(this)).multiply(new Quaternion().setFromAxisAngle(axis, a)); this.rotation.setFromQuaternion(this.quaternion); snap(this); return this; },
+		rotateOnAxis(axis, a) { setQ(this, effQ(this).clone().multiply(new Quaternion().setFromAxisAngle(axis, a))); return this; },
 		rotateX(a) { return this.rotateOnAxis(new Vector3(1, 0, 0), a); },
 		rotateY(a) { return this.rotateOnAxis(new Vector3(0, 1, 0), a); },
 		rotateZ(a) { return this.rotateOnAxis(new Vector3(0, 0, 1), a); },
 		worldPosition() { return worldOf(this.index).p.clone(); },
 		worldQuaternion() { return worldOf(this.index).q.clone(); }
 	};
-	function snap(v) { v.__e[0] = v.rotation.x; v.__e[1] = v.rotation.y; v.__e[2] = v.rotation.z; v.__e[3] = v.rotation.order; now && (now.memo = []); }
+	// .rotation is an Euler made only when a script reads it (21 bones × asin/atan2 a frame was
+	// measurable in the guest); once read, a write to it is noticed against the snapshot
+	Object.defineProperty(BONE, 'rotation', {
+		get() {
+			if (!this.__rf) {
+				this.__r.setFromQuaternion(this.quaternion);
+				const e = this.__e;
+				e[0] = this.__r.x; e[1] = this.__r.y; e[2] = this.__r.z; e[3] = this.__r.order;
+				this.__rf = true;
+			}
+			return this.__r;
+		}
+	});
 	/** the bone's local rotation, taking a script's write to .rotation into account */
 	function effQ(v) {
-		const r = v.rotation, e = v.__e;
+		if (!v.__rf) return v.quaternion;
+		const r = v.__r, e = v.__e;
 		if (r.x !== e[0] || r.y !== e[1] || r.z !== e[2] || r.order !== e[3]) {
 			v.quaternion.setFromEuler(r);
-			snap(v);
+			e[0] = r.x; e[1] = r.y; e[2] = r.z; e[3] = r.order;
+			if (now) now.memo = [];
 		}
 		return v.quaternion;
 	}
 	function setQ(v, q) {
 		v.quaternion.copy(q).normalize();
-		v.rotation.setFromQuaternion(v.quaternion);
-		snap(v);
+		v.__rf = false;
+		if (now) now.memo = [];
 	}
 
 	function load() {
@@ -89,7 +93,8 @@ export const GUEST_RIG = String.raw`
 				v.parent = d.par[i] >= 0 ? d.n[d.par[i]] : null;
 				v.position = new Vector3();
 				v.quaternion = new Quaternion();
-				v.rotation = new Euler();
+				Object.defineProperty(v, '__r', { value: new Euler(), enumerable: false });
+				Object.defineProperty(v, '__rf', { value: false, enumerable: false, writable: true });
 				const r = d.rest.slice(i * 7, i * 7 + 7);
 				v.rest = Object.freeze({ position: new Vector3(r[0], r[1], r[2]), quaternion: new Quaternion(r[3], r[4], r[5], r[6]) });
 				Object.defineProperty(v, '__e', { value: [0, 0, 0, 'XYZ'], enumerable: false });
@@ -106,8 +111,7 @@ export const GUEST_RIG = String.raw`
 			v.__l = l;
 			v.position.set(l[0], l[1], l[2]);
 			v.quaternion.set(l[3], l[4], l[5], l[6]);
-			v.rotation.setFromQuaternion(v.quaternion);
-			v.__e[0] = v.rotation.x; v.__e[1] = v.rotation.y; v.__e[2] = v.rotation.z; v.__e[3] = v.rotation.order;
+			v.__rf = false;
 		});
 		return (now = { rig, pw: tOf(d.pw), memo: [] });
 	}
@@ -124,19 +128,6 @@ export const GUEST_RIG = String.raw`
 		const rig = st.rig, v = rig.views[i];
 		const parent = rig.par[i] >= 0 ? worldOf(rig.par[i]) : tmul(rootWorld(), rig.base[i]);
 		return (st.memo[i] = tmul(parent, T(v.position, effQ(v), 1)));
-	}
-	const parentWorldQ = (rig, i) => (rig.par[i] >= 0 ? worldOf(rig.par[i]).q : tmul(rootWorld(), rig.base[i]).q);
-	/** turn bone i so its world rotation becomes dq * (its world rotation) */
-	function turnWorld(rig, i, dq) {
-		const wq = dq.clone().multiply(worldOf(i).q);
-		setQ(rig.views[i], parentWorldQ(rig, i).clone().invert().multiply(wq));
-	}
-	function limit(rig, i, maxDeg) {
-		if (!(maxDeg >= 0)) return;
-		const v = rig.views[i];
-		const rel = v.rest.quaternion.clone().invert().multiply(v.quaternion);
-		const a = angleOf(rel), max = (maxDeg * Math.PI) / 180;
-		if (a > max && a > 1e-9) setQ(v, v.rest.quaternion.clone().slerp(v.quaternion, max / a));
 	}
 	function chainOf(rig, spec) {
 		let names = spec.chain;
@@ -163,50 +154,27 @@ export const GUEST_RIG = String.raw`
 		const st = load();
 		if (st.none) throw new Error('this object has no bones');
 		const rig = st.rig;
-		const idx = chainOf(rig, spec || {});
+		spec = spec || {};
+		const idx = chainOf(rig, spec);
 		const target = vecOf(spec.target);
 		if (!target) throw new Error('ik: target = [x, y, z] in world space');
-		const limits = spec.limits || {};
-		if (spec.fromRest !== false) for (let k = 0; k < idx.length - 1; k++) rig.views[idx[k]].reset();
-		const tip = idx[idx.length - 1];
-		if (idx.length === 3 && spec.solver !== 'ccd') {
-			const [a, b, c] = idx;
-			const A = worldOf(a).p, Bp = worldOf(b).p, C = worldOf(c).p;
-			const l1 = Bp.distanceTo(A), l2 = C.distanceTo(Bp);
-			const dv = target.clone().sub(A);
-			const full = dv.length();
-			const d = Math.min(Math.max(full, Math.abs(l1 - l2) + 1e-4, 1e-4), (l1 + l2) * 0.9999);
-			const dir = full > 1e-6 ? dv.clone().divideScalar(full) : new Vector3(0, -1, 0);
-			const pole = vecOf(spec.pole);
-			const h = pole ? pole.clone().sub(A) : Bp.clone().sub(A);
-			let perp = h.clone().sub(dir.clone().multiplyScalar(h.dot(dir)));
-			if (perp.lengthSq() < 1e-10) perp = Math.abs(dir.y) < 0.9 ? new Vector3(0, 1, 0).sub(dir.clone().multiplyScalar(dir.y)) : new Vector3(1, 0, 0);
-			perp.normalize();
-			const cosA = Math.max(-1, Math.min(1, (l1 * l1 + d * d - l2 * l2) / (2 * l1 * d)));
-			const sinA = Math.sqrt(1 - cosA * cosA);
-			const knee = A.clone().add(dir.clone().multiplyScalar(l1 * cosA)).add(perp.clone().multiplyScalar(l1 * sinA));
-			turnWorld(rig, a, fromUnit(Bp.clone().sub(A).normalize(), knee.clone().sub(A).normalize()));
-			limit(rig, a, limits[rig.n[a]]);
-			const B2 = worldOf(b).p, C2 = worldOf(c).p;
-			const goal = A.clone().add(dir.clone().multiplyScalar(d));
-			turnWorld(rig, b, fromUnit(C2.clone().sub(B2).normalize(), goal.clone().sub(B2).normalize()));
-			limit(rig, b, limits[rig.n[b]]);
-		} else {
-			const iters = Math.max(1, Math.min(32, spec.iterations || 12));
-			for (let it = 0; it < iters; it++) {
-				for (let k = idx.length - 2; k >= 0; k--) {
-					const j = idx[k];
-					const J = worldOf(j).p, E = worldOf(tip).p;
-					const u = E.clone().sub(J), w = target.clone().sub(J);
-					if (u.lengthSq() < 1e-12 || w.lengthSq() < 1e-12) continue;
-					turnWorld(rig, j, fromUnit(u.normalize(), w.normalize()));
-					limit(rig, j, limits[rig.n[j]]);
-				}
-				if (worldOf(tip).p.distanceTo(target) < 1e-4) break;
-			}
-		}
-		const miss = worldOf(tip).p.distanceTo(target);
-		return { ok: true, miss, reached: miss < 0.01 };
+		const pole = vecOf(spec.pole);
+		// the chain and every bone above it, as they are now (the host solves: see rig/ikCore.js)
+		const loc = {};
+		const add = (i) => { const v = rig.views[i], q = effQ(v); loc[i] = [v.position.x, v.position.y, v.position.z, q.x, q.y, q.z, q.w]; };
+		for (let i = rig.par[idx[0]]; i >= 0; i = rig.par[i]) add(i);
+		idx.forEach(add);
+		const lim = {};
+		for (const [name, deg] of Object.entries(spec.limits || {})) { const v = rig.byName.get(name); if (v) lim[v.index] = +deg; }
+		const r = rootWorld();
+		const out = B.call('ik', {
+			chain: idx, loc, limits: lim, target: [target.x, target.y, target.z], pole: pole ? [pole.x, pole.y, pole.z] : null,
+			root: [r.p.x, r.p.y, r.p.z, r.q.x, r.q.y, r.q.z, r.q.w, r.s],
+			fromRest: spec.fromRest !== false, solver: spec.solver || '', iterations: spec.iterations || 0
+		});
+		if (!out || out.error) throw new Error(out ? out.error : 'ik failed');
+		for (const k of Object.keys(out.q)) { const a = out.q[k]; setQ(rig.views[+k], new Quaternion(a[0], a[1], a[2], a[3])); }
+		return { ok: true, miss: out.miss, reached: out.miss < 0.01 };
 	}
 
 	Object.defineProperty(globalThis, '__rig', {

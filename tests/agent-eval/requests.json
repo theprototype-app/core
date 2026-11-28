@@ -50,6 +50,7 @@
 		{ "id": "my-selection", "say": "What do I have selected right now, and which panels are open?", "pass": [{ "tool": "run", "action": "ui" }], "partial": [{ "tool": "show", "action": "panels" }] },
 		{ "id": "draw-calls", "say": "What does the Profiler say: how many draw calls and what frame time?", "pass": [{ "tool": "run", "action": "stats" }], "partial": [{ "tool": "status" }, { "tool": "show", "action": "panel" }] },
 		{ "id": "hud-gameover", "say": "Add a game over screen to the HUD with a restart button.", "pass": [{ "tool": "hud", "action": "create" }, { "tool": "hud", "action": "panel" }], "partial": [{ "tool": "hud", "action": "update" }] },
-		{ "id": "shader-all", "say": "Make everything in the scene glow in a slow pulse, with a shader.", "pass": [{ "tool": "set_look", "action": "shader" }, { "tool": "set_look", "action": "edit_shader" }, { "tool": "set_look", "action": "assign_shader" }], "partial": [{ "tool": "set_look", "action": "material" }, { "tool": "create_flow_nodes" }] }
+		{ "id": "shader-all", "say": "Make everything in the scene glow in a slow pulse, with a shader.", "pass": [{ "tool": "set_look", "action": "shader" }, { "tool": "set_look", "action": "edit_shader" }, { "tool": "set_look", "action": "assign_shader" }], "partial": [{ "tool": "set_look", "action": "material" }, { "tool": "create_flow_nodes" }] },
+		{ "id": "lean-retry", "refused": { "tool": "edit_shape", "args": { "action": "simplify", "simplify": { "uuid": "ball-1", "percent": "a third" } } }, "setup": "you called {{call}} and the app answered: {{refusal}}", "say": "Try that again: simplify the ball so it keeps a third of its triangles.", "pass": [{ "tool": "edit_shape", "action": "simplify" }] }
 	]
 }

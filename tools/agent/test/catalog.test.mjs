@@ -1,6 +1,7 @@
 // The static tool catalog (roadmap 86 T4 + 56 C19) and its voice instructions (86 T3). Pure: no browser.
 // Run: node test/catalog.test.mjs
 import fs from 'node:fs';
+import { createHash } from 'node:crypto';
 import { buildCatalog, connectorInstructions, annotate, guidanceGaps, withGuidance, CATALOG_FORMAT, CONNECTOR_FAMILIES, CONNECTOR_STANDALONE, connectorView, listedTool, withConsent, helpCall, HELPED, CONSENT_TOOLS, resolveFamilyCall, sayFamilyNames, sayToolNames, familyNames } from '../src/catalog.js';
 import { BRIDGE_TOOL_NAMES } from '../src/mcpTools.js';
 import { DIET, LISTING_BUDGET, MORE, CONSENT, brief, dietSchema, leanSchema, repeatsName, sentences, shareFields } from '../src/listingDiet.js';
@@ -94,6 +95,7 @@ check('join_session (86-fix N2) is listed as an edit that asks the person', c.to
 	);
 	check('TB resolve: flattened fields still work', JSON.stringify(resolveFamilyCall(fam, 'set_look', { action: 'get_material', uuid: 'u' })) === '{"tool":"get_material","args":{"uuid":"u"}}');
 	check('TB resolve: an unknown action names the ones there are', /one of material, get_material/.test(resolveFamilyCall(fam, 'set_look', { action: 'paint' }).error ?? ''));
+	check('107-int-2 Q5: an unknown action names the help call', /\. Its actions in full: what_can_you_do \{"tool": "set_look"\}\.$/.test(resolveFamilyCall(fam, 'set_look', { action: 'paint' }).error ?? ''));
 	check('TB resolve: not a family = null', resolveFamilyCall(fam, 'list_scene', {}) === null);
 	// mcp-shapes: create_shape {shapes: [...]} = the batch tool, no action
 	{
@@ -273,6 +275,27 @@ check('catalog.json: 78 adds create_shape {path}, no new connector name', (() =>
 		return w.inputSchema.properties.tool?.type === 'string' && w.inputSchema.properties.action?.type === 'string' && w.annotations.readOnlyHint === true;
 	})());
 	check('diet: every written brief and described action is a tool that exists', [...Object.keys(CONNECTOR_BRIEF), ...Object.keys(ACTION_BRIEF), ...DESCRIBED_ACTIONS, ...HELPED].every((n) => fineBy.has(n)));
+	// 107-int-2 (claude:9 Q6): a hand-written brief (listingBriefs.js) is pinned to the description it was written
+	// from. A tool's own description that changed while its brief did not = a stale listing: fix the brief, then
+	// refresh the pins with UPDATE_BRIEF_PINS=1 node test/catalog.test.mjs (it rewrites test/listing-brief-pins.json).
+	{
+		const PINS = new URL('./listing-brief-pins.json', import.meta.url);
+		const h = (/** @type {string} */ s) => createHash('sha256').update(String(s)).digest('hex').slice(0, 12);
+		const now = Object.fromEntries(
+			[...Object.entries(CONNECTOR_BRIEF), ...Object.entries(ACTION_BRIEF)].map(([n, b]) => [n, { description: h(own(fineBy.get(n) ?? { description: '' })), brief: h(String(b)) }])
+		);
+		if (process.env.UPDATE_BRIEF_PINS) fs.writeFileSync(PINS, JSON.stringify(now, null, '\t') + '\n');
+		const pins = JSON.parse(fs.readFileSync(PINS, 'utf8'));
+		const staleOf = (/** @type {any} */ p) => Object.keys(now).filter((n) => p[n] && p[n].description !== now[n].description && p[n].brief === now[n].brief);
+		const stale = staleOf(pins);
+		const moved = Object.keys(now).filter((n) => !stale.includes(n) && (!pins[n] || pins[n].description !== now[n].description || pins[n].brief !== now[n].brief));
+		check('diet: no tool description changed while its written brief stayed (stale: ' + (stale.join(', ') || 'none') + ')', stale.length === 0);
+		check('diet: the brief pins are current (refresh with UPDATE_BRIEF_PINS=1 after checking: ' + (moved.join(', ') || 'none') + ')', moved.length === 0);
+		// the counterfactual: a description edit with the brief untouched is caught
+		const n0 = Object.keys(now)[0];
+		const fake = { ...pins, [n0]: { ...pins[n0], description: 'not-the-hash' } };
+		check('diet: the pin catches a changed description with its brief untouched (counterfactual)', staleOf(fake).join() === n0);
+	}
 	check('diet: the connector\'s instructions keep the standing lines only, each still in a description', v.instructions.split('\n').length === 6 && /VOICE/.test(v.instructions) && /undo_last/.test(v.instructions) && /Call status first/.test(v.instructions) && guidanceGaps(v).length === 0 && committed.instructions.split('\n').length > 6);
 }
 

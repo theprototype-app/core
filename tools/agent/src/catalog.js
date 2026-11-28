@@ -588,7 +588,8 @@ export function resolveFamilyCall(families, name, args) {
 	if (batchKey) return { tool: actions[batchKey], args: { [batchKey]: args[batchKey] } };
 	const action = typeof args?.action === 'string' ? args.action : '';
 	const tool = actions[action];
-	if (!tool) return { error: name + ' needs an action: one of ' + Object.keys(actions).join(', ') + '.' };
+	// 107-int-2 (claude:9 Q5): the refusal names the help call; the Worker's resolveCall says the same, word for word
+	if (!tool) return { error: name + ' needs an action: one of ' + Object.keys(actions).join(', ') + '. Its actions in full: ' + helpCall(name) + '.' };
 	const inner = args[action];
 	if (inner && typeof inner === 'object' && !Array.isArray(inner)) return { tool, args: withAnswerFields(inner, args) };
 	const { action: _a, ...rest } = args;

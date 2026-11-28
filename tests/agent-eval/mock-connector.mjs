@@ -16,6 +16,7 @@ const { StdioServerTransport } = await import(pathToFileURL(req.resolve('@modelc
 const { ListToolsRequestSchema, CallToolRequestSchema } = await import(pathToFileURL(req.resolve('@modelcontextprotocol/sdk/types.js')).href);
 const policy = await import(pathToFileURL(policyFile).href);
 const { toolHelp } = await import(pathToFileURL(path.join(HERE, '..', '..', 'src', 'lib', 'agent', 'toolHelp.js')).href);
+const { refusalFor } = await import(pathToFileURL(path.join(HERE, 'refusal.mjs')).href);
 
 const catalog = policy.compileCatalog(JSON.parse(fs.readFileSync(catalogFile, 'utf8')));
 // 104 D1: a request may name its own scene (`scene` in requests.json: a file beside scene.json)
@@ -102,11 +103,21 @@ server.setRequestHandler(CallToolRequestSchema, async (/** @type {any} */ r) => 
 	const name = r.params.name;
 	const args = r.params.arguments ?? {};
 	const call = catalog.byName.has(name) ? resolve(name, args) : { error: 'Unknown tool: ' + name };
+	// 107-int-2: the tab checks every call against the app tool's FULL schema (the listing may be a lean one) and
+	// refuses with the field, its type / limit and the help call; the Worker turns the app's name into the family's
+	if (!call.error && call.tool) {
+		const schema = (call.def ?? catalog.byName.get(call.tool))?.inputSchema;
+		const why = schema ? refusalFor(call.tool, schema, call.args ?? {}) : null;
+		if (why) call.error = why;
+	}
 	// 107 T0: a family's batch ({shapes: [{action: 'tube', …}]}) has no action of its own; its entries' actions are logged
 	const list = typeof args.action !== 'string' ? Object.values(args).find((v) => Array.isArray(v) && v.some((x) => typeof x?.action === 'string')) : undefined;
 	const row = { t: Date.now(), tool: name, action: typeof args.action === 'string' ? args.action : undefined, ...(list ? { batch: [...new Set(list.map((/** @type {any} */ x) => x?.action).filter((/** @type {any} */ a) => typeof a === 'string'))] } : {}), fine: call.tool, error: call.error };
 	fs.appendFileSync(logFile, JSON.stringify(row) + '\n');
-	if (call.error) return { content: [{ type: 'text', text: call.error }], isError: true };
+	if (call.error) {
+		const refused = { content: [{ type: 'text', text: call.error }], isError: true };
+		return typeof policy.withFamilyNames === 'function' ? policy.withFamilyNames(catalog, refused) : refused;
+	}
 	return { content: [{ type: 'text', text: JSON.stringify(answer(call.tool, call.args)) }] };
 });
 await server.connect(new StdioServerTransport());

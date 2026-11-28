@@ -9,6 +9,10 @@ import { WHAT_CAN_YOU_DO_SCHEMA } from '../../src/lib/agent/voiceHelp.js';
 import { helpHint, BRIDGE_SCHEMAS, CONNECTOR_SCHEMAS } from '../../src/lib/connector/dispatcher.js';
 import { CONNECTOR_FAMILIES, HELPED, sayToolNames, familyNames } from '../../tools/agent/src/catalog.js';
 import { bridgeTools, connectorOnlyTools } from '../../tools/agent/src/mcpTools.js';
+import { DESCRIBED_ACTIONS } from '../../tools/agent/src/listingBriefs.js';
+import { validateArgs } from '../../src/lib/connector/argsSchema.js';
+import { refusalFor } from '../agent-eval/refusal.mjs';
+import catalogJson from '../../tools/agent/catalog.json';
 
 const fn = (name, description, properties = {}) => ({ type: 'function', function: { name, description, parameters: { type: 'object', properties } } });
 const tools = [
@@ -81,5 +85,26 @@ describe('toolHelp (107 T0)', () => {
 		expect(hint).toBe(' Every field of it: what_can_you_do {"tool": "set_material"}.');
 		expect(sayToolNames('Invalid arguments for set_material — nothing ran.' + hint, familyNames())).toBe('Invalid arguments for set_look {action: \'material\'} — nothing ran. Every field of it: what_can_you_do {"tool": "set_material"}.');
 		expect(helpHint('status', true)).toBe('');
+	});
+
+	// 107-int-2 (claude:9 Q2 condition): a LEAN action lists no scalar types or limits, so its refusal must carry them
+	it('a lean action called with a wrong scalar is refused naming the field, its type or limit, and the help call', () => {
+		const fine = Object.fromEntries(catalogJson.tools.map((/** @type {any} */ t) => [t.name, t]));
+		const lean = Object.values(CONNECTOR_FAMILIES).flatMap((f) => Object.values(/** @type {any} */ (f).actions)).filter((n) => !DESCRIBED_ACTIONS.has(n));
+		expect(lean).toContain('simplify_mesh');
+		const schema = fine.simplify_mesh.inputSchema;
+		const typed = refusalFor('simplify_mesh', schema, { uuid: 'ball-1', percent: 'a third' });
+		expect(typed).toBe('Invalid arguments for simplify_mesh — nothing ran. args.percent: expected number, got string' + helpHint('simplify_mesh', false));
+		expect(sayToolNames(typed, familyNames())).toMatch(/^Invalid arguments for edit_shape \{action: 'simplify'\} — nothing ran\. args\.percent: expected number, got string Every field of it: what_can_you_do \{"tool": "simplify_mesh"\}\.$/);
+		// a limit: the first lean action with a numeric minimum / maximum names it
+		const [name, field, lim] = lean.flatMap((n) => Object.entries(fine[n]?.inputSchema?.properties ?? {}).filter(([, v]) => typeof v?.minimum === 'number' || typeof v?.maximum === 'number').map(([k, v]) => [n, k, v]))[0];
+		const bad = typeof lim.minimum === 'number' ? lim.minimum - 1 : lim.maximum + 1;
+		const why = refusalFor(name, fine[name].inputSchema, { [field]: bad });
+		expect(why).toContain('args.' + field + ': must be ' + (typeof lim.minimum === 'number' ? '≥ ' + lim.minimum : '≤ ' + lim.maximum));
+		expect(why).toContain('what_can_you_do {"tool": "' + name + '"}');
+		// the eval's mock says what the dispatcher says (same check, same words)
+		const check = validateArgs(schema, { percent: 'a third' });
+		expect(check.ok).toBe(false);
+		expect(refusalFor('simplify_mesh', schema, { percent: 'a third' })).toBe('Invalid arguments for simplify_mesh — nothing ran. ' + (check.ok ? '' : check.problems.join('; ')) + helpHint('simplify_mesh', false));
 	});
 });

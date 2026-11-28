@@ -12,6 +12,7 @@ import { personToolReads } from '../../src/lib/ai/personToolNames.js';
 import { spawn } from 'node:child_process';
 import os from 'node:os';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { refusalFor } from './refusal.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const [label, catalogFile, policyFile, outDir] = process.argv.slice(2);
@@ -40,13 +41,27 @@ const SYSTEM =
 	catalog.instructions +
 	'\nDo what the person asks with the tools, then answer in one or two short spoken sentences.';
 
+/** 107-int-2: `refused` = an earlier call the tab refused; `{{refusal}}` in `setup` becomes the tab's own refusal
+ * words for it (argsSchema + the dispatcher's text, said the Worker's way), so the row tests what the model does
+ * with the real message: a lean action called with a wrong scalar must come right in ONE retry.
+ * @param {any} r */
+function setupText(r) {
+	if (!r.refused) return r.setup;
+	const call = policy.resolveCall(catalog, r.refused.tool, r.refused.args);
+	if (call.error) throw new Error(r.id + ': ' + call.error);
+	const why = refusalFor(call.tool, (call.def ?? catalog.byName.get(call.tool)).inputSchema, call.args);
+	if (!why) throw new Error(r.id + ': the seeded call is not refused');
+	const said = policy.withFamilyNames(catalog, { content: [{ type: 'text', text: why }], isError: true }).content[0].text;
+	return r.setup.replace('{{call}}', r.refused.tool + ' ' + JSON.stringify(r.refused.args)).replace('{{refusal}}', said);
+}
+
 /** @param {any} r */
 function run(r) {
 	const log = path.join(dir, r.id + '.jsonl');
 	fs.rmSync(log, { force: true });
 	const cfg = path.join(dir, r.id + '.mcp.json');
 	fs.writeFileSync(cfg, JSON.stringify({ mcpServers: { theprototype: { command: process.execPath, args: [path.join(HERE, 'mock-connector.mjs'), path.resolve(catalogFile), path.resolve(policyFile), log, ...(r.scene ? [r.scene] : [])] } } }));
-	const prompt = (r.setup ? '(Earlier in this conversation: ' + r.setup + ')\n\n' : '') + r.say;
+	const prompt = (r.setup ? '(Earlier in this conversation: ' + setupText(r) + ')\n\n' : '') + r.say;
 	const args = ['-p', prompt, '--model', model, '--mcp-config', cfg, '--strict-mcp-config', '--allowedTools', 'mcp__theprototype', '--tools', '', '--setting-sources', 'project', '--disable-slash-commands', '--no-session-persistence', '--system-prompt', SYSTEM, '--max-turns', '8', '--output-format', 'json'];
 	return new Promise((done) => {
 		const child = spawn('claude', args, { cwd, stdio: ['ignore', 'pipe', 'pipe'] });

@@ -2795,6 +2795,28 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   object-local `on` and are logged 2 min, throttled 250 ms both ways, sender = `conn.peer`; placement params (`at`, `align`,
   `snap`, `face_user`) live in `ai/placement.js`. Undo checkpoints (R6b) are on `undo_last`; a restore with people present
   asks the host. Agent contract 1.7.0 (`status.logs`). Release proof: e2e `agent-level-proof`; eval set `tests/agent-eval`.
+- **107 T0 — THE CONNECTOR'S LISTING IS A SHORT FORM** (`tools/agent/src/listingDiet.js` + `listingBriefs.js`, applied
+  ONLY in `catalog.js connectorView`; the tab, `serve` and local agents keep every tool's full text). claude.ai receives
+  the whole tool list at the start of every chat (v1.85.0: 178.6 KB, 69.7k tokens measured; after: 107.0 KB, 43.4k), so
+  a listed tool says what it is for + the one rule, and the rest is ONE call away: `what_can_you_do {tool, action}`
+  (`agent/toolHelp.js`, answered in the tab from its own full tools). Rules a new tool or field must keep: (1) nothing
+  leaves the contract — every tool, action, field name, enum and `required` is in the listing (`catalog.test.mjs`
+  compares the listing with the full schemas path by path, and holds the total to `LISTING_BUDGET` = 110 KB); (2) a
+  sentence with `needsConfirm` / `confirmId` is CONSENT and is never shortened (`withConsent` appends it word for word,
+  `dietSchema` / `leanSchema` leave such a field whole; `scene` is listed as it is; `show` keeps its refused-surface
+  list); (3) family actions come in two tiers: `DESCRIBED_ACTIONS` (asked for all the time: short field descriptions)
+  and the rest LEAN (field names, arrays / objects, enums, `required`; no scalar types, limits or prose — the agent
+  reads the help first, the tab checks the call against the full schema either way); (4) a hand-written text
+  (`CONNECTOR_BRIEF` per standalone tool, `ACTION_BRIEF` per fine tool) wins over the automatic first-sentence form
+  and does NOT follow an edit of the tool's own description: change both; (5) a field described the same in two
+  actions is written once in the family's own text (`shareFields`). The app keeps TWO COPIES of agent-package tables,
+  pinned by `tests/unit/toolHelp.test.js`: `agent/toolFamilies.js` (family → action → tool, so help is asked the way
+  the listing is written) and `connector/bridgeHelp.js` (the long text of status / screenshot / where_are_users, which
+  the dispatcher answers and no app tool list carries). A refused call names the help call with the tool's OWN name in
+  double quotes (`dispatcher.helpHint`): the Worker's family wording skips a quoted name, and the help takes both. The
+  connector's server instructions are the `standing` GUIDANCE lines only. Size table per tool: `node
+  tests/agent-eval/tokens.mjs` (real tokens, one `claude -p` turn with and without the list); a release that changes
+  connector tools runs the eval (50 requests) on both catalogs.
 - **ROADMAP 72 (72-materials) — MATERIAL MAP SLOTS (LK1) AND LOOK ANIMATION IN GLB (LK4).** LK1: `lib/materialMaps.js` (the
   `materialmaps` history kind, write paths, receivers; `setObjectsMapSet` = the one seam a generator such as PBRnxt fills)
   + `lib/materialMapTextures.js` (apply, per-material transform, thumbs) + `materialParamRules.js` (`MAP_SLOTS`, inline

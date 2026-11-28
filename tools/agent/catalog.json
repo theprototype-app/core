@@ -11770,7 +11770,7 @@
 							"required": [
 								"object"
 							],
-							"description": "Make an object an ENEMY (an NPC): it walks the navmesh (baked from the scene, round walls), patrols a Path, sees the player in a cone…"
+							"description": "Make an object an ENEMY (an NPC) in ONE call: it walks the navmesh, patrols, sees the player in a cone (sight), hears (hearing), chases and attacks, then walks back. path = \"new\" makes its loop patrol path around it in this same call (no Path first), a Path object uuid follows that one, \"none\" guards the spot. remove: true makes it an ordinary object again."
 						},
 						"title": {
 							"type": "object",

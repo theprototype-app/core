@@ -60,6 +60,9 @@ export const ACTION_BRIEF = Object.freeze({
 	scatter: 'Scatter many instances over a terrain or mesh (a forest, rocks on a beach): asset = a primitive or a search_assets model id; density per m² or count; rules {slope, height} and avoid. source = up to 200 REAL copies of an object.',
 	water: 'Water: without uuid it makes a body (kind tank, pool, round, lake or ocean; position = its bottom centre); with uuid it changes one or makes an object water. The answer gives surface (world height).',
 	create_hud: 'Give the game a HUD: screens of elements (timer, score text, bar, button, image). Returns every element id: bind live values with create_flow_nodes (hudtext / hudbar / hudtimer, data.element = the id). It draws in Play, not over the editor view.',
+	// 107-int-2: the automatic first sentence ended at "patrols a Path", and the eval's guard request then built its own
+	// Path before the enemy (crate-guard partial 3 of 3, pass 3 of 3 on 1.85.0): path "new" is the one-call way
+	set_npc: 'Make an object an ENEMY (an NPC) in ONE call: it walks the navmesh, patrols, sees the player in a cone (sight), hears (hearing), chases and attacks, then walks back. path = "new" makes its loop patrol path around it in this same call (no Path first), a Path object uuid follows that one, "none" guards the spot. remove: true makes it an ordinary object again.',
 	set_play_camera: 'How Play looks: mode first (the player\'s eyes), third (behind), side (side-scroller), top (top-down) or none (default), with speed, jumpHeight, eyeHeight, fly. openingView: where the editor camera starts.'
 });
 

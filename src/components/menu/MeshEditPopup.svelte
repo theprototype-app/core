@@ -113,6 +113,18 @@
 	import { showToast } from '../../stores/appStore';
 
 	const active = $derived(!$isVRMode && (!!$editingObject || !!$faceEditObject));
+	// 107-int-2: the press that STARTED a session is not this window listener's. Since 102-boot-diet-3 this toolbox
+	// mounts lazily, so its listener runs AFTER shortcuts.js's in the same dispatch: Tab entered Edit Mesh there, the
+	// session was already active here, and the same Tab was handled a second time (keyboard-walk: nothing in Edit
+	// Mesh after a canvas press). A store subscription is synchronous, so it stamps the start before this handler runs.
+	let sessionStartedAt = 0;
+	$effect(() => {
+		const stamp = (/** @type {any} */ v) => {
+			if (v) sessionStartedAt = performance.now();
+		};
+		const offs = [editingObject.subscribe(stamp), faceEditObject.subscribe(stamp)];
+		return () => offs.forEach((off) => off());
+	});
 	// M4: three modes — vertices | edges | faces. EDGES is a sub-mode of the
 	// face session (same lifecycle, undo barrier, wireframe and VR entry), so
 	// switching to it never tears the session down.
@@ -615,6 +627,7 @@
 	/** @param {KeyboardEvent} event */
 	function onKeydown(event) {
 		if (!active) return;
+		if (event.timeStamp <= sessionStartedAt) return; // 107-int-2: the key that opened this session (see above)
 		// 36 U11: a mesh session's letters (E/I/G/C/L…) and Escape belong to the VIEWPORT;
 		// typed in the node editor they mean the node editor's own commands
 		if (!viewportHasKeys(event)) return;

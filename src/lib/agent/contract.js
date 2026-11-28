@@ -30,7 +30,9 @@
 // actions panels / layout, panel states (focus, toggle, move, maximize / restore, collapse / expand) and reveal / select /
 // flow; show code highlights without focus; files rename / move every kind; set_uv shared + per-slot answers; edit_shader
 // confirmId / wait; error answers carry errors / skipped / note (additive: two new tool names, nothing renamed)
-export const TP_AGENT_VERSION = '1.14.0';
+// 1.15.0 (107 T0 tool diet, 1.86.0): what_can_you_do {tool, action} answers one tool's full description and fields (the
+// connector lists a short form of every tool); a family refusal names that call (additive: two optional arguments)
+export const TP_AGENT_VERSION = '1.15.0';
 
 /** Every method of the contract, in the order the docs list them. */
 export const TP_AGENT_METHODS = /** @type {const} */ ([

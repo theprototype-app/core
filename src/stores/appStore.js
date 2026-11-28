@@ -949,7 +949,9 @@ export function addMessage(newMessage, type, sender) {
 	messages.update((currentMessages) => {
 		if (newMessage.id && currentMessages.some((m) => m.id === newMessage.id)) return currentMessages;
 		added = true;
-		return [...currentMessages, { id, text: newMessage.message, sender: newMessage.sender, type: newMessage.type, ts, at }];
+		// every chat view renders from here: a line is text, at most the history's 4000 characters
+		const text = String(newMessage.message ?? '').slice(0, 4000);
+		return [...currentMessages, { id, text, sender: newMessage.sender, type: newMessage.type, ts, at }];
 	});
 	if (added && newMessage.type === 'received') noteUnreadChat(String(newMessage.message ?? ''));
 }

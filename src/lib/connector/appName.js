@@ -36,3 +36,7 @@ export function whoOf(s, grantId = null) {
 
 /** The fixed-shape label of the connector's lines and undo steps ("Claude (connector)"). @param {string} who */
 export const connectorLabelFor = (who) => (who || FALLBACK_APP) + ' (connector)';
+
+/** Is this the connector's label shape: a plain app name (SAFE_NAME's characters) + " (connector)"? @param {unknown} label */
+export const isConnectorLabel = (label) =>
+	typeof label === 'string' && / \(connector\)$/.test(label) && SAFE_NAME.test(label.slice(0, -' (connector)'.length));

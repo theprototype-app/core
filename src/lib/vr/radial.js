@@ -56,6 +56,7 @@ import { faceEditObject, faceEditAmount, vrFaceEditable, vrFaceCap, triangleCoun
 import { faceEditNow, withFaceEdit } from '../faceEditLazy';
 import { peers, showToast, pendingApprovals } from '../../stores/appStore';
 import { approvePeer, denyPeer } from '../peerApproval';
+import { perfWatch, answerPerfAsk } from '../perfWatchStore.js'; // a leaf: the detailed-recording ask
 import { undo, redo, recordTransform } from '../history';
 import { snapSettings } from '../snapping';
 import {
@@ -480,6 +481,10 @@ export function executeVRMenuAction(name) {
 		if (first) {
 			if (action === 'yes') approvePeer(first.peerId);
 			else if (action === 'no') denyPeer(first.peerId);
+		} else {
+			// the same card asks about a detailed performance recording when no join waits
+			const askFrom = get(perfWatch).asks[0];
+			if (askFrom && (action === 'yes' || action === 'no')) answerPerfAsk(askFrom.peerId, action === 'yes');
 		}
 		return;
 	}

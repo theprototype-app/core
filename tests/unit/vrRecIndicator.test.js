@@ -19,6 +19,9 @@ describe('recSegments', () => {
 		expect(recSegments(null, { watchers: 2 }, 0).map((x) => x.text)).toEqual(['◉ LIVE 2']);
 		expect(recSegments({ mode: 'light', startedAt: 0 }, { watchers: 1 }, 0).map((x) => x.text)).toEqual(['● REC 0:00', '◉ LIVE 1']);
 	});
+	it('says when a watcher asks for a detailed recording', () => {
+		expect(recSegments(null, { watchers: 1, asks: 1 }, 0).map((x) => x.text)).toEqual(['◉ LIVE 1', '? DETAIL ASKED']);
+	});
 	it('never shows a negative clock (a clock skewed behind startedAt)', () => {
 		expect(recSegments({ mode: 'light', startedAt: 5000 }, null, 1000)[0].text).toBe('● REC 0:00');
 	});

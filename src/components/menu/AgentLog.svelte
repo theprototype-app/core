@@ -9,7 +9,8 @@
 	import { minimalScroll } from '$lib/ui/minimalScroll.js';
 	import { agentLog, requestAgentUndo } from '$lib/agentLog';
 	import { groupEntries } from '$lib/agentLogCore';
-	import { peers, showToast } from '../../stores/appStore';
+	import { peers, showToast, userdata, username } from '../../stores/appStore';
+	import { isConnectorLabel } from '$lib/connector/appName.js';
 	import { objectsGroup } from '../../stores/sceneStore';
 	import { applySelectionSet } from '$lib/objectActions';
 	import { letGoOf } from '$lib/lockControl';
@@ -47,6 +48,14 @@
 		if (!requestAgentUndo(e)) showToast('The AI agent has left — nobody holds that step any more.');
 	}
 
+	// a connector runs in a person's tab: its group says whose, by the roster (never the line's words)
+	const myId = $derived(String(/** @type {any} */ ($peers)?.peer?.id || 'me').toLowerCase());
+	/** @param {string} peer @param {any[]} rows @param {string} me @param {any} myName */
+	const rosterName = (peer, rows, me, myName) =>
+		String((peer === me ? myName : (rows ?? []).find((r) => Array.isArray(r) && r[0] === peer)?.[1]) || '')
+			.trim()
+			.slice(0, 32) || 'someone';
+
 	/** @param {number} at */
 	const clock = (at) => new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 </script>
@@ -63,7 +72,7 @@
 			<div class="alog-body" use:minimalScroll>
 				{#each groups as g, gi (g.peer + ':' + gi)}
 					<div class="alog-group" data-peer={g.peer}>
-						<div class="alog-who">{g.name || 'AI agent'} <span class="alog-id">{g.peer.slice(0, 5).toUpperCase()}</span></div>
+						<div class="alog-who">{g.name || 'AI agent'}{#if isConnectorLabel(g.name)}<span class="alog-by">{' · ' + rosterName(g.peer, $userdata, myId, $username)}</span>{/if} <span class="alog-id">{g.peer.slice(0, 5).toUpperCase()}</span></div>
 						<ul class="alog-lines">
 							{#each g.entries as e (e.id)}
 								<li class="alog-line" class:undone={e.undone} class:failed={!e.ok} data-entry={e.id}>
@@ -129,6 +138,10 @@
 	}
 	.alog-id {
 		font-family: var(--font-ui-mono);
+	}
+	.alog-by {
+		text-transform: none;
+		letter-spacing: normal;
 	}
 	.alog-lines {
 		margin: 0;

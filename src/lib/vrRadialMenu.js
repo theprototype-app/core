@@ -17,6 +17,7 @@ import { setMicMode, vrMicMode } from './voiceChat';
 import { duplicateSelection, deleteSelection, groupSelection, selectionUuids } from './objectActions';
 import { savePrefab, savePrefabSelection } from './prefabs';
 import { perfContext } from './perf/perfMarks.js'; // 34 PF: an import-free leaf
+import { stopPerfWatchers } from './perfWatchStore.js'; // a leaf: Stop for a live watch
 import { vrDollhouseOpen, vrSculptActive, vrPaintActive } from './vr/worldStores.js'; // 37: a leaf
 import { sculptOp, sculptMode } from './terrainSculpt';
 import { paintLayer } from './terrainPaint';
@@ -425,7 +426,19 @@ function registerBuiltins() {
 	// 34 PF: Profile ▸ (under Tools since 36) — record the headset (light / detailed), stop, and "Report this
 	// moment". Labels/visibility read the recorder through the perfMarks LEAF; every action is a dynamic
 	// import: the perf modules stay out of the VR import family.
-	registerVRMenuEntry({ id: 'nav:profile', group: 'tools', label: 'Profile', icon: 'activity', order: 5, ring: 'profile', active: () => !!perfContext('recording') });
+	registerVRMenuEntry({ id: 'nav:profile', group: 'tools', label: 'Profile', icon: 'activity', order: 5, ring: 'profile', active: () => !!perfContext('recording') || !!perfContext('perfLive') });
+	// the watched person's Stop: every live watch of this headset ends (the pill's LIVE goes)
+	registerVRMenuEntry({
+		id: 'perf:stopwatch',
+		group: 'profile',
+		label: 'Stop watching',
+		icon: 'square',
+		order: 4,
+		closes: true,
+		active: () => true,
+		visible: () => (/** @type {any} */ (perfContext('perfLive'))?.watchers ?? 0) > 0,
+		action: () => stopPerfWatchers()
+	});
 	const recording = () => !!perfContext('recording');
 	registerVRMenuEntry({
 		id: 'perf:record',

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { httpsUrl } from '$lib/safeUrl.js';
 	import { explorerTouchDrop, explorerTouchHover, explorerTouchEnd } from '$lib/explorerDropTarget.js';
 	import { parseCheckedObject } from '$lib/loadGuard.js';
 	import { uiHaptic } from '$lib/uiHaptics';
@@ -959,7 +960,8 @@
 	// reuse their manifest homepage). Labelled with the repo slug for GitHub URLs,
 	// the bare hostname otherwise.
 	function packSourceUrl(pack: any): string {
-		return pack?.sourceUrl || pack?.homepage || '';
+		// a pack's own words (a zip's manifest, the pack index): a link only when it is plain https
+		return httpsUrl(pack?.sourceUrl) || httpsUrl(pack?.homepage);
 	}
 	function packSourceLabel(url: string): string {
 		const gh = /github\.com\/([^/]+\/[^/#?]+)/.exec(url);

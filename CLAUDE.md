@@ -2836,7 +2836,14 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   double quotes (`dispatcher.helpHint`): the Worker's family wording skips a quoted name, and the help takes both. The
   connector's server instructions are the `standing` GUIDANCE lines only. Size table per tool: `node
   tests/agent-eval/tokens.mjs` (real tokens, one `claude -p` turn with and without the list); a release that changes
-  connector tools runs the eval (50 requests) on both catalogs.
+  connector tools runs the eval (51 requests) on both catalogs. 107-int-2 (1.86.0): rule (4) is HELD by
+  `tools/agent/test/listing-brief-pins.json` (a hash of each brief + the description it was written from: a changed
+  description with an unchanged brief fails; after checking the brief, `UPDATE_BRIEF_PINS=1 node test/catalog.test.mjs`);
+  the eval's mock refuses arguments like the tab (`tests/agent-eval/refusal.mjs`, the dispatcher's words) and the
+  seeded `lean-retry` row needs the next call right after a real refusal; the family "needs an action" error names
+  `what_can_you_do {"tool": <family>}` in BOTH twins (core `resolveFamilyCall`, cloud Worker `resolveCall`). An
+  automatic brief that cuts off the one-call way is a regression the eval shows (game_setup npc lost `path: "new"`:
+  crate-guard partial 3 of 3 until its ACTION_BRIEF).
 - **ROADMAP 72 (72-materials) — MATERIAL MAP SLOTS (LK1) AND LOOK ANIMATION IN GLB (LK4).** LK1: `lib/materialMaps.js` (the
   `materialmaps` history kind, write paths, receivers; `setObjectsMapSet` = the one seam a generator such as PBRnxt fills)
   + `lib/materialMapTextures.js` (apply, per-material transform, thumbs) + `materialParamRules.js` (`MAP_SLOTS`, inline

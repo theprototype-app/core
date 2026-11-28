@@ -1,6 +1,8 @@
 # Agent eval set (roadmap 85)
 
-Twenty-one spoken requests against one fixed room (`scene.json`), each run as a fresh `claude -p` against a stand-in for
+Fifty spoken requests (twenty-one at first; 107 T0 added ten from the owner's connector report of 27 Nov 2026: panels by
+name, rename a file, reveal, select without the camera, per-slot tiling, a chained mesh edit, a ui_state question, a
+Profiler figure, a HUD screen, a scene-wide shader edit) against one fixed room (`scene.json`), each run as a fresh `claude -p` against a stand-in for
 the claude.ai connector (`mock-connector.mjs`). The mock lists a Worker catalog through the Worker's **own** policy
 module (cloud `worker-mcp/src/catalog.js`, so tool families resolve exactly as in production), answers from the fixed
 scene and logs every call. `run.mjs` scores each request **pass / partial / fail** from the calls (`requests.json` says
@@ -17,6 +19,16 @@ The live pair: `git show origin/main:worker-mcp/catalog/tools.json` and `…:wor
 repo. `--model` (sonnet), `--only a,b`. Each run writes `<out>/<label>/score.json` plus one `.out.json` and call log per
 request. The `claude -p` runs from an empty temp folder outside any repo (inside core it loads CLAUDE.md: ~$1 a run
 instead of ~$0.02), with only the mock connector's tools.
+
+Each `score.json` also counts `made` and `refused` calls: refused / made is the wrong-first-call rate (a call the
+connector answered with an error). The mock answers `what_can_you_do {tool, action}` from the catalog's own full tools,
+as the tab does (107 T0: the listing is a short form, the full text is that one call).
+
+What a tool list costs at the start of a chat, in the model's own tokens (one turn with the list, one with none):
+
+```sh
+node tests/agent-eval/tokens.mjs <worker tools.json> <worker src/catalog.js>
+```
 
 The point is the difference between the two catalogs, not the absolute number: a listing that makes Claude choose worse
 shows up here before the owner re-syncs it in claude.ai.

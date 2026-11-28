@@ -6,6 +6,18 @@
      rendering, so maintainer notes stay out of the user-facing window. No emoji from
      1.64 on (owner rule: no emoji in the UI); the app strips them from older entries. -->
 
+## 1.86.0 — A lighter start
+
+### Faster to start
+- **AI apps start faster and cost less per chat**: the tool list an AI app (Claude) receives at the start of every chat is 40 % smaller. It says what each tool is for; the details of a tool are one call away, read only when needed. <!-- 107-tool-diet #670: 178.6 -> 107.0 KB, 69.7k -> 43.4k measured tokens -->
+- **Faster start in the editor**: the Animation, UV, Shader, HUD and Timeline editors, the mesh toolbox and the AI settings page now load in the background once the editor is up instead of before it: about 120 KB less to download before the editor appears. On Save-Data or a 2G link they load the first time you open them. <!-- 102-boot-diet-3 #664 -->
+
+### For AI agents and developers
+- **Agent contract 1.15.0** (additive, nothing renamed): `what_can_you_do {tool, action}` answers one tool's full description, fields, limits and examples. The connector lists a short form of every tool, and an argument refusal names the field, its type or limit, and that call. <!-- 107-int-2 Q1 -->
+
+### Compatibility
+- **Scene files**: no format change. **Sessions**: no message changed. <!-- 107-int-2 -->
+
 ## 1.85.1 — Steadier sessions
 
 - When someone watches your performance live, a notice says so, with **Stop**.

@@ -12,6 +12,7 @@ import { personToolReads } from '../../src/lib/ai/personToolNames.js';
 import { spawn } from 'node:child_process';
 import os from 'node:os';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { refusalFor } from './refusal.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const [label, catalogFile, policyFile, outDir] = process.argv.slice(2);
@@ -32,7 +33,7 @@ fs.mkdirSync(dir, { recursive: true });
 const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-eval-'));
 
 /** calls that only look never count against a request */
-const READS = new Set(['list_scene', 'status', 'screenshot', 'where_are_users', 'describe_node_types', 'what_can_you_do', 'list_materials', 'get_material', 'describe_shader_nodes', 'get_post', 'wait_for_edit', 'search_assets', 'list_hud', 'get_environment', 'inspect_runtime', 'validate_scene', 'logs', 'list_fonts']);
+const READS = new Set(['list_scene', 'status', 'screenshot', 'where_are_users', 'describe_node_types', 'what_can_you_do', 'list_materials', 'get_material', 'describe_shader_nodes', 'get_post', 'wait_for_edit', 'search_assets', 'list_hud', 'get_environment', 'inspect_runtime', 'validate_scene', 'logs', 'list_fonts', 'ui_state']);
 
 const SYSTEM =
 	'You are Claude in the claude.ai app, talking with a person (often by voice). The theprototype connector is connected to their open ' +
@@ -40,13 +41,27 @@ const SYSTEM =
 	catalog.instructions +
 	'\nDo what the person asks with the tools, then answer in one or two short spoken sentences.';
 
+/** 107-int-2: `refused` = an earlier call the tab refused; `{{refusal}}` in `setup` becomes the tab's own refusal
+ * words for it (argsSchema + the dispatcher's text, said the Worker's way), so the row tests what the model does
+ * with the real message: a lean action called with a wrong scalar must come right in ONE retry.
+ * @param {any} r */
+function setupText(r) {
+	if (!r.refused) return r.setup;
+	const call = policy.resolveCall(catalog, r.refused.tool, r.refused.args);
+	if (call.error) throw new Error(r.id + ': ' + call.error);
+	const why = refusalFor(call.tool, (call.def ?? catalog.byName.get(call.tool)).inputSchema, call.args);
+	if (!why) throw new Error(r.id + ': the seeded call is not refused');
+	const said = policy.withFamilyNames(catalog, { content: [{ type: 'text', text: why }], isError: true }).content[0].text;
+	return r.setup.replace('{{call}}', r.refused.tool + ' ' + JSON.stringify(r.refused.args)).replace('{{refusal}}', said);
+}
+
 /** @param {any} r */
 function run(r) {
 	const log = path.join(dir, r.id + '.jsonl');
 	fs.rmSync(log, { force: true });
 	const cfg = path.join(dir, r.id + '.mcp.json');
 	fs.writeFileSync(cfg, JSON.stringify({ mcpServers: { theprototype: { command: process.execPath, args: [path.join(HERE, 'mock-connector.mjs'), path.resolve(catalogFile), path.resolve(policyFile), log, ...(r.scene ? [r.scene] : [])] } } }));
-	const prompt = (r.setup ? '(Earlier in this conversation: ' + r.setup + ')\n\n' : '') + r.say;
+	const prompt = (r.setup ? '(Earlier in this conversation: ' + setupText(r) + ')\n\n' : '') + r.say;
 	const args = ['-p', prompt, '--model', model, '--mcp-config', cfg, '--strict-mcp-config', '--allowedTools', 'mcp__theprototype', '--tools', '', '--setting-sources', 'project', '--disable-slash-commands', '--no-session-persistence', '--system-prompt', SYSTEM, '--max-turns', '8', '--output-format', 'json'];
 	return new Promise((done) => {
 		const child = spawn('claude', args, { cwd, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -61,7 +76,7 @@ function run(r) {
 }
 
 /** @param {any} want @param {any} c @param {any[]} before */
-const matches = (want, c, before) => c.tool === want.tool && (!want.action || c.action === want.action) && !c.error && (!want.after || before.some((b) => b.tool === want.after));
+const matches = (want, c, before) => c.tool === want.tool && (!want.action || c.action === want.action || (c.batch ?? []).includes(want.action)) && !c.error && (!want.after || before.some((b) => b.tool === want.after));
 /** @param {any} c */
 // 104: the person's tools read on some actions only (files list/read, scene list), the tab's own rule
 const isRead = (c) => READS.has(c.tool) || READS.has(c.fine) || personToolReads(c.tool, { action: c.action });
@@ -88,7 +103,8 @@ await Promise.all(
 		while (next < todo.length) {
 			const r = todo[next++];
 			const got = await run(r);
-			results[r.id] = { score: score(r, got.calls), calls: got.calls.map((c) => c.tool + (c.action ? '{' + c.action + '}' : '') + (c.error ? ' ✗' : '')), code: got.code };
+			// 107 T0: `refused` = calls answered with an error (the wrong-first-call rate is refused / made)
+			results[r.id] = { score: score(r, got.calls), made: got.calls.length, refused: got.calls.filter((c) => c.error).length, calls: got.calls.map((c) => c.tool + (c.action ? '{' + c.action + '}' : c.batch ? '{[' + c.batch.join(',') + ']}' : '') + (c.error ? ' ✗' : '')), code: got.code };
 			console.log(label.padEnd(8), r.id.padEnd(14), results[r.id].score.padEnd(8), results[r.id].calls.join(' → '));
 		}
 	})
@@ -97,6 +113,8 @@ const tally = { pass: 0, partial: 0, fail: 0 };
 for (const r of Object.values(results)) tally[/** @type {'pass'|'partial'|'fail'} */ (r.score)]++;
 const total = todo.length;
 const points = tally.pass + tally.partial / 2;
-const summary = { label, model, catalog: catalog.version, tools: catalog.tools.length, when: new Date().toISOString(), ...tally, points, of: total, results };
+const made = Object.values(results).reduce((n, r) => n + r.made, 0);
+const refused = Object.values(results).reduce((n, r) => n + r.refused, 0);
+const summary = { label, model, catalog: catalog.version, tools: catalog.tools.length, when: new Date().toISOString(), ...tally, points, of: total, made, refused, results };
 fs.writeFileSync(path.join(dir, 'score.json'), JSON.stringify(summary, null, '\t'));
-console.log(`${label}: ${tally.pass} pass, ${tally.partial} partial, ${tally.fail} fail = ${points}/${total} (${catalog.tools.length} tools, ${model})`);
+console.log(`${label}: ${tally.pass} pass, ${tally.partial} partial, ${tally.fail} fail = ${points}/${total} (${catalog.tools.length} tools, ${model}); ${refused} of ${made} calls refused`);

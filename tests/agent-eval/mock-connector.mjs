@@ -15,6 +15,8 @@ const { Server } = await import(pathToFileURL(req.resolve('@modelcontextprotocol
 const { StdioServerTransport } = await import(pathToFileURL(req.resolve('@modelcontextprotocol/sdk/server/stdio.js')).href);
 const { ListToolsRequestSchema, CallToolRequestSchema } = await import(pathToFileURL(req.resolve('@modelcontextprotocol/sdk/types.js')).href);
 const policy = await import(pathToFileURL(policyFile).href);
+const { toolHelp } = await import(pathToFileURL(path.join(HERE, '..', '..', 'src', 'lib', 'agent', 'toolHelp.js')).href);
+const { refusalFor } = await import(pathToFileURL(path.join(HERE, 'refusal.mjs')).href);
 
 const catalog = policy.compileCatalog(JSON.parse(fs.readFileSync(catalogFile, 'utf8')));
 // 104 D1: a request may name its own scene (`scene` in requests.json: a file beside scene.json)
@@ -22,6 +24,8 @@ const scene = JSON.parse(fs.readFileSync(path.join(HERE, sceneFile || 'scene.jso
 const resolve = (/** @type {string} */ name, /** @type {any} */ args) =>
 	typeof policy.resolveCall === 'function' ? policy.resolveCall(catalog, name, args) : { tool: name, args, def: catalog.byName.get(name) };
 
+/** 107 T0: the floor and the table wear a texture, so "repeat the texture" has something to repeat */
+const TEXTURED = new Set(['Floor', 'Table']);
 let made = 0;
 /** the scene `scene {open}` switched to (the room starts in Workshop, with unsaved changes) */
 let openScene = 'Workshop';
@@ -37,12 +41,18 @@ function answer(tool, args) {
 		case 'screenshot':
 			return scene.screenshot ?? { note: 'a picture of the scene from iso: the floor, the table with the lamp on it, the crate and the ball beside it, the door' };
 		case 'what_can_you_do':
+			// 107 T0: {tool, action} = that tool's full text, from the catalog's own fine tools (the tab's answer)
+			if (typeof args?.tool === 'string' && args.tool.trim()) return toolHelp([...catalog.members.values(), ...catalog.tools].map((/** @type {any} */ t) => ({ name: t.name, description: t.description, parameters: t.inputSchema })), args);
 			return { say: 'I can build in your open theprototype tab.' };
+		case 'ui_state':
+			return { selection: [{ uuid: 'crate-1', name: 'Crate' }], inspector: { uuid: 'crate-1' }, flowEditor: { graph: 'scene' }, camera: { position: [4, 3, 6], target: [0, 1, 0] }, device: 'desktop', quality: { preset: 'high' }, panels: [{ name: 'Explorer', open: true, where: 'left' }, { name: 'Inspector', open: true, where: 'right' }], permissions: [] };
+		case 'scene_stats':
+			return { triangles: 1840, drawCalls: 14, textures: 3, lights: 2, frame: { avgMs: 6.1, p95Ms: 8.4 }, memoryMb: 212, budget: { target: 'desktop', tier: 'green' } };
 		case 'describe_node_types':
 			return { types: [{ type: 'spin', inputs: ['object'], params: { speed: 'number (turns per second)', axis: 'x|y|z' } }, { type: 'objectselector', outputs: ['object'], params: { uuid: 'string' } }] };
 		case 'list_materials':
 		case 'get_material':
-			return { materials: scene.list_scene.objects.map((/** @type {any} */ o) => ({ uuid: o.uuid, name: o.name, type: 'MeshStandardMaterial', color: o.color, roughness: 0.8, metalness: 0, maps: [] })) };
+			return { materials: scene.list_scene.objects.map((/** @type {any} */ o) => ({ uuid: o.uuid, name: o.name, type: 'MeshStandardMaterial', color: o.color, roughness: 0.8, metalness: 0, ...(TEXTURED.has(o.name) ? { maps: ['albedo'], slots: [{ id: 0, name: 'top', maps: { albedo: { hash: 'wood-1', tiling: [1, 1], offset: [0, 0], rotation: 0 } } }] } : { maps: [] }) })) };
 		case 'describe_shader_nodes':
 			return { groups: { Input: ['time', 'uv', 'color'], Math: ['sin', 'multiply', 'add'], Output: ['surface (albedo, emissive, roughness, metalness, opacity)'] } };
 		case 'get_post':
@@ -69,6 +79,8 @@ function answer(tool, args) {
 				return { opened: openScene, ...(saved ? { saved: 'Workshop' } : {}), note: 'The scene changed: call list_scene before editing.' };
 			}
 		case 'show':
+			if (args?.action === 'panels') return { panels: ['Explorer', 'Objects', 'Inspector', 'Configure Scene', 'Flow editor', 'Animation', 'Timeline', 'UV editor', 'Shader editor', 'HUD editor', 'Code', 'Profiler', 'Statistics'].map((name) => ({ name, open: name === 'Explorer' || name === 'Inspector' })), refused: [{ name: 'Settings', reason: 'settings' }] };
+			if (args?.action && args.action !== 'code') return { ok: true, action: args.action, changed: true, visible: true, front: true };
 			return { opened: 'door.js', line: Number(args?.line) || 1 };
 		case 'undo_last':
 			return { undone: [{ text: 'changed the floor colour' }] };
@@ -91,9 +103,21 @@ server.setRequestHandler(CallToolRequestSchema, async (/** @type {any} */ r) => 
 	const name = r.params.name;
 	const args = r.params.arguments ?? {};
 	const call = catalog.byName.has(name) ? resolve(name, args) : { error: 'Unknown tool: ' + name };
-	const row = { t: Date.now(), tool: name, action: typeof args.action === 'string' ? args.action : undefined, fine: call.tool, error: call.error };
+	// 107-int-2: the tab checks every call against the app tool's FULL schema (the listing may be a lean one) and
+	// refuses with the field, its type / limit and the help call; the Worker turns the app's name into the family's
+	if (!call.error && call.tool) {
+		const schema = (call.def ?? catalog.byName.get(call.tool))?.inputSchema;
+		const why = schema ? refusalFor(call.tool, schema, call.args ?? {}) : null;
+		if (why) call.error = why;
+	}
+	// 107 T0: a family's batch ({shapes: [{action: 'tube', …}]}) has no action of its own; its entries' actions are logged
+	const list = typeof args.action !== 'string' ? Object.values(args).find((v) => Array.isArray(v) && v.some((x) => typeof x?.action === 'string')) : undefined;
+	const row = { t: Date.now(), tool: name, action: typeof args.action === 'string' ? args.action : undefined, ...(list ? { batch: [...new Set(list.map((/** @type {any} */ x) => x?.action).filter((/** @type {any} */ a) => typeof a === 'string'))] } : {}), fine: call.tool, error: call.error };
 	fs.appendFileSync(logFile, JSON.stringify(row) + '\n');
-	if (call.error) return { content: [{ type: 'text', text: call.error }], isError: true };
+	if (call.error) {
+		const refused = { content: [{ type: 'text', text: call.error }], isError: true };
+		return typeof policy.withFamilyNames === 'function' ? policy.withFamilyNames(catalog, refused) : refused;
+	}
 	return { content: [{ type: 'text', text: JSON.stringify(answer(call.tool, call.args)) }] };
 });
 await server.connect(new StdioServerTransport());

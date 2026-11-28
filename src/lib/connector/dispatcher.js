@@ -83,6 +83,11 @@ export const CONNECTOR_SCHEMAS = /** @type {Record<string, any>} */ ({
 	}
 });
 
+/** 107 T0: a refused call names the help call (the connector lists a short form of every tool). The name is in
+ * double quotes so the Worker's family wording leaves it alone: the tab's help takes its own tool names.
+ * @param {string} tool @param {boolean} ownTool a tool the dispatcher answers itself: its listing is its whole text */
+export const helpHint = (tool, ownTool) => (ownTool ? '' : ' Every field of it: what_can_you_do {"tool": "' + tool + '"}.');
+
 /** tools that change nothing: allowed under a read scope */
 const READ_TOOLS = new Set([...READ_ONLY_TOOLS, ...BRIDGE_TOOLS, 'where_are_users']);
 
@@ -363,7 +368,7 @@ export function createDispatcher(deps) {
 			}
 			const check = validateArgs(bridge ? BRIDGE_SCHEMAS[tool] : own ? CONNECTOR_SCHEMAS[tool] : scene.get(tool), args);
 			if (!check.ok) {
-				deps.send(answerFrame(id, fail('invalid_args', 'Invalid arguments for ' + tool + ' — nothing ran. ' + check.problems.join('; '))));
+				deps.send(answerFrame(id, fail('invalid_args', 'Invalid arguments for ' + tool + ' — nothing ran. ' + check.problems.join('; ') + helpHint(tool, bridge || own))));
 				return;
 			}
 			// 104: files {list, read} only read (a look-only grant may call them)

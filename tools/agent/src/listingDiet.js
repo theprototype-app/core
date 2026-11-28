@@ -1,0 +1,205 @@
+// Roadmap 107 T0 — THE CONNECTOR'S LISTING DIET (the app's half, the help answer, is src/lib/agent/toolHelp.js). claude.ai receives every tool description and schema at the
+// start of every chat, so the connector lists a SHORT form: what a tool is for, the one rule that prevents the
+// most common wrong call, and every field with its type. Nothing is removed from the contract: every tool,
+// action, argument, type, enum, limit and `required` stays; only prose is shortened. The full text (the fine
+// tool's own description and schema, which the tab, `serve` and local agents still list) is one call away:
+// what_can_you_do {tool, action}. Pure: no SDK, no browser.
+
+/** byte budgets of the listing (UTF-8). `catalog.test.mjs` holds the whole list to LISTING_BUDGET. */
+export const DIET = Object.freeze({
+	/** a family action's line (its object's description) */
+	action: 140,
+	/** a field's description inside a family action */
+	field: 64,
+	/** a field's description on a standalone tool (fewer fields, read more often) */
+	ownField: 100,
+	/** a description one level further in (a field of a field) */
+	inner: 64,
+	/** a standalone tool's own text stays whole up to here; a longer one with no written brief is cut to it */
+	tool: 500
+});
+
+/** the whole connector listing (the tools as tools/list sends them), in bytes: the lane's gate is 110 KB */
+export const LISTING_BUDGET = 110_000;
+
+/** @type {Set<string>} */
+const NONE = new Set();
+
+/** a text that tells the agent how a question to a person is answered: never shortened (rule 5) */
+export const CONSENT = /needsConfirm|confirmId/;
+
+/** the mark of a shortened text: the rest is in what_can_you_do {tool, action} */
+export const MORE = '…';
+
+/** @param {string} s */
+const bytes = (s) => new TextEncoder().encode(s).length;
+
+/** the sentences of a description (a full stop followed by a space and a new sentence; "e.g." and decimals stay whole) */
+/** @param {string} text @returns {string[]} */
+export function sentences(text) {
+	const t = String(text ?? '').replace(/\s+/g, ' ').trim();
+	if (!t) return [];
+	/** @type {string[]} */
+	const out = [];
+	let from = 0;
+	const re = /[.!?](?=\s+[A-Z"'`([{])/g;
+	for (let m = re.exec(t); m; m = re.exec(t)) {
+		const piece = t.slice(from, m.index + 1);
+		// "e.g. A …", "i.e. The …" are not sentence ends
+		if (/\b(e\.g|i\.e|vs|approx)\.$/.test(piece)) continue;
+		out.push(piece.trim());
+		from = m.index + 1;
+	}
+	const rest = t.slice(from).trim();
+	if (rest) out.push(rest);
+	return out;
+}
+
+/**
+ * The start of a text within `max` bytes: whole sentences while they fit; a first sentence that is too long is cut
+ * at its last clause break and marked with MORE. A text that already fits comes back as it is.
+ * @param {string} text @param {number} max @returns {string}
+ */
+export function brief(text, max) {
+	const t = String(text ?? '').replace(/\s+/g, ' ').trim();
+	if (bytes(t) <= max) return t;
+	const all = sentences(t);
+	let out = '';
+	for (const s of all) {
+		const next = out ? out + ' ' + s : s;
+		if (bytes(next) > max - 2) break;
+		out = next;
+	}
+	if (out) return out + ' ' + MORE;
+	// the first sentence alone is too long: cut at a clause break, never inside a word
+	const first = all[0] ?? t;
+	let cut = '';
+	for (const ch of first) {
+		if (bytes(cut + ch) > max - 2) break;
+		cut += ch;
+	}
+	const breaks = ['; ', ': ', ' — ', ', ', ' ('].map((b) => cut.lastIndexOf(b)).filter((i) => i > cut.length * 0.45);
+	const at = breaks.length ? Math.max(...breaks) : cut.lastIndexOf(' ');
+	return (at > 0 ? cut.slice(0, at) : cut).replace(/[\s,;:(—-]+$/, '') + MORE;
+}
+
+/** a description that only says the field's own name again ("the name", "Name.", "uuids") @param {string} key @param {string} text */
+export function repeatsName(key, text) {
+	const words = (/** @type {string} */ s) =>
+		s
+			.replace(/([a-z])([A-Z])/g, '$1 $2')
+			.toLowerCase()
+			.replace(/[^a-z0-9]+/g, ' ')
+			.replace(/\b(the|a|an|its|of|this|object|objects)\b/g, ' ')
+			.replace(/\s+/g, ' ')
+			.trim();
+	const k = words(key);
+	const d = words(text);
+	return !d || d === k || d + 's' === k || d === k + 's';
+}
+
+/**
+ * A schema with its prose shortened: every property, type, enum, limit, `required` and nesting stays; a description
+ * is cut to `max` bytes (brief), and dropped when it only repeats the property name. `examples` go (they are in the
+ * full text). Never changes a non-description keyword.
+ * @param {any} schema @param {number} max 0 = no descriptions at all (names, types, enums and limits only)
+ * @param {string} [key] the property this schema sits under @param {number} [inner] the budget inside a field (default max)
+ * @param {Set<string>} [whole] field names whose description stays as it is
+ * @returns {any}
+ */
+export function dietSchema(schema, max, key = '', inner = max, whole = NONE) {
+	if (Array.isArray(schema)) return schema.map((s) => dietSchema(s, max, key, inner, whole));
+	if (!schema || typeof schema !== 'object') return schema;
+	/** @type {Record<string, any>} */
+	const out = {};
+	for (const [k, v] of Object.entries(schema)) {
+		if (k === 'examples') continue;
+		if (k === 'description' && typeof v === 'string') {
+			// consent is never shortened: how a question to a person is answered stays word for word
+			if (CONSENT.test(v) || whole.has(key)) out[k] = v;
+			else if (max > 0 && !(key && repeatsName(key, v))) out[k] = brief(v, max);
+		} else if (k === 'properties' && v && typeof v === 'object') {
+			// a field's own fields (one level further in) take the tighter `inner` budget
+			out[k] = Object.fromEntries(Object.entries(v).map(([name, s]) => [name, dietSchema(s, key ? inner : max, name, inner, whole)]));
+		} else if (k === 'enum' || k === 'required' || k === 'default' || k === 'const') {
+			out[k] = v;
+		} else out[k] = dietSchema(v, max, key, inner, whole);
+	}
+	return out;
+}
+
+/** keywords a lean schema drops: a scalar's type and every numeric limit (the tab still enforces them) */
+const LIMITS = new Set(['minimum', 'maximum', 'exclusiveMinimum', 'exclusiveMaximum', 'minLength', 'maxLength', 'minItems', 'maxItems', 'multipleOf', 'default']);
+const SCALARS = new Set(['string', 'number', 'integer', 'boolean']);
+
+/**
+ * A RARER action's schema as the listing carries it: every field NAME at every depth, what is an array or an object,
+ * every enum and `required`; no descriptions (consent text excepted), no scalar types, no limits. The agent reads
+ * what_can_you_do {tool, action} before calling it; the tab checks the call against the full schema either way.
+ * @param {any} schema @returns {any}
+ */
+export function leanSchema(schema) {
+	if (Array.isArray(schema)) return schema.map(leanSchema);
+	if (!schema || typeof schema !== 'object') return schema;
+	/** @type {Record<string, any>} */
+	const out = {};
+	for (const [k, v] of Object.entries(schema)) {
+		if (k === 'examples' || LIMITS.has(k)) continue;
+		if (k === 'description') {
+			if (typeof v === 'string' && CONSENT.test(v)) out[k] = v;
+		} else if (k === 'type') {
+			if (!(typeof v === 'string' && SCALARS.has(v))) out[k] = v;
+		} else if (k === 'properties' && v && typeof v === 'object') {
+			out[k] = Object.fromEntries(Object.entries(v).map(([name, s]) => [name, leanSchema(s)]));
+		} else if (k === 'items') {
+			const items = leanSchema(v);
+			if (items && typeof items === 'object' && Object.keys(items).length) out[k] = items;
+		} else if (k === 'enum' || k === 'required' || k === 'const') out[k] = v;
+		else out[k] = leanSchema(v);
+	}
+	return out;
+}
+
+/**
+ * Fields that mean the same in several actions of one family, written ONCE: a top-level field whose (shortened)
+ * description is the same text in two or more actions. Returns the shared lines and the action schemas without them.
+ * @param {[string, any][]} actions [action, its dieted object schema]
+ * @returns {{shared: [string, string][], actions: [string, any][]}}
+ */
+export function shareFields(actions) {
+	/** @type {Map<string, number>} */
+	const seen = new Map();
+	for (const [, schema] of actions)
+		for (const [name, p] of Object.entries(schema?.properties ?? {})) {
+			if (typeof p?.description !== 'string') continue;
+			const id = name + '\n' + p.description;
+			seen.set(id, (seen.get(id) ?? 0) + 1);
+		}
+	/** one line per field NAME: a name with two different shared texts keeps both in place (they differ per action) */
+	/** @type {Map<string, string[]>} */
+	const byName = new Map();
+	for (const [id, n] of seen) {
+		if (n < 2) continue;
+		const [name, text] = id.split('\n');
+		byName.set(name, [...(byName.get(name) ?? []), text]);
+	}
+	/** @type {[string, string][]} */
+	const shared = [...byName].filter(([, texts]) => texts.length === 1).map(([name, texts]) => [name, texts[0]]);
+	const drop = new Map(shared);
+	return {
+		shared,
+		actions: actions.map(([action, schema]) => [
+			action,
+			{
+				...schema,
+				properties: Object.fromEntries(
+					Object.entries(schema?.properties ?? {}).map(([name, p]) => {
+						if (drop.get(name) !== p?.description) return [name, p];
+						const { description: _d, ...rest } = p;
+						return [name, rest];
+					})
+				)
+			}
+		])
+	};
+}

@@ -57,6 +57,12 @@ export function whatCanYouDo(facts) {
 /** the schema tpAgent registers (agent-only extra tool; read-only) */
 export const WHAT_CAN_YOU_DO_SCHEMA = {
 	description:
-		'Answer "what can you do here?": a short spoken summary of what you can build in this tab, what you cannot do, and example requests. Changes nothing.',
-	parameters: { type: 'object', properties: {} }
+		'Answer "what can you do here?": a short spoken summary of what you can build in this tab, what you cannot do, and example requests. With tool (and action, for a tool that takes one): the FULL description, fields, limits and examples of that one tool. Changes nothing.',
+	parameters: {
+		type: 'object',
+		properties: {
+			tool: { type: 'string', description: 'a tool name: answers that tool\'s full description and fields instead of the summary' },
+			action: { type: 'string', description: 'with tool: one of its actions (set_look "material"); left out = the list of its actions' }
+		}
+	}
 };

@@ -20,6 +20,7 @@ import { meshGenReady } from '$lib/ai/meshProviders.js';
 import { behaviourHost } from '$lib/ai/aiExtensions.js';
 import { missingToolsFor } from './toolPolicy.js';
 import { whatCanYouDo, WHAT_CAN_YOU_DO_SCHEMA } from './voiceHelp.js';
+import { toolHelp, helpTools } from './toolHelp.js'; // 107 T0
 import { peerMeshReady, askMeshState, requestHostMesh } from './meshRelay.js';
 import { takeScreenshot, lastShot } from './screenshot.js';
 import { agentInbox } from './agentInbox.js';
@@ -586,8 +587,11 @@ export function createTpAgent(extra = {}) {
 			// 86 T3: "what can you do here?" for a voice conversation (the connector, serve)
 			what_can_you_do: {
 				schema: WHAT_CAN_YOU_DO_SCHEMA,
-				run: () =>
-					whatCanYouDo({
+				run: (args) =>
+					// 107 T0: {tool, action} = that tool's full text (the connector lists a short form of every tool)
+					typeof args?.tool === 'string' && args.tool.trim()
+						? toolHelp([...core.agent.tools(), ...(extra.connector ? helpTools() : [])], args, undefined, ['status', 'screenshot', 'wait_for_edit', ...(extra.connector ? ['where_are_users', 'join_session'] : [])])
+						: whatCanYouDo({
 						status: core.agent.status(),
 						tools: [...core.agent.tools().map((/** @type {any} */ t) => t?.function?.name ?? t?.name), 'screenshot', ...(extra.connector ? ['where_are_users'] : [])]
 					})

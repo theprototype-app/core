@@ -447,10 +447,12 @@ h.run(async () => {
 			if (!hit) console.log(`(Ctrl+K lists no window:${w.key} row for "${w.title}")`);
 		},
 		show: async (w) => {
-			await A.page.evaluate(
-				(name) => window.__tp.test.v1.showTool.showTool({ action: 'panel', name, state: 'open' }),
-				w.show
-			);
+			// 107-int-2: since 1.85 a grant is PER APP (showGrants; the old show:allow:<kind> key is read once, at load, as
+			// Claude's), so grant Claude and ask as Claude: an ungranted call only asks the person and opens nothing
+			await A.page.evaluate(async (name) => {
+				window.__tp.test.v1.showGrants.setAlways('panel', true, 'Claude');
+				return window.__tp.test.v1.showTool.showTool({ action: 'panel', name, state: 'open' }, { by: 'Claude' });
+			}, w.show);
 		}
 	};
 	for (const w of WINDOWS) {

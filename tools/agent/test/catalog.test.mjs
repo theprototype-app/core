@@ -1,8 +1,10 @@
 // The static tool catalog (roadmap 86 T4 + 56 C19) and its voice instructions (86 T3). Pure: no browser.
 // Run: node test/catalog.test.mjs
 import fs from 'node:fs';
-import { buildCatalog, connectorInstructions, annotate, guidanceGaps, withGuidance, CATALOG_FORMAT, CONNECTOR_FAMILIES, CONNECTOR_STANDALONE, connectorView, resolveFamilyCall, sayFamilyNames, sayToolNames, familyNames } from '../src/catalog.js';
+import { buildCatalog, connectorInstructions, annotate, guidanceGaps, withGuidance, CATALOG_FORMAT, CONNECTOR_FAMILIES, CONNECTOR_STANDALONE, connectorView, listedTool, withConsent, helpCall, HELPED, CONSENT_TOOLS, resolveFamilyCall, sayFamilyNames, sayToolNames, familyNames } from '../src/catalog.js';
 import { BRIDGE_TOOL_NAMES } from '../src/mcpTools.js';
+import { DIET, LISTING_BUDGET, MORE, CONSENT, brief, dietSchema, leanSchema, repeatsName, sentences, shareFields } from '../src/listingDiet.js';
+import { CONNECTOR_BRIEF, ACTION_BRIEF, DESCRIBED_ACTIONS } from '../src/listingBriefs.js';
 
 let pass = 0;
 let fail = 0;
@@ -74,7 +76,7 @@ check('join_session (86-fix N2) is listed as an edit that asks the person', c.to
 	check('TB: a family lists only the actions whose tool exists', JSON.stringify(v.families.create_shape) === '{"lathe":"create_lathe"}' && Object.keys(v.families.set_look).join() === 'material,get_material');
 	const look = v.tools.find((t) => t.name === 'set_look');
 	check('TB: the action is required and an enum; each action carries its tool\'s own schema', look.inputSchema.required.join() === 'action' && look.inputSchema.properties.action.enum.join() === 'material,get_material' && look.inputSchema.properties.material.properties.x.type === 'number');
-	check('TB: fine names inside a family say the connector\'s way', /edit_shape \{action: 'pivot'\}/.test(look.inputSchema.properties.material.description) && !/\bset_pivot\b/.test(look.inputSchema.properties.material.description));
+	check('TB: fine names inside a family say the connector\'s way', /edit_shape \{action: 'pivot'\}/.test(look.inputSchema.properties.get_material.description) && !/\bset_pivot\b/.test(look.inputSchema.properties.get_material.description));
 	check('TB: a family is an edit; read-only only when every action is (it never is)', look.annotations.readOnlyHint === false && typeof look.annotations.destructiveHint === 'boolean');
 	check('TB: the connector view has its own instructions and no guidance gap', typeof v.instructions === 'string' && guidanceGaps(v).length === 0);
 	let stray = '';
@@ -175,6 +177,104 @@ check('catalog.json: 78 adds create_shape {path}, no new connector name', (() =>
 	const names = new Set([...Object.keys(f), ...(v.tools ?? []).map((/** @type {any} */ t) => t.name)]);
 	return f.create_shape?.path === 'create_path' && !names.has('create_path') && !names.has('path');
 })());
+
+// ── 107 T0: the connector's listing diet ─────────────────────────────────────────────────────────────────────
+{
+	const size = (/** @type {string} */ s) => new TextEncoder().encode(s).length;
+	check('diet: brief keeps a text that fits, whole', brief('Short text. Two sentences.', 100) === 'Short text. Two sentences.');
+	check('diet: brief keeps whole sentences and marks the cut', brief('First sentence here. Second sentence that is rather long and will not fit.', 30) === 'First sentence here. ' + MORE);
+	check('diet: a first sentence that is too long is cut at a clause, never inside a word', (() => {
+		const out = brief('uuid of a group (or any object, not a light or camera) to nest under — position and rotation are then LOCAL to it', 60);
+		return out.endsWith(MORE) && size(out) <= 60 && /^uuid of a group/.test(out) && !/\s…$/.test(out);
+	})());
+	check('diet: "e.g." does not end a sentence', sentences('Spin a rotor, e.g. A fan. Then stop.').length === 2);
+	check('diet: a description that only repeats the field name goes', repeatsName('parentUuid', 'the parent uuid') && repeatsName('name', 'Name.') && !repeatsName('rotation', 'Euler radians'));
+	const schema = { type: 'object', properties: { name: { type: 'string', description: 'the name' }, at: { type: 'array', items: { type: 'number' }, minItems: 3, maxItems: 3, description: 'x'.repeat(40) + '. ' + 'y'.repeat(200) }, kind: { type: 'string', enum: ['a', 'b'], description: 'which' }, confirmId: { type: 'string', description: 'the id a needsConfirm answer gave: ' + 'z'.repeat(200) } }, required: ['at'] };
+	const d = dietSchema(schema, 64);
+	check('diet: dietSchema keeps every name, type, enum, limit and required', Object.keys(d.properties).join() === 'name,at,kind,confirmId' && d.properties.at.minItems === 3 && d.properties.at.items.type === 'number' && d.properties.kind.enum.join() === 'a,b' && d.required.join() === 'at');
+	check('diet: dietSchema shortens prose and drops a name echo', d.properties.name.description === undefined && size(d.properties.at.description) <= 64 && d.properties.kind.description === 'which');
+	check('diet: a consent text is never shortened', d.properties.confirmId.description === schema.properties.confirmId.description && leanSchema(schema).properties.confirmId.description === schema.properties.confirmId.description);
+	const lean = leanSchema(schema);
+	check('diet: a lean schema keeps names, structure, enums and required; no scalar types, limits or prose', Object.keys(lean.properties).join() === 'name,at,kind,confirmId' && lean.properties.at.type === 'array' && lean.properties.at.minItems === undefined && lean.properties.kind.enum.join() === 'a,b' && lean.properties.kind.type === undefined && lean.properties.kind.description === undefined && lean.required.join() === 'at');
+	const sh = shareFields([['a', { type: 'object', properties: { color: { type: 'string', description: 'hex' }, x: { type: 'number', description: 'only a' } } }], ['b', { type: 'object', properties: { color: { type: 'string', description: 'hex' } } }]]);
+	check('diet: a field described the same in two actions is written once', JSON.stringify(sh.shared) === '[["color","hex"]]' && sh.actions[0][1].properties.color.description === undefined && sh.actions[0][1].properties.color.type === 'string' && sh.actions[0][1].properties.x.description === 'only a');
+	check('diet: withConsent appends a consent sentence the short form left out, word for word', withConsent('Sets the sky. It answers needsConfirm, then repeat with confirmId. One undo step.', 'Sets the sky.') === 'Sets the sky. It answers needsConfirm, then repeat with confirmId.');
+	const long = annotate({ name: 'brand_new', description: ('A long sentence about the tool. '.repeat(30)).trim(), inputSchema: { type: 'object', properties: { x: { type: 'number' } } } });
+	const listed = listedTool(long);
+	check('diet: a long tool with no written brief is cut to its first sentences and names the help call', size(listed.description) < DIET.tool + 80 && listed.description.includes(helpCall('brand_new')));
+	check('diet: a short tool with nothing to shorten is listed as it is', listedTool(annotate({ name: 'tiny', description: 'Does one thing.', inputSchema: { type: 'object', properties: {} } })).description === 'Does one thing.');
+
+	// the committed catalog: the budget, and the contract (rule 5: nothing removed or renamed)
+	const v = committed.connector;
+	const fineBy = new Map(committed.tools.map((/** @type {any} */ t) => [t.name, t]));
+	const out = new Set([...(committed.connectorExcluded ?? []), 'generate_mesh', 'connect']);
+	const list = v.tools.filter((/** @type {any} */ t) => !out.has(t.name));
+	const total = list.reduce((/** @type {number} */ n, /** @type {any} */ t) => n + size(JSON.stringify({ name: t.name, description: t.description, inputSchema: t.inputSchema, annotations: t.annotations })), 0);
+	console.log('     the connector listing: ' + list.length + ' tools, ' + total + ' bytes (budget ' + LISTING_BUDGET + ')');
+	check('diet: the connector listing fits the budget (107 T0 gate: 110 KB)', total <= LISTING_BUDGET);
+	/** every field path of a schema, with its enum @param {any} s @param {string} at @param {Map<string, string>} into */
+	const paths = (s, at, into) => {
+		if (!s || typeof s !== 'object') return into;
+		if (Array.isArray(s)) {
+			for (const x of s) paths(x, at, into);
+			return into;
+		}
+		if (Array.isArray(s.required)) into.set(at + '#required', s.required.join());
+		for (const [k, x] of Object.entries(s)) {
+			if (k === 'properties' && x && typeof x === 'object') for (const [name, p] of Object.entries(x)) paths(p, at + '.' + name, into.set(at + '.' + name, Array.isArray(/** @type {any} */ (p)?.enum) ? /** @type {any} */ (p).enum.join() : ''));
+			else if (k !== 'enum' && k !== 'required') paths(x, at, into);
+		}
+		return into;
+	};
+	/** @type {string[]} */
+	const lost = [];
+	const same = (/** @type {any} */ fine, /** @type {any} */ shown, /** @type {string} */ where) => {
+		const got = paths(shown, '', new Map());
+		for (const [p, e] of paths(fine, '', new Map())) if (got.get(p) !== e) lost.push(where + p);
+	};
+	for (const t of list) {
+		const actions = v.families[t.name];
+		if (!actions) {
+			if (fineBy.has(t.name)) same(fineBy.get(t.name).inputSchema, t.inputSchema, t.name);
+			else lost.push(t.name + ' (no source)');
+			continue;
+		}
+		const batch = CONNECTOR_FAMILIES[t.name].batch;
+		for (const [action, fine] of Object.entries(actions)) {
+			if (batch?.key === action) same(fineBy.get(fine).inputSchema.properties[action], t.inputSchema.properties[action], t.name + '.' + action);
+			else same(fineBy.get(fine).inputSchema, t.inputSchema.properties[action], t.name + '.' + action);
+			if (batch?.key !== action && !t.inputSchema.properties.action.enum.includes(action)) lost.push(t.name + ' action ' + action);
+		}
+	}
+	if (lost.length) console.log('     lost: ' + lost.slice(0, 12).join(', '));
+	check('diet: no argument, enum value or required field of any tool or action is missing from the listing', lost.length === 0);
+	// consent: every needsConfirm / confirmId sentence of a tool's own text is in its listing, word for word
+	const own = (/** @type {any} */ t) => String(t.description).split('\n').filter((/** @type {string} */ l) => !v.instructions.split('\n').includes(l) && !committed.instructions.split('\n').includes(l)).join('\n');
+	/** @type {string[]} */
+	const shortened = [];
+	for (const t of list) {
+		const actions = v.families[t.name];
+		const pairs = actions ? Object.entries(actions).map(([action, fine]) => [fineBy.get(fine), String(t.inputSchema.properties[action].description ?? '')]) : fineBy.has(t.name) ? [[fineBy.get(t.name), t.description]] : [];
+		for (const [fine, shown] of pairs) for (const s of sentences(own(fine))) if (CONSENT.test(s) && !shown.includes(sayFamilyNames(s)) && !shown.includes(s)) shortened.push(fine.name + ': ' + s.slice(0, 60));
+	}
+	if (shortened.length) console.log('     shortened consent: ' + shortened.join(' | '));
+	check('diet: no consent sentence (needsConfirm / confirmId) is shortened', shortened.length === 0);
+	check('diet: the consent tools and the dispatcher\'s unhelped tools are listed whole', [...CONSENT_TOOLS, 'join_session', 'wait_for_edit'].every((n) => own(list.find((/** @type {any} */ t) => t.name === n)) === own(fineBy.get(n))));
+	check('diet: show still names every refused surface', /Never opens sign-in, account, settings, consent, publishing or export, connected apps or payment \(each refused by name, with its reason\)/.test(list.find((/** @type {any} */ t) => t.name === 'show').description));
+	// a shortened tool names its help call; a family names it once for its actions
+	const noHelp = list.filter((/** @type {any} */ t) => {
+		const fine = fineBy.get(t.name);
+		const cut = v.families[t.name] || (fine && (own(t) !== own(fine) || JSON.stringify(t.inputSchema) !== JSON.stringify(fine.inputSchema)));
+		return cut && !t.description.includes('what_can_you_do {"tool": "' + t.name + '"');
+	});
+	check('diet: every shortened tool names what_can_you_do {tool} for its full text', noHelp.length === 0);
+	check('diet: what_can_you_do takes tool + action', (() => {
+		const w = list.find((/** @type {any} */ t) => t.name === 'what_can_you_do');
+		return w.inputSchema.properties.tool?.type === 'string' && w.inputSchema.properties.action?.type === 'string' && w.annotations.readOnlyHint === true;
+	})());
+	check('diet: every written brief and described action is a tool that exists', [...Object.keys(CONNECTOR_BRIEF), ...Object.keys(ACTION_BRIEF), ...DESCRIBED_ACTIONS, ...HELPED].every((n) => fineBy.has(n)));
+	check('diet: the connector\'s instructions keep the standing lines only, each still in a description', v.instructions.split('\n').length === 6 && /VOICE/.test(v.instructions) && /undo_last/.test(v.instructions) && /Call status first/.test(v.instructions) && guidanceGaps(v).length === 0 && committed.instructions.split('\n').length > 6);
+}
 
 console.log('\n' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);

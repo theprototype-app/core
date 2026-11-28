@@ -19,6 +19,9 @@ import { HIDDEN_THROTTLE_MS, MAX_IMAGE_BASE64 } from './protocol.js';
 import { connectorState, CONNECTOR_IDLE } from './connectorStore.js';
 import { connectorProvider } from '../cloudHooks.js';
 import { createConnectorAgent } from '../agent/tpAgent.js';
+import { registerHelpTools } from '../agent/toolHelp.js'; // 107 T0
+import { BRIDGE_HELP } from './bridgeHelp.js';
+import { BRIDGE_SCHEMAS, CONNECTOR_SCHEMAS } from './dispatcher.js';
 import { whoOf, connectorLabelFor } from './appName.js';
 import { startAgentRecorder, stopAgentRecorder } from '../agentLogRecorder.js';
 import { showConfirm } from '../confirmDialog.js';
@@ -111,6 +114,8 @@ export function youOf(st) {
 function setup() {
 	if (client) return client;
 	core = createConnectorAgent(label, who);
+	// 107 T0: what_can_you_do {tool} answers the long text of the dispatcher's own tools too
+	registerHelpTools(Object.entries(BRIDGE_HELP).map(([name, description]) => ({ name, description, parameters: BRIDGE_SCHEMAS[name] ?? CONNECTOR_SCHEMAS[name] ?? { type: 'object', properties: {} } })));
 	const agent = core.agent;
 	/** answers that finished during a blip @type {string[]} */
 	const unsent = [];

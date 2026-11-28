@@ -21,6 +21,7 @@ import { behaviourHost } from '$lib/ai/aiExtensions.js';
 import { missingToolsFor } from './toolPolicy.js';
 import { whatCanYouDo, WHAT_CAN_YOU_DO_SCHEMA } from './voiceHelp.js';
 import { toolHelp, helpTools } from './toolHelp.js'; // 107 T0
+import { CONNECTOR_BLOCKED_TOOLS } from '$lib/connector/protocol.js'; // 107 T0: no help for a tool the connector never runs
 import { peerMeshReady, askMeshState, requestHostMesh } from './meshRelay.js';
 import { takeScreenshot, lastShot } from './screenshot.js';
 import { agentInbox } from './agentInbox.js';
@@ -590,7 +591,7 @@ export function createTpAgent(extra = {}) {
 				run: (args) =>
 					// 107 T0: {tool, action} = that tool's full text (the connector lists a short form of every tool)
 					typeof args?.tool === 'string' && args.tool.trim()
-						? toolHelp([...core.agent.tools(), ...(extra.connector ? helpTools() : [])], args, undefined, ['status', 'screenshot', 'wait_for_edit', ...(extra.connector ? ['where_are_users', 'join_session'] : [])])
+						? toolHelp(extra.connector ? [...core.agent.tools().filter((/** @type {any} */ t) => !CONNECTOR_BLOCKED_TOOLS.has(t?.function?.name ?? t?.name)), ...helpTools()] : core.agent.tools(), args, undefined, ['status', 'screenshot', 'wait_for_edit', ...(extra.connector ? ['where_are_users', 'join_session'] : [])])
 						: whatCanYouDo({
 						status: core.agent.status(),
 						tools: [...core.agent.tools().map((/** @type {any} */ t) => t?.function?.name ?? t?.name), 'screenshot', ...(extra.connector ? ['where_are_users'] : [])]

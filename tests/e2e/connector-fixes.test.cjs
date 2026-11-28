@@ -60,7 +60,9 @@ h.run(async () => {
 	const helpFine = await call('what_can_you_do', { tool: 'create_behaviour' }, 'read');
 	h.check(/EXAMPLE \(passes the lint/.test(helpFine?.result?.help ?? '') && /kit\.pickups\.register/.test(helpFine.result.help), 'create_behaviour: the whole API and the worked example are one call away');
 	const helpNone = await call('what_can_you_do', { tool: 'import_model' }, 'read');
-	h.check(/No tool "import_model" here/.test(helpNone?.result?.error ?? '') && !/import_model,/.test(helpNone.result.error.split('one of:')[1] ?? ''), 'a tool this tab does not answer has no help, and is not offered');
+	// an unknown name is an ERROR answer (the tab's {error} travels as a failed call), listing what can be asked
+	const noneText = String(helpNone?.error?.message ?? '');
+	h.check(/No tool "import_model" here/.test(noneText) && /set_look/.test(noneText) && !/\bimport_model,|\bplaytest\b|\bset_material\b/.test(noneText.split('one of:')[1] ?? 'import_model,'), `a tool the connector never runs has no help, and is not offered (${noneText.slice(0, 90)})`);
 	const badArgs = await call('set_material', { objects: 'not-a-list' });
 	h.check(badArgs?.error?.code === 'invalid_args' && badArgs.error.message.includes('what_can_you_do {"tool": "set_material"}'), `an argument refusal names the help call (${badArgs?.error?.message?.slice(0, 160)})`);
 	const stillSay = await call('what_can_you_do', { tool: '  ' }, 'read');

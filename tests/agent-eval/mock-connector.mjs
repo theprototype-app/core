@@ -15,6 +15,7 @@ const { Server } = await import(pathToFileURL(req.resolve('@modelcontextprotocol
 const { StdioServerTransport } = await import(pathToFileURL(req.resolve('@modelcontextprotocol/sdk/server/stdio.js')).href);
 const { ListToolsRequestSchema, CallToolRequestSchema } = await import(pathToFileURL(req.resolve('@modelcontextprotocol/sdk/types.js')).href);
 const policy = await import(pathToFileURL(policyFile).href);
+const { toolHelp } = await import(pathToFileURL(path.join(HERE, '..', '..', 'src', 'lib', 'agent', 'toolHelp.js')).href);
 
 const catalog = policy.compileCatalog(JSON.parse(fs.readFileSync(catalogFile, 'utf8')));
 // 104 D1: a request may name its own scene (`scene` in requests.json: a file beside scene.json)
@@ -37,7 +38,13 @@ function answer(tool, args) {
 		case 'screenshot':
 			return scene.screenshot ?? { note: 'a picture of the scene from iso: the floor, the table with the lamp on it, the crate and the ball beside it, the door' };
 		case 'what_can_you_do':
+			// 107 T0: {tool, action} = that tool's full text, from the catalog's own fine tools (the tab's answer)
+			if (typeof args?.tool === 'string' && args.tool.trim()) return toolHelp([...catalog.members.values(), ...catalog.tools].map((/** @type {any} */ t) => ({ name: t.name, description: t.description, parameters: t.inputSchema })), args);
 			return { say: 'I can build in your open theprototype tab.' };
+		case 'ui_state':
+			return { selection: [{ uuid: 'crate-1', name: 'Crate' }], inspector: { uuid: 'crate-1' }, flowEditor: { graph: 'scene' }, camera: { position: [4, 3, 6], target: [0, 1, 0] }, device: 'desktop', quality: { preset: 'high' }, panels: [{ name: 'Explorer', open: true, where: 'left' }, { name: 'Inspector', open: true, where: 'right' }], permissions: [] };
+		case 'scene_stats':
+			return { triangles: 1840, drawCalls: 14, textures: 3, lights: 2, frame: { avgMs: 6.1, p95Ms: 8.4 }, memoryMb: 212, budget: { target: 'desktop', tier: 'green' } };
 		case 'describe_node_types':
 			return { types: [{ type: 'spin', inputs: ['object'], params: { speed: 'number (turns per second)', axis: 'x|y|z' } }, { type: 'objectselector', outputs: ['object'], params: { uuid: 'string' } }] };
 		case 'list_materials':
@@ -69,6 +76,8 @@ function answer(tool, args) {
 				return { opened: openScene, ...(saved ? { saved: 'Workshop' } : {}), note: 'The scene changed: call list_scene before editing.' };
 			}
 		case 'show':
+			if (args?.action === 'panels') return { panels: ['Explorer', 'Objects', 'Inspector', 'Configure Scene', 'Flow editor', 'Animation', 'Timeline', 'UV editor', 'Shader editor', 'HUD editor', 'Code', 'Profiler', 'Statistics'].map((name) => ({ name, open: name === 'Explorer' || name === 'Inspector' })), refused: [{ name: 'Settings', reason: 'settings' }] };
+			if (args?.action && args.action !== 'code') return { ok: true, action: args.action, changed: true, visible: true, front: true };
 			return { opened: 'door.js', line: Number(args?.line) || 1 };
 		case 'undo_last':
 			return { undone: [{ text: 'changed the floor colour' }] };

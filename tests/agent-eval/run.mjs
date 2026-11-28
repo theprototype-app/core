@@ -32,7 +32,7 @@ fs.mkdirSync(dir, { recursive: true });
 const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-eval-'));
 
 /** calls that only look never count against a request */
-const READS = new Set(['list_scene', 'status', 'screenshot', 'where_are_users', 'describe_node_types', 'what_can_you_do', 'list_materials', 'get_material', 'describe_shader_nodes', 'get_post', 'wait_for_edit', 'search_assets', 'list_hud', 'get_environment', 'inspect_runtime', 'validate_scene', 'logs', 'list_fonts']);
+const READS = new Set(['list_scene', 'status', 'screenshot', 'where_are_users', 'describe_node_types', 'what_can_you_do', 'list_materials', 'get_material', 'describe_shader_nodes', 'get_post', 'wait_for_edit', 'search_assets', 'list_hud', 'get_environment', 'inspect_runtime', 'validate_scene', 'logs', 'list_fonts', 'ui_state']);
 
 const SYSTEM =
 	'You are Claude in the claude.ai app, talking with a person (often by voice). The theprototype connector is connected to their open ' +
@@ -88,7 +88,8 @@ await Promise.all(
 		while (next < todo.length) {
 			const r = todo[next++];
 			const got = await run(r);
-			results[r.id] = { score: score(r, got.calls), calls: got.calls.map((c) => c.tool + (c.action ? '{' + c.action + '}' : '') + (c.error ? ' ✗' : '')), code: got.code };
+			// 107 T0: `refused` = calls answered with an error (the wrong-first-call rate is refused / made)
+			results[r.id] = { score: score(r, got.calls), made: got.calls.length, refused: got.calls.filter((c) => c.error).length, calls: got.calls.map((c) => c.tool + (c.action ? '{' + c.action + '}' : '') + (c.error ? ' ✗' : '')), code: got.code };
 			console.log(label.padEnd(8), r.id.padEnd(14), results[r.id].score.padEnd(8), results[r.id].calls.join(' → '));
 		}
 	})
@@ -97,6 +98,8 @@ const tally = { pass: 0, partial: 0, fail: 0 };
 for (const r of Object.values(results)) tally[/** @type {'pass'|'partial'|'fail'} */ (r.score)]++;
 const total = todo.length;
 const points = tally.pass + tally.partial / 2;
-const summary = { label, model, catalog: catalog.version, tools: catalog.tools.length, when: new Date().toISOString(), ...tally, points, of: total, results };
+const made = Object.values(results).reduce((n, r) => n + r.made, 0);
+const refused = Object.values(results).reduce((n, r) => n + r.refused, 0);
+const summary = { label, model, catalog: catalog.version, tools: catalog.tools.length, when: new Date().toISOString(), ...tally, points, of: total, made, refused, results };
 fs.writeFileSync(path.join(dir, 'score.json'), JSON.stringify(summary, null, '\t'));
-console.log(`${label}: ${tally.pass} pass, ${tally.partial} partial, ${tally.fail} fail = ${points}/${total} (${catalog.tools.length} tools, ${model})`);
+console.log(`${label}: ${tally.pass} pass, ${tally.partial} partial, ${tally.fail} fail = ${points}/${total} (${catalog.tools.length} tools, ${model}); ${refused} of ${made} calls refused`);

@@ -11,7 +11,9 @@
 const h = require('./helpers.cjs');
 
 /** chars per result a voice turn can afford (Claude reads it all before speaking) */
-const BUDGET = { default: 4000, list_scene: 8000 };
+// 107-int-2 (QUESTIONS Q2): describe_node_types {} is the node VOCABULARY (every type by group + the recipe rule),
+// read once like list_scene; 4454 chars since 1.84. Its own budget keeps the growth guard without a contract major.
+const BUDGET = { default: 4000, list_scene: 8000, describe_node_types: 5000 };
 
 h.run(async () => {
 	const browser = await h.launch();

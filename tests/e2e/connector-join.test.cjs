@@ -92,7 +92,9 @@ h.run(async () => {
 	relay.call('st', 'status', {}, 'read');
 	const st = (await relay.answer('st'))?.result;
 	h.check(!!st, `status answers after the join (${JSON.stringify(st ?? null).slice(0, 160)})`);
-	h.check(st?.you?.peerId === B.id && st.you.role === 'guest', `after joining, "you" is a guest of A's session (${JSON.stringify(st?.you)})`);
+	// 107-int-2: youOf says a joined tab's roles-plugin role ('editor' once A's approval gives edit access) or 'guest'
+	// before the roles plugin has one (connector.js); both are a joiner, never 'host'
+	h.check(st?.you?.peerId === B.id && ['guest', 'editor'].includes(st.you.role), `after joining, "you" is a joiner (guest or editor) in A's session (${JSON.stringify(st?.you)})`);
 	// the link to A opens a beat after the approval sets the host: ask until it is in the open set
 	let ids = [], k = 0;
 	await h.eventually(async () => {

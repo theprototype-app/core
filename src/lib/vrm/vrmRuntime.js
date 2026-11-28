@@ -21,6 +21,7 @@ import { embeddedOnlyManager, checkGltf, refusal } from '../loadGuard.js';
 import { VRMLoaderPlugin, VRMUtils } from '@pixiv/three-vrm';
 import { createGltfLoader } from '../gltfLoader';
 import { licenceFromVrmMeta } from '../provenance.js';
+import { httpsUrl } from '../safeUrl.js';
 
 /** root uuid -> its VRM @type {Map<string, any>} */
 const vrms = new Map();
@@ -64,9 +65,11 @@ export function metaSummary(meta) {
 			: meta.author
 				? [String(meta.author)]
 				: [],
-		licenseUrl: String(
-			(v1 ? meta.licenseUrl : meta.otherLicenseUrl || meta.otherPermissionUrl) ?? ''
-		).slice(0, 400),
+		// the file's own words: a link only when it is plain https, else the text the file gave
+		licenseUrl: httpsUrl(v1 ? meta.licenseUrl : meta.otherLicenseUrl || meta.otherPermissionUrl),
+		licenseText: httpsUrl(v1 ? meta.licenseUrl : meta.otherLicenseUrl || meta.otherPermissionUrl)
+			? ''
+			: String((v1 ? meta.licenseUrl : meta.otherLicenseUrl || meta.otherPermissionUrl) ?? '').slice(0, 200),
 		licenseName: v1 ? '' : String(meta.licenseName ?? ''),
 		avatarPermission: String((v1 ? meta.avatarPermission : meta.allowedUserName) ?? ''),
 		commercialUsage: String((v1 ? meta.commercialUsage : meta.commercialUssageName) ?? ''),

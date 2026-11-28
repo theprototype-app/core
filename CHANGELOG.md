@@ -18,6 +18,17 @@
 ### Compatibility
 - **Scene files**: no format change. **Sessions**: no message changed. <!-- 107-int-2 -->
 
+## 1.85.1 — Steadier sessions
+
+- When someone watches your performance live, a notice says so, with **Stop**.
+- A detailed performance recording that someone else asks for starts only after you allow it.
+- Photo requests from other people have a short cooldown.
+- Chat lines have a length limit, and link handling is tighter.
+- The AI assistant's log says whose tab a connected AI app works in.
+
+### Compatibility
+- **Sessions**: a peer on 1.85.0 still joins and works with 1.85.1. **Scene files**: no format change.
+
 ## 1.85.0 — AI apps that know your screen
 
 ### What an AI app sees and changes in your tab

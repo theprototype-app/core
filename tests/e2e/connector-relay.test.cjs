@@ -83,6 +83,13 @@ h.run(async () => {
 	await B.page.evaluate(() => window.__tp.test.v1.aiAssistantHidden.set(''));
 	const lineB = B.page.locator('#agent-log .alog-line').filter({ hasText: 'created 1 object' }).first();
 	await lineB.waitFor({ state: 'visible', timeout: 15000 });
+	const aName = await A.page.evaluate(() => {
+		let n;
+		window.__tp.test.v1.username.subscribe((v) => (n = v))();
+		return String(n || '').trim().slice(0, 32);
+	});
+	const whoB = (await B.page.locator('#agent-log .alog-who').first().textContent())?.trim() ?? '';
+	h.check(!!aName && whoB.includes('· ' + aName), `on B the connector's group names A from the roster (${whoB}; A is ${aName})`);
 	await lineB.locator('.alog-undo').click();
 	await h.eventually(() => objectThere(A, uuid1), (x) => !x, 'Undo from B removes it on A', 15000);
 	await h.eventually(() => objectThere(B, uuid1), (x) => !x, 'and on B', 15000);

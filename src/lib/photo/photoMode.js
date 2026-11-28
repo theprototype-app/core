@@ -11,7 +11,10 @@
 //   photores  {id, png: Uint8Array, samples, ms} | {id, error}         PC -> asker, once
 //   photostop {id}                                                      asker -> PC (Stop pressed)
 // ONE request at a time per answering machine; a second gets "busy". The PC's person sees a toast with
-// Stop, so nobody's GPU is borrowed silently, and the peer limits (photoCore.PEER_LIMITS) cap the cost.
+// Stop, so nobody's GPU is borrowed silently, and the peer limits (photoCore.PEER_LIMITS, and no larger than
+// this device's own Photo mode offers) cap the cost. A sender waits PEER_COOLDOWN_MS after each render it
+// got; after this person presses Stop twice on one sender, that sender is refused for the session (Undo).
+// `photoreq` is rate-limited like a chat line (peerRateLimit) and sits off the viewer role floor.
 import { writable, get } from 'svelte/store';
 import { peers, showToast } from '../../stores/appStore';
 import { globalCamera, globalRenderer, isVRMode } from '../../stores/sceneStore';
@@ -224,6 +227,32 @@ function askPeer(peerId, plan, signal) {
 /** the request this machine is rendering FOR a peer @type {{id: string, from: string, ctl: AbortController} | null} */
 let answering = null;
 
+/** a sender waits this long after a render it asked for ends (finished or stopped) */
+export const PEER_COOLDOWN_MS = 30000;
+/** @type {Map<string, number>} sender -> may ask again at */
+const cooldownUntil = new Map();
+/** @type {Map<string, number>} sender -> how often this person pressed Stop on its renders */
+const stopsHere = new Map();
+/** senders this person no longer renders for (this session) @type {Set<string>} */
+const refused = new Set();
+
+/** this person pressed Stop on a sender's render @param {string} from @param {string} who */
+function noteStopHere(from, who) {
+	const n = (stopsHere.get(from) ?? 0) + 1;
+	stopsHere.set(from, n);
+	if (n < 2 || refused.has(from)) return;
+	refused.add(from);
+	showToast('This device no longer renders photos for ' + who + ' in this session.', [
+		{
+			label: 'Undo',
+			action: () => {
+				refused.delete(from);
+				stopsHere.delete(from);
+			}
+		}
+	]);
+}
+
 /**
  * A hand-off message from a peer (peerHandler's dispatch, after wireValidate).
  * @param {any} data @param {string} from
@@ -251,14 +280,28 @@ export async function onPhotoMessage(data, from) {
 	if (data.type !== 'photoreq' || !validPhotoRequest(data)) return;
 	const reply = (/** @type {any} */ m) => sendTo(from, { type: 'photores', id: data.id, ...m });
 	if (!sameRoomOrUnknown(from)) return reply({ error: 'That PC is in another scene.' });
+	if (refused.has(from)) return reply({ error: 'That PC is not taking photo requests from you.' });
+	const wait = (cooldownUntil.get(from) ?? 0) - Date.now();
+	if (wait > 0) return reply({ error: 'That PC can take your next photo in ' + Math.ceil(wait / 1000) + ' s.' });
 	if (answering || running) return reply({ error: 'That PC is busy with another photo.' });
 	const where = await photoWhere();
 	if (where.place !== 'here') return reply({ error: 'That PC cannot path-trace either.' });
-	const plan = photoPlan(data, { peer: true });
+	if (answering || running) return reply({ error: 'That PC is busy with another photo.' });
+	const own = canvasSize(2);
+	const plan = photoPlan(data, { peer: true, ownMaxSide: Math.min(4096, Math.max(own.width, own.height)) });
 	const ctl = new AbortController();
-	answering = { id: data.id, from, ctl };
 	const who = personName(peerName(from), from) || 'someone in this session';
-	showToast('Rendering a photo for ' + who + '…', [{ label: 'Stop', action: () => ctl.abort() }]);
+	answering = { id: data.id, from, ctl };
+	showToast('Rendering a photo for ' + who + '…', [
+		{
+			label: 'Stop',
+			action: () => {
+				if (ctl.signal.aborted || answering?.ctl !== ctl) return; // over already
+				noteStopHere(from, who);
+				ctl.abort();
+			}
+		}
+	]);
 	let lastPing = 0;
 	try {
 		const { renderPhoto } = await import('./photoRender.js');
@@ -278,10 +321,17 @@ export async function onPhotoMessage(data, from) {
 		reply({ error: String(/** @type {any} */ (e)?.message ?? e).slice(0, 200) });
 	} finally {
 		answering = null;
+		cooldownUntil.set(from, Date.now() + PEER_COOLDOWN_MS);
 	}
 }
 
 /** test seam (photo-mode suite): the hand-off state */
 export function photoDebug() {
-	return { running: !!running, asking: asking ? { id: asking.id, peer: asking.peer } : null, answering: answering ? { id: answering.id, from: answering.from } : null };
+	return {
+		running: !!running,
+		asking: asking ? { id: asking.id, peer: asking.peer } : null,
+		answering: answering ? { id: answering.id, from: answering.from } : null,
+		cooldowns: Object.fromEntries([...cooldownUntil].map(([k, v]) => [k, Math.max(0, v - Date.now())])),
+		refused: [...refused]
+	};
 }

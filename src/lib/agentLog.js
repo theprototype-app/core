@@ -13,6 +13,8 @@ import { writable, get } from 'svelte/store';
 import { notifyOn } from './notifyPrefs';
 import { peers, userdata, showToast, aiAssistantHidden } from '../stores/appStore';
 import { safeStorage } from './safeStorage.js';
+import { isAgentPeer } from './inviteStore.js';
+import { isConnectorLabel } from './connector/appName.js';
 import { mergeEntries, AGENT_LOG_HANDSHAKE } from './agentLogCore.js';
 import { noteAgentFocus } from './agentPresence.js';
 import { viewFocus } from './agentPresenceCore.js';
@@ -31,14 +33,20 @@ export const agentLog = writable([]);
 export function applyAgentLog(fromPeer, data) {
 	if (!data || typeof data !== 'object') return;
 	const from = String(fromPeer || '').toLowerCase();
+	if (!from) return;
+	// a peer speaks only for itself, and only an agent keeps a log (its roster row or its dial says so).
+	// 86 B3: a person's tab may run the Claude connector; its lines carry the connector's fixed label shape.
+	const agent = isAgentPeer(from);
+	const own = (/** @type {any} */ e) =>
+		!!e && typeof e === 'object' && String(e.peer || '').toLowerCase() === from && (agent || isConnectorLine(e));
 	/** @type {any[]} */
 	const arriving = [];
 	if (data.entry && typeof data.entry === 'object') {
-		if (String(data.entry.peer || '').toLowerCase() !== from) return;
+		if (!own(data.entry)) return;
 		arriving.push(data.entry);
-		announce(from, data.entry);
+		announce(from, agent);
 	}
-	if (Array.isArray(data.entries)) arriving.push(...data.entries.slice(-AGENT_LOG_HANDSHAKE));
+	if (Array.isArray(data.entries)) arriving.push(...data.entries.slice(-AGENT_LOG_HANDSHAKE).filter(own));
 	if (!arriving.length) return;
 	const before = get(agentLog);
 	const next = mergeEntries(before, arriving);
@@ -54,14 +62,20 @@ export function applyAgentLog(fromPeer, data) {
 	}
 }
 
+/** a line a connector writes in a person's tab: "<app> (connector)", plain characters (connectorLabelFor) @param {any} e */
+const isConnectorLine = (e) => isConnectorLabel(e.name);
+
 /** agents we have pointed at the AI window once already @type {Set<string>} */
 const announced = new Set();
-/** the first live line from an agent says where to watch it work @param {string} peerId @param {any} entry */
-function announce(peerId, entry) {
+/** the first live line from an agent says where to watch it work @param {string} peerId @param {boolean} [agent] */
+function announce(peerId, agent = true) {
 	if (announced.has(peerId)) return;
 	announced.add(peerId);
 	if (get(aiAssistantHidden) === '' || !notifyOn('agent')) return; // profile-notify: the AI assistant switch
-	const who = String(entry?.name || '').trim() || 'An AI agent';
+	// the name the session knows it by (its roster row), never the line's own words
+	const row = (/** @type {any[]} */ (get(userdata)) ?? []).find((r) => Array.isArray(r) && r[0] === peerId);
+	const name = String((row && row[1]) || '').trim().slice(0, 32);
+	const who = agent ? name || 'An AI agent' : name ? 'An AI app connected by ' + name : 'An AI app';
 	showToast(who + ' is building in this session — every step shows in the AI assistant.', [
 		{ label: 'Show', action: () => aiAssistantHidden.set('') }
 	]);

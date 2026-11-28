@@ -45,7 +45,7 @@ import { sessionHost, pendingConnectDecision, markPeerJoined, resetSession, sign
 import { canApply, getAuthProvider, dispatchCloudMessage, rolesInfo, rolesPending, isFloorMessage, holdUntilRoles } from '$lib/cloudHooks';
 // 27-A (audit H1): shape validation + per-peer failure counters. Both are LEAVES, so the
 // dispatcher can reject a malformed message before any applier sees it.
-import { validateWireMessage } from '$lib/wireValidate';
+import { validateWireMessage, CHAT_TEXT_MAX } from '$lib/wireValidate';
 import { isPlainMessage } from '$lib/wireShape';
 import { acceptedRosterRows, acceptedMeshIds, acceptsGoneReport, asSendersOwn, acceptedChatLines } from '$lib/rosterTrust';
 import { noteRosterRows, confirmRosterRows, shareableRosterRows } from '$lib/rosterOrigin'; // 80a R1
@@ -3568,6 +3568,8 @@ export class PeerConnection {
 		if(message.startsWith('/')) {
 			sceneCommand(message);
 		} else {
+			// peers take a chat line of at most CHAT_TEXT_MAX characters (wireValidate)
+			message = message.slice(0, CHAT_TEXT_MAX);
 			if(type === undefined) type = 'sent';
 			// 37 R15: a stable id (the history merge keys on it) and the sender's clock
 			const at = Date.now();

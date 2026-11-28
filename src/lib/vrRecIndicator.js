@@ -6,6 +6,8 @@
 //   ● REC 0:12            a light recording (red dot)
 //   ● REC DETAILED 0:04   a detailed one (it costs frame time, so it says so)
 //   ◉ LIVE 1              a desktop peer is watching the stream (perfLive.js), recording or not
+//   ? DETAIL ASKED        a watcher asks for a detailed recording (the approval card answers it;
+//                         Tools ▸ Profile ▸ Stop watching ends every watch)
 //
 // Shown ONLY while one of those is true, in every mode. It reads the recorder and the live
 // source through the perfMarks LEAF (`recording`, `perfLive`), so the VR import family never
@@ -27,6 +29,7 @@ const LEFT = 0.3;
 
 const RED = '#f87171';
 const BLUE = '#60a5fa';
+const AMBER = '#fbbf24';
 
 /** @type {{mesh: THREE.Mesh, g: CanvasRenderingContext2D, texture: THREE.CanvasTexture, sig: string} | null} */
 let pill = null;
@@ -51,7 +54,7 @@ function clock(ms) {
 /**
  * What the pill says. Exported for the suite.
  * @param {{mode: string, startedAt: number} | null} rec the recorder's `recordingInfo()`
- * @param {{watchers: number} | null} live the live source's state
+ * @param {{watchers: number, asks?: number} | null} live the live source's state
  * @param {number} [nowMs] epoch ms
  * @returns {{text: string, color: string}[]} empty = hide
  */
@@ -60,6 +63,7 @@ export function recSegments(rec, live, nowMs = Date.now()) {
 	const out = [];
 	if (rec) out.push({ text: '● REC ' + (rec.mode === 'detailed' ? 'DETAILED ' : '') + clock(nowMs - rec.startedAt), color: RED });
 	if (live && live.watchers > 0) out.push({ text: '◉ LIVE ' + live.watchers, color: BLUE });
+	if (live && (live.asks ?? 0) > 0) out.push({ text: '? DETAIL ASKED', color: AMBER });
 	return out;
 }
 

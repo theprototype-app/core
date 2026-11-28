@@ -200,6 +200,8 @@ h.run(async () => {
 		P.evaluate(async (who) => {
 			const S = /** @type {any} */ (window).__tp?.test.v1;
 			S.aiAssistantHidden.set('hidden');
+			// the peer is on the roster as an agent (the log takes lines only from agents)
+			S.userdata.update((/** @type {any[]} */ rows) => [...(rows ?? []).filter((r) => r?.[0] !== who), [who, 'Bot ' + who, null, null, null, {}, { kind: 'agent' }]]);
 			S.agentLog.applyAgentLog(who, { entry: { peer: who, name: 'Bot ' + who, id: 'e-' + who, at: Date.now(), text: 'made a box', kind: 'step' } });
 			await new Promise((r) => setTimeout(r, 100));
 			let seen = false;

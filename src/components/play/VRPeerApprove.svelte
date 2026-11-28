@@ -9,6 +9,8 @@
 	// 71 AS4: the collapsed failed-invite row reads here too (a line under the real request)
 	import { failedInviteJoins } from '$lib/inviteStore'
 	import { failedRowText } from '$lib/inviteLimits'
+	// the detailed-recording ask rides this card when no join waits (a leaf store)
+	import { perfWatch } from '$lib/perfWatchStore.js'
 	import { vrHovered, vrApproveGroup, controllerIndexFor } from '$lib/vrControls'
 	import { applyWindowPose } from '$lib/vrWindowPoses'
 	import { menuPoseFromController } from '$lib/vrRadialMenu'
@@ -27,8 +29,9 @@
 	let group: any = $state(null)
 	let first = $derived(($pendingApprovals as any[])[0])
 	let count = $derived(($pendingApprovals as any[]).length)
+	let perfAsk = $derived(first ? null : (($perfWatch as any).asks[0] ?? null))
 	// only in VR — desktop surfaces the same request through the Toasts card
-	let show = $derived($isVRMode && !!first)
+	let show = $derived($isVRMode && (!!first || !!perfAsk))
 
 	// this component is the single writer of the panel gate + group (vrControls
 	// reads them for the raycast / hover loop / window-grab registry)
@@ -67,7 +70,7 @@
 			<T.MeshBasicMaterial color="#11151c" transparent opacity={0.92} side={THREE.DoubleSide} />
 		</T.Mesh>
 		<Text
-			text="Connection request"
+			text={perfAsk ? 'Detailed performance recording' : 'Connection request'}
 			color="#e8ecf2"
 			fontSize={0.012}
 			anchorX="center"
@@ -75,7 +78,7 @@
 			position={[0, HEIGHT / 2 - 0.02, 0.002]}
 		/>
 		<Text
-			text={shortId(first?.peerId)}
+			text={perfAsk ? perfAsk.name + ' asks to record this headset in detail (browser and graphics names, a little slower)' : shortId(first?.peerId)}
 			color="#9aa4b2"
 			fontSize={0.0095}
 			anchorX="center"
@@ -94,7 +97,7 @@
 			/>
 		{/if}
 
-		{#if $failedInviteJoins.count > 0}
+		{#if !perfAsk && $failedInviteJoins.count > 0}
 			<Text
 				text={failedRowText($failedInviteJoins.count) + ($failedInviteJoins.pausedUntil > Date.now() ? ' · invite joins paused' : '')}
 				color="#d9a441"
@@ -111,7 +114,7 @@
 			<T.PlaneGeometry args={[WIDTH / 2 - 0.03, 0.036]} />
 			<T.MeshBasicMaterial color={$vrHovered === 'approve:yes' ? '#2f9e57' : '#227a43'} side={THREE.DoubleSide} />
 		</T.Mesh>
-		<Text text="✓ Approve" color="#ffffff" fontSize={0.0095} anchorX="center" anchorY="middle"
+		<Text text={perfAsk ? '✓ Allow' : '✓ Approve'} color="#ffffff" fontSize={0.0095} anchorX="center" anchorY="middle"
 			position={[-WIDTH / 4, -HEIGHT / 2 + 0.03, 0.002]} />
 
 		<!-- Deny -->
@@ -119,7 +122,7 @@
 			<T.PlaneGeometry args={[WIDTH / 2 - 0.03, 0.036]} />
 			<T.MeshBasicMaterial color={$vrHovered === 'approve:no' ? '#c8443a' : '#963029'} side={THREE.DoubleSide} />
 		</T.Mesh>
-		<Text text="✕ Deny" color="#ffffff" fontSize={0.0095} anchorX="center" anchorY="middle"
+		<Text text={perfAsk ? '✕ Decline' : '✕ Deny'} color="#ffffff" fontSize={0.0095} anchorX="center" anchorY="middle"
 			position={[WIDTH / 4, -HEIGHT / 2 + 0.03, 0.002]} />
 	</T.Group>
 {/if}

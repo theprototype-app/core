@@ -28,7 +28,8 @@ const EDIT_TYPES = new Set([
  * @returns {'edit'|'chat'|null}
  */
 export function rateKind(type, msg) {
-	if (type === 'sent') return 'chat';
+	// a photo request asks for a render: counted like a chat line (one person sends a few a minute)
+	if (type === 'sent' || type === 'photoreq') return 'chat';
 	// a `group` carrying a pose is a scene transfer's group (full state, one per Group of a shared or joined
 	// scene, like `object`); a person's grouping edit carries `command` / `group` and no pose
 	if (type === 'group' && Array.isArray(msg?.pos)) return null;

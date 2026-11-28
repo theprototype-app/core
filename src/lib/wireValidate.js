@@ -172,6 +172,9 @@ export function isKitEntityRow(row) {
 /** a row's id, hash or folder reference @param {unknown} v */
 const shortStr = (v) => typeof v === 'string' && v.length > 0 && v.length <= 128;
 
+/** the longest chat line (the saved history keeps no longer one) */
+export const CHAT_TEXT_MAX = 4000;
+
 /**
  * Per-type shape tests. ABSENT MEANS ALLOW — see the header. Deliberately shallow: this
  * is the difference between "will this throw inside an applier" and "is this message
@@ -195,6 +198,12 @@ export const VALIDATORS = {
 	ping: (d) => isPingMessage(d),
 	// 37 R15: a chat history reply — a bounded list (each entry is checked again on merge)
 	chathistory: (d) => isArray(d.messages) && d.messages.length <= 500,
+	// a chat line: text, at most the saved history's own cap (anything else is dropped and counted)
+	sent: (d) =>
+		typeof d.message === 'string' &&
+		d.message.length <= CHAT_TEXT_MAX &&
+		(d.id === undefined || (typeof d.id === 'string' && d.id.length <= 128)) &&
+		(d.at === undefined || Number.isFinite(d.at)),
 	// 48 S2: a sequence document (normalized again on apply) / its delete / the full map
 	seq: (d) => typeof d.id === 'string' && d.id.length <= 64 && !!d.doc && typeof d.doc === 'object' && !Array.isArray(d.doc),
 	// 102 M3: a stamped mark (applyDecalStamp re-checks and clamps every field)

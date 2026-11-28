@@ -10,6 +10,7 @@
 //   4  Download PNG (a real download, .png) and Save to scene shots (a Library file under Scene shots/)
 //   5  phone profile, alone: "not on this device" + the best raster still
 //   6  phone profile connected to the desktop: the PC renders the phone's view and sends the PNG back
+//   6b ...and a second request at once from the same phone waits (the per-sender cooldown)
 // Run: e2e-slot --dev <tree> 6983 -- node tests/e2e/photo-mode.test.cjs
 const h = require('./helpers.cjs');
 
@@ -289,6 +290,23 @@ h.run(async () => {
 	h.check((await stillVariety(B.page)) > 12, '6 and it is not blank');
 	const dbg = await A.page.evaluate(async () => (await window.__tp.test.v1.photo.mode()).photoDebug());
 	h.check(!dbg.answering, '6 the PC is free again');
+
+	// 6b the sender waits before its next photo; two Stops on one sender here = no more renders for it (Undo)
+	h.check((dbg.cooldowns?.[B.id] ?? 0) > 20000, `6b the PC holds the phone's next request for a while (${dbg.cooldowns?.[B.id]} ms)`);
+	const again = async () => {
+		await B.page.evaluate(async () => (await window.__tp.test.v1.photo.mode()).closePhoto());
+		await B.page.evaluate(() => window.__tp.test.v1.photo.open());
+		await B.page.waitForFunction(() => document.querySelector('#photo-where')?.getAttribute('data-place') === 'peer', null, { timeout: 30000 });
+		await B.page.click('#photo-start');
+		for (let i = 0; i < 120; i++) {
+			const st = await state(B.page);
+			if (st.status === 'done' || st.status === 'error') return st;
+			await B.page.waitForTimeout(500);
+		}
+		return state(B.page);
+	};
+	const s6b = await again();
+	h.check(s6b.status === 'error' && /next photo/.test(s6b.error) && !(await A.page.evaluate(async () => (await window.__tp.test.v1.photo.mode()).photoDebug())).answering, `6b a second request at once is answered "wait" and renders nothing ("${s6b.error}")`);
 
 	await h.finish(browser);
 });

@@ -61,7 +61,7 @@ function run(r) {
 }
 
 /** @param {any} want @param {any} c @param {any[]} before */
-const matches = (want, c, before) => c.tool === want.tool && (!want.action || c.action === want.action) && !c.error && (!want.after || before.some((b) => b.tool === want.after));
+const matches = (want, c, before) => c.tool === want.tool && (!want.action || c.action === want.action || (c.batch ?? []).includes(want.action)) && !c.error && (!want.after || before.some((b) => b.tool === want.after));
 /** @param {any} c */
 // 104: the person's tools read on some actions only (files list/read, scene list), the tab's own rule
 const isRead = (c) => READS.has(c.tool) || READS.has(c.fine) || personToolReads(c.tool, { action: c.action });
@@ -89,7 +89,7 @@ await Promise.all(
 			const r = todo[next++];
 			const got = await run(r);
 			// 107 T0: `refused` = calls answered with an error (the wrong-first-call rate is refused / made)
-			results[r.id] = { score: score(r, got.calls), made: got.calls.length, refused: got.calls.filter((c) => c.error).length, calls: got.calls.map((c) => c.tool + (c.action ? '{' + c.action + '}' : '') + (c.error ? ' ✗' : '')), code: got.code };
+			results[r.id] = { score: score(r, got.calls), made: got.calls.length, refused: got.calls.filter((c) => c.error).length, calls: got.calls.map((c) => c.tool + (c.action ? '{' + c.action + '}' : c.batch ? '{[' + c.batch.join(',') + ']}' : '') + (c.error ? ' ✗' : '')), code: got.code };
 			console.log(label.padEnd(8), r.id.padEnd(14), results[r.id].score.padEnd(8), results[r.id].calls.join(' → '));
 		}
 	})

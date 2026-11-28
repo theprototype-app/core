@@ -23,6 +23,8 @@ const scene = JSON.parse(fs.readFileSync(path.join(HERE, sceneFile || 'scene.jso
 const resolve = (/** @type {string} */ name, /** @type {any} */ args) =>
 	typeof policy.resolveCall === 'function' ? policy.resolveCall(catalog, name, args) : { tool: name, args, def: catalog.byName.get(name) };
 
+/** 107 T0: the floor and the table wear a texture, so "repeat the texture" has something to repeat */
+const TEXTURED = new Set(['Floor', 'Table']);
 let made = 0;
 /** the scene `scene {open}` switched to (the room starts in Workshop, with unsaved changes) */
 let openScene = 'Workshop';
@@ -49,7 +51,7 @@ function answer(tool, args) {
 			return { types: [{ type: 'spin', inputs: ['object'], params: { speed: 'number (turns per second)', axis: 'x|y|z' } }, { type: 'objectselector', outputs: ['object'], params: { uuid: 'string' } }] };
 		case 'list_materials':
 		case 'get_material':
-			return { materials: scene.list_scene.objects.map((/** @type {any} */ o) => ({ uuid: o.uuid, name: o.name, type: 'MeshStandardMaterial', color: o.color, roughness: 0.8, metalness: 0, maps: [] })) };
+			return { materials: scene.list_scene.objects.map((/** @type {any} */ o) => ({ uuid: o.uuid, name: o.name, type: 'MeshStandardMaterial', color: o.color, roughness: 0.8, metalness: 0, ...(TEXTURED.has(o.name) ? { maps: ['albedo'], slots: [{ id: 0, name: 'top', maps: { albedo: { hash: 'wood-1', tiling: [1, 1], offset: [0, 0], rotation: 0 } } }] } : { maps: [] }) })) };
 		case 'describe_shader_nodes':
 			return { groups: { Input: ['time', 'uv', 'color'], Math: ['sin', 'multiply', 'add'], Output: ['surface (albedo, emissive, roughness, metalness, opacity)'] } };
 		case 'get_post':
@@ -100,7 +102,9 @@ server.setRequestHandler(CallToolRequestSchema, async (/** @type {any} */ r) => 
 	const name = r.params.name;
 	const args = r.params.arguments ?? {};
 	const call = catalog.byName.has(name) ? resolve(name, args) : { error: 'Unknown tool: ' + name };
-	const row = { t: Date.now(), tool: name, action: typeof args.action === 'string' ? args.action : undefined, fine: call.tool, error: call.error };
+	// 107 T0: a family's batch ({shapes: [{action: 'tube', …}]}) has no action of its own; its entries' actions are logged
+	const list = typeof args.action !== 'string' ? Object.values(args).find((v) => Array.isArray(v) && v.some((x) => typeof x?.action === 'string')) : undefined;
+	const row = { t: Date.now(), tool: name, action: typeof args.action === 'string' ? args.action : undefined, ...(list ? { batch: [...new Set(list.map((/** @type {any} */ x) => x?.action).filter((/** @type {any} */ a) => typeof a === 'string'))] } : {}), fine: call.tool, error: call.error };
 	fs.appendFileSync(logFile, JSON.stringify(row) + '\n');
 	if (call.error) return { content: [{ type: 'text', text: call.error }], isError: true };
 	return { content: [{ type: 'text', text: JSON.stringify(answer(call.tool, call.args)) }] };

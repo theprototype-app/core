@@ -116,10 +116,21 @@ h.run(async () => {
 	relay.call(lookId, 'where_are_users', {}, 'read');
 	const look = (await relay.answer(lookId))?.result;
 	h.check(look?.users?.length === 1 && look.users[0].you === true, 'a look-only grant reads only the person themself');
+	const near = (p, q, tol = 0.15) => !!p && p.every((v, i) => Math.abs(v - q[i]) <= tol);
+	// 107-int-2: a joiner's view moves to the host's a beat after the join, so `w` (taken while waiting for A's pose) can
+	// predate it: read where_are_users and B's camera TOGETHER until they agree (red on production 1.85.0 the same way)
+	let bm = await camOf(B);
+	await h.eventually(async () => {
+		const id = 'w' + n++;
+		relay.call(id, 'where_are_users', {}, 'edit');
+		const r = (await relay.answer(id))?.result;
+		bm = await camOf(B);
+		if (r?.users) w = r;
+		return r;
+	}, (r) => near(r?.users?.find((/** @type {any} */ u) => u.you)?.position, bm.slice(12, 15)), '"you" matches B\'s camera', 15000);
 	const me = w?.users?.find((u) => u.you);
 	const them = w?.users?.find((u) => u.id === aId);
-	const [bm, am] = [await camOf(B), await camOf(A)];
-	const near = (p, q, tol = 0.15) => !!p && p.every((v, i) => Math.abs(v - q[i]) <= tol);
+	const am = await camOf(A);
 	h.check(me?.id === B.id && near(me.position, bm.slice(12, 15)) && Array.isArray(me.inFront1_5m) && me.inFront1_5m[1] === me.floor, `"you" stands at this tab's camera, spots at floor level (${JSON.stringify(me).slice(0, 220)})`);
 	const fwd = [-bm[8], -bm[10]]; const fl = Math.hypot(...fwd) || 1;
 	h.check(!!me && Math.abs(me.forwardFlat[0] - fwd[0] / fl) < 0.05 && Math.abs(me.forwardFlat[2] - fwd[1] / fl) < 0.05, 'and faces the way the camera looks');

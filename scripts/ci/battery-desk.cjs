@@ -599,6 +599,8 @@ async function queueCmd(argv) {
 	const token = require('crypto').randomBytes(12).toString('hex');
 	/** @type {Record<string, string>} worker -> what its slot is */
 	const slots = {};
+	/** @type {Record<string, {first?: string, retry?: string}>} which slot ran each suite's attempts (outcomes.jsonl) */
+	const ranOn = {};
 	/** @type {Map<string, number>} */
 	const lastHeard = new Map();
 	let stop = /** @type {(() => void) | null} */ (null);
@@ -645,6 +647,7 @@ async function queueCmd(argv) {
 				const r = q.report(m.worker, m.name, kind, a);
 				if (r) {
 					fs.appendFileSync(journal, JSON.stringify({ t: new Date().toISOString(), tree, commit, name: m.name, kind, worker: m.worker, slot: slots[m.worker], attempt: a }) + '\n');
+					(ranOn[m.name] ||= {})[kind] = slots[m.worker] || `worker-${m.worker}`;
 					if (kind === 'retry') say(`retry ${line(m.name, a)}${a.rc === 0 ? ' -> FLAKY' : ''}`);
 					else {
 						say(line(m.name, a));
@@ -749,7 +752,10 @@ async function queueCmd(argv) {
 
 	const all = longestFirst(b, picked).map((n) => q.results.get(n)).filter((r) => !!r);
 	const complete = q.finished();
-	if (complete) for (const r of all) logOutcome({ t: started, commit, slot: 'queue', suite: r.name, status: r.status, first: r.first.fps, retry: r.retry?.fps });
+	// 107b-int-2 (card 141.7958): each row names the slot (so the machine) that ran the attempt, not just 'queue'
+	if (complete)
+		for (const r of all)
+			logOutcome({ t: started, commit, slot: ranOn[r.name]?.first ?? 'queue', ...(ranOn[r.name]?.retry ? { retrySlot: ranOn[r.name].retry } : {}), host: require('os').hostname(), suite: r.name, status: r.status, first: r.first.fps, retry: r.retry?.fps });
 	const slotList = [...new Set(Object.values(slots))].join(',') || '-';
 	/** @type {DeskRun} */
 	const rec = { name, root, commit, slot: `queue:${slotList}`, started, secs: Math.round((Date.now() - t0) / 1000), results: all };

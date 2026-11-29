@@ -214,6 +214,20 @@ h.run(async () => {
 		v.userdata.update((list) => [...(list ?? []), [other, 'Robin']]);
 		v.lockedObjects.update((l) => [...l, [other, u]]);
 	}, [held, OTHER]);
+	// 107b-int-2 (card 141.7963): one deployed run in five answered no error; the injected lock must still be in the
+	// store when the call lands. Hold it there for 600 ms first (re-adding it if anything swept it; the count is printed).
+	const lockSwept = await A.page.evaluate(async ([u, other]) => {
+		const v = window.__tp.test.v1;
+		let swept = 0;
+		for (let i = 0; i < 4; i++) {
+			/** @type {any[]} */ let l = [];
+			v.lockedObjects.subscribe((x) => (l = x))();
+			if (!l.some((e) => e[0] === other && e[1] === u)) (swept++, v.lockedObjects.update((x) => [...x, [other, u]]));
+			await new Promise((r) => setTimeout(r, 200));
+		}
+		return swept;
+	}, [held, OTHER]);
+	if (lockSwept) console.log('   the injected lock was swept ' + lockSwept + 'x before the call (re-added)');
 	const lockedErr = await call('set_material', { objects: [held], color: '#ff0000' });
 	const msg = String(lockedErr?.error ?? '');
 	h.check(/locked by another person/.test(msg), '6. the error says someone else holds it: ' + msg.slice(0, 200));

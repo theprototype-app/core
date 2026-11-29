@@ -1,6 +1,8 @@
 // 64-2d — SPRITES CHANGE NOTHING THEY ARE NOT IN, AND A 2D SCENE MEETS AN OLDER RELEASE WITHOUT AN ERROR.
 // The save / sync rule's three halves, against the newest release (OTHER_URL, default the lane's snapshot port 7223,
-// serving OTHER_DIR = ../build-64-vector-base/build, the v1.78.0 build; started here when nothing answers):
+// serving OTHER_DIR = a release build; started here when nothing answers). OTHER_DIR = SPRITE_OTHER_DIR, else LJ_OTHER_DIR, else
+// <tree>/build-base (late-joiner-compat's convention), else ../build-64-vector-base/build (the v1.78.0 build this suite was
+// written beside, gone from the Deck since 1.87.0: 107b-int-2 card sprite2d-compat-build-dir):
 //   §1 an OLD scene (tests/fixtures/schema-1.65/capture.tpscene) loads on this build unchanged: its scene signature
 //      (uuids renumbered) is printed as SIG and must equal the release build's (measured in the same run); the sprite
 //      runtime never loads and the save carries no `sprite` / `layer2d` key (feature unused = zero change)
@@ -19,7 +21,11 @@ const h = require('./helpers.cjs');
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const OTHER_URL = process.env.SPRITE_OTHER_URL || 'https://theprototype.app:7223/';
-const OTHER_DIR = process.env.SPRITE_OTHER_DIR || path.resolve(ROOT, '..', 'build-64-vector-base', 'build');
+const OTHER_DIR =
+	process.env.SPRITE_OTHER_DIR ||
+	process.env.LJ_OTHER_DIR ||
+	[path.join(ROOT, 'build-base'), path.resolve(ROOT, '..', 'build-64-vector-base', 'build')].find((d) => fs.existsSync(path.join(d, 'index.html'))) ||
+	path.join(ROOT, 'build-base');
 const OLD = path.join(ROOT, 'tests/fixtures/schema-1.65/capture.tpscene');
 const MINE = path.join(ROOT, 'tests/fixtures/sprite2d-64/template2d.tpscene');
 

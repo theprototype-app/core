@@ -555,6 +555,11 @@ function showPenPreview() {
 let shiftHeld = false;
 let altHeld = false;
 
+/** 102-boot-diet-4: the pen rows are registered by vectorBoot.js, a lazy module loaded when this tool arms; until
+ * it lands (one fetch, normally prefetched) a press answers to the row's DEFAULT key, so it is never dropped
+ * @param {string} id @param {string} fallback */
+const penKey = (id, fallback) => bindingOf(id) ?? fallback;
+
 /** capture phase while armed: our keys never reach the shortcut registry (Backspace would
  * delete the selection) @param {KeyboardEvent} event */
 function onKeydown(event) {
@@ -567,8 +572,8 @@ function onKeydown(event) {
 	if (event.key === 'Escape') {
 		if (pen || drag) cancelDraft();
 		else disarmVectorTool();
-	} else if (pen && comboOf(event) === bindingOf('vector.pen-finish')) finishPen(false);
-	else if (pen && comboOf(event) === bindingOf('vector.pen-undo')) undoPenPoint();
+	} else if (pen && comboOf(event) === penKey('vector.pen-finish', 'Enter')) finishPen(false);
+	else if (pen && comboOf(event) === penKey('vector.pen-undo', 'Backspace')) undoPenPoint();
 	else handled = false;
 	if (handled) {
 		event.preventDefault();

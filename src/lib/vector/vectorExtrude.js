@@ -12,7 +12,7 @@
 // the transform gizmo at the object's origin; on a small one the gizmo can overlap it, and then the
 // arrow wins the press (the gizmo stands down until the release, so a drag is never also a move). It is a scene-root helper sized in screen pixels; the press is taken through the
 // modulePointer seam (Edit only, so no editor session or tool is holding the viewport).
-// A LAZY chunk: vectorBoot.js loads it when such an object is first selected.
+// A LAZY chunk: vectorKeys.js loads it when such an object is first selected.
 import * as THREE from 'three';
 import { get } from 'svelte/store';
 import {
@@ -408,7 +408,7 @@ function onHover(e) {
 	hot = onArrow(e.clientX, e.clientY);
 }
 
-/** start watching the selection (vectorBoot calls this when an extrudable object is selected) */
+/** start watching the selection (vectorKeys calls this when an extrudable object is selected) */
 export function watchExtrude() {
 	if (!offPointer) {
 		offPointer = registerModulePointer(

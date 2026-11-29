@@ -228,7 +228,7 @@ function thirdPartyNotices(): Plugin {
 		configResolved(config) {
 			isBuild = config.command === 'build';
 			// a dev run's copy in static/ would collide with the emitted one
-			if (isBuild) for (const f of ['html', 'json']) rmSync('static/third-party-notices.' + f, { force: true });
+			if (isBuild) for (const f of ['html', 'json', 'txt']) rmSync('static/third-party-notices.' + f, { force: true });
 		},
 		buildStart() {
 			if (isBuild) return;
@@ -251,6 +251,8 @@ function thirdPartyNotices(): Plugin {
 			}
 			const list = notices.collectNotices({ extra });
 			this.emitFile({ type: 'asset', fileName: 'third-party-notices.html', source: notices.renderHtml(list, { version: pkg.version }) });
+			// 109 row 3: the plain-text copy an export's LICENSES.txt carries (export-manifest leaves the file itself out)
+			this.emitFile({ type: 'asset', fileName: 'third-party-notices.txt', source: notices.renderText(list, { version: pkg.version }) });
 			this.emitFile({ type: 'asset', fileName: 'third-party-notices.json', source: JSON.stringify(list.map(({ text, ...rest }: any) => ({ ...rest, hasText: !!text }))) });
 		}
 	};

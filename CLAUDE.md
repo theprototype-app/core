@@ -3038,6 +3038,14 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   (agentLog.js puts the core on both boots; the summarizer is the recorder's, ~3.7 KB gz). (7) EXPORT FILES: a new
   lazy module joins its parent's chunk (a static import inside it, or a re-export from the ONE lazy entry the caller
   already imports) unless it is big enough to earn a file; 1.87.0 sits at 899 of 900.
+- **ROADMAP 109 (109-licence) — LICENCE AND TRADEMARK HYGIENE.** `LICENSE` stays the EXACT MIT text (only the copyright
+  line, `2024-2026 AlexZ005 and contributors`): GitHub's licensee read a preface or a trailing note in it as NOASSERTION
+  (measured), so the files NOT under MIT (logo, favicon, app icons, `static/library/default/ThePrototypeLogo/*`) are
+  listed in `TRADEMARKS.md`. Every export zip carries `LICENSES.txt` beside `CREDITS.txt` (`exportCore.licencesText`):
+  the engine's LICENSE (a static `?raw` import in exportBuilder, rule 7 above: a lazy import was a file of its own), then
+  `third-party-notices.txt`, the text twin of the notices page (`renderText` in scripts/third-party-notices.cjs, emitted
+  by the build, left out of the export manifest because its text rides LICENSES.txt); README.txt carries
+  `README_OWNERSHIP_LINE`. Suite `export-licences` (built app; `LICENCE_BASELINE=1` = the before-proof assertions).
 - **ROADMAP 72 (72-materials) — MATERIAL MAP SLOTS (LK1) AND LOOK ANIMATION IN GLB (LK4).** LK1: `lib/materialMaps.js` (the
   `materialmaps` history kind, write paths, receivers; `setObjectsMapSet` = the one seam a generator such as PBRnxt fills)
   + `lib/materialMapTextures.js` (apply, per-material transform, thumbs) + `materialParamRules.js` (`MAP_SLOTS`, inline

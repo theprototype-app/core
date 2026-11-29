@@ -26,7 +26,10 @@ import { pageUrl } from './exportBoot.js';
 import { validateExport, ITCH_LIMITS } from './exportValidate.js';
 import { packLodsOf } from '../lodGroupCore.js';
 import { APP_VERSION } from '../version.js';
-import { slugify, rewriteIndexHtml, stripHostInjected, hostRemovalNotes, makePlayJs, embedSnippet, collectPackRefs, fmtBytes, addPortalSdk, EXPORT_ALLOWED_HOSTS } from './exportCore.js';
+// 109 row 3: the engine's own licence for LICENSES.txt, inlined here (a lazy import of it was a chunk of its own: one
+// more build file against the 900 ceiling)
+import ENGINE_LICENCE from '../../../LICENSE?raw';
+import { slugify, rewriteIndexHtml, stripHostInjected, hostRemovalNotes, makePlayJs, embedSnippet, collectPackRefs, fmtBytes, addPortalSdk, EXPORT_ALLOWED_HOSTS, README_OWNERSHIP_LINE, licencesText } from './exportCore.js';
 
 export { slugify, rewriteIndexHtml, stripHostInjected, makePlayJs, embedSnippet, collectPackRefs, fmtBytes };
 
@@ -222,6 +225,8 @@ function readmeText({ title, preset, id, fileName, cdn }) {
 		'',
 		'The "Made with ThePrototype" badge is drawn by the engine and has no off switch. You own',
 		'this file and can edit it — the badge is a request, not DRM. Please keep it.',
+		'',
+		README_OWNERSHIP_LINE,
 		'',
 		`Export id: ${id} · engine ${APP_VERSION}`,
 		'',
@@ -494,6 +499,18 @@ export async function buildExport(opts, onProgress = () => {}) {
 		const { creditsFor } = await import('../sceneLicences.js');
 		const credits = creditsFor(null);
 		if (credits) out['CREDITS.txt'] = enc.encode(credits);
+	}
+	// 109 row 3: the engine's MIT text and the third-party notices, beside the credits
+	{
+		let thirdParty = '';
+		try {
+			const res = await fetch(pageUrl('third-party-notices.txt'), { cache: 'no-cache' });
+			if (res.ok) thirdParty = await res.text();
+		} catch {
+			/* the file says where the list is */
+		}
+		if (!thirdParty) warnings.push('The third-party licences could not be read from this server: LICENSES.txt carries the engine licence and a link to the list.');
+		out['LICENSES.txt'] = enc.encode(licencesText({ engine: ENGINE_LICENCE, thirdParty, version: APP_VERSION }));
 	}
 	if (opts.preset === 'static') out['.nojekyll'] = new Uint8Array(0);
 

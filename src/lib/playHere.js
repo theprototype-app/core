@@ -86,8 +86,10 @@ function snapshotEditor() {
 
 /**
  * THE PRESS. Synchronous all the way to `requestPlay` (an XR session is only granted inside the
- * gesture that asked for it). @returns {boolean} whether Play was asked for
- * @param {{flat?: boolean}} [opts] 107b P1: `flat` = on the screen, never VR / AR (a tool's start; requestPlay's own flag)
+ * gesture that asked for it). With `opts.flat` (the 107b-play tool start) it stays on the screen, never VR / AR
+ * (requestPlay's own flag).
+ * @param {{flat?: boolean}} [opts]
+ * @returns {boolean} whether Play was asked for
  */
 export function playHere(opts = {}) {
 	if (get(isLocked) === true || get(isVRMode)) return false;

@@ -23,7 +23,7 @@ import { sessionAnswers, alwaysAllowed, setAlways } from './showGrants.js';
 import { busyReason, busyCamera, inVR } from './showTool.js';
 import { createRateLimit } from './filesCore.js';
 import { isHeadsetUA } from '../hdri/hdriCore.js';
-import { PLAY_KIND, PRESS_KIND, PLAY_PER_MINUTE, PRESS_PER_MINUTE, SETTLE_MS, findElement, pressPlan, pressTarget, playDo, sameView } from './playToolCore.js';
+import { PLAY_KIND, PRESS_KIND, PLAY_PER_MINUTE, PRESS_PER_MINUTE, SETTLE_MS, findElement, pressPlan, pressTarget, playDo, sameView, firedSince, gameFacts, hudFacts } from './playToolCore.js';
 
 const playPace = createRateLimit(PLAY_PER_MINUTE);
 const pressPace = createRateLimit(PRESS_PER_MINUTE);
@@ -272,14 +272,16 @@ export async function pressGameTool(args = {}, ctx = {}) {
 async function doPress(act, words, by) {
 	if (!playing()) return fail('Play ended before the press: nothing was pressed', { refused: true, notPlaying: true });
 	pressPace.note();
-	const [{ flowTriggers, allNodes }, rt, { firedBetween }] = await Promise.all([import('../../stores/flowStore.js'), import('./runtimeTools.js'), import('./runtimeCore.js')]);
+	// the stores themselves, never runtimeTools / runtimeCore: importing those would split them out of the agent
+	// tools' chunk (+2 build files, past the export ceiling)
+	const [{ flowTriggers, allNodes }, { gameState }, { hudRuntime }] = await Promise.all([import('../../stores/flowStore.js'), import('../gameState.js'), import('../hudDocs.js')]);
 	const before = structuredClone(get(flowTriggers));
-	const gameBefore = rt.gameView();
+	const gameBefore = gameFacts(get(gameState));
 	const did = act();
 	await sleep(SETTLE_MS);
 	const byId = new Map(allNodes().map((n) => [n.id, n]));
 	const nameOf = (/** @type {string} */ u) => String(/** @type {any} */ (get(objectsGroup))?.getObjectByProperty?.('uuid', u)?.name ?? '');
-	const fired = firedBetween(before, get(flowTriggers), (id) => byId.get(id), nameOf);
+	const fired = firedSince(before, get(flowTriggers), (id) => byId.get(id), nameOf);
 	debug.presses++;
 	debug.last = { did: 'press', words, fired: fired.length };
 	line('press-line', by + ' ' + words + '.');
@@ -287,8 +289,8 @@ async function doPress(act, words, by) {
 		did,
 		fired: fired.slice(0, 60),
 		...(fired.length > 60 ? { moreFired: fired.length - 60 } : {}),
-		game: { before: gameBefore, after: rt.gameView() },
-		hud: rt.hudValues(),
+		game: { before: gameBefore, after: gameFacts(get(gameState)) },
+		hud: hudFacts(/** @type {any} */ (get(hudRuntime))),
 		say: words.charAt(0).toUpperCase() + words.slice(1) + ' as a player' + (fired.length ? '; ' + fired.length + ' node(s) fired.' : '; nothing fired.'),
 		...(fired.length ? {} : { note: 'Nothing fired. run {action: "inspect", node} says why a node did not.' })
 	};

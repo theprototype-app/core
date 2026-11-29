@@ -152,6 +152,26 @@ describe('the pure half', () => {
 	});
 });
 
+describe('the fired list: the same rows as inspect', () => {
+	it('firedSince answers what runtimeCore.firedBetween answers', async () => {
+		const { firedSince } = await import('../../src/lib/ai/playToolCore.js');
+		const { firedBetween } = await import('../../src/lib/ai/runtimeCore.js');
+		const nodes = new Map([
+			['a', { id: 'a', type: 'hudbutton', data: { label: 'Start pressed' } }],
+			['b', { id: 'b', type: 'counter', data: {} }],
+			['c', { id: 'c', type: 'onclick', data: { label: 'onclick' }, __graph: 'obj-1' }]
+		]);
+		const before = { a: { lastT: 1, count: 1 }, b: { lastT: 5, count: 2 }, c: { lastT: 2, count: 0 } };
+		const after = { a: { lastT: 9, count: 4 }, b: { lastT: 5, count: 2 }, c: { lastT: 7, count: 1 }, d: { lastT: 8 } };
+		const nameOf = (/** @type {string} */ u) => (u === 'obj-1' ? 'Crate' : '');
+		const mine = firedSince(before, after, (id) => nodes.get(id), nameOf);
+		expect(mine).toEqual(firedBetween(before, after, (id) => nodes.get(id), nameOf));
+		expect(mine.map((r) => r.node)).toEqual(['c', 'd', 'a']);
+		expect(mine[2]).toEqual({ node: 'a', type: 'hudbutton', name: 'Start pressed', times: 3 });
+		expect(mine[0].on).toBe('Crate');
+	});
+});
+
 describe('play_mode: the person\'s own Play, its own question', () => {
 	it('asks first (play kind), starts FLAT once allowed, and This time covers the stop', async () => {
 		const ask = await play({ do: 'start' });

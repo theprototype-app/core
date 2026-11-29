@@ -110,10 +110,46 @@ export function playDo(args) {
 
 /**
  * The editor view as numbers, and whether two of them are the same place (the "your view is back" check). PURE.
- * @param {{position: number[], quaternion: number[], target: number[] | null} | null} a @param {typeof a} b
+ * @param {{position: number[], quaternion: number[], target: number[] | null} | null} a
+ * @param {{position: number[], quaternion: number[], target: number[] | null} | null} b
  */
 export function sameView(a, b) {
 	if (!a || !b) return false;
 	const near = (/** @type {number[]} */ x, /** @type {number[]} */ y, eps = 1e-4) => x.length === y.length && x.every((v, i) => Math.abs(v - y[i]) <= eps);
 	return near(a.position, b.position) && near(a.quaternion, b.quaternion) && (!a.target || !b.target || near(a.target, b.target));
+}
+
+/**
+ * The nodes whose trigger stamp moved between two `flowTriggers` reads, oldest first. A COPY of runtimeCore's
+ * `firedBetween` (inspect's own list) kept here so the press does not pull the runtime tools into show's chunk (the
+ * export-files ceiling); tests/unit/play107b.test.js pins that the two answer the same rows. PURE.
+ * @param {Record<string, {lastT?: number, count?: number}>} before @param {Record<string, {lastT?: number, count?: number}>} after
+ * @param {(id: string) => any} nodeOf @param {(uuid: string) => string} nameOf
+ */
+export function firedSince(before, after, nodeOf, nameOf) {
+	/** @type {any[]} */
+	const rows = [];
+	for (const [id, t] of Object.entries(after ?? {})) {
+		const b = before?.[id];
+		if (b && b.lastT === t.lastT && b.count === t.count) continue;
+		const n = nodeOf(id);
+		/** @type {any} */
+		const row = { node: id, type: n?.type ?? 'node', name: n ? String(n?.data?.label && n.data.label !== n.type ? n.data.label : n?.type ?? 'node') : id, at: t.lastT };
+		if (n?.__graph && n.__graph !== 'scene') row.on = nameOf(n.__graph) || n.__graph;
+		const times = Number.isFinite(t.count) && Number.isFinite(b?.count) ? /** @type {number} */ (t.count) - /** @type {number} */ (b?.count) : null;
+		if (times !== null && times > 1) row.times = times;
+		rows.push(row);
+	}
+	return rows.sort((a, b) => /** @type {number} */ (a.at) - /** @type {number} */ (b.at)).map(({ at: _a, ...r }) => r);
+}
+
+/** the game shell in a few fields (inspect's `game` view) @param {any} g */
+export function gameFacts(g) {
+	const vars = Object.fromEntries(Object.entries(g?.vars ?? {}).slice(0, 40));
+	return { state: g?.state, round: g?.round, ...(g?.outcome ? { outcome: g.outcome } : {}), vars };
+}
+
+/** the HUD's live values (inspect's `hud` view) @param {Record<string, any> | null | undefined} runtime */
+export function hudFacts(runtime) {
+	return Object.fromEntries(Object.entries(runtime ?? {}).slice(0, 40).map(([k, v]) => [k, typeof v === 'object' && v !== null ? (v.text ?? v.value ?? v) : v]));
 }

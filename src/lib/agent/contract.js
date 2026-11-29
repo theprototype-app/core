@@ -36,6 +36,8 @@
 // timeline family; create_objects {kind: 'camera'}; delete_objects of 'joint:<id>'; undo_last {preview, history, press,
 // to}; wait_for_edit {since} with by / what / changes; status {access, openQuestions} (additive: two new tools and new
 // optional arguments and answer fields, nothing renamed)
+// (107b P1, the int names the version): person tools play_mode / press_game (the connector's run {play, press}),
+// in the person's own tab only (additive: two new tool names, nothing renamed)
 export const TP_AGENT_VERSION = '1.16.0';
 
 /** Every method of the contract, in the order the docs list them. */

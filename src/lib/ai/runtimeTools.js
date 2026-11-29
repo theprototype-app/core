@@ -154,8 +154,8 @@ async function world() {
 
 // ---------------------------------------------------------------- inspect_runtime (R1)
 
-/** the shared game shell, as read-only numbers (107b-play's press report reads it too) */
-export function gameView() {
+/** the shared game shell, as read-only numbers */
+function gameView() {
 	const g = /** @type {any} */ (get(gameState));
 	const vars = Object.fromEntries(Object.entries(g.vars ?? {}).slice(0, 40));
 	return { state: g.state, round: g.round, ...(g.outcome ? { outcome: g.outcome } : {}), vars };
@@ -258,8 +258,8 @@ async function inspectRuntime(args) {
 	};
 }
 
-/** what the HUD shows right now (element id -> value), capped (107b-play too) */
-export function hudValues() {
+/** what the HUD shows right now (element id -> value), capped */
+function hudValues() {
 	return Object.fromEntries(Object.entries(/** @type {Record<string, any>} */ (get(hudRuntime)) ?? {}).slice(0, 40).map(([k, v]) => [k, typeof v === 'object' && v !== null ? (v.text ?? v.value ?? v) : v]));
 }
 

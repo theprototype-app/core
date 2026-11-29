@@ -13,6 +13,7 @@
 // The editor prefetches it after its load event + idle (panelPrefetch.js), so a first right-click is normally
 // instant. A load that fails closes the request (the global chunk notice says "Reload").
 import { writable } from 'svelte/store';
+import { registerDebugHook } from './debugHookRegistry.js';
 
 /** @type {typeof import('./objectMenu') | null} */
 let mod = null;
@@ -45,3 +46,6 @@ export function loadObjectMenu() {
 export function objectMenuNow() {
 	return mod;
 }
+
+// the suites' handle (`__stores.objectMenuLazy`); the debug hook preloads through it unless `debugFirstUse` = 'cold'
+registerDebugHook('objectMenuLazy', { loadObjectMenu, objectMenuNow, objectMenuReady });

@@ -17,6 +17,7 @@ import { selectedObject, selectedObjects, objectsGroup, isVRMode } from '../../s
 import { settingsOpen } from '../../stores/appStore';
 import { isVectorObject, toggleVectorTool, vectorTool, vectorEditObject, vectorCoreLoaded } from './vectorGate.js';
 import { loadObjectMenu } from '../objectMenuLazy.js';
+import { registerDebugHook } from '../debugHookRegistry.js';
 
 /** @type {Promise<any> | null} */
 let loading = null;
@@ -75,3 +76,5 @@ void import('../shortcuts').then(({ registerShortcut, cheatSheetOpen }) => {
 	VECTOR_ACTION_SHORTCUTS.forEach((row) => registerShortcut(row));
 	if (typeof window !== 'undefined') cheatSheetOpen.subscribe(when);
 });
+
+registerDebugHook('vectorKeys', { loadVectorBoot, VECTOR_ACTION_SHORTCUTS });

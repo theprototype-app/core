@@ -305,9 +305,10 @@ function pageBlocks(blocks, cap) {
 /**
  * 55 (41's research): one PAGE of a graph's summary (list_scene `{flow, page}`), so an agent can read
  * a whole big graph — the scene summary shows page 1. @param {string} graphId @param {number} page 1-based
+ * @param {{positions?: boolean}} [view] with positions, each card's x and y too (lane 107b-nodes)
  * @returns {Promise<{flow: string, page: number, pages: number, text: string, code?: string} | {error: string}>}
  */
-export async function graphPage(graphId, page) {
+export async function graphPage(graphId, page, view = {}) {
 	const graph = graphOf(graphId);
 	if (!graph) return { error: 'no flow graph "' + graphId + '" — use "scene" or an object uuid that has a flow' };
 	const opts = { positions: false, defaults: specDefaults, defaultLabel: specLabel };
@@ -327,6 +328,11 @@ export async function graphPage(graphId, page) {
 	const at = Math.min(Math.max(1, Math.floor(Number(page) || 1)), pages.length);
 	/** @type {{flow: string, page: number, pages: number, text: string, code?: string}} */
 	const answer = { flow: graphId, page: at, pages: pages.length, text: pages[at - 1] };
+	// 107b-nodes (N1): where each card on this page sits ({id: [x, y]}, the editor's canvas units; update_flow_nodes move writes them)
+	if (view.positions) {
+		const onPage = new Set([...answer.text.matchAll(/^([^\s=/]+) = /gm)].map((m) => m[1]));
+		/** @type {any} */ (answer).positions = Object.fromEntries(graph.nodes.filter((/** @type {any} */ n) => onPage.has(n.id) && n.position).map((/** @type {any} */ n) => [n.id, [Math.round(n.position.x), Math.round(n.position.y)]]));
+	}
 	// 2.0 N2 (flag codeView): the same graph as the Nodes editor's Code tab prints it — one statement per
 	// node, sources first, `// #<id>` = the ids update_flow_nodes takes. Whole on page 1 (capped), never paged.
 	if (codeViewOn() && at === 1) {
@@ -1213,7 +1219,7 @@ async function runAiTool(rawName, rawArgs, opts) {
 		switch (name) {
 			case 'list_scene':
 				// 55: `{flow, page}` reads one page of a big graph's summary
-				if (args && typeof args.flow === 'string' && args.flow) return await graphPage(args.flow === 'scene' ? SCENE_GRAPH : args.flow, args.page ?? 1);
+				if (args && typeof args.flow === 'string' && args.flow) return await graphPage(args.flow === 'scene' ? SCENE_GRAPH : args.flow, args.page ?? 1, { positions: args.positions === true });
 				// 107b-props (I1): one object's (or "scene" / "joint:<id>") every field by path, with value, range and choices
 				if (args && args.describe !== undefined) return (await import('./propPaths/index.js')).describeTarget(args.describe, { paths: args.paths });
 				// 55 (1.48.1): narrowed reads
@@ -1575,6 +1581,7 @@ export const AI_TOOLS = [
 				properties: {
 					flow: { type: 'string', description: 'optional: read one flow graph ("scene" or an object uuid) page by page instead of the scene summary' },
 					page: { type: 'number', description: 'with flow: which page (1-based)' },
+					positions: { type: 'boolean', description: 'with flow: also each card\'s [x, y] in the Node editor' },
 					brief: { type: 'boolean', description: 'optional: only uuid, name, type, parentUuid per object (cheap on a big scene)' },
 					name: { type: 'string', description: 'optional: only objects whose name matches — a glob ("Wall*", "*door*"), or plain text = contains; case-insensitive' },
 					type: { type: 'string', description: 'optional: only objects of this type — Mesh, Group, PointLight… or a primitive shape (Box, Wall, Sphere…)' },
@@ -1954,7 +1961,8 @@ function flowToolSchemas(physics) {
 			function: {
 				name: 'update_flow_nodes',
 				description:
-					'Tune or remove existing behavior nodes in one graph. Node ids and current data are in the scene summary under each object\'s "flow" (and "sceneFlow"). Script code runs every frame from the base pose: use object.rotation.y = base.rot[1] + elapsed * speed, not += (elapsed = seconds since Play started, time = the shared clock, seconds of the day).',
+					'Tune or remove existing behavior nodes in one graph. Node ids and current data are in the scene summary under each object\'s "flow" (and "sceneFlow"). Script code runs every frame from the base pose: use object.rotation.y = base.rot[1] + elapsed * speed, not += (elapsed = seconds since Play started, time = the shared clock, seconds of the day). ' +
+					'The Node editor\'s hand actions, as the person\'s own: disconnect wires ("a.out -> b.in", as list_scene {flow} prints them), move cards (list_scene {flow, positions: true} reads where they are), tidy the layout, group / ungroup, and data {muted: true} (bypass) or {collapsed: true} on any node; a note is create_flow_nodes type "note" {text, title, frame: [ids]}. The whole call is one undo step.',
 				parameters: {
 					type: 'object',
 					properties: {
@@ -1981,7 +1989,17 @@ function flowToolSchemas(physics) {
 								properties: { id: { type: 'string' }, to: { type: 'string', enum: ['code', 'back'] } },
 								required: ['id', 'to']
 							}
-						}
+						},
+						// 107b-nodes (N1)
+						disconnect: { type: 'array', items: { type: 'string' }, description: 'wires to delete: "from.out -> to.in" (handles optional: "a -> b" takes every wire a to b) or an edge id' },
+						move: {
+							type: 'array',
+							description: 'cards to move: {id, x, y} (canvas units), {id, dx, dy}, or {id, near: other id} (just right of it)',
+							items: { type: 'object', properties: { id: { type: 'string' }, x: { type: 'number' }, y: { type: 'number' }, dx: { type: 'number' }, dy: { type: 'number' }, near: { type: 'string' } }, required: ['id'] }
+						},
+						tidy: { type: 'boolean', description: 'true = lay the graph out in the order its wires flow, nothing overlapping (the editor\'s Tidy)' },
+						group: { type: 'object', description: 'group these nodes into one card: {ids, label}', properties: { ids: { type: 'array', items: { type: 'string' } }, label: { type: 'string' } }, required: ['ids'] },
+						ungroup: { type: 'array', items: { type: 'string' }, description: 'group ids to dissolve (the nodes stay where they are)' }
 					},
 					required: ['graph']
 				}

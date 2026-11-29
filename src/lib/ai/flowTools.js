@@ -6,6 +6,8 @@ import {
 	createFlowNode,
 	createFlowEdge,
 	deleteFlowNodes,
+	deleteFlowEdges,
+	moveFlowNode,
 	serializeNode,
 	serializeEdge,
 	setNodeData
@@ -37,12 +39,17 @@ import { activeAiConfig } from './providers.js';
 import { matchNodeType } from './nodeTypeMatch.js';
 import { describeNodeTypes, paramsOf, paramValue } from './nodeTypesCore.js';
 import { nodeDoc } from '$lib/nodeDocs';
-import { inputType, outputType, outputHandleType } from '$lib/flowSockets';
+import { inputType, outputType, outputHandleType, groupSocketType } from '$lib/flowSockets';
 import { codeViewOn } from '$lib/nodes/codeViewFlag.js'; // 2.0 N2
 import * as THREE from 'three';
 import { FLOAT_PRESETS } from '$lib/sim/buoyancy.js'; // 104 B3
 import { floatSummary } from '$lib/sim/floatSummary.js'; // 104 B3
 import { waterUnder } from './probeTools.js'; // 104 B3
+// 107b-nodes (N1): wires, positions, tidy, mute / collapse, groups and notes by tool
+import { MAX_EDIT_ITEMS, EDITOR_FLAGS, parseWireRef, edgesMatching, wireText, planMove, cardSize, layoutModel, movesFrom, positionsOf } from './flowEditCore.js';
+import { makeGroup, parentMap, isGroup, frameRect, NOTE_TYPE } from '$lib/nodeGroups';
+import { flowHolderOf } from '$lib/lockHeld';
+import { NOTE_COLORS } from '$lib/noteColors';
 
 // AI flow + physics executors (assistant v3). The behavior counterpart to
 // tools.js: create/update flow nodes (the @xyflow editor graphs driving
@@ -430,6 +437,18 @@ export function createFlowNodesTool(args, opts) {
 	/** @type {Record<string, string>} */ const refIds = {};
 
 	for (const rawSpec of specs) {
+		// 107b-nodes (N1): a note is an editor card, not a catalog node
+		if (String(rawSpec?.type ?? '').toLowerCase() === NOTE_TYPE) {
+			const note = noteNode(rawSpec, graphId, existing + createdNodes.length, errors);
+			createFlowNode(note, graphId);
+			const serialized = serializeNode(note);
+			if (peer) peer.send({ type: 'nodecreate', node: serialized, graphId });
+			createdNodes.push(serialized);
+			const ref = typeof rawSpec?.ref === 'string' && rawSpec.ref ? rawSpec.ref : null;
+			if (ref) refIds[ref] = note.id;
+			created.push({ ...(ref ? { ref } : {}), id: note.id, type: NOTE_TYPE });
+			continue;
+		}
 		const type = normalizeNodeType(rawSpec?.type);
 		if (!type || !ALL_CATALOG_TYPES.includes(type)) {
 			errors.push('unknown node type "' + rawSpec?.type + '"');
@@ -599,13 +618,17 @@ function textToSpecs(text) {
  */
 export function updateFlowNodesTool(args) {
 	// 2.0-int: Convert loads its applier on first use (convertToCode + the reference bodies stay off the editor boot)
-	if (Array.isArray(args?.convert) && args.convert.length)
-		return import('$lib/convertToCode').then((m) => updateFlowNodes(args, m.convertNode));
-	return updateFlowNodes(args, null);
+	// 107b-nodes: so does Tidy's layout (graphLayout lives in the Node editor's chunk; a static import split it into a file of its own)
+	const wantConvert = Array.isArray(args?.convert) && args.convert.length > 0;
+	const wantTidy = args?.tidy === true;
+	if (wantConvert || wantTidy)
+		return Promise.all([wantConvert ? import('$lib/convertToCode') : null, wantTidy ? import('$lib/graphLayout') : null]).then(([c, g]) => updateFlowNodes(args, c ? c.convertNode : null, g));
+	return updateFlowNodes(args, null, null);
 }
 
-/** @param {any} args @param {null | ((id: string, opts: any) => any)} convertNode @returns {any} */
-function updateFlowNodes(args, convertNode) {
+/** @param {any} args @param {null | ((id: string, opts: any) => any)} convertNode
+ * @param {null | {layeredLayout: Function, lintSummary: Function}} graphLayout @returns {any} */
+function updateFlowNodes(args, convertNode, graphLayout) {
 	const graphId = resolveGraph(args?.graph);
 	if (graphId === null)
 		return { error: 'unknown graph "' + args?.graph + '" — pass "scene" or an existing object uuid' };
@@ -651,6 +674,16 @@ function updateFlowNodes(args, convertNode) {
 				patch.target = t;
 				continue;
 			}
+			// 107b-nodes (N1): the node menu's Mute and Collapse, on any node (they used to be dropped unless already set)
+			if (EDITOR_FLAGS.includes(/** @type {any} */ (key))) {
+				if (typeof value !== 'boolean') {
+					errors.push(key + ': true or false');
+					continue;
+				}
+				before[key] = node.data[key];
+				patch[key] = value;
+				continue;
+			}
 			// 2.0-n3b: every editor param of the type is settable (perRound, who, to had no default)
 			const v = key === 'label' ? null : paramValue(spec, key, value);
 			if (v && !v.ok) {
@@ -674,6 +707,12 @@ function updateFlowNodes(args, convertNode) {
 			scriptNotes.push(...scriptNodeWarnings({ ...node.data, ...patch }, { unwired: graphId === SCENE_GRAPH && !graph.edges.some((/** @type {any} */ e) => e.source === node.id) }));
 	}
 	if (items.length) recordFlowNodesEntry({ op: 'data', graphId, items });
+
+	// 107b-nodes (N1): the structural hand actions refuse while another person holds the flow (the editor's own rule)
+	const structural = ['disconnect', 'move', 'group', 'ungroup'].some((k) => args?.[k] !== undefined) || args?.tidy === true;
+	const holder = structural ? flowHolderOf(graphId) : null;
+	if (holder) return { error: 'another person is editing this flow (they hold its object): wires, moves and groups wait until they let go', heldBy: holder };
+	const disconnected = disconnectWires(graphId, args?.disconnect, errors, peer);
 
 	const wantRemove = Array.isArray(args?.remove) ? args.remove : [];
 	const removeIds = wantRemove.filter((/** @type {any} */ id) =>
@@ -710,15 +749,254 @@ function updateFlowNodes(args, convertNode) {
 		else converted.push({ id: c.id, to, node: result.focus });
 	}
 
-	if (!updated.length && !removeIds.length && !converted.length)
-		return { error: errors[0] ?? 'nothing to do — pass updates, remove and/or convert', errors };
+	const grouped = groupNodes(graphId, args?.group, errors);
+	const ungrouped = ungroupNodes(graphId, args?.ungroup, errors, peer);
+	const moved = moveNodes(graphId, args?.move, errors, peer);
+	const tidied = args?.tidy === true && graphLayout ? tidyGraph(graphId, peer, graphLayout) : null;
+
+	const structuralDone = disconnected.length || grouped || ungrouped.length || moved.length || (tidied && tidied.moved);
+	if (!updated.length && !removeIds.length && !converted.length && !structuralDone && !tidied)
+		return { error: errors[0] ?? 'nothing to do — pass updates, remove, convert, disconnect, move, tidy or group', errors };
+	const movedIds = [...moved, ...(tidied?.ids ?? [])];
+	const nodesNow = graphOf(graphId)?.nodes ?? [];
 	return {
 		graph: graphId,
 		updated,
 		removed: removeIds.length,
 		...(converted.length ? { converted } : {}),
+		...(disconnected.length ? { disconnected } : {}),
+		...(grouped ? { grouped } : {}),
+		...(ungrouped.length ? { ungrouped } : {}),
+		...(tidied ? { tidy: { moved: tidied.moved, tidy: tidied.ok, ...(tidied.ok ? {} : { left: tidied.summary }) } } : {}),
+		...(movedIds.length ? { positions: positionsOf(nodesNow.filter((/** @type {any} */ n) => movedIds.includes(n.id))) } : {}),
 		...(scriptNotes.length ? { warning: scriptNotes.join(' ') } : {}),
 		...(errors.length ? { errors } : {})
+	};
+}
+
+// ---- 107b-nodes (N1): the Node editor's hand actions, through its own appliers and messages ----------------
+// Each writes what the editor's commit* functions write (nodecreate / nodedelete / edgedelete / nodedata /
+// nodemove) and records the matching 'flownodes' entry; the call's batch (tpAgent.exec, the assistant's turn)
+// makes the whole call ONE undo step. A 1.87 peer applies every one of these messages.
+
+/** a wire's words for an error @param {any} raw */
+const wireWords = (raw) => (typeof raw === 'string' ? raw : JSON.stringify(raw ?? null)).slice(0, 80);
+
+/**
+ * disconnect: [wire] — the wires deleted, in the graph text's words.
+ * @param {string} graphId @param {any} list @param {string[]} errors @param {any} peer @returns {string[]}
+ */
+function disconnectWires(graphId, list, errors, peer) {
+	if (list === undefined) return [];
+	if (!Array.isArray(list)) {
+		errors.push('disconnect: a list of wires, e.g. ["click1 -> latch1.set"]');
+		return [];
+	}
+	const edges = graphOf(graphId)?.edges ?? [];
+	/** @type {Map<string, any>} */
+	const gone = new Map();
+	for (const raw of list.slice(0, MAX_EDIT_ITEMS)) {
+		const ref = parseWireRef(raw);
+		if ('error' in ref) {
+			errors.push('disconnect: ' + ref.error);
+			continue;
+		}
+		const hit = edgesMatching(edges, ref);
+		if (!hit.length) {
+			errors.push('disconnect: no wire ' + wireWords(raw) + ' in that graph (list_scene {flow} prints its wires)');
+			continue;
+		}
+		for (const e of hit) gone.set(e.id, e);
+	}
+	if (!gone.size) return [];
+	const ids = [...gone.keys()];
+	const serialized = [...gone.values()].map(serializeEdge);
+	deleteFlowEdges(ids, graphId);
+	if (peer) peer.send({ type: 'edgedelete', ids, graphId });
+	recordFlowNodesEntry({ op: 'delete', graphId, nodes: [], edges: serialized });
+	return [...gone.values()].map(wireText);
+}
+
+/**
+ * group: {ids, label?} — the editor's Group (one group card holding those nodes, its sockets computed from the
+ * wires that cross it). The nodes must sit at one level (the top, or inside one group).
+ * @param {string} graphId @param {any} spec @param {string[]} errors @returns {any}
+ */
+function groupNodes(graphId, spec, errors) {
+	if (spec === undefined) return null;
+	const ids = Array.isArray(spec?.ids) ? [...new Set(spec.ids.filter((/** @type {any} */ x) => typeof x === 'string'))] : [];
+	if (!ids.length) {
+		errors.push('group: {ids: [node ids], label?}');
+		return null;
+	}
+	const graph = graphOf(graphId);
+	const nodes = graph?.nodes ?? [];
+	const missing = ids.filter((id) => !nodes.some((/** @type {any} */ n) => n.id === id));
+	if (missing.length) {
+		errors.push('group: no node ' + missing.slice(0, 5).join(', ') + ' in that graph');
+		return null;
+	}
+	const parents = parentMap(nodes);
+	const levels = new Set(ids.map((id) => parents.get(id) ?? null));
+	if (levels.size > 1) {
+		errors.push('group: those nodes sit in different groups; group nodes of one level (ungroup first)');
+		return null;
+	}
+	const parentId = /** @type {string | null} */ ([...levels][0]);
+	const label = typeof spec?.label === 'string' && spec.label.trim() ? spec.label.trim().slice(0, 60) : 'Group';
+	const group = makeGroup(nodes, graph?.edges ?? [], ids, genUuid(), { label, typeOf: groupSocketType });
+	createFlowNode(group, graphId);
+	const serialized = serializeNode(group);
+	/** @type {any} */ const peer = get(peers);
+	if (peer) peer.send({ type: 'nodecreate', node: serialized, graphId });
+	recordFlowNodesEntry({ op: 'create', graphId, nodes: [serialized], edges: [] });
+	if (parentId) {
+		const parent = nodes.find((/** @type {any} */ n) => n.id === parentId);
+		const before = { children: [...(parent?.data?.children ?? [])] };
+		const after = { children: [...before.children.filter((/** @type {string} */ c) => !ids.includes(c)), group.id] };
+		setNodeData(parentId, after, graphId);
+		recordFlowNodesEntry({ op: 'data', graphId, items: [{ id: parentId, before, after }] });
+	}
+	return { id: group.id, label, members: ids.length, inputs: group.data.inputs.length, outputs: group.data.outputs.length };
+}
+
+/**
+ * ungroup: [group ids] — the members stay where they are; only the group card goes (the editor's Ungroup).
+ * @param {string} graphId @param {any} list @param {string[]} errors @param {any} peer @returns {string[]}
+ */
+function ungroupNodes(graphId, list, errors, peer) {
+	if (list === undefined) return [];
+	const want = Array.isArray(list) ? list : [list];
+	/** @type {string[]} */ const done = [];
+	for (const id of want.slice(0, MAX_EDIT_ITEMS)) {
+		const nodes = graphOf(graphId)?.nodes ?? [];
+		const g = nodes.find((/** @type {any} */ n) => n.id === id);
+		if (!g || !isGroup(g)) {
+			errors.push('ungroup: no group "' + String(id).slice(0, 40) + '" in that graph');
+			continue;
+		}
+		const parentId = parentMap(nodes).get(g.id) ?? null;
+		if (parentId) {
+			const parent = nodes.find((/** @type {any} */ n) => n.id === parentId);
+			const before = { children: [...(parent?.data?.children ?? [])] };
+			const after = { children: [...before.children.filter((/** @type {string} */ c) => c !== g.id), ...(g.data?.children ?? [])] };
+			setNodeData(parentId, after, graphId);
+			recordFlowNodesEntry({ op: 'data', graphId, items: [{ id: parentId, before, after }] });
+		}
+		const edges = (graphOf(graphId)?.edges ?? []).filter((/** @type {any} */ e) => e.source === g.id || e.target === g.id).map(serializeEdge);
+		const node = serializeNode(g);
+		deleteFlowNodes([g.id], graphId);
+		if (peer) peer.send({ type: 'nodedelete', ids: [g.id], graphId });
+		recordFlowNodesEntry({ op: 'delete', graphId, nodes: [node], edges });
+		done.push(g.id);
+	}
+	return done;
+}
+
+/** a card's box in the graph's own coordinates @param {any} n */
+function boxOfNode(n) {
+	if (!n?.position) return null;
+	return { x: n.position.x, y: n.position.y, ...cardSize(n) };
+}
+
+/**
+ * Write positions as the editor's drag does: moveFlowNode + nodemove, one 'move' entry.
+ * @param {string} graphId @param {{id: string, before: {x: number, y: number}, after: {x: number, y: number}}[]} items @param {any} peer
+ */
+function commitMoves(graphId, items, peer) {
+	if (!items.length) return;
+	for (const it of items) {
+		moveFlowNode(it.id, { x: it.after.x, y: it.after.y }, graphId);
+		if (peer) peer.send({ type: 'nodemove', id: it.id, position: { x: it.after.x, y: it.after.y }, graphId });
+	}
+	recordFlowNodesEntry({ op: 'move', graphId, items });
+}
+
+/**
+ * move: [{id, x, y} | {id, dx, dy} | {id, near: otherId}] — the ids moved.
+ * @param {string} graphId @param {any} list @param {string[]} errors @param {any} peer @returns {string[]}
+ */
+function moveNodes(graphId, list, errors, peer) {
+	if (list === undefined) return [];
+	if (!Array.isArray(list)) {
+		errors.push('move: a list like [{"id": "<node id>", "x": 400, "y": 120}]');
+		return [];
+	}
+	const nodes = graphOf(graphId)?.nodes ?? [];
+	const boxOf = (/** @type {string} */ id) => boxOfNode(nodes.find((/** @type {any} */ n) => n.id === id));
+	/** @type {{id: string, before: {x: number, y: number}, after: {x: number, y: number}}[]} */
+	const items = [];
+	for (const raw of list.slice(0, MAX_EDIT_ITEMS)) {
+		const plan = planMove(raw, boxOf);
+		if ('error' in plan) {
+			errors.push(plan.error);
+			continue;
+		}
+		const was = /** @type {any} */ (boxOf(plan.id));
+		if (Math.round(was.x) === plan.x && Math.round(was.y) === plan.y) continue;
+		items.push({ id: plan.id, before: { x: was.x, y: was.y }, after: { x: plan.x, y: plan.y } });
+	}
+	commitMoves(graphId, items, peer);
+	return items.map((it) => it.id);
+}
+
+/**
+ * tidy: true — the editor's Tidy (graphLayout.layeredLayout) on the graph's top level: cards in the order the wires
+ * flow, nothing overlapping. Sizes are what the editor measured when it has, else an estimate per card.
+ * @param {string} graphId @param {any} peer @param {{layeredLayout: Function, lintSummary: Function}} gl graphLayout
+ * @returns {{moved: number, ok: boolean, summary: string, ids: string[]}}
+ */
+function tidyGraph(graphId, peer, gl) {
+	const { layeredLayout, lintSummary } = /** @type {any} */ (gl);
+	const graph = graphOf(graphId);
+	const nodes = graph?.nodes ?? [];
+	const parents = parentMap(nodes);
+	const top = nodes.filter((/** @type {any} */ n) => !parents.has(n.id));
+	/** a wire into a group's member is a wire into the group's card at this level @param {string} id */
+	const atTop = (id) => {
+		let at = id;
+		for (let i = 0; i < 64 && parents.has(at); i++) at = /** @type {string} */ (parents.get(at));
+		return at;
+	};
+	/** @type {Map<string, any>} */
+	const wires = new Map();
+	for (const e of graph?.edges ?? []) {
+		const source = atTop(e.source);
+		const target = atTop(e.target);
+		if (source === target) continue;
+		wires.set(source + '>' + target, { id: e.id, source, target });
+	}
+	const ins = (/** @type {string} */ id) => new Set((graph?.edges ?? []).filter((/** @type {any} */ e) => e.target === id).map((/** @type {any} */ e) => e.targetHandle ?? '')).size;
+	const outs = (/** @type {string} */ id) => new Set((graph?.edges ?? []).filter((/** @type {any} */ e) => e.source === id).map((/** @type {any} */ e) => e.sourceHandle ?? '')).size;
+	const model = layoutModel(top, [...wires.values()], (n) => cardSize(n, { inputs: ins(n.id), outputs: outs(n.id) }));
+	if (model.boxes.length < 2) return { moved: 0, ok: true, summary: '', ids: [] };
+	const r = layeredLayout(model.boxes, model.wires);
+	const at = (/** @type {string} */ id) => top.find((/** @type {any} */ n) => n.id === id)?.position ?? null;
+	const items = movesFrom(r.boxes, at);
+	commitMoves(graphId, items, peer);
+	return { moved: items.length, ok: !!r.lint?.ok, summary: r.lint?.ok ? '' : lintSummary(r.lint), ids: items.map((it) => it.id) };
+}
+
+/**
+ * 107b-nodes (N1): a sticky note in the graph (the editor's Add note / Note around selection). data: {text, title?,
+ * color?, frame?: [node ids]} — with frame, the note is drawn behind those nodes as a titled backdrop.
+ * @param {any} raw @param {string} graphId @param {number} index @param {string[]} errors @returns {any}
+ */
+function noteNode(raw, graphId, index, errors) {
+	const d = raw?.data && typeof raw.data === 'object' ? raw.data : {};
+	const color = NOTE_COLORS.includes(d.color) ? d.color : d.frame ? 'blue' : 'yellow';
+	if (d.color !== undefined && !NOTE_COLORS.includes(d.color)) errors.push('note color: one of ' + NOTE_COLORS.join(', '));
+	const title = typeof d.title === 'string' && d.title.trim() ? d.title.trim().slice(0, 80) : d.frame ? 'Frame' : 'Note';
+	const text = typeof d.text === 'string' ? d.text.slice(0, 4000) : '';
+	const nodes = graphOf(graphId)?.nodes ?? [];
+	const members = Array.isArray(d.frame) ? nodes.filter((/** @type {any} */ n) => d.frame.includes(n.id) && n.type !== NOTE_TYPE) : [];
+	if (Array.isArray(d.frame) && members.length < d.frame.length) errors.push('note frame: ' + (d.frame.length - members.length) + ' of its ids are not nodes in that graph');
+	const rect = members.length ? frameRect(members) : null;
+	return {
+		id: genUuid(),
+		type: NOTE_TYPE,
+		position: rect ? { x: rect.x, y: rect.y } : gridPosition(index),
+		data: { label: title, type: NOTE_TYPE, title, text, color, w: rect ? rect.w : 220, h: rect ? rect.h : 140, ...(members.length ? { frame: members.map((/** @type {any} */ n) => n.id) } : {}) }
 	};
 }
 
@@ -981,4 +1259,61 @@ export async function controlSimulationTool(args) {
 		return { simulating: get(simulating) };
 	}
 	return { error: 'unknown action "' + args?.action + '" — start | stop | pause | resume | reset' };
+}
+
+// ---- 107b-nodes (N1): the node DEBUGGER by tool ---------------------------------------------------------------
+// flowDebug is LOCAL by design (this device's breakpoints and watches, never node data, never sent), and step /
+// resume / pause act only on this tab's own Play, outside a headset (flowDebug.rearm). So the tool acts only on
+// the person's own tab, never starts Play, and asks nothing (QUESTIONS-107b-nodes Q1).
+
+/**
+ * flow_debug {do, nodes?, watch?}
+ * @param {any} args @returns {Promise<any>}
+ */
+export async function flowDebugTool(args) {
+	const { DEBUG_DO, parseWatch, debugAnswer } = await import('./flowEditCore.js');
+	const d = await import('$lib/flowDebug');
+	const { watchKey } = await import('$lib/flowDebugCore.js');
+	const what = String(args?.do ?? 'status');
+	if (!DEBUG_DO.includes(/** @type {any} */ (what))) return { error: 'do: one of ' + DEBUG_DO.join(', ') };
+	/** @type {string[]} */
+	const errors = [];
+	const nodeIds = (Array.isArray(args?.nodes) ? args.nodes : typeof args?.nodes === 'string' ? [args.nodes] : []).filter((/** @type {any} */ x) => typeof x === 'string' && x);
+	/** @type {any[]} */
+	const watchList = Array.isArray(args?.watch) ? args.watch : args?.watch !== undefined ? [args.watch] : [];
+	const labelOf = (/** @type {string} */ id) => {
+		const hit = findNodeAnyGraph((/** @type {any} */ n) => n.id === id);
+		const n = /** @type {any} */ (hit)?.node;
+		return n ? String(n.data?.label || findNodeSpec(n.type)?.label || n.type) : '(not in this scene)';
+	};
+	if (what === 'break' || what === 'unbreak') {
+		if (!nodeIds.length) return { error: 'nodes: the node ids to ' + (what === 'break' ? 'put a breakpoint on' : 'take the breakpoint off') + ' (list_scene {flow} lists them)' };
+		for (const id of nodeIds.slice(0, MAX_EDIT_ITEMS)) {
+			if (what === 'break' && !findNodeAnyGraph((/** @type {any} */ n) => n.id === id)) {
+				errors.push('no flow node "' + id.slice(0, 40) + '"');
+				continue;
+			}
+			d.toggleBreakpoint(id, what === 'break');
+		}
+	} else if (what === 'clear') d.clearBreakpoints();
+	else if (what === 'watch' || what === 'unwatch') {
+		if (!watchList.length) return { error: 'watch: what to watch, e.g. ["score", "player:health", "node:<id>"]' };
+		for (const raw of watchList.slice(0, 20)) {
+			const w = parseWatch(raw);
+			if (!w) {
+				errors.push('watch: "' + String(raw).slice(0, 40) + '" is not a variable, player:<name> or node:<id>');
+				continue;
+			}
+			if (what === 'watch') d.addWatch(w);
+			else d.removeWatch(watchKey(w));
+		}
+	} else if (what === 'step' || what === 'resume' || what === 'pause') {
+		if (!d.dbg.playing) return { error: 'the person is not playing: ' + what + ' acts on their own Play (this tool never starts it)', ...debugAnswer(get(d.debugStatus), get(d.debugValues), get(d.debugBreakpoints), labelOf) };
+		if (d.dbg.xr) return { error: 'the debugger does not run in a VR headset' };
+		if (what !== 'pause' && !d.dbg.paused) return { error: 'nothing is paused: ' + what + ' continues a pause (a breakpoint, or do: "pause")', ...debugAnswer(get(d.debugStatus), get(d.debugValues), get(d.debugBreakpoints), labelOf) };
+		d.requestDebug(/** @type {'step' | 'resume' | 'pause'} */ (what));
+		// the next tick consumes the request and publishes the status
+		await new Promise((r) => setTimeout(r, 250));
+	}
+	return { ...debugAnswer(get(d.debugStatus), get(d.debugValues), get(d.debugBreakpoints), labelOf), ...(errors.length ? { errors } : {}) };
 }

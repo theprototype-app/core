@@ -2956,6 +2956,29 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   Worker's read scope is per TOOL, so a look-only connection cannot list constraints, like `files` / `scene`).
   `agentLogCore` line 'rigged X, Y +1 (look at, limit)'. Connector: standalone (`CONNECTOR_STANDALONE`,
   `TOOL_ANNOTATIONS`). Suites: vitest `rigTools`, e2e `agent-rig`.
+- **107b N1 (107b-nodes) — THE NODE EDITORS' HAND ACTIONS BY TOOL.** No new message, no new history kind: every write is
+  what the editor's own commit* functions write (nodecreate / nodedelete / edgedelete / nodedata / nodemove + the matching
+  `flownodes` entry; a shader graph through `setShaderGraphFor`; a HUD through hudDocs' write path in one gesture), and the
+  call's batch makes a call ONE undo step a 1.87 peer applies. FLOW (`update_flow_nodes`): `disconnect` takes the wire in
+  the graph text's own words (`"a.out -> b.in"`; no handle = every wire a to b; `out` / `in` match an edge with NO handle,
+  the default socket) or an edge id; `move` {id, x, y | dx, dy | near}; `tidy` = graphLayout.layeredLayout HEADLESS on the
+  top level (a wire into a group's member is a wire into the group's card; sizes are what xyflow measured into the graph
+  when it did, else `cardSize`'s estimate, so a tidy with the editor closed is close, not pixel-equal, to the editor's);
+  `group {ids, label}` = nodeGroups.makeGroup + the parent's `children` rewrite (members of ONE level only), `ungroup`
+  leaves the members where they are; data `muted` / `collapsed` on ANY node (they were dropped unless already set). The
+  structural ops refuse while another person holds the flow (`flowHolderOf`, the editor's rule); updates / remove keep
+  their old behaviour. A note is `create_flow_nodes` type `note` {text, title, color, frame: [ids]}. `list_scene {flow,
+  positions}` adds {id: [x, y]} for the page's cards. SHADER: `edit_shader` disconnect / move / tidy through the pure
+  `flowEditCore.applyGraphEdits` on the document (then the usual compile check and write); `get_material {positions}`.
+  DEBUGGER: person tool `flow_debug` (connector `run {action: "debug"}`) over flowDebug's seams; LOCAL by design (this
+  tab's breakpoints and watches, never node data, never sent), step / resume / pause only while the person's own Play
+  runs, never starts Play, asks nothing (QUESTIONS-107b-nodes Q1); `do: status` is a read (`personToolReads`). HUD:
+  `list_hud` gives each element's set style keys; `edit_hud` `duplicate` (dx / dy on SCREEN, default just under itself; a
+  panel brings its rows) and `arrange` (the editor's ops in absolute 1280-wide stage rects back through each element's
+  OWN anchor, hudToolsCore `planArrange`); person tool `select_hud` (connector `hud {action: "select"}`) opens / raises the
+  HUD Editor under show's PANEL kind (`gateShowKind`) and sets `hudEditorFocus {elements}`, which the editor's effect
+  picks. Pure halves: `ai/flowEditCore.js`, hudToolsCore's `styleOf` / `hudFrame` / `planDuplicate` / `planArrange`.
+  Suites: vitest `flowEditCore`, `hudNodes107b`; e2e `connector-nodes-107b` (two tabs, drawing paused).
 - **107b-int-1 (1.87.0) — THE WAVE'S UNION RULES.** (1) `tests/e2e/helpers.cjs` `launch()` appends
   `E2E_CHROMIUM_EXTRA_ARGS` (space-separated): a HOST's own Chromium switches, set in that machine's lane env (the Mac's
   `--disable-features=WebRtcHideLocalIpsWithMdns`: two headless pages there meet only over host candidates); never in app

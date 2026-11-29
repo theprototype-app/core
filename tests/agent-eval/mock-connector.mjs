@@ -64,7 +64,17 @@ function answer(tool, args) {
 		case 'list_scene':
 			// 107b-props (I1): {describe} = one object's Inspector fields by path (the scene file's describe table)
 			if (typeof args?.describe === 'string') return describeOf(args.describe, args.paths);
+			// 107b-nodes (N1): {flow} = one graph's page from the scene file's `flows` (scene-nodes.json)
+			if (typeof args?.flow === 'string' && scene.flows) {
+				const page = scene.flows[args.flow] ?? scene.flows[scene.list_scene.objects.find((/** @type {any} */ o) => o.name === args.flow)?.uuid ?? ''];
+				if (!page) return { error: 'no flow graph "' + args.flow + '" — use "scene" or an object uuid that has a flow' };
+				const { positions, ...rest } = page;
+				return args.positions === true && positions ? page : rest;
+			}
 			return scene.list_scene;
+		// 107b-nodes (N1): a room with a HUD answers it
+		case 'list_hud':
+			return scene.list_hud ?? { huds: [], note: 'no HUD yet: create_hud makes one' };
 		case 'status':
 			return scene.status;
 		case 'where_are_users':
@@ -182,7 +192,8 @@ server.setRequestHandler(CallToolRequestSchema, async (/** @type {any} */ r) => 
 	// 107 T0: a family's batch ({shapes: [{action: 'tube', …}]}) has no action of its own; its entries' actions are logged
 	const list = typeof args.action !== 'string' ? Object.values(args).find((v) => Array.isArray(v) && v.some((x) => typeof x?.action === 'string')) : undefined;
 	// 107b H1: the argument names (a request can ask for undo_last {press} rather than plain undo_last)
-	const row = { t: Date.now(), tool: name, action: typeof args.action === 'string' ? args.action : undefined, keys: Object.keys(args), ...(list ? { batch: [...new Set(list.map((/** @type {any} */ x) => x?.action).filter((/** @type {any} */ a) => typeof a === 'string'))] } : {}), fine: call.tool, error: call.error, ...(call.tool === 'update_objects' && setPaths(call.args).length ? { sets: setPaths(call.args) } : {}), ...(call.tool === 'list_scene' && typeof call.args?.describe === 'string' ? { describe: call.args.describe } : {}) };
+	// 107b-nodes: `inner` = the argument names the app tool got (a family call's own fields), for a request's `with`
+	const row = { t: Date.now(), tool: name, action: typeof args.action === 'string' ? args.action : undefined, keys: Object.keys(args), ...(call.args && typeof call.args === 'object' && call.args !== args ? { inner: Object.keys(call.args) } : {}), ...(list ? { batch: [...new Set(list.map((/** @type {any} */ x) => x?.action).filter((/** @type {any} */ a) => typeof a === 'string'))] } : {}), fine: call.tool, error: call.error, ...(call.tool === 'update_objects' && setPaths(call.args).length ? { sets: setPaths(call.args) } : {}), ...(call.tool === 'list_scene' && typeof call.args?.describe === 'string' ? { describe: call.args.describe } : {}) };
 	fs.appendFileSync(logFile, JSON.stringify(row) + '\n');
 	if (call.error) {
 		const refused = { content: [{ type: 'text', text: call.error }], isError: true };

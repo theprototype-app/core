@@ -259,3 +259,64 @@ describe('copy a textured material', () => {
 		expect(floor.material.map.repeat.x).toBe(3);
 	});
 });
+
+describe('tile size in metres', async () => {
+	const { uvMetres, parseTileSize } = await import('../../src/lib/ai/lookToolsCore.js');
+	it('uvMetres: a 2 m x 1 m quad mapped 0..1 is 2 m per u and 1 m per v; a mixed set says it is uneven', () => {
+		const quad = (w, h, s = 1) => [
+			{ p: [[0, 0, 0], [w, 0, 0], [w, h, 0]], uv: [[0, 0], [s, 0], [s, s]] },
+			{ p: [[0, 0, 0], [w, h, 0], [0, h, 0]], uv: [[0, 0], [s, s], [0, s]] }
+		];
+		const m = uvMetres(quad(2, 1));
+		expect(m.perUv[0]).toBeCloseTo(2);
+		expect(m.perUv[1]).toBeCloseTo(1);
+		expect(m.spread).toBeCloseTo(0);
+		expect(uvMetres([...quad(2, 1), ...quad(2, 1, 4)]).spread).toBeGreaterThan(0.25);
+		expect(uvMetres([{ p: [[0, 0, 0], [1, 0, 0], [2, 0, 0]], uv: [[0, 0], [1, 0], [0, 1]] }])).toBe(null);
+		expect(parseTileSize(0.3).tileSize).toEqual([0.3, 0.3]);
+		expect(parseTileSize([0, 1]).error).toMatch(/tileSize/);
+	});
+	function texturedBox(name, w = 4, h = 2, d = 2) {
+		const tex = new THREE.DataTexture(new Uint8Array(16).fill(200), 2, 2);
+		tex.needsUpdate = true;
+		const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshStandardMaterial({ map: tex }));
+		m.name = name;
+		group.add(m);
+		m.updateMatrixWorld(true);
+		return m;
+	}
+	it('set_uv tileSize: a box side 4 m wide and 2 m tall with 0.5 m bricks tiles 8 x 4 on the front; the answer reads it back', async () => {
+		const wall = texturedBox('Wall');
+		// the front faces only, mapped flat, so the measure is exactly the front's 4 x 2 m
+		const front = await call('set_uv', { objects: [wall.uuid], faces: { normal: 'front' }, tileSize: 0.5 });
+		expect(front.updated[0].tiling).toEqual([8, 4]);
+		// the whole slot: a box's six sides map 0..1 at three sizes (4x2, 2x2, 4x2), so the scale is an average
+		const r = await call('set_uv', { objects: [wall.uuid], tileSize: 1 });
+		expect(r.updated[0].tileSize).toEqual([1, 1]);
+		expect(r.updated[0].slots[0].tileMetres[0]).toBeCloseTo(1, 1);
+		expect(r.updated[0].note).toMatch(/different scales/);
+		// scale counts: the same box twice as big needs twice the tiling for the same brick
+		const big = texturedBox('Big');
+		big.scale.set(2, 2, 2);
+		big.updateMatrixWorld(true);
+		const f2 = await call('set_uv', { objects: [big.uuid], faces: { normal: 'front' }, tileSize: 0.5 });
+		expect(f2.updated[0].tiling).toEqual([16, 8]);
+		expect((await call('set_uv', { objects: [wall.uuid], tileSize: 1, tiling: 2 })).error).toMatch(/give one/);
+	});
+	it('the tiling and its metres in the other answers: set_material, list_materials, get_material, uv_unwrap', async () => {
+		const wall = texturedBox('Wall', 2, 2, 2);
+		await call('set_uv', { objects: [wall.uuid], tiling: 4 });
+		const set = await call('set_material', { objects: [wall.uuid], roughness: 0.5 });
+		expect(set.updated[0].tiling).toEqual([4, 4]);
+		expect(set.updated[0].tileMetres).toEqual([0.5, 0.5]);
+		const list = await lookTool('list_materials', { objects: [wall.uuid] });
+		expect(list.objects[0].slots[0].tiling).toEqual([4, 4]);
+		const one = await lookTool('get_material', { object: wall.uuid });
+		expect(one.slots[0].tileMetres).toEqual([0.5, 0.5]);
+		const un = await call('uv_unwrap', { objects: [wall.uuid], method: 'box' });
+		expect(un.updated[0].slots[0].tiling).toEqual([4, 4]);
+		expect(un.updated[0].slots[0].tileMetres).toBeTruthy();
+		const plain = box('Plain');
+		expect((await call('set_material', { objects: [plain.uuid], color: 'red' })).updated[0].tiling).toBeUndefined();
+	});
+});

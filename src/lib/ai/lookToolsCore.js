@@ -594,3 +594,54 @@ export function copyMaterialsPayload(target, source, opts) {
 	if (T === 1 && out.materials.length > 1) out.groups = [{ start: 0, count: opts.vertexCount, materialIndex: 0 }];
 	return { payload: out, pairs, appended: pairs.filter(([t]) => t >= T).map(([t]) => t), kept: range(T).filter((t) => !pairs.some(([p]) => p === t)) };
 }
+
+// ---- 107b-faces: texture size in metres -------------------------------------------------------------------------
+
+/**
+ * 107b-faces: how many metres ONE unit of texture space spans along u and along v on these triangles (world
+ * positions): per triangle the tangent frame (dP/du, dP/dv) solved from its corners, weighted by its area. A texture
+ * tiled `t` times then repeats every perUv / t metres, so a tile of `s` metres needs tiling perUv / s. `spread` is the
+ * area-weighted relative deviation from that mean (0 = every face maps at one scale; a smart unwrap's packed islands
+ * differ, and then the metres are an average). Degenerate triangles (no area, no UV area) are skipped.
+ * @param {{p: number[][], uv: number[][]}[]} tris @returns {{perUv: number[], spread: number, triangles: number} | null}
+ */
+export function uvMetres(tris) {
+	/** @type {{w: number, u: number, v: number}[]} */
+	const rows = [];
+	for (const t of tris) {
+		if (!t?.p || !t?.uv) continue;
+		const e1 = [0, 1, 2].map((k) => t.p[1][k] - t.p[0][k]);
+		const e2 = [0, 1, 2].map((k) => t.p[2][k] - t.p[0][k]);
+		const du1 = t.uv[1][0] - t.uv[0][0];
+		const dv1 = t.uv[1][1] - t.uv[0][1];
+		const du2 = t.uv[2][0] - t.uv[0][0];
+		const dv2 = t.uv[2][1] - t.uv[0][1];
+		const det = du1 * dv2 - du2 * dv1;
+		const cx = e1[1] * e2[2] - e1[2] * e2[1];
+		const cy = e1[2] * e2[0] - e1[0] * e2[2];
+		const cz = e1[0] * e2[1] - e1[1] * e2[0];
+		const area = Math.hypot(cx, cy, cz) / 2;
+		if (Math.abs(det) < 1e-12 || area < 1e-12) continue;
+		const T = [0, 1, 2].map((k) => (e1[k] * dv2 - e2[k] * dv1) / det);
+		const B = [0, 1, 2].map((k) => (e2[k] * du1 - e1[k] * du2) / det);
+		rows.push({ w: area, u: Math.hypot(T[0], T[1], T[2]), v: Math.hypot(B[0], B[1], B[2]) });
+	}
+	const W = rows.reduce((n, r) => n + r.w, 0);
+	if (!rows.length || W <= 0) return null;
+	const mu = rows.reduce((n, r) => n + r.w * r.u, 0) / W;
+	const mv = rows.reduce((n, r) => n + r.w * r.v, 0) / W;
+	const spread = rows.reduce((n, r) => n + r.w * Math.max(Math.abs(r.u - mu) / (mu || 1), Math.abs(r.v - mv) / (mv || 1)), 0) / W;
+	return { perUv: [mu, mv], spread, triangles: rows.length };
+}
+
+/**
+ * 107b-faces: set_uv `tileSize` = metres per repeat of the image: one number (square) or [u, v]. @param {any} v
+ * @returns {{tileSize?: number[], error?: string}}
+ */
+export function parseTileSize(v) {
+	if (v === undefined) return {};
+	const pair = typeof v === 'number' ? [v, v] : v;
+	if (!Array.isArray(pair) || pair.length !== 2 || !pair.every((n) => typeof n === 'number' && Number.isFinite(n) && n > 0 && n <= 1000))
+		return { error: 'tileSize: metres per repeat of the image, one number or [u, v], above 0 and at most 1000' };
+	return { tileSize: pair };
+}

@@ -38,6 +38,8 @@ import {
 	sniffImageType,
 	checkTextureUrl,
 	copyMaterialsPayload,
+	uvMetres,
+	parseTileSize,
 	shaderGraphDiagnostics,
 	uniformsOf
 } from './lookToolsCore.js';
@@ -75,11 +77,17 @@ const MAX_OBJECTS = 200;
 const MAX_CC0_OBJECTS = 20;
 const MAX_SHADER_OBJECTS = 50;
 const MAX_LIST = 200;
+/** 107b-faces: how many face numbers a get_material slot row lists, and the mesh size past which it lists none (and
+ * past which a slot's texture size in metres is not measured) */
+const FACES_LISTED = 100;
+const FACES_READ_MAX_TRIS = 60000;
 const MATERIAL_TYPES = ['MeshBasicMaterial', 'MeshStandardMaterial', 'MeshPhysicalMaterial', 'MeshPhongMaterial', 'MeshLambertMaterial', 'MeshToonMaterial'];
 const UNWRAP_METHODS = /** @type {Record<string, string>} */ ({ box: 'box', planar: 'planar', smart: 'smart', cylindrical: 'cylindrical', spherical: 'spherical' });
 
 /** @param {number} n */
 const r3 = (n) => Math.round(n * 1000) / 1000;
+/** @param {number} n */
+const r4 = (n) => Math.round(n * 10000) / 10000;
 
 /** @param {string} uuid @returns {any} */
 function objectOf(uuid) {
@@ -396,18 +404,66 @@ function sourceSlotOf(rows, tris, slots) {
 	return best;
 }
 
-/** 107: a slot's texture tiling as an agent reads it: its first map's, or null with no map @param {any} m */
-function slotTiling(m) {
+/** 107b-faces: a texture's size in metres is spread over faces mapped at different scales past this (then an average) */
+const METRES_UNEVEN = 0.25;
+
+/**
+ * 107: a slot's texture tiling as an agent reads it: its first map's, or null with no map.
+ * 107b-faces: with the slot's measured texture scale, also `tileMetres` = how big one repeat of the image is on the
+ * object, in metres [along u, along v] (the number set_uv tileSize takes).
+ * @param {any} m @param {{perUv: number[], spread: number} | null} [metres] @returns {any}
+ */
+function slotTiling(m, metres) {
 	const tex = ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'emissiveMap', 'aoMap'].map((k) => m?.[k]).find((t) => t?.isTexture);
 	if (!tex) return { tiling: null };
 	const rot = tex.rotation ?? 0;
-	return { tiling: [r3(tex.repeat.x), r3(tex.repeat.y)], offset: [r3(tex.offset.x), r3(tex.offset.y)], rotation: r3(rot), ...(rot ? { rotationDegrees: Math.round((rot * 180) / Math.PI * 10) / 10, rotationAbout: tex.center?.x || tex.center?.y ? 'the middle' : 'the corner' } : {}) };
+	const size = metres ? [r3(metres.perUv[0] / Math.abs(tex.repeat.x || 1)), r3(metres.perUv[1] / Math.abs(tex.repeat.y || 1))] : null;
+	return {
+		tiling: [r3(tex.repeat.x), r3(tex.repeat.y)],
+		offset: [r3(tex.offset.x), r3(tex.offset.y)],
+		rotation: r3(rot),
+		...(rot ? { rotationDegrees: Math.round((rot * 180) / Math.PI * 10) / 10, rotationAbout: tex.center?.x || tex.center?.y ? 'the middle' : 'the corner' } : {}),
+		...(size ? { tileMetres: size, ...(metres && metres.spread > METRES_UNEVEN ? { tileMetresNote: 'an average: these faces are mapped at different scales' } : {}) } : {})
+	};
 }
 
-/** every slot's tiling, for the uv answer @param {any} object */
+/**
+ * 107b-faces: metres per unit of texture space for each slot of an object (world size: its scale counts), measured on
+ * its triangles; null for a mesh with no texture coordinates or one too big to read here, a slot entry null when no
+ * face of it has any area in texture space. @param {any} object @returns {Promise<({perUv: number[], spread: number} | null)[] | null>}
+ */
+async function slotMetresOf(object) {
+	const geo = object?.geometry;
+	const pos = geo?.attributes?.position;
+	if (!pos || !geo.attributes.uv || (geo.index?.count ?? pos.count) / 3 > FACES_READ_MAX_TRIS) return null;
+	/** @type {any} */
+	const fe = await import('$lib/faceEdit');
+	const { materialsOf } = await import('$lib/materialsHandler');
+	const count = materialsOf(object).length;
+	object.updateWorldMatrix(true, false);
+	const v = new THREE.Vector3();
+	/** @type {{p: number[][], uv: number[][]}[][]} */
+	const bySlot = Array.from({ length: count }, () => []);
+	for (const t of fe.readTriangles(geo)) {
+		if (!t.uv) continue;
+		bySlot[slotOfTri(t, count)].push({ p: [0, 1, 2].map((k) => v.copy(t[k]).applyMatrix4(object.matrixWorld).toArray()), uv: t.uv });
+	}
+	return bySlot.map((tris) => uvMetres(tris));
+}
+
+/** every slot's tiling (and its tile size in metres), for the answers @param {any} object */
 async function everySlotTiling(object) {
 	const { materialsOf } = await import('$lib/materialsHandler');
-	return materialsOf(object).map((m, slot) => ({ slot, ...(m?.name ? { name: m.name } : {}), ...slotTiling(m) }));
+	const metres = await slotMetresOf(object);
+	return materialsOf(object).map((m, slot) => ({ slot, ...(m?.name ? { name: m.name } : {}), ...slotTiling(m, metres?.[slot]) }));
+}
+
+/** 107b-faces: one slot's tiling for a set_material row: nothing when it has no texture @param {any} object @param {number} slot */
+async function rowTiling(object, slot) {
+	const { materialAt } = await import('$lib/materialsHandler');
+	const m = materialAt(object, slot);
+	if (!slotTiling(m).tiling) return {};
+	return slotTiling(m, (await slotMetresOf(object))?.[slot]);
 }
 
 /** 107b-faces: faces moved into a slot that exists, in words; a slot left with no faces is named
@@ -840,6 +896,7 @@ async function setMaterialTool(args) {
 			ok: true,
 			slot: row.slot,
 			...(mapNames.length ? { maps: mapNames } : {}),
+			...(await rowTiling(objectOf(row.uuid) ?? row.object, row.slot)),
 			...(made ? { newSlot: made, note: newSlotWords(made) } : {}),
 			...(moved ? { moved: { triangles: moved.triangles, from: moved.from }, note: movedWords(moved, row.object) } : {}),
 			...(row.errors.length ? { errors: row.errors } : {})
@@ -907,6 +964,8 @@ function describeMaterial(m, slot, full = false) {
 		maps[word] = full ? textureFacts(tex, source) : (source ?? true);
 	}
 	if (Object.keys(maps).length) out.maps = maps;
+	// 107b-faces: the tiling in the short read too (the full one has it per map)
+	if (!full && Object.keys(maps).length) out.tiling = slotTiling(m).tiling;
 	if (m.userData?.materialPreset) out.preset = m.userData.materialPreset;
 	if (m.userData?.cc0Source) out.cc0 = m.userData.cc0Source;
 	if (full) {
@@ -998,10 +1057,6 @@ async function shaderFacts(key, doc) {
 	};
 }
 
-/** 107b-faces: how many face numbers a slot row lists, and the mesh size past which get_material lists none */
-const FACES_LISTED = 100;
-const FACES_READ_MAX_TRIS = 60000;
-
 /**
  * 107b-faces: each slot's face numbers. A mesh too big to read here answers a note instead (faces {slot} still selects).
  * @param {any} object @param {number} count @returns {Promise<{faces: number[][]} | {note: string}>}
@@ -1031,8 +1086,15 @@ async function getMaterialTool(args) {
 	const list = base ? [base] : materialsOf(object);
 	// 107b-faces: on a slot list, which faces each slot draws (face numbers as edit_mesh's preview and faces {indices} use)
 	const perSlot = list.length > 1 ? await facesPerSlotOf(object, list.length) : null;
+	// 107b-faces: how big one repeat of each slot's texture is on the object, in metres
+	const metres = await slotMetresOf(object);
 	const slots = withSlotShaders(sg, object, withSlotFacts(list, (m, slot) => {
 		const row = describeMaterial(m, slot, true);
+		const size = slotTiling(m, metres?.[slot]);
+		if (size.tileMetres) {
+			row.tileMetres = size.tileMetres;
+			if (size.tileMetresNote) row.tileMetresNote = size.tileMetresNote;
+		}
 		if (list.length > 1) row.triangles = groups.filter((/** @type {any} */ g) => (g.materialIndex || 0) === slot).reduce((/** @type {number} */ n, /** @type {any} */ g) => n + g.count / 3, 0);
 		if (perSlot && 'faces' in perSlot) {
 			const mine = perSlot.faces[slot] ?? [];
@@ -1696,14 +1758,15 @@ async function uvUnwrapTool(args) {
 			}
 			only = new Set(picked.tris);
 		}
-		if (await ue.unwrapObject(uuid, method, {}, only)) updated.push({ uuid, ok: true, method });
+		// 107b-faces: new texture coordinates change how big the texture is on it: every slot's tiling and metres
+		if (await ue.unwrapObject(uuid, method, {}, only)) updated.push({ uuid, ok: true, method, slots: await everySlotTiling(objectOf(uuid) ?? object) });
 		else skipped.push({ uuid, reason: 'that unwrap produced nothing' });
 	}
 	if (!updated.length) return { error: skipped.map((s) => s.reason).join('; ') || 'nothing was unwrapped', skipped };
 	return { updated, ...(skipped.length ? { skipped } : {}) };
 }
 
-/** per-face mapping: the selected faces re-projected, the rest untouched @param {string} uuid @param {any} object @param {any} args @param {any} t */
+/** per-face mapping: the selected faces re-projected, the rest untouched @param {string} uuid @param {any} object @param {any} args @param {any} t @returns {Promise<any>} */
 async function setFaceUv(uuid, object, args, t) {
 	const picked = await selectFaces(object, args.faces);
 	if (picked.error) return { error: picked.error };
@@ -1714,20 +1777,39 @@ async function setFaceUv(uuid, object, args, t) {
 	if (!editable.ok) return { error: editable.reason };
 	const before = ue.readUvSnapshot(object);
 	const tris = picked.rows;
-	const uvs = projectFaceUvs(picked.tris.map((i) => [tris[i][0], tris[i][1], tris[i][2]]), t);
+	const corners = picked.tris.map((i) => [tris[i][0], tris[i][1], tris[i][2]]);
+	/** @type {number[] | undefined} */
+	let tiled;
+	if (t.tileSize) {
+		// 107b-faces: tileSize in metres = project once untiled, measure how many metres one image spans on these faces
+		// (their world size), and tile by that over the asked size
+		const once = projectFaceUvs(corners, { rotation: t.rotation });
+		object.updateWorldMatrix(true, false);
+		const m = uvMetres(corners.map((tri, k) => ({ p: tri.map((/** @type {any} */ v) => v.clone().applyMatrix4(object.matrixWorld).toArray()), uv: once[k] })));
+		if (!m) return { error: 'those faces have no area to measure' };
+		tiled = [r4(m.perUv[0] / t.tileSize[0]), r4(m.perUv[1] / t.tileSize[1])];
+		t = { ...t, tiling: tiled };
+	}
+	const uvs = projectFaceUvs(corners, t);
 	picked.tris.forEach((triIndex, k) => (tris[triIndex].uv = uvs[k]));
 	const after = { positions: fe.trisToPositions(tris), groups: fe.trisToGroups(tris), uvs: fe.trisToUVs(tris) };
 	ue.uvCommit(uuid, before, after); // 99 K2: the one commit (the UV editor's message)
-	return { faces: picked.tris.length };
+	return { faces: picked.tris.length, ...(tiled ? { tiling: tiled } : {}) };
 }
 
 /** @param {any} args */
 async function setUvTool(args) {
 	const { uuids, error } = targetsOf(args);
 	if (error) return { error };
-	const t = parseUvTransform(args);
+	const t = /** @type {any} */ (parseUvTransform(args));
 	if (t.errors.length) return { error: t.errors.join('; ') };
-	if (args?.faces === undefined && t.tiling === undefined && t.offset === undefined && t.rotation === undefined) return { error: 'nothing to set: give tiling, offset, rotation, or faces (a per-face mapping)' };
+	// 107b-faces: tileSize = how big one repeat of the image is on the object, in metres; the tiling is worked out
+	const ts = parseTileSize(args?.tileSize);
+	if (ts.error) return { error: ts.error };
+	if (ts.tileSize && t.tiling) return { error: 'tiling and tileSize: give one (tileSize works the tiling out from the size of the faces)' };
+	if (ts.tileSize) t.tileSize = ts.tileSize;
+	if (args?.faces === undefined && t.tiling === undefined && t.offset === undefined && t.rotation === undefined && !t.tileSize)
+		return { error: 'nothing to set: give tiling, tileSize (metres), offset, rotation, or faces (a per-face mapping)' };
 	const baseSlot = args?.slot === undefined ? 0 : args.slot;
 	// 107: a slot by its index, id or name (list_materials gives all three), as set_material takes it
 	if (!(Number.isInteger(baseSlot) && baseSlot >= 0) && !(typeof baseSlot === 'string' && baseSlot.trim())) return { error: 'slot: an index from 0, or a slot id or name from list_materials' };
@@ -1755,13 +1837,30 @@ async function setUvTool(args) {
 		if (args?.faces !== undefined) {
 			const out = await setFaceUv(uuid, object, args, t);
 			if (out.error) skipped.push({ uuid, reason: out.error });
-			else updated.push({ uuid, ok: true, triangles: out.faces });
+			else updated.push({ uuid, ok: true, triangles: out.faces, ...(out.tiling ? { tiling: out.tiling } : {}), slots: await everySlotTiling(objectOf(uuid) ?? object) });
 			continue;
 		}
 		const slot = typeof baseSlot === 'number' ? baseSlot : slotIndexOf(materialsOf(object), String(baseSlot).trim());
 		if (slot < 0 || !materialsOf(object)[slot]) {
 			skipped.push({ uuid, reason: 'it has no material slot ' + JSON.stringify(baseSlot).slice(0, 40) + ' (list_materials names its slots)' });
 			continue;
+		}
+		/** @type {any} */
+		let tt = t;
+		/** @type {any} */
+		let measured = null;
+		if (t.tileSize) {
+			measured = (await slotMetresOf(object))?.[slot] ?? null;
+			if (!measured) {
+				skipped.push({ uuid, reason: 'that slot has no texture coordinates to measure (uv_unwrap gives it some), or the mesh is too big to read here' });
+				continue;
+			}
+			const tiling = [r4(measured.perUv[0] / t.tileSize[0]), r4(measured.perUv[1] / t.tileSize[1])];
+			if (tiling.some((n) => n > 1000 || n < 1e-4)) {
+				skipped.push({ uuid, reason: 'a ' + t.tileSize.join(' x ') + ' m tile would repeat ' + tiling.join(' x ') + ' times on it (0.0001-1000)' });
+				continue;
+			}
+			tt = { ...t, tiling };
 		}
 		// 107: a material shared WHOLE with duplicates (D2) would be retiled on every one of them by the replace below.
 		// Default: this object gets its own copy first (Make unique, the Inspector's own, replicated) and the answer says
@@ -1782,12 +1881,21 @@ async function setUvTool(args) {
 		/** @type {string[]} */
 		let written = [];
 		const applied = mp.replaceMaterials(uuid, (payload) => {
-			written = setPayloadTransform(payload, slot, t, only, () => THREE.MathUtils.generateUUID());
+			written = setPayloadTransform(payload, slot, tt, only, () => THREE.MathUtils.generateUUID());
 			return written.length ? payload : null;
 		});
 		if (!applied) skipped.push({ uuid, reason: 'that slot has no texture to tile (set_material maps first)' });
 		// 107: every slot's tiling, so a caller sees the others did not move
-		else updated.push({ uuid, ok: true, slot, maps: written.map((k) => SLOT_WORD[k]), slots: await everySlotTiling(objectOf(uuid)), ...(share ?? {}) });
+		else
+			updated.push({
+				uuid,
+				ok: true,
+				slot,
+				maps: written.map((k) => SLOT_WORD[k]),
+				...(measured ? { tileSize: t.tileSize, tiling: tt.tiling, ...(measured.spread > METRES_UNEVEN ? { note: 'its faces are mapped at different scales (an unwrap packs islands), so the tile size is an average; uv_unwrap box evens them out' } : {}) } : {}),
+				slots: await everySlotTiling(objectOf(uuid)),
+				...(share ?? {})
+			});
 	}
 	if (!updated.length) return { error: skipped.map((s) => s.reason).join('; ') || 'nothing was changed', skipped };
 	return { updated, ...(skipped.length ? { skipped } : {}) };
@@ -2144,12 +2252,13 @@ export const LOOK_AI_TOOLS = [
 		function: {
 			name: 'set_uv',
 			description:
-				'Tile, shift or rotate a material slot\'s textures (tiling: 4 repeats a floor texture four times). Only that slot moves, even when slots share an image; the answer lists every slot\'s tiling. maps limits it to some texture maps. With faces it maps only those faces instead: they are projected flat so the image fills them once (a label on one side of a box), with tiling / offset / rotation on top; pair it with set_material faces for an image only on that face. One undo step.',
+				'Tile, shift or rotate a material slot\'s textures (tiling: 4 repeats a floor texture four times; tileSize: 0.3 makes one repeat 30 cm on the object, worked out from its faces). Only that slot moves, even when slots share an image; the answer lists every slot\'s tiling and tileMetres (one repeat\'s size in metres). maps limits it to some texture maps. With faces it maps only those faces instead: they are projected flat so the image fills them once (a label on one side of a box), with tiling / offset / rotation on top; pair it with set_material faces for an image only on that face. One undo step.',
 			parameters: {
 				type: 'object',
 				properties: {
 					objects: OBJECTS_SCHEMA,
 					tiling: { type: ['array', 'number'], items: { type: 'number' }, description: '[u, v] or one number' },
+					tileSize: { type: ['array', 'number'], items: { type: 'number' }, description: 'metres per repeat of the image ([u, v] or one number) instead of tiling: "bricks 30 cm tall"' },
 					offset: { type: 'array', items: { type: 'number' }, description: '[u, v]' },
 					rotation: { type: 'number', description: 'radians, about the image\'s corner, as the Inspector\'s Rotation row turns it (it shows degrees; the answer gives both)' },
 					slot: { type: ['integer', 'string'], description: 'material slot: its index (default 0), or its id or name from list_materials' },

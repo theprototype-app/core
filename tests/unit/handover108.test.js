@@ -64,7 +64,7 @@ function tab(over = {}) {
 		snapshot: () => ({ objects: [] })
 	};
 	const handOver = createHandOver({
-		appOf: (c) => (c === 'g_anon' ? 'An AI app' : c === 'g_gpt' ? 'ChatGPT' : 'Claude'),
+		appOf: (c) => (c.startsWith('g_anon') ? 'An AI app' : c === 'g_gpt' ? 'ChatGPT' : 'Claude'),
 		pin: (app) => (pinned = app),
 		viewer: () => !!over.viewer,
 		label: () => who() + ' (connector)',
@@ -397,5 +397,34 @@ describe('review: This time is one hand-over, a No holds, replies by connection,
 		const again = await x.call('assistant_task', { task: 'something else' });
 		expect(again.error.message).toContain(ask.result.confirmId);
 		expect(personAskDebug().asked).toBe(asked);
+	});
+	it('change 4: two unnamed apps are both "An AI app", yet neither reads the other\'s reply or question', async () => {
+		let release;
+		const gate = new Promise((r) => (release = r));
+		const x = tab({ runChat: async () => (await gate, { content: 'secret answer', iterations: 1 }) });
+		const ask = await x.call('assistant_task', { task: 'mine' }, 'edit', 'g_anon_a');
+		// B tries A's question
+		const steal = await x.call('assistant_task', { task: 'mine', confirmId: ask.result.confirmId, wait: 1 }, 'edit', 'g_anon_b');
+		expect(steal.error.message).toMatch(/another connection/);
+		answerNewestAsk('This time');
+		const a = x.start('assistant_task', { task: 'mine', confirmId: ask.result.confirmId, wait: 5 }, 'edit', 'g_anon_a');
+		await vi.waitFor(() => expect(x.handOver.busy()).toBe(true));
+		expect((await x.call('assistant_task', { reply: true }, 'edit', 'g_anon_b')).error.message).toMatch(/No hand-over of yours/);
+		release();
+		expect((await a.answer()).result.reply.text).toBe('secret answer');
+		expect((await x.call('assistant_task', { reply: true }, 'edit', 'g_anon_b')).error.message).toMatch(/No hand-over of yours/);
+	});
+	it('change 4: a finished reply waits for its own connection only', async () => {
+		grants.setAlways('assistant', true, 'Claude');
+		let release;
+		const gate = new Promise((r) => (release = r));
+		const x = tab({ runChat: async () => (await gate, { content: 'for g_1', iterations: 1 }) });
+		const a = x.start('assistant_task', { task: 't' }, 'edit', 'g_1');
+		await vi.waitFor(() => expect(x.handOver.busy()).toBe(true));
+		release();
+		await a.answer();
+		// a second connection of the same app name ("Claude") cannot take the kept reply
+		const other = await x.call('assistant_task', { reply: true }, 'edit', 'g_2');
+		expect(other.error.message).toMatch(/No hand-over of yours/);
 	});
 });

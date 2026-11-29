@@ -212,6 +212,12 @@ h.run(async () => {
 	const l4 = await line();
 	const head = longTask.replace(/\s+/g, ' ').trim().slice(0, 120);
 	h.check(!!l4 && l4.text.includes('Claude') && l4.text.includes(head) && !l4.text.includes(longTask.slice(0, 121)) && l4.actions.includes('Stop'), `under Always the line names the app, the first 120 characters and Stop (${short(l4)})`);
+	// review change 4: the run belongs to the connection that handed it over: another connection of the same app name
+	// ("Claude" too: the tab names a connection it does not know by the session's app) cannot wait on its reply
+	const idOther = 'a' + ++seq;
+	relay.call(idOther, 'assistant_task', { reply: true }, 'edit', 'g_2');
+	const other = await relay.answer(idOther, 30000);
+	h.check(/No hand-over of yours/.test(err(other)) && !JSON.stringify(other).includes('slow done'), `another connection cannot read this run's reply (${short(other)})`);
 	const pressed = await page.evaluate(() => {
 		let t;
 		window.__tp.test.v1.toastStore.subscribe((x) => (t = x))();

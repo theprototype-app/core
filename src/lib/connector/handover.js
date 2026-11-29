@@ -17,6 +17,8 @@
 //             holdsBatch), so undo takes back the whole hand-over; Stop ends it and the step keeps what was done.
 //   ONE AT A TIME  a second hand-over waits (WAIT_MS), then is refused "busy"; the app's own edits are refused "busy"
 //             while a run goes (dispatcher); a hand-over while the person's own prompt runs is refused "busy".
+//   WHOSE REPLY  a run and its kept reply belong to the CONNECTION whose frame handed it over (two unnamed apps are
+//             both "AI app": the name alone would let one read the other's reply).
 //   LOCAL     nothing is sent to another peer; the edits the run makes replicate as every edit does.
 
 import { get } from 'svelte/store';
@@ -52,7 +54,7 @@ const LINE_ID = 'handover-line';
  *   connection: string,
  *   scope: 'read' | 'edit'
  * }} RunCtx
- * @typedef {{id: number, app: string, task: string, controller: AbortController, steps: {tool: string, ok: boolean}[],
+ * @typedef {{id: number, app: string, owner: string, task: string, controller: AbortController, steps: {tool: string, ok: boolean}[],
  *   done: Promise<any>, reply: any | null}} Run
  */
 
@@ -72,10 +74,13 @@ export function createHandOver(deps) {
 	const pace = createPace(undefined, undefined, deps.now);
 	/** @type {Run | null} */
 	let current = null;
-	/** the last finished run's reply, kept for one `reply: true` call of its app @type {{app: string, reply: any} | null} */
+	/** the last finished run's reply, kept for one `reply: true` call of the connection that handed it over
+	 * @type {{owner: string, reply: any} | null} */
 	let finished = null;
 	/** the open hand-over question of each app (its confirmId): one at a time per app @type {Map<string, string>} */
 	const openAsk = new Map();
+	/** whose question a confirmId is (its connection): only the asker reads its answer and its reply @type {Map<string, string>} */
+	const askOwner = new Map();
 	let seq = 0;
 	/** while true the run holds the history batch (createConnectorAgent's holdsBatch) */
 	let holding = false;
@@ -93,6 +98,9 @@ export function createHandOver(deps) {
 	};
 	/** an app the Worker could not name gets no Always (the play / press rule) @param {string} app */
 	const trusted = (app) => !/^(an )?ai app$/i.test(app.trim());
+	/** whose run / reply: the frame's connection (the grant id), the app's name only when a frame carries none
+	 * @param {string} connection @param {string} app */
+	const ownerOf = (connection, app) => (connection ? 'c:' + connection : 'app:' + app);
 	/** resolves after `ms`, or with the run's end, whichever is first @param {Run} run @param {number} ms */
 	const within = (run, ms) => Promise.race([run.done.then(() => true), new Promise((r) => setTimeout(() => r(false), ms))]);
 
@@ -122,7 +130,7 @@ export function createHandOver(deps) {
 	function start(app, task, ctx) {
 		const controller = new AbortController();
 		/** @type {Run} */
-		const run = { id: ++seq, app, task, controller, steps: [], done: Promise.resolve(), reply: null };
+		const run = { id: ++seq, app, owner: ownerOf(ctx.connection, app), task, controller, steps: [], done: Promise.resolve(), reply: null };
 		current = run;
 		pace.note();
 		debug.runs++;
@@ -194,7 +202,7 @@ export function createHandOver(deps) {
 			const made = step && step !== top && step.label === batchLabel ? step : null;
 			if (ended === 'stopped') debug.stopped++;
 			run.reply = replyOf({ text, steps: run.steps, ended, ...(error ? { error } : {}), undo: made ? batchLabel : null, app });
-			finished = { app, reply: run.reply };
+			finished = { owner: run.owner, reply: run.reply };
 			debug.last = { app, ended, steps: run.steps.length, undo: !!made };
 			const closing = app + '’s task for your Assistant ' + (ended === 'stopped' ? 'was stopped' : ended === 'failed' ? 'did not finish' : 'is done') + (made ? '. One undo step takes it back.' : '.');
 			showToastById(
@@ -224,10 +232,11 @@ export function createHandOver(deps) {
 	 */
 	async function run(args, ctx) {
 		const app = deps.appOf(ctx.connection);
-		// a reply still coming: wait for it (this app's own hand-over)
+		const owner = ownerOf(ctx.connection, app);
+		// a reply still coming: wait for it (this connection's own hand-over)
 		if (args?.reply === true && (args.task === undefined || args.task === '')) {
-			if (current && current.app === app) return awaitReply(current);
-			if (finished && finished.app === app) {
+			if (current && current.owner === owner) return awaitReply(current);
+			if (finished && finished.owner === owner) {
 				const r = finished.reply;
 				finished = null;
 				return r;
@@ -259,6 +268,8 @@ export function createHandOver(deps) {
 		if (trusted(app) && alwaysAllowed(ASSISTANT_KIND, app)) return go();
 		const { askPerson, openPersonQuestions } = await import('../ai/personAsk.js');
 		const reading = args?.confirmId !== undefined && args?.confirmId !== null && args?.confirmId !== '';
+		if (reading && askOwner.has(String(args.confirmId)) && askOwner.get(String(args.confirmId)) !== owner)
+			return refuse('That question was asked for another connection\'s hand-over: call again without confirmId to ask for your own.');
 		if (!reading) {
 			// a No holds for the session: no card again
 			if (sessionAnswers.get(key) === 'no')
@@ -269,7 +280,9 @@ export function createHandOver(deps) {
 			// one open question per app: a new task does not put a second card up
 			const open = openAsk.get(key);
 			if (open && openPersonQuestions().some((q) => q.confirmId === open))
-				return refuse('A hand-over question from ' + app + ' is already on the person\'s screen: call again with {"confirmId": "' + open + '", "wait": 30} for their answer.', { confirmId: open });
+				return askOwner.get(open) === owner
+					? refuse('Your hand-over question is already on the person\'s screen: call again with {"confirmId": "' + open + '", "wait": 30} for their answer.', { confirmId: open })
+					: refuse('A hand-over question from ' + app + ' is already on the person\'s screen: try again when it is answered.');
 		}
 		const r = await askPerson(HANDOVER_TOOL, args, {
 			summary: 'give your Assistant a task (your own AI provider: it may cost you credits)',
@@ -284,7 +297,11 @@ export function createHandOver(deps) {
 				return go();
 			}
 		});
-		if (r?.needsConfirm && r.confirmId) openAsk.set(key, String(r.confirmId));
+		if (r?.needsConfirm && r.confirmId) {
+			openAsk.set(key, String(r.confirmId));
+			if (!r.reused) askOwner.set(String(r.confirmId), owner);
+			if (askOwner.size > 50) askOwner.delete(/** @type {string} */ (askOwner.keys().next().value));
+		}
 		if (r?.cancelled) sessionAnswers.set(key, 'no');
 		return r;
 	}
@@ -305,6 +322,7 @@ export function createHandOver(deps) {
 			pace.reset();
 			finished = null;
 			openAsk.clear();
+			askOwner.clear();
 		}
 	};
 }

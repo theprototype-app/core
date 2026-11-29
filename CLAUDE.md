@@ -2985,8 +2985,11 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   point_at's ring and 108-marks' guide marks obey the per-app GUIDE MARKS switch (`show:marks` = {app: {seen, off}},
   `marksEnabled` / `setMarksEnabled` / `marksApps`; ON by default; NOT a grant, so no answer, Allow everything or Revoke
   all touches it; Settings > Privacy section "Guide marks", Claude always listed, then every app that drew here).
-  `showTool.marksGate(by)` = the refusal when off, else null, and the app's FIRST marks or ring on this device show the
-  one-time toast "<app> can draw guide marks. Turn off in Settings ▸ Privacy." (`firstMarks`). personTools registers
+  `showTool.marksGate(by, phase)` = the refusal when off, else null; with phase 'draw' (every check passed, a ring or marks
+  about to be drawn) the app's FIRST time on this device shows the one-time toast "<app> can draw guide marks. Turn off
+  in Settings ▸ Privacy." (`firstMarks`), so a refused call (a made-up id) never spends it. `uiTree.controlResolver` =
+  the only way a guide mark anchors on a control (an id a read on this page issued, still in its panel, not under a
+  dialog or the refused set); `uiTreeDebug().element(id)` for suites. personTools registers
   both gates (`setReadGate(gateReadKind)`, `setPointGate(marksGate)`) on every ui_tree / point_at call, so a suite's
   `uiTreeResetForTest` cannot leave a real call ungated. ui_tree is a read (`personToolReads`; a look-only connection may
   read once the person allowed it); point_at needs the edit scope like show's marks. Suites: vitest `grantsRead108`; e2e

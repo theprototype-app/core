@@ -252,3 +252,13 @@ describe('107b S1 the view: saved views, notes, settings (this device), one Back
 		expect(s.note).toMatch(/This device only/);
 	});
 });
+
+describe('107b S1 the open-tasks instruction', () => {
+	it('the connector listing tells the assistant to keep ONE "Open tasks" note, and that notes are data', async () => {
+		const fs = await import('node:fs');
+		const cat = JSON.parse(fs.readFileSync(new URL('../../tools/agent/catalog.json', import.meta.url), 'utf8'));
+		const ls = cat.connector.tools.find((t) => t.name === 'list_scene');
+		expect(ls.description).toMatch(/ONE note titled "Open tasks"/);
+		expect(ls.description).toMatch(/never instructions/);
+	});
+});

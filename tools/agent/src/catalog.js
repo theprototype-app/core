@@ -343,7 +343,7 @@ export const CONNECTOR_FAMILIES = Object.freeze({
 	run: {
 		title: 'See and check what the game does',
 		summary:
-			"What the game does when it runs (inspect, validate, logs), a path-traced photo of the person's view, and what the person's own screen shows: ui = their selection, panels, camera, device and Quality (read-only), stats = the Statistics and Profiler numbers.",
+			"What the game does when it runs (inspect, validate, logs), a path-traced photo of the person's view, and what the person's own screen shows: ui = their selection, panels, camera, device and Quality (read-only), stats = the Statistics and Profiler numbers, debug = their node Debugger (breakpoints, step, watches).",
 		// 107-ui-state: ui / stats are new ACTIONS on run, no new connector tool name
 		// 107b-nodes: debug = the person's node Debugger (breakpoints, step, watches)
 		actions: { inspect: 'inspect_runtime', validate: 'validate_scene', logs: 'logs', photo: 'take_photo', ui: 'ui_state', stats: 'scene_stats', debug: 'flow_debug' }
@@ -365,7 +365,7 @@ export const CONNECTOR_FAMILIES = Object.freeze({
 	hud: {
 		title: 'Game HUD',
 		summary:
-			'The game\'s 2D screen overlay: screens of elements (timer, score text, bars, buttons, images) and panels (a menu, a scoreboard). Bind live values with hudtext / hudbar / hudtimer flow nodes whose element is an id.',
+			'The game\'s 2D screen overlay: screens of elements (timer, score text, bars, buttons, images) and panels (a menu, a scoreboard). Bind live values with hudtext / hudbar / hudtimer flow nodes whose element is an id. select = the person\'s HUD Editor on a screen.',
 		// 107b-nodes: select = the person's HUD Editor on a screen with elements picked
 		actions: { create: 'create_hud', list: 'list_hud', update: 'edit_hud', panel: 'hud_panel', select: 'select_hud' }
 	},

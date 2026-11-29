@@ -1,0 +1,534 @@
+{
+	"$comment": "107b-nodes (N1): the room with flows on the Door and the Lamp, and a HUD with a menu (node editor and HUD Editor requests).",
+	"list_scene": {
+		"objects": [
+			{
+				"uuid": "floor-1",
+				"name": "Floor",
+				"type": "Mesh",
+				"geometry": {
+					"type": "Box",
+					"width": 10,
+					"height": 0.1,
+					"depth": 10
+				},
+				"position": [
+					0,
+					-0.05,
+					0
+				],
+				"color": "#8a8a8a"
+			},
+			{
+				"uuid": "table-1",
+				"name": "Table",
+				"type": "Mesh",
+				"geometry": {
+					"type": "Box",
+					"width": 1.6,
+					"height": 0.75,
+					"depth": 0.9
+				},
+				"position": [
+					0,
+					0.375,
+					0
+				],
+				"color": "#7a5230"
+			},
+			{
+				"uuid": "lamp-1",
+				"name": "Lamp",
+				"type": "Group",
+				"position": [
+					0.5,
+					0.75,
+					0
+				],
+				"children": [
+					"lampbase-1",
+					"shade-1",
+					"bulb-1"
+				],
+				"flow": "press1 = onclick \"Lamp clicked\"\npress1 -> switch1.toggle\nswitch1 = lightswitch \"Lamp on / off\"\nspin1 = spin \"Shade turns\" {speed: 0.2}\n"
+			},
+			{
+				"uuid": "lampbase-1",
+				"name": "Lamp base",
+				"type": "Mesh",
+				"geometry": {
+					"type": "Cylinder",
+					"radiusTop": 0.05,
+					"radiusBottom": 0.1,
+					"height": 0.4
+				},
+				"position": [
+					0,
+					0.2,
+					0
+				],
+				"parent": "lamp-1",
+				"color": "#333333"
+			},
+			{
+				"uuid": "shade-1",
+				"name": "Lamp shade",
+				"type": "Mesh",
+				"geometry": {
+					"type": "Cone",
+					"radius": 0.2,
+					"height": 0.25
+				},
+				"position": [
+					0,
+					0.5,
+					0
+				],
+				"parent": "lamp-1",
+				"color": "#f2e6c9"
+			},
+			{
+				"uuid": "bulb-1",
+				"name": "Lamp light",
+				"type": "PointLight",
+				"position": [
+					0,
+					0.45,
+					0
+				],
+				"parent": "lamp-1",
+				"intensity": 2
+			},
+			{
+				"uuid": "crate-1",
+				"name": "Crate",
+				"type": "Mesh",
+				"geometry": {
+					"type": "Box",
+					"width": 0.6,
+					"height": 0.6,
+					"depth": 0.6
+				},
+				"position": [
+					-2,
+					0.3,
+					1
+				],
+				"color": "#a0703c"
+			},
+			{
+				"uuid": "ball-1",
+				"name": "Ball",
+				"type": "Mesh",
+				"geometry": {
+					"type": "Sphere",
+					"radius": 0.25
+				},
+				"position": [
+					-1,
+					1.5,
+					0
+				],
+				"color": "#2a6fdb"
+			},
+			{
+				"uuid": "door-1",
+				"name": "Door",
+				"type": "Mesh",
+				"geometry": {
+					"type": "Box",
+					"width": 1,
+					"height": 2.1,
+					"depth": 0.08
+				},
+				"position": [
+					0,
+					1.05,
+					-5
+				],
+				"color": "#5b3a1e",
+				"flow": "click1 = onclick \"Door clicked\"\nclick1 -> latch1.toggle\nlatch1 = latch\nlatch1 -> open1.on\nopen1 = rotateto \"Swing open\" {rotation: [0, 90, 0]}\ntimer1 = delay \"Close after 5 s\" {seconds: 5}\nclick1 -> timer1.start\ntimer1 -> latch1.reset\nnote1 = note \"TODO\" {text: \"add a creak sound\"}\n"
+			},
+			{
+				"uuid": "sun-1",
+				"name": "Sun",
+				"type": "DirectionalLight",
+				"position": [
+					5,
+					10,
+					5
+				],
+				"intensity": 3
+			}
+		],
+		"count": 10
+	},
+	"status": {
+		"joined": true,
+		"you": {
+			"peerId": "me-1",
+			"name": "Alex",
+			"role": "host",
+			"you": true
+		},
+		"role": "host",
+		"canEdit": true,
+		"access": "edit",
+		"openQuestions": [],
+		"users": [
+			{
+				"peerId": "me-1",
+				"name": "Alex",
+				"you": true
+			}
+		]
+	},
+	"where_are_users": {
+		"users": [
+			{
+				"peerId": "me-1",
+				"name": "Alex",
+				"you": true,
+				"position": [
+					0,
+					1.6,
+					4
+				],
+				"yaw": 3.14159,
+				"forward": [
+					0,
+					0,
+					-1
+				],
+				"floor": 0,
+				"ahead1_5m": [
+					0,
+					0,
+					2.5
+				],
+				"ahead3m": [
+					0,
+					0,
+					1
+				]
+			}
+		]
+	},
+	"describe": {
+		"default": {
+			"object": {
+				"name": "",
+				"visible": true,
+				"castShadow": true,
+				"receiveShadow": true,
+				"renderOrder": 0,
+				"frustumCulled": true,
+				"clickThrough": false
+			},
+			"physics": {
+				"mode": "auto",
+				"mass": 1,
+				"restitution": 0.3,
+				"friction": 0.5,
+				"collider": "box",
+				"sensor": false,
+				"lock.rx": false,
+				"lock.ry": false,
+				"lock.rz": false,
+				"lock.px": false,
+				"lock.py": false,
+				"lock.pz": false,
+				"ccd": "scene",
+				"gravityScale": null
+			},
+			"tags": {
+				"": []
+			},
+			"layer": {
+				"": null
+			}
+		},
+		"crate-1": {
+			"object": {
+				"name": "Crate",
+				"visible": true,
+				"castShadow": true,
+				"receiveShadow": true,
+				"renderOrder": 0,
+				"frustumCulled": true,
+				"clickThrough": false
+			},
+			"physics": {
+				"mode": "dynamic",
+				"mass": 5,
+				"restitution": 0.3,
+				"friction": 0.5,
+				"collider": "box",
+				"sensor": false,
+				"lock.rx": false,
+				"lock.ry": false,
+				"lock.rz": false,
+				"lock.px": false,
+				"lock.py": false,
+				"lock.pz": false,
+				"ccd": "scene",
+				"gravityScale": null
+			},
+			"tags": {
+				"": [
+					"crate"
+				]
+			},
+			"layer": {
+				"": null
+			}
+		},
+		"ball-1": {
+			"object": {
+				"name": "Ball",
+				"visible": true,
+				"castShadow": true,
+				"receiveShadow": true,
+				"renderOrder": 0,
+				"frustumCulled": true,
+				"clickThrough": false
+			},
+			"physics": {
+				"mode": "dynamic",
+				"mass": 0.5,
+				"restitution": 0.3,
+				"friction": 0.5,
+				"collider": "sphere",
+				"sensor": false,
+				"lock.rx": false,
+				"lock.ry": false,
+				"lock.rz": false,
+				"lock.px": false,
+				"lock.py": false,
+				"lock.pz": false,
+				"ccd": "scene",
+				"gravityScale": null
+			},
+			"tags": {
+				"": [
+					"coin",
+					"pickup",
+					"shiny"
+				]
+			},
+			"layer": {
+				"": null
+			}
+		},
+		"door-1": {
+			"object": {
+				"name": "Door",
+				"visible": true,
+				"castShadow": true,
+				"receiveShadow": true,
+				"renderOrder": 0,
+				"frustumCulled": true,
+				"clickThrough": false
+			},
+			"physics": {
+				"mode": "static",
+				"mass": 1,
+				"restitution": 0.3,
+				"friction": 0.5,
+				"collider": "box",
+				"sensor": false,
+				"lock.rx": false,
+				"lock.ry": false,
+				"lock.rz": false,
+				"lock.px": false,
+				"lock.py": false,
+				"lock.pz": false,
+				"ccd": "scene",
+				"gravityScale": null
+			},
+			"tags": {
+				"": [
+					"door"
+				]
+			},
+			"layer": {
+				"": null
+			}
+		},
+		"bulb-1": {
+			"object": {
+				"name": "Lamp light",
+				"visible": true
+			},
+			"light": {
+				"color": "#ffe2b0",
+				"intensity": 2,
+				"distance": 0,
+				"decay": 2,
+				"castShadow": true,
+				"shadow.mapSize": 1024,
+				"shadow.bias": 0,
+				"shadow.softness": 1
+			},
+			"tags": {
+				"": []
+			},
+			"layer": {
+				"": null
+			}
+		}
+	},
+	"flows": {
+		"door-1": {
+			"flow": "door-1",
+			"page": 1,
+			"pages": 1,
+			"text": "click1 = onclick \"Door clicked\"\nclick1 -> latch1.toggle\nlatch1 = latch\nlatch1 -> open1.on\nopen1 = rotateto \"Swing open\" {rotation: [0, 90, 0]}\ntimer1 = delay \"Close after 5 s\" {seconds: 5}\nclick1 -> timer1.start\ntimer1 -> latch1.reset\nnote1 = note \"TODO\" {text: \"add a creak sound\"}\n",
+			"positions": {
+				"click1": [
+					60,
+					60
+				],
+				"latch1": [
+					60,
+					60
+				],
+				"open1": [
+					250,
+					60
+				],
+				"timer1": [
+					60,
+					190
+				],
+				"note1": [
+					440,
+					190
+				]
+			}
+		},
+		"lamp-1": {
+			"flow": "lamp-1",
+			"page": 1,
+			"pages": 1,
+			"text": "press1 = onclick \"Lamp clicked\"\npress1 -> switch1.toggle\nswitch1 = lightswitch \"Lamp on / off\"\nspin1 = spin \"Shade turns\" {speed: 0.2}\n",
+			"positions": {
+				"press1": [
+					60,
+					60
+				],
+				"switch1": [
+					250,
+					60
+				],
+				"spin1": [
+					440,
+					60
+				]
+			}
+		},
+		"scene": {
+			"flow": "scene",
+			"page": 1,
+			"pages": 1,
+			"text": ""
+		}
+	},
+	"list_hud": {
+		"huds": [
+			{
+				"hud": "scene",
+				"active": "screen-menu",
+				"screens": [
+					{
+						"id": "screen-menu",
+						"name": "Menu",
+						"showWhile": "menu",
+						"input": "menu",
+						"active": true,
+						"elements": [
+							{
+								"id": "text-title",
+								"kind": "text",
+								"text": "Door Dash",
+								"anchor": "top-center",
+								"x": 0,
+								"y": 80,
+								"w": 400,
+								"h": 60,
+								"style": {
+									"fontSize": 48,
+									"color": "#ffffff"
+								}
+							},
+							{
+								"id": "button-start",
+								"kind": "button",
+								"text": "Start",
+								"anchor": "center",
+								"x": -12,
+								"y": -40,
+								"w": 220,
+								"h": 44,
+								"style": {
+									"bg": "#2a6df4"
+								}
+							},
+							{
+								"id": "button-options",
+								"kind": "button",
+								"text": "Options",
+								"anchor": "center",
+								"x": 6,
+								"y": 20,
+								"w": 220,
+								"h": 44,
+								"style": {
+									"bg": "#2a6df4"
+								}
+							},
+							{
+								"id": "button-quit",
+								"kind": "button",
+								"text": "Quit",
+								"anchor": "center",
+								"x": -3,
+								"y": 80,
+								"w": 200,
+								"h": 44,
+								"style": {
+									"bg": "#444444"
+								}
+							}
+						]
+					},
+					{
+						"id": "screen-race",
+						"name": "Race",
+						"showWhile": "playing",
+						"active": false,
+						"elements": [
+							{
+								"id": "text-score",
+								"kind": "text",
+								"text": "Score: 0",
+								"anchor": "top-left",
+								"x": 20,
+								"y": 20,
+								"w": 200,
+								"h": 32,
+								"style": {
+									"fontSize": 24,
+									"color": "#ffee00"
+								},
+								"boundTo": [
+									"counter → Score"
+								]
+							}
+						]
+					}
+				]
+			}
+		]
+	}
+}

@@ -20,6 +20,10 @@ export const CONNECTOR_BRIEF = Object.freeze({
 		'Read what is UNDER a point, without changing anything: the height of the ground straight under an x/z (a terrain, a floor, a table top), its surface normal and which object it is, and the water there (surface level, depth). Use it before placing things "on the ground", "on the water" or along a slope. at: [x, z] for one point, points: [[x, z], …] (up to 64) for many, ray: {from, dir, max} for the first thing a ray meets. list_scene {near} answers "which objects are around here".',
 	rig:
 		'Rig motion: constraints that pose an object, a child part or a bone (part) every frame, on every peer. look_at = aim an axis at the target (a piston at its rod end); copy / parent = follow it; limit = turn only between two angles (x / y / z: [min, max] degrees); two_bone_ik = the part reaches the target, its two parents bend (a leg); ik_chain = a tail. Parts turn about their own origin: make joints pivot groups (edit_shape {action: "pivot_group"}), not a pivot point. set = add (kind) or change (id), one undo step. Recipes (hydraulic arm, a leg reaching a point): what_can_you_do {"tool": "rig"}.',
+	// 107b-nodes (N1): the automatic brief stopped before the Node editor's hand actions
+	update_flow_nodes:
+		'Tune or remove behavior nodes in one graph (ids and data: the scene summary\'s "flow", or list_scene {flow}). Script code runs every frame from the base pose: object.rotation.y = base.rot[1] + elapsed * speed, not +=. ' +
+		'The Node editor\'s hand actions too: disconnect wires ("a.out -> b.in"), move cards, tidy, group / ungroup, data {muted} or {collapsed}; a note is create_flow_nodes type "note". One undo step.',
 	create_flow_nodes:
 		'Add behavior (flow) nodes to a node graph — this is how objects get MOTION and interactivity: spin, bounce, patrol a path, pulse, blink, react to clicks. graph is "scene" or an object uuid (ONE graph per call). KEY RULE: a behavior node placed in an OBJECT\'s graph with no edges automatically drives that object — most behaviors are one node, zero edges, so usually OMIT edges. Nodes as text graph lines OR nodes/edges arrays. A call with some bad nodes still creates the good ones and returns partial:true + errors[] — resend only what errors[] names. An action needs an EVENT wired into its trigger; game rules (state, scoring, rounds) belong in create_behaviour. Worked builds: describe_node_types {recipe: ""}.',
 	create_behaviour:
@@ -67,6 +71,10 @@ export const ACTION_BRIEF = Object.freeze({
 	play_clip: "Play or stop a clip for everyone.",
 	edit_clip: 'Put on, trim, split, join, loop or re-key a .tpanim.',
 	show_timeline: "On the person's screen; play = preview.",
+	// 107b-nodes (N1): run {debug}, hud {select}, and the HUD Editor's Duplicate / Arrange on hud {update}
+	flow_debug: "The person's node Debugger, their tab and Play only: do status, break / unbreak nodes, clear, step, resume, pause, watch.",
+	select_hud: "The person's HUD Editor on a screen with elements selected (never in Play).",
+	edit_hud: 'Change a HUD (list it first): updates, remove, screens; duplicate (a panel brings its rows); arrange = align / distribute / equalize.',
 	terrain: 'Make a terrain (no uuid: size, position) or change one (uuid): shape by noise (height = the highest peak, detail, edges flat|island|bowl, seed), sculpt and paint with ops, colour with up to 4 layers.',
 	scatter: 'Scatter many instances over a terrain or mesh (a forest, rocks on a beach): asset = a primitive or a search_assets model id; density per m² or count; rules {slope, height} and avoid. source = up to 200 REAL copies of an object.',
 	water: 'Water: without uuid it makes a body (kind tank, pool, round, lake or ocean; position = its bottom centre); with uuid it changes one or makes an object water. The answer gives surface (world height).',

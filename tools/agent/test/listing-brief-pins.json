@@ -27,6 +27,10 @@
 		"description": "9ac1715aae17",
 		"brief": "c5fcc9089cd8"
 	},
+	"update_flow_nodes": {
+		"description": "217259eab9a4",
+		"brief": "993c8c28b797"
+	},
 	"create_flow_nodes": {
 		"description": "9e0991fc3c52",
 		"brief": "65b4b024fb20"
@@ -158,6 +162,18 @@
 	"show_timeline": {
 		"description": "f52c0c5e3845",
 		"brief": "6ee0c682af4f"
+	},
+	"flow_debug": {
+		"description": "aa3799062e2d",
+		"brief": "e7ea6e9f43b5"
+	},
+	"select_hud": {
+		"description": "b6b59dc0ca8c",
+		"brief": "b81c1a649cda"
+	},
+	"edit_hud": {
+		"description": "e6199ff58967",
+		"brief": "fc54bbe564d5"
 	},
 	"terrain": {
 		"description": "f69b1c79a7b4",

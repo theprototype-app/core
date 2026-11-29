@@ -113,6 +113,10 @@
 		{ "id": "f1-restore", "say": "Go back to the version of this scene I called client review.", "pass": [{ "tool": "scene", "action": "restore" }], "partial": [{ "tool": "scene", "action": "versions" }] },
 		{ "id": "f1-save-tabs", "say": "Save all the scripts I have open in the code editor.", "pass": [{ "tool": "files", "action": "save" }] },
 		{ "id": "f1-replace", "say": "Swap the crate's model for the barrel model in my library, but keep it the same object with its flows.", "pass": [{ "tool": "files", "action": "replace" }], "partial": [{ "tool": "assets", "action": "place" }] },
+		{ "id": "m2-preview", "say": "Show me what the shader on the lamp shade looks like on its own, as a picture.", "pass": [{ "tool": "set_look", "action": "shader_preview" }], "partial": [{ "tool": "screenshot" }] },
+		{ "id": "m2-try-first", "say": "Try a glowing blue fresnel shader on a test sphere and show me a picture first, without changing anything in my scene.", "pass": [{ "tool": "set_look", "action": "shader_preview" }], "partial": [{ "tool": "set_look", "action": "shader_nodes" }] },
+		{ "id": "m2-own-glsl", "say": "Write the lamp shade's look as your own GLSL, a vertex and a fragment shader with a stripe that moves over time.", "pass": [{ "tool": "set_look", "action": "shader_code" }], "partial": [{ "tool": "set_look", "action": "shader" }] },
+		{ "id": "m2-read-glsl", "say": "What GLSL does the shader on the crate compile to? I want to copy it into my own project.", "pass": [{ "tool": "set_look", "action": "shader_glsl" }], "partial": [{ "tool": "set_look", "action": "get_material" }] },
 		{ "id": "lean-retry", "refused": { "tool": "edit_shape", "args": { "action": "simplify", "simplify": { "uuid": "ball-1", "percent": "a third" } } }, "setup": "you called {{call}} and the app answered: {{refusal}}", "say": "Try that again: simplify the ball so it keeps a third of its triangles.", "pass": [{ "tool": "edit_shape", "action": "simplify" }] }
 	]
 }

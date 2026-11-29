@@ -1672,7 +1672,7 @@ export const AI_TOOLS = [
 		function: {
 			name: 'update_objects',
 			description:
-				'Modify existing objects by uuid: move/rotate/scale, recolor, change material, rename, show/hide, shadows (castShadow / receiveShadow), turn to face something (lookAt), or reparent. Batch many in one call. On an object an effect is moving, a transform sets its authored pose (the one list_scene reports) and the effect carries on from there. Any Inspector field by PATH: set {"light.angle": 30, "physics.lock.rx": true, "tags.add": "coin"}; list_scene {describe: uuid} lists the paths. uuid "joint:<id>" sets a joint (joint.*). uuid "scene" sets the scene\'s Physics (world.*) and Play (play.*) for everyone, so it asks first: that row answers needsConfirm with a confirmId; repeat it as {uuid: "scene", confirmId, wait: 30} to apply.',
+				'Modify existing objects by uuid: move/rotate/scale, recolor, change material, rename, show/hide, shadows (castShadow / receiveShadow), turn to face something (lookAt), or reparent. Batch many in one call. On an object an effect is moving, a transform sets its authored pose (the one list_scene reports) and the effect carries on from there. Any Inspector field by PATH: set {"light.angle": 30, "physics.lock.rx": true, "tags.add": "coin"}; list_scene {describe: uuid} lists the paths. uuid "joint:<id>" sets a joint (joint.*). uuid "scene" sets the scene\'s Physics (world.gravity, world.ground.friction / restitution, world.knock …) and Play (play.flying, play.banner.text, play.reach …) for everyone, so it asks first: that row answers needsConfirm with a confirmId; repeat it as {uuid: "scene", confirmId, wait: 30} to apply.',
 			parameters: {
 				type: 'object',
 				properties: {

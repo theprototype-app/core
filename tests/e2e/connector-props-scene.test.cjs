@@ -39,9 +39,7 @@ async function answer(page, text, word) {
 }
 
 h.run(async () => {
-	// raw host candidates: on the Mac lane host a headless Chromium's mDNS (.local) candidates never resolve, so two
-	// pages of one browser never open a data channel (measured: 0 open links without the flag, 1 / 1 with it)
-	const browser = await h.launch({ args: ['--disable-features=WebRtcHideLocalIpsWithMdns'] });
+	const browser = await h.launch();
 	const A = await h.setupPage(browser, 'A');
 	const B = await h.setupPageQuiet(browser, 'B', [A]);
 	await h.connect(B, A);

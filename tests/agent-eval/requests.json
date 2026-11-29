@@ -51,6 +51,11 @@
 		{ "id": "draw-calls", "say": "What does the Profiler say: how many draw calls and what frame time?", "pass": [{ "tool": "run", "action": "stats" }], "partial": [{ "tool": "status" }, { "tool": "show", "action": "panel" }] },
 		{ "id": "hud-gameover", "say": "Add a game over screen to the HUD with a restart button.", "pass": [{ "tool": "hud", "action": "create" }, { "tool": "hud", "action": "panel" }], "partial": [{ "tool": "hud", "action": "update" }] },
 		{ "id": "shader-all", "say": "Make everything in the scene glow in a slow pulse, with a shader.", "pass": [{ "tool": "set_look", "action": "shader" }, { "tool": "set_look", "action": "edit_shader" }, { "tool": "set_look", "action": "assign_shader" }], "partial": [{ "tool": "set_look", "action": "material" }, { "tool": "create_flow_nodes" }] },
+		{ "id": "moon-gravity", "say": "Make gravity like on the Moon for the whole scene.", "pass": [{ "tool": "update_objects" }], "partial": [{ "tool": "set_physics" }, { "tool": "create_flow_nodes" }] },
+		{ "id": "icy-ground", "say": "Make the ground slippery like ice, and a bit bouncy, for everything that lands on it.", "pass": [{ "tool": "update_objects" }], "partial": [{ "tool": "set_physics" }] },
+		{ "id": "hero-camera", "say": "Put a camera in the corner of the room looking at the table, with a narrow 30 degree field of view and a cinema widescreen frame.", "pass": [{ "tool": "create_objects" }], "partial": [{ "tool": "update_objects" }] },
+		{ "id": "door-swing", "scene": "scene-hinge.json", "say": "The door is already on a hinge. Let it swing open only about 90 degrees, and stop it bumping into its frame.", "pass": [{ "tool": "update_objects" }], "partial": [{ "tool": "create_joints" }] },
+		{ "id": "play-no-fly", "say": "In play mode nobody should be able to fly, and the banner at the top should say \"Find the key\" instead of the usual text.", "pass": [{ "tool": "update_objects" }], "partial": [{ "tool": "game_setup" }] },
 		{ "id": "lean-retry", "refused": { "tool": "edit_shape", "args": { "action": "simplify", "simplify": { "uuid": "ball-1", "percent": "a third" } } }, "setup": "you called {{call}} and the app answered: {{refusal}}", "say": "Try that again: simplify the ball so it keeps a third of its triangles.", "pass": [{ "tool": "edit_shape", "action": "simplify" }] }
 	]
 }

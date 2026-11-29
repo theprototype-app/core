@@ -5,7 +5,7 @@
 //   2  sky + fog and a sun (set_sky / set_light: scene-wide → the host is asked, Allow), a sun light object
 //   3  a textured floor (an L7 pattern) and a node shader on one object
 //   4  a race HUD with a timer and a score text
-//   5  spawn + play camera (FIRST person: no third-person Play camera exists yet — 85-scene QUESTIONS 4) + opening view
+//   5  spawn + play camera (FIRST person; third person applies too, orbit is the listed gap) + opening view
 //   6  a campfire with particles and a crackle (an https sound copied into the library)
 //   7  a lathed vase, a tube rail along a path, an extruded sign
 //   8  four gems with collect chains; validate_scene has no error; playtest collects every gem (the host sees it)
@@ -177,8 +177,14 @@ h.run(async () => {
 		const cam = json(await call(B.client, 'set_play_camera', { mode: 'first', openingView: 'spawn' }));
 		h.check(!cam.error && !!cam.playCamera, '5. first-person play camera + opening view: ' + short(cam));
 		await h.eventually(() => playOnHost(A.page), (p) => Array.isArray(p.startView?.position), '5. the host has the opening view', 20000);
+		// fix-test-health-1: the third-person GAP closed in 92-input GC4 (633d549d): third / side / top are Character
+		// Controller views now. The listed gap is orbit / fixed, which still answer unavailable with the route.
 		const third = json(await call(B.client, 'set_play_camera', { mode: 'third' }));
-		h.check(third.unavailable === true, '5. GAP (listed): third person answers unavailable with the route: ' + String(third.error).slice(0, 80));
+		h.check(!third.error && third.playCamera?.mode === 'third', '5. third person is a Play camera (92-input GC4): ' + short(third.playCamera ?? third.error));
+		const orbit = json(await call(B.client, 'set_play_camera', { mode: 'orbit' }));
+		h.check(orbit.unavailable === true && /Possess Object/.test(String(orbit.error)), '5. GAP (listed): orbit answers unavailable with the route: ' + String(orbit.error).slice(0, 80));
+		const first = json(await call(B.client, 'set_play_camera', { mode: 'first' }));
+		h.check(!first.error && first.playCamera?.mode === 'first', '5. …and back to first person for the level: ' + short(first.playCamera ?? first.error));
 
 		console.log('\n=== 6. campfire: particles + sound ===');
 		const fire = json(await call(B.client, 'create_particles', { preset: 'fire', position: [4, 2.2, 2], name: 'Campfire' }));

@@ -138,6 +138,9 @@ h.run(async () => {
 	await reset();
 	const mxf = await show({ action: 'panel', name: 'Statistics', state: 'maximize' });
 	h.check(/DOCKED panel/.test(errOf(mxf)) || mxf?.result?.maximized === true, `maximize on a non-docked panel says to dock it first (${errOf(mxf).slice(0, 120) || short(mxf?.result)})`);
+	// 107b L1 (1.88): a floating window maximizes too (it fills the free screen) — put it back, or the Explorer under it
+	// is not on screen for the collapse below
+	if (mxf?.result?.maximized === true) await show({ action: 'panel', name: 'Statistics', state: 'restore' });
 	const col = await show({ action: 'panel', name: 'Explorer', state: 'collapse', pane: 'tree' });
 	h.check(col?.result?.pane === 'tree' && col.result.paneState === 'closed', `collapse the Explorer's folder tree (${short(col)})`);
 	h.check((await P('explorer'))?.panes?.tree === false, 'panels reads the tree closed');

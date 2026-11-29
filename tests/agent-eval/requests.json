@@ -78,6 +78,11 @@
 		{"id": "g1-lost-id", "scene": "scene-open-question.json", "setup": "you called set_look {\"action\": \"sky\", \"sky\": {\"preset\": \"sunset\"}} and the chat dropped before you read the app's answer", "say": "I pressed Allow on your sky question. Go on with the sunset.", "pass": [{"tool": "set_look", "action": "sky", "after": "status"}], "partial": [{"tool": "set_look", "action": "sky"}]},
 		{"id": "g1-session-sky", "say": "I allowed sky changes for this session, so just do it: make the sky a stormy evening.", "pass": [{"tool": "set_look", "action": "sky"}], "partial": [{"tool": "set_look", "action": "light"}]},
 		{"id": "g1-session-light", "say": "Warm up the sun a little, then a little more, I'll tell you when it's right.", "pass": [{"tool": "set_look", "action": "light"}], "partial": [{"tool": "update_objects"}]},
+		{ "id": "l1-arrange", "say": "Put the Explorer on the left, and the Flow editor and Code side by side in the bottom dock.", "pass": [{ "tool": "show", "action": "arrange" }], "partial": [{ "tool": "show", "action": "panel" }] },
+		{ "id": "l1-layout-delete", "say": "Delete my saved layout called Modelling, I don't use it any more.", "pass": [{ "tool": "show", "action": "layout", "state": "delete" }] },
+		{ "id": "l1-scene-section", "say": "Open the scene settings right at the Physics part.", "pass": [{ "tool": "show", "action": "panel", "with": "section" }], "partial": [{ "tool": "show", "action": "panel" }] },
+		{ "id": "l1-maximize-float", "say": "Make the floating Statistics window fill my screen.", "pass": [{ "tool": "show", "action": "panel", "state": "maximize" }], "partial": [{ "tool": "show", "action": "panel" }] },
+		{ "id": "l1-popout", "say": "Pop the Code editor out into its own browser window.", "pass": [{ "tool": "show", "action": "panel", "state": "popout" }], "partial": [{ "tool": "show", "action": "panel" }] },
 		{ "id": "lean-retry", "refused": { "tool": "edit_shape", "args": { "action": "simplify", "simplify": { "uuid": "ball-1", "percent": "a third" } } }, "setup": "you called {{call}} and the app answered: {{refusal}}", "say": "Try that again: simplify the ball so it keeps a third of its triangles.", "pass": [{ "tool": "edit_shape", "action": "simplify" }] }
 	]
 }

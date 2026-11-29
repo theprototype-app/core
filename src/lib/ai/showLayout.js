@@ -1,4 +1,4 @@
-// Roadmap 107b L1 — LAYOUTS AND DOCKING for `show` (a lazy chunk; showTool.js loads it on the first such call).
+// Roadmap 107b L1 — LAYOUTS AND DOCKING for `show` (inside show's lazy chunk: showTool.js imports it statically).
 // What 1.85.0 shipped stays in showTool / panels.js (one panel moved, a docked panel maximized, a panel's own panes,
 // the dock and sidebars shown or hidden, layout apply / save). This module is the rest of the scout row:
 //
@@ -63,16 +63,17 @@ async function putBack(before) {
  */
 export function planStep(s, core) {
 	if (!s || typeof s !== 'object' || Array.isArray(s)) return { error: 'each move is an object: {name, to} · {name, close: true} · {split: [a, b]} · {unsplit: a} · {group: [a, b]} · {ungroup: a} · {size: {dock, left, right}}' };
-	/** @param {any} n */
+	/** @param {any} n @returns {{error: string} | {id: string}} */
 	const idOf = (n) => {
 		const name = String(n ?? '');
 		if (core.blockedOf(name)) return { error: '"' + name.slice(0, 60) + '" is not something show opens (' + core.blockedReason(name) + ')' };
 		const id = core.panelOf(name);
 		return id ? { id } : { error: 'no panel "' + name.slice(0, 60) + '". The panels are ' + core.validNames().slice(0, -3).join(', ') };
 	};
-	/** @param {any} list @param {number} min */
+	/** @param {any} list @param {number} min @returns {{error: string} | {ids: string[]}} */
 	const many = (list, min) => {
 		if (!Array.isArray(list) || list.length < min) return { error: 'name at least ' + min + ' panels' };
+		/** @type {string[]} */
 		const ids = [];
 		for (const n of list) {
 			const r = idOf(n);

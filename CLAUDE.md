@@ -2956,6 +2956,25 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   Worker's read scope is per TOOL, so a look-only connection cannot list constraints, like `files` / `scene`).
   `agentLogCore` line 'rigged X, Y +1 (look at, limit)'. Connector: standalone (`CONNECTOR_STANDALONE`,
   `TOOL_ANNOTATIONS`). Suites: vitest `rigTools`, e2e `agent-rig`.
+- **107b L1 (107b-layout) — LAYOUTS AND DOCKING BY TOOL** (`ai/showLayout.js` LAZY + `inspectorSections.js` LEAF). On
+  top of 1.85.0's one-panel moves, `show` gained: `arrange {moves}` (to / close / split / unsplit / group / ungroup /
+  size, at most 12, PLANNED FIRST so a bad name changes nothing, then run in order through panels.js and the app's own
+  seams; a run-time refusal puts the steps before it back) · layout `list` (a read: personToolReads) / `delete` /
+  `fullscreen` · panel `maximize` of a FLOATING window (a window with size presets takes Size > Full; a dock-family
+  editor has none, so it goes into the dock and takes the dock's Maximize) · `popout` · Inspector / Configure Scene
+  `section` + `filter`. THE BEFORE-RECORD: every layout change keeps `uiLayouts.captureLayout` (never stored) and Back
+  re-applies it with `applyLayoutRecord`, so Back restores the exact layout (dock tabs, splits, sides, widths, groups),
+  plus focus mode and the minimized dock which the record does not carry. PROOF ROW: a layout apply while Code holds
+  unsaved tabs asks the person first (`askPerson('show-layout')`, Apply / Cancel; the text survives either way: the
+  buffers live in `codeTabs`, closing the window only unmounts). REFUSED (`layoutNotNow`): a headset, the person
+  dragging a window (`windowDragActive` / `bodyDragActive`), Windows > Lock layout; on a phone arrange does open and
+  close only. POP-OUT AND FULL SCREEN NEED THE PERSON'S CLICK (`window.open` / `requestFullscreen` refuse a call that is
+  not a gesture): show puts a line with THEIR button up and answers `asked: true`. A window that is not `tabbable`
+  (Free assets, Preview) cannot join a group, and says so. Sections: `Section.svelte` registers every non-card
+  collapsible section; `scopeOf` keeps only those drawn inside `[data-inspector-pane]` (never Settings), and its
+  collapse goes through the header's own `toggle`, so the stored `inspector:sec:<label>` key is the person's.
+  Suites: unit `layout107b`, e2e `connector-layout-107b` (one page); `connector-show-panels` section 8 now answers
+  the apply question.
 - **107b-int-1 (1.87.0) — THE WAVE'S UNION RULES.** (1) `tests/e2e/helpers.cjs` `launch()` appends
   `E2E_CHROMIUM_EXTRA_ARGS` (space-separated): a HOST's own Chromium switches, set in that machine's lane env (the Mac's
   `--disable-features=WebRtcHideLocalIpsWithMdns`: two headless pages there meet only over host candidates); never in app

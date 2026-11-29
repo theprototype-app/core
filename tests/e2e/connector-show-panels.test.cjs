@@ -10,7 +10,7 @@
 //   5. Dock / Left sidebar as targets: close hides (tabs stay open), Back reopens
 //   6. move to the right sidebar and Back; maximize a docked panel and restore; collapse / expand the Explorer tree
 //   7. layouts: save under a new name (an existing name is refused), apply, Back
-//   8. (107-int) a named layout without Code, applied over a dirty Code tab: text kept, tab still dirty after reopen
+//   8. (107-int) a named layout without Code, applied over a dirty Code tab (107b L1: after the person's Apply): text kept, tab still dirty after reopen
 // Run: APP_URL='https://theprototype.app:7240/' npm run e2e -- connector-show-panels
 const h = require('./helpers.cjs');
 const { installProvider, fakeRelay, connectorPhase } = require('./connectorFake.cjs');
@@ -179,7 +179,11 @@ h.run(async () => {
 	const dirtyOf = () => page.evaluate((id) => { const t = window.__tp.test.v1.codeWorkspace.tabById(id); return t ? { code: t.code, dirty: t.code !== t.saved } : null; }, tabId);
 	h.check((await dirtyOf())?.dirty === true, 'the tab is dirty before the layout');
 	await reset();
-	const ap2 = await show({ action: 'layout', name: 'E2E no code' });
+	// 107b L1 (proof row): an apply over unsaved Code tabs asks the person first; their Apply applies it
+	const ask2 = await show({ action: 'layout', name: 'E2E no code' });
+	h.check(ask2?.result?.needsConfirm === true, `the apply asks first over the unsaved tab (${short(ask2)})`);
+	await page.evaluate(() => window.__tp.test.v1.personAsk.answerNewestAsk('Apply'));
+	const ap2 = await show({ action: 'layout', name: 'E2E no code', confirmId: ask2?.result?.confirmId, wait: 10 });
 	h.check(ap2?.result?.applied === true, `apply the layout without Code (${short(ap2)})`);
 	await page.waitForTimeout(800);
 	const after = await dirtyOf();

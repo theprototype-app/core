@@ -30,6 +30,8 @@ import { targetOf } from './panelsCore.js';
 import { createRateLimit, resolveRef, isTextName, extOf } from './filesCore.js';
 import { isDirty } from '../codeTabs';
 import { sessionAnswers, alwaysAllowed, setAlways, GRANT_KINDS } from './showGrants.js';
+// 107b L1: layouts and docking, in show's own chunk (a chunk of its own would pass the export's file ceiling)
+import * as L1M from './showLayout.js';
 
 /** this page's answers: 'session' (This time) | 'no' — 107: kept in showGrants so Settings lists them with Revoke */
 const answers = sessionAnswers;
@@ -241,8 +243,8 @@ async function panelAction(args, by) {
 	if (!STATES.includes(state)) return fail('state: ' + STATES.join(', '));
 	// 107b L1 (showLayout.js): the Inspector's sections and filter; a pop-out asks for the person's own click
 	if ((p.via === 'inspector' || p.via === 'scene') && (args.section !== undefined || args.filter !== undefined))
-		return (await import('./showLayout.js')).inspectorAction(p, args, layoutCtx(by));
-	if (state === 'popout') return (await import('./showLayout.js')).popoutAsk(p, layoutCtx(by));
+		return L1M.inspectorAction(p, args, layoutCtx(by));
+	if (state === 'popout') return L1M.popoutAsk(p, layoutCtx(by));
 	const before = await P.readPanel(id);
 	const was = !!before?.open;
 	const sameAs = { id, ...(asked.trim().toLowerCase() !== label.toLowerCase() ? { asked } : {}) };
@@ -280,7 +282,7 @@ async function panelAction(args, by) {
 
 	if (state === 'maximize' || state === 'restore') {
 		// 107b L1: a FLOATING window maximizes too (its Size > Full, or the dock's Maximize); restore puts back what that changed
-		const L1 = await import('./showLayout.js');
+		const L1 = L1M;
 		if (state === 'maximize' && before?.where === 'floating') return { ...sameAs, ...(await L1.maximizeFloating(p, true, layoutCtx(by))) };
 		if (state === 'restore') {
 			const back = await L1.maximizeFloating(p, false, layoutCtx(by));
@@ -310,7 +312,7 @@ async function panelAction(args, by) {
 		const locked = await layoutLockedWhy();
 		if (locked) return fail(locked, { refused: true, locked: true });
 		// 107b L1: no layout moves in a headset or under the person's drag
-		const notNow = await (await import('./showLayout.js')).layoutNotNow(layoutCtx(by));
+		const notNow = await L1M.layoutNotNow(layoutCtx(by));
 		if (notNow) return fail(notNow.error, notNow.extra);
 	}
 	if (state === 'move') {
@@ -370,7 +372,7 @@ async function layoutAction(args, by) {
 	const notNow = await panelsNotNow();
 	if (notNow) return fail(notNow.error, notNow.extra);
 	const L = await import('../uiLayouts');
-	const L1 = await import('./showLayout.js');
+	const L1 = L1M;
 	const list = /** @type {any[]} */ (get(L.uiLayouts));
 	const state = String(args.state ?? 'apply');
 	const name = String(args.name ?? '').trim();
@@ -626,7 +628,7 @@ export async function showTool(args, ctx = {}) {
 		return readPanels();
 	}
 	// 107b L1: the saved layouts only read too
-	if (raw === 'layout' && String(a.state ?? '') === 'list') return (await import('./showLayout.js')).layoutList();
+	if (raw === 'layout' && String(a.state ?? '') === 'list') return L1M.layoutList();
 	// 107-select-files: reveal (Explorer), select (no camera), flow (Flow editor) ride the panel kind's answer (MORE_KIND)
 	if (!['panel', 'camera', 'code', 'layout', 'arrange', 'reveal', 'select', 'flow'].includes(raw)) return fail('action: panel, panels, layout, arrange, camera, code, reveal, select, flow or back');
 	// rule 2 first: a denied or unknown panel is refused without asking and without spending the minute's calls
@@ -659,7 +661,7 @@ export async function showTool(args, ctx = {}) {
 		debug.done++;
 		debug.last = { action: raw, at: Date.now() };
 		if (raw === 'layout') return layoutAction(a, by);
-		if (raw === 'arrange') return (await import('./showLayout.js')).arrangeAction(a, layoutCtx(by));
+		if (raw === 'arrange') return L1M.arrangeAction(a, layoutCtx(by));
 		if (raw === 'panel') return panelAction(a, by);
 		if (raw === 'camera') return cameraAction(a, by);
 		if (raw === 'code') return codeAction(a, by);

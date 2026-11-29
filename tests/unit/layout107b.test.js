@@ -40,8 +40,11 @@ describe('107b L1 arrange: the plan', () => {
 	});
 });
 
-/** a fake mounted Section inside a pane (no DOM in node: closest + compareDocumentPosition by order) */
-function fakeSection(label, pane, order, { aliases = [], collapsed = false } = {}) {
+/**
+ * a fake mounted Section inside a pane (no DOM in node: closest + compareDocumentPosition by order)
+ * @param {string} label @param {string | null} pane @param {number} order @param {{aliases?: string[], collapsed?: boolean}} [opts]
+ */
+function fakeSection(label, pane, order, { aliases = /** @type {string[]} */ ([]), collapsed = false } = {}) {
 	let c = collapsed;
 	const root = pane ? { getAttribute: (/** @type {string} */ a) => (a === 'aria-label' ? pane : null) } : null;
 	const node = {

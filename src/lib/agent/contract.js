@@ -32,7 +32,11 @@
 // confirmId / wait; error answers carry errors / skipped / note (additive: two new tool names, nothing renamed)
 // 1.15.0 (107 T0 tool diet, 1.86.0): what_can_you_do {tool, action} answers one tool's full description and fields (the
 // connector lists a short form of every tool); a family refusal names that call (additive: two optional arguments)
-export const TP_AGENT_VERSION = '1.15.0';
+// 1.16.0 (107b wave 1, 1.87.0): list_scene {describe} + update_objects {set} by Inspector path; tools rig and the
+// timeline family; create_objects {kind: 'camera'}; delete_objects of 'joint:<id>'; undo_last {preview, history, press,
+// to}; wait_for_edit {since} with by / what / changes; status {access, openQuestions} (additive: two new tools and new
+// optional arguments and answer fields, nothing renamed)
+export const TP_AGENT_VERSION = '1.16.0';
 
 /** Every method of the contract, in the order the docs list them. */
 export const TP_AGENT_METHODS = /** @type {const} */ ([

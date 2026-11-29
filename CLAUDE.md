@@ -2967,7 +2967,14 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   naming the refused set (settings, account, consent, publishing, connected apps, payment) must be `readOnly` and pinned
   (today only `play.moments`). (4) A consent KIND added later is never covered by an older combined grant: `show:grants`
   stores the kinds an answer named (`{app: kind[]}`), so `undo` (107b H1) is asked once even after a 1.86.0 "Allow
-  everything" (`history107b` row with the bytes 1.86.0 writes). Agent contract 1.16.0.
+  everything" (`history107b` row with the bytes 1.86.0 writes). Agent contract 1.16.0. (5) ONE HISTORY KIND, ONE HANDLER:
+  `registerHistoryKind` keeps the last registration, so two lanes naming one kind silently swap undo behaviour by load
+  order (107b-scene's path writes are `scenepaths`, history's hand edits keep `scenephysics`). (6) THE BOOT: an
+  agent-only helper goes in its lazy caller, never in a boot module beside its store (`writeClip` in timelineRun,
+  `setScenePhysicsKeys` in sceneSetupHistory), and `agentLogSummary.js` must never be re-exported from `agentLogCore.js`
+  (agentLog.js puts the core on both boots; the summarizer is the recorder's, ~3.7 KB gz). (7) EXPORT FILES: a new
+  lazy module joins its parent's chunk (a static import inside it, or a re-export from the ONE lazy entry the caller
+  already imports) unless it is big enough to earn a file; 1.87.0 sits at 899 of 900.
 - **ROADMAP 72 (72-materials) — MATERIAL MAP SLOTS (LK1) AND LOOK ANIMATION IN GLB (LK4).** LK1: `lib/materialMaps.js` (the
   `materialmaps` history kind, write paths, receivers; `setObjectsMapSet` = the one seam a generator such as PBRnxt fills)
   + `lib/materialMapTextures.js` (apply, per-material transform, thumbs) + `materialParamRules.js` (`MAP_SLOTS`, inline

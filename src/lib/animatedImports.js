@@ -1496,6 +1496,16 @@ export function animatedImportsSnapshot(group, opts = {}) {
 	return out;
 }
 
+/**
+ * 108 C1: ONE rigged root as a save entry WITHOUT its bytes (the prefab keeps the file in the Library by hash, as an
+ * import does): its config, clip refs, states graph, own rows and transport, exactly what a save entry carries.
+ * @param {any} root @returns {any | null}
+ */
+export function animatedImportEntry(root) {
+	if (!root?.uuid || !fileBytes.has(root.uuid)) return null;
+	return animatedImportsSnapshot({ traverse: (/** @type {(o: any) => void} */ fn) => fn(root) }, { refsOnly: true })[0] ?? null;
+}
+
 // ---- 33-scenes: ANIMATED PACK REFERENCES ----------------------------------------------
 // A door from the interactive kit is an animated import (its mixer binds the parsed tree,
 // so it cannot be packRefs' hollow stub), and a save used to carry its whole GLB — 0.5 to

@@ -2866,7 +2866,7 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   lands there by itself; `listingBriefs.FIELDS_KEPT` holds a named fine tool in tier 2 when the eval shows a first call
   needs its names. Rule (1) for a tier-3 action = action in the enum + `required` whole + consent fields whole; the help
   answers the fine schema (`toolHelp.test.js` walks every tier-3 action). Each family's text names the help call once
-  for "field names only, or no fields". On the int-3 union (Worker catalog): 127,792 B / 51.8k tok -> 118.9 KB / 47.0k (set_pivot kept in tier 2 by the eval: nod).
+  for "field names only, or no fields". On the int-3 union (Worker catalog): 127,792 B / 51.8k tok -> 119,178 B / 47.3k, 21 actions in tier 3 (set_pivot and edit_sequence kept in tier 2 by the eval: nod, intro-cutscene).
 - **107 part 2 I1 (107b-props + 107b-scene) — PROPERTY PATHS: DESCRIBE AN OBJECT, SET BY PATH.** `list_scene {describe:
   uuid | name | "scene" | "joint:<id>", paths?}` answers every field of the target's Inspector areas as `{path, label,
   type, value, min, max, step, unit, options, nullable, readOnly, note}`; `update_objects {updates: [{uuid, set:

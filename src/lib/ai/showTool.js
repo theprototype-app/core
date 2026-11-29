@@ -30,6 +30,10 @@ import { targetOf } from './panelsCore.js';
 import { createRateLimit, resolveRef, isTextName, extOf } from './filesCore.js';
 import { isDirty } from '../codeTabs';
 import { sessionAnswers, alwaysAllowed, setAlways, GRANT_KINDS, marksOffReason, firstMarks, marksToastText } from './showGrants.js';
+// 108 U1b: guide marks ride this chunk (no lazy chunk of their own); the layer mounts on the first set
+import { setMarks, clearMarks, placedNow, hiddenReason, guideMarksDebug } from './guideMarks.js';
+import { normalizeMarks, lifeOf, MARKS_MAX, LIFE_MAX_S } from './guideMarksCore.js';
+export { guideMarksDebug };
 
 /** this page's answers: 'session' (This time) | 'no' — 107: kept in showGrants so Settings lists them with Revoke */
 const answers = sessionAnswers;
@@ -593,8 +597,14 @@ export async function showTool(args, ctx = {}) {
 		const { readPanels } = await import('./panels.js');
 		return readPanels();
 	}
+	// 108 U1b: guide marks. Clearing never asks; drawing is gated as MARKS_KIND (see there)
+	if (raw === 'clear_guide_marks') {
+		const had = clearMarks('tool');
+		return { cleared: had, note: had ? 'The marks are gone from the person\'s screen.' : 'No marks were up.' };
+	}
+	if (raw === 'guide_marks') return guideMarksAction(a, by);
 	// 107-select-files: reveal (Explorer), select (no camera), flow (Flow editor) ride the panel kind's answer (MORE_KIND)
-	if (!['panel', 'camera', 'code', 'layout', 'reveal', 'select', 'flow'].includes(raw)) return fail('action: panel, panels, layout, camera, code, reveal, select, flow or back');
+	if (!['panel', 'camera', 'code', 'layout', 'reveal', 'select', 'flow'].includes(raw)) return fail('action: panel, panels, layout, camera, code, reveal, select, flow, guide_marks, clear_guide_marks or back');
 	// rule 2 first: a denied or unknown panel is refused without asking and without spending the minute's calls
 	if (raw === 'panel') {
 		const asked = String(a.name ?? a.panel ?? '');
@@ -669,6 +679,47 @@ export async function showTool(args, ctx = {}) {
 	});
 }
 
+// ---------------------------------------------------------------- 108 U1b: guide marks
+// GRANT-STOP (lane 108-marks, QUESTIONS Q1): the brief rides marks on the panel kind; its card text ("open and close your
+// panels and select things in them") does not name drawing on the person's screen. claude:9 rules: a new kind `marks`
+// (recommended), no grant, or a re-worded panel kind. This ONE constant (plus, for a new kind, GRANT_KINDS /
+// KIND_WORDS / the Privacy row) is all that changes.
+export const MARKS_KIND = 'panel';
+/** marks have their own pacing: a numbered walk-through is a call per step, and drawing moves nothing of the person's */
+export const MARKS_PER_MINUTE = 12;
+const markCalls = createRateLimit(MARKS_PER_MINUTE);
+
+/** @param {string} uuid */
+const objectExists = (uuid) => !!(/** @type {any} */ (get(objectsGroup))?.getObjectByProperty?.('uuid', uuid));
+
+/** show {action: 'guide_marks', marks, clear_after_s, current} @param {any} a @param {string} by */
+async function guideMarksAction(a, by) {
+	if (inVR()) return fail('the person is in a VR headset: marks are not drawn there. Describe where to look instead', { refused: true });
+	const checked = normalizeMarks(a.marks, { objectExists });
+	if ('error' in checked) return fail(checked.error, { problems: checked.problems, max: MARKS_MAX });
+	const { life, capped } = lifeOf(a.clear_after_s);
+	/** @type {number | null} */
+	let current = null;
+	if (a.current !== undefined && a.current !== null) {
+		current = Number(a.current);
+		if (!checked.marks.some((m) => m.n === current)) return fail('current: the n of one of the marks (the step drawn stronger)');
+	}
+	return gateShowKind(MARKS_KIND, a, by, async () => {
+		setMarks(checked.marks, { by, life, current });
+		await waitFrames(2);
+		const hidden = hiddenReason();
+		return {
+			shown: checked.marks.length,
+			life_s: life,
+			...(capped ? { note: 'clear_after_s is at most ' + LIFE_MAX_S + ' s' } : {}),
+			...(current !== null ? { current } : {}),
+			marks: placedNow(),
+			...(hidden ? { hidden: hidden + ': the marks come back when it closes' } : {}),
+			seen: 'Only on this person\'s screen, nobody else\'s; never in a recording, photo or export. They take no clicks. A chip "' + guideMarksDebug().chip + '" with Clear is up while they are; Esc clears. A new call replaces them.'
+		};
+	}, markCalls);
+}
+
 /** 107: the kinds one first-use question covers — the asked kind first, then every kind this app has neither been
  * allowed nor refused yet (a No stays a No) @param {string} action @param {string} by */
 export function combinedKinds(action, by) {
@@ -685,7 +736,7 @@ export function combinedKinds(action, by) {
  * the calling tool's arguments (their confirmId / wait answer the question) @param {string} by
  * @param {() => Promise<any>} run @returns {Promise<any>}
  */
-export async function gateShowKind(kind, args, by, run) {
+export async function gateShowKind(kind, args, by, run, pace = calls) {
 	const who = String(by || 'The assistant');
 	if (!GRANT_KINDS.includes(/** @type {any} */ (kind))) return fail('unknown kind ' + kind);
 	const busy = busyReason();
@@ -694,10 +745,10 @@ export async function gateShowKind(kind, args, by, run) {
 	if (filming) return fail(filming, { refused: true, busy: true });
 	if (kind === 'camera' && inVR()) return fail('the person is in a VR headset: their view is not moved there', { refused: true });
 	if (answers.get(answerKey(kind, who)) === 'no') return fail('the person said no to letting you ' + KIND_WORDS[kind] + ' in this session: describe where to look instead', { refused: true, denied: true });
-	const wait = calls.check();
-	if (wait) return fail('show is paced (6 a minute): wait ' + wait + ' s', { retryAfter: wait });
+	const wait = pace.check();
+	if (wait) return fail((pace === calls ? 'show is paced (6 a minute)' : 'marks are paced (' + MARKS_PER_MINUTE + ' a minute)') + ': wait ' + wait + ' s', { retryAfter: wait });
 	const go = async () => {
-		calls.note();
+		pace.note();
 		debug.done++;
 		return run();
 	};
@@ -768,10 +819,17 @@ export function marksGate(by, phase) {
 
 /** unit / e2e: forget this page's answers and pacing */
 export function showToolResetForTest() {
+	clearMarks('reset');
+	markCalls.reset();
 	answers.clear();
 	calls.reset();
 	lastCameraAt = 0;
 	stack = [];
+}
+
+/** e2e: the marks' pacing only (the answers stay) */
+export function marksPaceResetForTest() {
+	markCalls.reset();
 }
 
 /** the suites' view */

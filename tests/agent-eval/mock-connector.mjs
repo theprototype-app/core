@@ -144,6 +144,12 @@ function answer(tool, args) {
 			}
 		case 'show':
 			if (args?.action === 'panels') return { panels: ['Explorer', 'Objects', 'Inspector', 'Configure Scene', 'Flow editor', 'Animation', 'Timeline', 'UV editor', 'Shader editor', 'HUD editor', 'Code', 'Profiler', 'Statistics'].map((name) => ({ name, open: name === 'Explorer' || name === 'Inspector' })), refused: [{ name: 'Settings', reason: 'settings' }] };
+			// 108-marks (U1b): marks as the tab answers them
+			if (args?.action === 'guide_marks')
+				return Array.isArray(args.marks) && args.marks.length
+					? { shown: args.marks.length, life_s: 20, marks: args.marks.map((m, i) => ({ i, kind: m.kind, where: 'on screen' })), seen: "Only on this person's screen, nobody else's; they take no clicks. A chip with Clear is up while they are; Esc clears. A new call replaces them." }
+					: { error: 'marks: a list of 1 to 12 marks' };
+			if (args?.action === 'clear_guide_marks') return { cleared: true };
 			if (args?.action && args.action !== 'code') return { ok: true, action: args.action, changed: true, visible: true, front: true };
 			return { opened: 'door.js', line: Number(args?.line) || 1 };
 		case 'undo_last':

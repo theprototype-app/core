@@ -83,6 +83,11 @@
 		{"id": "show-bake", "say": "Show me where the bake button is.", "pass": [{"tool": "run", "action": "point", "after": "run"}], "partial": [{"tool": "run", "action": "tree"}]},
 		{"id": "inspector-changed", "say": "What changed in the Inspector since you last looked?", "pass": [{"tool": "run", "action": "tree"}]},
 		{"id": "grid-on", "say": "Is the grid switched on in Configure Scene?", "pass": [{"tool": "run", "action": "tree"}, {"tool": "list_scene"}]},
+		{"id": "u1b-point-ball", "say": "Point at the ball for me on my screen.", "pass": [{"tool": "show", "action": "guide_marks"}], "partial": [{"tool": "show", "action": "camera"}, {"tool": "show", "action": "select"}]},
+		{"id": "u1b-where-lamp", "say": "I can't find the lamp. Show me where it is, but don't move my view.", "pass": [{"tool": "show", "action": "guide_marks"}], "partial": [{"tool": "show", "action": "select"}]},
+		{"id": "u1b-steps", "say": "Number the crate 1 and the door 2 on my screen so I know which order to look at them.", "pass": [{"tool": "show", "action": "guide_marks"}]},
+		{"id": "u1b-label-table", "say": "Circle the table on my screen and write 'dining table' next to it.", "pass": [{"tool": "show", "action": "guide_marks"}], "partial": [{"tool": "update_objects"}]},
+		{"id": "u1b-clear", "say": "OK, take those marks off my screen.", "setup": "The assistant has just drawn a ring around the ball and an arrow at the door on the person's screen (show guide_marks).", "pass": [{"tool": "show", "action": "clear_guide_marks"}]},
 		{ "id": "lean-retry", "refused": { "tool": "edit_shape", "args": { "action": "simplify", "simplify": { "uuid": "ball-1", "percent": "a third" } } }, "setup": "you called {{call}} and the app answered: {{refusal}}", "say": "Try that again: simplify the ball so it keeps a third of its triangles.", "pass": [{ "tool": "edit_shape", "action": "simplify" }] }
 	]
 }

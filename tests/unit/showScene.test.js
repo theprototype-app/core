@@ -64,9 +64,13 @@ describe('show + scene: schemas', () => {
 		expect(PERSON_TOOL_NAMES).toEqual(['files', 'show', 'scene', 'ui_state', 'scene_stats', 'show_timeline', 'ui_tree', 'point_at']); // 107-ui-state, 107b-timeline, 108 U1
 		expect(PERSON_AI_TOOLS.map((t) => t.function.name)).toEqual(['files', 'show', 'scene', 'ui_state', 'scene_stats', 'show_timeline', 'ui_tree', 'point_at']);
 	});
-	it('show: panels | panel | layout | camera | code | reveal | select | flow | back, and no text to write (rule 8)', () => {
+	it('show: panels | panel | layout | camera | code | reveal | select | flow | guide_marks | clear_guide_marks | back, and no text to write (rule 8)', () => {
 		const s = tool('show');
-		expect(s.parameters.properties.action.enum).toEqual(['panels', 'panel', 'layout', 'camera', 'code', 'reveal', 'select', 'flow', 'back']);
+		expect(s.parameters.properties.action.enum).toEqual(['panels', 'panel', 'layout', 'camera', 'code', 'reveal', 'select', 'flow', 'guide_marks', 'clear_guide_marks', 'back']);
+		// 108 U1b: a mark's words are a label (at most 80, plain), never text written into anything
+		expect(s.parameters.properties.marks.maxItems).toBe(12);
+		expect(s.parameters.properties.marks.items.properties.kind.enum).toEqual(['arrow', 'ring', 'number', 'label']);
+		expect(s.description).toMatch(/never sent, never in a recording, photo or export, and they take no clicks/);
 		expect(s.description).toMatch(/WITHOUT moving the camera/);
 		expect(s.description).toMatch(/without focusing their editor/);
 		expect(s.parameters.properties.text).toBeUndefined();

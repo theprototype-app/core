@@ -15,7 +15,7 @@
 export const RIG_TOOL_NAMES = ['rig'];
 
 /** the kinds as the tool says them → the stored kind (constraintCore CONSTRAINT_KINDS); `parent` = copy + offset */
-export const RIG_KINDS = Object.freeze(['look_at', 'copy', 'parent', 'limit', 'two_bone_ik', 'ik_chain']);
+export const RIG_KINDS = Object.freeze(['look_at', 'copy', 'parent', 'limit', 'two_bone_ik', 'ik_chain', 'walk']);
 export const RIG_MAX_PER_CALL = 16;
 const AXES = ['+x', '-x', '+y', '-y', '+z', '-z'];
 
@@ -31,7 +31,12 @@ export const RIG_RECIPES = Object.freeze({
 		'2. Build the joints from the foot up, each a pivot group: create_pivot {objects: [Foot], at: the ankle, name: "Ankle"}; create_pivot {objects: [Shin, Ankle], at: the knee, name: "Knee"}; create_pivot {objects: [Thigh, Knee], at: the hip, name: "Hip"}; nest Hip in Body (update_objects parentUuid). ' +
 		'3. create_objects a small "Foot target" where the foot should go and a "Knee pole" in front of the knee. ' +
 		'4. rig set [{object: "Ankle", kind: "two_bone_ik", target: "Foot target", pole: "Knee pole"}]: Hip and Knee bend so the ankle reaches the target, the knee toward the pole; move the target and the leg follows; the answer says "out of reach by 0.2 m" when it cannot. ' +
-		'A rigged character: object = the character, part = its foot bone (rig list {object} names the bones), the same call.'
+		'A rigged character: object = the character, part = its foot bone (rig list {object} names the bones), the same call.',
+	bug_that_crawls:
+		'BUG THAT CRAWLS (65 walk on legs): 1. Body = an empty group (create_objects); Hull = a group inside it holding the shell meshes. Each leg = pivot groups hanging from the Hull, built from the hip down: Coxa (at the hip) > Femur (at the knee) > Tibia (at the ankle) > Foot (at the toe, touching the ground), a thin box inside each for the segment; name every Foot uniquely ("Foot L1", "Foot R1" …), legs in pairs left (-x) and right (+x), the head toward +z. ' +
+		'2. rig set [{object: "Body", kind: "walk"}]: it finds the legs in the rest pose (2, 4, 6 or 8; bones of a rigged model too), adds a two_bone_ik per foot (knees bend up and out) and the walk; the answer lists the legs and the stride. stride / step_height (metres), step_time (seconds: short = a skitter, long = a stalk), follow (0-1, how much the hull tilts on its feet), mode ("distance", or "clock" = the same feet on every computer, for a game where a foot\'s contact matters). ' +
+		'3. Move the Body: a path (create_flow_nodes followpath, "make this spider walk along the path"), wander, possess, physics. The walk follows whatever moves it and lays the feet on the ground, slopes, steps and moving platforms; the body\'s speed and its height are its mover\'s (a body under a surface stays under it). A Walk on Legs flow node switches it on / off and sets its pace and stepping while it runs. ' +
+		'Again after changing the legs: rig set [{object: "Body", kind: "walk"}] finds them again; change only the feel with {id, stride, …}.'
 });
 
 const RANGE = { type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2, description: 'limit: [min, max] degrees' };
@@ -44,7 +49,7 @@ export const RIG_AI_TOOLS = [
 			name: 'rig',
 			description:
 				'Rig motion: constraints that hold parts in relation to each other every frame, on every peer (Inspector ▸ Constraints, saved with the scene). They pose a whole object, a child part of a built object, or a bone of a rigged model: object = the object (uuid or exact name), part = a bone or named part inside it (rig list {object} names them). ' +
-				'Kinds: look_at (an axis aims at the target: a piston at its rod end, a head at a ball), copy (copy the target\'s world position / rotation / scale per channel), parent (follow the target keeping today\'s offset: a part that stays with something that is not its parent), limit (clamp local rotation per axis: a joint that turns only between two angles; x / y / z: [min, max] degrees), two_bone_ik (the part is the TIP: its parent and grandparent bend so it reaches the target; pole = where the middle joint points), ik_chain (the tip and `joints` parents above it reach the target: a tail, a crane). ' +
+				'Kinds: walk (the object walks on its legs: found in its rest pose, each foot gets a two_bone_ik, the feet step on the ground as whatever moves the object carries it; no target; recipe bug_that_crawls), look_at (an axis aims at the target: a piston at its rod end, a head at a ball), copy (copy the target\'s world position / rotation / scale per channel), parent (follow the target keeping today\'s offset: a part that stays with something that is not its parent), limit (clamp local rotation per axis: a joint that turns only between two angles; x / y / z: [min, max] degrees), two_bone_ik (the part is the TIP: its parent and grandparent bend so it reaches the target; pole = where the middle joint points), ik_chain (the tip and `joints` parents above it reach the target: a tail, a crane). ' +
 				'target / pole = an object (uuid or exact name), target_part / pole_part = a bone or part inside it. look_at aim / up = the part\'s axes (+x … -z). copy position / rotation / scale = which channels. weight 0-1 = how much it applies, mute = off but kept; also iterations (ik_chain solver passes, default 12) and name (a label shown in the Inspector). ' +
 				'A stack runs top to bottom (a limit after an IK clamps what the IK did); at most 16 per object. ' +
 				'Constraints turn a node about its OWN origin, not a set_pivot point: make each joint a pivot group (create_pivot) at the joint, as the recipes do; a part inside an object stretched unevenly (scale [1, 0.2, 1]) turns skewed, so keep joints in groups that are not stretched. ' +
@@ -53,7 +58,9 @@ export const RIG_AI_TOOLS = [
 				'Worked builds: ' +
 				RIG_RECIPES.hydraulic_arm +
 				' ' +
-				RIG_RECIPES.leg_reaches_point,
+				RIG_RECIPES.leg_reaches_point +
+				' ' +
+				RIG_RECIPES.bug_that_crawls,
 			parameters: {
 				type: 'object',
 				properties: {
@@ -86,6 +93,12 @@ export const RIG_AI_TOOLS = [
 								pole_part: { type: 'string' },
 								tip_rotation: { type: 'boolean' },
 								joints: { type: 'integer', minimum: 2, maximum: 16, description: 'ik_chain: parents that bend' },
+								stride: { type: 'number' },
+								step_height: { type: 'number' },
+								step_time: { type: 'number', description: 'walk: seconds a step takes' },
+								follow: { type: 'number', minimum: 0, maximum: 1 },
+								mode: { type: 'string', enum: ['distance', 'clock'], description: 'walk: clock = same feet for everyone' },
+								ik: { type: 'string', enum: ['auto', 'two_bone', 'chain'] },
 								weight: { type: 'number', minimum: 0, maximum: 1 },
 								mute: { type: 'boolean' }
 							}

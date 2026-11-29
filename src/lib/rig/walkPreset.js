@@ -173,14 +173,14 @@ export function findLegs(body, opts = {}) {
 const objectOf = (uuid) => /** @type {any} */ (get(objectsGroup))?.getObjectByProperty?.('uuid', uuid) ?? null;
 
 /**
- * Write the walk on a body: the walk entry FIRST in its stack, an IK entry per leg (a leg that already has one keeps
- * it), all in one edit. Reruns keep the walk's id and its feel unless `reset`.
- * @param {string} uuid @param {{ik?: 'auto' | 'ik2' | 'ikchain', reset?: boolean, feel?: Record<string, any>}} [opts]
- * @returns {{ok: true, walk: any, legs: FoundLeg[], hull: string, added: number} | {error: string}}
+ * PLAN the walk on a body without writing it: the walk entry FIRST in its stack, an IK entry per leg (a leg that already
+ * has one keeps it), the rest of `list` kept. Reruns keep the walk's id and its feel unless `reset`. `feel` = stride,
+ * stepHeight, stepTime, follow, mode to set.
+ * @param {THREE.Object3D} body @param {any[]} list the body's current stack (normalized)
+ * @param {{ik?: 'auto' | 'ik2' | 'ikchain', reset?: boolean, feel?: Record<string, any>}} [opts]
+ * @returns {{next: any[], walkId: string, legs: FoundLeg[], hull: string, added: number} | {error: string}}
  */
-export function makeItWalk(uuid, opts = {}) {
-	const body = objectOf(uuid);
-	if (!body) return { error: 'no such object' };
+export function planWalk(body, list, opts = {}) {
 	// the rest pose: every constrained node (a walking leg, the lifted hull) parked on its authored pose
 	const restore = runParkHooks();
 	let found;
@@ -188,18 +188,16 @@ export function makeItWalk(uuid, opts = {}) {
 	const existingIk = new Map();
 	try {
 		found = findLegs(body, opts);
-		if (!('error' in found)) {
+		if (!('error' in found))
 			for (const l of found.legs) {
 				const foot = nodeNamed(body, l.foot);
 				const hit = foot ? ikEntryFor(body, foot) : null;
 				if (hit) existingIk.set(l.foot, hit);
 			}
-		}
 	} finally {
 		restore?.();
 	}
 	if ('error' in found) return found;
-	const list = normalizeConstraints(body.userData?.constraints);
 	const taken = new Set(list.map((c) => c.id));
 	const old = list.find((c) => c.kind === 'walk');
 	/** @type {any} */
@@ -226,7 +224,20 @@ export function makeItWalk(uuid, opts = {}) {
 	const rest = list.filter((c) => c.kind !== 'walk' && !((c.kind === 'ik2' || c.kind === 'ikchain') && replaced.has(c.bone)));
 	const next = [walk, ...rest, ...legsIk];
 	if (next.length > MAX_CONSTRAINTS) return { error: 'this body would need ' + next.length + ' constraints (the walk and one per leg): an object takes at most ' + MAX_CONSTRAINTS + '. Remove some first' };
-	const stored = setConstraintsFor(uuid, next);
+	return { next, walkId: walk.id, legs: found.legs, hull: found.hull, added: legsIk.length };
+}
+
+/**
+ * "Make it walk" on a body: plan it and write it (one edit, one undo step).
+ * @param {string} uuid @param {{ik?: 'auto' | 'ik2' | 'ikchain', reset?: boolean, feel?: Record<string, any>}} [opts]
+ * @returns {{ok: true, walk: any, legs: FoundLeg[], hull: string, added: number} | {error: string}}
+ */
+export function makeItWalk(uuid, opts = {}) {
+	const body = objectOf(uuid);
+	if (!body) return { error: 'no such object' };
+	const plan = planWalk(body, normalizeConstraints(body.userData?.constraints), opts);
+	if ('error' in plan) return plan;
+	const stored = setConstraintsFor(uuid, plan.next);
 	if (!stored) return { error: 'no such object' };
-	return { ok: true, walk: stored.find((c) => c.id === walk.id), legs: found.legs, hull: found.hull, added: legsIk.length };
+	return { ok: true, walk: stored.find((c) => c.id === plan.walkId), legs: plan.legs, hull: plan.hull, added: plan.added };
 }

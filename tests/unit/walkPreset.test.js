@@ -119,3 +119,61 @@ describe('makeItWalk', () => {
 		expect(bug.userData.constraints.length).toBe(1);
 	});
 });
+
+// ---------------------------------------------------------------------------------------------
+// the `rig` tool's walk kind
+import { runRig } from '../../src/lib/ai/rigToolsRun.js';
+import { RIG_AI_TOOLS, RIG_RECIPES, RIG_KINDS } from '../../src/lib/ai/rigTools.js';
+import { summarizeToolCall } from '../../src/lib/agentLogSummary.js';
+
+describe('rig {kind: walk}', () => {
+	/** @type {THREE.Group} */
+	let group;
+	beforeEach(() => {
+		resetConstraintRuntimeForTest();
+		group = new THREE.Group();
+		objectsGroup.set(group);
+	});
+	it('the kind, its fields and the recipe are in the tool', () => {
+		expect(RIG_KINDS).toContain('walk');
+		const props = /** @type {any} */ (RIG_AI_TOOLS[0].function.parameters.properties.constraints.items.properties);
+		for (const k of ['stride', 'step_height', 'step_time', 'follow', 'mode', 'ik']) expect(props[k]).toBeTruthy();
+		expect(RIG_RECIPES.bug_that_crawls).toMatch(/kind: "walk"/);
+		expect(RIG_AI_TOOLS[0].function.description).toContain('BUG THAT CRAWLS');
+	});
+	it('set finds the legs, takes the feel, lists, changes by id; a part or a target is refused', async () => {
+		const bug = buildBug(THREE, { legs: 8, noWalk: true });
+		bug.userData.constraints = [];
+		bug.getObjectByName('Bug Hull').userData.constraints = [];
+		group.add(bug);
+		const res = /** @type {any} */ (await runRig({ action: 'set', constraints: [{ object: 'Bug', kind: 'walk', step_time: 0.3, mode: 'clock' }] }));
+		expect(res.ok).toBe(true);
+		expect(res.walk[0]).toMatch(/walks on 8 legs/);
+		expect(res.set[0].kind).toBe('walk');
+		expect(res.set[0].legs.length).toBe(8);
+		expect(res.set[0].mode).toBe('clock');
+		expect(res.set[0].step_time).toBe(0.3);
+		expect(bug.userData.constraints.length).toBe(9);
+		expect(summarizeToolCall('rig', { action: 'set' }, res)).toMatch(/rigged Bug \(walk\)/);
+		const id = res.set[0].id;
+		const ch = /** @type {any} */ (await runRig({ action: 'set', constraints: [{ object: 'Bug', id, stride: 0.2 }] }));
+		expect(ch.ok).toBe(true);
+		expect(ch.set[0].stride).toBe(0.2);
+		expect(ch.set[0].mode).toBe('clock');
+		expect(bug.userData.constraints.length).toBe(9);
+		const listed = /** @type {any} */ (await runRig({ action: 'list', object: 'Bug' }));
+		expect(listed.constraints.find((/** @type {any} */ c) => c.kind === 'walk').legs.length).toBe(8);
+		const part = /** @type {any} */ (await runRig({ action: 'set', constraints: [{ object: 'Bug', part: 'Bug Hull', kind: 'walk' }] }));
+		expect(part.error).toMatch(/body itself/);
+		const tgt = /** @type {any} */ (await runRig({ action: 'set', constraints: [{ object: 'Bug', kind: 'walk', target: 'Bug' }] }));
+		expect(tgt.error).toMatch(/no target/);
+	});
+	it('a box: nothing changes, the answer says why', async () => {
+		const box = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial());
+		box.name = 'Crate';
+		group.add(box);
+		const res = /** @type {any} */ (await runRig({ action: 'set', constraints: [{ object: 'Crate', kind: 'walk' }] }));
+		expect(res.error).toMatch(/nothing was changed: no legs found/);
+		expect(box.userData.constraints).toBeUndefined();
+	});
+});

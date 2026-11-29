@@ -1993,6 +1993,7 @@ async function uvTargetFor(args, ue) {
 	const object = objectOf(uuid);
 	if (!object) return { error: 'no object with this uuid' };
 	const mesh = ue.meshWithUvs(object);
+	if (!mesh) return { error: 'that object is not a mesh: it has no faces to map' };
 	const viewable = ue.uvViewable(mesh);
 	if (!viewable.ok) return { error: viewable.reason };
 	const { materialsOf } = await import('$lib/materialsHandler');

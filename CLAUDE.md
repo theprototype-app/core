@@ -3094,6 +3094,27 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   update from objects gives the person the toast Undo (a library edit, never history), `instances: update | reset` is
   the one scene edit. Suites: vitest `files107b`; e2e `connector-files-107b` (two tabs, drawing paused; THE PROOF ROW:
   a restore with B connected is the proposal on both and applies when B accepts).
+- **108 V1 (108-uv) — UV EDITING BY TOOL.** Two set_look actions and a screenshot view; no new message, no new history
+  kind, no save-format change, no new build file. `uv_islands` (read, `set_look {action: "uv_islands"}`) = one object's
+  islands on a slot IN COUNTS AND BOUNDS, never the coordinates (pure `ai/uvToolsCore.js`, keyed in UV space at the UV
+  editor's own 1e-5 weld, numbered by first triangle — stable across a commit because applyMeshGeo keeps the triangle
+  order): per island triangles, bounds, centre, area, `mirrored`, `outside0to1`, `overlapsItself`; at most 20 a page
+  (`more` / `nextFrom`); OVERLAP on a 256 x 256 raster over the UVs' view (a cell centre ON an edge counts for neither
+  side, or two islands that only touch read as overlapping), not measured past 60k triangles; `cannotEdit` = uvEditable's
+  reason. `transform_uv` (`set_look {action: "uv_transform"}`) = move / degrees / scale / flip / pivot for `faces` (set_uv's
+  grammar), `islands` by number, or the whole slot, IN UV-VIEW NUMBERS (the description says the image on the faces goes
+  the other way). It edits the TRIANGLE SOUP like set_uv {faces} (an indexed face's corners are shared with neighbours
+  the pick does not include) and commits through `uvEditor.uvCommit` (one meshgeo message a 1.84 peer applies, one undo
+  entry); `uvEditable` refuses a mesh too large to sync BEFORE anything is read or written. `screenshot {view: "uv",
+  uuid, uv: {slot, show: texture | grid}}` = `lookTools.uvPicture`: the slot's image (paint canvas first, then the map's
+  image; a cross-origin image falls back to the labelled grid A-H / 1-8 and says so) with each island filled in its own
+  colour and its number, on a canvas OF ITS OWN — never the renderer, the tab or a panel; the answer is `uv` facts, no
+  camera. CHUNK TRAP: `uvPicture` is HANDED to `takeScreenshot` by tpAgent (which holds lookTools through tools.js) —
+  a dynamic import in screenshot.js split lookTools out of the 505 KB tool chunk (901 files), because chat attachments
+  load screenshot.js without the tools. The agent package never falls back to the live canvas for view uv. Suites:
+  vitest `uv108`; e2e `connector-uv-108` (A connector, B, OLD_APP_URL = a BUILT v1.84.0 peer; THE PROOF ROWS: a turned
+  island has the same coordinates on B and on 1.84 and after A's reload; a 180k-triangle mesh is refused and unchanged;
+  the picture is square at the asked size with none of a magenta sheet laid over the tab).
 - **107b-int-1 (1.87.0) — THE WAVE'S UNION RULES.** (1) `tests/e2e/helpers.cjs` `launch()` appends
   `E2E_CHROMIUM_EXTRA_ARGS` (space-separated): a HOST's own Chromium switches, set in that machine's lane env (the Mac's
   `--disable-features=WebRtcHideLocalIpsWithMdns`: two headless pages there meet only over host candidates); never in app

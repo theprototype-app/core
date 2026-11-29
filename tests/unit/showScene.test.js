@@ -66,7 +66,7 @@ describe('show + scene: schemas', () => {
 	});
 	it('show: panels | panel | layout | camera | code | reveal | select | flow | back, and no text to write (rule 8)', () => {
 		const s = tool('show');
-		expect(s.parameters.properties.action.enum).toEqual(['panels', 'panel', 'layout', 'arrange', 'camera', 'code', 'reveal', 'select', 'flow', 'back']); // 107b L1: arrange
+		expect(s.parameters.properties.action.enum).toEqual(['panels', 'panel', 'layout', 'arrange', 'camera', 'code', 'reveal', 'select', 'flow', 'back', 'view']); // 107b L1: arrange; 107b-small: view
 		expect(s.description).toMatch(/WITHOUT moving the camera/);
 		expect(s.description).toMatch(/without focusing their editor/);
 		expect(s.parameters.properties.text).toBeUndefined();

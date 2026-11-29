@@ -12,7 +12,7 @@
 // would place, so it undoes as the flow edit it is. Heavy modules load on first use.
 import { get } from 'svelte/store';
 import * as THREE from 'three';
-import { objectsGroup } from '../../stores/sceneStore.js';
+import { objectsGroup, globalCamera, orbitControls } from '../../stores/sceneStore.js';
 import { ENVIRONMENT_PRESETS, environment, presetPayload, drawnSceneShadowLevel } from '$lib/environment';
 import { BUNDLED_HDRIS } from '$lib/hdri/catalog.js';
 import { hdriOf } from '$lib/hdri/hdriCore.js';
@@ -231,6 +231,15 @@ async function setPlayCameraTool(args) {
 	const notes = [];
 	if (a.openingView !== undefined) {
 		const phys = get(scenePhysicsState_);
+		// 107b-small (S1): "here" = the person's view right now (Configure Scene's start view from this camera)
+		if (a.openingView === 'here') {
+			/** @type {any} */
+			const cam = get(globalCamera);
+			/** @type {any} */
+			const oc = get(orbitControls);
+			if (!cam || !oc?.target) return { error: 'openingView "here": the 3D view is not ready yet' };
+			a.openingView = { position: cam.position.toArray(), target: oc.target.toArray() };
+		}
 		const plan = planOpeningView(a.openingView, { spawn: phys.play?.spawn ?? null, bounds: a.openingView === 'frame' ? sceneBounds() : null });
 		if ('error' in plan) return { error: plan.error };
 		const h = await import('./sceneSetupHistory.js');
@@ -419,7 +428,7 @@ export const SCENE_SETUP_AI_TOOLS = [
 		function: {
 			name: 'set_play_camera',
 			description:
-				'How Play looks and where the editor opens. mode: first = through the player\'s eyes; third = behind the player (distance, height above the head, collide: walls pull the camera in); side = a side-scroller (the player walks a locked plane left / right, the view leads by lookAhead); top = top-down (angle in degrees, distance); the wheel zooms third / side / top between minZoom and maxZoom. Every mode walks (fly: true to fly, first / third only) with speed, jumpHeight, eyeHeight, gravity — one Character Controller node in the scene graph, changed in place on a second call; your own avatar is drawn in third / side / top. none = the default Play camera. orbit / fixed are not Play cameras (the answer says what to use instead). openingView (H6): where the editor camera starts when the scene opens — {position, target}, "spawn" (behind the player), "frame" (the whole scene) or null; saved with the scene, nobody\'s view moves now.',
+				'How Play looks and where the editor opens. mode: first = through the player\'s eyes; third = behind the player (distance, height above the head, collide: walls pull the camera in); side = a side-scroller (the player walks a locked plane left / right, the view leads by lookAhead); top = top-down (angle in degrees, distance); the wheel zooms third / side / top between minZoom and maxZoom. Every mode walks (fly: true to fly, first / third only) with speed, jumpHeight, eyeHeight, gravity — one Character Controller node in the scene graph, changed in place on a second call; your own avatar is drawn in third / side / top. none = the default Play camera. orbit / fixed are not Play cameras (the answer says what to use instead). openingView (H6): where the editor camera starts when the scene opens — {position, target}, "here" (the person\'s view now), "spawn" (behind the player), "frame" (the whole scene) or null; saved with the scene, nobody\'s view moves now.',
 			parameters: {
 				type: 'object',
 				properties: {
@@ -439,7 +448,7 @@ export const SCENE_SETUP_AI_TOOLS = [
 					collide: { type: 'boolean' },
 					openingView: {
 						type: ['object', 'string', 'null'],
-						description: '{position: [x,y,z], target: [x,y,z]}, "spawn", "frame" or null',
+						description: '{position: [x,y,z], target: [x,y,z]}, "here", "spawn", "frame" or null',
 						properties: { position: TRIPLE, target: TRIPLE }
 					}
 				}

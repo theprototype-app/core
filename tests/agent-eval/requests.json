@@ -98,6 +98,11 @@
 		{ "id": "l1-scene-section", "say": "Open the scene settings right at the Physics part.", "pass": [{ "tool": "show", "action": "panel", "with": "section" }], "partial": [{ "tool": "show", "action": "panel" }] },
 		{ "id": "l1-maximize-float", "say": "Make the floating Statistics window fill my screen.", "pass": [{ "tool": "show", "action": "panel", "state": "maximize" }], "partial": [{ "tool": "show", "action": "panel" }] },
 		{ "id": "l1-popout", "say": "Pop the Code editor out into its own browser window.", "pass": [{ "tool": "show", "action": "panel", "state": "popout" }], "partial": [{ "tool": "show", "action": "panel" }] },
+		{ "id": "s1-note", "say": "Leave a note on the door saying it still needs a handle.", "pass": [{ "tool": "update_objects", "with": "note" }], "partial": [{ "tool": "create_shape", "action": "text" }, { "tool": "create_objects" }] },
+		{ "id": "s1-closer", "say": "Bring my view a bit closer and turn a little to the left.", "pass": [{ "tool": "show", "action": "camera", "with": "move" }], "partial": [{ "tool": "show", "action": "camera" }] },
+		{ "id": "s1-line-up", "say": "Line up the crate, the ball and the table along their left edges.", "pass": [{ "tool": "edit_shape", "action": "align" }], "partial": [{ "tool": "update_objects" }] },
+		{ "id": "s1-merge-lamp", "say": "Turn the lamp into one single mesh so I can model it.", "pass": [{ "tool": "edit_shape", "action": "convert" }], "partial": [{ "tool": "edit_shape", "action": "mesh" }, { "tool": "group_objects" }] },
+		{ "id": "s1-snap-grid", "say": "Turn on snapping with quarter-metre steps and hide the grid for me.", "pass": [{ "tool": "show", "action": "view", "with": ["snap", "grid"] }], "partial": [{ "tool": "show", "action": "view" }] },
 		{ "id": "lean-retry", "refused": { "tool": "edit_shape", "args": { "action": "simplify", "simplify": { "uuid": "ball-1", "percent": "a third" } } }, "setup": "you called {{call}} and the app answered: {{refusal}}", "say": "Try that again: simplify the ball so it keeps a third of its triangles.", "pass": [{ "tool": "edit_shape", "action": "simplify" }] }
 	]
 }

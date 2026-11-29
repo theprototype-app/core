@@ -283,7 +283,7 @@ export const ASSIST_AI_TOOLS = [
 				'Before a big change, save a checkpoint ({checkpoint: "before the roof"}); {restore: "before the roof"} goes back to it (up to ' +
 				CHECKPOINT_MAX +
 				' names). preview: true says what it would take back, changing nothing. ' +
-				'history: true lists this tab\'s undo steps in words (what, who, when, id). press "undo" / "redo" presses the PERSON\'s own Undo / Redo (count, or to: a step id = undo back to here; in order only, refused over someone else\'s newer change); the first time the person is asked (needsConfirm, then call again with confirmId).',
+				'history: true lists this tab\'s undo steps in words (what, who, when, id). press "undo" / "redo" presses the PERSON\'s own Undo / Redo, for "undo what I did" (count, or to: a step id = undo back to here; in order only, refused over someone else\'s newer change); the first time the person is asked (needsConfirm, then call again with confirmId).',
 			parameters: {
 				type: 'object',
 				properties: {

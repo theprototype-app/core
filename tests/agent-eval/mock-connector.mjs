@@ -83,7 +83,25 @@ function answer(tool, args) {
 			if (args?.action && args.action !== 'code') return { ok: true, action: args.action, changed: true, visible: true, front: true };
 			return { opened: 'door.js', line: Number(args?.line) || 1 };
 		case 'undo_last':
+			// 107b H1: the list in words, a preview, the person's own Undo (asked once on their screen)
+			if (args?.history === true)
+				return {
+					undo: [
+						{ id: 'h7', what: 'moved Crate', by: 'you', ago: 'just now' },
+						{ id: 'h6', what: 'renamed Box to Table', by: 'you', ago: '1 min ago' },
+						{ id: 'h5', what: 'moved Lamp', by: 'you', ago: '3 min ago' },
+						{ id: 'h4', what: 'changed the floor colour', by: 'Claude (connector)', ago: '4 min ago' }
+					],
+					redo: [],
+					undoCount: 4,
+					redoCount: 0
+				};
+			if (args?.preview === true) return { preview: true, wouldUndo: [{ tool: 'set_look', text: 'changed the floor colour' }], count: 1, note: 'Nothing changed yet.' };
+			if (args?.press && !args?.confirmId) return { needsConfirm: true, confirmId: 'p-1', summary: 'press your Undo', note: 'The person was asked on their own screen. Call again with confirmId.' };
+			if (args?.press) return { undone: [{ id: 'h6', what: 'moved Crate', by: 'you' }], count: 1 };
 			return { undone: [{ text: 'changed the floor colour' }] };
+		case 'wait_for_edit':
+			return { changed: true, at: 1_700_000_000_000, by: 'Ana', what: 'moved', changes: [{ by: 'Ana', what: 'moved', object: 'Crate', at: 1_700_000_000_000 }, { by: 'you', what: 'renamed Box to Table', at: 1_699_999_990_000 }] };
 		case 'probe': {
 			// 104 B1: the room's floor is a flat 0 everywhere; a ray meets the floor too
 			const at = Array.isArray(args?.at) ? args.at : [0, 0];
@@ -112,7 +130,8 @@ server.setRequestHandler(CallToolRequestSchema, async (/** @type {any} */ r) => 
 	}
 	// 107 T0: a family's batch ({shapes: [{action: 'tube', …}]}) has no action of its own; its entries' actions are logged
 	const list = typeof args.action !== 'string' ? Object.values(args).find((v) => Array.isArray(v) && v.some((x) => typeof x?.action === 'string')) : undefined;
-	const row = { t: Date.now(), tool: name, action: typeof args.action === 'string' ? args.action : undefined, ...(list ? { batch: [...new Set(list.map((/** @type {any} */ x) => x?.action).filter((/** @type {any} */ a) => typeof a === 'string'))] } : {}), fine: call.tool, error: call.error };
+	// 107b H1: the argument names (a request can ask for undo_last {press} rather than plain undo_last)
+	const row = { t: Date.now(), tool: name, action: typeof args.action === 'string' ? args.action : undefined, keys: Object.keys(args), ...(list ? { batch: [...new Set(list.map((/** @type {any} */ x) => x?.action).filter((/** @type {any} */ a) => typeof a === 'string'))] } : {}), fine: call.tool, error: call.error };
 	fs.appendFileSync(logFile, JSON.stringify(row) + '\n');
 	if (call.error) {
 		const refused = { content: [{ type: 'text', text: call.error }], isError: true };

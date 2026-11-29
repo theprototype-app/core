@@ -83,7 +83,8 @@ function answer(tool, args) {
 			return { types: [{ type: 'spin', inputs: ['object'], params: { speed: 'number (turns per second)', axis: 'x|y|z' } }, { type: 'objectselector', outputs: ['object'], params: { uuid: 'string' } }] };
 		case 'list_materials':
 		case 'get_material':
-			return { materials: scene.list_scene.objects.map((/** @type {any} */ o) => ({ uuid: o.uuid, name: o.name, type: 'MeshStandardMaterial', color: o.color, roughness: 0.8, metalness: 0, ...(TEXTURED.has(o.name) ? { maps: ['albedo'], slots: [{ id: 0, name: 'top', maps: { albedo: { hash: 'wood-1', tiling: [1, 1], offset: [0, 0], rotation: 0 } } }] } : { maps: [] }) })) };
+			// 107b-faces: the table is a slot list (its body plain, its top wood) with the faces each slot draws, as 1.88 answers
+			return { materials: scene.list_scene.objects.map((/** @type {any} */ o) => ({ uuid: o.uuid, name: o.name, type: 'MeshStandardMaterial', color: o.color, roughness: 0.8, metalness: 0, ...(o.name === 'Table' ? { maps: ['albedo'], slots: [{ slot: 0, id: 'tbody', name: 'body', color: o.color, faces: [0, 1, 3, 4, 5] }, { slot: 1, id: 'ttop', name: 'top', maps: { albedo: { hash: 'wood-1', tiling: [1, 1], offset: [0, 0], rotation: 0 } }, tileMetres: [1.2, 0.8], faces: [2] }] } : TEXTURED.has(o.name) ? { maps: ['albedo'], slots: [{ slot: 0, name: 'top', maps: { albedo: { hash: 'wood-1', tiling: [1, 1], offset: [0, 0], rotation: 0 } }, tileMetres: [6, 6] }] } : { maps: [] }) })) };
 		case 'describe_shader_nodes':
 			return { groups: { Input: ['time', 'uv', 'color'], Math: ['sin', 'multiply', 'add'], Output: ['surface (albedo, emissive, roughness, metalness, opacity)'] } };
 		case 'get_post':
@@ -182,7 +183,7 @@ server.setRequestHandler(CallToolRequestSchema, async (/** @type {any} */ r) => 
 	// 107 T0: a family's batch ({shapes: [{action: 'tube', …}]}) has no action of its own; its entries' actions are logged
 	const list = typeof args.action !== 'string' ? Object.values(args).find((v) => Array.isArray(v) && v.some((x) => typeof x?.action === 'string')) : undefined;
 	// 107b H1: the argument names (a request can ask for undo_last {press} rather than plain undo_last)
-	const row = { t: Date.now(), tool: name, action: typeof args.action === 'string' ? args.action : undefined, keys: Object.keys(args), ...(list ? { batch: [...new Set(list.map((/** @type {any} */ x) => x?.action).filter((/** @type {any} */ a) => typeof a === 'string'))] } : {}), fine: call.tool, error: call.error, ...(call.tool === 'update_objects' && setPaths(call.args).length ? { sets: setPaths(call.args) } : {}), ...(call.tool === 'list_scene' && typeof call.args?.describe === 'string' ? { describe: call.args.describe } : {}) };
+	const row = { t: Date.now(), tool: name, action: typeof args.action === 'string' ? args.action : undefined, keys: Object.keys(args), ...(list ? { batch: [...new Set(list.map((/** @type {any} */ x) => x?.action).filter((/** @type {any} */ a) => typeof a === 'string'))] } : {}), fine: call.tool, error: call.error, ...(call.args && typeof call.args === 'object' && !Array.isArray(call.args) ? { inner: Object.keys(call.args) } : {}), ...(call.tool === 'update_objects' && setPaths(call.args).length ? { sets: setPaths(call.args) } : {}), ...(call.tool === 'list_scene' && typeof call.args?.describe === 'string' ? { describe: call.args.describe } : {}) };
 	fs.appendFileSync(logFile, JSON.stringify(row) + '\n');
 	if (call.error) {
 		const refused = { content: [{ type: 'text', text: call.error }], isError: true };

@@ -81,7 +81,8 @@ function run(r) {
 const matches = (want, c, before) =>
 	c.tool === want.tool &&
 	(!want.action || c.action === want.action || (c.batch ?? []).includes(want.action)) &&
-	(!want.with || (c.keys ?? []).includes(want.with)) &&
+	// 107b-faces: `with` may be a list, and a family call's own fields (set_look {material: {from}}) count too
+	(!want.with || [].concat(want.with).every((/** @type {string} */ k) => (c.keys ?? []).includes(k) || (c.inner ?? []).includes(k))) &&
 	!c.error &&
 	(!want.after || before.some((b) => b.tool === want.after)) &&
 	(!want.set || (c.sets ?? []).some((/** @type {string} */ p) => new RegExp(want.set).test(p))) &&

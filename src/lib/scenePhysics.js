@@ -326,6 +326,7 @@ const NESTED = ['ground', 'bounds', 'material', 'damping', 'play', 'knock'];
  * @param {any} partial
  */
 export function setScenePhysics(partial) {
+	localWrite?.();
 	const current = get(scenePhysicsState_);
 	/** @type {any} */
 	const merged = { ...current, ...(partial ?? {}) };
@@ -340,6 +341,35 @@ export function setScenePhysics(partial) {
 		...merged,
 		changedAt: Math.max(sessionNow(), (current.changedAt ?? 0) + 1)
 	});
+	scenePhysicsState_.set(state);
+	/** @type {any} */
+	const peer = get(peers);
+	if (peer) peer.send({ type: 'scenephysics', ...state });
+	return state;
+}
+
+/** 107b H1: told BEFORE every local write (hand edits get an undo step: ai/sceneSetupHistory.js registers it, so nothing
+ * here reaches history) @type {(() => void) | null} */
+let localWrite = null;
+/** @param {(() => void) | null} fn */
+export function watchScenePhysicsWrites(fn) {
+	localWrite = fn;
+}
+
+/**
+ * 107b H1: set whole top-level keys (no nested merge) — an undo of a hand edit puts back exactly the blocks it changed
+ * and leaves every other key as it is now. Replicates like setScenePhysics. @param {Record<string, any>} keys
+ */
+export function setScenePhysicsKeys(keys) {
+	const current = get(scenePhysicsState_);
+	/** @type {any} */
+	const merged = { ...current };
+	for (const [k, v] of Object.entries(keys ?? {})) {
+		if (k === 'changedAt') continue;
+		if (v === undefined) delete merged[k];
+		else merged[k] = v;
+	}
+	const state = normalizeScenePhysics({ ...merged, changedAt: Math.max(sessionNow(), (current.changedAt ?? 0) + 1) });
 	scenePhysicsState_.set(state);
 	/** @type {any} */
 	const peer = get(peers);

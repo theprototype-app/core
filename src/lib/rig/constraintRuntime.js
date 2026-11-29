@@ -29,7 +29,7 @@ import {
 	nodesWritten,
 	poseOf
 } from './constraintCore.js';
-import { tickGait, markGaitDirty, resetGaitForTest } from './gaitRuntime.js'; // 108 K2 gait spike (rides this chunk)
+import { tickGait, markGaitDirty, resetGaitForTest, gaitStats } from './gaitRuntime.js'; // 108 K2 gait spike (rides this chunk)
 export { gaitDebug, gaitStats, resetGaitStats } from './gaitRuntime.js';
 
 /** @typedef {import('./constraintCore.js').Constraint} Constraint */
@@ -182,7 +182,17 @@ export function tickConstraints(opts = {}) {
 		parkedCount = 0;
 	}
 	// 108 K2: the gait lays its foot points (per-tab overrides) and hull poses before the solve
+	const passStart = performance.now();
 	tickGait(group, now, setConstraintOverride, { physicsRunning: opts.physicsRunning });
+	try {
+		return solvePass(group, now, opts);
+	} finally {
+		gaitStats.passMs += performance.now() - passStart;
+	}
+}
+
+/** @param {any} group @param {number} now @param {{physicsRunning?: boolean}} opts */
+function solvePass(group, now, opts) {
 	let ran = 0;
 	const resolve = (/** @type {any} */ ref) => resolveIn(group, ref);
 	for (const uuid of order) {

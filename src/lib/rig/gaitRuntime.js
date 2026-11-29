@@ -57,7 +57,7 @@ const _m = new THREE.Matrix4();
 const _inv = new THREE.Matrix4();
 
 /** stats for the spike's cost rows */
-export const gaitStats = { bodies: 0, legs: 0, rays: 0, ms: 0, frames: 0 };
+export const gaitStats = { bodies: 0, legs: 0, rays: 0, ms: 0, frames: 0, passMs: 0 };
 
 export function markGaitDirty() {
 	dirty = true;
@@ -221,7 +221,7 @@ export function tickGait(group, now, setPoint, opts = {}) {
 		for (const leg of legs) {
 			leg.homeW.copy(leg.home).applyMatrix4(root.matrixWorld);
 			if (!leg.ready) {
-				const g = probe(_v.copy(leg.homeW).setY(leg.homeW.y + reach), reach * 2);
+				const g = probe(_v.copy(leg.homeW).setY(leg.homeW.y + b.fit.lift + reach), reach * 3);
 				plant(leg, _v.copy(leg.homeW).setY(g.y), g.on);
 				leg.homePrev.copy(leg.homeW);
 				leg.ready = true;
@@ -252,7 +252,8 @@ export function tickGait(group, now, setPoint, opts = {}) {
 			if (!s) continue;
 			s.t = Math.min(1, s.t + dt / gait.stepTime);
 			const land = landingPoint([leg.homeW.x, leg.homeW.y, leg.homeW.z], [leg.vel.x, leg.vel.y, leg.vel.z], gait);
-			const g = probe(_v.set(land[0], leg.homeW.y + reach, land[2]), reach * 2);
+			// from the body's own height down (the body rides the ground: a ramp may be far above the path)
+			const g = probe(_v.set(land[0], leg.homeW.y + b.fit.lift + reach, land[2]), reach * 3);
 			s.to.set(land[0], g.y, land[2]);
 			const e = easeStep(s.t);
 			leg.planted.lerpVectors(s.from, s.to, e);
@@ -310,6 +311,7 @@ export function gaitDebug() {
 export function resetGaitStats() {
 	gaitStats.rays = 0;
 	gaitStats.ms = 0;
+	gaitStats.passMs = 0;
 	gaitStats.frames = 0;
 }
 

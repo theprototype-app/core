@@ -798,6 +798,38 @@ async function noteOrLayerRow(u, opts) {
  * material on a light, a bad material value) is an ERROR in the result — never a silent `ok: true`.
  * @param {any} spec @returns {Promise<any>}
  */
+/**
+ * 108 C1: is this object a bone (or the armature holding bones) inside a rigged character? Then the answer for a move.
+ * @param {any} object @returns {Promise<any | null>}
+ */
+async function boneAnswer(object) {
+	const group = get(objectsGroup);
+	let top = object;
+	while (top?.parent && top.parent !== group) top = top.parent;
+	if (!top || top === object || top.parent !== group) return null;
+	let holdsBones = !!object.isBone;
+	if (!holdsBones) object.traverse((/** @type {any} */ o) => (holdsBones ||= !!o.isBone));
+	if (!holdsBones) return null;
+	const { hasAnimatedImport } = await import('$lib/animatedImports');
+	if (!hasAnimatedImport(top.uuid)) return null;
+	const { humanoidOf } = await import('$lib/humanoid/humanoidRig.js');
+	const h = humanoidOf(top.uuid);
+	const joint = h?.ok ? (Object.entries(h.map).find(([, n]) => n === object.name)?.[0] ?? null) : null;
+	const who = '"' + (top.name || 'the character') + '"';
+	const how = joint
+		? 'animate_parts {action: "pose", object: ' + who + ', joints: {' + joint + ': "up" | [x, y, z] degrees}}'
+		: h?.ok
+			? 'animate_parts {action: "pose", object: ' + who + ', joints: {...}} for its humanoid joints (action "joints" lists them), or animate_parts {object: ' + who + ', clip, tracks: [{part: "' + object.name + '", keys}]} for this bone'
+			: 'animate_parts {object: ' + who + ', clip, tracks: [{part: "' + object.name + '", keys}]}, or a rig constraint on part "' + object.name + '"';
+	return {
+		refused: true,
+		bone: object.name,
+		character: top.name,
+		...(joint ? { joint } : {}),
+		error: '"' + object.name + '" is a bone of the rigged character ' + who + ': a plain move would not stick (its clips pose its bones every frame) and no peer would see it (a bone\'s id is this tab\'s own). Nothing moved. Pose it: ' + how + '.'
+	};
+}
+
 async function updateOne(spec) {
 	// 107b-props (I1): the reserved targets of the path grammar take `set` only
 	if (spec?.uuid === 'scene' || (typeof spec?.uuid === 'string' && spec.uuid.startsWith('joint:'))) {
@@ -813,6 +845,12 @@ async function updateOne(spec) {
 	if (!object) return { uuid, error: 'no object with that uuid' };
 	const lock = lockSkip(uuid, object);
 	if (lock) return { uuid, skipped: lock };
+	// 108 C1: a plain move on a BONE of a rigged character used to be a silent no-op (its clips pose it every frame and
+	// its inner id is this tab's own parse, so no peer has it): it answers what it is and which action poses it
+	if (['position', 'rotation', 'scale', 'at', 'snap', 'face_user', 'parentUuid', 'lookAt'].some((k) => spec[k] !== undefined)) {
+		const bone = await boneAnswer(object);
+		if (bone) return { uuid, ...bone };
+	}
 	/** @type {string[]} */
 	const errors = [];
 	// 85b S5: where it was, in case the move would put it inside a headset wearer

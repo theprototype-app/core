@@ -45,8 +45,8 @@ const unit = (a, b) => {
 };
 
 h.run(async () => {
-	// two headless pages on one Mac only reach each other over host candidates: no mDNS hiding (harmless elsewhere)
-	const browser = await h.launch({ args: [...h.GPU_ARGS, '--disable-features=WebRtcHideLocalIpsWithMdns'] });
+	// on the Mac host, E2E_CHROMIUM_EXTRA_ARGS (its lane env) carries the mDNS switch two headless pages need there
+	const browser = await h.launch({ args: [...h.GPU_ARGS] });
 	const A = await h.setupPage(browser, 'A', { context: { viewport: { width: 1280, height: 800 } } });
 	const B = await h.setupPage(browser, 'B');
 	await A.page.evaluate(() => window.__tp.test.v1.aiAssistantHidden.set(''));

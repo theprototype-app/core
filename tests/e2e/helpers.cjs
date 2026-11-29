@@ -211,7 +211,20 @@ function launch(options = {}) {
 		'--disable-backgrounding-occluded-windows'
 	];
 	const { args = [], ...rest } = options;
-	return chromium.launch({ headless: true, args: [...noThrottle, ...args], ...rest });
+	return chromium.launch({ headless: true, args: launchArgs([...noThrottle, ...args], process.env.E2E_CHROMIUM_EXTRA_ARGS), ...rest });
+}
+
+/** 107b-int-1: E2E_CHROMIUM_EXTRA_ARGS = space-separated switches a HOST adds to every launch (the Mac's
+ * --disable-features=WebRtcHideLocalIpsWithMdns: two headless pages there only meet over host candidates). It is a
+ * host setting, set in that machine's lane env: never in app code, never in a suite. Chromium keeps only the LAST
+ * --disable-features, so every one (the suite's and the host's) is folded into one switch.
+ * @param {string[]} args @param {string=} extra @returns {string[]} */
+function launchArgs(args, extra) {
+	const all = [...args, ...String(extra ?? '').split(/\s+/).filter(Boolean)];
+	const KEY = '--disable-features=';
+	const off = [...new Set(all.filter((a) => a.startsWith(KEY)).flatMap((a) => a.slice(KEY.length).split(',')).filter(Boolean))];
+	const rest = all.filter((a) => !a.startsWith(KEY));
+	return off.length ? [...rest, KEY + off.join(',')] : rest;
 }
 
 /**

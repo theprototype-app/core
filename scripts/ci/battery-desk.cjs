@@ -104,7 +104,7 @@ const FAIL_LINE = /^\s*(?:✗|FAIL\b|not ok\b)/m;
  * suites green whatever they printed. @param {{rc: number|null, fail?: number}} a
  */
 function attemptOk(a) {
-	return a.rc === 0 && !(a.fail > 0);
+	return a.rc === 0 && !((a.fail ?? 0) > 0);
 }
 
 /**

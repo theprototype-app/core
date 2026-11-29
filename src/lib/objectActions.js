@@ -9,7 +9,7 @@ import { offerUndo } from './undoToast'; // 37 R25 (a leaf)
 import { cascadeJointDeletes, copyJointsWithin } from './joints';
 import { createGroup } from './geometries.svelte';
 import { withWireBatch } from './wireBatch'; // 37 R1: a set's edit = ONE replicated batch
-import { suspendAnimation, resumeAnimation, parkAnimatedAtBase } from './flowRuntime';
+import { suspendAnimation, resumeAnimation, parkAnimatedAtBase, setBaseVisible } from './flowRuntime';
 import {
 	objectsGroup,
 	TControls,
@@ -1143,6 +1143,7 @@ export function toggleObjectVisibility(uuid) {
 		after: { visible: !object.visible }
 	});
 	object.visible = !object.visible;
+	setBaseVisible(uuid, object.visible); // 107b-props: a flow-driven object keeps it
 	pokeScene();
 	/** @type {any} */
 	const peer = get(peers);

@@ -36,7 +36,7 @@ import { aiCreatePhysics } from './aiPhysicsDefault.js';
 import { setPhysicsFor } from '$lib/physics';
 import { isViewer } from '$lib/objectPermissions';
 import { graphOf, SCENE_GRAPH } from '../../stores/flowStore';
-import { sceneJoints } from '$lib/joints';
+import { sceneJoints, deleteJoint } from '$lib/joints';
 import { graphToText } from '$lib/graphText';
 import { findNodeSpec } from '$lib/nodeCatalog';
 // 2.0 N2: the graph as read-only code, behind the codeView flag (contract 1.10.0)
@@ -76,6 +76,8 @@ import { DIALOGUE_TOOL_NAMES, DIALOGUE_AI_TOOLS, DIALOGUE_PROMPT, dialogueTool }
 import { WORLD_TOOL_NAMES, WORLD_AI_TOOLS, WORLD_PROMPT, worldTool, resolvePatterns } from './worldTools.js';
 import { RUNTIME_TOOL_NAMES, RUNTIME_AI_TOOLS, RUNTIME_PROMPT, runtimeTool } from './runtimeTools.js';
 import { PROBE_TOOL_NAMES, PROBE_AI_TOOLS, PROBE_PROMPT, probeTool } from './probeTools.js'; // 104 B1
+import { RIG_TOOL_NAMES, RIG_AI_TOOLS, RIG_PROMPT, rigTool } from './rigTools.js'; // 107b K1
+import { TIMELINE_TOOL_NAMES, TIMELINE_AI_TOOLS, TIMELINE_PROMPT, timelineTool } from './timelineTools.js'; // 107b T1: sequences, clips, keys
 import { beginAiEdit, endAiEdit } from '../sceneEditBy.js'; // 78-int PL13: "changed by Claude (AI)"
 import { PERSON_TOOL_NAMES, PERSON_AI_TOOLS, runPersonTool } from './personTools.js'; // 104 C1-C3: files, show, scene
 
@@ -650,6 +652,14 @@ function createOne(spec, extraTypes = /** @type {string[]} */ ([])) {
 		created = objectOf(uuid);
 		if (!created) return { error: 'light creation failed' };
 		broadcast({ type: 'light', command, uuid });
+	} else if (spec.kind === 'camera') {
+		// 107b-scene (I1): a camera OBJECT through the Add menu's own replicated command (a 1.84 peer builds the same
+		// marker); its lens and framing are update_objects set camera.* afterwards
+		const command = '/create ' + (spec.orthographic === true ? 'CameraOrtho' : 'Camera');
+		createGeometry(command, uuid);
+		created = objectOf(uuid);
+		if (!created) return { error: 'camera creation failed' };
+		broadcast({ type: 'create', command, uuid });
 	} else if (spec.kind === 'group') {
 		const name = (spec.name || 'Group').replace(/\s+/g, '_');
 		const command = '/group ' + name;
@@ -755,6 +765,13 @@ function normalizePrimitive(raw) {
  * @param {any} spec @returns {Promise<any>}
  */
 async function updateOne(spec) {
+	// 107b-props (I1): the reserved targets of the path grammar take `set` only
+	if (spec?.uuid === 'scene' || (typeof spec?.uuid === 'string' && spec.uuid.startsWith('joint:'))) {
+		const other = Object.keys(spec).filter((k) => !['uuid', 'set', 'confirmId', 'wait'].includes(k));
+		if (spec.set === undefined) return { uuid: spec.uuid, error: spec.uuid + ' takes set: {"<path>": value} (list_scene {describe: "' + spec.uuid + '"} lists its paths)' };
+		const row = await (await import('./propPaths/index.js')).setReservedTarget(spec);
+		return other.length ? { ...row, ok: false, errors: [...(row.errors ?? []), other.join(', ') + ': ' + spec.uuid + ' takes set only'] } : row;
+	}
 	const unitsOf = withBodyUnits(spec); // 85b S6
 	spec = unitsOf.spec;
 	const uuid = spec.uuid;
@@ -840,6 +857,17 @@ async function updateOne(spec) {
 		if (Array.isArray(spec.tags) && spec.tags.every((/** @type {any} */ t) => typeof t === 'string')) setObjectTags(uuid, spec.tags);
 		else errors.push('tags: takes a list of words like ["coin", "pickup"]');
 	}
+	// 107b-props (I1): set by path, through each Inspector area's own setter; the answer says what it holds now
+	/** @type {Record<string, any> | null} */
+	let setNow = null;
+	/** @type {Record<string, any>} */
+	const setExtra = {};
+	if (spec.set !== undefined) {
+		const res = await (await import('./propPaths/index.js')).applyObjectSet(object, spec.set);
+		setNow = res.set;
+		errors.push(...res.errors);
+		Object.assign(setExtra, res.extra);
+	}
 	// mcp-shapes: after the move, so a new position is where it looks from
 	if (spec.lookAt !== undefined) {
 		const why = lookAtTarget(object, spec.lookAt, spec.front);
@@ -853,7 +881,7 @@ async function updateOne(spec) {
 		applyAiTransform(object, was);
 		return { uuid, ok: false, errors: [...errors, clash + ' (it was put back)'] };
 	}
-	const extra = { ...(place.placed ? { placed: place.placed } : {}), ...(unitsOf.units ? { units: unitsOf.units } : {}), ...(made ? { made } : {}) };
+	const extra = { ...(place.placed ? { placed: place.placed } : {}), ...(unitsOf.units ? { units: unitsOf.units } : {}), ...(made ? { made } : {}), ...(setNow && Object.keys(setNow).length ? { set: setNow } : {}), ...setExtra };
 	return errors.length ? { uuid, ok: false, errors, ...extra } : { uuid, ok: true, ...extra };
 }
 
@@ -893,7 +921,9 @@ const TOOL_NAMES = [
 	...WORLD_TOOL_NAMES, // 85b W1-W7 (worldTools.js)
 	...ASSIST_TOOL_NAMES, // 85 undo_last, pivots, images (assistTools.js): unlisted, their arguments read as create_objects / update_objects
 	...RUNTIME_TOOL_NAMES, // 85b R1-R4 (runtimeTools.js): inspect, validate, logs, playtest
-	...PROBE_TOOL_NAMES // 104 B1 (probeTools.js): what is under a point
+	...PROBE_TOOL_NAMES, // 104 B1 (probeTools.js): what is under a point
+	...RIG_TOOL_NAMES, // 107b K1 (rigTools.js): constraints on objects, parts and bones
+	...TIMELINE_TOOL_NAMES // 107b T1 (timelineTools.js): sequences, an object's clips, keys with easing, .tpanim files
 ];
 
 /** 34 D5: the behaviour family's spellings. They map to the behaviour tools only while a
@@ -1184,6 +1214,8 @@ async function runAiTool(rawName, rawArgs, opts) {
 			case 'list_scene':
 				// 55: `{flow, page}` reads one page of a big graph's summary
 				if (args && typeof args.flow === 'string' && args.flow) return await graphPage(args.flow === 'scene' ? SCENE_GRAPH : args.flow, args.page ?? 1);
+				// 107b-props (I1): one object's (or "scene" / "joint:<id>") every field by path, with value, range and choices
+				if (args && args.describe !== undefined) return (await import('./propPaths/index.js')).describeTarget(args.describe, { paths: args.paths });
 				// 55 (1.48.1): narrowed reads
 				// mcp-diorama2 (28): near / bounds test origins, or world mesh bounds (by)
 				for (const k of /** @type {const} */ (['near', 'bounds']))
@@ -1223,19 +1255,40 @@ async function runAiTool(rawName, rawArgs, opts) {
 				if (!updates.length) return { error: 'no updates provided' };
 				/** @type {any[]} */
 				const results = [];
-				for (const u of updates) results.push(await updateOne(u));
+				for (const u of updates)
+					results.push(
+						// 107b-scene (I1): the scene's settings are everyone's, so a "scene" update asks first (set_sky's question)
+						u?.uuid === 'scene' ? await (await import('./propPaths/index.js')).gateSceneUpdate(u, updateOne) : await updateOne(u)
+					);
 				const failed = results.filter((r) => r.errors || r.error).length;
 				return failed ? { updated: results, warning: failed + ' of ' + results.length + ' update(s) did not fully apply — see errors' } : { updated: results };
 			}
 
 			case 'delete_objects': {
-				const uuids = Array.isArray(args?.uuids) ? args.uuids : [];
+				const all = Array.isArray(args?.uuids) ? args.uuids : [];
+				// 107b-scene (I1): "joint:<id>" removes a joint (the Inspector's Delete this joint: replicated, undoable)
+				const jointRefs = all.filter((/** @type {any} */ u) => typeof u === 'string' && u.startsWith('joint:'));
+				const uuids = all.filter((/** @type {any} */ u) => !jointRefs.includes(u));
 				const allowed = uuids.filter((/** @type {string} */ u) => objectOf(u) && !lockedByPeer(u));
 				const skipped = uuids.filter((/** @type {string} */ u) => !allowed.includes(u));
 				const count = deleteObjectsByUuid(allowed);
 				// 55 (1.48.1 b): why each was skipped — gone, or locked by whom
 				const why = skipped.map((/** @type {string} */ u) => (objectOf(u) ? lockSkip(u, objectOf(u)) : u + ': no object with that uuid'));
-				return { deleted: count, skipped, ...(why.length ? { skippedWhy: why } : {}) };
+				/** @type {string[]} */
+				const jointsGone = [];
+				for (const ref of jointRefs) {
+					const joint = get(sceneJoints).find((j) => j.id === ref.slice(6));
+					const held = joint ? [joint.a, joint.b].map((u) => (objectOf(u) ? lockSkip(u, objectOf(u)) : null)).find(Boolean) : null;
+					if (!joint) why.push(ref + ': no joint with that id (list_scene lists the joints)');
+					else if (held) why.push(ref + ': ' + held);
+					else {
+						deleteJoint(joint.id);
+						jointsGone.push(ref);
+						continue;
+					}
+					skipped.push(ref);
+				}
+				return { deleted: count, ...(jointRefs.length ? { jointsDeleted: jointsGone } : {}), skipped, ...(why.length ? { skippedWhy: why } : {}) };
 			}
 
 			case 'group_objects': {
@@ -1274,7 +1327,7 @@ async function runAiTool(rawName, rawArgs, opts) {
 			case 'set_pivot':
 			case 'create_pivot':
 			case 'add_image':
-				return await assistTool(name, args);
+				return await assistTool(name, args, opts);
 
 			case 'create_flow_nodes':
 				return createFlowNodesTool(args, { physics });
@@ -1464,6 +1517,21 @@ async function runAiTool(rawName, rawArgs, opts) {
 				// 104 B1: the ground and the water under a point (probeTools.js)
 				return await probeTool(name, args);
 
+			case 'rig': {
+				// 107b K1: look at / copy / parent / limit / IK constraints (rigTools.js; the work is a lazy chunk)
+				return await rigTool(name, args);
+			}
+
+			case 'list_sequences':
+			case 'create_sequence':
+			case 'edit_sequence':
+			case 'list_clips':
+			case 'play_clip':
+			case 'key_object':
+			case 'edit_clip':
+				// 107b T1: the Timeline and clips (timelineTools.js; the work is the lazy timelineRun.js)
+				return await timelineTool(name, args);
+
 			default:
 				return {
 					error:
@@ -1501,7 +1569,7 @@ export const AI_TOOLS = [
 		function: {
 			name: 'list_scene',
 			description:
-				'List every object currently in the scene with its uuid, name, type, parent, transform, material, color and (for a primitive) its shape — geometry {type, sizes such as the thickness of a wall}. A body of water has water {preset, shallowColor, deepColor, level (how full 0-1), surface (world height of the still water), waves {height}} in place of color. Every mesh also has mesh {vertexCount, faceCount (triangles), bounds {local, world}} — each box [[minX, minY, minZ], [maxX, maxY, maxZ]], local in the mesh\'s own space (its vertices), world in the scene. The transform is the AUTHORED pose: an object an effect is moving also has animated: true, and live {position, rotation, scale, visible} when this frame differs; update_objects writes the authored pose, so never copy live back into it. Call this before editing so you use real uuids. On a big scene narrow it: brief (uuids + names only), name (a glob), type, near {position, radius} (near = WHICH OBJECTS are around a spot; the ground height, slope or water under a point is probe). A big flow graph shows its first page and says how to read the rest: pass {flow: "scene" | object uuid, page} to read one page of one graph.',
+				'List every object currently in the scene with its uuid, name, type, parent, transform, material, color and (for a primitive) its shape — geometry {type, sizes such as the thickness of a wall}. A body of water has water {preset, shallowColor, deepColor, level (how full 0-1), surface (world height of the still water), waves {height}} in place of color. Every mesh also has mesh {vertexCount, faceCount (triangles), bounds {local, world}} — each box [[minX, minY, minZ], [maxX, maxY, maxZ]], local in the mesh\'s own space (its vertices), world in the scene. The transform is the AUTHORED pose: an object an effect is moving also has animated: true, and live {position, rotation, scale, visible} when this frame differs; update_objects writes the authored pose, so never copy live back into it. Call this before editing so you use real uuids. On a big scene narrow it: brief (uuids + names only), name (a glob), type, near {position, radius} (near = WHICH OBJECTS are around a spot; the ground height, slope or water under a point is probe). A big flow graph shows its first page and says how to read the rest: pass {flow: "scene" | object uuid, page} to read one page of one graph. DESCRIBE one object: {describe: uuid} answers every field of its Inspector sections (object, camera, light, physics, joints, decal, tags, layer, script) by PATH, each with label, type, value, range and choices; paths narrows it (["light", "physics.lock"]). {describe: "scene"} = Configure Scene\'s Physics (world: gravity, ground, bounds, drag, knock) and Play (play: pointer, reach, flying, banner); {describe: "joint:<id>"} = one joint after creation (axis, limits, motor, spring, rope; ids under joints). Write any of them with update_objects set.',
 			parameters: {
 				type: 'object',
 				properties: {
@@ -1523,7 +1591,10 @@ export const AI_TOOLS = [
 						required: ['min', 'max']
 					},
 					limit: { type: 'number', description: 'optional: objects per page (1-500); the reply has nextCursor when more match' },
-					cursor: { type: 'string', description: 'optional: the nextCursor of the previous page' }
+					cursor: { type: 'string', description: 'optional: the nextCursor of the previous page' },
+					// 107b-props (I1)
+					describe: { type: 'string', description: 'one object (uuid or exact name), "scene" or "joint:<id>": every Inspector field by path, with value, range and choices; nothing else is listed' },
+					paths: { type: 'array', items: { type: 'string' }, description: 'with describe: only these areas or paths, e.g. ["light", "physics.lock"]' }
 				}
 			}
 		}
@@ -1533,7 +1604,7 @@ export const AI_TOOLS = [
 		function: {
 			name: 'create_objects',
 			description:
-				'Create one or more primitives, lights, empty groups or decals in a single call. A decal (kind decal) is an image projected onto the surface of the object `on`: give point + normal (world) or just normal (aimed at that object\'s middle from that side; default from above). Ground is the y=0 plane; place objects so they rest ON it (a box of height h sits at y=h/2). Returns the new uuids. To copy an existing object instead (a row of fence posts, a ring of chairs), pass from: its uuid, count, offset [x,y,z] between one copy and the next, and optionally randomRot / randomScale with a seed: deep copies (children, materials, flows), one undo step, uuids in order, in the source\'s own group. lookAt turns an object so its local +Z axis (its front) faces a point or another object, +Y kept up.',
+				'Create one or more primitives, lights, empty groups, decals or cameras in a single call. A camera (kind camera, orthographic: true for a flat one) is a viewpoint object: set its lens with update_objects set camera.*, look through it with screenshot {view: "camera"}. A decal (kind decal) is an image projected onto the surface of the object `on`: give point + normal (world) or just normal (aimed at that object\'s middle from that side; default from above). Ground is the y=0 plane; place objects so they rest ON it (a box of height h sits at y=h/2). Returns the new uuids. To copy an existing object instead (a row of fence posts, a ring of chairs), pass from: its uuid, count, offset [x,y,z] between one copy and the next, and optionally randomRot / randomScale with a seed: deep copies (children, materials, flows), one undo step, uuids in order, in the source\'s own group. lookAt turns an object so its local +Z axis (its front) faces a point or another object, +Y kept up.',
 			parameters: {
 				type: 'object',
 				properties: {
@@ -1549,7 +1620,8 @@ export const AI_TOOLS = [
 						items: {
 							type: 'object',
 							properties: {
-								kind: { type: 'string', enum: ['primitive', 'light', 'group', 'decal'] },
+								kind: { type: 'string', enum: ['primitive', 'light', 'group', 'decal', 'camera'] },
+								orthographic: { type: 'boolean', description: 'kind=camera: an orthographic camera (default perspective); lens and framing: update_objects set camera.*' },
 								on: { type: 'string', description: 'kind=decal: uuid of the object to put it on (not a skinned character or scattered copies)' },
 								point: { type: 'array', items: { type: 'number' }, description: 'kind=decal: world [x,y,z] on that object\'s surface' },
 								normal: { type: 'array', items: { type: 'number' }, description: 'kind=decal: the surface direction [x,y,z] there (with no point: the side it is aimed from)' },
@@ -1622,7 +1694,7 @@ export const AI_TOOLS = [
 		function: {
 			name: 'update_objects',
 			description:
-				'Modify existing objects by uuid: move/rotate/scale, recolor, change material, rename, show/hide, shadows (castShadow / receiveShadow), turn to face something (lookAt), or reparent. Batch many in one call. On an object an effect is moving, a transform sets its authored pose (the one list_scene reports) and the effect carries on from there.',
+				'Modify existing objects by uuid: move/rotate/scale, recolor, change material, rename, show/hide, shadows (castShadow / receiveShadow), turn to face something (lookAt), or reparent. Batch many in one call. On an object an effect is moving, a transform sets its authored pose (the one list_scene reports) and the effect carries on from there. Any Inspector field by PATH: set {"light.angle": 30, "physics.lock.rx": true, "tags.add": "coin"}; list_scene {describe: uuid} lists the paths. uuid "joint:<id>" sets a joint (joint.*). uuid "scene" sets the scene\'s Physics (world.gravity, world.ground.friction / restitution, world.knock …) and Play (play.flying, play.banner.text, play.reach …) for everyone, so it asks first: that row answers needsConfirm with a confirmId; repeat it as {uuid: "scene", confirmId, wait: 30} to apply.',
 			parameters: {
 				type: 'object',
 				properties: {
@@ -1677,6 +1749,15 @@ export const AI_TOOLS = [
 									items: { type: 'string' },
 									description: 'replace the object\'s tags (short words; [] clears). One flow then drives every object with a tag: an objectselector {pick: "tag", match: "<tag>"}'
 								},
+								// 107b-props (I1): the path grammar (src/lib/ai/propPaths/core.js)
+								set: {
+									type: 'object',
+									description:
+										'fields by PATH, {"light.angle": 30, "object.castShadow": false}, as list_scene {describe: uuid} lists them (area.field; a nested {light: {angle: 30}} is the same). Numbers out of range are refused with the range, never clamped; each wrong path comes back in errors and the rest apply. The answer\'s set says what each path holds now. Areas: object (name, visible, castShadow, receiveShadow, renderOrder, frustumCulled, clickThrough), light (color, groundColor, intensity, distance, decay, angle in degrees, penumbra, width, height, castShadow, shadow.mapSize / bias / softness), physics (mode, mass, restitution, friction, collider, sensor, group, collidesWith, lock.rx|ry|rz|px|py|pz, ccd scene|on|off, gravityScale, linearDamping, angularDamping; null = the scene value), decal (image, width, height, depth, opacity, roughness, angle, tint), tags (the list; tags.add / tags.remove one word), layer (a name, null = none), script (<nodeId>.file: null unbinds a Script node from its Library file), camera on a camera object (kind, fov degrees, orthoSize, near, far, aspect 16:9|4:3|1:1|2.39:1|free, guide, pip, fromView: true = move it to the person\'s view). On uuid "scene": world (gravity, timeScale, fluidBudget, ground.enabled|height|friction|restitution, bounds.limit|action, material.preset|friction|restitution, damping.linear|angular, ccd, knock.enabled|gain|maxSpeed|radius|spin), play (interaction, reach, flying, simOnPlay, banner.mode|text). On uuid "joint:<id>": joint (axis, limits.on|min|max, motor.on|vel|maxForce|pos, rest, stiffness, damping, length, contacts; radians for a hinge, metres for a slider)'
+								},
+								// 107b-scene (I1): the question a "scene" update asks first (sceneGate.js)
+								confirmId: { type: 'string', description: 'uuid "scene" only: the confirmId its needsConfirm answer gave; repeat the update with it to get the answer and apply' },
+								wait: { type: 'number', description: 'with confirmId: seconds to wait for the answer (up to 60)' },
 								parentUuid: {
 									type: 'string',
 									description: 'group uuid (or any object, not a light or camera) to nest under, or "root" to un-nest. The object keeps its world pose; a position given in the same update is LOCAL to the new parent. A uuid not in the scene is an error'
@@ -1694,7 +1775,7 @@ export const AI_TOOLS = [
 		type: 'function',
 		function: {
 			name: 'delete_objects',
-			description: 'Delete objects by uuid.',
+			description: 'Delete objects by uuid. A joint goes the same way: "joint:<id>" (the ids list_scene lists under joints) removes only that joint.',
 			parameters: {
 				type: 'object',
 				properties: { uuids: { type: 'array', items: { type: 'string' } } },
@@ -2070,7 +2151,7 @@ const PHYSICS_AI_TOOLS = [
  * Call this per turn (readiness can change). @param {ToolOpts} [opts] @returns {any[]} */
 export function getAiTools(opts) {
 	const physics = !!opts?.physics || physicsToolsEnabled();
-	const tools = [...AI_TOOLS, ...GEOMETRY_AI_TOOLS, ...TEXT_AI_TOOLS, ...PATH_AI_TOOLS, ...VECTOR_AI_TOOLS, ...SIMPLIFY_AI_TOOLS, ...LOOK_AI_TOOLS, ...HUD_AI_TOOLS, ...SCENE_SETUP_AI_TOOLS, ...LEVELS_AI_TOOLS, ...MENUS_AI_TOOLS, ...NPC_AI_TOOLS, ...DIALOGUE_AI_TOOLS, ...WORLD_AI_TOOLS, ...ASSIST_AI_TOOLS, ...RUNTIME_AI_TOOLS, ...PROBE_AI_TOOLS, ...flowToolSchemas(physics), ...behaviourToolSchemas()];
+	const tools = [...AI_TOOLS, ...GEOMETRY_AI_TOOLS, ...TEXT_AI_TOOLS, ...PATH_AI_TOOLS, ...VECTOR_AI_TOOLS, ...SIMPLIFY_AI_TOOLS, ...LOOK_AI_TOOLS, ...HUD_AI_TOOLS, ...SCENE_SETUP_AI_TOOLS, ...LEVELS_AI_TOOLS, ...MENUS_AI_TOOLS, ...NPC_AI_TOOLS, ...DIALOGUE_AI_TOOLS, ...WORLD_AI_TOOLS, ...ASSIST_AI_TOOLS, ...RUNTIME_AI_TOOLS, ...PROBE_AI_TOOLS, ...RIG_AI_TOOLS, ...TIMELINE_AI_TOOLS, ...flowToolSchemas(physics), ...behaviourToolSchemas()];
 	if (physics) tools.push(...PHYSICS_AI_TOOLS);
 	if (meshGenReady()) tools.push(MESH_TOOL);
 	if (opts?.person) tools.push(...PERSON_AI_TOOLS);
@@ -2177,6 +2258,6 @@ export function buildSystemPrompt(opts) {
 		"an object's name as the tool name — the name of a thing you create belongs in that object's",
 		'`name` field inside create_objects. Every call takes effect immediately, so never repeat a',
 		'call that already came back without an error — once the scene matches the request, stop',
-		'calling tools and write the summary.' + meshLine + toolsLine + GEOMETRY_PROMPT + TEXT_PROMPT + PATH_PROMPT + VECTOR_PROMPT + SIMPLIFY_PROMPT + LOOK_PROMPT + HUD_PROMPT + SCENE_SETUP_PROMPT + LEVELS_PROMPT + MENUS_PROMPT + NPC_PROMPT + DIALOGUE_PROMPT + WORLD_PROMPT + ASSIST_PROMPT + RUNTIME_PROMPT + PROBE_PROMPT + flowBlock + extraBlock + physicsBlock
+		'calling tools and write the summary.' + meshLine + toolsLine + GEOMETRY_PROMPT + TEXT_PROMPT + PATH_PROMPT + VECTOR_PROMPT + SIMPLIFY_PROMPT + LOOK_PROMPT + HUD_PROMPT + SCENE_SETUP_PROMPT + LEVELS_PROMPT + MENUS_PROMPT + NPC_PROMPT + DIALOGUE_PROMPT + WORLD_PROMPT + ASSIST_PROMPT + RUNTIME_PROMPT + PROBE_PROMPT + RIG_PROMPT + TIMELINE_PROMPT + flowBlock + extraBlock + physicsBlock
 	].join('\n');
 }

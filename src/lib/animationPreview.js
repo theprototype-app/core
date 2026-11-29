@@ -120,7 +120,7 @@ function num(v, fallback = 0) {
 	return Number.isFinite(n) ? n : fallback;
 }
 
-function newId() {
+export function newId() {
 	return globalThis.crypto?.randomUUID?.() ?? 'k' + Math.random().toString(36).slice(2, 10);
 }
 
@@ -179,7 +179,7 @@ function normalizeTrack(raw, duration) {
 }
 
 /** @param {any} raw @returns {Clip|null} */
-function normalizeClip(raw) {
+export function normalizeClip(raw) {
 	if (!raw || typeof raw !== 'object') return null;
 	const duration = Math.max(num(raw.duration, 2) || 2, 0.01);
 	const loop = raw.loop === 'once' || raw.loop === 'pingpong' ? raw.loop : 'loop';
@@ -1065,7 +1065,7 @@ registerHistoryMerge('animspeed', {
 /** Mutate an object's set through normalization, stamping `changedAt`. Records
  * one undo entry and broadcasts, unless a gesture is collecting both.
  * @param {string} uuid @param {(set: AnimSet) => AnimSet|null} fn */
-function editSet(uuid, fn) {
+export function editSet(uuid, fn) {
 	const before = gesture ? null : structuredClone(get(animations)[uuid] ?? null);
 	let changed = false;
 	animations.update((map) => {
@@ -1109,7 +1109,7 @@ function editClip(uuid, clipId, fn) {
  * is nothing to refresh and no pose to disturb).
  * @param {string} uuid
  */
-function repose(uuid) {
+export function repose(uuid) {
 	const base = bases.get(uuid);
 	if (!base) return;
 	const p = get(playback)[uuid];
@@ -1281,7 +1281,7 @@ export function retimeClip(uuid, duration, clipId) {
  * what "after creating a new clip it still plays the old animation" was.
  * @param {string} uuid @param {string} clipId
  */
-function switchTransportTo(uuid, clipId) {
+export function switchTransportTo(uuid, clipId) {
 	stop(uuid);
 	setPlay(uuid, { clipId, pausedAt: 0, reverse: false }, true);
 }
@@ -2501,7 +2501,6 @@ export function parkAuthoredAtBase() {
 /** @type {Map<string, {clipId: string, seconds: number}>} */
 const lastHead = new Map();
 
-
 /**
  * Every marker the playhead passed travelling `from` -> `to`, in travel order.
  * The DESTINATION end is inclusive and the origin exclusive: a marker exactly
@@ -2606,3 +2605,6 @@ export function tickAnimationPreview() {
 		notifyClipFinished(uuid);
 	}
 }
+
+// 107b-int-1: editSet / repose / switchTransportTo / newId / normalizeClip are exported for ai/timelineRun.js's writeClip
+// (the timeline tool's whole-clip write lives in that lazy chunk, out of the play boot)

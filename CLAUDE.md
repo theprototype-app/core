@@ -2797,6 +2797,22 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   2 (every canvas panel >= 1 texel per Quest pixel). `api.claimInput('sticks')` + the world-pan stick REEL (stick Y
   pushes/pulls a one-grip world, as Edit does an object); `addSetting({onLevels: true})` draws a choice as tabs on the
   VR Levels page, which now lists every level.
+- **107b G1 — PERMISSIONS ROUND 2** (`agent/confirmCore.js` policy, `agent/confirmGate.js`, `ai/showGrants.js`,
+  `ai/personAsk.js`, Settings ▸ Privacy `AssistantViewSettings.svelte`). The five scene-wide LOOK KINDS (`LOOK_KIND_OF_TOOL`:
+  set_sky sky, set_light light, set_post + create_post_graph post, bake_light bake, set_look_preset preset) can be allowed
+  past one call. THE KIND COMES FROM THE TOOL, never from a field a caller or a peer sends (a peer's additive `kind` that
+  disagrees with its tool is refused); the refused surfaces are not kinds, so no answer grants them. The scene-default
+  shader, a checkpoint restore and set_quality keep asking every call. Local route (the connector in the person's own
+  tab): Allow / This session (page lifetime, `sessionAnswers`, the same store as show's This time) / Always (named apps
+  only, `show:grants`) / Deny — only those DOM buttons write a grant. Guest route: the request carries additive `kind` +
+  `who`; a newer HOST's card adds This session, kept in showGrants' `guestGrants` keyed (kind, guest peer id), never
+  Always, dropped in `handleDisconnected`; later questions of that kind from that guest are answered `allow + grant:
+  'session'` by the host's tab with NO card, and the asker waits `QUICK_ANSWER_MS` (3 s, ends on the answer) on its first call so that applies
+  in ONE call; a 1.84 host answers each card singly. ONE CARD PER OPEN CALL: a fresh call with the same tool + args (the
+  `askKey`, confirmId/wait excluded, plus route/app/prompt) while its question is open returns it (`reused: true`) in both
+  gates; other args are a new question (an old closure must never apply new args). status gains `access` (look-only |
+  edit, from the call scope) and `openQuestions` (both gates' pending asks), so a lost confirmId is found, not re-asked.
+  Suites: unit `grants107b`, e2e `connector-grants-107b`.
 - **ROADMAP 85b (85-scene + 85-world + 85-runtime, 85b-int, 1.60) — AGENT TOOLS FOR THE GAME AROUND A SCENE.** Four tool
   modules in `lib/ai/`, each exporting `*_TOOL_NAMES` / `*_READ_TOOLS` / `*_AI_TOOLS` / `*_PROMPT` and one dispatcher that
   `tools.js` calls: `hudTools` (create_hud / edit_hud / list_hud / hud_panel; the first screen added to an EMPTY hud doc is
@@ -2844,6 +2860,121 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   `what_can_you_do {"tool": <family>}` in BOTH twins (core `resolveFamilyCall`, cloud Worker `resolveCall`). An
   automatic brief that cuts off the one-call way is a regression the eval shows (game_setup npc lost `path: "new"`:
   crate-guard partial 3 of 3 until its ACTION_BRIEF).
+- **107 part 2 I1 (107b-props + 107b-scene) — PROPERTY PATHS: DESCRIBE AN OBJECT, SET BY PATH.** `list_scene {describe:
+  uuid | name | "scene" | "joint:<id>", paths?}` answers every field of the target's Inspector areas as `{path, label,
+  type, value, min, max, step, unit, options, nullable, readOnly, note}`; `update_objects {updates: [{uuid, set:
+  {"light.angle": 30, "physics.lock.rx": true}}]}` writes them (a nested `{light: {angle: 30}}` is the same; it sits
+  beside the old fields, so one call can move and set, ONE undo step). `src/lib/ai/propPaths/`: `core.js` is PURE (the
+  grammar, `checkValue`, `planWrites`, `readBack`, the registry keyed `<target>:<id>` so the scene's `physics` and an
+  object's are two areas); `index.js` is the dispatcher (a LAZY chunk tools.js imports on the first describe / set:
+  target resolution — object by uuid or exact name, "scene" → null, "joint:<id>" → the JointDef, `registerTarget`
+  overrides —, one `write(target, patch keyed by field key, {kind})` per area, errors that start with a path take it
+  out of the answer's `set`, other keys an area returns join the row, a `scenewide` area goes through
+  `gateScenewide('update_objects', entry, …)` with confirmId / wait on the ENTRY or copied from the top level);
+  `areas/*.js` + `areas/index.js` (one import line per area: the merge surface between the two lanes). THE RULES: a
+  FIXED TABLE, never a free walk (a path not in an area's own field list does not exist — no Settings, account or
+  this-device preference is reachable); every write is the Inspector's own setter (same message as the hand edit, an
+  older peer applies it); OUT OF RANGE IS REFUSED with the range, never clamped, and each bad path is refused alone
+  while the rest apply; the answer's `set` is READ BACK through the same fields. Object areas (107b-props): `object`
+  (name, visible, cast/receiveShadow — a group = every mesh inside, renderOrder, frustumCulled, clickThrough),
+  `light` (LIGHT_PARAMS ranges, angle in DEGREES, shadow.mapSize / bias / softness; lightStateOf → sendLight →
+  recordLightChange), `physics` (ONE setPhysicsFor per update; lock.* merge into `freeze`; ccd scene|on|off; trimesh on
+  a dynamic body refused; a custom collider stays the person's drawing), `decal` (setDecalFor + setDecalSize; image by
+  library name or hash, pushed like the picker does), `tags` (list, tags.add, tags.remove), `layer` (by name, a new
+  name makes the layer), `script` (an object's Script / behaviour nodes read-only, `<id>.file: null` unbinds; BINDING is
+  refused because it pushes the Library file to every peer — sharing a file stays the person's action, 107 F1).
+  `describe` also answers `elsewhere` (geometry → set_geometry, material → get_material …). Suites: vitest
+  `propPaths`; e2e `connector-prop-paths` (two tabs, one row per field: read, write, the peer sees it, undo_last, both
+  back). e2e on the Mac slot: Chromium needs `--disable-features=WebRtcHideLocalIpsWithMdns` (mDNS host candidates never
+  resolve there; the int's E2E_CHROMIUM_EXTRA_ARGS hook passes it, suites never hard-code it) and a PEER_CONFIG server. Eval rows crate-slide, soft-lamp-shadow, untag-ball, door-physics,
+  click-through-door (`run.mjs` matcher gained `set` = a regex over the call's set paths and `describe`).
+  SCENE HALF (107b-scene): reserved targets `"scene"` (areas `world` = Configure Scene ▸ Physics, `play` = its Play rows;
+  `areas/scene.js`) and `"joint:<id>"` (`joint`: axis, limits, motor, spring rest / stiffness / damping, rope length,
+  contacts; radians for a hinge, metres for a slider), a camera object's lens (`camera`: fov / orthoSize / near / far /
+  aspect / guide / pip, `fromView`), and `joints` on an object (read-only pointers). The PURE tables are
+  `areas/sceneFieldsCore.js`. A "scene" update ASKS FIRST, like the sky: `areas/sceneGate.js gateSceneUpdate` runs in
+  tools.js `update_objects` BEFORE `updateOne` (the only host ask; a re-call is `{uuid: "scene", confirmId, wait}`); a
+  scene write gets the LAZY `scenephysics` undo kind (`areas/scenePhysicsHistory.js`: only the touched keys, never someone
+  else's later change). `create_objects {kind: "camera"}`, `delete_objects {uuids: ["joint:<id>"]}`. `play.moments` (about
+  the published game) is listed read-only, never written. Suites: vitest `sceneFieldsCore`; e2e `connector-props-scene`
+  (section 5 = a v1.84.0 peer: `OLD_APP_URL`).
+- **107b H1 — HISTORY AND CHANGES** (`history.js` stamps + `historyWords.js` PURE + `ai/historyTool.js` LAZY +
+  `ai/sceneSetupHistory.js` hand seals). Every TOP-LEVEL undo step gets `id` ('h'+n), `at` and `by` (`authorOfLabel`:
+  a batch label "X: ..." -> X, "AI..." -> the assistant, else 'you') in `recordEntry`, never on batch members or folded
+  entries; an undone step gets `undoneAt`. LOCAL ONLY: nothing new on the wire, Undo stays per tab. `describeStep` is the
+  ONE sentence builder ("moved Crate", "renamed Box to Door", "changed the scene physics (gravity)").
+  · `undo_last` grew four arguments and no new tool: `preview` (what Claude's own undo would take back, nothing changes),
+  `history` (the person's stack in words, newest first, ids), `press: undo|redo` + `count` or `to: <id>` (= undo back to
+  here). PRESS IS THE PERSON'S OWN Ctrl+Z, so it is its own first-use kind `'undo'` (showGrants GRANT_KINDS, Settings >
+  Privacy row "Press my Undo and Redo"; `show`'s combined question never grants it). LINEAR ONLY: steps come off the
+  top in order, never one old step out of order. THE CONFLICT RULE (`stepConflicts`): a step whose objects another peer
+  changed since (`peerFacts` activity log, `at` vs the step's `at`, redo uses max(at, undoneAt)) is REFUSED before the
+  question is shown, with the object and who ("Crate (Ana moved it)"), and nothing changes. `doPress` re-plans and checks
+  each step is still on top and actually left the stack.
+  · `wait_for_edit {since}` answers at once with `changes` [{by, what, object}] when something changed since; a woken
+  wait carries `by` / `what` / `changes` (`agentCore.changesSince`, this agent's own steps left out). `peerFacts` logs a
+  `name` message as 'renamed'.
+  · HAND EDITS GET ONE STEP: `watchEnvironmentWrites` / `watchScenePhysicsWrites` fire on every LOCAL replicated write;
+  `handSeal` keeps the before-state and seals 400 ms after the last write (a slider scrub = one step), skips while
+  history applies, and stands down while a batch is open (a tool's own step covers it). When a module that RECORDS its
+  own step (environment/look recorders, sceneplay, simonload, levels, layertable) records, the pending hand part is
+  recorded UNDER it (`onHistoryRecord`). A physics step restores only the top-level keys it changed
+  (`setScenePhysicsKeys`, no nested merge), so a peer's edit of another key survives. The Inspector's name field goes
+  through `renameObject` (a props step) instead of a raw write + `name` send. Suites: unit `history107b`, e2e
+  `connector-history-107b` (two tabs: THE PROOF ROW — Undo over Ana's later move is refused and changes nothing).
+- **107b T1 (107b-timeline) — THE TIMELINE, CLIPS AND KEYS BY TOOL; A .TPANIM OPENS.** Connector family `timeline
+  {list, create, edit, keys, clips, play, clip_file, open}` over the fine tools `list_sequences` / `create_sequence` /
+  `edit_sequence` / `list_clips` / `play_clip` / `key_object` / `edit_clip` (`ai/timelineTools.js` schemas, the lazy
+  `timelineRun.js`, the pure `timelineCore.js`) and the person tool `show_timeline` (`timelineShow.js`). NO NEW MESSAGE:
+  a call builds the WHOLE next document in timelineCore and writes it ONCE through the editor's own setter —
+  `setSequence(id, doc)` (never `createSequence`, which also switches the person's Timeline), `animationPreview.writeClip`
+  (the one new export, over `editSet`: one `anim` entry + one `animdata`), clipAssets / clipEdit for clip files (a new
+  motion is always a NEW file, the original stays) — so every call is one undo step a 1.84 peer applies. ONE EASE
+  VOCABULARY for both keyframe systems (linear, smooth, ease-in/out/in-out, overshoot, anticipate, stepped, bounce):
+  curveEdit presets for Timeline property keys, beziers for authored keys where stepped holds with an extra key and
+  bounce inserts curveEdit's touch-downs. Tool rotations are DEGREES (`rotation` on a property track = the quaternion
+  track Film writes); key_object position keys are where it goes and replay from where the object stands (R1); a
+  channel whose first key is after 0 s starts from the value now. `show_timeline` is made of `show` calls (panel /
+  select / reveal), so show's consent, pacing and Back hold unchanged; its local PREVIEW asks show's camera kind only
+  when it looks through shots, via `showTool.gateShowKind` (additive). Playing a sequence for EVERYONE stays the game's
+  (autoplay, a Play Sequence node). Reads (`list_sequences`, `list_clips`) are in all FOUR hand-kept read sets
+  (agentCore, agentLogCore, viewerGate, tests/agent-eval/run.mjs). The listing keeps nested item / track / key shapes as
+  TEXT, not schema (rule 1 lists every nested field name; three copies cost more than the family may add).
+  By hand: a `.tpanim` has a Preview face (`ClipFilePlayer.svelte`, filePreview kind `anim`): it plays on its own
+  skeleton (thumb.js `bodyLines` + format `nodePositionsAt`, no model needed), shows its facts, and Trim / Split here /
+  Loop it write new files beside it; a double-click on a clip with NOTHING selected opens it (with a selection it still
+  plays on that character), and "Play on the selection" is that old double-click. Suites: vitest `timelineCore`; e2e
+  `connector-timeline` (two tabs).
+- **107b K1 (107b-rig) — RIG MOTION BY TOOL.** `rig` = `ai/rigTools.js` (boot-light: names, schema, help + `RIG_RECIPES`)
+  + `ai/rigToolsRun.js` (lazy). Every write goes through `rig/constraintEdit` `setConstraintsFor`, once per owner, inside
+  one history batch (ONE undo step; no new message or history kind). WHERE IT LIVES: a node inside a rigged import
+  (`hasAnimatedImport` root) is stored on the ROOT with `bone` = its name (inner uuids are per-peer parses); anything else
+  on itself; targets and poles alike. `set` is all-or-nothing and answers each entry's status after `settle()` (runtime
+  load + 3 rAF, bounded 400 ms: rAF stops in a hidden tab). Warnings: a `set_pivot` point (`userData.origin`) on a joint
+  is ignored by the solver (joints turn about each node's OWN origin: build them as pivot groups, `edit_shape
+  pivot_group`); an unevenly scaled ancestor shears the turn. `personToolReads`: `rig {list}` is a read in the tab (the
+  Worker's read scope is per TOOL, so a look-only connection cannot list constraints, like `files` / `scene`).
+  `agentLogCore` line 'rigged X, Y +1 (look at, limit)'. Connector: standalone (`CONNECTOR_STANDALONE`,
+  `TOOL_ANNOTATIONS`). Suites: vitest `rigTools`, e2e `agent-rig`.
+- **107b-int-1 (1.87.0) — THE WAVE'S UNION RULES.** (1) `tests/e2e/helpers.cjs` `launch()` appends
+  `E2E_CHROMIUM_EXTRA_ARGS` (space-separated): a HOST's own Chromium switches, set in that machine's lane env (the Mac's
+  `--disable-features=WebRtcHideLocalIpsWithMdns`: two headless pages there meet only over host candidates); never in app
+  code, never in a suite. Every `--disable-features=` (the suite's and the host's) is FOLDED into one switch, because
+  Chromium keeps only the last one and Playwright emits its own. (2) `LISTING_BUDGET` 125 KB, raised ONCE for roadmap 107
+  part 2; the part-2 ceiling is 135 KB / 55k measured tokens (`tests/agent-eval/tokens.mjs`): past it, a third tier as
+  its own lane, never another raise. (3) `tests/unit/propPathsRefusedWalk.test.js` walks EVERY path of the property-path
+  table on real targets and pins the area ids: a new area under `propPaths/areas/` must be added there, and a field
+  naming the refused set (settings, account, consent, publishing, connected apps, payment) must be `readOnly` and pinned
+  (today only `play.moments`). (4) A consent KIND added later is never covered by an older combined grant: `show:grants`
+  stores the kinds an answer named (`{app: kind[]}`), so `undo` (107b H1) is asked once even after a 1.86.0 "Allow
+  everything" (`history107b` row with the bytes 1.86.0 writes). Agent contract 1.16.0. (5) ONE HISTORY KIND, ONE HANDLER:
+  `registerHistoryKind` keeps the last registration, so two lanes naming one kind silently swap undo behaviour by load
+  order (107b-scene's path writes are `scenepaths`, history's hand edits keep `scenephysics`). (6) THE BOOT: an
+  agent-only helper goes in its lazy caller, never in a boot module beside its store (`writeClip` in timelineRun,
+  `setScenePhysicsKeys` in sceneSetupHistory), and `agentLogSummary.js` must never be re-exported from `agentLogCore.js`
+  (agentLog.js puts the core on both boots; the summarizer is the recorder's, ~3.7 KB gz). (7) EXPORT FILES: a new
+  lazy module joins its parent's chunk (a static import inside it, or a re-export from the ONE lazy entry the caller
+  already imports) unless it is big enough to earn a file; 1.87.0 sits at 899 of 900.
 - **ROADMAP 72 (72-materials) — MATERIAL MAP SLOTS (LK1) AND LOOK ANIMATION IN GLB (LK4).** LK1: `lib/materialMaps.js` (the
   `materialmaps` history kind, write paths, receivers; `setObjectsMapSet` = the one seam a generator such as PBRnxt fills)
   + `lib/materialMapTextures.js` (apply, per-material transform, thumbs) + `materialParamRules.js` (`MAP_SLOTS`, inline

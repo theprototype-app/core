@@ -1,0 +1,130 @@
+// Roadmap 107 part 2 T1 (lane 107b-timeline) — THE TIMELINE AND CLIPS TOOLS: sequences (cutscenes of camera
+// shots, clips, audio with captions, events and property keys), an object's clips (list, play, stop, speed,
+// loop), keys on a whole object with easing (the Animation panel's clips: move, fade, colour, light, lens),
+// and `.tpanim` clip files (read what one holds, put one on a model, trim / split / join / loop / re-key).
+// The connector lists them as ONE family, `timeline {action}` (tools/agent/src/catalog.js); the tab, local
+// agents and serve keep these names. `show_timeline` (the person's own screen) lives in personTools.js.
+//
+// This file is the boot cost (names + schemas); the work is the lazy chunk timelineRun.js, the pure half
+// timelineCore.js. Every write is ONE call = ONE undo step through the editor's own setter.
+
+export const TIMELINE_TOOL_NAMES = ['list_sequences', 'create_sequence', 'edit_sequence', 'list_clips', 'play_clip', 'key_object', 'edit_clip'];
+/** the calls that only read (viewers and a read-scoped connector may make them) */
+export const TIMELINE_READ_TOOLS = ['list_sequences', 'list_clips'];
+
+const EASE = ['linear', 'smooth', 'ease-in', 'ease-out', 'ease-in-out', 'overshoot', 'anticipate', 'stepped', 'bounce'];
+
+// The item / track / key shapes are written in the descriptions, not as nested schemas: the connector lists every
+// nested field name (107 T0 rule 1), and three copies of them cost the listing more than this whole family may add.
+const ITEM_TEXT =
+	'An item, by its track\'s kind: camera {t, dur, camera, to?, ease: smooth|linear} (a shot looks through a camera object; to = glide to another camera over the shot) · clip {t, dur, object, clip?, speed?} (clip = one of the object\'s clips, none = its default) · audio {t, dur, sound, gain?, caption?} (sound = a Library sound by name; caption = one line players with Captions see) · event {t, name} (an On Sequence Event node hears it). t / dur in seconds; objects by uuid or exact name.';
+const PROP_TEXT =
+	'A property track {kind: "property", object, path, keys: [{t, v, ease}]}: path = position, position.x|y|z, rotation ([x, y, z] degrees), rotation.x|y|z (degrees), scale, visible, camera.fov, camera.focus, camera.aperture, camera.roll, camera.exposure or constraint.<id>.weight; v = a number, [x, y, z] or true / false; ease = the curve to the next key: ' + EASE.join(', ') + ' (default smooth).';
+
+const KEY_TEXT =
+	'keys = [{t, ...values, ease}]: t in seconds and any of position [x, y, z], rotation [x, y, z] degrees, scale (a number or [x, y, z]), opacity 0-1, color "#rrggbb", visible, light (intensity), fov (a camera\'s lens, degrees), metalness, roughness, emissive; ease = the curve to the next key: ' + EASE.join(', ') + ' (default ease-in-out).';
+
+/** @param {string} name @param {string} description @param {any} properties @param {string[]} [required] */
+const fn = (name, description, properties, required) => ({ type: 'function', function: { name, description, parameters: { type: 'object', properties, ...(required ? { required } : {}) } } });
+
+/** the assistant's OpenAI-format schemas */
+export const TIMELINE_AI_TOOLS = [
+	fn(
+		'list_sequences',
+		'Read the scene\'s sequences (the Timeline\'s cutscenes), changing nothing. No arguments = every sequence briefly (id, name, length, autoplay, loop, its tracks); sequence = one in full: every shot, clip, sound, event and property key with ids and object names (what edit_sequence changes by id).',
+		{ sequence: { type: 'string', description: 'a sequence id or name: read this one in full' } }
+	),
+	fn(
+		'create_sequence',
+		'Make a sequence (a cutscene on the Timeline) in ONE call: camera shots, clips of objects, audio with captions, events for the flow graph, and property keys, with its length, autoplay (it starts by itself when a player enters Play) and loop. One undo step; every peer gets it. The person\'s Timeline is not switched to it (show_timeline opens it). A shot needs a camera object that exists. Left out, duration fits what it holds (at least 10 s). Playing it in the game: autoplay, or a Play Sequence node (create_flow_nodes playseq). Objects by uuid or exact name, times in seconds. tracks = [{kind: camera | clip | audio | event, name?, items: [...]}, or a property track]. ' + ITEM_TEXT + ' ' + PROP_TEXT,
+		{
+			name: { type: 'string' },
+			duration: { type: 'number', description: 'seconds' },
+			autoplay: { type: 'boolean' },
+			loop: { type: 'boolean' },
+			tracks: { type: 'array', items: { type: 'object' }, description: 'tracks: {kind: camera | clip | audio | event, name?, items} or a property track' }
+		}
+	),
+	fn(
+		'edit_sequence',
+		'Change one sequence in ONE undo step: set its name, duration, fps, autoplay or loop; remove tracks or items by id; change an item or track by id (any of its fields, e.g. {id, t, dur}, a caption, a shot\'s camera; a property track\'s keys, replace: true for all of them); add whole tracks, or items / keys onto an existing track ({track: id or name, items | keys}); fit: true grows it to its content; delete: true deletes the sequence. list_sequences {sequence} shows the ids. When two people edit one sequence at once, the later edit wins. ' + ITEM_TEXT + ' ' + PROP_TEXT,
+		{
+			sequence: { type: 'string', description: 'the sequence id or name' },
+			set: { type: 'object', properties: { name: { type: 'string' }, duration: { type: 'number' }, autoplay: { type: 'boolean' }, loop: { type: 'boolean' } } },
+			add: { type: 'array', items: { type: 'object' }, description: 'whole tracks (as create_sequence takes them), or {track: id or name, items} / {track, keys} onto a track there' },
+			change: { type: 'array', items: { type: 'object' }, description: '{id, ...fields}: an item (t, dur, camera, to, ease, object, clip, speed, sound, gain, caption, name) or a track (name, muted, keys, replace: true = all its keys)' },
+			remove: { type: 'array', items: { type: 'string' }, description: 'track or item ids' },
+			fit: { type: 'boolean' },
+			delete: { type: 'boolean' }
+		},
+		['sequence']
+	),
+	fn(
+		'list_clips',
+		'Read the clips of one object, changing nothing: its keys (the Animation panel\'s clips, with their channels; clip = one with every key), its clip files (.tpanim, with loop, speed, In place / Moving) and the clips inside a model\'s own file, and what is playing now. Or file = a .tpanim in the Library: its length, fps, frames, loop, humanoid or not, every track (which bone or part, which property, how many keys) and which objects use it; track = that track\'s keys (rotation in degrees).',
+		{
+			object: { type: 'string', description: 'uuid or exact name' },
+			clip: { type: 'string', description: 'with object: one keys clip in full' },
+			file: { type: 'string', description: 'a .tpanim in the Library (its name or hash)' },
+			track: { type: 'number', description: 'with file: one track\'s keys' }
+		}
+	),
+	fn(
+		'play_clip',
+		'Play, pause or stop one of an object\'s clips for everyone in the session, as pressing it in the Animation panel does: state play (default) | pause | stop; clip = its name (none = what plays now, else its default); speed (1 = as made); loop = true, false, "once" or "pingpong" (a keys clip), true / false (a clip file); A model\'s own embedded clip has a fixed loop.',
+		{
+			object: { type: 'string' },
+			clip: { type: 'string' },
+			state: { type: 'string', enum: ['play', 'pause', 'stop'] },
+			speed: { type: 'number' },
+			loop: { description: 'true, false, "once" or "pingpong"' }
+		},
+		['object']
+	),
+	fn(
+		'key_object',
+		'Animate a WHOLE object with keys and easing (any object: a crate, a lamp, a camera, a door): move, turn, scale, fade (opacity), colour, show / hide, a light\'s intensity, a camera\'s lens, metalness, roughness, glow. ' + KEY_TEXT + ' It writes one clip of the Animation panel (clip = its name; a new name makes a new clip; left out = the object\'s default clip). Each value named replaces that channel\'s keys; the clip\'s other channels stay (clear: true drops them). A channel whose first key is after 0 s holds the object\'s value until then. Position keys are where it goes, and the movement replays from wherever the object stands when it plays. loop: loop (default) | once | pingpong; play: false = do not start it. One undo step; every peer gets it; saved with the scene. Child parts of an imported model: animate_parts.',
+		{
+			object: { type: 'string' },
+			clip: { type: 'string' },
+			keys: { type: 'array', items: { type: 'object' } },
+			ease: { type: 'string', description: 'the default for keys that name none: ' + EASE.join(', ') },
+			loop: { type: 'string', description: 'loop, once or pingpong' },
+			clear: { type: 'boolean' },
+			play: { type: 'boolean' }
+		},
+		['object', 'keys']
+	),
+	fn(
+		'edit_clip',
+		'Work with .tpanim clip files. With object (a model, a character or a parts model): op assign = put a Library clip file on it (file; it starts playing) · remove = take a clip off it (the file stays) · set = name, loop, speed, mode ("in place" / "moving") · trim (from, to seconds) · split (at; clips = the two new names) · join (clips: names in order, fade seconds) · loop = blend its end into its start · keys = replace one track\'s keys (track, keys: [[t, [x, y, z]], ...], rotation in degrees). Without object, on a Library file (file): trim, split, loop, set (name, loop) and keys write NEW files beside it. A changed motion is always a new file (the old one stays; the model plays the new one). One undo step.',
+		{
+			op: { type: 'string', enum: ['assign', 'remove', 'set', 'trim', 'split', 'join', 'loop', 'keys'] },
+			object: { type: 'string' },
+			clip: { type: 'string', description: 'which of the object\'s clip files' },
+			file: { type: 'string', description: 'a .tpanim in the Library (name or hash)' },
+			name: { type: 'string' },
+			loop: { type: 'boolean' },
+			speed: { type: 'number' },
+			mode: { type: 'string', description: '"in place" or "moving"' },
+			from: { type: 'number' },
+			to: { type: 'number' },
+			at: { type: 'number' },
+			clips: { type: 'array', items: { type: 'string' }, description: 'join: the clips in order; split: the two new names' },
+			fade: { type: 'number' },
+			track: { type: 'number' },
+			keys: { type: 'array', description: '[[t, [x, y, z]], ...]' }
+		},
+		['op']
+	)
+];
+
+/** one line of the assistant's system prompt */
+export const TIMELINE_PROMPT =
+	'\nCutscenes: create_sequence builds camera shots, clips, sound with captions and events in one call; list_sequences / edit_sequence read and change them. Animate a whole object with easing (move, fade, colour, light, lens): key_object. An object\'s clips: list_clips, play_clip; .tpanim clip files: list_clips {file}, edit_clip.';
+
+/** the tool as the registry runs it @param {string} name @param {any} args */
+export async function timelineTool(name, args) {
+	const { runTimelineTool } = await import('./timelineRun.js');
+	return runTimelineTool(name, args);
+}

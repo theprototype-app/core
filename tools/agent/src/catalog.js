@@ -123,7 +123,18 @@ export const TOOL_ANNOTATIONS = /** @type {Record<string, {title: string, read?:
 	scene: { title: "Open the person's scenes", destructive: true },
 	// 107-ui-state: what the person sees, and the Statistics / Profiler numbers (connector: run {ui, stats})
 	ui_state: { title: "Read what the person's screen shows", read: true },
-	scene_stats: { title: 'Read the Statistics and Profiler numbers', destructive: false }
+	scene_stats: { title: 'Read the Statistics and Profiler numbers', destructive: false },
+	// 107b K1: constraints (rig {list}) is a read the dispatcher allows under a read scope
+	rig: { title: 'Rig parts: aim, follow, limit and IK', destructive: true },
+	// 107b-timeline (roadmap 107 T1): the connector's timeline {action}
+	list_sequences: { title: 'Read the sequences', read: true },
+	create_sequence: { title: 'Make a sequence (cutscene)', destructive: false },
+	edit_sequence: { title: 'Change or delete a sequence', destructive: true },
+	list_clips: { title: "Read an object's clips or a clip file", read: true },
+	play_clip: { title: 'Play or stop a clip', destructive: true },
+	key_object: { title: 'Animate an object with keys', destructive: true },
+	edit_clip: { title: 'Put on, trim, join or re-key clip files', destructive: true },
+	show_timeline: { title: "Show a sequence or clip on the person's screen", destructive: false }
 });
 
 /** a title from a tool name: `create_objects` → `Create objects` @param {string} name */
@@ -359,6 +370,14 @@ export const CONNECTOR_FAMILIES = Object.freeze({
 		summary:
 			'How the game starts and runs: where Play starts, the play camera and the editor\'s opening view, the Levels table, portals, checkpoints, the loading screen, enemies, dialogue, the title screen, the pause menu, save slots.',
 		actions: { spawn: 'place_spawn', play_camera: 'set_play_camera', levels: 'set_levels', portal: 'set_portal', checkpoint: 'set_checkpoint', loading: 'set_loading', npc: 'set_npc', title: 'set_title_screen', pause: 'set_pause_menu', saves: 'set_save_slots', dialogue: 'set_dialogue' }
+	},
+	// 107b-timeline (roadmap 107 part 2 T1, owner-approved name; + owner 29 Nov: .tpanim viewing and editing, custom
+	// animations by tool). One new connector name; every action is the editor's own setter, one undo step a call.
+	timeline: {
+		title: 'Timeline, clips and keys',
+		summary:
+			"Cutscenes, keys with easing on a whole object, its clips, .tpanim files; open = the person's screen.",
+		actions: { list: 'list_sequences', create: 'create_sequence', edit: 'edit_sequence', keys: 'key_object', clips: 'list_clips', play: 'play_clip', clip_file: 'edit_clip', open: 'show_timeline' }
 	}
 });
 
@@ -394,6 +413,8 @@ export const CONNECTOR_STANDALONE = Object.freeze([
 	'files',
 	'show',
 	'scene',
+	// 107b K1 (roadmap 107 part 2 row K1, owner 29 Nov: rig motion by tool): constraints on objects, parts and bones
+	'rig',
 	// left out by the Worker's own policy (generate_mesh), kept listed so the Worker's EXCLUDED_TOOLS stays the scope call
 	'generate_mesh'
 ]);

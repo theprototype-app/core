@@ -19,7 +19,7 @@ const core = await import('../../src/lib/ai/lookToolsCore.js');
 const confirmCore = await import('../../src/lib/agent/confirmCore.js');
 const confirmGate = await import('../../src/lib/agent/confirmGate.js');
 const { lookTool, fetchTextureUrl, LOOK_AI_TOOLS, LOOK_TOOL_NAMES, LOOK_READ_TOOLS } = await import('../../src/lib/ai/lookTools.js');
-const { summarizeToolCall } = await import('../../src/lib/agentLogCore.js');
+const { summarizeToolCall } = await import('../../src/lib/agentLogSummary.js');
 const sg = await import('../../src/lib/shaderGraph.js');
 const shaderSync = await import('../../src/lib/shaderSync.js');
 const scenePost = await import('../../src/lib/scenePost.js');
@@ -484,7 +484,8 @@ describe('set_post', () => {
 		confirmGate.handleConfirmRelay('bot', { type: 'agentconfirmreq', id: 'c1', tool: 'set_post', summary: 'post effects: add bloom' });
 		const toast = get(toastStore)[0];
 		expect(toast.text).toMatch(/add bloom/);
-		expect(toast.actions.map((a) => a.label)).toEqual(['Allow', 'Deny']);
+		// 107b G1: a look kind (post) also offers the host's "This session" for this guest
+		expect(toast.actions.map((a) => a.label)).toEqual(['Allow', 'This session', 'Deny']);
 		toast.actions[0].action();
 		toast.actions[1].action();
 		expect(out).toEqual([{ type: 'agentconfirmans', id: 'c1', allow: true }]);

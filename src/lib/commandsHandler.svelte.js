@@ -22,7 +22,7 @@ import { sessionNow } from '$lib/sessionClock'
 import { environment, editEnvSky } from '$lib/environment'
 import { hasAnimatedImport, sendAnimatedImport, setAnimationState, setClipRefs, setAnimGraph, attachToSocket, dropAllAnimatedImports, setVrmExpression } from '$lib/animatedImports'
 import { dropAllAnimations } from '$lib/animationPreview'
-import { parkAnimatedAtBase } from '$lib/flowRuntime'
+import { parkAnimatedAtBase, setBaseVisible } from '$lib/flowRuntime'
 import { stripEditOverlays } from '$lib/editOverlays'
 import { vectorWireElement, rebuildVectorFromRecord } from '$lib/vector/vectorGate.js' // 64-vector (a boot leaf)
 import { isPristinePackRef, stubElementOf } from '$lib/packRefs'
@@ -373,6 +373,8 @@ export function handleDisconnected(peerId) {
     // the NAME the roster knows them by, not the raw id (78 PL34)
     if (known && !quiet && notifyOn('peerLeft')) showToast(peerLabel(peerId) + ' disconnected'); // profile-notify: Settings ▸ Interface ▸ Notifications
     users = users.filter(u => u[0] !== peerId);
+    // 107b G1: what the host let this guest's assistant do for the session goes with them
+    import('$lib/ai/showGrants.js').then((m) => m.dropGuest(peerId)).catch(() => {});
     userdata.set(users);
     userdata.update((value) => value);
     // release every remote lock this peer held, keyed by peer id (the checkLocks
@@ -638,6 +640,7 @@ export async function objectParameters(data, from = 'peer') {
     if (data.parameter == 'visible') {
         let mesh = sceneObjects.getObjectByProperty('uuid', data.uuid);
         if (mesh) mesh.visible = data.visible;
+        setBaseVisible(data.uuid, data.visible); // 107b-props: a flow-driven object keeps it (the effect restores its base each tick)
     } else if (data.parameter == 'material') {
         // carries over color/map/opacity from the previous material
         // 105-slots: `slot` (additive) = one entry of a slot list; absent = slot 0 = as before

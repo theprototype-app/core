@@ -32,7 +32,11 @@
 // confirmId / wait; error answers carry errors / skipped / note (additive: two new tool names, nothing renamed)
 // 1.15.0 (107 T0 tool diet, 1.86.0): what_can_you_do {tool, action} answers one tool's full description and fields (the
 // connector lists a short form of every tool); a family refusal names that call (additive: two optional arguments)
-export const TP_AGENT_VERSION = '1.15.0';
+// 1.16.0 (107b wave 1, 1.87.0): list_scene {describe} + update_objects {set} by Inspector path; tools rig and the
+// timeline family; create_objects {kind: 'camera'}; delete_objects of 'joint:<id>'; undo_last {preview, history, press,
+// to}; wait_for_edit {since} with by / what / changes; status {access, openQuestions} (additive: two new tools and new
+// optional arguments and answer fields, nothing renamed)
+export const TP_AGENT_VERSION = '1.16.0';
 
 /** Every method of the contract, in the order the docs list them. */
 export const TP_AGENT_METHODS = /** @type {const} */ ([
@@ -132,7 +136,10 @@ export const SCREENSHOT_DEFAULT_SIZE = 768;
 
 /**
  * `waitForEdit` result.
- * @typedef {{changed: true, at: number, ping?: any} | {changed: false, timedOut: true}} TpAgentEditWait  (`ping`: 1.8.0, a new ping woke it)
+ * @typedef {{changed: true, at: number, ping?: any, by?: string, what?: string, changes?: TpAgentChange[]} | {changed: false, timedOut: true, changes?: TpAgentChange[]}} TpAgentEditWait
+ *   (`ping`: 1.8.0, a new ping woke it; 107b H1: `by` / `what` = the newest change in words, `changes` = who changed what since
+ *   `since` or since the wait began, newest first)
+ * @typedef {{by: string, what: string, object?: string, uuid?: string, at: number}} TpAgentChange
  */
 
 /**
@@ -169,7 +176,8 @@ export const SCREENSHOT_DEFAULT_SIZE = 768;
  *   a viewer gets `{error, refused: true}`; never throws
  * @property {(cap?: number) => any} snapshot the scene as the assistant sees it (objects, flows, behaviours, joints)
  * @property {() => TpAgentStatus} status
- * @property {(timeoutMs?: number) => Promise<TpAgentEditWait>} waitForEdit resolves on the next scene change
+ * @property {(timeoutMs?: number, opts?: {since?: number}) => Promise<TpAgentEditWait>} waitForEdit resolves on the next scene change
+ *   (107b H1: with `since` (ms) it answers at once when anything changed since then)
  * @property {() => any} lastShot what the last screenshot used: position, target, fov, zoom, width, height, view, subject; or {error}
  * @property {(opts?: TpAgentScreenshotOptions) => Promise<string|null>} screenshot a `data:image/png;base64,…`
  *   frame from a temporary camera (no gizmos, selection or helpers); null in VR or with no renderer

@@ -18,8 +18,10 @@ import {
 	revokeAllGrants,
 	alwaysAllowed,
 	setAlways,
-	GRANTS_KEY
+	GRANTS_KEY,
+	ALL_GRANT_KINDS
 } from '../../src/lib/ai/showGrants.js';
+import { LOOK_GRANT_KINDS } from '../../src/lib/agent/confirmCore.js';
 import { SHOW_KINDS, KIND_WORDS } from '../../src/lib/ai/showCore.js';
 import {
 	showTool,
@@ -128,9 +130,12 @@ describe('permissions: the grants list', () => {
 		for (const k of GRANT_KINDS) safeStorage.removeItem(allowKey(k));
 		safeStorage.removeItem(GRANTS_KEY);
 	});
-	it("the grant kinds are show's first-use kinds, and none is a refused surface", () => {
-		expect([...GRANT_KINDS]).toEqual([...SHOW_KINDS]);
-		expect(Object.keys(GRANT_WORDS)).toEqual([...SHOW_KINDS]);
+	it("the grant kinds are show's first-use kinds plus 107b's undo, and none is a refused surface", () => {
+		expect([...GRANT_KINDS]).toEqual([...SHOW_KINDS, 'undo']);
+		// 107b G1: the scene-wide look kinds follow, and none is a refused surface either
+		expect(Object.keys(GRANT_WORDS)).toEqual([...SHOW_KINDS, 'undo', ...LOOK_GRANT_KINDS]);
+		expect([...ALL_GRANT_KINDS]).toEqual([...SHOW_KINDS, 'undo', ...LOOK_GRANT_KINDS]);
+		expect(Object.values(GRANT_WORDS).join(' ')).not.toMatch(/sign|account|setting|consent|publish|connected|payment/i);
 		for (const k of GRANT_KINDS) expect(KIND_WORDS[k]).toBeTruthy();
 		const all = [...GRANT_KINDS, ...Object.values(KIND_WORDS)].join(' ');
 		expect(all).not.toMatch(/sign|account|setting|consent|publish|connected|payment/i);
@@ -218,8 +223,9 @@ describe('permissions: one first-use question for every kind', () => {
 			{ action: 'panel', name: 'Explorer', confirmId: ask.confirmId },
 			{ by: 'Claude' }
 		);
-		expect(GRANT_KINDS.map((k) => alwaysAllowed(k, 'Claude'))).toEqual([true, true, true]);
-		expect(GRANT_KINDS.map((k) => alwaysAllowed(k, 'ChatGPT'))).toEqual([false, false, false]);
+		// show's combined question grants show's three kinds, never the person's Undo (107b H1: its own question)
+		expect(GRANT_KINDS.map((k) => alwaysAllowed(k, 'Claude'))).toEqual([true, true, true, false]);
+		expect(GRANT_KINDS.map((k) => alwaysAllowed(k, 'ChatGPT'))).toEqual([false, false, false, false]);
 		expect(showGrants().map((g) => g.answer)).toEqual(['always', 'always', 'always']);
 	});
 	it('Always for one app, then a call from another app asks', async () => {

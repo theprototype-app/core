@@ -1,7 +1,7 @@
 {
 	"status": {
-		"description": "e241dba11647",
-		"brief": "dbc17b78fd29"
+		"description": "22a0e3dc6a1c",
+		"brief": "94aeb9997fde"
 	},
 	"screenshot": {
 		"description": "5eb8e1c5b4d5",
@@ -12,16 +12,20 @@
 		"brief": "d8466b5eacd6"
 	},
 	"list_scene": {
-		"description": "e0ceeafe0623",
-		"brief": "19738b08be67"
+		"description": "c359a82a87e0",
+		"brief": "298ae401d262"
 	},
 	"create_objects": {
-		"description": "41bb97dd2476",
-		"brief": "b7bba739ff9f"
+		"description": "6ad1ab2716ba",
+		"brief": "527af861dce8"
 	},
 	"probe": {
 		"description": "28e8046d664a",
 		"brief": "41e6c37ef442"
+	},
+	"rig": {
+		"description": "9ac1715aae17",
+		"brief": "c5fcc9089cd8"
 	},
 	"create_flow_nodes": {
 		"description": "9e0991fc3c52",
@@ -122,6 +126,38 @@
 	"scene_stats": {
 		"description": "c4be7584ee76",
 		"brief": "1bfb7a073fa0"
+	},
+	"list_sequences": {
+		"description": "da9906fa7376",
+		"brief": "4b1b47356372"
+	},
+	"create_sequence": {
+		"description": "c036e42c036e",
+		"brief": "48e4b1292a5f"
+	},
+	"edit_sequence": {
+		"description": "6136ea10a215",
+		"brief": "fa4e244d5f0b"
+	},
+	"key_object": {
+		"description": "a926511f5309",
+		"brief": "9d61bae0f61d"
+	},
+	"list_clips": {
+		"description": "15924db5b60a",
+		"brief": "f03fdcc5bfed"
+	},
+	"play_clip": {
+		"description": "bb3a8e804658",
+		"brief": "35c122afbe41"
+	},
+	"edit_clip": {
+		"description": "917b73c5fabe",
+		"brief": "b8546eea8859"
+	},
+	"show_timeline": {
+		"description": "f52c0c5e3845",
+		"brief": "6ee0c682af4f"
 	},
 	"terrain": {
 		"description": "f69b1c79a7b4",

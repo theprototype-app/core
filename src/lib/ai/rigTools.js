@@ -1,0 +1,109 @@
+// Roadmap 107 part 2 K1 (lane 107b-rig) — `rig`: RIG MOTION BY TOOL. The constraints 102 M7 shipped (look at, copy /
+// parent, limit rotation, two-bone IK, chain IK; 16 per object; Inspector ▸ Constraints) set, read and removed by a
+// tool, on a bone of a rigged model AND on a plain child part, so machinery works: a piston that stays aimed at its
+// rod end, a joint that turns only between two angles, a part that stays while others move, a leg that reaches a point.
+//
+//   rig {action: "list", object?}                          the stack of one object (and its parts), or every one
+//   rig {action: "set", constraints: [{object, part?, kind | id, target?, …}]}   add or change; ONE undo step
+//   rig {action: "remove", object, ids? | part? | all?}    take constraints off
+//
+// No new wire message, no new history kind: every write is rig/constraintEdit.js `setConstraintsFor` (the Inspector's
+// own path: one `objectParameters` 'constraints' message, a `props` undo entry; the call's batch makes the call one
+// step). Every peer solves the stack itself each frame from the replicated record. This file is the BOOT-LIGHT half
+// (names, schema, help text); the work is rigToolsRun.js, imported on the first call (the solver stays a lazy chunk).
+
+export const RIG_TOOL_NAMES = ['rig'];
+
+/** the kinds as the tool says them → the stored kind (constraintCore CONSTRAINT_KINDS); `parent` = copy + offset */
+export const RIG_KINDS = Object.freeze(['look_at', 'copy', 'parent', 'limit', 'two_bone_ik', 'ik_chain']);
+export const RIG_MAX_PER_CALL = 16;
+const AXES = ['+x', '-x', '+y', '-y', '+z', '-z'];
+
+/** the two worked builds the row asks for (help text; the e2e `agent-rig` replays both) */
+export const RIG_RECIPES = Object.freeze({
+	hydraulic_arm:
+		'HYDRAULIC ARM (a piston between a base and an arm): 1. create_objects Base (a box) and Arm (a long box); create_pivot {objects: [Arm], at: the shoulder point, name: "Shoulder"} so the arm turns about the shoulder. ' +
+		'2. Barrel = a Cylinder standing on its mount point on the Base; create_pivot {objects: [Barrel], at: its bottom end, name: "Barrel mount"}. Rod = a thinner Cylinder hanging from its mount point on the Arm; create_pivot {objects: [Rod], at: its top end, name: "Rod mount"}; nest Rod mount in Shoulder (update_objects parentUuid) so it rides the arm. ' +
+		'3. rig set [{object: "Barrel mount", kind: "look_at", target: "Rod mount", aim: "+y"}, {object: "Rod mount", kind: "look_at", target: "Barrel mount", aim: "-y"}, {object: "Shoulder", kind: "limit", z: [0, 60]}]. ' +
+		'4. Turn Shoulder (update_objects rotation, a flow node, animate_parts): the barrel and the rod stay on one line and slide in each other, and the arm stops at 0 and 60 degrees.',
+	leg_reaches_point:
+		'LEG REACHES A POINT (two-bone IK on plain parts): 1. create_objects Thigh, Shin (Cylinders) and Foot (a box) hanging in a line under the Body. ' +
+		'2. Build the joints from the foot up, each a pivot group: create_pivot {objects: [Foot], at: the ankle, name: "Ankle"}; create_pivot {objects: [Shin, Ankle], at: the knee, name: "Knee"}; create_pivot {objects: [Thigh, Knee], at: the hip, name: "Hip"}; nest Hip in Body (update_objects parentUuid). ' +
+		'3. create_objects a small "Foot target" where the foot should go and a "Knee pole" in front of the knee. ' +
+		'4. rig set [{object: "Ankle", kind: "two_bone_ik", target: "Foot target", pole: "Knee pole"}]: Hip and Knee bend so the ankle reaches the target, the knee toward the pole; move the target and the leg follows; the answer says "out of reach by 0.2 m" when it cannot. ' +
+		'A rigged character: object = the character, part = its foot bone (rig list {object} names the bones), the same call.'
+});
+
+const RANGE = { type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2, description: 'limit: [min, max] degrees' };
+const AXIS = { type: 'string', enum: AXES };
+
+export const RIG_AI_TOOLS = [
+	{
+		type: 'function',
+		function: {
+			name: 'rig',
+			description:
+				'Rig motion: constraints that hold parts in relation to each other every frame, on every peer (Inspector ▸ Constraints, saved with the scene). They pose a whole object, a child part of a built object, or a bone of a rigged model: object = the object (uuid or exact name), part = a bone or named part inside it (rig list {object} names them). ' +
+				'Kinds: look_at (an axis aims at the target: a piston at its rod end, a head at a ball), copy (copy the target\'s world position / rotation / scale per channel), parent (follow the target keeping today\'s offset: a part that stays with something that is not its parent), limit (clamp local rotation per axis: a joint that turns only between two angles; x / y / z: [min, max] degrees), two_bone_ik (the part is the TIP: its parent and grandparent bend so it reaches the target; pole = where the middle joint points), ik_chain (the tip and `joints` parents above it reach the target: a tail, a crane). ' +
+				'target / pole = an object (uuid or exact name), target_part / pole_part = a bone or part inside it. look_at aim / up = the part\'s axes (+x … -z). copy position / rotation / scale = which channels. weight 0-1 = how much it applies, mute = off but kept; also iterations (ik_chain solver passes, default 12) and name (a label shown in the Inspector). ' +
+				'A stack runs top to bottom (a limit after an IK clamps what the IK did); at most 16 per object. ' +
+				'Constraints turn a node about its OWN origin, not a set_pivot point: make each joint a pivot group (create_pivot) at the joint, as the recipes do; a part inside an object stretched unevenly (scale [1, 0.2, 1]) turns skewed, so keep joints in groups that are not stretched. ' +
+				'set: each entry adds one (kind) or changes one (id; kind cannot change); all entries or none, ONE undo step; the answer gives each id and its status this frame ("on target", "out of reach by 0.12 m"). remove: ids, every constraint moving a part, or all: true. list: one object (with its parts and bones) or every constrained object. ' +
+				'A part inside a rigged model is stored on the model by its bone name (its inner ids are each peer\'s own). While a simulation runs, a dynamic body is left to physics. ' +
+				'Worked builds: ' +
+				RIG_RECIPES.hydraulic_arm +
+				' ' +
+				RIG_RECIPES.leg_reaches_point,
+			parameters: {
+				type: 'object',
+				properties: {
+					action: { type: 'string', enum: ['list', 'set', 'remove'] },
+					object: { type: 'string', description: 'list / remove: uuid or exact name' },
+					part: { type: 'string' },
+					ids: { type: 'array', items: { type: 'string' } },
+					all: { type: 'boolean' },
+					constraints: {
+						type: 'array',
+						maxItems: RIG_MAX_PER_CALL,
+						items: {
+							type: 'object',
+							properties: {
+								object: { type: 'string', description: 'what moves: uuid or exact name' },
+								part: { type: 'string', description: 'a bone or named part inside it (the IK tip)' },
+								id: { type: 'string' },
+								kind: { type: 'string', enum: RIG_KINDS },
+								target: { type: 'string', description: 'uuid or exact name' },
+								target_part: { type: 'string' },
+								aim: { ...AXIS, description: 'look_at: axis that points (default +z; a Cylinder is y)' },
+								up: AXIS,
+								position: { type: 'boolean', description: 'copy channels (default position + rotation)' },
+								rotation: { type: 'boolean' },
+								scale: { type: 'boolean' },
+								x: RANGE,
+								y: RANGE,
+								z: RANGE,
+								pole: { type: 'string', description: 'two_bone_ik: where the knee / elbow points' },
+								pole_part: { type: 'string' },
+								tip_rotation: { type: 'boolean' },
+								joints: { type: 'integer', minimum: 2, maximum: 16, description: 'ik_chain: parents that bend' },
+								weight: { type: 'number', minimum: 0, maximum: 1 },
+								mute: { type: 'boolean' }
+							}
+						}
+					}
+				},
+				required: ['action']
+			}
+		}
+	}
+];
+
+export const RIG_PROMPT =
+	'\nRig motion (rig): look_at, copy, parent, limit, two_bone_ik and ik_chain constraints on an object, a child part or a bone; they hold every frame on every peer. Joints are pivot groups (create_pivot), not set_pivot points.';
+
+/** @param {string} name @param {any} args */
+export async function rigTool(name, args) {
+	if (name !== 'rig') return { error: 'unknown tool ' + name };
+	const { runRig } = await import('./rigToolsRun.js');
+	return runRig(args ?? {});
+}

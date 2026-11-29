@@ -3272,6 +3272,17 @@ export function suspendAnimation(uuid) {
 	suspended.add(uuid);
 }
 
+/**
+ * 107b-props: a hand-set VISIBILITY of an object a flow effect drives (an Inspector toggle, a set by path, a peer's
+ * objectParameters 'visible'): the base the effect restores every frame takes the new value, so the next tick does not
+ * put it back. Only `visible`: re-capturing the whole base here would bake a frame of the animation into it.
+ * @param {string} uuid @param {boolean} visible
+ */
+export function setBaseVisible(uuid, visible) {
+	const base = baseState.get(uuid);
+	if (base) base.visible = !!visible;
+}
+
 /** Resume after a drag: the object's current transform becomes the new base @param {string} uuid */
 export function resumeAnimation(uuid) {
 	if (!suspended.has(uuid)) return;

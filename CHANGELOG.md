@@ -6,6 +6,33 @@
      rendering, so maintainer notes stay out of the user-facing window. No emoji from
      1.64 on (owner rule: no emoji in the UI); the app strips them from older entries. -->
 
+## 1.87.0 — Claude changes anything by name
+
+### Every setting, by its Inspector name
+- **Objects**: an AI app (Claude) can read every setting of an object the way the Inspector shows it and change any of them by name: a light's cone and shadow softness, locking a crate's rotation, a decal's opacity, one tag added or removed, click-through for a wall. Out of range is refused with the range, never clamped. <!-- 107b-props -->
+- **The scene, cameras and joints**: it can read and change the scene's physics and Play settings (gravity, ground, knock, reach, flying, the playing banner) and asks first, like the sky; add a camera and set its lens and framing, or move it to your view; change a joint after it is made (limits, motor, spring, rope, axis) or remove one joint. <!-- 107b-scene -->
+- Nothing here reaches Settings, your account or anything on the never-touch list. Each call is one undo step. <!-- 107b-int-1 path-table walk -->
+
+### Motion and the Timeline
+- **Rig motion**: a new connector tool, `rig`, sets, reads and removes the constraints of Inspector ▸ Constraints (look at, copy, parent, limit rotation, two-bone IK, chain IK) on a whole object, a child part or a bone: a piston stays aimed at its rod end, a joint turns only between two angles, a leg reaches a point. Every peer solves them itself. <!-- 107b-rig -->
+- **Cutscenes and animation**: it can make and edit cutscenes on the Timeline (shots, clips, sound with captions, events, property keys), animate any whole object with keys and easing, play, stop or loop an object's clips, and read and edit .tpanim clip files (put on, trim, split, join, loop, re-key). <!-- 107b-timeline -->
+- **A .tpanim opens in the Preview**: double-click it with nothing selected (or select it with the Preview pinned). It plays on its own skeleton with its facts; Trim, Split here and Loop it make new clip files. <!-- 107b-timeline -->
+
+### History and permissions
+- **Undo, in words**: Claude can tell you what your undo steps were, who made them and when, and press your own Undo and Redo after asking you once (never over someone else's newer change). While it waits, it can say who changed what. <!-- 107b-history -->
+- **Hand edits you can undo**: changing the environment, the scene physics or an object's name by hand is now one undo step (a slider drag is one step). <!-- 107b-history -->
+- **Allow a look change for the whole session**: when Claude asks to change the sky, the lights, the post effects, the baked light or a look preset, you can answer **This session** or **Always**, and it stops asking for that kind. **Settings ▸ Privacy** lists what you allowed, with Revoke. A guest's assistant still asks the host, who can allow it for the session too. <!-- 107b-grants -->
+- A new kind of permission is always asked on its own: an "Allow everything" answer from an earlier version covers only what it named then. <!-- 107b-int-1 -->
+
+### Fixes
+- Hiding or showing an object that has a behaviour on it (a Script node, for example) no longer turns it back on by itself a moment later, on your screen or anyone else's. <!-- 107b-props -->
+
+### For AI agents and developers
+- **Agent contract 1.16.0** (additive, nothing renamed): `list_scene {describe}` and `update_objects {set}` by path; new tools `rig` and the `timeline` family; `create_objects {kind: "camera"}`, `delete_objects` of `joint:<id>`; `undo_last {preview, history, press, to}`; `wait_for_edit {since}` with `by` / `what` / `changes`; `status {access, openQuestions}`. The connector lists 37 tools (117 KB). <!-- 107b-int-1 -->
+
+### Compatibility
+- **Scene files**: no format change. **Sessions**: no new message. <!-- 107b-int-1 -->
+
 ## 1.86.0 — A lighter start
 
 ### Faster to start

@@ -7019,7 +7019,9 @@
 			// 57 M1: a clip PLAYS on the selected character (the drop's assign, without the drag)
 			const pick = selectedSet()[0];
 			if (!pick) {
-				showToast('Select a character, then double-click the clip — or drag it onto one');
+				// 107b-timeline (owner 29 Nov): with nothing selected the clip OPENS — the Preview window plays it on
+				// its own skeleton, with trim / split / loop and "Play on the selection" (it used to only toast)
+				openFilePreview({ title: item.name, kind: 'anim', itemId: item.id, name: item.name, onClose: () => gridEl?.focus() });
 				return;
 			}
 			const { assignClipAsset } = await import('$lib/tpanim/clipAssets.js');

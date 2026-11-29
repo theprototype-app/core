@@ -45,5 +45,7 @@ export const FAMILY_ACTIONS = Object.freeze({
 		pause: 'set_pause_menu',
 		saves: 'set_save_slots',
 		dialogue: 'set_dialogue'
-	}
+	},
+	// 107b-timeline
+	timeline: { list: 'list_sequences', create: 'create_sequence', edit: 'edit_sequence', keys: 'key_object', clips: 'list_clips', play: 'play_clip', clip_file: 'edit_clip', open: 'show_timeline' }
 });

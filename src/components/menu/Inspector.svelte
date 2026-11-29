@@ -134,7 +134,7 @@
 	import { animatedObjects, setAnimationState, restRowsOf } from '$lib/animatedImports';
 	import CharacterSection from './inspector/CharacterSection.svelte';
 	import { captureAutoKey, playheadOf } from '$lib/animationPreview';
-	import { moveObjectToGroup, selectObject, flyTo, setPickThrough } from '$lib/objectActions';
+	import { moveObjectToGroup, selectObject, flyTo, setPickThrough, renameObject } from '$lib/objectActions';
 	import { listPhysicsObjects, enablePhysicsOnSelection, setPhysicsFor, PHYSICS_MATERIALS } from '$lib/physics';
 	import {
 		sceneGravity,
@@ -1759,11 +1759,6 @@
 			setPhysicsFor(object.uuid, { freeze: Object.keys(freeze).length ? freeze : null });
 		});
 		selectedObject.update((v) => v);
-	}
-
-	function sendName() {
-		pokeScene(); // refresh the object list
-		$peers.send({ type: 'name', name: $selectedObject.name, uuid: $selectedObject.uuid });
 	}
 
 	/** 37 R1: the render-order SCRUB — previews unrecorded while it runs, then ONE sealed
@@ -3565,8 +3560,17 @@
 					class="ui-input w-full"
 					value={$selectedObject.name}
 					onchange={(e) => {
-						$selectedObject.name = e.currentTarget.value;
-						sendName();
+						// 107b H1: one undo step, replicated (renameObject records it; an empty name keeps the old one)
+						const name = e.currentTarget.value;
+						if (!name) e.currentTarget.value = $selectedObject.name;
+						else if ($objectsGroup?.getObjectByProperty('uuid', $selectedObject.uuid)) renameObject($selectedObject.uuid, name);
+						else {
+							// not a scene object (no undo step for it): the old direct write
+							$selectedObject.name = name;
+							pokeScene();
+							$peers?.send({ type: 'name', name, uuid: $selectedObject.uuid });
+						}
+						selectedObject.update((v) => v);
 					}}
 				/>
 				<!-- 38 R11: the flowbite hover Tooltip "Name" is the input's own title now -->

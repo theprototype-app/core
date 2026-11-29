@@ -1,5 +1,5 @@
 {
-	"recordedAt": "2026-11-26T01:33:08.651Z",
+	"recordedAt": "2026-11-29T09:11:06.857Z",
 	"settings": {
 		"Theme": {
 			"rows": [
@@ -887,7 +887,17 @@
 		"Undo": {
 			"rows": [
 				"Allow undocking on touch screens",
+				"Apply a look preset",
+				"Bake the lighting",
+				"Change the post effects",
+				"Change the scene lights",
+				"Change the sky",
 				"Customize buttons",
+				"Move my view",
+				"Nothing yet",
+				"Open and close my panels",
+				"Open code for me",
+				"Press my Undo and Redo",
 				"Simplify mesh… (fewer triangles, one undo step)",
 				"Touch tools",
 				"Undo",
@@ -895,18 +905,30 @@
 			],
 			"sections": [
 				"Interface",
-				"Shortcuts"
+				"Shortcuts",
+				"Privacy"
 			]
 		},
 		"Redo": {
 			"rows": [
+				"Apply a look preset",
+				"Bake the lighting",
+				"Change the post effects",
+				"Change the scene lights",
+				"Change the sky",
+				"Move my view",
+				"Nothing yet",
+				"Open and close my panels",
+				"Open code for me",
+				"Press my Undo and Redo",
 				"Redo",
 				"Redo (alternative)",
 				"Touch tools"
 			],
 			"sections": [
 				"Interface",
-				"Shortcuts"
+				"Shortcuts",
+				"Privacy"
 			]
 		},
 		"Redo (alternative)": {
@@ -2539,11 +2561,21 @@
 		"light": {
 			"rows": [
 				"Allow text selection everywhere",
+				"Apply a look preset",
+				"Bake the lighting",
+				"Change the post effects",
+				"Change the scene lights",
+				"Change the sky",
 				"Cinematic view on / off (bounced light and reflections)",
 				"Edit mesh wireframe colour",
 				"Invert look Y",
 				"LOD levels",
 				"Light helper length",
+				"Move my view",
+				"Nothing yet",
+				"Open and close my panels",
+				"Open code for me",
+				"Press my Undo and Redo",
 				"Scene shadow quality",
 				"Selection wireframe",
 				"Shadow quality",
@@ -2562,7 +2594,8 @@
 				"Shortcuts",
 				"Scene",
 				"Import",
-				"VR"
+				"VR",
+				"Privacy"
 			]
 		},
 		"colour": {
@@ -3102,6 +3135,7 @@
 				"LOD 3 keeps",
 				"LOD levels",
 				"Max texture size",
+				"Nothing yet",
 				"Offer Enter VR in a headset browser",
 				"Optimize big models automatically",
 				"Optimize for",
@@ -3125,7 +3159,8 @@
 				"Explorer",
 				"Import",
 				"Export",
-				"VR"
+				"VR",
+				"Privacy"
 			]
 		},
 		"locomotion": {
@@ -3266,11 +3301,18 @@
 		"claude": {
 			"rows": [
 				"AI assistant",
+				"Apply a look preset",
+				"Bake the lighting",
+				"Change the post effects",
+				"Change the scene lights",
+				"Change the sky",
 				"Coding agents",
 				"Let AI agents join as guests",
 				"Move my view",
+				"Nothing yet",
 				"Open and close my panels",
 				"Open code for me",
+				"Press my Undo and Redo",
 				"Voice typing"
 			],
 			"sections": [
@@ -3903,12 +3945,19 @@
 		"assistant": {
 			"rows": [
 				"AI assistant",
+				"Apply a look preset",
+				"Bake the lighting",
 				"Blender and other 3D tools",
+				"Change the post effects",
+				"Change the scene lights",
+				"Change the sky",
 				"Coding agents",
 				"Keep sent pictures in Explorer",
 				"Move my view",
+				"Nothing yet",
 				"Open and close my panels",
 				"Open code for me",
+				"Press my Undo and Redo",
 				"Rigging and animation services",
 				"Voice typing",
 				"Your own GPU box"
@@ -4010,14 +4059,24 @@
 		},
 		"session": {
 			"rows": [
+				"Apply a look preset",
 				"Apply changes",
+				"Bake the lighting",
+				"Change the post effects",
+				"Change the scene lights",
+				"Change the sky",
 				"Clear saved session",
 				"Diagnostics",
 				"Hide my IP",
 				"Let AI agents join as guests",
 				"Limit floods from peers",
 				"Locks",
+				"Move my view",
+				"Nothing yet",
+				"Open and close my panels",
+				"Open code for me",
 				"People leaving",
+				"Press my Undo and Redo",
 				"Require approval to join",
 				"Session size",
 				"Show where AI agents look",
@@ -4565,11 +4624,18 @@
 		},
 		"privacy": {
 			"rows": [
+				"Apply a look preset",
+				"Bake the lighting",
+				"Change the post effects",
+				"Change the scene lights",
+				"Change the sky",
 				"Error reports",
 				"Hide my IP",
 				"Move my view",
+				"Nothing yet",
 				"Open and close my panels",
 				"Open code for me",
+				"Press my Undo and Redo",
 				"Recording the last 10 s",
 				"Usage counts"
 			],
@@ -4804,6 +4870,11 @@
 				"Allow text selection everywhere",
 				"Always show tab strip in windows",
 				"Animation: show / bring to front / hide",
+				"Apply a look preset",
+				"Bake the lighting",
+				"Change the post effects",
+				"Change the scene lights",
+				"Change the sky",
 				"Collapse / expand the selected nodes",
 				"Customize buttons",
 				"Dock resizes the viewport",
@@ -4820,11 +4891,13 @@
 				"Node editor mouse",
 				"Node editor opens",
 				"Node editor: show / bring to front / hide",
+				"Nothing yet",
 				"Object list: show / bring to front / hide",
 				"Open and close my panels",
 				"Open code for me",
 				"Panels button",
 				"Pen only draws",
+				"Press my Undo and Redo",
 				"Reset panel positions",
 				"Reverse trackpad pan",
 				"Right sidebar: show / hide",
@@ -4969,9 +5042,14 @@
 		"ai": {
 			"rows": [
 				"AI assistant",
+				"Apply a look preset",
+				"Bake the lighting",
 				"Blender and other 3D tools",
 				"Both grips scale the world",
 				"Cached downloads",
+				"Change the post effects",
+				"Change the scene lights",
+				"Change the sky",
 				"Coding agents",
 				"Colocation probe",
 				"Compress textures (KTX2)",
@@ -4998,6 +5076,7 @@
 				"Loop select (faces: again = perpendicular; edges: the chain)",
 				"Max texture size",
 				"Move my view",
+				"Nothing yet",
 				"Open and close my panels",
 				"Open code for me",
 				"Optimize big models automatically",
@@ -5005,6 +5084,7 @@
 				"Paint tool (in the UV editor)",
 				"Pen only draws",
 				"Placeholder style",
+				"Press my Undo and Redo",
 				"Project actions",
 				"Require approval to join",
 				"Reset tips",

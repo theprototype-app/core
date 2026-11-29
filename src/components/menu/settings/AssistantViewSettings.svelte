@@ -1,6 +1,6 @@
 <script module>
 	/** 104 C2: what the settings search matches beyond the row names */
-	export const keywords = ['claude', 'assistant', 'ai', 'show', 'move my view', 'camera', 'panels', 'select', 'open code', 'connector', 'privacy', 'permission', 'revoke', 'granted'];
+	export const keywords = ['claude', 'assistant', 'ai', 'show', 'move my view', 'camera', 'panels', 'select', 'open code', 'connector', 'privacy', 'permission', 'revoke', 'granted', 'undo', 'redo', 'sky', 'light', 'post effects', 'bake', 'look preset', 'this session'];
 </script>
 
 <script>
@@ -34,14 +34,24 @@
 	const ROWS = [
 		{ kind: 'panel', label: 'Open and close my panels', desc: 'The Explorer, Objects, Inspector, Flow editor, Code, Timeline, Assets, Preview and Chat; show a file in the Explorer or a node in the Flow editor, and select objects (the view does not move).' },
 		{ kind: 'camera', label: 'Move my view', desc: 'Frame objects, go to a spot or look through a scene camera. Never in a VR headset, never while you drag or type.' },
-		{ kind: 'code', label: 'Open code for me', desc: 'Open a file or a node’s code at a line and select it. It never changes the text.' }
+		{ kind: 'code', label: 'Open code for me', desc: 'Open a file or a node’s code at a line and select it. It never changes the text.' },
+		// 107b H1
+		{ kind: 'undo', label: 'Press my Undo and Redo', desc: 'Undo or redo your own steps for you, in order, as Ctrl+Z and Ctrl+Y do. Never a step out of order, and never over a change someone else made since.' }
+	];
+	// 107b G1: the scene-wide look changes that ask on every call until you allow them (This session / Always)
+	const LOOK_ROWS = [
+		{ kind: 'sky', label: 'Change the sky', desc: 'The sky, background, fog and exposure of the whole scene.' },
+		{ kind: 'light', label: 'Change the scene lights', desc: 'The sun, the ambient light and the environment lights.' },
+		{ kind: 'post', label: 'Change the post effects', desc: 'The look stack of the whole scene (bloom, grading, and the rest).' },
+		{ kind: 'bake', label: 'Bake the lighting', desc: 'Bake light into the scene, and clear a bake.' },
+		{ kind: 'preset', label: 'Apply a look preset', desc: 'Sky, light and post effects together, as one step.' }
 	];
 	/** every grant, re-read whenever one changes (the version is the dependency) */
 	const grants = $derived.by(() => {
 		void version;
 		const g = G;
 		if (!g) return { claude: /** @type {Record<string, boolean>} */ ({}), list: /** @type {any[]} */ ([]) };
-		return { claude: Object.fromEntries(ROWS.map((r) => [r.kind, g.alwaysAllowed(r.kind, APP)])), list: g.showGrants() };
+		return { claude: Object.fromEntries([...ROWS, ...LOOK_ROWS].map((r) => [r.kind, g.alwaysAllowed(r.kind, APP)])), list: g.showGrants() };
 	});
 	const allow = $derived(grants.claude);
 	/** every grant the switches do not show: another app's, and any "This time" */
@@ -65,9 +75,24 @@
 				<Toggle id={'show-allow-' + row.kind} label={row.label} checked={!!allow[row.kind]} onchange={(/** @type {boolean} */ next) => set(row.kind, next)} />
 			</SettingRow>
 		{/each}
+	</Section>
+	<Section variant="card" label="Assistant and the scene's look" badge="This device">
+		{#each LOOK_ROWS as row (row.kind)}
+			<SettingRow id={'row-look-allow-' + row.kind} label={row.label} keywords="assistant claude look permission sky light post bake preset">
+				{#snippet desc()}{row.desc} On: Claude does this without asking. Off: it asks on your screen each time (Allow / This session / Always / Deny). Guests' assistants always ask the host.{/snippet}
+				<Toggle id={'look-allow-' + row.kind} label={row.label} checked={!!allow[row.kind]} onchange={(/** @type {boolean} */ next) => set(row.kind, next)} />
+			</SettingRow>
+		{/each}
+	</Section>
+	<Section variant="card" label="What you allowed" badge="Revoke">
+		{#if !others.length && !anyGranted}
+			<SettingRow id="row-grants-none" label="Nothing yet" keywords="assistant claude permission granted">
+				{#snippet desc()}When you answer Always, This time or This session on a question, it is listed here with Revoke.{/snippet}
+			</SettingRow>
+		{/if}
 		{#each others as g (g.kind + '\n' + g.app + '\n' + g.answer)}
 			<SettingRow id={'row-show-grant-' + g.kind + '-' + slug(g.app)} label={(g.app || 'The assistant') + ' may ' + g.what} keywords="assistant claude permission granted revoke">
-				{#snippet desc()}{g.answer === 'always' ? 'Always, on this device.' : 'Until this page reloads (you answered This time).'}{/snippet}
+				{#snippet desc()}{g.answer === 'always' ? 'Always, on this device.' : g.guest ? 'For this session (you allowed it on their question). Ends when they leave or this page reloads.' : 'Until this page reloads (you answered This time or This session).'}{/snippet}
 				<Button id={'show-grant-revoke-' + g.kind + '-' + slug(g.app)} size="sm" variant="outline" onclick={() => G?.revokeGrant(g.kind, g.app)}>Revoke</Button>
 			</SettingRow>
 		{/each}

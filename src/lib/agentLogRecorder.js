@@ -12,7 +12,8 @@ import { undoStack, undoEntry, historyBatchOpen } from './history.js';
 import { setAiToolObserver } from './ai/tools.js';
 import { objectsGroup } from '../stores/sceneStore';
 import { peers, showToast } from '../stores/appStore';
-import { summarizeToolCall, touchedUuids, entryId } from './agentLogCore.js';
+import { entryId } from './agentLogCore.js';
+import { summarizeToolCall, touchedUuids } from './agentLogSummary.js';
 import { publishAgentEntry, publishAgentUndone, setAgentUndoHandler, agentLog, agentName } from './agentLog.js';
 import { agentInbox } from './agent/agentInbox.js';
 import { peerEditLog } from './peerFacts.js';
@@ -136,7 +137,7 @@ export function recordingThisCall() {
  * @param {number} count
  * @returns {Promise<any>}
  */
-export async function undoLastCalls(count) {
+export async function undoLastCalls(count, opts = /** @type {{preview?: boolean}} */ ({})) {
 	// a call's line lands just after its result: the call before this one must be in the log first
 	await Promise.all([...settling]);
 	/** @type {any} */
@@ -156,6 +157,8 @@ export async function undoLastCalls(count) {
 		};
 	});
 	const conflicts = undoConflicts(rows, peerEditLog(), { ignoreMovesUntil: simSeenAt, nameOf, peerName: agentName });
+	// 107b H1: say what it would take back, and change nothing
+	if (opts.preview) return previewAnswer(lines.map((l) => ({ tool: l.tool, text: l.text })), conflicts);
 	if (conflicts.length) return { error: conflictWords(conflicts), refused: true, conflicts, undone: [] };
 	/** @type {{tool: string, text: string}[]} */
 	const undone = [];
@@ -165,6 +168,32 @@ export async function undoLastCalls(count) {
 	}
 	if (!undone.length) return { error: 'that step could not be undone right now (an Edit Mesh session is open?). Nothing was changed.' };
 	return { undone, count: undone.length, ...(undone.length < count ? { note: 'Only ' + undone.length + ' of yours could be undone.' } : {}) };
+}
+
+/**
+ * 107b H1: a preview's answer — what a plain undo_last would take back, or why it would refuse. Nothing changed.
+ * @param {{tool: string, text: string}[]} would @param {any[]} conflicts
+ */
+export function previewAnswer(would, conflicts) {
+	if (conflicts.length) return { preview: true, wouldRefuse: true, conflicts, note: conflictWords(conflicts) };
+	return { preview: true, wouldUndo: would, count: would.length, note: 'Nothing changed yet. Call undo_last without preview to take ' + (would.length === 1 ? 'it' : 'these') + ' back.' };
+}
+
+/** 107b H1: an agent call's own words for each step it made (the history list says "added 3 boxes", not "ran create_objects") */
+export function stepTextOf() {
+	const byId = new Map(get(agentLog).map((l) => [l.id, l]));
+	/** @type {Map<any, string>} */
+	const texts = new Map();
+	for (const [id, steps] of historyOf) {
+		const text = byId.get(id)?.text;
+		if (text) for (const s of steps) texts.set(s, String(text));
+	}
+	return (/** @type {any} */ entry) => texts.get(entry);
+}
+
+/** 107b H1: a running simulation streams moves nobody made by hand, up to this time (ms; 0 = none) */
+export function movesIgnoredUntil() {
+	return simSeenAt;
 }
 
 /** the conflict rows for some of this agent's lines (who changed their objects since) @param {any[]} lines @param {any[]} stack */

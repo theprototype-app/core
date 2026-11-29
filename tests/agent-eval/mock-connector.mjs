@@ -29,10 +29,41 @@ const TEXTURED = new Set(['Floor', 'Table']);
 let made = 0;
 /** the scene `scene {open}` switched to (the room starts in Workshop, with unsaved changes) */
 let openScene = 'Workshop';
+/**
+ * 107b-props (I1): list_scene {describe} from scene.json's `describe` table (object → areas → {field: value}).
+ * @param {string} ref a uuid or name @param {any} paths
+ */
+function describeOf(ref, paths) {
+	const o = scene.list_scene.objects.find((/** @type {any} */ x) => x.uuid === ref || x.name === ref);
+	if (!o) return { error: 'no object with uuid or name "' + ref + '"' };
+	const table = scene.describe?.[o.uuid] ?? scene.describe?.default ?? {};
+	const want = Array.isArray(paths) && paths.length ? paths : null;
+	const areas = Object.entries(table).map(([area, fields]) => ({
+		area,
+		fields: Object.entries(/** @type {Record<string, any>} */ (fields)).map(([key, value]) => ({ path: key ? area + '.' + key : area, type: typeof value === 'boolean' ? 'bool' : Array.isArray(value) ? 'list' : typeof value === 'number' ? 'number' : 'string', value })).filter((f) => !want || want.some((w) => f.path === w || f.path.startsWith(w + '.')))
+	})).filter((a) => a.fields.length);
+	return { target: o.uuid, name: o.name, areas, write: 'update_objects {updates: [{uuid: "' + o.uuid + '", set: {"<path>": value}}]}' };
+}
+
+/** the paths an update_objects call sets (each update's `set`, nested objects flattened) @param {any} args */
+function setPaths(args) {
+	/** @type {string[]} */
+	const out = [];
+	/** @param {string} prefix @param {any} v */
+	const walk = (prefix, v) => {
+		if (v && typeof v === 'object' && !Array.isArray(v)) for (const [k, x] of Object.entries(v)) walk(prefix ? prefix + '.' + k : k, x);
+		else if (prefix) out.push(prefix);
+	};
+	for (const u of Array.isArray(args?.updates) ? args.updates : []) if (u?.set) walk('', u.set);
+	return out;
+}
+
 /** @param {string} tool @param {any} args */
 function answer(tool, args) {
 	switch (tool) {
 		case 'list_scene':
+			// 107b-props (I1): {describe} = one object's Inspector fields by path (the scene file's describe table)
+			if (typeof args?.describe === 'string') return describeOf(args.describe, args.paths);
 			return scene.list_scene;
 		case 'status':
 			return scene.status;
@@ -57,10 +88,23 @@ function answer(tool, args) {
 			return { groups: { Input: ['time', 'uv', 'color'], Math: ['sin', 'multiply', 'add'], Output: ['surface (albedo, emissive, roughness, metalness, opacity)'] } };
 		case 'get_post':
 			return { enabled: false, effects: [] };
+		// 107b-timeline: the room has one sequence (the intro) and the door has a keys clip
+		case 'list_sequences':
+			return args?.sequence
+				? { id: 'seq-intro', name: 'Intro', duration: 10, fps: 30, autoplay: false, loop: false, tracks: [{ id: 'tr-1', kind: 'clip', name: 'Animation', items: [{ id: 'it-1', t: 4, dur: 1.5, object: 'door-1', objectName: 'Door', clip: 'Open', speed: 1 }] }, { id: 'tr-2', kind: 'event', name: 'Event', items: [{ id: 'it-2', t: 5, name: 'lights' }] }] }
+				: { sequences: [{ id: 'seq-intro', name: 'Intro', duration: 10, fps: 30, autoplay: false, loop: false, tracks: [{ id: 'tr-1', kind: 'clip', name: 'Animation', items: 1 }, { id: 'tr-2', kind: 'event', name: 'Event', items: 1 }] }] };
+		case 'list_clips':
+			return args?.object === 'door-1' || args?.object === 'Door' ? { object: 'door-1', name: 'Door', clips: [{ clip: 'Open', id: 'default', kind: 'keys', duration: 1.5, loop: 'once', default: true, channels: ['rotation'] }], playing: null } : { object: args?.object ?? '', clips: [], playing: null, note: 'no clips: key it (timeline {action: "keys"})' };
 		case 'set_sky':
-		case 'set_light':
+		case 'set_light': {
+			// 107b G1: a question still open (status openQuestions) is the only confirmId the tab knows; the same call again
+			// returns that question (reused), never a second card
+			const open = (scene.status?.openQuestions ?? []).filter((/** @type {any} */ q) => q.tool === tool);
+			if (args?.confirmId && open.length && !open.some((/** @type {any} */ q) => q.confirmId === args.confirmId)) return { error: 'no question "' + String(args.confirmId).slice(0, 40) + '" is open for ' + tool + ': call again without confirmId to ask again' };
+			if (!args?.confirmId && open.length) return { needsConfirm: true, status: 'pending', confirmId: open[0].confirmId, summary: open[0].summary, reused: true, note: 'This call is already waiting for an answer: call again with {"confirmId": "' + open[0].confirmId + '", "wait": 30}.' };
 			if (!args?.confirmId) return { needsConfirm: true, confirmId: 'c-2', summary: 'the sky and light of the whole scene', note: 'Repeat the call with confirmId (and wait up to 60 s) after telling the person the host was asked.' };
 			return { ok: true };
+		}
 		case 'validate_scene':
 			return { ok: false, issues: [{ level: 'warn', code: 'walk-no-spawn', message: 'Play walks but there is no spawn', fix: 'game_setup {spawn}' }] };
 		case 'set_post':
@@ -83,7 +127,32 @@ function answer(tool, args) {
 			if (args?.action && args.action !== 'code') return { ok: true, action: args.action, changed: true, visible: true, front: true };
 			return { opened: 'door.js', line: Number(args?.line) || 1 };
 		case 'undo_last':
+			// 107b H1: the list in words, a preview, the person's own Undo (asked once on their screen)
+			if (args?.history === true)
+				return {
+					undo: [
+						{ id: 'h7', what: 'moved Crate', by: 'you', ago: 'just now' },
+						{ id: 'h6', what: 'renamed Box to Table', by: 'you', ago: '1 min ago' },
+						{ id: 'h5', what: 'moved Lamp', by: 'you', ago: '3 min ago' },
+						{ id: 'h4', what: 'changed the floor colour', by: 'Claude (connector)', ago: '4 min ago' }
+					],
+					redo: [],
+					undoCount: 4,
+					redoCount: 0
+				};
+			if (args?.preview === true) return { preview: true, wouldUndo: [{ tool: 'set_look', text: 'changed the floor colour' }], count: 1, note: 'Nothing changed yet.' };
+			if (args?.press && !args?.confirmId) return { needsConfirm: true, confirmId: 'p-1', summary: 'press your Undo', note: 'The person was asked on their own screen. Call again with confirmId.' };
+			if (args?.press) return { undone: [{ id: 'h6', what: 'moved Crate', by: 'you' }], count: 1 };
 			return { undone: [{ text: 'changed the floor colour' }] };
+		case 'rig': {
+			// 107b K1: list answers the scene's own stack (scene-machine.json `rig`), set / remove answer as the tab does
+			const a = String(args?.action ?? '');
+			if (a === 'list') return args?.object ? { object: args.object, constraints: (scene.rig?.objects ?? []).filter((o) => o.object === args.object || o.in === args.object).flatMap((o) => o.constraints.map((c) => ({ on: o.object, ...c }))), parts: [] } : (scene.rig ?? { objects: [], note: 'no object has a constraint yet' });
+			if (a === 'remove') return { ok: true, removed: [{ object: String(args?.object ?? ''), id: 'c1a', kind: 'look_at' }], note: 'One undo step puts them back.' };
+			return { ok: true, set: (Array.isArray(args?.constraints) ? args.constraints : []).map((c, i) => ({ object: c?.object, id: 'cn' + i, kind: c?.kind, status: 'on target' })), note: 'Every peer solves these each frame; one undo step takes the whole call back.' };
+		}
+		case 'wait_for_edit':
+			return { changed: true, at: 1_700_000_000_000, by: 'Ana', what: 'moved', changes: [{ by: 'Ana', what: 'moved', object: 'Crate', at: 1_700_000_000_000 }, { by: 'you', what: 'renamed Box to Table', at: 1_699_999_990_000 }] };
 		case 'probe': {
 			// 104 B1: the room's floor is a flat 0 everywhere; a ray meets the floor too
 			const at = Array.isArray(args?.at) ? args.at : [0, 0];
@@ -112,7 +181,8 @@ server.setRequestHandler(CallToolRequestSchema, async (/** @type {any} */ r) => 
 	}
 	// 107 T0: a family's batch ({shapes: [{action: 'tube', …}]}) has no action of its own; its entries' actions are logged
 	const list = typeof args.action !== 'string' ? Object.values(args).find((v) => Array.isArray(v) && v.some((x) => typeof x?.action === 'string')) : undefined;
-	const row = { t: Date.now(), tool: name, action: typeof args.action === 'string' ? args.action : undefined, ...(list ? { batch: [...new Set(list.map((/** @type {any} */ x) => x?.action).filter((/** @type {any} */ a) => typeof a === 'string'))] } : {}), fine: call.tool, error: call.error };
+	// 107b H1: the argument names (a request can ask for undo_last {press} rather than plain undo_last)
+	const row = { t: Date.now(), tool: name, action: typeof args.action === 'string' ? args.action : undefined, keys: Object.keys(args), ...(list ? { batch: [...new Set(list.map((/** @type {any} */ x) => x?.action).filter((/** @type {any} */ a) => typeof a === 'string'))] } : {}), fine: call.tool, error: call.error, ...(call.tool === 'update_objects' && setPaths(call.args).length ? { sets: setPaths(call.args) } : {}), ...(call.tool === 'list_scene' && typeof call.args?.describe === 'string' ? { describe: call.args.describe } : {}) };
 	fs.appendFileSync(logFile, JSON.stringify(row) + '\n');
 	if (call.error) {
 		const refused = { content: [{ type: 'text', text: call.error }], isError: true };

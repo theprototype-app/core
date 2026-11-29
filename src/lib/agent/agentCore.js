@@ -15,7 +15,7 @@
 import { TP_AGENT_VERSION } from './contract.js';
 
 /** Tools that change nothing in the shared scene, so a viewer may run them. */
-export const READ_ONLY_TOOLS = new Set(['list_scene', 'describe_node_types', 'what_can_you_do', 'list_materials', 'get_material', 'describe_shader_nodes', 'get_post', 'list_hud', 'get_environment', 'search_assets', 'inspect_runtime', 'validate_scene', 'logs', 'probe']);
+export const READ_ONLY_TOOLS = new Set(['list_scene', 'describe_node_types', 'what_can_you_do', 'list_materials', 'get_material', 'describe_shader_nodes', 'get_post', 'list_hud', 'get_environment', 'search_assets', 'inspect_runtime', 'validate_scene', 'logs', 'probe', 'list_sequences', 'list_clips']);
 
 /** Longest waitForEdit (ms). */
 export const MAX_WAIT_MS = 10 * 60 * 1000;
@@ -115,6 +115,8 @@ export function toolName(tool) {
  * @property {() => {name: string, reason: string}[]} missingTools
  * @property {() => any[]} missingModules
  * @property {(cb: () => void) => () => void} onSceneChange
+ * @property {(since: number) => Array<{by: string, what: string, object?: string, uuid?: string, at: number}>} [changesSince] (107b H1)
+ *   who changed what since a moment (other people, and the person at this tab), newest first, this agent's own left out
  * @property {(cb: (ping: any) => void) => () => void} [onPing] mcp-diorama2 (19): a person's NEW ping (as where_are_users
  *   reads one) — wait_for_edit wakes on it, because "build here" starts with a ping and changes nothing
  * @property {(opts: any) => Promise<string|null>} screenshot
@@ -394,9 +396,25 @@ export function createAgentCore(deps) {
 		};
 	}
 
-	/** @param {number} [timeoutMs] @returns {Promise<import('./contract.js').TpAgentEditWait>} */
-	function waitForEdit(timeoutMs = DEFAULT_WAIT_MS) {
+	/** 107b H1: the changes since a moment, never throwing @param {number} since */
+	function changesSince(since) {
+		try {
+			return deps.changesSince?.(since) ?? [];
+		} catch {
+			return [];
+		}
+	}
+
+	/** @param {number} [timeoutMs] @param {{since?: any}} [opts] @returns {Promise<import('./contract.js').TpAgentEditWait>} */
+	function waitForEdit(timeoutMs = DEFAULT_WAIT_MS, opts = {}) {
 		const ms = Math.max(0, Math.min(MAX_WAIT_MS, Number.isFinite(Number(timeoutMs)) ? Number(timeoutMs) : DEFAULT_WAIT_MS));
+		const since = Number(opts?.since);
+		const startedAt = now();
+		// 107b H1: "what changed since" — answered at once when something did
+		if (Number.isFinite(since) && since > 0 && deps.changesSince) {
+			const earlier = changesSince(since);
+			if (earlier.length) return Promise.resolve({ changed: /** @type {const} */ (true), at: earlier[0].at, by: earlier[0].by, what: earlier[0].what, changes: earlier });
+		}
 		return new Promise((resolve) => {
 			let done = false;
 			/** @type {() => void} */
@@ -410,7 +428,12 @@ export function createAgentCore(deps) {
 				try {
 					off();
 				} catch {}
-				resolve(result);
+				if (!result.changed || !deps.changesSince) return resolve(result);
+				// 107b H1: say who changed what — a beat later, so the edit that woke us is in the log
+				setTimer(() => {
+					const list = changesSince(startedAt - 1);
+					resolve(list.length ? { ...result, by: list[0].by, what: list[0].what, changes: list } : result);
+				}, 30);
 			}
 			let primed = false;
 			const offScene = deps.onSceneChange(() => {

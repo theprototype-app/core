@@ -28,7 +28,7 @@ export async function animateParts(spec) {
 	const action = spec?.action ?? 'parts';
 	if (action !== 'parts') {
 		const run = CHARACTER_ACTIONS[action];
-		if (!run) return { error: 'action: parts (keys on named parts, the default), pose, joints, apply or locomotion' };
+		if (!run) return { error: 'action: parts (keys on named parts, the default), pose, joints, apply, locomotion or clip' };
 		return await run(spec);
 	}
 	const group = get(objectsGroup);

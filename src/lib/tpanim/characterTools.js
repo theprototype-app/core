@@ -24,7 +24,8 @@ import {
 	setAnimGraph,
 	hasAnimatedImport,
 	animatedImportPayload,
-	MAX_SAVED_BYTES
+	MAX_SAVED_BYTES,
+	threeClipOf
 } from '../animatedImports';
 import { beginHistoryBatch, endHistoryBatch, historyBatchOpen } from '../history';
 import { restOf, checkJoints, buildPoseClip, poseOfClip, jointFacts, POSE_CLIP } from './poseCore.js';
@@ -302,4 +303,74 @@ export async function characterLocomotion(spec) {
 }
 
 /** the actions animate_parts takes besides keys on parts @type {Record<string, (spec: any) => Promise<any>>} */
-export const CHARACTER_ACTIONS = { pose: poseCharacter, joints: characterJoints, apply: applyCharacterClip, locomotion: characterLocomotion };
+/**
+ * 108 clip-keys — clip: a READ. One clip of a model, by name: a clip file on it, one of its own clips, or a clip of
+ * keys in the Animation window (what Edit as keys makes) — its length and, per node, the properties keyed and how many
+ * keys each has. The person turns a clip into keys (Animation window ▸ Edit as keys); a clip file is never changed.
+ * @param {any} spec {object, clip}
+ */
+export async function characterClipRead(spec) {
+	const root = rootOf(spec?.object);
+	if (!root) return { error: 'no object "' + String(spec?.object ?? '').slice(0, 60) + '" — pass its uuid (list_scene) or exact name' };
+	const ap = await import('../animationPreview');
+	const own = clipInfo(root.uuid).map((c) => c.name);
+	const keyed = ap.clipList(root.uuid).map((c) => c.name);
+	const names = [...own, ...keyed.filter((n) => !own.includes(n))];
+	if (!names.length) return { error: label(root) + ' has no clips yet' };
+	const picked = pickClip(names, spec?.clip);
+	if ('error' in picked) return picked;
+	const name = picked.name;
+	/** @type {Map<string, Record<string, number>>} node -> property -> keys */
+	const nodes = new Map();
+	const add = (/** @type {string} */ node, /** @type {string} */ prop, /** @type {number} */ n) => {
+		const row = nodes.get(node) ?? {};
+		row[prop] = Math.max(row[prop] ?? 0, n);
+		nodes.set(node, row);
+	};
+	let duration = 0;
+	/** @type {any} */
+	let about;
+	if (own.includes(name)) {
+		const clip = threeClipOf(root.uuid, name);
+		if (!clip) return { error: '"' + name + '" is not bound on ' + label(root) + ' yet' };
+		const { PropertyBinding } = await import('three');
+		for (const t of clip.tracks) {
+			const p = PropertyBinding.parseTrackName(t.name);
+			add(p.nodeName, p.propertyName === 'quaternion' ? 'rotation' : p.propertyName, t.times.length);
+		}
+		duration = clip.duration;
+		const ref = clipRefsOf(root).find((r) => r.name === name);
+		const { itemByHash } = await import('../explorer');
+		about = ref ? { kind: 'file', file: itemByHash(ref.hash)?.name ?? null } : { kind: 'own' };
+	} else {
+		const { parseNodeChannel } = await import('../nodeChannel.js');
+		const id = ap.clipIdByName(root.uuid, name);
+		const clip = id ? ap.getAnimSet(root.uuid)?.clips[id] : null;
+		if (!clip) return { error: 'no clip "' + name + '" on ' + label(root) };
+		for (const t of clip.tracks) {
+			const nc = parseNodeChannel(t.channel);
+			add(nc ? nc.node : root.name || 'the model', nc ? nc.channel : t.channel, t.keys.length);
+		}
+		duration = clip.duration;
+		about = { kind: 'keys', ...(clip.source ? { from: clip.source.name } : {}) };
+	}
+	const rows = [...nodes].map(([node, props]) => ({ node, ...props }));
+	const keys = rows.reduce((n, r) => n + Object.entries(r).reduce((m, [k, v]) => m + (k === 'node' ? 0 : Number(v)), 0), 0);
+	return {
+		object: root.name,
+		uuid: root.uuid,
+		clip: name,
+		...about,
+		duration: Math.round(duration * 1000) / 1000,
+		nodes: rows.length,
+		keys,
+		tracks: rows.slice(0, 60),
+		...(rows.length > 60 ? { more: rows.length - 60 } : {}),
+		note:
+			about.kind === 'keys'
+				? 'Keys the person edits one by one in the Animation window; Save as clip file there writes them to a new clip file.'
+				: 'A clip file plays as it is. The person opens it as keys in the Animation window (Edit as keys) to move them one by one; the file is never changed.'
+	};
+}
+
+export const CHARACTER_ACTIONS = { pose: poseCharacter, joints: characterJoints, apply: applyCharacterClip, locomotion: characterLocomotion, clip: characterClipRead };

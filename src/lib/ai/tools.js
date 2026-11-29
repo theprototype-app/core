@@ -1920,14 +1920,14 @@ export const AI_TOOLS = [
 				"Animate a model's NAMED PARTS, and pose and animate CHARACTERS. action (default \"parts\"): " +
 				"parts = one clip of keys on named parts (child nodes from list_scene: a rotor, a door, a lid) — e.g. spin a rotor: tracks [{part: 'rotor', keys: [{t: 0, rot: [0, 0, 0]}, {t: 1, rot: [0, 360, 0]}]}], loop true. Keys are offsets from each part's rest pose (mode 'relative', the default; 'absolute' = local values). rot is Euler degrees [x, y, z]; pos metres [x, y, z]; scale a factor. " +
 				'pose = a rigged humanoid character in one pose by JOINT NAME (hips, spine, chest, neck, head, left/rightShoulder, UpperArm, LowerArm, Hand, UpperLeg, LowerLeg, Foot, Toes, fingers; words work too: "left elbow", "right knee"): joints {rightUpperArm: "up", rightLowerArm: "up in", head: [0, 20, 0], hips: {move: [0, -0.3, 0]}, leftUpperLeg: "rest"}. A direction (up, down, forward, back, left, right, out, in, or two: "up out") points the joint\'s bone that way (head, neck, spine and hips: where their front faces); [x, y, z] turns it in degrees about the character\'s own axes from its rest pose (x bends forward, y turns to its left, z leans to its right). The pose is ONE clip on the character (clip, default "Pose"); another pose call of that clip changes only the joints it names (reset: true starts from rest). A bone does not move with update_objects: pose it. ' +
-				'joints = which joints a character has and what its rest looks like (T-pose or A-pose). apply = put a clip on the character, retargeted to its skeleton: another character\'s (from = that character, clip = its clip: "use the knight\'s walk on the robot"), or a clip file or Motion pack clip by name. locomotion = the Locomotion preset (idle / walk / run by speed, jump and fall, driven by how it moves in Play; missing clips come from the Motion pack). ' +
-				'Every action plays on every peer, is saved with the scene and is ONE undo step; a refused call changes nothing.',
+				'joints = which joints a character has and what its rest looks like (T-pose or A-pose). apply = put a clip on the character, retargeted to its skeleton: another character\'s (from = that character, clip = its clip: "use the knight\'s walk on the robot"), or a clip file or Motion pack clip by name. locomotion = the Locomotion preset (idle / walk / run by speed, jump and fall, driven by how it moves in Play; missing clips come from the Motion pack). clip = read one clip of the model (clip: its name): a clip file, its own clip or a clip of keys, with each node\'s keyed properties and key counts (the person edits a clip as keys in the Animation window). ' +
+				'Every action but the reads (joints, clip) plays on every peer, is saved with the scene and is ONE undo step; a refused call changes nothing.',
 			parameters: {
 				type: 'object',
 				properties: {
-					action: { type: 'string', enum: ['parts', 'pose', 'joints', 'apply', 'locomotion'], description: 'default parts' },
+					action: { type: 'string', enum: ['parts', 'pose', 'joints', 'apply', 'locomotion', 'clip'], description: 'default parts' },
 					object: { type: 'string', description: 'the model: its uuid (from list_scene) or exact name' },
-					clip: { type: 'string', description: 'the clip name, e.g. "Spin" or "Open"; pose: default "Pose"; apply: the clip to use' },
+					clip: { type: 'string', description: 'the clip name, e.g. "Spin" or "Open"; pose: default "Pose"; apply: the clip to use; clip: the clip to read' },
 					tracks: {
 						type: 'array',
 						items: {

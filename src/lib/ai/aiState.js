@@ -3,6 +3,7 @@
 // whole agent tool set behind it (ai/tools, lookTools, flowTools, ~150 KB gz) load on the first prompt.
 // assistant.js re-exports these same stores, so both import paths see one conversation.
 import { writable } from 'svelte/store';
+import { registerAssistantState } from '../connector/connectorStore.js';
 
 /**
  * @typedef {{role: 'user'|'assistant'|'tool-status'|'error'|'summary', content: string, streaming?: boolean, images?: {url: string, name: string}[]}} UiMessage
@@ -44,3 +45,6 @@ export function stopAi() {
 	handedStop?.();
 	loaded?.stopAi();
 }
+
+// 108 A1: the connector's hand-over reads these through the connector leaf (see registerAssistantState)
+registerAssistantState({ aiBusy, aiStatus, setHandedRun });

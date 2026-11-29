@@ -19,7 +19,9 @@
 import { get } from 'svelte/store';
 import { beginHistoryBatch, endHistoryBatch, undoStack, undo } from '$lib/history';
 import { showInfoToast, dismissToastById, showToastById } from '../../stores/appStore.js';
-import { aiBusy, aiStatus, setHandedRun } from '../ai/aiState.js';
+import { assistantStateOf } from './connectorStore.js';
+// aiState is NEVER imported here (statically or by import()): either edge split it out of its boot chunk, one file
+// more with the export WATCH at 900/900. aiState registers its stores in connectorStore at boot instead.
 import { aiReady, activeAiConfig } from '../ai/providers.js';
 import {
 	ASSISTANT_KIND,
@@ -73,6 +75,11 @@ export function createHandOver(deps) {
 	/** while true the run holds the history batch (createConnectorAgent's holdsBatch) */
 	let holding = false;
 	const debug = { runs: 0, refused: 0, stopped: 0, last: /** @type {any} */ (null) };
+	/** the person's own Assistant is running a prompt (or a hand-over) */
+	const aiBusyNow = () => {
+		const st = assistantStateOf();
+		return st ? get(st.aiBusy) : false;
+	};
 
 	/** @param {string} msg @param {any} [extra] */
 	const refuse = (msg, extra) => {
@@ -119,10 +126,11 @@ export function createHandOver(deps) {
 		beginHistoryBatch();
 		const before = get(undoStack);
 		const top = before[before.length - 1] ?? null;
-		aiBusy.set(true);
-		aiStatus.set('Working on a task from ' + app + '…');
+		const st = /** @type {import('./connectorStore.js').AssistantState} */ (assistantStateOf()); // run() checked it
+		st.aiBusy.set(true);
+		st.aiStatus.set('Working on a task from ' + app + '…');
 		const stop = () => controller.abort();
-		setHandedRun(stop);
+		st.setHandedRun(stop);
 		showInfoToast(LINE_ID, lineText(app, task), [{ label: 'Stop', action: stop, keepOpen: true }], undefined, true);
 		const batchLabel = deps.label() + ': Assistant task “' + task.replace(/\s+/g, ' ').slice(0, 40) + '”';
 		run.done = (async () => {
@@ -171,9 +179,9 @@ export function createHandOver(deps) {
 				endHistoryBatch(batchLabel);
 				holding = false;
 				deps.pin(null);
-				aiBusy.set(false);
-				aiStatus.set('');
-				setHandedRun(null);
+				st.aiBusy.set(false);
+				st.aiStatus.set('');
+				st.setHandedRun(null);
 				if (current === run) current = null;
 			}
 			const after = get(undoStack);
@@ -226,15 +234,16 @@ export function createHandOver(deps) {
 		const task = checked.task;
 		if (ctx.scope !== 'edit') return refuse('This connection is look-only, so it cannot hand over tasks.');
 		if (deps.viewer()) return refuse('You are a viewer in this session, so tasks cannot be handed to the Assistant here.', { viewer: true });
+		if (!assistantStateOf()) return refuse('This page has no Assistant, so nothing can be handed over.');
 		if (!aiReady()) return refuse('The person has no AI provider set for their Assistant (Settings ▸ AI), so nothing can be handed over.', { providerSet: 'no' });
-		if (get(aiBusy) && !current) return refuse('busy: the person is using their Assistant right now. Try again when status.assistant.busy is false.', { busy: true });
+		if (aiBusyNow() && !current) return refuse('busy: the person is using their Assistant right now. Try again when status.assistant.busy is false.', { busy: true });
 		const wait = pace.check();
 		if (wait) return refuse('At most 6 hand-overs in 10 minutes: try again in ' + wait + ' s.', { retryAfter: wait });
 		const go = async () => {
 			// one at a time: a second waits for the first, then is refused busy
 			const ahead = current;
 			if (ahead && !(await within(ahead, WAIT_MS))) return refuse('busy: the Assistant is still working on an earlier task. Try again when status.assistant.busy is false.', { busy: true });
-			if (current || (get(aiBusy) && !current)) return refuse('busy: the Assistant is working on another task.', { busy: true });
+			if (current || aiBusyNow()) return refuse('busy: the Assistant is working on another task.', { busy: true });
 			if (pace.check()) return refuse('At most 6 hand-overs in 10 minutes.', { retryAfter: pace.check() });
 			return awaitReply(start(app, task, ctx));
 		};
@@ -259,7 +268,7 @@ export function createHandOver(deps) {
 	return {
 		run,
 		/** status.assistant @returns {ReturnType<typeof assistantStatus>} */
-		status: () => assistantStatus({ providerSet: aiReady(), busy: !!current || get(aiBusy), viewer: deps.viewer() }),
+		status: () => assistantStatus({ providerSet: aiReady(), busy: !!current || aiBusyNow(), viewer: deps.viewer() }),
 		/** a hand-over run is going (the dispatcher refuses the app's own edits meanwhile) */
 		busy: () => !!current,
 		/** the run holds the history batch (createConnectorAgent's holdsBatch) */

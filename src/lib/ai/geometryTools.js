@@ -611,7 +611,7 @@ function carriedSelection(fe, object, carry) {
 
 /** null or {kept} when it ran, else the error
  * @param {any} fe @param {string} uuid @param {any} object @param {'faces'|'vertices'} mode @param {any} op @param {any[]} picked @param {any[]} tris
- * @returns {string | null | {kept: number[] | null}} */
+ * @returns {string | null | {kept: number[] | null, note?: string}} */
 function runOp(fe, uuid, object, mode, op, picked, tris) {
 	const name = String(op.op);
 	if (mode === 'faces' && (REGION_MESH_OPS.includes(name) || WHOLE_OPS.includes(name))) {

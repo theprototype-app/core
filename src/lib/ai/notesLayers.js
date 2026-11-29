@@ -194,7 +194,7 @@ export async function updateLayerRow(spec) {
 	if (spec.color !== undefined) patch.color = spec.color.toLowerCase();
 	if (spec.locked !== undefined) patch.locked = spec.locked;
 	if (Object.keys(patch).length) tidy.updateLayer(layer.id, patch);
-	const now = tidy.sceneLayers().find((/** @type {any} */ l) => l.id === layer.id);
+	const now = tidy.sceneLayers().find((/** @type {any} */ l) => l.id === layer.id) ?? layer;
 	return { uuid: 'layer:' + now.name, ok: true, ...(created ? { created: true } : {}), layer: { name: now.name, color: now.color, locked: !!now.locked, objects: tidy.membersOf(now.id).length } };
 }
 

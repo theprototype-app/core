@@ -57,7 +57,7 @@ export function relativeView(pose, move) {
 	const closer = move.closer === undefined ? null : num(move.closer);
 	if (move.closer !== undefined && (closer === null || closer > 0.95 || closer < -4)) return { error: 'move.closer: from -4 (five times as far) to 0.95 (almost there)' };
 	for (const k of ['turn', 'tilt', 'orbit']) if (move[k] !== undefined && (num(move[k]) === null || Math.abs(move[k]) > 180)) return { error: 'move.' + k + ': degrees, -180 to 180' };
-	if (move.pan !== undefined && !(Array.isArray(move.pan) && move.pan.length === 2 && move.pan.every((n) => num(n) !== null && Math.abs(n) <= 1000))) return { error: 'move.pan: [right, up] metres (each within 1 km)' };
+	if (move.pan !== undefined && !(Array.isArray(move.pan) && move.pan.length === 2 && move.pan.every((/** @type {any} */ n) => num(n) !== null && Math.abs(n) <= 1000))) return { error: 'move.pan: [right, up] metres (each within 1 km)' };
 	if (move.orbit) {
 		const d = yaw(sub(position, target), move.orbit * DEG);
 		position = add(target, d);

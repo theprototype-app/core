@@ -72,9 +72,6 @@ function answer(tool, args) {
 				return args.positions === true && positions ? page : rest;
 			}
 			return scene.list_scene;
-		// 107b-nodes (N1): a room with a HUD answers it
-		case 'list_hud':
-			return scene.list_hud ?? { huds: [], note: 'no HUD yet: create_hud makes one' };
 		case 'status':
 			return scene.status;
 		case 'where_are_users':
@@ -162,8 +159,11 @@ function answer(tool, args) {
 			if (a === 'remove') return { ok: true, removed: [{ object: String(args?.object ?? ''), id: 'c1a', kind: 'look_at' }], note: 'One undo step puts them back.' };
 			return { ok: true, set: (Array.isArray(args?.constraints) ? args.constraints : []).map((c, i) => ({ object: c?.object, id: 'cn' + i, kind: c?.kind, status: 'on target' })), note: 'Every peer solves these each frame; one undo step takes the whole call back.' };
 		}
-		// 107b P1: the room's game has a menu HUD; Play and presses are the person's own (asked once on their screen)
+		// 107b P1: the room's game has a menu HUD; Play and presses are the person's own (asked once on their screen).
+		// 107b-nodes (N1): a room with its own HUD answers that one (107b-int-2: ONE case; a second `case 'list_hud'`
+		// above this one shadowed it, so every play row saw a scene with no HUD)
 		case 'list_hud':
+			if (scene.list_hud) return scene.list_hud;
 			return {
 				huds: [
 					{

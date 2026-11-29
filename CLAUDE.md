@@ -2797,6 +2797,22 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   2 (every canvas panel >= 1 texel per Quest pixel). `api.claimInput('sticks')` + the world-pan stick REEL (stick Y
   pushes/pulls a one-grip world, as Edit does an object); `addSetting({onLevels: true})` draws a choice as tabs on the
   VR Levels page, which now lists every level.
+- **107b G1 — PERMISSIONS ROUND 2** (`agent/confirmCore.js` policy, `agent/confirmGate.js`, `ai/showGrants.js`,
+  `ai/personAsk.js`, Settings ▸ Privacy `AssistantViewSettings.svelte`). The five scene-wide LOOK KINDS (`LOOK_KIND_OF_TOOL`:
+  set_sky sky, set_light light, set_post + create_post_graph post, bake_light bake, set_look_preset preset) can be allowed
+  past one call. THE KIND COMES FROM THE TOOL, never from a field a caller or a peer sends (a peer's additive `kind` that
+  disagrees with its tool is refused); the refused surfaces are not kinds, so no answer grants them. The scene-default
+  shader, a checkpoint restore and set_quality keep asking every call. Local route (the connector in the person's own
+  tab): Allow / This session (page lifetime, `sessionAnswers`, the same store as show's This time) / Always (named apps
+  only, `show:grants`) / Deny — only those DOM buttons write a grant. Guest route: the request carries additive `kind` +
+  `who`; a newer HOST's card adds This session, kept in showGrants' `guestGrants` keyed (kind, guest peer id), never
+  Always, dropped in `handleDisconnected`; later questions of that kind from that guest are answered `allow + grant:
+  'session'` by the host's tab with NO card, and the asker waits `QUICK_ANSWER_MS` (1 s) on its first call so that applies
+  in ONE call; a 1.84 host answers each card singly. ONE CARD PER OPEN CALL: a fresh call with the same tool + args (the
+  `askKey`, confirmId/wait excluded, plus route/app/prompt) while its question is open returns it (`reused: true`) in both
+  gates; other args are a new question (an old closure must never apply new args). status gains `access` (look-only |
+  edit, from the call scope) and `openQuestions` (both gates' pending asks), so a lost confirmId is found, not re-asked.
+  Suites: unit `grants107b`, e2e `connector-grants-107b`.
 - **ROADMAP 85b (85-scene + 85-world + 85-runtime, 85b-int, 1.60) — AGENT TOOLS FOR THE GAME AROUND A SCENE.** Four tool
   modules in `lib/ai/`, each exporting `*_TOOL_NAMES` / `*_READ_TOOLS` / `*_AI_TOOLS` / `*_PROMPT` and one dispatcher that
   `tools.js` calls: `hudTools` (create_hud / edit_hud / list_hud / hud_panel; the first screen added to an EMPTY hud doc is

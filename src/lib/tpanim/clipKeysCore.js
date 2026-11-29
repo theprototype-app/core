@@ -186,7 +186,7 @@ export function clipToKeyTracks(clip, root, opts = {}) {
 			stats.skipped.push(track.name + ' (not a position, rotation or scale)');
 			continue;
 		}
-		const node = THREE.PropertyBinding.findNode(root, parsed.nodeName);
+		const node = /** @type {any} */ (THREE.PropertyBinding.findNode(root, parsed.nodeName));
 		if (!node || node === root) {
 			stats.skipped.push(track.name + (node === root ? ' (the model itself: its own movement stays where it is)' : ' (no such node)'));
 			continue;

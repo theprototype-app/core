@@ -406,7 +406,7 @@ export function channelApplies(obj, channel) {
 	return true;
 }
 
-/** @param {string} channel */
+/** @param {string} channel @returns {string} */
 export function channelLabel(channel) {
 	const nc = parseNodeChannel(channel);
 	if (nc) return nc.node + ' ' + channelLabel(nc.channel);
@@ -743,7 +743,7 @@ function rebaseIfMoved(uuid, object, clip) {
 	if (!moved) return;
 	// the user dragged it: this pose is the new anchor, and the offset it was
 	// showing goes with the old base (Stop and Clear preview would do the same)
-	const fresh = captureBase(object);
+	const fresh = /** @type {any} */ (captureBase(object));
 	if (base.nodes) fresh.nodes = base.nodes; // 108 clip-keys: the nodes' own rest is not what moved
 	bases.set(uuid, fresh);
 	posedPositions.delete(uuid);

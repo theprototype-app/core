@@ -27,7 +27,7 @@ export async function animateParts(spec) {
 	// 108 C1: pose / joints / apply / locomotion (characterTools.js); absent or 'parts' = keys on named parts
 	const action = spec?.action ?? 'parts';
 	if (action !== 'parts') {
-		const run = CHARACTER_ACTIONS[action];
+		const run = /** @type {Record<string, (spec: any) => Promise<any>>} */ (CHARACTER_ACTIONS)[action];
 		if (!run) return { error: 'action: parts (keys on named parts, the default), pose, joints, apply, locomotion or clip' };
 		return await run(spec);
 	}

@@ -2226,7 +2226,7 @@
 									} finally {
 										savingKeys = false;
 									}
-								}}><Icon name="save" size={14} aria-hidden="true" /> Save as clip file</button
+								}}><Icon name="save" size={16} aria-hidden="true" /> Save as clip file</button
 							>
 						{/if}
 						<!-- 57 M12: keys on a PART of a model become one clip FILE on the model (node-name .tpanim) -->

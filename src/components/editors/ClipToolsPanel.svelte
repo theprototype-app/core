@@ -166,7 +166,7 @@
 				class="ui-button-quiet inline-flex items-center gap-1 text-accent-text"
 				disabled={busy}
 				title={'Open "' + active + '" as keys you can move one by one, as a clip of this model in the window below. The clip file stays as it is.'}
-				onclick={() => editAsKeys()}><Icon name="spline" size={14} aria-hidden="true" /> Edit as keys</button
+				onclick={() => editAsKeys()}><Icon name="spline" size={16} aria-hidden="true" /> Edit as keys</button
 			>
 		</div>
 		{#if keysSaid}

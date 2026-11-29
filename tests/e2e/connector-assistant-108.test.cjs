@@ -77,6 +77,7 @@ h.run(async () => {
 			return real(input, init);
 		};
 	});
+	await page.evaluate(() => window.__tp.test.v1.aiAssistantHidden.set('')); // the AI window, where Connect Claude lives
 	const relay = await fakeRelay(page);
 	await installProvider(page);
 	await page.locator('#connect-claude-button').click();

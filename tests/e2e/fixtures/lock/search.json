@@ -1,5 +1,5 @@
 {
-	"recordedAt": "2026-11-29T13:45:54.012Z",
+	"recordedAt": "2026-11-29T17:03:32.805Z",
 	"settings": {
 		"Theme": {
 			"rows": [
@@ -394,6 +394,7 @@
 		},
 		"Show in edit": {
 			"rows": [
+				"Give tasks to my Assistant",
 				"HUD editor: show / bring to front / hide",
 				"Node editor: show / bring to front / hide",
 				"Open and close my panels",
@@ -894,6 +895,7 @@
 				"Change the scene lights",
 				"Change the sky",
 				"Customize buttons",
+				"Give tasks to my Assistant",
 				"Move my view",
 				"Nothing yet",
 				"Open and close my panels",
@@ -919,6 +921,7 @@
 				"Change the post effects",
 				"Change the scene lights",
 				"Change the sky",
+				"Give tasks to my Assistant",
 				"Move my view",
 				"Nothing yet",
 				"Open and close my panels",
@@ -2575,6 +2578,7 @@
 				"Change the sky",
 				"Cinematic view on / off (bounced light and reflections)",
 				"Edit mesh wireframe colour",
+				"Give tasks to my Assistant",
 				"Invert look Y",
 				"LOD levels",
 				"Light helper length",
@@ -3316,6 +3320,7 @@
 				"Change the scene lights",
 				"Change the sky",
 				"Coding agents",
+				"Give tasks to my Assistant",
 				"Let AI agents join as guests",
 				"Move my view",
 				"Nothing yet",
@@ -3964,6 +3969,7 @@
 				"Change the scene lights",
 				"Change the sky",
 				"Coding agents",
+				"Give tasks to my Assistant",
 				"Keep sent pictures in Explorer",
 				"Move my view",
 				"Nothing yet",
@@ -4081,6 +4087,7 @@
 				"Change the sky",
 				"Clear saved session",
 				"Diagnostics",
+				"Give tasks to my Assistant",
 				"Hide my IP",
 				"Let AI agents join as guests",
 				"Limit floods from peers",
@@ -4646,6 +4653,7 @@
 				"Change the scene lights",
 				"Change the sky",
 				"Error reports",
+				"Give tasks to my Assistant",
 				"Hide my IP",
 				"Move my view",
 				"Nothing yet",
@@ -4898,6 +4906,7 @@
 				"Dock resizes the viewport",
 				"Explorer: show / bring to front / hide",
 				"Flow code: open it in the Code window",
+				"Give tasks to my Assistant",
 				"HUD editor: show / bring to front / hide",
 				"High contrast",
 				"Hold and drag to pan, whatever the tool (no middle button needed)",
@@ -5082,6 +5091,7 @@
 				"Focus mode — maximize the area under the pointer (the viewport alone, or a docked window filling the window); again to restore",
 				"GPU fluid",
 				"Ghost hands",
+				"Give tasks to my Assistant",
 				"Height",
 				"Hold to move vertex",
 				"Import defaults",

@@ -239,11 +239,11 @@
 		<div class="cf-edit" id="clip-file-edit">
 			<button class="cf-btn" id="clip-file-in" title="The trim starts here" onclick={() => (markIn = at)}>In {clock(markIn)}</button>
 			<button class="cf-btn" id="clip-file-out" title="The trim ends here" onclick={() => (markOut = at)}>Out {clock(markOut)}</button>
-			<button class="cf-btn" id="clip-file-trim" disabled={busy} title="Keep In to Out as a new clip file" onclick={trim}><Icon name="scissors" size={14} aria-hidden="true" /> Trim</button>
+			<button class="cf-btn" id="clip-file-trim" disabled={busy} title="Keep In to Out as a new clip file" onclick={trim}><Icon name="scissors" size={16} aria-hidden="true" /> Trim</button>
 			<button class="cf-btn" id="clip-file-split" disabled={busy} title="Two new clip files, cut at the playhead" onclick={split}>Split here</button>
-			<button class="cf-btn" id="clip-file-loop" disabled={busy} title="A new clip file whose end blends into its start" onclick={loopIt}><Icon name="repeat" size={14} aria-hidden="true" /> Loop it</button>
+			<button class="cf-btn" id="clip-file-loop" disabled={busy} title="A new clip file whose end blends into its start" onclick={loopIt}><Icon name="repeat" size={16} aria-hidden="true" /> Loop it</button>
 			<button class="cf-btn cf-primary" id="clip-file-apply" title="Play this clip on the selected character or model, for everyone" onclick={playOnSelection}>
-				<Icon name="person-standing" size={14} aria-hidden="true" /> Play on the selection
+				<Icon name="person-standing" size={16} aria-hidden="true" /> Play on the selection
 			</button>
 		</div>
 	{/if}

@@ -67,6 +67,9 @@ export const ACTION_BRIEF = Object.freeze({
 	play_clip: "Play or stop a clip for everyone.",
 	edit_clip: 'Put on, trim, split, join, loop or re-key a .tpanim.',
 	show_timeline: "On the person's screen; play = preview.",
+	// 107b-play: run {play, press}
+	play_mode: "Start / stop Play on the person's own screen, never VR / AR; Stop puts their view back.",
+	press_game: 'As a player in their Play: a HUD control (hud + value) or an object (click). Counts for everyone.',
 	terrain: 'Make a terrain (no uuid: size, position) or change one (uuid): shape by noise (height = the highest peak, detail, edges flat|island|bowl, seed), sculpt and paint with ops, colour with up to 4 layers.',
 	scatter: 'Scatter many instances over a terrain or mesh (a forest, rocks on a beach): asset = a primitive or a search_assets model id; density per m² or count; rules {slope, height} and avoid. source = up to 200 REAL copies of an object.',
 	water: 'Water: without uuid it makes a body (kind tank, pool, round, lake or ocean; position = its bottom centre); with uuid it changes one or makes an object water. The answer gives surface (world height).',

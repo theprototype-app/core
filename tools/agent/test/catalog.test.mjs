@@ -158,10 +158,12 @@ check('catalog.json: 85-scene adds hud + game_setup and set_look {sky, light, en
 	);
 })());
 
-// 85b (1.60): `run` joins; playtest stays agent-page only (B4b) — out of the family, left out by the Worker; no run {play, stop}
-check('catalog.json: the run family = inspect / validate / logs, playtest left out of the connector', (() => {
+// 85b (1.60): `run` joins; playtest stays agent-page only (B4b) — out of the family, left out by the Worker.
+// 107b P1 (roadmap 107 Q5, owner 29 Nov): run {play} = play_mode, the person's OWN Play (a person tool, its own first-use
+// question, never VR / AR), and run {press} = press_game; never playtest, which drives the page it runs in
+check('catalog.json: the run family = inspect / validate / logs + play / press on the person\'s own Play, playtest left out of the connector', (() => {
 	const run = committed.connector.families.run ?? {};
-	return run.inspect === 'inspect_runtime' && run.validate === 'validate_scene' && run.logs === 'logs' && !('playtest' in run) && !('play' in run) && (committed.connectorExcluded ?? []).includes('playtest');
+	return run.inspect === 'inspect_runtime' && run.validate === 'validate_scene' && run.logs === 'logs' && run.play === 'play_mode' && run.press === 'press_game' && !Object.values(run).includes('playtest') && (committed.connectorExcluded ?? []).includes('playtest');
 })());
 
 // 64-text TX7: 3D text rides existing families — create_shape {text}, assets {fonts}; no new top-level name

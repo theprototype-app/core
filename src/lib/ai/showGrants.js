@@ -14,8 +14,9 @@ import { grantsList } from './uiStateCore.js';
 import { LOOK_GRANT_KINDS } from '../agent/confirmCore.js';
 
 /** show's first-use kinds (showCore.SHOW_KINDS; a unit test keeps them in step, this leaf imports neither), then 107b H1's
- * `undo` (undo_last {press}: the person's own Undo / Redo, asked on its own question, never folded into show's) */
-export const GRANT_KINDS = /** @type {const} */ (['panel', 'camera', 'code', 'undo']);
+ * `undo` (undo_last {press}: the person's own Undo / Redo, asked on its own question, never folded into show's), then
+ * 107b P1's `play` (start and stop Play for you) and `press` (press game buttons for you), each its own question too */
+export const GRANT_KINDS = /** @type {const} */ (['panel', 'camera', 'code', 'undo', 'play', 'press']);
 /** 107b G1: every kind one answer can grant — the first-use kinds above, then the scene-wide look kinds (agent/confirmCore) */
 export const ALL_GRANT_KINDS = /** @type {readonly string[]} */ ([...GRANT_KINDS, ...LOOK_GRANT_KINDS]);
 const isKind = (/** @type {unknown} */ k) => typeof k === 'string' && ALL_GRANT_KINDS.includes(k);

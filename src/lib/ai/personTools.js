@@ -174,6 +174,46 @@ export const PERSON_AI_TOOLS = [
 				}
 			}
 		}
+	},
+	// 107b P1 (107b-play): Play for the person, and pressing as a player in it (playTool.js, in showTool's chunk)
+	{
+		type: 'function',
+		function: {
+			name: 'play_mode',
+			description:
+				"Start or stop Play on the person's OWN screen, never anyone else's: do start (here: true = Play here, from where their editor view is), stop, status. " +
+				'Always on the screen, never VR or AR. Stop puts their editor view back where it was (viewBack). The first time the person is asked on their screen (Always / This time / No, per app): call again with the confirmId. ' +
+				'Not in a headset, not while they type or drag, not during a recording. Start Play only when the person asks for it or to test with press_game.',
+			parameters: {
+				type: 'object',
+				properties: {
+					do: { type: 'string', enum: ['start', 'stop', 'status'], description: 'default status' },
+					here: { type: 'boolean', description: 'start: Play here (where their view is) instead of at the spawn' },
+					confirmId: { type: 'string', description: 'from a needsConfirm answer' },
+					wait: { type: 'number', description: 'with confirmId: seconds to wait (at most 60)' }
+				}
+			}
+		}
+	},
+	{
+		type: 'function',
+		function: {
+			name: 'press_game',
+			description:
+				"Press as a player in the person's Play (their tab must be in Play: play_mode start): hud = a HUD element id (a button presses, a toggle flips or takes value true / false, a slider takes value a number, a dropdown or tabs takes value an option or its index) " +
+				'or click = an object uuid or exact name (fires its On Click nodes). The answer lists the nodes that fired, the game state before and after and the HUD. ' +
+				'A press is a real game event for everyone in the session, as if the person pressed it. Only what the player sees can be pressed; never a text field. The first time the person is asked (Always / This time / No): call again with the confirmId.',
+			parameters: {
+				type: 'object',
+				properties: {
+					hud: { type: 'string', description: 'a HUD element id (hud list gives them)' },
+					value: { anyOf: [{ type: 'boolean' }, { type: 'number' }, { type: 'string' }], description: 'toggle: true / false; slider: a number; dropdown / tabs: an option or its index' },
+					click: { type: 'string', description: 'an object uuid or exact name' },
+					confirmId: { type: 'string', description: 'from a needsConfirm answer' },
+					wait: { type: 'number', description: 'with confirmId: seconds to wait (at most 60)' }
+				}
+			}
+		}
 	}
 ];
 
@@ -202,5 +242,8 @@ export async function runPersonTool(name, args, opts) {
 	if (name === 'ui_state') return (await import('./uiStateTool.js')).uiState(args);
 	if (name === 'scene_stats') return (await import('./uiStateTool.js')).sceneStats(args, { by: byOf(opts) });
 	if (name === 'show_timeline') return (await import('./timelineRun.js')).showTimeline(args, { by: byOf(opts) }); // 107b-timeline (timelineShow.js rides the timelineRun chunk)
+	// 107b P1: playTool.js rides showTool's chunk (export files, union rule 7)
+	if (name === 'play_mode') return (await import('./showTool.js')).playModeTool(args, { by: byOf(opts) });
+	if (name === 'press_game') return (await import('./showTool.js')).pressGameTool(args, { by: byOf(opts) });
 	return { error: 'unknown tool "' + name + '"' };
 }

@@ -91,6 +91,14 @@
 		"description": "5ccd0e08687b",
 		"brief": "bd9da859adcc"
 	},
+	"create_loft": {
+		"description": "865211637282",
+		"brief": "c23969c87244"
+	},
+	"check_shapes": {
+		"description": "30502b0f30ec",
+		"brief": "d368abd800a4"
+	},
 	"convert_to_mesh": {
 		"description": "29187706a4b4",
 		"brief": "2b9dcea61cc8"

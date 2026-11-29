@@ -3,7 +3,7 @@
 	"format": 2,
 	"generator": {
 		"source": "tpAgent.tools() via core scripts/agent-tool-catalog.cjs, mapped by tools/agent/src/catalog.js",
-		"hostTools": 113,
+		"hostTools": 115,
 		"dropped": []
 	},
 	"instructions": "You are building in the person's own open theprototype.app tab: a live, shared 3D scene. Every change shows for everyone in the session and can be undone.\nThis may be a VOICE conversation: answer in one or two short spoken sentences and say what changed in plain words (\"Added three trees by the fire\"). Never read out uuids, lists of numbers or JSON.\nIf a tool says the tab is closed or not connected, tell the person to open theprototype.app and press Connect Claude, then wait; do not retry in a loop.\nCall status first: it says whether you may edit (a viewer can only look).\nWhen the person says \"undo that\" or \"take that back\", call undo_last; if it refuses, say who changed what.\nYou act as this person in their own tab: status \"you\" is them (their peer id, name and role); the other users are everyone else.\nCall list_scene before editing so you use real uuids; batch many objects into one call.\nFor \"in front of me\", call where_are_users and build at the spots it gives, facing the person (face_user: true). For \"here\" or \"this\", build at the person's latest ping: at: {ping: \"latest\"}; ask them to ping (Ctrl+Alt+click, or Ping in the menu) if they have none.\nMotion and interaction are flow nodes (create_flow_nodes); call describe_node_types before wiring edges.\nTake a screenshot after each change to check your work.\nWhen asked what you can do here, call what_can_you_do and say its \"say\" line.",
@@ -2476,6 +2476,148 @@
 				"title": "Draw a flat vector shape",
 				"readOnlyHint": false,
 				"destructiveHint": false,
+				"openWorldHint": false
+			}
+		},
+		{
+			"name": "create_loft",
+			"title": "Sweep a profile along a path, or loft through sections",
+			"description": "Make a SWEEP or a LOFT, a shape the basic objects cannot. mode sweep = a profile carried along a path: a bent pipe, a rail, a handle, a cable, a frame moulding, a twisted column (twist degrees over the length, scaleStart / scaleEnd taper it). mode loft = a surface through two or more sections in order: a vase, a bottle, a boat hull, a lampshade, a transition between two shapes (closed: back to the first, a ring). Profiles and sections are vector shapes in the scene (by uuid, where they stand) or numbers; the path is a vector shape, a Path or tube object (uuid) or world points. A path's corners are mitred; smooth runs a curve through the points. caps close the two ends. The result is a mesh with editable params: change twist, scaleStart, scaleEnd, segments, smooth, caps, closed, samples later with set_geometry params, one undo step each. The sources stay. The answer says what it built and checks it in words (floating, inside another object, open edges, size against the scene).\nTake a screenshot after each change to check your work.",
+			"inputSchema": {
+				"type": "object",
+				"properties": {
+					"mode": {
+						"type": "string",
+						"enum": [
+							"sweep",
+							"loft"
+						]
+					},
+					"profile": {
+						"description": "sweep: a vector shape's uuid (its outline), or {shape: circle (radius, sides) | rect (width, height) | polygon (radius, sides)}, or {points: [[x, y], ...] metres in its own plane, closed} (default a circle of radius 0.05 m)",
+						"anyOf": [
+							{
+								"type": "string"
+							},
+							{
+								"type": "object"
+							}
+						]
+					},
+					"path": {
+						"description": "sweep: a vector shape, Path or tube object uuid, or {points: [[x, y, z], ...] world metres, closed, smooth}",
+						"anyOf": [
+							{
+								"type": "string"
+							},
+							{
+								"type": "object",
+								"properties": {
+									"points": {
+										"type": "array",
+										"items": {
+											"type": "array",
+											"items": {
+												"type": "number"
+											},
+											"minItems": 3,
+											"maxItems": 3
+										}
+									},
+									"closed": {
+										"type": "boolean"
+									},
+									"smooth": {
+										"type": "boolean"
+									}
+								}
+							}
+						]
+					},
+					"sections": {
+						"type": "array",
+						"description": "loft: in order, each a vector shape uuid (where it stands), or {shape | points as profile, at: [x, y, z] world centre, facing: up (default, lying flat) | forward | right, or rotation: [x, y, z] radians}; the shapes picked in the scene are put in order along the line they make unless closed",
+						"items": {
+							"anyOf": [
+								{
+									"type": "string"
+								},
+								{
+									"type": "object"
+								}
+							]
+						}
+					},
+					"twist": {
+						"type": "number",
+						"description": "sweep: degrees the profile turns over the whole path"
+					},
+					"scaleStart": {
+						"type": "number",
+						"description": "sweep: profile size at the start (1 = as given)"
+					},
+					"scaleEnd": {
+						"type": "number",
+						"description": "sweep: profile size at the end"
+					},
+					"segments": {
+						"type": "number",
+						"description": "sweep: rings along the path (2..1024, default by path); loft: rows between two sections (1..32, default 8)"
+					},
+					"samples": {
+						"type": "number",
+						"description": "loft: points around each section when their point counts differ (3..128)"
+					},
+					"smooth": {
+						"type": "boolean",
+						"description": "a curve through the path points or the sections (false = straight between them)"
+					},
+					"caps": {
+						"type": "boolean",
+						"description": "close the two ends (default true for closed outlines)"
+					},
+					"closed": {
+						"type": "boolean",
+						"description": "loft: join the last section back to the first"
+					},
+					"color": {
+						"type": "string",
+						"description": "hex #rrggbb (default the first shape's fill)"
+					},
+					"name": {
+						"type": "string"
+					}
+				},
+				"required": [
+					"mode"
+				]
+			},
+			"annotations": {
+				"title": "Sweep a profile along a path, or loft through sections",
+				"readOnlyHint": false,
+				"destructiveHint": false,
+				"openWorldHint": false
+			}
+		},
+		{
+			"name": "check_shapes",
+			"title": "Check a build in words",
+			"description": "Check a build in words before you say it is done: which parts float (and how far above what), which are inside another object or under the floor, which have open edges or loose pieces, and each part's size against the scene's typical object and a person. uuids = the parts (default the selection, else the whole scene, at most 50). Names and counts only, capped at 10 per finding. Changes nothing.",
+			"inputSchema": {
+				"type": "object",
+				"properties": {
+					"uuids": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						},
+						"description": "the parts to check (default the selection)"
+					}
+				}
+			},
+			"annotations": {
+				"title": "Check a build in words",
+				"readOnlyHint": true,
 				"openWorldHint": false
 			}
 		},
@@ -8787,6 +8929,7 @@
 				"import": "import_shape",
 				"path": "create_path",
 				"vector": "create_vector",
+				"loft": "create_loft",
 				"shapes": "create_shapes"
 			},
 			"edit_shape": {
@@ -8799,7 +8942,8 @@
 				"simplify": "simplify_mesh",
 				"align": "align_objects",
 				"boolean": "boolean_objects",
-				"convert": "convert_to_mesh"
+				"convert": "convert_to_mesh",
+				"check": "check_shapes"
 			},
 			"set_look": {
 				"material": "set_material",
@@ -9716,7 +9860,7 @@
 			{
 				"name": "create_shape",
 				"title": "Make a shape",
-				"description": "Make shapes the basic objects cannot: a lathe (a vase, a bowl), a tube along a path (a rail, a pipe), an extruded outline (a sign, a star), a mesh from your own vertices, 3D text, a Path to patrol, a flat vector shape or SVG, an imported glTF / GLB / OBJ model.\nCall it as {\"action\": \"lathe\", \"lathe\": {…its fields…}}. Fields are listed short; a rarer action lists only its field names and choices, so read it first: what_can_you_do {\"tool\": \"create_shape\", \"action\": \"lathe\"} answers all of an action, with types, limits and examples.\nThe same in every action that has it: rotation = Euler radians; color = hex #rrggbb; parentUuid = uuid of a group (or any object…; physics = default static; castShadow = cast a shadow (on by default); receiveShadow = shadows fall on it (on by default).\nMany at once: {\"shapes\": [{\"action\": \"lathe\", \"lathe\": {…}}, …]} with no action — one call, one undo step.\nTake a screenshot after each change to check your work.",
+				"description": "Make shapes the basic objects cannot: a lathe (a vase, a bowl), a tube along a path (a rail, a pipe), an extruded outline (a sign, a star), a mesh from your own vertices, 3D text, a Path to patrol, a flat vector shape or SVG, a sweep (a profile along a path) or loft (a surface through sections), an imported glTF / GLB / OBJ model.\nCall it as {\"action\": \"lathe\", \"lathe\": {…its fields…}}. Fields are listed short; a rarer action lists only its field names and choices, so read it first: what_can_you_do {\"tool\": \"create_shape\", \"action\": \"lathe\"} answers all of an action, with types, limits and examples.\nThe same in every action that has it: rotation = Euler radians; color = hex #rrggbb; parentUuid = uuid of a group (or any object…; physics = default static; castShadow = cast a shadow (on by default); receiveShadow = shadows fall on it (on by default).\nMany at once: {\"shapes\": [{\"action\": \"lathe\", \"lathe\": {…}}, …]} with no action — one call, one undo step.\nTake a screenshot after each change to check your work.",
 				"inputSchema": {
 					"type": "object",
 					"properties": {
@@ -9730,7 +9874,8 @@
 								"text",
 								"import",
 								"path",
-								"vector"
+								"vector",
+								"loft"
 							],
 							"description": "What to do. Put its fields in the object named after the action."
 						},
@@ -10447,6 +10592,68 @@
 							],
 							"description": "A flat VECTOR SHAPE standing in the scene (a logo, a sign, a star): kind rect / ellipse / star / polygon, path = your own outline, or svg = an SVG file as text; fill, stroke, depth."
 						},
+						"loft": {
+							"type": "object",
+							"properties": {
+								"mode": {
+									"enum": [
+										"sweep",
+										"loft"
+									]
+								},
+								"profile": {
+									"anyOf": [
+										{},
+										{
+											"type": "object"
+										}
+									]
+								},
+								"path": {
+									"anyOf": [
+										{},
+										{
+											"type": "object",
+											"properties": {
+												"points": {
+													"type": "array",
+													"items": {
+														"type": "array"
+													}
+												},
+												"closed": {},
+												"smooth": {}
+											}
+										}
+									]
+								},
+								"sections": {
+									"type": "array",
+									"items": {
+										"anyOf": [
+											{},
+											{
+												"type": "object"
+											}
+										]
+									}
+								},
+								"twist": {},
+								"scaleStart": {},
+								"scaleEnd": {},
+								"segments": {},
+								"samples": {},
+								"smooth": {},
+								"caps": {},
+								"closed": {},
+								"color": {},
+								"name": {}
+							},
+							"required": [
+								"mode"
+							],
+							"description": "mode sweep = a profile along a path (a bent pipe, a rail, a twisted column), loft = a surface through sections (a vase through rings); shapes in the scene by uuid or numbers; params editable later. Answers with checks in words."
+						},
 						"shapes": {
 							"type": "array",
 							"minItems": 1,
@@ -10498,7 +10705,7 @@
 			{
 				"name": "edit_shape",
 				"title": "Reshape or model objects",
-				"description": "Change the shape of objects that exist: resize or retype in place, model faces and vertices, replace mesh data, copy or mirror, set the point an object turns about, lower the triangle count, align, boolean, merge into one mesh.\nCall it as {\"action\": \"params\", \"params\": {…its fields…}}. Fields are listed short; a rarer action lists only its field names and choices, so read it first: what_can_you_do {\"tool\": \"edit_shape\", \"action\": \"params\"} answers all of an action, with types, limits and examples.\nTake a screenshot after each change to check your work.",
+				"description": "Change the shape of objects that exist: resize or retype in place, model faces and vertices, replace mesh data, copy or mirror, set the point an object turns about, lower the triangle count, align, boolean, merge into one mesh; check = a build in words (floating, buried, open, out of scale).\nCall it as {\"action\": \"params\", \"params\": {…its fields…}}. Fields are listed short; a rarer action lists only its field names and choices, so read it first: what_can_you_do {\"tool\": \"edit_shape\", \"action\": \"params\"} answers all of an action, with types, limits and examples.\nTake a screenshot after each change to check your work.",
 				"inputSchema": {
 					"type": "object",
 					"properties": {
@@ -10514,7 +10721,8 @@
 								"simplify",
 								"align",
 								"boolean",
-								"convert"
+								"convert",
+								"check"
 							],
 							"description": "What to do. Put its fields in the object named after the action."
 						},
@@ -11108,6 +11316,15 @@
 								"objects"
 							],
 							"description": "Merge a group or several objects into ONE mesh."
+						},
+						"check": {
+							"type": "object",
+							"properties": {
+								"uuids": {
+									"type": "array"
+								}
+							},
+							"description": "A build in words: what floats (above what), what is inside another object, open edges, size against the scene. Names and counts only."
 						}
 					},
 					"required": [

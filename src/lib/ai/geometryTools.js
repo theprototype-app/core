@@ -68,7 +68,7 @@ const TUBE_MAX_RADIUS = 50;
 export const MIN_SIZE = 0.001;
 
 // (64-vector: a Vector shape is drawn or made by create_shape's vector kinds, never converted into)
-const TYPE_TARGETS = Object.keys(GEOMETRY_PARAMS).filter((t) => t !== 'Terrain' && t !== 'Vector');
+const TYPE_TARGETS = Object.keys(GEOMETRY_PARAMS).filter((t) => t !== 'Terrain' && t !== 'Vector' && t !== 'Loft'); // 108 M3: a loft is made, not converted
 
 /** @param {number} n */
 const r3 = (n) => Math.round(n * 1000) / 1000;

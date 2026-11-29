@@ -323,7 +323,8 @@ describe('walk runtime: off, pace, the governor, a dynamic body', () => {
 	});
 	it('the governor drops the farthest walkers when the pass is over budget, and says how many walk', () => {
 		const keep = { ...GOVERNOR };
-		GOVERNOR.budgetMs = 0.0001; // everything is over budget
+		GOVERNOR.minMs = 0.0001; // everything is over budget
+		GOVERNOR.share = 0;
 		GOVERNOR.overFrames = 2;
 		try {
 			for (let i = 0; i < 8; i++) {

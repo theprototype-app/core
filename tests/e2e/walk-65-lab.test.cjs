@@ -161,7 +161,7 @@ async function cost(browser) {
 				);
 				const row = { kind, n, gait, ...r };
 				out.cost.push(row);
-				console.log(`  cost ${kind} n=${n} gait=${gait}: p50 ${r.p50.toFixed(1)} p95 ${r.p95.toFixed(1)} ms, gait ${r.gaitMs.toFixed(3)} ms, pass ${r.passMs.toFixed(3)} ms, rays ${r.raysPerFrame.toFixed(1)}/frame, walking ${r.active}/${r.bodies} (${r.frames} frames)`);
+				console.log(`  cost ${kind} n=${n} gait=${gait}: p50 ${r.p50.toFixed(1)} p95 ${r.p95.toFixed(1)} ms, gait ${r.gaitMs.toFixed(3)} ms, pass ${r.passMs.toFixed(3)} ms, rays ${r.raysPerFrame.toFixed(1)}/frame, walking ${r.active}/${r.bodies}, budget ${r.budgetMs?.toFixed?.(1)} ms (${r.frames} frames)`);
 			}
 		}
 	// a cluttered scene: 400 small boxes the probe must consider (65: the ground grid keeps the candidates to the cell)

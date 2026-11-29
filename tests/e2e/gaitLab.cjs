@@ -173,6 +173,7 @@ function gaitLab() {
 			dropped: st.dropped,
 			maxActive: Number.isFinite(st.maxActive) ? st.maxActive : null,
 			passEma: st.passEma,
+			budgetMs: st.budgetMs,
 			testedPerFrame: st.frames && c.groundStats ? c.groundStats.tested / st.frames : 0
 		};
 	};

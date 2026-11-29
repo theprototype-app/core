@@ -11,8 +11,9 @@
 //      over the hull's BASE pose with its one base rule, so saves, undo and peers never see a gait pose.
 // Nothing here sends: the feet are this tab's own. Only the body's motion travels (a path, a player, physics).
 //
-// THE GOVERNOR: the walkers nearest the camera walk; when the pass (gait + solve) runs over its budget the farthest
-// ones drop to "legs at rest" (no foot points, hull on its base) until the pass is cheap again.
+// THE GOVERNOR: the walkers nearest the camera walk; when the pass (gait + solve) runs over its budget (the larger of
+// 3 ms and 30 % of the frame) the farthest ones drop to "legs at rest" (no foot points, hull on its base) until the pass
+// is cheap again; well under budget, a quarter more walk each second.
 
 import { get } from 'svelte/store';
 import * as THREE from 'three';
@@ -58,10 +59,14 @@ const patch = { point: null, pole: null, at: 0 };
 const poses = new Map();
 
 /** stats for the cost rows and the governor */
-export const gaitStats = { bodies: 0, active: 0, legs: 0, rays: 0, ms: 0, frames: 0, passMs: 0, passEma: 0, maxActive: Infinity, budgetMs: 3, dropped: 0 };
+export const gaitStats = { bodies: 0, active: 0, legs: 0, rays: 0, ms: 0, frames: 0, passMs: 0, passEma: 0, maxActive: Infinity, budgetMs: 5, dropped: 0 };
 
-/** THE GOVERNOR's numbers: the pass budget (ms), how long it must be over before it drops walkers, the floor */
-export const GOVERNOR = { budgetMs: 3, overFrames: 20, underFrames: 60, floor: 2, cap: 64 };
+/** THE GOVERNOR's numbers. The pass budget is the larger of `minMs` and `share` of the measured frame (5 ms at 60 Hz,
+ * 3 ms at 120 Hz): on the HONOR line 50 walkers on ik2 cost 4.9 ms and still held 60 fps, so a fixed 3 ms dropped half of
+ * them for nothing. `overFrames` over it before walkers drop, `underFrames` well under before more walk; `floor` always walk. */
+export const GOVERNOR = { minMs: 3, share: 0.3, overFrames: 20, underFrames: 60, floor: 2, cap: 64 };
+/** the frame interval, smoothed (ms) */
+let frameMs = 1000 / 60;
 let overRun = 0;
 let underRun = 0;
 
@@ -220,7 +225,7 @@ function pickActive(list, max) {
  */
 export function governPass(passMs, walkers) {
 	gaitStats.passEma = gaitStats.passEma ? gaitStats.passEma * 0.9 + passMs * 0.1 : passMs;
-	const budget = GOVERNOR.budgetMs;
+	const budget = Math.max(GOVERNOR.minMs, GOVERNOR.share * frameMs);
 	gaitStats.budgetMs = budget;
 	if (gaitStats.passEma > budget && walkers > GOVERNOR.floor) {
 		underRun = 0;
@@ -264,6 +269,7 @@ export function tickGait(group, now, setOverride, liveOverride, opts = {}) {
 	beginGroundFrame();
 	const dt = lastNow < 0 ? 1 / 60 : Math.min(0.1, Math.max(0, (now - lastNow) / 1000));
 	lastNow = now;
+	if (dt > 0) frameMs += (Math.min(50, dt * 1000) - frameMs) * 0.05;
 	const clockSec = sessionNow() / 1000;
 	let legsRun = 0;
 	/** @type {Body[]} */
@@ -482,5 +488,6 @@ export function resetGaitForTest() {
 	gaitStats.maxActive = Infinity;
 	gaitStats.passEma = 0;
 	gaitStats.dropped = 0;
+	frameMs = 1000 / 60;
 	resetGroundForTest();
 }

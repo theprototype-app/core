@@ -9,6 +9,7 @@
 //   grantsList       the first-use permissions this tab holds, per app, as the person's Settings row says them
 
 import { KIND_WORDS } from './showCore.js';
+import { LOOK_KIND_WORDS } from '../agent/confirmCore.js';
 /** the most named snapshots one page keeps (oldest dropped first) */
 export const SNAPSHOT_MAX = 12;
 /** a snapshot name: short, printable */
@@ -188,7 +189,8 @@ export function diffSnapshots(a, b) {
 
 /** the first-use kinds, as the person's Settings rows name them (showCore.KIND_WORDS' meaning) */
 // 107-int (claude:9): the Privacy list names a grant in the first-use question's own words (showCore.KIND_WORDS)
-export const GRANT_WORDS = KIND_WORDS;
+/** 107b G1: show's kinds and the scene-wide look kinds, in the words the cards use */
+export const GRANT_WORDS = /** @type {Record<string, string>} */ ({ ...KIND_WORDS, ...LOOK_KIND_WORDS });
 
 /**
  * The first-use answers this tab holds, per app: Always (stored on this device), This time and No (this page). PURE.

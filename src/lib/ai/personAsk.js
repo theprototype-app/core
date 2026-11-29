@@ -16,6 +16,7 @@
 // questions (a reload forgets them, and the agent then simply asks again).
 
 import { showToast, dismissToastById } from '../../stores/appStore.js';
+import { askKey } from '../agent/confirmCore.js';
 
 /** how long a question stays answerable, ms */
 export const ASK_TTL_MS = 2 * 60 * 1000;
@@ -25,7 +26,7 @@ export const ASK_MAX_WAIT_S = 60;
 /**
  * @typedef {{label: string, value: string, cancel?: boolean}} Choice
  * @typedef {{id: string, tool: string, summary: string, choices: Choice[], status: 'pending'|'answered'|'expired'|'applied',
- *   value?: string, apply: (value: string) => Promise<any> | any, result?: any, at: number, waiters: (() => void)[], toastId: string}} Ask
+ *   value?: string, apply: (value: string) => Promise<any> | any, result?: any, at: number, waiters: (() => void)[], toastId: string, key?: string}} Ask
  */
 
 /** @type {Map<string, Ask>} */
@@ -111,8 +112,13 @@ export async function askPerson(tool, args, q) {
 		ask.result = result && typeof result === 'object' && !Array.isArray(result) ? { ...result, answer: choice.label } : result;
 		return ask.result;
 	}
+	// 107b G1: the same call (same tool, same arguments, same question) while it is still open gets that question back,
+	// so a lost confirmId never puts a second card on the person's screen; other arguments are a new question
+	const key = askKey(tool, args) + '\n' + String(q.summary ?? '') + '\n' + String(q.prompt ?? '');
+	for (const old of asks.values()) if (old.key === key && statusOf(old) === 'pending') return { ...pending(old), reused: true };
 	/** @type {Ask} */
 	const ask = {
+		key,
 		id: 'p' + Date.now().toString(36) + '-' + ++seq,
 		tool,
 		summary: String(q.summary ?? '').slice(0, 200),
@@ -156,6 +162,14 @@ export function answerNewestAsk(label) {
 	if (!c) return false;
 	answer(ask, c.value);
 	return true;
+}
+
+/** 107b G1: the questions open on this screen (status lists them with confirmGate's) */
+export function openPersonQuestions() {
+	const now = Date.now();
+	return [...asks.values()]
+		.filter((a) => statusOf(a) === 'pending')
+		.map((a) => ({ confirmId: a.id, tool: a.tool, summary: a.summary, waitingFor: 'the person', askedSecondsAgo: Math.round((now - a.at) / 1000) }));
 }
 
 /** the suites' view */

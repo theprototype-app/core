@@ -11,9 +11,13 @@
 import { writable } from 'svelte/store';
 import { safeStorage } from '../safeStorage';
 import { grantsList } from './uiStateCore.js';
+import { LOOK_GRANT_KINDS } from '../agent/confirmCore.js';
 
 /** show's first-use kinds (showCore.SHOW_KINDS; a unit test keeps the two equal, this leaf imports neither) */
 export const GRANT_KINDS = /** @type {const} */ (['panel', 'camera', 'code']);
+/** 107b G1: every kind one answer can grant — show's three, then the scene-wide look kinds (agent/confirmCore) */
+export const ALL_GRANT_KINDS = /** @type {readonly string[]} */ ([...GRANT_KINDS, ...LOOK_GRANT_KINDS]);
+const isKind = (/** @type {unknown} */ k) => typeof k === 'string' && ALL_GRANT_KINDS.includes(k);
 
 /** the device's Always grants: {app: kind[]} */
 export const GRANTS_KEY = 'show:grants';
@@ -43,9 +47,7 @@ function readStore() {
 		const v = raw ? JSON.parse(raw) : {};
 		if (v && typeof v === 'object' && !Array.isArray(v))
 			for (const [app, kinds] of Object.entries(v)) {
-				const k = Array.isArray(kinds)
-					? kinds.filter((x) => GRANT_KINDS.includes(/** @type {any} */ (x)))
-					: [];
+				const k = Array.isArray(kinds) ? kinds.filter(isKind) : [];
 				if (appKey(app) && k.length) store[appKey(app)] = [...new Set(k)];
 			}
 	} catch {
@@ -115,7 +117,7 @@ export function alwaysAllowed(kind, app) {
 /** @param {string} kind @param {boolean} on @param {string} app */
 export function setAlways(kind, on, app) {
 	const k = appKey(app);
-	if (!k || !GRANT_KINDS.includes(/** @type {any} */ (kind))) return;
+	if (!k || !isKind(kind)) return;
 	const store = readStore();
 	const had = store[k] ?? [];
 	store[k] = on ? [...new Set([...had, kind])] : had.filter((x) => x !== kind);
@@ -124,9 +126,58 @@ export function setAlways(kind, on, app) {
 	bump();
 }
 
+/** is this kind allowed for the rest of this page ("This session" / "This time") @param {string} kind @param {string} app */
+export function sessionAllowed(kind, app) {
+	return sessionAnswers.get(kind + '\n' + appKey(app)) === 'session';
+}
+
+/** 107b G1: "This session" for a look kind (the person's own button only) @param {string} kind @param {string} app */
+export function allowForSession(kind, app) {
+	const k = appKey(app);
+	if (!k || !isKind(kind)) return;
+	sessionAnswers.set(kind + '\n' + k, 'session');
+}
+
+// ---------------------------------------------------------------- 107b G1: what the HOST let a guest's assistant do
+// A guest's look question comes to the host (agent/confirmGate). "This session" on the host's card is kept HERE, keyed
+// (kind, the guest's peer id): never Always (a peer id lasts one session), gone when that guest leaves or this page
+// reloads, listed in Settings ▸ Privacy with Revoke like every other grant.
+
+/** `kind\npeerId` -> the line Settings shows ("Ana's Claude") @type {Map<string, string>} */
+const guestGrants = new Map();
+
+/** @param {string} kind @param {string} peerId @param {string} label */
+export function grantGuest(kind, peerId, label) {
+	if (!isKind(kind) || !peerId) return;
+	guestGrants.set(kind + '\n' + peerId, appKey(label) || 'A guest');
+	bump();
+}
+
+/** @param {string} kind @param {string} peerId */
+export function guestAllowed(kind, peerId) {
+	return !!peerId && guestGrants.has(kind + '\n' + peerId);
+}
+
+/** a guest left: their grants go @param {string} peerId */
+export function dropGuest(peerId) {
+	let gone = false;
+	for (const key of [...guestGrants.keys()])
+		if (key.split('\n')[1] === peerId) {
+			guestGrants.delete(key);
+			gone = true;
+		}
+	if (gone) bump();
+}
+
 /** the list, for the person's Settings rows and the agent's ui_state */
 export function showGrants() {
-	return grantsList([...GRANT_KINDS], readStore(), sessionAnswers.entries());
+	const list = grantsList([...ALL_GRANT_KINDS], readStore(), sessionAnswers.entries());
+	for (const [key, app] of guestGrants) {
+		const [kind, peerId] = key.split('\n');
+		const row = grantsList([kind], {}, [[kind + '\n' + app, 'session']])[0];
+		if (row) list.push({ ...row, guest: peerId });
+	}
+	return list;
 }
 
 /**
@@ -141,10 +192,11 @@ export function revokeGrant(kind, app) {
 		if (k === kind && value === 'session' && (!app || a === appKey(app)))
 			sessionAnswers.delete(key);
 	}
+	for (const [key, label] of [...guestGrants]) if (key.split('\n')[0] === kind && (!app || label === appKey(app))) guestGrants.delete(key);
 	bump();
 }
 
 /** take every grant back */
 export function revokeAllGrants() {
-	for (const kind of GRANT_KINDS) revokeGrant(kind);
+	for (const kind of ALL_GRANT_KINDS) revokeGrant(kind);
 }

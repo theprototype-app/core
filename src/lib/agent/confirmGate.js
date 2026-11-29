@@ -21,11 +21,18 @@ import { connectorState } from '$lib/connector/connectorStore.js';
 
 /** 89: the AI app whose call asks ("Claude" until the Worker names another) */
 const connectorWho = () => get(connectorState).who || 'Claude';
-import { confirmRoute, confirmTargets, askRefusal, cleanSummary, CONFIRM_TTL_MS, CONFIRM_MAX_WAIT_S } from './confirmCore.js';
+import { confirmRoute, confirmTargets, askRefusal, cleanSummary, CONFIRM_TTL_MS, CONFIRM_MAX_WAIT_S, lookKindOf, askKey, cleanWho, LOOK_KIND_WORDS } from './confirmCore.js';
+import * as grants from '$lib/ai/showGrants.js';
+
+/** 107b G1: how long a guest's first call waits for the host's tab to answer by itself (a host-side "This session") */
+const QUICK_ANSWER_MS = 1000;
+/** an app with a name we can store an Always for (not "An AI app", which the Worker could not name) @param {string} who */
+const namedApp = (who) => !/^(an )?ai app$/i.test(String(who).trim());
 
 /**
  * @typedef {{id: string, tool: string, summary: string, status: 'pending'|'allowed'|'denied'|'expired'|'applied',
- *   reason?: string, targets: Set<string>, apply: () => Promise<any> | any, result?: any, at: number, waiters: (() => void)[]}} Ask
+ *   reason?: string, targets: Set<string>, apply: () => Promise<any> | any, result?: any, at: number, waiters: (() => void)[],
+ *   key?: string, grant?: string, remote?: boolean}} Ask
  */
 /** this page's open questions @type {Map<string, Ask>} */
 const asks = new Map();
@@ -76,6 +83,19 @@ function settle(ask, status, reason) {
 
 /** what a call answers while nothing has run @param {Ask} ask */
 function pendingResult(ask) {
+	if (!ask.remote && ask.id.startsWith('c'))
+		return {
+			needsConfirm: true,
+			status: 'pending',
+			confirmId: ask.id,
+			summary: ask.summary,
+			note:
+				'Nothing has changed yet: this changes the whole scene\'s look, so the person was asked on their own screen' +
+				(lookKindOf(ask.tool) ? ' (Allow / This session / Always / Deny)' : ' (Allow / Deny)') +
+				'. Call this tool again with {"confirmId": "' +
+				ask.id +
+				'", "wait": 30} to get the answer: it applies the moment they allow it.'
+		};
 	return {
 		needsConfirm: true,
 		status: 'pending',
@@ -104,6 +124,32 @@ function withStatus(result, extra = {}) {
 	return { ...result, ...extra, status: 'allowed' };
 }
 
+/** 107b G1: the words an answer uses for a standing grant @param {string | undefined} grant */
+function grantNote(grant) {
+	if (grant === 'session') return { allowedFor: 'this session', note: 'Allowed without a question: the person allowed this kind of change for this session (Settings ▸ Privacy lists it, with Revoke).' };
+	if (grant === 'always') return { allowedFor: 'always', note: 'Allowed without a question: the person allowed this kind of change Always on this device (Settings ▸ Privacy lists it, with Revoke).' };
+	if (grant === 'host-session') return { allowedFor: 'this session', note: 'The host allowed this kind of change for this session.' };
+	return {};
+}
+
+/** 107b G1: an open question for the same call (same tool, same arguments), so a lost confirmId asks nothing twice
+ * @param {string} key */
+function openAskFor(key) {
+	for (const ask of asks.values()) if (ask.key === key && statusOf(ask) === 'pending') return ask;
+	return null;
+}
+
+/**
+ * 107b G1: the questions this tab has open for its own calls (status lists them, so a lost confirmId is found again)
+ * @returns {{confirmId: string, tool: string, summary: string, waitingFor: string, askedSecondsAgo: number}[]}
+ */
+export function openQuestions() {
+	const now = Date.now();
+	return [...asks.values()]
+		.filter((a) => statusOf(a) === 'pending')
+		.map((a) => ({ confirmId: a.id, tool: a.tool, summary: a.summary, waitingFor: a.remote ? 'the host' : 'the person', askedSecondsAgo: Math.round((now - a.at) / 1000) }));
+}
+
 /** @param {Ask} ask @param {number} seconds */
 function waitFor(ask, seconds) {
 	if (ask.status !== 'pending' || seconds <= 0) return Promise.resolve();
@@ -116,12 +162,14 @@ function waitFor(ask, seconds) {
 	});
 }
 
-/** a prompt in THIS tab @param {string} text @param {(allow: boolean) => void} answer @param {string} [no] the refusing button */
-function promptHere(text, answer, no = 'Deny') {
+/** a prompt in THIS tab @param {string} text @param {(allow: boolean) => void} answer @param {string} [no] the refusing button
+ * @param {{label: string, action: () => void}[]} [more] buttons between Allow and the refusing one (107b G1) */
+function promptHere(text, answer, no = 'Deny', more = []) {
 	showToast(
 		text,
 		[
 			{ label: 'Allow', action: () => answer(true) },
+			...more,
 			{ label: no, action: () => answer(false) }
 		],
 		{ keep: true }
@@ -137,8 +185,12 @@ function promptHere(text, answer, no = 'Deny') {
 export async function gateDevice(tool, args, change) {
 	if (args?.confirmId !== undefined) return gateScenewide(tool, args, change);
 	if (agentRequested()) return change.apply();
+	// 107b G1: the same call while its question is open gets that question back, not a second card
+	const key = askKey(tool, args) + '\ndevice\n' + String(change.prompt ?? '');
+	const already = openAskFor(key);
+	if (already) return { ...pendingResult(already), reused: true };
 	/** @type {Ask} */
-	const ask = { id: 'd' + Date.now().toString(36) + '-' + ++seq, tool, summary: cleanSummary(change.summary), status: 'pending', targets: new Set(), apply: change.apply, at: Date.now(), waiters: [] };
+	const ask = { id: 'd' + Date.now().toString(36) + '-' + ++seq, tool, summary: cleanSummary(change.summary), status: 'pending', targets: new Set(), apply: change.apply, at: Date.now(), waiters: [], key };
 	asks.set(ask.id, ask);
 	promptHere(change.prompt, (allow) => settle(ask, allow ? 'allowed' : 'denied', allow ? undefined : 'they chose to keep this device as it is'), 'Keep');
 	return {
@@ -166,13 +218,24 @@ export async function gateScenewide(tool, args, change) {
 		if (status === 'applied') return withStatus(ask.result, { alreadyApplied: true });
 		ask.status = 'applied';
 		ask.result = await ask.apply();
-		return withStatus(ask.result);
+		return withStatus(ask.result, ask.grant ? { allowedFor: grantNote(ask.grant).allowedFor } : {});
 	}
 	/** @type {any} */
 	const roles = get(rolesInfo);
 	const host = get(sessionHost);
 	const route = confirmRoute({ agentPage: agentRequested(), connector: connectorCall(), host, amAdmin: roles?.amAdmin === true });
 	if (route === 'apply') return change.apply();
+	const kind = lookKindOf(tool);
+	const who = connectorWho();
+	// 107b G1: a standing grant from the person at this screen (This session / Always) answers without a card
+	if (route === 'local' && kind) {
+		const grant = grants.sessionAllowed(kind, who) ? 'session' : namedApp(who) && grants.alwaysAllowed(kind, who) ? 'always' : '';
+		if (grant) return withStatus(await change.apply(), grantNote(grant));
+	}
+	// 107b G1: the same call while its question is open gets that question back, not a second card
+	const key = askKey(tool, args) + '\n' + route + '\n' + who;
+	const already = openAskFor(key);
+	if (already) return { ...pendingResult(already), reused: true };
 	/** @type {Ask} */
 	const ask = {
 		id: 'c' + Date.now().toString(36) + '-' + ++seq,
@@ -182,11 +245,20 @@ export async function gateScenewide(tool, args, change) {
 		targets: new Set(),
 		apply: change.apply,
 		at: Date.now(),
-		waiters: []
+		waiters: [],
+		key
 	};
 	if (route === 'local') {
 		asks.set(ask.id, ask);
-		promptHere(connectorWho() + askLine(tool, ask.summary), (allow) => settle(ask, allow ? 'allowed' : 'denied'));
+		// 107b G1: only the person's own buttons grant; a grant is the kind of THIS tool, never a refused surface
+		/** @type {{label: string, action: () => void}[]} */
+		const more = kind
+			? [
+					{ label: 'This session', action: () => { grants.allowForSession(kind, who); ask.grant = 'session'; settle(ask, 'allowed'); } },
+					...(namedApp(who) ? [{ label: 'Always', action: () => { grants.setAlways(kind, true, who); ask.grant = 'always'; settle(ask, 'allowed'); } }] : [])
+				]
+			: [];
+		promptHere(who + askLine(tool, ask.summary), (allow) => settle(ask, allow ? 'allowed' : 'denied'), 'Deny', more);
 		return pendingResult(ask);
 	}
 	/** @type {any} */
@@ -199,10 +271,21 @@ export async function gateScenewide(tool, args, change) {
 		roleOf: typeof roles?.roleOf === 'function' ? (/** @type {string} */ id) => roles.roleOf(id) : undefined,
 		isAgent: (id) => isAgentPeer(id)
 	});
-	const reached = targets.filter((id) => sendTo(id, { type: 'agentconfirmreq', id: ask.id, tool, summary: ask.summary }));
+	// 107b G1: `kind` + `who` are additive (an older host reads tool + summary, as before)
+	const asker = connectorCall() ? who : agentRequested() ? 'agent' : 'assistant';
+	const msg = { type: 'agentconfirmreq', id: ask.id, tool, summary: ask.summary, ...(kind ? { kind, who: asker } : {}) };
+	const reached = targets.filter((id) => sendTo(id, msg));
 	if (!reached.length) return { error: 'the host is not connected, so nobody can allow this — nothing changed' };
 	ask.targets = new Set(reached);
+	ask.remote = true;
 	asks.set(ask.id, ask);
+	// a host that allowed this kind for the session answers at once: apply in this same call
+	if (kind) await waitFor(ask, QUICK_ANSWER_MS / 1000);
+	if (statusOf(ask) === 'allowed' && ask.grant === 'host-session') {
+		ask.status = 'applied';
+		ask.result = await ask.apply();
+		return withStatus(ask.result, grantNote(ask.grant));
+	}
 	return pendingResult(ask);
 }
 
@@ -215,6 +298,7 @@ export function handleConfirmRelay(from, data) {
 		if (data.type === 'agentconfirmans') {
 			const ask = asks.get(String(data.id));
 			if (!ask || !ask.targets.has(from)) return; // only someone we asked answers
+			if (data.allow === true && data.grant === 'session' && ask.status === 'pending') ask.grant = 'host-session';
 			settle(ask, data.allow === true ? 'allowed' : 'denied', typeof data.error === 'string' ? data.error.slice(0, 200) : undefined);
 			return;
 		}
@@ -228,13 +312,24 @@ export function handleConfirmRelay(from, data) {
 			sendTo(from, { type: 'agentconfirmans', id, allow: false, error: refusal });
 			return;
 		}
+		// 107b G1: the kind is the TOOL's (a peer's `kind` field is never trusted on its own)
+		const kind = lookKindOf(data.tool);
+		if (kind && typeof data.kind === 'string' && data.kind !== kind) {
+			sendTo(from, { type: 'agentconfirmans', id, allow: false, error: 'that question did not match its tool' });
+			return;
+		}
+		// the host's own "This session" for this guest and kind: answered by this tab, no card
+		if (kind && grants.guestAllowed(kind, from)) {
+			sendTo(from, { type: 'agentconfirmans', id, allow: true, grant: 'session' });
+			return;
+		}
 		showing.set(from, (showing.get(from) ?? 0) + 1);
 		let answered = false;
-		const answer = (/** @type {boolean} */ allow) => {
+		const answer = (/** @type {boolean} */ allow, /** @type {boolean} */ session = false) => {
 			if (answered) return;
 			answered = true;
 			showing.set(from, Math.max(0, (showing.get(from) ?? 1) - 1));
-			sendTo(from, { type: 'agentconfirmans', id, allow });
+			sendTo(from, { type: 'agentconfirmans', id, allow, ...(session ? { grant: 'session' } : {}) });
 		};
 		// a question nobody answers must not hold the asker's slot for ever
 		setTimeout(() => {
@@ -242,12 +337,27 @@ export function handleConfirmRelay(from, data) {
 			answered = true;
 			showing.set(from, Math.max(0, (showing.get(from) ?? 1) - 1));
 		}, CONFIRM_TTL_MS);
-		promptHere(nameOf(from) + askLine(String(data.tool ?? ''), cleanSummary(data.summary)), answer);
+		const label = nameOf(from) + '\'s ' + cleanWho(data.who === 'assistant' ? 'assistant' : data.who === 'agent' ? 'agent' : data.who);
+		/** @type {{label: string, action: () => void}[]} */
+		const more = kind
+			? [
+					{
+						label: 'This session',
+						action: () => {
+							grants.grantGuest(kind, from, label);
+							answer(true, true);
+						}
+					}
+				]
+			: [];
+		promptHere(nameOf(from) + askLine(String(data.tool ?? ''), cleanSummary(data.summary)), answer, 'Deny', more);
 	} catch (e) {
 		console.warn('confirm relay', e);
 	}
 }
 
 registerDebugHook('confirmGate', {
-	asks: () => [...asks.values()].map((a) => ({ id: a.id, tool: a.tool, summary: a.summary, status: a.status }))
+	asks: () => [...asks.values()].map((a) => ({ id: a.id, tool: a.tool, summary: a.summary, status: a.status, grant: a.grant ?? null })),
+	openQuestions,
+	kindWords: () => ({ ...LOOK_KIND_WORDS })
 });

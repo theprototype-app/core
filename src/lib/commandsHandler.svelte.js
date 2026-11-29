@@ -373,6 +373,8 @@ export function handleDisconnected(peerId) {
     // the NAME the roster knows them by, not the raw id (78 PL34)
     if (known && !quiet && notifyOn('peerLeft')) showToast(peerLabel(peerId) + ' disconnected'); // profile-notify: Settings ▸ Interface ▸ Notifications
     users = users.filter(u => u[0] !== peerId);
+    // 107b G1: what the host let this guest's assistant do for the session goes with them
+    import('$lib/ai/showGrants.js').then((m) => m.dropGuest(peerId)).catch(() => {});
     userdata.set(users);
     userdata.update((value) => value);
     // release every remote lock this peer held, keyed by peer id (the checkLocks

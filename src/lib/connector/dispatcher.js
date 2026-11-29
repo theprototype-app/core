@@ -138,6 +138,7 @@ export function scrubErrorText(text, others = []) {
  *   toolCode?: Record<string, () => Promise<any>>,
  *   you?: () => {peerId: string|null, name: string, role: 'host'|'guest'|'editor'|'viewer', inVR: boolean},
  *   lastJoinResult?: () => any,
+ *   openQuestions?: () => Promise<any[]>,
  *   others?: () => {peerId: string, name: string}[],
  *   onCallStart?: (call: {id: string, tool: string}) => void,
  *   onCallEnd?: (call: {id: string, tool: string, ok: boolean}) => void
@@ -228,8 +229,10 @@ export function createDispatcher(deps) {
 		return parts.join(' ').slice(0, 1000);
 	};
 
-	/** what status() tells a remote caller — the person's own view of where this tab is */
-	function status() {
+	/** what status() tells a remote caller — the person's own view of where this tab is
+	 * @param {'read'|'edit'} [scope] 107b G1: the call's scope, so the AI app knows whether it may only look
+	 * @param {any[]} [questions] 107b G1: the questions still open for its calls (a lost confirmId is found here) */
+	function status(scope, questions) {
 		const s = deps.agent.status() ?? {};
 		const { notices: _n, ...rest } = s;
 		// 86-fix: Claude acts AS this person — say who that is, and list them among the users
@@ -239,7 +242,14 @@ export function createDispatcher(deps) {
 		const lastJoinResult = deps.lastJoinResult?.() ?? null;
 		const gaps = [...broken].map(([name, reason]) => ({ name, reason }));
 		if (gaps.length) rest.missingTools = [...(rest.missingTools ?? []).filter((/** @type {any} */ m) => !broken.has(m?.name)), ...gaps];
-		return { ...rest, ...(you ? { you, peers: users } : {}), ...(lastJoinResult ? { lastJoinResult } : {}), tab: { visible: deps.visible(), connector: true } };
+		return {
+			...rest,
+			...(you ? { you, peers: users } : {}),
+			...(lastJoinResult ? { lastJoinResult } : {}),
+			tab: { visible: deps.visible(), connector: true },
+			...(scope ? { access: scope === 'edit' ? 'edit' : 'look-only' } : {}),
+			...(questions ? { openQuestions: questions } : {})
+		};
 	}
 
 	/** @param {string} id @param {any} args */
@@ -383,7 +393,7 @@ export function createDispatcher(deps) {
 			/** @type {Promise<any>} */
 			const run =
 				tool === 'status'
-					? probeToolCode().then(() => ({ result: status() }))
+					? Promise.all([probeToolCode(), deps.openQuestions?.().catch(() => []) ?? Promise.resolve(undefined)]).then(([, q]) => ({ result: status(frame.scope, q) }))
 					: tool === 'screenshot'
 						? screenshot(id, args)
 						: tool === 'wait_for_edit'

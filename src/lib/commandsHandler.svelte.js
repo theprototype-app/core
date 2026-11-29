@@ -22,7 +22,7 @@ import { sessionNow } from '$lib/sessionClock'
 import { environment, editEnvSky } from '$lib/environment'
 import { hasAnimatedImport, sendAnimatedImport, setAnimationState, setClipRefs, setAnimGraph, attachToSocket, dropAllAnimatedImports, setVrmExpression } from '$lib/animatedImports'
 import { dropAllAnimations } from '$lib/animationPreview'
-import { parkAnimatedAtBase } from '$lib/flowRuntime'
+import { parkAnimatedAtBase, setBaseVisible } from '$lib/flowRuntime'
 import { stripEditOverlays } from '$lib/editOverlays'
 import { vectorWireElement, rebuildVectorFromRecord } from '$lib/vector/vectorGate.js' // 64-vector (a boot leaf)
 import { isPristinePackRef, stubElementOf } from '$lib/packRefs'
@@ -638,6 +638,7 @@ export async function objectParameters(data, from = 'peer') {
     if (data.parameter == 'visible') {
         let mesh = sceneObjects.getObjectByProperty('uuid', data.uuid);
         if (mesh) mesh.visible = data.visible;
+        setBaseVisible(data.uuid, data.visible); // 107b-props: a flow-driven object keeps it (the effect restores its base each tick)
     } else if (data.parameter == 'material') {
         // carries over color/map/opacity from the previous material
         // 105-slots: `slot` (additive) = one entry of a slot list; absent = slot 0 = as before

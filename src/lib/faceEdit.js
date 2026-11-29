@@ -1120,7 +1120,12 @@ function pickFaceUnitInner(tri) {
 /** the session variant every in-session caller uses (reads the session frame).
  * @param {number} a @param {number} b @returns {string[] | null} */
 function quadRingKeys(a, b) {
-	const f = FS.frame;
+	return quadRingKeysIn(FS.frame, a, b);
+}
+
+/** 107b-small: quadRingKeys on any frame (the agent's loop cut has no session)
+ * @param {any} f @param {number} a @param {number} b @returns {string[] | null} */
+function quadRingKeysIn(f, a, b) {
 	if (!hasTri(f, a) || !hasTri(f, b)) return null;
 	const ka = [keyAt(f, a, 0), keyAt(f, a, 1), keyAt(f, a, 2)];
 	const kb = [keyAt(f, b, 0), keyAt(f, b, 1), keyAt(f, b, 2)];
@@ -1140,14 +1145,21 @@ function quadRingKeys(a, b) {
 let quadTopology = null;
 
 function buildQuadTopology() {
+	quadTopology = quadTopologyOf(FS.frame, FS.quadPartner);
+	return quadTopology;
+}
+
+/** 107b-small: the quad adjacency of any frame + pairing (buildQuadTopology without the session)
+ * @param {any} f @param {Int32Array | number[]} partner */
+function quadTopologyOf(f, partner) {
 	/** @type {Map<number, string[]>} */
 	const edges = new Map();
 	/** @type {Map<string, number[]>} */
 	const byEdge = new Map();
-	for (let ti = 0; ti < FS.frame.count; ti++) {
-		const mate = FS.quadPartner[ti] ?? -1;
+	for (let ti = 0; ti < f.count; ti++) {
+		const mate = partner[ti] ?? -1;
 		if (mate < 0 || mate < ti) continue; // one entry per quad, keyed by the lower index
-		const ring = quadRingKeys(ti, mate);
+		const ring = quadRingKeysIn(f, ti, mate);
 		if (!ring) continue;
 		const quadEdges = [0, 1, 2, 3].map((i) => edgeKey(ring[i], ring[(i + 1) % 4]));
 		edges.set(ti, quadEdges);
@@ -1157,8 +1169,7 @@ function buildQuadTopology() {
 			list.push(ti);
 		}
 	}
-	quadTopology = { edges, byEdge };
-	return quadTopology;
+	return { edges, byEdge };
 }
 
 /** the quad id a triangle belongs to (the lower of the pair), or -1 when it has
@@ -1179,9 +1190,16 @@ function quadIdOf(tri) {
  * @returns {{ quad: number, cross: string[] }[]}
  */
 export function faceLoopRing(tri, axis = 0) {
-	const start = quadIdOf(tri);
+	return faceLoopRingIn(FS.frame, FS.quadPartner, quadTopology ?? buildQuadTopology(), tri, axis);
+}
+
+/** 107b-small: faceLoopRing on any frame, pairing and adjacency (the session's walk, word for word)
+ * @param {any} f @param {Int32Array | number[]} partner @param {{edges: Map<number, string[]>, byEdge: Map<string, number[]>}} topo
+ * @param {number} tri @param {number} [axis] @returns {{ quad: number, cross: string[] }[]} */
+function faceLoopRingIn(f, partner, topo, tri, axis = 0) {
+	const mate0 = partner[tri] ?? -1;
+	const start = mate0 < 0 ? -1 : Math.min(tri, mate0);
 	if (start < 0) return [];
-	const topo = quadTopology ?? buildQuadTopology();
 	const startEdges = topo.edges.get(start);
 	if (!startEdges) return [];
 	const a = axis % 2;
@@ -1192,7 +1210,7 @@ export function faceLoopRing(tri, axis = 0) {
 	for (const first of [startEdges[a], startEdges[a + 2]]) {
 		let quad = start;
 		let edge = first;
-		for (let guard = 0; guard < FS.frame.count; guard++) {
+		for (let guard = 0; guard < f.count; guard++) {
 			// exactly ONE quad on the other side, or the walk stops. `.find` used to
 			// take the first of several at a non-manifold edge (two shells welded
 			// along a wall, a coplanar T-seam), which sent the loop off into an
@@ -8255,6 +8273,152 @@ function objectKernelCommit(uuid, object, partition, tris, run, options = {}) {
 
 /** the face ops whose picked triangles survive at the same indices (moved in place; new ones appended) */
 const KEEPS_SELECTION = new Set(['extrude', 'inset', 'move', 'flip']);
+
+// ---- 107b-small (roadmap 107 part 2 S1): the Edit Mesh operators edit_mesh lacked, WITHOUT a session ---------------
+//
+// The toolbox's Loop cut, Bridge, Solidify, Symmetrize and Cleanup read the live face session (FS). Like faceOpOnObject,
+// these read the object's own geometry, run the SAME kernel operators the session runs, and commit through
+// objectKernelCommit / commitMeshGeoTriple: the meshgeo message + history kind a hand edit sends, so a 1.84 peer applies
+// it and the caller's history batch makes a call one undo step. No new message, no new history kind.
+
+/** the mesh-wide and region operators meshOpOnObject runs (the region ones read `triIndices`) */
+export const OBJECT_MESH_OPS = /** @type {const} */ (['loop_cut', 'bridge', 'solidify', 'symmetrize', 'merge', 'recalc_normals', 'triangulate', 'quads']);
+/** the ones that act on the whole mesh, whatever is selected */
+export const WHOLE_MESH_OPS = /** @type {const} */ (['symmetrize', 'merge', 'recalc_normals', 'triangulate', 'quads']);
+
+/**
+ * Run one of OBJECT_MESH_OPS on an object. Options: loop_cut {cuts 1-20, position 0.01-0.99 (one cut), across: the
+ * other loop through the picked quad}; bridge {cuts 0-20, twist -20..20, invert}; solidify {thickness, + = into the
+ * surface}; symmetrize {axis x|y|z, keep +1 | -1}; merge {distance, default 0.001 m}.
+ * @param {string} uuid @param {string} op @param {number[]} triIndices @param {any} [options]
+ * @returns {{ok: true, triangles: number, kept: number[] | null, note?: string} | {ok: false, error: string}}
+ */
+export function meshOpOnObject(uuid, op, triIndices, options = {}) {
+	interruptOpAdjust();
+	const object = lookupEditable(uuid);
+	if (!object?.geometry?.attributes?.position) return { ok: false, error: 'not a mesh' };
+	const geometry = object.geometry;
+	const { tris, partition } = facePartitionOf(geometry);
+	if (!tris.length) return { ok: false, error: 'the mesh has no faces' };
+	const picked = [...new Set(triIndices ?? [])].filter((ti) => Number.isInteger(ti) && tris[ti]);
+	const whole = /** @type {readonly string[]} */ (WHOLE_MESH_OPS).includes(op);
+	if (!whole && !picked.length) return { ok: false, error: 'no faces selected' };
+	const num = (/** @type {any} */ v, /** @type {number} */ d) => (Number.isFinite(Number(v)) && v !== null && v !== '' ? Number(v) : d);
+	const kernel = (/** @type {(ops: any, om: any) => any} */ run, /** @type {any} */ extra = {}) => {
+		const r = objectKernelCommit(uuid, object, () => partition, tris, run, extra);
+		if (!r || 'error' in r) return { ok: /** @type {false} */ (false), error: r?.error ?? 'the edit could not be committed' };
+		return r;
+	};
+	const count = () => (lookupEditable(uuid)?.geometry?.attributes?.position?.count ?? 0) / 3;
+	if (op === 'loop_cut') {
+		const frame = frameOfTris(tris);
+		const partner = storedPartner(geometry, tris.length) ?? pairQuadsOf(frame, QUAD_COPLANAR, quadScore);
+		// the session's anchor rule: the lowest-indexed PAIRED triangle of the selection
+		const anchor = [...picked].sort((a, b) => a - b).find((ti) => (partner[ti] ?? -1) >= 0);
+		if (anchor === undefined) return { ok: false, error: 'loop_cut needs a QUAD in the selection (these faces are triangles with no pair)' };
+		const topo = quadTopologyOf(frame, partner);
+		const rings = [faceLoopRingIn(frame, partner, topo, anchor, 0), faceLoopRingIn(frame, partner, topo, anchor, 1)];
+		// the session's axis rule (the ring the selection overlaps more), `across` = the perpendicular one
+		const quadOf = (/** @type {number} */ ti) => ((partner[ti] ?? -1) < 0 ? -1 : Math.min(ti, partner[ti]));
+		const selQuads = new Set(picked.map(quadOf).filter((q) => q >= 0));
+		const overlap = (/** @type {any[]} */ r) => r.filter((e) => selQuads.has(e.quad)).length;
+		let axis = overlap(rings[1]) > overlap(rings[0]) ? 1 : 0;
+		if (options.across) axis = 1 - axis;
+		const ring = rings[axis];
+		if (!ring.length) return { ok: false, error: 'loop_cut: no loop runs through that face' + (options.across ? ' that way (try without across)' : '') };
+		const cuts = Math.max(1, Math.min(Math.round(num(options.cuts, 1)) || 1, 20));
+		const position = Math.min(Math.max(num(options.position, 0.5), 0.01), 0.99);
+		/** @type {number} */
+		let firstNew = 0;
+		const r = kernel((ops, om) => {
+			({ firstNew } = ops.loopCutRegion(om, ring, partner, { cuts, position }));
+			return { quads: ring.length };
+		});
+		if ('error' in r) return r;
+		const total = count();
+		/** @type {number[]} the new band, selected afterwards (what the toolbox leaves selected) */
+		const band = [];
+		for (let ti = firstNew; ti < total; ti++) band.push(ti);
+		return { ok: true, triangles: total, kept: band, note: cuts + (cuts === 1 ? ' loop' : ' loops') + ' across ' + ring.length + ' quads' };
+	}
+	if (op === 'bridge') {
+		const parts = componentsOf(frameOfTris(tris), picked);
+		if (parts.length !== 2)
+			return {
+				ok: false,
+				error: parts.length < 2 ? 'bridge needs TWO separate pieces: the selected faces touch each other' : 'bridge needs exactly TWO pieces (' + parts.length + ' separate pieces selected)'
+			};
+		const cuts = Math.max(0, Math.min(Math.round(num(options.cuts, 0)), 20));
+		const twist = Math.max(-20, Math.min(Math.round(num(options.twist, 0)), 20));
+		const r = kernel((ops, om) => ops.bridgeRegions(om, parts[0], parts[1], { cuts, twist, invert: !!options.invert }));
+		if ('error' in r) return r;
+		return { ok: true, triangles: count(), kept: null };
+	}
+	if (op === 'solidify') {
+		const thickness = num(options.thickness, 0.1);
+		if (!thickness || Math.abs(thickness) > 2) return { ok: false, error: 'solidify: thickness from -2 to 2 m, not 0 (+ = into the surface)' };
+		const r = kernel((ops, om) => ops.solidifyRegion(om, picked, { thickness }));
+		if ('error' in r) return r;
+		return { ok: true, triangles: count(), kept: null };
+	}
+	if (op === 'symmetrize') {
+		const axis = options.axis === 'y' || options.axis === 'z' ? options.axis : options.axis === undefined || options.axis === 'x' ? 'x' : null;
+		if (!axis) return { ok: false, error: 'symmetrize: axis x, y or z (the object\'s own)' };
+		const keep = options.keep === '-' || options.keep === -1 ? -1 : 1;
+		const tolerance = mirrorTolerance(object);
+		const r = kernel(
+			(ops, om) =>
+				ops.symmetrize(om, axis, keep, tolerance) ?? {
+					error: 'symmetrize: nothing to mirror, no geometry on the ' + (keep > 0 ? 'positive' : 'negative') + ' side of the ' + axis.toUpperCase() + ' plane'
+				},
+			{ op: false }
+		);
+		if ('error' in r) return r;
+		return { ok: true, triangles: count(), kept: null, note: 'mirrored ' + r.pairs + ' triangles across ' + axis.toUpperCase() + ', kept the ' + (keep > 0 ? '+' : '-') + ' side' };
+	}
+	if (op === 'merge') {
+		const threshold = num(options.distance, 0.001);
+		if (!(threshold >= 0.0001 && threshold <= 1)) return { ok: false, error: 'merge: distance from 0.0001 to 1 m' };
+		const r = kernel((ops, om) => ops.mergeByDistance(om, threshold));
+		if ('error' in r) return r;
+		if (!r.moved) return { ok: false, error: 'merge: no vertices closer than ' + threshold + ' m, nothing to merge' };
+		return { ok: true, triangles: count(), kept: null, note: 'merged ' + r.moved + ' vertices' + (r.dropped ? ', removed ' + r.dropped + ' degenerate faces' : '') };
+	}
+	if (op === 'recalc_normals') {
+		const f = frameOfTris(tris);
+		/** @type {Set<number>} */
+		const flip = new Set();
+		const a = new THREE.Vector3();
+		const b = new THREE.Vector3();
+		const c = new THREE.Vector3();
+		for (const shell of shellsOf(f)) {
+			let volume = 0;
+			for (const ti of shell) {
+				cornerOf(f, ti, 0, a);
+				cornerOf(f, ti, 1, b);
+				cornerOf(f, ti, 2, c);
+				volume += a.dot(new THREE.Vector3().crossVectors(b, c)) / 6;
+			}
+			if (volume < 0) for (const ti of shell) flip.add(ti);
+		}
+		if (!flip.size) return { ok: false, error: 'recalc_normals: the normals already point outward, nothing to flip' };
+		const before = { ...stateOf(f), faces: readStoredFaces(geometry) ?? partition };
+		const after = { ...stateOf(f, { flip }), faces: readStoredFaces(geometry) ?? partition };
+		if (!commitMeshGeoTriple(uuid, before, after)) return { ok: false, error: 'the edit could not be committed' };
+		return { ok: true, triangles: tris.length, kept: null, note: 'flipped ' + flip.size + ' triangles' };
+	}
+	if (op === 'triangulate' || op === 'quads') {
+		const f = frameOfTris(tris);
+		const prior = readStoredFaces(geometry) ?? partition;
+		const next = op === 'triangulate' ? tris.map((/** @type {any} */ _, /** @type {number} */ ti) => [ti]) : derivePartition(tris.length, pairQuadsOf(f, QUAD_COPLANAR, quadScore));
+		if (op === 'quads' && !next.some((/** @type {number[]} */ face) => face.length === 2)) return { ok: false, error: 'quads: no triangle pairs here form a quad (they must be coplanar and convex)' };
+		if (partitionKey(prior) === partitionKey(next)) return { ok: false, error: op + ': nothing to change, the faces are already ' + (op === 'triangulate' ? 'one per triangle' : 'these quads') };
+		// faces explicit on BOTH sides (triangulateMesh's rule: the positions do not change, so an implicit before carries)
+		if (!commitMeshGeoTriple(uuid, { ...stateOf(f), faces: prior }, { ...stateOf(f), faces: next }, true)) return { ok: false, error: 'the edit could not be committed' };
+		return { ok: true, triangles: tris.length, kept: null, note: next.length + ' faces' };
+	}
+	return { ok: false, error: 'unknown mesh op "' + op + '"' };
+}
 
 // 102-boot-diet-2: tell the boot's loader this module is live, however it was imported (see faceEditLazy.js)
 adoptFaceEdit(faceEditModule);

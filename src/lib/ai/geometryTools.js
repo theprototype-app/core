@@ -578,7 +578,11 @@ async function createMeshTool(args) {
 // ---- G5 edit_mesh ----------------------------------------------------------------------------------
 
 // 99 K8: subdivide_smooth = Catmull-Clark (the kernel's, as create_shape's subdivide)
-const FACE_OPS = ['extrude', 'inset', 'move', 'bevel', 'subdivide', 'subdivide_smooth', 'bisect', 'delete', 'flip'];
+// 107b-small (S1): the toolbox's Loop cut, Bridge, Solidify (on the picked faces) and its Symmetry / Cleanup rows (WHOLE
+// mesh: no select needed), through faceEdit.meshOpOnObject
+const REGION_MESH_OPS = ['loop_cut', 'bridge', 'solidify'];
+const WHOLE_OPS = ['symmetrize', 'merge', 'recalc_normals', 'triangulate', 'quads'];
+const FACE_OPS = ['extrude', 'inset', 'move', 'bevel', 'subdivide', 'subdivide_smooth', 'bisect', 'delete', 'flip', ...REGION_MESH_OPS, ...WHOLE_OPS];
 const VERTEX_OPS = ['weld', 'smooth', 'dissolve', 'bevel', 'delete', 'connect', 'create_face', 'move'];
 
 /**
@@ -610,6 +614,20 @@ function carriedSelection(fe, object, carry) {
  * @returns {string | null | {kept: number[] | null}} */
 function runOp(fe, uuid, object, mode, op, picked, tris) {
 	const name = String(op.op);
+	if (mode === 'faces' && (REGION_MESH_OPS.includes(name) || WHOLE_OPS.includes(name))) {
+		const r = fe.meshOpOnObject(uuid, name, WHOLE_OPS.includes(name) ? [] : picked.flatMap((f) => f.tris), {
+			cuts: op.cuts,
+			position: op.position,
+			across: op.across,
+			twist: op.twist,
+			invert: op.invert,
+			thickness: op.thickness,
+			axis: op.axis,
+			keep: op.keep,
+			distance: op.distance
+		});
+		return r.ok ? { kept: r.kept, ...(r.note ? { note: r.note } : {}) } : r.error;
+	}
 	if (mode === 'faces') {
 		const triIndices = picked.flatMap((f) => f.tris);
 		const r = fe.faceOpOnObject(uuid, name, triIndices, {
@@ -730,7 +748,7 @@ async function editMeshTool(args) {
 		const allowed = mode === 'faces' ? FACE_OPS : VERTEX_OPS;
 		if (!allowed.includes(op.op)) return { error: 'ops[' + i + ']: "' + op.op + '" is not a ' + mode + ' op — ' + mode + ': ' + allowed.join(', ') };
 		// the first op has nothing to go on with; a later one may continue on the previous op's selection
-		if (!sel && i === 0) return { error: 'ops[0]: no selection — give select (top level or on the op)' };
+		if (!sel && i === 0 && !WHOLE_OPS.includes(op.op)) return { error: 'ops[0]: no selection — give select (top level or on the op)' };
 	}
 	const trianglesBefore = fe.facePartitionOf(object.geometry).tris.length;
 	const mark = historyMark();
@@ -746,17 +764,25 @@ async function editMeshTool(args) {
 		const mode = modeOf(op.select ?? null, op);
 		// an op with no select of its own goes on with what the last face op left selected (the extruded cap, the
 		// inset's inner face), like Edit Mesh — with or without a top-level select; otherwise the select is read again
+		const live = objectOf(uuid) ?? object;
+		// 107b-small: a whole-mesh op needs no selection (and leaves none to go on with)
+		if (WHOLE_OPS.includes(op.op)) {
+			const res = runOp(fe, uuid, live, 'faces', op, [], []);
+			if (typeof res === 'string') return fail('ops[' + i + '] ' + res);
+			carry = null;
+			done.push({ op: op.op, ...(res?.note ? { note: res.note } : {}) });
+			continue;
+		}
 		const carried = op.select === undefined && carry && mode === 'faces';
 		if (!carried && !sel)
 			return fail('ops[' + i + ']: no selection to go on with — the previous op (' + ops[i - 1].op + ') leaves none selected; give this op a select');
-		const live = objectOf(uuid) ?? object;
 		const { tris, picked, outOfRange } = carried ? carriedSelection(fe, live, /** @type {number[]} */ (carry)) : resolveSelection(fe, live, mode, sel, slots);
 		if (outOfRange.length) return fail('ops[' + i + ']: ' + mode + ' ' + outOfRange.slice(0, 5).join(', ') + ' do not exist (preview with ops: [])');
 		if (!picked.length) return fail('ops[' + i + ']: the selection picks no ' + mode);
 		const res = runOp(fe, uuid, live, mode, op, picked, tris);
 		if (typeof res === 'string') return fail('ops[' + i + '] ' + res);
 		carry = res?.kept ?? null;
-		done.push({ op: op.op, [mode]: picked.length, ...(carried ? { on: 'previous' } : {}) });
+		done.push({ op: op.op, [mode]: picked.length, ...(carried ? { on: 'previous' } : {}), ...(res?.note ? { note: res.note } : {}) });
 	}
 	const after = fe.facePartitionOf(objectOf(uuid).geometry);
 	return { updated: [{ uuid, ok: true, ops: done, triangles: after.tris.length, trianglesBefore, faces: after.partition.length }] };
@@ -1255,7 +1281,7 @@ export const GEOMETRY_AI_TOOLS = [
 		function: {
 			name: 'edit_mesh',
 			description:
-				'Model an existing mesh like Edit Mesh does: run ops on a selection of its faces or vertices. Face ops: extrude {distance}, inset {amount 0-1}, move {distance} along the normal, bevel {width, segments, profile}, subdivide (each quad into four, flat), subdivide_smooth {levels 1-3} (Catmull-Clark: rounds the picked faces off, an open border keeps its line; select all to smooth the whole mesh), bisect {point, normal, clear: inner|outer, fill} (cut the picked faces, or all of them, with a plane in the object\'s local coordinates (as the preview reports them); clear removes the side behind the normal (inner) or in front (outer), fill closes the cut), delete, flip. Vertex ops: weld (to their centre), move {offset [x,y,z]}, smooth {factor, iterations}, dissolve, bevel {width}, delete, connect (2 vertices), create_face (3-4 vertices). An op without its own select goes on with what the previous face op left selected (after extrude / inset / move / flip: the cap, the inset\'s inner face), like Edit Mesh; otherwise the select is read again on the mesh as it is at that op (indices too). Call with ops: [] first to preview faces / vertices (index, normal, centre). Afterwards the object counts as hand-edited (set_geometry then needs force). One undo step per call, all or nothing: when an op fails, the ops before it are taken back and the mesh is as it was.',
+				'Model an existing mesh like Edit Mesh does: run ops on a selection of its faces or vertices. Face ops: extrude {distance}, inset {amount 0-1}, move {distance} along the normal, bevel {width, segments, profile}, subdivide (each quad into four, flat), subdivide_smooth {levels 1-3} (Catmull-Clark: rounds the picked faces off, an open border keeps its line; select all to smooth the whole mesh), bisect {point, normal, clear: inner|outer, fill} (cut the picked faces, or all of them, with a plane in the object\'s local coordinates (as the preview reports them); clear removes the side behind the normal (inner) or in front (outer), fill closes the cut), delete, flip, loop_cut {cuts 1-20, position 0-1, across} (a loop through the picked quad; across = the other way; the new loop stays selected), bridge {cuts, twist, invert} (two separate picked pieces joined by a tunnel), solidify {thickness} (the picked surface gets a back that far in, - = out). Whole mesh, no select needed: symmetrize {axis x|y|z, keep + | -} (mirror one half onto the other), merge {distance} (vertices closer than that, default 0.001 m), recalc_normals (point every shell outward), triangulate, quads (pair triangles into quads). Vertex ops: weld (to their centre), move {offset [x,y,z]}, smooth {factor, iterations}, dissolve, bevel {width}, delete, connect (2 vertices), create_face (3-4 vertices). An op without its own select goes on with what the previous face op left selected (after extrude / inset / move / flip: the cap, the inset\'s inner face), like Edit Mesh; otherwise the select is read again on the mesh as it is at that op (indices too). Call with ops: [] first to preview faces / vertices (index, normal, centre). Afterwards the object counts as hand-edited (set_geometry then needs force). One undo step per call, all or nothing: when an op fails, the ops before it are taken back and the mesh is as it was.',
 			parameters: {
 				type: 'object',
 				properties: {
@@ -1282,7 +1308,15 @@ export const GEOMETRY_AI_TOOLS = [
 								point: { ...V3, description: 'bisect: a point on the plane (object-local)' },
 								normal: { ...V3, description: 'bisect: the plane normal (object-local)' },
 								clear: { type: 'string', enum: ['inner', 'outer'], description: 'bisect: remove the side behind (inner) or in front of (outer) the normal' },
-								fill: { type: 'boolean', description: 'bisect: close the cut with a face (with clear)' }
+								fill: { type: 'boolean', description: 'bisect: close the cut with a face (with clear)' },
+								cuts: { type: 'integer', description: 'loop_cut 1-20, bridge 0-20' },
+								position: { type: 'number', description: 'loop_cut: where one cut sits, 0-1' },
+								across: { type: 'boolean', description: 'loop_cut: the other loop' },
+								twist: { type: 'integer' },
+								invert: { type: 'boolean' },
+								thickness: { type: 'number', description: 'solidify: metres' },
+								axis: { type: 'string', enum: ['x', 'y', 'z'], description: 'symmetrize' },
+								keep: { type: 'string', enum: ['+', '-'], description: 'symmetrize: the side kept' }
 							},
 							required: ['op']
 						}

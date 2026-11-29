@@ -48,7 +48,6 @@ import { waterUnder } from './probeTools.js'; // 104 B3
 // 107b-nodes (N1): wires, positions, tidy, mute / collapse, groups and notes by tool
 import { MAX_EDIT_ITEMS, EDITOR_FLAGS, parseWireRef, edgesMatching, wireText, planMove, cardSize, layoutModel, movesFrom, positionsOf } from './flowEditCore.js';
 import { makeGroup, parentMap, isGroup, frameRect, NOTE_TYPE } from '$lib/nodeGroups';
-import { layeredLayout, lintSummary } from '$lib/graphLayout';
 import { flowHolderOf } from '$lib/lockHeld';
 import { NOTE_COLORS } from '$lib/noteColors';
 
@@ -619,13 +618,17 @@ function textToSpecs(text) {
  */
 export function updateFlowNodesTool(args) {
 	// 2.0-int: Convert loads its applier on first use (convertToCode + the reference bodies stay off the editor boot)
-	if (Array.isArray(args?.convert) && args.convert.length)
-		return import('$lib/convertToCode').then((m) => updateFlowNodes(args, m.convertNode));
-	return updateFlowNodes(args, null);
+	// 107b-nodes: so does Tidy's layout (graphLayout lives in the Node editor's chunk; a static import split it into a file of its own)
+	const wantConvert = Array.isArray(args?.convert) && args.convert.length > 0;
+	const wantTidy = args?.tidy === true;
+	if (wantConvert || wantTidy)
+		return Promise.all([wantConvert ? import('$lib/convertToCode') : null, wantTidy ? import('$lib/graphLayout') : null]).then(([c, g]) => updateFlowNodes(args, c ? c.convertNode : null, g));
+	return updateFlowNodes(args, null, null);
 }
 
-/** @param {any} args @param {null | ((id: string, opts: any) => any)} convertNode @returns {any} */
-function updateFlowNodes(args, convertNode) {
+/** @param {any} args @param {null | ((id: string, opts: any) => any)} convertNode
+ * @param {null | {layeredLayout: Function, lintSummary: Function}} graphLayout @returns {any} */
+function updateFlowNodes(args, convertNode, graphLayout) {
 	const graphId = resolveGraph(args?.graph);
 	if (graphId === null)
 		return { error: 'unknown graph "' + args?.graph + '" — pass "scene" or an existing object uuid' };
@@ -749,7 +752,7 @@ function updateFlowNodes(args, convertNode) {
 	const grouped = groupNodes(graphId, args?.group, errors);
 	const ungrouped = ungroupNodes(graphId, args?.ungroup, errors, peer);
 	const moved = moveNodes(graphId, args?.move, errors, peer);
-	const tidied = args?.tidy === true ? tidyGraph(graphId, peer) : null;
+	const tidied = args?.tidy === true && graphLayout ? tidyGraph(graphId, peer, graphLayout) : null;
 
 	const structuralDone = disconnected.length || grouped || ungrouped.length || moved.length || (tidied && tidied.moved);
 	if (!updated.length && !removeIds.length && !converted.length && !structuralDone && !tidied)
@@ -940,10 +943,11 @@ function moveNodes(graphId, list, errors, peer) {
 /**
  * tidy: true — the editor's Tidy (graphLayout.layeredLayout) on the graph's top level: cards in the order the wires
  * flow, nothing overlapping. Sizes are what the editor measured when it has, else an estimate per card.
- * @param {string} graphId @param {any} peer
+ * @param {string} graphId @param {any} peer @param {{layeredLayout: Function, lintSummary: Function}} gl graphLayout
  * @returns {{moved: number, ok: boolean, summary: string, ids: string[]}}
  */
-function tidyGraph(graphId, peer) {
+function tidyGraph(graphId, peer, gl) {
+	const { layeredLayout, lintSummary } = /** @type {any} */ (gl);
 	const graph = graphOf(graphId);
 	const nodes = graph?.nodes ?? [];
 	const parents = parentMap(nodes);

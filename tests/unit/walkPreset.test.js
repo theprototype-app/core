@@ -4,7 +4,8 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import { createRequire } from 'node:module';
 import * as THREE from 'three';
 import { objectsGroup } from '../../src/stores/sceneStore.js';
-import { findLegs, makeItWalk } from '../../src/lib/rig/walkPreset.js';
+import { findLegs } from '../../src/lib/rig/walkPreset.js';
+import { makeItWalk } from '../../src/lib/rig/constraintEdit.js';
 import { tickConstraints, resetConstraintRuntimeForTest, gaitDebug } from '../../src/lib/rig/constraintRuntime.js';
 
 const require = createRequire(import.meta.url);

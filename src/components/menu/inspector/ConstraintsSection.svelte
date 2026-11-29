@@ -12,7 +12,6 @@
 	import { sceneRevision, objectsGroup } from '../../../stores/sceneStore';
 	import { AXES } from '$lib/rig/constraintCore.js';
 	import { lastResults, walkStatusFor } from '$lib/rig/constraintRuntime.js';
-	import { makeItWalk } from '$lib/rig/walkPreset.js';
 	import {
 		constraintsOf,
 		addConstraint,
@@ -21,7 +20,8 @@
 		moveConstraint,
 		setParentOffset,
 		beginConstraintGesture,
-		endConstraintGesture
+		endConstraintGesture,
+		makeItWalk
 	} from '$lib/rig/constraintEdit.js';
 	import { selectObject } from '$lib/objectActions';
 	import { showToast } from '../../../stores/appStore';

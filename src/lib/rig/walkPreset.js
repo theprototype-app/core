@@ -1,6 +1,7 @@
 // 65 WALK — "MAKE IT WALK": find the legs of a body in its REST pose and write the walk. The pure half (`findLegs`)
-// takes a three tree and answers the legs, the hull and the feel; `makeItWalk` writes them through constraintEdit (the
-// Inspector's own path: one `objectParameters` 'constraints' message, one undo step).
+// takes a three tree and answers the legs, the hull and the feel; `planWalk` builds the new stack; constraintEdit's
+// `makeItWalk` writes it (the Inspector's own path: one `objectParameters` 'constraints' message, one undo step). No
+// write here, so the module rides constraintEdit's chunk (an exported game's file count is at its ceiling).
 //
 // WHAT A LEG IS. The body's skeleton is its bones when it has any, else its nodes that are joints: every group / empty,
 // and a mesh with parts inside it (a leaf mesh is skin: the recipe builds a leg as pivot groups with the boxes inside),
@@ -13,14 +14,11 @@
 // and its last two segments are under 60 % of its length (a long spider leg whose hip segment matters).
 // THE HULL is the deepest node every leg hangs from, inside the body (not the body itself: the body is its mover's).
 
-import { get } from 'svelte/store';
 import * as THREE from 'three';
-import { objectsGroup } from '../../stores/sceneStore';
 import { runParkHooks } from '../parkHooks';
-import { normalizeConstraints, makeConstraint, MAX_CONSTRAINTS } from './constraintCore.js';
+import { makeConstraint, MAX_CONSTRAINTS } from './constraintCore.js';
 import { MAX_LEGS, WALK_DEFAULTS } from './gaitCore.js';
 import { ikEntryFor } from './gaitRuntime.js';
-import { setConstraintsFor } from './constraintEdit.js';
 
 /** @param {any} n */
 const isHelper = (n) => !!n?.userData?.isHelper || n?.name === 'constraint-helper' || !!n?.userData?.transient;
@@ -169,9 +167,6 @@ export function findLegs(body, opts = {}) {
 	};
 }
 
-/** @param {string} uuid */
-const objectOf = (uuid) => /** @type {any} */ (get(objectsGroup))?.getObjectByProperty?.('uuid', uuid) ?? null;
-
 /**
  * PLAN the walk on a body without writing it: the walk entry FIRST in its stack, an IK entry per leg (a leg that already
  * has one keeps it), the rest of `list` kept. Reruns keep the walk's id and its feel unless `reset`. `feel` = stride,
@@ -225,19 +220,4 @@ export function planWalk(body, list, opts = {}) {
 	const next = [walk, ...rest, ...legsIk];
 	if (next.length > MAX_CONSTRAINTS) return { error: 'this body would need ' + next.length + ' constraints (the walk and one per leg): an object takes at most ' + MAX_CONSTRAINTS + '. Remove some first' };
 	return { next, walkId: walk.id, legs: found.legs, hull: found.hull, added: legsIk.length };
-}
-
-/**
- * "Make it walk" on a body: plan it and write it (one edit, one undo step).
- * @param {string} uuid @param {{ik?: 'auto' | 'ik2' | 'ikchain', reset?: boolean, feel?: Record<string, any>}} [opts]
- * @returns {{ok: true, walk: any, legs: FoundLeg[], hull: string, added: number} | {error: string}}
- */
-export function makeItWalk(uuid, opts = {}) {
-	const body = objectOf(uuid);
-	if (!body) return { error: 'no such object' };
-	const plan = planWalk(body, normalizeConstraints(body.userData?.constraints), opts);
-	if ('error' in plan) return plan;
-	const stored = setConstraintsFor(uuid, plan.next);
-	if (!stored) return { error: 'no such object' };
-	return { ok: true, walk: stored.find((c) => c.id === plan.walkId), legs: plan.legs, hull: plan.hull, added: plan.added };
 }

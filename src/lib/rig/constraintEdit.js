@@ -10,6 +10,7 @@ import { recordEntry } from '../history';
 import { normalizeConstraints, normalizeConstraint, makeConstraint, captureOffset, CONSTRAINT_KINDS } from './constraintCore.js';
 import { nodeIn } from './constraintRuntime.js';
 import { markConstraintsDirty } from './constraintHub.js'; // the hub loads + forwards to the runtime
+import { planWalk } from './walkPreset.js'; // 65 walk (pure: rides this module's chunk)
 
 /** @typedef {import('./constraintCore.js').Constraint} Constraint */
 
@@ -149,4 +150,20 @@ export function moveConstraint(uuid, id, dir) {
 /** The receive side (objectParameters 'constraints'): normalized, never recorded, never re-sent. @param {string} uuid @param {any} list */
 export function applyRemoteConstraints(uuid, list) {
 	return setConstraintsFor(uuid, Array.isArray(list) ? list : [], { record: false, replicate: false });
+}
+
+/**
+ * 65 "Make it walk" on a body: find its legs in the rest pose (walkPreset.planWalk) and write the walk first in its
+ * stack plus one IK per leg, as one edit (one undo step, one message).
+ * @param {string} uuid @param {{ik?: 'auto' | 'ik2' | 'ikchain', reset?: boolean, feel?: Record<string, any>}} [opts]
+ * @returns {{ok: true, walk: any, legs: import('./walkPreset.js').FoundLeg[], hull: string, added: number} | {error: string}}
+ */
+export function makeItWalk(uuid, opts = {}) {
+	const body = objectOf(uuid);
+	if (!body) return { error: 'no such object' };
+	const plan = planWalk(body, normalizeConstraints(body.userData?.constraints), opts);
+	if ('error' in plan) return plan;
+	const stored = setConstraintsFor(uuid, plan.next);
+	if (!stored) return { error: 'no such object' };
+	return { ok: true, walk: stored.find((c) => c.id === plan.walkId), legs: plan.legs, hull: plan.hull, added: plan.added };
 }

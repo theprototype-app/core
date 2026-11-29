@@ -124,7 +124,11 @@ h.run(async () => {
 		await A.page.mouse.click(point.x, point.y);
 		await A.page.waitForTimeout(90);
 		await A.page.mouse.click(point.x, point.y);
-		await A.page.waitForFunction(`(${read})(window.__tp.test.v1.faceEdit.faceEditObject) !== null`, null, { timeout: 5000 }).catch(() => {});
+		// a FUNCTION, never a string: a built app's CSP refuses the string as eval, which threw at once, so this wait never
+		// waited (and the refusal was a page error for 3f) — 107b-int-1, red on v1.86.0's build too under load
+		await A.page
+			.waitForFunction(() => { const st = window.__tp?.test?.v1?.faceEdit?.faceEditObject; if (!st) return false; let v; st.subscribe((x) => (v = x))(); return v != null; }, null, { timeout: 5000 })
+			.catch(() => {});
 		face = await A.page.evaluate(`(${read})(window.__tp.test.v1.faceEdit.faceEditObject)`);
 	}
 	const why = face === box.uuid ? '' : await A.page.evaluate(`(() => { const w = window.__tp.test.v1; const r = ${read}; return JSON.stringify({ selected: r(w.selectedObjects), action: r(w.selectionPrefs.doubleClickAction), editing: r(w.meshEdit.editingObject) }); })()`);

@@ -17,6 +17,7 @@
 	import Icon from './Icon.svelte';
 	import Badge from './Badge.svelte';
 	import { fieldClip, fieldMenu, openSectionScope, settle } from '$lib/fieldMenu';
+	import { registerSection } from '$lib/inspectorSections.js';
 
 	/**
 	 * P6: `aliases` are OLD deep-link names this section still answers to. A section's
@@ -103,6 +104,20 @@
 	}
 
 	/** @type {any} */ let root = $state(null);
+	// 107b L1: an Inspector section answers show {section} by name (inspectorSections.js keeps only the ones drawn
+	// inside the Inspector); the collapse it sets is the header click's, same stored key
+	$effect(() => {
+		if (isCard || !collapsible || !label || !root) return;
+		return registerSection({
+			label,
+			aliases,
+			node: () => root,
+			collapsed: () => collapsed,
+			setCollapsed: (on) => {
+				if (collapsed !== on) toggle();
+			}
+		});
+	});
 	let match = $state(true);
 	$effect(() => {
 		const q = isCard ? '' : $inspectorFilter.trim().toLowerCase();

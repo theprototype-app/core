@@ -92,6 +92,12 @@ h.run(async () => {
 		60000
 	);
 
+	// 107b-int-2 (card net-handshake-fixed-wait): C can hold both conns while the mesh edge's getmodulestate
+	// is still in flight (deployed builds: red 2 of 4 on the 1.87.0 preview). Wait for it on B before the snapshot;
+	// the check below still fails if it never comes.
+	await B.page
+		.waitForFunction((id) => (window.__rx?.[id] || []).includes('getmodulestate'), C.id, { timeout: 30000 })
+		.catch(() => {});
 	const rx = {};
 	for (const p of [A, B, C]) rx[p.id] = await p.page.evaluate(() => window.__rx);
 

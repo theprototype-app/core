@@ -1,0 +1,332 @@
+// @ts-nocheck — scene fixtures built ad hoc (the checkJs rule for test fixtures)
+// Roadmap 107b P1 (lane 107b-play) — Play and test input: play_mode {start, stop, status, here} and press_game {hud, value,
+// click} in the person's own tab, behind their own first-use kinds `play` / `press` (never part of show's combined
+// question, never covered by an older "Allow everything"), never VR / AR, refused in a headset and while the person
+// types; the press does what the hand does (button pulse, toggle flip + pulse, slider clamp, dropdown text, tabs
+// index) and reports the nodes that fired. Real hudDocs / showGrants / personAsk; Play and the flow runtime are stand-ins
+// with the real seams' shape (requestPlay sets isLocked, fireHudButton stamps the trigger log).
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import * as THREE from 'three';
+import { get } from 'svelte/store';
+
+const P = vi.hoisted(() => ({ requests: [], here: [], exits: 0, fired: [], clicks: [] }));
+vi.mock('../../src/lib/playMode', async () => {
+	const { isLocked } = await import('../../src/stores/sceneStore');
+	return {
+		requestPlay: (opts = {}) => {
+			P.requests.push(opts);
+			isLocked.set(true);
+		},
+		exitPlay: () => {
+			P.exits++;
+			isLocked.set(null);
+		}
+	};
+});
+vi.mock('../../src/lib/playHere.js', async () => {
+	const { writable } = await import('svelte/store');
+	const { isLocked } = await import('../../src/stores/sceneStore');
+	const playingHere = writable(false);
+	return {
+		playingHere,
+		playHere: (opts = {}) => {
+			P.here.push(opts);
+			playingHere.set(true);
+			isLocked.set(true);
+			return true;
+		}
+	};
+});
+vi.mock('../../src/lib/flowRuntime', async () => {
+	const { flowTriggers } = await import('../../src/stores/flowStore.js');
+	const stamp = (id) => flowTriggers.update((all) => ({ ...all, [id]: { lastT: (all[id]?.lastT ?? 0) + 1, count: (all[id]?.count ?? 0) + 1 } }));
+	return {
+		fireHudButton: (id) => {
+			P.fired.push(id);
+			if (id === 'start') stamp('n-start');
+			if (id === 'sound') stamp('n-sound');
+			return id === 'start' || id === 'sound' ? 1 : 0;
+		},
+		fireObjectClick: (uuid) => {
+			P.clicks.push(uuid);
+			stamp('n-click');
+			return 1;
+		}
+	};
+});
+
+// cameraPreview reaches the scene's object actions (a .svelte.js): the store is all the press reads
+vi.mock('../../src/lib/cameraPreview', async () => ({ cameraPreview: (await import('svelte/store')).writable(null) }));
+
+const { isLocked, objectsGroup, editorCam, isVRMode } = await import('../../src/stores/sceneStore');
+const hud = await import('../../src/lib/hudDocs.js');
+const core = await import('../../src/lib/ai/playToolCore.js');
+const { runPersonTool, PERSON_AI_TOOLS } = await import('../../src/lib/ai/personTools.js');
+const { personToolReads } = await import('../../src/lib/ai/personToolNames.js');
+const { answerNewestAsk, personAskDebug } = await import('../../src/lib/ai/personAsk.js');
+const grants = await import('../../src/lib/ai/showGrants.js');
+const { playToolResetForTest, playToolDebug, combinedKinds } = await import('../../src/lib/ai/showTool.js');
+const { safeStorage } = await import('../../src/lib/safeStorage');
+
+const DOC = {
+	screens: [
+		{
+			id: 'menu',
+			name: 'Menu',
+			elements: [
+				{ id: 'start', kind: 'button', label: 'Start' },
+				{ id: 'sound', kind: 'toggle', label: 'Sound', value: true },
+				{ id: 'vol', kind: 'slider', label: 'Volume', min: 0, max: 10, step: 2, shared: true },
+				{ id: 'diff', kind: 'dropdown', label: 'Difficulty', options: 'Easy, Hard' },
+				{ id: 'tabs', kind: 'tabs', label: 'Tabs', options: 'One, Two, Three' },
+				{ id: 'name', kind: 'textfield', label: 'Name' },
+				{ id: 'off', kind: 'button', label: 'Locked', enabled: false },
+				{ id: 'score', kind: 'text', text: 'Score' }
+			]
+		},
+		{ id: 'other', name: 'Other', elements: [{ id: 'hidden-btn', kind: 'button', label: 'Elsewhere' }] }
+	],
+	active: 'menu'
+};
+
+const play = (args, by = 'Claude') => runPersonTool('play_mode', args, { by });
+const press = (args, by = 'Claude') => runPersonTool('press_game', args, { by });
+let group;
+let cam;
+beforeEach(() => {
+	playToolResetForTest();
+	grants.sessionAnswers.clear();
+	grants.revokeAllGrants();
+	safeStorage.removeItem('show:grants');
+	isLocked.set(null);
+	isVRMode.set(false);
+	group = new THREE.Group();
+	objectsGroup.set(group);
+	cam = new THREE.PerspectiveCamera();
+	cam.position.set(1, 2, 3);
+	editorCam.set(cam);
+	hud.hudDocs.set({});
+	hud.setHudDocFor('scene', DOC, { silent: true });
+	hud.hudValues.set({});
+	P.requests = [];
+	P.here = [];
+	P.exits = 0;
+	P.fired = [];
+	P.clicks = [];
+});
+
+describe('the pure half', () => {
+	it('a press of each kind does what the hand does', () => {
+		const el = (id) => core.findElement({ scene: DOC }, id).el;
+		expect(core.pressPlan(el('start'))).toEqual({ kind: 'button', pulse: true, words: 'pressed Start' });
+		expect(core.pressPlan(el('start'), { value: 1 }).error).toMatch(/no value/);
+		expect(core.pressPlan(el('sound'), { current: true })).toMatchObject({ write: { value: false }, pulse: true });
+		expect(core.pressPlan(el('sound'), { value: true, current: true })).toMatchObject({ write: { value: true }, pulse: true });
+		expect(core.pressPlan(el('sound'), { value: 'on' }).error).toMatch(/true or false/);
+		expect(core.pressPlan(el('vol'), { value: 7 })).toMatchObject({ write: { value: 8 }, pulse: false });
+		expect(core.pressPlan(el('vol'), { value: 99 }).write.value).toBe(10);
+		expect(core.pressPlan(el('vol'), {}).error).toMatch(/number/);
+		expect(core.pressPlan(el('diff'), { value: 'hard' }).write.value).toBe('Hard');
+		expect(core.pressPlan(el('diff'), { value: 0 }).write.value).toBe('Easy');
+		expect(core.pressPlan(el('diff'), { value: 'Medium' }).error).toMatch(/one of "Easy", "Hard"/);
+		expect(core.pressPlan(el('tabs'), { value: 'Three' }).write.value).toBe(2);
+		expect(core.pressPlan(el('name'), { value: 'x' }).error).toMatch(/text field/);
+		expect(core.pressPlan(el('off')).error).toMatch(/disabled/);
+		expect(core.pressPlan(el('score')).error).toMatch(/not a control/);
+	});
+	it('the call takes one press: hud or click', () => {
+		expect(core.pressTarget({}).error).toMatch(/hud .* or click/);
+		expect(core.pressTarget({ hud: 'a', click: 'b' }).error).toMatch(/not both/);
+		expect(core.pressTarget({ click: 'b', value: 1 }).error).toMatch(/no value/);
+		expect(core.pressTarget({ hud: ' a ', value: 2 })).toEqual({ hud: 'a', value: 2 });
+		expect(core.playDo({})).toBe('status');
+		expect(core.playDo({ do: 'jump' })).toBe(null);
+	});
+	it('the schemas are person tools; status only reads', () => {
+		const names = PERSON_AI_TOOLS.map((t) => t.function.name);
+		expect(names).toContain('play_mode');
+		expect(names).toContain('press_game');
+		expect(personToolReads('play_mode', {})).toBe(true);
+		expect(personToolReads('play_mode', { do: 'start' })).toBe(false);
+		expect(personToolReads('press_game', { hud: 'start' })).toBe(false);
+	});
+});
+
+describe('the fired list: the same rows as inspect', () => {
+	it('firedSince answers what runtimeCore.firedBetween answers', async () => {
+		const { firedSince } = await import('../../src/lib/ai/playToolCore.js');
+		const { firedBetween } = await import('../../src/lib/ai/runtimeCore.js');
+		const nodes = new Map([
+			['a', { id: 'a', type: 'hudbutton', data: { label: 'Start pressed' } }],
+			['b', { id: 'b', type: 'counter', data: {} }],
+			['c', { id: 'c', type: 'onclick', data: { label: 'onclick' }, __graph: 'obj-1' }]
+		]);
+		const before = { a: { lastT: 1, count: 1 }, b: { lastT: 5, count: 2 }, c: { lastT: 2, count: 0 } };
+		const after = { a: { lastT: 9, count: 4 }, b: { lastT: 5, count: 2 }, c: { lastT: 7, count: 1 }, d: { lastT: 8 } };
+		const nameOf = (/** @type {string} */ u) => (u === 'obj-1' ? 'Crate' : '');
+		const mine = firedSince(before, after, (id) => nodes.get(id), nameOf);
+		expect(mine).toEqual(firedBetween(before, after, (id) => nodes.get(id), nameOf));
+		expect(mine.map((r) => r.node)).toEqual(['c', 'd', 'a']);
+		expect(mine[2]).toEqual({ node: 'a', type: 'hudbutton', name: 'Start pressed', times: 3 });
+		expect(mine[0].on).toBe('Crate');
+	});
+});
+
+describe('play_mode: the person\'s own Play, its own question', () => {
+	it('asks first (play kind), starts FLAT once allowed, and This time covers the stop', async () => {
+		const ask = await play({ do: 'start' });
+		expect(ask.needsConfirm).toBe(true);
+		expect(ask.choices).toEqual(['Always', 'This time', 'No']);
+		expect(get(isLocked)).toBe(null);
+		expect(answerNewestAsk('This time')).toBe(true);
+		const r = await play({ do: 'start', confirmId: ask.confirmId });
+		expect(r).toMatchObject({ playing: true, changed: true, here: false });
+		expect(P.requests).toEqual([{ flat: true }]);
+		expect(grants.showGrants().map((g) => [g.kind, g.answer])).toEqual([['play', 'this time']]);
+		const st = await play({ do: 'status' });
+		expect(st).toMatchObject({ playing: true, startedBy: 'Claude' });
+		const stop = await play({ do: 'stop' });
+		expect(stop).toMatchObject({ playing: false, changed: true, viewBack: true });
+		expect(P.exits).toBe(1);
+	});
+	it('Play here is flat too; Stop puts the editor view back where it was', async () => {
+		grants.setAlways('play', true, 'Claude');
+		const r = await play({ do: 'start', here: true });
+		expect(r).toMatchObject({ playing: true, here: true });
+		expect(P.here).toEqual([{ flat: true }]);
+		cam.position.set(9, 9, 9); // something moved the editor camera while playing
+		const stop = await play({ do: 'stop' });
+		expect(stop.viewBack).toBe(true);
+		expect(cam.position.toArray()).toEqual([1, 2, 3]);
+	});
+	it('107b-int-2 (Q7 ruling): a Play the person started by hand says startedBy person, and the play grant may stop it', async () => {
+		grants.setAlways('play', true, 'Claude');
+		isLocked.set(true); // the person pressed Play themselves
+		const st = await play({ do: 'status' });
+		expect(st).toMatchObject({ playing: true, startedBy: 'person' });
+		expect(st.note).toMatch(/only when they ask/);
+		const stop = await play({ do: 'stop' });
+		expect(stop).toMatchObject({ playing: false, changed: true, startedBy: 'person' });
+		expect(stop.viewBack).toBeUndefined();
+		// and what_can_you_do's detail (the tool's full description) says to stop such a Play only when asked
+		const { PERSON_AI_TOOLS } = await import('../../src/lib/ai/personTools.js');
+		const desc = PERSON_AI_TOOLS.find((t) => t.function.name === 'play_mode')?.function.description ?? '';
+		expect(desc).toMatch(/started themselves \(status startedBy: 'person'\) is stopped only when they ask/);
+	});
+	it('No refuses for the rest of the page; a headset refuses before asking', async () => {
+		const ask = await play({ do: 'start' });
+		answerNewestAsk('No');
+		expect((await play({ do: 'start', confirmId: ask.confirmId })).cancelled).toBe(true);
+		const again = await play({ do: 'start' });
+		expect(again).toMatchObject({ refused: true, denied: true });
+		grants.sessionAnswers.clear();
+		isVRMode.set(true);
+		const asked = personAskDebug().asked;
+		const vr = await play({ do: 'start' });
+		expect(vr).toMatchObject({ refused: true, vr: true });
+		expect(personAskDebug().asked).toBe(asked);
+		expect(P.requests).toEqual([]);
+	});
+	it('an app the Worker cannot name gets no Always; another app is asked for itself', async () => {
+		const anon = await play({ do: 'start' }, 'An AI app');
+		expect(anon.choices).toEqual(['This time', 'No']);
+		grants.setAlways('play', true, 'Claude');
+		const gpt = await play({ do: 'start' }, 'ChatGPT');
+		expect(gpt.needsConfirm).toBe(true);
+	});
+	it('show\'s combined question never names play or press, and an older "Allow everything" does not cover them', async () => {
+		expect(combinedKinds('panel', 'Claude')).toEqual(['panel', 'camera', 'code']);
+		// the bytes 1.87.0 writes after "Allow everything" + Always on the Undo question
+		safeStorage.setItem('show:grants', '{"Claude":["panel","camera","code","undo"]}');
+		expect(grants.alwaysAllowed('play', 'Claude')).toBe(false);
+		const ask = await play({ do: 'start' });
+		expect(ask.needsConfirm).toBe(true);
+		answerNewestAsk('Always');
+		await play({ do: 'start', confirmId: ask.confirmId });
+		expect(JSON.parse(safeStorage.getItem('show:grants'))).toEqual({ Claude: ['panel', 'camera', 'code', 'undo', 'play'] });
+		// asked once; Revoke asks again
+		await play({ do: 'stop' });
+		expect((await play({ do: 'start' })).needsConfirm).toBeUndefined();
+		await play({ do: 'stop' });
+		grants.revokeGrant('play', 'Claude');
+		expect((await play({ do: 'start' })).needsConfirm).toBe(true);
+	});
+	it('a no-op says so and asks nothing', async () => {
+		const open = personAskDebug().asked;
+		expect(await play({ do: 'stop' })).toMatchObject({ playing: false, changed: false });
+		isLocked.set(true);
+		expect(await play({ do: 'start' })).toMatchObject({ playing: true, changed: false });
+		expect(personAskDebug().asked).toBe(open);
+	});
+});
+
+describe('press_game: as a player, in Play, its own question', () => {
+	beforeEach(() => {
+		grants.setAlways('press', true, 'Claude');
+	});
+	it('refused outside Play (the HUD is inert in the editor), with the next call named', async () => {
+		const r = await press({ hud: 'start' });
+		expect(r).toMatchObject({ refused: true, notPlaying: true });
+		expect(r.error).toMatch(/run \{action: "play", do: "start"\}/);
+		expect(P.fired).toEqual([]);
+	});
+	it('a button press pulses and lists the nodes that fired', async () => {
+		isLocked.set(true);
+		const r = await press({ hud: 'start' });
+		expect(r.did).toMatchObject({ element: 'start', kind: 'button', reached: 1 });
+		expect(r.fired.map((f) => f.node)).toEqual(['n-start']);
+		expect(P.fired).toEqual(['start']);
+		expect(r.say).toMatch(/Pressed Start as a player; 1 node/);
+	});
+	it('a toggle flips then pulses; a slider sets a shared value; dropdown text, tabs index', async () => {
+		isLocked.set(true);
+		const t = await press({ hud: 'sound' });
+		expect(t.did).toMatchObject({ value: false, reached: 1 });
+		expect(get(hud.hudValues).sound).toBe(false);
+		const s = await press({ hud: 'vol', value: 7 });
+		expect(s.did).toMatchObject({ value: 8, shared: true });
+		expect(s.did.reached).toBeUndefined();
+		expect(get(hud.hudValues).vol).toBe(8);
+		await press({ hud: 'diff', value: 1 });
+		expect(get(hud.hudValues).diff).toBe('Hard');
+		await press({ hud: 'tabs', value: 'Two' });
+		expect(get(hud.hudValues).tabs).toBe(1);
+		expect(P.fired).toEqual(['sound']);
+	});
+	it('only what the player sees: another screen, a hidden element, a text field, a disabled button', async () => {
+		isLocked.set(true);
+		expect(await press({ hud: 'hidden-btn' })).toMatchObject({ refused: true, notShown: true });
+		hud.hudRuntime.set({ start: { hidden: true } });
+		expect(await press({ hud: 'start' })).toMatchObject({ refused: true, notShown: true });
+		hud.hudRuntime.set({});
+		expect((await press({ hud: 'name', value: 'x' })).error).toMatch(/text field/);
+		expect((await press({ hud: 'off' })).error).toMatch(/disabled/);
+		expect((await press({ hud: 'nope' })).error).toMatch(/no HUD element "nope"/);
+		expect(P.fired).toEqual([]);
+	});
+	it('click an object by uuid or exact name', async () => {
+		isLocked.set(true);
+		const box = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial());
+		box.name = 'Gem';
+		group.add(box);
+		const r = await press({ click: 'Gem' });
+		expect(r.did).toMatchObject({ object: 'Gem', uuid: box.uuid, reached: 1 });
+		expect(r.fired.map((f) => f.node)).toEqual(['n-click']);
+		expect(P.clicks).toEqual([box.uuid]);
+	});
+	it('the press kind is asked on its own (a play grant does not cover it), and runs on Allow', async () => {
+		grants.revokeAllGrants();
+		grants.setAlways('play', true, 'Claude');
+		isLocked.set(true);
+		const presses = playToolDebug().presses;
+		const ask = await press({ hud: 'start' });
+		expect(ask.needsConfirm).toBe(true);
+		expect(ask.summary).toBe('pressed Start');
+		expect(P.fired).toEqual([]);
+		answerNewestAsk('This time');
+		const r = await press({ hud: 'start', confirmId: ask.confirmId });
+		expect(r.fired.length).toBe(1);
+		expect(grants.showGrants().map((g) => g.kind).sort()).toEqual(['play', 'press']);
+		expect(playToolDebug().presses).toBe(presses + 1);
+	});
+});

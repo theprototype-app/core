@@ -33,7 +33,11 @@ const SHOW_DESCRIPTION =
 	'Profiler and Statistics (read-only views), Free assets, Preview (the selected Explorer file), Debugger, Chat, Assistant; or name "Dock", "Left sidebar", "Right sidebar" to open, close or toggle them (close hides, tabs stay open). ' +
 	'An unknown name opens nothing and the error lists the valid names: never guess another panel. The answer says visible and front truthfully. ' +
 	'Panels belong to Edit: while the person plays, panel and layout calls are refused (panels still reads). ' +
-	'layout = apply a saved layout by name, or save the current one under a new name. ' +
+	'layout = apply a saved layout by name (unsaved Code tabs: the person is asked first), save the current one under a new name, list, delete (Back puts it back), fullscreen (a button for the person: full screen needs their click). ' +
+	'arrange = several moves in ONE call and ONE Back, in order, all or nothing: moves: [{name, to: dock | left | right | floating}, {name, close: true}, {split: [a, b], ratio: 0.5} (the dock side by side), {unsplit: a}, {group: [a, b]} (floating windows as tabs of one window), {ungroup: a}, {size: {dock: px, left: px, right: px}}]. ' +
+	'panel maximize also takes a floating window (its full size, or into the dock maximized; restore puts it back); popout = a button for the person to open the panel in its own browser window (it needs their click). ' +
+	'Inspector / Configure Scene: section = open (expand and scroll to) a section by name, or "Section:row"; with state collapse / expand that section; filter = the Inspector search text ("" clears); panels lists the open Inspector\'s sections. ' +
+	'Layout changes are refused in a VR headset, while the person drags a window, and while Windows > Lock layout is on; on a phone only open, close and layouts. ' +
 	'camera = move their editor view to frame objects (frame: [uuids], select: true also selects them), to a position + target, or let them look through a scene camera (through: uuid); ' +
 	'code = open a file or a Script / Behaviour node\'s code in their Code tab and highlight lines [line, to], a range, or the first match of find, without focusing their editor (no caret, no phone keyboard; focus: true puts the caret there); ' +
 	'reveal = show a Library file or folder in their Explorer (tree expanded, selected, scrolled to; state "open" opens a folder); ' +
@@ -92,18 +96,21 @@ export const PERSON_AI_TOOLS = [
 			parameters: {
 				type: 'object',
 				properties: {
-					action: { type: 'string', enum: ['panels', 'panel', 'layout', 'camera', 'code', 'reveal', 'select', 'flow', 'back'], description: 'what to show (panels = the list, reads only)' },
+					action: { type: 'string', enum: ['panels', 'panel', 'layout', 'arrange', 'camera', 'code', 'reveal', 'select', 'flow', 'back'], description: 'what to show (panels = the list, reads only)' },
 					name: { type: 'string', description: 'panel: a panel title from panels (Animation, UV editor, Profiler, ...) or Dock / Left sidebar / Right sidebar; layout: the layout name' },
 					state: {
 						type: 'string',
-						enum: ['open', 'close', 'focus', 'toggle', 'move', 'maximize', 'restore', 'collapse', 'expand', 'apply', 'save'],
-						description: 'panel: default open (with to: opens it there); focus brings an open one to the front; move needs to; collapse / expand need pane. layout: apply (default) or save. reveal: open = open the folder'
+						enum: ['open', 'close', 'focus', 'toggle', 'move', 'maximize', 'restore', 'collapse', 'expand', 'popout', 'apply', 'save', 'list', 'delete', 'fullscreen'],
+						description: 'panel: default open (with to: opens it there); focus brings an open one to the front; move needs to; collapse / expand need pane or section. layout: apply (default), save, list, delete, fullscreen. reveal: open = open the folder'
 					},
 					to: {
 						description: 'panel: where to move it — dock, left, right or floating. code: with line, the last line to select',
 						anyOf: [{ type: 'string', enum: ['dock', 'left', 'right', 'floating'] }, { type: 'number' }]
 					},
 					pane: { type: 'string', description: 'panel collapse / expand: one of the panel\'s own sidebars (panels lists paneNames: tree, files, tools, ...)' },
+					moves: { type: 'array', items: { type: 'object' }, description: 'arrange: the steps, in order (at most 12)' },
+					section: { type: 'string', description: 'Inspector / Configure Scene: a section name ("Fog", "Physics") or "Section:row"' },
+					filter: { type: 'string', description: 'Inspector / Configure Scene: the search box text ("" clears)' },
 					uuids: { type: 'array', items: { type: 'string' }, description: 'select: the objects' },
 					mode: { type: 'string', enum: ['set', 'add', 'remove', 'clear'], description: 'select: default set' },
 					focus: { type: 'boolean', description: 'code: true = focus their editor with the caret on it (default: highlight only)' },
@@ -174,6 +181,84 @@ export const PERSON_AI_TOOLS = [
 				}
 			}
 		}
+	},
+	// 107b-nodes (N1): the node debugger and the HUD Editor's selection, on the person's own screen
+	{
+		type: 'function',
+		function: {
+			name: 'flow_debug',
+			description:
+				"The person's node Debugger, in THEIR tab and THEIR Play only (breakpoints and watches are this device's: never in the scene, never sent). " +
+				'do: status (the default: mode, where it paused, the paused node\'s wire values, the watches) | break / unbreak (nodes) | clear | step | resume | pause | watch / unwatch (watch: "score", "player:health", "node:<id>"). ' +
+				'A breakpoint pauses their game when that node fires and opens the Debugger; step / resume / pause act only while they play. It never starts Play.',
+			parameters: {
+				type: 'object',
+				properties: {
+					do: { type: 'string', enum: ['status', 'break', 'unbreak', 'clear', 'step', 'resume', 'pause', 'watch', 'unwatch'] },
+					nodes: { type: 'array', items: { type: 'string' }, description: 'flow node ids' },
+					watch: { type: 'array', items: { type: 'string' }, description: 'a variable, player:<name> or node:<id>' }
+				}
+			}
+		}
+	},
+	{
+		type: 'function',
+		function: {
+			name: 'select_hud',
+			description:
+				"Show the person a HUD screen and select elements in THEIR HUD Editor (opened or brought forward; never in Play). It rides show's panel answer (the same first-use question; asked: call again with the confirmId). Changes nothing in the HUD.",
+			parameters: {
+				type: 'object',
+				properties: {
+					screen: { type: 'string', description: 'screen id or name (default: the screen of the first element, else the one that shows)' },
+					elements: { type: 'array', items: { type: 'string' }, description: 'element ids on that screen to select' },
+					camera: { type: 'string', description: 'a camera uuid for its own HUD' },
+					confirmId: { type: 'string', description: 'from a needsConfirm answer' },
+					wait: { type: 'number', description: 'with confirmId: seconds to wait (at most 60)' }
+				}
+			}
+		}
+	},
+	// 107b P1 (107b-play): Play for the person, and pressing as a player in it (playTool.js, in showTool's chunk)
+	{
+		type: 'function',
+		function: {
+			name: 'play_mode',
+			description:
+				"Start or stop Play on the person's OWN screen, never anyone else's: do start (here: true = Play here, from where their editor view is), stop, status. " +
+				'Always on the screen, never VR or AR. Stop puts their editor view back where it was (viewBack). The first time the person is asked on their screen (Always / This time / No, per app): call again with the confirmId. ' +
+				'Not in a headset, not while they type or drag, not during a recording. Start Play only when the person asks for it or to test with press_game. ' +
+				"A Play the person started themselves (status startedBy: 'person') is stopped only when they ask.",
+			parameters: {
+				type: 'object',
+				properties: {
+					do: { type: 'string', enum: ['start', 'stop', 'status'], description: 'default status' },
+					here: { type: 'boolean', description: 'start: Play here (where their view is) instead of at the spawn' },
+					confirmId: { type: 'string', description: 'from a needsConfirm answer' },
+					wait: { type: 'number', description: 'with confirmId: seconds to wait (at most 60)' }
+				}
+			}
+		}
+	},
+	{
+		type: 'function',
+		function: {
+			name: 'press_game',
+			description:
+				"Press as a player in the person's Play (their tab must be in Play: play_mode start): hud = a HUD element id (a button presses, a toggle flips or takes value true / false, a slider takes value a number, a dropdown or tabs takes value an option or its index) " +
+				'or click = an object uuid or exact name (fires its On Click nodes). The answer lists the nodes that fired, the game state before and after and the HUD. ' +
+				'A press is a real game event for everyone in the session, as if the person pressed it. Only what the player sees can be pressed; never a text field. The first time the person is asked (Always / This time / No): call again with the confirmId.',
+			parameters: {
+				type: 'object',
+				properties: {
+					hud: { type: 'string', description: 'a HUD element id (hud list gives them)' },
+					value: { anyOf: [{ type: 'boolean' }, { type: 'number' }, { type: 'string' }], description: 'toggle: true / false; slider: a number; dropdown / tabs: an option or its index' },
+					click: { type: 'string', description: 'an object uuid or exact name' },
+					confirmId: { type: 'string', description: 'from a needsConfirm answer' },
+					wait: { type: 'number', description: 'with confirmId: seconds to wait (at most 60)' }
+				}
+			}
+		}
 	}
 ];
 
@@ -202,5 +287,10 @@ export async function runPersonTool(name, args, opts) {
 	if (name === 'ui_state') return (await import('./uiStateTool.js')).uiState(args);
 	if (name === 'scene_stats') return (await import('./uiStateTool.js')).sceneStats(args, { by: byOf(opts) });
 	if (name === 'show_timeline') return (await import('./timelineRun.js')).showTimeline(args, { by: byOf(opts) }); // 107b-timeline (timelineShow.js rides the timelineRun chunk)
+	if (name === 'flow_debug') return (await import('./flowTools.js')).flowDebugTool(args); // 107b-nodes (rides the flow tools' chunk)
+	if (name === 'select_hud') return (await import('./hudTools.js')).selectHudTool(args, { by: byOf(opts) }); // 107b-nodes
+	// 107b P1: playTool.js rides showTool's chunk (export files, union rule 7)
+	if (name === 'play_mode') return (await import('./showTool.js')).playModeTool(args, { by: byOf(opts) });
+	if (name === 'press_game') return (await import('./showTool.js')).pressGameTool(args, { by: byOf(opts) });
 	return { error: 'unknown tool "' + name + '"' };
 }

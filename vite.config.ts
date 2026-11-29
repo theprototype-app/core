@@ -228,7 +228,7 @@ function thirdPartyNotices(): Plugin {
 		configResolved(config) {
 			isBuild = config.command === 'build';
 			// a dev run's copy in static/ would collide with the emitted one
-			if (isBuild) for (const f of ['html', 'json']) rmSync('static/third-party-notices.' + f, { force: true });
+			if (isBuild) for (const f of ['html', 'json', 'txt']) rmSync('static/third-party-notices.' + f, { force: true });
 		},
 		buildStart() {
 			if (isBuild) return;
@@ -251,6 +251,8 @@ function thirdPartyNotices(): Plugin {
 			}
 			const list = notices.collectNotices({ extra });
 			this.emitFile({ type: 'asset', fileName: 'third-party-notices.html', source: notices.renderHtml(list, { version: pkg.version }) });
+			// 109 row 3: the plain-text copy an export's LICENSES.txt carries (export-manifest leaves the file itself out)
+			this.emitFile({ type: 'asset', fileName: 'third-party-notices.txt', source: notices.renderText(list, { version: pkg.version }) });
 			this.emitFile({ type: 'asset', fileName: 'third-party-notices.json', source: JSON.stringify(list.map(({ text, ...rest }: any) => ({ ...rest, hasText: !!text }))) });
 		}
 	};
@@ -389,7 +391,11 @@ export default defineConfig({
 						// fix-export-files: boot code regrouped by WHEN it runs on each page (scripts/boot-chunk-groups.cjs)
 						// — ~1050 -> ~590 build files (an export copies them all and itch.io caps a zip at 1,000),
 						// no page's boot changes; three keeps its own group above all of them
-						...(bootChunks ? bootChunks() : [])
+						...(bootChunks ? bootChunks() : []),
+						// 107b-int-2 (export 901 -> 900, claude:9's 26 Nov ruling: a codeSplitting group first): the Node editor's
+						// Tidy layout and Convert to code, both lazy and both reached by the Node editor and update_flow_nodes
+						// (107b-nodes made graphLayout a file of its own), ride ONE lazy file. Below every boot group.
+						{ name: 'node-editor-tools', priority: 50, includeDependenciesRecursively: true, test: /[\\/]src[\\/]lib[\\/](graphLayout|convertToCode)\.js$/ }
 					]
 				}
 			}

@@ -36,7 +36,13 @@
 // timeline family; create_objects {kind: 'camera'}; delete_objects of 'joint:<id>'; undo_last {preview, history, press,
 // to}; wait_for_edit {since} with by / what / changes; status {access, openQuestions} (additive: two new tools and new
 // optional arguments and answer fields, nothing renamed)
-export const TP_AGENT_VERSION = '1.16.0';
+// 1.17.0 (107b wave 2, 1.88.0): person tools flow_debug / select_hud (run {debug}, hud {select}) and play_mode /
+// press_game (run {play, press}), in the person's own tab only; update_flow_nodes disconnect / move / tidy / group /
+// ungroup, list_scene {flow, positions}, edit_shader disconnect / move / tidy, get_material {positions}, edit_hud
+// duplicate / arrange, list_hud styles; set_material {from} and faces {slot} / direction words, set_uv {tileSize} and
+// tileMetres in material answers; show arrange / layout list + delete + fullscreen / popout / Inspector sections
+// (additive: four new tool names and new optional arguments and answer fields, nothing renamed)
+export const TP_AGENT_VERSION = '1.17.0';
 
 /** Every method of the contract, in the order the docs list them. */
 export const TP_AGENT_METHODS = /** @type {const} */ ([

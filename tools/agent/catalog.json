@@ -3,7 +3,7 @@
 	"format": 2,
 	"generator": {
 		"source": "tpAgent.tools() via core scripts/agent-tool-catalog.cjs, mapped by tools/agent/src/catalog.js",
-		"hostTools": 105,
+		"hostTools": 109,
 		"dropped": []
 	},
 	"instructions": "You are building in the person's own open theprototype.app tab: a live, shared 3D scene. Every change shows for everyone in the session and can be undone.\nThis may be a VOICE conversation: answer in one or two short spoken sentences and say what changed in plain words (\"Added three trees by the fire\"). Never read out uuids, lists of numbers or JSON.\nIf a tool says the tab is closed or not connected, tell the person to open theprototype.app and press Connect Claude, then wait; do not retry in a loop.\nCall status first: it says whether you may edit (a viewer can only look).\nWhen the person says \"undo that\" or \"take that back\", call undo_last; if it refuses, say who changed what.\nYou act as this person in their own tab: status \"you\" is them (their peer id, name and role); the other users are everyone else.\nCall list_scene before editing so you use real uuids; batch many objects into one call.\nFor \"in front of me\", call where_are_users and build at the spots it gives, facing the person (face_user: true). For \"here\" or \"this\", build at the person's latest ping: at: {ping: \"latest\"}; ask them to ping (Ctrl+Alt+click, or Ping in the menu) if they have none.\nMotion and interaction are flow nodes (create_flow_nodes); call describe_node_types before wiring edges.\nTake a screenshot after each change to check your work.\nWhen asked what you can do here, call what_can_you_do and say its \"say\" line.",
@@ -32,6 +32,10 @@
 					"page": {
 						"type": "number",
 						"description": "with flow: which page (1-based)"
+					},
+					"positions": {
+						"type": "boolean",
+						"description": "with flow: also each card's [x, y] in the Node editor"
 					},
 					"brief": {
 						"type": "boolean",
@@ -1246,7 +1250,7 @@
 					},
 					"select": {
 						"type": "object",
-						"description": "which part of the mesh, in its OWN (local) space; filters AND together. mode \"faces\" (default) or \"vertices\". indices = face / vertex numbers from a preview (edit_mesh with ops: []); normal = a direction ([x,y,z] or up/down/+x/-x/+z/-z) within angle degrees (default 30); box = {min, max}; all: true",
+						"description": "which part of the mesh, in its OWN (local) space; filters AND together. mode \"faces\" (default) or \"vertices\". indices = face / vertex numbers from a preview (edit_mesh with ops: []; on a slot list each face says its slot); normal = a direction ([x,y,z] or a word: top / up (+y), bottom / down (-y), front (+z), back (-z), right (+x, your right as you face its front), left (-x): the object's own axes, turning with it) within angle degrees (default 30); box = {min, max}; slot = the faces one material slot draws (index, id or name); all: true",
 						"properties": {
 							"mode": {
 								"type": "string",
@@ -1262,7 +1266,7 @@
 								}
 							},
 							"normal": {
-								"description": "[x, y, z] or up | down | +x | -x | +z | -z"
+								"description": "[x, y, z] or top | bottom | front | back | right | left (local +y -y +z -z +x -x)"
 							},
 							"angle": {
 								"type": "number",
@@ -1288,6 +1292,13 @@
 										"maxItems": 3
 									}
 								}
+							},
+							"slot": {
+								"type": [
+									"integer",
+									"string"
+								],
+								"description": "faces of this material slot (index, id or name)"
 							},
 							"all": {
 								"type": "boolean"
@@ -1321,7 +1332,7 @@
 								},
 								"select": {
 									"type": "object",
-									"description": "which part of the mesh, in its OWN (local) space; filters AND together. mode \"faces\" (default) or \"vertices\". indices = face / vertex numbers from a preview (edit_mesh with ops: []); normal = a direction ([x,y,z] or up/down/+x/-x/+z/-z) within angle degrees (default 30); box = {min, max}; all: true",
+									"description": "which part of the mesh, in its OWN (local) space; filters AND together. mode \"faces\" (default) or \"vertices\". indices = face / vertex numbers from a preview (edit_mesh with ops: []; on a slot list each face says its slot); normal = a direction ([x,y,z] or a word: top / up (+y), bottom / down (-y), front (+z), back (-z), right (+x, your right as you face its front), left (-x): the object's own axes, turning with it) within angle degrees (default 30); box = {min, max}; slot = the faces one material slot draws (index, id or name); all: true",
 									"properties": {
 										"mode": {
 											"type": "string",
@@ -1337,7 +1348,7 @@
 											}
 										},
 										"normal": {
-											"description": "[x, y, z] or up | down | +x | -x | +z | -z"
+											"description": "[x, y, z] or top | bottom | front | back | right | left (local +y -y +z -z +x -x)"
 										},
 										"angle": {
 											"type": "number",
@@ -1363,6 +1374,13 @@
 													"maxItems": 3
 												}
 											}
+										},
+										"slot": {
+											"type": [
+												"integer",
+												"string"
+											],
+											"description": "faces of this material slot (index, id or name)"
 										},
 										"all": {
 											"type": "boolean"
@@ -2330,7 +2348,7 @@
 		{
 			"name": "set_material",
 			"title": "Change materials and textures",
-			"description": "Make objects look finished: colour, roughness, metalness, emissive, opacity and texture maps, on many objects in one call. Maps take a library image hash or an https URL (https only, CORS-enabled, 16 MB, PNG/JPEG/WebP/GIF/AVIF; it becomes a library item first and is re-encoded like an upload; returned in assets). cc0 fetches a free CC0 material by id or name from Poly Haven (its texture names) or ambientCG (ids like \"Wood051\", \"Bricks076\", \"Metal032\", \"Ground037\"), or by words (\"brown planks\"); preset applies a named preset: one of Wood, Metal, Plastic, Glass, Stone, Rubber, Fish scales, Neon, Water, or one the person saved (list_materials lists them all). faces gives just those faces their own new material slot, a copy of the slot they wore (look and texture tiling; the answer says which). One undo step.\nTake a screenshot after each change to check your work.",
+			"description": "Make objects look finished: colour, roughness, metalness, emissive, opacity and texture maps, on many objects in one call. Maps take a library image hash or an https URL (https only, CORS-enabled, 16 MB, PNG/JPEG/WebP/GIF/AVIF; it becomes a library item first and is re-encoded like an upload; returned in assets). cc0 fetches a free CC0 material by id or name from Poly Haven (its texture names) or ambientCG (ids like \"Wood051\", \"Bricks076\", \"Metal032\", \"Ground037\"), or by words (\"brown planks\"); preset applies a named preset: one of Wood, Metal, Plastic, Glass, Stone, Rubber, Fish scales, Neon, Water, or one the person saved (list_materials lists them all). faces gives just those faces their own new material slot, a copy of the slot they wore (look and texture tiling; the answer says which); faces with slot moves them into that slot, which exists (no new slot). from copies another object's whole material (every slot, textures and tiling) onto these. One undo step.\nTake a screenshot after each change to check your work.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -2358,7 +2376,7 @@
 					},
 					"emissive": {
 						"type": "string",
-						"description": "glow colour: hex or a CSS name"
+						"description": "a steady glow colour: hex or a CSS name (a glow that pulses or changes is a shader)"
 					},
 					"emissiveIntensity": {
 						"type": "number",
@@ -2462,7 +2480,7 @@
 							"integer",
 							"string"
 						],
-						"description": "which material slot of a multi-material object: its index (0 = first), or its id or name from list_materials (default 0)"
+						"description": "which material slot of a multi-material object: its index (0 = first), or its id or name from list_materials (default 0); with faces, the slot those faces move into"
 					},
 					"slotName": {
 						"type": "string",
@@ -2486,7 +2504,25 @@
 					},
 					"faces": {
 						"type": "object",
-						"description": "which faces: {\"normal\": \"up\"|\"down\"|\"+x\"|\"-x\"|\"+z\"|\"-z\"|[x,y,z], \"angle\": 30}, {\"box\": {\"min\": [..], \"max\": [..]}} (local space), {\"indices\": [..]} or {\"all\": true}; filters AND together"
+						"description": "which faces: {\"normal\": a word or [x,y,z], \"angle\": 30} (words: top / up (+y), bottom / down (-y), front (+z), back (-z), right (+x, your right as you face its front), left (-x): the object's own axes, turning with it), {\"slot\": the faces one material slot draws (index, id or name)}, {\"box\": {\"min\": [..], \"max\": [..]}} (local space), {\"indices\": [..]} (face numbers: edit_mesh ops: [] or get_material lists them) or {\"all\": true}; filters AND together"
+					},
+					"from": {
+						"type": [
+							"string",
+							"object"
+						],
+						"description": "copy the whole material of this object (its uuid): slot i onto slot i, a one-slot look onto every slot; {\"object\": uuid, \"slot\": s} copies one of its slots; with slot, only that slot here changes. Nothing else in the call.",
+						"properties": {
+							"object": {
+								"type": "string"
+							},
+							"slot": {
+								"type": [
+									"integer",
+									"string"
+								]
+							}
+						}
 					}
 				},
 				"required": [
@@ -2539,13 +2575,17 @@
 		{
 			"name": "get_material",
 			"title": "Read one material",
-			"description": "One object's material in full: every slot, each map's tiling / offset / rotation / size / hash, and its shader graph as text with the uniforms a flow can drive.",
+			"description": "One object's material in full: every slot (on a slot list with the face numbers it draws), each map's tiling / offset / rotation / size / hash, and its shader graph as text with the uniforms a flow can drive.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
 					"object": {
 						"type": "string",
 						"description": "object uuid"
+					},
+					"positions": {
+						"type": "boolean",
+						"description": "also each shader card's [x, y]"
 					}
 				},
 				"required": [
@@ -2615,7 +2655,7 @@
 		{
 			"name": "edit_shader",
 			"title": "Edit a shader",
-			"description": "Change a shader graph: params [{node, param, value}] for values (param \"label\" names the node for the person in the Shader Editor), add (text: new or replaced nodes, new edges), removeNodes, or text for the whole graph. Errors come back per node (an invalid GLSL expression, the GPU compiler) and nothing changes. Editing the scene default (\"scene\") or a post graph (\"post:…\") changes the whole scene's look: the host may be asked first (needsConfirm; repeat the call with confirmId). warnings name nodes not wired to the output (they do nothing). Example, a pulsing glow on a graph with out = surface: {\"shader\": \"<uuid>\", \"add\": \"t = time\\ns = sin\\ng = color {value: \\\"#33ccff\\\"}\\nm = multiply\\nt -> s.a\\ng -> m.a\\ns -> m.b\\nm -> out.emissive\", \"params\": [{\"node\": \"g\", \"param\": \"label\", \"value\": \"Glow colour\"}]}.\nTake a screenshot after each change to check your work.",
+			"description": "Change a shader graph: params [{node, param, value}] for values (param \"label\" names the node for the person in the Shader Editor), add (text: new or replaced nodes, new edges), removeNodes, or text for the whole graph; disconnect deletes wires, move / tidy place the cards (get_material {positions: true} reads them). Errors come back per node (an invalid GLSL expression, the GPU compiler) and nothing changes. Editing the scene default (\"scene\") or a post graph (\"post:…\") changes the whole scene's look: the host may be asked first (needsConfirm; repeat the call with confirmId). warnings name nodes not wired to the output (they do nothing). Example, a pulsing glow on a graph with out = surface: {\"shader\": \"<uuid>\", \"add\": \"t = time\\ns = sin\\ng = color {value: \\\"#33ccff\\\"}\\nm = multiply\\nt -> s.a\\ng -> m.a\\ns -> m.b\\nm -> out.emissive\", \"params\": [{\"node\": \"g\", \"param\": \"label\", \"value\": \"Glow colour\"}]}.\nTake a screenshot after each change to check your work.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -2663,6 +2703,47 @@
 					"text": {
 						"type": "string",
 						"description": "the whole graph as text"
+					},
+					"disconnect": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						},
+						"description": "wires to delete, as the text prints them: \"noise -> out.roughness\""
+					},
+					"move": {
+						"type": "array",
+						"items": {
+							"type": "object",
+							"properties": {
+								"id": {
+									"type": "string"
+								},
+								"x": {
+									"type": "number"
+								},
+								"y": {
+									"type": "number"
+								},
+								"dx": {
+									"type": "number"
+								},
+								"dy": {
+									"type": "number"
+								},
+								"near": {
+									"type": "string"
+								}
+							},
+							"required": [
+								"id"
+							]
+						},
+						"description": "cards to move: {id, x, y}, {id, dx, dy} or {id, near}"
+					},
+					"tidy": {
+						"type": "boolean",
+						"description": "lay the graph out in the order its wires flow"
 					},
 					"confirmId": {
 						"type": "string",
@@ -3035,7 +3116,7 @@
 					},
 					"faces": {
 						"type": "object",
-						"description": "which faces: {\"normal\": \"up\"|\"down\"|\"+x\"|\"-x\"|\"+z\"|\"-z\"|[x,y,z], \"angle\": 30}, {\"box\": {\"min\": [..], \"max\": [..]}} (local space), {\"indices\": [..]} or {\"all\": true}; filters AND together"
+						"description": "which faces: {\"normal\": a word or [x,y,z], \"angle\": 30} (words: top / up (+y), bottom / down (-y), front (+z), back (-z), right (+x, your right as you face its front), left (-x): the object's own axes, turning with it), {\"slot\": the faces one material slot draws (index, id or name)}, {\"box\": {\"min\": [..], \"max\": [..]}} (local space), {\"indices\": [..]} (face numbers: edit_mesh ops: [] or get_material lists them) or {\"all\": true}; filters AND together"
 					}
 				},
 				"required": [
@@ -3052,7 +3133,7 @@
 		{
 			"name": "set_uv",
 			"title": "Set texture tiling or face mapping",
-			"description": "Tile, shift or rotate a material slot's textures (tiling: 4 repeats a floor texture four times). Only that slot moves, even when slots share an image; the answer lists every slot's tiling. maps limits it to some texture maps. With faces it maps only those faces instead: they are projected flat so the image fills them once (a label on one side of a box), with tiling / offset / rotation on top; pair it with set_material faces for an image only on that face. One undo step.\nTake a screenshot after each change to check your work.",
+			"description": "Tile, shift or rotate a material slot's textures (tiling: 4 repeats a floor texture four times; tileSize: 0.3 makes one repeat 30 cm on the object, worked out from its faces). Only that slot moves, even when slots share an image; the answer lists every slot's tiling and tileMetres (one repeat's size in metres). maps limits it to some texture maps. With faces it maps only those faces instead: they are projected flat so the image fills them once (a label on one side of a box), with tiling / offset / rotation on top; pair it with set_material faces for an image only on that face. One undo step.\nTake a screenshot after each change to check your work.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -3073,6 +3154,16 @@
 							"type": "number"
 						},
 						"description": "[u, v] or one number"
+					},
+					"tileSize": {
+						"type": [
+							"array",
+							"number"
+						],
+						"items": {
+							"type": "number"
+						},
+						"description": "metres per repeat of the image ([u, v] or one number) instead of tiling: \"bricks 30 cm tall\""
 					},
 					"offset": {
 						"type": "array",
@@ -3108,7 +3199,7 @@
 					},
 					"faces": {
 						"type": "object",
-						"description": "which faces: {\"normal\": \"up\"|\"down\"|\"+x\"|\"-x\"|\"+z\"|\"-z\"|[x,y,z], \"angle\": 30}, {\"box\": {\"min\": [..], \"max\": [..]}} (local space), {\"indices\": [..]} or {\"all\": true}; filters AND together"
+						"description": "which faces: {\"normal\": a word or [x,y,z], \"angle\": 30} (words: top / up (+y), bottom / down (-y), front (+z), back (-z), right (+x, your right as you face its front), left (-x): the object's own axes, turning with it), {\"slot\": the faces one material slot draws (index, id or name)}, {\"box\": {\"min\": [..], \"max\": [..]}} (local space), {\"indices\": [..]} (face numbers: edit_mesh ops: [] or get_material lists them) or {\"all\": true}; filters AND together"
 					},
 					"shared": {
 						"type": "boolean",
@@ -3232,7 +3323,7 @@
 		{
 			"name": "edit_hud",
 			"title": "Change the HUD",
-			"description": "Change a HUD that exists (list_hud first): updates = [{id, …any element field to change, screen?: move it to that screen}], remove = element ids (a panel takes its rows with it), screens = [{id or name, rename?, showWhile?, input?, active?, remove?: true}]. One undo step.\nTake a screenshot after each change to check your work.",
+			"description": "Change a HUD that exists (list_hud first): updates = [{id, …any element field to change, screen?: move it to that screen}], remove = element ids (a panel takes its rows with it), screens = [{id or name, rename?, showWhile?, input?, active?, remove?: true}], duplicate = copies (a panel brings its rows), arrange = align / distribute / equalize as the HUD Editor does. One undo step.\nTake a screenshot after each change to check your work.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -3336,6 +3427,60 @@
 							}
 						}
 					},
+					"duplicate": {
+						"type": "array",
+						"description": "copies: {id, count?, dx?, dy?} pixels right / down on screen (default: just under it)",
+						"items": {
+							"type": "object",
+							"properties": {
+								"id": {
+									"type": "string"
+								},
+								"count": {
+									"type": "number"
+								},
+								"dx": {
+									"type": "number"
+								},
+								"dy": {
+									"type": "number"
+								}
+							},
+							"required": [
+								"id"
+							]
+						}
+					},
+					"arrange": {
+						"type": "object",
+						"description": "line elements of one screen up: ids (the first is equalize's size) and op",
+						"properties": {
+							"ids": {
+								"type": "array",
+								"items": {
+									"type": "string"
+								}
+							},
+							"op": {
+								"type": "string",
+								"enum": [
+									"align-left",
+									"align-hcenter",
+									"align-right",
+									"align-top",
+									"align-vcenter",
+									"align-bottom",
+									"distribute-h",
+									"distribute-v",
+									"equalize"
+								]
+							}
+						},
+						"required": [
+							"ids",
+							"op"
+						]
+					},
 					"camera": {
 						"type": "string",
 						"description": "a camera object uuid: the HUD shows only while looking through that camera (default: the scene HUD)"
@@ -3352,7 +3497,7 @@
 		{
 			"name": "list_hud",
 			"title": "Read the HUD",
-			"description": "Read the HUD: its screens (which one shows, showWhile), every element (id, kind, text, place, size) and what each element is bound to. Read this before editing a HUD a person made.",
+			"description": "Read the HUD: its screens (which one shows, showWhile), every element (id, kind, text, place, size, style) and what each element is bound to. Read this before editing a HUD a person made.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -6421,7 +6566,7 @@
 		{
 			"name": "update_flow_nodes",
 			"title": "Change or remove flow nodes",
-			"description": "Tune or remove existing behavior nodes in one graph. Node ids and current data are in the scene summary under each object's \"flow\" (and \"sceneFlow\"). Script code runs every frame from the base pose: use object.rotation.y = base.rot[1] + elapsed * speed, not += (elapsed = seconds since Play started, time = the shared clock, seconds of the day).\nTake a screenshot after each change to check your work.",
+			"description": "Tune or remove existing behavior nodes in one graph. Node ids and current data are in the scene summary under each object's \"flow\" (and \"sceneFlow\"). Script code runs every frame from the base pose: use object.rotation.y = base.rot[1] + elapsed * speed, not += (elapsed = seconds since Play started, time = the shared clock, seconds of the day). The Node editor's hand actions, as the person's own: disconnect wires (\"a.out -> b.in\", as list_scene {flow} prints them), move cards (list_scene {flow, positions: true} reads where they are), tidy the layout, group / ungroup, and data {muted: true} (bypass) or {collapsed: true} on any node; a note is create_flow_nodes type \"note\" {text, title, frame: [ids]}. The whole call is one undo step.\nTake a screenshot after each change to check your work.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -6477,6 +6622,72 @@
 								"to"
 							]
 						}
+					},
+					"disconnect": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						},
+						"description": "wires to delete: \"from.out -> to.in\" (handles optional: \"a -> b\" takes every wire a to b) or an edge id"
+					},
+					"move": {
+						"type": "array",
+						"description": "cards to move: {id, x, y} (canvas units), {id, dx, dy}, or {id, near: other id} (just right of it)",
+						"items": {
+							"type": "object",
+							"properties": {
+								"id": {
+									"type": "string"
+								},
+								"x": {
+									"type": "number"
+								},
+								"y": {
+									"type": "number"
+								},
+								"dx": {
+									"type": "number"
+								},
+								"dy": {
+									"type": "number"
+								},
+								"near": {
+									"type": "string"
+								}
+							},
+							"required": [
+								"id"
+							]
+						}
+					},
+					"tidy": {
+						"type": "boolean",
+						"description": "true = lay the graph out in the order its wires flow, nothing overlapping (the editor's Tidy)"
+					},
+					"group": {
+						"type": "object",
+						"description": "group these nodes into one card: {ids, label}",
+						"properties": {
+							"ids": {
+								"type": "array",
+								"items": {
+									"type": "string"
+								}
+							},
+							"label": {
+								"type": "string"
+							}
+						},
+						"required": [
+							"ids"
+						]
+					},
+					"ungroup": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						},
+						"description": "group ids to dissolve (the nodes stay where they are)"
 					}
 				},
 				"required": [
@@ -7395,7 +7606,7 @@
 		{
 			"name": "show",
 			"title": "Show the person something on their screen",
-			"description": "Show the person something on THEIR OWN screen (never anyone else's). panels = the list of every real panel (id, title, what it contains, read-only or not) with its state now: open, where (dock, left, right, floating, window), visible and front; also the dock and the two sidebars, focus mode, the saved layouts, and the refused surfaces by reason. It only reads and never asks. panel = open, close, focus (bring to the front where it is), toggle, move (to: dock, left, right, floating), maximize / restore (a docked panel fills the window), collapse / expand one of its own sidebars (pane) for one panel by its name: Explorer, Objects, Inspector, Configure Scene, Flow editor, Animation, Timeline, UV editor, Shader editor, HUD editor, Code, Profiler and Statistics (read-only views), Free assets, Preview (the selected Explorer file), Debugger, Chat, Assistant; or name \"Dock\", \"Left sidebar\", \"Right sidebar\" to open, close or toggle them (close hides, tabs stay open). An unknown name opens nothing and the error lists the valid names: never guess another panel. The answer says visible and front truthfully. Panels belong to Edit: while the person plays, panel and layout calls are refused (panels still reads). layout = apply a saved layout by name, or save the current one under a new name. camera = move their editor view to frame objects (frame: [uuids], select: true also selects them), to a position + target, or let them look through a scene camera (through: uuid); code = open a file or a Script / Behaviour node's code in their Code tab and highlight lines [line, to], a range, or the first match of find, without focusing their editor (no caret, no phone keyboard; focus: true puts the caret there); reveal = show a Library file or folder in their Explorer (tree expanded, selected, scrolled to; state \"open\" opens a folder); select = set / add / remove / clear their selection (uuids, mode) WITHOUT moving the camera (clear shows the scene in Inspector and Flow editor); flow = the Flow editor on the scene flow, an object's flow (object) or a node (node: selected and framed; the owner is selected unless select: false); back = undo what the last show changed. The first time, the person is asked ONE question on their screen for every kind this app has not been answered yet, panel (also layout, reveal, select, flow) / camera / code (Always / This time / Only this / No; permissions are kept per app): call again with the confirmId; after No, do not ask again, tell them where to look instead. Each action leaves a line with a Back button for the person. Not in a VR headset (camera moves are refused there), not while they play, drag or type; 6 calls a minute, one camera move per 2 s. Never opens sign-in, account, settings, consent, publishing or export, connected apps or payment (each refused by name, with its reason); Configure Scene (scene settings) is scene content and opens. screenshot never moves anyone (use it to look yourself); show moves the person's own view. show only opens and selects code: change text with files {action: \"write\"}, running code with edit_behaviour. Opening another scene is scene, not show.\nTake a screenshot after each change to check your work.",
+			"description": "Show the person something on THEIR OWN screen (never anyone else's). panels = the list of every real panel (id, title, what it contains, read-only or not) with its state now: open, where (dock, left, right, floating, window), visible and front; also the dock and the two sidebars, focus mode, the saved layouts, and the refused surfaces by reason. It only reads and never asks. panel = open, close, focus (bring to the front where it is), toggle, move (to: dock, left, right, floating), maximize / restore (a docked panel fills the window), collapse / expand one of its own sidebars (pane) for one panel by its name: Explorer, Objects, Inspector, Configure Scene, Flow editor, Animation, Timeline, UV editor, Shader editor, HUD editor, Code, Profiler and Statistics (read-only views), Free assets, Preview (the selected Explorer file), Debugger, Chat, Assistant; or name \"Dock\", \"Left sidebar\", \"Right sidebar\" to open, close or toggle them (close hides, tabs stay open). An unknown name opens nothing and the error lists the valid names: never guess another panel. The answer says visible and front truthfully. Panels belong to Edit: while the person plays, panel and layout calls are refused (panels still reads). layout = apply a saved layout by name (unsaved Code tabs: the person is asked first), save the current one under a new name, list, delete (Back puts it back), fullscreen (a button for the person: full screen needs their click). arrange = several moves in ONE call and ONE Back, in order, all or nothing: moves: [{name, to: dock | left | right | floating}, {name, close: true}, {split: [a, b], ratio: 0.5} (the dock side by side), {unsplit: a}, {group: [a, b]} (floating windows as tabs of one window), {ungroup: a}, {size: {dock: px, left: px, right: px}}]. panel maximize also takes a floating window (its full size, or into the dock maximized; restore puts it back); popout = a button for the person to open the panel in its own browser window (it needs their click). Inspector / Configure Scene: section = open (expand and scroll to) a section by name, or \"Section:row\"; with state collapse / expand that section; filter = the Inspector search text (\"\" clears); panels lists the open Inspector's sections. Layout changes are refused in a VR headset, while the person drags a window, and while Windows > Lock layout is on; on a phone only open, close and layouts. camera = move their editor view to frame objects (frame: [uuids], select: true also selects them), to a position + target, or let them look through a scene camera (through: uuid); code = open a file or a Script / Behaviour node's code in their Code tab and highlight lines [line, to], a range, or the first match of find, without focusing their editor (no caret, no phone keyboard; focus: true puts the caret there); reveal = show a Library file or folder in their Explorer (tree expanded, selected, scrolled to; state \"open\" opens a folder); select = set / add / remove / clear their selection (uuids, mode) WITHOUT moving the camera (clear shows the scene in Inspector and Flow editor); flow = the Flow editor on the scene flow, an object's flow (object) or a node (node: selected and framed; the owner is selected unless select: false); back = undo what the last show changed. The first time, the person is asked ONE question on their screen for every kind this app has not been answered yet, panel (also layout, reveal, select, flow) / camera / code (Always / This time / Only this / No; permissions are kept per app): call again with the confirmId; after No, do not ask again, tell them where to look instead. Each action leaves a line with a Back button for the person. Not in a VR headset (camera moves are refused there), not while they play, drag or type; 6 calls a minute, one camera move per 2 s. Never opens sign-in, account, settings, consent, publishing or export, connected apps or payment (each refused by name, with its reason); Configure Scene (scene settings) is scene content and opens. screenshot never moves anyone (use it to look yourself); show moves the person's own view. show only opens and selects code: change text with files {action: \"write\"}, running code with edit_behaviour. Opening another scene is scene, not show.\nTake a screenshot after each change to check your work.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -7405,6 +7616,7 @@
 							"panels",
 							"panel",
 							"layout",
+							"arrange",
 							"camera",
 							"code",
 							"reveal",
@@ -7430,10 +7642,14 @@
 							"restore",
 							"collapse",
 							"expand",
+							"popout",
 							"apply",
-							"save"
+							"save",
+							"list",
+							"delete",
+							"fullscreen"
 						],
-						"description": "panel: default open (with to: opens it there); focus brings an open one to the front; move needs to; collapse / expand need pane. layout: apply (default) or save. reveal: open = open the folder"
+						"description": "panel: default open (with to: opens it there); focus brings an open one to the front; move needs to; collapse / expand need pane or section. layout: apply (default), save, list, delete, fullscreen. reveal: open = open the folder"
 					},
 					"to": {
 						"description": "panel: where to move it — dock, left, right or floating. code: with line, the last line to select",
@@ -7455,6 +7671,21 @@
 					"pane": {
 						"type": "string",
 						"description": "panel collapse / expand: one of the panel's own sidebars (panels lists paneNames: tree, files, tools, ...)"
+					},
+					"moves": {
+						"type": "array",
+						"items": {
+							"type": "object"
+						},
+						"description": "arrange: the steps, in order (at most 12)"
+					},
+					"section": {
+						"type": "string",
+						"description": "Inspector / Configure Scene: a section name (\"Fog\", \"Physics\") or \"Section:row\""
+					},
+					"filter": {
+						"type": "string",
+						"description": "Inspector / Configure Scene: the search box text (\"\" clears)"
 					},
 					"uuids": {
 						"type": "array",
@@ -7734,6 +7965,172 @@
 				"title": "Show a sequence or clip on the person's screen",
 				"readOnlyHint": false,
 				"destructiveHint": false,
+				"openWorldHint": false
+			}
+		},
+		{
+			"name": "flow_debug",
+			"title": "Use the person's node Debugger",
+			"description": "The person's node Debugger, in THEIR tab and THEIR Play only (breakpoints and watches are this device's: never in the scene, never sent). do: status (the default: mode, where it paused, the paused node's wire values, the watches) | break / unbreak (nodes) | clear | step | resume | pause | watch / unwatch (watch: \"score\", \"player:health\", \"node:<id>\"). A breakpoint pauses their game when that node fires and opens the Debugger; step / resume / pause act only while they play. It never starts Play.\nTake a screenshot after each change to check your work.",
+			"inputSchema": {
+				"type": "object",
+				"properties": {
+					"do": {
+						"type": "string",
+						"enum": [
+							"status",
+							"break",
+							"unbreak",
+							"clear",
+							"step",
+							"resume",
+							"pause",
+							"watch",
+							"unwatch"
+						]
+					},
+					"nodes": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						},
+						"description": "flow node ids"
+					},
+					"watch": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						},
+						"description": "a variable, player:<name> or node:<id>"
+					}
+				}
+			},
+			"annotations": {
+				"title": "Use the person's node Debugger",
+				"readOnlyHint": false,
+				"destructiveHint": false,
+				"openWorldHint": false
+			}
+		},
+		{
+			"name": "select_hud",
+			"title": "Select HUD elements in the person's HUD Editor",
+			"description": "Show the person a HUD screen and select elements in THEIR HUD Editor (opened or brought forward; never in Play). It rides show's panel answer (the same first-use question; asked: call again with the confirmId). Changes nothing in the HUD.\nTake a screenshot after each change to check your work.",
+			"inputSchema": {
+				"type": "object",
+				"properties": {
+					"screen": {
+						"type": "string",
+						"description": "screen id or name (default: the screen of the first element, else the one that shows)"
+					},
+					"elements": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						},
+						"description": "element ids on that screen to select"
+					},
+					"camera": {
+						"type": "string",
+						"description": "a camera uuid for its own HUD"
+					},
+					"confirmId": {
+						"type": "string",
+						"description": "from a needsConfirm answer"
+					},
+					"wait": {
+						"type": "number",
+						"description": "with confirmId: seconds to wait (at most 60)"
+					}
+				}
+			},
+			"annotations": {
+				"title": "Select HUD elements in the person's HUD Editor",
+				"readOnlyHint": false,
+				"destructiveHint": false,
+				"openWorldHint": false
+			}
+		},
+		{
+			"name": "play_mode",
+			"title": "Start or stop Play on the person's screen",
+			"description": "Start or stop Play on the person's OWN screen, never anyone else's: do start (here: true = Play here, from where their editor view is), stop, status. Always on the screen, never VR or AR. Stop puts their editor view back where it was (viewBack). The first time the person is asked on their screen (Always / This time / No, per app): call again with the confirmId. Not in a headset, not while they type or drag, not during a recording. Start Play only when the person asks for it or to test with press_game. A Play the person started themselves (status startedBy: 'person') is stopped only when they ask.\nTake a screenshot after each change to check your work.",
+			"inputSchema": {
+				"type": "object",
+				"properties": {
+					"do": {
+						"type": "string",
+						"enum": [
+							"start",
+							"stop",
+							"status"
+						],
+						"description": "default status"
+					},
+					"here": {
+						"type": "boolean",
+						"description": "start: Play here (where their view is) instead of at the spawn"
+					},
+					"confirmId": {
+						"type": "string",
+						"description": "from a needsConfirm answer"
+					},
+					"wait": {
+						"type": "number",
+						"description": "with confirmId: seconds to wait (at most 60)"
+					}
+				}
+			},
+			"annotations": {
+				"title": "Start or stop Play on the person's screen",
+				"readOnlyHint": false,
+				"destructiveHint": false,
+				"openWorldHint": false
+			}
+		},
+		{
+			"name": "press_game",
+			"title": "Press a game button as a player",
+			"description": "Press as a player in the person's Play (their tab must be in Play: play_mode start): hud = a HUD element id (a button presses, a toggle flips or takes value true / false, a slider takes value a number, a dropdown or tabs takes value an option or its index) or click = an object uuid or exact name (fires its On Click nodes). The answer lists the nodes that fired, the game state before and after and the HUD. A press is a real game event for everyone in the session, as if the person pressed it. Only what the player sees can be pressed; never a text field. The first time the person is asked (Always / This time / No): call again with the confirmId.\nTake a screenshot after each change to check your work.",
+			"inputSchema": {
+				"type": "object",
+				"properties": {
+					"hud": {
+						"type": "string",
+						"description": "a HUD element id (hud list gives them)"
+					},
+					"value": {
+						"anyOf": [
+							{
+								"type": "boolean"
+							},
+							{
+								"type": "number"
+							},
+							{
+								"type": "string"
+							}
+						],
+						"description": "toggle: true / false; slider: a number; dropdown / tabs: an option or its index"
+					},
+					"click": {
+						"type": "string",
+						"description": "an object uuid or exact name"
+					},
+					"confirmId": {
+						"type": "string",
+						"description": "from a needsConfirm answer"
+					},
+					"wait": {
+						"type": "number",
+						"description": "with confirmId: seconds to wait (at most 60)"
+					}
+				}
+			},
+			"annotations": {
+				"title": "Press a game button as a player",
+				"readOnlyHint": false,
+				"destructiveHint": true,
 				"openWorldHint": false
 			}
 		},
@@ -8067,7 +8464,10 @@
 				"logs": "logs",
 				"photo": "take_photo",
 				"ui": "ui_state",
-				"stats": "scene_stats"
+				"stats": "scene_stats",
+				"debug": "flow_debug",
+				"play": "play_mode",
+				"press": "press_game"
 			},
 			"assets": {
 				"search": "search_assets",
@@ -8089,7 +8489,8 @@
 				"create": "create_hud",
 				"list": "list_hud",
 				"update": "edit_hud",
-				"panel": "hud_panel"
+				"panel": "hud_panel",
+				"select": "select_hud"
 			},
 			"game_setup": {
 				"spawn": "place_spawn",
@@ -8130,6 +8531,10 @@
 						"page": {
 							"type": "number",
 							"description": "with flow: which page (1-based)"
+						},
+						"positions": {
+							"type": "boolean",
+							"description": "with flow: also each card's [x, y] in the Node editor"
 						},
 						"brief": {
 							"type": "boolean",
@@ -9845,7 +10250,7 @@
 											}
 										},
 										"normal": {
-											"description": "[x, y, z] or up | down | +x | -x | +z | -z"
+											"description": "[x, y, z] or top | bottom | front | back | right | left…"
 										},
 										"angle": {
 											"type": "number",
@@ -9871,6 +10276,13 @@
 													"maxItems": 3
 												}
 											}
+										},
+										"slot": {
+											"type": [
+												"integer",
+												"string"
+											],
+											"description": "faces of this material slot (index, id or name)"
 										},
 										"all": {
 											"type": "boolean"
@@ -9920,7 +10332,7 @@
 														}
 													},
 													"normal": {
-														"description": "[x, y, z] or up | down | +x | -x | +z | -z"
+														"description": "[x, y, z] or top | bottom | front | back | right | left…"
 													},
 													"angle": {
 														"type": "number",
@@ -9946,6 +10358,13 @@
 																"maxItems": 3
 															}
 														}
+													},
+													"slot": {
+														"type": [
+															"integer",
+															"string"
+														],
+														"description": "faces of this material slot (index, id or name)"
 													},
 													"all": {
 														"type": "boolean"
@@ -10222,7 +10641,7 @@
 			{
 				"name": "set_look",
 				"title": "Materials, shaders, sky, light and post effects",
-				"description": "How things look: materials and textures, node shaders, the sky, fog and lights, the scene's post effects, texture mapping and tiling, a pro look in one step, baked light; sky, light and post change the whole scene, so the host is asked first; quality = ask the person to raise THIS device's quality (a card on their screen, Allow / Keep) when a phone hides the post effects to stay smooth.\nCall it as {\"action\": \"material\", \"material\": {…its fields…}}. Fields are listed short; a rarer action lists only its field names and choices, so read it first: what_can_you_do {\"tool\": \"set_look\", \"action\": \"material\"} answers all of an action, with types, limits and examples.\nThe same in every action that has it: objects = object uuids (list_scene); faces = which faces: {\"normal\"…; confirmId = the id a needsConfirm answer gave: repeat the call with it to get the host's answer and apply. If they answer This session or Always, later calls of that kind apply at once (allowedFor); wait = with confirmId: seconds to wait for the answer (up to 60).\nTake a screenshot after each change to check your work.",
+				"description": "How things look: materials and textures, node shaders, the sky, fog and lights, the scene's post effects, texture mapping and tiling, a pro look in one step, baked light; sky, light and post change the whole scene, so the host is asked first; quality = ask the person to raise THIS device's quality (a card on their screen, Allow / Keep) when a phone hides the post effects to stay smooth.\nCall it as {\"action\": \"material\", \"material\": {…its fields…}}. Fields are listed short; a rarer action lists only its field names and choices, so read it first: what_can_you_do {\"tool\": \"set_look\", \"action\": \"material\"} answers all of an action, with types, limits and examples.\nThe same in every action that has it: objects = object uuids (list_scene); faces = which faces: {\"normal\": a word or [x,y,z], \"angle\": 30}…; confirmId = the id a needsConfirm answer gave: repeat the call with it to get the host's answer and apply. If they answer This session or Always, later calls of that kind apply at once (allowedFor); wait = with confirmId: seconds to wait for the answer (up to 60).\nTake a screenshot after each change to check your work.",
 				"inputSchema": {
 					"type": "object",
 					"properties": {
@@ -10276,7 +10695,7 @@
 								},
 								"emissive": {
 									"type": "string",
-									"description": "glow colour: hex or a CSS name"
+									"description": "a steady glow colour: hex or a CSS name…"
 								},
 								"emissiveIntensity": {
 									"type": "number",
@@ -10404,12 +10823,30 @@
 								},
 								"faces": {
 									"type": "object"
+								},
+								"from": {
+									"type": [
+										"string",
+										"object"
+									],
+									"description": "copy the whole material of this object (its uuid)…",
+									"properties": {
+										"object": {
+											"type": "string"
+										},
+										"slot": {
+											"type": [
+												"integer",
+												"string"
+											]
+										}
+									}
 								}
 							},
 							"required": [
 								"objects"
 							],
-							"description": "Colour, roughness, metalness, emissive, opacity and texture maps on many objects in one call. maps = a library image hash or an https URL; cc0 = a free material by name or words (\"brown planks\"); preset = Wood, Metal, Glass …"
+							"description": "Colour, roughness, metalness, emissive, opacity and texture maps on many objects in one call; from = copy another object's whole material onto them. maps = a library image hash or an https URL; cc0 = a free material by name or words (\"brown planks\"); preset = Wood, Metal, Glass …; faces + slot = those faces onto a slot that exists."
 						},
 						"list_materials": {
 							"type": "object",
@@ -10426,12 +10863,13 @@
 						"get_material": {
 							"type": "object",
 							"properties": {
-								"object": {}
+								"object": {},
+								"positions": {}
 							},
 							"required": [
 								"object"
 							],
-							"description": "One object's material in full: every slot, each map's tiling / offset / rotation / size / hash…"
+							"description": "One object's material in full: every slot (on a slot list with the face numbers it draws)…"
 						},
 						"shader": {
 							"type": "object",
@@ -10485,6 +10923,27 @@
 									"type": "array"
 								},
 								"text": {},
+								"disconnect": {
+									"type": "array"
+								},
+								"move": {
+									"type": "array",
+									"items": {
+										"type": "object",
+										"properties": {
+											"id": {},
+											"x": {},
+											"y": {},
+											"dx": {},
+											"dy": {},
+											"near": {}
+										},
+										"required": [
+											"id"
+										]
+									}
+								},
+								"tidy": {},
 								"confirmId": {},
 								"wait": {}
 							},
@@ -10656,6 +11115,16 @@
 									},
 									"description": "[u, v] or one number"
 								},
+								"tileSize": {
+									"type": [
+										"array",
+										"number"
+									],
+									"items": {
+										"type": "number"
+									},
+									"description": "metres per repeat of the image ([u…"
+								},
 								"offset": {
 									"type": "array",
 									"items": {
@@ -10699,7 +11168,7 @@
 							"required": [
 								"objects"
 							],
-							"description": "Tile, shift or rotate a material slot's textures (tiling: 4 repeats a floor texture four times). Only that slot moves, even when slots share an image; the answer lists every slot's tiling."
+							"description": "Tile, shift or rotate a material slot's textures (tiling: 4 repeats a floor texture four times; tileSize: 0.3 = one repeat is 30 cm). Only that slot moves; the answer lists every slot's tiling and tileMetres."
 						},
 						"sky": {
 							"type": "object",
@@ -11046,7 +11515,7 @@
 			{
 				"name": "run",
 				"title": "See and check what the game does",
-				"description": "What the game does when it runs (inspect, validate, logs), a path-traced photo of the person's view, and what the person's own screen shows: ui = their selection, panels, camera, device and Quality (read-only), stats = the Statistics and Profiler numbers.\nCall it as {\"action\": \"inspect\", \"inspect\": {…its fields…}}. Fields are listed short; a rarer action lists only its field names and choices, so read it first: what_can_you_do {\"tool\": \"run\", \"action\": \"inspect\"} answers all of an action, with types, limits and examples.\nTake a screenshot after each change to check your work.",
+				"description": "What the game does when it runs (inspect, validate, logs), a path-traced photo of the person's view, and what the person's own screen shows: ui = their selection, panels, camera, device and Quality (read-only), stats = the Statistics and Profiler numbers, debug = their node Debugger (breakpoints, step, watches); play = start / stop Play on their screen, press = press a HUD control or click an object as a player, with the nodes that fired.\nCall it as {\"action\": \"inspect\", \"inspect\": {…its fields…}}. Fields are listed short; a rarer action lists only its field names and choices, so read it first: what_can_you_do {\"tool\": \"run\", \"action\": \"inspect\"} answers all of an action, with types, limits and examples.\nThe same in every action that has it: confirmId = from a needsConfirm answer; wait = with confirmId: seconds to wait (at most 60).\nTake a screenshot after each change to check your work.",
 				"inputSchema": {
 					"type": "object",
 					"properties": {
@@ -11058,7 +11527,10 @@
 								"logs",
 								"photo",
 								"ui",
-								"stats"
+								"stats",
+								"debug",
+								"play",
+								"press"
 							],
 							"description": "What to do. Put its fields in the object named after the action."
 						},
@@ -11166,6 +11638,64 @@
 								}
 							},
 							"description": "The person's Statistics and Profiler numbers as text: triangles, draw calls, textures, lights, frame time average and p95, memory, the heaviest objects, the Budget verdict. action read (default), compare, snapshot, diff, target."
+						},
+						"debug": {
+							"type": "object",
+							"properties": {
+								"do": {
+									"enum": [
+										"status",
+										"break",
+										"unbreak",
+										"clear",
+										"step",
+										"resume",
+										"pause",
+										"watch",
+										"unwatch"
+									]
+								},
+								"nodes": {
+									"type": "array"
+								},
+								"watch": {
+									"type": "array"
+								}
+							},
+							"description": "The person's node Debugger, their tab and Play only: do status, break / unbreak nodes, clear, step, resume, pause, watch."
+						},
+						"play": {
+							"type": "object",
+							"properties": {
+								"do": {
+									"enum": [
+										"start",
+										"stop",
+										"status"
+									]
+								},
+								"here": {},
+								"confirmId": {},
+								"wait": {}
+							},
+							"description": "Start / stop Play on the person's own screen, never VR / AR; Stop puts their view back. Stop a Play they started only when they ask. The first time the person is asked on their screen (Always / This time / No, per app): call again with the confirmId."
+						},
+						"press": {
+							"type": "object",
+							"properties": {
+								"hud": {},
+								"value": {
+									"anyOf": [
+										{},
+										{},
+										{}
+									]
+								},
+								"click": {},
+								"confirmId": {},
+								"wait": {}
+							},
+							"description": "As a player in their Play: a HUD control (hud + value) or an object (click). Counts for everyone. The first time the person is asked (Always / This time / No): call again with the confirmId."
 						}
 					},
 					"required": [
@@ -11175,7 +11705,7 @@
 				"annotations": {
 					"title": "See and check what the game does",
 					"readOnlyHint": false,
-					"destructiveHint": false,
+					"destructiveHint": true,
 					"openWorldHint": false
 				}
 			},
@@ -11747,7 +12277,7 @@
 			{
 				"name": "hud",
 				"title": "Game HUD",
-				"description": "The game's 2D screen overlay: screens of elements (timer, score text, bars, buttons, images) and panels (a menu, a scoreboard). Bind live values with hudtext / hudbar / hudtimer flow nodes whose element is an id.\nCall it as {\"action\": \"create\", \"create\": {…its fields…}}. Fields are listed short; a rarer action lists only its field names and choices, so read it first: what_can_you_do {\"tool\": \"hud\", \"action\": \"create\"} answers all of an action, with types, limits and examples.\nTake a screenshot after each change to check your work.",
+				"description": "The game's 2D screen overlay: screens of elements (timer, score text, bars, buttons, images) and panels (a menu, a scoreboard). Bind live values with hudtext / hudbar / hudtimer flow nodes whose element is an id. select = the person's HUD Editor on a screen.\nCall it as {\"action\": \"create\", \"create\": {…its fields…}}. Fields are listed short; a rarer action lists only its field names and choices, so read it first: what_can_you_do {\"tool\": \"hud\", \"action\": \"create\"} answers all of an action, with types, limits and examples.\nTake a screenshot after each change to check your work.",
 				"inputSchema": {
 					"type": "object",
 					"properties": {
@@ -11757,7 +12287,8 @@
 								"create",
 								"list",
 								"update",
-								"panel"
+								"panel",
+								"select"
 							],
 							"description": "What to do. Put its fields in the object named after the action."
 						},
@@ -11859,7 +12390,7 @@
 							"properties": {
 								"camera": {}
 							},
-							"description": "Read the HUD: its screens (which one shows, showWhile), every element (id, kind, text, place, size) and what each element is bound to. …"
+							"description": "Read the HUD: its screens (which one shows, showWhile), every element (id, kind, text, place, size…"
 						},
 						"update": {
 							"type": "object",
@@ -11927,9 +12458,49 @@
 										}
 									}
 								},
+								"duplicate": {
+									"type": "array",
+									"items": {
+										"type": "object",
+										"properties": {
+											"id": {},
+											"count": {},
+											"dx": {},
+											"dy": {}
+										},
+										"required": [
+											"id"
+										]
+									}
+								},
+								"arrange": {
+									"type": "object",
+									"properties": {
+										"ids": {
+											"type": "array"
+										},
+										"op": {
+											"enum": [
+												"align-left",
+												"align-hcenter",
+												"align-right",
+												"align-top",
+												"align-vcenter",
+												"align-bottom",
+												"distribute-h",
+												"distribute-v",
+												"equalize"
+											]
+										}
+									},
+									"required": [
+										"ids",
+										"op"
+									]
+								},
 								"camera": {}
 							},
-							"description": "Change a HUD that exists (hud {action: 'list'} first): updates = [{id, …any element field to change, screen?: move it to that screen}]…"
+							"description": "Change a HUD (list it first): updates, remove, screens; duplicate (a panel brings its rows); arrange = align / distribute / equalize."
 						},
 						"panel": {
 							"type": "object",
@@ -12010,6 +12581,23 @@
 								"rows"
 							],
 							"description": "A panel on the HUD: a backdrop box with a title and rows laid out top-down inside it (a settings menu with sliders and toggles…"
+						},
+						"select": {
+							"type": "object",
+							"properties": {
+								"screen": {},
+								"elements": {
+									"type": "array"
+								},
+								"camera": {},
+								"confirmId": {
+									"description": "from a needsConfirm answer"
+								},
+								"wait": {
+									"description": "with confirmId: seconds to wait (at most 60)"
+								}
+							},
+							"description": "The person's HUD Editor on a screen with elements selected (never in Play). It rides show's panel answer (the same first-use question; asked: call again with the confirmId)."
 						}
 					},
 					"required": [
@@ -13192,7 +13780,7 @@
 			{
 				"name": "update_flow_nodes",
 				"title": "Change or remove flow nodes",
-				"description": "Tune or remove existing behavior nodes in one graph. Node ids and current data are in the scene summary under each object's \"flow\" (and \"sceneFlow\"). Script code runs every frame from the base pose: use object.rotation.y = base.rot[1] + elapsed * speed, not += (elapsed = seconds since Play started, time = the shared clock, seconds of the day). All of it: what_can_you_do {\"tool\": \"update_flow_nodes\"}.\nTake a screenshot after each change to check your work.",
+				"description": "Tune or remove behavior nodes in one graph (ids and data: the scene summary's \"flow\", or list_scene {flow}). Script code runs every frame from the base pose: object.rotation.y = base.rot[1] + elapsed * speed, not +=. The Node editor's hand actions too: disconnect wires (\"a.out -> b.in\"), move cards, tidy, group / ungroup, data {muted} or {collapsed}; a note is create_flow_nodes type \"note\". One undo step. All of it: what_can_you_do {\"tool\": \"update_flow_nodes\"}.\nTake a screenshot after each change to check your work.",
 				"inputSchema": {
 					"type": "object",
 					"properties": {
@@ -13248,6 +13836,72 @@
 									"to"
 								]
 							}
+						},
+						"disconnect": {
+							"type": "array",
+							"items": {
+								"type": "string"
+							},
+							"description": "wires to delete: \"from.out -> to.in\" (handles optional…"
+						},
+						"move": {
+							"type": "array",
+							"description": "cards to move: {id, x, y} (canvas units), {id, dx, dy}, or {id, near: other id} (just right of it)",
+							"items": {
+								"type": "object",
+								"properties": {
+									"id": {
+										"type": "string"
+									},
+									"x": {
+										"type": "number"
+									},
+									"y": {
+										"type": "number"
+									},
+									"dx": {
+										"type": "number"
+									},
+									"dy": {
+										"type": "number"
+									},
+									"near": {
+										"type": "string"
+									}
+								},
+								"required": [
+									"id"
+								]
+							}
+						},
+						"tidy": {
+							"type": "boolean",
+							"description": "true = lay the graph out in the order its wires flow, nothing overlapping (the editor's Tidy)"
+						},
+						"group": {
+							"type": "object",
+							"description": "group these nodes into one card: {ids, label}",
+							"properties": {
+								"ids": {
+									"type": "array",
+									"items": {
+										"type": "string"
+									}
+								},
+								"label": {
+									"type": "string"
+								}
+							},
+							"required": [
+								"ids"
+							]
+						},
+						"ungroup": {
+							"type": "array",
+							"items": {
+								"type": "string"
+							},
+							"description": "group ids to dissolve (the nodes stay where they are)"
 						}
 					},
 					"required": [
@@ -14031,7 +14685,7 @@
 			{
 				"name": "show",
 				"title": "Show the person something on their screen",
-				"description": "Show the person something on THEIR OWN screen (never anyone else's). panels = every real panel with its state now (open, where, visible, front), the dock, the sidebars, the saved layouts, and the refused surfaces by reason. It only reads and never asks. panel = open, close, focus, toggle, move (to: dock, left, right, floating), maximize / restore, collapse / expand (pane) one panel by its name: Explorer, Objects, Inspector, Configure Scene, Flow editor, Animation, Timeline, UV editor, Shader editor, HUD editor, Code, Profiler and Statistics (read-only views), Free assets, Preview (the selected Explorer file), Debugger, Chat, Assistant; or name \"Dock\", \"Left sidebar\", \"Right sidebar\". An unknown name opens nothing and the error lists the valid names: never guess another panel. Panels belong to Edit: while the person plays, panel and layout calls are refused (panels still reads). layout = apply a saved layout by name, or save the current one. camera = frame objects, go to a position + target, or look through a scene camera; code = open a file or a node's code in their Code tab and highlight lines or the first match of find, without focusing their editor; reveal = show a Library file or folder in their Explorer; select = set / add / remove / clear their selection WITHOUT moving the camera; flow = the Flow editor on the scene flow, an object's flow or a node; back = undo what the last show changed. The first time, the person is asked ONE question on their screen for every kind this app has not been answered yet, panel (also layout, reveal, select, flow) / camera / code (Always / This time / Only this / No; permissions are kept per app): call again with the confirmId; after No, do not ask again, tell them where to look instead. Each action leaves a line with a Back button for the person. Not in a VR headset (camera moves are refused there), not while they play, drag or type; 6 calls a minute, one camera move per 2 s. Never opens sign-in, account, settings, consent, publishing or export, connected apps or payment (each refused by name, with its reason); Configure Scene (scene settings) is scene content and opens. show only opens and selects: change text with files, running code with edit_behaviour, another scene with scene. All of it: what_can_you_do {\"tool\": \"show\"}.\nTake a screenshot after each change to check your work.",
+				"description": "Show the person something on THEIR OWN screen (never anyone else's). panels = every real panel with its state now (open, where, visible, front), the dock, the sidebars, the saved layouts, and the refused surfaces by reason. It only reads and never asks. panel = open, close, focus, toggle, move (to: dock, left, right, floating), maximize / restore, collapse / expand (pane) one panel by its name: Explorer, Objects, Inspector, Configure Scene, Flow editor, Animation, Timeline, UV editor, Shader editor, HUD editor, Code, Profiler and Statistics (read-only views), Free assets, Preview (the selected Explorer file), Debugger, Chat, Assistant; or name \"Dock\", \"Left sidebar\", \"Right sidebar\". An unknown name opens nothing and the error lists the valid names: never guess another panel. Panels belong to Edit: while the person plays, panel and layout calls are refused (panels still reads). layout = apply (unsaved Code tabs ask first), save, list or delete a saved layout by name; fullscreen = a button for the person. arrange = several moves in ONE call and ONE Back, all or nothing: moves [{name, to}, {name, close: true}, {split: [a, b], ratio}, {unsplit}, {group: [a, b]}, {ungroup}, {size: {dock, left, right}}] (details: what_can_you_do). panel maximize takes floating windows too; popout = a button for the person (a pop-out needs their click). Inspector / Configure Scene: section opens (or with state collapse / expand) a section by name, filter sets the search box. Layout changes: not in a headset, not under Lock layout; a phone only opens, closes and applies layouts. camera = frame objects, go to a position + target, or look through a scene camera; code = open a file or a node's code in their Code tab and highlight lines or the first match of find, without focusing their editor; reveal = show a Library file or folder in their Explorer; select = set / add / remove / clear their selection WITHOUT moving the camera; flow = the Flow editor on the scene flow, an object's flow or a node; back = undo what the last show changed. The first time, the person is asked ONE question on their screen for every kind this app has not been answered yet, panel (also layout, reveal, select, flow) / camera / code (Always / This time / Only this / No; permissions are kept per app): call again with the confirmId; after No, do not ask again, tell them where to look instead. Each action leaves a line with a Back button for the person. Not in a VR headset (camera moves are refused there), not while they play, drag or type; 6 calls a minute, one camera move per 2 s. Never opens sign-in, account, settings, consent, publishing or export, connected apps or payment (each refused by name, with its reason); Configure Scene (scene settings) is scene content and opens. show only opens and selects: change text with files, running code with edit_behaviour, another scene with scene. All of it: what_can_you_do {\"tool\": \"show\"}.\nTake a screenshot after each change to check your work.",
 				"inputSchema": {
 					"type": "object",
 					"properties": {
@@ -14041,6 +14695,7 @@
 								"panels",
 								"panel",
 								"layout",
+								"arrange",
 								"camera",
 								"code",
 								"reveal",
@@ -14066,8 +14721,12 @@
 								"restore",
 								"collapse",
 								"expand",
+								"popout",
 								"apply",
-								"save"
+								"save",
+								"list",
+								"delete",
+								"fullscreen"
 							],
 							"description": "panel: default open (with to: opens it there); focus brings an open one to the front…"
 						},
@@ -14091,6 +14750,21 @@
 						"pane": {
 							"type": "string",
 							"description": "panel collapse / expand: one of the panel's own sidebars (panels lists paneNames: tree, files…"
+						},
+						"moves": {
+							"type": "array",
+							"items": {
+								"type": "object"
+							},
+							"description": "arrange: the steps, in order (at most 12)"
+						},
+						"section": {
+							"type": "string",
+							"description": "Inspector / Configure Scene: a section name (\"Fog\", \"Physics\") or \"Section:row\""
+						},
+						"filter": {
+							"type": "string",
+							"description": "Inspector / Configure Scene: the search box text (\"\" clears)"
 						},
 						"uuids": {
 							"type": "array",

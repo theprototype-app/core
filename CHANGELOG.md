@@ -6,6 +6,39 @@
      rendering, so maintainer notes stay out of the user-facing window. No emoji from
      1.64 on (owner rule: no emoji in the UI); the app strips them from older entries. -->
 
+## 1.88.0 — Claude works the editors like you do
+
+### Node editors and the HUD
+- **Claude works the node editors like you do**: an AI app (Claude) can unplug a wire, move and tidy the cards, mute, collapse and group nodes and add notes in the Node editor and the Shader editor; put breakpoints on nodes and step through your game in your own Debugger (only on your screen, only while you play); and in the HUD it reads each element's style, lines elements up, duplicates them and shows you the ones it means in your HUD Editor. Everyone in the session sees each change, and one Undo takes a whole step back. <!-- 107b-nodes -->
+
+### Materials and faces
+- Claude can copy a whole material from one object to another in one step: every slot, the textures and their tiling. When the material is shared with copies, the answer says how many objects changed. <!-- 107b-faces + 107b-int-2 -->
+- Ask for texture sizes in metres: "bricks 30 cm tall", "floor tiles half a metre". Claude works out the tiling, and every answer says how big one repeat is. <!-- 107b-faces -->
+- "Put the front of the table on the same wood as its top" moves those faces onto the existing wood slot, and Claude can tell you which faces each material slot covers. Top, bottom, front, back, left and right are the object's own sides. <!-- 107b-faces -->
+
+### Testing your game
+- **Claude can test your game**: it starts and stops Play on your own screen (Play here too, never in VR) and puts your editor view back after; while you play it presses a HUD button, sets a slider, toggle, dropdown or tabs, or clicks an object as a player, and tells you which nodes fired. A press counts for everyone in the session, like your own. <!-- 107b-play -->
+- If you pressed Play yourself, Claude stops it only when you ask. <!-- 107b-int-2, Q7 ruling -->
+
+### Layouts and windows
+- Claude can arrange your whole layout in one step (dock, sidebars, splits, tabs, sizes) and put it back with one Back, manage your saved layouts, maximize floating windows, open the Inspector at a section or filter it, and offers you a button for pop-out windows and full screen (the browser needs your click). <!-- 107b-layout -->
+- Applying a layout while the Code editor has unsaved tabs now asks you first. <!-- 107b-layout, claude:9 -->
+
+### Permissions
+- Two new permissions, each asked on its own the first time: **Start and stop Play for me** and **Press game buttons for me**. Both are listed in **Settings ▸ Privacy** with Revoke; an "Allow everything" answer from an earlier version does not cover them. <!-- 107b-play -->
+
+### Licences
+- Every exported game now carries LICENSES.txt (the engine's MIT licence and the third-party notices) beside CREDITS.txt, and its README says: your game belongs to you; the engine inside is MIT. A new TRADEMARKS.md says the code is MIT and the name, logo and app icons are not; CONTRIBUTING says how contributions (AI-assisted too) are licensed. The copyright line is now 2024-2026 AlexZ005 and contributors. <!-- 109-licence -->
+
+### Fixes
+- Moving every face of a multi-material object back onto its first material (in the UV editor, or by Claude) now actually happens, on your screen and everyone else's; before, nothing changed. <!-- 107b-faces -->
+
+### For AI agents and developers
+- **Agent contract 1.17.0** (additive, nothing renamed): person tools `flow_debug`, `select_hud`, `play_mode` and `press_game` (the connector's `run {debug, play, press}` and `hud {select}`); `update_flow_nodes` disconnect / move / tidy / group / ungroup / muted / collapsed and note nodes; `list_scene {flow, positions}`; `edit_shader` disconnect / move / tidy; `get_material {positions}` and each slot's faces; `edit_hud` duplicate / arrange and `list_hud` styles; `set_material {from}`, faces by `slot` and by direction; `set_uv {tileSize}` and `tileMetres` in every material answer; `show` arrange, layout list / delete, floating maximize, pop-out, full screen and Inspector sections. The connector lists 37 tools (122 KB). <!-- 107b-int-2: 122,144 B / 49,529 tok (sonnet, real Worker catalog) -->
+
+### Compatibility
+- **Scene files**: no format change. **Sessions**: no new message. <!-- 107b-int-2 -->
+
 ## 1.87.0 — Claude changes anything by name
 
 ### Every setting, by its Inspector name

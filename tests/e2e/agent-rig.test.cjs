@@ -162,5 +162,5 @@ h.run(async () => {
 	h.check(rm?.removed?.length === 1 && rm.removed[0].kind === 'look_at', 'remove by part takes the head\'s look-at off');
 	h.check(!!ball, 'the ball is made by tool');
 
-	await browser.close();
+	await h.finish(browser);
 });

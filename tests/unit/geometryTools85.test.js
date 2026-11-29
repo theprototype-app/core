@@ -357,7 +357,7 @@ describe('G5 edit_mesh', () => {
 		expect((await call('edit_mesh', { object: box.uuid, select: { mode: 'faces', all: true }, ops: [{ op: 'weld' }] })).error).toMatch(/not a faces op/);
 		expect((await call('edit_mesh', { object: box.uuid, select: { indices: [42] }, ops: [{ op: 'extrude' }] })).error).toMatch(/42 do not exist/);
 		expect((await call('edit_mesh', { object: box.uuid, ops: [{ op: 'extrude' }] })).error).toMatch(/no selection/);
-		expect((await call('edit_mesh', { object: box.uuid, select: {} })).error).toMatch(/give indices, normal, box or all/);
+		expect((await call('edit_mesh', { object: box.uuid, select: {} })).error).toMatch(/give indices, normal, box, slot or all/);
 		expect((await call('edit_mesh', { object: 'nope', ops: [] })).error).toMatch(/no object/);
 		// 107: a second op failing takes the first back too (all or nothing) and says where it stopped
 		const trisBefore = readTriangles(live(box.uuid).geometry).length;

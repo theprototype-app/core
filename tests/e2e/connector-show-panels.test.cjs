@@ -10,7 +10,7 @@
 //   5. Dock / Left sidebar as targets: close hides (tabs stay open), Back reopens
 //   6. move to the right sidebar and Back; maximize a docked panel and restore; collapse / expand the Explorer tree
 //   7. layouts: save under a new name (an existing name is refused), apply, Back
-//   8. (107-int) a named layout without Code, applied over a dirty Code tab: text kept, tab still dirty after reopen
+//   8. (107-int) a named layout without Code, applied over a dirty Code tab (107b L1: after the person's Apply): text kept, tab still dirty after reopen
 // Run: APP_URL='https://theprototype.app:7240/' npm run e2e -- connector-show-panels
 const h = require('./helpers.cjs');
 const { installProvider, fakeRelay, connectorPhase } = require('./connectorFake.cjs');
@@ -138,7 +138,18 @@ h.run(async () => {
 	await reset();
 	const mxf = await show({ action: 'panel', name: 'Statistics', state: 'maximize' });
 	h.check(/DOCKED panel/.test(errOf(mxf)) || mxf?.result?.maximized === true, `maximize on a non-docked panel says to dock it first (${errOf(mxf).slice(0, 120) || short(mxf?.result)})`);
-	const col = await show({ action: 'panel', name: 'Explorer', state: 'collapse', pane: 'tree' });
+	// 107b L1 (1.88): a floating window maximizes too (it fills the free screen) — put it back, or the Explorer under it
+	// is not on screen for the collapse below
+	if (mxf?.result?.maximized === true) await show({ action: 'panel', name: 'Statistics', state: 'restore' });
+	// 107b-int-2: the Explorer's panes register in an $effect after the dock's maximize/restore; on a loaded Deck slot
+	// that lands after the next call (red on v1.87.0 Deck slots too, green on the Mac): wait for it, pacing reset between
+	let col;
+	for (let i = 0; i < 10; i++) {
+		col = await show({ action: 'panel', name: 'Explorer', state: 'collapse', pane: 'tree' });
+		if (!/not on screen/.test(errOf(col))) break;
+		await reset();
+		await page.waitForTimeout(300);
+	}
 	h.check(col?.result?.pane === 'tree' && col.result.paneState === 'closed', `collapse the Explorer's folder tree (${short(col)})`);
 	h.check((await P('explorer'))?.panes?.tree === false, 'panels reads the tree closed');
 	const exp = await show({ action: 'panel', name: 'Explorer', state: 'expand', pane: 'left' });
@@ -179,7 +190,11 @@ h.run(async () => {
 	const dirtyOf = () => page.evaluate((id) => { const t = window.__tp.test.v1.codeWorkspace.tabById(id); return t ? { code: t.code, dirty: t.code !== t.saved } : null; }, tabId);
 	h.check((await dirtyOf())?.dirty === true, 'the tab is dirty before the layout');
 	await reset();
-	const ap2 = await show({ action: 'layout', name: 'E2E no code' });
+	// 107b L1 (proof row): an apply over unsaved Code tabs asks the person first; their Apply applies it
+	const ask2 = await show({ action: 'layout', name: 'E2E no code' });
+	h.check(ask2?.result?.needsConfirm === true, `the apply asks first over the unsaved tab (${short(ask2)})`);
+	await page.evaluate(() => window.__tp.test.v1.personAsk.answerNewestAsk('Apply'));
+	const ap2 = await show({ action: 'layout', name: 'E2E no code', confirmId: ask2?.result?.confirmId, wait: 10 });
 	h.check(ap2?.result?.applied === true, `apply the layout without Code (${short(ap2)})`);
 	await page.waitForTimeout(800);
 	const after = await dirtyOf();

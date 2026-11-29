@@ -164,7 +164,19 @@ just as much.
 
 ## License 📜
 
-[MIT](LICENSE).
+[MIT](LICENSE). The logo and app icons are not under MIT; see [`TRADEMARKS.md`](TRADEMARKS.md).
 
 Bundled sample assets keep their own licences — see each pack's attribution entry in the
 Explorer, and [`PACKS.md`](PACKS.md).
+
+### What stays open
+
+The engine, editor, play runtime and module SDK in this repository are MIT and run without an account. Every version released under MIT stays available under MIT. What you make is yours.
+
+Hosted services at theprototype.app (accounts, cloud saves, community, the AI connector) are separate. Their limits and prices can change.
+
+### Trademarks
+
+The MIT License covers the code, not the names "theprototype" and "theprototype.app" or the logo and app
+icons. If you publish or host a modified version, give it a different name, logo and domain. The details
+are in [`TRADEMARKS.md`](TRADEMARKS.md).

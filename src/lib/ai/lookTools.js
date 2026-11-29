@@ -20,7 +20,7 @@ import { peers } from '../../stores/appStore.js';
 import { toHexColor, checkMaterialParam } from '$lib/materialParamRules.js';
 import { lockSkip } from './lockNote.js';
 import { textToGraph, graphToText } from '$lib/graphText';
-import { parseSelect, facesOf, applySelect } from './meshSelectCore.js';
+import { parseSelect, facesOf, applySelect, bindSlot, slotOfTri, DIRECTION_WORDS } from './meshSelectCore.js';
 import {
 	SLOT_WORD,
 	URL_MAX_BYTES,
@@ -37,6 +37,9 @@ import {
 	setPayloadTransform,
 	sniffImageType,
 	checkTextureUrl,
+	copyMaterialsPayload,
+	uvMetres,
+	parseTileSize,
 	shaderGraphDiagnostics,
 	uniformsOf
 } from './lookToolsCore.js';
@@ -74,11 +77,17 @@ const MAX_OBJECTS = 200;
 const MAX_CC0_OBJECTS = 20;
 const MAX_SHADER_OBJECTS = 50;
 const MAX_LIST = 200;
+/** 107b-faces: how many face numbers a get_material slot row lists, and the mesh size past which it lists none (and
+ * past which a slot's texture size in metres is not measured) */
+const FACES_LISTED = 100;
+const FACES_READ_MAX_TRIS = 60000;
 const MATERIAL_TYPES = ['MeshBasicMaterial', 'MeshStandardMaterial', 'MeshPhysicalMaterial', 'MeshPhongMaterial', 'MeshLambertMaterial', 'MeshToonMaterial'];
 const UNWRAP_METHODS = /** @type {Record<string, string>} */ ({ box: 'box', planar: 'planar', smart: 'smart', cylindrical: 'cylindrical', spherical: 'spherical' });
 
 /** @param {number} n */
 const r3 = (n) => Math.round(n * 1000) / 1000;
+/** @param {number} n */
+const r4 = (n) => Math.round(n * 10000) / 10000;
 
 /** @param {string} uuid @returns {any} */
 function objectOf(uuid) {
@@ -313,17 +322,25 @@ async function findPreset(name) {
 
 // ---- set_material ---------------------------------------------------------------------------
 
+/** an object's triangles and its faces (a box's side is ONE face) @param {any} object */
+async function partitionOf(object) {
+	/** @type {any} */
+	const fe = await import('$lib/faceEdit');
+	const { tris, partition } = fe.facePartitionOf(object.geometry);
+	return { rows: tris, partition };
+}
+
 /** the triangles a `faces` selection picks @param {any} object @param {any} faces @returns {Promise<{tris: number[], rows: any[], error?: string}>} */
 async function selectFaces(object, faces) {
 	const sel = parseSelect(faces);
 	if ('error' in sel) return { tris: [], rows: [], error: sel.error.replace(/^select/, 'faces') };
-	/** @type {any} */
-	const fe = await import('$lib/faceEdit');
-	const { readStoredFaces } = await import('$lib/meshTopology');
-	const rows = fe.readTriangles(object.geometry);
-	// (85-geometry's facePartitionOf when its lane is merged: a box's side is then ONE face)
-	const partition = fe.facePartitionOf ? fe.facePartitionOf(object.geometry).partition : (readStoredFaces(object.geometry) ?? rows.map((/** @type {any} */ _, /** @type {number} */ i) => [i]));
-	const { picked, outOfRange } = applySelect(facesOf(rows, partition), sel, (f) => f.centroid);
+	// 107b-faces: faces {slot} = the faces that slot draws (an id or a name is this object's own)
+	const { materialsOf } = await import('$lib/materialsHandler');
+	const list = materialsOf(object);
+	const slotError = bindSlot(sel, list.length, (ref) => slotIndexOf(list, ref));
+	if (slotError) return { tris: [], rows: [], error: slotError.replace(/^select/, 'faces') };
+	const { rows, partition } = await partitionOf(object);
+	const { picked, outOfRange } = applySelect(facesOf(rows, partition, list.length), sel, (f) => f.centroid);
 	if (outOfRange.length) return { tris: [], rows, error: 'faces.indices: ' + outOfRange.slice(0, 5).join(', ') + ' out of range (' + partition.length + ' faces)' };
 	const tris = picked.flatMap((f) => f.tris);
 	if (!tris.length) return { tris, rows, error: 'faces: the selection picks nothing on this object' };
@@ -387,18 +404,78 @@ function sourceSlotOf(rows, tris, slots) {
 	return best;
 }
 
-/** 107: a slot's texture tiling as an agent reads it: its first map's, or null with no map @param {any} m */
-function slotTiling(m) {
+/** 107b-faces: a texture's size in metres is spread over faces mapped at different scales past this (then an average) */
+const METRES_UNEVEN = 0.25;
+
+/**
+ * 107: a slot's texture tiling as an agent reads it: its first map's, or null with no map.
+ * 107b-faces: with the slot's measured texture scale, also `tileMetres` = how big one repeat of the image is on the
+ * object, in metres [along u, along v] (the number set_uv tileSize takes).
+ * @param {any} m @param {{perUv: number[], spread: number} | null} [metres] @returns {any}
+ */
+function slotTiling(m, metres) {
 	const tex = ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'emissiveMap', 'aoMap'].map((k) => m?.[k]).find((t) => t?.isTexture);
 	if (!tex) return { tiling: null };
 	const rot = tex.rotation ?? 0;
-	return { tiling: [r3(tex.repeat.x), r3(tex.repeat.y)], offset: [r3(tex.offset.x), r3(tex.offset.y)], rotation: r3(rot), ...(rot ? { rotationDegrees: Math.round((rot * 180) / Math.PI * 10) / 10, rotationAbout: tex.center?.x || tex.center?.y ? 'the middle' : 'the corner' } : {}) };
+	const size = metres ? [r3(metres.perUv[0] / Math.abs(tex.repeat.x || 1)), r3(metres.perUv[1] / Math.abs(tex.repeat.y || 1))] : null;
+	return {
+		tiling: [r3(tex.repeat.x), r3(tex.repeat.y)],
+		offset: [r3(tex.offset.x), r3(tex.offset.y)],
+		rotation: r3(rot),
+		...(rot ? { rotationDegrees: Math.round((rot * 180) / Math.PI * 10) / 10, rotationAbout: tex.center?.x || tex.center?.y ? 'the middle' : 'the corner' } : {}),
+		...(size ? { tileMetres: size, ...(metres && metres.spread > METRES_UNEVEN ? { tileMetresNote: 'an average: these faces are mapped at different scales' } : {}) } : {})
+	};
 }
 
-/** every slot's tiling, for the uv answer @param {any} object */
+/**
+ * 107b-faces: metres per unit of texture space for each slot of an object (world size: its scale counts), measured on
+ * its triangles; null for a mesh with no texture coordinates or one too big to read here, a slot entry null when no
+ * face of it has any area in texture space. @param {any} object @returns {Promise<({perUv: number[], spread: number} | null)[] | null>}
+ */
+async function slotMetresOf(object) {
+	const geo = object?.geometry;
+	const pos = geo?.attributes?.position;
+	if (!pos || !geo.attributes.uv || (geo.index?.count ?? pos.count) / 3 > FACES_READ_MAX_TRIS) return null;
+	/** @type {any} */
+	const fe = await import('$lib/faceEdit');
+	const { materialsOf } = await import('$lib/materialsHandler');
+	const count = materialsOf(object).length;
+	object.updateWorldMatrix(true, false);
+	const v = new THREE.Vector3();
+	/** @type {{p: number[][], uv: number[][]}[][]} */
+	const bySlot = Array.from({ length: count }, () => []);
+	for (const t of fe.readTriangles(geo)) {
+		if (!t.uv) continue;
+		bySlot[slotOfTri(t, count)].push({ p: [0, 1, 2].map((k) => v.copy(t[k]).applyMatrix4(object.matrixWorld).toArray()), uv: t.uv });
+	}
+	return bySlot.map((tris) => uvMetres(tris));
+}
+
+/** every slot's tiling (and its tile size in metres), for the answers @param {any} object */
 async function everySlotTiling(object) {
 	const { materialsOf } = await import('$lib/materialsHandler');
-	return materialsOf(object).map((m, slot) => ({ slot, ...(m?.name ? { name: m.name } : {}), ...slotTiling(m) }));
+	const metres = await slotMetresOf(object);
+	return materialsOf(object).map((m, slot) => ({ slot, ...(m?.name ? { name: m.name } : {}), ...slotTiling(m, metres?.[slot]) }));
+}
+
+/** 107b-faces: one slot's tiling for a set_material row: nothing when it has no texture @param {any} object @param {number} slot */
+async function rowTiling(object, slot) {
+	const { materialAt } = await import('$lib/materialsHandler');
+	const m = materialAt(object, slot);
+	if (!slotTiling(m).tiling) return {};
+	return slotTiling(m, (await slotMetresOf(object))?.[slot]);
+}
+
+/** 107b-faces: faces moved into a slot that exists, in words; a slot left with no faces is named
+ * @param {{slot: number, triangles: number, from: number[], already: boolean}} moved @param {any} object */
+function movedWords(moved, object) {
+	if (moved.already) return 'Those faces were already drawn with slot ' + moved.slot + '.';
+	const groups = object?.geometry?.groups ?? [];
+	const empty = moved.from.filter((s) => s !== moved.slot && !groups.some((/** @type {any} */ g) => (g.materialIndex || 0) === s && g.count > 0));
+	return (
+		'Those faces (' + moved.triangles + ' triangles) are now drawn with slot ' + moved.slot + ' (they were on slot ' + moved.from.join(', ') + ').' +
+		(empty.length ? ' Slot ' + empty.join(', ') + ' now draws no faces (removeSlot takes it away).' : '')
+	);
 }
 
 /** @param {{slot: number, from: number, tiling: number[] | null, offset?: number[], rotation?: number}} made */
@@ -410,8 +487,165 @@ function newSlotWords(made) {
 	);
 }
 
+/** 107b-faces: the look fields a copy cannot take beside `from` (the copy IS the look) */
+const COPY_ALONE = ['color', 'roughness', 'metalness', 'emissive', 'emissiveIntensity', 'opacity', 'transparent', 'params', 'pattern', 'noise', 'patternScale', 'maps', 'type', 'preset', 'cc0', 'slotName', 'slotOff', 'removeSlot', 'faces'];
+/** how many objects one copy may dress (a textured look is megabytes per object on the wire: MAX_CC0_OBJECTS) */
+const MAX_COPY_OBJECTS = 50;
+
+/** a slot reference (index, id or name) on one object's list, -1 when it has none @param {any[]} list @param {any} ref */
+function slotRefIndex(list, ref) {
+	if (Number.isInteger(ref)) return ref >= 0 && ref < list.length ? ref : -1;
+	return typeof ref === 'string' && ref.trim() ? slotIndexOf(list, ref.trim()) : -1;
+}
+
+/**
+ * 107b-faces: set_material {from} = copy a whole material (every slot, or one with from.slot) from one object onto others.
+ * One `materials` replace per object through replaceMaterials (one undo entry, the message a peer on an older release
+ * applies); a linked slot fans the copy to its other holders, as any look edit on it does; a whole material shared with
+ * duplicates (D2) changes them too, or is made unique first when the copy turns it into a slot list.
+ * @param {any} args
+ */
+async function copyMaterialTool(args) {
+	const { uuids, error } = targetsOf(args, MAX_COPY_OBJECTS);
+	if (error) return { error };
+	const extra = COPY_ALONE.filter((k) => args[k] !== undefined);
+	if (extra.length) return { error: 'from copies the whole look: give it with objects and slot only, then a second call for ' + extra.join(', ') };
+	const fromArg = typeof args.from === 'string' ? { object: args.from } : args.from;
+	if (!fromArg || typeof fromArg !== 'object' || typeof fromArg.object !== 'string' || !fromArg.object) return { error: 'from: the uuid of the object to copy from, or {"object": uuid, "slot": its slot}' };
+	const source = objectOf(fromArg.object);
+	if (!source) return { error: 'from: no object with this uuid' };
+	if (!source.material) return { error: 'from: it has no material (a group or a light)' };
+	const mh = await import('$lib/materialsHandler');
+	const mp = await import('$lib/materialPresets');
+	const sg = await import('$lib/shaderGraph');
+	const { fanTargets, unlinkMaterial } = await import('$lib/materialSharing');
+	const { linkedOthers } = await import('$lib/slotLinks');
+	const srcList = mh.materialsOf(source);
+	let fromSlot = null;
+	if (fromArg.slot !== undefined) {
+		fromSlot = slotRefIndex(srcList, fromArg.slot);
+		if (fromSlot < 0) return { error: 'from.slot: it has no slot ' + JSON.stringify(fromArg.slot).slice(0, 40) + ' (list_materials names its slots)' };
+	}
+	const sourcePayload = structuredClone(mh.materialsPayload(source));
+	// a selected one-material source wears the selection tint in its emissive: copy the author's, not the highlight
+	try {
+		const { selectionTintOriginals } = await import('$lib/objectActions');
+		const tinted = /** @type {any} */ (selectionTintOriginals)?.(source.uuid)?.[source.uuid];
+		if (typeof tinted === 'number' && sourcePayload.materials.length === 1 && 'emissive' in sourcePayload.materials[0]) sourcePayload.materials[0].emissive = tinted;
+	} catch {
+		/* no selection layer here */
+	}
+	if (sourcePayload.images?.length && uuids.length > MAX_CC0_OBJECTS) return { error: 'objects: a textured look goes to at most ' + MAX_CC0_OBJECTS + ' objects in one call (each one carries the images)' };
+	// a node shader is not part of the material: say how to copy it too (its own graph; the scene default needs nothing)
+	const srcKey = sg.graphKeyFor(source.uuid);
+	const shaderNote = srcKey && srcKey !== 'scene' ? 'wears a shader graph, which is not part of the material: assign_shader {"objects": [...], "shader": "' + srcKey + '"} copies it' : null;
+	/** @type {any[]} */
+	const updated = [];
+	/** @type {any[]} */
+	const skipped = [];
+	for (const uuid of uuids) {
+		const object = objectOf(uuid);
+		if (!object) {
+			skipped.push({ uuid, reason: 'no object with this uuid' });
+			continue;
+		}
+		if (uuid === source.uuid) {
+			skipped.push({ uuid, reason: 'it is the object the look comes from' });
+			continue;
+		}
+		const locked = lockSkip(uuid, object);
+		if (locked) {
+			skipped.push({ uuid, reason: locked });
+			continue;
+		}
+		if (!object.material) {
+			skipped.push({ uuid, reason: 'it has no material (a group or a light)' });
+			continue;
+		}
+		const own = mh.materialsOf(object);
+		let toSlot = null;
+		if (args.slot !== undefined) {
+			toSlot = slotRefIndex(own, args.slot);
+			if (toSlot < 0) {
+				skipped.push({ uuid, reason: 'it has no slot ' + JSON.stringify(args.slot).slice(0, 40) + ' (list_materials names its slots)' });
+				continue;
+			}
+		}
+		const ids = own.length > 1 ? slotIdsOf(own) : null;
+		const driven = sg.isShaderDriven(uuid) || (ids ?? []).some((id) => sg.isShaderDriven(uuid, id));
+		if (driven) {
+			skipped.push({ uuid, reason: 'it wears a shader graph, which decides its look; remove it first: assign_shader {"objects": ["' + uuid + '"], "shader": null}' });
+			continue;
+		}
+		const count = object.geometry?.index?.count ?? object.geometry?.attributes?.position?.count ?? 0;
+		const plan = copyMaterialsPayload(structuredClone(mh.materialsPayload(object)), sourcePayload, { fromSlot, toSlot, newId: () => THREE.MathUtils.generateUUID(), vertexCount: count });
+		if ('error' in plan) {
+			skipped.push({ uuid, reason: plan.error });
+			continue;
+		}
+		// D2: a whole material shared with duplicates follows a one-material copy (replaceMaterials hands it on); a copy
+		// that makes a slot list cannot be shared that way, so this object takes its own copy first
+		const sharing = fanTargets(uuid);
+		/** @type {any} */
+		let share = null;
+		if (sharing.length) {
+			const names = sharing.map((u) => objectOf(u)?.name || u);
+			if (plan.payload.materials.length > 1 && unlinkMaterial(uuid)) {
+				/** @type {any} */
+				const peer = get(peers);
+				peer?.send({ type: 'objectParameters', parameter: 'materialUnlink', uuid });
+				share = { madeUnique: true, sharedWith: names.slice(0, 6) };
+			} else share = { alsoChanged: names.slice(0, 6) };
+		}
+		// 105-slots LINK: a linked slot's other holders take the same copy (a look edit on a linked slot fans)
+		const fans = plan.pairs
+			.flatMap(([t, s]) => (t < own.length ? linkedOthers(object, t).map((h) => ({ ...h, from: s })) : []))
+			.filter((h) => !(h.object === object && plan.pairs.some(([t]) => t === h.index)));
+		if (!mp.replaceMaterials(uuid, () => plan.payload)) {
+			skipped.push({ uuid, reason: 'the material could not be replaced' });
+			continue;
+		}
+		/** @type {string[]} */
+		const linked = [];
+		const touched = new Set([uuid]);
+		for (const h of fans) {
+			const done = mp.replaceMaterials(h.object.uuid, (before) => {
+				const one = copyMaterialsPayload(before, sourcePayload, { fromSlot: h.from, toSlot: h.index, newId: () => THREE.MathUtils.generateUUID(), vertexCount: 0 });
+				return 'error' in one ? null : one.payload;
+			});
+			if (done) (linked.push((h.object.name || h.object.uuid) + ' slot ' + h.index), touched.add(h.object.uuid));
+		}
+		// 107b-int-2 (claude:9 ruling on faces Q1/Q2: the copy fans to every sharer / linked holder): the answer names how many
+		if (share && !share.madeUnique) for (const u of sharing) touched.add(u);
+		const objectsChanged = touched.size;
+		const words = [
+			'It wears ' + (source.name || 'the source') + "'s look" + (fromSlot !== null ? ' (its slot ' + fromSlot + ')' : srcList.length > 1 ? ' (slot by slot)' : '') + (toSlot !== null ? ' on slot ' + toSlot : own.length > 1 && srcList.length === 1 ? ' on every slot' : '') + '.',
+			plan.appended.length ? 'Slot ' + plan.appended.join(', ') + ' came with it and draws no faces yet (faces + slot puts faces there).' : '',
+			plan.kept.length && toSlot === null ? 'Slot ' + plan.kept.join(', ') + ' kept its own look (the source has fewer slots).' : '',
+			linked.length ? 'Linked slots changed too: ' + linked.join(', ') + '.' : '',
+			share?.madeUnique ? 'It shared its material with ' + share.sharedWith.join(', ') + ': it has its own copy now and only it changed.' : share ? 'It shares its material with ' + share.alsoChanged.join(', ') + ', so they changed too.' : '',
+			shaderNote ? 'The source ' + shaderNote + '.' : '',
+			objectsChanged > 1 ? objectsChanged + ' objects changed in all.' : ''
+		].filter(Boolean);
+		updated.push({
+			uuid,
+			ok: true,
+			objectsChanged,
+			copied: { from: source.uuid, slots: plan.pairs.map(([t, s]) => ({ slot: t, from: s })) },
+			...(share ?? {}),
+			...(linked.length ? { linked } : {}),
+			slots: await everySlotTiling(objectOf(uuid)),
+			note: words.join(' ')
+		});
+	}
+	pokeScene();
+	if (!updated.length) return { error: skipped.map((x) => x.reason).join('; ') || 'nothing was changed', skipped };
+	return { updated, ...(skipped.length ? { skipped } : {}) };
+}
+
 /** @param {any} args */
 async function setMaterialTool(args) {
+	if (args.from !== undefined) return copyMaterialTool(args);
 	const { uuids, error } = targetsOf(args);
 	if (error) return { error };
 	const { fields, errors } = parseFields(args);
@@ -430,7 +664,6 @@ async function setMaterialTool(args) {
 	if (args.slotOff !== undefined && typeof args.slotOff !== 'boolean') errors.push('slotOff: true (it draws the plain default) or false');
 	const removing = args.removeSlot !== undefined && args.removeSlot !== null && args.removeSlot !== false;
 	if (removing && (typeof args.removeSlot !== 'object' && args.removeSlot !== true)) errors.push('removeSlot: {} or {"to": a slot}');
-	if (args.faces !== undefined && args.slot !== undefined) errors.push('faces and slot: give one (faces makes a new slot)');
 	if (args.cc0 !== undefined && (typeof args.cc0 !== 'string' || !args.cc0.trim())) errors.push('cc0: a material name, e.g. "Wood051"');
 	if (args.preset !== undefined && (typeof args.preset !== 'string' || !args.preset.trim())) errors.push('preset: a preset name');
 	if (args.cc0 && args.preset) errors.push('cc0 and preset: give one');
@@ -439,7 +672,7 @@ async function setMaterialTool(args) {
 	if (removing && (Object.keys(fields).length || Object.keys(maps.slots).length || wantType || args.cc0 || args.preset || args.faces !== undefined || listChange))
 		errors.push('removeSlot: give it alone (the slot and everything on it goes)');
 	if (!Object.keys(fields).length && !Object.keys(maps.slots).length && !wantType && !args.cc0 && !args.preset && args.faces === undefined && !listChange && !removing)
-		errors.push('nothing to set: give color, roughness, metalness, emissive, opacity, params, maps, type, preset, cc0, slotName, slotOff or removeSlot');
+		errors.push('nothing to set: give color, roughness, metalness, emissive, opacity, params, maps, type, preset, cc0, from, slotName, slotOff or removeSlot');
 	if (errors.length) return { error: errors.join('; ') };
 
 	// sources first: a bad URL changes nothing
@@ -483,6 +716,8 @@ async function setMaterialTool(args) {
 	const rows = [];
 	/** 107: uuid -> the slot a faces call made, the slot it copied and the tiling it took @type {Map<string, any>} */
 	const newSlots = new Map();
+	/** 107b-faces: uuid -> faces moved into a slot that exists (faces + slot) @type {Map<string, any>} */
+	const movedFaces = new Map();
 
 	for (const uuid of uuids) {
 		const object = objectOf(uuid);
@@ -533,7 +768,27 @@ async function setMaterialTool(args) {
 				continue;
 			}
 		}
-		if (args.faces !== undefined) {
+		if (args.faces !== undefined && args.slot !== undefined) {
+			// 107b-faces: faces + slot = those faces into a slot that EXISTS (the UV editor's own assign), no new slot
+			const picked = await selectFaces(object, args.faces);
+			if (picked.error) {
+				skipped.push({ uuid, reason: picked.error });
+				continue;
+			}
+			const count = mh.materialsOf(object).length;
+			if (!mh.materialsOf(object)[slot]) {
+				skipped.push({ uuid, reason: 'it has no material slot ' + JSON.stringify(baseSlot).slice(0, 40) + ' (list_materials names its slots; faces without slot makes a new one)' });
+				continue;
+			}
+			const from = [...new Set(picked.tris.map((t) => slotOfTri(picked.rows[t], count)))].sort((a, b) => a - b);
+			const { assignTrisToSlot } = await import('$lib/uvEditor');
+			const already = from.length === 1 && from[0] === slot;
+			if (!already && !assignTrisToSlot(uuid, picked.tris, slot)) {
+				skipped.push({ uuid, reason: 'those faces could not move to slot ' + slot + ' (too large to sync?)' });
+				continue;
+			}
+			movedFaces.set(uuid, { slot, triangles: picked.tris.length, from, already });
+		} else if (args.faces !== undefined) {
 			const picked = await selectFaces(object, args.faces);
 			if (picked.error) {
 				skipped.push({ uuid, reason: picked.error });
@@ -641,12 +896,15 @@ async function setMaterialTool(args) {
 		}
 		const mapNames = Object.keys(maps.slots).map((k) => SLOT_WORD[k]);
 		const made = newSlots.get(row.uuid);
+		const moved = movedFaces.get(row.uuid);
 		updated.push({
 			uuid: row.uuid,
 			ok: true,
 			slot: row.slot,
 			...(mapNames.length ? { maps: mapNames } : {}),
+			...(await rowTiling(objectOf(row.uuid) ?? row.object, row.slot)),
 			...(made ? { newSlot: made, note: newSlotWords(made) } : {}),
+			...(moved ? { moved: { triangles: moved.triangles, from: moved.from }, note: movedWords(moved, row.object) } : {}),
 			...(row.errors.length ? { errors: row.errors } : {})
 		});
 	}
@@ -712,6 +970,8 @@ function describeMaterial(m, slot, full = false) {
 		maps[word] = full ? textureFacts(tex, source) : (source ?? true);
 	}
 	if (Object.keys(maps).length) out.maps = maps;
+	// 107b-faces: the tiling in the short read too (the full one has it per map)
+	if (!full && Object.keys(maps).length) out.tiling = slotTiling(m).tiling;
 	if (m.userData?.materialPreset) out.preset = m.userData.materialPreset;
 	if (m.userData?.cc0Source) out.cc0 = m.userData.cc0Source;
 	if (full) {
@@ -803,6 +1063,21 @@ async function shaderFacts(key, doc) {
 	};
 }
 
+/**
+ * 107b-faces: each slot's face numbers. A mesh too big to read here answers a note instead (faces {slot} still selects).
+ * @param {any} object @param {number} count @returns {Promise<{faces: number[][]} | {note: string}>}
+ */
+async function facesPerSlotOf(object, count) {
+	const pos = object.geometry?.attributes?.position;
+	const tris = pos ? (object.geometry.index?.count ?? pos.count) / 3 : 0;
+	if (!tris || tris > FACES_READ_MAX_TRIS) return { note: 'too many triangles to list faces per slot; faces {"slot": N} still picks them' };
+	const { rows, partition } = await partitionOf(object);
+	/** @type {number[][]} */
+	const faces = Array.from({ length: count }, () => []);
+	for (const f of facesOf(rows, partition, count)) faces[/** @type {number} */ (f.slot)].push(f.index);
+	return { faces };
+}
+
 /** @param {any} args */
 async function getMaterialTool(args) {
 	const uuid = args?.object ?? args?.uuid;
@@ -815,14 +1090,30 @@ async function getMaterialTool(args) {
 	const base = sg.isShaderDriven(uuid) ? sg.baseMaterialOf(uuid) : null;
 	const groups = object.geometry?.groups ?? [];
 	const list = base ? [base] : materialsOf(object);
+	// 107b-faces: on a slot list, which faces each slot draws (face numbers as edit_mesh's preview and faces {indices} use)
+	const perSlot = list.length > 1 ? await facesPerSlotOf(object, list.length) : null;
+	// 107b-faces: how big one repeat of each slot's texture is on the object, in metres
+	const metres = await slotMetresOf(object);
 	const slots = withSlotShaders(sg, object, withSlotFacts(list, (m, slot) => {
 		const row = describeMaterial(m, slot, true);
+		const size = slotTiling(m, metres?.[slot]);
+		if (size.tileMetres) {
+			row.tileMetres = size.tileMetres;
+			if (size.tileMetresNote) row.tileMetresNote = size.tileMetresNote;
+		}
 		if (list.length > 1) row.triangles = groups.filter((/** @type {any} */ g) => (g.materialIndex || 0) === slot).reduce((/** @type {number} */ n, /** @type {any} */ g) => n + g.count / 3, 0);
+		if (perSlot && 'faces' in perSlot) {
+			const mine = perSlot.faces[slot] ?? [];
+			row.faces = mine.slice(0, FACES_LISTED);
+			if (mine.length > FACES_LISTED) row.facesMore = mine.length - FACES_LISTED;
+		}
 		return row;
 	}));
 	const key = sg.graphKeyFor(uuid);
 	const doc = key ? sg.shaderGraphOf(key) : null;
-	return { uuid, name: object.name || object.type, slots, ...(doc && key ? { shader: await shaderFacts(key, doc) } : {}) };
+	// 107b-nodes (N1): positions = each Shader Editor card's [x, y], what edit_shader move / tidy write
+	const positions = args?.positions === true && doc ? Object.fromEntries(doc.nodes.filter((/** @type {any} */ n) => n.position).map((/** @type {any} */ n) => [n.id, [Math.round(n.position.x), Math.round(n.position.y)]])) : null;
+	return { uuid, name: object.name || object.type, slots, ...(perSlot && 'note' in perSlot ? { facesNote: perSlot.note } : {}), ...(doc && key ? { shader: { ...(await shaderFacts(key, doc)), ...(positions ? { positions } : {}) } } : {}) };
 }
 
 // ---- shaders --------------------------------------------------------------------------------
@@ -1040,7 +1331,24 @@ async function editShaderTool(args) {
 		}
 		next = mergeShaderGraph(doc, add, { nodes: args.removeNodes });
 	}
-	if (!next && !params?.length) return { error: 'nothing to edit: give text (the whole graph), add, removeNodes or params' };
+	// 107b-nodes (N1): the Shader Editor's hand actions — delete a wire, move a card, tidy — on the same document
+	/** @type {any} */
+	let layoutAnswer = null;
+	if (args?.disconnect !== undefined || args?.move !== undefined || args?.tidy === true) {
+		const fe = await import('./flowEditCore.js');
+		const { layeredLayout } = await import('$lib/graphLayout');
+		const cat = await import('$lib/shaderCatalog');
+		const sizeOf = (/** @type {any} */ n) => fe.cardSize(n, { inputs: (cat.shaderNodeDef(n.type)?.inputs ?? []).length + (cat.shaderNodeDef(n.type)?.params ?? []).length, outputs: (cat.shaderNodeDef(n.type)?.outputs ?? []).length });
+		const edited = fe.applyGraphEdits(next ?? { nodes: doc.nodes, edges: doc.edges }, { disconnect: args.disconnect, move: args.move, tidy: args.tidy }, layeredLayout, sizeOf);
+		if (edited.errors.length) return { error: 'the shader was not changed', errors: edited.errors };
+		next = { nodes: edited.graph.nodes, edges: edited.graph.edges };
+		layoutAnswer = {
+			...(edited.disconnected.length ? { disconnected: edited.disconnected } : {}),
+			...(edited.moved.length ? { positions: edited.positions } : {}),
+			...(edited.tidy ? { tidy: { moved: edited.moved.length, tidy: edited.tidy.ok } } : {})
+		};
+	}
+	if (!next && !params?.length) return { error: 'nothing to edit: give text (the whole graph), add, removeNodes, params, disconnect, move or tidy' };
 	const after = next ?? { nodes: doc.nodes, edges: doc.edges };
 	/** @type {string[]} */
 	const paramErrors = [];
@@ -1070,7 +1378,7 @@ async function editShaderTool(args) {
 	if (object) {
 		const row = await writeObjectGraph(key, next ? { nodes: withParams.nodes, edges: withParams.edges } : { nodes: withParams.nodes }, doc);
 		if (row.errors) return { error: 'the compiler refused it; the shader was not changed', errors: row.errors };
-		return { updated: [row] };
+		return { updated: [row], ...(layoutAnswer ?? {}) };
 	}
 	// a scene default or a post graph changes the whole scene's look: the host is asked first, as for create_shader scene,
 	// set_post, bake_light and set_look_preset (the edit is checked now and applied as it was asked)
@@ -1088,7 +1396,7 @@ async function editShaderTool(args) {
 				sg.setShaderGraphFor(sceneKey, before ?? null);
 				return { error: 'the shader was not changed', errors: compiled.errors };
 			}
-			return { updated: [{ ok: true, ...(await shaderFacts(sceneKey, written)), ...(await graphNotes(written, doc.domain)) }] };
+			return { updated: [{ ok: true, ...(await shaderFacts(sceneKey, written)), ...(await graphNotes(written, doc.domain)) }], ...(layoutAnswer ?? {}) };
 		}
 	});
 }
@@ -1475,14 +1783,15 @@ async function uvUnwrapTool(args) {
 			}
 			only = new Set(picked.tris);
 		}
-		if (await ue.unwrapObject(uuid, method, {}, only)) updated.push({ uuid, ok: true, method });
+		// 107b-faces: new texture coordinates change how big the texture is on it: every slot's tiling and metres
+		if (await ue.unwrapObject(uuid, method, {}, only)) updated.push({ uuid, ok: true, method, slots: await everySlotTiling(objectOf(uuid) ?? object) });
 		else skipped.push({ uuid, reason: 'that unwrap produced nothing' });
 	}
 	if (!updated.length) return { error: skipped.map((s) => s.reason).join('; ') || 'nothing was unwrapped', skipped };
 	return { updated, ...(skipped.length ? { skipped } : {}) };
 }
 
-/** per-face mapping: the selected faces re-projected, the rest untouched @param {string} uuid @param {any} object @param {any} args @param {any} t */
+/** per-face mapping: the selected faces re-projected, the rest untouched @param {string} uuid @param {any} object @param {any} args @param {any} t @returns {Promise<any>} */
 async function setFaceUv(uuid, object, args, t) {
 	const picked = await selectFaces(object, args.faces);
 	if (picked.error) return { error: picked.error };
@@ -1493,20 +1802,39 @@ async function setFaceUv(uuid, object, args, t) {
 	if (!editable.ok) return { error: editable.reason };
 	const before = ue.readUvSnapshot(object);
 	const tris = picked.rows;
-	const uvs = projectFaceUvs(picked.tris.map((i) => [tris[i][0], tris[i][1], tris[i][2]]), t);
+	const corners = picked.tris.map((i) => [tris[i][0], tris[i][1], tris[i][2]]);
+	/** @type {number[] | undefined} */
+	let tiled;
+	if (t.tileSize) {
+		// 107b-faces: tileSize in metres = project once untiled, measure how many metres one image spans on these faces
+		// (their world size), and tile by that over the asked size
+		const once = projectFaceUvs(corners, { rotation: t.rotation });
+		object.updateWorldMatrix(true, false);
+		const m = uvMetres(corners.map((tri, k) => ({ p: tri.map((/** @type {any} */ v) => v.clone().applyMatrix4(object.matrixWorld).toArray()), uv: once[k] })));
+		if (!m) return { error: 'those faces have no area to measure' };
+		tiled = [r4(m.perUv[0] / t.tileSize[0]), r4(m.perUv[1] / t.tileSize[1])];
+		t = { ...t, tiling: tiled };
+	}
+	const uvs = projectFaceUvs(corners, t);
 	picked.tris.forEach((triIndex, k) => (tris[triIndex].uv = uvs[k]));
 	const after = { positions: fe.trisToPositions(tris), groups: fe.trisToGroups(tris), uvs: fe.trisToUVs(tris) };
 	ue.uvCommit(uuid, before, after); // 99 K2: the one commit (the UV editor's message)
-	return { faces: picked.tris.length };
+	return { faces: picked.tris.length, ...(tiled ? { tiling: tiled } : {}) };
 }
 
 /** @param {any} args */
 async function setUvTool(args) {
 	const { uuids, error } = targetsOf(args);
 	if (error) return { error };
-	const t = parseUvTransform(args);
+	const t = /** @type {any} */ (parseUvTransform(args));
 	if (t.errors.length) return { error: t.errors.join('; ') };
-	if (args?.faces === undefined && t.tiling === undefined && t.offset === undefined && t.rotation === undefined) return { error: 'nothing to set: give tiling, offset, rotation, or faces (a per-face mapping)' };
+	// 107b-faces: tileSize = how big one repeat of the image is on the object, in metres; the tiling is worked out
+	const ts = parseTileSize(args?.tileSize);
+	if (ts.error) return { error: ts.error };
+	if (ts.tileSize && t.tiling) return { error: 'tiling and tileSize: give one (tileSize works the tiling out from the size of the faces)' };
+	if (ts.tileSize) t.tileSize = ts.tileSize;
+	if (args?.faces === undefined && t.tiling === undefined && t.offset === undefined && t.rotation === undefined && !t.tileSize)
+		return { error: 'nothing to set: give tiling, tileSize (metres), offset, rotation, or faces (a per-face mapping)' };
 	const baseSlot = args?.slot === undefined ? 0 : args.slot;
 	// 107: a slot by its index, id or name (list_materials gives all three), as set_material takes it
 	if (!(Number.isInteger(baseSlot) && baseSlot >= 0) && !(typeof baseSlot === 'string' && baseSlot.trim())) return { error: 'slot: an index from 0, or a slot id or name from list_materials' };
@@ -1534,13 +1862,30 @@ async function setUvTool(args) {
 		if (args?.faces !== undefined) {
 			const out = await setFaceUv(uuid, object, args, t);
 			if (out.error) skipped.push({ uuid, reason: out.error });
-			else updated.push({ uuid, ok: true, triangles: out.faces });
+			else updated.push({ uuid, ok: true, triangles: out.faces, ...(out.tiling ? { tiling: out.tiling } : {}), slots: await everySlotTiling(objectOf(uuid) ?? object) });
 			continue;
 		}
 		const slot = typeof baseSlot === 'number' ? baseSlot : slotIndexOf(materialsOf(object), String(baseSlot).trim());
 		if (slot < 0 || !materialsOf(object)[slot]) {
 			skipped.push({ uuid, reason: 'it has no material slot ' + JSON.stringify(baseSlot).slice(0, 40) + ' (list_materials names its slots)' });
 			continue;
+		}
+		/** @type {any} */
+		let tt = t;
+		/** @type {any} */
+		let measured = null;
+		if (t.tileSize) {
+			measured = (await slotMetresOf(object))?.[slot] ?? null;
+			if (!measured) {
+				skipped.push({ uuid, reason: 'that slot has no texture coordinates to measure (uv_unwrap gives it some), or the mesh is too big to read here' });
+				continue;
+			}
+			const tiling = [r4(measured.perUv[0] / t.tileSize[0]), r4(measured.perUv[1] / t.tileSize[1])];
+			if (tiling.some((n) => n > 1000 || n < 1e-4)) {
+				skipped.push({ uuid, reason: 'a ' + t.tileSize.join(' x ') + ' m tile would repeat ' + tiling.join(' x ') + ' times on it (0.0001-1000)' });
+				continue;
+			}
+			tt = { ...t, tiling };
 		}
 		// 107: a material shared WHOLE with duplicates (D2) would be retiled on every one of them by the replace below.
 		// Default: this object gets its own copy first (Make unique, the Inspector's own, replicated) and the answer says
@@ -1561,12 +1906,21 @@ async function setUvTool(args) {
 		/** @type {string[]} */
 		let written = [];
 		const applied = mp.replaceMaterials(uuid, (payload) => {
-			written = setPayloadTransform(payload, slot, t, only, () => THREE.MathUtils.generateUUID());
+			written = setPayloadTransform(payload, slot, tt, only, () => THREE.MathUtils.generateUUID());
 			return written.length ? payload : null;
 		});
 		if (!applied) skipped.push({ uuid, reason: 'that slot has no texture to tile (set_material maps first)' });
 		// 107: every slot's tiling, so a caller sees the others did not move
-		else updated.push({ uuid, ok: true, slot, maps: written.map((k) => SLOT_WORD[k]), slots: await everySlotTiling(objectOf(uuid)), ...(share ?? {}) });
+		else
+			updated.push({
+				uuid,
+				ok: true,
+				slot,
+				maps: written.map((k) => SLOT_WORD[k]),
+				...(measured ? { tileSize: t.tileSize, tiling: tt.tiling, ...(measured.spread > METRES_UNEVEN ? { note: 'its faces are mapped at different scales (an unwrap packs islands), so the tile size is an average; uv_unwrap box evens them out' } : {}) } : {}),
+				slots: await everySlotTiling(objectOf(uuid)),
+				...(share ?? {})
+			});
 	}
 	if (!updated.length) return { error: skipped.map((s) => s.reason).join('; ') || 'nothing was changed', skipped };
 	return { updated, ...(skipped.length ? { skipped } : {}) };
@@ -1617,7 +1971,8 @@ export async function lookTool(name, args, opts) {
 const OBJECTS_SCHEMA = { type: 'array', items: { type: 'string' }, maxItems: MAX_OBJECTS, description: 'object uuids (list_scene)' };
 const FACES_SCHEMA = {
 	type: 'object',
-	description: 'which faces: {"normal": "up"|"down"|"+x"|"-x"|"+z"|"-z"|[x,y,z], "angle": 30}, {"box": {"min": [..], "max": [..]}} (local space), {"indices": [..]} or {"all": true}; filters AND together'
+	description:
+		'which faces: {"normal": a word or [x,y,z], "angle": 30} (words: ' + DIRECTION_WORDS + '), {"slot": the faces one material slot draws (index, id or name)}, {"box": {"min": [..], "max": [..]}} (local space), {"indices": [..]} (face numbers: edit_mesh ops: [] or get_material lists them) or {"all": true}; filters AND together'
 };
 const CONFIRM_SCHEMA = {
 	confirmId: { type: 'string', description: 'the id a needsConfirm answer gave: repeat the call with it to get the host\'s answer and apply. If they answer This session or Always, later calls of that kind apply at once (allowedFor)' },
@@ -1632,7 +1987,7 @@ export const LOOK_AI_TOOLS = [
 			description:
 				'Make objects look finished: colour, roughness, metalness, emissive, opacity and texture maps, on many objects in one call. Maps take a library image hash or an https URL (https only, CORS-enabled, 16 MB, PNG/JPEG/WebP/GIF/AVIF; it becomes a library item first and is re-encoded like an upload; returned in assets). cc0 fetches a free CC0 material by id or name from Poly Haven (its texture names) or ambientCG (ids like "Wood051", "Bricks076", "Metal032", "Ground037"), or by words ("brown planks"); preset applies a named preset: one of ' +
 					STARTER_NAMES +
-					', or one the person saved (list_materials lists them all). faces gives just those faces their own new material slot, a copy of the slot they wore (look and texture tiling; the answer says which). One undo step.',
+					', or one the person saved (list_materials lists them all). faces gives just those faces their own new material slot, a copy of the slot they wore (look and texture tiling; the answer says which); faces with slot moves them into that slot, which exists (no new slot). from copies another object\'s whole material (every slot, textures and tiling) onto these. One undo step.',
 			parameters: {
 				type: 'object',
 				properties: {
@@ -1640,7 +1995,7 @@ export const LOOK_AI_TOOLS = [
 					color: { type: 'string', description: 'base colour: hex or a CSS name' },
 					roughness: { type: 'number', minimum: 0, maximum: 1 },
 					metalness: { type: 'number', minimum: 0, maximum: 1 },
-					emissive: { type: 'string', description: 'glow colour: hex or a CSS name' },
+					emissive: { type: 'string', description: 'a steady glow colour: hex or a CSS name (a glow that pulses or changes is a shader)' },
 					emissiveIntensity: { type: 'number', minimum: 0, maximum: 100 },
 					opacity: { type: 'number', minimum: 0, maximum: 1, description: 'below 1 also turns transparent on' },
 					transparent: { type: 'boolean' },
@@ -1672,7 +2027,7 @@ export const LOOK_AI_TOOLS = [
 					cc0: { type: 'string', description: 'a CC0 material by Poly Haven name, ambientCG id ("Wood051", "Bricks076", "Metal032") or words ("brown planks")' },
 					slot: {
 						type: ['integer', 'string'],
-						description: 'which material slot of a multi-material object: its index (0 = first), or its id or name from list_materials (default 0)'
+						description: 'which material slot of a multi-material object: its index (0 = first), or its id or name from list_materials (default 0); with faces, the slot those faces move into'
 					},
 					slotName: { type: 'string', description: 'rename that slot' },
 					slotOff: { type: 'boolean', description: 'true: that slot draws the plain default material (its own material is kept); false: its material again' },
@@ -1681,7 +2036,13 @@ export const LOOK_AI_TOOLS = [
 						description: 'remove that slot; its faces go to slot `to` (index, id or name; default the first other slot). Give nothing else in the call.',
 						properties: { to: { type: ['integer', 'string'] } }
 					},
-					faces: FACES_SCHEMA
+					faces: FACES_SCHEMA,
+					from: {
+						type: ['string', 'object'],
+						description:
+							'copy the whole material of this object (its uuid): slot i onto slot i, a one-slot look onto every slot; {"object": uuid, "slot": s} copies one of its slots; with slot, only that slot here changes. Nothing else in the call.',
+						properties: { object: { type: 'string' }, slot: { type: ['integer', 'string'] } }
+					}
 				},
 				required: ['objects']
 			}
@@ -1710,8 +2071,8 @@ export const LOOK_AI_TOOLS = [
 		type: 'function',
 		function: {
 			name: 'get_material',
-			description: 'One object\'s material in full: every slot, each map\'s tiling / offset / rotation / size / hash, and its shader graph as text with the uniforms a flow can drive.',
-			parameters: { type: 'object', properties: { object: { type: 'string', description: 'object uuid' } }, required: ['object'] }
+			description: 'One object\'s material in full: every slot (on a slot list with the face numbers it draws), each map\'s tiling / offset / rotation / size / hash, and its shader graph as text with the uniforms a flow can drive.',
+			parameters: { type: 'object', properties: { object: { type: 'string', description: 'object uuid' }, positions: { type: 'boolean', description: 'also each shader card\'s [x, y]' } }, required: ['object'] }
 		}
 	},
 	{
@@ -1742,7 +2103,7 @@ export const LOOK_AI_TOOLS = [
 		function: {
 			name: 'edit_shader',
 			description:
-				'Change a shader graph: params [{node, param, value}] for values (param "label" names the node for the person in the Shader Editor), add (text: new or replaced nodes, new edges), removeNodes, or text for the whole graph. Errors come back per node (an invalid GLSL expression, the GPU compiler) and nothing changes. Editing the scene default ("scene") or a post graph ("post:…") changes the whole scene\'s look: the host may be asked first (needsConfirm; repeat the call with confirmId). warnings name nodes not wired to the output (they do nothing). Example, a pulsing glow on a graph with out = surface: {"shader": "<uuid>", "add": "t = time\\ns = sin\\ng = color {value: \\"#33ccff\\"}\\nm = multiply\\nt -> s.a\\ng -> m.a\\ns -> m.b\\nm -> out.emissive", "params": [{"node": "g", "param": "label", "value": "Glow colour"}]}.',
+				'Change a shader graph: params [{node, param, value}] for values (param "label" names the node for the person in the Shader Editor), add (text: new or replaced nodes, new edges), removeNodes, or text for the whole graph; disconnect deletes wires, move / tidy place the cards (get_material {positions: true} reads them). Errors come back per node (an invalid GLSL expression, the GPU compiler) and nothing changes. Editing the scene default ("scene") or a post graph ("post:…") changes the whole scene\'s look: the host may be asked first (needsConfirm; repeat the call with confirmId). warnings name nodes not wired to the output (they do nothing). Example, a pulsing glow on a graph with out = surface: {"shader": "<uuid>", "add": "t = time\\ns = sin\\ng = color {value: \\"#33ccff\\"}\\nm = multiply\\nt -> s.a\\ng -> m.a\\ns -> m.b\\nm -> out.emissive", "params": [{"node": "g", "param": "label", "value": "Glow colour"}]}.',
 			parameters: {
 				type: 'object',
 				properties: {
@@ -1752,6 +2113,10 @@ export const LOOK_AI_TOOLS = [
 					add: { type: 'string', description: 'text: nodes to add or replace and edges to add' },
 					removeNodes: { type: 'array', items: { type: 'string' } },
 					text: { type: 'string', description: 'the whole graph as text' },
+					// 107b-nodes (N1): the Shader Editor's hand actions
+					disconnect: { type: 'array', items: { type: 'string' }, description: 'wires to delete, as the text prints them: "noise -> out.roughness"' },
+					move: { type: 'array', items: { type: 'object', properties: { id: { type: 'string' }, x: { type: 'number' }, y: { type: 'number' }, dx: { type: 'number' }, dy: { type: 'number' }, near: { type: 'string' } }, required: ['id'] }, description: 'cards to move: {id, x, y}, {id, dx, dy} or {id, near}' },
+					tidy: { type: 'boolean', description: 'lay the graph out in the order its wires flow' },
 					...CONFIRM_SCHEMA
 				},
 				required: ['shader']
@@ -1916,12 +2281,13 @@ export const LOOK_AI_TOOLS = [
 		function: {
 			name: 'set_uv',
 			description:
-				'Tile, shift or rotate a material slot\'s textures (tiling: 4 repeats a floor texture four times). Only that slot moves, even when slots share an image; the answer lists every slot\'s tiling. maps limits it to some texture maps. With faces it maps only those faces instead: they are projected flat so the image fills them once (a label on one side of a box), with tiling / offset / rotation on top; pair it with set_material faces for an image only on that face. One undo step.',
+				'Tile, shift or rotate a material slot\'s textures (tiling: 4 repeats a floor texture four times; tileSize: 0.3 makes one repeat 30 cm on the object, worked out from its faces). Only that slot moves, even when slots share an image; the answer lists every slot\'s tiling and tileMetres (one repeat\'s size in metres). maps limits it to some texture maps. With faces it maps only those faces instead: they are projected flat so the image fills them once (a label on one side of a box), with tiling / offset / rotation on top; pair it with set_material faces for an image only on that face. One undo step.',
 			parameters: {
 				type: 'object',
 				properties: {
 					objects: OBJECTS_SCHEMA,
 					tiling: { type: ['array', 'number'], items: { type: 'number' }, description: '[u, v] or one number' },
+					tileSize: { type: ['array', 'number'], items: { type: 'number' }, description: 'metres per repeat of the image ([u, v] or one number) instead of tiling: "bricks 30 cm tall"' },
 					offset: { type: 'array', items: { type: 'number' }, description: '[u, v]' },
 					rotation: { type: 'number', description: 'radians, about the image\'s corner, as the Inspector\'s Rotation row turns it (it shows degrees; the answer gives both)' },
 					slot: { type: ['integer', 'string'], description: 'material slot: its index (default 0), or its id or name from list_materials' },

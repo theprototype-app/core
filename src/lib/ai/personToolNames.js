@@ -3,7 +3,9 @@
 
 // 107-ui-state: ui_state + scene_stats (the connector's run {ui, stats})
 // 107b-timeline: show_timeline (the connector's timeline {action: "open"})
-export const PERSON_TOOL_NAMES = /** @type {const} */ (['files', 'show', 'scene', 'ui_state', 'scene_stats', 'show_timeline']);
+// 107b-nodes: flow_debug (the connector's run {action: "debug"}), select_hud (hud {action: "select"})
+// 107b-play: play_mode + press_game (the connector's run {play, press})
+export const PERSON_TOOL_NAMES = /** @type {const} */ (['files', 'show', 'scene', 'ui_state', 'scene_stats', 'show_timeline', 'flow_debug', 'select_hud', 'play_mode', 'press_game']);
 
 /** tools that only read on these arguments (a read-scoped connector and a viewer may call them) @param {string} name @param {any} args */
 export function personToolReads(name, args) {
@@ -11,9 +13,12 @@ export function personToolReads(name, args) {
 	if (name === 'files') return action === 'list' || action === 'read';
 	if (name === 'scene') return action === 'list';
 	// 107-panels: the panel registry with each panel's state
-	if (name === 'show') return action === 'panels';
+	// 107b L1: the saved layouts' names (panels already lists them)
+	if (name === 'show') return action === 'panels' || (action === 'layout' && String(args?.state ?? '') === 'list');
 	if (name === 'ui_state') return true; // 107-ui-state
 	if (name === 'scene_stats') return action !== 'target'; // 107-ui-state: target changes the person's Statistics view
 	if (name === 'rig') return action === 'list'; // 107b K1: reading the constraints changes nothing
+	if (name === 'flow_debug') return String(args?.do ?? 'status') === 'status'; // 107b-nodes: status only reads
+	if (name === 'play_mode') return String(args?.do ?? 'status') === 'status'; // 107b P1: status only reads
 	return false;
 }

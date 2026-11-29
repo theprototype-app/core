@@ -77,6 +77,28 @@ h.run(async () => {
 	const fA = await pace(A.page);
 	const fB = await pace(B.page);
 	console.log('  frame ms: A', fA?.frameMs, 'B', fB?.frameMs);
+	// 107b-int-2 (card 141.7960): a handoff needs B's frame time <= HANDOFF_MARGIN (0.6) x A's, i.e. A/B >= 1.67. On a
+	// loaded slot the 8x throttle reached only A/B 1.42-1.65 (no handoff BY DESIGN). Premise the ratio, raising the
+	// throttle (16x, 24x) while it falls short, so a red below is a handoff fault and not a machine that cannot slow A.
+	const NEED = 1 / 0.6;
+	let rate = 8;
+	let seen = { ratio: 0, handed: false };
+	for (;;) {
+		const until = Date.now() + 6000;
+		while (Date.now() < until) {
+			const [a, b] = [await pace(A.page), await pace(B.page)];
+			if (a && b && !a.running && b.running) seen = { ratio: seen.ratio, handed: true };
+			const r = a?.frameMs > 0 && b?.frameMs > 0 ? a.frameMs / b.frameMs : 0;
+			if (r > seen.ratio) seen = { ratio: r, handed: seen.handed };
+			if (seen.handed || seen.ratio >= NEED) break;
+			await A.page.waitForTimeout(400);
+		}
+		if (seen.handed || seen.ratio >= NEED || rate >= 24) break;
+		rate += 8;
+		await cdp.send('Emulation.setCPUThrottlingRate', { rate });
+	}
+	console.log(`  throttle ${rate}x: best A/B frame ratio ${seen.ratio.toFixed(2)} (need ${NEED.toFixed(2)})${seen.handed ? ', handed off already' : ''}`);
+	h.check(seen.handed || seen.ratio >= NEED, `premise: the throttle slows A enough for a handoff (A/B ${seen.ratio.toFixed(2)} >= ${NEED.toFixed(2)} at ${rate}x)`);
 
 	await h.eventually(
 		async () => ({ a: await pace(A.page), b: await pace(B.page) }),
@@ -103,6 +125,7 @@ h.run(async () => {
 	h.check(undoBefore === undoAfter, `1.7 the handoff and the reset left no undo entry on A (${undoBefore} -> ${undoAfter})`);
 
 	console.log('\n=== 2. alone and slow: the adaptive caps keep the pace ===');
+	if (rate !== 8) await cdp.send('Emulation.setCPUThrottlingRate', { rate: 8 }); // section 2's premise stays 8x
 	await phys(A.page, 'return p.setSimHandoffEnabled(false)');
 	await phys(A.page, 'return p.toggleSimulation()');
 	await h.eventually(() => pace(A.page), (p) => !!p && p.running, 'premise: A steps the world again', 20000);

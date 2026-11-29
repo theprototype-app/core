@@ -37,6 +37,8 @@ import { applyShadowFlags } from './shadowFlags.js';
 import { catmullClark, subdivisionSize } from './worldToolsCore.js';
 import {
 	parseSelect,
+	bindSlot,
+	DIRECTION_WORDS,
 	vertexKey,
 	facesOf,
 	verticesOf,
@@ -48,6 +50,7 @@ import {
 	MESH_MAX_FACES,
 	MESH_MAX_MATERIALS
 } from './meshSelectCore.js';
+import { slotIndexOf } from '$lib/materialSlotsCore.js';
 
 /** the tool names this module answers */
 export const GEOMETRY_TOOL_NAMES = ['set_geometry', 'create_lathe', 'create_tube', 'extrude_shape', 'edit_mesh', 'create_mesh', 'create_shapes', 'update_mesh', 'duplicate'];
@@ -582,11 +585,12 @@ const VERTEX_OPS = ['weld', 'smooth', 'dissolve', 'bevel', 'delete', 'connect', 
  * The selection as the op needs it, read off the object's CURRENT geometry (indices are always
  * against the mesh as it is when that op runs).
  * @param {any} fe faceEdit @param {any} object @param {'faces'|'vertices'} mode @param {any} sel parsed
+ * @param {number} [slots] (107b-faces) the object's material slot count: each face's slot, for a slot filter
  */
-function resolveSelection(fe, object, mode, sel) {
+function resolveSelection(fe, object, mode, sel, slots) {
 	const { tris, partition } = fe.facePartitionOf(object.geometry);
 	if (mode === 'faces') {
-		const { picked, outOfRange } = applySelect(facesOf(tris, partition), sel, (f) => f.centroid);
+		const { picked, outOfRange } = applySelect(facesOf(tris, partition, slots), sel, (f) => f.centroid);
 		return { tris, picked, outOfRange, count: partition.length };
 	}
 	const { picked, outOfRange } = applySelect(verticesOf(tris), sel, (v) => v.position);
@@ -685,6 +689,12 @@ async function editMeshTool(args) {
 	await fe.loadKernelOps(); // 99 K4: the face operators run on the lazy kernel chunk
 	const topSel = args.select === undefined ? null : parseSelect(args.select);
 	if (topSel && 'error' in topSel) return { error: topSel.error };
+	// 107b-faces: select {slot} = the faces a material slot draws (an id or a name is this object's own)
+	const { materialsOf } = await import('$lib/materialsHandler');
+	const slots = materialsOf(object).length;
+	const bind = (/** @type {any} */ sel) => bindSlot(sel, slots, (ref) => slotIndexOf(materialsOf(object), ref));
+	const topSlotError = bind(topSel);
+	if (topSlotError) return { error: topSlotError };
 	const modeOf = (/** @type {any} */ s, /** @type {any} */ op) => {
 		const m = s?.mode ?? args.select?.mode;
 		if (m === 'faces' || m === 'vertices') return m;
@@ -694,20 +704,29 @@ async function editMeshTool(args) {
 	// no ops = a preview: what the selection picks (or the whole mesh), so the next call can aim
 	if (!ops.length) {
 		const { tris, partition } = fe.facePartitionOf(object.geometry);
-		const faces = facesOf(tris, partition);
+		const faces = facesOf(tris, partition, slots);
 		const vertices = verticesOf(tris);
-		if (!topSel) return { object: uuid, ...previewOf(faces, vertices), note: 'nothing changed — pass ops to edit' };
+		if (!topSel) return { object: uuid, ...previewOf(faces, vertices, slots > 1), note: 'nothing changed — pass ops to edit' };
 		const pf = applySelect(faces, topSel, (f) => f.centroid).picked;
-		const pv = applySelect(vertices, topSel, (v) => v.position).picked;
-		return { object: uuid, selected: previewOf(pf, pv), faceCount: faces.length, vertexCount: vertices.length, note: 'nothing changed — pass ops to edit' };
+		// a slot is a face's: the vertices it picks are those of the picked faces
+		const corners = new Set(pf.flatMap((f) => f.tris.flatMap((/** @type {number} */ t) => tris[t].map((/** @type {any} */ v) => vertexKey(v)))));
+		const pv = topSel.slotIndex !== null ? vertices.filter((v) => corners.has(v.key)) : applySelect(vertices, topSel, (v) => v.position).picked;
+		return { object: uuid, selected: previewOf(pf, pv, slots > 1), faceCount: faces.length, vertexCount: vertices.length, note: 'nothing changed — pass ops to edit' };
 	}
 	// 107: every op is checked BEFORE any runs (shape, select, the op's mode), so a typo changes nothing
+	/** @type {any[]} each op's parsed select (107b-faces: bound to this object's slots once) */
+	const sels = [];
 	for (let i = 0; i < ops.length; i++) {
 		const op = ops[i];
 		if (!op || typeof op.op !== 'string') return { error: 'ops[' + i + ']: {op: "extrude", distance: 0.5} …' };
 		const sel = op.select !== undefined ? parseSelect(op.select) : topSel;
 		if (sel && 'error' in sel) return { error: 'ops[' + i + '].' + sel.error };
+		const slotError = op.select !== undefined ? bind(sel) : null;
+		if (slotError) return { error: 'ops[' + i + '].' + slotError };
+		sels.push(sel);
 		const mode = modeOf(op.select ?? null, op);
+		if (mode === 'vertices' && sel && /** @type {any} */ (sel).slotIndex !== null && /** @type {any} */ (sel).slotIndex !== undefined)
+			return { error: 'ops[' + i + ']: select.slot picks faces; a vertex op takes indices, normal or box' };
 		const allowed = mode === 'faces' ? FACE_OPS : VERTEX_OPS;
 		if (!allowed.includes(op.op)) return { error: 'ops[' + i + ']: "' + op.op + '" is not a ' + mode + ' op — ' + mode + ': ' + allowed.join(', ') };
 		// the first op has nothing to go on with; a later one may continue on the previous op's selection
@@ -723,7 +742,7 @@ async function editMeshTool(args) {
 	const fail = (error) => failed(uuid, done, error, done.length ? rollbackTo(mark) : true);
 	for (let i = 0; i < ops.length; i++) {
 		const op = ops[i];
-		const sel = op.select !== undefined ? parseSelect(op.select) : topSel;
+		const sel = sels[i];
 		const mode = modeOf(op.select ?? null, op);
 		// an op with no select of its own goes on with what the last face op left selected (the extruded cap, the
 		// inset's inner face), like Edit Mesh — with or without a top-level select; otherwise the select is read again
@@ -731,7 +750,7 @@ async function editMeshTool(args) {
 		if (!carried && !sel)
 			return fail('ops[' + i + ']: no selection to go on with — the previous op (' + ops[i - 1].op + ') leaves none selected; give this op a select');
 		const live = objectOf(uuid) ?? object;
-		const { tris, picked, outOfRange } = carried ? carriedSelection(fe, live, /** @type {number[]} */ (carry)) : resolveSelection(fe, live, mode, sel);
+		const { tris, picked, outOfRange } = carried ? carriedSelection(fe, live, /** @type {number[]} */ (carry)) : resolveSelection(fe, live, mode, sel, slots);
 		if (outOfRange.length) return fail('ops[' + i + ']: ' + mode + ' ' + outOfRange.slice(0, 5).join(', ') + ' do not exist (preview with ops: [])');
 		if (!picked.length) return fail('ops[' + i + ']: the selection picks no ' + mode);
 		const res = runOp(fe, uuid, live, mode, op, picked, tris);
@@ -1116,13 +1135,14 @@ const PLACE = {
 const SELECT = {
 	type: 'object',
 	description:
-		'which part of the mesh, in its OWN (local) space; filters AND together. mode "faces" (default) or "vertices". indices = face / vertex numbers from a preview (edit_mesh with ops: []); normal = a direction ([x,y,z] or up/down/+x/-x/+z/-z) within angle degrees (default 30); box = {min, max}; all: true',
+		'which part of the mesh, in its OWN (local) space; filters AND together. mode "faces" (default) or "vertices". indices = face / vertex numbers from a preview (edit_mesh with ops: []; on a slot list each face says its slot); normal = a direction ([x,y,z] or a word: ' + DIRECTION_WORDS + ') within angle degrees (default 30); box = {min, max}; slot = the faces one material slot draws (index, id or name); all: true',
 	properties: {
 		mode: { type: 'string', enum: ['faces', 'vertices'] },
 		indices: { type: 'array', items: { type: 'integer' } },
-		normal: { description: '[x, y, z] or up | down | +x | -x | +z | -z' },
+		normal: { description: '[x, y, z] or top | bottom | front | back | right | left (local +y -y +z -z +x -x)' },
 		angle: { type: 'number', description: 'degrees, default 30' },
 		box: { type: 'object', properties: { min: V3, max: V3 } },
+		slot: { type: ['integer', 'string'], description: 'faces of this material slot (index, id or name)' },
 		all: { type: 'boolean' }
 	}
 };

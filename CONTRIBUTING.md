@@ -55,6 +55,12 @@ battery and merges patch / development-only / Actions updates by itself. Please 
 dependencies in a feature PR; if one needs a newer version, say so in the PR and it goes through
 `deps`. The whole loop is in [RELEASING.md](RELEASING.md#dependency-updates-the-deps-branch).
 
+## Licence of contributions
+
+By opening a pull request you confirm that you have the right to submit the work, and you license it under this repository's licence.
+
+AI-assisted work is welcome. You are responsible for it as if you wrote it. Do not submit output you know copies code under another licence.
+
 ## Questions
 
 GitHub Discussions for ideas/help, issues for bugs (template asks for repro

@@ -2956,6 +2956,69 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   Worker's read scope is per TOOL, so a look-only connection cannot list constraints, like `files` / `scene`).
   `agentLogCore` line 'rigged X, Y +1 (look at, limit)'. Connector: standalone (`CONNECTOR_STANDALONE`,
   `TOOL_ANNOTATIONS`). Suites: vitest `rigTools`, e2e `agent-rig`.
+- **107b N1 (107b-nodes) — THE NODE EDITORS' HAND ACTIONS BY TOOL.** No new message, no new history kind: every write is
+  what the editor's own commit* functions write (nodecreate / nodedelete / edgedelete / nodedata / nodemove + the matching
+  `flownodes` entry; a shader graph through `setShaderGraphFor`; a HUD through hudDocs' write path in one gesture), and the
+  call's batch makes a call ONE undo step a 1.87 peer applies. FLOW (`update_flow_nodes`): `disconnect` takes the wire in
+  the graph text's own words (`"a.out -> b.in"`; no handle = every wire a to b; `out` / `in` match an edge with NO handle,
+  the default socket) or an edge id; `move` {id, x, y | dx, dy | near}; `tidy` = graphLayout.layeredLayout HEADLESS on the
+  top level (a wire into a group's member is a wire into the group's card; sizes are what xyflow measured into the graph
+  when it did, else `cardSize`'s estimate, so a tidy with the editor closed is close, not pixel-equal, to the editor's);
+  `group {ids, label}` = nodeGroups.makeGroup + the parent's `children` rewrite (members of ONE level only), `ungroup`
+  leaves the members where they are; data `muted` / `collapsed` on ANY node (they were dropped unless already set). The
+  structural ops refuse while another person holds the flow (`flowHolderOf`, the editor's rule); updates / remove keep
+  their old behaviour. A note is `create_flow_nodes` type `note` {text, title, color, frame: [ids]}. `list_scene {flow,
+  positions}` adds {id: [x, y]} for the page's cards. SHADER: `edit_shader` disconnect / move / tidy through the pure
+  `flowEditCore.applyGraphEdits` on the document (then the usual compile check and write); `get_material {positions}`.
+  DEBUGGER: person tool `flow_debug` (connector `run {action: "debug"}`) over flowDebug's seams; LOCAL by design (this
+  tab's breakpoints and watches, never node data, never sent), step / resume / pause only while the person's own Play
+  runs, never starts Play, asks nothing (QUESTIONS-107b-nodes Q1); `do: status` is a read (`personToolReads`). HUD:
+  `list_hud` gives each element's set style keys; `edit_hud` `duplicate` (dx / dy on SCREEN, default just under itself; a
+  panel brings its rows) and `arrange` (the editor's ops in absolute 1280-wide stage rects back through each element's
+  OWN anchor, hudToolsCore `planArrange`); person tool `select_hud` (connector `hud {action: "select"}`) opens / raises the
+  HUD Editor under show's PANEL kind (`gateShowKind`) and sets `hudEditorFocus {elements}`, which the editor's effect
+  picks. Pure halves: `ai/flowEditCore.js`, hudToolsCore's `styleOf` / `hudFrame` / `planDuplicate` / `planArrange`.
+  Suites: vitest `flowEditCore`, `hudNodes107b`; e2e `connector-nodes-107b` (two tabs, drawing paused).
+- **107b P1 (107b-play) — PLAY AND TEST INPUT BY TOOL.** Connector `run {play, press}` over two PERSON tools (the
+  person's own tab only, never a headless agent page): `play_mode {do: start|stop|status, here}` and `press_game {hud,
+  value} | {click}` (`ai/playTool.js`, re-exported from `showTool.js` so it rides that lazy chunk: 1.87.0 sat at 899 of
+  `MAX_BUILD_FILES` 900; the pure half is `ai/playToolCore.js`). TWO NEW FIRST-USE KINDS, `play` ("start and stop Play for
+  you") and `press` ("press game buttons for you"): each its own question, its own Settings > Privacy row with Revoke,
+  never in `show`'s combined question, never covered by an older "Allow everything" (`{app: kind[]}` bytes, the undo
+  rule). PLAY IS THIS TAB'S ONLY: `requestPlay({flat: true})` / `playHere({flat: true})` (a tool start is never VR / AR;
+  without a user gesture the pointer lock is refused and Play still runs, the person clicks to look); peers only hear the
+  ordinary `playmode` presence. Never start or steer Play on another peer. Refused: in a headset (`inVR` / headset UA),
+  while the person types or drags (`busyReason`), while recording / Film / a sequence plays; paced 6 / min (play) and 30 /
+  min (press). STOP PUTS THE VIEW BACK: the tool snapshots the editor camera + orbit target + selection at start and
+  restores them after `exitPlay` if anything moved (`viewBack: true`); stopping a hand-started Play is allowed under the
+  play grant. A PRESS IS A REAL PLAYER EVENT: it needs the tab in Play (the HUD is inert in the editor), and goes through
+  the game's own paths: `fireHudButton` / `fireObjectClick` (replicated triggers, so it counts for everyone) and
+  `setHudValue(id, v, {shared})` for a slider (clamped + snapped), toggle (flips, then pulses), dropdown (option text) and
+  tabs (index). Refused: a text field, a disabled element, an element not on the screen the player sees
+  (`activeHudKeys(cam)` + `visibleScreen`), an object name that is not unique. The answer carries `fired` (the nodes whose
+  trigger stamp moved within 300 ms: `flowTriggers` before vs after, `firedBetween`) and `game {before, after}`; grab /
+  walk is a later card (a test player that is not the person). Suites: vitest `play107b`; e2e `connector-play-107b` (two
+  tabs, drawing paused: THE PROOF ROWS — a tool press fires the same nodes as a hand press, and Stop leaves the editor
+  view exactly where it was).
+- **107b L1 (107b-layout) — LAYOUTS AND DOCKING BY TOOL** (`ai/showLayout.js` LAZY + `inspectorSections.js` LEAF). On
+  top of 1.85.0's one-panel moves, `show` gained: `arrange {moves}` (to / close / split / unsplit / group / ungroup /
+  size, at most 12, PLANNED FIRST so a bad name changes nothing, then run in order through panels.js and the app's own
+  seams; a run-time refusal puts the steps before it back) · layout `list` (a read: personToolReads) / `delete` /
+  `fullscreen` · panel `maximize` of a FLOATING window (a window with size presets takes Size > Full; a dock-family
+  editor has none, so it goes into the dock and takes the dock's Maximize) · `popout` · Inspector / Configure Scene
+  `section` + `filter`. THE BEFORE-RECORD: every layout change keeps `uiLayouts.captureLayout` (never stored) and Back
+  re-applies it with `applyLayoutRecord`, so Back restores the exact layout (dock tabs, splits, sides, widths, groups),
+  plus focus mode and the minimized dock which the record does not carry. PROOF ROW: a layout apply while Code holds
+  unsaved tabs asks the person first (`askPerson('show-layout')`, Apply / Cancel; the text survives either way: the
+  buffers live in `codeTabs`, closing the window only unmounts). REFUSED (`layoutNotNow`): a headset, the person
+  dragging a window (`windowDragActive` / `bodyDragActive`), Windows > Lock layout; on a phone arrange does open and
+  close only. POP-OUT AND FULL SCREEN NEED THE PERSON'S CLICK (`window.open` / `requestFullscreen` refuse a call that is
+  not a gesture): show puts a line with THEIR button up and answers `asked: true`. A window that is not `tabbable`
+  (Free assets, Preview) cannot join a group, and says so. Sections: `Section.svelte` registers every non-card
+  collapsible section; `scopeOf` keeps only those drawn inside `[data-inspector-pane]` (never Settings), and its
+  collapse goes through the header's own `toggle`, so the stored `inspector:sec:<label>` key is the person's.
+  Suites: unit `layout107b`, e2e `connector-layout-107b` (one page); `connector-show-panels` section 8 now answers
+  the apply question.
 - **107b-int-1 (1.87.0) — THE WAVE'S UNION RULES.** (1) `tests/e2e/helpers.cjs` `launch()` appends
   `E2E_CHROMIUM_EXTRA_ARGS` (space-separated): a HOST's own Chromium switches, set in that machine's lane env (the Mac's
   `--disable-features=WebRtcHideLocalIpsWithMdns`: two headless pages there meet only over host candidates); never in app
@@ -2975,6 +3038,30 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   (agentLog.js puts the core on both boots; the summarizer is the recorder's, ~3.7 KB gz). (7) EXPORT FILES: a new
   lazy module joins its parent's chunk (a static import inside it, or a re-export from the ONE lazy entry the caller
   already imports) unless it is big enough to earn a file; 1.87.0 sits at 899 of 900.
+- **107b-int-2 (1.88.0) — WAVE 2'S UNION RULES.** (1) A PERSON TOOL'S ANSWER SAYS WHO STARTED THE STATE: `play_mode`
+  status / stop answer `startedBy` (the app's name, or `'person'` for a Play pressed by hand), and an agent stops a
+  person's Play only when asked (claude:9 Q7; the description and its listing brief say so). (2) A FAN-OUT WRITE COUNTS
+  WHAT IT TOUCHED: `set_material {from}` answers `objectsChanged` (this object + the duplicates sharing its material +
+  linked slot holders) and says "N objects changed in all." (faces Q1/Q2 ruling). (3) EXPORT FILES STAY AT 900 WITHOUT A
+  RAISE: two lazy leaves used together go in ONE codeSplitting group below every boot group (`node-editor-tools` =
+  graphLayout + convertToCode, priority 50, `includeDependenciesRecursively` on as kit requires) when neither has a lazy
+  parent to ride; a group never names a boot module. (4) EVAL HARNESS: one `inner` field (the fine tool's own argument
+  names, a family call one level in) serves every `with` (a list = all of them), plus `do` (play_mode) and `state` (show);
+  `isRead` folds `personToolReads` and play status. (5) A lane suite is listed in `tests/e2e/battery.json` in its own PR
+  (batteryDesk unit; 107b-layout's was added here). (6) TEST TRUST (claude:9 ruling, 29 Nov): a suite is GREEN only with
+  rc 0 AND no `FAIL` line (`battery-desk attemptOk`, every verdict; `counts` counts `FAIL\b` lines only) — a suite that
+  ends in a bare `browser.close()` exits 0 after a failed check, so a lane suite ends in `h.finish(browser)`; proof
+  summaries grep `fail~[1-9]` as well as `rc`. (7) THE EVAL MOCK has ONE `case` per tool: two lanes each adding
+  `case 'list_hud'` let the first shadow the second (every play row saw a scene with no HUD). Agent contract 1.17.0;
+  listing 37 tools 122,156 B / 49,533 tok; eval 94/98 (v1.87.0 81/98).
+- **ROADMAP 109 (109-licence) — LICENCE AND TRADEMARK HYGIENE.** `LICENSE` stays the EXACT MIT text (only the copyright
+  line, `2024-2026 AlexZ005 and contributors`): GitHub's licensee read a preface or a trailing note in it as NOASSERTION
+  (measured), so the files NOT under MIT (logo, favicon, app icons, `static/library/default/ThePrototypeLogo/*`) are
+  listed in `TRADEMARKS.md`. Every export zip carries `LICENSES.txt` beside `CREDITS.txt` (`exportCore.licencesText`):
+  the engine's LICENSE (a static `?raw` import in exportBuilder, rule 7 above: a lazy import was a file of its own), then
+  `third-party-notices.txt`, the text twin of the notices page (`renderText` in scripts/third-party-notices.cjs, emitted
+  by the build, left out of the export manifest because its text rides LICENSES.txt); README.txt carries
+  `README_OWNERSHIP_LINE`. Suite `export-licences` (built app; `LICENCE_BASELINE=1` = the before-proof assertions).
 - **ROADMAP 72 (72-materials) — MATERIAL MAP SLOTS (LK1) AND LOOK ANIMATION IN GLB (LK4).** LK1: `lib/materialMaps.js` (the
   `materialmaps` history kind, write paths, receivers; `setObjectsMapSet` = the one seam a generator such as PBRnxt fills)
   + `lib/materialMapTextures.js` (apply, per-material transform, thumbs) + `materialParamRules.js` (`MAP_SLOTS`, inline

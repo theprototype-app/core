@@ -134,7 +134,13 @@ export const TOOL_ANNOTATIONS = /** @type {Record<string, {title: string, read?:
 	play_clip: { title: 'Play or stop a clip', destructive: true },
 	key_object: { title: 'Animate an object with keys', destructive: true },
 	edit_clip: { title: 'Put on, trim, join or re-key clip files', destructive: true },
-	show_timeline: { title: "Show a sequence or clip on the person's screen", destructive: false }
+	show_timeline: { title: "Show a sequence or clip on the person's screen", destructive: false },
+	// 107b-nodes (N1): the connector's run {debug} and hud {select}, both on the person's own screen
+	flow_debug: { title: "Use the person's node Debugger", destructive: false },
+	select_hud: { title: "Select HUD elements in the person's HUD Editor", destructive: false },
+	// 107b-play (roadmap 107 P1): the connector's run {play, press}
+	play_mode: { title: "Start or stop Play on the person's screen", destructive: false },
+	press_game: { title: 'Press a game button as a player', destructive: true }
 });
 
 /** a title from a tool name: `create_objects` → `Create objects` @param {string} name */
@@ -340,9 +346,10 @@ export const CONNECTOR_FAMILIES = Object.freeze({
 	run: {
 		title: 'See and check what the game does',
 		summary:
-			"What the game does when it runs (inspect, validate, logs), a path-traced photo of the person's view, and what the person's own screen shows: ui = their selection, panels, camera, device and Quality (read-only), stats = the Statistics and Profiler numbers.",
+			"What the game does when it runs (inspect, validate, logs), a path-traced photo of the person's view, and what the person's own screen shows: ui = their selection, panels, camera, device and Quality (read-only), stats = the Statistics and Profiler numbers, debug = their node Debugger (breakpoints, step, watches); play = start / stop Play on their screen, press = press a HUD control or click an object as a player, with the nodes that fired.",
 		// 107-ui-state: ui / stats are new ACTIONS on run, no new connector tool name
-		actions: { inspect: 'inspect_runtime', validate: 'validate_scene', logs: 'logs', photo: 'take_photo', ui: 'ui_state', stats: 'scene_stats' }
+		// 107b-nodes: debug = the person's node Debugger (breakpoints, step, watches); 107b-play: play / press
+		actions: { inspect: 'inspect_runtime', validate: 'validate_scene', logs: 'logs', photo: 'take_photo', ui: 'ui_state', stats: 'scene_stats', debug: 'flow_debug', play: 'play_mode', press: 'press_game' }
 	},
 	assets: {
 		title: 'Images and assets',
@@ -361,8 +368,9 @@ export const CONNECTOR_FAMILIES = Object.freeze({
 	hud: {
 		title: 'Game HUD',
 		summary:
-			'The game\'s 2D screen overlay: screens of elements (timer, score text, bars, buttons, images) and panels (a menu, a scoreboard). Bind live values with hudtext / hudbar / hudtimer flow nodes whose element is an id.',
-		actions: { create: 'create_hud', list: 'list_hud', update: 'edit_hud', panel: 'hud_panel' }
+			'The game\'s 2D screen overlay: screens of elements (timer, score text, bars, buttons, images) and panels (a menu, a scoreboard). Bind live values with hudtext / hudbar / hudtimer flow nodes whose element is an id. select = the person\'s HUD Editor on a screen.',
+		// 107b-nodes: select = the person's HUD Editor on a screen with elements picked
+		actions: { create: 'create_hud', list: 'list_hud', update: 'edit_hud', panel: 'hud_panel', select: 'select_hud' }
 	},
 	// 85-scene (85b): 85 H3 + H6; levels / portal / loading / checkpoint join with 91 / 93
 	game_setup: {

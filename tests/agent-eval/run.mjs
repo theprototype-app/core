@@ -78,10 +78,14 @@ function run(r) {
 /** @param {any} want @param {any} c @param {any[]} before */
 // 107b-props (I1): `set` = a regex one of the call's set paths must match; `describe` = a list_scene {describe} call
 // 107b H1: `with` = an argument the call must carry (undo_last {press} is not plain undo_last)
+// 107b L1: `state` = show's state value (maximize / popout / delete are one action, layout or panel)
 const matches = (want, c, before) =>
 	c.tool === want.tool &&
 	(!want.action || c.action === want.action || (c.batch ?? []).includes(want.action)) &&
-	(!want.with || (c.keys ?? []).includes(want.with)) &&
+	// 107b-faces: `with` may be a list, and a family call's own fields (set_look {material: {from}}) count too
+	(!want.with || [].concat(want.with).every((/** @type {string} */ k) => (c.keys ?? []).includes(k) || (c.inner ?? []).includes(k))) &&
+	(!want.do || c.do === want.do) && // 107b-play
+	(!want.state || c.state === want.state) && // 107b-layout
 	!c.error &&
 	(!want.after || before.some((b) => b.tool === want.after)) &&
 	(!want.set || (c.sets ?? []).some((/** @type {string} */ p) => new RegExp(want.set).test(p))) &&
@@ -89,7 +93,8 @@ const matches = (want, c, before) =>
 /** @param {any} c */
 // 104: the person's tools read on some actions only (files list/read, scene list), the tab's own rule
 // 107b H1: undo_last {history} / {preview} only read
-const isRead = (c) => READS.has(c.tool) || READS.has(c.fine) || personToolReads(c.tool, { action: c.action }) || (c.tool === 'undo_last' && (c.keys ?? []).some((k) => k === 'history' || k === 'preview'));
+// 107b P1: run {play, do: status} only reads; 107b-layout: show layout {state: list} only reads
+const isRead = (c) => READS.has(c.tool) || READS.has(c.fine) || personToolReads(c.tool, { action: c.action, state: c.state }) || (c.tool === 'undo_last' && (c.keys ?? []).some((k) => k === 'history' || k === 'preview')) || (c.fine === 'play_mode' && c.do === 'status');
 
 /** @param {any} r @param {any[]} calls @returns {'pass'|'partial'|'fail'} */
 export function score(r, calls) {

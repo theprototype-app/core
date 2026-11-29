@@ -64,6 +64,13 @@ function answer(tool, args) {
 		case 'list_scene':
 			// 107b-props (I1): {describe} = one object's Inspector fields by path (the scene file's describe table)
 			if (typeof args?.describe === 'string') return describeOf(args.describe, args.paths);
+			// 107b-nodes (N1): {flow} = one graph's page from the scene file's `flows` (scene-nodes.json)
+			if (typeof args?.flow === 'string' && scene.flows) {
+				const page = scene.flows[args.flow] ?? scene.flows[scene.list_scene.objects.find((/** @type {any} */ o) => o.name === args.flow)?.uuid ?? ''];
+				if (!page) return { error: 'no flow graph "' + args.flow + '" — use "scene" or an object uuid that has a flow' };
+				const { positions, ...rest } = page;
+				return args.positions === true && positions ? page : rest;
+			}
 			return scene.list_scene;
 		case 'status':
 			return scene.status;
@@ -83,7 +90,8 @@ function answer(tool, args) {
 			return { types: [{ type: 'spin', inputs: ['object'], params: { speed: 'number (turns per second)', axis: 'x|y|z' } }, { type: 'objectselector', outputs: ['object'], params: { uuid: 'string' } }] };
 		case 'list_materials':
 		case 'get_material':
-			return { materials: scene.list_scene.objects.map((/** @type {any} */ o) => ({ uuid: o.uuid, name: o.name, type: 'MeshStandardMaterial', color: o.color, roughness: 0.8, metalness: 0, ...(TEXTURED.has(o.name) ? { maps: ['albedo'], slots: [{ id: 0, name: 'top', maps: { albedo: { hash: 'wood-1', tiling: [1, 1], offset: [0, 0], rotation: 0 } } }] } : { maps: [] }) })) };
+			// 107b-faces: the table is a slot list (its body plain, its top wood) with the faces each slot draws, as 1.88 answers
+			return { materials: scene.list_scene.objects.map((/** @type {any} */ o) => ({ uuid: o.uuid, name: o.name, type: 'MeshStandardMaterial', color: o.color, roughness: 0.8, metalness: 0, ...(o.name === 'Table' ? { maps: ['albedo'], slots: [{ slot: 0, id: 'tbody', name: 'body', color: o.color, faces: [0, 1, 3, 4, 5] }, { slot: 1, id: 'ttop', name: 'top', maps: { albedo: { hash: 'wood-1', tiling: [1, 1], offset: [0, 0], rotation: 0 } }, tileMetres: [1.2, 0.8], faces: [2] }] } : TEXTURED.has(o.name) ? { maps: ['albedo'], slots: [{ slot: 0, name: 'top', maps: { albedo: { hash: 'wood-1', tiling: [1, 1], offset: [0, 0], rotation: 0 } }, tileMetres: [6, 6] }] } : { maps: [] }) })) };
 		case 'describe_shader_nodes':
 			return { groups: { Input: ['time', 'uv', 'color'], Math: ['sin', 'multiply', 'add'], Output: ['surface (albedo, emissive, roughness, metalness, opacity)'] } };
 		case 'get_post':
@@ -151,6 +159,29 @@ function answer(tool, args) {
 			if (a === 'remove') return { ok: true, removed: [{ object: String(args?.object ?? ''), id: 'c1a', kind: 'look_at' }], note: 'One undo step puts them back.' };
 			return { ok: true, set: (Array.isArray(args?.constraints) ? args.constraints : []).map((c, i) => ({ object: c?.object, id: 'cn' + i, kind: c?.kind, status: 'on target' })), note: 'Every peer solves these each frame; one undo step takes the whole call back.' };
 		}
+		// 107b P1: the room's game has a menu HUD; Play and presses are the person's own (asked once on their screen).
+		// 107b-nodes (N1): a room with its own HUD answers that one (107b-int-2: ONE case; a second `case 'list_hud'`
+		// above this one shadowed it, so every play row saw a scene with no HUD)
+		case 'list_hud':
+			if (scene.list_hud) return scene.list_hud;
+			return {
+				huds: [
+					{
+						key: 'scene',
+						screens: [
+							{ id: 'menu', name: 'Menu', active: true, elements: [{ id: 'btn-start', kind: 'button', label: 'Start' }, { id: 'vol', kind: 'slider', label: 'Volume', min: 0, max: 10 }, { id: 'snd', kind: 'toggle', label: 'Sound' }] },
+							{ id: 'game', name: 'Game', showWhile: 'playing', elements: [{ id: 'timer', kind: 'timer', label: 'Time' }] }
+						]
+					}
+				]
+			};
+		case 'play_mode':
+			if ((args?.do ?? 'status') === 'status') return { playing: false, note: 'Start: run {action: "play", do: "start"} (here: true = where their view is).' };
+			if (!args?.confirmId) return { needsConfirm: true, confirmId: 'p-play', summary: args?.do === 'stop' ? 'stop Play' : 'start Play', choices: ['Always', 'This time', 'No'], note: 'Nothing has changed yet: the person was asked on their own screen. Call again with confirmId.' };
+			return args?.do === 'stop' ? { playing: false, changed: true, viewBack: true, say: 'Play stopped; you are back in the editor with your view where it was.' } : { playing: true, changed: true, here: args?.here === true, say: 'Play started on your screen only.' };
+		case 'press_game':
+			if (!args?.confirmId) return { needsConfirm: true, confirmId: 'p-press', summary: 'pressed ' + String(args?.hud ?? args?.click ?? ''), choices: ['Always', 'This time', 'No'], note: 'Nothing has changed yet: the person was asked on their own screen. Call again with confirmId.' };
+			return { did: { element: args?.hud, ...(args?.value !== undefined ? { value: args.value } : { reached: 1 }) }, fired: args?.hud === 'btn-start' ? [{ node: 'n1', type: 'hudbutton', name: 'Start pressed' }, { node: 'n2', type: 'setgamestate', name: 'Set Game State' }, { node: 'n3', type: 'hudtimer', name: 'Timer' }] : [], game: { before: { state: 'menu' }, after: { state: args?.hud === 'btn-start' ? 'playing' : 'menu' } }, say: 'Pressed as a player.' };
 		case 'wait_for_edit':
 			return { changed: true, at: 1_700_000_000_000, by: 'Ana', what: 'moved', changes: [{ by: 'Ana', what: 'moved', object: 'Crate', at: 1_700_000_000_000 }, { by: 'you', what: 'renamed Box to Table', at: 1_699_999_990_000 }] };
 		case 'probe': {
@@ -182,7 +213,8 @@ server.setRequestHandler(CallToolRequestSchema, async (/** @type {any} */ r) => 
 	// 107 T0: a family's batch ({shapes: [{action: 'tube', …}]}) has no action of its own; its entries' actions are logged
 	const list = typeof args.action !== 'string' ? Object.values(args).find((v) => Array.isArray(v) && v.some((x) => typeof x?.action === 'string')) : undefined;
 	// 107b H1: the argument names (a request can ask for undo_last {press} rather than plain undo_last)
-	const row = { t: Date.now(), tool: name, action: typeof args.action === 'string' ? args.action : undefined, keys: Object.keys(args), ...(list ? { batch: [...new Set(list.map((/** @type {any} */ x) => x?.action).filter((/** @type {any} */ a) => typeof a === 'string'))] } : {}), fine: call.tool, error: call.error, ...(call.tool === 'update_objects' && setPaths(call.args).length ? { sets: setPaths(call.args) } : {}), ...(call.tool === 'list_scene' && typeof call.args?.describe === 'string' ? { describe: call.args.describe } : {}) };
+	// 107b-nodes / 107b-faces / 107b-play: `inner` = the fine tool's own argument names (run {play: {here}} carries `here` one level in); play_mode's `do`; 107b-layout: show's `state`
+	const row = { t: Date.now(), tool: name, action: typeof args.action === 'string' ? args.action : undefined, keys: Object.keys(args), ...(call.tool === 'play_mode' ? { do: String(call.args?.do ?? 'status') } : {}), ...(list ? { batch: [...new Set(list.map((/** @type {any} */ x) => x?.action).filter((/** @type {any} */ a) => typeof a === 'string'))] } : {}), fine: call.tool, error: call.error, ...(call.args && typeof call.args === 'object' && !Array.isArray(call.args) ? { inner: Object.keys(call.args) } : {}), ...(call.tool === 'update_objects' && setPaths(call.args).length ? { sets: setPaths(call.args) } : {}), ...(call.tool === 'list_scene' && typeof call.args?.describe === 'string' ? { describe: call.args.describe } : {}), ...(name === 'show' && typeof args.state === 'string' ? { state: args.state } : {}) };
 	fs.appendFileSync(logFile, JSON.stringify(row) + '\n');
 	if (call.error) {
 		const refused = { content: [{ type: 'text', text: call.error }], isError: true };

@@ -86,9 +86,12 @@ function snapshotEditor() {
 
 /**
  * THE PRESS. Synchronous all the way to `requestPlay` (an XR session is only granted inside the
- * gesture that asked for it). @returns {boolean} whether Play was asked for
+ * gesture that asked for it). With `opts.flat` (the 107b-play tool start) it stays on the screen, never VR / AR
+ * (requestPlay's own flag).
+ * @param {{flat?: boolean}} [opts]
+ * @returns {boolean} whether Play was asked for
  */
-export function playHere() {
+export function playHere(opts = {}) {
 	if (get(isLocked) === true || get(isVRMode)) return false;
 	/** @type {any} */
 	const cam = get(editorCam);
@@ -99,7 +102,7 @@ export function playHere() {
 	lastSpawn = spawn;
 	setPlayHereSpawn(spawn);
 	playingHere.set(true);
-	requestPlay();
+	requestPlay(opts.flat ? { flat: true } : {});
 	// a press that could not start Play (already in a transient exit, a refused session) must not
 	// leave the override standing for the NEXT ordinary Play: the queued replay sets isLocked
 	// within a macrotask, the XR path within its watchdog — both clear through the exit below

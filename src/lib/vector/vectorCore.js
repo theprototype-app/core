@@ -7,5 +7,5 @@ export { cleanVector, VECTOR_PARAMS };
 export const VECTOR_ORDER = [...new Set(VECTOR_PARAMS.map((p) => p.key))];
 // 108 M3: sweep and loft ride the same chunk (their profiles and paths ARE vector shapes, and a chunk of their own
 // would be a new export file): the record's boundary, the Inspector rows and the mesh builder
-export { cleanLoft, loftBudget, loftReady, LOFT_GTYPE, MAX_TRIANGLES as LOFT_MAX_TRIANGLES } from '../loft/loftCore.js';
+export { cleanLoft, loftBudget, loftReady, orderSections, LOFT_GTYPE, MAX_TRIANGLES as LOFT_MAX_TRIANGLES } from '../loft/loftCore.js';
 export { buildLoftGeometry, LOFT_PARAMS, LOFT_ORDER } from '../loft/loftMesh.js';

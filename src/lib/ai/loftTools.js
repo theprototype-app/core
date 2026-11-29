@@ -172,7 +172,7 @@ async function createLoftTool(args) {
 			path = { pts: pts.map((/** @type {number[]} */ p) => toGroup(p)), closed: a.path?.closed === true, smooth: a.path?.smooth ?? pts.length > 2 };
 		}
 		const { params, position } = actions.sweepRecord(profile, path, extra);
-		made = actions.addLoft(params, { position, ...opts, color: opts.color ?? ('fill' in profile ? profile.fill : undefined) });
+		made = await actions.addLoft(params, { position, ...opts, color: opts.color ?? ('fill' in profile ? profile.fill : undefined) });
 	} else {
 		const list = Array.isArray(a.sections) ? a.sections : null;
 		if (!list || list.length < 2) return { error: 'sections: two or more, each a vector shape uuid or {shape | points, at: [x, y, z]}' };
@@ -202,9 +202,9 @@ async function createLoftTool(args) {
 		const closed = secs.every((s) => s.closed);
 		if (!closed && secs.some((s) => s.closed)) return { error: 'sections: all closed outlines or all open ones' };
 		// shapes picked in the scene come in any order; numbers come in the order given
-		const ordered = fromScene === secs.length && !extra.closed ? actions.orderSections(secs) : secs;
+		const ordered = fromScene === secs.length && !extra.closed ? /** @type {any} */ (vectorCore()).orderSections(secs) : secs;
 		const { params, position } = actions.loftRecord(ordered, closed, extra);
-		made = actions.addLoft(params, { position, ...opts, color: opts.color ?? secs.find((s) => s.fill)?.fill });
+		made = await actions.addLoft(params, { position, ...opts, color: opts.color ?? secs.find((s) => s.fill)?.fill });
 	}
 	if ('error' in made) return { error: made.error };
 	const mesh = made.mesh;

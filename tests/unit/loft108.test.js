@@ -44,6 +44,14 @@ describe('108 M3 the record', () => {
 		])
 			expect(/** @type {any} */ (buildLoftKernel(rec)).info.triangles).toBe(loftBudget(cleanLoft(rec)).triangles);
 	});
+	it("the actions' caps are the builder's (they are repeated there so the builder stays in the core chunk)", async () => {
+		const fs = await import('node:fs');
+		const src = fs.readFileSync(new URL('../../src/lib/loft/loftActions.js', import.meta.url), 'utf8');
+		const cap = (/** @type {string} */ name) => Number(new RegExp('const ' + name + ' = (\\d+);').exec(src)?.[1]);
+		expect(cap('MAX_RING_POINTS')).toBe(MAX_RING_POINTS);
+		expect(cap('MAX_SECTIONS')).toBe(MAX_SECTIONS);
+		expect(cap('MAX_PATH_POINTS')).toBe(256);
+	});
 	it('every Inspector row is a key the record keeps', () => {
 		const keys = Object.keys(cleanLoft({}));
 		for (const row of LOFT_PARAMS) expect(keys).toContain(row.key);

@@ -19,16 +19,22 @@ import { recordObjectPresence } from '../history';
 import { selectObject } from '../objectActions';
 import { MAX_SNAPSHOT } from '../meshBudget';
 import { paletteColorFor } from '../palette';
-import { vectorWireElement, isVectorObject, LOFT_GTYPE, loadVectorCore } from '../vector/vectorGate.js';
+import { vectorWireElement, isVectorObject, LOFT_GTYPE, loadVectorCore, vectorCore } from '../vector/vectorGate.js';
 import { vectorSubpaths, cleanVector } from '../vector/vectorRecord.js';
 import { outerSubpath, subpathToCurvePoints } from '../vector/vectorCurve.js';
 import { oldPeerIds } from '../vector/vectorOldPeers.js';
-import { cleanLoft, loftBudget, loftReady, loftDefaults, orderSections, MAX_RING_POINTS, MAX_PATH_POINTS, MAX_SECTIONS } from './loftCore.js';
-export { orderSections };
-import { buildLoftGeometry } from './loftMesh.js';
 
-// the Geometry rows read the spec through the chunk
+// The builder (loftCore / loftMesh) is reached ONLY through the vector core chunk (`core()`), never imported here:
+// a static import from this chunk too made rollup split the two into a shared chunk of their own (one more export
+// file). These caps are the builder's, repeated as numbers (loft108 asserts they agree).
+const MAX_RING_POINTS = 128;
+const MAX_PATH_POINTS = 256;
+const MAX_SECTIONS = 16;
 void loadVectorCore();
+/** the loaded core chunk (this module runs after the menu or the tool has loaded it; the wait covers the rest) */
+async function core() {
+	return vectorCore() ?? (await loadVectorCore());
+}
 
 /** the triangles an older peer can be sent as one mesh (meshBudget's commit ceiling, 3 floats a corner) */
 export const OLD_PEER_TRIANGLES = Math.floor(MAX_SNAPSHOT / 9);
@@ -114,7 +120,7 @@ const nameFor = (mode) => (mode === 'loft' ? 'Loft' : 'Sweep');
  * @param {Record<string, any>} clean @returns {string | null}
  */
 export function oldPeerRefusal(clean) {
-	const b = loftBudget(clean);
+	const b = /** @type {any} */ (vectorCore()).loftBudget(clean);
 	if (b.triangles <= OLD_PEER_TRIANGLES) return null;
 	const old = oldPeerIds(get(peers), 'lf').length;
 	if (!old) return null;
@@ -129,11 +135,12 @@ export function oldPeerRefusal(clean) {
  * Add a loft from a record whose coordinates are relative to `position` (objectsGroup frame): one create undo
  * entry, one `object` message. @param {Record<string, any>} params
  * @param {{position?: number[], name?: string, color?: string, select?: boolean}} [opts]
- * @returns {{mesh: any} | {error: string}}
+ * @returns {Promise<{mesh: any} | {error: string}>}
  */
-export function addLoft(params, opts = {}) {
+export async function addLoft(params, opts = {}) {
 	const group = /** @type {any} */ (get(objectsGroup));
 	if (!group) return { error: 'the scene is not ready' };
+	const { cleanLoft, loftReady, buildLoftGeometry } = await core();
 	const clean = cleanLoft(params);
 	if (!loftReady(clean)) return { error: clean.mode === 'sweep' ? 'a sweep needs a profile (2 points or more) and a path (2 points or more)' : 'a loft needs two sections or more' };
 	const refusal = oldPeerRefusal(clean);
@@ -176,7 +183,7 @@ function middle(pts) {
 export function sweepRecord(profile, path, extra = {}) {
 	const at = middle(path.pts);
 	const params = {
-		...loftDefaults('sweep'),
+		mode: 'sweep',
 		profile: profile.pts,
 		profileClosed: profile.closed,
 		path: path.pts.map((p) => p.map((v, k) => v - at[k])),
@@ -196,7 +203,7 @@ export function sweepRecord(profile, path, extra = {}) {
 export function loftRecord(sections, closedRings, extra = {}) {
 	const at = middle(sections.map((s) => s.o));
 	const params = {
-		...loftDefaults('loft'),
+		mode: 'loft',
 		sections: sections.map((s) => ({ pts: s.pts, o: s.o.map((v, k) => v - at[k]), q: s.q })),
 		profileClosed: closedRings,
 		samples: Math.min(MAX_RING_POINTS, Math.max(8, ...sections.map((s) => s.pts.length))),
@@ -215,9 +222,9 @@ function objectsOf(uuids) {
  * Sweep a vector shape (the profile) along another vector shape or a Path (the path). With two vector shapes the
  * open one is the path; both closed = the first is the profile. @param {string[]} uuids two objects
  * @param {Record<string, any>} [extra] @param {{name?: string, color?: string}} [opts]
- * @returns {{mesh: any} | {error: string}}
+ * @returns {Promise<{mesh: any} | {error: string}>}
  */
-export function sweepFromObjects(uuids, extra = {}, opts = {}) {
+export async function sweepFromObjects(uuids, extra = {}, opts = {}) {
 	const objs = objectsOf(uuids);
 	if (objs.length !== 2) return { error: 'pick two objects: a shape for the profile and a shape or Path for the path' };
 	let [prof, path] = objs;
@@ -238,9 +245,9 @@ export function sweepFromObjects(uuids, extra = {}, opts = {}) {
 /**
  * Loft through vector shapes (each one a section, where it stands). @param {string[]} uuids two to sixteen shapes
  * @param {Record<string, any>} [extra] closed, caps, smooth, segments @param {{name?: string, color?: string}} [opts]
- * @returns {{mesh: any} | {error: string}}
+ * @returns {Promise<{mesh: any} | {error: string}>}
  */
-export function loftFromObjects(uuids, extra = {}, opts = {}) {
+export async function loftFromObjects(uuids, extra = {}, opts = {}) {
 	const objs = objectsOf(uuids);
 	if (objs.length < 2) return { error: 'pick two vector shapes or more, one per section' };
 	if (objs.length > MAX_SECTIONS) return { error: `at most ${MAX_SECTIONS} sections` };
@@ -254,13 +261,14 @@ export function loftFromObjects(uuids, extra = {}, opts = {}) {
 	}
 	const closed = list.every((s) => s.closed);
 	if (!closed && list.some((s) => s.closed)) return { error: 'the sections must be all closed outlines or all open ones' };
-	const ordered = extra.closed ? list : orderSections(list);
+	const ordered = extra.closed ? list : (await core()).orderSections(list);
 	const { params, position } = loftRecord(ordered, closed, extra);
 	return addLoft(params, { position, name: opts.name, color: opts.color ?? list[0].fill });
 }
 
-/** the menu's rows run these: a toast instead of an answer @param {{mesh: any} | {error: string}} r */
-export function toastResult(r) {
+/** the menu's rows run these: a toast instead of an answer @param {Promise<{mesh: any} | {error: string}>} p */
+export async function toastResult(p) {
+	const r = await p;
 	if ('error' in r) showToast(r.error);
 	return r;
 }

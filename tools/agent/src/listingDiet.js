@@ -16,7 +16,9 @@ export const DIET = Object.freeze({
 	/** a description one level further in (a field of a field) */
 	inner: 64,
 	/** a standalone tool's own text stays whole up to here; a longer one with no written brief is cut to it */
-	tool: 500
+	tool: 500,
+	/** 107b-tier3: a rarer action whose lean field list costs this much or more lists no fields (askFirstSchema) */
+	askFirst: 150
 });
 
 /** the whole connector listing (the tools as tools/list sends them), in bytes: 107 T0 set 110 KB; 107b-int-1 raised it ONCE to
@@ -160,6 +162,21 @@ export function leanSchema(schema) {
 		else out[k] = leanSchema(v);
 	}
 	return out;
+}
+
+/**
+ * 107b-tier3 — a THIRD-TIER action's schema as the listing carries it: no fields but the ones a consent text describes
+ * (confirmId / wait, word for word) and the `required` names. The agent reads what_can_you_do {tool, action} first; the
+ * tab checks the call against the full schema either way, and its refusal names that call.
+ * @param {any} schema the fine tool's own input schema @returns {any}
+ */
+export function askFirstSchema(schema) {
+	const consent = Object.entries(schema?.properties ?? {}).filter(([, p]) => typeof p?.description === 'string' && CONSENT.test(p.description));
+	return {
+		type: 'object',
+		...(consent.length ? { properties: Object.fromEntries(consent.map(([name, p]) => [name, leanSchema(p)])) } : {}),
+		...(Array.isArray(schema?.required) && schema.required.length ? { required: schema.required } : {})
+	};
 }
 
 /**

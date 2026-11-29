@@ -8,8 +8,8 @@
 // from the same list, so a line about a tool appears only while that tool exists.
 
 import { mapHostTools, bridgeTools, connectorOnlyTools, BRIDGE_TOOL_NAMES } from './mcpTools.js';
-import { DIET, CONSENT, brief, dietSchema, leanSchema, sentences, shareFields } from './listingDiet.js';
-import { CONNECTOR_BRIEF, ACTION_BRIEF, DESCRIBED_ACTIONS, WHOLE_FIELDS } from './listingBriefs.js';
+import { DIET, CONSENT, askFirstSchema, brief, dietSchema, leanSchema, sentences, shareFields } from './listingDiet.js';
+import { CONNECTOR_BRIEF, ACTION_BRIEF, DESCRIBED_ACTIONS, FIELDS_KEPT, WHOLE_FIELDS } from './listingBriefs.js';
 
 /** Bump when the catalog's SHAPE changes (not when tools change). 2 = titles + annotations. */
 export const CATALOG_FORMAT = 2;
@@ -556,6 +556,25 @@ export function listedTool(t) {
 }
 
 /**
+ * The tier of a family action in the connector listing: 1 = its fields with short text (DESCRIBED_ACTIONS), 2 = field
+ * names, structure, enums only (leanSchema), 3 = no fields (askFirstSchema) when the names alone would cost
+ * DIET.askFirst bytes or more and FIELDS_KEPT does not hold it in tier 2 (107b-tier3).
+ * @param {{name: string, inputSchema: any}} t the fine tool @returns {1 | 2 | 3}
+ */
+export function actionTier(t) {
+	if (DESCRIBED_ACTIONS.has(t.name)) return 1;
+	if (FIELDS_KEPT.has(t.name)) return 2;
+	const cost = (/** @type {any} */ x) => new TextEncoder().encode(JSON.stringify(x)).length;
+	return cost(leanSchema(t.inputSchema)) - cost(askFirstSchema(t.inputSchema)) >= DIET.askFirst ? 3 : 2;
+}
+
+/** a family action's schema in the listing, by its tier @param {{name: string, inputSchema: any}} t */
+function listedActionSchema(t) {
+	const tier = actionTier(t);
+	return tier === 1 ? dietSchema(t.inputSchema, DIET.field, '', DIET.inner) : tier === 2 ? leanSchema(t.inputSchema) : askFirstSchema(t.inputSchema);
+}
+
+/**
  * One family as one MCP tool. `{action, <action>: {...}}`; the per-action object has the fine tool's own schema.
  * A batch (mcp-shapes) adds its list at the top level — `{<key>: [...]}`, no action — so `action` is then optional.
  * @param {string} family @param {{title: string, summary: string}} f @param {[string, any][]} actions
@@ -570,13 +589,20 @@ function familyTool(family, f, actions, batch = null) {
 	// same in several actions is written once, in the family's own text; the rest is what_can_you_do {tool, action}
 	/** @param {any} t */
 	const line = (t) => sayFamilyNames(withConsent(t.description, /** @type {Record<string, string>} */ (ACTION_BRIEF)[t.name] ?? brief(String(t.description ?? '').split('\n')[0], DIET.action)));
-	const dieted = shareFields(actions.map(([action, t]) => [action, DESCRIBED_ACTIONS.has(t.name) ? dietSchema(t.inputSchema, DIET.field, '', DIET.inner) : leanSchema(t.inputSchema)]));
+	const dieted = shareFields(actions.map(([action, t]) => [action, listedActionSchema(t)]));
 	const lineOf = new Map(actions.map(([action, t]) => [action, line(t)]));
-	for (const [action, schema] of dieted.actions) properties[action] = { ...schema, description: lineOf.get(action) };
+	const tierOf = new Map(actions.map(([action, t]) => [action, actionTier(t)]));
+	for (const [action, schema] of dieted.actions) {
+		// a third-tier action with no consent field lists no `properties` at all (shareFields hands back an empty one)
+		const { properties: own, ...rest } = schema;
+		const keep = tierOf.get(action) !== 3 || Object.keys(own ?? {}).length;
+		properties[action] = { ...(keep ? schema : rest), description: lineOf.get(action) };
+	}
 	const example = actions[0][0];
+	// 107b-tier3: one sentence for the three tiers (fields with text / names only / none) and the help call
 	let description =
 		f.summary +
-		'\nCall it as {"action": "' + example + '", "' + example + '": {…its fields…}}. Fields are listed short; a rarer action lists only its field names and choices, so read it first: ' + helpCall(family, example) + ' answers all of an action, with types, limits and examples.';
+		'\nCall it as {"action": "' + example + '", "' + example + '": {…its fields…}}. An action listed with field names only, or with no fields, wants ' + helpCall(family, example).replace('"' + example + '"}', '"<action>"}') + ' first: all its fields, types, limits and examples.';
 	if (dieted.shared.length) description += '\nThe same in every action that has it: ' + dieted.shared.map(([name, text]) => name + ' = ' + text).join('; ') + '.';
 	if (batch) {
 		const list = dietSchema(batch.tool.inputSchema?.properties?.[batch.key], DIET.field);

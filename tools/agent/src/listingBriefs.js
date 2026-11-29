@@ -114,3 +114,12 @@ export const DESCRIBED_ACTIONS = Object.freeze(
 
 /** field descriptions the listing keeps whole, by `tool.field` (the innermost name): the table a first call needs */
 export const WHOLE_FIELDS = Object.freeze(new Set(['create_objects.params']));
+
+/**
+ * 107b-tier3 — THE THIRD TIER. A rarer (lean) action whose field list would cost at least DIET.askFirst bytes lists NO
+ * fields in the connector listing: its one line, its `required` names and any consent field stay; everything else is
+ * what_can_you_do {tool, action}, which the family's own text tells the agent to read first. It is automatic, so a new
+ * long rare action lands there by itself. An action named here keeps its field names (tier 2) whatever its size: add one
+ * only when the eval shows a first call needs the names.
+ */
+export const FIELDS_KEPT = Object.freeze(new Set([]));

@@ -2860,6 +2860,13 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   `what_can_you_do {"tool": <family>}` in BOTH twins (core `resolveFamilyCall`, cloud Worker `resolveCall`). An
   automatic brief that cuts off the one-call way is a regression the eval shows (game_setup npc lost `path: "new"`:
   crate-guard partial 3 of 3 until its ACTION_BRIEF).
+  · **107b-tier3 — THE THIRD TIER.** `catalog.js actionTier(t)`: 1 = DESCRIBED_ACTIONS, 2 = lean, 3 = a lean action
+  whose names alone would cost `DIET.askFirst` (150) bytes or more: `listingDiet.askFirstSchema` lists NO fields, only
+  its `required` names and any consent field (word for word); its line stays. AUTOMATIC, so a new long rare action
+  lands there by itself; `listingBriefs.FIELDS_KEPT` holds a named fine tool in tier 2 when the eval shows a first call
+  needs its names. Rule (1) for a tier-3 action = action in the enum + `required` whole + consent fields whole; the help
+  answers the fine schema (`toolHelp.test.js` walks every tier-3 action). Each family's text names the help call once
+  for "field names only, or no fields". On the int-3 union (Worker catalog): 127,792 B / 51.8k tok -> 118.7 KB / 47.0k.
 - **107 part 2 I1 (107b-props + 107b-scene) — PROPERTY PATHS: DESCRIBE AN OBJECT, SET BY PATH.** `list_scene {describe:
   uuid | name | "scene" | "joint:<id>", paths?}` answers every field of the target's Inspector areas as `{path, label,
   type, value, min, max, step, unit, options, nullable, readOnly, note}`; `update_objects {updates: [{uuid, set:

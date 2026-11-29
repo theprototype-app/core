@@ -9716,7 +9716,7 @@
 			{
 				"name": "create_shape",
 				"title": "Make a shape",
-				"description": "Make shapes the basic objects cannot: a lathe (a vase, a bowl), a tube along a path (a rail, a pipe), an extruded outline (a sign, a star), a mesh from your own vertices, 3D text, a Path to patrol, a flat vector shape or SVG, an imported glTF / GLB / OBJ model.\nCall it as {\"action\": \"lathe\", \"lathe\": {…its fields…}}. Fields are listed short; a rarer action lists only its field names and choices, so read it first: what_can_you_do {\"tool\": \"create_shape\", \"action\": \"lathe\"} answers all of an action, with types, limits and examples.\nThe same in every action that has it: rotation = Euler radians; color = hex #rrggbb; parentUuid = uuid of a group (or any object…; physics = default static; castShadow = cast a shadow (on by default); receiveShadow = shadows fall on it (on by default).\nMany at once: {\"shapes\": [{\"action\": \"lathe\", \"lathe\": {…}}, …]} with no action — one call, one undo step.\nTake a screenshot after each change to check your work.",
+				"description": "Make shapes the basic objects cannot: a lathe (a vase, a bowl), a tube along a path (a rail, a pipe), an extruded outline (a sign, a star), a mesh from your own vertices, 3D text, a Path to patrol, a flat vector shape or SVG, an imported glTF / GLB / OBJ model.\nCall it as {\"action\": \"lathe\", \"lathe\": {…its fields…}}. An action listed with field names only, or with no fields, wants what_can_you_do {\"tool\": \"create_shape\", \"action\": \"<action>\"} first: all its fields, types, limits and examples.\nThe same in every action that has it: rotation = Euler radians; color = hex #rrggbb; parentUuid = uuid of a group (or any object…; physics = default static; castShadow = cast a shadow (on by default); receiveShadow = shadows fall on it (on by default).\nMany at once: {\"shapes\": [{\"action\": \"lathe\", \"lathe\": {…}}, …]} with no action — one call, one undo step.\nTake a screenshot after each change to check your work.",
 				"inputSchema": {
 					"type": "object",
 					"properties": {
@@ -10301,92 +10301,10 @@
 						},
 						"import": {
 							"type": "object",
-							"properties": {
-								"data": {},
-								"chunk": {
-									"type": "object",
-									"properties": {
-										"id": {},
-										"index": {},
-										"total": {}
-									}
-								},
-								"url": {},
-								"name": {},
-								"position": {
-									"type": "array"
-								},
-								"rotation": {
-									"type": "array"
-								},
-								"scale": {
-									"type": "array"
-								},
-								"parentUuid": {},
-								"folder": {},
-								"castShadow": {},
-								"receiveShadow": {},
-								"source": {},
-								"licence": {}
-							},
 							"description": "Bring in a model file: glTF 2.0 (.glb / embedded .gltf) or .obj, as base64 data (chunk for a big file) or a public https url (≤ 25 MB). Named sub-meshes come back in parts for animate_parts."
 						},
 						"path": {
 							"type": "object",
-							"properties": {
-								"points": {
-									"type": "array",
-									"items": {
-										"anyOf": [
-											{
-												"type": "array"
-											},
-											{
-												"type": "object",
-												"properties": {
-													"pos": {
-														"type": "array"
-													},
-													"wait": {},
-													"speed": {},
-													"ease": {
-														"enum": [
-															"linear",
-															"in",
-															"out",
-															"inout"
-														]
-													},
-													"jump": {},
-													"event": {},
-													"facing": {}
-												},
-												"required": [
-													"pos"
-												]
-											}
-										]
-									}
-								},
-								"walk": {
-									"enum": [
-										"loop",
-										"pingpong",
-										"once",
-										"random"
-									]
-								},
-								"speed": {},
-								"closed": {},
-								"smooth": {},
-								"show_in_play": {},
-								"seed": {},
-								"name": {},
-								"walkers": {
-									"type": "array"
-								},
-								"offset": {}
-							},
 							"required": [
 								"points"
 							],
@@ -10394,54 +10312,6 @@
 						},
 						"vector": {
 							"type": "object",
-							"properties": {
-								"kind": {
-									"enum": [
-										"rect",
-										"ellipse",
-										"star",
-										"polygon",
-										"path",
-										"svg"
-									]
-								},
-								"width": {},
-								"height": {},
-								"radius": {},
-								"count": {},
-								"sides": {},
-								"innerRatio": {},
-								"corner": {},
-								"vertices": {
-									"type": "array",
-									"items": {
-										"type": "array"
-									}
-								},
-								"closed": {},
-								"smooth": {},
-								"svg": {},
-								"fill": {},
-								"fill2": {},
-								"fillType": {
-									"enum": [
-										"solid",
-										"linear",
-										"radial",
-										"none"
-									]
-								},
-								"stroke": {},
-								"strokeWidth": {},
-								"depth": {},
-								"name": {},
-								"position": {
-									"type": "array"
-								},
-								"rotation": {
-									"type": "array"
-								}
-							},
 							"required": [
 								"kind"
 							],
@@ -10498,7 +10368,7 @@
 			{
 				"name": "edit_shape",
 				"title": "Reshape or model objects",
-				"description": "Change the shape of objects that exist: resize or retype in place, model faces and vertices, replace mesh data, copy or mirror, set the point an object turns about, lower the triangle count, align, boolean, merge into one mesh.\nCall it as {\"action\": \"params\", \"params\": {…its fields…}}. Fields are listed short; a rarer action lists only its field names and choices, so read it first: what_can_you_do {\"tool\": \"edit_shape\", \"action\": \"params\"} answers all of an action, with types, limits and examples.\nTake a screenshot after each change to check your work.",
+				"description": "Change the shape of objects that exist: resize or retype in place, model faces and vertices, replace mesh data, copy or mirror, set the point an object turns about, lower the triangle count, align, boolean, merge into one mesh.\nCall it as {\"action\": \"params\", \"params\": {…its fields…}}. An action listed with field names only, or with no fields, wants what_can_you_do {\"tool\": \"edit_shape\", \"action\": \"<action>\"} first: all its fields, types, limits and examples.\nTake a screenshot after each change to check your work.",
 				"inputSchema": {
 					"type": "object",
 					"properties": {
@@ -10874,56 +10744,6 @@
 						},
 						"update": {
 							"type": "object",
-							"properties": {
-								"uuid": {},
-								"mode": {
-									"enum": [
-										"replace",
-										"patch"
-									]
-								},
-								"offset": {},
-								"vertices": {
-									"type": "array",
-									"items": {
-										"type": "array"
-									}
-								},
-								"faces": {
-									"type": "array",
-									"items": {
-										"type": "array"
-									}
-								},
-								"uvs": {
-									"type": "array",
-									"items": {
-										"type": "array"
-									}
-								},
-								"colors": {
-									"type": "array",
-									"items": {
-										"anyOf": [
-											{
-												"type": "array"
-											},
-											{}
-										]
-									}
-								},
-								"colorSpace": {
-									"enum": [
-										"srgb",
-										"linear"
-									]
-								},
-								"faceMaterials": {
-									"type": "array"
-								},
-								"smooth": {},
-								"subdivide": {}
-							},
 							"required": [
 								"uuid",
 								"vertices"
@@ -10977,36 +10797,6 @@
 						},
 						"pivot": {
 							"type": "object",
-							"properties": {
-								"updates": {
-									"type": "array",
-									"items": {
-										"type": "object",
-										"properties": {
-											"uuid": {},
-											"at": {
-												"type": "array"
-											},
-											"local": {
-												"type": "array"
-											},
-											"preset": {
-												"enum": [
-													"bottom",
-													"center",
-													"median",
-													"world",
-													"children"
-												]
-											},
-											"reset": {}
-										},
-										"required": [
-											"uuid"
-										]
-									}
-								}
-							},
 							"required": [
 								"updates"
 							],
@@ -11044,32 +10834,6 @@
 						},
 						"align": {
 							"type": "object",
-							"properties": {
-								"objects": {
-									"type": "array"
-								},
-								"axis": {
-									"enum": [
-										"x",
-										"y",
-										"z"
-									]
-								},
-								"edge": {
-									"enum": [
-										"min",
-										"center",
-										"max"
-									]
-								},
-								"to": {},
-								"distribute": {
-									"enum": [
-										"centers",
-										"gaps"
-									]
-								}
-							},
 							"required": [
 								"objects",
 								"axis"
@@ -11124,7 +10888,7 @@
 			{
 				"name": "set_look",
 				"title": "Materials, shaders, sky, light and post effects",
-				"description": "How things look: materials and textures, node shaders, the sky, fog and lights, the scene's post effects, texture mapping and tiling, a pro look in one step, baked light; sky, light and post change the whole scene, so the host is asked first; quality = ask the person to raise THIS device's quality (a card on their screen, Allow / Keep) when a phone hides the post effects to stay smooth.\nCall it as {\"action\": \"material\", \"material\": {…its fields…}}. Fields are listed short; a rarer action lists only its field names and choices, so read it first: what_can_you_do {\"tool\": \"set_look\", \"action\": \"material\"} answers all of an action, with types, limits and examples.\nThe same in every action that has it: objects = object uuids (list_scene); faces = which faces: {\"normal\": a word or [x,y,z], \"angle\": 30}…; confirmId = the id a needsConfirm answer gave: repeat the call with it to get the host's answer and apply. If they answer This session or Always, later calls of that kind apply at once (allowedFor); wait = with confirmId: seconds to wait for the answer (up to 60).\nTake a screenshot after each change to check your work.",
+				"description": "How things look: materials and textures, node shaders, the sky, fog and lights, the scene's post effects, texture mapping and tiling, a pro look in one step, baked light; sky, light and post change the whole scene, so the host is asked first; quality = ask the person to raise THIS device's quality (a card on their screen, Allow / Keep) when a phone hides the post effects to stay smooth.\nCall it as {\"action\": \"material\", \"material\": {…its fields…}}. An action listed with field names only, or with no fields, wants what_can_you_do {\"tool\": \"set_look\", \"action\": \"<action>\"} first: all its fields, types, limits and examples.\nThe same in every action that has it: objects = object uuids (list_scene); faces = which faces: {\"normal\": a word or [x,y,z], \"angle\": 30}…; confirmId = the id a needsConfirm answer gave: repeat the call with it to get the host's answer and apply. If they answer This session or Always, later calls of that kind apply at once (allowedFor); wait = with confirmId: seconds to wait for the answer (up to 60).\nTake a screenshot after each change to check your work.",
 				"inputSchema": {
 					"type": "object",
 					"properties": {
@@ -11378,55 +11142,6 @@
 						"edit_shader": {
 							"type": "object",
 							"properties": {
-								"shader": {},
-								"slot": {
-									"type": [
-										"integer",
-										"string"
-									]
-								},
-								"params": {
-									"type": "array",
-									"items": {
-										"type": "object",
-										"properties": {
-											"node": {},
-											"param": {},
-											"value": {}
-										},
-										"required": [
-											"node",
-											"param",
-											"value"
-										]
-									}
-								},
-								"add": {},
-								"removeNodes": {
-									"type": "array"
-								},
-								"text": {},
-								"disconnect": {
-									"type": "array"
-								},
-								"move": {
-									"type": "array",
-									"items": {
-										"type": "object",
-										"properties": {
-											"id": {},
-											"x": {},
-											"y": {},
-											"dx": {},
-											"dy": {},
-											"near": {}
-										},
-										"required": [
-											"id"
-										]
-									}
-								},
-								"tidy": {},
 								"confirmId": {},
 								"wait": {}
 							},
@@ -12001,7 +11716,7 @@
 			{
 				"name": "run",
 				"title": "See and check what the game does",
-				"description": "What the game does when it runs (inspect, validate, logs), a path-traced photo of the person's view, and what the person's own screen shows: ui = their selection, panels, camera, device and Quality (read-only), stats = the Statistics and Profiler numbers, debug = their node Debugger (breakpoints, step, watches); play = start / stop Play on their screen, press = press a HUD control or click an object as a player, with the nodes that fired; record = Profiler recordings of their device (start, read in words, compare, keep).\nCall it as {\"action\": \"inspect\", \"inspect\": {…its fields…}}. Fields are listed short; a rarer action lists only its field names and choices, so read it first: what_can_you_do {\"tool\": \"run\", \"action\": \"inspect\"} answers all of an action, with types, limits and examples.\nThe same in every action that has it: confirmId = from a needsConfirm answer; wait = with confirmId: seconds to wait (at most 60).\nTake a screenshot after each change to check your work.",
+				"description": "What the game does when it runs (inspect, validate, logs), a path-traced photo of the person's view, and what the person's own screen shows: ui = their selection, panels, camera, device and Quality (read-only), stats = the Statistics and Profiler numbers, debug = their node Debugger (breakpoints, step, watches); play = start / stop Play on their screen, press = press a HUD control or click an object as a player, with the nodes that fired; record = Profiler recordings of their device (start, read in words, compare, keep).\nCall it as {\"action\": \"inspect\", \"inspect\": {…its fields…}}. An action listed with field names only, or with no fields, wants what_can_you_do {\"tool\": \"run\", \"action\": \"<action>\"} first: all its fields, types, limits and examples.\nThe same in every action that has it: confirmId = from a needsConfirm answer; wait = with confirmId: seconds to wait (at most 60).\nTake a screenshot after each change to check your work.",
 				"inputSchema": {
 					"type": "object",
 					"properties": {
@@ -12128,27 +11843,6 @@
 						},
 						"debug": {
 							"type": "object",
-							"properties": {
-								"do": {
-									"enum": [
-										"status",
-										"break",
-										"unbreak",
-										"clear",
-										"step",
-										"resume",
-										"pause",
-										"watch",
-										"unwatch"
-									]
-								},
-								"nodes": {
-									"type": "array"
-								},
-								"watch": {
-									"type": "array"
-								}
-							},
 							"description": "The person's node Debugger, their tab and Play only: do status, break / unbreak nodes, clear, step, resume, pause, watch."
 						},
 						"play": {
@@ -12186,32 +11880,6 @@
 						},
 						"record": {
 							"type": "object",
-							"properties": {
-								"do": {
-									"enum": [
-										"start",
-										"stop",
-										"status",
-										"list",
-										"read",
-										"compare",
-										"rename",
-										"keep"
-									]
-								},
-								"mode": {
-									"enum": [
-										"detailed",
-										"light"
-									]
-								},
-								"seconds": {},
-								"name": {},
-								"wait": {},
-								"recording": {},
-								"a": {},
-								"b": {}
-							},
 							"description": "Profiler recordings of the person's own device: start (wait), stop, list, read in words, compare two, rename, keep as a Library file."
 						}
 					},
@@ -12229,7 +11897,7 @@
 			{
 				"name": "assets",
 				"title": "Images and assets",
-				"description": "Assets to build with: search models, prefabs, sounds, images, CC0 materials and HDRIs by words, place one, keep objects as a prefab, put an image, a sound or an HDR sky into the library, list the fonts.\nCall it as {\"action\": \"search\", \"search\": {…its fields…}}. Fields are listed short; a rarer action lists only its field names and choices, so read it first: what_can_you_do {\"tool\": \"assets\", \"action\": \"search\"} answers all of an action, with types, limits and examples.\nTake a screenshot after each change to check your work.",
+				"description": "Assets to build with: search models, prefabs, sounds, images, CC0 materials and HDRIs by words, place one, keep objects as a prefab, put an image, a sound or an HDR sky into the library, list the fonts.\nCall it as {\"action\": \"search\", \"search\": {…its fields…}}. An action listed with field names only, or with no fields, wants what_can_you_do {\"tool\": \"assets\", \"action\": \"<action>\"} first: all its fields, types, limits and examples.\nTake a screenshot after each change to check your work.",
 				"inputSchema": {
 					"type": "object",
 					"properties": {
@@ -12334,110 +12002,10 @@
 						},
 						"prefab": {
 							"type": "object",
-							"properties": {
-								"mode": {
-									"enum": [
-										"save",
-										"place",
-										"list",
-										"tags",
-										"move",
-										"rename",
-										"update"
-									]
-								},
-								"objects": {
-									"type": "array"
-								},
-								"name": {},
-								"prefab": {},
-								"prefabs": {
-									"type": "array"
-								},
-								"tags": {
-									"type": "array"
-								},
-								"addTags": {
-									"type": "array"
-								},
-								"removeTags": {
-									"type": "array"
-								},
-								"folder": {},
-								"instances": {
-									"enum": [
-										"update",
-										"reset"
-									]
-								},
-								"position": {
-									"type": "array"
-								},
-								"yaw": {},
-								"count": {},
-								"spacing": {}
-							},
 							"description": "Prefabs (stamps): mode \"save\" keeps objects (with their materials…"
 						},
 						"image": {
 							"type": "object",
-							"properties": {
-								"url": {},
-								"data": {},
-								"chunk": {
-									"type": "object",
-									"properties": {
-										"id": {},
-										"index": {},
-										"total": {}
-									}
-								},
-								"canvas": {
-									"type": "object",
-									"properties": {
-										"width": {},
-										"height": {},
-										"background": {},
-										"ops": {
-											"type": "array",
-											"items": {
-												"type": "object",
-												"properties": {
-													"op": {
-														"enum": [
-															"rect",
-															"circle",
-															"line",
-															"text",
-															"gradient",
-															"checker",
-															"stripes",
-															"noise"
-														]
-													}
-												},
-												"required": [
-													"op"
-												]
-											}
-										}
-									},
-									"required": [
-										"width",
-										"height"
-									]
-								},
-								"name": {},
-								"folder": {},
-								"prompt": {},
-								"source": {},
-								"licence": {},
-								"place": {},
-								"position": {
-									"type": "array"
-								},
-								"height": {}
-							},
 							"description": "Put an image into the shared library (Explorer) and get its hash, for texture slots (update_objects materialParams.map…"
 						},
 						"upload": {
@@ -12480,7 +12048,7 @@
 			{
 				"name": "effects",
 				"title": "Terrain, scatter, water, particles and sound",
-				"description": "The world around the build: terrain, scatter (many trees, rocks or flowers over a terrain or mesh), water, particles (fire, smoke, rain … by preset), a positional sound, the scene's background music.\nCall it as {\"action\": \"terrain\", \"terrain\": {…its fields…}}. Fields are listed short; a rarer action lists only its field names and choices, so read it first: what_can_you_do {\"tool\": \"effects\", \"action\": \"terrain\"} answers all of an action, with types, limits and examples.\nTake a screenshot after each change to check your work.",
+				"description": "The world around the build: terrain, scatter (many trees, rocks or flowers over a terrain or mesh), water, particles (fire, smoke, rain … by preset), a positional sound, the scene's background music.\nCall it as {\"action\": \"terrain\", \"terrain\": {…its fields…}}. An action listed with field names only, or with no fields, wants what_can_you_do {\"tool\": \"effects\", \"action\": \"<action>\"} first: all its fields, types, limits and examples.\nTake a screenshot after each change to check your work.",
 				"inputSchema": {
 					"type": "object",
 					"properties": {
@@ -12498,104 +12066,10 @@
 						},
 						"terrain": {
 							"type": "object",
-							"properties": {
-								"uuid": {},
-								"name": {},
-								"position": {
-									"type": "array"
-								},
-								"size": {},
-								"height": {},
-								"amplitude": {},
-								"paintBy": {
-									"enum": [
-										"height"
-									]
-								},
-								"detail": {},
-								"octaves": {},
-								"ridged": {},
-								"warp": {},
-								"edges": {
-									"enum": [
-										"flat",
-										"island",
-										"bowl"
-									]
-								},
-								"rim": {},
-								"seed": {},
-								"ops": {
-									"type": "array",
-									"items": {
-										"type": "object"
-									}
-								},
-								"layers": {
-									"type": "array",
-									"items": {
-										"type": "object",
-										"properties": {
-											"color": {},
-											"texture": {},
-											"pattern": {},
-											"tiling": {}
-										}
-									}
-								},
-								"force": {}
-							},
 							"description": "Make a terrain (no uuid: size, position) or change one (uuid): shape by noise (height = the highest peak, detail, edges flat|island|bowl, seed), sculpt and paint with ops, colour with up to 4 layers."
 						},
 						"scatter": {
 							"type": "object",
-							"properties": {
-								"surface": {},
-								"asset": {},
-								"assets": {
-									"type": "array"
-								},
-								"density": {},
-								"count": {},
-								"scale": {},
-								"spacing": {},
-								"randomRotation": {},
-								"rules": {
-									"type": "object"
-								},
-								"seed": {},
-								"source": {},
-								"avoid": {
-									"type": "array",
-									"items": {
-										"anyOf": [
-											{},
-											{
-												"type": "object",
-												"properties": {
-													"uuid": {},
-													"position": {
-														"type": "array"
-													},
-													"radius": {}
-												}
-											}
-										]
-									}
-								},
-								"id": {},
-								"tint": {},
-								"sink": {},
-								"collider": {
-									"enum": [
-										"none",
-										"box",
-										"sphere",
-										"hull"
-									]
-								},
-								"remove": {}
-							},
 							"required": [
 								"surface"
 							],
@@ -12777,30 +12251,6 @@
 						},
 						"music": {
 							"type": "object",
-							"properties": {
-								"asset": {
-									"type": [
-										"string",
-										"null"
-									]
-								},
-								"volume": {},
-								"play": {},
-								"stop": {},
-								"trim": {
-									"type": [
-										"object",
-										"null"
-									],
-									"properties": {
-										"start": {},
-										"end": {},
-										"fadeIn": {},
-										"fadeOut": {},
-										"normalize": {}
-									}
-								}
-							},
 							"description": "The scene's background music, heard by everyone in sync: asset = a library sound (hash / lib:), a pack sound pack:<name>/<file>…"
 						}
 					},
@@ -12818,7 +12268,7 @@
 			{
 				"name": "hud",
 				"title": "Game HUD",
-				"description": "The game's 2D screen overlay: screens of elements (timer, score text, bars, buttons, images) and panels (a menu, a scoreboard). Bind live values with hudtext / hudbar / hudtimer flow nodes whose element is an id. select = the person's HUD Editor on a screen.\nCall it as {\"action\": \"create\", \"create\": {…its fields…}}. Fields are listed short; a rarer action lists only its field names and choices, so read it first: what_can_you_do {\"tool\": \"hud\", \"action\": \"create\"} answers all of an action, with types, limits and examples.\nTake a screenshot after each change to check your work.",
+				"description": "The game's 2D screen overlay: screens of elements (timer, score text, bars, buttons, images) and panels (a menu, a scoreboard). Bind live values with hudtext / hudbar / hudtimer flow nodes whose element is an id. select = the person's HUD Editor on a screen.\nCall it as {\"action\": \"create\", \"create\": {…its fields…}}. An action listed with field names only, or with no fields, wants what_can_you_do {\"tool\": \"hud\", \"action\": \"<action>\"} first: all its fields, types, limits and examples.\nTake a screenshot after each change to check your work.",
 				"inputSchema": {
 					"type": "object",
 					"properties": {
@@ -12935,189 +12385,10 @@
 						},
 						"update": {
 							"type": "object",
-							"properties": {
-								"updates": {
-									"type": "array",
-									"items": {
-										"type": "object",
-										"properties": {
-											"id": {},
-											"screen": {},
-											"kind": {},
-											"text": {},
-											"anchor": {
-												"enum": [
-													"top-left",
-													"top-center",
-													"top-right",
-													"middle-left",
-													"center",
-													"middle-right",
-													"bottom-left",
-													"bottom-center",
-													"bottom-right"
-												]
-											},
-											"x": {},
-											"y": {},
-											"w": {},
-											"h": {},
-											"style": {
-												"type": "object"
-											}
-										}
-									}
-								},
-								"remove": {
-									"type": "array"
-								},
-								"screens": {
-									"type": "array",
-									"items": {
-										"type": "object",
-										"properties": {
-											"id": {},
-											"name": {},
-											"rename": {},
-											"remove": {},
-											"showWhile": {
-												"enum": [
-													"",
-													"menu",
-													"playing",
-													"paused",
-													"over"
-												]
-											},
-											"input": {
-												"enum": [
-													"game",
-													"menu"
-												]
-											},
-											"active": {}
-										}
-									}
-								},
-								"duplicate": {
-									"type": "array",
-									"items": {
-										"type": "object",
-										"properties": {
-											"id": {},
-											"count": {},
-											"dx": {},
-											"dy": {}
-										},
-										"required": [
-											"id"
-										]
-									}
-								},
-								"arrange": {
-									"type": "object",
-									"properties": {
-										"ids": {
-											"type": "array"
-										},
-										"op": {
-											"enum": [
-												"align-left",
-												"align-hcenter",
-												"align-right",
-												"align-top",
-												"align-vcenter",
-												"align-bottom",
-												"distribute-h",
-												"distribute-v",
-												"equalize"
-											]
-										}
-									},
-									"required": [
-										"ids",
-										"op"
-									]
-								},
-								"camera": {}
-							},
 							"description": "Change a HUD (list it first): updates, remove, screens; duplicate (a panel brings its rows); arrange = align / distribute / equalize."
 						},
 						"panel": {
 							"type": "object",
-							"properties": {
-								"title": {},
-								"rows": {
-									"type": "array",
-									"items": {
-										"type": "object",
-										"properties": {
-											"kind": {},
-											"text": {},
-											"anchor": {
-												"enum": [
-													"top-left",
-													"top-center",
-													"top-right",
-													"middle-left",
-													"center",
-													"middle-right",
-													"bottom-left",
-													"bottom-center",
-													"bottom-right"
-												]
-											},
-											"x": {},
-											"y": {},
-											"w": {},
-											"h": {},
-											"style": {
-												"type": "object"
-											}
-										}
-									}
-								},
-								"screen": {},
-								"anchor": {
-									"enum": [
-										"top-left",
-										"top-center",
-										"top-right",
-										"middle-left",
-										"center",
-										"middle-right",
-										"bottom-left",
-										"bottom-center",
-										"bottom-right"
-									]
-								},
-								"x": {},
-								"y": {},
-								"w": {},
-								"h": {},
-								"gap": {},
-								"pad": {},
-								"style": {
-									"type": "object"
-								},
-								"showWhile": {
-									"enum": [
-										"",
-										"menu",
-										"playing",
-										"paused",
-										"over"
-									]
-								},
-								"input": {
-									"enum": [
-										"game",
-										"menu"
-									]
-								},
-								"active": {},
-								"camera": {}
-							},
 							"required": [
 								"rows"
 							],
@@ -13155,7 +12426,7 @@
 			{
 				"name": "game_setup",
 				"title": "Game setup: spawn, play camera, levels, portals, checkpoints, loading, enemies, title screen, pause, saves, dialogue",
-				"description": "How the game starts and runs: where Play starts, the play camera and the editor's opening view, the Levels table, portals, checkpoints, the loading screen, enemies, dialogue, the title screen, the pause menu, save slots.\nCall it as {\"action\": \"spawn\", \"spawn\": {…its fields…}}. Fields are listed short; a rarer action lists only its field names and choices, so read it first: what_can_you_do {\"tool\": \"game_setup\", \"action\": \"spawn\"} answers all of an action, with types, limits and examples.\nTake a screenshot after each change to check your work.",
+				"description": "How the game starts and runs: where Play starts, the play camera and the editor's opening view, the Levels table, portals, checkpoints, the loading screen, enemies, dialogue, the title screen, the pause menu, save slots.\nCall it as {\"action\": \"spawn\", \"spawn\": {…its fields…}}. An action listed with field names only, or with no fields, wants what_can_you_do {\"tool\": \"game_setup\", \"action\": \"<action>\"} first: all its fields, types, limits and examples.\nTake a screenshot after each change to check your work.",
 				"inputSchema": {
 					"type": "object",
 					"properties": {
@@ -13308,126 +12579,10 @@
 						},
 						"levels": {
 							"type": "object",
-							"properties": {
-								"levels": {
-									"type": "array",
-									"items": {
-										"type": "object",
-										"properties": {
-											"id": {},
-											"name": {},
-											"scene": {},
-											"spawn": {},
-											"goal": {}
-										}
-									}
-								},
-								"add": {
-									"type": "array",
-									"items": {
-										"type": "object",
-										"properties": {
-											"id": {},
-											"name": {},
-											"scene": {},
-											"spawn": {},
-											"goal": {}
-										}
-									}
-								},
-								"update": {
-									"type": "array",
-									"items": {
-										"type": "object",
-										"properties": {
-											"id": {},
-											"name": {},
-											"scene": {},
-											"spawn": {},
-											"goal": {}
-										}
-									}
-								},
-								"remove": {
-									"type": "array"
-								},
-								"keep": {
-									"type": "array"
-								},
-								"unlock": {
-									"enum": [
-										"all",
-										"sequential"
-									]
-								},
-								"clear": {}
-							},
 							"description": "The game's ONE Levels table: the levels in play order, each {name, scene (a project scene), spawn (an object name to start at), goal}…"
 						},
 						"portal": {
 							"type": "object",
-							"properties": {
-								"position": {
-									"type": "array"
-								},
-								"at": {
-									"type": "object"
-								},
-								"yaw": {},
-								"face_user": {},
-								"name": {},
-								"object": {},
-								"show": {},
-								"level": {},
-								"scene": {},
-								"spawn": {},
-								"back": {},
-								"transition": {
-									"enum": [
-										"fade",
-										"iris",
-										"card",
-										"none"
-									]
-								},
-								"loading": {
-									"type": [
-										"object",
-										"null"
-									],
-									"properties": {
-										"preset": {
-											"enum": [
-												"fade",
-												"bar",
-												"logo",
-												"image",
-												"item"
-											]
-										},
-										"background": {},
-										"image": {},
-										"logo": {},
-										"textColor": {},
-										"bar": {
-											"type": "object",
-											"properties": {
-												"style": {
-													"enum": [
-														"thin",
-														"thick"
-													]
-												},
-												"color": {}
-											}
-										},
-										"tips": {
-											"type": "array"
-										},
-										"title": {}
-									}
-								}
-							},
 							"description": "A Portal: a doorway that takes the player who walks through it somewhere else, ONE player at a time. …"
 						},
 						"checkpoint": {
@@ -13450,67 +12605,10 @@
 						},
 						"loading": {
 							"type": "object",
-							"properties": {
-								"preset": {
-									"enum": [
-										"fade",
-										"bar",
-										"logo",
-										"image",
-										"item"
-									]
-								},
-								"background": {},
-								"image": {},
-								"logo": {},
-								"textColor": {},
-								"bar": {
-									"type": "object",
-									"properties": {
-										"style": {
-											"enum": [
-												"thin",
-												"thick"
-											]
-										},
-										"color": {}
-									}
-								},
-								"tips": {
-									"type": "array"
-								},
-								"title": {},
-								"clear": {}
-							},
 							"description": "The loading screen every level change shows (only when the load takes a moment; at least 0.4 s once shown)…"
 						},
 						"npc": {
 							"type": "object",
-							"properties": {
-								"object": {},
-								"path": {},
-								"sight": {
-									"type": "object",
-									"properties": {
-										"angle": {},
-										"range": {}
-									}
-								},
-								"hearing": {},
-								"chase": {},
-								"attack": {
-									"type": "object",
-									"properties": {
-										"range": {},
-										"every": {}
-									}
-								},
-								"speed": {},
-								"run": {},
-								"giveUp": {},
-								"alert": {},
-								"remove": {}
-							},
 							"required": [
 								"object"
 							],
@@ -13552,97 +12650,6 @@
 						},
 						"dialogue": {
 							"type": "object",
-							"properties": {
-								"object": {},
-								"lines": {
-									"type": "array",
-									"items": {
-										"type": "object",
-										"properties": {
-											"speaker": {},
-											"text": {},
-											"label": {},
-											"choices": {
-												"type": "array",
-												"items": {
-													"type": "object",
-													"properties": {
-														"text": {},
-														"set": {
-															"type": "object",
-															"properties": {
-																"name": {},
-																"value": {
-																	"type": [
-																		"number",
-																		"string"
-																	]
-																},
-																"op": {
-																	"enum": [
-																		"set",
-																		"add",
-																		"subtract",
-																		"toggle"
-																	]
-																}
-															}
-														},
-														"goto": {}
-													}
-												}
-											},
-											"set": {
-												"type": "object",
-												"properties": {
-													"name": {},
-													"value": {
-														"type": [
-															"number",
-															"string"
-														]
-													},
-													"op": {
-														"enum": [
-															"set",
-															"add",
-															"subtract",
-															"toggle"
-														]
-													}
-												}
-											},
-											"goto": {},
-											"portrait": {}
-										}
-									}
-								},
-								"script": {},
-								"start": {
-									"enum": [
-										"near",
-										"click",
-										"none"
-									]
-								},
-								"radius": {},
-								"who": {
-									"enum": [
-										"me",
-										"everyone"
-									]
-								},
-								"scope": {
-									"enum": [
-										"shared",
-										"player"
-									]
-								},
-								"portraits": {
-									"type": "object"
-								},
-								"remove": {}
-							},
 							"required": [
 								"object"
 							],
@@ -13663,7 +12670,7 @@
 			{
 				"name": "timeline",
 				"title": "Timeline, clips and keys",
-				"description": "Cutscenes, keys with easing on a whole object, its clips, .tpanim files; open = the person's screen.\nCall it as {\"action\": \"list\", \"list\": {…its fields…}}. Fields are listed short; a rarer action lists only its field names and choices, so read it first: what_can_you_do {\"tool\": \"timeline\", \"action\": \"list\"} answers all of an action, with types, limits and examples.\nTake a screenshot after each change to check your work.",
+				"description": "Cutscenes, keys with easing on a whole object, its clips, .tpanim files; open = the person's screen.\nCall it as {\"action\": \"list\", \"list\": {…its fields…}}. An action listed with field names only, or with no fields, wants what_can_you_do {\"tool\": \"timeline\", \"action\": \"<action>\"} first: all its fields, types, limits and examples.\nTake a screenshot after each change to check your work.",
 				"inputSchema": {
 					"type": "object",
 					"properties": {
@@ -13706,35 +12713,6 @@
 						},
 						"edit": {
 							"type": "object",
-							"properties": {
-								"sequence": {},
-								"set": {
-									"type": "object",
-									"properties": {
-										"name": {},
-										"duration": {},
-										"autoplay": {},
-										"loop": {}
-									}
-								},
-								"add": {
-									"type": "array",
-									"items": {
-										"type": "object"
-									}
-								},
-								"change": {
-									"type": "array",
-									"items": {
-										"type": "object"
-									}
-								},
-								"remove": {
-									"type": "array"
-								},
-								"fit": {},
-								"delete": {}
-							},
 							"required": [
 								"sequence"
 							],
@@ -13794,38 +12772,6 @@
 						},
 						"clip_file": {
 							"type": "object",
-							"properties": {
-								"op": {
-									"enum": [
-										"assign",
-										"remove",
-										"set",
-										"trim",
-										"split",
-										"join",
-										"loop",
-										"keys"
-									]
-								},
-								"object": {},
-								"clip": {},
-								"file": {},
-								"name": {},
-								"loop": {},
-								"speed": {},
-								"mode": {},
-								"from": {},
-								"to": {},
-								"at": {},
-								"clips": {
-									"type": "array"
-								},
-								"fade": {},
-								"track": {},
-								"keys": {
-									"type": "array"
-								}
-							},
 							"required": [
 								"op"
 							],

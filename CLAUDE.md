@@ -2872,6 +2872,16 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   back). e2e on the Mac slot: Chromium needs `--disable-features=WebRtcHideLocalIpsWithMdns` (mDNS host candidates never
   resolve there; the int's E2E_CHROMIUM_EXTRA_ARGS hook passes it, suites never hard-code it) and a PEER_CONFIG server. Eval rows crate-slide, soft-lamp-shadow, untag-ball, door-physics,
   click-through-door (`run.mjs` matcher gained `set` = a regex over the call's set paths and `describe`).
+  SCENE HALF (107b-scene): reserved targets `"scene"` (areas `world` = Configure Scene ▸ Physics, `play` = its Play rows;
+  `areas/scene.js`) and `"joint:<id>"` (`joint`: axis, limits, motor, spring rest / stiffness / damping, rope length,
+  contacts; radians for a hinge, metres for a slider), a camera object's lens (`camera`: fov / orthoSize / near / far /
+  aspect / guide / pip, `fromView`), and `joints` on an object (read-only pointers). The PURE tables are
+  `areas/sceneFieldsCore.js`. A "scene" update ASKS FIRST, like the sky: `areas/sceneGate.js gateSceneUpdate` runs in
+  tools.js `update_objects` BEFORE `updateOne` (the only host ask; a re-call is `{uuid: "scene", confirmId, wait}`); a
+  scene write gets the LAZY `scenephysics` undo kind (`areas/scenePhysicsHistory.js`: only the touched keys, never someone
+  else's later change). `create_objects {kind: "camera"}`, `delete_objects {uuids: ["joint:<id>"]}`. `play.moments` (about
+  the published game) is listed read-only, never written. Suites: vitest `sceneFieldsCore`; e2e `connector-props-scene`
+  (section 5 = a v1.84.0 peer: `OLD_APP_URL`).
 - **107b H1 — HISTORY AND CHANGES** (`history.js` stamps + `historyWords.js` PURE + `ai/historyTool.js` LAZY +
   `ai/sceneSetupHistory.js` hand seals). Every TOP-LEVEL undo step gets `id` ('h'+n), `at` and `by` (`authorOfLabel`:
   a batch label "X: ..." -> X, "AI..." -> the assistant, else 'you') in `recordEntry`, never on batch members or folded
@@ -2919,6 +2929,29 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   Loop it write new files beside it; a double-click on a clip with NOTHING selected opens it (with a selection it still
   plays on that character), and "Play on the selection" is that old double-click. Suites: vitest `timelineCore`; e2e
   `connector-timeline` (two tabs).
+- **107b K1 (107b-rig) — RIG MOTION BY TOOL.** `rig` = `ai/rigTools.js` (boot-light: names, schema, help + `RIG_RECIPES`)
+  + `ai/rigToolsRun.js` (lazy). Every write goes through `rig/constraintEdit` `setConstraintsFor`, once per owner, inside
+  one history batch (ONE undo step; no new message or history kind). WHERE IT LIVES: a node inside a rigged import
+  (`hasAnimatedImport` root) is stored on the ROOT with `bone` = its name (inner uuids are per-peer parses); anything else
+  on itself; targets and poles alike. `set` is all-or-nothing and answers each entry's status after `settle()` (runtime
+  load + 3 rAF, bounded 400 ms: rAF stops in a hidden tab). Warnings: a `set_pivot` point (`userData.origin`) on a joint
+  is ignored by the solver (joints turn about each node's OWN origin: build them as pivot groups, `edit_shape
+  pivot_group`); an unevenly scaled ancestor shears the turn. `personToolReads`: `rig {list}` is a read in the tab (the
+  Worker's read scope is per TOOL, so a look-only connection cannot list constraints, like `files` / `scene`).
+  `agentLogCore` line 'rigged X, Y +1 (look at, limit)'. Connector: standalone (`CONNECTOR_STANDALONE`,
+  `TOOL_ANNOTATIONS`). Suites: vitest `rigTools`, e2e `agent-rig`.
+- **107b-int-1 (1.87.0) — THE WAVE'S UNION RULES.** (1) `tests/e2e/helpers.cjs` `launch()` appends
+  `E2E_CHROMIUM_EXTRA_ARGS` (space-separated): a HOST's own Chromium switches, set in that machine's lane env (the Mac's
+  `--disable-features=WebRtcHideLocalIpsWithMdns`: two headless pages there meet only over host candidates); never in app
+  code, never in a suite. Every `--disable-features=` (the suite's and the host's) is FOLDED into one switch, because
+  Chromium keeps only the last one and Playwright emits its own. (2) `LISTING_BUDGET` 125 KB, raised ONCE for roadmap 107
+  part 2; the part-2 ceiling is 135 KB / 55k measured tokens (`tests/agent-eval/tokens.mjs`): past it, a third tier as
+  its own lane, never another raise. (3) `tests/unit/propPathsRefusedWalk.test.js` walks EVERY path of the property-path
+  table on real targets and pins the area ids: a new area under `propPaths/areas/` must be added there, and a field
+  naming the refused set (settings, account, consent, publishing, connected apps, payment) must be `readOnly` and pinned
+  (today only `play.moments`). (4) A consent KIND added later is never covered by an older combined grant: `show:grants`
+  stores the kinds an answer named (`{app: kind[]}`), so `undo` (107b H1) is asked once even after a 1.86.0 "Allow
+  everything" (`history107b` row with the bytes 1.86.0 writes). Agent contract 1.16.0.
 - **ROADMAP 72 (72-materials) — MATERIAL MAP SLOTS (LK1) AND LOOK ANIMATION IN GLB (LK4).** LK1: `lib/materialMaps.js` (the
   `materialmaps` history kind, write paths, receivers; `setObjectsMapSet` = the one seam a generator such as PBRnxt fills)
   + `lib/materialMapTextures.js` (apply, per-material transform, thumbs) + `materialParamRules.js` (`MAP_SLOTS`, inline

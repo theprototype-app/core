@@ -42,13 +42,18 @@ beforeEach(() => {
 	objectsGroup.set(new THREE.Group());
 	sent = [];
 	peers.set({ send: (m) => sent.push(m), connections: {}, peer: { id: 'me' } });
-	history.undoStack.set([]);
 	sessionHost.set(null);
 	agentPage.on = false;
 	toastStore.set([]);
 	hudDocs.hudDocs.set({});
+	// 107b-int-1: the reset is not a hand edit. Since 107b H1 a plain environment / scene-physics write outside a batch
+	// opens a 400 ms hand-edit burst, and the next Undo seals and undoes that burst first (right for a person, wrong for
+	// a fixture): write the reset inside a batch, then start from an empty stack
+	history.beginHistoryBatch();
 	env.commitEnvironment({ preset: 'studio', exposure: 1 });
 	sp.setScenePhysics({ play: { spawn: null }, startView: null });
+	history.endHistoryBatch('test reset');
+	history.undoStack.set([]);
 });
 
 async function call(fn, name, args) {

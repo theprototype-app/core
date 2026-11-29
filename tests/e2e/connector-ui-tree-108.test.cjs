@@ -667,4 +667,7 @@ h.run(async () => {
 		!(await B.page.evaluate(() => !!document.querySelector('.tp-point-ring'))),
 		"6 Ana's screen has no ring"
 	);
+	lap('done');
+	// h.finish: a FAIL line makes the exit code non-zero
+	await h.finish(browser);
 });

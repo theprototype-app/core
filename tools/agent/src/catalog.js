@@ -70,6 +70,8 @@ export const TOOL_ANNOTATIONS = /** @type {Record<string, {title: string, read?:
 	create_post_graph: { title: 'Add a custom post effect', destructive: false },
 	uv_unwrap: { title: 'Unwrap UVs', destructive: true },
 	set_uv: { title: 'Set texture tiling or face mapping', destructive: true },
+	uv_islands: { title: 'Read UV islands and overlap', read: true }, // 108 V1
+	transform_uv: { title: 'Move, turn, scale or flip a texture mapping', destructive: true }, // 108 V1
 	undo_last: { title: 'Undo your last change', destructive: true },
 	set_pivot: { title: 'Set the point an object turns about', destructive: true },
 	create_pivot: { title: 'Make a pivot group', destructive: false },
@@ -335,6 +337,9 @@ export const CONNECTOR_FAMILIES = Object.freeze({
 			post_graph: 'create_post_graph',
 			unwrap: 'uv_unwrap',
 			uv: 'set_uv',
+			// 108 V1 (lane 108-uv): UV islands in counts and bounds; move / rotate / scale / flip faces or islands
+			uv_islands: 'uv_islands',
+			uv_transform: 'transform_uv',
 			sky: 'set_sky',
 			light: 'set_light',
 			environment: 'get_environment',

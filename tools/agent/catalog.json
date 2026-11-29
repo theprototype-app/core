@@ -3,7 +3,7 @@
 	"format": 2,
 	"generator": {
 		"source": "tpAgent.tools() via core scripts/agent-tool-catalog.cjs, mapped by tools/agent/src/catalog.js",
-		"hostTools": 113,
+		"hostTools": 115,
 		"dropped": []
 	},
 	"instructions": "You are building in the person's own open theprototype.app tab: a live, shared 3D scene. Every change shows for everyone in the session and can be undone.\nThis may be a VOICE conversation: answer in one or two short spoken sentences and say what changed in plain words (\"Added three trees by the fire\"). Never read out uuids, lists of numbers or JSON.\nIf a tool says the tab is closed or not connected, tell the person to open theprototype.app and press Connect Claude, then wait; do not retry in a loop.\nCall status first: it says whether you may edit (a viewer can only look).\nWhen the person says \"undo that\" or \"take that back\", call undo_last; if it refuses, say who changed what.\nYou act as this person in their own tab: status \"you\" is them (their peer id, name and role); the other users are everyone else.\nCall list_scene before editing so you use real uuids; batch many objects into one call.\nFor \"in front of me\", call where_are_users and build at the spots it gives, facing the person (face_user: true). For \"here\" or \"this\", build at the person's latest ping: at: {ping: \"latest\"}; ask them to ping (Ctrl+Alt+click, or Ping in the menu) if they have none.\nMotion and interaction are flow nodes (create_flow_nodes); call describe_node_types before wiring edges.\nTake a screenshot after each change to check your work.\nWhen asked what you can do here, call what_can_you_do and say its \"say\" line.",
@@ -3384,6 +3384,134 @@
 			},
 			"annotations": {
 				"title": "Set texture tiling or face mapping",
+				"readOnlyHint": false,
+				"destructiveHint": true,
+				"openWorldHint": false
+			}
+		},
+		{
+			"name": "uv_islands",
+			"title": "Read UV islands and overlap",
+			"description": "Read how one object's texture coordinates are laid out on a material slot, in counts and bounds (never every coordinate): its UV islands (pieces that are separate in UV space), each with its number, triangles, bounds [uMin, vMin, uMax, vMax], centre, area, mirrored triangles and whether it leaves 0..1, and the overlap (the share of the mapped area drawn twice or more, the island pairs that overlap, an island that overlaps itself). At most 20 islands per answer: more = how many are left, from = nextFrom lists them. cannotEdit says why transform_uv would refuse (a mesh too large to sync). To see it: screenshot view \"uv\".",
+			"inputSchema": {
+				"type": "object",
+				"properties": {
+					"object": {
+						"type": "string",
+						"description": "object uuid (list_scene); an imported model reads its first mesh with texture coordinates"
+					},
+					"slot": {
+						"type": [
+							"integer",
+							"string"
+						],
+						"description": "material slot: its index (default 0), or its id or name from list_materials"
+					},
+					"from": {
+						"type": "integer",
+						"minimum": 0,
+						"description": "the first island to list (an answer's nextFrom)"
+					}
+				},
+				"required": [
+					"object"
+				]
+			},
+			"annotations": {
+				"title": "Read UV islands and overlap",
+				"readOnlyHint": true,
+				"openWorldHint": false
+			}
+		},
+		{
+			"name": "transform_uv",
+			"title": "Move, turn, scale or flip a texture mapping",
+			"description": "Move, rotate, scale or flip the texture mapping of some faces or UV islands of one object, the UV editor's own edit (one undo step, everyone in the session sees it). Pick faces (as set_uv takes them) or islands (numbers from uv_islands), or neither for the whole slot. Numbers are in the UV view (u right, v up, 1 = the whole image), so the picture on the faces goes the other way: move [0.5, 0] slides the image half its width to the LEFT on the faces; degrees 90 turns the mapping counter-clockwise, so the image on the faces turns clockwise; scale 2 shows twice as much of the image (it looks half as big); flip \"u\" mirrors it left to right. About the picked corners' centre unless pivot says [u, v]. A mesh too large to sync is refused before anything changes, with the reason. The answer gives the bounds before and after.\nTake a screenshot after each change to check your work.",
+			"inputSchema": {
+				"type": "object",
+				"properties": {
+					"object": {
+						"type": "string",
+						"description": "object uuid (list_scene)"
+					},
+					"slot": {
+						"type": [
+							"integer",
+							"string"
+						],
+						"description": "material slot: index (default 0), id or name; with faces it narrows them to that slot"
+					},
+					"faces": {
+						"type": "object",
+						"description": "which faces: {\"normal\": a word or [x,y,z], \"angle\": 30} (words: top / up (+y), bottom / down (-y), front (+z), back (-z), right (+x, your right as you face its front), left (-x): the object's own axes, turning with it), {\"slot\": the faces one material slot draws (index, id or name)}, {\"box\": {\"min\": [..], \"max\": [..]}} (local space), {\"indices\": [..]} (face numbers: edit_mesh ops: [] or get_material lists them) or {\"all\": true}; filters AND together"
+					},
+					"islands": {
+						"type": [
+							"array",
+							"integer"
+						],
+						"items": {
+							"type": "integer"
+						},
+						"description": "island numbers from uv_islands (same object and slot)"
+					},
+					"move": {
+						"type": "array",
+						"items": {
+							"type": "number"
+						},
+						"minItems": 2,
+						"maxItems": 2,
+						"description": "[u, v] in UV units"
+					},
+					"degrees": {
+						"type": "number",
+						"description": "counter-clockwise in the UV view"
+					},
+					"scale": {
+						"type": [
+							"array",
+							"number"
+						],
+						"items": {
+							"type": "number"
+						},
+						"description": "one number or [u, v]"
+					},
+					"flip": {
+						"type": "string",
+						"enum": [
+							"u",
+							"v",
+							"both"
+						]
+					},
+					"pivot": {
+						"description": "\"center\" (default) or [u, v]",
+						"anyOf": [
+							{
+								"type": "string",
+								"enum": [
+									"center"
+								]
+							},
+							{
+								"type": "array",
+								"items": {
+									"type": "number"
+								},
+								"minItems": 2,
+								"maxItems": 2
+							}
+						]
+					}
+				},
+				"required": [
+					"object"
+				]
+			},
+			"annotations": {
+				"title": "Move, turn, scale or flip a texture mapping",
 				"readOnlyHint": false,
 				"destructiveHint": true,
 				"openWorldHint": false
@@ -8572,7 +8700,7 @@
 		{
 			"name": "screenshot",
 			"title": "Take a picture of the scene",
-			"description": "See the scene: a PNG of a clean frame (no gizmos, no people) from a temporary camera, never moving anyone's view. view: current | top | front | iso | focus | camera (focus needs uuid or uuids; camera looks through the scene camera uuid, its lens and framing); from = an angle or {yaw, pitch}; camera = a free {position, target}. 4:3 unless aspect says otherwise (current follows the person's window, or the framing of the scene camera they look through: where_are_users through). Answers with the camera it used and frame: the picture in words (what is in it by share, the background, what is under the camera, what was left out) for a client that cannot see images. A scene-wide iso / top / front shot frames the content, leaving out a sea or ground plane far bigger than the rest (subject: \"scene\" frames everything). postEffects: true draws the scene's post effects too; hud: true the game HUD on top; avatars: true keeps the people in (current keeps them unless false).",
+			"description": "See the scene: a PNG of a clean frame (no gizmos, no people) from a temporary camera, never moving anyone's view. view: current | top | front | iso | focus | camera (focus needs uuid or uuids; camera looks through the scene camera uuid, its lens and framing); from = an angle or {yaw, pitch}; camera = a free {position, target}. 4:3 unless aspect says otherwise (current follows the person's window, or the framing of the scene camera they look through: where_are_users through). Answers with the camera it used and frame: the picture in words (what is in it by share, the background, what is under the camera, what was left out) for a client that cannot see images. A scene-wide iso / top / front shot frames the content, leaving out a sea or ground plane far bigger than the rest (subject: \"scene\" frames everything). postEffects: true draws the scene's post effects too; hud: true the game HUD on top; avatars: true keeps the people in (current keeps them unless false). view uv + uuid = that one object's UV map instead, square: the slot's texture (or uv show grid: a labelled test grid) with its islands numbered as uv_islands numbers them, drawn on a canvas of its own, never the screen; the answer's uv says what is in it.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -8584,12 +8712,13 @@
 							"front",
 							"iso",
 							"focus",
-							"camera"
+							"camera",
+							"uv"
 						]
 					},
 					"uuid": {
 						"type": "string",
-						"description": "object to frame, or the camera to look through (view camera)"
+						"description": "object to frame, the camera to look through (view camera), or the object whose UVs view uv draws"
 					},
 					"uuids": {
 						"type": "array",
@@ -8688,6 +8817,25 @@
 					"size": {
 						"type": "number",
 						"description": "longest side in pixels"
+					},
+					"uv": {
+						"type": "object",
+						"description": "with view uv: slot (index, id or name; default 0) and show: texture (the slot's image, default) or grid (a labelled test grid)",
+						"properties": {
+							"slot": {
+								"type": [
+									"integer",
+									"string"
+								]
+							},
+							"show": {
+								"type": "string",
+								"enum": [
+									"texture",
+									"grid"
+								]
+							}
+						}
 					},
 					"hud": {
 						"type": "boolean",
@@ -8814,6 +8962,8 @@
 				"post_graph": "create_post_graph",
 				"unwrap": "uv_unwrap",
 				"uv": "set_uv",
+				"uv_islands": "uv_islands",
+				"uv_transform": "transform_uv",
 				"sky": "set_sky",
 				"light": "set_light",
 				"environment": "get_environment",
@@ -11143,6 +11293,8 @@
 								"post_graph",
 								"unwrap",
 								"uv",
+								"uv_islands",
+								"uv_transform",
 								"sky",
 								"light",
 								"environment",
@@ -11652,6 +11804,77 @@
 								"objects"
 							],
 							"description": "Tile, shift or rotate a material slot's textures (tiling: 4 repeats a floor texture four times; tileSize: 0.3 = one repeat is 30 cm). Only that slot moves; the answer lists every slot's tiling and tileMetres."
+						},
+						"uv_islands": {
+							"type": "object",
+							"properties": {
+								"object": {},
+								"slot": {
+									"type": [
+										"integer",
+										"string"
+									]
+								},
+								"from": {}
+							},
+							"required": [
+								"object"
+							],
+							"description": "One object's UV islands and their overlap on a slot, in counts and bounds (20 at a time). To see them: screenshot view uv."
+						},
+						"uv_transform": {
+							"type": "object",
+							"properties": {
+								"object": {},
+								"slot": {
+									"type": [
+										"integer",
+										"string"
+									]
+								},
+								"faces": {
+									"type": "object"
+								},
+								"islands": {
+									"type": [
+										"array",
+										"integer"
+									]
+								},
+								"move": {
+									"type": "array"
+								},
+								"degrees": {},
+								"scale": {
+									"type": [
+										"array",
+										"number"
+									]
+								},
+								"flip": {
+									"enum": [
+										"u",
+										"v",
+										"both"
+									]
+								},
+								"pivot": {
+									"anyOf": [
+										{
+											"enum": [
+												"center"
+											]
+										},
+										{
+											"type": "array"
+										}
+									]
+								}
+							},
+							"required": [
+								"object"
+							],
+							"description": "Move, rotate, scale or flip the mapping of faces or islands, in UV-view numbers (the image on the faces goes the opposite way). One undo step; a mesh too large to sync is refused first."
 						},
 						"sky": {
 							"type": "object",
@@ -15645,7 +15868,7 @@
 			{
 				"name": "screenshot",
 				"title": "Take a picture of the scene",
-				"description": "See the scene: a PNG of a clean frame (no gizmos, no people) from a temporary camera, never moving anyone's view. view: current | top | front | iso | focus | camera (focus needs uuid or uuids; camera looks through the scene camera uuid); from = an angle or {yaw, pitch}; camera = a free {position, target}. Answers with the camera it used and frame: the picture in words, for a client that cannot see images. postEffects: true draws the scene's post effects too; hud: true the game HUD on top; avatars: true keeps the people in. All of it: what_can_you_do {\"tool\": \"screenshot\"}.",
+				"description": "See the scene: a PNG of a clean frame (no gizmos, no people) from a temporary camera, never moving anyone's view. view: current | top | front | iso | focus | camera (focus needs uuid or uuids; camera looks through the scene camera uuid); from = an angle or {yaw, pitch}; camera = a free {position, target}. Answers with the camera it used and frame: the picture in words, for a client that cannot see images. postEffects: true draws the scene's post effects too; hud: true the game HUD on top; avatars: true keeps the people in. view uv + uuid = one object's UV map instead (uv {slot, show: texture | grid}), islands numbered as set_look uv_islands numbers them; never the screen. All of it: what_can_you_do {\"tool\": \"screenshot\"}.",
 				"inputSchema": {
 					"type": "object",
 					"properties": {
@@ -15657,12 +15880,13 @@
 								"front",
 								"iso",
 								"focus",
-								"camera"
+								"camera",
+								"uv"
 							]
 						},
 						"uuid": {
 							"type": "string",
-							"description": "object to frame, or the camera to look through (view camera)"
+							"description": "object to frame, the camera to look through (view camera), or the object whose UVs view uv draws"
 						},
 						"uuids": {
 							"type": "array",
@@ -15761,6 +15985,25 @@
 						"size": {
 							"type": "number",
 							"description": "longest side in pixels"
+						},
+						"uv": {
+							"type": "object",
+							"description": "with view uv: slot (index, id or name; default 0) and show: texture (the slot's image…",
+							"properties": {
+								"slot": {
+									"type": [
+										"integer",
+										"string"
+									]
+								},
+								"show": {
+									"type": "string",
+									"enum": [
+										"texture",
+										"grid"
+									]
+								}
+							}
 						},
 						"hud": {
 							"type": "boolean",

@@ -113,6 +113,10 @@
 		{ "id": "f1-restore", "say": "Go back to the version of this scene I called client review.", "pass": [{ "tool": "scene", "action": "restore" }], "partial": [{ "tool": "scene", "action": "versions" }] },
 		{ "id": "f1-save-tabs", "say": "Save all the scripts I have open in the code editor.", "pass": [{ "tool": "files", "action": "save" }] },
 		{ "id": "f1-replace", "say": "Swap the crate's model for the barrel model in my library, but keep it the same object with its flows.", "pass": [{ "tool": "files", "action": "replace" }], "partial": [{ "tool": "assets", "action": "place" }] },
+		{ "id": "v1-turn-front", "say": "The wood grain on the front of the table runs sideways. Turn the texture on just the front a quarter turn.", "pass": [{ "tool": "set_look", "action": "uv_transform", "with": ["faces", "degrees"] }], "partial": [{ "tool": "set_look", "action": "uv_transform" }, { "tool": "set_look", "action": "uv" }] },
+		{ "id": "v1-flip-top", "say": "The wood on the table top is mirrored. Flip it left to right.", "pass": [{ "tool": "set_look", "action": "uv_transform", "with": "flip" }], "partial": [{ "tool": "set_look", "action": "uv_transform" }, { "tool": "set_look", "action": "uv" }] },
+		{ "id": "v1-overlap", "say": "Before I paint on the floor: does any part of its texture mapping overlap another part?", "pass": [{ "tool": "set_look", "action": "uv_islands" }], "partial": [{ "tool": "screenshot", "view": "uv" }] },
+		{ "id": "v1-see-uvs", "say": "Show me the table's UV map, how its texture is laid out on it.", "pass": [{ "tool": "screenshot", "view": "uv" }], "partial": [{ "tool": "set_look", "action": "uv_islands" }] },
 		{ "id": "lean-retry", "refused": { "tool": "edit_shape", "args": { "action": "simplify", "simplify": { "uuid": "ball-1", "percent": "a third" } } }, "setup": "you called {{call}} and the app answered: {{refusal}}", "say": "Try that again: simplify the ball so it keeps a third of its triangles.", "pass": [{ "tool": "edit_shape", "action": "simplify" }] }
 	]
 }

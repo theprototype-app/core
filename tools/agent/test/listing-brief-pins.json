@@ -4,8 +4,8 @@
 		"brief": "13b395b5f0a3"
 	},
 	"screenshot": {
-		"description": "5eb8e1c5b4d5",
-		"brief": "c181da53e44e"
+		"description": "646c3482088e",
+		"brief": "09f38ee873de"
 	},
 	"where_are_users": {
 		"description": "f4939e6575e4",
@@ -130,6 +130,14 @@
 	"set_uv": {
 		"description": "681e1bbf064d",
 		"brief": "068318029e18"
+	},
+	"uv_islands": {
+		"description": "a514b6ac2102",
+		"brief": "6b13fa727a5f"
+	},
+	"transform_uv": {
+		"description": "22f3dcb05f61",
+		"brief": "899459eda493"
 	},
 	"take_photo": {
 		"description": "a4c02fc2f4fd",

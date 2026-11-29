@@ -88,6 +88,7 @@
 	import ContextMenu from '../ContextMenu.svelte';
 	import ShaderNode from './nodes/ShaderNode.svelte';
 	import ShaderSidebar from './ShaderSidebar.svelte';
+	import ShaderPreview from './ShaderPreview.svelte';
 	import GraphTree from './GraphTree.svelte';
 	import ShaderTexturePicker from './nodes/ShaderTexturePicker.svelte';
 	import ShaderVectorInput from './nodes/ShaderVectorInput.svelte';
@@ -1008,7 +1009,19 @@
 							onclick={() => (propsTab = 'settings')}
 							><Icon name="settings" size={16} aria-hidden="true" /></button
 						>
+						<!-- 108 M2: this shader on a sample sphere -->
+						<button
+							class:active={propsTab === 'preview'}
+							id="shader-preview-tab"
+							title="Preview on a sphere"
+							aria-label="Preview this shader on a sphere"
+							onclick={() => (propsTab = 'preview')}><Icon name="eye" size={16} aria-hidden="true" /></button
+						>
 					</div>
+
+					{#if propsTab === 'preview'}
+						<ShaderPreview {scope} />
+					{:else}
 
 					{#if propsTab === 'info' && selectedNode && selectedDef}
 						<div class="shader-props-body" id="shader-props-node">
@@ -1140,6 +1153,7 @@
 								</p>
 							{/if}
 						</div>
+					{/if}
 					{/if}
 {/snippet}
 

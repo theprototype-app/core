@@ -372,6 +372,9 @@ export function previewBaseMaterial() {
 
 /** @type {null | ((material: any) => Promise<any>)} test seam: the verdict without a GPU */
 let sandboxOverride = null;
+/** test seams: a driver that never finishes, and the box's length */
+let sandboxStuck = false;
+let sandboxMs = SANDBOX_COMPILE_MS;
 
 /** is there a renderer to test on (or a test verdict)? */
 export function sandboxAvailable() {
@@ -398,11 +401,11 @@ export async function sandboxCompile(material, opts = {}) {
 	let unsubscribe = () => {};
 	try {
 		const outcome = await Promise.race([
-			renderer.compileAsync(scene, camera).then(
+			(sandboxStuck ? new Promise(() => {}) : renderer.compileAsync(scene, camera)).then(
 				() => 'ready',
 				() => 'error'
 			),
-			new Promise((resolve) => (timer = setTimeout(() => resolve('timeout'), opts.timeoutMs ?? SANDBOX_COMPILE_MS))),
+			new Promise((resolve) => (timer = setTimeout(() => resolve('timeout'), opts.timeoutMs ?? sandboxMs))),
 			new Promise((resolve) => {
 				let first = true;
 				unsubscribe = contextLost.subscribe((lost) => {
@@ -412,7 +415,7 @@ export async function sandboxCompile(material, opts = {}) {
 			})
 		]);
 		if (outcome === 'lost' || gl.isContextLost?.()) return { status: 'lost', errors: ['the graphics context was lost during the test, so nothing was changed'] };
-		if (outcome === 'timeout') return { status: 'timeout', errors: ['the graphics driver did not finish compiling this shader in ' + (opts.timeoutMs ?? SANDBOX_COMPILE_MS) / 1000 + ' s, so nothing was changed'] };
+		if (outcome === 'timeout') return { status: 'timeout', errors: ['the graphics driver did not finish compiling this shader in ' + (opts.timeoutMs ?? sandboxMs) / 1000 + ' s, so nothing was changed'] };
 		const program = renderer.properties?.get?.(material)?.currentProgram;
 		program?.getUniforms?.(); // what makes three run its check and fill the diagnostics
 		const d = program?.diagnostics;
@@ -486,5 +489,9 @@ export async function sandboxPicture(material, opts = {}) {
 /** Test seams for the sandbox (unit tests have no GPU; e2e can force a verdict). */
 export const shaderSandboxForTest = {
 	/** @param {null | ((material: any) => Promise<any>)} fn */
-	setVerdict: (fn) => void (sandboxOverride = fn)
+	setVerdict: (fn) => void (sandboxOverride = fn),
+	/** @param {boolean} on a compile that never finishes (the box or a context loss decides) */
+	setStuck: (on) => void (sandboxStuck = on),
+	/** @param {number} ms the time box */
+	setTimeoutMs: (ms) => void (sandboxMs = ms > 0 ? ms : SANDBOX_COMPILE_MS)
 };

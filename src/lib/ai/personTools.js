@@ -33,7 +33,11 @@ const SHOW_DESCRIPTION =
 	'Profiler and Statistics (read-only views), Free assets, Preview (the selected Explorer file), Debugger, Chat, Assistant; or name "Dock", "Left sidebar", "Right sidebar" to open, close or toggle them (close hides, tabs stay open). ' +
 	'An unknown name opens nothing and the error lists the valid names: never guess another panel. The answer says visible and front truthfully. ' +
 	'Panels belong to Edit: while the person plays, panel and layout calls are refused (panels still reads). ' +
-	'layout = apply a saved layout by name, or save the current one under a new name. ' +
+	'layout = apply a saved layout by name (unsaved Code tabs: the person is asked first), save the current one under a new name, list, delete (Back puts it back), fullscreen (a button for the person: full screen needs their click). ' +
+	'arrange = several moves in ONE call and ONE Back, in order, all or nothing: moves: [{name, to: dock | left | right | floating}, {name, close: true}, {split: [a, b], ratio: 0.5} (the dock side by side), {unsplit: a}, {group: [a, b]} (floating windows as tabs of one window), {ungroup: a}, {size: {dock: px, left: px, right: px}}]. ' +
+	'panel maximize also takes a floating window (its full size, or into the dock maximized; restore puts it back); popout = a button for the person to open the panel in its own browser window (it needs their click). ' +
+	'Inspector / Configure Scene: section = open (expand and scroll to) a section by name, or "Section:row"; with state collapse / expand that section; filter = the Inspector search text ("" clears); panels lists the open Inspector\'s sections. ' +
+	'Layout changes are refused in a VR headset, while the person drags a window, and while Windows > Lock layout is on; on a phone only open, close and layouts. ' +
 	'camera = move their editor view to frame objects (frame: [uuids], select: true also selects them), to a position + target, or let them look through a scene camera (through: uuid); ' +
 	'code = open a file or a Script / Behaviour node\'s code in their Code tab and highlight lines [line, to], a range, or the first match of find, without focusing their editor (no caret, no phone keyboard; focus: true puts the caret there); ' +
 	'reveal = show a Library file or folder in their Explorer (tree expanded, selected, scrolled to; state "open" opens a folder); ' +
@@ -92,18 +96,21 @@ export const PERSON_AI_TOOLS = [
 			parameters: {
 				type: 'object',
 				properties: {
-					action: { type: 'string', enum: ['panels', 'panel', 'layout', 'camera', 'code', 'reveal', 'select', 'flow', 'back'], description: 'what to show (panels = the list, reads only)' },
+					action: { type: 'string', enum: ['panels', 'panel', 'layout', 'arrange', 'camera', 'code', 'reveal', 'select', 'flow', 'back'], description: 'what to show (panels = the list, reads only)' },
 					name: { type: 'string', description: 'panel: a panel title from panels (Animation, UV editor, Profiler, ...) or Dock / Left sidebar / Right sidebar; layout: the layout name' },
 					state: {
 						type: 'string',
-						enum: ['open', 'close', 'focus', 'toggle', 'move', 'maximize', 'restore', 'collapse', 'expand', 'apply', 'save'],
-						description: 'panel: default open (with to: opens it there); focus brings an open one to the front; move needs to; collapse / expand need pane. layout: apply (default) or save. reveal: open = open the folder'
+						enum: ['open', 'close', 'focus', 'toggle', 'move', 'maximize', 'restore', 'collapse', 'expand', 'popout', 'apply', 'save', 'list', 'delete', 'fullscreen'],
+						description: 'panel: default open (with to: opens it there); focus brings an open one to the front; move needs to; collapse / expand need pane or section. layout: apply (default), save, list, delete, fullscreen. reveal: open = open the folder'
 					},
 					to: {
 						description: 'panel: where to move it — dock, left, right or floating. code: with line, the last line to select',
 						anyOf: [{ type: 'string', enum: ['dock', 'left', 'right', 'floating'] }, { type: 'number' }]
 					},
 					pane: { type: 'string', description: 'panel collapse / expand: one of the panel\'s own sidebars (panels lists paneNames: tree, files, tools, ...)' },
+					moves: { type: 'array', items: { type: 'object' }, description: 'arrange: the steps, in order (at most 12)' },
+					section: { type: 'string', description: 'Inspector / Configure Scene: a section name ("Fog", "Physics") or "Section:row"' },
+					filter: { type: 'string', description: 'Inspector / Configure Scene: the search box text ("" clears)' },
 					uuids: { type: 'array', items: { type: 'string' }, description: 'select: the objects' },
 					mode: { type: 'string', enum: ['set', 'add', 'remove', 'clear'], description: 'select: default set' },
 					focus: { type: 'boolean', description: 'code: true = focus their editor with the caret on it (default: highlight only)' },

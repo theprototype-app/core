@@ -3124,6 +3124,30 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   names, a family call one level in) serves every `with` (a list = all of them), plus `do` (play_mode) and `state` (show);
   `isRead` folds `personToolReads` and play status. (5) A lane suite is listed in `tests/e2e/battery.json` in its own PR
   (batteryDesk unit; 107b-layout's was added here). Agent contract 1.17.0; listing 37 tools 122,144 B / 49,529 tok.
+- **ROADMAP 108 A1 (108-assistant) — HAND A TASK TO THE PERSON'S OWN ASSISTANT.** Connector `run {action: "assistant",
+  task}` = the dispatcher's OWN tool `assistant_task` (answered like join_session, never in the in-app Assistant's list;
+  `connectorOnlyTools()` holds its text, `CONNECTOR_SCHEMAS` its schema). Pure half `connector/handoverCore.js` (imports
+  nothing: limits, pace, the words, `INNER_LEFT_OUT`, `replyOf`, `assistantStatus`), runtime `connector/handover.js` (the
+  connector chunk; showGrants / personAsk / `ai/client.js` by dynamic import, so no new chunk). THE RUN: a fresh
+  transcript (system prompt + a preamble saying the task is from "<app>", not the person) on the person's own provider
+  (`activeAiConfig`), `runChat` with the Assistant's 12-step limit; never the person's chat, never added to it. NO
+  ESCALATION: every tool call of the run goes through `dispatcher.innerCall` (blocked list, schema, scope, then the same
+  `deps.agent.exec`) with the asking app PINNED as `who()` (`connector.js pinnedApp`), so grant questions and refusals
+  are the app's, never "The assistant"'s. NO LOOPS: `INNER_LEFT_OUT` (assistant_task, status, screenshot, wait_for_edit,
+  join_session, where_are_users, what_can_you_do) is never offered and is refused if named. ONE UNDO STEP: the run holds
+  one history batch; tpAgent's per-call batches stand down while `holdsBatch()` (connector agent deps + personSceneEdit).
+  ONE AT A TIME: `start()` is synchronous up to the provider call; a second hand-over waits up to 90 s then answers busy;
+  the app's own non-read calls are refused `busy` while a run goes; a hand-over while the person's own prompt runs
+  (`aiBusy`) is refused busy. A call waits 90 s for the reply (the Worker gives a call 120 s), then answers `running`;
+  `reply: true` waits again. CONSENT: first-use kind `assistant` (GRANT_KINDS, Privacy row "Give tasks to my Assistant",
+  Revoke), keyed app + kind, never in show's combined question nor an older "Allow everything" (the undo rule); "An AI
+  app" gets no Always. While a run goes the sticky toast `handover-line` shows the app, the first 120 characters and
+  Stop (= `aiState.setHandedRun` stop, which the chat window's Stop also calls); the closing line offers Undo only while
+  the run's step is still on top. Limits: 2000 characters, 6 per 10 min, viewer / look-only / no provider refused with
+  the reason; a provider failure says only its HTTP status. `status.assistant {available, busy, providerSet: yes|no}`;
+  `what_can_you_do` carries `handOver` (when to hand over vs act directly). LOCAL ONLY: no new wire message and no mark
+  on another peer (QUESTIONS-108-assistant Q1: a peer-visible busy mark is a card). Suites: vitest `handover108`; e2e
+  `connector-assistant-108` (one tab, stubbed provider via page.route, holds in a page fetch wrapper).
 - **ROADMAP 109 (109-licence) — LICENCE AND TRADEMARK HYGIENE.** `LICENSE` stays the EXACT MIT text (only the copyright
   line, `2024-2026 AlexZ005 and contributors`): GitHub's licensee read a preface or a trailing note in it as NOASSERTION
   (measured), so the files NOT under MIT (logo, favicon, app icons, `static/library/default/ThePrototypeLogo/*`) are

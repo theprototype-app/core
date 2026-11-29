@@ -100,7 +100,9 @@ const isRead = (c) => READS.has(c.tool) || READS.has(c.fine) || personToolReads(
 export function score(r, calls) {
 	for (let i = 0; i < calls.length; i++) {
 		if (!r.pass.some((w) => matches(w, calls[i], calls.slice(0, i)))) continue;
-		const wrongFirst = calls.slice(0, i).some((c) => c.error || !isRead(c));
+		// 108 A1: `first` = the call a row expects before its pass call (a hand-over before its reply: true), never wrong
+		const expected = (/** @type {any} */ c) => !!r.first && !c.error && matches(r.first, c, []);
+		const wrongFirst = calls.slice(0, i).some((c) => (c.error || !isRead(c)) && !expected(c));
 		return wrongFirst ? 'partial' : 'pass';
 	}
 	if ((r.partial ?? []).some((w) => calls.some((c, i) => matches(w, c, calls.slice(0, i))))) return 'partial';

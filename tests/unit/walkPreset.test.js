@@ -11,6 +11,50 @@ import { tickConstraints, resetConstraintRuntimeForTest, gaitDebug } from '../..
 const require = createRequire(import.meta.url);
 const { buildBug } = require('../e2e/gaitFixtures.cjs');
 
+/** a KayKit-shaped skinned biped: root > hips > legs (foot joints 0.166 above the ground), and beside hips under root the
+ * rig's IK controls (IK-foot, IK-toe, kneeIK: skin joints no vertex follows), low and lateral */
+function skinnedBiped() {
+	const root = new THREE.Group();
+	root.name = 'Knight';
+	const bone = (/** @type {string} */ name, /** @type {THREE.Object3D} */ parent, /** @type {number[]} */ p) => {
+		const b = new THREE.Bone();
+		b.name = name;
+		b.position.set(p[0], p[1], p[2]);
+		parent.add(b);
+		return b;
+	};
+	const rig = bone('root', root, [0, 0, 0]);
+	const hips = bone('hips', rig, [0, 0.4, 0]);
+	/** @type {THREE.Bone[]} */
+	const weighted = [hips];
+	for (const [s, sx] of /** @type {[string, number][]} */ ([['l', 1], ['r', -1]])) {
+		const up = bone('upperleg.' + s, hips, [sx * 0.17, 0.12, 0]);
+		const low = bone('lowerleg.' + s, up, [0, -0.23, 0.01]);
+		const foot = bone('foot.' + s, low, [0, -0.124, -0.03]);
+		weighted.push(up, low, foot);
+		const ik = bone('IK-foot.' + s, rig, [sx * 0.17, 0.145, -0.02]);
+		bone('IK-toe.' + s, ik, [0, -0.12, -0.1]);
+		bone('kneeIK.' + s, rig, [sx * 0.17, 0.3, 0.5]);
+	}
+	const bones = /** @type {THREE.Bone[]} */ ([]);
+	root.traverse((n) => {
+		if (/** @type {any} */ (n).isBone) bones.push(/** @type {THREE.Bone} */ (n));
+	});
+	const geo = new THREE.BoxGeometry(0.4, 0.8, 0.3, 1, 4, 1);
+	const n = geo.attributes.position.count;
+	const idx = new Uint16Array(n * 4), w = new Float32Array(n * 4);
+	for (let v = 0; v < n; v++) {
+		idx[v * 4] = bones.indexOf(weighted[v % weighted.length]);
+		w[v * 4] = 1;
+	}
+	geo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(idx, 4));
+	geo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(w, 4));
+	const mesh = new THREE.SkinnedMesh(geo, new THREE.MeshBasicMaterial());
+	root.add(mesh);
+	mesh.bind(new THREE.Skeleton(bones));
+	return root;
+}
+
 describe('findLegs', () => {
 	for (const n of [2, 4, 6, 8]) {
 		it(`finds ${n} legs, the hull, ik2 on the feet`, () => {
@@ -76,6 +120,13 @@ describe('findLegs', () => {
 		expect(got.legs.map((/** @type {any} */ l) => l.foot).sort()).toEqual(['LeftFoot', 'RightFoot']);
 		expect(got.hull).toBe('Hips');
 	});
+	it("a skinned rig's control bones (IK-foot, knee pole) are not legs: only bones that move the skin", () => {
+		const root = skinnedBiped();
+		const got = /** @type {any} */ (findLegs(root));
+		expect(got.error).toBeUndefined();
+		expect(got.legs.map((/** @type {any} */ l) => l.foot).sort()).toEqual(['foot.l', 'foot.r']);
+		expect(got.hull).toBe('hips');
+	});
 });
 
 describe('makeItWalk', () => {
@@ -110,6 +161,25 @@ describe('makeItWalk', () => {
 		expect(again.added).toBe(0);
 		expect(bug.userData.constraints.length).toBe(7);
 		expect(bug.userData.constraints[0].id).toBe(list[0].id);
+	});
+	it('a rigged foot joint resting above the ground plants that high: the soles and the body do not sink', () => {
+		const root = skinnedBiped();
+		group.add(root);
+		const res = /** @type {any} */ (makeItWalk(root.uuid));
+		expect(res.ok).toBe(true);
+		const rest = res.legs[0].home[1];
+		expect(rest).toBeGreaterThan(0.02);
+		const hips = /** @type {THREE.Object3D} */ (root.getObjectByName('hips'));
+		for (let f = 0; f < 240; f++) {
+			root.position.z = f * 0.006;
+			tickConstraints({ now: f * (1000 / 60) });
+		}
+		const d = gaitDebug()[0];
+		expect(d.steps).toBeGreaterThan(4);
+		for (const foot of d.feet) if (!foot.swinging) expect(Math.abs(foot.planted[1] - rest)).toBeLessThan(1e-3);
+		root.updateWorldMatrix(true, true);
+		// the hips dip a little as straight legs reach for a stride, never by the foot's rest height (0.166 m here)
+		expect(hips.getWorldPosition(new THREE.Vector3()).y).toBeGreaterThan(0.4 - 0.06);
 	});
 	it('keeps IK entries the body already has (on the hull)', () => {
 		const bug = buildBug(THREE, { legs: 4, kind: 'ikchain', noWalk: true });

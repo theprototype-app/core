@@ -305,6 +305,9 @@ export function tickGait(group, now, setOverride, liveOverride, opts = {}) {
 	return legsRun;
 }
 
+/** how high a leg's foot joint rests above the body's ground (body origin), world units @param {LegState} leg @param {number} scale */
+const soleOf = (leg, scale) => Math.max(0, leg.home.y) * scale;
+
 /**
  * One body's frame. @param {Body} b @param {number} dt @param {number} clockSec @param {number} now
  * @param {(uuid: string, id: string, patch: any) => void} setOverride @param {{pace?: number, mode?: string} | null} live
@@ -323,12 +326,14 @@ function stepBody(b, dt, clockSec, now, setOverride, live, opts) {
 	const scale = _w.setFromMatrixScale(root.matrixWorld).y || 1;
 	const reachW = Math.max(0.3, gait.stride * 3) * scale;
 	const ground = { physicsRunning: !!opts.physicsRunning, skip: root };
-	// 1. homes, their velocities, and how far each planted foot is from its home
+	// 1. homes, their velocities, and how far each planted foot is from its home. A foot joint that rests above the
+	//    body's ground (a rigged model's ankle or toe joint, inside the shoe) plants that high above the ground, or
+	//    the soles sink and the body sinks with them; a bug's tips rest on it (0)
 	for (const leg of legs) {
 		leg.homeW.copy(leg.home).applyMatrix4(root.matrixWorld);
 		if (!leg.ready) {
 			const g = probeGround(_v.copy(leg.homeW).setY(leg.homeW.y + reachW), reachW * 3, ground);
-			plant(leg, _v.copy(leg.homeW).setY(g ? g.y : leg.homeW.y), g?.on ?? null);
+			plant(leg, _v.copy(leg.homeW).setY(g ? g.y + soleOf(leg, scale) : leg.homeW.y), g?.on ?? null);
 			leg.homePrev.copy(leg.homeW);
 			leg.vel.set(0, 0, 0);
 			leg.ready = true;
@@ -367,6 +372,7 @@ function stepBody(b, dt, clockSec, now, setOverride, live, opts) {
 			if (s.t >= 0.55) {
 				const pick = chooseLanding(from, reachW * 3, leg, root, sg, ground);
 				s.to.copy(pick.point);
+				s.to.y += soleOf(leg, scale);
 				s.on = pick.on;
 				s.locked = true;
 				if (s.on) {
@@ -375,7 +381,7 @@ function stepBody(b, dt, clockSec, now, setOverride, live, opts) {
 				}
 			} else {
 				const g = probeGround(from, reachW * 3, ground);
-				s.to.set(land[0], g ? g.y : leg.homeW.y, land[2]);
+				s.to.set(land[0], g ? g.y + soleOf(leg, scale) : leg.homeW.y, land[2]);
 				s.on = g?.on ?? null;
 			}
 		} else if (s.on && s.on.parent) {

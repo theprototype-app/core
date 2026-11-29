@@ -29,7 +29,10 @@ function jointTest(body) {
 	body.traverse((n) => {
 		if (/** @type {any} */ (n).isBone) bones = true;
 	});
-	if (bones) return (n) => !!n.isBone;
+	if (bones) {
+		const deform = deformingBones(body);
+		return deform ? (n) => !!n.isBone && deform.has(n) : (n) => !!n.isBone;
+	}
 	return (n) => {
 		if (n === body || isHelper(n) || n.isLight || n.isCamera) return false;
 		const kids = n.children.filter((/** @type {any} */ c) => !isHelper(c));
@@ -37,6 +40,30 @@ function jointTest(body) {
 		if (kids.length) return true;
 		return !!n.parent?.isMesh && n.parent !== body;
 	};
+}
+
+/**
+ * The bones that move the skin, and the bones they hang from; null when no skinned mesh weights any bone. A rig's
+ * control bones (an exported IK-foot, a knee pole, a heel roll: skin joints that no vertex follows) are not legs.
+ * @param {THREE.Object3D} body @returns {Set<THREE.Object3D> | null}
+ */
+function deformingBones(body) {
+	/** @type {Set<THREE.Object3D>} */
+	const out = new Set();
+	body.traverse((/** @type {any} */ m) => {
+		const idx = m.isSkinnedMesh ? m.geometry?.attributes?.skinIndex : null;
+		const w = m.isSkinnedMesh ? m.geometry?.attributes?.skinWeight : null;
+		const list = m.skeleton?.bones;
+		if (!idx || !w || !list) return;
+		for (let v = 0; v < idx.count; v++)
+			for (let k = 0; k < idx.itemSize; k++) if (w.getComponent(v, k) > 0) {
+				const b = list[idx.getComponent(v, k)];
+				if (b) out.add(b);
+			}
+	});
+	if (!out.size) return null;
+	for (const b of [...out]) for (let p = b.parent; p && p !== body; p = p.parent) out.add(p);
+	return out;
 }
 
 /** the first node named `name` inside `root` (the runtime's nodeIn rule) @param {THREE.Object3D} root @param {string} name

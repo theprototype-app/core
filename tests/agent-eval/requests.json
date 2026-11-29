@@ -103,6 +103,11 @@
 		{ "id": "s1-line-up", "say": "Line up the crate, the ball and the table along their left edges.", "pass": [{ "tool": "edit_shape", "action": "align" }], "partial": [{ "tool": "update_objects" }] },
 		{ "id": "s1-merge-lamp", "say": "Turn the lamp into one single mesh so I can model it.", "pass": [{ "tool": "edit_shape", "action": "convert" }], "partial": [{ "tool": "edit_shape", "action": "mesh" }, { "tool": "group_objects" }] },
 		{ "id": "s1-snap-grid", "say": "Turn on snapping with quarter-metre steps and hide the grid for me.", "pass": [{ "tool": "show", "action": "view", "with": ["snap", "grid"] }], "partial": [{ "tool": "show", "action": "view" }] },
+		{ "id": "r1-record-slow", "say": "Record ten seconds of my scene and tell me what is making it slow.", "pass": [{ "tool": "run", "action": "record", "do": "start" }], "partial": [{ "tool": "run", "action": "stats" }] },
+		{ "id": "r1-compare", "say": "Is it faster now than before I added the trees? I have recordings from before and after.", "pass": [{ "tool": "run", "action": "record", "do": "compare" }], "partial": [{ "tool": "run", "action": "record", "do": "list" }] },
+		{ "id": "r1-keep", "say": "Save that last performance recording into my Library as a file so I can keep it.", "pass": [{ "tool": "run", "action": "record", "do": "keep" }] },
+		{ "id": "r1-quality-low", "say": "My phone is struggling. Turn the quality down to low on this device.", "pass": [{ "tool": "set_look", "action": "quality" }] },
+		{ "id": "r1-fps", "say": "What's my frame rate right now, and how much memory is the app using?", "pass": [{ "tool": "status" }], "partial": [{ "tool": "run", "action": "stats" }] },
 		{ "id": "lean-retry", "refused": { "tool": "edit_shape", "args": { "action": "simplify", "simplify": { "uuid": "ball-1", "percent": "a third" } } }, "setup": "you called {{call}} and the app answered: {{refusal}}", "say": "Try that again: simplify the ball so it keeps a third of its triangles.", "pass": [{ "tool": "edit_shape", "action": "simplify" }] }
 	]
 }

@@ -4,7 +4,7 @@ import { agentBudgetReport } from '../../src/lib/sceneBudget.js';
 describe('agentBudgetReport (status sceneBudget, mcp-shapes item 10)', () => {
 	it('compact: the numbers, the worst tier and the profile; no over list while green', () => {
 		const r = agentBudgetReport({ at: 1, profile: 'desktop', objects: 12, meshes: 10, triangles: 5000, calls: 40, textures: 3, lights: 2, frameP95: 16.66, heap: 1e9, longTasks: null });
-		expect(r).toEqual({ tier: 'green', profile: 'desktop', objects: 12, meshes: 10, triangles: 5000, calls: 40, textures: 3, lights: 2, frameP95: 16.7 });
+		expect(r).toEqual({ tier: 'green', profile: 'desktop', objects: 12, meshes: 10, triangles: 5000, calls: 40, textures: 3, lights: 2, frameP95: 16.7, memory: { jsHeapMB: 954 } });
 	});
 	it('a budget past green says so, judged on the vr profile', () => {
 		const r = agentBudgetReport({ at: 1, profile: 'vr', objects: 10, triangles: 700000, calls: 400 });
@@ -136,5 +136,20 @@ describe('107: status judges a phone by the phone limits, as the Statistics wind
 			setPhoneDevice(false);
 		}
 		expect(agentBudgetReport(m, []).profile).toBe('vr');
+	});
+});
+
+// 107b R1 (107b-perf): fps, memory and stalls in status, the Statistics window's own lines
+describe('agentBudgetReport: fps, memory, stalls (107b R1)', () => {
+	it('fps = the median frame, memory = JS heap MB + geometries, stalls = long tasks a minute', () => {
+		const r = agentBudgetReport({ at: 1, profile: 'desktop', objects: 3, triangles: 900, calls: 9, frameP95: 18, fps: 58, heap: 200 * 1048576, geometries: 41, longTasks: 3, longestTask: 140, longTasksAvailable: true });
+		expect(r.fps).toBe(58);
+		expect(r.memory).toEqual({ jsHeapMB: 200, geometries: 41 });
+		expect(r.stalls).toEqual({ longTasksPerMin: 3, longestTaskMs: 140 });
+	});
+	it('a browser without long tasks says nothing about them; an idle view reports no fps', () => {
+		const r = agentBudgetReport({ at: 1, profile: 'desktop', triangles: 0, calls: 0, sceneTriangles: 50, fps: 60, longTasks: 0, longTasksAvailable: false });
+		expect('fps' in r).toBe(false);
+		expect('stalls' in r).toBe(false);
 	});
 });

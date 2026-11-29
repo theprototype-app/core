@@ -1104,7 +1104,8 @@
 		scene: 'map', // 21-F4: a level (.tpscene)
 		anim: 'person-standing', // 57 M1: an animation clip (.tpanim)
 		splat: 'scan-box', // 102: a Gaussian splat (.ply / .spz / .splat)
-		tpchat: 'message-square' // 56 C10: a chat of the scene (Scene ▸ chats)
+		tpchat: 'message-square', // 56 C10: a chat of the scene (Scene ▸ chats)
+		perf: 'gauge' // 107b R1: a kept Profiler recording (.tpprof)
 	};
 	// semantic icon colors (ui.css classes over the --icon-* theme tokens)
 	/** R22-R7: what a kind is CALLED in the filter. The store values are internal
@@ -1118,11 +1119,12 @@
 		prefab: 'Prefabs',
 		scene: 'Scenes',
 		anim: 'Animation clips',
-		splat: 'Gaussian splats'
+		splat: 'Gaussian splats',
+		perf: 'Performance recordings'
 	};
 	/** R22-R7: the filter's fixed order. Every kind the Explorer can hold, so the menu is
 	 * a statement about the app rather than about this library's current contents. */
-	const FILTER_KINDS = ['image', 'object', 'splat', 'anim', 'audio', 'video', 'text', 'scene', 'prefab'];
+	const FILTER_KINDS = ['image', 'object', 'splat', 'anim', 'audio', 'video', 'text', 'scene', 'prefab', 'perf'];
 	const KIND_COLORS: Record<string, string> = {
 		image: 'ico-image',
 		audio: 'ico-audio',
@@ -7052,6 +7054,18 @@
 				name: item.name,
 				onClose: () => gridEl?.focus()
 			});
+		} else if (item.kind === 'perf') {
+			// 107b R1: a kept Profiler recording (.tpprof) opens in the Profiler ("Showing … (not saved)", with Save)
+			const blob = await itemBlob(item.id);
+			if (!blob) return showToast(item.name + ' has no bytes on this device yet');
+			try {
+				const { decodeTpprof } = await import('$lib/perf/tpprof.js');
+				const doc = decodeTpprof(new Uint8Array(await blob.arrayBuffer()));
+				const { openProfiler } = await import('$lib/perf/profilerView.js');
+				await openProfiler({ doc, label: String(doc.meta?.name || item.name) });
+			} catch (e: any) {
+				showToast(item.name + ': ' + String(e?.message ?? e).slice(0, 120));
+			}
 		}
 	}
 </script>

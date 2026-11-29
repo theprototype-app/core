@@ -7,7 +7,7 @@
 /** standalone connector tools: the listed description (their own text, before the guidance lines) */
 export const CONNECTOR_BRIEF = Object.freeze({
 	status:
-		'Where the agent is: connection state, whether the host has let it in, its role (viewer edits stay local), the app version, and why any tool is missing. sceneBudget says how heavy the scene is (objects, triangles, draw calls, textures, lights, frame time p95, tier green / amber / red): build lighter, or stop adding, while it is not green; top = the objects to lighten first. access: look-only (read only) or edit. openQuestions = the questions still waiting, each with its confirmId: use it rather than asking again.',
+		'Where the agent is: connection state, whether the host has let it in, its role (viewer edits stay local), the app version, and why any tool is missing. sceneBudget says how heavy the scene is (objects, triangles, draw calls, textures, lights, frame time p95, fps, memory, stalls, tier green / amber / red): build lighter, or stop adding, while it is not green; top = the objects to lighten first. access: look-only (read only) or edit. openQuestions = the questions still waiting, each with its confirmId: use it rather than asking again.',
 	screenshot:
 		'See the scene: a PNG of a clean frame (no gizmos, no people) from a temporary camera, never moving anyone\'s view. view: current | top | front | iso | focus | camera (focus needs uuid or uuids; camera looks through the scene camera uuid); from = an angle or {yaw, pitch}; camera = a free {position, target}. Answers with the camera it used and frame: the picture in words, for a client that cannot see images. postEffects: true draws the scene\'s post effects too; hud: true the game HUD on top; avatars: true keeps the people in.',
 	where_are_users:
@@ -59,7 +59,7 @@ export const ACTION_BRIEF = Object.freeze({
 	set_sky: 'The sky and the air: a look preset (daylight, sunset, night, clearsky, starlight …), a sky image by name or from the library (never a URL), background, fog and exposure. "Make it night": preset night.',
 	set_light: 'The scene\'s own lighting: sun (or null for none), ambient, environment lights (add / update / remove, at most 8) and shadowQuality. Lamps and spots in the scene are objects: create_objects kind light.',
 	set_quality:
-		'Ask the person to raise THIS device\'s quality when an answer says post effects are not shown here for reason "quality tier". The person gets a card on their own screen (Allow / Keep) and answers; nothing changes until they allow, nothing changes on anyone else\'s device, nothing goes into the scene.',
+		'Ask the person to change THIS device\'s quality (high, medium, low, auto; hold = keep this level; full = no automatic lowering), e.g. when post effects are not shown here for reason "quality tier". The person gets a card on their own screen (Allow / Keep) and answers; nothing changes until they allow, nothing changes on anyone else\'s device, nothing goes into the scene.',
 	set_look_preset: 'A pro look in one step: preset product, cinematic or stylised sets sky + light, exposure, tone mapping and the post effects together (ONE undo step). Replaces the scene\'s post effects.',
 	bake_light: 'Bake light (Pro look): corner shadows (AO) and bounced light for every object that does not move, saved with the scene. do: bake (the default; asks the host first like set_post), status, cancel, clear, strength.',
 	set_uv: 'Tile, shift or rotate a material slot\'s textures (tiling: 4 repeats a floor texture four times; tileSize: 0.3 = one repeat is 30 cm). Only that slot moves; the answer lists every slot\'s tiling and tileMetres.',
@@ -82,6 +82,8 @@ export const ACTION_BRIEF = Object.freeze({
 	// 107b-play: run {play, press}
 	play_mode: "Start / stop Play on the person's own screen, never VR / AR; Stop puts their view back. Stop a Play they started only when they ask.",
 	press_game: 'As a player in their Play: a HUD control (hud + value) or an object (click). Counts for everyone.',
+	// 107b-perf: run {record}
+	perf_recording: "Profiler recordings of the person's own device: start (wait), stop, list, read in words, compare two, rename, keep as a Library file.",
 	terrain: 'Make a terrain (no uuid: size, position) or change one (uuid): shape by noise (height = the highest peak, detail, edges flat|island|bowl, seed), sculpt and paint with ops, colour with up to 4 layers.',
 	scatter: 'Scatter many instances over a terrain or mesh (a forest, rocks on a beach): asset = a primitive or a search_assets model id; density per m² or count; rules {slope, height} and avoid. source = up to 200 REAL copies of an object.',
 	water: 'Water: without uuid it makes a body (kind tank, pool, round, lake or ocean; position = its bottom centre); with uuid it changes one or makes an object water. The answer gives surface (world height).',

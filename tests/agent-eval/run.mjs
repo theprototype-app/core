@@ -93,8 +93,8 @@ const matches = (want, c, before) =>
 /** @param {any} c */
 // 104: the person's tools read on some actions only (files list/read, scene list), the tab's own rule
 // 107b H1: undo_last {history} / {preview} only read
-// 107b P1: run {play, do: status} only reads; 107b-layout: show layout {state: list} only reads
-const isRead = (c) => READS.has(c.tool) || READS.has(c.fine) || personToolReads(c.tool, { action: c.action, state: c.state }) || (c.tool === 'undo_last' && (c.keys ?? []).some((k) => k === 'history' || k === 'preview')) || (c.fine === 'play_mode' && c.do === 'status');
+// 107b P1: run {play, do: status} only reads; 107b-layout: show layout {state: list} only reads; 107b-perf: run {record} status / list / read / compare
+const isRead = (c) => READS.has(c.tool) || READS.has(c.fine) || personToolReads(c.tool, { action: c.action, state: c.state }) || (c.tool === 'undo_last' && (c.keys ?? []).some((k) => k === 'history' || k === 'preview')) || (c.fine === 'play_mode' && c.do === 'status') || (c.fine === 'perf_recording' && personToolReads('perf_recording', { do: c.do }));
 
 /** @param {any} r @param {any[]} calls @returns {'pass'|'partial'|'fail'} */
 export function score(r, calls) {

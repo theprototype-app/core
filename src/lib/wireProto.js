@@ -76,7 +76,8 @@ export function myCaps(opts = {}) {
 	// keeps and forwards the document but draws the slot's own material (People says so: #peers-older-slots).
 	// `rj` (1.78.1): a returning link proves itself (rejoinLinks: the `rjs` secret, the `rjc`/`rjp` exchange)
 	// 64-extrude `vs`: vector shapes and their solids — a peer without it gets an extruded shape as a plain mesh
-	const caps = { wb: 1, dev: 1, lk: 1, rj: 1, slots2: 1, slotShaders: 1, vs: 1 };
+	// 108 M3 `lf`: sweep and loft — a peer without it gets a loft as a plain mesh (`loftFallback`)
+	const caps = { wb: 1, dev: 1, lk: 1, rj: 1, slots2: 1, slotShaders: 1, vs: 1, lf: 1 };
 	if (opts.fc) caps.fc = 1;
 	// test seam: `localStorage.debugCapsOff = 'slots2'` dials as a build without that flag (the heal path)
 	try {

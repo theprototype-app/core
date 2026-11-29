@@ -331,7 +331,9 @@ function stepBody(b, dt, clockSec, now, setOverride, live, opts) {
 	const period = gait.stepTime * 2.2;
 	const moving = legs.some((l) => l.vel.lengthSq() > 0.0004 * scale * scale);
 	b.still = moving ? 0 : b.still + dt;
-	const lift = chooseSteps(state, b.groups, gait, gait.mode === 'clock' ? { phase: (clockSec / period) % 1 } : null, b.still > 0.25);
+	// standing still: the feet step onto their homes exactly (no lead along a velocity that is only decaying)
+	const resting = b.still > 0.25;
+	const lift = chooseSteps(state, b.groups, gait, gait.mode === 'clock' ? { phase: (clockSec / period) % 1 } : null, resting);
 	for (const i of lift) {
 		const leg = legs[i];
 		leg.swing = { from: leg.planted.clone(), to: leg.planted.clone(), t: 0, on: null, locked: false };
@@ -345,7 +347,7 @@ function stepBody(b, dt, clockSec, now, setOverride, live, opts) {
 		s.t = Math.min(1, s.t + dt / gait.stepTime);
 		if (!s.locked) {
 			const sg = { ...gait, stride: gait.stride * scale };
-			const land = landingPoint([leg.homeW.x, leg.homeW.y, leg.homeW.z], [leg.vel.x, leg.vel.y, leg.vel.z], sg);
+			const land = landingPoint([leg.homeW.x, leg.homeW.y, leg.homeW.z], resting ? [0, 0, 0] : [leg.vel.x, leg.vel.y, leg.vel.z], sg);
 			const from = _p.set(land[0], leg.homeW.y + b.fit.lift * scale + reachW, land[2]);
 			if (s.t >= 0.55) {
 				const pick = chooseLanding(from, reachW * 3, leg, root, sg, ground);

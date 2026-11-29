@@ -110,6 +110,9 @@
 		else showToast('Walks on ' + res.legs.length + ' legs' + (res.hull ? ', riding on ' + res.hull : '') + (res.added ? ' (' + res.added + ' leg IK added)' : ''));
 	}
 
+	/** the Add select's value (cleared after each pick) @type {string | undefined} */
+	let addValue = $state(undefined);
+
 	/** @param {string} kind */
 	function add(kind) {
 		if (!object || !kind) return;
@@ -286,7 +289,12 @@
 		{/each}
 		<div class="flex items-center gap-2">
 			<span class="w-20 shrink-0 text-text-muted">Add</span>
-			<ThemedSelect class="min-w-0 flex-1" id="constraints-add" items={ADD_ITEMS} value={undefined} placeholder="Add a constraint" clip={false} title="Add a constraint to the bottom of the stack" onchange={(v) => add(v)} />
+			<!-- 65: bound and cleared after each pick, so the same kind can be added twice in a row (the select fires on a
+			     change only, and used to keep the last pick) -->
+			<ThemedSelect class="min-w-0 flex-1" id="constraints-add" items={ADD_ITEMS} bind:value={addValue} placeholder="Add a constraint" clip={false} title="Add a constraint to the bottom of the stack" onchange={(v) => {
+				add(v);
+				addValue = undefined;
+			}} />
 		</div>
 	</div>
 </Section>

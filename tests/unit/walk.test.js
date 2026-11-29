@@ -350,3 +350,34 @@ describe('walk runtime: off, pace, the governor, a dynamic body', () => {
 		expect(lastResults.get(bug.uuid + '|g00')?.ok).toBe(true);
 	});
 });
+
+describe('clock mode at rest', () => {
+	beforeEach(() => {
+		resetConstraintRuntimeForTest();
+		objectsGroup.set(new THREE.Group());
+	});
+	for (const hz of [60, 47]) {
+		it(`standing still, every planted foot ends on its home (${hz} Hz frames): the same feet on every tab`, async () => {
+			const group = /** @type {any} */ (await new Promise((r) => objectsGroup.subscribe(r)()));
+			const bug = buildBug(THREE, { legs: 6, kind: 'ik2', mode: 'clock' });
+			group.add(bug);
+			let t = 0;
+			const ms = 1000 / hz;
+			// walk 3 s (the clock phase is the real session clock: step the frames in real time)
+			const until = performance.now() + 3200;
+			let f = 0;
+			while (performance.now() < until) {
+				if (f * ms < 2000) bug.position.z = f * ms * 0.0003;
+				tickConstraints({ now: t });
+				t += ms;
+				f++;
+				await new Promise((r) => setTimeout(r, ms));
+			}
+			const d = gaitDebug()[0];
+			for (const foot of d.feet) {
+				expect(foot.swinging).toBe(false);
+				expect(Math.hypot(foot.planted[0] - foot.home[0], foot.planted[2] - foot.home[2])).toBeLessThan(0.001);
+			}
+		}, 10000);
+	}
+});

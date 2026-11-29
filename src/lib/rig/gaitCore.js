@@ -123,9 +123,12 @@ export function chooseSteps(legs, groups, g, clock = null, settle = false) {
 	const out = [];
 	for (let i = 0; i < legs.length; i++) if (!legs[i].swinging && legs[i].err > g.stride * 1.6) out.push(i);
 	if (clock && g.mode === 'clock') {
-		// the group whose half of the cycle it is may lift; the other waits for its half
+		// the group whose half of the cycle it is may lift; the other waits for its half. Standing still, a foot more
+		// than a millimetre off its home steps onto it, so every tab ends with the same feet (the homes come from the
+		// body's shared pose)
 		const k = /** @type {number} */ (clock.phase) < 0.5 ? 0 : 1;
-		if (!up[1 - k]) for (let i = 0; i < legs.length; i++) if (groups[i] === k && !legs[i].swinging && legs[i].err > g.stride * 0.25 && !out.includes(i)) out.push(i);
+		const off = settle ? 0.001 : g.stride * 0.25;
+		if (!up[1 - k]) for (let i = 0; i < legs.length; i++) if (groups[i] === k && !legs[i].swinging && legs[i].err > off && !out.includes(i)) out.push(i);
 		return out;
 	}
 	if (up[0] || up[1]) return out;

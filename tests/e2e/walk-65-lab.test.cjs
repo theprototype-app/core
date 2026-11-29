@@ -1,5 +1,6 @@
-// 108 K2 — GAIT SPIKE (no PR): a bug whose legs touch the ground and crawl, on the existing IK.
-// Parts (GAIT_PART, comma list; default smoke):
+// 65 WALK ON LEGS — THE LAB (from the 108 K2 gait spike's suite): the films, the cost rows, the two-tab gap and an older
+// peer, against the `walk` constraint kind. Not a battery suite (walk-65 is): a lane's evidence, rerun on a device or
+// an int. Parts (GAIT_PART, comma list; default smoke):
 //   smoke — one tab: a six-legged bug walks a loop; feet on the ground, tripod steps, IK reaches, no errors;
 //   films — 20 s each: flat (six, four, eight legs), slope, steps, moving platform, player input, a shove
 //           (GAIT_FILMS = the folder; ffmpeg trims the boot off);
@@ -145,10 +146,7 @@ async function cost(browser) {
 						const side = Math.ceil(Math.sqrt(n));
 						for (let i = 0; i < n; i++) {
 							const b = L.bug({ legs: 6, kind, name: 'Bug' + i });
-							if (!gait) {
-								delete b.userData.gait;
-								b.traverse((o) => delete o.userData.constraints);
-							}
+							if (!gait) b.traverse((o) => delete o.userData.constraints);
 							const cx = (i % side) * 2.6 - side * 1.3, cz = Math.floor(i / side) * 2.6 - side * 1.3;
 							L.drive(b, L.circle(cx, cz, 0.8, 0.35, i));
 						}
@@ -365,7 +363,7 @@ async function old(browser) {
 		return {
 			leg,
 			has: !!b,
-			gaitKept: !!b?.userData?.gait,
+			walkKept: (b?.userData?.constraints ?? []).some((c) => c.kind === 'walk' && Array.isArray(c.legs) && c.legs.length === 6),
 			constraints: hull?.userData?.constraints?.length ?? 0,
 			footLocal: rest,
 			hullY: hull?.position.y,
@@ -375,7 +373,7 @@ async function old(browser) {
 	const errors = (O.page.__errors ?? []).filter((m) => !/favicon|peerjs|net::/i.test(m));
 	out.old = { url: OLD_URL, version, seen, errors };
 	console.log(`  old (${OLD_URL}): ${JSON.stringify(out.old)}`);
-	h.check(seen.has && seen.gaitKept && seen.constraints === 6, 'the older peer has the bug, its gait record and its six IK entries');
+	h.check(seen.has && seen.walkKept && seen.constraints === 6, 'the older peer has the bug, its walk entry (kept verbatim) and its six IK entries');
 	h.check(Math.abs((seen.footLocal?.[1] ?? 1) - -0.16) < 0.01 && seen.hullY === 0, `the older peer shows the legs at rest (foot ${JSON.stringify(seen.footLocal)}, hull y ${seen.hullY})`);
 	h.check(errors.length === 0, `no error on the older peer (${errors.slice(0, 2).join(' | ')})`);
 	await A.ctx.close();

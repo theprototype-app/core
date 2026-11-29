@@ -391,7 +391,11 @@ export default defineConfig({
 						// fix-export-files: boot code regrouped by WHEN it runs on each page (scripts/boot-chunk-groups.cjs)
 						// — ~1050 -> ~590 build files (an export copies them all and itch.io caps a zip at 1,000),
 						// no page's boot changes; three keeps its own group above all of them
-						...(bootChunks ? bootChunks() : [])
+						...(bootChunks ? bootChunks() : []),
+						// 107b-int-2 (export 901 -> 900, claude:9's 26 Nov ruling: a codeSplitting group first): the Node editor's
+						// Tidy layout and Convert to code, both lazy and both reached by the Node editor and update_flow_nodes
+						// (107b-nodes made graphLayout a file of its own), ride ONE lazy file. Below every boot group.
+						{ name: 'node-editor-tools', priority: 50, includeDependenciesRecursively: true, test: /[\\/]src[\\/]lib[\\/](graphLayout|convertToCode)\.js$/ }
 					]
 				}
 			}

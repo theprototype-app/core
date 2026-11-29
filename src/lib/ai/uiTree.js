@@ -321,11 +321,12 @@ async function readPanelNodes(panel) {
 // TEST-ONLY WIRING: nothing in the app calls readTree / pointAt yet. The Deck lane 108-grants-read registers both seams:
 //   setReadGate(fn)   fn(READ_KIND, args, by, run) -> run() once the person allowed `read` for that app, or the card's
 //                     needsConfirm answer / a refusal (showTool.gateShowKind's shape)
-//   setPointGate(fn)  fn(by) -> null when the app's Guide marks switch is on, else the refusal text (no question)
+//   setPointGate(fn)  fn(by) -> null when the app's Guide marks switch is on, else the refusal text (no question);
+//                     fn(by, 'draw') once a ring is about to be drawn (108-grants-read: the app's one-time toast)
 // With no gate registered (the suites) the read runs: there is no caller that is not a test.
 
 /** @typedef {(kind: string, args: any, by: string, run: () => Promise<any>) => Promise<any>} ReadGate
- * @typedef {(by: string) => string | null | Promise<string | null>} PointGate */
+ * @typedef {(by: string, phase?: 'draw') => string | null | Promise<string | null>} PointGate */
 /** @type {ReadGate | null} */
 let readGate = null;
 /** @type {PointGate | null} */
@@ -647,6 +648,7 @@ export async function pointAt(args, ctx = {}) {
 				title +
 				': nothing was scrolled. Tell the person where to scroll.'
 		};
+	if (pointGate) await pointGate(String(ctx.by || 'The assistant'), 'draw');
 	const ok = drawRing(el, root);
 	debug.points++;
 	debug.last = { id, at: Date.now() };
@@ -661,6 +663,32 @@ export async function pointAt(args, ctx = {}) {
 			}
 		: { id, panel, ringed: false, note: 'It is not on screen now.' };
 }
+
+/**
+ * 108-grants-read: how a guide mark anchors on a control (108-marks' setControlResolver). The ONLY way a mark resolves a
+ * control: an id a read on THIS page issued, whose element is still in its panel's root and still one the tree may name
+ * (not under a dialog, toast or hidden subtree, not part of the refused set). A made-up id is refused. check runs every
+ * frame a mark is up, so it is a lookup plus the same two element tests point_at makes.
+ * @type {{element: (id: string) => Element | null, check: (id: string) => true | string}}
+ */
+export const controlResolver = {
+	element(id) {
+		const panel = panelOfId(String(id));
+		const entry = panel ? issued.get(panel)?.get(String(id)) : undefined;
+		return entry ? (entry.ref?.deref() ?? entry.find?.() ?? null) : null;
+	},
+	check(id) {
+		const key = String(id ?? '').slice(0, 120);
+		const panel = panelOfId(key);
+		if (!panel || !PANEL_BY_ID[panel] || !issued.get(panel)?.has(key))
+			return 'no control "' + key + '" from a read on this page: read the panel with ui_tree first, then anchor on one of its ids';
+		const el = controlResolver.element(key);
+		const root = rootOf(panel);
+		if (!el || !el.isConnected || !root || !root.contains(el)) return 'that control is gone from ' + PANEL_BY_ID[panel].title + ': read it again';
+		if (el.closest(SKIP) || refusedEl(factsOf(el, false))) return 'no control "' + key + '": read the panel again';
+		return true;
+	}
+};
 
 /** unit / e2e: forget this page's tokens, ids and ring */
 export function uiTreeResetForTest() {
@@ -678,6 +706,8 @@ export function uiTreeDebug() {
 	return {
 		...debug,
 		ring: !!ring,
+		/** the live element behind an issued id (108-marks' suite finds the control it anchored on) @param {string} id */
+		element: (id) => controlResolver.element(id),
 		issued: [...issued].map(([p, m]) => [p, m.size]),
 		/** the issued ids whose element sits inside `sel` (the never-touch walk: must be none) @param {string} sel */
 		inside: (sel) => {

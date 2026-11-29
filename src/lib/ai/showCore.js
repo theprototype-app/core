@@ -29,7 +29,9 @@ export const KIND_WORDS = /** @type {Record<string, string>} */ ({
 	camera: 'move your view',
 	code: 'open code for you',
 	// 107b H1: not a show kind (undo_last {press} asks it, on its own question); here so the Privacy list names it the same way
-	undo: 'press your Undo and Redo'
+	undo: 'press your Undo and Redo',
+	// 108 (108-grants-read): ui_tree asks it, on its own question
+	read: 'see the names and values of controls in your open panels'
 });
 
 // 107-panels: the panels, their names and the refused surfaces live in ONE registry (panelsCore.js, also a

@@ -2971,11 +2971,27 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   brought forward (focus restored); refused under a modal (`aria-modal`; the render-paused overlay excepted); the ring is a
   `pointer-events: none` DOM overlay at `--z-chrome-top` (under popovers, modals and toasts), outside the 3D canvas, so no
   recording or export holds it. GRANTS (claude:9 ruling 29 Nov): reads go under `READ_KIND = 'read'` through
-  `setReadGate`; point_at asks nothing and refuses through `setPointGate` when the app's Guide marks switch is off. TEST-ONLY
-  WIRING: the Deck lane 108-grants-read adds the kind and lists `ui_tree` / `point_at` (`ai/uiTreeTools.js` holds the
-  schemas + what_can_you_do text, imported by nothing until then; `tests/agent-eval/requests-108-tree.json` = 5 eval rows to
-  merge). Trap: a free-space rule hides a sidebar column while the dock is open, so a sidebar panel reads empty (nothing
+  `setReadGate`; point_at asks nothing and refuses through `setPointGate` when the app's Guide marks switch is off (both
+  wired by 108-grants-read, below). Listed as person tools `ui_tree` / `point_at` (`ai/uiTreeTools.js`, the connector's
+  `run {tree, point}`). Trap: a free-space rule hides a sidebar column while the dock is open, so a sidebar panel reads empty (nothing
   drawn) — honest, but a suite must close the dock first. Suites: unit `uiTree108`, e2e `connector-ui-tree-108`.
+- **108 (108-grants-read) — CONSENT FOR THE TREE AND THE GUIDE MARKS** (claude:9 ruling 29 Nov, `RULING-108-grants`).
+  ONE new first-use kind `read` ("see the names and values of controls in your open panels"; `showGrants.GRANT_KINDS`,
+  `showCore.KIND_WORDS`, Privacy row "See the controls in my open panels"): `showTool.gateReadKind` asks it on its OWN
+  question (Always / This time / No per app, Always only for a named app), never in show's combined question, so an older
+  "Allow everything" (`{app: kind[]}` bytes saved on 1.87.0) never covers it; the old `show:allow:<kind>` migration is
+  limited to panel / camera / code (`OLD_KINDS`), so no planted key can grant a later kind. A read moves nothing: no
+  pacing, no busy-hands refusal. Secret fields stay "(hidden)" whatever is granted (uiTreeCore). POINT = NO QUESTION:
+  point_at's ring and 108-marks' guide marks obey the per-app GUIDE MARKS switch (`show:marks` = {app: {seen, off}},
+  `marksEnabled` / `setMarksEnabled` / `marksApps`; ON by default; NOT a grant, so no answer, Allow everything or Revoke
+  all touches it; Settings > Privacy section "Guide marks", Claude always listed, then every app that drew here).
+  `showTool.marksGate(by)` = the refusal when off, else null, and the app's FIRST marks or ring on this device show the
+  one-time toast "<app> can draw guide marks. Turn off in Settings ▸ Privacy." (`firstMarks`). personTools registers
+  both gates (`setReadGate(gateReadKind)`, `setPointGate(marksGate)`) on every ui_tree / point_at call, so a suite's
+  `uiTreeResetForTest` cannot leave a real call ungated. ui_tree is a read (`personToolReads`; a look-only connection may
+  read once the person allowed it); point_at needs the edit scope like show's marks. Suites: vitest `grantsRead108`; e2e
+  `connector-grants-read-108` (one page, drawing paused: the 1.87.0-grant proof row, Privacy rows, the toast once, the
+  switch).
 - **107b-int-1 (1.87.0) — THE WAVE'S UNION RULES.** (1) `tests/e2e/helpers.cjs` `launch()` appends
   `E2E_CHROMIUM_EXTRA_ARGS` (space-separated): a HOST's own Chromium switches, set in that machine's lane env (the Mac's
   `--disable-features=WebRtcHideLocalIpsWithMdns`: two headless pages there meet only over host candidates); never in app

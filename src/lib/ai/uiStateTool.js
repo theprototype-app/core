@@ -623,5 +623,5 @@ export function uiStateResetForTest() {
 export { grantsList };
 
 // 108 U1 (108-tree): the interface tree rides this chunk (no lazy file of its own). Test-only wiring (claude:9 ruling,
-// 29 Nov): reads go under READ_KIND; the Deck lane 108-grants-read adds the `read` card and the tool listing.
-export { readTree, pointAt, setReadGate, setPointGate, uiTreeResetForTest, uiTreeDebug } from './uiTree.js';
+// 29 Nov): reads go under READ_KIND (108-grants-read: the `read` card, the listing, controlResolver for guide marks).
+export { readTree, pointAt, setReadGate, setPointGate, controlResolver, uiTreeResetForTest, uiTreeDebug } from './uiTree.js';

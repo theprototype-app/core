@@ -77,6 +77,26 @@ function answer(tool, args) {
 			return { say: 'I can build in your open theprototype tab.' };
 		case 'ui_state':
 			return { selection: [{ uuid: 'crate-1', name: 'Crate' }], inspector: { uuid: 'crate-1' }, flowEditor: { graph: 'scene' }, camera: { position: [4, 3, 6], target: [0, 1, 0] }, device: 'desktop', quality: { preset: 'high' }, panels: [{ name: 'Explorer', open: true, where: 'left' }, { name: 'Inspector', open: true, where: 'right' }], permissions: [] };
+		// 108 U1: the controls in the open panels (the person allowed `read` already) and a ring round one
+		case 'ui_tree': {
+			const scene = [
+				{ id: 'scene#scene-grid', role: 'checkbox', name: 'Grid', state: ['checked'], panel: 'scene' },
+				{ id: 'scene#scene-snap', role: 'checkbox', name: 'Snap to grid', state: [], panel: 'scene' },
+				{ id: 'scene.k3f9', role: 'button', name: 'Bake lighting', panel: 'scene' }
+			];
+			const inspector = [
+				{ id: 'inspector#obj-name', role: 'textbox', name: 'Name', value: 'Crate', data: true, panel: 'inspector' },
+				{ id: 'inspector.a81c', role: 'spinbutton', name: 'Position X', value: '1.5', panel: 'inspector' },
+				{ id: 'inspector.b02e', role: 'button', name: 'Add component', panel: 'inspector' }
+			];
+			const panel = String(args?.panel ?? '').toLowerCase();
+			if (args?.since) return { token: 't-2', since: String(args.since), changed: [{ ...inspector[1], value: '2' }], added: [], removed: [] };
+			if (panel.startsWith('insp')) return { panel: 'inspector', token: 't-1', nodes: inspector };
+			if (panel.includes('scene')) return { panel: 'scene', token: 't-1', nodes: scene };
+			return { token: 't-0', outline: [{ panel: 'inspector', title: 'Inspector', controls: 3, top: inspector }, { panel: 'scene', title: 'Configure Scene', controls: 3, top: scene }], note: 'panel = one panel in full.' };
+		}
+		case 'point_at':
+			return String(args?.id ?? '').match(/^(scene|inspector)[#.]/) ? { id: args.id, ringed: true, seconds: 2, note: "A ring shows on the person's screen for 2 s. Nothing was pressed." } : { error: 'no control "' + String(args?.id ?? '') + '" from a read on this page: read the panel with ui_tree first' };
 		case 'scene_stats':
 			return { triangles: 1840, drawCalls: 14, textures: 3, lights: 2, frame: { avgMs: 6.1, p95Ms: 8.4 }, memoryMb: 212, budget: { target: 'desktop', tier: 'green' } };
 		case 'describe_node_types':

@@ -58,6 +58,9 @@ export const ACTION_BRIEF = Object.freeze({
 	take_photo: 'A PHOTO of the person\'s current view: a path-traced still, rendered in their tab in seconds to a minute; their view never moves. For a photo or render they ask for; to check your work use screenshot.',
 	ui_state: 'What the person sees in THEIR OWN tab, read-only: selection, what the Inspector, Flow editor, Shader editor and Timeline show, their camera, device, Quality, panels and the permissions they granted you.',
 	scene_stats: 'The person\'s Statistics and Profiler numbers as text: triangles, draw calls, textures, lights, frame time average and p95, memory, the heaviest objects, the Budget verdict. action read (default), compare, snapshot, diff, target.',
+	// 108 U1: run {tree, point}
+	ui_tree: "The controls in the person's open panels (role, name, state, value, id); panel = one in full, since = only changes. Secrets read (hidden).",
+	point_at: "A 2 s ring round one control on the person's screen (an id from tree); presses nothing.",
 	// 107b-timeline: timeline {action}
 	list_sequences: 'Read sequences.',
 	create_sequence: 'A whole cutscene in one call.',

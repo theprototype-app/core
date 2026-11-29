@@ -29,7 +29,7 @@ import { SHOW_PANELS, SHOW_KINDS, SHOW_PER_MINUTE, CAMERA_GAP_MS, FLY_MS, KIND_W
 import { targetOf } from './panelsCore.js';
 import { createRateLimit, resolveRef, isTextName, extOf } from './filesCore.js';
 import { isDirty } from '../codeTabs';
-import { sessionAnswers, alwaysAllowed, setAlways, GRANT_KINDS } from './showGrants.js';
+import { sessionAnswers, alwaysAllowed, setAlways, GRANT_KINDS, marksOffReason, firstMarks, marksToastText } from './showGrants.js';
 
 /** this page's answers: 'session' (This time) | 'no' — 107: kept in showGrants so Settings lists them with Revoke */
 const answers = sessionAnswers;
@@ -715,6 +715,55 @@ export async function gateShowKind(kind, args, by, run) {
 		if (r?.cancelled) answers.set(answerKey(kind, who), 'no');
 		return r;
 	});
+}
+
+// ---------------------------------------------------------------- 108 (108-grants-read): ui_tree's `read` and the Guide marks
+// switch. personTools registers both with uiTree's seams (setReadGate / setPointGate) on each call.
+
+/** the person's answers for `read` (ui_tree) are asked here, one question of its own */
+export const READ_PROMPT_TAIL =
+	' Secret fields stay hidden; sign-in, account, Settings, consent, publishing, connected apps and payment are never read.';
+
+/**
+ * ui_tree's gate: the `read` kind, its OWN first-use question (Always / This time / No, per app, answered in this tab
+ * by the person only). Never show's combined question and never covered by an older "Allow everything": only a stored
+ * `read` (or this page's This time) lets it run. A read moves nothing, so no pacing and no busy hands.
+ * @param {string} kind always 'read' @param {any} args @param {string} by @param {() => Promise<any>} run
+ * @returns {Promise<any>}
+ */
+export async function gateReadKind(kind, args, by, run) {
+	const who = String(by || 'The assistant');
+	if (kind !== 'read') return fail('unknown kind ' + kind);
+	if (answers.get(answerKey(kind, who)) === 'no')
+		return fail('the person said no to letting you ' + KIND_WORDS[kind] + ' in this session: ask them what they see instead', { refused: true, denied: true });
+	if (allowed(kind, who)) return run();
+	return askPerson('ui_tree', args, {
+		summary: KIND_WORDS[kind],
+		prompt: 'Let ' + who.replace(/^An /, 'an ') + ' ' + KIND_WORDS[kind] + '?' + READ_PROMPT_TAIL,
+		choices: [...(trustedApp(who) ? [{ label: 'Always', value: 'always' }] : []), { label: 'This time', value: 'session' }, { label: 'No', value: 'no', cancel: true }],
+		apply: async (value) => {
+			if (value === 'always') setAlways(kind, true, who);
+			else answers.set(answerKey(kind, who), 'session');
+			return run();
+		}
+	}).then((r) => {
+		if (r?.cancelled) answers.set(answerKey(kind, who), 'no');
+		return r;
+	});
+}
+
+/**
+ * The Guide marks switch (no question): the refusal when the person turned it off for this app, else null. With phase
+ * 'draw' (a ring or marks are about to be drawn, every check passed) the app's first time on this device shows the
+ * one-time toast naming the switch, so a refused call never spends it. @param {string} by @param {'draw'} [phase]
+ * @returns {string | null}
+ */
+export function marksGate(by, phase) {
+	const who = String(by || 'The assistant');
+	const off = marksOffReason(who);
+	if (off) return off;
+	if (phase === 'draw' && firstMarks(who)) showToastById('guide-marks-first', marksToastText(who));
+	return null;
 }
 
 /** unit / e2e: forget this page's answers and pacing */

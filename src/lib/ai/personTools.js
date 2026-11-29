@@ -12,6 +12,7 @@ const FILE_TEXT_EXTENSIONS = ['txt', 'json', 'md', 'cfg', 'js'];
 
 export { PERSON_TOOL_NAMES, personToolReads } from './personToolNames.js';
 import { UI_STATE_AI_TOOLS } from './uiStateTools.js'; // 107-ui-state: ui_state, scene_stats
+import { UI_TREE_AI_TOOLS } from './uiTreeTools.js'; // 108 U1: ui_tree, point_at
 
 const FILES_DESCRIPTION =
 	"The person's own Explorer (their Library of files and folders), in their tab: list folders and files, read a text file with numbered lines, " +
@@ -174,7 +175,8 @@ export const PERSON_AI_TOOLS = [
 				}
 			}
 		}
-	}
+	},
+	...UI_TREE_AI_TOOLS
 ];
 
 /** how the person's lines name the assistant @param {{by?: string}} [opts] */
@@ -202,5 +204,12 @@ export async function runPersonTool(name, args, opts) {
 	if (name === 'ui_state') return (await import('./uiStateTool.js')).uiState(args);
 	if (name === 'scene_stats') return (await import('./uiStateTool.js')).sceneStats(args, { by: byOf(opts) });
 	if (name === 'show_timeline') return (await import('./timelineRun.js')).showTimeline(args, { by: byOf(opts) }); // 107b-timeline (timelineShow.js rides the timelineRun chunk)
+	// 108 U1: the tree rides the uiStateTool chunk; its gates (the `read` question, the Guide marks switch) ride showTool's
+	if (name === 'ui_tree' || name === 'point_at') {
+		const [U, S] = await Promise.all([import('./uiStateTool.js'), import('./showTool.js')]);
+		U.setReadGate(S.gateReadKind);
+		U.setPointGate(S.marksGate);
+		return name === 'ui_tree' ? U.readTree(args, { by: byOf(opts) }) : U.pointAt(args, { by: byOf(opts) });
+	}
 	return { error: 'unknown tool "' + name + '"' };
 }

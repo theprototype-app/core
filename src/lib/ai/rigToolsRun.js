@@ -156,6 +156,16 @@ function targetRef(group, ref, rigged) {
 	return { ref: at.bone ? { uuid: at.owner.uuid, bone: at.bone } : { uuid: at.owner.uuid }, node: got.node };
 }
 
+/** the first ancestor below the group scaled unevenly: turning a node inside it shears (three composes scale
+ * after rotation) @param {any} node @param {any} group */
+function stretchedAbove(node, group) {
+	for (let p = node.parent; p && p !== group; p = p.parent) {
+		const { x, y, z } = p.scale;
+		if (Math.abs(x - y) > 1e-4 * Math.max(Math.abs(x), 1) || Math.abs(x - z) > 1e-4 * Math.max(Math.abs(x), 1)) return p;
+	}
+	return null;
+}
+
 /** a string ref + its separate part field → the {object, part} form @param {any} ref @param {any} part */
 const withPart = (ref, part) => (typeof part === 'string' && part.trim() && typeof ref === 'string' ? { object: ref, part } : ref);
 
@@ -259,6 +269,13 @@ export function buildConstraint(spec, at, group, rigged, existing, taken) {
 	} else if (stored === 'lookat' || stored === 'limit') {
 		const o = at.node.userData?.origin;
 		if (Array.isArray(o) && o.some((v) => v !== 0)) warnings.push((at.node.name || at.node.uuid) + ' has a set_pivot point: constraints turn it about its own origin, so make the joint a create_pivot group instead');
+	}
+	if (stored !== 'limit') {
+		const s = stretchedAbove(at.node, group);
+		if (s)
+			warnings.push(
+				'"' + (s.name || s.uuid) + '", which "' + (at.node.name || at.node.uuid) + '" sits inside, is stretched unevenly (scale ' + s.scale.toArray().map(r3).join(', ') + '): a part turned inside it looks skewed. Nest it in a group that is not stretched (create_pivot), or size that object with its own shape rather than scale'
+			);
 	}
 	// parent: keep where the part is now, relative to the target (the Inspector's withOffset)
 	if (kind === 'parent' && targetNode && (!existing || spec.target !== undefined)) {

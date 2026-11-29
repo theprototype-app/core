@@ -10,6 +10,7 @@ import { tickConstraints, resetConstraintRuntimeForTest, markConstraintsDirty } 
 import { runRig, placeOf, resolveRef, readKind, toolKind, statusWords } from '../../src/lib/ai/rigToolsRun.js';
 import { RIG_AI_TOOLS, RIG_RECIPES, RIG_KINDS } from '../../src/lib/ai/rigTools.js';
 import { personToolReads } from '../../src/lib/ai/personToolNames.js';
+import { summarizeToolCall } from '../../src/lib/agentLogCore.js';
 
 const W = (/** @type {THREE.Object3D} */ o) => o.getWorldPosition(new THREE.Vector3());
 /** the world direction of a node's local axis @param {THREE.Object3D} o @param {THREE.Vector3} axis */
@@ -136,6 +137,15 @@ describe('rig tool: a leg reaches a point (two-bone IK on plain parts)', () => {
 		leg();
 		const res = await runRig({ action: 'set', constraints: [{ object: 'Body', kind: 'two_bone_ik', target: 'Foot target' }] });
 		expect(res.error).toMatch(/2 parents above it: "Body" has 0\. Nest the parts \(create_pivot/);
+	});
+
+	it('warns when a part sits inside an unevenly stretched object (the turn shears)', async () => {
+		const { barrel, base } = arm();
+		base.scale.set(1, 0.25, 0.5);
+		const res = await runRig({ action: 'set', constraints: [{ object: 'Barrel mount', kind: 'look_at', target: 'Rod mount' }] });
+		expect(res.ok).toBe(true);
+		expect(res.warnings[0]).toMatch(/^"Base", which "Barrel mount" sits inside, is stretched unevenly \(scale 1, 0.25, 0.5\)/);
+		expect(barrel.userData.constraints).toHaveLength(1);
 	});
 
 	it('warns when a joint has a set_pivot point the solver will not use', async () => {
@@ -320,6 +330,13 @@ describe('rig tool: words, schema and scope', () => {
 		expect(fn.description).toContain(RIG_RECIPES.hydraulic_arm);
 		expect(fn.description).toContain(RIG_RECIPES.leg_reaches_point);
 		for (const k of ['look_at', 'copy', 'parent', 'limit', 'two_bone_ik', 'ik_chain']) expect(fn.description).toContain(k);
+	});
+
+	it('the agent log says a set and a remove in words, and a list writes no line', () => {
+		const set = { ok: true, set: [{ object: 'Barrel mount', kind: 'look_at' }, { object: 'Rod mount', kind: 'look_at' }, { object: 'Shoulder', kind: 'limit' }] };
+		expect(summarizeToolCall('rig', { action: 'set' }, set)).toBe('rigged Barrel mount, Rod mount +1 (look at, limit)');
+		expect(summarizeToolCall('rig', { action: 'remove' }, { ok: true, removed: [{}, {}] })).toBe('removed 2 constraints');
+		expect(summarizeToolCall('rig', { action: 'list' }, { objects: [] })).toBeNull();
 	});
 
 	it('list is a read under a read-scoped connection; set and remove are not', () => {

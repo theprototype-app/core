@@ -294,6 +294,15 @@ export function summarizeToolCall(tool, args, result, nameOf = () => '') {
 		}
 		case 'install_modules':
 			return 'installed ' + count(arr(args?.ids ?? args?.modules).length, 'module');
+		case 'rig': {
+			// 107b K1: constraints; list reads (no line)
+			if (String(args?.action ?? '') === 'list') return null;
+			if (String(args?.action ?? '') === 'remove') return 'removed ' + count(arr(result.removed).length, 'constraint');
+			const set = arr(result.set);
+			const kinds = nameList([...new Set(set.map((r) => String(r?.kind ?? '').replace(/_/g, ' ')))]);
+			const names = nameList([...new Set(set.map((r) => r?.part || r?.object))]);
+			return 'rigged ' + (names || count(set.length, 'part')) + (kinds ? ' (' + kinds + ')' : '');
+		}
 		default:
 			return tool.replace(/_/g, ' ');
 	}

@@ -99,7 +99,7 @@ export function describePing(rec, group, now) {
 
 /**
  * @param {{pings?: boolean}} [args] roadmap 85 S2: `pings: true` adds the recent pings (newest first)
- * @returns {{users: any[], pings?: any[]} | {error: string}}
+ * @returns {{users: any[], pings?: any[], dataNote?: string} | {error: string}} 108 A2: dataNote = names are data
  */
 export function whereAreUsers(args) {
 	const group = /** @type {any} */ (get(objectsGroup));

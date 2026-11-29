@@ -2,7 +2,8 @@
 // `team: {<peer>: 'Red'|'Blue'}` (assigned in playerJoined, on the authority, so the teams stay even
 // and everyone agrees) and the team scores; one HUD Text fed by a Game Value with `for: me` shows
 // each person their OWN team from that one shared map; a click on the ball scores for the clicker's
-// team on both screens. Then a reload: the reloaded peer comes back on the same team.
+// team on both screens. Then a reload of the HOST: the session links again by itself (no card) and the
+// reloaded peer comes back on the same team with the kept scores.
 //
 // Red on v1.74.0: there is no playerJoined event (the behaviour reports "on.playerJoined: no such
 // event") and Game Value has no `for: me`, so a map shows as text or nothing (2.0-eval2 finding 3,
@@ -46,6 +47,23 @@ const playing = (/** @type {any} */ p) =>
 		let v;
 		/** @type {any} */ (window).__tp.test.v1.isLocked.subscribe((/** @type {any} */ x) => (v = x))();
 		return v === true;
+	});
+
+/** an OPEN link from this page to `id` @param {any} p @param {string} id */
+const linkedTo = (p, id) =>
+	E(p, (pid) => {
+		/** @type {any} */
+		let v;
+		/** @type {any} */ (window).__tp.test.v1.peers.subscribe((/** @type {any} */ x) => (v = x))();
+		return !!v?.connections?.[pid]?.open;
+	}, id);
+/** how many join cards this page holds @param {any} p */
+const cards = (p) =>
+	E(p, () => {
+		/** @type {any} */
+		let w;
+		/** @type {any} */ (window).__tp.test.v1.pendingApprovals.subscribe((/** @type {any} */ x) => (w = x))();
+		return (w ?? []).length;
 	});
 
 h.run(async () => {
@@ -159,21 +177,16 @@ h.run(async () => {
 				}, 250);
 			})
 	);
-	// the host is in Play, where the join card is not answerable (92-menus' GC8): approve through the store it calls
-	await E(B, (id) => /** @type {any} */ (window).__tp.test.v1.peerApproval.requestConnect(id), A.id);
+	// fix-test-health-1: B is the HOST (h.connect(A, B) = A dials B), so this is a host reload. Since v1.78.1
+	// (f076783b, "Sessions reconnect by themselves after the host reloads") the guest re-dials its reloaded host
+	// and proves it holds the rejoin secret, so the session links again with NO card on either side. The old
+	// manual requestConnect(host -> guest) + approvePeer waited for a knock that path never makes.
 	await h.eventually(
-		() =>
-			E(A, (id) => {
-				/** @type {any} */
-				let w;
-				/** @type {any} */ (window).__tp.test.v1.pendingApprovals.subscribe((/** @type {any} */ x) => (w = x))();
-				return (w ?? []).some((/** @type {any} */ c) => (c?.peerId ?? c?.[0]) === id);
-			}, B.id),
-		(v) => v === true,
-		'the rejoin knocks on the host',
+		async () => [await linkedTo(A, B.id), await linkedTo(B, A.id), await cards(A), await cards(B)],
+		([ab, ba, ca, cb]) => ab && ba && ca === 0 && cb === 0,
+		'the session links again after the host reloads (no card: the guest re-dials and proves it)',
 		30000
 	);
-	await E(A, (id) => /** @type {any} */ (window).__tp.test.v1.peerApproval.approvePeer(id), B.id);
 	await play(B);
 	await h.eventually(
 		async () => [await hud(A), await hud(B)],

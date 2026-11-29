@@ -32,7 +32,7 @@ function nameOf(uuid) {
 	return obj?.name ? String(obj.name) : '';
 }
 
-/** a peer's name (the roster), never an id when a name is known @param {string} id */
+/** a peer's name (the roster), never an id when a name is known */
 async function peerNameFn() {
 	const { agentName } = await import('../agentLog.js');
 	return (/** @type {string} */ id) => {

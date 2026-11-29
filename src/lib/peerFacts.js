@@ -56,7 +56,9 @@ export const ACTIVITY_VERBS = /** @type {Record<string, string>} */ ({
 	environment: 'changed the sky',
 	scenephysics: 'changed the physics',
 	splineedit: 'edited the spline',
-	animdata: 'animated'
+	animdata: 'animated',
+	// 107b H1: a rename is somebody's change too (wait_for_edit's "who changed what", the press-undo check)
+	name: 'renamed'
 });
 
 /** Most recent first, capped. A burst of one verb on one object (a drag streams `move`)

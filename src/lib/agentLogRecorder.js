@@ -136,7 +136,7 @@ export function recordingThisCall() {
  * @param {number} count
  * @returns {Promise<any>}
  */
-export async function undoLastCalls(count, opts = {}) {
+export async function undoLastCalls(count, opts = /** @type {{preview?: boolean}} */ ({})) {
 	// a call's line lands just after its result: the call before this one must be in the log first
 	await Promise.all([...settling]);
 	/** @type {any} */

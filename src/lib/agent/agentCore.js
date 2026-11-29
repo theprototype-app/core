@@ -115,7 +115,7 @@ export function toolName(tool) {
  * @property {() => {name: string, reason: string}[]} missingTools
  * @property {() => any[]} missingModules
  * @property {(cb: () => void) => () => void} onSceneChange
- * @property {(since: number) => {by: string, what: string, object?: string, uuid?: string, at: number}[]} [changesSince] 107b H1:
+ * @property {(since: number) => Array<{by: string, what: string, object?: string, uuid?: string, at: number}>} [changesSince] (107b H1)
  *   who changed what since a moment (other people, and the person at this tab), newest first, this agent's own left out
  * @property {(cb: (ping: any) => void) => () => void} [onPing] mcp-diorama2 (19): a person's NEW ping (as where_are_users
  *   reads one) — wait_for_edit wakes on it, because "build here" starts with a ping and changes nothing

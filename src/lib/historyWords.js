@@ -124,7 +124,7 @@ export function describeStep(entry, nameOf = () => '', textOf = () => undefined)
 		const members = Array.isArray(entry.entries) ? entry.entries : [];
 		const uuids = [...stepUuids(entry)];
 		if (kind === 'session') return 'edited the mesh of ' + (uuids.length === 1 ? named(uuids[0]) : uuids.length + ' objects');
-		if (members.length && members.every((m) => (m?.kind ?? 'transform') === (members[0]?.kind ?? 'transform')))
+		if (members.length && members.every((/** @type {any} */ m) => (m?.kind ?? 'transform') === (members[0]?.kind ?? 'transform')))
 			return describeStep(members[0], nameOf);
 		return uuids.length === 1 ? 'changed ' + named(uuids[0]) : 'made ' + members.length + ' changes';
 	}

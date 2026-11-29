@@ -26,7 +26,7 @@ const repeat = (r) => (r?.needsConfirm ? { ...r, note: (r.note ? r.note + ' ' : 
 export async function showTimeline(args, ctx = {}) {
 	const a = args && typeof args === 'object' ? args : {};
 	const by = String(ctx.by || 'The assistant');
-	const { showTool, gateShowKind } = await import('./showTool.js');
+	const { showTool, gateShowKind, busyCamera } = await import('./showTool.js');
 	const picks = ['sequence', 'object', 'file'].filter((k) => a[k] !== undefined);
 	if (picks.length !== 1) return { error: 'one of sequence (open the Timeline on it), object (the Animation panel on it) or file (a .tpanim in the clip viewer)' };
 	if (get(isLocked)) return { error: 'the person is playing: panels and previews belong to Edit (ask them to press Esc first)', refused: true };
@@ -71,6 +71,9 @@ export async function showTimeline(args, ctx = {}) {
 	activeSequence.set(seq.id);
 	const out = /** @type {any} */ ({ shown: 'Timeline', sequence: seq.id, name: seq.name, visible: panel.visible });
 	if (a.play !== true) return out;
+	// show's rule for a preview, shots or not: never while the person records or films (it would move things in their take)
+	const filming = await busyCamera();
+	if (filming) return { ...out, error: filming, refused: true, busy: true };
 	const from = Math.max(0, Math.min(seq.duration, Number(a.from) || 0));
 	const shots = seq.tracks.some((/** @type {any} */ t) => t.kind === 'camera' && !t.muted && t.items.some((/** @type {any} */ i) => i.camera)) && get(P.previewShots);
 	const start = async () => {

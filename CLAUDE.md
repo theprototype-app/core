@@ -1434,6 +1434,31 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   it all off in the tab. A journal in localStorage written before a GPU can run the hash makes a
   crash count at the next boot. VERDICTS ARE THE DEVICE'S: never the document, never the wire.
   Field writes are value writes on the same material (no recompile). Test seams: `shaderCodeGuardForTest`.
+  **108 M2 — A DRIVER COMPILE BEFORE ANYTHING AN APP WRITES IS KEPT** (`shaderCodeGuard` sandbox section,
+  `shaderGraph.candidateMaterial`, `postGraphs.postCandidateMaterial` + `postBackends.effectPassMaterialFor`, lookTools
+  `checkBeforeKeep`). A graph or code from create_shader / edit_shader / assign_shader / shader_code / create_post_graph is
+  first compiled on the SCENE'S renderer but in a scene of its own (one sphere, a fixed light rig, a plain backdrop): a
+  surface graph through inject on the target's own material (memoised per material type per call), a post graph as the
+  EffectPass it would merge into (`pass.recompile()` builds the shader a composer only builds at its first render — without
+  it the check compiled an empty program and passed everything), own GLSL as its ShaderMaterial AFTER the worker probe said
+  `ok`. Only a runnable program is written, so a refused graph never reaches the wire and every peer keeps what it had; the
+  older write-compile-revert stays behind it as the backstop for what the sphere cannot show (the object's attributes). TIME
+  BOX: `compileAsync` + a race (8 s, `timeout`) + `contextLost` (`lost`) — real only where KHR_parallel_shader_compile
+  exists; without it (headless Chromium on the Mac says so in the console) three's ready check blocks exactly as a first
+  frame would. A scene-wide graph (scene default, post) is checked BEFORE the host's card, then asks as before (create AND
+  edit; shader_code scene too). An edit that only moves VALUES is the same program (`programSignature`) and compiles
+  nothing. PACING: `takeAppCompile(callerApp())` = 10 driver compiles a sliding minute per app (`connector:<who>` / `agent`
+  / `assistant`, confirmGate). With no renderer, catalog-only graphs keep the IR check they always had and free GLSL (a
+  `glsl` node, code) is refused. APP CODE is stricter than the person's (`appCodeProblems`): no `#` anywhere, no
+  `precision`, 4,000 characters a stage, then `checkShaderCode`; an app's code is never marked "mine", so peers run it on
+  their own passed probe. Tools (set_look, lean tier): `preview_shader` (the sphere picture as `image_url`, encoded by the
+  dispatcher like take_photo; edit scope, since `text` sends driver input), `shader_code` (Your GLSL; `use: false` back,
+  a stub-only document is deleted), `shader_glsl` (formatGeneratedGlsl or the code, capped 6,000, marked data; a read).
+  The person's half: the Shader editor's Preview tab (`ShaderPreview.svelte`, eye), the same sandbox, redrawn 400 ms after
+  an edit while open. Seams: `shaderSandboxForTest` (setVerdict / setStuck / setTimeoutMs / resetPacing). Old peers: no new
+  node type and no new message; a node type a peer does not know (tested as a newer peer would send it) keeps the object's
+  own material with "Unknown node type" in the editor on 1.84, the 1.88 candidate and this build, no console errors.
+  Suites: vitest `shaders108`; e2e `connector-shaders-108` (OLD_APP_URL = built v1.84.0, BASE_APP_URL = built base).
   **THE HUD** (21-A, `hudDocs` + `hudSync` + `components/hud/` + the dock tab) — core
   had not one UI/2D/screen node, so a game's menu and score could not be authored:
   `dungeon-realms` hand-rolls a `#dr-gui` overlay at a hardcoded `z-index: 900` and

@@ -59,7 +59,7 @@
 	<div class="shader-preview-head">
 		<div class="shader-props-title">Preview</div>
 		<button class="ui-button-quiet shader-preview-redo" id="shader-preview-redo" title="Draw it again" aria-label="Draw the preview again" onclick={draw} disabled={busy}>
-			<Icon name="refresh-cw" size={14} aria-hidden="true" />
+			<Icon name="refresh-cw" size={16} aria-hidden="true" />
 		</button>
 	</div>
 	{#if url}

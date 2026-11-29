@@ -12,6 +12,8 @@ import * as THREE from 'three';
 import { writable, get } from 'svelte/store';
 import { safeStorage } from './safeStorage';
 import { contextLost, globalRenderer } from '../stores/sceneStore.js';
+import { compileAsync as seamCompileAsync } from './render/compile.js'; // 101 F3 / L1a: off-frame compiles go through the seam
+import { createRenderTarget, readPixels } from './render/renderTargets.js';
 import { scanShaderUniforms, normalizeShaderCode, shaderCodeHash, makeCompilePacer } from './shaderCode.js';
 
 const BLOCK_KEY = 'shaderCodeBlocked';
@@ -385,7 +387,8 @@ export function takeAppCompile(app) {
 
 /** is there a renderer to test on (or a test verdict)? */
 export function sandboxAvailable() {
-	return !!sandboxOverride || typeof (/** @type {any} */ (get(globalRenderer))?.compileAsync) === 'function';
+	const renderer = /** @type {any} */ (get(globalRenderer));
+	return !!sandboxOverride || (renderer?.isWebGLRenderer === true && typeof renderer.compileAsync === 'function');
 }
 
 /**
@@ -397,7 +400,8 @@ export async function sandboxCompile(material, opts = {}) {
 	if (sandboxOverride) return sandboxOverride(material);
 	const renderer = /** @type {any} */ (get(globalRenderer));
 	const gl = renderer?.getContext?.();
-	if (!renderer?.compileAsync || !gl) return { status: 'unavailable', errors: ['the 3D view is not ready, so the shader cannot be tested'] };
+	// a WebGL renderer: only its programs carry the driver's verdict (diagnostics) this check reads
+	if (!renderer?.compileAsync || !gl || renderer.isWebGLRenderer !== true) return { status: 'unavailable', errors: ['the 3D view is not ready, so the shader cannot be tested'] };
 	if (gl.isContextLost?.() || get(contextLost)) return { status: 'lost', errors: ['the graphics context is lost, so nothing was tested or changed'] };
 	const { scene, camera, sphere } = sandboxScene();
 	const previous = sphere.material;
@@ -408,7 +412,7 @@ export async function sandboxCompile(material, opts = {}) {
 	let unsubscribe = () => {};
 	try {
 		const outcome = await Promise.race([
-			(sandboxStuck ? new Promise(() => {}) : renderer.compileAsync(scene, camera)).then(
+			(sandboxStuck ? new Promise(() => {}) : seamCompileAsync(renderer, scene, camera)).then(
 				() => 'ready',
 				() => 'error'
 			),
@@ -454,7 +458,7 @@ export async function sandboxPicture(material, opts = {}) {
 	if (typeof document === 'undefined') return { status: 'unavailable', errors: ['no page to draw the picture on'] };
 	const { scene, camera, sphere } = sandboxScene();
 	const side = size * 2;
-	const target = new THREE.WebGLRenderTarget(side, side);
+	const target = createRenderTarget(side, side);
 	target.texture.colorSpace = THREE.SRGBColorSpace;
 	const previousTarget = renderer.getRenderTarget();
 	const previousClear = renderer.getClearColor(new THREE.Color());
@@ -462,6 +466,8 @@ export async function sandboxPicture(material, opts = {}) {
 	const previousAutoClear = renderer.autoClear;
 	const previousMaterial = sphere.material;
 	const pixels = new Uint8Array(side * side * 4);
+	/** @type {Promise<any> | null} */
+	let read = null;
 	try {
 		sphere.material = material;
 		renderer.autoClear = true;
@@ -469,7 +475,8 @@ export async function sandboxPicture(material, opts = {}) {
 		renderer.setClearColor(PREVIEW_BACKGROUND, 1);
 		renderer.clear();
 		renderer.render(scene, camera);
-		renderer.readRenderTargetPixels(target, 0, 0, side, side, pixels);
+		// the seam reads at the call, before the state below is put back; the promise only hands the buffer over
+		read = readPixels(renderer, target, 0, 0, side, side, pixels);
 	} finally {
 		renderer.setRenderTarget(previousTarget);
 		renderer.setClearColor(previousClear, previousAlpha);
@@ -477,6 +484,7 @@ export async function sandboxPicture(material, opts = {}) {
 		sphere.material = previousMaterial;
 		target.dispose();
 	}
+	await read;
 	if (renderer.getContext?.()?.isContextLost?.()) return { status: 'lost', errors: ['the graphics context was lost while drawing the picture'] };
 	const big = document.createElement('canvas');
 	big.width = big.height = side;

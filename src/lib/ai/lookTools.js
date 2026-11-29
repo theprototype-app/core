@@ -822,7 +822,9 @@ async function getMaterialTool(args) {
 	}));
 	const key = sg.graphKeyFor(uuid);
 	const doc = key ? sg.shaderGraphOf(key) : null;
-	return { uuid, name: object.name || object.type, slots, ...(doc && key ? { shader: await shaderFacts(key, doc) } : {}) };
+	// 107b-nodes (N1): positions = each Shader Editor card's [x, y], what edit_shader move / tidy write
+	const positions = args?.positions === true && doc ? Object.fromEntries(doc.nodes.filter((/** @type {any} */ n) => n.position).map((/** @type {any} */ n) => [n.id, [Math.round(n.position.x), Math.round(n.position.y)]])) : null;
+	return { uuid, name: object.name || object.type, slots, ...(doc && key ? { shader: { ...(await shaderFacts(key, doc)), ...(positions ? { positions } : {}) } } : {}) };
 }
 
 // ---- shaders --------------------------------------------------------------------------------
@@ -1040,7 +1042,24 @@ async function editShaderTool(args) {
 		}
 		next = mergeShaderGraph(doc, add, { nodes: args.removeNodes });
 	}
-	if (!next && !params?.length) return { error: 'nothing to edit: give text (the whole graph), add, removeNodes or params' };
+	// 107b-nodes (N1): the Shader Editor's hand actions — delete a wire, move a card, tidy — on the same document
+	/** @type {any} */
+	let layoutAnswer = null;
+	if (args?.disconnect !== undefined || args?.move !== undefined || args?.tidy === true) {
+		const fe = await import('./flowEditCore.js');
+		const { layeredLayout } = await import('$lib/graphLayout');
+		const cat = await import('$lib/shaderCatalog');
+		const sizeOf = (/** @type {any} */ n) => fe.cardSize(n, { inputs: (cat.shaderNodeDef(n.type)?.inputs ?? []).length + (cat.shaderNodeDef(n.type)?.params ?? []).length, outputs: (cat.shaderNodeDef(n.type)?.outputs ?? []).length });
+		const edited = fe.applyGraphEdits(next ?? { nodes: doc.nodes, edges: doc.edges }, { disconnect: args.disconnect, move: args.move, tidy: args.tidy }, layeredLayout, sizeOf);
+		if (edited.errors.length) return { error: 'the shader was not changed', errors: edited.errors };
+		next = { nodes: edited.graph.nodes, edges: edited.graph.edges };
+		layoutAnswer = {
+			...(edited.disconnected.length ? { disconnected: edited.disconnected } : {}),
+			...(edited.moved.length ? { positions: edited.positions } : {}),
+			...(edited.tidy ? { tidy: { moved: edited.moved.length, tidy: edited.tidy.ok } } : {})
+		};
+	}
+	if (!next && !params?.length) return { error: 'nothing to edit: give text (the whole graph), add, removeNodes, params, disconnect, move or tidy' };
 	const after = next ?? { nodes: doc.nodes, edges: doc.edges };
 	/** @type {string[]} */
 	const paramErrors = [];
@@ -1070,7 +1089,7 @@ async function editShaderTool(args) {
 	if (object) {
 		const row = await writeObjectGraph(key, next ? { nodes: withParams.nodes, edges: withParams.edges } : { nodes: withParams.nodes }, doc);
 		if (row.errors) return { error: 'the compiler refused it; the shader was not changed', errors: row.errors };
-		return { updated: [row] };
+		return { updated: [row], ...(layoutAnswer ?? {}) };
 	}
 	// a scene default or a post graph changes the whole scene's look: the host is asked first, as for create_shader scene,
 	// set_post, bake_light and set_look_preset (the edit is checked now and applied as it was asked)
@@ -1088,7 +1107,7 @@ async function editShaderTool(args) {
 				sg.setShaderGraphFor(sceneKey, before ?? null);
 				return { error: 'the shader was not changed', errors: compiled.errors };
 			}
-			return { updated: [{ ok: true, ...(await shaderFacts(sceneKey, written)), ...(await graphNotes(written, doc.domain)) }] };
+			return { updated: [{ ok: true, ...(await shaderFacts(sceneKey, written)), ...(await graphNotes(written, doc.domain)) }], ...(layoutAnswer ?? {}) };
 		}
 	});
 }
@@ -1711,7 +1730,7 @@ export const LOOK_AI_TOOLS = [
 		function: {
 			name: 'get_material',
 			description: 'One object\'s material in full: every slot, each map\'s tiling / offset / rotation / size / hash, and its shader graph as text with the uniforms a flow can drive.',
-			parameters: { type: 'object', properties: { object: { type: 'string', description: 'object uuid' } }, required: ['object'] }
+			parameters: { type: 'object', properties: { object: { type: 'string', description: 'object uuid' }, positions: { type: 'boolean', description: 'also each shader card\'s [x, y]' } }, required: ['object'] }
 		}
 	},
 	{
@@ -1742,7 +1761,7 @@ export const LOOK_AI_TOOLS = [
 		function: {
 			name: 'edit_shader',
 			description:
-				'Change a shader graph: params [{node, param, value}] for values (param "label" names the node for the person in the Shader Editor), add (text: new or replaced nodes, new edges), removeNodes, or text for the whole graph. Errors come back per node (an invalid GLSL expression, the GPU compiler) and nothing changes. Editing the scene default ("scene") or a post graph ("post:…") changes the whole scene\'s look: the host may be asked first (needsConfirm; repeat the call with confirmId). warnings name nodes not wired to the output (they do nothing). Example, a pulsing glow on a graph with out = surface: {"shader": "<uuid>", "add": "t = time\\ns = sin\\ng = color {value: \\"#33ccff\\"}\\nm = multiply\\nt -> s.a\\ng -> m.a\\ns -> m.b\\nm -> out.emissive", "params": [{"node": "g", "param": "label", "value": "Glow colour"}]}.',
+				'Change a shader graph: params [{node, param, value}] for values (param "label" names the node for the person in the Shader Editor), add (text: new or replaced nodes, new edges), removeNodes, or text for the whole graph; disconnect deletes wires, move / tidy place the cards (get_material {positions: true} reads them). Errors come back per node (an invalid GLSL expression, the GPU compiler) and nothing changes. Editing the scene default ("scene") or a post graph ("post:…") changes the whole scene\'s look: the host may be asked first (needsConfirm; repeat the call with confirmId). warnings name nodes not wired to the output (they do nothing). Example, a pulsing glow on a graph with out = surface: {"shader": "<uuid>", "add": "t = time\\ns = sin\\ng = color {value: \\"#33ccff\\"}\\nm = multiply\\nt -> s.a\\ng -> m.a\\ns -> m.b\\nm -> out.emissive", "params": [{"node": "g", "param": "label", "value": "Glow colour"}]}.',
 			parameters: {
 				type: 'object',
 				properties: {
@@ -1752,6 +1771,10 @@ export const LOOK_AI_TOOLS = [
 					add: { type: 'string', description: 'text: nodes to add or replace and edges to add' },
 					removeNodes: { type: 'array', items: { type: 'string' } },
 					text: { type: 'string', description: 'the whole graph as text' },
+					// 107b-nodes (N1): the Shader Editor's hand actions
+					disconnect: { type: 'array', items: { type: 'string' }, description: 'wires to delete, as the text prints them: "noise -> out.roughness"' },
+					move: { type: 'array', items: { type: 'object', properties: { id: { type: 'string' }, x: { type: 'number' }, y: { type: 'number' }, dx: { type: 'number' }, dy: { type: 'number' }, near: { type: 'string' } }, required: ['id'] }, description: 'cards to move: {id, x, y}, {id, dx, dy} or {id, near}' },
+					tidy: { type: 'boolean', description: 'lay the graph out in the order its wires flow' },
 					...CONFIRM_SCHEMA
 				},
 				required: ['shader']

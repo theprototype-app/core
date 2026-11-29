@@ -206,9 +206,12 @@ function isInside(n, root) {
 
 /**
  * @param {import('./contract.js').TpAgentScreenshotOptions} [opts]
+ * @param {{uvPicture?: (o: any) => Promise<{url: string, facts: any} | {error: string}>}} [deps] 108 V1: view 'uv' is drawn
+ *   by lookTools.uvPicture, handed in by tpAgent (which already holds it): an import here would split the tool chunk,
+ *   since chat attachments load this module without the tools
  * @returns {Promise<string|null>} a `data:image/png;base64,…` URL
  */
-export async function takeScreenshot(opts = {}) {
+export async function takeScreenshot(opts = {}, deps = {}) {
 	/** @type {any} */
 	const renderer = get(globalRenderer);
 	/** @type {any} */
@@ -220,8 +223,8 @@ export async function takeScreenshot(opts = {}) {
 	// 108 V1: view 'uv' = the UV view of ONE object, drawn on a canvas of its own (lookTools.uvPicture): never the
 	// renderer, never the tab, never a panel; no camera moves and no agent view is noted
 	if (String(opts.view ?? '').toLowerCase() === 'uv') {
-		const { uvPicture } = await import('$lib/ai/lookTools.js');
-		const pic = await uvPicture({ uuid: opts.uuid, size: opts.size, uv: /** @type {any} */ (opts).uv });
+		if (!deps.uvPicture) return refuse('view uv is answered by an agent or a connector tab only');
+		const pic = await deps.uvPicture({ uuid: opts.uuid, size: opts.size, uv: /** @type {any} */ (opts).uv });
 		if ('error' in pic) return refuse(pic.error);
 		lastShot = { view: 'uv', uv: pic.facts, at: Date.now() };
 		return pic.url;

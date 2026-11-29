@@ -23,6 +23,9 @@ import { triangleCount, faceEditObject, faceEditSelectedTris } from './faceEditS
 import { readTriangles, trisToPositions, trisToGroups, trisToUVs } from './meshSoup';
 import { faceEditNow, withFaceEdit, loadFaceEdit } from './faceEditLazy';
 import { sendMeshGeo } from './meshCommit';
+// 108 V1: the soup helpers for the UV tools, through this (already loaded) module: a dynamic import of meshSoup itself
+// would make it a chunk of its own (the export-files ceiling)
+export { readTriangles, trisToPositions, trisToGroups, trisToUVs };
 
 // UV editor core (UV1). The editor is a 2D view of a mesh's `uv` attribute: the
 // texture underneath, the UV triangles of ONE material slot on top, and draggable

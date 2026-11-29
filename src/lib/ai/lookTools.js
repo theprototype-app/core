@@ -2011,8 +2011,7 @@ async function uvIslandsTool(args) {
 	const ue = await import('$lib/uvEditor');
 	const t = await uvTargetFor(args, ue);
 	if (t.error) return { error: t.error };
-	const { readTriangles } = await import('$lib/meshSoup');
-	const rows = slotRows(readTriangles(t.mesh.geometry), t.slot, t.slots);
+	const rows = slotRows(ue.readTriangles(t.mesh.geometry), t.slot, t.slots);
 	if (!rows.length) return { error: 'slot ' + t.slot + ' draws no faces on this object' };
 	const { islandOfRow: _r, ...s } = islandSummary(rows, { from: args?.from });
 	const editable = ue.uvEditable(t.mesh);
@@ -2038,7 +2037,7 @@ async function transformUvTool(args) {
 	// 108 V1: too large to sync = refused before anything changes, with the editor's own reason
 	const editable = ue.uvEditable(t.mesh);
 	if (!editable.ok) return { error: editable.reason };
-	const soup = await import('$lib/meshSoup');
+	const soup = ue; // readTriangles / trisTo* (uvEditor re-exports meshSoup's)
 	/** @type {any[]} */
 	let all;
 	/** @type {number[]} the picked triangles (indices into `all`) */
@@ -2059,7 +2058,7 @@ async function transformUvTool(args) {
 		if (args?.islands !== undefined) {
 			const want = Array.isArray(args.islands) ? args.islands : [args.islands];
 			const groups = islandsOf(rows);
-			const bad = want.filter((n) => !Number.isInteger(n) || n < 0 || n >= groups.length);
+			const bad = want.filter((/** @type {any} */ n) => !Number.isInteger(n) || n < 0 || n >= groups.length);
 			if (!want.length || bad.length) return { error: 'islands: ' + (bad.length ? bad.slice(0, 5).join(', ') + ' out of range; ' : '') + 'island numbers from uv_islands, 0 to ' + (groups.length - 1) };
 			islandsPicked = [...new Set(want)].sort((a, b) => a - b);
 			picked = islandsPicked.flatMap((n) => groups[n].map((ri) => rows[ri].tri));
@@ -2099,8 +2098,7 @@ export async function uvPicture(opts) {
 	if (t.error) return { error: 'view uv: ' + t.error };
 	const show = opts?.uv?.show ?? 'texture';
 	if (show !== 'texture' && show !== 'grid') return { error: 'view uv: uv.show is "texture" (the slot\'s image, the default) or "grid" (the test grid)' };
-	const { readTriangles } = await import('$lib/meshSoup');
-	const rows = slotRows(readTriangles(t.mesh.geometry), t.slot, t.slots);
+	const rows = slotRows(ue.readTriangles(t.mesh.geometry), t.slot, t.slots);
 	if (!rows.length) return { error: 'view uv: slot ' + t.slot + ' draws no faces on this object' };
 	const s = islandSummary(rows);
 	const view = viewOf(boundsOf(rows.flatMap((r) => r.uv)));

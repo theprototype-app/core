@@ -96,9 +96,15 @@ function answer(tool, args) {
 		case 'list_clips':
 			return args?.object === 'door-1' || args?.object === 'Door' ? { object: 'door-1', name: 'Door', clips: [{ clip: 'Open', id: 'default', kind: 'keys', duration: 1.5, loop: 'once', default: true, channels: ['rotation'] }], playing: null } : { object: args?.object ?? '', clips: [], playing: null, note: 'no clips: key it (timeline {action: "keys"})' };
 		case 'set_sky':
-		case 'set_light':
+		case 'set_light': {
+			// 107b G1: a question still open (status openQuestions) is the only confirmId the tab knows; the same call again
+			// returns that question (reused), never a second card
+			const open = (scene.status?.openQuestions ?? []).filter((/** @type {any} */ q) => q.tool === tool);
+			if (args?.confirmId && open.length && !open.some((/** @type {any} */ q) => q.confirmId === args.confirmId)) return { error: 'no question "' + String(args.confirmId).slice(0, 40) + '" is open for ' + tool + ': call again without confirmId to ask again' };
+			if (!args?.confirmId && open.length) return { needsConfirm: true, status: 'pending', confirmId: open[0].confirmId, summary: open[0].summary, reused: true, note: 'This call is already waiting for an answer: call again with {"confirmId": "' + open[0].confirmId + '", "wait": 30}.' };
 			if (!args?.confirmId) return { needsConfirm: true, confirmId: 'c-2', summary: 'the sky and light of the whole scene', note: 'Repeat the call with confirmId (and wait up to 60 s) after telling the person the host was asked.' };
 			return { ok: true };
+		}
 		case 'validate_scene':
 			return { ok: false, issues: [{ level: 'warn', code: 'walk-no-spawn', message: 'Play walks but there is no spawn', fix: 'game_setup {spawn}' }] };
 		case 'set_post':

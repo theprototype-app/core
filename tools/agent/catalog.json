@@ -2597,7 +2597,7 @@
 					},
 					"confirmId": {
 						"type": "string",
-						"description": "the id a needsConfirm answer gave: repeat the call with it to get the host's answer and apply"
+						"description": "the id a needsConfirm answer gave: repeat the call with it to get the host's answer and apply. If they answer This session or Always, later calls of that kind apply at once (allowedFor)"
 					},
 					"wait": {
 						"type": "number",
@@ -2666,7 +2666,7 @@
 					},
 					"confirmId": {
 						"type": "string",
-						"description": "the id a needsConfirm answer gave: repeat the call with it to get the host's answer and apply"
+						"description": "the id a needsConfirm answer gave: repeat the call with it to get the host's answer and apply. If they answer This session or Always, later calls of that kind apply at once (allowedFor)"
 					},
 					"wait": {
 						"type": "number",
@@ -2812,7 +2812,7 @@
 					},
 					"confirmId": {
 						"type": "string",
-						"description": "the id a needsConfirm answer gave: repeat the call with it to get the host's answer and apply"
+						"description": "the id a needsConfirm answer gave: repeat the call with it to get the host's answer and apply. If they answer This session or Always, later calls of that kind apply at once (allowedFor)"
 					},
 					"wait": {
 						"type": "number",
@@ -2844,7 +2844,7 @@
 					},
 					"confirmId": {
 						"type": "string",
-						"description": "the id a needsConfirm answer gave: repeat the call with it to get the host's answer and apply"
+						"description": "the id a needsConfirm answer gave: repeat the call with it to get the host's answer and apply. If they answer This session or Always, later calls of that kind apply at once (allowedFor)"
 					},
 					"wait": {
 						"type": "number",
@@ -2884,7 +2884,7 @@
 					},
 					"confirmId": {
 						"type": "string",
-						"description": "the id a needsConfirm answer gave: repeat the call with it to get the host's answer and apply"
+						"description": "the id a needsConfirm answer gave: repeat the call with it to get the host's answer and apply. If they answer This session or Always, later calls of that kind apply at once (allowedFor)"
 					},
 					"wait": {
 						"type": "number",
@@ -2938,7 +2938,7 @@
 					},
 					"confirmId": {
 						"type": "string",
-						"description": "the id a needsConfirm answer gave: repeat the call with it to get the host's answer and apply"
+						"description": "the id a needsConfirm answer gave: repeat the call with it to get the host's answer and apply. If they answer This session or Always, later calls of that kind apply at once (allowedFor)"
 					},
 					"wait": {
 						"type": "number",
@@ -2993,7 +2993,7 @@
 					},
 					"confirmId": {
 						"type": "string",
-						"description": "the id a needsConfirm answer gave: repeat the call with it to get the host's answer and apply"
+						"description": "the id a needsConfirm answer gave: repeat the call with it to get the host's answer and apply. If they answer This session or Always, later calls of that kind apply at once (allowedFor)"
 					},
 					"wait": {
 						"type": "number",
@@ -3631,7 +3631,7 @@
 					},
 					"confirmId": {
 						"type": "string",
-						"description": "the id a needsConfirm answer gave: repeat the call with it to get the host's answer and apply"
+						"description": "the id a needsConfirm answer gave: repeat the call with it to get the host's answer and apply. If they answer This session or Always, later calls of that kind apply at once (allowedFor)"
 					},
 					"wait": {
 						"type": "number",
@@ -3776,7 +3776,7 @@
 					},
 					"confirmId": {
 						"type": "string",
-						"description": "the id a needsConfirm answer gave: repeat the call with it to get the host's answer and apply"
+						"description": "the id a needsConfirm answer gave: repeat the call with it to get the host's answer and apply. If they answer This session or Always, later calls of that kind apply at once (allowedFor)"
 					},
 					"wait": {
 						"type": "number",
@@ -7801,7 +7801,7 @@
 		{
 			"name": "status",
 			"title": "Session status",
-			"description": "Where the agent is: connection state, whether the host has let it in, its role (viewer edits stay local), the app version, and why any tool is missing. sceneBudget says how heavy the scene is: objects, triangles (per frame drawn; the scene's own count while the view is idle, then no draw calls), draw calls, textures, lights you placed, frame time p95, tier green / amber / red on the desktop or vr profile, and over = each budget past green (build lighter, or stop adding, while it is not green). top = the objects drawing the most triangles / draw calls (lighten those first); vsync says whether frameP95 sits on the display's refresh (a steady 16.7 ms on a 60 Hz screen is the display's cap, not a slow scene) or frames miss it — a frame on the refresh never turns the tier amber or red. callsBySource splits the draw calls: objects (yours), otherInView (people, grid, sky, helpers), shadows, post (effects), otherViews (camera previews, reflections).\nYou are building in the person's own open theprototype.app tab: a live, shared 3D scene. Every change shows for everyone in the session and can be undone.\nThis may be a VOICE conversation: answer in one or two short spoken sentences and say what changed in plain words (\"Added three trees by the fire\"). Never read out uuids, lists of numbers or JSON.\nIf a tool says the tab is closed or not connected, tell the person to open theprototype.app and press Connect Claude, then wait; do not retry in a loop.\nCall status first: it says whether you may edit (a viewer can only look).\nYou act as this person in their own tab: status \"you\" is them (their peer id, name and role); the other users are everyone else.",
+			"description": "Where the agent is: connection state, whether the host has let it in, its role (viewer edits stay local), the app version, and why any tool is missing. sceneBudget says how heavy the scene is: objects, triangles (per frame drawn; the scene's own count while the view is idle, then no draw calls), draw calls, textures, lights you placed, frame time p95, tier green / amber / red on the desktop or vr profile, and over = each budget past green (build lighter, or stop adding, while it is not green). top = the objects drawing the most triangles / draw calls (lighten those first); vsync says whether frameP95 sits on the display's refresh (a steady 16.7 ms on a 60 Hz screen is the display's cap, not a slow scene) or frames miss it — a frame on the refresh never turns the tier amber or red. callsBySource splits the draw calls: objects (yours), otherInView (people, grid, sky, helpers), shadows, post (effects), otherViews (camera previews, reflections). access says look-only (session:read: it may only read) or edit. openQuestions lists the questions still waiting for an answer, each with its confirmId: use that id (call again with confirmId and wait) rather than asking again; repeating an open call returns the same question.\nYou are building in the person's own open theprototype.app tab: a live, shared 3D scene. Every change shows for everyone in the session and can be undone.\nThis may be a VOICE conversation: answer in one or two short spoken sentences and say what changed in plain words (\"Added three trees by the fire\"). Never read out uuids, lists of numbers or JSON.\nIf a tool says the tab is closed or not connected, tell the person to open theprototype.app and press Connect Claude, then wait; do not retry in a loop.\nCall status first: it says whether you may edit (a viewer can only look).\nYou act as this person in their own tab: status \"you\" is them (their peer id, name and role); the other users are everyone else.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {}
@@ -10222,7 +10222,7 @@
 			{
 				"name": "set_look",
 				"title": "Materials, shaders, sky, light and post effects",
-				"description": "How things look: materials and textures, node shaders, the sky, fog and lights, the scene's post effects, texture mapping and tiling, a pro look in one step, baked light; sky, light and post change the whole scene, so the host is asked first; quality = ask the person to raise THIS device's quality (a card on their screen, Allow / Keep) when a phone hides the post effects to stay smooth.\nCall it as {\"action\": \"material\", \"material\": {…its fields…}}. Fields are listed short; a rarer action lists only its field names and choices, so read it first: what_can_you_do {\"tool\": \"set_look\", \"action\": \"material\"} answers all of an action, with types, limits and examples.\nThe same in every action that has it: objects = object uuids (list_scene); faces = which faces: {\"normal\"…; confirmId = the id a needsConfirm answer gave: repeat the call with it to get the host's answer and apply; wait = with confirmId: seconds to wait for the answer (up to 60).\nTake a screenshot after each change to check your work.",
+				"description": "How things look: materials and textures, node shaders, the sky, fog and lights, the scene's post effects, texture mapping and tiling, a pro look in one step, baked light; sky, light and post change the whole scene, so the host is asked first; quality = ask the person to raise THIS device's quality (a card on their screen, Allow / Keep) when a phone hides the post effects to stay smooth.\nCall it as {\"action\": \"material\", \"material\": {…its fields…}}. Fields are listed short; a rarer action lists only its field names and choices, so read it first: what_can_you_do {\"tool\": \"set_look\", \"action\": \"material\"} answers all of an action, with types, limits and examples.\nThe same in every action that has it: objects = object uuids (list_scene); faces = which faces: {\"normal\"…; confirmId = the id a needsConfirm answer gave: repeat the call with it to get the host's answer and apply. If they answer This session or Always, later calls of that kind apply at once (allowedFor); wait = with confirmId: seconds to wait for the answer (up to 60).\nTake a screenshot after each change to check your work.",
 				"inputSchema": {
 					"type": "object",
 					"properties": {
@@ -14334,7 +14334,7 @@
 			{
 				"name": "status",
 				"title": "Session status",
-				"description": "Where the agent is: connection state, whether the host has let it in, its role (viewer edits stay local), the app version, and why any tool is missing. sceneBudget says how heavy the scene is (objects, triangles, draw calls, textures, lights, frame time p95, tier green / amber / red): build lighter, or stop adding, while it is not green; top = the objects to lighten first. All of it: what_can_you_do {\"tool\": \"status\"}.\nYou are building in the person's own open theprototype.app tab: a live, shared 3D scene. Every change shows for everyone in the session and can be undone.\nThis may be a VOICE conversation: answer in one or two short spoken sentences and say what changed in plain words (\"Added three trees by the fire\"). Never read out uuids, lists of numbers or JSON.\nIf a tool says the tab is closed or not connected, tell the person to open theprototype.app and press Connect Claude, then wait; do not retry in a loop.\nCall status first: it says whether you may edit (a viewer can only look).\nYou act as this person in their own tab: status \"you\" is them (their peer id, name and role); the other users are everyone else.",
+				"description": "Where the agent is: connection state, whether the host has let it in, its role (viewer edits stay local), the app version, and why any tool is missing. sceneBudget says how heavy the scene is (objects, triangles, draw calls, textures, lights, frame time p95, tier green / amber / red): build lighter, or stop adding, while it is not green; top = the objects to lighten first. access: look-only (read only) or edit. openQuestions = the questions still waiting, each with its confirmId: use it rather than asking again. Where the agent is: connection state, whether the host has let it in, its role (viewer edits stay local), the app version, and why any tool is missing. sceneBudget says how heavy the scene is: objects, triangles (per frame drawn; the scene's own count while the view is idle, then no draw calls), draw calls, textures, lights you placed, frame time p95, tier green / amber / red on the desktop or vr profile, and over = each budget past green (build lighter, or stop adding, while it is not green). top = the objects drawing the most triangles / draw calls (lighten those first); vsync says whether frameP95 sits on the display's refresh (a steady 16.7 ms on a 60 Hz screen is the display's cap, not a slow scene) or frames miss it — a frame on the refresh never turns the tier amber or red. callsBySource splits the draw calls: objects (yours), otherInView (people, grid, sky, helpers), shadows, post (effects), otherViews (camera previews, reflections). access says look-only (session:read: it may only read) or edit. openQuestions lists the questions still waiting for an answer, each with its confirmId: use that id (call again with confirmId and wait) rather than asking again; repeating an open call returns the same question. All of it: what_can_you_do {\"tool\": \"status\"}.\nYou are building in the person's own open theprototype.app tab: a live, shared 3D scene. Every change shows for everyone in the session and can be undone.\nThis may be a VOICE conversation: answer in one or two short spoken sentences and say what changed in plain words (\"Added three trees by the fire\"). Never read out uuids, lists of numbers or JSON.\nIf a tool says the tab is closed or not connected, tell the person to open theprototype.app and press Connect Claude, then wait; do not retry in a loop.\nCall status first: it says whether you may edit (a viewer can only look).\nYou act as this person in their own tab: status \"you\" is them (their peer id, name and role); the other users are everyone else.",
 				"inputSchema": {
 					"type": "object",
 					"properties": {}

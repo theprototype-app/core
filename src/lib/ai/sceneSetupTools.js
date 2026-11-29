@@ -308,7 +308,7 @@ export async function sceneSetupTool(name, args) {
 const SKY_NAMES = Object.keys(BUNDLED_HDRIS).join(', ');
 const PRESET_NAMES = Object.keys(ENVIRONMENT_PRESETS).join(', ');
 const CONFIRM = {
-	confirmId: { type: 'string', description: 'the id a needsConfirm answer gave: repeat the call with it to get the host\'s answer and apply' },
+	confirmId: { type: 'string', description: 'the id a needsConfirm answer gave: repeat the call with it to get the host\'s answer and apply. If they answer This session or Always, later calls of that kind apply at once (allowedFor)' },
 	wait: { type: 'number', description: 'with confirmId: seconds to wait for the answer (up to 60)' }
 };
 const TRIPLE = { type: 'array', items: { type: 'number' }, minItems: 3, maxItems: 3 };

@@ -145,6 +145,11 @@ function setup() {
 		// 86-fix N2: the person confirms on a Join / Cancel card in this tab
 		joinSession: (args, ctx) => joinSession(args, ctx),
 		lastJoinResult: () => lastJoinResult(),
+		// 107b G1: the questions still open on this screen (scene-wide Allow / Deny and the person's own cards)
+		openQuestions: async () => {
+			const [g, p] = await Promise.all([import('$lib/agent/confirmGate.js'), import('$lib/ai/personAsk.js')]);
+			return [...g.openQuestions(), ...p.openPersonQuestions()];
+		},
 		// 86-fix: where the people are (85 S1), and who "you" are — the person this tab belongs to
 		whereAreUsers: (/** @type {any} */ a) => whereAreUsers(a),
 		toolCode: { animate_parts: () => import('$lib/tpanim/animateParts.js') },

@@ -252,6 +252,7 @@ function dispatch(/** @type {any} */ over = {}) {
 		...(over.whereAreUsers ? { whereAreUsers: over.whereAreUsers } : {}),
 		...(over.toolCode ? { toolCode: over.toolCode } : {}),
 		...(over.you ? { you: over.you } : {}),
+		...(over.openQuestions ? { openQuestions: over.openQuestions } : {}),
 		...(over.lastJoinResult ? { lastJoinResult: over.lastJoinResult } : {})
 	});
 	return { d, sent, ran, hide: () => (visible = false), release: () => releaseExec?.(undefined) };
@@ -380,7 +381,17 @@ describe('dispatcher', () => {
 		const x = dispatch();
 		x.d.handle(/** @type {any} */ (call('s', 'status', {}, 'read')));
 		await flush();
-		expect(x.sent[0].result).toEqual({ role: 'editor', tab: { visible: true, connector: true } });
+		// 107b G1: a session:read call is told it may only look
+		expect(x.sent[0].result).toEqual({ role: 'editor', tab: { visible: true, connector: true }, access: 'look-only' });
+	});
+
+	it('107b G1: status says edit access and lists the open questions, so a lost confirmId asks nothing twice', async () => {
+		const q = [{ confirmId: 'c1', tool: 'set_sky', summary: 'the sky', waitingFor: 'the person', askedSecondsAgo: 3 }];
+		const x = dispatch({ openQuestions: async () => q });
+		x.d.handle(/** @type {any} */ (call('s', 'status', {}, 'edit')));
+		await flush();
+		expect(x.sent[0].result.access).toBe('edit');
+		expect(x.sent[0].result.openQuestions).toEqual(q);
 	});
 
 	it('B5: Disconnect stops an in-flight call: the queued one never runs, the running one never answers', async () => {

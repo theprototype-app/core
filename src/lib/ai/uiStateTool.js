@@ -621,3 +621,5 @@ export function uiStateResetForTest() {
 }
 
 export { grantsList };
+// 107b R1 (107b-perf): perf_recording rides this chunk (export files: no new build file)
+export { perfRecording, perfRecordResetForTest } from './perfRecordTool.js';

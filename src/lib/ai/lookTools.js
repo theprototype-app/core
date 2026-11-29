@@ -1642,7 +1642,9 @@ async function bakeLightTool(args) {
 /** what the agent changed on this device, so "restore" can put it back @type {{was: string, now: string} | null} */
 let qualityChange = null;
 
-const QUALITY_LEVELS = ['high', 'medium', 'auto', 'restore'];
+// 107b R1 (107b-perf): + low (the preset), hold (keep the level Quality is at now) and full (Keep full quality: no
+// automatic step for this page session), the quality chip's and the notice's own actions
+const QUALITY_LEVELS = ['high', 'medium', 'low', 'auto', 'hold', 'full', 'restore'];
 
 /** 98 P5: the pro presets (Product shot / Cinematic / Stylised) — sky, light, tone mapping, exposure and the
  * post effects as ONE undo step, scaled per device as each one draws it. Scene-wide, so the host is asked. */
@@ -1689,10 +1691,14 @@ async function setQualityTool(args, opts) {
 	const after = async () => ({ quality: String(get(q.qualityPreset)), was, ...(await shownHere()) });
 	if (level === 'restore') {
 		if (!qualityChange) return { error: 'nothing to restore: you have not changed this device\'s quality' };
-		q.qualityPreset.set(/** @type {any} */ (qualityChange.was));
+		const back = qualityChange;
 		qualityChange = null;
+		if (back.now === 'hold') q.unpinQuality();
+		else if (back.now === 'full') q.endKeepFullQuality();
+		else q.qualityPreset.set(/** @type {any} */ (back.was));
 		return { restored: true, ...(await after()) };
 	}
+	if (level === 'hold' || level === 'full') return holdQualityTool(level, args, opts, q, after);
 	if (level === was) return { unchanged: true, ...(await after()) };
 	const label = level === 'auto' ? 'Auto' : level.charAt(0).toUpperCase() + level.slice(1);
 	const why = typeof args.reason === 'string' && args.reason.trim() ? ' — ' + args.reason.trim().slice(0, 120) : level === 'high' ? ' so the post effects show' : '';
@@ -1709,6 +1715,48 @@ async function setQualityTool(args, opts) {
 				qualityChange = null;
 			} }]);
 			return { updated: [{ quality: level, ok: true }], ...(await after()), was: before, undo: 'set_quality {"level": "restore"}, or the Undo on the person\'s card' };
+		}
+	});
+}
+
+/**
+ * 107b R1: hold = keep the level Quality is at now (the chip's hold: nothing walks up or down); full = Keep full quality
+ * (the notice's button: full quality now and no automatic step for this page session). Same card, same Undo.
+ * @param {'hold' | 'full'} level @param {any} args @param {any} opts @param {any} q the governor @param {() => Promise<any>} after
+ */
+async function holdQualityTool(level, args, opts, q, after) {
+	const st = /** @type {any} */ (get(q.qualityState));
+	if (level === 'hold' && st?.pinned) return { unchanged: true, held: true, level: st.level, ...(await after()) };
+	if (level === 'full' && q.keepingFullQuality()) return { unchanged: true, keptFull: true, ...(await after()) };
+	const labels = Array.isArray(st?.labels) && st.labels.length ? st.labels.join(', ') : '';
+	const what =
+		level === 'hold'
+			? 'hold this device\'s quality where it is now (level ' + (Number(st?.level) || 0) + (labels ? ': ' + labels : ', full quality') + ')'
+			: 'keep full quality on this device until the page reloads (no automatic lowering)';
+	const why = typeof args.reason === 'string' && args.reason.trim() ? ' — ' + args.reason.trim().slice(0, 120) : '';
+	const { showToast } = await import('../../stores/appStore.js');
+	const { gateDevice } = await import('$lib/agent/confirmGate');
+	return gateDevice('set_quality', args, {
+		summary: level === 'hold' ? 'hold the quality level on this device' : 'keep full quality on this device',
+		prompt: askerOf(opts) + ' wants to ' + what + why + '. ' + (level === 'full' ? 'It may run slower; ' : '') + 'only this screen changes.',
+		apply: async () => {
+			if (level === 'hold') q.pinQuality();
+			else q.keepFullQuality();
+			qualityChange = { was: qualityChange?.was ?? String(get(q.qualityPreset)), now: level };
+			const undo = () => {
+				if (level === 'hold') q.unpinQuality();
+				else q.endKeepFullQuality();
+				qualityChange = null;
+			};
+			showToast(level === 'hold' ? 'Quality held at this level on this device.' : 'Full quality kept on this device until the page reloads.', [{ label: 'Undo', action: undo }]);
+			const now = /** @type {any} */ (get(q.qualityState));
+			return {
+				updated: [{ quality: level, ok: true }],
+				level: Number(now?.level) || 0,
+				...(level === 'hold' ? { held: true } : { keptFull: true }),
+				...(await after()),
+				undo: 'set_quality {"level": "restore"}, or the Undo on the person\'s card'
+			};
 		}
 	});
 }
@@ -2204,7 +2252,7 @@ export const LOOK_AI_TOOLS = [
 		function: {
 			name: 'set_quality',
 			description:
-				'Ask the person to raise THIS device\'s quality (their Settings ▸ Scene ▸ Performance ▸ Quality preset). Use it when set_post / get_post / screenshot say shownHere false or postEffects "unavailable" with reason "quality tier": a phone turns post effects off to keep its frame rate. The person gets a card on their own screen (Allow / Keep) and answers; nothing changes until they allow, nothing changes on anyone else\'s device, nothing goes into the scene. The first call returns needsConfirm; call again with confirmId (and wait) for the answer. level: high (full quality, post effects on), medium, auto (the device decides), restore (put back what it was before you asked; no question). Suggest it out loud first: "Your phone hides the glow to stay smooth; shall I ask it for high quality?"',
+				'Ask the person to change THIS device\'s quality (their Settings ▸ Scene ▸ Performance ▸ Quality preset, the quality chip\'s hold and the notice\'s Keep full quality). Use it when set_post / get_post / screenshot say shownHere false or postEffects "unavailable" with reason "quality tier": a phone turns post effects off to keep its frame rate. The person gets a card on their own screen (Allow / Keep) and answers; nothing changes until they allow, nothing changes on anyone else\'s device, nothing goes into the scene. The first call returns needsConfirm; call again with confirmId (and wait) for the answer. level: high (full quality, post effects on), medium, low (lightest, for a struggling device), auto (the device decides), hold (keep the level it is at now), full (keep full quality, no automatic lowering, until the page reloads), restore (put back what it was before you asked; no question). Suggest it out loud first: "Your phone hides the glow to stay smooth; shall I ask it for high quality?"',
 			parameters: {
 				type: 'object',
 				properties: {

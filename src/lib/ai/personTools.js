@@ -258,6 +258,32 @@ export const PERSON_AI_TOOLS = [
 				}
 			}
 		}
+	},
+	// 107b R1 (107b-perf): Profiler recordings in the person's own tab (perfRecordTool.js, in the ui-state chunk)
+	{
+		type: 'function',
+		function: {
+			name: 'perf_recording',
+			description:
+				"Profiler recordings of THIS device, in the person's own tab only (never another peer's; nothing is sent): " +
+				'do start {mode detailed (default: per-object costs, seconds 1-60, default 10) | light (until stop), name, wait = seconds to wait for the reading (up to 30)}, stop, status, list (also the .tpprof files kept in the Library), ' +
+				'read {recording: a name, id or "latest"} = in words: fps, frame time judged by the limits of the device it was recorded on (phone, headset or desktop), stalls and when, Quality, the slowest objects, materials, shadow casters and CPU phases (detailed only), ' +
+				'compare {a, b} (default the newest two; a = the baseline) = faster or slower and what changed, rename {recording, name}, keep {recording, name} = a .tpprof file in their Library, not shared. ' +
+				'The person sees a line with Stop while it records. Stop a recording the person started only when they ask.',
+			parameters: {
+				type: 'object',
+				properties: {
+					do: { type: 'string', enum: ['start', 'stop', 'status', 'list', 'read', 'compare', 'rename', 'keep'], description: 'default status' },
+					mode: { type: 'string', enum: ['detailed', 'light'], description: 'start: default detailed' },
+					seconds: { type: 'number', description: 'start: 1-60 (detailed default 10; light default until stop)' },
+					name: { type: 'string', description: 'start / rename / keep: the name' },
+					wait: { type: 'number', description: 'start: seconds to wait for the reading (at most 30; the recording must end by then)' },
+					recording: { type: 'string', description: 'read / rename / keep: a name, an id or "latest"' },
+					a: { type: 'string', description: 'compare: the baseline (name or id)' },
+					b: { type: 'string', description: 'compare: the later one (name or id)' }
+				}
+			}
+		}
 	}
 ];
 
@@ -285,6 +311,7 @@ export async function runPersonTool(name, args, opts) {
 	// 107-ui-state
 	if (name === 'ui_state') return (await import('./uiStateTool.js')).uiState(args);
 	if (name === 'scene_stats') return (await import('./uiStateTool.js')).sceneStats(args, { by: byOf(opts) });
+	if (name === 'perf_recording') return (await import('./uiStateTool.js')).perfRecording(args, { by: byOf(opts) }); // 107b R1 (rides the ui-state chunk)
 	if (name === 'show_timeline') return (await import('./timelineRun.js')).showTimeline(args, { by: byOf(opts) }); // 107b-timeline (timelineShow.js rides the timelineRun chunk)
 	if (name === 'flow_debug') return (await import('./flowTools.js')).flowDebugTool(args); // 107b-nodes (rides the flow tools' chunk)
 	if (name === 'select_hud') return (await import('./hudTools.js')).selectHudTool(args, { by: byOf(opts) }); // 107b-nodes

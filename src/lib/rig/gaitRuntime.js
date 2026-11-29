@@ -70,16 +70,17 @@ export function markGaitDirty() {
 	markGroundDirty();
 }
 
-/** a named node inside the body, bones first (constraintRuntime's nodeIn rule) @param {THREE.Object3D} object @param {string} name */
+/** a named node inside the body: the first in traversal order (constraintRuntime's nodeIn rule, so a foot is the node
+ * its IK entry's tip is) @param {THREE.Object3D} object @param {string} name @returns {THREE.Object3D | null} */
 function named(object, name) {
 	if (!name) return object;
 	/** @type {THREE.Object3D | null} */
 	let found = null;
 	object.traverse((n) => {
-		if (n === object || (found && /** @type {any} */ (found).isBone)) return;
-		if (n.name === name && (/** @type {any} */ (n).isBone || !found)) found = n;
+		if (found || n === object) return;
+		if (n.name === name) found = n;
 	});
-	return found;
+	return /** @type {THREE.Object3D | null} */ (found);
 }
 
 /** The IK entry whose tip is `foot`, on the body or on any node inside it. @param {THREE.Object3D} root @param {THREE.Object3D} foot */

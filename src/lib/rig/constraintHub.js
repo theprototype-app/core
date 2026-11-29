@@ -75,7 +75,9 @@ export function releaseConstraints(uuid) {
 
 /**
  * A flow node's override (re-sent every frame while it runs, so a call before the load is simply
- * the first frame that does nothing). @param {string} uuid @param {string} id @param {{weight?: number, target?: {uuid: string, bone?: string} | null}} patch
+ * the first frame that does nothing). @param {string} uuid @param {string} id
+ * @param {{weight?: number, target?: {uuid: string, bone?: string} | null, walk?: {pace?: number, mode?: string} | null}} patch 65: `walk` = the
+ *   Walk on Legs node's pace and stepping, for a walk entry
  */
 export function setConstraintOverride(uuid, id, patch) {
 	if (runtime) runtime.setConstraintOverride(uuid, id, patch);

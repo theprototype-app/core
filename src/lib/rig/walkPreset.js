@@ -39,15 +39,16 @@ function jointTest(body) {
 	};
 }
 
-/** the first node named `name` inside `root`, bones first (the runtime's rule) @param {THREE.Object3D} root @param {string} name */
+/** the first node named `name` inside `root` (the runtime's nodeIn rule) @param {THREE.Object3D} root @param {string} name
+ * @returns {THREE.Object3D | null} */
 function nodeNamed(root, name) {
 	/** @type {THREE.Object3D | null} */
 	let found = null;
 	root.traverse((n) => {
-		if (n === root || !name) return;
-		if (n.name === name && (/** @type {any} */ (n).isBone || !found)) found = n;
+		if (found || n === root || !name) return;
+		if (n.name === name) found = n;
 	});
-	return found;
+	return /** @type {THREE.Object3D | null} */ (found);
 }
 
 /**
@@ -99,7 +100,8 @@ export function findLegs(body, opts = {}) {
 		return { error: 'no legs found: a leg is a chain of at least three parts (hip, knee, foot) hanging below the body, on either side of its middle. Build each joint as a pivot group, or pick a rigged model' };
 	// the hull: the deepest node every low tip hangs from, inside the body
 	const paths = low.map(path);
-	let hull = /** @type {THREE.Object3D | null} */ (null);
+	/** @type {THREE.Object3D | null} */
+	let hull = null;
 	for (const cand of paths[0].slice().reverse()) {
 		if (paths.every((p) => p.includes(cand)) && !low.includes(cand)) hull = cand;
 		else break;
@@ -154,12 +156,13 @@ export function findLegs(body, opts = {}) {
 	}
 	if (legs.length < 2) return { error: 'no legs found' + (problems.length ? ': ' + [...new Set(problems)].join('; ') + ' (rename them)' : ': each leg needs a hip, a knee and a foot (three parts in a chain) below the body') };
 	if (legs.length > MAX_LEGS) return { error: legs.length + ' legs found: a walk takes at most ' + MAX_LEGS };
-	if (hull && (!hull.name || nodeNamed(body, hull.name) !== hull)) hull = null; // an unnamed hull: the body does not tilt
+	const h = /** @type {THREE.Object3D | null} */ (hull);
+	if (h && (!h.name || nodeNamed(body, h.name) !== h)) hull = null; // an unnamed hull: the body does not tilt
 	legs.sort((a, b) => Math.sign(a.home[0]) - Math.sign(b.home[0]) || b.home[2] - a.home[2]);
 	const L = legs.reduce((s, l) => s + l.length, 0) / legs.length;
 	return {
 		legs,
-		hull: hull?.name ?? '',
+		hull: /** @type {THREE.Object3D | null} */ (hull)?.name ?? '',
 		stride: r4(Math.max(0.02, L * 0.3)),
 		stepHeight: r4(L * 0.13),
 		stepTime: r4(Math.min(0.8, Math.max(0.1, 0.25 * Math.sqrt(L)))),

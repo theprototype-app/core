@@ -49,7 +49,7 @@ describe('findLegs', () => {
 		spine.name = 'Spine';
 		spine.position.set(0, 0.5, 0);
 		hips.add(spine);
-		for (const [side, sx] of [['Left', 1], ['Right', -1]]) {
+		for (const [side, sx] of /** @type {[string, number][]} */ ([['Left', 1], ['Right', -1]])) {
 			const up = new THREE.Bone();
 			up.name = side + 'UpLeg';
 			up.position.set(sx * 0.1, -0.05, 0);

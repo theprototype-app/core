@@ -90,7 +90,7 @@ function buildBug(THREE, opts = {}) {
 		hull.userData.constraints = constraints;
 		root.userData.constraints = [walk];
 	}
-	if (opts.noWalk) root.userData.constraints = root.userData.constraints.filter((c) => c.kind !== 'walk');
+	if (opts.noWalk) root.userData.constraints = root.userData.constraints.filter((/** @type {any} */ c) => c.kind !== 'walk');
 	return root;
 }
 

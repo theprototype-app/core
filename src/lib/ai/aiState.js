@@ -31,7 +31,16 @@ export async function runPrompt(text, images = []) {
 	return m.runPrompt(text, images);
 }
 
-/** Cancel the in-flight run. Nothing to cancel before the assistant has loaded. */
+/** 108 A1: the Stop of a run an outside app handed over (connector/handover.js), while one goes; null otherwise */
+/** @type {(() => void) | null} */
+let handedStop = null;
+/** @param {(() => void) | null} stop */
+export function setHandedRun(stop) {
+	handedStop = stop;
+}
+
+/** Cancel the in-flight run (a handed-over one too). Nothing else to cancel before the assistant has loaded. */
 export function stopAi() {
+	handedStop?.();
 	loaded?.stopAi();
 }

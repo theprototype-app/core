@@ -32,7 +32,9 @@ export const KIND_WORDS = /** @type {Record<string, string>} */ ({
 	undo: 'press your Undo and Redo',
 	// 107b P1: run {play} / run {press} ask these, each on its own question
 	play: 'start and stop Play for you',
-	press: 'press game buttons for you'
+	press: 'press game buttons for you',
+	// 108 A1: run {assistant} asks it, on its own question (it uses the person's own AI provider and may cost credits)
+	assistant: 'give tasks to your Assistant'
 });
 
 // 107-panels: the panels, their names and the refused surfaces live in ONE registry (panelsCore.js, also a

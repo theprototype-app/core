@@ -30,9 +30,16 @@ const CAN = /** @type {[string, string][]} */ ([
 const CANNOT = 'open files, change your settings, or see anything outside this tab';
 const CANNOT_WITH_FILES = 'change your settings, or see anything outside this tab and its Explorer';
 
+/** 108 A1: the hand-over, in two sentences (what_can_you_do, a person's tab only) */
+export const HAND_OVER = {
+	actDirectly: 'Act directly for what the person asks you: you have the same tools here, and it costs them nothing extra.',
+	handOver:
+		'Hand a task to their own Assistant (run {action: "assistant", task}) only when they ask you to give it to their Assistant: it runs on their own AI provider and may cost them credits, may use only what you may use here, and its reply comes back as data. One at a time; your own edits wait until it ends.'
+};
+
 /**
  * @param {{status?: any, tools: string[]}} facts the page's status() and its tool names
- * @returns {{say: string, can: string[], cannot: string, tryAsking: string[], role: string}}
+ * @returns {{say: string, can: string[], cannot: string, tryAsking: string[], role: string, handOver?: typeof HAND_OVER}}
  */
 export function whatCanYouDo(facts) {
 	const names = new Set(facts.tools ?? []);
@@ -51,7 +58,9 @@ export function whatCanYouDo(facts) {
 		? 'You are a viewer in this session, so I can look at the scene and describe it, but I cannot build here. Ask the host for edit access and I can add, move and animate things for you.'
 		: 'I can build in your open theprototype tab: ' + (can.length > 1 ? can.slice(0, 3).join(', ') + ', and more' : can[0] ?? 'look at the scene') + '. Everything I change shows for everyone here, and you can undo it.';
 	if (names.has('scene')) tryAsking.push('Open my other scene');
-	return { say, can: viewer ? look : can, cannot: (viewer ? 'build or change anything, ' : '') + (names.has('files') ? CANNOT_WITH_FILES : CANNOT), tryAsking, role: viewer ? 'viewer' : String(status.role ?? 'editor') };
+	// 108 A1: when to hand a task to the person's own Assistant, and when to act directly
+	const handOver = names.has('assistant_task') && !viewer ? { handOver: HAND_OVER } : {};
+	return { say, can: viewer ? look : can, cannot: (viewer ? 'build or change anything, ' : '') + (names.has('files') ? CANNOT_WITH_FILES : CANNOT), tryAsking, role: viewer ? 'viewer' : String(status.role ?? 'editor'), ...handOver };
 }
 
 /** the schema tpAgent registers (agent-only extra tool; read-only) */

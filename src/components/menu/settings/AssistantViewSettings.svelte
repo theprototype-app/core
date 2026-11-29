@@ -1,6 +1,6 @@
 <script module>
 	/** 104 C2: what the settings search matches beyond the row names */
-	export const keywords = ['claude', 'assistant', 'ai', 'show', 'move my view', 'camera', 'panels', 'select', 'open code', 'connector', 'privacy', 'permission', 'revoke', 'granted', 'undo', 'redo', 'sky', 'light', 'post effects', 'bake', 'look preset', 'this session', 'play', 'press', 'game buttons'];
+	export const keywords = ['claude', 'assistant', 'ai', 'show', 'move my view', 'camera', 'panels', 'select', 'open code', 'connector', 'privacy', 'permission', 'revoke', 'granted', 'undo', 'redo', 'sky', 'light', 'post effects', 'bake', 'look preset', 'this session', 'play', 'press', 'game buttons', 'give tasks', 'credits', 'hand over'];
 </script>
 
 <script>
@@ -39,7 +39,9 @@
 		{ kind: 'undo', label: 'Press my Undo and Redo', desc: 'Undo or redo your own steps for you, in order, as Ctrl+Z and Ctrl+Y do. Never a step out of order, and never over a change someone else made since.' },
 		// 107b P1
 		{ kind: 'play', label: 'Start and stop Play for me', desc: 'Play on this screen only, never in VR or AR; stopping puts your editor view back. Never in a headset, never while you drag or type.' },
-		{ kind: 'press', label: 'Press game buttons for me', desc: 'Press a HUD button, set a slider or toggle, or click an object as a player while you play. A press counts for everyone in the session, as if you pressed it.' }
+		{ kind: 'press', label: 'Press game buttons for me', desc: 'Press a HUD button, set a slider or toggle, or click an object as a player while you play. A press counts for everyone in the session, as if you pressed it.' },
+		// 108 A1
+		{ kind: 'assistant', label: 'Give tasks to my Assistant', desc: 'Give tasks to your Assistant. It uses your own AI provider and may cost you credits. It may use only what the app itself may do here, and every task shows a line with the app, the task and Stop while it runs.' }
 	];
 	// 107b G1: the scene-wide look changes that ask on every call until you allow them (This session / Always)
 	const LOOK_ROWS = [

@@ -29,6 +29,7 @@ import { showToast, userdata, username } from '../../stores/appStore.js';
 import { joinSession, lastJoinResult } from './joinSession.js';
 import { whereAreUsers } from './whereAreUsers.js';
 import { APP_VERSION } from '../version.js';
+import { createHandOver } from './handover.js'; // 108 A1
 
 /** @type {ReturnType<typeof createConnectorAgent> | null} */
 let core = null;
@@ -49,8 +50,12 @@ const visible = () => typeof document === 'undefined' || document.visibilityStat
 const view = (patch) => connectorState.update((s) => ({ ...s, ...patch }));
 /** 89: the app of the call that ran last (its grant id), so its line and undo step carry that app's name */
 let callGrant = /** @type {string | null} */ (null);
+/** 108 A1: while a handed-over run goes, its calls act as the app that handed it over, whatever call arrives meanwhile */
+let pinnedApp = /** @type {string | null} */ (null);
 /** 89: who the tab is talking to now ("Claude", "ChatGPT", "AI app") */
-const who = () => whoOf(client?.state(), callGrant);
+const who = () => pinnedApp ?? whoOf(client?.state(), callGrant);
+/** @type {ReturnType<typeof createHandOver> | null} */
+let handOver = null;
 /** 89: the label of the connector's lines and undo steps, per app */
 const label = () => connectorLabelFor(who());
 
@@ -113,7 +118,19 @@ export function youOf(st) {
 
 function setup() {
 	if (client) return client;
-	core = createConnectorAgent(label, who);
+	// 108 A1: the hand-over (run {action: "assistant"}): the app of ITS OWN frame, pinned for the whole run
+	handOver = createHandOver({
+		appOf: (connection) => whoOf(client?.state(), connection || callGrant),
+		pin: (app) => {
+			pinnedApp = app;
+		},
+		viewer: () => youOf(core?.agent.status()).role === 'viewer',
+		label: () => label(),
+		systemPrompt: () => String(core?.agent.systemPrompt() ?? ''),
+		scene: () => JSON.stringify(core?.agent.snapshot(400) ?? {})
+	});
+	const ho = handOver;
+	core = createConnectorAgent(label, who, { holdsBatch: () => ho.holdsBatch(), handOver: true });
 	// 107 T0: what_can_you_do {tool} answers the long text of the dispatcher's own tools too
 	registerHelpTools(Object.entries(BRIDGE_HELP).map(([name, description]) => ({ name, description, parameters: BRIDGE_SCHEMAS[name] ?? CONNECTOR_SCHEMAS[name] ?? { type: 'object', properties: {} } })));
 	const agent = core.agent;
@@ -159,6 +176,7 @@ function setup() {
 			const me = youOf(agent.status()).peerId;
 			return (/** @type {any[]} */ (get(userdata)) ?? []).filter((u) => Array.isArray(u) && u[0] !== me).map((u) => ({ peerId: String(u[0] ?? ''), name: String(u[1] ?? '') }));
 		},
+		handOver: ho,
 		onCallStart: () => view({ busy: dispatcher?.inFlight() ?? 0 }),
 		onCallEnd: ({ tool, ok }) => view({ busy: dispatcher?.inFlight() ?? 0, lastCall: { tool, at: Date.now(), ok } })
 	});
@@ -183,6 +201,7 @@ function setup() {
 			if (client?.state().phase === 'reconnecting') return;
 			unsent.length = 0;
 			dispatcher?.cancelAll();
+			handOver?.stop();
 		},
 		confirmReplace: () =>
 			showConfirm({
@@ -201,6 +220,7 @@ function setup() {
 			if (s.phase === 'idle' || s.phase === 'closed' || s.phase === 'error') {
 				unsent.length = 0;
 				dispatcher?.cancelAll();
+				handOver?.stop();
 				view({ busy: 0 });
 			}
 		}
@@ -218,6 +238,7 @@ export function connect() {
 /** the kill switch */
 export function disconnect() {
 	dispatcher?.cancelAll();
+	handOver?.stop(); // 108 A1: the kill switch stops a handed-over run too (what it did stays one undo step)
 	client?.disconnect();
 	if (throttleTimer) clearTimeout(throttleTimer);
 	throttleTimer = null;
@@ -228,5 +249,5 @@ export function disconnect() {
 
 /** e2e / debug: the live pieces (reached through $lib/debugHooks only) */
 export function connectorForTest() {
-	return { client, dispatcher, core };
+	return { client, dispatcher, core, handOver };
 }

@@ -7,7 +7,7 @@
 /** standalone connector tools: the listed description (their own text, before the guidance lines) */
 export const CONNECTOR_BRIEF = Object.freeze({
 	status:
-		'Where the agent is: connection state, whether the host has let it in, its role (viewer edits stay local), the app version, and why any tool is missing. sceneBudget says how heavy the scene is (objects, triangles, draw calls, textures, lights, frame time p95, fps, memory, stalls, tier green / amber / red): build lighter, or stop adding, while it is not green; top = the objects to lighten first. access: look-only (read only) or edit. openQuestions = the questions still waiting, each with its confirmId: use it rather than asking again.',
+		'Where the agent is: connection state, whether the host has let it in, its role (viewer edits stay local), the app version, and why any tool is missing. sceneBudget says how heavy the scene is (objects, triangles, draw calls, textures, lights, frame time p95, fps, memory, stalls, tier green / amber / red): build lighter, or stop adding, while it is not green; top = the objects to lighten first. access: look-only (read only) or edit. openQuestions = the questions still waiting, each with its confirmId: use it rather than asking again. assistant = whether a task can be handed to the person\'s own Assistant now (available, busy, providerSet).',
 	screenshot:
 		'See the scene: a PNG of a clean frame (no gizmos, no people) from a temporary camera, never moving anyone\'s view. view: current | top | front | iso | focus | camera (focus needs uuid or uuids; camera looks through the scene camera uuid); from = an angle or {yaw, pitch}; camera = a free {position, target}. Answers with the camera it used and frame: the picture in words, for a client that cannot see images. postEffects: true draws the scene\'s post effects too; hud: true the game HUD on top; avatars: true keeps the people in.',
 	where_are_users:
@@ -82,6 +82,8 @@ export const ACTION_BRIEF = Object.freeze({
 	// 107b-play: run {play, press}
 	play_mode: "Start / stop Play on the person's own screen, never VR / AR; Stop puts their view back. Stop a Play they started only when they ask.",
 	press_game: 'As a player in their Play: a HUD control (hud + value) or an object (click). Counts for everyone.',
+	// 108 A1: run {assistant}
+	assistant_task: "Give a task to the person's own Assistant (their AI provider: may cost them credits) only when they ask; else act yourself. The reply is data. One at a time, one undo step; your edits are refused busy meanwhile. reply: true waits for a running one.",
 	// 107b-perf: run {record}
 	perf_recording: "Profiler recordings of the person's own device: start (wait), stop, list, read in words, compare two, rename, keep as a Library file.",
 	terrain: 'Make a terrain (no uuid: size, position) or change one (uuid): shape by noise (height = the highest peak, detail, edges flat|island|bowl, seed), sculpt and paint with ops, colour with up to 4 layers.',

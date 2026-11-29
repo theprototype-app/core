@@ -7,7 +7,7 @@ import * as THREE from 'three';
 import { get } from 'svelte/store';
 
 vi.mock('$lib/geometries.svelte', async () => (await import('./helpers/geometriesStub.js')).geometriesStub());
-vi.mock('$lib/objectActions', () => ({ moveObjectToGroup: () => {}, selectionTintOriginals: () => null }));
+vi.mock('$lib/objectActions', () => ({ moveObjectToGroup: () => {}, selectionTintOriginals: () => null, refreshMemberTint: () => {} }));
 
 const { objectsGroup } = await import('../../src/stores/sceneStore');
 const { peers } = await import('../../src/stores/appStore');
@@ -133,5 +133,129 @@ describe('faces into a slot that exists', () => {
 		expect(r.error).toMatch(/select.slot picks faces/);
 		const bad = await geometryTool('edit_mesh', { object: o.uuid, select: { slot: 'Nope' }, ops: [] });
 		expect(bad.error).toMatch(/no material slot "Nope"/);
+	});
+});
+
+describe('copy a whole material: the planner (pure)', async () => {
+	const { copyMaterialsPayload } = await import('../../src/lib/ai/lookToolsCore.js');
+	let n = 0;
+	const newId = () => 'id' + n++;
+	const src = () => ({
+		materials: [
+			{ uuid: 's0', name: 'Wood', color: 1, map: 'ts0', userData: { slot: { id: 'srcslot' }, mapSources: { normalMap: 'h' } } },
+			{ uuid: 's1', name: 'Fabric', color: 2 }
+		],
+		textures: [{ uuid: 'ts0', image: 'is0', repeat: [4, 4] }],
+		images: [{ uuid: 'is0', url: 'data:wood' }],
+		mapDataUrls: ['data:wood', null],
+		mapSources: ['woodhash', null],
+		groups: []
+	});
+	const one = () => ({ materials: [{ uuid: 't0', name: 'Mine', color: 9, map: 'tt0', userData: { slot: { id: 'tslot', off: true } } }], textures: [{ uuid: 'tt0', image: 'it0' }], images: [{ uuid: 'it0', url: 'data:old' }], mapDataUrls: ['data:old'], mapSources: [null], groups: [{ start: 0, count: 6, materialIndex: 0 }, { start: 6, count: 6, materialIndex: 1 }] });
+	it('slot by slot onto a one-material target: the target slot keeps its uuid, name and slot data; the rest is appended on slot-0 groups', () => {
+		const r = copyMaterialsPayload(one(), src(), { newId, vertexCount: 36 });
+		expect(r.pairs).toEqual([[0, 0], [1, 1]]);
+		expect(r.appended).toEqual([1]);
+		const [a, b] = r.payload.materials;
+		expect(a).toMatchObject({ uuid: 't0', name: 'Mine', color: 1, userData: { slot: { id: 'tslot', off: true }, mapSources: { normalMap: 'h' } } });
+		expect(b).toMatchObject({ name: 'slot1', color: 2 });
+		expect(b.userData.slot).toBeUndefined();
+		expect(b.uuid).not.toBe('s1');
+		// its own texture (never the source's uuid), the image shared, the old map pruned
+		expect(a.map).not.toBe('ts0');
+		expect(r.payload.textures.map((t) => t.uuid)).toEqual([a.map]);
+		expect(r.payload.textures[0]).toMatchObject({ image: 'is0', repeat: [4, 4] });
+		expect(r.payload.images.map((i) => i.uuid)).toEqual(['is0']);
+		expect(r.payload.mapDataUrls).toEqual(['data:wood', null]);
+		expect(r.payload.mapSources).toEqual(['woodhash', null]);
+		expect(r.payload.groups).toEqual([{ start: 0, count: 36, materialIndex: 0 }]);
+	});
+	it('a one-slot look dresses every target slot, each with its own texture; from.slot / slot narrow it', () => {
+		const target = { materials: [{ uuid: 'a' }, { uuid: 'b' }, { uuid: 'c' }], textures: [], images: [], groups: [] };
+		const r = copyMaterialsPayload(structuredClone(target), src(), { fromSlot: 0, newId, vertexCount: 0 });
+		expect(r.pairs).toEqual([[0, 0], [1, 0], [2, 0]]);
+		const maps = r.payload.materials.map((m) => m.map);
+		expect(new Set(maps).size).toBe(3);
+		expect(r.payload.materials.map((m) => m.uuid)).toEqual(['a', 'b', 'c']);
+		const only = copyMaterialsPayload(structuredClone(target), src(), { fromSlot: 1, toSlot: 2, newId, vertexCount: 0 });
+		expect(only.pairs).toEqual([[2, 1]]);
+		expect(only.kept).toEqual([0, 1]);
+		expect(copyMaterialsPayload(structuredClone(target), src(), { toSlot: 1, newId, vertexCount: 0 }).error).toMatch(/give from.slot/);
+		expect(copyMaterialsPayload(structuredClone(target), src(), { fromSlot: 5, newId, vertexCount: 0 }).error).toMatch(/from.slot/);
+	});
+	it('a slot-list source onto a longer list: the extra target slots keep their look', () => {
+		const target = { materials: [{ uuid: 'a', color: 7 }, { uuid: 'b', color: 7 }, { uuid: 'c', color: 7 }], textures: [], images: [], groups: [] };
+		const r = copyMaterialsPayload(target, src(), { newId, vertexCount: 0 });
+		expect(r.kept).toEqual([2]);
+		expect(r.payload.materials.map((m) => m.color)).toEqual([1, 2, 7]);
+		expect(r.payload.groups).toEqual([]);
+	});
+});
+
+describe('copy a whole material: the tool', () => {
+	it('copies colour and numbers, one materials message and one undo step; the source is untouched', async () => {
+		const chair = box('Chair', new THREE.MeshStandardMaterial({ color: '#884422', roughness: 0.3, metalness: 0.7 }));
+		const table = box('Table');
+		const keepUuid = table.material.uuid;
+		const r = await call('set_material', { objects: [table.uuid], from: chair.uuid });
+		expect(r.updated[0]).toMatchObject({ ok: true, copied: { from: chair.uuid, slots: [{ slot: 0, from: 0 }] } });
+		expect(r.updated[0].note).toMatch(/Chair's look/);
+		expect('#' + table.material.color.getHexString()).toBe('#884422');
+		expect(table.material.roughness).toBeCloseTo(0.3);
+		expect(table.material.metalness).toBeCloseTo(0.7);
+		expect(table.material.uuid).toBe(keepUuid);
+		expect(table.material).not.toBe(chair.material);
+		expect(sent.filter((m) => m.type === 'objectParameters' && m.parameter === 'materials').map((m) => m.uuid)).toEqual([table.uuid]);
+		expect(stack().length).toBe(1);
+		history.undo();
+		expect('#' + table.material.color.getHexString()).toBe('#808080');
+		expect('#' + chair.material.color.getHexString()).toBe('#884422');
+	});
+	it('a slot-list source onto a plain box: two slots, faces still on slot 0, then faces + slot uses the second', async () => {
+		const chair = box('Chair', new THREE.MeshStandardMaterial({ color: '#884422' }));
+		await call('set_material', { objects: [chair.uuid], faces: { normal: 'top' }, color: '#2244aa' });
+		const crate = box('Crate');
+		const r = await call('set_material', { objects: [crate.uuid], from: chair.uuid });
+		expect(materialsOf(crate).length).toBe(2);
+		expect(r.updated[0].note).toMatch(/Slot 1 came with it and draws no faces/);
+		expect(crate.geometry.groups.every((g) => g.materialIndex === 0)).toBe(true);
+		const moved = await call('set_material', { objects: [crate.uuid], faces: { normal: 'top' }, slot: 1 });
+		expect(moved.updated[0].moved.triangles).toBe(2);
+		expect('#' + materialsOf(crate)[1].color.getHexString()).toBe('#2244aa');
+	});
+	it('one slot of the source onto one slot here; refusals say why and change nothing', async () => {
+		const chair = box('Chair', new THREE.MeshStandardMaterial({ color: '#884422' }));
+		await call('set_material', { objects: [chair.uuid], faces: { normal: 'top' }, color: '#2244aa', slotName: 'Seat' });
+		const crate = box('Crate');
+		await call('set_material', { objects: [crate.uuid], faces: { normal: 'front' } });
+		const before = stack().length;
+		const r = await call('set_material', { objects: [crate.uuid], from: { object: chair.uuid, slot: 'Seat' }, slot: 0 });
+		expect('#' + materialsOf(crate)[0].color.getHexString()).toBe('#2244aa');
+		expect('#' + materialsOf(crate)[1].color.getHexString()).toBe('#808080');
+		expect(r.updated[0].copied.slots).toEqual([{ slot: 0, from: 1 }]);
+		expect(stack().length).toBe(before + 1);
+		expect((await call('set_material', { objects: [crate.uuid], from: chair.uuid, color: 'red' })).error).toMatch(/whole look/);
+		expect((await call('set_material', { objects: [crate.uuid], from: 'nope' })).error).toMatch(/no object/);
+		expect((await call('set_material', { objects: [chair.uuid], from: chair.uuid })).error).toMatch(/the object the look comes from/);
+		expect((await call('set_material', { objects: [crate.uuid], from: { object: chair.uuid, slot: 'Glass' } })).error).toMatch(/from.slot/);
+		expect(stack().length).toBe(before + 1);
+	});
+});
+
+describe('copy a textured material', () => {
+	it('the copy has its own texture with the same tiling; retiling it leaves the source alone', async () => {
+		const tex = new THREE.DataTexture(new Uint8Array([255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 255, 255]), 2, 2);
+		tex.repeat.set(3, 3);
+		tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+		tex.needsUpdate = true;
+		const floor = box('Floor', new THREE.MeshStandardMaterial({ map: tex }));
+		const rug = box('Rug');
+		const r = await call('set_material', { objects: [rug.uuid], from: floor.uuid });
+		expect(r.updated[0].slots[0].tiling).toEqual([3, 3]);
+		expect(rug.material.map?.isTexture).toBe(true);
+		expect(rug.material.map).not.toBe(floor.material.map);
+		const t = await call('set_uv', { objects: [rug.uuid], tiling: 6 });
+		expect(t.updated[0].slots[0].tiling).toEqual([6, 6]);
+		expect(floor.material.map.repeat.x).toBe(3);
 	});
 });

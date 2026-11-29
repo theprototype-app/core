@@ -522,3 +522,75 @@ function expressionShapeProblem(text) {
 	if (/[*/%][*/%]|[+\-*/%]\s*[*/%]|\(\s*\)|\(\s*[*/%,]|[,]\s*\)/.test(t.replace(/\b\w+\s*\(\s*\)/g, 'f'))) return 'two operators in a row, or empty brackets';
 	return null;
 }
+
+// ---- 107b-faces: copy a whole material from one object to another -----------------------------------------------
+
+/** the texture uuids a material JSON names (three writes a texture key as the texture's uuid) @param {any} m @param {Set<string>} known */
+function textureRefsOf(m, known) {
+	return Object.entries(m ?? {}).filter(([, v]) => typeof v === 'string' && known.has(v));
+}
+
+/**
+ * 107b-faces: the target's `materials` payload with the source's look copied in, as ONE replace (the message a peer on an
+ * older release already applies). Slots pair by index: a one-slot source (or `fromSlot`) dresses every target slot (or
+ * just `toSlot`); a slot-list source copies slot i onto slot i, appends the slots the target lacks (they draw no faces
+ * until faces + slot puts some there) and leaves the target's extra slots as they were. A target slot keeps what makes it
+ * THAT slot — its material uuid (its id when it has no stored one), name, and slot data (id, off, link); the look is the
+ * source's. Every copied texture gets its own uuid, so tiling one slot later never moves another (the 107 per-slot rule);
+ * images are shared by uuid. Textures and images nothing names any more are dropped from the payload.
+ * @param {any} target a private copy of the target's materialsPayload
+ * @param {any} source the source's materialsPayload
+ * @param {{fromSlot?: number | null, toSlot?: number | null, newId: () => string, vertexCount: number}} opts
+ * @returns {{payload: any, pairs: number[][], appended: number[], kept: number[]} | {error: string}}
+ */
+export function copyMaterialsPayload(target, source, opts) {
+	const S = source?.materials?.length ?? 0;
+	const T = target?.materials?.length ?? 0;
+	if (!S || !T) return { error: 'nothing to copy' };
+	const fromSlot = opts.fromSlot ?? null;
+	const toSlot = opts.toSlot ?? null;
+	if (fromSlot !== null && !(fromSlot >= 0 && fromSlot < S)) return { error: 'from.slot: the source has ' + S + ' slot' + (S > 1 ? 's' : '') };
+	if (toSlot !== null && !(toSlot >= 0 && toSlot < T)) return { error: 'slot: the target has ' + T + ' slot' + (T > 1 ? 's' : '') };
+	if (S > 1 && fromSlot === null && toSlot !== null) return { error: 'slot with a slot-list source: give from.slot too (which of its ' + S + ' slots)' };
+	const range = (/** @type {number} */ n) => Array.from({ length: n }, (_, i) => i);
+	/** @type {number[][]} [target slot, source slot] */
+	const pairs = fromSlot !== null || S === 1 ? (toSlot !== null ? [toSlot] : range(T)).map((t) => [t, fromSlot ?? 0]) : range(S).map((i) => [i, i]);
+	const out = { ...target, materials: [...target.materials], textures: [...(target.textures ?? [])], images: [...(target.images ?? [])] };
+	out.mapDataUrls = range(Math.max(T, ...pairs.map(([t]) => t + 1))).map((i) => target.mapDataUrls?.[i] ?? null);
+	out.mapSources = out.mapDataUrls.map((/** @type {any} */ _, /** @type {number} */ i) => target.mapSources?.[i] ?? null);
+	const srcTextures = new Map((source.textures ?? []).map((/** @type {any} */ t) => [t.uuid, t]));
+	const known = new Set(srcTextures.keys());
+	/** @type {Set<string>} */
+	const images = new Set();
+	for (const [t, s] of pairs) {
+		const own = target.materials[t];
+		const m = structuredClone(source.materials[s]);
+		m.uuid = own ? own.uuid : opts.newId();
+		m.name = own ? (own.name ?? '') : 'slot' + t;
+		const userData = { ...(m.userData ?? {}) };
+		delete userData.slot;
+		if (own?.userData?.slot) userData.slot = structuredClone(own.userData.slot);
+		m.userData = userData;
+		for (const [key, ref] of textureRefsOf(m, known)) {
+			const tex = { ...structuredClone(srcTextures.get(ref)), uuid: opts.newId() };
+			out.textures.push(tex);
+			m[key] = tex.uuid;
+			if (typeof tex.image === 'string') images.add(tex.image);
+		}
+		out.materials[t] = m;
+		out.mapDataUrls[t] = source.mapDataUrls?.[s] ?? null;
+		out.mapSources[t] = source.mapSources?.[s] ?? null;
+	}
+	const have = new Set(out.images.map((/** @type {any} */ i) => i.uuid));
+	for (const img of source.images ?? []) if (images.has(img.uuid) && !have.has(img.uuid)) out.images.push(structuredClone(img));
+	// prune what no material names any more (an overwritten slot's old maps would ride the wire for nothing)
+	const allTex = new Set(out.textures.map((/** @type {any} */ t) => t.uuid));
+	const used = new Set(out.materials.flatMap((/** @type {any} */ m) => textureRefsOf(m, allTex).map(([, v]) => v)));
+	out.textures = out.textures.filter((/** @type {any} */ t) => used.has(t.uuid));
+	const usedImages = new Set(out.textures.map((/** @type {any} */ t) => t.image));
+	out.images = out.images.filter((/** @type {any} */ i) => usedImages.has(i.uuid));
+	// a one-material target growing a slot list: one covering group on slot 0, as addMaterialSlot does (a box's six
+	// primitive groups would otherwise point four faces at slots that may not exist)
+	if (T === 1 && out.materials.length > 1) out.groups = [{ start: 0, count: opts.vertexCount, materialIndex: 0 }];
+	return { payload: out, pairs, appended: pairs.filter(([t]) => t >= T).map(([t]) => t), kept: range(T).filter((t) => !pairs.some(([p]) => p === t)) };
+}

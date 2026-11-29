@@ -37,6 +37,7 @@ import {
 	setPayloadTransform,
 	sniffImageType,
 	checkTextureUrl,
+	copyMaterialsPayload,
 	shaderGraphDiagnostics,
 	uniformsOf
 } from './lookToolsCore.js';
@@ -430,8 +431,159 @@ function newSlotWords(made) {
 	);
 }
 
+/** 107b-faces: the look fields a copy cannot take beside `from` (the copy IS the look) */
+const COPY_ALONE = ['color', 'roughness', 'metalness', 'emissive', 'emissiveIntensity', 'opacity', 'transparent', 'params', 'pattern', 'noise', 'patternScale', 'maps', 'type', 'preset', 'cc0', 'slotName', 'slotOff', 'removeSlot', 'faces'];
+/** how many objects one copy may dress (a textured look is megabytes per object on the wire: MAX_CC0_OBJECTS) */
+const MAX_COPY_OBJECTS = 50;
+
+/** a slot reference (index, id or name) on one object's list, -1 when it has none @param {any[]} list @param {any} ref */
+function slotRefIndex(list, ref) {
+	if (Number.isInteger(ref)) return ref >= 0 && ref < list.length ? ref : -1;
+	return typeof ref === 'string' && ref.trim() ? slotIndexOf(list, ref.trim()) : -1;
+}
+
+/**
+ * 107b-faces: set_material {from} = copy a whole material (every slot, or one with from.slot) from one object onto others.
+ * One `materials` replace per object through replaceMaterials (one undo entry, the message a peer on an older release
+ * applies); a linked slot fans the copy to its other holders, as any look edit on it does; a whole material shared with
+ * duplicates (D2) changes them too, or is made unique first when the copy turns it into a slot list.
+ * @param {any} args
+ */
+async function copyMaterialTool(args) {
+	const { uuids, error } = targetsOf(args, MAX_COPY_OBJECTS);
+	if (error) return { error };
+	const extra = COPY_ALONE.filter((k) => args[k] !== undefined);
+	if (extra.length) return { error: 'from copies the whole look: give it with objects and slot only, then a second call for ' + extra.join(', ') };
+	const fromArg = typeof args.from === 'string' ? { object: args.from } : args.from;
+	if (!fromArg || typeof fromArg !== 'object' || typeof fromArg.object !== 'string' || !fromArg.object) return { error: 'from: the uuid of the object to copy from, or {"object": uuid, "slot": its slot}' };
+	const source = objectOf(fromArg.object);
+	if (!source) return { error: 'from: no object with this uuid' };
+	if (!source.material) return { error: 'from: it has no material (a group or a light)' };
+	const mh = await import('$lib/materialsHandler');
+	const mp = await import('$lib/materialPresets');
+	const sg = await import('$lib/shaderGraph');
+	const { fanTargets, unlinkMaterial } = await import('$lib/materialSharing');
+	const { linkedOthers } = await import('$lib/slotLinks');
+	const srcList = mh.materialsOf(source);
+	let fromSlot = null;
+	if (fromArg.slot !== undefined) {
+		fromSlot = slotRefIndex(srcList, fromArg.slot);
+		if (fromSlot < 0) return { error: 'from.slot: it has no slot ' + JSON.stringify(fromArg.slot).slice(0, 40) + ' (list_materials names its slots)' };
+	}
+	const sourcePayload = structuredClone(mh.materialsPayload(source));
+	// a selected one-material source wears the selection tint in its emissive: copy the author's, not the highlight
+	try {
+		const { selectionTintOriginals } = await import('$lib/objectActions');
+		const tinted = /** @type {any} */ (selectionTintOriginals)?.(source.uuid)?.[source.uuid];
+		if (typeof tinted === 'number' && sourcePayload.materials.length === 1 && 'emissive' in sourcePayload.materials[0]) sourcePayload.materials[0].emissive = tinted;
+	} catch {
+		/* no selection layer here */
+	}
+	if (sourcePayload.images?.length && uuids.length > MAX_CC0_OBJECTS) return { error: 'objects: a textured look goes to at most ' + MAX_CC0_OBJECTS + ' objects in one call (each one carries the images)' };
+	// a node shader is not part of the material: say how to copy it too (its own graph; the scene default needs nothing)
+	const srcKey = sg.graphKeyFor(source.uuid);
+	const shaderNote = srcKey && srcKey !== 'scene' ? 'wears a shader graph, which is not part of the material: assign_shader {"objects": [...], "shader": "' + srcKey + '"} copies it' : null;
+	/** @type {any[]} */
+	const updated = [];
+	/** @type {any[]} */
+	const skipped = [];
+	for (const uuid of uuids) {
+		const object = objectOf(uuid);
+		if (!object) {
+			skipped.push({ uuid, reason: 'no object with this uuid' });
+			continue;
+		}
+		if (uuid === source.uuid) {
+			skipped.push({ uuid, reason: 'it is the object the look comes from' });
+			continue;
+		}
+		const locked = lockSkip(uuid, object);
+		if (locked) {
+			skipped.push({ uuid, reason: locked });
+			continue;
+		}
+		if (!object.material) {
+			skipped.push({ uuid, reason: 'it has no material (a group or a light)' });
+			continue;
+		}
+		const own = mh.materialsOf(object);
+		let toSlot = null;
+		if (args.slot !== undefined) {
+			toSlot = slotRefIndex(own, args.slot);
+			if (toSlot < 0) {
+				skipped.push({ uuid, reason: 'it has no slot ' + JSON.stringify(args.slot).slice(0, 40) + ' (list_materials names its slots)' });
+				continue;
+			}
+		}
+		const ids = own.length > 1 ? slotIdsOf(own) : null;
+		const driven = sg.isShaderDriven(uuid) || (ids ?? []).some((id) => sg.isShaderDriven(uuid, id));
+		if (driven) {
+			skipped.push({ uuid, reason: 'it wears a shader graph, which decides its look; remove it first: assign_shader {"objects": ["' + uuid + '"], "shader": null}' });
+			continue;
+		}
+		const count = object.geometry?.index?.count ?? object.geometry?.attributes?.position?.count ?? 0;
+		const plan = copyMaterialsPayload(structuredClone(mh.materialsPayload(object)), sourcePayload, { fromSlot, toSlot, newId: () => THREE.MathUtils.generateUUID(), vertexCount: count });
+		if ('error' in plan) {
+			skipped.push({ uuid, reason: plan.error });
+			continue;
+		}
+		// D2: a whole material shared with duplicates follows a one-material copy (replaceMaterials hands it on); a copy
+		// that makes a slot list cannot be shared that way, so this object takes its own copy first
+		const sharing = fanTargets(uuid);
+		/** @type {any} */
+		let share = null;
+		if (sharing.length) {
+			const names = sharing.map((u) => objectOf(u)?.name || u);
+			if (plan.payload.materials.length > 1 && unlinkMaterial(uuid)) {
+				/** @type {any} */
+				const peer = get(peers);
+				peer?.send({ type: 'objectParameters', parameter: 'materialUnlink', uuid });
+				share = { madeUnique: true, sharedWith: names.slice(0, 6) };
+			} else share = { alsoChanged: names.slice(0, 6) };
+		}
+		// 105-slots LINK: a linked slot's other holders take the same copy (a look edit on a linked slot fans)
+		const fans = plan.pairs
+			.flatMap(([t, s]) => (t < own.length ? linkedOthers(object, t).map((h) => ({ ...h, from: s })) : []))
+			.filter((h) => !(h.object === object && plan.pairs.some(([t]) => t === h.index)));
+		if (!mp.replaceMaterials(uuid, () => plan.payload)) {
+			skipped.push({ uuid, reason: 'the material could not be replaced' });
+			continue;
+		}
+		/** @type {string[]} */
+		const linked = [];
+		for (const h of fans) {
+			const done = mp.replaceMaterials(h.object.uuid, (before) => {
+				const one = copyMaterialsPayload(before, sourcePayload, { fromSlot: h.from, toSlot: h.index, newId: () => THREE.MathUtils.generateUUID(), vertexCount: 0 });
+				return 'error' in one ? null : one.payload;
+			});
+			if (done) linked.push((h.object.name || h.object.uuid) + ' slot ' + h.index);
+		}
+		const words = [
+			'It wears ' + (source.name || 'the source') + "'s look" + (fromSlot !== null ? ' (its slot ' + fromSlot + ')' : srcList.length > 1 ? ' (slot by slot)' : '') + (toSlot !== null ? ' on slot ' + toSlot : own.length > 1 && srcList.length === 1 ? ' on every slot' : '') + '.',
+			plan.appended.length ? 'Slot ' + plan.appended.join(', ') + ' came with it and draws no faces yet (faces + slot puts faces there).' : '',
+			plan.kept.length && toSlot === null ? 'Slot ' + plan.kept.join(', ') + ' kept its own look (the source has fewer slots).' : '',
+			linked.length ? 'Linked slots changed too: ' + linked.join(', ') + '.' : '',
+			share?.madeUnique ? 'It shared its material with ' + share.sharedWith.join(', ') + ': it has its own copy now and only it changed.' : share ? 'It shares its material with ' + share.alsoChanged.join(', ') + ', so they changed too.' : '',
+			shaderNote ? 'The source ' + shaderNote + '.' : ''
+		].filter(Boolean);
+		updated.push({
+			uuid,
+			ok: true,
+			copied: { from: source.uuid, slots: plan.pairs.map(([t, s]) => ({ slot: t, from: s })) },
+			...(share ?? {}),
+			...(linked.length ? { linked } : {}),
+			slots: await everySlotTiling(objectOf(uuid)),
+			note: words.join(' ')
+		});
+	}
+	pokeScene();
+	if (!updated.length) return { error: skipped.map((x) => x.reason).join('; ') || 'nothing was changed', skipped };
+	return { updated, ...(skipped.length ? { skipped } : {}) };
+}
+
 /** @param {any} args */
 async function setMaterialTool(args) {
+	if (args.from !== undefined) return copyMaterialTool(args);
 	const { uuids, error } = targetsOf(args);
 	if (error) return { error };
 	const { fields, errors } = parseFields(args);
@@ -458,7 +610,7 @@ async function setMaterialTool(args) {
 	if (removing && (Object.keys(fields).length || Object.keys(maps.slots).length || wantType || args.cc0 || args.preset || args.faces !== undefined || listChange))
 		errors.push('removeSlot: give it alone (the slot and everything on it goes)');
 	if (!Object.keys(fields).length && !Object.keys(maps.slots).length && !wantType && !args.cc0 && !args.preset && args.faces === undefined && !listChange && !removing)
-		errors.push('nothing to set: give color, roughness, metalness, emissive, opacity, params, maps, type, preset, cc0, slotName, slotOff or removeSlot');
+		errors.push('nothing to set: give color, roughness, metalness, emissive, opacity, params, maps, type, preset, cc0, from, slotName, slotOff or removeSlot');
 	if (errors.length) return { error: errors.join('; ') };
 
 	// sources first: a bad URL changes nothing
@@ -1702,7 +1854,7 @@ export const LOOK_AI_TOOLS = [
 			description:
 				'Make objects look finished: colour, roughness, metalness, emissive, opacity and texture maps, on many objects in one call. Maps take a library image hash or an https URL (https only, CORS-enabled, 16 MB, PNG/JPEG/WebP/GIF/AVIF; it becomes a library item first and is re-encoded like an upload; returned in assets). cc0 fetches a free CC0 material by id or name from Poly Haven (its texture names) or ambientCG (ids like "Wood051", "Bricks076", "Metal032", "Ground037"), or by words ("brown planks"); preset applies a named preset: one of ' +
 					STARTER_NAMES +
-					', or one the person saved (list_materials lists them all). faces gives just those faces their own new material slot, a copy of the slot they wore (look and texture tiling; the answer says which); faces with slot moves them into that slot, which exists (no new slot). One undo step.',
+					', or one the person saved (list_materials lists them all). faces gives just those faces their own new material slot, a copy of the slot they wore (look and texture tiling; the answer says which); faces with slot moves them into that slot, which exists (no new slot). from copies another object\'s whole material (every slot, textures and tiling) onto these. One undo step.',
 			parameters: {
 				type: 'object',
 				properties: {
@@ -1751,7 +1903,13 @@ export const LOOK_AI_TOOLS = [
 						description: 'remove that slot; its faces go to slot `to` (index, id or name; default the first other slot). Give nothing else in the call.',
 						properties: { to: { type: ['integer', 'string'] } }
 					},
-					faces: FACES_SCHEMA
+					faces: FACES_SCHEMA,
+					from: {
+						type: ['string', 'object'],
+						description:
+							'copy the whole material of this object (its uuid): slot i onto slot i, a one-slot look onto every slot; {"object": uuid, "slot": s} copies one of its slots; with slot, only that slot here changes. Nothing else in the call.',
+						properties: { object: { type: 'string' }, slot: { type: ['integer', 'string'] } }
+					}
 				},
 				required: ['objects']
 			}

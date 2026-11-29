@@ -39,6 +39,7 @@ const KIND_WORDS = /** @type {Record<string, string>} */ ({
 const SCENE_WORDS = /** @type {Record<string, string>} */ ({
 	environment: 'changed the sky and light',
 	scenephysics: 'changed the scene physics',
+	scenepaths: 'changed the scene physics', // 107b-scene's path writes (own kind: 107b-int-1)
 	sceneplay: 'changed where Play starts',
 	look: 'changed the scene look',
 	hud: 'edited the HUD',
@@ -116,7 +117,7 @@ export function describeStep(entry, nameOf = () => '', textOf = () => undefined)
 		const n = Array.isArray(entry.items) ? entry.items.length : 0;
 		return n === 1 ? 'moved ' + named(entry.items[0].uuid) : 'moved ' + n + ' objects';
 	}
-	if (kind === 'scenephysics') {
+	if (kind === 'scenephysics' || kind === 'scenepaths') {
 		const keys = Object.keys(entry.after ?? {}).map((k) => PHYSICS_FIELD_WORDS[k] ?? k);
 		return 'changed the scene physics' + (keys.length ? ' (' + keys.slice(0, 3).join(', ') + ')' : '');
 	}

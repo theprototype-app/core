@@ -4,6 +4,10 @@
 // {reach: null}}` — and replays them through setScenePhysics, which merges nested blocks: an undo replicates like
 // the edit did (the same `scenephysics` message a 1.84 peer applies) and never puts back somebody else's later
 // change to another key.
+// 107b-int-1: its own history KIND, `scenepaths`. 107b H1 registers `scenephysics` for hand edits with WHOLE top-level
+// keys replayed by setScenePhysicsKeys (replace), and registerHistoryKind keeps only the last handler: under one name,
+// an undo of `world.ground.height` replaced the whole ground block with {height} (or a hand edit's added key was never
+// removed), depending on which module loaded last. Same message on the wire either way; the words are the same.
 // This file's BODY calls registerHistoryKind, so nothing in history's import subtree may reach it: only the
 // scene areas load it, dynamically (the sceneSetupHistory rule).
 import { get } from 'svelte/store';
@@ -31,7 +35,7 @@ export function touchedNow(partial) {
 	return JSON.parse(JSON.stringify(out));
 }
 
-registerHistoryKind('scenephysics', (/** @type {any} */ entry, /** @type {any} */ state) => {
+registerHistoryKind('scenepaths', (/** @type {any} */ entry, /** @type {any} */ state) => {
 	setScenePhysics(state === entry.before ? entry.before : entry.after);
 	return true;
 });
@@ -44,6 +48,6 @@ export function writeScenePhysics(partial) {
 	const before = touchedNow(partial);
 	const state = setScenePhysics(partial);
 	const after = touchedNow(partial);
-	if (JSON.stringify(before) !== JSON.stringify(after)) recordEntry({ kind: 'scenephysics', before, after });
+	if (JSON.stringify(before) !== JSON.stringify(after)) recordEntry({ kind: 'scenepaths', before, after });
 	return state;
 }

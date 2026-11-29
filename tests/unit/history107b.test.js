@@ -356,6 +356,31 @@ describe('hand edits of the scene physics and the environment get an undo step',
 		history.redo();
 		expect(get(physics.scenePhysicsState_).gravity).toBe(-3);
 	});
+	it('107b-int-1: an agent path write (107b-scene) is its own kind; its undo keeps the rest of the block, beside hand steps', async () => {
+		// one history kind name had two handlers (whole keys replaced vs inner keys merged): whichever loaded last won
+		const paths = await import('../../src/lib/ai/propPaths/areas/scenePhysicsHistory.js');
+		history.beginHistoryBatch();
+		physics.setScenePhysics({ ground: { enabled: true, height: 0, friction: 0.3, restitution: 0.2 } });
+		history.endHistoryBatch('reset');
+		history.undoStack.set([]);
+		history.beginHistoryBatch();
+		paths.writeScenePhysics({ ground: { height: 0.5 } });
+		history.endHistoryBatch('Claude (connector): update_objects');
+		const top = get(history.undoStack).at(-1);
+		expect([top.kind, ...(top.entries ?? []).map((e) => e.kind)]).toContain('scenepaths');
+		expect(JSON.stringify(top)).not.toContain('"kind":"scenephysics"');
+		expect(words.describeStep(top.entries?.[0] ?? top)).toMatch(/scene physics/);
+		history.undo();
+		const g = get(physics.scenePhysicsState_).ground;
+		expect([g.height, g.friction, g.restitution, g.enabled]).toEqual([0, 0.3, 0.2, true]);
+		// a hand edit of the same block is still history's own step, and undoes as one
+		physics.setScenePhysics({ ground: { height: 2 } });
+		setup.sealHandEdits?.();
+		history.undo();
+		expect(get(physics.scenePhysicsState_).ground.height).toBe(0);
+		expect(get(physics.scenePhysicsState_).ground.friction).toBe(0.3);
+	});
+
 	it('a tool call (a batch is open) and a replay are not hand edits', () => {
 		history.beginHistoryBatch();
 		physics.setSceneGravity(-2);

@@ -146,7 +146,7 @@ const physicsSeal = handSeal({
 		const keys = changedKeys(before, after);
 		if (keys.length) recordEntry({ kind: 'scenephysics', before: pick(before, keys), after: pick(after, keys) });
 	},
-	selfKinds: ['scenephysics', 'sceneplay', 'simonload', 'levels', 'layertable']
+	selfKinds: ['scenephysics', 'scenepaths', 'sceneplay', 'simonload', 'levels', 'layertable']
 });
 
 // a scrub that outlives one seal folds into the step it started (one gesture = one step)

@@ -55,7 +55,7 @@ registerArea({
 			if (!name) errors.push('object.name: cannot be empty');
 			else renameObject(o.uuid, name);
 		}
-		if (patch.visible !== undefined) setObjectFlag(o, 'visible', patch.visible);
+		if (patch.visible !== undefined) setObjectFlag(o, 'visible', patch.visible); // writeFlag keeps a flow-driven object's base
 		const shadows = /** @type {any} */ ({});
 		for (const k of ['castShadow', 'receiveShadow']) if (patch[k] !== undefined) shadows[k] = patch[k];
 		if (Object.keys(shadows).length) errors.push(...applyShadowFlags(o, shadows).map((e) => 'object.' + e));

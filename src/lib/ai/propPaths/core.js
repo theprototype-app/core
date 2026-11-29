@@ -29,7 +29,7 @@
  * @property {(string|number)[]} [options] enum choices; for 'list', the words it may hold (absent = any)
  * @property {number} [maxLength] string / list item length; @property {number} [maxItems] list length
  * @property {boolean} [nullable] null is a value ("back to the scene's value", "no layer")
- * @property {boolean} [readOnly] listed, never written
+ * @property {boolean|string} [readOnly] listed, never written (a string = why, or which tool writes it)
  * @property {boolean} [writeOnly] written, never read (an action such as tags.add)
  * @property {string} [note] one short line the agent needs (when it applies, what null means)
  * @property {(o: any) => any} [get] the current value, in the field's own unit
@@ -48,16 +48,18 @@
  * @property {(o: any) => string} [notHere] why the area is absent on this target ("a Mesh has no light")
  */
 
-/** @typedef {{errors?: string[], notes?: string[]}} WriteResult */
+/** @typedef {{errors?: string[], notes?: string[]} & Record<string, any>} WriteResult  any other key goes into the update's row */
 
-/** @type {Map<string, AreaDef>} */
+/** keyed `<target>:<id>`: the scene's `physics` and an object's `physics` are two areas @type {Map<string, AreaDef>} */
 const AREAS = new Map();
 
 /** add an area to the table (its module calls this once) @param {AreaDef} area */
 export function registerArea(area) {
 	if (!area?.id || !/^[a-z][a-zA-Z0-9]*$/.test(area.id)) throw new Error('propPaths: an area id is one lower camelCase word');
-	if (AREAS.has(area.id) && AREAS.get(area.id) !== area) throw new Error('propPaths: area "' + area.id + '" is registered twice');
-	AREAS.set(area.id, area);
+	if (!['object', 'scene', 'joint'].includes(area.target)) throw new Error('propPaths: an area\'s target is object, scene or joint');
+	const key = area.target + ':' + area.id;
+	if (AREAS.has(key) && AREAS.get(key) !== area) throw new Error('propPaths: area "' + key + '" is registered twice');
+	AREAS.set(key, area);
 }
 
 /** every registered area for one target kind, in registration order @param {'object'|'scene'|'joint'} kind */
@@ -65,8 +67,8 @@ export function areasOf(kind) {
 	return [...AREAS.values()].filter((a) => a.target === kind);
 }
 
-/** @param {string} id */
-export const areaById = (id) => AREAS.get(id) ?? null;
+/** @param {'object'|'scene'|'joint'} kind @param {string} id */
+export const areaById = (kind, id) => AREAS.get(kind + ':' + id) ?? null;
 
 /**
  * How a reserved target is found: 107b-scene registers 'scene' and 'joint' (an object target is the scene's own
@@ -165,7 +167,7 @@ const rangeWords = (f) => (f.min !== undefined && f.max !== undefined ? f.min + 
  * @param {FieldDef} f @param {any} value @returns {{value: any} | {error: string}}
  */
 export function checkValue(f, value) {
-	if (f.readOnly) return { error: 'read-only' };
+	if (f.readOnly) return { error: 'read-only' + (typeof f.readOnly === 'string' ? ' (' + f.readOnly + ')' : '') };
 	if (value === null) return f.nullable ? { value: null } : { error: 'cannot be null' };
 	switch (f.type) {
 		case 'number':
@@ -219,7 +221,7 @@ export function checkValue(f, value) {
 /** an area-relative key back to its full path @param {string} area @param {string} key */
 export const pathOf = (area, key) => (key ? area + '.' + key : area);
 
-/** a value as the answer carries it: numbers rounded to 4 decimals, colours already hex @param {any} v */
+/** a value as the answer carries it: numbers rounded to 4 decimals, colours already hex @param {any} v @returns {any} */
 function tidy(v) {
 	if (typeof v === 'number') return Number.isFinite(v) ? Math.round(v * 1e4) / 1e4 : null;
 	if (Array.isArray(v)) return v.map(tidy);
@@ -305,7 +307,7 @@ export function planWrites(areas, o, pairs) {
 		}
 		const checked = checkValue(f, value);
 		if ('error' in checked) {
-			errors.push(path + ': ' + checked.error + (f.note && checked.error !== 'read-only' ? ' (' + f.note + ')' : ''));
+			errors.push(path + ': ' + checked.error + (f.note ? ' (' + f.note + ')' : ''));
 			continue;
 		}
 		const slot = by.get(area.id) ?? { area, patch: {}, paths: [] };

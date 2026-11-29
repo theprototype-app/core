@@ -757,9 +757,9 @@ function normalizePrimitive(raw) {
 async function updateOne(spec) {
 	// 107b-props (I1): the reserved targets of the path grammar take `set` only
 	if (spec?.uuid === 'scene' || (typeof spec?.uuid === 'string' && spec.uuid.startsWith('joint:'))) {
-		const other = Object.keys(spec).filter((k) => k !== 'uuid' && k !== 'set');
+		const other = Object.keys(spec).filter((k) => !['uuid', 'set', 'confirmId', 'wait'].includes(k));
 		if (spec.set === undefined) return { uuid: spec.uuid, error: spec.uuid + ' takes set: {"<path>": value} (list_scene {describe: "' + spec.uuid + '"} lists its paths)' };
-		const row = await (await import('./propPaths/index.js')).setReservedTarget(spec.uuid, spec.set);
+		const row = await (await import('./propPaths/index.js')).setReservedTarget(spec);
 		return other.length ? { ...row, ok: false, errors: [...(row.errors ?? []), other.join(', ') + ': ' + spec.uuid + ' takes set only'] } : row;
 	}
 	const unitsOf = withBodyUnits(spec); // 85b S6
@@ -850,10 +850,13 @@ async function updateOne(spec) {
 	// 107b-props (I1): set by path, through each Inspector area's own setter; the answer says what it holds now
 	/** @type {Record<string, any> | null} */
 	let setNow = null;
+	/** @type {Record<string, any>} */
+	const setExtra = {};
 	if (spec.set !== undefined) {
 		const res = await (await import('./propPaths/index.js')).applyObjectSet(object, spec.set);
 		setNow = res.set;
 		errors.push(...res.errors);
+		Object.assign(setExtra, res.extra);
 	}
 	// mcp-shapes: after the move, so a new position is where it looks from
 	if (spec.lookAt !== undefined) {
@@ -868,7 +871,7 @@ async function updateOne(spec) {
 		applyAiTransform(object, was);
 		return { uuid, ok: false, errors: [...errors, clash + ' (it was put back)'] };
 	}
-	const extra = { ...(place.placed ? { placed: place.placed } : {}), ...(unitsOf.units ? { units: unitsOf.units } : {}), ...(made ? { made } : {}), ...(setNow && Object.keys(setNow).length ? { set: setNow } : {}) };
+	const extra = { ...(place.placed ? { placed: place.placed } : {}), ...(unitsOf.units ? { units: unitsOf.units } : {}), ...(made ? { made } : {}), ...(setNow && Object.keys(setNow).length ? { set: setNow } : {}), ...setExtra };
 	return errors.length ? { uuid, ok: false, errors, ...extra } : { uuid, ok: true, ...extra };
 }
 

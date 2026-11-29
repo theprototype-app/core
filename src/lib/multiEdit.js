@@ -3,6 +3,7 @@ import { objectsGroup, pokeScene } from '../stores/sceneStore';
 import { peers, showToast } from '../stores/appStore';
 import { registerHistoryKind, registerHistoryMerge, recordEntry, sameJson } from './history';
 import { setShadowMapSize } from './lightParams';
+import { setBaseVisible } from './flowRuntime';
 
 // 37 R1 — MULTI-SELECT v2: the Inspector writes that had NO undo before.
 //
@@ -48,6 +49,8 @@ export function setObjectFlag(object, parameter, value, opts = {}) {
 /** @param {any} object @param {string} parameter @param {any} value */
 function writeFlag(object, parameter, value) {
 	object[parameter] = value;
+	// 107b-props: an object a flow effect drives keeps a hand-set visibility (its base is restored every tick)
+	if (parameter === 'visible') setBaseVisible(object.uuid, value);
 	if (parameter === 'castShadow') {
 		if (value) delete object.userData.shadow;
 		else object.userData.shadow = false;

@@ -6,6 +6,7 @@
 // The rules live in core.js (pure); this file finds the target and calls each area's own setter once.
 import { get } from 'svelte/store';
 import { objectsGroup } from '../../../stores/sceneStore.js';
+import { sceneJoints } from '$lib/joints';
 import { areasOf, describeArea, flattenSet, parseTarget, pathFilter, planWrites, readBack, targetDef } from './core.js';
 import './areas/index.js';
 
@@ -33,7 +34,6 @@ function elsewhere(o) {
 	if (o.material && !o.userData?.decal) out.material = 'get_material / set_material';
 	if (o.userData?.particles) out.particles = 'create_particles';
 	if (o.userData?.water) out.water = '`water`';
-	if (o.userData?.camera) out.camera = 'camera paths (camera.*) when this build has them; screenshot {view: "camera"} looks through it';
 	return out;
 }
 
@@ -48,10 +48,18 @@ function resolve(raw) {
 		const o = findObject(p.ref);
 		return o ? { kind: 'object', target: o, name: o.name || o.type } : { error: 'no object with uuid or name "' + String(p.ref).slice(0, 60) + '"' };
 	}
+	if (!areasOf(p.kind).length) return { error: '"' + raw + '": ' + (p.kind === 'scene' ? 'scene settings' : 'joints') + ' by path are not in this build' };
+	// a lane may register its own resolver (a refusal while a simulation runs …); else the built-in one:
+	// "scene" → null (its areas read their stores), "joint:<id>" → the JointDef in sceneJoints
 	const def = targetDef(p.kind);
-	if (!def || !areasOf(p.kind).length) return { error: '"' + raw + '": ' + (p.kind === 'scene' ? 'scene settings' : 'joints') + ' by path are not in this build' };
-	const r = def.resolve(p);
-	return 'error' in r ? r : { kind: p.kind, ...r };
+	if (def) {
+		const r = def.resolve(p);
+		return 'error' in r ? r : { kind: p.kind, ...r };
+	}
+	if (p.kind === 'scene') return { kind: 'scene', target: null, name: 'Scene' };
+	const id = /** @type {{id: string}} */ (p).id;
+	const joint = /** @type {any[]} */ (get(sceneJoints) ?? []).find((j) => j?.id === id);
+	return joint ? { kind: 'joint', target: joint, name: String(joint.kind ?? 'joint') + ' ' + id } : { error: 'no joint "' + id.slice(0, 60) + '" (list_scene lists the joints)' };
 }
 
 /**
@@ -78,41 +86,61 @@ export function describeTarget(raw, opts = {}) {
 }
 
 /**
- * Apply one target's `set` through each area's own setter (one call per area). The paths an area refused in its
- * write are taken out of the answer's `set`.
+ * Plan one target's `set`: the checked writes grouped by area, and the refusals.
  * @param {'object'|'scene'|'joint'} kind @param {any} target @param {any} set
- * @returns {Promise<{set: Record<string, any>, errors: string[]}>}
  */
-async function applySet(kind, target, set) {
+function planSet(kind, target, set) {
 	const flat = flattenSet(set);
-	if (flat.error) return { set: {}, errors: [flat.error] };
-	const { plan, errors } = planWrites(areasOf(kind), target, flat.pairs);
-	for (const step of plan) {
+	if (flat.error) return { plan: [], errors: [flat.error] };
+	return planWrites(areasOf(kind), target, flat.pairs);
+}
+
+/**
+ * Run a plan through each area's own setter (one call per area). The paths an area refused in its write are taken
+ * out of the answer's `set`; any other key an area answers (`{camera: {...}}`) goes into the row.
+ * @param {'object'|'scene'|'joint'} kind @param {any} target @param {ReturnType<typeof planSet>} planned
+ * @returns {Promise<{set: Record<string, any>, errors: string[], extra: Record<string, any>}>}
+ */
+async function runPlan(kind, target, planned) {
+	const errors = [...planned.errors];
+	/** @type {Record<string, any>} */
+	const extra = {};
+	for (const step of planned.plan) {
 		try {
-			const res = (await step.area.write?.(target, step.patch, { kind })) ?? {};
-			if (res.errors?.length) {
-				errors.push(...res.errors);
-				step.paths = step.paths.filter((p) => !res.errors?.some((e) => e.startsWith(p + ':')));
+			const { errors: errs, notes, ...more } = (await step.area.write?.(target, step.patch, { kind })) ?? {};
+			if (errs?.length) {
+				errors.push(...errs);
+				step.paths = step.paths.filter((p) => !errs.some((/** @type {string} */ e) => e.startsWith(p + ':')));
 			}
+			if (notes?.length) extra.notes = [...(extra.notes ?? []), ...notes];
+			Object.assign(extra, more);
 		} catch (e) {
 			errors.push(step.area.id + ': ' + (e instanceof Error ? e.message : String(e)));
 			step.paths = [];
 		}
 	}
-	return { set: readBack(plan, target), errors };
+	return { set: readBack(planned.plan, target), errors, extra };
 }
 
-/** update_objects {set} on a scene object (updateOne has already checked it exists and nobody holds it) @param {any} object @param {any} set */
-export const applyObjectSet = (object, set) => applySet('object', object, set);
+/**
+ * update_objects {set} on a scene object (updateOne has already checked it exists and nobody holds it).
+ * @param {any} object @param {any} set @returns {Promise<{set: Record<string, any>, errors: string[], extra: Record<string, any>}>}
+ */
+export const applyObjectSet = (object, set) => runPlan('object', object, planSet('object', object, set));
+
+/** a row from a run @param {string} uuid @param {{set: Record<string, any>, errors: string[], extra: Record<string, any>}} out */
+const rowOf = (uuid, out) => ({ uuid, ok: !out.errors.length, ...(Object.keys(out.set).length ? { set: out.set } : {}), ...out.extra, ...(out.errors.length ? { errors: out.errors } : {}) });
 
 /**
- * update_objects {uuid: "scene" | "joint:<id>", set}: the reserved targets 107b-scene registers.
- * @param {string} raw @param {any} set @returns {Promise<Record<string, any>>} one updated row
+ * update_objects {uuid: "scene" | "joint:<id>", set}: the reserved targets (107b-scene's areas). The host's question
+ * for a scene-wide set is asked one step earlier, in tools.js update_objects (107b-scene's areas/sceneGate.js), so this
+ * only runs what was allowed.
+ * @param {any} spec the update entry @returns {Promise<Record<string, any>>} one updated row
  */
-export async function setReservedTarget(raw, set) {
+export async function setReservedTarget(spec) {
+	const raw = String(spec?.uuid ?? '');
 	const r = resolve(raw);
 	if ('error' in r) return { uuid: raw, ok: false, errors: [r.error] };
 	if (r.refusal) return { uuid: raw, skipped: r.refusal };
-	const out = await applySet(r.kind, r.target, set);
-	return out.errors.length ? { uuid: raw, ok: false, set: out.set, errors: out.errors } : { uuid: raw, ok: true, set: out.set };
+	return rowOf(raw, await runPlan(r.kind, r.target, planSet(r.kind, r.target, spec.set)));
 }

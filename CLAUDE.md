@@ -2844,6 +2844,34 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   `what_can_you_do {"tool": <family>}` in BOTH twins (core `resolveFamilyCall`, cloud Worker `resolveCall`). An
   automatic brief that cuts off the one-call way is a regression the eval shows (game_setup npc lost `path: "new"`:
   crate-guard partial 3 of 3 until its ACTION_BRIEF).
+- **107 part 2 I1 (107b-props + 107b-scene) — PROPERTY PATHS: DESCRIBE AN OBJECT, SET BY PATH.** `list_scene {describe:
+  uuid | name | "scene" | "joint:<id>", paths?}` answers every field of the target's Inspector areas as `{path, label,
+  type, value, min, max, step, unit, options, nullable, readOnly, note}`; `update_objects {updates: [{uuid, set:
+  {"light.angle": 30, "physics.lock.rx": true}}]}` writes them (a nested `{light: {angle: 30}}` is the same; it sits
+  beside the old fields, so one call can move and set, ONE undo step). `src/lib/ai/propPaths/`: `core.js` is PURE (the
+  grammar, `checkValue`, `planWrites`, `readBack`, the registry keyed `<target>:<id>` so the scene's `physics` and an
+  object's are two areas); `index.js` is the dispatcher (a LAZY chunk tools.js imports on the first describe / set:
+  target resolution — object by uuid or exact name, "scene" → null, "joint:<id>" → the JointDef, `registerTarget`
+  overrides —, one `write(target, patch keyed by field key, {kind})` per area, errors that start with a path take it
+  out of the answer's `set`, other keys an area returns join the row, a `scenewide` area goes through
+  `gateScenewide('update_objects', entry, …)` with confirmId / wait on the ENTRY or copied from the top level);
+  `areas/*.js` + `areas/index.js` (one import line per area: the merge surface between the two lanes). THE RULES: a
+  FIXED TABLE, never a free walk (a path not in an area's own field list does not exist — no Settings, account or
+  this-device preference is reachable); every write is the Inspector's own setter (same message as the hand edit, an
+  older peer applies it); OUT OF RANGE IS REFUSED with the range, never clamped, and each bad path is refused alone
+  while the rest apply; the answer's `set` is READ BACK through the same fields. Object areas (107b-props): `object`
+  (name, visible, cast/receiveShadow — a group = every mesh inside, renderOrder, frustumCulled, clickThrough),
+  `light` (LIGHT_PARAMS ranges, angle in DEGREES, shadow.mapSize / bias / softness; lightStateOf → sendLight →
+  recordLightChange), `physics` (ONE setPhysicsFor per update; lock.* merge into `freeze`; ccd scene|on|off; trimesh on
+  a dynamic body refused; a custom collider stays the person's drawing), `decal` (setDecalFor + setDecalSize; image by
+  library name or hash, pushed like the picker does), `tags` (list, tags.add, tags.remove), `layer` (by name, a new
+  name makes the layer), `script` (an object's Script / behaviour nodes read-only, `<id>.file: null` unbinds; BINDING is
+  refused because it pushes the Library file to every peer — sharing a file stays the person's action, 107 F1).
+  `describe` also answers `elsewhere` (geometry → set_geometry, material → get_material …). Suites: vitest
+  `propPaths`; e2e `connector-prop-paths` (two tabs, one row per field: read, write, the peer sees it, undo_last, both
+  back). e2e on the Mac slot: Chromium needs `--disable-features=WebRtcHideLocalIpsWithMdns` (mDNS host candidates never
+  resolve there; the int's E2E_CHROMIUM_EXTRA_ARGS hook passes it, suites never hard-code it) and a PEER_CONFIG server. Eval rows crate-slide, soft-lamp-shadow, untag-ball, door-physics,
+  click-through-door (`run.mjs` matcher gained `set` = a regex over the call's set paths and `describe`).
 - **ROADMAP 72 (72-materials) — MATERIAL MAP SLOTS (LK1) AND LOOK ANIMATION IN GLB (LK4).** LK1: `lib/materialMaps.js` (the
   `materialmaps` history kind, write paths, receivers; `setObjectsMapSet` = the one seam a generator such as PBRnxt fills)
   + `lib/materialMapTextures.js` (apply, per-material transform, thumbs) + `materialParamRules.js` (`MAP_SLOTS`, inline

@@ -29,10 +29,41 @@ const TEXTURED = new Set(['Floor', 'Table']);
 let made = 0;
 /** the scene `scene {open}` switched to (the room starts in Workshop, with unsaved changes) */
 let openScene = 'Workshop';
+/**
+ * 107b-props (I1): list_scene {describe} from scene.json's `describe` table (object → areas → {field: value}).
+ * @param {string} ref a uuid or name @param {any} paths
+ */
+function describeOf(ref, paths) {
+	const o = scene.list_scene.objects.find((/** @type {any} */ x) => x.uuid === ref || x.name === ref);
+	if (!o) return { error: 'no object with uuid or name "' + ref + '"' };
+	const table = scene.describe?.[o.uuid] ?? scene.describe?.default ?? {};
+	const want = Array.isArray(paths) && paths.length ? paths : null;
+	const areas = Object.entries(table).map(([area, fields]) => ({
+		area,
+		fields: Object.entries(/** @type {Record<string, any>} */ (fields)).map(([key, value]) => ({ path: key ? area + '.' + key : area, type: typeof value === 'boolean' ? 'bool' : Array.isArray(value) ? 'list' : typeof value === 'number' ? 'number' : 'string', value })).filter((f) => !want || want.some((w) => f.path === w || f.path.startsWith(w + '.')))
+	})).filter((a) => a.fields.length);
+	return { target: o.uuid, name: o.name, areas, write: 'update_objects {updates: [{uuid: "' + o.uuid + '", set: {"<path>": value}}]}' };
+}
+
+/** the paths an update_objects call sets (each update's `set`, nested objects flattened) @param {any} args */
+function setPaths(args) {
+	/** @type {string[]} */
+	const out = [];
+	/** @param {string} prefix @param {any} v */
+	const walk = (prefix, v) => {
+		if (v && typeof v === 'object' && !Array.isArray(v)) for (const [k, x] of Object.entries(v)) walk(prefix ? prefix + '.' + k : k, x);
+		else if (prefix) out.push(prefix);
+	};
+	for (const u of Array.isArray(args?.updates) ? args.updates : []) if (u?.set) walk('', u.set);
+	return out;
+}
+
 /** @param {string} tool @param {any} args */
 function answer(tool, args) {
 	switch (tool) {
 		case 'list_scene':
+			// 107b-props (I1): {describe} = one object's Inspector fields by path (the scene file's describe table)
+			if (typeof args?.describe === 'string') return describeOf(args.describe, args.paths);
 			return scene.list_scene;
 		case 'status':
 			return scene.status;
@@ -112,7 +143,7 @@ server.setRequestHandler(CallToolRequestSchema, async (/** @type {any} */ r) => 
 	}
 	// 107 T0: a family's batch ({shapes: [{action: 'tube', …}]}) has no action of its own; its entries' actions are logged
 	const list = typeof args.action !== 'string' ? Object.values(args).find((v) => Array.isArray(v) && v.some((x) => typeof x?.action === 'string')) : undefined;
-	const row = { t: Date.now(), tool: name, action: typeof args.action === 'string' ? args.action : undefined, ...(list ? { batch: [...new Set(list.map((/** @type {any} */ x) => x?.action).filter((/** @type {any} */ a) => typeof a === 'string'))] } : {}), fine: call.tool, error: call.error };
+	const row = { t: Date.now(), tool: name, action: typeof args.action === 'string' ? args.action : undefined, ...(list ? { batch: [...new Set(list.map((/** @type {any} */ x) => x?.action).filter((/** @type {any} */ a) => typeof a === 'string'))] } : {}), fine: call.tool, error: call.error, ...(call.tool === 'update_objects' && setPaths(call.args).length ? { sets: setPaths(call.args) } : {}), ...(call.tool === 'list_scene' && typeof call.args?.describe === 'string' ? { describe: call.args.describe } : {}) };
 	fs.appendFileSync(logFile, JSON.stringify(row) + '\n');
 	if (call.error) {
 		const refused = { content: [{ type: 'text', text: call.error }], isError: true };

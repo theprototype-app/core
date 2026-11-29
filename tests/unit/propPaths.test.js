@@ -145,6 +145,15 @@ describe('describe', () => {
 		expect(areasOf('object').map((a) => a.id)).toEqual(['lamp', 'tags']);
 		expect(areasOf('scene').map((a) => a.id)).toEqual(['world']);
 	});
+	it('an area is keyed by target and id: the scene\'s physics and an object\'s physics are two', () => {
+		registerArea({ id: 'lamp', label: 'Scene lamp', target: 'scene', applies: () => true, fields: () => [] });
+		expect(areasOf('scene').map((a) => a.label)).toEqual(['Scene lamp']);
+		expect(areasOf('object').find((a) => a.id === 'lamp').label).toBe('Lamp');
+		expect(() => registerArea({ id: 'x', label: 'X', target: 'camera', applies: () => true, fields: () => [] })).toThrow(/target/);
+	});
+	it('a read-only reason is said', () => {
+		expect(checkValue({ type: 'string', readOnly: 'game_setup {spawn} writes it' }, 'x')).toEqual({ error: 'read-only (game_setup {spawn} writes it)' });
+	});
 	it('an area id is one word and registered once', () => {
 		expect(() => registerArea({ ...lamp, id: 'a.b' })).toThrow();
 		expect(() => registerArea({ ...lamp })).toThrow(/twice/);

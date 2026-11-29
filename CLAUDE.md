@@ -2995,6 +2995,11 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   read once the person allowed it); point_at needs the edit scope like show's marks. Suites: vitest `grantsRead108`; e2e
   `connector-grants-read-108` (one page, drawing paused: the 1.87.0-grant proof row, Privacy rows, the toast once, the
   switch).
+  108-marks on top: `showTool.MARKS_ENABLED(app)` (= `marksEnabled`) replaced the test-only `MARKS_KIND = 'panel'` gate,
+  so guide_marks asks nothing (busy hands + the 12-a-minute pacing kept, `gateShowKind` back to its 1.87.0 shape); a
+  `control` anchor installs `uiTree.controlResolver` (only ids a ui_tree read on this page issued, still in their panel,
+  not under a dialog or the refused set) before `normalizeMarks`, and `marksGate(by, 'draw')` spends the toast only once
+  every check passed.
 - **107b-int-1 (1.87.0) — THE WAVE'S UNION RULES.** (1) `tests/e2e/helpers.cjs` `launch()` appends
   `E2E_CHROMIUM_EXTRA_ARGS` (space-separated): a HOST's own Chromium switches, set in that machine's lane env (the Mac's
   `--disable-features=WebRtcHideLocalIpsWithMdns`: two headless pages there meet only over host candidates); never in app

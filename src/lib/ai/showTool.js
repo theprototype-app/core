@@ -29,7 +29,7 @@ import { SHOW_PANELS, SHOW_KINDS, SHOW_PER_MINUTE, CAMERA_GAP_MS, FLY_MS, KIND_W
 import { targetOf } from './panelsCore.js';
 import { createRateLimit, resolveRef, isTextName, extOf } from './filesCore.js';
 import { isDirty } from '../codeTabs';
-import { sessionAnswers, alwaysAllowed, setAlways, GRANT_KINDS, marksOffReason, firstMarks, marksToastText } from './showGrants.js';
+import { sessionAnswers, alwaysAllowed, setAlways, GRANT_KINDS, marksOffReason, firstMarks, marksToastText, marksEnabled } from './showGrants.js';
 // 108 U1b: guide marks ride this chunk (no lazy chunk of their own); the layer mounts on the first set
 import { setMarks, clearMarks, placedNow, hiddenReason, guideMarksDebug, controlCheck, setControlResolver } from './guideMarks.js';
 import { normalizeMarks, lifeOf, MARKS_MAX, LIFE_MAX_S } from './guideMarksCore.js';
@@ -597,7 +597,7 @@ export async function showTool(args, ctx = {}) {
 		const { readPanels } = await import('./panels.js');
 		return readPanels();
 	}
-	// 108 U1b: guide marks. Clearing never asks; drawing is gated as MARKS_KIND (see there)
+	// 108 U1b: guide marks. Clearing never asks; drawing asks nothing either and obeys MARKS_ENABLED (see there)
 	if (raw === 'clear_guide_marks') {
 		const had = clearMarks('tool');
 		return { cleared: had, note: had ? 'The marks are gone from the person\'s screen.' : 'No marks were up.' };
@@ -680,11 +680,12 @@ export async function showTool(args, ctx = {}) {
 }
 
 // ---------------------------------------------------------------- 108 U1b: guide marks
-// GRANT-STOP (lane 108-marks, QUESTIONS Q1): the brief rides marks on the panel kind; its card text ("open and close your
-// panels and select things in them") does not name drawing on the person's screen. claude:9 rules: a new kind `marks`
-// (recommended), no grant, or a re-worded panel kind. This ONE constant (plus, for a new kind, GRANT_KINDS /
-// KIND_WORDS / the Privacy row) is all that changes.
-export const MARKS_KIND = 'panel';
+// claude:9 ruling (29 Nov, 108-grants-read): marks ask NO question. They are a picture in the person's own tab that takes
+// no clicks (named chip + Clear, Esc, 20-120 s life). The app's Guide marks switch in Settings ▸ Privacy (on by default)
+// decides, and an app's first marks on this device show a one-time toast naming it. Control anchors resolve only
+// through ui_tree's issued ids (uiTree.controlResolver), so they sit behind the `read` kind by construction.
+/** may this app draw guide marks here (the person's Guide marks switch) @param {string} app */
+export const MARKS_ENABLED = (/** @type {string} */ app) => marksEnabled(app);
 /** marks have their own pacing: a numbered walk-through is a call per step, and drawing moves nothing of the person's */
 export const MARKS_PER_MINUTE = 12;
 const markCalls = createRateLimit(MARKS_PER_MINUTE);
@@ -694,7 +695,13 @@ const objectExists = (uuid) => !!(/** @type {any} */ (get(objectsGroup))?.getObj
 
 /** show {action: 'guide_marks', marks, clear_after_s, current} @param {any} a @param {string} by */
 async function guideMarksAction(a, by) {
+	if (!MARKS_ENABLED(by)) return fail(String(marksGate(by)), { refused: true, marksOff: true });
 	if (inVR()) return fail('the person is in a VR headset: marks are not drawn there. Describe where to look instead', { refused: true });
+	const busy = busyReason();
+	if (busy) return fail(busy + ': wait until they stop (try again in a moment)', { busy: true, retryAfter: 3 });
+	// a control anchor is an id a ui_tree read on this page issued, nothing else (the tree rides the uiStateTool chunk)
+	if ((Array.isArray(a.marks) ? a.marks : []).some((/** @type {any} */ m) => m && typeof m === 'object' && 'control' in m))
+		setControlResolver((await import('./uiStateTool.js')).controlResolver);
 	const checked = normalizeMarks(a.marks, { objectExists, controlOk: controlCheck });
 	if ('error' in checked) return fail(checked.error, { problems: checked.problems, max: MARKS_MAX });
 	const { life, capped } = lifeOf(a.clear_after_s);
@@ -704,20 +711,23 @@ async function guideMarksAction(a, by) {
 		current = Number(a.current);
 		if (!checked.marks.some((m) => m.n === current)) return fail('current: the n of one of the marks (the step drawn stronger)');
 	}
-	return gateShowKind(MARKS_KIND, a, by, async () => {
-		setMarks(checked.marks, { by, life, current });
-		await waitFrames(2);
-		const hidden = hiddenReason();
-		return {
-			shown: checked.marks.length,
-			life_s: life,
-			...(capped ? { note: 'clear_after_s is at most ' + LIFE_MAX_S + ' s' } : {}),
-			...(current !== null ? { current } : {}),
-			marks: placedNow(),
-			...(hidden ? { hidden: hidden + ': the marks come back when it closes' } : {}),
-			seen: 'Only on this person\'s screen, nobody else\'s; never in a recording, photo or export. They take no clicks. A chip "' + guideMarksDebug().chip + '" with Clear is up while they are; Esc clears. A new call replaces them.'
-		};
-	}, markCalls);
+	const wait = markCalls.check();
+	if (wait) return fail('marks are paced (' + MARKS_PER_MINUTE + ' a minute): wait ' + wait + ' s', { retryAfter: wait });
+	markCalls.note();
+	debug.done++;
+	marksGate(by, 'draw'); // the app's first marks here: the one-time toast
+	setMarks(checked.marks, { by, life, current });
+	await waitFrames(2);
+	const hidden = hiddenReason();
+	return {
+		shown: checked.marks.length,
+		life_s: life,
+		...(capped ? { note: 'clear_after_s is at most ' + LIFE_MAX_S + ' s' } : {}),
+		...(current !== null ? { current } : {}),
+		marks: placedNow(),
+		...(hidden ? { hidden: hidden + ': the marks come back when it closes' } : {}),
+		seen: 'Only on this person\'s screen, nobody else\'s; never in a recording, photo or export. They take no clicks. A chip "' + guideMarksDebug().chip + '" with Clear is up while they are; Esc clears. A new call replaces them. The person can turn Guide marks off in Settings ▸ Privacy.'
+	};
 }
 
 /** 107: the kinds one first-use question covers — the asked kind first, then every kind this app has neither been
@@ -736,7 +746,7 @@ export function combinedKinds(action, by) {
  * the calling tool's arguments (their confirmId / wait answer the question) @param {string} by
  * @param {() => Promise<any>} run @returns {Promise<any>}
  */
-export async function gateShowKind(kind, args, by, run, pace = calls) {
+export async function gateShowKind(kind, args, by, run) {
 	const who = String(by || 'The assistant');
 	if (!GRANT_KINDS.includes(/** @type {any} */ (kind))) return fail('unknown kind ' + kind);
 	const busy = busyReason();
@@ -745,10 +755,10 @@ export async function gateShowKind(kind, args, by, run, pace = calls) {
 	if (filming) return fail(filming, { refused: true, busy: true });
 	if (kind === 'camera' && inVR()) return fail('the person is in a VR headset: their view is not moved there', { refused: true });
 	if (answers.get(answerKey(kind, who)) === 'no') return fail('the person said no to letting you ' + KIND_WORDS[kind] + ' in this session: describe where to look instead', { refused: true, denied: true });
-	const wait = pace.check();
-	if (wait) return fail((pace === calls ? 'show is paced (6 a minute)' : 'marks are paced (' + MARKS_PER_MINUTE + ' a minute)') + ': wait ' + wait + ' s', { retryAfter: wait });
+	const wait = calls.check();
+	if (wait) return fail('show is paced (6 a minute): wait ' + wait + ' s', { retryAfter: wait });
 	const go = async () => {
-		pace.note();
+		calls.note();
 		debug.done++;
 		return run();
 	};

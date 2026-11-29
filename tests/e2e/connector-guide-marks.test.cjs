@@ -1,6 +1,7 @@
 // 108 U1b (lane 108-marks) — GUIDE MARKS through a real connector tab, against the fake relay.
-//   1. show {guide_marks} asks the first-use question (nothing drawn before the press); This time draws them; the chip
-//      reads "Claude's marks" with Clear; the answer says where each mark is
+//   1. show {guide_marks} asks NO question (claude:9 ruling 29 Nov, 108-grants-read): the first call draws, the app's
+//      first marks show the one-time "Claude can draw guide marks" toast (the second call does not); the chip reads
+//      "Claude's marks" with Clear; the answer says where each mark is
 //   2. the marks take no clicks: every point of the layer is pointer-events none, and a click on the object under a
 //      ring selects it (the click reached the viewport); a chrome control at a screen mark's point is what is hit
 //   3. they follow: the view turns, the ring moves with the object; the object behind the camera = an edge arrow
@@ -12,7 +13,7 @@
 //   8. a recording of A holds no mark colour while the person's own screen shows the marks (counterfactual)
 //   9. phone folded 390x844 and unfolded 718x587 with the forced (parked) toast: the chip and Clear are reachable
 //      (elementFromPoint hits Clear, a tap clears)
-//  10. (phase 2, run before 7) marks on controls through the resolver seam ui_tree registers (a stand-in here): the
+//  10. (phase 2, run before 7) marks on controls through ui_tree's ids (a real read; 108-grants-read wires the resolver): the
 //      interface layer sits over the panels and under the top bar / menus / dialogs / toasts; a click on the control under
 //      a ring reaches it; the steps never advance on a press; the mark follows the control; hides under a question card;
 //      a control gone = its mark gone, all gone = the set gone; a refused surface or an unknown id is refused
@@ -72,6 +73,15 @@ h.run(async () => {
 			{ pos, target }
 		);
 
+	// show's own kinds for this page (the section 6 pacing row opens a panel); the marks themselves ask nothing
+	await page.evaluate(() => {
+		const g = window.__tp.test.v1.showGrants;
+		g.revokeAllGrants();
+		localStorage.removeItem(g.MARKS_KEY);
+		for (const k of ['panel', 'camera', 'code']) g.sessionAnswers.set(k + '\nClaude', 'session');
+	});
+	const toasts = () => page.evaluate(() => { let v; window.__tp.test.v1.toastStore.subscribe((x) => (v = x))(); return (v ?? []).map((t) => (typeof t === 'string' ? t : t?.text ?? '')); });
+	const MARKS_TOAST = /^Claude can draw guide marks\. Turn off in Settings (▸|>) Privacy\.?$/;
 	const made = await call('create_objects', { objects: [{ kind: 'primitive', primitive: 'Box', name: 'Red cube', position: [0, 0.5, 0], color: '#cc2222' }] });
 	const cube = made?.result?.created?.[0]?.uuid;
 	h.check(!!cube, `a cube (${short(made)})`);
@@ -81,13 +91,16 @@ h.run(async () => {
 	await page.evaluate(() => window.__tp.test.v1.objectActions.applySelectionSet([], false));
 
 
-	// ---- 1 the first-use question, then the marks ----------------------------------------------------------------
-	const first = await show({ action: 'guide_marks', marks: [{ kind: 'ring', object: cube, n: 1, text: 'the red cube' }] });
-	h.check(first?.needsConfirm === true && !!first.confirmId, `the first call asks the person first (${short(first)})`);
-	h.check(!(await marksUp(page)), 'nothing is drawn before the person answers');
-	await page.getByRole('button', { name: 'This time', exact: true }).first().click();
-	const drawn = await show({ action: 'guide_marks', marks: [{ kind: 'ring', object: cube, n: 1, text: 'the red cube' }], confirmId: first.confirmId, wait: 10 });
-	h.check(drawn?.shown === 1 && drawn.life_s === 20 && drawn.marks?.[0]?.where === 'on screen', `This time: one ring, 20 s, on screen (${short(drawn)})`);
+	// ---- 1 no question: the marks, and the app's one-time toast ----------------------------------------------------
+	const asked0 = await page.evaluate(() => window.__tp.test.v1.personAsk.personAskDebug().asked);
+	const t0 = (await toasts()).length;
+	const drawn = await show({ action: 'guide_marks', marks: [{ kind: 'ring', object: cube, n: 1, text: 'the red cube' }] });
+	h.check(drawn?.shown === 1 && !drawn.needsConfirm && drawn.life_s === 20 && drawn.marks?.[0]?.where === 'on screen', `no question: the first call draws one ring, 20 s, on screen (${short(drawn)})`);
+	h.check((await page.evaluate(() => window.__tp.test.v1.personAsk.personAskDebug().asked)) === asked0, 'nothing was asked');
+	h.check((await toasts()).slice(t0).filter((t) => MARKS_TOAST.test(t)).length === 1, `the app's first marks show the one-time toast (${short((await toasts()).slice(t0))})`);
+	await page.evaluate(() => window.__tp.test.v1.toastStore.set([]));
+	await show({ action: 'guide_marks', marks: [{ kind: 'ring', object: cube, n: 1, text: 'the red cube' }] });
+	h.check((await toasts()).filter((t) => MARKS_TOAST.test(t)).length === 0, 'the second call shows no toast');
 	h.check(/never in a recording/.test(drawn?.seen ?? '') && /Esc clears/.test(drawn?.seen ?? ''), 'the answer says where they are seen and how they go');
 	await h.eventually(() => marksUp(page), (v) => v === true, 'the marks layer is up', 5000);
 	const chip = await page.evaluate(() => ({ text: document.querySelector('#guide-marks-chip')?.textContent?.replace(/\s+/g, ' ').trim(), clear: !!document.querySelector('#guide-marks-clear') }));
@@ -238,32 +251,39 @@ h.run(async () => {
 	await show({ action: 'clear_guide_marks' });
 
 	// ---- 10 (phase 2) marks on controls, through the resolver seam ui_tree registers ----------------------------------
-	// A stand-in resolver: an id "ctl:<dom id>" is a real app control; the Connect Claude button stands for a refused surface.
-	await page.evaluate(() => {
-		window.__tp.test.v1.showTool.setControlResolver({
-			element: (id) => (String(id).startsWith('ctl:') ? document.getElementById(String(id).slice(4)) : null),
-			check: (id) => {
-				const dom = String(id).startsWith('ctl:') ? String(id).slice(4) : '';
-				if (dom === 'connect-claude-button') return 'a refused surface (connected apps) is never a mark target';
-				return dom && document.getElementById(dom) ? true : 'no control "' + id + '" in the open panels';
+	// a real ui_tree read (the person's Always for `read` stands in for their press; connector-grants-read-108 proves the
+	// question): two of the Inspector's buttons that are on screen, by their tree ids
+	await page.evaluate((u) => {
+		const s = window.__tp.test.v1;
+		s.showGrants.setAlways('read', true, 'Claude');
+		s.objectActions.applySelectionSet([u], false);
+		s.inspectorClose.set(false);
+		s.sidebars.toggleSidebar('right', true);
+		s.showSidebar('properties', { focus: true });
+	}, cube);
+	await nap(900);
+	const treeRead = await call('ui_tree', { panel: 'inspector' });
+	const treeIds = (treeRead?.result?.nodes ?? []).filter((n) => n.role === 'button' || n.role === 'checkbox' || n.role === 'textbox').map((n) => n.id);
+	const [c1, c2] = await page.evaluate((ids) => {
+		const t = window.__tp.test.v1.uiStateTool.uiTreeDebug();
+		const out = [];
+		for (const id of ids) {
+			const el = t.element(id);
+			if (!el) continue;
+			const r = el.getBoundingClientRect();
+			const c = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+			if (r.width > 12 && r.height > 12 && r.top > 80 && r.bottom < innerHeight - 4 && c && (c === el || el.contains(c))) {
+				el.setAttribute('data-e2e-ctl', id);
+				out.push(id);
 			}
-		});
-	});
-	const pick = () =>
-		page.evaluate(() =>
-			[...document.querySelectorAll('button[id]')]
-				.filter((b) => {
-					const r = b.getBoundingClientRect();
-					const c = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
-					return r.width > 12 && r.height > 12 && r.top > 80 && r.bottom < innerHeight - 4 && b.id !== 'connect-claude-button' && !b.closest('#guide-marks-host') && c && (c === b || b.contains(c));
-				})
-				.slice(0, 2)
-				.map((b) => b.id)
-		);
-	const [c1, c2] = await pick();
-	h.check(!!c1 && !!c2, `two visible app controls to point at (${c1}, ${c2})`);
-	const boxOf = (id) => page.evaluate((id) => { const r = document.getElementById(id).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; }, id);
-	const ui = await show({ action: 'guide_marks', current: 1, marks: [{ kind: 'ring', control: 'ctl:' + c1, n: 1, text: 'open this' }, { kind: 'arrow', control: 'ctl:' + c2, n: 2, text: 'then this' }], clear_after_s: 60 });
+			if (out.length === 2) break;
+		}
+		return out;
+	}, treeIds);
+	h.check(!!c1 && !!c2, `two visible Inspector controls from a ui_tree read (${c1}, ${c2}; ${treeIds.length} ids)`);
+	const elOf = (id) => '[data-e2e-ctl="' + id + '"]';
+	const boxOf = (id) => page.evaluate((sel) => { const r = document.querySelector(sel).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; }, elOf(id));
+	const ui = await show({ action: 'guide_marks', current: 1, marks: [{ kind: 'ring', control: c1, n: 1, text: 'open this' }, { kind: 'arrow', control: c2, n: 2, text: 'then this' }], clear_after_s: 60 });
 	h.check(ui?.shown === 2 && ui.marks.every((m) => m.where === 'on screen'), `two marks on controls, both on screen (${short(ui)})`);
 	await nap(200);
 	const uiLayer = await page.evaluate(() => { const l = document.querySelector('[data-guide-marks="ui"]'); return l ? { z: getComputedStyle(l).zIndex, pe: getComputedStyle(l).pointerEvents, n: l.querySelectorAll('[data-mark]').length } : null; });
@@ -275,8 +295,8 @@ h.run(async () => {
 	const st2 = await items(page);
 	h.check(st2[0]?.strong && st2[1]?.dim, 'step 1 is the strong one');
 	// a click on the control under the ring reaches the control (stopped there so the app does nothing)
-	await page.evaluate((id) => {
-		const el = document.getElementById(id);
+	await page.evaluate((sel) => {
+		const el = document.querySelector(sel);
 		window.__hit = null;
 		const on = (e) => {
 			window.__hit = (e.target.id || e.target.tagName) + (el.contains(e.target) ? ' (in the control)' : '');
@@ -284,7 +304,7 @@ h.run(async () => {
 			window.removeEventListener('click', on, true);
 		};
 		window.addEventListener('click', on, true);
-	}, c1);
+	}, elOf(c1));
 	await page.mouse.click(at1.x, at1.y);
 	await h.eventually(() => page.evaluate(() => window.__hit), (v) => !!v, 'the click arrived', 3000);
 	const got = await page.evaluate(() => window.__hit);
@@ -306,19 +326,21 @@ h.run(async () => {
 	await page.getByRole('button', { name: 'Deny', exact: true }).first().click();
 	await h.eventually(() => marksUp(page), (v) => v, 'back after the card', 3000);
 	// the control goes: its mark goes; when every anchor is gone, the set and the chip go
-	await page.evaluate((id) => (document.getElementById(id).style.display = 'none'), c2);
+	await page.evaluate((sel) => (document.querySelector(sel).style.display = 'none'), elOf(c2));
 	await nap(400);
 	const one = await items(page);
 	h.check(one.length === 1 && one[0].i === 0, `${c2} gone: its mark is gone, the other stays (${short(one)})`);
-	await page.evaluate((id) => (document.getElementById(id).style.display = 'none'), c1);
+	await page.evaluate((sel) => (document.querySelector(sel).style.display = 'none'), elOf(c1));
 	await h.eventually(() => page.evaluate(() => !!document.querySelector('#guide-marks-chip')), (v) => v === false, 'both controls gone: the set and the chip go', 3000);
 	h.check((await dbg(page)).cleared.gone >= 1, 'cleared as "gone"');
-	await page.evaluate(([a, b]) => { document.getElementById(a).style.display = ''; document.getElementById(b).style.display = ''; }, [c1, c2]);
+	await page.evaluate(([a, b]) => { document.querySelector(a).style.display = ''; document.querySelector(b).style.display = ''; }, [elOf(c1), elOf(c2)]);
 	// refused targets: nothing drawn
-	await refuse([{ kind: 'ring', control: 'ctl:connect-claude-button' }], /refused surface/, 'a refused surface is not a mark target');
-	await refuse([{ kind: 'ring', control: 'ctl:no-such-control' }], /no control/, 'an unknown control id is refused');
-	await page.evaluate(() => window.__tp.test.v1.showTool.setControlResolver(null));
-	await refuse([{ kind: 'ring', control: 'ctl:' + c1 }], /need ui_tree/, 'with no ui_tree in the build, a control anchor is refused with the reason');
+	await refuse([{ kind: 'ring', control: 'settings#ai-key' }], /no control/, 'an id made up to look like a refused surface is not a mark target');
+	await refuse([{ kind: 'ring', control: 'inspector#no-such-control' }], /no control/, 'a made-up control id is refused (only ids a ui_tree read issued)');
+	// the Guide marks switch off: marks refuse and say so
+	await page.evaluate(() => window.__tp.test.v1.showGrants.setMarksEnabled('Claude', false));
+	await refuse([{ kind: 'ring', control: c1 }], /turned Guide marks off for Claude/, 'Guide marks off in Settings ▸ Privacy: refused and said so');
+	await page.evaluate(() => { const g = window.__tp.test.v1.showGrants; g.setMarksEnabled('Claude', true); g.revokeGrant('read', 'Claude'); });
 
 	// ---- 7 two tabs: nothing on B, no message about marks from A ---------------------------------------------------
 	const B = await h.setupPage(browser, 'B');

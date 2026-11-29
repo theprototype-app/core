@@ -41,10 +41,10 @@ const SHOW_DESCRIPTION =
 	'select = set / add / remove / clear their selection (uuids, mode) WITHOUT moving the camera (clear shows the scene in Inspector and Flow editor); ' +
 	'flow = the Flow editor on the scene flow, an object\'s flow (object) or a node (node: selected and framed; the owner is selected unless select: false); ' +
 	'back = undo what the last show changed. ' +
-	'guide_marks = point at things on their screen the way the docs do, instead of a screenshot: marks [{kind: arrow | ring | number | label, one anchor: object (uuid) | at ([x, y, z]) | screen ([x, y], 0..1 of the view), n (badge number), text}], at most 12, text plain words of at most 80 characters; numbered steps show all at once, current = the step drawn stronger (call again to move on). ' +
+	'guide_marks = point at things on their screen the way the docs do, instead of a screenshot: marks [{kind: arrow | ring | number | label, one anchor: object (uuid) | at ([x, y, z]) | screen ([x, y], 0..1 of the view) | control (an id from a ui_tree read on this page), n (badge number), text}], at most 12, text plain words of at most 80 characters; numbered steps show all at once, current = the step drawn stronger (call again to move on). ' +
 	'They follow their object as the view moves, an edge arrow points at one off screen; gone after clear_after_s (default 20, at most 120), when the person presses Clear or Esc, or on clear_guide_marks; a new call replaces them. Also in Play. ' +
-	'Only on this person\'s screen: never sent, never in a recording, photo or export, and they take no clicks. ' +
-	'The first time, the person is asked ONE question on their screen for every kind this app has not been answered yet, panel (also layout, reveal, select, flow, guide_marks) / camera / code (Always / This time / Only this / No; permissions are kept per app): ' +
+	'Only on this person\'s screen: never sent, never in a recording, photo or export, and they take no clicks. They ask nothing; refused when the person turned Guide marks off (Settings ▸ Privacy). ' +
+	'The first time, the person is asked ONE question on their screen for every kind this app has not been answered yet, panel (also layout, reveal, select, flow) / camera / code (Always / This time / Only this / No; permissions are kept per app): ' +
 	'call again with the confirmId; after No, do not ask again, tell them where to look instead. ' +
 	'Each action leaves a line with a Back button for the person. Not in a VR headset (camera moves are refused there), not while they play, drag or type; ' +
 	'6 calls a minute, one camera move per 2 s. Never opens sign-in, account, settings, consent, publishing or export, connected apps or payment (each refused by name, with its reason); Configure Scene (scene settings) is scene content and opens. ' +
@@ -140,6 +140,7 @@ export const PERSON_AI_TOOLS = [
 								object: { type: 'string', description: 'anchor: an object uuid' },
 								at: { type: 'array', items: { type: 'number' }, minItems: 3, maxItems: 3, description: 'anchor: a world point' },
 								screen: { type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2, description: 'anchor: [x, y] 0..1 from the view\'s top-left' },
+								control: { type: 'string', description: 'anchor: a control id from ui_tree' },
 								n: { type: 'number', description: 'the badge number (a step)' },
 								text: { type: 'string', description: 'plain words, at most 80 characters' }
 							},

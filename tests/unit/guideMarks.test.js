@@ -201,3 +201,39 @@ describe('layoutMark: where each piece of a mark goes', () => {
 		expect(g.label.y).toBeGreaterThanOrEqual(18);
 	});
 });
+
+// 108-grants-read (claude:9 ruling 29 Nov): marks ask no question; the app's Guide marks switch decides, and a control
+// anchor is only an id a ui_tree read on this page issued
+describe('guide marks: the Guide marks switch, no question', async () => {
+	const { showTool, showToolResetForTest, MARKS_ENABLED } = await import('../../src/lib/ai/showTool.js');
+	const { setMarksEnabled, MARKS_KEY } = await import('../../src/lib/ai/showGrants.js');
+	const { personAskDebug } = await import('../../src/lib/ai/personAsk.js');
+	const { safeStorage } = await import('../../src/lib/safeStorage');
+	const { toastStore } = await import('../../src/stores/appStore.js');
+	const { get } = await import('svelte/store');
+	it('off: refused and says so, nothing asked, no toast', async () => {
+		showToolResetForTest();
+		safeStorage.removeItem(MARKS_KEY);
+		toastStore.set([]);
+		expect(MARKS_ENABLED('Claude')).toBe(true);
+		setMarksEnabled('Claude', false);
+		expect(MARKS_ENABLED('Claude')).toBe(false);
+		const asked = personAskDebug().asked;
+		const r = await showTool({ action: 'guide_marks', marks: [{ kind: 'ring', screen: [0.5, 0.5] }] }, { by: 'Claude' });
+		expect(r.refused).toBe(true);
+		expect(r.marksOff).toBe(true);
+		expect(r.error).toMatch(/turned Guide marks off for Claude in Settings ▸ Privacy/);
+		expect(r.needsConfirm).toBeUndefined();
+		expect(personAskDebug().asked).toBe(asked);
+		expect(get(toastStore)).toEqual([]);
+		safeStorage.removeItem(MARKS_KEY);
+	});
+	it('a control anchor that no ui_tree read issued is refused, and spends no toast', async () => {
+		showToolResetForTest();
+		toastStore.set([]);
+		const r = await showTool({ action: 'guide_marks', marks: [{ kind: 'ring', control: 'inspector#made-up' }] }, { by: 'Claude' });
+		expect(r.error).toMatch(/no control/);
+		expect(r.needsConfirm).toBeUndefined();
+		expect(get(toastStore)).toEqual([]);
+	});
+});

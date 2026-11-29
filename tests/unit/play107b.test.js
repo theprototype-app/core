@@ -199,6 +199,20 @@ describe('play_mode: the person\'s own Play, its own question', () => {
 		expect(stop.viewBack).toBe(true);
 		expect(cam.position.toArray()).toEqual([1, 2, 3]);
 	});
+	it('107b-int-2 (Q7 ruling): a Play the person started by hand says startedBy person, and the play grant may stop it', async () => {
+		grants.setAlways('play', true, 'Claude');
+		isLocked.set(true); // the person pressed Play themselves
+		const st = await play({ do: 'status' });
+		expect(st).toMatchObject({ playing: true, startedBy: 'person' });
+		expect(st.note).toMatch(/only when they ask/);
+		const stop = await play({ do: 'stop' });
+		expect(stop).toMatchObject({ playing: false, changed: true, startedBy: 'person' });
+		expect(stop.viewBack).toBeUndefined();
+		// and what_can_you_do's detail (the tool's full description) says to stop such a Play only when asked
+		const { PERSON_AI_TOOLS } = await import('../../src/lib/ai/personTools.js');
+		const desc = PERSON_AI_TOOLS.find((t) => t.function.name === 'play_mode')?.function.description ?? '';
+		expect(desc).toMatch(/started themselves \(status startedBy: 'person'\) is stopped only when they ask/);
+	});
 	it('No refuses for the rest of the page; a headset refuses before asking', async () => {
 		const ask = await play({ do: 'start' });
 		answerNewestAsk('No');

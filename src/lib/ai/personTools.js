@@ -227,7 +227,8 @@ export const PERSON_AI_TOOLS = [
 			description:
 				"Start or stop Play on the person's OWN screen, never anyone else's: do start (here: true = Play here, from where their editor view is), stop, status. " +
 				'Always on the screen, never VR or AR. Stop puts their editor view back where it was (viewBack). The first time the person is asked on their screen (Always / This time / No, per app): call again with the confirmId. ' +
-				'Not in a headset, not while they type or drag, not during a recording. Start Play only when the person asks for it or to test with press_game.',
+				'Not in a headset, not while they type or drag, not during a recording. Start Play only when the person asks for it or to test with press_game. ' +
+				"A Play the person started themselves (status startedBy: 'person') is stopped only when they ask.",
 			parameters: {
 				type: 'object',
 				properties: {

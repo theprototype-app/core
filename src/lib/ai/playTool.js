@@ -113,8 +113,13 @@ async function playStatus() {
 	const { playingHere } = await import('../playHere.js');
 	return {
 		playing: playing(),
-		...(playing() ? { here: get(playingHere), ...(started ? { startedBy: started.by } : {}) } : {}),
-		note: playing() ? 'Stop: run {action: "play", do: "stop"}.' : 'Start: run {action: "play", do: "start"} (here: true = where their view is).'
+		// 107b-int-2 (claude:9 ruling Q7): a Play the person started by hand says so; stop it only when they ask
+		...(playing() ? { here: get(playingHere), startedBy: started ? started.by : 'person' } : {}),
+		note: playing()
+			? started
+				? 'Stop: run {action: "play", do: "stop"}.'
+				: 'The person started this Play themselves: stop it only when they ask (run {action: "play", do: "stop"}).'
+			: 'Start: run {action: "play", do: "start"} (here: true = where their view is).'
 	};
 }
 
@@ -199,7 +204,7 @@ async function stopPlay(by) {
 	debug.stops++;
 	debug.last = { did: 'stop' };
 	line('play-line', by + ' stopped Play.');
-	return { playing: false, changed: true, ...(viewBack !== null ? { viewBack } : {}), say: 'Play stopped; you are back in the editor' + (viewBack ? ' with your view where it was.' : '.') };
+	return { playing: false, changed: true, startedBy: was ? was.by : 'person', ...(viewBack !== null ? { viewBack } : {}), say: 'Play stopped; you are back in the editor' + (viewBack ? ' with your view where it was.' : '.') };
 }
 
 // ---------------------------------------------------------------- press_game

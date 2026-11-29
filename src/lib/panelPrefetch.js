@@ -19,9 +19,13 @@ import { quietly } from './chunkReload.js';
 import { safeStorage } from './safeStorage';
 import { get } from 'svelte/store';
 import { embedMode } from './playMode.js';
+import { loadObjectMenu } from './objectMenuLazy.js';
 
 /** the dock editors, in the order they are fetched (the mesh toolbox has its own idle load in Menu.svelte) */
 export const PREFETCH_KEYS = Object.freeze(['animation', 'timeline', 'uv', 'shader', 'hud']);
+/** 102-boot-diet-4: the lazy modules fetched BEFORE the dock editors -- the object menu (its chunk carries the vector
+ * rows, vector/vectorBoot.js): a right-click is the likeliest first use of all */
+export const PREFETCH_FIRST = Object.freeze({ objectMenu: loadObjectMenu });
 
 /**
  * May this link take a background download? No on Save-Data or a 2G-class link; yes when the browser does not say.
@@ -58,7 +62,7 @@ function settled() {
 	});
 }
 
-/** Fetch the five bodies' modules, one after another, once the editor has settled. Never throws. */
+/** Fetch the object menu, then the five bodies' modules, one after another, once the editor has settled. Never throws. */
 export async function prefetchDockPanels() {
 	if (safeStorage.getItem('debugPanelPrefetch') === 'off') {
 		prefetchState.skipped = 'off';
@@ -70,13 +74,15 @@ export async function prefetchDockPanels() {
 	}
 	await settled();
 	mark('start');
-	for (const key of PREFETCH_KEYS) {
+	/** @type {[string, () => Promise<any>][]} */
+	const jobs = [...Object.entries(PREFETCH_FIRST), ...PREFETCH_KEYS.map((key) => /** @type {[string, () => Promise<any>]} */ ([key, LOADERS[key]]))];
+	for (const [key, load] of jobs) {
 		if (!prefetchAllowed(/** @type {any} */ (globalThis.navigator)?.connection)) {
 			prefetchState.skipped = 'connection';
 			break;
 		}
 		try {
-			await quietly(LOADERS[key]);
+			await quietly(load);
 			prefetchState.done.push(key);
 		} catch {
 			prefetchState.failed.push(key); // silent: the first open loads it again

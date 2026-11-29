@@ -11,6 +11,7 @@
 import { get } from 'svelte/store';
 import { objectsGroup } from '../../stores/sceneStore.js';
 import { HUD_KINDS, fieldsForKind, kindDef } from '$lib/hudKinds';
+import { HUD_ARRANGE_OPS } from '$lib/hudArrange'; // 107b-nodes: the arrange ops (a leaf that imports nothing)
 import { hudDocOf, hudDocs, setHudDocFor, normalizeHudDoc, newElementId, HUD_SCENE_KEY } from '$lib/hudDocs';
 import {
 	HUD_ANCHOR_NAMES,
@@ -23,7 +24,10 @@ import {
 	planElement,
 	planElementPatch,
 	planPanel,
-	rowPlacement
+	rowPlacement,
+	hudFrame,
+	planDuplicate,
+	planArrange
 } from './hudToolsCore.js';
 
 export const HUD_TOOL_NAMES = ['create_hud', 'edit_hud', 'list_hud', 'hud_panel'];
@@ -207,8 +211,24 @@ async function editHudTool(args) {
 	const updates = Array.isArray(args?.updates) ? args.updates : [];
 	const remove = Array.isArray(args?.remove) ? args.remove.map(String) : [];
 	const screensIn = Array.isArray(args?.screens) ? args.screens : [];
-	if (!updates.length && !remove.length && !screensIn.length) return { error: 'nothing to change: give updates, remove or screens' };
+	// 107b-nodes (N1): the HUD Editor's Duplicate and Arrange
+	const dupes = Array.isArray(args?.duplicate) ? args.duplicate : args?.duplicate ? [args.duplicate] : [];
+	const arrange = args?.arrange && typeof args.arrange === 'object' ? args.arrange : null;
+	if (!updates.length && !remove.length && !screensIn.length && !dupes.length && !arrange) return { error: 'nothing to change: give updates, remove, screens, duplicate or arrange' };
 	if (updates.length > MAX_ELEMENTS_PER_CALL) return { error: 'at most ' + MAX_ELEMENTS_PER_CALL + ' updates in one call' };
+	/** @type {any} */
+	let lay = null;
+	if (dupes.length || arrange) {
+		const { rectInFrame, offsetsInFrame } = await import('$lib/hudDocs');
+		const { arrangeRects } = await import('$lib/hudArrange');
+		let aspect = 16 / 9;
+		if (where.key !== HUD_SCENE_KEY) {
+			const cams = await import('$lib/cameraObjects');
+			const cam = get(objectsGroup)?.getObjectByProperty('uuid', where.key);
+			aspect = (cam && cams.aspectRatio(cams.cameraSpec(cam).aspect)) || 16 / 9;
+		}
+		lay = { frame: hudFrame(aspect), m: { rectInFrame, offsetsInFrame }, arrangeRects, ops: HUD_ARRANGE_OPS };
+	}
 	/** @type {string[]} */
 	const warnings = [];
 	return editDoc(where.key, (doc) => {
@@ -280,7 +300,36 @@ async function editHudTool(args) {
 			else if (s.active === false && doc.active === screen.id) doc.active = '';
 			screens.push({ id: screen.id, name: screen.name, ok: true });
 		}
-		return { hud: where.key, updated, ...(removed.length ? { removed } : {}), ...(screens.length ? { screens } : {}), active: doc.active, ...(warnings.length ? { warnings } : {}) };
+		/** @type {any[]} */
+		const duplicated = [];
+		for (const [i, d] of dupes.entries()) {
+			const found = findElement(doc, String(d?.id ?? ''));
+			if (!found) return { error: 'duplicate[' + i + ']: no element "' + String(d?.id ?? '').slice(0, 40) + '" (list_hud)' };
+			const plan = planDuplicate(found.screen, d, lay.frame, lay.m, newElementId);
+			if ('error' in plan) return { error: 'duplicate[' + i + ']: ' + plan.error };
+			found.screen.elements.push(...plan.copies);
+			duplicated.push({ from: found.element.id, ids: plan.ids });
+		}
+		/** @type {any} */
+		let arranged = null;
+		if (arrange) {
+			const first = findElement(doc, String(arrange.ids?.[0] ?? ''));
+			if (!first) return { error: 'arrange: ids = element ids of one screen, op = one of ' + lay.ops.map((/** @type {any} */ o) => o.key).join(', ') };
+			const plan = planArrange(first.screen, arrange, lay.frame, lay.m, lay.arrangeRects, lay.ops);
+			if ('error' in plan) return { error: plan.error };
+			for (const [id, patch] of Object.entries(plan.patches)) Object.assign(first.screen.elements.find((/** @type {any} */ e) => e.id === id), patch);
+			arranged = { op: arrange.op, moved: Object.keys(plan.patches), ...(Object.keys(plan.patches).length ? {} : { note: 'already arranged that way: nothing moved' }) };
+		}
+		return {
+			hud: where.key,
+			updated,
+			...(removed.length ? { removed } : {}),
+			...(screens.length ? { screens } : {}),
+			...(duplicated.length ? { duplicated } : {}),
+			...(arranged ? { arranged } : {}),
+			active: doc.active,
+			...(warnings.length ? { warnings } : {})
+		};
 	});
 }
 
@@ -461,7 +510,7 @@ export const HUD_AI_TOOLS = [
 		function: {
 			name: 'edit_hud',
 			description:
-				'Change a HUD that exists (list_hud first): updates = [{id, …any element field to change, screen?: move it to that screen}], remove = element ids (a panel takes its rows with it), screens = [{id or name, rename?, showWhile?, input?, active?, remove?: true}]. One undo step.',
+				'Change a HUD that exists (list_hud first): updates = [{id, …any element field to change, screen?: move it to that screen}], remove = element ids (a panel takes its rows with it), screens = [{id or name, rename?, showWhile?, input?, active?, remove?: true}], duplicate = copies (a panel brings its rows), arrange = align / distribute / equalize as the HUD Editor does. One undo step.',
 			parameters: {
 				type: 'object',
 				properties: {
@@ -470,6 +519,18 @@ export const HUD_AI_TOOLS = [
 					screens: {
 						type: 'array',
 						items: { type: 'object', properties: { id: { type: 'string' }, name: { type: 'string' }, rename: { type: 'string' }, remove: { type: 'boolean' }, ...SCREEN_FIELDS } }
+					},
+					// 107b-nodes (N1): the HUD Editor's Duplicate and Arrange
+					duplicate: {
+						type: 'array',
+						description: 'copies: {id, count?, dx?, dy?} pixels right / down on screen (default: just under it)',
+						items: { type: 'object', properties: { id: { type: 'string' }, count: { type: 'number' }, dx: { type: 'number' }, dy: { type: 'number' } }, required: ['id'] }
+					},
+					arrange: {
+						type: 'object',
+						description: 'line elements of one screen up: ids (the first is equalize\'s size) and op',
+						properties: { ids: { type: 'array', items: { type: 'string' } }, op: { type: 'string', enum: HUD_ARRANGE_OPS.map((o) => o.key) } },
+						required: ['ids', 'op']
 					},
 					camera: CAMERA_SCHEMA
 				}
@@ -480,7 +541,7 @@ export const HUD_AI_TOOLS = [
 		type: 'function',
 		function: {
 			name: 'list_hud',
-			description: 'Read the HUD: its screens (which one shows, showWhile), every element (id, kind, text, place, size) and what each element is bound to. Read this before editing a HUD a person made.',
+			description: 'Read the HUD: its screens (which one shows, showWhile), every element (id, kind, text, place, size, style) and what each element is bound to. Read this before editing a HUD a person made.',
 			parameters: { type: 'object', properties: { camera: CAMERA_SCHEMA } }
 		}
 	},

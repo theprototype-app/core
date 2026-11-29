@@ -151,6 +151,26 @@ function answer(tool, args) {
 			if (a === 'remove') return { ok: true, removed: [{ object: String(args?.object ?? ''), id: 'c1a', kind: 'look_at' }], note: 'One undo step puts them back.' };
 			return { ok: true, set: (Array.isArray(args?.constraints) ? args.constraints : []).map((c, i) => ({ object: c?.object, id: 'cn' + i, kind: c?.kind, status: 'on target' })), note: 'Every peer solves these each frame; one undo step takes the whole call back.' };
 		}
+		// 107b P1: the room's game has a menu HUD; Play and presses are the person's own (asked once on their screen)
+		case 'list_hud':
+			return {
+				huds: [
+					{
+						key: 'scene',
+						screens: [
+							{ id: 'menu', name: 'Menu', active: true, elements: [{ id: 'btn-start', kind: 'button', label: 'Start' }, { id: 'vol', kind: 'slider', label: 'Volume', min: 0, max: 10 }, { id: 'snd', kind: 'toggle', label: 'Sound' }] },
+							{ id: 'game', name: 'Game', showWhile: 'playing', elements: [{ id: 'timer', kind: 'timer', label: 'Time' }] }
+						]
+					}
+				]
+			};
+		case 'play_mode':
+			if ((args?.do ?? 'status') === 'status') return { playing: false, note: 'Start: run {action: "play", do: "start"} (here: true = where their view is).' };
+			if (!args?.confirmId) return { needsConfirm: true, confirmId: 'p-play', summary: args?.do === 'stop' ? 'stop Play' : 'start Play', choices: ['Always', 'This time', 'No'], note: 'Nothing has changed yet: the person was asked on their own screen. Call again with confirmId.' };
+			return args?.do === 'stop' ? { playing: false, changed: true, viewBack: true, say: 'Play stopped; you are back in the editor with your view where it was.' } : { playing: true, changed: true, here: args?.here === true, say: 'Play started on your screen only.' };
+		case 'press_game':
+			if (!args?.confirmId) return { needsConfirm: true, confirmId: 'p-press', summary: 'pressed ' + String(args?.hud ?? args?.click ?? ''), choices: ['Always', 'This time', 'No'], note: 'Nothing has changed yet: the person was asked on their own screen. Call again with confirmId.' };
+			return { did: { element: args?.hud, ...(args?.value !== undefined ? { value: args.value } : { reached: 1 }) }, fired: args?.hud === 'btn-start' ? [{ node: 'n1', type: 'hudbutton', name: 'Start pressed' }, { node: 'n2', type: 'setgamestate', name: 'Set Game State' }, { node: 'n3', type: 'hudtimer', name: 'Timer' }] : [], game: { before: { state: 'menu' }, after: { state: args?.hud === 'btn-start' ? 'playing' : 'menu' } }, say: 'Pressed as a player.' };
 		case 'wait_for_edit':
 			return { changed: true, at: 1_700_000_000_000, by: 'Ana', what: 'moved', changes: [{ by: 'Ana', what: 'moved', object: 'Crate', at: 1_700_000_000_000 }, { by: 'you', what: 'renamed Box to Table', at: 1_699_999_990_000 }] };
 		case 'probe': {
@@ -182,7 +202,8 @@ server.setRequestHandler(CallToolRequestSchema, async (/** @type {any} */ r) => 
 	// 107 T0: a family's batch ({shapes: [{action: 'tube', …}]}) has no action of its own; its entries' actions are logged
 	const list = typeof args.action !== 'string' ? Object.values(args).find((v) => Array.isArray(v) && v.some((x) => typeof x?.action === 'string')) : undefined;
 	// 107b H1: the argument names (a request can ask for undo_last {press} rather than plain undo_last)
-	const row = { t: Date.now(), tool: name, action: typeof args.action === 'string' ? args.action : undefined, keys: Object.keys(args), ...(list ? { batch: [...new Set(list.map((/** @type {any} */ x) => x?.action).filter((/** @type {any} */ a) => typeof a === 'string'))] } : {}), fine: call.tool, error: call.error, ...(call.tool === 'update_objects' && setPaths(call.args).length ? { sets: setPaths(call.args) } : {}), ...(call.tool === 'list_scene' && typeof call.args?.describe === 'string' ? { describe: call.args.describe } : {}) };
+	// 107b P1: and the fine tool's own (run {play: {here}} carries `here` one level in)
+	const row = { t: Date.now(), tool: name, action: typeof args.action === 'string' ? args.action : undefined, keys: Object.keys(args), ...(call.args && typeof call.args === 'object' ? { fineKeys: Object.keys(call.args) } : {}), ...(call.tool === 'play_mode' ? { do: String(call.args?.do ?? 'status') } : {}), ...(list ? { batch: [...new Set(list.map((/** @type {any} */ x) => x?.action).filter((/** @type {any} */ a) => typeof a === 'string'))] } : {}), fine: call.tool, error: call.error, ...(call.tool === 'update_objects' && setPaths(call.args).length ? { sets: setPaths(call.args) } : {}), ...(call.tool === 'list_scene' && typeof call.args?.describe === 'string' ? { describe: call.args.describe } : {}) };
 	fs.appendFileSync(logFile, JSON.stringify(row) + '\n');
 	if (call.error) {
 		const refused = { content: [{ type: 'text', text: call.error }], isError: true };

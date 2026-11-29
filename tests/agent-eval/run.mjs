@@ -81,7 +81,8 @@ function run(r) {
 const matches = (want, c, before) =>
 	c.tool === want.tool &&
 	(!want.action || c.action === want.action || (c.batch ?? []).includes(want.action)) &&
-	(!want.with || (c.keys ?? []).includes(want.with)) &&
+	(!want.with || (c.keys ?? []).includes(want.with) || (c.fineKeys ?? []).includes(want.with)) &&
+	(!want.do || c.do === want.do) &&
 	!c.error &&
 	(!want.after || before.some((b) => b.tool === want.after)) &&
 	(!want.set || (c.sets ?? []).some((/** @type {string} */ p) => new RegExp(want.set).test(p))) &&
@@ -89,7 +90,8 @@ const matches = (want, c, before) =>
 /** @param {any} c */
 // 104: the person's tools read on some actions only (files list/read, scene list), the tab's own rule
 // 107b H1: undo_last {history} / {preview} only read
-const isRead = (c) => READS.has(c.tool) || READS.has(c.fine) || personToolReads(c.tool, { action: c.action }) || (c.tool === 'undo_last' && (c.keys ?? []).some((k) => k === 'history' || k === 'preview'));
+// 107b P1: run {play, do: status} only reads
+const isRead = (c) => READS.has(c.tool) || READS.has(c.fine) || personToolReads(c.tool, { action: c.action }) || (c.tool === 'undo_last' && (c.keys ?? []).some((k) => k === 'history' || k === 'preview')) || (c.fine === 'play_mode' && c.do === 'status');
 
 /** @param {any} r @param {any[]} calls @returns {'pass'|'partial'|'fail'} */
 export function score(r, calls) {

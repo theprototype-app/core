@@ -677,6 +677,93 @@ async function findAction(args) {
 	};
 }
 
+// ---------------------------------------------------------------- 107b F1: replace a model in place
+
+/**
+ * "Replace this placeholder with the pine tree": the object stays THIS object — its uuid (flows, notes, joints,
+ * HUD bindings follow), name, pose and the data a person set on it — only the model changes. The hand's own paths:
+ *   a Library model (path / id, or asset "lib:<hash>") -> modelReplace.replaceModelFromFile (the Inspector's
+ *     "Replace model...": one `modelreplace` undo entry, clips kept by bone name, edited materials carried over);
+ *     a still-loading placeholder takes the Replace model dialog's library route (a new object: said so)
+ *   a pack model (asset "pack:<pack>/<item>") on a pack piece or a placeholder -> replaceModel.replaceWithPackItem
+ *     (the dialog's card: the same uuid as a new stub every peer refills); on any other model its file is read and
+ *     replaced from it as above.
+ * Sanity issues (a ~100x size jump, a Z-up export) take the dialog's first button (fix, then replace) unless fix: false.
+ * @param {any} args @param {string} by
+ */
+async function replaceAction(args, by) {
+	const uuid = String(args.object ?? '').trim();
+	/** @type {any} */
+	const group = get(objectsGroup);
+	const obj = uuid ? group?.getObjectByProperty('uuid', uuid) : null;
+	if (!obj || obj === group) return fail('object: the uuid of the model to replace (list_scene gives it)');
+	const [mr, rm, refs, { isReplaceableModel }, physics] = await Promise.all([import('../modelReplace'), import('../replaceModel'), import('../packRefs'), import('../modelTarget'), import('../physics')]);
+	const holder = mr.modelLockedByOther(uuid);
+	if (holder) return fail('"' + (obj.name || 'that object') + '" is being edited by someone else: it can be replaced when they let go', { refused: true });
+	if (get(physics.simulating)) return fail('the simulation is running: stop it first (control_simulation), then replace', { refused: true });
+	const placeholder = refs.isLoadingStub(obj) || !!obj.userData?.packStub;
+	/** @type {{kind: 'lib', item: any} | {kind: 'pack', payload: any, name: string} | null} */
+	let src = null;
+	if (args.asset) {
+		const { payloadOf } = await import('./worldTools.js');
+		const got = /** @type {any} */ (await payloadOf(args.asset));
+		if (got.error) return fail(got.error);
+		if (got.payload?.prefabId) return fail('a prefab is placed as new objects (assets {action: "place"}), not swapped into one: give a model (path, lib:... or pack:...)');
+		if (got.payload?.url) src = { kind: 'pack', payload: got.payload, name: got.name };
+		else if (got.payload?.id) src = { kind: 'lib', item: itemById(got.payload.id) };
+	} else if (args.path || args.id) {
+		const { folders, items } = visibleRows();
+		const r = resolveRef(args, folders, items);
+		if (r.type !== 'file') return fail(r.type === 'folder' ? 'path: a model file, not a folder' : notFound(r, 'file'));
+		src = { kind: 'lib', item: r.item };
+	} else return fail('replace: object (the uuid) and the new model: path / id of a Library model, or asset (lib:... / pack:... from assets search)');
+	if (!src || (src.kind === 'lib' && !src.item)) return fail('that model is not in the Library on this device');
+	const before = { name: obj.name, uuid };
+	if (src.kind === 'lib' && src.item.kind !== 'object') return fail('"' + src.item.name + '" is a ' + src.item.kind + ', not a 3D model');
+	writes.note();
+	if (src.kind === 'pack' && (placeholder || refs.packRefOf(obj))) {
+		const ok = rm.replaceWithPackItem(uuid, { glbUrl: src.payload.url, name: src.payload.name, label: src.name, packName: src.payload.packName });
+		if (!ok) return fail('that pack item cannot be referenced here');
+		showToast(by + ' replaced "' + (before.name || 'the model') + '" with ' + src.name);
+		return { replaced: before.name || uuid, object: uuid, with: src.name, from: 'pack', sameObject: true, note: 'The same object (uuid, pose, flows, data): its new pack file loads on every peer. One undo step (undo_last).' };
+	}
+	if (src.kind === 'lib' && placeholder) {
+		const fresh = await rm.replaceWithLibraryItem(uuid, src.item);
+		if (!fresh) return fail('the library model could not be placed (the file may be unreadable)');
+		return { replaced: before.name || uuid, with: src.item.name, from: 'library', object: fresh, was: uuid, sameObject: false, note: 'A placeholder takes a Library model as a NEW object (the Replace model dialog\'s rule): its uuid is now ' + fresh + '. Call list_scene before editing it.' };
+	}
+	if (!isReplaceableModel(obj)) return fail('"' + (obj.name || 'that object') + '" is not a model (a primitive, light, camera, path, terrain or water): change a primitive with edit_shape {action: "params"}', { refused: true });
+	/** @type {File | null} */
+	let file = null;
+	if (src.kind === 'lib') {
+		const blob = await itemBlob(src.item.id);
+		if (!blob) return fail('the bytes of "' + src.item.name + '" are not on this device yet: try again in a moment');
+		file = new File([blob], src.item.name);
+	} else {
+		try {
+			const res = await fetch(src.payload.url);
+			if (!res.ok) throw new Error(String(res.status));
+			file = new File([await res.blob()], String(src.payload.name).match(/\.\w+$/) ? src.payload.name : src.payload.name + '.glb');
+		} catch {
+			return fail('the pack file of "' + src.name + '" could not be fetched (it needs the network)');
+		}
+	}
+	const report = await mr.replaceModelFromFile(uuid, file, { source: 'menu', fixes: args.fix === false ? 'skip' : 'apply' });
+	if (!report) return fail('the model was not replaced (the file could not be read as a model, or the object changed meanwhile)');
+	return {
+		replaced: before.name || uuid,
+		object: uuid,
+		with: src.kind === 'lib' ? src.item.name : src.name,
+		from: src.kind === 'lib' ? 'library' : 'pack',
+		sameObject: true,
+		...(report.kept.length ? { clipsKept: report.kept } : {}),
+		...(report.dropped.length ? { clipsDropped: report.dropped.map((d) => d.name) } : {}),
+		...(report.issues.length ? { issues: report.issues.map((i) => i.message), fixed: report.fixed } : {}),
+		...(report.materials ? { materialsKept: report.materials } : {}),
+		note: 'The same object (uuid, name, pose, flows, data); only the model changed, for everyone. One undo step (undo_last).' + (report.issues.length && !report.fixed ? ' Replaced as it is (fix: false).' : '')
+	};
+}
+
 /**
  * The tool. `by` = how the person's lines name the assistant ("Claude", "The assistant").
  * @param {any} args @param {{by?: string}} [ctx]
@@ -714,8 +801,10 @@ export async function filesTool(args, ctx = {}) {
 			return saveAction(a, by);
 		case 'find':
 			return findAction(a);
+		case 'replace':
+			return replaceAction(a, by);
 		default:
-			return fail('action: one of list, read, find, create, write, save, rename, move, delete, restore');
+			return fail('action: one of list, read, find, create, write, save, rename, move, delete, restore, replace');
 	}
 }
 

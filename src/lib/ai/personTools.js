@@ -17,6 +17,7 @@ const FILES_DESCRIPTION =
 	"The person's own Explorer (their Library of files and folders), in their tab: list folders and files, read a text file with numbered lines, " +
 	'create a text file or folder, write (replace the text, or lines [from, to]), rename, move, delete and restore. ' +
 	'find = find in files: text (match: case, word, regex, modules) in the person\'s open Code tabs (their unsaved text first), every Script / Behaviour node\'s code and the Library\'s .js files; each hit gives the file\'s path or the node id, and the line (show {action: "code"} opens it for them). ' +
+	'replace = the model of object (a uuid) replaced in place by a Library model (path / id) or asset (lib:... / pack:... from assets search): the same object, uuid, pose, flows and data, one undo step; a size jump or Z-up file is fixed unless fix: false. ' +
 	'save = the person\'s own Save (Ctrl+S) on their Code tabs with unsaved changes (all, or the file of path / id): their text and parse check; a tab that does not parse, is read-only or changed elsewhere stays unsaved and the answer says why. ' +
 	'read / write / create take text files only (' + FILE_TEXT_EXTENSIONS.join(', ') + '); new images, sounds and models come in with assets; rename and move take every file (a .tpscene renames as its scene; never onto a taken name; what points at the file by content follows, a node naming it only by name refuses with the list; the answer says old -> new and the undo call). ' +
 	'Paths are folder names from the Library root: "Scripts/door.js", "Notes/" for a folder; a bare file name finds the file anywhere. ' +
@@ -75,7 +76,7 @@ export const PERSON_AI_TOOLS = [
 			parameters: {
 				type: 'object',
 				properties: {
-					action: { type: 'string', enum: ['list', 'read', 'find', 'create', 'write', 'save', 'rename', 'move', 'delete', 'restore'], description: 'what to do' },
+					action: { type: 'string', enum: ['list', 'read', 'find', 'create', 'write', 'save', 'rename', 'move', 'delete', 'restore', 'replace'], description: 'what to do' },
 					path: { type: 'string', description: 'the file or folder: "Scripts/door.js", "Notes/" (a folder ends in /), "" or "/" = the Library root (list)' },
 					id: { type: 'string', description: 'a file or folder id from list (instead of path); for restore, the id list {deleted: true} gives' },
 					text: { type: 'string', description: 'create / write: the text (at most 256 KB). create without text uses the kind\'s template. find: what to look for' },
@@ -87,6 +88,9 @@ export const PERSON_AI_TOOLS = [
 					recursive: { type: 'boolean', description: 'list: everything below the folder, not only its own entries' },
 					deleted: { type: 'boolean', description: 'list: what the Deleted bin holds that restore can bring back' },
 					page: { type: 'number', description: 'list: the page (100 entries each)' },
+					object: { type: 'string', description: 'replace: the uuid of the model to replace' },
+					asset: { type: 'string', description: 'replace: the new model as assets search gives it (lib:<hash>, pack:<pack>/<item>), instead of path / id' },
+					fix: { type: 'boolean', description: 'replace: false = replace as it is, without the size / Z-up fix' },
 					confirmId: { type: 'string', description: 'the answer to a question the person was asked (from a needsConfirm answer)' },
 					wait: { type: 'number', description: 'with confirmId: seconds to wait for the person\'s answer (at most 60)' }
 				},

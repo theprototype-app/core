@@ -378,7 +378,7 @@ async function searchAssetsTool(args) {
  * An asset id → the Asset Browser's drop payload + its size when known.
  * @param {any} id @returns {Promise<{payload: any, dims: any, name: string} | {error: string}>}
  */
-async function payloadOf(id) {
+export async function payloadOf(id) {
 	const ref = parseAssetId(id);
 	if ('error' in ref) return ref;
 	if (ref.source === 'lib') {

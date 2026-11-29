@@ -11,7 +11,7 @@ import { fetchPackBuffer, isPackCached } from './packCache';
 import { holdPendingGhost } from './placeGhost';
 import { wouldAskFor } from './importGate';
 import { beginHistoryBatch, endHistoryBatch } from './history';
-import { selectedObjects } from '../stores/sceneStore';
+import { selectedObjects, objectsGroup } from '../stores/sceneStore';
 import { setObjectTexture, materialAt } from './materialsHandler';
 import { topLevelObjectOf } from './objectActions';
 import { sceneHits, hitWorldNormal } from './scenePick';
@@ -255,6 +255,13 @@ function spreadPoint(point, i, count) {
 	];
 }
 
+/** 108 clip-keys: the one selected object (a clip dropped on empty space lands on it), else null */
+function soleSelection() {
+	const picked = get(selectedObjects) ?? [];
+	if (picked.length !== 1) return null;
+	return get(objectsGroup)?.getObjectByProperty('uuid', picked[0]) ?? null;
+}
+
 /**
  * 57 M1: animation clip FILES dropped on the viewport (.tpanim / .vrma / .bvh from the desktop): into
  * the Explorer (converted to .tpanim on the way), then onto the model under the cursor, the first
@@ -265,7 +272,7 @@ export async function dropClipFiles(files, clientX, clientY) {
 	const target = dropTarget(clientX, clientY);
 	const items = (await importFiles(files, null)).filter((/** @type {any} */ it) => it?.kind === 'anim');
 	if (!items.length) return;
-	if (!target.object) return showToast('Clips added to the Explorer — drag one onto a character to play it');
+	if (!target.object && !soleSelection()) return showToast('Clips added to the Explorer. ' + (await import('./tpanim/clipAssets.js')).CLIP_NEEDS_TARGET);
 	let first = true;
 	for (const item of items) {
 		await placeExplorerPayload({ id: item.id, kind: 'anim', name: item.name }, first ? target : { ...target, noPlay: true });
@@ -357,17 +364,12 @@ async function placeExplorerPayload(payload, target) {
 	} else if (item.kind === 'anim') {
 		// 57 M1: a clip dropped ON a rigged model is assigned to it and plays (one ref change,
 		// one undo step, the bytes pushed once); anywhere else it says where it goes
-		const { hasAnimatedImport } = await import('./animatedImports');
-		let hit = target.hit ?? target.object;
-		while (hit && !hasAnimatedImport(hit.uuid)) hit = hit.parent;
-		// 57 M12: no rig under the drop — the object itself takes it (its named nodes are its parts)
-		hit ??= target.object;
-		if (!hit) {
-			showToast('Drop the clip ON a character or another model to play it');
-			return;
-		}
-		const { assignClipAsset } = await import('./tpanim/clipAssets.js');
-		assignClipAsset(hit.uuid, { hash: item.hash, name: item.name }, { play: !target.noPlay });
+		// 57 M12: no rig under the drop — the object itself takes it (its named nodes are its parts).
+		// 108 clip-keys: on EMPTY space it lands on the ONE selected model; either way it opens in the Animation
+		// window with that clip chosen (openClipOn finds the rig a node belongs to)
+		const hit = target.hit ?? target.object ?? soleSelection();
+		const { openClipOn, CLIP_NEEDS_TARGET } = await import('./tpanim/clipAssets.js');
+		if (!hit || !(await openClipOn(hit.uuid, { hash: item.hash, name: item.name }, { play: !target.noPlay }))) showToast(CLIP_NEEDS_TARGET);
 	} else if (item.kind === 'image') {
 		if (!target.object) {
 			showToast('Drop the image ON an object to texture it');

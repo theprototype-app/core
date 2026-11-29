@@ -25,7 +25,8 @@ import {
 	setAnimationState,
 	hasClipModel,
 	partsModelSettling,
-	ensureClipModel
+	ensureClipModel,
+	hasAnimatedImport as animatedRig
 } from '../animatedImports';
 import { decodeTpanim, tpToThreeClip, bindHumanoid, clipFit } from './format.js';
 import { stripRootMotion } from './clipOps.js';
@@ -193,6 +194,50 @@ export function assignClipAsset(uuid, item, opts = {}) {
 	if (opts.play) setAnimationState(uuid, { clip: name, playing: true });
 	return name;
 }
+
+/**
+ * 108 clip-keys: the model a clip dropped on (or opened for) `uuid` lands on — the rig the node
+ * belongs to, else (a parts model) its top-level object. Null when there is none.
+ * @param {string} uuid @returns {any}
+ */
+export function clipTargetOf(uuid) {
+	const group = get(objectsGroup);
+	let root = group?.getObjectByProperty('uuid', uuid) ?? null;
+	let rig = root;
+	while (rig && rig !== group && !animatedRig(rig.uuid)) rig = rig.parent;
+	if (rig && rig !== group) return rig;
+	while (root && root.parent && root.parent !== group) root = root.parent;
+	return root && root !== group ? root : null;
+}
+
+/**
+ * 108 clip-keys (owner 29 Nov: ".tpanim must be openable"): OPEN a clip file ON a model — assign it
+ * (one ref change, one undo step), play it, select the model and bring the Animation window forward
+ * with that clip chosen, where Edit as keys is one press away. The Explorer double-click, a drop on
+ * a character or on empty space with one selected, and the Preview window's buttons all land here.
+ * @param {string} uuid the model (or any node of it) @param {{hash: string, name: string}} item
+ * @param {{play?: boolean}} [opts] @returns {Promise<string | null>} the clip's name on the model
+ */
+export async function openClipOn(uuid, item, opts = {}) {
+	const target = clipTargetOf(uuid);
+	if (!target) return null;
+	const name = assignClipAsset(target.uuid, item, { play: opts.play !== false });
+	if (!name) return null;
+	const [{ selectObject }, { focusWindow }, { togglePanel }, app] = await Promise.all([
+		import('../objectActions'),
+		import('../dockMenu'),
+		import('../panelToggles'),
+		import('../../stores/appStore')
+	]);
+	selectObject(target.uuid);
+	if (!focusWindow('animation') && get(app.animationClose)) togglePanel('animation');
+	return name;
+}
+
+/**
+ * 108 clip-keys: the line said when a clip has nothing to open on.
+ */
+export const CLIP_NEEDS_TARGET = 'Select a character or a model first (or drop the clip on one) to open it in the Animation window and edit it as keys.';
 
 /** Remove one clip ref from a model (one undo step). @param {string} uuid @param {string} name */
 export function removeClipAsset(uuid, name) {

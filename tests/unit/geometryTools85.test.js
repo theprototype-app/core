@@ -25,7 +25,7 @@ const { stampGeometryParams, applyRemoteGeometry } = await import('../../src/lib
 const { geometryTool, cleanParamPatch, tubeRecordOf } = await import('../../src/lib/ai/geometryTools.js');
 const core = await import('../../src/lib/ai/meshSelectCore.js');
 const { latheGeometry, extrudeGeometry, cleanExtrude, cleanLathe } = await import('../../src/lib/customGeometries.js');
-const { summarizeToolCall } = await import('../../src/lib/agentLogCore.js');
+const { summarizeToolCall } = await import('../../src/lib/agentLogSummary.js');
 const { readTriangles } = await import('../../src/lib/faceEdit.js');
 globalThis.__testDuplicate = (uuid, options) => {
 	const root = get(objectsGroup);

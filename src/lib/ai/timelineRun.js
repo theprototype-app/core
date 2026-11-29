@@ -279,6 +279,32 @@ async function playClip(a) {
 	return { object: o.uuid, clip: c.name, kind: 'model', state, ...(speed !== undefined ? { speed } : {}), note: 'for everyone in the session' + (state === 'pause' ? ' (a model clip has no pause: it stops at rest)' : '') };
 }
 
+/**
+ * 107b-timeline (roadmap 107 T1; moved here from animationPreview by 107b-int-1, out of the play boot): write one WHOLE clip — the `timeline` tool's keys for an object — through
+ * this module's own setter, so it is one `anim` undo entry and one `animdata` message a 1.84 peer applies.
+ * `clipId` null = a new clip (it takes the place of a fresh object's empty default clip). The written clip
+ * becomes the object's default one, as picking it in the panel does.
+ * @param {any} ap animationPreview @param {string} uuid @param {string|null} clipId @param {any} clip @returns {string} the clip id
+ */
+function writeClip(ap, uuid, clipId, clip) {
+	const { normalizeClip, normalizeAnimSet, animations, DEFAULT_CLIP, newId, editSet, playback, switchTransportTo, repose } = ap;
+	const made = normalizeClip(clip);
+	if (!made) return clipId ?? '';
+	const current = normalizeAnimSet(get(animations)[uuid]);
+	const emptyDefault = !current || (Object.keys(current.clips).length === 1 && !!current.clips[DEFAULT_CLIP] && !current.clips[DEFAULT_CLIP].tracks.length);
+	const id = clipId ?? (emptyDefault ? DEFAULT_CLIP : newId());
+	editSet(uuid, (/** @type {any} */ set) => {
+		set.clips[id] = made;
+		set.active = id;
+		return set;
+	});
+	// a transport left on another clip would keep playing that one
+	const p = get(playback)[uuid];
+	if (p && p.clipId !== id) switchTransportTo(uuid, id);
+	repose(uuid);
+	return id;
+}
+
 /** @param {any} a */
 async function keyObject(a) {
 	const o = findObject(a.object);
@@ -294,7 +320,7 @@ async function keyObject(a) {
 		applies: (ch) => ap.channelApplies(o, ch),
 		value: (ch) => ap.channelValue(o, ch)
 	});
-	const clipId = ap.writeClip(o.uuid, id, built.clip);
+	const clipId = writeClip(ap, o.uuid, id, built.clip);
 	if (a.play !== false) ap.play(o.uuid, clipId, { from: 0 });
 	return {
 		object: o.uuid,

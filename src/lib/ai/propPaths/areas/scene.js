@@ -10,6 +10,7 @@ import { registerArea, registerTarget } from '../core.js';
 import { scenePhysicsState_ } from '$lib/scenePhysics';
 import { PHYSICS_MATERIALS } from '$lib/physics';
 import { DEFAULT_FLUID_BUDGET } from '$lib/sim/fluidEmitterCore.js';
+import { writeScenePhysics } from './scenePhysicsHistory.js'; // 107b-int-1: static, inside the lazy propPaths chunk
 import { SCENE_PHYSICS_FIELDS, SCENE_PLAY_FIELDS, readPatch, fieldDefs, flyChoiceOf, materialPresetOf, physicsPartial, playPartial } from './sceneFieldsCore.js';
 
 /** @param {any} obj @param {string} path */
@@ -38,7 +39,6 @@ function playValue(path) {
 
 /** @param {Record<string, any>} partial */
 async function write(partial) {
-	const { writeScenePhysics } = await import('./scenePhysicsHistory.js');
 	return writeScenePhysics(partial);
 }
 

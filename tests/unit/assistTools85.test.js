@@ -54,7 +54,7 @@ const { assistTool, ASSIST_AI_TOOLS, ASSIST_TOOL_NAMES } = await import('../../s
 const { aboutOriginPosition, originWorld, setOriginFor } = await import('../../src/lib/objectOrigin.js');
 const core = await import('../../src/lib/undoLastCore.js');
 const img = await import('../../src/lib/ai/imageToolCore.js');
-const { summarizeToolCall, touchedUuids } = await import('../../src/lib/agentLogCore.js');
+const { summarizeToolCall, touchedUuids } = await import('../../src/lib/agentLogSummary.js');
 const { createAgentCore } = await import('../../src/lib/agent/agentCore.js');
 const { TOOL_ANNOTATIONS, connectorInstructions } = await import('../../tools/agent/src/catalog.js');
 

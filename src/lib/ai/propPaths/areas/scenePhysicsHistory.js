@@ -9,7 +9,7 @@
 // an undo of `world.ground.height` replaced the whole ground block with {height} (or a hand edit's added key was never
 // removed), depending on which module loaded last. Same message on the wire either way; the words are the same.
 // This file's BODY calls registerHistoryKind, so nothing in history's import subtree may reach it: only the
-// scene areas load it, dynamically (the sceneSetupHistory rule).
+// scene areas load it (statically since 107b-int-1, inside the propPaths chunk that tools.js loads lazily).
 import { get } from 'svelte/store';
 import { recordEntry, registerHistoryKind } from '../../../history';
 import { setScenePhysics, scenePhysicsState_ } from '../../../scenePhysics';

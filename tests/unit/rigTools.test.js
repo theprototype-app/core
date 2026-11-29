@@ -10,7 +10,7 @@ import { tickConstraints, resetConstraintRuntimeForTest, markConstraintsDirty } 
 import { runRig, placeOf, resolveRef, readKind, toolKind, statusWords } from '../../src/lib/ai/rigToolsRun.js';
 import { RIG_AI_TOOLS, RIG_RECIPES, RIG_KINDS } from '../../src/lib/ai/rigTools.js';
 import { personToolReads } from '../../src/lib/ai/personToolNames.js';
-import { summarizeToolCall } from '../../src/lib/agentLogCore.js';
+import { summarizeToolCall } from '../../src/lib/agentLogSummary.js';
 
 const W = (/** @type {THREE.Object3D} */ o) => o.getWorldPosition(new THREE.Vector3());
 /** the world direction of a node's local axis @param {THREE.Object3D} o @param {THREE.Vector3} axis */

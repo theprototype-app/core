@@ -21,6 +21,7 @@ import { physicsShapeChanged } from '$lib/physics';
 import { lockSkip } from './lockNote.js';
 import { entryUuids, undoCount, conflictWords, personEntriesAbove, undoConflicts, UNDO_LAST_MAX, checkpointName, CHECKPOINT_MAX } from '$lib/undoLastCore.js';
 import { IMAGE_CANVAS_SCHEMA, IMAGE_LIMITS_TEXT } from './imageToolCore.js';
+import * as historyTool from './historyTool.js'; // 107b-int-1: static (one lazy file fewer for the export limit)
 
 /** the tool names this module answers */
 export const ASSIST_TOOL_NAMES = ['undo_last', 'set_pivot', 'create_pivot', 'add_image'];
@@ -240,7 +241,7 @@ async function checkpointTool(args, recorder) {
 async function undoLastTool(args, opts) {
 	// 107b H1: the list in words, and the person's own Undo / Redo (their own first-use question)
 	if (args?.history === true || args?.press !== undefined) {
-		const h = await import('./historyTool.js');
+		const h = historyTool;
 		return args.press !== undefined ? h.pressTool(args, { by: opts?.by }) : h.historyList(args);
 	}
 	const recorder = await import('$lib/agentLogRecorder.js');

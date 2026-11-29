@@ -1258,7 +1258,7 @@ async function runAiTool(rawName, rawArgs, opts) {
 				for (const u of updates)
 					results.push(
 						// 107b-scene (I1): the scene's settings are everyone's, so a "scene" update asks first (set_sky's question)
-						u?.uuid === 'scene' ? await (await import('./propPaths/areas/sceneGate.js')).gateSceneUpdate(u, updateOne) : await updateOne(u)
+						u?.uuid === 'scene' ? await (await import('./propPaths/index.js')).gateSceneUpdate(u, updateOne) : await updateOne(u)
 					);
 				const failed = results.filter((r) => r.errors || r.error).length;
 				return failed ? { updated: results, warning: failed + ' of ' + results.length + ' update(s) did not fully apply — see errors' } : { updated: results };

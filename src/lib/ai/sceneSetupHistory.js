@@ -6,7 +6,30 @@
 import { get } from 'svelte/store';
 import { recordEntry, registerHistoryKind, registerHistoryMerge, registerPendingSeal, historyApplying, historyBatchOpen, onHistoryRecord, sameJson } from '../history';
 import { environment, commitEnvironment, watchEnvironmentWrites } from '../environment';
-import { setScenePhysics, setScenePhysicsKeys, scenePhysicsState_, watchScenePhysicsWrites } from '../scenePhysics';
+import { setScenePhysics, normalizeScenePhysics, scenePhysicsState_, watchScenePhysicsWrites } from '../scenePhysics';
+import { sessionNow } from '../sessionClock';
+import { peers } from '../../stores/appStore';
+
+/**
+ * 107b H1 (here since 107b-int-1, its only caller: out of the play boot): set whole top-level keys (no nested merge) — an undo of a hand edit puts back exactly the blocks it changed
+ * and leaves every other key as it is now. Replicates like setScenePhysics. @param {Record<string, any>} keys
+ */
+export function setScenePhysicsKeys(keys) {
+	const current = get(scenePhysicsState_);
+	/** @type {any} */
+	const merged = { ...current };
+	for (const [k, v] of Object.entries(keys ?? {})) {
+		if (k === 'changedAt') continue;
+		if (v === undefined) delete merged[k];
+		else merged[k] = v;
+	}
+	const state = normalizeScenePhysics({ ...merged, changedAt: Math.max(sessionNow(), (current.changedAt ?? 0) + 1) });
+	scenePhysicsState_.set(state);
+	/** @type {any} */
+	const peer = get(peers);
+	if (peer) peer.send({ type: 'scenephysics', ...state });
+	return state;
+}
 
 /** a copy of the environment's authored state (no stamp) */
 export function environmentNow() {

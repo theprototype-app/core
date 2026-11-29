@@ -356,26 +356,6 @@ export function watchScenePhysicsWrites(fn) {
 	localWrite = fn;
 }
 
-/**
- * 107b H1: set whole top-level keys (no nested merge) — an undo of a hand edit puts back exactly the blocks it changed
- * and leaves every other key as it is now. Replicates like setScenePhysics. @param {Record<string, any>} keys
- */
-export function setScenePhysicsKeys(keys) {
-	const current = get(scenePhysicsState_);
-	/** @type {any} */
-	const merged = { ...current };
-	for (const [k, v] of Object.entries(keys ?? {})) {
-		if (k === 'changedAt') continue;
-		if (v === undefined) delete merged[k];
-		else merged[k] = v;
-	}
-	const state = normalizeScenePhysics({ ...merged, changedAt: Math.max(sessionNow(), (current.changedAt ?? 0) + 1) });
-	scenePhysicsState_.set(state);
-	/** @type {any} */
-	const peer = get(peers);
-	if (peer) peer.send({ type: 'scenephysics', ...state });
-	return state;
-}
 
 /** Scene gravity (Inspector scene ▸ Physics slider). @param {number} g */
 export function setSceneGravity(g) {
@@ -442,5 +422,3 @@ export function scenePhysicsRestore(payload, replicate = false) {
 export function scenePhysicsDebug() {
 	return JSON.parse(JSON.stringify(get(scenePhysicsState_)));
 }
-
-

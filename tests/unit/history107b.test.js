@@ -349,7 +349,7 @@ describe('hand edits of the scene physics and the environment get an undo step',
 		expect(st[0]).toMatchObject({ kind: 'scenephysics', by: 'you', before: { gravity: -9.81 }, after: { gravity: -3 } });
 		expect(words.describeStep(st[0])).toBe('changed the scene physics (gravity)');
 		// a later change to another key survives the undo of this one
-		physics.setScenePhysicsKeys({ timeScale: 0.5 });
+		setup.setScenePhysicsKeys({ timeScale: 0.5 });
 		history.undo();
 		expect(get(physics.scenePhysicsState_).gravity).toBe(-9.81);
 		expect(get(physics.scenePhysicsState_).timeScale).toBe(0.5);

@@ -120,7 +120,7 @@ function num(v, fallback = 0) {
 	return Number.isFinite(n) ? n : fallback;
 }
 
-function newId() {
+export function newId() {
 	return globalThis.crypto?.randomUUID?.() ?? 'k' + Math.random().toString(36).slice(2, 10);
 }
 
@@ -179,7 +179,7 @@ function normalizeTrack(raw, duration) {
 }
 
 /** @param {any} raw @returns {Clip|null} */
-function normalizeClip(raw) {
+export function normalizeClip(raw) {
 	if (!raw || typeof raw !== 'object') return null;
 	const duration = Math.max(num(raw.duration, 2) || 2, 0.01);
 	const loop = raw.loop === 'once' || raw.loop === 'pingpong' ? raw.loop : 'loop';
@@ -1065,7 +1065,7 @@ registerHistoryMerge('animspeed', {
 /** Mutate an object's set through normalization, stamping `changedAt`. Records
  * one undo entry and broadcasts, unless a gesture is collecting both.
  * @param {string} uuid @param {(set: AnimSet) => AnimSet|null} fn */
-function editSet(uuid, fn) {
+export function editSet(uuid, fn) {
 	const before = gesture ? null : structuredClone(get(animations)[uuid] ?? null);
 	let changed = false;
 	animations.update((map) => {
@@ -1078,31 +1078,6 @@ function editSet(uuid, fn) {
 	if (!changed || gesture) return;
 	recordAnimEntry(uuid, before, get(animations)[uuid]);
 	broadcastAnim(uuid);
-}
-
-/**
- * 107b-timeline (roadmap 107 T1): write one WHOLE clip — the `timeline` tool's keys for an object — through
- * this module's own setter, so it is one `anim` undo entry and one `animdata` message a 1.84 peer applies.
- * `clipId` null = a new clip (it takes the place of a fresh object's empty default clip). The written clip
- * becomes the object's default one, as picking it in the panel does.
- * @param {string} uuid @param {string|null} clipId @param {any} clip @returns {string} the clip id
- */
-export function writeClip(uuid, clipId, clip) {
-	const made = normalizeClip(clip);
-	if (!made) return clipId ?? '';
-	const current = normalizeAnimSet(get(animations)[uuid]);
-	const emptyDefault = !current || (Object.keys(current.clips).length === 1 && !!current.clips[DEFAULT_CLIP] && !current.clips[DEFAULT_CLIP].tracks.length);
-	const id = clipId ?? (emptyDefault ? DEFAULT_CLIP : newId());
-	editSet(uuid, (set) => {
-		set.clips[id] = made;
-		set.active = id;
-		return set;
-	});
-	// a transport left on another clip would keep playing that one
-	const p = get(playback)[uuid];
-	if (p && p.clipId !== id) switchTransportTo(uuid, id);
-	repose(uuid);
-	return id;
 }
 
 /** Mutate one clip. @param {string} uuid @param {string|null} clipId @param {(clip: Clip) => Clip|null} fn */
@@ -1134,7 +1109,7 @@ function editClip(uuid, clipId, fn) {
  * is nothing to refresh and no pose to disturb).
  * @param {string} uuid
  */
-function repose(uuid) {
+export function repose(uuid) {
 	const base = bases.get(uuid);
 	if (!base) return;
 	const p = get(playback)[uuid];
@@ -1306,7 +1281,7 @@ export function retimeClip(uuid, duration, clipId) {
  * what "after creating a new clip it still plays the old animation" was.
  * @param {string} uuid @param {string} clipId
  */
-function switchTransportTo(uuid, clipId) {
+export function switchTransportTo(uuid, clipId) {
 	stop(uuid);
 	setPlay(uuid, { clipId, pausedAt: 0, reverse: false }, true);
 }
@@ -2526,7 +2501,6 @@ export function parkAuthoredAtBase() {
 /** @type {Map<string, {clipId: string, seconds: number}>} */
 const lastHead = new Map();
 
-
 /**
  * Every marker the playhead passed travelling `from` -> `to`, in travel order.
  * The DESTINATION end is inclusive and the origin exclusive: a marker exactly
@@ -2631,3 +2605,6 @@ export function tickAnimationPreview() {
 		notifyClipFinished(uuid);
 	}
 }
+
+// 107b-int-1: editSet / repose / switchTransportTo / newId / normalizeClip are exported for ai/timelineRun.js's writeClip
+// (the timeline tool's whole-clip write lives in that lazy chunk, out of the play boot)

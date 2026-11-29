@@ -33,7 +33,7 @@ const sp = await import('../../src/lib/scenePhysics.js');
 const confirmGate = await import('../../src/lib/agent/confirmGate.js');
 const { hudTool, HUD_TOOL_NAMES, HUD_READ_TOOLS } = await import('../../src/lib/ai/hudTools.js');
 const { sceneSetupTool, SCENE_SETUP_TOOL_NAMES, SCENE_SETUP_READ_TOOLS } = await import('../../src/lib/ai/sceneSetupTools.js');
-const { summarizeToolCall } = await import('../../src/lib/agentLogCore.js');
+const { summarizeToolCall } = await import('../../src/lib/agentLogSummary.js');
 const { viewerToolRefusal } = await import('../../src/lib/ai/viewerGate.js');
 const { READ_ONLY_TOOLS } = await import('../../src/lib/agent/agentCore.js');
 

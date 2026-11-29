@@ -9,6 +9,8 @@ import { objectsGroup } from '../../../stores/sceneStore.js';
 import { sceneJoints } from '$lib/joints';
 import { areasOf, describeArea, flattenSet, parseTarget, pathFilter, planWrites, readBack, targetDef } from './core.js';
 import './areas/index.js';
+// 107b-int-1: the scene's host ask rides this chunk (one lazy file fewer: the itch.io 1000-file export limit)
+export { gateSceneUpdate } from './areas/sceneGate.js';
 
 /** @param {string} uuid */
 const objectOf = (uuid) => /** @type {any} */ (get(objectsGroup))?.getObjectByProperty('uuid', uuid) ?? null;

@@ -182,6 +182,19 @@ function answer(tool, args) {
 		case 'press_game':
 			if (!args?.confirmId) return { needsConfirm: true, confirmId: 'p-press', summary: 'pressed ' + String(args?.hud ?? args?.click ?? ''), choices: ['Always', 'This time', 'No'], note: 'Nothing has changed yet: the person was asked on their own screen. Call again with confirmId.' };
 			return { did: { element: args?.hud, ...(args?.value !== undefined ? { value: args.value } : { reached: 1 }) }, fired: args?.hud === 'btn-start' ? [{ node: 'n1', type: 'hudbutton', name: 'Start pressed' }, { node: 'n2', type: 'setgamestate', name: 'Set Game State' }, { node: 'n3', type: 'hudtimer', name: 'Timer' }] : [], game: { before: { state: 'menu' }, after: { state: args?.hud === 'btn-start' ? 'playing' : 'menu' } }, say: 'Pressed as a player.' };
+		// 107b-perf (R1): Profiler recordings of the person's own device
+		case 'perf_recording': {
+			const recs = [{ id: 'r2', name: 'After trees', mode: 'detailed', seconds: 10, fps: 41, frameP95Ms: 31, stalls: 2 }, { id: 'r1', name: 'Before trees', mode: 'detailed', seconds: 10, fps: 72, frameP95Ms: 15, stalls: 0 }];
+			const d = String(args?.do ?? 'status');
+			if (d === 'start') return { started: true, id: 'r3', name: args?.name ?? null, mode: args?.mode ?? 'detailed', seconds: args?.seconds ?? 10, ...(args?.wait ? { finished: true, recording: { name: args?.name ?? 'Detailed', frame: { fps: 38, p95Ms: 33, tier: 'red' }, stalls: { count: 3 }, slowestObjects: [{ name: 'Forest', calls: 120, triangles: 900000 }], shadowCasters: [{ name: 'Forest', calls: 60 }], say: '38 fps; the forest draws most.' } } : { note: 'It stops itself after 10 s; then do read.' }) };
+			if (d === 'stop') return { stopped: true, startedBy: 'you', saved: recs[0] };
+			if (d === 'list') return { recordings: recs };
+			if (d === 'read') return { name: 'After trees', frame: { fps: 41, p95Ms: 31, tier: 'red' }, stalls: { count: 2 }, slowestObjects: [{ name: 'Forest', calls: 120 }], say: 'After trees: 41 fps; slowest: Forest.' };
+			if (d === 'compare') return { a: 'Before trees', b: 'After trees', overall: 'slower', say: '"After trees" is slower than "Before trees" (fps 72 -> 41).' };
+			if (d === 'keep') return { kept: true, file: (args?.name ?? 'After trees') + '.tpprof', shared: false };
+			if (d === 'rename') return { renamed: true, name: args?.name };
+			return { recording: null, saved: 2, newest: recs[0] };
+		}
 		case 'wait_for_edit':
 			return { changed: true, at: 1_700_000_000_000, by: 'Ana', what: 'moved', changes: [{ by: 'Ana', what: 'moved', object: 'Crate', at: 1_700_000_000_000 }, { by: 'you', what: 'renamed Box to Table', at: 1_699_999_990_000 }] };
 		case 'probe': {
@@ -214,7 +227,7 @@ server.setRequestHandler(CallToolRequestSchema, async (/** @type {any} */ r) => 
 	const list = typeof args.action !== 'string' ? Object.values(args).find((v) => Array.isArray(v) && v.some((x) => typeof x?.action === 'string')) : undefined;
 	// 107b H1: the argument names (a request can ask for undo_last {press} rather than plain undo_last)
 	// 107b-nodes / 107b-faces / 107b-play: `inner` = the fine tool's own argument names (run {play: {here}} carries `here` one level in); play_mode's `do`; 107b-layout: show's `state`
-	const row = { t: Date.now(), tool: name, action: typeof args.action === 'string' ? args.action : undefined, keys: Object.keys(args), ...(call.tool === 'play_mode' ? { do: String(call.args?.do ?? 'status') } : {}), ...(list ? { batch: [...new Set(list.map((/** @type {any} */ x) => x?.action).filter((/** @type {any} */ a) => typeof a === 'string'))] } : {}), fine: call.tool, error: call.error, ...(call.args && typeof call.args === 'object' && !Array.isArray(call.args) ? { inner: Object.keys(call.args) } : {}), ...(call.tool === 'update_objects' && setPaths(call.args).length ? { sets: setPaths(call.args) } : {}), ...(call.tool === 'list_scene' && typeof call.args?.describe === 'string' ? { describe: call.args.describe } : {}), ...(name === 'show' && typeof args.state === 'string' ? { state: args.state } : {}) };
+	const row = { t: Date.now(), tool: name, action: typeof args.action === 'string' ? args.action : undefined, keys: Object.keys(args), ...(call.tool === 'play_mode' || call.tool === 'perf_recording' ? { do: String(call.args?.do ?? 'status') } : {}), ...(list ? { batch: [...new Set(list.map((/** @type {any} */ x) => x?.action).filter((/** @type {any} */ a) => typeof a === 'string'))] } : {}), fine: call.tool, error: call.error, ...(call.args && typeof call.args === 'object' && !Array.isArray(call.args) ? { inner: Object.keys(call.args) } : {}), ...(call.tool === 'update_objects' && setPaths(call.args).length ? { sets: setPaths(call.args) } : {}), ...(call.tool === 'list_scene' && typeof call.args?.describe === 'string' ? { describe: call.args.describe } : {}), ...(name === 'show' && typeof args.state === 'string' ? { state: args.state } : {}) };
 	fs.appendFileSync(logFile, JSON.stringify(row) + '\n');
 	if (call.error) {
 		const refused = { content: [{ type: 'text', text: call.error }], isError: true };

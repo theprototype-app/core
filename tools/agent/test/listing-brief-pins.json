@@ -1,7 +1,7 @@
 {
 	"status": {
-		"description": "22a0e3dc6a1c",
-		"brief": "94aeb9997fde"
+		"description": "bb9d2502cd86",
+		"brief": "13b395b5f0a3"
 	},
 	"screenshot": {
 		"description": "5eb8e1c5b4d5",
@@ -104,8 +104,8 @@
 		"brief": "2c98b37dfcde"
 	},
 	"set_quality": {
-		"description": "077c83543726",
-		"brief": "c89fb39ab411"
+		"description": "e188c24f1957",
+		"brief": "0a2e360b7ad6"
 	},
 	"set_look_preset": {
 		"description": "3c0937381c59",
@@ -182,6 +182,10 @@
 	"press_game": {
 		"description": "cf21bf9e845b",
 		"brief": "e85a0f4a8a18"
+	},
+	"perf_recording": {
+		"description": "28e7635a821c",
+		"brief": "9ba32eedcc8a"
 	},
 	"terrain": {
 		"description": "f69b1c79a7b4",

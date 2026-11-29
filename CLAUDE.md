@@ -3038,6 +3038,17 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   (agentLog.js puts the core on both boots; the summarizer is the recorder's, ~3.7 KB gz). (7) EXPORT FILES: a new
   lazy module joins its parent's chunk (a static import inside it, or a re-export from the ONE lazy entry the caller
   already imports) unless it is big enough to earn a file; 1.87.0 sits at 899 of 900.
+- **107b-int-2 (1.88.0) — WAVE 2'S UNION RULES.** (1) A PERSON TOOL'S ANSWER SAYS WHO STARTED THE STATE: `play_mode`
+  status / stop answer `startedBy` (the app's name, or `'person'` for a Play pressed by hand), and an agent stops a
+  person's Play only when asked (claude:9 Q7; the description and its listing brief say so). (2) A FAN-OUT WRITE COUNTS
+  WHAT IT TOUCHED: `set_material {from}` answers `objectsChanged` (this object + the duplicates sharing its material +
+  linked slot holders) and says "N objects changed in all." (faces Q1/Q2 ruling). (3) EXPORT FILES STAY AT 900 WITHOUT A
+  RAISE: two lazy leaves used together go in ONE codeSplitting group below every boot group (`node-editor-tools` =
+  graphLayout + convertToCode, priority 50, `includeDependenciesRecursively` on as kit requires) when neither has a lazy
+  parent to ride; a group never names a boot module. (4) EVAL HARNESS: one `inner` field (the fine tool's own argument
+  names, a family call one level in) serves every `with` (a list = all of them), plus `do` (play_mode) and `state` (show);
+  `isRead` folds `personToolReads` and play status. (5) A lane suite is listed in `tests/e2e/battery.json` in its own PR
+  (batteryDesk unit; 107b-layout's was added here). Agent contract 1.17.0; listing 37 tools 122,099 B / 49,515 tok.
 - **ROADMAP 109 (109-licence) — LICENCE AND TRADEMARK HYGIENE.** `LICENSE` stays the EXACT MIT text (only the copyright
   line, `2024-2026 AlexZ005 and contributors`): GitHub's licensee read a preface or a trailing note in it as NOASSERTION
   (measured), so the files NOT under MIT (logo, favicon, app icons, `static/library/default/ThePrototypeLogo/*`) are

@@ -218,6 +218,17 @@ h.run(async () => {
 	relay.call(idOther, 'assistant_task', { reply: true }, 'edit', 'g_2');
 	const other = await relay.answer(idOther, 30000);
 	h.check(/No hand-over of yours/.test(err(other)) && !JSON.stringify(other).includes('slow done'), `another connection cannot read this run's reply (${short(other)})`);
+	// review change 5: the tab goes to the background (visibilityState only: no event, so the connector's own throttle
+	// does not start): a new hand-over is refused, the run already going goes on
+	await page.evaluate(() => Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' }));
+	const askedHidden = await page.evaluate(() => window.__tp.test.v1.personAsk.personAskDebug().asked);
+	const hid = await call('assistant_task', { task: 'HUT while the tab is hidden' });
+	h.check(hid?.error?.code === 'hidden' && /the person's tab is in the background/.test(err(hid)), `a hand-over while the tab is in the background is refused (${short(hid)})`);
+	h.check((await page.evaluate(() => window.__tp.test.v1.personAsk.personAskDebug().asked)) === askedHidden, 'and no card was put up');
+	const stHid = await call('status', {}, 'read');
+	h.check(stHid?.result?.assistant?.busy === true && !!(await line()), 'the run already going goes on, its line still up');
+	await page.evaluate(() => delete document.visibilityState);
+	h.check((await page.evaluate(() => document.visibilityState)) !== 'hidden', 'the tab is in front again');
 	const pressed = await page.evaluate(() => {
 		let t;
 		window.__tp.test.v1.toastStore.subscribe((x) => (t = x))();
@@ -234,6 +245,13 @@ h.run(async () => {
 	const n4names = await names();
 	h.check(s4.length === n4 + 1 && n4names.includes('Slow1') && !n4names.includes('Slow2'), `the undo step holds what was done, nothing after Stop (${short(s4.slice(-1))})`);
 	h.check(!(await page.evaluate(() => { let v; window.__tp.test.v1.aiAssistant.aiBusy.subscribe((x) => (v = x))(); return v; })), 'the Assistant is free again');
+	const closing = await page.evaluate(() => {
+		let t;
+		window.__tp.test.v1.toastStore.subscribe((x) => (t = x))();
+		const row = (t ?? []).find((x) => x && x.id === 'handover-line');
+		return row ? { text: String(row.text), sticky: !!row.sticky, noClose: !!row.noClose } : null;
+	});
+	h.check(!!closing && /was stopped/.test(closing.text) && closing.sticky && !closing.noClose, `the closing line stays until the person closes it (${short(closing)})`);
 
 	// ---- 5 ----------------------------------------------------------------------------------------------------
 	console.log('\n=== 5. refusals; Revoke asks again ===');

@@ -7,6 +7,8 @@
 //             "This time" is THIS ONE hand-over (it spends the person's credits): it is never kept for the session.
 //             A "No" holds for the session: that app's later hand-overs are refused without a card (Always, which only
 //             the person sets in Settings > Privacy, still goes). One open question per app at a time.
+//   HIDDEN    no hand-over starts while the person's tab is in the background (the line with Stop is what they see
+//             under Always); a run already going goes on, and its closing line stays until the person closes it.
 //   THE LINE  every run shows the person a line naming the app, the first 120 characters of the task and Stop, for as
 //             long as it runs (Always included); the chat window's own Stop stops it too.
 //   NO ESCALATION  the run calls tools only through the dispatcher's `inner` (the same allow-list, schema and scope checks
@@ -67,11 +69,14 @@ const LINE_ID = 'handover-line';
  *   systemPrompt: () => string,
  *   scene: () => string,
  *   runChat?: (opts: any) => Promise<{content: string, iterations: number}>,
- *   now?: () => number
+ *   now?: () => number,
+ *   visible?: () => boolean
  * }} deps
  */
 export function createHandOver(deps) {
 	const pace = createPace(undefined, undefined, deps.now);
+	/** the person's tab is in front (a hidden tab starts no hand-over) */
+	const visible = deps.visible ?? (() => typeof document === 'undefined' || document.visibilityState !== 'hidden');
 	/** @type {Run | null} */
 	let current = null;
 	/** the last finished run's reply, kept for one `reply: true` call of the connection that handed it over
@@ -101,6 +106,7 @@ export function createHandOver(deps) {
 	/** whose run / reply: the frame's connection (the grant id), the app's name only when a frame carries none
 	 * @param {string} connection @param {string} app */
 	const ownerOf = (connection, app) => (connection ? 'c:' + connection : 'app:' + app);
+	const HIDDEN = 'the person\'s tab is in the background, so no hand-over starts now (the line with Stop must be on their screen). Try again when status.tab.visible is true.';
 	/** resolves after `ms`, or with the run's end, whichever is first @param {Run} run @param {number} ms */
 	const within = (run, ms) => Promise.race([run.done.then(() => true), new Promise((r) => setTimeout(() => r(false), ms))]);
 
@@ -205,7 +211,9 @@ export function createHandOver(deps) {
 			finished = { owner: run.owner, reply: run.reply };
 			debug.last = { app, ended, steps: run.steps.length, undo: !!made };
 			const closing = app + '’s task for your Assistant ' + (ended === 'stopped' ? 'was stopped' : ended === 'failed' ? 'did not finish' : 'is done') + (made ? '. One undo step takes it back.' : '.');
-			showToastById(
+			// the closing line stays until the person closes it (a run that ends while the tab is in the background is
+			// still told when they come back): a sticky card with its close button, in place of the running line
+			showInfoToast(
 				LINE_ID,
 				closing,
 				made
@@ -251,6 +259,7 @@ export function createHandOver(deps) {
 		if (!assistantStateOf()) return refuse('This page has no Assistant, so nothing can be handed over.');
 		if (!aiReady()) return refuse('The person has no AI provider set for their Assistant (Settings ▸ AI), so nothing can be handed over.', { providerSet: 'no' });
 		if (aiBusyNow() && !current) return refuse('busy: the person is using their Assistant right now. Try again when status.assistant.busy is false.', { busy: true });
+		if (!visible()) return refuse(HIDDEN, { hidden: true });
 		const wait = pace.check();
 		if (wait) return refuse('At most 6 hand-overs in 10 minutes: try again in ' + wait + ' s.', { retryAfter: wait });
 		const go = async () => {
@@ -258,6 +267,8 @@ export function createHandOver(deps) {
 			const ahead = current;
 			if (ahead && !(await within(ahead, WAIT_MS))) return refuse('busy: the Assistant is still working on an earlier task. Try again when status.assistant.busy is false.', { busy: true });
 			if (current || aiBusyNow()) return refuse('busy: the Assistant is working on another task.', { busy: true });
+			// the person may have left the tab while this waited (or between the card and this call)
+			if (!visible()) return refuse(HIDDEN, { hidden: true });
 			if (pace.check()) return refuse('At most 6 hand-overs in 10 minutes.', { retryAfter: pace.check() });
 			return awaitReply(start(app, task, ctx));
 		};

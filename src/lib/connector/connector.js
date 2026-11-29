@@ -125,6 +125,7 @@ function setup() {
 			pinnedApp = app;
 		},
 		viewer: () => youOf(core?.agent.status()).role === 'viewer',
+		visible,
 		label: () => label(),
 		systemPrompt: () => String(core?.agent.systemPrompt() ?? ''),
 		scene: () => JSON.stringify(core?.agent.snapshot(400) ?? {})

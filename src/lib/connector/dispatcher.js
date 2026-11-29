@@ -379,7 +379,7 @@ export function createDispatcher(deps) {
 			connection: String(frame.connection ?? ''),
 			scope: frame.scope === 'edit' ? 'edit' : 'read'
 		});
-		if (r && typeof r === 'object' && r.refused) return fail(r.busy ? 'busy' : 'refused', String(r.error ?? 'refused'));
+		if (r && typeof r === 'object' && r.refused) return fail(r.busy ? 'busy' : r.hidden ? 'hidden' : 'refused', String(r.error ?? 'refused'));
 		if (isError(r)) return fail('failed', errorText(r));
 		return { result: r };
 	}

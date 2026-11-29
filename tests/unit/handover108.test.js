@@ -23,6 +23,7 @@ const { createDispatcher, CONNECTOR_SCHEMAS } = await import('../../src/lib/conn
 const { connectorOnlyTools } = await import('../../tools/agent/src/mcpTools.js');
 const grants = await import('../../src/lib/ai/showGrants.js');
 const { answerNewestAsk, personAskDebug } = await import('../../src/lib/ai/personAsk.js');
+const { toastStore } = await import('../../src/stores/appStore.js');
 const { combinedKinds } = await import('../../src/lib/ai/showTool.js');
 const { safeStorage } = await import('../../src/lib/safeStorage');
 const history = await import('../../src/lib/history');
@@ -70,7 +71,8 @@ function tab(over = {}) {
 		label: () => who() + ' (connector)',
 		systemPrompt: () => 'SYSTEM',
 		scene: () => '{}',
-		runChat: over.runChat
+		runChat: over.runChat,
+		visible: () => (over.visible ? over.visible() : true)
 	});
 	const sent = [];
 	const d = createDispatcher({ agent, send: (t) => sent.push(JSON.parse(t)), visible: () => true, encodeShot: async () => null, handOver });
@@ -426,5 +428,38 @@ describe('review: This time is one hand-over, a No holds, replies by connection,
 		// a second connection of the same app name ("Claude") cannot take the kept reply
 		const other = await x.call('assistant_task', { reply: true }, 'edit', 'g_2');
 		expect(other.error.message).toMatch(/No hand-over of yours/);
+	});
+	it('change 5: no hand-over starts while the tab is hidden, under Always too; a run already going goes on; the closing line stays', async () => {
+		let shown = false;
+		const x = tab({ runChat: model(['ok']), visible: () => shown });
+		const asked = personAskDebug().asked;
+		const r = await x.call('assistant_task', { task: 't' });
+		expect(r.error.code).toBe('hidden');
+		expect(r.error.message).toMatch(/the person's tab is in the background/);
+		expect(personAskDebug().asked).toBe(asked);
+		grants.setAlways('assistant', true, 'Claude');
+		expect((await x.call('assistant_task', { task: 't' })).error.code).toBe('hidden');
+		// a run that started in front goes on when the tab goes to the background
+		let release;
+		const gate = new Promise((res) => (release = res));
+		shown = true;
+		const y = tab({
+			runChat: async (opts) => {
+				await gate;
+				await opts.executeTool('create_objects', { name: 'Late' });
+				return { content: 'done late', iterations: 2 };
+			},
+			visible: () => shown
+		});
+		const a = y.start('assistant_task', { task: 'keep going' });
+		await vi.waitFor(() => expect(y.handOver.busy()).toBe(true));
+		shown = false;
+		release();
+		const f = await a.answer();
+		expect(f.result.reply.text).toBe('done late');
+		expect(f.result.undo).toBeTruthy();
+		const line = get(toastStore).find((t) => t && typeof t === 'object' && t.id === 'handover-line');
+		expect(line).toMatchObject({ sticky: true, noClose: false });
+		expect(line.text).toMatch(/is done\. One undo step takes it back/);
 	});
 });

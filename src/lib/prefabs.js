@@ -338,6 +338,14 @@ async function rigOf(uuid, name) {
 	}
 }
 
+/** 108 C1: the rigs still being put back on placed character prefabs @type {Set<Promise<any>>} */
+const rigJobs = new Set();
+
+/** 108 C1: wait for every placed character prefab to hold its rig (a tool answers after, inside its own undo step) */
+export async function prefabRigsSettled() {
+	await Promise.all([...rigJobs]);
+}
+
 /**
  * Put the rig back on a placed character prefab: the still copy `twin` (added locally only, never sent) is replaced at
  * its own uuid and pose by the parsed file, recorded as ONE animimport undo step and sent as `objectfile`.
@@ -704,7 +712,8 @@ export function instantiatePrefab(prefab, position) {
 		for (const k of ['clipRefs', 'animGraph', 'clipsOff', 'character']) delete object.userData[k]; // the rig brings its own
 		group.add(object);
 		pokeScene();
-		void placeRig(prefab, object);
+		const job = placeRig(prefab, object).finally(() => rigJobs.delete(job));
+		rigJobs.add(job);
 		if (prefab.graphs) void carryPrefabGraphs(prefab.graphs, freshByKey);
 		return object;
 	}

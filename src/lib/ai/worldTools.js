@@ -467,7 +467,10 @@ async function prefabTool(args) {
 	if (mode === 'place') {
 		const id = typeof args.prefab === 'string' ? (args.prefab.startsWith('prefab:') ? args.prefab : 'prefab:' + args.prefab) : '';
 		if (!id) return { error: 'prefab: the id (prefab:…) or name of a saved prefab' };
-		return placeAssetTool({ ...args, asset: id });
+		const out = await placeAssetTool({ ...args, asset: id });
+		// 108 C1: a character prefab's rig is parsed after the copy lands; answer once it holds it, inside this call's step
+		await (await import('$lib/prefabs')).prefabRigsSettled();
+		return out;
 	}
 	// 107b F1: the prefab library's own writers (prefabLibrary.js / prefabs.js / prefabLinks.js), as the Explorer's
 	// Prefabs view uses them. The library is the person's, local: tags, folders and names never reach the scene or

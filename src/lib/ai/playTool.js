@@ -1,0 +1,310 @@
+// Roadmap 107b P1 (lane 107b-play) — PLAY AND TEST INPUT in the person's OWN tab (the connector's `run {action:
+// "play" | "press"}`; the in-app assistant's play_mode / press_game). Rides showTool's lazy chunk (showTool.js
+// re-exports it: no new build file). The pure half is playToolCore.js.
+//
+//   play_mode  {do: start | stop | status, here?}  start / stop Play FOR the person, here = Play here (start where
+//              their editor camera is). Always FLAT: never VR, never AR (an immersive session needs their own
+//              press). Their editor view and selection are put back on Stop (viewBack says so).
+//   press_game {hud, value?} | {click}              press a HUD control or click an object AS A PLAYER, in their
+//              Play, the way their own hand does it; the answer lists the nodes that fired.
+//
+// Two first-use kinds, each its own question (Always / This time / No, per app; Settings > Privacy lists them with
+// Revoke): `play` (start and stop Play for you) and `press` (press game buttons for you). Neither is part of show's
+// combined question, so an older "Allow everything" does not cover them. Refused in a headset and while the person
+// types or drags. ONLY THIS TAB: entering Play changes only this tab (presence `playmode` as by hand), and nothing
+// here can start, stop or steer Play or a recording on another peer. A press is a real game event for everyone in
+// the session, exactly as the person's own press (the existing trigger / HUD value messages; nothing new is sent).
+
+import { get } from 'svelte/store';
+import { isLocked, editorCam, orbitControls, objectsGroup, selectedObjects } from '../../stores/sceneStore';
+import { showToastById } from '../../stores/appStore';
+import { askPerson } from './personAsk.js';
+import { sessionAnswers, alwaysAllowed, setAlways } from './showGrants.js';
+import { busyReason, busyCamera, inVR } from './showTool.js';
+import { createRateLimit } from './filesCore.js';
+import { isHeadsetUA } from '../hdri/hdriCore.js';
+import { PLAY_KIND, PRESS_KIND, PLAY_PER_MINUTE, PRESS_PER_MINUTE, SETTLE_MS, findElement, pressPlan, pressTarget, playDo, sameView, firedSince, gameFacts, hudFacts } from './playToolCore.js';
+
+const playPace = createRateLimit(PLAY_PER_MINUTE);
+const pressPace = createRateLimit(PRESS_PER_MINUTE);
+/** the editor view when THIS tool started Play (put back on Stop), and who started it */
+/** @type {{view: ReturnType<typeof editorView>, selection: string[], by: string, here: boolean} | null} */
+let started = null;
+const debug = { starts: 0, stops: 0, presses: 0, refused: 0, last: /** @type {any} */ (null) };
+
+/** @param {string} msg @param {any} [extra] */
+const fail = (msg, extra) => {
+	debug.refused++;
+	return { error: msg, ...(extra ?? {}) };
+};
+/** @param {number} ms */
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+/** a trusted app name (the Worker could not name it = no Always) @param {string} by */
+const trustedApp = (by) => !/^(an )?ai app$/i.test(by.trim());
+/** @param {string} kind @param {string} by */
+const answerKey = (kind, by) => kind + '\n' + by;
+const playing = () => get(isLocked) === true;
+
+/** in a headset: an immersive session, or a headset's browser (Play there is the headset's own) */
+function headset() {
+	return inVR() || (typeof navigator !== 'undefined' && isHeadsetUA(navigator.userAgent));
+}
+
+/** the editor camera + orbit target, as numbers */
+function editorView() {
+	/** @type {any} */
+	const cam = get(editorCam);
+	if (!cam?.isObject3D) return null;
+	/** @type {any} */
+	const controls = get(orbitControls);
+	return { position: cam.position.toArray(), quaternion: cam.quaternion.toArray(), target: controls?.target ? controls.target.toArray() : null };
+}
+
+/** @param {NonNullable<ReturnType<typeof editorView>>} v */
+function putViewBack(v) {
+	/** @type {any} */
+	const cam = get(editorCam);
+	if (!cam?.isObject3D) return;
+	/** @type {any} */
+	const controls = get(orbitControls);
+	if (controls?.target && v.target) {
+		controls.target.fromArray(v.target);
+		controls.update?.();
+	}
+	cam.position.fromArray(v.position);
+	cam.quaternion.fromArray(v.quaternion);
+	cam.updateMatrixWorld(true);
+}
+
+const selectionNow = () => get(selectedObjects).map((/** @type {any} */ o) => o?.uuid ?? o).filter(Boolean);
+
+/**
+ * Run `run` when this app may do `kind` here, else ask the person (their own buttons only).
+ * @param {string} kind @param {string} tool @param {any} args @param {string} by
+ * @param {{summary: string, prompt: string}} q @param {() => Promise<any>} run
+ */
+async function gated(kind, tool, args, by, q, run) {
+	const key = answerKey(kind, by);
+	if (sessionAnswers.get(key) === 'session' || (trustedApp(by) && alwaysAllowed(kind, by))) return run();
+	return askPerson(tool, args, {
+		summary: q.summary,
+		prompt: q.prompt,
+		choices: [...(trustedApp(by) ? [{ label: 'Always', value: 'always' }] : []), { label: 'This time', value: 'session' }, { label: 'No', value: 'no', cancel: true }],
+		apply: async (value) => {
+			if (value === 'always') setAlways(kind, true, by);
+			else sessionAnswers.set(key, 'session');
+			return run();
+		}
+	}).then((r) => {
+		if (r?.cancelled) sessionAnswers.set(key, 'no');
+		return r;
+	});
+}
+
+/** the line the person sees @param {string} id @param {string} text @param {any[]} [actions] */
+function line(id, text, actions = []) {
+	try {
+		showToastById(id, text, actions);
+	} catch {}
+}
+
+/** what Play is doing in this tab */
+async function playStatus() {
+	const { playingHere } = await import('../playHere.js');
+	return {
+		playing: playing(),
+		...(playing() ? { here: get(playingHere), ...(started ? { startedBy: started.by } : {}) } : {}),
+		note: playing() ? 'Stop: run {action: "play", do: "stop"}.' : 'Start: run {action: "play", do: "start"} (here: true = where their view is).'
+	};
+}
+
+// ---------------------------------------------------------------- play_mode
+
+/** @param {any} args @param {{by?: string}} [ctx] */
+export async function playModeTool(args = {}, ctx = {}) {
+	const by = String(ctx.by || 'The assistant');
+	const what = playDo(args);
+	if (!what) return fail('do: "start", "stop" or "status"');
+	if (what === 'status') return playStatus();
+	if (args.here !== undefined && typeof args.here !== 'boolean') return fail('here: true or false');
+	if (what === 'start' && playing()) return { playing: true, changed: false, note: 'Already in Play.' };
+	if (what === 'stop' && !playing()) return { playing: false, changed: false, note: 'Not in Play.' };
+	if (sessionAnswers.get(answerKey(PLAY_KIND, by)) === 'no')
+		return fail('the person said no to letting you start and stop Play in this session: ask them to press Play (or Esc to stop)', { refused: true, denied: true });
+	if (headset()) return fail('the person is in a VR headset: Play there is theirs to start and stop. Ask them.', { refused: true, vr: true });
+	const busy = busyReason() || (await busyCamera());
+	if (busy) return fail(busy + ': try again in a moment', { refused: true, busy: true });
+	if (!args.confirmId) {
+		const wait = playPace.check();
+		if (wait) return fail('too many Play starts and stops: wait ' + wait + ' s', { refused: true, retryAfter: wait });
+	}
+	const here = args.here === true;
+	const summary = what === 'start' ? (here ? 'start Play here (where your view is)' : 'start Play') : 'stop Play';
+	return gated(PLAY_KIND, 'play_mode', args, by, { summary, prompt: 'Let ' + by.replace(/^An /, 'an ') + ' start and stop Play for you? Now it would ' + summary + '. Only on this screen, never in VR.' }, () =>
+		what === 'start' ? startPlay(here, by) : stopPlay(by)
+	);
+}
+
+/** @param {boolean} here @param {string} by */
+async function startPlay(here, by) {
+	if (playing()) return { playing: true, changed: false, note: 'Already in Play.' };
+	if (headset()) return fail('the person put on a headset: not started', { refused: true, vr: true });
+	playPace.note();
+	const [playMode, ph] = await Promise.all([import('../playMode'), import('../playHere.js')]);
+	const view = editorView();
+	const selection = selectionNow();
+	if (here) {
+		if (!ph.playHere({ flat: true })) return fail('Play here could not start (the 3D view is not ready, or the person is in a headset)');
+	} else playMode.requestPlay({ flat: true });
+	for (let i = 0; i < 30 && !playing(); i++) await sleep(50);
+	if (!playing()) return fail('Play did not start (the person may have pressed something at the same time): run {action: "play", do: "status"}');
+	started = { view, selection, by, here };
+	debug.starts++;
+	debug.last = { did: 'start', here };
+	line('play-line', by + ' started Play' + (here ? ' here' : '') + '. Esc stops it.', [{ label: 'Stop', action: () => playMode.exitPlay() }]);
+	return {
+		playing: true,
+		changed: true,
+		here,
+		say: 'Play started' + (here ? ' where your view was' : '') + ' on your screen only.',
+		note: 'Nobody else entered Play. A press counts for everyone in the session: run {action: "press", hud | click}. Stop puts your editor view back.'
+	};
+}
+
+/** @param {string} by */
+async function stopPlay(by) {
+	if (!playing()) return { playing: false, changed: false, note: 'Not in Play.' };
+	playPace.note();
+	const playMode = await import('../playMode');
+	const was = started;
+	playMode.exitPlay();
+	for (let i = 0; i < 30 && playing(); i++) await sleep(50);
+	if (playing()) return fail('Play did not stop: ask the person to press Esc');
+	// the transient exit settles on the next macrotask; Play here puts its own view back on it
+	await sleep(60);
+	let viewBack = null;
+	if (was?.view) {
+		if (!sameView(editorView(), was.view)) putViewBack(was.view);
+		viewBack = sameView(editorView(), was.view);
+		if (was.selection.length) {
+			const now = selectionNow();
+			if (now.length !== was.selection.length || !was.selection.every((u) => now.includes(u))) {
+				const group = /** @type {any} */ (get(objectsGroup));
+				const live = was.selection.filter((u) => !!group?.getObjectByProperty?.('uuid', u));
+				if (live.length) (await import('../objectActions')).applySelectionSet(live);
+			}
+		}
+	}
+	started = null;
+	debug.stops++;
+	debug.last = { did: 'stop' };
+	line('play-line', by + ' stopped Play.');
+	return { playing: false, changed: true, ...(viewBack !== null ? { viewBack } : {}), say: 'Play stopped; you are back in the editor' + (viewBack ? ' with your view where it was.' : '.') };
+}
+
+// ---------------------------------------------------------------- press_game
+
+/** @param {string} ref an object uuid or exact name */
+function objectOf(ref) {
+	const group = /** @type {any} */ (get(objectsGroup));
+	if (!group) return null;
+	const byId = group.getObjectByProperty?.('uuid', ref);
+	if (byId && byId !== group) return byId;
+	/** @type {any[]} */
+	const named = [];
+	group.traverse?.((/** @type {any} */ o) => {
+		if (o !== group && o.name === ref) named.push(o);
+	});
+	return named.length === 1 ? named[0] : named.length > 1 ? { ambiguous: named.length } : null;
+}
+
+/** @param {any} args @param {{by?: string}} [ctx] */
+export async function pressGameTool(args = {}, ctx = {}) {
+	const by = String(ctx.by || 'The assistant');
+	const target = pressTarget(args);
+	if ('error' in target) return fail(target.error);
+	if (!playing()) return fail('the person is not in Play: a player presses only in Play (in the editor the game\'s screens are inert). Start it with run {action: "play", do: "start"}, or ask them to press Play.', { refused: true, notPlaying: true });
+	if (sessionAnswers.get(answerKey(PRESS_KIND, by)) === 'no')
+		return fail('the person said no to letting you press game buttons in this session: ask them to press it', { refused: true, denied: true });
+	if (headset()) return fail('the person is in a VR headset: presses there are theirs', { refused: true, vr: true });
+	const busy = busyReason();
+	if (busy) return fail(busy + ': try again in a moment', { refused: true, busy: true });
+	const [hud, flow] = await Promise.all([import('../hudDocs.js'), import('../flowRuntime')]);
+	/** @type {() => any} */
+	let act;
+	/** @type {string} */
+	let words;
+	if ('hud' in target) {
+		const found = findElement(get(hud.hudDocs), target.hud);
+		if (!found) return fail('no HUD element "' + target.hud + '": hud {action: "list"} lists the ids');
+		const { cameraPreview } = await import('../cameraPreview');
+		const cam = /** @type {any} */ (get(cameraPreview))?.uuid ?? null;
+		const runtime = /** @type {any} */ (get(hud.hudRuntime))?.[found.el.id];
+		const shown = hud.activeHudKeys(cam).includes(found.key) && hud.visibleScreen(found.key)?.id === found.screen?.id && runtime?.hidden !== true;
+		if (!shown) return fail('"' + (found.el.label || found.el.id) + '" is not on the screen the player sees now (screen "' + (found.screen?.name || found.screen?.id) + '"): a player cannot press it. inspect shows the game state.', { refused: true, notShown: true });
+		const plan = pressPlan(found.el, { value: target.value, current: hud.hudValueOf(found.el.id, runtime?.value ?? found.el.value), runtime });
+		if ('error' in plan) return fail(plan.error);
+		const el = found.el;
+		words = plan.words;
+		act = () => {
+			if (plan.write) hud.setHudValue(el.id, plan.write.value, { shared: !!el.shared });
+			const reached = plan.pulse ? flow.fireHudButton(el.id) : 0;
+			return { element: el.id, kind: plan.kind, ...(plan.write ? { value: plan.write.value, shared: !!el.shared } : {}), ...(plan.pulse ? { reached } : {}) };
+		};
+	} else {
+		const o = objectOf(target.click);
+		if (!o) return fail('no object "' + target.click + '" (a uuid or an exact name)');
+		if (o.ambiguous) return fail(o.ambiguous + ' objects are named "' + target.click + '": give the uuid');
+		words = 'clicked ' + (o.name || 'an object');
+		act = () => {
+			const reached = flow.fireObjectClick(o.uuid);
+			return { object: o.name || o.uuid, uuid: o.uuid, reached, ...(reached ? {} : { note: 'nothing listens for a click on it (no On Click reaches it)' }) };
+		};
+	}
+	if (!args.confirmId) {
+		const wait = pressPace.check();
+		if (wait) return fail('too many presses: wait ' + wait + ' s', { refused: true, retryAfter: wait });
+	}
+	return gated(PRESS_KIND, 'press_game', args, by, { summary: words, prompt: 'Let ' + by.replace(/^An /, 'an ') + ' press game buttons for you? Now it would have ' + words + '. A press counts for everyone in the session.' }, () => doPress(act, words, by));
+}
+
+/** @param {() => any} act @param {string} words @param {string} by */
+async function doPress(act, words, by) {
+	if (!playing()) return fail('Play ended before the press: nothing was pressed', { refused: true, notPlaying: true });
+	pressPace.note();
+	// the stores themselves, never runtimeTools / runtimeCore: importing those would split them out of the agent
+	// tools' chunk (+2 build files, past the export ceiling)
+	const [{ flowTriggers, allNodes }, { gameState }, { hudRuntime }] = await Promise.all([import('../../stores/flowStore.js'), import('../gameState.js'), import('../hudDocs.js')]);
+	const before = structuredClone(get(flowTriggers));
+	const gameBefore = gameFacts(get(gameState));
+	const did = act();
+	await sleep(SETTLE_MS);
+	const byId = new Map(allNodes().map((n) => [n.id, n]));
+	const nameOf = (/** @type {string} */ u) => String(/** @type {any} */ (get(objectsGroup))?.getObjectByProperty?.('uuid', u)?.name ?? '');
+	const fired = firedSince(before, get(flowTriggers), (id) => byId.get(id), nameOf);
+	debug.presses++;
+	debug.last = { did: 'press', words, fired: fired.length };
+	line('press-line', by + ' ' + words + '.');
+	return {
+		did,
+		fired: fired.slice(0, 60),
+		...(fired.length > 60 ? { moreFired: fired.length - 60 } : {}),
+		game: { before: gameBefore, after: gameFacts(get(gameState)) },
+		hud: hudFacts(/** @type {any} */ (get(hudRuntime))),
+		say: words.charAt(0).toUpperCase() + words.slice(1) + ' as a player' + (fired.length ? '; ' + fired.length + ' node(s) fired.' : '; nothing fired.'),
+		...(fired.length ? {} : { note: 'Nothing fired. run {action: "inspect", node} says why a node did not.' })
+	};
+}
+
+/** unit / e2e */
+export function playToolResetForTest() {
+	started = null;
+	playPace.reset();
+	pressPace.reset();
+	for (const k of [...sessionAnswers.keys()]) if (k.startsWith(PLAY_KIND + '\n') || k.startsWith(PRESS_KIND + '\n')) sessionAnswers.delete(k);
+}
+
+/** the suites' view */
+export function playToolDebug() {
+	return { ...debug, started: started ? { by: started.by, here: started.here, view: started.view } : null, editorView: editorView() };
+}

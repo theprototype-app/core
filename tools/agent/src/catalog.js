@@ -137,7 +137,10 @@ export const TOOL_ANNOTATIONS = /** @type {Record<string, {title: string, read?:
 	show_timeline: { title: "Show a sequence or clip on the person's screen", destructive: false },
 	// 107b-nodes (N1): the connector's run {debug} and hud {select}, both on the person's own screen
 	flow_debug: { title: "Use the person's node Debugger", destructive: false },
-	select_hud: { title: "Select HUD elements in the person's HUD Editor", destructive: false }
+	select_hud: { title: "Select HUD elements in the person's HUD Editor", destructive: false },
+	// 107b-play (roadmap 107 P1): the connector's run {play, press}
+	play_mode: { title: "Start or stop Play on the person's screen", destructive: false },
+	press_game: { title: 'Press a game button as a player', destructive: true }
 });
 
 /** a title from a tool name: `create_objects` → `Create objects` @param {string} name */
@@ -343,10 +346,10 @@ export const CONNECTOR_FAMILIES = Object.freeze({
 	run: {
 		title: 'See and check what the game does',
 		summary:
-			"What the game does when it runs (inspect, validate, logs), a path-traced photo of the person's view, and what the person's own screen shows: ui = their selection, panels, camera, device and Quality (read-only), stats = the Statistics and Profiler numbers, debug = their node Debugger (breakpoints, step, watches).",
+			"What the game does when it runs (inspect, validate, logs), a path-traced photo of the person's view, and what the person's own screen shows: ui = their selection, panels, camera, device and Quality (read-only), stats = the Statistics and Profiler numbers, debug = their node Debugger (breakpoints, step, watches); play = start / stop Play on their screen, press = press a HUD control or click an object as a player, with the nodes that fired.",
 		// 107-ui-state: ui / stats are new ACTIONS on run, no new connector tool name
-		// 107b-nodes: debug = the person's node Debugger (breakpoints, step, watches)
-		actions: { inspect: 'inspect_runtime', validate: 'validate_scene', logs: 'logs', photo: 'take_photo', ui: 'ui_state', stats: 'scene_stats', debug: 'flow_debug' }
+		// 107b-nodes: debug = the person's node Debugger (breakpoints, step, watches); 107b-play: play / press
+		actions: { inspect: 'inspect_runtime', validate: 'validate_scene', logs: 'logs', photo: 'take_photo', ui: 'ui_state', stats: 'scene_stats', debug: 'flow_debug', play: 'play_mode', press: 'press_game' }
 	},
 	assets: {
 		title: 'Images and assets',

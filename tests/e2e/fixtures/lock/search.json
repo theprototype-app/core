@@ -1,5 +1,5 @@
 {
-	"recordedAt": "2026-11-29T09:11:06.857Z",
+	"recordedAt": "2026-11-29T13:45:54.012Z",
 	"settings": {
 		"Theme": {
 			"rows": [
@@ -401,6 +401,7 @@
 				"Show captions",
 				"Show everything",
 				"Show in edit",
+				"Start and stop Play for me",
 				"Tool dock: show / hide (Node editor, Explorer, Animation, UV, Shader, HUD…)",
 				"UV editor: show / bring to front / hide"
 			],
@@ -897,8 +898,10 @@
 				"Nothing yet",
 				"Open and close my panels",
 				"Open code for me",
+				"Press game buttons for me",
 				"Press my Undo and Redo",
 				"Simplify mesh… (fewer triangles, one undo step)",
+				"Start and stop Play for me",
 				"Touch tools",
 				"Undo",
 				"Undock button"
@@ -920,9 +923,11 @@
 				"Nothing yet",
 				"Open and close my panels",
 				"Open code for me",
+				"Press game buttons for me",
 				"Press my Undo and Redo",
 				"Redo",
 				"Redo (alternative)",
+				"Start and stop Play for me",
 				"Touch tools"
 			],
 			"sections": [
@@ -2324,10 +2329,12 @@
 			"rows": [
 				"Button hints",
 				"Game HUD",
-				"Game HUD size"
+				"Game HUD size",
+				"Press game buttons for me"
 			],
 			"sections": [
-				"VR"
+				"VR",
+				"Privacy"
 			]
 		},
 		"Game HUD size": {
@@ -2575,6 +2582,7 @@
 				"Nothing yet",
 				"Open and close my panels",
 				"Open code for me",
+				"Press game buttons for me",
 				"Press my Undo and Redo",
 				"Scene shadow quality",
 				"Selection wireframe",
@@ -2583,6 +2591,7 @@
 				"Show others as classic heads",
 				"Simplify distant models",
 				"Sky image quality",
+				"Start and stop Play for me",
 				"Theme",
 				"Touch feedback"
 			],
@@ -3312,7 +3321,9 @@
 				"Nothing yet",
 				"Open and close my panels",
 				"Open code for me",
+				"Press game buttons for me",
 				"Press my Undo and Redo",
+				"Start and stop Play for me",
 				"Voice typing"
 			],
 			"sections": [
@@ -3889,6 +3900,7 @@
 				"Show FPS and draw calls",
 				"Show others as classic heads",
 				"Sky image quality",
+				"Start and stop Play for me",
 				"Water quality"
 			],
 			"sections": [
@@ -3957,8 +3969,10 @@
 				"Nothing yet",
 				"Open and close my panels",
 				"Open code for me",
+				"Press game buttons for me",
 				"Press my Undo and Redo",
 				"Rigging and animation services",
+				"Start and stop Play for me",
 				"Voice typing",
 				"Your own GPU box"
 			],
@@ -4076,11 +4090,13 @@
 				"Open and close my panels",
 				"Open code for me",
 				"People leaving",
+				"Press game buttons for me",
 				"Press my Undo and Redo",
 				"Require approval to join",
 				"Session size",
 				"Show where AI agents look",
 				"Signaling server",
+				"Start and stop Play for me",
 				"When several libraries are open",
 				"When you add files during a session",
 				"Who can unshare a file"
@@ -4635,8 +4651,10 @@
 				"Nothing yet",
 				"Open and close my panels",
 				"Open code for me",
+				"Press game buttons for me",
 				"Press my Undo and Redo",
 				"Recording the last 10 s",
+				"Start and stop Play for me",
 				"Usage counts"
 			],
 			"sections": [
@@ -4897,6 +4915,7 @@
 				"Open code for me",
 				"Panels button",
 				"Pen only draws",
+				"Press game buttons for me",
 				"Press my Undo and Redo",
 				"Reset panel positions",
 				"Reverse trackpad pan",
@@ -4904,6 +4923,7 @@
 				"Shader editor: show / bring to front / hide",
 				"Show viewport sidebar handles",
 				"Spatial voice",
+				"Start and stop Play for me",
 				"Timeline: show / bring to front / hide",
 				"Toggle AI prompt bar",
 				"Toggle chat",
@@ -4970,12 +4990,14 @@
 				"Game HUD",
 				"Game HUD size",
 				"HUD editor: show / bring to front / hide",
+				"Press game buttons for me",
 				"Tool dock: show / hide (Node editor, Explorer, Animation, UV, Shader, HUD…)"
 			],
 			"sections": [
 				"Shortcuts",
 				"Node types",
-				"VR"
+				"VR",
+				"Privacy"
 			]
 		},
 		"vr": {
@@ -5019,6 +5041,7 @@
 				"Smooth speed",
 				"Snap angle",
 				"Stance",
+				"Start and stop Play for me",
 				"Start fullscreen",
 				"Statistics card",
 				"Teleport",
@@ -5084,6 +5107,7 @@
 				"Paint tool (in the UV editor)",
 				"Pen only draws",
 				"Placeholder style",
+				"Press game buttons for me",
 				"Press my Undo and Redo",
 				"Project actions",
 				"Require approval to join",
@@ -5094,6 +5118,7 @@
 				"Show my status",
 				"Show where AI agents look",
 				"Stance",
+				"Start and stop Play for me",
 				"Storage breakdown",
 				"Storage used",
 				"Teleport",

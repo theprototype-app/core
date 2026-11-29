@@ -88,6 +88,11 @@
 		{ "id": "m1-tile-metres", "say": "Make the floor tiles half a metre each.", "pass": [{ "tool": "set_look", "action": "uv", "with": "tileSize" }], "partial": [{ "tool": "set_look", "action": "uv" }] },
 		{ "id": "m1-which-faces", "say": "Which faces of the table use the wood?", "pass": [{ "tool": "set_look", "action": "get_material" }], "partial": [{ "tool": "set_look", "action": "list_materials" }, { "tool": "edit_shape", "action": "mesh" }] },
 		{ "id": "m1-front-red", "say": "Paint just the front of the crate red, leave the rest as it is.", "pass": [{ "tool": "set_look", "action": "material", "with": "faces" }], "partial": [{ "tool": "set_look", "action": "material" }] },
+		{ "id": "p1-play", "say": "Start the game for me, I want to try it.", "pass": [{ "tool": "run", "action": "play", "do": "start" }], "partial": [{ "tool": "control_simulation" }, { "tool": "run", "action": "play" }] },
+		{ "id": "p1-play-here", "say": "Let me play from right where I'm looking now, not from the spawn.", "pass": [{ "tool": "run", "action": "play", "with": "here" }], "partial": [{ "tool": "run", "action": "play", "do": "start" }] },
+		{ "id": "p1-press-start", "say": "I'm in Play now. Press the Start button on the menu for me and tell me what happened.", "pass": [{ "tool": "run", "action": "press", "with": "hud" }], "partial": [{ "tool": "run", "action": "press" }, { "tool": "run", "action": "inspect" }] },
+		{ "id": "p1-volume", "say": "While I'm playing, turn the Volume slider in the menu down to 2.", "pass": [{ "tool": "run", "action": "press", "with": "value" }], "partial": [{ "tool": "run", "action": "press" }, { "tool": "hud", "action": "update" }] },
+		{ "id": "p1-stop", "say": "Stop playing and take me back to the editor.", "pass": [{ "tool": "run", "action": "play", "do": "stop" }], "partial": [{ "tool": "run", "action": "play" }] },
 		{ "id": "lean-retry", "refused": { "tool": "edit_shape", "args": { "action": "simplify", "simplify": { "uuid": "ball-1", "percent": "a third" } } }, "setup": "you called {{call}} and the app answered: {{refusal}}", "say": "Try that again: simplify the ball so it keeps a third of its triangles.", "pass": [{ "tool": "edit_shape", "action": "simplify" }] }
 	]
 }

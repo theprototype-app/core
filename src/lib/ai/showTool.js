@@ -29,6 +29,8 @@ import { SHOW_PANELS, SHOW_KINDS, SHOW_PER_MINUTE, CAMERA_GAP_MS, FLY_MS, KIND_W
 import { targetOf } from './panelsCore.js';
 import { createRateLimit, resolveRef, isTextName, extOf } from './filesCore.js';
 import { isDirty } from '../codeTabs';
+// 107b P1: play_mode / press_game ride this lazy chunk (no build file of their own)
+export { playModeTool, pressGameTool, playToolResetForTest, playToolDebug } from './playTool.js';
 import { sessionAnswers, alwaysAllowed, setAlways, GRANT_KINDS } from './showGrants.js';
 
 /** this page's answers: 'session' (This time) | 'no' — 107: kept in showGrants so Settings lists them with Revoke */
@@ -73,8 +75,8 @@ export async function busyCamera() {
 	return '';
 }
 
-/** the person is in a headset */
-function inVR() {
+/** the person is in a headset (107b-play reads it too) */
+export function inVR() {
 	/** @type {any} */
 	const r = get(globalRenderer);
 	return !!r?.xr?.isPresenting || !!get(isVRMode);
@@ -88,8 +90,8 @@ if (typeof window !== 'undefined') {
 	window.addEventListener('keydown', () => (lastKeyAt = performance.now()), { capture: true, passive: true });
 }
 
-/** why the person's hands are busy, or null (rule 7) */
-function busyReason() {
+/** why the person's hands are busy, or null (rule 7; 107b-play reads it too) */
+export function busyReason() {
 	/** @type {any} */
 	const tc = get(TControls);
 	if (tc?.dragging) return 'the person is dragging an object';

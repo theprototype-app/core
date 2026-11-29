@@ -2979,6 +2979,27 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   HUD Editor under show's PANEL kind (`gateShowKind`) and sets `hudEditorFocus {elements}`, which the editor's effect
   picks. Pure halves: `ai/flowEditCore.js`, hudToolsCore's `styleOf` / `hudFrame` / `planDuplicate` / `planArrange`.
   Suites: vitest `flowEditCore`, `hudNodes107b`; e2e `connector-nodes-107b` (two tabs, drawing paused).
+- **107b P1 (107b-play) — PLAY AND TEST INPUT BY TOOL.** Connector `run {play, press}` over two PERSON tools (the
+  person's own tab only, never a headless agent page): `play_mode {do: start|stop|status, here}` and `press_game {hud,
+  value} | {click}` (`ai/playTool.js`, re-exported from `showTool.js` so it rides that lazy chunk: 1.87.0 sat at 899 of
+  `MAX_BUILD_FILES` 900; the pure half is `ai/playToolCore.js`). TWO NEW FIRST-USE KINDS, `play` ("start and stop Play for
+  you") and `press` ("press game buttons for you"): each its own question, its own Settings > Privacy row with Revoke,
+  never in `show`'s combined question, never covered by an older "Allow everything" (`{app: kind[]}` bytes, the undo
+  rule). PLAY IS THIS TAB'S ONLY: `requestPlay({flat: true})` / `playHere({flat: true})` (a tool start is never VR / AR;
+  without a user gesture the pointer lock is refused and Play still runs, the person clicks to look); peers only hear the
+  ordinary `playmode` presence. Never start or steer Play on another peer. Refused: in a headset (`inVR` / headset UA),
+  while the person types or drags (`busyReason`), while recording / Film / a sequence plays; paced 6 / min (play) and 30 /
+  min (press). STOP PUTS THE VIEW BACK: the tool snapshots the editor camera + orbit target + selection at start and
+  restores them after `exitPlay` if anything moved (`viewBack: true`); stopping a hand-started Play is allowed under the
+  play grant. A PRESS IS A REAL PLAYER EVENT: it needs the tab in Play (the HUD is inert in the editor), and goes through
+  the game's own paths: `fireHudButton` / `fireObjectClick` (replicated triggers, so it counts for everyone) and
+  `setHudValue(id, v, {shared})` for a slider (clamped + snapped), toggle (flips, then pulses), dropdown (option text) and
+  tabs (index). Refused: a text field, a disabled element, an element not on the screen the player sees
+  (`activeHudKeys(cam)` + `visibleScreen`), an object name that is not unique. The answer carries `fired` (the nodes whose
+  trigger stamp moved within 300 ms: `flowTriggers` before vs after, `firedBetween`) and `game {before, after}`; grab /
+  walk is a later card (a test player that is not the person). Suites: vitest `play107b`; e2e `connector-play-107b` (two
+  tabs, drawing paused: THE PROOF ROWS — a tool press fires the same nodes as a hand press, and Stop leaves the editor
+  view exactly where it was).
 - **107b-int-1 (1.87.0) — THE WAVE'S UNION RULES.** (1) `tests/e2e/helpers.cjs` `launch()` appends
   `E2E_CHROMIUM_EXTRA_ARGS` (space-separated): a HOST's own Chromium switches, set in that machine's lane env (the Mac's
   `--disable-features=WebRtcHideLocalIpsWithMdns`: two headless pages there meet only over host candidates); never in app

@@ -75,6 +75,9 @@ export const ACTION_BRIEF = Object.freeze({
 	flow_debug: "The person's node Debugger, their tab and Play only: do status, break / unbreak nodes, clear, step, resume, pause, watch.",
 	select_hud: "The person's HUD Editor on a screen with elements selected (never in Play).",
 	edit_hud: 'Change a HUD (list it first): updates, remove, screens; duplicate (a panel brings its rows); arrange = align / distribute / equalize.',
+	// 107b-play: run {play, press}
+	play_mode: "Start / stop Play on the person's own screen, never VR / AR; Stop puts their view back.",
+	press_game: 'As a player in their Play: a HUD control (hud + value) or an object (click). Counts for everyone.',
 	terrain: 'Make a terrain (no uuid: size, position) or change one (uuid): shape by noise (height = the highest peak, detail, edges flat|island|bowl, seed), sculpt and paint with ops, colour with up to 4 layers.',
 	scatter: 'Scatter many instances over a terrain or mesh (a forest, rocks on a beach): asset = a primitive or a search_assets model id; density per m² or count; rules {slope, height} and avoid. source = up to 200 REAL copies of an object.',
 	water: 'Water: without uuid it makes a body (kind tank, pool, round, lake or ocean; position = its bottom centre); with uuid it changes one or makes an object water. The answer gives surface (world height).',

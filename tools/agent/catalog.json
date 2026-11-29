@@ -3,7 +3,7 @@
 	"format": 2,
 	"generator": {
 		"source": "tpAgent.tools() via core scripts/agent-tool-catalog.cjs, mapped by tools/agent/src/catalog.js",
-		"hostTools": 107,
+		"hostTools": 109,
 		"dropped": []
 	},
 	"instructions": "You are building in the person's own open theprototype.app tab: a live, shared 3D scene. Every change shows for everyone in the session and can be undone.\nThis may be a VOICE conversation: answer in one or two short spoken sentences and say what changed in plain words (\"Added three trees by the fire\"). Never read out uuids, lists of numbers or JSON.\nIf a tool says the tab is closed or not connected, tell the person to open theprototype.app and press Connect Claude, then wait; do not retry in a loop.\nCall status first: it says whether you may edit (a viewer can only look).\nWhen the person says \"undo that\" or \"take that back\", call undo_last; if it refuses, say who changed what.\nYou act as this person in their own tab: status \"you\" is them (their peer id, name and role); the other users are everyone else.\nCall list_scene before editing so you use real uuids; batch many objects into one call.\nFor \"in front of me\", call where_are_users and build at the spots it gives, facing the person (face_user: true). For \"here\" or \"this\", build at the person's latest ping: at: {ping: \"latest\"}; ask them to ping (Ctrl+Alt+click, or Ping in the menu) if they have none.\nMotion and interaction are flow nodes (create_flow_nodes); call describe_node_types before wiring edges.\nTake a screenshot after each change to check your work.\nWhen asked what you can do here, call what_can_you_do and say its \"say\" line.",
@@ -8032,6 +8032,89 @@
 			}
 		},
 		{
+			"name": "play_mode",
+			"title": "Start or stop Play on the person's screen",
+			"description": "Start or stop Play on the person's OWN screen, never anyone else's: do start (here: true = Play here, from where their editor view is), stop, status. Always on the screen, never VR or AR. Stop puts their editor view back where it was (viewBack). The first time the person is asked on their screen (Always / This time / No, per app): call again with the confirmId. Not in a headset, not while they type or drag, not during a recording. Start Play only when the person asks for it or to test with press_game.\nTake a screenshot after each change to check your work.",
+			"inputSchema": {
+				"type": "object",
+				"properties": {
+					"do": {
+						"type": "string",
+						"enum": [
+							"start",
+							"stop",
+							"status"
+						],
+						"description": "default status"
+					},
+					"here": {
+						"type": "boolean",
+						"description": "start: Play here (where their view is) instead of at the spawn"
+					},
+					"confirmId": {
+						"type": "string",
+						"description": "from a needsConfirm answer"
+					},
+					"wait": {
+						"type": "number",
+						"description": "with confirmId: seconds to wait (at most 60)"
+					}
+				}
+			},
+			"annotations": {
+				"title": "Start or stop Play on the person's screen",
+				"readOnlyHint": false,
+				"destructiveHint": false,
+				"openWorldHint": false
+			}
+		},
+		{
+			"name": "press_game",
+			"title": "Press a game button as a player",
+			"description": "Press as a player in the person's Play (their tab must be in Play: play_mode start): hud = a HUD element id (a button presses, a toggle flips or takes value true / false, a slider takes value a number, a dropdown or tabs takes value an option or its index) or click = an object uuid or exact name (fires its On Click nodes). The answer lists the nodes that fired, the game state before and after and the HUD. A press is a real game event for everyone in the session, as if the person pressed it. Only what the player sees can be pressed; never a text field. The first time the person is asked (Always / This time / No): call again with the confirmId.\nTake a screenshot after each change to check your work.",
+			"inputSchema": {
+				"type": "object",
+				"properties": {
+					"hud": {
+						"type": "string",
+						"description": "a HUD element id (hud list gives them)"
+					},
+					"value": {
+						"anyOf": [
+							{
+								"type": "boolean"
+							},
+							{
+								"type": "number"
+							},
+							{
+								"type": "string"
+							}
+						],
+						"description": "toggle: true / false; slider: a number; dropdown / tabs: an option or its index"
+					},
+					"click": {
+						"type": "string",
+						"description": "an object uuid or exact name"
+					},
+					"confirmId": {
+						"type": "string",
+						"description": "from a needsConfirm answer"
+					},
+					"wait": {
+						"type": "number",
+						"description": "with confirmId: seconds to wait (at most 60)"
+					}
+				}
+			},
+			"annotations": {
+				"title": "Press a game button as a player",
+				"readOnlyHint": false,
+				"destructiveHint": true,
+				"openWorldHint": false
+			}
+		},
+		{
 			"name": "generate_mesh",
 			"title": "Generate a 3D model",
 			"description": "Generate a NEW custom 3D mesh from a text description when no primitive fits (an organic prop, a detailed object, a character). SLOW (~1-3 min) and async — it returns immediately and the mesh appears in the scene when ready. Use sparingly; prefer primitives for simple/blocky shapes.\nTake a screenshot after each change to check your work.",
@@ -8362,7 +8445,9 @@
 				"photo": "take_photo",
 				"ui": "ui_state",
 				"stats": "scene_stats",
-				"debug": "flow_debug"
+				"debug": "flow_debug",
+				"play": "play_mode",
+				"press": "press_game"
 			},
 			"assets": {
 				"search": "search_assets",
@@ -11410,7 +11495,7 @@
 			{
 				"name": "run",
 				"title": "See and check what the game does",
-				"description": "What the game does when it runs (inspect, validate, logs), a path-traced photo of the person's view, and what the person's own screen shows: ui = their selection, panels, camera, device and Quality (read-only), stats = the Statistics and Profiler numbers, debug = their node Debugger (breakpoints, step, watches).\nCall it as {\"action\": \"inspect\", \"inspect\": {…its fields…}}. Fields are listed short; a rarer action lists only its field names and choices, so read it first: what_can_you_do {\"tool\": \"run\", \"action\": \"inspect\"} answers all of an action, with types, limits and examples.\nTake a screenshot after each change to check your work.",
+				"description": "What the game does when it runs (inspect, validate, logs), a path-traced photo of the person's view, and what the person's own screen shows: ui = their selection, panels, camera, device and Quality (read-only), stats = the Statistics and Profiler numbers, debug = their node Debugger (breakpoints, step, watches); play = start / stop Play on their screen, press = press a HUD control or click an object as a player, with the nodes that fired.\nCall it as {\"action\": \"inspect\", \"inspect\": {…its fields…}}. Fields are listed short; a rarer action lists only its field names and choices, so read it first: what_can_you_do {\"tool\": \"run\", \"action\": \"inspect\"} answers all of an action, with types, limits and examples.\nThe same in every action that has it: confirmId = from a needsConfirm answer; wait = with confirmId: seconds to wait (at most 60).\nTake a screenshot after each change to check your work.",
 				"inputSchema": {
 					"type": "object",
 					"properties": {
@@ -11423,7 +11508,9 @@
 								"photo",
 								"ui",
 								"stats",
-								"debug"
+								"debug",
+								"play",
+								"press"
 							],
 							"description": "What to do. Put its fields in the object named after the action."
 						},
@@ -11556,6 +11643,39 @@
 								}
 							},
 							"description": "The person's node Debugger, their tab and Play only: do status, break / unbreak nodes, clear, step, resume, pause, watch."
+						},
+						"play": {
+							"type": "object",
+							"properties": {
+								"do": {
+									"enum": [
+										"start",
+										"stop",
+										"status"
+									]
+								},
+								"here": {},
+								"confirmId": {},
+								"wait": {}
+							},
+							"description": "Start / stop Play on the person's own screen, never VR / AR; Stop puts their view back. The first time the person is asked on their screen (Always / This time / No, per app): call again with the confirmId."
+						},
+						"press": {
+							"type": "object",
+							"properties": {
+								"hud": {},
+								"value": {
+									"anyOf": [
+										{},
+										{},
+										{}
+									]
+								},
+								"click": {},
+								"confirmId": {},
+								"wait": {}
+							},
+							"description": "As a player in their Play: a HUD control (hud + value) or an object (click). Counts for everyone. The first time the person is asked (Always / This time / No): call again with the confirmId."
 						}
 					},
 					"required": [
@@ -11565,7 +11685,7 @@
 				"annotations": {
 					"title": "See and check what the game does",
 					"readOnlyHint": false,
-					"destructiveHint": false,
+					"destructiveHint": true,
 					"openWorldHint": false
 				}
 			},

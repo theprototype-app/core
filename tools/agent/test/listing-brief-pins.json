@@ -175,6 +175,14 @@
 		"description": "e6199ff58967",
 		"brief": "fc54bbe564d5"
 	},
+	"play_mode": {
+		"description": "7210cf42cae4",
+		"brief": "4fd6de9209be"
+	},
+	"press_game": {
+		"description": "cf21bf9e845b",
+		"brief": "e85a0f4a8a18"
+	},
 	"terrain": {
 		"description": "f69b1c79a7b4",
 		"brief": "f95582a555dc"

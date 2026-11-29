@@ -2991,6 +2991,37 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   playing its applied clip; a clip the transport names that is one of the root's clip refs now keeps the transport.
   Suites: vitest `poseCore`; e2e `connector-characters-108`
   (two tabs + OLD_APP_URL, drawing paused).
+- **108 clip-keys (108-clip-keys) — A CLIP FILE OPENS AS KEYS.** Owner 29 Nov: ".tpanim must be openable". NO NEW
+  MESSAGE, NO NEW HISTORY KIND. NODE CHANNELS (`nodeChannel.js`, a pure leaf): an authored track `@<node name>/<channel>`
+  on a model's ROOT poses the node of that name inside it — a rig's bone uuids are this peer's own parse (the `rig`
+  tool's rule), so per-bone keys would neither reach a peer nor survive a reload; the root's uuid does both. animationPreview
+  finds the node the way the mixer does (three's `PropertyBinding.findNode`, cached per root object), poses it in `poseAt`
+  (absolute, in its own frame: no R1 relative replay), remembers its base in `base.nodes` the first time and puts it back
+  in `restoreBase` (`rebaseIfMoved` carries `nodes` over), labels it "<node> Rotation X", and `clipToThreeClip` bakes
+  node channels onto `<node>.quaternion/.position/.scale` (`nodesOnly` skips the root's own channels): a GLB export
+  carries them too. An older peer keeps the track (any channel string survives normalizeClip) and poses nothing from it.
+  `normalizeClip` carries an optional `source {hash, name}` (the file the keys came from). EDIT AS KEYS
+  (`clipEdit.editClipAsKeys`, ClipToolsPanel `#clip-edit-keys`): the THREE clip the model's mixer PLAYS for that name
+  (`threeClipOf`: a clip file already retargeted / fitted / In place, an embedded or applied clip) -> `clipKeysCore.
+  clipToKeyTracks` (sampled on the track's keys + a 30 fps grid; Euler per node in its own order, CONTINUOUS across 2-pi
+  wraps and the gimbal by picking the nearer of the two equivalent triples; Ramer-Douglas-Peucker on the linear
+  segments the keys play, within 0.5 degrees / 1 mm per axis, position measured in WORLD units; a node that never
+  leaves rest writes nothing) -> ONE `editSet` (one `anim` entry, one `animdata`), the clip named after the file; the
+  imported clip stops, the keys play if it was playing. The window says how many keys came out (`#clip-keys-said`). A
+  clip that did not bind or binds only in part is refused with the reason and nothing written (`#clip-keys-why`); when
+  its bones map onto the humanoid set and the model is a mapped humanoid the line offers Retarget (a NEW humanoid copy
+  of the file, the ref swapped, one step). SAVE AS CLIP FILE (`saveKeysAsClip`, AnimationWindow `#keys-to-clip`): bake
+  -> `tpFromThreeClip` -> humanoid when the rig maps -> a NEW `<source> (edited).tpanim` beside the source (never over
+  it) + one `setClipRefs`. OPENING (`clipAssets.openClipOn`): the Explorer double-click with a selection, a drop on a
+  model, a drop on empty space with ONE model selected and the Preview window's Play on the selection / Edit as keys
+  all assign the clip, select the model and bring the Animation window forward with the clip chosen, its clip pane
+  SHOWN (`appStore.animationRevealClips`, a timestamp: the phone's Channels pane, or a touch window's arrow-handled
+  side pane, opened for this session without rewriting the person's own choice). A drop takes a rig under it, else a
+  model already playing clips, else the ONE selected model (empty space is usually the floor, which must not become a
+  parts model by accident), else what is under it. Nothing to apply to = `CLIP_NEEDS_TARGET` said (a double-click with
+  nothing selected still opens the Preview window, which says it). Tool: `animate_parts {action: "clip", object,
+  clip}` = a read (personToolReads): a clip's length and per node the keyed properties and key counts. Suites: vitest
+  `clipKeysCore`, `clipKeysPreview`; e2e `clip-keys-108` (two tabs; folded + unfolded phone pages).
 - **107b N1 (107b-nodes) — THE NODE EDITORS' HAND ACTIONS BY TOOL.** No new message, no new history kind: every write is
   what the editor's own commit* functions write (nodecreate / nodedelete / edgedelete / nodedata / nodemove + the matching
   `flownodes` entry; a shader graph through `setShaderGraphFor`; a HUD through hudDocs' write path in one gesture), and the

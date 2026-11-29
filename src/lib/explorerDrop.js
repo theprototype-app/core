@@ -367,7 +367,14 @@ async function placeExplorerPayload(payload, target) {
 		// 57 M12: no rig under the drop — the object itself takes it (its named nodes are its parts).
 		// 108 clip-keys: on EMPTY space it lands on the ONE selected model; either way it opens in the Animation
 		// window with that clip chosen (openClipOn finds the rig a node belongs to)
-		const hit = target.hit ?? target.object ?? soleSelection();
+		// A rig under the drop (or a model already playing clips) takes it; else the ONE selected model — "empty space"
+		// is usually the floor, which must not become a parts model by accident; else whatever is under the drop.
+		const { hasAnimatedImport, hasClipModel } = await import('./animatedImports');
+		const under = target.hit ?? target.object ?? null;
+		let rig = under;
+		while (rig && !hasAnimatedImport(rig.uuid)) rig = rig.parent;
+		const top = under ? topLevelObjectOf(under) : null;
+		const hit = rig ?? (top && hasClipModel(top.uuid) ? top : null) ?? soleSelection() ?? under;
 		const { openClipOn, CLIP_NEEDS_TARGET } = await import('./tpanim/clipAssets.js');
 		if (!hit || !(await openClipOn(hit.uuid, { hash: item.hash, name: item.name }, { play: !target.noPlay }))) showToast(CLIP_NEEDS_TARGET);
 	} else if (item.kind === 'image') {

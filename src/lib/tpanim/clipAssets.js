@@ -230,6 +230,7 @@ export async function openClipOn(uuid, item, opts = {}) {
 		import('../../stores/appStore')
 	]);
 	selectObject(target.uuid);
+	app.animationRevealClips.set(Date.now());
 	if (!focusWindow('animation') && get(app.animationClose)) togglePanel('animation');
 	return name;
 }

@@ -44,6 +44,9 @@ export const flowGraphClose = writable(true);
 export const flowCodeClose = writable(true);
 // Animation window (author + preview LOCAL transform movements) — Flow "+" menu.
 export const animationClose = writable(true);
+/** 108 clip-keys: a clip was just opened on a model (clipAssets.openClipOn) — the Animation window shows its clip pane
+ * (the clip tools, Edit as keys) at any width. A timestamp, so a window that mounts later reacts only to a fresh one. */
+export const animationRevealClips = writable(0);
 // UV editor (see and edit the selected mesh's texture coordinates) — Flow "+" menu.
 export const uvEditorClose = writable(true);
 export const shaderEditorClose = writable(true);

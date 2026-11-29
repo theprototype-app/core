@@ -28,7 +28,7 @@
 		bakeAnimations,
 		addMarker, updateMarker, removeMarker
 	} from '$lib/animationPreview';
-	import { showToast, openSceneSection } from '../../stores/appStore.js';
+	import { showToast, openSceneSection, animationRevealClips } from '../../stores/appStore.js';
 	import { showOnionSkin, setOnionSkin } from '$lib/onionSkin';
 	// the clips a model was IMPORTED with are a different system (replicated,
 	// posed from the synced clock) — the window used to ignore them entirely, so
@@ -1086,6 +1086,16 @@
 	// showhide-v8 (owner 2026-11-09): on a wider body the two side panes hide behind ARROW handles like every other
 	// tabbed window (per device; a phone-narrow body keeps its pane switch, the header model)
 	let listOpen = $state(readPanelOpen('animationListOpen', true));
+	// 108 clip-keys: a clip just opened on a model shows the clip pane (where Edit as keys is), on a phone too —
+	// this session only; the person's own open / closed choice is not rewritten
+	$effect(() => {
+		const at = $animationRevealClips;
+		if (!at || Date.now() - at > 5000) return;
+		untrack(() => {
+			listOpen = true;
+			phonePane = 'list';
+		});
+	});
 	let keyOpen = $state(readPanelOpen('animationKeyOpen', true));
 	// a coarse pointer (a finger) gets invisible hit areas around keys and easing handles: an
 	// 8px diamond is a mouse target. Rendered only for touch, so the desktop DOM is unchanged.

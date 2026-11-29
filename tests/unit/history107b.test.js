@@ -228,6 +228,32 @@ describe('undo_last: preview, history and the person\'s own Undo / Redo', () => 
 		expect((await undoLast({ press: 'undo' })).needsConfirm).toBe(true);
 	});
 
+	it('107b-int-1 ROW: an "Allow everything" Always saved on 1.86.0 does not cover pressing the Undo; it is asked once', async () => {
+		// the bytes v1.86.0 stores when the person answers Always to show's combined question (captured by running that
+		// release's own combinedKinds + setAlways, the question's apply body): an earlier grant names the kinds of its time
+		const { safeStorage } = await import('../../src/lib/safeStorage');
+		grants.sessionAnswers.clear();
+		safeStorage.setItem('show:grants', '{"Claude":["panel","camera","code"]}');
+		for (const k of ['panel', 'camera', 'code']) expect(grants.alwaysAllowed(k, 'Claude')).toBe(true);
+		expect(grants.alwaysAllowed('undo', 'Claude')).toBe(false);
+		const a = box('Crate');
+		move(a, 1);
+		move(a, 2);
+		const ask = await undoLast({ press: 'undo' });
+		expect(ask.needsConfirm).toBe(true);
+		expect(a.position.x).toBe(2);
+		expect(answerNewestAsk('Always')).toBe(true);
+		expect((await undoLast({ press: 'undo', confirmId: ask.confirmId })).undone.length).toBe(1);
+		// the new kind joins the old grant; nothing of 1.86's is lost, and Settings ▸ Privacy lists all four with Revoke
+		expect(JSON.parse(safeStorage.getItem('show:grants'))).toEqual({ Claude: ['panel', 'camera', 'code', 'undo'] });
+		expect(grants.showGrants().filter((g) => g.app === 'Claude' && g.answer === 'always').map((g) => g.kind).sort()).toEqual(['camera', 'code', 'panel', 'undo']);
+		// asked once: the next press runs
+		expect((await undoLast({ press: 'redo' })).needsConfirm).toBeUndefined();
+		grants.revokeGrant('undo', 'Claude');
+		expect(JSON.parse(safeStorage.getItem('show:grants'))).toEqual({ Claude: ['panel', 'camera', 'code'] });
+		safeStorage.removeItem('show:grants');
+	});
+
 	it('undo back to here: every step down to that id, in order', async () => {
 		grants.setAlways('undo', true, 'Claude');
 		const a = box('Crate');

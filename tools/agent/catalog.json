@@ -21,7 +21,7 @@
 		{
 			"name": "list_scene",
 			"title": "Read the scene",
-			"description": "List every object currently in the scene with its uuid, name, type, parent, transform, material, color and (for a primitive) its shape — geometry {type, sizes such as the thickness of a wall}. A body of water has water {preset, shallowColor, deepColor, level (how full 0-1), surface (world height of the still water), waves {height}} in place of color. Every mesh also has mesh {vertexCount, faceCount (triangles), bounds {local, world}} — each box [[minX, minY, minZ], [maxX, maxY, maxZ]], local in the mesh's own space (its vertices), world in the scene. The transform is the AUTHORED pose: an object an effect is moving also has animated: true, and live {position, rotation, scale, visible} when this frame differs; update_objects writes the authored pose, so never copy live back into it. Call this before editing so you use real uuids. On a big scene narrow it: brief (uuids + names only), name (a glob), type, near {position, radius} (near = WHICH OBJECTS are around a spot; the ground height, slope or water under a point is probe). A big flow graph shows its first page and says how to read the rest: pass {flow: \"scene\" | object uuid, page} to read one page of one graph.\nIf a tool says the tab is closed or not connected, tell the person to open theprototype.app and press Connect Claude, then wait; do not retry in a loop.\nCall list_scene before editing so you use real uuids; batch many objects into one call.",
+			"description": "List every object currently in the scene with its uuid, name, type, parent, transform, material, color and (for a primitive) its shape — geometry {type, sizes such as the thickness of a wall}. A body of water has water {preset, shallowColor, deepColor, level (how full 0-1), surface (world height of the still water), waves {height}} in place of color. Every mesh also has mesh {vertexCount, faceCount (triangles), bounds {local, world}} — each box [[minX, minY, minZ], [maxX, maxY, maxZ]], local in the mesh's own space (its vertices), world in the scene. The transform is the AUTHORED pose: an object an effect is moving also has animated: true, and live {position, rotation, scale, visible} when this frame differs; update_objects writes the authored pose, so never copy live back into it. Call this before editing so you use real uuids. On a big scene narrow it: brief (uuids + names only), name (a glob), type, near {position, radius} (near = WHICH OBJECTS are around a spot; the ground height, slope or water under a point is probe). A big flow graph shows its first page and says how to read the rest: pass {flow: \"scene\" | object uuid, page} to read one page of one graph. DESCRIBE one object: {describe: uuid} answers every field of its Inspector sections (object, light, physics, decal, tags, layer, script) by PATH, each with label, type, value, range and choices; paths narrows it ([\"light\", \"physics.lock\"]). Write any of them with update_objects set.\nIf a tool says the tab is closed or not connected, tell the person to open theprototype.app and press Connect Claude, then wait; do not retry in a loop.\nCall list_scene before editing so you use real uuids; batch many objects into one call.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -112,6 +112,17 @@
 					"cursor": {
 						"type": "string",
 						"description": "optional: the nextCursor of the previous page"
+					},
+					"describe": {
+						"type": "string",
+						"description": "one object (uuid or exact name): every Inspector field by path, with value, range and choices; nothing else is listed"
+					},
+					"paths": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						},
+						"description": "with describe: only these areas or paths, e.g. [\"light\", \"physics.lock\"]"
 					}
 				}
 			},
@@ -425,7 +436,7 @@
 		{
 			"name": "update_objects",
 			"title": "Change objects",
-			"description": "Modify existing objects by uuid: move/rotate/scale, recolor, change material, rename, show/hide, shadows (castShadow / receiveShadow), turn to face something (lookAt), or reparent. Batch many in one call. On an object an effect is moving, a transform sets its authored pose (the one list_scene reports) and the effect carries on from there.\nCall list_scene before editing so you use real uuids; batch many objects into one call.\nTake a screenshot after each change to check your work.",
+			"description": "Modify existing objects by uuid: move/rotate/scale, recolor, change material, rename, show/hide, shadows (castShadow / receiveShadow), turn to face something (lookAt), or reparent. Batch many in one call. On an object an effect is moving, a transform sets its authored pose (the one list_scene reports) and the effect carries on from there. Any Inspector field by PATH: set {\"light.angle\": 30, \"physics.lock.rx\": true, \"tags.add\": \"coin\"}; list_scene {describe: uuid} lists the paths.\nCall list_scene before editing so you use real uuids; batch many objects into one call.\nTake a screenshot after each change to check your work.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -610,6 +621,10 @@
 										"type": "string"
 									},
 									"description": "replace the object's tags (short words; [] clears). One flow then drives every object with a tag: an objectselector {pick: \"tag\", match: \"<tag>\"}"
+								},
+								"set": {
+									"type": "object",
+									"description": "fields by PATH, {\"light.angle\": 30, \"object.castShadow\": false}, as list_scene {describe: uuid} lists them (area.field; a nested {light: {angle: 30}} is the same). Numbers out of range are refused with the range, never clamped; each wrong path comes back in errors and the rest apply. The answer's set says what each path holds now. Areas: object (name, visible, castShadow, receiveShadow, renderOrder, frustumCulled, clickThrough), light (color, groundColor, intensity, distance, decay, angle in degrees, penumbra, width, height, castShadow, shadow.mapSize / bias / softness), physics (mode, mass, restitution, friction, collider, sensor, group, collidesWith, lock.rx|ry|rz|px|py|pz, ccd scene|on|off, gravityScale, linearDamping, angularDamping; null = the scene value), decal (image, width, height, depth, opacity, roughness, angle, tint), tags (the list; tags.add / tags.remove one word), layer (a name, null = none), script (<nodeId>.file: null unbinds a Script node from its Library file)"
 								},
 								"parentUuid": {
 									"type": "string",
@@ -7532,7 +7547,7 @@
 			{
 				"name": "list_scene",
 				"title": "Read the scene",
-				"description": "List the objects in the scene: uuid, name, type, parent, transform, material, colour, shape (geometry) and mesh size (vertices, triangles, bounds). The transform is the AUTHORED pose: an object an effect is moving also has animated: true and live; update_objects writes the authored pose, so never copy live back into it. On a big scene narrow it: brief (uuids + names only), name (a glob), type, near {position, radius}; {flow: \"scene\" | object uuid, page} reads one page of a big flow graph. All of it: what_can_you_do {\"tool\": \"list_scene\"}.\nIf a tool says the tab is closed or not connected, tell the person to open theprototype.app and press Connect Claude, then wait; do not retry in a loop.\nCall list_scene before editing so you use real uuids; batch many objects into one call.",
+				"description": "List the objects in the scene: uuid, name, type, parent, transform, material, colour, shape (geometry) and mesh size (vertices, triangles, bounds). The transform is the AUTHORED pose: an object an effect is moving also has animated: true and live; update_objects writes the authored pose, so never copy live back into it. On a big scene narrow it: brief (uuids + names only), name (a glob), type, near {position, radius}; {flow: \"scene\" | object uuid, page} reads one page of a big flow graph. {describe: uuid} = every Inspector field of that object by path (value, range, choices); paths narrows it; update_objects set writes them. All of it: what_can_you_do {\"tool\": \"list_scene\"}.\nIf a tool says the tab is closed or not connected, tell the person to open theprototype.app and press Connect Claude, then wait; do not retry in a loop.\nCall list_scene before editing so you use real uuids; batch many objects into one call.",
 				"inputSchema": {
 					"type": "object",
 					"properties": {
@@ -7623,6 +7638,17 @@
 						"cursor": {
 							"type": "string",
 							"description": "optional: the nextCursor of the previous page"
+						},
+						"describe": {
+							"type": "string",
+							"description": "one object (uuid or exact name): every Inspector field by path, with value, range and choices…"
+						},
+						"paths": {
+							"type": "array",
+							"items": {
+								"type": "string"
+							},
+							"description": "with describe: only these areas or paths, e.g. [\"light\", \"physics.lock\"]"
 						}
 					}
 				},
@@ -7936,7 +7962,7 @@
 			{
 				"name": "update_objects",
 				"title": "Change objects",
-				"description": "Modify existing objects by uuid: move/rotate/scale, recolor, change material, rename, show/hide, shadows (castShadow / receiveShadow), turn to face something (lookAt), or reparent. Batch many in one call. On an object an effect is moving, a transform sets its authored pose (the one list_scene reports) and the effect carries on from there. All of it: what_can_you_do {\"tool\": \"update_objects\"}.\nCall list_scene before editing so you use real uuids; batch many objects into one call.\nTake a screenshot after each change to check your work.",
+				"description": "Modify existing objects by uuid: move/rotate/scale, recolor, change material, rename, show/hide, shadows (castShadow / receiveShadow), turn to face something (lookAt), or reparent. Batch many in one call. On an object an effect is moving, a transform sets its authored pose (the one list_scene reports) and the effect carries on from there. Any Inspector field by PATH: set {\"light.angle\": 30, \"physics.lock.rx\": true, \"tags.add\": \"coin\"}; list_scene {describe: uuid} lists the paths. All of it: what_can_you_do {\"tool\": \"update_objects\"}.\nCall list_scene before editing so you use real uuids; batch many objects into one call.\nTake a screenshot after each change to check your work.",
 				"inputSchema": {
 					"type": "object",
 					"properties": {
@@ -8121,6 +8147,10 @@
 											"type": "string"
 										},
 										"description": "replace the object's tags (short words; [] clears). …"
+									},
+									"set": {
+										"type": "object",
+										"description": "fields by PATH, {\"light.angle\": 30, \"object.castShadow\"…"
 									},
 									"parentUuid": {
 										"type": "string",

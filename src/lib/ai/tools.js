@@ -755,6 +755,13 @@ function normalizePrimitive(raw) {
  * @param {any} spec @returns {Promise<any>}
  */
 async function updateOne(spec) {
+	// 107b-props (I1): the reserved targets of the path grammar take `set` only
+	if (spec?.uuid === 'scene' || (typeof spec?.uuid === 'string' && spec.uuid.startsWith('joint:'))) {
+		const other = Object.keys(spec).filter((k) => k !== 'uuid' && k !== 'set');
+		if (spec.set === undefined) return { uuid: spec.uuid, error: spec.uuid + ' takes set: {"<path>": value} (list_scene {describe: "' + spec.uuid + '"} lists its paths)' };
+		const row = await (await import('./propPaths/index.js')).setReservedTarget(spec.uuid, spec.set);
+		return other.length ? { ...row, ok: false, errors: [...(row.errors ?? []), other.join(', ') + ': ' + spec.uuid + ' takes set only'] } : row;
+	}
 	const unitsOf = withBodyUnits(spec); // 85b S6
 	spec = unitsOf.spec;
 	const uuid = spec.uuid;
@@ -840,6 +847,14 @@ async function updateOne(spec) {
 		if (Array.isArray(spec.tags) && spec.tags.every((/** @type {any} */ t) => typeof t === 'string')) setObjectTags(uuid, spec.tags);
 		else errors.push('tags: takes a list of words like ["coin", "pickup"]');
 	}
+	// 107b-props (I1): set by path, through each Inspector area's own setter; the answer says what it holds now
+	/** @type {Record<string, any> | null} */
+	let setNow = null;
+	if (spec.set !== undefined) {
+		const res = await (await import('./propPaths/index.js')).applyObjectSet(object, spec.set);
+		setNow = res.set;
+		errors.push(...res.errors);
+	}
 	// mcp-shapes: after the move, so a new position is where it looks from
 	if (spec.lookAt !== undefined) {
 		const why = lookAtTarget(object, spec.lookAt, spec.front);
@@ -853,7 +868,7 @@ async function updateOne(spec) {
 		applyAiTransform(object, was);
 		return { uuid, ok: false, errors: [...errors, clash + ' (it was put back)'] };
 	}
-	const extra = { ...(place.placed ? { placed: place.placed } : {}), ...(unitsOf.units ? { units: unitsOf.units } : {}), ...(made ? { made } : {}) };
+	const extra = { ...(place.placed ? { placed: place.placed } : {}), ...(unitsOf.units ? { units: unitsOf.units } : {}), ...(made ? { made } : {}), ...(setNow && Object.keys(setNow).length ? { set: setNow } : {}) };
 	return errors.length ? { uuid, ok: false, errors, ...extra } : { uuid, ok: true, ...extra };
 }
 
@@ -1184,6 +1199,8 @@ async function runAiTool(rawName, rawArgs, opts) {
 			case 'list_scene':
 				// 55: `{flow, page}` reads one page of a big graph's summary
 				if (args && typeof args.flow === 'string' && args.flow) return await graphPage(args.flow === 'scene' ? SCENE_GRAPH : args.flow, args.page ?? 1);
+				// 107b-props (I1): one object's (or "scene" / "joint:<id>") every field by path, with value, range and choices
+				if (args && args.describe !== undefined) return (await import('./propPaths/index.js')).describeTarget(args.describe, { paths: args.paths });
 				// 55 (1.48.1): narrowed reads
 				// mcp-diorama2 (28): near / bounds test origins, or world mesh bounds (by)
 				for (const k of /** @type {const} */ (['near', 'bounds']))
@@ -1501,7 +1518,7 @@ export const AI_TOOLS = [
 		function: {
 			name: 'list_scene',
 			description:
-				'List every object currently in the scene with its uuid, name, type, parent, transform, material, color and (for a primitive) its shape — geometry {type, sizes such as the thickness of a wall}. A body of water has water {preset, shallowColor, deepColor, level (how full 0-1), surface (world height of the still water), waves {height}} in place of color. Every mesh also has mesh {vertexCount, faceCount (triangles), bounds {local, world}} — each box [[minX, minY, minZ], [maxX, maxY, maxZ]], local in the mesh\'s own space (its vertices), world in the scene. The transform is the AUTHORED pose: an object an effect is moving also has animated: true, and live {position, rotation, scale, visible} when this frame differs; update_objects writes the authored pose, so never copy live back into it. Call this before editing so you use real uuids. On a big scene narrow it: brief (uuids + names only), name (a glob), type, near {position, radius} (near = WHICH OBJECTS are around a spot; the ground height, slope or water under a point is probe). A big flow graph shows its first page and says how to read the rest: pass {flow: "scene" | object uuid, page} to read one page of one graph.',
+				'List every object currently in the scene with its uuid, name, type, parent, transform, material, color and (for a primitive) its shape — geometry {type, sizes such as the thickness of a wall}. A body of water has water {preset, shallowColor, deepColor, level (how full 0-1), surface (world height of the still water), waves {height}} in place of color. Every mesh also has mesh {vertexCount, faceCount (triangles), bounds {local, world}} — each box [[minX, minY, minZ], [maxX, maxY, maxZ]], local in the mesh\'s own space (its vertices), world in the scene. The transform is the AUTHORED pose: an object an effect is moving also has animated: true, and live {position, rotation, scale, visible} when this frame differs; update_objects writes the authored pose, so never copy live back into it. Call this before editing so you use real uuids. On a big scene narrow it: brief (uuids + names only), name (a glob), type, near {position, radius} (near = WHICH OBJECTS are around a spot; the ground height, slope or water under a point is probe). A big flow graph shows its first page and says how to read the rest: pass {flow: "scene" | object uuid, page} to read one page of one graph. DESCRIBE one object: {describe: uuid} answers every field of its Inspector sections (object, light, physics, decal, tags, layer, script) by PATH, each with label, type, value, range and choices; paths narrows it (["light", "physics.lock"]). Write any of them with update_objects set.',
 			parameters: {
 				type: 'object',
 				properties: {
@@ -1523,7 +1540,10 @@ export const AI_TOOLS = [
 						required: ['min', 'max']
 					},
 					limit: { type: 'number', description: 'optional: objects per page (1-500); the reply has nextCursor when more match' },
-					cursor: { type: 'string', description: 'optional: the nextCursor of the previous page' }
+					cursor: { type: 'string', description: 'optional: the nextCursor of the previous page' },
+					// 107b-props (I1)
+					describe: { type: 'string', description: 'one object (uuid or exact name): every Inspector field by path, with value, range and choices; nothing else is listed' },
+					paths: { type: 'array', items: { type: 'string' }, description: 'with describe: only these areas or paths, e.g. ["light", "physics.lock"]' }
 				}
 			}
 		}
@@ -1622,7 +1642,7 @@ export const AI_TOOLS = [
 		function: {
 			name: 'update_objects',
 			description:
-				'Modify existing objects by uuid: move/rotate/scale, recolor, change material, rename, show/hide, shadows (castShadow / receiveShadow), turn to face something (lookAt), or reparent. Batch many in one call. On an object an effect is moving, a transform sets its authored pose (the one list_scene reports) and the effect carries on from there.',
+				'Modify existing objects by uuid: move/rotate/scale, recolor, change material, rename, show/hide, shadows (castShadow / receiveShadow), turn to face something (lookAt), or reparent. Batch many in one call. On an object an effect is moving, a transform sets its authored pose (the one list_scene reports) and the effect carries on from there. Any Inspector field by PATH: set {"light.angle": 30, "physics.lock.rx": true, "tags.add": "coin"}; list_scene {describe: uuid} lists the paths.',
 			parameters: {
 				type: 'object',
 				properties: {
@@ -1676,6 +1696,12 @@ export const AI_TOOLS = [
 									type: 'array',
 									items: { type: 'string' },
 									description: 'replace the object\'s tags (short words; [] clears). One flow then drives every object with a tag: an objectselector {pick: "tag", match: "<tag>"}'
+								},
+								// 107b-props (I1): the path grammar (src/lib/ai/propPaths/core.js)
+								set: {
+									type: 'object',
+									description:
+										'fields by PATH, {"light.angle": 30, "object.castShadow": false}, as list_scene {describe: uuid} lists them (area.field; a nested {light: {angle: 30}} is the same). Numbers out of range are refused with the range, never clamped; each wrong path comes back in errors and the rest apply. The answer\'s set says what each path holds now. Areas: object (name, visible, castShadow, receiveShadow, renderOrder, frustumCulled, clickThrough), light (color, groundColor, intensity, distance, decay, angle in degrees, penumbra, width, height, castShadow, shadow.mapSize / bias / softness), physics (mode, mass, restitution, friction, collider, sensor, group, collidesWith, lock.rx|ry|rz|px|py|pz, ccd scene|on|off, gravityScale, linearDamping, angularDamping; null = the scene value), decal (image, width, height, depth, opacity, roughness, angle, tint), tags (the list; tags.add / tags.remove one word), layer (a name, null = none), script (<nodeId>.file: null unbinds a Script node from its Library file)'
 								},
 								parentUuid: {
 									type: 'string',

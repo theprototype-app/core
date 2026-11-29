@@ -316,7 +316,8 @@ h.run(async () => {
 	await nap(500);
 	const moved = await boxOf(c1);
 	const ringMoved = (await items(page)).find((it) => it.i === 0);
-	h.check(!!ringMoved && Math.abs(ringMoved.x - moved.x) < 30 && Math.abs(ringMoved.y - moved.y) < 30, `the ring follows ${c1} when its panel moves (${short({ ringMoved, moved })})`);
+	const why = async (id) => page.evaluate((a) => { const [id, sel] = a; const R = window.__tp.test.v1.uiStateTool.controlResolver; const el = document.querySelector(sel); const r = el?.getBoundingClientRect(); const hit = r ? document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) : null; return { check: R.check(id), same: R.element(id) === el, hit: hit ? hit.tagName + '#' + hit.id + '.' + String(hit.className).slice(0, 40) : null, dbg: window.__tp.test.v1.showTool.guideMarksDebug() }; }, [id, elOf(id)]);
+	h.check(!!ringMoved && Math.abs(ringMoved.x - moved.x) < 30 && Math.abs(ringMoved.y - moved.y) < 30, `the ring follows ${c1} when its panel moves (${short({ ringMoved, moved, why: ringMoved ? null : await why(c1) })})`);
 	await page.setViewportSize(vp0);
 	await nap(300);
 	// a question card: the interface marks hide too
@@ -329,7 +330,7 @@ h.run(async () => {
 	await page.evaluate((sel) => (document.querySelector(sel).style.display = 'none'), elOf(c2));
 	await nap(400);
 	const one = await items(page);
-	h.check(one.length === 1 && one[0].i === 0, `${c2} gone: its mark is gone, the other stays (${short(one)})`);
+	h.check(one.length === 1 && one[0].i === 0, `${c2} gone: its mark is gone, the other stays (${short({ one, why: one.length ? null : await why(c1) })})`);
 	await page.evaluate((sel) => (document.querySelector(sel).style.display = 'none'), elOf(c1));
 	await h.eventually(() => page.evaluate(() => !!document.querySelector('#guide-marks-chip')), (v) => v === false, 'both controls gone: the set and the chip go', 3000);
 	h.check((await dbg(page)).cleared.gone >= 1, 'cleared as "gone"');
@@ -442,11 +443,13 @@ h.run(async () => {
 			const b = document.querySelector('#guide-marks-clear');
 			if (!b) return null;
 			const r = b.getBoundingClientRect();
-			const pts = [[0.5, 0.5], [0.2, 0.5], [0.8, 0.5]].map(([fx, fy]) => document.elementFromPoint(r.left + r.width * fx, r.top + r.height * fy)?.closest('#guide-marks-clear') === b);
+			const at = [[0.5, 0.5], [0.2, 0.5], [0.8, 0.5]].map(([fx, fy]) => document.elementFromPoint(r.left + r.width * fx, r.top + r.height * fy));
+			const pts = at.map((e) => e?.closest('#guide-marks-clear') === b);
+			const over = at.filter((e, i) => !pts[i]).map((e) => (e ? e.tagName + '#' + e.id + '.' + String(e.className).slice(0, 40) + ' "' + (e.textContent || '').slice(0, 30) + '"' : null));
 			const chip = document.querySelector('#guide-marks-chip').getBoundingClientRect();
 			const toast = [...document.querySelectorAll('.tp-toast, [class*=toast]')].filter((e) => /Lowered/.test(e.textContent || '')).pop()?.getBoundingClientRect();
 			const overlap = !!toast && !(chip.right <= toast.left || chip.left >= toast.right || chip.bottom <= toast.top || chip.top >= toast.bottom);
-			return { pts, inView: r.top >= 0 && r.bottom <= innerHeight && r.left >= 0 && r.right <= innerWidth, h: Math.round(r.height), w: Math.round(r.width), overlap, chip: [Math.round(chip.left), Math.round(chip.top), Math.round(chip.width), Math.round(chip.height)], toast: toast ? [Math.round(toast.left), Math.round(toast.top), Math.round(toast.width), Math.round(toast.height)] : null };
+			return { pts, over, toasts: [...document.querySelectorAll('.tp-toast')].map((t) => (t.textContent || '').slice(0, 40)), inView: r.top >= 0 && r.bottom <= innerHeight && r.left >= 0 && r.right <= innerWidth, h: Math.round(r.height), w: Math.round(r.width), overlap, chip: [Math.round(chip.left), Math.round(chip.top), Math.round(chip.width), Math.round(chip.height)], toast: toast ? [Math.round(toast.left), Math.round(toast.top), Math.round(toast.width), Math.round(toast.height)] : null };
 		});
 		h.check(!!reach && reach.inView && reach.pts.every(Boolean) && !reach.overlap, `[${vp.name}] the chip and Clear are on screen, uncovered, apart from the forced toast (${short(reach)})`);
 		const box = await pg.locator('#guide-marks-clear').boundingBox();

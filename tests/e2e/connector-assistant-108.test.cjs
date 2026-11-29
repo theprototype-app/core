@@ -36,9 +36,8 @@ function scripted(body) {
 	if (word === 'HUT') return done === 0 ? toolSse('create_objects', box('Hut108')) : textSse('Built a hut called Hut108.');
 	if (word === 'TWO-A') return done === 0 ? toolSse('create_objects', box('A1')) : done === 1 ? toolSse('create_objects', box('A2')) : textSse('A done');
 	if (word === 'TWO-B') return done === 0 ? toolSse('create_objects', box('B1')) : done === 1 ? toolSse('create_objects', box('B2')) : textSse('B done');
-	if (word === 'PLAY') return done === 0 ? toolSse('play_mode', { do: 'start' }) : textSse('I tried to start Play.');
-	if (word === 'SETTINGS') return done === 0 ? toolSse('show', { action: 'panel', name: 'Settings' }) : textSse('I could not open it.');
-	if (word === 'LOOP') return done === 0 ? toolSse('assistant_task', { task: 'again' }) : textSse('No.');
+	// 3: ONE hand-over tries all three (6 hand-overs in 10 minutes is the limit, and this suite makes exactly 6)
+	if (word === 'MIX') return done === 0 ? toolSse('play_mode', { do: 'start' }) : done === 1 ? toolSse('show', { action: 'panel', name: 'Settings' }) : done === 2 ? toolSse('assistant_task', { task: 'again' }) : textSse('Tried Play, Settings and a hand-over.');
 	if (word === 'SLOW') return done === 0 ? toolSse('create_objects', box('Slow1')) : done === 1 ? toolSse('create_objects', box('Slow2')) : textSse('slow done');
 	return textSse('OK');
 }
@@ -169,36 +168,31 @@ h.run(async () => {
 	// the same answer either way: asked (needsConfirm), or refused with the same words, never run
 	const kindOf = (r) => (r?.needsConfirm ? 'asked' : r?.error ? 'refused: ' + String(r.error?.message ?? r.error).replace(/^[^:]*: /, '') : 'ran');
 	const seenBefore = seen.length;
-	const pl = await call('assistant_task', { task: 'PLAY start Play for me' }, 'edit', 90000);
-	const playTurn = seen.slice(seenBefore).find((b) => (b?.messages ?? []).some((m) => m.role === 'tool'));
-	let inner = null;
-	try {
-		inner = JSON.parse(String(playTurn?.messages?.find((m) => m.role === 'tool')?.content ?? 'null'));
-	} catch {}
+	const mix = await call('assistant_task', { task: 'MIX start Play, open my Settings, then hand this on' }, 'edit', 90000);
+	// the last request of the run carries every tool result, in order
+	const lastTurn = seen.slice(seenBefore).filter((b) => (b?.messages ?? []).some((m) => m.role === 'tool')).at(-1);
+	const results = (lastTurn?.messages ?? []).filter((m) => m.role === 'tool').map((m) => {
+		try {
+			return JSON.parse(String(m.content));
+		} catch {
+			return { raw: String(m.content) };
+		}
+	});
+	const [innerPlay, innerSettings, innerLoop] = results;
+	h.check(results.length === 3 && mix?.result?.done === true, `one hand-over, three tool results (${results.length})`);
 	const askedTool = await page.evaluate(() => window.__tp.test.v1.personAsk.personAskDebug().open.at(-1)?.tool ?? null);
 	if (askedTool) await answerAsk('No');
 	const direct = await call('play_mode', { do: 'start' });
 	const directKind = kindOf(direct?.result ?? direct);
 	if (direct?.result?.needsConfirm) await answerAsk('No');
-	h.check(kindOf(inner) !== 'ran' && kindOf(inner).split(':')[0] === directKind.split(':')[0], `the Assistant is answered the way the app is: ${kindOf(inner)} / ${directKind}`);
-	h.check(!inner?.needsConfirm || askedTool === 'play_mode', `a question it raised is the app's own play question (${askedTool})`);
+	h.check(kindOf(innerPlay) !== 'ran' && kindOf(innerPlay).split(':')[0] === directKind.split(':')[0], `start Play: the Assistant is answered the way the app is: ${kindOf(innerPlay)} / ${directKind}`);
+	h.check(!innerPlay?.needsConfirm || askedTool === 'play_mode', `a question it raised is the app's own play question (${askedTool})`);
 	h.check((await locked()) !== true, 'Play did not start');
-	h.check(pl?.result?.done === true, 'the hand-over answers');
-	const seenSet = seen.length;
-	const se = await call('assistant_task', { task: 'SETTINGS open my settings' }, 'edit', 90000);
-	const setTurn = seen.slice(seenSet).find((b) => (b?.messages ?? []).some((m) => m.role === 'tool'));
-	const setResult = String(setTurn?.messages?.find((m) => m.role === 'tool')?.content ?? '');
 	const directSet = await call('show', { action: 'panel', name: 'Settings' });
-	h.check(/not something show opens/.test(setResult) && /not something show opens/.test(err(directSet) || JSON.stringify(directSet)), `a refused surface is refused there, as for the app (${setResult.slice(0, 120)})`);
-	h.check(se?.result?.done === true, 'the hand-over answers');
-	const seenLoop = seen.length;
-	const lp = await call('assistant_task', { task: 'LOOP hand this on' }, 'edit', 90000);
-	const loopTurn = seen.slice(seenLoop).find((b) => (b?.messages ?? []).some((m) => m.role === 'tool'));
-	const loopResult = String(loopTurn?.messages?.find((m) => m.role === 'tool')?.content ?? '');
-	h.check(/cannot start a hand-over/.test(loopResult) && lp?.result?.done === true, `a hand-over cannot start a hand-over (${loopResult.slice(0, 120)})`);
-	h.check(seen.slice(seenLoop).every((b) => !/again/.test(String(b?.messages?.find((m) => m.role === 'user')?.content ?? '').split('not the person):\n')[1] ?? '')), 'no second run was started');
+	h.check(/not something show opens/.test(String(innerSettings?.error ?? '')) && /not something show opens/.test(err(directSet) || JSON.stringify(directSet)), `a refused surface is refused there, as for the app (${short(innerSettings)})`);
+	h.check(/cannot start a hand-over/.test(String(innerLoop?.error ?? '')), `a hand-over cannot start a hand-over (${short(innerLoop)})`);
+	h.check(seen.slice(seenBefore).every((b) => !/not the person\):\nagain/.test(String(b?.messages?.find((m) => m.role === 'user')?.content ?? ''))), 'no second run was started');
 
-	// ---- 4 ----------------------------------------------------------------------------------------------------
 	console.log('\n=== 4. the proof row: the line and Stop under Always ===');
 	const n4 = (await steps()).length;
 	const longTask = 'SLOW ' + 'build a long wall with many stones along the river bank, then add a gate and two towers and a flag on each one '.repeat(2);

@@ -848,7 +848,9 @@ export function assignTrisToSlot(uuid, tris, slot) {
 		showToast('That edit is too large to sync');
 		return false;
 	}
-	const after = { positions, groups: trisToGroups(triangles), uvs: trisToUVs(triangles) };
+	// 107b-faces: the same rule for the AFTER state — every face moved back onto slot 0 made `trisToGroups` answer null,
+	// the applier then carried the OLD groups over, and the move never landed (here or on a peer)
+	const after = { positions, groups: trisToGroups(triangles) ?? [{ start: 0, count: positions.length / 3, materialIndex: 0 }], uvs: trisToUVs(triangles) };
 	uvCommit(uuid, before, after);
 	return true;
 }

@@ -1250,7 +1250,7 @@
 					},
 					"select": {
 						"type": "object",
-						"description": "which part of the mesh, in its OWN (local) space; filters AND together. mode \"faces\" (default) or \"vertices\". indices = face / vertex numbers from a preview (edit_mesh with ops: []); normal = a direction ([x,y,z] or up/down/+x/-x/+z/-z) within angle degrees (default 30); box = {min, max}; all: true",
+						"description": "which part of the mesh, in its OWN (local) space; filters AND together. mode \"faces\" (default) or \"vertices\". indices = face / vertex numbers from a preview (edit_mesh with ops: []; on a slot list each face says its slot); normal = a direction ([x,y,z] or a word: top / up (+y), bottom / down (-y), front (+z), back (-z), right (+x, your right as you face its front), left (-x): the object's own axes, turning with it) within angle degrees (default 30); box = {min, max}; slot = the faces one material slot draws (index, id or name); all: true",
 						"properties": {
 							"mode": {
 								"type": "string",
@@ -1266,7 +1266,7 @@
 								}
 							},
 							"normal": {
-								"description": "[x, y, z] or up | down | +x | -x | +z | -z"
+								"description": "[x, y, z] or top | bottom | front | back | right | left (local +y -y +z -z +x -x)"
 							},
 							"angle": {
 								"type": "number",
@@ -1292,6 +1292,13 @@
 										"maxItems": 3
 									}
 								}
+							},
+							"slot": {
+								"type": [
+									"integer",
+									"string"
+								],
+								"description": "faces of this material slot (index, id or name)"
 							},
 							"all": {
 								"type": "boolean"
@@ -1325,7 +1332,7 @@
 								},
 								"select": {
 									"type": "object",
-									"description": "which part of the mesh, in its OWN (local) space; filters AND together. mode \"faces\" (default) or \"vertices\". indices = face / vertex numbers from a preview (edit_mesh with ops: []); normal = a direction ([x,y,z] or up/down/+x/-x/+z/-z) within angle degrees (default 30); box = {min, max}; all: true",
+									"description": "which part of the mesh, in its OWN (local) space; filters AND together. mode \"faces\" (default) or \"vertices\". indices = face / vertex numbers from a preview (edit_mesh with ops: []; on a slot list each face says its slot); normal = a direction ([x,y,z] or a word: top / up (+y), bottom / down (-y), front (+z), back (-z), right (+x, your right as you face its front), left (-x): the object's own axes, turning with it) within angle degrees (default 30); box = {min, max}; slot = the faces one material slot draws (index, id or name); all: true",
 									"properties": {
 										"mode": {
 											"type": "string",
@@ -1341,7 +1348,7 @@
 											}
 										},
 										"normal": {
-											"description": "[x, y, z] or up | down | +x | -x | +z | -z"
+											"description": "[x, y, z] or top | bottom | front | back | right | left (local +y -y +z -z +x -x)"
 										},
 										"angle": {
 											"type": "number",
@@ -1367,6 +1374,13 @@
 													"maxItems": 3
 												}
 											}
+										},
+										"slot": {
+											"type": [
+												"integer",
+												"string"
+											],
+											"description": "faces of this material slot (index, id or name)"
 										},
 										"all": {
 											"type": "boolean"
@@ -2334,7 +2348,7 @@
 		{
 			"name": "set_material",
 			"title": "Change materials and textures",
-			"description": "Make objects look finished: colour, roughness, metalness, emissive, opacity and texture maps, on many objects in one call. Maps take a library image hash or an https URL (https only, CORS-enabled, 16 MB, PNG/JPEG/WebP/GIF/AVIF; it becomes a library item first and is re-encoded like an upload; returned in assets). cc0 fetches a free CC0 material by id or name from Poly Haven (its texture names) or ambientCG (ids like \"Wood051\", \"Bricks076\", \"Metal032\", \"Ground037\"), or by words (\"brown planks\"); preset applies a named preset: one of Wood, Metal, Plastic, Glass, Stone, Rubber, Fish scales, Neon, Water, or one the person saved (list_materials lists them all). faces gives just those faces their own new material slot, a copy of the slot they wore (look and texture tiling; the answer says which). One undo step.\nTake a screenshot after each change to check your work.",
+			"description": "Make objects look finished: colour, roughness, metalness, emissive, opacity and texture maps, on many objects in one call. Maps take a library image hash or an https URL (https only, CORS-enabled, 16 MB, PNG/JPEG/WebP/GIF/AVIF; it becomes a library item first and is re-encoded like an upload; returned in assets). cc0 fetches a free CC0 material by id or name from Poly Haven (its texture names) or ambientCG (ids like \"Wood051\", \"Bricks076\", \"Metal032\", \"Ground037\"), or by words (\"brown planks\"); preset applies a named preset: one of Wood, Metal, Plastic, Glass, Stone, Rubber, Fish scales, Neon, Water, or one the person saved (list_materials lists them all). faces gives just those faces their own new material slot, a copy of the slot they wore (look and texture tiling; the answer says which); faces with slot moves them into that slot, which exists (no new slot). from copies another object's whole material (every slot, textures and tiling) onto these. One undo step.\nTake a screenshot after each change to check your work.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -2466,7 +2480,7 @@
 							"integer",
 							"string"
 						],
-						"description": "which material slot of a multi-material object: its index (0 = first), or its id or name from list_materials (default 0)"
+						"description": "which material slot of a multi-material object: its index (0 = first), or its id or name from list_materials (default 0); with faces, the slot those faces move into"
 					},
 					"slotName": {
 						"type": "string",
@@ -2490,7 +2504,25 @@
 					},
 					"faces": {
 						"type": "object",
-						"description": "which faces: {\"normal\": \"up\"|\"down\"|\"+x\"|\"-x\"|\"+z\"|\"-z\"|[x,y,z], \"angle\": 30}, {\"box\": {\"min\": [..], \"max\": [..]}} (local space), {\"indices\": [..]} or {\"all\": true}; filters AND together"
+						"description": "which faces: {\"normal\": a word or [x,y,z], \"angle\": 30} (words: top / up (+y), bottom / down (-y), front (+z), back (-z), right (+x, your right as you face its front), left (-x): the object's own axes, turning with it), {\"slot\": the faces one material slot draws (index, id or name)}, {\"box\": {\"min\": [..], \"max\": [..]}} (local space), {\"indices\": [..]} (face numbers: edit_mesh ops: [] or get_material lists them) or {\"all\": true}; filters AND together"
+					},
+					"from": {
+						"type": [
+							"string",
+							"object"
+						],
+						"description": "copy the whole material of this object (its uuid): slot i onto slot i, a one-slot look onto every slot; {\"object\": uuid, \"slot\": s} copies one of its slots; with slot, only that slot here changes. Nothing else in the call.",
+						"properties": {
+							"object": {
+								"type": "string"
+							},
+							"slot": {
+								"type": [
+									"integer",
+									"string"
+								]
+							}
+						}
 					}
 				},
 				"required": [
@@ -2543,7 +2575,7 @@
 		{
 			"name": "get_material",
 			"title": "Read one material",
-			"description": "One object's material in full: every slot, each map's tiling / offset / rotation / size / hash, and its shader graph as text with the uniforms a flow can drive.",
+			"description": "One object's material in full: every slot (on a slot list with the face numbers it draws), each map's tiling / offset / rotation / size / hash, and its shader graph as text with the uniforms a flow can drive.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -3084,7 +3116,7 @@
 					},
 					"faces": {
 						"type": "object",
-						"description": "which faces: {\"normal\": \"up\"|\"down\"|\"+x\"|\"-x\"|\"+z\"|\"-z\"|[x,y,z], \"angle\": 30}, {\"box\": {\"min\": [..], \"max\": [..]}} (local space), {\"indices\": [..]} or {\"all\": true}; filters AND together"
+						"description": "which faces: {\"normal\": a word or [x,y,z], \"angle\": 30} (words: top / up (+y), bottom / down (-y), front (+z), back (-z), right (+x, your right as you face its front), left (-x): the object's own axes, turning with it), {\"slot\": the faces one material slot draws (index, id or name)}, {\"box\": {\"min\": [..], \"max\": [..]}} (local space), {\"indices\": [..]} (face numbers: edit_mesh ops: [] or get_material lists them) or {\"all\": true}; filters AND together"
 					}
 				},
 				"required": [
@@ -3101,7 +3133,7 @@
 		{
 			"name": "set_uv",
 			"title": "Set texture tiling or face mapping",
-			"description": "Tile, shift or rotate a material slot's textures (tiling: 4 repeats a floor texture four times). Only that slot moves, even when slots share an image; the answer lists every slot's tiling. maps limits it to some texture maps. With faces it maps only those faces instead: they are projected flat so the image fills them once (a label on one side of a box), with tiling / offset / rotation on top; pair it with set_material faces for an image only on that face. One undo step.\nTake a screenshot after each change to check your work.",
+			"description": "Tile, shift or rotate a material slot's textures (tiling: 4 repeats a floor texture four times; tileSize: 0.3 makes one repeat 30 cm on the object, worked out from its faces). Only that slot moves, even when slots share an image; the answer lists every slot's tiling and tileMetres (one repeat's size in metres). maps limits it to some texture maps. With faces it maps only those faces instead: they are projected flat so the image fills them once (a label on one side of a box), with tiling / offset / rotation on top; pair it with set_material faces for an image only on that face. One undo step.\nTake a screenshot after each change to check your work.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -3122,6 +3154,16 @@
 							"type": "number"
 						},
 						"description": "[u, v] or one number"
+					},
+					"tileSize": {
+						"type": [
+							"array",
+							"number"
+						],
+						"items": {
+							"type": "number"
+						},
+						"description": "metres per repeat of the image ([u, v] or one number) instead of tiling: \"bricks 30 cm tall\""
 					},
 					"offset": {
 						"type": "array",
@@ -3157,7 +3199,7 @@
 					},
 					"faces": {
 						"type": "object",
-						"description": "which faces: {\"normal\": \"up\"|\"down\"|\"+x\"|\"-x\"|\"+z\"|\"-z\"|[x,y,z], \"angle\": 30}, {\"box\": {\"min\": [..], \"max\": [..]}} (local space), {\"indices\": [..]} or {\"all\": true}; filters AND together"
+						"description": "which faces: {\"normal\": a word or [x,y,z], \"angle\": 30} (words: top / up (+y), bottom / down (-y), front (+z), back (-z), right (+x, your right as you face its front), left (-x): the object's own axes, turning with it), {\"slot\": the faces one material slot draws (index, id or name)}, {\"box\": {\"min\": [..], \"max\": [..]}} (local space), {\"indices\": [..]} (face numbers: edit_mesh ops: [] or get_material lists them) or {\"all\": true}; filters AND together"
 					},
 					"shared": {
 						"type": "boolean",
@@ -10103,7 +10145,7 @@
 											}
 										},
 										"normal": {
-											"description": "[x, y, z] or up | down | +x | -x | +z | -z"
+											"description": "[x, y, z] or top | bottom | front | back | right | left…"
 										},
 										"angle": {
 											"type": "number",
@@ -10129,6 +10171,13 @@
 													"maxItems": 3
 												}
 											}
+										},
+										"slot": {
+											"type": [
+												"integer",
+												"string"
+											],
+											"description": "faces of this material slot (index, id or name)"
 										},
 										"all": {
 											"type": "boolean"
@@ -10178,7 +10227,7 @@
 														}
 													},
 													"normal": {
-														"description": "[x, y, z] or up | down | +x | -x | +z | -z"
+														"description": "[x, y, z] or top | bottom | front | back | right | left…"
 													},
 													"angle": {
 														"type": "number",
@@ -10204,6 +10253,13 @@
 																"maxItems": 3
 															}
 														}
+													},
+													"slot": {
+														"type": [
+															"integer",
+															"string"
+														],
+														"description": "faces of this material slot (index, id or name)"
 													},
 													"all": {
 														"type": "boolean"
@@ -10480,7 +10536,7 @@
 			{
 				"name": "set_look",
 				"title": "Materials, shaders, sky, light and post effects",
-				"description": "How things look: materials and textures, node shaders, the sky, fog and lights, the scene's post effects, texture mapping and tiling, a pro look in one step, baked light; sky, light and post change the whole scene, so the host is asked first; quality = ask the person to raise THIS device's quality (a card on their screen, Allow / Keep) when a phone hides the post effects to stay smooth.\nCall it as {\"action\": \"material\", \"material\": {…its fields…}}. Fields are listed short; a rarer action lists only its field names and choices, so read it first: what_can_you_do {\"tool\": \"set_look\", \"action\": \"material\"} answers all of an action, with types, limits and examples.\nThe same in every action that has it: objects = object uuids (list_scene); faces = which faces: {\"normal\"…; confirmId = the id a needsConfirm answer gave: repeat the call with it to get the host's answer and apply. If they answer This session or Always, later calls of that kind apply at once (allowedFor); wait = with confirmId: seconds to wait for the answer (up to 60).\nTake a screenshot after each change to check your work.",
+				"description": "How things look: materials and textures, node shaders, the sky, fog and lights, the scene's post effects, texture mapping and tiling, a pro look in one step, baked light; sky, light and post change the whole scene, so the host is asked first; quality = ask the person to raise THIS device's quality (a card on their screen, Allow / Keep) when a phone hides the post effects to stay smooth.\nCall it as {\"action\": \"material\", \"material\": {…its fields…}}. Fields are listed short; a rarer action lists only its field names and choices, so read it first: what_can_you_do {\"tool\": \"set_look\", \"action\": \"material\"} answers all of an action, with types, limits and examples.\nThe same in every action that has it: objects = object uuids (list_scene); faces = which faces: {\"normal\": a word or [x,y,z], \"angle\": 30}…; confirmId = the id a needsConfirm answer gave: repeat the call with it to get the host's answer and apply. If they answer This session or Always, later calls of that kind apply at once (allowedFor); wait = with confirmId: seconds to wait for the answer (up to 60).\nTake a screenshot after each change to check your work.",
 				"inputSchema": {
 					"type": "object",
 					"properties": {
@@ -10662,12 +10718,30 @@
 								},
 								"faces": {
 									"type": "object"
+								},
+								"from": {
+									"type": [
+										"string",
+										"object"
+									],
+									"description": "copy the whole material of this object (its uuid)…",
+									"properties": {
+										"object": {
+											"type": "string"
+										},
+										"slot": {
+											"type": [
+												"integer",
+												"string"
+											]
+										}
+									}
 								}
 							},
 							"required": [
 								"objects"
 							],
-							"description": "Colour, roughness, metalness, emissive, opacity and texture maps on many objects in one call. maps = a library image hash or an https URL; cc0 = a free material by name or words (\"brown planks\"); preset = Wood, Metal, Glass …"
+							"description": "Colour, roughness, metalness, emissive, opacity and texture maps on many objects in one call; from = copy another object's whole material onto them. maps = a library image hash or an https URL; cc0 = a free material by name or words (\"brown planks\"); preset = Wood, Metal, Glass …; faces + slot = those faces onto a slot that exists."
 						},
 						"list_materials": {
 							"type": "object",
@@ -10690,7 +10764,7 @@
 							"required": [
 								"object"
 							],
-							"description": "One object's material in full: every slot, each map's tiling / offset / rotation / size / hash…"
+							"description": "One object's material in full: every slot (on a slot list with the face numbers it draws)…"
 						},
 						"shader": {
 							"type": "object",
@@ -10936,6 +11010,16 @@
 									},
 									"description": "[u, v] or one number"
 								},
+								"tileSize": {
+									"type": [
+										"array",
+										"number"
+									],
+									"items": {
+										"type": "number"
+									},
+									"description": "metres per repeat of the image ([u…"
+								},
 								"offset": {
 									"type": "array",
 									"items": {
@@ -10979,7 +11063,7 @@
 							"required": [
 								"objects"
 							],
-							"description": "Tile, shift or rotate a material slot's textures (tiling: 4 repeats a floor texture four times). Only that slot moves, even when slots share an image; the answer lists every slot's tiling."
+							"description": "Tile, shift or rotate a material slot's textures (tiling: 4 repeats a floor texture four times; tileSize: 0.3 = one repeat is 30 cm). Only that slot moves; the answer lists every slot's tiling and tileMetres."
 						},
 						"sky": {
 							"type": "object",

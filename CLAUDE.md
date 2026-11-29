@@ -3048,7 +3048,7 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   parent to ride; a group never names a boot module. (4) EVAL HARNESS: one `inner` field (the fine tool's own argument
   names, a family call one level in) serves every `with` (a list = all of them), plus `do` (play_mode) and `state` (show);
   `isRead` folds `personToolReads` and play status. (5) A lane suite is listed in `tests/e2e/battery.json` in its own PR
-  (batteryDesk unit; 107b-layout's was added here). Agent contract 1.17.0; listing 37 tools 122,099 B / 49,515 tok.
+  (batteryDesk unit; 107b-layout's was added here). Agent contract 1.17.0; listing 37 tools 122,144 B / 49,529 tok.
 - **ROADMAP 109 (109-licence) — LICENCE AND TRADEMARK HYGIENE.** `LICENSE` stays the EXACT MIT text (only the copyright
   line, `2024-2026 AlexZ005 and contributors`): GitHub's licensee read a preface or a trailing note in it as NOASSERTION
   (measured), so the files NOT under MIT (logo, favicon, app icons, `static/library/default/ThePrototypeLogo/*`) are

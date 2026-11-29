@@ -131,7 +131,7 @@ function setup() {
 				}
 			},
 			status: () => agent.status(),
-			waitForEdit: (ms) => agent.waitForEdit(ms),
+			waitForEdit: (ms, opts) => agent.waitForEdit(ms, opts),
 			screenshot: (opts) => agent.screenshot(opts),
 			lastShot: () => agent.lastShot()
 		},

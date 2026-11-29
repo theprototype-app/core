@@ -263,9 +263,54 @@ export function undoEntry(entry) {
 	}
 }
 
+// --- 107b H1: every step says what, when and who ---------------------------------------------------
+// A top-level step gets `id` (h<n>, for "undo back to here"), `at` (ms) and `by`: 'you' (the person at this
+// tab) or the app an agent's batch names ("Claude (connector): create_objects" -> "Claude (connector)";
+// the in-app assistant's "AI: …" -> "the assistant"). LOCAL: undo stays per tab, nothing new is sent.
+let stepSeq = 0;
+/** who a batch label says made it @param {any} label @returns {string} */
+export function authorOfLabel(label) {
+	const text = typeof label === 'string' ? label : '';
+	if (/^AI(:|\s|$)/.test(text)) return 'the assistant';
+	const m = /^(.{1,60}?):\s/.exec(text);
+	if (!m || m[1] === 'Agent') return m ? 'an agent' : 'you';
+	return m[1];
+}
+/** @param {any} entry */
+function stampStep(entry) {
+	if (!entry || typeof entry !== 'object') return;
+	if (!entry.id) entry.id = 'h' + ++stepSeq;
+	if (!entry.at) entry.at = Date.now();
+	if (!entry.by) entry.by = entry.kind === 'aibatch' ? authorOfLabel(entry.label) : 'you';
+}
+
+/** 107b H1: told about every step that lands on the stack (the hand-edit recorders cancel their own seal) @type {Set<(entry: any) => void>} */
+const recordListeners = new Set();
+/** @param {(entry: any) => void} fn @returns {() => void} */
+export function onHistoryRecord(fn) {
+	recordListeners.add(fn);
+	return () => recordListeners.delete(fn);
+}
+/** @param {any} entry */
+function tellRecorded(entry) {
+	for (const fn of [...recordListeners]) {
+		try {
+			fn(entry);
+		} catch (error) {
+			console.log('history listener failed', error);
+		}
+	}
+}
+
+/** 107b H1: the redo stack, read-only (the list in words) */
+export function redoSteps() {
+	return get(redoStack);
+}
+
 /** @param {any} entry */
 export function recordEntry(entry) {
 	if (applying) return;
+	tellRecorded(entry);
 	const gesture = currentHistoryGesture();
 	if (gesture) {
 		const folded = foldIntoTop(batch ?? get(undoStack), entry, gesture);
@@ -285,6 +330,7 @@ export function recordEntry(entry) {
 		batch.push(entry);
 		return; // deferred — redoStack stays until the batch commits
 	}
+	stampStep(entry);
 	undoStack.update((stack) => {
 		const next = [...stack, entry];
 		while (next.length > LIMIT) {
@@ -663,7 +709,10 @@ export function undo() {
 	applying = true;
 	try {
 		// 37 R1: a multi-object step undoes as ONE replicated batch, the way it was made
-		if (withWireBatch(() => applyState(entry, entry.before))) redoStack.update((s) => [...s, entry]);
+		if (withWireBatch(() => applyState(entry, entry.before))) {
+			entry.undoneAt = Date.now(); // 107b H1: a redo through an agent checks for edits since this
+			redoStack.update((s) => [...s, entry]);
+		}
 	} finally {
 		applying = false;
 	}

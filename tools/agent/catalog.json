@@ -5299,7 +5299,7 @@
 		{
 			"name": "undo_last",
 			"title": "Undo your last change",
-			"description": "Take back your own last tool call (count for several, newest first). Use it whenever the person says \"undo that\" or \"take that back\": they may be talking and cannot see each call. Only ever undoes YOUR calls. If someone has since changed the same objects it refuses and lists them, and nothing changes: tell the person who changed what. Before a big change, save a checkpoint ({checkpoint: \"before the roof\"}); {restore: \"before the roof\"} goes back to it (up to 10 names).\nWhen the person says \"undo that\" or \"take that back\", call undo_last; if it refuses, say who changed what.\nTake a screenshot after each change to check your work.",
+			"description": "Take back your own last tool call (count for several, newest first). Use it whenever the person says \"undo that\" or \"take that back\": they may be talking and cannot see each call. Only ever undoes YOUR calls. If someone has since changed the same objects it refuses and lists them, and nothing changes: tell the person who changed what. Before a big change, save a checkpoint ({checkpoint: \"before the roof\"}); {restore: \"before the roof\"} goes back to it (up to 10 names). preview: true says what it would take back, changing nothing. history: true lists this tab's undo steps in words (what, who, when, id). press \"undo\" / \"redo\" presses the PERSON's own Undo / Redo, for \"undo what I did\" (count, or to: a step id = undo back to here; in order only, refused over someone else's newer change); the first time the person is asked (needsConfirm, then call again with confirmId).\nWhen the person says \"undo that\" or \"take that back\", call undo_last; if it refuses, say who changed what.\nTake a screenshot after each change to check your work.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -5307,7 +5307,27 @@
 						"type": "integer",
 						"minimum": 1,
 						"maximum": 20,
-						"description": "how many of your calls to take back (default 1)"
+						"description": "how many of your calls to take back (default 1); with press, how many steps; with history, how many rows"
+					},
+					"preview": {
+						"type": "boolean",
+						"description": "true = say what this undo would take back (or why it would refuse); nothing changes"
+					},
+					"history": {
+						"type": "boolean",
+						"description": "true = the undo list in words, newest first: {id, what, by, ago}, and what Redo would bring back"
+					},
+					"press": {
+						"type": "string",
+						"enum": [
+							"undo",
+							"redo"
+						],
+						"description": "press the person's own Undo or Redo (their Ctrl+Z / Ctrl+Y), top of the list first"
+					},
+					"to": {
+						"type": "string",
+						"description": "with press: a step id from history; every step down to and including it"
 					},
 					"checkpoint": {
 						"type": "string",
@@ -5325,7 +5345,7 @@
 					},
 					"confirmId": {
 						"type": "string",
-						"description": "with restore: the confirmId a needsConfirm answer gave"
+						"description": "with restore or press: the confirmId a needsConfirm answer gave"
 					},
 					"wait": {
 						"type": "number",
@@ -7575,13 +7595,17 @@
 		{
 			"name": "wait_for_edit",
 			"title": "Wait for someone to edit",
-			"description": "Wait until someone in the session changes the scene or PINGS a spot (or the timeout passes), so you can react to the humans. A ping answers {changed: true, ping: {id, position, normal, on}}: build there with at: {ping: id}.",
+			"description": "Wait until someone in the session changes the scene or PINGS a spot (or the timeout passes), so you can react to the humans. A ping answers {changed: true, ping: {id, position, normal, on}}: build there with at: {ping: id}. A change answers by / what and changes: [{by, what, object, at}]; since: a time = what changed since then, at once.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
 					"timeout_ms": {
 						"type": "number",
 						"description": "default 30000, at most 120000"
+					},
+					"since": {
+						"type": "number",
+						"description": "a time (ms, an answer's `at`): answers at once with who changed what since then, else waits"
 					}
 				}
 			},
@@ -12140,7 +12164,7 @@
 			{
 				"name": "undo_last",
 				"title": "Undo your last change",
-				"description": "Take back your own last tool call (count for several, newest first). Use it whenever the person says \"undo that\" or \"take that back\": they may be talking and cannot see each call. Only ever undoes YOUR calls. If someone has since changed the same objects it refuses and lists them, and nothing changes: tell the person who changed what. Before a big change, save a checkpoint ({checkpoint: \"before the roof\"}); {restore: \"before the roof\"} goes back to it (up to 10 names).\nWhen the person says \"undo that\" or \"take that back\", call undo_last; if it refuses, say who changed what.\nTake a screenshot after each change to check your work.",
+				"description": "Take back your own last tool call (count for several, newest first). Use it whenever the person says \"undo that\" or \"take that back\": they may be talking and cannot see each call. Only ever undoes YOUR calls. If someone has since changed the same objects it refuses and lists them, and nothing changes: tell the person who changed what. … Before a big change, save a checkpoint ({checkpoint: \"before the roof\"}); {restore: \"before the roof\"} goes back to it (up to 10 names). preview: true says what it would take back, changing nothing. history: true lists this tab's undo steps in words (what, who, when, id). press \"undo\" / \"redo\" presses the PERSON's own Undo / Redo, for \"undo what I did\" (count, or to: a step id = undo back to here; in order only, refused over someone else's newer change); the first time the person is asked (needsConfirm, then call again with confirmId). All of it: what_can_you_do {\"tool\": \"undo_last\"}.\nWhen the person says \"undo that\" or \"take that back\", call undo_last; if it refuses, say who changed what.\nTake a screenshot after each change to check your work.",
 				"inputSchema": {
 					"type": "object",
 					"properties": {
@@ -12148,7 +12172,27 @@
 							"type": "integer",
 							"minimum": 1,
 							"maximum": 20,
-							"description": "how many of your calls to take back (default 1)"
+							"description": "how many of your calls to take back (default 1); with press, how many steps; with history…"
+						},
+						"preview": {
+							"type": "boolean",
+							"description": "true = say what this undo would take back (or why it would refuse); nothing changes"
+						},
+						"history": {
+							"type": "boolean",
+							"description": "true = the undo list in words, newest first: {id, what, by, ago}, and what Redo would bring back"
+						},
+						"press": {
+							"type": "string",
+							"enum": [
+								"undo",
+								"redo"
+							],
+							"description": "press the person's own Undo or Redo (their Ctrl+Z / Ctrl+Y), top of the list first"
+						},
+						"to": {
+							"type": "string",
+							"description": "with press: a step id from history; every step down to and including it"
 						},
 						"checkpoint": {
 							"type": "string",
@@ -12166,7 +12210,7 @@
 						},
 						"confirmId": {
 							"type": "string",
-							"description": "with restore: the confirmId a needsConfirm answer gave"
+							"description": "with restore or press: the confirmId a needsConfirm answer gave"
 						},
 						"wait": {
 							"type": "number",
@@ -13875,13 +13919,17 @@
 			{
 				"name": "wait_for_edit",
 				"title": "Wait for someone to edit",
-				"description": "Wait until someone in the session changes the scene or PINGS a spot (or the timeout passes), so you can react to the humans. A ping answers {changed: true, ping: {id, position, normal, on}}: build there with at: {ping: id}.",
+				"description": "Wait until someone in the session changes the scene or PINGS a spot (or the timeout passes), so you can react to the humans. A ping answers {changed: true, ping: {id, position, normal, on}}: build there with at: {ping: id}. A change answers by / what and changes: [{by, what, object, at}]; since: a time = what changed since then, at once.",
 				"inputSchema": {
 					"type": "object",
 					"properties": {
 						"timeout_ms": {
 							"type": "number",
 							"description": "default 30000, at most 120000"
+						},
+						"since": {
+							"type": "number",
+							"description": "a time (ms, an answer's `at`): answers at once with who changed what since then, else waits"
 						}
 					}
 				},

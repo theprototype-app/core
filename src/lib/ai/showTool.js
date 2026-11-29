@@ -25,7 +25,7 @@ import { get } from 'svelte/store';
 import { showToastById, specatorMode } from '../../stores/appStore';
 import { globalCamera, orbitControls, globalRenderer, objectsGroup, TControls, isLocked, selectedObjects, marqueeRect, isVRMode } from '../../stores/sceneStore';
 import { askPerson } from './personAsk.js';
-import { SHOW_PANELS, SHOW_PER_MINUTE, CAMERA_GAP_MS, FLY_MS, KIND_WORDS, panelOf, deniedPanel, frameBox, isVec3, findRange, MORE_KIND } from './showCore.js';
+import { SHOW_PANELS, SHOW_KINDS, SHOW_PER_MINUTE, CAMERA_GAP_MS, FLY_MS, KIND_WORDS, panelOf, deniedPanel, frameBox, isVec3, findRange, MORE_KIND } from './showCore.js';
 import { targetOf } from './panelsCore.js';
 import { createRateLimit, resolveRef, isTextName, extOf } from './filesCore.js';
 import { isDirty } from '../codeTabs';
@@ -672,7 +672,8 @@ export async function showTool(args, ctx = {}) {
 /** 107: the kinds one first-use question covers — the asked kind first, then every kind this app has neither been
  * allowed nor refused yet (a No stays a No) @param {string} action @param {string} by */
 export function combinedKinds(action, by) {
-	return [action, ...GRANT_KINDS.filter((k) => k !== action && !allowed(k, by) && answers.get(answerKey(k, by)) !== 'no')];
+	// 107b H1: only show's own kinds — the person's Undo / Redo has a question of its own
+	return [action, ...GRANT_KINDS.filter((k) => SHOW_KINDS.includes(/** @type {any} */ (k)) && k !== action && !allowed(k, by) && answers.get(answerKey(k, by)) !== 'no')];
 }
 
 /** unit / e2e: forget this page's answers and pacing */

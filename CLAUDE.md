@@ -2872,6 +2872,30 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   back). e2e on the Mac slot: Chromium needs `--disable-features=WebRtcHideLocalIpsWithMdns` (mDNS host candidates never
   resolve there; the int's E2E_CHROMIUM_EXTRA_ARGS hook passes it, suites never hard-code it) and a PEER_CONFIG server. Eval rows crate-slide, soft-lamp-shadow, untag-ball, door-physics,
   click-through-door (`run.mjs` matcher gained `set` = a regex over the call's set paths and `describe`).
+- **107b H1 — HISTORY AND CHANGES** (`history.js` stamps + `historyWords.js` PURE + `ai/historyTool.js` LAZY +
+  `ai/sceneSetupHistory.js` hand seals). Every TOP-LEVEL undo step gets `id` ('h'+n), `at` and `by` (`authorOfLabel`:
+  a batch label "X: ..." -> X, "AI..." -> the assistant, else 'you') in `recordEntry`, never on batch members or folded
+  entries; an undone step gets `undoneAt`. LOCAL ONLY: nothing new on the wire, Undo stays per tab. `describeStep` is the
+  ONE sentence builder ("moved Crate", "renamed Box to Door", "changed the scene physics (gravity)").
+  · `undo_last` grew four arguments and no new tool: `preview` (what Claude's own undo would take back, nothing changes),
+  `history` (the person's stack in words, newest first, ids), `press: undo|redo` + `count` or `to: <id>` (= undo back to
+  here). PRESS IS THE PERSON'S OWN Ctrl+Z, so it is its own first-use kind `'undo'` (showGrants GRANT_KINDS, Settings >
+  Privacy row "Press my Undo and Redo"; `show`'s combined question never grants it). LINEAR ONLY: steps come off the
+  top in order, never one old step out of order. THE CONFLICT RULE (`stepConflicts`): a step whose objects another peer
+  changed since (`peerFacts` activity log, `at` vs the step's `at`, redo uses max(at, undoneAt)) is REFUSED before the
+  question is shown, with the object and who ("Crate (Ana moved it)"), and nothing changes. `doPress` re-plans and checks
+  each step is still on top and actually left the stack.
+  · `wait_for_edit {since}` answers at once with `changes` [{by, what, object}] when something changed since; a woken
+  wait carries `by` / `what` / `changes` (`agentCore.changesSince`, this agent's own steps left out). `peerFacts` logs a
+  `name` message as 'renamed'.
+  · HAND EDITS GET ONE STEP: `watchEnvironmentWrites` / `watchScenePhysicsWrites` fire on every LOCAL replicated write;
+  `handSeal` keeps the before-state and seals 400 ms after the last write (a slider scrub = one step), skips while
+  history applies, and stands down while a batch is open (a tool's own step covers it). When a module that RECORDS its
+  own step (environment/look recorders, sceneplay, simonload, levels, layertable) records, the pending hand part is
+  recorded UNDER it (`onHistoryRecord`). A physics step restores only the top-level keys it changed
+  (`setScenePhysicsKeys`, no nested merge), so a peer's edit of another key survives. The Inspector's name field goes
+  through `renameObject` (a props step) instead of a raw write + `name` send. Suites: unit `history107b`, e2e
+  `connector-history-107b` (two tabs: THE PROOF ROW — Undo over Ana's later move is refused and changes nothing).
 - **ROADMAP 72 (72-materials) — MATERIAL MAP SLOTS (LK1) AND LOOK ANIMATION IN GLB (LK4).** LK1: `lib/materialMaps.js` (the
   `materialmaps` history kind, write paths, receivers; `setObjectsMapSet` = the one seam a generator such as PBRnxt fills)
   + `lib/materialMapTextures.js` (apply, per-material transform, thumbs) + `materialParamRules.js` (`MAP_SLOTS`, inline

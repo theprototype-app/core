@@ -589,8 +589,17 @@ export function applyEnvironment() {
 	applySceneShadowLevel(scene, renderer, sun);
 }
 
+/** 107b H1: told BEFORE every local, replicated write (hand edits get an undo step: ai/sceneSetupHistory.js registers
+ * it, so nothing here reaches history) @type {(() => void) | null} */
+let localWrite = null;
+/** @param {(() => void) | null} fn */
+export function watchEnvironmentWrites(fn) {
+	localWrite = fn;
+}
+
 /** Apply a state change locally, persist and replicate @param {any} partial @param {boolean} [replicate] */
 function commit(partial, replicate = true) {
+	if (replicate) localWrite?.();
 	const state = { ...get(environment), ...partial, changedAt: sessionNow() };
 	environment.set(state);
 	applyEnvironment();

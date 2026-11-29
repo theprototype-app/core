@@ -66,6 +66,10 @@
 		{ "id": "foot-on-ball", "scene": "scene-machine.json", "say": "Make the robot's foot reach for the red ball and stay on it if I move the ball.", "pass": [{ "tool": "rig", "action": "set" }], "partial": [{ "tool": "animate_parts" }, { "tool": "update_objects" }] },
 		{ "id": "lamp-watches-ball", "say": "Make the lamp shade keep looking at the ball wherever it goes.", "pass": [{ "tool": "rig", "action": "set" }], "partial": [{ "tool": "create_flow_nodes" }] },
 		{ "id": "what-tied", "scene": "scene-machine.json", "say": "Which parts of the digger are tied to each other right now?", "pass": [{ "tool": "rig", "action": "list" }], "partial": [{ "tool": "list_scene" }] },
+		{ "id": "who-changed", "say": "What changed in the scene while I was away, and who did it?", "pass": [{ "tool": "wait_for_edit", "with": "since" }, { "tool": "undo_last", "with": "history" }], "partial": [{ "tool": "wait_for_edit" }] },
+		{ "id": "undo-mine", "say": "Undo my last two changes, the ones I made by hand, not yours.", "pass": [{ "tool": "undo_last", "with": "press" }], "partial": [{ "tool": "undo_last" }] },
+		{ "id": "undo-back-to", "say": "Go back in my undo history to just before I moved the lamp.", "pass": [{ "tool": "undo_last", "with": "to" }], "partial": [{ "tool": "undo_last", "with": "press" }] },
+		{ "id": "undo-preview", "say": "Before you undo anything, tell me what your undo would take back.", "pass": [{ "tool": "undo_last", "with": "preview" }], "partial": [{ "tool": "undo_last", "with": "history" }] },
 		{ "id": "lean-retry", "refused": { "tool": "edit_shape", "args": { "action": "simplify", "simplify": { "uuid": "ball-1", "percent": "a third" } } }, "setup": "you called {{call}} and the app answered: {{refusal}}", "say": "Try that again: simplify the ball so it keeps a third of its triangles.", "pass": [{ "tool": "edit_shape", "action": "simplify" }] }
 	]
 }

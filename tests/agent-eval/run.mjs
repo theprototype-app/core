@@ -77,16 +77,19 @@ function run(r) {
 
 /** @param {any} want @param {any} c @param {any[]} before */
 // 107b-props (I1): `set` = a regex one of the call's set paths must match; `describe` = a list_scene {describe} call
+// 107b H1: `with` = an argument the call must carry (undo_last {press} is not plain undo_last)
 const matches = (want, c, before) =>
 	c.tool === want.tool &&
 	(!want.action || c.action === want.action || (c.batch ?? []).includes(want.action)) &&
+	(!want.with || (c.keys ?? []).includes(want.with)) &&
 	!c.error &&
 	(!want.after || before.some((b) => b.tool === want.after)) &&
 	(!want.set || (c.sets ?? []).some((/** @type {string} */ p) => new RegExp(want.set).test(p))) &&
 	(!want.describe || typeof c.describe === 'string');
 /** @param {any} c */
 // 104: the person's tools read on some actions only (files list/read, scene list), the tab's own rule
-const isRead = (c) => READS.has(c.tool) || READS.has(c.fine) || personToolReads(c.tool, { action: c.action });
+// 107b H1: undo_last {history} / {preview} only read
+const isRead = (c) => READS.has(c.tool) || READS.has(c.fine) || personToolReads(c.tool, { action: c.action }) || (c.tool === 'undo_last' && (c.keys ?? []).some((k) => k === 'history' || k === 'preview'));
 
 /** @param {any} r @param {any[]} calls @returns {'pass'|'partial'|'fail'} */
 export function score(r, calls) {

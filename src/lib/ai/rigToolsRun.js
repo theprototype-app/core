@@ -298,7 +298,7 @@ export function buildConstraint(spec, at, group, rigged, existing, taken) {
 		if (!c.end) return { error: 'stroke needs end: the rod end (the barrel end is target)' };
 		if (spec.range !== undefined) {
 			const r = Array.isArray(spec.range) && spec.range.length === 2 ? spec.range.map(Number) : [];
-			if (r.length !== 2 || !r.every((v) => Number.isFinite(v) && v >= 0) || r[1] < r[0]) return { error: 'range: [shortest, longest] in metres, shortest <= longest' };
+			if (r.length !== 2 || !r.every((/** @type {number} */ v) => Number.isFinite(v) && v >= 0) || r[1] < r[0]) return { error: 'range: [shortest, longest] in metres, shortest <= longest' };
 			[c.min, c.max] = r;
 		} else if (!existing) return { error: 'stroke needs range: [shortest, longest] in metres (rig list gives the piston length now)' };
 	}

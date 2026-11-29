@@ -1,59 +1,74 @@
-// 108 K2 — GAIT SPIKE, the pure half: which legs step together, when a foot steps, where it lands,
-// how the body sits on its feet. Plain numbers only (no three, no scene, no stores), so it is unit
-// tested on its own and the runtime (gaitRuntime.js) is only the plumbing: home points from the
-// body's matrix, the ground probe, and the foot points handed to the EXISTING IK (ik2 / ikchain
-// through constraintRuntime's per-tab `point` override). There is no second solver.
+// 65 WALK ON LEGS (from the 108 K2 gait spike), the pure half: which legs step together, when a foot steps, where it
+// lands, how the body sits on its feet. Plain numbers only (no three, no scene, no stores), so it is unit tested on its
+// own and the runtime (gaitRuntime.js) is only the plumbing: home points from the body's matrix, the ground probe
+// (walkGround.js), and the foot points handed to the EXISTING IK (ik2 / ikchain through constraintRuntime's per-tab
+// `point` override). There is no second solver.
 //
-// THE RECORD (`userData.gait` on the moving object, the "body"):
-//   { hull: 'Hull',                      the child the body height / tilt is laid on (and that
-//                                        holds the legs' IK entries); '' = the body itself
-//     legs: [{ foot: 'Foot L1', home: [x, y, z] }],  foot = the IK entry's `bone`; home = where
-//                                        the foot rests, in the BODY's frame (y = the ground)
-//     stride, stepHeight, stepTime,     metres, metres, seconds
-//     follow: 0..1,                      how much the hull tilts with the feet (height follows fully)
-//     mode: 'distance' | 'clock' }       'clock' = groups take turns on the shared clock (see Q3)
+// THE RECORD is a constraint of kind `walk` on the moving object, the "body" (constraintCore normalizes it with
+// `normalizeWalkFields` below):
+//   { kind: 'walk', hull: 'Hull',          the child the body height / tilt is laid on; '' = none
+//     legs: [{ foot: 'Foot L1', home: [x, y, z] }],  foot = the node an IK entry's tip is; home = where the foot
+//                                          rests, in the BODY's frame (y = the ground under it at rest)
+//     stride, stepHeight, stepTime,       metres, metres, seconds ("speed feel": short = a skitter)
+//     follow: 0..1,                        how much the hull tilts with the feet (height follows fully)
+//     mode: 'distance' | 'clock' }         'clock' = "Same feet for everyone": groups take turns on the session clock
 //
 // GROUPS: legs are split by side (x < 0 is left) and ranked front to back (+z is front); a leg's
 // group is (side + rank) % 2. That one rule is the tripod for six (L1 R2 L3 | R1 L2 R3), the
 // diagonal pairs for four (a trot) and the alternating tetrapod for eight, and in every case no leg
 // shares a group with a neighbour (the one beside it or the one across from it), so "never lift a
-// leg while a neighbour is up" and "groups take turns" are the same rule.
+// leg while a neighbour is up" and "groups take turns" are the same rule. Two legs walk left, right.
 
 export const GAIT_MODES = Object.freeze(['distance', 'clock']);
 export const MAX_LEGS = 12;
+export const WALK_DEFAULTS = Object.freeze({ stride: 0.3, stepHeight: 0.1, stepTime: 0.16, follow: 0.5, mode: 'distance' });
 
 const num = (/** @type {any} */ v, /** @type {number} */ d, /** @type {number} */ lo, /** @type {number} */ hi) => {
 	const n = Number(v);
 	return Number.isFinite(n) && v !== null && v !== '' ? Math.min(hi, Math.max(lo, n)) : d;
 };
 const str = (/** @type {any} */ v) => (typeof v === 'string' ? v.slice(0, 200) : '');
+const r6 = (/** @type {number} */ v) => Math.round(v * 1e6) / 1e6 + 0;
 
 /**
  * @typedef {{foot: string, home: [number, number, number]}} GaitLeg
  * @typedef {{hull: string, legs: GaitLeg[], stride: number, stepHeight: number, stepTime: number, follow: number, mode: string}} Gait
  */
 
-/** @param {any} g @returns {Gait | null} */
-export function normalizeGait(g) {
-	if (!g || typeof g !== 'object' || !Array.isArray(g.legs)) return null;
+/** The legs: at most 12, each a foot name and a finite home; a repeated foot is dropped. @param {any} list @returns {GaitLeg[]} */
+export function normalizeLegs(list) {
 	/** @type {GaitLeg[]} */
 	const legs = [];
-	for (const l of g.legs) {
+	if (!Array.isArray(list)) return legs;
+	const seen = new Set();
+	for (const l of list) {
 		const foot = str(l?.foot);
-		if (!foot || !Array.isArray(l.home) || l.home.length < 3 || !l.home.slice(0, 3).every((/** @type {any} */ v) => Number.isFinite(Number(v)))) continue;
-		legs.push({ foot, home: [Number(l.home[0]), Number(l.home[1]), Number(l.home[2])] });
+		if (!foot || seen.has(foot) || !Array.isArray(l.home) || l.home.length < 3 || !l.home.slice(0, 3).every((/** @type {any} */ v) => v !== null && v !== '' && Number.isFinite(Number(v)))) continue;
+		seen.add(foot);
+		legs.push({ foot, home: [r6(Number(l.home[0])), r6(Number(l.home[1])), r6(Number(l.home[2]))] });
 		if (legs.length >= MAX_LEGS) break;
 	}
-	if (legs.length < 2) return null;
+	return legs;
+}
+
+/** A walk constraint's own fields, cleaned (constraintCore adds id / kind / mute / weight). @param {any} c @returns {Gait} */
+export function normalizeWalkFields(c) {
 	return {
-		hull: str(g.hull),
-		legs,
-		stride: num(g.stride, 0.3, 0.02, 10),
-		stepHeight: num(g.stepHeight, 0.1, 0, 5),
-		stepTime: num(g.stepTime, 0.16, 0.03, 5),
-		follow: num(g.follow, 0.5, 0, 1),
-		mode: GAIT_MODES.includes(g.mode) ? g.mode : 'distance'
+		hull: str(c?.hull),
+		legs: normalizeLegs(c?.legs),
+		stride: num(c?.stride, WALK_DEFAULTS.stride, 0.02, 10),
+		stepHeight: num(c?.stepHeight, WALK_DEFAULTS.stepHeight, 0, 5),
+		stepTime: num(c?.stepTime, WALK_DEFAULTS.stepTime, 0.03, 5),
+		follow: num(c?.follow, WALK_DEFAULTS.follow, 0, 1),
+		mode: GAIT_MODES.includes(c?.mode) ? c.mode : WALK_DEFAULTS.mode
 	};
+}
+
+/** The record the runtime walks with, or null when it has fewer than two legs. @param {any} g @returns {Gait | null} */
+export function normalizeGait(g) {
+	if (!g || typeof g !== 'object') return null;
+	const out = normalizeWalkFields(g);
+	return out.legs.length >= 2 ? out : null;
 }
 
 /** Each leg's group (0 / 1): side, then rank front to back. @param {GaitLeg[]} legs @returns {number[]} */
@@ -153,4 +168,32 @@ export function bodyFit(feet, legs, follow) {
 	const slopeZ = szz > 1e-9 ? szy / szz : 0; // dy per metre forward
 	const slopeX = sxx > 1e-9 ? sxy / sxx : 0; // dy per metre to the right (+x)
 	return { lift, pitch: -Math.atan(slopeZ) * follow, roll: Math.atan(slopeX) * follow };
+}
+
+/**
+ * THE REACH CHECK on the hull: every planted (or landing) foot must stay within its leg's reach of its hip. A hull lift
+ * `lift` moves every hip up by `lift`; each foot allows a band of lifts, and the hull takes the wanted lift clamped to
+ * the band all feet share. When the bands do not meet (a foot on a high step, another in a dip), the hull rises toward
+ * the HIGHEST foot (the lower one straightens). A foot too far out sideways for any lift is left out (the landing
+ * check refuses such spots). All in the body's frame and units.
+ * @param {number} lift the wanted lift (bodyFit's, smoothed) @param {number[][]} feet @param {(number[] | null)[]} hips
+ *   each leg's top joint with no lift (null = not a chain) @param {number[]} reaches each leg's length at rest
+ * @returns {number}
+ */
+export function reachLift(lift, feet, hips, reaches) {
+	let lo = -Infinity, hi = Infinity;
+	for (let i = 0; i < feet.length; i++) {
+		const h = hips[i], R = (reaches[i] ?? 0) * 0.97;
+		if (!h || !(R > 0)) continue;
+		const dx = feet[i][0] - h[0], dz = feet[i][2] - h[2];
+		const flat = dx * dx + dz * dz;
+		if (flat >= R * R) continue;
+		const s = Math.sqrt(R * R - flat);
+		const dy = feet[i][1] - h[1];
+		lo = Math.max(lo, dy - s);
+		hi = Math.min(hi, dy + s);
+	}
+	if (lo === -Infinity) return lift;
+	if (lo > hi) return lo;
+	return Math.min(hi, Math.max(lo, lift));
 }

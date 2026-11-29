@@ -29,8 +29,9 @@ import {
 	nodesWritten,
 	poseOf
 } from './constraintCore.js';
-import { tickGait, markGaitDirty, resetGaitForTest, gaitStats } from './gaitRuntime.js'; // 108 K2 gait spike (rides this chunk)
-export { gaitDebug, gaitStats, resetGaitStats } from './gaitRuntime.js';
+import { tickGait, markGaitDirty, resetGaitForTest, gaitStats, walkPoseFor, governPass } from './gaitRuntime.js'; // 65 walk (rides this chunk)
+export { gaitDebug, gaitStats, resetGaitStats, walkStatusFor, GOVERNOR } from './gaitRuntime.js';
+export { groundIndexState, groundStats } from './walkGround.js';
 
 /** @typedef {import('./constraintCore.js').Constraint} Constraint */
 /** @typedef {{p: THREE.Vector3, q: THREE.Quaternion, s: THREE.Vector3}} Pose */
@@ -52,7 +53,7 @@ const bases = new Map();
 /** owners a gizmo drag holds */
 const held = new Set();
 /** "uuid|id" -> {weight?, target?, at} */
-/** @type {Map<string, {weight?: number, target?: any, point?: THREE.Vector3, at: number}>} */
+/** @type {Map<string, {weight?: number, target?: any, point?: THREE.Vector3, pole?: THREE.Vector3, walk?: {pace?: number, mode?: string}, at: number}>} */
 const overrides = new Map();
 /** the last frame's results, for the Inspector's status line: "uuid|id" -> {ok, miss, reason} */
 /** @type {Map<string, {ok: boolean, miss?: number, reason?: string}>} */
@@ -181,14 +182,22 @@ export function tickConstraints(opts = {}) {
 		if (performance.now() - parkedAt < PARK_STALE_MS) return 0;
 		parkedCount = 0;
 	}
-	// 108 K2: the gait lays its foot points (per-tab overrides) and hull poses before the solve
+	// 65 walk: the gait lays its foot points (per-tab overrides) and hull poses before the solve
 	const passStart = performance.now();
-	tickGait(group, now, setConstraintOverride, { physicsRunning: opts.physicsRunning });
+	const walkers = tickGait(group, now, setConstraintOverride, liveOverride, { physicsRunning: opts.physicsRunning });
 	try {
 		return solvePass(group, now, opts);
 	} finally {
-		gaitStats.passMs += performance.now() - passStart;
+		const ms = performance.now() - passStart;
+		gaitStats.passMs += ms;
+		if (walkers > 0 || gaitStats.dropped > 0) governPass(ms, gaitStats.active + gaitStats.dropped);
 	}
+}
+
+/** a flow node's override of one entry, while it is fresh (else null) @param {string} uuid @param {string} id @param {number} now */
+function liveOverride(uuid, id, now) {
+	const ov = overrides.get(uuid + '|' + id);
+	return ov && now - ov.at <= OVERRIDE_TTL_MS ? ov : null;
 }
 
 /** @param {any} group @param {number} now @param {{physicsRunning?: boolean}} opts */
@@ -210,13 +219,27 @@ function solvePass(group, now, opts) {
 			entry.raw = raw;
 			entry.list = normalizeConstraints(raw);
 		}
-		const list = entry.list;
-		if (held.has(uuid) || (opts.physicsRunning && object.userData?.physics?.mode === 'dynamic')) {
+		let list = entry.list;
+		const dynamic = opts.physicsRunning && object.userData?.physics?.mode === 'dynamic';
+		const walks = list.some((c) => c.kind === 'walk');
+		if (held.has(uuid) || (dynamic && !walks)) {
 			for (const c of list) {
 				const owner = nodeIn(object, c.bone);
 				if (owner) for (const n of nodesWritten(owner, c, group)) letGo(n);
 			}
 			continue;
+		}
+		if (walks) {
+			// 65: a walk runs FIRST in its stack (the hull must be on its feet before the legs reach for them); on a
+			// dynamic body physics owns the body's own pose, so only the entries posing its parts run
+			list = [...list.filter((c) => c.kind === 'walk'), ...list.filter((c) => c.kind !== 'walk')];
+			if (dynamic)
+				list = list.filter((c) => {
+					const owner = nodeIn(object, c.bone);
+					const own = !owner || nodesWritten(owner, c, group).includes(object);
+					if (own && owner) for (const n of nodesWritten(owner, c, group)) letGo(n);
+					return !own;
+				});
 		}
 		// 1. every node this object's constraints write: back on its base (or adopt a new base)
 		/** @type {THREE.Object3D[]} */
@@ -244,7 +267,13 @@ function solvePass(group, now, opts) {
 			const ov = overrides.get(key);
 			const live = ov && now - ov.at <= OVERRIDE_TTL_MS ? ov : null;
 			const eff = live?.target ? { ...c, target: live.target } : c;
-			const res = applyConstraint(owner, eff, resolve, { weight: live && Number.isFinite(live.weight) ? live.weight : c.weight, stop: group, point: live?.point ?? null });
+			const res = applyConstraint(owner, eff, resolve, {
+				weight: live && Number.isFinite(live.weight) ? live.weight : c.weight,
+				stop: group,
+				point: live?.point ?? null,
+				pole: live?.pole ?? null,
+				walk: c.kind === 'walk' ? walkPoseFor(uuid, c.id) : null
+			});
 			lastResults.set(key, res);
 			if (res.ok) ran++;
 		}
@@ -277,7 +306,7 @@ export function releaseConstraints(uuid) {
 
 /**
  * A flow node's LOCAL override of one constraint (weight 0-1, or another target).
- * @param {string} uuid @param {string} id @param {{weight?: number, target?: {uuid: string, bone?: string} | null, point?: THREE.Vector3 | null}} patch
+ * @param {string} uuid @param {string} id @param {{weight?: number, target?: {uuid: string, bone?: string} | null, point?: THREE.Vector3 | null, pole?: THREE.Vector3 | null, walk?: {pace?: number, mode?: string} | null, at?: number}} patch
  */
 export function setConstraintOverride(uuid, id, patch) {
 	const key = uuid + '|' + id;
@@ -285,8 +314,11 @@ export function setConstraintOverride(uuid, id, patch) {
 	/** @type {any} */
 	const next = { ...prev, at: Number.isFinite(/** @type {any} */ (patch).at) ? /** @type {any} */ (patch).at : performance.now() };
 	if ('weight' in patch && Number.isFinite(Number(patch.weight))) next.weight = Math.min(1, Math.max(0, Number(patch.weight)));
-	// 108 K2 (gait spike): a world point for an IK entry, this tab only (a planted foot)
+	// 65 walk: a world point for an IK entry, this tab only (a planted foot), and the knee's auto pole
 	if ('point' in patch) next.point = patch.point && Number.isFinite(patch.point.x) ? (next.point ?? new THREE.Vector3()).copy(patch.point) : undefined;
+	if ('pole' in patch) next.pole = patch.pole && Number.isFinite(patch.pole.x) ? (next.pole ?? new THREE.Vector3()).copy(patch.pole) : undefined;
+	// 65 walk: the Walk on Legs node's pace (step speed x) and stepping mode, for a walk entry
+	if ('walk' in patch) next.walk = patch.walk && typeof patch.walk === 'object' ? { ...(Number.isFinite(Number(patch.walk.pace)) ? { pace: Number(patch.walk.pace) } : {}), ...(patch.walk.mode === 'distance' || patch.walk.mode === 'clock' ? { mode: patch.walk.mode } : {}) } : undefined;
 	if ('target' in patch) next.target = patch.target && typeof patch.target.uuid === 'string' ? { uuid: patch.target.uuid, ...(patch.target.bone ? { bone: String(patch.target.bone) } : {}) } : undefined;
 	overrides.set(key, next);
 }

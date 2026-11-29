@@ -1,9 +1,9 @@
-// 108 K2 gait spike — the test bug, built from plain three nodes (pivot groups + boxes), the way
+// 65 walk (from the 108 K2 gait spike) — the test bug, built from plain three nodes (pivot groups + boxes), the way
 // `rig`'s LEG REACHES A POINT recipe builds a leg: Bug (moves) > Hull (the gait lifts / tilts it,
 // holds the IK entries) > Coxa > Femur > Tibia > Foot, one leg per home. A self-contained function
 // (no closures) so a suite can hand it to page.evaluate as source and the unit test can call it.
 //
-// opts: {legs: 4 | 6 | 8, kind: 'ikchain' | 'ik2', name, mode: 'distance' | 'clock', scale}
+// opts: {legs: 2 | 4 | 6 | 8, kind: 'ikchain' | 'ik2', name, mode: 'distance' | 'clock', scale, ikOn: 'hull' | 'root', noWalk}
 
 /** @param {any} THREE @param {any} [opts] */
 function buildBug(THREE, opts = {}) {
@@ -73,8 +73,10 @@ function buildBug(THREE, opts = {}) {
 			constraints.push(kind === 'ik2' ? { id, kind: 'ik2', bone: foot.name, target: null, weight: 1 } : { id, kind: 'ikchain', bone: foot.name, target: null, count: 3, iterations: 10, weight: 1 });
 		}
 	}
-	hull.userData.constraints = constraints;
-	root.userData.gait = {
+	// 65: the walk is a constraint on the body; the legs' IK entries sit on the hull (opts.ikOn 'root' = on the body)
+	const walk = {
+		id: 'walk',
+		kind: 'walk',
 		hull: hull.name,
 		legs,
 		stride: 0.16 * s,
@@ -83,6 +85,12 @@ function buildBug(THREE, opts = {}) {
 		follow: 0.5,
 		mode: opts.mode ?? 'distance'
 	};
+	if (opts.ikOn === 'root') root.userData.constraints = [walk, ...constraints];
+	else {
+		hull.userData.constraints = constraints;
+		root.userData.constraints = [walk];
+	}
+	if (opts.noWalk) root.userData.constraints = root.userData.constraints.filter((c) => c.kind !== 'walk');
 	return root;
 }
 

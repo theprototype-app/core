@@ -4,6 +4,9 @@
 //
 //   CONSENT   its own first-use kind `assistant`, keyed app + kind (Always for a named app / This time / No), listed in
 //             Settings > Privacy with Revoke, never part of show's combined question, so no "Allow everything" covers it.
+//             "This time" is THIS ONE hand-over (it spends the person's credits): it is never kept for the session.
+//             A "No" holds for the session: that app's later hand-overs are refused without a card (Always, which only
+//             the person sets in Settings > Privacy, still goes). One open question per app at a time.
 //   THE LINE  every run shows the person a line naming the app, the first 120 characters of the task and Stop, for as
 //             long as it runs (Always included); the chat window's own Stop stops it too.
 //   NO ESCALATION  the run calls tools only through the dispatcher's `inner` (the same allow-list, schema and scope checks
@@ -71,6 +74,8 @@ export function createHandOver(deps) {
 	let current = null;
 	/** the last finished run's reply, kept for one `reply: true` call of its app @type {{app: string, reply: any} | null} */
 	let finished = null;
+	/** the open hand-over question of each app (its confirmId): one at a time per app @type {Map<string, string>} */
+	const openAsk = new Map();
 	let seq = 0;
 	/** while true the run holds the history batch (createConnectorAgent's holdsBatch) */
 	let holding = false;
@@ -248,19 +253,38 @@ export function createHandOver(deps) {
 			return awaitReply(start(app, task, ctx));
 		};
 		const { sessionAnswers, alwaysAllowed, setAlways } = await import('../ai/showGrants.js');
-		const key = ASSISTANT_KIND + '\n' + app;
-		if (sessionAnswers.get(key) === 'session' || (trusted(app) && alwaysAllowed(ASSISTANT_KIND, app))) return go();
-		const { askPerson } = await import('../ai/personAsk.js');
+		// the Privacy list's key (showGrants appKey: the name trimmed, at most 40 characters)
+		const key = ASSISTANT_KIND + '\n' + app.trim().slice(0, 40);
+		// Always only: "This time" is never kept (each hand-over may cost credits, so each one is asked)
+		if (trusted(app) && alwaysAllowed(ASSISTANT_KIND, app)) return go();
+		const { askPerson, openPersonQuestions } = await import('../ai/personAsk.js');
+		const reading = args?.confirmId !== undefined && args?.confirmId !== null && args?.confirmId !== '';
+		if (!reading) {
+			// a No holds for the session: no card again
+			if (sessionAnswers.get(key) === 'no')
+				return refuse(
+					'The person answered No to hand-overs from ' + app + ' in this session, so they were not asked again and nothing was handed over. Only the person can change that, in Settings ▸ Privacy (Give tasks to my Assistant); do the task with your own tools instead, or ask them.',
+					{ denied: true }
+				);
+			// one open question per app: a new task does not put a second card up
+			const open = openAsk.get(key);
+			if (open && openPersonQuestions().some((q) => q.confirmId === open))
+				return refuse('A hand-over question from ' + app + ' is already on the person\'s screen: call again with {"confirmId": "' + open + '", "wait": 30} for their answer.', { confirmId: open });
+		}
 		const r = await askPerson(HANDOVER_TOOL, args, {
 			summary: 'give your Assistant a task (your own AI provider: it may cost you credits)',
 			prompt: askText(app, task),
-			choices: [...(trusted(app) ? [{ label: 'Always', value: 'always' }] : []), { label: 'This time', value: 'session' }, { label: 'No', value: 'no', cancel: true }],
+			choices: [...(trusted(app) ? [{ label: 'Always', value: 'always' }] : []), { label: 'This time', value: 'once' }, { label: 'No', value: 'no', cancel: true }],
+			// the No holds from the press, whether or not the app ever reads the answer
+			onAnswer: (value) => {
+				if (value === 'no') sessionAnswers.set(key, 'no');
+			},
 			apply: async (value) => {
 				if (value === 'always') setAlways(ASSISTANT_KIND, true, app);
-				else sessionAnswers.set(key, 'session');
 				return go();
 			}
 		});
+		if (r?.needsConfirm && r.confirmId) openAsk.set(key, String(r.confirmId));
 		if (r?.cancelled) sessionAnswers.set(key, 'no');
 		return r;
 	}
@@ -280,6 +304,7 @@ export function createHandOver(deps) {
 		resetForTest: () => {
 			pace.reset();
 			finished = null;
+			openAsk.clear();
 		}
 	};
 }

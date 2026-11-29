@@ -26,7 +26,8 @@ export const ASK_MAX_WAIT_S = 60;
 /**
  * @typedef {{label: string, value: string, cancel?: boolean}} Choice
  * @typedef {{id: string, tool: string, summary: string, choices: Choice[], status: 'pending'|'answered'|'expired'|'applied',
- *   value?: string, apply: (value: string) => Promise<any> | any, result?: any, at: number, waiters: (() => void)[], toastId: string, key?: string}} Ask
+ *   value?: string, apply: (value: string) => Promise<any> | any, result?: any, at: number, waiters: (() => void)[], toastId: string, key?: string,
+ *   onAnswer?: (value: string) => void}} Ask
  */
 
 /** @type {Map<string, Ask>} */
@@ -40,6 +41,10 @@ function answer(ask, value) {
 	if (ask.status !== 'pending') return;
 	ask.status = 'answered';
 	ask.value = value;
+	// 108 A1: the asker hears the press itself (a No that holds whether or not the app reads the answer)
+	try {
+		ask.onAnswer?.(value);
+	} catch {}
 	debug.answered++;
 	debug.last = { tool: ask.tool, value };
 	for (const wake of ask.waiters.splice(0)) wake();
@@ -87,8 +92,8 @@ function pending(ask) {
  * Ask, or read the answer of an earlier ask.
  * @param {string} tool the tool name (a confirmId only answers the tool that asked)
  * @param {any} args the call's arguments (`confirmId`, `wait` are read here)
- * @param {{summary: string, prompt: string, choices: Choice[], apply: (value: string) => Promise<any> | any}} q
- *   `apply` runs once, with the chosen value, for a non-cancel choice
+ * @param {{summary: string, prompt: string, choices: Choice[], apply: (value: string) => Promise<any> | any, onAnswer?: (value: string) => void}} q
+ *   `apply` runs once, with the chosen value, for a non-cancel choice; `onAnswer` (optional) hears every press, when it is made
  * @returns {Promise<any>}
  */
 export async function askPerson(tool, args, q) {
@@ -125,6 +130,7 @@ export async function askPerson(tool, args, q) {
 		choices: q.choices,
 		status: 'pending',
 		apply: q.apply,
+		...(q.onAnswer ? { onAnswer: q.onAnswer } : {}),
 		at: Date.now(),
 		waiters: [],
 		toastId: ''

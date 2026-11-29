@@ -357,3 +357,45 @@ describe('one at a time, one undo step each', () => {
 		expect(JSON.stringify(r)).not.toMatch(/SECRET|example\.invalid/);
 	});
 });
+
+// claude:9's review of #700 (changes 2-5)
+describe('review: This time is one hand-over, a No holds, replies by connection, not while hidden', () => {
+	it('change 2: "This time" runs THIS hand-over only: the next one asks again, and nothing is kept for the session', async () => {
+		const x = tab({ runChat: model(['ok']) });
+		const ask = await x.call('assistant_task', { task: 'one' });
+		answerNewestAsk('This time');
+		expect((await x.call('assistant_task', { task: 'one', confirmId: ask.result.confirmId, wait: 5 })).result.done).toBe(true);
+		expect([...grants.sessionAnswers.keys()].some((k) => k.startsWith('assistant\n'))).toBe(false);
+		expect(grants.showGrants().some((g) => g.kind === 'assistant')).toBe(false);
+		expect((await x.call('assistant_task', { task: 'two' })).result.needsConfirm).toBe(true);
+	});
+	it('change 3: after No, that app\'s later hand-overs are refused without a card, even when the app never read the answer', async () => {
+		const seen = [];
+		const x = tab({ runChat: model(['ok'], seen) });
+		const ask = await x.call('assistant_task', { task: 'one' });
+		answerNewestAsk('No'); // the app never calls back with the confirmId
+		const asked = personAskDebug().asked;
+		for (const task of ['two', 'three', 'four']) {
+			const r = await x.call('assistant_task', { task });
+			expect(r.error.code).toBe('refused');
+			expect(r.error.message).toMatch(/answered No to hand-overs from Claude in this session, so they were not asked again/);
+			expect(r.error.message).toMatch(/Settings ▸ Privacy/);
+		}
+		expect(personAskDebug().asked).toBe(asked);
+		// the answer itself still reads as a No; another app is asked for itself
+		expect((await x.call('assistant_task', { task: 'one', confirmId: ask.result.confirmId, wait: 1 })).result.cancelled).toBe(true);
+		expect((await x.call('assistant_task', { task: 'two' }, 'edit', 'g_gpt')).result.needsConfirm).toBe(true);
+		expect(seen).toEqual([]);
+		// the person's own switch in Settings ▸ Privacy (Always) still lets it go
+		grants.setAlways('assistant', true, 'Claude');
+		expect((await x.call('assistant_task', { task: 'five' })).result.done).toBe(true);
+	});
+	it('change 3: one open question per app: a new task while the card is up gets that card\'s confirmId, not a second card', async () => {
+		const x = tab({ runChat: model(['ok']) });
+		const ask = await x.call('assistant_task', { task: 'one' });
+		const asked = personAskDebug().asked;
+		const again = await x.call('assistant_task', { task: 'something else' });
+		expect(again.error.message).toContain(ask.result.confirmId);
+		expect(personAskDebug().asked).toBe(asked);
+	});
+});

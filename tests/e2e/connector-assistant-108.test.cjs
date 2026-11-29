@@ -1,16 +1,19 @@
 // 108 A1 — HAND A TASK TO THE PERSON'S OWN ASSISTANT through a real connector tab (the fake relay) and the real
 // Assistant chat loop, with its AI provider STUBBED (page.route on a mock base: no real provider, no real key).
 //   1. status.assistant; the tab answers assistant_task; the first hand-over asks (kind assistant, its own question:
-//      an "Allow everything" saved on 1.87.0 does not cover it); Always; the Assistant builds; the reply is data;
-//      Settings > Privacy lists it; the whole hand-over is ONE undo step
+//      an "Allow everything" saved on 1.87.0 does not cover it); This time; the Assistant builds; the reply is data;
+//      the whole hand-over is ONE undo step; review change 2: This time is not kept (no Privacy row)
+//   3. (runs before 2) review change 2: the next hand-over asks again; Always; Settings > Privacy lists it. THE PROOF ROW:
+//      an app without the play grant hands over "start Play": the Assistant is refused (asked) the same way the app is,
+//      and Play does not start; a task that opens a refused surface is refused there; a hand-over cannot start one
 //   2. THE PROOF ROW: both started at once: the second waits; undo takes back one hand-over, not half of each; the app's
 //      own edit while a run goes is refused busy
-//   3. THE PROOF ROW: an app without the play grant hands over "start Play": the Assistant is refused (asked) the same
-//      way the app is, and Play does not start; a task that opens a refused surface is refused there; a hand-over
-//      cannot start a hand-over
-//   4. THE PROOF ROW: under Always the on-screen line (the app, the first 120 characters, Stop) is there; Stop ends the
-//      run and the undo step holds what was done
-//   5. refusals: a task over 2,000 characters, a look-only connection, no provider; Revoke asks again
+//   4. THE PROOF ROW: under Always the on-screen line (the app, the first 120 characters, Stop) is there; review change 4:
+//      another connection of the same app name cannot read this run's reply; review change 5: a hand-over while the tab is
+//      in the background is refused and the run already going goes on; Stop ends the run and the undo step holds what
+//      was done; the closing line stays (sticky, with its close button)
+//   5. refusals: a task over 2,000 characters, a look-only connection, no provider; Revoke asks again; No; review change 3:
+//      after No the next hand-over is refused without a card
 // One page, nothing asserted on a frame (drawing paused once the tab is connected). Holds live in a PAGE fetch wrapper,
 // never in a route handler (a sleeping route handler stalls later clicks).
 // Run: APP_URL='https://theprototype.app:7450/' npm run e2e -- connector-assistant-108
@@ -36,7 +39,7 @@ function scripted(body) {
 	if (word === 'HUT') return done === 0 ? toolSse('create_objects', box('Hut108')) : textSse('Built a hut called Hut108.');
 	if (word === 'TWO-A') return done === 0 ? toolSse('create_objects', box('A1')) : done === 1 ? toolSse('create_objects', box('A2')) : textSse('A done');
 	if (word === 'TWO-B') return done === 0 ? toolSse('create_objects', box('B1')) : done === 1 ? toolSse('create_objects', box('B2')) : textSse('B done');
-	// 3: ONE hand-over tries all three (6 hand-overs in 10 minutes is the limit, and this suite makes exactly 6)
+	// 3: ONE hand-over tries all three (6 hand-overs in 10 minutes is the limit; this suite starts 5 runs, and a 7th ask would be paced)
 	if (word === 'MIX') return done === 0 ? toolSse('play_mode', { do: 'start' }) : done === 1 ? toolSse('show', { action: 'panel', name: 'Settings' }) : done === 2 ? toolSse('assistant_task', { task: 'again' }) : textSse('Tried Play, Settings and a hand-over.');
 	if (word === 'SLOW') return done === 0 ? toolSse('create_objects', box('Slow1')) : done === 1 ? toolSse('create_objects', box('Slow2')) : textSse('slow done');
 	return textSse('OK');
@@ -125,7 +128,7 @@ h.run(async () => {
 	const ask = await call('assistant_task', { task: 'HUT please build a small hut' });
 	h.check(ask?.result?.needsConfirm === true && /may cost you credits/.test(ask.result.summary ?? ''), `an Allow everything saved on 1.87.0 does not cover it: asked (${short(ask)})`);
 	h.check(!seen.length, 'nothing reached the provider while it asks');
-	h.check((await answerAsk('Always')) !== 'none', 'the person answers Always');
+	h.check((await answerAsk('This time')) !== 'none', 'the person answers This time');
 	const before = (await steps()).length;
 	const hut = await call('assistant_task', { task: 'HUT please build a small hut', confirmId: ask?.result?.confirmId, wait: 10 }, 'edit', 90000);
 	h.check(hut?.result?.done === true && hut.result.reply?.data === true && /Hut108/.test(hut.result.reply.text), `the reply comes back as data (${short(hut?.result)})`);
@@ -136,29 +139,9 @@ h.run(async () => {
 	h.check(offered.length > 5 && !offered.includes('assistant_task') && !offered.includes('status') && !offered.includes('install_modules'), `the run was offered the app's tools minus the hand-over, the connector's own and the blocked ones (${offered.length})`);
 	const s1 = await steps();
 	h.check(s1.length === before + 1 && /^Claude \(connector\): Assistant task/.test(s1.at(-1).label), `ONE undo step for the whole hand-over (${short(s1.slice(-2))})`);
-	const grants = await page.evaluate(() => window.__tp.test.v1.showGrants.showGrants());
-	h.check(grants.some((g) => g.kind === 'assistant' && g.answer === 'always' && g.app === 'Claude'), 'Settings > Privacy lists it (Always, Claude)');
-
-	// ---- 2 ----------------------------------------------------------------------------------------------------
-	console.log('\n=== 2. the proof row: both at once, the second waits; one undo each ===');
-	const n0 = (await steps()).length;
-	const idA = send('assistant_task', { task: 'TWO-A first task' });
-	await h.eventually(async () => (await names()).includes('A1'), (x) => x === true, 'A is running (A1 made, held)', 30000);
-	const idB = send('assistant_task', { task: 'TWO-B second task' });
-	await new Promise((r) => setTimeout(r, 1500));
-	h.check(!(await names()).includes('B1'), 'the second hand-over waits while the first runs');
-	const own = await call('create_objects', { objects: [{ kind: 'primitive', primitive: 'Box', name: 'Mine' }] });
-	h.check(own?.error?.code === 'busy' && !(await names()).includes('Mine'), `the app's own edit while a run goes is refused busy (${short(own)})`);
-	const st2 = await call('status', {}, 'read');
-	h.check(st2?.result?.assistant?.busy === true, 'status.assistant.busy while it runs (a read passes)');
-	await page.evaluate(() => (window.__hold108['TWO-A'] = false));
-	const [fa, fb] = [await relay.answer(idA, 90000), await relay.answer(idB, 90000)];
-	h.check(fa?.result?.reply?.text === 'A done' && fb?.result?.reply?.text === 'B done', `both answered (${short(fa?.result?.reply)} ${short(fb?.result?.reply)})`);
-	const s2 = await steps();
-	h.check(s2.length === n0 + 2 && /“TWO-A/.test(s2.at(-2).label) && /“TWO-B/.test(s2.at(-1).label), `two steps, A then B (${short(s2.slice(-2))})`);
-	await page.evaluate(() => window.__tp.test.v1.history.undo());
-	const after = await names();
-	h.check(after.includes('A1') && after.includes('A2') && !after.includes('B1') && !after.includes('B2'), `one undo takes back B whole and leaves A whole (${short(after)})`);
+	// review change 2: "This time" was this one hand-over (it spends the person's credits): nothing is kept for the session
+	const grants1 = await page.evaluate(() => ({ list: window.__tp.test.v1.showGrants.showGrants(), keys: [...window.__tp.test.v1.showGrants.sessionAnswers.keys()] }));
+	h.check(!grants1.list.some((g) => g.kind === 'assistant') && !grants1.keys.some((k) => k.startsWith('assistant\n')), `This time is not kept for the session: no Privacy row (${short(grants1.list.filter((g) => g.kind === 'assistant'))})`);
 
 	// ---- 3 ----------------------------------------------------------------------------------------------------
 	console.log('\n=== 3. the proof row: no escalation, no loops ===');
@@ -168,7 +151,14 @@ h.run(async () => {
 	// the same answer either way: asked (needsConfirm), or refused with the same words, never run
 	const kindOf = (r) => (r?.needsConfirm ? 'asked' : r?.error ? 'refused: ' + String(r.error?.message ?? r.error).replace(/^[^:]*: /, '') : 'ran');
 	const seenBefore = seen.length;
-	const mix = await call('assistant_task', { task: 'MIX start Play, open my Settings, then hand this on' }, 'edit', 90000);
+	// review change 2: This time was the first hand-over only, so this one asks again; the person answers Always
+	const mixTask = { task: 'MIX start Play, open my Settings, then hand this on' };
+	const mixAsk = await call('assistant_task', mixTask);
+	h.check(mixAsk?.result?.needsConfirm === true, `This time held for one hand-over only: the next one asks again (${short(mixAsk)})`);
+	h.check((await answerAsk('Always')) !== 'none', 'the person answers Always');
+	const mix = await call('assistant_task', { ...mixTask, confirmId: mixAsk?.result?.confirmId, wait: 10 }, 'edit', 90000);
+	const grants3 = await page.evaluate(() => window.__tp.test.v1.showGrants.showGrants());
+	h.check(grants3.some((g) => g.kind === 'assistant' && g.answer === 'always' && g.app === 'Claude'), 'Settings > Privacy lists it (Always, Claude)');
 	// the last request of the run carries every tool result, in order
 	const lastTurn = seen.slice(seenBefore).filter((b) => (b?.messages ?? []).some((m) => m.role === 'tool')).at(-1);
 	const results = (lastTurn?.messages ?? []).filter((m) => m.role === 'tool').map((m) => {
@@ -192,6 +182,27 @@ h.run(async () => {
 	h.check(/not something show opens/.test(String(innerSettings?.error ?? '')) && /not something show opens/.test(err(directSet) || JSON.stringify(directSet)), `a refused surface is refused there, as for the app (${short(innerSettings)})`);
 	h.check(/cannot start a hand-over/.test(String(innerLoop?.error ?? '')), `a hand-over cannot start a hand-over (${short(innerLoop)})`);
 	h.check(seen.slice(seenBefore).every((b) => !/not the person\):\nagain/.test(String(b?.messages?.find((m) => m.role === 'user')?.content ?? ''))), 'no second run was started');
+
+	// ---- 2 ----------------------------------------------------------------------------------------------------
+	console.log('\n=== 2. the proof row: both at once, the second waits; one undo each ===');
+	const n0 = (await steps()).length;
+	const idA = send('assistant_task', { task: 'TWO-A first task' });
+	await h.eventually(async () => (await names()).includes('A1'), (x) => x === true, 'A is running (A1 made, held)', 30000);
+	const idB = send('assistant_task', { task: 'TWO-B second task' });
+	await new Promise((r) => setTimeout(r, 1500));
+	h.check(!(await names()).includes('B1'), 'the second hand-over waits while the first runs');
+	const own = await call('create_objects', { objects: [{ kind: 'primitive', primitive: 'Box', name: 'Mine' }] });
+	h.check(own?.error?.code === 'busy' && !(await names()).includes('Mine'), `the app's own edit while a run goes is refused busy (${short(own)})`);
+	const st2 = await call('status', {}, 'read');
+	h.check(st2?.result?.assistant?.busy === true, 'status.assistant.busy while it runs (a read passes)');
+	await page.evaluate(() => (window.__hold108['TWO-A'] = false));
+	const [fa, fb] = [await relay.answer(idA, 90000), await relay.answer(idB, 90000)];
+	h.check(fa?.result?.reply?.text === 'A done' && fb?.result?.reply?.text === 'B done', `both answered (${short(fa?.result?.reply)} ${short(fb?.result?.reply)})`);
+	const s2 = await steps();
+	h.check(s2.length === n0 + 2 && /“TWO-A/.test(s2.at(-2).label) && /“TWO-B/.test(s2.at(-1).label), `two steps, A then B (${short(s2.slice(-2))})`);
+	await page.evaluate(() => window.__tp.test.v1.history.undo());
+	const after = await names();
+	h.check(after.includes('A1') && after.includes('A2') && !after.includes('B1') && !after.includes('B2'), `one undo takes back B whole and leaves A whole (${short(after)})`);
 
 	console.log('\n=== 4. the proof row: the line and Stop under Always ===');
 	const n4 = (await steps()).length;
@@ -234,6 +245,11 @@ h.run(async () => {
 	await answerAsk('No');
 	const no = await call('assistant_task', { task: 'HUT', confirmId: again?.result?.confirmId, wait: 10 });
 	h.check(no?.result?.cancelled === true, 'No: nothing runs');
+	// review change 3: the No holds for the session: the next hand-over from Claude is refused without a card
+	const askedNo = await page.evaluate(() => window.__tp.test.v1.personAsk.personAskDebug().asked);
+	const afterNo = await call('assistant_task', { task: 'HUT one more time' });
+	h.check(afterNo?.error?.code === 'refused' && /answered No to hand-overs from Claude in this session/.test(err(afterNo)) && /Settings ▸ Privacy/.test(err(afterNo)), `after No the next hand-over is refused and says so (${short(afterNo)})`);
+	h.check((await page.evaluate(() => window.__tp.test.v1.personAsk.personAskDebug().asked)) === askedNo, 'and no second card was put up');
 
 	await h.finish(browser);
 });

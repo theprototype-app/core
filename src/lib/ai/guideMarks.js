@@ -179,6 +179,25 @@ function ensureLayer() {
 	window.addEventListener('keydown', onKey, { capture: true });
 }
 
+/**
+ * The chip is the person's way out, so no toast may sit on it: the toast stack is centred under the top bar and, on a
+ * window about 560-900 px wide (an unfolded phone), it reaches over the chip at the top-left — the app's own one-time
+ * "can draw guide marks" toast does exactly that on the first marks. While a toast overlaps it, the chip steps down
+ * below the lowest one; it returns to its place when they go. Reads rects only (one per toast) while marks are up.
+ * @param {HTMLElement} chip
+ */
+function clearOfToasts(chip) {
+	chip.style.top = '';
+	const c = chip.getBoundingClientRect();
+	let bottom = 0;
+	for (const t of document.querySelectorAll('.toasts-stack .tp-toast')) {
+		const r = t.getBoundingClientRect();
+		if (r.width < 1 || r.height < 1) continue;
+		if (r.right > c.left && r.left < c.right && r.bottom > c.top && r.top < c.bottom + 8) bottom = Math.max(bottom, r.bottom);
+	}
+	if (bottom > 0 && bottom + 8 + c.height < innerHeight) chip.style.top = Math.round(bottom + 8) + 'px';
+}
+
 /** draw one frame (or take the layer down) @param {ReturnType<typeof computeFrame>} f */
 function paint(f) {
 	if (!dom) return;
@@ -197,6 +216,7 @@ function paint(f) {
 	if (anyUi && !dom.ui.isConnected) dom.host.appendChild(dom.ui);
 	if (!anyUi) dom.ui.remove();
 	if (!dom.chip.isConnected) dom.host.appendChild(dom.chip);
+	clearOfToasts(dom.chip);
 	if (sig === dom.sig) return;
 	dom.sig = sig;
 	const { layer, svg } = dom;

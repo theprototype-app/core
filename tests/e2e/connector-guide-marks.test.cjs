@@ -256,6 +256,9 @@ h.run(async () => {
 	await page.evaluate((u) => {
 		const s = window.__tp.test.v1;
 		s.showGrants.setAlways('read', true, 'Claude');
+		// the chat window off: narrowed for the "follows" row, its column lands over the Inspector (m2: the mark then
+		// reads "not visible", which is right, but it is not the row's question)
+		s.chatHidden.set('hidden');
 		s.objectActions.applySelectionSet([u], false);
 		s.inspectorClose.set(false);
 		s.sidebars.toggleSidebar('right', true);

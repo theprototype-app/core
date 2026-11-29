@@ -1256,3 +1256,60 @@ export async function controlSimulationTool(args) {
 	}
 	return { error: 'unknown action "' + args?.action + '" — start | stop | pause | resume | reset' };
 }
+
+// ---- 107b-nodes (N1): the node DEBUGGER by tool ---------------------------------------------------------------
+// flowDebug is LOCAL by design (this device's breakpoints and watches, never node data, never sent), and step /
+// resume / pause act only on this tab's own Play, outside a headset (flowDebug.rearm). So the tool acts only on
+// the person's own tab, never starts Play, and asks nothing (QUESTIONS-107b-nodes Q1).
+
+/**
+ * flow_debug {do, nodes?, watch?}
+ * @param {any} args @returns {Promise<any>}
+ */
+export async function flowDebugTool(args) {
+	const { DEBUG_DO, parseWatch, debugAnswer } = await import('./flowEditCore.js');
+	const d = await import('$lib/flowDebug');
+	const { watchKey } = await import('$lib/flowDebugCore.js');
+	const what = String(args?.do ?? 'status');
+	if (!DEBUG_DO.includes(/** @type {any} */ (what))) return { error: 'do: one of ' + DEBUG_DO.join(', ') };
+	/** @type {string[]} */
+	const errors = [];
+	const nodeIds = (Array.isArray(args?.nodes) ? args.nodes : typeof args?.nodes === 'string' ? [args.nodes] : []).filter((/** @type {any} */ x) => typeof x === 'string' && x);
+	/** @type {any[]} */
+	const watchList = Array.isArray(args?.watch) ? args.watch : args?.watch !== undefined ? [args.watch] : [];
+	const labelOf = (/** @type {string} */ id) => {
+		const hit = findNodeAnyGraph((/** @type {any} */ n) => n.id === id);
+		const n = /** @type {any} */ (hit)?.node;
+		return n ? String(n.data?.label || findNodeSpec(n.type)?.label || n.type) : '(not in this scene)';
+	};
+	if (what === 'break' || what === 'unbreak') {
+		if (!nodeIds.length) return { error: 'nodes: the node ids to ' + (what === 'break' ? 'put a breakpoint on' : 'take the breakpoint off') + ' (list_scene {flow} lists them)' };
+		for (const id of nodeIds.slice(0, MAX_EDIT_ITEMS)) {
+			if (what === 'break' && !findNodeAnyGraph((/** @type {any} */ n) => n.id === id)) {
+				errors.push('no flow node "' + id.slice(0, 40) + '"');
+				continue;
+			}
+			d.toggleBreakpoint(id, what === 'break');
+		}
+	} else if (what === 'clear') d.clearBreakpoints();
+	else if (what === 'watch' || what === 'unwatch') {
+		if (!watchList.length) return { error: 'watch: what to watch, e.g. ["score", "player:health", "node:<id>"]' };
+		for (const raw of watchList.slice(0, 20)) {
+			const w = parseWatch(raw);
+			if (!w) {
+				errors.push('watch: "' + String(raw).slice(0, 40) + '" is not a variable, player:<name> or node:<id>');
+				continue;
+			}
+			if (what === 'watch') d.addWatch(w);
+			else d.removeWatch(watchKey(w));
+		}
+	} else if (what === 'step' || what === 'resume' || what === 'pause') {
+		if (!d.dbg.playing) return { error: 'the person is not playing: ' + what + ' acts on their own Play (this tool never starts it)', ...debugAnswer(get(d.debugStatus), get(d.debugValues), get(d.debugBreakpoints), labelOf) };
+		if (d.dbg.xr) return { error: 'the debugger does not run in a VR headset' };
+		if (what !== 'pause' && !d.dbg.paused) return { error: 'nothing is paused: ' + what + ' continues a pause (a breakpoint, or do: "pause")', ...debugAnswer(get(d.debugStatus), get(d.debugValues), get(d.debugBreakpoints), labelOf) };
+		d.requestDebug(/** @type {'step' | 'resume' | 'pause'} */ (what));
+		// the next tick consumes the request and publishes the status
+		await new Promise((r) => setTimeout(r, 250));
+	}
+	return { ...debugAnswer(get(d.debugStatus), get(d.debugValues), get(d.debugBreakpoints), labelOf), ...(errors.length ? { errors } : {}) };
+}

@@ -103,6 +103,11 @@
 		if (want.key !== docKey) docKey = want.key;
 		if (!screens.some((s) => s.id === want.screen)) return; // the document lands on the next pass
 		screenId = want.screen;
+		// 107b-nodes (N1): select_hud picks elements too (the screen's own ids; an id gone since is dropped)
+		if (Array.isArray(want.elements)) {
+			const here = screens.find((s) => s.id === want.screen)?.elements ?? [];
+			setPicks(want.elements.filter((/** @type {string} */ id) => here.some((el) => el.id === id)));
+		}
 		hudEditorFocus.set(null);
 	});
 	const screen = $derived(screens.find((s) => s.id === screenId) ?? null);

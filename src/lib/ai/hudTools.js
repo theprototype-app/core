@@ -346,6 +346,45 @@ async function hudPanelTool(args) {
 	});
 }
 
+/**
+ * 107b-nodes (N1): select_hud — the HUD Editor on a screen, with elements picked, on the person's OWN screen. It opens
+ * the editor (or brings it forward) under show's PANEL kind ("open and close your panels and select things in them":
+ * the same first-use question, answers, pacing; showTool.gateShowKind), never in Play. Changes nothing in the HUD.
+ * @param {any} args @param {{by?: string}} [ctx]
+ */
+export async function selectHudTool(args, ctx = {}) {
+	const where = docKeyOf(args);
+	if ('error' in where) return { error: where.error };
+	const doc = hudDocOf(where.key);
+	if (!doc) return { error: 'there is no HUD here yet: create_hud first' };
+	/** @type {string[]} */
+	const ids = (Array.isArray(args?.elements) ? args.elements : typeof args?.elements === 'string' ? [args.elements] : []).map(String);
+	const firstHit = ids.length ? findElement(doc, ids[0]) : null;
+	const screen = args?.screen !== undefined && args?.screen !== '' ? findScreen(doc, args.screen) : (firstHit?.screen ?? findScreen(doc, doc.active) ?? doc.screens[0]);
+	if (!screen) return { error: 'no screen "' + String(args?.screen).slice(0, 40) + '" (list_hud names them)' };
+	const missing = ids.filter((id) => !screen.elements.some((/** @type {any} */ e) => e.id === id));
+	if (missing.length) return { error: 'not on screen "' + screen.name + '": ' + missing.slice(0, 5).join(', ') + ' (select elements of one screen; list_hud says where each one is)' };
+	const { isLocked } = await import('../../stores/sceneStore.js');
+	if (get(isLocked) === true) return { error: 'the person is playing: the HUD Editor belongs to Edit. Ask them to press Esc, then call again', refused: true, playing: true };
+	const { gateShowKind } = await import('./showTool.js');
+	return gateShowKind('panel', args, String(ctx.by || 'The assistant'), async () => {
+		const { PANEL_BY_ID } = await import('./panelsCore.js');
+		const P = await import('./panels.js');
+		const panel = PANEL_BY_ID.hud;
+		const wasOpen = !!(await P.readPanel('hud'))?.open;
+		await (wasOpen ? P.bringForward(panel) : P.openPanel(panel));
+		const { hudEditorFocus } = await import('$lib/hudDocs');
+		hudEditorFocus.set({ key: where.key, screen: screen.id, elements: ids, at: Date.now() });
+		return {
+			hudEditor: (wasOpen ? 'brought forward' : 'opened') + ' on "' + screen.name + '"',
+			hud: where.key,
+			screen: { id: screen.id, name: screen.name },
+			selected: ids,
+			note: 'Only the person\'s HUD Editor changed: nothing in the HUD, nothing on anyone else\'s screen.'
+		};
+	});
+}
+
 /** @param {string} name @param {any} args */
 export async function hudTool(name, args) {
 	switch (name) {

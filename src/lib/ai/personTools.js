@@ -174,6 +174,43 @@ export const PERSON_AI_TOOLS = [
 				}
 			}
 		}
+	},
+	// 107b-nodes (N1): the node debugger and the HUD Editor's selection, on the person's own screen
+	{
+		type: 'function',
+		function: {
+			name: 'flow_debug',
+			description:
+				"The person's node Debugger, in THEIR tab and THEIR Play only (breakpoints and watches are this device's: never in the scene, never sent). " +
+				'do: status (the default: mode, where it paused, the paused node\'s wire values, the watches) | break / unbreak (nodes) | clear | step | resume | pause | watch / unwatch (watch: "score", "player:health", "node:<id>"). ' +
+				'A breakpoint pauses their game when that node fires and opens the Debugger; step / resume / pause act only while they play. It never starts Play.',
+			parameters: {
+				type: 'object',
+				properties: {
+					do: { type: 'string', enum: ['status', 'break', 'unbreak', 'clear', 'step', 'resume', 'pause', 'watch', 'unwatch'] },
+					nodes: { type: 'array', items: { type: 'string' }, description: 'flow node ids' },
+					watch: { type: 'array', items: { type: 'string' }, description: 'a variable, player:<name> or node:<id>' }
+				}
+			}
+		}
+	},
+	{
+		type: 'function',
+		function: {
+			name: 'select_hud',
+			description:
+				"Show the person a HUD screen and select elements in THEIR HUD Editor (opened or brought forward; never in Play). It rides show's panel answer (the same first-use question; asked: call again with the confirmId). Changes nothing in the HUD.",
+			parameters: {
+				type: 'object',
+				properties: {
+					screen: { type: 'string', description: 'screen id or name (default: the screen of the first element, else the one that shows)' },
+					elements: { type: 'array', items: { type: 'string' }, description: 'element ids on that screen to select' },
+					camera: { type: 'string', description: 'a camera uuid for its own HUD' },
+					confirmId: { type: 'string', description: 'from a needsConfirm answer' },
+					wait: { type: 'number', description: 'with confirmId: seconds to wait (at most 60)' }
+				}
+			}
+		}
 	}
 ];
 
@@ -202,5 +239,7 @@ export async function runPersonTool(name, args, opts) {
 	if (name === 'ui_state') return (await import('./uiStateTool.js')).uiState(args);
 	if (name === 'scene_stats') return (await import('./uiStateTool.js')).sceneStats(args, { by: byOf(opts) });
 	if (name === 'show_timeline') return (await import('./timelineRun.js')).showTimeline(args, { by: byOf(opts) }); // 107b-timeline (timelineShow.js rides the timelineRun chunk)
+	if (name === 'flow_debug') return (await import('./flowTools.js')).flowDebugTool(args); // 107b-nodes (rides the flow tools' chunk)
+	if (name === 'select_hud') return (await import('./hudTools.js')).selectHudTool(args, { by: byOf(opts) }); // 107b-nodes
 	return { error: 'unknown tool "' + name + '"' };
 }

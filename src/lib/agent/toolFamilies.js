@@ -29,10 +29,10 @@ export const FAMILY_ACTIONS = Object.freeze({
 		preset: 'set_look_preset',
 		bake: 'bake_light'
 	},
-	run: { inspect: 'inspect_runtime', validate: 'validate_scene', logs: 'logs', photo: 'take_photo', ui: 'ui_state', stats: 'scene_stats' },
+	run: { inspect: 'inspect_runtime', validate: 'validate_scene', logs: 'logs', photo: 'take_photo', ui: 'ui_state', stats: 'scene_stats', debug: 'flow_debug' }, // 107b-nodes: debug
 	assets: { search: 'search_assets', place: 'place_asset', prefab: 'prefab', image: 'add_image', upload: 'upload_asset', fonts: 'list_fonts' },
 	effects: { terrain: 'terrain', scatter: 'scatter', water: 'water', particles: 'create_particles', sound: 'place_sound', music: 'set_music' },
-	hud: { create: 'create_hud', list: 'list_hud', update: 'edit_hud', panel: 'hud_panel' },
+	hud: { create: 'create_hud', list: 'list_hud', update: 'edit_hud', panel: 'hud_panel', select: 'select_hud' }, // 107b-nodes: select
 	game_setup: {
 		spawn: 'place_spawn',
 		play_camera: 'set_play_camera',

@@ -1620,7 +1620,7 @@ const FACES_SCHEMA = {
 	description: 'which faces: {"normal": "up"|"down"|"+x"|"-x"|"+z"|"-z"|[x,y,z], "angle": 30}, {"box": {"min": [..], "max": [..]}} (local space), {"indices": [..]} or {"all": true}; filters AND together'
 };
 const CONFIRM_SCHEMA = {
-	confirmId: { type: 'string', description: 'the id a needsConfirm answer gave: repeat the call with it to get the host\'s answer and apply' },
+	confirmId: { type: 'string', description: 'the id a needsConfirm answer gave: repeat the call with it to get the host\'s answer and apply. If they answer This session or Always, later calls of that kind apply at once (allowedFor)' },
 	wait: { type: 'number', description: 'with confirmId: seconds to wait for the answer (up to 60)' }
 };
 

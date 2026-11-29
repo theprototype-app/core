@@ -15,6 +15,6 @@
 		],
 		"count": 10
 	},
-	"status": { "joined": true, "you": { "peerId": "me-1", "name": "Alex", "role": "host", "you": true }, "role": "host", "canEdit": true, "users": [{ "peerId": "me-1", "name": "Alex", "you": true }] },
+	"status": { "joined": true, "you": { "peerId": "me-1", "name": "Alex", "role": "host", "you": true }, "role": "host", "canEdit": true, "access": "edit", "openQuestions": [], "users": [{ "peerId": "me-1", "name": "Alex", "you": true }] },
 	"where_are_users": { "users": [{ "peerId": "me-1", "name": "Alex", "you": true, "position": [0, 1.6, 4], "yaw": 3.14159, "forward": [0, 0, -1], "floor": 0, "ahead1_5m": [0, 0, 2.5], "ahead3m": [0, 0, 1] }] }
 }

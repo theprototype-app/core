@@ -7,7 +7,7 @@
 /** standalone connector tools: the listed description (their own text, before the guidance lines) */
 export const CONNECTOR_BRIEF = Object.freeze({
 	status:
-		'Where the agent is: connection state, whether the host has let it in, its role (viewer edits stay local), the app version, and why any tool is missing. sceneBudget says how heavy the scene is (objects, triangles, draw calls, textures, lights, frame time p95, tier green / amber / red): build lighter, or stop adding, while it is not green; top = the objects to lighten first.',
+		'Where the agent is: connection state, whether the host has let it in, its role (viewer edits stay local), the app version, and why any tool is missing. sceneBudget says how heavy the scene is (objects, triangles, draw calls, textures, lights, frame time p95, tier green / amber / red): build lighter, or stop adding, while it is not green; top = the objects to lighten first. access: look-only (read only) or edit. openQuestions = the questions still waiting, each with its confirmId: use it rather than asking again.',
 	screenshot:
 		'See the scene: a PNG of a clean frame (no gizmos, no people) from a temporary camera, never moving anyone\'s view. view: current | top | front | iso | focus | camera (focus needs uuid or uuids; camera looks through the scene camera uuid); from = an angle or {yaw, pitch}; camera = a free {position, target}. Answers with the camera it used and frame: the picture in words, for a client that cannot see images. postEffects: true draws the scene\'s post effects too; hud: true the game HUD on top; avatars: true keeps the people in.',
 	where_are_users:

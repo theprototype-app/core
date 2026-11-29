@@ -24,7 +24,7 @@
 import { get } from 'svelte/store';
 import { showToastById, specatorMode } from '../../stores/appStore';
 import { globalCamera, orbitControls, globalRenderer, objectsGroup, TControls, isLocked, selectedObjects, marqueeRect, isVRMode } from '../../stores/sceneStore';
-import { askPerson } from './personAsk.js';
+import { askPerson, askKnown } from './personAsk.js';
 import { SHOW_PANELS, SHOW_KINDS, SHOW_PER_MINUTE, CAMERA_GAP_MS, FLY_MS, KIND_WORDS, panelOf, deniedPanel, frameBox, isVec3, findRange, MORE_KIND } from './showCore.js';
 import { targetOf } from './panelsCore.js';
 import { createRateLimit, resolveRef, isTextName, extOf } from './filesCore.js';
@@ -32,6 +32,8 @@ import { isDirty } from '../codeTabs';
 // 107b P1: play_mode / press_game ride this lazy chunk (no build file of their own)
 export { playModeTool, pressGameTool, playToolResetForTest, playToolDebug } from './playTool.js';
 import { sessionAnswers, alwaysAllowed, setAlways, GRANT_KINDS } from './showGrants.js';
+// 107b L1: layouts and docking, in show's own chunk (a chunk of its own would pass the export's file ceiling)
+import * as L1M from './showLayout.js';
 
 /** this page's answers: 'session' (This time) | 'no' — 107: kept in showGrants so Settings lists them with Revoke */
 const answers = sessionAnswers;
@@ -215,6 +217,9 @@ async function layoutLockedWhy() {
 	return get(layoutLocked) ? 'the person locked the layout (Windows ▸ Lock layout): moving panels and applying a layout wait until they unlock it' : '';
 }
 
+/** 107b L1: what showLayout.js needs from show's rules @param {string} by */
+const layoutCtx = (by) => ({ by, fail, line, push, inVR });
+
 /** @param {any} args @param {string} by */
 async function panelAction(args, by) {
 	const core = await import('./panelsCore.js');
@@ -236,8 +241,12 @@ async function panelAction(args, by) {
 	const p = core.PANEL_BY_ID[id];
 	const label = p.title;
 	const P = await import('./panels.js');
-	const STATES = ['open', 'close', 'focus', 'toggle', 'move', 'maximize', 'restore', 'collapse', 'expand'];
+	const STATES = ['open', 'close', 'focus', 'toggle', 'move', 'maximize', 'restore', 'collapse', 'expand', 'popout'];
 	if (!STATES.includes(state)) return fail('state: ' + STATES.join(', '));
+	// 107b L1 (showLayout.js): the Inspector's sections and filter; a pop-out asks for the person's own click
+	if ((p.via === 'inspector' || p.via === 'scene') && (args.section !== undefined || args.filter !== undefined))
+		return L1M.inspectorAction(p, args, layoutCtx(by));
+	if (state === 'popout') return L1M.popoutAsk(p, layoutCtx(by));
 	const before = await P.readPanel(id);
 	const was = !!before?.open;
 	const sameAs = { id, ...(asked.trim().toLowerCase() !== label.toLowerCase() ? { asked } : {}) };
@@ -274,6 +283,17 @@ async function panelAction(args, by) {
 	}
 
 	if (state === 'maximize' || state === 'restore') {
+		// 107b L1: a FLOATING window maximizes too (its Size > Full, or the dock's Maximize); restore puts back what that changed
+		const L1 = L1M;
+		if (state === 'maximize' && before?.where === 'floating') return { ...sameAs, ...(await L1.maximizeFloating(p, true, layoutCtx(by))) };
+		if (state === 'restore') {
+			const back = await L1.maximizeFloating(p, false, layoutCtx(by));
+			if (back) {
+				line(by + ' put ' + label + ' back as it was');
+				return { ...sameAs, ...back };
+			}
+		}
+		if (state === 'maximize' && inVR()) return fail('the person is in a VR headset: their windows are not on a screen there', { refused: true, vr: true });
 		const r = await P.maximizePanel(p, state === 'maximize');
 		if ('error' in r) return fail(r.error);
 		const fm = await import('../focusMode');
@@ -293,6 +313,9 @@ async function panelAction(args, by) {
 	if (state === 'move' || (args.to && state === 'open')) {
 		const locked = await layoutLockedWhy();
 		if (locked) return fail(locked, { refused: true, locked: true });
+		// 107b L1: no layout moves in a headset or under the person's drag
+		const notNow = await L1M.layoutNotNow(layoutCtx(by));
+		if (notNow) return fail(notNow.error, notNow.extra);
 	}
 	if (state === 'move') {
 		const to = String(args.to ?? '');
@@ -351,9 +374,13 @@ async function layoutAction(args, by) {
 	const notNow = await panelsNotNow();
 	if (notNow) return fail(notNow.error, notNow.extra);
 	const L = await import('../uiLayouts');
+	const L1 = L1M;
 	const list = /** @type {any[]} */ (get(L.uiLayouts));
 	const state = String(args.state ?? 'apply');
 	const name = String(args.name ?? '').trim();
+	// 107b L1: full screen is the person's own click; list reads (showTool answers it before any question)
+	if (state === 'fullscreen') return L1.fullscreenAsk(layoutCtx(by));
+	if (state === 'list') return L1.layoutList();
 	if (!name) return fail('name: the layout\'s name. Saved layouts: ' + (list.map((l) => l.name).join(', ') || 'none yet'), { layouts: list.map((l) => l.name) });
 	const hit = list.find((l) => String(l.name).toLowerCase() === name.toLowerCase());
 	if (state === 'save') {
@@ -368,21 +395,28 @@ async function layoutAction(args, by) {
 		line(by + ' saved your layout as "' + r.layout.name + '"');
 		return { layout: r.layout.name, saved: true, layouts: get(L.uiLayouts).map((/** @type {any} */ l) => l.name) };
 	}
-	if (state !== 'apply') return fail('layout state: apply (default) or save');
-	const locked = await layoutLockedWhy();
-	if (locked) return fail(locked, { refused: true, locked: true });
+	if (state === 'delete') return L1.layoutDelete(args, layoutCtx(by));
+	if (state !== 'apply') return fail('layout state: apply (default), save, list, delete or fullscreen');
 	if (!hit) return fail('no layout "' + name + '": nothing changed. Saved layouts: ' + (list.map((l) => l.name).join(', ') || 'none yet'), { layouts: list.map((l) => l.name) });
-	const beforeRec = L.captureLayout('before');
-	const beforeActive = get(L.activeLayoutId);
-	const ok = await L.applyLayout(hit.id);
-	if (!ok) return fail('the layout could not be applied right now (another one is applying): try again in a moment');
-	push('applied the layout "' + hit.name + '"', async () => {
-		await L.applyLayoutRecord(beforeRec);
-		L.activeLayoutId.set(beforeActive);
-		return 'put the layout from before back';
-	});
-	line(by + ' applied your layout "' + hit.name + '"');
-	return { layout: hit.name, applied: true };
+	const held = await L1.layoutNotNow(layoutCtx(by));
+	if (held) return fail(held.error, held.extra);
+	// 107b L1 (proof row): applying closes every panel through the workspace, which skips Code's own unsaved question,
+	// so unsaved Code tabs ask the person first (their buttons only; the answer comes back with the confirmId)
+	const dirty = await L1.unsavedCodeTabs();
+	const known = askKnown('show-layout', args.confirmId);
+	if (dirty || known) {
+		const q = { ...(known ? { confirmId: args.confirmId, wait: args.wait } : {}), action: 'layout', name: hit.name };
+		return askPerson('show-layout', q, {
+			summary: 'apply the layout "' + hit.name + '" over ' + dirty + ' unsaved Code tab' + (dirty === 1 ? '' : 's'),
+			prompt: by + ' wants to apply your layout "' + hit.name + '". Code has ' + dirty + ' unsaved tab' + (dirty === 1 ? '' : 's') + ': the layout closes and reopens your panels (the text stays in its tabs, still unsaved). Apply it?',
+			choices: [
+				{ label: 'Apply', value: 'apply' },
+				{ label: 'Cancel', value: 'cancel', cancel: true }
+			],
+			apply: () => L1.applyNamed(hit, layoutCtx(by))
+		});
+	}
+	return L1.applyNamed(hit, layoutCtx(by));
 }
 
 // ---------------------------------------------------------------- camera
@@ -595,20 +629,22 @@ export async function showTool(args, ctx = {}) {
 		const { readPanels } = await import('./panels.js');
 		return readPanels();
 	}
+	// 107b L1: the saved layouts only read too
+	if (raw === 'layout' && String(a.state ?? '') === 'list') return L1M.layoutList();
 	// 107-select-files: reveal (Explorer), select (no camera), flow (Flow editor) ride the panel kind's answer (MORE_KIND)
-	if (!['panel', 'camera', 'code', 'layout', 'reveal', 'select', 'flow'].includes(raw)) return fail('action: panel, panels, layout, camera, code, reveal, select, flow or back');
+	if (!['panel', 'camera', 'code', 'layout', 'arrange', 'reveal', 'select', 'flow'].includes(raw)) return fail('action: panel, panels, layout, arrange, camera, code, reveal, select, flow or back');
 	// rule 2 first: a denied or unknown panel is refused without asking and without spending the minute's calls
 	if (raw === 'panel') {
 		const asked = String(a.name ?? a.panel ?? '');
 		if (!asked || deniedPanel(asked) || (!panelOf(asked) && !targetOf(asked))) return panelAction(a, by);
 	}
 	// 107-panels: nobody is asked about a panel change that cannot happen now (Play, a dialog, spectating)
-	if (raw === 'panel' || raw === 'layout' || MORE_KIND[raw]) {
+	if (raw === 'panel' || raw === 'layout' || raw === 'arrange' || MORE_KIND[raw]) {
 		const notNow = await panelsNotNow();
 		if (notNow) return fail(notNow.error, notNow.extra);
 	}
 	// 107-panels: a layout asks as a panel change (the same first-use kind: "open and close your panels and select things in them")
-	const action = raw === 'layout' ? 'panel' : MORE_KIND[raw] ?? raw;
+	const action = raw === 'layout' || raw === 'arrange' ? 'panel' : MORE_KIND[raw] ?? raw;
 	const busy = busyReason();
 	if (busy) return fail(busy + ': show waits until they stop (try again in a moment)', { busy: true, retryAfter: 3 });
 	// the camera's own pacing first (it is synchronous): the checks below await
@@ -627,6 +663,7 @@ export async function showTool(args, ctx = {}) {
 		debug.done++;
 		debug.last = { action: raw, at: Date.now() };
 		if (raw === 'layout') return layoutAction(a, by);
+		if (raw === 'arrange') return L1M.arrangeAction(a, layoutCtx(by));
 		if (raw === 'panel') return panelAction(a, by);
 		if (raw === 'camera') return cameraAction(a, by);
 		if (raw === 'code') return codeAction(a, by);

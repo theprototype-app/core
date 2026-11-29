@@ -17,6 +17,7 @@ import { get } from 'svelte/store';
 import { PANELS, PANEL_BY_ID, TARGETS, blockedList, paneOf } from './panelsCore.js';
 import { inspectorClose, inspectorKind, chatHidden, chatTab, showSidebar, closeSelectionInspector } from '../../stores/appStore';
 import { isLocked } from '../../stores/sceneStore';
+import { sectionList } from '../inspectorSections.js';
 
 /** @typedef {import('./panelsCore.js').PanelDef} PanelDef */
 /** @typedef {'dock'|'left'|'right'|'floating'|'window'|null} Where */
@@ -168,6 +169,8 @@ export async function readPanels() {
 	for (const p of PANELS) {
 		const s = await stateOf(p, m);
 		const panes = s.open ? await panesState(p) : undefined;
+		// 107b L1: the open Inspector's section names (show panel {section} takes them)
+		const sections = s.open && (p.via === 'inspector' || p.via === 'scene') ? sectionList(p.via === 'scene' ? 'scene' : 'properties') : [];
 		panels.push({
 			id: p.id,
 			title: p.title,
@@ -175,7 +178,8 @@ export async function readPanels() {
 			readOnly: !!p.readOnly,
 			...s,
 			...(p.panes ? { paneNames: Object.keys(p.panes) } : {}),
-			...(panes ? { panes } : {})
+			...(panes ? { panes } : {}),
+			...(sections.length ? { sections } : {})
 		});
 	}
 	const { uiLayouts, activeLayoutId } = await import('../uiLayouts');

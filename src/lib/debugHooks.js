@@ -583,6 +583,8 @@ export const DEBUG_HOOKS = [
 	// 104 C1-C3: the person's tools (files counters, the in-tab questions)
 	['filesTool', () => import('./ai/filesTool.js')],
 	['personAsk', () => import('./ai/personAsk.js')],
+	// 107b L1: the Inspector's sections by name (show panel {section})
+	['inspectorSections', () => import('./inspectorSections.js')],
 	['showTool', () => import('./ai/showTool.js')],
 	// 107-ui-state: ui_state / scene_stats and the first-use grants list
 	['uiStateTool', () => import('./ai/uiStateTool.js')],

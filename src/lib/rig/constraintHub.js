@@ -97,6 +97,11 @@ export function servoStatus(uuid, id, at) {
 	return runtime ? runtime.servoStatus(uuid, id, at) : null;
 }
 
+/** 65-servo: every servo in the scene (empty before the runtime loads) */
+export function servoOwners() {
+	return runtime ? runtime.servoOwners() : [];
+}
+
 /** GLTF "Bake constraints": parks inside `fn` keep constrained poses. @template T @param {() => T} fn @returns {T} */
 export function withConstraintsPosed(fn) {
 	return runtime ? runtime.withConstraintsPosed(fn) : fn();

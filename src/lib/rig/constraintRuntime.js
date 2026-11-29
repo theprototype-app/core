@@ -59,7 +59,7 @@ const held = new Set();
 /** @type {Map<string, {weight?: number, target?: any, at: number}>} */
 const overrides = new Map();
 /** the last frame's results, for the Inspector's status line: "uuid|id" -> {ok, miss, reason} */
-/** @type {Map<string, {ok: boolean, miss?: number, reason?: string}>} */
+/** @type {Map<string, {ok: boolean, miss?: number, reason?: string, value?: number, length?: number, stopped?: boolean}>} */
 export const lastResults = new Map();
 
 /** Something about constraints changed (a write, an apply, a load): rescan next frame. */
@@ -308,6 +308,14 @@ function servoEntry(uuid, id) {
 export function setServoCommand(uuid, id, cmd) {
 	const c = servoEntry(uuid, id);
 	return c ? commandServo(uuid + '|' + id, c, cmd) : false;
+}
+
+/** 65-servo: every servo in the scene, {uuid, id, index (its place in the stack)} (Joint Reached Target) */
+export function servoOwners() {
+	/** @type {{uuid: string, id: string, index: number}[]} */
+	const out = [];
+	for (const [uuid, { list }] of owners) list.forEach((c, index) => c.kind === 'servo' && out.push({ uuid, id: c.id, index }));
+	return out;
 }
 
 /**

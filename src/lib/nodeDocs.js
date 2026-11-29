@@ -105,6 +105,8 @@ export const NODE_DOCS = {
 	setuniform: "Writes a number, a colour or a vector inside an object's shader graph, so a trigger, a timer or a counter can drive how the material looks.",
 	constraintweight: "Sets the weight (0-1) of one of the object's constraints (1 = the first in Inspector > Constraints) while it runs: fade an IK reach or a look-at in and out.",
 	constrainttarget: "Points one of the object's constraints (1 = the first in Inspector > Constraints) at another object while it runs.",
+	jointtarget: "Sends a servo joint (Inspector > Constraints > Servo) to a target angle, or a slide to a target length, at its speed. Wire a trigger to move on a pulse; unwired, it follows the value (a HUD slider through HUD Input).",
+	jointreached: "Fires a pulse when a servo joint on the connected object finishes its move: it reached its target, or a stroke stop held it.",
 	onclick: "Fires a short pulse when its object is clicked - the bridge from user input into the graph.",
 	keypress: "Fires a pulse while a keyboard key is pressed - the bridge from your keyboard into the graph.",
 	onimpact: "Fires a pulse when the connected object hits something in a physics simulation - from any side (a wall, a target), or only when it lands with From: landing only.",

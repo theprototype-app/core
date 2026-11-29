@@ -10,7 +10,9 @@
 //      each tab's);
 //   3. save and reload: the autosave round trip (GLTF) keeps the walk; driven again it walks;
 //   4. Play here: it walks in Play;
-//   5. export (WALK_EXPORT=1, against a BUILT tree: scripts/serve-build.cjs): the exported game (an Orbit node moves
+//   5. a running simulation: the ground probe is rapier's (an invisible static slab only physics has carries the
+//      feet), and the walker's own collider is never ground;
+//   6. export (WALK_EXPORT=1, against a BUILT tree: scripts/serve-build.cjs): the exported game (an Orbit node moves
 //      the bug) boots the slim play entry and the legs step there too; no new export file.
 // Drawing is paused on a page while nothing it draws is asserted (the connect, a page boot), never while it walks:
 // the walk runs in the frame's constraint pass.
@@ -195,7 +197,53 @@ h.run(async () => {
 	await h.leavePlay(A);
 	await driveLoop(A.page, 'Crawler', false);
 
-	// --- 5. the exported game (a built tree) -----------------------------------------------------------------------
+	// --- 5. a running simulation: the ground is rapier's, and the walker's own collider is not ground ---------------
+	// an INVISIBLE static slab 6 cm above the floor (only the physics world has it: the mesh probe skips invisible
+	// meshes) and the bug itself a static body (its collider encloses its legs, the thing a foot must not stand on)
+	const [slabId, crateId] = await A.page.evaluate((u) => {
+		const t = window.__tp.test.v1;
+		const m = window.__gaitLab.box(8, 0.12, 8, [0, 0, 0], 0x445566);
+		m.name = 'Physics slab';
+		m.visible = false;
+		m.userData.physics = { mode: 'static' };
+		// a run needs a body that moves (an all-static scene is "nothing to simulate"): a crate off to the side
+		const crate = window.__gaitLab.box(0.3, 0.3, 0.3, [3.5, 1, 3.5], 0x996633);
+		crate.name = 'Falling crate';
+		crate.userData.physics = { mode: 'dynamic', mass: 1 };
+		let g;
+		t.objectsGroup.subscribe((x) => (g = x))();
+		g.getObjectByProperty('uuid', u).userData.physics = { mode: 'static' };
+		t.constraints.markConstraintsDirty();
+		return [m.uuid, crate.uuid];
+	}, bugId);
+	await A.page.evaluate(() => window.__tp.test.v1.physics.warmup().catch(() => {}));
+	await A.page.evaluate(() => window.__tp.test.v1.physics.toggleSimulation());
+	await h.eventually(() => A.page.evaluate(() => { let v; window.__tp.test.v1.physics.simulating.subscribe((x) => (v = x))(); return v; }), (v) => v === true, 'the simulation runs', 15000);
+	await A.page.evaluate(() => window.__tp.test.v1.constraints.resetGaitStats());
+	await driveLoop(A.page, 'Crawler');
+	await A.page.waitForTimeout(4000);
+	const sim = await A.page.evaluate(() => {
+		const c = window.__tp.test.v1.constraints;
+		const d = c.gaitDebug().find((x) => x.name === 'Crawler');
+		return { rapier: c.groundStats.rapier, rays: c.groundStats.rays, feet: d?.feet.filter((f) => !f.swinging).map((f) => [f.planted[1], f.on]), steps: d?.steps };
+	});
+	const own = await A.page.evaluate(() => window.__tp.test.v1.physics.physicsWorldDebug().fixed.find((f) => f.name === 'Crawler'));
+	h.check(own && own.colliders > 0, `the bug is a body in the physics world, its colliders round its legs (${JSON.stringify(own)})`);
+	h.check(sim.rapier > 20, `while a simulation runs the probe asks rapier (${sim.rapier} of ${sim.rays} probes)`);
+	h.check(sim.feet.length > 0 && sim.feet.every(([y, on]) => Math.abs(y - 0.06) < 0.01 && on === 'Physics slab'), `planted feet stand on the physics slab, not on the bug's own collider (${JSON.stringify(sim.feet)})`);
+	await A.page.evaluate(() => window.__tp.test.v1.physics.stopSimulation());
+	await driveLoop(A.page, 'Crawler', false);
+	await A.page.evaluate(({ s, c, u }) => {
+		const t = window.__tp.test.v1;
+		let g;
+		t.objectsGroup.subscribe((x) => (g = x))();
+		g.getObjectByProperty('uuid', s)?.removeFromParent();
+		g.getObjectByProperty('uuid', c)?.removeFromParent();
+		delete g.getObjectByProperty('uuid', u).userData.physics;
+		t.constraints.markConstraintsDirty();
+	}, { s: slabId, c: crateId, u: bugId });
+
+	// --- 6. the exported game (a built tree) -----------------------------------------------------------------------
 	if (EXPORT) {
 		const X = require('./export-helpers.cjs');
 		// a mover that rides the scene: an Orbit node in the bug's own graph

@@ -11,8 +11,8 @@ export const PERSON_TOOL_NAMES = /** @type {const} */ (['files', 'show', 'scene'
 /** tools that only read on these arguments (a read-scoped connector and a viewer may call them) @param {string} name @param {any} args */
 export function personToolReads(name, args) {
 	const action = String(args?.action ?? '');
-	if (name === 'files') return action === 'list' || action === 'read';
-	if (name === 'scene') return action === 'list';
+	if (name === 'files') return action === 'list' || action === 'read' || action === 'find'; // 107b F1: find
+	if (name === 'scene') return action === 'list' || action === 'versions'; // 107b F1: versions
 	// 107-panels: the panel registry with each panel's state
 	// 107b L1: the saved layouts' names (panels already lists them)
 	// 107b-small: the view settings and saved views
@@ -24,4 +24,11 @@ export function personToolReads(name, args) {
 	if (name === 'perf_recording') return ['status', 'list', 'read', 'compare'].includes(String(args?.do ?? 'status')); // 107b R1: start / stop / rename / keep write this device's recordings
 	if (name === 'play_mode') return String(args?.do ?? 'status') === 'status'; // 107b P1: status only reads
 	return false;
+}
+
+/** 107b F1: calls that make a SCENE undo step (the connector runs them in a history batch under the action log, as every
+ * other edit, so undo_last owns them). Every other person-tool write is the person's own Undo line or not a scene edit.
+ * @param {string} name @param {any} args */
+export function personToolEdits(name, args) {
+	return name === 'files' && String(args?.action ?? '') === 'replace';
 }

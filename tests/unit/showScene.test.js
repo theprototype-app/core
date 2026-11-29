@@ -66,7 +66,7 @@ describe('show + scene: schemas', () => {
 	});
 	it('show: panels | panel | layout | camera | code | reveal | select | flow | back, and no text to write (rule 8)', () => {
 		const s = tool('show');
-		expect(s.parameters.properties.action.enum).toEqual(['panels', 'panel', 'layout', 'arrange', 'camera', 'code', 'reveal', 'select', 'flow', 'back', 'view']); // 107b L1: arrange; 107b-small: view
+		expect(s.parameters.properties.action.enum).toEqual(['panels', 'panel', 'layout', 'arrange', 'camera', 'code', 'reveal', 'select', 'flow', 'preview', 'back', 'view']); // 107b L1: arrange; 107b-small: view; 107b F1: preview
 		expect(s.description).toMatch(/WITHOUT moving the camera/);
 		expect(s.description).toMatch(/without focusing their editor/);
 		expect(s.parameters.properties.text).toBeUndefined();
@@ -78,7 +78,8 @@ describe('show + scene: schemas', () => {
 	});
 	it('scene: list | open | new; discard only on the person\'s words', () => {
 		const s = tool('scene');
-		expect(s.parameters.properties.action.enum).toEqual(['list', 'open', 'new']);
+		expect(s.parameters.properties.action.enum).toEqual(['list', 'open', 'new', 'versions', 'label', 'pin', 'restore', 'rename', 'duplicate']); // 107b F1
+		expect(s.description).toMatch(/restore {version} ALWAYS asks the person/);
 		expect(s.parameters.properties.unsaved.enum).toEqual(['save', 'discard']);
 		expect(s.description).toMatch(/"discard" ONLY when the person's own words in this turn/);
 		expect(s.description).toMatch(/Save and open \/ Open without saving \/ Cancel/);

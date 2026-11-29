@@ -221,6 +221,114 @@ async function flowAction(args, ctx) {
 	};
 }
 
+// ---------------------------------------------------------------- preview (107b F1)
+// "Show me the brick texture." "Next one... next... back." The file Preview window on a named Library file, and its
+// own arrows. Both go through the WINDOW's own paths (fileWindows.requestPreview -> its show / step), so the walk is
+// the Explorer's folder in the Explorer's order, it clamps at the ends, and an unsaved image edit is never left. The
+// Explorer lands in the file's folder first (revealItem's rule), so the next / previous the person presses and the
+// one asked for here walk the same folder. Never pins the Preview (show panel Preview does: it is the dock tab).
+
+/** @param {any} win @returns {string} what the window shows, as the walk names it */
+const walkIdOf = (win) => String(win?.itemId || win?.folderId || '');
+
+/** wait until window `id` shows `want` (an item or folder id), a few seconds at most @param {any} fw @param {number} id @param {string} want */
+async function previewSettled(fw, id, want) {
+	for (let i = 0; i < 40; i++) {
+		const w = /** @type {any[]} */ (get(fw.previewWindows)).find((x) => x.id === id);
+		if (w && walkIdOf(w) === want) return w;
+		await sleep(75);
+	}
+	return null;
+}
+
+/** @param {any} args @param {ShowCtx} ctx */
+async function previewAction(args, ctx) {
+	const [ex, fw, fp, ies] = await Promise.all([import('../explorer'), import('../fileWindows'), import('../filePreview'), import('../image/imageEditorState')]);
+	await ex.loadExplorer();
+	const state = String(args.state ?? '');
+	const delta = state === 'next' ? 1 : state === 'previous' ? -1 : 0;
+	if (state && !delta && state !== 'open') return ctx.fail('preview: path or id (a Library file or folder), or state "next" / "previous" to walk its folder');
+	const list = /** @type {any[]} */ (get(fw.previewWindows));
+	let win = list[list.length - 1] ?? null;
+	if (win?.mode === 'edit' && get(ies.imageEditorDirty)) return ctx.fail('an image in the person\'s Preview has unsaved edits: ask them to save or leave the image editor first', { refused: true });
+	const folders = /** @type {any[]} */ (get(ex.explorerFolders));
+	const items = /** @type {any[]} */ (get(ex.explorerItems));
+	const prevFolder = get(ex.activeFolder);
+	const before = win ? { ...win } : null;
+	/** @type {any} */
+	let entry = null;
+	if (delta) {
+		if (!win || !walkIdOf(win)) return ctx.fail('the Preview shows no file yet: show {action: "preview", path} first');
+		const sib = get(fp.previewSiblings);
+		entry = (win.mode === 'edit' ? fp.stepImage : fp.stepPreview)(sib.entries, walkIdOf(win), delta);
+		if (!entry) {
+			const pos = fp.previewPosition(sib.entries, walkIdOf(win));
+			return { previewing: win.name || win.title, moved: false, at: pos.at + ' / ' + pos.of, note: 'It is already the ' + (delta > 0 ? 'last' : 'first') + ' file of the folder (the walk stops at the ends).' };
+		}
+		fw.requestPreview(win.id, { delta });
+	} else {
+		if (!args.path && !args.id) return ctx.fail('preview: path (a Library file "Textures/brick.png" or folder "Textures/") or id, or state "next" / "previous"');
+		const r = resolveRef({ path: args.path, id: args.id }, folders, items);
+		if (r.type === 'none') return ctx.fail(r.missing?.length ? 'no folder "' + r.missing.join('/') + '" in the Library (files {action: "list"})' : 'no file or folder "' + (r.name ?? args.path ?? args.id) + '" in the Library (files {action: "list"} shows what is there)');
+		if (r.type === 'folder' && r.id === null) return ctx.fail('preview: a file or a folder, not the Library root (reveal shows the root in the Explorer)');
+		const folder = r.type === 'folder' ? folders.find((f) => f.id === r.id) : null;
+		const want = r.type === 'file' ? String(r.item.id) : String(r.id);
+		const home = r.type === 'file' ? r.item.folderId ?? null : folder?.parentId ?? null;
+		// the Explorer goes to the folder that holds it, so the arrows walk that folder in the Explorer's own order
+		if ((prevFolder ?? null) !== home) ex.activeFolder.set(home);
+		let sib = get(fp.previewSiblings);
+		for (let i = 0; i < 27 && (sib.folderId ?? null) !== home; i++) {
+			await sleep(75);
+			sib = get(fp.previewSiblings);
+		}
+		entry = sib.entries.find((/** @type {any} */ e) => fp.previewIdOf(e) === want) ?? (r.type === 'file' ? { kind: 'item', item: r.item } : { kind: 'folder', folder });
+		const face = fp.previewFaceOf(entry);
+		if (!face) {
+			if ((prevFolder ?? null) !== home) ex.activeFolder.set(prevFolder ?? null);
+			const item = entry.item ?? {};
+			const why = item.kind === 'scene' || /\.tpscene$/i.test(String(item.name)) ? 'a scene has no preview: scene {action: "open"} opens it' : item.remoteItem ? 'its bytes are not on this device yet' : 'the Preview shows images, sounds, videos, 3D models, text, clips and folders';
+			return ctx.fail('"' + (item.name ?? args.path) + '" cannot be previewed: ' + why);
+		}
+		if (!win) {
+			// a window of its own, not the pinned dock tab: it takes the request as it mounts
+			fw.openFilePreview({ title: 'Preview', kind: /** @type {any} */ ('empty'), url: '' });
+			const now = /** @type {any[]} */ (get(fw.previewWindows));
+			win = now[now.length - 1] ?? null;
+			if (!win) return ctx.fail('the Preview could not open here');
+		} else fw.previewRaise.update((n) => n + 1);
+		fw.requestPreview(win.id, { entry });
+	}
+	const want = fp.previewIdOf(entry);
+	const shown = await previewSettled(fw, win.id, want);
+	const sib = get(fp.previewSiblings);
+	const pos = shown?.mode === 'edit' ? { at: fp.imageWalk(sib.entries).findIndex((e) => fp.previewIdOf(e) === want) + 1, of: fp.imageWalk(sib.entries).length } : fp.previewPosition(sib.entries, want);
+	const name = String(entry.kind === 'folder' ? entry.folder?.name : entry.item?.name);
+	const winId = win.id;
+	ctx.push('previewed "' + name + '"', async () => {
+		const w = /** @type {any[]} */ (get(fw.previewWindows)).find((x) => x.id === winId);
+		if (!before) {
+			if (w) await fw.closePreviewGuarded(winId);
+		} else if (w) {
+			const back = before.folderId ? folders.find((f) => f.id === before.folderId) : before.itemId ? /** @type {any[]} */ (get(ex.explorerItems)).find((i) => i.id === before.itemId) : null;
+			if (back) fw.requestPreview(winId, { entry: before.folderId ? { kind: 'folder', folder: back } : { kind: 'item', item: back } });
+			else fw.setPreviewWindow(winId, { ...before, url: before.kind === 'image' ? '' : before.url });
+		}
+		if (!delta) ex.activeFolder.set(prevFolder ?? null);
+		return 'put the Preview back';
+	});
+	ctx.line(ctx.by + ' showed you "' + name + '" in the Preview');
+	const inFolder = sib.folderId && typeof sib.folderId === 'string' && !sib.folderId.includes(':') ? pathOfFolder(sib.folderId, folders) + '/' : '/';
+	return {
+		previewing: name,
+		kind: fp.previewFaceOf(entry),
+		...(entry.kind === 'item' && entry.item?.id ? { path: pathOfItem(entry.item, folders) } : {}),
+		...(pos.at ? { at: pos.at + ' / ' + pos.of, folder: inFolder } : {}),
+		...(!shown ? { note: 'The Preview is still opening: it shows the file as soon as it is up (screenshot to check).' } : {}),
+		...(ctx.inVR() ? { note: 'The person is in a headset: they see it when they take it off.' } : {}),
+		panel: 'Preview'
+	};
+}
+
 /**
  * @param {string} action @param {any} args @param {ShowCtx} ctx
  */
@@ -228,5 +336,6 @@ export async function showMore(action, args, ctx) {
 	if (action === 'reveal') return revealAction(args, ctx);
 	if (action === 'select') return selectAction(args, ctx);
 	if (action === 'flow') return flowAction(args, ctx);
-	return ctx.fail('action: reveal, select or flow');
+	if (action === 'preview') return previewAction(args, ctx);
+	return ctx.fail('action: reveal, select, flow or preview');
 }

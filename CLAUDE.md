@@ -3067,6 +3067,33 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   {slowFrames, of, overMs, longTasksPerMin, longestTaskMs}` (only when non-empty; `slowFrameCount()` reads the module
   ring because the report's `frames` parameter shadows it). Suites: vitest `perf107b`, `perfQuality107b`; e2e
   `connector-perf-107b` (one page; THE PROOF ROW: two named recordings survive a reload and compare).
+- **107b F1 (107b-files) — FILES ROUND 2 BY TOOL.** Actions on the person tools and on `prefab`, no new tool, no wire
+  message, no save-format change, no new first-use kind. `show {action: "preview", path | id, state: next | previous}`
+  (showMore.js, rides the PANEL kind) goes through the Preview WINDOW's own `show(entry)` / `step(delta)` via
+  `fileWindows.requestPreview` (a request names its window; a window mounting after the request still takes it once,
+  `n`), so the walk is `previewSiblings` in the Explorer's order and clamps; the Explorer lands on the file's folder
+  first; never pins the Preview tab (a window of its own when none is open); refused while an image edit is unsaved.
+  `files {action: "find"}` = the Code tab's Find in files (`findSources` + `codeFind`: open tabs' unsaved text first,
+  every code node, the Library's .js, module sources with `match: ["modules"]`), a READ; a regex with a nested repeat
+  is refused (`filesCore.findQueryProblem`: it runs in the person's tab). `files {action: "save"}` = the person's own
+  Ctrl+S (`saveCodeTab`) on their dirty tabs; stale / read-only / unparsable tabs stay unsaved with the reason.
+  `files {action: "replace", object, path | id | asset, fix}` = the Inspector's Replace model (`replaceModelFromFile`:
+  same uuid, one `modelreplace` entry; sanity fixes applied unless `fix: false`); `pack:` on a pack piece or a
+  placeholder = the dialog's card (`replaceWithPackItem`); a placeholder with a Library model = a NEW object (said).
+  THE UNDO TRAP: the connector's person tools are `extraTools` in agentCore — no history batch, no action-log observer
+  — so a person-tool scene entry read as "the person at this tab changed it" and blocked undo_last of the call before;
+  `personToolEdits(name, args)` (personToolNames.js, today only files replace) makes tpAgent run such a call in a batch
+  under `executeAiTool` (person: true). `scene {versions | label | pin | restore | rename | duplicate}` (sceneTool.js;
+  pure rows `filesCore.sceneVersionRows` / `resolveVersionId`): saved versions (manifest: labels + pins replicate) AND
+  this device's checkpoints (`checkpoint:<id>`); label with no version = Save version... on the open scene; RESTORE
+  always asks the person; alone it is the hand's restore, with others in the scene it is the room PROPOSAL
+  (`requestLoadPayload`; a saved version's pointer moves in `afterApply`) — MEASURED: a local version load with a peer
+  in the same room does not hold, the travel's re-sync brings the peer's live objects back. Viewers and guests are
+  refused (the switch rule). rename = files' scene rename (Travel nodes follow); duplicate = `duplicateScene` (not
+  opened). `prefab {mode: list | tags | move | rename | update}` (worldTools.js): the Prefabs view's writers, local;
+  update from objects gives the person the toast Undo (a library edit, never history), `instances: update | reset` is
+  the one scene edit. Suites: vitest `files107b`; e2e `connector-files-107b` (two tabs, drawing paused; THE PROOF ROW:
+  a restore with B connected is the proposal on both and applies when B accepts).
 - **107b-int-1 (1.87.0) — THE WAVE'S UNION RULES.** (1) `tests/e2e/helpers.cjs` `launch()` appends
   `E2E_CHROMIUM_EXTRA_ARGS` (space-separated): a HOST's own Chromium switches, set in that machine's lane env (the Mac's
   `--disable-features=WebRtcHideLocalIpsWithMdns`: two headless pages there meet only over host candidates); never in app

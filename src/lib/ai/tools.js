@@ -794,11 +794,6 @@ async function noteOrLayerRow(u, opts) {
 }
 
 /**
- * One update. 55 (41's research): a field that does not apply to this object (a light field on a box, a
- * material on a light, a bad material value) is an ERROR in the result — never a silent `ok: true`.
- * @param {any} spec @returns {Promise<any>}
- */
-/**
  * 108 C1: is this object a bone (or the armature holding bones) inside a rigged character? Then the answer for a move.
  * @param {any} object @returns {Promise<any | null>}
  */
@@ -830,6 +825,11 @@ async function boneAnswer(object) {
 	};
 }
 
+/**
+ * One update. 55 (41's research): a field that does not apply to this object (a light field on a box, a
+ * material on a light, a bad material value) is an ERROR in the result — never a silent `ok: true`.
+ * @param {any} spec @returns {Promise<any>}
+ */
 async function updateOne(spec) {
 	// 107b-props (I1): the reserved targets of the path grammar take `set` only
 	if (spec?.uuid === 'scene' || (typeof spec?.uuid === 'string' && spec.uuid.startsWith('joint:'))) {

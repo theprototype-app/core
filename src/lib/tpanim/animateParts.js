@@ -20,7 +20,7 @@ export { locomotionFor } from './characterTools.js';
 /**
  * animateParts — write ONE clip on a model's named parts, assign it (one undo step) and, unless
  * `play` is false, play it on every peer. `object` = a uuid or a name.
- * @param {{object: string, clip: string, tracks: PartTrack[], loop?: boolean, mode?: 'relative'|'absolute', play?: boolean}} spec
+ * @param {{object: string, clip: string, tracks: PartTrack[], loop?: boolean, mode?: 'relative'|'absolute', play?: boolean, action?: string}} spec
  * @returns {Promise<{ok: true, uuid: string, clip: string, hash: string, parts: string[], missing: string[]} | {error: string, missing?: string[]}>}
  */
 export async function animateParts(spec) {

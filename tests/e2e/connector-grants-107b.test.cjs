@@ -107,11 +107,19 @@ h.run(async () => {
 	const done = await call('set_sky', { confirmId: ask3?.result?.confirmId, wait: 10 });
 	h.check(done?.result?.status === 'allowed' && done.result.allowedFor === 'this session', '3. the call applies, allowed for this session: ' + short(done));
 	await h.eventually(() => exposure(), (v) => Math.abs(v - 1.3) < 1e-6, '3. exposure 1.3', 10000);
-	const cardsBefore = (await cards()).length;
+	// an earlier sky card may still be on screen (section 2's lives 15 s, and a built app gets here sooner): the check is
+	// that this call adds none
+	const before = await cards();
+	const cardsBefore = before.length;
+	const skyBefore = before.filter((c) => /wants to change the whole scene: the sky/.test(c.text)).length;
 	const next = await call('set_sky', { exposure: 1.1 });
 	h.check(next?.result?.needsConfirm !== true && next?.result?.allowedFor === 'this session', '3. the next sky change applies with no question: ' + short(next));
 	await h.eventually(() => exposure(), (v) => Math.abs(v - 1.1) < 1e-6, '3. exposure 1.1', 10000);
-	h.check((await skyCards()).length === 0 && (await cards()).length <= cardsBefore, '3. no card for it');
+	const cardsAfter = await cards();
+	h.check(
+		cardsAfter.filter((c) => /wants to change the whole scene: the sky/.test(c.text)).length <= skyBefore && cardsAfter.length <= cardsBefore,
+		`3. no card for it (${cardsBefore} before, ${skyBefore} of them sky; now ${JSON.stringify(cardsAfter).slice(0, 600)})`
+	);
 	const light = await call('set_light', { ambient: { intensity: 0.7 } });
 	h.check(light?.result?.needsConfirm === true, '3. the light still asks: ' + short(light));
 	await press('Deny', /the light|lights|ambient/);

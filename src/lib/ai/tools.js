@@ -1522,6 +1522,8 @@ async function runAiTool(rawName, rawArgs, opts) {
 			case 'create_post_graph':
 			case 'uv_unwrap':
 			case 'set_uv':
+			case 'uv_islands': // 108 V1
+			case 'transform_uv': // 108 V1
 			case 'set_look_preset': // 98 P5 pro presets
 			case 'bake_light': // 98 P1: set_look {action: 'bake'}
 			case 'set_quality': // diorama2 item 7 (owner add-on): this device's quality, asked on its own screen

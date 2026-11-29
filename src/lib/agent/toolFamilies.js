@@ -22,6 +22,8 @@ export const FAMILY_ACTIONS = Object.freeze({
 		post_graph: 'create_post_graph',
 		unwrap: 'uv_unwrap',
 		uv: 'set_uv',
+		uv_islands: 'uv_islands', // 108 V1
+		uv_transform: 'transform_uv', // 108 V1
 		sky: 'set_sky',
 		light: 'set_light',
 		environment: 'get_environment',

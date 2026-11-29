@@ -217,6 +217,15 @@ export async function takeScreenshot(opts = {}) {
 	const userCamera = get(globalCamera);
 	const group = get(objectsGroup);
 	lastShot = null;
+	// 108 V1: view 'uv' = the UV view of ONE object, drawn on a canvas of its own (lookTools.uvPicture): never the
+	// renderer, never the tab, never a panel; no camera moves and no agent view is noted
+	if (String(opts.view ?? '').toLowerCase() === 'uv') {
+		const { uvPicture } = await import('$lib/ai/lookTools.js');
+		const pic = await uvPicture({ uuid: opts.uuid, size: opts.size, uv: /** @type {any} */ (opts).uv });
+		if ('error' in pic) return refuse(pic.error);
+		lastShot = { view: 'uv', uv: pic.facts, at: Date.now() };
+		return pic.url;
+	}
 	if (!renderer || !scene || renderer.xr?.isPresenting) return null;
 	const canvas = renderer.domElement;
 	const canvasAspect = canvas?.width && canvas?.height ? canvas.width / canvas.height : 16 / 9;

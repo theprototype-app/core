@@ -67,7 +67,7 @@ export const TIP_AGENT_SHAPES = 'agent-shapes-looks';
  * test keeps them in step; those modules pull three.js, so the row cannot import them) */
 export const AGENT_TIP_TOOLS = new Set([
 	...['set_geometry', 'create_lathe', 'create_tube', 'extrude_shape', 'edit_mesh', 'create_mesh', 'create_shapes', 'update_mesh', 'duplicate', 'align_objects', 'boolean_objects', 'convert_to_mesh'], // 107b-small: align / boolean / convert
-	...['set_material', 'create_shader', 'edit_shader', 'assign_shader', 'set_post', 'create_post_graph', 'uv_unwrap', 'set_uv', 'set_quality', 'set_look_preset', 'bake_light'],
+	...['set_material', 'create_shader', 'edit_shader', 'assign_shader', 'set_post', 'create_post_graph', 'uv_unwrap', 'set_uv', 'transform_uv', 'set_quality', 'set_look_preset', 'bake_light'],
 	...['undo_last', 'set_pivot', 'create_pivot', 'add_image']
 ]);
 

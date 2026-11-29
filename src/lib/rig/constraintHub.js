@@ -82,6 +82,21 @@ export function setConstraintOverride(uuid, id, patch) {
 	else void loadConstraintRuntime();
 }
 
+/**
+ * 65-servo: a flow command for one servo (Set Joint Target), re-asserted every frame while the node
+ * runs, so a call before the load is the first frame that does nothing.
+ * @param {string} uuid @param {string} id @param {{value: number, at: number, speed?: number}} cmd
+ */
+export function setServoCommand(uuid, id, cmd) {
+	if (runtime) runtime.setServoCommand(uuid, id, cmd);
+	else void loadConstraintRuntime();
+}
+
+/** 65-servo: where a servo stands (null before the runtime loads) @param {string} uuid @param {string} id @param {number} [at] */
+export function servoStatus(uuid, id, at) {
+	return runtime ? runtime.servoStatus(uuid, id, at) : null;
+}
+
 /** GLTF "Bake constraints": parks inside `fn` keep constrained poses. @template T @param {() => T} fn @returns {T} */
 export function withConstraintsPosed(fn) {
 	return runtime ? runtime.withConstraintsPosed(fn) : fn();

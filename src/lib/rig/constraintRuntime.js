@@ -16,11 +16,17 @@
 //
 // Flow nodes override a weight or a target LOCALLY (every peer runs the same replicated graph,
 // so every peer sets the same override); an override not refreshed for 250 ms lapses.
+//
+// 65-servo: a SERVO stands where its command puts it on the SHARED session clock (servoCore.js),
+// so the runtime reads `sessionNow()` once a frame and two peers draw the same angle; a STROKE stop
+// pulls its joint back toward the joint's base (the authored pose this file already keeps).
 
 import { get } from 'svelte/store';
 import * as THREE from 'three';
 import { objectsGroup } from '../../stores/sceneStore';
 import { registerParkHook } from '../parkHooks';
+import { sessionNow } from '../sessionClock';
+import { servoState, commandServo, forgetServos } from './servoCore.js';
 import {
 	normalizeConstraints,
 	dependenciesOf,
@@ -165,7 +171,8 @@ function resolveIn(group, ref) {
 
 /**
  * The frame's pass. `physicsRunning` = a simulation steps the world (dynamic bodies are its).
- * @param {{now?: number, physicsRunning?: boolean}} [opts]
+ * @param {{now?: number, physicsRunning?: boolean, session?: number}} [opts] `session` = the session
+ *   clock in ms (servos; default sessionNow())
  * @returns {number} how many constraints ran
  */
 export function tickConstraints(opts = {}) {
@@ -180,6 +187,8 @@ export function tickConstraints(opts = {}) {
 	}
 	let ran = 0;
 	const resolve = (/** @type {any} */ ref) => resolveIn(group, ref);
+	const session = opts.session ?? sessionNow();
+	const baseOf = (/** @type {THREE.Object3D} */ n) => bases.get(n)?.base ?? null;
 	for (const uuid of order) {
 		const entry = owners.get(uuid);
 		if (!entry) continue;
@@ -229,7 +238,12 @@ export function tickConstraints(opts = {}) {
 			const ov = overrides.get(key);
 			const live = ov && now - ov.at <= OVERRIDE_TTL_MS ? ov : null;
 			const eff = live?.target ? { ...c, target: live.target } : c;
-			const res = applyConstraint(owner, eff, resolve, { weight: live && Number.isFinite(live.weight) ? live.weight : c.weight, stop: group });
+			const res = applyConstraint(owner, eff, resolve, {
+				weight: live && Number.isFinite(live.weight) ? live.weight : c.weight,
+				stop: group,
+				servo: (/** @type {Constraint} */ sc) => servoState(key, sc, session).value,
+				base: baseOf
+			});
 			lastResults.set(key, res);
 			if (res.ok) ran++;
 		}
@@ -276,6 +290,33 @@ export function setConstraintOverride(uuid, id, patch) {
 
 export function clearConstraintOverrides() {
 	overrides.clear();
+}
+
+/** the object's normalized entry `id` (null when it is not a servo) @param {string} uuid @param {string} id */
+function servoEntry(uuid, id) {
+	const group = /** @type {any} */ (get(objectsGroup));
+	const o = group?.getObjectByProperty?.('uuid', uuid);
+	const c = normalizeConstraints(o?.userData?.constraints).find((x) => x.id === id);
+	return c && c.kind === 'servo' ? c : null;
+}
+
+/**
+ * 65-servo: a FLOW command (Set Joint Target), LOCAL on every peer from the replicated graph: the
+ * new goal from session time `at`. Nothing is sent or stored. @param {string} uuid @param {string} id
+ * @param {{value: number, at: number, speed?: number}} cmd @returns {boolean} whether it changed the command
+ */
+export function setServoCommand(uuid, id, cmd) {
+	const c = servoEntry(uuid, id);
+	return c ? commandServo(uuid + '|' + id, c, cmd) : false;
+}
+
+/**
+ * 65-servo: where a servo stands now (the Inspector, the rig tool, Joint Reached Target).
+ * @param {string} uuid @param {string} id @param {number} [at] session ms (default now)
+ */
+export function servoStatus(uuid, id, at) {
+	const c = servoEntry(uuid, id);
+	return c ? servoState(uuid + '|' + id, c, at ?? sessionNow()) : null;
 }
 
 /** open parks (a serializer holds the authored pose) and when the newest began */
@@ -352,6 +393,7 @@ export function resetConstraintRuntimeForTest() {
 	held.clear();
 	overrides.clear();
 	lastResults.clear();
+	forgetServos();
 	unregister();
 	unregister = registerParkHook(park);
 }

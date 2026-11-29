@@ -15,6 +15,13 @@
 //   ik2     — two-bone IK (arm, leg): the tip reaches the target, the middle joint bends toward
 //             the pole (where it bends now when there is no pole)
 //   ikchain — CCD chain IK over `count` joints above the tip (tails, tentacles, cranes)
+//   servo   — 65-servo: the owner turns about its local axis to a commanded angle (or slides along
+//             it to a commanded length) at a set speed, on the shared session clock (servoCore.js);
+//             0 = the authored pose, so an older peer that skips the kind shows the part at rest
+//   stroke  — 65-servo: a piston's stroke stop. The owner is the joint that DRIVES the piston; the
+//             distance from `target` (the barrel end) to `end` (the rod end) must stay in
+//             [min, max] m, and when the pose this frame would leave it the joint stops at the
+//             limit (no rod leaving the barrel). It runs in the joint's own pass, before the pair aims.
 //
 // We checked three's CCDIKSolver first: it takes a SkinnedMesh plus bone INDICES and a target
 // BONE, so it can neither drive a plain object chain nor aim at a scene object, and it has no
@@ -22,8 +29,11 @@
 // module is the one solver roadmaps 96 (bones for built meshes) and 65 (animate anything) call.
 
 import * as THREE from 'three';
+import { normalizeServoFields } from './servoCore.js';
 
-export const CONSTRAINT_KINDS = Object.freeze(['lookat', 'copy', 'limit', 'ik2', 'ikchain']);
+// 65-servo: new kinds go at the END (65-walk adds its own after these)
+export const CONSTRAINT_KINDS = Object.freeze(['lookat', 'copy', 'limit', 'ik2', 'ikchain', 'servo', 'stroke']);
+export const STROKE_MAX = 100;
 export const MAX_CONSTRAINTS = 16;
 export const AXES = Object.freeze(['+x', '-x', '+y', '-y', '+z', '-z']);
 const NAME_MAX = 200;
@@ -97,6 +107,13 @@ export function normalizeConstraint(c) {
 	} else if (c.kind === 'ikchain') {
 		out.count = Math.max(2, Math.min(16, Math.round(finite(c.count, 3))));
 		out.iterations = Math.max(1, Math.min(32, Math.round(finite(c.iterations, 12))));
+	} else if (c.kind === 'servo') {
+		out.target = null; // a servo turns the owner itself: nothing to aim at
+		Object.assign(out, normalizeServoFields(c));
+	} else if (c.kind === 'stroke') {
+		out.end = normalizeTarget(c.end);
+		out.min = Math.max(0, Math.min(STROKE_MAX, finite(c.min, 0)));
+		out.max = Math.max(out.min, Math.min(STROKE_MAX, finite(c.max, 1)));
 	}
 	return out;
 }
@@ -121,7 +138,10 @@ export function normalizeConstraints(list) {
 export function dependenciesOf(list) {
 	const out = new Set();
 	for (const c of list) {
-		if (c.mute) continue;
+		// 65-servo: a stroke stop reads only its two ends' POSITIONS, and it must run in its joint's own
+		// pass BEFORE the piston's look_at pair aims (the rod end rides the joint, and the pair is a
+		// cycle), so it orders nothing: an ordering edge to the barrel would put the joint after the pair
+		if (c.mute || c.kind === 'stroke') continue;
 		if (c.target?.uuid) out.add(c.target.uuid);
 		if (c.pole?.uuid) out.add(c.pole.uuid);
 	}
@@ -359,15 +379,25 @@ function blendFrom(n, before, w) {
  * @param {THREE.Object3D} owner the node `c.bone` names ('' = the object)
  * @param {Constraint} c
  * @param {(ref: TargetRef) => THREE.Object3D | null} resolve
- * @param {{weight?: number, stop?: THREE.Object3D | null}} [opts] `weight` = the effective weight (a
- *   runtime override, else c.weight); `stop` = the node an IK chain may not climb into (the scene's
- *   objects group: a chain of nested objects never reaches the world root)
- * @returns {{ok: boolean, miss?: number, reason?: string}}
+ * @param {{weight?: number, stop?: THREE.Object3D | null, servo?: (c: Constraint) => number, base?: (n: THREE.Object3D) => {p: THREE.Vector3, q: THREE.Quaternion, s: THREE.Vector3} | null}} [opts]
+ *   `weight` = the effective weight (a runtime override, else c.weight); `stop` = the node an IK chain
+ *   may not climb into (the scene's objects group: a chain of nested objects never reaches the world
+ *   root); `servo` = where a servo stands this frame (the runtime reads the session clock; absent =
+ *   at its goal); `base` = a node's authored pose (the stroke stop pulls back toward it)
+ * @returns {{ok: boolean, miss?: number, reason?: string, value?: number, length?: number, stopped?: boolean}}
  */
 export function applyConstraint(owner, c, resolve, opts = {}) {
 	const weight = opts.weight ?? c.weight;
 	if (c.mute || !(weight > 0)) return { ok: false, reason: 'off' };
 	if (!CONSTRAINT_KINDS.includes(c.kind)) return { ok: false, reason: 'unknown kind' };
+	if (c.kind === 'servo') {
+		const value = opts.servo ? opts.servo(c) : c.value;
+		const before = poseOf(owner);
+		poseServo(owner, c, value);
+		blendFrom(owner, before, weight);
+		return { ok: true, value };
+	}
+	if (c.kind === 'stroke') return applyStroke(owner, c, resolve, opts.base ?? null, weight);
 	if (c.kind === 'limit') {
 		const before = poseOf(owner);
 		clampRotation(owner, c);
@@ -420,6 +450,76 @@ export function applyConstraint(owner, c, resolve, opts = {}) {
 		blendFrom(owner, tipBefore, weight);
 	}
 	return { ok: true, miss };
+}
+
+const SERVO_AXIS = /** @type {Record<string, THREE.Vector3>} */ ({ x: new THREE.Vector3(1, 0, 0), y: new THREE.Vector3(0, 1, 0), z: new THREE.Vector3(0, 0, 1) });
+
+/**
+ * A servo's pose: `value` degrees about the owner's own local axis, or `value` metres along it, from
+ * the pose it has now (its base, plus whatever ran above it in the stack). @param {THREE.Object3D} owner
+ * @param {Constraint} c @param {number} value
+ */
+export function poseServo(owner, c, value) {
+	const ax = SERVO_AXIS[c.axis] ?? SERVO_AXIS.z;
+	if (c.mode === 'length') owner.position.addScaledVector(_v1.copy(ax).applyQuaternion(owner.quaternion), value);
+	else owner.quaternion.multiply(_q1.setFromAxisAngle(ax, THREE.MathUtils.degToRad(value))).normalize();
+	refreshWorld(owner);
+}
+
+/** a piston's length: the world distance between its two ends @param {THREE.Object3D} a @param {THREE.Object3D} b */
+function strokeLength(a, b) {
+	return worldPos(a, _v2).distanceTo(worldPos(b, _v3));
+}
+
+/** @param {THREE.Object3D} n @param {{p: THREE.Vector3, q: THREE.Quaternion, s: THREE.Vector3}} a @param {{p: THREE.Vector3, q: THREE.Quaternion, s: THREE.Vector3}} b @param {number} f */
+function poseBetween(n, a, b, f) {
+	n.position.lerpVectors(a.p, b.p, f);
+	n.quaternion.slerpQuaternions(a.q, b.q, f);
+	n.scale.lerpVectors(a.s, b.s, f);
+	refreshWorld(n);
+}
+
+const STROKE_STEPS = 20;
+const STROKE_EPS = 1e-6;
+
+/**
+ * THE STROKE STOP. When the piston (`target` → `end`) would be shorter than `min` or longer than
+ * `max` this frame, the driving joint (the owner) is pulled back along the straight path from its
+ * REST pose to its pose now, to the last point inside the stroke (bisection: deterministic, so every
+ * peer stops it at the same place). A rest pose outside the stroke is reported, never forced.
+ * @param {THREE.Object3D} owner @param {Constraint} c @param {(ref: TargetRef) => THREE.Object3D | null} resolve
+ * @param {((n: THREE.Object3D) => {p: THREE.Vector3, q: THREE.Quaternion, s: THREE.Vector3} | null) | null} baseOf @param {number} weight
+ * @returns {{ok: boolean, reason?: string, length?: number, stopped?: boolean}}
+ */
+function applyStroke(owner, c, resolve, baseOf, weight) {
+	const a = c.target ? resolve(c.target) : null;
+	const b = c.end ? resolve(c.end) : null;
+	if (!a || !b) return { ok: false, reason: 'no target' };
+	if (a === b) return { ok: false, reason: 'targets itself' };
+	const inside = (/** @type {number} */ L) => L >= c.min - STROKE_EPS && L <= c.max + STROKE_EPS;
+	const now = strokeLength(a, b);
+	if (inside(now)) return { ok: true, length: now };
+	const rest = baseOf ? baseOf(owner) : null;
+	if (!rest) return { ok: false, reason: 'no rest pose', length: now };
+	const here = poseOf(owner);
+	poseBetween(owner, rest, here, 0);
+	const atRest = strokeLength(a, b);
+	if (!inside(atRest)) {
+		poseBetween(owner, rest, here, 1);
+		return { ok: false, reason: 'rest outside stroke', length: now };
+	}
+	let lo = 0;
+	let hi = 1;
+	for (let i = 0; i < STROKE_STEPS; i++) {
+		const f = (lo + hi) / 2;
+		poseBetween(owner, rest, here, f);
+		if (inside(strokeLength(a, b))) lo = f;
+		else hi = f;
+	}
+	poseBetween(owner, rest, here, lo);
+	const length = strokeLength(a, b);
+	blendFrom(owner, here, weight);
+	return { ok: true, stopped: true, length };
 }
 
 /**

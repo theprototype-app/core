@@ -31,7 +31,7 @@ export function chooseLanding(from, depth, leg, root, g, ground) {
 	// travel direction (along the planned step), and its side
 	const fx = len > 1e-6 ? dx / len : 0, fz = len > 1e-6 ? dz / len : 1;
 	const tries = [1, 2 / 3, 1 / 3, 0, 1.25];
-	const hip = leg.hip ? leg.hip.getWorldPosition(_hip) : null;
+	const hip = leg.hip ? _hip.setFromMatrixPosition(leg.hip.matrixWorld) : null; // the walk refreshed the body's tree
 	const reach = leg.reach || Infinity;
 	const r = g.stride * 0.25;
 	const edgeTol = Math.max(g.stepHeight / 3, 0.005);

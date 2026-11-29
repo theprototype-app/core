@@ -49,6 +49,9 @@ const _p = new THREE.Vector3();
 const _inv = new THREE.Matrix4();
 const _m = new THREE.Matrix4();
 const UP = new THREE.Vector3(0, 1, 0);
+const _pole = new THREE.Vector3();
+/** the one override patch the feet are handed in (setConstraintOverride copies what it keeps) @type {any} */
+const patch = { point: null, pole: null, at: 0 };
 
 /** "uuid|id" -> the hull pose this frame (constraintRuntime applies it when it runs the walk entry) */
 /** @type {Map<string, {lift: number, pitch: number, roll: number}>} */
@@ -58,7 +61,7 @@ const poses = new Map();
 export const gaitStats = { bodies: 0, active: 0, legs: 0, rays: 0, ms: 0, frames: 0, passMs: 0, passEma: 0, maxActive: Infinity, budgetMs: 3, dropped: 0 };
 
 /** THE GOVERNOR's numbers: the pass budget (ms), how long it must be over before it drops walkers, the floor */
-export const GOVERNOR = { budgetMs: 3, overFrames: 20, underFrames: 120, floor: 2, cap: 64 };
+export const GOVERNOR = { budgetMs: 3, overFrames: 20, underFrames: 60, floor: 2, cap: 64 };
 let overRun = 0;
 let underRun = 0;
 
@@ -226,11 +229,14 @@ export function governPass(passMs, walkers) {
 			gaitStats.maxActive = Math.max(GOVERNOR.floor, Math.min(now - 1, Math.floor((now * 0.85 * budget) / gaitStats.passEma)));
 			gaitStats.passEma = budget; // measure the new count afresh
 		}
-	} else if (gaitStats.passEma < budget * 0.5 && gaitStats.maxActive < GOVERNOR.cap) {
+	} else if (gaitStats.passEma < budget * 0.6 && gaitStats.maxActive !== Infinity) {
+		// well under budget for a second: a quarter more walkers (at least one), until all walk again
 		overRun = 0;
 		if (++underRun >= GOVERNOR.underFrames) {
 			underRun = 0;
-			gaitStats.maxActive = gaitStats.maxActive === Infinity || gaitStats.maxActive + 1 >= GOVERNOR.cap ? Infinity : gaitStats.maxActive + 1;
+			const next = Math.max(gaitStats.maxActive + 1, Math.ceil(gaitStats.maxActive * 1.25));
+			gaitStats.maxActive = next >= Math.min(GOVERNOR.cap, walkers) ? Infinity : next;
+			gaitStats.passEma = 0;
 		}
 	} else {
 		overRun = Math.max(0, overRun - 1);
@@ -303,9 +309,11 @@ function stepBody(b, dt, clockSec, now, setOverride, live, opts) {
 	const mode = live?.mode === 'distance' || live?.mode === 'clock' ? live.mode : b.gait.mode;
 	/** @type {Gait} */
 	const gait = pace === 1 && mode === b.gait.mode ? b.gait : { ...b.gait, stepTime: b.gait.stepTime / pace, mode };
-	root.updateWorldMatrix(true, false);
+	// the body's whole tree once (hips, feet: read straight off their matrices below; getWorldPosition would
+	// re-update every ancestor on every call)
+	root.updateWorldMatrix(true, true);
 	const rootInv = _inv.copy(root.matrixWorld).invert();
-	const scale = root.getWorldScale(_w).y || 1;
+	const scale = _w.setFromMatrixScale(root.matrixWorld).y || 1;
 	const reachW = Math.max(0.3, gait.stride * 3) * scale;
 	const ground = { physicsRunning: !!opts.physicsRunning, skip: root };
 	// 1. homes, their velocities, and how far each planted foot is from its home
@@ -384,24 +392,29 @@ function stepBody(b, dt, clockSec, now, setOverride, live, opts) {
 	b.fit.lift += (fit.lift - b.fit.lift) * k;
 	b.fit.pitch += (fit.pitch - b.fit.pitch) * k;
 	b.fit.roll += (fit.roll - b.fit.roll) * k;
+	const key = root.uuid + '|' + b.cid;
+	const lastLift = poses.get(key)?.lift ?? 0;
 	const hips = legs.map((l) => {
 		if (!l.hip) return null;
-		const h = l.hip.getWorldPosition(_v).applyMatrix4(rootInv);
-		return [h.x, h.y - (poses.get(root.uuid + '|' + b.cid)?.lift ?? 0), h.z];
+		const h = _v.setFromMatrixPosition(l.hip.matrixWorld).applyMatrix4(rootInv);
+		return [h.x, h.y - lastLift, h.z];
 	});
 	b.fit.lift = reachLift(b.fit.lift, feet, hips, legs.map((l) => l.reach / scale));
-	poses.set(root.uuid + '|' + b.cid, { lift: b.fit.lift, pitch: b.fit.pitch, roll: b.fit.roll });
-	// 5. the feet to the IK (an ik2 with no pole of its own bends its knee up and out)
+	const pose = poses.get(key);
+	if (pose) (pose.lift = b.fit.lift), (pose.pitch = b.fit.pitch), (pose.roll = b.fit.roll);
+	else poses.set(key, { lift: b.fit.lift, pitch: b.fit.pitch, roll: b.fit.roll });
+	// 5. the feet to the IK (an ik2 with no pole of its own bends its knee up and out); the override copies the points
 	let n = 0;
-	root.getWorldPosition(_w);
+	_w.setFromMatrixPosition(root.matrixWorld);
 	for (const leg of legs) {
 		if (!leg.cid) continue;
-		const p = leg.planted.clone();
-		if (leg.swing) p.y += gait.stepHeight * scale * liftCurve(leg.swing.t);
-		/** @type {any} */
-		const patch = { point: p, at: now };
+		_p.copy(leg.planted);
+		if (leg.swing) _p.y += gait.stepHeight * scale * liftCurve(leg.swing.t);
+		patch.point = _p;
+		patch.at = now;
+		patch.pole = null;
 		if (leg.kind === 'ik2' && leg.hip) {
-			const hip = leg.hip.getWorldPosition(new THREE.Vector3());
+			const hip = _pole.setFromMatrixPosition(leg.hip.matrixWorld);
 			const out = _v.subVectors(hip, _w).setY(0);
 			if (out.lengthSq() < 1e-10) out.set(0, 0, 1);
 			out.normalize();
@@ -448,6 +461,14 @@ export function resetGaitStats() {
 	gaitStats.passMs = 0;
 	gaitStats.frames = 0;
 	groundStats.rays = groundStats.tested = groundStats.rapier = 0;
+}
+
+/** the governor starts over: every walker walks, the pass is measured afresh (a new scene; the lab's rows) */
+export function resetGovernor() {
+	overRun = underRun = 0;
+	gaitStats.maxActive = Infinity;
+	gaitStats.passEma = 0;
+	gaitStats.dropped = 0;
 }
 
 /** tests: forget everything, governor included */

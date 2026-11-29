@@ -30,7 +30,7 @@ import {
 	poseOf
 } from './constraintCore.js';
 import { tickGait, markGaitDirty, resetGaitForTest, gaitStats, walkPoseFor, governPass } from './gaitRuntime.js'; // 65 walk (rides this chunk)
-export { gaitDebug, gaitStats, resetGaitStats, walkStatusFor, GOVERNOR } from './gaitRuntime.js';
+export { gaitDebug, gaitStats, resetGaitStats, walkStatusFor, GOVERNOR, resetGovernor } from './gaitRuntime.js';
 export { groundIndexState, groundStats } from './walkGround.js';
 
 /** @typedef {import('./constraintCore.js').Constraint} Constraint */
@@ -101,15 +101,33 @@ function letGo(n) {
 	bases.delete(n);
 }
 
+/** 65: object -> name -> the node last found (checked on every use: still that name, still inside the object), so a
+ * frame does not walk every body's tree once per constraint (50 walkers x 7 entries did) */
+/** @type {WeakMap<THREE.Object3D, Map<string, THREE.Object3D | null>>} */
+const named = new WeakMap();
+
+/** @param {THREE.Object3D} n @param {THREE.Object3D} object */
+function inside(n, object) {
+	for (let p = n.parent; p; p = p.parent) if (p === object) return true;
+	return false;
+}
+
 /** A named node inside an object (a bone, or a child part); '' = the object. @param {THREE.Object3D} object @param {string} name */
 export function nodeIn(object, name) {
 	if (!name) return object;
+	let byName = named.get(object);
+	const hit = byName?.get(name);
+	if (hit && hit.name === name && inside(hit, object)) return hit;
 	/** @type {THREE.Object3D | null} */
 	let found = null;
 	object.traverse((n) => {
 		if (found || n === object) return;
-		if (n.name === name && (/** @type {any} */ (n).isBone || !found)) found = n;
+		if (n.name === name) found = n;
 	});
+	if (found) {
+		if (!byName) named.set(object, (byName = new Map()));
+		byName.set(name, found);
+	}
 	return found;
 }
 

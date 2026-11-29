@@ -167,7 +167,13 @@ function gaitLab() {
 			passMs: st.frames ? st.passMs / st.frames : 0,
 			raysPerFrame: st.frames ? st.rays / st.frames : 0,
 			bodies: st.bodies,
-			legs: st.legs
+			legs: st.legs,
+			// 65: the governor (walkers walking / dropped to legs at rest, its cap) and the probe's meshes tested a frame
+			active: st.active,
+			dropped: st.dropped,
+			maxActive: Number.isFinite(st.maxActive) ? st.maxActive : null,
+			passEma: st.passEma,
+			testedPerFrame: st.frames && c.groundStats ? c.groundStats.tested / st.frames : 0
 		};
 	};
 	window.__gaitLab = lab;

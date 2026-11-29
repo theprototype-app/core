@@ -133,7 +133,7 @@ async function cost(browser) {
 	out.cost = [];
 	const P = await h.setupPage(browser, 'P', { context: { viewport: { width: 1280, height: 720 } } });
 	await install(P.page);
-	for (const kind of process.env.GAIT_COST_CLUTTER_ONLY ? [] : ['ikchain', 'ik2'])
+	for (const kind of process.env.GAIT_COST_CLUTTER_ONLY ? [] : (process.env.GAIT_COST_KINDS || 'ikchain,ik2').split(','))
 		for (const n of COST_N) {
 			for (const gait of [true, false]) {
 				if (!gait && kind === 'ik2') continue; // render-only is the same bugs either way
@@ -141,6 +141,7 @@ async function cost(browser) {
 					async ({ n, kind, gait }) => {
 						const L = window.__gaitLab;
 						L.clear();
+						window.__tp.test.v1.constraints.resetGovernor?.();
 						window.__tp.test.v1.constraints.markConstraintsDirty();
 						L.box(40, 0.2, 40, [0, -0.1, 0], 0x8a8f7a);
 						const side = Math.ceil(Math.sqrt(n));
@@ -160,33 +161,37 @@ async function cost(browser) {
 				);
 				const row = { kind, n, gait, ...r };
 				out.cost.push(row);
-				console.log(`  cost ${kind} n=${n} gait=${gait}: p50 ${r.p50.toFixed(1)} p95 ${r.p95.toFixed(1)} ms, gait ${r.gaitMs.toFixed(3)} ms, pass ${r.passMs.toFixed(3)} ms, rays ${r.raysPerFrame.toFixed(1)}/frame (${r.frames} frames)`);
+				console.log(`  cost ${kind} n=${n} gait=${gait}: p50 ${r.p50.toFixed(1)} p95 ${r.p95.toFixed(1)} ms, gait ${r.gaitMs.toFixed(3)} ms, pass ${r.passMs.toFixed(3)} ms, rays ${r.raysPerFrame.toFixed(1)}/frame, walking ${r.active}/${r.bodies} (${r.frames} frames)`);
 			}
 		}
-	// a cluttered scene: 400 small boxes the probe must consider (the ray walks every candidate mesh)
-	for (const n of [10, 50]) {
-		const r = await P.page.evaluate(async (n) => {
+	// a cluttered scene: 400 small boxes the probe must consider (65: the ground grid keeps the candidates to the cell)
+	for (const [n, kind] of [[10, 'ik2'], [50, 'ik2'], [50, 'ikchain']].filter(([, k]) => (process.env.GAIT_COST_KINDS || 'ikchain,ik2').split(',').includes(k))) {
+		const r = await P.page.evaluate(async ({ n, kind }) => {
 			const L = window.__gaitLab;
 			L.clear();
+			window.__tp.test.v1.constraints.resetGovernor?.();
 			L.box(40, 0.2, 40, [0, -0.1, 0], 0x8a8f7a);
 			for (let i = 0; i < 400; i++) L.box(0.3, 0.05 + (i % 7) * 0.02, 0.3, [((i * 7919) % 400) / 10 - 20, 0.03, ((i * 104729) % 400) / 10 - 20], 0x777777);
 			const side = Math.ceil(Math.sqrt(n));
 			for (let i = 0; i < n; i++) {
-				const b = L.bug({ legs: 6, name: 'Bug' + i });
+				const b = L.bug({ legs: 6, kind, name: 'Bug' + i });
 				L.drive(b, L.circle((i % side) * 2.6 - side * 1.3, Math.floor(i / side) * 2.6 - side * 1.3, 0.8, 0.35, i));
 			}
 			window.__tp.test.v1.constraints.markConstraintsDirty();
 			L.start();
 			await new Promise((r) => setTimeout(r, 2500));
 			return L.perf(6000);
-		}, n);
-		out.cost.push({ kind: 'ikchain', n, gait: true, clutter: 400, ...r });
-		console.log(`  cost ikchain n=${n} + 400 boxes: p50 ${r.p50.toFixed(1)} p95 ${r.p95.toFixed(1)} ms, gait ${r.gaitMs.toFixed(3)} ms, pass ${r.passMs.toFixed(3)} ms, rays ${r.raysPerFrame.toFixed(1)}/frame`);
+		}, { n, kind });
+		out.cost.push({ kind, n, gait: true, clutter: 400, ...r });
+		console.log(`  cost ${kind} n=${n} + 400 boxes: p50 ${r.p50.toFixed(1)} p95 ${r.p95.toFixed(1)} ms, gait ${r.gaitMs.toFixed(3)} ms, pass ${r.passMs.toFixed(3)} ms, rays ${r.raysPerFrame.toFixed(1)}/frame, meshes tested ${r.testedPerFrame.toFixed(1)}/frame, walking ${r.active}/${r.bodies}`);
 	}
 	await P.page.evaluate(() => window.__gaitLab.clear());
 	await P.ctx.close();
-	const one = out.cost.find((x) => x.kind === 'ikchain' && x.n <= 10 && x.gait);
-	h.check(one && one.passMs < 2, `a bug (or ten) costs under 2 ms a frame (${one?.passMs.toFixed(3)} ms, n=${one?.n})`);
+	// 65: the brief's limit: 50 six-legged walkers on ik2 under 2 ms a frame, all of them walking (no governor drop)
+	const fifty = out.cost.find((x) => x.kind === 'ik2' && x.n === 50 && x.gait && !x.clutter);
+	if (fifty) h.check(fifty.passMs < 2 && fifty.dropped === 0, `50 walkers on ik2: the pass is under 2 ms a frame, all walking (${fifty.passMs.toFixed(3)} ms, ${fifty.active} walking)`);
+	const busy = out.cost.find((x) => x.kind === 'ik2' && x.n === 50 && x.clutter);
+	if (busy) h.check(busy.passMs < 2 * Math.max(1, fifty?.passMs ?? 1) && busy.testedPerFrame < busy.raysPerFrame * 3, `400 boxes do not grow the probe: ${busy.testedPerFrame.toFixed(1)} meshes tested for ${busy.raysPerFrame.toFixed(1)} rays a frame (pass ${busy.passMs.toFixed(3)} ms)`);
 }
 
 /** sample feet with session time on a page for `ms` (one task per frame: clock + feet together) */

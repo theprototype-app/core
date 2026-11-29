@@ -9,7 +9,7 @@
 function buildBug(THREE, opts = {}) {
 	const n = opts.legs ?? 6;
 	const s = opts.scale ?? 1;
-	const kind = opts.kind ?? 'ikchain';
+	const kind = opts.kind ?? 'ik2'; // 65: the preset's own IK (Make it walk picks ik2 for these legs)
 	const name = opts.name ?? 'Bug';
 	const color = opts.color ?? 0x6b8e23;
 	const root = new THREE.Group();

@@ -482,13 +482,21 @@ export function nodesWritten(owner, c, stop = null) {
 export function hullOf(owner, c) {
 	const name = typeof c.hull === 'string' ? c.hull : '';
 	if (!name) return null;
+	// checked on every use (still that name, still inside the body): a frame does not walk the body's tree for it
+	const hit = hulls.get(owner);
+	if (hit && hit.name === name) {
+		for (let p = hit.parent; p; p = p.parent) if (p === owner) return hit;
+	}
 	/** @type {THREE.Object3D | null} */
 	let found = null;
 	owner.traverse((n) => {
 		if (!found && n !== owner && n.name === name) found = n;
 	});
+	if (found) hulls.set(owner, found);
 	return found;
 }
+/** @type {WeakMap<THREE.Object3D, THREE.Object3D>} body -> its hull, last found */
+const hulls = new WeakMap();
 
 /** @param {THREE.Object3D} owner @param {Constraint} c @param {WalkPose | null} pose @param {number} weight */
 function applyWalk(owner, c, pose, weight) {

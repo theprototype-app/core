@@ -20,7 +20,7 @@ export const CAMERA_GAP_MS = 2000;
 export const FLY_MS = 600;
 
 /** 107: the actions that ride an existing kind's first-use answer (no new question) */
-export const MORE_KIND = /** @type {Record<string, string>} */ ({ reveal: 'panel', select: 'panel', flow: 'panel' });
+export const MORE_KIND = /** @type {Record<string, string>} */ ({ reveal: 'panel', select: 'panel', flow: 'panel', preview: 'panel' });
 
 /** what the first-use question says, per kind — 107-int: also what Settings ▸ Privacy lists (uiStateCore.GRANT_WORDS is
  * this object), so the question and the list always name the same kinds in the same words */

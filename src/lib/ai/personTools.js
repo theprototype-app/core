@@ -41,9 +41,10 @@ const SHOW_DESCRIPTION =
 	'camera = move their editor view to frame objects (frame: [uuids], select: true also selects them), to a position + target, or let them look through a scene camera (through: uuid); ' +
 	'code = open a file or a Script / Behaviour node\'s code in their Code tab and highlight lines [line, to], a range, or the first match of find, without focusing their editor (no caret, no phone keyboard; focus: true puts the caret there); ' +
 	'reveal = show a Library file or folder in their Explorer (tree expanded, selected, scrolled to; state "open" opens a folder); ' +
+	'preview = a Library file or folder (path or id) in their file Preview window, the Explorer on its folder; state "next" / "previous" walks that folder as the window\'s arrows do (clamped at the ends); ' +
 	'select = set / add / remove / clear their selection (uuids, mode) WITHOUT moving the camera (clear shows the scene in Inspector and Flow editor); ' +
 	'flow = the Flow editor on the scene flow, an object\'s flow (object) or a node (node: selected and framed; the owner is selected unless select: false); ' +
-	'back = undo what the last show changed. The first time, the person is asked ONE question on their screen for every kind this app has not been answered yet, panel (also layout, reveal, select, flow) / camera / code (Always / This time / Only this / No; permissions are kept per app): ' +
+	'back = undo what the last show changed. The first time, the person is asked ONE question on their screen for every kind this app has not been answered yet, panel (also layout, reveal, select, flow, preview) / camera / code (Always / This time / Only this / No; permissions are kept per app): ' +
 	'call again with the confirmId; after No, do not ask again, tell them where to look instead. ' +
 	'Each action leaves a line with a Back button for the person. Not in a VR headset (camera moves are refused there), not while they play, drag or type; ' +
 	'6 calls a minute, one camera move per 2 s. Never opens sign-in, account, settings, consent, publishing or export, connected apps or payment (each refused by name, with its reason); Configure Scene (scene settings) is scene content and opens. ' +
@@ -96,12 +97,12 @@ export const PERSON_AI_TOOLS = [
 			parameters: {
 				type: 'object',
 				properties: {
-					action: { type: 'string', enum: ['panels', 'panel', 'layout', 'arrange', 'camera', 'code', 'reveal', 'select', 'flow', 'back'], description: 'what to show (panels = the list, reads only)' },
+					action: { type: 'string', enum: ['panels', 'panel', 'layout', 'arrange', 'camera', 'code', 'reveal', 'select', 'flow', 'preview', 'back'], description: 'what to show (panels = the list, reads only)' },
 					name: { type: 'string', description: 'panel: a panel title from panels (Animation, UV editor, Profiler, ...) or Dock / Left sidebar / Right sidebar; layout: the layout name' },
 					state: {
 						type: 'string',
-						enum: ['open', 'close', 'focus', 'toggle', 'move', 'maximize', 'restore', 'collapse', 'expand', 'popout', 'apply', 'save', 'list', 'delete', 'fullscreen'],
-						description: 'panel: default open (with to: opens it there); focus brings an open one to the front; move needs to; collapse / expand need pane or section. layout: apply (default), save, list, delete, fullscreen. reveal: open = open the folder'
+						enum: ['open', 'close', 'focus', 'toggle', 'move', 'maximize', 'restore', 'collapse', 'expand', 'popout', 'apply', 'save', 'list', 'delete', 'fullscreen', 'next', 'previous'],
+						description: 'panel: default open (with to: opens it there); focus brings an open one to the front; move needs to; collapse / expand need pane or section. layout: apply (default), save, list, delete, fullscreen. reveal: open = open the folder. preview: next / previous'
 					},
 					to: {
 						description: 'panel: where to move it — dock, left, right or floating. code: with line, the last line to select',
@@ -125,8 +126,8 @@ export const PERSON_AI_TOOLS = [
 					position: { type: 'array', items: { type: 'number' }, minItems: 3, maxItems: 3, description: 'camera: where the view goes [x, y, z] (with target)' },
 					target: { type: 'array', items: { type: 'number' }, minItems: 3, maxItems: 3, description: 'camera: the point it looks at [x, y, z]' },
 					through: { type: 'string', description: 'camera: a scene camera\'s uuid to look through' },
-					path: { type: 'string', description: 'code: an Explorer text file, "Scripts/door.js"; reveal: any file, or a folder "Sounds/"' },
-					id: { type: 'string', description: 'code / reveal: an Explorer file or folder id (instead of path)' },
+					path: { type: 'string', description: 'code: an Explorer text file, "Scripts/door.js"; reveal / preview: any file, or a folder "Sounds/"' },
+					id: { type: 'string', description: 'code / reveal / preview: an Explorer file or folder id (instead of path)' },
 					node: { type: 'string', description: 'code: a Script or Behaviour node id; flow: any node id' },
 					object: { type: 'string', description: 'code: an object uuid: its first Script or Behaviour node; flow: whose flow ("scene" or none = the scene flow)' },
 					line: { type: 'number', description: 'code: the line to go to (from 1)' },

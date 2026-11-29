@@ -20,7 +20,7 @@ import { peers } from '../../stores/appStore.js';
 import { toHexColor, checkMaterialParam } from '$lib/materialParamRules.js';
 import { lockSkip } from './lockNote.js';
 import { textToGraph, graphToText } from '$lib/graphText';
-import { parseSelect, facesOf, applySelect } from './meshSelectCore.js';
+import { parseSelect, facesOf, applySelect, bindSlot, slotOfTri, DIRECTION_WORDS } from './meshSelectCore.js';
 import {
 	SLOT_WORD,
 	URL_MAX_BYTES,
@@ -313,17 +313,25 @@ async function findPreset(name) {
 
 // ---- set_material ---------------------------------------------------------------------------
 
+/** an object's triangles and its faces (a box's side is ONE face) @param {any} object */
+async function partitionOf(object) {
+	/** @type {any} */
+	const fe = await import('$lib/faceEdit');
+	const { tris, partition } = fe.facePartitionOf(object.geometry);
+	return { rows: tris, partition };
+}
+
 /** the triangles a `faces` selection picks @param {any} object @param {any} faces @returns {Promise<{tris: number[], rows: any[], error?: string}>} */
 async function selectFaces(object, faces) {
 	const sel = parseSelect(faces);
 	if ('error' in sel) return { tris: [], rows: [], error: sel.error.replace(/^select/, 'faces') };
-	/** @type {any} */
-	const fe = await import('$lib/faceEdit');
-	const { readStoredFaces } = await import('$lib/meshTopology');
-	const rows = fe.readTriangles(object.geometry);
-	// (85-geometry's facePartitionOf when its lane is merged: a box's side is then ONE face)
-	const partition = fe.facePartitionOf ? fe.facePartitionOf(object.geometry).partition : (readStoredFaces(object.geometry) ?? rows.map((/** @type {any} */ _, /** @type {number} */ i) => [i]));
-	const { picked, outOfRange } = applySelect(facesOf(rows, partition), sel, (f) => f.centroid);
+	// 107b-faces: faces {slot} = the faces that slot draws (an id or a name is this object's own)
+	const { materialsOf } = await import('$lib/materialsHandler');
+	const list = materialsOf(object);
+	const slotError = bindSlot(sel, list.length, (ref) => slotIndexOf(list, ref));
+	if (slotError) return { tris: [], rows: [], error: slotError.replace(/^select/, 'faces') };
+	const { rows, partition } = await partitionOf(object);
+	const { picked, outOfRange } = applySelect(facesOf(rows, partition, list.length), sel, (f) => f.centroid);
 	if (outOfRange.length) return { tris: [], rows, error: 'faces.indices: ' + outOfRange.slice(0, 5).join(', ') + ' out of range (' + partition.length + ' faces)' };
 	const tris = picked.flatMap((f) => f.tris);
 	if (!tris.length) return { tris, rows, error: 'faces: the selection picks nothing on this object' };
@@ -401,6 +409,18 @@ async function everySlotTiling(object) {
 	return materialsOf(object).map((m, slot) => ({ slot, ...(m?.name ? { name: m.name } : {}), ...slotTiling(m) }));
 }
 
+/** 107b-faces: faces moved into a slot that exists, in words; a slot left with no faces is named
+ * @param {{slot: number, triangles: number, from: number[], already: boolean}} moved @param {any} object */
+function movedWords(moved, object) {
+	if (moved.already) return 'Those faces were already drawn with slot ' + moved.slot + '.';
+	const groups = object?.geometry?.groups ?? [];
+	const empty = moved.from.filter((s) => s !== moved.slot && !groups.some((/** @type {any} */ g) => (g.materialIndex || 0) === s && g.count > 0));
+	return (
+		'Those faces (' + moved.triangles + ' triangles) are now drawn with slot ' + moved.slot + ' (they were on slot ' + moved.from.join(', ') + ').' +
+		(empty.length ? ' Slot ' + empty.join(', ') + ' now draws no faces (removeSlot takes it away).' : '')
+	);
+}
+
 /** @param {{slot: number, from: number, tiling: number[] | null, offset?: number[], rotation?: number}} made */
 function newSlotWords(made) {
 	return (
@@ -430,7 +450,6 @@ async function setMaterialTool(args) {
 	if (args.slotOff !== undefined && typeof args.slotOff !== 'boolean') errors.push('slotOff: true (it draws the plain default) or false');
 	const removing = args.removeSlot !== undefined && args.removeSlot !== null && args.removeSlot !== false;
 	if (removing && (typeof args.removeSlot !== 'object' && args.removeSlot !== true)) errors.push('removeSlot: {} or {"to": a slot}');
-	if (args.faces !== undefined && args.slot !== undefined) errors.push('faces and slot: give one (faces makes a new slot)');
 	if (args.cc0 !== undefined && (typeof args.cc0 !== 'string' || !args.cc0.trim())) errors.push('cc0: a material name, e.g. "Wood051"');
 	if (args.preset !== undefined && (typeof args.preset !== 'string' || !args.preset.trim())) errors.push('preset: a preset name');
 	if (args.cc0 && args.preset) errors.push('cc0 and preset: give one');
@@ -483,6 +502,8 @@ async function setMaterialTool(args) {
 	const rows = [];
 	/** 107: uuid -> the slot a faces call made, the slot it copied and the tiling it took @type {Map<string, any>} */
 	const newSlots = new Map();
+	/** 107b-faces: uuid -> faces moved into a slot that exists (faces + slot) @type {Map<string, any>} */
+	const movedFaces = new Map();
 
 	for (const uuid of uuids) {
 		const object = objectOf(uuid);
@@ -533,7 +554,27 @@ async function setMaterialTool(args) {
 				continue;
 			}
 		}
-		if (args.faces !== undefined) {
+		if (args.faces !== undefined && args.slot !== undefined) {
+			// 107b-faces: faces + slot = those faces into a slot that EXISTS (the UV editor's own assign), no new slot
+			const picked = await selectFaces(object, args.faces);
+			if (picked.error) {
+				skipped.push({ uuid, reason: picked.error });
+				continue;
+			}
+			const count = mh.materialsOf(object).length;
+			if (!mh.materialsOf(object)[slot]) {
+				skipped.push({ uuid, reason: 'it has no material slot ' + JSON.stringify(baseSlot).slice(0, 40) + ' (list_materials names its slots; faces without slot makes a new one)' });
+				continue;
+			}
+			const from = [...new Set(picked.tris.map((t) => slotOfTri(picked.rows[t], count)))].sort((a, b) => a - b);
+			const { assignTrisToSlot } = await import('$lib/uvEditor');
+			const already = from.length === 1 && from[0] === slot;
+			if (!already && !assignTrisToSlot(uuid, picked.tris, slot)) {
+				skipped.push({ uuid, reason: 'those faces could not move to slot ' + slot + ' (too large to sync?)' });
+				continue;
+			}
+			movedFaces.set(uuid, { slot, triangles: picked.tris.length, from, already });
+		} else if (args.faces !== undefined) {
 			const picked = await selectFaces(object, args.faces);
 			if (picked.error) {
 				skipped.push({ uuid, reason: picked.error });
@@ -641,12 +682,14 @@ async function setMaterialTool(args) {
 		}
 		const mapNames = Object.keys(maps.slots).map((k) => SLOT_WORD[k]);
 		const made = newSlots.get(row.uuid);
+		const moved = movedFaces.get(row.uuid);
 		updated.push({
 			uuid: row.uuid,
 			ok: true,
 			slot: row.slot,
 			...(mapNames.length ? { maps: mapNames } : {}),
 			...(made ? { newSlot: made, note: newSlotWords(made) } : {}),
+			...(moved ? { moved: { triangles: moved.triangles, from: moved.from }, note: movedWords(moved, row.object) } : {}),
 			...(row.errors.length ? { errors: row.errors } : {})
 		});
 	}
@@ -803,6 +846,25 @@ async function shaderFacts(key, doc) {
 	};
 }
 
+/** 107b-faces: how many face numbers a slot row lists, and the mesh size past which get_material lists none */
+const FACES_LISTED = 100;
+const FACES_READ_MAX_TRIS = 60000;
+
+/**
+ * 107b-faces: each slot's face numbers. A mesh too big to read here answers a note instead (faces {slot} still selects).
+ * @param {any} object @param {number} count @returns {Promise<{faces: number[][]} | {note: string}>}
+ */
+async function facesPerSlotOf(object, count) {
+	const pos = object.geometry?.attributes?.position;
+	const tris = pos ? (object.geometry.index?.count ?? pos.count) / 3 : 0;
+	if (!tris || tris > FACES_READ_MAX_TRIS) return { note: 'too many triangles to list faces per slot; faces {"slot": N} still picks them' };
+	const { rows, partition } = await partitionOf(object);
+	/** @type {number[][]} */
+	const faces = Array.from({ length: count }, () => []);
+	for (const f of facesOf(rows, partition, count)) faces[/** @type {number} */ (f.slot)].push(f.index);
+	return { faces };
+}
+
 /** @param {any} args */
 async function getMaterialTool(args) {
 	const uuid = args?.object ?? args?.uuid;
@@ -815,14 +877,21 @@ async function getMaterialTool(args) {
 	const base = sg.isShaderDriven(uuid) ? sg.baseMaterialOf(uuid) : null;
 	const groups = object.geometry?.groups ?? [];
 	const list = base ? [base] : materialsOf(object);
+	// 107b-faces: on a slot list, which faces each slot draws (face numbers as edit_mesh's preview and faces {indices} use)
+	const perSlot = list.length > 1 ? await facesPerSlotOf(object, list.length) : null;
 	const slots = withSlotShaders(sg, object, withSlotFacts(list, (m, slot) => {
 		const row = describeMaterial(m, slot, true);
 		if (list.length > 1) row.triangles = groups.filter((/** @type {any} */ g) => (g.materialIndex || 0) === slot).reduce((/** @type {number} */ n, /** @type {any} */ g) => n + g.count / 3, 0);
+		if (perSlot && 'faces' in perSlot) {
+			const mine = perSlot.faces[slot] ?? [];
+			row.faces = mine.slice(0, FACES_LISTED);
+			if (mine.length > FACES_LISTED) row.facesMore = mine.length - FACES_LISTED;
+		}
 		return row;
 	}));
 	const key = sg.graphKeyFor(uuid);
 	const doc = key ? sg.shaderGraphOf(key) : null;
-	return { uuid, name: object.name || object.type, slots, ...(doc && key ? { shader: await shaderFacts(key, doc) } : {}) };
+	return { uuid, name: object.name || object.type, slots, ...(perSlot && 'note' in perSlot ? { facesNote: perSlot.note } : {}), ...(doc && key ? { shader: await shaderFacts(key, doc) } : {}) };
 }
 
 // ---- shaders --------------------------------------------------------------------------------
@@ -1617,7 +1686,8 @@ export async function lookTool(name, args, opts) {
 const OBJECTS_SCHEMA = { type: 'array', items: { type: 'string' }, maxItems: MAX_OBJECTS, description: 'object uuids (list_scene)' };
 const FACES_SCHEMA = {
 	type: 'object',
-	description: 'which faces: {"normal": "up"|"down"|"+x"|"-x"|"+z"|"-z"|[x,y,z], "angle": 30}, {"box": {"min": [..], "max": [..]}} (local space), {"indices": [..]} or {"all": true}; filters AND together'
+	description:
+		'which faces: {"normal": a word or [x,y,z], "angle": 30} (words: ' + DIRECTION_WORDS + '), {"slot": the faces one material slot draws (index, id or name)}, {"box": {"min": [..], "max": [..]}} (local space), {"indices": [..]} (face numbers: edit_mesh ops: [] or get_material lists them) or {"all": true}; filters AND together'
 };
 const CONFIRM_SCHEMA = {
 	confirmId: { type: 'string', description: 'the id a needsConfirm answer gave: repeat the call with it to get the host\'s answer and apply. If they answer This session or Always, later calls of that kind apply at once (allowedFor)' },
@@ -1632,7 +1702,7 @@ export const LOOK_AI_TOOLS = [
 			description:
 				'Make objects look finished: colour, roughness, metalness, emissive, opacity and texture maps, on many objects in one call. Maps take a library image hash or an https URL (https only, CORS-enabled, 16 MB, PNG/JPEG/WebP/GIF/AVIF; it becomes a library item first and is re-encoded like an upload; returned in assets). cc0 fetches a free CC0 material by id or name from Poly Haven (its texture names) or ambientCG (ids like "Wood051", "Bricks076", "Metal032", "Ground037"), or by words ("brown planks"); preset applies a named preset: one of ' +
 					STARTER_NAMES +
-					', or one the person saved (list_materials lists them all). faces gives just those faces their own new material slot, a copy of the slot they wore (look and texture tiling; the answer says which). One undo step.',
+					', or one the person saved (list_materials lists them all). faces gives just those faces their own new material slot, a copy of the slot they wore (look and texture tiling; the answer says which); faces with slot moves them into that slot, which exists (no new slot). One undo step.',
 			parameters: {
 				type: 'object',
 				properties: {
@@ -1672,7 +1742,7 @@ export const LOOK_AI_TOOLS = [
 					cc0: { type: 'string', description: 'a CC0 material by Poly Haven name, ambientCG id ("Wood051", "Bricks076", "Metal032") or words ("brown planks")' },
 					slot: {
 						type: ['integer', 'string'],
-						description: 'which material slot of a multi-material object: its index (0 = first), or its id or name from list_materials (default 0)'
+						description: 'which material slot of a multi-material object: its index (0 = first), or its id or name from list_materials (default 0); with faces, the slot those faces move into'
 					},
 					slotName: { type: 'string', description: 'rename that slot' },
 					slotOff: { type: 'boolean', description: 'true: that slot draws the plain default material (its own material is kept); false: its material again' },
@@ -1710,7 +1780,7 @@ export const LOOK_AI_TOOLS = [
 		type: 'function',
 		function: {
 			name: 'get_material',
-			description: 'One object\'s material in full: every slot, each map\'s tiling / offset / rotation / size / hash, and its shader graph as text with the uniforms a flow can drive.',
+			description: 'One object\'s material in full: every slot (on a slot list with the face numbers it draws), each map\'s tiling / offset / rotation / size / hash, and its shader graph as text with the uniforms a flow can drive.',
 			parameters: { type: 'object', properties: { object: { type: 'string', description: 'object uuid' } }, required: ['object'] }
 		}
 	},

@@ -36,6 +36,14 @@ function unit(v) {
 }
 
 /**
+ * 107b-faces: the direction words, said ONCE for the tool text and the error. They are the OBJECT'S OWN (local) axes,
+ * never the world's or the viewer's, so they turn with the object: top = +y, front = +z (the side lookAt turns toward
+ * a target), right = +x = on YOUR right as you stand facing its front (a figure facing you holds its own right hand
+ * out on -x).
+ */
+export const DIRECTION_WORDS = "top / up (+y), bottom / down (-y), front (+z), back (-z), right (+x, your right as you face its front), left (-x): the object's own axes, turning with it";
+
+/**
  * A direction as given: [x, y, z] or a word ('up', '+y', '-x', 'down', 'front' …).
  * @param {any} d @returns {number[] | null}
  */
@@ -71,7 +79,7 @@ const inBox = (p, b) => p.every((v, i) => v >= b.min[i] - 1e-6 && v <= b.max[i] 
 
 /**
  * Check a `select` object. @param {any} select
- * @returns {{all: boolean, indices: number[] | null, normal: number[] | null, cos: number, box: {min: number[], max: number[]} | null} | {error: string}}
+ * @returns {{all: boolean, indices: number[] | null, normal: number[] | null, cos: number, box: {min: number[], max: number[]} | null, slot: number | string | null, slotIndex: number | null} | {error: string}}
  */
 export function parseSelect(select) {
 	if (!select || typeof select !== 'object' || Array.isArray(select))
@@ -86,7 +94,7 @@ export function parseSelect(select) {
 	let normal = null;
 	if (select.normal !== undefined) {
 		normal = directionOf(select.normal);
-		if (!normal) return { error: 'select.normal: [x, y, z] or a word: up, down, +x, -x, +z, -z' };
+		if (!normal) return { error: 'select.normal: [x, y, z] or a word: ' + DIRECTION_WORDS };
 	}
 	const angle = select.angle === undefined ? 30 : Number(select.angle);
 	if (!Number.isFinite(angle) || angle < 0 || angle > 180) return { error: 'select.angle: degrees, 0-180 (default 30)' };
@@ -95,16 +103,51 @@ export function parseSelect(select) {
 		box = boxOf(select.box);
 		if (!box) return { error: 'select.box: {"min": [x, y, z], "max": [x, y, z]} in the object\'s own (local) space' };
 	}
-	if (!all && !indices && !normal && !box) return { error: 'select: give indices, normal, box or all: true' };
-	return { all, indices, normal, cos: Math.cos((angle * Math.PI) / 180), box };
+	// 107b-faces: the faces a material slot draws (an index, or a slot id or name the caller resolves: bindSlot)
+	let slot = null;
+	if (select.slot !== undefined) {
+		if (!(Number.isInteger(select.slot) && select.slot >= 0) && !(typeof select.slot === 'string' && select.slot.trim()))
+			return { error: 'select.slot: a material slot: its index from 0, or its id or name from list_materials' };
+		slot = typeof select.slot === 'string' ? select.slot.trim() : select.slot;
+	}
+	if (!all && !indices && !normal && !box && slot === null) return { error: 'select: give indices, normal, box, slot or all: true' };
+	return { all, indices, normal, cos: Math.cos((angle * Math.PI) / 180), box, slot, slotIndex: typeof slot === 'number' ? slot : null };
+}
+
+/**
+ * 107b-faces: a parsed selection's `slot` against the object's own slot list (an id or a name means something on one
+ * object only). Sets `slotIndex`; answers an error when the object has no such slot.
+ * @param {any} sel parseSelect's result @param {number} slots how many material slots the object has
+ * @param {(ref: string) => number} indexOf a slot id or name -> its index, -1 when none
+ * @returns {string | null}
+ */
+export function bindSlot(sel, slots, indexOf) {
+	if (!sel || sel.slot === null || sel.slot === undefined) return null;
+	const at = typeof sel.slot === 'number' ? sel.slot : indexOf(sel.slot);
+	if (!(at >= 0 && at < Math.max(1, slots)))
+		return 'select.slot: it has no material slot ' + JSON.stringify(sel.slot).slice(0, 40) + ' (' + Math.max(1, slots) + ' slot' + (slots > 1 ? 's' : '') + '; list_materials names them)';
+	sel.slotIndex = at;
+	return null;
+}
+
+/**
+ * 107b-faces: the slot a triangle is drawn with. Only a slot LIST has slots: a single material draws every triangle,
+ * whatever group index a primitive carries (a plain box's six groups say 0-5 under one material).
+ * @param {any} tri a readTriangles row (its `mi`) @param {number} slots
+ */
+export function slotOfTri(tri, slots) {
+	const mi = Number(tri?.mi ?? 0);
+	return slots > 1 && Number.isInteger(mi) && mi >= 0 && mi < slots ? mi : 0;
 }
 
 /**
  * The faces of a partition with their normal and centroid (area-weighted).
- * @param {any[]} tris @param {number[][]} partition
- * @returns {{index: number, tris: number[], normal: number[], centroid: number[]}[]}
+ * 107b-faces: with `slots` (the object's material slot count) each face also has `slot`, the slot its first triangle
+ * is drawn with (a face's triangles share one: slots are assigned per face).
+ * @param {any[]} tris @param {number[][]} partition @param {number} [slots]
+ * @returns {{index: number, tris: number[], normal: number[], centroid: number[], slot?: number}[]}
  */
-export function facesOf(tris, partition) {
+export function facesOf(tris, partition, slots) {
 	return partition.map((triIndices, index) => {
 		const n = [0, 0, 0];
 		const c = [0, 0, 0];
@@ -122,7 +165,10 @@ export function facesOf(tris, partition) {
 			}
 			w += area;
 		}
-		return { index, tris: triIndices, normal: unit(n), centroid: c.map((v) => v / (w || 1)) };
+		/** @type {{index: number, tris: number[], normal: number[], centroid: number[], slot?: number}} */
+		const face = { index, tris: triIndices, normal: unit(n), centroid: c.map((v) => v / (w || 1)) };
+		if (slots !== undefined) face.slot = slotOfTri(tris[triIndices[0]], slots);
+		return face;
 	});
 }
 
@@ -167,6 +213,9 @@ export function applySelect(rows, sel, pointOf) {
 			if (d < sel.cos - 1e-9) return false;
 		}
 		if (sel.box && !inBox(pointOf(row), sel.box)) return false;
+		// 107b-faces: a slot filter keeps the faces drawn with that slot (rows read with facesOf's `slots`); a row with no
+		// slot (a vertex) never matches it
+		if (sel.slotIndex !== null && sel.slotIndex !== undefined && /** @type {any} */ (row).slot !== sel.slotIndex) return false;
 		return true;
 	});
 	return { picked, outOfRange };
@@ -175,13 +224,14 @@ export function applySelect(rows, sel, pointOf) {
 /**
  * What edit_mesh with no ops answers: the faces and vertices (selected ones when a selection is
  * given), capped at PREVIEW_MAX each, rounded.
- * @param {any[]} faces facesOf rows @param {any[]} vertices verticesOf rows
+ * @param {any[]} faces facesOf rows @param {any[]} vertices verticesOf rows @param {boolean} [slotted] each face's slot too
  */
-export function previewOf(faces, vertices) {
+export function previewOf(faces, vertices, slotted = false) {
+	// 107b-faces: slotted = the object has a slot list: each face says its slot (a single material has nothing to tell)
 	return {
 		faceCount: faces.length,
 		vertexCount: vertices.length,
-		faces: faces.slice(0, PREVIEW_MAX).map((f) => ({ index: f.index, normal: f.normal.map(r3), centroid: f.centroid.map(r3), triangles: f.tris.length })),
+		faces: faces.slice(0, PREVIEW_MAX).map((f) => ({ index: f.index, normal: f.normal.map(r3), centroid: f.centroid.map(r3), triangles: f.tris.length, ...(slotted ? { slot: /** @type {any} */ (f).slot } : {}) })),
 		vertices: vertices.slice(0, PREVIEW_MAX).map((v) => ({ index: v.index, position: v.position.map(r3) })),
 		...(faces.length > PREVIEW_MAX || vertices.length > PREVIEW_MAX ? { truncated: 'lists show the first ' + PREVIEW_MAX + '; narrow with select' } : {})
 	};

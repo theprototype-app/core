@@ -45,6 +45,8 @@ function excluded(rel) {
 		rel === 'manifest.webmanifest' ||
 		rel === 'version.json' ||
 		rel === '404.html' ||
+		// 109 row 3: its text rides the export's LICENSES.txt (exportBuilder reads it from the host)
+		rel === 'third-party-notices.txt' ||
 		// 69 T3: the hosted build's response headers — an export's host has its own
 		rel === '_headers' ||
 		/^llms(-full)?\.txt$/.test(rel) ||

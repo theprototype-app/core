@@ -14,7 +14,7 @@
 // never ship a library this list does not name). The text of each licence comes from the package's own
 // LICENSE / LICENCE / COPYING / NOTICE files; a package without one shows its declared licence id.
 //
-//   node scripts/third-party-notices.cjs [outDir]     (default ./static) — writes third-party-notices.{html,json}
+//   node scripts/third-party-notices.cjs [outDir]     (default ./static) — writes third-party-notices.{html,json,txt}
 //
 // Tests: tests/unit/thirdPartyNotices.test.js (libheif-js + three + every runtime dependency are listed).
 
@@ -249,18 +249,45 @@ ${rows}
 }
 
 /**
- * Write both files. @param {string} outDir @param {{root?: string, extra?: Iterable<string>, version?: string}} [opts]
+ * 109 row 3: the same notices as plain text — an exported game's LICENSES.txt carries it after the engine's own
+ * MIT text (exportCore.licencesText), so a zip states every licence without a browser.
+ * @param {Notice[]} list @param {{version?: string}} [opts]
+ */
+function renderText(list, opts = {}) {
+	const rule = '='.repeat(72);
+	const head = [
+		`Third-party licences — theprototype.app${opts.version ? ' ' + opts.version : ''}`,
+		'',
+		`The engine is built with the ${list.length} open-source components below. Each entry names its licence and its source,`,
+		'followed by the licence text that ships with it.'
+	];
+	const heif = list.find((n) => n.name === 'libheif-js');
+	if (heif)
+		head.push(
+			'',
+			`libheif-js ${heif.version} (LGPL-3.0) decodes HEIC / HEIF photos in the editor. It ships unmodified as its own file, loaded`,
+			`only when such a photo is opened, so it can be replaced with another build of the same library. Source: ${heif.url || 'https://github.com/catdad-experiments/libheif-js'}`
+		);
+	const rows = list.map((n) =>
+		[rule, `${n.name} ${n.version}`, `Licence: ${n.license}`, ...(n.url ? [`Source: ${n.url}`] : []), '', n.text || `No licence file ships in this package; its declared licence is ${n.license}.`].join('\n')
+	);
+	return [head.join('\n'), ...rows, ''].join('\n\n');
+}
+
+/**
+ * Write the three files. @param {string} outDir @param {{root?: string, extra?: Iterable<string>, version?: string}} [opts]
  * @returns {Notice[]}
  */
 function writeNotices(outDir, opts = {}) {
 	const list = collectNotices(opts);
 	fs.mkdirSync(outDir, { recursive: true });
 	fs.writeFileSync(path.join(outDir, 'third-party-notices.html'), renderHtml(list, opts));
+	fs.writeFileSync(path.join(outDir, 'third-party-notices.txt'), renderText(list, opts));
 	fs.writeFileSync(path.join(outDir, 'third-party-notices.json'), JSON.stringify(list.map(({ text, ...rest }) => ({ ...rest, hasText: !!text }))));
 	return list;
 }
 
-module.exports = { collectNotices, renderHtml, writeNotices, packageOf, importedPackages, VENDORED, ALWAYS };
+module.exports = { collectNotices, renderHtml, renderText, writeNotices, packageOf, importedPackages, VENDORED, ALWAYS };
 
 if (require.main === module) {
 	const out = path.resolve(process.argv[2] ?? path.join(ROOT, 'static'));

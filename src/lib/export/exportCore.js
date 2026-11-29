@@ -205,3 +205,38 @@ export function fmtBytes(n) {
 	if (n >= 1024) return Math.round(n / 1024) + ' KB';
 	return n + ' B';
 }
+
+/** 109 row 3: the one line README.txt carries about who owns what */
+export const README_OWNERSHIP_LINE = 'Your game belongs to you; the engine inside is MIT.';
+
+/**
+ * 109 row 3: LICENSES.txt, beside CREDITS.txt in every zip: the engine's own MIT text (the repo's LICENSE), then the
+ * third-party notices the build generates (scripts/third-party-notices.cjs renderText, the text twin of Settings ▸
+ * Third-party licences). With no notices (a host that does not serve them) the file says where they are instead.
+ * @param {{engine: string, thirdParty?: string, version?: string}} o
+ */
+export function licencesText({ engine, thirdParty = '', version = '' }) {
+	const rule = '#'.repeat(72);
+	return [
+		'LICENSES',
+		'',
+		`This game runs on the theprototype engine${version ? ' ' + version : ''} (https://github.com/theprototype-app/core).`,
+		README_OWNERSHIP_LINE,
+		'The scene, its models and its sounds keep their own licences: CREDITS.txt lists the ones that ask for credit.',
+		'The names "theprototype" and "theprototype.app" and the logo are not covered by the MIT License',
+		'(https://github.com/theprototype-app/core/blob/main/TRADEMARKS.md).',
+		'',
+		rule,
+		'The engine',
+		rule,
+		'',
+		String(engine).trim(),
+		'',
+		rule,
+		'Third-party software in the engine',
+		rule,
+		'',
+		String(thirdParty).trim() || 'The third-party licences were not available when this game was exported; the list is at https://theprototype.app/third-party-notices.html.',
+		''
+	].join('\n');
+}

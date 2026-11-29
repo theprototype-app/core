@@ -176,6 +176,20 @@ function middle(pts) {
 }
 
 /**
+ * How many rings a sweep gets unless told: about two per profile width along a curve (a thin pipe on a long path
+ * is not 500 rings), the corners alone on a straight-line path. @param {number[][]} profile
+ * @param {{pts: number[][], closed: boolean, smooth: boolean}} path
+ */
+function defaultSegments(profile, path) {
+	if (!path.smooth) return Math.max(2, path.pts.length);
+	let width = 0;
+	for (const a of profile) for (const b of profile) width = Math.max(width, Math.hypot(a[0] - b[0], a[1] - b[1]));
+	let length = 0;
+	for (let i = 1; i < path.pts.length; i++) length += Math.hypot(...path.pts[i].map((v, k) => v - path.pts[i - 1][k]));
+	return Math.round(Math.min(256, Math.max(24, (2 * length) / Math.max(width, 0.01))));
+}
+
+/**
  * A sweep record from a profile and a path given in objectsGroup's frame; the object goes at the path's centre.
  * @param {{pts: number[][], closed: boolean}} profile @param {{pts: number[][], closed: boolean, smooth: boolean}} path
  * @param {Record<string, any>} [extra] twist, scaleStart, scaleEnd, segments, caps, smooth
@@ -189,7 +203,7 @@ export function sweepRecord(profile, path, extra = {}) {
 		path: path.pts.map((p) => p.map((v, k) => v - at[k])),
 		pathClosed: path.closed,
 		smooth: path.smooth,
-		segments: Math.min(512, Math.max(16, path.pts.length * (path.smooth ? 8 : 1))),
+		segments: defaultSegments(profile.pts, path),
 		...extra
 	};
 	return { params, position: at };

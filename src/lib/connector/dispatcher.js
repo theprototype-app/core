@@ -67,7 +67,13 @@ export const BRIDGE_SCHEMAS = /** @type {Record<string, any>} */ ({
 			}
 		}
 	},
-	wait_for_edit: { type: 'object', properties: { timeout_ms: { type: 'number', description: 'default 30000, at most 120000' } } }
+	wait_for_edit: {
+		type: 'object',
+		properties: {
+			timeout_ms: { type: 'number', description: 'default 30000, at most 120000' },
+			since: { type: 'number', description: 'a time (ms, an answer\'s `at`): answers at once with who changed what since then, else waits' }
+		}
+	}
 });
 
 /** 86-fix N2: tools only a connector tab answers — tools/agent/src/mcpTools.js connectorOnlyTools(), kept in step by a unit test */
@@ -129,7 +135,7 @@ export function scrubErrorText(text, others = []) {
 /**
  * @param {{
  *   agent: {tools: () => any[], exec: (name: string, args: any) => Promise<any>, status: () => any,
- *     waitForEdit: (ms?: number) => Promise<any>, screenshot: (opts: any) => Promise<string|null>, lastShot?: () => any},
+ *     waitForEdit: (ms?: number, opts?: {since?: any}) => Promise<any>, screenshot: (opts: any) => Promise<string|null>, lastShot?: () => any},
  *   send: (text: string) => void,
  *   visible: () => boolean,
  *   encodeShot: (dataUrl: string) => Promise<{image: {mimeType: string, data: string}, width: number, height: number} | null>,
@@ -271,7 +277,7 @@ export function createDispatcher(deps) {
 		return new Promise((resolve) => {
 			const call = inFlight.get(id);
 			if (call) call.wake = () => resolve(fail('cancelled', 'cancelled'));
-			deps.agent.waitForEdit(ms).then((r) => resolve({ result: r }), () => resolve({ result: { changed: false, timedOut: true } }));
+			deps.agent.waitForEdit(ms, { since: args.since }).then((r) => resolve({ result: r }), () => resolve({ result: { changed: false, timedOut: true } }));
 		});
 	}
 

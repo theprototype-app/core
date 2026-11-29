@@ -1,0 +1,168 @@
+// Roadmap 107b H1 — HISTORY AND CHANGES for an agent (a lazy chunk: assistTools loads it on the first `undo_last`
+// history / press call). The pure half is historyWords.js.
+//
+//   undo_last {history: true}            this tab's undo list in words, newest first, each with who and when; what
+//                                         Redo would bring back. Reads only.
+//   undo_last {press: "undo" | "redo"}   the PERSON's own Undo / Redo (their Ctrl+Z / Ctrl+Y) pressed for them:
+//     count, or to: <a step id>          linear only — always the top of the stack, in order ("undo back to here" =
+//                                         every step down to and including that one). Never one old step out of order.
+//   · Its own first-use question ("press your Undo and Redo"): Always / This time / No, per app, shown in the tab and
+//     answered by the person only; Settings ▸ Privacy lists it with Revoke (showGrants, kind `undo`).
+//   · Refused, nothing changed, when another person has edited an object those steps touch since (an undo would write
+//     old values over their work): the answer names the object and the person.
+// Undo stays per tab and the author is stamped locally (history.js): nothing new is sent.
+
+import { get } from 'svelte/store';
+import { undoStack, redoSteps, undo, redo } from '../history';
+import { historyRows, pressPlan, stepConflicts } from '../historyWords.js';
+import { peerEditLog } from '../peerFacts.js';
+import { objectsGroup } from '../../stores/sceneStore.js';
+import { peers } from '../../stores/appStore.js';
+import { askPerson } from './personAsk.js';
+import { sessionAnswers, alwaysAllowed, setAlways } from './showGrants.js';
+
+/** the first-use kind */
+export const UNDO_KIND = 'undo';
+
+/** @param {string} uuid */
+function nameOf(uuid) {
+	/** @type {any} */
+	const group = get(objectsGroup);
+	const obj = group?.getObjectByProperty?.('uuid', uuid);
+	return obj?.name ? String(obj.name) : '';
+}
+
+/** a peer's name (the roster), never an id when a name is known @param {string} id */
+async function peerNameFn() {
+	const { agentName } = await import('../agentLog.js');
+	return (/** @type {string} */ id) => {
+		const n = agentName(id);
+		return n === 'AI agent' ? 'someone (' + String(id).slice(0, 5).toUpperCase() + ')' : n;
+	};
+}
+
+/** the agent recorder's words and simulation floor (a person's tab without the connector has neither) */
+async function recorderBits() {
+	try {
+		const r = await import('../agentLogRecorder.js');
+		return { textOf: r.stepTextOf(), movesUntil: r.movesIgnoredUntil() };
+	} catch {
+		return { textOf: () => undefined, movesUntil: 0 };
+	}
+}
+
+/** my own peer id (lowercase, the peerFacts key form) */
+function myId() {
+	/** @type {any} */
+	const p = get(peers);
+	return String(p?.peer?.id ?? '');
+}
+
+/** @param {any} args */
+export async function historyList(args) {
+	const { textOf } = await recorderBits();
+	const rows = historyRows(get(undoStack), redoSteps(), { nameOf, textOf, limit: args?.count });
+	return {
+		...rows,
+		undoCount: get(undoStack).length,
+		redoCount: redoSteps().length,
+		note:
+			'Newest first. by "you" = the person at this tab. undo_last takes back only your own calls; to press the person\'s own Undo / Redo: undo_last {press: "undo", count} or {press: "undo", to: <id>} (undo back to that step, linear).'
+	};
+}
+
+/** a trusted app name (the Worker could not name it = no Always) @param {string} by */
+const trustedApp = (by) => !/^(an )?ai app$/i.test(by.trim());
+const answerKey = (/** @type {string} */ by) => UNDO_KIND + '\n' + by;
+
+/**
+ * @param {any} args @param {{by?: string}} [ctx]
+ */
+export async function pressTool(args, ctx = {}) {
+	const by = String(ctx.by || 'The assistant');
+	const which = args?.press;
+	if (which !== 'undo' && which !== 'redo') return { error: 'press: "undo" or "redo"' };
+	if (args.count !== undefined && args.to !== undefined) return { error: 'give count or to, not both' };
+	if (sessionAnswers.get(answerKey(by)) === 'no')
+		return { error: 'the person said no to letting you press their Undo and Redo in this session: ask them to press it (Ctrl+Z / Ctrl+Y)', refused: true, denied: true };
+	// check first (nothing changes), so a refusal never becomes a question on the person's screen
+	const checked = await planPress(which, args);
+	if ('error' in checked) return checked;
+	const run = () => doPress(which, args);
+	if (sessionAnswers.get(answerKey(by)) === 'session' || (trustedApp(by) && alwaysAllowed(UNDO_KIND, by))) return run();
+	return askPerson('undo_last', args, {
+		summary: 'press your ' + (which === 'undo' ? 'Undo' : 'Redo') + ': ' + checked.words,
+		prompt: 'Let ' + by.replace(/^An /, 'an ') + ' press your Undo and Redo? Now it would ' + (which === 'undo' ? 'undo' : 'redo') + ': ' + checked.words + '.',
+		choices: [
+			...(trustedApp(by) ? [{ label: 'Always', value: 'always' }] : []),
+			{ label: 'This time', value: 'session' },
+			{ label: 'No', value: 'no', cancel: true }
+		],
+		apply: async (value) => {
+			if (value === 'always') setAlways(UNDO_KIND, true, by);
+			else sessionAnswers.set(answerKey(by), 'session');
+			return run();
+		}
+	}).then((r) => {
+		if (r?.cancelled) sessionAnswers.set(answerKey(by), 'no');
+		return r;
+	});
+}
+
+/**
+ * What a press would take, checked: the steps (top first) and their words, or why not.
+ * @param {'undo'|'redo'} which @param {any} args
+ * @returns {Promise<{steps: any[], words: string, rows: any[]} | {error: string, [k: string]: any}>}
+ */
+async function planPress(which, args) {
+	const stack = which === 'undo' ? get(undoStack) : redoSteps();
+	const plan = pressPlan(stack, args);
+	if ('error' in plan) return { error: plan.error, ...(stack.length ? {} : { nothing: true }) };
+	const { textOf, movesUntil } = await recorderBits();
+	const peerName = await peerNameFn();
+	const conflicts = stepConflicts(plan.steps, peerEditLog(), {
+		nameOf,
+		peerName,
+		ignoreMovesUntil: movesUntil,
+		me: myId(),
+		sinceOf: which === 'redo' ? (s) => Math.max(Number(s?.at) || 0, Number(s?.undoneAt) || 0) : undefined
+	});
+	if (conflicts.length) {
+		const parts = conflicts.slice(0, 3).map((c) => (c.name || 'an object') + ' (' + c.by + ' ' + c.what + ' it)');
+		return {
+			error:
+				'not ' + (which === 'undo' ? 'undone' : 'redone') + ': someone changed these since, and it would overwrite their work: ' + parts.join(', ') +
+				(conflicts.length > 3 ? ' and ' + (conflicts.length - 3) + ' more' : '') + '. Nothing was changed.',
+			refused: true,
+			conflicts
+		};
+	}
+	const rows = historyRows(plan.steps.slice().reverse(), [], { nameOf, textOf, limit: plan.steps.length }).undo;
+	const words = rows.map((r) => r.what + (r.by === 'you' ? '' : ' (' + r.by + ')')).slice(0, 4).join('; ') + (rows.length > 4 ? '; and ' + (rows.length - 4) + ' more' : '');
+	return { steps: plan.steps, words, rows };
+}
+
+/** press it, step by step, re-checking each time that the step is still on top @param {'undo'|'redo'} which @param {any} args */
+async function doPress(which, args) {
+	const checked = await planPress(which, args);
+	if ('error' in checked) return checked;
+	const done = [];
+	for (let i = 0; i < checked.steps.length; i++) {
+		const step = checked.steps[i];
+		const stack = which === 'undo' ? get(undoStack) : redoSteps();
+		if (stack[stack.length - 1] !== step) break; // the stack moved under the call: stop here, linear
+		if (which === 'undo') undo();
+		else redo();
+		const after = which === 'undo' ? get(undoStack) : redoSteps();
+		if (after.includes(step)) break; // it would not go (an Edit Mesh session's barrier): stop
+		done.push(checked.rows[i]);
+	}
+	if (!done.length) return { error: 'that could not be ' + (which === 'undo' ? 'undone' : 'redone') + ' right now (an Edit Mesh session is open?). Nothing was changed.' };
+	return {
+		[which === 'undo' ? 'undone' : 'redone']: done.map((r) => ({ id: r.id, what: r.what, by: r.by })),
+		count: done.length,
+		...(done.length < checked.steps.length ? { note: 'Only ' + done.length + ' of ' + checked.steps.length + ' went.' } : {}),
+		undoCount: get(undoStack).length,
+		redoCount: redoSteps().length
+	};
+}

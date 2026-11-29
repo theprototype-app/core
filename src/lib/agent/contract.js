@@ -132,7 +132,10 @@ export const SCREENSHOT_DEFAULT_SIZE = 768;
 
 /**
  * `waitForEdit` result.
- * @typedef {{changed: true, at: number, ping?: any} | {changed: false, timedOut: true}} TpAgentEditWait  (`ping`: 1.8.0, a new ping woke it)
+ * @typedef {{changed: true, at: number, ping?: any, by?: string, what?: string, changes?: TpAgentChange[]} | {changed: false, timedOut: true, changes?: TpAgentChange[]}} TpAgentEditWait
+ *   (`ping`: 1.8.0, a new ping woke it; 107b H1: `by` / `what` = the newest change in words, `changes` = who changed what since
+ *   `since` or since the wait began, newest first)
+ * @typedef {{by: string, what: string, object?: string, uuid?: string, at: number}} TpAgentChange
  */
 
 /**
@@ -169,7 +172,8 @@ export const SCREENSHOT_DEFAULT_SIZE = 768;
  *   a viewer gets `{error, refused: true}`; never throws
  * @property {(cap?: number) => any} snapshot the scene as the assistant sees it (objects, flows, behaviours, joints)
  * @property {() => TpAgentStatus} status
- * @property {(timeoutMs?: number) => Promise<TpAgentEditWait>} waitForEdit resolves on the next scene change
+ * @property {(timeoutMs?: number, opts?: {since?: number}) => Promise<TpAgentEditWait>} waitForEdit resolves on the next scene change
+ *   (107b H1: with `since` (ms) it answers at once when anything changed since then)
  * @property {() => any} lastShot what the last screenshot used: position, target, fov, zoom, width, height, view, subject; or {error}
  * @property {(opts?: TpAgentScreenshotOptions) => Promise<string|null>} screenshot a `data:image/png;base64,…`
  *   frame from a temporary camera (no gizmos, selection or helpers); null in VR or with no renderer

@@ -27,7 +27,9 @@ export const MORE_KIND = /** @type {Record<string, string>} */ ({ reveal: 'panel
 export const KIND_WORDS = /** @type {Record<string, string>} */ ({
 	panel: 'open and close your panels and select things in them',
 	camera: 'move your view',
-	code: 'open code for you'
+	code: 'open code for you',
+	// 107b H1: not a show kind (undo_last {press} asks it, on its own question); here so the Privacy list names it the same way
+	undo: 'press your Undo and Redo'
 });
 
 // 107-panels: the panels, their names and the refused surfaces live in ONE registry (panelsCore.js, also a

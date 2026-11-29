@@ -12,8 +12,9 @@ import { writable } from 'svelte/store';
 import { safeStorage } from '../safeStorage';
 import { grantsList } from './uiStateCore.js';
 
-/** show's first-use kinds (showCore.SHOW_KINDS; a unit test keeps the two equal, this leaf imports neither) */
-export const GRANT_KINDS = /** @type {const} */ (['panel', 'camera', 'code']);
+/** show's first-use kinds (showCore.SHOW_KINDS; a unit test keeps them in step, this leaf imports neither), then 107b H1's
+ * `undo` (undo_last {press}: the person's own Undo / Redo, asked on its own question, never folded into show's) */
+export const GRANT_KINDS = /** @type {const} */ (['panel', 'camera', 'code', 'undo']);
 
 /** the device's Always grants: {app: kind[]} */
 export const GRANTS_KEY = 'show:grants';

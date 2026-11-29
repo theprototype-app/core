@@ -25,7 +25,9 @@ import { CONNECTOR_BLOCKED_TOOLS } from '$lib/connector/protocol.js'; // 107 T0:
 import { peerMeshReady, askMeshState, requestHostMesh } from './meshRelay.js';
 import { takeScreenshot, lastShot } from './screenshot.js';
 import { agentInbox } from './agentInbox.js';
-import { beginHistoryBatch, endHistoryBatch } from '$lib/history';
+import { beginHistoryBatch, endHistoryBatch, undoStack } from '$lib/history';
+import { changesSince as changesSinceCore } from '$lib/historyWords.js'; // 107b H1 (pure)
+import { peerEditLog } from '$lib/peerFacts.js';
 import { peers, userdata, waitingForApproval, toastStore, dismissToastById, loading, loadingcount } from '../../stores/appStore.js';
 import { sceneLoad } from '$lib/sceneLoader.js';
 import { globalRenderer, objectsGroup } from '../../stores/sceneStore.js';
@@ -559,6 +561,20 @@ export function createTpAgent(extra = {}) {
 			}),
 		missingModules: () => missingModulesFrom(get(peerModuleVersions), openPeerIds(), moduleVersions()),
 		onSceneChange: (cb) => dirtyPulse.subscribe(() => cb()),
+		// 107b H1: wait_for_edit says who changed what — other people (what reached this tab) and the person here;
+		// this agent's own steps are left out (its batches carry its label: "Claude (connector)" / "an agent")
+		changesSince: (since) => {
+			const own = new Set(['an agent', typeof extra.saveLabel === 'function' ? String(extra.saveLabel()) : '']);
+			/** @param {string} uuid */
+			const nameOf = (uuid) => String(/** @type {any} */ (get(objectsGroup))?.getObjectByProperty?.('uuid', uuid)?.name ?? '');
+			/** @param {string} id */
+			const peerName = (id) => {
+				const row = (/** @type {any[]} */ (get(userdata)) ?? []).find((r) => Array.isArray(r) && r[0] === id);
+				return (row && row[1]) || 'someone (' + String(id).slice(0, 5).toUpperCase() + ')';
+			};
+			const mine = get(undoStack).filter((e) => !own.has(String(e?.by ?? '')));
+			return changesSinceCore(since, peerEditLog(), mine, { nameOf, peerName });
+		},
 		// mcp-diorama2 (19): a person's new ping wakes wait_for_edit, said the way where_are_users says it
 		onPing: (cb) => {
 			const seen = new Set((/** @type {any[]} */ (get(pingLog)) ?? []).map((p) => p.id));

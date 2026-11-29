@@ -1274,7 +1274,7 @@ async function runAiTool(rawName, rawArgs, opts) {
 			case 'set_pivot':
 			case 'create_pivot':
 			case 'add_image':
-				return await assistTool(name, args);
+				return await assistTool(name, args, opts);
 
 			case 'create_flow_nodes':
 				return createFlowNodesTool(args, { physics });

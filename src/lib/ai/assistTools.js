@@ -170,10 +170,10 @@ const assistantStep = (e) => e?.kind === 'aibatch' && /^AI: /.test(String(e.labe
  * that" takes back its newest steps, under the same rule: a person's later edit of those objects refuses.
  * @param {number} count
  */
-function undoAssistantSteps(count) {
+async function undoAssistantSteps(count, preview = false) {
 	const stack = get(undoStack);
 	const steps = stack.filter(assistantStep).slice(-count).reverse();
-	if (!steps.length) return { undone: [], note: 'There is nothing of yours left to undo.' };
+	if (!steps.length) return preview ? { preview: true, wouldUndo: [], count: 0, note: 'There is nothing of yours left to undo.' } : { undone: [], note: 'There is nothing of yours left to undo.' };
 	const rows = steps.map((step) => ({
 		line: { peer: 'me', at: Infinity },
 		uuids: entryUuids(step),
@@ -182,6 +182,10 @@ function undoAssistantSteps(count) {
 	const conflicts = undoConflicts(rows, {}, {
 		nameOf: (u) => String(objectOf(u)?.name ?? '')
 	}).map((c) => ({ ...c, by: 'you' }));
+	if (preview) {
+		const { previewAnswer } = await import('$lib/agentLogRecorder.js');
+		return previewAnswer(steps.map((s) => ({ tool: 'prompt', text: String(s.label).replace(/^AI: /, '') })), conflicts);
+	}
 	if (conflicts.length) return { error: conflictWords(conflicts), refused: true, conflicts, undone: [] };
 	const undone = [];
 	for (const step of steps) {
@@ -232,24 +236,30 @@ async function checkpointTool(args, recorder) {
 	return gateScenewide('undo_last', args, { summary: '', apply: () => recorder.restoreCheckpoint(name) });
 }
 
-/** @param {any} args */
-async function undoLastTool(args) {
+/** @param {any} args @param {{by?: string}} [opts] */
+async function undoLastTool(args, opts) {
+	// 107b H1: the list in words, and the person's own Undo / Redo (their own first-use question)
+	if (args?.history === true || args?.press !== undefined) {
+		const h = await import('./historyTool.js');
+		return args.press !== undefined ? h.pressTool(args, { by: opts?.by }) : h.historyList(args);
+	}
 	const recorder = await import('$lib/agentLogRecorder.js');
 	if (args?.checkpoint !== undefined || args?.restore !== undefined || args?.checkpoints === true) return checkpointTool(args, recorder);
 	const count = undoCount(args?.count);
-	return recorder.recordingThisCall() ? recorder.undoLastCalls(count) : undoAssistantSteps(count);
+	const preview = args?.preview === true;
+	return recorder.recordingThisCall() ? recorder.undoLastCalls(count, { preview }) : undoAssistantSteps(count, preview);
 }
 
 // ---------------------------------------------------------------- the dispatch
 
 /**
- * @param {string} name @param {any} args
+ * @param {string} name @param {any} args @param {{by?: string}} [opts] the app at work (107b H1: the person's Undo asks per app)
  * @returns {Promise<any>}
  */
-export async function assistTool(name, args) {
+export async function assistTool(name, args, opts) {
 	switch (name) {
 		case 'undo_last':
-			return undoLastTool(args);
+			return undoLastTool(args, opts);
 		case 'set_pivot':
 			return setPivotTool(args);
 		case 'create_pivot':
@@ -272,11 +282,16 @@ export const ASSIST_AI_TOOLS = [
 				'Only ever undoes YOUR calls. If someone has since changed the same objects it refuses and lists them, and nothing changes: tell the person who changed what. ' +
 				'Before a big change, save a checkpoint ({checkpoint: "before the roof"}); {restore: "before the roof"} goes back to it (up to ' +
 				CHECKPOINT_MAX +
-				' names).',
+				' names). preview: true says what it would take back, changing nothing. ' +
+				'history: true lists this tab\'s undo steps in words (what, who, when, id). press "undo" / "redo" presses the PERSON\'s own Undo / Redo (count, or to: a step id = undo back to here; in order only, refused over someone else\'s newer change); the first time the person is asked (needsConfirm, then call again with confirmId).',
 			parameters: {
 				type: 'object',
 				properties: {
-					count: { type: 'integer', minimum: 1, maximum: UNDO_LAST_MAX, description: 'how many of your calls to take back (default 1)' },
+					count: { type: 'integer', minimum: 1, maximum: UNDO_LAST_MAX, description: 'how many of your calls to take back (default 1); with press, how many steps; with history, how many rows' },
+					preview: { type: 'boolean', description: 'true = say what this undo would take back (or why it would refuse); nothing changes' },
+					history: { type: 'boolean', description: 'true = the undo list in words, newest first: {id, what, by, ago}, and what Redo would bring back' },
+					press: { type: 'string', enum: ['undo', 'redo'], description: 'press the person\'s own Undo or Redo (their Ctrl+Z / Ctrl+Y), top of the list first' },
+					to: { type: 'string', description: 'with press: a step id from history; every step down to and including it' },
 					checkpoint: { type: 'string', maxLength: 40, description: 'save this moment under a name ("before the roof") to come back to; nothing is undone' },
 					restore: {
 						type: 'string',
@@ -284,7 +299,7 @@ export const ASSIST_AI_TOOLS = [
 						description: 'go back to a checkpoint you saved: takes back every one of your calls since it, in one call. With other people here the host is asked first (needsConfirm, then call again with confirmId)'
 					},
 					checkpoints: { type: 'boolean', description: 'true = list your checkpoints' },
-					confirmId: { type: 'string', description: 'with restore: the confirmId a needsConfirm answer gave' },
+					confirmId: { type: 'string', description: 'with restore or press: the confirmId a needsConfirm answer gave' },
 					wait: { type: 'number', description: 'with confirmId: seconds to wait for the host\'s answer (at most 60)' }
 				}
 			}

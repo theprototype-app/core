@@ -130,10 +130,13 @@ export function bridgeTools(engine = 'browser') {
 			},
 			{
 				name: 'wait_for_edit',
-				description: 'Wait until someone in the session changes the scene or PINGS a spot (or the timeout passes), so you can react to the humans. A ping answers {changed: true, ping: {id, position, normal, on}}: build there with at: {ping: id}.',
+				description: 'Wait until someone in the session changes the scene or PINGS a spot (or the timeout passes), so you can react to the humans. A ping answers {changed: true, ping: {id, position, normal, on}}: build there with at: {ping: id}. A change answers by / what and changes: [{by, what, object, at}]; since: a time = what changed since then, at once.',
 				inputSchema: {
 					type: 'object',
-					properties: { timeout_ms: { type: 'number', description: 'default 30000, at most 120000' } }
+					properties: {
+						timeout_ms: { type: 'number', description: 'default 30000, at most 120000' },
+						since: { type: 'number', description: "a time (ms, an answer's `at`): answers at once with who changed what since then, else waits" }
+					}
 				}
 			}
 		);

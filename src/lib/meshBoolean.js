@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { get } from 'svelte/store';
 import { objectsGroup, lockedObjects } from '../stores/sceneStore';
 import { showToast } from '../stores/appStore';
-import { beginHistoryBatch, endHistoryBatch } from './history';
+import { beginHistoryBatch, endHistoryBatch, historyBatchOpen } from './history';
 import {
 	readTriangles,
 	trisToPositions,
@@ -61,35 +61,47 @@ const LABEL = { union: 'Union', subtract: 'Subtract', intersect: 'Intersect' };
  * @returns {Promise<boolean>}
  */
 export async function booleanObjects(targetUuid, cutterUuid, op, options = {}) {
+	const r = await booleanObjectsResult(targetUuid, cutterUuid, op, options);
+	if (r.ok) showToast(r.note);
+	else if (r.error === VIEWER) warnViewerReadOnly();
+	else if (r.error) showToast(r.error);
+	return r.ok;
+}
+
+const VIEWER = 'You can look but not edit here (a viewer)';
+
+/**
+ * 107b-small (S1): booleanObjects with its answer in words instead of a toast (the agent's edit_shape boolean): the
+ * same checks, the same commit, the same ONE undo step; inside a batch that is already open (an agent call) it adds
+ * to that batch instead of flushing it.
+ * @param {string} targetUuid @param {string} cutterUuid @param {BooleanOp} op @param {{keepCutter?: boolean}} [options]
+ * @returns {Promise<{ok: true, note: string, triangles: number, openEdges: number, oneSlot: boolean} | {ok: false, error: string}>}
+ */
+export async function booleanObjectsResult(targetUuid, cutterUuid, op, options = {}) {
 	const group = get(objectsGroup);
 	const target = group?.getObjectByProperty('uuid', targetUuid);
 	const cutter = group?.getObjectByProperty('uuid', cutterUuid);
 	if (!target?.geometry?.attributes?.position || !cutter?.geometry?.attributes?.position) {
-		showToast('Boolean needs two MESH objects (ungroup a group first, or Convert to mesh)');
-		return false;
+		return { ok: false, error: 'Boolean needs two MESH objects (ungroup a group first, or Convert to mesh)' };
 	}
-	if (targetUuid === cutterUuid) return false;
+	if (targetUuid === cutterUuid) return { ok: false, error: 'Boolean needs two different objects' };
 	const locks = get(lockedObjects);
 	if (locks.some((lock) => lock[1] === targetUuid || lock[1] === cutterUuid)) {
-		showToast('One of those objects is locked by another peer');
-		return false;
+		return { ok: false, error: 'One of those objects is locked by another peer' };
 	}
 	if (!canEditObject(target) || (!options.keepCutter && !canEditObject(cutter))) {
-		warnViewerReadOnly();
-		return false;
+		return { ok: false, error: VIEWER };
 	}
 	const editing = [get(faceEditObject), get(editingObject)];
 	if (editing.includes(targetUuid) || editing.includes(cutterUuid)) {
-		showToast('Finish the mesh edit first (Done), then run the boolean');
-		return false;
+		return { ok: false, error: 'Finish the mesh edit first (Done), then run the boolean' };
 	}
 	let csg;
 	try {
 		csg = await loadCsg();
 	} catch (error) {
 		console.log('three-bvh-csg failed to load', error);
-		showToast('The boolean tool could not load — check the connection and try again');
-		return false;
+		return { ok: false, error: 'The boolean tool could not load — check the connection and try again' };
 	}
 	target.updateMatrixWorld(true);
 	cutter.updateMatrixWorld(true);
@@ -99,19 +111,16 @@ export async function booleanObjects(targetUuid, cutterUuid, op, options = {}) {
 		result = booleanGeometry(csg, target.geometry, target.matrixWorld, cutter.geometry, cutter.matrixWorld, op);
 	} catch (error) {
 		console.log('boolean failed', error);
-		showToast('The boolean failed on these shapes — try closed meshes (no holes)');
-		return false;
+		return { ok: false, error: 'The boolean failed on these shapes — try closed meshes (no holes)' };
 	}
 	const inputTris = readTriangles(target.geometry);
 	const tris = readTriangles(result);
 	result.dispose();
 	if (!tris.length) {
-		showToast(
-			op === 'intersect'
-				? 'Nothing left: the two objects do not overlap'
-				: 'Nothing left: the second object swallows the first'
-		);
-		return false;
+		return {
+			ok: false,
+			error: op === 'intersect' ? 'Nothing left: the two objects do not overlap' : 'Nothing left: the second object swallows the first'
+		};
 	}
 	const before = {
 		positions: trisToPositions(inputTris),
@@ -124,27 +133,31 @@ export async function booleanObjects(targetUuid, cutterUuid, op, options = {}) {
 	const after = { positions: trisToPositions(tris), groups: null, uvs: trisToUVs(tris), faces: null };
 	const openIn = openEdgeCount(inputTris) + openEdgeCount(readTriangles(cutter.geometry));
 	const openOut = openEdgeCount(tris);
-	beginHistoryBatch();
+	// 107b-small: inside an open batch (an agent call) the call's batch is the one step; beginHistoryBatch would flush it
+	const own = !historyBatchOpen();
+	if (own) beginHistoryBatch();
 	let ok = false;
+	// a single-slot result on a multi-slot material would draw nothing past slot 0 — keep slot 0 and say so (the
+	// material array itself is left alone)
+	const oneSlot = Array.isArray(target.material) && target.material.length > 1;
 	try {
 		ok = commitMeshGeoTriple(targetUuid, before, after);
-		if (ok && Array.isArray(target.material) && target.material.length > 1)
-			// a single-slot result on a multi-slot material would draw nothing past slot 0
-			// — keep slot 0 and say so (the material array itself is left alone)
-			showToast('The result uses the first material slot only');
+		if (ok && oneSlot) showToast('The result uses the first material slot only');
 		if (ok && !options.keepCutter) deleteObjectsByUuid([cutterUuid]);
 	} finally {
-		endHistoryBatch(LABEL[op] ?? 'Boolean');
+		if (own) endHistoryBatch(LABEL[op] ?? 'Boolean');
 	}
-	if (!ok) return false;
-	showToast(
-		LABEL[op] +
+	if (!ok) return { ok: false, error: 'The result is too large to sync' };
+	return {
+		ok: true,
+		note:
+			LABEL[op] +
 			' done — ' +
 			tris.length +
 			' triangles' +
-			(openOut
-				? ` (${openOut} open edges${openIn ? ': the inputs were not closed meshes' : ''})`
-				: '')
-	);
-	return true;
+			(openOut ? ` (${openOut} open edges${openIn ? ': the inputs were not closed meshes' : ''})` : ''),
+		triangles: tris.length,
+		openEdges: openOut,
+		oneSlot
+	};
 }

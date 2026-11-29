@@ -1418,9 +1418,13 @@ function mergePieces(mesh) {
  * so undo/redo and the live convert stay byte-identical for peers.
  *
  * @param {string[]=} uuids - defaults to the current selection
+ * @param {{select?: boolean, report?: (r: {uuid: string, name: string, merged: number, slots: number}) => void, refuse?: (why: string) => void}} [options]
+ *   107b-small: select false = leave the selection alone; report / refuse = the answer in words instead of a toast
  * @returns {Promise<string|null>} the merged mesh's uuid, or null when refused
  */
-export async function convertToMesh(uuids) {
+export async function convertToMesh(uuids, options = {}) {
+	// 107b-small: the agent's convert hears a refusal in words (options.refuse) instead of a toast
+	const say = (/** @type {string} */ text) => (options.refuse ? options.refuse(text) : showToast(text));
 	const group = get(objectsGroup);
 	const requested = uuids?.length ? uuids : selectionUuids();
 	/** @type {any[]} */
@@ -1431,19 +1435,20 @@ export async function convertToMesh(uuids) {
 		(object) => !targets.some((other) => other !== object && isAncestorOf(other, object))
 	);
 	if (!targets.length) {
-		showToast('Nothing selected to convert');
+		say('Nothing selected to convert');
 		return null;
 	}
 
 	const locks = get(lockedObjects);
 	const lockedTarget = targets.find((object) => locks.find((lock) => lock[1] === object.uuid));
 	if (lockedTarget) {
-		showToast('Cannot convert: an object is locked by another peer');
+		say('Cannot convert: an object is locked by another peer');
 		return null;
 	}
 	// viewer perms: converting DELETES the sources, so it needs edit rights on all
 	if (!targets.every((object) => canEditObject(object))) {
-		warnViewerReadOnly();
+		if (options.refuse) options.refuse('You can look but not edit here (a viewer)');
+		else warnViewerReadOnly();
 		return null;
 	}
 
@@ -1457,11 +1462,11 @@ export async function convertToMesh(uuids) {
 				sources.push({ mesh: node, rootUuid: target.uuid });
 		});
 	if (skinned) {
-		showToast('Cannot convert: rigged models keep their skeleton and cannot be merged');
+		say('Cannot convert: rigged models keep their skeleton and cannot be merged');
 		return null;
 	}
 	if (sources.length < 2) {
-		showToast('Convert to mesh needs at least 2 meshes');
+		say('Convert to mesh needs at least 2 meshes');
 		return null;
 	}
 
@@ -1509,7 +1514,7 @@ export async function convertToMesh(uuids) {
 	const merged = mergeGeometries(geometries, true);
 	geometries.forEach((geometry) => geometry.dispose());
 	if (!merged) {
-		showToast('Cannot convert: these geometries could not be merged');
+		say('Cannot convert: these geometries could not be merged');
 		return null;
 	}
 	// mergeGeometries numbers its groups by INPUT order; re-point them at the
@@ -1532,7 +1537,9 @@ export async function convertToMesh(uuids) {
 
 	/** @type {any} */
 	const peer = get(peers);
-	beginHistoryBatch();
+	// 107b-small: inside an open batch (an agent call) that batch is the one step; beginHistoryBatch would flush it
+	const own = !historyBatchOpen();
+	if (own) beginHistoryBatch();
 	// delete FIRST so the batch replays as "restore the originals, then drop the
 	// merge" on undo, and so deselectObject's gizmo detach cannot fight the
 	// selection we set at the end
@@ -1548,11 +1555,13 @@ export async function convertToMesh(uuids) {
 			element: mesh.toJSON(),
 			groupuuid: parentUuid ?? undefined
 		});
-	endHistoryBatch('Convert to mesh');
+	if (own) endHistoryBatch('Convert to mesh');
 
 	pokeScene();
-	applySelectionSet([mesh.uuid]);
-	showToast(`Merged ${sources.length} meshes into "${mesh.name}"`);
+	// 107b-small: the agent's convert leaves the person's selection alone (selecting is show's, under its own question)
+	if (options.select !== false) applySelectionSet([mesh.uuid]);
+	if (options.report) options.report({ uuid: mesh.uuid, name: mesh.name, merged: sources.length, slots: materials.length });
+	else showToast(`Merged ${sources.length} meshes into "${mesh.name}"`);
 	return mesh.uuid;
 }
 

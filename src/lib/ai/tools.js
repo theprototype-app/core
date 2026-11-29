@@ -1414,6 +1414,9 @@ async function runAiTool(rawName, rawArgs, opts) {
 			case 'create_shapes':
 			case 'update_mesh':
 			case 'duplicate': // diorama2 item 8
+			case 'align_objects': // 107b-small (S1)
+			case 'boolean_objects':
+			case 'convert_to_mesh':
 				// 85 G1-G6 (+ mcp-shapes: create_shapes, many in one call): shape and model objects (geometryTools.js)
 				return await geometryTool(name, args, createOne);
 			case 'create_text':

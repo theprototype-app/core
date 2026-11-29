@@ -53,7 +53,7 @@ import {
 import { slotIndexOf } from '$lib/materialSlotsCore.js';
 
 /** the tool names this module answers */
-export const GEOMETRY_TOOL_NAMES = ['set_geometry', 'create_lathe', 'create_tube', 'extrude_shape', 'edit_mesh', 'create_mesh', 'create_shapes', 'update_mesh', 'duplicate'];
+export const GEOMETRY_TOOL_NAMES = ['set_geometry', 'create_lathe', 'create_tube', 'extrude_shape', 'edit_mesh', 'create_mesh', 'create_shapes', 'update_mesh', 'duplicate', 'align_objects', 'boolean_objects', 'convert_to_mesh'];
 
 /** how many objects one set_geometry call reshapes, and ops one edit_mesh call runs */
 const MAX_UPDATES = 100;
@@ -799,6 +799,98 @@ function failed(uuid, done, error, rolledBack) {
 	return { updated: [{ uuid, ok: false, ops: done, errors: [error] }], warning: 'stopped at: ' + error + '. These ops could not be taken back and were KEPT: ' + done.map((d) => d.op).join(', ') + ' (undo_last takes them back).', kept: done.map((d) => d.op) };
 }
 
+// ---- 107b-small (S1): align / distribute, boolean, convert to mesh --------------------------------------------
+// The Inspector's Arrange rows and the object menu's Mesh ▸ Boolean / Convert to mesh, through their own functions
+// (align.js, meshBoolean.js, objectActions.convertToMesh): the same `move` / `meshgeo` / `object` + delete messages a
+// hand edit sends and ONE undo step (inside the call's batch). Objects another person holds are left out and named.
+
+/** the objects of `uuids` that exist and are not held by someone else, and the rest in words
+ * @param {any} list @returns {{ok: string[], skipped: {uuid: string, why: string}[], missing: string[]}} */
+function editableOf(list) {
+	const ids = [...new Set((Array.isArray(list) ? list : []).map(String))];
+	/** @type {string[]} */
+	const ok = [];
+	/** @type {{uuid: string, why: string}[]} */
+	const skipped = [];
+	/** @type {string[]} */
+	const missing = [];
+	for (const uuid of ids) {
+		const o = objectOf(uuid);
+		if (!o) missing.push(uuid);
+		else {
+			const why = lockSkip(uuid, o);
+			if (why) skipped.push({ uuid, why });
+			else ok.push(uuid);
+		}
+	}
+	return { ok, skipped, missing };
+}
+
+
+/** @param {any} args */
+async function alignObjectsTool(args) {
+	const axis = String(args.axis ?? '').toLowerCase();
+	if (!['x', 'y', 'z'].includes(axis)) return { error: 'axis: x, y or z (world: x right, y up, z towards the front)' };
+	const distribute = args.distribute;
+	if (distribute !== undefined && distribute !== 'centers' && distribute !== 'gaps') return { error: 'distribute: "centers" or "gaps"' };
+	const edge = args.edge ?? 'center';
+	if (!['min', 'center', 'max'].includes(edge)) return { error: 'edge: min, center or max' };
+	if (distribute !== undefined && args.to !== undefined) return { error: 'to: only with align (distribute keeps the two outermost where they are)' };
+	const to = args.to === undefined ? null : String(args.to);
+	const { ok, skipped, missing } = editableOf(to ? [...(args.objects ?? []).filter((/** @type {any} */ u) => String(u) !== to)] : args.objects);
+	if (missing.length) return { error: 'objects: no object with uuid ' + missing.slice(0, 3).join(', ') };
+	// the object lined up WITH stays where it is (alignSelection's "to active": the last of the list)
+	if (to && !objectOf(to)) return { error: 'to: no object with that uuid' };
+	const uuids = to ? [...ok, to] : ok;
+	const need = distribute ? 3 : 2;
+	if (uuids.length < need) return { error: (distribute ? 'distribute needs three or more objects' : 'align needs two or more objects (or one and to)') + (skipped.length ? ' that nobody else is holding' : ''), ...(skipped.length ? { skipped } : {}) };
+	const { alignSelection, distributeSelection } = await import('$lib/align.js');
+	const moved = distribute ? distributeSelection(/** @type {any} */ (axis), distribute, { uuids }) : alignSelection(/** @type {any} */ (axis), edge, { uuids, ...(to ? { to: 'active' } : {}) });
+	const where = (/** @type {string} */ uuid) => {
+		const o = objectOf(uuid);
+		return { uuid, name: o?.name ?? '', position: o ? o.position.toArray().map((/** @type {number} */ n) => Math.round(n * 1000) / 1000) : null };
+	};
+	return {
+		moved,
+		...(moved ? { objects: uuids.map(where) } : { note: 'already in place: nothing moved' }),
+		...(skipped.length ? { skipped } : {})
+	};
+}
+
+/** @param {any} args */
+async function booleanObjectsTool(args) {
+	const op = args.op ?? 'subtract';
+	if (!['union', 'subtract', 'intersect'].includes(op)) return { error: 'op: union, subtract or intersect' };
+	const target = String(args.object ?? '');
+	const cutter = String(args.cutter ?? '');
+	if (!objectOf(target)) return { error: 'object: no object with that uuid' };
+	if (!objectOf(cutter)) return { error: 'cutter: no object with that uuid' };
+	const { booleanObjectsResult } = await import('$lib/meshBoolean.js');
+	const r = await booleanObjectsResult(target, cutter, op, { keepCutter: !!args.keepCutter });
+	if (!r.ok) return { error: r.error };
+	return {
+		updated: [{ uuid: target, ok: true, op, triangles: r.triangles, ...(r.openEdges ? { openEdges: r.openEdges } : {}) }],
+		...(args.keepCutter ? {} : { deleted: [cutter] }),
+		...(r.oneSlot ? { note: 'the result wears the first material slot only' } : {})
+	};
+}
+
+/** @param {any} args */
+async function convertToMeshTool(args) {
+	const { ok, skipped, missing } = editableOf(args.objects);
+	if (missing.length) return { error: 'objects: no object with uuid ' + missing.slice(0, 3).join(', ') };
+	if (skipped.length) return { error: 'someone else is holding ' + skipped.map((s) => s.uuid).join(', ') + ': nothing was converted', skipped };
+	if (!ok.length) return { error: 'objects: one group, or two or more objects' };
+	const { convertToMesh } = await import('$lib/objectActions');
+	/** @type {string | null} */
+	let refused = null;
+	/** @type {any} */
+	let made = null;
+	const uuid = await convertToMesh(ok, { select: false, refuse: (why) => (refused = why), report: (r) => (made = r) });
+	if (!uuid || !made) return { error: refused ?? 'nothing was converted' };
+	return { created: [{ uuid, name: made.name, meshes: made.merged, ...(made.slots > 1 ? { materials: made.slots } : {}) }], deleted: ok };
+}
+
 // ---- mcp-shapes: create_shapes, many shapes in one call -------------------------------------------
 
 /**
@@ -1130,6 +1222,12 @@ export async function geometryTool(name, args, createBase) {
 			return updateMeshTool(args ?? {});
 		case 'duplicate':
 			return duplicateTool(args ?? {});
+		case 'align_objects':
+			return alignObjectsTool(args ?? {});
+		case 'boolean_objects':
+			return booleanObjectsTool(args ?? {});
+		case 'convert_to_mesh':
+			return convertToMeshTool(args ?? {});
 		default:
 			return { error: 'unknown geometry tool ' + name };
 	}
@@ -1329,6 +1427,56 @@ export const GEOMETRY_AI_TOOLS = [
 	{
 		type: 'function',
 		function: {
+			name: 'align_objects',
+			description:
+				'Line objects up or space them evenly on one WORLD axis (x right, y up, z towards the front), by their bounds, like the Inspector\'s Arrange: align = every object\'s min / center / max edge to the same line (default the group\'s own bounds; to = an object they line up WITH, which stays); distribute = 3+ objects evenly by centers or by equal gaps, the two outermost staying. Rotated and nested objects are measured by their world bounds. One undo step.',
+			parameters: {
+				type: 'object',
+				properties: {
+					objects: { type: 'array', items: { type: 'string' }, description: 'the uuids' },
+					axis: { type: 'string', enum: ['x', 'y', 'z'] },
+					edge: { type: 'string', enum: ['min', 'center', 'max'], description: 'align: default center' },
+					to: { type: 'string', description: 'align: line up with this object (it stays)' },
+					distribute: { type: 'string', enum: ['centers', 'gaps'] }
+				},
+				required: ['objects', 'axis']
+			}
+		}
+	},
+	{
+		type: 'function',
+		function: {
+			name: 'boolean_objects',
+			description:
+				'Combine two MESH objects like Mesh ▸ Boolean: subtract = cut the cutter out of the object (a window out of a wall), union = one solid, intersect = only where they overlap. The object keeps its uuid and first material; the cutter is deleted unless keepCutter. Closed meshes give clean results (the answer counts open edges). One undo step brings both back.',
+			parameters: {
+				type: 'object',
+				properties: {
+					object: { type: 'string', description: 'the mesh that keeps the result' },
+					cutter: { type: 'string' },
+					op: { type: 'string', enum: ['union', 'subtract', 'intersect'] },
+					keepCutter: { type: 'boolean' }
+				},
+				required: ['object', 'cutter', 'op']
+			}
+		}
+	},
+	{
+		type: 'function',
+		function: {
+			name: 'convert_to_mesh',
+			description:
+				'Merge a group, or two or more objects, into ONE new mesh like Convert to mesh: shapes baked where they stand, every material kept as a slot, the originals deleted (a new uuid; rigged models are refused). Needed before edit_mesh or a boolean on a group. One undo step.',
+			parameters: {
+				type: 'object',
+				properties: { objects: { type: 'array', items: { type: 'string' }, description: 'one group, or the objects to merge' } },
+				required: ['objects']
+			}
+		}
+	},
+	{
+		type: 'function',
+		function: {
 			name: 'create_mesh',
 			description:
 				'A mesh from raw data: vertices [[x, y, z], …] and faces [[i, j, k] or [i, j, k, l] …] (indices into vertices, counter-clockwise seen from outside; polygons of up to 32 corners are fanned, so keep them convex), optional uvs (one [u, v] per vertex). Up to ' +
@@ -1461,6 +1609,8 @@ export const GEOMETRY_PROMPT = [
 	'vertices/faces, subdivide: 1-2 to smooth it; update_mesh sends it new vertices); create_shapes makes many in one call. With parentUuid every coordinate is the',
 	'group\'s own (local) space. edit_mesh models a mesh: extrude/inset/bevel/subdivide faces picked by normal',
 	'("up"), box or index; weld/smooth/dissolve vertices. Preview a selection with ops: [].',
-	'duplicate copies an object (count + offset for a row, mirror: "x" for the other side of a group).'
+	'duplicate copies an object (count + offset for a row, mirror: "x" for the other side of a group).',
+	'align_objects lines objects up / spaces them evenly; boolean_objects cuts one mesh out of another; convert_to_mesh',
+	'merges a group into one mesh.'
 ].join('\n');
 

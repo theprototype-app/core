@@ -146,6 +146,15 @@ export function summarizeToolCall(tool, args, result, nameOf = () => '') {
 			const on = nameOf(String(row?.uuid ?? args?.object ?? ''));
 			return 'edited the mesh' + (on ? ' of ' + on : '') + (ops ? ' (' + ops + ')' : '');
 		}
+		// 107b-small (S1)
+		case 'align_objects':
+			return (args?.distribute ? 'spaced out ' : 'lined up ') + count(Number(result.moved) || 0, 'object');
+		case 'boolean_objects': {
+			const on = nameOf(String(args?.object ?? ''));
+			return String(args?.op ?? 'boolean') + (on ? ' on ' + on : '');
+		}
+		case 'convert_to_mesh':
+			return 'merged ' + count(arr(result.deleted).length, 'object') + ' into one mesh';
 		// 85 L1-L5
 		case 'set_material': {
 			const done = arr(result.updated).filter((r) => r && r.ok);

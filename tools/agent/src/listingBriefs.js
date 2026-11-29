@@ -125,6 +125,9 @@ export const WHOLE_FIELDS = Object.freeze(new Set(['create_objects.params']));
 export const FIELDS_KEPT = Object.freeze(
 	new Set([
 		// edit_shape pivot (nod): with no fields listed the agent read the help, then stopped without the edit (fail 2 of 3 runs, pass 3 of 4 before)
-		'set_pivot'
+		'set_pivot',
+		// timeline edit (intro-cutscene): with no fields listed the agent built a new door and sequence instead of editing the
+		// room's own (pass 4 of 7 runs, 5 of 5 before)
+		'edit_sequence'
 	])
 );

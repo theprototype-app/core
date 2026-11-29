@@ -12743,6 +12743,35 @@
 						},
 						"edit": {
 							"type": "object",
+							"properties": {
+								"sequence": {},
+								"set": {
+									"type": "object",
+									"properties": {
+										"name": {},
+										"duration": {},
+										"autoplay": {},
+										"loop": {}
+									}
+								},
+								"add": {
+									"type": "array",
+									"items": {
+										"type": "object"
+									}
+								},
+								"change": {
+									"type": "array",
+									"items": {
+										"type": "object"
+									}
+								},
+								"remove": {
+									"type": "array"
+								},
+								"fit": {},
+								"delete": {}
+							},
 							"required": [
 								"sequence"
 							],

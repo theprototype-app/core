@@ -30,21 +30,21 @@ describe('host skip: which suites a host runs', () => {
 	});
 	it('--no-host-skip runs everything', () => {
 		const p = pickSuites(b, ['--no-host-skip'], null, { list: LIST, platform: 'darwin' });
-		expect(p.names).toEqual(deskEntries(b).map(([n]) => n));
+		expect(p.names).toEqual(deskEntries(b).map((/** @type {[string, number]} */ [n]) => n));
 		expect(p.skipped).toEqual([]);
 	});
 	it('--only and --list are filtered the same way (a skipped suite needs --no-host-skip to run here)', () => {
 		const p = pickSuites(b, ['--only', 'gpu,a'], null, { list: LIST, platform: 'darwin' });
 		expect(p.names).toEqual(['a']);
-		expect(p.skipped.map((s) => s.suite)).toEqual(['gpu']);
+		expect(p.skipped.map((/** @type {{suite: string}} */ s) => s.suite)).toEqual(['gpu']);
 		expect(pickSuites(b, ['--only', 'gpu,a', '--no-host-skip'], null, { list: LIST, platform: 'darwin' }).names).toEqual(['gpu', 'a']);
 	});
 	it('a linux desk (no key) picks exactly what it picked before, whole battery and halves', () => {
 		for (const list of [LIST, null, {}]) {
 			const p = pickSuites(b, [], null, { list, platform: 'linux' });
-			expect(p.names).toEqual(deskEntries(b).map(([n]) => n));
+			expect(p.names).toEqual(deskEntries(b).map((/** @type {[string, number]} */ [n]) => n));
 			expect(p.skipped).toEqual([]);
-			for (const h of ['A', 'B']) expect(pickSuites(b, [], (s) => half(b, h, 2, s), { list, platform: 'linux' }).names).toEqual(half(b, h, 2));
+			for (const h of ['A', 'B']) expect(pickSuites(b, [], (/** @type {string[]|undefined} */ s) => half(b, h, 2, s), { list, platform: 'linux' }).names).toEqual(half(b, h, 2));
 		}
 	});
 	it('a stale entry (a name the battery does not hold) fails the run, on that host only', () => {
@@ -76,7 +76,7 @@ describe('host skip: the diff', () => {
 	it('a red run of a suite the baseline host-skipped is NEW, and says why', () => {
 		const run = { name: 'u1', root: '', commit: '', slot: '', started: 'x', secs: 0, results: [row('gpu', 'red', ['gpu :: Invalid TextureView'])] };
 		const c = classify(bl, [run]);
-		expect(c.fresh.map((f) => f.why)).toEqual(['host-skipped on the baseline (it never ran there)']);
+		expect(c.fresh.map((/** @type {{why: string}} */ f) => f.why)).toEqual(['host-skipped on the baseline (it never ran there)']);
 	});
 });
 
@@ -180,11 +180,11 @@ describe('host skip: the committed list (tests/e2e/battery-host-skip.json)', () 
 	});
 	it('has no linux key: the Deck and the PC pick exactly the suites they picked before', () => {
 		expect(platforms).toEqual(['darwin']);
-		const before = deskEntries(battery).map(([n]) => n);
+		const before = deskEntries(battery).map((/** @type {[string, number]} */ [n]) => n);
 		const p = pickSuites(battery, [], null, { list, platform: 'linux' });
 		expect(p.names).toEqual(before);
 		expect(p.skipped).toEqual([]);
-		for (const h of ['A', 'B']) expect(pickSuites(battery, [], (s) => half(battery, h, 2, s), { list, platform: 'linux' }).names).toEqual(half(battery, h, 2));
+		for (const h of ['A', 'B']) expect(pickSuites(battery, [], (/** @type {string[]|undefined} */ s) => half(battery, h, 2, s), { list, platform: 'linux' }).names).toEqual(half(battery, h, 2));
 		// and the default read (no injected list) finds the same file
 		expect(pickSuites(battery, [], null, { platform: 'linux' }).names).toEqual(before);
 		expect(pickSuites(battery, [], null, { platform: 'darwin' }).skipped.length).toBe(13);

@@ -3128,7 +3128,8 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   task}` = the dispatcher's OWN tool `assistant_task` (answered like join_session, never in the in-app Assistant's list;
   `connectorOnlyTools()` holds its text, `CONNECTOR_SCHEMAS` its schema). Pure half `connector/handoverCore.js` (imports
   nothing: limits, pace, the words, `INNER_LEFT_OUT`, `replyOf`, `assistantStatus`), runtime `connector/handover.js` (the
-  connector chunk; showGrants / personAsk / `ai/client.js` by dynamic import, so no new chunk). THE RUN: a fresh
+  connector chunk; showGrants / personAsk / `ai/client.js` by dynamic import, so no new chunk; aiState NEVER imported:
+  either edge split it out of its boot chunk, 901 of 900 files, so aiState registers its stores in `connectorStore`). THE RUN: a fresh
   transcript (system prompt + a preamble saying the task is from "<app>", not the person) on the person's own provider
   (`activeAiConfig`), `runChat` with the Assistant's 12-step limit; never the person's chat, never added to it. NO
   ESCALATION: every tool call of the run goes through `dispatcher.innerCall` (blocked list, schema, scope, then the same

@@ -760,17 +760,28 @@
 		{
 			"name": "animate_parts",
 			"title": "Animate parts",
-			"description": "Animate a model's NAMED PARTS (child nodes from list_scene: a rotor, a door, a lid) with one clip — e.g. spin a rotor: tracks [{part: 'rotor', keys: [{t: 0, rot: [0, 0, 0]}, {t: 1, rot: [0, 360, 0]}]}], loop true. Keys are offsets from each part's rest pose (mode 'relative', the default; 'absolute' = local values). rot is Euler degrees [x, y, z]; pos metres [x, y, z]; scale a factor. The clip is saved as a .tpanim file, plays on every peer, and is one undo step.\nTake a screenshot after each change to check your work.",
+			"description": "Animate a model's NAMED PARTS, and pose and animate CHARACTERS. action (default \"parts\"): parts = one clip of keys on named parts (child nodes from list_scene: a rotor, a door, a lid) — e.g. spin a rotor: tracks [{part: 'rotor', keys: [{t: 0, rot: [0, 0, 0]}, {t: 1, rot: [0, 360, 0]}]}], loop true. Keys are offsets from each part's rest pose (mode 'relative', the default; 'absolute' = local values). rot is Euler degrees [x, y, z]; pos metres [x, y, z]; scale a factor. pose = a rigged humanoid character in one pose by JOINT NAME (hips, spine, chest, neck, head, left/rightShoulder, UpperArm, LowerArm, Hand, UpperLeg, LowerLeg, Foot, Toes, fingers; words work too: \"left elbow\", \"right knee\"): joints {rightUpperArm: \"up\", rightLowerArm: \"up in\", head: [0, 20, 0], hips: {move: [0, -0.3, 0]}, leftUpperLeg: \"rest\"}. A direction (up, down, forward, back, left, right, out, in, or two: \"up out\") points the joint's bone that way (head, neck, spine and hips: where their front faces); [x, y, z] turns it in degrees about the character's own axes from its rest pose (x bends forward, y turns to its left, z leans to its right). The pose is ONE clip on the character (clip, default \"Pose\"); another pose call of that clip changes only the joints it names (reset: true starts from rest). A bone does not move with update_objects: pose it. joints = which joints a character has and what its rest looks like (T-pose or A-pose). apply = put a clip on the character, retargeted to its skeleton: another character's (from = that character, clip = its clip: \"use the knight's walk on the robot\"), or a clip file or Motion pack clip by name. locomotion = the Locomotion preset (idle / walk / run by speed, jump and fall, driven by how it moves in Play; missing clips come from the Motion pack). Every action plays on every peer, is saved with the scene and is ONE undo step; a refused call changes nothing.\nTake a screenshot after each change to check your work.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
+					"action": {
+						"type": "string",
+						"enum": [
+							"parts",
+							"pose",
+							"joints",
+							"apply",
+							"locomotion"
+						],
+						"description": "default parts"
+					},
 					"object": {
 						"type": "string",
 						"description": "the model: its uuid (from list_scene) or exact name"
 					},
 					"clip": {
 						"type": "string",
-						"description": "the clip name, e.g. \"Spin\" or \"Open\""
+						"description": "the clip name, e.g. \"Spin\" or \"Open\"; pose: default \"Pose\"; apply: the clip to use"
 					},
 					"tracks": {
 						"type": "array",
@@ -835,12 +846,26 @@
 					"play": {
 						"type": "boolean",
 						"description": "start it now (default true)"
+					},
+					"joints": {
+						"type": "object",
+						"description": "pose: {jointName: \"up\" | [x, y, z] degrees | \"rest\" | {point, rot, move}}"
+					},
+					"from": {
+						"type": "string",
+						"description": "apply: the character whose clip to use (uuid or exact name)"
+					},
+					"reset": {
+						"type": "boolean",
+						"description": "pose: start from rest, not from the clip's last pose"
+					},
+					"fade": {
+						"type": "number",
+						"description": "pose: seconds to blend in from what plays now"
 					}
 				},
 				"required": [
-					"object",
-					"clip",
-					"tracks"
+					"object"
 				]
 			},
 			"annotations": {
@@ -5060,7 +5085,7 @@
 		{
 			"name": "prefab",
 			"title": "Save or place a prefab",
-			"description": "Prefabs (stamps): mode \"save\" keeps objects (with their materials, flows and behaviours) as a prefab in this person's library and returns its id; mode \"place\" puts copies of a prefab into the scene with fresh ids (count + spacing for a row), one undo step. The library (local to this person): list (folders, tags, copies in the scene), tags (tags, or addTags / removeTags), move (prefab or prefabs into folder), rename (name), update (objects = re-save it from them, the person gets an Undo; instances: \"update\" / \"reset\" = its copies in the scene follow, one undo step).\nTake a screenshot after each change to check your work.",
+			"description": "Prefabs (stamps): mode \"save\" keeps objects (with their materials, flows and behaviours) as a prefab in this person's library and returns its id; one rigged character keeps its rig, clips and pose. mode \"place\" puts copies of a prefab into the scene with fresh ids (count + spacing for a row), one undo step. The library (local to this person): list (folders, tags, copies in the scene), tags (tags, or addTags / removeTags), move (prefab or prefabs into folder), rename (name), update (objects = re-save it from them, the person gets an Undo; instances: \"update\" / \"reset\" = its copies in the scene follow, one undo step).\nTake a screenshot after each change to check your work.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -9623,17 +9648,28 @@
 			{
 				"name": "animate_parts",
 				"title": "Animate parts",
-				"description": "Animate a model's NAMED PARTS (child nodes from list_scene: a rotor, a door, a lid) with one clip — e.g. spin a rotor: tracks [{part: 'rotor', keys: [{t: 0, rot: [0, 0, 0]}, {t: 1, rot: [0, 360, 0]}]}], loop true. Keys are offsets from each part's rest pose (mode 'relative', the default; 'absolute' = local values). rot is Euler degrees [x, y, z]; pos metres [x, y, z]; scale a factor. The clip is saved as a .tpanim file, plays on every peer, and is one undo step.\nTake a screenshot after each change to check your work.",
+				"description": "Animate a model's named parts, and pose characters. action: parts (default) = one clip of keys on named parts (tracks [{part, keys: [{t, rot: [x, y, z] degrees, pos, scale}]}], offsets from rest: a rotor spins, a door opens). pose = a rigged humanoid by joint name, kept as one clip: joints {rightUpperArm: \"up\", rightLowerArm: [0, 0, 30], hips: {move: [0, -0.3, 0]}} (a direction points the bone, [x, y, z] turns it in degrees); a bone never moves by update_objects. joints = what it has. apply = another character's clip (from + clip) or a clip file. locomotion = the Locomotion preset. One undo step each. All of it: what_can_you_do {\"tool\": \"animate_parts\"}.\nTake a screenshot after each change to check your work.",
 				"inputSchema": {
 					"type": "object",
 					"properties": {
+						"action": {
+							"type": "string",
+							"enum": [
+								"parts",
+								"pose",
+								"joints",
+								"apply",
+								"locomotion"
+							],
+							"description": "default parts"
+						},
 						"object": {
 							"type": "string",
 							"description": "the model: its uuid (from list_scene) or exact name"
 						},
 						"clip": {
 							"type": "string",
-							"description": "the clip name, e.g. \"Spin\" or \"Open\""
+							"description": "the clip name, e.g. \"Spin\" or \"Open\"; pose: default \"Pose\"; apply: the clip to use"
 						},
 						"tracks": {
 							"type": "array",
@@ -9698,12 +9734,26 @@
 						"play": {
 							"type": "boolean",
 							"description": "start it now (default true)"
+						},
+						"joints": {
+							"type": "object",
+							"description": "pose: {jointName: \"up\" | [x, y, z] degrees | \"rest\" | {point, rot, move}}"
+						},
+						"from": {
+							"type": "string",
+							"description": "apply: the character whose clip to use (uuid or exact name)"
+						},
+						"reset": {
+							"type": "boolean",
+							"description": "pose: start from rest, not from the clip's last pose"
+						},
+						"fade": {
+							"type": "number",
+							"description": "pose: seconds to blend in from what plays now"
 						}
 					},
 					"required": [
-						"object",
-						"clip",
-						"tracks"
+						"object"
 					]
 				},
 				"annotations": {

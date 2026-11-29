@@ -160,6 +160,17 @@ function answer(tool, args) {
 			if (args?.press && !args?.confirmId) return { needsConfirm: true, confirmId: 'p-1', summary: 'press your Undo', note: 'The person was asked on their own screen. Call again with confirmId.' };
 			if (args?.press) return { undone: [{ id: 'h6', what: 'moved Crate', by: 'you' }], count: 1 };
 			return { undone: [{ text: 'changed the floor colour' }] };
+		case 'animate_parts': {
+			// 108 C1: joints answers the scene's characters table; pose / apply / locomotion answer as the tab does
+			const a = String(args?.action ?? 'parts');
+			const who = scene.list_scene.objects.find((/** @type {any} */ o) => o.uuid === args?.object || o.name === args?.object);
+			if (a !== 'parts' && !who?.animatedImport) return { error: 'no rigged character "' + String(args?.object ?? '') + '" — pass its uuid (list_scene) or exact name' };
+			if (a === 'joints') return { uuid: who.uuid, object: who.name, ...(scene.characters?.[who.uuid] ?? scene.characters?.default ?? {}), clips: who.animatedImport.clips };
+			if (a === 'pose') return { ok: true, uuid: who.uuid, object: who.name, clip: args?.clip ?? 'Pose', joints: Object.keys(args?.joints ?? {}).map((j) => ({ joint: j, points: 'as asked' })), note: 'One clip on the character, playing now; every peer sees it.' };
+			if (a === 'apply') return { ok: true, uuid: who.uuid, object: who.name, clip: args?.clip ?? 'Clip', from: args?.from ?? 'the Motion pack', playing: true };
+			if (a === 'locomotion') return { ok: true, uuid: who.uuid, object: who.name, states: ['Move', 'Jump', 'Fall'], added: ['Idle_Loop', 'Walk_Loop', 'Jog_Fwd_Loop'] };
+			return { ok: true, uuid: who?.uuid ?? String(args?.object ?? ''), clip: args?.clip ?? 'Clip', parts: (args?.tracks ?? []).map((/** @type {any} */ t) => t?.part), missing: [] };
+		}
 		case 'rig': {
 			// 107b K1: list answers the scene's own stack (scene-machine.json `rig`), set / remove answer as the tab does
 			const a = String(args?.action ?? '');

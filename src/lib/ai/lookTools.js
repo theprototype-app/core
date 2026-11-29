@@ -1738,7 +1738,7 @@ async function holdQualityTool(level, args, opts, q, after) {
 	const { gateDevice } = await import('$lib/agent/confirmGate');
 	return gateDevice('set_quality', args, {
 		summary: level === 'hold' ? 'hold the quality level on this device' : 'keep full quality on this device',
-		prompt: askerOf(opts) + ' wants to ' + what + why + '. ' + (level === 'full' ? 'It may run slower; ' : '') + 'only this screen changes.',
+		prompt: askerOf(opts) + ' wants to ' + what + why + '. ' + (level === 'full' ? 'It may run slower; only this screen changes.' : 'Only this screen changes.'),
 		apply: async () => {
 			if (level === 'hold') q.pinQuality();
 			else q.keepFullQuality();

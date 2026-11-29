@@ -3019,6 +3019,28 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   collapse goes through the header's own `toggle`, so the stored `inspector:sec:<label>` key is the person's.
   Suites: unit `layout107b`, e2e `connector-layout-107b` (one page); `connector-show-panels` section 8 now answers
   the apply question.
+- **107b R1 (107b-perf) — PERFORMANCE BY TOOL.** Connector `run {record}` = the PERSON tool `perf_recording`
+  (`ai/perfRecordTool.js`, re-exported from `uiStateTool.js` so it rides that lazy chunk: the base already built 901 of
+  `MAX_BUILD_FILES` 900; the pure half is `ai/perfRecordCore.js`): `start {mode detailed (default, 1-60 s, default 10) |
+  light, name, wait (seconds, at most 30)}` · `stop` · `status` · `list` (Profiler rows + `.tpprof` Library files) ·
+  `read {recording}` · `compare {a, b}` (default the newest two, a = older) · `rename` · `keep`. A RECORDING IS A FACT
+  ABOUT ONE DEVICE: the tool reaches `perf/recorder.js` and the IndexedDB rows only, never `liveSink` / `liveWire` /
+  `watchPeer` (a unit test strips comments and greps the module), and nothing it does is sent. No new first-use kind:
+  start shows a line with Stop (`perf-record-line`, dismissed by a `perfState` subscription however the recording ends),
+  and start is REFUSED while the person's own recording runs; stop answers `startedBy: you | person`. Reads (personToolReads)
+  = status / list / read / compare. `read` in words: fps + frame time judged by the limits of the device it was RECORDED
+  on (`profileOfMeta`: xr / headset UA = vr, phone UA = phone, else desktop; `budgetFor('frameP95')`), stalls (frames
+  over 100 ms, the worst three with when and `during`, filtered to a safe token), and from a detailed recording the
+  slowest objects, materials, shadow casters, transparent overdraw, CPU phases (profilerModel `rankings` /
+  `selectionDetails`); notes are COUNTED, never quoted (they are the person's text). `keep` = `addItemFromBytes` of the
+  encoded `.tpprof` at the Library root with `share: 'no'` (the `always` sweep never shares it); the Explorer gained the
+  `perf` kind (`EXTENSIONS.perf = ['tpprof']`, gauge icon, "Performance recordings"), and opening one decodes it into the
+  Profiler. `set_quality` gained `low`, `hold` (`pinQuality`, the chip) and `full` (`keepFullQuality`, this page
+  session), all behind the same `gateDevice` Allow / Keep card with Undo; `restore` undoes them through the new
+  `unpinQuality` / `endKeepFullQuality`. `status.sceneBudget` gained `fps`, `memory {jsHeapMB, geometries}` and `stalls
+  {slowFrames, of, overMs, longTasksPerMin, longestTaskMs}` (only when non-empty; `slowFrameCount()` reads the module
+  ring because the report's `frames` parameter shadows it). Suites: vitest `perf107b`, `perfQuality107b`; e2e
+  `connector-perf-107b` (one page; THE PROOF ROW: two named recordings survive a reload and compare).
 - **107b-int-1 (1.87.0) — THE WAVE'S UNION RULES.** (1) `tests/e2e/helpers.cjs` `launch()` appends
   `E2E_CHROMIUM_EXTRA_ARGS` (space-separated): a HOST's own Chromium switches, set in that machine's lane env (the Mac's
   `--disable-features=WebRtcHideLocalIpsWithMdns`: two headless pages there meet only over host candidates); never in app

@@ -1995,7 +1995,7 @@ export const LOOK_AI_TOOLS = [
 					color: { type: 'string', description: 'base colour: hex or a CSS name' },
 					roughness: { type: 'number', minimum: 0, maximum: 1 },
 					metalness: { type: 'number', minimum: 0, maximum: 1 },
-					emissive: { type: 'string', description: 'glow colour: hex or a CSS name' },
+					emissive: { type: 'string', description: 'a steady glow colour: hex or a CSS name (a glow that pulses or changes is a shader)' },
 					emissiveIntensity: { type: 'number', minimum: 0, maximum: 100 },
 					opacity: { type: 'number', minimum: 0, maximum: 1, description: 'below 1 also turns transparent on' },
 					transparent: { type: 'boolean' },

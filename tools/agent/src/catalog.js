@@ -65,6 +65,9 @@ export const TOOL_ANNOTATIONS = /** @type {Record<string, {title: string, read?:
 	edit_shader: { title: 'Edit a shader', destructive: true },
 	assign_shader: { title: 'Copy or remove a shader', destructive: true },
 	describe_shader_nodes: { title: 'Look up shader node types', read: true },
+	preview_shader: { title: 'See a shader on a sample sphere', destructive: false }, // 108 M2
+	shader_code: { title: 'Write your own GLSL for a shader', destructive: true },
+	shader_glsl: { title: 'Read the GLSL a shader compiles to', read: true },
 	set_post: { title: 'Change the post effects', destructive: true },
 	get_post: { title: 'Read the post effects', read: true },
 	create_post_graph: { title: 'Add a custom post effect', destructive: false },
@@ -330,6 +333,9 @@ export const CONNECTOR_FAMILIES = Object.freeze({
 			edit_shader: 'edit_shader',
 			assign_shader: 'assign_shader',
 			shader_nodes: 'describe_shader_nodes',
+			shader_preview: 'preview_shader', // 108 M2
+			shader_code: 'shader_code',
+			shader_glsl: 'shader_glsl',
 			post: 'set_post',
 			get_post: 'get_post',
 			post_graph: 'create_post_graph',

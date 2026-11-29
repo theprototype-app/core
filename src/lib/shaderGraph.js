@@ -1007,6 +1007,31 @@ function fillTextureUniforms(material) {
 	}
 }
 
+/**
+ * 108 M2: the material a document WOULD install, built without writing anything: what the sandbox
+ * compiles (and pictures) before a graph or code is kept. Code gets its ShaderMaterial; a graph its
+ * IR through the inject backend on `base` (the target's own material, or the preview's neutral one).
+ * A module backend answers `{skip}`: it may need the real object, and the post-write check covers it.
+ * @param {any} doc @param {any} base
+ * @returns {Promise<{material: any, ir?: any} | {errors: string[]} | {skip: true}>}
+ */
+export async function candidateMaterial(doc, base) {
+	const normal = normalizeShaderGraph(doc);
+	if (usesShaderCode(normal)) return { material: makeCodeMaterial(normal.code, shaderCodeHash(normal.code)) };
+	if (normal.domain === 'post') return { errors: ['a post graph has no surface to draw on a sphere'] };
+	const result = compileShaderGraphToIR(normal);
+	if (!result.ok) return { errors: result.errors ?? ['Shader compile failed.'] };
+	if ((normal.backend || INJECT_SHADER_BACKEND) !== INJECT_SHADER_BACKEND) return { skip: true };
+	try {
+		const material = await compileShaderGraph(result.ir, { object: null, slot: null, scene: get(globalScene), camera: get(globalCamera), renderer: get(globalRenderer), baseMaterial: base }, INJECT_SHADER_BACKEND);
+		material.userData.shaderTextureRefs = (result.ir.uniforms ?? []).filter((/** @type {any} */ u) => u.hash !== undefined).map((/** @type {any} */ u) => ({ name: u.name, hash: u.hash }));
+		fillTextureUniforms(material);
+		return { material, ir: result.ir };
+	} catch (err) {
+		return { errors: [String(/** @type {any} */ (err)?.message ?? err)] };
+	}
+}
+
 /** Re-fill every installed material — the retry when a pulled texture finally lands. */
 export function refillShaderTextures() {
 	for (const material of installed.values()) fillTextureUniforms(material);

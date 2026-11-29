@@ -49,6 +49,12 @@ export function setConnectorCallProbe(fn) {
 	connectorCall = fn;
 }
 
+/** 108 M2: which app the current call is, for per-app pacing: the connector's named app, an agent page, or the
+ * in-app assistant (the same three names an ask carries). */
+export function callerApp() {
+	return connectorCall() ? 'connector:' + connectorWho() : agentRequested() ? 'agent' : 'assistant';
+}
+
 /** @param {string} peerId @param {any} msg @returns {boolean} */
 function sendTo(peerId, msg) {
 	/** @type {any} */

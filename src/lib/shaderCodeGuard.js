@@ -321,3 +321,170 @@ export const shaderCodeGuardForTest = {
 	probeRuns: () => probeRuns,
 	activeHashes: () => [...active]
 };
+
+// ---- 108 M2: THE SANDBOX — a driver compile on a sample sphere, before anything is kept ----------
+//
+// A graph or code an app writes is compiled HERE first, on the scene's own renderer but in a scene of
+// its own (one sphere, a fixed light rig, a plain background), and only a runnable program is written
+// to the document, so a refused one never reaches the wire and every peer keeps what it had. The
+// compile is TIME-BOXED: `compileAsync` hands the program to the driver and polls
+// KHR_parallel_shader_compile's completion flag, so a driver that takes for ever stalls nothing here
+// and the box answers `timeout`. A context lost while it waits answers `lost`. Nothing is written in
+// either case, so the old graph simply stays. The PICTURE is the same sandbox drawn into a render
+// target of its own and read back: it holds the sphere and nothing else of the scene or the tab.
+
+/** the time box on one sandbox compile */
+export const SANDBOX_COMPILE_MS = 8000;
+/** the picture's side: default, least and most */
+export const PREVIEW_SIZE = 256;
+export const PREVIEW_MIN = 64;
+export const PREVIEW_MAX = 512;
+/** the sandbox's backdrop */
+const PREVIEW_BACKGROUND = 0x2b2f36;
+
+/** @type {{scene: any, camera: any, sphere: any} | null} */
+let sandbox = null;
+function sandboxScene() {
+	if (sandbox) return sandbox;
+	const scene = new THREE.Scene();
+	const camera = new THREE.PerspectiveCamera(30, 1, 0.1, 20);
+	camera.position.set(0, 0.35, 4.2);
+	camera.lookAt(0, 0, 0);
+	const sphere = new THREE.Mesh(new THREE.SphereGeometry(1, 64, 32), new THREE.MeshStandardMaterial());
+	sphere.name = 'shader-preview-sphere';
+	const key = new THREE.DirectionalLight(0xffffff, 2.4);
+	key.position.set(2.5, 3, 4);
+	const rim = new THREE.DirectionalLight(0xb8c8ff, 1.2);
+	rim.position.set(-3, 1.5, -2.5);
+	scene.add(new THREE.HemisphereLight(0xdfe8ff, 0x3a3530, 0.9), key, rim, sphere);
+	scene.background = new THREE.Color(PREVIEW_BACKGROUND);
+	sandbox = { scene, camera, sphere };
+	return sandbox;
+}
+
+/** @type {any} */
+let neutral = null;
+/** the neutral material a graph is previewed on when it drives no object of its own (shared, never disposed: a graph
+ * compiles a CLONE of it) */
+export function previewBaseMaterial() {
+	return (neutral ??= new THREE.MeshStandardMaterial({ color: 0xd8d8d8, roughness: 0.45, metalness: 0 }));
+}
+
+/** @type {null | ((material: any) => Promise<any>)} test seam: the verdict without a GPU */
+let sandboxOverride = null;
+
+/** is there a renderer to test on (or a test verdict)? */
+export function sandboxAvailable() {
+	return !!sandboxOverride || typeof (/** @type {any} */ (get(globalRenderer))?.compileAsync) === 'function';
+}
+
+/**
+ * Compile `material` on the sample sphere, time-boxed.
+ * @param {any} material @param {{timeoutMs?: number}} [opts]
+ * @returns {Promise<{status: 'ok'|'error'|'timeout'|'lost'|'unavailable', errors: string[]}>}
+ */
+export async function sandboxCompile(material, opts = {}) {
+	if (sandboxOverride) return sandboxOverride(material);
+	const renderer = /** @type {any} */ (get(globalRenderer));
+	const gl = renderer?.getContext?.();
+	if (!renderer?.compileAsync || !gl) return { status: 'unavailable', errors: ['the 3D view is not ready, so the shader cannot be tested'] };
+	if (gl.isContextLost?.() || get(contextLost)) return { status: 'lost', errors: ['the graphics context is lost, so nothing was tested or changed'] };
+	const { scene, camera, sphere } = sandboxScene();
+	const previous = sphere.material;
+	sphere.material = material;
+	/** @type {any} */
+	let timer = null;
+	/** @type {() => void} */
+	let unsubscribe = () => {};
+	try {
+		const outcome = await Promise.race([
+			renderer.compileAsync(scene, camera).then(
+				() => 'ready',
+				() => 'error'
+			),
+			new Promise((resolve) => (timer = setTimeout(() => resolve('timeout'), opts.timeoutMs ?? SANDBOX_COMPILE_MS))),
+			new Promise((resolve) => {
+				let first = true;
+				unsubscribe = contextLost.subscribe((lost) => {
+					if (first) return void (first = false);
+					if (lost) resolve('lost');
+				});
+			})
+		]);
+		if (outcome === 'lost' || gl.isContextLost?.()) return { status: 'lost', errors: ['the graphics context was lost during the test, so nothing was changed'] };
+		if (outcome === 'timeout') return { status: 'timeout', errors: ['the graphics driver did not finish compiling this shader in ' + (opts.timeoutMs ?? SANDBOX_COMPILE_MS) / 1000 + ' s, so nothing was changed'] };
+		const program = renderer.properties?.get?.(material)?.currentProgram;
+		program?.getUniforms?.(); // what makes three run its check and fill the diagnostics
+		const d = program?.diagnostics;
+		if (outcome === 'error' || (d && d.runnable === false))
+			return { status: 'error', errors: [String(d?.fragmentShader?.log || d?.vertexShader?.log || d?.programLog || 'the GPU refused this shader').replace(/\u0000/g, '').trim().slice(0, 600)] };
+		return { status: 'ok', errors: [] };
+	} catch (e) {
+		return { status: 'error', errors: [String(/** @type {any} */ (e)?.message ?? e).slice(0, 300)] };
+	} finally {
+		clearTimeout(timer);
+		unsubscribe();
+		sphere.material = previous;
+	}
+}
+
+/**
+ * The picture: the sandbox compile, then one draw into a render target of its own, read back as a PNG.
+ * Drawn at twice the size and scaled down, which is the antialiasing.
+ * @param {any} material @param {{size?: number}} [opts]
+ * @returns {Promise<{status: string, errors: string[], dataUrl?: string, size?: number}>}
+ */
+export async function sandboxPicture(material, opts = {}) {
+	const size = Math.round(Math.max(PREVIEW_MIN, Math.min(PREVIEW_MAX, Number(opts.size) || PREVIEW_SIZE)));
+	const verdict = await sandboxCompile(material);
+	if (verdict.status !== 'ok') return verdict;
+	if (sandboxOverride) return { ...verdict, size, dataUrl: 'data:image/png;base64,' };
+	const renderer = /** @type {any} */ (get(globalRenderer));
+	if (renderer?.xr?.isPresenting) return { status: 'unavailable', errors: ['no preview picture while the person is in a headset'] };
+	if (typeof document === 'undefined') return { status: 'unavailable', errors: ['no page to draw the picture on'] };
+	const { scene, camera, sphere } = sandboxScene();
+	const side = size * 2;
+	const target = new THREE.WebGLRenderTarget(side, side);
+	target.texture.colorSpace = THREE.SRGBColorSpace;
+	const previousTarget = renderer.getRenderTarget();
+	const previousClear = renderer.getClearColor(new THREE.Color());
+	const previousAlpha = renderer.getClearAlpha();
+	const previousAutoClear = renderer.autoClear;
+	const previousMaterial = sphere.material;
+	const pixels = new Uint8Array(side * side * 4);
+	try {
+		sphere.material = material;
+		renderer.autoClear = true;
+		renderer.setRenderTarget(target);
+		renderer.setClearColor(PREVIEW_BACKGROUND, 1);
+		renderer.clear();
+		renderer.render(scene, camera);
+		renderer.readRenderTargetPixels(target, 0, 0, side, side, pixels);
+	} finally {
+		renderer.setRenderTarget(previousTarget);
+		renderer.setClearColor(previousClear, previousAlpha);
+		renderer.autoClear = previousAutoClear;
+		sphere.material = previousMaterial;
+		target.dispose();
+	}
+	if (renderer.getContext?.()?.isContextLost?.()) return { status: 'lost', errors: ['the graphics context was lost while drawing the picture'] };
+	const big = document.createElement('canvas');
+	big.width = big.height = side;
+	const image = new ImageData(side, side);
+	// a render target reads bottom row first
+	for (let y = 0; y < side; y++) image.data.set(pixels.subarray((side - 1 - y) * side * 4, (side - y) * side * 4), y * side * 4);
+	big.getContext('2d')?.putImageData(image, 0, 0);
+	const out = document.createElement('canvas');
+	out.width = out.height = size;
+	const ctx = out.getContext('2d');
+	if (!ctx) return { status: 'unavailable', errors: ['no 2D canvas to draw the picture on'] };
+	ctx.imageSmoothingQuality = 'high';
+	ctx.drawImage(big, 0, 0, size, size);
+	return { status: 'ok', errors: [], size, dataUrl: out.toDataURL('image/png') };
+}
+
+/** Test seams for the sandbox (unit tests have no GPU; e2e can force a verdict). */
+export const shaderSandboxForTest = {
+	/** @param {null | ((material: any) => Promise<any>)} fn */
+	setVerdict: (fn) => void (sandboxOverride = fn)
+};

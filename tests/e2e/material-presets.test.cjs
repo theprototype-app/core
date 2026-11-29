@@ -416,5 +416,5 @@ h.run(async () => {
 
 	h.check(h.pageErrors(A).length === 0, '8.1 no page errors on A: ' + h.pageErrors(A).slice(0, 2).join(' | '));
 	h.check(h.pageErrors(B).length === 0, '8.2 no page errors on B: ' + h.pageErrors(B).slice(0, 2).join(' | '));
-	await browser.close();
+	await h.finish(browser);
 });

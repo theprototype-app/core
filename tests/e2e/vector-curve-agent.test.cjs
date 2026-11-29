@@ -112,5 +112,5 @@ h.run(async () => {
 	h.check(typeof ent?.error === 'string' && /entit/i.test(ent.error), '§3 an SVG with an entity declaration is refused: ' + ent?.error);
 
 	h.check(A.page.__errors.length === 0 && B.page.__errors.length === 0, `no page errors (${[...A.page.__errors, ...B.page.__errors].join(' | ') || 'none'})`);
-	await browser.close();
+	await h.finish(browser);
 });

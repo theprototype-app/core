@@ -51,5 +51,5 @@ h.run(async () => {
 		return !!(v || f);
 	});
 	h.check(editing, 'outside a menu Tab still enters Edit Mesh on the selection');
-	await browser.close();
+	await h.finish(browser);
 });

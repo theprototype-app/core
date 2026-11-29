@@ -88,5 +88,5 @@ h.run(async () => {
 		h.check(Math.abs(slow.d - normal.d) / normal.d < 0.2, `${mode}: the same distance under a throttled tab (${slow.d.toFixed(2)} vs ${normal.d.toFixed(2)} at ${slow.fps.toFixed(1)} fps)`);
 	}
 
-	await browser.close();
+	await h.finish(browser);
 });

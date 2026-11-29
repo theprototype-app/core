@@ -207,5 +207,5 @@ h.run(async () => {
 	await B.page.close();
 	m = await until(markerOf, (x) => x === null, 'the marker leaves with the agent', 30000);
 	h.check(m === null, 'gone');
-	await browser.close();
+	await h.finish(browser);
 });

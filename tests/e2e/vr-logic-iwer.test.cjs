@@ -366,5 +366,5 @@ h.run(async () => {
 	// close from the panel
 	await press('close');
 	h.check(!(await dbg()).open && !(await dbg()).visible, '✕ closes the panel');
-	await browser.close();
+	await h.finish(browser);
 });

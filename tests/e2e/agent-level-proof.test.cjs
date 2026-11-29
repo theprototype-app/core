@@ -266,5 +266,5 @@ h.run(async () => {
 	}
 	const vr = await exec(V.page, 'validate_scene', {});
 	h.check(Array.isArray(vr?.issues), '10. a viewer may still validate (read-only)');
-	await browser.close();
+	await h.finish(browser);
 });

@@ -83,5 +83,5 @@ h.run(async () => {
 	const total = transcript.reduce((n, t) => n + t.chars, 0);
 	h.check(total <= 30000, `the whole voice session reads ${total} chars of results (budget 30000)`);
 	console.log('MEASURE ' + JSON.stringify({ total, turns: transcript }));
-	await browser.close();
+	await h.finish(browser);
 });

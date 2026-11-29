@@ -202,7 +202,7 @@ h.run(async () => {
 		});
 	await h.eventually(readSel, (sel) => sel.includes(hugeUuid), 'the size-list row selects the object in the editor', 8000);
 
-	await browser.close();
 	game.close();
 	host.close();
+	await h.finish(browser);
 });

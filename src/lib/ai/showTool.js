@@ -31,9 +31,9 @@ import { createRateLimit, resolveRef, isTextName, extOf } from './filesCore.js';
 import { isDirty } from '../codeTabs';
 import { sessionAnswers, alwaysAllowed, setAlways, GRANT_KINDS, marksOffReason, firstMarks, marksToastText } from './showGrants.js';
 // 108 U1b: guide marks ride this chunk (no lazy chunk of their own); the layer mounts on the first set
-import { setMarks, clearMarks, placedNow, hiddenReason, guideMarksDebug } from './guideMarks.js';
+import { setMarks, clearMarks, placedNow, hiddenReason, guideMarksDebug, controlCheck, setControlResolver } from './guideMarks.js';
 import { normalizeMarks, lifeOf, MARKS_MAX, LIFE_MAX_S } from './guideMarksCore.js';
-export { guideMarksDebug };
+export { guideMarksDebug, setControlResolver };
 
 /** this page's answers: 'session' (This time) | 'no' — 107: kept in showGrants so Settings lists them with Revoke */
 const answers = sessionAnswers;
@@ -695,7 +695,7 @@ const objectExists = (uuid) => !!(/** @type {any} */ (get(objectsGroup))?.getObj
 /** show {action: 'guide_marks', marks, clear_after_s, current} @param {any} a @param {string} by */
 async function guideMarksAction(a, by) {
 	if (inVR()) return fail('the person is in a VR headset: marks are not drawn there. Describe where to look instead', { refused: true });
-	const checked = normalizeMarks(a.marks, { objectExists });
+	const checked = normalizeMarks(a.marks, { objectExists, controlOk: controlCheck });
 	if ('error' in checked) return fail(checked.error, { problems: checked.problems, max: MARKS_MAX });
 	const { life, capped } = lifeOf(a.clear_after_s);
 	/** @type {number | null} */

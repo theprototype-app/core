@@ -31,10 +31,13 @@ export const marksState = writable(null);
 export const marksFrame = writable(null);
 
 let seq = 0;
+/** a re-render can take a control away for a frame or two: only a longer absence ends the set */
+const GONE_GRACE_MS = 600;
+let goneSince = 0;
 /** @type {ReturnType<typeof setTimeout> | null} */
 let timer = null;
 let raf = 0;
-/** @type {null | {host: HTMLElement, layer: HTMLElement, svg: SVGSVGElement, chip: HTMLElement, words: HTMLElement, sig: string}} */
+/** @type {null | {host: HTMLElement, layer: HTMLElement, svg: SVGSVGElement, ui: HTMLElement, uiSvg: SVGSVGElement, chip: HTMLElement, words: HTMLElement, sig: string}} */
 let dom = null;
 const debug = { sets: 0, cleared: /** @type {Record<string, number>} */ ({}), frames: 0, hiddenFrames: 0, lastHidden: '' };
 
@@ -57,11 +60,56 @@ export function hiddenReason() {
 	return '';
 }
 
+// ---------------------------------------------------------------- phase 2: marks over the interface
+// A control anchor is an id from 108-tree's ui_tree. The tree owns which controls exist and which are refused (a consent
+// card, a refused surface, a secret field's panel): it registers ONE resolver here, and a mark never resolves a control
+// any other way. Until it does, a control anchor is refused with the reason.
+
+/** @typedef {{element: (id: string) => Element | null, check: (id: string) => true | string}} ControlResolver */
+/** @type {null | ControlResolver} */
+let resolver = null;
+
+/** 108-tree's ui_tree registers how a control id resolves @param {null | ControlResolver} r */
+export function setControlResolver(r) {
+	resolver = r && typeof r.element === 'function' && typeof r.check === 'function' ? r : null;
+}
+
+/** may a mark anchor on this control id: true, or the reason @param {string} id @returns {true | string} */
+export function controlCheck(id) {
+	if (!resolver) return 'control anchors need ui_tree, which this build does not have: anchor on an object, a point or the screen';
+	try {
+		return resolver.check(id);
+	} catch {
+		return 'no control "' + String(id).slice(0, 40) + '"';
+	}
+}
+
+/** a control's box on the page now, or null when it is gone or cannot be seen (scrolled away, covered, hidden) @param {string} id */
+function controlBox(id) {
+	/** @type {Element | null} */
+	let el = null;
+	try {
+		el = resolver?.element(id) ?? null;
+	} catch {
+		el = null;
+	}
+	if (!el || !el.isConnected || resolver?.check(id) !== true) return { gone: true };
+	const r = el.getBoundingClientRect();
+	if (r.width < 1 || r.height < 1) return { gone: true };
+	const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+	if (cx < 0 || cy < 0 || cx > innerWidth || cy > innerHeight) return { hidden: true };
+	// the point the person would press: is it this control (scrolled out of its panel or under another window = not seen)
+	const hit = document.elementFromPoint(cx, cy);
+	if (hit && hit !== el && !el.contains(hit) && !hit.closest('#guide-marks-host')) return { hidden: true };
+	return { x: cx, y: cy, rx: Math.max(18, (r.width / 2) * 1.15 + 8), ry: Math.max(16, (r.height / 2) * 1.3 + 8) };
+}
+
 const SVG = 'http://www.w3.org/2000/svg';
 /** the layer's own rules: tokens only, z-index on the page scale (check:tokens / check:zindex read the same words) */
 const CSS = `
 #guide-marks-host .gm-layer { position: fixed; z-index: var(--z-canvas-overlay); pointer-events: none; overflow: hidden; }
 #guide-marks-host .gm-layer * { pointer-events: none; }
+#guide-marks-host .gm-ui { inset: 0; z-index: calc(var(--z-side-panel) + 1); }
 #guide-marks-host .gm-halo { fill: none; stroke: var(--mark-halo); stroke-width: ${HALO}px; stroke-linecap: round; stroke-linejoin: round; }
 #guide-marks-host .gm-ink { fill: none; stroke: var(--mark); stroke-width: ${STROKE}px; stroke-linecap: round; stroke-linejoin: round; }
 #guide-marks-host .gm-strong .gm-ink { stroke-width: 3.4px; }
@@ -70,7 +118,7 @@ const CSS = `
 #guide-marks-host .gm-badge-halo { fill: var(--mark-halo); }
 #guide-marks-host .gm-digit { fill: var(--mark-on); font: 700 15px / 1 var(--font-ui); }
 #guide-marks-host .gm-text { fill: var(--mark); stroke: var(--mark-halo); stroke-width: 5px; stroke-linejoin: round; paint-order: stroke fill; font: italic 700 16px / 1 var(--font-ui); }
-#guide-marks-host .gm-chip { position: fixed; top: 64px; left: 12px; z-index: calc(var(--z-side-panel) + 1); display: flex; align-items: center; gap: 8px;
+#guide-marks-host .gm-chip { position: fixed; top: 64px; left: 12px; z-index: calc(var(--z-side-panel) + 2); display: flex; align-items: center; gap: 8px;
 	padding: 4px 4px 4px 10px; border-radius: var(--radius-pill); background: var(--surface-1); border: 1px solid var(--border-strong);
 	color: var(--text); font: 500 var(--fs-desc, 0.8125rem) / 1.2 var(--font-ui); max-width: calc(100vw - 24px); pointer-events: auto; }
 #guide-marks-host .gm-chip-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--mark); flex: 0 0 auto; }
@@ -101,6 +149,13 @@ function ensureLayer() {
 	layer.setAttribute('aria-hidden', 'true');
 	const svg = /** @type {SVGSVGElement} */ (/** @type {unknown} */ (svgEl('svg')));
 	layer.appendChild(svg);
+	// phase 2: marks on controls draw over the panels (under the top bar, every menu, dialog and toast), the whole window
+	const ui = document.createElement('div');
+	ui.className = 'gm-layer gm-ui';
+	ui.setAttribute('data-guide-marks', 'ui');
+	ui.setAttribute('aria-hidden', 'true');
+	const uiSvg = /** @type {SVGSVGElement} */ (/** @type {unknown} */ (svgEl('svg')));
+	ui.appendChild(uiSvg);
 	// the person's way out: the app's own small status chip (not a toast, not a card), under every menu, sheet and toast
 	const chip = document.createElement('div');
 	chip.className = 'gm-chip';
@@ -120,7 +175,7 @@ function ensureLayer() {
 	clear.addEventListener('click', () => clearMarks('chip'));
 	chip.append(dot, words, clear);
 	document.body.appendChild(host);
-	dom = { host, layer, svg, chip, words, sig: '' };
+	dom = { host, layer, svg, ui, uiSvg, chip, words, sig: '' };
 	window.addEventListener('keydown', onKey, { capture: true });
 }
 
@@ -130,13 +185,17 @@ function paint(f) {
 	const show = !!f && !f.hidden;
 	if (!show) {
 		dom.layer.remove();
+		dom.ui.remove();
 		dom.chip.remove();
 		dom.sig = '';
 		return;
 	}
 	const st = get(marksState);
-	const sig = JSON.stringify([f.view, f.items.map((it) => [it.i, Math.round(it.x ?? -1), Math.round(it.y ?? -1), Math.round(it.rx ?? 0), Math.round(it.ry ?? 0), it.edge ? 1 : 0, it.gone ? 1 : 0, it.dim ? 1 : 0, it.strong ? 1 : 0]), st?.id, f.chip]);
+	const sig = JSON.stringify([f.view, innerWidth, innerHeight, f.items.map((it) => [it.i, Math.round(it.x ?? -1), Math.round(it.y ?? -1), Math.round(it.rx ?? 0), Math.round(it.ry ?? 0), it.edge ? 1 : 0, it.gone ? 1 : 0, it.dim ? 1 : 0, it.strong ? 1 : 0, it.ui ? 1 : 0]), st?.id, f.chip]);
+	const anyUi = f.items.some((it) => it.ui && !it.gone);
 	if (!dom.layer.isConnected) dom.host.appendChild(dom.layer);
+	if (anyUi && !dom.ui.isConnected) dom.host.appendChild(dom.ui);
+	if (!anyUi) dom.ui.remove();
 	if (!dom.chip.isConnected) dom.host.appendChild(dom.chip);
 	if (sig === dom.sig) return;
 	dom.sig = sig;
@@ -149,9 +208,14 @@ function paint(f) {
 	svg.setAttribute('height', String(f.view.h));
 	svg.setAttribute('viewBox', '0 0 ' + f.view.w + ' ' + f.view.h);
 	svg.replaceChildren();
+	const W = innerWidth, H = innerHeight;
+	dom.uiSvg.setAttribute('width', String(W));
+	dom.uiSvg.setAttribute('height', String(H));
+	dom.uiSvg.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
+	dom.uiSvg.replaceChildren();
 	for (const it of f.items) {
 		if (it.gone) continue;
-		const g = layoutMark(it, f.view.w, f.view.h, seedOf((st?.id ?? 0) + ':' + it.i));
+		const g = it.ui ? layoutMark(it, W, H, seedOf((st?.id ?? 0) + ':' + it.i)) : layoutMark(it, f.view.w, f.view.h, seedOf((st?.id ?? 0) + ':' + it.i));
 		const grp = svgEl('g', { class: 'gm-mark' + (it.dim ? ' gm-dim' : '') + (it.strong ? ' gm-strong' : ''), 'data-mark': it.i });
 		if (it.edge) grp.setAttribute('data-edge', '1');
 		for (const d of g.strokes) grp.append(svgEl('path', { d, class: 'gm-halo' }), svgEl('path', { d, class: 'gm-ink' }));
@@ -166,7 +230,7 @@ function paint(f) {
 			t.textContent = String(it.text ?? '');
 			grp.append(t);
 		}
-		svg.append(grp);
+		(it.ui ? dom.uiSvg : svg).append(grp);
 	}
 	dom.words.textContent = f.chip;
 }
@@ -274,12 +338,20 @@ export function computeFrame() {
 	const camera = get(globalCamera);
 	// the camera's matrices as they are NOW (a frame the renderer skipped, e.g. paused drawing, must not leave marks behind)
 	camera?.updateMatrixWorld?.();
+	/** @type {any[]} */
 	const items = [];
 	for (let i = 0; i < st.marks.length; i++) {
 		const m = st.marks[i];
-		const p = camera || /** @type {any} */ (m.anchor).screen ? place(m, camera, view) : null;
 		const dim = st.current !== null && m.n !== undefined && m.n !== st.current;
 		const strong = st.current !== null && m.n === st.current;
+		const ctl = /** @type {any} */ (m.anchor).control;
+		if (ctl !== undefined) {
+			const b = controlBox(String(ctl));
+			if ('x' in b) items.push({ i, kind: m.kind, n: m.n, text: m.text, ui: true, x: b.x, y: b.y, rx: b.rx, ry: b.ry, dim, strong, badgeR: BADGE_R });
+			else items.push({ i, kind: m.kind, n: m.n, text: m.text, ui: true, gone: true, ...(b.hidden ? { unseen: true } : {}) });
+			continue;
+		}
+		const p = camera || /** @type {any} */ (m.anchor).screen ? place(m, camera, view) : null;
 		if (!p) {
 			items.push({ i, kind: m.kind, n: m.n, text: m.text, gone: true });
 			continue;
@@ -299,6 +371,10 @@ function tick() {
 	raf = 0;
 	if (!get(marksState)) return;
 	const f = computeFrame();
+	// every anchor gone (its object deleted, its control closed) for a moment: the set goes, the chip with it
+	const allGone = !!f && f.items.length > 0 && f.items.every((it) => it.gone && !it.unseen);
+	goneSince = allGone ? goneSince || performance.now() : 0;
+	if (allGone && performance.now() - goneSince > GONE_GRACE_MS) return void clearMarks('gone');
 	marksFrame.set(f);
 	paint(f);
 	debug.frames++;
@@ -310,7 +386,7 @@ function tick() {
 export function placedNow() {
 	const f = computeFrame();
 	if (!f) return [];
-	return f.items.map((it) => ({ i: it.i, kind: it.kind, ...(it.n !== undefined ? { n: it.n } : {}), where: it.gone ? 'gone' : it.edge ? 'off screen (an edge arrow points at it)' : 'on screen' }));
+	return f.items.map((it) => ({ i: it.i, kind: it.kind, ...(it.n !== undefined ? { n: it.n } : {}), where: it.unseen ? 'not visible now (scrolled away or covered): it shows again when the control does' : it.gone ? 'gone' : it.edge ? 'off screen (an edge arrow points at it)' : 'on screen' }));
 }
 
 /** the suites' view */

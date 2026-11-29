@@ -171,6 +171,7 @@ export function dropGuest(peerId) {
 
 /** the list, for the person's Settings rows and the agent's ui_state */
 export function showGrants() {
+	/** @type {{kind: string, what: string, answer: 'always'|'this time'|'no', app: string, guest?: string}[]} */
 	const list = grantsList([...ALL_GRANT_KINDS], readStore(), sessionAnswers.entries());
 	for (const [key, app] of guestGrants) {
 		const [kind, peerId] = key.split('\n');

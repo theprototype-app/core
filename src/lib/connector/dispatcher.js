@@ -230,8 +230,8 @@ export function createDispatcher(deps) {
 	};
 
 	/** what status() tells a remote caller — the person's own view of where this tab is
-	 * @param {'read'|'edit'} [scope] 107b G1: the call's scope, so the AI app knows whether it may only look
-	 * @param {any[]} [questions] 107b G1: the questions still open for its calls (a lost confirmId is found here) */
+	 * @param {'read'|'edit'} [scope] the call's scope, so the AI app knows whether it may only look (G1, roadmap 107b)
+	 * @param {any[]} [questions] the questions still open for its calls: a lost confirmId is found here (G1) */
 	function status(scope, questions) {
 		const s = deps.agent.status() ?? {};
 		const { notices: _n, ...rest } = s;

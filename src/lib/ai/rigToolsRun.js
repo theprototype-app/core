@@ -16,7 +16,8 @@ import { get } from 'svelte/store';
 import { objectsGroup } from '../../stores/sceneStore';
 import { normalizeConstraint, normalizeConstraints, makeConstraint, chainAbove, captureOffset, MAX_CONSTRAINTS, CONSTRAINT_KINDS } from '../rig/constraintCore.js';
 import { setConstraintsFor } from '../rig/constraintEdit.js';
-import { nodeIn, lastResults } from '../rig/constraintRuntime.js';
+import { nodeIn, lastResults, servoStatus } from '../rig/constraintRuntime.js';
+import { SERVO_DEFAULTS } from '../rig/servoCore.js';
 import { loadConstraintRuntime } from '../rig/constraintHub.js';
 import { hasAnimatedImport } from '../animatedImports';
 import { beginHistoryBatch, endHistoryBatch, historyBatchOpen } from '../history';
@@ -24,7 +25,7 @@ import { lockSkip } from './lockNote.js';
 import { RIG_KINDS, RIG_MAX_PER_CALL } from './rigTools.js';
 
 /** tool kind → stored kind */
-const TO_STORED = /** @type {Record<string, string>} */ ({ look_at: 'lookat', copy: 'copy', parent: 'copy', limit: 'limit', two_bone_ik: 'ik2', ik_chain: 'ikchain' });
+const TO_STORED = /** @type {Record<string, string>} */ ({ look_at: 'lookat', copy: 'copy', parent: 'copy', limit: 'limit', two_bone_ik: 'ik2', ik_chain: 'ikchain', servo: 'servo', stroke: 'stroke' });
 /** spellings a model reaches for, read as the listed kind */
 const ALIASES = /** @type {Record<string, string>} */ ({
 	lookat: 'look_at',
@@ -38,7 +39,14 @@ const ALIASES = /** @type {Record<string, string>} */ ({
 	ik: 'two_bone_ik',
 	ikchain: 'ik_chain',
 	chain: 'ik_chain',
-	chain_ik: 'ik_chain'
+	chain_ik: 'ik_chain',
+	// 65-servo
+	servo_joint: 'servo',
+	setpoint: 'servo',
+	joint_target: 'servo',
+	stroke_stop: 'stroke',
+	piston_stop: 'stroke',
+	stroke_limit: 'stroke'
 });
 const AXES = ['x', 'y', 'z'];
 const MAX_LIST_OWNERS = 40;
@@ -198,13 +206,15 @@ export function buildConstraint(spec, at, group, rigged, existing, taken) {
 	let targetNode = null;
 	if (spec.target !== undefined && spec.target !== null) {
 		if (kind === 'limit') return { error: 'limit takes no target: it clamps the part\'s own rotation (x / y / z: [min, max])' };
+		if (kind === 'servo') return { error: 'servo takes no target: it turns the part itself (to = degrees, or metres with mode "length")' };
 		const t = targetRef(group, withPart(spec.target, spec.target_part), rigged);
 		if ('error' in t) return { error: 'target: ' + t.error };
 		if (t.node === at.node) return { error: 'target: a part cannot aim at or follow itself' };
 		c.target = t.ref;
 		targetNode = t.node;
 	} else if (spec.target === null) c.target = null;
-	if (kind !== 'limit' && !c.target) return { error: kind + ' needs a target: the object (or {object, part}) it ' + (kind === 'look_at' ? 'aims at' : kind.includes('ik') ? 'reaches for' : 'follows') };
+	if (kind === 'stroke' && !c.target) return { error: 'stroke needs target (the barrel end) and end (the rod end): the two parts the piston runs between' };
+	if (kind !== 'limit' && kind !== 'servo' && !c.target) return { error: kind + ' needs a target: the object (or {object, part}) it ' + (kind === 'look_at' ? 'aims at' : kind.includes('ik') ? 'reaches for' : 'follows') };
 	if (kind === 'look_at') {
 		if (spec.aim !== undefined) c.aim = String(spec.aim);
 		if (spec.up !== undefined) c.up = String(spec.up);
@@ -245,6 +255,53 @@ export function buildConstraint(spec, at, group, rigged, existing, taken) {
 		if (spec.joints !== undefined) c.count = spec.joints;
 		if (spec.iterations !== undefined) c.iterations = spec.iterations;
 	}
+	// 65-servo
+	/** @type {any} */
+	let endNode = null;
+	if (kind === 'servo') {
+		if (spec.mode !== undefined) {
+			if (spec.mode !== 'angle' && spec.mode !== 'length') return { error: 'mode: "angle" (turn, degrees) or "length" (slide, metres)' };
+			if (!existing || existing.mode !== spec.mode) {
+				const d = SERVO_DEFAULTS[/** @type {'angle' | 'length'} */ (spec.mode)];
+				Object.assign(c, { mode: spec.mode, min: d.min, max: d.max, speed: d.speed, value: 0, from: 0 });
+			}
+		}
+		if (spec.axis !== undefined) {
+			if (!AXES.includes(spec.axis)) return { error: 'axis: x, y or z (the part\'s own axis)' };
+			c.axis = spec.axis;
+		}
+		if (spec.range !== undefined) {
+			const r = Array.isArray(spec.range) && spec.range.length === 2 ? spec.range.map(Number) : [];
+			if (r.length !== 2 || !r.every(Number.isFinite) || r[1] < r[0]) return { error: 'range: [min, max] with min <= max' };
+			[c.min, c.max] = r;
+		}
+		if (spec.to !== undefined) {
+			const v = Number(spec.to);
+			if (!Number.isFinite(v)) return { error: 'to: a number (degrees, or metres with mode "length")' };
+			if (v < c.min || v > c.max) warnings.push('to ' + v + ' is outside the range [' + c.min + ', ' + c.max + ']: the joint goes to ' + Math.min(c.max, Math.max(c.min, v)));
+			c.value = v;
+		}
+		if (spec.speed !== undefined) {
+			const v = Number(spec.speed);
+			if (!(v > 0)) return { error: 'speed: more than 0 (degrees a second, or metres a second with mode "length")' };
+			c.speed = v;
+		}
+		if (spec.ease !== undefined) c.ease = String(spec.ease);
+	}
+	if (kind === 'stroke') {
+		if (spec.end !== undefined && spec.end !== null) {
+			const e = targetRef(group, withPart(spec.end, spec.end_part), rigged);
+			if ('error' in e) return { error: 'end: ' + e.error };
+			c.end = e.ref;
+			endNode = e.node;
+		}
+		if (!c.end) return { error: 'stroke needs end: the rod end (the barrel end is target)' };
+		if (spec.range !== undefined) {
+			const r = Array.isArray(spec.range) && spec.range.length === 2 ? spec.range.map(Number) : [];
+			if (r.length !== 2 || !r.every((v) => Number.isFinite(v) && v >= 0) || r[1] < r[0]) return { error: 'range: [shortest, longest] in metres, shortest <= longest' };
+			[c.min, c.max] = r;
+		} else if (!existing) return { error: 'stroke needs range: [shortest, longest] in metres (rig list gives the piston length now)' };
+	}
 	if (spec.weight !== undefined) {
 		const w = Number(spec.weight);
 		if (!Number.isFinite(w) || w < 0 || w > 1) return { error: 'weight: a number 0-1' };
@@ -266,11 +323,21 @@ export function buildConstraint(spec, at, group, rigged, existing, taken) {
 		const pivoted = [...joints, at.node].filter((n) => Array.isArray(n.userData?.origin) && n.userData.origin.some((/** @type {number} */ v) => v !== 0));
 		if (pivoted.length) warnings.push(pivoted.map((n) => n.name || n.uuid).join(', ') + ' has a set_pivot point: constraints turn a part about its own origin, so make the joint a create_pivot group instead');
 		if (targetNode && joints.includes(targetNode)) return { error: 'target: the IK target cannot be one of its own joints' };
-	} else if (stored === 'lookat' || stored === 'limit') {
+	} else if (stored === 'stroke') {
+		// the stop moves the joint, so one end must ride it
+		const tn = targetNode ?? resolveStored(group, c.target);
+		const en = endNode ?? resolveStored(group, c.end);
+		const rides = (/** @type {any} */ n) => {
+			for (let p = n; p && p !== group; p = p.parent) if (p === at.node) return true;
+			return false;
+		};
+		if (tn && en && !rides(tn) && !rides(en)) warnings.push('neither end rides "' + (at.node.name || at.node.uuid) + '": a stroke stop goes on the joint that moves the piston (the one the rod end is nested in), or it cannot stop anything');
+		if (tn && en && tn === en) return { error: 'end: the two ends of the piston must be different parts' };
+	} else if (stored === 'lookat' || stored === 'limit' || stored === 'servo') {
 		const o = at.node.userData?.origin;
 		if (Array.isArray(o) && o.some((v) => v !== 0)) warnings.push((at.node.name || at.node.uuid) + ' has a set_pivot point: constraints turn it about its own origin, so make the joint a create_pivot group instead');
 	}
-	if (stored !== 'limit') {
+	if (stored !== 'limit' && stored !== 'stroke') {
 		const s = stretchedAbove(at.node, group);
 		if (s)
 			warnings.push(
@@ -285,10 +352,28 @@ export function buildConstraint(spec, at, group, rigged, existing, taken) {
 	return { c: /** @type {any} */ (normalizeConstraint(out)), warnings };
 }
 
-/** the last frame's result in words @param {any} c @param {{ok: boolean, miss?: number, reason?: string} | undefined} r */
-export function statusWords(c, r) {
+/** a stored ref → its node (null when it is not in the scene) @param {any} group @param {any} ref */
+function resolveStored(group, ref) {
+	if (!ref?.uuid) return null;
+	const o = group.getObjectByProperty('uuid', ref.uuid);
+	return o ? (ref.bone ? nodeIn(o, ref.bone) : o) : null;
+}
+
+const unit = (/** @type {any} */ c, /** @type {number} */ v) => (c.mode === 'length' ? r3(v) + ' m' : Math.round(v * 10) / 10 + ' deg');
+
+/**
+ * the last frame's result in words @param {any} c @param {{ok: boolean, miss?: number, reason?: string, length?: number, stopped?: boolean} | undefined} r
+ * @param {{value: number, goal: number, moving: boolean} | null} [servo] a servo's state now
+ */
+export function statusWords(c, r, servo = null) {
 	if (c.mute) return 'muted';
 	if (!r) return 'not run yet';
+	if (c.kind === 'servo' && r.ok && servo) return servo.moving ? 'moving: at ' + unit(c, servo.value) + ', to ' + unit(c, servo.goal) : 'at ' + unit(c, servo.value);
+	if (c.kind === 'stroke') {
+		if (r.ok) return (r.stopped ? 'holding at the stop: piston ' : 'piston ') + r3(r.length ?? 0) + ' m';
+		if (r.reason === 'rest outside stroke') return 'the rest pose puts the piston at ' + r3(r.length ?? 0) + ' m, outside the range: widen it';
+		if (r.reason === 'no target') return 'an end of the piston is not in the scene';
+	}
 	if (!r.ok) {
 		if (r.reason === 'off') return 'weight 0';
 		if (r.reason === 'no target') return 'its target is not in the scene';
@@ -327,7 +412,9 @@ export function describe(c, owner, group, result) {
 		if (c.tipRotation) out.tip_rotation = true;
 	}
 	if (c.kind === 'ikchain') Object.assign(out, { joints: c.count, iterations: c.iterations });
-	out.status = statusWords(c, result ?? lastResults.get(owner.uuid + '|' + c.id));
+	if (c.kind === 'servo') Object.assign(out, { mode: c.mode, axis: c.axis, to: c.value, speed: c.speed, ease: c.ease, range: [c.min, c.max] });
+	if (c.kind === 'stroke') Object.assign(out, { end: refWords(group, c.end), range: [c.min, c.max] });
+	out.status = statusWords(c, result ?? lastResults.get(owner.uuid + '|' + c.id), c.kind === 'servo' ? servoStatus(owner.uuid, c.id) : null);
 	return out;
 }
 

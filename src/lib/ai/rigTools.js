@@ -15,7 +15,7 @@
 export const RIG_TOOL_NAMES = ['rig'];
 
 /** the kinds as the tool says them → the stored kind (constraintCore CONSTRAINT_KINDS); `parent` = copy + offset */
-export const RIG_KINDS = Object.freeze(['look_at', 'copy', 'parent', 'limit', 'two_bone_ik', 'ik_chain']);
+export const RIG_KINDS = Object.freeze(['look_at', 'copy', 'parent', 'limit', 'two_bone_ik', 'ik_chain', 'servo', 'stroke']); // 65-servo: + servo, stroke
 export const RIG_MAX_PER_CALL = 16;
 const AXES = ['+x', '-x', '+y', '-y', '+z', '-z'];
 
@@ -31,7 +31,14 @@ export const RIG_RECIPES = Object.freeze({
 		'2. Build the joints from the foot up, each a pivot group: create_pivot {objects: [Foot], at: the ankle, name: "Ankle"}; create_pivot {objects: [Shin, Ankle], at: the knee, name: "Knee"}; create_pivot {objects: [Thigh, Knee], at: the hip, name: "Hip"}; nest Hip in Body (update_objects parentUuid). ' +
 		'3. create_objects a small "Foot target" where the foot should go and a "Knee pole" in front of the knee. ' +
 		'4. rig set [{object: "Ankle", kind: "two_bone_ik", target: "Foot target", pole: "Knee pole"}]: Hip and Knee bend so the ankle reaches the target, the knee toward the pole; move the target and the leg follows; the answer says "out of reach by 0.2 m" when it cannot. ' +
-		'A rigged character: object = the character, part = its foot bone (rig list {object} names the bones), the same call.'
+		'A rigged character: object = the character, part = its foot bone (rig list {object} names the bones), the same call.',
+	// 65-servo
+	excavator_arm:
+		'EXCAVATOR ARM (two servo joints, two pistons that stop): 1. Build the hydraulic arm twice over, as pivot groups: "Boom joint" at the boom\'s foot on the Base holding the Boom; "Stick joint" at the boom\'s tip, nested in Boom joint, holding the Stick. ' +
+		'Piston 1: "Barrel mount 1" on the Base, "Rod mount 1" nested in Boom joint; piston 2: "Barrel mount 2" nested in Boom joint, "Rod mount 2" nested in Stick joint; each mount holds its Barrel or Rod cylinder. ' +
+		'2. rig set [{object: "Boom joint", kind: "servo", axis: "z", to: 0, speed: 20}, {object: "Boom joint", kind: "stroke", target: "Barrel mount 1", end: "Rod mount 1", range: [0.6, 1.1]}, {object: "Stick joint", kind: "servo", axis: "z", to: 0, speed: 30}, {object: "Stick joint", kind: "stroke", target: "Barrel mount 2", end: "Rod mount 2", range: [0.5, 0.9]}, then each piston\'s look_at pair as in the hydraulic arm]. ' +
+		'Pick range from the piston lengths rig list reports ("piston 0.82 m"): the rest pose must sit inside it. ' +
+		'3. Move it: rig set [{id, to: 35}] (every peer plays the same move from the shared clock), or a Set Joint Target node (On Key Press into its trigger, or a HUD slider through HUD Input into its target); Joint Reached Target fires when a move ends. Past the stroke the joint stops: "holding at the stop".'
 });
 
 const RANGE = { type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2, description: 'limit: [min, max] degrees' };
@@ -50,10 +57,14 @@ export const RIG_AI_TOOLS = [
 				'Constraints turn a node about its OWN origin, not a set_pivot point: make each joint a pivot group (create_pivot) at the joint, as the recipes do; a part inside an object stretched unevenly (scale [1, 0.2, 1]) turns skewed, so keep joints in groups that are not stretched. ' +
 				'set: each entry adds one (kind) or changes one (id; kind cannot change); all entries or none, ONE undo step; the answer gives each id and its status this frame ("on target", "out of reach by 0.12 m"). remove: ids, every constraint moving a part, or all: true. list: one object (with its parts and bones) or every constrained object. ' +
 				'A part inside a rigged model is stored on the model by its bone name (its inner ids are each peer\'s own). While a simulation runs, a dynamic body is left to physics. ' +
+				'servo (a joint that moves to an angle: the part turns about its own axis x / y / z to `to` degrees from the pose it was built in, at `speed` degrees a second with `ease`; mode "length" slides it `to` metres along the axis instead; range = the [min, max] it may be sent to. A new `to` starts a move that every peer plays from the shared clock; nothing else is sent) and ' +
+				'stroke (a piston\'s stroke stop, set on the JOINT that drives the piston: target = the barrel end, end = the rod end, range = [shortest, longest] metres; where the pose would push the piston out of it, the joint stops, and the answer says "holding at the stop"; put it after the joint\'s servo and before the piston\'s look_at pair). ' +
 				'Worked builds: ' +
 				RIG_RECIPES.hydraulic_arm +
 				' ' +
-				RIG_RECIPES.leg_reaches_point,
+				RIG_RECIPES.leg_reaches_point +
+				' ' +
+				RIG_RECIPES.excavator_arm,
 			parameters: {
 				type: 'object',
 				properties: {
@@ -86,6 +97,13 @@ export const RIG_AI_TOOLS = [
 								pole_part: { type: 'string' },
 								tip_rotation: { type: 'boolean' },
 								joints: { type: 'integer', minimum: 2, maximum: 16, description: 'ik_chain: parents that bend' },
+								to: { type: 'number', description: 'servo: target degrees (length: m)' },
+								speed: { type: 'number' },
+								mode: { type: 'string', enum: ['angle', 'length'] },
+								axis: { type: 'string', enum: ['x', 'y', 'z'] },
+								ease: { type: 'string', enum: ['smooth', 'linear', 'ease in', 'ease out'] },
+								end: { type: 'string', description: 'stroke: the rod end' },
+								range: { type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2, description: 'servo [min, max]; stroke [shortest, longest] m' },
 								weight: { type: 'number', minimum: 0, maximum: 1 },
 								mute: { type: 'boolean' }
 							}
@@ -99,7 +117,7 @@ export const RIG_AI_TOOLS = [
 ];
 
 export const RIG_PROMPT =
-	'\nRig motion (rig): look_at, copy, parent, limit, two_bone_ik and ik_chain constraints on an object, a child part or a bone; they hold every frame on every peer. Joints are pivot groups (create_pivot), not set_pivot points.';
+	'\nRig motion (rig): look_at, copy, parent, limit, two_bone_ik, ik_chain, servo (a joint moves to an angle) and stroke (a piston stop) constraints on an object, a child part or a bone; they hold every frame on every peer. Joints are pivot groups (create_pivot), not set_pivot points.';
 
 /** @param {string} name @param {any} args */
 export async function rigTool(name, args) {

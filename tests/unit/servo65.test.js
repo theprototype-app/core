@@ -26,6 +26,9 @@ import {
 	servoStatus
 } from '../../src/lib/rig/constraintRuntime.js';
 import { setConstraintsFor, constraintsOf } from '../../src/lib/rig/constraintEdit.js';
+import { runRig, readKind } from '../../src/lib/ai/rigToolsRun.js';
+import { RIG_AI_TOOLS, RIG_RECIPES } from '../../src/lib/ai/rigTools.js';
+import { undoStack } from '../../src/lib/history.js';
 
 const W = (/** @type {THREE.Object3D} */ o) => o.getWorldPosition(new THREE.Vector3());
 const axisW = (/** @type {THREE.Object3D} */ o, /** @type {THREE.Vector3} */ a) => a.clone().applyQuaternion(o.getWorldQuaternion(new THREE.Quaternion())).normalize();
@@ -277,5 +280,67 @@ describe('the one write path stamps a goal edit', () => {
 		expect(after.from).toBe(0);
 		setConstraintsFor(shoulder.uuid, [{ ...after, value: 10, at: 7 }], { record: false, replicate: false, stamp: false });
 		expect(constraintsOf(shoulder.uuid)[0]).toMatchObject({ value: 10, at: 7 });
+	});
+});
+
+describe('rig tool: servo and stroke', () => {
+	const later = () => Date.now() + 120_000; // the session clock is the wall clock with no peers
+
+	it('lists both kinds and the excavator recipe', () => {
+		const fn = RIG_AI_TOOLS[0].function;
+		expect(fn.parameters.properties.constraints.items.properties.kind.enum).toEqual(expect.arrayContaining(['servo', 'stroke']));
+		expect(fn.description).toContain('EXCAVATOR ARM');
+		expect(RIG_RECIPES.excavator_arm).toMatch(/Set Joint Target/);
+		expect(readKind('stroke stop')).toBe('stroke');
+		expect(readKind('setpoint')).toBe('servo');
+	});
+
+	it('builds the arm in one undo step, moves it with `to`, and holds it at the stop', async () => {
+		const a = arm();
+		const steps = get(undoStack).length;
+		const made = /** @type {any} */ (
+			await runRig({
+				action: 'set',
+				constraints: [
+					{ object: 'Shoulder', kind: 'servo', axis: 'z', to: 0, speed: 90, ease: 'linear' },
+					{ object: 'Shoulder', kind: 'stroke', target: 'Barrel mount', end: 'Rod mount', range: [0.8, 1.3] },
+					{ object: 'Barrel mount', kind: 'look_at', target: 'Rod mount', aim: '+y' },
+					{ object: 'Rod mount', kind: 'look_at', target: 'Barrel mount', aim: '-y' }
+				]
+			})
+		);
+		expect(made.ok).toBe(true);
+		expect(get(undoStack).length).toBe(steps + 1);
+		const servo = made.set[0];
+		expect(servo).toMatchObject({ kind: 'servo', mode: 'angle', axis: 'z', to: 0, speed: 90, range: [-180, 180] });
+		expect(made.set[1]).toMatchObject({ kind: 'stroke', end: { object: 'Rod mount' }, range: [0.8, 1.3] });
+		const moved = /** @type {any} */ (await runRig({ action: 'set', constraints: [{ object: 'Shoulder', id: servo.id, to: 90 }] }));
+		expect(moved.ok).toBe(true);
+		expect(get(undoStack).length).toBe(steps + 2);
+		const stored = /** @type {any} */ (constraintsOf(a.shoulder.uuid)[0]);
+		expect(stored).toMatchObject({ value: 90, from: 0 });
+		frame(later());
+		expect(W(a.barrel).distanceTo(W(a.rod))).toBeCloseTo(1.3, 4);
+		const listed = /** @type {any} */ (await runRig({ action: 'list', object: 'Shoulder' }));
+		const words = listed.constraints.map((/** @type {any} */ c) => c.status);
+		expect(words[0]).toMatch(/^moving: at [\d.]+ deg, to 90 deg$/); // the move began a moment ago on the real clock
+		expect(words[1]).toMatch(/^holding at the stop: piston 1\.3 m$/);
+	});
+
+	it('refuses what cannot work and warns about a stop that cannot stop anything', async () => {
+		arm();
+		const t = /** @type {any} */ (await runRig({ action: 'set', constraints: [{ object: 'Shoulder', kind: 'servo', target: 'Base' }] }));
+		expect(t.error).toMatch(/servo takes no target/);
+		const r = /** @type {any} */ (await runRig({ action: 'set', constraints: [{ object: 'Shoulder', kind: 'stroke', target: 'Barrel mount', end: 'Rod mount' }] }));
+		expect(r.error).toMatch(/needs range/);
+		const e = /** @type {any} */ (await runRig({ action: 'set', constraints: [{ object: 'Shoulder', kind: 'stroke', target: 'Barrel mount', range: [0, 1] }] }));
+		expect(e.error).toMatch(/needs end/);
+		const w = /** @type {any} */ (await runRig({ action: 'set', constraints: [{ object: 'Arm', kind: 'stroke', target: 'Barrel mount', end: 'Rod mount', range: [0, 2] }] }));
+		expect(w.ok).toBe(true);
+		expect(w.warnings.join(' ')).toMatch(/neither end rides "Arm"/);
+		const out = /** @type {any} */ (await runRig({ action: 'set', constraints: [{ object: 'Arm', kind: 'servo', mode: 'length', axis: 'x', range: [0, 0.5], to: 2 }] }));
+		expect(out.ok).toBe(true);
+		expect(out.warnings.join(' ')).toMatch(/outside the range/);
+		expect(out.set[0]).toMatchObject({ mode: 'length', to: 0.5, range: [0, 0.5] });
 	});
 });

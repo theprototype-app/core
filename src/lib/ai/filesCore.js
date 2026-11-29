@@ -40,6 +40,64 @@ export function findQueryProblem(query, regex) {
 }
 
 /**
+ * THE CODE TAB'S FIND IN FILES MATCHER, a copy of codeFind.js (findPattern + findInSources, verbatim in behaviour): the
+ * Find panel's own module is inlined in CodeSidebarRight's chunk, and a second importer would split it into a chunk
+ * file of its own (the export's file ceiling). tests/unit/files107b.test.js runs both on the same sources and asserts
+ * the same answer, so the two cannot drift. PURE.
+ * @param {{key: string, title: string, code: string}[]} sources @param {string} query
+ * @param {{caseSensitive?: boolean, regex?: boolean, wholeWord?: boolean, maxMatches?: number}} [opts]
+ * @returns {{results: {key: string, title: string, matches: {line: number, col: number, length: number, text: string}[]}[], total: number, capped: boolean, error?: string}}
+ */
+export function findInSources(sources, query, opts = {}) {
+	const q = String(query ?? '');
+	if (!q) return { results: [], total: 0, capped: false };
+	let body = opts.regex ? q : q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+	if (opts.wholeWord) body = '\\b(?:' + body + ')\\b';
+	/** @type {RegExp} */
+	let re;
+	try {
+		re = new RegExp(body, opts.caseSensitive ? 'g' : 'gi');
+		if (re.test('')) return { results: [], total: 0, capped: false, error: 'This pattern matches nothing at all — add a character' };
+		re.lastIndex = 0;
+	} catch (e) {
+		return { results: [], total: 0, capped: false, error: String(/** @type {any} */ (e)?.message ?? e) };
+	}
+	const max = opts.maxMatches ?? 500;
+	/** @param {string} text @param {number} col */
+	const preview = (text, col) => {
+		if (text.length <= 120) return text;
+		const start = Math.max(0, Math.min(col - 30, text.length - 120));
+		return (start > 0 ? '…' : '') + text.slice(start, start + 120);
+	};
+	/** @type {{key: string, title: string, matches: {line: number, col: number, length: number, text: string}[]}[]} */
+	const results = [];
+	let total = 0;
+	let capped = false;
+	for (const src of sources) {
+		/** @type {{line: number, col: number, length: number, text: string}[]} */
+		const matches = [];
+		const lines = String(src.code ?? '').split('\n');
+		for (let i = 0; i < lines.length && !capped; i++) {
+			const line = lines[i].replace(/\r$/, '');
+			re.lastIndex = 0;
+			let m;
+			while ((m = re.exec(line))) {
+				if (total >= max) {
+					capped = true;
+					break;
+				}
+				matches.push({ line: i + 1, col: m.index + 1, length: m[0].length, text: preview(line, m.index) });
+				total++;
+				if (m[0].length === 0) re.lastIndex++;
+			}
+		}
+		if (matches.length) results.push({ key: src.key, title: src.title, matches });
+		if (capped) break;
+	}
+	return { results, total, capped };
+}
+
+/**
  * One source's hits as the answer gives them: where it is (a Library file's path, a node's id and flow, a module
  * file) and the lines. `request` is codeWorkspace.findSources' own, `tab` the open tab it came from (if any). PURE.
  * @param {{title: string, request: any}} src @param {{line: number, text: string}[]} matches

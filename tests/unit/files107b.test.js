@@ -47,8 +47,8 @@ describe('107b F1 find: hits say where they are', () => {
 	});
 	it('word and case narrow it; the cap holds', () => {
 		expect(findInSources(sources, 'Score', { caseSensitive: true }).total).toBe(0);
-		expect(findInSources([{ key: 'k', title: 't', code: 'scores score', request: {} }], 'score', { wholeWord: true }).total).toBe(1);
-		const many = [{ key: 'k', title: 't', code: 'x\n'.repeat(300), request: {} }];
+		expect(findInSources([{ key: 'k', title: 't', code: 'scores score' }], 'score', { wholeWord: true }).total).toBe(1);
+		const many = [{ key: 'k', title: 't', code: 'x\n'.repeat(300) }];
 		const capped = findInSources(many, 'x', { maxMatches: 100 });
 		expect(capped.total).toBe(100);
 		expect(capped.capped).toBe(true);
@@ -111,5 +111,30 @@ describe('107b F1 replace is an agent step undo_last owns', () => {
 	});
 	it('the action log says it in words', () => {
 		expect(summarizeToolCall('files', { action: 'replace', object: 'u1' }, { replaced: 'Barrel', with: 'tank.glb', sameObject: true })).toBe('replaced the model of Barrel with tank.glb');
+	});
+});
+
+import * as codeFind from '../../src/lib/codeFind.js';
+import * as filesCore from '../../src/lib/ai/filesCore.js';
+
+describe('107b F1 the find matcher is the Code tab\'s, word for word', () => {
+	const src = [
+		{ key: 'a', title: 'a.js', code: 'let score = 0;\r\nscore += 1; // Score\n' + 'x'.repeat(200) + ' score ' + 'y'.repeat(50) },
+		{ key: 'b', title: 'b', code: 'scores\tscore\nnothing here\n(a+b)*c [x] $1 \\ end' },
+		{ key: 'c', title: 'c', code: 'q\n'.repeat(40) }
+	];
+	const cases = [
+		['score', {}],
+		['Score', { caseSensitive: true }],
+		['score', { wholeWord: true }],
+		['sc(o)re\\s*\\+=', { regex: true }],
+		['(a+b)*c [x] $1 \\', {}],
+		['q', { maxMatches: 7 }],
+		['x*', { regex: true }],
+		['[', { regex: true }],
+		['', {}]
+	];
+	it('every case answers the same as codeFind.findInSources (filesCore keeps a copy: the chunk-file ceiling)', () => {
+		for (const [q, o] of cases) expect(filesCore.findInSources(src, /** @type {string} */ (q), /** @type {any} */ (o))).toEqual(codeFind.findInSources(src, /** @type {string} */ (q), /** @type {any} */ (o)));
 	});
 });

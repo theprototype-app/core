@@ -32,12 +32,11 @@
 //  10 file text is data: every read says so (DATA_NOTE)
 
 import { get } from 'svelte/store';
-import { explorerItems, explorerFolders, itemBlob, itemById, loadExplorer, updateItemBytes } from '../explorer';
+import { explorerItems, explorerFolders, itemBlob, itemById, itemByHash, loadExplorer, updateItemBytes } from '../explorer';
 import { recycleBinEnabled, deletedLog, isFolderRow, folderRowId, canRestoreDeleted, restoreDeletedItem, restoreDeletedFolder, buildDeletedTree } from '../sharedLibrary';
 import { createCodeFile, createCodeFolder, renameCodeEntry, moveCodeEntry, deleteCodeEntry, deleteCounts, refusal } from '../codeFiles';
 import { nodesBoundTo } from '../scriptAssets';
 import { codeTabs, saveCodeTab, findSources } from '../codeWorkspace';
-import { findInSources } from '../codeFind';
 import { isDirty } from '../codeTabs';
 import { offerUndo } from '../undoToast';
 import { showToast } from '../../stores/appStore';
@@ -69,7 +68,8 @@ import {
 	FIND_MAX_HITS,
 	FIND_MATCH,
 	findQueryProblem,
-	findHitRow
+	findHitRow,
+	findInSources
 } from './filesCore.js';
 
 const writes = createRateLimit();
@@ -647,6 +647,7 @@ async function saveAction(args, by) {
  */
 async function findAction(args) {
 	const query = String(args.text ?? args.find ?? '');
+	/** @type {string[]} */
 	const match = Array.isArray(args.match) ? args.match.map(String) : [];
 	const bad = match.filter((m) => !FIND_MATCH.includes(m));
 	if (bad.length) return fail('match: any of ' + FIND_MATCH.join(', '));
@@ -705,12 +706,24 @@ async function replaceAction(args, by) {
 	/** @type {{kind: 'lib', item: any} | {kind: 'pack', payload: any, name: string} | null} */
 	let src = null;
 	if (args.asset) {
-		const { payloadOf } = await import('./worldTools.js');
-		const got = /** @type {any} */ (await payloadOf(args.asset));
-		if (got.error) return fail(got.error);
-		if (got.payload?.prefabId) return fail('a prefab is placed as new objects (assets {action: "place"}), not swapped into one: give a model (path, lib:... or pack:...)');
-		if (got.payload?.url) src = { kind: 'pack', payload: got.payload, name: got.name };
-		else if (got.payload?.id) src = { kind: 'lib', item: itemById(got.payload.id) };
+		// the ids assets search gives, read here (not through worldTools: a second importer splits it into chunk files)
+		const m = /^(lib|pack|prefab|cc0):(.{1,300})$/.exec(String(args.asset).trim());
+		if (!m) return fail('asset: a model id from assets search: lib:<hash> or pack:<pack>/<item>');
+		if (m[1] === 'prefab') return fail('a prefab is placed as new objects (assets {action: "place"}), not swapped into one: give a model (path, lib:... or pack:...)');
+		if (m[1] === 'cc0') return fail('asset: a CC0 material or sky is not a model');
+		if (m[1] === 'lib') {
+			src = { kind: 'lib', item: itemByHash(m[2]) };
+		} else {
+			const at = m[2].indexOf('/');
+			if (at < 1) return fail('asset: "pack:<pack>/<item>" as assets search gives it');
+			const pk = await import('../packs');
+			if (!(/** @type {any[]} */ (get(pk.packs)).length)) await pk.loadPacks();
+			const pack = pk.packByName(m[2].slice(0, at));
+			if (!pack) return fail('asset: no pack called "' + m[2].slice(0, at).slice(0, 40) + '"');
+			const it = /** @type {any[]} */ (await pk.listPackItems(pack)).find((i) => i.name === m[2].slice(at + 1));
+			if (!it?.glbUrl) return fail('asset: the pack "' + pack.title + '" has no model "' + m[2].slice(at + 1).slice(0, 40) + '"');
+			src = { kind: 'pack', payload: { url: it.glbUrl, name: it.name, packName: pack.name }, name: String(it.label || it.name) };
+		}
 	} else if (args.path || args.id) {
 		const { folders, items } = visibleRows();
 		const r = resolveRef(args, folders, items);

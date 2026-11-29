@@ -378,7 +378,7 @@ async function searchAssetsTool(args) {
  * An asset id → the Asset Browser's drop payload + its size when known.
  * @param {any} id @returns {Promise<{payload: any, dims: any, name: string} | {error: string}>}
  */
-export async function payloadOf(id) {
+async function payloadOf(id) {
 	const ref = parseAssetId(id);
 	if ('error' in ref) return ref;
 	if (ref.source === 'lib') {
@@ -487,16 +487,26 @@ const prefabRow = (p, links) => ({ id: 'prefab:' + p.id, name: String(p.name), f
 
 /** @param {string} mode @param {any} args */
 async function prefabLibraryTool(mode, args) {
-	const [pf, lib, links, core] = await Promise.all([import('$lib/prefabs'), import('$lib/prefabLibrary'), import('$lib/prefabLinks'), import('$lib/prefabLibraryCore')]);
+	// prefabLibrary / prefabs / prefabLinks only: importing prefabLibraryCore here too would split it into a chunk file of
+	// its own (the export's file ceiling); the two readings the answers need are written out below
+	const [pf, lib, links] = await Promise.all([import('$lib/prefabs'), import('$lib/prefabLibrary'), import('$lib/prefabLinks')]);
+	const normTag = (/** @type {any} */ t) => String(t ?? '').trim().toLowerCase();
 	await pf.loadPrefabs();
 	await lib.loadPrefabFolders();
 	const all = /** @type {any[]} */ (get(pf.prefabs));
 	if (mode === 'list') {
-		const folders = [...core.folderPaths(all, get(lib.prefabFolderList))].sort();
-		return { prefabs: all.slice(0, 200).map((p) => prefabRow(p, links)), total: all.length, folders, tags: core.allTags(all), note: 'The person\'s own prefab library (this device). Place with mode "place".' };
+		/** @type {Set<string>} */
+		const folders = new Set();
+		for (const f of [...all.map((p) => String(p.folder ?? '')), .../** @type {string[]} */ (get(lib.prefabFolderList))]) {
+			const parts = f.split('/').filter(Boolean);
+			for (let i = 1; i <= parts.length; i++) folders.add(parts.slice(0, i).join('/'));
+		}
+		const tags = [...new Set(all.flatMap((p) => (Array.isArray(p.tags) ? p.tags : [])))].sort();
+		return { prefabs: all.slice(0, 200).map((p) => prefabRow(p, links)), total: all.length, folders: [...folders].sort(), tags, note: 'The person\'s own prefab library (this device). Place with mode "place".' };
 	}
 	const many = mode === 'move' && Array.isArray(args.prefabs) ? args.prefabs : [args.prefab];
-	const targets = many.map((r) => prefabOf(pf, r));
+	/** @type {any[]} */
+	const targets = many.map((/** @type {any} */ r) => prefabOf(pf, r));
 	if (!targets.length || targets.some((t) => !t)) return { error: 'prefab: the id (prefab:…) or name of a saved prefab (mode "list" shows them)' + (mode === 'move' ? '; prefabs: several' : '') };
 	const p = targets[0];
 	if (mode === 'rename') {
@@ -512,14 +522,14 @@ async function prefabLibraryTool(mode, args) {
 		if (args.tags === undefined && args.addTags === undefined && args.removeTags === undefined) return { error: 'tags: the whole list, or addTags / removeTags' };
 		let next = args.tags !== undefined ? list(args.tags) : was;
 		next = [...next, ...list(args.addTags)];
-		const drop = new Set(list(args.removeTags).map((t) => core.normTag(t)));
-		await lib.setPrefabTags(p.id, next.filter((t) => !drop.has(core.normTag(t))));
+		const drop = new Set(list(args.removeTags).map(normTag));
+		await lib.setPrefabTags(p.id, next.filter((t) => !drop.has(normTag(t))));
 		const now = pf.prefabById(p.id);
 		return { prefab: 'prefab:' + p.id, name: String(p.name), tags: now?.tags ?? [], was, undo: { mode: 'tags', prefab: 'prefab:' + p.id, tags: was } };
 	}
 	if (mode === 'move') {
 		if (typeof args.folder !== 'string') return { error: 'folder: the prefab folder, "Kitchen/Chairs" ("" = the top level)' };
-		const to = core.normFolder(args.folder);
+		const to = String(args.folder).split('/').map((x) => x.trim()).filter(Boolean).join('/');
 		const from = targets.map((t) => ({ prefab: 'prefab:' + t.id, folder: t.folder ? String(t.folder) : '' }));
 		await lib.movePrefabsTo(targets.map((t) => t.id), to);
 		return { moved: targets.map((t) => String(t.name)), folder: to, from, note: 'A prefab folder is made by putting a prefab in it.' };

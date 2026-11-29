@@ -91,7 +91,9 @@ h.run(async () => {
 	h.check(argsTry?.result?.needsConfirm === true || !!argsTry?.error, '2. the app\'s own "answer" args do not press it: ' + short(argsTry));
 	const other = await call('set_sky', { confirmId: id1, wait: 1 }, 'edit', 60000, 'g_2');
 	h.check(other?.result?.needsConfirm === true || !!other?.error, '2. another app with the real id gets no answer either: ' + short(other));
-	h.check((await exposure()) === exp0 && (await skyCards()).length === 1, '2. nothing changed and the card is still up');
+	// the card itself may have left the screen by now (15 s; the bell keeps it): the question is what must still be open
+	const still = ((await call('status', {}, 'read'))?.result?.openQuestions ?? []).some((q) => q.confirmId === id1);
+	h.check((await exposure()) === exp0 && still, '2. nothing changed and the question is still open');
 	const perms0 = ((await call('ui_state', {}, 'read'))?.result?.permissions ?? []).filter((g) => g.kind === 'sky');
 	h.check(perms0.length === 0, '2. nothing was granted: ' + short(perms0));
 
@@ -150,7 +152,7 @@ h.run(async () => {
 		s.settingsSection.set('privacy');
 		s.settingsOpen.set(true);
 	});
-	await h.eventually(() => page.locator('#look-allow-post').isChecked().catch(() => null), (v) => v === true, '4. the post switch is on', 15000);
+	await h.eventually(() => page.locator('#look-allow-post').getAttribute('aria-pressed').catch(() => null), (v) => v === 'true', '4. the post switch is on', 15000);
 	await page.locator('#look-allow-post').click();
 	await h.eventually(() => page.evaluate(() => window.__tp.test.v1.showGrants.alwaysAllowed('post', 'Claude')), (v) => v === false, '4. switching it off takes it back', 5000);
 	await page.evaluate(() => window.__tp.test.v1.settingsOpen.set(false));
@@ -173,6 +175,13 @@ h.run(async () => {
 	h.check(g1done?.status === 'allowed' && g1done.allowedFor === 'this session', '5. B applies it: ' + short(g1done));
 	const aCards = (await cards()).length;
 	const g2 = await bTool('set_sky', { exposure: 0.8 });
+	if (g2?.needsConfirm) {
+		// diagnostics: what each side holds when the one-call answer did not come
+		const bAsks = await B.page.evaluate(() => window.__tp.test.v1.confirmGate?.asks?.());
+		const aGrants = await page.evaluate(() => window.__tp.test.v1.showGrants.showGrants());
+		const bId = await B.page.evaluate(() => { let p; window.__tp.test.v1.peers.subscribe((x) => (p = x))(); return p?.peer?.id; });
+		console.log('   (B asks ' + short(bAsks) + ' | A grants ' + short(aGrants) + ' | B id ' + bId + ')');
+	}
 	h.check(g2?.needsConfirm !== true && g2?.allowedFor === 'this session', '5. the next sky change from B applies in ONE call: ' + short(g2));
 	await page.waitForTimeout(800);
 	h.check((await cards()).length <= aCards && (await skyCards()).length === 0, '5. no card on A for it');

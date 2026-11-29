@@ -24,8 +24,10 @@ const connectorWho = () => get(connectorState).who || 'Claude';
 import { confirmRoute, confirmTargets, askRefusal, cleanSummary, CONFIRM_TTL_MS, CONFIRM_MAX_WAIT_S, lookKindOf, askKey, cleanWho, LOOK_KIND_WORDS } from './confirmCore.js';
 import * as grants from '$lib/ai/showGrants.js';
 
-/** 107b G1: how long a guest's first call waits for the host's tab to answer by itself (a host-side "This session") */
-const QUICK_ANSWER_MS = 1000;
+/** 107b G1: how long a guest's first call waits for the host's tab to answer by itself (a host-side "This session").
+ * The wait ends the moment the answer lands, so only a host with no grant (a person must answer) costs the whole of it;
+ * 1 s measured too short between two throttled tabs (e2e: the host answered with no card, the reply came later). */
+const QUICK_ANSWER_MS = 3000;
 /** an app with a name we can store an Always for (not "An AI app", which the Worker could not name) @param {string} who */
 const namedApp = (who) => !/^(an )?ai app$/i.test(String(who).trim());
 
@@ -279,12 +281,12 @@ export async function gateScenewide(tool, args, change) {
 	ask.targets = new Set(reached);
 	ask.remote = true;
 	asks.set(ask.id, ask);
-	// a host that allowed this kind for the session answers at once: apply in this same call
+	// a host that allowed this kind for the session answers at once: the answer is read in this same call, exactly as
+	// a confirmId call reads it (allowed = applied here, a refusal says so)
 	if (kind) await waitFor(ask, QUICK_ANSWER_MS / 1000);
-	if (statusOf(ask) === 'allowed' && ask.grant === 'host-session') {
-		ask.status = 'applied';
-		ask.result = await ask.apply();
-		return withStatus(ask.result, grantNote(ask.grant));
+	if (statusOf(ask) !== 'pending') {
+		const r = await gateScenewide(tool, { confirmId: ask.id }, change);
+		return ask.grant && r && typeof r === 'object' && !Array.isArray(r) && !r.error ? { ...r, ...grantNote(ask.grant) } : r;
 	}
 	return pendingResult(ask);
 }

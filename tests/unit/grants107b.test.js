@@ -230,4 +230,20 @@ describe('a guest asks the host', () => {
 		expect(applied).toBe(1);
 		hostStore.set(null);
 	});
+	it('asker side: a host that refuses at once is said in the same call, never as pending', async () => {
+		/** @type {any} */
+		const h = link();
+		h.conn.send = (/** @type {any} */ m) => {
+			h.sent.push(m);
+			if (m.type === 'agentconfirmreq') queueMicrotask(() => handleConfirmRelay('HOST', { type: 'agentconfirmans', id: m.id, allow: false, error: 'view-only peers cannot change the look of this scene' }));
+		};
+		peersStore.set({ peer: { id: 'GUEST' }, connections: { HOST: h.conn } });
+		hostStore.set('HOST');
+		let applied = 0;
+		const r = await gateScenewide('set_sky', { preset: 'dusk' }, { summary: 'the sky to dusk', apply: () => ({ ok: true, n: ++applied }) });
+		expect(r.denied).toBe(true);
+		expect(r.error).toMatch(/view-only/);
+		expect(applied).toBe(0);
+		hostStore.set(null);
+	});
 });

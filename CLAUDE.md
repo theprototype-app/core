@@ -2807,7 +2807,7 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   only, `show:grants`) / Deny — only those DOM buttons write a grant. Guest route: the request carries additive `kind` +
   `who`; a newer HOST's card adds This session, kept in showGrants' `guestGrants` keyed (kind, guest peer id), never
   Always, dropped in `handleDisconnected`; later questions of that kind from that guest are answered `allow + grant:
-  'session'` by the host's tab with NO card, and the asker waits `QUICK_ANSWER_MS` (1 s) on its first call so that applies
+  'session'` by the host's tab with NO card, and the asker waits `QUICK_ANSWER_MS` (3 s, ends on the answer) on its first call so that applies
   in ONE call; a 1.84 host answers each card singly. ONE CARD PER OPEN CALL: a fresh call with the same tool + args (the
   `askKey`, confirmId/wait excluded, plus route/app/prompt) while its question is open returns it (`reused: true`) in both
   gates; other args are a new question (an old closure must never apply new args). status gains `access` (look-only |

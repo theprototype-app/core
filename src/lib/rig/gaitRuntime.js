@@ -77,7 +77,7 @@ function named(object, name) {
 /** the IK entry whose `bone` is `foot`, on the hull or anywhere inside the body @param {THREE.Object3D} root @param {string} foot */
 function ikEntryFor(root, foot) {
 	/** @type {{ownerUuid: string, cid: string} | null} */
-	let hit = null;
+	let hit = /** @type {any} */ (null);
 	root.traverse((n) => {
 		if (hit) return;
 		const list = n.userData?.constraints;
@@ -85,10 +85,10 @@ function ikEntryFor(root, foot) {
 		const c = list.find((c) => c && (c.kind === 'ikchain' || c.kind === 'ik2') && c.bone === foot);
 		if (c) hit = { ownerUuid: n.uuid, cid: c.id };
 	});
-	return hit;
+	return /** @type {{ownerUuid: string, cid: string} | null} */ (hit);
 }
 
-/** @param {any} group */
+/** @param {any} group @param {number} now */
 function rescan(group, now) {
 	/** @type {Map<string, Body>} */
 	const next = new Map();

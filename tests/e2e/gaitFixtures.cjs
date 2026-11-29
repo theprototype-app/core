@@ -28,7 +28,7 @@ function buildBug(THREE, opts = {}) {
 	head.name = name + ' Head';
 	head.position.set(0, 0.21 * s, bodyLen / 2 + 0.1 * s);
 	hull.add(head);
-	/** a box from a to b (local to `parent`) */
+	/** a box from a to b (local to `parent`) @param {any} parent @param {number[]} a @param {number[]} b @param {number} w */
 	const segment = (parent, a, b, w) => {
 		const d = new THREE.Vector3(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
 		const m = new THREE.Mesh(new THREE.BoxGeometry(w, w, d.length()), legMat);

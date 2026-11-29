@@ -98,13 +98,13 @@ async function films(browser) {
 	const want = (process.env.GAIT_CASES || Object.keys(CASES).join(',')).split(',');
 	out.films = {};
 	for (const name of want) {
+		const t0 = Date.now(); // the video starts with the page, before its boot: cut from here
 		const V = await h.setupPage(browser, 'V', { context: { viewport: { width: 960, height: 600 }, recordVideo: { dir: tmp, size: { width: 960, height: 600 } } } });
-		const t0 = Date.now();
 		await install(V.page);
 		await V.page.evaluate(() => (window.__gaitLab.relative = true));
 		await V.page.evaluate(CASES[name]);
 		await V.page.evaluate(() => window.__gaitLab.start());
-		await V.page.waitForTimeout(1500);
+		await V.page.waitForTimeout(2000); // pre-roll: the follow camera settles (cut from the film)
 		const start = (Date.now() - t0) / 1000;
 		const perf = await V.page.evaluate(() => window.__gaitLab.perf(20000));
 		const d = await debugOf(V.page);

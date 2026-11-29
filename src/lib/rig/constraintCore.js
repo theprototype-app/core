@@ -391,7 +391,7 @@ export function applyConstraint(owner, c, resolve, opts = {}) {
 		return { ok: true };
 	}
 	if (c.kind === 'copy') {
-		const want = copyWorld(targetNode, c);
+		const want = copyWorld(/** @type {THREE.Object3D} */ (targetNode), c);
 		const local = owner.parent ? owner.parent.matrixWorld.clone().invert().multiply(want) : want;
 		const p = new THREE.Vector3(), q = new THREE.Quaternion(), s = new THREE.Vector3();
 		local.decompose(p, q, s);

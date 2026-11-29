@@ -119,7 +119,7 @@ describe('gait runtime on the constraint runtime', () => {
 			for (const [i, f] of settled.feet.entries()) {
 				expect(f.swinging).toBe(false);
 				expect(Math.abs(f.planted[1])).toBeLessThan(1e-6);
-				const tag = f.foot.split(' ').pop();
+				const tag = /** @type {string} */ (f.foot.split(' ').pop());
 				expect(footWorld(bug, tag).distanceTo(new THREE.Vector3(...f.planted))).toBeLessThan(0.01);
 				expect(lastResults.get(bug.getObjectByName('Bug Hull')?.uuid + '|g' + (i < 3 ? 0 : 1) + (i % 3))?.ok).toBe(true);
 			}

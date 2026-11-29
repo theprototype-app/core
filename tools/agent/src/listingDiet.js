@@ -19,8 +19,10 @@ export const DIET = Object.freeze({
 	tool: 500
 });
 
-/** the whole connector listing (the tools as tools/list sends them), in bytes: the lane's gate is 110 KB */
-export const LISTING_BUDGET = 110_000;
+/** the whole connector listing (the tools as tools/list sends them), in bytes: 107 T0 set 110 KB; 107b-int-1 raised it ONCE to
+ * 125 KB for part 2 (claude:9, 29 Nov). The ceiling for all of part 2 is 135 KB / 55k measured tokens: past it, a third
+ * tier as its own lane, never another raise. */
+export const LISTING_BUDGET = 125_000;
 
 /** @type {Set<string>} */
 const NONE = new Set();

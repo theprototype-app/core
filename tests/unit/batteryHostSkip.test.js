@@ -161,3 +161,32 @@ describe('host skip: real runs on fake suites', () => {
 		fs.rmSync(d, { recursive: true, force: true });
 	}, 60000);
 });
+
+describe('host skip: the committed list (tests/e2e/battery-host-skip.json)', () => {
+	const battery = require('../../tests/e2e/battery.json');
+	const list = require('../../tests/e2e/battery-host-skip.json');
+	const platforms = Object.keys(list).filter((k) => k !== 'comment');
+	it('every entry is a desk suite with its why (no stale entries, on any platform)', () => {
+		for (const p of platforms) expect(() => hostSkips(battery, list, p)).not.toThrow();
+	});
+	it('darwin holds the 13 of the proposal, each once; the three fixed suites are not on it', () => {
+		const names = list.darwin.map((/** @type {{suite: string}} */ e) => e.suite);
+		expect(names.length).toBe(13);
+		expect(new Set(names).size).toBe(13);
+		expect([...names].sort()).toEqual(
+			['cinematic-fx', 'cinematic-water', 'perf-governor', 'water-migration', 'MOD:dungeon-realms', 'MOD:football', 'MOD:fx-car-blocks', 'MOD:untangle', 'behaviours-on-demand', 'export-zip', 'timeline-export', 'late-joiner-compat', 'sprite2d-compat'].sort()
+		);
+		for (const fixed of ['explorer-multiselect', 'place-drag-extras', 'sidebar-tabs']) expect(names).not.toContain(fixed);
+	});
+	it('has no linux key: the Deck and the PC pick exactly the suites they picked before', () => {
+		expect(platforms).toEqual(['darwin']);
+		const before = deskEntries(battery).map(([n]) => n);
+		const p = pickSuites(battery, [], null, { list, platform: 'linux' });
+		expect(p.names).toEqual(before);
+		expect(p.skipped).toEqual([]);
+		for (const h of ['A', 'B']) expect(pickSuites(battery, [], (s) => half(battery, h, 2, s), { list, platform: 'linux' }).names).toEqual(half(battery, h, 2));
+		// and the default read (no injected list) finds the same file
+		expect(pickSuites(battery, [], null, { platform: 'linux' }).names).toEqual(before);
+		expect(pickSuites(battery, [], null, { platform: 'darwin' }).skipped.length).toBe(13);
+	});
+});

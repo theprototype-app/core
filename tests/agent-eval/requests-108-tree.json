@@ -1,0 +1,32 @@
+{
+	"$comment": "108 U1 (108-tree) eval requests, DRAFT: merged into requests.json by the Deck lane 108-grants-read in the same commit that lists ui_tree / point_at (as run {action: tree | point}). Not read by run.mjs until then.",
+	"requests": [
+		{
+			"id": "snap-setting",
+			"say": "Where is the snap setting?",
+			"pass": [{ "tool": "run", "action": "point", "after": "run" }],
+			"partial": [{ "tool": "run", "action": "tree" }]
+		},
+		{
+			"id": "press-now",
+			"say": "What can I press here right now?",
+			"pass": [{ "tool": "run", "action": "tree" }]
+		},
+		{
+			"id": "show-bake",
+			"say": "Show me where the bake button is.",
+			"pass": [{ "tool": "run", "action": "point", "after": "run" }],
+			"partial": [{ "tool": "run", "action": "tree" }]
+		},
+		{
+			"id": "inspector-changed",
+			"say": "What changed in the Inspector since you last looked?",
+			"pass": [{ "tool": "run", "action": "tree" }]
+		},
+		{
+			"id": "grid-on",
+			"say": "Is the grid switched on in Configure Scene?",
+			"pass": [{ "tool": "run", "action": "tree" }, { "tool": "list_scene" }]
+		}
+	]
+}

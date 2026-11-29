@@ -2956,6 +2956,26 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   Worker's read scope is per TOOL, so a look-only connection cannot list constraints, like `files` / `scene`).
   `agentLogCore` line 'rigged X, Y +1 (look at, limit)'. Connector: standalone (`CONNECTOR_STANDALONE`,
   `TOOL_ANNOTATIONS`). Suites: vitest `rigTools`, e2e `agent-rig`.
+- **108 U1 (108-tree) — THE INTERFACE AS A READ-ONLY TREE; point_at.** `ai/uiTreeCore.js` (PURE leaf over panelsCore:
+  roles, names, state words, `isSecret` -> value "(hidden)", `refusedText` / `refusedEl` = show's exact names PLUS the
+  ways to a refused surface ("Sign in to connect", "Settings ▸ AI", app ids like `connect-claude-*` / `settings-*`;
+  `profiler-settings` stays), `data: true` on rows / list lines / model rows / typed values, `stableId` (an app id kept as
+  `<panel>#<id>`, else `<panel>.<hash of role, name, nth>`), `capNodes` (200, then `more: n`), `outlineOf` (12 per panel),
+  `diffNodes` + `TreeTokens` for `since`, `ringRect` / `shownIn`) + `ai/uiTree.js` (the DOM half; it rides the uiStateTool
+  chunk through a re-export, NO lazy file of its own). WHERE IT READS: only `ROOTS` (one selector list per registry panel);
+  toasts (every consent card), modals and the top bar are never under a root, and inside one a dialog, toast, hidden or
+  refused subtree is skipped WHOLE (a refused container's id takes its children). Flow / Shader editors answer graph nodes
+  and the Timeline tracks as model rows (`<panel>@<model id>`); any other canvas is "drawn, not readable"; a code editor's
+  text is never read (files {read}). point_at: only ids a read on THIS page issued (a made-up id is refused), re-checked
+  at point time; no press, focus or scroll (a scrolled-out control answers `scrolledOut`); an open panel not in front is
+  brought forward (focus restored); refused under a modal (`aria-modal`; the render-paused overlay excepted); the ring is a
+  `pointer-events: none` DOM overlay at `--z-chrome-top` (under popovers, modals and toasts), outside the 3D canvas, so no
+  recording or export holds it. GRANTS (claude:9 ruling 29 Nov): reads go under `READ_KIND = 'read'` through
+  `setReadGate`; point_at asks nothing and refuses through `setPointGate` when the app's Guide marks switch is off. TEST-ONLY
+  WIRING: the Deck lane 108-grants-read adds the kind and lists `ui_tree` / `point_at` (`ai/uiTreeTools.js` holds the
+  schemas + what_can_you_do text, imported by nothing until then; `tests/agent-eval/requests-108-tree.json` = 5 eval rows to
+  merge). Trap: a free-space rule hides a sidebar column while the dock is open, so a sidebar panel reads empty (nothing
+  drawn) — honest, but a suite must close the dock first. Suites: unit `uiTree108`, e2e `connector-ui-tree-108`.
 - **107b-int-1 (1.87.0) — THE WAVE'S UNION RULES.** (1) `tests/e2e/helpers.cjs` `launch()` appends
   `E2E_CHROMIUM_EXTRA_ARGS` (space-separated): a HOST's own Chromium switches, set in that machine's lane env (the Mac's
   `--disable-features=WebRtcHideLocalIpsWithMdns`: two headless pages there meet only over host candidates); never in app

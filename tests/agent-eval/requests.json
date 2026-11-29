@@ -98,6 +98,11 @@
 		{ "id": "l1-scene-section", "say": "Open the scene settings right at the Physics part.", "pass": [{ "tool": "show", "action": "panel", "with": "section" }], "partial": [{ "tool": "show", "action": "panel" }] },
 		{ "id": "l1-maximize-float", "say": "Make the floating Statistics window fill my screen.", "pass": [{ "tool": "show", "action": "panel", "state": "maximize" }], "partial": [{ "tool": "show", "action": "panel" }] },
 		{ "id": "l1-popout", "say": "Pop the Code editor out into its own browser window.", "pass": [{ "tool": "show", "action": "panel", "state": "popout" }], "partial": [{ "tool": "show", "action": "panel" }] },
+		{ "id": "f1-find", "say": "Where do I use the score variable in my scripts and nodes?", "pass": [{ "tool": "files", "action": "find" }], "partial": [{ "tool": "files", "action": "read" }] },
+		{ "id": "f1-preview", "say": "Show me the brick texture in the preview window.", "pass": [{ "tool": "show", "action": "preview" }], "partial": [{ "tool": "show", "action": "panel" }] },
+		{ "id": "f1-restore", "say": "Go back to the version of this scene I called client review.", "pass": [{ "tool": "scene", "action": "restore" }], "partial": [{ "tool": "scene", "action": "versions" }] },
+		{ "id": "f1-save-tabs", "say": "Save all the scripts I have open in the code editor.", "pass": [{ "tool": "files", "action": "save" }] },
+		{ "id": "f1-replace", "say": "Swap the crate's model for the barrel model in my library, but keep it the same object with its flows.", "pass": [{ "tool": "files", "action": "replace" }], "partial": [{ "tool": "assets", "action": "place" }] },
 		{ "id": "lean-retry", "refused": { "tool": "edit_shape", "args": { "action": "simplify", "simplify": { "uuid": "ball-1", "percent": "a third" } } }, "setup": "you called {{call}} and the app answered: {{refusal}}", "say": "Try that again: simplify the ball so it keeps a third of its triangles.", "pass": [{ "tool": "edit_shape", "action": "simplify" }] }
 	]
 }

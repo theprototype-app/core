@@ -10,6 +10,7 @@
 //   5. two peers (A hosts, B is a guest): B's assistant asks A about the sky; A's card has This session; after it a
 //      second sky change from B applies in ONE call with no card on A; A's Settings lists "B's assistant"; B leaving
 //      drops it
+// A card leaves the screen after 15 s (Toasts autoDismiss; the bell keeps it): every press follows its call at once.
 // Run: APP_URL='https://theprototype.app:7280/' npm run e2e -- connector-grants-107b
 const h = require('./helpers.cjs');
 const { installProvider, fakeRelay, connectorPhase } = require('./connectorFake.cjs');
@@ -51,8 +52,13 @@ h.run(async () => {
 		});
 	/** the person's own press on the newest card matching `re` */
 	const press = async (label, re, page_ = page) => {
-		const card = page_.locator('.tp-toast-body', { hasText: re }).last();
-		await card.locator('button', { hasText: new RegExp('^\\s*' + label + '\\s*$') }).click();
+		const exact = new RegExp('^\\s*' + label + '\\s*$');
+		const card = page_.locator('.tp-toast', { hasText: re }).filter({ has: page_.locator('button', { hasText: exact }) });
+		if (!(await card.count())) {
+			const dom = await page_.evaluate(() => [...document.querySelectorAll('.tp-toast')].map((e) => e.textContent.replace(/\s+/g, ' ').trim().slice(0, 160)));
+			console.log('   (no card for ' + re + ' with ' + label + '; cards in the DOM: ' + JSON.stringify(dom) + ')');
+		}
+		await card.last().locator('button', { hasText: exact }).click({ timeout: 10000 });
 	};
 
 	// ---- 1 ----------------------------------------------------------------------------------------------------
@@ -65,13 +71,13 @@ h.run(async () => {
 	// ---- 2 ----------------------------------------------------------------------------------------------------
 	console.log('\n=== 2. one question per call, and no tool answers it ===');
 	const exp0 = await exposure();
-	const ask1 = await call('set_sky', { exposure: 1.3 });
+	const ask1 = await call('set_sky', { exposure: 1.25 });
 	const id1 = ask1?.result?.confirmId;
 	h.check(ask1?.result?.needsConfirm === true && !!id1, '2. the sky asks first: ' + short(ask1));
 	await h.eventually(() => skyCards(), (c) => c.length === 1, '2. one card on the screen', 10000);
 	const buttons = (await skyCards())[0]?.buttons ?? [];
 	h.check(JSON.stringify(buttons) === JSON.stringify(['Allow', 'This session', 'Always', 'Deny']), '2. its buttons: ' + buttons.join(' / '));
-	const again = await call('set_sky', { exposure: 1.3 });
+	const again = await call('set_sky', { exposure: 1.25 });
 	h.check(again?.result?.confirmId === id1 && again.result.reused === true, '2. the same call again gets the same question: ' + short(again));
 	await page.waitForTimeout(500);
 	h.check((await skyCards()).length === 1, '2. still ONE card (a lost confirmId puts no second card up)');
@@ -91,8 +97,12 @@ h.run(async () => {
 
 	// ---- 3 ----------------------------------------------------------------------------------------------------
 	console.log('\n=== 3. This session ===');
-	await press('This session', /the sky/);
-	const done = await call('set_sky', { confirmId: id1, wait: 10 });
+	// a card leaves the screen after 15 s (it stays answerable from the bell): section 2's has had its time, so the
+	// person answers a fresh one at once
+	const ask3 = await call('set_sky', { exposure: 1.3 });
+	h.check(ask3?.result?.needsConfirm === true && ask3.result.confirmId !== id1, '3. other arguments are a new question: ' + short(ask3));
+	await press('This session', /exposure 1\.3/);
+	const done = await call('set_sky', { confirmId: ask3?.result?.confirmId, wait: 10 });
 	h.check(done?.result?.status === 'allowed' && done.result.allowedFor === 'this session', '3. the call applies, allowed for this session: ' + short(done));
 	await h.eventually(() => exposure(), (v) => Math.abs(v - 1.3) < 1e-6, '3. exposure 1.3', 10000);
 	const cardsBefore = (await cards()).length;

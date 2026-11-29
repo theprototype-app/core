@@ -337,7 +337,8 @@ export function handleConfirmRelay(from, data) {
 			answered = true;
 			showing.set(from, Math.max(0, (showing.get(from) ?? 1) - 1));
 		}, CONFIRM_TTL_MS);
-		const label = nameOf(from) + '\'s ' + cleanWho(data.who === 'assistant' ? 'assistant' : data.who === 'agent' ? 'agent' : data.who);
+		// "Ana's Claude", "Ana's assistant": the line the host's Settings ▸ Privacy shows for this grant
+		const label = nameOf(from) + '\'s ' + cleanWho(data.who);
 		/** @type {{label: string, action: () => void}[]} */
 		const more = kind
 			? [

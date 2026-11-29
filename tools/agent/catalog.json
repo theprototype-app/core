@@ -10797,6 +10797,36 @@
 						},
 						"pivot": {
 							"type": "object",
+							"properties": {
+								"updates": {
+									"type": "array",
+									"items": {
+										"type": "object",
+										"properties": {
+											"uuid": {},
+											"at": {
+												"type": "array"
+											},
+											"local": {
+												"type": "array"
+											},
+											"preset": {
+												"enum": [
+													"bottom",
+													"center",
+													"median",
+													"world",
+													"children"
+												]
+											},
+											"reset": {}
+										},
+										"required": [
+											"uuid"
+										]
+									}
+								}
+							},
 							"required": [
 								"updates"
 							],

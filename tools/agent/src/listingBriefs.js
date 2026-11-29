@@ -122,4 +122,9 @@ export const WHOLE_FIELDS = Object.freeze(new Set(['create_objects.params']));
  * long rare action lands there by itself. An action named here keeps its field names (tier 2) whatever its size: add one
  * only when the eval shows a first call needs the names.
  */
-export const FIELDS_KEPT = Object.freeze(new Set([]));
+export const FIELDS_KEPT = Object.freeze(
+	new Set([
+		// edit_shape pivot (nod): with no fields listed the agent read the help, then stopped without the edit (fail 2 of 3 runs, pass 3 of 4 before)
+		'set_pivot'
+	])
+);

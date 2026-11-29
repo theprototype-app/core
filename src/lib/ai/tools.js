@@ -1654,7 +1654,7 @@ export const AI_TOOLS = [
 					// 107b-props (I1)
 					describe: { type: 'string', description: 'one object (uuid or exact name), "scene" or "joint:<id>": every Inspector field by path, with value, range and choices; nothing else is listed' },
 					paths: { type: 'array', items: { type: 'string' }, description: 'with describe: only these areas or paths, e.g. ["light", "physics.lock"]' },
-					notes: { type: ['boolean', 'string'], description: 'true = the scene notes; a note id, pin number or title = that one' }
+					notes: { type: ['boolean', 'string'], description: 'true = the scene notes; or one: id, pin number or title' }
 				}
 			}
 		}
@@ -1754,7 +1754,7 @@ export const AI_TOOLS = [
 		function: {
 			name: 'update_objects',
 			description:
-				'Modify existing objects by uuid: move/rotate/scale, recolor, change material, rename, show/hide, shadows (castShadow / receiveShadow), turn to face something (lookAt), or reparent. Batch many in one call. On an object an effect is moving, a transform sets its authored pose (the one list_scene reports) and the effect carries on from there. Any Inspector field by PATH: set {"light.angle": 30, "physics.lock.rx": true, "tags.add": "coin"}; list_scene {describe: uuid} lists the paths. uuid "joint:<id>" sets a joint (joint.*). NOTES: note on an object row leaves a new note pinned on it; uuid "note:<id>" edits a note (note = its text, name = its title) or answers it (reply). LAYERS: uuid "layer:<name>" renames (name), recolours (color) or locks (locked: clicks pass through, for everyone) a layer, and makes it when new. uuid "scene" sets the scene\'s Physics (world.gravity, world.ground.friction / restitution, world.knock …) and Play (play.flying, play.banner.text, play.reach …) for everyone, so it asks first: that row answers needsConfirm with a confirmId; repeat it as {uuid: "scene", confirmId, wait: 30} to apply.',
+				'Modify existing objects by uuid: move/rotate/scale, recolor, change material, rename, show/hide, shadows (castShadow / receiveShadow), turn to face something (lookAt), or reparent. Batch many in one call. On an object an effect is moving, a transform sets its authored pose (the one list_scene reports) and the effect carries on from there. Any Inspector field by PATH: set {"light.angle": 30, "physics.lock.rx": true, "tags.add": "coin"}; list_scene {describe: uuid} lists the paths. uuid "joint:<id>" sets a joint (joint.*). note on an object leaves a scene note there; uuid "note:<id>" takes note (text), name (title), reply. uuid "layer:<name>" takes name, color, locked (made when new). uuid "scene" sets the scene\'s Physics (world.gravity, world.ground.friction / restitution, world.knock …) and Play (play.flying, play.banner.text, play.reach …) for everyone, so it asks first: that row answers needsConfirm with a confirmId; repeat it as {uuid: "scene", confirmId, wait: 30} to apply.',
 			parameters: {
 				type: 'object',
 				properties: {
@@ -1816,9 +1816,9 @@ export const AI_TOOLS = [
 										'fields by PATH, {"light.angle": 30, "object.castShadow": false}, as list_scene {describe: uuid} lists them (area.field; a nested {light: {angle: 30}} is the same). Numbers out of range are refused with the range, never clamped; each wrong path comes back in errors and the rest apply. The answer\'s set says what each path holds now. Areas: object (name, visible, castShadow, receiveShadow, renderOrder, frustumCulled, clickThrough), light (color, groundColor, intensity, distance, decay, angle in degrees, penumbra, width, height, castShadow, shadow.mapSize / bias / softness), physics (mode, mass, restitution, friction, collider, sensor, group, collidesWith, lock.rx|ry|rz|px|py|pz, ccd scene|on|off, gravityScale, linearDamping, angularDamping; null = the scene value), decal (image, width, height, depth, opacity, roughness, angle, tint), tags (the list; tags.add / tags.remove one word), layer (a name, null = none), script (<nodeId>.file: null unbinds a Script node from its Library file), camera on a camera object (kind, fov degrees, orthoSize, near, far, aspect 16:9|4:3|1:1|2.39:1|free, guide, pip, fromView: true = move it to the person\'s view). On uuid "scene": world (gravity, timeScale, fluidBudget, ground.enabled|height|friction|restitution, bounds.limit|action, material.preset|friction|restitution, damping.linear|angular, ccd, knock.enabled|gain|maxSpeed|radius|spin), play (interaction, reach, flying, simOnPlay, banner.mode|text). On uuid "joint:<id>": joint (axis, limits.on|min|max, motor.on|vel|maxForce|pos, rest, stiffness, damping, length, contacts; radians for a hinge, metres for a slider)'
 								},
 								// 107b-small (S1): notes and layers (notesLayers.js)
-								note: { description: 'leave a new note on this object: its text, or {text, title, label}; on a "note:<id>" row its new text', anyOf: [{ type: 'string' }, { type: 'object', properties: { text: { type: 'string' }, title: { type: 'string' }, label: { type: 'string' } } }] },
-								reply: { type: 'string', description: '"note:<id>" rows: answer the note' },
-								locked: { type: 'boolean', description: '"layer:<name>" rows: lock the layer' },
+								note: { description: 'a new note here: text or {text, title, label}' },
+								reply: { type: 'string' },
+								locked: { type: 'boolean' },
 								// 107b-scene (I1): the question a "scene" update asks first (sceneGate.js)
 								confirmId: { type: 'string', description: 'uuid "scene" only: the confirmId its needsConfirm answer gave; repeat the update with it to get the answer and apply' },
 								wait: { type: 'number', description: 'with confirmId: seconds to wait for the answer (up to 60)' },
@@ -1839,7 +1839,7 @@ export const AI_TOOLS = [
 		type: 'function',
 		function: {
 			name: 'delete_objects',
-			description: 'Delete objects by uuid. A joint goes the same way: "joint:<id>" (the ids list_scene lists under joints) removes only that joint; "note:<id>" deletes a scene note, "layer:<name>" removes a layer (its objects stay, on no layer).',
+			description: 'Delete objects by uuid. A joint goes the same way: "joint:<id>" (the ids list_scene lists under joints) removes only that joint; "note:<id>" a note, "layer:<name>" a layer.',
 			parameters: {
 				type: 'object',
 				properties: { uuids: { type: 'array', items: { type: 'string' } } },

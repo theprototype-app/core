@@ -76,8 +76,8 @@ describe('107b S1 edit_mesh: loop cut, bridge, solidify', () => {
 	it('loop_cut across = the perpendicular loop; the next op goes on with the new band', async () => {
 		const a = prim(new THREE.BoxGeometry(2, 1, 1));
 		const b = prim(new THREE.BoxGeometry(2, 1, 1));
-		await call('edit_mesh', { object: a.uuid, select: { normal: '+y' }, ops: [{ op: 'loop_cut', position: 0.25 }] });
-		await call('edit_mesh', { object: b.uuid, select: { normal: '+y' }, ops: [{ op: 'loop_cut', position: 0.25, across: true }] });
+		await call('edit_mesh', { object: a.uuid, select: { normal: '+y' }, ops: [{ op: 'loop_cut', amount: 0.25 }] });
+		await call('edit_mesh', { object: b.uuid, select: { normal: '+y' }, ops: [{ op: 'loop_cut', amount: 0.25, across: true }] });
 		const xs = (uuid) => [...new Set(fe.readTriangles(live(uuid).geometry).flat().map((v) => Math.round(v.x * 100) / 100))].sort((p, q) => p - q);
 		const zs = (uuid) => [...new Set(fe.readTriangles(live(uuid).geometry).flat().map((v) => Math.round(v.z * 100) / 100))].sort((p, q) => p - q);
 		// one of the two cut along x (a new x value), the other along z: never the same loop
@@ -109,14 +109,14 @@ describe('107b S1 edit_mesh: loop cut, bridge, solidify', () => {
 
 	it('solidify gives a flat surface a back and a rim', async () => {
 		const plane = prim(new THREE.PlaneGeometry(1, 1), 'Sheet');
-		const r = await call('edit_mesh', { object: plane.uuid, select: { all: true }, ops: [{ op: 'solidify', thickness: 0.1 }] });
+		const r = await call('edit_mesh', { object: plane.uuid, select: { all: true }, ops: [{ op: 'solidify', distance: 0.1 }] });
 		expect(r.updated[0].ok).toBe(true);
 		// 2 front + 2 back + 4 rim quads
 		expect(tris(plane.uuid)).toBe(12);
 		const b = bbox(plane.uuid);
 		expect(b.max.z - b.min.z).toBeCloseTo(0.1, 4);
-		const zero = await call('edit_mesh', { object: plane.uuid, select: { all: true }, ops: [{ op: 'solidify', thickness: 0 }] });
-		expect(zero.error).toMatch(/thickness/);
+		const zero = await call('edit_mesh', { object: plane.uuid, select: { all: true }, ops: [{ op: 'solidify', distance: 0 }] });
+		expect(zero.error).toMatch(/distance from -2 to 2/);
 	});
 });
 

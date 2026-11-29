@@ -8356,7 +8356,7 @@ export function meshOpOnObject(uuid, op, triIndices, options = {}) {
 	}
 	if (op === 'solidify') {
 		const thickness = num(options.thickness, 0.1);
-		if (!thickness || Math.abs(thickness) > 2) return { ok: false, error: 'solidify: thickness from -2 to 2 m, not 0 (+ = into the surface)' };
+		if (!thickness || Math.abs(thickness) > 2) return { ok: false, error: 'solidify: distance from -2 to 2 m, not 0 (+ = into the surface)' };
 		const r = kernel((ops, om) => ops.solidifyRegion(om, picked, { thickness }));
 		if ('error' in r) return r;
 		return { ok: true, triangles: count(), kept: null };

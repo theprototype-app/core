@@ -129,17 +129,14 @@ export const PERSON_AI_TOOLS = [
 					target: { type: 'array', items: { type: 'number' }, minItems: 3, maxItems: 3, description: 'camera: the point it looks at [x, y, z]' },
 					through: { type: 'string', description: 'camera: a scene camera\'s uuid to look through' },
 					// 107b-small (S1): camera note / savedView / move; the view action's fields (showView.js)
-					note: { type: 'string', description: 'camera: a scene note id or pin number to fly to' },
-					savedView: { type: 'string', description: 'camera: a saved view\'s name, or "start"' },
-					move: {
-						type: 'object',
-						description: 'camera: relative to the view now',
-						properties: { closer: { type: 'number' }, turn: { type: 'number' }, tilt: { type: 'number' }, orbit: { type: 'number' }, pan: { type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2 } }
-					},
-					shading: { type: 'string', enum: ['shaded', 'ao', 'wireframe'], description: 'view: how this device draws the scene' },
-					grid: { type: 'object', properties: { show: { type: 'boolean' }, cell: { type: 'number' }, major: { type: 'integer' }, follow: { type: 'string', enum: ['off', 'lookat', 'camera'] }, axes: { type: 'boolean' } } },
-					snap: { type: 'object', properties: { on: { type: 'boolean' }, move: { type: 'number' }, turn: { type: 'number' }, scale: { type: 'number' }, surface: { type: 'boolean' } } },
-					layers: { type: 'object', description: 'view: {"<layer name>": false} hides it here, true shows it' },
+					// the nested keys are checked by showView itself (each refusal names them); the description lists them
+					note: { type: 'string', description: 'camera: a note id or pin number' },
+					savedView: { type: 'string', description: 'camera: a saved view, or "start"' },
+					move: { type: 'object', description: 'camera: {closer, turn, tilt, orbit, pan}' },
+					shading: { enum: ['shaded', 'ao', 'wireframe'] },
+					grid: { type: 'object' },
+					snap: { type: 'object' },
+					layers: { type: 'object' },
 					path: { type: 'string', description: 'code: an Explorer text file, "Scripts/door.js"; reveal: any file, or a folder "Sounds/"' },
 					id: { type: 'string', description: 'code / reveal: an Explorer file or folder id (instead of path)' },
 					node: { type: 'string', description: 'code: a Script or Behaviour node id; flow: any node id' },

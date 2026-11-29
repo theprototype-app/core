@@ -77,15 +77,16 @@ h.run(async () => {
 			return real(input, init);
 		};
 	});
+	const relay = await fakeRelay(page);
+	await installProvider(page);
+	await page.locator('#connect-claude-button').click();
+	await h.eventually(() => connectorPhase(A), (p) => p === 'connected', 'connected', 15000);
+	// the provider AFTER the connect: an enabled provider turns the AI window into the chat, which hides Connect Claude
 	await page.evaluate((base) => {
 		window.__tp.test.v1.aiProviders.addAiProvider({ preset: 'custom', label: 'Mock', baseUrl: base, apiKey: 'test-not-a-key', model: 'mock' });
 		window.__tp.test.v1.aiProviders.setAiEnabled(true);
 	}, BASE);
 	h.check(await page.evaluate(() => window.__tp.test.v1.aiProviders.aiReady()), 'a (stubbed) AI provider is set');
-	const relay = await fakeRelay(page);
-	await installProvider(page);
-	await page.locator('#connect-claude-button').click();
-	await h.eventually(() => connectorPhase(A), (p) => p === 'connected', 'connected', 15000);
 	await page.evaluate(() => window.__tp.test.v1.overloadGuard.pauseRendering('e2e: a data-only suite'));
 	let seq = 0;
 	const send = (tool, args = {}, scope = 'edit') => {

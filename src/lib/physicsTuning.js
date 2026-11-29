@@ -174,6 +174,24 @@ export function jointEditPatch(def, patch) {
 		if (fin(patch.damping)) set('damping', clampTo(patch.damping, JOINT_RANGE.damping));
 	}
 	if (kind === 'rope' && fin(patch.length)) set('length', clampTo(patch.length, JOINT_RANGE.length));
+	// 107b-scene: a hinge's MOTOR after creation (speed / force / target angle, the create_joints words). Merged over
+	// the motor it has; a key set to null goes, `motor: null` removes the motor. Clamped to the ranges a received
+	// def is held to (normalizeJointDef), so a 1.84 peer stores the same def.
+	if (kind === 'revolute' && 'motor' in patch) {
+		if (patch.motor === null) {
+			if (def.motor) set('motor', undefined);
+		} else if (patch.motor && typeof patch.motor === 'object' && !Array.isArray(patch.motor)) {
+			/** @type {Record<string, number>} */
+			const motor = { ...(def.motor ?? {}) };
+			for (const key of Object.keys(MOTOR_RANGE)) {
+				if (!(key in patch.motor)) continue;
+				const v = patch.motor[key];
+				if (v === null) delete motor[key];
+				else if (fin(v)) motor[key] = clampTo(v, /** @type {Record<string, number[]>} */ (MOTOR_RANGE)[key]);
+			}
+			set('motor', motor);
+		}
+	}
 	if (typeof patch.contacts === 'boolean') set('contacts', patch.contacts ? undefined : false);
 	return changed ? next : null;
 }

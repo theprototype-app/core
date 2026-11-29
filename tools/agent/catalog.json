@@ -21,7 +21,7 @@
 		{
 			"name": "list_scene",
 			"title": "Read the scene",
-			"description": "List every object currently in the scene with its uuid, name, type, parent, transform, material, color and (for a primitive) its shape — geometry {type, sizes such as the thickness of a wall}. A body of water has water {preset, shallowColor, deepColor, level (how full 0-1), surface (world height of the still water), waves {height}} in place of color. Every mesh also has mesh {vertexCount, faceCount (triangles), bounds {local, world}} — each box [[minX, minY, minZ], [maxX, maxY, maxZ]], local in the mesh's own space (its vertices), world in the scene. The transform is the AUTHORED pose: an object an effect is moving also has animated: true, and live {position, rotation, scale, visible} when this frame differs; update_objects writes the authored pose, so never copy live back into it. Call this before editing so you use real uuids. On a big scene narrow it: brief (uuids + names only), name (a glob), type, near {position, radius} (near = WHICH OBJECTS are around a spot; the ground height, slope or water under a point is probe). A big flow graph shows its first page and says how to read the rest: pass {flow: \"scene\" | object uuid, page} to read one page of one graph. DESCRIBE one object: {describe: uuid} answers every field of its Inspector sections (object, light, physics, decal, tags, layer, script) by PATH, each with label, type, value, range and choices; paths narrows it ([\"light\", \"physics.lock\"]). Write any of them with update_objects set.\nIf a tool says the tab is closed or not connected, tell the person to open theprototype.app and press Connect Claude, then wait; do not retry in a loop.\nCall list_scene before editing so you use real uuids; batch many objects into one call.",
+			"description": "List every object currently in the scene with its uuid, name, type, parent, transform, material, color and (for a primitive) its shape — geometry {type, sizes such as the thickness of a wall}. A body of water has water {preset, shallowColor, deepColor, level (how full 0-1), surface (world height of the still water), waves {height}} in place of color. Every mesh also has mesh {vertexCount, faceCount (triangles), bounds {local, world}} — each box [[minX, minY, minZ], [maxX, maxY, maxZ]], local in the mesh's own space (its vertices), world in the scene. The transform is the AUTHORED pose: an object an effect is moving also has animated: true, and live {position, rotation, scale, visible} when this frame differs; update_objects writes the authored pose, so never copy live back into it. Call this before editing so you use real uuids. On a big scene narrow it: brief (uuids + names only), name (a glob), type, near {position, radius} (near = WHICH OBJECTS are around a spot; the ground height, slope or water under a point is probe). A big flow graph shows its first page and says how to read the rest: pass {flow: \"scene\" | object uuid, page} to read one page of one graph. DESCRIBE one object: {describe: uuid} answers every field of its Inspector sections (object, camera, light, physics, joints, decal, tags, layer, script) by PATH, each with label, type, value, range and choices; paths narrows it ([\"light\", \"physics.lock\"]). {describe: \"scene\"} = Configure Scene's Physics (world: gravity, ground, bounds, drag, knock) and Play (play: pointer, reach, flying, banner); {describe: \"joint:<id>\"} = one joint after creation (axis, limits, motor, spring, rope; ids under joints). Write any of them with update_objects set.\nIf a tool says the tab is closed or not connected, tell the person to open theprototype.app and press Connect Claude, then wait; do not retry in a loop.\nCall list_scene before editing so you use real uuids; batch many objects into one call.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -115,7 +115,7 @@
 					},
 					"describe": {
 						"type": "string",
-						"description": "one object (uuid or exact name): every Inspector field by path, with value, range and choices; nothing else is listed"
+						"description": "one object (uuid or exact name), \"scene\" or \"joint:<id>\": every Inspector field by path, with value, range and choices; nothing else is listed"
 					},
 					"paths": {
 						"type": "array",
@@ -135,7 +135,7 @@
 		{
 			"name": "create_objects",
 			"title": "Add objects",
-			"description": "Create one or more primitives, lights, empty groups or decals in a single call. A decal (kind decal) is an image projected onto the surface of the object `on`: give point + normal (world) or just normal (aimed at that object's middle from that side; default from above). Ground is the y=0 plane; place objects so they rest ON it (a box of height h sits at y=h/2). Returns the new uuids. To copy an existing object instead (a row of fence posts, a ring of chairs), pass from: its uuid, count, offset [x,y,z] between one copy and the next, and optionally randomRot / randomScale with a seed: deep copies (children, materials, flows), one undo step, uuids in order, in the source's own group. lookAt turns an object so its local +Z axis (its front) faces a point or another object, +Y kept up.\nThis may be a VOICE conversation: answer in one or two short spoken sentences and say what changed in plain words (\"Added three trees by the fire\"). Never read out uuids, lists of numbers or JSON.\nCall list_scene before editing so you use real uuids; batch many objects into one call.\nFor \"in front of me\", call where_are_users and build at the spots it gives, facing the person (face_user: true). For \"here\" or \"this\", build at the person's latest ping: at: {ping: \"latest\"}; ask them to ping (Ctrl+Alt+click, or Ping in the menu) if they have none.\nTake a screenshot after each change to check your work.",
+			"description": "Create one or more primitives, lights, empty groups, decals or cameras in a single call. A camera (kind camera, orthographic: true for a flat one) is a viewpoint object: set its lens with update_objects set camera.*, look through it with screenshot {view: \"camera\"}. A decal (kind decal) is an image projected onto the surface of the object `on`: give point + normal (world) or just normal (aimed at that object's middle from that side; default from above). Ground is the y=0 plane; place objects so they rest ON it (a box of height h sits at y=h/2). Returns the new uuids. To copy an existing object instead (a row of fence posts, a ring of chairs), pass from: its uuid, count, offset [x,y,z] between one copy and the next, and optionally randomRot / randomScale with a seed: deep copies (children, materials, flows), one undo step, uuids in order, in the source's own group. lookAt turns an object so its local +Z axis (its front) faces a point or another object, +Y kept up.\nThis may be a VOICE conversation: answer in one or two short spoken sentences and say what changed in plain words (\"Added three trees by the fire\"). Never read out uuids, lists of numbers or JSON.\nCall list_scene before editing so you use real uuids; batch many objects into one call.\nFor \"in front of me\", call where_are_users and build at the spots it gives, facing the person (face_user: true). For \"here\" or \"this\", build at the person's latest ping: at: {ping: \"latest\"}; ask them to ping (Ctrl+Alt+click, or Ping in the menu) if they have none.\nTake a screenshot after each change to check your work.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -179,8 +179,13 @@
 										"primitive",
 										"light",
 										"group",
-										"decal"
+										"decal",
+										"camera"
 									]
+								},
+								"orthographic": {
+									"type": "boolean",
+									"description": "kind=camera: an orthographic camera (default perspective); lens and framing: update_objects set camera.*"
 								},
 								"on": {
 									"type": "string",
@@ -436,7 +441,7 @@
 		{
 			"name": "update_objects",
 			"title": "Change objects",
-			"description": "Modify existing objects by uuid: move/rotate/scale, recolor, change material, rename, show/hide, shadows (castShadow / receiveShadow), turn to face something (lookAt), or reparent. Batch many in one call. On an object an effect is moving, a transform sets its authored pose (the one list_scene reports) and the effect carries on from there. Any Inspector field by PATH: set {\"light.angle\": 30, \"physics.lock.rx\": true, \"tags.add\": \"coin\"}; list_scene {describe: uuid} lists the paths.\nCall list_scene before editing so you use real uuids; batch many objects into one call.\nTake a screenshot after each change to check your work.",
+			"description": "Modify existing objects by uuid: move/rotate/scale, recolor, change material, rename, show/hide, shadows (castShadow / receiveShadow), turn to face something (lookAt), or reparent. Batch many in one call. On an object an effect is moving, a transform sets its authored pose (the one list_scene reports) and the effect carries on from there. Any Inspector field by PATH: set {\"light.angle\": 30, \"physics.lock.rx\": true, \"tags.add\": \"coin\"}; list_scene {describe: uuid} lists the paths. uuid \"joint:<id>\" sets a joint (joint.*). uuid \"scene\" sets the scene's Physics (world.gravity, world.ground.friction / restitution, world.knock …) and Play (play.flying, play.banner.text, play.reach …) for everyone, so it asks first: that row answers needsConfirm with a confirmId; repeat it as {uuid: \"scene\", confirmId, wait: 30} to apply.\nCall list_scene before editing so you use real uuids; batch many objects into one call.\nTake a screenshot after each change to check your work.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -624,7 +629,15 @@
 								},
 								"set": {
 									"type": "object",
-									"description": "fields by PATH, {\"light.angle\": 30, \"object.castShadow\": false}, as list_scene {describe: uuid} lists them (area.field; a nested {light: {angle: 30}} is the same). Numbers out of range are refused with the range, never clamped; each wrong path comes back in errors and the rest apply. The answer's set says what each path holds now. Areas: object (name, visible, castShadow, receiveShadow, renderOrder, frustumCulled, clickThrough), light (color, groundColor, intensity, distance, decay, angle in degrees, penumbra, width, height, castShadow, shadow.mapSize / bias / softness), physics (mode, mass, restitution, friction, collider, sensor, group, collidesWith, lock.rx|ry|rz|px|py|pz, ccd scene|on|off, gravityScale, linearDamping, angularDamping; null = the scene value), decal (image, width, height, depth, opacity, roughness, angle, tint), tags (the list; tags.add / tags.remove one word), layer (a name, null = none), script (<nodeId>.file: null unbinds a Script node from its Library file)"
+									"description": "fields by PATH, {\"light.angle\": 30, \"object.castShadow\": false}, as list_scene {describe: uuid} lists them (area.field; a nested {light: {angle: 30}} is the same). Numbers out of range are refused with the range, never clamped; each wrong path comes back in errors and the rest apply. The answer's set says what each path holds now. Areas: object (name, visible, castShadow, receiveShadow, renderOrder, frustumCulled, clickThrough), light (color, groundColor, intensity, distance, decay, angle in degrees, penumbra, width, height, castShadow, shadow.mapSize / bias / softness), physics (mode, mass, restitution, friction, collider, sensor, group, collidesWith, lock.rx|ry|rz|px|py|pz, ccd scene|on|off, gravityScale, linearDamping, angularDamping; null = the scene value), decal (image, width, height, depth, opacity, roughness, angle, tint), tags (the list; tags.add / tags.remove one word), layer (a name, null = none), script (<nodeId>.file: null unbinds a Script node from its Library file), camera on a camera object (kind, fov degrees, orthoSize, near, far, aspect 16:9|4:3|1:1|2.39:1|free, guide, pip, fromView: true = move it to the person's view). On uuid \"scene\": world (gravity, timeScale, fluidBudget, ground.enabled|height|friction|restitution, bounds.limit|action, material.preset|friction|restitution, damping.linear|angular, ccd, knock.enabled|gain|maxSpeed|radius|spin), play (interaction, reach, flying, simOnPlay, banner.mode|text). On uuid \"joint:<id>\": joint (axis, limits.on|min|max, motor.on|vel|maxForce|pos, rest, stiffness, damping, length, contacts; radians for a hinge, metres for a slider)"
+								},
+								"confirmId": {
+									"type": "string",
+									"description": "uuid \"scene\" only: the confirmId its needsConfirm answer gave; repeat the update with it to get the answer and apply"
+								},
+								"wait": {
+									"type": "number",
+									"description": "with confirmId: seconds to wait for the answer (up to 60)"
 								},
 								"parentUuid": {
 									"type": "string",
@@ -651,7 +664,7 @@
 		{
 			"name": "delete_objects",
 			"title": "Delete objects",
-			"description": "Delete objects by uuid.\nTake a screenshot after each change to check your work.",
+			"description": "Delete objects by uuid. A joint goes the same way: \"joint:<id>\" (the ids list_scene lists under joints) removes only that joint.\nTake a screenshot after each change to check your work.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -7547,7 +7560,7 @@
 			{
 				"name": "list_scene",
 				"title": "Read the scene",
-				"description": "List the objects in the scene: uuid, name, type, parent, transform, material, colour, shape (geometry) and mesh size (vertices, triangles, bounds). The transform is the AUTHORED pose: an object an effect is moving also has animated: true and live; update_objects writes the authored pose, so never copy live back into it. On a big scene narrow it: brief (uuids + names only), name (a glob), type, near {position, radius}; {flow: \"scene\" | object uuid, page} reads one page of a big flow graph. {describe: uuid} = every Inspector field of that object by path (value, range, choices); paths narrows it; update_objects set writes them. All of it: what_can_you_do {\"tool\": \"list_scene\"}.\nIf a tool says the tab is closed or not connected, tell the person to open theprototype.app and press Connect Claude, then wait; do not retry in a loop.\nCall list_scene before editing so you use real uuids; batch many objects into one call.",
+				"description": "List the objects in the scene: uuid, name, type, parent, transform, material, colour, shape (geometry) and mesh size (vertices, triangles, bounds). The transform is the AUTHORED pose: an object an effect is moving also has animated: true and live; update_objects writes the authored pose, so never copy live back into it. On a big scene narrow it: brief (uuids + names only), name (a glob), type, near {position, radius}; {flow: \"scene\" | object uuid, page} reads one page of a big flow graph. {describe: uuid} = every Inspector field of that object by path (value, range, choices); paths narrows it; update_objects set writes them. {describe: \"scene\"} = the scene's Physics (world) and Play; {describe: \"joint:<id>\"} = one joint. All of it: what_can_you_do {\"tool\": \"list_scene\"}.\nIf a tool says the tab is closed or not connected, tell the person to open theprototype.app and press Connect Claude, then wait; do not retry in a loop.\nCall list_scene before editing so you use real uuids; batch many objects into one call.",
 				"inputSchema": {
 					"type": "object",
 					"properties": {
@@ -7641,7 +7654,7 @@
 						},
 						"describe": {
 							"type": "string",
-							"description": "one object (uuid or exact name): every Inspector field by path, with value, range and choices…"
+							"description": "one object (uuid or exact name), \"scene\" or \"joint:<id>\": every Inspector field by path…"
 						},
 						"paths": {
 							"type": "array",
@@ -7661,7 +7674,7 @@
 			{
 				"name": "create_objects",
 				"title": "Add objects",
-				"description": "Create one or more primitives, lights, empty groups or decals in a single call; returns the new uuids. Ground is the y=0 plane; place objects so they rest ON it (a box of height h sits at y=h/2). To copy an existing object instead (a row of fence posts), pass from: its uuid, count, offset [x,y,z]. lookAt turns an object so its front (local +Z) faces a point or another object. A decal (kind decal) is an image projected onto the object `on`. All of it: what_can_you_do {\"tool\": \"create_objects\"}.\nThis may be a VOICE conversation: answer in one or two short spoken sentences and say what changed in plain words (\"Added three trees by the fire\"). Never read out uuids, lists of numbers or JSON.\nCall list_scene before editing so you use real uuids; batch many objects into one call.\nFor \"in front of me\", call where_are_users and build at the spots it gives, facing the person (face_user: true). For \"here\" or \"this\", build at the person's latest ping: at: {ping: \"latest\"}; ask them to ping (Ctrl+Alt+click, or Ping in the menu) if they have none.\nTake a screenshot after each change to check your work.",
+				"description": "Create one or more primitives, lights, empty groups, decals or cameras (kind camera) in a single call; returns the new uuids. Ground is the y=0 plane; place objects so they rest ON it (a box of height h sits at y=h/2). To copy an existing object instead (a row of fence posts), pass from: its uuid, count, offset [x,y,z]. lookAt turns an object so its front (local +Z) faces a point or another object. A decal (kind decal) is an image projected onto the object `on`. All of it: what_can_you_do {\"tool\": \"create_objects\"}.\nThis may be a VOICE conversation: answer in one or two short spoken sentences and say what changed in plain words (\"Added three trees by the fire\"). Never read out uuids, lists of numbers or JSON.\nCall list_scene before editing so you use real uuids; batch many objects into one call.\nFor \"in front of me\", call where_are_users and build at the spots it gives, facing the person (face_user: true). For \"here\" or \"this\", build at the person's latest ping: at: {ping: \"latest\"}; ask them to ping (Ctrl+Alt+click, or Ping in the menu) if they have none.\nTake a screenshot after each change to check your work.",
 				"inputSchema": {
 					"type": "object",
 					"properties": {
@@ -7705,8 +7718,13 @@
 											"primitive",
 											"light",
 											"group",
-											"decal"
+											"decal",
+											"camera"
 										]
+									},
+									"orthographic": {
+										"type": "boolean",
+										"description": "kind=camera: an orthographic camera (default perspective)…"
 									},
 									"on": {
 										"type": "string",
@@ -7962,7 +7980,7 @@
 			{
 				"name": "update_objects",
 				"title": "Change objects",
-				"description": "Modify existing objects by uuid: move/rotate/scale, recolor, change material, rename, show/hide, shadows (castShadow / receiveShadow), turn to face something (lookAt), or reparent. Batch many in one call. On an object an effect is moving, a transform sets its authored pose (the one list_scene reports) and the effect carries on from there. Any Inspector field by PATH: set {\"light.angle\": 30, \"physics.lock.rx\": true, \"tags.add\": \"coin\"}; list_scene {describe: uuid} lists the paths. All of it: what_can_you_do {\"tool\": \"update_objects\"}.\nCall list_scene before editing so you use real uuids; batch many objects into one call.\nTake a screenshot after each change to check your work.",
+				"description": "Modify existing objects by uuid: move/rotate/scale, recolor, change material, rename, show/hide, shadows (castShadow / receiveShadow), turn to face something (lookAt), or reparent. Batch many in one call. On an object an effect is moving, a transform sets its authored pose (the one list_scene reports) and the effect carries on from there. … Any Inspector field by PATH: set {\"light.angle\": 30, \"physics.lock.rx\": true, \"tags.add\": \"coin\"}; list_scene {describe: uuid} lists the paths. uuid \"joint:<id>\" sets a joint (joint.*). uuid \"scene\" sets the scene's Physics (world.gravity, world.ground.friction / restitution, world.knock …) and Play (play.flying, play.banner.text, play.reach …) for everyone, so it asks first: that row answers needsConfirm with a confirmId; repeat it as {uuid: \"scene\", confirmId, wait: 30} to apply. All of it: what_can_you_do {\"tool\": \"update_objects\"}.\nCall list_scene before editing so you use real uuids; batch many objects into one call.\nTake a screenshot after each change to check your work.",
 				"inputSchema": {
 					"type": "object",
 					"properties": {
@@ -8152,6 +8170,14 @@
 										"type": "object",
 										"description": "fields by PATH, {\"light.angle\": 30, \"object.castShadow\"…"
 									},
+									"confirmId": {
+										"type": "string",
+										"description": "uuid \"scene\" only: the confirmId its needsConfirm answer gave; repeat the update with it to get the answer and apply"
+									},
+									"wait": {
+										"type": "number",
+										"description": "with confirmId: seconds to wait for the answer (up to 60)"
+									},
 									"parentUuid": {
 										"type": "string",
 										"description": "group uuid (or any object, not a light or camera) to nest…"
@@ -8177,7 +8203,7 @@
 			{
 				"name": "delete_objects",
 				"title": "Delete objects",
-				"description": "Delete objects by uuid.\nTake a screenshot after each change to check your work.",
+				"description": "Delete objects by uuid. A joint goes the same way: \"joint:<id>\" (the ids list_scene lists under joints) removes only that joint.\nTake a screenshot after each change to check your work.",
 				"inputSchema": {
 					"type": "object",
 					"properties": {

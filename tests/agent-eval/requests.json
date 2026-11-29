@@ -61,6 +61,11 @@
 		{ "id": "hero-camera", "say": "Put a camera in the corner of the room looking at the table, with a narrow 30 degree field of view and a cinema widescreen frame.", "pass": [{ "tool": "create_objects" }], "partial": [{ "tool": "update_objects" }] },
 		{ "id": "door-swing", "scene": "scene-hinge.json", "say": "The door is already on a hinge. Let it swing open only about 90 degrees, and stop it bumping into its frame.", "pass": [{ "tool": "update_objects" }], "partial": [{ "tool": "create_joints" }] },
 		{ "id": "play-no-fly", "say": "In play mode nobody should be able to fly, and the banner at the top should say \"Find the key\" instead of the usual text.", "pass": [{ "tool": "update_objects" }], "partial": [{ "tool": "game_setup" }] },
+		{ "id": "piston-aim", "scene": "scene-machine.json", "say": "The piston on my digger should always stay pointed at the end of the arm, even while the arm moves.", "pass": [{ "tool": "rig", "action": "set" }], "partial": [{ "tool": "create_flow_nodes" }] },
+		{ "id": "arm-stops", "scene": "scene-machine.json", "say": "The digger's arm should only swing between flat and 60 degrees up, never further.", "pass": [{ "tool": "rig", "action": "set" }], "partial": [{ "tool": "create_joints" }, { "tool": "update_objects" }] },
+		{ "id": "foot-on-ball", "scene": "scene-machine.json", "say": "Make the robot's foot reach for the red ball and stay on it if I move the ball.", "pass": [{ "tool": "rig", "action": "set" }], "partial": [{ "tool": "animate_parts" }, { "tool": "update_objects" }] },
+		{ "id": "lamp-watches-ball", "say": "Make the lamp shade keep looking at the ball wherever it goes.", "pass": [{ "tool": "rig", "action": "set" }], "partial": [{ "tool": "create_flow_nodes" }] },
+		{ "id": "what-tied", "scene": "scene-machine.json", "say": "Which parts of the digger are tied to each other right now?", "pass": [{ "tool": "rig", "action": "list" }], "partial": [{ "tool": "list_scene" }] },
 		{ "id": "lean-retry", "refused": { "tool": "edit_shape", "args": { "action": "simplify", "simplify": { "uuid": "ball-1", "percent": "a third" } } }, "setup": "you called {{call}} and the app answered: {{refusal}}", "say": "Try that again: simplify the ball so it keeps a third of its triangles.", "pass": [{ "tool": "edit_shape", "action": "simplify" }] }
 	]
 }

@@ -123,7 +123,9 @@ export const TOOL_ANNOTATIONS = /** @type {Record<string, {title: string, read?:
 	scene: { title: "Open the person's scenes", destructive: true },
 	// 107-ui-state: what the person sees, and the Statistics / Profiler numbers (connector: run {ui, stats})
 	ui_state: { title: "Read what the person's screen shows", read: true },
-	scene_stats: { title: 'Read the Statistics and Profiler numbers', destructive: false }
+	scene_stats: { title: 'Read the Statistics and Profiler numbers', destructive: false },
+	// 107b K1: constraints (rig {list}) is a read the dispatcher allows under a read scope
+	rig: { title: 'Rig parts: aim, follow, limit and IK', destructive: true }
 });
 
 /** a title from a tool name: `create_objects` → `Create objects` @param {string} name */
@@ -394,6 +396,8 @@ export const CONNECTOR_STANDALONE = Object.freeze([
 	'files',
 	'show',
 	'scene',
+	// 107b K1 (roadmap 107 part 2 row K1, owner 29 Nov: rig motion by tool): constraints on objects, parts and bones
+	'rig',
 	// left out by the Worker's own policy (generate_mesh), kept listed so the Worker's EXCLUDED_TOOLS stays the scope call
 	'generate_mesh'
 ]);

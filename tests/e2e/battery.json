@@ -460,6 +460,7 @@
 		"agent-presence": 48,
 		"agent-probe-float": 150,
 		"agent-proof": 600,
+		"agent-rig": 60,
 		"agent-room": 240,
 		"agent-runtime": 59,
 		"agent-scene": 240,

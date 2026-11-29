@@ -115,6 +115,13 @@ function answer(tool, args) {
 			return { opened: 'door.js', line: Number(args?.line) || 1 };
 		case 'undo_last':
 			return { undone: [{ text: 'changed the floor colour' }] };
+		case 'rig': {
+			// 107b K1: list answers the scene's own stack (scene-machine.json `rig`), set / remove answer as the tab does
+			const a = String(args?.action ?? '');
+			if (a === 'list') return args?.object ? { object: args.object, constraints: (scene.rig?.objects ?? []).filter((o) => o.object === args.object || o.in === args.object).flatMap((o) => o.constraints.map((c) => ({ on: o.object, ...c }))), parts: [] } : (scene.rig ?? { objects: [], note: 'no object has a constraint yet' });
+			if (a === 'remove') return { ok: true, removed: [{ object: String(args?.object ?? ''), id: 'c1a', kind: 'look_at' }], note: 'One undo step puts them back.' };
+			return { ok: true, set: (Array.isArray(args?.constraints) ? args.constraints : []).map((c, i) => ({ object: c?.object, id: 'cn' + i, kind: c?.kind, status: 'on target' })), note: 'Every peer solves these each frame; one undo step takes the whole call back.' };
+		}
 		case 'probe': {
 			// 104 B1: the room's floor is a flat 0 everywhere; a ray meets the floor too
 			const at = Array.isArray(args?.at) ? args.at : [0, 0];

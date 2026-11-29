@@ -1221,19 +1221,14 @@ async function driverErrors(object) {
 // reaches the wire and every peer keeps what it had. An edit that changes only VALUES is the same program
 // and needs no compile. Each driver compile an app causes counts against APP_COMPILES_PER_MINUTE.
 
-/** @type {any} */
-let compilePacer = null;
 /** take one driver compile for the calling app, or the refusal @returns {Promise<any>} */
 async function pacedCompile() {
-	const { makeCompilePacer, APP_COMPILES_PER_MINUTE } = await import('$lib/shaderCode');
-	compilePacer ??= makeCompilePacer();
+	const { APP_COMPILES_PER_MINUTE } = await import('$lib/shaderCode');
+	const { takeAppCompile } = await import('$lib/shaderCodeGuard');
 	const { callerApp } = await import('$lib/agent/confirmGate');
-	const r = compilePacer.take(callerApp(), Date.now());
+	const r = takeAppCompile(callerApp());
 	return r.ok ? null : { error: 'at most ' + APP_COMPILES_PER_MINUTE + ' shader compiles a minute per app: try again in ' + r.retryInS + ' s. Nothing was changed.', retryInS: r.retryInS };
 }
-
-/** test seam: a fresh minute for every app */
-export const shaderPacingForTest = { reset: () => compilePacer?.reset() };
 
 /** free GLSL in a document: its own code, or a GLSL expression node @param {any} doc */
 const holdsFreeGlsl = (doc) => doc?.code?.use === true || (doc?.nodes ?? []).some((/** @type {any} */ n) => n?.type === 'glsl');
@@ -1257,9 +1252,10 @@ async function checkBeforeKeep(candidate, base, current, opts = {}) {
 		if (now && sc.usesShaderCode(now) && sc.shaderCodeHash(now.code) === sc.shaderCodeHash(doc.code)) return {};
 		if (!opts.probed) return { errors: ['own GLSL is written with shader_code, which tests it first'] };
 	} else if (now && !sc.usesShaderCode(now) && doc.backend === now.backend) {
-		const { compileShaderGraphToIR } = await import('$lib/shaderCompile');
-		const a = compileShaderGraphToIR(doc);
-		const b = compileShaderGraphToIR(now);
+		const { compileShaderGraphToIR, compilePostGraphToIR } = await import('$lib/shaderCompile');
+		const compile = doc.domain === 'post' ? compilePostGraphToIR : compileShaderGraphToIR;
+		const a = compile(doc);
+		const b = compile(now);
 		if (a.ok && b.ok && sc.programSignature(a.ir) === sc.programSignature(b.ir)) return {};
 	}
 	// no renderer here (a test, a page with no 3D view): a graph of catalog nodes keeps the IR check it always had;
@@ -1273,14 +1269,17 @@ async function checkBeforeKeep(candidate, base, current, opts = {}) {
 			const pace = await pacedCompile();
 			if (pace) return { refused: pace };
 		}
-		const built = await sg.candidateMaterial(doc, base ?? guard.previewBaseMaterial());
+		// a post graph is checked as the EffectPass it would merge into; a surface graph on the target's own material
+		/** @type {any} */
+		const built = doc.domain === 'post' ? await (await import('$lib/postGraphs')).postCandidateMaterial(doc, new THREE.PerspectiveCamera()) : await sg.candidateMaterial(doc, base ?? guard.previewBaseMaterial());
 		if ('skip' in built) return {};
 		if ('errors' in built) return { errors: built.errors };
 		try {
 			const v = await guard.sandboxCompile(built.material);
 			return v.status === 'ok' ? {} : { errors: v.status === 'error' ? withExpressionHint(doc, v.errors) : v.errors };
 		} finally {
-			built.material.dispose?.();
+			if (built.dispose) built.dispose();
+			else built.material.dispose?.();
 		}
 	})();
 	opts.memo?.set(memoKey, run);
@@ -1491,12 +1490,10 @@ async function editShaderTool(args) {
 	// a scene default or a post graph changes the whole scene's look: the host is asked first, as for create_shader scene,
 	// set_post, bake_light and set_look_preset (the edit is checked now and applied as it was asked)
 	const sceneKey = /** @type {string} */ (key);
-	if (doc.domain !== 'post') {
-		// 108 M2: the scene default is compiled on the sample sphere before the host is asked
-		const check = await checkBeforeKeep({ ...doc, nodes: withParams.nodes, edges: withParams.edges }, null, doc);
-		if (check.refused) return check.refused;
-		if (check.errors?.length) return { error: 'the shader was not changed: the graphics driver refused it', errors: check.errors };
-	}
+	// 108 M2: the scene default (on the sample sphere) or the post graph (as its EffectPass) is compiled before the host is asked
+	const check = await checkBeforeKeep({ ...doc, nodes: withParams.nodes, edges: withParams.edges }, null, doc);
+	if (check.refused) return check.refused;
+	if (check.errors?.length) return { error: 'the shader was not changed: the graphics driver refused it', errors: check.errors };
 	const { gateScenewide } = await import('$lib/agent/confirmGate');
 	return gateScenewide('edit_shader', args, {
 		summary: sceneKey === sg.SCENE_GRAPH_KEY ? 'edit the default shader on every object' : 'edit the post effect "' + String(/** @type {any} */ (doc).name ?? sceneKey).slice(0, 40) + '"',
@@ -2104,6 +2101,11 @@ async function createPostGraphTool(args) {
 		graph = built.graph;
 		const errors = await graphErrors(graph, 'post');
 		if (errors.length) return { error: 'the post graph was not created', errors };
+		// 108 M2: compiled by the graphics driver, as the EffectPass it would merge into, before the host is asked
+		const sg0 = await import('$lib/shaderGraph');
+		const check = await checkBeforeKeep(sg0.normalizeShaderGraph({ ...graph, domain: 'post' }), null, null);
+		if (check.refused) return check.refused;
+		if (check.errors?.length) return { error: 'the post graph was not created: the graphics driver refused it', errors: check.errors };
 	} else if (!presetKey && args?.confirmId === undefined) return { error: 'give a preset, or the graph as text ending at a "postOutput" node' };
 	const { gateScenewide } = await import('$lib/agent/confirmGate');
 	return gateScenewide('create_post_graph', args, {

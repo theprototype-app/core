@@ -12,7 +12,7 @@ import * as THREE from 'three';
 import { writable, get } from 'svelte/store';
 import { safeStorage } from './safeStorage';
 import { contextLost, globalRenderer } from '../stores/sceneStore.js';
-import { scanShaderUniforms, normalizeShaderCode, shaderCodeHash } from './shaderCode.js';
+import { scanShaderUniforms, normalizeShaderCode, shaderCodeHash, makeCompilePacer } from './shaderCode.js';
 
 const BLOCK_KEY = 'shaderCodeBlocked';
 const JOURNAL_KEY = 'shaderCodeJournal';
@@ -376,6 +376,13 @@ let sandboxOverride = null;
 let sandboxStuck = false;
 let sandboxMs = SANDBOX_COMPILE_MS;
 
+/** 108 M2: the driver compiles each app may cause, one sliding minute per app (APP_COMPILES_PER_MINUTE) */
+const appPacer = makeCompilePacer();
+/** take one compile for `app` @param {string} app @returns {{ok: true} | {ok: false, retryInS: number}} */
+export function takeAppCompile(app) {
+	return appPacer.take(app, Date.now());
+}
+
 /** is there a renderer to test on (or a test verdict)? */
 export function sandboxAvailable() {
 	return !!sandboxOverride || typeof (/** @type {any} */ (get(globalRenderer))?.compileAsync) === 'function';
@@ -493,5 +500,7 @@ export const shaderSandboxForTest = {
 	/** @param {boolean} on a compile that never finishes (the box or a context loss decides) */
 	setStuck: (on) => void (sandboxStuck = on),
 	/** @param {number} ms the time box */
-	setTimeoutMs: (ms) => void (sandboxMs = ms > 0 ? ms : SANDBOX_COMPILE_MS)
+	setTimeoutMs: (ms) => void (sandboxMs = ms > 0 ? ms : SANDBOX_COMPILE_MS),
+	/** a fresh minute for every app */
+	resetPacing: () => appPacer.reset()
 };

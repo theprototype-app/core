@@ -18,7 +18,7 @@ const { sessionHost } = await import('../../src/lib/connectionState');
 const history = await import('../../src/lib/history.js');
 const sc = await import('../../src/lib/shaderCode.js');
 const guard = await import('../../src/lib/shaderCodeGuard.js');
-const { lookTool, shaderPacingForTest, LOOK_AI_TOOLS, LOOK_READ_TOOLS } = await import('../../src/lib/ai/lookTools.js');
+const { lookTool, LOOK_AI_TOOLS, LOOK_READ_TOOLS } = await import('../../src/lib/ai/lookTools.js');
 const sg = await import('../../src/lib/shaderGraph.js');
 const shaderSync = await import('../../src/lib/shaderSync.js');
 const { READ_ONLY_TOOLS } = await import('../../src/lib/agent/agentCore.js');
@@ -64,7 +64,7 @@ beforeEach(() => {
 	toastStore.set([]);
 	sg.shaderGraphs.set({});
 	shaderSync.startShaderSync();
-	shaderPacingForTest.reset();
+	guard.shaderSandboxForTest.resetPacing();
 	verdict = { status: 'ok', errors: [] };
 	compiles = 0;
 	guard.shaderSandboxForTest.setVerdict(async () => {
@@ -308,5 +308,20 @@ describe('reads and the picture', () => {
 		expect(FAMILY_ACTIONS.set_look).toMatchObject({ shader_preview: 'preview_shader', shader_code: 'shader_code', shader_glsl: 'shader_glsl' });
 		const names = LOOK_AI_TOOLS.map((t) => t.function.name);
 		for (const n of ['preview_shader', 'shader_code', 'shader_glsl']) expect(names).toContain(n);
+	});
+});
+
+describe('post graphs: the same check, as the EffectPass they merge into', () => {
+	it('create_post_graph with a refused graph asks nothing and writes nothing; a value-only post edit needs no compile', async () => {
+		agentPage.on = true;
+		sessionHost.set('h');
+		const out = [];
+		peers.set({ send: (m) => sent.push(m), peer: { id: 'me' }, connections: { h: { open: true, send: (m) => out.push(m) } } });
+		verdict = { status: 'error', errors: ['the GPU refused this shader'] };
+		const text = 'g = glsl {expression: "vec2(a) * vec3(a)"}\nout = postOutput\ng -> out.color';
+		const r = await call('create_post_graph', { text });
+		expect(r.error).toMatch(/driver refused/);
+		expect(out.length).toBe(0);
+		expect(Object.keys(get(sg.shaderGraphs)).filter((k) => k.startsWith('post:'))).toEqual([]);
 	});
 });

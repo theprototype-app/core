@@ -607,24 +607,30 @@ async function copyMaterialTool(args) {
 		}
 		/** @type {string[]} */
 		const linked = [];
+		const touched = new Set([uuid]);
 		for (const h of fans) {
 			const done = mp.replaceMaterials(h.object.uuid, (before) => {
 				const one = copyMaterialsPayload(before, sourcePayload, { fromSlot: h.from, toSlot: h.index, newId: () => THREE.MathUtils.generateUUID(), vertexCount: 0 });
 				return 'error' in one ? null : one.payload;
 			});
-			if (done) linked.push((h.object.name || h.object.uuid) + ' slot ' + h.index);
+			if (done) (linked.push((h.object.name || h.object.uuid) + ' slot ' + h.index), touched.add(h.object.uuid));
 		}
+		// 107b-int-2 (claude:9 ruling on faces Q1/Q2: the copy fans to every sharer / linked holder): the answer names how many
+		if (share && !share.madeUnique) for (const u of sharing) touched.add(u);
+		const objectsChanged = touched.size;
 		const words = [
 			'It wears ' + (source.name || 'the source') + "'s look" + (fromSlot !== null ? ' (its slot ' + fromSlot + ')' : srcList.length > 1 ? ' (slot by slot)' : '') + (toSlot !== null ? ' on slot ' + toSlot : own.length > 1 && srcList.length === 1 ? ' on every slot' : '') + '.',
 			plan.appended.length ? 'Slot ' + plan.appended.join(', ') + ' came with it and draws no faces yet (faces + slot puts faces there).' : '',
 			plan.kept.length && toSlot === null ? 'Slot ' + plan.kept.join(', ') + ' kept its own look (the source has fewer slots).' : '',
 			linked.length ? 'Linked slots changed too: ' + linked.join(', ') + '.' : '',
 			share?.madeUnique ? 'It shared its material with ' + share.sharedWith.join(', ') + ': it has its own copy now and only it changed.' : share ? 'It shares its material with ' + share.alsoChanged.join(', ') + ', so they changed too.' : '',
-			shaderNote ? 'The source ' + shaderNote + '.' : ''
+			shaderNote ? 'The source ' + shaderNote + '.' : '',
+			objectsChanged > 1 ? objectsChanged + ' objects changed in all.' : ''
 		].filter(Boolean);
 		updated.push({
 			uuid,
 			ok: true,
+			objectsChanged,
 			copied: { from: source.uuid, slots: plan.pairs.map(([t, s]) => ({ slot: t, from: s })) },
 			...(share ?? {}),
 			...(linked.length ? { linked } : {}),

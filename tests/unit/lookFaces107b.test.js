@@ -211,6 +211,21 @@ describe('copy a whole material: the tool', () => {
 		expect('#' + table.material.color.getHexString()).toBe('#808080');
 		expect('#' + chair.material.color.getHexString()).toBe('#884422');
 	});
+	it('107b-int-2 (faces Q1/Q2 ruling): a copy onto a material shared with duplicates names how many objects changed', async () => {
+		const chair = box('Chair', new THREE.MeshStandardMaterial({ color: '#884422' }));
+		const shared = new THREE.MeshStandardMaterial({ color: '#808080' });
+		const table = box('Table', shared);
+		const twin = box('Table twin', shared);
+		(await import('../../src/lib/materialSharing')).linkMaterials(table, twin); // what a duplicate does
+		const r = await call('set_material', { objects: [table.uuid], from: chair.uuid });
+		expect(r.updated[0]).toMatchObject({ ok: true, objectsChanged: 2, alsoChanged: ['Table twin'] });
+		expect(r.updated[0].note).toMatch(/2 objects changed in all/);
+		expect('#' + twin.material.color.getHexString()).toBe('#884422');
+		const lone = box('Lone');
+		const r2 = await call('set_material', { objects: [lone.uuid], from: chair.uuid });
+		expect(r2.updated[0].objectsChanged).toBe(1);
+		expect(r2.updated[0].note).not.toMatch(/objects changed in all/);
+	});
 	it('a slot-list source onto a plain box: two slots, faces still on slot 0, then faces + slot uses the second', async () => {
 		const chair = box('Chair', new THREE.MeshStandardMaterial({ color: '#884422' }));
 		await call('set_material', { objects: [chair.uuid], faces: { normal: 'top' }, color: '#2244aa' });

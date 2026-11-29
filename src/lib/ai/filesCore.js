@@ -302,3 +302,62 @@ export function holdsValue(v, needle, depth = 3) {
 	for (const x of Object.values(v)) if (holdsValue(x, needle, depth - 1)) return true;
 	return false;
 }
+
+// ---------------------------------------------------------------- 107b F1: scene versions (scene tool), PURE
+
+/** the id a saved version goes by in answers: the start of its hash */
+export const VERSION_ID_CHARS = 12;
+/** the prefix of a checkpoint's id in answers (checkpoints are this device's, saved versions the project's) */
+export const CHECKPOINT_PREFIX = 'checkpoint:';
+
+/**
+ * A project scene's saved versions as Version history shows them: newest first, ONE row per hash (a restore
+ * re-appends, so a hash can appear twice in the history), the pointer = current, the one before it = previous.
+ * @param {{history: string[], pinned?: string[], labels?: Record<string, string>} | null} entry
+ * @param {(hash: string) => {createdAt?: number} | null} heldItem the Library record holding a hash's bytes, if any
+ * @returns {{id: string, hash: string, label: string | null, current: boolean, previous: boolean, pinned: boolean, held: boolean, at: string | null}[]}
+ */
+export function sceneVersionRows(entry, heldItem) {
+	const history = Array.isArray(entry?.history) ? entry.history : [];
+	if (!history.length) return [];
+	const pointer = history[history.length - 1];
+	const previous = history.length > 1 ? history[history.length - 2] : null;
+	const pinned = new Set(entry?.pinned ?? []);
+	const seen = new Set();
+	const out = [];
+	for (let i = history.length - 1; i >= 0; i--) {
+		const hash = history[i];
+		if (seen.has(hash)) continue;
+		seen.add(hash);
+		const item = heldItem(hash);
+		const when = Number(item?.createdAt);
+		out.push({
+			id: String(hash).slice(0, VERSION_ID_CHARS),
+			hash,
+			label: entry?.labels?.[hash] ?? null,
+			current: hash === pointer,
+			previous: hash !== pointer && hash === previous,
+			pinned: pinned.has(hash),
+			held: !!item,
+			at: Number.isFinite(when) && when > 0 ? new Date(when).toISOString() : null
+		});
+	}
+	return out;
+}
+
+/**
+ * Which version an id names: a checkpoint ("checkpoint:<id>") or a saved version by its hash or the start of it
+ * (at least 8 characters, and only one may match). PURE.
+ * @param {string} id @param {string[]} hashes the scene's history
+ * @returns {{kind: 'checkpoint', id: string} | {kind: 'saved', hash: string} | {error: string}}
+ */
+export function resolveVersionId(id, hashes) {
+	const v = String(id ?? '').trim();
+	if (!v) return { error: 'version: an id from scene {action: "versions"}' };
+	if (v.startsWith(CHECKPOINT_PREFIX)) return v.length > CHECKPOINT_PREFIX.length ? { kind: 'checkpoint', id: v.slice(CHECKPOINT_PREFIX.length) } : { error: 'version: "checkpoint:<id>" as versions lists it' };
+	if (v.length < 8) return { error: 'version: at least the first 8 characters of a saved version\'s id' };
+	const hits = [...new Set((hashes ?? []).filter((h) => String(h).startsWith(v)))];
+	if (!hits.length) return { error: 'no saved version "' + v + '" of this scene (scene {action: "versions"} lists them)' };
+	if (hits.length > 1) return { error: 'version: "' + v + '" matches ' + hits.length + ' versions, give more of the id' };
+	return { kind: 'saved', hash: hits[0] };
+}

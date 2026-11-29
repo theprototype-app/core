@@ -67,3 +67,35 @@ describe('107b F1 reads, writes and kinds', () => {
 		expect(SHOW_KINDS).toEqual(['panel', 'camera', 'code']);
 	});
 });
+
+import { sceneVersionRows, resolveVersionId, CHECKPOINT_PREFIX } from '../../src/lib/ai/filesCore.js';
+
+describe('107b F1 scene versions: the rows Version history shows', () => {
+	const A = 'a'.repeat(64);
+	const B = 'b'.repeat(64);
+	const C = 'c'.repeat(64);
+	it('newest first, one row per hash (a restore re-appends), current / previous / pinned / labels / held', () => {
+		const entry = { history: [A, B, C, A], pinned: [B], labels: { B: 'x', [B]: 'client review' } };
+		const rows = sceneVersionRows(entry, (h) => (h === C ? null : { createdAt: Date.UTC(2026, 10, 29, 12) }));
+		expect(rows.map((r) => r.hash)).toEqual([A, C, B]);
+		expect(rows[0]).toMatchObject({ id: A.slice(0, 12), current: true, previous: false, held: true, at: '2026-11-29T12:00:00.000Z' });
+		expect(rows[1]).toMatchObject({ previous: true, held: false, at: null, label: null });
+		expect(rows[2]).toMatchObject({ pinned: true, label: 'client review' });
+		expect(sceneVersionRows(null, () => null)).toEqual([]);
+	});
+	it('an id is a checkpoint, or the start of one saved hash (8 characters at least, unique)', () => {
+		const AB = 'ab' + 'x'.repeat(62);
+		expect(resolveVersionId(CHECKPOINT_PREFIX + 'k9', [])).toEqual({ kind: 'checkpoint', id: 'k9' });
+		expect(resolveVersionId(A.slice(0, 12), [A, B])).toEqual({ kind: 'saved', hash: A });
+		expect(resolveVersionId('aaaa', [A])).toMatchObject({ error: expect.stringMatching(/8 characters/) });
+		expect(resolveVersionId('dddddddd', [A])).toMatchObject({ error: expect.stringMatching(/no saved version/) });
+		expect(resolveVersionId('', [A])).toMatchObject({ error: expect.any(String) });
+		expect(resolveVersionId(CHECKPOINT_PREFIX, [A])).toMatchObject({ error: expect.any(String) });
+		expect(resolveVersionId('aaaaaaaa', [A, A])).toEqual({ kind: 'saved', hash: A });
+		expect(resolveVersionId('abxxxxxx', [AB, 'abxxxxxxy' + 'z'.repeat(55)])).toMatchObject({ error: expect.stringMatching(/matches 2/) });
+	});
+	it('versions is a read; label / pin / restore / rename / duplicate are not', () => {
+		expect(personToolReads('scene', { action: 'versions' })).toBe(true);
+		for (const a of ['label', 'pin', 'restore', 'rename', 'duplicate']) expect(personToolReads('scene', { action: a })).toBe(false);
+	});
+});

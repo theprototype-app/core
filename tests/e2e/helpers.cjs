@@ -1181,7 +1181,19 @@ async function finish(browser) {
 	process.exit(failures === 0 ? 0 : 1);
 }
 
-/** Wrap a test body so crashes exit non-zero. */
+// fix-e2e-exit-codes (claude:9 ruling 29 Nov 2026 (d)): ~50 suites ended with a bare browser.close(), so a
+// failed check exited 0 and a runner that trusted the exit code counted the suite green. BACKSTOP: whatever
+// way the process leaves (the event loop draining after the body returns, or a process.exit(0)), a failed
+// check turns exit code 0 into 1. finish() stays THE way to end a suite (it also asserts the pages' render
+// errors); scripts/check-e2e-exit.cjs refuses a suite that skips it.
+process.on('exit', (code) => {
+	if (failures > 0 && code === 0) {
+		console.log(failures + ' FAILURES (the suite left without h.finish: exit code 1)');
+		process.exitCode = 1;
+	}
+});
+
+/** Wrap a test body so crashes exit non-zero (and a failed check, by the exit backstop above). */
 // 17-A: modules that moved OUT of core (dungeon, piano, car, ...) install from
 // the sibling theprototype.app-modules checkout's packed zip. Returns false when
 // that checkout has no zips, so a suite can SKIP instead of failing on a fresh

@@ -12,6 +12,7 @@ import {
 	fireAnimMarker as notifyMarker
 } from './flowRuntime';
 import { recordEntry, registerHistoryKind, registerHistoryMerge, sameJson } from './history';
+import { parseNodeChannel, nodeChannel } from './nodeChannel.js'; // 108 clip-keys: `@<node>/rot.x` drives a named node of the root
 
 // Authored object animation, v2 (17-E). Each object owns a set of named CLIPS;
 // a clip owns TRACKS (one per transform channel) and a track owns KEYS at
@@ -40,7 +41,7 @@ import { recordEntry, registerHistoryKind, registerHistoryMerge, sameJson } from
  * @typedef {{ t: number, v: number, ease?: number[] }} Key a value at a clip time; `ease` shapes the NEXT segment
  * @typedef {{ id: string, channel: string, keys: Key[] }} Track keys sorted by t
  * @typedef {{ t: number, name: string }} Marker a named point in a clip (F5); crossing one pulses an Animation Marker node
- * @typedef {{ name: string, tracks: Track[], duration: number, loop: 'once'|'loop'|'pingpong', fps?: number, step?: number, markers?: Marker[] }} Clip
+ * @typedef {{ name: string, tracks: Track[], duration: number, loop: 'once'|'loop'|'pingpong', fps?: number, step?: number, markers?: Marker[], source?: {hash: string, name: string} }} Clip
  * @typedef {{ clips: Record<string, Clip>, active: string, changedAt: number }} AnimSet
  * @typedef {{ clipId: string, playing: boolean, at: number, pausedAt: number, speed: number, reverse?: boolean, startedFrom?: number, rangeIn?: number, rangeOut?: number, changedAt: number }} Play
  */
@@ -205,6 +206,11 @@ export function normalizeClip(raw) {
 	// crossing test walk them in travel order.
 	const markers = normalizeMarkers(raw.markers);
 	if (markers.length) clip.markers = markers;
+	// 108 clip-keys: the clip FILE these keys were opened from (Edit as keys), so Save as clip file lands
+	// beside it. Absent = none; an older peer drops it and the keys stay exactly the same.
+	const src = raw.source;
+	if (src && typeof src.hash === 'string' && src.hash.length <= 128 && typeof src.name === 'string')
+		clip.source = { hash: src.hash, name: src.name.slice(0, 200) };
 	return clip;
 }
 
@@ -352,6 +358,8 @@ export function clipList(uuid) {
 /** Read the object's current value for a channel (radians for rotation). @param {any} obj @param {string} channel */
 export function channelValue(obj, channel) {
 	if (!obj) return 0;
+	const nc = parseNodeChannel(channel);
+	if (nc) return channelValue(nodeOf(obj, nc.node), nc.channel);
 	const material = materialsOf(obj)[0];
 	switch (channel) {
 		case 'pos.x': return obj.position.x;
@@ -383,6 +391,8 @@ export function channelValue(obj, channel) {
  * @param {string} channel */
 export function channelApplies(obj, channel) {
 	if (!obj) return false;
+	const nc = parseNodeChannel(channel);
+	if (nc) return !!nodeOf(obj, nc.node);
 	if (channel === 'light.intensity') return !!obj.isLight;
 	// 72 LK4: an orthographic camera has a size, not an angle
 	if (channel === 'camera.fov') return !!obj.userData?.camera && obj.userData.camera.kind !== 'orthographic';
@@ -398,6 +408,8 @@ export function channelApplies(obj, channel) {
 
 /** @param {string} channel */
 export function channelLabel(channel) {
+	const nc = parseNodeChannel(channel);
+	if (nc) return nc.node + ' ' + channelLabel(nc.channel);
 	return (
 		{
 			'pos.x': 'Position X', 'pos.y': 'Position Y', 'pos.z': 'Position Z',
@@ -415,7 +427,48 @@ export function channelLabel(channel) {
 
 /** @param {string} channel */
 export function isRotChannel(channel) {
-	return channel.startsWith('rot');
+	return channel.startsWith('rot') || (parseNodeChannel(channel)?.channel.startsWith('rot') ?? false);
+}
+
+// --- 108 clip-keys: NODE CHANNELS ------------------------------------------------
+// A track `@<node>/<channel>` on a model's ROOT poses the node of that name inside it (a bone, a
+// part): the keys live on the root because a rig's inner uuids are this peer's own parse, and the
+// node is found the way the clip mixer finds it, so every peer poses the same bone. Absolute values
+// in the node's own frame (no R1 relative replay: a bone has no "where it stands" to replay from).
+
+/** root -> name -> node (a re-parsed rig is a new root object, so the cache drops with it) @type {WeakMap<any, Map<string, any>>} */
+const nodeCache = new WeakMap();
+
+/** the node called `name` under `root` (three's PropertyBinding lookup, the mixer's own) @param {any} root @param {string} name */
+function nodeOf(root, name) {
+	if (!root) return null;
+	let byName = nodeCache.get(root);
+	if (!byName) nodeCache.set(root, (byName = new Map()));
+	let node = byName.get(name);
+	if (node && node.parent && isInside(node, root)) return node;
+	node = THREE.PropertyBinding.findNode(root, name);
+	if (node === root || !node?.isObject3D) node = null;
+	if (node) byName.set(name, node);
+	return node;
+}
+
+/** @param {any} node @param {any} root */
+function isInside(node, root) {
+	for (let o = node; o; o = o.parent) if (o === root) return true;
+	return false;
+}
+
+/** pose one node channel, remembering the node's own base the first time @param {any} root @param {{node: string, channel: string}} nc @param {number} v @param {any} base */
+function setNodeChannel(root, nc, v, base) {
+	const node = nodeOf(root, nc.node);
+	if (!node) return;
+	if (base) {
+		base.nodes ??= new Map();
+		if (!base.nodes.has(node))
+			base.nodes.set(node, { pos: node.position.toArray(), rot: [node.rotation.x, node.rotation.y, node.rotation.z], scale: node.scale.toArray() });
+	}
+	setChannel(node, nc.channel, v);
+	node.updateMatrix();
 }
 
 // --- evaluation --------------------------------------------------------------
@@ -636,6 +689,15 @@ function restoreBase(object, base) {
 			if (saved.emissive != null && material.emissive) material.emissive.setHex(saved.emissive);
 		}
 	}
+	// 108 clip-keys: the nodes a node channel posed go back too (absent = none was posed)
+	if (base.nodes) {
+		for (const [node, saved] of base.nodes) {
+			node.position.fromArray(saved.pos);
+			node.rotation.set(saved.rot[0], saved.rot[1], saved.rot[2]);
+			node.scale.fromArray(saved.scale);
+			node.updateMatrix();
+		}
+	}
 	object.updateMatrix(); // serializers read object.matrix, not the live pose (see flowRuntime)
 }
 
@@ -681,7 +743,9 @@ function rebaseIfMoved(uuid, object, clip) {
 	if (!moved) return;
 	// the user dragged it: this pose is the new anchor, and the offset it was
 	// showing goes with the old base (Stop and Clear preview would do the same)
-	bases.set(uuid, captureBase(object));
+	const fresh = captureBase(object);
+	if (base.nodes) fresh.nodes = base.nodes; // 108 clip-keys: the nodes' own rest is not what moved
+	bases.set(uuid, fresh);
 	posedPositions.delete(uuid);
 }
 
@@ -853,8 +917,11 @@ export function poseAt(obj, clip, seconds, base) {
 	// choke point, so playback, a scrub and a bake all agree.
 	const at = clip.step ? Math.floor(seconds * clip.step + 1e-6) / clip.step : seconds;
 	const values = evaluateClip(clip, at);
-	for (const channel in values)
-		setChannel(obj, channel, worldValueOf(clip, channel, values[channel], base?.pos));
+	for (const channel in values) {
+		const nc = parseNodeChannel(channel);
+		if (nc) setNodeChannel(obj, nc, values[channel], base);
+		else setChannel(obj, channel, worldValueOf(clip, channel, values[channel], base?.pos));
+	}
 	applyOriginPivot(obj, base, values);
 	obj.updateMatrix();
 	// remember what we wrote, so a later play/scrub can tell the difference between
@@ -1654,7 +1721,7 @@ const BAKE_FPS = 30;
  * @param {any} object @param {Clip} clip @param {{fps?: number, name?: string}} [opts]
  * @returns {any} an AnimationClip, or null when the clip drives nothing
  */
-export function clipToThreeClip(object, clip, opts = {}) {
+export function clipToThreeClip(object, clip, /** @type {{fps?: number, name?: string, nodesOnly?: boolean}} */ opts = {}) {
 	if (!object || !clip?.tracks?.length) return null;
 	const fps = Math.max(4, num(opts.fps, BAKE_FPS) || BAKE_FPS);
 	const duration = Math.max(clip.duration, 0.001);
@@ -1735,12 +1802,65 @@ export function clipToThreeClip(object, clip, opts = {}) {
 
 	const name = object.name || object.uuid;
 	const tracks = [];
-	if (pos.length) tracks.push(new THREE.VectorKeyframeTrack(name + '.position', times, pos));
-	if (rot.length) tracks.push(new THREE.QuaternionKeyframeTrack(name + '.quaternion', times, rot));
-	if (scale.length) tracks.push(new THREE.VectorKeyframeTrack(name + '.scale', times, scale));
-	if (visible.length) tracks.push(new THREE.BooleanKeyframeTrack(name + '.visible', times, visible));
+	if (!opts.nodesOnly) {
+		if (pos.length) tracks.push(new THREE.VectorKeyframeTrack(name + '.position', times, pos));
+		if (rot.length) tracks.push(new THREE.QuaternionKeyframeTrack(name + '.quaternion', times, rot));
+		if (scale.length) tracks.push(new THREE.VectorKeyframeTrack(name + '.scale', times, scale));
+		if (visible.length) tracks.push(new THREE.BooleanKeyframeTrack(name + '.visible', times, visible));
+	}
+	tracks.push(...bakeNodeChannels(object, clip, times));
 	if (!tracks.length) return null;
 	return new THREE.AnimationClip(opts.name ?? clip.name, duration, tracks);
+}
+
+/**
+ * 108 clip-keys: a clip's NODE CHANNELS sampled into real tracks on those nodes (`<node>.quaternion` …),
+ * so Save as clip file and a GLB export carry a rig's keys. A component nobody keyed holds the node's
+ * base (the pose under a running preview, else the node as it stands).
+ * @param {any} root @param {Clip} clip @param {number[]} times @returns {any[]}
+ */
+function bakeNodeChannels(root, clip, times) {
+	/** @type {Map<string, {node: any, pos: boolean, rot: boolean, scale: boolean}>} */
+	const groups = new Map();
+	for (const track of clip.tracks) {
+		const nc = parseNodeChannel(track.channel);
+		const kind = nc?.channel.split('.')[0];
+		if (!nc || (kind !== 'pos' && kind !== 'rot' && kind !== 'scale')) continue;
+		let g = groups.get(nc.node);
+		if (!g) {
+			const node = nodeOf(root, nc.node);
+			if (!node) continue;
+			groups.set(nc.node, (g = { node, pos: false, rot: false, scale: false }));
+		}
+		g[kind] = true;
+	}
+	if (!groups.size) return [];
+	const saved = bases.get(root.uuid)?.nodes;
+	const rows = [...groups].map(([name, g]) => {
+		const b = saved?.get(g.node) ?? { pos: g.node.position.toArray(), rot: [g.node.rotation.x, g.node.rotation.y, g.node.rotation.z], scale: g.node.scale.toArray() };
+		return { name, g, b, pos: /** @type {number[]} */ ([]), rot: /** @type {number[]} */ ([]), scale: /** @type {number[]} */ ([]) };
+	});
+	const quat = new THREE.Quaternion();
+	const euler = new THREE.Euler();
+	for (const t of times) {
+		const values = evaluateClip(clip, clip.step ? Math.floor(t * clip.step + 1e-6) / clip.step : t);
+		for (const r of rows) {
+			const at = (/** @type {string} */ ch, /** @type {number} */ fallback) => values[nodeChannel(r.name, ch)] ?? fallback;
+			if (r.g.pos) r.pos.push(at('pos.x', r.b.pos[0]), at('pos.y', r.b.pos[1]), at('pos.z', r.b.pos[2]));
+			if (r.g.rot) {
+				quat.setFromEuler(euler.set(at('rot.x', r.b.rot[0]), at('rot.y', r.b.rot[1]), at('rot.z', r.b.rot[2]), r.g.node.rotation.order));
+				r.rot.push(quat.x, quat.y, quat.z, quat.w);
+			}
+			if (r.g.scale) r.scale.push(at('scale.x', r.b.scale[0]), at('scale.y', r.b.scale[1]), at('scale.z', r.b.scale[2]));
+		}
+	}
+	const out = [];
+	for (const r of rows) {
+		if (r.pos.length) out.push(new THREE.VectorKeyframeTrack(r.name + '.position', times, r.pos));
+		if (r.rot.length) out.push(new THREE.QuaternionKeyframeTrack(r.name + '.quaternion', times, r.rot));
+		if (r.scale.length) out.push(new THREE.VectorKeyframeTrack(r.name + '.scale', times, r.scale));
+	}
+	return out;
 }
 
 /** the channels a glTF node's TRS cannot hold: what the KHR_animation_pointer export carries */

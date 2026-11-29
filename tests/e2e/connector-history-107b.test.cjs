@@ -151,5 +151,5 @@ h.run(async () => {
 	h.check(woke?.result?.changed === true && woke.result.what === 'renamed', `a wait woken by Ana's rename says what (${short(woke)})`);
 	h.check(typeof woke?.result?.by === 'string' && woke.result.by !== 'you', 'and who');
 
-	await browser.close();
+	await h.finish(browser);
 });

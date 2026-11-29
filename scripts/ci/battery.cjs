@@ -118,7 +118,8 @@ function assign(b, of, set = 'required') {
 function counts(log) {
 	const lines = log.split('\n');
 	const pass = lines.filter((l) => /^\s*(✓|PASS|ok)/.test(l)).length;
-	const fail = lines.filter((l) => /^\s*(✗|FAIL|not ok)/.test(l)).length;
+	// a suite's own failed-check lines only (`FAIL <label>`): never a FAILED/FAILURES word (107b-int-2 test-trust ruling)
+	const fail = lines.filter((l) => /^\s*(?:✗|FAIL\b|not ok\b)/.test(l)).length;
 	const last = (lines.filter((l) => l.trim()).pop() || '').slice(0, 160);
 	// the slow-runner allowance (helpers.cjs, CI only): the slowest page's measured fps, and how many waits used
 	// more than their local limit — a green on a starved runner shows as one (SLOW RUNNER in the summary)

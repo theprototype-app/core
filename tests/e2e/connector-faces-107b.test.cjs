@@ -198,5 +198,5 @@ h.run(async () => {
 	const m = await matsOn(N, expected.uuid);
 	h.check(m?.mapped?.every((x, i) => x === (expected.slots[i].tiling !== null)), `5. the textures drew from the file (${short(m)})`);
 
-	await browser.close();
+	await h.finish(browser);
 });

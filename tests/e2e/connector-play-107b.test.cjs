@@ -155,5 +155,5 @@ h.run(async () => {
 	h.check(vr?.error?.code === 'refused' && /headset/.test(err(vr)) && (await locked(A)) !== true, `in a headset it refuses before asking (${short(vr)})`);
 	await page.evaluate(() => window.__tp.test.v1.isVRMode.set(false));
 
-	await browser.close();
+	await h.finish(browser);
 });

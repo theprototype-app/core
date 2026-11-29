@@ -202,5 +202,5 @@ h.run(async () => {
 	await B.page.close();
 	await h.eventually(() => page.evaluate(() => window.__tp.test.v1.showGrants.showGrants().filter((g) => g.guest).length), (n) => n === 0, '5. B left: the grant is gone', 30000);
 
-	await browser.close();
+	await h.finish(browser);
 });

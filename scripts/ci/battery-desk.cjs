@@ -95,6 +95,18 @@ function normalise(line) {
 		.slice(0, 200);
 }
 
+/** a suite's own failed-check line (helpers.cjs `check` prints `FAIL <label>`), never a word inside a PASS label */
+const FAIL_LINE = /^\s*(?:✗|FAIL\b|not ok\b)/m;
+
+/**
+ * 107b-int-2 (claude:9 ruling, 29 Nov: test trust): an attempt is GREEN only when it exited 0 AND printed no FAIL
+ * line. A suite that ends in a bare browser.close() exits 0 after a failed check; counting rc alone called 54 such
+ * suites green whatever they printed. @param {{rc: number|null, fail?: number}} a
+ */
+function attemptOk(a) {
+	return a.rc === 0 && !(a.fail > 0);
+}
+
 /**
  * The fingerprints of one suite's log: one per FAIL line, the SCRIPT FAILED message, a timeout, and —
  * when a red log names none of those (a crash before the first check) — its last line.
@@ -102,7 +114,7 @@ function normalise(line) {
  * @returns {string[]}
  */
 function fingerprints(suite, log, rc) {
-	if (rc === 0) return [];
+	if (rc === 0 && !FAIL_LINE.test(log)) return [];
 	const out = new Set();
 	for (const l of log.split('\n')) {
 		if (/^\s*(?:✗|FAIL\b|not ok\b)/.test(l)) out.add(`${suite} :: ${normalise(l)}`);
@@ -304,7 +316,7 @@ async function run(argv) {
 		// a dead dev server turns every later suite red for the wrong reason: wait for it, say so
 		if (url && !n.startsWith('MOD:') && !(await reachable(url))) say(`[battery] dev server unreachable before ${n}`);
 		const a = await attempt(b, n, root, path.join(out, 'logs', `${n.replace(':', '-')}.log`));
-		results.set(n, { name: n, status: a.rc === 0 ? 'pass' : 'red', first: a, fps: a.fps });
+		results.set(n, { name: n, status: attemptOk(a) ? 'pass' : 'red', first: a, fps: a.fps });
 		say(line(n, a));
 		for (const f of a.fps) fs.appendFileSync(sumFile, `    ${f.split(' :: ')[1]}\n`);
 	}
@@ -314,7 +326,7 @@ async function run(argv) {
 		for (const r of reds) {
 			const a = await attempt(b, r.name, root, path.join(out, 'logs', `${r.name.replace(':', '-')}.retry.log`));
 			r.retry = a;
-			if (a.rc === 0) {
+			if (attemptOk(a)) {
 				r.status = 'flaky';
 				r.fps = [];
 			} else {
@@ -322,7 +334,7 @@ async function run(argv) {
 				const both = r.first.fps.filter((f) => a.fps.includes(f));
 				r.fps = both.length ? both : a.fps;
 			}
-			say(`retry ${line(r.name, a)}${a.rc === 0 ? ' -> FLAKY' : ''}`);
+			say(`retry ${line(r.name, a)}${attemptOk(a) ? ' -> FLAKY' : ''}`);
 		}
 	}
 	for (const r of results.values()) {
@@ -406,7 +418,7 @@ function makeQueue(names, done = new Map(), retry = true, here = new Set()) {
 			if (kind === 'first') {
 				if (had) return null; // a late answer for a suite already run elsewhere
 				/** @type {DeskResult} */
-				const r = { name, status: a.rc === 0 ? 'pass' : 'red', first: a, fps: a.fps };
+				const r = { name, status: attemptOk(a) ? 'pass' : 'red', first: a, fps: a.fps };
 				results.set(name, r);
 				if (r.status === 'red' && retry) {
 					firstOn.set(name, worker);
@@ -416,7 +428,7 @@ function makeQueue(names, done = new Map(), retry = true, here = new Set()) {
 			}
 			if (!had || had.retry) return null;
 			had.retry = a;
-			if (a.rc === 0) {
+			if (attemptOk(a)) {
 				had.status = 'flaky';
 				had.fps = [];
 			} else {
@@ -523,12 +535,12 @@ function resumeFrom(file, tree) {
 			other = r.tree;
 			continue;
 		}
-		if (r.kind === 'first') all.set(r.name, { name: r.name, status: r.attempt.rc === 0 ? 'pass' : 'red', first: r.attempt, fps: r.attempt.fps });
+		if (r.kind === 'first') all.set(r.name, { name: r.name, status: attemptOk(r.attempt) ? 'pass' : 'red', first: r.attempt, fps: r.attempt.fps });
 		else {
 			const had = all.get(r.name);
 			if (had) {
 				had.retry = r.attempt;
-				if (r.attempt.rc === 0) {
+				if (attemptOk(r.attempt)) {
 					had.status = 'flaky';
 					had.fps = [];
 				}
@@ -648,7 +660,7 @@ async function queueCmd(argv) {
 				if (r) {
 					fs.appendFileSync(journal, JSON.stringify({ t: new Date().toISOString(), tree, commit, name: m.name, kind, worker: m.worker, slot: slots[m.worker], attempt: a }) + '\n');
 					(ranOn[m.name] ||= {})[kind] = slots[m.worker] || `worker-${m.worker}`;
-					if (kind === 'retry') say(`retry ${line(m.name, a)}${a.rc === 0 ? ' -> FLAKY' : ''}`);
+					if (kind === 'retry') say(`retry ${line(m.name, a)}${attemptOk(a) ? ' -> FLAKY' : ''}`);
 					else {
 						say(line(m.name, a));
 						for (const f of a.fps) fs.appendFileSync(sumFile, `    ${f.split(' :: ')[1]}\n`);
@@ -986,8 +998,8 @@ function importRun(argv) {
 	const results = [];
 	for (const [n, a] of first) {
 		const r = again.get(n);
-		if (a.rc === 0) results.push({ name: n, status: 'pass', first: a, fps: [] });
-		else if (r && r.rc === 0) results.push({ name: n, status: 'flaky', first: a, retry: r, fps: [] });
+		if (attemptOk(a)) results.push({ name: n, status: 'pass', first: a, fps: [] });
+		else if (r && attemptOk(r)) results.push({ name: n, status: 'flaky', first: a, retry: r, fps: [] });
 		else {
 			const both = r ? a.fps.filter((f) => r.fps.includes(f)) : a.fps;
 			results.push({ name: n, status: 'red', first: a, retry: r, fps: both.length ? both : r ? r.fps : a.fps });
@@ -1526,4 +1538,4 @@ if (require.main === module) {
 	}
 }
 
-module.exports = { makeQueue, longestFirst, treeId, linkTree, resumeFrom, normalise, fingerprints, classify, coverage, e2eFiles, deskEntries, half, buildMap, formatMap, parseMap, selectTiers, readCoverage, changeOf, lockChanges, suiteRequires, releaseCheck };
+module.exports = { attemptOk, makeQueue, longestFirst, treeId, linkTree, resumeFrom, normalise, fingerprints, classify, coverage, e2eFiles, deskEntries, half, buildMap, formatMap, parseMap, selectTiers, readCoverage, changeOf, lockChanges, suiteRequires, releaseCheck };

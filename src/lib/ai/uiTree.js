@@ -675,7 +675,9 @@ export const controlResolver = {
 	element(id) {
 		const panel = panelOfId(String(id));
 		const entry = panel ? issued.get(panel)?.get(String(id)) : undefined;
-		return entry ? (entry.ref?.deref() ?? entry.find?.() ?? null) : null;
+		if (!entry) return null;
+		const el = entry.ref?.deref();
+		return el?.isConnected ? el : (entry.find?.() ?? null);
 	},
 	check(id) {
 		const key = String(id ?? '').slice(0, 120);

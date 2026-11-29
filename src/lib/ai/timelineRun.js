@@ -464,3 +464,6 @@ export async function runTimelineTool(name, args) {
 		return r;
 	}
 }
+
+// show_timeline rides this chunk (one file fewer: the export-manifest ceiling counts chunks)
+export { showTimeline } from './timelineShow.js';

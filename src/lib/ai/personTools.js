@@ -201,6 +201,6 @@ export async function runPersonTool(name, args, opts) {
 	// 107-ui-state
 	if (name === 'ui_state') return (await import('./uiStateTool.js')).uiState(args);
 	if (name === 'scene_stats') return (await import('./uiStateTool.js')).sceneStats(args, { by: byOf(opts) });
-	if (name === 'show_timeline') return (await import('./timelineShow.js')).showTimeline(args, { by: byOf(opts) }); // 107b-timeline
+	if (name === 'show_timeline') return (await import('./timelineRun.js')).showTimeline(args, { by: byOf(opts) }); // 107b-timeline (timelineShow.js rides the timelineRun chunk)
 	return { error: 'unknown tool "' + name + '"' };
 }

@@ -52,6 +52,9 @@
 	import ModelPreview from './ModelPreview.svelte';
 	import { get } from 'svelte/store';
 	import AudioPlayer from './AudioPlayer.svelte';
+	// 107b-timeline: the .tpanim face (static, as the audio player: this window is itself a lazy chunk and the
+	// export-manifest file ceiling counts every chunk)
+	import ClipFilePlayer from './ClipFilePlayer.svelte';
 	import { soundEdits } from '$lib/soundEdits';
 	import AnimationPlayer from './AnimationPlayer.svelte';
 	import { keyOf } from '$lib/keyOf';
@@ -1137,11 +1140,9 @@
 				{/key}
 			{:else if face === 'anim'}
 				<!-- 107b-timeline: a .tpanim plays on its own skeleton; trim / split / loop write new files -->
-				{#await import('./ClipFilePlayer.svelte') then m}
-					{#key target.itemId}
-						<m.default bind:this={clipPlayer} itemId={target.itemId ?? ''} name={target.name ?? target.title} />
-					{/key}
-				{/await}
+				{#key target.itemId}
+					<ClipFilePlayer bind:this={clipPlayer} itemId={target.itemId ?? ''} name={target.name ?? target.title} />
+				{/key}
 			{:else if face === 'audio'}
 				<!-- SLIM AND WIDE, whatever the window's height: the strip sits at the bottom and
 				     the space above it is left empty rather than stretched (the user's words). -->

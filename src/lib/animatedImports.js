@@ -1417,7 +1417,7 @@ function parentFields(root) {
 // the `objectfile` wire message does, base64 so they ride JSON (idb, session.json
 // and .tpscene all serialize the payload as JSON).
 
-const MAX_SAVED_BYTES = 12 * 1024 * 1024; // per model; the save formats cap totals
+export const MAX_SAVED_BYTES = 12 * 1024 * 1024; // per model; the save formats cap totals (108 C1: pose refuses above it)
 
 /** @param {ArrayBuffer} buffer */
 function bytesToBase64(buffer) {

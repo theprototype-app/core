@@ -6,10 +6,10 @@
 	// the live reading is local (every peer runs the machine itself). On the shared ToolboxWindow
 	// shell: a floating palette on desktop, a bottom sheet on a phone.
 	import ToolboxWindow from '../ui/ToolboxWindow.svelte';
-	import { setAnimGraph, clipInfo, clipRefsOf, animatedObjects } from '$lib/animatedImports';
+	import { setAnimGraph, clipInfo, animatedObjects } from '$lib/animatedImports';
 	import { objectsGroup } from '../../stores/sceneStore';
 	import { showToast } from '../../stores/appStore';
-	import { locomotionPreset, normalizeAnimGraph, OPS } from '$lib/tpanim/animGraph.js';
+	import { normalizeAnimGraph, OPS } from '$lib/tpanim/animGraph.js';
 
 	/** @type {{uuid: string, onclose: () => void}} */
 	let { uuid, onclose } = $props();
@@ -54,32 +54,12 @@
 	 * In place, so the controller (not the clip) moves the character.
 	 */
 	async function preset() {
-		// 57 M5: a humanoid lacking idle / walk / run / jump gets them from the Motion pack
-		let names = clips;
-		const { humanoidOf } = await import('$lib/humanoid/humanoidRig.js');
-		if (humanoidOf(uuid)?.ok) {
-			const { addLocomotionClips } = await import('$lib/tpanim/motionKit.js');
-			names = await addLocomotionClips(uuid, clips).catch((/** @type {any} */ err) => {
-				showToast('Motion pack: ' + (err?.message ?? err));
-				return clips;
-			});
-		}
-		const g = locomotionPreset(names);
-		const move = g?.states.find((/** @type {any} */ s) => s.blend);
-		const refs = clipRefsOf(root);
-		if (move) {
-			const { clipFactsFor } = await import('$lib/tpanim/clipEdit.js');
-			const { updateClipRef } = await import('$lib/tpanim/clipAssets.js');
-			for (const [slot, key] of /** @type {const} */ ([['walk', 'walkSpeed'], ['run', 'runSpeed']])) {
-				const ref = refs.find((r) => r.name === move.blend[slot]);
-				const f = ref ? await clipFactsFor(ref.hash) : null;
-				if (!f || f.travel < 0.1 || !(f.duration > 0)) continue;
-				move.blend[key] = Math.round((f.travel / f.duration) * 100) / 100;
-				if (ref && ref.mode !== 'inplace') updateClipRef(uuid, ref.name, { mode: 'inplace' });
-			}
-			if (move.blend.runSpeed <= move.blend.walkSpeed) move.blend.runSpeed = move.blend.walkSpeed * 2;
-		}
-		await setAnimGraph(uuid, g);
+		// 108 C1: the preset lives with the tool that applies it (animate_parts {action: "locomotion"}) — the same
+		// steps, now ONE undo step
+		const { locomotionFor } = await import('$lib/tpanim/animateParts.js');
+		const out = /** @type {any} */ (await locomotionFor(uuid));
+		if (out.error) showToast(out.error);
+		else if (out.packError) showToast('Motion pack: ' + out.packError);
 		version++;
 	}
 	async function removeGraph() {

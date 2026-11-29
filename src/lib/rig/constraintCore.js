@@ -384,7 +384,7 @@ function blendFrom(n, before, w) {
  *   may not climb into (the scene's objects group: a chain of nested objects never reaches the world
  *   root); `servo` = where a servo stands this frame (the runtime reads the session clock; absent =
  *   at its goal); `base` = a node's authored pose (the stroke stop pulls back toward it)
- * @returns {{ok: boolean, miss?: number, reason?: string, value?: number, length?: number, stopped?: boolean}}
+ * @returns {{ok: boolean, miss?: number, reason?: string, value?: number, length?: number, stopped?: boolean, f?: number}}
  */
 export function applyConstraint(owner, c, resolve, opts = {}) {
 	const weight = opts.weight ?? c.weight;
@@ -489,7 +489,7 @@ const STROKE_EPS = 1e-6;
  * peer stops it at the same place). A rest pose outside the stroke is reported, never forced.
  * @param {THREE.Object3D} owner @param {Constraint} c @param {(ref: TargetRef) => THREE.Object3D | null} resolve
  * @param {((n: THREE.Object3D) => {p: THREE.Vector3, q: THREE.Quaternion, s: THREE.Vector3} | null) | null} baseOf @param {number} weight
- * @returns {{ok: boolean, reason?: string, length?: number, stopped?: boolean}}
+ * @returns {{ok: boolean, reason?: string, length?: number, stopped?: boolean, f?: number}}
  */
 function applyStroke(owner, c, resolve, baseOf, weight) {
 	const a = c.target ? resolve(c.target) : null;
@@ -519,7 +519,8 @@ function applyStroke(owner, c, resolve, baseOf, weight) {
 	poseBetween(owner, rest, here, lo);
 	const length = strokeLength(a, b);
 	blendFrom(owner, here, weight);
-	return { ok: true, stopped: true, length };
+	// `f` = how far along rest -> pose the joint stopped (a servo from rest stands at f x its value)
+	return { ok: true, stopped: true, length, f: lo };
 }
 
 /**

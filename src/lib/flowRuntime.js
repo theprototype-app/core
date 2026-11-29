@@ -641,6 +641,8 @@ animateInEditor.subscribe((on) => (editorMotionOn = on));
  */
 // 36-fb F25: a rotor on a DYNAMIC body during a run drives it with torque (no pose write)
 // 85 N4: the light nodes write intensity / colour only
+/** 65-servo: effects that only steer the constraint runtime (no pose, no flow base) */
+const CONSTRAINT_EFFECTS = new Set(['constraintweight', 'constrainttarget', 'jointtarget']);
 const POSE_FREE_EFFECTS = new Set(['setcolor', 'setuniform', 'constraintweight', 'constrainttarget', 'jointtarget', 'deviceparam', 'notetrigger', 'rotor', 'lightswitch', 'lightintensity', 'lightcycle', 'windsway', 'waterflow', 'highlight']);
 
 /** @param {any} object */
@@ -6020,6 +6022,18 @@ function runTick(now) {
 				if (POSE_FREE_EFFECTS.has(anim.type))
 					applyAnimation(object, baseState.get(uuid) ?? captureBase(object), anim, effectTime(time), ctx);
 			});
+			return;
+		}
+		// 65-servo: an object driven ONLY by constraint effects (Set Constraint Weight / Target, Set Joint
+		// Target) gets no flow base: those write no pose, and the constraint runtime keeps the authored pose
+		// itself. A flow base captured while the object stood posed would be put back by every park, so a
+		// save or a GLTF export carried the constrained pose as authored.
+		if (anims.every((/** @type {any} */ a) => CONSTRAINT_EFFECTS.has(a.type))) {
+			if (baseState.has(uuid)) {
+				restoreBase(object, /** @type {any} */ (baseState.get(uuid)));
+				baseState.delete(uuid);
+			}
+			anims.forEach((/** @type {any} */ anim) => applyAnimation(object, null, anim, effectTime(time), ctx));
 			return;
 		}
 		if (!baseState.has(uuid)) baseState.set(uuid, captureBase(object));

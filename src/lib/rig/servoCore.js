@@ -80,8 +80,10 @@ export function servoValueAt(cmd, t) {
 
 // ---- the live command per servo (shared by the runtime, the Inspector and the flow nodes) -------------
 
-/** "uuid|id" -> the command in force and the record signature it was last synced to
- * @type {Map<string, ServoCommand & {sig: string, flow: boolean}>} */
+/** "uuid|id" -> the command in force and the record signature it was last synced to; `held` = where a
+ * stroke stop holds the joint this frame (a new command starts THERE, not from the virtual value past
+ * the stop: a hydraulic arm reverses from where it stopped)
+ * @type {Map<string, ServoCommand & {sig: string, flow: boolean, held?: number}>} */
 const live = new Map();
 
 /** @param {any} c */
@@ -119,9 +121,26 @@ export function commandServo(key, c, cmd) {
 	const speed = Number.isFinite(cmd.speed) && /** @type {number} */ (cmd.speed) > 0 ? Math.min(d.top, /** @type {number} */ (cmd.speed)) : c.speed;
 	if (at < e.at) return false;
 	if (Math.abs(value - e.value) < 1e-9 && Math.abs(speed - e.speed) < 1e-9) return false;
-	const from = servoValueAt(e, at);
+	const from = startOf(e, at);
 	Object.assign(e, { value, from, at, speed, flow: true });
 	return true;
+}
+
+/** where a new command starts: where the stop holds the joint, else the move's value then @param {ServoCommand & {held?: number}} e @param {number} at */
+function startOf(e, at) {
+	return typeof e.held === 'number' ? e.held : servoValueAt(e, at);
+}
+
+/**
+ * The runtime saw a stroke stop hold this servo's joint at `value` this frame (null = not held). Every
+ * peer runs the same stop on the same pose, so they note the same value.
+ * @param {string} key @param {number | null} value
+ */
+export function noteServoHeld(key, value) {
+	const e = live.get(key);
+	if (!e) return;
+	if (typeof value === 'number' && Number.isFinite(value)) e.held = value;
+	else delete e.held;
 }
 
 /**
@@ -130,9 +149,9 @@ export function commandServo(key, c, cmd) {
  * @param {string} key @param {any} c @param {number} t
  */
 export function servoState(key, c, t) {
-	const cmd = servoCommand(key, c);
+	const cmd = /** @type {ServoCommand & {flow: boolean, held?: number}} */ (servoCommand(key, c));
 	const arrive = servoArrival(cmd);
-	return { value: servoValueAt(cmd, t), goal: cmd.value, moving: t < arrive, arrive, at: cmd.at, flow: cmd.flow };
+	return { value: servoValueAt(cmd, t), goal: cmd.value, moving: t < arrive, arrive, at: cmd.at, flow: cmd.flow, held: typeof cmd.held === 'number' ? cmd.held : null };
 }
 
 /**
@@ -145,7 +164,7 @@ export function stampServoEdit(key, before, after, now) {
 	const goalChanged = Math.abs(before.value - after.value) > 1e-9;
 	const caller = after.at !== before.at || after.from !== before.from; // the caller stamped it already
 	if (!goalChanged || caller) return after;
-	const from = Math.min(after.max, Math.max(after.min, servoValueAt(servoCommand(key, before), now)));
+	const from = Math.min(after.max, Math.max(after.min, startOf(servoCommand(key, before), now)));
 	return { ...after, from, at: Math.round(now) };
 }
 

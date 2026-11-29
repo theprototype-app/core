@@ -26,7 +26,7 @@ import * as THREE from 'three';
 import { objectsGroup } from '../../stores/sceneStore';
 import { registerParkHook } from '../parkHooks';
 import { sessionNow } from '../sessionClock';
-import { servoState, commandServo, forgetServos } from './servoCore.js';
+import { servoState, commandServo, forgetServos, noteServoHeld } from './servoCore.js';
 import {
 	normalizeConstraints,
 	dependenciesOf,
@@ -59,7 +59,7 @@ const held = new Set();
 /** @type {Map<string, {weight?: number, target?: any, at: number}>} */
 const overrides = new Map();
 /** the last frame's results, for the Inspector's status line: "uuid|id" -> {ok, miss, reason} */
-/** @type {Map<string, {ok: boolean, miss?: number, reason?: string, value?: number, length?: number, stopped?: boolean}>} */
+/** @type {Map<string, {ok: boolean, miss?: number, reason?: string, value?: number, length?: number, stopped?: boolean, f?: number}>} */
 export const lastResults = new Map();
 
 /** Something about constraints changed (a write, an apply, a load): rescan next frame. */
@@ -228,6 +228,8 @@ export function tickConstraints(opts = {}) {
 		}
 		// 2. fresh world matrices from the root down, then the stack in list order
 		object.updateWorldMatrix(true, true);
+		/** 65-servo: the servo that posed each bone this frame, for a stroke stop after it @type {Map<string, {key: string, value: number}>} */
+		const servoOn = new Map();
 		for (const c of list) {
 			const key = uuid + '|' + c.id;
 			const owner = nodeIn(object, c.bone);
@@ -246,6 +248,11 @@ export function tickConstraints(opts = {}) {
 			});
 			lastResults.set(key, res);
 			if (res.ok) ran++;
+			if (c.kind === 'servo' && res.ok && typeof res.value === 'number') servoOn.set(c.bone, { key, value: res.value });
+			else if (c.kind === 'stroke') {
+				const s = servoOn.get(c.bone);
+				if (s) noteServoHeld(s.key, res.ok && res.stopped && typeof res.f === 'number' ? s.value * res.f : null);
+			}
 		}
 		// 3. remember what we wrote, so next frame can tell our pose from someone else's
 		for (const n of touched) {

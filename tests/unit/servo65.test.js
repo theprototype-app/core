@@ -251,6 +251,18 @@ describe('stroke stop', () => {
 		expect(held).toBeGreaterThan(50); // it really sat on both stops
 	});
 
+	it('a reverse command starts from where the stop holds the joint, not from past it', () => {
+		const a = rigged(90);
+		frame(10_000); // sent to 90, held near 35 deg
+		const held = zDeg(a.shoulder);
+		expect(servoStatus(a.shoulder.uuid, 's', 10_000)?.held).toBeCloseTo(held, 3);
+		expect(setServoCommand(a.shoulder.uuid, 's', { value: 0, at: 10_000 })).toBe(true);
+		frame(10_000);
+		expect(zDeg(a.shoulder)).toBeCloseTo(held, 3); // no jump
+		frame(10_500); // half a second at 30 deg/s: moving at once, no dead time behind the stop
+		expect(zDeg(a.shoulder)).toBeCloseTo(held - 15, 3);
+	});
+
 	it('reports a rest pose outside the stroke and leaves the joint alone', () => {
 		const a = rigged(30, 1.2, 1.4);
 		frame(0);
@@ -323,7 +335,7 @@ describe('rig tool: servo and stroke', () => {
 		expect(W(a.barrel).distanceTo(W(a.rod))).toBeCloseTo(1.3, 4);
 		const listed = /** @type {any} */ (await runRig({ action: 'list', object: 'Shoulder' }));
 		const words = listed.constraints.map((/** @type {any} */ c) => c.status);
-		expect(words[0]).toMatch(/^moving: at [\d.]+ deg, to 90 deg$/); // the move began a moment ago on the real clock
+		expect(words[0]).toMatch(/^held by the stroke stop at [\d.]+ deg \(sent to 90 deg\)$/);
 		expect(words[1]).toMatch(/^holding at the stop: piston 1\.3 m$/);
 	});
 

@@ -363,11 +363,12 @@ const unit = (/** @type {any} */ c, /** @type {number} */ v) => (c.mode === 'len
 
 /**
  * the last frame's result in words @param {any} c @param {{ok: boolean, miss?: number, reason?: string, length?: number, stopped?: boolean} | undefined} r
- * @param {{value: number, goal: number, moving: boolean} | null} [servo] a servo's state now
+ * @param {{value: number, goal: number, moving: boolean, held?: number | null} | null} [servo] a servo's state now
  */
 export function statusWords(c, r, servo = null) {
 	if (c.mute) return 'muted';
 	if (!r) return 'not run yet';
+	if (c.kind === 'servo' && r.ok && servo && typeof servo.held === 'number') return 'held by the stroke stop at ' + unit(c, servo.held) + ' (sent to ' + unit(c, servo.goal) + ')';
 	if (c.kind === 'servo' && r.ok && servo) return servo.moving ? 'moving: at ' + unit(c, servo.value) + ', to ' + unit(c, servo.goal) : 'at ' + unit(c, servo.value);
 	if (c.kind === 'stroke') {
 		if (r.ok) return (r.stopped ? 'holding at the stop: piston ' : 'piston ') + r3(r.length ?? 0) + ' m';

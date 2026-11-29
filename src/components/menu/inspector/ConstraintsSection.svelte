@@ -173,6 +173,7 @@
 		if (c.kind === 'servo') {
 			const st = servoStatus(object.uuid, c.id);
 			if (!st) return '';
+			if (st.held !== null) return 'Held by the stroke stop at ' + servoUnit(c, st.held) + ' (sent to ' + servoUnit(c, st.goal) + ')';
 			return st.moving ? 'At ' + servoUnit(c, st.value) + ', moving to ' + servoUnit(c, st.goal) + (st.flow ? ' (a flow node)' : '') : 'At ' + servoUnit(c, st.value);
 		}
 		if (c.kind === 'stroke') return (r.stopped ? 'Holding at the stop: ' : 'Piston ') + (r.length ?? 0).toFixed(2) + ' m';

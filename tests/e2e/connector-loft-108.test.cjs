@@ -11,7 +11,8 @@
 //   5. over what one mesh can carry to an older peer: refused with the reason and nothing made (without one: made).
 //   6. the older peer edits a sweep's mesh: on A and B it becomes a plain mesh, with a toast.
 //   7. the words: a table, a lamp floating over it and a coin buried in its top; check_shapes names both.
-//   8. save, reload, edit a parameter: the vase rebuilds; the plain boxes load unchanged.
+//   9. the editor: Shape > Sweep along path and Shape > Loft through sections, then an Inspector row's own setter.
+//   8. save, reload, edit a parameter: the vase rebuilds; the plain boxes load unchanged (run last: it closes B).
 // Run: APP_URL='https://localhost:7440/' OLD_APP_URL='https://localhost:7441/' OLD_LABEL=1.84 \
 //      E2E_CHROMIUM_EXTRA_ARGS=--disable-features=WebRtcHideLocalIpsWithMdns node tests/e2e/connector-loft-108.test.cjs
 const h = require('./helpers.cjs');
@@ -226,6 +227,43 @@ h.run(async () => {
 	h.check(!/\[\s*-?\d+\.\d+\s*,\s*-?\d+\.\d+\s*,\s*-?\d+\.\d+\s*\]\s*,\s*\[/.test(JSON.stringify(words)), 'names and counts, never a list of coordinates');
 	const tableMesh = await meshOn(A, table);
 	const tableRecord = JSON.stringify(await recordOn(A, table));
+
+	// ---- 9. the editor: the Shape menu's two rows ------------------------------------------------------------
+	console.log('\n=== 9. the Shape menu ===');
+	/** run a Shape row of the real object menu for a selection; the new object's uuid (the selection after) */
+	const shapeRow = (uuids, label) =>
+		A.page.evaluate(
+			async ({ uuids, label }) => {
+				const T = window.__tp.test.v1;
+				T.objectActions.applySelectionSet(uuids);
+				const items = T.objectMenu.buildObjectMenuItems(uuids[0], { selection: uuids });
+				const shape = items.find((i) => i?.label === 'Shape');
+				const row = shape?.children?.find((c) => c?.label?.startsWith(label));
+				if (!row) return { missing: (shape?.children ?? []).map((c) => c?.label) };
+				const picked = () => {
+					let s;
+					T.selectedObjects.subscribe((v) => (s = v))();
+					return (s ?? []).map((x) => x?.uuid ?? x);
+				};
+				await row.action();
+				const now = picked();
+				return { icon: row.icon, disabled: !!row.disabled, uuid: now.length === 1 && !uuids.includes(now[0]) ? now[0] : null };
+			},
+			{ uuids, label }
+		);
+	const menuSweep = await shapeRow([profile, curve], 'Sweep along path');
+	h.check(menuSweep?.icon === 'spline' && !menuSweep.disabled && !!menuSweep.uuid, `Shape > Sweep along path (a Lucide icon) made a sweep and selected it (${short(menuSweep)})`);
+	h.check((await gtypeOn(A, menuSweep?.uuid)) === 'Loft', '9. it is a loft (its Inspector rows rebuild it)');
+	await h.eventually(() => meshOn(B, menuSweep?.uuid), (m) => !!m, '9. B has it', 15000);
+	const menuLoft = await shapeRow(rings, 'Loft through sections (3)');
+	h.check(menuLoft?.icon === 'layers' && !!menuLoft.uuid, `Shape > Loft through sections (3) made a loft (${short(menuLoft)})`);
+	await sameEverywhere(menuLoft?.uuid, '9');
+	const scrub = await A.page.evaluate((uuid) => {
+		const T = window.__tp.test.v1;
+		return T.geometryEdit.applyGeometry(uuid, { segments: 3 });
+	}, menuLoft?.uuid);
+	h.check(scrub, '9. an Inspector row edit (applyGeometry, the rows\' own setter) rebuilds it');
+	await sameEverywhere(menuLoft?.uuid, '9 (row edit)');
 
 	// ---- 8. save, reload, edit a parameter ---------------------------------------------------------------
 	console.log('\n=== 8. save, reload, edit ===');

@@ -732,7 +732,7 @@ async function replaceAction(args, by) {
 		if (!fresh) return fail('the library model could not be placed (the file may be unreadable)');
 		return { replaced: before.name || uuid, with: src.item.name, from: 'library', object: fresh, was: uuid, sameObject: false, note: 'A placeholder takes a Library model as a NEW object (the Replace model dialog\'s rule): its uuid is now ' + fresh + '. Call list_scene before editing it.' };
 	}
-	if (!isReplaceableModel(obj)) return fail('"' + (obj.name || 'that object') + '" is not a model (a primitive, light, camera, path, terrain or water): change a primitive with edit_shape {action: "params"}', { refused: true });
+	if (!isReplaceableModel(obj)) return fail('"' + (obj.name || 'that object') + '" has no model to replace (a light, camera, path, measurement, terrain or water)', { refused: true });
 	/** @type {File | null} */
 	let file = null;
 	if (src.kind === 'lib') {

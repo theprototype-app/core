@@ -354,7 +354,7 @@ async function restoreAction(args, by) {
 	const crowd = others();
 	const what = v.kind === 'checkpoint' ? 'the checkpoint "' + v.row.label + '"' : (v.label ? 'the version "' + v.label + '"' : 'an earlier version') + ' of ' + v.name;
 	const kept = v.kind === 'checkpoint' ? ' The scene on screen is kept as a checkpoint first.' : ' The scene on screen is kept as a version first.';
-	const crowdWords = !crowd ? '' : v.kind === 'checkpoint' ? ' ' + crowd + (crowd === 1 ? ' other person is' : ' other people are') + ' here: everyone is asked to accept it.' : ' ' + crowd + (crowd === 1 ? ' other person is' : ' other people are') + ' here: it opens for you, and they can travel to it.';
+	const crowdWords = !crowd ? '' : ' ' + crowd + (crowd === 1 ? ' other person is' : ' other people are') + ' here: everyone is asked to accept it.';
 	return askPerson('scene', args, {
 		summary: 'restore ' + what,
 		prompt: by + ' wants to restore ' + what + '.' + kept + crowdWords,
@@ -374,12 +374,52 @@ async function restoreAction(args, by) {
 					? { restored: 'proposed', version: CHECKPOINT_PREFIX + v.id, note: 'Everyone in the session is asked to accept it; the scene changes for all when they have. Call list_scene after it applied.' }
 					: { restored: true, version: CHECKPOINT_PREFIX + v.id, note: 'The scene changed: call list_scene before editing (every uuid from before is gone). undo_last and checkpoints from before the switch end here.' };
 			}
-			const { restoreSceneVersion } = await import('../levels');
-			if (!(await restoreSceneVersion(v.name, v.hash))) return fail('that version could not be opened (its file may not be on this device yet: try again once it has arrived)');
-			await switched();
-			return { restored: true, scene: v.name, version: v.hash.slice(0, 12), ...(crowd ? { others: 'they stay where they are and can travel to it' } : {}), note: 'The scene changed: call list_scene before editing (every uuid from before is gone). undo_last and checkpoints from before the switch end here.' };
+			const lv = await import('../levels');
+			if (!crowd) {
+				if (!(await lv.restoreSceneVersion(v.name, v.hash))) return fail('that version could not be opened (its file may not be on this device yet: try again once it has arrived)');
+				await switched();
+				return { restored: true, scene: v.name, version: v.hash.slice(0, 12), note: 'The scene changed: call list_scene before editing (every uuid from before is gone). undo_last and checkpoints from before the switch end here.' };
+			}
+			// with others in the scene a local load does not hold (the room re-syncs its live objects back), so the row's
+			// rule: the restore is the room's PROPOSAL, a session load everybody accepts; the pointer moves when it applies
+			return proposeVersion(v, lv);
 		}
 	});
+}
+
+/**
+ * 107b F1: a saved version as the room's proposal (sessions.requestLoadPayload, the load a checkpoint restore and a
+ * session Load use): the scene on screen is kept as a version first (Version history's checkpoint), the version's
+ * file is read, everybody in the scene is asked to accept, and when it applies the pointer moves to it (re-appended,
+ * as Version history's restore does) and this tab stands on it.
+ * @param {any} v @param {any} lv the levels module
+ */
+async function proposeVersion(v, lv) {
+	const [{ requestLoadPayload, readSessionZip }, { publishSceneVersion }, ex] = await Promise.all([import('../sessions'), import('../projectManifest'), import('../explorer')]);
+	try {
+		await lv.publishCurrentIfChanged({ force: true });
+	} catch {}
+	const item = await lv.resolveLevelItem(v.hash);
+	const blob = item ? await ex.itemBlob(item.id) : null;
+	/** @type {any} */
+	let payload = null;
+	try {
+		payload = blob ? await readSessionZip(await blob.arrayBuffer()) : null;
+	} catch {
+		payload = null;
+	}
+	if (!payload) return fail('that version could not be read (its file may not be on this device yet: try again once it has arrived)');
+	const afterApply = () => {
+		publishSceneVersion(v.name, v.hash);
+		lv.currentLevel.set({ hash: v.hash, name: v.name, signature: lv.sceneSignature(payload) });
+		lv.hideOldVersions(v.name);
+	};
+	const applied = await requestLoadPayload({ ...payload, name: v.name }, { backup: false, quiet: true, afterApply });
+	if (applied) {
+		await switched();
+		return { restored: true, scene: v.name, version: v.hash.slice(0, 12), note: 'The scene changed: call list_scene before editing (every uuid from before is gone).' };
+	}
+	return { restored: 'proposed', scene: v.name, version: v.hash.slice(0, 12), note: 'Everyone in the scene is asked to accept it (a session load); it applies for all when they have, and the version becomes the current one. The scene on screen was kept as a version first.' };
 }
 
 /** the agent log's scene-switch line (undo_last ends at a switch) */

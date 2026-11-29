@@ -99,3 +99,17 @@ describe('107b F1 scene versions: the rows Version history shows', () => {
 		for (const a of ['label', 'pin', 'restore', 'rename', 'duplicate']) expect(personToolReads('scene', { action: a })).toBe(false);
 	});
 });
+
+import { personToolEdits } from '../../src/lib/ai/personToolNames.js';
+import { summarizeToolCall } from '../../src/lib/agentLogSummary.js';
+
+describe('107b F1 replace is an agent step undo_last owns', () => {
+	it('only files {replace} makes a scene undo step among the person tools', () => {
+		expect(personToolEdits('files', { action: 'replace' })).toBe(true);
+		for (const a of ['rename', 'move', 'save', 'find', 'write']) expect(personToolEdits('files', { action: a })).toBe(false);
+		expect(personToolEdits('scene', { action: 'restore' })).toBe(false);
+	});
+	it('the action log says it in words', () => {
+		expect(summarizeToolCall('files', { action: 'replace', object: 'u1' }, { replaced: 'Barrel', with: 'tank.glb', sameObject: true })).toBe('replaced the model of Barrel with tank.glb');
+	});
+});

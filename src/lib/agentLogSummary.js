@@ -293,6 +293,10 @@ export function summarizeToolCall(tool, args, result, nameOf = () => '') {
 			const names = nameList([...new Set(set.map((r) => r?.part || r?.object))]);
 			return 'rigged ' + (names || count(set.length, 'part')) + (kinds ? ' (' + kinds + ')' : '');
 		}
+		// 107b F1: the one files action that makes a scene step (tpAgent personSceneEdit)
+		case 'files':
+			if (String(args?.action ?? '') === 'replace') return 'replaced the model of ' + (result?.replaced || nameOf(String(args?.object ?? '')) || 'an object') + (result?.with ? ' with ' + result.with : '');
+			return 'files ' + String(args?.action ?? '');
 		default:
 			return tool.replace(/_/g, ' ');
 	}

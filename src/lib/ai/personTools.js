@@ -10,7 +10,7 @@
 // boot chunk carries no files code
 const FILE_TEXT_EXTENSIONS = ['txt', 'json', 'md', 'cfg', 'js'];
 
-export { PERSON_TOOL_NAMES, personToolReads } from './personToolNames.js';
+export { PERSON_TOOL_NAMES, personToolReads, personToolEdits } from './personToolNames.js';
 import { UI_STATE_AI_TOOLS } from './uiStateTools.js'; // 107-ui-state: ui_state, scene_stats
 
 const FILES_DESCRIPTION =
@@ -63,7 +63,7 @@ const SCENE_DESCRIPTION =
 	'When others are in their session the person is always asked. A guest in someone else\'s session cannot change the scene (only the host). ' +
 	'After a switch call list_scene again: every uuid from before is gone, and undo_last and checkpoints end at the switch. ' +
 	'versions = a scene\'s saved versions (labels and pins are shared with the session) and this device\'s checkpoints, each with an id (name: another scene; default the open one); label {version, label} names one (no version: saves a new version of the open scene under that label); pin {version, on}; ' +
-	'restore {version} ALWAYS asks the person on their screen (call again with the confirmId): a saved version opens here and others can travel to it, a checkpoint with others in the session is a proposal everyone accepts. rename {name, to} (for everyone; Travel nodes follow) and duplicate {name, to} (not opened). ' +
+	'restore {version} ALWAYS asks the person on their screen (call again with the confirmId): alone it loads here; with others in the scene it is a proposal everyone accepts. rename {name, to} (for everyone; Travel nodes follow) and duplicate {name, to} (not opened). ' +
 	'Not for files (files) or for saving the scene you are in (save_scene).';
 
 /** @type {any[]} the tools, OpenAI function shape (getAiTools' shape) */

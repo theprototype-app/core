@@ -22,3 +22,10 @@ export function personToolReads(name, args) {
 	if (name === 'play_mode') return String(args?.do ?? 'status') === 'status'; // 107b P1: status only reads
 	return false;
 }
+
+/** 107b F1: calls that make a SCENE undo step (the connector runs them in a history batch under the action log, as every
+ * other edit, so undo_last owns them). Every other person-tool write is the person's own Undo line or not a scene edit.
+ * @param {string} name @param {any} args */
+export function personToolEdits(name, args) {
+	return name === 'files' && String(args?.action ?? '') === 'replace';
+}

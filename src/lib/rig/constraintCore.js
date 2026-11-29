@@ -359,9 +359,11 @@ function blendFrom(n, before, w) {
  * @param {THREE.Object3D} owner the node `c.bone` names ('' = the object)
  * @param {Constraint} c
  * @param {(ref: TargetRef) => THREE.Object3D | null} resolve
- * @param {{weight?: number, stop?: THREE.Object3D | null}} [opts] `weight` = the effective weight (a
+ * @param {{weight?: number, stop?: THREE.Object3D | null, point?: THREE.Vector3 | null}} [opts] `weight` = the effective weight (a
  *   runtime override, else c.weight); `stop` = the node an IK chain may not climb into (the scene's
- *   objects group: a chain of nested objects never reaches the world root)
+ *   objects group: a chain of nested objects never reaches the world root); `point` = 108 K2 (gait
+ *   spike): a WORLD point an IK entry reaches instead of its target node (a foot's planted point,
+ *   per tab; never stored, never sent)
  * @returns {{ok: boolean, miss?: number, reason?: string}}
  */
 export function applyConstraint(owner, c, resolve, opts = {}) {
@@ -374,10 +376,11 @@ export function applyConstraint(owner, c, resolve, opts = {}) {
 		blendFrom(owner, before, weight);
 		return { ok: true };
 	}
-	const targetNode = c.target ? resolve(c.target) : null;
-	if (!targetNode) return { ok: false, reason: 'no target' };
+	const point = (c.kind === 'ik2' || c.kind === 'ikchain') && opts.point ? opts.point : null;
+	const targetNode = point ? null : c.target ? resolve(c.target) : null;
+	if (!targetNode && !point) return { ok: false, reason: 'no target' };
 	if (targetNode === owner) return { ok: false, reason: 'targets itself' };
-	const target = worldPos(targetNode, new THREE.Vector3());
+	const target = point ? point.clone() : worldPos(/** @type {THREE.Object3D} */ (targetNode), new THREE.Vector3());
 	if (c.kind === 'lookat') {
 		const dir = target.sub(worldPos(owner, _v1.clone()));
 		const wq = lookRotation(dir, c.aim, c.up);
@@ -411,7 +414,7 @@ export function applyConstraint(owner, c, resolve, opts = {}) {
 	if (c.kind === 'ik2') {
 		const poleNode = c.pole ? resolve(c.pole) : null;
 		miss = solveTwoBone(joints[0], joints[1], owner, target, poleNode ? worldPos(poleNode, new THREE.Vector3()) : null);
-		if (c.tipRotation) setWorldQuat(owner, worldQuat(targetNode, new THREE.Quaternion()));
+		if (c.tipRotation && targetNode) setWorldQuat(owner, worldQuat(targetNode, new THREE.Quaternion()));
 	} else {
 		miss = solveCcd(joints, owner, target, c.iterations);
 	}

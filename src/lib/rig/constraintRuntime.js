@@ -29,6 +29,8 @@ import {
 	nodesWritten,
 	poseOf
 } from './constraintCore.js';
+import { tickGait, markGaitDirty, resetGaitForTest } from './gaitRuntime.js'; // 108 K2 gait spike (rides this chunk)
+export { gaitDebug, gaitStats, resetGaitStats } from './gaitRuntime.js';
 
 /** @typedef {import('./constraintCore.js').Constraint} Constraint */
 /** @typedef {{p: THREE.Vector3, q: THREE.Quaternion, s: THREE.Vector3}} Pose */
@@ -50,7 +52,7 @@ const bases = new Map();
 /** owners a gizmo drag holds */
 const held = new Set();
 /** "uuid|id" -> {weight?, target?, at} */
-/** @type {Map<string, {weight?: number, target?: any, at: number}>} */
+/** @type {Map<string, {weight?: number, target?: any, point?: THREE.Vector3, at: number}>} */
 const overrides = new Map();
 /** the last frame's results, for the Inspector's status line: "uuid|id" -> {ok, miss, reason} */
 /** @type {Map<string, {ok: boolean, miss?: number, reason?: string}>} */
@@ -59,6 +61,7 @@ export const lastResults = new Map();
 /** Something about constraints changed (a write, an apply, a load): rescan next frame. */
 export function markConstraintsDirty() {
 	dirty = true;
+	markGaitDirty();
 }
 
 /** @param {THREE.Object3D} n @param {Pose} p */
@@ -178,6 +181,8 @@ export function tickConstraints(opts = {}) {
 		if (performance.now() - parkedAt < PARK_STALE_MS) return 0;
 		parkedCount = 0;
 	}
+	// 108 K2: the gait lays its foot points (per-tab overrides) and hull poses before the solve
+	tickGait(group, now, setConstraintOverride, { physicsRunning: opts.physicsRunning });
 	let ran = 0;
 	const resolve = (/** @type {any} */ ref) => resolveIn(group, ref);
 	for (const uuid of order) {
@@ -229,7 +234,7 @@ export function tickConstraints(opts = {}) {
 			const ov = overrides.get(key);
 			const live = ov && now - ov.at <= OVERRIDE_TTL_MS ? ov : null;
 			const eff = live?.target ? { ...c, target: live.target } : c;
-			const res = applyConstraint(owner, eff, resolve, { weight: live && Number.isFinite(live.weight) ? live.weight : c.weight, stop: group });
+			const res = applyConstraint(owner, eff, resolve, { weight: live && Number.isFinite(live.weight) ? live.weight : c.weight, stop: group, point: live?.point ?? null });
 			lastResults.set(key, res);
 			if (res.ok) ran++;
 		}
@@ -262,14 +267,16 @@ export function releaseConstraints(uuid) {
 
 /**
  * A flow node's LOCAL override of one constraint (weight 0-1, or another target).
- * @param {string} uuid @param {string} id @param {{weight?: number, target?: {uuid: string, bone?: string} | null}} patch
+ * @param {string} uuid @param {string} id @param {{weight?: number, target?: {uuid: string, bone?: string} | null, point?: THREE.Vector3 | null}} patch
  */
 export function setConstraintOverride(uuid, id, patch) {
 	const key = uuid + '|' + id;
 	const prev = overrides.get(key) ?? { at: 0 };
 	/** @type {any} */
-	const next = { ...prev, at: performance.now() };
+	const next = { ...prev, at: Number.isFinite(/** @type {any} */ (patch).at) ? /** @type {any} */ (patch).at : performance.now() };
 	if ('weight' in patch && Number.isFinite(Number(patch.weight))) next.weight = Math.min(1, Math.max(0, Number(patch.weight)));
+	// 108 K2 (gait spike): a world point for an IK entry, this tab only (a planted foot)
+	if ('point' in patch) next.point = patch.point && Number.isFinite(patch.point.x) ? (next.point ?? new THREE.Vector3()).copy(patch.point) : undefined;
 	if ('target' in patch) next.target = patch.target && typeof patch.target.uuid === 'string' ? { uuid: patch.target.uuid, ...(patch.target.bone ? { bone: String(patch.target.bone) } : {}) } : undefined;
 	overrides.set(key, next);
 }
@@ -352,6 +359,7 @@ export function resetConstraintRuntimeForTest() {
 	held.clear();
 	overrides.clear();
 	lastResults.clear();
+	resetGaitForTest();
 	unregister();
 	unregister = registerParkHook(park);
 }

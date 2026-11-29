@@ -2,7 +2,8 @@
 // dispatcher needs on every call, apart from the schemas (personTools.js) so nothing else rides along.
 
 // 107-ui-state: ui_state + scene_stats (the connector's run {ui, stats})
-export const PERSON_TOOL_NAMES = /** @type {const} */ (['files', 'show', 'scene', 'ui_state', 'scene_stats']);
+// 107b-timeline: show_timeline (the connector's timeline {action: "open"})
+export const PERSON_TOOL_NAMES = /** @type {const} */ (['files', 'show', 'scene', 'ui_state', 'scene_stats', 'show_timeline']);
 
 /** tools that only read on these arguments (a read-scoped connector and a viewer may call them) @param {string} name @param {any} args */
 export function personToolReads(name, args) {

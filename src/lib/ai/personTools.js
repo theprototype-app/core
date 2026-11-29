@@ -151,7 +151,30 @@ export const PERSON_AI_TOOLS = [
 			}
 		}
 	},
-	...UI_STATE_AI_TOOLS
+	...UI_STATE_AI_TOOLS,
+	// 107b-timeline (roadmap 107 T1): the timeline tools' half on the person's own screen (timelineShow.js)
+	{
+		type: 'function',
+		function: {
+			name: 'show_timeline',
+			description:
+				"Show the person a sequence, an object's animation or a clip file on THEIR OWN screen, through show's rules (the same first-use question, Back line and pacing; never in Play). " +
+				'sequence = open the Timeline on it; play: true also previews it HERE only (no events fire, nothing is sent; with camera shots it looks through them, which asks to move their view), play: false stops the preview. ' +
+				'object = the Animation panel on it (selects it). file = a .tpanim from the Library in the clip viewer (it plays on its own skeleton; trim, loop and rename there write new files). ' +
+				'Asked: call again with the confirmId. Playing a sequence for everyone is the game\'s: autoplay, or a Play Sequence node.',
+			parameters: {
+				type: 'object',
+				properties: {
+					sequence: { type: 'string', description: 'a sequence id or name' },
+					object: { type: 'string', description: 'an object uuid or exact name' },
+					file: { type: 'string', description: 'a .tpanim in the Library (name or hash)' },
+					play: { type: 'boolean', description: 'with sequence: true = preview here, false = stop the preview' },
+					confirmId: { type: 'string', description: 'from a needsConfirm answer' },
+					wait: { type: 'number', description: 'with confirmId: seconds to wait (at most 60)' }
+				}
+			}
+		}
+	}
 ];
 
 /** how the person's lines name the assistant @param {{by?: string}} [opts] */
@@ -178,5 +201,6 @@ export async function runPersonTool(name, args, opts) {
 	// 107-ui-state
 	if (name === 'ui_state') return (await import('./uiStateTool.js')).uiState(args);
 	if (name === 'scene_stats') return (await import('./uiStateTool.js')).sceneStats(args, { by: byOf(opts) });
+	if (name === 'show_timeline') return (await import('./timelineShow.js')).showTimeline(args, { by: byOf(opts) }); // 107b-timeline
 	return { error: 'unknown tool "' + name + '"' };
 }

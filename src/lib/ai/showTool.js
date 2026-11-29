@@ -675,6 +675,47 @@ export function combinedKinds(action, by) {
 	return [action, ...GRANT_KINDS.filter((k) => k !== action && !allowed(k, by) && answers.get(answerKey(k, by)) !== 'no')];
 }
 
+/**
+ * 107b-timeline (roadmap 107 T1): another person-tab tool's look at the person's screen under show's OWN
+ * rules for one kind — the timeline's local preview moves their view through a sequence's shots, which is
+ * show's camera kind. Same refusals (typing / dragging, a recording or Film, a No, the minute's pacing),
+ * same first-use question and answers, same lifetimes; `run` happens only once allowed (inside the
+ * confirmId repeat when the person was asked). @param {string} kind panel | camera @param {any} args
+ * the calling tool's arguments (their confirmId / wait answer the question) @param {string} by
+ * @param {() => Promise<any>} run @returns {Promise<any>}
+ */
+export async function gateShowKind(kind, args, by, run) {
+	const who = String(by || 'The assistant');
+	if (!GRANT_KINDS.includes(/** @type {any} */ (kind))) return fail('unknown kind ' + kind);
+	const busy = busyReason();
+	if (busy) return fail(busy + ': wait until they stop (try again in a moment)', { busy: true, retryAfter: 3 });
+	const filming = kind === 'camera' ? await busyCamera() : '';
+	if (filming) return fail(filming, { refused: true, busy: true });
+	if (kind === 'camera' && inVR()) return fail('the person is in a VR headset: their view is not moved there', { refused: true });
+	if (answers.get(answerKey(kind, who)) === 'no') return fail('the person said no to letting you ' + KIND_WORDS[kind] + ' in this session: describe where to look instead', { refused: true, denied: true });
+	const wait = calls.check();
+	if (wait) return fail('show is paced (6 a minute): wait ' + wait + ' s', { retryAfter: wait });
+	const go = async () => {
+		calls.note();
+		debug.done++;
+		return run();
+	};
+	if (allowed(kind, who)) return go();
+	return askPerson('show', args, {
+		summary: KIND_WORDS[kind],
+		prompt: 'Let ' + who.replace(/^An /, 'an ') + ' ' + KIND_WORDS[kind] + '?',
+		choices: [...(trustedApp(who) ? [{ label: 'Always', value: 'always' }] : []), { label: 'This time', value: 'session' }, { label: 'No', value: 'no', cancel: true }],
+		apply: async (value) => {
+			if (value === 'always') setAlways(kind, true, who);
+			else answers.set(answerKey(kind, who), 'session');
+			return go();
+		}
+	}).then((r) => {
+		if (r?.cancelled) answers.set(answerKey(kind, who), 'no');
+		return r;
+	});
+}
+
 /** unit / e2e: forget this page's answers and pacing */
 export function showToolResetForTest() {
 	answers.clear();

@@ -36,7 +36,8 @@ import { explorerItems, explorerFolders, itemBlob, itemById, loadExplorer, updat
 import { recycleBinEnabled, deletedLog, isFolderRow, folderRowId, canRestoreDeleted, restoreDeletedItem, restoreDeletedFolder, buildDeletedTree } from '../sharedLibrary';
 import { createCodeFile, createCodeFolder, renameCodeEntry, moveCodeEntry, deleteCodeEntry, deleteCounts, refusal } from '../codeFiles';
 import { nodesBoundTo } from '../scriptAssets';
-import { codeTabs } from '../codeWorkspace';
+import { codeTabs, saveCodeTab, findSources } from '../codeWorkspace';
+import { findInSources } from '../codeFind';
 import { isDirty } from '../codeTabs';
 import { offerUndo } from '../undoToast';
 import { showToast } from '../../stores/appStore';
@@ -64,7 +65,11 @@ import {
 	byteLength,
 	createRateLimit,
 	usersOfFile,
-	holdsValue
+	holdsValue,
+	FIND_MAX_HITS,
+	FIND_MATCH,
+	findQueryProblem,
+	findHitRow
 } from './filesCore.js';
 
 const writes = createRateLimit();
@@ -587,6 +592,91 @@ function restoreAction(args, by) {
 	return { restored: 'file', name: row.name, path: now ? pathOfItem(now, get(explorerFolders)) : row.name, id: now?.id };
 }
 
+// ---------------------------------------------------------------- 107b F1: save the Code tabs, find in files
+
+/** a tab as an answer names it @param {any} t */
+const tabRow = (t) => ({ tab: t.title, kind: t.kind === 'node' ? 'script node' : t.kind === 'behaviour' ? 'behaviour node' : t.kind, ...(isDirty(t) ? { unsaved: true } : {}), ...(t.readOnly ? { readOnly: true } : {}) });
+
+/**
+ * "Save it" / "save all my scripts": the person's own Save (Ctrl+S) on their open Code tabs — their text, their
+ * parse check, the same write and hot reload (codeWorkspace.saveCodeTab). Never types into a buffer. A tab whose
+ * source changed somewhere else since it opened (stale) is left for the person: Save would write over that change,
+ * and the tab's own Load theirs / Keep mine is their choice. A read-only tab has nothing to save.
+ * @param {any} args @param {string} by
+ */
+async function saveAction(args, by) {
+	const all = /** @type {any[]} */ (get(codeTabs));
+	let tabs = all.filter((t) => isDirty(t));
+	if (args.path || args.id) {
+		const { folders, items } = visibleRows();
+		const r = resolveRef(args, folders, items);
+		if (r.type !== 'file') return fail(r.type === 'folder' ? 'save: a file open in the Code tab, not a folder' : notFound(r, 'file'));
+		const tab = all.find((t) => t.kind === 'file' && t.itemId === r.item.id);
+		if (!tab) return fail('"' + r.item.name + '" is not open in the person\'s Code tab: nothing to save (files {action: "write"} changes a file\'s stored text)');
+		if (!isDirty(tab)) return { saved: [], note: '"' + tab.title + '" has no unsaved changes.' };
+		tabs = [tab];
+	}
+	if (!tabs.length) return { saved: [], open: all.slice(0, 30).map(tabRow), note: all.length ? 'No Code tab has unsaved changes.' : 'The Code tab has nothing open.' };
+	/** @type {any[]} */
+	const saved = [];
+	/** @type {any[]} */
+	const left = [];
+	for (const t of tabs.slice(0, 30)) {
+		if (t.readOnly) left.push({ ...tabRow(t), why: 'read-only (a module source): "Make editable copy" makes one that saves' });
+		else if (t.stale) left.push({ ...tabRow(t), why: 'its source changed somewhere else since the person opened it: they choose Load theirs or Keep mine on the tab' });
+		else {
+			const r = await saveCodeTab(t.id, { quiet: true });
+			if (r.ok) saved.push({ tab: t.title, kind: tabRow(t).kind, ...(r.nodes ? { nodes: r.nodes } : {}) });
+			else left.push({ ...tabRow(t), why: r.error ? 'line ' + r.error.line + ': ' + r.error.message + ' (nothing written; the tab shows the error)' : 'not saved (someone else is editing that object, or its node is gone)' });
+		}
+	}
+	writes.note();
+	if (saved.length) showToast(by + ' saved ' + (saved.length === 1 ? '"' + saved[0].tab + '"' : saved.length + ' Code tabs') + (left.length ? ' (' + left.length + ' not saved)' : ''));
+	return {
+		saved,
+		...(left.length ? { notSaved: left } : {}),
+		note: 'The person\'s own Save (Ctrl+S): a node tab\'s code runs from now on, as their own save makes it.'
+	};
+}
+
+/**
+ * Find in files: every source the Code tab's Find in files searches (codeWorkspace.findSources: the open tabs
+ * first with their unsaved text, every Script / Behaviour / built-in code node in every flow, the Library's .js
+ * files; module sources with match "modules"), through its own matcher (codeFind.findInSources). A read.
+ * @param {any} args
+ */
+async function findAction(args) {
+	const query = String(args.text ?? args.find ?? '');
+	const match = Array.isArray(args.match) ? args.match.map(String) : [];
+	const bad = match.filter((m) => !FIND_MATCH.includes(m));
+	if (bad.length) return fail('match: any of ' + FIND_MATCH.join(', '));
+	const problem = findQueryProblem(query, match.includes('regex'));
+	if (problem) return fail(problem);
+	const sources = await findSources({ modules: match.includes('modules') });
+	const out = findInSources(sources, query, { caseSensitive: match.includes('case'), wholeWord: match.includes('word'), regex: match.includes('regex'), maxMatches: FIND_MAX_HITS });
+	if (out.error) return fail('text: not a pattern (' + out.error + ')');
+	const tabs = /** @type {any[]} */ (get(codeTabs));
+	const folders = /** @type {any[]} */ (get(explorerFolders));
+	const pathOfItemId = (/** @type {string} */ id) => {
+		const it = itemById(id);
+		return it ? pathOfItem(it, folders) : null;
+	};
+	const byKey = new Map(sources.map((s) => [s.key, s]));
+	const hits = out.results.map((r) => {
+		const src = /** @type {any} */ (byKey.get(r.key) ?? { title: r.title, request: {} });
+		const tab = src.request?.tabId ? tabs.find((t) => t.id === src.request.tabId) : null;
+		return findHitRow(src, r.matches, { tab, pathOfItemId });
+	});
+	return {
+		text: query,
+		hits,
+		total: out.total,
+		...(out.capped ? { capped: true, narrow: 'More than ' + FIND_MAX_HITS + ' matches: narrow the text (match "word" or "case").' } : {}),
+		searched: sources.length + ' sources' + (match.includes('modules') ? ' (module sources included)' : ' (module sources: match "modules")'),
+		note: DATA_NOTE + ' Show one to the person with show {action: "code", path | node, line}.'
+	};
+}
+
 /**
  * The tool. `by` = how the person's lines name the assistant ("Claude", "The assistant").
  * @param {any} args @param {{by?: string}} [ctx]
@@ -620,8 +710,12 @@ export async function filesTool(args, ctx = {}) {
 			return deleteAction(a, by);
 		case 'restore':
 			return restoreAction(a, by);
+		case 'save':
+			return saveAction(a, by);
+		case 'find':
+			return findAction(a);
 		default:
-			return fail('action: one of list, read, create, write, rename, move, delete, restore');
+			return fail('action: one of list, read, find, create, write, save, rename, move, delete, restore');
 	}
 }
 

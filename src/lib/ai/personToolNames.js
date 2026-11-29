@@ -10,7 +10,7 @@ export const PERSON_TOOL_NAMES = /** @type {const} */ (['files', 'show', 'scene'
 /** tools that only read on these arguments (a read-scoped connector and a viewer may call them) @param {string} name @param {any} args */
 export function personToolReads(name, args) {
 	const action = String(args?.action ?? '');
-	if (name === 'files') return action === 'list' || action === 'read';
+	if (name === 'files') return action === 'list' || action === 'read' || action === 'find'; // 107b F1: find
 	if (name === 'scene') return action === 'list';
 	// 107-panels: the panel registry with each panel's state
 	// 107b L1: the saved layouts' names (panels already lists them)

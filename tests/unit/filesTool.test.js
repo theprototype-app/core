@@ -125,7 +125,7 @@ describe('104 C1 files: the schema agents read', () => {
 	});
 	it('has no action that empties Deleted, shares, or runs', () => {
 		const actions = files.function.parameters.properties.action.enum;
-		expect(actions).toEqual(['list', 'read', 'create', 'write', 'rename', 'move', 'delete', 'restore']);
+		expect(actions).toEqual(['list', 'read', 'find', 'create', 'write', 'save', 'rename', 'move', 'delete', 'restore']); // 107b F1: find, save
 		for (const bad of ['empty', 'purge', 'share', 'run', 'execute']) expect(actions).not.toContain(bad);
 	});
 	it('the schema names the same text kinds filesCore enforces', () => {

@@ -62,6 +62,10 @@ h.run(async () => {
 	const scriptId = flow?.created?.[0]?.id ?? flow?.nodes?.[0]?.id ?? flow?.ids?.[0];
 	h.check(!!scriptId, `a Script node in the box's flow (${short(flow)})`);
 	await h.eventually(() => readOn(B, decal, 'decal.opacity'), (r) => r.v === 1, 'B has the decal', 20000);
+	// 107b-int-1: nothing below asserts on a frame (reads are describe answers, writes replicate as messages), and on a
+	// Deck slot two pages drawing software GL starved every evaluate to 5-8 s (1610 s for the suite, 470 s on the Mac):
+	// stop the drawing through the app's own overload-guard pause (sessions, sockets and stores keep running)
+	for (const p of [A, B]) await p.page.evaluate(() => window.__tp.test.v1.overloadGuard.pauseRendering('e2e: a data-only suite'));
 
 	// ---- describe ------------------------------------------------------------------------------------------
 	const d = await call('list_scene', { describe: box }, 'read');

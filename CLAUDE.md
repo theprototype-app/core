@@ -2896,6 +2896,29 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   (`setScenePhysicsKeys`, no nested merge), so a peer's edit of another key survives. The Inspector's name field goes
   through `renameObject` (a props step) instead of a raw write + `name` send. Suites: unit `history107b`, e2e
   `connector-history-107b` (two tabs: THE PROOF ROW — Undo over Ana's later move is refused and changes nothing).
+- **107b T1 (107b-timeline) — THE TIMELINE, CLIPS AND KEYS BY TOOL; A .TPANIM OPENS.** Connector family `timeline
+  {list, create, edit, keys, clips, play, clip_file, open}` over the fine tools `list_sequences` / `create_sequence` /
+  `edit_sequence` / `list_clips` / `play_clip` / `key_object` / `edit_clip` (`ai/timelineTools.js` schemas, the lazy
+  `timelineRun.js`, the pure `timelineCore.js`) and the person tool `show_timeline` (`timelineShow.js`). NO NEW MESSAGE:
+  a call builds the WHOLE next document in timelineCore and writes it ONCE through the editor's own setter —
+  `setSequence(id, doc)` (never `createSequence`, which also switches the person's Timeline), `animationPreview.writeClip`
+  (the one new export, over `editSet`: one `anim` entry + one `animdata`), clipAssets / clipEdit for clip files (a new
+  motion is always a NEW file, the original stays) — so every call is one undo step a 1.84 peer applies. ONE EASE
+  VOCABULARY for both keyframe systems (linear, smooth, ease-in/out/in-out, overshoot, anticipate, stepped, bounce):
+  curveEdit presets for Timeline property keys, beziers for authored keys where stepped holds with an extra key and
+  bounce inserts curveEdit's touch-downs. Tool rotations are DEGREES (`rotation` on a property track = the quaternion
+  track Film writes); key_object position keys are where it goes and replay from where the object stands (R1); a
+  channel whose first key is after 0 s starts from the value now. `show_timeline` is made of `show` calls (panel /
+  select / reveal), so show's consent, pacing and Back hold unchanged; its local PREVIEW asks show's camera kind only
+  when it looks through shots, via `showTool.gateShowKind` (additive). Playing a sequence for EVERYONE stays the game's
+  (autoplay, a Play Sequence node). Reads (`list_sequences`, `list_clips`) are in all FOUR hand-kept read sets
+  (agentCore, agentLogCore, viewerGate, tests/agent-eval/run.mjs). The listing keeps nested item / track / key shapes as
+  TEXT, not schema (rule 1 lists every nested field name; three copies cost more than the family may add).
+  By hand: a `.tpanim` has a Preview face (`ClipFilePlayer.svelte`, filePreview kind `anim`): it plays on its own
+  skeleton (thumb.js `bodyLines` + format `nodePositionsAt`, no model needed), shows its facts, and Trim / Split here /
+  Loop it write new files beside it; a double-click on a clip with NOTHING selected opens it (with a selection it still
+  plays on that character), and "Play on the selection" is that old double-click. Suites: vitest `timelineCore`; e2e
+  `connector-timeline` (two tabs).
 - **ROADMAP 72 (72-materials) — MATERIAL MAP SLOTS (LK1) AND LOOK ANIMATION IN GLB (LK4).** LK1: `lib/materialMaps.js` (the
   `materialmaps` history kind, write paths, receivers; `setObjectsMapSet` = the one seam a generator such as PBRnxt fills)
   + `lib/materialMapTextures.js` (apply, per-material transform, thumbs) + `materialParamRules.js` (`MAP_SLOTS`, inline

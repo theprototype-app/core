@@ -88,6 +88,13 @@ function answer(tool, args) {
 			return { groups: { Input: ['time', 'uv', 'color'], Math: ['sin', 'multiply', 'add'], Output: ['surface (albedo, emissive, roughness, metalness, opacity)'] } };
 		case 'get_post':
 			return { enabled: false, effects: [] };
+		// 107b-timeline: the room has one sequence (the intro) and the door has a keys clip
+		case 'list_sequences':
+			return args?.sequence
+				? { id: 'seq-intro', name: 'Intro', duration: 10, fps: 30, autoplay: false, loop: false, tracks: [{ id: 'tr-1', kind: 'clip', name: 'Animation', items: [{ id: 'it-1', t: 4, dur: 1.5, object: 'door-1', objectName: 'Door', clip: 'Open', speed: 1 }] }, { id: 'tr-2', kind: 'event', name: 'Event', items: [{ id: 'it-2', t: 5, name: 'lights' }] }] }
+				: { sequences: [{ id: 'seq-intro', name: 'Intro', duration: 10, fps: 30, autoplay: false, loop: false, tracks: [{ id: 'tr-1', kind: 'clip', name: 'Animation', items: 1 }, { id: 'tr-2', kind: 'event', name: 'Event', items: 1 }] }] };
+		case 'list_clips':
+			return args?.object === 'door-1' || args?.object === 'Door' ? { object: 'door-1', name: 'Door', clips: [{ clip: 'Open', id: 'default', kind: 'keys', duration: 1.5, loop: 'once', default: true, channels: ['rotation'] }], playing: null } : { object: args?.object ?? '', clips: [], playing: null, note: 'no clips: key it (timeline {action: "keys"})' };
 		case 'set_sky':
 		case 'set_light':
 			if (!args?.confirmId) return { needsConfirm: true, confirmId: 'c-2', summary: 'the sky and light of the whole scene', note: 'Repeat the call with confirmId (and wait up to 60 s) after telling the person the host was asked.' };

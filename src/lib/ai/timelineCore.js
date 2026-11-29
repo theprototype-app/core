@@ -1,0 +1,701 @@
+// Roadmap 107 part 2 T1 (lane 107b-timeline) — THE PURE HALF of the `timeline` tools: a tool's spec ->
+// a sequence document, an edit of one, the answers a list gives, and keys for a whole object (the
+// Animation panel's authored clip) with easing. Imports only pure leaves (sequenceCore, curveCore,
+// curveEdit, propTracks), so tests/unit/timelineCore.test.js runs it in node.
+//
+// Every write the tools make is ONE document per call: create / edit build the whole next sequence
+// here and timelineTools.js writes it with the Timeline's own setter (setSequence: one `seq` message a
+// 1.84 peer applies, one `seq` undo entry). key_object builds the whole next clip and writes it with
+// the Animation panel's setter (one `animdata` message, one `anim` undo entry).
+//
+// What the store needs from the scene comes in `ctx` (resolvers), so nothing here reads a store:
+//   ctx.object(ref)  -> {uuid, name, camera?: boolean} | null     a uuid or an exact name
+//   ctx.sound(ref)   -> {hash, name} | null                       a Library sound by name or hash
+//   ctx.value(uuid, path) -> the property's value now (curve units) | null (does not apply)
+//   ctx.nameOf(uuid) -> a display name ('' when gone)
+
+import { normalizeSequence, normalizeTrack, normalizeItem, newId, uniqueName, clamp, contentEnd, findSequence, MIN_DURATION, MAX_DURATION } from '../sequenceCore.js';
+import { insertKey, normalizeCurve, widthOf } from '../curveCore.js';
+import { applyPreset } from '../curveEdit.js';
+import { resolvePath, propType } from '../propTracks.js';
+
+/** the one ease vocabulary of the tools (both keyframe systems) */
+export const EASES = /** @type {const} */ (['linear', 'smooth', 'ease-in', 'ease-out', 'ease-in-out', 'overshoot', 'anticipate', 'stepped', 'bounce']);
+
+/** tool ease -> curveEdit preset (Timeline property keys) */
+const CURVE_PRESET = /** @type {Record<string, string>} */ ({
+	linear: 'linear',
+	smooth: 'auto',
+	'ease-in': 'easeIn',
+	'ease-out': 'easeOut',
+	'ease-in-out': 'easeInOut',
+	overshoot: 'overshoot',
+	anticipate: 'anticipate',
+	stepped: 'stepped',
+	bounce: 'bounce'
+});
+
+/** tool ease -> the Animation panel's cubic-bezier (authored keys; stepped and bounce insert keys) */
+export const EASE_BEZIER = /** @type {Record<string, number[]>} */ ({
+	linear: [0, 0, 1, 1],
+	smooth: [0.25, 0.1, 0.25, 1],
+	'ease-in': [0.42, 0, 1, 1],
+	'ease-out': [0, 0, 0.58, 1],
+	'ease-in-out': [0.42, 0, 0.58, 1],
+	overshoot: [0.34, 1.56, 0.64, 1],
+	anticipate: [0.36, 0, 0.66, -0.56]
+});
+
+/** the kinds a tool names, -> the document's kind */
+const KIND_OF = /** @type {Record<string, string>} */ ({ camera: 'camera', shot: 'camera', shots: 'camera', anim: 'anim', clip: 'anim', clips: 'anim', animation: 'anim', audio: 'audio', sound: 'audio', event: 'event', events: 'event', property: 'prop', prop: 'prop' });
+
+/** how many items / keys one call may write (a tool call is a sentence, not a recording) */
+export const MAX_ITEMS = 200;
+export const MAX_KEYS = 400;
+
+const r3 = (/** @type {number} */ v) => Math.round(v * 1000) / 1000 + 0;
+const DEG = Math.PI / 180;
+
+/** @param {any} v */
+const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
+
+/** a refusal the tool returns as it is @param {string} msg */
+class Refusal extends Error {}
+/** @param {string} msg @returns {never} */
+function refuse(msg) {
+	throw new Refusal(msg);
+}
+
+/**
+ * Run a builder; a Refusal becomes {error}. @template T @param {() => T} fn @returns {T | {error: string}}
+ */
+export function attempt(fn) {
+	try {
+		return fn();
+	} catch (e) {
+		if (e instanceof Refusal) return { error: e.message };
+		throw e;
+	}
+}
+
+// ---------------------------------------------------------------- property paths
+
+/**
+ * A tool's property path -> the registry's, and how a tool value becomes a curve value. Rotation is
+ * DEGREES at the tool (as the Timeline shows it) and radians / a quaternion in the document;
+ * `rotation` = [x, y, z] degrees keys the quaternion track Film writes.
+ * @param {string} path @returns {{path: string, type: string, toCurve: (v: any) => any, fromCurve: (v: any) => any}}
+ */
+export function toolPath(path) {
+	const raw = String(path ?? '').trim();
+	if (raw === 'rotation') return { path: 'quaternion', type: 'quat', toCurve: (v) => eulerDegToQuat(v), fromCurve: (v) => quatToEulerDeg(v) };
+	if (raw === 'fov' || raw === 'lens') return toolPath('camera.fov');
+	const p = resolvePath(raw);
+	if (!p) refuse('path "' + raw + '" cannot be keyed on the Timeline. Paths: position, position.x|y|z, rotation ([x, y, z] degrees), rotation.x|y|z (degrees), scale, visible, camera.fov, camera.focus, camera.aperture, camera.roll, camera.exposure, constraint.<id>.weight');
+	const type = propType(p);
+	if (/^rotation\.[xyz]$/.test(p)) return { path: p, type, toCurve: (v) => num(v, p) * DEG, fromCurve: (v) => r3(v / DEG) };
+	if (type === 'step') return { path: p, type, toCurve: (v) => (v === true || v === 1 || v === '1' ? 1 : v === false || v === 0 || v === '0' ? 0 : refuse(p + ' takes true or false')), fromCurve: (v) => !!v };
+	if (type === 'vec3') return { path: p, type, toCurve: (v) => vec3(v, p), fromCurve: (v) => v.map(r3) };
+	return { path: p, type, toCurve: (v) => num(v, p), fromCurve: (v) => (isNum(v) ? r3(v) : v) };
+}
+
+/** @param {any} v @param {string} what */
+function num(v, what) {
+	const n = Number(v);
+	if (v === null || v === '' || typeof v === 'boolean' || !Number.isFinite(n)) refuse(what + ' takes a number (got ' + JSON.stringify(v) + ')');
+	return n;
+}
+
+/** @param {any} v @param {string} what */
+function vec3(v, what) {
+	if (isNum(v)) return [v, v, v]; // a uniform scale
+	if (!Array.isArray(v) || v.length < 3 || !v.slice(0, 3).every(isNum)) refuse(what + ' takes [x, y, z] (got ' + JSON.stringify(v) + ')');
+	return v.slice(0, 3).map(Number);
+}
+
+/** XYZ Euler degrees -> [x, y, z, w] (three's 'XYZ' order) @param {any} v */
+export function eulerDegToQuat(v) {
+	const [x, y, z] = vec3(v, 'rotation').map((d) => (d * DEG) / 2);
+	const c1 = Math.cos(x), c2 = Math.cos(y), c3 = Math.cos(z);
+	const s1 = Math.sin(x), s2 = Math.sin(y), s3 = Math.sin(z);
+	return [s1 * c2 * c3 + c1 * s2 * s3, c1 * s2 * c3 - s1 * c2 * s3, c1 * c2 * s3 + s1 * s2 * c3, c1 * c2 * c3 - s1 * s2 * s3];
+}
+
+/** [x, y, z, w] -> XYZ Euler degrees (three's setFromRotationMatrix, 'XYZ') @param {number[]} q */
+export function quatToEulerDeg(q) {
+	const [x, y, z, w] = q;
+	const m11 = 1 - 2 * (y * y + z * z), m12 = 2 * (x * y - z * w), m13 = 2 * (x * z + y * w);
+	const m22 = 1 - 2 * (x * x + z * z), m23 = 2 * (y * z - x * w);
+	const m32 = 2 * (y * z + x * w), m33 = 1 - 2 * (x * x + y * y);
+	const ey = Math.asin(clamp(m13, -1, 1));
+	let ex, ez;
+	if (Math.abs(m13) < 0.9999999) {
+		ex = Math.atan2(-m23, m33);
+		ez = Math.atan2(-m12, m11);
+	} else {
+		ex = Math.atan2(m32, m22);
+		ez = 0;
+	}
+	return [ex, ey, ez].map((r) => r3(r / DEG));
+}
+
+// ---------------------------------------------------------------- items and tracks
+
+/** @param {any} v @param {string} what */
+function time(v, what) {
+	const t = num(v ?? 0, what);
+	if (t < 0) refuse(what + ' must be 0 or more seconds');
+	return t;
+}
+
+/** @param {string} kind */
+function kindOf(kind) {
+	const k = KIND_OF[String(kind ?? '').toLowerCase()];
+	if (!k) refuse('track kind "' + kind + '": camera (shots), clip (an object\'s animation), audio, event or property');
+	return k;
+}
+
+/**
+ * One item as the document stores it, from the tool's words.
+ * @param {string} kind document kind @param {any} raw @param {any} ctx @param {string} where for errors
+ */
+export function itemFromSpec(kind, raw, ctx, where) {
+	if (!raw || typeof raw !== 'object') refuse(where + ': an item is an object');
+	const base = { t: time(raw.t ?? raw.at, where + '.t'), ...(raw.dur !== undefined || raw.length !== undefined ? { dur: num(raw.dur ?? raw.length, where + '.dur') } : {}) };
+	if (kind === 'camera') {
+		const cam = ctx.object(raw.camera);
+		if (!cam) refuse(where + ': no object "' + raw.camera + '" (a shot names a camera object by uuid or name)');
+		if (!cam.camera) refuse(where + ': "' + cam.name + '" is not a camera (a shot needs a camera object)');
+		let to = '';
+		if (raw.to) {
+			const t2 = ctx.object(raw.to);
+			if (!t2?.camera) refuse(where + '.to: "' + raw.to + '" is not a camera');
+			to = t2.uuid;
+		}
+		const ease = raw.ease === undefined ? 'smooth' : raw.ease;
+		if (ease !== 'smooth' && ease !== 'linear') refuse(where + '.ease: a shot glides smooth or linear');
+		return normalizeItem('camera', { ...base, camera: cam.uuid, to, ease });
+	}
+	if (kind === 'anim') {
+		const o = ctx.object(raw.object ?? raw.target);
+		if (!o) refuse(where + ': no object "' + (raw.object ?? raw.target) + '" (pass its uuid or exact name)');
+		const clip = String(raw.clip ?? '');
+		if (clip && ctx.clipNames && !ctx.clipNames(o.uuid).includes(clip)) {
+			const has = ctx.clipNames(o.uuid);
+			refuse(where + ': "' + o.name + '" has no clip "' + clip + '"' + (has.length ? ' (it has: ' + has.join(', ') + ')' : ' (it has no clips yet: key it with keys, or put a Library clip on it with edit_clip assign)'));
+		}
+		return normalizeItem('anim', { ...base, target: o.uuid, clip, ...(raw.speed !== undefined ? { speed: num(raw.speed, where + '.speed') } : {}) });
+	}
+	if (kind === 'audio') {
+		const s = ctx.sound(raw.sound);
+		if (!s) refuse(where + ': no sound "' + raw.sound + '" in the Library (assets upload or effects sound put one there)');
+		const caption = raw.caption === undefined ? undefined : String(raw.caption).slice(0, 200);
+		return normalizeItem('audio', { ...base, sound: s.hash, name: s.name, ...(raw.gain !== undefined ? { gain: num(raw.gain, where + '.gain') } : {}), ...(caption ? { caption } : {}) });
+	}
+	const name = String(raw.name ?? raw.event ?? '').trim();
+	if (!name) refuse(where + ': an event needs a name (an On Sequence Event node hears it)');
+	return normalizeItem('event', { t: base.t, name: name.slice(0, 80) });
+}
+
+/**
+ * A property track's keys from the tool's [{t, v, ease}]: inserted the curve editor's way, eased with
+ * its presets, marked as the person's own (src 'user', so a Film retake keeps them).
+ * @param {{path: string, type: string, toCurve: (v: any) => any}} p @param {any[]} keys @param {any[]} [into] @param {string} [where]
+ */
+export function propKeys(p, keys, into = [], where = 'keys') {
+	if (!Array.isArray(keys) || !keys.length) refuse(where + ': [{t, v, ease}] (at least one key)');
+	if (keys.length > MAX_KEYS) refuse(where + ': at most ' + MAX_KEYS + ' keys in one call');
+	let out = normalizeCurve(p.type, into);
+	/** @type {[number, string][]} */
+	const eased = [];
+	keys.forEach((k, i) => {
+		if (!k || typeof k !== 'object') refuse(where + '[' + i + ']: {t, v, ease}');
+		const t = time(k.t, where + '[' + i + '].t');
+		const v = p.toCurve(k.v ?? k.value);
+		out = insertKey(p.type, out, t, v, { src: 'user' });
+		if (k.ease !== undefined) {
+			if (!CURVE_PRESET[k.ease]) refuse(where + '[' + i + '].ease: ' + EASES.join(', '));
+			eased.push([t, k.ease]);
+		}
+	});
+	for (const [t, ease] of eased) {
+		const key = out.find((k) => Math.abs(k.t - t) < 1e-6);
+		if (key) out = applyPreset(p.type, out, [key.id], CURVE_PRESET[ease]);
+	}
+	return out;
+}
+
+/**
+ * One track as the document stores it.
+ * @param {any} raw @param {any} ctx @param {string} where
+ */
+export function trackFromSpec(raw, ctx, where) {
+	if (!raw || typeof raw !== 'object') refuse(where + ': a track is {kind, items} or {kind: "property", object, path, keys}');
+	const kind = kindOf(raw.kind);
+	const name = raw.name === undefined ? '' : String(raw.name).slice(0, 80);
+	if (kind === 'prop') {
+		const o = ctx.object(raw.object ?? raw.target);
+		if (!o) refuse(where + ': no object "' + (raw.object ?? raw.target) + '"');
+		const p = toolPath(raw.path);
+		if (ctx.value(o.uuid, p.path) === null) refuse(where + ': ' + p.path + ' does not apply to "' + o.name + '"' + (p.path.startsWith('camera.') ? ' (it is not a camera)' : ''));
+		return normalizeTrack({ kind: 'prop', name, muted: !!raw.muted, target: o.uuid, path: p.path, type: p.type, keys: propKeys(p, raw.keys, [], where + '.keys') });
+	}
+	const list = raw.items ?? raw.shots ?? raw.clips ?? raw.events ?? [];
+	if (!Array.isArray(list)) refuse(where + '.items: a list');
+	return normalizeTrack({ kind, name, muted: !!raw.muted, items: list.map((it, i) => itemFromSpec(kind, it, ctx, where + '.items[' + i + ']')) });
+}
+
+/** the sequence-level fields a tool may set @param {any} set @param {string} where */
+function seqFields(set, where) {
+	if (set === undefined) return {};
+	if (!set || typeof set !== 'object') refuse(where + ': {name, duration, fps, autoplay, loop}');
+	/** @type {any} */
+	const out = {};
+	if (set.name !== undefined) {
+		const n = String(set.name).trim();
+		if (!n) refuse(where + '.name is empty');
+		out.name = n.slice(0, 80);
+	}
+	if (set.duration !== undefined) out.duration = clamp(num(set.duration, where + '.duration'), MIN_DURATION, MAX_DURATION);
+	if (set.fps !== undefined) out.fps = num(set.fps, where + '.fps');
+	if (set.autoplay !== undefined) out.autoplay = !!set.autoplay;
+	if (set.loop !== undefined) out.loop = !!set.loop;
+	return out;
+}
+
+/** @param {any} seq */
+function countItems(seq) {
+	return seq.tracks.reduce((/** @type {number} */ n, /** @type {any} */ tr) => n + (tr.items?.length ?? 0) + (tr.keys?.length ?? 0), 0);
+}
+
+/**
+ * create_sequence: a whole new document. `duration` left out = long enough for what it holds (at
+ * least the Timeline's default 10 s).
+ * @param {any} args @param {Record<string, any>} all the sequences now @param {any} ctx
+ * @returns {{id: string, doc: any}}
+ */
+export function buildSequence(args, all, ctx) {
+	const a = args && typeof args === 'object' ? args : {};
+	const fields = seqFields({ name: a.name, duration: a.duration, fps: a.fps, autoplay: a.autoplay, loop: a.loop }, 'create');
+	const taken = Object.values(all).map((s) => String(s.name));
+	if (fields.name && taken.some((n) => n.toLowerCase() === fields.name.toLowerCase())) refuse('a sequence called "' + fields.name + '" exists: edit it, or pick another name');
+	const tracks = (Array.isArray(a.tracks) ? a.tracks : a.tracks === undefined ? [] : refuse('tracks: a list')).map((/** @type {any} */ t, /** @type {number} */ i) => trackFromSpec(t, ctx, 'tracks[' + i + ']'));
+	const id = newId('seq');
+	const doc = normalizeSequence({ id, ...fields, name: fields.name ?? uniqueName(taken), tracks });
+	if (countItems(doc) > MAX_ITEMS + MAX_KEYS) refuse('too much for one call: at most ' + MAX_ITEMS + ' items');
+	if (fields.duration === undefined) doc.duration = clamp(Math.max(10, Math.ceil(contentEnd(doc) * 10) / 10), MIN_DURATION, MAX_DURATION);
+	return { id, doc };
+}
+
+/** find a track by id or (case-insensitive) name @param {any} seq @param {any} ref */
+function trackRef(seq, ref) {
+	const key = String(ref ?? '').trim();
+	const hit = seq.tracks.find((/** @type {any} */ tr) => tr.id === key) ?? seq.tracks.find((/** @type {any} */ tr) => String(tr.name).toLowerCase() === key.toLowerCase());
+	if (!hit) refuse('no track "' + key + '" in "' + seq.name + '" (tracks: ' + (seq.tracks.map((/** @type {any} */ t) => t.name + ' ' + t.id).join(', ') || 'none') + ')');
+	return hit;
+}
+
+/**
+ * edit_sequence: the next document from the current one. ONE result, so the tool writes it once (one
+ * message, one undo step). Order: set, remove, change, add, fit.
+ * @param {any} seq the current document @param {any} args @param {Record<string, any>} all @param {any} ctx
+ * @returns {{doc: any, added: string[], removed: string[], changed: string[]}}
+ */
+export function editSequenceDoc(seq, args, all, ctx) {
+	const a = args && typeof args === 'object' ? args : {};
+	const doc = structuredClone(seq);
+	const fields = seqFields(a.set, 'set');
+	if (fields.name && Object.values(all).some((s) => s.id !== seq.id && String(s.name).toLowerCase() === fields.name.toLowerCase())) refuse('a sequence called "' + fields.name + '" exists');
+	Object.assign(doc, fields);
+	/** @type {string[]} */
+	const removed = [];
+	/** @type {string[]} */
+	const changed = [];
+	/** @type {string[]} */
+	const added = [];
+	for (const id of a.remove === undefined ? [] : Array.isArray(a.remove) ? a.remove : refuse('remove: a list of track or item ids')) {
+		const key = String(id);
+		const before = doc.tracks.length;
+		doc.tracks = doc.tracks.filter((/** @type {any} */ tr) => tr.id !== key);
+		if (doc.tracks.length < before) {
+			removed.push(key);
+			continue;
+		}
+		let hit = false;
+		for (const tr of doc.tracks) {
+			const n = tr.items.length;
+			tr.items = tr.items.filter((/** @type {any} */ it) => it.id !== key);
+			if (tr.items.length < n) hit = true;
+		}
+		if (!hit) refuse('remove: no track or item "' + key + '" in "' + seq.name + '" (list {sequence} shows the ids)');
+		removed.push(key);
+	}
+	const changes = a.change === undefined ? [] : Array.isArray(a.change) ? a.change : refuse('change: a list of {id, ...fields}');
+	changes.forEach((/** @type {any} */ c, /** @type {number} */ i) => {
+		const where = 'change[' + i + ']';
+		const key = String(c?.id ?? '');
+		const tr = doc.tracks.find((/** @type {any} */ t) => t.id === key);
+		if (tr) {
+			if (c.name !== undefined) tr.name = String(c.name).slice(0, 80);
+			if (c.muted !== undefined) tr.muted = !!c.muted;
+			if (c.keys !== undefined) {
+				if (tr.kind !== 'prop') refuse(where + ': keys go on a property track');
+				const p = toolPathForTrack(tr);
+				tr.keys = propKeys(p, c.keys, c.replace === true ? [] : tr.keys, where + '.keys');
+			}
+			changed.push(key);
+			return;
+		}
+		for (const t of doc.tracks) {
+			const at = t.items.findIndex((/** @type {any} */ it) => it.id === key);
+			if (at < 0) continue;
+			const cur = t.items[at];
+			const merged = { ...publicItem(t.kind, cur), ...stripId(c) };
+			const next = itemFromSpec(t.kind, merged, ctx, where);
+			t.items[at] = { ...cur, ...next, id: cur.id };
+			if (c.caption === '' || c.caption === null) delete t.items[at].caption;
+			changed.push(key);
+			return;
+		}
+		refuse(where + ': no track or item "' + key + '" (list {sequence} shows the ids)');
+	});
+	const adds = a.add === undefined ? [] : Array.isArray(a.add) ? a.add : refuse('add: a list of tracks, or {track, items} / {track, keys}');
+	adds.forEach((/** @type {any} */ spec, /** @type {number} */ i) => {
+		const where = 'add[' + i + ']';
+		if (spec?.track !== undefined && spec.kind === undefined) {
+			const tr = trackRef(doc, spec.track);
+			if (tr.kind === 'prop') {
+				if (!spec.keys) refuse(where + ': a property track takes keys');
+				tr.keys = propKeys(toolPathForTrack(tr), spec.keys, tr.keys, where + '.keys');
+				changed.push(tr.id);
+				return;
+			}
+			const list = spec.items ?? spec.shots ?? spec.clips ?? spec.events;
+			if (!Array.isArray(list) || !list.length) refuse(where + '.items: the items to put on "' + tr.name + '"');
+			for (const [n, it] of list.entries()) {
+				const item = itemFromSpec(tr.kind, it, ctx, where + '.items[' + n + ']');
+				tr.items.push(item);
+				added.push(item.id);
+			}
+			tr.items.sort((/** @type {any} */ x, /** @type {any} */ y) => x.t - y.t);
+			return;
+		}
+		const track = trackFromSpec(spec, ctx, where);
+		doc.tracks.push(track);
+		added.push(track.id);
+	});
+	if (a.fit === true) doc.duration = clamp(Math.max(MIN_DURATION, Math.ceil(contentEnd(doc) * 100) / 100), MIN_DURATION, MAX_DURATION);
+	const next = normalizeSequence({ ...doc, id: seq.id });
+	if (countItems(next) > MAX_ITEMS * 10) refuse('this sequence would hold too much');
+	return { doc: next, added, removed, changed };
+}
+
+/** @param {any} c */
+function stripId(c) {
+	const { id: _id, ...rest } = c ?? {};
+	return rest;
+}
+
+/** the tool path of a property track already in a document @param {any} tr */
+function toolPathForTrack(tr) {
+	return tr.path === 'quaternion' ? toolPath('rotation') : toolPath(tr.path);
+}
+
+/** an item in the tool's words (the shape itemFromSpec reads back) @param {string} kind @param {any} it */
+function publicItem(kind, it) {
+	if (kind === 'camera') return { t: it.t, dur: it.dur, camera: it.camera, ...(it.to ? { to: it.to } : {}), ease: it.ease };
+	if (kind === 'anim') return { t: it.t, dur: it.dur, object: it.target, clip: it.clip, speed: it.speed };
+	if (kind === 'audio') return { t: it.t, dur: it.dur, sound: it.sound, gain: it.gain, ...(it.caption ? { caption: it.caption } : {}) };
+	return { t: it.t, name: it.name };
+}
+
+// ---------------------------------------------------------------- answers
+
+/**
+ * One sequence as list answers it. `full` adds every item and key (names, not only uuids).
+ * @param {any} seq @param {(uuid: string) => string} nameOf @param {{full?: boolean, playing?: boolean}} [opts]
+ */
+export function describeSequence(seq, nameOf, opts = {}) {
+	const s = normalizeSequence(seq);
+	const out = /** @type {any} */ ({ id: s.id, name: s.name, duration: r3(s.duration), fps: s.fps, autoplay: s.autoplay, loop: s.loop });
+	if (opts.playing) out.previewing = true;
+	const end = contentEnd(s);
+	if (end > s.duration + 1e-6) out.note = 'items run past the end (' + r3(end) + ' s): edit {fit: true} grows it';
+	if (!opts.full) {
+		out.tracks = s.tracks.map((/** @type {any} */ tr) => ({ id: tr.id, kind: tr.kind === 'anim' ? 'clip' : tr.kind === 'prop' ? 'property' : tr.kind, name: tr.name, ...(tr.kind === 'prop' ? { keys: tr.keys.length } : { items: tr.items.length }) }));
+		return out;
+	}
+	out.tracks = s.tracks.map((/** @type {any} */ tr) => {
+		const head = { id: tr.id, kind: tr.kind === 'anim' ? 'clip' : tr.kind === 'prop' ? 'property' : tr.kind, name: tr.name, ...(tr.muted ? { muted: true } : {}) };
+		if (tr.kind === 'prop') {
+			const p = toolPathForTrack(tr);
+			return { ...head, object: tr.target, objectName: nameOf(tr.target) || '(gone)', path: tr.path === 'quaternion' ? 'rotation' : tr.path, keys: tr.keys.map((/** @type {any} */ k) => ({ t: r3(k.t), v: p.fromCurve(k.v) })) };
+		}
+		if (!['camera', 'anim', 'audio', 'event'].includes(tr.kind)) return { ...head, note: 'a newer kind of track: kept as it is' };
+		return {
+			...head,
+			items: tr.items.map((/** @type {any} */ it) => {
+				const base = { id: it.id, t: r3(it.t), ...(tr.kind === 'event' ? {} : { dur: r3(it.dur) }) };
+				if (tr.kind === 'camera') return { ...base, camera: it.camera, cameraName: nameOf(it.camera) || '(gone)', ...(it.to ? { to: it.to, toName: nameOf(it.to) || '(gone)' } : {}), ease: it.ease };
+				if (tr.kind === 'anim') return { ...base, object: it.target, objectName: nameOf(it.target) || '(gone)', clip: it.clip || '(its default clip)', speed: it.speed };
+				if (tr.kind === 'audio') return { ...base, sound: it.name || it.sound, gain: it.gain, ...(it.caption ? { caption: it.caption } : {}) };
+				return { ...base, name: it.name };
+			})
+		};
+	});
+	return out;
+}
+
+/** the sequence a tool names (id or name), or a refusal listing what there is @param {Record<string, any>} all @param {any} ref */
+export function sequenceRef(all, ref) {
+	const hit = findSequence(all, String(ref ?? ''));
+	if (hit) return hit;
+	const names = Object.values(all).map((s) => '"' + s.name + '"');
+	return refuse(ref ? 'no sequence "' + ref + '"' + (names.length ? ' (there are: ' + names.join(', ') + ')' : ' (the scene has none: create one)') : 'sequence: the id or name of a sequence (list shows them)');
+}
+
+// ---------------------------------------------------------------- whole-object keys (authored clips)
+
+/**
+ * The tool's key fields -> the Animation panel's channels. A compound field splits into its scalar
+ * channels exactly as the panel stores them (rotation in radians, colour 0-1 per component).
+ */
+export const KEY_FIELDS = /** @type {const} */ (['position', 'rotation', 'scale', 'opacity', 'color', 'visible', 'light', 'fov', 'metalness', 'roughness', 'emissive']);
+
+/** "#rrggbb" or [r, g, b] (0-1, sRGB) -> linear 0-1 components (three's working colour space) @param {any} v */
+export function colorToLinear(v) {
+	/** @type {number[]} */
+	let srgb;
+	if (typeof v === 'string' && /^#?[0-9a-f]{6}$/i.test(v.trim())) {
+		const h = v.trim().replace('#', '');
+		srgb = [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16) / 255);
+	} else if (Array.isArray(v) && v.length >= 3 && v.slice(0, 3).every(isNum)) srgb = v.slice(0, 3).map((c) => clamp(Number(c), 0, 1));
+	else return refuse('color takes "#rrggbb" or [r, g, b] from 0 to 1');
+	return srgb.map((c) => (c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4)));
+}
+
+/**
+ * One key's fields -> {channel: value} for the panel's channels.
+ * @param {any} k @param {string} where @returns {Record<string, number>}
+ */
+export function channelsOfKey(k, where) {
+	/** @type {Record<string, number>} */
+	const out = {};
+	if (k.position !== undefined) vec3(k.position, where + '.position').forEach((v, i) => (out['pos.' + 'xyz'[i]] = v));
+	if (k.rotation !== undefined) vec3(k.rotation, where + '.rotation').forEach((v, i) => (out['rot.' + 'xyz'[i]] = v * DEG));
+	if (k.scale !== undefined) {
+		if (isNum(k.scale)) out.scale = k.scale;
+		else vec3(k.scale, where + '.scale').forEach((v, i) => (out['scale.' + 'xyz'[i]] = v));
+	}
+	if (k.opacity !== undefined) out.opacity = clamp(num(k.opacity, where + '.opacity'), 0, 1);
+	if (k.color !== undefined) colorToLinear(k.color).forEach((v, i) => (out['color.' + 'rgb'[i]] = v));
+	if (k.visible !== undefined) out.visible = k.visible === true || k.visible === 1 ? 1 : k.visible === false || k.visible === 0 ? 0 : refuse(where + '.visible takes true or false');
+	if (k.light !== undefined) out['light.intensity'] = Math.max(0, num(k.light, where + '.light'));
+	if (k.fov !== undefined) out['camera.fov'] = clamp(num(k.fov, where + '.fov'), 1, 179);
+	for (const f of /** @type {const} */ (['metalness', 'roughness'])) if (k[f] !== undefined) out[f] = clamp(num(k[f], where + '.' + f), 0, 1);
+	if (k.emissive !== undefined) out.emissive = Math.max(0, num(k.emissive, where + '.emissive'));
+	return out;
+}
+
+/** what a channel is called in the tool's words @param {string} ch */
+export function fieldOfChannel(ch) {
+	if (ch.startsWith('pos.')) return 'position';
+	if (ch.startsWith('rot.')) return 'rotation';
+	if (ch.startsWith('scale')) return 'scale';
+	if (ch.startsWith('color.')) return 'color';
+	if (ch === 'light.intensity') return 'light';
+	if (ch === 'camera.fov') return 'fov';
+	return ch;
+}
+
+/** easeOutBounce's touch-downs and peaks, as curveEdit draws them (fraction of time, of value) */
+const BOUNCE = [
+	[1 / 2.75, 1, 'touch'],
+	[1.5 / 2.75, 0.75, 'peak'],
+	[2 / 2.75, 1, 'touch'],
+	[2.25 / 2.75, 0.9375, 'peak'],
+	[2.5 / 2.75, 1, 'touch'],
+	[2.625 / 2.75, 0.984375, 'peak']
+];
+
+/**
+ * The keys of one channel with their eases made real: a bezier on the key, a held value for stepped
+ * (an extra key just before the next), a bounce as the touch-down keys curveEdit inserts.
+ * @param {{t: number, v: number, ease: string}[]} keys sorted @returns {{t: number, v: number, ease?: number[]}[]}
+ */
+export function easedKeys(keys) {
+	/** @type {{t: number, v: number, ease?: number[]}[]} */
+	const out = [];
+	keys.forEach((k, n) => {
+		const next = keys[n + 1];
+		if (!next || (k.ease !== 'stepped' && k.ease !== 'bounce')) {
+			out.push({ t: k.t, v: k.v, ease: [...(EASE_BEZIER[k.ease] ?? EASE_BEZIER['ease-in-out'])] });
+			return;
+		}
+		const dt = next.t - k.t;
+		const dv = next.v - k.v;
+		if (k.ease === 'stepped') {
+			out.push({ t: k.t, v: k.v, ease: [...EASE_BEZIER.linear] });
+			if (dt > 0.002) out.push({ t: next.t - 0.001, v: k.v, ease: [...EASE_BEZIER.linear] });
+			return;
+		}
+		// bounce: fall in (ease-in) to each touch-down, rise out (ease-out) to each peak
+		out.push({ t: k.t, v: k.v, ease: [...EASE_BEZIER['ease-in']] });
+		for (const [ft, fv, kind] of BOUNCE.slice(0, -1)) out.push({ t: k.t + /** @type {number} */ (ft) * dt, v: k.v + /** @type {number} */ (fv) * dv, ease: [...EASE_BEZIER[kind === 'touch' ? 'ease-out' : 'ease-in']] });
+		const last = BOUNCE[BOUNCE.length - 1];
+		out.push({ t: k.t + /** @type {number} */ (last[0]) * dt, v: k.v + /** @type {number} */ (last[1]) * dv, ease: [...EASE_BEZIER['ease-in']] });
+	});
+	return out;
+}
+
+/**
+ * key_object: the next authored clip of one object. Each channel a key names is REPLACED by the
+ * call's keys (the clip's other channels stay, unless `clear`); a channel whose first key comes after
+ * 0 s starts from the object's value now (so "fade out from 1 s to 3 s" holds until 1 s). Position
+ * keys are where it goes; the panel replays a movement from where the object stands when it plays
+ * (relative to the first key), so a moved object still runs the same path from its new place.
+ * @param {any} clip the clip now (null = a new one) @param {any} spec the tool's args
+ * @param {{value: (channel: string) => number, applies: (channel: string) => boolean, name: string}} obj
+ * @returns {{clip: any, channels: string[], fields: string[]}}
+ */
+export function buildAuthoredClip(clip, spec, obj) {
+	const keys = spec.keys;
+	if (!Array.isArray(keys) || !keys.length) refuse('keys: [{t, position | rotation | scale | opacity | color | visible | light | fov | metalness | roughness | emissive, ease}]');
+	if (keys.length > MAX_KEYS) refuse('keys: at most ' + MAX_KEYS + ' in one call');
+	/** @type {Map<string, {t: number, v: number, ease: string}[]>} */
+	const per = new Map();
+	keys.forEach((/** @type {any} */ k, /** @type {number} */ i) => {
+		const where = 'keys[' + i + ']';
+		if (!k || typeof k !== 'object') refuse(where + ': {t, ...values, ease}');
+		const t = time(k.t, where + '.t');
+		const ease = k.ease === undefined ? String(spec.ease ?? 'ease-in-out') : String(k.ease);
+		if (!(/** @type {readonly string[]} */ (EASES)).includes(ease)) refuse(where + '.ease: ' + EASES.join(', '));
+		const values = channelsOfKey(k, where);
+		if (!Object.keys(values).length) refuse(where + ': no value to key (' + KEY_FIELDS.join(', ') + ')');
+		for (const [ch, v] of Object.entries(values)) {
+			if (!obj.applies(ch)) refuse(where + ': ' + fieldOfChannel(ch) + ' does not apply to "' + obj.name + '"' + (ch === 'light.intensity' ? ' (it is not a light)' : ch === 'camera.fov' ? ' (it is not a perspective camera)' : ' (it has no material for it)'));
+			const list = per.get(ch) ?? [];
+			const same = list.findIndex((x) => Math.abs(x.t - t) < 1e-4);
+			if (same >= 0) list[same] = { t, v, ease };
+			else list.push({ t, v, ease });
+			per.set(ch, list);
+		}
+	});
+	const base = clip && !spec.clear ? structuredClone(clip) : { name: 'Movement', tracks: [], duration: 2, loop: 'loop' };
+	let end = 0;
+	for (const [ch, list] of per) {
+		list.sort((a, b) => a.t - b.t);
+		if (list[0].t > 1e-4) list.unshift({ t: 0, v: obj.value(ch), ease: list[0].ease === 'stepped' ? 'stepped' : 'linear' });
+		const made = easedKeys(list);
+		end = Math.max(end, made[made.length - 1].t);
+		const track = { id: 'k' + Math.random().toString(36).slice(2, 10), channel: ch, keys: made };
+		const at = base.tracks.findIndex((/** @type {any} */ tr) => tr.channel === ch);
+		if (at >= 0) base.tracks[at] = { ...track, id: base.tracks[at].id };
+		else base.tracks.push(track);
+	}
+	if (spec.name !== undefined) base.name = String(spec.name).trim().slice(0, 80) || base.name;
+	if (spec.duration !== undefined) base.duration = Math.max(0.05, num(spec.duration, 'duration'));
+	else base.duration = Math.max(clip && !spec.clear ? Number(base.duration) || 0 : 0, end, 0.05);
+	if (spec.loop !== undefined) {
+		const loop = spec.loop === true ? 'loop' : spec.loop === false ? 'once' : String(spec.loop);
+		if (!['loop', 'once', 'pingpong'].includes(loop)) refuse('loop: loop, once or pingpong');
+		base.loop = loop;
+	}
+	return { clip: base, channels: [...per.keys()], fields: [...new Set([...per.keys()].map(fieldOfChannel))] };
+}
+
+/**
+ * An authored clip in the tool's words (list_clips): channels back as the key fields, rotation in
+ * degrees; values rounded. @param {string} id @param {any} clip @param {boolean} active
+ */
+export function describeAuthoredClip(id, clip, active) {
+	/** @type {Record<string, any[]>} */
+	const fields = {};
+	for (const tr of clip.tracks ?? []) {
+		const f = fieldOfChannel(tr.channel);
+		const deg = tr.channel.startsWith('rot.');
+		(fields[f] ??= []).push({ channel: tr.channel, keys: tr.keys.map((/** @type {any} */ k) => [r3(k.t), r3(deg ? k.v / DEG : k.v)]) });
+	}
+	return { clip: clip.name, id, kind: 'keys', duration: r3(clip.duration), loop: clip.loop, ...(active ? { default: true } : {}), ...(clip.markers?.length ? { markers: clip.markers.map((/** @type {any} */ m) => ({ t: r3(m.t), name: m.name })) } : {}), channels: fields };
+}
+
+/**
+ * A `.tpanim`'s contents in the tool's words: the facts and every track (which node, which property,
+ * how many keys, over which times). `track` = one track's keys too (values rounded; rotation as XYZ
+ * degrees), at most `MAX_KEYS`.
+ * @param {any} tp a decoded TpClip @param {{track?: number}} [opts]
+ */
+export function describeClipFile(tp, opts = {}) {
+	const nodeName = (/** @type {number} */ i) => {
+		if (tp.humanoid) for (const [bone, n] of Object.entries(tp.humanoid)) if (n === i) return bone;
+		return tp.nodes[i]?.name ?? '#' + i;
+	};
+	const tracks = tp.tracks.map((/** @type {any} */ tr, /** @type {number} */ i) => ({
+		track: i,
+		node: nodeName(tr.node),
+		property: tr.path === 'translation' ? 'position' : tr.path,
+		keys: tr.times.length,
+		from: r3(tr.times[0] ?? 0),
+		to: r3(tr.times[tr.times.length - 1] ?? 0),
+		...(tr.interp && tr.interp !== 'LINEAR' ? { interpolation: tr.interp.toLowerCase() } : {})
+	}));
+	const out = /** @type {any} */ ({
+		clip: tp.name,
+		duration: r3(tp.duration),
+		fps: tp.fps,
+		frames: tp.frames,
+		loop: tp.loop,
+		rootMotion: tp.rootMotion,
+		humanoid: !!tp.humanoid,
+		bones: tp.humanoid ? Object.keys(tp.humanoid).length : tp.nodes.length,
+		...(tp.provenance ? { madeBy: tp.provenance.tool ?? undefined, from: tp.provenance.source ?? undefined } : {}),
+		tracks: tracks.length > 120 ? tracks.slice(0, 120) : tracks,
+		...(tracks.length > 120 ? { more: tracks.length - 120 + ' more tracks: ask for one by number (track)' } : {})
+	});
+	if (opts.track !== undefined) {
+		const tr = tp.tracks[Number(opts.track)];
+		if (!tr) refuse('track ' + opts.track + ': this clip has tracks 0 to ' + (tp.tracks.length - 1));
+		const w = tr.path === 'rotation' ? 4 : 3;
+		const n = Math.min(tr.times.length, MAX_KEYS);
+		/** @type {any[]} */
+		const keys = [];
+		for (let k = 0; k < n; k++) {
+			const v = Array.from(tr.values.slice(k * w, k * w + w));
+			keys.push([r3(tr.times[k]), w === 4 ? quatToEulerDeg(/** @type {number[]} */ (v)) : v.map(r3)]);
+		}
+		out.keys = { track: Number(opts.track), node: nodeName(tr.node), property: tr.path === 'translation' ? 'position' : tr.path === 'rotation' ? 'rotation (XYZ degrees)' : tr.path, keys, ...(tr.times.length > n ? { more: tr.times.length - n } : {}) };
+	}
+	return out;
+}
+
+/**
+ * Edit one track of a `.tpanim` (a new clip; the caller saves it as a new file, the clip tools' rule):
+ * the tool's [[t, value], ...] replace the track's keys, LINEAR between them. A rotation is XYZ degrees,
+ * a position / scale [x, y, z] in the file's units. The clip's length grows to the last key.
+ * @param {any} tp a decoded TpClip @param {number} index @param {any[]} keys @returns {any} the new TpClip
+ */
+export function withTrackKeys(tp, index, keys) {
+	const tr = tp.tracks[Number(index)];
+	if (!tr) refuse('track ' + index + ': this clip has tracks 0 to ' + (tp.tracks.length - 1));
+	if (!Array.isArray(keys) || keys.length < 1) refuse('keys: [[t, value], ...] (list_clips {file, track} shows them)');
+	if (keys.length > MAX_KEYS) refuse('keys: at most ' + MAX_KEYS);
+	const rot = tr.path === 'rotation';
+	const rows = keys.map((/** @type {any} */ k, /** @type {number} */ i) => {
+		if (!Array.isArray(k) || k.length < 2) refuse('keys[' + i + ']: [t, value]');
+		const t = time(k[0], 'keys[' + i + '][0]');
+		const v = rot ? eulerDegToQuat(k[1]) : vec3(k[1], 'keys[' + i + '][1]');
+		return /** @type {[number, number[]]} */ ([t, v]);
+	});
+	rows.sort((a, b) => a[0] - b[0]);
+	for (let i = 1; i < rows.length; i++) if (rows[i][0] - rows[i - 1][0] < 1e-6) refuse('keys: two keys at ' + rows[i][0] + ' s');
+	const w = rot ? 4 : 3;
+	const times = new Float32Array(rows.map((r) => r[0]));
+	const values = new Float32Array(rows.length * w);
+	rows.forEach((r, i) => values.set(r[1], i * w));
+	const { inT: _i, outT: _o, ...rest } = tr;
+	const tracks = tp.tracks.map((/** @type {any} */ x, /** @type {number} */ i) => (i === Number(index) ? { ...rest, times, values, interp: 'LINEAR' } : x));
+	const duration = Math.max(tp.duration, rows[rows.length - 1][0]);
+	return { ...tp, tracks, duration, frames: Math.round(duration * tp.fps) };
+}
+
+export { widthOf };

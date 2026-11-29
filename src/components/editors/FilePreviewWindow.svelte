@@ -52,6 +52,9 @@
 	import ModelPreview from './ModelPreview.svelte';
 	import { get } from 'svelte/store';
 	import AudioPlayer from './AudioPlayer.svelte';
+	// 107b-timeline: the .tpanim face (static, as the audio player: this window is itself a lazy chunk and the
+	// export-manifest file ceiling counts every chunk)
+	import ClipFilePlayer from './ClipFilePlayer.svelte';
 	import { soundEdits } from '$lib/soundEdits';
 	import AnimationPlayer from './AnimationPlayer.svelte';
 	import { keyOf } from '$lib/keyOf';
@@ -128,6 +131,8 @@
 	let model: any = $state(null);
 	/** the transport itself, for the keys — see its note on why the arithmetic lives there */
 	let animPlayer: any = $state(null);
+	/** 107b-timeline: the clip file face (Space plays it) */
+	let clipPlayer: any = $state(null);
 
 	/**
 	 * R22 ROUND 23 (user): "if window size is small (or resized) without space to show all
@@ -384,6 +389,7 @@
 				stop();
 				if (face === 'audio') player?.toggle?.();
 				else if (face === 'object') animPlayer?.toggle?.();
+				else if (face === 'anim') clipPlayer?.toggle?.();
 				return;
 			}
 			if (typing) return;
@@ -793,7 +799,7 @@
 		if (await closePreviewGuarded(winId)) openedFor = null;
 	}
 
-	const ICONS: any = { image: 'image', audio: 'audio-lines', object: 'box', folder: 'folder', text: 'file-text', empty: 'eye', video: 'video' };
+	const ICONS: any = { image: 'image', audio: 'audio-lines', object: 'box', folder: 'folder', text: 'file-text', empty: 'eye', video: 'video', anim: 'person-standing' };
 </script>
 
 {#if target}
@@ -1131,6 +1137,11 @@
 				     turntable is made to loop -->
 				{#key target.url}
 					<video id="preview-video" class="pv-video" src={target.url} controls autoplay muted loop playsinline></video>
+				{/key}
+			{:else if face === 'anim'}
+				<!-- 107b-timeline: a .tpanim plays on its own skeleton; trim / split / loop write new files -->
+				{#key target.itemId}
+					<ClipFilePlayer bind:this={clipPlayer} itemId={target.itemId ?? ''} name={target.name ?? target.title} />
 				{/key}
 			{:else if face === 'audio'}
 				<!-- SLIM AND WIDE, whatever the window's height: the strip sits at the bottom and

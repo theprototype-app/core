@@ -127,6 +127,38 @@
 		"description": "c4be7584ee76",
 		"brief": "1bfb7a073fa0"
 	},
+	"list_sequences": {
+		"description": "da9906fa7376",
+		"brief": "4b1b47356372"
+	},
+	"create_sequence": {
+		"description": "c036e42c036e",
+		"brief": "48e4b1292a5f"
+	},
+	"edit_sequence": {
+		"description": "6136ea10a215",
+		"brief": "fa4e244d5f0b"
+	},
+	"key_object": {
+		"description": "a926511f5309",
+		"brief": "9d61bae0f61d"
+	},
+	"list_clips": {
+		"description": "15924db5b60a",
+		"brief": "f03fdcc5bfed"
+	},
+	"play_clip": {
+		"description": "bb3a8e804658",
+		"brief": "35c122afbe41"
+	},
+	"edit_clip": {
+		"description": "917b73c5fabe",
+		"brief": "b8546eea8859"
+	},
+	"show_timeline": {
+		"description": "f52c0c5e3845",
+		"brief": "6ee0c682af4f"
+	},
 	"terrain": {
 		"description": "f69b1c79a7b4",
 		"brief": "f95582a555dc"

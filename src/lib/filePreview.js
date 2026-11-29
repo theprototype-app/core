@@ -29,7 +29,7 @@ import { safeStorage } from './safeStorage';
  * `.tpscene` opens a world, so neither belongs in a walk through pictures — stepping onto
  * one would either do nothing or replace the scene, and both are worse than skipping it.
  */
-export const PREVIEW_KINDS = ['image', 'audio', 'video', 'object', 'prefab', 'text'];
+export const PREVIEW_KINDS = ['image', 'audio', 'video', 'object', 'prefab', 'text', 'anim'];
 
 /**
  * Which face the window draws for a row. Returns null for anything it cannot show, which
@@ -39,7 +39,8 @@ export const PREVIEW_KINDS = ['image', 'audio', 'video', 'object', 'prefab', 'te
  * follows the Explorer selection and the owner's list for it is "text / image / 3D / sound", so
  * stepping PAST something the window can show would read as broken. Opening it for editing is
  * still the Explorer's double-click (the code editor); a `.tpscene` still has no face.
- * @returns {'folder'|'image'|'audio'|'video'|'object'|'text'|null}
+ * 107b-timeline (owner 29 Nov): a `.tpanim` clip has a face too — it plays on its own skeleton (ClipFilePlayer).
+ * @returns {'folder'|'image'|'audio'|'video'|'object'|'text'|'anim'|null}
  */
 export function previewFaceOf(entry) {
 	if (!entry) return null;
@@ -54,6 +55,7 @@ export function previewFaceOf(entry) {
 	if (item?.kind === 'video') return 'video';
 	if (item?.kind === 'object' || item?.kind === 'prefab') return 'object';
 	if (item?.kind === 'text') return 'text';
+	if (item?.kind === 'anim') return 'anim';
 	return null;
 }
 

@@ -70,6 +70,10 @@
 		{ "id": "undo-mine", "say": "Undo my last two changes, the ones I made by hand, not yours.", "pass": [{ "tool": "undo_last", "with": "press" }], "partial": [{ "tool": "undo_last" }] },
 		{ "id": "undo-back-to", "say": "Go back in my undo history to just before I moved the lamp.", "pass": [{ "tool": "undo_last", "with": "to" }], "partial": [{ "tool": "undo_last", "with": "press" }] },
 		{ "id": "undo-preview", "say": "Before you undo anything, tell me what your undo would take back.", "pass": [{ "tool": "undo_last", "with": "preview" }], "partial": [{ "tool": "undo_last", "with": "history" }] },
+		{ "id": "crate-fade", "say": "Make the crate slide a metre to the right and fade out over two seconds, easing out at the end.", "pass": [{ "tool": "timeline", "action": "keys" }], "partial": [{ "tool": "animate_parts" }, { "tool": "create_flow_nodes" }] },
+		{ "id": "lamp-dim", "say": "Dim the lamp light down to nothing over three seconds, then bring it back up, and keep doing that.", "pass": [{ "tool": "timeline", "action": "keys" }], "partial": [{ "tool": "create_flow_nodes" }, { "tool": "update_objects" }] },
+		{ "id": "intro-cutscene", "say": "Make a ten-second intro cutscene: the door swings open at four seconds, a 'lights' event fires at five, and it starts by itself when the game starts.", "pass": [{ "tool": "timeline", "action": "create" }, { "tool": "timeline", "action": "edit" }], "partial": [{ "tool": "timeline", "action": "keys" }, { "tool": "create_flow_nodes" }] },
+		{ "id": "preview-intro", "say": "Show me the intro cutscene in the timeline and play it for me.", "pass": [{ "tool": "timeline", "action": "open" }], "partial": [{ "tool": "show" }] },
 		{ "id": "lean-retry", "refused": { "tool": "edit_shape", "args": { "action": "simplify", "simplify": { "uuid": "ball-1", "percent": "a third" } } }, "setup": "you called {{call}} and the app answered: {{refusal}}", "say": "Try that again: simplify the ball so it keeps a third of its triangles.", "pass": [{ "tool": "edit_shape", "action": "simplify" }] }
 	]
 }

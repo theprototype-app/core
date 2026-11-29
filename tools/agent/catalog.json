@@ -3,7 +3,7 @@
 	"format": 2,
 	"generator": {
 		"source": "tpAgent.tools() via core scripts/agent-tool-catalog.cjs, mapped by tools/agent/src/catalog.js",
-		"hostTools": 97,
+		"hostTools": 105,
 		"dropped": []
 	},
 	"instructions": "You are building in the person's own open theprototype.app tab: a live, shared 3D scene. Every change shows for everyone in the session and can be undone.\nThis may be a VOICE conversation: answer in one or two short spoken sentences and say what changed in plain words (\"Added three trees by the fire\"). Never read out uuids, lists of numbers or JSON.\nIf a tool says the tab is closed or not connected, tell the person to open theprototype.app and press Connect Claude, then wait; do not retry in a loop.\nCall status first: it says whether you may edit (a viewer can only look).\nWhen the person says \"undo that\" or \"take that back\", call undo_last; if it refuses, say who changed what.\nYou act as this person in their own tab: status \"you\" is them (their peer id, name and role); the other users are everyone else.\nCall list_scene before editing so you use real uuids; batch many objects into one call.\nFor \"in front of me\", call where_are_users and build at the spots it gives, facing the person (face_user: true). For \"here\" or \"this\", build at the person's latest ping: at: {ping: \"latest\"}; ask them to ping (Ctrl+Alt+click, or Ping in the menu) if they have none.\nMotion and interaction are flow nodes (create_flow_nodes); call describe_node_types before wiring edges.\nTake a screenshot after each change to check your work.\nWhen asked what you can do here, call what_can_you_do and say its \"say\" line.",
@@ -6024,6 +6024,326 @@
 			}
 		},
 		{
+			"name": "list_sequences",
+			"title": "Read the sequences",
+			"description": "Read the scene's sequences (the Timeline's cutscenes), changing nothing. No arguments = every sequence briefly (id, name, length, autoplay, loop, its tracks); sequence = one in full: every shot, clip, sound, event and property key with ids and object names (what edit_sequence changes by id).",
+			"inputSchema": {
+				"type": "object",
+				"properties": {
+					"sequence": {
+						"type": "string",
+						"description": "a sequence id or name: read this one in full"
+					}
+				}
+			},
+			"annotations": {
+				"title": "Read the sequences",
+				"readOnlyHint": true,
+				"openWorldHint": false
+			}
+		},
+		{
+			"name": "create_sequence",
+			"title": "Make a sequence (cutscene)",
+			"description": "Make a sequence (a cutscene on the Timeline) in ONE call: camera shots, clips of objects, audio with captions, events for the flow graph, and property keys, with its length, autoplay (it starts by itself when a player enters Play) and loop. One undo step; every peer gets it. The person's Timeline is not switched to it (show_timeline opens it). A shot needs a camera object that exists. Left out, duration fits what it holds (at least 10 s). Playing it in the game: autoplay, or a Play Sequence node (create_flow_nodes playseq). Objects by uuid or exact name, times in seconds. tracks = [{kind: camera | clip | audio | event, name?, items: [...]}, or a property track]. An item, by its track's kind: camera {t, dur, camera, to?, ease: smooth|linear} (a shot looks through a camera object; to = glide to another camera over the shot) · clip {t, dur, object, clip?, speed?} (clip = one of the object's clips, none = its default) · audio {t, dur, sound, gain?, caption?} (sound = a Library sound by name; caption = one line players with Captions see) · event {t, name} (an On Sequence Event node hears it). t / dur in seconds; objects by uuid or exact name. A property track {kind: \"property\", object, path, keys: [{t, v, ease}]}: path = position, position.x|y|z, rotation ([x, y, z] degrees), rotation.x|y|z (degrees), scale, visible, camera.fov, camera.focus, camera.aperture, camera.roll, camera.exposure or constraint.<id>.weight; v = a number, [x, y, z] or true / false; ease = the curve to the next key: linear, smooth, ease-in, ease-out, ease-in-out, overshoot, anticipate, stepped, bounce (default smooth).\nTake a screenshot after each change to check your work.",
+			"inputSchema": {
+				"type": "object",
+				"properties": {
+					"name": {
+						"type": "string"
+					},
+					"duration": {
+						"type": "number",
+						"description": "seconds"
+					},
+					"autoplay": {
+						"type": "boolean"
+					},
+					"loop": {
+						"type": "boolean"
+					},
+					"tracks": {
+						"type": "array",
+						"items": {
+							"type": "object"
+						},
+						"description": "tracks: {kind: camera | clip | audio | event, name?, items} or a property track"
+					}
+				}
+			},
+			"annotations": {
+				"title": "Make a sequence (cutscene)",
+				"readOnlyHint": false,
+				"destructiveHint": false,
+				"openWorldHint": false
+			}
+		},
+		{
+			"name": "edit_sequence",
+			"title": "Change or delete a sequence",
+			"description": "Change one sequence in ONE undo step: set its name, duration, fps, autoplay or loop; remove tracks or items by id; change an item or track by id (any of its fields, e.g. {id, t, dur}, a caption, a shot's camera; a property track's keys, replace: true for all of them); add whole tracks, or items / keys onto an existing track ({track: id or name, items | keys}); fit: true grows it to its content; delete: true deletes the sequence. list_sequences {sequence} shows the ids. When two people edit one sequence at once, the later edit wins. An item, by its track's kind: camera {t, dur, camera, to?, ease: smooth|linear} (a shot looks through a camera object; to = glide to another camera over the shot) · clip {t, dur, object, clip?, speed?} (clip = one of the object's clips, none = its default) · audio {t, dur, sound, gain?, caption?} (sound = a Library sound by name; caption = one line players with Captions see) · event {t, name} (an On Sequence Event node hears it). t / dur in seconds; objects by uuid or exact name. A property track {kind: \"property\", object, path, keys: [{t, v, ease}]}: path = position, position.x|y|z, rotation ([x, y, z] degrees), rotation.x|y|z (degrees), scale, visible, camera.fov, camera.focus, camera.aperture, camera.roll, camera.exposure or constraint.<id>.weight; v = a number, [x, y, z] or true / false; ease = the curve to the next key: linear, smooth, ease-in, ease-out, ease-in-out, overshoot, anticipate, stepped, bounce (default smooth).\nTake a screenshot after each change to check your work.",
+			"inputSchema": {
+				"type": "object",
+				"properties": {
+					"sequence": {
+						"type": "string",
+						"description": "the sequence id or name"
+					},
+					"set": {
+						"type": "object",
+						"properties": {
+							"name": {
+								"type": "string"
+							},
+							"duration": {
+								"type": "number"
+							},
+							"autoplay": {
+								"type": "boolean"
+							},
+							"loop": {
+								"type": "boolean"
+							}
+						}
+					},
+					"add": {
+						"type": "array",
+						"items": {
+							"type": "object"
+						},
+						"description": "whole tracks (as create_sequence takes them), or {track: id or name, items} / {track, keys} onto a track there"
+					},
+					"change": {
+						"type": "array",
+						"items": {
+							"type": "object"
+						},
+						"description": "{id, ...fields}: an item (t, dur, camera, to, ease, object, clip, speed, sound, gain, caption, name) or a track (name, muted, keys, replace: true = all its keys)"
+					},
+					"remove": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						},
+						"description": "track or item ids"
+					},
+					"fit": {
+						"type": "boolean"
+					},
+					"delete": {
+						"type": "boolean"
+					}
+				},
+				"required": [
+					"sequence"
+				]
+			},
+			"annotations": {
+				"title": "Change or delete a sequence",
+				"readOnlyHint": false,
+				"destructiveHint": true,
+				"openWorldHint": false
+			}
+		},
+		{
+			"name": "list_clips",
+			"title": "Read an object's clips or a clip file",
+			"description": "Read the clips of one object, changing nothing: its keys (the Animation panel's clips, with their channels; clip = one with every key), its clip files (.tpanim, with loop, speed, In place / Moving) and the clips inside a model's own file, and what is playing now. Or file = a .tpanim in the Library: its length, fps, frames, loop, humanoid or not, every track (which bone or part, which property, how many keys) and which objects use it; track = that track's keys (rotation in degrees).",
+			"inputSchema": {
+				"type": "object",
+				"properties": {
+					"object": {
+						"type": "string",
+						"description": "uuid or exact name"
+					},
+					"clip": {
+						"type": "string",
+						"description": "with object: one keys clip in full"
+					},
+					"file": {
+						"type": "string",
+						"description": "a .tpanim in the Library (its name or hash)"
+					},
+					"track": {
+						"type": "number",
+						"description": "with file: one track's keys"
+					}
+				}
+			},
+			"annotations": {
+				"title": "Read an object's clips or a clip file",
+				"readOnlyHint": true,
+				"openWorldHint": false
+			}
+		},
+		{
+			"name": "play_clip",
+			"title": "Play or stop a clip",
+			"description": "Play, pause or stop one of an object's clips for everyone in the session, as pressing it in the Animation panel does: state play (default) | pause | stop; clip = its name (none = what plays now, else its default); speed (1 = as made); loop = true, false, \"once\" or \"pingpong\" (a keys clip), true / false (a clip file); A model's own embedded clip has a fixed loop.\nTake a screenshot after each change to check your work.",
+			"inputSchema": {
+				"type": "object",
+				"properties": {
+					"object": {
+						"type": "string"
+					},
+					"clip": {
+						"type": "string"
+					},
+					"state": {
+						"type": "string",
+						"enum": [
+							"play",
+							"pause",
+							"stop"
+						]
+					},
+					"speed": {
+						"type": "number"
+					},
+					"loop": {
+						"description": "true, false, \"once\" or \"pingpong\""
+					}
+				},
+				"required": [
+					"object"
+				]
+			},
+			"annotations": {
+				"title": "Play or stop a clip",
+				"readOnlyHint": false,
+				"destructiveHint": true,
+				"openWorldHint": false
+			}
+		},
+		{
+			"name": "key_object",
+			"title": "Animate an object with keys",
+			"description": "Animate a WHOLE object with keys and easing (any object: a crate, a lamp, a camera, a door): move, turn, scale, fade (opacity), colour, show / hide, a light's intensity, a camera's lens, metalness, roughness, glow. keys = [{t, ...values, ease}]: t in seconds and any of position [x, y, z], rotation [x, y, z] degrees, scale (a number or [x, y, z]), opacity 0-1, color \"#rrggbb\", visible, light (intensity), fov (a camera's lens, degrees), metalness, roughness, emissive; ease = the curve to the next key: linear, smooth, ease-in, ease-out, ease-in-out, overshoot, anticipate, stepped, bounce (default ease-in-out). It writes one clip of the Animation panel (clip = its name; a new name makes a new clip; left out = the object's default clip). Each value named replaces that channel's keys; the clip's other channels stay (clear: true drops them). A channel whose first key is after 0 s holds the object's value until then. Position keys are where it goes, and the movement replays from wherever the object stands when it plays. loop: loop (default) | once | pingpong; play: false = do not start it. One undo step; every peer gets it; saved with the scene. Child parts of an imported model: animate_parts.\nTake a screenshot after each change to check your work.",
+			"inputSchema": {
+				"type": "object",
+				"properties": {
+					"object": {
+						"type": "string"
+					},
+					"clip": {
+						"type": "string"
+					},
+					"keys": {
+						"type": "array",
+						"items": {
+							"type": "object"
+						}
+					},
+					"ease": {
+						"type": "string",
+						"description": "the default for keys that name none: linear, smooth, ease-in, ease-out, ease-in-out, overshoot, anticipate, stepped, bounce"
+					},
+					"loop": {
+						"type": "string",
+						"description": "loop, once or pingpong"
+					},
+					"clear": {
+						"type": "boolean"
+					},
+					"play": {
+						"type": "boolean"
+					}
+				},
+				"required": [
+					"object",
+					"keys"
+				]
+			},
+			"annotations": {
+				"title": "Animate an object with keys",
+				"readOnlyHint": false,
+				"destructiveHint": true,
+				"openWorldHint": false
+			}
+		},
+		{
+			"name": "edit_clip",
+			"title": "Put on, trim, join or re-key clip files",
+			"description": "Work with .tpanim clip files. With object (a model, a character or a parts model): op assign = put a Library clip file on it (file; it starts playing) · remove = take a clip off it (the file stays) · set = name, loop, speed, mode (\"in place\" / \"moving\") · trim (from, to seconds) · split (at; clips = the two new names) · join (clips: names in order, fade seconds) · loop = blend its end into its start · keys = replace one track's keys (track, keys: [[t, [x, y, z]], ...], rotation in degrees). Without object, on a Library file (file): trim, split, loop, set (name, loop) and keys write NEW files beside it. A changed motion is always a new file (the old one stays; the model plays the new one). One undo step.\nTake a screenshot after each change to check your work.",
+			"inputSchema": {
+				"type": "object",
+				"properties": {
+					"op": {
+						"type": "string",
+						"enum": [
+							"assign",
+							"remove",
+							"set",
+							"trim",
+							"split",
+							"join",
+							"loop",
+							"keys"
+						]
+					},
+					"object": {
+						"type": "string"
+					},
+					"clip": {
+						"type": "string",
+						"description": "which of the object's clip files"
+					},
+					"file": {
+						"type": "string",
+						"description": "a .tpanim in the Library (name or hash)"
+					},
+					"name": {
+						"type": "string"
+					},
+					"loop": {
+						"type": "boolean"
+					},
+					"speed": {
+						"type": "number"
+					},
+					"mode": {
+						"type": "string",
+						"description": "\"in place\" or \"moving\""
+					},
+					"from": {
+						"type": "number"
+					},
+					"to": {
+						"type": "number"
+					},
+					"at": {
+						"type": "number"
+					},
+					"clips": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						},
+						"description": "join: the clips in order; split: the two new names"
+					},
+					"fade": {
+						"type": "number"
+					},
+					"track": {
+						"type": "number"
+					},
+					"keys": {
+						"type": "array",
+						"description": "[[t, [x, y, z]], ...]"
+					}
+				},
+				"required": [
+					"op"
+				]
+			},
+			"annotations": {
+				"title": "Put on, trim, join or re-key clip files",
+				"readOnlyHint": false,
+				"destructiveHint": true,
+				"openWorldHint": false
+			}
+		},
+		{
 			"name": "create_flow_nodes",
 			"title": "Add behaviour (flow) nodes",
 			"description": "Add behavior (flow) nodes to a node graph — this is how objects get MOTION and interactivity: spin, bounce, patrol a path, pulse, blink, react to clicks. graph is \"scene\" or an object uuid (ONE graph per call). KEY RULE: a behavior node placed in an OBJECT's graph with no edges automatically drives that object — most behaviors are one node, zero edges, so usually OMIT edges. A script node runs every frame FROM THE BASE POSE, so object.rotation.y += 0.02 lands at base + 0.02 and stays: write object.rotation.y = base.rot[1] + elapsed * speed (base has pos, rot, scale as arrays; elapsed = seconds since Play started, time = the shared clock, seconds of the day, a large number). Particle gravity is the acceleration along world Y: negative falls, positive rises. Describe nodes EITHER as text (graph lines, see the system prompt) OR as nodes/edges arrays. A call with some bad nodes still creates the good ones and returns partial:true + errors[] — resend only what errors[] names. GAME RULES (state, scoring, rounds, toggles two people press) belong in a behaviour (create_behaviour); nodes WIRE them (an event into its inputs, its outputs into Visibility / HUD / Set Game State). An action needs an EVENT: a value (latch, gate, compare) wired into a trigger is refused. Worked builds: describe_node_types {recipe: \"\"}.\nMotion and interaction are flow nodes (create_flow_nodes); call describe_node_types before wiring edges.\nTake a screenshot after each change to check your work.",
@@ -7378,6 +7698,46 @@
 			}
 		},
 		{
+			"name": "show_timeline",
+			"title": "Show a sequence or clip on the person's screen",
+			"description": "Show the person a sequence, an object's animation or a clip file on THEIR OWN screen, through show's rules (the same first-use question, Back line and pacing; never in Play). sequence = open the Timeline on it; play: true also previews it HERE only (no events fire, nothing is sent; with camera shots it looks through them, which asks to move their view), play: false stops the preview. object = the Animation panel on it (selects it). file = a .tpanim from the Library in the clip viewer (it plays on its own skeleton; trim, loop and rename there write new files). Asked: call again with the confirmId. Playing a sequence for everyone is the game's: autoplay, or a Play Sequence node.\nTake a screenshot after each change to check your work.",
+			"inputSchema": {
+				"type": "object",
+				"properties": {
+					"sequence": {
+						"type": "string",
+						"description": "a sequence id or name"
+					},
+					"object": {
+						"type": "string",
+						"description": "an object uuid or exact name"
+					},
+					"file": {
+						"type": "string",
+						"description": "a .tpanim in the Library (name or hash)"
+					},
+					"play": {
+						"type": "boolean",
+						"description": "with sequence: true = preview here, false = stop the preview"
+					},
+					"confirmId": {
+						"type": "string",
+						"description": "from a needsConfirm answer"
+					},
+					"wait": {
+						"type": "number",
+						"description": "with confirmId: seconds to wait (at most 60)"
+					}
+				}
+			},
+			"annotations": {
+				"title": "Show a sequence or clip on the person's screen",
+				"readOnlyHint": false,
+				"destructiveHint": false,
+				"openWorldHint": false
+			}
+		},
+		{
 			"name": "generate_mesh",
 			"title": "Generate a 3D model",
 			"description": "Generate a NEW custom 3D mesh from a text description when no primitive fits (an organic prop, a detailed object, a character). SLOW (~1-3 min) and async — it returns immediately and the mesh appears in the scene when ready. Use sparingly; prefer primitives for simple/blocky shapes.\nTake a screenshot after each change to check your work.",
@@ -7743,6 +8103,16 @@
 				"pause": "set_pause_menu",
 				"saves": "set_save_slots",
 				"dialogue": "set_dialogue"
+			},
+			"timeline": {
+				"list": "list_sequences",
+				"create": "create_sequence",
+				"edit": "edit_sequence",
+				"keys": "key_object",
+				"clips": "list_clips",
+				"play": "play_clip",
+				"clip_file": "edit_clip",
+				"open": "show_timeline"
 			}
 		},
 		"tools": [
@@ -12156,6 +12526,205 @@
 				},
 				"annotations": {
 					"title": "Game setup: spawn, play camera, levels, portals, checkpoints, loading, enemies, title screen, pause, saves, dialogue",
+					"readOnlyHint": false,
+					"destructiveHint": true,
+					"openWorldHint": false
+				}
+			},
+			{
+				"name": "timeline",
+				"title": "Timeline, clips and keys",
+				"description": "Cutscenes, keys with easing on a whole object, its clips, .tpanim files; open = the person's screen.\nCall it as {\"action\": \"list\", \"list\": {…its fields…}}. Fields are listed short; a rarer action lists only its field names and choices, so read it first: what_can_you_do {\"tool\": \"timeline\", \"action\": \"list\"} answers all of an action, with types, limits and examples.\nTake a screenshot after each change to check your work.",
+				"inputSchema": {
+					"type": "object",
+					"properties": {
+						"action": {
+							"type": "string",
+							"enum": [
+								"list",
+								"create",
+								"edit",
+								"keys",
+								"clips",
+								"play",
+								"clip_file",
+								"open"
+							],
+							"description": "What to do. Put its fields in the object named after the action."
+						},
+						"list": {
+							"type": "object",
+							"properties": {
+								"sequence": {}
+							},
+							"description": "Read sequences."
+						},
+						"create": {
+							"type": "object",
+							"properties": {
+								"name": {},
+								"duration": {},
+								"autoplay": {},
+								"loop": {},
+								"tracks": {
+									"type": "array",
+									"items": {
+										"type": "object"
+									}
+								}
+							},
+							"description": "A whole cutscene in one call."
+						},
+						"edit": {
+							"type": "object",
+							"properties": {
+								"sequence": {},
+								"set": {
+									"type": "object",
+									"properties": {
+										"name": {},
+										"duration": {},
+										"autoplay": {},
+										"loop": {}
+									}
+								},
+								"add": {
+									"type": "array",
+									"items": {
+										"type": "object"
+									}
+								},
+								"change": {
+									"type": "array",
+									"items": {
+										"type": "object"
+									}
+								},
+								"remove": {
+									"type": "array"
+								},
+								"fit": {},
+								"delete": {}
+							},
+							"required": [
+								"sequence"
+							],
+							"description": "Change or delete a sequence."
+						},
+						"keys": {
+							"type": "object",
+							"properties": {
+								"object": {},
+								"clip": {},
+								"keys": {
+									"type": "array",
+									"items": {
+										"type": "object"
+									}
+								},
+								"ease": {},
+								"loop": {},
+								"clear": {},
+								"play": {}
+							},
+							"required": [
+								"object",
+								"keys"
+							],
+							"description": "Keys with easing on a whole object."
+						},
+						"clips": {
+							"type": "object",
+							"properties": {
+								"object": {},
+								"clip": {},
+								"file": {},
+								"track": {}
+							},
+							"description": "An object's clips, or a .tpanim's."
+						},
+						"play": {
+							"type": "object",
+							"properties": {
+								"object": {},
+								"clip": {},
+								"state": {
+									"enum": [
+										"play",
+										"pause",
+										"stop"
+									]
+								},
+								"speed": {},
+								"loop": {}
+							},
+							"required": [
+								"object"
+							],
+							"description": "Play or stop a clip for everyone."
+						},
+						"clip_file": {
+							"type": "object",
+							"properties": {
+								"op": {
+									"enum": [
+										"assign",
+										"remove",
+										"set",
+										"trim",
+										"split",
+										"join",
+										"loop",
+										"keys"
+									]
+								},
+								"object": {},
+								"clip": {},
+								"file": {},
+								"name": {},
+								"loop": {},
+								"speed": {},
+								"mode": {},
+								"from": {},
+								"to": {},
+								"at": {},
+								"clips": {
+									"type": "array"
+								},
+								"fade": {},
+								"track": {},
+								"keys": {
+									"type": "array"
+								}
+							},
+							"required": [
+								"op"
+							],
+							"description": "Put on, trim, split, join, loop or re-key a .tpanim."
+						},
+						"open": {
+							"type": "object",
+							"properties": {
+								"sequence": {},
+								"object": {},
+								"file": {},
+								"play": {},
+								"confirmId": {
+									"description": "from a needsConfirm answer"
+								},
+								"wait": {
+									"description": "with confirmId: seconds to wait (at most 60)"
+								}
+							},
+							"description": "On the person's screen; play = preview. Asked: call again with the confirmId."
+						}
+					},
+					"required": [
+						"action"
+					]
+				},
+				"annotations": {
+					"title": "Timeline, clips and keys",
 					"readOnlyHint": false,
 					"destructiveHint": true,
 					"openWorldHint": false

@@ -1080,6 +1080,31 @@ function editSet(uuid, fn) {
 	broadcastAnim(uuid);
 }
 
+/**
+ * 107b-timeline (roadmap 107 T1): write one WHOLE clip — the `timeline` tool's keys for an object — through
+ * this module's own setter, so it is one `anim` undo entry and one `animdata` message a 1.84 peer applies.
+ * `clipId` null = a new clip (it takes the place of a fresh object's empty default clip). The written clip
+ * becomes the object's default one, as picking it in the panel does.
+ * @param {string} uuid @param {string|null} clipId @param {any} clip @returns {string} the clip id
+ */
+export function writeClip(uuid, clipId, clip) {
+	const made = normalizeClip(clip);
+	if (!made) return clipId ?? '';
+	const current = normalizeAnimSet(get(animations)[uuid]);
+	const emptyDefault = !current || (Object.keys(current.clips).length === 1 && !!current.clips[DEFAULT_CLIP] && !current.clips[DEFAULT_CLIP].tracks.length);
+	const id = clipId ?? (emptyDefault ? DEFAULT_CLIP : newId());
+	editSet(uuid, (set) => {
+		set.clips[id] = made;
+		set.active = id;
+		return set;
+	});
+	// a transport left on another clip would keep playing that one
+	const p = get(playback)[uuid];
+	if (p && p.clipId !== id) switchTransportTo(uuid, id);
+	repose(uuid);
+	return id;
+}
+
 /** Mutate one clip. @param {string} uuid @param {string|null} clipId @param {(clip: Clip) => Clip|null} fn */
 function editClip(uuid, clipId, fn) {
 	editSet(uuid, (set) => {

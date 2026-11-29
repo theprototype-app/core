@@ -13,5 +13,6 @@ export function personToolReads(name, args) {
 	if (name === 'show') return action === 'panels';
 	if (name === 'ui_state') return true; // 107-ui-state
 	if (name === 'scene_stats') return action !== 'target'; // 107-ui-state: target changes the person's Statistics view
+	if (name === 'rig') return action === 'list'; // 107b K1: reading the constraints changes nothing
 	return false;
 }

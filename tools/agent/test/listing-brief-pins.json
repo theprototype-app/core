@@ -23,6 +23,10 @@
 		"description": "28e8046d664a",
 		"brief": "41e6c37ef442"
 	},
+	"rig": {
+		"description": "95bc14aef8f1",
+		"brief": "c5fcc9089cd8"
+	},
 	"create_flow_nodes": {
 		"description": "9e0991fc3c52",
 		"brief": "65b4b024fb20"

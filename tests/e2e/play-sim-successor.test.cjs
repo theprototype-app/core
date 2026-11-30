@@ -511,6 +511,21 @@ h.run(async () => {
 			for (const P of [A, B]) {
 				const rs = await rows(P);
 				const last = rs[rs.length - 1];
+				const loop = await P.page
+					.evaluate(
+						() =>
+							new Promise((res) => {
+								let n = 0;
+								const t0 = performance.now();
+								const f = () => (performance.now() - t0 < 1000 ? (n++, requestAnimationFrame(f)) : res(n));
+								requestAnimationFrame(f);
+								setTimeout(() => res(n), 3000);
+							})
+					)
+					.catch(() => -1);
+				const ease = await P.page.evaluate(() => window.__tp.test.v1.moveSmoothing?.moveSmoothingDebug?.() ?? null).catch(() => null);
+				console.log(`  [${label}] ${P.name}: ${loop} frames in 1 s, smoothing ${JSON.stringify(ease)}, page errors ${JSON.stringify(h.pageErrors(P).slice(0, 3).map((e) => String(e).slice(0, 160)))}`);
+				console.log(`  [${label}] ${P.name}'s last samples (s, ball 1 y, ball 2 y): ${rs.slice(-12).map((r) => `${((r.t - (last?.t ?? 0)) / 1000).toFixed(1)}:${r.y1.toFixed(2)}/${r.y2.toFixed(2)}`).join(' ')}`);
 				h.check(
 					movingAt(rs, last?.t ?? 0) === true && last?.count > (c0[P.name] ?? Infinity),
 					`${label}: after A is back the game runs on ${P.name} (moving ${movingAt(rs, last?.t ?? 0)}, counter ${c0[P.name]} -> ${last?.count})`
@@ -620,6 +635,14 @@ h.run(async () => {
 		const b0 = await state(B);
 		console.log(`  [${label}] A ${JSON.stringify(a0)}\n  [${label}] B ${JSON.stringify(b0)}`);
 		if (!a0.sim && !b0.sim) await A.page.evaluate(() => window.__tp.test.v1.physics.toggleSimulation());
+		// two play pages can both start (sim-on-play late + our P): a 29-F race, the lower id keeps it. Pick the roles
+		// once it has SETTLED (exactly one steps and the other watches it), not mid-race
+		await h.eventually(
+			async () => ({ a: await state(A), b: await state(B) }),
+			(r) => r.a.sim !== r.b.sim && (r.a.sim ? r.b.remote === A.id : r.a.remote === B.id),
+			`${label} premise: one play page steps and the other watches it`,
+			20000
+		);
 		const stepper = (await state(B)).sim ? B : A;
 		const watcher = stepper === A ? B : A;
 		if (stepper === B) console.log(`  [${label}] B steps the play link's world: B is the one that leaves`);

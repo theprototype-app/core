@@ -369,8 +369,8 @@ async function panelAction(args, by) {
 
 // ---------------------------------------------------------------- layout (the Layouts menu's named layouts)
 
-/** @param {any} args @param {string} by */
-async function layoutAction(args, by) {
+/** @param {any} args @param {string} by @param {string} [owner] the call's own identity (its question's owner) */
+async function layoutAction(args, by, owner) {
 	const notNow = await panelsNotNow();
 	if (notNow) return fail(notNow.error, notNow.extra);
 	const L = await import('../uiLayouts');
@@ -403,10 +403,11 @@ async function layoutAction(args, by) {
 	// 107b L1 (proof row): applying closes every panel through the workspace, which skips Code's own unsaved question,
 	// so unsaved Code tabs ask the person first (their buttons only; the answer comes back with the confirmId)
 	const dirty = await L1.unsavedCodeTabs();
-	const known = askKnown('show-layout', args.confirmId);
+	const known = askKnown('show-layout', args.confirmId, owner);
 	if (dirty || known) {
 		const q = { ...(known ? { confirmId: args.confirmId, wait: args.wait } : {}), action: 'layout', name: hit.name };
 		return askPerson('show-layout', q, {
+			owner,
 			summary: 'apply the layout "' + hit.name + '" over ' + dirty + ' unsaved Code tab' + (dirty === 1 ? '' : 's'),
 			prompt: by + ' wants to apply your layout "' + hit.name + '". Code has ' + dirty + ' unsaved tab' + (dirty === 1 ? '' : 's') + ': the layout closes and reopens your panels (the text stays in its tabs, still unsaved). Apply it?',
 			choices: [
@@ -613,7 +614,7 @@ async function codeAction(args, by) {
 // ---------------------------------------------------------------- the tool
 
 /**
- * @param {any} args @param {{by?: string}} [ctx]
+ * @param {any} args @param {{by?: string, owner?: string}} [ctx] `owner`: the call's own identity (questions it may read)
  */
 export async function showTool(args, ctx = {}) {
 	const a = args && typeof args === 'object' ? args : {};
@@ -662,7 +663,7 @@ export async function showTool(args, ctx = {}) {
 		calls.note();
 		debug.done++;
 		debug.last = { action: raw, at: Date.now() };
-		if (raw === 'layout') return layoutAction(a, by);
+		if (raw === 'layout') return layoutAction(a, by, ctx.owner);
 		if (raw === 'arrange') return L1M.arrangeAction(a, layoutCtx(by));
 		if (raw === 'panel') return panelAction(a, by);
 		if (raw === 'camera') return cameraAction(a, by);
@@ -683,6 +684,7 @@ export async function showTool(args, ctx = {}) {
 	const said = kinds.map((k) => KIND_WORDS[k]);
 	const words = said.length > 1 ? said.slice(0, -1).join(', ') + ' and ' + said[said.length - 1] : said[0];
 	return askPerson('show', a, {
+		owner: ctx.owner,
 		summary: words,
 		prompt:
 			'Let ' + by.replace(/^An /, 'an ') + ' ' + words + '?' +
@@ -722,9 +724,10 @@ export function combinedKinds(action, by) {
  * same first-use question and answers, same lifetimes; `run` happens only once allowed (inside the
  * confirmId repeat when the person was asked). @param {string} kind panel | camera @param {any} args
  * the calling tool's arguments (their confirmId / wait answer the question) @param {string} by
- * @param {() => Promise<any>} run @returns {Promise<any>}
+ * @param {() => Promise<any>} run @param {string} [owner] the calling tool's own identity (its question's owner)
+ * @returns {Promise<any>}
  */
-export async function gateShowKind(kind, args, by, run) {
+export async function gateShowKind(kind, args, by, run, owner) {
 	const who = String(by || 'The assistant');
 	if (!GRANT_KINDS.includes(/** @type {any} */ (kind))) return fail('unknown kind ' + kind);
 	const busy = busyReason();
@@ -742,6 +745,7 @@ export async function gateShowKind(kind, args, by, run) {
 	};
 	if (allowed(kind, who)) return go();
 	return askPerson('show', args, {
+		owner,
 		summary: KIND_WORDS[kind],
 		prompt: 'Let ' + who.replace(/^An /, 'an ') + ' ' + KIND_WORDS[kind] + '?',
 		choices: [...(trustedApp(who) ? [{ label: 'Always', value: 'always' }] : []), { label: 'This time', value: 'session' }, { label: 'No', value: 'no', cancel: true }],

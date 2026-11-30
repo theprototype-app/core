@@ -134,17 +134,17 @@ export function scrubErrorText(text, others = []) {
 
 /**
  * @param {{
- *   agent: {tools: () => any[], exec: (name: string, args: any) => Promise<any>, status: () => any,
- *     waitForEdit: (ms?: number, opts?: {since?: any}) => Promise<any>, screenshot: (opts: any) => Promise<string|null>, lastShot?: () => any},
+ *   agent: {tools: () => any[], exec: (name: string, args: any, call?: {connection: string | null}) => Promise<any>, status: () => any,
+ *     waitForEdit: (ms?: number, opts?: {since?: any, connection?: string | null}) => Promise<any>, screenshot: (opts: any) => Promise<string|null>, lastShot?: () => any},
  *   send: (text: string) => void,
  *   visible: () => boolean,
  *   encodeShot: (dataUrl: string) => Promise<{image: {mimeType: string, data: string}, width: number, height: number} | null>,
- *   joinSession?: (args: any, ctx: {onCancel: (fn: () => void) => void}) => Promise<any>,
+ *   joinSession?: (args: any, ctx: {onCancel: (fn: () => void) => void, connection: string | null}) => Promise<any>,
  *   whereAreUsers?: (args?: any) => any,
  *   toolCode?: Record<string, () => Promise<any>>,
  *   you?: () => {peerId: string|null, name: string, role: 'host'|'guest'|'editor'|'viewer', inVR: boolean},
  *   lastJoinResult?: () => any,
- *   openQuestions?: () => Promise<any[]>,
+ *   openQuestions?: (connection: string | null) => Promise<any[]>,
  *   others?: () => {peerId: string, name: string}[],
  *   onCallStart?: (call: {id: string, tool: string}) => void,
  *   onCallEnd?: (call: {id: string, tool: string, ok: boolean}) => void
@@ -281,21 +281,25 @@ export function createDispatcher(deps) {
 		return { result: fresh ? { ...shot, ...post, camera: { position: fresh.position, target: fresh.target, fov: fresh.fov, zoom: fresh.zoom, view: fresh.view, subject: fresh.subject }, ...(fresh.frame ? { frame: fresh.frame } : {}), ...(fresh.hud ? { hud: fresh.hud } : {}) } : shot };
 	}
 
-	/** @param {string} id @param {any} args */
-	function waitForEdit(id, args) {
+	/** @param {string} id @param {any} args @param {string | null} connection the call's own app (its grant id) */
+	function waitForEdit(id, args, connection) {
 		const ms = Math.max(0, Math.min(MAX_WAIT_MS, Number(args.timeout_ms) || 30000));
 		return new Promise((resolve) => {
 			const call = inFlight.get(id);
 			if (call) call.wake = () => resolve(fail('cancelled', 'cancelled'));
-			deps.agent.waitForEdit(ms, { since: args.since }).then((r) => resolve({ result: r }), () => resolve({ result: { changed: false, timedOut: true } }));
+			deps.agent.waitForEdit(ms, { since: args.since, connection }).then((r) => resolve({ result: r }), () => resolve({ result: { changed: false, timedOut: true } }));
 		});
 	}
 
-	/** @param {string} id @param {string} tool @param {any} args */
-	function sceneCall(id, tool, args) {
+	/**
+	 * A scene call waits its turn here. The app it belongs to (`connection`, its grant id) was read from ITS OWN frame
+	 * when it was queued and goes into exec with it: a call queued behind another app's never runs as that app.
+	 * @param {string} id @param {string} tool @param {any} args @param {string | null} connection
+	 */
+	function sceneCall(id, tool, args, connection) {
 		const job = queue.then(async () => {
 			if (!inFlight.has(id) || inFlight.get(id)?.cancelled) return fail('cancelled', 'cancelled');
-			const r = await deps.agent.exec(tool, args);
+			const r = await deps.agent.exec(tool, args, { connection });
 			if (r && typeof r === 'object' && r.refused) return fail('refused', String(r.error ?? 'refused'));
 			if (isError(r)) return fail('failed', errorText(r));
 			// 98 P2: a photo comes back as an image the AI app can see (downscaled like a screenshot)
@@ -311,10 +315,11 @@ export function createDispatcher(deps) {
 	}
 
 	/** 86-fix N2: the person answers on a card; a cancel (the DO's, Disconnect) takes it down
-	 * @param {string} id @param {any} args */
-	function joinCall(id, args) {
+	 * @param {string} id @param {any} args @param {string | null} connection the call's own app */
+	function joinCall(id, args, connection) {
 		return /** @type {Promise<any>} */ (
 			/** @type {NonNullable<typeof deps.joinSession>} */ (deps.joinSession)(args, {
+				connection,
 				onCancel: (fn) => {
 					const call = inFlight.get(id);
 					if (call) call.wake = fn;
@@ -348,10 +353,12 @@ export function createDispatcher(deps) {
 	return {
 		toolNames,
 		cancel,
-		/** @param {{id: string, tool: string, args: any, scope: 'read'|'edit', malformed?: 'tool'|'args'}} frame */
+		/** @param {{id: string, tool: string, args: any, scope: 'read'|'edit', connection?: unknown, malformed?: 'tool'|'args'}} frame */
 		handle(frame) {
 			const { id, tool } = frame;
 			const args = frame.args ?? {};
+			// the app this call belongs to, from its own frame: it travels with the call, never read later from shared state
+			const connection = typeof frame.connection === 'string' ? frame.connection : null;
 			if (inFlight.has(id)) return; // a duplicate id: the first one answers
 			if (inFlight.size >= MAX_IN_FLIGHT) {
 				deps.send(answerFrame(id, fail('busy', 'This tab is still working on earlier calls — try again in a moment.')));
@@ -399,16 +406,16 @@ export function createDispatcher(deps) {
 			/** @type {Promise<any>} */
 			const run =
 				tool === 'status'
-					? Promise.all([probeToolCode(), deps.openQuestions?.().catch(() => []) ?? Promise.resolve(undefined)]).then(([, q]) => ({ result: status(frame.scope, q) }))
+					? Promise.all([probeToolCode(), deps.openQuestions?.(connection).catch(() => []) ?? Promise.resolve(undefined)]).then(([, q]) => ({ result: status(frame.scope, q) }))
 					: tool === 'screenshot'
 						? screenshot(id, args)
 						: tool === 'wait_for_edit'
-							? waitForEdit(id, args)
+							? waitForEdit(id, args, connection)
 							: tool === 'where_are_users'
 								? whereCall(frame.scope, args)
 								: own
-									? joinCall(id, args)
-									: sceneCall(id, tool, args);
+									? joinCall(id, args, connection)
+									: sceneCall(id, tool, args, connection);
 			run.then(
 				(a) => answer(id, a),
 				(e) => answer(id, fail('failed', e instanceof Error ? e.message : String(e)))

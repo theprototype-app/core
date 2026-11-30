@@ -16,7 +16,7 @@
 // questions (a reload forgets them, and the agent then simply asks again).
 
 import { showToast, dismissToastById } from '../../stores/appStore.js';
-import { askKey } from '../agent/confirmCore.js';
+import { askKey, callerOf, ownerOf, questionId } from '../agent/confirmCore.js';
 
 /** how long a question stays answerable, ms */
 export const ASK_TTL_MS = 2 * 60 * 1000;
@@ -26,12 +26,32 @@ export const ASK_MAX_WAIT_S = 60;
 /**
  * @typedef {{label: string, value: string, cancel?: boolean}} Choice
  * @typedef {{id: string, tool: string, summary: string, choices: Choice[], status: 'pending'|'answered'|'expired'|'applied',
- *   value?: string, apply: (value: string) => Promise<any> | any, result?: any, at: number, waiters: (() => void)[], toastId: string, key?: string}} Ask
+ *   value?: string, apply: (value: string) => Promise<any> | any, result?: any, at: number, waiters: (() => void)[], toastId: string, key?: string,
+ *   owner: string}} Ask `owner`: the identity of the call that asked (a connector call's own connection, else this tab's
+ *   assistant): only a call of the same owner reads the answer
  */
 
 /** @type {Map<string, Ask>} */
 const asks = new Map();
-let seq = 0;
+/** whose question `id` is (undefined: no such question) @param {unknown} id @returns {string | undefined} */
+export const personQuestionOwner = (id) => asks.get(String(id))?.owner;
+
+/**
+ * The refusal for a confirmId that is not the calling call's own question (another app's, or one never asked), else
+ * null: checked where a call comes in, before a standing answer of the caller's own could run the change without
+ * reading the question. Only a call that says who it is (callerOf) is checked; an agent page keeps its tools' checks.
+ * @param {string} name @param {any} args @param {{owner?: unknown, by?: unknown, person?: unknown}} [opts]
+ * @returns {Promise<{error: string} | null>}
+ */
+export async function foreignConfirm(name, args, opts) {
+	const id = args && typeof args === 'object' ? args.confirmId : undefined;
+	if (id === undefined || id === null || id === '') return null;
+	const me = callerOf(opts);
+	if (!me) return null;
+	const { gateQuestionOwner } = await import('../agent/confirmGate.js');
+	if ((gateQuestionOwner(id) ?? personQuestionOwner(id)) === me.owner) return null;
+	return { error: 'no question "' + String(id).slice(0, 40) + '" is open for ' + name + ': call again without confirmId to ask again' };
+}
 /** the suites' view */
 const debug = { asked: 0, answered: 0, applied: 0, last: /** @type {null | {tool: string, value?: string}} */ (null) };
 
@@ -87,14 +107,17 @@ function pending(ask) {
  * Ask, or read the answer of an earlier ask.
  * @param {string} tool the tool name (a confirmId only answers the tool that asked)
  * @param {any} args the call's arguments (`confirmId`, `wait` are read here)
- * @param {{summary: string, prompt: string, choices: Choice[], apply: (value: string) => Promise<any> | any}} q
- *   `apply` runs once, with the chosen value, for a non-cancel choice
+ * @param {{summary: string, prompt: string, choices: Choice[], apply: (value: string) => Promise<any> | any, owner?: string}} q
+ *   `apply` runs once, with the chosen value, for a non-cancel choice. `owner`: the asking call's own identity (its
+ *   connection for a connector call; absent = this tab's own assistant): a confirmId is read only by its owner, and
+ *   another owner's is refused in the words of an id that does not exist
  * @returns {Promise<any>}
  */
 export async function askPerson(tool, args, q) {
+	const owner = ownerOf(q.owner);
 	if (args?.confirmId !== undefined && args?.confirmId !== null && args?.confirmId !== '') {
 		const ask = asks.get(String(args.confirmId));
-		if (!ask || ask.tool !== tool) return { error: 'no question "' + String(args.confirmId).slice(0, 40) + '" is open for ' + tool + ': call again without confirmId to ask again' };
+		if (!ask || ask.tool !== tool || ask.owner !== owner) return { error: 'no question "' + String(args.confirmId).slice(0, 40) + '" is open for ' + tool + ': call again without confirmId to ask again' };
 		const wait = Number(args.wait);
 		if (Number.isFinite(wait)) await waitFor(ask, Math.max(0, Math.min(ASK_MAX_WAIT_S, wait)));
 		const status = statusOf(ask);
@@ -115,12 +138,13 @@ export async function askPerson(tool, args, q) {
 	// 107b G1: the same call (same tool, same arguments, same question) while it is still open gets that question back,
 	// so a lost confirmId never puts a second card on the person's screen; other arguments are a new question
 	const key = askKey(tool, args) + '\n' + String(q.summary ?? '') + '\n' + String(q.prompt ?? '');
-	for (const old of asks.values()) if (old.key === key && statusOf(old) === 'pending') return { ...pending(old), reused: true };
+	for (const old of asks.values()) if (old.key === key && old.owner === owner && statusOf(old) === 'pending') return { ...pending(old), reused: true };
 	/** @type {Ask} */
 	const ask = {
 		key,
-		id: 'p' + Date.now().toString(36) + '-' + ++seq,
+		id: questionId('p'),
 		tool,
+		owner,
 		summary: String(q.summary ?? '').slice(0, 200),
 		choices: q.choices,
 		status: 'pending',
@@ -144,13 +168,13 @@ export async function askPerson(tool, args, q) {
 
 /**
  * Is `confirmId` a question this page really asked for `tool` (open or answered, not yet past its life)? The pacing
- * of files / scene steps aside only for the call that reads an answer, never for any confirmId an app makes up.
- * @param {string} tool @param {unknown} confirmId
+ * of files / scene steps aside only for the call that reads an answer, never for any confirmId an app makes up (or
+ * another owner's). @param {string} tool @param {unknown} confirmId @param {string} [owner] the reading call's own identity
  */
-export function askKnown(tool, confirmId) {
+export function askKnown(tool, confirmId, owner) {
 	if (confirmId === undefined || confirmId === null || confirmId === '') return false;
 	const ask = asks.get(String(confirmId));
-	return !!ask && ask.tool === tool && statusOf(ask) !== 'expired';
+	return !!ask && ask.tool === tool && ask.owner === ownerOf(owner) && statusOf(ask) !== 'expired';
 }
 
 /** e2e / unit: press a choice of the newest open question (the debug hook) @param {string} label */
@@ -164,11 +188,13 @@ export function answerNewestAsk(label) {
 	return true;
 }
 
-/** 107b G1: the questions open on this screen (status lists them with confirmGate's) */
-export function openPersonQuestions() {
+/** 107b G1: the questions open on this screen that the caller asked (status lists them with confirmGate's): another
+ * owner's are never listed @param {string} [owner] the asking call's own identity */
+export function openPersonQuestions(owner) {
 	const now = Date.now();
+	const me = ownerOf(owner);
 	return [...asks.values()]
-		.filter((a) => statusOf(a) === 'pending')
+		.filter((a) => a.owner === me && statusOf(a) === 'pending')
 		.map((a) => ({ confirmId: a.id, tool: a.tool, summary: a.summary, waitingFor: 'the person', askedSecondsAgo: Math.round((now - a.at) / 1000) }));
 }
 

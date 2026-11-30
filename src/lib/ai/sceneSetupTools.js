@@ -17,6 +17,7 @@ import { ENVIRONMENT_PRESETS, environment, presetPayload, drawnSceneShadowLevel 
 import { BUNDLED_HDRIS } from '$lib/hdri/catalog.js';
 import { hdriOf } from '$lib/hdri/hdriCore.js';
 import { scenePhysicsState_ } from '$lib/scenePhysics';
+import { callerOf } from '$lib/agent/confirmCore.js';
 import { planSky, planLight, planSpawn, planOpeningView, planPlayCamera, SKY_QUALITY_WORDS, ENV_LIGHT_KINDS, MAX_ENV_LIGHTS, PLAY_CAMERA_MODES, SHADOW_QUALITIES } from './sceneSetupCore.js';
 
 export const SCENE_SETUP_TOOL_NAMES = ['set_sky', 'set_light', 'get_environment', 'place_spawn', 'set_play_camera'];
@@ -39,10 +40,11 @@ function envNow() {
 	return { preset: s.preset ?? 'studio', exposure: s.exposure ?? 1, payload: presetPayload(s), lights: s.lights ?? [] };
 }
 
-/** @param {string} tool @param {any} args @param {string} summary @param {() => any} apply */
-async function gated(tool, args, summary, apply) {
+/** a scene-wide question asked as THIS call (its own options say who it is)
+ * @param {import('./tools.js').ToolOpts | undefined} opts @param {string} tool @param {any} args @param {string} summary @param {() => any} apply */
+async function gated(opts, tool, args, summary, apply) {
 	const { gateScenewide } = await import('$lib/agent/confirmGate');
-	return gateScenewide(tool, args, { summary, apply });
+	return gateScenewide(tool, args, { summary, apply }, callerOf(opts));
 }
 
 /**
@@ -75,8 +77,8 @@ export async function resolveSkyRef(args) {
 	}
 }
 
-/** @param {any} input */
-async function setSkyTool(input) {
+/** @param {any} input @param {import('./tools.js').ToolOpts} [opts] the call's own options */
+async function setSkyTool(input, opts) {
 	// a confirm re-call keeps its question's own apply; only a fresh call resolves (and may fetch) a sky
 	const ref = input?.confirmId === undefined ? await resolveSkyRef(input) : { args: input };
 	if ('error' in ref) return { error: ref.error };
@@ -84,7 +86,7 @@ async function setSkyTool(input) {
 	const plan = planSky(args, { ...envNow(), presets: ENVIRONMENT_PRESETS, hdris: BUNDLED_HDRIS, named });
 	if ('error' in plan && args?.confirmId === undefined) return { error: plan.error };
 	const words = 'error' in plan ? [] : plan.words;
-	return gated('set_sky', args, 'the sky: ' + words.join(', '), async () => {
+	return gated(opts, 'set_sky', args, 'the sky: ' + words.join(', '), async () => {
 		// planned again: the sky may have moved while the host thought about it
 		const now = planSky(args, { ...envNow(), presets: ENVIRONMENT_PRESETS, hdris: BUNDLED_HDRIS, named });
 		if ('error' in now) return { error: now.error };
@@ -97,13 +99,13 @@ async function setSkyTool(input) {
 	});
 }
 
-/** @param {any} args */
-async function setLightTool(args) {
+/** @param {any} args @param {import('./tools.js').ToolOpts} [opts] the call's own options */
+async function setLightTool(args, opts) {
 	const mk = () => ({ ...envNow(), named, newId: () => crypto.randomUUID().slice(0, 8) });
 	const plan = planLight(args, mk());
 	if ('error' in plan && args?.confirmId === undefined) return { error: plan.error };
 	const words = 'error' in plan ? [] : plan.words;
-	return gated('set_light', args, 'the scene light: ' + words.join(', '), async () => {
+	return gated(opts, 'set_light', args, 'the scene light: ' + words.join(', '), async () => {
 		const now = planLight(args, mk());
 		if ('error' in now) return { error: now.error };
 		const h = await import('./sceneSetupHistory.js');
@@ -285,13 +287,13 @@ async function controllerNodes(controller) {
 	return { nodeId: id, note: 'Added a Character Controller node to the scene graph (' + controller.mode + ').' };
 }
 
-/** @param {string} name @param {any} args */
-export async function sceneSetupTool(name, args) {
+/** @param {string} name @param {any} args @param {import('./tools.js').ToolOpts} [opts] the call's own options (who asks) */
+export async function sceneSetupTool(name, args, opts) {
 	switch (name) {
 		case 'set_sky':
-			return setSkyTool(args ?? {});
+			return setSkyTool(args ?? {}, opts);
 		case 'set_light':
-			return setLightTool(args ?? {});
+			return setLightTool(args ?? {}, opts);
 		case 'get_environment':
 			return getEnvironmentTool(args ?? {});
 		case 'place_spawn':

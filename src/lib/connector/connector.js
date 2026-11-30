@@ -22,7 +22,7 @@ import { createConnectorAgent } from '../agent/tpAgent.js';
 import { registerHelpTools } from '../agent/toolHelp.js'; // 107 T0
 import { BRIDGE_HELP } from './bridgeHelp.js';
 import { BRIDGE_SCHEMAS, CONNECTOR_SCHEMAS } from './dispatcher.js';
-import { whoOf, connectorLabelFor } from './appName.js';
+import { callAppOf, connectorLabelFor } from './appName.js';
 import { startAgentRecorder, stopAgentRecorder } from '../agentLogRecorder.js';
 import { showConfirm } from '../confirmDialog.js';
 import { showToast, userdata, username } from '../../stores/appStore.js';
@@ -38,8 +38,12 @@ let dispatcher = null;
 let client = null;
 /** > 0 while a relayed call runs: the A8 recorder labels only those */
 let relaying = 0;
-// 85 rule 7: a scene-wide look change from the connector asks in this tab (agent/confirmGate.js)
-import('$lib/agent/confirmGate.js').then((m) => m.setConnectorCallProbe(() => relaying > 0)).catch(() => {});
+/** the context of each relayed call running now ({who, label, owner}: ITS app), newest last — scene calls run one at a time */
+/** @type {{who: string, label: string, owner: string}[]} */
+const running = [];
+// 85 rule 7: a scene-wide look change from the connector asks in this tab (agent/confirmGate.js), as the app of the
+// call that is running (its own context), never the app whose frame arrived last
+import('$lib/agent/confirmGate.js').then((m) => m.setConnectorCallProbe(() => running[running.length - 1] ?? relaying > 0)).catch(() => {});
 /** @type {any} */
 let throttleTimer = null;
 
@@ -47,12 +51,21 @@ const visible = () => typeof document === 'undefined' || document.visibilityStat
 
 /** @param {Partial<import('./connectorStore.js').ConnectorView>} patch */
 const view = (patch) => connectorState.update((s) => ({ ...s, ...patch }));
-/** 89: the app of the call that ran last (its grant id), so its line and undo step carry that app's name */
-let callGrant = /** @type {string | null} */ (null);
+/** 89: the app of the call that STARTED last (its grant id): the tab-wide name on screen (status line, toasts). A call's
+ * own permissions, lines and undo step never read it — each call carries its own app (`appOf`, below) */
+let shownGrant = /** @type {string | null} */ (null);
 /** 89: who the tab is talking to now ("Claude", "ChatGPT", "AI app") */
-const who = () => whoOf(client?.state(), callGrant);
+const who = () => callAppOf(client?.state(), shownGrant);
 /** 89: the label of the connector's lines and undo steps, per app */
 const label = () => connectorLabelFor(who());
+/** whose a call's questions are: its own connection (a frame without one = the link's) @param {string | null | undefined} connection */
+const ownerFor = (connection) => 'connector:' + (typeof connection === 'string' ? connection : '');
+/** one call's own app, from the grant id its frame carried @param {string | null | undefined} connection
+ * @returns {{who: string, label: string, owner: string}} */
+const appOf = (connection) => {
+	const app = callAppOf(client?.state(), connection ?? null);
+	return { who: app, label: connectorLabelFor(app), owner: ownerFor(connection) };
+};
 
 /**
  * The screenshot as the Worker wants it: a JPEG (a PNG of a lit scene is 5-10x bigger), base64, with
@@ -122,16 +135,23 @@ function setup() {
 	dispatcher = createDispatcher({
 		agent: {
 			tools: () => agent.tools(),
-			exec: async (name, args) => {
+			// the call's app came with it (the dispatcher read it from the call's own frame when it was queued): its
+			// grants, its undo step, its log line and the look gate all use it for the whole run
+			exec: async (name, args, call) => {
+				const app = appOf(call?.connection);
+				shownGrant = call?.connection ?? null;
+				view({ who: app.who });
 				relaying++;
+				running.push(app);
 				try {
-					return await agent.exec(name, args);
+					return await agent.exec(name, args, app);
 				} finally {
 					relaying--;
+					running.splice(running.lastIndexOf(app), 1);
 				}
 			},
 			status: () => agent.status(),
-			waitForEdit: (ms, opts) => agent.waitForEdit(ms, opts),
+			waitForEdit: (ms, opts) => agent.waitForEdit(ms, { since: opts?.since, call: appOf(opts?.connection) }),
 			screenshot: (opts) => agent.screenshot(opts),
 			lastShot: () => agent.lastShot()
 		},
@@ -143,12 +163,14 @@ function setup() {
 		visible,
 		encodeShot: (url) => encodeShot(url).catch(() => null),
 		// 86-fix N2: the person confirms on a Join / Cancel card in this tab
-		joinSession: (args, ctx) => joinSession(args, ctx),
+		joinSession: (args, ctx) => joinSession(args, { ...ctx, app: appOf(ctx?.connection).who }),
 		lastJoinResult: () => lastJoinResult(),
-		// 107b G1: the questions still open on this screen (scene-wide Allow / Deny and the person's own cards)
-		openQuestions: async () => {
+		// 107b G1: the questions still open on this screen (scene-wide Allow / Deny and the person's own cards) that THIS
+		// call's app asked: another app's are never listed to it
+		openQuestions: async (connection) => {
 			const [g, p] = await Promise.all([import('$lib/agent/confirmGate.js'), import('$lib/ai/personAsk.js')]);
-			return [...g.openQuestions(), ...p.openPersonQuestions()];
+			const owner = ownerFor(connection);
+			return [...g.openQuestions(owner), ...p.openPersonQuestions(owner)];
 		},
 		// 86-fix: where the people are (85 S1), and who "you" are — the person this tab belongs to
 		whereAreUsers: (/** @type {any} */ a) => whereAreUsers(a),
@@ -171,11 +193,8 @@ function setup() {
 		openSocket: (url) => /** @type {any} */ (new WebSocket(url)),
 		appVersion: APP_VERSION,
 		toolNames: () => dispatcher?.toolNames() ?? [],
-		onCall: (f) => {
-			callGrant = typeof f?.connection === 'string' ? f.connection : null;
-			view({ who: who() });
-			dispatcher?.handle(f);
-		},
+		// the frame's own `connection` names its app; the dispatcher carries it with the call (nothing shared is set here)
+		onCall: (f) => dispatcher?.handle(f),
 		onCancel: (id) => dispatcher?.cancel(id),
 		// the link went down for good (Disconnect, revoke, replaced): nothing pending may run or answer.
 		// mcp-fix: a blip is not that: the same tab pairs again and its calls go on (the Worker holds them for a moment)
@@ -193,15 +212,20 @@ function setup() {
 			}).then((ok) => !!ok),
 		visible,
 		onState: (s) => {
-			view({ phase: s.phase, reason: s.reason, message: s.message, connections: s.connections, retryAt: s.retryAt, who: whoOf(s, callGrant) });
+			view({ phase: s.phase, reason: s.reason, message: s.message, connections: s.connections, retryAt: s.retryAt, who: callAppOf(s, shownGrant) });
 			if (s.phase === 'connected') {
-				startAgentRecorder({ name: label, accept: () => relaying > 0 });
+				// a line is named by the app of ITS call (the call's own `by`), read when the call starts
+				// a line is the connector's when ITS call says so (a connector call's options carry its owner), never because a
+				// connector call happens to be running beside the person's own assistant
+				startAgentRecorder({ name: (by) => connectorLabelFor(by || who()), accept: (_by, owner) => typeof owner === 'string' && owner.startsWith('connector:') });
 				for (const text of unsent.splice(0)) client?.send(text);
 			}
 			if (s.phase === 'idle' || s.phase === 'closed' || s.phase === 'error') {
 				unsent.length = 0;
 				dispatcher?.cancelAll();
-				view({ busy: 0 });
+				// the link is gone: a grant of its calls names nothing on the next link (that link's own app does)
+				shownGrant = null;
+				view({ busy: 0, who: callAppOf(s, null) });
 			}
 		}
 	});

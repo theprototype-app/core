@@ -81,12 +81,14 @@ const selectionNow = () => get(selectedObjects).map((/** @type {any} */ o) => o?
 /**
  * Run `run` when this app may do `kind` here, else ask the person (their own buttons only).
  * @param {string} kind @param {string} tool @param {any} args @param {string} by
- * @param {{summary: string, prompt: string}} q @param {() => Promise<any>} run
+ * @param {{summary: string, prompt: string, owner?: string}} q `owner`: the asking call's own identity (its question's owner)
+ * @param {() => Promise<any>} run
  */
 async function gated(kind, tool, args, by, q, run) {
 	const key = answerKey(kind, by);
 	if (sessionAnswers.get(key) === 'session' || (trustedApp(by) && alwaysAllowed(kind, by))) return run();
 	return askPerson(tool, args, {
+		owner: q.owner,
 		summary: q.summary,
 		prompt: q.prompt,
 		choices: [...(trustedApp(by) ? [{ label: 'Always', value: 'always' }] : []), { label: 'This time', value: 'session' }, { label: 'No', value: 'no', cancel: true }],
@@ -125,7 +127,7 @@ async function playStatus() {
 
 // ---------------------------------------------------------------- play_mode
 
-/** @param {any} args @param {{by?: string}} [ctx] */
+/** @param {any} args @param {{by?: string, owner?: string}} [ctx] `owner`: the call's own identity (questions it may read) */
 export async function playModeTool(args = {}, ctx = {}) {
 	const by = String(ctx.by || 'The assistant');
 	const what = playDo(args);
@@ -145,7 +147,7 @@ export async function playModeTool(args = {}, ctx = {}) {
 	}
 	const here = args.here === true;
 	const summary = what === 'start' ? (here ? 'start Play here (where your view is)' : 'start Play') : 'stop Play';
-	return gated(PLAY_KIND, 'play_mode', args, by, { summary, prompt: 'Let ' + by.replace(/^An /, 'an ') + ' start and stop Play for you? Now it would ' + summary + '. Only on this screen, never in VR.' }, () =>
+	return gated(PLAY_KIND, 'play_mode', args, by, { owner: ctx.owner, summary, prompt: 'Let ' + by.replace(/^An /, 'an ') + ' start and stop Play for you? Now it would ' + summary + '. Only on this screen, never in VR.' }, () =>
 		what === 'start' ? startPlay(here, by) : stopPlay(by)
 	);
 }
@@ -223,7 +225,7 @@ function objectOf(ref) {
 	return named.length === 1 ? named[0] : named.length > 1 ? { ambiguous: named.length } : null;
 }
 
-/** @param {any} args @param {{by?: string}} [ctx] */
+/** @param {any} args @param {{by?: string, owner?: string}} [ctx] `owner`: the call's own identity (questions it may read) */
 export async function pressGameTool(args = {}, ctx = {}) {
 	const by = String(ctx.by || 'The assistant');
 	const target = pressTarget(args);
@@ -270,7 +272,7 @@ export async function pressGameTool(args = {}, ctx = {}) {
 		const wait = pressPace.check();
 		if (wait) return fail('too many presses: wait ' + wait + ' s', { refused: true, retryAfter: wait });
 	}
-	return gated(PRESS_KIND, 'press_game', args, by, { summary: words, prompt: 'Let ' + by.replace(/^An /, 'an ') + ' press game buttons for you? Now it would have ' + words + '. A press counts for everyone in the session.' }, () => doPress(act, words, by));
+	return gated(PRESS_KIND, 'press_game', args, by, { owner: ctx.owner, summary: words, prompt: 'Let ' + by.replace(/^An /, 'an ') + ' press game buttons for you? Now it would have ' + words + '. A press counts for everyone in the session.' }, () => doPress(act, words, by));
 }
 
 /** @param {() => any} act @param {string} words @param {string} by */

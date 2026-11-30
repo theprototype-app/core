@@ -208,47 +208,48 @@ async function otherPeople() {
  * 85b R6b: named checkpoints on the undo family. `checkpoint` saves the moment, `restore` takes back every one of
  * YOUR calls since it (refused, nothing changed, when someone has edited those objects since), `checkpoints` lists
  * them. With other people in the session a restore asks the host first (Allow / Deny, the scene-wide look rule).
- * @param {any} args @param {any} recorder
+ * @param {any} args @param {any} recorder @param {{by?: string, owner?: string}} [opts] the call's own options (who it is)
  */
-async function checkpointTool(args, recorder) {
-	if (!recorder.recordingThisCall())
+async function checkpointTool(args, recorder, opts) {
+	const caller = (await import('$lib/agent/confirmCore.js')).callerOf(opts);
+	if (!recorder.recordingThisCall(opts?.owner))
 		return { error: 'checkpoints are for an agent\'s own calls (an agent page or the Claude connector); the in-app assistant has none' };
-	if (args.checkpoints === true) return { checkpoints: recorder.listCheckpoints() };
+	if (args.checkpoints === true) return { checkpoints: recorder.listCheckpoints(opts?.owner) };
 	if (args.checkpoint !== undefined) {
 		const name = checkpointName(args.checkpoint);
 		if (!name) return { error: 'checkpoint: a name, 1-40 characters' };
-		return recorder.saveCheckpoint(name);
+		return recorder.saveCheckpoint(name, opts?.owner);
 	}
 	const name = checkpointName(args.restore);
 	if (!name) return { error: 'restore: the name of a checkpoint you saved' };
 	// answer a waiting question (confirmId) or check first, so a refusal never becomes a prompt
 	if (args.confirmId === undefined) {
-		const plan = await recorder.planRestore(name);
+		const plan = await recorder.planRestore(name, opts?.owner);
 		if ('error' in plan) return { ...plan, undone: [] };
 		if (!plan.lines.length) return { restored: name, undone: [], note: 'Nothing of yours changed since that checkpoint.' };
-		if (!(await otherPeople()).length) return recorder.restoreCheckpoint(name);
+		if (!(await otherPeople()).length) return recorder.restoreCheckpoint(name, opts?.owner);
 		const { gateScenewide } = await import('$lib/agent/confirmGate.js');
 		return gateScenewide('undo_last', args, {
 			summary: 'go back to a checkpoint "' + name + '" (undo its last ' + plan.lines.length + ' change' + (plan.lines.length === 1 ? '' : 's') + ')',
-			apply: () => recorder.restoreCheckpoint(name)
-		});
+			apply: () => recorder.restoreCheckpoint(name, opts?.owner)
+		}, caller);
 	}
 	const { gateScenewide } = await import('$lib/agent/confirmGate.js');
-	return gateScenewide('undo_last', args, { summary: '', apply: () => recorder.restoreCheckpoint(name) });
+	return gateScenewide('undo_last', args, { summary: '', apply: () => recorder.restoreCheckpoint(name, opts?.owner) }, caller);
 }
 
-/** @param {any} args @param {{by?: string}} [opts] */
+/** @param {any} args @param {{by?: string, owner?: string}} [opts] */
 async function undoLastTool(args, opts) {
 	// 107b H1: the list in words, and the person's own Undo / Redo (their own first-use question)
 	if (args?.history === true || args?.press !== undefined) {
 		const h = historyTool;
-		return args.press !== undefined ? h.pressTool(args, { by: opts?.by }) : h.historyList(args);
+		return args.press !== undefined ? h.pressTool(args, { by: opts?.by, owner: opts?.owner }) : h.historyList(args);
 	}
 	const recorder = await import('$lib/agentLogRecorder.js');
-	if (args?.checkpoint !== undefined || args?.restore !== undefined || args?.checkpoints === true) return checkpointTool(args, recorder);
+	if (args?.checkpoint !== undefined || args?.restore !== undefined || args?.checkpoints === true) return checkpointTool(args, recorder, opts);
 	const count = undoCount(args?.count);
 	const preview = args?.preview === true;
-	return recorder.recordingThisCall() ? recorder.undoLastCalls(count, { preview }) : undoAssistantSteps(count, preview);
+	return recorder.recordingThisCall(opts?.owner) ? recorder.undoLastCalls(count, { preview, owner: opts?.owner }) : undoAssistantSteps(count, preview);
 }
 
 // ---------------------------------------------------------------- the dispatch

@@ -19,12 +19,22 @@ import { agentInbox } from './agent/agentInbox.js';
 import { peerEditLog } from './peerFacts.js';
 import { remoteSimulating } from './physics.js';
 import { pickUndoLines, entryUuids, personEntriesAbove, undoConflicts, conflictWords, linesSince, CHECKPOINT_MAX } from './undoLastCore.js';
+import { ownerOf } from './agent/confirmCore.js';
 
 /** line id -> the history entries the call recorded @type {Map<string, any[]>} */
 const historyOf = new Map();
+/** line id -> whose call it was (the call's own owner, fixed when it started; local, never sent) @type {Map<string, string>} */
+const lineOwner = new Map();
+/** this tab's log lines that belong to `owner`'s own calls @param {string | undefined} owner */
+const ownLines = (owner) => {
+	const who = ownerOf(owner);
+	return get(agentLog).filter((/** @type {any} */ l) => lineOwner.get(l?.id) === who);
+};
+/** the undo steps of `owner`'s own calls @param {string} owner */
+const ownSteps = (owner) => new Set([...historyOf].filter(([id]) => lineOwner.get(id) === owner).flatMap(([, steps]) => steps));
 let seq = 0;
 let started = false;
-/** 86 B3's `accept`: whether the call being made now is the recorded agent's @type {(() => boolean) | null} */
+/** 86 B3's `accept`: whether a call is the recorded agent's, from the call's own owner @type {((by?: string, owner?: string) => boolean) | null} */
 let acceptNow = null;
 /** lines still settling (a call's line lands a beat after its result) @type {Set<Promise<void>>} */
 const settling = new Set();
@@ -57,9 +67,11 @@ function settled() {
 
 /**
  * Start recording. Idempotent.
- * @param {{name?: string | (() => string), accept?: () => boolean}} [opts] 86 B3: the Claude connector records in a PERSON's tab,
+ * @param {{name?: string | ((by?: string) => string), accept?: (by?: string, owner?: string) => boolean}} [opts] 86 B3: the Claude connector records in a PERSON's tab,
  *   where the in-app assistant runs through the same `executeAiTool` — `accept` says whether a call is the
- *   connector's (others get no line), and `name` is the fixed label its lines carry ("Claude (connector)")
+ *   connector's (others get no line), and `name` is the fixed label its lines carry ("Claude (connector)"), given the
+ *   app the call acts for (`by`) and read when the call STARTS: the line is written after it settles, when another
+ *   app's call may already be running
  */
 export function startAgentRecorder(opts = {}) {
 	if (started) return;
@@ -69,8 +81,11 @@ export function startAgentRecorder(opts = {}) {
 		if (v) simSeenAt = Infinity;
 		else if (simSeenAt === Infinity) simSeenAt = Date.now() + SIM_SETTLE_MS;
 	});
-	setAiToolObserver((/** @type {string} */ tool, /** @type {any} */ args) => {
-		if (opts.accept && !opts.accept()) return;
+	setAiToolObserver((/** @type {string} */ tool, /** @type {any} */ args, /** @type {string | undefined} */ by, /** @type {string | undefined} */ owner) => {
+		if (opts.accept && !opts.accept(by, owner)) return;
+		// whose line it is, fixed when the call starts: undo_last and checkpoints take back only that caller's own
+		const callOwner = ownerOf(owner);
+		const label = typeof opts.name === 'function' ? opts.name(by) : opts.name;
 		const before = new Set(get(undoStack));
 		/** @param {any} result */
 		const write = async (result) => {
@@ -83,10 +98,11 @@ export function startAgentRecorder(opts = {}) {
 			const me = String(p?.peer?.id || 'me').toLowerCase();
 			const id = entryId(me, ++seq);
 			if (mine.length) historyOf.set(id, mine);
+			lineOwner.set(id, callOwner);
 			publishAgentEntry({
 				id,
 				peer: me,
-				name: (typeof opts.name === 'function' ? opts.name() : opts.name) ?? agentName(me), // 89: per app
+				name: label ?? agentName(me), // 89: per app, the app of THIS call
 				tool,
 				text,
 				uuids: touchedUuids(tool, args, result),
@@ -126,9 +142,10 @@ export function stopAgentRecorder() {
 	setAiToolObserver(null);
 }
 
-/** does THIS call belong to the recorded agent? (an in-app assistant beside the connector does not) */
-export function recordingThisCall() {
-	return started && (!acceptNow || acceptNow());
+/** does THIS call belong to the recorded agent? (an in-app assistant beside the connector does not)
+ * @param {string} [owner] the call's own owner (its tool options) */
+export function recordingThisCall(owner) {
+	return started && (!acceptNow || acceptNow(undefined, owner));
 }
 
 /**
@@ -137,7 +154,8 @@ export function recordingThisCall() {
  * @param {number} count
  * @returns {Promise<any>}
  */
-export async function undoLastCalls(count, opts = /** @type {{preview?: boolean}} */ ({})) {
+export async function undoLastCalls(count, opts = /** @type {{preview?: boolean, owner?: string}} */ ({})) {
+	const who = ownerOf(opts.owner);
 	// a call's line lands just after its result: the call before this one must be in the log first
 	await Promise.all([...settling]);
 	/** @type {any} */
@@ -145,9 +163,10 @@ export async function undoLastCalls(count, opts = /** @type {{preview?: boolean}
 	const me = String(p?.peer?.id || 'me').toLowerCase();
 	const stack = get(undoStack);
 	const stepsOf = (/** @type {any} */ line) => historyOf.get(line.id);
-	const lines = pickUndoLines(get(agentLog), me, count, stepsOf, stack);
+	const lines = pickUndoLines(ownLines(who), me, count, stepsOf, stack);
 	if (!lines.length) return { undone: [], note: 'There is nothing of yours left to undo.' };
-	const agentSteps = new Set([...historyOf.values()].flat());
+	// only THIS caller's steps are its own: another app's steps above them are someone else's edit, like the person's
+	const agentSteps = ownSteps(who);
 	const rows = lines.map((line) => {
 		const steps = /** @type {any[]} */ (stepsOf(line));
 		return {
@@ -196,9 +215,10 @@ export function movesIgnoredUntil() {
 	return simSeenAt;
 }
 
-/** the conflict rows for some of this agent's lines (who changed their objects since) @param {any[]} lines @param {any[]} stack */
-function conflictsOf(lines, stack) {
-	const agentSteps = new Set([...historyOf.values()].flat());
+/** the conflict rows for some of this agent's lines (who changed their objects since)
+ * @param {any[]} lines @param {any[]} stack @param {string} [owner] the caller: only its own steps are its own */
+function conflictsOf(lines, stack, owner) {
+	const agentSteps = ownSteps(ownerOf(owner));
 	const rows = lines.map((line) => {
 		const steps = /** @type {any[]} */ (historyOf.get(line.id));
 		return {
@@ -212,41 +232,50 @@ function conflictsOf(lines, stack) {
 
 // ---------------------------------------------------------------- 85b R6b named checkpoints
 
-/** name -> when it was set (ms) and how many of this agent's lines existed then @type {Map<string, {at: number}>} */
+/** owner -> (name -> when it was set, ms): each caller's own checkpoints @type {Map<string, Map<string, {at: number}>>} */
 const checkpoints = new Map();
+/** @param {string | undefined} owner @returns {Map<string, {at: number}>} */
+function checkpointsOf(owner) {
+	const key = ownerOf(owner);
+	let m = checkpoints.get(key);
+	if (!m) checkpoints.set(key, (m = new Map()));
+	return m;
+}
 
-/** @returns {{name: string, at: number}[]} oldest first */
-export function listCheckpoints() {
-	return [...checkpoints].map(([name, c]) => ({ name, at: c.at }));
+/** @param {string} [owner] the caller's own identity @returns {{name: string, at: number}[]} oldest first, its own only */
+export function listCheckpoints(owner) {
+	return [...checkpointsOf(owner)].map(([name, c]) => ({ name, at: c.at }));
 }
 
 /**
  * R6b: remember this moment by name. Re-using a name moves it here. The oldest goes past CHECKPOINT_MAX.
- * @param {string} name @returns {Promise<any>}
+ * @param {string} name @param {string} [owner] the caller's own identity @returns {Promise<any>}
  */
-export async function saveCheckpoint(name) {
+export async function saveCheckpoint(name, owner) {
 	await Promise.all([...settling]); // the previous call's line is in the log before the mark
-	checkpoints.delete(name);
-	checkpoints.set(name, { at: Date.now() });
-	while (checkpoints.size > CHECKPOINT_MAX) checkpoints.delete(/** @type {string} */ (checkpoints.keys().next().value));
-	return { checkpoint: name, saved: true, checkpoints: listCheckpoints().map((c) => c.name) };
+	const mine = checkpointsOf(owner);
+	mine.delete(name);
+	mine.set(name, { at: Date.now() });
+	while (mine.size > CHECKPOINT_MAX) mine.delete(/** @type {string} */ (mine.keys().next().value));
+	return { checkpoint: name, saved: true, checkpoints: listCheckpoints(owner).map((c) => c.name) };
 }
 
 /**
  * R6b: what going back to a checkpoint would take back, checked (nothing changes here).
- * @param {string} name @returns {Promise<{lines: any[]} | {error: string, [k: string]: any}>}
+ * @param {string} name @param {string} [owner] the caller's own identity @returns {Promise<{lines: any[]} | {error: string, [k: string]: any}>}
  */
-export async function planRestore(name) {
+export async function planRestore(name, owner) {
 	await Promise.all([...settling]);
-	const cp = checkpoints.get(name);
-	if (!cp) return { error: 'no checkpoint named "' + name + '"' + (checkpoints.size ? '; there are: ' + [...checkpoints.keys()].join(', ') : '; save one first with checkpoint') };
+	const mine = checkpointsOf(owner);
+	const cp = mine.get(name);
+	if (!cp) return { error: 'no checkpoint named "' + name + '"' + (mine.size ? '; there are: ' + [...mine.keys()].join(', ') : '; save one first with checkpoint') };
 	/** @type {any} */
 	const p = get(peers);
 	const me = String(p?.peer?.id || 'me').toLowerCase();
 	const stack = get(undoStack);
-	const lines = linesSince(get(agentLog), me, cp.at, (line) => historyOf.get(line.id), stack);
+	const lines = linesSince(ownLines(owner), me, cp.at, (line) => historyOf.get(line.id), stack);
 	if (!lines.length) return { lines: [] };
-	const conflicts = conflictsOf(lines, stack);
+	const conflicts = conflictsOf(lines, stack, owner);
 	if (conflicts.length) return { error: conflictWords(conflicts), refused: true, conflicts };
 	return { lines };
 }
@@ -254,10 +283,10 @@ export async function planRestore(name) {
 /**
  * R6b: take back every one of this agent's calls since the checkpoint, newest first. All or nothing up front
  * (planRestore); a step that will not replay stops it there and says how far it got.
- * @param {string} name @returns {Promise<any>}
+ * @param {string} name @param {string} [owner] the caller's own identity @returns {Promise<any>}
  */
-export async function restoreCheckpoint(name) {
-	const plan = await planRestore(name);
+export async function restoreCheckpoint(name, owner) {
+	const plan = await planRestore(name, owner);
 	if ('error' in plan) return { ...plan, undone: [] };
 	if (!plan.lines.length) return { restored: name, undone: [], note: 'Nothing of yours changed since that checkpoint.' };
 	/** @type {{tool: string, text: string}[]} */
@@ -283,6 +312,7 @@ function undoLine(line) {
 	for (const step of [...steps].reverse()) if (undoEntry(step)) any = true;
 	if (!any) return false;
 	historyOf.delete(line.id);
+	lineOwner.delete(line.id);
 	publishAgentUndone(line);
 	return true;
 }
@@ -293,12 +323,14 @@ function undoLine(line) {
  */
 export function sceneSwitched() {
 	historyOf.clear();
+	lineOwner.clear();
 	checkpoints.clear();
 }
 
 /** test seam: forget the recorder's state */
 export function resetAgentRecorder() {
 	historyOf.clear();
+	lineOwner.clear();
 	checkpoints.clear();
 	settling.clear();
 	simSeenAt = 0;

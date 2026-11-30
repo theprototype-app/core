@@ -499,7 +499,8 @@ function moveAction(args, by) {
 }
 
 /** @param {any} args @param {string} by */
-async function deleteAction(args, by) {
+/** @param {any} args @param {string} by @param {string} [owner] the asking call's own identity (its question's owner) */
+async function deleteAction(args, by, owner) {
 	const { folders, items } = visibleRows();
 	const r = resolveRef(args, folders, items);
 	if (r.type === 'none' || (r.type === 'folder' && r.id === null)) return fail(r.type === 'none' ? notFound(r, 'file or folder') : 'the Library root cannot be deleted');
@@ -533,6 +534,7 @@ async function deleteAction(args, by) {
 	// rule 5: a folder holding files, or a delete with no bin behind it, is the person's call
 	const what = kind === 'folder' ? 'the folder "' + name + '" and the ' + counts.files + ' file' + (counts.files === 1 ? '' : 's') + ' in it' : '"' + name + '"';
 	return askPerson('files', args, {
+		owner,
 		summary: 'delete ' + what + (binOn ? ' (to Deleted)' : ' for good'),
 		prompt: by + ' wants to delete ' + what + (binOn ? '. It goes to Deleted, where you can restore it.' : '. Your recycle bin is off, so this cannot be undone.'),
 		choices: [
@@ -589,14 +591,14 @@ function restoreAction(args, by) {
 
 /**
  * The tool. `by` = how the person's lines name the assistant ("Claude", "The assistant").
- * @param {any} args @param {{by?: string}} [ctx]
+ * @param {any} args @param {{by?: string, owner?: string}} [ctx] `owner`: the call's own identity (questions it may read)
  */
 export async function filesTool(args, ctx = {}) {
 	const a = args && typeof args === 'object' ? args : {};
 	const action = String(a.action ?? '');
 	const by = String(ctx.by || 'The assistant');
 	await loadExplorer();
-	if (WRITE_ACTIONS.includes(action) && !askKnown('files', a.confirmId)) {
+	if (WRITE_ACTIONS.includes(action) && !askKnown('files', a.confirmId, ctx.owner)) {
 		const no = gateWrite(by);
 		if (no) return no;
 	} else if (WRITE_ACTIONS.includes(action)) {
@@ -617,7 +619,7 @@ export async function filesTool(args, ctx = {}) {
 		case 'move':
 			return moveAction(a, by);
 		case 'delete':
-			return deleteAction(a, by);
+			return deleteAction(a, by, ctx.owner);
 		case 'restore':
 			return restoreAction(a, by);
 		default:

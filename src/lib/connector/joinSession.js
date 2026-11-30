@@ -106,7 +106,8 @@ function hostLabel(id) {
 
 /**
  * @param {{link?: any}} args
- * @param {{onCancel?: (fn: () => void) => void}} [ctx] the dispatcher's cancel hook (a DO cancel, Disconnect)
+ * @param {{onCancel?: (fn: () => void) => void, app?: string}} [ctx] the dispatcher's cancel hook (a DO cancel, Disconnect), and
+ *   `app` = the AI app THIS call came from (the Worker's trusted name for its grant)
  * @returns {Promise<{result: any} | {error: {code: string, message: string}}>}
  */
 export async function joinSession(args, ctx = {}) {
@@ -122,7 +123,8 @@ export async function joinSession(args, ctx = {}) {
 	if (get(confirmDialog)) return fail('busy', 'The person has another question open in the tab. Try again once they have answered it.');
 
 	const who = hostLabel(parsed.id);
-	const app = get(connectorState).who || 'Claude'; // 89: the app that asks (the Worker's trusted name)
+	// 89: the app that asks (the Worker's trusted name) — this call's own, never whichever app called last
+	const app = (typeof ctx.app === 'string' && ctx.app) || get(connectorState).who || 'Claude';
 	const extras = [parsed.invite ? 'The link carries an invite, so you may be let in without the host approving.' : '', parsed.server ? 'The link names another signaling server; the app asks about that next.' : '']
 		.filter(Boolean)
 		.join(' ');

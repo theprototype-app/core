@@ -22,7 +22,7 @@ const stopped = (r) => !r || typeof r !== 'object' || r.error || r.needsConfirm 
 /** the question line an agent repeats @param {any} r */
 const repeat = (r) => (r?.needsConfirm ? { ...r, note: (r.note ? r.note + ' ' : '') + 'Call show_timeline again with the same arguments and this confirmId.' } : r);
 
-/** @param {any} args @param {{by?: string}} [ctx] */
+/** @param {any} args @param {{by?: string, owner?: string}} [ctx] `owner`: the call's own identity (questions it may read) */
 export async function showTimeline(args, ctx = {}) {
 	const a = args && typeof args === 'object' ? args : {};
 	const by = String(ctx.by || 'The assistant');
@@ -36,9 +36,9 @@ export async function showTimeline(args, ctx = {}) {
 		const group = /** @type {any} */ (get(objectsGroup));
 		const o = group?.getObjectByProperty('uuid', String(a.object)) ?? group?.children.find((/** @type {any} */ c) => c.name === a.object);
 		if (!o) return { error: 'no object "' + a.object + '"' };
-		const sel = await showTool(answer({ action: 'select', uuids: [o.uuid] }), { by });
+		const sel = await showTool(answer({ action: 'select', uuids: [o.uuid] }), { by, owner: ctx.owner });
 		if (stopped(sel)) return repeat(sel);
-		const panel = await showTool({ action: 'panel', name: 'Animation', state: 'open' }, { by });
+		const panel = await showTool({ action: 'panel', name: 'Animation', state: 'open' }, { by, owner: ctx.owner });
 		if (stopped(panel)) return repeat(panel);
 		return { shown: 'Animation', object: o.uuid, name: o.name, visible: panel.visible, note: 'the Animation panel shows its keys and clips; Back on the person\'s line undoes it' };
 	}
@@ -50,9 +50,9 @@ export async function showTimeline(args, ctx = {}) {
 		const bare = (/** @type {string} */ n) => n.replace(/\.tpanim$/i, '').toLowerCase();
 		const item = items.find((it) => it.hash === key || it.id === key) ?? items.find((it) => it.name === key) ?? items.find((it) => bare(it.name) === bare(key.split('/').pop() ?? key));
 		if (!item) return { error: 'no clip file "' + a.file + '" in the Library' };
-		const rev = await showTool(answer({ action: 'reveal', id: item.id }), { by });
+		const rev = await showTool(answer({ action: 'reveal', id: item.id }), { by, owner: ctx.owner });
 		if (stopped(rev)) return repeat(rev);
-		const panel = await showTool({ action: 'panel', name: 'Preview', state: 'open' }, { by });
+		const panel = await showTool({ action: 'panel', name: 'Preview', state: 'open' }, { by, owner: ctx.owner });
 		if (stopped(panel)) return repeat(panel);
 		return { shown: 'Preview', file: item.name, visible: panel.visible, note: 'the clip viewer plays it on its own skeleton; trim, loop and rename there write new files' };
 	}
@@ -65,7 +65,7 @@ export async function showTimeline(args, ctx = {}) {
 		const was = P.stopSequence(seq.id, { restore: true });
 		return { sequence: seq.id, name: seq.name, previewing: false, note: was ? 'the preview stopped and the clips went back to rest' : 'it was not previewing here' };
 	}
-	const panel = await showTool(answer({ action: 'panel', name: 'Timeline', state: 'open' }), { by });
+	const panel = await showTool(answer({ action: 'panel', name: 'Timeline', state: 'open' }), { by, owner: ctx.owner });
 	if (stopped(panel)) return repeat(panel);
 	const { activeSequence } = await import('../sequences');
 	activeSequence.set(seq.id);
@@ -82,7 +82,7 @@ export async function showTimeline(args, ctx = {}) {
 	};
 	if (!shots) return start();
 	// the shots move the person's view: show's camera kind
-	let r = await gateShowKind('camera', a, by, start);
-	if (r?.alreadyApplied) r = await gateShowKind('camera', { ...a, confirmId: undefined }, by, start);
+	let r = await gateShowKind('camera', a, by, start, ctx.owner);
+	if (r?.alreadyApplied) r = await gateShowKind('camera', { ...a, confirmId: undefined }, by, start, ctx.owner);
 	return repeat(r);
 }

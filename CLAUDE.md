@@ -3996,8 +3996,9 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   (KEYS = w,a,s,d,q,e; measured 2.5-3.0 units per held combo). A modified press is a
   COMMAND, never movement. The KEYUP stays unguarded (the Ctrl+V push-to-talk rule:
   guarding it strands a key held down when the modifier arrives mid-hold).
-- **e2e: the runner kills a suite at 8 minutes** (`tests/e2e/run.cjs:26`), SILENTLY — no
-  FAIL line, "N suites in 480s", the axe simply falls mid-check. explorer-mounts read as
+- **e2e: the runner kills a suite at 8 minutes** (`tests/e2e/run.cjs:26`). Since 1.89 (mac-test-health-2b, #711) it
+  is no longer silent: a suite cut by the cap prints a FAIL line naming the cap and run.cjs exits non-zero. Before
+  that there was no FAIL line, "N suites in 480s", the axe simply fell mid-check. explorer-mounts read as
   a mysterious red at 117 PASS when uncapped it was 137/137 in 708s. SPLIT the suite on
   measured per-section runtime (never raise the shared budget — it hides the next suite to
   outgrow it). Note `npm run e2e -- explorer-mounts` matches BOTH split files; use
@@ -6218,6 +6219,10 @@ feature phase ships one; update suites broken by UI changes in the same commit).
 Two-peer tests meet on the SELF-HOSTED signaling box (peerjs.theprototype.app, the
 docs/tf EC2 w/ discovery + /stats since #13-J) via `https://theprototype.app:5173`
 (hosts-mapped). `npm run build` must pass; `npx svelte-check` must add no NEW errors.
+**Suite rule 8 (claude:9, #704, 1.89): a suite is platform-correct: ControlOrMeta (keys too), platform text asked
+of the page.** A shortcut is pressed as `ControlOrMeta+…` (never `Control+` alone: it is Cmd on a Mac), and a label
+or tooltip that names a key is read from the page (which knows its platform), never hard-coded in the suite; a
+suite that cannot run on a host goes in `tests/e2e/battery-host-skip.json` with its reason, never a silent skip.
 **Parallel lanes**: concurrent sessions each use their own `git worktree`
 (`../theprototype-lane-*`) + own dev server port (5174-5177) + `$env:APP_URL`
 override for e2e — never share 5173 (the user's main-checkout server).

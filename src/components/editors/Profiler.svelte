@@ -1,5 +1,6 @@
 <script>
 	import { onLayoutRestore, storedPanelLayout } from '$lib/uiLayoutsCore';
+	import { roving, SEG_ROW } from '$lib/keyboardNav'; // mac-keyboard-path-2: a tp-seg pill row is one tab stop
 	// 34 PF — THE PROFILER TAB. Record (light, or detailed for per-object attribution and CPU
 	// phases), keep recordings (rename / pin / delete / export .tpprof / import — beacon
 	// exports included), read one on a TIMELINE of fps / frame ms / calls / triangles / quality
@@ -731,7 +732,7 @@
 			><Icon name="square" size={16} class="inline" aria-hidden="true" /> Stop</button
 		>
 	{:else}
-		<div class="tp-seg" role="group" aria-label="Recording mode">
+		<div class="tp-seg" role="group" aria-label="Recording mode" use:roving={SEG_ROW}>
 			<button
 				class="tp-seg-btn"
 				id="profiler-mode-light"

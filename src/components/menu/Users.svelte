@@ -3,7 +3,7 @@
 	import { cameraPreviews, joinPeerPreview, previewLabel } from '$lib/cameraPreview';
 	import Icon from '../ui/Icon.svelte';
 	import PeerAvatar from '../ui/PeerAvatar.svelte'; // 78 PL33: one avatar everywhere
-	import { roving } from '$lib/keyboardNav'; // 53 A3: the top-right group is one tab stop
+	import { roving, SEG_ROW } from '$lib/keyboardNav'; // 53 A3: the top-right group is one tab stop; mac-keyboard-path-2: the Peers view pair too
 	import * as THREE from 'three';
 	import { onMount, untrack } from 'svelte';
 	import { fade } from 'svelte/transition';
@@ -1357,7 +1357,7 @@
 						 "who is here" and "who is WHERE" became two questions; this answers the
 						 second. The armed half is `aria-pressed`, so the styling and the
 						 accessibility tree cannot disagree (the tp-seg contract). -->
-					<div class="tp-seg" role="group" aria-label="Peers view">
+					<div class="tp-seg" role="group" aria-label="Peers view" use:roving={SEG_ROW}>
 						<button
 							id="peers-view-flat"
 							class="tp-seg-btn"

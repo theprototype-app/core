@@ -2,7 +2,7 @@
 // 53 A3: which key presses belong to the 3D view. Tab is Edit Mesh ONLY there; on any control it
 // is the browser's focus navigation (a fresh load used to trap Tab on <body> forever).
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { isViewportTarget, tabEditsMesh, rovingStart, revertsOnEscape } from '../../src/lib/keyboardNav.js';
+import { isViewportTarget, tabEditsMesh, rovingStart, revertsOnEscape, ownsEscape, SEG_ROW } from '../../src/lib/keyboardNav.js';
 
 const body = { tagName: 'BODY', closest: () => null };
 const html = { tagName: 'HTML', closest: () => null };
@@ -81,5 +81,39 @@ describe('revertsOnEscape', () => {
 	});
 	it('a field the panel never saw take focus is not touched', () => {
 		expect(revertsOnEscape(undefined, 'x')).toBe(false);
+	});
+});
+
+// mac-keyboard-path-2: the other windows. A field with an Escape of its own is left to it; a tp-seg row's options.
+describe('ownsEscape', () => {
+	/** a field whose ancestors match `hits` (selectors closest() answers for) and that itself matches `self` */
+	const field = (hits = [], self = []) => ({
+		tagName: 'INPUT',
+		closest: (sel) => (sel.split(',').some((s) => hits.includes(s.trim())) ? {} : null),
+		matches: (sel) => self.includes(sel)
+	});
+	it('a plain field is escapeReverts’ to put back', () => {
+		expect(ownsEscape(field())).toBe(false);
+		expect(ownsEscape(field(), '.sf-input')).toBe(false);
+	});
+	it('the code editor keeps its Escape (autocomplete, its own keymap)', () => {
+		expect(ownsEscape(field(['.cm-editor']))).toBe(true);
+	});
+	it('a field (or an ancestor) marked data-own-escape keeps it: an inline rename that cancels', () => {
+		expect(ownsEscape(field(['[data-own-escape]']))).toBe(true);
+	});
+	it('a field the action skips keeps it: Settings’ search clears and stays', () => {
+		expect(ownsEscape(field([], ['.sf-input']), '.sf-input')).toBe(true);
+	});
+	it('no element = nothing to keep', () => {
+		expect(ownsEscape(null)).toBe(false);
+		expect(ownsEscape({})).toBe(false);
+	});
+});
+
+describe('SEG_ROW', () => {
+	it('is the pill-row shape: tp-seg buttons, the pressed one holds the stop, arrows wrap in visual order', () => {
+		expect(SEG_ROW).toEqual({ item: '.tp-seg-btn', axis: 'both', wrap: true, selected: '[aria-pressed="true"]' });
+		expect(Object.isFrozen(SEG_ROW)).toBe(true);
 	});
 });

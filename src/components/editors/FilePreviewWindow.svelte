@@ -1,5 +1,6 @@
 <script lang="ts">
 	import Icon from '../ui/Icon.svelte';
+	import { roving, SEG_ROW } from '$lib/keyboardNav'; // mac-keyboard-path-2: a tp-seg pill row is one tab stop
 	import { untrack } from 'svelte';
 	// R22 round 11 — WAS ImagePreviewWindow, and it is the FILE preview now: image, audio
 	// or 3D, with arrows that walk the folder you are looking at.
@@ -448,7 +449,9 @@
 				if (k === 'I' && soundEditOpen && soundEdit?.ready?.()) return stop(), soundEdit.markStart();
 				if (k === 'O' && soundEditOpen && soundEdit?.ready?.()) return stop(), soundEdit.markEnd();
 			}
-			if (onRange) return;
+			// mac-keyboard-path-2: a focused PILL ROW (View | Edit) owns its arrows too, as the range does: they move
+			// along the row (roving), they do not walk the folder
+			if (onRange || el?.closest?.('.tp-seg')) return;
 			if (e.key === 'ArrowLeft') return stop(), step(-1);
 			if (e.key === 'ArrowRight') return stop(), step(1);
 			if (e.key === 'Enter') {
@@ -920,7 +923,7 @@
 				The Edit half keeps the id `#preview-edit` of the button it replaces.
 			-->
 			{#if face === 'image'}
-				<span class="tp-seg pv-mode" class:pv-gone={hideExtras && !editing} role="group" aria-label="View or edit">
+				<span class="tp-seg pv-mode" class:pv-gone={hideExtras && !editing} role="group" aria-label="View or edit" use:roving={SEG_ROW}>
 					<button
 						id="preview-view"
 						class="tp-seg-btn"

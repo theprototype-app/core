@@ -8,6 +8,7 @@
 	//  · Extract clips: the model's own clips become .tpanim files (optionally used instead).
 	// The playhead here is a LOCAL preview (a held pose driver): scrubbing is never sent.
 	import { onDestroy, untrack } from 'svelte';
+	import { roving, SEG_ROW, escapeReverts } from '$lib/keyboardNav'; // mac-keyboard-path-2: a tp-seg pill row is one tab stop; Escape in a field
 	import { clipRefsOf, embeddedClipsOf, setPoseDriver, clearPoseDriver } from '$lib/animatedImports';
 	import { objectsGroup } from '../../stores/sceneStore';
 
@@ -111,7 +112,7 @@
 
 <!-- natural height: the Animation window's clip pane scrolls as a whole (squeezed into its own
      scroll box, the tools shrank to one line on a short dock) -->
-<div id="clip-tools" class="flex shrink-0 flex-col gap-1.5 border-b border-border px-2 py-1.5 text-xs">
+<div id="clip-tools" class="flex shrink-0 flex-col gap-1.5 border-b border-border px-2 py-1.5 text-xs" use:escapeReverts>
 	{#if embedded.names.length && !embedded.off}
 		<div class="flex flex-wrap items-center gap-2">
 			<button
@@ -149,7 +150,7 @@
 
 		<!-- per-clip settings: ref fields, no new file -->
 		<div class="flex flex-wrap items-center gap-2">
-			<span class="tp-seg" role="group" aria-label="Root motion">
+			<span class="tp-seg" role="group" aria-label="Root motion" use:roving={SEG_ROW}>
 				<button
 					id="clip-mode-inplace"
 					class="tp-seg-btn"

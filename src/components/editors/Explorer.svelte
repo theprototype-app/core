@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { httpsUrl } from '$lib/safeUrl.js';
+	import { roving, SEG_ROW } from '$lib/keyboardNav'; // mac-keyboard-path-2: a tp-seg pill row is one tab stop
 	import { explorerTouchDrop, explorerTouchHover, explorerTouchEnd } from '$lib/explorerDropTarget.js';
 	import { parseCheckedObject } from '$lib/loadGuard.js';
 	import { uiHaptic } from '$lib/uiHaptics';
@@ -3449,6 +3450,14 @@
 	/** focus the answer, so Enter confirms and Esc has a handler inside the strip to reach */
 	function focusConfirmBtn(node: HTMLElement) {
 		node.focus();
+	}
+	/** mac-keyboard-path-2: the SHARE ASK is not something you pressed — it arrives with a connect or a batch of new files,
+	 * and an Explorer a tool opens shows it at once — so it takes the keyboard only when the keyboard is already in the
+	 * Explorer (you are working here); anywhere else it waits to be reached (it stole the focus from a toolbar) */
+	function focusIfInExplorer(node: HTMLElement) {
+		const box = node.closest('#explorer-window, .tp-dock-panel, .tp-window');
+		const now = document.activeElement;
+		if (box && now && now !== document.body && box.contains(now)) node.focus();
 	}
 
 	/** the bin move a FILE takes — shared by the menu, the strip and the Deleted drop */
@@ -7137,7 +7146,7 @@
 	clicks costs more than the 52px it takes. Icon-only, so it survives the narrow header.
 -->
 {#snippet viewChip()}
-	<div class="tp-seg shrink-0" role="group" aria-label="View mode">
+	<div class="tp-seg shrink-0" role="group" aria-label="View mode" use:roving={SEG_ROW}>
 		<button
 			id="explorer-view-thumbnails"
 			class="tp-seg-btn"
@@ -8147,7 +8156,7 @@
 					<button
 						id="explorer-share-yes"
 						class="ex-confirm-yes ex-ask-yes"
-						use:focusConfirmBtn
+						use:focusIfInExplorer
 						onclick={() => answerShareAsk('share')}
 						>{shareAsk.items.length === 1 ? 'Share' : 'Share all'}</button
 					>

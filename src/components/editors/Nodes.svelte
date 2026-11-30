@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { untrack, tick, onMount } from 'svelte';
+	import { escapeReverts } from '$lib/keyboardNav'; // mac-keyboard-path-2: Escape in a field leaves it without committing
 	import PaneHandle from '../ui/PaneHandle.svelte'; // showhide-v8: the one pane-handle pattern
 	// 80a-fix4-ui O2: the panes' elements (an open pane's handle is not drawn; its menu moves to the pane's top band)
 	let paletteEl = $state<HTMLElement | null>(null);
@@ -2406,7 +2407,7 @@
 		/>
 	</div>
 	{#if propsOpen}
-		<div id="flow-props" bind:this={propsEl} class="relative flex h-full {shownTab === 'code' ? 'w-[min(26rem,88vw)]' : 'w-52'} shrink-0 flex-col gap-2 overflow-y-auto bg-surface-1 p-2 text-xs text-text-2" use:minimalScroll style="order: {propsSide === 'left' ? -1 : 5}">
+		<div id="flow-props" use:escapeReverts bind:this={propsEl} class="relative flex h-full {shownTab === 'code' ? 'w-[min(26rem,88vw)]' : 'w-52'} shrink-0 flex-col gap-2 overflow-y-auto bg-surface-1 p-2 text-xs text-text-2" use:minimalScroll style="order: {propsSide === 'left' ? -1 : 5}">
 			<!-- 4.3: Explorer-style tabs — ⓘ = the selected node's PARAMETERS,
 			     the cog = graph settings + node name/note (as before) -->
 			<div class="flex gap-1">

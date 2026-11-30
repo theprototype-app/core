@@ -6,6 +6,7 @@
 	// the live reading is local (every peer runs the machine itself). On the shared ToolboxWindow
 	// shell: a floating palette on desktop, a bottom sheet on a phone.
 	import ToolboxWindow from '../ui/ToolboxWindow.svelte';
+	import { escapeReverts } from '$lib/keyboardNav'; // mac-keyboard-path-2: Escape in a field leaves it without committing
 	import { setAnimGraph, clipInfo, clipRefsOf, animatedObjects } from '$lib/animatedImports';
 	import { objectsGroup } from '../../stores/sceneStore';
 	import { showToast } from '../../stores/appStore';
@@ -98,7 +99,7 @@
 </script>
 
 <ToolboxWindow id="anim-states" key="animStates" title={'Animation states' + (root?.name ? ' — ' + root.name : '')} width={360} minW={280} defaultRect={{ right: 24, top: 96 }} {onclose}>
-	<div class="as-body">
+	<div class="as-body" use:escapeReverts>
 		<div class="tbx-row">
 			<button
 				id="anim-states-preset"

@@ -38,6 +38,21 @@ const RELOADS = new Set(['peer-server-reload']);
  *  done): Scene ▸ GPU fluid ▸ Measure again. Its effect is the verdict store; the stored bench is
  *  never part of the fingerprint */
 const MEASURED = new Set(['fluid:gpuBench']);
+/** storage a control writes as a REPORT of the browser it ran in: VR ▸ Colocation probe stores one finding per step,
+ *  and a finding's `detail` is the browser's own wording (a failed requestSession reads "No XR hardware found" on one
+ *  host and "The specified session configuration is not supported" on another). What the lock holds is the report's
+ *  shape: the same steps, in order, with the same verdicts. @type {Record<string, (v: string) => string>} */
+const REPORTS = {
+	'arprobe-findings-v1': (v) => {
+		try {
+			return JSON.stringify(JSON.parse(v).map((/** @type {any} */ f) => [f.step, f.ok]));
+		} catch {
+			return v;
+		}
+	}
+};
+/** @param {string} key @param {any} v */
+const meaning = (key, v) => (typeof v === 'string' && REPORTS[key] ? REPORTS[key](v) : v);
 // Messages that are presence/telemetry and fire on their own (camera pose, look, cursor…):
 // they never count as a setting's effect.
 const PRESENCE = new Set(['camera', 'vrhands', 'cursor', 'atscene', 'look', 'perflive', 'userdata', 'playmode']);
@@ -392,6 +407,11 @@ async function sweep(browser, tag) {
 					if (c.kind === 'range' || c.kind === 'number') return setValue(page, sel, String(c.state));
 					if (c.kind === 'color' || c.kind === 'text') return setValue(page, sel, String(c.state));
 				};
+				// a transient toast an EARLIER control posted expires 3 s later (Toasts.svelte autoDismiss); if that lands in
+				// the idle sample below, the toast stack is learnt as noise for the rest of the sweep and every later toast
+				// stops counting as an effect (the record and a verify then differ by timing alone). Clear the transient
+				// ones first, so each control's own toast is measured on an empty stack; sticky cards stay.
+				await page.evaluate(() => window.__tp.test.v1.toastStore.update((/** @type {any[]} */ l) => l.filter((t) => t && typeof t === 'object' && t.sticky)));
 				await L.learnNoise(page, noisy, 200);
 				events = [];
 				const before = await L.snap(page);
@@ -553,7 +573,7 @@ function sameEffects(c, x) {
 	const got = x.effects;
 	const why = [];
 	const keysOk = JSON.stringify(Object.keys(want.storage).sort()) === JSON.stringify(Object.keys(got.storage).sort());
-	const valsOk = Object.entries(want.storage).every(([k, v]) => v === '<varies>' || got.storage[k] === v);
+	const valsOk = Object.entries(want.storage).every(([k, v]) => v === '<varies>' || meaning(k, got.storage[k]) === meaning(k, v));
 	if (!keysOk || !valsOk) why.push(`storage expected ${JSON.stringify(want.storage)} got ${JSON.stringify(got.storage)}`);
 	const lostStores = Object.entries(want.stores).filter(([k, v]) => !(k in got.stores) || (v !== '<varies>' && v !== '<object>' && v !== '<changed>' && JSON.stringify(got.stores[k]) !== JSON.stringify(v)));
 	if (lostStores.length) why.push(`side effects lost/changed ${JSON.stringify(Object.fromEntries(lostStores))} (now ${JSON.stringify(got.stores)})`);

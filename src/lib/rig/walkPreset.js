@@ -167,7 +167,7 @@ export function findLegs(body, opts = {}) {
 		// down and ahead), is a toe: the ankle above it is the foot and the toe rides it (the walk keeps the sole on the
 		// ground: gaitRuntime's tipUp). Two-bone IK then reaches the ankle exactly; a CCD chain over hip, knee and ankle
 		// to the toe missed by centimetres and folded the knee (65-walk-biped). A bug's last segment points out or down
-		if (down[best].isBone && best >= 3) {
+		if (/** @type {any} */ (down[best]).isBone && best >= 3) {
 			const seg = P(down[best]).clone().sub(P(down[best - 1]));
 			if (Math.abs(seg.z) > Math.max(Math.abs(seg.x), 0.5 * Math.abs(seg.y))) best--;
 		}

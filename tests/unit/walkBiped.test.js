@@ -229,7 +229,11 @@ async function walkKnight(/** @type {string} */ scene, secs = 23) {
 	};
 	const v = new THREE.Vector3(), w = new THREE.Vector3(), q = new THREE.Quaternion();
 	/** @type {number[]} */
-	const legFrac = [], misses = [], stances = [];
+	const legFrac = [];
+	/** @type {number[]} */
+	const misses = [];
+	/** @type {number[]} */
+	const stances = [];
 	let frames = 0, bothUp = 0, folded = 0, climbed = -Infinity, steps0 = -1, steps = 0, toeIn = 0;
 	const t = new THREE.Vector3();
 	/** @type {({p: number[], s: number[], travel: number} | null)[]} */

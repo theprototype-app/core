@@ -471,6 +471,16 @@ function stepBody(b, dt, clockSec, now, setOverride, live, opts) {
 		return [h.x, h.y - lastLift, h.z];
 	});
 	if (biped) {
+		// the swinging leg never folds under half: the hull stands at least that far above the swinging foot (a step up
+		// lifts the foot before the smoothed lift catches up)
+		const up = legs.findIndex((l) => l.swing);
+		const hip = up >= 0 ? hips[up] ?? (legs[up].hip ? (() => { const h = _v.setFromMatrixPosition(/** @type {THREE.Object3D} */ (legs[up].hip).matrixWorld).applyMatrix4(rootInv); return [h.x, h.y - lastLift, h.z]; })() : null) : null;
+		if (hip) {
+			const sp = swingPoint(legs[up], /** @type {NonNullable<LegState['swing']>} */ (legs[up].swing), gait, scale, _f).applyMatrix4(rootInv);
+			const R = (UNFOLD * legs[up].reach) / scale;
+			const flat = Math.hypot(sp.x - hip[0], sp.z - hip[2]);
+			if (flat < R) b.fit.lift = Math.max(b.fit.lift, sp.y - hip[1] + Math.sqrt(R * R - flat * flat));
+		}
 		// the stance heel rises (the foot pivots on its toe) when the hull climbs past what the flat foot reaches
 		for (let i = 0; i < 2; i++) {
 			const l = legs[i];
@@ -499,12 +509,10 @@ function stepBody(b, dt, clockSec, now, setOverride, live, opts) {
 		let heel = 0;
 		if (leg.swing) {
 			const s = leg.swing;
-			const arc = gait.stepHeight * scale * liftCurve(s.t);
 			if (biped) {
-				// a foot that took off from its toe starts that high and comes down as it lands
 				heel = s.heel0 * scale * (1 - easeStep(Math.min(1, s.t * 2)));
-				_p.y += Math.max(arc, clearAt(leg, s, scale) * Math.min(1, 3 * liftCurve(s.t))) + heel;
-			} else _p.y += arc;
+				swingPoint(leg, s, gait, scale, _p);
+			} else _p.y += gait.stepHeight * scale * liftCurve(s.t);
 		} else if (biped) {
 			heel = leg.heel * scale;
 			_p.y += heel;
@@ -532,6 +540,21 @@ function stepBody(b, dt, clockSec, now, setOverride, live, opts) {
 		n++;
 	}
 	return n;
+}
+
+/** a biped's swinging leg keeps its foot at least this share of the leg from its hip (the lab's fold line is a half) */
+const UNFOLD = 0.55;
+
+/**
+ * Where a biped's swinging foot is now (world): along the step, over what it passes (the clearance) or on its arc,
+ * whichever is higher, plus the heel it took off with coming down. @param {LegState} leg
+ * @param {NonNullable<LegState['swing']>} s @param {Gait} gait @param {number} scale @param {THREE.Vector3} out
+ */
+function swingPoint(leg, s, gait, scale, out) {
+	const arc = gait.stepHeight * scale * liftCurve(s.t);
+	out.copy(leg.planted);
+	out.y += Math.max(arc, clearAt(leg, s, scale) * Math.min(1, 3 * liftCurve(s.t))) + s.heel0 * scale * (1 - easeStep(Math.min(1, s.t * 2)));
+	return out;
 }
 
 /** a biped's landing tries past the planned lead (walkLanding): over a gap rather than into it */

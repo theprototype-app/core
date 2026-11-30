@@ -150,9 +150,10 @@ const SCENES = {
 		box(g, 2.4, Math.sin(ang) * len, 1.6, [0, (Math.sin(ang) * len) / 2, (Math.cos(ang) * len) / 2 + 0.8]);
 		return { loop: [[-0.5, -2.4], [-0.5, 2.0], [0.5, 2.0], [0.5, -2.4]] };
 	},
-	// three 14 cm stairs (half the Knight's knee height) onto a landing, down the other side
+	// three 18 cm stairs onto a landing, down the other side: 62 % of the Knight's knee height (29 cm), the most it takes
+	// within the row's bars (20 cm: the shortest leg 44 %)
 	stairs: (g) => {
-		const h = 0.14;
+		const h = 0.18;
 		for (let i = 0; i < 3; i++) box(g, 2.4, h * (i + 1), 0.5, [0, (h * (i + 1)) / 2, -0.5 + i * 0.5]);
 		box(g, 2.4, h * 4, 1.6, [0, h * 2, 1.55]);
 		return { loop: [[-0.5, -2.2], [-0.5, 1.9], [0.5, 1.9], [0.5, -2.2]] };
@@ -262,7 +263,7 @@ describe('the Knight (a rigged biped) walks', () => {
 
 	// the lab row's own bars: IK miss p95 < 1 cm (max < 3 cm), legs never under half (< 1 % of samples, shortest > 45 %),
 	// never both feet up, a planted foot's bone travels < 2 cm over its stance
-	for (const [scene, climb] of /** @type {[string, number][]} */ ([['steps', 0.27], ['slope', 0.95], ['stairs', 0.55], ['platform', 0]])) {
+	for (const [scene, climb] of /** @type {[string, number][]} */ ([['steps', 0.27], ['slope', 0.95], ['stairs', 0.71], ['platform', 0]])) {
 		it(`${scene}: one foot always down, the IK reaches, the legs do not fold, the feet do not slide`, async () => {
 			const r = await walkKnight(scene);
 			expect(r.steps).toBeGreaterThan(30);

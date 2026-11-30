@@ -81,7 +81,7 @@ const STATE = process.env.BATTERY_STATE || path.join(process.env.XDG_STATE_HOME 
 /**
  * @typedef {import('./battery.cjs').Battery & { modules?: Record<string, number>, desk?: { 'prod-host'?: string[], 'peer-self'?: string[], gpu?: string[], software?: string[], local?: string[], built?: string[], 'built-serve'?: string[] },
  *   exclude?: Record<string, string[]> }} DeskBattery
- * @typedef {{ rc: number|null, secs: number, pass: number, fail: number, last: string, fps: string[], skip?: string }} Attempt
+ * @typedef {{ rc: number|null, secs: number, pass: number, fail: number, last: string, fps: string[], skip?: string, skipSaid?: string }} Attempt
  * @typedef {{ name: string, status: 'pass'|'flaky'|'red'|'gone'|'host-skip'|'skip', first: Attempt, retry?: Attempt, fps: string[], builtSkip?: string }} DeskResult
  * @typedef {{ suite: string, why: string }} HostSkip
  * @typedef {{ name: string, root: string, commit: string, slot: string, started: string, secs: number, results: DeskResult[], hostSkip?: { platform: string, suites: HostSkip[] }, builtLeft?: string[] }} DeskRun
@@ -137,10 +137,16 @@ const BUILT_SKIP = /built app|serve-build|npm run build|export-manifest|\bno bui
  */
 function skipOf(b, name, log, a) {
 	if (!attemptOk(a) || a.pass > 0) return undefined;
+	const said = skipSaid(log);
+	if (said === undefined) return undefined;
+	const built = (b.desk?.built ?? []).includes(name) || (b.desk?.['built-serve'] ?? []).includes(name) || BUILT_SKIP.test(said);
+	return built ? 'needs a built app' : said || 'skipped';
+}
+
+/** a log's first SKIP line in the suite's own words (`SKIP:` taken off), '' for a bare SKIP, undefined for none @param {string} log */
+function skipSaid(log) {
 	const m = SKIP_LINE.exec(log.replace(/\x1b\[[0-9;]*m/g, ''));
-	if (!m) return undefined;
-	const built = (b.desk?.built ?? []).includes(name) || (b.desk?.['built-serve'] ?? []).includes(name) || BUILT_SKIP.test(m[0]);
-	return built ? 'needs a built app' : m[0].trim().replace(/^SKIP\b[\s:]*/, '').slice(0, 100) || 'skipped';
+	return m ? m[0].trim().replace(/^SKIP\b[\s:]*/, '').slice(0, 100) : undefined;
 }
 
 /** a first attempt's status: red, skip (it ran and proved nothing) or pass @param {Attempt} a @returns {'pass'|'skip'|'red'} */
@@ -165,13 +171,16 @@ function skipWhy(r) {
  * its reason (`builtSkip`) and gets one fingerprint, `<suite> :: SKIP inside the built-app pass (<why>)`, so `diff`
  * reports it NEW against a baseline that held it green. Applied once a result is settled (after the retry phase, so
  * a skip is not retried: the built app is either right or it is not). Outside --built-only nothing changes: a skip
- * stays a count. Mutates and returns the results that turned red. @param {Iterable<DeskResult>} results
+ * stays a count. The reason is the suite's OWN SKIP words when it printed any (`skipSaid`): a desk.built suite's
+ * skip reads `needs a built app` elsewhere, but here the build is served, so that label would hide the real cause
+ * (export-crazygames, say, skips without the sibling scenes checkout). Mutates and returns the results that turned
+ * red. @param {Iterable<DeskResult>} results
  */
 function builtSkipsRed(results) {
 	const red = [];
 	for (const r of results) {
 		if (r.status !== 'skip') continue;
-		const why = skipWhy(r);
+		const why = (r.retry ?? r.first).skipSaid || skipWhy(r);
 		r.status = 'red';
 		r.builtSkip = why;
 		r.fps = [`${r.name} :: SKIP inside the built-app pass (${normalise(why)})`];
@@ -334,7 +343,9 @@ function attempt(b, name, root, logFile) {
 			const rc = timedOut ? null : code;
 			const c = counts(text);
 			const skip = skipOf(b, name, text, { rc, ...c });
-			resolve({ rc, secs: Math.round((Date.now() - t0) / 1000), ...c, fps: fingerprints(name, text, rc), ...(skip ? { skip } : {}) });
+			// the suite's own words beside the reason: inside the built-app pass `needs a built app` says nothing (builtSkipsRed)
+			const said = skip ? skipSaid(text) : undefined;
+			resolve({ rc, secs: Math.round((Date.now() - t0) / 1000), ...c, fps: fingerprints(name, text, rc), ...(skip ? { skip } : {}), ...(said && said !== skip ? { skipSaid: said } : {}) });
 		};
 		child.on('exit', done);
 		child.on('error', () => done(127));

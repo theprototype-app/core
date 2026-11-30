@@ -52,6 +52,10 @@ node scripts/ci/battery-desk.cjs diff --baseline mac-vX.Y.Z <out>
 battery.json `desk.built` lists the suites that need the BUILT app. A dev server makes them red or SKIP:
 
 - export-zip, timeline-export, levels-export, text-export and vector-2d-export need the export manifest.
+- export-crazygames, export-licences, export-offline and game-menus-92-export export through the app's builder, which
+  reads the export manifest (mac-built-app-3: three green built runs each on the Mac before they joined).
+  export-crazygames and export-licences also need the sibling scenes checkout (`SCENES_DIR`, env.sh sets it): without
+  it they SKIP, and in the pass that is red. export-offline skips only the rows whose scene is missing.
 - behaviours-on-demand and stale-chunk need the build's chunks and the vite manifest.
 - csp-build needs the build's Content-Security-Policy (a dev server ships none).
 - late-joiner-compat needs a release build of the last tag beside the tree.

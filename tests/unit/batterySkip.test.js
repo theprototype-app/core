@@ -17,6 +17,8 @@ const battery = require('../../tests/e2e/battery.json');
 
 const SIX = ['csp-build', 'levels-export', 'stale-chunk', 'text-export', 'vector-2d-export', 'stale-deploy-swap'];
 const FIVE = SIX.filter((n) => n !== 'stale-deploy-swap');
+// mac-built-app-3: four more that SKIP wholesale on a dev server (no export-manifest), in desk.built after three green built runs each
+const FOUR = ['export-crazygames', 'export-licences', 'export-offline', 'game-menus-92-export'];
 const b = { suites: { a: 1, exp: 1, other: 1, own: 1 }, modules: {}, desk: { built: ['exp'], 'built-serve': ['own'] }, skip: {}, optional: {}, ci: {}, shards: 1 };
 const clean = { rc: 0, pass: 0, fail: 0 };
 
@@ -85,15 +87,16 @@ describe('desk.built-serve: built, on a port of its own', () => {
 describe('the real battery.json: the six SKIP-on-dev suites', () => {
 	const built = battery.desk.built;
 	const serve = battery.desk['built-serve'];
-	it('the five APP_URL suites are desk.built; stale-deploy-swap is desk.built-serve only', () => {
-		for (const n of FIVE) expect(built, n).toContain(n);
+	it('the five APP_URL suites (and the four export suites) are desk.built; stale-deploy-swap is desk.built-serve only', () => {
+		for (const n of [...FIVE, ...FOUR]) expect(built, n).toContain(n);
 		expect(serve).toEqual(['stale-deploy-swap']);
 		expect(built).not.toContain('stale-deploy-swap');
 		const known = new Set(deskEntries(battery).map((/** @type {[string, number]} */ [n]) => n));
 		for (const n of serve) expect(known.has(n), n).toBe(true);
 	});
 	it('each one SKIPs on a dev server with a line the summary reads as SKIP (needs a built app)', () => {
-		for (const n of SIX) {
+		for (const n of FOUR) expect(fs.readFileSync(path.resolve('tests/e2e', `${n}.test.cjs`), 'utf8'), n).toMatch(/console\.log\('SKIP: no (?:build\/)?export-manifest\.json/);
+		for (const n of [...SIX, ...FOUR]) {
 			const src = fs.readFileSync(path.resolve('tests/e2e', `${n}.test.cjs`), 'utf8');
 			const m = /console\.log\('(SKIP[^']*)'\)/.exec(src);
 			expect(m, n).toBeTruthy();
@@ -182,20 +185,22 @@ describe('a run with a skip: the desk summary, baseline save and diff', () => {
 			expect(spawnSync('node', [tool, 'baseline', 'save', 'vb', base], { encoding: 'utf8', env }).stdout).toMatch(/\(1 green, 0 flaky, 0 red, 0 gone\)/);
 			const r = go(cmd, out, 'b1', ['--built-only', '--only', 'exp'], { EXP_SKIP: '1' });
 			expect(r.status, r.stdout + r.stderr).toBe(1);
-			expect(r.stdout).toMatch(/^built-skip: 1 suites SKIPPED inside the built-app pass -- RED, the built pass exists to prove them: exp SKIP \(needs a built app\)$/m);
+			// the suite's own words, not `needs a built app`: the build IS served here
+			expect(r.stdout).toMatch(/^built-skip: 1 suites SKIPPED inside the built-app pass -- RED, the built pass exists to prove them: exp SKIP \(no build\/export-manifest\.json\)$/m);
 			expect(r.stdout).toMatch(/BATTERY-DONE b1 .*: 1 suites, 0 green, 0 flaky, 1 red \(exp\), 0 gone, \d+ min/);
 			// no `skip:` count: the skip is a red here, so a merged summary's skip count is not fed by the built pass
 			expect(r.stdout).not.toMatch(/^skip: /m);
 			const rec = JSON.parse(fs.readFileSync(path.join(out, 'b1.json'), 'utf8'));
 			const exp = rec.results.find((/** @type {any} */ x) => x.name === 'exp');
 			expect(exp.status).toBe('red');
-			expect(exp.builtSkip).toBe('needs a built app');
-			expect(exp.fps).toEqual(['exp :: SKIP inside the built-app pass (needs a built app)']);
+			expect(exp.builtSkip).toBe('no build/export-manifest.json');
+			expect(exp.first).toMatchObject({ skip: 'needs a built app', skipSaid: 'no build/export-manifest.json' });
+			expect(exp.fps).toEqual(['exp :: SKIP inside the built-app pass (no build/export-manifest.json)']);
 			const df = spawnSync('node', [tool, 'diff', '--baseline', 'vb', out], { encoding: 'utf8', env });
 			expect(df.status).toBe(1);
 			expect(df.stdout).toMatch(/0 green, .*, 1 NEW, 0 gone, 0 skip$/m);
 			expect(df.stdout).toContain('NEW exp — green on the baseline');
-			expect(df.stdout).toContain('SKIP inside the built-app pass (needs a built app)');
+			expect(df.stdout).toContain('SKIP inside the built-app pass (no build/export-manifest.json)');
 			// the same skip OUTSIDE the built pass stays a skip (a count, rc 0): the rule is the built pass's only
 			const dev = go(cmd, path.join(d, 'dev'), 'd1', ['--only', 'exp'], { EXP_SKIP: '1' });
 			expect(dev.status).toBe(0);
@@ -225,6 +230,11 @@ describe('builtSkipsRed: a skip inside the built-app pass', () => {
 		expect(rs[4].fps).toEqual(['s :: SKIP inside the built-app pass (no sibling checkout #)']);
 		expect(rs[3].fps).toEqual(['r :: x']);
 		expect(builtSkipsRed([])).toEqual([]);
+	});
+	it("the reason is the suite's own SKIP words when it printed any (the build is served: `needs a built app` would hide the cause)", () => {
+		const rs = [{ name: 'export-crazygames', status: 'skip', first: at({ skip: 'needs a built app', skipSaid: 'no starter / mini-golf .tpscene (set STARTER_TPSCENE)' }), fps: [] }];
+		builtSkipsRed(/** @type {any} */ (rs));
+		expect(rs[0]).toMatchObject({ status: 'red', builtSkip: 'no starter / mini-golf .tpscene (set STARTER_TPSCENE)' });
 	});
 	it('its line names each one with its reason', () => {
 		expect(builtSkipLine([{ name: 'csp-build', why: 'needs a built app' }])).toBe('built-skip: 1 suites SKIPPED inside the built-app pass -- RED, the built pass exists to prove them: csp-build SKIP (needs a built app)');

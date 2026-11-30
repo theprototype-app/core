@@ -3401,7 +3401,11 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   rule refuses one whose dependency is not already loaded by every trigger of the merged group (without
   it the kit page's first lazy load pulled 4 MB of editor boot code). `export-manifest.cjs` now FAILS the
   build above 850 files — the fix for that red is fewer files, never a higher number. `TP_BOOT_CHUNKS=0`
-  builds the old split for an A/B; the file's header lists its other debug env vars.
+  builds the old split for an A/B; the file's header lists its other debug env vars. The editor modules a
+  player legitimately fetches on /play are ONE list, `PLAYER_PRIME_MODULES` in boot-chunk-groups.cjs: the
+  build's `PLAYER_PRIMES` (paths) and e2e play-entry's `RUNTIME_PRIMES` (chunk names) are both built from
+  it, and tests/unit/bootChunkGroups.test.js goes red if play-entry keeps a list of its own. A new module
+  a player fetches on /play goes in that list only (export-primes-check).
 - **SVELTEKIT 3 SHALLOW ENTRIES ARE ASYNC, AND THEIR STATE IS A STRING (sk3).** Both history markers
   (play's `tpPlay`, the Back stack's `tpBack`) go through `src/lib/shallowHistory.js` and nowhere else.
   `goto(url, {shallow, state})` (and the deprecated `pushState`) push the entry only after an awaited route

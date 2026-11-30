@@ -25,9 +25,9 @@
 // HOW. Only per-light flags three already has (`shadow.autoUpdate = false`, `shadow.needsUpdate = true` for the
 // ones that must draw), set inside a wrap of `renderer.shadowMap.render` — the one call that receives the exact
 // light list and scene three is about to draw. The renderer-wide `shadowMap.autoUpdate` keeps its meaning for every
-// writer that already uses it (PiP views, TRAA, water, fluid): while it is off nothing here runs. The change check
-// runs in every shadow pass that may draw (~0.1 ms for the Tavern's 480 casters on an M5); the cube budget and the
-// stats count per FRAME (a frame = one task: the first shadow pass queues a microtask that closes it, which works in
+// writer that already uses it (PiP views, TRAA, water, fluid): while it is off nothing here runs. The caster check
+// runs once a frame per scene (~0.1 ms for the Tavern's 480 casters on an M5), the light check in every pass; the
+// cube budget and the stats count per FRAME (a frame = one task: the first shadow pass queues a microtask that closes it, which works in
 // XR too, where window rAF does not run). Nothing here is saved, sent or shown except through the stats.
 //
 // LOCAL. A fact about this device's renderer.
@@ -60,8 +60,10 @@ const stats = {
 let frameNo = 0;
 let frameOpen = false;
 let cubeUsed = 0;
-/** one per change check (every shadow pass that may draw): what a caster was last seen by */
+/** one per caster check: what a caster was last seen by */
 let checkNo = 0;
+/** @type {Set<any>} scenes whose casters were checked in the open frame */
+const checkedThisFrame = new Set();
 
 function closeFrame() {
 	frameOpen = false;
@@ -70,6 +72,7 @@ function closeFrame() {
 	stats.drawnThisFrame = 0;
 	stats.facesThisFrame = 0;
 	cubeUsed = 0;
+	checkedThisFrame.clear();
 }
 
 function openFrame() {
@@ -468,15 +471,22 @@ const _cubes = [];
  * @returns {any[]} the lights asked to draw
  */
 function schedule(lights, scene, camera, force) {
-	// EVERY pass that may draw checks again, not once a frame: code that changes the scene and renders in the same
-	// task (an agent screenshot hiding the people, a suite's readback, a thumbnail) must get maps of what it draws.
-	// Kit instancing refills its holders per pass, but by content they agree between the passes that draw shadows
-	// (instancesChanged), so a static frame still checks clean on every pass (Tavern: 0 maps, perf-shadows br4).
-	checkNo++;
-	const t0 = performance.now();
-	checkCasters(scene, camera);
-	stats.checks++;
-	stats.checkMs += performance.now() - t0;
+	// CASTERS: the first shadow pass of a frame is the one that counts. The passes after it in the same frame draw the
+	// same scene with parts of it hidden on purpose (the editor's overlay passes draw it with every object hidden:
+	// diagpass1; kit instancing refills its holders per pass), and three's every-pass redraw used to draw throwaway
+	// maps there. Re-checking per pass read those as changes and redrew twice a frame (e2e-6). A "frame" ends at the
+	// first microtask checkpoint after its first shadow pass, so code that renders from its own task or after an
+	// await (an agent screenshot hiding the people, a thumbnail, a capture) gets a fresh check; only a caster changed
+	// between two SYNCHRONOUS render() calls of one task is seen a frame late, unless the code calls markShadowsDirty.
+	const fresh = !checkedThisFrame.has(scene);
+	if (fresh) {
+		checkedThisFrame.add(scene);
+		checkNo++;
+		const t0 = performance.now();
+		checkCasters(scene, camera);
+		stats.checks++;
+		stats.checkMs += performance.now() - t0;
+	}
 	/** @type {any[]} */
 	const draw = [];
 	_cubes.length = 0;
@@ -489,6 +499,8 @@ function schedule(lights, scene, camera, force) {
 		const was = rec.dirty;
 		/** @type {string} */
 		let reason = was ? 'held' : '';
+		// LIGHTS every pass (a handful of numbers each): a light moved or re-aimed in the same task redraws at once,
+		// and updateMatrices puts back a view fit that something reset between passes (race-vr-shadows), as three did
 		if (lightSignature(light, rec.sig, camera)) {
 			rec.dirty = true;
 			reason ||= 'light';
@@ -497,7 +509,7 @@ function schedule(lights, scene, camera, force) {
 			rec.dirty = true;
 			reason ||= 'back in the list';
 		}
-		if (!rec.dirty && touches(light, changes.list)) {
+		if (fresh && !rec.dirty && touches(light, changes.list)) {
 			rec.dirty = true;
 			reason ||= 'caster';
 		}

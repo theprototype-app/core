@@ -113,16 +113,38 @@ describe('a static scene draws its shadow maps once', () => {
 		expect(w.r.drawn).toEqual(['A']);
 	});
 
-	test('a change made and drawn in the SAME task (a screenshot hiding people) gets a fresh map', async () => {
+	test('later passes of a frame that draw the scene with its casters hidden (overlay passes) redraw nothing', async () => {
 		const w = world();
 		const b = box('b1', [0, 1, 0]);
 		w.scene.add(pointLight('A', [0, 3, 0]), b);
 		await w.frame();
+		for (let i = 0; i < 3; i++) {
+			w.scene.updateMatrixWorld();
+			const list = [w.scene.children[0]];
+			w.r.shadowMap.render(list, w.scene, w.camera);
+			b.visible = false;
+			w.r.shadowMap.render(list, w.scene, w.camera);
+			b.visible = true;
+			await Promise.resolve();
+		}
+		expect(w.r.drawn).toEqual([]);
+	});
+
+	test('a light moved inside the frame redraws at once; markShadowsDirty does for a caster change', async () => {
+		const w = world();
+		const a = pointLight('A', [0, 3, 0]);
+		const b = box('b1', [0, 1, 0]);
+		w.scene.add(a, b);
+		await w.frame();
 		w.scene.updateMatrixWorld();
-		const list = [w.scene.children[0]];
-		w.r.shadowMap.render(list, w.scene, w.camera);
+		w.r.shadowMap.render([a], w.scene, w.camera);
+		a.position.x = 1;
+		a.updateMatrixWorld();
+		w.r.shadowMap.render([a], w.scene, w.camera);
+		expect(w.r.drawn.splice(0)).toEqual(['A']);
 		b.visible = false;
-		w.r.shadowMap.render(list, w.scene, w.camera);
+		su.markShadowsDirty('screenshot');
+		w.r.shadowMap.render([a], w.scene, w.camera);
 		b.visible = true;
 		await Promise.resolve();
 		expect(w.r.drawn).toEqual(['A']);

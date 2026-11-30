@@ -10,7 +10,7 @@
 // The host (A) is the initiator, in Play; B (and C) play too. Cases (SS_CASES, default all):
 //   close    A closes its tab (page.close with its unload handlers: the goodbye a real tab close sends)
 //   crash    A's context is closed (no goodbye at all: a crash, a powered-off phone)
-//   offline  A loses its network for SS_OFF_MS (20 s): signaling and every peer link cut, then back
+//   offline  A loses its network for SS_OFF_MS (30 s): signaling and every peer link cut, then back
 //   reload   A reloads (and comes back on its id: the host-reload relink)
 //   three    close, with three peers (B and C remain)
 //   starter  the physics-playground template (SCENES_DIR) + a bouncer, the run started with P; A closes
@@ -24,20 +24,26 @@
 // Per case, per remaining peer: when it noticed A was gone, when the bodies stopped and started again, who steps
 // at the end, the counter before / after; for the return cases what A does once it is back.
 //
-//   APP_URL=https://localhost:7750/ node tests/e2e/play-sim-successor.test.cjs
+//   APP_URL=https://localhost:7750/ SS_CASES=close,offline node tests/e2e/lib/playSimSuccessor.cjs
+// mac-play-sim-successor-3: the BATTERY runs it split by case, one entry each (tests/e2e/play-sim-successor-<x>.test.cjs,
+// a thin file that names its cases): the whole suite was past the Deck's 900 s cap. Run directly, SS_CASES picks.
 const fs = require('fs');
 const path = require('path');
-const h = require('./helpers.cjs');
+const h = require('../helpers.cjs');
 
 const ALL = ['close', 'crash', 'offline', 'reload', 'three', 'starter', 'playlink', 'takeover', 'askinplay', 'gatedjoin'];
 const CASES = (process.env.SS_CASES || ALL.join(',')).split(/[,+]/).filter(Boolean); // '+' too (a harness that splits on ',')
-const OFF_MS = Number(process.env.SS_OFF_MS || 20000);
+// mac-play-sim-successor-3: 30 s, was 20. This is the case's OWN outage, and the moment it judges "while A is away"
+// (A comes back then), not a product window: B notices through the product's own link silence (LINK_SILENT_MS 7 s)
+// and reconnect window (~15 s backoff), measured 17-18 s at load ~45 and 20.1 s at load ~60. An outage shorter than
+// that is a blip B heals, a different case. The take-over's own bound (RESUME_MS after B notices) is unchanged.
+const OFF_MS = Number(process.env.SS_OFF_MS || 30000);
 /** how long a remaining peer may take, from noticing the owner left, to see the bodies move again */
 const RESUME_MS = 2000;
 const STARTER = [
 	process.env.STARTER_TPSCENE,
 	process.env.SCENES_DIR && path.join(process.env.SCENES_DIR, 'templates/physics-playground/scene.tpscene'),
-	path.resolve(__dirname, '../../../scenes/templates/physics-playground/scene.tpscene')
+	path.resolve(__dirname, '../../../../scenes/templates/physics-playground/scene.tpscene')
 ].find((p) => p && fs.existsSync(p));
 
 /** runs before any app code on the page that will go offline: its network can be cut and given back. What a real
@@ -181,7 +187,7 @@ const buildArena = (page, opts = {}) =>
 
 /** a 200 ms recorder on the page (idempotent; survives nothing but the page) */
 const record = (P, ids) =>
-	P.page.evaluate((ids) => {
+	trail(P).catch(() => {}).then(() => P.page.evaluate((ids) => {
 		const w = /** @type {any} */ (window);
 		if (w.__ssRec) return;
 		const s = w.__tp.test.v1;
@@ -215,8 +221,87 @@ const record = (P, ids) =>
 			});
 			if (rows.length > 2000) rows.splice(0, 500);
 		}, 200);
-	}, ids);
+	}, ids));
 const rows = (P) => P.page.evaluate(() => /** @type {any} */ (window).__ssRec ?? []).catch(() => []);
+
+// mac-play-sim-successor-3 — THE TRAIL: per page, what its link layer and its successor rule did, in order, so a peer
+// that never notices the stepper left can say where it stopped. Wraps the live PeerConnection's own methods (nothing in
+// the app changes): the goodbye (gracefulLeft.add), the conn close, each reconnect-window timer armed (attempt n, the
+// next arm means the previous fired), finalize; and samples every 200 ms: ICE + data-channel state per link, our
+// signalling, who we believe steps, the successor verdict (physics.successionDebug().last). Printed for a peer on a miss.
+const trail = (P) =>
+	P.page.evaluate(() => {
+		const w = /** @type {any} */ (window);
+		if (w.__ssTrail) return;
+		const s = w.__tp.test.v1;
+		const out = (w.__ssTrail = []);
+		const ev = (e, d) => {
+			out.push({ t: Date.now(), e, ...(d || {}) });
+			if (out.length > 600) out.splice(0, 100);
+		};
+		/** @type {any} */ let p;
+		s.peers.subscribe((v) => (p = v))();
+		if (!p) return;
+		const wrap = (name, fn) => {
+			const orig = p[name];
+			if (typeof orig !== 'function') return ev('no-method', { name });
+			p[name] = function (...a) {
+				try {
+					fn(...a);
+				} catch {}
+				return orig.apply(this, a);
+			};
+		};
+		wrap('onConnClose', (id, conn) => ev('conn-close', { peer: id, current: p.connections?.[id] === conn, goodbye: !!p.gracefulLeft?.has?.(id) }));
+		wrap('scheduleReconnect', (id, n) => ev('reconnect-arm', { peer: id, attempt: n, hold: p.signalingHoldMs?.(id) ?? null }));
+		wrap('finalizeDisconnect', (id, relay) => ev('finalize', { peer: id, relay }));
+		wrap('restoreConnection', (id) => ev('redial', { peer: id }));
+		const gl = p.gracefulLeft;
+		if (gl && typeof gl.add === 'function') {
+			const add = gl.add.bind(gl);
+			gl.add = (id) => (ev('goodbye', { peer: id }), add(id));
+		}
+		let last = {};
+		setInterval(() => {
+			const cur = {};
+			for (const [id, c] of Object.entries(p.connections ?? {}))
+				cur['link ' + id] = `${c?.open ? 'open' : 'shut'} ice=${c?.peerConnection?.iceConnectionState ?? '-'} dc=${c?.dataChannel?.readyState ?? '-'}`;
+			cur.signalling = p.peer?.open ? 'up' : 'down';
+			cur.away = [...(p.awayPeers?.keys?.() ?? [])].join(',') || '-'; // peers whose last linkaway said hidden
+			let r;
+			s.physics.remoteSimulating.subscribe((v) => (r = v))();
+			cur.believes = r ?? 'nobody';
+			let sim;
+			s.physics.simulating.subscribe((v) => (sim = v))();
+			cur.steps = String(sim === true);
+			const dbg = s.physics.successionDebug?.();
+			cur.succession = dbg?.last ? `${dbg.last.verdict}/${dbg.last.why ?? '-'} pick ${dbg.last.pick ?? '-'}${dbg.last.took != null ? ' took ' + dbg.last.took : ''}` : '-';
+			cur.pending = dbg?.pending ? `from ${dbg.pending.from} tries ${dbg.pending.tries}` : '-';
+			for (const k of new Set([...Object.keys(last), ...Object.keys(cur)])) if (last[k] !== cur[k]) ev('state', { k, v: cur[k] ?? 'gone' });
+			last = cur;
+		}, 200);
+	});
+const trailText = async (P, t0) => {
+	const tr = await P.page.evaluate(() => /** @type {any} */ (window).__ssTrail ?? null).catch(() => null);
+	if (!tr) return `  ${P.name}: no trail`;
+	const s = (t) => ((t - t0) / 1000).toFixed(1).padStart(6) + ' s';
+	return tr
+		.filter((r) => r.t >= t0 - 3000)
+		.map((r) => {
+			const { t, e, ...d } = r;
+			return `  ${P.name} ${s(t)} ${e === 'state' ? d.k + ' = ' + d.v : e + ' ' + JSON.stringify(d)}`;
+		})
+		.join('\n');
+};
+// SS_THROTTLE=<n>: the non-host pages (with SS_THROTTLE_HOST=1 the host too) run under CDP CPU throttling (Emulation.setCPUThrottlingRate), the slow page a
+// phone or a starved headless runner is, so the trail shows what a slow peer's link layer does
+const THROTTLE = Number(process.env.SS_THROTTLE || 0);
+const throttle = async (P) => {
+	if (!(THROTTLE > 1)) return;
+	const cdp = await P.ctx.newCDPSession(P.page);
+	await cdp.send('Emulation.setCPUThrottlingRate', { rate: THROTTLE });
+	console.log(`  ${P.name}: CPU throttled ${THROTTLE}x`);
+};
 const now = (P) => P.page.evaluate(() => Date.now());
 
 /** is anything bouncing in the two seconds before `t`. Two, not one: the recorder is a 200 ms timer, and on a loaded
@@ -236,7 +321,9 @@ function movingAt(rs, t) {
 function story(rs, t0, gone) {
 	const after = rs.filter((r) => r.t >= t0);
 	const s = (t) => (t == null ? '-' : ((t - t0) / 1000).toFixed(1) + ' s');
-	const notice = after.find((r) => r.remote !== gone && !r.open.includes(gone))?.t ?? null;
+	// noticed = the game moved on without the gone owner: we follow ANOTHER live peer's run (a peer whose own window on
+	// the owner still runs adopts the successor's start before it finalizes the owner), or we dropped the owner's link
+	const notice = after.find((r) => r.remote !== gone && (r.remote ? r.open.includes(r.remote) : !r.open.includes(gone)))?.t ?? null;
 	let frozen = null;
 	let resumed = null;
 	for (const r of after) {
@@ -291,9 +378,17 @@ async function premise(label, A, others) {
 			20000
 		);
 	await A.page.waitForTimeout(2500);
+	// mac-play-sim-successor-3: LOOKED AT FOR UP TO 8 s, was one look. A page whose main thread is busy (the Deck's
+	// headless pages at ~4 fps) runs the 200 ms recorder too rarely for one 2 s window to hold two samples (movingAt
+	// null): the premise is that the bodies move, not that the recorder kept up at one instant
 	for (const P of [A, ...others]) {
-		const rs = await rows(P);
-		h.check(movingAt(rs, rs[rs.length - 1]?.t ?? 0) === true, `${label} premise: the bouncers move on ${P.name}`);
+		let m = null;
+		for (const t1 = Date.now(); Date.now() - t1 < 8000 && m !== true; ) {
+			const rs = await rows(P);
+			m = movingAt(rs, rs[rs.length - 1]?.t ?? 0);
+			if (m !== true) await P.page.waitForTimeout(1000);
+		}
+		h.check(m === true, `${label} premise: the bouncers move on ${P.name}`);
 	}
 }
 
@@ -308,10 +403,15 @@ async function judgeRemaining(label, remaining, t0, gone, matrix) {
 	}
 	for (const [i, P] of remaining.entries()) {
 		const st = stories[i];
-		h.check(st.notice != null, `${label}: ${P.name} notices the owner left`);
+		// the successor rule's own verdict on this peer (takeOverVerdict + pickSuccessor's why), always
+		const dbg = await P.page.evaluate(() => window.__tp.test.v1.physics.successionDebug?.() ?? null).catch(() => null);
+		console.log(`  [${label}] ${P.name} succession: last ${JSON.stringify(dbg?.last ?? null)}; pending ${JSON.stringify(dbg?.pending ?? null)}; takeOvers ${dbg?.takeOvers ?? '?'}`);
 		const back = st.frozen == null ? st.notice : st.resumed;
+		const ok = st.notice != null && back != null && back - st.notice <= RESUME_MS && st.movingAtEnd === true;
+		if (!ok || process.env.SS_TRAIL === '1') console.log(`  [${label}] ${P.name} ${ok ? 'trail' : 'MISSED; its trail'} from the owner going (t0):\n${await trailText(P, t0)}`);
+		h.check(st.notice != null, `${label}: ${P.name} notices the owner left`);
 		h.check(
-			st.notice != null && back != null && back - st.notice <= RESUME_MS && st.movingAtEnd === true,
+			ok,
 			`${label}: the bodies move on ${P.name} within ${RESUME_MS / 1000} s of it noticing (${st.text})`
 		);
 		h.check(
@@ -332,6 +432,7 @@ async function judgeRemaining(label, remaining, t0, gone, matrix) {
 	return { stories, owner };
 }
 
+const SUITE_T0 = Date.now();
 h.run(async () => {
 	const browser = await h.launch();
 	{
@@ -351,7 +452,7 @@ h.run(async () => {
 			continue;
 		}
 		const label = kase;
-		console.log(`\n--- ${label}`);
+		console.log(`\n--- ${label}  [suite +${Math.round((Date.now() - SUITE_T0) / 1000)} s]`);
 		const A = await h.setupPage(browser, 'A', kase === 'offline' ? { ...view, init: offShim } : view);
 		A.name = 'A';
 		let ids;
@@ -379,6 +480,8 @@ h.run(async () => {
 			await h.connect(C, A);
 		}
 		const others = [B, C].filter(Boolean);
+		for (const P of others) await throttle(P);
+		if (process.env.SS_THROTTLE_HOST === '1') await throttle(A); // the leaver slow too, as on the Deck (all pages headless)
 		for (const P of [A, ...others]) await record(P, ids);
 		await play(A);
 		if (kase === 'starter') await A.page.evaluate(() => window.__tp.test.v1.physics.toggleSimulation());
@@ -410,6 +513,24 @@ h.run(async () => {
 			continue;
 		}
 
+		// SS_LOSE_GOODBYE=1: A's pagehide goodbye never leaves (a dying tab whose last message did not flush): what
+		// the remaining peers' link layer does without it
+		// SS_LOSE_GOODBYE=all: nothing A says from the close on leaves (the goodbye AND the linkaway visibilitychange sends
+		// after it: Chromium fires pagehide, then visibilitychange, then unload, on one ordered link)
+		if (process.env.SS_LOSE_GOODBYE)
+			await A.page.evaluate((all) => {
+				/** @type {any} */ let p;
+				window.__tp.test.v1.peers.subscribe((v) => (p = v))();
+				const b = p.broadcast.bind(p);
+				p.broadcast = (payload, o) => (all || payload?.type === 'disconnected' ? undefined : b(payload, o));
+				if (all)
+					addEventListener('pagehide', () => {
+						for (const c of Object.values(p.connections ?? {})) {
+							/** @type {any} */ (c).send = () => {};
+							for (const dc of [c?.dataChannel, c?.__fast, c?.fastChannel]) if (dc) dc.send = () => {};
+						}
+					}, { capture: true });
+			}, process.env.SS_LOSE_GOODBYE === 'all');
 		const t0 = await now(B);
 		if (kase === 'close' || kase === 'three' || kase === 'starter') await A.page.close({ runBeforeUnload: true });
 		else if (kase === 'crash') await A.ctx.close();
@@ -550,7 +671,17 @@ h.run(async () => {
 			h.check(!a.sim, `${label}: A coming back from its reload does not take the world back`);
 			h.check([a, bAfter].filter((r) => r.sim).length === 1, `${label}: one world in the room after A's reload`);
 		} else {
-			await B.page.waitForTimeout(kase === 'crash' ? 40000 : 15000);
+			// mac-play-sim-successor-3: UNTIL EVERY REMAINING PEER HAS NOTICED (and 6 s more, for the run to settle), at
+			// most 45 s; was a fixed 15 s for a close. The goodbye a closing tab sends at pagehide is best-effort (a page
+			// torn down before its link flushed sends nothing, the Deck's starved pages measured); without it the
+			// remaining peers notice through the product's own bound, link silence (7 s) + the reconnect window (B5, up
+			// to ~15.5 s), the crash case's path. The trail prints which path a miss took.
+			for (const t1 = Date.now(); Date.now() - t1 < 45000; ) {
+				await B.page.waitForTimeout(2000);
+				const ss = await Promise.all(others.map(async (P) => story(await rows(P), t0, aId)));
+				const last = Math.max(...ss.map((x) => x.notice ?? Infinity));
+				if (Number.isFinite(last) && (await now(B)) - last >= 6000) break;
+			}
 			const { owner } = await judgeRemaining(label, others, t0, aId, matrix);
 			if (kase === 'close') {
 				// the 1.9 sim-on-play path: does B's Play again start a world in a room A has left?
@@ -573,7 +704,7 @@ h.run(async () => {
 
 	if (CASES.includes('playlink')) {
 		const label = 'playlink';
-		console.log(`\n--- ${label}`);
+		console.log(`\n--- ${label}  [suite +${Math.round((Date.now() - SUITE_T0) / 1000)} s]`);
 		const S = await h.setupPage(browser, 'S');
 		const ids = await buildArena(S.page);
 		const bytes = await S.page.evaluate(async () => {
@@ -672,7 +803,7 @@ h.run(async () => {
 		// buttons, and answering it there must release the room. What it decides is not this section's business:
 		// Share here, as the offline return answers it.
 		const label = 'askinplay';
-		console.log(`\n--- ${label}`);
+		console.log(`\n--- ${label}  [suite +${Math.round((Date.now() - SUITE_T0) / 1000)} s]`);
 		const A = await h.setupPage(browser, 'A', view);
 		A.name = 'A';
 		const ids = await buildArena(A.page);
@@ -821,7 +952,7 @@ h.run(async () => {
 		const VARIANTS = (process.env.SS_GJ || 'merge,hostfirst,decision').split(/[,+]/).filter(Boolean);
 		for (const variant of VARIANTS) {
 			const label = `gatedjoin:${variant}`;
-			console.log(`\n--- ${label}`);
+			console.log(`\n--- ${label}  [suite +${Math.round((Date.now() - SUITE_T0) / 1000)} s]`);
 			const merge = variant !== 'decision';
 			const A = await h.setupPage(browser, 'A', view);
 			A.name = 'A';
@@ -891,7 +1022,13 @@ h.run(async () => {
 				aAnswered = await answerA();
 			}
 			if (merge) h.check(aAnswered === true, `${label} premise: A answers Share (the toast's own action)`);
-			h.check((await bHolds()) === false, `${label} premise: B's gate released A`);
+			// Dismiss banks the backup first (persistSession), then releases: the gate ends a moment after the press
+			let released = false;
+			for (const t1 = Date.now(); Date.now() - t1 < 15000 && !released; ) {
+				released = (await bHolds()) === false;
+				if (!released) await B.page.waitForTimeout(300);
+			}
+			h.check(released, `${label} premise: B's gate released A`);
 			// A's world reaches B
 			let bHas = false;
 			for (const t1 = Date.now(); Date.now() - t1 < 20000 && !bHas; ) {
@@ -913,21 +1050,29 @@ h.run(async () => {
 			console.log(`  [${label}] released, in its editor: B believes ${bKnows?.remote === A.id ? 'A' : bKnows?.remote ?? 'nobody'} steps`);
 			matrix[`${label} B released`] = `believes ${bKnows?.remote === A.id ? 'A' : bKnows?.remote ?? 'nobody'} steps`;
 			h.check(bKnows?.remote === A.id && !bKnows?.sim, `${label}: released, B knows A steps the run before it presses Play (remoteSimulating ${bKnows?.remote ?? 'null'})`);
-			// B presses Play: it adopts A's run, ONE world, A keeps it (no 29-F race)
+			// B presses Play: it adopts A's run, ONE world, A keeps it (no 29-F race). A race the lower id wins inside one
+			// recorder sample is invisible to the rows, but whoever yields says so (29-F's "is simulating too" notice)
+			const yields = (P) =>
+				sub(P.page, `return (get(s.notifications) ?? []).filter((n) => /is simulating too/.test(String(n?.text ?? ''))).length`).catch(() => null);
+			const yieldsBefore = [await yields(A), await yields(B)];
 			await play(B);
 			await B.page.waitForTimeout(6000);
 			const aP = await state(A);
 			const bP = await state(B);
 			const bRows = await rows(B);
 			const moving = movingAt(bRows, bRows[bRows.length - 1]?.t ?? 0);
+			const yieldsAfter = [await yields(A), await yields(B)];
+			const yielded = yieldsAfter.some((n, i) => n == null || yieldsBefore[i] == null || n > yieldsBefore[i]);
+			const tPlay = bRows.find((r) => r.play)?.t ?? Infinity;
+			const bStepped = bRows.some((r) => r.t >= tPlay && r.sim === true); // a race the lower id won still shows here
 			const aRows = await rows(A);
 			const from = aRows.findIndex((r) => r.sim === true);
 			const raced = from === -1 || aRows.slice(from).some((r) => r.sim === false); // A's run ended at some point
-			console.log(`  [${label}] B in Play: A ${JSON.stringify(aP)}; B ${JSON.stringify(bP)}; moving on B ${moving}; A ever stopped stepping ${raced}`);
+			console.log(`  [${label}] B in Play: A ${JSON.stringify(aP)}; B ${JSON.stringify(bP)}; moving on B ${moving}; A ever stopped stepping ${raced}; B ever stepped ${bStepped}; a yield notice ${yielded}`);
 			matrix[`${label} B then plays`] = `steppers ${[aP, bP].filter((r) => r.sim).length} (${aP.sim ? 'A' : bP.sim ? 'B' : 'nobody'}), B watches ${bP.remote === A.id ? 'A' : bP.remote ?? 'nobody'}, moving on B ${moving}`;
-			h.check(bP.play === true && !bP.sim, `${label}: B in Play does not start a world of its own`);
+			h.check(bP.play === true && !bP.sim && !bStepped, `${label}: B in Play does not start a world of its own (stepped at any point: ${bStepped})`);
 			h.check(aP.sim === true && bP.remote === A.id, `${label}: one world: A still steps it and B watches A (A sim ${aP.sim}, B watches ${bP.remote ?? 'null'})`);
-			h.check(!raced, `${label}: no 29-F race (A never stopped stepping)`);
+			h.check(!raced && !yielded, `${label}: no 29-F race (A never stopped stepping: ${!raced}; nobody yielded: ${!yielded}, A ${yieldsBefore[0]} -> ${yieldsAfter[0]}, B ${yieldsBefore[1]} -> ${yieldsAfter[1]})`);
 			h.check(moving, `${label}: the bouncer moves on B (A's run, B in Play)`);
 			for (const P of [A, B]) h.check(h.pageErrors(P).length === 0, `${label}: no page error on ${P.name}`);
 			await B.ctx.close().catch(() => {});
@@ -935,7 +1080,7 @@ h.run(async () => {
 		}
 	}
 
-	console.log('\n=== the matrix');
+	console.log(`\n=== the matrix  [suite +${Math.round((Date.now() - SUITE_T0) / 1000)} s]`);
 	for (const [k, v] of Object.entries(matrix)) console.log(`  ${k.padEnd(36)} ${v}`);
 	await h.finish(browser);
 });

@@ -213,7 +213,8 @@ describe('a run with a skip: the desk summary, baseline save and diff', () => {
 
 describe('merged runs: a skip that another run proved is not a skip (the release rule reads this count)', () => {
 	const at = (/** @type {any} */ x = {}) => ({ rc: 0, secs: 1, pass: 0, fail: 0, last: '', fps: [], ...x });
-	const run = (/** @type {string} */ name, /** @type {any[]} */ results) => ({ name, root: '/', commit: 'c', slot: 's', started: name, secs: 1, results });
+	// one commit and one tree, clean: only such a set proves a skip (mac-built-app-4, batteryRunKey.test.js)
+	const run = (/** @type {string} */ name, /** @type {any[]} */ results) => ({ name, root: '/', commit: 'c', sha: 'a'.repeat(40), dirty: false, tree: 't1', slot: 's', started: name, secs: 1, results });
 	const bl = { tag: 'v0', commit: 'c', made: 't', runs: [], suites: { exp: { status: 'pass', fps: [] }, other: { status: 'pass', fps: [] } } };
 	const dev = run('dev', [
 		{ name: 'a', status: 'pass', first: at({ pass: 2 }), fps: [] },

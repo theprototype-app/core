@@ -1,4 +1,5 @@
 import { parseCheckedObject } from './loadGuard.js';
+import { sessionTooLarge } from './sessionSize.js'; // 141.2: the size gate, a leaf
 import { inflateSharedGeometries } from './sharedGeometry.js';
 import * as THREE from 'three';
 import { renderOffscreen } from './render/offscreen.js';
@@ -116,7 +117,6 @@ import { objectToJSON } from './slotGroups.js'; // 105: one serializer for slot 
 // through the normal clearscene/object messages).
 
 const KEY = 'session:';
-const MAX_SESSION_BYTES = 50 * 1024 * 1024;
 
 /** meta list for the manager: [{id, name, createdAt, count, thumbnail}] */
 export const sessions = writable(/** @type {any[]} */ ([]));
@@ -519,7 +519,7 @@ async function persistSession(payload, opts = {}) {
 		const chat = chatHistory();
 		if (chat.length) payload.chat = chat;
 	}
-	if (JSON.stringify(payload).length > MAX_SESSION_BYTES) {
+	if (sessionTooLarge(payload)) {
 		showToast('Scene is too large to save as a session (>50 MB)');
 		return null;
 	}
@@ -2249,7 +2249,8 @@ function sweepGateWork() {
 async function stashAndJoin(opts = {}) {
 	if (!gate || gate.done) return;
 	const { payload } = gate;
-	await persistSession(payload);
+	// 141.2: no backup, no sweep — the sweep below is only safe because the stash holds the work
+	if (!(await persistSession(payload))) return void showToast('Your scene was kept: it could not be stashed, so nothing was cleared.');
 	// drop OUR pre-connect objects locally WITHOUT broadcasting deletes —
 	// anything that already arrived from the peer stays untouched
 	sweepGateWork();
@@ -2690,7 +2691,8 @@ async function askConnectDecision(sender, room, theirHash, count) {
 async function dismissAndJoin(sender, room, theirHash) {
 	if (!gate || gate.done) return finishDecision();
 	const payload = gate.payload;
-	await persistSession(payload);
+	// 141.2: no backup, no sweep — fall back to the dialog's own Disconnect, which leaves the scene as it is
+	if (!(await persistSession(payload))) return disconnectFromDecision(sender);
 	const done = () => {
 		sweepGateWork();
 		showToast('Your changes were dismissed. A backup is in Sessions: ' + payload.name);

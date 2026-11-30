@@ -126,6 +126,15 @@ const GPU_ARGS = [
 	'--ignore-gpu-blocklist'
 ];
 
+// WEBGPU_ARGS: what a WebGPU suite asks for so that its adapter is THIS machine's GPU, also on a slot that hands it
+// no GPU_ARGS (a desk.local worker). On Linux that is the Vulkan feature (what the cinematic suites always passed).
+// On macOS headless Chromium has the GPU switched off: without --enable-gpu, WebGPU answers with the SwiftShader
+// fallback adapter (vendor google, architecture swiftshader, isFallbackAdapter true), which the app does not offer
+// the Cinematic view on; a suite that forces it through there (debugCinematicSoftware) draws on a software adapter
+// no Mac user has. MEASURED 2026-11-30 on a Mac Studio (M5 Ultra), headless, the suites' flags: alone -> swiftshader;
+// + --enable-gpu -> apple metal-3; + --ignore-gpu-blocklist alone -> swiftshader (mac-cinematic-metal).
+const WEBGPU_ARGS = ['--enable-unsafe-webgpu', '--enable-features=Vulkan', ...(process.platform === 'darwin' ? ['--enable-gpu'] : [])];
+
 // Headless Chromium HAS no audio device, but WebAudio still runs against a null
 // sink and an AnalyserNode still sees the samples — measured: a 0.5-amplitude
 // 440Hz sine reads peak RMS 0.355 against a theoretical 0.5/sqrt(2) = 0.3536, and
@@ -1726,4 +1735,4 @@ async function paneHandleClick(page, sel, opts = {}) {
 	await page.locator('[role=menu] [role=menuitem]', { hasText: /^\s*Hide\b/ }).first().click();
 }
 
-module.exports = { t, URL, paneHandleClick, coverageKey, openDial, GPU_ARGS, N6_UA, PATIENT_CLICK_MS, BATTERY_CI, LEAN_DRAW, SLOW_RUNNER_FPS, ciTimeout, ciWait, APPROVE_LABEL, approveButton, watchPress, check, launch, setupPage, setupPageQuiet, connect, leavePlay, eventually, caughtUp, eventuallyAfter, projectPoint, freshReload, answerRestore, closePeer, finish, run, installModule, moduleZipPath, makeCollectibleChains, pageErrors, externalErrors, grabFrame, centeredClip, frameDelta, framePixelsOffColor, AUDIO_ARGS, audioMetrics, renderOffline, envelopeDelta, routeSkies, SKIES_DIR, openWsMode };
+module.exports = { t, URL, paneHandleClick, coverageKey, openDial, GPU_ARGS, WEBGPU_ARGS, N6_UA, PATIENT_CLICK_MS, BATTERY_CI, LEAN_DRAW, SLOW_RUNNER_FPS, ciTimeout, ciWait, APPROVE_LABEL, approveButton, watchPress, check, launch, setupPage, setupPageQuiet, connect, leavePlay, eventually, caughtUp, eventuallyAfter, projectPoint, freshReload, answerRestore, closePeer, finish, run, installModule, moduleZipPath, makeCollectibleChains, pageErrors, externalErrors, grabFrame, centeredClip, frameDelta, framePixelsOffColor, AUDIO_ARGS, audioMetrics, renderOffline, envelopeDelta, routeSkies, SKIES_DIR, openWsMode };

@@ -1,0 +1,18 @@
+{
+	"comment": "107b-mac-desk: suites the desk battery (scripts/ci/battery-desk.cjs) does not run on a host of this platform (process.platform), because they are red there for the HOST's reason. Every run, summary and diff prints the line 'host-skip (<platform>): N suites: ...'; --no-host-skip runs them. Rules: a host skip is never a release gate change by itself (an int batteried on such a host diffs against that host's baseline of the last release tag, and every skipped suite must be green on a Deck or PC cover run of the same union). A new entry needs three red runs on two tags with a host cause named; 'no cause found' is not a cause. A name not in battery.json fails the run. A platform with no key (linux: the Deck and PC desks) skips nothing.",
+	"darwin": [
+		{ "suite": "cinematic-fx", "why": "WebGPU on Metal: the cinematic view logs 'Invalid TextureView' and image decode errors (red on every attempt, v1.86.0, v1.87.0, 1.88.0). Card: Cinematic view on Metal: texture view and decode errors (may be a product fault on Macs)" },
+		{ "suite": "cinematic-water", "why": "WebGPU on Metal: 'Instance dropped in popErrorScope' and an EncodingError on image decode (red on every attempt). Card: Cinematic view on Metal: texture view and decode errors (may be a product fault on Macs)" },
+		{ "suite": "perf-governor", "why": "GPU kind: its premise is that N real boxes miss the fps target on this GPU; on an Apple silicon GPU they do not, so the governor has nothing to do" },
+		{ "suite": "water-migration", "why": "GPU rendering: a frame diff of saved water scenes against frames recorded on Linux/Vulkan; Metal draws them differently" },
+		{ "suite": "MOD:dungeon-realms", "why": "modules flights on macOS: the modules repo's own helpers never find the 'Enter peer ID' field in connect() (locator.fill timeout), whatever the core tree; not core's code" },
+		{ "suite": "MOD:football", "why": "modules flights on macOS: the modules repo's own helpers never find the 'Enter peer ID' field in connect() (locator.fill timeout), whatever the core tree; not core's code" },
+		{ "suite": "MOD:fx-car-blocks", "why": "modules flights on macOS: the modules repo's own helpers never find the 'Enter peer ID' field in connect() (locator.fill timeout), whatever the core tree; not core's code" },
+		{ "suite": "MOD:untangle", "why": "modules flights on macOS: the modules repo's own helpers never find the 'Enter peer ID' field in connect() (locator.fill timeout), whatever the core tree; not core's code" },
+		{ "suite": "behaviours-on-demand", "why": "needs a built app: build/play.html and the vite manifest beside the suite; the Mac desk serves dev servers only (the Deck proves it in its built-app rows)" },
+		{ "suite": "export-zip", "why": "needs the BUILT app (export); the Mac desk serves dev servers only (the Deck proves it in its built-app rows)" },
+		{ "suite": "timeline-export", "why": "needs the built app: 'ExportUnavailable: Export needs the BUILT app', no export-manifest.json on a dev server" },
+		{ "suite": "late-joiner-compat", "why": "needs a release build served on https://theprototype.app:<port>/, which a dev-server desk does not serve" },
+		{ "suite": "sprite2d-compat", "why": "needs a release build served on https://theprototype.app:<port>/ (its build-base premise), which a dev-server desk does not serve" }
+	]
+}

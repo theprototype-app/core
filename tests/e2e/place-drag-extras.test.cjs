@@ -3,6 +3,9 @@
 //   · Alt while dropping = the camera's focus point
 //   · aiming above the horizon (no surface) turns the ghost red, and releasing there places nothing
 //
+//   · the modifier is the PLATFORM's (107b-mac-desk): ControlOrMeta = Cmd on a Mac, Ctrl elsewhere. A Ctrl-click on
+//     macOS is a secondary (context) click, so `Control` made this suite test the context menu there, not the selection.
+//
 //   APP_URL=https://theprototype.app:5390/ node tests/e2e/place-drag-extras.test.cjs
 const h = require('./helpers.cjs');
 const fs = require('fs');
@@ -61,7 +64,7 @@ h.run(async () => {
 
 	// ---- 1. a multi-selection drops as a row, one undo step --------------------------------
 	await duck.click();
-	await logo.click({ modifiers: ['Control'] });
+	await logo.click({ modifiers: ['ControlOrMeta'] });
 	await page.waitForTimeout(200);
 	const before = await counts(page);
 	await pickUp(duck, canvas.ground);
@@ -75,7 +78,7 @@ h.run(async () => {
 	await h.eventually(() => counts(page), (c) => c.objects === before.objects + 2, 'releasing places both');
 	let after = await counts(page);
 	h.check(after.undo === before.undo + 1, 'as ONE undo step (' + before.undo + ' → ' + after.undo + ')');
-	await page.keyboard.press('Control+z');
+	await page.keyboard.press('ControlOrMeta+z');
 	await page.waitForTimeout(600);
 	h.check((await counts(page)).objects === before.objects, 'and one Ctrl+Z removes both');
 	await duck.click();
@@ -100,7 +103,7 @@ h.run(async () => {
 	await page.mouse.up();
 	await page.keyboard.up('Alt');
 	await h.eventually(() => counts(page), (c) => c.objects === before.objects + 1, 'Alt-drop places it there');
-	await page.keyboard.press('Control+z');
+	await page.keyboard.press('ControlOrMeta+z');
 	await page.waitForTimeout(600);
 
 	// ---- 3. nowhere to place it: red, and the release does nothing ---------------------------

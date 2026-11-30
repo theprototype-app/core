@@ -10,6 +10,7 @@
 	import { mapPreviewUrl } from '$lib/loadGuard.js';
 	import Icon from '../ui/Icon.svelte';
 	import { showConfirm } from '$lib/confirmDialog.js';
+	import { roving, escapeReverts } from '$lib/keyboardNav'; // mac-keyboard-path (G5): pill rows, Escape in a field
 	// Unified inspector (phase 64): one drawer serves every target — mesh, group,
 	// light (from the selection) and the scene itself ($inspectorKind = 'scene').
 	// Replication messages are byte-identical to the old three panels.
@@ -350,6 +351,12 @@
 	// ($lib/fieldMenu): value-box rows, toggles and choices on their own, the rows this file
 	// draws by hand through the clip specs below, and each Section as a whole.
 	provideFieldClip();
+
+	// mac-keyboard-path (G5): a PILL ROW (a set of ui-chips: presets, steps, modes) is ONE tab stop — the pill
+	// that is on, else the first — and the arrows walk it in visual order (it wraps; Home / End reach the ends).
+	// Enter / Space press the pill, as a click does. A row of distinct COMMANDS (Frame scene · Reset view …) stays
+	// one stop per button. The same shape as Chips.svelte's own rows.
+	const PILLS = { item: '.ui-chip', axis: /** @type {'both'} */ ('both'), wrap: true, selected: '.ins-chip-on' };
 
 	// B3 (roadmap #13): camera lens presets. Labels use the familiar full-frame
 	// focal-length vocabulary; the value set is three's VERTICAL fov in degrees
@@ -2074,6 +2081,7 @@
 	class={'tp-ui ins-shell fixed inset-e-0 top-16 z-(--z-side-panel) w-80 overflow-y-auto overflow-x-hidden touch-pan-y p-4 pt-0' + (bottomRounded ? ' ins-rounded-bl' : '')}
 	use:minimalScroll={{ stickyTop: ':scope > #drawer-label' }}
 	use:fieldClip={nativeFieldSpec}
+	use:escapeReverts
 	id={pane === 'scene' ? 'inspector-scene' : 'inspector'}
 	data-inspector-pane={pane}
 	data-key-scope="panel"
@@ -2238,7 +2246,7 @@
 						{/if}
 						{#each envPeerLists as [peerId, list] (peerId)}
 							<p class="ui-section-label">From {nameOf(peerId)}</p>
-							<div class="flex flex-wrap gap-1">
+							<div class="flex flex-wrap gap-1" use:roving={PILLS}>
 								{#each list as saved (saved.name)}
 									<button
 										class="ui-chip"
@@ -2914,7 +2922,7 @@
 					<span class="flex-1">How this device draws the scene: <span class="text-accent underline">open Preview</span></span>
 				</button>
 				{:else}
-				<div id="view-mode-switch" class="flex flex-wrap gap-1">
+				<div id="view-mode-switch" class="flex flex-wrap gap-1" use:roving={PILLS}>
 					{#each [['shaded', 'Shaded'], ['shaded-ao', 'Shaded + AO'], ['wireframe', 'Wireframe']] as [mode, label] (mode)}
 						{@const aoTaken = mode === 'shaded-ao' && sceneProvidesAo($scenePost)}
 						<button
@@ -2966,7 +2974,7 @@
 			     framing shortcuts and the saved views. All LOCAL, never replicated —
 			     except 36 L2's start-view hold, which is scene data (CameraHoldSetting). -->
 			<Section variant="panel" label="Camera" closed>
-				<div id="lens-presets" class="flex flex-wrap gap-1">
+				<div id="lens-presets" class="flex flex-wrap gap-1" use:roving={PILLS}>
 					{#each LENS_PRESETS as p (p.label)}
 						<button
 							class={'ui-chip ' +
@@ -3180,7 +3188,7 @@
 					/>
 					<span class="text-[length:var(--fs-badge)] text-text-faint">cell · major</span>
 				</div>
-				<div class="ui-row items-center gap-1">
+				<div class="ui-row items-center gap-1" use:roving={PILLS}>
 					<span class="w-20 shrink-0 text-xs text-text-muted">Fade</span>
 					{#each [['auto', 'Auto'], ['fixed', 'Fixed']] as [mode, label]}
 						<button
@@ -3233,7 +3241,7 @@
 				<!-- 16-Q2: three-way follow. The old checkbox tracked your POSITION, which
 				     is not what "follow the camera" should mean while you're looking
 				     somewhere else; Look-at centres the grid under your gaze. -->
-				<div id="grid-follow" class="ui-row items-center gap-1">
+				<div id="grid-follow" class="ui-row items-center gap-1" use:roving={PILLS}>
 					<span class="w-20 shrink-0 text-xs text-text-muted">Follow</span>
 					{#each [['off', 'Off'], ['lookat', 'Look-at'], ['camera', 'Camera']] as [mode, label]}
 						<button
@@ -3273,7 +3281,7 @@
 				>
 				<div class="snap-row">
 					<span class="text-xs text-text-muted">Position</span>
-					<div class="snap-chips">
+					<div class="snap-chips" use:roving={PILLS}>
 					{#each [0.1, 0.25, 0.5, 1] as step}
 						<button
 							class={'ui-chip ' +
@@ -3300,7 +3308,7 @@
 				</div>
 				<div class="snap-row">
 					<span class="text-xs text-text-muted">Rotation</span>
-					<div class="snap-chips">
+					<div class="snap-chips" use:roving={PILLS}>
 					{#each [5, 15, 45, 90] as step}
 						<button
 							class={'ui-chip ' +
@@ -3327,7 +3335,7 @@
 				</div>
 				<div class="snap-row">
 					<span class="text-xs text-text-muted">Scale</span>
-					<div class="snap-chips">
+					<div class="snap-chips" use:roving={PILLS}>
 					{#each [0.05, 0.1, 0.25] as step}
 						<button
 							class={'ui-chip ' +
@@ -3373,7 +3381,7 @@
 						{activeTargetCount === 0 ? 'none — element snap is idle' : `${activeTargetCount} on`}
 					</span>
 				</div>
-				<div class="snap-cloud">
+				<div class="snap-cloud" use:roving={PILLS}>
 					{#each elementTargets as target}
 						<button
 							id={'snap-target-' + target[0]}
@@ -3389,7 +3397,7 @@
 				</div>
 				<div class="snap-row">
 					<span class="text-xs text-text-muted">Radius</span>
-					<div class="snap-chips">
+					<div class="snap-chips" use:roving={PILLS}>
 						{#each [15, 25, 40] as preset}
 							<button
 								class={'ui-chip ' +
@@ -3431,7 +3439,7 @@
 				     full-width button of its own rather than a third, much wider chip -->
 				<div class="snap-row">
 					<span class="text-xs text-text-muted">Snap origin</span>
-					<div class="snap-chips">
+					<div class="snap-chips" use:roving={PILLS}>
 						<button
 							id="snap-anchor-auto"
 							class={'ui-chip ' +
@@ -3662,7 +3670,7 @@
 			{#if isCameraObject($selectedObject)}
 				{@const cam = cameraSpec($selectedObject)}
 				<Section variant="panel" label="Camera">
-					<div class="ui-row items-center gap-1">
+					<div class="ui-row items-center gap-1" use:roving={PILLS}>
 						<span class="w-20 shrink-0 text-xs text-text-muted">Kind</span>
 						{#each [['perspective', 'Perspective'], ['orthographic', 'Orthographic']] as [kind, label]}
 							<button
@@ -3716,7 +3724,7 @@
 							/>
 						</div>
 					</div>
-					<div class="ui-row items-center gap-1">
+					<div class="ui-row items-center gap-1" use:roving={PILLS}>
 						<span class="w-20 shrink-0 text-xs text-text-muted">Framing</span>
 						{#each ASPECTS as aspect}
 							<button
@@ -4196,7 +4204,7 @@
 									     a select cannot shrink below its longest option. -->
 									<div class="ui-row items-center gap-2">
 										<span class="w-20 shrink-0 text-xs text-text-muted">{spec.label}</span>
-										<div class="flex flex-wrap gap-1">
+										<div class="flex flex-wrap gap-1" use:roving={PILLS}>
 											{#each spec.options ?? [] as option (option)}
 												<button
 													id={`geo-choice-${spec.key}-${option}`}

@@ -24,3 +24,14 @@
 .tp-ui[data-focus-shell]:focus-visible {
 	outline: none !important;
 }
+
+/* mac-keyboard-path (G5) — CONFIGURE SCENE AND THE INSPECTOR: every focusable control wears the ring, the typing
+   fields included (the rule above leaves a field to its own focus style, which here was a 1px border tint on the
+   DragRow box). The ring goes on the field's WELL where it has one (the DragRow box, the search box), else on the
+   field. Same tokens, no new colour; `:focus-visible` (a text field matches it however it took focus — the
+   browser's rule for fields — while a button, pill or switch shows it for keyboard focus only). */
+:is(#inspector, #inspector-scene) :is(.dn-wrap, .sf):has(input:focus-visible),
+:is(#inspector, #inspector-scene) :is(input, textarea):focus-visible:not(.dn-input, .sf-input) {
+	outline: var(--focus-ring-width) solid var(--focus-ring) !important;
+	outline-offset: var(--focus-ring-offset);
+}

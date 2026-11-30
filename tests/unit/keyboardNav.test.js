@@ -2,7 +2,7 @@
 // 53 A3: which key presses belong to the 3D view. Tab is Edit Mesh ONLY there; on any control it
 // is the browser's focus navigation (a fresh load used to trap Tab on <body> forever).
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { isViewportTarget, tabEditsMesh } from '../../src/lib/keyboardNav.js';
+import { isViewportTarget, tabEditsMesh, rovingStart, revertsOnEscape } from '../../src/lib/keyboardNav.js';
 
 const body = { tagName: 'BODY', closest: () => null };
 const html = { tagName: 'HTML', closest: () => null };
@@ -53,5 +53,33 @@ describe('tabEditsMesh', () => {
 	});
 	it('a control never edits', () => {
 		expect(tabEditsMesh(inside('BUTTON', []))).toBe(false);
+	});
+});
+
+// mac-keyboard-path (G5): a pill row's one tab stop, and Escape in a plain text field
+describe('rovingStart', () => {
+	it('the selected pill holds the stop', () => {
+		expect(rovingStart(4, 2)).toBe(2);
+	});
+	it('nothing selected (or a stale index) = the first pill', () => {
+		expect(rovingStart(4, -1)).toBe(0);
+		expect(rovingStart(4, 9)).toBe(0);
+	});
+	it('an empty row has no stop', () => {
+		expect(rovingStart(0, 0)).toBe(-1);
+	});
+});
+
+describe('revertsOnEscape', () => {
+	it('an edited field goes back to what it held when it took focus', () => {
+		expect(revertsOnEscape('Box', 'Boxy')).toBe(true);
+		expect(revertsOnEscape('', 'tag')).toBe(true);
+	});
+	it('an unedited field has nothing to revert (it is only left)', () => {
+		expect(revertsOnEscape('Box', 'Box')).toBe(false);
+		expect(revertsOnEscape('', undefined)).toBe(false);
+	});
+	it('a field the panel never saw take focus is not touched', () => {
+		expect(revertsOnEscape(undefined, 'x')).toBe(false);
 	});
 });

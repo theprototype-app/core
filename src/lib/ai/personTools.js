@@ -314,36 +314,39 @@ export const PERSON_AI_TOOLS = [
 	}
 ];
 
-/** how the person's lines name the assistant @param {{by?: string}} [opts] */
+/** how the person's lines name the assistant @param {{by?: string, owner?: string}} [opts] */
 // 104-int: an app the Worker cannot name reads "An AI app opened Explorer.", not "AI app opened Explorer."
 const byOf = (opts) => (opts?.by && opts.by !== 'AI assistant' ? (opts.by === 'AI app' ? 'An AI app' : opts.by) : 'The assistant');
 
 /**
- * Run one. @param {string} name @param {any} args @param {{by?: string}} [opts]
+ * Run one. @param {string} name @param {any} args @param {{by?: string, owner?: string}} [opts] `owner`: the call's own
+ * identity (a connector call's connection; absent = this tab's assistant): the questions it asks are its own
  * @returns {Promise<any>}
  */
 export async function runPersonTool(name, args, opts) {
+	const foreign = await (await import('./personAsk.js')).foreignConfirm(name, args, opts);
+	if (foreign) return foreign;
 	if (name === 'files') {
 		const { filesTool } = await import('./filesTool.js');
-		return filesTool(args, { by: byOf(opts) });
+		return filesTool(args, { by: byOf(opts), owner: opts?.owner });
 	}
 	if (name === 'show') {
 		const { showTool } = await import('./showTool.js');
-		return showTool(args, { by: byOf(opts) });
+		return showTool(args, { by: byOf(opts), owner: opts?.owner });
 	}
 	if (name === 'scene') {
 		const { sceneTool } = await import('./sceneTool.js');
-		return sceneTool(args, { by: byOf(opts) });
+		return sceneTool(args, { by: byOf(opts), owner: opts?.owner });
 	}
 	// 107-ui-state
 	if (name === 'ui_state') return (await import('./uiStateTool.js')).uiState(args);
 	if (name === 'scene_stats') return (await import('./uiStateTool.js')).sceneStats(args, { by: byOf(opts) });
 	if (name === 'perf_recording') return (await import('./uiStateTool.js')).perfRecording(args, { by: byOf(opts) }); // 107b R1 (rides the ui-state chunk)
-	if (name === 'show_timeline') return (await import('./timelineRun.js')).showTimeline(args, { by: byOf(opts) }); // 107b-timeline (timelineShow.js rides the timelineRun chunk)
+	if (name === 'show_timeline') return (await import('./timelineRun.js')).showTimeline(args, { by: byOf(opts), owner: opts?.owner }); // 107b-timeline (timelineShow.js rides the timelineRun chunk)
 	if (name === 'flow_debug') return (await import('./flowTools.js')).flowDebugTool(args); // 107b-nodes (rides the flow tools' chunk)
-	if (name === 'select_hud') return (await import('./hudTools.js')).selectHudTool(args, { by: byOf(opts) }); // 107b-nodes
+	if (name === 'select_hud') return (await import('./hudTools.js')).selectHudTool(args, { by: byOf(opts), owner: opts?.owner }); // 107b-nodes
 	// 107b P1: playTool.js rides showTool's chunk (export files, union rule 7)
-	if (name === 'play_mode') return (await import('./showTool.js')).playModeTool(args, { by: byOf(opts) });
-	if (name === 'press_game') return (await import('./showTool.js')).pressGameTool(args, { by: byOf(opts) });
+	if (name === 'play_mode') return (await import('./showTool.js')).playModeTool(args, { by: byOf(opts), owner: opts?.owner });
+	if (name === 'press_game') return (await import('./showTool.js')).pressGameTool(args, { by: byOf(opts), owner: opts?.owner });
 	return { error: 'unknown tool "' + name + '"' };
 }

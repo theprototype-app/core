@@ -3123,7 +3123,12 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   parent to ride; a group never names a boot module. (4) EVAL HARNESS: one `inner` field (the fine tool's own argument
   names, a family call one level in) serves every `with` (a list = all of them), plus `do` (play_mode) and `state` (show);
   `isRead` folds `personToolReads` and play status. (5) A lane suite is listed in `tests/e2e/battery.json` in its own PR
-  (batteryDesk unit; 107b-layout's was added here). Agent contract 1.17.0; listing 37 tools 122,144 B / 49,529 tok.
+  (batteryDesk unit; 107b-layout's was added here). (6) TEST TRUST (claude:9 ruling, 29 Nov): a suite is GREEN only with
+  rc 0 AND no `FAIL` line (`battery-desk attemptOk`, every verdict; `counts` counts `FAIL\b` lines only) — a suite that
+  ends in a bare `browser.close()` exits 0 after a failed check, so a lane suite ends in `h.finish(browser)`; proof
+  summaries grep `fail~[1-9]` as well as `rc`. (7) THE EVAL MOCK has ONE `case` per tool: two lanes each adding
+  `case 'list_hud'` let the first shadow the second (every play row saw a scene with no HUD). Agent contract 1.17.0;
+  listing 37 tools 122,156 B / 49,533 tok; eval 94/98 (v1.87.0 81/98).
 - **ROADMAP 108 A1 (108-assistant) — HAND A TASK TO THE PERSON'S OWN ASSISTANT.** Connector `run {action: "assistant",
   task}` = the dispatcher's OWN tool `assistant_task` (answered like join_session, never in the in-app Assistant's list;
   `connectorOnlyTools()` holds its text, `CONNECTOR_SCHEMAS` its schema). Pure half `connector/handoverCore.js` (imports

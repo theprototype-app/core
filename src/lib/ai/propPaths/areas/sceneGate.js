@@ -14,9 +14,11 @@ const say = (v) => (typeof v === 'string' ? '"' + v.slice(0, 40) + '"' : JSON.st
 /**
  * @param {any} update one update_objects entry with uuid "scene"
  * @param {(update: {uuid: string, set: any}) => Promise<any>} apply runs the update (updateOne's reserved-target path)
+ * @param {{by?: string, owner?: string}} [opts] the call's own options: the question is asked as THIS call
  * @returns {Promise<any>} the update's row
  */
-export async function gateSceneUpdate(update, apply) {
+export async function gateSceneUpdate(update, apply, opts) {
+	const caller = (await import('$lib/agent/confirmCore.js')).callerOf(opts);
 	const { confirmId, wait, ...rest } = update ?? {};
 	const extra = Object.keys(rest).filter((k) => k !== 'uuid' && k !== 'set');
 	if (confirmId === undefined) {
@@ -27,11 +29,11 @@ export async function gateSceneUpdate(update, apply) {
 		const words = plan.flatMap((s) => s.paths.map((p) => p + ' ' + say(flat.pairs.find(([q]) => q === p)?.[1])));
 		const summary = 'the scene settings: ' + words.slice(0, 8).join(', ') + (words.length > 8 ? ' and ' + (words.length - 8) + ' more' : '');
 		const { gateScenewide } = await import('$lib/agent/confirmGate');
-		const res = await gateScenewide('update_objects', {}, { summary, apply: () => apply({ uuid: 'scene', set: rest.set }) });
+		const res = await gateScenewide('update_objects', {}, { summary, apply: () => apply({ uuid: 'scene', set: rest.set }) }, caller);
 		return asked(res);
 	}
 	const { gateScenewide } = await import('$lib/agent/confirmGate');
-	return asked(await gateScenewide('update_objects', { confirmId, wait }, { summary: '', apply: () => ({ uuid: 'scene', ok: false, errors: ['nothing to apply'] }) }));
+	return asked(await gateScenewide('update_objects', { confirmId, wait }, { summary: '', apply: () => ({ uuid: 'scene', ok: false, errors: ['nothing to apply'] }) }, caller));
 }
 
 /** the gate's answer as an update_objects row @param {any} res */

@@ -169,14 +169,15 @@ async function resolveTarget(args) {
  * @param {any} args @param {string} by @param {() => Promise<{hash: string, name: string} | {error: string}>} target
  * @param {string} label what the person is told is coming
  */
-async function guardedOpen(args, by, target, label) {
+/** @param {any} args @param {string} by @param {any} target @param {string} label @param {string} [owner] the call's own identity */
+async function guardedOpen(args, by, target, label, owner) {
 	const refused = switchRefusal();
 	if (refused) return fail(refused, { refused: true });
 	const busy = await viewBusy();
 	if (busy) return fail(busy, { refused: true, busy: true });
 	const wantUnsaved = args.unsaved === 'save' || args.unsaved === 'discard' ? args.unsaved : null;
 	if (args.unsaved !== undefined && args.unsaved !== null && !wantUnsaved) return fail('unsaved: "save" or "discard" (or leave it out and the person is asked)');
-	const wait = askKnown('scene', args.confirmId) ? 0 : switches.check();
+	const wait = askKnown('scene', args.confirmId, owner) ? 0 : switches.check();
 	if (wait) return fail('a scene switch at a time: wait ' + wait + ' s', { retryAfter: wait });
 	const now = await current();
 	const crowd = others();
@@ -208,6 +209,7 @@ async function guardedOpen(args, by, target, label) {
 		if (now.hash && probe.hash === now.hash) return { opened: probe.name, already: true, note: 'That scene is already open.' };
 	}
 	return askPerson('scene', args, {
+		owner,
 		summary: 'open ' + label,
 		prompt: by + ' wants to open ' + label + '.' + unsavedWords + crowdWords,
 		choices,
@@ -463,7 +465,7 @@ async function duplicateAction(args, by) {
 }
 
 /**
- * @param {any} args @param {{by?: string}} [ctx]
+ * @param {any} args @param {{by?: string, owner?: string}} [ctx] `owner`: the call's own identity (questions it may read)
  */
 export async function sceneTool(args, ctx = {}) {
 	const a = args && typeof args === 'object' ? args : {};
@@ -475,7 +477,7 @@ export async function sceneTool(args, ctx = {}) {
 		let resolved = /** @type {any} */ (null);
 		const target = async () => (resolved ??= await resolveTarget(a));
 		const t = await target();
-		return guardedOpen(a, by, target, 'error' in t ? 'a scene' : '"' + t.name + '"');
+		return guardedOpen(a, by, target, 'error' in t ? 'a scene' : '"' + t.name + '"', ctx.owner);
 	}
 	if (action === 'new') {
 		const { sceneNameTaken, freeSceneName, newLevel, levelSceneName } = await import('../levels');
@@ -502,6 +504,7 @@ export async function sceneTool(args, ctx = {}) {
 		const asks = others() > 0 || (now.unsaved && !(a.unsaved === 'save' || a.unsaved === 'discard'));
 		if (asks)
 			return askPerson('scene', a, {
+				owner: ctx.owner,
 				summary: 'a new scene "' + name + '"',
 				prompt:
 					by + ' wants to make a new scene "' + name + '" and open it.' +

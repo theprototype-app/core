@@ -99,6 +99,38 @@ export function lookKindOf(tool) {
 	return k && LOOK_GRANT_KINDS.includes(/** @type {any} */ (k)) ? k : null;
 }
 
+/** the owner of the questions asked by this tab's own assistant and agent pages (their fixed identity); a connector
+ * call's questions are owned by its connection ("connector:<grant id>", connector.js) */
+export const SELF_OWNER = 'self';
+/** who owns a question: the asking call's own identity, never a value read later @param {unknown} owner */
+export const ownerOf = (owner) => (typeof owner === 'string' && owner ? owner : SELF_OWNER);
+
+/**
+ * Who a tool call is, from ITS OWN options (never from what else is running): a connector call carries its owner
+ * ("connector:<grant id>") and its app (`by`); the person's own assistant says so (`person: true`). Options that say
+ * neither (a path that rebuilt or dropped them) are undefined, so the gate falls back to what it did before (the
+ * running connector call) — never taken for the person's own assistant, whose changes may apply without a question.
+ * @param {{owner?: unknown, by?: unknown, person?: unknown} | null | undefined} opts
+ * @returns {{connector: boolean, owner: string, who?: string} | undefined}
+ */
+export function callerOf(opts) {
+	if (!opts || typeof opts !== 'object') return undefined;
+	if (!(typeof opts.owner === 'string' && opts.owner) && opts.person !== true) return undefined;
+	const owner = ownerOf(opts?.owner);
+	const connector = owner.startsWith('connector:');
+	return { connector, owner, ...(connector && typeof opts?.by === 'string' && opts.by ? { who: opts.by } : {}) };
+}
+
+/**
+ * A question id nobody can guess: the prefix (its kind: c / d / p) and 128 random bits.
+ * @param {string} prefix
+ */
+export function questionId(prefix) {
+	const b = new Uint8Array(16);
+	globalThis.crypto.getRandomValues(b);
+	return prefix + Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('');
+}
+
 /** the args that make two calls "the same call": everything but the answer plumbing, keys sorted @param {string} tool @param {any} args */
 export function askKey(tool, args) {
 	/** @param {any} v @returns {any} */

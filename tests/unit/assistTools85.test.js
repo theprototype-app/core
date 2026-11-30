@@ -291,6 +291,75 @@ describe('85b R6b named checkpoints (undo_last {checkpoint, restore})', () => {
 	});
 });
 
+describe('several apps in one tab: undo_last and checkpoints are each app\'s own', () => {
+	const A = 'connector:g_1';
+	const B = 'connector:g_2';
+	beforeEach(() => {
+		recorder.stopAgentRecorder();
+		recorder.startAgentRecorder({ accept: (_by, owner) => typeof owner === 'string' && owner.startsWith('connector:') });
+	});
+	const tick = () => new Promise((r) => setTimeout(r, 3));
+	/** one exec as a connector app: the observer and the tool both get the call's own owner */
+	async function callAs(owner, tool, args, body) {
+		const done = observer?.(tool, args, owner === A ? 'Claude' : 'ChatGPT', owner);
+		history.beginHistoryBatch();
+		const result = await body();
+		history.endHistoryBatch('Agent: ' + tool);
+		await done?.(result);
+		return result;
+	}
+	const moveAs = (owner, m, to) => callAs(owner, 'update_objects', { updates: [{ uuid: m.uuid, position: to }] }, () => (move(m, to), { updated: [{ uuid: m.uuid, ok: true }] }));
+	const undoAs = (owner, args = {}) => callAs(owner, 'undo_last', args, () => assistTool('undo_last', args, { owner }));
+
+	it('an app\'s undo_last takes back its own call, never the other app\'s', async () => {
+		const a = box('A');
+		const b = box('B');
+		await moveAs(A, a, [1, 0, 0]);
+		await moveAs(B, b, [5, 0, 0]);
+		const r = await undoAs(A);
+		expect(r.undone?.length).toBe(1);
+		expect(a.position.x).toBe(0);
+		expect(b.position.x).toBe(5);
+		// nothing of A's is left; B's call is not A's to take back
+		expect((await undoAs(A)).undone).toEqual([]);
+		expect(b.position.x).toBe(5);
+		expect((await undoAs(B)).undone?.length).toBe(1);
+		expect(b.position.x).toBe(0);
+	});
+
+	it('another app\'s step above yours on the same object is someone else\'s edit: not undone', async () => {
+		const a = box('Lamp');
+		await moveAs(A, a, [1, 0, 0]);
+		await moveAs(B, a, [2, 0, 0]);
+		const r = await undoAs(A);
+		expect(r.refused).toBe(true);
+		expect(a.position.x).toBe(2);
+	});
+
+	it('checkpoints: an app sees, restores and lists only its own', async () => {
+		const a = box('A');
+		await undoAs(A, { checkpoint: 'mine' });
+		await tick();
+		await moveAs(A, a, [1, 0, 0]);
+		expect((await undoAs(B, { checkpoints: true })).checkpoints).toEqual([]);
+		const other = await undoAs(B, { restore: 'mine' });
+		expect(other.error).toMatch(/no checkpoint named "mine"/);
+		expect(other.error).not.toMatch(/there are/);
+		expect(a.position.x).toBe(1);
+		// B's own checkpoint of the same name takes back only B's calls since
+		await undoAs(B, { checkpoint: 'mine' });
+		await tick();
+		const b = box('B');
+		await moveAs(B, b, [3, 0, 0]);
+		expect((await undoAs(B, { restore: 'mine' })).count).toBe(1);
+		expect(a.position.x).toBe(1);
+		expect(b.position.x).toBe(0);
+		expect((await undoAs(A, { checkpoints: true })).checkpoints.map((c) => c.name)).toEqual(['mine']);
+		expect((await undoAs(A, { restore: 'mine' })).count).toBe(1);
+		expect(a.position.x).toBe(0);
+	});
+});
+
 describe('undo_last for the in-app assistant (no recorder)', () => {
 	beforeEach(() => recorder.stopAgentRecorder());
 	const prompt = (m, to) => {

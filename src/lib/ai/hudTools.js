@@ -399,7 +399,7 @@ async function hudPanelTool(args) {
  * 107b-nodes (N1): select_hud — the HUD Editor on a screen, with elements picked, on the person's OWN screen. It opens
  * the editor (or brings it forward) under show's PANEL kind ("open and close your panels and select things in them":
  * the same first-use question, answers, pacing; showTool.gateShowKind), never in Play. Changes nothing in the HUD.
- * @param {any} args @param {{by?: string}} [ctx]
+ * @param {any} args @param {{by?: string, owner?: string}} [ctx] `owner`: the call's own identity (questions it may read)
  */
 export async function selectHudTool(args, ctx = {}) {
 	const where = docKeyOf(args);
@@ -415,7 +415,9 @@ export async function selectHudTool(args, ctx = {}) {
 	if (missing.length) return { error: 'not on screen "' + screen.name + '": ' + missing.slice(0, 5).join(', ') + ' (select elements of one screen; list_hud says where each one is)' };
 	const { isLocked } = await import('../../stores/sceneStore.js');
 	if (get(isLocked) === true) return { error: 'the person is playing: the HUD Editor belongs to Edit. Ask them to press Esc, then call again', refused: true, playing: true };
-	const { gateShowKind } = await import('./showTool.js');
+	const S = await import('./showTool.js');
+	// asked as THIS call (its own owner): only it reads the answer
+	const gateShowKind = (/** @type {string} */ kind, /** @type {any} */ a, /** @type {string} */ by, /** @type {() => Promise<any>} */ run) => S.gateShowKind(kind, a, by, run, ctx.owner);
 	return gateShowKind('panel', args, String(ctx.by || 'The assistant'), async () => {
 		const { PANEL_BY_ID } = await import('./panelsCore.js');
 		const P = await import('./panels.js');

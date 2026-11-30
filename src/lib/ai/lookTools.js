@@ -46,11 +46,17 @@ import {
 import { FETCH_TIMEOUT_MS } from './imageToolCore.js';
 import { STARTER_PRESETS } from '$lib/materialPresetsCore.js';
 import { slotIdsOf, slotOffOf, slotIndexOf } from '$lib/materialSlotsCore.js'; // 105-slots: ids, off, slot references
+import { callerOf } from '$lib/agent/confirmCore.js';
 
 /** mcp-shapes: the starter presets every scene has, said in the tool text so an agent does not have to guess */
 const STARTER_NAMES = STARTER_PRESETS.map((p) => p.label).join(', ');
 
 /** the tool names this module answers */
+/** a scene-wide look question asked as THIS call (its own options: its app, its grants, its questions), never as
+ * whichever connector call happens to be running @param {import('./tools.js').ToolOpts} [opts] */
+const gateFor = (opts) => async (/** @type {string} */ tool, /** @type {any} */ args, /** @type {any} */ change) =>
+	(await import('$lib/agent/confirmGate')).gateScenewide(tool, args, change, callerOf(opts));
+
 export const LOOK_TOOL_NAMES = [
 	'set_material',
 	'list_materials',
@@ -1229,10 +1235,11 @@ async function writeObjectGraph(key, patch, before) {
 }
 
 /** @param {any} args */
-async function createShaderTool(args) {
+/** @param {any} args @param {import('./tools.js').ToolOpts} [opts] the call's own options (who asks) */
+async function createShaderTool(args, opts) {
 	if (args?.confirmId !== undefined) {
 		// the answer to a scene-default question: the graph was checked and kept when it was asked
-		const { gateScenewide } = await import('$lib/agent/confirmGate');
+		const gateScenewide = gateFor(opts);
 		return gateScenewide('create_shader', args, { summary: '', apply: () => ({ error: 'no such question' }) });
 	}
 	const built = graphFromArgs(args);
@@ -1243,7 +1250,7 @@ async function createShaderTool(args) {
 	const name = typeof args?.name === 'string' ? args.name.slice(0, 60) : undefined;
 	const patch = { nodes: built.graph.nodes, edges: built.graph.edges, domain: 'surface', ...(name ? { name } : {}) };
 	if (args?.scene === true) {
-		const { gateScenewide } = await import('$lib/agent/confirmGate');
+		const gateScenewide = gateFor(opts);
 		return gateScenewide('create_shader', args, {
 			summary: 'a default shader on every object' + (name ? ' (' + name + ')' : ''),
 			apply: async () => {
@@ -1291,10 +1298,11 @@ async function createShaderTool(args) {
 }
 
 /** @param {any} args */
-async function editShaderTool(args) {
+/** @param {any} args @param {import('./tools.js').ToolOpts} [opts] the call's own options (who asks) */
+async function editShaderTool(args, opts) {
 	if (args?.confirmId !== undefined) {
 		// the answer to a scene-wide question: the edit was checked and kept when it was asked
-		const { gateScenewide } = await import('$lib/agent/confirmGate');
+		const gateScenewide = gateFor(opts);
 		return gateScenewide('edit_shader', args, { summary: '', apply: () => ({ error: 'no such question' }) });
 	}
 	const sg = await import('$lib/shaderGraph');
@@ -1383,7 +1391,7 @@ async function editShaderTool(args) {
 	// a scene default or a post graph changes the whole scene's look: the host is asked first, as for create_shader scene,
 	// set_post, bake_light and set_look_preset (the edit is checked now and applied as it was asked)
 	const sceneKey = /** @type {string} */ (key);
-	const { gateScenewide } = await import('$lib/agent/confirmGate');
+	const gateScenewide = gateFor(opts);
 	return gateScenewide('edit_shader', args, {
 		summary: sceneKey === sg.SCENE_GRAPH_KEY ? 'edit the default shader on every object' : 'edit the post effect "' + String(/** @type {any} */ (doc).name ?? sceneKey).slice(0, 40) + '"',
 		apply: async () => {
@@ -1531,7 +1539,8 @@ async function getPostTool(args) {
 }
 
 /** @param {any} args */
-async function setPostTool(args) {
+/** @param {any} args @param {import('./tools.js').ToolOpts} [opts] the call's own options (who asks) */
+async function setPostTool(args, opts) {
 	const look = await lookKey(args);
 	if ('error' in look) return { error: look.error };
 	const sp = await postRegistry();
@@ -1546,7 +1555,7 @@ async function setPostTool(args) {
 	if (plan.errors.length && args?.confirmId === undefined) return { error: 'the look was not changed', errors: plan.errors };
 	const words = plan.ops.map((op) => (op.op === 'remove' ? 'remove ' : op.op === 'add' ? 'add ' : 'adjust ') + op.kind);
 	if (args?.enabled !== undefined) words.push(args.enabled ? 'turn the look on' : 'turn the look off');
-	const { gateScenewide } = await import('$lib/agent/confirmGate');
+	const gateScenewide = gateFor(opts);
 	return gateScenewide('set_post', args, {
 		summary: 'post effects on ' + look.label + ': ' + words.join(', '),
 		apply: async () => {
@@ -1592,7 +1601,8 @@ async function shownHere() {
 /** 98 P1 — set_look {action: "bake"}: bake soft light + corner shadows for everything static. */
 const BAKE_DOS = ['bake', 'status', 'cancel', 'clear', 'strength'];
 /** @param {any} args */
-async function bakeLightTool(args) {
+/** @param {any} args @param {import('./tools.js').ToolOpts} [opts] the call's own options (who asks) */
+async function bakeLightTool(args, opts) {
 	const what = String(args.do ?? (args.confirmId !== undefined ? 'bake' : 'status'));
 	if (!BAKE_DOS.includes(what)) return { error: 'do: ' + BAKE_DOS.join(', ') };
 	const sb = await import('$lib/sceneBake');
@@ -1618,7 +1628,7 @@ async function bakeLightTool(args) {
 	if (what === 'cancel') return { cancelled: runner.cancelBake(), ...status() };
 	if (what === 'strength' && args.light === undefined && args.ao === undefined) return { error: 'strength: give light (0-3) and/or ao (0-1)' };
 	if (what !== 'bake' && !sb.sceneBakeDebug().record) return { error: 'the scene has no baked light' };
-	const { gateScenewide } = await import('$lib/agent/confirmGate');
+	const gateScenewide = gateFor(opts);
 	const summary =
 		what === 'bake' ? 'bake the light (' + String(args.quality ?? 'normal') + ' quality)' : what === 'clear' ? 'remove the baked light' : 'change the baked light strength';
 	return gateScenewide('bake_light', args, {
@@ -1654,12 +1664,12 @@ const QUALITY_LEVELS = ['high', 'medium', 'low', 'auto', 'hold', 'full', 'restor
 
 /** 98 P5: the pro presets (Product shot / Cinematic / Stylised) — sky, light, tone mapping, exposure and the
  * post effects as ONE undo step, scaled per device as each one draws it. Scene-wide, so the host is asked. */
-async function setLookPresetTool(/** @type {any} */ args) {
+async function setLookPresetTool(/** @type {any} */ args, /** @type {import('./tools.js').ToolOpts | undefined} */ opts) {
 	const { PRO_LOOKS, PRO_PRESET_KEYS, isProPreset } = await import('$lib/post/proPresetsCore.js');
 	const name = String(args?.preset ?? '').toLowerCase().replace(/[\s_-]+/g, '');
 	const key = name === 'productshot' ? 'product' : name === 'stylized' ? 'stylised' : name;
 	if (!isProPreset(key)) return { error: 'preset: one of ' + PRO_PRESET_KEYS.join(', ') };
-	const { gateScenewide } = await import('$lib/agent/confirmGate');
+	const gateScenewide = gateFor(opts);
 	return gateScenewide('set_look_preset', args, {
 		summary: 'the ' + PRO_LOOKS[key].label + ' look (sky, light and post effects)',
 		apply: async () => {
@@ -1688,7 +1698,7 @@ const askerOf = (opts) => {
  */
 async function setQualityTool(args, opts) {
 	// a confirm re-call ({confirmId, wait}) carries no level: the stored ask runs its own apply
-	if (args.confirmId !== undefined) return (await import('$lib/agent/confirmGate')).gateDevice('set_quality', args, { summary: '', prompt: '', apply: async () => ({}) });
+	if (args.confirmId !== undefined) return (await import('$lib/agent/confirmGate')).gateDevice('set_quality', args, { summary: '', prompt: '', apply: async () => ({}) }, callerOf(opts));
 	const level = String(args.level ?? args.quality ?? '');
 	if (!QUALITY_LEVELS.includes(level)) return { error: 'level: ' + QUALITY_LEVELS.join(', ') + ' (high = full quality, post effects on; restore = what it was before you asked)' };
 	const q = await import('$lib/qualityGovernor');
@@ -1722,7 +1732,7 @@ async function setQualityTool(args, opts) {
 			} }]);
 			return { updated: [{ quality: level, ok: true }], ...(await after()), was: before, undo: 'set_quality {"level": "restore"}, or the Undo on the person\'s card' };
 		}
-	});
+	}, callerOf(opts));
 }
 
 /**
@@ -1768,7 +1778,8 @@ async function holdQualityTool(level, args, opts, q, after) {
 }
 
 /** @param {any} args */
-async function createPostGraphTool(args) {
+/** @param {any} args @param {import('./tools.js').ToolOpts} [opts] the call's own options (who asks) */
+async function createPostGraphTool(args, opts) {
 	const look = await lookKey(args);
 	if ('error' in look) return { error: look.error };
 	await postRegistry();
@@ -1787,7 +1798,7 @@ async function createPostGraphTool(args) {
 		const errors = await graphErrors(graph, 'post');
 		if (errors.length) return { error: 'the post graph was not created', errors };
 	} else if (!presetKey && args?.confirmId === undefined) return { error: 'give a preset, or the graph as text ending at a "postOutput" node' };
-	const { gateScenewide } = await import('$lib/agent/confirmGate');
+	const gateScenewide = gateFor(opts);
 	return gateScenewide('create_post_graph', args, {
 		summary: 'a custom post effect on ' + look.label + ': ' + (name ?? presetKey ?? 'a graph'),
 		apply: async () => {
@@ -1986,19 +1997,19 @@ export async function lookTool(name, args, opts) {
 		case 'get_material':
 			return getMaterialTool(args ?? {});
 		case 'create_shader':
-			return createShaderTool(args ?? {});
+			return createShaderTool(args ?? {}, opts);
 		case 'edit_shader':
-			return editShaderTool(args ?? {});
+			return editShaderTool(args ?? {}, opts);
 		case 'assign_shader':
 			return assignShaderTool(args ?? {});
 		case 'describe_shader_nodes':
 			return describeShaderNodesTool(args ?? {});
 		case 'set_post':
-			return setPostTool(args ?? {});
+			return setPostTool(args ?? {}, opts);
 		case 'get_post':
 			return getPostTool(args ?? {});
 		case 'create_post_graph':
-			return createPostGraphTool(args ?? {});
+			return createPostGraphTool(args ?? {}, opts);
 		case 'uv_unwrap':
 			return uvUnwrapTool(args ?? {});
 		case 'set_uv':
@@ -2006,9 +2017,9 @@ export async function lookTool(name, args, opts) {
 		case 'set_quality':
 			return setQualityTool(args ?? {}, opts);
 		case 'set_look_preset':
-			return setLookPresetTool(args ?? {});
+			return setLookPresetTool(args ?? {}, opts);
 		case 'bake_light':
-			return bakeLightTool(args ?? {});
+			return bakeLightTool(args ?? {}, opts);
 		default:
 			return { error: 'unknown look tool ' + name };
 	}
@@ -2043,7 +2054,7 @@ export const LOOK_AI_TOOLS = [
 					color: { type: 'string', description: 'base colour: hex or a CSS name' },
 					roughness: { type: 'number', minimum: 0, maximum: 1 },
 					metalness: { type: 'number', minimum: 0, maximum: 1 },
-					emissive: { type: 'string', description: 'glow colour: hex or a CSS name' },
+					emissive: { type: 'string', description: 'a steady glow colour: hex or a CSS name (a glow that pulses or changes is a shader)' },
 					emissiveIntensity: { type: 'number', minimum: 0, maximum: 100 },
 					opacity: { type: 'number', minimum: 0, maximum: 1, description: 'below 1 also turns transparent on' },
 					transparent: { type: 'boolean' },

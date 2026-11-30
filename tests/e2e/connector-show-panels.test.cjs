@@ -138,7 +138,18 @@ h.run(async () => {
 	await reset();
 	const mxf = await show({ action: 'panel', name: 'Statistics', state: 'maximize' });
 	h.check(/DOCKED panel/.test(errOf(mxf)) || mxf?.result?.maximized === true, `maximize on a non-docked panel says to dock it first (${errOf(mxf).slice(0, 120) || short(mxf?.result)})`);
-	const col = await show({ action: 'panel', name: 'Explorer', state: 'collapse', pane: 'tree' });
+	// 107b L1 (1.88): a floating window maximizes too (it fills the free screen) — put it back, or the Explorer under it
+	// is not on screen for the collapse below
+	if (mxf?.result?.maximized === true) await show({ action: 'panel', name: 'Statistics', state: 'restore' });
+	// 107b-int-2: the Explorer's panes register in an $effect after the dock's maximize/restore; on a loaded Deck slot
+	// that lands after the next call (red on v1.87.0 Deck slots too, green on the Mac): wait for it, pacing reset between
+	let col;
+	for (let i = 0; i < 10; i++) {
+		col = await show({ action: 'panel', name: 'Explorer', state: 'collapse', pane: 'tree' });
+		if (!/not on screen/.test(errOf(col))) break;
+		await reset();
+		await page.waitForTimeout(300);
+	}
 	h.check(col?.result?.pane === 'tree' && col.result.paneState === 'closed', `collapse the Explorer's folder tree (${short(col)})`);
 	h.check((await P('explorer'))?.panes?.tree === false, 'panels reads the tree closed');
 	const exp = await show({ action: 'panel', name: 'Explorer', state: 'expand', pane: 'left' });

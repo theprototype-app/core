@@ -34,6 +34,18 @@ export function whoOf(s, grantId = null) {
 	return recent ? appNameOf(recent) : FALLBACK_APP;
 }
 
+/**
+ * The app ONE CALL acts for, from the grant id its own frame carried. A grant the tab has not been told about (added
+ * after the tab linked, or revoked while the call waited) is an unnamed "AI app" — never the link's own app, whose
+ * name and grants it would otherwise borrow. A frame with no grant id (a Worker before per-app grants) is the link's.
+ * @param {any} s a relay state @param {string | null} [grantId]
+ */
+export function callAppOf(s, grantId = null) {
+	if (typeof grantId !== 'string' || !grantId || !Array.isArray(s?.connections)) return whoOf(s);
+	const g = s.connections.find((/** @type {any} */ x) => x?.id === grantId);
+	return g ? appNameOf(g) : UNKNOWN_APP;
+}
+
 /** The fixed-shape label of the connector's lines and undo steps ("Claude (connector)"). @param {string} who */
 export const connectorLabelFor = (who) => (who || FALLBACK_APP) + ' (connector)';
 

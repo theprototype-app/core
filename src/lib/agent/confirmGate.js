@@ -19,9 +19,11 @@ import { registerDebugHook } from '$lib/debugHookRegistry.js';
 import { agentRequested } from './agentMode.js';
 import { connectorState } from '$lib/connector/connectorStore.js';
 
-/** 89: the AI app whose call asks ("Claude" until the Worker names another) */
-const connectorWho = () => get(connectorState).who || 'Claude';
-import { confirmRoute, confirmTargets, askRefusal, cleanSummary, CONFIRM_TTL_MS, CONFIRM_MAX_WAIT_S, lookKindOf, askKey, cleanWho, LOOK_KIND_WORDS } from './confirmCore.js';
+/** 89: the AI app whose call asks ("Claude" until the Worker names another): the call's OWN app; the tab-wide name only
+ * when a connector call came without one @param {{who?: string}} caller */
+const whoAsks = (caller) => caller.who || get(connectorState).who || 'Claude';
+import { confirmRoute, confirmTargets, askRefusal, cleanSummary, CONFIRM_TTL_MS, CONFIRM_MAX_WAIT_S, lookKindOf, askKey, cleanWho, LOOK_KIND_WORDS, ownerOf, questionId } from './confirmCore.js';
+/** @typedef {{connector: boolean, owner: string, who?: string}} Caller who a gated call is (confirmCore callerOf: its own options) */
 import * as grants from '$lib/ai/showGrants.js';
 
 /** 107b G1: how long a guest's first call waits for the host's tab to answer by itself (a host-side "This session").
@@ -34,20 +36,32 @@ const namedApp = (who) => !/^(an )?ai app$/i.test(String(who).trim());
 /**
  * @typedef {{id: string, tool: string, summary: string, status: 'pending'|'allowed'|'denied'|'expired'|'applied',
  *   reason?: string, targets: Set<string>, apply: () => Promise<any> | any, result?: any, at: number, waiters: (() => void)[],
- *   key?: string, grant?: string, remote?: boolean}} Ask
+ *   key?: string, grant?: string, remote?: boolean, owner: string}} Ask `owner`: the identity of the call that asked (a
+ *   connector call's own connection, else this tab's assistant / agent page): only a call of the same owner reads it
  */
 /** this page's open questions @type {Map<string, Ask>} */
 const asks = new Map();
+/** whose question `id` is (undefined: no such question) @param {unknown} id @returns {string | undefined} */
+export const gateQuestionOwner = (id) => asks.get(String(id))?.owner;
 /** host side: asker -> how many prompts of theirs are showing @type {Map<string, number>} */
 const showing = new Map();
-let seq = 0;
 
-/** @type {() => boolean} is the current call the connector's? (connector.js sets it) */
+/** @type {() => boolean | {who?: string, owner?: string} | null} the connector call running now — its own context ({who,
+ * owner}), or nothing (connector.js sets it; `true` = a connector call without an app name, as before) */
 let connectorCall = () => false;
-/** @param {() => boolean} fn */
+/** @param {() => boolean | {who?: string, owner?: string} | null} fn */
 export function setConnectorCallProbe(fn) {
 	connectorCall = fn;
 }
+
+/** a gated call that did not say who it is (a caller not threaded through): the running connector call's context, as
+ * before. Every tool path passes its own caller; this is only the fallback @returns {Caller} */
+const probeCaller = () => {
+	const call = connectorCall();
+	if (!call) return { connector: false, owner: ownerOf(null) };
+	const c = typeof call === 'object' ? call : {};
+	return { connector: true, owner: typeof c.owner === 'string' && c.owner ? c.owner : 'connector:', ...(typeof c.who === 'string' && c.who ? { who: c.who } : {}) };
+};
 
 /** @param {string} peerId @param {any} msg @returns {boolean} */
 function sendTo(peerId, msg) {
@@ -134,21 +148,23 @@ function grantNote(grant) {
 	return {};
 }
 
-/** 107b G1: an open question for the same call (same tool, same arguments), so a lost confirmId asks nothing twice
- * @param {string} key */
-function openAskFor(key) {
-	for (const ask of asks.values()) if (ask.key === key && statusOf(ask) === 'pending') return ask;
+/** 107b G1: an open question for the same call (same tool, same arguments) of the same owner, so a lost confirmId asks
+ * nothing twice @param {string} key @param {string} owner */
+function openAskFor(key, owner) {
+	for (const ask of asks.values()) if (ask.key === key && ask.owner === owner && statusOf(ask) === 'pending') return ask;
 	return null;
 }
 
 /**
- * 107b G1: the questions this tab has open for its own calls (status lists them, so a lost confirmId is found again)
+ * 107b G1: the questions this tab has open for the caller's own calls (status lists them, so a lost confirmId is found
+ * again); another owner's are never listed @param {string} [owner] the asking call's own identity
  * @returns {{confirmId: string, tool: string, summary: string, waitingFor: string, askedSecondsAgo: number}[]}
  */
-export function openQuestions() {
+export function openQuestions(owner) {
 	const now = Date.now();
+	const me = ownerOf(owner);
 	return [...asks.values()]
-		.filter((a) => statusOf(a) === 'pending')
+		.filter((a) => a.owner === me && statusOf(a) === 'pending')
 		.map((a) => ({ confirmId: a.id, tool: a.tool, summary: a.summary, waitingFor: a.remote ? 'the host' : 'the person', askedSecondsAgo: Math.round((now - a.at) / 1000) }));
 }
 
@@ -183,16 +199,18 @@ function promptHere(text, answer, no = 'Deny', more = []) {
  * this screen and nobody else: never relayed to the host or a peer, never applied without the answer (an agent's
  * own page has nobody to ask and is its own device, so it applies there). Same confirmId protocol as gateScenewide.
  * @param {string} tool @param {any} args @param {{summary: string, prompt: string, apply: () => Promise<any> | any}} change
+ * @param {Caller} [caller] who asks (the call's own identity; absent = the running connector call, as before)
  */
-export async function gateDevice(tool, args, change) {
-	if (args?.confirmId !== undefined) return gateScenewide(tool, args, change);
+export async function gateDevice(tool, args, change, caller) {
+	if (args?.confirmId !== undefined) return gateScenewide(tool, args, change, caller);
 	if (agentRequested()) return change.apply();
 	// 107b G1: the same call while its question is open gets that question back, not a second card
+	const owner = (caller ?? probeCaller()).owner;
 	const key = askKey(tool, args) + '\ndevice\n' + String(change.prompt ?? '');
-	const already = openAskFor(key);
+	const already = openAskFor(key, owner);
 	if (already) return { ...pendingResult(already), reused: true };
 	/** @type {Ask} */
-	const ask = { id: 'd' + Date.now().toString(36) + '-' + ++seq, tool, summary: cleanSummary(change.summary), status: 'pending', targets: new Set(), apply: change.apply, at: Date.now(), waiters: [], key };
+	const ask = { id: questionId('d'), owner, tool, summary: cleanSummary(change.summary), status: 'pending', targets: new Set(), apply: change.apply, at: Date.now(), waiters: [], key };
 	asks.set(ask.id, ask);
 	promptHere(change.prompt, (allow) => settle(ask, allow ? 'allowed' : 'denied', allow ? undefined : 'they chose to keep this device as it is'), 'Keep');
 	return {
@@ -205,12 +223,17 @@ export async function gateDevice(tool, args, change) {
  * Run a scene-wide change through the question.
  * @param {string} tool @param {any} args the call's args (`confirmId`, `wait` are read here)
  * @param {{summary: string, apply: () => Promise<any> | any}} change `apply` runs at most once
+ * @param {Caller} [caller] who asks: the call's OWN identity (its tool options), so a connector call running beside it
+ *   never lends its app, grants or questions to it (absent = the running connector call, as before)
  * @returns {Promise<any>} the tool's result
  */
-export async function gateScenewide(tool, args, change) {
+export async function gateScenewide(tool, args, change, caller) {
+	const me = caller ?? probeCaller();
+	const owner = me.owner;
 	if (args?.confirmId !== undefined) {
 		const ask = asks.get(String(args.confirmId));
-		if (!ask || ask.tool !== tool) return { error: 'no question "' + String(args.confirmId).slice(0, 40) + '" is open for ' + tool };
+		// another owner's question reads exactly as one that does not exist
+		if (!ask || ask.tool !== tool || ask.owner !== owner) return { error: 'no question "' + String(args.confirmId).slice(0, 40) + '" is open for ' + tool };
 		const wait = Number(args.wait);
 		if (Number.isFinite(wait)) await waitFor(ask, Math.min(CONFIRM_MAX_WAIT_S, wait));
 		const status = statusOf(ask);
@@ -225,10 +248,10 @@ export async function gateScenewide(tool, args, change) {
 	/** @type {any} */
 	const roles = get(rolesInfo);
 	const host = get(sessionHost);
-	const route = confirmRoute({ agentPage: agentRequested(), connector: connectorCall(), host, amAdmin: roles?.amAdmin === true });
+	const route = confirmRoute({ agentPage: agentRequested(), connector: me.connector, host, amAdmin: roles?.amAdmin === true });
 	if (route === 'apply') return change.apply();
 	const kind = lookKindOf(tool);
-	const who = connectorWho();
+	const who = whoAsks(me);
 	// 107b G1: a standing grant from the person at this screen (This session / Always) answers without a card
 	if (route === 'local' && kind) {
 		const grant = grants.sessionAllowed(kind, who) ? 'session' : namedApp(who) && grants.alwaysAllowed(kind, who) ? 'always' : '';
@@ -236,11 +259,12 @@ export async function gateScenewide(tool, args, change) {
 	}
 	// 107b G1: the same call while its question is open gets that question back, not a second card
 	const key = askKey(tool, args) + '\n' + route + '\n' + who;
-	const already = openAskFor(key);
+	const already = openAskFor(key, owner);
 	if (already) return { ...pendingResult(already), reused: true };
 	/** @type {Ask} */
 	const ask = {
-		id: 'c' + Date.now().toString(36) + '-' + ++seq,
+		id: questionId('c'),
+		owner,
 		tool,
 		summary: cleanSummary(change.summary),
 		status: 'pending',
@@ -274,7 +298,7 @@ export async function gateScenewide(tool, args, change) {
 		isAgent: (id) => isAgentPeer(id)
 	});
 	// 107b G1: `kind` + `who` are additive (an older host reads tool + summary, as before)
-	const asker = connectorCall() ? who : agentRequested() ? 'agent' : 'assistant';
+	const asker = me.connector ? who : agentRequested() ? 'agent' : 'assistant';
 	const msg = { type: 'agentconfirmreq', id: ask.id, tool, summary: ask.summary, ...(kind ? { kind, who: asker } : {}) };
 	const reached = targets.filter((id) => sendTo(id, msg));
 	if (!reached.length) return { error: 'the host is not connected, so nobody can allow this — nothing changed' };
@@ -285,7 +309,7 @@ export async function gateScenewide(tool, args, change) {
 	// a confirmId call reads it (allowed = applied here, a refusal says so)
 	if (kind) await waitFor(ask, QUICK_ANSWER_MS / 1000);
 	if (statusOf(ask) !== 'pending') {
-		const r = await gateScenewide(tool, { confirmId: ask.id }, change);
+		const r = await gateScenewide(tool, { confirmId: ask.id }, change, me);
 		return ask.grant && r && typeof r === 'object' && !Array.isArray(r) && !r.error ? { ...r, ...grantNote(ask.grant) } : r;
 	}
 	return pendingResult(ask);

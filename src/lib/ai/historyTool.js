@@ -76,7 +76,7 @@ const trustedApp = (by) => !/^(an )?ai app$/i.test(by.trim());
 const answerKey = (/** @type {string} */ by) => UNDO_KIND + '\n' + by;
 
 /**
- * @param {any} args @param {{by?: string}} [ctx]
+ * @param {any} args @param {{by?: string, owner?: string}} [ctx] `owner`: the call's own identity (questions it may read)
  */
 export async function pressTool(args, ctx = {}) {
 	const by = String(ctx.by || 'The assistant');
@@ -91,6 +91,7 @@ export async function pressTool(args, ctx = {}) {
 	const run = () => doPress(which, args);
 	if (sessionAnswers.get(answerKey(by)) === 'session' || (trustedApp(by) && alwaysAllowed(UNDO_KIND, by))) return run();
 	return askPerson('undo_last', args, {
+		owner: ctx.owner,
 		summary: 'press your ' + (which === 'undo' ? 'Undo' : 'Redo') + ': ' + checked.words,
 		prompt: 'Let ' + by.replace(/^An /, 'an ') + ' press your Undo and Redo? Now it would ' + (which === 'undo' ? 'undo' : 'redo') + ': ' + checked.words + '.',
 		choices: [

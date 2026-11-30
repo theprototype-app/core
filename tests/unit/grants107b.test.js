@@ -131,8 +131,8 @@ describe('the gate, in the person’s own tab (the connector)', () => {
 		expect(b.confirmId).toBe(a.confirmId);
 		expect(b.reused).toBe(true);
 		expect(cards.length).toBe(1);
-		expect(openQuestions().map((q) => q.confirmId)).toContain(a.confirmId);
-		expect(openQuestions().find((q) => q.confirmId === a.confirmId)?.waitingFor).toBe('the person');
+		expect(openQuestions('connector:').map((q) => q.confirmId)).toContain(a.confirmId);
+		expect(openQuestions('connector:').find((q) => q.confirmId === a.confirmId)?.waitingFor).toBe('the person');
 		const c = await gateScenewide('set_sky', A({ preset: 'night' }), change());
 		expect(c.confirmId).not.toBe(a.confirmId);
 		expect(cards.length).toBe(2);

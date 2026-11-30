@@ -9,6 +9,7 @@ import { lockSkip } from './lockNote.js';
 import { sceneFilter, cursorOffset, cursorAt, PAGE_MAX, SPATIAL_TESTS } from './sceneFilter.js';
 import { placeObject, comfortRefusal, withBodyUnits, frontVector, FRONT_AXES, aimFront } from './placement.js';
 import { ASSIST_TOOL_NAMES, ASSIST_AI_TOOLS, ASSIST_PROMPT, assistTool } from './assistTools.js';
+import { foreignConfirm } from './personAsk.js';
 import { aboutOriginPosition, originOf } from '$lib/objectOrigin';
 import { geometrySpec } from '$lib/geometryParams';
 import { createGeometry, createLight, createGroup } from '$lib/geometries.svelte.js';
@@ -1180,15 +1181,17 @@ export function repairToolCall(rawName, rawArgs) {
 const PHYSICS_DISABLED =
 	'physics tools are disabled — enable "Physics tools" for this provider in Settings → AI';
 
-/** @typedef {{physics?: boolean, by?: string, person?: boolean}} ToolOpts `physics`: offer + run the physics tools for THIS caller whatever the
+/** @typedef {{physics?: boolean, by?: string, person?: boolean, owner?: string}} ToolOpts `physics`: offer + run the physics tools for THIS caller whatever the
  * provider's checkbox says (86-fix B1: the Claude connector; the person's own assistant keeps its setting).
  * `by` (78-int PL13): who the scene panel says made the edit ("Claude" for the connector; absent = "AI assistant").
- * `person` (104): the caller sits in the person's own tab (the in-app assistant), so it gets files / show / scene */
+ * `person` (104): the caller sits in the person's own tab (the in-app assistant), so it gets files / show / scene.
+ * `owner`: the call's own identity (a connector call's connection): the person's questions it asks and may read */
 
 /** 55 A8: one observer of every tool call — `(name, args) => (result) => void`, set by the agent
  * page's action-log recorder. Null everywhere else (the call path is unchanged). @type {any} */
 let aiToolObserver = null;
-/** @param {((name: string, args: any) => ((result: any) => void) | void) | null} fn */
+/** `by` = the app the call acts for and `owner` = who the call is (its own options), so a line is named and kept
+ * for the right agent when its call starts @param {((name: string, args: any, by?: string, owner?: string) => ((result: any) => void) | void) | null} fn */
 export function setAiToolObserver(fn) {
 	aiToolObserver = fn;
 }
@@ -1217,7 +1220,7 @@ async function observedAiTool(rawName, rawArgs, opts) {
 	/** @type {any} */
 	let done = null;
 	try {
-		done = aiToolObserver(name, args);
+		done = aiToolObserver(name, args, opts?.by, opts?.owner);
 	} catch {
 		/* the log is presentation: never let it stop a call */
 	}
@@ -1233,6 +1236,10 @@ async function observedAiTool(rawName, rawArgs, opts) {
 /** @param {string} rawName @param {any} rawArgs @param {ToolOpts} [opts] @returns {Promise<any>} */
 async function runAiTool(rawName, rawArgs, opts) {
 	const { name, args } = repairToolCall(rawName, rawArgs);
+	// a confirmId is read only by the call whose question it is: another caller's (or one never asked) reads as unknown
+	// here, before a standing answer of the caller's own could run the change without reading the question at all
+	const foreign = await foreignConfirm(name, args, opts);
+	if (foreign) return foreign;
 	// 104: the person's own tools gate themselves (a viewer may still list and read files, and look around)
 	if (/** @type {readonly string[]} */ (PERSON_TOOL_NAMES).includes(name)) {
 		if (!opts?.person) return { error: name + ' works only in the person\'s own tab (the in-app assistant or the Claude connector)' };
@@ -1295,7 +1302,7 @@ async function runAiTool(rawName, rawArgs, opts) {
 					results.push(
 						// 107b-scene (I1): the scene's settings are everyone's, so a "scene" update asks first (set_sky's question)
 						u?.uuid === 'scene'
-							? await (await import('./propPaths/index.js')).gateSceneUpdate(u, updateOne)
+							? await (await import('./propPaths/index.js')).gateSceneUpdate(u, updateOne, opts)
 							: // 107b-small (S1): a note ("note:<id>", or note on an object) and a layer ("layer:<name>")
 								typeof u?.uuid === 'string' && (u.uuid.startsWith('note:') || u.uuid.startsWith('layer:') || u.note !== undefined)
 								? await noteOrLayerRow(u, opts)
@@ -1541,7 +1548,7 @@ async function runAiTool(rawName, rawArgs, opts) {
 			case 'place_spawn':
 			case 'set_play_camera':
 				// 85 H3-H7 (sceneSetupTools.js)
-				return await sceneSetupTool(name, args);
+				return await sceneSetupTool(name, args, opts);
 
 			case 'set_levels':
 			case 'set_portal':

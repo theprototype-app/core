@@ -404,7 +404,9 @@ function agentTools(opts) {
 }
 
 /** A6: generate_mesh goes to the host's provider when this page has none
- * @param {string} name @param {any} args @param {{physics?: boolean, localSim?: boolean, by?: string}} [opts] */
+ * @param {string} name @param {any} args @param {{physics?: boolean, localSim?: boolean, by?: string, owner?: string}} [opts]
+ *   `owner`: who the call is (a connector call's "connector:<grant>"): it goes on with the call, or the call's gates and
+ *   questions would take it for this tab's own assistant */
 async function agentRun(name, args, opts) {
 	const real = repairToolCall(name, args).name;
 	if (real === 'generate_mesh' && !meshGenReady()) {
@@ -430,7 +432,7 @@ async function agentRun(name, args, opts) {
 		const { requestHostSim } = await import('./simRelay.js');
 		return requestHostSim(host, String(repairToolCall(name, args).args?.action ?? ''));
 	}
-	return executeAiTool(name, args, { physics: opts?.physics, by: opts?.by });
+	return executeAiTool(name, args, { physics: opts?.physics, by: opts?.by, ...(opts?.owner ? { owner: opts.owner } : {}) });
 }
 
 /**
@@ -452,6 +454,16 @@ export function createTpAgent(extra = {}) {
 	// 89 x 104: the connector names the AI app at work ("ChatGPT moved your view · Back"), read per call; 'Claude' before 89's Worker
 	const by = () => (typeof extra.who === 'function' && extra.who()) || 'Claude';
 	if (extra.connector) Object.defineProperty(toolOpts, 'by', { get: by, enumerable: true });
+	/** the app a call acts for: the call's OWN (its context, handed in with it), else this agent's default
+	 * @param {import('./agentCore.js').AgentCall} [call] */
+	const byOf = (call) => (typeof call?.who === 'string' && call.who) || by();
+	/** @param {import('./agentCore.js').AgentCall} [call] the label of this call's lines and steps */
+	const labelOf = (call) => (typeof call?.label === 'string' && call.label) || (typeof extra.saveLabel === 'function' ? String(extra.saveLabel()) : extra.saveLabel);
+	/** whose the questions of a call are: the call's own identity; a connector call without one is the link's (never this
+	 * tab's own assistant's) @param {import('./agentCore.js').AgentCall} [call] */
+	const ownerOfCall = (call) => (typeof call?.owner === 'string' && call.owner) || (extra.connector ? 'connector:' : undefined);
+	/** the tool options for one call: its own `by` and owner @param {import('./agentCore.js').AgentCall} [call] */
+	const optsFor = (call) => (extra.connector ? { physics: toolOpts.physics, localSim: toolOpts.localSim, by: byOf(call), owner: ownerOfCall(call) } : toolOpts);
 	/** @type {ReturnType<typeof createAgentCore>} */
 	let core;
 	const inbox = agentInbox();
@@ -465,7 +477,8 @@ export function createTpAgent(extra = {}) {
 				t.function.name,
 				{
 					schema: { description: t.function.description, parameters: t.function.parameters },
-					run: (/** @type {any} */ args) => (personToolEdits(t.function.name, args) ? personSceneEdit(t.function.name, args) : runPersonTool(t.function.name, args, { by: by() }))
+					run: (/** @type {any} */ args, /** @type {import('./agentCore.js').AgentCall | undefined} */ call) =>
+						personToolEdits(t.function.name, args) ? personSceneEdit(t.function.name, args, call) : runPersonTool(t.function.name, args, { by: byOf(call), owner: ownerOfCall(call) })
 				}
 			])
 		);
@@ -473,14 +486,15 @@ export function createTpAgent(extra = {}) {
 	 * inside one history batch and under the action log's observer, so undo_last takes it back and sees it as the agent's
 	 * own step (an unobserved entry read as "the person at this tab changed it" and blocked undoing the call before it)
 	 * @param {string} name @param {any} args */
-	const personSceneEdit = async (name, args) => {
+	const personSceneEdit = async (name, args, /** @type {import('./agentCore.js').AgentCall | undefined} */ call) => {
+		const opts = { person: true, by: byOf(call), ...(ownerOfCall(call) ? { owner: ownerOfCall(call) } : {}) };
 		// 108 A1: inside a hand-over the run's own batch holds this edit (a second batch would flush it)
-		if (extra.holdsBatch?.()) return executeAiTool(name, args, { person: true, by: by() });
+		if (extra.holdsBatch?.()) return executeAiTool(name, args, opts);
 		beginHistoryBatch();
 		try {
-			return await executeAiTool(name, args, { person: true, by: by() });
+			return await executeAiTool(name, args, opts);
 		} finally {
-			endHistoryBatch((typeof extra.saveLabel === 'function' ? String(extra.saveLabel()) : String(extra.saveLabel ?? 'Agent')) + ': ' + name);
+			endHistoryBatch(String(labelOf(call) ?? 'Agent') + ': ' + name);
 		}
 	};
 	/** the tools only an agent page has @returns {Record<string, any>} */
@@ -513,7 +527,7 @@ export function createTpAgent(extra = {}) {
 		appVersion: APP_VERSION,
 		gate: (name, isEdit) => inbox.gate(name, isEdit),
 		getTools: () => agentTools(toolOpts),
-		runTool: (name, args) => agentRun(name, args, toolOpts),
+		runTool: (name, args, call) => agentRun(name, args, optsFor(call)),
 		resolveName: (name, args) => repairToolCall(name, args),
 		systemPrompt: () => buildSystemPrompt(toolOpts),
 		summarize: (cap) => summarizeScene(cap),
@@ -577,8 +591,8 @@ export function createTpAgent(extra = {}) {
 		onSceneChange: (cb) => dirtyPulse.subscribe(() => cb()),
 		// 107b H1: wait_for_edit says who changed what — other people (what reached this tab) and the person here;
 		// this agent's own steps are left out (its batches carry its label: "Claude (connector)" / "an agent")
-		changesSince: (since) => {
-			const own = new Set(['an agent', typeof extra.saveLabel === 'function' ? String(extra.saveLabel()) : '']);
+		changesSince: (since, call) => {
+			const own = new Set(['an agent', String(labelOf(call) ?? '')]);
 			/** @param {string} uuid */
 			const nameOf = (uuid) => String(/** @type {any} */ (get(objectsGroup))?.getObjectByProperty?.('uuid', uuid)?.name ?? '');
 			/** @param {string} id */
@@ -631,7 +645,7 @@ export function createTpAgent(extra = {}) {
 			// 56 C12: keep this scene (the person's Library; a guest's goes to the host's)
 			save_scene: {
 				schema: SAVE_SCENE_SCHEMA,
-				run: (args) => saveSceneTool(args, /** @type {any} */ (core.agent.status()).role, (typeof extra.saveLabel === 'function' ? extra.saveLabel() : extra.saveLabel) ?? 'An agent')
+				run: (args, call) => saveSceneTool(args, /** @type {any} */ (core.agent.status()).role, labelOf(call) ?? 'An agent')
 			}
 		},
 		...(extra.deps ?? {})
@@ -679,8 +693,9 @@ export function createConnectorAgent(label = () => CONNECTOR_LABEL, who = () => 
 			beginBatch: () => {
 				if (!held()) beginHistoryBatch();
 			},
-			endBatch: (batch) => {
-				if (!held()) endHistoryBatch(String(batch).replace(/^Agent:/, label() + ':'));
+			// the step carries the app of the call it belongs to (its own context), not whichever app called last
+			endBatch: (batch, call) => {
+				if (!held()) endHistoryBatch(String(batch).replace(/^Agent:/, ((typeof call?.label === 'string' && call.label) || label()) + ':'));
 			}
 		}
 	});

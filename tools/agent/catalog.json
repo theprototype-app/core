@@ -2545,7 +2545,7 @@
 					},
 					"emissive": {
 						"type": "string",
-						"description": "glow colour: hex or a CSS name"
+						"description": "a steady glow colour: hex or a CSS name (a glow that pulses or changes is a shader)"
 					},
 					"emissiveIntensity": {
 						"type": "number",
@@ -11211,7 +11211,7 @@
 								},
 								"emissive": {
 									"type": "string",
-									"description": "glow colour: hex or a CSS name"
+									"description": "a steady glow colour: hex or a CSS name…"
 								},
 								"emissiveIntensity": {
 									"type": "number",

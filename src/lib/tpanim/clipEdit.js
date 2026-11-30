@@ -276,17 +276,6 @@ async function whyNotBound(root, ref) {
 	return { why: '"' + ref.name + '" is not playing on ' + who + ' yet. Try again in a moment.' };
 }
 
-/**
- * EDIT AS KEYS: the clip `name` this model plays — a clip file, one of its own clips, an applied
- * clip — becomes an authored keyframe clip on the model (node channels on its root, see
- * clipKeysCore), named after the file; the file stays. ONE undo step (one `anim` entry, one
- * `animdata` message). Its imported clip stops so the keys are what you see; the new clip plays if
- * that one was playing, else it shows its first frame. A clip made for another skeleton is refused
- * with the reason (or, when a humanoid copy would play here, `retarget: true` asks), before
- * anything is written.
- * @param {string} uuid @param {string} name
- * @returns {Promise<{ok: true, clipId: string, name: string, summary: string, stats: any} | {error: string, retarget?: boolean}>}
- */
 /** 107b-int-3 (claude:9 on #698): what Edit as keys tells the person when someone in the session cannot see node keys */
 export const OLDER_KEYS_LINE = 'People on older versions will not see this motion until you save it as a clip file.';
 
@@ -302,6 +291,17 @@ export function olderKeyPeers() {
 	return Object.keys(conns).filter((id) => conns[id]?.open && !caps.get(id)?.ck).length;
 }
 
+/**
+ * EDIT AS KEYS: the clip `name` this model plays — a clip file, one of its own clips, an applied
+ * clip — becomes an authored keyframe clip on the model (node channels on its root, see
+ * clipKeysCore), named after the file; the file stays. ONE undo step (one `anim` entry, one
+ * `animdata` message). Its imported clip stops so the keys are what you see; the new clip plays if
+ * that one was playing, else it shows its first frame. A clip made for another skeleton is refused
+ * with the reason (or, when a humanoid copy would play here, `retarget: true` asks), before
+ * anything is written.
+ * @param {string} uuid @param {string} name
+ * @returns {Promise<{ok: true, clipId: string, name: string, summary: string, stats: any} | {error: string, retarget?: boolean}>}
+ */
 export async function editClipAsKeys(uuid, name) {
 	const root = rootOf(uuid);
 	if (!root) return { error: 'That model is not in the scene any more.' };

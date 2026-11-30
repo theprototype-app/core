@@ -337,8 +337,8 @@ async function pinAction(args) {
 	return { pinned: on, version: v.hash.slice(0, 12), scene: v.name, note: on ? 'A pinned version is never pruned (shared with the session).' : 'Unpinned: its bytes may be pruned here past the newest versions; the history keeps it.' };
 }
 
-/** @param {any} args @param {string} by */
-async function restoreAction(args, by) {
+/** @param {any} args @param {string} by @param {string} [owner] the call's own identity (1.88.1) */
+async function restoreAction(args, by, owner) {
 	const refused = switchRefusal();
 	if (refused) return fail(refused, { refused: true });
 	const busy = await viewBusy();
@@ -351,13 +351,14 @@ async function restoreAction(args, by) {
 		// a saved-version restore keeps the scene on screen as a version first, which needs it to be a named project scene
 		if (now.unsaved && (!now.name || now.looseFile || now.private)) return fail('the scene on screen has unsaved changes a restore would not keep: save it first (save_scene), or ask the person', { refused: true });
 	}
-	const wait = askKnown('scene', args.confirmId) ? 0 : switches.check();
+	const wait = askKnown('scene', args.confirmId, owner) ? 0 : switches.check();
 	if (wait) return fail('a scene switch at a time: wait ' + wait + ' s', { retryAfter: wait });
 	const crowd = others();
 	const what = v.kind === 'checkpoint' ? 'the checkpoint "' + v.row.label + '"' : (v.label ? 'the version "' + v.label + '"' : 'an earlier version') + ' of ' + v.name;
 	const kept = v.kind === 'checkpoint' ? ' The scene on screen is kept as a checkpoint first.' : ' The scene on screen is kept as a version first.';
 	const crowdWords = !crowd ? '' : ' ' + crowd + (crowd === 1 ? ' other person is' : ' other people are') + ' here: everyone is asked to accept it.';
 	return askPerson('scene', args, {
+		owner,
 		summary: 'restore ' + what,
 		prompt: by + ' wants to restore ' + what + '.' + kept + crowdWords,
 		choices: [
@@ -538,7 +539,7 @@ export async function sceneTool(args, ctx = {}) {
 	if (action === 'versions') return versionsAction(a);
 	if (action === 'label') return labelAction(a, by);
 	if (action === 'pin') return pinAction(a);
-	if (action === 'restore') return restoreAction(a, by);
+	if (action === 'restore') return restoreAction(a, by, ctx.owner);
 	if (action === 'rename') return renameAction(a, by);
 	if (action === 'duplicate') return duplicateAction(a, by);
 	return fail('action: list, open, new, versions, label, pin, restore, rename or duplicate');

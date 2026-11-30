@@ -1695,7 +1695,7 @@ async function graphCompiles(doc) {
 async function shaderCodeTool(args, /** @type {any} */ opts) {
 	if (args?.confirmId !== undefined) {
 		const { gateScenewide } = await import('$lib/agent/confirmGate');
-		return gateScenewide('shader_code', args, { summary: '', apply: () => ({ error: 'no such question' }) });
+		return gateScenewide('shader_code', args, { summary: '', apply: () => ({ error: 'no such question' }) }, callerOf(opts));
 	}
 	const sg = await import('$lib/shaderGraph');
 	const sc = await import('$lib/shaderCode');
@@ -1756,7 +1756,7 @@ async function shaderCodeTool(args, /** @type {any} */ opts) {
 				}
 				return { updated: [{ scene: true, ok: true, use: !off, ...(await shaderFacts(sg.SCENE_GRAPH_KEY, after)) }] };
 			}
-		});
+		}, callerOf(opts));
 	}
 	const { uuids, error } = targetsOf(args, MAX_SHADER_OBJECTS);
 	if (error) return { error: error + ', or scene: true for the scene default' };
@@ -2093,7 +2093,7 @@ async function holdQualityTool(level, args, opts, q, after) {
 				undo: 'set_quality {"level": "restore"}, or the Undo on the person\'s card'
 			};
 		}
-	});
+	}, callerOf(opts));
 }
 
 /** @param {any} args */

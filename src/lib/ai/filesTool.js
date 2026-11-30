@@ -670,7 +670,7 @@ async function findAction(args) {
 		return it ? pathOfItem(it, folders) : null;
 	};
 	const byKey = new Map(sources.map((s) => [s.key, s]));
-	const hits = out.results.map((r) => {
+	const hits = out.results.map((/** @type {any} */ r) => {
 		const src = /** @type {any} */ (byKey.get(r.key) ?? { title: r.title, request: {} });
 		const tab = src.request?.tabId ? tabs.find((t) => t.id === src.request.tabId) : null;
 		return findHitRow(src, r.matches, { tab, pathOfItemId });

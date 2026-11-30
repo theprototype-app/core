@@ -107,10 +107,13 @@ let carryZ = 0;
 /** @type {'none'|'unknown'|'coming'} */
 let worldPlan = 'none';
 let worldPlanAt = 0;
-// sim-on-play ALWAYS answers (none / coming, its catch says none); the cap is only for a Play entry it never sees.
-// Not shorter: on a slow device its imports took 0.5-1.4 s, and an early release fell straight into the platform
-const WORLD_UNKNOWN_MS = 3000;
-const WORLD_COMING_MS = 3000;
+// sim-on-play ALWAYS answers (none / coming, its catch says none), and a start that is refused or fails answers
+// none when it settles, so the caps are only a net for a promise that never settles. Not shorter: on a slow device
+// its imports took 0.5-1.4 s, and an early release fell straight into the platform. mac-walls-load-hold: under load
+// the world itself took 5-20 s to build (a busy dev box; the Deck: over 10 s), and a 3 s cap let the player walk
+// out of the level through walls that did not exist yet.
+const WORLD_UNKNOWN_MS = 30000;
+const WORLD_COMING_MS = 30000;
 /**
  * mac-play-stop-walls: THE WORLD STOPPED UNDER THE PLAYER. A level's walls exist only while a simulation runs on
  * this peer, so when the APP stops it during Play (too slow, a step that threw), the walker, the built-in flier and
@@ -120,15 +123,12 @@ const WORLD_COMING_MS = 3000;
  * @type {import('svelte/store').Writable<{reason: string, at: number} | null>}
  */
 export const worldHold = writable(null);
-/** after a hold, the restarted world has not stepped yet (its scene queries are empty): the flier waits too */
-let resumeWait = false;
 isLocked.subscribe((v) => {
 	if (v === true) {
 		worldPlan = 'unknown';
 		worldPlanAt = Date.now();
 	} else if (get(worldHold)) {
 		worldHold.set(null); // leaving Play frees a held player
-		resumeWait = false;
 	}
 });
 
@@ -150,7 +150,6 @@ export function releaseWalker(worldComing) {
 	if (worldComing) {
 		worldPlan = 'coming';
 		worldPlanAt = Date.now();
-		resumeWait = true;
 	}
 }
 /** sim-on-play's verdict at Play entry (playMode.maybeSimOnPlay). @param {'coming'|'none'} plan */
@@ -732,15 +731,18 @@ const FLY_BODY = 1.0;
  * byte-for-byte the old one (the 21-E6 parity contract: an empty scene flies as before).
  * @param {any} rig the camera object PointerLockControls drives
  * @param {{x: number, y: number, z: number}} before the rig's WORLD position before the step
+ * @param {{grounded?: boolean}} [opts] `grounded`: the scene is a walk level (sim-on-play starts its world)
  * @returns {boolean} whether a collision pass ran
  */
-export function collideRigStep(rig, before) {
+export function collideRigStep(rig, before, opts = {}) {
 	if (!rig) return false;
 	const rt = physicsRuntime();
 	// mac-play-stop-walls: held (the app stopped the world) or just resumed into a world that has not stepped: the
-	// frame's fly step is taken back, so no wall is passable while there is nothing to sweep it against
-	if (resumeWait && ((rt && (rt.steps ?? 1) > 0) || Date.now() - worldPlanAt > WORLD_COMING_MS)) resumeWait = false;
-	if (get(worldHold) || resumeWait) {
+	// frame's fly step is taken back, so no wall is passable while there is nothing to sweep it against.
+	// mac-walls-load-hold: and at PLAY ENTRY, as the walker does: while sim-on-play builds the world ('coming'), and in a
+	// walk level (grounded) until it says whether one is coming. A fly scene with no world coming flies at once.
+	const waiting = (worldPlan === 'coming' || (opts.grounded === true && worldPlan === 'unknown')) && waitingForWorld(rt);
+	if (get(worldHold) || waiting) {
 		_target.set(before.x, before.y, before.z);
 		if (rig.parent) rig.parent.worldToLocal(_target);
 		rig.position.copy(_target);

@@ -437,7 +437,7 @@
 
       // 30b P3: ...and against the physics world's colliders while a simulation runs, so
       // desktop Play stops at a game's walls as the VR walker does (no world, no change)
-      if ($isLocked === true && rig && beforeWorld) collideRigStep(rig, beforeWorld)
+      if ($isLocked === true && rig && beforeWorld) collideRigStep(rig, beforeWorld, { grounded: play.grounded === true })
       if ($isLocked === true && rig) lockPlayPlane(rig)
       // mac-walk-sweep: this frame's own move (after its collision), for the touch tests
       if ($isLocked === true && rig && beforeWorld) noteWalk(beforeWorld, rig.getWorldPosition(walkTo))

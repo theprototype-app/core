@@ -3461,7 +3461,9 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   that stopped the game, a peer's question that blocks play); an editor hint, an offer or an update note never passes
   it. The card drops below `[data-hud-avoid]`, `#play-join-card` and every HUD control (`dropBelow`), and carries
   `data-play-chrome` so a top-anchored HUD moves below it. It is STATIC on purpose (+1.8 KB gz on the play boot): a
-  lazy chunk is two more build files and the export manifest sits at its 900-file ceiling. HudLayer's capture key
+  lazy chunk is two more build files and the export manifest sits at its 900-file ceiling. NO debugHooks ROW for
+  it either: an `import()` of a module that is already boot code changes its grouping signature
+  (boot-chunk-groups.cjs), and that one row regrouped the boot into +2 files and +0.9 KB on both pages. HudLayer's capture key
   listener leaves a focused `#play-notice` button alone (Enter / Space press it, not the ring). Not in VR (DOM):
   the in-scene notice is a follow-up card.
 - **A LEVEL WITH NO DYNAMIC BODY STARTS NO SIMULATION, so its walker collides with nothing** — every kit level ships a

@@ -157,14 +157,17 @@ h.run(async () => {
 		await h.eventually(() => A.page.evaluate(() => { let v; window.__tp.test.v1.flowPaused.subscribe((x) => (v = x))(); return v?.paused; }), (p) => p === false, `${view.id}/script: Resume in Play restarts the flow runtime`, 5000);
 		await h.eventually(() => notice(A.page), (n) => n?.key !== 'flow-paused', `${view.id}/script: …and the notice goes`, 5000);
 
+		// ---- an editor hint stays out of the game -------------------------------------------------------------------
+		await A.page.evaluate(() => window.__tp.test.v1.showToast('An editor hint'));
+		await A.page.waitForTimeout(1500);
+		h.check(!/An editor hint/.test((await notice(A.page))?.text ?? ''), `${view.id}: a toast without \`play\` never reaches Play`);
+
 		// ---- the editor still records what was said ----------------------------------------------------------------
 		h.check(await h.leavePlay(A), `${view.id}: premise: A left Play`);
 		const history = await A.page.evaluate(() => { let n; window.__tp.test.v1.notifications.subscribe((v) => (n = v))(); return n.map((x) => x.text); });
 		// (a sticky info card — the paused flow — never had a history entry: its card is the state, unchanged here)
 		h.check(history.some((t) => /disconnected/.test(t)) && history.some((t) => /Physics stopped/.test(t)), `${view.id}: the notification history holds what Play showed, as before (${JSON.stringify(history)})`);
 		h.check((await notice(A.page)) === null, `${view.id}: no Play notice in the editor (the toasts are back)`);
-		const editorOnly = await A.page.evaluate(() => { const s = window.__tp.test.v1; s.showToast('An editor hint'); let q; s.playNotices.playNotices.subscribe((v) => (q = v))(); return q.filter((x) => x.text === 'An editor hint').length; });
-		h.check(editorOnly === 0, `${view.id}: a toast without \`play\` never queues for Play`);
 		await h.closePeer(A);
 	}
 

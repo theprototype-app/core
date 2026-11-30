@@ -6,7 +6,7 @@ import { writable, get } from 'svelte/store';
 import { flowGraphs, allNodes, allEdges, SCENE_GRAPH, runtimeGraph } from '../stores/flowStore';
 import { objectsGroup, lockedObjects, selectedObject, selectedObjects, pokeScene, editorMode, isLocked, sceneRevision } from '../stores/sceneStore';
 import { resolveTargets } from './selectorPick.js'; // 102b-flows: a selector may name a set
-import { peers, showToast, showInfoToast, dismissToastById, openSceneSection } from '../stores/appStore';
+import { peers, showToast, openSceneSection } from '../stores/appStore';
 import { recordTransformSet, recordEntry } from './history';
 import {
 	notifyExternalMove,
@@ -21,7 +21,7 @@ import {
 	noteObjectPose
 } from './flowRuntime';
 import { colliderSpecOf } from './colliderSpec';
-import { charControl, worldHold, holdWalker, releaseWalker } from './charController'; // 78 F11: a leaf (stores + THREE)
+import { charControl, holdWalker, releaseWalker } from './charController'; // 78 F11: a leaf (stores + THREE)
 import { colliderDescsFor } from './colliderDescs';
 import { groupOf, interactionGroups, isGroupId, playerInteractionGroups, groupsInteract } from './collisionGroups';
 import { walkReader, sweptShapeHit } from './walkPath.js'; // mac-walk-sweep: the walk's moves, for the swept player sensors (a leaf)
@@ -1893,23 +1893,15 @@ function step(now) {
 }
 
 // mac-play-stop-walls: A STOP THE APP MADE DURING PLAY HOLDS THE PLAYER. The level's walls were this world's
-// colliders, so without it the walker, the built-in flier and the VR walker walk through every one of them. The
-// toast says why and STAYS while the hold lasts (an action toast lives 15 s, and a player who cannot move must
-// never be left guessing); Resume restarts the world, which frees them (startSimulation), and so does leaving Play.
-// Outside Play nothing is held and the toast is the one it always was.
-const HELD_TOAST = 'physics-stopped-play';
-worldHold.subscribe((hold) => {
-	if (!hold) dismissToastById(HELD_TOAST);
-});
-/** @param {string} reason @param {string} what what happened @param {string} editorHint the old toast's tail */
+// colliders, so without it the walker, the built-in flier and the VR walker walk through every one of them.
+// The toast is the one it always was; it lives in #editor-chrome, which Play hides, so the Play half of it is
+// WorldHeldNotice (up for as long as the hold, Resume / P). Resume restarts the world, which frees the player
+// (startSimulation), and so does leaving Play. Outside Play nothing is held.
+/** @param {string} reason @param {string} what what happened @param {string} editorHint the error toast's tail */
 function announceSelfStop(reason, what, editorHint) {
-	const resume = { label: 'Resume', action: () => void toggleSimulation() };
-	if (holdWalker(reason)) {
-		showInfoToast(HELD_TOAST, what + ' Movement is held until it runs again, so no wall lets you through.', [resume], undefined, true);
-		return;
-	}
+	holdWalker(reason);
 	if (reason === 'error') showToast(what + ' ' + editorHint);
-	else showToast(what, [resume]);
+	else showToast(what, [{ label: 'Resume', action: () => void toggleSimulation() }]);
 }
 
 const slowStepWatch = createSlowStepWatch({ overMs: PHYSICS_SLOW_MS, count: PHYSICS_SLOW_STEPS, gapMs: PHYSICS_GAP_MS });

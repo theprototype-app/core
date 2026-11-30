@@ -7,6 +7,9 @@
 //     the F11 default walker is off until its fix-batch card)
 // Two peers: A walks over gem 1, B (fly Play) stands on gems 2 and 3. Both HUDs read "Gems: 3/3"
 // and the gate is gone on both.
+// mac-play-stop-walls (after B leaves Play): a 7 s main-thread stall while A walks keeps A inside the arena and A
+// keeps its world (no handoff away from a player in Play); a forced slow-step stop during Play holds A in place
+// (look still works) behind a Resume card that stays up in Play, and Resume frees A with the walls back.
 //
 //   APP_URL=https://theprototype.app:5802/ node tests/e2e/gem-arena-nodes.test.cjs
 const h = require('./helpers.cjs');
@@ -165,7 +168,7 @@ h.run(async () => {
 	h.check((await A.page.evaluate(() => window.__tp.test.v1.physics.isInitiator())) && (await handoffs(A.page)) === h0, 'A, in Play, still steps its own world (no handoff away from a player whose walls it holds)');
 
 	// A WORLD THE APP STOPS BY ITSELF HOLDS THE WALKER: a forced slow-step stop (the watchdog's own path) while A plays.
-	// Movement is held, look still works, the Resume toast says why and stays up; Resume frees it and the walls are back.
+	// Movement is held, look still works, a card says why and stays up; Resume frees it and the walls are back.
 	await A.page.keyboard.down('KeyS');
 	await A.page.waitForTimeout(600);
 	await A.page.keyboard.up('KeyS');
@@ -180,13 +183,19 @@ h.run(async () => {
 	const held1 = await eye(A.page);
 	h.check(Math.hypot(held1.x - held0.x, held1.z - held0.z) < 0.02, `the stopped world holds A: 2.5 s of W moves it ${Math.hypot(held1.x - held0.x, held1.z - held0.z).toFixed(3)} m (it would walk ${(2.5 * 6).toFixed(0)} m through the wall)`);
 	h.check(Math.abs(held1.yaw - held0.yaw) > 0.01, `…and look still works while held (yaw ${held0.yaw.toFixed(3)} -> ${held1.yaw.toFixed(3)})`);
-	const heldToast = A.page.locator('.tp-toast', { hasText: 'too slow for this device' });
-	h.check((await heldToast.filter({ hasText: 'Movement is held' }).count()) > 0, 'the Resume toast says why A cannot move');
+	// every toast lives in #editor-chrome, which Play hides: the Play half of the "Physics stopped" toast is this card
+	const notice = A.page.locator('#world-held-notice');
+	h.check(await notice.isVisible(), `a card in Play says why A cannot move (${JSON.stringify(await notice.textContent().catch(() => null))})`);
 	await A.page.waitForTimeout(16000); // longer than an action toast lives (15 s)
-	h.check((await heldToast.filter({ hasText: 'Movement is held' }).count()) > 0, '…and stays up while the hold lasts (never a silent state)');
-	await heldToast.getByRole('button', { name: 'Resume' }).first().click();
-	await h.eventually(() => A.page.evaluate(() => window.__tp.test.v1.physics.isInitiator()), (on) => on === true, 'Resume starts the world again', 10000);
-	await h.eventually(() => heldToast.filter({ hasText: 'Movement is held' }).count(), (n) => n === 0, '…and the held toast goes with the hold', 5000);
+	h.check(await notice.isVisible(), '…and stays up while the hold lasts (never a silent state)');
+	const resumeBtn = A.page.locator('#world-held-resume');
+	const canResume = await resumeBtn.isVisible();
+	h.check(canResume, 'the card carries Resume');
+	// desktop Play holds the pointer, so the card answers P (shortcuts stand down in Play); the button is for touch
+	await A.page.keyboard.press('KeyP');
+	if (!canResume) await A.page.evaluate(() => window.__tp.test.v1.physics.toggleSimulation()); // so the checks below still report
+	await h.eventually(() => A.page.evaluate(() => window.__tp.test.v1.physics.isInitiator()), (on) => on === true, 'P (Resume) starts the world again', 10000);
+	await h.eventually(() => notice.count(), (n) => n === 0, '…and the card goes with the hold', 5000);
 	await A.page.keyboard.down('KeyW');
 	await A.page.waitForTimeout(3000);
 	await A.page.keyboard.up('KeyW');

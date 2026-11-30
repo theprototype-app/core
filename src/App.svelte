@@ -83,6 +83,7 @@
   import { startLodGroups } from './lib/lodGroup'
   import { startKitInstancing } from './lib/kitInstancing'
   import PlayReticle from './components/play/PlayReticle.svelte'
+  import WorldHeldNotice from './components/play/WorldHeldNotice.svelte' // mac-play-stop-walls
   import PlayBanner from './components/play/PlayBanner.svelte'
   import MomentHost from './components/moment/MomentHost.svelte' // 95 SM1/SM2: Share a moment (buffer + preview load lazily)
   import CommandPalette from './components/menu/CommandPalette.svelte'
@@ -631,6 +632,8 @@ import { startMusicToolbox } from './lib/musicToolbox'
 <PlayReticle />
 <!-- 38 R8 (NOTES-38 #4): "Playing · Press Esc to stop" — scene-configurable, play-only -->
 <PlayBanner />
+<!-- mac-play-stop-walls: the world stopped by itself during Play — the player is held, and this says why (toasts hide in Play) -->
+<WorldHeldNotice />
 <MomentHost />
 <!-- W4: the touch play controls (virtual stick, look drag, exit). Beside PlayReticle
      and outside the {#if !$isLocked} block for the same reason: they exist ONLY while

@@ -195,6 +195,59 @@ describe('classifyBootModules', () => {
 		});
 	});
 
+	describe('mac-export-file-diet: /play loads no player can start', () => {
+		// a and b are small editor boot modules; on the play page (node 3) la fetches a and lb fetches b. What
+		// starts la / lb there decides whether a player can — the play route itself, or only code past `via`
+		const PLAY = '/r/src/routes/play/+page.svelte';
+		const PANEL = '/r/src/components/Panel.svelte'; // an editor surface: boots on the editor, not on /play
+		const mk = (via, { kit = false } = {}) =>
+			graph(
+				{
+					[N(2)]: [['/r/src/a.js', '/r/src/b.js', PANEL]],
+					[N(3)]: [[PLAY]],
+					[PLAY]: [[], [via]],
+					[PANEL]: [[], ['/r/src/la.js', '/r/src/lb.js'], 10],
+					[via]: [[], ['/r/src/la.js', '/r/src/lb.js'], 10],
+					'/r/src/a.js': [[], [], 10],
+					'/r/src/b.js': [[], [], 10],
+					'/r/src/la.js': [['/r/src/a.js']],
+					'/r/src/lb.js': [['/r/src/b.js']],
+					// a page nobody protects (the kit page's role) that ALSO fetches a and b apart
+					...(kit ? { [N(4)]: [[], ['/r/src/lc.js', '/r/src/ld.js']], '/r/src/lc.js': [['/r/src/a.js']], '/r/src/ld.js': [['/r/src/b.js']] } : {})
+				},
+				kit ? [0, 1, 2, 3, 4] : [0, 1, 2, 3]
+			);
+		const same = (g, opts) => {
+			const { names } = classifyBootModules(g, { mergeBelow: 1000, ...opts });
+			return names.get('/r/src/a.js') === names.get('/r/src/b.js');
+		};
+		it('merges groups that /play fetches only for loads started inside an editor surface', () => {
+			expect(same(mk(PANEL))).toBe(true);
+			// the exact rule (TP_BOOT_CHUNKS_RELAX=0, v1.88.0's split) keeps them apart
+			expect(same(mk(PANEL), { relax: false })).toBe(false);
+		});
+		it('the debug hook table is not a player path either', () => {
+			expect(same(mk('/r/src/lib/debugHooks.js'))).toBe(true);
+		});
+		it('a load a player can start keeps them apart: lazy player code, or a runtime prime the walk goes through', () => {
+			expect(same(mk('/r/src/lib/gameRuntime.js'))).toBe(false); // lazy-only code a player runs
+			// addObjects is editor boot code too, but a player fetches it (play-entry's RUNTIME_PRIMES)
+			const prime = '/r/src/lib/addObjects.js';
+			const g = mk(prime);
+			g.modules.get(N(2)).imports.push(prime);
+			expect(same(g)).toBe(false);
+			// the same module under a name that is not a prime is an editor surface, and the walk stops there
+			const other = '/r/src/lib/addThings.js';
+			const h = mk(other);
+			h.modules.get(N(2)).imports.push(other);
+			expect(same(h)).toBe(true);
+		});
+		it('the growth cap: no merge that changes what another page fetches lazily', () => {
+			expect(same(mk(PANEL, { kit: true }))).toBe(false);
+			expect(same(mk(PANEL, { kit: true }), { growth: Infinity })).toBe(true);
+		});
+	});
+
 	it('names a group after its largest module, the way rolldown names a chunk', () => {
 		const g = graph({
 			[N(2)]: [['/r/src/addObjects.js', '/r/src/tiny.js']],

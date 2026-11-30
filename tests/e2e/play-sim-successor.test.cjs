@@ -16,6 +16,8 @@
 //   starter  the physics-playground template (SCENES_DIR) + a bouncer, the run started with P; A closes
 //   playlink a play link (/play, what /p/<id> frames) opened by two people; A closes
 //   takeover A present: B asks to take the world over (the successor path and Play) -> refused
+//   askinplay (mac-play-sim-successor-2) A hosts IN PLAY and B, holding work of its own, joins: A's share-or-stash
+//            question must reach A in Play and be answerable there (until it is, A withholds the room from B)
 // Per case, per remaining peer: when it noticed A was gone, when the bodies stopped and started again, who steps
 // at the end, the counter before / after; for the return cases what A does once it is back.
 //
@@ -24,7 +26,7 @@ const fs = require('fs');
 const path = require('path');
 const h = require('./helpers.cjs');
 
-const ALL = ['close', 'crash', 'offline', 'reload', 'three', 'starter', 'playlink', 'takeover'];
+const ALL = ['close', 'crash', 'offline', 'reload', 'three', 'starter', 'playlink', 'takeover', 'askinplay'];
 const CASES = (process.env.SS_CASES || ALL.join(',')).split(/[,+]/).filter(Boolean); // '+' too (a harness that splits on ',')
 const OFF_MS = Number(process.env.SS_OFF_MS || 20000);
 /** how long a remaining peer may take, from noticing the owner left, to see the bodies move again */
@@ -340,7 +342,7 @@ h.run(async () => {
 	const view = { context: { viewport: { width: 960, height: 600 } } };
 
 	for (const kase of CASES) {
-		if (kase === 'playlink') continue;
+		if (kase === 'playlink' || kase === 'askinplay') continue;
 		if (kase === 'starter' && !STARTER) {
 			console.log('SKIP starter: no physics-playground scene (STARTER_TPSCENE or SCENES_DIR)');
 			continue;
@@ -655,6 +657,151 @@ h.run(async () => {
 		h.check(h.pageErrors(watcher).length === 0, `${label}: no page error on ${watcher.name}`);
 		await watcher.ctx.close().catch(() => {});
 		await stepper.ctx.close().catch(() => {});
+	}
+
+	if (CASES.includes('askinplay')) {
+		// mac-play-sim-successor-2 — A QUESTION THAT BLOCKS PLAY REACHES THE PLAYER IN PLAY. The offline return showed
+		// it: when somebody joins (or rejoins) a host who is IN PLAY while both hold work, the host is asked the
+		// classic share-or-stash question (sessions row 5) and, until it is answered, withholds the room's content
+		// from the joiner (sessions.gateHolds) -- the game's moves included, so the joiner sees a frozen game. The
+		// question was an editor toast, and Play hides every toast: the host could neither see nor answer it without
+		// leaving the game. It must come through #717's Play notice surface (#play-notice), with its own words and
+		// buttons, and answering it there must release the room. What it decides is not this section's business:
+		// Share here, as the offline return answers it.
+		const label = 'askinplay';
+		console.log(`\n--- ${label}`);
+		const A = await h.setupPage(browser, 'A', view);
+		A.name = 'A';
+		const ids = await buildArena(A.page);
+		await A.page.waitForTimeout(800);
+		await record(A, ids);
+		await play(A);
+		await h.eventually(() => state(A), (r) => r.sim && r.play, `${label} premise: A hosts in Play and steps the world`, 20000);
+		// B holds work of its own (an unsaved scene with one box) and keeps it on joining: the classic merge
+		// (`connect:mergeOnConnect`, the setting that opts out of round 33's save-or-dismiss decision). With that
+		// decision B's Dismiss empties B first, its request then carries 0 objects and the host is never asked (the
+		// row-5 fast path) -- the offline return reached the question because B's request had already gone out
+		const B = await h.setupPage(browser, 'B', { ...view, storage: { 'connect:mergeOnConnect': 'true' } });
+		B.name = 'B';
+		await B.page.evaluate(() => window.__tp.test.v1.commandsHandler.sceneCommand('/create Box 1 1 1'));
+		await B.page.waitForTimeout(500);
+		B.id = await B.page
+			.waitForFunction(
+				() => {
+					/** @type {any} */ let p;
+					window.__tp.test.v1.peers.subscribe((v) => (p = v))();
+					return p?.peer?.open && p.peer.id;
+				},
+				null,
+				{ timeout: 30000 }
+			)
+			.then((r) => r.jsonValue());
+		await (await h.openDial(B.page)).fill(A.id);
+		await B.page.getByRole('button', { name: 'Connect', exact: true }).click();
+		// A, in Play, is told somebody waits (92's join card); letting them in from Play is game-menus-92's business,
+		// so the admit is the card's own function here
+		const card = await A.page.locator('#play-join-card').waitFor({ state: 'visible', timeout: 30000 }).then(() => true, () => false);
+		console.log(`  [${label}] A's join card in Play: ${card}`);
+		await A.page.evaluate((id) => window.__tp.test.v1.peerApproval.approvePeer(id), B.id);
+		// the host's question opens (its editor toast row), and A is still in Play
+		const askedOn = (P) => sub(P.page, `return (get(s.toastStore) ?? []).some((t) => t && t.id === 'share-or-stash')`).catch(() => null);
+		let askedA = false;
+		for (const t1 = Date.now(); Date.now() - t1 < 30000 && !askedA; ) {
+			askedA = (await askedOn(A)) === true;
+			if (!askedA) await A.page.waitForTimeout(400);
+		}
+		// B, in its editor, is asked the same question about A's world (its own toast): Share there too, so the
+		// game can land on B once A answers
+		const bShare = B.page.locator('#editor-chrome').getByRole('button', { name: 'Share', exact: true });
+		const bAsked = await bShare.first().waitFor({ state: 'visible', timeout: 10000 }).then(() => true, () => false);
+		if (bAsked) await bShare.first().click().catch(() => {});
+		console.log(`  [${label}] B (the joiner, in its editor) asked share-or-stash: ${bAsked}${bAsked ? ' -> Share' : ''}`);
+		const heldBefore = await A.page.evaluate((id) => window.__tp.test.v1.sessions.gateHolds(id), B.id).catch(() => null);
+		const aPlay = (await state(A)).play;
+		console.log(`  [${label}] A asked: ${askedA}; A in Play: ${aPlay}; A withholds the room from B: ${heldBefore}`);
+		h.check(askedA && aPlay === true, `${label} premise: A is asked share-or-stash (its toast row) while in Play`);
+		h.check(heldBefore === true, `${label} premise: until it is answered A withholds the room from B (gateHolds)`);
+		// THE ROW: the question is on A's screen in Play, with its buttons
+		const notice = A.page.locator('#play-notice[data-notice="share-or-stash"]');
+		const seen = await notice.waitFor({ state: 'visible', timeout: 10000 }).then(() => true, () => false);
+		const shown = seen
+			? await notice.evaluate((el) => ({
+					text: el.querySelector('.pn-text')?.textContent ?? el.textContent,
+					buttons: [...el.querySelectorAll('button')].map((b) => b.textContent?.trim() || b.getAttribute('aria-label')),
+					role: el.getAttribute('role')
+				}))
+			: null;
+		console.log(`  [${label}] A's Play notice: ${JSON.stringify(shown)}`);
+		matrix[`${label} A in Play sees the question`] = shown ? `yes: "${String(shown.text).slice(0, 90)}" [${shown.buttons.join(' | ')}]` : 'NO (the editor toast only: hidden in Play)';
+		h.check(seen, `${label}: A, in Play, sees the share-or-stash question (#play-notice)`);
+		h.check(!!shown && /share/i.test(String(shown.text)) && /stash/i.test(String(shown.text)), `${label}: the notice says what it asks (${shown ? String(shown.text).slice(0, 80) : '-'})`);
+		h.check(!!shown && shown.buttons.includes('Share') && shown.buttons.includes('Stash'), `${label}: the notice carries the question's own answers, Share and Stash (${shown?.buttons})`);
+		h.check(!!shown && !shown.buttons.includes('Dismiss'), `${label}: and no close: an explicit answer only, as the toast (15-P2)`);
+		// answered IN PLAY: Share, and the room reaches B
+		const tShare = Date.now();
+		const pressed = seen
+			? await notice.getByRole('button', { name: 'Share', exact: true }).click({ timeout: 8000 }).then(() => true, () => false)
+			: false;
+		h.check(pressed, `${label}: A answers Share on the Play notice`);
+		await A.page.waitForTimeout(1500);
+		const heldAfter = await A.page.evaluate((id) => window.__tp.test.v1.sessions.gateHolds(id), B.id).catch(() => null);
+		const aAfter = await state(A);
+		const left = {
+			notice: await notice.isVisible().catch(() => false),
+			toast: await sub(A.page, `return (get(s.toastStore) ?? []).some((t) => t && t.id === 'share-or-stash')`).catch(() => null)
+		};
+		console.log(`  [${label}] after Share: A withholds ${heldAfter}; A in Play ${aAfter.play}; the question still up: ${JSON.stringify(left)}`);
+		h.check(pressed && heldAfter === false, `${label}: answering in Play releases the room (gateHolds false)`);
+		h.check(aAfter.play === true, `${label}: A never left Play`);
+		h.check(!left.notice && left.toast === false, `${label}: answered once, the question is gone from Play and from the editor (${JSON.stringify(left)})`);
+		// the room reaches B: A's world lands on B (its bodies, by uuid) once A has answered
+		await record(B, ids);
+		let bHas = false;
+		for (const t1 = Date.now(); Date.now() - t1 < 20000 && !bHas; ) {
+			bHas = (await B.page.evaluate((u) => {
+				/** @type {any} */ let g;
+				window.__tp.test.v1.objectsGroup.subscribe((v) => (g = v))();
+				return !!g?.getObjectByProperty('uuid', u);
+			}, ids.ball).catch(() => false)) === true;
+			if (!bHas) await B.page.waitForTimeout(400);
+		}
+		h.check(bHas, `${label}: once A answers in Play, A's world reaches B (B holds A's bouncer)`);
+		// OBSERVED, NOT JUDGED HERE (a card, pre-existing): B never learns that A's run is on. A's handshake pushes
+		// `simulate`, but B's OWN share-or-stash gate (the joiner's question, answered in its editor) drops it as room
+		// content, and nothing re-states it (push-only; the refetch re-states the scene singletons, not the run). So B
+		// entering Play starts a world of its own (sim-on-play) and the 29-F race gives the world to the lower id. And
+		// a starved editor page (4 fps under load) crawls the remote bodies (move smoothing, #722's card).
+		await B.page.waitForTimeout(3000);
+		const bRows = await rows(B);
+		const bState = await state(B);
+		const moving = movingAt(bRows, bRows[bRows.length - 1]?.t ?? 0);
+		const fps = (P) =>
+			P.page
+				.evaluate(
+					() =>
+						new Promise((res) => {
+							let n = 0;
+							const t0 = performance.now();
+							const f = () => (performance.now() - t0 < 1000 ? (n++, requestAnimationFrame(f)) : res(n));
+							requestAnimationFrame(f);
+						})
+				)
+				.catch(() => null);
+		const bFps = await fps(B);
+		const heights = (rs) => rs.slice(-12).map((r) => (Number.isFinite(r.y1) ? r.y1.toFixed(2) : '-')).join(' ');
+		console.log(`  [${label}] B (editor, ${bFps} fps): believes ${bState.remote ?? 'nobody'} steps; bouncer moving ${moving}; heights ${heights(bRows)}`);
+		matrix[`${label} B after A answers`] = `A's world on B ${bHas}; B believes ${bState.remote === A.id ? 'A' : bState.remote ?? 'nobody'} steps (card); moving ${moving} at ${bFps} fps`;
+		await play(B);
+		await B.page.waitForTimeout(6000);
+		const aP = await state(A);
+		const bP = await state(B);
+		const bRows2 = await rows(B);
+		const moving2 = movingAt(bRows2, bRows2[bRows2.length - 1]?.t ?? 0);
+		console.log(`  [${label}] B in Play: A ${JSON.stringify(aP)}; B ${JSON.stringify(bP)}; moving on B ${moving2}; heights ${heights(bRows2)}`);
+		matrix[`${label} B then plays`] = `steppers ${[aP, bP].filter((r) => r.sim).length} (${aP.sim ? 'A' : bP.sim ? 'B' : 'nobody'}), moving on B ${moving2}`;
+		for (const P of [A, B]) h.check(h.pageErrors(P).length === 0, `${label}: no page error on ${P.name}`);
+		await B.ctx.close().catch(() => {});
+		await A.ctx.close().catch(() => {});
 	}
 
 	console.log('\n=== the matrix');

@@ -106,6 +106,16 @@ const saveText = (page) =>
 		return JSON.stringify(p, (k, v) => (/^(id|uuid|createdAt|savedAt|updatedAt|thumbnail|at)$/.test(k) ? undefined : v));
 	});
 
+/** the span two saves differ in, with 60 chars of context before it @param {string} a @param {string} b */
+function saveDiff(a, b) {
+	let i = 0;
+	while (i < a.length && i < b.length && a[i] === b[i]) i++;
+	let j = 0;
+	while (j < a.length - i && j < b.length - i && a[a.length - 1 - j] === b[b.length - 1 - j]) j++;
+	const from = Math.max(0, i - 60);
+	return `at ${i}: "${a.slice(from, a.length - j + 20)}" -> "${b.slice(from, b.length - j + 20)}"`;
+}
+
 h.run(async () => {
 	fs.mkdirSync(OUT, { recursive: true });
 	const browser = await h.launch(GPU ? { args: h.GPU_ARGS } : {});
@@ -169,6 +179,10 @@ h.run(async () => {
 	await pick(page, 'on');
 	await until(() => state(page), (v) => v.live > 0, '3. premise: On again', 20000);
 	const saveOn = await saveText(page);
+	// mac-test-health-3b: on a miss, WHERE the saves differ (the Deck's red was 2292 chars vs 2243-2244 with no field
+	// named; changes no verdict)
+	for (const [n, x] of /** @type {[string, string][]} */ ([['Off', saveOffAgain], ['On', saveOn]]))
+		if (x !== saveOff) console.log(`  3. INFO the save with the switch ${n} differs from the Auto one (${x.length} vs ${saveOff.length} chars): ${saveDiff(saveOff, x)}`);
 	h.check(saveOn === saveOff && saveOffAgain === saveOff, `3. a save is the same with the switch On, Off and Auto (${saveOn.length} chars)`);
 	const named = [...saveOn.matchAll(/.{0,40}contact.{0,40}/gi)].map((m) => m[0]);
 	h.check(!/contactShadows/i.test(saveOn), `3. the save carries no contactShadows key (other "contact" words, unchanged On/Off: ${JSON.stringify(named.slice(0, 2))})`);

@@ -24,6 +24,7 @@ import { colliderSpecOf } from './colliderSpec';
 import { charControl } from './charController'; // 78 F11: a leaf (stores + THREE)
 import { colliderDescsFor } from './colliderDescs';
 import { groupOf, interactionGroups, isGroupId, playerInteractionGroups, groupsInteract } from './collisionGroups';
+import { walkReader, sweptShapeHit } from './walkPath.js'; // mac-walk-sweep: the walk's moves, for the swept player sensors (a leaf)
 import {
 	sceneGravity,
 	scenePhysicsGround,
@@ -2417,8 +2418,14 @@ export function tickPlayerSensors(body) {
 	const capPos = { x: body.eye.x, y: (top + bottom) / 2, z: body.eye.z };
 	const capRot = { x: 0, y: 0, z: 0, w: 1 };
 	const playerGroups = playerInteractionGroups();
+	// mac-walk-sweep: the walk's moves since the last probe; a sensor the end pose misses is swept along them
+	// (the capsule cast exactly, rapier's shape cast), so a long frame cannot step through a finish line
+	const moves = sensorPath();
+	const centreBelowEye = top - capPos.y;
 	/** @type {Set<string>} */
 	const inside = new Set();
+	/** walked through in one move, inside at neither end @type {Set<string>} */
+	const crossed = new Set();
 	/** @type {Set<string>} */
 	const seen = new Set();
 	for (const [uuid, p] of sensorParams(group)) {
@@ -2437,6 +2444,7 @@ export function tickPlayerSensors(body) {
 				inside.add(uuid);
 				break;
 			}
+			if (moves.length && !crossed.has(uuid) && sweptShapeHit(playerCapsuleShape, capRot, centreBelowEye, moves, part)) crossed.add(uuid);
 		}
 	}
 	// forget the shapes of sensors that left the scene (or stopped being sensors)
@@ -2444,14 +2452,23 @@ export function tickPlayerSensors(body) {
 	const before = playerInside;
 	playerInside = inside;
 	for (const uuid of inside) if (!before.has(uuid)) fireObjectEnter(uuid, PLAYER_OTHER);
+	// a sensor walked THROUGH in one long frame: it was entered and left
+	for (const uuid of crossed)
+		if (!inside.has(uuid) && !before.has(uuid)) {
+			fireObjectEnter(uuid, PLAYER_OTHER);
+			fireObjectExit(uuid, PLAYER_OTHER);
+		}
 	// a sensor deleted while we stood in it ends SILENTLY: there is nothing left to leave
 	for (const uuid of before) if (!inside.has(uuid) && seen.has(uuid)) fireObjectExit(uuid, PLAYER_OTHER);
 	return [...inside];
 }
 
+/** mac-walk-sweep: the walk's moves (walkPath.js) the player probe has not yet read */
+const sensorPath = walkReader();
 /** The player left play (or the scene went): forget what it stood in WITHOUT pulsing — leaving
  * the game is not walking out of a door. */
 export function resetPlayerSensors() {
+	sensorPath();
 	playerInside = new Set();
 	if (playerSensorShapes.size) playerSensorShapes = new Map();
 }

@@ -67,10 +67,26 @@ export function walkable(data, x, z, r = 0.3) {
  */
 export function slideMove(data, x, z, dx, dz, r = 0.3) {
 	if (!data) return { x: x + dx, z: z + dz };
-	const nx = walkable(data, x + dx, z, r) ? x + dx : x;
-	const nz = walkable(data, nx, z + dz, r) ? z + dz : z;
-	return { x: nx, z: nz };
+	// mac-walk-sweep: THE MOVE IS SUB-STEPPED. Only the END of a step was tested, and since 92-correct row 4 a long
+	// frame steps up to 6 m (12 m sprinting) at once: a run frame of 250 ms stepped clean over a one-cell wall. Each
+	// part is at most half the smaller of the body radius and a cell (a 60 Hz walk step is ONE part, as before), and
+	// at most SLIDE_MAX_PARTS parts: 12 m / 8 is still shorter than a wall cell plus the body on both sides.
+	const len = Math.hypot(dx, dz);
+	const parts = Math.min(SLIDE_MAX_PARTS, Math.max(1, Math.ceil(len / (0.5 * Math.min(r, RASTER_CELL)) - 1e-9)));
+	const sx = dx / parts;
+	const sz = dz / parts;
+	let cx = x;
+	let cz = z;
+	for (let i = 0; i < parts; i++) {
+		if (walkable(data, cx + sx, cz, r)) cx += sx;
+		if (walkable(data, cx, cz + sz, r)) cz += sz;
+	}
+	return { x: cx, z: cz };
 }
+/** the raster's cell (world metres: walkable floors x - minX) */
+const RASTER_CELL = 1;
+/** the most parts one slideMove cuts a step into */
+const SLIDE_MAX_PARTS = 8;
 
 /** Center of a room @param {any} room */
 export function roomCenter(room) {

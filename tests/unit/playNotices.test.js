@@ -2,7 +2,7 @@
 // mac-play-notices — WHAT A PLAYER MUST SEE REACHES PLAY. Every toast lives inside #editor-chrome, which Play hides,
 // so no toast ever reached a player (v1.88.0 too). A `{ play: true }` toast is ALSO queued for the Play notice
 // surface; the toast, its timer and the notification history stay exactly as they were.
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { get } from 'svelte/store';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -14,7 +14,10 @@ import {
 	playNoticeMs,
 	withNotice,
 	dropBelow,
-	PLAY_NOTICE_WAITING
+	playNoticeSource,
+	PLAY_NOTICE_WAITING,
+	PLAY_API_QUEUE,
+	PLAY_API_LABEL_MAX
 } from '../../src/lib/play/playNotices.js';
 import {
 	toastStore,
@@ -24,7 +27,8 @@ import {
 	showToastById,
 	showLastingToast,
 	dismissToastById,
-	notificationActions
+	notificationActions,
+	apiToast
 } from '../../src/stores/appStore.js';
 
 beforeEach(() => {
@@ -159,10 +163,10 @@ describe('the inventory: which toasts reach Play is a decision, written down her
 		'src/lib/peerApproval.js': 1, // you were removed
 		'src/lib/peerHandler.svelte.js': 5, // session id taken, connection error, host reloading / back / gone
 		'src/lib/peerModeration.js': 1, // you were removed (and blocked)
-		'src/lib/scriptRuntime.js': 1, // a script error
 		'src/lib/sdk/storage.js': 1, // a module's saved value did not fit
-		'src/lib/sessions.js': 1, // <peer> wants to load a session (Accept / Decline)
-		'src/lib/userModules.js': 1 // an installed module failed to load
+		'src/lib/sessions.js': 1 // <peer> wants to load a session (Accept / Decline)
+		// a script error and an installed module's load failure carry the SCRIPT'S / MODULE'S words: they are API
+		// notices now (apiToast, below), not core lines
 	};
 	// a core call site names its icon (`{ play: 'wifi-off' }`), which is also what makes it findable here
 	it('the `{ play: \'<icon>\' }` call sites are exactly the reviewed set', () => {
@@ -181,5 +185,105 @@ describe('the inventory: which toasts reach Play is a decision, written down her
 		};
 		walk(root);
 		expect(found).toEqual(EXPECTED);
+	});
+});
+
+describe('mac-play-notices-2: an API notice (module, cloud plugin, scene script) is never the app’s own card', () => {
+	const mod = apiToast({ kind: 'module', name: 'Pong' });
+	const btn = (label) => ({ label, action: () => {} });
+	const api = () => get(playNotices).filter((n) => n.source);
+
+	it('it carries the RECORD’s name as its source line, and the kind’s icon, whatever the caller passes', () => {
+		mod('Ada asks to control your camera.', undefined, { play: 'shield-check', source: { kind: 'module', name: 'theprototype.app' } });
+		const [n] = get(playNotices);
+		expect(n.source).toEqual({ kind: 'module', name: 'Pong' });
+		expect(playNoticeSource(n)).toBe('Module \u00b7 Pong');
+		expect(n.icon).toBe('puzzle');
+		expect(n.key.startsWith('api:')).toBe(true);
+	});
+	it('the editor toast and the history are the plain showToast they were (words and every button)', () => {
+		mod('Pick one', [btn('A'), btn('B')], { play: true });
+		expect(get(toastStore)[0].actions.map((a) => a.label)).toEqual(['A', 'B']);
+		expect(get(notifications).map((x) => x.text)).toEqual(['Pick one']);
+	});
+	it('without `play` it never reaches Play', () => {
+		mod('Score 3');
+		expect(get(playNotices)).toEqual([]);
+	});
+	it('at most ONE plain button, its label cut to 20; no key, never keepOpen, never sticky, always closable', () => {
+		mod('Allow camera access?', [{ label: 'Allow and remember for this session', action: () => {}, key: 'KeyY', keepOpen: true }, btn('Deny')], { play: true });
+		const [n] = get(playNotices);
+		expect(n.actions).toHaveLength(1);
+		expect(n.actions[0].label.length).toBeLessThanOrEqual(PLAY_API_LABEL_MAX);
+		expect(n.actions[0].key).toBeUndefined();
+		expect(n.actions[0].keepOpen).toBeUndefined();
+		expect([n.sticky, n.noClose]).toEqual([false, false]);
+	});
+	it('a sticky / noClose / own key in a spec with a source is refused by the queue itself', () => {
+		queuePlayNotice({ key: 'world-held', text: 'held', sticky: true, noClose: true, source: { kind: 'script', name: 'Castle' } });
+		const [n] = get(playNotices);
+		expect(n).toMatchObject({ sticky: false, noClose: false });
+		expect(n.key).not.toBe('world-held');
+	});
+	it('it cannot replace an app line by speaking the same words (its own key space)', () => {
+		showToast('Bob disconnected', undefined, { play: 'wifi-off' });
+		mod('Bob disconnected', [btn('Reconnect')], { play: true });
+		expect(get(playNotices).map((n) => !!n.source)).toEqual([false, true]);
+		expect(get(playNotices)[0].icon).toBe('wifi-off');
+	});
+	it('an app notice ALWAYS goes ahead: a transient, and a sticky too, even when the API one came first', () => {
+		mod('from the module', undefined, { play: true });
+		showToast('Bob disconnected', undefined, { play: 'wifi-off' });
+		queuePlayNotice({ key: 'world-held', text: 'held', sticky: true });
+		expect(keys().map((k) => (k.startsWith('api:') ? 'api' : k))).toEqual(['Bob disconnected', 'world-held', 'api']);
+	});
+	it(`a flood of 50 holds ${PLAY_API_QUEUE} queued (the shown one + the newest), with ONE counted console line`, async () => {
+		const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+		for (let i = 1; i <= 50; i++) mod('Approve request ' + i + '?', [btn('Approve')], { play: true });
+		expect(api().map((n) => n.text)).toEqual(['Approve request 1?', 'Approve request 49?', 'Approve request 50?']);
+		await Promise.resolve();
+		expect(warn).toHaveBeenCalledTimes(1);
+		expect(String(warn.mock.calls[0][0])).toMatch(/47 notice\(s\) from a module, plugin or scene script dropped/);
+		warn.mockRestore();
+	});
+	it('the API cap never eats an app notice, and the app cap never eats an API one', () => {
+		const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+		for (let i = 1; i <= 10; i++) mod('m' + i, undefined, { play: true });
+		for (const t of ['a1', 'a2', 'a3', 'a4', 'a5', 'a6']) showToast(t, undefined, { play: 'info' });
+		const list = get(playNotices);
+		expect(list.filter((n) => !n.source).map((n) => n.text)).toEqual(['a1', 'a4', 'a5', 'a6']);
+		expect(list.filter((n) => n.source)).toHaveLength(PLAY_API_QUEUE);
+		warn.mockRestore();
+	});
+	it('the cloud plugin and a scene script name themselves the same way; a source is read at call time', () => {
+		let name = 'cloud';
+		const plugin = apiToast(() => ({ kind: 'plugin', name }));
+		name = 'Studio Cloud';
+		plugin('Your role changed to Viewer.', undefined, { play: true });
+		apiToast(() => ({ kind: 'script', name: '' }))('Script error: Allow?', undefined, { play: true });
+		expect(get(playNotices).map(playNoticeSource)).toEqual(['Plugin \u00b7 Studio Cloud', 'Scene script']);
+		expect(get(playNotices).map((n) => n.icon)).toEqual(['package', 'file-code']);
+	});
+	it('long words are cut to one line (a notice cannot cover the game)', () => {
+		mod('x'.repeat(5000) + '\n\nApprove?', undefined, { play: true });
+		expect(get(playNotices)[0].text.length).toBeLessThanOrEqual(200);
+	});
+	it('an answer in Play closes the editor toast it mirrors (as for an app notice)', () => {
+		mod('Ready?', [btn('Go')], { play: true });
+		expect(get(playNotices)[0].row).toBe(get(toastStore)[0]);
+	});
+});
+
+describe('mac-play-notices-2: every API entry point hands out apiToast, never the raw toast', () => {
+	const read = (f) => fs.readFileSync(path.resolve(__dirname, '../../src', f), 'utf8');
+	it('module api.toast and cloud api.toast are apiToast with the record’s name', () => {
+		expect(read('lib/sdk/core.js')).toMatch(/toast: apiToast\(\{ kind: 'module', name: moduleName \}\)/);
+		expect(read('lib/cloudPlugin.js')).toMatch(/toast: apiToast\(\(\) => \(\{ kind: 'plugin', name: get\(cloudPluginInfo\)\?\.name/);
+		expect(read('lib/sdk/core.js')).not.toMatch(/toast: showToast/);
+		expect(read('lib/cloudPlugin.js')).not.toMatch(/toast: showToast/);
+	});
+	it('a script error and a module load failure (their words are the script’s / module’s) are API notices', () => {
+		expect(read('lib/scriptRuntime.js')).toMatch(/scriptToast\('Script error: ' \+ error, undefined, \{ play: true \}\)/);
+		expect(read('lib/userModules.js')).toMatch(/apiToast\(\{ kind: 'module', name: String\(record\.name/);
 	});
 });

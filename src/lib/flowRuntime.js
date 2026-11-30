@@ -20,7 +20,7 @@ import { nodeEvalOf } from './nodes/index.js'; // 2.0 N1: evalNodeBody dispatche
 import { isIndexValuedKind } from './hudKinds';
 import { moduleEffects, moduleFrameTasks } from './moduleSDK';
 import { moduleValueNodes, moduleNodeInputs, evalModuleValueNode } from './moduleNodeIO';
-import { runScript, runScriptValue, runPlayerScript, reportScriptProblems, clearScriptError } from './scriptRuntime';
+import { runScript, runScriptValue, runPlayerScript, reportScriptProblems, clearScriptError, setScriptSceneName } from './scriptRuntime';
 import { builtinCodeActive, mergePlayerResult } from './builtinCode.js'; // 36-fb-code (F5): a leaf
 import { scriptInputs, scriptOutputs, isScriptValue, coerceInput, SCRIPT_API_VERSION } from './scriptIO'; // 34 D3: a leaf
 import { findNodeDef } from './customNodes';
@@ -6500,7 +6500,10 @@ export function startFlowRuntime() {
 	// beside its ref above)
 	import('./possess').then((m) => (possessRef = m));
 	// 21-F4: the travel node's loader + the allplayers verdict channel
-	import('./levels').then((m) => (levelsRef = m));
+	import('./levels').then((m) => {
+		levelsRef = m;
+		setScriptSceneName(() => String(get(m.currentLevel)?.name ?? '')); // mac-play-notices-2: a script error's source line
+	});
 	// 24-A A2: the knock's hit feed drives On Hit. PRIMED for the same reason as physics:
 	// knock.js imports physics, which imports this module.
 	import('./knock').then((m) => m.registerHitListener((hit, local) => fireObjectHit(hit, local)));

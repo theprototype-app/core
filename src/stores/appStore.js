@@ -798,6 +798,11 @@ if (typeof localStorage !== 'undefined') {
 /** mac-play-notices: `play: true`, or the lucide name of the notice's icon (`play: 'wifi-off'`)
  * @param {{play?: boolean | string} | undefined} opts */
 const playIcon = (opts) => (typeof opts?.play === 'string' ? opts.play : undefined);
+/** mac-play-notices-2: the source of an API toast rides here — a module-private key, so no caller can forge it */
+const API_SOURCE = Symbol('playNoticeSource');
+/** what a `play` toast queues besides its words: the core icon, or (an API toast) the source from the record
+ * @param {any} opts */
+const playFrom = (opts) => (opts?.[API_SOURCE] ? { source: opts[API_SOURCE] } : { icon: playIcon(opts) });
 let _notifId = 0;
 /**
  * Append a notification to the history + bump the unread badge.
@@ -838,7 +843,7 @@ export function showLastingToast(message, actions, opts) {
   const row = { text: message, actions: wrapped };
   toastStore.update((toast) => [...toast, row]);
   // mac-play-notices: a line a player must see is also queued for Play (the toast lives in #editor-chrome)
-  if (opts?.play) queuePlayNotice({ key: 'lasting:' + message, text: message, actions: wrapped, row, icon: playIcon(opts) });
+  if (opts?.play) queuePlayNotice({ key: 'lasting:' + message, text: message, actions: wrapped, row, ...playFrom(opts) });
   id = pushNotification(message, 'action') || '';
   if (id) notificationActions.update((m) => ({ ...m, [id]: wrapped }));
   return id;
@@ -869,9 +874,25 @@ export function showToast(message, actions, opts) {
     return [...toast, row];
   });
   // mac-play-notices: `opts.play` = a player must see this too (Play hides every toast) — PlayNotices draws it
-  if (opts?.play) queuePlayNotice({ key: actions ? 'action:' + message : message, text: message, actions: actions ?? [], row, icon: playIcon(opts) });
+  if (opts?.play) queuePlayNotice({ key: actions ? 'action:' + message : message, text: message, actions: actions ?? [], row, ...playFrom(opts) });
   // E1: every toast also lands in the notification history
   pushNotification(message, actions ? 'action' : 'info');
+}
+
+/**
+ * mac-play-notices-2: the toast handed to a module (`api.toast`, sdk/core.js), the cloud plugin (cloudPlugin.js) and
+ * the scene-script error report (scriptRuntime). In the editor it is the plain showToast it always was (words,
+ * buttons, `keep`). In Play (`play` set) it is an API notice (lib/play/playNotices): it carries `source` — read from
+ * the registered record, never from the caller — as a visible line, is drawn plain with at most one plain button,
+ * waits behind every app notice and is capped. The caller's icon and any other option are not passed on.
+ * @param {{kind: 'module' | 'plugin' | 'script', name: string} | (() => {kind: 'module' | 'plugin' | 'script', name: string})} source
+ * @returns {(message: string, actions?: {label: string, action: () => void}[], opts?: {keep?: boolean, play?: boolean | string}) => void}
+ */
+export function apiToast(source) {
+  return (message, actions, opts) => {
+    const play = !!opts?.play;
+    showToast(message, actions, { keep: !!opts?.keep, play, ...(play ? { [API_SOURCE]: typeof source === 'function' ? source() : source } : {}) });
+  };
 }
 
 /**

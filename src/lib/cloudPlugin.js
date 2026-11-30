@@ -1,6 +1,6 @@
 import { get } from 'svelte/store';
 import { HELPER_LAYER } from './helperLayer'; // 60 Q5
-import { showToast, appNotice, peers, cloudIdentity, userdata, waitingForApproval } from '../stores/appStore';
+import { showToast, apiToast, appNotice, peers, cloudIdentity, userdata, waitingForApproval } from '../stores/appStore';
 import { globalScene, globalCamera, globalRenderer, orbitControls, cameraClaim, isLocked, isVRMode } from '../stores/sceneStore';
 import { requestConnect } from './peerApproval';
 import { removePeer } from './peerModeration'; // 71 TR7
@@ -788,8 +788,9 @@ export function makeCloudApi() {
 		// --- utilities ---
 		/** toast(message, actions?, {keep?, play?}) — fix-live F-2: `keep: true` leaves the buttons on the
 		 *  notification-history entry until one is pressed (e.g. a role offer). mac-play-notices: `play: true`
-		 *  (or a lucide icon name) = a PLAYER must see it too — toasts are hidden in Play — e.g. "your role changed" */
-		toast: showToast
+		 *  = a PLAYER must see it too — toasts are hidden in Play — e.g. "your role changed". mac-play-notices-2: in Play
+		 *  it is drawn as the plugin's (setPluginInfo's name as a source line, plain, at most one plain button) */
+		toast: apiToast(() => ({ kind: 'plugin', name: get(cloudPluginInfo)?.name || 'cloud' }))
 	};
 }
 

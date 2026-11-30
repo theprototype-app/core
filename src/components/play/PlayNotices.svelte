@@ -10,17 +10,20 @@
 	// covers the HUD's own buttons or the join card: it drops below them. Not in a headset (DOM is invisible there:
 	// the in-scene notice is a follow-up card). STATIC on purpose: a lazy chunk is two more build files and the
 	// export is at its file ceiling, so this stays small (boot line rule, < 2 KB gz on the play entry).
+	// mac-play-notices-2: an API notice (a module, the cloud plugin, a scene script) is drawn PLAIN under its source
+	// line — no accent button, a status not an alert — so it never reads as one of the app's own questions.
 	import { untrack } from 'svelte';
 	import Icon from '../ui/Icon.svelte';
 	import { isLocked, isVRMode } from '../../stores/sceneStore';
 	import { toastStore } from '../../stores/appStore';
 	import { embedMode } from '$lib/playMode';
 	import { worldHold } from '$lib/charController';
-	import { playNotices, playNoticeMs, queuePlayNotice, dropPlayNotice, dropTransientPlayNotices, dropBelow } from '$lib/play/playNotices.js';
+	import { playNotices, playNoticeMs, playNoticeSource, queuePlayNotice, dropPlayNotice, dropTransientPlayNotices, dropBelow } from '$lib/play/playNotices.js';
 
 	const shown = $derived(!$isVRMode && ($isLocked === true || !!$embedMode));
 	const head = $derived(shown ? $playNotices[0] : null);
 	const waiting = $derived($playNotices.length - 1);
+	const source = $derived(head ? playNoticeSource(head) : '');
 
 	// a Play stint's transient lines are its own: entering or leaving Play drops them (the toasts said them). The
 	// first run only records — a line queued during the play entry's boot, before this mounted, is for this stint.
@@ -104,14 +107,19 @@
 		bind:this={card}
 		data-play-chrome
 		data-notice={head.key}
+		data-source={head.source?.kind}
 		class="tp-ui hud-glass play-notice"
+		class:pn-api={!!source}
 		style:--pn-drop="{drop}px"
-		role={head.actions.length ? 'alert' : 'status'}
+		role={head.actions.length && !source ? 'alert' : 'status'}
 	>
 		<Icon name={head.icon ?? 'info'} size={16} aria-hidden="true" />
-		<span class="pn-text">{head.text}</span>
+		<span class="pn-body">
+			{#if source}<span class="pn-src">{source}</span>{/if}
+			<span class="pn-text">{head.text}</span>
+		</span>
 		{#each head.actions as a}
-			<button type="button" class="pn-act" onclick={() => done(head, a)}>{a.label}{#if a.key}<kbd>{a.key.slice(-1)}</kbd>{/if}</button>
+			<button type="button" class="pn-act" class:pn-plain={!!source} onclick={() => done(head, a)}>{a.label}{#if a.key}<kbd>{a.key.slice(-1)}</kbd>{/if}</button>
 		{/each}
 		{#if waiting}<span class="pn-more">+{waiting}</span>{/if}
 		{#if !head.noClose}
@@ -138,8 +146,18 @@
 		max-width: min(560px, calc(100vw - 32px));
 		pointer-events: none;
 	}
+	.pn-body {
+		display: flex;
+		flex-direction: column;
+		min-width: 0;
+	}
 	.pn-text {
 		min-width: 0;
+		overflow-wrap: anywhere;
+	}
+	.pn-src {
+		color: var(--text-muted);
+		font-size: var(--fs-badge);
 		overflow-wrap: anywhere;
 	}
 	.pn-act,
@@ -164,6 +182,11 @@
 		padding: 4px 10px;
 		background: var(--accent);
 		color: var(--on-accent);
+	}
+	.pn-act.pn-plain {
+		background: transparent;
+		color: var(--text-2);
+		box-shadow: inset 0 0 0 1px var(--border);
 	}
 	.pn-close:hover {
 		color: var(--text);

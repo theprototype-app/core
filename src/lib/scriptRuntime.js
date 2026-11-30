@@ -1,6 +1,6 @@
 import { get } from 'svelte/store';
 import { scriptErrors } from '../stores/flowStore';
-import { showToast } from '../stores/appStore';
+import { apiToast } from '../stores/appStore';
 import { instrument } from './loopGuard';
 import { lintScript } from './scriptLint';
 import { SCRIPT_HELPERS, harvestOutputs } from './scriptIO';
@@ -110,6 +110,16 @@ const budget = new Map();
 // toast each distinct error once per node (the badge stays until it runs clean)
 const toasted = new Map();
 
+/** mac-play-notices-2: the scene's name (flowRuntime sets the reader once levels.js is primed; '' = unnamed) */
+let sceneName = () => '';
+/** @param {() => string} read */
+export function setScriptSceneName(read) {
+	sceneName = read;
+}
+/** a script error's words are the SCRIPT'S (whatever it throws), so in Play it is the scene's notice, not the app's:
+ * the scene's name as its source line, plain, capped behind every app notice (lib/play/playNotices) */
+const scriptToast = apiToast(() => ({ kind: 'script', name: sceneName() }));
+
 /** @param {string} nodeId @param {string | null} error */
 function reportError(nodeId, error) {
 	const current = get(scriptErrors)[nodeId];
@@ -122,7 +132,7 @@ function reportError(nodeId, error) {
 	});
 	if (error && toasted.get(nodeId) !== error) {
 		toasted.set(nodeId, error);
-		showToast('Script error: ' + error, undefined, { play: 'triangle-alert' });
+		scriptToast('Script error: ' + error, undefined, { play: true });
 	}
 }
 

@@ -2,7 +2,7 @@
 // One slice of the api object makeApi() assembles (sdk/index.js, the ONE table).
 
 import * as THREE from 'three';
-import { peers, showToast } from '../../stores/appStore';
+import { peers, apiToast } from '../../stores/appStore';
 import { syncedAnimations } from '../../stores/flowStore';
 import { globalScene, objectsGroup, selectedObject } from '../../stores/sceneStore';
 import { sessionNow } from '../sessionClock';
@@ -31,7 +31,7 @@ export const SDK_API_VERSION = 3;
 
 /** @param {import('./context.js').SdkContext} ctx */
 export function sdkCore(ctx) {
-	const { moduleId } = ctx;
+	const { moduleId, moduleName } = ctx;
 	return {
 		/** the currently selected object's uuid (undefined when none) */
 		selectedUuid() {
@@ -45,7 +45,8 @@ export function sdkCore(ctx) {
 			return import('../sceneAssets').then((m) => m.sceneAssetList());
 		},
 		peerId: () => /** @type {any} */ (get(peers))?.peer?.id,
-		toast: showToast,
+		// mac-play-notices-2: in Play a `play` toast is drawn as the module's (its registered name, plain, one button)
+		toast: apiToast({ kind: 'module', name: moduleName }),
 		now: runtimeNow,
 		// user modules are self-contained (no imports) — THREE + assets come via the api
 		THREE: THREE,

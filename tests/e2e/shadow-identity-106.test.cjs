@@ -2,7 +2,7 @@
 // this build (A) and on the release before it (B, BASE_URL) at the same camera pose and canvas size, and must:
 //   · read as Basic: no shadowLevel in the environment, drawn level Basic, the Soft / Far chunk never loaded;
 //   · draw the same shadows: every casting light with the same type / shadow class / map size / radius / frustum;
-//   · cost the same: the same draw calls and triangles for one frame, within what the scene itself varies between two
+//   · cost no more: no more draw calls and triangles for one frame (fewer is the shadow-map saving), within what the scene itself varies between two
 //     frames of one page (particles, streamed LODs), and no shader program on A that B lacks (the deterministic part
 //     of "cost"; the frame times are printed beside them, not gated: they are noise on a shared box);
 //   · be pixel-identical: on every pixel that holds still on BOTH pages (A drawn twice, B drawn twice: within 2/255),
@@ -412,10 +412,12 @@ h.run(async () => {
 			JSON.stringify(a1.lights) === JSON.stringify(b1.lights),
 			`${slug}: the same casting lights (${a1.lights.join(' ; ')}${JSON.stringify(a1.lights) === JSON.stringify(b1.lights) ? '' : ' vs ' + b1.lights.join(' ; ')})`
 		);
+		// mac-shadow-cubes: a COST gate is one-sided. Since a shadow map redraws only when something it shows changed,
+		// this build's measured frame (the second of two at a pose nothing moves in) draws no shadow pass where the
+		// release before redrew every map: fewer calls and triangles than B is the saving, not a difference
 		h.check(
-			Math.abs(a1.info.calls - b1.info.calls) <= varCalls &&
-				Math.abs(a1.info.tris - b1.info.tris) <= varTris,
-			`${slug}: the same cost, draw calls ${a1.info.calls}/${b1.info.calls}, triangles ${a1.info.tris}/${b1.info.tris} (the scene's own frame-to-frame spread ${varCalls} calls / ${varTris} triangles; frame ${a1.ms} / ${b1.ms} ms, printed only)`
+			a1.info.calls - b1.info.calls <= varCalls && a1.info.tris - b1.info.tris <= varTris,
+			`${slug}: no more cost, draw calls ${a1.info.calls}/${b1.info.calls}, triangles ${a1.info.tris}/${b1.info.tris} (the scene's own frame-to-frame spread ${varCalls} calls / ${varTris} triangles; frame ${a1.ms} / ${b1.ms} ms, printed only)`
 		);
 		h.check(
 			extra.length === 0,

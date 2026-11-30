@@ -29,15 +29,20 @@ const VIEWPORT = { width: 1440, height: 900 };
 // 131 Rebind buttons at ~3 s each):
 //   lock-settings   = part A: the first five sections
 //   lock-settings-b = part B: Accessibility + the first half of Shortcuts
-//   lock-settings-c = part C: the second half of Shortcuts + Explorer … Node types
+//   lock-settings-c = part C: the second half of Shortcuts + Explorer
 //   lock-settings-d = part D: every other section (incl. any added later) + the 390x844 pass
+// Sections run in nav order and their effects are diffed against the profile the earlier
+// sections left: Save options' first round trip writes the whole save-settings block, and the
+// Export fixture (Optimize for writes only exportPreset) was recorded after it. So Save options
+// stays in the part that runs Export (first in part D, measured: without it Optimize for writes
+// nine more keys and goes red).
 // Shortcuts is split BY ROW: a row is in the first half when it is among the first half of the
 // recorded fixture's Shortcuts rows; every other row (incl. one added since the record) is in
 // the second. A record always sweeps everything.
 const PARTS = {
 	a: ['Interface', 'Controls', 'Input', 'Touch controls', 'Scene'],
 	b: ['Accessibility', 'Shortcuts'],
-	c: ['Shortcuts', 'Explorer', 'Save options', 'Storage', 'Node types']
+	c: ['Shortcuts', 'Explorer']
 };
 /** sections whose rows are split between two parts: section -> [first-half part, second-half part] */
 const ROW_SPLIT = { Shortcuts: ['b', 'c'] };

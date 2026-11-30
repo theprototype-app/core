@@ -515,6 +515,7 @@
 		"chat-media": 480,
 		"chat-v2": 70,
 		"checkpoint-clean": 132,
+		"cinematic-fail-fast": 120,
 		"cinematic-fx": 480,
 		"cinematic-light-106": 420,
 		"cinematic-offer-net": 46,
@@ -1239,7 +1240,7 @@
 		"local": ["cinematic-fx","cinematic-light-106","cinematic-view","cinematic-water","fb-water-phone","fluid-gpu","net-stress","quality-phone","throw-peer"],
 		"peer-self": ["arch-primitives","game-race"],
 		"prod-host": ["error-reports"],
-		"software": ["behaviours","community-seams","files-format-row","inspector","save-project-libraries"]
+		"software": ["behaviours","cinematic-fail-fast","community-seams","files-format-row","inspector","save-project-libraries"]
 	},
 	"exclude": {
 		"102b-arrange save-file compatibility across two trees (ARRANGE_COMPAT=base on the older release, then the lane); a lane proof, not a battery suite": ["arrange-compat"],

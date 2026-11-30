@@ -17,7 +17,7 @@ import {
 	chromeWrites
 } from './uiLayoutsCore';
 import { snapshotWorkspace, applyWorkspace, closeWorkspace } from './workspace';
-import { chatTab, settingsOpen, floatingToolbar, toolbarAlwaysOnTop, hudStackLift, showRoomsButton, touchTools } from '../stores/appStore';
+import { chatTab, settingsOpen, floatingToolbar, toolbarAlwaysOnTop, hudStackLift, showRoomsButton, touchTools, codeWorkspaceClose } from '../stores/appStore';
 import { phoneShell } from './ui/phoneShell';
 import { layoutPerScene, readSceneLayouts, writeSceneLayouts, upsertSceneLayout, sceneLayoutOf } from './windowPrefs.js';
 
@@ -144,21 +144,24 @@ export function renameLayoutTo(id, name) {
 let applying = false;
 
 /**
- * Put a saved layout back. Resolves false for an unknown id (or one already applying).
- * @param {string} id
+ * Put a saved layout back. Resolves false for an unknown id (or one already applying, or Cancel on the Code ask).
+ * @param {string} id @param {{askCode?: boolean}} [opts]
  */
-export async function applyLayout(id) {
+export async function applyLayout(id, opts = {}) {
 	const layout = get(uiLayouts).find((l) => l.id === id);
 	if (!layout) return false;
-	return applyLayoutRecord(layout, id);
+	return applyLayoutRecord(layout, id, opts);
 }
 
 /**
  * Put a layout RECORD back (a saved one, or a scene's remembered one). `activeId` marks a saved layout as the
  * active one; a remembered scene layout passes null and leaves the Layouts menu's mark alone.
- * @param {any} layout @param {string | null} [activeId]
+ * card 141.9904: `askCode` (the person's own click in Windows > Layouts) — a layout that closes a Code window
+ * holding unsaved tabs asks first in that window, as its ✕ does; Cancel applies nothing and resolves false.
+ * Off by default: the assistant's `show layout` asks the person on its own card before it applies.
+ * @param {any} layout @param {string | null} [activeId] @param {{askCode?: boolean}} [opts]
  */
-export async function applyLayoutRecord(layout, activeId = null) {
+export async function applyLayoutRecord(layout, activeId = null, opts = {}) {
 	if (!layout || applying) return false;
 	applying = true;
 	try {
@@ -167,6 +170,12 @@ export async function applyLayoutRecord(layout, activeId = null) {
 		if (get(settingsOpen)) {
 			settingsOpen.set(false);
 			await tick();
+		}
+		if (opts.askCode && layout.open?.code !== true && !get(codeWorkspaceClose)) {
+			const { askCloseCode, dirtyTabs } = await import('./codeWorkspace');
+			// the question is IN the Code window: the Layouts popover is modal and would cover it (as Settings would)
+			if (dirtyTabs().length) layoutsMenuOpen.set(false);
+			if (!(await askCloseCode())) return false;
 		}
 		closeWorkspace();
 		await tick();

@@ -54,6 +54,7 @@ import { globalRenderer } from '../stores/sceneStore.js';
 import { yieldToEventLoop } from './sceneLoader';
 // 33 (L4): the scene going away is when its modules may be left behind (a leaf)
 import { noteSceneLeaving } from './sceneScope';
+import { withoutScratchUserData } from './userDataKeys.js'; // fix-autosave-stamp
 import { objectToJSON, slotLayoutOf } from './slotGroups.js'; // 105: one serializer for slot groups (+ row 6: the glTF send)
 import { markConstraintsDirty } from './rig/constraintHub.js'; // 102 M7 (the solver loads on first use)
 
@@ -1633,7 +1634,7 @@ export function sendObject(conn, element, groupuuid, opts = {}) {
             // fix-late-joiners row 6: a multi-slot mesh too big for toJSON — its slots, for the joiner to rejoin
             const slots = slotLayoutOf(element);
             // 46: KTX2 twins ride the wire beside the plain image (ktx2Twins.js)
-            const exporter = withTwins(new GLTFExporter());
+            const exporter = withoutScratchUserData(withTwins(new GLTFExporter())); // fix-autosave-stamp
             exporter.parse(
                 element,
                 function (result) {

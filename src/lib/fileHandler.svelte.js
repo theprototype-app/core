@@ -45,6 +45,7 @@ import { reductionPlan, modelCost } from './importBudget';
 import { reduceModel, plannedTriangles, retainOriginal, originalOf, textureCapFor } from './decimate';
 import { shortCount } from './importBudget';
 import { liftLocalObjects, withoutLocalObjects, noteLocalObjectsExcluded } from './objectPermissions'; // fix-batch-2
+import { withoutScratchUserData } from './userDataKeys.js'; // fix-autosave-stamp: exports carry no scratch `__` keys
 
 //Access objects Store
 let sceneObjects = $state();
@@ -215,7 +216,7 @@ function exportGltf(format, input, opts = {}) {
 	if (animations) parseOptions.animations = animations;
 	if (opts.onlyVisible === false) parseOptions.onlyVisible = false;
 	// 72 LK4: look animation + camera markers (KHR_animation_pointer)
-	const exporter = withLookAnimation(new GLTFExporter(), roots, carriesOrigin ? /** @type {any[]} */ (payload) : roots);
+	const exporter = withLookAnimation(withoutScratchUserData(new GLTFExporter()), roots, carriesOrigin ? /** @type {any[]} */ (payload) : roots);
 	exporter.parse(
 		payload,
 		function (result) {
@@ -307,7 +308,7 @@ export function gltfBytesFor(roots, opts = {}) {
 	return new Promise((resolve) => {
 		try {
 			// 46: KTX2 twins ride along (KHR_texture_basisu beside the plain image)
-			const exporter = withTwins(new GLTFExporter());
+			const exporter = withoutScratchUserData(withTwins(new GLTFExporter()));
 			// 72 LK4: look animation + camera markers. The Quest preset's optimizer rewrites the file and
 			// cannot keep pointer channels, so it opts out and says so.
 			if (opts.lookAnimation !== false) withLookAnimation(exporter, list, /** @type {any[]} */ (payload));

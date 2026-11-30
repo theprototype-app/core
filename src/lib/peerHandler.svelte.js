@@ -3,6 +3,7 @@ import { peerSerializers, setFrameRefusalHandler } from './peerCodec.js';
 import { backoffDelay } from '$lib/netBackoff';
 import { sceneCommand, lockRestore, checkLocks, createObject, sendObjects, healObjectTo, deleteObject, colorObject, createLoader, userData, handleDisconnected, specator, cameraSettings, objectParameters, applyClearScene, ROSTER_GRACE_MS, quietLeaveOnce } from './commandsHandler.svelte';
 import { gateCreationBroadcast, gateDraftsOutbound, gateDraftsInbound } from './objectPermissions';
+import { scrubOutbound } from './userDataKeys.js'; // fix-autosave-stamp: a leaf
 import { createGeometry, createLight, createGroup, changeName, moveGeometry, moveCamera } from '$lib/geometries.svelte';
 import { sendNodes, applyNodesSnapshot, applyNodeSync, noteNodesSnapshot, noteNodeSyncHandshake, forgetNodeSyncPeer, createFlowNode, moveFlowNode, updateFlowNodeData, deleteFlowNodes, createFlowEdge, deleteFlowEdges, applyFlowCursor } from '$lib/nodesHandler';
 import { preloadSandboxFor } from '$lib/sandbox/preload.js';
@@ -1389,7 +1390,9 @@ export class PeerConnection {
 					if (this.rj.pending(conn.peer) && !PROOF_TYPES.has(data?.type)) return;
 					const out = gateDraftsOutbound(data);
 					if (out === null) return;
-					return rawSend(out, ...rest);
+					// fix-autosave-stamp: an object element never carries runtime scratch `__` keys
+					// (userDataKeys.js) — the belt under every `element: x.toJSON()` send, broadcast or reply
+					return rawSend(scrubOutbound(out), ...rest);
 				};
 			}
 			// F-3: a peer that died without closing its channel (a killed process, a crashed tab)

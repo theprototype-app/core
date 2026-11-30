@@ -83,7 +83,7 @@
   import { startLodGroups } from './lib/lodGroup'
   import { startKitInstancing } from './lib/kitInstancing'
   import PlayReticle from './components/play/PlayReticle.svelte'
-  import WorldHeldNotice from './components/play/WorldHeldNotice.svelte' // mac-play-stop-walls
+  import PlayNotices from './components/play/PlayNotices.svelte' // mac-play-notices (was mac-play-stop-walls' WorldHeldNotice)
   import PlayBanner from './components/play/PlayBanner.svelte'
   import MomentHost from './components/moment/MomentHost.svelte' // 95 SM1/SM2: Share a moment (buffer + preview load lazily)
   import CommandPalette from './components/menu/CommandPalette.svelte'
@@ -632,8 +632,6 @@ import { startMusicToolbox } from './lib/musicToolbox'
 <PlayReticle />
 <!-- 38 R8 (NOTES-38 #4): "Playing · Press Esc to stop" — scene-configurable, play-only -->
 <PlayBanner />
-<!-- mac-play-stop-walls: the world stopped by itself during Play — the player is held, and this says why (toasts hide in Play) -->
-<WorldHeldNotice />
 <MomentHost />
 <!-- W4: the touch play controls (virtual stick, look drag, exit). Beside PlayReticle
      and outside the {#if !$isLocked} block for the same reason: they exist ONLY while
@@ -645,6 +643,9 @@ import { startMusicToolbox } from './lib/musicToolbox'
      above (a game HUD that dies when you press play is no HUD at all). --z-hud, no
      new tier: it beats the camera PiP and loses to modal/toast/menu. -->
 <HudLayer />
+<!-- mac-play-notices: what a PLAYER must read (toasts hide in Play): one notice at a time, top centre under the
+     banner — after HudLayer, so at the same --z-hud it draws over a game's HUD text, never over its buttons -->
+<PlayNotices />
 <!-- 93: the level-change cover, the game's loading screen, the checkpoint flash (LOCAL) -->
 <LevelTransition />
 <!-- 50 R1: the AR table's dom-overlay root (rendered always, hidden until a phone asks for AR) -->

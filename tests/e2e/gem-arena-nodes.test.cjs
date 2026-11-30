@@ -184,11 +184,12 @@ h.run(async () => {
 	h.check(Math.hypot(held1.x - held0.x, held1.z - held0.z) < 0.02, `the stopped world holds A: 2.5 s of W moves it ${Math.hypot(held1.x - held0.x, held1.z - held0.z).toFixed(3)} m (it would walk ${(2.5 * 6).toFixed(0)} m through the wall)`);
 	h.check(Math.abs(held1.yaw - held0.yaw) > 0.01, `…and look still works while held (yaw ${held0.yaw.toFixed(3)} -> ${held1.yaw.toFixed(3)})`);
 	// every toast lives in #editor-chrome, which Play hides: the Play half of the "Physics stopped" toast is this card
-	const notice = A.page.locator('#world-held-notice');
+	// (mac-play-notices: the world-held card is now one notice of the Play notice surface — same card, new selector)
+	const notice = A.page.locator('#play-notice[data-notice="world-held"]');
 	h.check(await notice.isVisible(), `a card in Play says why A cannot move (${JSON.stringify(await notice.textContent().catch(() => null))})`);
 	await A.page.waitForTimeout(16000); // longer than an action toast lives (15 s)
 	h.check(await notice.isVisible(), '…and stays up while the hold lasts (never a silent state)');
-	const resumeBtn = A.page.locator('#world-held-resume');
+	const resumeBtn = notice.locator('.pn-act', { hasText: 'Resume' });
 	const canResume = await resumeBtn.isVisible();
 	h.check(canResume, 'the card carries Resume');
 	// desktop Play holds the pointer, so the card answers P (shortcuts stand down in Play); the button is for touch

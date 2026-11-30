@@ -1895,7 +1895,7 @@ function step(now) {
 // mac-play-stop-walls: A STOP THE APP MADE DURING PLAY HOLDS THE PLAYER. The level's walls were this world's
 // colliders, so without it the walker, the built-in flier and the VR walker walk through every one of them.
 // The toast is the one it always was; it lives in #editor-chrome, which Play hides, so the Play half of it is
-// WorldHeldNotice (up for as long as the hold, Resume / P). Resume restarts the world, which frees the player
+// PlayNotices' world-held card (up for as long as the hold, Resume / P). Resume restarts the world, which frees the player
 // (startSimulation), and so does leaving Play. Outside Play nothing is held.
 /** @param {string} reason @param {string} what what happened @param {string} editorHint the error toast's tail */
 function announceSelfStop(reason, what, editorHint) {

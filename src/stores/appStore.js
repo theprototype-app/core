@@ -3,6 +3,7 @@ import { safeStorage } from '../lib/safeStorage';
 import { notifyOn } from '../lib/notifyPrefs';
 import { mentionsIn, mergeChat } from '../lib/chatTokens'; // 37 R15 (a zero-import leaf)
 import { migrateChatKeys } from '../lib/chat/chatKeys.js'; // uir-chat (a zero-import leaf)
+import { queuePlayNotice, dropPlayNotice } from '../lib/play/playNotices.js'; // mac-play-notices (a svelte/store leaf)
 
 /** @type {import('svelte/store').Writable<any>} */
 export const settingsOpen = writable(null);
@@ -794,6 +795,9 @@ if (typeof localStorage !== 'undefined') {
     }
   });
 }
+/** mac-play-notices: `play: true`, or the lucide name of the notice's icon (`play: 'wifi-off'`)
+ * @param {{play?: boolean | string} | undefined} opts */
+const playIcon = (opts) => (typeof opts?.play === 'string' ? opts.play : undefined);
 let _notifId = 0;
 /**
  * Append a notification to the history + bump the unread badge.
@@ -818,9 +822,10 @@ export const notificationActions = writable({});
  * notice missed while the toast was up can still be acted on from the bell. Pressing a
  * button in either place answers both (the history entry loses its buttons).
  * @param {string} message @param {{label: string, action: () => void}[]} actions
+ * @param {{play?: boolean | string}=} [opts] mac-play-notices: `play` = also a Play notice (see showToast)
  * @returns {string} the history entry id
  */
-export function showLastingToast(message, actions) {
+export function showLastingToast(message, actions, opts) {
   /** @type {string} */
   let id = '';
   const answer = () => notificationActions.update((m) => {
@@ -830,7 +835,10 @@ export function showLastingToast(message, actions) {
     return next;
   });
   const wrapped = actions.map((a) => ({ ...a, action: () => { answer(); a.action(); } }));
-  toastStore.update((toast) => [...toast, { text: message, actions: wrapped }]);
+  const row = { text: message, actions: wrapped };
+  toastStore.update((toast) => [...toast, row]);
+  // mac-play-notices: a line a player must see is also queued for Play (the toast lives in #editor-chrome)
+  if (opts?.play) queuePlayNotice({ key: 'lasting:' + message, text: message, actions: wrapped, row, icon: playIcon(opts) });
   id = pushNotification(message, 'action') || '';
   if (id) notificationActions.update((m) => ({ ...m, [id]: wrapped }));
   return id;
@@ -842,19 +850,26 @@ export function showLastingToast(message, actions) {
  * fix-live F-2: `opts.keep` = the buttons ALSO stay on the notification-history entry until one
  * is pressed (a decision someone may only see later — a role offer). See showLastingToast.
  * @param {string} message @param {{label: string, action: () => void}[]=} actions
- * @param {{keep?: boolean}=} opts
+ * mac-play-notices: `opts.play` = a line a PLAYER must see (connection, removal, a held world, a failed save,
+ * an error that stopped the game, a question that blocks play): it is ALSO queued for the Play notice surface
+ * (lib/play/playNotices), since every toast lives in #editor-chrome, which Play hides. The toast and the
+ * history are unchanged. Editor hints, offers and update notes never pass it.
+ * @param {{keep?: boolean, play?: boolean | string}=} opts
  */
 export function showToast(message, actions, opts) {
   if (actions?.length && opts?.keep) {
-    showLastingToast(message, actions);
+    showLastingToast(message, actions, opts);
     return;
   }
+  const row = actions ? { text: message, actions } : message;
   toastStore.update((toast) => {
     // U-3: collapse duplicate plain-string toasts so a repeated message can't
     // spam the stack (action toasts are always distinct, never deduped)
     if (!actions && toast.some((entry) => entry === message)) return toast;
-    return [...toast, actions ? { text: message, actions } : message];
+    return [...toast, row];
   });
+  // mac-play-notices: `opts.play` = a player must see this too (Play hides every toast) — PlayNotices draws it
+  if (opts?.play) queuePlayNotice({ key: actions ? 'action:' + message : message, text: message, actions: actions ?? [], row, icon: playIcon(opts) });
   // E1: every toast also lands in the notification history
   pushNotification(message, actions ? 'action' : 'info');
 }
@@ -866,10 +881,12 @@ export function showToast(message, actions, opts) {
  * times in a row about one subject: the auto-quality notice used to stack a second "Lowered …"
  * card a few seconds after the first. Every call still lands in the notification history.
  * @param {string} id @param {string} message @param {{label: string, action: () => void}[]=} actions
+ * @param {{play?: boolean | string}=} opts mac-play-notices: `play` = also a Play notice (see showToast)
  */
-export function showToastById(id, message, actions) {
+export function showToastById(id, message, actions, opts) {
+  const row = { id, text: message, actions: actions ?? [] };
+  if (opts?.play) queuePlayNotice({ key: id, text: message, actions: actions ?? [], row, icon: playIcon(opts) });
   toastStore.update((list) => {
-    const row = { id, text: message, actions: actions ?? [] };
     const at = list.findIndex((entry) => entry && typeof entry === 'object' && entry.id === id);
     if (at === -1) return [...list, row];
     const next = [...list];
@@ -899,10 +916,13 @@ export function clearToast(toast) {
  * @param {boolean=} noClose 15-P2: a genuine FORK renders no ✕ at all — a
  *   dismiss that silently picks one branch is the auto-decide trap in
  *   miniature; the user must click one of the actions (share-or-stash)
+ * @param {{play?: boolean | string}=} opts mac-play-notices: `play` = mirrored into Play while the card is up
  */
-export function showInfoToast(id, text, actions, onDismiss, noClose) {
+export function showInfoToast(id, text, actions, onDismiss, noClose, opts) {
+  const row = { id, text, actions: actions ?? [], kind: 'info', sticky: true, onDismiss, noClose: !!noClose };
+  // mac-play-notices: a sticky that a player must see mirrors into Play for as long as the card is up
+  if (opts?.play) queuePlayNotice({ key: id, text, actions: actions ?? [], sticky: true, noClose: !!noClose, onDismiss, row, icon: playIcon(opts) });
   toastStore.update((list) => {
-    const row = { id, text, actions: actions ?? [], kind: 'info', sticky: true, onDismiss, noClose: !!noClose };
     // R22 round 8: UPDATE IN PLACE rather than returning early. These cards are mirrors
     // of state, so a card that can never change its own text or buttons cannot carry an
     // inline confirm — the first press armed the flag, the effect re-ran, and the label
@@ -917,6 +937,7 @@ export function showInfoToast(id, text, actions, onDismiss, noClose) {
 
 /** Remove a toast by its `id` (no-op when absent). @param {string} id */
 export function dismissToastById(id) {
+  dropPlayNotice(id); // mac-play-notices: its Play half goes with it (a no-op when it has none)
   toastStore.update((list) => list.filter((entry) => !(entry && entry.id === id)));
 }
 

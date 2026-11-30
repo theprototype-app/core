@@ -244,5 +244,62 @@ h.run(async () => {
 	await page.waitForTimeout(700);
 	h.check((await page.locator('#code-ws-confirm-all').count()) === 0 && (await codeOpen()) === false, 'counterfactual: with nothing unsaved the layout applies without asking');
 
+
+	// ---- 10. card 141.9904b: a scene's REMEMBERED layout (Remember layout per scene) never shuts unsaved Code tabs
+	// away and never asks (opening a scene is not the moment for a question): it applies the rest, Code stays open
+	// with its tabs, and ONE toast says so.
+	const v1 = (/** @type {string} */ path) => page.evaluate((p) => {
+		let v;
+		p.split('.').reduce((o, k) => o[k], window.__tp.test.v1).subscribe((x) => (v = x))();
+		return v;
+	}, path);
+	const setScene = (/** @type {string | null} */ name) =>
+		page.evaluate((n) => window.__tp.test.v1.levels.currentLevel.set(n ? { hash: '', name: n, unsaved: true } : null), name);
+	const keptToasts = () => page.evaluate(() => {
+		let list = [];
+		window.__tp.test.v1.toastStore.subscribe((t) => (list = t))();
+		return list.map((t) => (typeof t === 'string' ? t : t?.text || '')).filter((t) => /Code stayed open/.test(t));
+	});
+	await page.evaluate(() => {
+		const v = window.__tp.test.v1;
+		v.uiLayouts.layoutsMenuOpen.set(false); // section 9's popover is modal: it would cover the editor typed into below
+		v.windowPrefs.layoutPerScene.set(true);
+		v.codeWorkspaceClose.set(true);
+		v.explorerClose.set(true);
+	});
+	await setScene('Layouts 10 A');
+	await page.waitForTimeout(400);
+	await setScene('Layouts 10 B'); // A is remembered with Code (and the Explorer) closed
+	await page.waitForTimeout(400);
+	await page.evaluate(() => window.__tp.test.v1.codeWorkspaceClose.set(false));
+	await h.eventually(codeOpen, (o) => o === true, 'premise (10): Code open in scene B, nothing unsaved', 8000);
+	h.check((await dirtyCode()).length === 0, 'premise (10): no unsaved Code tab yet');
+	// counterfactual: nothing unsaved, so scene A's layout closes Code as it always did, no toast
+	await setScene('Layouts 10 A');
+	await page.waitForTimeout(1500);
+	h.check((await codeOpen()) === false && (await keptToasts()).length === 0, "counterfactual (10): with nothing unsaved a scene's layout closes Code, no toast");
+	await setScene('Layouts 10 B'); // B is remembered with Code open
+	await h.eventually(codeOpen, (o) => o === true, "premise (10): scene B's layout opens Code again", 8000);
+	const CODE_EDIT_10 = 'object.position.y = 9; // unsaved 141.9904b';
+	// typed into its editor, as a person does (a store write under a mounted editor is overwritten by its buffer)
+	await page.locator(`[data-pane="${codeTab}"] .cm-content`).click();
+	await page.keyboard.press('Control+A');
+	await page.keyboard.insertText(CODE_EDIT_10);
+	await page.waitForTimeout(300);
+	// a window scene A's layout closes: proof the rest of the layout was applied
+	await page.evaluate(() => window.__tp.test.v1.explorerClose.set(false));
+	h.check((await dirtyCode()).includes(CODE_EDIT_10), 'premise (10): the Code tab holds unsaved text');
+	await page.waitForTimeout(300);
+	await setScene('Layouts 10 A');
+	await page.waitForTimeout(1500);
+	h.check((await page.locator('#code-ws-confirm-all').count()) === 0, 'opening a scene asks nothing (no Save all / Don\'t save / Cancel)');
+	h.check((await codeOpen()) === true, "the scene's layout leaves the Code window open over its unsaved tab");
+	h.check((await dirtyCode()).includes(CODE_EDIT_10), '...with the unsaved text still in its tab');
+	h.check((await v1('explorerClose')) === true, "...and the rest of the layout is applied (the Explorer, open in B, is closed as scene A had it)");
+	const kept = await keptToasts();
+	h.check(kept.length === 1 && /1 unsaved tab\b/.test(kept[0]), `ONE toast says Code stayed open and why (${JSON.stringify(kept)})`);
+	await page.evaluate(() => window.__tp.test.v1.windowPrefs.layoutPerScene.set(false));
+	await setScene(null);
+
 	await h.finish(browser);
 });

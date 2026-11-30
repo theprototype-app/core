@@ -61,6 +61,9 @@ import { bodySamples, applyBuoyancy, buoyancyOut, normalizeFloats } from './sim/
 import { beginWaterFrame, ensureWaterRoot, queryWater, currentWaterVolumes } from './sim/waterQuery.js';
 // 36-fb-water F12: the ground gets holes where water goes below it (a leaf, imports nothing)
 import { waterHoles, groundSlabs, holesKey, GROUND_THICK } from './sim/groundHoles.js';
+// mac-play-walls-guest: the player's query world on a peer that does not step (a leaf: THREE + colliderDescs, both
+// already here — static, so it costs no chunk; the build's file ceiling is exact)
+import * as queryLib from './sim/queryWorld.js';
 
 // Physics preview (P-A rework): the INITIATOR runs rapier and broadcasts plain
 // `move` messages (~10/s per awake body) — peers just watch standard moves.
@@ -2743,6 +2746,7 @@ export function applySimulate(data) {
 	}
 	if (verdict === 'clear') releaseExternalHoldsBy(theirs);
 	remoteSimulating.set(data?.running ? theirs : null);
+	queryOwnerLeft = false; // mac-play-walls-guest: a run started or stopped — the query world follows it again
 	remoteSimPaused.set(!!(data?.running && data?.paused));
 	// a finished run must not leave an interpolation half-applied
 	if (!data?.running) import('./moveSmoothing').then((m) => m.clearMoveSmoothing()).catch(() => {});
@@ -2900,6 +2904,7 @@ export function physicsPeerDisconnected(peerId) {
 	simVotes.delete(peerId); // 78 F25: a peer that left cannot take the world
 	if (pendingHandoff?.from === peerId) pendingHandoff = null;
 	if (get(remoteSimulating) === peerId) {
+		if (queryWorld) queryOwnerLeft = true; // mac-play-walls-guest: our player keeps the level's walls
 		remoteSimulating.set(null);
 		remoteSimPaused.set(false);
 		import('./moveSmoothing').then((m) => m.clearMoveSmoothing()).catch(() => {});
@@ -2926,6 +2931,194 @@ export function physicsPeerDisconnected(peerId) {
  */
 export function physicsRuntime() {
 	return world && RAPIER ? { world, RAPIER, steps: worldSteps } : null;
+}
+
+// ---- mac-play-walls-guest: THE PLAYER'S WORLD ON A PEER THAT DOES NOT STEP --------------------------------
+//
+// Only the stepping peer has `world`, so a guest's player had no walls (sim/queryWorld.js says why and what).
+// While ANOTHER peer steps the level's world and this peer's player walks or flies, the walker asks for
+// `playerWorldRuntime()` and gets a QUERY WORLD built here from this peer's own scene: the same collider specs
+// startSimulation builds (every top-level object; sensors and water are pass-through for the player, so they
+// are left out), bodies the other peer simulates and flow-animated platforms as kinematic copies of their
+// replicated poses. Built on the first ask, kept while asked, freed when this peer starts stepping itself,
+// when nobody steps any more, or 2 s after the last ask (Play left). LOCAL: no message, no save, no owner change.
+
+/** @type {import('./sim/queryWorld.js').QueryWorld | null} */
+let queryWorld = null;
+let queryAskedAt = 0;
+/** the peer that stepped the world left the room while our player used its query world */
+let queryOwnerLeft = false;
+let querySyncAt = 0;
+let queryScanAt = 0;
+/** @type {{graphs: any, revision: any, locked: any}} */
+let queryScanFor = { graphs: null, revision: null, locked: null };
+/** @type {ReturnType<typeof setInterval> | null} */
+let queryReaper = null;
+const QUERY_SCAN_MS = 250; // a fixed collider moved in the editor reaches the query world within this
+const QUERY_IDLE_MS = 2000;
+
+function dropQueryWorld() {
+	queryOwnerLeft = false;
+	queryScanMs = 0;
+	queryScanMax = 0;
+	if (queryReaper) clearInterval(queryReaper);
+	queryReaper = null;
+	if (!queryWorld) return;
+	queryLib.freeQueryWorld(queryWorld);
+	queryWorld = null;
+}
+
+/** the rows: every top-level object as startSimulation builds it, minus what the player passes through */
+function queryRows(/** @type {any} */ group) {
+	const params = collectParams(group);
+	const locked = new Set(get(lockedObjects).map((l) => l[1]));
+	/** @type {import('./sim/queryWorld.js').QueryRow[]} */
+	const rows = [];
+	group.children.forEach((/** @type {any} */ object) => {
+		const p = params[object.uuid];
+		if (p?.sensor || p?.group === 'water') return; // the walker sweeps EXCLUDE_SENSORS: nothing to stop it
+		const dynamic = !!p && p.mass != null && !p.forceStatic && !locked.has(object.uuid);
+		const moving = dynamic || isAnimatedTarget(object.uuid);
+		const pose = moving
+			? object.scale.toArray().map((/** @type {number} */ v) => Math.round(v * 1e4)).join(',')
+			: [...object.position.toArray(), ...object.quaternion.toArray(), ...object.scale.toArray()].map((v) => Math.round(v * 1e4)).join(',');
+		const key = shapeKeyOf(p, object) + '|' + (object.geometry?.uuid ?? '') + '|' + (moving ? 'm' : 'f') + '|' + pose;
+		// the spec (an AABB walk over the object's meshes) only when the row is (re)built
+		rows.push({ uuid: object.uuid, object, key, spec: () => specOf(object, p, dynamic), groups: interactionGroups(p?.group ?? 'default', p?.collidesWith), moving });
+	});
+	return rows;
+}
+
+/** rebuild what changed: the rows, the ground, the scatter's rocks */
+function scanQueryWorld(/** @type {any} */ group) {
+	if (!queryWorld) return;
+	queryLib.syncRows(queryWorld, queryRows(group));
+	const cfg = get(scenePhysicsGround);
+	if (cfg?.enabled) {
+		const height = cfg.height ?? 0;
+		ensureWaterRoot(group);
+		beginWaterFrame();
+		const holes = waterHoles(currentWaterVolumes(), height);
+		queryLib.setGround(queryWorld, height + '|' + holesKey(holes), groundSlabs(height, holes), GROUND_THICK);
+	} else queryLib.setGround(queryWorld, 'off', [], GROUND_THICK);
+	// 48 B1: the scatter's rocks (its builders arrive with the first stepping world, or are loaded here)
+	if (!scatterBuild && !queryScatterAsked) {
+		queryScatterAsked = true;
+		Promise.all([import('./terrainSurface'), import('./scatterColliders')])
+			.then(([a, b]) => {
+				scatterRuntime ??= a;
+				scatterBuild ??= b;
+			})
+			.catch(() => {});
+	}
+	if (scatterRuntime && scatterBuild) {
+		/** @type {Set<string>} */
+		const live = new Set();
+		group.traverse((/** @type {any} */ o) => {
+			const block = o.userData?.terrainScatter;
+			if (!block || !queryWorld) return;
+			live.add(o.uuid);
+			if (queryWorld.extra.get(o.uuid)?.key === block) return;
+			const { sets, pending } = scatterRuntime.scatterPhysicsSets(o);
+			o.updateWorldMatrix(true, false);
+			const descs = sets.length ? scatterBuild.terrainScatterDescs(RAPIER, sets, o.matrixWorld) : [];
+			queryLib.setExtra(queryWorld, o.uuid, pending ? null : block, descs, interactionGroups('default'));
+		});
+		queryLib.pruneExtra(queryWorld, live);
+	}
+}
+let queryScatterAsked = false;
+
+/**
+ * THE WORLD THIS PEER'S PLAYER COLLIDES WITH: the stepping world when we step, else (another peer steps the level)
+ * the query world, built and brought up to date here at most once a frame. Null when no world exists anywhere.
+ * The walker and the built-in flier ask through this; `ask: false` (a pack door's leaf) reads it without
+ * creating or keeping it. @param {{ask?: boolean}} [opts]
+ * @returns {{world: any, RAPIER: any, steps: number, query?: boolean} | null}
+ */
+export function playerWorldRuntime(opts = {}) {
+	if (world && RAPIER) {
+		if (queryWorld) dropQueryWorld();
+		return { world, RAPIER, steps: worldSteps };
+	}
+	// the level's walls do not leave with a player: a world whose stepping peer LEFT the room stays up for our
+	// player until Play ends (its bodies hold their last replicated poses). A run that STOPPED takes it away, as
+	// it takes the walls from the stepping peer's own player.
+	if (!get(remoteSimulating) && !(queryWorld && queryOwnerLeft)) {
+		if (queryWorld) dropQueryWorld();
+		return null;
+	}
+	const ask = opts.ask !== false;
+	if (!queryWorld && !ask) return null;
+	if (!RAPIER) {
+		if (ask) warmup().catch(() => {});
+		return null;
+	}
+	const group = get(objectsGroup);
+	if (!group) return null;
+	const now = performance.now();
+	if (ask) queryAskedAt = now;
+	if (!queryWorld) {
+		queryWorld = queryLib.createQueryWorld(RAPIER);
+		queryScanAt = 0;
+		querySyncAt = 0;
+		queryReaper = setInterval(() => {
+			if (performance.now() - queryAskedAt > QUERY_IDLE_MS) dropQueryWorld();
+		}, 1000);
+	}
+	const qw = /** @type {import('./sim/queryWorld.js').QueryWorld} */ (queryWorld);
+	// once a frame (the walker cuts a long frame into parts and asks for each)
+	if (now - querySyncAt > 4) {
+		const t0 = now;
+		const dt = querySyncAt ? (now - querySyncAt) / 1000 : 1 / 60;
+		querySyncAt = now;
+		const graphs = get(flowGraphs);
+		const revision = get(sceneRevision);
+		const locked = get(lockedObjects);
+		const f = queryScanFor;
+		if (!qw.steps || now - queryScanAt > QUERY_SCAN_MS || f.graphs !== graphs || f.revision !== revision || f.locked !== locked) {
+			queryScanAt = now;
+			queryScanFor = { graphs, revision, locked };
+			const s0 = performance.now();
+			scanQueryWorld(group);
+			const sm = performance.now() - s0;
+			queryScanMs = queryScanMs ? queryScanMs * 0.9 + sm * 0.1 : sm;
+			queryScanMax = Math.max(queryScanMax, sm);
+		}
+		queryLib.followMoving(qw);
+		// its colliders reach the scene queries on a step: a fresh world steps before its first answer
+		queryLib.stepQueryWorld(qw, dt);
+		const ms = performance.now() - t0;
+		qw.syncMs = qw.syncMs ? qw.syncMs * 0.9 + ms * 0.1 : ms;
+	}
+	return { world: qw.world, RAPIER, steps: qw.steps, query: true };
+}
+
+let queryScanMs = 0;
+let queryScanMax = 0;
+/** test/debug: the query world's size and cost (null when there is none). `bytes` (asked for) = its rapier snapshot,
+ * the size of the world's state, beside the stepping world's when this peer steps one. @param {{bytes?: boolean}} [opts] */
+export function playerQueryWorldDebug(opts = {}) {
+	const stats = queryLib.queryWorldStats(queryWorld);
+	if (!stats || !queryWorld) return stats;
+	/** @type {any} */
+	const out = { ...stats, scanMs: Math.round(queryScanMs * 1000) / 1000, scanMaxMs: Math.round(queryScanMax * 1000) / 1000, ownerLeft: queryOwnerLeft };
+	if (opts.bytes) {
+		try {
+			out.bytes = queryWorld.world.takeSnapshot().length;
+		} catch {
+			out.bytes = null;
+		}
+	}
+	return out;
+}
+/** test/debug: the STEPPING world's snapshot size (the host's), for the comparison @returns {number | null} */
+export function steppingWorldBytes() {
+	try {
+		return world ? world.takeSnapshot().length : null;
+	} catch {
+		return null;
+	}
 }
 
 /** B4: test/debug view of the world-level state (ground, bounds, timing) */

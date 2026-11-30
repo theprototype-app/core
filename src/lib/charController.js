@@ -348,7 +348,9 @@ function physicsRuntime() {
 			.catch(() => {});
 	}
 	try {
-		return physicsRef?.physicsRuntime?.() ?? null;
+		// mac-play-walls-guest: the world THIS player collides with — the stepping world, or on a peer that does not
+		// step (a guest while the host simulates) its own query world of the level's colliders
+		return (physicsRef?.playerWorldRuntime ?? physicsRef?.physicsRuntime)?.() ?? null;
 	} catch {
 		return null;
 	}

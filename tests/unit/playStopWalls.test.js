@@ -17,7 +17,8 @@ import { get } from 'svelte/store';
 
 /** the world the mocked physics module answers with (null = no simulation) */
 let rt = null;
-vi.mock('$lib/physics', () => ({ physicsRuntime: () => rt }));
+// mac-play-walls-guest: the walker asks for the world ITS PLAYER collides with (playerWorldRuntime): the fixture world
+vi.mock('$lib/physics', () => ({ physicsRuntime: () => rt, playerWorldRuntime: () => rt }));
 
 import { createSlowStepWatch, createStreakWatch, PHYSICS_SLOW_MS, PHYSICS_SLOW_STEPS, PHYSICS_GAP_MS } from '../../src/lib/overloadGuard.js';
 import { nextFrameEma, catchUpFeed, FRAME_GAP_MS, BASE_FEED, paceLimits } from '../../src/lib/simPace.js';

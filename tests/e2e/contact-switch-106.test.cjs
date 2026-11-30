@@ -300,7 +300,11 @@ h.run(async () => {
 	const m2 = await page.evaluate(() => /** @type {any} */ (window).__g106drive(3600, 60));
 	h.check(m2.length >= 1 && m2[0].level === 1 && m2[0].step === null, `7. the next overload is step 1 (${JSON.stringify(m2)})`);
 	const g2 = await state(page);
-	h.check(g2.shadowsOff && g2.contactOff, `7. step 1 = shadows off, contact still off (${g2.shadowsOff}, ${g2.contactOff})`);
+	// mac-test-health-3: what the user gets at step 1 is shadows off and NO contact pass. The pre-step's own flag is
+	// released by the governor's next decision once the pass is no longer drawn (core decide, "contact not drawn"),
+	// and on a loaded host a real decision ran before this read (N=6: shadowsOff true, contactOff false); the old check
+	// read that transient flag. The flag or the drawn pass, both say contact is off.
+	h.check(g2.shadowsOff && (g2.contactOff || g2.live === 0), `7. step 1 = shadows off, contact still off (shadows off ${g2.shadowsOff}, pre-step ${g2.contactOff}, pass built ${g2.live})`);
 	await page.evaluate(() => /** @type {any} */ (window).__tp.test.v1.qualityGovernor.releaseQuality());
 	await until(() => state(page), (v) => !v.contactOff && !v.shadowsOff && v.level === 0 && v.live > 0, '7. "Restore full quality" gives both back (the pass returns)', 20000);
 	await page.evaluate(() => {

@@ -14,6 +14,7 @@
 
 import { newGuest } from './engine.js';
 import { GUEST_MATH } from './guestMath.js';
+import { isDroppedKey } from '../userDataKeys.js'; // fix-autosave-stamp: a leaf
 
 /** userData keys a script may not write (prototype keys; everything else is the scene author's) */
 const BLOCKED_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
@@ -51,7 +52,8 @@ function userDataView(userData) {
 	const out = {};
 	if (!userData || typeof userData !== 'object') return out;
 	for (const key of Object.keys(userData)) {
-		if (BLOCKED_KEYS.has(key)) continue;
+		// fix-autosave-stamp: runtime scratch `__` keys are not the scene author's data
+		if (BLOCKED_KEYS.has(key) || isDroppedKey(key)) continue;
 		try {
 			const json = JSON.stringify(userData[key]);
 			if (json !== undefined && json.length <= USERDATA_VALUE_CAP) out[key] = JSON.parse(json);

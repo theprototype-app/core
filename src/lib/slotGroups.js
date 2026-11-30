@@ -14,6 +14,7 @@
 // geometry is written as plain data (attributes + index + groups). Single-material meshes, and slot lists whose groups
 // the generator makes itself, are written byte-identically to before.
 import * as THREE from 'three';
+import { scrubObjectJSON } from './userDataKeys.js'; // fix-autosave-stamp: a leaf
 
 /** @param {any[] | undefined} groups */
 function groupsKey(groups) {
@@ -81,7 +82,8 @@ function plainCopy(geometry) {
  * @param {any} object @param {any} [meta] passed through to toJSON (rarely needed)
  */
 export function objectToJSON(object, meta) {
-	const json = object.toJSON(meta);
+	// fix-autosave-stamp: runtime scratch `__` keys never leave (userDataKeys.js keeps the real ones)
+	const json = scrubObjectJSON(object.toJSON(meta));
 	/** @type {Map<string, any>} */
 	const swaps = new Map();
 	object.traverse?.((/** @type {any} */ node) => {

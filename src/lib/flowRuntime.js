@@ -4539,16 +4539,39 @@ const doors = new Map();
 
 /** the poses a Toggle Animation moves between: its captured ones, else closed = the base pose and
  * open = a quarter turn about Y (a door works before anyone captures anything) @param {any} data @param {any} base */
-function doorPosesOf(data, base) {
+function doorPosesOf(data, base, relative = false) {
 	const list = Array.isArray(data.poses) ? data.poses.filter((/** @type {any} */ p) => p && Array.isArray(p.p) && Array.isArray(p.r)) : [];
-	if (list.length >= 2) return list.map((/** @type {any} */ p, /** @type {number} */ i) => ({ name: String(p.name ?? (i === 0 ? 'closed' : 'pose ' + i)), p: p.p, r: p.r, s: Array.isArray(p.s) ? p.s : base.scale }));
+	if (list.length >= 2) {
+		const named = list.map((/** @type {any} */ p, /** @type {number} */ i) => ({ name: String(p.name ?? (i === 0 ? 'closed' : 'pose ' + i)), p: p.p, r: p.r, s: Array.isArray(p.s) ? p.s : base.scale }));
+		if (!relative) return named;
+		// 141.9892: one captured list drives a whole SET, so each member moves by pose k's OFFSET
+		// from pose 0, from its own base (the default poses' rule: the base plus a quarter turn)
+		const [z] = named;
+		const at = (/** @type {number[]} */ b, /** @type {(v: number, i: number) => number} */ f) => [0, 1, 2].map((i) => f(b[i], i));
+		return named.map((/** @type {any} */ q) => ({
+			name: q.name,
+			p: at(base.pos, (v, i) => v + num(q.p[i]) - num(z.p[i])),
+			r: at(base.rot, (v, i) => v + num(q.r[i]) - num(z.r[i])),
+			s: at(base.scale, (v, i) => (num(z.s[i]) ? v * (num(q.s[i]) / num(z.s[i])) : v))
+		}));
+	}
 	const closed = { name: 'closed', p: [...base.pos], r: [...base.rot], s: [...base.scale] };
 	return [closed, { name: 'open', p: [...base.pos], r: [base.rot[0], base.rot[1] + Math.PI / 2, base.rot[2]], s: [...base.scale] }];
 }
 
+/** 141.9892: does `anim` reach `uuid` through a tag / group / name selector (selectorHas, the 102b-flows test)? @param {any} anim @param {string} uuid */
+function viaManySelector(anim, uuid) {
+	for (const edge of edges) {
+		if (edge.source !== anim.id) continue;
+		const sel = nodeById(nodes, edge.target);
+		if (sel?.type === 'objectselector' && isManySelector(sel.data) && selectorHas(sel, uuid)) return true;
+	}
+	return false;
+}
+
 /** @param {any} object @param {any} base @param {any} anim @param {any} data @param {number} time @param {any} ctx */
 function applyToggleAnim(object, base, anim, data, time, ctx) {
-	const poses = doorPosesOf(data, base);
+	const poses = doorPosesOf(data, base, viaManySelector(anim, object.uuid));
 	const stamps = {
 		toggle: triggerStampFor(anim.id, ctx),
 		open: handleStamp(anim, 'open', ctx),

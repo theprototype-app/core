@@ -756,7 +756,9 @@ function longestFirst(b, names) {
 const NOT_THE_TREE = new Set(['node_modules', '.git', '.svelte-kit', 'build', 'test-results', 'coverage', '.vite', '.muxtopus-mirror', '.snap', '.mac-built-from']);
 
 // written by the dev server's own start, so a tree that has served differs from one that has not
-const GENERATED = new Set(['static/version.json', 'static/third-party-notices.html', 'static/third-party-notices.json']);
+// (.txt too: vite.config.ts writes all three, .gitignore lists all three; mac-built-app-4 measured a served tree and its
+// build clone differing only by it, so every dev-queue + built-pass diff refused)
+const GENERATED = new Set(['static/version.json', 'static/third-party-notices.html', 'static/third-party-notices.json', 'static/third-party-notices.txt']);
 
 /** A hash of a tree's files, the same in a checkout, a snapshot and a mirror of either. @param {string} root */
 function treeId(root) {

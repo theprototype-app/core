@@ -203,6 +203,11 @@ describe('identityOf: the full sha and a dirty flag, from the tree itself', () =
 			fs.writeFileSync(path.join(d, 'new.js'), 'untracked');
 			expect(identityOf(d)).toEqual({ commit: 'v9', sha, dirty: false });
 			expect(treeId(d)).not.toBe(id); // the tree key sees it instead
+			fs.rmSync(path.join(d, 'new.js'));
+			// what a dev server writes is not the tree (a served tree and its unserved build clone share a key)
+			fs.mkdirSync(path.join(d, 'static'), { recursive: true });
+			for (const f of ['version.json', 'third-party-notices.html', 'third-party-notices.json', 'third-party-notices.txt']) fs.writeFileSync(path.join(d, 'static', f), 'generated');
+			expect(treeId(d)).toBe(id);
 			fs.writeFileSync(path.join(d, 'sub', 'b.js'), '2');
 			expect(identityOf(d)).toEqual({ commit: 'v9-dirty', sha, dirty: true });
 		});

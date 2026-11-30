@@ -551,6 +551,7 @@ export const DEBUG_HOOKS = [
 	['hudViewportDrag', () => import('./hudViewportDrag')],
 	['gamepadPrefs', () => import('./gamepadPrefs')],
 	['charController', () => import('./charController')],
+	['playNotices', () => import('./play/playNotices.js')], // mac-play-notices: the Play notice queue
 	// 92-input GC4: the play views (playViewDebug / playViewKind / PLAY_VIEW_DEFAULTS)
 	['playView', () => import('./playViewSeam.js')],
 	// 92-input GC3: the pad bridge (padActionsDebug) + the device prompts follow (activeInput)

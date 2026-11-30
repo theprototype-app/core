@@ -177,7 +177,14 @@
 		padding: 0 4px;
 		border: 1px solid currentColor;
 		border-radius: 4px;
+		background: transparent; /* the global kbd chip is a light fill: on the accent button it hid the letter */
+		color: inherit;
 		font: 500 11px var(--font-ui-mono);
+	}
+	@media (pointer: coarse) {
+		.pn-act kbd {
+			display: none; /* a touch player has no P key; the button is the way */
+		}
 	}
 	.pn-more {
 		flex: none;

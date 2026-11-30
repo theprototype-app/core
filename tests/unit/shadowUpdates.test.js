@@ -290,16 +290,33 @@ describe('what makes a map redraw', () => {
 		expect(su.shadowUpdateStats().lastReason).toBe('play');
 	});
 
-	test('the shadow map switched back on, or a new type, redraws everything', async () => {
+	test('the shadow map switched back on (lightParams asks with needsUpdate), or a new type, redraws everything', async () => {
 		const w = world();
 		w.scene.add(pointLight('A', [0, 3, 0]));
 		await w.frame();
 		w.r.shadowMap.enabled = false;
 		expect(await w.frame()).toEqual([]);
 		w.r.shadowMap.enabled = true;
+		w.r.shadowMap.needsUpdate = true;
 		expect(await w.frame()).toEqual(['A']);
 		w.r.shadowMap.type = THREE.BasicShadowMap;
 		expect(await w.frame()).toEqual(['A']);
+	});
+
+	test('a pass that switches the shadow map off around itself (postprocessing depth pass) redraws nothing', async () => {
+		const w = world();
+		w.scene.add(pointLight('A', [0, 3, 0]), box('b1', [0, 1, 0]));
+		await w.frame();
+		for (let i = 0; i < 3; i++) {
+			w.scene.updateMatrixWorld();
+			const list = [w.scene.children[0]];
+			w.r.shadowMap.render(list, w.scene, w.camera);
+			w.r.shadowMap.enabled = false;
+			w.r.shadowMap.render(list, w.scene, w.camera);
+			w.r.shadowMap.enabled = true;
+			await Promise.resolve();
+		}
+		expect(w.r.drawn).toEqual([]);
 	});
 
 	test('a pass that turns autoUpdate off still draws nothing (TRAA, PiP, water)', async () => {

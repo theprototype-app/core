@@ -15,7 +15,7 @@
 //   · a fit that follows the VIEW: the sun's cascades (106 Far, `isSunLight`) and 46-media's budgeted directional
 //     shadow are fitted around the camera, so a camera move that moves their (texel-snapped) frustum redraws them;
 //   · anything the app calls a whole-world change (`markShadowsDirty`: Play start / stop, a level hop, a quality
-//     change, a context restore, the shadow map switched on, its type changed).
+//     change, a context restore), the shadow map type changing, or `shadowMap.needsUpdate` (the shadows switch).
 // A static scene under a static light therefore draws NO shadow map at all after its first frame.
 //
 // THE MOVING CASE. Point lights (six faces each) refresh at most `cubeBudget` per frame, oldest first (round
@@ -511,16 +511,16 @@ export function installShadowUpdates(renderer) {
 	if (!sm || typeof sm.render !== 'function' || sm.__shadowUpdates) return false;
 	const inner = sm.render;
 	sm.__shadowUpdates = inner;
-	let wasEnabled = sm.enabled;
 	let lastType = sm.type;
 	let forceNext = true;
 	const canvas = renderer.domElement;
 	// a restored context has empty shadow textures: everything redraws
 	canvas?.addEventListener?.('webglcontextrestored', () => markShadowsDirty('context restored'));
 	sm.render = function (/** @type {any[]} */ lights, /** @type {any} */ scene, /** @type {any} */ camera) {
+		// NOT a redraw on re-enable: postprocessing switches the shadow map off around its own depth / normal passes
+		// every frame (measured: that alone redrew every map every frame, diag2). Nothing goes stale while it is off
+		// (a change is still a change at the next check); a user's switch (lightParams) asks with needsUpdate.
 		const on = sm.enabled !== false;
-		if (on && !wasEnabled) forceNext = true;
-		wasEnabled = on;
 		// three would draw nothing, or it is a pass that asked for no shadow update: as before
 		if (!enabled || !on || !lights?.length || (sm.autoUpdate === false && sm.needsUpdate === false) || sm.type === 3 /* VSMShadowMap: receivers draw too */) {
 			if (!enabled || sm.type === 3) handBack(lights);

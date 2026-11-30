@@ -2860,6 +2860,13 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   `what_can_you_do {"tool": <family>}` in BOTH twins (core `resolveFamilyCall`, cloud Worker `resolveCall`). An
   automatic brief that cuts off the one-call way is a regression the eval shows (game_setup npc lost `path: "new"`:
   crate-guard partial 3 of 3 until its ACTION_BRIEF).
+  · **107b-tier3 — THE THIRD TIER.** `catalog.js actionTier(t)`: 1 = DESCRIBED_ACTIONS, 2 = lean, 3 = a lean action
+  whose names alone would cost `DIET.askFirst` (150) bytes or more: `listingDiet.askFirstSchema` lists NO fields, only
+  its `required` names and any consent field (word for word); its line stays. AUTOMATIC, so a new long rare action
+  lands there by itself; `listingBriefs.FIELDS_KEPT` holds a named fine tool in tier 2 when the eval shows a first call
+  needs its names. Rule (1) for a tier-3 action = action in the enum + `required` whole + consent fields whole; the help
+  answers the fine schema (`toolHelp.test.js` walks every tier-3 action). Each family's text names the help call once
+  for "field names only, or no fields". On the int-3 union (Worker catalog): 127,792 B / 51.8k tok -> 119,178 B / 47.3k, 21 actions in tier 3 (set_pivot and edit_sequence kept in tier 2 by the eval: nod, intro-cutscene).
 - **107 part 2 I1 (107b-props + 107b-scene) — PROPERTY PATHS: DESCRIBE AN OBJECT, SET BY PATH.** `list_scene {describe:
   uuid | name | "scene" | "joint:<id>", paths?}` answers every field of the target's Inspector areas as `{path, label,
   type, value, min, max, step, unit, options, nullable, readOnly, note}`; `update_objects {updates: [{uuid, set:
@@ -3045,6 +3052,55 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   or quote, so a clause added inside update_objects' property-path sentence must join it with "; " or the path
   sentence is dropped from the listing. Suites: vitest `small107b`, `small107bObjects`, `small107bView`; e2e
   `connector-small-107b` (two tabs, drawing paused).
+- **107b R1 (107b-perf) — PERFORMANCE BY TOOL.** Connector `run {record}` = the PERSON tool `perf_recording`
+  (`ai/perfRecordTool.js`, re-exported from `uiStateTool.js` so it rides that lazy chunk: the base already built 901 of
+  `MAX_BUILD_FILES` 900; the pure half is `ai/perfRecordCore.js`): `start {mode detailed (default, 1-60 s, default 10) |
+  light, name, wait (seconds, at most 30)}` · `stop` · `status` · `list` (Profiler rows + `.tpprof` Library files) ·
+  `read {recording}` · `compare {a, b}` (default the newest two, a = older) · `rename` · `keep`. A RECORDING IS A FACT
+  ABOUT ONE DEVICE: the tool reaches `perf/recorder.js` and the IndexedDB rows only, never `liveSink` / `liveWire` /
+  `watchPeer` (a unit test strips comments and greps the module), and nothing it does is sent. No new first-use kind:
+  start shows a line with Stop (`perf-record-line`, dismissed by a `perfState` subscription however the recording ends),
+  and start is REFUSED while the person's own recording runs; stop answers `startedBy: you | person`. Reads (personToolReads)
+  = status / list / read / compare. `read` in words: fps + frame time judged by the limits of the device it was RECORDED
+  on (`profileOfMeta`: xr / headset UA = vr, phone UA = phone, else desktop; `budgetFor('frameP95')`), stalls (frames
+  over 100 ms, the worst three with when and `during`, filtered to a safe token), and from a detailed recording the
+  slowest objects, materials, shadow casters, transparent overdraw, CPU phases (profilerModel `rankings` /
+  `selectionDetails`); notes are COUNTED, never quoted (they are the person's text). `keep` = `addItemFromBytes` of the
+  encoded `.tpprof` at the Library root with `share: 'no'` (the `always` sweep never shares it); the Explorer gained the
+  `perf` kind (`EXTENSIONS.perf = ['tpprof']`, gauge icon, "Performance recordings"), and opening one decodes it into the
+  Profiler. `set_quality` gained `low`, `hold` (`pinQuality`, the chip) and `full` (`keepFullQuality`, this page
+  session), all behind the same `gateDevice` Allow / Keep card with Undo; `restore` undoes them through the new
+  `unpinQuality` / `endKeepFullQuality`. `status.sceneBudget` gained `fps`, `memory {jsHeapMB, geometries}` and `stalls
+  {slowFrames, of, overMs, longTasksPerMin, longestTaskMs}` (only when non-empty; `slowFrameCount()` reads the module
+  ring because the report's `frames` parameter shadows it). Suites: vitest `perf107b`, `perfQuality107b`; e2e
+  `connector-perf-107b` (one page; THE PROOF ROW: two named recordings survive a reload and compare).
+- **107b F1 (107b-files) — FILES ROUND 2 BY TOOL.** Actions on the person tools and on `prefab`, no new tool, no wire
+  message, no save-format change, no new first-use kind. `show {action: "preview", path | id, state: next | previous}`
+  (showMore.js, rides the PANEL kind) goes through the Preview WINDOW's own `show(entry)` / `step(delta)` via
+  `fileWindows.requestPreview` (a request names its window; a window mounting after the request still takes it once,
+  `n`), so the walk is `previewSiblings` in the Explorer's order and clamps; the Explorer lands on the file's folder
+  first; never pins the Preview tab (a window of its own when none is open); refused while an image edit is unsaved.
+  `files {action: "find"}` = the Code tab's Find in files (`findSources` + `codeFind`: open tabs' unsaved text first,
+  every code node, the Library's .js, module sources with `match: ["modules"]`), a READ; a regex with a nested repeat
+  is refused (`filesCore.findQueryProblem`: it runs in the person's tab). `files {action: "save"}` = the person's own
+  Ctrl+S (`saveCodeTab`) on their dirty tabs; stale / read-only / unparsable tabs stay unsaved with the reason.
+  `files {action: "replace", object, path | id | asset, fix}` = the Inspector's Replace model (`replaceModelFromFile`:
+  same uuid, one `modelreplace` entry; sanity fixes applied unless `fix: false`); `pack:` on a pack piece or a
+  placeholder = the dialog's card (`replaceWithPackItem`); a placeholder with a Library model = a NEW object (said).
+  THE UNDO TRAP: the connector's person tools are `extraTools` in agentCore — no history batch, no action-log observer
+  — so a person-tool scene entry read as "the person at this tab changed it" and blocked undo_last of the call before;
+  `personToolEdits(name, args)` (personToolNames.js, today only files replace) makes tpAgent run such a call in a batch
+  under `executeAiTool` (person: true). `scene {versions | label | pin | restore | rename | duplicate}` (sceneTool.js;
+  pure rows `filesCore.sceneVersionRows` / `resolveVersionId`): saved versions (manifest: labels + pins replicate) AND
+  this device's checkpoints (`checkpoint:<id>`); label with no version = Save version... on the open scene; RESTORE
+  always asks the person; alone it is the hand's restore, with others in the scene it is the room PROPOSAL
+  (`requestLoadPayload`; a saved version's pointer moves in `afterApply`) — MEASURED: a local version load with a peer
+  in the same room does not hold, the travel's re-sync brings the peer's live objects back. Viewers and guests are
+  refused (the switch rule). rename = files' scene rename (Travel nodes follow); duplicate = `duplicateScene` (not
+  opened). `prefab {mode: list | tags | move | rename | update}` (worldTools.js): the Prefabs view's writers, local;
+  update from objects gives the person the toast Undo (a library edit, never history), `instances: update | reset` is
+  the one scene edit. Suites: vitest `files107b`; e2e `connector-files-107b` (two tabs, drawing paused; THE PROOF ROW:
+  a restore with B connected is the proposal on both and applies when B accepts).
 - **107b-int-1 (1.87.0) — THE WAVE'S UNION RULES.** (1) `tests/e2e/helpers.cjs` `launch()` appends
   `E2E_CHROMIUM_EXTRA_ARGS` (space-separated): a HOST's own Chromium switches, set in that machine's lane env (the Mac's
   `--disable-features=WebRtcHideLocalIpsWithMdns`: two headless pages there meet only over host candidates); never in app

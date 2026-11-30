@@ -2,10 +2,10 @@
 // Run: node test/catalog.test.mjs
 import fs from 'node:fs';
 import { createHash } from 'node:crypto';
-import { buildCatalog, connectorInstructions, annotate, guidanceGaps, withGuidance, CATALOG_FORMAT, CONNECTOR_FAMILIES, CONNECTOR_STANDALONE, connectorView, listedTool, withConsent, helpCall, HELPED, CONSENT_TOOLS, resolveFamilyCall, sayFamilyNames, sayToolNames, familyNames } from '../src/catalog.js';
+import { buildCatalog, connectorInstructions, annotate, guidanceGaps, withGuidance, CATALOG_FORMAT, CONNECTOR_FAMILIES, CONNECTOR_STANDALONE, connectorView, listedTool, withConsent, helpCall, HELPED, CONSENT_TOOLS, resolveFamilyCall, sayFamilyNames, sayToolNames, familyNames, actionTier } from '../src/catalog.js';
 import { BRIDGE_TOOL_NAMES } from '../src/mcpTools.js';
-import { DIET, LISTING_BUDGET, MORE, CONSENT, brief, dietSchema, leanSchema, repeatsName, sentences, shareFields } from '../src/listingDiet.js';
-import { CONNECTOR_BRIEF, ACTION_BRIEF, DESCRIBED_ACTIONS } from '../src/listingBriefs.js';
+import { DIET, LISTING_BUDGET, MORE, CONSENT, askFirstSchema, brief, dietSchema, leanSchema, repeatsName, sentences, shareFields } from '../src/listingDiet.js';
+import { CONNECTOR_BRIEF, ACTION_BRIEF, DESCRIBED_ACTIONS, FIELDS_KEPT } from '../src/listingBriefs.js';
 
 let pass = 0;
 let fail = 0;
@@ -200,6 +200,13 @@ check('catalog.json: 78 adds create_shape {path}, no new connector name', (() =>
 	check('diet: a consent text is never shortened', d.properties.confirmId.description === schema.properties.confirmId.description && leanSchema(schema).properties.confirmId.description === schema.properties.confirmId.description);
 	const lean = leanSchema(schema);
 	check('diet: a lean schema keeps names, structure, enums and required; no scalar types, limits or prose', Object.keys(lean.properties).join() === 'name,at,kind,confirmId' && lean.properties.at.type === 'array' && lean.properties.at.minItems === undefined && lean.properties.kind.enum.join() === 'a,b' && lean.properties.kind.type === undefined && lean.properties.kind.description === undefined && lean.required.join() === 'at');
+	// 107b-tier3: the third tier keeps only consent fields and `required`
+	const ask = askFirstSchema(schema);
+	check('tier3: an ask-first schema keeps the consent field word for word and required, nothing else', Object.keys(ask.properties).join() === 'confirmId' && ask.properties.confirmId.description === schema.properties.confirmId.description && ask.required.join() === 'at');
+	check('tier3: an ask-first schema with no consent field and nothing required is a bare object', JSON.stringify(askFirstSchema({ type: 'object', properties: { x: { type: 'number', description: 'x' } } })) === '{"type":"object"}');
+	const longLean = { name: 'rare_tool', inputSchema: { type: 'object', properties: Object.fromEntries(Array.from({ length: 20 }, (_, i) => ['field' + i, { type: 'object', properties: { a: { enum: ['one', 'two'] } } }])) } };
+	check('tier3: a rarer action whose names cost >= DIET.askFirst is tier 3; a short one stays tier 2', actionTier(longLean) === 3 && actionTier({ name: 'rare_small', inputSchema: { type: 'object', properties: { x: { type: 'number' } } } }) === 2);
+	check('tier3: a described action is tier 1 whatever its size', actionTier({ ...longLean, name: [...DESCRIBED_ACTIONS][0] }) === 1);
 	const sh = shareFields([['a', { type: 'object', properties: { color: { type: 'string', description: 'hex' }, x: { type: 'number', description: 'only a' } } }], ['b', { type: 'object', properties: { color: { type: 'string', description: 'hex' } } }]]);
 	check('diet: a field described the same in two actions is written once', JSON.stringify(sh.shared) === '[["color","hex"]]' && sh.actions[0][1].properties.color.description === undefined && sh.actions[0][1].properties.color.type === 'string' && sh.actions[0][1].properties.x.description === 'only a');
 	check('diet: withConsent appends a consent sentence the short form left out, word for word', withConsent('Sets the sky. It answers needsConfirm, then repeat with confirmId. One undo step.', 'Sets the sky.') === 'Sets the sky. It answers needsConfirm, then repeat with confirmId.');
@@ -215,7 +222,7 @@ check('catalog.json: 78 adds create_shape {path}, no new connector name', (() =>
 	const list = v.tools.filter((/** @type {any} */ t) => !out.has(t.name));
 	const total = list.reduce((/** @type {number} */ n, /** @type {any} */ t) => n + size(JSON.stringify({ name: t.name, description: t.description, inputSchema: t.inputSchema, annotations: t.annotations })), 0);
 	console.log('     the connector listing: ' + list.length + ' tools, ' + total + ' bytes (budget ' + LISTING_BUDGET + ')');
-	check('diet: the connector listing fits the budget (107 T0 110 KB, raised once to 125 KB in 107b-int-1)', total <= LISTING_BUDGET);
+	check('diet: the connector listing fits the budget (107 T0 110 KB, raised once to 125 KB in 107b-int-1, to 135 KB in 107b-int-3)', total <= LISTING_BUDGET);
 	/** every field path of a schema, with its enum @param {any} s @param {string} at @param {Map<string, string>} into */
 	const paths = (s, at, into) => {
 		if (!s || typeof s !== 'object') return into;
@@ -232,6 +239,8 @@ check('catalog.json: 78 adds create_shape {path}, no new connector name', (() =>
 	};
 	/** @type {string[]} */
 	const lost = [];
+	/** @type {string[]} */
+	const tier3 = [];
 	const same = (/** @type {any} */ fine, /** @type {any} */ shown, /** @type {string} */ where) => {
 		const got = paths(shown, '', new Map());
 		for (const [p, e] of paths(fine, '', new Map())) if (got.get(p) !== e) lost.push(where + p);
@@ -246,12 +255,24 @@ check('catalog.json: 78 adds create_shape {path}, no new connector name', (() =>
 		const batch = CONNECTOR_FAMILIES[t.name].batch;
 		for (const [action, fine] of Object.entries(actions)) {
 			if (batch?.key === action) same(fineBy.get(fine).inputSchema.properties[action], t.inputSchema.properties[action], t.name + '.' + action);
-			else same(fineBy.get(fine).inputSchema, t.inputSchema.properties[action], t.name + '.' + action);
+			// 107b-tier3: a third-tier action lists no fields; its required names and consent fields stay whole, and
+			// what_can_you_do {tool, action} answers the fine tool's own schema (toolHelp.test.js)
+			else if (actionTier(fineBy.get(fine)) === 3) {
+				const shown = t.inputSchema.properties[action];
+				const fs0 = fineBy.get(fine).inputSchema;
+				if ((fs0.required ?? []).join() !== (shown.required ?? []).join()) lost.push(t.name + '.' + action + '#required');
+				for (const [name, p] of Object.entries(fs0.properties ?? {}))
+					if (typeof p?.description === 'string' && CONSENT.test(p.description) && !(shown.properties?.[name] || v.families[t.name] && t.description.includes(name + ' = '))) lost.push(t.name + '.' + action + '.' + name + ' (consent)');
+				tier3.push(t.name + '.' + action);
+			} else same(fineBy.get(fine).inputSchema, t.inputSchema.properties[action], t.name + '.' + action);
 			if (batch?.key !== action && !t.inputSchema.properties.action.enum.includes(action)) lost.push(t.name + ' action ' + action);
 		}
 	}
 	if (lost.length) console.log('     lost: ' + lost.slice(0, 12).join(', '));
-	check('diet: no argument, enum value or required field of any tool or action is missing from the listing', lost.length === 0);
+	check('diet: no argument, enum value or required field of any tool or action is missing from the listing (tier 3: required + consent fields)', lost.length === 0);
+	console.log('     tier 3 (no fields listed): ' + tier3.length + ' actions: ' + tier3.join(', '));
+	check('tier3: the committed listing has third-tier actions, and every family text says how to read one', tier3.length > 0 && list.filter((/** @type {any} */ t) => v.families[t.name]).every((/** @type {any} */ t) => t.description.includes('or with no fields, wants what_can_you_do {"tool": "' + t.name + '", "action": "<action>"} first')));
+	check('tier3: no consent tool and no action named in FIELDS_KEPT is in the third tier', ![...CONSENT_TOOLS, ...FIELDS_KEPT].some((n) => tier3.some((a) => v.families[a.split('.')[0]]?.[a.split('.')[1]] === n)));
 	// consent: every needsConfirm / confirmId sentence of a tool's own text is in its listing, word for word
 	const own = (/** @type {any} */ t) => String(t.description).split('\n').filter((/** @type {string} */ l) => !v.instructions.split('\n').includes(l) && !committed.instructions.split('\n').includes(l)).join('\n');
 	/** @type {string[]} */

@@ -7,7 +7,7 @@ import { FAMILY_ACTIONS } from '../../src/lib/agent/toolFamilies.js';
 import { BRIDGE_HELP } from '../../src/lib/connector/bridgeHelp.js';
 import { WHAT_CAN_YOU_DO_SCHEMA } from '../../src/lib/agent/voiceHelp.js';
 import { helpHint, BRIDGE_SCHEMAS, CONNECTOR_SCHEMAS } from '../../src/lib/connector/dispatcher.js';
-import { CONNECTOR_FAMILIES, HELPED, sayToolNames, familyNames } from '../../tools/agent/src/catalog.js';
+import { CONNECTOR_FAMILIES, HELPED, sayToolNames, familyNames, actionTier } from '../../tools/agent/src/catalog.js';
 import { bridgeTools, connectorOnlyTools } from '../../tools/agent/src/mcpTools.js';
 import { DESCRIBED_ACTIONS } from '../../tools/agent/src/listingBriefs.js';
 import { validateArgs } from '../../src/lib/connector/argsSchema.js';
@@ -34,6 +34,20 @@ describe('toolHelp (107 T0)', () => {
 		for (const [name, text] of Object.entries(BRIDGE_HELP)) {
 			expect(text).toBe(theirs.find((t) => t.name === name).description);
 			expect(BRIDGE_SCHEMAS[name] ?? CONNECTOR_SCHEMAS[name]).toBeTruthy();
+		}
+	});
+
+	it('107b-tier3: every third-tier action (no fields in the listing) answers its whole schema in one help call', () => {
+		const fine = catalogJson.tools.map((t) => ({ name: t.name, description: t.description, parameters: t.inputSchema }));
+		const byName = new Map(catalogJson.tools.map((t) => [t.name, t]));
+		const tier3 = Object.entries(catalogJson.connector.families).flatMap(([family, actions]) => Object.entries(actions).filter(([, tool]) => byName.has(tool) && actionTier(byName.get(tool)) === 3).map(([action, tool]) => [family, action, tool]));
+		expect(tier3.length).toBeGreaterThan(10);
+		for (const [family, action, tool] of tier3) {
+			const listed = catalogJson.connector.tools.find((t) => t.name === family).inputSchema.properties[action];
+			expect(Object.keys(listed.properties ?? {}).every((k) => /needsConfirm|confirmId/.test(byName.get(tool).inputSchema.properties[k]?.description ?? ''))).toBe(true);
+			const help = toolHelp(fine, { tool: family, action });
+			expect(help.fields).toEqual(byName.get(tool).inputSchema);
+			expect(help.help).toBe(byName.get(tool).description);
 		}
 	});
 

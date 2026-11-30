@@ -19,7 +19,8 @@
 		openPreviewCog,
 		setPreviewWindow,
 		setPreviewMode,
-		closePreviewGuarded
+		closePreviewGuarded,
+		previewRequest
 	} from '$lib/fileWindows';
 	// uir-preview: Pin to dock + View | Edit (owner 2026-11-09)
 	import { confirmLeaveEditor, imageEditorDirty as previewEditDirty } from '$lib/image/imageEditorState';
@@ -635,6 +636,19 @@
 		const next = stepFn($previewSiblings.entries, walkId, delta);
 		if (next) void show(next);
 	}
+
+	// 107b F1: the assistant's show {action: "preview"} goes through this window's own show / step (fileWindows
+	// previewRequest): once per request, and only the request that names this window
+	let requestDone = 0;
+	$effect(() => {
+		const r = $previewRequest;
+		if (!r || r.winId !== winId || r.n <= requestDone) return;
+		untrack(() => {
+			requestDone = r.n;
+			if (r.entry) void show(r.entry);
+			else if (r.delta) step(r.delta);
+		});
+	});
 
 	/** View | Edit. Edit needs a library image; leaving Edit asks when there are unsaved edits. */
 	async function setMode(next: 'view' | 'edit') {

@@ -14,7 +14,7 @@ import { IMPORT_MODEL_TOOL } from '$lib/ai/importModel.js'; // 56 C9
 import { IMPORT_SHAPE_TOOL } from '$lib/ai/importShape.js'; // diorama2 item 9
 import { UPLOAD_ASSET_TOOL } from '$lib/ai/uploadAsset.js'; // diorama2 items 16 + 24
 import { IMPORT_FILE_TOOL } from '$lib/ai/importFile.js'; // 66 S4b
-import { PERSON_AI_TOOLS, runPersonTool } from '$lib/ai/personTools.js'; // 104 C1-C3
+import { PERSON_AI_TOOLS, runPersonTool, personToolEdits } from '$lib/ai/personTools.js'; // 104 C1-C3; 107b F1: personToolEdits
 import { physicsToolsEnabled, forcePhysicsTools } from '$lib/ai/flowTools.js';
 import { meshGenReady } from '$lib/ai/meshProviders.js';
 import { behaviourHost } from '$lib/ai/aiExtensions.js';
@@ -477,10 +477,23 @@ export function createTpAgent(extra = {}) {
 				t.function.name,
 				{
 					schema: { description: t.function.description, parameters: t.function.parameters },
-					run: (/** @type {any} */ args, /** @type {import('./agentCore.js').AgentCall | undefined} */ call) => runPersonTool(t.function.name, args, { by: byOf(call), owner: ownerOfCall(call) })
+					run: (/** @type {any} */ args, /** @type {import('./agentCore.js').AgentCall | undefined} */ call) =>
+						personToolEdits(t.function.name, args) ? personSceneEdit(t.function.name, args, call) : runPersonTool(t.function.name, args, { by: byOf(call), owner: ownerOfCall(call) })
 				}
 			])
 		);
+	/** 107b F1: a person-tool call that makes a SCENE undo step (files {replace}) runs as every other connector edit does:
+	 * inside one history batch and under the action log's observer, so undo_last takes it back and sees it as the agent's
+	 * own step (an unobserved entry read as "the person at this tab changed it" and blocked undoing the call before it)
+	 * @param {string} name @param {any} args @param {import('./agentCore.js').AgentCall} [call] the call's own app (1.88.1: by + owner per call) */
+	const personSceneEdit = async (name, args, call) => {
+		beginHistoryBatch();
+		try {
+			return await executeAiTool(name, args, { person: true, by: byOf(call), owner: ownerOfCall(call) });
+		} finally {
+			endHistoryBatch(String(labelOf(call) ?? 'Agent') + ': ' + name);
+		}
+	};
 	/** the tools only an agent page has @returns {Record<string, any>} */
 	const agentPageTools = () => ({
 			install_modules: {

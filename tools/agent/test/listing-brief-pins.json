@@ -1,7 +1,7 @@
 {
 	"status": {
-		"description": "22a0e3dc6a1c",
-		"brief": "94aeb9997fde"
+		"description": "bb9d2502cd86",
+		"brief": "13b395b5f0a3"
 	},
 	"screenshot": {
 		"description": "5eb8e1c5b4d5",
@@ -48,12 +48,12 @@
 		"brief": "349acd317840"
 	},
 	"files": {
-		"description": "2b2d4290a50d",
-		"brief": "7b2c48d0aee0"
+		"description": "f2b8eadc21a6",
+		"brief": "04a4736ca4e4"
 	},
 	"show": {
-		"description": "61c3203a2a53",
-		"brief": "f11b8c51d591"
+		"description": "d6b3db74fc81",
+		"brief": "ad839efed8e7"
 	},
 	"create_mesh": {
 		"description": "a0a2ac2666ff",
@@ -116,8 +116,8 @@
 		"brief": "2c98b37dfcde"
 	},
 	"set_quality": {
-		"description": "077c83543726",
-		"brief": "c89fb39ab411"
+		"description": "e188c24f1957",
+		"brief": "0a2e360b7ad6"
 	},
 	"set_look_preset": {
 		"description": "3c0937381c59",
@@ -194,6 +194,10 @@
 	"press_game": {
 		"description": "cf21bf9e845b",
 		"brief": "e85a0f4a8a18"
+	},
+	"perf_recording": {
+		"description": "28e7635a821c",
+		"brief": "9ba32eedcc8a"
 	},
 	"terrain": {
 		"description": "f69b1c79a7b4",

@@ -647,7 +647,7 @@ export async function showTool(args, ctx = {}) {
 	// 107b-small (S1): the view settings and saved views only read too
 	if (raw === 'view' && String(a.state ?? '') === 'list') return V.viewState();
 	// 107-select-files: reveal (Explorer), select (no camera), flow (Flow editor) ride the panel kind's answer (MORE_KIND)
-	if (!['panel', 'camera', 'code', 'layout', 'arrange', 'reveal', 'select', 'flow', 'view'].includes(raw)) return fail('action: panel, panels, layout, arrange, camera, code, reveal, select, flow, view or back');
+	if (!['panel', 'camera', 'code', 'layout', 'arrange', 'reveal', 'select', 'flow', 'view', 'preview'].includes(raw)) return fail('action: panel, panels, layout, arrange, camera, code, reveal, select, flow, view, preview or back');
 	// rule 2 first: a denied or unknown panel is refused without asking and without spending the minute's calls
 	if (raw === 'panel') {
 		const asked = String(a.name ?? a.panel ?? '');

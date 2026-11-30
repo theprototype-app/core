@@ -32,11 +32,11 @@
 //  10 file text is data: every read says so (DATA_NOTE)
 
 import { get } from 'svelte/store';
-import { explorerItems, explorerFolders, itemBlob, itemById, loadExplorer, updateItemBytes } from '../explorer';
+import { explorerItems, explorerFolders, itemBlob, itemById, itemByHash, loadExplorer, updateItemBytes } from '../explorer';
 import { recycleBinEnabled, deletedLog, isFolderRow, folderRowId, canRestoreDeleted, restoreDeletedItem, restoreDeletedFolder, buildDeletedTree } from '../sharedLibrary';
 import { createCodeFile, createCodeFolder, renameCodeEntry, moveCodeEntry, deleteCodeEntry, deleteCounts, refusal } from '../codeFiles';
 import { nodesBoundTo } from '../scriptAssets';
-import { codeTabs } from '../codeWorkspace';
+import { codeTabs, saveCodeTab, findSources } from '../codeWorkspace';
 import { isDirty } from '../codeTabs';
 import { offerUndo } from '../undoToast';
 import { showToast } from '../../stores/appStore';
@@ -64,7 +64,12 @@ import {
 	byteLength,
 	createRateLimit,
 	usersOfFile,
-	holdsValue
+	holdsValue,
+	FIND_MAX_HITS,
+	FIND_MATCH,
+	findQueryProblem,
+	findHitRow,
+	findInSources
 } from './filesCore.js';
 
 const writes = createRateLimit();
@@ -589,6 +594,191 @@ function restoreAction(args, by) {
 	return { restored: 'file', name: row.name, path: now ? pathOfItem(now, get(explorerFolders)) : row.name, id: now?.id };
 }
 
+// ---------------------------------------------------------------- 107b F1: save the Code tabs, find in files
+
+/** a tab as an answer names it @param {any} t */
+const tabRow = (t) => ({ tab: t.title, kind: t.kind === 'node' ? 'script node' : t.kind === 'behaviour' ? 'behaviour node' : t.kind, ...(isDirty(t) ? { unsaved: true } : {}), ...(t.readOnly ? { readOnly: true } : {}) });
+
+/**
+ * "Save it" / "save all my scripts": the person's own Save (Ctrl+S) on their open Code tabs — their text, their
+ * parse check, the same write and hot reload (codeWorkspace.saveCodeTab). Never types into a buffer. A tab whose
+ * source changed somewhere else since it opened (stale) is left for the person: Save would write over that change,
+ * and the tab's own Load theirs / Keep mine is their choice. A read-only tab has nothing to save.
+ * @param {any} args @param {string} by
+ */
+async function saveAction(args, by) {
+	const all = /** @type {any[]} */ (get(codeTabs));
+	let tabs = all.filter((t) => isDirty(t));
+	if (args.path || args.id) {
+		const { folders, items } = visibleRows();
+		const r = resolveRef(args, folders, items);
+		if (r.type !== 'file') return fail(r.type === 'folder' ? 'save: a file open in the Code tab, not a folder' : notFound(r, 'file'));
+		const tab = all.find((t) => t.kind === 'file' && t.itemId === r.item.id);
+		if (!tab) return fail('"' + r.item.name + '" is not open in the person\'s Code tab: nothing to save (files {action: "write"} changes a file\'s stored text)');
+		if (!isDirty(tab)) return { saved: [], note: '"' + tab.title + '" has no unsaved changes.' };
+		tabs = [tab];
+	}
+	if (!tabs.length) return { saved: [], open: all.slice(0, 30).map(tabRow), note: all.length ? 'No Code tab has unsaved changes.' : 'The Code tab has nothing open.' };
+	/** @type {any[]} */
+	const saved = [];
+	/** @type {any[]} */
+	const left = [];
+	for (const t of tabs.slice(0, 30)) {
+		if (t.readOnly) left.push({ ...tabRow(t), why: 'read-only (a module source): "Make editable copy" makes one that saves' });
+		else if (t.stale) left.push({ ...tabRow(t), why: 'its source changed somewhere else since the person opened it: they choose Load theirs or Keep mine on the tab' });
+		else {
+			const r = await saveCodeTab(t.id, { quiet: true });
+			if (r.ok) saved.push({ tab: t.title, kind: tabRow(t).kind, ...(r.nodes ? { nodes: r.nodes } : {}) });
+			else left.push({ ...tabRow(t), why: r.error ? 'line ' + r.error.line + ': ' + r.error.message + ' (nothing written; the tab shows the error)' : 'not saved (someone else is editing that object, or its node is gone)' });
+		}
+	}
+	writes.note();
+	if (saved.length) showToast(by + ' saved ' + (saved.length === 1 ? '"' + saved[0].tab + '"' : saved.length + ' Code tabs') + (left.length ? ' (' + left.length + ' not saved)' : ''));
+	return {
+		saved,
+		...(left.length ? { notSaved: left } : {}),
+		note: 'The person\'s own Save (Ctrl+S): a node tab\'s code runs from now on, as their own save makes it.'
+	};
+}
+
+/**
+ * Find in files: every source the Code tab's Find in files searches (codeWorkspace.findSources: the open tabs
+ * first with their unsaved text, every Script / Behaviour / built-in code node in every flow, the Library's .js
+ * files; module sources with match "modules"), through its own matcher (codeFind.findInSources). A read.
+ * @param {any} args
+ */
+async function findAction(args) {
+	const query = String(args.text ?? args.find ?? '');
+	/** @type {string[]} */
+	const match = Array.isArray(args.match) ? args.match.map(String) : [];
+	const bad = match.filter((m) => !FIND_MATCH.includes(m));
+	if (bad.length) return fail('match: any of ' + FIND_MATCH.join(', '));
+	const problem = findQueryProblem(query, match.includes('regex'));
+	if (problem) return fail(problem);
+	const sources = await findSources({ modules: match.includes('modules') });
+	const out = findInSources(sources, query, { caseSensitive: match.includes('case'), wholeWord: match.includes('word'), regex: match.includes('regex'), maxMatches: FIND_MAX_HITS });
+	if (out.error) return fail('text: not a pattern (' + out.error + ')');
+	const tabs = /** @type {any[]} */ (get(codeTabs));
+	const folders = /** @type {any[]} */ (get(explorerFolders));
+	const pathOfItemId = (/** @type {string} */ id) => {
+		const it = itemById(id);
+		return it ? pathOfItem(it, folders) : null;
+	};
+	const byKey = new Map(sources.map((s) => [s.key, s]));
+	const hits = out.results.map((r) => {
+		const src = /** @type {any} */ (byKey.get(r.key) ?? { title: r.title, request: {} });
+		const tab = src.request?.tabId ? tabs.find((t) => t.id === src.request.tabId) : null;
+		return findHitRow(src, r.matches, { tab, pathOfItemId });
+	});
+	return {
+		text: query,
+		hits,
+		total: out.total,
+		...(out.capped ? { capped: true, narrow: 'More than ' + FIND_MAX_HITS + ' matches: narrow the text (match "word" or "case").' } : {}),
+		searched: sources.length + ' sources' + (match.includes('modules') ? ' (module sources included)' : ' (module sources: match "modules")'),
+		note: DATA_NOTE + ' Show one to the person with show {action: "code", path | node, line}.'
+	};
+}
+
+// ---------------------------------------------------------------- 107b F1: replace a model in place
+
+/**
+ * "Replace this placeholder with the pine tree": the object stays THIS object — its uuid (flows, notes, joints,
+ * HUD bindings follow), name, pose and the data a person set on it — only the model changes. The hand's own paths:
+ *   a Library model (path / id, or asset "lib:<hash>") -> modelReplace.replaceModelFromFile (the Inspector's
+ *     "Replace model...": one `modelreplace` undo entry, clips kept by bone name, edited materials carried over);
+ *     a still-loading placeholder takes the Replace model dialog's library route (a new object: said so)
+ *   a pack model (asset "pack:<pack>/<item>") on a pack piece or a placeholder -> replaceModel.replaceWithPackItem
+ *     (the dialog's card: the same uuid as a new stub every peer refills); on any other model its file is read and
+ *     replaced from it as above.
+ * Sanity issues (a ~100x size jump, a Z-up export) take the dialog's first button (fix, then replace) unless fix: false.
+ * @param {any} args @param {string} by
+ */
+async function replaceAction(args, by) {
+	const uuid = String(args.object ?? '').trim();
+	/** @type {any} */
+	const group = get(objectsGroup);
+	const obj = uuid ? group?.getObjectByProperty('uuid', uuid) : null;
+	if (!obj || obj === group) return fail('object: the uuid of the model to replace (list_scene gives it)');
+	const [mr, rm, refs, { isReplaceableModel }, physics] = await Promise.all([import('../modelReplace'), import('../replaceModel'), import('../packRefs'), import('../modelTarget'), import('../physics')]);
+	const holder = mr.modelLockedByOther(uuid);
+	if (holder) return fail('"' + (obj.name || 'that object') + '" is being edited by someone else: it can be replaced when they let go', { refused: true });
+	if (get(physics.simulating)) return fail('the simulation is running: stop it first (control_simulation), then replace', { refused: true });
+	const placeholder = refs.isLoadingStub(obj) || !!obj.userData?.packStub;
+	/** @type {{kind: 'lib', item: any} | {kind: 'pack', payload: any, name: string} | null} */
+	let src = null;
+	if (args.asset) {
+		// the ids assets search gives, read here (not through worldTools: a second importer splits it into chunk files)
+		const m = /^(lib|pack|prefab|cc0):(.{1,300})$/.exec(String(args.asset).trim());
+		if (!m) return fail('asset: a model id from assets search: lib:<hash> or pack:<pack>/<item>');
+		if (m[1] === 'prefab') return fail('a prefab is placed as new objects (assets {action: "place"}), not swapped into one: give a model (path, lib:... or pack:...)');
+		if (m[1] === 'cc0') return fail('asset: a CC0 material or sky is not a model');
+		if (m[1] === 'lib') {
+			src = { kind: 'lib', item: itemByHash(m[2]) };
+		} else {
+			const at = m[2].indexOf('/');
+			if (at < 1) return fail('asset: "pack:<pack>/<item>" as assets search gives it');
+			const pk = await import('../packs');
+			if (!(/** @type {any[]} */ (get(pk.packs)).length)) await pk.loadPacks();
+			const pack = pk.packByName(m[2].slice(0, at));
+			if (!pack) return fail('asset: no pack called "' + m[2].slice(0, at).slice(0, 40) + '"');
+			const it = /** @type {any[]} */ (await pk.listPackItems(pack)).find((i) => i.name === m[2].slice(at + 1));
+			if (!it?.glbUrl) return fail('asset: the pack "' + pack.title + '" has no model "' + m[2].slice(at + 1).slice(0, 40) + '"');
+			src = { kind: 'pack', payload: { url: it.glbUrl, name: it.name, packName: pack.name }, name: String(it.label || it.name) };
+		}
+	} else if (args.path || args.id) {
+		const { folders, items } = visibleRows();
+		const r = resolveRef(args, folders, items);
+		if (r.type !== 'file') return fail(r.type === 'folder' ? 'path: a model file, not a folder' : notFound(r, 'file'));
+		src = { kind: 'lib', item: r.item };
+	} else return fail('replace: object (the uuid) and the new model: path / id of a Library model, or asset (lib:... / pack:... from assets search)');
+	if (!src || (src.kind === 'lib' && !src.item)) return fail('that model is not in the Library on this device');
+	const before = { name: obj.name, uuid };
+	if (src.kind === 'lib' && src.item.kind !== 'object') return fail('"' + src.item.name + '" is a ' + src.item.kind + ', not a 3D model');
+	writes.note();
+	if (src.kind === 'pack' && (placeholder || refs.packRefOf(obj))) {
+		const ok = rm.replaceWithPackItem(uuid, { glbUrl: src.payload.url, name: src.payload.name, label: src.name, packName: src.payload.packName });
+		if (!ok) return fail('that pack item cannot be referenced here');
+		showToast(by + ' replaced "' + (before.name || 'the model') + '" with ' + src.name);
+		return { replaced: before.name || uuid, object: uuid, with: src.name, from: 'pack', sameObject: true, note: 'The same object (uuid, pose, flows, data): its new pack file loads on every peer. One undo step (undo_last).' };
+	}
+	if (src.kind === 'lib' && placeholder) {
+		const fresh = await rm.replaceWithLibraryItem(uuid, src.item);
+		if (!fresh) return fail('the library model could not be placed (the file may be unreadable)');
+		return { replaced: before.name || uuid, with: src.item.name, from: 'library', object: fresh, was: uuid, sameObject: false, note: 'A placeholder takes a Library model as a NEW object (the Replace model dialog\'s rule): its uuid is now ' + fresh + '. Call list_scene before editing it.' };
+	}
+	if (!isReplaceableModel(obj)) return fail('"' + (obj.name || 'that object') + '" has no model to replace (a light, camera, path, measurement, terrain or water)', { refused: true });
+	/** @type {File | null} */
+	let file = null;
+	if (src.kind === 'lib') {
+		const blob = await itemBlob(src.item.id);
+		if (!blob) return fail('the bytes of "' + src.item.name + '" are not on this device yet: try again in a moment');
+		file = new File([blob], src.item.name);
+	} else {
+		try {
+			const res = await fetch(src.payload.url);
+			if (!res.ok) throw new Error(String(res.status));
+			file = new File([await res.blob()], String(src.payload.name).match(/\.\w+$/) ? src.payload.name : src.payload.name + '.glb');
+		} catch {
+			return fail('the pack file of "' + src.name + '" could not be fetched (it needs the network)');
+		}
+	}
+	const report = await mr.replaceModelFromFile(uuid, file, { source: 'menu', fixes: args.fix === false ? 'skip' : 'apply' });
+	if (!report) return fail('the model was not replaced (the file could not be read as a model, or the object changed meanwhile)');
+	return {
+		replaced: before.name || uuid,
+		object: uuid,
+		with: src.kind === 'lib' ? src.item.name : src.name,
+		from: src.kind === 'lib' ? 'library' : 'pack',
+		sameObject: true,
+		...(report.kept.length ? { clipsKept: report.kept } : {}),
+		...(report.dropped.length ? { clipsDropped: report.dropped.map((d) => d.name) } : {}),
+		...(report.issues.length ? { issues: report.issues.map((i) => i.message), fixed: report.fixed } : {}),
+		...(report.materials ? { materialsKept: report.materials } : {}),
+		note: 'The same object (uuid, name, pose, flows, data); only the model changed, for everyone. One undo step (undo_last).' + (report.issues.length && !report.fixed ? ' Replaced as it is (fix: false).' : '')
+	};
+}
+
 /**
  * The tool. `by` = how the person's lines name the assistant ("Claude", "The assistant").
  * @param {any} args @param {{by?: string, owner?: string}} [ctx] `owner`: the call's own identity (questions it may read)
@@ -622,8 +812,14 @@ export async function filesTool(args, ctx = {}) {
 			return deleteAction(a, by, ctx.owner);
 		case 'restore':
 			return restoreAction(a, by);
+		case 'save':
+			return saveAction(a, by);
+		case 'find':
+			return findAction(a);
+		case 'replace':
+			return replaceAction(a, by);
 		default:
-			return fail('action: one of list, read, create, write, rename, move, delete, restore');
+			return fail('action: one of list, read, find, create, write, save, rename, move, delete, restore, replace');
 	}
 }
 

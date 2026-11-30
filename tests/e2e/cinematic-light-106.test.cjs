@@ -12,12 +12,16 @@
 //
 // GPU: wants a GPU slot (E2E_GPU=1, real WebGPU). On software GL `debugCinematicSoftware=1` lets it run on SwiftShader
 // (slow; the frame-work comparison is then reported, not asserted). No WebGPU at all = SKIP with the reason.
+// On a Mac the suite asks for the machine's GPU itself (h.WEBGPU_ARGS:
+// --enable-gpu), and h.webgpuPremise checks it is not a software adapter (allowed only on the GitHub runner or with
+// E2E_SOFTWARE_WEBGPU=1).
 //
 //   APP_URL=https://theprototype.app:7202/ E2E_PC= e2e-slot --local --dev $PWD 7202 -- env E2E_GPU=1 node tests/e2e/cinematic-light-106.test.cjs
 const h = require('./helpers.cjs');
 
 const GPU = process.env.E2E_GPU === '1';
-const ARGS = [...(GPU ? h.GPU_ARGS : []), '--enable-unsafe-webgpu', '--enable-features=Vulkan'];
+// WEBGPU_ARGS: this machine's GPU on a slot that hands no GPU_ARGS (on a Mac: --enable-gpu, or WebGPU is SwiftShader)
+const ARGS = [...(GPU ? h.GPU_ARGS : []), ...h.WEBGPU_ARGS];
 const STORAGE = { debugCinematicSoftware: '1' };
 
 setTimeout(() => {
@@ -159,6 +163,8 @@ h.run(async () => {
 		h.check(true, `SKIPPED: the view is not offered in this browser (${(await state(page)).why})`);
 		return h.finish(browser);
 	}
+	// the premise: a hardware adapter (helpers webgpuPremise; a Mac without --enable-gpu got SwiftShader)
+	await h.webgpuPremise(page);
 
 	// ---- the room (baked later in 6): a smooth floor that reflects, walls, coloured boxes, a sun, one moving ball --
 	const made = await page.evaluate(async () => {

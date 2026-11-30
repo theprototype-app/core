@@ -211,6 +211,57 @@ describe('a run with a skip: the desk summary, baseline save and diff', () => {
 	}
 });
 
+describe('merged runs: a skip that another run proved is not a skip (the release rule reads this count)', () => {
+	const at = (/** @type {any} */ x = {}) => ({ rc: 0, secs: 1, pass: 0, fail: 0, last: '', fps: [], ...x });
+	const run = (/** @type {string} */ name, /** @type {any[]} */ results) => ({ name, root: '/', commit: 'c', slot: 's', started: name, secs: 1, results });
+	const bl = { tag: 'v0', commit: 'c', made: 't', runs: [], suites: { exp: { status: 'pass', fps: [] }, other: { status: 'pass', fps: [] } } };
+	const dev = run('dev', [
+		{ name: 'a', status: 'pass', first: at({ pass: 2 }), fps: [] },
+		{ name: 'exp', status: 'skip', first: at({ skip: 'needs a built app' }), fps: [] },
+		{ name: 'other', status: 'skip', first: at({ skip: 'no sibling scenes checkout' }), fps: [] },
+	]);
+	const built = run('built', [{ name: 'exp', status: 'pass', first: at({ pass: 5 }), fps: [] }]);
+	it('classify: the built pass green takes the dev skip off the count, either order; an unproved skip stays', () => {
+		for (const runs of [[dev, built], [built, dev]]) {
+			const c = classify(bl, runs);
+			expect(c.skip).toEqual([{ name: 'other', why: 'no sibling scenes checkout' }]);
+			expect(c.proved).toEqual(['exp']);
+			expect(c.green.sort()).toEqual(['a', 'exp']);
+		}
+		// a red in the built pass also counts as having run: it is red (and NEW here), not a skip
+		const red = run('built', [{ name: 'exp', status: 'red', first: at({ rc: 1, fps: ['exp :: x'] }), fps: ['exp :: x'] }]);
+		const c = classify(bl, [dev, red]);
+		expect(c.proved).toEqual(['exp']);
+		expect(c.fresh.map((f) => f.name)).toEqual(['exp']);
+		// alone, a skip is a skip; the same skip in two runs is counted once
+		expect(classify(bl, [dev]).skip.map((x) => x.name)).toEqual(['exp', 'other']);
+		expect(classify(bl, [dev, run('dev2', dev.results)]).skip.map((x) => x.name)).toEqual(['exp', 'other']);
+		expect(classify(bl, [dev]).proved).toEqual([]);
+	});
+	it('diff and baseline save over a dev run and its built pass: 0 skip once the built pass is merged in', () => {
+		const d = fs.mkdtempSync(path.join(os.tmpdir(), 'bsm-'));
+		const env = { ...process.env, BATTERY_STATE: path.join(d, 'state') };
+		const one = run('dev', dev.results.filter((r) => r.name !== 'other'));
+		for (const [dir, r] of /** @type {[string, any][]} */ ([['dev', one], ['built', built]])) {
+			fs.mkdirSync(path.join(d, dir));
+			fs.writeFileSync(path.join(d, dir, `${r.name}.json`), JSON.stringify(r));
+		}
+		// either order of the dirs: the skip never overwrites the built pass's green in the baseline
+		for (const dirs of [['dev', 'built'], ['built', 'dev']]) {
+			const save = spawnSync('node', [TOOL, 'baseline', 'save', 'v1', ...dirs.map((x) => path.join(d, x))], { encoding: 'utf8', env });
+			expect(save.stdout, save.stderr).toMatch(/\(2 green, 0 flaky, 0 red, 0 gone\)/);
+			const df = spawnSync('node', [TOOL, 'diff', '--baseline', 'v1', ...dirs.map((x) => path.join(d, x))], { encoding: 'utf8', env });
+			expect(df.status).toBe(0);
+			expect(df.stdout).toMatch(/: 2 green, .* 0 NEW, 0 gone, 0 skip$/m);
+			expect(df.stdout).toMatch(/^  skip proved by another run: 1 suites skipped in one of these runs and ran in another \(counted there, not as a skip\): exp$/m);
+		}
+		// the dev run alone: the skip is counted
+		const alone = spawnSync('node', [TOOL, 'diff', '--baseline', 'v1', path.join(d, 'dev')], { encoding: 'utf8', env });
+		expect(alone.stdout).toMatch(/, 1 skip$/m);
+		fs.rmSync(d, { recursive: true, force: true });
+	}, 60000);
+});
+
 describe('builtSkipsRed: a skip inside the built-app pass', () => {
 	const at = (/** @type {any} */ x = {}) => ({ rc: 0, secs: 1, pass: 0, fail: 0, last: '', fps: [], ...x });
 	it('turns only the skips red, keeps the reason, gives one fingerprint', () => {

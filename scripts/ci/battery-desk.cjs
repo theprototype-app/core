@@ -1092,6 +1092,9 @@ function baselineSave(tag, dirs) {
 	const bl = { tag, commit: runs[0].commit, made: new Date().toISOString(), runs: runs.map((r) => `${r.name} ${r.slot} ${r.started}`), suites: {} };
 	for (const r of runs) {
 		for (const s of r.results) {
+			// a skip never overwrites what another run of the same set proved (a dev-run skip beside the built
+			// pass's green: mac-built-app-3), whichever run is read last
+			if (s.status === 'skip' && bl.suites[s.name] && bl.suites[s.name].status !== 'skip') continue;
 			// a baseline remembers EVERY check it saw red, on either attempt: a flaky check on the tag is
 			// a known one on the union too
 			const fps = [...new Set([...s.first.fps, ...(s.retry?.fps || [])])].sort();
@@ -1118,18 +1121,25 @@ function latestBaseline() {
 
 /**
  * @param {Baseline} bl @param {DeskRun[]} runs
- * @returns {{ green: string[], flaky: string[], known: string[], fresh: { name: string, fps: string[], why: string }[], gone: string[], hostSkip: { platform: string, suites: string[] }[], skip: { name: string, why: string }[] }}
+ * A skip whose suite RAN (pass, flaky or red) in another of these runs is not a skip of the set: that run proved it,
+ * or failed it (mac-built-app-3: a dev queue's skip beside the built-app pass's green). It goes to `proved`, not
+ * `skip`, so the merged skip count is what the release rule reads (RELEASING.md: 0, or each one named).
+ * @returns {{ green: string[], flaky: string[], known: string[], fresh: { name: string, fps: string[], why: string }[], gone: string[], hostSkip: { platform: string, suites: string[] }[], skip: { name: string, why: string }[], proved: string[] }}
  */
 function classify(bl, runs) {
 	/** @type {ReturnType<typeof classify>} */
-	const out = { green: [], flaky: [], known: [], fresh: [], gone: [], hostSkip: [], skip: [] };
+	const out = { green: [], flaky: [], known: [], fresh: [], gone: [], hostSkip: [], skip: [], proved: [] };
+	const ranSomewhere = new Set(runs.flatMap((r) => r.results.filter((x) => x.status === 'pass' || x.status === 'flaky' || x.status === 'red').map((x) => x.name)));
 	for (const r of runs) {
 		for (const s of r.results) {
 			if (s.status === 'pass') out.green.push(s.name);
 			else if (s.status === 'flaky') out.flaky.push(s.name);
 			else if (s.status === 'gone') out.gone.push(s.name);
 			// ran and proved nothing: neither green nor NEW, a count of its own (mac-built-app-2)
-			else if (s.status === 'skip') out.skip.push({ name: s.name, why: skipWhy(s) });
+			else if (s.status === 'skip') {
+				if (ranSomewhere.has(s.name)) out.proved.includes(s.name) || out.proved.push(s.name);
+				else if (!out.skip.some((x) => x.name === s.name)) out.skip.push({ name: s.name, why: skipWhy(s) });
+			}
 			else if (s.status === 'host-skip') {
 				// never ran here: neither green nor red, and never NEW (the line in `diff` says so instead)
 				const platform = r.hostSkip?.platform || '?';
@@ -1158,6 +1168,7 @@ function diff(argv) {
 	const c = classify(bl, runs);
 	console.log(`vs baseline ${bl.tag} @${bl.commit}: ${c.green.length} green, ${c.flaky.length} flaky (green on the retry), ${c.known.length} pre-existing, ${c.fresh.length} NEW, ${c.gone.length} gone, ${c.skip.length} skip`);
 	if (c.skip.length) console.log(`  ${skipLine(c.skip)}`);
+	if (c.proved.length) console.log(`  skip proved by another run: ${c.proved.length} suites skipped in one of these runs and ran in another (counted there, not as a skip): ${c.proved.join(' ')}`);
 	// a --no-built run whose built-app pass is not among these runs: those suites were never run, say so
 	const ran = new Set(runs.flatMap((r) => r.results.map((x) => x.name)));
 	const unrun = [...new Set(runs.flatMap((r) => r.builtLeft ?? []))].filter((n) => !ran.has(n));

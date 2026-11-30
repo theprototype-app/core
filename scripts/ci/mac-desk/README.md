@@ -68,6 +68,24 @@ On a dev server these suites print a SKIP line and exit 0. battery-desk calls su
 passed, a SKIP line) a **skip**, never a green: the suite line reads `SKIP (needs a built app)` (or the suite's own
 reason), the summary says `N skip (names)`, and `diff` prints the skip count beside the greens.
 
+Inside the built-app pass (`--built-only`) a skip is **red** (mac-built-app-3, claude:9's ruling): the pass exists to
+prove these suites, so one that ran and proved nothing there must stop a release. The run exits 1 and prints its own
+line, `built-skip: N suites SKIPPED inside the built-app pass -- RED, the built pass exists to prove them: <suite> SKIP
+(<the suite's own SKIP words>)`. The label is the suite's own words, not `needs a built app`, because the build is served
+there. The suite is in the red count, and its fingerprint `<suite> :: SKIP inside the built-app pass (...)` makes
+`diff` call it NEW against a baseline where it was green. A skip is not retried: the build or the checkout is either
+right or it is not.
+
+**The release rule** (RELEASING.md): every suite with status `skip` in the gate battery must be green in a built pass
+of the same union, on some desk, before the release. Give `diff` both out dirs, the gate's and the built pass's:
+
+    node scripts/ci/battery-desk.cjs diff --baseline mac-v1.88.0 <queue out> <built pass out>
+
+`diff` counts a suite as skip only when no run in those dirs ran it. A skip that the built pass ran is named on
+`skip proved by another run: ...`, and `baseline save` never lets a skip overwrite a run that proved the suite. The
+summary must read `0 skip`. Otherwise, name each remaining skip with its reason in the release notes. A Mac queue
+with `--no-built` never runs the built suites on dev servers, so their only rows are the pass's.
+
 sprite2d-compat is not on the list. It needs a release build too, but its section 3.2 imports
 `/src/lib/sprite2d/template2d.js`, which only a dev server serves. So it runs in the dev queue, and `queue.sh` keeps the
 release build served for the whole queue (`built.sh --release-only` when there is no pass).
@@ -94,11 +112,12 @@ Builds are local. Nothing is published, and no deploy credential is read.
 | cold: clone + build the tree | 22 s | 39 MB build |
 | cold: v1.88.0 release build | 24 s | 39 MB |
 | the built pass (4 suites, one at a time) | about 5 min | |
+| the built pass (14 suites, mac-built-app-3 r1) | 12 min | |
 | sprite2d-compat, in the dev queue | 2-3 min | |
 | new disk per tree (build + .svelte-kit; the rest of the clone is copy-on-write) | | about 105 MB |
 
 A warm pass skips both builds. The pass runs one browser at a time, and the queue runs it once at the end, so it
-adds about 5 minutes to a battery. See the mac-built-app PR for the full numbers.
+adds about 12 minutes to a battery with today's 14 suites (stale-chunk alone is about 3 minutes). See the mac-built-app PR for the full numbers.
 
 Without `--no-built`, a Mac queue runs the built suites on dev servers, and they are red there, as on any
 dev-server desk. A Deck or PC desk can use the same two flags with its own built server.

@@ -20,6 +20,8 @@
 #      loopback), each in its own process group, stopped by port at the end.
 #   4. runs the command in the clone with APP_URL, MAC_BUILT_TREE, and LJ_/SPRITE_OTHER_URL + _DIR set. --pass is
 #      the battery pass itself: battery-desk run --built-only --root <clone> --out <out> --name <name>.
+#      BATTERY_SERVE_PORT=<port+2> (checked free) is the port a desk.built-serve suite (stale-deploy-swap) serves
+#      build/ on itself: battery-desk gives it APP_URL on that port, so it never meets the tree's server on <port>.
 # --release-only skips 1 and the tree's server: only the release build is served (on <port+1>), the OTHER_ variables
 # set and the command run in <tree>, APP_URL untouched. That is what sprite2d-compat needs: THIS tree on a DEV server
 # (its section 3.2 imports /src/lib/sprite2d/template2d.js, a source path only a dev server serves) beside the
@@ -57,8 +59,8 @@ built="${MAC_BUILT_DIR:-$tree.built}"
 case "$built" in /*) ;; *) built="$PWD/$built" ;; esac
 [ "$built" != "$tree" ] && [ "$built" != "/" ] || { echo "built.sh: the build clone must be a directory of its own (got $built)" >&2; exit 2; }
 logs="$cache/logs"; mkdir -p "$logs"
-rel_port=$((port + 1))
-ports="$rel_port"; [ -n "$relonly" ] || ports="$port $rel_port"
+rel_port=$((port + 1)); serve_port=$((port + 2))
+ports="$rel_port"; [ -n "$relonly" ] || ports="$port $rel_port $serve_port"
 for p in $ports; do
   [ -z "$(mac_listener "$p")" ] || { echo "built.sh: port $p is already taken" >&2; exit 3; }
 done
@@ -133,8 +135,8 @@ if [ -n "$relonly" ]; then
   ( cd "$tree" && "$@" )
   exit $?
 fi
-export APP_URL="https://localhost:$port/" MAC_BUILT_TREE="$built"
-echo "built.sh: tree build $t_tree ($(mb "$built/build") MB, clone $built) on :$port; release ${base:-none} $t_rel${rel:+ ($(mb "$rel") MB)}${rel:+ on :$rel_port}"
+export APP_URL="https://localhost:$port/" MAC_BUILT_TREE="$built" BATTERY_SERVE_PORT="$serve_port"
+echo "built.sh: tree build $t_tree ($(mb "$built/build") MB, clone $built) on :$port; release ${base:-none} $t_rel${rel:+ ($(mb "$rel") MB)}${rel:+ on :$rel_port}; built-serve suites on :$serve_port"
 
 # 4. the command, in the clone
 if [ -n "$pass" ]; then

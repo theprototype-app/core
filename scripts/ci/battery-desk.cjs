@@ -22,6 +22,7 @@
 //   node scripts/ci/battery-desk.cjs queue --workers 4 --port 5600 --out dir --name u1 [--resume] [--slot prefix] [--local-workers M]
 //   node scripts/ci/battery-desk.cjs run|queue ... --dry-run | --no-host-skip   # the host skip list (below)
 //   node scripts/ci/battery-desk.cjs queue ... --no-built; APP_URL=<built> ... run --built-only   # the built-app pass (below)
+//   (a suite that exits clean having passed nothing and printed a SKIP line is `skip`, never green: see skipOf)
 //   node scripts/ci/battery-desk.cjs baseline save <tag> <out-dir>...      # record a tag's runs
 //   node scripts/ci/battery-desk.cjs diff [--baseline tag|file] <out-dir>...  # exit 1 when anything is NEW
 //   node scripts/ci/battery-desk.cjs flakes [--days 30]                    # flake rate per suite
@@ -77,10 +78,10 @@ const ROOT = path.resolve(__dirname, '..', '..');
 const STATE = process.env.BATTERY_STATE || path.join(process.env.XDG_STATE_HOME || path.join(os.homedir(), '.local', 'state'), 'theprototype', 'battery');
 
 /**
- * @typedef {import('./battery.cjs').Battery & { modules?: Record<string, number>, desk?: { 'prod-host'?: string[], 'peer-self'?: string[], gpu?: string[], software?: string[], local?: string[], built?: string[] },
+ * @typedef {import('./battery.cjs').Battery & { modules?: Record<string, number>, desk?: { 'prod-host'?: string[], 'peer-self'?: string[], gpu?: string[], software?: string[], local?: string[], built?: string[], 'built-serve'?: string[] },
  *   exclude?: Record<string, string[]> }} DeskBattery
- * @typedef {{ rc: number|null, secs: number, pass: number, fail: number, last: string, fps: string[] }} Attempt
- * @typedef {{ name: string, status: 'pass'|'flaky'|'red'|'gone'|'host-skip', first: Attempt, retry?: Attempt, fps: string[] }} DeskResult
+ * @typedef {{ rc: number|null, secs: number, pass: number, fail: number, last: string, fps: string[], skip?: string }} Attempt
+ * @typedef {{ name: string, status: 'pass'|'flaky'|'red'|'gone'|'host-skip'|'skip', first: Attempt, retry?: Attempt, fps: string[] }} DeskResult
  * @typedef {{ suite: string, why: string }} HostSkip
  * @typedef {{ name: string, root: string, commit: string, slot: string, started: string, secs: number, results: DeskResult[], hostSkip?: { platform: string, suites: HostSkip[] }, builtLeft?: string[] }} DeskRun
  * @typedef {{ tag: string, commit: string, made: string, runs: string[], suites: Record<string, { status: string, fps: string[] }> }} Baseline
@@ -118,6 +119,42 @@ const FAIL_LINE = /^\s*(?:✗|FAIL\b|not ok\b)/m;
  */
 function attemptOk(a) {
 	return a.rc === 0 && !((a.fail ?? 0) > 0);
+}
+
+/** a suite's own SKIP line (`SKIP: no build ...`, `SKIP 6: ...`) */
+const SKIP_LINE = /^\s*SKIP\b.*$/m;
+/** what a SKIP line says when the suite wanted the built app (serve-build, the export manifest, build/) */
+const BUILT_SKIP = /built app|serve-build|npm run build|export-manifest|\bno build\b/i;
+
+/**
+ * mac-built-app-2: an attempt that exited clean, PASSED NO CHECK and printed a SKIP line proved nothing. It is
+ * status `skip`, never `pass`: the six built-only suites "passed" every dev-server desk that way. The reason is
+ * `needs a built app` for a desk.built / desk.built-serve suite or a SKIP line that names the build, else the
+ * suite's own words. A suite that skipped one section and passed others is not a skip. Pure.
+ * @param {DeskBattery} b @param {string} name @param {string} log @param {{rc: number|null, pass: number, fail?: number}} a
+ * @returns {string|undefined}
+ */
+function skipOf(b, name, log, a) {
+	if (!attemptOk(a) || a.pass > 0) return undefined;
+	const m = SKIP_LINE.exec(log.replace(/\x1b\[[0-9;]*m/g, ''));
+	if (!m) return undefined;
+	const built = (b.desk?.built ?? []).includes(name) || (b.desk?.['built-serve'] ?? []).includes(name) || BUILT_SKIP.test(m[0]);
+	return built ? 'needs a built app' : m[0].trim().replace(/^SKIP\b[\s:]*/, '').slice(0, 100) || 'skipped';
+}
+
+/** a first attempt's status: red, skip (it ran and proved nothing) or pass @param {Attempt} a @returns {'pass'|'skip'|'red'} */
+function statusOf(a) {
+	return !attemptOk(a) ? 'red' : a.skip ? 'skip' : 'pass';
+}
+
+/** the line a run's summary and `diff` print for the suites that skipped @param {{ name: string, why: string }[]} list */
+function skipLine(list) {
+	return `skip: ${list.length} suites ran and proved nothing (each printed SKIP; not green)${list.length ? `: ${list.map((s) => `${s.name} SKIP (${s.why})`).join(', ')}` : ''}`;
+}
+
+/** a settled result's SKIP reason (the retry's, when the retry is what settled it) @param {DeskResult} r */
+function skipWhy(r) {
+	return (r.retry ?? r.first).skip || r.first.skip || 'skipped';
 }
 
 /**
@@ -246,6 +283,8 @@ function attempt(b, name, root, logFile) {
 	} else if (b.desk?.['prod-host']?.includes(name)) env.APP_URL = (env.APP_URL || '').replace('localhost', 'theprototype.app');
 	else if (b.desk?.['peer-self']?.includes(name)) env.PEER_CONFIG = env.PEER_CONFIG_SELF || '';
 	if (b.desk?.software?.includes(name)) env.PW_GPU_ALL = '0';
+	// desk.built-serve: the suite serves build/ itself on APP_URL's port, so it gets a port of its own
+	if (b.desk?.['built-serve']?.includes(name) && process.env.BATTERY_SERVE_PORT) env.APP_URL = servePortUrl(env.APP_URL || 'https://localhost/', process.env.BATTERY_SERVE_PORT);
 	const fd = fs.openSync(logFile, 'w');
 	const t0 = Date.now();
 	return new Promise((resolve) => {
@@ -265,7 +304,9 @@ function attempt(b, name, root, logFile) {
 			if (timedOut) fs.appendFileSync(logFile, `\n[battery] TIMEOUT after ${limit}s\n`);
 			const text = fs.readFileSync(logFile, 'utf8');
 			const rc = timedOut ? null : code;
-			resolve({ rc, secs: Math.round((Date.now() - t0) / 1000), ...counts(text), fps: fingerprints(name, text, rc) });
+			const c = counts(text);
+			const skip = skipOf(b, name, text, { rc, ...c });
+			resolve({ rc, secs: Math.round((Date.now() - t0) / 1000), ...c, fps: fingerprints(name, text, rc), ...(skip ? { skip } : {}) });
 		};
 		child.on('exit', done);
 		child.on('error', () => done(127));
@@ -274,7 +315,14 @@ function attempt(b, name, root, logFile) {
 
 /** battery.sh's summary line, so the integrators' greps and `battery.cjs refresh --summary` still read it @param {string} name @param {Attempt} a */
 function line(name, a) {
-	return `${name} rc=${a.rc} pass~${a.pass} fail~${a.fail} ${a.secs}s :: ${a.last.slice(0, 140)}`;
+	return `${name} rc=${a.rc} pass~${a.pass} fail~${a.fail} ${a.secs}s :: ${a.skip ? `SKIP (${a.skip})` : a.last.slice(0, 140)}`;
+}
+
+/** APP_URL with its port replaced (desk.built-serve) @param {string} url @param {string} port */
+function servePortUrl(url, port) {
+	const u = new URL(url);
+	u.port = port;
+	return u.toString();
 }
 
 /** @param {string} root */
@@ -335,9 +383,13 @@ function builtPick(b, argv, names) {
 	if (!only && !none) return { names, leftBuilt: [] };
 	if (only && none) throw new Error('--built-only and --no-built: one run is either the built-app pass or the rest, not both');
 	const known = new Set(deskEntries(b).map(([n]) => n));
-	const built = new Set(b.desk?.built ?? []);
+	// desk.built-serve (stale-deploy-swap) needs the build too, and serves it itself on a port of its own
+	const built = new Set([...(b.desk?.built ?? []), ...(b.desk?.['built-serve'] ?? [])]);
 	const stale = [...built].filter((n) => !known.has(n));
-	if (stale.length) throw new Error(`battery.json desk.built: not a desk suite, remove: ${stale.join(' ')}`);
+	if (stale.length) throw new Error(`battery.json desk.built / desk.built-serve: not a desk suite, remove: ${stale.join(' ')}`);
+	const serves = names.filter((n) => (b.desk?.['built-serve'] ?? []).includes(n));
+	if (only && serves.length && !process.env.BATTERY_SERVE_PORT)
+		throw new Error(`--built-only: ${serves.join(' ')} serves the build itself on APP_URL's port; set BATTERY_SERVE_PORT to a free port of its own (scripts/ci/mac-desk/built.sh sets <port>+2)`);
 	if (only) return { names: names.filter((n) => built.has(n)), leftBuilt: [] };
 	return { names: names.filter((n) => !built.has(n)), leftBuilt: names.filter((n) => built.has(n)) };
 }
@@ -426,7 +478,7 @@ async function run(argv) {
 		// a dead dev server turns every later suite red for the wrong reason: wait for it, say so
 		if (url && !n.startsWith('MOD:') && !(await reachable(url))) say(`[battery] dev server unreachable before ${n}`);
 		const a = await attempt(b, n, root, path.join(out, 'logs', `${n.replace(':', '-')}.log`));
-		results.set(n, { name: n, status: attemptOk(a) ? 'pass' : 'red', first: a, fps: a.fps });
+		results.set(n, { name: n, status: statusOf(a), first: a, fps: a.fps });
 		say(line(n, a));
 		for (const f of a.fps) fs.appendFileSync(sumFile, `    ${f.split(' :: ')[1]}\n`);
 	}
@@ -437,14 +489,14 @@ async function run(argv) {
 			const a = await attempt(b, r.name, root, path.join(out, 'logs', `${r.name.replace(':', '-')}.retry.log`));
 			r.retry = a;
 			if (attemptOk(a)) {
-				r.status = 'flaky';
+				r.status = a.skip ? 'skip' : 'flaky';
 				r.fps = [];
 			} else {
 				// a check red in BOTH runs is the real one; checks red once are the moment's
 				const both = r.first.fps.filter((f) => a.fps.includes(f));
 				r.fps = both.length ? both : a.fps;
 			}
-			say(`retry ${line(r.name, a)}${attemptOk(a) ? ' -> FLAKY' : ''}`);
+			say(`retry ${line(r.name, a)}${attemptOk(a) ? (a.skip ? ' -> SKIP' : ' -> FLAKY') : ''}`);
 		}
 	}
 	for (const r of results.values()) {
@@ -463,9 +515,12 @@ async function run(argv) {
 	const fresh = blFile && fs.existsSync(blFile) ? classify(JSON.parse(fs.readFileSync(blFile, 'utf8')), [rec]).fresh.map((f) => f.name) : null;
 	const vs = sel ? ` · tier ${tier} vs ${sel.base}: ${fresh ? `${fresh.length} NEW${fresh.length ? ` (${fresh.join(' ')})` : ''}` : 'no baseline saved here'}` : '';
 	const hs = skipped.length ? `, ${skipped.length} host-skip` : '';
-	const summary = `BATTERY-DONE ${name} @${commit} ${slot}: ${all.length} suites, ${n('pass')} green, ${n('flaky')} flaky, ${redNames.length} red${redNames.length ? ` (${redNames.join(' ')})` : ''}, ${n('gone')} gone${hs}, ${Math.round(rec.secs / 60)} min${vs} -> ${path.join(out, name + '.json')}`;
+	const skips = all.filter((r) => r.status === 'skip');
+	const sk = skips.length ? `, ${skips.length} skip (${skips.map((r) => r.name).join(' ')})` : '';
+	const summary = `BATTERY-DONE ${name} @${commit} ${slot}: ${all.length} suites, ${n('pass')} green, ${n('flaky')} flaky, ${redNames.length} red${redNames.length ? ` (${redNames.join(' ')})` : ''}, ${n('gone')} gone${hs}${sk}, ${Math.round(rec.secs / 60)} min${vs} -> ${path.join(out, name + '.json')}`;
 	if (skipped.length) say(hostSkipLine(platform, skipped.map((s) => s.suite)));
 	if (leftBuilt.length) say(builtLine(leftBuilt));
+	if (skips.length) say(skipLine(skips.map((r) => ({ name: r.name, why: skipWhy(r) }))));
 	say(summary);
 	fs.writeFileSync(path.join(out, `${name}.done`), summary + '\n');
 	process.exit(redNames.length ? 1 : 0);
@@ -533,7 +588,7 @@ function makeQueue(names, done = new Map(), retry = true, here = new Set()) {
 			if (kind === 'first') {
 				if (had) return null; // a late answer for a suite already run elsewhere
 				/** @type {DeskResult} */
-				const r = { name, status: attemptOk(a) ? 'pass' : 'red', first: a, fps: a.fps };
+				const r = { name, status: statusOf(a), first: a, fps: a.fps };
 				results.set(name, r);
 				if (r.status === 'red' && retry) {
 					firstOn.set(name, worker);
@@ -544,7 +599,7 @@ function makeQueue(names, done = new Map(), retry = true, here = new Set()) {
 			if (!had || had.retry) return null;
 			had.retry = a;
 			if (attemptOk(a)) {
-				had.status = 'flaky';
+				had.status = a.skip ? 'skip' : 'flaky';
 				had.fps = [];
 			} else {
 				const both = had.first.fps.filter((f) => a.fps.includes(f));
@@ -650,7 +705,7 @@ function resumeFrom(file, tree) {
 			other = r.tree;
 			continue;
 		}
-		if (r.kind === 'first') all.set(r.name, { name: r.name, status: attemptOk(r.attempt) ? 'pass' : 'red', first: r.attempt, fps: r.attempt.fps });
+		if (r.kind === 'first') all.set(r.name, { name: r.name, status: statusOf(r.attempt), first: r.attempt, fps: r.attempt.fps });
 		else {
 			const had = all.get(r.name);
 			if (had) {
@@ -904,9 +959,12 @@ async function queueCmd(argv) {
 	const vs = sel ? ` · tier ${tier} vs ${sel.base}: ${fresh ? `${fresh.length} NEW${fresh.length ? ` (${fresh.join(' ')})` : ''}` : 'no baseline saved here'}` : '';
 	const head = complete ? 'BATTERY-DONE' : `BATTERY-INCOMPLETE (${q.left()} left; the same command with --resume goes on)`;
 	const hs = skipped.length ? `, ${skipped.length} host-skip` : '';
-	const summary = `${head} ${name} @${commit} queue x${nWorkers} (${slotList}): ${all.length} suites, ${n('pass')} green, ${n('flaky')} flaky, ${reds.length} red${reds.length ? ` (${reds.join(' ')})` : ''}, ${n('gone')} gone${hs}, ${Math.round(rec.secs / 60)} min${vs} -> ${path.join(out, `${name}.${complete ? 'json' : 'partial'}`)}`;
+	const skips = all.filter((r) => r.status === 'skip');
+	const sk = skips.length ? `, ${skips.length} skip (${skips.map((r) => r.name).join(' ')})` : '';
+	const summary = `${head} ${name} @${commit} queue x${nWorkers} (${slotList}): ${all.length} suites, ${n('pass')} green, ${n('flaky')} flaky, ${reds.length} red${reds.length ? ` (${reds.join(' ')})` : ''}, ${n('gone')} gone${hs}${sk}, ${Math.round(rec.secs / 60)} min${vs} -> ${path.join(out, `${name}.${complete ? 'json' : 'partial'}`)}`;
 	if (skipped.length) say(hostSkipLine(platform, skipped.map((s) => s.suite)));
 	if (leftBuilt.length) say(builtLine(leftBuilt));
+	if (skips.length) say(skipLine(skips.map((r) => ({ name: r.name, why: skipWhy(r) }))));
 	say(summary);
 	fs.writeFileSync(path.join(out, `${name}.done`), summary + '\n');
 	process.exit(!complete ? 2 : reds.length ? 1 : 0);
@@ -1003,7 +1061,8 @@ function baselineSave(tag, dirs) {
 	fs.writeFileSync(file, JSON.stringify(bl, null, 1));
 	const by = (/** @type {string} */ s) => Object.values(bl.suites).filter((v) => v.status === s).length;
 	const hs = by('host-skip') ? `, ${by('host-skip')} host-skip` : '';
-	console.log(`baseline ${tag} @${bl.commit}: ${Object.keys(bl.suites).length} suites (${by('pass')} green, ${by('flaky')} flaky, ${by('red')} red, ${by('gone')} gone${hs}) -> ${file}`);
+	const sk = by('skip') ? `, ${by('skip')} skip` : '';
+	console.log(`baseline ${tag} @${bl.commit}: ${Object.keys(bl.suites).length} suites (${by('pass')} green, ${by('flaky')} flaky, ${by('red')} red, ${by('gone')} gone${hs}${sk}) -> ${file}`);
 }
 
 /** the newest saved baseline, by file time, when the caller names none */
@@ -1016,16 +1075,18 @@ function latestBaseline() {
 
 /**
  * @param {Baseline} bl @param {DeskRun[]} runs
- * @returns {{ green: string[], flaky: string[], known: string[], fresh: { name: string, fps: string[], why: string }[], gone: string[], hostSkip: { platform: string, suites: string[] }[] }}
+ * @returns {{ green: string[], flaky: string[], known: string[], fresh: { name: string, fps: string[], why: string }[], gone: string[], hostSkip: { platform: string, suites: string[] }[], skip: { name: string, why: string }[] }}
  */
 function classify(bl, runs) {
 	/** @type {ReturnType<typeof classify>} */
-	const out = { green: [], flaky: [], known: [], fresh: [], gone: [], hostSkip: [] };
+	const out = { green: [], flaky: [], known: [], fresh: [], gone: [], hostSkip: [], skip: [] };
 	for (const r of runs) {
 		for (const s of r.results) {
 			if (s.status === 'pass') out.green.push(s.name);
 			else if (s.status === 'flaky') out.flaky.push(s.name);
 			else if (s.status === 'gone') out.gone.push(s.name);
+			// ran and proved nothing: neither green nor NEW, a count of its own (mac-built-app-2)
+			else if (s.status === 'skip') out.skip.push({ name: s.name, why: skipWhy(s) });
 			else if (s.status === 'host-skip') {
 				// never ran here: neither green nor red, and never NEW (the line in `diff` says so instead)
 				const platform = r.hostSkip?.platform || '?';
@@ -1035,7 +1096,7 @@ function classify(bl, runs) {
 				const base = bl.suites[s.name];
 				const unknown = s.fps.filter((f) => !base?.fps.includes(f));
 				if (!unknown.length) out.known.push(s.name);
-				else out.fresh.push({ name: s.name, fps: unknown, why: !base ? 'not in the baseline' : base.status === 'pass' ? 'green on the baseline' : base.status === 'host-skip' ? 'host-skipped on the baseline (it never ran there)' : 'a check the baseline did not fail' });
+				else out.fresh.push({ name: s.name, fps: unknown, why: !base ? 'not in the baseline' : base.status === 'pass' ? 'green on the baseline' : base.status === 'host-skip' ? 'host-skipped on the baseline (it never ran there)' : base.status === 'skip' ? 'a SKIP on the baseline (it proved nothing there)' : 'a check the baseline did not fail' });
 			}
 		}
 	}
@@ -1052,7 +1113,8 @@ function diff(argv) {
 	const bl = JSON.parse(fs.readFileSync(file, 'utf8'));
 	const runs = readRuns(dirs);
 	const c = classify(bl, runs);
-	console.log(`vs baseline ${bl.tag} @${bl.commit}: ${c.green.length} green, ${c.flaky.length} flaky (green on the retry), ${c.known.length} pre-existing, ${c.fresh.length} NEW, ${c.gone.length} gone`);
+	console.log(`vs baseline ${bl.tag} @${bl.commit}: ${c.green.length} green, ${c.flaky.length} flaky (green on the retry), ${c.known.length} pre-existing, ${c.fresh.length} NEW, ${c.gone.length} gone, ${c.skip.length} skip`);
+	if (c.skip.length) console.log(`  ${skipLine(c.skip)}`);
 	// a --no-built run whose built-app pass is not among these runs: those suites were never run, say so
 	const ran = new Set(runs.flatMap((r) => r.results.map((x) => x.name)));
 	const unrun = [...new Set(runs.flatMap((r) => r.builtLeft ?? []))].filter((n) => !ran.has(n));
@@ -1077,7 +1139,7 @@ function flakes(argv) {
 	const rows = fs.existsSync(file) ? fs.readFileSync(file, 'utf8').split('\n').filter(Boolean) : [];
 	for (const l of rows) {
 		const r = JSON.parse(l);
-		if (Date.parse(r.t) < since || r.status === 'gone') continue;
+		if (Date.parse(r.t) < since || r.status === 'gone' || r.status === 'skip') continue;
 		const p = (per[r.suite] ||= { runs: 0, flaky: 0, red: 0 });
 		p.runs++;
 		if (r.status === 'flaky') p.flaky++;
@@ -1133,7 +1195,7 @@ function importRun(argv) {
 	const results = [];
 	for (const [n, a] of first) {
 		const r = again.get(n);
-		if (attemptOk(a)) results.push({ name: n, status: 'pass', first: a, fps: [] });
+		if (attemptOk(a)) results.push({ name: n, status: statusOf(a), first: a, fps: [] });
 		else if (r && attemptOk(r)) results.push({ name: n, status: 'flaky', first: a, retry: r, fps: [] });
 		else {
 			const both = r ? a.fps.filter((f) => r.fps.includes(f)) : a.fps;
@@ -1678,4 +1740,4 @@ if (require.main === module) {
 	}
 }
 
-module.exports = { builtPick, builtLine, attemptOk, makeQueue, longestFirst, treeId, linkTree, resumeFrom, normalise, fingerprints, classify, coverage, e2eFiles, deskEntries, half, pickSuites, hostSkips, hostSkipLine, buildMap, formatMap, parseMap, selectTiers, readCoverage, changeOf, lockChanges, suiteRequires, releaseCheck };
+module.exports = { skipOf, statusOf, skipLine, servePortUrl, builtPick, builtLine, attemptOk, makeQueue, longestFirst, treeId, linkTree, resumeFrom, normalise, fingerprints, classify, coverage, e2eFiles, deskEntries, half, pickSuites, hostSkips, hostSkipLine, buildMap, formatMap, parseMap, selectTiers, readCoverage, changeOf, lockChanges, suiteRequires, releaseCheck };

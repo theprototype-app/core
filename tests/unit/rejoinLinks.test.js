@@ -1,7 +1,7 @@
 // @ts-nocheck — plain fixtures
 // A returning link proves itself (rejoinProof + rejoinLinks): the exchange both ways, the quiet link,
 // the secrets' lifetimes, and that no secret reaches the diagnostics bundle.
-import { describe, it, expect, beforeAll, beforeEach } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
 
 const mem = new Map();
 globalThis.sessionStorage = {
@@ -22,7 +22,34 @@ beforeAll(async () => {
 });
 beforeEach(() => mem.clear());
 
-const settle = () => new Promise((r) => setTimeout(r, 20));
+// What the exchange waits on is WebCrypto (importKey / sign / verify), which resolves on the native thread pool:
+// no fake clock advances it, and a fixed sleep (it was 20 ms) loses the race when the machine is loaded. So the
+// test counts the crypto calls in flight and `settle` waits until none is left and the queue has drained: the
+// same "everything this step started has landed" the sleep stood for, without the race. A cap turns a hang into
+// a clear failure instead of a vitest timeout.
+const realCrypto = globalThis.crypto;
+let inFlight = 0;
+/** @param {'importKey' | 'sign' | 'verify'} name */
+const counted = (name) => (...args) => {
+	inFlight++;
+	return realCrypto.subtle[name](...args).finally(() => inFlight--);
+};
+const countedCrypto = {
+	getRandomValues: (b) => realCrypto.getRandomValues(b),
+	subtle: { importKey: counted('importKey'), sign: counted('sign'), verify: counted('verify') }
+};
+beforeAll(() => Object.defineProperty(globalThis, 'crypto', { value: countedCrypto, configurable: true, writable: true }));
+afterAll(() => Object.defineProperty(globalThis, 'crypto', { value: realCrypto, configurable: true, writable: true }));
+const turn = () => new Promise((r) => setImmediate(r));
+async function settle() {
+	const cap = Date.now() + 10000;
+	// two quiet turns in a row: a chain (importKey, then sign) starts its next call from a microtask, which a turn drains
+	for (let quiet = 0; quiet < 2; ) {
+		await turn();
+		quiet = inFlight === 0 ? quiet + 1 : 0;
+		if (Date.now() > cap) throw new Error(`settle: ${inFlight} crypto call(s) still in flight after 10 s`);
+	}
+}
 
 /** Two ends of one link: what one side sends arrives at the other through its gate. */
 function link(aId, bId) {

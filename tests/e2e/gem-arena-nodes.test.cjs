@@ -147,6 +147,53 @@ h.run(async () => {
 	h.check(fa.taken[ids.gems[1]] === fb.me && fa.taken[ids.gems[2]] === fb.me, 'A agrees B took gems 2 and 3');
 
 	await h.leavePlay(B);
+
+	// mac-play-stop-walls: A 7 s MAIN-THREAD STALL MID-WALK KEEPS A INSIDE THE ARENA. The arena's walls exist only in
+	// the world A steps; a stall pushed A's frame time over the 78 F25 handoff line, the world moved to B and A walked
+	// on with none, through the north wall (measured on v1.88.0: z -11.6). A in Play keeps its world, and a stall is
+	// not a slow frame (nor a slow step).
+	const eye = (page) => page.evaluate(() => { let c; window.__tp.test.v1.playerCam.subscribe((x) => (c = x))(); const p = c.getWorldPosition(new c.position.constructor()); const d = c.getWorldDirection(new c.position.constructor()); return { x: p.x, z: p.z, yaw: Math.atan2(d.x, d.z) }; });
+	const handoffs = (page) => page.evaluate(() => window.__tp.test.v1.physics.physicsPace().handoffs);
+	const h0 = await handoffs(A.page);
+	await A.page.keyboard.down('KeyW');
+	await A.page.waitForTimeout(350);
+	await A.page.evaluate(() => { const t = performance.now(); while (performance.now() - t < 7000); });
+	await A.page.waitForTimeout(8000); // the handoff fired 3.8 s after the stall on v1.88.0
+	await A.page.keyboard.up('KeyW');
+	const stalled = await eye(A.page);
+	h.check(stalled.z > -6 && stalled.z < -4.5, `a 7 s stall mid-walk: A walked to the north wall and stays inside the arena (z ${stalled.z.toFixed(2)})`);
+	h.check((await A.page.evaluate(() => window.__tp.test.v1.physics.isInitiator())) && (await handoffs(A.page)) === h0, 'A, in Play, still steps its own world (no handoff away from a player whose walls it holds)');
+
+	// A WORLD THE APP STOPS BY ITSELF HOLDS THE WALKER: a forced slow-step stop (the watchdog's own path) while A plays.
+	// Movement is held, look still works, the Resume toast says why and stays up; Resume frees it and the walls are back.
+	await A.page.keyboard.down('KeyS');
+	await A.page.waitForTimeout(600);
+	await A.page.keyboard.up('KeyS');
+	await A.page.evaluate(() => window.__tp.test.v1.physics.noteSlowStepsForTest(30, 50));
+	h.check(!(await A.page.evaluate(() => window.__tp.test.v1.physics.isInitiator())), 'premise: a full slow-step streak stops the world during Play');
+	const held0 = await eye(A.page);
+	await A.page.keyboard.down('KeyW');
+	await A.page.waitForTimeout(2500);
+	await A.page.keyboard.up('KeyW');
+	await A.page.evaluate(() => window.__tp.test.v1.touchControls.pushTouchLook(120, 0));
+	await A.page.waitForTimeout(400);
+	const held1 = await eye(A.page);
+	h.check(Math.hypot(held1.x - held0.x, held1.z - held0.z) < 0.02, `the stopped world holds A: 2.5 s of W moves it ${Math.hypot(held1.x - held0.x, held1.z - held0.z).toFixed(3)} m (it would walk ${(2.5 * 6).toFixed(0)} m through the wall)`);
+	h.check(Math.abs(held1.yaw - held0.yaw) > 0.01, `…and look still works while held (yaw ${held0.yaw.toFixed(3)} -> ${held1.yaw.toFixed(3)})`);
+	const heldToast = A.page.locator('.tp-toast', { hasText: 'too slow for this device' });
+	h.check((await heldToast.filter({ hasText: 'Movement is held' }).count()) > 0, 'the Resume toast says why A cannot move');
+	await A.page.waitForTimeout(16000); // longer than an action toast lives (15 s)
+	h.check((await heldToast.filter({ hasText: 'Movement is held' }).count()) > 0, '…and stays up while the hold lasts (never a silent state)');
+	await heldToast.getByRole('button', { name: 'Resume' }).first().click();
+	await h.eventually(() => A.page.evaluate(() => window.__tp.test.v1.physics.isInitiator()), (on) => on === true, 'Resume starts the world again', 10000);
+	await h.eventually(() => heldToast.filter({ hasText: 'Movement is held' }).count(), (n) => n === 0, '…and the held toast goes with the hold', 5000);
+	await A.page.keyboard.down('KeyW');
+	await A.page.waitForTimeout(3000);
+	await A.page.keyboard.up('KeyW');
+	const freed = await eye(A.page);
+	h.check(Math.hypot(freed.x - held1.x, freed.z - held1.z) > 0.3, `Resume frees the walker (it moved ${Math.hypot(freed.x - held1.x, freed.z - held1.z).toFixed(2)} m)`);
+	h.check(Math.abs(freed.x) < 5.85 && Math.abs(freed.z) < 5.85, `…and the walls stop it again: A is inside the arena (${freed.x.toFixed(2)}, ${freed.z.toFixed(2)})`);
+
 	await h.leavePlay(A);
 	h.check(h.pageErrors(A).length === 0 && h.pageErrors(B).length === 0, 'no page error');
 	await h.finish(browser);

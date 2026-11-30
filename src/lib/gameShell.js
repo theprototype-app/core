@@ -168,7 +168,7 @@ function pressListHit(parts) {
 		/** @type {Promise<{ok: boolean, reason?: string}>} */
 		const done = Promise.resolve(seams.slotAction?.(load ? 'load' : 'save', n) ?? { ok: false });
 		void done.then((res) => {
-			if (!res.ok) seams.toast?.(res.reason ?? 'That did not work.');
+			if (!res.ok) seams.toast?.(res.reason ?? 'That did not work.', { play: 'triangle-alert' }); // a failed save / load reaches Play
 			else seams.toast?.(load ? 'Loaded ' + slot.name + '.' : 'Saved to ' + slot.name + '.');
 			if (load && res.ok) closeShellMenu();
 			else void refreshShellSlots();
@@ -372,7 +372,7 @@ export function onGameRestart(fn, owner = '') {
  * the spawn, the XR session, the Games tab). REGISTERED by `startGameShell` (gameShellWire)
  * rather than imported, which keeps this module a leaf. @type {{
  *   reset?: () => {ok: boolean, reason?: string}, respawn?: () => void, exitPlay?: () => void, stopMusic?: () => void,
- *   endXR?: () => boolean, openGames?: () => void, toEditor?: () => void, toast?: (m: string) => void,
+ *   endXR?: () => boolean, openGames?: () => void, toEditor?: () => void, toast?: (m: string, o?: {play?: boolean | string}) => void,
  *   restartLevel?: () => boolean, hasLevelTable?: () => boolean,
  *   listSlots?: () => Promise<any[]>, slotAction?: (what: 'save' | 'load', n: number) => Promise<{ok: boolean, reason?: string}>,
  *   answerJoin?: (admit: boolean, peerId: string) => void}}

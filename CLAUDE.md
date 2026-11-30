@@ -3450,9 +3450,40 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   Resume the walker and the flier wait for the new world's first step. Not held: the 29-F race yield and a scene
   replace (the world is elsewhere; a hold could never end). A new automatic stop during Play goes through
   `announceSelfStop`. **EVERY TOAST IS INVISIBLE IN PLAY**: `<Toasts />` lives inside `#editor-chrome`, which Play
-  hides, so the "Physics stopped" toast never reached a player; the hold's Play half is `WorldHeldNotice` (App root,
-  beside PlayBanner: up exactly as long as the hold, Resume button + P, since shortcuts stand down in Play). Anything
-  a PLAYER must read needs a Play-visible surface, not a toast.
+  (and an embed, a play link, the play entry) hides, so the "Physics stopped" toast never reached a player; the hold's
+  Play half is the `world-held` notice of `PlayNotices` (up exactly as long as the hold, Resume button + P, since
+  shortcuts stand down in Play). Anything a PLAYER must read needs a Play-visible surface, not a toast — see the next
+  entry.
+- **A TOAST A PLAYER MUST SEE PASSES `{ play: '<icon>' }`** (mac-play-notices; `showToast(msg, actions, {play})`,
+  `showLastingToast`, `showToastById`, `showInfoToast`'s 6th arg, the cloud API's `toast`, the game shell's
+  `seams.toast`). The toast, its timer and the notification history are unchanged; the words are ALSO queued in
+  `lib/play/playNotices.js` (a svelte/store leaf) and drawn by `PlayNotices.svelte` (App AND PlayApp, after HudLayer at
+  --z-hud): one at a time, transients ahead of stickies, at most 3 waiting, the toast's own lifetimes (5 s / 15 s /
+  sticky until `dismissToastById`), a press or the close there also removes the editor's row, a Play stint's
+  transients drop on entering / leaving Play. The set is a DECISION pinned by `tests/unit/playNotices` (connection
+  lost / back / host gone, removed, a held world, a failed game save / load / level read, a script or module error
+  that stopped the game, a peer's question that blocks play); an editor hint, an offer or an update note never passes
+  it. The card drops below `[data-hud-avoid]`, `#play-join-card` and every HUD control (`dropBelow`), and carries
+  `data-play-chrome` so a top-anchored HUD moves below it. It is STATIC on purpose (+1.8 KB gz on the play boot): a
+  lazy chunk is two more build files and the export manifest sits at its 900-file ceiling. NO debugHooks ROW for
+  it either: an `import()` of a module that is already boot code changes its grouping signature
+  (boot-chunk-groups.cjs), and that one row regrouped the boot into +2 files and +0.9 KB on both pages. HudLayer's capture key
+  listener leaves a focused `#play-notice` button alone (Enter / Space press it, not the ring). Not in VR (DOM):
+  the in-scene notice is a follow-up card.
+  **AN API NOTICE IS NEVER THE APP'S OWN CARD** (mac-play-notices-2): a module's / the cloud plugin's `api.toast`, a
+  scene script's error and an installed module's load failure carry SOMEONE ELSE'S words, so they go through
+  `appStore.apiToast(source)`, never `showToast`. In the editor (mac-play-notices-3) the toast row carries the source
+  too: the card draws it as a line above the words with the kind's icon and EVERY button the caller passed, plain (the
+  drawer's Toasts tab and the history entry name it as well); one source keeps at most `API_TOAST_PER_SOURCE` (3) rows in
+  the stack, older ones stay in the history; a Script node's error is ONE live line per node (`apiToastLine`, updated in
+  place with its history entry); app rows are untouched; suite `editor-notices-api`, unit `apiToasts`. In Play the line is queued with
+  `source` = the REGISTERED name (the module's `name`, `setPluginInfo`'s, the scene's `currentLevel.name` via
+  `setScriptSceneName`), which rides a module-private Symbol so no caller can forge it. The queue (`apiShape`) gives it a
+  visible source line, the kind's icon, at most ONE plain button (label <= 20) plus the close, no key, never sticky, an
+  `api:` key (it cannot replace an app line by speaking the same words), behind EVERY app notice, at most 3 queued
+  (`PLAY_API_QUEUE`; drops counted in one console line a second). A new third-party entry point hands out
+  `apiToast` — `tests/unit/playNotices` pins the four; suite `play-notices-api`. A `{ play: '<icon>' }` core call
+  site must carry only the app's own words: wrap a third party's text and it is an API notice.
 - **AT PLAY ENTRY THE WORLD IS NOT THERE YET, AND UNDER LOAD FOR SECONDS** (mac-walls-load-hold). sim-on-play builds
   it after Play opens (imports, rapier, the build): 2.5 s solo on the Mac, 5 s at N=6, over 10 s on the Deck, and a new
   world answers no scene query until it has stepped. The built-in flier had NO wait (`collideRigStep`: no world = fly

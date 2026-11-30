@@ -786,8 +786,9 @@ export function makeCloudApi() {
 		},
 
 		// --- utilities ---
-		/** toast(message, actions?, {keep?}) — fix-live F-2: `keep: true` leaves the buttons on the
-		 *  notification-history entry until one is pressed (e.g. a role offer) */
+		/** toast(message, actions?, {keep?, play?}) — fix-live F-2: `keep: true` leaves the buttons on the
+		 *  notification-history entry until one is pressed (e.g. a role offer). mac-play-notices: `play: true`
+		 *  (or a lucide icon name) = a PLAYER must see it too — toasts are hidden in Play — e.g. "your role changed" */
 		toast: showToast
 	};
 }

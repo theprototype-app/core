@@ -6377,7 +6377,10 @@ function safeRunTick(now) {
 			showInfoToast(
 				'flow-paused',
 				'Flow runtime paused after repeated errors. Your scene is intact; fix the node and resume.',
-				[{ label: 'Resume', action: () => resumeFlowRuntime() }]
+				[{ label: 'Resume', action: () => resumeFlowRuntime() }],
+				undefined,
+				undefined,
+				{ play: 'triangle-alert' } // mac-play-notices: a script error that stopped the game, seen in Play
 			);
 		}
 		return false;

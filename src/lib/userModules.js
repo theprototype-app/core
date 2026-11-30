@@ -192,7 +192,7 @@ export async function activateUserModule(record) {
 		return isModuleLoaded(record.id);
 	} catch (error) {
 		console.log('user module ' + record.id + ' failed', error);
-		showToast('Module "' + record.name + '" failed to load: ' + error.message);
+		showToast('Module "' + record.name + '" failed to load: ' + error.message, undefined, { play: 'triangle-alert' });
 		disabledModules.update((list) => [...new Set([...list, record.id])]);
 		return false;
 	}

@@ -42,7 +42,7 @@
 			busy = true;
 			void loadSlot(slot.n)
 				.then((res) => {
-					if (!res.ok) return showToast(res.reason ?? 'That save could not be loaded.');
+					if (!res.ok) return showToast(res.reason ?? 'That save could not be loaded.', undefined, { play: 'triangle-alert' });
 					showToast('Loaded ' + slot.name + '.');
 					ondone?.();
 				})
@@ -64,7 +64,7 @@
 		busy = true;
 		void writeSlot(n)
 			.then((res) => {
-				if (!res.ok) return showToast(res.reason ?? 'The game could not be saved.');
+				if (!res.ok) return showToast(res.reason ?? 'The game could not be saved.', undefined, { play: 'triangle-alert' });
 				showToast('Saved to ' + (listSlots().find((s) => s.n === n)?.name ?? 'slot ' + n) + '.');
 				refresh();
 			})

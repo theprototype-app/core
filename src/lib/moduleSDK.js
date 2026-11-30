@@ -81,7 +81,7 @@ export function initModules(modules) {
 			// down, or a half-registered module keeps its handlers with no way to unload them
 			disposeRegistrations(mod.id);
 			log('warn', 'module', mod.id + ' failed to register', String(error));
-			showToast('Module "' + mod.id + '" failed to load');
+			showToast('Module "' + mod.id + '" failed to load', undefined, { play: 'triangle-alert' });
 		}
 	});
 	loadedModulesChanged.update((n) => n + 1);

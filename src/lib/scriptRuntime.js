@@ -122,7 +122,7 @@ function reportError(nodeId, error) {
 	});
 	if (error && toasted.get(nodeId) !== error) {
 		toasted.set(nodeId, error);
-		showToast('Script error: ' + error);
+		showToast('Script error: ' + error, undefined, { play: 'triangle-alert' });
 	}
 }
 

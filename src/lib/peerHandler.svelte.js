@@ -934,7 +934,7 @@ export class PeerConnection {
 				if (id) import('$lib/peerApproval').then((m) => m.abandonOutboundRequest(id)).catch(() => {});
 				showToast('Peer is unreachable. Check the ID and ask them to stay online.');
 			} else if (err.type === 'unavailable-id') {
-				showToast('Your session ID is already in use. Please reload the page.');
+				showToast('Your session ID is already in use. Please reload the page.', undefined, { play: 'wifi-off' });
 			} else if (['network', 'server-error', 'socket-error', 'socket-closed'].includes(err.type)) {
 				// 41 G21: no toast — a link that was up retries through 'disconnected'/'close' (the
 				// dot pulses); one that NEVER opened has nothing else to say it, so it is failed
@@ -944,7 +944,7 @@ export class PeerConnection {
 				// leave itself is what the user hears about
 				log('info', 'net', 'peer error during a leave — not shown', { type: err.type });
 			} else {
-				showToast('Connection error: ' + err.type);
+				showToast('Connection error: ' + err.type, undefined, { play: 'wifi-off' });
 			}
 		});
 
@@ -3705,7 +3705,7 @@ export class PeerConnection {
 		this.announceJoinedHost(hostId, undefined, this.connections[hostId]);
 		settleRejoin('joined');
 		log('info', 'net', 'the host proved it is back — linked again', { peer: hostId });
-		if (why === 'away') showToast('Linked again with ' + (name || peerLabel(hostId)) + '.');
+		if (why === 'away') showToast('Linked again with ' + (name || peerLabel(hostId)) + '.', undefined, { play: 'wifi' });
 	}
 
 	/**
@@ -3725,7 +3725,7 @@ export class PeerConnection {
 		settleRejoin('failed');
 		peers.update((value) => value);
 		log('warn', 'net', reason === 'proof' ? 'the host could not be verified — not linked' : 'the host did not come back', { peer: hostId });
-		showToast(reason === 'proof' ? 'Could not verify the host. Join again with the invite.' : 'The host has not come back. Join again with the invite.');
+		showToast(reason === 'proof' ? 'Could not verify the host. Join again with the invite.' : 'The host has not come back. Join again with the invite.', undefined, { play: 'wifi-off' });
 	}
 
 	/** Close every link to `hostId` (ours and its) and mark them so nothing more is read from them. @param {string} hostId */
@@ -3747,7 +3747,7 @@ export class PeerConnection {
 		quietLeaveOnce(hostId); // its own notice below, not "<name> disconnected"
 		// its name as we know it now: its roster row may be gone by the time it is back
 		this.hostAway = { id: hostId, at: Date.now(), tries: 0, timer: null, name: peerLabel(hostId) };
-		showToast(this.hostAway.name + ' (the host) is reloading. You will be linked again when it is back.');
+		showToast(this.hostAway.name + ' (the host) is reloading. You will be linked again when it is back.', undefined, { play: 'wifi-off' });
 		this.nextHostDial();
 	}
 

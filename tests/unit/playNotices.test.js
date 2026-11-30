@@ -4,6 +4,8 @@
 // surface; the toast, its timer and the notification history stay exactly as they were.
 import { describe, it, expect, beforeEach } from 'vitest';
 import { get } from 'svelte/store';
+import fs from 'node:fs';
+import path from 'node:path';
 import {
 	playNotices,
 	queuePlayNotice,
@@ -137,5 +139,47 @@ describe('placement: never over the HUD’s own buttons', () => {
 			{ left: 120, right: 200, top: 120, bottom: 150 }
 		];
 		expect(dropBelow(box, obstacles, 60)).toBe(158);
+	});
+});
+
+describe('the inventory: which toasts reach Play is a decision, written down here', () => {
+	// The Play-visible set (STATUS / PR table): connection lost / reconnecting / back, the host gone, removed, the
+	// world held (PlayNotices' own state notice), a failed save / load of progress, a script / module error that
+	// stopped the game, a question that blocks somebody's play. Anything else — editor hints, the perf offer,
+	// update notes — stays a toast. A new `play:` call site fails this until it is added here ON PURPOSE.
+	const EXPECTED = {
+		'src/components/hud/SaveSlotList.svelte': 2, // a game save / load failed
+		'src/lib/commandsHandler.svelte.js': 1, // <peer> disconnected
+		'src/lib/flowRuntime.js': 1, // the flow runtime paused after repeated errors (sticky, Resume)
+		'src/lib/gameMenusRuntime.js': 1, // the level could not be restarted
+		'src/lib/gameShell.js': 1, // a headset save / load failed
+		'src/lib/levels.js': 1, // a level (travel) could not be read
+		'src/lib/lockControl.js': 1, // <peer> asks to control <object> (Approve / Deny)
+		'src/lib/moduleSDK.js': 1, // a module failed to load
+		'src/lib/peerApproval.js': 1, // you were removed
+		'src/lib/peerHandler.svelte.js': 5, // session id taken, connection error, host reloading / back / gone
+		'src/lib/peerModeration.js': 1, // you were removed (and blocked)
+		'src/lib/scriptRuntime.js': 1, // a script error
+		'src/lib/sdk/storage.js': 1, // a module's saved value did not fit
+		'src/lib/sessions.js': 1, // <peer> wants to load a session (Accept / Decline)
+		'src/lib/userModules.js': 1 // an installed module failed to load
+	};
+	// a core call site names its icon (`{ play: 'wifi-off' }`), which is also what makes it findable here
+	it('the `{ play: \'<icon>\' }` call sites are exactly the reviewed set', () => {
+		const root = path.resolve(__dirname, '../../src');
+		/** @type {Record<string, number>} */
+		const found = {};
+		const walk = (dir) => {
+			for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+				const p = path.join(dir, e.name);
+				if (e.isDirectory()) walk(p);
+				else if (/\.(js|ts|svelte)$/.test(e.name)) {
+					const n = (fs.readFileSync(p, 'utf8').match(/\{\s*play:\s*'[a-z-]+'\s*\}/g) || []).length;
+					if (n) found[path.relative(path.resolve(root, '..'), p).split(path.sep).join('/')] = n;
+				}
+			}
+		};
+		walk(root);
+		expect(found).toEqual(EXPECTED);
 	});
 });

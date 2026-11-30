@@ -49,9 +49,11 @@ describe('built-app pass: the real battery.json', () => {
 			expect(fs.existsSync(path.resolve('tests/e2e', `${n}.test.cjs`)), n).toBe(true);
 		}
 	});
-	it('the five a dev-server desk cannot run are in it', () => {
-		const five = ['behaviours-on-demand', 'export-zip', 'timeline-export', 'late-joiner-compat', 'sprite2d-compat'];
-		for (const n of five) expect(built, n).toContain(n);
+	it('the four that need the built app are in it; sprite2d-compat is not (a dev server beside the release build)', () => {
+		for (const n of ['behaviours-on-demand', 'export-zip', 'timeline-export', 'late-joiner-compat']) expect(built, n).toContain(n);
+		// its section 3.2 imports /src/lib/sprite2d/template2d.js, which only a dev server serves
+		expect(built).not.toContain('sprite2d-compat');
+		expect(fs.readFileSync(path.resolve('tests/e2e/sprite2d-compat.test.cjs'), 'utf8')).toContain("import('/src/lib/sprite2d/template2d.js')");
 	});
 });
 

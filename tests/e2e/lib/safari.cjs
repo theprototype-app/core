@@ -30,6 +30,18 @@
 // 4 of 4 boots red; through an HTTP/1.1 front 4 of 4 green, booted in < 5 s). A user never meets this: a build is a
 // few dozen chunks. `http1Front(appUrl)` is that front: an in-process TLS server on a free port, HTTP/1.1 only,
 // passing requests and the HMR websocket through to the dev server. Open the URL it returns.
+// (Without the front: any `server.proxy` entry in vite's config makes vite serve HTTP/1.1, which Safari also boots;
+// not set in this repo. Safari's console names none of this: "Importing a module script failed" is its message for
+// any module fetch or link failure, so read it as "a request in the burst failed", not as a broken module.)
+//
+// STORAGE IN A SAFARI SUITE (measured 30 Nov, Safari 27.2; mac-safari REPORT card 6):
+// - Every WebDriver session is a FRESH profile: a second session sees empty localStorage and a new IndexedDB
+//   database for the same origin. So a suite seeds its own storage every session (safari-smoke: `seedApp`) and
+//   never expects what an earlier session wrote. Reloads inside ONE session keep IndexedDB (the autosave restores).
+// - `navigator.storage.persisted()` is false and `persist()` resolves false (refused, no prompt); `estimate()`
+//   reports a quota (78,643 MB on this Mac). A check that needs persisted storage cannot pass in Safari under WebDriver.
+// - A private window is not drivable: safaridriver has no capability or command for one (W3C new window takes only
+//   tab | window). Storage in a private window is a hand check on an unlocked Mac, not a suite row.
 //
 // What WebDriver cannot see: there is no init script and no console stream in Safari's WebDriver.
 // So `consoleTap()` installs a console/error tee after each load, and a suite reads the errors a

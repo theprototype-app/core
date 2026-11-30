@@ -68,6 +68,10 @@ export const ACTION_BRIEF = Object.freeze({
 		'Ask the person to change THIS device\'s quality (high, medium, low, auto; hold = keep this level; full = no automatic lowering), e.g. when post effects are not shown here for reason "quality tier". The person gets a card on their own screen (Allow / Keep) and answers; nothing changes until they allow, nothing changes on anyone else\'s device, nothing goes into the scene.',
 	set_look_preset: 'A pro look in one step: preset product, cinematic or stylised sets sky + light, exposure, tone mapping and the post effects together (ONE undo step). Replaces the scene\'s post effects.',
 	bake_light: 'Bake light (Pro look): corner shadows (AO) and bounced light for every object that does not move, saved with the scene. do: bake (the default; asks the host first like set_post), status, cancel, clear, strength.',
+	// 108 M2: set_look shader_preview / shader_code / shader_glsl
+	preview_shader: 'A picture of one shader on a sample sphere, nothing of the scene: shader = a key, object = what drives it, or text = a graph to try before create_shader. Changes nothing. At most 10 compiles a minute per app.',
+	shader_code: 'Your own GLSL on objects (vertex + fragment, a three.js ShaderMaterial), compiled by the graphics driver before it is kept: no # lines, no precision line, 4000 characters a stage. use: false = back to the graph; scene: true asks the host.',
+	shader_glsl: 'Read the GLSL a shader compiles to, capped, as data.',
 	set_uv: 'Tile, shift or rotate a material slot\'s textures (tiling: 4 repeats a floor texture four times; tileSize: 0.3 = one repeat is 30 cm). Only that slot moves; the answer lists every slot\'s tiling and tileMetres.',
 	// 108 V1: set_look {uv_islands, uv_transform}
 	uv_islands: "One object's UV islands and their overlap on a slot, in counts and bounds (20 at a time). To see them: screenshot view uv.",

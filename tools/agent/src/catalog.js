@@ -67,6 +67,9 @@ export const TOOL_ANNOTATIONS = /** @type {Record<string, {title: string, read?:
 	edit_shader: { title: 'Edit a shader', destructive: true },
 	assign_shader: { title: 'Copy or remove a shader', destructive: true },
 	describe_shader_nodes: { title: 'Look up shader node types', read: true },
+	preview_shader: { title: 'See a shader on a sample sphere', destructive: false }, // 108 M2
+	shader_code: { title: 'Write your own GLSL for a shader', destructive: true },
+	shader_glsl: { title: 'Read the GLSL a shader compiles to', read: true },
 	set_post: { title: 'Change the post effects', destructive: true },
 	get_post: { title: 'Read the post effects', read: true },
 	create_post_graph: { title: 'Add a custom post effect', destructive: false },
@@ -328,7 +331,7 @@ export const CONNECTOR_FAMILIES = Object.freeze({
 	set_look: {
 		title: 'Materials, shaders, sky, light and post effects',
 		summary:
-			'How things look: materials and textures, node shaders, the sky, fog and lights, the scene\'s post effects, texture mapping and tiling, a pro look in one step, baked light; sky, light and post change the whole scene, so the host is asked first; quality = ask the person to raise THIS device\'s quality (a card on their screen, Allow / Keep) when a phone hides the post effects to stay smooth.',
+			'How things look: materials and textures, node shaders (a picture on a sphere, your own GLSL, the GLSL they make), the sky, fog and lights, the scene\'s post effects, texture mapping and tiling, a pro look in one step, baked light; sky, light and post change the whole scene, so the host is asked first; quality = ask the person to raise THIS device\'s quality (a card on their screen, Allow / Keep) when a phone hides the post effects to stay smooth.',
 		actions: {
 			material: 'set_material',
 			list_materials: 'list_materials',
@@ -337,6 +340,9 @@ export const CONNECTOR_FAMILIES = Object.freeze({
 			edit_shader: 'edit_shader',
 			assign_shader: 'assign_shader',
 			shader_nodes: 'describe_shader_nodes',
+			shader_preview: 'preview_shader', // 108 M2
+			shader_code: 'shader_code',
+			shader_glsl: 'shader_glsl',
 			post: 'set_post',
 			get_post: 'get_post',
 			post_graph: 'create_post_graph',

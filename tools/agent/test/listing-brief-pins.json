@@ -139,6 +139,18 @@
 		"description": "234958666892",
 		"brief": "0079747e9e75"
 	},
+	"preview_shader": {
+		"description": "040a15e3fa6d",
+		"brief": "765fb82f8845"
+	},
+	"shader_code": {
+		"description": "4e31b98510ac",
+		"brief": "e17217371bf5"
+	},
+	"shader_glsl": {
+		"description": "f9b05d1841bf",
+		"brief": "670d2fe9b355"
+	},
 	"set_uv": {
 		"description": "681e1bbf064d",
 		"brief": "068318029e18"

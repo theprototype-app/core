@@ -36,7 +36,7 @@ import {
 	registerPostDomain
 } from './shaderGraph.js';
 import { compilePostGraphToIR } from './shaderCompile.js';
-import { postBackend, ensurePostBackends, DEFAULT_POST_BACKEND } from './postBackends.js';
+import { postBackend, ensurePostBackends, DEFAULT_POST_BACKEND, effectPassMaterialFor } from './postBackends.js';
 import {
 	registerPostEffect,
 	addPostEffect,
@@ -249,6 +249,31 @@ function make(params, ctx) {
 		return null;
 	}
 	return adopt(key, out, ir);
+}
+
+/**
+ * 108 M2: the material a post document WOULD compile to (its effect merged into an EffectPass), built without installing
+ * anything, so the sandbox can hand it to the driver before the document is kept. A module backend answers `{skip}`.
+ * @param {any} doc @param {any} camera a throwaway camera
+ * @returns {Promise<{material: any, dispose: () => void} | {errors: string[]} | {skip: true}>}
+ */
+export async function postCandidateMaterial(doc, camera) {
+	ensurePostBackends();
+	const result = compilePostGraphToIR(doc);
+	if (!result.ok) return { errors: result.errors ?? ['This post graph does not compile.'] };
+	const ir = /** @type {any} */ (result.ir);
+	const backendKey = doc?.backend && postBackend(doc.backend) ? doc.backend : DEFAULT_POST_BACKEND;
+	if (backendKey !== DEFAULT_POST_BACKEND) return { skip: true };
+	/** @type {Record<string, any>} */
+	const uniforms = {};
+	for (const uniform of ir.uniforms) uniforms[uniform.name] = { value: uniform.value };
+	if (ir.readsNormals) uniforms.normalBuffer = { value: null };
+	try {
+		const effect = await /** @type {any} */ (postBackend(backendKey)).compile({ name: 'PostGraphCheck', fragment: ir.fragment, uniforms, readsDepth: ir.readsDepth, blend: 'SET' }, {});
+		return effectPassMaterialFor(effect, camera);
+	} catch (error) {
+		return { errors: [String(/** @type {any} */ (error)?.message ?? error)] };
+	}
 }
 
 /** @param {string} key @param {any} effect @param {any} ir */

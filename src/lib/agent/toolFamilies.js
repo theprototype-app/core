@@ -17,6 +17,9 @@ export const FAMILY_ACTIONS = Object.freeze({
 		edit_shader: 'edit_shader',
 		assign_shader: 'assign_shader',
 		shader_nodes: 'describe_shader_nodes',
+		shader_preview: 'preview_shader', // 108 M2
+		shader_code: 'shader_code',
+		shader_glsl: 'shader_glsl',
 		post: 'set_post',
 		get_post: 'get_post',
 		post_graph: 'create_post_graph',

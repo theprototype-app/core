@@ -1094,6 +1094,8 @@ const NAME_ALIASES = /** @type {Record<string,string>} */ ({
 	play_test: 'playtest',
 	test_play: 'playtest',
 	shader_nodes: 'describe_shader_nodes',
+	shader_preview: 'preview_shader',
+	glsl_of_shader: 'shader_glsl',
 	// flow / behavior invention family
 	add_behavior: 'create_flow_nodes',
 	add_behaviour: 'create_flow_nodes',
@@ -1571,6 +1573,9 @@ async function runAiTool(rawName, rawArgs, opts) {
 			case 'edit_shader':
 			case 'assign_shader':
 			case 'describe_shader_nodes':
+			case 'preview_shader': // 108 M2: a graph on a sample sphere, as a picture
+			case 'shader_code': // 108 M2: Your GLSL by tool (tested first)
+			case 'shader_glsl': // 108 M2: the GLSL a graph compiles to
 			case 'set_post':
 			case 'get_post':
 			case 'create_post_graph':

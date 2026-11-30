@@ -310,7 +310,8 @@ export function createDispatcher(deps) {
 			if (r && typeof r === 'object' && r.refused) return fail('refused', String(r.error ?? 'refused'));
 			if (isError(r)) return fail('failed', errorText(r));
 			// 98 P2: a photo comes back as an image the AI app can see (downscaled like a screenshot)
-			if (tool === 'take_photo' && typeof r?.image_url === 'string') {
+			// 108 M2: so does a shader's preview on its sample sphere
+			if ((tool === 'take_photo' || tool === 'preview_shader') && typeof r?.image_url === 'string') {
 				const { image_url, ...rest } = r;
 				const shot = image_url ? await deps.encodeShot(image_url) : null;
 				return { result: shot ? { ...shot, ...rest } : rest };

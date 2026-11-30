@@ -298,7 +298,9 @@
 		// uir-people: the presence statuses (Busy / Away) and the pill's Join…
 		CircleMinus,
 		Clock,
-		LogIn
+		LogIn,
+		// the Transfers pill's offline state (TransferLog's ICON record; found by safari-links' console listing)
+		CloudOff
 	} from '@lucide/svelte';
 	import ToolIcon from './ToolIcon.svelte';
 	import { iconSize, ICON_STROKE } from '$lib/ui/icons.js';
@@ -353,6 +355,7 @@
 		'circle-minus': CircleMinus, // uir-people
 		clock: Clock, // uir-people
 		'log-in': LogIn, // uir-people
+		'cloud-off': CloudOff,
 		'circle-dashed': CircleDashed,
 		'circle-x': CircleX,
 		'circle-help': CircleHelp,

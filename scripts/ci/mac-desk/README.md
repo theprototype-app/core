@@ -98,8 +98,17 @@ and beside a keyed run it refuses. A dirty tree merges but proves nothing: every
 `no skip proved by another run: these runs are of a DIRTY tree ...`. Dirty means a tracked file of the tree's own
 differs from HEAD, the same files treeId hashes: the clone's missing `test-results/` and the generated static files
 are not dirt, an untracked file is not dirt either (it changes `tree` instead). The clone and its tree share a key:
-the clone's `.mac-built-from` marker is left out of treeId. treeId also hashes `.env` and `certs/localhost.*`, so a
-built pass proves a skip only for runs of a tree with the same ones: in practice the same desk.
+the clone's `.mac-built-from` marker is left out of treeId.
+
+**Desk setup is not the key (mac-built-app-5).** `.env` and `certs/localhost.*` are made per machine and are not
+tracked, so treeId leaves them out; each run records their hash as `desk` (`none` without them). Runs that differ only
+in desk merge, never refuse, with one line in `diff` and `baseline save`:
+
+    NOTE desk setup differs: q1 desk b456feaf8f7c4ab1 vs deck-gate desk 0c1d2e3f4a5b6c7d (.env / certs/localhost.*, not the code: merged)
+
+So a Deck gate run of the same clean sha proves a Mac skip. A different sha or tree still refuses, and a dirty set still
+proves nothing. built.sh rebuilds its clone on buildId (treeId and deskId): `.env` goes into the build. `--resume`
+keeps a journal only of the same tree and desk.
 
 sprite2d-compat is not on the list. It needs a release build too, but its section 3.2 imports
 `/src/lib/sprite2d/template2d.js`, which only a dev server serves. So it runs in the dev queue, and `queue.sh` keeps the

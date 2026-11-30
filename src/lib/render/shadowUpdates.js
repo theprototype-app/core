@@ -26,8 +26,9 @@
 // ones that must draw), set inside a wrap of `renderer.shadowMap.render` — the one call that receives the exact
 // light list and scene three is about to draw. The renderer-wide `shadowMap.autoUpdate` keeps its meaning for every
 // writer that already uses it (PiP views, TRAA, water, fluid): while it is off nothing here runs. The change check
-// runs ONCE per frame per scene (a frame = one task: the first shadow pass queues a microtask that closes it, which
-// works in XR too, where window rAF does not run). Nothing here is saved, sent or shown except through the stats.
+// runs in every shadow pass that may draw (~0.1 ms for the Tavern's 480 casters on an M5); the cube budget and the
+// stats count per FRAME (a frame = one task: the first shadow pass queues a microtask that closes it, which works in
+// XR too, where window rAF does not run). Nothing here is saved, sent or shown except through the stats.
 //
 // LOCAL. A fact about this device's renderer.
 import { Frustum, Matrix4 } from 'three';
@@ -59,8 +60,8 @@ const stats = {
 let frameNo = 0;
 let frameOpen = false;
 let cubeUsed = 0;
-/** @type {Set<any>} scenes already checked in the open frame */
-const checkedThisFrame = new Set();
+/** one per change check (every shadow pass that may draw): what a caster was last seen by */
+let checkNo = 0;
 
 function closeFrame() {
 	frameOpen = false;
@@ -69,7 +70,6 @@ function closeFrame() {
 	stats.drawnThisFrame = 0;
 	stats.facesThisFrame = 0;
 	cubeUsed = 0;
-	checkedThisFrame.clear();
 }
 
 function openFrame() {
@@ -397,7 +397,7 @@ function checkCasters(scene, camera) {
 			}
 			const changed = casterSignature(o, rec);
 			rec.animated = hasPose(o) && poseChanged(o, rec);
-			rec.seen = frameNo;
+			rec.seen = checkNo;
 			if (changed || fresh || rec.animated) {
 				if (why.on && why.casters.length < 12) why.casters.push((fresh ? 'new ' : changed ? 'changed ' : 'pose ') + (o.name || o.type) + ' ' + o.uuid.slice(0, 8));
 				// where it was AND where it is now: a light that saw it leave must forget it too
@@ -412,7 +412,7 @@ function checkCasters(scene, camera) {
 	visit(scene);
 	// gone: removed, hidden, castShadow off, another layer
 	for (const [o, rec] of live) {
-		if (rec.seen === frameNo) continue;
+		if (rec.seen === checkNo) continue;
 		if (why.on && why.casters.length < 12) why.casters.push('gone ' + (o.name || o.type) + ' ' + o.uuid.slice(0, 8));
 		pushSphere(changes.list, rec.sphere);
 		live.delete(o);
@@ -468,14 +468,15 @@ const _cubes = [];
  * @returns {any[]} the lights asked to draw
  */
 function schedule(lights, scene, camera, force) {
-	const checked = checkedThisFrame.has(scene);
-	if (!checked) {
-		checkedThisFrame.add(scene);
-		const t0 = performance.now();
-		checkCasters(scene, camera);
-		stats.checks++;
-		stats.checkMs += performance.now() - t0;
-	}
+	// EVERY pass that may draw checks again, not once a frame: code that changes the scene and renders in the same
+	// task (an agent screenshot hiding the people, a suite's readback, a thumbnail) must get maps of what it draws.
+	// Kit instancing refills its holders per pass, but by content they agree between the passes that draw shadows
+	// (instancesChanged), so a static frame still checks clean on every pass (Tavern: 0 maps, perf-shadows br4).
+	checkNo++;
+	const t0 = performance.now();
+	checkCasters(scene, camera);
+	stats.checks++;
+	stats.checkMs += performance.now() - t0;
 	/** @type {any[]} */
 	const draw = [];
 	_cubes.length = 0;
@@ -488,21 +489,19 @@ function schedule(lights, scene, camera, force) {
 		const was = rec.dirty;
 		/** @type {string} */
 		let reason = was ? 'held' : '';
-		if (!checked) {
-			if (lightSignature(light, rec.sig, camera)) {
-				rec.dirty = true;
-				reason ||= 'light';
-			}
-			if (rec.seen !== frameNo - 1 && rec.seen !== frameNo) {
-				rec.dirty = true;
-				reason ||= 'back in the list';
-			}
-			if (!rec.dirty && touches(light, changes.list)) {
-				rec.dirty = true;
-				reason ||= 'caster';
-			}
-			rec.seen = frameNo;
+		if (lightSignature(light, rec.sig, camera)) {
+			rec.dirty = true;
+			reason ||= 'light';
 		}
+		if (rec.seen !== frameNo - 1 && rec.seen !== frameNo) {
+			rec.dirty = true;
+			reason ||= 'back in the list';
+		}
+		if (!rec.dirty && touches(light, changes.list)) {
+			rec.dirty = true;
+			reason ||= 'caster';
+		}
+		rec.seen = frameNo;
 		if (force || rec.epoch !== epoch || sh.map === null || sh.needsUpdate === true) {
 			rec.dirty = true;
 			reason ||= force ? 'forced' : rec.epoch !== epoch ? 'marked: ' + lastReason : sh.map === null ? 'no map' : 'asked';

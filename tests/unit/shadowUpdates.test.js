@@ -113,6 +113,21 @@ describe('a static scene draws its shadow maps once', () => {
 		expect(w.r.drawn).toEqual(['A']);
 	});
 
+	test('a change made and drawn in the SAME task (a screenshot hiding people) gets a fresh map', async () => {
+		const w = world();
+		const b = box('b1', [0, 1, 0]);
+		w.scene.add(pointLight('A', [0, 3, 0]), b);
+		await w.frame();
+		w.scene.updateMatrixWorld();
+		const list = [w.scene.children[0]];
+		w.r.shadowMap.render(list, w.scene, w.camera);
+		b.visible = false;
+		w.r.shadowMap.render(list, w.scene, w.camera);
+		b.visible = true;
+		await Promise.resolve();
+		expect(w.r.drawn).toEqual(['A']);
+	});
+
 	test('switched off (the A/B), every frame draws every light, as three does', async () => {
 		const w = world();
 		w.scene.add(pointLight('A', [0, 3, 0]), box('b1', [0, 1, 0]));

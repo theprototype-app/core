@@ -3466,6 +3466,16 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   (boot-chunk-groups.cjs), and that one row regrouped the boot into +2 files and +0.9 KB on both pages. HudLayer's capture key
   listener leaves a focused `#play-notice` button alone (Enter / Space press it, not the ring). Not in VR (DOM):
   the in-scene notice is a follow-up card.
+  **AN API NOTICE IS NEVER THE APP'S OWN CARD** (mac-play-notices-2): a module's / the cloud plugin's `api.toast`, a
+  scene script's error and an installed module's load failure carry SOMEONE ELSE'S words, so they go through
+  `appStore.apiToast(source)`, never `showToast`: in the editor it is the same toast; in Play the line is queued with
+  `source` = the REGISTERED name (the module's `name`, `setPluginInfo`'s, the scene's `currentLevel.name` via
+  `setScriptSceneName`), which rides a module-private Symbol so no caller can forge it. The queue (`apiShape`) gives it a
+  visible source line, the kind's icon, at most ONE plain button (label <= 20) plus the close, no key, never sticky, an
+  `api:` key (it cannot replace an app line by speaking the same words), behind EVERY app notice, at most 3 queued
+  (`PLAY_API_QUEUE`; drops counted in one console line a second). A new third-party entry point hands out
+  `apiToast` — `tests/unit/playNotices` pins the four; suite `play-notices-api`. A `{ play: '<icon>' }` core call
+  site must carry only the app's own words: wrap a third party's text and it is an API notice.
 - **A LEVEL WITH NO DYNAMIC BODY STARTS NO SIMULATION, so its walker collides with nothing** — every kit level ships a
   crate or a barrel for that reason (levelTemplates unit test).
 - **A sliced load changes what "right after" means.** Since 33-scene-load, `applySession` empties the objects before

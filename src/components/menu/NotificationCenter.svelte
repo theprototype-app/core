@@ -34,7 +34,7 @@
 	// eleven times) is ONE entry — ×N and its latest time — expandable to each time. A view
 	// over the same history: the store, the badge and Clear all are untouched. Newest first.
 	const groups = $derived.by(() => {
-		/** @type {Map<string, {text: string, items: any[]}>} */
+		/** @type {Map<string, {key: string, text: string, source?: string, items: any[]}>} */
 		const byText = new Map();
 		for (const n of $notifications) {
 			// mac-play-notices-3: a module's / plugin's / scene script's line groups under its source, never with the app's

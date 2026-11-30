@@ -923,7 +923,7 @@ const readSource = (source) => apiSource(typeof source === 'function' ? source()
  */
 export function apiToast(source) {
   return (message, actions, opts) => {
-    showToast(message, actions, { keep: !!opts?.keep, play: !!opts?.play, [API_SOURCE]: readSource(source) });
+    showToast(message, actions, /** @type {any} */ ({ keep: !!opts?.keep, play: !!opts?.play, [API_SOURCE]: readSource(source) }));
   };
 }
 

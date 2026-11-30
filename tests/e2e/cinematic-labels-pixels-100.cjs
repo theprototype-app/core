@@ -10,12 +10,16 @@
 //
 //   APP_URL=https://theprototype.app:7038/ E2E_GPU=1 E2E_PC= e2e-slot --local --wait 3600 --dev $PWD 7038 -- \
 //     node tests/e2e/cinematic-labels-pixels-100.cjs
+// On a Mac the suite asks for the machine's GPU itself (h.WEBGPU_ARGS:
+// --enable-gpu), and h.webgpuPremise checks it is not a software adapter (allowed only on the GitHub runner or with
+// E2E_SOFTWARE_WEBGPU=1).
 // env: OUT (test-results/100-cover-labels/pixels), IOU (0.5), SHIFT_PX (3: the ink box's edges, at 640 px wide), QUALITY (basic)
 const h = require('./helpers.cjs');
 const fs = require('fs');
 const path = require('path');
 
-const ARGS = [...(process.env.E2E_GPU === '1' ? h.GPU_ARGS : []), '--enable-unsafe-webgpu', '--enable-features=Vulkan'];
+// WEBGPU_ARGS: this machine's GPU on a slot that hands no GPU_ARGS (on a Mac: --enable-gpu, or WebGPU is SwiftShader)
+const ARGS = [...(process.env.E2E_GPU === '1' ? h.GPU_ARGS : []), ...h.WEBGPU_ARGS];
 const STORAGE = { debugCinematicSoftware: '1' };
 const OUT = process.env.OUT || path.join(process.cwd(), 'test-results/100-cover-labels/pixels');
 const IOU = Number(process.env.IOU || 0.5);
@@ -174,6 +178,8 @@ h.run(async () => {
 		h.check(true, 'SKIPPED: the Cinematic view is not offered in this browser');
 		return h.finish(browser);
 	}
+	// the premise: a hardware adapter (helpers webgpuPremise; a Mac without --enable-gpu got SwiftShader)
+	await h.webgpuPremise(page);
 	/** @type {any[]} */
 	const all = [];
 

@@ -5,12 +5,15 @@
 //
 // GPU: real WebGPU wants a GPU slot (E2E_GPU=1, desk case "gpu"). On software GL the page gets a SwiftShader
 // adapter, which the offer refuses; `debugCinematicSoftware=1` lets the suite through on it (slow, but the same
-// code). If the browser has no WebGPU at all the suite SKIPs with the reason.
+// code). If the browser has no WebGPU at all the suite SKIPs with the reason. On a Mac the suite asks for the
+// machine's GPU itself (h.WEBGPU_ARGS: --enable-gpu), and h.webgpuPremise checks it is not a software adapter
+// (allowed only on the GitHub runner or with E2E_SOFTWARE_WEBGPU=1).
 //
 //   APP_URL=https://theprototype.app:7034/ e2e-slot --dev $PWD 7034 -- node tests/e2e/cinematic-view.test.cjs
 const h = require('./helpers.cjs');
 
-const ARGS = [...(process.env.E2E_GPU === '1' ? h.GPU_ARGS : []), '--enable-unsafe-webgpu', '--enable-features=Vulkan'];
+// WEBGPU_ARGS: this machine's GPU on a slot that hands no GPU_ARGS (on a Mac: --enable-gpu, or WebGPU is SwiftShader)
+const ARGS = [...(process.env.E2E_GPU === '1' ? h.GPU_ARGS : []), ...h.WEBGPU_ARGS];
 const STORAGE = { debugCinematicSoftware: '1' };
 
 /** @param {any} page */
@@ -218,6 +221,8 @@ h.run(async () => {
 		h.check(true, `SKIPPED: the view is not offered in this browser (${why})`);
 		return h.finish(browser);
 	}
+	// the premise: a hardware adapter (helpers webgpuPremise; a Mac without --enable-gpu got SwiftShader)
+	await h.webgpuPremise(page);
 	await page.waitForSelector('#cinematic-toggle', { timeout: 30000 });
 	h.check(true, '1. offered here, and the "Preview" pill is on screen');
 	h.check((await page.getAttribute('#cinematic-toggle', 'aria-pressed')) === 'false', '   it starts off');

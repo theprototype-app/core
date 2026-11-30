@@ -10,7 +10,9 @@
 // vs the C2-2 view (debugCinematicNoWater: the plain stand-in) at Standard quality.
 //
 // GPU: real WebGPU wants the Deck (desk "local") or the PC through a remote slot; SwiftShader passes with
-// debugCinematicSoftware=1 (slow, same code). Evidence: test-results/100-cover-water/<scene>/ (sheets + numbers).
+// debugCinematicSoftware=1 (slow, same code) on Linux. On a Mac the suite asks for the machine's GPU itself
+// (h.WEBGPU_ARGS: --enable-gpu): macOS SwiftShader's canvas texture is invalid from the first view frame.
+// Evidence: test-results/100-cover-water/<scene>/ (sheets + numbers).
 //
 //   APP_URL=https://theprototype.app:7042/ E2E_PC= e2e-slot --local --dev $PWD 7042 -- env E2E_GPU=1 node tests/e2e/cinematic-water.test.cjs
 //   PC real Chrome: cd ~/.code/lanes-30/100-light/lab && TREE=<tree with build/> PORT=7044 node run-pc.mjs --name water-pc \
@@ -20,7 +22,8 @@ const fs = require('fs');
 const path = require('path');
 const h = require('./helpers.cjs');
 
-const ARGS = [...(process.env.E2E_GPU === '1' ? h.GPU_ARGS : []), '--enable-unsafe-webgpu', '--enable-features=Vulkan'];
+// WEBGPU_ARGS: this machine's GPU on a slot that hands no GPU_ARGS (on a Mac: --enable-gpu, or WebGPU is SwiftShader)
+const ARGS = [...(process.env.E2E_GPU === '1' ? h.GPU_ARGS : []), ...h.WEBGPU_ARGS];
 const STORAGE = { debugCinematicSoftware: '1' };
 const OUT = process.env.WATER_OUT || process.env.OUT || path.join(__dirname, '..', '..', 'test-results', '100-cover-water');
 // CDP=<port>: drive an already running Chrome (the device lab's real Chrome on the PC, run-pc.mjs --driver this file):
@@ -411,6 +414,8 @@ async function oneScene(browser, slug, first) {
 		if (!(await page.evaluate(() => !!navigator.gpu))) return h.check(true, `${slug}: SKIPPED, this browser has no WebGPU`);
 		if (!(await page.evaluate(() => window.__tp.test.v1.cinematicState.probeCinematic()))) return h.check(true, `${slug}: SKIPPED, the view is not offered here (${(await state(page)).why})`);
 		await page.evaluate((q) => window.__tp.test.v1.cinematicState.setCinematicQuality(q), QUALITY);
+		// the premise: a hardware adapter (helpers webgpuPremise; a Mac without --enable-gpu got SwiftShader)
+		if (slug === SCENES[0]) await h.webgpuPremise(page);
 
 		// ---- 0. the scene, its water ready ------------------------------------------------------------------------
 		const loaded = await page.evaluate(async (slug) => {
@@ -460,6 +465,28 @@ async function oneScene(browser, slug, first) {
 			`${slug}: the pack pieces have refilled (mesh count still for 3 s)`,
 			90000
 		);
+		// ...and every LOD stand-in has its pack model (aquarium: a fallback group draws its primitive LOD0 until the
+		// aquarium-kit .glb lands; the mesh count can hold still for 3 s before the fetch even starts). On a loaded Mac
+		// the plants, coral arch and fish swapped in DURING the trip: 10411 px "after != before" with a 337 px noise floor.
+		// A level that failed counts as settled (the stand-in stays, aquarium-reef 3.1).
+		/** @type {any} */
+		let lods = null;
+		await h.eventually(
+			() =>
+				page.evaluate(() =>
+					window.__tp.test.v1.lodGroup.lodGroupStats().map((g) => ({
+						name: g.name,
+						fallback: g.fallback,
+						current: g.current,
+						loading: g.levels.some((l) => l.status === 'loading'),
+						failed: g.levels.some((l) => l.status === 'failed')
+					}))
+				).then((r) => (lods = r)),
+			(r) => r.every((g) => !g.loading && (!g.fallback || g.current >= 1 || g.failed)),
+			`${slug}: every LOD stand-in has its pack model (or a failed level)`,
+			90000
+		);
+		h.check(true, `   ${slug}: LOD groups settled (${lods.filter((g) => g.fallback && g.current >= 1).length} of ${lods.filter((g) => g.fallback).length} fallback groups on a pack model)`);
 		await page.waitForTimeout(4000);
 		// the waves are held where the clock stands; WATER_T=<s> holds them at one fixed moment instead (opt-in, under
 		// test: the view blooms sun glints, so island-ocean's colour gap moved with the wave phase, 9.6 / 20.7 / 27.3)

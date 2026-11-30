@@ -126,6 +126,38 @@ const GPU_ARGS = [
 	'--ignore-gpu-blocklist'
 ];
 
+// WEBGPU_ARGS: what a WebGPU suite asks for so that its adapter is THIS machine's GPU, also on a slot that hands it
+// no GPU_ARGS (a desk.local worker). On Linux that is the Vulkan feature (what the cinematic suites always passed).
+// On macOS headless Chromium has the GPU switched off: without --enable-gpu, WebGPU answers with the SwiftShader
+// fallback adapter (vendor google, architecture swiftshader, isFallbackAdapter true), which the app does not offer
+// the Cinematic view on; a suite that forces it through there (debugCinematicSoftware) draws on a software adapter
+// no Mac user has. MEASURED 2026-11-30 on a Mac Studio (M5 Ultra), headless, the suites' flags: alone -> swiftshader;
+// + --enable-gpu -> apple metal-3; + --ignore-gpu-blocklist alone -> swiftshader (mac-cinematic-metal).
+const WEBGPU_ARGS = ['--enable-unsafe-webgpu', '--enable-features=Vulkan', ...(process.platform === 'darwin' ? ['--enable-gpu'] : [])];
+
+/**
+ * The premise of a WebGPU suite: the adapter it draws on is a HARDWARE one. Prints the adapter and checks
+ * isFallbackAdapter is false and neither vendor nor architecture is SwiftShader, so a run can never fall back to the
+ * software adapter silently (the Mac did, v1.86.0..v1.88.0: no --enable-gpu, see WEBGPU_ARGS). Not checked, only
+ * printed, where software is the known environment: the GitHub runner (BATTERY_CI=1, these suites are optional there)
+ * or a run that asks for it (E2E_SOFTWARE_WEBGPU=1, e.g. a GPU-less Linux box with debugCinematicSoftware).
+ * @param {any} page @returns {Promise<boolean>} true = hardware
+ */
+async function webgpuPremise(page) {
+	const a = await page.evaluate(async () => {
+		const ad = await navigator.gpu?.requestAdapter();
+		if (!ad) return null;
+		const i = /** @type {any} */ (ad).info || {};
+		return { vendor: String(i.vendor || ''), architecture: String(i.architecture || ''), fallback: !!(i.isFallbackAdapter ?? /** @type {any} */ (ad).isFallbackAdapter) };
+	});
+	const name = a ? `${a.vendor || '?'} ${a.architecture}`.trim() : 'none';
+	const hw = !!a && !a.fallback && !/swiftshader/i.test(`${a.vendor} ${a.architecture}`);
+	const allowed = BATTERY_CI ? 'BATTERY_CI, the GitHub runner' : process.env.E2E_SOFTWARE_WEBGPU === '1' ? 'E2E_SOFTWARE_WEBGPU=1' : '';
+	if (!hw && allowed) console.log(`  adapter: ${name} (software fallback, allowed: ${allowed})`);
+	else check(hw, `premise: WebGPU draws on a hardware adapter, not a software one (adapter: ${name}, isFallbackAdapter ${a ? a.fallback : 'n/a'})`);
+	return hw;
+}
+
 // Headless Chromium HAS no audio device, but WebAudio still runs against a null
 // sink and an AnalyserNode still sees the samples — measured: a 0.5-amplitude
 // 440Hz sine reads peak RMS 0.355 against a theoretical 0.5/sqrt(2) = 0.3536, and
@@ -546,6 +578,7 @@ const PATIENT_CLICK_MS = Number(process.env.E2E_CLICK_MS || 90000);
  * The numbers live here and nowhere else.
  */
 const BATTERY_CI = process.env.BATTERY_CI === '1';
+
 // ci-speed (claude:9's rule): BATTERY_CI must never reach a local / desk / pc / release run — the battery runners refuse
 // it (scripts/ci/battery.cjs ciEnvError) and so does every suite loading this file, so a single suite run by hand with
 // it set cannot gate on the CI-only allowance and lean draw either
@@ -1726,4 +1759,4 @@ async function paneHandleClick(page, sel, opts = {}) {
 	await page.locator('[role=menu] [role=menuitem]', { hasText: /^\s*Hide\b/ }).first().click();
 }
 
-module.exports = { t, URL, paneHandleClick, coverageKey, openDial, GPU_ARGS, N6_UA, PATIENT_CLICK_MS, BATTERY_CI, LEAN_DRAW, SLOW_RUNNER_FPS, ciTimeout, ciWait, APPROVE_LABEL, approveButton, watchPress, check, launch, setupPage, setupPageQuiet, connect, leavePlay, eventually, caughtUp, eventuallyAfter, projectPoint, freshReload, answerRestore, closePeer, finish, run, installModule, moduleZipPath, makeCollectibleChains, pageErrors, externalErrors, grabFrame, centeredClip, frameDelta, framePixelsOffColor, AUDIO_ARGS, audioMetrics, renderOffline, envelopeDelta, routeSkies, SKIES_DIR, openWsMode };
+module.exports = { t, URL, paneHandleClick, coverageKey, openDial, GPU_ARGS, WEBGPU_ARGS, webgpuPremise, N6_UA, PATIENT_CLICK_MS, BATTERY_CI, LEAN_DRAW, SLOW_RUNNER_FPS, ciTimeout, ciWait, APPROVE_LABEL, approveButton, watchPress, check, launch, setupPage, setupPageQuiet, connect, leavePlay, eventually, caughtUp, eventuallyAfter, projectPoint, freshReload, answerRestore, closePeer, finish, run, installModule, moduleZipPath, makeCollectibleChains, pageErrors, externalErrors, grabFrame, centeredClip, frameDelta, framePixelsOffColor, AUDIO_ARGS, audioMetrics, renderOffline, envelopeDelta, routeSkies, SKIES_DIR, openWsMode };

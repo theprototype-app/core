@@ -12,12 +12,16 @@
 //
 // GPU: wants a GPU slot (E2E_GPU=1, real WebGPU). On software GL `debugCinematicSoftware=1` lets it run on SwiftShader
 // (slow; the frame-work comparison is then reported, not asserted). No WebGPU at all = SKIP with the reason.
+// On a Mac the suite asks for the machine's GPU itself (h.WEBGPU_ARGS:
+// --enable-gpu), and h.webgpuPremise checks it is not a software adapter (allowed only on the GitHub runner or with
+// E2E_SOFTWARE_WEBGPU=1).
 //
 //   APP_URL=https://theprototype.app:7202/ E2E_PC= e2e-slot --local --dev $PWD 7202 -- env E2E_GPU=1 node tests/e2e/cinematic-light-106.test.cjs
 const h = require('./helpers.cjs');
 
 const GPU = process.env.E2E_GPU === '1';
-const ARGS = [...(GPU ? h.GPU_ARGS : []), '--enable-unsafe-webgpu', '--enable-features=Vulkan'];
+// WEBGPU_ARGS: this machine's GPU on a slot that hands no GPU_ARGS (on a Mac: --enable-gpu, or WebGPU is SwiftShader)
+const ARGS = [...(GPU ? h.GPU_ARGS : []), ...h.WEBGPU_ARGS];
 const STORAGE = { debugCinematicSoftware: '1' };
 
 setTimeout(() => {
@@ -73,6 +77,18 @@ async function pickQuality(page, q) {
 }
 /** wait for the pipeline the view runs to satisfy `pred` @param {any} page @param {string} label @param {(d: any) => boolean} pred */
 const settled = (page, label, pred) => waitDebug(page, label, (d) => !!d.lighting && pred(d), 30000);
+/**
+ * The view's cost meter knows a pass's cost once BOTH configurations (with it, without it) have its minimum samples
+ * (cinematicCore createCostMeter: 20, one per 4th settled frame). Wait for them in the current configuration rather
+ * than trust the grab + frame-work window to be long enough: on a fast GPU (apple metal-3) it left 16-19.
+ * @param {any} page @param {string} label
+ */
+const sampled = (page, label) =>
+	waitDebug(page, label, (d) => {
+		const l = d.lighting;
+		const key = l && (l.gi || l.ssr ? l.scale : 'x') + '|' + (l.gi ? 1 : 0) + (l.ssr ? 1 : 0);
+		return !!key && (d.costSamples?.[key] ?? 0) >= 20;
+	});
 
 /**
  * The view's frame, downscaled, after `frames` settle frames (TRAA accumulates). @param {any} page @param {number} [frames]
@@ -159,6 +175,8 @@ h.run(async () => {
 		h.check(true, `SKIPPED: the view is not offered in this browser (${(await state(page)).why})`);
 		return h.finish(browser);
 	}
+	// the premise: a hardware adapter (helpers webgpuPremise; a Mac without --enable-gpu got SwiftShader)
+	await h.webgpuPremise(page);
 
 	// ---- the room (baked later in 6): a smooth floor that reflects, walls, coloured boxes, a sun, one moving ball --
 	const made = await page.evaluate(async () => {
@@ -240,11 +258,13 @@ h.run(async () => {
 	await closeMenu(page);
 	const noRefl = await grab(page);
 	const workNoRefl = await frameWork(page);
+	await sampled(page, '   the meter has its samples without Reflections');
 	await pick(page, 'globalLight', 'off');
 	await settled(page, '   global light off too', (x) => !x.lighting.gi && !x.lighting.ssr);
 	await closeMenu(page);
 	const none = await grab(page);
 	const workNone = await frameWork(page);
+	await sampled(page, '   the meter has its samples without either pass');
 	const cRefl = changed(both, noRefl);
 	const cGi = changed(noRefl, none);
 	console.log(`WORK_MS both=${workBoth} noReflections=${workNoRefl} none=${workNone}`);

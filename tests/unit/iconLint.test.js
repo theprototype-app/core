@@ -147,7 +147,11 @@ describe('icons go through ui/Icon.svelte', () => {
 		for (const f of walk(join(ROOT, 'src'))) {
 			const rel = relative(ROOT, f);
 			if (OTHER_SYSTEMS.has(rel) || rel.startsWith('src/modules/')) continue;
-			for (const m of readFileSync(f, 'utf8').matchAll(/\bicon\s*:\s*'([a-z][a-z0-9:-]*)'/g)) if (!known(m[1])) missing.push(`${rel}: ${m[1]}`);
+			const text = readFileSync(f, 'utf8');
+			for (const m of text.matchAll(/\bicon\s*:\s*'([a-z][a-z0-9:-]*)'/g)) if (!known(m[1])) missing.push(`${rel}: ${m[1]}`);
+			// mac-safari: a state -> icon RECORD (TransferLog's `const ICON = { offline: 'cloud-off', … }`) is data too
+			for (const rec of text.matchAll(/\bconst ICON\b[^=]*=\s*\{([^}]*)\}/g))
+				for (const m of rec[1].matchAll(/:\s*'([a-z][a-z0-9:-]*)'/g)) if (!known(m[1])) missing.push(`${rel} ICON: ${m[1]}`);
 		}
 		expect(missing).toEqual([]);
 	});

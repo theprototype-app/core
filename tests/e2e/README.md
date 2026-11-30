@@ -28,6 +28,25 @@ npm run e2e -- ping drawing   # subset by name
   access / Reject — approve with `h.approveButton(page)`, never a literal "Approve" (48 G1).
   `E2E_BLOCK_SW=1` against any Pages build.
 
+## Real Safari (macOS only)
+
+`tests/e2e/lib/safari.cjs` drives the Safari.app macOS ships through `safaridriver` (W3C WebDriver); Playwright's
+`webkit` is a WebKit build, not Safari. Suites: `safari-smoke` (boot, the scene draws, box + undo, save and reload, a
+two-tab session, Play, console errors listed) and `safari-links` (the 1.85.1 link rule, in Safari's engines and DOM).
+Both print one SKIP line and exit 0 on a non-darwin host.
+
+- One-time setup: `safaridriver --enable` (admin), then a Safari started after it.
+- One Safari at a time: the helper holds a lock (`SAFARI_LOCK` overrides its path); a killed run's lock is taken over.
+- Safari does not load the DEV app from vite's HTTP/2 server (the ~2,000-module burst fails); the helper's
+  `http1Front(APP_URL)` serves the same dev server over HTTP/1.1 on a free port. A build is unaffected.
+- No init scripts and no console stream in WebDriver: `seedApp` writes setupPage's storage before the app loads,
+  `appConsole` lists the app's diagnostics ring (from the first frame) plus the helper's console tap.
+- A locked or sleeping console renders nothing (visibility 'hidden', 0 frames) and takes no native input.
+  safari-smoke checks both as premises (P1, P2), and runs each user action through the app's own entry point when
+  native input cannot arrive (the label says which path ran). Do not wake a display to get around it on a shared
+  machine; give Safari an unlocked console instead.
+- `node tests/e2e/tools/safari-report.cjs [out]`: WebGPU, audio start, clipboard and storage in Safari, measured.
+
 ## Suites
 
 ping, flow-runtime, undo, module-sdk, button, script-nodes, dungeon, piano-pong,

@@ -128,7 +128,10 @@ registerHistoryKind('material', (entry, state) => {
 		return false;
 	}
 	if (entry.param === 'type') {
-		switchMaterialType(entry.uuid, state.value, true);
+		// 141.17: a one-material type switch keeps BOTH whole materials, so undo gives back every value of the old
+		// one (a number the new type lacks used to come back at its default). An entry without them replays by type.
+		if (state.materials) restoreTypeSwitch(object, state.materials);
+		else switchMaterialType(entry.uuid, state.value, true);
 	} else if (entry.param === 'map') {
 		// 40-image: an undone/redone texture is no longer known to BE a library image, so it
 		// carries no source — a later image save must not paint over the step it reverted to
@@ -769,8 +772,8 @@ function switchMaterialTypeOne(uuid, type, replicate, slot) {
 	}
 	if (slot) return; // a slot that does not exist on a single-material object
 	const old = object.material;
-	if (replicate && old && !Array.isArray(old))
-		recordMaterialChange(uuid, 'type', null, old.type, type);
+	// 141.17: the WHOLE old material for undo (a copy: toJSON hands out the live userData), not just its type
+	const before = replicate && old && !Array.isArray(old) && old.type !== type ? structuredClone(materialsPayload(object)) : null;
 	const fresh = rebuildAsType(old, type, object);
 	// 105-slots: a one-material object's slot data (its link) survives the new instance
 	if (old && !Array.isArray(old) && old.userData?.slot)
@@ -789,8 +792,35 @@ function switchMaterialTypeOne(uuid, type, replicate, slot) {
 	}
 	// 26-B: one poke for the whole op, never `objectsGroup.update` per call site
 	pokeScene();
+	if (before) {
+		recordEntry({
+			kind: 'material',
+			uuid,
+			param: 'type',
+			before: { value: before.materials[0]?.type, materials: before },
+			after: { value: type, materials: structuredClone(materialsPayload(object)) }
+		});
+		autoKeyMaterial(uuid);
+	}
 	if (replicate)
 		broadcast({ type: 'objectParameters', parameter: 'material', uuid: uuid, material: type });
+}
+
+/**
+ * 141.17: undo / redo of a one-material type switch puts the recorded material back whole (every value, its maps, its
+ * userData), as a `materials` message peers already apply. Like the switch itself it REPLACES the instance, so the
+ * objects sharing it get the same new one (D2, see switchMaterialTypeOne).
+ * @param {any} object @param {any} payload
+ */
+function restoreTypeSwitch(object, payload) {
+	applyMaterials(object, payload, true);
+	const material = object.material;
+	if (!material || Array.isArray(material)) return;
+	material.needsUpdate = true;
+	for (const other of fanTargets(object.uuid)) {
+		const node = objectOf(other);
+		if (node && !Array.isArray(node.material)) node.material = material;
+	}
 }
 
 /**

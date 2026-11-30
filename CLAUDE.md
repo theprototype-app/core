@@ -3476,7 +3476,11 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   wait for a world that is 'coming' until it has stepped (the flier in a walk level also for sim-on-play's verdict; a
   fly scene with no world coming flies at once, 21-E6 parity); the caps are a 30 s net for a promise that never
   settles, because a start that is refused or fails already answers 'none'. A suite that measures walls waits for the
-  world first; one that measures Play entry delays rapier (`page.route(/rapier3d/)`), not the box's load.
+  world first; one that measures Play entry delays rapier (`page.route(/rapier3d/)`), not the box's load. A guest's
+  wait (the query world) settles too: no query world once rapier is in answers 'none'. **RAPIER'S `init()` IS NOT
+  RE-ENTRANT**: two overlapping calls instantiate the wasm twice and a world built between them dies on the second
+  ("unreachable", "memory access out of bounds" from its finalizers, a walker on the 'plane'); `physics.warmup()` is
+  single-flight (`sim/singleFlight.js`), so call it, never `RAPIER.init()` beside it.
 - **A LEVEL WITH NO DYNAMIC BODY STARTS NO SIMULATION, so its walker collides with nothing** — every kit level ships a
   crate or a barrel for that reason (levelTemplates unit test).
 - **A sliced load changes what "right after" means.** Since 33-scene-load, `applySession` empties the objects before

@@ -267,6 +267,29 @@ describe('what makes a map redraw', () => {
 		expect(await w.frame()).toEqual(['A']);
 	});
 
+	test('instances jittering like resting physics bodies (the Tavern barrels in Play) redraw nothing; drift that adds up does', async () => {
+		const w = world();
+		const im = new THREE.InstancedMesh(new THREE.BoxGeometry(0.2, 0.2, 0.2), new THREE.MeshStandardMaterial(), 2);
+		im.castShadow = true;
+		im.setMatrixAt(0, new THREE.Matrix4().makeTranslation(0.3, 0.1, 0));
+		im.setMatrixAt(1, new THREE.Matrix4().makeTranslation(-0.3, 0.1, 0));
+		w.scene.add(pointLight('A', [0, 3, 0]), im);
+		await w.frame();
+		const a = im.instanceMatrix.array;
+		// diag-creep2: a kit batch of two resting barrels moved by ~2.5e-9 a frame, every frame
+		for (let f = 0; f < 5; f++) {
+			a[1] += f % 2 ? 3e-9 : -3e-9;
+			a[16 + 13] += 2e-6;
+			im.instanceMatrix.needsUpdate = true;
+			expect(await w.frame()).toEqual([]);
+		}
+		// 5 x 2e-6 is inside MATRIX_EPS of the recorded matrix; another 1e-5 is a move
+		a[16 + 13] += 1e-5;
+		im.instanceMatrix.needsUpdate = true;
+		expect(await w.frame()).toEqual(['A']);
+		expect(await w.frame()).toEqual([]);
+	});
+
 	test('a skinned caster in range redraws its light every frame', async () => {
 		const w = world();
 		const bone = new THREE.Bone();

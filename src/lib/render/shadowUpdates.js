@@ -148,7 +148,8 @@ function put(sig, i, v) {
  * An instanced caster's matrices, compared by CONTENT. Kit instancing (kitInstancing.js) refills its holders for
  * EVERY render() call (each pass culls by its own camera and layers), so the attribute's version climbs every frame
  * while the first pass of each frame draws the same instances in the same places: the version alone would redraw
- * the sun's map every frame on the Tavern (measured, diag1). The copy is taken only when the version moved.
+ * the sun's map every frame on the Tavern (measured, diag1). The copy is taken only when the version moved, and
+ * only when an element moved by more than MATRIX_EPS.
  * @param {any} o @param {CasterRec} rec
  */
 function instancesChanged(o, rec) {
@@ -164,12 +165,14 @@ function instancesChanged(o, rec) {
 		copy = rec.inst = new Float32Array(Math.max(n, 16));
 		changed = true;
 	}
-	for (let i = 0; i < n; i++) {
-		if (copy[i] !== src[i]) {
-			copy[i] = src[i];
-			changed = true;
-		}
+	// mac-sun-creep: the same MATRIX_EPS as a plain caster's matrix. A kit batch holds resting physics bodies too
+	// (the Tavern's barrels in Play, sleep off): they jitter ~3e-9 m a step, and compared exactly that redrew the
+	// sun every frame (diag-creep2). Compared against the RECORDED copy, so a slow drift still adds up to a move.
+	for (let i = 0; i < n && !changed; i++) {
+		const d = copy[i] - src[i];
+		if (!(d <= MATRIX_EPS && d >= -MATRIX_EPS)) changed = true;
 	}
+	if (changed) copy.set(src.subarray(0, n));
 	return changed;
 }
 

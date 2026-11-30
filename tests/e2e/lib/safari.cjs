@@ -250,6 +250,10 @@ async function launch(opts = {}) {
 			throw new Error(
 				'[safari] Safari needs remote automation: run `safaridriver --enable` once (admin), then restart Safari'
 			);
+		if (/already paired with another WebDriver session/i.test(msg))
+			throw new Error(
+				'[safari] Safari is still paired with a session that ended badly (a run killed mid-call): quit the automation Safari (its command line has -ApplePersistenceIgnore), then rerun'
+			);
 		if (/timed out while connecting to a Safari instance/i.test(msg))
 			throw new Error(
 				'[safari] safaridriver could not reach Safari: quit the Safari that was running before `safaridriver --enable`, then rerun'
@@ -698,8 +702,9 @@ async function inputArrives(s) {
 		b.style.cssText =
 			'position:fixed;left:8px;bottom:8px;z-index:2147483647;width:96px;height:28px';
 		b.onclick = () =>
-			/** @type {any} */ ((window).__safariProbe =
-				/** @type {any} */ ((window).__safariProbe || 0) + 1);
+			/** @type {any} */ (
+				window.__safariProbe = /** @type {any} */ (window.__safariProbe || 0) + 1
+			);
 		document.body.appendChild(b);
 		return b;
 	});

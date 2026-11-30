@@ -247,6 +247,11 @@ h.run(async () => {
 	await until(() => state(page), (v) => v.tier === 'pc' && v.live > 0, '6. back on the pc tier: the pass returns', 20000);
 
 	// ---- 7. the governor drops it first ------------------------------------------------------------------------------------
+	// mac-test-health-3b: the menu opens BEFORE the heavy premise below. That premise (qualityBaseline) is also what the
+	// 26-G freeze guard judges "heavy" by, so on a host whose real frames run over 250 ms (the Deck's software GL) the
+	// guard paused rendering and its #render-paused card covered #preview-more: the click timed out 30 s on every Deck
+	// run, both trees. Section 7 tests the governor, not the guard (overload-guard owns that); the pause is lifted below.
+	await openMenu(page);
 	await page.evaluate(() => {
 		const w = /** @type {any} */ (window);
 		const Q = w.__tp.test.v1.qualityGovernor;
@@ -279,7 +284,6 @@ h.run(async () => {
 			return moves;
 		};
 	});
-	await openMenu(page);
 	const before7 = await state(page);
 	const m1 = await page.evaluate(() => /** @type {any} */ (window).__g106drive(2600, 60));
 	// mac-test-health-3: on a miss, what the governor saw (the card's evidence; changes no verdict)
@@ -312,6 +316,15 @@ h.run(async () => {
 		w.__tp.test.v1.sceneBudget.qualityBaseline.set(null);
 		w.__tp.test.v1.qualityGovernor.governorForTest.reset();
 	});
+	// mac-test-health-3b: a freeze pause the synthetic heavy premise caused (above) ends with the premise
+	const paused7 = await page.evaluate(() => {
+		const G = /** @type {any} */ (window).__tp.test.v1.overloadGuard;
+		let p;
+		G.renderPaused.subscribe((/** @type {any} */ v) => (p = v))();
+		if (p) G.resumeRendering();
+		return p;
+	});
+	if (paused7) console.log(`  7. REPORT: the heavy premise paused rendering on this host (${JSON.stringify(paused7)}); resumed`);
 	await closeMenu(page);
 
 	// ---- 8. the measured cost ------------------------------------------------------------------------------------------------

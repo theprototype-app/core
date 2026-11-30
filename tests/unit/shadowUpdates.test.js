@@ -244,7 +244,29 @@ describe('what makes a map redraw', () => {
 		sk.position.set(0, 1, 0);
 		w.scene.add(pointLight('A', [0, 3, 0]), pointLight('B', [40, 3, 0]), sk);
 		await w.frame();
-		for (let i = 0; i < 3; i++) expect(await w.frame()).toEqual(['A']);
+		// a playing clip: the pose moves every frame
+		for (let i = 0; i < 3; i++) {
+			bone.rotation.z = 0.2 * (i + 1);
+			expect(await w.frame()).toEqual(['A']);
+		}
+		// a rig standing still (an idle remote avatar with no clip) draws nothing new
+		expect(await w.frame()).toEqual([]);
+		expect(await w.frame()).toEqual([]);
+	});
+
+	test('a morph influence changing redraws, a still one does not', async () => {
+		const w = world();
+		const geo = new THREE.BoxGeometry(0.3, 0.3, 0.3);
+		geo.morphAttributes.position = [geo.attributes.position.clone()];
+		const m = new THREE.Mesh(geo, new THREE.MeshStandardMaterial());
+		m.updateMorphTargets();
+		m.castShadow = true;
+		w.scene.add(pointLight('A', [0, 3, 0]), m);
+		await w.frame();
+		expect(await w.frame()).toEqual([]);
+		/** @type {number[]} */ (m.morphTargetInfluences)[0] = 0.5;
+		expect(await w.frame()).toEqual(['A']);
+		expect(await w.frame()).toEqual([]);
 	});
 
 	test('the light itself moving or changing range redraws it', async () => {

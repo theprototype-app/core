@@ -75,11 +75,17 @@ const COUNTER = () => {
 /** count what three draws over `ms`, optionally doing `act` right after the window opens */
 async function measure(page, ms, act) {
 	await page.evaluate(COUNTER);
-	await page.evaluate(() => window.__suc.start());
+	await page.evaluate(() => {
+		window.__tp.test.v1.shadowUpdates.shadowUpdateWhy(true);
+		window.__suc.start();
+	});
 	if (act) await act();
 	await page.waitForTimeout(ms);
-	return page.evaluate(() => window.__suc.stop());
+	return page.evaluate(() => ({ ...window.__suc.stop(), why: window.__tp.test.v1.shadowUpdates.shadowUpdateWhy(false) }));
 }
+
+/** what redrew, in words (printed beside a red) */
+const whyOf = (m) => JSON.stringify(m.why);
 
 const totalFrames = (m) => Object.values(m.per).reduce((a, p) => a + p.frames, 0);
 const framesOf = (m, uuid) => m.per[uuid]?.frames ?? 0;
@@ -145,11 +151,11 @@ h.run(async () => {
 	// ---- 1. static -----------------------------------------------------------------------------------------------
 	let m = await measure(A.page, 2000);
 	h.check(m.frames > 30, `premise: the page drew frames (${m.frames} in 2 s)`);
-	h.check(totalFrames(m) === 0, `1. static scene: no shadow map drawn in ${m.frames} frames (drawn: ${JSON.stringify(m.per)})`);
+	h.check(totalFrames(m) === 0, `1. static scene: no shadow map drawn in ${m.frames} frames (drawn: ${JSON.stringify(m.per)}${totalFrames(m) ? '; why ' + whyOf(m) : ''})`);
 	const st1 = await stats(A.page);
 	h.check(st1.drawnLastFrame === 0, '1. the app counter agrees: 0 drawn last frame');
 	const mB = await measure(B.page, 1500);
-	h.check(totalFrames(mB) === 0, `1. B static too: no shadow map drawn in ${mB.frames} frames`);
+	h.check(totalFrames(mB) === 0, `1. B static too: no shadow map drawn in ${mB.frames} frames${totalFrames(mB) ? '; why ' + whyOf(mB) : ''}`);
 	// the counterfactual: v1.88.0's every-frame redraw
 	await A.page.evaluate(() => window.__tp.test.v1.shadowUpdates.setShadowUpdatesEnabled(false));
 	m = await measure(A.page, 1500);

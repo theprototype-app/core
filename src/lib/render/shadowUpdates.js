@@ -11,7 +11,7 @@
 //   · a CASTER inside its range moved, was added, removed, hidden / shown, changed shape (geometry, instance
 //     matrices, draw range) or changed what its depth pass draws (material side, alpha test, wireframe,
 //     displacement, an alpha-tested map's texture or uv transform);
-//   · a skinned or morphing caster inside its range: those redraw every frame, as before;
+//   · a skinned or morphing caster inside its range whose pose moved (a playing clip: every frame, as before);
 //   · a fit that follows the VIEW: the sun's cascades (106 Far, `isSunLight`) and 46-media's budgeted directional
 //     shadow are fitted around the camera, so a camera move that moves their (texel-snapped) frustum redraws them;
 //   · anything the app calls a whole-world change (`markShadowsDirty`: Play start / stop, a level hop, a quality
@@ -207,12 +207,49 @@ function casterSignature(o, rec) {
 	return changed;
 }
 
-/** a caster whose depth changes without its signature changing @param {any} o */
-function isAnimated(o) {
-	if (o.isSkinnedMesh) return true;
+/**
+ * A skinned or morphing caster: its depth changes with its POSE, which its own signature does not see. The pose is
+ * compared instead (every bone's world matrix, every morph influence): a playing clip changes it every frame, so
+ * its lights redraw every frame as before, and a rig standing still (a remote peer's idle avatar with no clip, a
+ * paused animation) draws nothing new. A skinned mesh without a skeleton counts as moving every frame.
+ * @param {any} o @param {CasterRec} rec @returns {boolean} the pose moved (or cannot be read)
+ */
+function poseChanged(o, rec) {
+	const bones = o.isSkinnedMesh ? o.skeleton?.bones : null;
 	const inf = o.morphTargetInfluences;
-	if (inf && inf.length) return true;
-	return false;
+	if (o.isSkinnedMesh && !bones?.length) return true;
+	const n = (bones ? bones.length * 16 : 0) + (inf ? inf.length : 0);
+	let copy = rec.pose;
+	let changed = false;
+	if (!copy || copy.length !== n) {
+		copy = rec.pose = new Float64Array(n).fill(NaN);
+		changed = true;
+	}
+	let k = 0;
+	if (bones)
+		for (const b of bones) {
+			const e = b.matrixWorld.elements;
+			for (let i = 0; i < 16; i++, k++) {
+				const d = copy[k] - e[i];
+				if (!(d <= MATRIX_EPS && d >= -MATRIX_EPS)) {
+					copy[k] = e[i];
+					changed = true;
+				}
+			}
+		}
+	if (inf)
+		for (let i = 0; i < inf.length; i++, k++) {
+			if (copy[k] !== inf[i]) {
+				copy[k] = inf[i];
+				changed = true;
+			}
+		}
+	return changed;
+}
+
+/** @param {any} o */
+function hasPose(o) {
+	return !!(o.isSkinnedMesh || o.morphTargetInfluences?.length);
 }
 
 /**
@@ -307,7 +344,7 @@ function lightSignature(light, sig, camera) {
 
 // ---- per-scene and per-light state ---------------------------------------------------------------------------
 
-/** @typedef {{sig: Float64Array, sphere: number[], seen: number, animated: boolean, inst: Float32Array | null, instVersion: number}} CasterRec */
+/** @typedef {{sig: Float64Array, sphere: number[], seen: number, animated: boolean, inst: Float32Array | null, instVersion: number, pose?: Float64Array}} CasterRec */
 /** @typedef {{sig: Float64Array, dirty: boolean, epoch: number, seen: number, drawnAt: number, drawn: number, ours: boolean}} LightRec */
 
 /** @type {WeakMap<any, {live: Map<any, CasterRec>}>} */
@@ -359,10 +396,10 @@ function checkCasters(scene, camera) {
 				live.set(o, rec);
 			}
 			const changed = casterSignature(o, rec);
-			rec.animated = isAnimated(o);
+			rec.animated = hasPose(o) && poseChanged(o, rec);
 			rec.seen = frameNo;
 			if (changed || fresh || rec.animated) {
-				if (why.on && why.casters.length < 12) why.casters.push((fresh ? 'new ' : rec.animated ? 'animated ' : 'changed ') + (o.name || o.type) + ' ' + o.uuid.slice(0, 8));
+				if (why.on && why.casters.length < 12) why.casters.push((fresh ? 'new ' : changed ? 'changed ' : 'pose ') + (o.name || o.type) + ' ' + o.uuid.slice(0, 8));
 				// where it was AND where it is now: a light that saw it leave must forget it too
 				if (!fresh) pushSphere(changes.list, rec.sphere);
 				casterSphere(o, rec.sphere);

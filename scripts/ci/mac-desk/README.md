@@ -86,6 +86,21 @@ of the same union, on some desk, before the release. Give `diff` both out dirs, 
 summary must read `0 skip`. Otherwise, name each remaining skip with its reason in the release notes. A Mac queue
 with `--no-built` never runs the built suites on dev servers, so their only rows are the pass's.
 
+**One commit, one tree (mac-built-app-4).** `diff` and `baseline save` merge only runs of the same commit and tree.
+Each `<name>.json` records `sha` (the FULL sha of HEAD), `dirty` and `tree` (battery-desk's treeId) beside `commit`
+(git describe, or BATTERY_COMMIT: for reading only, since two trees can share it). If any two runs in the dirs
+differ in one of the three, both commands refuse (rc 2) with one line naming both:
+
+    battery-desk: refused: these runs are not of one commit and tree, so none may stand in for another: q1 @v1.88.0 (sha 9d76..., tree 66f8...) vs q1-built @v1.88.0 (sha 72eb..., tree 1a2b...)
+
+A run with no sha or tree (an older desk tool, an `import`, a snapshot run without `BATTERY_SHA`) proves no skip,
+and beside a keyed run it refuses. A dirty tree merges but proves nothing: every skip is counted, with the line
+`no skip proved by another run: these runs are of a DIRTY tree ...`. Dirty means a tracked file of the tree's own
+differs from HEAD, the same files treeId hashes: the clone's missing `test-results/` and the generated static files
+are not dirt, an untracked file is not dirt either (it changes `tree` instead). The clone and its tree share a key:
+the clone's `.mac-built-from` marker is left out of treeId. treeId also hashes `.env` and `certs/localhost.*`, so a
+built pass proves a skip only for runs of a tree with the same ones: in practice the same desk.
+
 sprite2d-compat is not on the list. It needs a release build too, but its section 3.2 imports
 `/src/lib/sprite2d/template2d.js`, which only a dev server serves. So it runs in the dev queue, and `queue.sh` keeps the
 release build served for the whole queue (`built.sh --release-only` when there is no pass).

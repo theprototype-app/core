@@ -25,7 +25,7 @@ import { planShot, viewPose, boundsOf, linearFrameToSrgb, contentSplit, CONTENT_
 import { postState, renderWithPost } from './postShot.js';
 // 55 A7 (union): every peer draws the "AI" camera marker where this shot looked (agentLog is store-only)
 import { noteAgentView } from '$lib/agentLog';
-import { createRenderTarget, readPixels } from '../render/renderTargets.js'; // 101 F3: the one factory
+import { createRenderTarget, readPixelsSync } from '../render/renderTargets.js'; // 101 F3: the one factory
 
 /** supersampling factor (the target is not multisampled: an MSAA target reads back as zeros) */
 const SUPERSAMPLE = 2;
@@ -333,7 +333,10 @@ export async function takeScreenshot(opts = {}) {
 	// mcp-diorama2 (26): a clean frame leaves the people out (avatars: true keeps them; 'current' keeps them unless
 	// avatars: false — it is what the person sees); looking through a camera, its own body is out of the frame too
 	const people = /** @type {any} */ (opts).avatars === true ? false : /** @type {any} */ (opts).avatars === false ? true : !plan.current;
-	const restore = hideHelpers(scene, renderer, !!opts.grid, { people, also: through ? [through] : [] });
+	// fix-autosave-stamp: the helpers (and the camera marker we look through, which IS scene content) are
+	// hidden only around the SYNCHRONOUS render + read, never across an await — an autosave or a peer sync
+	// that serialised the scene in an await here used to save the marker `visible: false`
+	const hide = () => hideHelpers(scene, renderer, !!opts.grid, { people, also: through ? [through] : [] });
 	const previous = renderer.getRenderTarget();
 	const autoClear = renderer.autoClear;
 	/** @type {Float32Array|Uint8Array} */
@@ -346,7 +349,7 @@ export async function takeScreenshot(opts = {}) {
 		const wanted = /** @type {any} */ (opts).postEffects === true ? postState() : null;
 		if (wanted && !wanted.live) post = { postEffects: 'unavailable', reason: /** @type {string} */ (wanted.reason), detail: wanted.detail ?? undefined, how: wanted.how };
 		if (wanted?.live) {
-			const shot = await renderWithPost(renderer, scene, camera, rw, rh, wanted.entries);
+			const shot = await renderWithPost(renderer, scene, camera, rw, rh, wanted.entries, hide);
 			if ('error' in shot) post = { postEffects: 'unavailable', reason: 'render failed', detail: shot.error, how: null };
 			else {
 				pixels = shot.pixels;
@@ -355,16 +358,20 @@ export async function takeScreenshot(opts = {}) {
 			}
 		}
 		if (post?.postEffects !== 'applied') {
-			renderer.autoClear = true;
-			renderer.setRenderTarget(target);
-			renderer.clear();
-			renderer.render(scene, camera);
-			await readPixels(renderer, target, 0, 0, rw, rh, pixels);
+			const restore = hide();
+			try {
+				renderer.autoClear = true;
+				renderer.setRenderTarget(target);
+				renderer.clear();
+				renderer.render(scene, camera);
+				readPixelsSync(renderer, target, 0, 0, rw, rh, pixels);
+			} finally {
+				restore();
+			}
 		}
 	} finally {
 		renderer.setRenderTarget(previous);
 		renderer.autoClear = autoClear;
-		restore();
 		target.dispose();
 	}
 	const rgba = linearFrameToSrgb(pixels, rw, rh, {

@@ -178,7 +178,7 @@ h.run(async () => {
 			res.writeHead(200, { 'content-type': 'image/jpeg' });
 			res.end(Buffer.from(jpeg, 'base64'));
 		});
-		await new Promise((r) => noCors.listen(0, r));
+		await new Promise((r) => noCors.listen(0, process.env.E2E_BIND_HOST || '127.0.0.1', r));
 		const blockedUrl = 'https://' + new URL(BASE).hostname + ':' + noCors.address().port + '/a.jpg';
 		// a run served from localhost (the battery's slots) cannot reach the CORS case: the private-host rule refuses the
 		// name first, which section 4's 'this machine' row already covers; a run on a public name (theprototype.app:<port>) does

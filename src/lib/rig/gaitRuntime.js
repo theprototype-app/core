@@ -60,6 +60,10 @@ const patch = { point: null, pole: null, tipUp: null, tipFrom: null, at: 0 };
 const _up = new THREE.Vector3();
 const _n = new THREE.Vector3();
 const _f = new THREE.Vector3();
+const _side = new THREE.Vector3();
+const _hp = new THREE.Vector3();
+/** a biped's swing target is never nearer its hip than this share of the leg (the lab's fold line is a half) */
+const HALF = 0.52;
 
 /** "uuid|id" -> the hull pose this frame (constraintRuntime applies it when it runs the walk entry) */
 /** @type {Map<string, {lift: number, pitch: number, roll: number, sway?: number}>} */
@@ -509,6 +513,7 @@ function stepBody(b, dt, clockSec, now, setOverride, live, opts) {
 	if (biped) {
 		_up.set(0, 1, 0).transformDirection(root.matrixWorld);
 		_f.set(0, 0, 1).transformDirection(root.matrixWorld);
+		_side.set(1, 0, 0).transformDirection(root.matrixWorld);
 	}
 	for (const leg of legs) {
 		if (!leg.cid) continue;
@@ -521,6 +526,15 @@ function stepBody(b, dt, clockSec, now, setOverride, live, opts) {
 			if (biped) {
 				heel = s.heel0 * scale * (1 - easeStep(Math.min(1, s.t * 2)));
 				swingPoint(leg, s, gait, scale, _p);
+				// never closer to the hip than half the leg, by construction: the hip where this frame's pose puts it
+				// (last frame's, moved by the change in lift and sway); a foot aimed nearer (a ledge the step passes
+				// over, higher than the leg can clear) rides lower instead of folding the knee shut
+				if (leg.hip) {
+					const hp = _hp.setFromMatrixPosition(leg.hip.matrixWorld).addScaledVector(_up, (b.fit.lift - lastLift) * scale).addScaledVector(_side, swayBy * scale);
+					const R = HALF * leg.reach, dx = _p.x - hp.x, dz = _p.z - hp.z;
+					const flat = Math.hypot(dx, dz);
+					if (flat < R && _p.distanceTo(hp) < R) _p.y = Math.min(_p.y, hp.y - Math.sqrt(R * R - flat * flat));
+				}
 			} else _p.y += gait.stepHeight * scale * liftCurve(s.t);
 		} else if (biped) {
 			heel = leg.heel * scale;

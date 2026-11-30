@@ -159,14 +159,16 @@ function box(g, w, h, d, pos, rot) {
 /**
  * The lab's scenes (walk-65-lab's biped part builds the same ground). Each returns the loop and an optional per-frame
  * tick (a moving platform) and frame (the platform the path rides).
- * @type {Record<string, (g: THREE.Object3D) => {loop: number[][] | null, tick?: (s: number) => void, frame?: THREE.Object3D}>}
+ * `ground(x, z)` = the top under a point (a scene of boxes on a grid), for the toe check.
+ * @type {Record<string, (g: THREE.Object3D) => {loop: number[][] | null, tick?: (s: number) => void, frame?: THREE.Object3D, ground?: (x: number, z: number) => number}>}
  */
 const SCENES = {
 	// four 7 cm steps and a 28 cm landing with a 25 cm gap before it (the 65-walk steps film's ground)
 	steps: (g) => {
 		for (let i = 0; i < 4; i++) box(g, 2.4, 0.07 * (i + 1), 0.5, [0, 0.035 * (i + 1), -0.5 + i * 0.5]);
 		box(g, 2.4, 0.28, 1.6, [0, 0.14, 2.3]);
-		return { loop: [[-0.5, -2.2], [-0.5, 2.4], [0.5, 2.4], [0.5, -2.2]] };
+		const ground = (/** @type {number} */ x, /** @type {number} */ z) => (Math.abs(x) > 1.2 ? 0 : z >= -0.75 && z <= 1.25 ? 0.07 * Math.min(4, Math.floor((z + 0.75) / 0.5) + 1) : z >= 1.5 && z <= 3.1 ? 0.28 : 0);
+		return { loop: [[-0.5, -2.2], [-0.5, 2.4], [0.5, 2.4], [0.5, -2.2]], ground };
 	},
 	// up a 20 degree ramp onto a plateau, back down the other side
 	slope: (g) => {
@@ -175,13 +177,14 @@ const SCENES = {
 		box(g, 2.4, Math.sin(ang) * len, 1.6, [0, (Math.sin(ang) * len) / 2, (Math.cos(ang) * len) / 2 + 0.8]);
 		return { loop: [[-0.5, -2.4], [-0.5, 2.0], [0.5, 2.0], [0.5, -2.4]] };
 	},
-	// three 18 cm stairs onto a landing, down the other side: 62 % of the Knight's knee height (29 cm), the most it takes
-	// within the row's bars (20 cm: the shortest leg 44 %)
+	// three 18 cm stairs onto a landing, down the other side: 62 % of the Knight's knee height (29 cm). It takes up to 22
+	// cm (76 %) within the row's bars; at 26 cm the toe clips a nose and the shortest leg is 38 %
 	stairs: (g) => {
 		const h = 0.18;
 		for (let i = 0; i < 3; i++) box(g, 2.4, h * (i + 1), 0.5, [0, (h * (i + 1)) / 2, -0.5 + i * 0.5]);
 		box(g, 2.4, h * 4, 1.6, [0, h * 2, 1.55]);
-		return { loop: [[-0.5, -2.2], [-0.5, 1.9], [0.5, 1.9], [0.5, -2.2]] };
+		const ground = (/** @type {number} */ x, /** @type {number} */ z) => (Math.abs(x) > 1.2 ? 0 : z >= 0.75 && z <= 2.35 ? 4 * h : z >= -0.75 && z < 0.75 ? h * Math.min(3, Math.floor((z + 0.75) / 0.5) + 1) : 0);
+		return { loop: [[-0.5, -2.2], [-0.5, 1.9], [0.5, 1.9], [0.5, -2.2]], ground };
 	},
 	// a platform that slides, bobs and turns; the Knight circles on it
 	platform: (g) => {
@@ -227,7 +230,8 @@ async function walkKnight(/** @type {string} */ scene, secs = 23) {
 	const v = new THREE.Vector3(), w = new THREE.Vector3(), q = new THREE.Quaternion();
 	/** @type {number[]} */
 	const legFrac = [], misses = [], stances = [];
-	let frames = 0, bothUp = 0, folded = 0, climbed = -Infinity, steps0 = -1, steps = 0;
+	let frames = 0, bothUp = 0, folded = 0, climbed = -Infinity, steps0 = -1, steps = 0, toeIn = 0;
+	const t = new THREE.Vector3();
 	/** @type {({p: number[], s: number[], travel: number} | null)[]} */
 	const open = [null, null];
 	for (let f = 0; f < secs * 60; f++) {
@@ -258,6 +262,12 @@ async function walkKnight(/** @type {string} */ scene, secs = 23) {
 			const fr = v.distanceTo(w) / ft.reach;
 			legFrac.push(fr);
 			if (fr < 0.5) folded++;
+			// the toe joint (it rests 2.6 cm above the sole) and the ankle (14.5 cm) never inside a step: the swing clears
+			// the edges it passes, the landing keeps the toe off the next riser
+			if (sc.ground) {
+				const toe = /** @type {THREE.Object3D} */ (k.getObjectByName('toes' + ft.foot.slice(-1))).getWorldPosition(t);
+				toeIn = Math.max(toeIn, sc.ground(toe.x, toe.z) - toe.y, sc.ground(v.x, v.z) - (v.y - 0.12));
+			}
 			if (ft.swinging) {
 				if (open[i]) stances.push(/** @type {any} */ (open[i]).travel);
 				open[i] = null;
@@ -273,7 +283,7 @@ async function walkKnight(/** @type {string} */ scene, secs = 23) {
 		});
 	}
 	const qt = (/** @type {number[]} */ a, /** @type {number} */ pc) => [...a].sort((x, y) => x - y)[Math.min(a.length - 1, Math.floor(a.length * pc))];
-	return { plan, frames, steps, bothUp: bothUp / frames, missP95: qt(misses, 0.95), missMax: qt(misses, 1), legMin: qt(legFrac, 0), folded: folded / legFrac.length, stanceP95: qt(stances, 0.95), climbed };
+	return { plan, frames, steps, bothUp: bothUp / frames, missP95: qt(misses, 0.95), missMax: qt(misses, 1), legMin: qt(legFrac, 0), folded: folded / legFrac.length, stanceP95: qt(stances, 0.95), climbed, toeIn };
 }
 
 describe('the Knight (a rigged biped) walks', () => {
@@ -299,6 +309,7 @@ describe('the Knight (a rigged biped) walks', () => {
 			expect(r.legMin).toBeGreaterThan(0.45);
 			expect(r.stanceP95).toBeLessThan(0.02);
 			if (climb) expect(r.climbed).toBeGreaterThan(climb);
+			expect(r.toeIn).toBeLessThan(0.01);
 		}, 60000);
 	}
 });

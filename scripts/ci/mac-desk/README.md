@@ -52,6 +52,10 @@ node scripts/ci/battery-desk.cjs diff --baseline mac-vX.Y.Z <out>
 battery.json `desk.built` lists the suites that need the BUILT app. A dev server makes them red or SKIP:
 
 - export-zip, timeline-export, levels-export, text-export and vector-2d-export need the export manifest.
+- export-crazygames, export-licences, export-offline and game-menus-92-export export through the app's builder, which
+  reads the export manifest (mac-built-app-3: three green built runs each on the Mac before they joined).
+  export-crazygames and export-licences also need the sibling scenes checkout (`SCENES_DIR`, env.sh sets it): without
+  it they SKIP, and in the pass that is red. export-offline skips only the rows whose scene is missing.
 - behaviours-on-demand and stale-chunk need the build's chunks and the vite manifest.
 - csp-build needs the build's Content-Security-Policy (a dev server ships none).
 - late-joiner-compat needs a release build of the last tag beside the tree.
@@ -63,6 +67,48 @@ battery.json `desk.built` lists the suites that need the BUILT app. A dev server
 On a dev server these suites print a SKIP line and exit 0. battery-desk calls such a run (clean exit, no check
 passed, a SKIP line) a **skip**, never a green: the suite line reads `SKIP (needs a built app)` (or the suite's own
 reason), the summary says `N skip (names)`, and `diff` prints the skip count beside the greens.
+
+Inside the built-app pass (`--built-only`) a skip is **red** (mac-built-app-3, claude:9's ruling): the pass exists to
+prove these suites, so one that ran and proved nothing there must stop a release. The run exits 1 and prints its own
+line, `built-skip: N suites SKIPPED inside the built-app pass -- RED, the built pass exists to prove them: <suite> SKIP
+(<the suite's own SKIP words>)`. The label is the suite's own words, not `needs a built app`, because the build is served
+there. The suite is in the red count, and its fingerprint `<suite> :: SKIP inside the built-app pass (...)` makes
+`diff` call it NEW against a baseline where it was green. A skip is not retried: the build or the checkout is either
+right or it is not.
+
+**The release rule** (RELEASING.md): every suite with status `skip` in the gate battery must be green in a built pass
+of the same union, on some desk, before the release. Give `diff` both out dirs, the gate's and the built pass's:
+
+    node scripts/ci/battery-desk.cjs diff --baseline mac-v1.88.0 <queue out> <built pass out>
+
+`diff` counts a suite as skip only when no run in those dirs ran it. A skip that the built pass ran is named on
+`skip proved by another run: ...`, and `baseline save` never lets a skip overwrite a run that proved the suite. The
+summary must read `0 skip`. Otherwise, name each remaining skip with its reason in the release notes. A Mac queue
+with `--no-built` never runs the built suites on dev servers, so their only rows are the pass's.
+
+**One commit, one tree (mac-built-app-4).** `diff` and `baseline save` merge only runs of the same commit and tree.
+Each `<name>.json` records `sha` (the FULL sha of HEAD), `dirty` and `tree` (battery-desk's treeId) beside `commit`
+(git describe, or BATTERY_COMMIT: for reading only, since two trees can share it). If any two runs in the dirs
+differ in one of the three, both commands refuse (rc 2) with one line naming both:
+
+    battery-desk: refused: these runs are not of one commit and tree, so none may stand in for another: q1 @v1.88.0 (sha 9d76..., tree 66f8...) vs q1-built @v1.88.0 (sha 72eb..., tree 1a2b...)
+
+A run with no sha or tree (an older desk tool, an `import`, a snapshot run without `BATTERY_SHA`) proves no skip,
+and beside a keyed run it refuses. A dirty tree merges but proves nothing: every skip is counted, with the line
+`no skip proved by another run: these runs are of a DIRTY tree ...`. Dirty means a tracked file of the tree's own
+differs from HEAD, the same files treeId hashes: the clone's missing `test-results/` and the generated static files
+are not dirt, an untracked file is not dirt either (it changes `tree` instead). The clone and its tree share a key:
+the clone's `.mac-built-from` marker is left out of treeId.
+
+**Desk setup is not the key (mac-built-app-5).** `.env` and `certs/localhost.*` are made per machine and are not
+tracked, so treeId leaves them out; each run records their hash as `desk` (`none` without them). Runs that differ only
+in desk merge, never refuse, with one line in `diff` and `baseline save`:
+
+    NOTE desk setup differs: q1 desk b456feaf8f7c4ab1 vs deck-gate desk 0c1d2e3f4a5b6c7d (.env / certs/localhost.*, not the code: merged)
+
+So a Deck gate run of the same clean sha proves a Mac skip. A different sha or tree still refuses, and a dirty set still
+proves nothing. built.sh rebuilds its clone on buildId (treeId and deskId): `.env` goes into the build. `--resume`
+keeps a journal only of the same tree and desk.
 
 sprite2d-compat is not on the list. It needs a release build too, but its section 3.2 imports
 `/src/lib/sprite2d/template2d.js`, which only a dev server serves. So it runs in the dev queue, and `queue.sh` keeps the
@@ -90,11 +136,12 @@ Builds are local. Nothing is published, and no deploy credential is read.
 | cold: clone + build the tree | 22 s | 39 MB build |
 | cold: v1.88.0 release build | 24 s | 39 MB |
 | the built pass (4 suites, one at a time) | about 5 min | |
+| the built pass (14 suites, mac-built-app-3 r1) | 12 min | |
 | sprite2d-compat, in the dev queue | 2-3 min | |
 | new disk per tree (build + .svelte-kit; the rest of the clone is copy-on-write) | | about 105 MB |
 
 A warm pass skips both builds. The pass runs one browser at a time, and the queue runs it once at the end, so it
-adds about 5 minutes to a battery. See the mac-built-app PR for the full numbers.
+adds about 12 minutes to a battery with today's 14 suites (stale-chunk alone is about 3 minutes). See the mac-built-app PR for the full numbers.
 
 Without `--no-built`, a Mac queue runs the built suites on dev servers, and they are red there, as on any
 dev-server desk. A Deck or PC desk can use the same two flags with its own built server.

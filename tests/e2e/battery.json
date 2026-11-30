@@ -1248,7 +1248,7 @@
 		"untangle": 146
 	},
 	"desk": {
-		"built": ["behaviours-on-demand","csp-build","export-zip","late-joiner-compat","levels-export","stale-chunk","text-export","timeline-export","vector-2d-export"],
+		"built": ["behaviours-on-demand","csp-build","export-crazygames","export-licences","export-offline","export-zip","game-menus-92-export","late-joiner-compat","levels-export","stale-chunk","text-export","timeline-export","vector-2d-export"],
 		"built-serve": ["stale-deploy-swap"],
 		"gpu": ["MOD:fx-car-blocks","MOD:untangle","cinematic-view","cinematic-fx","cinematic-water","cinematic-light-106","contact-switch-106"],
 		"local": ["cinematic-fx","cinematic-light-106","cinematic-view","cinematic-water","fb-water-phone","fluid-gpu","net-stress","quality-phone","throw-peer"],

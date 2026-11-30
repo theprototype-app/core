@@ -9,9 +9,9 @@
 # queue runs with --no-built and this pass runs them after it:
 #
 #   1. builds the tree ONCE PER TREE, in an APFS clone beside it (<tree>.built, MAC_BUILT_DIR beats it; `cp -c`
-#      costs no disk and about 3 s). The clone is rebuilt only when battery-desk's treeId of <tree> changes. The
-#      queue's own tree never gets a build/: its workers are hard-link copies of it, and a build/ there would let
-#      stale-deploy-swap start its own server on a dev worker's port.
+#      costs no disk and about 3 s). The clone is rebuilt only when battery-desk's buildId of <tree> changes (its
+#      treeId, and its deskId: .env goes into the build). The queue's own tree never gets a build/: its workers are
+#      hard-link copies of it, and a build/ there would let stale-deploy-swap start its own server on a dev worker's port.
 #   2. builds the last tag (`git describe --tags --abbrev=0` in --repo, default <tree>; --release-tag names another, none
 #      skips it) ONCE PER TAG into $MAC_DESK_CACHE/release/<tag>/build (default ~/.cache/theprototype/mac-desk):
 #      git archive + the tree's .env and certs + node_modules cloned from the tree when the lockfiles match.
@@ -67,7 +67,7 @@ done
 mb() { du -sm "$1" 2>/dev/null | awk '{print $1}'; }
 
 # 1. the tree's build, once per tree
-id="$(node -e 'process.stdout.write(require(process.argv[1]).treeId(process.argv[2]))' "$tree/scripts/ci/battery-desk.cjs" "$tree")" || exit 4
+id="$(node -e 'process.stdout.write(require(process.argv[1]).buildId(process.argv[2]))' "$tree/scripts/ci/battery-desk.cjs" "$tree")" || exit 4
 t_tree=cached
 if [ -n "$relonly" ]; then t_tree=skipped
 elif [ "$(cat "$built/.mac-built-from" 2>/dev/null)" != "$id" ] || [ ! -f "$built/build/index.html" ]; then

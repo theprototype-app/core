@@ -187,5 +187,62 @@ h.run(async () => {
 	});
 	h.check(settingsClosed && !!(await rectOf('#flow-window'))?.shown, 'applying from Settings closes Settings and the layout STAYS (not undone by the panel restore)');
 
+	// ---- 9. card 141.9904: a named layout over an UNSAVED Code tab asks first, as the Code window's own ✕ does.
+	// Neither saved layout has Code open, so applying one closes it. The unsaved text lives in codeTabs (outside
+	// the window), so it is never lost either way; what was missing is the question.
+	const CODE_EDIT = 'object.position.y = 7; // unsaved 141.9904';
+	const codeTab = await page.evaluate(async () => {
+		const v = window.__tp.test.v1;
+		await v.explorer.loadExplorer();
+		const item = await v.explorer.addItemFromBytes(new TextEncoder().encode('object.position.y = 1;\n').buffer, 'layout-ask-141.js', null);
+		return v.codeWorkspace.openCode({ source: 'script', ref: { itemId: item.id } });
+	});
+	const codeOpen = () => page.evaluate(() => {
+		let v;
+		window.__tp.test.v1.codeWorkspaceClose.subscribe((x) => (v = x))();
+		return v === false;
+	});
+	const dirtyCode = () => page.evaluate(() => window.__tp.test.v1.codeWorkspace.dirtyTabs().map((t) => t.code));
+	await h.eventually(codeOpen, (o) => o === true, 'premise (9): the Code window is open', 8000);
+	await page.evaluate(([id, code]) => window.__tp.test.v1.codeWorkspace.setTabCode(id, code), [codeTab, CODE_EDIT]);
+	h.check((await dirtyCode()).includes(CODE_EDIT), 'premise (9): the Code tab holds unsaved text');
+	const flowBeforeAsk = !!(await rectOf('#flow-window'))?.shown;
+	// the person's own click: menu ▸ Layouts ▸ Beta two (closes the node editor and Code)
+	const openLayoutsMenu = async () => {
+		await page.evaluate(() => window.__tp.test.v1.uiLayouts.layoutsMenuOpen.set(true));
+		await page.waitForSelector('#layouts-menu');
+	};
+	await openLayoutsMenu();
+	await page.click('#layouts-menu-list li:nth-child(2) .wl-apply');
+	await page.waitForTimeout(700);
+	const asked = await page.locator('#code-ws-confirm-all').isVisible().catch(() => false);
+	h.check(asked, 'a layout over an unsaved Code tab asks Save all / Don\'t save / Cancel first');
+	h.check((await codeOpen()) === true && !!(await rectOf('#flow-window'))?.shown === flowBeforeAsk, 'nothing is applied while it asks (Code still open, the node editor where it was)');
+	if (asked) {
+		await page.locator('#code-ws-confirm-all-cancel').click();
+		await page.waitForTimeout(700);
+	}
+	h.check((await codeOpen()) === true && (await page.locator('#code-ws-confirm-all').count()) === 0, 'Cancel keeps the Code window open');
+	h.check(!!(await rectOf('#flow-window'))?.shown === flowBeforeAsk && (await st('uiLayouts:active')) === ids[0].id, 'Cancel applies nothing (the node editor and the active layout unchanged)');
+	h.check((await dirtyCode()).includes(CODE_EDIT), 'after Cancel the unsaved text is still in its tab');
+	// Save all: the layout applies and the text is saved, not lost
+	if (!(await page.$('#layouts-menu'))) await openLayoutsMenu();
+	await page.click('#layouts-menu-list li:nth-child(2) .wl-apply');
+	await page.waitForTimeout(700);
+	if (await page.locator('#code-ws-confirm-all').isVisible().catch(() => false)) {
+		await page.locator('#code-ws-confirm-all-save').click();
+		await page.waitForTimeout(900);
+	}
+	h.check((await codeOpen()) === false && !(await rectOf('#flow-window'))?.shown, 'Save all: the layout is applied (Code and the node editor closed)');
+	const savedText = await page.evaluate((id) => window.__tp.test.v1.codeWorkspace.tabById(id)?.saved ?? null, codeTab);
+	h.check(savedText === CODE_EDIT, `Save all saved the text before the window closed (${JSON.stringify(savedText)})`);
+	// counterfactual: with nothing unsaved a layout applies at once, no question
+	await page.evaluate(() => window.__tp.test.v1.codeWorkspaceClose.set(false));
+	await h.eventually(codeOpen, (o) => o === true, 'premise (9): Code open again, nothing unsaved', 8000);
+	if (!(await page.$('#layouts-menu'))) await openLayoutsMenu();
+	await page.click('#layouts-menu-list li:nth-child(2) .wl-apply');
+	await page.waitForTimeout(700);
+	h.check((await page.locator('#code-ws-confirm-all').count()) === 0 && (await codeOpen()) === false, 'counterfactual: with nothing unsaved the layout applies without asking');
+
 	await h.finish(browser);
 });

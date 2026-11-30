@@ -64,6 +64,7 @@ import { waterHoles, groundSlabs, holesKey, GROUND_THICK } from './sim/groundHol
 // mac-play-walls-guest: the player's query world on a peer that does not step (a leaf: THREE + colliderDescs, both
 // already here — static, so it costs no chunk; the build's file ceiling is exact)
 import * as queryLib from './sim/queryWorld.js';
+import { singleFlight } from './sim/singleFlight.js'; // mac-walls-load-hold: one rapier warmup at a time
 
 // Physics preview (P-A rework): the INITIATOR runs rapier and broadcasts plain
 // `move` messages (~10/s per awake body) — peers just watch standard moves.
@@ -216,12 +217,17 @@ export const PHYSICS_MATERIALS = {
 const EXTERNAL_HOLD_MS = 250; // peer-move silence before a held body drops
 const IMPACT_COOLDOWN_MS = 300; // per-body: a roll/settle can't machine-gun impacts
 
-/** Pre-load the wasm module (also lets tests warm the vite dep cache) */
-export async function warmup() {
-	if (RAPIER) return;
+/** mac-walls-load-hold: rapier's init() is not re-entrant (sim/singleFlight.js says what broke): every caller shares
+ * the one warmup in flight. */
+const warmupOnce = singleFlight(async () => {
 	const module = await import('@dimforge/rapier3d-compat');
 	await initQuietly(module);
 	RAPIER = module;
+});
+/** Pre-load the wasm module (also lets tests warm the vite dep cache) */
+export async function warmup() {
+	if (RAPIER) return;
+	return warmupOnce();
 }
 
 /** 37-fx: the loaded rapier module, for a module that runs a world of its OWN (the Blocks

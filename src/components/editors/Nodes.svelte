@@ -1864,15 +1864,27 @@
 		});
 		showToast(exists ? 'Removed the backwards wire (the right one was already there)' : 'Wire reversed');
 	}
+	/** The rows a finding adds to a wire's menus. Only a finding with a fix (a backwards wire)
+	 *  offers Reverse; a selector that matches nothing is fixed ON the selector, not the wire,
+	 *  so its row picks that card (card 141.9891: it used to offer Reverse, which did nothing). */
+	function lintRows(f: FlowLintFinding): any[] {
+		if (f.code === 'selector-matches-nothing')
+			return [
+				{ header: { title: 'Matches no objects', badge: 'acts on nothing' } },
+				{ label: 'Pick the selector', icon: 'locate-fixed', tooltip: f.message, action: () => focusRequested(f.target) }
+			];
+		if (!f.fix) return [];
+		return [
+			{ header: { title: 'Backwards wire', badge: 'never fires' } },
+			{ label: 'Reverse wire', icon: 'arrow-left-right', tooltip: f.message, action: () => reverseWire(f) }
+		];
+	}
 	function lintMenu(f: FlowLintFinding, x: number, y: number) {
 		if (f.code === 'selector-matches-nothing') {
 			menu = {
 				x,
 				y,
-				items: [
-					{ header: { title: 'Matches no objects', badge: 'acts on nothing' } },
-					{ label: 'Disconnect', icon: 'x', tooltip: f.message, action: () => commitDelete([], [f.edgeId]) }
-				]
+				items: [...lintRows(f), { label: 'Disconnect', icon: 'x', tooltip: f.message, action: () => commitDelete([], [f.edgeId]) }]
 			};
 			return;
 		}
@@ -1880,10 +1892,7 @@
 		menu = {
 			x,
 			y,
-			items: [
-				{ header: { title: 'Backwards wire', badge: 'never fires' } },
-				{ label: 'Reverse wire', icon: 'arrow-left-right', tooltip: f.message, action: () => reverseWire(f) },
-				{ label: 'Disconnect', icon: 'x', action: () => commitDelete([], [f.edgeId]) }
+			items: [...lintRows(f), { label: 'Disconnect', icon: 'x', action: () => commitDelete([], [f.edgeId]) }
 			]
 		};
 	}
@@ -2133,7 +2142,7 @@
 			x: event.clientX,
 			y: event.clientY,
 			items: [
-				...(finding ? [{ header: { title: 'Backwards wire', badge: 'never fires' } }, { label: 'Reverse wire', icon: 'arrow-left-right', tooltip: finding.message, action: () => reverseWire(finding) }] : []),
+				...(finding ? lintRows(finding) : []),
 				{ label: (edge as any).data?.proxy ? 'Disconnect (the wire inside the group)' : 'Disconnect', action: () => deleteEdge(edge) }
 			]
 		};

@@ -274,6 +274,17 @@ h.run(async () => {
 		};
 	});
 	await openMenu(page);
+	// mac-test-health-3: the look change at the end of 6 (the pass returning) starts the governor's settle window on the
+	// real clock (measured 1948 ms left after the setup, 261 ms at the drive). A drive inside it records no move and
+	// the real decider takes contact off a moment later (N=6: m1 [] then "contact off at level 0" passing). Wait it out,
+	// the post-finish 9.x precedent.
+	const settled = await page.evaluate(async () => {
+		const g = /** @type {any} */ (window).__tp.test.v1.qualityGovernor.governorForTest;
+		const t0 = performance.now();
+		while (g.settleLeft() > 0 && performance.now() - t0 < 10000) await new Promise((r) => setTimeout(r, 100));
+		return { left: Math.round(g.settleLeft()), waited: Math.round(performance.now() - t0) };
+	});
+	h.check(settled.left <= 0, `7. premise: the governor has settled after 6's look change (${JSON.stringify(settled)})`);
 	const m1 = await page.evaluate(() => /** @type {any} */ (window).__g106drive(2600, 60));
 	h.check(m1.length === 1 && m1[0].step === 'contact' && m1[0].level === 0, `7. the first overload takes contact off and nothing else (${JSON.stringify(m1)})`);
 	const g1 = await until(() => state(page), (v) => v.contactOff && v.level === 0 && v.live === 0 && !v.shadowsOff, '7. contact off at level 0: the pass leaves the stack, shadows stay', 20000);

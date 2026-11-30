@@ -13,7 +13,10 @@ const make = (page, cmd, name) =>
 			w.commandsHandler.sceneCommand(cmd);
 			const g = await new Promise((r) => w.objectsGroup.subscribe(r)());
 			const o = g.children[g.children.length - 1];
-			o.name = name;
+			// mac-test-health-3: the app's rename, not `o.name =`: a bare property write marks nothing for the autosave, so
+			// whether the restored scene still had the name was a race (N=6: the restore brought back
+			// ["Sphere","Box","Sphere","Sphere"], the painted balls under their creation names, and 'paint-ball' was "absent")
+			w.objectActions.renameObject(o.uuid, name);
 			w.objectActions.selectObject(o.uuid);
 			w.uvEditorClose.set(false);
 			w.bottomDock.activateDock('uv');

@@ -370,7 +370,7 @@ function blendFrom(n, before, w) {
  * @param {THREE.Object3D} owner the node `c.bone` names ('' = the object)
  * @param {Constraint} c
  * @param {(ref: TargetRef) => THREE.Object3D | null} resolve
- * @param {{weight?: number, stop?: THREE.Object3D | null, point?: THREE.Vector3 | null, pole?: THREE.Vector3 | null, walk?: WalkPose | null}} [opts] `weight` = the effective weight (a
+ * @param {{weight?: number, stop?: THREE.Object3D | null, point?: THREE.Vector3 | null, pole?: THREE.Vector3 | null, tipUp?: THREE.Vector3 | null, tipFrom?: THREE.Vector3 | null, walk?: WalkPose | null}} [opts] `weight` = the effective weight (a
  *   runtime override, else c.weight); `stop` = the node an IK chain may not climb into (the scene's
  *   objects group: a chain of nested objects never reaches the world root); `point` = 108 K2 (gait
  *   spike): a WORLD point an IK entry reaches instead of its target node (a foot's planted point,
@@ -427,8 +427,12 @@ export function applyConstraint(owner, c, resolve, opts = {}) {
 		const poleNode = c.pole ? resolve(c.pole) : null;
 		// 65: a walking leg with no pole of its own bends toward the gait's auto pole (knees up and out), per tab
 		const polePoint = poleNode ? worldPos(poleNode, new THREE.Vector3()) : point && opts.pole ? opts.pole : null;
+		// a walking biped's foot keeps its rest turn, its sole laid on the ground: `tipFrom` (the body's up) turns onto
+		// `tipUp` (the ground's normal under the foot), so the toe neither digs in nor points at the sky
+		const sole = point && opts.tipUp && opts.tipFrom ? worldQuat(owner, new THREE.Quaternion()) : null;
 		miss = solveTwoBone(joints[0], joints[1], owner, target, polePoint);
 		if (c.tipRotation && targetNode) setWorldQuat(owner, worldQuat(targetNode, new THREE.Quaternion()));
+		else if (sole) setWorldQuat(owner, sole.premultiply(_q2.setFromUnitVectors(/** @type {THREE.Vector3} */ (opts.tipFrom), /** @type {THREE.Vector3} */ (opts.tipUp))));
 	} else {
 		miss = solveCcd(joints, owner, target, c.iterations);
 	}
@@ -475,7 +479,8 @@ export function nodesWritten(owner, c, stop = null) {
 // pitches and rolls on the planted feet; this lays that over the hull's base pose (the runtime's base rule put it
 // there at the start of the frame), so a save, an undo and a peer all see the authored pose.
 
-/** @typedef {{lift: number, pitch: number, roll: number}} WalkPose */
+/** @typedef {{lift: number, pitch: number, roll: number, sway?: number}} WalkPose sway = a biped's hips over its stance foot
+ * (metres along the body's +x) */
 
 /** The hull a walk lifts: a named node inside the body; '' (or not found) = none (the body itself is the mover's).
  * @param {THREE.Object3D} owner @param {Constraint} c @returns {THREE.Object3D | null} */
@@ -512,6 +517,11 @@ function applyWalk(owner, c, pose, weight) {
 		up.applyQuaternion(oq).applyQuaternion(pq);
 	}
 	hull.position.addScaledVector(up, pose.lift);
+	if (pose.sway) {
+		const side = _v2.set(1, 0, 0);
+		if (hull.parent && hull.parent !== owner) side.applyQuaternion(worldQuat(owner, _q2)).applyQuaternion(worldQuat(hull.parent, _q1).invert());
+		hull.position.addScaledVector(side, pose.sway);
+	}
 	hull.quaternion.premultiply(_q1.setFromEuler(new THREE.Euler(pose.pitch, 0, pose.roll)));
 	refreshWorld(hull);
 	blendFrom(hull, before, weight);

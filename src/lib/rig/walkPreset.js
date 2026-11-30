@@ -163,6 +163,14 @@ export function findLegs(body, opts = {}) {
 			const s = P(down[i]).distanceTo(P(down[i - 1])) + P(down[i - 1]).distanceTo(P(down[i - 2])) - (P(down[i]).y - lowY);
 			if (s > score + 1e-9) (score = s), (best = i);
 		}
+		// a rigged foot whose last bone points FORWARD, down toward the ground (a toe: the Knight's runs 46 degrees
+		// down and ahead), is a toe: the ankle above it is the foot and the toe rides it (the walk keeps the sole on the
+		// ground: gaitRuntime's tipUp). Two-bone IK then reaches the ankle exactly; a CCD chain over hip, knee and ankle
+		// to the toe missed by centimetres and folded the knee (65-walk-biped). A bug's last segment points out or down
+		if (down[best].isBone && best >= 3) {
+			const seg = P(down[best]).clone().sub(P(down[best - 1]));
+			if (Math.abs(seg.z) > Math.max(Math.abs(seg.x), 0.5 * Math.abs(seg.y))) best--;
+		}
 		const foot = down[best];
 		if (!foot.name) {
 			problems.push('a foot has no name');

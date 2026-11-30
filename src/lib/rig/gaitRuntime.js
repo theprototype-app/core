@@ -20,7 +20,7 @@ import * as THREE from 'three';
 import { globalCamera } from '../../stores/sceneStore';
 import { sessionNow } from '../sessionClock';
 import { normalizeConstraint, chainAbove } from './constraintCore.js';
-import { groupsFor, chooseSteps, landingPoint, bodyFit, liftCurve, easeStep, reachLift } from './gaitCore.js';
+import { groupsFor, chooseSteps, landingPoint, bodyFit, liftCurve, easeStep, reachLift, slopeStride, stanceLift, swingClear, heelRise, SWAY, CROUCH } from './gaitCore.js';
 import { probeGround, rebuildGround, beginGroundFrame, markGroundDirty, groundStats, resetGroundForTest } from './walkGround.js';
 import { chooseLanding } from './walkLanding.js';
 
@@ -30,13 +30,14 @@ const RESCAN_MS = 1000;
  * @typedef {import('./gaitCore.js').Gait} Gait
  * @typedef {{
  *   foot: THREE.Object3D | null, ownerUuid: string, cid: string, kind: string, hip: THREE.Object3D | null,
- *   reach: number, home: THREE.Vector3,
- *   planted: THREE.Vector3, on: THREE.Object3D | null, onLocal: THREE.Vector3,
- *   swing: null | {from: THREE.Vector3, to: THREE.Vector3, t: number, on: THREE.Object3D | null, locked: boolean},
+ *   reach: number, home: THREE.Vector3, toe: number, heel: number,
+ *   planted: THREE.Vector3, on: THREE.Object3D | null, onLocal: THREE.Vector3, nrm: THREE.Vector3,
+ *   swing: null | {from: THREE.Vector3, to: THREE.Vector3, t: number, on: THREE.Object3D | null, locked: boolean,
+ *     nFrom: THREE.Vector3, nTo: THREE.Vector3, profile: number[][] | null, span: number, heel0: number},
  *   homeW: THREE.Vector3, homePrev: THREE.Vector3, vel: THREE.Vector3, ready: boolean
  * }} LegState
  * @typedef {{root: THREE.Object3D, raw: any, entry: any, cid: string, gait: Gait, legs: LegState[], groups: number[],
- *   fit: {lift: number, pitch: number, roll: number}, steps: number, still: number, active: boolean, missing: string[]}} Body
+ *   fit: {lift: number, pitch: number, roll: number, sway: number}, steps: number, still: number, active: boolean, missing: string[]}} Body
  */
 
 /** @type {Map<string, Body>} root uuid -> body */
@@ -49,13 +50,19 @@ const _w = new THREE.Vector3();
 const _p = new THREE.Vector3();
 const _inv = new THREE.Matrix4();
 const _m = new THREE.Matrix4();
+/** plant()'s own inverse: `_inv` is the frame's rootInv, and a landing used to overwrite it mid-frame (the hull then fit
+ * the feet in the ground's frame for one frame: a jolt at every landing on a mesh that is not at the origin) */
+const _onInv = new THREE.Matrix4();
 const UP = new THREE.Vector3(0, 1, 0);
 const _pole = new THREE.Vector3();
 /** the one override patch the feet are handed in (setConstraintOverride copies what it keeps) @type {any} */
-const patch = { point: null, pole: null, at: 0 };
+const patch = { point: null, pole: null, tipUp: null, tipFrom: null, at: 0 };
+const _up = new THREE.Vector3();
+const _n = new THREE.Vector3();
+const _f = new THREE.Vector3();
 
 /** "uuid|id" -> the hull pose this frame (constraintRuntime applies it when it runs the walk entry) */
-/** @type {Map<string, {lift: number, pitch: number, roll: number}>} */
+/** @type {Map<string, {lift: number, pitch: number, roll: number, sway?: number}>} */
 const poses = new Map();
 
 /** stats for the cost rows and the governor */
@@ -107,6 +114,15 @@ export function ikEntryFor(root, foot) {
 	return /** @type {{owner: THREE.Object3D, c: any} | null} */ (hit);
 }
 
+/** how far a foot reaches ahead of its foot joint: its longest bone below (a toe), 0 for a tip @param {THREE.Object3D | null} foot */
+function toeOf(foot) {
+	let L = 0;
+	if (!foot) return L;
+	const at = foot.getWorldPosition(new THREE.Vector3());
+	for (const c of foot.children) if (/** @type {any} */ (c).isBone) L = Math.max(L, c.getWorldPosition(new THREE.Vector3()).distanceTo(at));
+	return L;
+}
+
 /** a leg's length at rest: the joints and the tip in a line @param {THREE.Object3D[]} joints @param {THREE.Object3D} tip */
 function chainLength(joints, tip) {
 	let L = 0;
@@ -154,9 +170,12 @@ function rescan(group, now) {
 				hip: joints ? joints[0] : null,
 				reach: joints && foot ? chainLength(joints, foot) : 0,
 				home: new THREE.Vector3(...l.home),
+				toe: toeOf(foot),
+				heel: 0,
 				planted: old?.planted.clone() ?? new THREE.Vector3(),
 				on: old?.on ?? null,
 				onLocal: old?.onLocal.clone() ?? new THREE.Vector3(),
+				nrm: old?.nrm.clone() ?? new THREE.Vector3(0, 1, 0),
 				swing: null,
 				homeW: new THREE.Vector3(),
 				homePrev: old?.homePrev.clone() ?? new THREE.Vector3(),
@@ -172,7 +191,7 @@ function rescan(group, now) {
 			gait,
 			legs,
 			groups: groupsFor(gait.legs),
-			fit: prev?.fit ?? { lift: 0, pitch: 0, roll: 0 },
+			fit: prev?.fit ?? { lift: 0, pitch: 0, roll: 0, sway: 0 },
 			steps: prev?.steps ?? 0,
 			still: 0,
 			active: prev?.active ?? true,
@@ -186,13 +205,15 @@ function rescan(group, now) {
 	dirty = false;
 }
 
-/** plant a leg at a world point on `on` @param {LegState} leg @param {THREE.Vector3} p @param {THREE.Object3D | null} on */
-function plant(leg, p, on) {
+/** plant a leg at a world point on `on` @param {LegState} leg @param {THREE.Vector3} p @param {THREE.Object3D | null} on
+ * @param {THREE.Vector3 | null} [normal] the ground's normal there */
+function plant(leg, p, on, normal = null) {
 	leg.planted.copy(p);
 	leg.on = on;
+	if (normal) leg.nrm.copy(normal);
 	if (on) {
 		on.updateWorldMatrix(true, false);
-		leg.onLocal.copy(p).applyMatrix4(_inv.copy(on.matrixWorld).invert());
+		leg.onLocal.copy(p).applyMatrix4(_onInv.copy(on.matrixWorld).invert());
 	}
 }
 
@@ -202,7 +223,7 @@ function rest(b) {
 		leg.ready = false;
 		leg.swing = null;
 	}
-	b.fit.lift = b.fit.pitch = b.fit.roll = 0;
+	b.fit.lift = b.fit.pitch = b.fit.roll = b.fit.sway = 0;
 	poses.delete(b.root.uuid + '|' + b.cid);
 }
 
@@ -317,8 +338,11 @@ function stepBody(b, dt, clockSec, now, setOverride, live, opts) {
 	const { root, legs } = b;
 	const pace = live && Number.isFinite(live.pace) && /** @type {number} */ (live.pace) > 0 ? Math.min(4, Math.max(0.25, /** @type {number} */ (live.pace))) : 1;
 	const mode = live?.mode === 'distance' || live?.mode === 'clock' ? live.mode : b.gait.mode;
+	// two legs: one foot always down, the hull on the stance foot, the swing foot over what lies ahead (gaitCore's TWO
+	// LEGS); four, six and eight legs walk as they did
+	const biped = legs.length === 2;
 	/** @type {Gait} */
-	const gait = pace === 1 && mode === b.gait.mode ? b.gait : { ...b.gait, stepTime: b.gait.stepTime / pace, mode };
+	let gait = pace === 1 && mode === b.gait.mode ? b.gait : { ...b.gait, stepTime: b.gait.stepTime / pace, mode };
 	// the body's whole tree once (hips, feet: read straight off their matrices below; getWorldPosition would
 	// re-update every ancestor on every call)
 	root.updateWorldMatrix(true, true);
@@ -333,7 +357,7 @@ function stepBody(b, dt, clockSec, now, setOverride, live, opts) {
 		leg.homeW.copy(leg.home).applyMatrix4(root.matrixWorld);
 		if (!leg.ready) {
 			const g = probeGround(_v.copy(leg.homeW).setY(leg.homeW.y + reachW), reachW * 3, ground);
-			plant(leg, _v.copy(leg.homeW).setY(g ? g.y + soleOf(leg, scale) : leg.homeW.y), g?.on ?? null);
+			plant(leg, _v.copy(leg.homeW).setY(g ? g.y + soleOf(leg, scale) : leg.homeW.y), g?.on ?? null, g?.normal ?? null);
 			leg.homePrev.copy(leg.homeW);
 			leg.vel.set(0, 0, 0);
 			leg.ready = true;
@@ -346,6 +370,13 @@ function stepBody(b, dt, clockSec, now, setOverride, live, opts) {
 			leg.planted.copy(leg.onLocal).applyMatrix4(leg.on.matrixWorld);
 		}
 	}
+	// a biped on a slope takes shorter steps (the ground under its planted feet)
+	if (biped) {
+		let ny = 1;
+		for (const l of legs) if (!l.swing) ny = Math.min(ny, l.nrm.y);
+		const k = slopeStride(ny);
+		if (k < 1) gait = { ...gait, stride: gait.stride * k };
+	}
 	// 2. who lifts this frame (in the body's own units: a scaled bug strides in its own metres)
 	const state = legs.map((l) => ({ err: Math.hypot(l.homeW.x - l.planted.x, l.homeW.z - l.planted.z) / scale, swinging: !!l.swing }));
 	const period = gait.stepTime * 2.2;
@@ -353,10 +384,11 @@ function stepBody(b, dt, clockSec, now, setOverride, live, opts) {
 	b.still = moving ? 0 : b.still + dt;
 	// standing still: the feet step onto their homes exactly (no lead along a velocity that is only decaying)
 	const resting = b.still > 0.25;
-	const lift = chooseSteps(state, b.groups, gait, gait.mode === 'clock' ? { phase: (clockSec / period) % 1 } : null, resting);
+	const lift = chooseSteps(state, b.groups, gait, gait.mode === 'clock' ? { phase: (clockSec / period) % 1 } : null, resting, biped);
 	for (const i of lift) {
 		const leg = legs[i];
-		leg.swing = { from: leg.planted.clone(), to: leg.planted.clone(), t: 0, on: null, locked: false };
+		leg.swing = { from: leg.planted.clone(), to: leg.planted.clone(), t: 0, on: null, locked: false, nFrom: leg.nrm.clone(), nTo: leg.nrm.clone(), profile: null, span: 0, heel0: leg.heel };
+		leg.heel = 0;
 		b.steps++;
 	}
 	// 3. swinging feet travel; the landing is re-aimed every frame (the body keeps moving) until the step is past its
@@ -370,19 +402,23 @@ function stepBody(b, dt, clockSec, now, setOverride, live, opts) {
 			const land = landingPoint([leg.homeW.x, leg.homeW.y, leg.homeW.z], resting ? [0, 0, 0] : [leg.vel.x, leg.vel.y, leg.vel.z], sg);
 			const from = _p.set(land[0], leg.homeW.y + b.fit.lift * scale + reachW, land[2]);
 			if (s.t >= 0.55) {
-				const pick = chooseLanding(from, reachW * 3, leg, root, sg, ground);
+				const pick = chooseLanding(from, reachW * 3, leg, root, sg, ground, biped ? { ahead: BIPED_AHEAD, sole: soleOf(leg, scale), edgeOk: true, toe: leg.toe } : { sole: soleOf(leg, scale) });
 				s.to.copy(pick.point);
 				s.to.y += soleOf(leg, scale);
 				s.on = pick.on;
+				s.nTo.copy(pick.normal);
 				s.locked = true;
 				if (s.on) {
 					s.on.updateWorldMatrix(true, false);
 					leg.onLocal.copy(s.to).applyMatrix4(_m.copy(s.on.matrixWorld).invert());
 				}
+				if (biped) groundAlong(leg, s, reachW, ground);
 			} else {
 				const g = probeGround(from, reachW * 3, ground);
 				s.to.set(land[0], g ? g.y + soleOf(leg, scale) : leg.homeW.y, land[2]);
 				s.on = g?.on ?? null;
+				if (g) s.nTo.copy(g.normal);
+				if (biped && !s.profile) groundAlong(leg, s, reachW, ground);
 			}
 		} else if (s.on && s.on.parent) {
 			// a locked landing on a moving thing moves with it
@@ -392,7 +428,7 @@ function stepBody(b, dt, clockSec, now, setOverride, live, opts) {
 		leg.planted.lerpVectors(s.from, s.to, easeStep(s.t));
 		if (s.t >= 1) {
 			leg.swing = null;
-			plant(leg, s.to, s.on);
+			plant(leg, s.to, s.on, s.nTo);
 		}
 	}
 	// 4. the hull on its feet (body frame), kept within every leg's reach
@@ -400,43 +436,143 @@ function stepBody(b, dt, clockSec, now, setOverride, live, opts) {
 		const p = (l.swing ? l.swing.to : l.planted).clone().applyMatrix4(rootInv);
 		return [p.x, p.y, p.z];
 	});
-	const fit = bodyFit(feet, gait.legs, gait.follow);
+	let fit;
+	let sway = 0;
+	if (biped) {
+		// the stance foot carries the body: its height (both feet's when both are down), a little crouched; the hips
+		// shift over it while the other foot swings
+		const reach = (legs[0].reach + legs[1].reach) / 2 / scale;
+		let want = stanceLift(legs.map((l) => { const p = _f.copy(l.swing ? l.swing.from : l.planted).applyMatrix4(rootInv); return [p.x, p.y, p.z]; }), legs.map((l) => !!l.swing), gait.legs, CROUCH * reach);
+		const up = legs.findIndex((l) => l.swing);
+		if (up >= 0) {
+			const s = /** @type {NonNullable<LegState['swing']>} */ (legs[up].swing);
+			sway = SWAY * gait.legs[1 - up].home[0] * liftCurve(s.t);
+			// the hull rides at least as high as the swinging foot's own support, from its take-off to its landing (it
+			// would leave the swing leg folded under it otherwise): stepping up it rises as the swing goes; stepping down
+			// it waits for the landing (the stance leg's reach lowers it)
+			const off = _f.copy(s.from).applyMatrix4(rootInv).y - gait.legs[up].home[1];
+			const land = feet[up][1] - gait.legs[up].home[1];
+			want = Math.max(want, off + (land - off) * easeStep(s.t) - CROUCH * reach);
+		}
+		fit = { lift: want, pitch: 0, roll: 0 };
+	} else fit = bodyFit(feet, gait.legs, gait.follow);
 	const k = Math.min(1, dt * 10);
 	b.fit.lift += (fit.lift - b.fit.lift) * k;
 	b.fit.pitch += (fit.pitch - b.fit.pitch) * k;
 	b.fit.roll += (fit.roll - b.fit.roll) * k;
+	b.fit.sway += (sway - b.fit.sway) * Math.min(1, dt * 14);
 	const key = root.uuid + '|' + b.cid;
 	const lastLift = poses.get(key)?.lift ?? 0;
 	const hips = legs.map((l) => {
-		if (!l.hip) return null;
+		// a biped's swing foot counts once its landing is picked: aimed at a hole, it would pull the hull down into
+		// reach of it, and the landing check (is it within the leg's reach?) would then pass it
+		if (!l.hip || (biped && l.swing && !l.swing.locked)) return null;
 		const h = _v.setFromMatrixPosition(l.hip.matrixWorld).applyMatrix4(rootInv);
 		return [h.x, h.y - lastLift, h.z];
 	});
+	if (biped) {
+		// the stance heel rises (the foot pivots on its toe) when the hull climbs past what the flat foot reaches
+		for (let i = 0; i < 2; i++) {
+			const l = legs[i];
+			const h = l.swing ? 0 : heelRise(b.fit.lift, feet[i], hips[i], l.reach / scale, (l.toe * 0.6) / scale);
+			l.heel += (h - l.heel) * Math.min(1, dt * 20);
+			if (!l.swing) feet[i][1] += l.heel;
+		}
+	}
 	b.fit.lift = reachLift(b.fit.lift, feet, hips, legs.map((l) => l.reach / scale));
 	const pose = poses.get(key);
-	if (pose) (pose.lift = b.fit.lift), (pose.pitch = b.fit.pitch), (pose.roll = b.fit.roll);
-	else poses.set(key, { lift: b.fit.lift, pitch: b.fit.pitch, roll: b.fit.roll });
-	// 5. the feet to the IK (an ik2 with no pole of its own bends its knee up and out); the override copies the points
+	if (pose) (pose.lift = b.fit.lift), (pose.pitch = b.fit.pitch), (pose.roll = b.fit.roll), (pose.sway = b.fit.sway);
+	else poses.set(key, { lift: b.fit.lift, pitch: b.fit.pitch, roll: b.fit.roll, sway: b.fit.sway });
+	// 5. the feet to the IK (an ik2 with no pole of its own bends its knee up and out; a biped's knee bends forward, its
+	//    sole lies on the ground); the override copies the points
 	let n = 0;
 	_w.setFromMatrixPosition(root.matrixWorld);
+	if (biped) {
+		_up.set(0, 1, 0).transformDirection(root.matrixWorld);
+		_f.set(0, 0, 1).transformDirection(root.matrixWorld);
+	}
 	for (const leg of legs) {
 		if (!leg.cid) continue;
 		_p.copy(leg.planted);
-		if (leg.swing) _p.y += gait.stepHeight * scale * liftCurve(leg.swing.t);
+		patch.tipUp = patch.tipFrom = null;
+		/** the heel off the ground (a biped's toe-off), world units */
+		let heel = 0;
+		if (leg.swing) {
+			const s = leg.swing;
+			const arc = gait.stepHeight * scale * liftCurve(s.t);
+			if (biped) {
+				// a foot that took off from its toe starts that high and comes down as it lands
+				heel = s.heel0 * scale * (1 - easeStep(Math.min(1, s.t * 2)));
+				_p.y += Math.max(arc, clearAt(leg, s, scale) * Math.min(1, 3 * liftCurve(s.t))) + heel;
+			} else _p.y += arc;
+		} else if (biped) {
+			heel = leg.heel * scale;
+			_p.y += heel;
+		}
 		patch.point = _p;
 		patch.at = now;
 		patch.pole = null;
 		if (leg.kind === 'ik2' && leg.hip) {
 			const hip = _pole.setFromMatrixPosition(leg.hip.matrixWorld);
-			const out = _v.subVectors(hip, _w).setY(0);
-			if (out.lengthSq() < 1e-10) out.set(0, 0, 1);
-			out.normalize();
-			patch.pole = hip.addScaledVector(out, leg.reach * 0.5).addScaledVector(UP, leg.reach);
+			if (biped) patch.pole = hip.addScaledVector(_f, leg.reach);
+			else {
+				const out = _v.subVectors(hip, _w).setY(0);
+				if (out.lengthSq() < 1e-10) out.set(0, 0, 1);
+				out.normalize();
+				patch.pole = hip.addScaledVector(out, leg.reach * 0.5).addScaledVector(UP, leg.reach);
+			}
+		}
+		if (biped) {
+			patch.tipFrom = _up;
+			patch.tipUp = leg.swing ? _n.copy(leg.swing.nFrom).lerp(leg.swing.nTo, easeStep(leg.swing.t)).normalize() : _n.copy(leg.nrm);
+			// heel up, toe down: the sole tips forward about the toe
+			if (heel > 0 && leg.toe > 0) _n.addScaledVector(_f, Math.min(1, heel / leg.toe) * 1.2).normalize();
 		}
 		setOverride(leg.ownerUuid, leg.cid, patch);
 		n++;
 	}
 	return n;
+}
+
+/** a biped's landing tries past the planned lead (walkLanding): over a gap rather than into it */
+const BIPED_AHEAD = [1.5, 1.75, 2, 2.5, 3];
+/** samples along a step for the swing foot's clearance (two sets a step) */
+const ALONG = 8;
+
+/**
+ * The ground tops along a step, from its take-off to its landing (gaitCore.swingClear reads them).
+ * @param {LegState} leg @param {NonNullable<LegState['swing']>} s @param {number} reachW @param {any} ground
+ */
+function groundAlong(leg, s, reachW, ground) {
+	const dx = s.to.x - s.from.x, dz = s.to.z - s.from.z;
+	const span = Math.hypot(dx, dz);
+	s.span = span;
+	if (span < 1e-4) {
+		s.profile = [];
+		return;
+	}
+	// the foot's own reach past its ends: the toe ahead of the first sample, the heel behind the last
+	const top = Math.max(s.from.y, s.to.y) + reachW;
+	/** @type {number[][]} */
+	const out = [];
+	for (let i = 0; i <= ALONG; i++) {
+		const u = i / ALONG;
+		const g = probeGround(_v.set(s.from.x + dx * u, top, s.from.z + dz * u), reachW * 4, ground);
+		out.push([u, g.y]);
+	}
+	// past the landing by a toe's length (the toe comes down there)
+	const ahead = 1 + leg.toe / span;
+	const g = probeGround(_v.set(s.from.x + dx * ahead, top, s.from.z + dz * ahead), reachW * 4, ground);
+	out.push([ahead, g.y]);
+	s.profile = out;
+}
+
+/** how far above the straight take-off-to-landing line the swing foot must ride now @param {LegState} leg
+ * @param {NonNullable<LegState['swing']>} s @param {number} scale */
+function clearAt(leg, s, scale) {
+	if (!s.profile || !s.profile.length || s.span < 1e-4) return 0;
+	const u = easeStep(s.t);
+	return swingClear(s.profile, u, leg.planted.y, { toe: (leg.toe * 1.2) / s.span, heel: (leg.toe * 0.3) / s.span, sole: soleOf(leg, scale), ramp: 1.2 * s.span, margin: 0.01 * scale });
 }
 
 /** The hull pose the walk entry `id` on `uuid` lays this frame, or null (resting / off). @param {string} uuid @param {string} id */
@@ -464,7 +600,7 @@ export function gaitDebug() {
 		active: b.active,
 		missing: [...b.missing],
 		fit: { ...b.fit },
-		feet: b.legs.map((l) => ({ foot: l.foot?.name ?? '', ik: !!l.cid, kind: l.kind, reach: l.reach, planted: l.planted.toArray(), swinging: !!l.swing, home: l.homeW.toArray(), on: l.on?.name ?? '' }))
+		feet: b.legs.map((l) => ({ foot: l.foot?.name ?? '', hip: l.hip?.name ?? '', ik: !!l.cid, kind: l.kind, reach: l.reach, planted: l.planted.toArray(), swinging: !!l.swing, home: l.homeW.toArray(), on: l.on?.name ?? '', heel: l.heel }))
 	}));
 }
 

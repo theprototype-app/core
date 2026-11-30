@@ -53,7 +53,7 @@ const bases = new Map();
 /** owners a gizmo drag holds */
 const held = new Set();
 /** "uuid|id" -> {weight?, target?, at} */
-/** @type {Map<string, {weight?: number, target?: any, point?: THREE.Vector3, pole?: THREE.Vector3, walk?: {pace?: number, mode?: string}, at: number}>} */
+/** @type {Map<string, {weight?: number, target?: any, point?: THREE.Vector3, pole?: THREE.Vector3, tipUp?: THREE.Vector3, tipFrom?: THREE.Vector3, walk?: {pace?: number, mode?: string}, at: number}>} */
 const overrides = new Map();
 /** the last frame's results, for the Inspector's status line: "uuid|id" -> {ok, miss, reason} */
 /** @type {Map<string, {ok: boolean, miss?: number, reason?: string}>} */
@@ -290,6 +290,8 @@ function solvePass(group, now, opts) {
 				stop: group,
 				point: live?.point ?? null,
 				pole: live?.pole ?? null,
+				tipUp: live?.tipUp ?? null,
+				tipFrom: live?.tipFrom ?? null,
 				walk: c.kind === 'walk' ? walkPoseFor(uuid, c.id) : null
 			});
 			lastResults.set(key, res);
@@ -324,7 +326,7 @@ export function releaseConstraints(uuid) {
 
 /**
  * A flow node's LOCAL override of one constraint (weight 0-1, or another target).
- * @param {string} uuid @param {string} id @param {{weight?: number, target?: {uuid: string, bone?: string} | null, point?: THREE.Vector3 | null, pole?: THREE.Vector3 | null, walk?: {pace?: number, mode?: string} | null, at?: number}} patch
+ * @param {string} uuid @param {string} id @param {{weight?: number, target?: {uuid: string, bone?: string} | null, point?: THREE.Vector3 | null, pole?: THREE.Vector3 | null, tipUp?: THREE.Vector3 | null, tipFrom?: THREE.Vector3 | null, walk?: {pace?: number, mode?: string} | null, at?: number}} patch
  */
 export function setConstraintOverride(uuid, id, patch) {
 	const key = uuid + '|' + id;
@@ -335,6 +337,9 @@ export function setConstraintOverride(uuid, id, patch) {
 	// 65 walk: a world point for an IK entry, this tab only (a planted foot), and the knee's auto pole
 	if ('point' in patch) next.point = patch.point && Number.isFinite(patch.point.x) ? (next.point ?? new THREE.Vector3()).copy(patch.point) : undefined;
 	if ('pole' in patch) next.pole = patch.pole && Number.isFinite(patch.pole.x) ? (next.pole ?? new THREE.Vector3()).copy(patch.pole) : undefined;
+	// a biped's sole on the ground: the foot's up (the body's) turns onto the ground's normal
+	if ('tipUp' in patch) next.tipUp = patch.tipUp && Number.isFinite(patch.tipUp.x) ? (next.tipUp ?? new THREE.Vector3()).copy(patch.tipUp) : undefined;
+	if ('tipFrom' in patch) next.tipFrom = patch.tipFrom && Number.isFinite(patch.tipFrom.x) ? (next.tipFrom ?? new THREE.Vector3()).copy(patch.tipFrom) : undefined;
 	// 65 walk: the Walk on Legs node's pace (step speed x) and stepping mode, for a walk entry
 	if ('walk' in patch) next.walk = patch.walk && typeof patch.walk === 'object' ? { ...(Number.isFinite(Number(patch.walk.pace)) ? { pace: Number(patch.walk.pace) } : {}), ...(patch.walk.mode === 'distance' || patch.walk.mode === 'clock' ? { mode: patch.walk.mode } : {}) } : undefined;
 	if ('target' in patch) next.target = patch.target && typeof patch.target.uuid === 'string' ? { uuid: patch.target.uuid, ...(patch.target.bone ? { bone: String(patch.target.bone) } : {}) } : undefined;

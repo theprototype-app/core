@@ -114,14 +114,23 @@ export function landingPoint(home, vel, g) {
  * @param {{err: number, swinging: boolean}[]} legs @param {number[]} groups @param {Gait} g
  * @param {{phase?: number} | null} [clock] clock mode: phase 0..1 of the shared cycle
  * @param {boolean} [settle] the body has stood still a moment: a quarter stride off is enough to step home
+ * @param {boolean} [strict] a biped: one foot is always down, so even a leg past 1.6 strides waits for the other
  * @returns {number[]} leg indices to lift
  */
-export function chooseSteps(legs, groups, g, clock = null, settle = false) {
+export function chooseSteps(legs, groups, g, clock = null, settle = false, strict = false) {
 	const up = [false, false];
 	for (let i = 0; i < legs.length; i++) if (legs[i].swinging) up[groups[i]] = true;
 	/** @type {number[]} */
 	const out = [];
-	for (let i = 0; i < legs.length; i++) if (!legs[i].swinging && legs[i].err > g.stride * 1.6) out.push(i);
+	for (let i = 0; i < legs.length; i++) if (!legs[i].swinging && legs[i].err > g.stride * 1.6 && !(strict && up[1 - groups[i]])) out.push(i);
+	// strict: two far legs of different groups (a teleport) do not both go; the worse one does
+	if (strict && out.length > 1) {
+		const worst = out.reduce((a, b) => (legs[b].err > legs[a].err ? b : a));
+		out.length = 0;
+		out.push(worst);
+		return out;
+	}
+	if (strict && out.length) return out;
 	if (clock && g.mode === 'clock') {
 		// the group whose half of the cycle it is may lift; the other waits for its half. Standing still, a foot more
 		// than a millimetre off its home steps onto it, so every tab ends with the same feet (the homes come from the
@@ -199,4 +208,80 @@ export function reachLift(lift, feet, hips, reaches) {
 	if (lo === -Infinity) return lift;
 	if (lo > hi) return lo;
 	return Math.min(hi, Math.max(lo, lift));
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// TWO LEGS (mac-biped-steps). A biped has no tripod to stand on, so four rules change for it (gaitRuntime's `biped`):
+//   - one foot is always down (chooseSteps' `strict`);
+//   - the hull's height follows the STANCE foot (the planted one; both when both are down), a little crouched so the
+//     stance leg has room to push up (`stanceLift`), and the hips shift over the stance foot (`SWAY`); stepping UP,
+//     the hull rises toward the landing as the swing goes, and the stance heel lifts off (`heelRise`) to reach it;
+//   - the swing foot clears what lies between its take-off and its landing: the ground along the step is probed once
+//     when the step starts and again when its landing is picked (`swingClear` reads that profile);
+//   - on a slope the step shortens (`slopeStride`).
+
+/** how far the hips shift toward the stance foot, as a fraction of the foot's distance off the middle */
+export const SWAY = 0.35;
+/** the stance leg's bend while walking, as a fraction of the leg (room to rise onto a step) */
+export const CROUCH = 0.06;
+
+/**
+ * The stride on a slope: a step shortens as the ground under the planted feet tilts (20 degrees: 0.76 of it, never under
+ * 0.6). @param {number} ny the smallest up-component of the ground normals under the planted feet @returns {number}
+ */
+export function slopeStride(ny) {
+	const y = Math.min(1, Math.max(0, ny));
+	return Math.max(0.6, Math.min(1, 1 - (1 - y) * 4));
+}
+
+/**
+ * The hull's wanted lift for a biped (body frame): the stance foot's height above its home, the mean of both when both
+ * are down, less the crouch. @param {number[][]} feet body-frame foot points (planted; a swinging foot's take-off)
+ * @param {boolean[]} swinging @param {GaitLeg[]} legs @param {number} crouch metres, body frame
+ * @returns {number}
+ */
+export function stanceLift(feet, swinging, legs, crouch) {
+	let sum = 0, n = 0;
+	for (let i = 0; i < feet.length; i++) {
+		if (swinging[i]) continue;
+		sum += feet[i][1] - legs[i].home[1];
+		n++;
+	}
+	return (n ? sum / n : 0) - crouch;
+}
+
+/**
+ * How high above the straight line between take-off and landing a swinging foot must be at `u` (0..1 along the step's
+ * horizontal travel) so the whole foot clears the ground the step passes over. `profile` = the ground tops along the
+ * step, `[u, y]`, sampled when the step started and when its landing was picked; the foot reaches `toe` ahead of the
+ * foot point and `heel` behind it (fractions of the step's length), and its sole is `sole` under the foot point. A top
+ * ahead of the foot is met on a ramp of `ramp` (rise per unit of u), so the foot rises BEFORE an edge, not at it.
+ * @param {number[][]} profile @param {number} u @param {number} lineY the straight line's height at u
+ * @param {{toe: number, heel: number, sole: number, ramp: number, margin: number}} f
+ * @returns {number} the extra lift needed (>= 0)
+ */
+export function swingClear(profile, u, lineY, f) {
+	let need = -Infinity;
+	for (const [pu, y] of profile) {
+		// how far the sample is outside the foot's span along the step
+		const out = pu > u + f.toe ? pu - u - f.toe : pu < u - f.heel ? u - f.heel - pu : 0;
+		need = Math.max(need, y - out * f.ramp);
+	}
+	return need === -Infinity ? 0 : Math.max(0, need + f.sole + f.margin - lineY);
+}
+
+/**
+ * A biped's stance heel rising (the foot pivots on its toe) so the hull can climb onto the step the other foot is
+ * reaching for: how far the stance foot joint must rise for the hip, at `lift`, to be within the leg's reach of it,
+ * at most `max` (the toe's length allows). Body frame. @param {number} lift @param {number[]} foot @param {number[] | null} hip
+ * the hip with no lift @param {number} reach the leg's length @param {number} max @returns {number}
+ */
+export function heelRise(lift, foot, hip, reach, max) {
+	if (!hip || !(reach > 0) || !(max > 0)) return 0;
+	const R = reach * 0.97;
+	const dx = foot[0] - hip[0], dz = foot[2] - hip[2];
+	const flat = dx * dx + dz * dz;
+	if (flat >= R * R) return 0;
+	const top = foot[1] - hip[1] + Math.sqrt(R * R - flat); // the highest lift this foot keeps in reach
+	return Math.min(max, Math.max(0, lift - top));
 }

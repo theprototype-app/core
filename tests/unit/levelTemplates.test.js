@@ -12,10 +12,19 @@ const { LEVEL_DEFS, COLLIDERS } = require('../../scripts/level-templates.cjs');
 // the three kits' item lists, when a local snapshot of the packs is around (the pack PRs
 // are separate repos; the list check SKIPS rather than fails without them)
 const PACKS_DIR = process.env.PACKS_DIR || '/home/deck/.code/lanes-30/levels-packs';
+// ONE lookup per pack, not per object (1,255 kit objects across the six levels). Per object, the Deck re-read and
+// re-parsed the same three files 1,255 times, and on macOS, where /home is an autofs mount (auto_home), every miss
+// is a trip to the automounter: 17.5 ms per existsSync, ~22 s in all, past vitest's 5 s (measured 30 Nov,
+// mac-safari card 8). Same check, same answer; a pack is a fixed file for the length of a run.
+/** @type {Map<string, Set<string> | null>} */
+const packItems = new Map();
 /** @param {string} pack */
 function itemsOf(pack) {
-	const file = path.join(PACKS_DIR, pack, 'default.json');
-	return fs.existsSync(file) ? new Set(JSON.parse(fs.readFileSync(file, 'utf8')).map((/** @type {any} */ r) => r.name)) : null;
+	if (!packItems.has(pack)) {
+		const file = path.join(PACKS_DIR, pack, 'default.json');
+		packItems.set(pack, fs.existsSync(file) ? new Set(JSON.parse(fs.readFileSync(file, 'utf8')).map((/** @type {any} */ r) => r.name)) : null);
+	}
+	return /** @type {Set<string> | null} */ (packItems.get(pack));
 }
 
 /** @param {any} def */

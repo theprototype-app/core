@@ -1,6 +1,6 @@
 // @ts-ignore - no bundled three type declarations (project-wide)
 import * as THREE from 'three';
-import { ensureAudioContext, bus } from './audioEngine';
+import { ensureAudioContext, bus, resumeAudio } from './audioEngine';
 import { itemByHash, itemBlob } from './explorer';
 import { requestAsset } from './assetShare';
 // 53 (A6): a starting sound says its caption (the player's Captions switch decides if it shows)
@@ -21,7 +21,7 @@ const tempPos = new THREE.Vector3();
 function context() {
 	try {
 		const ctx = ensureAudioContext();
-		if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+		resumeAudio(); // suspended or (WebKit) interrupted
 		return ctx;
 	} catch {
 		return null;

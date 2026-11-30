@@ -2,7 +2,7 @@
 // ranSomewhere from every run handed in and baselineSave merged every run in the dirs, so a dev-run skip was "proved"
 // by a run of any tree. A run now records the FULL sha of HEAD, a dirty flag and its treeId (git describe stays, to
 // read); runs whose sha, dirty flag or tree differ REFUSE with a line naming both; a run with no sha/tree, or a dirty
-// one, proves no skip.
+// one, proves no skip. mac-built-app-5: the desk setup (.env, certs/localhost.*) is out of the key (see below).
 import { describe, it, expect } from 'vitest';
 import { createRequire } from 'node:module';
 import { spawnSync, execFileSync } from 'node:child_process';
@@ -12,7 +12,7 @@ import path from 'node:path';
 
 const require = createRequire(import.meta.url);
 const TOOL = path.resolve('scripts/ci/battery-desk.cjs');
-const { classify, oneTree, runKey, identityOf, ownChanges, treeId } = require(TOOL);
+const { classify, oneTree, runKey, identityOf, ownChanges, treeId, deskId, buildId, resumeFrom } = require(TOOL);
 
 // a git hook's environment would point every git call below at this checkout
 const GIT_ENV = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^GIT_(DIR|WORK_TREE|INDEX_FILE|PREFIX|COMMON_DIR)$/.test(k)));
@@ -77,7 +77,7 @@ describe('classify: runs merge only when commit sha, dirty flag and tree agree',
 		expect(names(c.skip)).toEqual(['exp']);
 		expect(c.proved).toEqual([]);
 		expect(c.noProof).toMatch(/DIRTY tree \(sha a{40} plus uncommitted changes\)/);
-		expect(oneTree([run('dev', devRows, D)])).toEqual({ proves: false, why: expect.stringMatching(/DIRTY/) });
+		expect(oneTree([run('dev', devRows, D)])).toEqual({ proves: false, why: expect.stringMatching(/DIRTY/), note: '' });
 		expect(() => classify(bl, [run('dev', devRows, K1), run('built', builtRows, { ...D, commit: K1.commit })])).toThrow(`(sha ${SHA1}, tree t1) vs built @${K1.commit} (sha ${SHA1} DIRTY, tree t1)`);
 	});
 
@@ -88,6 +88,108 @@ describe('classify: runs merge only when commit sha, dirty flag and tree agree',
 			expect(c.noProof).toBe('');
 		}
 		expect(classify(bl, []).green).toEqual([]);
+	});
+});
+
+// mac-built-app-5 (claude:9 on fork 5): the proof key is the CODE, full sha + a clean tracked tree. `.env` and
+// certs/localhost.* are desk setup (untracked, per machine): out of treeId, hashed apart as `desk`. Runs that differ
+// only in desk MERGE with one NOTE line, never refuse, so a Deck run of the same sha proves a Mac skip.
+describe('desk setup: not the key; a different desk merges with one NOTE line', () => {
+	const MAC = { ...K1, desk: 'mac0000000000000' };
+	const DECK = { ...K1, desk: 'deck000000000000' };
+
+	it('same sha + same tree + different desk: merges, the NOTE names both, and a Deck run proves the Mac skip', () => {
+		for (const [x, y] of [[run('mac-dev', devRows, MAC), run('deck-built', builtRows, DECK)], [run('deck-built', builtRows, DECK), run('mac-dev', devRows, MAC)]]) {
+			const c = classify(bl, [x, y]);
+			expect(c.skip).toEqual([]);
+			expect(c.proved).toEqual(['exp']);
+			expect(c.noProof).toBe('');
+			expect(c.note).toBe(`desk setup differs: ${x.name} desk ${x.desk} vs ${y.name} desk ${y.desk} (.env / certs/localhost.*, not the code: merged)`);
+		}
+		expect(runKey(run('x', [], MAC))).toBe(runKey(run('y', [], DECK)));
+	});
+
+	it('same desk, or one run: no NOTE; a run with no desk recorded reads unrecorded', () => {
+		expect(classify(bl, [run('dev', devRows, MAC), run('built', builtRows, MAC)]).note).toBe('');
+		expect(classify(bl, [run('dev', devRows, MAC)]).note).toBe('');
+		expect(classify(bl, [run('dev', devRows, MAC), run('built', builtRows, K1)]).note).toMatch(/: dev desk mac0+ vs built desk unrecorded /);
+	});
+
+	it('different sha still REFUSES, whatever the desk', () => {
+		for (const desk of [MAC.desk, DECK.desk])
+			expect(() => classify(bl, [run('dev', devRows, MAC), run('built', builtRows, { ...K1, sha: SHA2, desk })])).toThrow(/^refused: these runs are not of one commit and tree/);
+	});
+
+	it('dirty still proves nothing, desk or not (and the NOTE still says the desks differ)', () => {
+		const c = classify(bl, [run('dev', devRows, { ...MAC, dirty: true }), run('built', builtRows, { ...DECK, dirty: true })]);
+		expect(names(c.skip)).toEqual(['exp']);
+		expect(c.proved).toEqual([]);
+		expect(c.noProof).toMatch(/DIRTY tree/);
+		expect(c.note).toMatch(/^desk setup differs: /);
+	});
+
+	it('on disk: diff and baseline save merge (rc 0) and print ONE NOTE line; the baseline records both desks', () => {
+		const d = fs.mkdtempSync(path.join(os.tmpdir(), 'brk-desk-'));
+		for (const r of [run('dev', devRows, MAC), run('built', builtRows, DECK)]) {
+			fs.mkdirSync(path.join(d, r.name));
+			fs.writeFileSync(path.join(d, r.name, `${r.name}.json`), JSON.stringify(r));
+		}
+		const env = { ...GIT_ENV, BATTERY_STATE: path.join(d, 'state') };
+		const tool = (/** @type {string[]} */ args) => spawnSync('node', [TOOL, ...args], { encoding: 'utf8', env });
+		const save = tool(['baseline', 'save', 'v1', path.join(d, 'dev'), path.join(d, 'built')]);
+		expect(save.status, save.stderr).toBe(0);
+		expect(save.stdout).toMatch(/\(2 green, 0 flaky, 0 red, 0 gone\)/);
+		expect(save.stdout.split('\n').filter((l) => l.includes('NOTE'))).toEqual([`  NOTE desk setup differs: dev desk ${MAC.desk} vs built desk ${DECK.desk} (.env / certs/localhost.*, not the code: merged)`]);
+		expect(JSON.parse(fs.readFileSync(path.join(d, 'state/baselines/v1.json'), 'utf8')).desks).toEqual([MAC.desk, DECK.desk]);
+		const df = tool(['diff', '--baseline', 'v1', path.join(d, 'dev'), path.join(d, 'built')]);
+		expect(df.status, df.stderr).toBe(0);
+		expect(df.stderr).toBe('');
+		expect(df.stdout).toMatch(/, 0 NEW, 0 gone, 0 skip$/m);
+		expect(df.stdout).toMatch(/^  skip proved by another run: 1 suites/m);
+		expect(df.stdout.split('\n').filter((l) => l.includes('NOTE'))).toHaveLength(1);
+		fs.rmSync(d, { recursive: true, force: true });
+	});
+
+	it('treeId leaves out .env and certs/localhost.*; deskId hashes only them; buildId (built.sh) sees both', () => {
+		const d = fs.mkdtempSync(path.join(os.tmpdir(), 'brk-deskid-'));
+		fs.writeFileSync(path.join(d, 'a.js'), '1');
+		fs.mkdirSync(path.join(d, 'certs'));
+		fs.writeFileSync(path.join(d, 'certs', 'req.cnf'), 'tracked');
+		const t0 = treeId(d);
+		expect(deskId(d)).toBe('none');
+		fs.writeFileSync(path.join(d, '.env'), 'A=1');
+		fs.writeFileSync(path.join(d, 'certs', 'localhost.crt'), 'crt');
+		fs.writeFileSync(path.join(d, 'certs', 'localhost.key'), 'key');
+		expect(treeId(d)).toBe(t0);
+		const k0 = deskId(d);
+		expect(k0).toMatch(/^[0-9a-f]{16}$/);
+		const b0 = buildId(d);
+		expect(b0).toBe(`${t0}-${k0}`);
+		fs.writeFileSync(path.join(d, '.env'), 'A=2');
+		expect(treeId(d)).toBe(t0);
+		expect(deskId(d)).not.toBe(k0);
+		expect(buildId(d)).not.toBe(b0);
+		// the tracked cert config and any other file are code: they change treeId, not deskId
+		const k1 = deskId(d);
+		fs.writeFileSync(path.join(d, 'certs', 'req.cnf'), 'changed');
+		expect(treeId(d)).not.toBe(t0);
+		expect(deskId(d)).toBe(k1);
+		fs.mkdirSync(path.join(d, 'sub'));
+		fs.writeFileSync(path.join(d, 'sub', '.env'), 'not the desk file');
+		expect(deskId(d)).toBe(k1);
+		fs.rmSync(d, { recursive: true, force: true });
+	});
+
+	it('--resume keeps only a journal of the same tree AND desk (a changed .env is another run)', () => {
+		const d = fs.mkdtempSync(path.join(os.tmpdir(), 'brk-res-'));
+		const f = path.join(d, 'j.jsonl');
+		const row = (/** @type {string} */ desk) => JSON.stringify({ tree: 'T', desk, name: 'a', kind: 'first', attempt: at({ pass: 1 }) });
+		fs.writeFileSync(f, row('D1') + '\n');
+		expect([...resumeFrom(f, 'T', 'D1').green.keys()]).toEqual(['a']);
+		const r = resumeFrom(f, 'T', 'D2');
+		expect([...r.green.keys()]).toEqual([]);
+		expect(r.other).toBe('T, desk D1');
+		fs.rmSync(d, { recursive: true, force: true });
 	});
 });
 
@@ -265,15 +367,15 @@ describe('run and queue record the key; two runs of two commits refuse in diff',
 		const r = go('run', 'r1');
 		expect(r.status, r.stderr).toBe(0);
 		const rec1 = JSON.parse(fs.readFileSync(path.join(d, 'r1', 'r1.json'), 'utf8'));
-		expect([rec1.commit, rec1.sha, rec1.dirty, rec1.tree]).toEqual(['label', sha1, false, treeId(root)]);
-		expect(fs.readFileSync(path.join(d, 'r1', 'r1.txt'), 'utf8').split('\n')[0]).toContain(`snapshot: label sha=${sha1} tree=${treeId(root)} `);
+		expect([rec1.commit, rec1.sha, rec1.dirty, rec1.tree, rec1.desk]).toEqual(['label', sha1, false, treeId(root), 'none']);
+		expect(fs.readFileSync(path.join(d, 'r1', 'r1.txt'), 'utf8').split('\n')[0]).toContain(`snapshot: label sha=${sha1} tree=${treeId(root)} desk=none `);
 
 		fs.writeFileSync(path.join(root, 'tests/e2e/a.test.cjs'), "console.log('PASS a, again');\n");
 		g(['commit', '-q', '-am', 'two']);
 		const q = go('queue', 'q2');
 		expect(q.status, q.stderr).toBe(0);
 		const rec2 = JSON.parse(fs.readFileSync(path.join(d, 'q2', 'q2.json'), 'utf8'));
-		expect([rec2.commit, rec2.sha, rec2.dirty, rec2.tree]).toEqual(['label', g(['rev-parse', 'HEAD']), false, treeId(root)]);
+		expect([rec2.commit, rec2.sha, rec2.dirty, rec2.tree, rec2.desk]).toEqual(['label', g(['rev-parse', 'HEAD']), false, treeId(root), 'none']);
 		expect(rec2.sha).not.toBe(sha1);
 
 		// both read `@label`; the sha tells them apart

@@ -84,9 +84,9 @@ const STATE = process.env.BATTERY_STATE || path.join(process.env.XDG_STATE_HOME 
  * @typedef {{ rc: number|null, secs: number, pass: number, fail: number, last: string, fps: string[], skip?: string, skipSaid?: string }} Attempt
  * @typedef {{ name: string, status: 'pass'|'flaky'|'red'|'gone'|'host-skip'|'skip', first: Attempt, retry?: Attempt, fps: string[], builtSkip?: string }} DeskResult
  * @typedef {{ suite: string, why: string }} HostSkip
- * @typedef {{ name: string, root: string, commit: string, sha?: string|null, dirty?: boolean, tree?: string, slot: string, started: string, secs: number, results: DeskResult[], hostSkip?: { platform: string, suites: HostSkip[] }, builtLeft?: string[] }} DeskRun
+ * @typedef {{ name: string, root: string, commit: string, sha?: string|null, dirty?: boolean, tree?: string, desk?: string, slot: string, started: string, secs: number, results: DeskResult[], hostSkip?: { platform: string, suites: HostSkip[] }, builtLeft?: string[] }} DeskRun
  * `commit` is for reading (git describe, or BATTERY_COMMIT); `sha` + `dirty` + `tree` are what runs are merged by (runKey)
- * @typedef {{ tag: string, commit: string, sha?: string|null, dirty?: boolean, tree?: string|null, made: string, runs: string[], suites: Record<string, { status: string, fps: string[] }> }} Baseline
+ * @typedef {{ tag: string, commit: string, sha?: string|null, dirty?: boolean, tree?: string|null, desks?: string[], made: string, runs: string[], suites: Record<string, { status: string, fps: string[] }> }} Baseline
  */
 
 // ---------------------------------------------------------------- fingerprints
@@ -558,9 +558,10 @@ async function run(argv) {
 	const slot = process.env.E2E_SLOT_PC ? `pc:${process.env.E2E_SLOT_PC}` : process.env.E2E_SLOT_REMOTE ? 'remote' : process.env.E2E_SLOT ? 'local' : 'none';
 	const { commit, sha, dirty } = identityOf(root);
 	const tree = treeId(root);
+	const desk = deskId(root);
 	const started = new Date().toISOString();
 	const t0 = Date.now();
-	fs.writeFileSync(sumFile, `snapshot: ${commit} ${keyText(sha, dirty, tree)} root=${root} url=${url} slot=${slot} suites=${names.length}\n`);
+	fs.writeFileSync(sumFile, `snapshot: ${commit} ${keyText(sha, dirty, tree, desk)} root=${root} url=${url} slot=${slot} suites=${names.length}\n`);
 	const say = (/** @type {string} */ s) => {
 		console.log(s);
 		fs.appendFileSync(sumFile, s + '\n');
@@ -609,7 +610,7 @@ async function run(argv) {
 	// a host-skipped suite never ran: a row in <name>.json, none in the outcome log (it is no evidence of flakiness)
 	for (const s of skipped) results.set(s.suite, hostSkipResult(s, platform));
 	/** @type {DeskRun} */
-	const rec = { name, root, commit, sha, dirty, tree, slot, started, secs: Math.round((Date.now() - t0) / 1000), results: [...results.values()], ...(skipped.length ? { hostSkip: { platform, suites: skipped } } : {}), ...(leftBuilt.length ? { builtLeft: leftBuilt } : {}) };
+	const rec = { name, root, commit, sha, dirty, tree, desk, slot, started, secs: Math.round((Date.now() - t0) / 1000), results: [...results.values()], ...(skipped.length ? { hostSkip: { platform, suites: skipped } } : {}), ...(leftBuilt.length ? { builtLeft: leftBuilt } : {}) };
 	fs.writeFileSync(path.join(out, `${name}.json`), JSON.stringify(rec, null, 1));
 	const all = [...results.values()];
 	const n = (/** @type {string} */ s) => all.filter((r) => r.status === s).length;
@@ -760,8 +761,31 @@ const NOT_THE_TREE = new Set(['node_modules', '.git', '.svelte-kit', 'build', 't
 // build clone differing only by it, so every dev-queue + built-pass diff refused)
 const GENERATED = new Set(['static/version.json', 'static/third-party-notices.html', 'static/third-party-notices.json', 'static/third-party-notices.txt']);
 
-/** A hash of a tree's files, the same in a checkout, a snapshot and a mirror of either. @param {string} root */
+// DESK SETUP (mac-built-app-5): the per-machine files every desk makes for itself, untracked: `.env` and the dev
+// certs (certs/localhost.*; certs/req.cnf is tracked, so it stays code). They are not the code a run proves, so they
+// are out of treeId (the code key: full sha + a clean tracked tree) and hashed apart as the run's `desk` (deskId).
+// Two runs that differ only in desk MERGE, with one NOTE line: a Deck run may prove a Mac skip of the same sha.
+const isDeskFile = (/** @type {string} */ r) => r === '.env' || /^certs\/localhost\.[^/]+$/.test(r);
+
+/** A hash of a tree's files, the same in a checkout, a snapshot and a mirror of either. Desk setup is not in it. @param {string} root */
 function treeId(root) {
+	return walkHash(root, (r) => !isDeskFile(r));
+}
+
+/** A hash of a tree's desk setup (.env, certs/localhost.*), `none` when it has none. @param {string} root */
+function deskId(root) {
+	let any = false;
+	const id = walkHash(root, (r) => isDeskFile(r) && (any = true));
+	return any ? id : 'none';
+}
+
+/** what built.sh rebuilds on: the code AND the desk (.env is read into the build) @param {string} root */
+function buildId(root) {
+	return `${treeId(root)}-${deskId(root)}`;
+}
+
+/** @param {string} root @param {(rel: string) => boolean} keep */
+function walkHash(root, keep) {
 	const hash = require('crypto').createHash('sha256');
 	/** @param {string} dir @param {string} rel */
 	const walk = (dir, rel) => {
@@ -771,7 +795,7 @@ function treeId(root) {
 			const full = path.join(dir, e.name);
 			if (GENERATED.has(r)) continue;
 			if (e.isDirectory()) walk(full, r);
-			else if (e.isFile()) hash.update(r + '\0').update(fs.readFileSync(full)).update('\0');
+			else if (e.isFile() && keep(r)) hash.update(r + '\0').update(fs.readFileSync(full)).update('\0');
 		}
 	};
 	walk(root, '');
@@ -796,8 +820,8 @@ function linkTree(from, to) {
 	walk(from, to, true);
 }
 
-/** The finished, green part of an interrupted run on this tree. @param {string} file @param {string} tree @returns {{ green: Map<string, DeskResult>, other: string|null }} */
-function resumeFrom(file, tree) {
+/** The finished, green part of an interrupted run on this tree (and desk setup: a changed .env is another run). @param {string} file @param {string} tree @param {string} [desk] @returns {{ green: Map<string, DeskResult>, other: string|null }} */
+function resumeFrom(file, tree, desk) {
 	/** @type {Map<string, DeskResult>} */
 	const all = new Map();
 	const rows = fs.existsSync(file) ? fs.readFileSync(file, 'utf8').split('\n').filter(Boolean) : [];
@@ -809,8 +833,8 @@ function resumeFrom(file, tree) {
 		} catch {
 			continue; // the line the interruption cut short
 		}
-		if (r.tree !== tree) {
-			other = r.tree;
+		if (r.tree !== tree || (desk !== undefined && r.desk !== desk)) {
+			other = r.tree === tree ? `${r.tree}, desk ${r.desk || 'unrecorded'}` : r.tree;
 			continue;
 		}
 		if (r.kind === 'first') all.set(r.name, { name: r.name, status: statusOf(r.attempt), first: r.attempt, fps: r.attempt.fps });
@@ -861,15 +885,16 @@ async function queueCmd(argv) {
 	// by run name: two runs of one tree must not share (or remove) each other's worker trees
 	const workerTree = (/** @type {number} */ i) => `${root}-${name}-w${i}`;
 	const tree = treeId(root);
+	const desk = deskId(root);
 	const journal = path.join(out, `${name}.journal.jsonl`);
 	const sumFile = path.join(out, `${name}.txt`);
 	const { commit, sha, dirty } = identityOf(root);
 	const started = new Date().toISOString();
 	const t0 = Date.now();
 	const resuming = argv.includes('--resume');
-	const { green, other } = resuming ? resumeFrom(journal, tree) : { green: new Map(), other: null };
+	const { green, other } = resuming ? resumeFrom(journal, tree, desk) : { green: new Map(), other: null };
 	if (!resuming) fs.writeFileSync(journal, '');
-	fs.writeFileSync(sumFile, `snapshot: ${commit} ${keyText(sha, dirty, tree)} root=${root} slot=queue workers=${nWorkers} suites=${picked.length}\n`, { flag: resuming ? 'a' : 'w' });
+	fs.writeFileSync(sumFile, `snapshot: ${commit} ${keyText(sha, dirty, tree, desk)} root=${root} slot=queue workers=${nWorkers} suites=${picked.length}\n`, { flag: resuming ? 'a' : 'w' });
 	const say = (/** @type {string} */ s) => {
 		console.log(s);
 		fs.appendFileSync(sumFile, s + '\n');
@@ -939,7 +964,7 @@ async function queueCmd(argv) {
 				fs.writeFileSync(path.join(out, 'logs', `${m.name.replace(':', '-')}${kind === 'retry' ? '.retry' : ''}.log`), m.log || '');
 				const r = q.report(m.worker, m.name, kind, a);
 				if (r) {
-					fs.appendFileSync(journal, JSON.stringify({ t: new Date().toISOString(), tree, commit, name: m.name, kind, worker: m.worker, slot: slots[m.worker], attempt: a }) + '\n');
+					fs.appendFileSync(journal, JSON.stringify({ t: new Date().toISOString(), tree, desk, commit, name: m.name, kind, worker: m.worker, slot: slots[m.worker], attempt: a }) + '\n');
 					(ranOn[m.name] ||= {})[kind] = slots[m.worker] || `worker-${m.worker}`;
 					if (kind === 'retry') say(`retry ${line(m.name, a)}${attemptOk(a) ? (a.skip ? ' -> SKIP' : ' -> FLAKY') : ''}`);
 					else {
@@ -1054,7 +1079,7 @@ async function queueCmd(argv) {
 	const all = [...ran, ...skipped.map((s) => hostSkipResult(s, platform))];
 	const slotList = [...new Set(Object.values(slots))].join(',') || '-';
 	/** @type {DeskRun} */
-	const rec = { name, root, commit, sha, dirty, tree, slot: `queue:${slotList}`, started, secs: Math.round((Date.now() - t0) / 1000), results: all, ...(skipped.length ? { hostSkip: { platform, suites: skipped } } : {}), ...(leftBuilt.length ? { builtLeft: leftBuilt } : {}) };
+	const rec = { name, root, commit, sha, dirty, tree, desk, slot: `queue:${slotList}`, started, secs: Math.round((Date.now() - t0) / 1000), results: all, ...(skipped.length ? { hostSkip: { platform, suites: skipped } } : {}), ...(leftBuilt.length ? { builtLeft: leftBuilt } : {}) };
 	if (!argv.includes('--keep-trees')) for (let i = 1; i <= nWorkers + ownWorkers; i++) fs.rmSync(workerTree(i), { recursive: true, force: true });
 	if (!complete) fs.writeFileSync(path.join(out, `${name}.partial`), JSON.stringify(rec, null, 1));
 	else {
@@ -1151,12 +1176,12 @@ function readRuns(dirs) {
 	return runs;
 }
 
-/** the key in a summary's first line @param {string|null|undefined} sha @param {boolean|undefined} dirty @param {string|undefined} tree */
-function keyText(sha, dirty, tree) {
-	return `sha=${sha || 'none'}${dirty ? ' dirty' : ''} tree=${tree || 'none'}`;
+/** the key in a summary's first line, and the desk beside it @param {string|null|undefined} sha @param {boolean|undefined} dirty @param {string|undefined} tree @param {string} [desk] */
+function keyText(sha, dirty, tree, desk) {
+	return `sha=${sha || 'none'}${dirty ? ' dirty' : ''} tree=${tree || 'none'}${desk ? ` desk=${desk}` : ''}`;
 }
 
-/** what runs are merged by: the full sha, dirty or not, and the tree; null when the run recorded no sha or tree @param {DeskRun} r */
+/** what runs are merged by: the full sha, dirty or not, and the tree (never the desk); null when the run recorded no sha or tree @param {DeskRun} r */
 function runKey(r) {
 	return r.sha && r.tree ? `${r.sha}${r.dirty ? '+dirty' : ''} ${r.tree}` : null;
 }
@@ -1173,25 +1198,31 @@ function runLabel(r) {
  * an import, a snapshot without BATTERY_SHA) beside a keyed one refuses too, as nothing says they are one tree.
  * Runs that agree merge, and a skip in one may be proved by another only when they carry a key and are not dirty:
  * a dirty tree is files no commit names, so what it proved holds for no release.
- * @param {DeskRun[]} runs @returns {{ proves: boolean, why: string }}
+ * The desk setup (`desk`: .env, certs/localhost.*) is not in the key (mac-built-app-5): runs that differ only there
+ * merge, and `note` is the one line that says so (`desk setup differs: <a> vs <b>`); a run that recorded no desk
+ * reads `unrecorded`.
+ * @param {DeskRun[]} runs @returns {{ proves: boolean, why: string, note: string }}
  */
 function oneTree(runs) {
-	if (!runs.length) return { proves: false, why: 'no runs' };
+	if (!runs.length) return { proves: false, why: 'no runs', note: '' };
 	const k = runKey(runs[0]);
 	const other = runs.find((r) => runKey(r) !== k);
 	if (other) throw new Error(`refused: these runs are not of one commit and tree, so none may stand in for another: ${runLabel(runs[0])} vs ${runLabel(other)}`);
-	if (!k) return { proves: false, why: `these runs record no commit sha and tree (an older desk tool, an import, or a snapshot run without BATTERY_SHA): nothing says they are one tree` };
-	if (runs[0].dirty) return { proves: false, why: `these runs are of a DIRTY tree (sha ${runs[0].sha} plus uncommitted changes): it proves nothing for a commit` };
-	return { proves: true, why: '' };
+	const deskOf = (/** @type {DeskRun} */ r) => r.desk || 'unrecorded';
+	const odd = runs.find((r) => deskOf(r) !== deskOf(runs[0]));
+	const note = odd ? `desk setup differs: ${runs[0].name} desk ${deskOf(runs[0])} vs ${odd.name} desk ${deskOf(odd)} (.env / certs/localhost.*, not the code: merged)` : '';
+	if (!k) return { proves: false, why: `these runs record no commit sha and tree (an older desk tool, an import, or a snapshot run without BATTERY_SHA): nothing says they are one tree`, note };
+	if (runs[0].dirty) return { proves: false, why: `these runs are of a DIRTY tree (sha ${runs[0].sha} plus uncommitted changes): it proves nothing for a commit`, note };
+	return { proves: true, why: '', note };
 }
 
 /** @param {string} tag @param {string[]} dirs */
 function baselineSave(tag, dirs) {
 	const runs = readRuns(dirs);
 	if (!runs.length) throw new Error(`no desk runs (<name>.json) in ${dirs.join(' ')}`);
-	const { proves, why } = oneTree(runs);
+	const { proves, why, note } = oneTree(runs);
 	/** @type {Baseline} */
-	const bl = { tag, commit: runs[0].commit, sha: runs[0].sha || null, dirty: !!runs[0].dirty, tree: runs[0].tree || null, made: new Date().toISOString(), runs: runs.map((r) => `${r.name} ${r.slot} ${r.started}`), suites: {} };
+	const bl = { tag, commit: runs[0].commit, sha: runs[0].sha || null, dirty: !!runs[0].dirty, tree: runs[0].tree || null, desks: [...new Set(runs.map((r) => r.desk || 'unrecorded'))], made: new Date().toISOString(), runs: runs.map((r) => `${r.name} ${r.slot} ${r.started}`), suites: {} };
 	for (const r of runs) {
 		for (const s of r.results) {
 			const had = bl.suites[s.name];
@@ -1214,6 +1245,7 @@ function baselineSave(tag, dirs) {
 	const hs = by('host-skip') ? `, ${by('host-skip')} host-skip` : '';
 	const sk = by('skip') ? `, ${by('skip')} skip` : '';
 	console.log(`baseline ${tag} @${bl.commit}: ${Object.keys(bl.suites).length} suites (${by('pass')} green, ${by('flaky')} flaky, ${by('red')} red, ${by('gone')} gone${hs}${sk}) -> ${file}`);
+	if (note) console.log(`  NOTE ${note}`);
 	if (!proves && runs.length > 1) console.log(`  no skip proved by another run: ${why}`);
 }
 
@@ -1232,12 +1264,12 @@ function latestBaseline() {
  * `skip`, so the merged skip count is what the release rule reads (RELEASING.md: 0, or each one named).
  * Only runs of one commit and tree are merged at all (oneTree throws otherwise), and only clean keyed ones prove a
  * skip: in any other set every skip is counted, and `noProof` says why (mac-built-app-4).
- * @returns {{ green: string[], flaky: string[], known: string[], fresh: { name: string, fps: string[], why: string }[], gone: string[], hostSkip: { platform: string, suites: string[] }[], skip: { name: string, why: string }[], proved: string[], noProof: string }}
+ * @returns {{ green: string[], flaky: string[], known: string[], fresh: { name: string, fps: string[], why: string }[], gone: string[], hostSkip: { platform: string, suites: string[] }[], skip: { name: string, why: string }[], proved: string[], noProof: string, note: string }}
  */
 function classify(bl, runs) {
-	const { proves, why } = oneTree(runs);
+	const { proves, why, note } = oneTree(runs);
 	/** @type {ReturnType<typeof classify>} */
-	const out = { green: [], flaky: [], known: [], fresh: [], gone: [], hostSkip: [], skip: [], proved: [], noProof: proves || runs.length < 2 ? '' : why };
+	const out = { green: [], flaky: [], known: [], fresh: [], gone: [], hostSkip: [], skip: [], proved: [], noProof: proves || runs.length < 2 ? '' : why, note };
 	const ranSomewhere = new Set(proves ? runs.flatMap((r) => r.results.filter((x) => x.status === 'pass' || x.status === 'flaky' || x.status === 'red').map((x) => x.name)) : []);
 	for (const r of runs) {
 		for (const s of r.results) {
@@ -1276,6 +1308,7 @@ function diff(argv) {
 	const runs = readRuns(dirs);
 	const c = classify(bl, runs);
 	console.log(`vs baseline ${bl.tag} @${bl.commit}: ${c.green.length} green, ${c.flaky.length} flaky (green on the retry), ${c.known.length} pre-existing, ${c.fresh.length} NEW, ${c.gone.length} gone, ${c.skip.length} skip`);
+	if (c.note) console.log(`  NOTE ${c.note}`);
 	if (c.skip.length) console.log(`  ${skipLine(c.skip)}`);
 	if (c.proved.length) console.log(`  skip proved by another run: ${c.proved.length} suites skipped in one of these runs and ran in another (counted there, not as a skip): ${c.proved.join(' ')}`);
 	if (c.noProof) console.log(`  no skip proved by another run: ${c.noProof}`);
@@ -1904,4 +1937,4 @@ if (require.main === module) {
 	}
 }
 
-module.exports = { identityOf, ownChanges, runKey, oneTree, skipOf, statusOf, skipLine, builtSkipsRed, builtSkipLine, servePortUrl, builtPick, builtLine, attemptOk, makeQueue, longestFirst, treeId, linkTree, resumeFrom, normalise, fingerprints, classify, coverage, e2eFiles, deskEntries, half, pickSuites, hostSkips, hostSkipLine, buildMap, formatMap, parseMap, selectTiers, readCoverage, changeOf, lockChanges, suiteRequires, releaseCheck };
+module.exports = { identityOf, ownChanges, runKey, oneTree, deskId, buildId, keyText, skipOf, statusOf, skipLine, builtSkipsRed, builtSkipLine, servePortUrl, builtPick, builtLine, attemptOk, makeQueue, longestFirst, treeId, linkTree, resumeFrom, normalise, fingerprints, classify, coverage, e2eFiles, deskEntries, half, pickSuites, hostSkips, hostSkipLine, buildMap, formatMap, parseMap, selectTiers, readCoverage, changeOf, lockChanges, suiteRequires, releaseCheck };

@@ -252,7 +252,13 @@ h.run(async () => {
 		const Q = w.__tp.test.v1.qualityGovernor;
 		Q.governorForTest.reset();
 		w.__g106 = { t: 1e9 };
-		Q.governorForTest.setLevel(0, w.__g106.t);
+		// mac-test-health-3: the governor stamps its clock only on a CHANGE (core setLevel: `else if (next !== level)`),
+		// so setLevel(0, t) from level 0 left the clock where reset() put it, real time counted, and on a loaded host the
+		// real long tasks took contact off before the drive ran (N=6 INFO: contactOff, reason "long tasks", m1 []).
+		// Step to 1 and back, 10 s before the drive: real time is then before the last change and its settle (real
+		// frames and long tasks are dropped), and the drive starts past the step hold (3 s).
+		Q.governorForTest.setLevel(1, w.__g106.t - 10000);
+		Q.governorForTest.setLevel(0, w.__g106.t - 10000);
 		// a heavy scene for the desktop budget (the ladder's steps only act on one; the contact pre-step does not ask)
 		w.__tp.test.v1.sceneBudget.qualityBaseline.set({ objects: 0, triangles: 0, calls: 5000 });
 		/** synthetic frames of `ms` for `dur`, a decision every 250 ms; returns the moves @param {number} dur @param {number} ms */
@@ -274,18 +280,18 @@ h.run(async () => {
 		};
 	});
 	await openMenu(page);
-	// mac-test-health-3: the look change at the end of 6 (the pass returning) starts the governor's settle window on the
-	// real clock (measured 1948 ms left after the setup, 261 ms at the drive). A drive inside it records no move and
-	// the real decider takes contact off a moment later (N=6: m1 [] then "contact off at level 0" passing). Wait it out,
-	// the post-finish 9.x precedent.
-	const settled = await page.evaluate(async () => {
-		const g = /** @type {any} */ (window).__tp.test.v1.qualityGovernor.governorForTest;
-		const t0 = performance.now();
-		while (g.settleLeft() > 0 && performance.now() - t0 < 10000) await new Promise((r) => setTimeout(r, 100));
-		return { left: Math.round(g.settleLeft()), waited: Math.round(performance.now() - t0) };
-	});
-	h.check(settled.left <= 0, `7. premise: the governor has settled after 6's look change (${JSON.stringify(settled)})`);
+	const before7 = await state(page);
 	const m1 = await page.evaluate(() => /** @type {any} */ (window).__g106drive(2600, 60));
+	// mac-test-health-3: on a miss, what the governor saw (the card's evidence; changes no verdict)
+	if (!m1.length)
+		console.log('  INFO 7 empty drive: before ' + JSON.stringify(before7) + ' after ' + JSON.stringify(await page.evaluate(() => {
+			const Q = /** @type {any} */ (window).__tp.test.v1.qualityGovernor;
+			let qs;
+			Q.qualityState.subscribe((/** @type {any} */ v) => (qs = v))();
+			let auto;
+			Q.autoQuality?.subscribe((/** @type {any} */ v) => (auto = v))();
+			return { qs, now: Date.now(), auto, settle: Math.round(Q.governorForTest.settleLeft()), decide: Q.decideNow(/** @type {any} */ (window).__g106.t) };
+		})));
 	h.check(m1.length === 1 && m1[0].step === 'contact' && m1[0].level === 0, `7. the first overload takes contact off and nothing else (${JSON.stringify(m1)})`);
 	const g1 = await until(() => state(page), (v) => v.contactOff && v.level === 0 && v.live === 0 && !v.shadowsOff, '7. contact off at level 0: the pass leaves the stack, shadows stay', 20000);
 	h.check(g1.labels[0] === 'Contact shadows off' && g1.note === 'Off for now to keep it smooth', `7. the labels and the row say so (${JSON.stringify(g1.labels)}, "${g1.note}")`);

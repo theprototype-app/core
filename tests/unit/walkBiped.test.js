@@ -12,6 +12,7 @@ import { findLegs, planWalk } from '../../src/lib/rig/walkPreset.js';
 import { tickConstraints, resetConstraintRuntimeForTest, gaitDebug, lastResults } from '../../src/lib/rig/constraintRuntime.js';
 import { rebuildGround, resetGroundForTest } from '../../src/lib/rig/walkGround.js';
 import { chooseLanding } from '../../src/lib/rig/walkLanding.js';
+import { applyConstraint } from '../../src/lib/rig/constraintCore.js';
 
 const legsAt = (/** @type {number[][]} */ homes) => homes.map((h, i) => ({ foot: 'f' + i, home: /** @type {[number, number, number]} */ (h) }));
 
@@ -53,6 +54,30 @@ describe('two legs: the pure rules', () => {
 		expect(heelRise(0.05, foot, hip, 0.4, 0.1)).toBeCloseTo(0.05, 3);
 		expect(heelRise(0.3, foot, hip, 0.4, 0.1)).toBe(0.1);
 		expect(heelRise(0.05, foot, null, 0.4, 0.1)).toBe(0);
+	});
+});
+
+describe('the hips sway', () => {
+	it('along the body\'s side, in the hull\'s parent frame (a rig whose bones are turned): never up or down', () => {
+		const body = new THREE.Group();
+		const rig = new THREE.Group();
+		rig.rotation.set(-Math.PI / 2, 0, 0.7); // a turned, Z-up rig root, as exporters write them
+		rig.scale.setScalar(2);
+		const hull = new THREE.Group();
+		hull.name = 'hips';
+		body.add(rig);
+		rig.add(hull);
+		body.rotation.y = 0.4;
+		body.updateMatrixWorld(true);
+		const at = hull.getWorldPosition(new THREE.Vector3());
+		const r = applyConstraint(body, /** @type {any} */ ({ kind: 'walk', hull: 'hips', weight: 1, legs: [] }), () => null, { walk: { lift: 0, pitch: 0, roll: 0, sway: 0.05 } });
+		expect(r.ok).toBe(true);
+		body.updateMatrixWorld(true);
+		const moved = hull.getWorldPosition(new THREE.Vector3()).sub(at);
+		const side = new THREE.Vector3(1, 0, 0).applyQuaternion(body.quaternion);
+		// 0.05 in the parent's units = 0.1 m in the world (the rig is scaled 2x); straight along the body's +x
+		expect(moved.y).toBeCloseTo(0, 6);
+		expect(moved.clone().normalize().dot(side)).toBeCloseTo(1, 5);
 	});
 });
 
@@ -269,7 +294,7 @@ describe('the Knight (a rigged biped) walks', () => {
 			expect(r.steps).toBeGreaterThan(30);
 			expect(r.bothUp).toBe(0);
 			expect(r.missP95).toBeLessThan(0.01);
-			expect(r.missMax).toBeLessThan(0.05);
+			expect(r.missMax).toBeLessThan(0.03);
 			expect(r.folded).toBeLessThan(0.01);
 			expect(r.legMin).toBeGreaterThan(0.45);
 			expect(r.stanceP95).toBeLessThan(0.02);

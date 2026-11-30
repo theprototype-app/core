@@ -418,6 +418,12 @@ function stepBody(b, dt, clockSec, now, setOverride, live, opts) {
 				s.to.set(land[0], g ? g.y + soleOf(leg, scale) : leg.homeW.y, land[2]);
 				s.on = g?.on ?? null;
 				if (g) s.nTo.copy(g.normal);
+				// a biped's unchecked aim never sinks past the leg's reach (a hole: the landing check moves it off when
+				// it runs; until then the foot would follow it down out of reach)
+				if (biped && leg.hip) {
+					const hy = _w.setFromMatrixPosition(leg.hip.matrixWorld).y;
+					if (hy - s.to.y > leg.reach * 0.97) s.to.y = Math.max(s.to.y, s.from.y);
+				}
 				if (biped && !s.profile) groundAlong(leg, s, reachW, ground);
 			}
 		} else if (s.on && s.on.parent) {
@@ -463,18 +469,21 @@ function stepBody(b, dt, clockSec, now, setOverride, live, opts) {
 	b.fit.sway += (sway - b.fit.sway) * Math.min(1, dt * 14);
 	const key = root.uuid + '|' + b.cid;
 	const lastLift = poses.get(key)?.lift ?? 0;
+	// the hips where this frame's pose puts them: last frame's, less its lift, plus this frame's sway (a long frame
+	// swings the hips sideways in one go)
+	const swayBy = b.fit.sway - (poses.get(key)?.sway ?? 0);
 	const hips = legs.map((l) => {
 		// a biped's swing foot counts once its landing is picked: aimed at a hole, it would pull the hull down into
 		// reach of it, and the landing check (is it within the leg's reach?) would then pass it
 		if (!l.hip || (biped && l.swing && !l.swing.locked)) return null;
 		const h = _v.setFromMatrixPosition(l.hip.matrixWorld).applyMatrix4(rootInv);
-		return [h.x, h.y - lastLift, h.z];
+		return [h.x + swayBy, h.y - lastLift, h.z];
 	});
 	if (biped) {
 		// the swinging leg never folds under half: the hull stands at least that far above the swinging foot (a step up
 		// lifts the foot before the smoothed lift catches up)
 		const up = legs.findIndex((l) => l.swing);
-		const hip = up >= 0 ? hips[up] ?? (legs[up].hip ? (() => { const h = _v.setFromMatrixPosition(/** @type {THREE.Object3D} */ (legs[up].hip).matrixWorld).applyMatrix4(rootInv); return [h.x, h.y - lastLift, h.z]; })() : null) : null;
+		const hip = up >= 0 ? hips[up] ?? (legs[up].hip ? (() => { const h = _v.setFromMatrixPosition(/** @type {THREE.Object3D} */ (legs[up].hip).matrixWorld).applyMatrix4(rootInv); return [h.x + swayBy, h.y - lastLift, h.z]; })() : null) : null;
 		if (hip) {
 			const sp = swingPoint(legs[up], /** @type {NonNullable<LegState['swing']>} */ (legs[up].swing), gait, scale, _f).applyMatrix4(rootInv);
 			const R = (UNFOLD * legs[up].reach) / scale;

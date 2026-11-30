@@ -194,6 +194,7 @@ const _q1 = new THREE.Quaternion();
 const _q2 = new THREE.Quaternion();
 const _m1 = new THREE.Matrix4();
 const _m2 = new THREE.Matrix4();
+const _side = new THREE.Vector3();
 
 /** Refresh one node's world matrix from its (already fresh) parent, and its subtree. @param {THREE.Object3D} node */
 export function refreshWorld(node) {
@@ -518,8 +519,12 @@ function applyWalk(owner, c, pose, weight) {
 	}
 	hull.position.addScaledVector(up, pose.lift);
 	if (pose.sway) {
-		const side = _v2.set(1, 0, 0);
-		if (hull.parent && hull.parent !== owner) side.applyQuaternion(worldQuat(owner, _q2)).applyQuaternion(worldQuat(hull.parent, _q1).invert());
+		// its own vector: worldQuat decomposes into _v2 / _v3
+		const side = _side.set(1, 0, 0);
+		if (hull.parent && hull.parent !== owner) {
+			const oq = worldQuat(owner, _q2).clone();
+			side.applyQuaternion(oq).applyQuaternion(worldQuat(hull.parent, _q1).invert());
+		}
 		hull.position.addScaledVector(side, pose.sway);
 	}
 	hull.quaternion.premultiply(_q1.setFromEuler(new THREE.Euler(pose.pitch, 0, pose.roll)));

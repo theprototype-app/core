@@ -8,6 +8,7 @@ import path from 'path';
 const require = createRequire(import.meta.url);
 const safari = require('../e2e/lib/safari.cjs');
 
+/** @type {string[]} */
 const dirs = [];
 const lockDir = () => {
 	const d = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'safari-lock-test-')), 'lock');
@@ -51,10 +52,9 @@ describe('the Safari lock', () => {
 
 describe('page code', () => {
 	it('is a function, never a string', () => {
-		expect(() => safari.scriptOf('return 1')).toThrow(/takes a function/);
-		expect(safari.scriptOf((a, b) => a + b)).toBe(
-			'return ((a, b) => a + b).apply(null, arguments);'
-		);
+		expect(() => safari.scriptOf(/** @type {any} */ ('return 1'))).toThrow(/takes a function/);
+		const add = /** @type {(a: number, b: number) => number} */ ((a, b) => a + b);
+		expect(safari.scriptOf(add)).toBe('return ((a, b) => a + b).apply(null, arguments);');
 	});
 });
 
@@ -77,14 +77,15 @@ describe('the HTTP/1.1 front', () => {
 				res.setHeader('content-type', 'text/javascript');
 				res.end(`export const path = ${JSON.stringify(req.url)}; // ${req.httpVersion}`);
 			});
-			await new Promise((r) => up.listen(0, '127.0.0.1', r));
-			const front = await safari.http1Front(`https://localhost:${up.address().port}/`, { certs });
+			await new Promise((r) => up.listen(0, '127.0.0.1', () => r(null)));
+			const port = /** @type {import('net').AddressInfo} */ (up.address()).port;
+			const front = await safari.http1Front(`https://localhost:${port}/`, { certs });
 			try {
 				const got = await new Promise((resolve, reject) => {
 					https
 						.get(
 							front.url + 'src/lib/x.js?v=1',
-							{ rejectUnauthorized: false, ALPNProtocols: ['h2', 'http/1.1'] },
+							/** @type {any} */ ({ rejectUnauthorized: false, ALPNProtocols: ['h2', 'http/1.1'] }),
 							(res) => {
 								let body = '';
 								res.on('data', (d) => (body += d));

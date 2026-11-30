@@ -550,6 +550,7 @@ class SafariSession {
 }
 
 /** WebDriver key codes (the Unicode private-use points of the spec) */
+/** @type {Record<string, string>} */
 const KEYS = {
 	Shift: '',
 	Control: '',
@@ -701,10 +702,10 @@ async function inputArrives(s) {
 		b.textContent = 'input probe';
 		b.style.cssText =
 			'position:fixed;left:8px;bottom:8px;z-index:2147483647;width:96px;height:28px';
-		b.onclick = () =>
-			/** @type {any} */ (
-				window.__safariProbe = /** @type {any} */ (window.__safariProbe || 0) + 1
-			);
+		const w = /** @type {any} */ (window);
+		b.onclick = () => {
+			w.__safariProbe = (w.__safariProbe || 0) + 1;
+		};
 		document.body.appendChild(b);
 		return b;
 	});

@@ -26,6 +26,7 @@
 	// tab the user pressed stays. The ids the suites and docs know (#timeline-inspector,
 	// #timeline-duration, #timeline-autoplay, #timeline-item-*) moved with their fields.
 	import { untrack } from 'svelte';
+	import { escapeReverts } from '$lib/keyboardNav'; // mac-keyboard-path-2: Escape in a field leaves it without committing
 	import { get } from 'svelte/store';
 	import Icon from '../ui/Icon.svelte';
 	import HeadDockPop from '../ui/HeadDockPop.svelte'; // uir-polish G2/G3
@@ -1195,7 +1196,7 @@
 		{#if oneSel}
 			{@const kind = oneSel.track.kind}
 			{@const it = oneSel.item}
-			<div class="tl-pane tl-inspector" id="timeline-inspector" data-kind={kind}>
+			<div class="tl-pane tl-inspector" id="timeline-inspector" data-kind={kind} use:escapeReverts>
 				<div class="tl-pane-head">
 					<span class="tl-kind" style="color: {KIND_COLOR[kind]}"><Icon name={KIND_ICON[kind]} size={16} /></span>
 					<span class="tl-pane-title">{isTrackKind(kind) ? TRACK_LABELS[kind] : 'Item'}</span>
@@ -1352,6 +1353,7 @@
 						<input
 							class="tl-event-name"
 							id="timeline-item-event"
+							aria-label="Event name"
 							value={it.name}
 							title="The event name an On Sequence Event node listens for"
 							onkeydown={(e) => {

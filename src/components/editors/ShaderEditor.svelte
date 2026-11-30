@@ -1,5 +1,6 @@
 <script>
 	import { backClose } from '$lib/backStack.js'; // phone-polish: Android Back closes it
+	import { roving, SEG_ROW, escapeReverts } from '$lib/keyboardNav'; // mac-keyboard-path-2: a tp-seg pill row is one tab stop; Escape in a field
 	import PaneHandle from '../ui/PaneHandle.svelte'; // showhide-v8: the one pane-handle pattern
 	// 80a-fix4-ui O2: the panes' elements (an open pane's handle is not drawn; its menu moves to the pane's top band)
 	let paletteEl = $state(/** @type {HTMLElement | null} */ (null));
@@ -715,7 +716,7 @@
      because the editor has TWO headers (docked and floating) and a second copy would
      drift the moment either gains anything. -->
 {#snippet domainSwitch()}
-	<div class="tp-seg shader-domain" id="shader-domain" role="group" aria-label="Shader domain">
+	<div class="tp-seg shader-domain" id="shader-domain" role="group" aria-label="Shader domain" use:roving={SEG_ROW}>
 		<button
 			class="tp-seg-btn"
 			id="shader-domain-surface"
@@ -747,7 +748,7 @@
 	{/if}
 	{#if !isPost && activeSlot}
 		<!-- 105-slot-shaders: the scope chip of an object with material slots (the active slot is the Inspector's) -->
-		<div class="tp-seg shader-slot-chip" id="shader-slot-chip" role="group" aria-label="Which material slots this shader is for">
+		<div class="tp-seg shader-slot-chip" id="shader-slot-chip" role="group" aria-label="Which material slots this shader is for" use:roving={SEG_ROW}>
 			<button
 				class="tp-seg-btn"
 				id="shader-slot-all"
@@ -969,7 +970,7 @@
 			</div>
 			{/if}
 			{#if propsOpen && !compact}
-				<div class="shader-side shader-side-right" id="shader-props" bind:this={propsEl} use:minimalScroll>
+				<div class="shader-side shader-side-right" id="shader-props" bind:this={propsEl} use:minimalScroll use:escapeReverts>
 					{@render propsContent()}
 				</div>
 			{/if}
@@ -988,7 +989,7 @@
 				<div class="shader-sheet-body">{@render paletteContent(320, pickFromSheet)}</div>
 			</Sheet>
 			<Sheet bind:open={propsSheet} title="Properties" detents={['half', 'full']} id="shader-props-sheet">
-				<div class="shader-sheet-body" id="shader-props">{@render propsContent()}</div>
+				<div class="shader-sheet-body" id="shader-props" use:escapeReverts>{@render propsContent()}</div>
 			</Sheet>
 		{/if}
 {/snippet}

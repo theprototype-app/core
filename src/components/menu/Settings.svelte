@@ -1,5 +1,6 @@
 <script lang="ts">
 	import ModalDialog from '../ui/ModalDialog.svelte';
+	import { escapeReverts } from '$lib/keyboardNav'; // mac-keyboard-path-2
 	// 36 B14: the sections REGISTER into the sidebar (settingsNav); the two components keep
 	// flowbite's names, so every `<AccordionItem>` block below is untouched and a section another
 	// lane adds appears in the sidebar with no second edit.
@@ -549,7 +550,8 @@
 	bodyClass="tp-modal-body settings-dialog-body"
 	aria-label="Settings"
 >
-	<div class="settings-shell" class:settings-narrow={narrowSettings} class:settings-searching={searching}>
+	<!-- mac-keyboard-path-2: Escape in a text field (the AI provider forms) leaves it without committing; the search keeps its own Escape (clear, stay) -->
+	<div class="settings-shell" class:settings-narrow={narrowSettings} class:settings-searching={searching} use:escapeReverts={{ skip: '.sf-input' }}>
 		<WindowChrome
 			size="modal"
 			body={false}

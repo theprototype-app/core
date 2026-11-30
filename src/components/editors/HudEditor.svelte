@@ -1,5 +1,6 @@
 <script>
 	import { onLayoutRestore, storedPanelLayout } from '$lib/uiLayoutsCore';
+	import { escapeReverts } from '$lib/keyboardNav'; // mac-keyboard-path-2: Escape in a field leaves it without committing
 	// A4 — the HUD dock tab: a 2D layout editor and the SIXTH FLOW_FAMILY member.
 	//
 	// ONE DELIBERATE DIVERGENCE FROM UvEditor: the artboard is REAL DOM reusing
@@ -1107,8 +1108,10 @@
 			     camera-attached HUD shows only while that camera is being looked through. -->
 			<label class="hud-doc-pick" title="A camera HUD shows only while you look through that camera">
 				<Icon name="camera" size={16} aria-hidden="true" />
+				<!-- mac-keyboard-path-2: the select had no name (axe select-name, critical): the label holds only an icon -->
 				<select
 					id="hud-doc-key"
+					aria-label="Which HUD to edit"
 					class="hud-input"
 					value={docKey}
 					onchange={(/** @type {any} */ e) => {
@@ -1333,7 +1336,8 @@
 		{/snippet}
 
 		{#snippet secondary(mode)}
-			<div class="flex flex-col gap-1.5 p-2 text-xs">
+			<!-- mac-keyboard-path-2: Escape in a field leaves it without committing (it blurred, and so committed) -->
+			<div class="flex flex-col gap-1.5 p-2 text-xs" use:escapeReverts>
 				{#if $hudPickArm}
 					<p class="hud-arm">Click an element on the artboard to bind it. Esc cancels.</p>
 				{/if}

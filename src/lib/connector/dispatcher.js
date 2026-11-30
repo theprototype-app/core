@@ -266,13 +266,22 @@ export function createDispatcher(deps) {
 		// 86-fix: Claude acts AS this person — say who that is, and list them among the users
 		const you = deps.you?.() ?? null;
 		const others = Array.isArray(rest.peers) ? rest.peers : [];
-		const users = you ? [{ id: you.peerId, name: you.name, you: true }, ...others] : others;
+		// 107b-int-3 (claude:9 on 108-people): a look-only connection gets the same people list as where_are_users —
+		// the person it acts as, and only a COUNT of everyone else (no other person's id or name, the host's included)
+		const look = scope === 'read';
+		const counted = look && Array.isArray(rest.peers);
+		if (look) {
+			delete rest.peers;
+			if (rest.host != null && rest.host !== you?.peerId) delete rest.host;
+		}
+		const users = you ? [{ id: you.peerId, name: you.name, you: true }, ...(look ? [] : others)] : look ? [] : others;
 		const lastJoinResult = deps.lastJoinResult?.() ?? null;
 		const gaps = [...broken].map(([name, reason]) => ({ name, reason }));
 		if (gaps.length) rest.missingTools = [...(rest.missingTools ?? []).filter((/** @type {any} */ m) => !broken.has(m?.name)), ...gaps];
 		return {
 			...rest,
 			...(you ? { you, peers: users } : {}),
+			...(counted ? { otherPeople: others.length } : {}),
 			...(lastJoinResult ? { lastJoinResult } : {}),
 			tab: { visible: deps.visible(), connector: true },
 			...(scope ? { access: scope === 'edit' ? 'edit' : 'look-only' } : {}),

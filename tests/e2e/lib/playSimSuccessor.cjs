@@ -40,6 +40,54 @@ const CASES = (process.env.SS_CASES || ALL.join(',')).split(/[,+]/).filter(Boole
 const OFF_MS = Number(process.env.SS_OFF_MS || 30000);
 /** how long a remaining peer may take, from noticing the owner left, to see the bodies move again */
 const RESUME_MS = 2000;
+
+// mac-play-sim-successor-4: HOW LONG A REMAINING PEER MAY TAKE TO NOTICE THE OWNER LEFT, computed from the product's own
+// constants at test time (no copy of a number here), and printed. A flat 45 s could hide a regression of 20 s. When the
+// goodbye is lost the noticing path is: the link-silence watch (peerDrop: read every LINK_POLL_MS, closes once nothing
+// came for LINK_SILENT_MS, so at most one poll late), then the reconnect window (peerHandler.scheduleReconnect, the
+// backoffDelay schedule it passes; the lower id's redial ends it early on no-such-peer, the higher id waits it out),
+// then finalizeDisconnect, which is what the successor rule acts on. Not in the sum, on purpose: the ICE path (slower
+// than silence, it only matters when silence is not read), the verdict's grace for a dial still negotiating (a dial to
+// a gone id is answered no-such-peer and finalizes first; the higher id dials nothing), and the signaling hold (only
+// when the REMAINING peer's own server link is down, which no case does). + 10 s for the recorder's own sampling on a
+// loaded page. A notice past this bound is a red row: it is the regression the bound exists to catch.
+const MARGIN_MS = 10000;
+async function productNoticeBound() {
+	const { pathToFileURL } = require('url');
+	const src = path.resolve(__dirname, '../../../src/lib');
+	const drop = await import(pathToFileURL(path.join(src, 'peerDrop.js')).href);
+	const { backoffDelay } = await import(pathToFileURL(path.join(src, 'netBackoff.js')).href);
+	const ph = fs.readFileSync(path.join(src, 'peerHandler.svelte.js'), 'utf8');
+	const at = ph.indexOf('\tscheduleReconnect(peerId, attempt) {');
+	const body = at < 0 ? '' : ph.slice(at, ph.indexOf('\n\t}\n', at));
+	const used = [...body.matchAll(/backoffDelay\(attempt(?: \+ 1)?, \{([^}]*)\}\)/g)].map((m) => m[1].trim());
+	if (!used.length || new Set(used).size !== 1)
+		throw new Error(`the reconnect window's backoff options are not where this suite reads them (peerHandler.scheduleReconnect): ${JSON.stringify(used)}`);
+	const opts = Object.fromEntries([...used[0].matchAll(/(\w+):\s*(\d+)/g)].map((m) => [m[1], Number(m[2])]));
+	let windowMs = 0;
+	for (let a = 1, d; (d = backoffDelay(a, opts)) != null; a++) windowMs += d;
+	for (const [k, v] of Object.entries({ LINK_POLL_MS: drop.LINK_POLL_MS, LINK_SILENT_MS: drop.LINK_SILENT_MS, windowMs }))
+		if (!(Number.isFinite(v) && v > 0)) throw new Error(`notice bound: ${k} unreadable (${v})`);
+	const ms = drop.LINK_POLL_MS + drop.LINK_SILENT_MS + windowMs + MARGIN_MS;
+	const text = `LINK_POLL_MS ${drop.LINK_POLL_MS} + LINK_SILENT_MS ${drop.LINK_SILENT_MS} + reconnect window ${windowMs} (backoffDelay {${used[0]}}, peerHandler.scheduleReconnect) + margin ${MARGIN_MS} = ${ms} ms`;
+	return { ms, text };
+}
+/** @type {{ms: number, text: string}} */
+let NOTICE = { ms: NaN, text: 'not read yet' };
+/** the measured times, one row per remaining peer per judged case, printed as a table at the end */
+const TIMES = [];
+
+/** wait until every peer in `others` noticed the owner `gone` left (and `settle` ms more for the run), at most the
+ * product's notice bound + settle */
+async function waitNoticed(others, t0, gone, settle = 6000) {
+	const W = others[0];
+	for (const t1 = Date.now(); Date.now() - t1 < NOTICE.ms + settle; ) {
+		await W.page.waitForTimeout(2000);
+		const ss = await Promise.all(others.map(async (P) => story(await rows(P), t0, gone)));
+		const last = Math.max(...ss.map((x) => x.notice ?? Infinity));
+		if (Number.isFinite(last) && (await now(W)) - last >= settle) break;
+	}
+}
 const STARTER = [
 	process.env.STARTER_TPSCENE,
 	process.env.SCENES_DIR && path.join(process.env.SCENES_DIR, 'templates/physics-playground/scene.tpscene'),
@@ -326,6 +374,7 @@ function story(rs, t0, gone) {
 	const notice = after.find((r) => r.remote !== gone && (r.remote ? r.open.includes(r.remote) : !r.open.includes(gone)))?.t ?? null;
 	let frozen = null;
 	let resumed = null;
+	const stepsFrom = after.find((r) => r.sim)?.t ?? null;
 	for (const r of after) {
 		const m = movingAt(rs, r.t);
 		if (m === false && frozen == null) frozen = r.t;
@@ -335,6 +384,7 @@ function story(rs, t0, gone) {
 	const before = rs.filter((r) => r.t < t0).pop();
 	return {
 		notice,
+		stepsFrom,
 		frozen,
 		resumed,
 		movingAtEnd: last ? movingAt(rs, last.t) : null,
@@ -409,7 +459,13 @@ async function judgeRemaining(label, remaining, t0, gone, matrix) {
 		const back = st.frozen == null ? st.notice : st.resumed;
 		const ok = st.notice != null && back != null && back - st.notice <= RESUME_MS && st.movingAtEnd === true;
 		if (!ok || process.env.SS_TRAIL === '1') console.log(`  [${label}] ${P.name} ${ok ? 'trail' : 'MISSED; its trail'} from the owner going (t0):\n${await trailText(P, t0)}`);
-		h.check(st.notice != null, `${label}: ${P.name} notices the owner left`);
+		const sec = (t) => (t == null ? '-' : ((t - t0) / 1000).toFixed(1));
+		TIMES.push({ label, peer: P.name, notice: sec(st.notice), takeOver: sec(back), steps: sec(st.stepsFrom), ok });
+		console.log(`  INFO [${label}] ${P.name}: noticed ${sec(st.notice)} s, game moving again ${sec(back)} s, steps itself from ${sec(st.stepsFrom)} s (notice bound ${(NOTICE.ms / 1000).toFixed(1)} s, take-over bound notice + ${RESUME_MS / 1000} s)`);
+		h.check(
+			st.notice != null && st.notice - t0 <= NOTICE.ms,
+			`${label}: ${P.name} notices the owner left within the product's bound (${sec(st.notice)} s <= ${(NOTICE.ms / 1000).toFixed(1)} s)`
+		);
 		h.check(
 			ok,
 			`${label}: the bodies move on ${P.name} within ${RESUME_MS / 1000} s of it noticing (${st.text})`
@@ -434,6 +490,8 @@ async function judgeRemaining(label, remaining, t0, gone, matrix) {
 
 const SUITE_T0 = Date.now();
 h.run(async () => {
+	NOTICE = await productNoticeBound();
+	console.log(`INFO notice bound: ${NOTICE.text}`);
 	const browser = await h.launch();
 	{
 		const warm = await h.setupPage(browser, 'warm');
@@ -672,16 +730,11 @@ h.run(async () => {
 			h.check([a, bAfter].filter((r) => r.sim).length === 1, `${label}: one world in the room after A's reload`);
 		} else {
 			// mac-play-sim-successor-3: UNTIL EVERY REMAINING PEER HAS NOTICED (and 6 s more, for the run to settle), at
-			// most 45 s; was a fixed 15 s for a close. The goodbye a closing tab sends at pagehide is best-effort (a page
+			// most the product's notice bound (mac-play-sim-successor-4; -3 had a literal 45 s); was a fixed 15 s for a close. The goodbye a closing tab sends at pagehide is best-effort (a page
 			// torn down before its link flushed sends nothing, the Deck's starved pages measured); without it the
 			// remaining peers notice through the product's own bound, link silence (7 s) + the reconnect window (B5, up
 			// to ~15.5 s), the crash case's path. The trail prints which path a miss took.
-			for (const t1 = Date.now(); Date.now() - t1 < 45000; ) {
-				await B.page.waitForTimeout(2000);
-				const ss = await Promise.all(others.map(async (P) => story(await rows(P), t0, aId)));
-				const last = Math.max(...ss.map((x) => x.notice ?? Infinity));
-				if (Number.isFinite(last) && (await now(B)) - last >= 6000) break;
-			}
+			await waitNoticed(others, t0, aId);
 			const { owner } = await judgeRemaining(label, others, t0, aId, matrix);
 			if (kase === 'close') {
 				// the 1.9 sim-on-play path: does B's Play again start a world in a room A has left?
@@ -786,7 +839,9 @@ h.run(async () => {
 		await watcher.page.waitForTimeout(2500);
 		const t0 = await now(watcher);
 		await stepper.page.close({ runBeforeUnload: true });
-		await watcher.page.waitForTimeout(15000);
+		// mac-play-sim-successor-4: until the watcher noticed, at most the product's notice bound (was a fixed 15 s,
+		// which only the goodbye's path could meet)
+		await waitNoticed([watcher], t0, stepper.id);
 		await judgeRemaining(label, [watcher], t0, stepper.id, matrix);
 		h.check(h.pageErrors(watcher).length === 0, `${label}: no page error on ${watcher.name}`);
 		await watcher.ctx.close().catch(() => {});
@@ -1080,6 +1135,10 @@ h.run(async () => {
 		}
 	}
 
+	console.log(`\nINFO the measured times (s after the owner went; notice bound ${NOTICE.text})`);
+	console.log('INFO   case                         peer  noticed  moving again  steps from  verdict');
+	for (const r of TIMES)
+		console.log(`INFO   ${r.label.padEnd(28)} ${r.peer.padEnd(5)} ${String(r.notice).padStart(7)}  ${String(r.takeOver).padStart(12)}  ${String(r.steps).padStart(10)}  ${r.ok ? 'ok' : 'MISSED'}`);
 	console.log(`\n=== the matrix  [suite +${Math.round((Date.now() - SUITE_T0) / 1000)} s]`);
 	for (const [k, v] of Object.entries(matrix)) console.log(`  ${k.padEnd(36)} ${v}`);
 	await h.finish(browser);

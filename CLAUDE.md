@@ -3449,6 +3449,15 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   hides, so the "Physics stopped" toast never reached a player; the hold's Play half is `WorldHeldNotice` (App root,
   beside PlayBanner: up exactly as long as the hold, Resume button + P, since shortcuts stand down in Play). Anything
   a PLAYER must read needs a Play-visible surface, not a toast.
+- **AT PLAY ENTRY THE WORLD IS NOT THERE YET, AND UNDER LOAD FOR SECONDS** (mac-walls-load-hold). sim-on-play builds
+  it after Play opens (imports, rapier, the build): 2.5 s solo on the Mac, 5 s at N=6, over 10 s on the Deck, and a new
+  world answers no scene query until it has stepped. The built-in flier had NO wait (`collideRigStep`: no world = fly
+  free) and the walker's was capped at 3 s, so a player who walked at once left the level through walls that did not
+  exist yet (gem-arena A to z -15 in 3 s; play-walls-guest B through the wall in the world's first frames). Both now
+  wait for a world that is 'coming' until it has stepped (the flier in a walk level also for sim-on-play's verdict; a
+  fly scene with no world coming flies at once, 21-E6 parity); the caps are a 30 s net for a promise that never
+  settles, because a start that is refused or fails already answers 'none'. A suite that measures walls waits for the
+  world first; one that measures Play entry delays rapier (`page.route(/rapier3d/)`), not the box's load.
 - **A LEVEL WITH NO DYNAMIC BODY STARTS NO SIMULATION, so its walker collides with nothing** — every kit level ships a
   crate or a barrel for that reason (levelTemplates unit test).
 - **A sliced load changes what "right after" means.** Since 33-scene-load, `applySession` empties the objects before

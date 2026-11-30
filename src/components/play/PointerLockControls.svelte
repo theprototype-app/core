@@ -40,8 +40,7 @@
       setPlayMoveSpeed,
       effectiveSpeed,
       setJumpRequested,
-      tickWalker,
-      walkStep,
+      walkFrame,
       collideRigStep
     } from '$lib/charController'
     import { setLocalFeet } from '$lib/avatars/avatarState'
@@ -297,8 +296,7 @@
           })
           // 92-correct row 4: a long frame (a throttled tab, a busy phone) is cut into <= 0.1 s parts, each the
           // step the walker always took, so the distance is per second at any frame rate and a wall still stops it
-          const parts = Math.max(1, Math.ceil(realDt / 0.1 - 1e-6))
-          for (let i = 0; i < parts; i++) tickWalker(walker, ctrl, realDt / parts, walkStep(walker, padWalkInput, speed, realDt / parts))
+          walkFrame(walker, ctrl, padWalkInput, speed, realDt)
           lockPlayPlane(walker)
           // 37 R23: the walker's floor, for the body peers draw (eyeHeight is world metres here)
           setLocalFeet(walker.getWorldPosition(feetProbe).y - Math.max(0.1, Number(ctrl.eyeHeight ?? 1.7) || 1.7))

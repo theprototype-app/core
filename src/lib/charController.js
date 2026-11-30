@@ -425,6 +425,22 @@ export function tickWalker(rig, settings, dt, desired) {
 }
 
 /**
+ * One FRAME of the desktop walk (PointerLockControls' walk mode): 92-correct row 4's rule — a long frame (a
+ * throttled tab, a busy phone) is cut into <= 0.1 s parts, each the step the walker always took, so the distance
+ * is per second at any frame rate, and each part's move is swept by the tier that answers it (the rapier capsule
+ * in KCC_MAX_DT sweeps, the dungeon raster in slideMove's sub-steps). A 60 Hz frame is one part, as before.
+ * @param {any} rig @param {CharControl} ctrl
+ * @param {{forward: number, backward: number, left: number, right: number}} input
+ * @param {number} speed per-frame units @param {number} realDt seconds (already capped, realStep.js)
+ * @returns {number} the parts the frame was cut into
+ */
+export function walkFrame(rig, ctrl, input, speed, realDt) {
+	const parts = Math.max(1, Math.ceil(realDt / 0.1 - 1e-6));
+	for (let i = 0; i < parts; i++) tickWalker(rig, ctrl, realDt / parts, walkStep(rig, input, speed, realDt / parts));
+	return parts;
+}
+
+/**
  * 30b P3: THE WALKER'S RESOLUTION, without a rig — so the VR walker (which moves the
  * XR reference space, not a camera parent) resolves against exactly the same tiers.
  * `feetPos` is the feet in WORLD space; the capsule spans feet -> feet + `height`.

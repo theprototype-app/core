@@ -3420,6 +3420,19 @@ sub-entry with its line: grep the index for a word, then read this file from tha
 - **HEADLESS GPU SCREENSHOTS ON THIS MACHINE (ANGLE/Vulkan, RADV) CAN MISS TEXTURED KIT MESHES** while the canvas read
   inside the final render call shows them: compare frames with an in-render read, or on the software backend
   (33-scenes QUESTIONS #8); kit-instancing's same-picture check read 39 % different ONCE under load and passed alone.
+- **A TOUCH TEST READS THE WALK'S PATH, NOT ITS END POSITION** (mac-walk-sweep). The walk is per second with a 1 s frame
+  cap, so one long frame moves the player 6 m (12 m sprinting): asked only "is the body in it now?", a 0.5 m gem, a 0.9 m
+  portal door or a finish-line sensor between two frame positions was never touched. The walk notes its own move
+  (`walkPath.noteWalk`, after its collision: PointerLockControls' walk + fly steps, the VR stick walk) and each touch
+  reader keeps its own cursor (`walkReader()`): kit pickups (`pathBodyDistance`), checkpoints/portals (`pathPoints`),
+  player sensors (`sweptShapeHit`, rapier's shape cast; walked through = On Enter then On Exit). A teleport is not a
+  walk move, so it crosses nothing; a new per-frame proximity test reads a walkReader too. `slideMove` sub-steps (the
+  raster can only answer per point). The rapier walls needed nothing: the character controller already sweeps.
+- **RAPIER'S CAPSULE QUERIES MISREAD THE 1000 m GROUND SLAB** (GROUND_HALF 500; size matters, thickness does not): a 0.3 m
+  down-cast lands on its top 42 of 51 times, an overlap 14 cm deep reads false. The walker's step-down snap took it
+  14 cm into the slab off a platform edge (walker-step-off 2.2 / 5.2) and the plain move sank 6-8 cm walking (4.2).
+  `resolveWalk` judges each sub-step's end with a RAY (exact at any size) and redoes a snap / stands the feet back on the
+  surface. Any other capsule query against the ground is still exposed (card in the mac-walk-sweep PR).
 - **A LEVEL WITH NO DYNAMIC BODY STARTS NO SIMULATION, so its walker collides with nothing** — every kit level ships a
   crate or a barrel for that reason (levelTemplates unit test).
 - **A sliced load changes what "right after" means.** Since 33-scene-load, `applySession` empties the objects before

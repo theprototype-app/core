@@ -153,6 +153,9 @@ h.run(async () => {
 	await A.page.keyboard.up('KeyW');
 	await A.page.unroute(/rapier3d/);
 	const a1 = await state(A.page);
+	// mac-test-health-3: where the walk ended (a miss with A at the gate, z ~ -5, is a step over the gem: touch is
+	// sampled at frame positions, card in the PR)
+	if (!a1.taken[ids.gems[0]]) console.log('INFO A walked to ' + JSON.stringify(await A.page.evaluate(() => { let c; window.__tp.test.v1.playerCam.subscribe((v) => (c = v))(); return c?.getWorldPosition(new c.position.constructor()).toArray().map((n) => +n.toFixed(2)); })));
 	h.check(a1.taken[ids.gems[0]] === a1.me, `gem 1 taken by A (${a1.taken[ids.gems[0]] ?? 'not taken'})`);
 	const walked = await eye(A.page);
 	h.check(inside(walked), `…and the gate stops it: A is inside the arena (${walked.x.toFixed(2)}, ${walked.z.toFixed(2)})`);

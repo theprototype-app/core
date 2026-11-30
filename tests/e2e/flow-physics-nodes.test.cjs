@@ -127,14 +127,26 @@ h.run(async () => {
 	);
 
 	// LIVE re-apply: flip the Angular Velocity sign mid-sim via setNodeData
+	// mac-test-health-3: friction decays the live angvel "within ~a frame" (the premise above says so and asserts the
+	// accumulated rotation); this check read the live value every 400 ms and caught it only on a fast frame. It now
+	// passes on the same evidence as the premise: after the edit the body TURNS THE OTHER WAY (its yaw moves negative),
+	// or a poll still sees the live angvel reversed.
+	const yawOf = (d) => {
+		const q = d.find((e) => e.uuid === ids.spinner)?.bodyRot;
+		return q ? 2 * Math.atan2(q.y, q.w) : null;
+	};
+	const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+	const yaw0 = yawOf(await debugOf());
 	await A.page.evaluate(() => window.__tp.test.v1.nodesHandler.setNodeData('av1', { speed: -5 }));
 	await h.eventually(
-		debugOf,
-		(d) => {
+		async () => {
+			const d = await debugOf();
 			const s = d.find((e) => e.uuid === ids.spinner);
-			return s && s.angvel && s.angvel.y < -1;
+			const yaw = yawOf(d);
+			return { angvelY: s?.angvel?.y ?? null, turned: yaw != null && yaw0 != null ? +wrap(yaw - yaw0).toFixed(3) : null };
 		},
-		'editing the node mid-sim re-applies the angular velocity (live)',
+		(r) => (r.angvelY != null && r.angvelY < -1) || (r.turned != null && r.turned < -0.02),
+		'editing the node mid-sim re-applies the angular velocity (live: the spinner turns the other way)',
 		10000
 	);
 

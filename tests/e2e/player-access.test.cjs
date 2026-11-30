@@ -70,13 +70,17 @@ h.run(async () => {
 	console.log('\n=== 1. the pause menu lists Accessibility; its page ===');
 	await page.evaluate(() => window.__tp.test.v1.playMode.requestPlay());
 	await page.waitForTimeout(400);
+	// The game-shell menu is lazy: its first open loads the component, so poll for the drawn items
+	// instead of a fixed wait (300 ms was too short on the Deck: '()' = nothing drawn yet).
+	const tMenu = Date.now();
 	await page.evaluate(() => window.__tp.test.v1.gameKit.gameShell.openShellMenu('main'));
-	await page.waitForTimeout(300);
+	const menuMs = await page.waitForSelector('[data-shell-item]', { timeout: 20000 }).then(() => Date.now() - tMenu).catch(() => -1);
 	const items = await page.$$eval('[data-shell-item]', (els) => els.map((e) => e.getAttribute('data-shell-item')));
-	h.check(items.includes('access'), '1.1 the pause menu has an Accessibility row (' + items + ')');
+	h.check(items.includes('access'), `1.1 the pause menu has an Accessibility row (${items}) (${menuMs} ms)`);
 	await page.click('[data-shell-item="access"]');
-	await page.waitForTimeout(300);
-	h.check(await page.locator('#game-access-page').isVisible(), '1.2 the Accessibility page opens');
+	const tPage = Date.now();
+	const pageMs = await page.waitForSelector('#game-access-page', { state: 'visible', timeout: 20000 }).then(() => Date.now() - tPage).catch(() => -1);
+	h.check(await page.locator('#game-access-page').isVisible(), `1.2 the Accessibility page opens (${pageMs} ms)`);
 	const rows = await page.$$eval('[data-access-setting]', (els) => els.map((e) => e.getAttribute('data-access-setting')));
 	h.check(JSON.stringify(rows) === JSON.stringify(['captions', 'captionSize', 'colorFilter', 'hudText']), '1.3 captions · caption size · colour filter · HUD text size (' + rows + ')');
 	const remapRows = await page.$$eval('[data-remap]', (els) => els.map((e) => e.getAttribute('data-remap') + '=' + e.textContent.replace(/\s+/g, ' ').trim()));

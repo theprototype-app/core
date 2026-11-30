@@ -98,13 +98,13 @@ h.run(async () => {
 		{
 			await page.waitForTimeout(400);
 			const p = await headerPoint(page, '#chat-window');
-			await page.keyboard.down('Control');
+			await page.keyboard.down('ControlOrMeta');
 			await page.mouse.move(p.x, p.y);
 			await page.mouse.down();
 			await page.mouse.move((p.x + 200) / 2, p.y, { steps: 8 });
 			await page.mouse.move(200, 300, { steps: 8 });
 			await page.mouse.up();
-			await page.keyboard.up('Control');
+			await page.keyboard.up('ControlOrMeta');
 			await page.waitForTimeout(700);
 			const placed = await rectOf(page, '#chat-window');
 			await S(page, () => window.__tp.test.v1.chatHidden.set('hidden'));

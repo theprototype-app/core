@@ -866,7 +866,7 @@ h.run(async () => {
 	await A.page.keyboard.press('ArrowRight');
 	await A.page.waitForTimeout(120);
 	const oneFrame = await head();
-	await A.page.keyboard.press('Control+ArrowRight');
+	await A.page.keyboard.press('ControlOrMeta+ArrowRight');
 	await A.page.waitForTimeout(120);
 	const tenMore = await head();
 	h.check(
@@ -884,7 +884,7 @@ h.run(async () => {
 	h.check(Math.abs(jumped - 1) < 1e-6, `Alt+Right jumps to the next key (${jumped}s)`);
 
 	// Ctrl+Space selects the key at the playhead, Shift+arrows nudge it, Esc drops it
-	await A.page.keyboard.press('Control+Space');
+	await A.page.keyboard.press('ControlOrMeta+Space');
 	await A.page.waitForTimeout(150);
 	const picked = await A.page.evaluate(() =>
 		/(\d+) keys selected/.test(document.body.textContent ?? '') ||

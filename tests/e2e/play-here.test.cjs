@@ -101,7 +101,7 @@ h.run(async () => {
 	const resolved = await P.evaluate(() => window.__tp.test.v1.playHere.resolvePlayHere());
 	h.check(resolved?.source === 'surface' && near(resolved.position[1], box.top), `the resolver lands on the roof (${JSON.stringify(resolved)})`);
 	await P.mouse.move(700, 450);
-	await P.keyboard.press('Control+Shift+Enter');
+	await P.keyboard.press('ControlOrMeta+Shift+Enter');
 	h.check(await waitLocked(P, true), 'Ctrl+Shift+Enter enters Play');
 	await P.waitForTimeout(400);
 	let c = await cams(P);
@@ -124,7 +124,7 @@ h.run(async () => {
 
 	// ---- 1b. a GROUNDED scene (the default): X/Z and facing from the camera, the scene's eye height --
 	await P.evaluate(() => window.__tp.test.v1.scenePhysics.setScenePhysics({ play: { locomotion: { fly: false } } }));
-	await P.keyboard.press('Control+Shift+Enter');
+	await P.keyboard.press('ControlOrMeta+Shift+Enter');
 	h.check(await waitLocked(P, true), 'grounded: Play here');
 	await P.waitForTimeout(400);
 	c = await cams(P);
@@ -134,7 +134,7 @@ h.run(async () => {
 	await P.evaluate(() => window.__tp.test.v1.scenePhysics.setScenePhysics({ play: { locomotion: { fly: true } } }));
 
 	// ---- 2. the next ORDINARY Play lands on the scene's spawn (the override does not leak) --------
-	await P.keyboard.press('Control+Enter');
+	await P.keyboard.press('ControlOrMeta+Enter');
 	h.check(await waitLocked(P, true), 'Ctrl+Enter: an ordinary Play');
 	await P.waitForTimeout(400);
 	c = await cams(P);

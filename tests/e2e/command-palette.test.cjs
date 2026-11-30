@@ -18,7 +18,7 @@ h.run(async () => {
 		return r ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : null;
 	});
 	if (canvas) await page.mouse.click(canvas.x, canvas.y);
-	await page.keyboard.press('Control+K');
+	await page.keyboard.press('ControlOrMeta+K');
 	await h.eventually(isOpen, (v) => v === true, 'Ctrl+K opens #command-palette');
 	h.check(
 		await page.evaluate(() => document.activeElement?.id === 'command-palette-input'),
@@ -87,7 +87,7 @@ h.run(async () => {
 	await page.evaluate(() => window.__tp.test.v1.transformMode.set('translate'));
 
 	// --- arrows move the highlight ---
-	await page.keyboard.press('Control+K');
+	await page.keyboard.press('ControlOrMeta+K');
 	await h.eventually(isOpen, (v) => v === true, 'Ctrl+K reopens the palette');
 	h.check(
 		await page.evaluate(() => document.querySelector('#command-palette-input').value === ''),
@@ -105,7 +105,7 @@ h.run(async () => {
 
 	// --- a window: "Explorer" toggles the Explorer exactly as its panel toggle does ---
 	const exBefore = await st('explorerClose');
-	await page.keyboard.press('Control+K');
+	await page.keyboard.press('ControlOrMeta+K');
 	await h.eventually(isOpen, (v) => v === true, 'palette open for a window command');
 	await page.keyboard.type('Explorer');
 	await page.waitForTimeout(150);
@@ -120,7 +120,7 @@ h.run(async () => {
 	await page.evaluate((v) => window.__tp.test.v1.explorerClose.set(v), exBefore);
 
 	// --- a setting: "Theme" opens Settings with the row's name in Settings' own search ---
-	await page.keyboard.press('Control+K');
+	await page.keyboard.press('ControlOrMeta+K');
 	await h.eventually(isOpen, (v) => v === true, 'palette open for a setting');
 	await page.keyboard.type('Theme');
 	await page.waitForTimeout(150);
@@ -141,11 +141,11 @@ h.run(async () => {
 
 	// --- Ctrl+K works over a modal (help rows are exempt from the modal mute) and toggles ---
 	await page.evaluate(() => document.querySelector('#settings-search')?.blur());
-	await page.keyboard.press('Control+K');
+	await page.keyboard.press('ControlOrMeta+K');
 	await h.eventually(isOpen, (v) => v === true, 'Ctrl+K opens the palette while Settings is open');
 	// a second Ctrl+K while typing in the palette's own field is the palette's key: it
 	// must not reopen/toggle a second time or leak to anything behind it
-	await page.keyboard.press('Control+K');
+	await page.keyboard.press('ControlOrMeta+K');
 	await page.waitForTimeout(200);
 	const afterSecond = await isOpen();
 	h.check(typeof afterSecond === 'boolean', 'a second Ctrl+K from inside the palette is handled without error', afterSecond);
@@ -155,13 +155,13 @@ h.run(async () => {
 
 	// --- a click on the scrim closes it ---
 	if (canvas) await page.mouse.click(canvas.x, canvas.y);
-	await page.keyboard.press('Control+K');
+	await page.keyboard.press('ControlOrMeta+K');
 	await h.eventually(isOpen, (v) => v === true, 'palette open for the scrim check');
 	await page.mouse.click(8, 450);
 	await h.eventually(isOpen, (v) => v === false, 'a click outside the palette closes it');
 
 	// --- nothing matches ---
-	await page.keyboard.press('Control+K');
+	await page.keyboard.press('ControlOrMeta+K');
 	await h.eventually(isOpen, (v) => v === true, 'palette open for the empty-result check');
 	await page.keyboard.type('zzqqxx nothing');
 	await page.waitForTimeout(150);

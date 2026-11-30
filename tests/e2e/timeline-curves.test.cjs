@@ -160,7 +160,7 @@ h.run(async () => {
 		await pa.evaluate((v) => window.__tp.test.v1.themes.theme.set(v), was);
 		await pa.waitForTimeout(300);
 	}
-	await pa.keyboard.press('Control+z');
+	await pa.keyboard.press('ControlOrMeta+z');
 	tr = propTrack(await activeSeq(pa));
 	h.check(
 		JSON.stringify(tr.keys) === JSON.stringify(before.keys),
@@ -189,17 +189,17 @@ h.run(async () => {
 
 	// ---------- 6. copy / paste ----------
 	await pa.locator(graphSel).focus();
-	await pa.keyboard.press('Control+a');
-	await pa.keyboard.press('Control+c');
+	await pa.keyboard.press('ControlOrMeta+a');
+	await pa.keyboard.press('ControlOrMeta+c');
 	await pa.evaluate((sid) => window.__tp.test.v1.sequencePlayer.scrubSequence(sid, 3), seqId);
 	await pa.locator(graphSel).focus();
-	await pa.keyboard.press('Control+v');
+	await pa.keyboard.press('ControlOrMeta+v');
 	tr = propTrack(await activeSeq(pa));
 	h.check(
 		tr.keys.length === 4 && Math.abs(tr.keys[2].t - 3) < 1e-6 && Math.abs(tr.keys[3].t - 5) < 1e-6 && Math.abs(tr.keys[3].v - tr.keys[1].v) < 1e-9,
 		`Ctrl+V pastes the two-key block at the playhead with its spacing (${tr.keys.map((k) => k.t).join(', ')})`
 	);
-	await pa.keyboard.press('Control+z');
+	await pa.keyboard.press('ControlOrMeta+z');
 	tr = propTrack(await activeSeq(pa));
 	h.check(tr.keys.length === 2, 'undo takes the paste back');
 

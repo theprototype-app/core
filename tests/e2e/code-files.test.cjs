@@ -125,7 +125,7 @@ h.run(async () => {
 	h.check(await page.locator('#code-ws-left').isVisible(), '…and the Code tab stays open on the tree (it was the last tab)');
 	h.check(!!(await folderNamed(page, 'Levels')), 'one undo is one action: the folder is still there');
 	await row(page, 'dir:' + levels.id).focus();
-	await page.keyboard.press('Control+z');
+	await page.keyboard.press('ControlOrMeta+z');
 	await h.eventually(() => folderNamed(page, 'Levels'), (f) => !f, 'Ctrl+Z in the tree takes the folder back on A', 6000);
 	await h.eventually(() => folderNamed(B.page, 'Levels'), (f) => !f, '…and on B', 20000);
 	h.check((await debug(page)).stack.length === 0, 'nothing left to undo');
@@ -173,10 +173,10 @@ h.run(async () => {
 	await h.eventually(async () => (await items(page)).find((i) => i.id === enemy.id)?.folderId ?? null, (f) => f === null, 'dragging the file onto Files moves it to the Library root', 6000);
 	await h.eventually(() => itemNamed(B.page, 'boss.js'), (i) => !!i && !i.folderId, 'the move reaches B', 20000);
 	await fileRow().focus();
-	await page.keyboard.press('Control+x');
+	await page.keyboard.press('ControlOrMeta+x');
 	h.check(await page.locator('#code-ws-cut').isVisible(), 'Ctrl+X marks it to move (and says how to finish)');
 	await row(page, 'dir:' + scripts.id).focus();
-	await page.keyboard.press('Control+v');
+	await page.keyboard.press('ControlOrMeta+v');
 	await h.eventually(async () => (await items(page)).find((i) => i.id === enemy.id)?.folderId, (f) => f === scripts.id, 'Ctrl+V on a folder puts it there', 6000);
 	const tab = (await tabs(page)).find((x) => x.id === made.tabId);
 	h.check(tab?.itemId === enemy.id && tab?.name === 'boss.js', 'after both moves the tab still points at the file');
@@ -202,7 +202,7 @@ h.run(async () => {
 	await h.eventually(() => itemNamed(B.page, 'boss.js'), (i) => !i, '…on B too', 20000);
 	h.check(!(await tabs(page)).some((t) => t.id === made.tabId), 'its clean tab closes');
 	await row(page, 'grp:files').focus();
-	await page.keyboard.press('Control+z');
+	await page.keyboard.press('ControlOrMeta+z');
 	await h.eventually(() => itemNamed(page, 'boss.js'), (i) => i?.folderId === scripts.id, 'Ctrl+Z restores it where it was', 6000);
 	await h.eventually(() => itemNamed(B.page, 'boss.js'), (i) => !!i, '…on B too', 20000);
 

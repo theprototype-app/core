@@ -70,23 +70,23 @@ h.run(async () => {
 
 	// --- 4. ONE undo puts it all back, one redo re-applies ---------------------------------------
 	await p.locator('.svelteFlow .svelte-flow__pane').click({ position: { x: 20, y: 20 } });
-	await p.keyboard.press('Control+z');
+	await p.keyboard.press('ControlOrMeta+z');
 	await p.waitForTimeout(700);
 	h.check(same(await positions(p), pos0), 'ONE Ctrl+Z puts every card back');
 	await h.eventually(() => positions(B.page), (g) => same(g, pos0), 'the undo reaches the peer too', 8000);
-	await p.keyboard.press('Control+Shift+z');
+	await p.keyboard.press('ControlOrMeta+Shift+z');
 	await p.waitForTimeout(700);
 	const redo = await positions(p);
-	if (!same(redo, pos1)) await p.keyboard.press('Control+y'), await p.waitForTimeout(700);
+	if (!same(redo, pos1)) await p.keyboard.press('ControlOrMeta+y'), await p.waitForTimeout(700);
 	h.check(same(await positions(p), pos1), 'one redo re-applies the tidy');
 
 	// --- 5. the L key and the menu ---------------------------------------------------------------
-	await p.keyboard.press('Control+z');
+	await p.keyboard.press('ControlOrMeta+z');
 	await p.waitForTimeout(600);
 	await p.keyboard.press('l');
 	await p.waitForTimeout(900);
 	h.check(same(await positions(p), pos1), 'L tidies the same way (deterministic)');
-	await p.keyboard.press('Control+z');
+	await p.keyboard.press('ControlOrMeta+z');
 	await p.waitForTimeout(600);
 	const pane = await p.locator('.svelteFlow .svelte-flow__pane').boundingBox();
 	await p.mouse.click(pane.x + 30, pane.y + pane.height - 140, { button: 'right' });

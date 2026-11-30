@@ -131,16 +131,16 @@ h.run(async () => {
 	await h.eventually(() => value(p, 'm'), (v) => v === 8, 'the fold follows the values, not the names (1 + 3 + 4 = 8)');
 	await h.eventually(() => graph(B.page), (gb) => gb.nodes.find((n) => n.id === 'm')?.data.sockets === 3 && into(gb, 'm') === 'n1>a n3>b n4>c', 'the removal replicates (sockets + moved wires)');
 	await focusNodes(p);
-	await p.keyboard.press('Control+z');
+	await p.keyboard.press('ControlOrMeta+z');
 	await p.waitForTimeout(700);
 	g = await graph(p);
 	h.check(g.nodes.find((n) => n.id === 'm').data.sockets === 4 && into(g, 'm') === 'n1>a n2>b n3>c n4>d', `ONE undo puts the socket and every wire back (${into(g, 'm')})`);
 	await h.eventually(() => value(p, 'm'), (v) => v === 10, 'and the value with them (10)');
 	await h.eventually(() => graph(B.page), (gb) => into(gb, 'm') === 'n1>a n2>b n3>c n4>d', 'the peer follows the undo');
-	await p.keyboard.press('Control+Shift+z');
+	await p.keyboard.press('ControlOrMeta+Shift+z');
 	await p.waitForTimeout(600);
 	h.check(into(await graph(p), 'm') === 'n1>a n3>b n4>c', 'redo removes it again');
-	await p.keyboard.press('Control+z');
+	await p.keyboard.press('ControlOrMeta+z');
 	await p.waitForTimeout(600);
 
 	// --- 4. Gate over five inputs: AND / OR / XOR ------------------------------------------
@@ -178,7 +178,7 @@ h.run(async () => {
 	// --- 5. N1 groups: typed sockets, a removed socket's entry goes, ungroup, paste ----------
 	await focusNodes(p);
 	await select(p, ['g']);
-	await p.keyboard.press('Control+g');
+	await p.keyboard.press('ControlOrMeta+g');
 	await p.waitForTimeout(700);
 	g = await graph(p);
 	let G = g.nodes.find((n) => n.type === 'group');
@@ -199,18 +199,18 @@ h.run(async () => {
 	// copy / paste the group: the pasted gate keeps its socket count and its inner shape
 	await focusNodes(p);
 	await select(p, [G.id]);
-	await p.keyboard.press('Control+c');
+	await p.keyboard.press('ControlOrMeta+c');
 	const pane = await p.locator('.svelteFlow .svelte-flow__pane').boundingBox();
 	await p.mouse.move(pane.x + pane.width - 220, pane.y + pane.height - 160);
-	await p.keyboard.press('Control+v');
+	await p.keyboard.press('ControlOrMeta+v');
 	await p.waitForTimeout(800);
 	g = await graph(p);
 	const pasted = g.nodes.filter((n) => n.type === 'gate' && n.id !== 'g');
 	h.check(pasted.length === 1 && pasted[0].data.sockets === 4 && pasted[0].data.op === 'xor', 'a pasted group carries the variadic gate with its four sockets');
-	await p.keyboard.press('Control+z');
+	await p.keyboard.press('ControlOrMeta+z');
 	await p.waitForTimeout(500);
 	await select(p, [G.id]);
-	await p.keyboard.press('Control+Shift+G');
+	await p.keyboard.press('ControlOrMeta+Shift+G');
 	await p.waitForTimeout(700);
 	g = await graph(p);
 	h.check(!g.nodes.some((n) => n.type === 'group') && g.nodes.find((n) => n.id === 'g').data.sockets === 4 && into(g, 'g') === 't0>a t1>b t2>c t3>d', 'ungroup leaves the gate, its four sockets and its wires');

@@ -81,8 +81,8 @@ h.run(async () => {
 	h.check(aShared && bShared, 'both editors bind the node to ONE shared document');
 	const paneA = await paneOf(A.page, isNode);
 	const paneB = await paneOf(B.page, isNode);
-	await caretTo(A.page, paneA, ['Control+Home', 'End', 'ArrowLeft']); // before ';'
-	await caretTo(B.page, paneB, ['Control+Home', 'ArrowRight', 'ArrowRight', 'ArrowRight', 'ArrowRight']); // after 'let '
+	await caretTo(A.page, paneA, ['ControlOrMeta+Home', 'End', 'ArrowLeft']); // before ';'
+	await caretTo(B.page, paneB, ['ControlOrMeta+Home', 'ArrowRight', 'ArrowRight', 'ArrowRight', 'ArrowRight']); // after 'let '
 	await Promise.all([A.page.keyboard.insertText('0'), B.page.keyboard.insertText('max')]);
 	await h.eventually(
 		async () => [(await tabFor(A.page, isNode))?.code, (await tabFor(B.page, isNode))?.code],
@@ -108,7 +108,7 @@ h.run(async () => {
 		return { dot: dot ? getComputedStyle(dot).backgroundColor : '', caret: caretEl ? getComputedStyle(caretEl).backgroundColor : '' };
 	}, bId);
 	h.check(!!colours.caret && colours.caret === colours.dot, "the caret wears B's colour, the same as B's chip (" + colours.caret + ')');
-	await caretTo(B.page, paneB, ['Control+End', 'Home', 'Shift+End']); // select "return speed;"
+	await caretTo(B.page, paneB, ['ControlOrMeta+End', 'Home', 'Shift+End']); // select "return speed;"
 	await h.eventually(
 		() => A.page.evaluate((id) => document.querySelector(`#code-ws-presence li[data-peer="${id}"]`)?.getAttribute('aria-label') ?? '', bId),
 		(label) => /line 2, 13 characters selected/.test(label),
@@ -120,7 +120,7 @@ h.run(async () => {
 
 	// ---------------------------------------------------------------- 3 saving is unchanged
 	await paneA.locator('.cm-content').click();
-	await A.page.keyboard.press('Control+S');
+	await A.page.keyboard.press('ControlOrMeta+S');
 	await h.eventually(
 		async () => [await nodeCode(A.page, 'yjs1'), await nodeCode(B.page, 'yjs1')],
 		([a, b]) => a === MERGED && b === MERGED,
@@ -140,7 +140,7 @@ h.run(async () => {
 
 	// ---------------------------------------------------------------- 4 a late joiner
 	const UNSAVED = '\n// unsaved, typed by B';
-	await caretTo(B.page, paneB, ['Control+End']);
+	await caretTo(B.page, paneB, ['ControlOrMeta+End']);
 	await B.page.keyboard.insertText(UNSAVED);
 	await h.eventually(async () => (await tabFor(A.page, isNode))?.code, (c) => c === MERGED + UNSAVED, "B's unsaved line reaches A", 10000);
 	const C = await h.setupPageQuiet(browser, 'C', [A, B], { storage });
@@ -165,7 +165,7 @@ h.run(async () => {
 	const paneC = await paneOf(C.page, isNode);
 	await C.page.waitForTimeout(400);
 	h.check((await paneC.locator('[data-readonly="true"]').count()) === 1, "a viewer's editor is marked read-only");
-	await caretTo(C.page, paneC, ['Control+Home']);
+	await caretTo(C.page, paneC, ['ControlOrMeta+Home']);
 	await C.page.keyboard.insertText('VIEWER');
 	await C.page.waitForTimeout(1200);
 	const afterViewer = [(await tabFor(C.page, isNode))?.code, (await tabFor(A.page, isNode))?.code];

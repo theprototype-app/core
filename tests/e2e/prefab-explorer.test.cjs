@@ -317,7 +317,7 @@ h.run(async () => {
 	// child count is the premise: without it, "the prefab did not change" would read the
 	// same whether Ctrl+Z did something or nothing at all.
 	const sceneBeforeUndo = (await childNames(A.page)).length;
-	await A.page.keyboard.press('Control+z');
+	await A.page.keyboard.press('ControlOrMeta+z');
 	await A.page.waitForTimeout(600);
 	const sceneAfterUndo = (await childNames(A.page)).length;
 	const afterCtrlZ = await facts(A.page, prefabId);

@@ -152,7 +152,7 @@ h.run(async () => {
 			page.evaluate(() => [...document.querySelectorAll('.tp-toast')].filter((t) => /new version/i.test(t.textContent || '')).length);
 		const openProfiler = async () => {
 			await page.locator('body').click({ position: { x: 5, y: 5 } }).catch(() => {});
-			await page.keyboard.press('Control+k');
+			await page.keyboard.press('ControlOrMeta+k');
 			await page.waitForSelector('#command-palette-input', { timeout: 10000 });
 			await page.fill('#command-palette-input', 'Profiler');
 			await page.waitForTimeout(400);

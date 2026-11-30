@@ -151,7 +151,7 @@ h.run(async () => {
 	h.check((await store(page, 'inspectorClose')) === false, 'Enter on the tree opens Properties');
 	const toX = await tabUntil(page, (x) => x.inPosition, 80);
 	h.check(toX > 0, `Tab reaches Inspector ▸ Position X (${toX} presses)`);
-	await page.keyboard.press('Control+a');
+	await page.keyboard.press('ControlOrMeta+a');
 	await page.keyboard.type('2.5');
 	await press(page, 'Enter');
 	await page.waitForTimeout(300);
@@ -166,11 +166,11 @@ h.run(async () => {
 
 	// ---- 6. save with Ctrl+S, named inline
 	await page.keyboard.press('Escape'); // leave the field
-	await page.keyboard.press('Control+s');
+	await page.keyboard.press('ControlOrMeta+s');
 	await h.eventually(() => active(page), (v) => v.tag === 'input' && /ex-edit/.test(v.cls), 'the Explorer naming field takes the keyboard', 15000);
 	a = await active(page);
 	h.check(a.tag === 'input' && /ex-edit/.test(a.cls), 'Ctrl+S on an unnamed scene asks for its name in the Explorer, focused');
-	await page.keyboard.press('Control+a');
+	await page.keyboard.press('ControlOrMeta+a');
 	await page.keyboard.type('Keyboard walk');
 	await press(page, 'Enter');
 	const level = () => page.evaluate(() => new Promise((r) => window.__tp.test.v1.levels.currentLevel.subscribe((v) => r(v?.name ?? null))()));

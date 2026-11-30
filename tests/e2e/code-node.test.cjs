@@ -201,11 +201,11 @@ h.run(async () => {
 	await A.page.waitForTimeout(800);
 	const paneId = await A.page.evaluate(() => new Promise((r) => window.__tp.test.v1.codeWorkspace.activeCodeTab.subscribe(r)()));
 	await A.page.locator(`[data-pane="${paneId}"] .cm-content`).click();
-	await A.page.keyboard.press('Control+End');
+	await A.page.keyboard.press('ControlOrMeta+End');
 	// one line, no Enter: an open autocomplete popup would take an Enter as "accept"
 	await A.page.keyboard.type(' /* inputs.ghost */ const e = inputs.extra;');
 	await A.page.keyboard.press('Escape');
-	await A.page.keyboard.press('Control+S'); // the code workspace applies on save (36-code fork #4)
+	await A.page.keyboard.press('ControlOrMeta+S'); // the code workspace applies on save (36-code fork #4)
 	await h.eventually(
 		() => dataOf(B, 'cn-script'),
 		(d) => (d?.inputs ?? []).map((s) => s.name).join(',') === 'power,extra',

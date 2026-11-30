@@ -361,7 +361,7 @@ h.run(async () => {
 		'Save hands over to the Explorer’s inline naming, focused (premise for the keys)',
 		15000
 	);
-	await D.page.keyboard.press('Control+a');
+	await D.page.keyboard.press('ControlOrMeta+a');
 	await D.page.keyboard.type('Depot Draft');
 	await D.page.keyboard.press('Enter');
 

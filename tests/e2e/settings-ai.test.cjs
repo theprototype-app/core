@@ -157,7 +157,7 @@ h.run(async () => {
 	await closeSettings();
 
 	// ---- 5. the command palette's card row -------------------------------------------------------------------------------
-	await P.keyboard.press('Control+k');
+	await P.keyboard.press('ControlOrMeta+k');
 	const input = P.locator('#command-palette-input');
 	if (await input.isVisible({ timeout: 4000 }).catch(() => false)) {
 		await input.fill('AI apps that work in your scene');

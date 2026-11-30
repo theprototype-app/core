@@ -118,7 +118,7 @@ const saveSceneByHand = async (p, name) => {
 		card.present && card.focused,
 		'premise: "Save scene…" opened the focused inline card, so the keys go where they are aimed'
 	);
-	await p.page.keyboard.press('Control+a');
+	await p.page.keyboard.press('ControlOrMeta+a');
 	await p.page.keyboard.type(name);
 	await p.page.keyboard.press('Enter');
 };

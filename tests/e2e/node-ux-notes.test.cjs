@@ -93,7 +93,7 @@ h.run(async () => {
 	h.check(g.nodes.find((n) => n.id === note.id).data.color === 'green', 'a colour swatch sets the note colour');
 	h.check(await p.evaluate((id) => !!document.querySelector(`.svelte-flow__node[data-id="${id}"] .tp-note-green`), note.id), 'the card wears it');
 	await focusNodes(p);
-	await p.keyboard.press('Control+z');
+	await p.keyboard.press('ControlOrMeta+z');
 	await p.waitForTimeout(300);
 	h.check((await graph(p)).nodes.find((n) => n.id === note.id).data.color === 'yellow', 'undo restores the colour');
 
@@ -145,7 +145,7 @@ h.run(async () => {
 	h.check(Math.abs(dxF) > 20, `the frame moved (${dxF},${dyF})`);
 	h.check(A1.x - A0.x === dxF && B1.y - B0.y === dyF, 'dragging a frame carries its nodes by the same amount');
 	h.check(C1.x === 440 && C1.y === 60, 'a node outside the frame stays put');
-	await p.keyboard.press('Control+z');
+	await p.keyboard.press('ControlOrMeta+z');
 	await p.waitForTimeout(500);
 	g = await graph(p);
 	h.check(g.nodes.find((n) => n.id === 'a').x === A0.x && g.nodes.find((n) => n.id === frame.id).x === frame.x, 'ONE undo puts the frame and its nodes back');
@@ -170,7 +170,7 @@ h.run(async () => {
 	await p.waitForTimeout(400);
 	g = await graph(p);
 	h.check(!g.nodes.some((n) => n.id === frame.id) && g.nodes.some((n) => n.id === 'a') && g.nodes.some((n) => n.id === 'b'), 'deleting a frame keeps the nodes it framed');
-	await p.keyboard.press('Control+z');
+	await p.keyboard.press('ControlOrMeta+z');
 	await p.waitForTimeout(400);
 
 	// --- 6. resize a note by its corner (one undoable edit) -----------------------------
@@ -186,7 +186,7 @@ h.run(async () => {
 		await p.waitForTimeout(500);
 		const w1 = (await graph(p)).nodes.find((n) => n.id === note.id).data.w;
 		h.check(w1 > w0, `dragging the corner resizes the note (${w0} -> ${w1})`);
-		await p.keyboard.press('Control+z');
+		await p.keyboard.press('ControlOrMeta+z');
 		await p.waitForTimeout(400);
 		h.check((await graph(p)).nodes.find((n) => n.id === note.id).data.w === w0, 'undo restores the size');
 	} else h.check(false, 'a selected note shows resize handles');

@@ -156,7 +156,7 @@ h.run(async () => {
 	h.check(gizmo.joints === 1 && gizmo.segments >= 4 && gizmo.visible, `the selected rope draws its gizmo (${JSON.stringify(gizmo)})`);
 	const lengthField = A.page.locator('#physics-joints .physics-joint[data-kind="rope"] input[type="text"]').first();
 	await lengthField.click();
-	await A.page.keyboard.press('Control+A');
+	await A.page.keyboard.press('ControlOrMeta+A');
 	await A.page.keyboard.type('2.5');
 	await A.page.keyboard.press('Tab');
 	await h.eventually(() => jointsOf(A.page), (l) => l.find((d) => d.id === ids.rope)?.length === 2.5, 'typing 2.5 sets the rope length', 8000);

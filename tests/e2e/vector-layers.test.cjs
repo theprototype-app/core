@@ -121,7 +121,7 @@ h.run(async () => {
 	depth = await undoDepth(A.page);
 	await A.page.evaluate((u) => window.__stores.objectActions.selectObject(u), made.red);
 	await A.page.locator('canvas').first().focus().catch(() => {});
-	await A.page.keyboard.press('Control+Alt+BracketLeft');
+	await A.page.keyboard.press('ControlOrMeta+Alt+BracketLeft');
 	await h.eventually(() => stack(), (s) => s[0] === made.red, '1c. Ctrl+Alt+[ sends red to the back');
 	h.check((await undoDepth(A.page)) === depth + 1, '1c. ...one undo entry');
 	const top = (await stack())[2];

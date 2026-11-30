@@ -179,9 +179,9 @@ h.run(async () => {
 	await h.eventually(() => graph(B.page), (gb) => edgeIds(gb).includes('e-click-sel') && !edgeIds(gb).includes('e-sel-click'), '§1 the reversed wire replicates');
 	const pane0 = await p.locator('.svelteFlow .svelte-flow__pane').boundingBox();
 	await p.mouse.click(pane0.x + 12, pane0.y + 12);
-	g = await pressAndSettle(p, 'Control+z');
+	g = await pressAndSettle(p, 'ControlOrMeta+z');
 	h.check(edgeIds(g).includes('e-sel-click') && !edgeIds(g).includes('e-click-sel'), `§1 ONE undo brings the reversed wire back whole (${edgeIds(g).join(',')})`);
-	g = await pressAndSettle(p, 'Control+y');
+	g = await pressAndSettle(p, 'ControlOrMeta+y');
 	h.check(edgeIds(g).includes('e-click-sel') && !edgeIds(g).includes('e-sel-click'), '§1 redo reverses it again');
 
 	// --- §2 F1 drag a wire into space ---------------------------------------------------------
@@ -233,9 +233,9 @@ h.run(async () => {
 	h.check(!!cardBox && Math.abs(cardBox.x - drop.x) < 40 && Math.abs(cardBox.y + 20 - drop.y) < 60, `§2 the node lands at the drop point (${cardBox && Math.round(cardBox.x)},${cardBox && Math.round(cardBox.y)})`);
 	await h.eventually(() => graph(B.page), (gb) => !!added && gb.nodes.some((n) => n.id === added.id) && gb.edges.some((e) => e.target === added.id), '§2 node and wire replicate');
 	await p.mouse.click(pane0.x + 12, pane0.y + 12);
-	g = await pressAndSettle(p, 'Control+z');
+	g = await pressAndSettle(p, 'ControlOrMeta+z');
 	h.check(!g.nodes.some((n) => n.id === added?.id) && !g.edges.some((e) => e.target === added?.id), '§2 ONE undo removes node AND wire');
-	g = await pressAndSettle(p, 'Control+y');
+	g = await pressAndSettle(p, 'ControlOrMeta+y');
 	h.check(g.nodes.some((n) => n.id === added?.id) && g.edges.some((e) => e.target === added?.id), '§2 redo brings both back');
 	// Show all
 	drop = await emptyPaneSpot(p, 0.6, 0.45);

@@ -74,10 +74,10 @@ h.run(async () => {
 		if (docked) {
 			const r = await box(page, '[data-ws-primary-pane]');
 			await page.mouse.move(r.x + r.width + 120, r.y + 60);
-			await page.keyboard.press('Control+b');
+			await page.keyboard.press('ControlOrMeta+b');
 			await page.waitForTimeout(400);
 			h.check(!(await drawn(page, '[data-ws-primary-pane]')), '3.1 Ctrl+B over the docked Explorer hides its pane (the hidden handle still answers the keys)');
-			await page.keyboard.press('Control+b');
+			await page.keyboard.press('ControlOrMeta+b');
 			await page.waitForTimeout(400);
 			h.check(await drawn(page, '[data-ws-primary-pane]'), '3.2 ...and shows it again');
 		} else console.log('  (3 skipped: the Explorer opened floating, the keys act on docked windows)');

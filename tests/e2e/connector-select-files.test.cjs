@@ -250,7 +250,7 @@ h.run(async () => {
 	await page.waitForTimeout(300);
 	await page.getByText('Rename', { exact: true }).first().click();
 	await page.waitForTimeout(300);
-	await page.keyboard.press('Control+a');
+	await page.keyboard.press('ControlOrMeta+a');
 	await page.keyboard.type('t1.txt');
 	await page.keyboard.press('Enter');
 	await page.waitForTimeout(500);

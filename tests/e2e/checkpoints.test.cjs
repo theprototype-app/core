@@ -41,7 +41,7 @@ h.run(async () => {
 	await create(page, '/create box');
 	await create(page, '/create sphere 1');
 	await page.locator('canvas').first().click({ position: { x: 40, y: 300 } }).catch(() => {});
-	await page.keyboard.press('Control+Shift+S');
+	await page.keyboard.press('ControlOrMeta+Shift+S');
 	await page.locator('#checkpoint-save-name').waitFor({ timeout: 5000 });
 	h.check(true, 'Ctrl+Shift+S opens the Save checkpoint dialog');
 	await page.locator('#checkpoint-save-name').fill('Blockout');
@@ -64,7 +64,7 @@ h.run(async () => {
 	list = await until(() => rows(page), (l) => l[0]?.name === 'Blockout v1', 'double-click renames');
 	await row0.locator('.cp-note').click();
 	await row0.locator('.cp-note-input').fill('the first pass');
-	await row0.locator('.cp-note-input').press('Control+Enter');
+	await row0.locator('.cp-note-input').press('ControlOrMeta+Enter');
 	list = await until(() => rows(page), (l) => l[0]?.note === 'the first pass', 'the note is editable in place');
 	await row0.locator('button[aria-label="Pin"]').click();
 	list = await until(() => rows(page), (l) => l[0]?.pinned === true, 'Pin pins');

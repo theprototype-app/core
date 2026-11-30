@@ -607,7 +607,7 @@ h.run(async () => {
 	});
 	await A.page.waitForTimeout(500);
 	await A.page.locator('[data-card-id="' + two[0] + '"]').click();
-	await A.page.locator('[data-card-id="' + two[1] + '"]').click({ modifiers: ['Control'] });
+	await A.page.locator('[data-card-id="' + two[1] + '"]').click({ modifiers: ['ControlOrMeta'] });
 	await A.page.locator('[data-card-id="' + two[1] + '"]').click({ button: 'right' });
 	await A.page.waitForTimeout(300);
 	const batchShare = A.page.locator('[role=menu]').getByText('Share 2 items', { exact: true }).first();

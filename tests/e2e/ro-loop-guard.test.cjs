@@ -277,7 +277,7 @@ h.run(async () => {
 			});
 			if (!dock) throw new Error('no docked Code window');
 			await P.mouse.move(dock.x, dock.y);
-			await P.keyboard.press('Control+Space');
+			await P.keyboard.press('ControlOrMeta+Space');
 			await P.waitForTimeout(1200);
 			const grip = await rect(P, '#viewport-pip .pip-grip');
 			if (!grip) throw new Error('no viewport PiP');

@@ -411,9 +411,9 @@ h.run(async () => {
 		await h.eventually(() => D.page.locator('[data-pane] .cm-content').count(), (n) => n >= 1, '7.4 the rules open in the code workspace', 15000);
 		const pane = await D.page.evaluate(() => { let v; window.__tp.test.v1.codeWorkspace.activeCodeTab.subscribe((x) => (v = x))(); return v; });
 		await D.page.locator(`[data-pane="${pane}"] .cm-content`).click();
-		await D.page.keyboard.press('Control+A');
+		await D.page.keyboard.press('ControlOrMeta+A');
 		await D.page.keyboard.insertText(code.replace('const EXTRA_GEMS = 0;', 'const EXTRA_GEMS = 1;'));
-		await D.page.keyboard.press('Control+S');
+		await D.page.keyboard.press('ControlOrMeta+S');
 		await h.eventually(() => nodesOf(D.page, 'behaviour').then((n) => n[0].data.code), (c) => /const EXTRA_GEMS = 1;/.test(c), '7.5 Ctrl+S put the edited code on the node', 6000);
 		await D.page.locator('#code-ws-close:visible, [data-dock-tab-close="code"]:visible').first().click().catch(() => {});
 		await h.eventually(() => D.page.evaluate((id) => window.__tp.test.v1.behaviours.behavioursDebug().status[id]?.status, rulesId), (st) => st === 'running', '7.6 the edited rules reloaded', 10000);

@@ -252,11 +252,11 @@ h.run(async () => {
 
 	// ---- 7: Ctrl+Alt+click pings --------------------------------------------------------------
 	const pingsBefore = await pingCount(page);
-	await page.keyboard.down('Control');
+	await page.keyboard.down('ControlOrMeta');
 	await page.keyboard.down('Alt');
 	await page.mouse.click(x, y);
 	await page.keyboard.up('Alt');
-	await page.keyboard.up('Control');
+	await page.keyboard.up('ControlOrMeta');
 	await page.waitForTimeout(400);
 	h.check((await pingCount(page)) > pingsBefore, 'Ctrl+Alt+click pings (the gesture plain Alt+click used to be)');
 

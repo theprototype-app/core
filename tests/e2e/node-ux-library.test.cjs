@@ -79,7 +79,7 @@ h.run(async () => {
 	// --- 2. export a group as a .tpnode file ---------------------------------------------
 	await p.mouse.click(pane.x + 40, pane.y + 40);
 	await select(p, ['a', 'b']);
-	await p.keyboard.press('Control+g');
+	await p.keyboard.press('ControlOrMeta+g');
 	await p.waitForTimeout(500);
 	const G = (await graph(p)).nodes.find((n) => n.type === 'group');
 	await p.evaluate((id) => window.__tp.test.v1.nodesHandler.setNodeData(id, { label: 'Doubler' }), G.id);
@@ -108,7 +108,7 @@ h.run(async () => {
 	h.check(groups.length === 2 && groups.some((x) => x.id !== G.id && x.data.label === 'Doubler'), 'importing adds a second copy of the group');
 	const copy = groups.find((x) => x.id !== G.id);
 	h.check(copy.data.children.every((c) => !['a', 'b'].includes(c)) && g.nodes.length === 7, 'with its own fresh members');
-	await p.keyboard.press('Control+z');
+	await p.keyboard.press('ControlOrMeta+z');
 	await p.waitForTimeout(400);
 	h.check((await graph(p)).nodes.length === 4, 'one undo removes the whole import');
 

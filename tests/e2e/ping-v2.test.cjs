@@ -16,11 +16,11 @@ h.run(async () => {
 		window.__tp.test.v1.ping.pingColor.set('#ff2200');
 		window.__tp.test.v1.ping.pingSound.set('bell');
 	});
-	await A.page.keyboard.down('Control'); // ping = Ctrl+Alt+click since 36 F22 (Alt alone is the orbit modifier)
+	await A.page.keyboard.down('ControlOrMeta'); // ping = Ctrl+Alt+click since 36 F22 (Alt alone is the orbit modifier)
 	await A.page.keyboard.down('Alt');
 	await A.page.mouse.click(400, 550);
 	await A.page.keyboard.up('Alt');
-	await A.page.keyboard.up('Control');
+	await A.page.keyboard.up('ControlOrMeta');
 	await A.page.waitForTimeout(1200);
 
 	const bPing = await B.page.evaluate(

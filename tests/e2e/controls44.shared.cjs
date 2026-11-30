@@ -622,7 +622,9 @@ module.exports = (/** @type {string[]} */ parts) => {
 			await apply(P);
 			c = await rec(P);
 			const sr = await rect(P, '#hud-stack-right');
-			h.check(typeof c.right?.x !== 'number' && Math.abs(1440 - sr.right - 16) <= 1, T + `M12b: Reset all positions puts the stacks home (right stack ${Math.round(1440 - sr.right)} from the edge)`);
+			// home = the HUD grid's corner inset (103 H15: --hud-inset 12 px; 16 before it), as M13 reads it
+			const home = (await hudPlaces(P)).corner;
+			h.check(typeof c.right?.x !== 'number' && Math.abs(1440 - sr.right - home) <= 1, T + `M12b: Reset all positions puts the stacks home (right stack ${Math.round(1440 - sr.right)} from the edge, home ${home})`);
 			h.check(c.bar?.rotated === true, T + 'M12b: …rotations stay');
 			await P.evaluate((id) => window.__tp.test.v1.uiLayouts.applyLayout(id), lay.id);
 			await P.waitForTimeout(900);

@@ -795,6 +795,38 @@ async function noteOrLayerRow(u, opts) {
 }
 
 /**
+ * 108 C1: is this object a bone (or the armature holding bones) inside a rigged character? Then the answer for a move.
+ * @param {any} object @returns {Promise<any | null>}
+ */
+async function boneAnswer(object) {
+	const group = get(objectsGroup);
+	let top = object;
+	while (top?.parent && top.parent !== group) top = top.parent;
+	if (!top || top === object || top.parent !== group) return null;
+	let holdsBones = !!object.isBone;
+	if (!holdsBones) object.traverse((/** @type {any} */ o) => (holdsBones ||= !!o.isBone));
+	if (!holdsBones) return null;
+	const { hasAnimatedImport } = await import('$lib/animatedImports');
+	if (!hasAnimatedImport(top.uuid)) return null;
+	const { humanoidOf } = await import('$lib/humanoid/humanoidRig.js');
+	const h = humanoidOf(top.uuid);
+	const joint = h?.ok ? (Object.entries(h.map).find(([, n]) => n === object.name)?.[0] ?? null) : null;
+	const who = '"' + (top.name || 'the character') + '"';
+	const how = joint
+		? 'animate_parts {action: "pose", object: ' + who + ', joints: {' + joint + ': "up" | [x, y, z] degrees}}'
+		: h?.ok
+			? 'animate_parts {action: "pose", object: ' + who + ', joints: {...}} for its humanoid joints (action "joints" lists them), or animate_parts {object: ' + who + ', clip, tracks: [{part: "' + object.name + '", keys}]} for this bone'
+			: 'animate_parts {object: ' + who + ', clip, tracks: [{part: "' + object.name + '", keys}]}, or a rig constraint on part "' + object.name + '"';
+	return {
+		refused: true,
+		bone: object.name,
+		character: top.name,
+		...(joint ? { joint } : {}),
+		error: '"' + object.name + '" is a bone of the rigged character ' + who + ': a plain move would not stick (its clips pose its bones every frame) and no peer would see it (a bone\'s id is this tab\'s own). Nothing moved. Pose it: ' + how + '.'
+	};
+}
+
+/**
  * One update. 55 (41's research): a field that does not apply to this object (a light field on a box, a
  * material on a light, a bad material value) is an ERROR in the result — never a silent `ok: true`.
  * @param {any} spec @returns {Promise<any>}
@@ -814,6 +846,12 @@ async function updateOne(spec) {
 	if (!object) return { uuid, error: 'no object with that uuid' };
 	const lock = lockSkip(uuid, object);
 	if (lock) return { uuid, skipped: lock };
+	// 108 C1: a plain move on a BONE of a rigged character used to be a silent no-op (its clips pose it every frame and
+	// its inner id is this tab's own parse, so no peer has it): it answers what it is and which action poses it
+	if (['position', 'rotation', 'scale', 'at', 'snap', 'face_user', 'parentUuid', 'lookAt'].some((k) => spec[k] !== undefined)) {
+		const bone = await boneAnswer(object);
+		if (bone) return { uuid, ...bone };
+	}
 	/** @type {string[]} */
 	const errors = [];
 	// 85b S5: where it was, in case the move would put it inside a headset wearer
@@ -1888,12 +1926,17 @@ export const AI_TOOLS = [
 		function: {
 			name: 'animate_parts',
 			description:
-				"Animate a model's NAMED PARTS (child nodes from list_scene: a rotor, a door, a lid) with one clip — e.g. spin a rotor: tracks [{part: 'rotor', keys: [{t: 0, rot: [0, 0, 0]}, {t: 1, rot: [0, 360, 0]}]}], loop true. Keys are offsets from each part's rest pose (mode 'relative', the default; 'absolute' = local values). rot is Euler degrees [x, y, z]; pos metres [x, y, z]; scale a factor. The clip is saved as a .tpanim file, plays on every peer, and is one undo step.",
+				"Animate a model's NAMED PARTS, and pose and animate CHARACTERS. action (default \"parts\"): " +
+				"parts = one clip of keys on named parts (child nodes from list_scene: a rotor, a door, a lid) — e.g. spin a rotor: tracks [{part: 'rotor', keys: [{t: 0, rot: [0, 0, 0]}, {t: 1, rot: [0, 360, 0]}]}], loop true. Keys are offsets from each part's rest pose (mode 'relative', the default; 'absolute' = local values). rot is Euler degrees [x, y, z]; pos metres [x, y, z]; scale a factor. " +
+				'pose = a rigged humanoid character in one pose by JOINT NAME (hips, spine, chest, neck, head, left/rightShoulder, UpperArm, LowerArm, Hand, UpperLeg, LowerLeg, Foot, Toes, fingers; words work too: "left elbow", "right knee"): joints {rightUpperArm: "up", rightLowerArm: "up in", head: [0, 20, 0], hips: {move: [0, -0.3, 0]}, leftUpperLeg: "rest"}. A direction (up, down, forward, back, left, right, out, in, or two: "up out") points the joint\'s bone that way (head, neck, spine and hips: where their front faces); [x, y, z] turns it in degrees about the character\'s own axes from its rest pose (x bends forward, y turns to its left, z leans to its right). The pose is ONE clip on the character (clip, default "Pose"); another pose call of that clip changes only the joints it names (reset: true starts from rest). A bone does not move with update_objects: pose it. ' +
+				'joints = which joints a character has and what its rest looks like (T-pose or A-pose). apply = put a clip on the character, retargeted to its skeleton: another character\'s (from = that character, clip = its clip: "use the knight\'s walk on the robot"), or a clip file or Motion pack clip by name. locomotion = the Locomotion preset (idle / walk / run by speed, jump and fall, driven by how it moves in Play; missing clips come from the Motion pack). ' +
+				'Every action plays on every peer, is saved with the scene and is ONE undo step; a refused call changes nothing.',
 			parameters: {
 				type: 'object',
 				properties: {
+					action: { type: 'string', enum: ['parts', 'pose', 'joints', 'apply', 'locomotion'], description: 'default parts' },
 					object: { type: 'string', description: 'the model: its uuid (from list_scene) or exact name' },
-					clip: { type: 'string', description: 'the clip name, e.g. "Spin" or "Open"' },
+					clip: { type: 'string', description: 'the clip name, e.g. "Spin" or "Open"; pose: default "Pose"; apply: the clip to use' },
 					tracks: {
 						type: 'array',
 						items: {
@@ -1919,9 +1962,13 @@ export const AI_TOOLS = [
 					},
 					loop: { type: 'boolean', description: 'repeat (default true); false = play once and hold' },
 					mode: { type: 'string', enum: ['relative', 'absolute'] },
-					play: { type: 'boolean', description: 'start it now (default true)' }
+					play: { type: 'boolean', description: 'start it now (default true)' },
+					joints: { type: 'object', description: 'pose: {jointName: "up" | [x, y, z] degrees | "rest" | {point, rot, move}}' },
+					from: { type: 'string', description: 'apply: the character whose clip to use (uuid or exact name)' },
+					reset: { type: 'boolean', description: 'pose: start from rest, not from the clip\'s last pose' },
+					fade: { type: 'number', description: 'pose: seconds to blend in from what plays now' }
 				},
-				required: ['object', 'clip', 'tracks']
+				required: ['object']
 			}
 		}
 	}

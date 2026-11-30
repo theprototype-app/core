@@ -2963,6 +2963,41 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   Worker's read scope is per TOOL, so a look-only connection cannot list constraints, like `files` / `scene`).
   `agentLogCore` line 'rigged X, Y +1 (look at, limit)'. Connector: standalone (`CONNECTOR_STANDALONE`,
   `TOOL_ANNOTATIONS`). Suites: vitest `rigTools`, e2e `agent-rig`.
+- **108 C1 (108-characters) — CHARACTERS BY TOOL: POSE BY JOINT NAME, CLIPS, PREFAB.** Actions on `animate_parts` (absent
+  = `parts`, the 57 M12 keys, byte-unchanged) run in its own lazy chunk (`tpanim/characterTools.js`, statically imported by
+  animateParts.js only; no new chunk file). NO NEW MESSAGE, NO NEW HISTORY KIND. `pose {object, joints, clip?, reset?}`:
+  `tpanim/poseCore.js` (PURE) writes a one-key HUMANOID `.tpanim` from the character's OWN rest (VRM normalized bones,
+  offsets from its rest positions, rest rotations identity) — so on that character the retarget's rest + facing
+  correction is exactly identity and a 1.84 peer binds it like any clip file (measured: the arm is up on a v1.84.0 tab).
+  The CHARACTER'S FRAME is retarget.js `restBasis` snapped to the axes (`snapAxisAligned`, now exported): x = its left,
+  y up, z forward. A direction word (up / down / forward / back / left / right / out / in, two at once) SWINGS the joint's
+  bone (to the next mapped joint; head / neck / spine / hips aim their FRONT) from where its parent carries it;
+  `[x, y, z]` degrees turn it about those axes (x bends forward, y turns to its left, z leans right); hips {move} metres.
+  Names: VRM bones any case, spoken words ("left elbow", "r_knee", "pelvis"), the rig's own node names. TWO KEYS hold the
+  value one frame apart: decode takes a clip's length from its last key, and a length-0 clip cannot play (three's loop
+  divides by it) — on every build. A pose call of the same clip name starts from the earlier pose (`poseOfClip`, only a
+  clip whose provenance tool is `pose`; a motion clip of that name is refused). ALL OR NOTHING, before any write: an
+  unknown joint, an unmapped humanoid, a model over `MAX_SAVED_BYTES` (12 MB, now exported: it would not come back after
+  a reload; a pack piece saves by reference and is exempt). Then `clipEdit.saveClip` + ONE `setClipRefs` + play. The
+  answer says where each named joint now points in words and lists `rig` limits on them. `joints` = a read
+  (`personToolReads`): the mapped joints, T- or A-pose at rest. `apply {object, from + clip | clip}` =
+  `humanoidRig.applyClipTo` (the Apply clip dialog's call; a clip file / Motion pack clip by name without `from`).
+  `locomotion` = `locomotionFor(uuid)`, the Animation states window's preset MOVED here (the window imports it from
+  animateParts.js) and now ONE undo step (one batch). A PLAIN MOVE ON A BONE (`update_objects` position / rotation /
+  … on a bone or an armature holding bones of an animated import) used to be a silent no-op (the clips pose it every
+  frame, its uuid is this tab's own parse): it refuses with the character, the humanoid joint and the pose call.
+  · CHARACTER PREFAB (`prefabs.js` `rigOf` / `placeRig`): a prefab of ONE rigged character (savePrefab, Save as ▸
+  prefab, Update from selection) also keeps `rig {hash, kind, data}` — the ORIGINAL FILE in the Library by content hash,
+  as an import does, and `animatedImportEntry(root)` (the root's save entry without bytes: clip refs, character config,
+  states graph, its rows incl. constraints, the clip it plays). Placing lands the still snapshot LOCALLY (drop at the
+  cursor, VR gets its object back), then parses the file at the same uuid and pose, records ONE `animimport` step and
+  sends the ordinary `objectfile` (a 1.84 peer shows the character). The `prefab` tool awaits `prefabRigsSettled()` so the
+  step is inside the call's batch. No file = the still copy sent and recorded as before, said in a toast. Multi-selection
+  prefabs holding a rig keep the still-copy behaviour (a card). RESTORE ORDER FIX: `setRuntimeClips` (a restore rebuilds
+  the APPLIED clips before a clip asset's bytes bind) fell the transport to `list[0]`, so a posed character came back
+  playing its applied clip; a clip the transport names that is one of the root's clip refs now keeps the transport.
+  Suites: vitest `poseCore`; e2e `connector-characters-108`
+  (two tabs + OLD_APP_URL, drawing paused).
 - **107b N1 (107b-nodes) — THE NODE EDITORS' HAND ACTIONS BY TOOL.** No new message, no new history kind: every write is
   what the editor's own commit* functions write (nodecreate / nodedelete / edgedelete / nodedata / nodemove + the matching
   `flownodes` entry; a shader graph through `setShaderGraphFor`; a HUD through hudDocs' write path in one gesture), and the

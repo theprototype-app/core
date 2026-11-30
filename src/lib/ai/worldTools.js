@@ -460,12 +460,17 @@ async function prefabTool(args) {
 		await pf.loadPrefabs();
 		const entry = /** @type {any} */ (await pf.savePrefabSelection(uuids, typeof args.name === 'string' ? args.name.slice(0, 80) : undefined));
 		if (!entry) return { error: 'the prefab could not be saved (over 5 MB?)' };
-		return { saved: { id: 'prefab:' + entry.id, name: entry.name }, note: 'Kept in this person\'s prefab library (not a scene change). Place copies with mode "place".' };
+		// 108 C1: one rigged character keeps its rig (the file in the Library by hash) and its clips, pose and states
+		const rig = entry.rig ? { rig: 'kept: every copy is the rigged character with its clips, pose and states (its file is in the Library)' } : {};
+		return { saved: { id: 'prefab:' + entry.id, name: entry.name, ...rig }, note: 'Kept in this person\'s prefab library (not a scene change). Place copies with mode "place".' };
 	}
 	if (mode === 'place') {
 		const id = typeof args.prefab === 'string' ? (args.prefab.startsWith('prefab:') ? args.prefab : 'prefab:' + args.prefab) : '';
 		if (!id) return { error: 'prefab: the id (prefab:…) or name of a saved prefab' };
-		return placeAssetTool({ ...args, asset: id });
+		const out = await placeAssetTool({ ...args, asset: id });
+		// 108 C1: a character prefab's rig is parsed after the copy lands; answer once it holds it, inside this call's step
+		await (await import('$lib/prefabs')).prefabRigsSettled();
+		return out;
 	}
 	// 107b F1: the prefab library's own writers (prefabLibrary.js / prefabs.js / prefabLinks.js), as the Explorer's
 	// Prefabs view uses them. The library is the person's, local: tags, folders and names never reach the scene or
@@ -1453,7 +1458,7 @@ export const WORLD_AI_TOOLS = [
 		function: {
 			name: 'prefab',
 			description:
-				'Prefabs (stamps): mode "save" keeps objects (with their materials, flows and behaviours) as a prefab in this person\'s library and returns its id; mode "place" puts copies of a prefab into the scene with fresh ids (count + spacing for a row), one undo step. ' +
+				'Prefabs (stamps): mode "save" keeps objects (with their materials, flows and behaviours) as a prefab in this person\'s library and returns its id; one rigged character keeps its rig, clips and pose. mode "place" puts copies of a prefab into the scene with fresh ids (count + spacing for a row), one undo step. ' +
 				'The library (local to this person): list (folders, tags, copies in the scene), tags (tags, or addTags / removeTags), move (prefab or prefabs into folder), rename (name), update (objects = re-save it from them, the person gets an Undo; instances: "update" / "reset" = its copies in the scene follow, one undo step).',
 			parameters: {
 				type: 'object',

@@ -10,16 +10,27 @@ import { objectsGroup } from '../../stores/sceneStore';
 import { clipRefsOf, setClipRefs, setAnimationState, ensureClipModel, restPoseOf } from '../animatedImports';
 import { buildPartsClip } from './partsClip.js';
 import { saveClip } from './clipEdit.js';
+import { CHARACTER_ACTIONS } from './characterTools.js';
+
+// 108 C1: the Animation states window's Locomotion preset is the tool's (one implementation, one undo step)
+export { locomotionFor } from './characterTools.js';
 
 /** @typedef {import('./partsClip.js').PartTrack} PartTrack */
 
 /**
  * animateParts — write ONE clip on a model's named parts, assign it (one undo step) and, unless
  * `play` is false, play it on every peer. `object` = a uuid or a name.
- * @param {{object: string, clip: string, tracks: PartTrack[], loop?: boolean, mode?: 'relative'|'absolute', play?: boolean}} spec
+ * @param {{object: string, clip: string, tracks: PartTrack[], loop?: boolean, mode?: 'relative'|'absolute', play?: boolean, action?: string}} spec
  * @returns {Promise<{ok: true, uuid: string, clip: string, hash: string, parts: string[], missing: string[]} | {error: string, missing?: string[]}>}
  */
 export async function animateParts(spec) {
+	// 108 C1: pose / joints / apply / locomotion (characterTools.js); absent or 'parts' = keys on named parts
+	const action = spec?.action ?? 'parts';
+	if (action !== 'parts') {
+		const run = CHARACTER_ACTIONS[action];
+		if (!run) return { error: 'action: parts (keys on named parts, the default), pose, joints, apply or locomotion' };
+		return await run(spec);
+	}
 	const group = get(objectsGroup);
 	const want = String(spec?.object ?? '');
 	const root = group?.getObjectByProperty('uuid', want) ?? group?.children.find((/** @type {any} */ c) => c.name === want) ?? null;

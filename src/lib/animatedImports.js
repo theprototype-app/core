@@ -125,10 +125,14 @@ export function setRuntimeClips(uuid, clips) {
 	const entry = get(animatedObjects)[uuid];
 	if (entry) {
 		const list = Object.keys(record.actions);
-		const clip = entry.clip && record.actions[entry.clip] ? entry.clip : list[0];
+		// 108 C1: a clip ASSET the transport names whose bytes have not bound yet (a restore rebuilds the applied
+		// clips first) keeps the transport — it used to fall to list[0], and a posed character came back playing that
+		const root = get(objectsGroup)?.getObjectByProperty('uuid', uuid);
+		const waiting = !!entry.clip && !record.actions[entry.clip] && clipRefsOf(root).some((r) => r.name === entry.clip);
+		const clip = entry.clip && (record.actions[entry.clip] || waiting) ? entry.clip : list[0];
 		animatedObjects.update((map) => ({ ...map, [uuid]: { ...entry, clips: list, clip } }));
 		// a late clip the transport already names (a joiner's state arrived before the retarget)
-		if (entry.playing && clip && !record.actions[clip].isScheduled()) {
+		if (entry.playing && clip && record.actions[clip] && !record.actions[clip].isScheduled()) {
 			Object.values(record.actions).forEach((a) => a.stop());
 			record.actions[clip].play();
 		}
@@ -1417,7 +1421,7 @@ function parentFields(root) {
 // the `objectfile` wire message does, base64 so they ride JSON (idb, session.json
 // and .tpscene all serialize the payload as JSON).
 
-const MAX_SAVED_BYTES = 12 * 1024 * 1024; // per model; the save formats cap totals
+export const MAX_SAVED_BYTES = 12 * 1024 * 1024; // per model; the save formats cap totals (108 C1: pose refuses above it)
 
 /** @param {ArrayBuffer} buffer */
 function bytesToBase64(buffer) {
@@ -1494,6 +1498,16 @@ export function animatedImportsSnapshot(group, opts = {}) {
 		});
 	}
 	return out;
+}
+
+/**
+ * 108 C1: ONE rigged root as a save entry WITHOUT its bytes (the prefab keeps the file in the Library by hash, as an
+ * import does): its config, clip refs, states graph, own rows and transport, exactly what a save entry carries.
+ * @param {any} root @returns {any | null}
+ */
+export function animatedImportEntry(root) {
+	if (!root?.uuid || !fileBytes.has(root.uuid)) return null;
+	return animatedImportsSnapshot({ traverse: (/** @type {(o: any) => void} */ fn) => fn(root) }, { refsOnly: true })[0] ?? null;
 }
 
 // ---- 33-scenes: ANIMATED PACK REFERENCES ----------------------------------------------

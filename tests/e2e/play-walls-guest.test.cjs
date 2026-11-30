@@ -208,28 +208,54 @@ async function probe(P, ids, host, label, lanes = Object.keys(LANES)) {
 	console.log(
 		`  [${label}] ${P.id}: world here ${r0.world}, query world ${r0.query} (initiator ${r0.initiator}, remote ${r0.remote ? 'yes' : 'no'}), walker '${r0.source}'`
 	);
+	// what is measured is the player's walls, so the walk starts once they exist (its own world, or the query world of
+	// the one a peer steps). On a loaded box B's own world came after Play's 2.5 s (the Deck: the wall 'passes' with
+	// no world on B at all); the wait while it is built is gem-arena-nodes' Play-entry check.
+	await h.eventually(
+		() => read(P.page),
+		(r) => r.world || r.query,
+		`${label} premise: ${P.id}'s walls exist (its own world or its query world)`,
+		30000
+	);
 	for (const lane of lanes) {
 		const x = LANES[lane];
 		await place(P.page, x, START_Z);
 		await P.page.waitForTimeout(400);
 		const c0 = await counts(P.page, ids.gem);
 		const hc0 = host ? await counts(host.page, ids.gem) : null;
-		let maxFeet = -1;
+		// the feet over the step, read EVERY FRAME in the page: a read from here every 80 ms missed the whole 2.4 m
+		// window on a loaded box (the Deck: 'stopped' with B 10 m past the step)
+		await P.page.evaluate(() => {
+			const s = window.__tp?.test.v1;
+			/** @type {any} */ let cam;
+			s.playerCam.subscribe((c) => (cam = c))();
+			const w = new s.THREE.Vector3();
+			const probe = { maxFeet: -1, frames: 0, on: true };
+			/** @type {any} */ (window).__wgStep = probe;
+			const tick = () => {
+				if (!probe.on) return;
+				cam.getWorldPosition(w);
+				probe.frames++;
+				if (w.z < -2.8 && w.z > -5.2) probe.maxFeet = Math.max(probe.maxFeet, w.y - 1.7);
+				requestAnimationFrame(tick);
+			};
+			requestAnimationFrame(tick);
+		});
 		await P.page.keyboard.down('KeyW');
-		const t0 = Date.now();
-		while (Date.now() - t0 < WALK_MS) {
-			const r = await read(P.page);
-			if (r.z < -2.8 && r.z > -5.2) maxFeet = Math.max(maxFeet, r.feet);
-			await P.page.waitForTimeout(80);
-		}
+		await P.page.waitForTimeout(WALK_MS);
 		await P.page.keyboard.up('KeyW');
 		await P.page.waitForTimeout(900);
+		const { maxFeet } = await P.page.evaluate(() => {
+			const probe = /** @type {any} */ (window).__wgStep;
+			probe.on = false;
+			return probe;
+		});
 		const r = await read(P.page);
 		const c = await counts(P.page, ids.gem);
 		const hc = host ? await counts(host.page, ids.gem) : null;
 		let v = '?';
 		if (lane === 'wall' || lane === 'gate') v = r.z > -2.9 ? 'stopped' : 'passes';
-		else if (lane === 'step') v = maxFeet > 0.18 ? 'climbed' : maxFeet < 0 ? 'stopped' : 'passes';
+		else if (lane === 'step') v = maxFeet > 0.18 ? 'climbed' : r.z > -2.9 ? 'stopped' : 'passes';
 		else if (lane === 'pickup') {
 			// the player's owner decides: B judges its own touch, the host only receives it (one take, one point)
 			v = c.taken === c.me && c0.taken !== c.me ? 'fires' : 'no fire';

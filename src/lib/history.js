@@ -524,12 +524,27 @@ export function captureObjectSnapshot(object, quiet = false) {
 	}
 }
 
+/** @type {((uuid: string, on: boolean) => void) | null} */
+let presenceSelection = null;
+
+/**
+ * 141.18: the selection half of a presence restore. A delete deselects first (the snapshot must not carry the outline
+ * layer), so an object deleted while SELECTED came back unselected and the picture moved (~9-10 %, its outline).
+ * objectActions registers how to put a uuid into the selection (`on`) or take it out; registered, never imported
+ * (objectActions imports this module).
+ * @param {((uuid: string, on: boolean) => void) | null} fn
+ */
+export function registerPresenceSelection(fn) {
+	presenceSelection = fn;
+}
+
 /**
  * Record a creation or deletion. Call with the object still in the scene
  * (deletions capture the snapshot before removal).
  * @param {'create' | 'delete'} kind @param {any} object
+ * @param {{selected?: boolean}} [options] 141.18: the object was selected when it went (undo selects it again)
  */
-export function recordObjectPresence(kind, object) {
+export function recordObjectPresence(kind, object, options = {}) {
 	if (applying || !object) return;
 	const snapshot = captureObjectSnapshot(object);
 	if (!snapshot) return;
@@ -537,6 +552,7 @@ export function recordObjectPresence(kind, object) {
 		kind,
 		uuid: object.uuid,
 		snapshot,
+		...(options.selected ? { selected: true } : {}),
 		before: { present: kind === 'delete' },
 		after: { present: kind === 'create' }
 	});
@@ -571,6 +587,7 @@ function applyPresence(entry, state) {
 		if (peer)
 			// (64-vector: a heavy vector shape re-sends its record without the triangles — vectorGate.js)
 			peer.send({ type: 'object', element: vectorWireElement(object) ?? entry.snapshot.element, groupuuid: entry.snapshot.parentUuid ?? undefined });
+		if (entry.selected) presenceSelection?.(entry.uuid, true); // 141.18: back as it went, selected
 		return true;
 	}
 
@@ -593,6 +610,7 @@ function applyPresence(entry, state) {
 		closeSelectionInspector();
 	}
 	existing.parent?.remove(existing);
+	presenceSelection?.(entry.uuid, false); // 141.18: a removed object leaves the selection set too
 	pokeScene();
 	if (peer) peer.send({ type: 'delete', uuid: entry.uuid, peerId: peer.peer.id });
 	return true;

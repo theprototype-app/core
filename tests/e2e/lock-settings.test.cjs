@@ -47,7 +47,8 @@ const PARTS = {
 /** sections whose rows are split between two parts: section -> [first-half part, second-half part] */
 const ROW_SPLIT = { Shortcuts: ['b', 'c'] };
 const PART = L.RECORD ? 'all' : process.env.LOCK_SETTINGS_PART || 'a';
-if (!['all', 'a', 'b', 'c', 'd'].includes(PART)) throw new Error(`LOCK_SETTINGS_PART=${PART}: expected a, b, c or d`);
+if (!['all', 'a', 'b', 'c', 'd'].includes(PART))
+	throw new Error(`LOCK_SETTINGS_PART=${PART}: expected a, b, c or d`);
 /** @param {string} section */
 const partsOf = (section) => {
 	const named = Object.entries(PARTS)
@@ -61,7 +62,9 @@ const inPart = (section) => PART === 'all' || partsOf(section).includes(PART);
 const FIRST_HALF = {};
 for (const section of Object.keys(ROW_SPLIT)) {
 	const rows = L.readFixture('settings')?.sections?.[section]?.rows ?? [];
-	FIRST_HALF[section] = new Set(rows.slice(0, Math.ceil(rows.length / 2)).map((/** @type {any} */ r) => r.name));
+	FIRST_HALF[section] = new Set(
+		rows.slice(0, Math.ceil(rows.length / 2)).map((/** @type {any} */ r) => r.name)
+	);
 }
 /** is row `name` of `section` covered by this part @param {string} section @param {string} name */
 const rowInPart = (section, name) => {
@@ -479,7 +482,9 @@ async function sweep(browser, tag) {
 			out.push({ name: row.name, controls });
 		}
 		sections[section] = { rows: out };
-		console.log(`[${tag}] ${section}: ${out.length} rows (${Math.round((Date.now() - t0) / 1000)} s)`);
+		console.log(
+			`[${tag}] ${section}: ${out.length} rows (${Math.round((Date.now() - t0) / 1000)} s)`
+		);
 	}
 	await P.ctx.close();
 	return { sections, noisy: [...noisy].sort() };
@@ -639,7 +644,13 @@ h.run(async () => {
 	/** the inventory rows this part covers */
 	const invRows = Object.entries(inventory)
 		.filter(([sec]) => inPart(sec))
-		.map(([sec, rows]) => /** @type {[string, any[]]} */ ([sec, rows.filter((/** @type {any} */ r) => rowInPart(sec, r.name))]));
+		.map(
+			([sec, rows]) =>
+				/** @type {[string, any[]]} */ ([
+					sec,
+					rows.filter((/** @type {any} */ r) => rowInPart(sec, r.name))
+				])
+		);
 	for (const [section, rows] of invRows) {
 		for (const row of rows) {
 			if (where.has(section + '\u0000' + row.name)) continue;

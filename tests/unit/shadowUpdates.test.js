@@ -15,7 +15,7 @@ function fakeRenderer() {
 		enabled: true,
 		autoUpdate: true,
 		needsUpdate: false,
-		type: THREE.PCFShadowMap,
+		type: /** @type {number} */ (THREE.PCFShadowMap),
 		/** @param {any[]} lights @param {any} _scene @param {any} camera */
 		render(lights, _scene, camera) {
 			if (this.enabled === false) return;
@@ -51,6 +51,7 @@ function pointLight(name, at, distance = 5) {
 
 /** @param {string} name @param {number[]} at */
 function box(name, at) {
+	/** @type {THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>} */
 	const m = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.5, 0.5), new THREE.MeshStandardMaterial());
 	m.name = name;
 	m.castShadow = true;
@@ -117,7 +118,7 @@ describe('a static scene draws its shadow maps once', () => {
 		w.scene.add(pointLight('A', [0, 3, 0]), box('b1', [0, 1, 0]));
 		su.setShadowUpdatesEnabled(false);
 		for (let i = 0; i < 3; i++) expect(await w.frame()).toEqual(['A']);
-		expect(w.scene.children[0].shadow.autoUpdate).toBe(true);
+		expect(/** @type {any} */ (w.scene.children[0]).shadow.autoUpdate).toBe(true);
 	});
 });
 

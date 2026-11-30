@@ -90,7 +90,7 @@
   import TouchPlayControls from './components/play/TouchPlayControls.svelte'
   import DrawToolbar from './components/menu/DrawToolbar.svelte'
   import { vectorTool, vectorEditObject } from '$lib/vector/vectorGate.js' // 64-vector (boot leaf)
-  import '$lib/vector/vectorBoot.js' // 64-vector: VR radial rows + palette / key rows (small; every action lazy)
+  import '$lib/vector/vectorKeys.js' // 64-vector / 102-boot-diet-4: Alt+V + the order keys + the extrude watch; vectorBoot.js (VR rows, pen / point keys) loads on first use
   import SculptToolbar from './components/menu/SculptToolbar.svelte'
   import SplineToolbar from './components/menu/SplineToolbar.svelte'
   import MeasureToolbar from './components/menu/MeasureToolbar.svelte' // 47 M1

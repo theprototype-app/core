@@ -56,6 +56,9 @@ function kit(object) {
 		: { gtype: VECTOR_GTYPE, clean: core.cleanVector, build: core.buildVectorGeometry };
 }
 
+/** 102-boot-diet-4: true once the core chunk has landed (the editor loads the vector rows on it: vectorKeys.js) */
+export const vectorCoreLoaded = writable(false);
+
 /** @type {any} */ let core = null;
 /** @type {Promise<any> | null} */ let loading = null;
 
@@ -69,6 +72,7 @@ export function loadVectorCore() {
 	loading ??= import('./vectorCore.js').then((m) => {
 		core = m;
 		healVectors();
+		vectorCoreLoaded.set(true);
 		// the Inspector's Geometry rows read VECTOR_SPEC.params, which were [] until now
 		pokeScene();
 		return m;

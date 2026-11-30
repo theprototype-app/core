@@ -1841,6 +1841,24 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   MODULES after the page's load event + idle, one at a time, mounting nothing; editor only (not embed / play), not on
   Save-Data / 2g / slow-2g; a failure is silent through `chunkReload.quietly` (a background load never raises "A new
   version is ready"); `localStorage.debugPanelPrefetch = 'off'` is the cold-measurement seam.
+  **102-boot-diet-4 — THE OBJECT MENU AND THE VECTOR ROWS LOAD ON FIRST USE.** No boot module may import `objectMenu.js`
+  or `vector/vectorBoot.js` statically (editor boot -8.8 KB gz). They ride ONE lazy file: objectMenu.js imports
+  vectorBoot.js and NOTHING else may (a second importer makes it a chunk of its own, and the export sits at its 900-file
+  ceiling; a codeSplitting group with `includeDependenciesRecursively` dragged boot code onto both pages, and per-group
+  `false` is refused under strict entry signatures). Boot halves: `objectMenuLazy.js` (`loadObjectMenu` /
+  `objectMenuNow` / `objectMenuReady`; Controls keeps the request in `objectContextMenu` and renders when ready, so a
+  first right-click / Shift+F10 waits and is never dropped; ViewportMenu's Selected row shows a disabled Loading row and
+  fills in; a failed load drops the request) and `vector/vectorKeys.js` (the rows that ACT: Alt+V and the four order
+  keys, so Ctrl+K lists them on its first open; the extrude watch; and the load triggers: first vector shape in the
+  scene via vectorGate's `vectorCoreLoaded`, a shape / text selected, the tool or a point edit, VR, Settings or the ?
+  sheet). Until the pen / point rows land, vectorTool / vectorEdit answer a press to each row's DEFAULT key. The idle
+  prefetch fetches the object menu FIRST (`PREFETCH_FIRST`). TRAP, twice measured: an `import()` of a boot module from
+  a lazy module that /play can also reach (debugHooks.js), or a static back-edge from the lazy module to its boot
+  loader, gives the boot module a signature of its own = a new chunk file; publish through `debugHookRegistry` instead.
+  vectorGate.js STAYS in both boots: the check (`cleanVector`) is already in the lazy vectorCore chunk and vectorGate
+  is the hold (an empty stand-in, the record healed when the chunk lands; a failed load keeps refusing). Test pages
+  preload the menu; `localStorage.debugFirstUse = 'cold'` keeps the real path. Suite `menu-on-demand` (built; two
+  peers with the check's chunk throttled, a built 1.84 peer via OLD_APP_URL).
   **99 K2 — ONE COMMIT, ONE SENDER.** `meshCommit.js` (pure) is the only `meshgeo` builder (`meshGeoMessage`/
   `sendMeshGeo`; the wire is byte-identical, proved across two trees by `mesh-commit-two-tree`) and `compactMeshState`
   (what history keeps: Float32 positions/uvs, the partition packed Int32, so `entryBytes` counts what is HELD).

@@ -17,6 +17,9 @@ import {
 import { requestControl, nameOf, letGoOf } from './lockControl';
 import { heldByMe, touchMyLock } from './lockHeld'; // 80a K6
 import { isVectorObject } from './vector/vectorGate.js'; // 64-vector (a boot leaf)
+// 102-boot-diet-4: the vector rows (VR radial, pen / point keys) ride this chunk: one lazy file for both (the export is at
+// its 900-file ceiling); vector/vectorKeys.js loads them through loadObjectMenu on first vector use
+import './vector/vectorBoot.js';
 import { createJoint, detachJoints, jointsFor } from './joints';
 import { addParticlesPreset, removeObjectParticles, burstObjectParticles } from './particleActions';
 import { PARTICLE_PRESETS } from './particlePresets';

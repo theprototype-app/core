@@ -216,6 +216,20 @@ describe('what makes a map redraw', () => {
 		expect(await w.frame()).toEqual([]);
 	});
 
+	test('instances rewritten with the same matrices (kit instancing refills per pass) redraw nothing', async () => {
+		const w = world();
+		const im = new THREE.InstancedMesh(new THREE.BoxGeometry(0.2, 0.2, 0.2), new THREE.MeshStandardMaterial(), 4);
+		im.castShadow = true;
+		w.scene.add(pointLight('A', [0, 3, 0]), im);
+		await w.frame();
+		for (let i = 0; i < 3; i++) {
+			im.instanceMatrix.needsUpdate = true;
+			expect(await w.frame()).toEqual([]);
+		}
+		im.count = 3;
+		expect(await w.frame()).toEqual(['A']);
+	});
+
 	test('a skinned caster in range redraws its light every frame', async () => {
 		const w = world();
 		const bone = new THREE.Bone();

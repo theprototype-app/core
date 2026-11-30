@@ -142,10 +142,40 @@ function put(sig, i, v) {
 }
 
 /**
- * Write a caster's signature into `sig`; true when anything differs from what was there.
- * @param {any} o @param {Float64Array} sig
+ * An instanced caster's matrices, compared by CONTENT. Kit instancing (kitInstancing.js) refills its holders for
+ * EVERY render() call (each pass culls by its own camera and layers), so the attribute's version climbs every frame
+ * while the first pass of each frame draws the same instances in the same places: the version alone would redraw
+ * the sun's map every frame on the Tavern (measured, diag1). The copy is taken only when the version moved.
+ * @param {any} o @param {CasterRec} rec
  */
-function casterSignature(o, sig) {
+function instancesChanged(o, rec) {
+	const a = o.instanceMatrix;
+	const v = attrVersion(a);
+	if (v === rec.instVersion) return false;
+	rec.instVersion = v;
+	const n = Math.min(o.count, a.count) * 16;
+	const src = a.array;
+	let copy = rec.inst;
+	let changed = false;
+	if (!copy || copy.length < n) {
+		copy = rec.inst = new Float32Array(Math.max(n, 16));
+		changed = true;
+	}
+	for (let i = 0; i < n; i++) {
+		if (copy[i] !== src[i]) {
+			copy[i] = src[i];
+			changed = true;
+		}
+	}
+	return changed;
+}
+
+/**
+ * Write a caster's signature into `rec.sig`; true when anything differs from what was there.
+ * @param {any} o @param {CasterRec} rec
+ */
+function casterSignature(o, rec) {
+	const sig = rec.sig;
 	let changed = false;
 	const e = o.matrixWorld.elements;
 	// a resting physics body is never asleep here (sleep is off for dynamics) and jitters by ~1e-7 m a step: a
@@ -170,7 +200,8 @@ function casterSignature(o, sig) {
 	if (put(sig, 16, g ? g.id : -1)) changed = true;
 	if (put(sig, 17, attrVersion(g?.attributes?.position) * 4096 + attrVersion(g?.index))) changed = true;
 	if (put(sig, 18, g ? g.drawRange.start * 1e6 + Math.min(g.drawRange.count, 1e9) : 0)) changed = true;
-	if (put(sig, 19, o.isInstancedMesh ? attrVersion(o.instanceMatrix) * 1e6 + o.count : o.isBatchedMesh ? (o._matricesTexture?.version ?? 0) * 1e6 + (o._instanceInfo?.length ?? 0) : 0)) changed = true;
+	if (put(sig, 19, o.isInstancedMesh ? o.count : o.isBatchedMesh ? (o._matricesTexture?.version ?? 0) * 1e6 + (o._instanceInfo?.length ?? 0) : 0)) changed = true;
+	if (o.isInstancedMesh && instancesChanged(o, rec)) changed = true;
 	if (put(sig, 20, o.layers.mask)) changed = true;
 	if (put(sig, 21, mh)) changed = true;
 	return changed;
@@ -276,7 +307,7 @@ function lightSignature(light, sig, camera) {
 
 // ---- per-scene and per-light state ---------------------------------------------------------------------------
 
-/** @typedef {{sig: Float64Array, sphere: number[], seen: number, animated: boolean}} CasterRec */
+/** @typedef {{sig: Float64Array, sphere: number[], seen: number, animated: boolean, inst: Float32Array | null, instVersion: number}} CasterRec */
 /** @typedef {{sig: Float64Array, dirty: boolean, epoch: number, seen: number, drawnAt: number, drawn: number, ours: boolean}} LightRec */
 
 /** @type {WeakMap<any, {live: Map<any, CasterRec>}>} */
@@ -285,6 +316,9 @@ const sceneState = new WeakMap();
 const lightState = new WeakMap();
 /** @type {Set<any>} lights we have touched (to hand them back when switched off) */
 const touched = new Set();
+
+/** the suites' and the probe's "why did it redraw": the casters that changed in the last check, per light the last reason */
+const why = { on: false, casters: /** @type {string[]} */ ([]), lights: /** @type {Record<string, string>} */ ({}) };
 
 /** changed spheres of this check, flat [x, y, z, r, ...] (r = Infinity: no known bounds, touches every light) */
 const changes = { list: /** @type {number[]} */ ([]) };
@@ -313,6 +347,7 @@ function checkCasters(scene, camera) {
 	}
 	const live = st.live;
 	changes.list.length = 0;
+	if (why.on) why.casters.length = 0;
 	const mask = camera?.layers;
 	const visit = (/** @type {any} */ o) => {
 		if (o.visible === false) return;
@@ -320,13 +355,14 @@ function checkCasters(scene, camera) {
 			let rec = live.get(o);
 			const fresh = !rec;
 			if (!rec) {
-				rec = { sig: new Float64Array(CASTER_SIG).fill(NaN), sphere: [0, 0, 0, Infinity], seen: 0, animated: false };
+				rec = { sig: new Float64Array(CASTER_SIG).fill(NaN), sphere: [0, 0, 0, Infinity], seen: 0, animated: false, inst: null, instVersion: -1 };
 				live.set(o, rec);
 			}
-			const changed = casterSignature(o, rec.sig);
+			const changed = casterSignature(o, rec);
 			rec.animated = isAnimated(o);
 			rec.seen = frameNo;
 			if (changed || fresh || rec.animated) {
+				if (why.on && why.casters.length < 12) why.casters.push((fresh ? 'new ' : rec.animated ? 'animated ' : 'changed ') + (o.name || o.type) + ' ' + o.uuid.slice(0, 8));
 				// where it was AND where it is now: a light that saw it leave must forget it too
 				if (!fresh) pushSphere(changes.list, rec.sphere);
 				casterSphere(o, rec.sphere);
@@ -340,6 +376,7 @@ function checkCasters(scene, camera) {
 	// gone: removed, hidden, castShadow off, another layer
 	for (const [o, rec] of live) {
 		if (rec.seen === frameNo) continue;
+		if (why.on && why.casters.length < 12) why.casters.push('gone ' + (o.name || o.type) + ' ' + o.uuid.slice(0, 8));
 		pushSphere(changes.list, rec.sphere);
 		live.delete(o);
 	}
@@ -411,13 +448,29 @@ function schedule(lights, scene, camera, force) {
 		const rec = lightRec(light);
 		// somebody else runs this light by hand (three's own API): leave it alone
 		if (sh.autoUpdate === false && !rec.ours) continue;
+		const was = rec.dirty;
+		/** @type {string} */
+		let reason = was ? 'held' : '';
 		if (!checked) {
-			if (lightSignature(light, rec.sig, camera)) rec.dirty = true;
-			if (rec.seen !== frameNo - 1 && rec.seen !== frameNo) rec.dirty = true;
-			if (!rec.dirty && touches(light, changes.list)) rec.dirty = true;
+			if (lightSignature(light, rec.sig, camera)) {
+				rec.dirty = true;
+				reason ||= 'light';
+			}
+			if (rec.seen !== frameNo - 1 && rec.seen !== frameNo) {
+				rec.dirty = true;
+				reason ||= 'back in the list';
+			}
+			if (!rec.dirty && touches(light, changes.list)) {
+				rec.dirty = true;
+				reason ||= 'caster';
+			}
 			rec.seen = frameNo;
 		}
-		if (force || rec.epoch !== epoch || sh.map === null || sh.needsUpdate === true) rec.dirty = true;
+		if (force || rec.epoch !== epoch || sh.map === null || sh.needsUpdate === true) {
+			rec.dirty = true;
+			reason ||= force ? 'forced' : rec.epoch !== epoch ? 'marked: ' + lastReason : sh.map === null ? 'no map' : 'asked';
+		}
+		if (why.on && rec.dirty) why.lights[(light.name || light.type) + ' ' + light.uuid.slice(0, 8)] = reason;
 		rec.epoch = epoch;
 		rec.ours = true;
 		touched.add(light);
@@ -549,6 +602,14 @@ export function setShadowUpdatesEnabled(on) {
 /** The counters (Statistics reads drawnLastFrame; the suites read the totals). */
 export function shadowUpdateStats() {
 	return { ...stats, cubeBudget: cubeBudget === Infinity ? null : cubeBudget, enabled, epoch, lastReason, frame: frameNo };
+}
+
+/** Diagnostics (the suites, perf-shadows.cjs): collect why lights redrew. @param {boolean} on */
+export function shadowUpdateWhy(on = true) {
+	why.on = !!on;
+	const out = { casters: [...why.casters], lights: { ...why.lights } };
+	why.lights = {};
+	return out;
 }
 
 /** zero the totals (the suites, between cases) */

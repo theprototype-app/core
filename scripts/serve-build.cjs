@@ -5,7 +5,9 @@
 // export-manifest.json, which the in-app exporter reads — are not there. The export suites and
 // a manual export proof run against this instead:
 //
-//   node scripts/serve-build.cjs [--port 5323] [--dir build] [--http] [--inject-cf-beacon]
+//   node scripts/serve-build.cjs [--port 5323] [--host 127.0.0.1] [--dir build] [--http] [--inject-cf-beacon]
+//
+// --host (default 127.0.0.1, or SERVE_BUILD_HOST): loopback only unless asked, like the other test servers.
 //
 // --inject-cf-beacon (36-int-121) does what Cloudflare Pages Web Analytics does to every HTML
 // response: the beacon <script> before </body>. The export must strip it (exportCore.stripHostInjected).
@@ -27,6 +29,7 @@ const arg = (name, def) => {
 	return i >= 0 && args[i + 1] ? args[i + 1] : def;
 };
 const PORT = Number(arg('--port', process.env.PORT || '5323'));
+const HOST = arg('--host', process.env.SERVE_BUILD_HOST || '127.0.0.1');
 const DIR = path.resolve(ROOT, arg('--dir', 'build'));
 const PLAIN = args.includes('--http');
 // 94 SP3: `--gzip` compresses text responses the way Cloudflare Pages does, so a THROTTLED boot
@@ -114,4 +117,4 @@ if (!fs.existsSync(path.join(DIR, 'index.html'))) {
 const server = PLAIN
 	? http.createServer(handle)
 	: https.createServer({ cert: fs.readFileSync(path.join(ROOT, 'certs/localhost.crt')), key: fs.readFileSync(path.join(ROOT, 'certs/localhost.key')) }, handle);
-server.listen(PORT, () => console.log(`serve-build: ${PLAIN ? 'http' : 'https'}://localhost:${PORT}/ -> ${path.relative(ROOT, DIR)}`));
+server.listen(PORT, HOST, () => console.log(`serve-build: ${PLAIN ? 'http' : 'https'}://localhost:${PORT}/ -> ${path.relative(ROOT, DIR)}`));

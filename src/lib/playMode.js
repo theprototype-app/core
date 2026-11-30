@@ -329,7 +329,19 @@ function maybeSimOnPlay() {
 			const play = get(sp.scenePlay);
 			// a sim already running anywhere (ours or a peer's) means there is nothing
 			// to start — the quiet skip, never toggleSimulation's busy toast
-			if (get(ph.simulating) || get(ph.remoteSimulating)) return none();
+			if (get(ph.simulating)) return none();
+			// mac-play-walls-guest: a PEER steps the level's world, so ours is the query world built from our scene
+			// (physics.playerWorldRuntime): the walker holds still until it has stepped, as for a world we start
+			if (get(ph.remoteSimulating)) {
+				cc.expectWorld?.('coming');
+				ph.playerWorldRuntime?.();
+				// mac-walls-load-hold: it settles like a start does: no query world once rapier is in (the run ended
+				// meanwhile, or rapier failed) answers 'none' at once, never the 30 s net
+				Promise.resolve(ph.warmup?.())
+					.then(() => { if (!ph.playerWorldRuntime?.()) cc.expectWorld?.('none'); })
+					.catch(() => cc.expectWorld?.('none'));
+				return;
+			}
 			if (play.simOnPlay === true) return start();
 			// 78 F11: A WALK LEVEL RUNS ITS WORLD BY ITSELF. Set to walk (or a walking Character
 			// Controller) with nothing dynamic in it, the run is only the player's world — walls,

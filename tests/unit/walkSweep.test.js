@@ -18,7 +18,8 @@ import RAPIER from '@dimforge/rapier3d-compat';
 
 /** the world the mocked physics module answers with (null = no simulation) */
 let rt = null;
-vi.mock('$lib/physics', () => ({ physicsRuntime: () => rt }));
+// mac-play-walls-guest: the walker asks for the world ITS PLAYER collides with (playerWorldRuntime): the fixture world
+vi.mock('$lib/physics', () => ({ physicsRuntime: () => rt, playerWorldRuntime: () => rt }));
 
 import { resolveWalk, walkFrame, collideRigStep, resetWalker, setCharControl } from '../../src/lib/charController.js';
 import { slideMove } from '../../src/lib/dungeonPlay.js';

@@ -324,7 +324,8 @@ let built = null;
 /** the live rapier world, or null @returns {any} */
 function runtime() {
 	try {
-		return physicsRef?.physicsRuntime?.() ?? null;
+		// mac-play-walls-guest: a guest's query world takes the leaf too (read only: a door never keeps one alive)
+		return physicsRef?.playerWorldRuntime ? physicsRef.playerWorldRuntime({ ask: false }) : (physicsRef?.physicsRuntime?.() ?? null);
 	} catch {
 		return null;
 	}

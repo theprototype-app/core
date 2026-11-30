@@ -3484,6 +3484,25 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   (`PLAY_API_QUEUE`; drops counted in one console line a second). A new third-party entry point hands out
   `apiToast` — `tests/unit/playNotices` pins the four; suite `play-notices-api`. A `{ play: '<icon>' }` core call
   site must carry only the app's own words: wrap a third party's text and it is an API notice.
+- **A GUEST'S WALLS ARE A QUERY WORLD OF ITS OWN** (mac-play-walls-guest). `world` exists only on the STEPPING peer, so
+  every other peer in Play had no colliders at all: its walker fell to the 'plane' tier and walked through every wall,
+  gate and step whenever the host's world ran (host in Play, or back in the editor with the run still going; measured
+  4 m behind a 1.5 m wall). The walker, the built-in flier and a pack door's moving leaf now ask
+  `physics.playerWorldRuntime()` (never `physicsRuntime()`, which stays "the world this peer STEPS" for every
+  authority reader): the stepping world, else, while a PEER steps, a QUERY WORLD (`sim/queryWorld.js`) built from this
+  peer's own scene with startSimulation's collider specs (every top-level object; sensors and water left out, the
+  walker passes them), the bodies the other peer simulates and flow-animated platforms as KINEMATIC COPIES of their
+  replicated poses, the ground slabs and the scatter. Stepped for queries only (no gravity, no dynamic, no events),
+  rescanned every 250 ms or on a graph / revision / lock change (a row is rebuilt only when its key moved; the spec
+  is measured only then), freed when we step, when the run stops, or 2 s after the last ask. A stepping peer that
+  LEAVES leaves its walls (the query world stays until Play ends); a run that STOPS takes them, as from its own
+  player. Nothing on the wire, no save, the owner unchanged. Touch judging was already per player (sensors 78 F10,
+  kit pickups, checkpoints/portals): the PLAYER'S OWNER DECIDES, and the host never sees a guest's capsule (it lives
+  in the guest's query world, which has no event queue), so nothing fires twice. A unit mock of `$lib/physics` for
+  the walker must export `playerWorldRuntime` (vitest throws on a missing mock export, and the walker's catch then
+  reads "no world"). Cost on the Mac, the Tavern: 368 colliders, ~0.7 ms a frame (step 0.09, scan 0.6 avg / 7 ms max
+  every 250 ms), 393 KB of world state beside the host's 410 KB. `sim/queryWorld.js` is imported STATICALLY: a lazy
+  import minted a chunk and the build's 900-file ceiling is exact.
 - **AT PLAY ENTRY THE WORLD IS NOT THERE YET, AND UNDER LOAD FOR SECONDS** (mac-walls-load-hold). sim-on-play builds
   it after Play opens (imports, rapier, the build): 2.5 s solo on the Mac, 5 s at N=6, over 10 s on the Deck, and a new
   world answers no scene query until it has stepped. The built-in flier had NO wait (`collideRigStep`: no world = fly
@@ -3492,7 +3511,11 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   wait for a world that is 'coming' until it has stepped (the flier in a walk level also for sim-on-play's verdict; a
   fly scene with no world coming flies at once, 21-E6 parity); the caps are a 30 s net for a promise that never
   settles, because a start that is refused or fails already answers 'none'. A suite that measures walls waits for the
-  world first; one that measures Play entry delays rapier (`page.route(/rapier3d/)`), not the box's load.
+  world first; one that measures Play entry delays rapier (`page.route(/rapier3d/)`), not the box's load. A guest's
+  wait (the query world) settles too: no query world once rapier is in answers 'none'. **RAPIER'S `init()` IS NOT
+  RE-ENTRANT**: two overlapping calls instantiate the wasm twice and a world built between them dies on the second
+  ("unreachable", "memory access out of bounds" from its finalizers, a walker on the 'plane'); `physics.warmup()` is
+  single-flight (`sim/singleFlight.js`), so call it, never `RAPIER.init()` beside it.
 - **A LEVEL WITH NO DYNAMIC BODY STARTS NO SIMULATION, so its walker collides with nothing** — every kit level ships a
   crate or a barrel for that reason (levelTemplates unit test).
 - **A sliced load changes what "right after" means.** Since 33-scene-load, `applySession` empties the objects before

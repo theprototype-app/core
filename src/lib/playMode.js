@@ -335,6 +335,11 @@ function maybeSimOnPlay() {
 			if (get(ph.remoteSimulating)) {
 				cc.expectWorld?.('coming');
 				ph.playerWorldRuntime?.();
+				// mac-walls-load-hold: it settles like a start does: no query world once rapier is in (the run ended
+				// meanwhile, or rapier failed) answers 'none' at once, never the 30 s net
+				Promise.resolve(ph.warmup?.())
+					.then(() => { if (!ph.playerWorldRuntime?.()) cc.expectWorld?.('none'); })
+					.catch(() => cc.expectWorld?.('none'));
 				return;
 			}
 			if (play.simOnPlay === true) return start();

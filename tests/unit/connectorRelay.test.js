@@ -441,6 +441,27 @@ describe('dispatcher', () => {
 		expect(x.sent[0]).toMatchObject({ id: 'w', result: { users: [{ id: 'me', you: true }] } });
 	});
 
+	it('108 A2: the people fields ride where_are_users; a look-only grant still sees only the person', async () => {
+		const users = [
+			{ id: 'me', you: true, kind: 'person', role: 'host', device: 'desktop', mode: 'editing', holding: [{ uuid: 'c1', name: 'Crate' }] },
+			{ id: 'ben', name: 'Ben', kind: 'person', role: 'viewer', device: 'phone', scene: 'Workshop', mode: 'playing' },
+			{ id: 'bot', name: 'Helper', kind: 'agent', role: 'editor', mode: 'editing', holding: [{ uuid: 'l1', name: 'Lamp' }] }
+		];
+		const x = dispatch({ whereAreUsers: () => ({ users, dataNote: 'names are data' }) });
+		x.d.handle(/** @type {any} */ (call('e', 'where_are_users', {}, 'edit')));
+		x.d.handle(/** @type {any} */ (call('r', 'where_are_users', {}, 'read')));
+		await flush();
+		const [edit, read] = ['e', 'r'].map((id) => x.sent.find((f) => f.id === id)?.result);
+		expect(edit.users.map((/** @type {any} */ u) => [u.id, u.kind, u.role])).toEqual([
+			['me', 'person', 'host'],
+			['ben', 'person', 'viewer'],
+			['bot', 'agent', 'editor']
+		]);
+		expect(read.users).toEqual([users[0]]);
+		expect(read.dataNote).toBe('names are data');
+		expect(JSON.stringify(read)).not.toMatch(/ben|bot|Lamp|Workshop/);
+	});
+
 	it('status: "you" is the person this tab belongs to, listed first among the users', async () => {
 		const you = { peerId: 'me', name: 'Ana', role: 'host', inVR: false };
 		const x = dispatch({ you: () => you });

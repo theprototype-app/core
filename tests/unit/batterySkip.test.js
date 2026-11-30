@@ -13,7 +13,10 @@ import path from 'node:path';
 const require = createRequire(import.meta.url);
 const TOOL = path.resolve('scripts/ci/battery-desk.cjs');
 const { skipOf, statusOf, skipLine, servePortUrl, builtPick, deskEntries, classify } = require(TOOL);
+const battery = require('../../tests/e2e/battery.json');
 
+const SIX = ['csp-build', 'levels-export', 'stale-chunk', 'text-export', 'vector-2d-export', 'stale-deploy-swap'];
+const FIVE = SIX.filter((n) => n !== 'stale-deploy-swap');
 const b = { suites: { a: 1, exp: 1, other: 1, own: 1 }, modules: {}, desk: { built: ['exp'], 'built-serve': ['own'] }, skip: {}, optional: {}, ci: {}, shards: 1 };
 const clean = { rc: 0, pass: 0, fail: 0 };
 
@@ -76,6 +79,28 @@ describe('desk.built-serve: built, on a port of its own', () => {
 	it('its APP_URL is the built server with the port swapped', () => {
 		expect(servePortUrl('https://localhost:7550/', '7552')).toBe('https://localhost:7552/');
 		expect(servePortUrl('https://theprototype.app:7509/x/', '7511')).toBe('https://theprototype.app:7511/x/');
+	});
+});
+
+describe('the real battery.json: the six SKIP-on-dev suites', () => {
+	const built = battery.desk.built;
+	const serve = battery.desk['built-serve'];
+	it('the five APP_URL suites are desk.built; stale-deploy-swap is desk.built-serve only', () => {
+		for (const n of FIVE) expect(built, n).toContain(n);
+		expect(serve).toEqual(['stale-deploy-swap']);
+		expect(built).not.toContain('stale-deploy-swap');
+		const known = new Set(deskEntries(battery).map((/** @type {[string, number]} */ [n]) => n));
+		for (const n of serve) expect(known.has(n), n).toBe(true);
+	});
+	it('each one SKIPs on a dev server with a line the summary reads as SKIP (needs a built app)', () => {
+		for (const n of SIX) {
+			const src = fs.readFileSync(path.resolve('tests/e2e', `${n}.test.cjs`), 'utf8');
+			const m = /console\.log\('(SKIP[^']*)'\)/.exec(src);
+			expect(m, n).toBeTruthy();
+			expect(skipOf(battery, n, `${m?.[1]}\n`, clean), n).toBe('needs a built app');
+		}
+		// stale-deploy-swap serves build/ itself, on APP_URL's port
+		expect(fs.readFileSync(path.resolve('tests/e2e/stale-deploy-swap.test.cjs'), 'utf8')).toMatch(/new URL\(h\.URL\)\.port/);
 	});
 });
 

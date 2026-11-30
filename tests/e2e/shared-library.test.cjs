@@ -597,6 +597,15 @@ h.run(async () => {
 	await A.page.locator('[role=menu]').getByText('Clear filters', { exact: true }).first().click();
 	await A.page.waitForTimeout(400);
 	h.check((await gridCount()) === before, 'Clear filters puts them all back');
+	// and the menu is GONE: a menu left up puts its full-viewport backdrop over every card,
+	// so section 21's first press would only dismiss it. Asserted, not assumed; Escape after
+	// a red check so one fault does not cascade into a 30 s timeout below.
+	const filterMenusLeft = await A.page.locator('[role=menu]').count();
+	h.check(filterMenusLeft === 0, 'Clear filters closes the filter menu (' + filterMenusLeft + ' left open)');
+	if (filterMenusLeft) {
+		await A.page.keyboard.press('Escape');
+		await A.page.waitForTimeout(300);
+	}
 
 	// ---- 21. the batch menu acts on the SET ---------------------------------------
 	const two = await A.page.evaluate(async () => {
@@ -607,7 +616,13 @@ h.run(async () => {
 	});
 	await A.page.waitForTimeout(500);
 	await A.page.locator('[data-card-id="' + two[0] + '"]').click();
-	await A.page.locator('[data-card-id="' + two[1] + '"]').click({ modifiers: ['Control'] });
+	// ControlOrMeta: Cmd on macOS, where a Ctrl+click is a SECONDARY click and opens the card
+	// menu for that one card under the pointer (measured: "Share with peers", and that menu
+	// then intercepts the right-click below). The app adds to a selection on ctrlKey || metaKey.
+	await A.page.locator('[data-card-id="' + two[1] + '"]').click({ modifiers: ['ControlOrMeta'] });
+	await A.page.waitForTimeout(200);
+	h.check((await A.page.locator('[role=menu]').count()) === 0,
+		'the add-to-selection click opens no menu of its own');
 	await A.page.locator('[data-card-id="' + two[1] + '"]').click({ button: 'right' });
 	await A.page.waitForTimeout(300);
 	const batchShare = A.page.locator('[role=menu]').getByText('Share 2 items', { exact: true }).first();

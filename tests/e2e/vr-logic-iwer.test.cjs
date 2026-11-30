@@ -12,7 +12,8 @@
 //      a typed number through the VR keyboard, Rename too — each one undo step, replicated
 //   A. + Node opens the palette; a node type lands in the middle of the view, selected (B sees it); the
 //      pad's Delete removes it (B too) and undo brings it back
-//   R. a desktop peer's edit (B renames a node) redraws the panel on A
+//   R. a desktop peer's edit (B renames a node) redraws the panel on A — once A lets go of the box (80a: while A holds
+//      it, B's edit is refused and B is told)
 //   V. a VIEWER (cloud roles) gets the panel read-only: a pad press changes nothing and says why
 //   G. a grip on the panel carries it; letting go pins it there
 //   C. 2.0 N2: the read-only CODE sheet (flag codeView) — no Code button with the flag off; with it on, Code shows the
@@ -262,19 +263,20 @@ h.run(async () => {
 	// ---- R. a desktop peer's edit redraws the panel ------------------------------------------------------
 	if (want('R')) {
 		console.log('\n=== R. B edits on the desktop ===');
-		// fix-test-health-1: A has HELD the box since row 0 selected it (80a K3, the default "Lock while selected"
-		// mode: a peer's edit of an object somebody holds is refused and healed back). A lets go first (Release:
-		// out of the selection); the panel stays on the box's flow, and B's edit is then B's to make.
-		await g((u) => window.__tp.test.v1.lockControl.letGoOf([u]), ids.box);
-		await settle(4);
-		d = await dbg();
-		h.check(d.open && d.visible && d.graphId === ids.box, `letting go of the box keeps the panel on its flow (${JSON.stringify({ open: d.open, visible: d.visible, graph: d.graphId === ids.box })})`);
-		await h.eventually(
-			() => B.page.evaluate((u) => { let v; window.__tp.test.v1.lockedObjects.subscribe((x) => (v = x))(); return JSON.stringify(v ?? {}).includes(u); }, ids.box),
-			(held) => held === false,
-			'B sees the box let go',
-			10000
-		);
+		// 80a (locks, 21 Nov — after this suite): the room's default lock mode holds an object for the peer editing it, and
+		// A is (the VR panel's presses, its selection), so a desktop peer's edit of the box's flow is NOT kept: B's copy is
+		// healed back and B is told. That is the rule; the row first proves it, then lets go of the box on A (Release) and
+		// proves what it is about — a peer's edit redraws A's panel.
+		const label = async (p) => (await graphOn(p, ids.box))?.nodes.find((n) => n.id === ids.s)?.data?.label;
+		const locksOnB = () => B.page.evaluate(() => { let v; window.__tp.test.v1.lockedObjects.subscribe((x) => (v = x))(); return (v ?? []).map((r) => r[1]); });
+		h.check((await locksOnB()).includes(ids.box), 'premise: B sees the box held by A (the VR edits lock it)');
+		await B.page.evaluate(([gid, nid]) => window.__tp.test.v1.nodesHandler.setNodeData(nid, { label: 'Turn rate' }, gid), [ids.box, ids.s]);
+		await h.eventually(() => label(B.page), (l) => l === 'Spin', "80a: while A holds the box, B's rename is not kept (B's copy heals back)", 10000);
+		await h.eventually(() => B.page.evaluate(() => { let v; window.__tp.test.v1.notifications.subscribe((x) => (v = x))(); return (v ?? []).map((n) => n.text).join(' | '); }), (t) => /is editing "Box", so your change was not kept/.test(t), '…and B is told why (the holder is editing the box)', 10000);
+		h.check((await label(page)) === 'Spin' && (await dbg()).cards.find((c) => c.id === ids.s)?.label === 'Spin', "…and A's flow and panel keep the name");
+		await page.evaluate((box) => window.__tp.test.v1.lockControl.letGoOf([box]), ids.box);
+		await h.eventually(locksOnB, (l) => !l.includes(ids.box), 'A lets go of the box (Release): B sees it free', 10000);
+		h.check((await dbg()).open && (await dbg()).graphId === ids.box, "premise: A's panel still shows the box's flow");
 		const draws0 = (await dbg()).panelDraws;
 		await B.page.evaluate(([gid, nid]) => window.__tp.test.v1.nodesHandler.setNodeData(nid, { label: 'Turn rate' }, gid), [ids.box, ids.s]);
 		await h.eventually(async () => (await dbg()).cards.find((c) => c.id === ids.s)?.label, (l) => l === 'Turn rate', "B's rename shows on A's panel", 10000);

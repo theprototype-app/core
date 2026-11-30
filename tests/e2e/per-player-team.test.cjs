@@ -163,7 +163,18 @@ h.run(async () => {
 		20000
 	);
 
-	// a reload: B comes back on the SAME team (the map is the authority's, the reloaded peer is announced again)
+	// a reload: B comes back on the SAME team (the map is the authority's, the reloaded peer is announced again).
+	// f076783b (24 Nov, the day after this check was written): a guest that reloads comes back BY ITSELF — its returning
+	// link proves itself with the secret the host gave it (rejoinLinks.js) and the host admits it again with no card.
+	// This check used to wait for a knock and approve it; it now proves there is none and that B is back on its own.
+	const oldB = B.id;
+	await E(A, (id) => {
+		const w = /** @type {any} */ (window);
+		w.__pptKnocks = [];
+		w.__tp.test.v1.pendingApprovals.subscribe((/** @type {any[]} */ list) => {
+			for (const c of list ?? []) if ((c?.peerId ?? c?.[0]) === id) w.__pptKnocks.push(c?.status ?? 'card');
+		});
+	}, oldB);
 	await h.freshReload(B);
 	await h.answerRestore(B);
 	B.id = await B.page.evaluate(
@@ -177,16 +188,21 @@ h.run(async () => {
 				}, 250);
 			})
 	);
-	// fix-test-health-1: B is the HOST (h.connect(A, B) = A dials B), so this is a host reload. Since v1.78.1
-	// (f076783b, "Sessions reconnect by themselves after the host reloads") the guest re-dials its reloaded host
-	// and proves it holds the rejoin secret, so the session links again with NO card on either side. The old
-	// manual requestConnect(host -> guest) + approvePeer waited for a knock that path never makes.
+	h.check(B.id === oldB, `the reloaded guest keeps its session id (${B.id} / ${oldB})`);
 	await h.eventually(
-		async () => [await linkedTo(A, B.id), await linkedTo(B, A.id), await cards(A), await cards(B)],
-		([ab, ba, ca, cb]) => ab && ba && ca === 0 && cb === 0,
-		'the session links again after the host reloads (no card: the guest re-dials and proves it)',
+		() =>
+			E(A, (id) => {
+				/** @type {any} */
+				let p;
+				/** @type {any} */ (window).__tp.test.v1.peers.subscribe((/** @type {any} */ v) => (p = v))();
+				return !!p?.connections?.[id]?.open;
+			}, B.id),
+		(v) => v === true,
+		'the reloaded guest is back on the host by itself (its returning link is open again)',
 		30000
 	);
+	const knocks = await E(A, () => /** @type {any} */ (window).__pptKnocks);
+	h.check(knocks.length === 0, `…with no knock: the host never showed a card for it (${JSON.stringify(knocks)})`);
 	await play(B);
 	await h.eventually(
 		async () => [await hud(A), await hud(B)],

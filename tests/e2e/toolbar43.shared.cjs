@@ -87,6 +87,18 @@ async function sidebar(page, { side = 'right', open = true, full = false, w = 32
 	}, { side, open, full, w });
 	await page.waitForTimeout(700);
 }
+/** mac-test-health-2: 103 H15's HUD grid (styles/hud.css, v1.79.0) — the corner stacks stand --hud-inset in from the free
+ * viewport's edge (12 px; 16 before H15) and --hud-inset-bottom up (16), and the bar's band ends one --hud-gap (6 px; 7+
+ * before) beside a stack. Measured (calc(N px * --ui-scale)), never parseFloat; the pre-H15 numbers when absent.
+ * @param {any} page */
+const hudGrid = (page) =>
+	page.evaluate(() => {
+		const px = (/** @type {string} */ n) => { if (!getComputedStyle(document.documentElement).getPropertyValue(n).trim()) return NaN; const d = document.createElement('div'); d.style.cssText = 'position:absolute;visibility:hidden;width:var(' + n + ')'; document.body.appendChild(d); const w = d.getBoundingClientRect().width; d.remove(); return w; };
+		const inset = px('--hud-inset');
+		if (!Number.isFinite(inset)) return { inset: 16, bottom: 16, clear: 7 };
+		const bottom = px('--hud-inset-bottom');
+		return { inset, bottom: Number.isFinite(bottom) ? bottom : 16, clear: px('--hud-gap') - 0.5 };
+	});
 const rect = (page, sel) => page.evaluate((s) => { const el = document.querySelector(s); if (!el) return null; const r = el.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height }; }, sel);
 /** the bar's cells as drawn (ids / titles, Play as __spacer) */
 const barCells = (page) => page.evaluate(() => [...document.querySelector('#controls-pill .hud-bar-row').children].map((el) => (el.querySelector('#play-button') ? '__spacer' : el.id || el.getAttribute('title'))));
@@ -441,41 +453,42 @@ h.run(async () => {
 			await P.evaluate(() => window.__tp.test.v1.explorerClose.set(false));
 			await P.waitForTimeout(900);
 			const inset = await P.evaluate(() => parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--bottom-inset')) || 0);
+			const G = await hudGrid(P);
 			h.check(inset > 100, T + `premise: a docked Explorer opens a bottom dock (${inset}px)`);
 			await sidebar(P, { side: 'right', full: true, w: 420 });
 			let g = await sbGeom(P);
 			h.check(g.right.shown && g.right.full && g.right.w === 420, T + `premise: the right sidebar is pinned at 420 (${JSON.stringify(g.right)})`);
 			let r = await rect(P, '#hud-stack-right');
-			h.check(Math.abs(1440 - r.right - (420 + 16)) <= 2, T + `J5: lifted, the right stack sits beside the pinned sidebar (gap ${Math.round(1440 - r.right)}, want 436)`);
-			h.check(Math.abs(900 - r.bottom - (inset + 16)) <= 2, T + `J5: …and above the dock (${Math.round(900 - r.bottom)} vs ${inset + 16})`);
+			h.check(Math.abs(1440 - r.right - (420 + G.inset)) <= 2, T + `J5: lifted, the right stack sits beside the pinned sidebar (gap ${Math.round(1440 - r.right)}, want ${420 + G.inset})`);
+			h.check(Math.abs(900 - r.bottom - (inset + G.bottom)) <= 2, T + `J5: …and above the dock (${Math.round(900 - r.bottom)} vs ${inset + G.bottom})`);
 			const reach = await P.evaluate(() => { const el = document.getElementById('chat-button'); const b = el.getBoundingClientRect(); const hit = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2); return !!hit && el.contains(hit); });
 			h.check(reach, T + 'J5: the chat button is reachable — nothing covers it');
 			let l = await rect(P, '#hud-stack-left');
-			h.check(Math.abs(l.left - 16) <= 1, T + `J5: the left stack (no sidebar on its side) stays in its corner (${Math.round(l.left)})`);
+			h.check(Math.abs(l.left - G.inset) <= 1, T + `J5: the left stack (no sidebar on its side) stays in its corner (${Math.round(l.left)}, want ${G.inset})`);
 			await shot(P, `j5-pinned-docked-${theme}`);
 			// the dock hidden: back on the floor, still beside the sidebar
 			await P.evaluate(() => window.__tp.test.v1.explorerClose.set(true));
 			await P.waitForTimeout(700);
 			r = await rect(P, '#hud-stack-right');
-			h.check(Math.abs(900 - r.bottom - 16) <= 2 && Math.abs(1440 - r.right - 436) <= 2, T + `J5: dock hidden → the stack drops back down, beside the sidebar (bottom ${Math.round(900 - r.bottom)}, right ${Math.round(1440 - r.right)})`);
+			h.check(Math.abs(900 - r.bottom - G.bottom) <= 2 && Math.abs(1440 - r.right - (420 + G.inset)) <= 2, T + `J5: dock hidden → the stack drops back down, beside the sidebar (bottom ${Math.round(900 - r.bottom)}, right ${Math.round(1440 - r.right)})`);
 			// the left side, pinned
 			await sidebar(P, { side: 'left', full: true, w: 360 });
 			g = await sbGeom(P);
 			l = await rect(P, '#hud-stack-left');
 			r = await rect(P, '#hud-stack-right');
-			h.check(Math.abs(l.left - (g.leftX + 360 + 16)) <= 2 && Math.abs(1440 - r.right - 16) <= 2, T + `J5: a pinned LEFT sidebar moves the left stack (${Math.round(l.left)}) and frees the right one (${Math.round(1440 - r.right)})`);
+			h.check(Math.abs(l.left - (g.leftX + 360 + G.inset)) <= 2 && Math.abs(1440 - r.right - G.inset) <= 2, T + `J5: a pinned LEFT sidebar moves the left stack (${Math.round(l.left)}) and frees the right one (${Math.round(1440 - r.right)})`);
 			// unpinned: dock-fixes item 4 (device lab UI-3) — the corner stacks live in the FREE viewport, so an unpinned
 			// column moves the stack beside it too (43's brief moved them for PINNED columns only)
 			await sidebar(P, { side: 'left', full: false, w: 360 });
 			l = await rect(P, '#hud-stack-left');
-			h.check(Math.abs(l.left - (360 + 16)) <= 1, T + `J5: an UNPINNED sidebar puts the stack in the free viewport's corner, beside it (${Math.round(l.left)})`);
+			h.check(Math.abs(l.left - (360 + G.inset)) <= 1, T + `J5: an UNPINNED sidebar puts the stack in the free viewport's corner, beside it (${Math.round(l.left)})`);
 			// the option off: the corner, as before
 			await sidebar(P, { side: 'right', full: true, w: 420 });
 			await P.evaluate(() => window.__tp.test.v1.hudStackLift.set(false));
 			await P.waitForTimeout(400);
 			r = await rect(P, '#hud-stack-right');
 			// the lift is about the BOTTOM dock; beside an open column the free-viewport rule still applies (item 4)
-			h.check(Math.abs(1440 - r.right - (420 + 16)) <= 1, T + `J5: lift OFF → the stack stays beside the column, in the free viewport's corner (${Math.round(1440 - r.right)})`);
+			h.check(Math.abs(1440 - r.right - (420 + G.inset)) <= 1, T + `J5: lift OFF → the stack stays beside the column, in the free viewport's corner (${Math.round(1440 - r.right)})`);
 			await sidebar(P, { open: false });
 		}
 
@@ -483,6 +496,7 @@ h.run(async () => {
 		if (want('j8clamp') && theme === 'dark') {
 			// ---- J8: the bar never crosses a pinned sidebar — a drag, Move toolbar's arrows ----------------
 			await P.evaluate(() => window.__tp.test.v1.hudStackLift.set(true));
+			const { clear } = await hudGrid(P);
 			for (const side of ['right', 'left']) {
 				await sidebar(P, { side, full: true, w: 480 });
 				const g = await sbGeom(P);
@@ -497,7 +511,7 @@ h.run(async () => {
 				await P.mouse.up();
 				await P.waitForTimeout(400);
 				let bar = await rect(P, '#controls-pill');
-				const okDrag = side === 'right' ? bar.right <= Math.min(edge, stack.left) - 7 : bar.left >= Math.max(edge, stack.right) + 7;
+				const okDrag = side === 'right' ? bar.right <= Math.min(edge, stack.left) - clear : bar.left >= Math.max(edge, stack.right) + clear;
 				h.check(okDrag, T + `J8: dragged toward the pinned ${side} sidebar, the bar stops clear of it and of the corner buttons (bar ${Math.round(bar.left)}..${Math.round(bar.right)}, sidebar edge ${Math.round(edge)}, stack ${Math.round(stack.left)}..${Math.round(stack.right)})`);
 				// Move toolbar (armed) + a burst of Shift+arrows
 				await closeMenus(P);
@@ -508,7 +522,7 @@ h.run(async () => {
 				await P.keyboard.press('Enter');
 				await P.waitForTimeout(400);
 				bar = await rect(P, '#controls-pill');
-				const okArm = side === 'right' ? bar.right <= Math.min(edge, stack.left) - 7 : bar.left >= Math.max(edge, stack.right) + 7;
+				const okArm = side === 'right' ? bar.right <= Math.min(edge, stack.left) - clear : bar.left >= Math.max(edge, stack.right) + clear;
 				h.check(okArm, T + `J8: Move toolbar's arrows stop at the ${side} sidebar too (bar ${Math.round(bar.left)}..${Math.round(bar.right)}, edge ${Math.round(edge)})`);
 				await shot(P, `j8-clamp-${side}-${theme}`);
 				await setBar(P, null, A);
@@ -670,7 +684,8 @@ h.run(async () => {
 			await sidebar(P, { side: 'right', full: true, w: 300 });
 			const g = await sbGeom(P);
 			const r = await rect(P, '#hud-stack-right');
-			h.check(g.right.full && Math.abs(770 - r.right - (g.right.w + 16)) <= 2, T + `J5: lifted, the right stack sits beside the pinned sidebar on touch (gap ${Math.round(770 - r.right)}, sidebar ${g.right.w})`);
+			const G = await hudGrid(P);
+			h.check(g.right.full && Math.abs(770 - r.right - (g.right.w + G.inset)) <= 2, T + `J5: lifted, the right stack sits beside the pinned sidebar on touch (gap ${Math.round(770 - r.right)}, sidebar ${g.right.w}, inset ${G.inset})`);
 			await P.evaluate(() => window.__tp.test.v1.explorerClose.set(true));
 			await sidebar(P, { open: false });
 		}

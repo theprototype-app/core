@@ -82,7 +82,7 @@
 	import { phoneShellActive } from '$lib/ui/phoneShell.js';
 	import { versionString } from '$lib/version.js';
 	// 27-B: the diagnostics bundle — clipboard only, nothing leaves the browser
-	import { copyDiagnostics } from '$lib/diagnostics';
+	import { copyDiagnostics, primeDiagnostics } from '$lib/diagnostics';
 	import { clearSavedSession } from '$lib/autosave';
 	import { autofocusOk, typeToFocus } from '$lib/inputDevice';
 	const appVersionString = versionString();
@@ -90,6 +90,8 @@
 	let shortcutsExpanded = false;
 	let aiExpanded = false;
 	$: if ($settingsOpen || aiExpanded) loadAiSettings();
+	// Copy diagnostics writes the clipboard inside the click, so its one slow figure (storage) is read now
+	$: if ($settingsOpen) void primeDiagnostics();
 	// 36-export: Settings ▸ Export — opened by a search (the filter needs mounted rows) or a deep link
 	let exportExpanded = false;
 	let saveOptionsExpanded = false; // 56 C13

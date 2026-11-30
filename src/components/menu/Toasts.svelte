@@ -27,7 +27,7 @@ import { coarsePointer } from '$lib/inputDevice'; // phone-polish item 5: the pa
     // 27-B: the ONE sticky card for an uncaught error. This file already mirrors
     // state stores into sticky toasts (restoreAvailable below); diagnostics.js stays a
     // leaf by publishing a store instead of importing the toast pipeline itself.
-    import { lastUncaught, copyDiagnostics } from '$lib/diagnostics'
+    import { lastUncaught, copyDiagnostics, primeDiagnostics } from '$lib/diagnostics'
     // 27-E: the card ages against the SAME clock the joiner's pill counts down from, and
     // the caps decide whether approving is even offered.
     import { isLocked } from '../../stores/sceneStore' // 92 (GC8)
@@ -301,6 +301,8 @@ let announcedAsk = '';
 
 $effect(() => {
     const err = $lastUncaught;
+    // the toast's Copy diagnostics writes inside the click: read its one slow figure (storage) now
+    if (err) void primeDiagnostics();
     if (err)
         showInfoToast(
             'diagnostics-error',

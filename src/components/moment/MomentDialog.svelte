@@ -182,19 +182,32 @@
 		}
 	}
 
+	/** a frame as a PNG blob @param {ImageBitmapSource} data @returns {Promise<Blob>} */
+	async function framePng(data) {
+		const bitmap = await createImageBitmap(data);
+		const c = document.createElement('canvas');
+		c.width = bitmap.width;
+		c.height = bitmap.height;
+		c.getContext('2d')?.drawImage(bitmap, 0, 0);
+		bitmap.close?.();
+		return new Promise((res, rej) => c.toBlob((b) => (b ? res(b) : rej(new Error('no picture'))), 'image/png'));
+	}
+
 	/** the frame on screen as a PNG (the clipboard takes pictures, not GIFs or videos) */
 	async function copyPicture() {
 		const url = urls[shownIndex];
 		if (!url) return;
+		// The write is issued INSIDE the click, with the PROMISE of the picture: WebKit refuses a clipboard
+		// write made once the click's task has passed, and making the PNG takes two awaits (mac-safari card 5).
+		const png = framePng(frames[shownIndex].data);
+		png.catch(() => {}); // its failure is reported by the write below, not as an unhandled rejection
 		try {
-			const bitmap = await createImageBitmap(frames[shownIndex].data);
-			const c = document.createElement('canvas');
-			c.width = bitmap.width;
-			c.height = bitmap.height;
-			c.getContext('2d')?.drawImage(bitmap, 0, 0);
-			bitmap.close?.();
-			const png = await new Promise((res, rej) => c.toBlob((b) => (b ? res(b) : rej(new Error('no picture'))), 'image/png'));
-			await navigator.clipboard.write([new ClipboardItem({ 'image/png': /** @type {Blob} */ (png) })]);
+			try {
+				await navigator.clipboard.write([new ClipboardItem({ 'image/png': png })]);
+			} catch {
+				// a browser that takes only a finished Blob: the late write, as before
+				await navigator.clipboard.write([new ClipboardItem({ 'image/png': await png })]);
+			}
 			note = 'The picture on screen is on the clipboard.';
 		} catch {
 			note = 'This browser would not copy a picture: download the file instead.';

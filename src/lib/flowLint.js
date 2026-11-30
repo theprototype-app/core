@@ -23,7 +23,8 @@ export const SELECTOR_TRIGGERS = new Set([
 	'onexit',
 	'animfinished',
 	'animmarker',
-	'onanimstate'
+	'onanimstate',
+	'jointreached' // 65-servo
 ]);
 
 /** The trigger inputs that legitimately take an object (flowSockets' INPUT table). */

@@ -11,7 +11,8 @@
 	import Checkbox from '../../ui/Checkbox.svelte';
 	import { sceneRevision, objectsGroup } from '../../../stores/sceneStore';
 	import { AXES } from '$lib/rig/constraintCore.js';
-	import { lastResults, walkStatusFor } from '$lib/rig/constraintRuntime.js';
+	import { lastResults, walkStatusFor, servoStatus } from '$lib/rig/constraintRuntime.js';
+	import { SERVO_DEFAULTS, SERVO_EASES } from '$lib/rig/servoCore.js';
 	import {
 		constraintsOf,
 		addConstraint,
@@ -35,7 +36,9 @@
 		limit: 'Limit rotation',
 		ik2: 'Two-bone IK',
 		ikchain: 'Chain IK',
-		walk: 'Walk on legs'
+		walk: 'Walk on legs',
+		servo: 'Servo', // 65-servo
+		stroke: 'Stroke stop'
 	});
 	// 65: the walk's stepping modes, in words
 	const WALK_MODES = [
@@ -49,9 +52,20 @@
 		{ value: 'parent', name: 'Parent (follow with offset)' },
 		{ value: 'limit', name: 'Limit rotation' },
 		{ value: 'ik2', name: 'Two-bone IK (arm, leg)' },
-		{ value: 'ikchain', name: 'Chain IK (tail, tentacle)' }
+		{ value: 'ikchain', name: 'Chain IK (tail, tentacle)' },
+		{ value: 'servo', name: 'Servo (turn or slide to a target)' },
+		{ value: 'stroke', name: 'Stroke stop (a piston between two parts)' }
 	];
 	const AXIS_ITEMS = AXES.map((a) => ({ value: a, name: a.toUpperCase() }));
+	// 65-servo
+	const SERVO_MODE_ITEMS = [
+		{ value: 'angle', name: 'Turn to an angle' },
+		{ value: 'length', name: 'Slide to a length' }
+	];
+	const SERVO_AXIS_ITEMS = ['x', 'y', 'z'].map((a) => ({ value: a, name: a.toUpperCase() }));
+	const SERVO_EASE_ITEMS = SERVO_EASES.map((e) => ({ value: e, name: e[0].toUpperCase() + e.slice(1) }));
+	/** a servo value in its unit @param {any} c @param {number} v */
+	const servoUnit = (c, v) => (c.mode === 'length' ? v.toFixed(2) + ' m' : Math.round(v) + ' deg');
 
 	const list = $derived.by(() => {
 		void $sceneRevision;
@@ -133,6 +147,23 @@
 		gestureTimer = setTimeout(() => endConstraintGesture(uuid), 400);
 	}
 
+	/** 65-servo: a servo's target / a stroke's limits scrub like the weight: one undo entry per drag
+	 * @param {string} id @param {Record<string, any>} patch */
+	function scrub(id, patch) {
+		beginConstraintGesture(object.uuid);
+		updateConstraint(object.uuid, id, patch);
+		if (gestureTimer) clearTimeout(gestureTimer);
+		const uuid = object.uuid;
+		gestureTimer = setTimeout(() => endConstraintGesture(uuid), 400);
+	}
+
+	/** 65-servo: a stroke's piston length right now (m), null without both ends @param {any} c */
+	function strokeNow(c) {
+		void tick;
+		const r = lastResults.get(object.uuid + '|' + c.id);
+		return r && typeof r.length === 'number' ? r.length : null;
+	}
+
 	/** @param {any} c */
 	async function keyWeight(c) {
 		const { keyConstraintWeight } = await import('$lib/rig/constraintKeys.js');
@@ -162,7 +193,25 @@
 		const r = lastResults.get(object.uuid + '|' + c.id);
 		if (!r) return '';
 		if (!r.ok && r.reason === 'no target' && walkFoot(c)) return 'A foot of the walk (at rest while the walk is off)';
-		if (!r.ok) return r.reason === 'off' ? 'Weight 0' : r.reason === 'no target' ? 'Pick a target' : r.reason === 'chain too short' ? 'Not enough parents above this node' : (r.reason ?? '');
+		if (!r.ok)
+			return r.reason === 'off'
+				? 'Weight 0'
+				: r.reason === 'no target'
+					? c.kind === 'stroke'
+						? 'Pick both ends of the piston'
+						: 'Pick a target'
+					: r.reason === 'chain too short'
+						? 'Not enough parents above this node'
+						: r.reason === 'rest outside stroke'
+							? 'Its rest pose is outside the stroke: widen min / max'
+							: (r.reason ?? '');
+		if (c.kind === 'servo') {
+			const st = servoStatus(object.uuid, c.id);
+			if (!st) return '';
+			if (st.held !== null) return 'Held by the stroke stop at ' + servoUnit(c, st.held) + ' (sent to ' + servoUnit(c, st.goal) + ')';
+			return st.moving ? 'At ' + servoUnit(c, st.value) + ', moving to ' + servoUnit(c, st.goal) + (st.flow ? ' (a flow node)' : '') : 'At ' + servoUnit(c, st.value);
+		}
+		if (c.kind === 'stroke') return (r.stopped ? 'Holding at the stop: ' : 'Piston ') + (r.length ?? 0).toFixed(2) + ' m';
 		if (r.miss !== undefined && r.miss > 0.005) return 'Out of reach by ' + r.miss.toFixed(2) + ' m';
 		return c.kind === 'limit' ? 'Active' : 'On target';
 	}
@@ -226,10 +275,10 @@
 							<ThemedSelect class="min-w-0 flex-1" items={ownerBones} value={c.bone} clip={false} title="Pick a bone or part" onchange={(v) => updateConstraint(object.uuid, c.id, { bone: v })} />
 						</label>
 					{/if}
-					{#if c.kind !== 'limit' && c.kind !== 'walk' && !(walkFoot(c) && !c.target)}
+					{#if c.kind !== 'limit' && c.kind !== 'walk' && c.kind !== 'servo' && !(walkFoot(c) && !c.target)}
 						{@const tObj = objectByUuid(c.target?.uuid ?? '')}
 						<div class="flex items-center gap-2">
-							<span class="w-20 shrink-0 text-text-muted">Target</span>
+							<span class="w-20 shrink-0 text-text-muted">{c.kind === 'stroke' ? 'Barrel end' : 'Target'}</span>
 							<ThemedSelect class="min-w-0 flex-1" items={targets} value={c.target?.uuid ?? ''} clip={false} title="The object this constraint aims at, copies or reaches for" id={'constraint-target-' + c.id} onchange={(v) => updateConstraint(object.uuid, c.id, { target: v ? { uuid: v } : null })} />
 							<UiButton variant="icon" size="sm" icon="crosshair" disabled={!tObj} title="Select the target (move it with the gizmo)" aria-label="Select target" onclick={() => tObj && selectObject(tObj.uuid)} />
 						</div>
@@ -277,6 +326,40 @@
 							<UiButton variant="icon" size="sm" icon="crosshair" disabled={!pObj} title="Select the pole (move it with the gizmo)" aria-label="Select pole" onclick={() => pObj && selectObject(pObj.uuid)} />
 						</div>
 						{@render check('Tip turns with the target', c.tipRotation, (v) => updateConstraint(object.uuid, c.id, { tipRotation: v }))}
+					{:else if c.kind === 'servo'}
+						{@const d = SERVO_DEFAULTS[c.mode === 'length' ? 'length' : 'angle']}
+						<div class="flex items-center gap-2">
+							<span class="w-20 shrink-0 text-text-muted">Moves by</span>
+							<ThemedSelect class="min-w-0 flex-1" items={SERVO_MODE_ITEMS} value={c.mode} clip={false} title="Turn about an axis to an angle (a joint), or slide along it to a length (a piston rod)" onchange={(v) => updateConstraint(object.uuid, c.id, { mode: v, min: SERVO_DEFAULTS[v === 'length' ? 'length' : 'angle'].min, max: SERVO_DEFAULTS[v === 'length' ? 'length' : 'angle'].max, value: 0, from: 0, speed: SERVO_DEFAULTS[v === 'length' ? 'length' : 'angle'].speed })} />
+						</div>
+						<div class="flex items-center gap-2">
+							<span class="w-20 shrink-0 text-text-muted">Axis</span>
+							<ThemedSelect class="min-w-0 flex-1" items={SERVO_AXIS_ITEMS} value={c.axis} clip={false} title="The part's own axis it turns about (or slides along)" onchange={(v) => updateConstraint(object.uuid, c.id, { axis: v })} />
+						</div>
+						<SliderRow label={c.mode === 'length' ? 'Target (m)' : 'Target (deg)'} value={c.value} min={c.min} max={c.max} step={c.mode === 'length' ? 0.01 : 1} decimals={c.mode === 'length' ? 2 : 0} id={'constraint-servo-value-' + c.id} onchange={(v) => scrub(c.id, { value: v })} />
+						<SliderRow label={c.mode === 'length' ? 'Speed (m/s)' : 'Speed (deg/s)'} value={c.speed} min={c.mode === 'length' ? 0.01 : 1} max={c.mode === 'length' ? 5 : 720} step={c.mode === 'length' ? 0.01 : 1} decimals={c.mode === 'length' ? 2 : 0} onchange={(v) => scrub(c.id, { speed: v })} />
+						<div class="flex items-center gap-2">
+							<span class="w-20 shrink-0 text-text-muted">Ease</span>
+							<ThemedSelect class="min-w-0 flex-1" items={SERVO_EASE_ITEMS} value={c.ease} clip={false} title="How the move starts and stops" onchange={(v) => updateConstraint(object.uuid, c.id, { ease: v })} />
+						</div>
+						<SliderRow label="Range min" value={c.min} min={-d.limit} max={d.limit} step={c.mode === 'length' ? 0.01 : 1} decimals={c.mode === 'length' ? 2 : 0} onchange={(v) => scrub(c.id, { min: v })} />
+						<SliderRow label="Range max" value={c.max} min={-d.limit} max={d.limit} step={c.mode === 'length' ? 0.01 : 1} decimals={c.mode === 'length' ? 2 : 0} onchange={(v) => scrub(c.id, { max: v })} />
+						<p class="text-text-faint">0 is the pose it was built in. A Set Joint Target node, a HUD slider through it, or this row moves it; every peer plays the same move.</p>
+					{:else if c.kind === 'stroke'}
+						{@const eObj = objectByUuid(c.end?.uuid ?? '')}
+						{@const now = strokeNow(c)}
+						<div class="flex items-center gap-2">
+							<span class="w-20 shrink-0 text-text-muted">Rod end</span>
+							<ThemedSelect class="min-w-0 flex-1" items={targets} value={c.end?.uuid ?? ''} clip={false} title="The other end of the piston (the rod's mount)" id={'constraint-end-' + c.id} onchange={(v) => updateConstraint(object.uuid, c.id, { end: v ? { uuid: v } : null })} />
+							<UiButton variant="icon" size="sm" icon="crosshair" disabled={!eObj} title="Select the rod end" aria-label="Select rod end" onclick={() => eObj && selectObject(eObj.uuid)} />
+						</div>
+						<SliderRow label="Shortest (m)" value={c.min} min={0} max={5} step={0.01} decimals={2} id={'constraint-stroke-min-' + c.id} onchange={(v) => scrub(c.id, { min: v })} />
+						<SliderRow label="Longest (m)" value={c.max} min={0} max={5} step={0.01} decimals={2} id={'constraint-stroke-max-' + c.id} onchange={(v) => scrub(c.id, { max: v })} />
+						<div class="flex items-center gap-2">
+							<UiButton variant="outline" size="sm" disabled={now === null} title="The piston's length now becomes the shortest it may get" onclick={() => now !== null && updateConstraint(object.uuid, c.id, { min: Math.round(now * 1000) / 1000 })}>Shortest = now</UiButton>
+							<UiButton variant="outline" size="sm" disabled={now === null} title="The piston's length now becomes the longest it may get" onclick={() => now !== null && updateConstraint(object.uuid, c.id, { max: Math.round(now * 1000) / 1000 })}>Longest = now</UiButton>
+						</div>
+						<p class="text-text-faint">This object is the joint that drives the piston: it stops where the piston would get shorter or longer than this.</p>
 					{:else if c.kind === 'ikchain'}
 						<SliderRow label="Joints" value={c.count} min={2} max={16} step={1} decimals={0} onchange={(v) => updateConstraint(object.uuid, c.id, { count: v })} />
 						<SliderRow label="Iterations" value={c.iterations} min={1} max={32} step={1} decimals={0} onchange={(v) => updateConstraint(object.uuid, c.id, { iterations: v })} />

@@ -11,6 +11,8 @@ import { normalizeConstraints, normalizeConstraint, makeConstraint, captureOffse
 import { nodeIn } from './constraintRuntime.js';
 import { markConstraintsDirty } from './constraintHub.js'; // the hub loads + forwards to the runtime
 import { planWalk } from './walkPreset.js'; // 65 walk (pure: rides this module's chunk)
+import { sessionNow } from '../sessionClock';
+import { stampServoEdit } from './servoCore.js';
 
 /** @typedef {import('./constraintCore.js').Constraint} Constraint */
 
@@ -40,14 +42,21 @@ function send(uuid, list) {
 
 /**
  * Replace an object's whole list. `record: false` skips the undo entry (the applier, a scrub).
- * @param {string} uuid @param {any[]} list @param {{record?: boolean, replicate?: boolean}} [opts]
+ * 65-servo: a LOCAL edit that changes a servo's goal stamps the move (it starts now, from where the
+ * servo stands), so the one record every peer receives carries the whole move; `stamp: false` (the
+ * receive side) stores the list as it came.
+ * @param {string} uuid @param {any[]} list @param {{record?: boolean, replicate?: boolean, stamp?: boolean}} [opts]
  * @returns {Constraint[] | null} the stored list, null when the object is missing
  */
 export function setConstraintsFor(uuid, list, opts = {}) {
 	const object = objectOf(uuid);
 	if (!object) return null;
 	const before = normalizeConstraints(object.userData.constraints);
-	const next = normalizeConstraints(list);
+	let next = normalizeConstraints(list);
+	if (opts.stamp !== false && next.some((c) => c.kind === 'servo')) {
+		const now = sessionNow();
+		next = next.map((c) => (c.kind === 'servo' ? /** @type {Constraint} */ (normalizeConstraint(stampServoEdit(uuid + '|' + c.id, before.find((b) => b.id === c.id && b.kind === 'servo') ?? null, c, now)) ?? c) : c));
+	}
 	if (next.length) object.userData.constraints = next;
 	else delete object.userData.constraints;
 	markConstraintsDirty();
@@ -149,7 +158,7 @@ export function moveConstraint(uuid, id, dir) {
 
 /** The receive side (objectParameters 'constraints'): normalized, never recorded, never re-sent. @param {string} uuid @param {any} list */
 export function applyRemoteConstraints(uuid, list) {
-	return setConstraintsFor(uuid, Array.isArray(list) ? list : [], { record: false, replicate: false });
+	return setConstraintsFor(uuid, Array.isArray(list) ? list : [], { record: false, replicate: false, stamp: false });
 }
 
 /**

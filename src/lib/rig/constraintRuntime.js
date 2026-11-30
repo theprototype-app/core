@@ -16,11 +16,17 @@
 //
 // Flow nodes override a weight or a target LOCALLY (every peer runs the same replicated graph,
 // so every peer sets the same override); an override not refreshed for 250 ms lapses.
+//
+// 65-servo: a SERVO stands where its command puts it on the SHARED session clock (servoCore.js),
+// so the runtime reads `sessionNow()` once a frame and two peers draw the same angle; a STROKE stop
+// pulls its joint back toward the joint's base (the authored pose this file already keeps).
 
 import { get } from 'svelte/store';
 import * as THREE from 'three';
 import { objectsGroup } from '../../stores/sceneStore';
 import { registerParkHook } from '../parkHooks';
+import { sessionNow } from '../sessionClock';
+import { servoState, commandServo, forgetServos, noteServoHeld } from './servoCore.js';
 import {
 	normalizeConstraints,
 	dependenciesOf,
@@ -56,7 +62,7 @@ const held = new Set();
 /** @type {Map<string, {weight?: number, target?: any, point?: THREE.Vector3, pole?: THREE.Vector3, tipUp?: THREE.Vector3, tipFrom?: THREE.Vector3, walk?: {pace?: number, mode?: string}, at: number}>} */
 const overrides = new Map();
 /** the last frame's results, for the Inspector's status line: "uuid|id" -> {ok, miss, reason} */
-/** @type {Map<string, {ok: boolean, miss?: number, reason?: string}>} */
+/** @type {Map<string, {ok: boolean, miss?: number, reason?: string, value?: number, length?: number, stopped?: boolean, f?: number}>} */
 export const lastResults = new Map();
 
 /** Something about constraints changed (a write, an apply, a load): rescan next frame. */
@@ -187,7 +193,8 @@ function resolveIn(group, ref) {
 
 /**
  * The frame's pass. `physicsRunning` = a simulation steps the world (dynamic bodies are its).
- * @param {{now?: number, physicsRunning?: boolean}} [opts]
+ * @param {{now?: number, physicsRunning?: boolean, session?: number}} [opts] `session` = the session
+ *   clock in ms (servos; default sessionNow())
  * @returns {number} how many constraints ran
  */
 export function tickConstraints(opts = {}) {
@@ -222,6 +229,8 @@ function liveOverride(uuid, id, now) {
 function solvePass(group, now, opts) {
 	let ran = 0;
 	const resolve = (/** @type {any} */ ref) => resolveIn(group, ref);
+	const session = opts.session ?? sessionNow();
+	const baseOf = (/** @type {THREE.Object3D} */ n) => bases.get(n)?.base ?? null;
 	for (const uuid of order) {
 		const entry = owners.get(uuid);
 		if (!entry) continue;
@@ -275,6 +284,8 @@ function solvePass(group, now, opts) {
 		}
 		// 2. fresh world matrices from the root down, then the stack in list order
 		object.updateWorldMatrix(true, true);
+		/** 65-servo: the servo that posed each bone this frame, for a stroke stop after it @type {Map<string, {key: string, value: number}>} */
+		const servoOn = new Map();
 		for (const c of list) {
 			const key = uuid + '|' + c.id;
 			const owner = nodeIn(object, c.bone);
@@ -292,10 +303,17 @@ function solvePass(group, now, opts) {
 				pole: live?.pole ?? null,
 				tipUp: live?.tipUp ?? null,
 				tipFrom: live?.tipFrom ?? null,
-				walk: c.kind === 'walk' ? walkPoseFor(uuid, c.id) : null
+				walk: c.kind === 'walk' ? walkPoseFor(uuid, c.id) : null,
+				servo: (/** @type {Constraint} */ sc) => servoState(key, sc, session).value,
+				base: baseOf
 			});
 			lastResults.set(key, res);
 			if (res.ok) ran++;
+			if (c.kind === 'servo' && res.ok && typeof res.value === 'number') servoOn.set(c.bone, { key, value: res.value });
+			else if (c.kind === 'stroke') {
+				const s = servoOn.get(c.bone);
+				if (s) noteServoHeld(s.key, res.ok && res.stopped && typeof res.f === 'number' ? s.value * res.f : null);
+			}
 		}
 		// 3. remember what we wrote, so next frame can tell our pose from someone else's
 		for (const n of touched) {
@@ -348,6 +366,41 @@ export function setConstraintOverride(uuid, id, patch) {
 
 export function clearConstraintOverrides() {
 	overrides.clear();
+}
+
+/** the object's normalized entry `id` (null when it is not a servo) @param {string} uuid @param {string} id */
+function servoEntry(uuid, id) {
+	const group = /** @type {any} */ (get(objectsGroup));
+	const o = group?.getObjectByProperty?.('uuid', uuid);
+	const c = normalizeConstraints(o?.userData?.constraints).find((x) => x.id === id);
+	return c && c.kind === 'servo' ? c : null;
+}
+
+/**
+ * 65-servo: a FLOW command (Set Joint Target), LOCAL on every peer from the replicated graph: the
+ * new goal from session time `at`. Nothing is sent or stored. @param {string} uuid @param {string} id
+ * @param {{value: number, at: number, speed?: number}} cmd @returns {boolean} whether it changed the command
+ */
+export function setServoCommand(uuid, id, cmd) {
+	const c = servoEntry(uuid, id);
+	return c ? commandServo(uuid + '|' + id, c, cmd) : false;
+}
+
+/** 65-servo: every servo in the scene, {uuid, id, index (its place in the stack)} (Joint Reached Target) */
+export function servoOwners() {
+	/** @type {{uuid: string, id: string, index: number}[]} */
+	const out = [];
+	for (const [uuid, { list }] of owners) list.forEach((c, index) => c.kind === 'servo' && out.push({ uuid, id: c.id, index }));
+	return out;
+}
+
+/**
+ * 65-servo: where a servo stands now (the Inspector, the rig tool, Joint Reached Target).
+ * @param {string} uuid @param {string} id @param {number} [at] session ms (default now)
+ */
+export function servoStatus(uuid, id, at) {
+	const c = servoEntry(uuid, id);
+	return c ? servoState(uuid + '|' + id, c, at ?? sessionNow()) : null;
 }
 
 /** open parks (a serializer holds the authored pose) and when the newest began */
@@ -425,6 +478,7 @@ export function resetConstraintRuntimeForTest() {
 	overrides.clear();
 	lastResults.clear();
 	resetGaitForTest();
+	forgetServos();
 	unregister();
 	unregister = registerParkHook(park);
 }

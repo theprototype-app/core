@@ -109,6 +109,8 @@ function answer(tool, args) {
 		case 'scene_stats':
 			return { triangles: 1840, drawCalls: 14, textures: 3, lights: 2, frame: { avgMs: 6.1, p95Ms: 8.4 }, memoryMb: 212, budget: { target: 'desktop', tier: 'green' } };
 		case 'describe_node_types':
+			// 65-servo: a scene may carry the node types its release answers (scene-machine.json: the joint nodes)
+			if (scene.describe_node_types) return scene.describe_node_types;
 			return { types: [{ type: 'spin', inputs: ['object'], params: { speed: 'number (turns per second)', axis: 'x|y|z' } }, { type: 'objectselector', outputs: ['object'], params: { uuid: 'string' } }] };
 		case 'list_materials':
 		case 'get_material':

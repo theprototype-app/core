@@ -97,6 +97,31 @@ export function packTracker() {
 }
 
 /**
+ * Resolves once a hop has run SHOW_AFTER_MS. The timer alone is not enough: the object build yields with
+ * `scheduler.yield()`, whose continuations run ahead of timers, so a setTimeout did not fire until the build had
+ * ended and the screen came up at 100 % (measured on a fast desktop at 6x CPU: a 600 ms build, the screen 20 ms
+ * after it). The load's own progress publishes go out synchronously from the loop (sceneLoader 93), so each one
+ * asks the clock too.
+ * @returns {Promise<void>}
+ */
+function showDue() {
+	const t0 = Date.now();
+	return new Promise((resolve) => {
+		/** @type {() => void} */
+		let off = () => {};
+		const done = () => {
+			clearTimeout(timer);
+			off();
+			resolve();
+		};
+		const timer = setTimeout(done, SHOW_AFTER_MS);
+		off = sceneLoad.subscribe(() => {
+			if (Date.now() - t0 >= SHOW_AFTER_MS) done();
+		});
+	});
+}
+
+/**
  * Run a scene hop under the loading screen. @param {string} scene the target scene's name
  * @param {() => Promise<boolean>} hop @param {any} [override] a portal's own config
  * @returns {Promise<boolean>} the hop's answer
@@ -123,7 +148,7 @@ export async function withLoadingScreen(scene, hop, override = null) {
 			built = true;
 		}
 	);
-	await Promise.race([running, wait(SHOW_AFTER_MS)]);
+	await Promise.race([running, showDue()]);
 	if (built) {
 		if (result) noteSceneLoaded(scene);
 		return result;

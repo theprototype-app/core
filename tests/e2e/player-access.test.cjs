@@ -273,9 +273,12 @@ h.run(async () => {
 	await E.page.setViewportSize({ width: 1280, height: 800 });
 	await E.page.waitForSelector('#embed-access', { timeout: 20000 }).catch(() => {});
 	h.check(await E.page.locator('#embed-access').isVisible(), '10.1 the start card has an Accessibility button');
+	// mac-test-health-3: waited for, not read after a fixed 300 ms: the menu is a lazy chunk (GameShellMenuLazy), and on
+	// a dev server its first load took 1628 ms on the Mac
+	const tAccess = Date.now();
 	await E.page.click('#embed-access');
-	await E.page.waitForTimeout(300);
-	h.check(await E.page.locator('#game-access-page').isVisible(), '10.2 it opens the Accessibility page on its own (no game menu around it)');
+	const accessMs = await E.page.waitForSelector('#game-access-page', { state: 'visible', timeout: 20000 }).then(() => Date.now() - tAccess).catch(() => -1);
+	h.check(accessMs >= 0, `10.2 it opens the Accessibility page on its own (no game menu around it) (${accessMs} ms)`);
 	if (process.env.EVIDENCE_DIR) await E.page.screenshot({ path: require('path').join(process.env.EVIDENCE_DIR, '10-start-card-access.png') });
 	await E.page.click('#game-shell-menu .gs-back');
 	await E.page.waitForTimeout(300);

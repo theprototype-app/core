@@ -8,11 +8,6 @@
 		{ "suite": "MOD:dungeon-realms", "why": "modules flights on macOS: the modules repo's own helpers never find the 'Enter peer ID' field in connect() (locator.fill timeout), whatever the core tree; not core's code" },
 		{ "suite": "MOD:football", "why": "modules flights on macOS: the modules repo's own helpers never find the 'Enter peer ID' field in connect() (locator.fill timeout), whatever the core tree; not core's code" },
 		{ "suite": "MOD:fx-car-blocks", "why": "modules flights on macOS: the modules repo's own helpers never find the 'Enter peer ID' field in connect() (locator.fill timeout), whatever the core tree; not core's code" },
-		{ "suite": "MOD:untangle", "why": "modules flights on macOS: the modules repo's own helpers never find the 'Enter peer ID' field in connect() (locator.fill timeout), whatever the core tree; not core's code" },
-		{ "suite": "behaviours-on-demand", "why": "needs a built app: build/play.html and the vite manifest beside the suite; the Mac desk serves dev servers only (the Deck proves it in its built-app rows)" },
-		{ "suite": "export-zip", "why": "needs the BUILT app (export); the Mac desk serves dev servers only (the Deck proves it in its built-app rows)" },
-		{ "suite": "timeline-export", "why": "needs the built app: 'ExportUnavailable: Export needs the BUILT app', no export-manifest.json on a dev server" },
-		{ "suite": "late-joiner-compat", "why": "needs a release build served on https://theprototype.app:<port>/, which a dev-server desk does not serve" },
-		{ "suite": "sprite2d-compat", "why": "needs a release build served on https://theprototype.app:<port>/ (its build-base premise), which a dev-server desk does not serve" }
+		{ "suite": "MOD:untangle", "why": "modules flights on macOS: the modules repo's own helpers never find the 'Enter peer ID' field in connect() (locator.fill timeout), whatever the core tree; not core's code" }
 	]
 }

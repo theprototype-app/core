@@ -12,6 +12,7 @@ const require = createRequire(import.meta.url);
 const TOOL = path.resolve('scripts/ci/battery-desk.cjs');
 const { builtPick, builtLine, pickSuites, deskEntries, half } = require(TOOL);
 const battery = require('../../tests/e2e/battery.json');
+const hostSkip = require('../../tests/e2e/battery-host-skip.json');
 
 /** a small desk set: two built suites among four, and a modules flight */
 const b = { suites: { a: 10, exp: 30, compat: 20, z: 5 }, modules: { untangle: 60 }, desk: { built: ['exp', 'compat'] }, skip: {}, optional: {}, ci: {}, shards: 1 };
@@ -54,6 +55,14 @@ describe('built-app pass: the real battery.json', () => {
 		// its section 3.2 imports /src/lib/sprite2d/template2d.js, which only a dev server serves
 		expect(built).not.toContain('sprite2d-compat');
 		expect(fs.readFileSync(path.resolve('tests/e2e/sprite2d-compat.test.cjs'), 'utf8')).toContain("import('/src/lib/sprite2d/template2d.js')");
+	});
+	it('no host skips the five any more: the built-app pass (and the release build beside the dev queue) runs them', () => {
+		const five = ['behaviours-on-demand', 'export-zip', 'timeline-export', 'late-joiner-compat', 'sprite2d-compat'];
+		for (const [platform, list] of Object.entries(hostSkip)) {
+			if (!Array.isArray(list)) continue;
+			for (const e of list) expect(five.includes(e.suite), `${platform}: ${e.suite}`).toBe(false);
+			for (const e of list) expect(battery.desk.built.includes(e.suite), `${platform}: ${e.suite} is in desk.built`).toBe(false);
+		}
 	});
 });
 

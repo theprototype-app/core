@@ -308,7 +308,7 @@ function opt(argv, flag) {
  * the selection's order; `names` never holds one of them.
  * @param {DeskBattery} b @param {string[]} argv @param {((subset?: string[]) => string[])|null} split
  * @param {{ list?: Record<string, HostSkip[]>|null, platform?: string }} [host] the skip file and platform (default: read them)
- * @returns {{ names: string[], sel: any, skipped: HostSkip[], platform: string }}
+ * @returns {{ names: string[], sel: any, skipped: HostSkip[], platform: string, leftBuilt: string[] }}
  */
 function pickSuites(b, argv, split, host = {}) {
 	const platform = host.platform ?? hostPlatform();
@@ -370,6 +370,7 @@ function pickAll(b, argv, split) {
 /**
  * --dry-run: what a run of this command line would run, and the host-skip line, on stdout; nothing is run or
  * written. @param {string} cmd @param {string[]} names @param {HostSkip[]} skipped @param {string} platform
+ * @param {string[]} [leftBuilt] the built suites a --no-built run leaves to the built-app pass
  */
 function dryRun(cmd, names, skipped, platform, leftBuilt = []) {
 	console.log(`DRY-RUN ${cmd}: ${names.length} suites would run${names.length ? `: ${names.join(' ')}` : ''}`);

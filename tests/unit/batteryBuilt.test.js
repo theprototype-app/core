@@ -16,6 +16,7 @@ const hostSkip = require('../../tests/e2e/battery-host-skip.json');
 
 /** a small desk set: two built suites among four, and a modules flight */
 const b = { suites: { a: 10, exp: 30, compat: 20, z: 5 }, modules: { untangle: 60 }, desk: { built: ['exp', 'compat'] }, skip: {}, optional: {}, ci: {}, shards: 1 };
+/** @type {string[]} */
 const all = deskEntries(b).map((/** @type {[string, number]} */ [n]) => n);
 
 describe('built-app pass: which suites a run picks', () => {

@@ -692,11 +692,19 @@ function drawing(s) {
 }
 
 /**
- * Does WebDriver's native input reach this page? A probe button gets a native click and must hear it. A hidden window
- * (a locked Mac console) answers "element not interactable" or swallows the click.
+ * Does WebDriver's native input reach this page? A probe button gets a native click and must hear it.
+ * A HIDDEN page (a locked Mac console) is not tried at all: a native click into a hidden window answered "element not
+ * interactable", or was swallowed, or HUNG the session past its 120 s timeout (measured on the Mac, 30 Nov: three
+ * runs, three answers), and a hung click leaves Safari paired with a dead session. So hidden = not arrived, unprobed.
  * @param {SafariSession} s @returns {Promise<{ok: boolean, why: string}>}
  */
 async function inputArrives(s) {
+	const vis = await s.eval(() => document.visibilityState);
+	if (vis !== 'visible')
+		return {
+			ok: false,
+			why: `not tried: the page is ${vis} (a native click into a hidden window can hang the session)`
+		};
 	const sel = await s.pick(() => {
 		const b = document.createElement('button');
 		b.textContent = 'input probe';

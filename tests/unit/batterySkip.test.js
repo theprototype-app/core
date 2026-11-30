@@ -232,10 +232,10 @@ describe('merged runs: a skip that another run proved is not a skip (the release
 		const red = run('built', [{ name: 'exp', status: 'red', first: at({ rc: 1, fps: ['exp :: x'] }), fps: ['exp :: x'] }]);
 		const c = classify(bl, [dev, red]);
 		expect(c.proved).toEqual(['exp']);
-		expect(c.fresh.map((f) => f.name)).toEqual(['exp']);
+		expect(c.fresh.map((/** @type {{ name: string }} */ f) => f.name)).toEqual(['exp']);
 		// alone, a skip is a skip; the same skip in two runs is counted once
-		expect(classify(bl, [dev]).skip.map((x) => x.name)).toEqual(['exp', 'other']);
-		expect(classify(bl, [dev, run('dev2', dev.results)]).skip.map((x) => x.name)).toEqual(['exp', 'other']);
+		expect(classify(bl, [dev]).skip.map((/** @type {{ name: string }} */ x) => x.name)).toEqual(['exp', 'other']);
+		expect(classify(bl, [dev, run('dev2', dev.results)]).skip.map((/** @type {{ name: string }} */ x) => x.name)).toEqual(['exp', 'other']);
 		expect(classify(bl, [dev]).proved).toEqual([]);
 	});
 	it('diff and baseline save over a dev run and its built pass: 0 skip once the built pass is merged in', () => {
@@ -274,7 +274,7 @@ describe('builtSkipsRed: a skip inside the built-app pass', () => {
 			{ name: 's', status: 'skip', first: at({ rc: 1 }), retry: at({ skip: 'no sibling checkout 2' }), fps: [] },
 		];
 		const red = builtSkipsRed(/** @type {any} */ (rs));
-		expect(red.map((r) => r.name)).toEqual(['exp', 's']);
+		expect(red.map((/** @type {{ name: string }} */ r) => r.name)).toEqual(['exp', 's']);
 		expect(rs.map((r) => r.status)).toEqual(['red', 'pass', 'flaky', 'red', 'red']);
 		expect(rs[0]).toMatchObject({ builtSkip: 'needs a built app', fps: ['exp :: SKIP inside the built-app pass (needs a built app)'] });
 		// fingerprints are normalised like any other (no run-to-run numbers)

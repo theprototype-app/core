@@ -56,6 +56,10 @@
 // Deck and PC desk) picks exactly what it picked before. A skipped suite is still owed a green on a Deck or PC
 // cover run of the same union: a host skip is never a release gate change by itself.
 // BATTERY_HOST_PLATFORM=darwin reads another platform's list (a dry run on a Deck, the unit tests).
+// HOST ONLY (mac-safari): the file's `hostOnly` list is the other direction, suites that run ONLY on the platforms
+// they name ({ suite, platforms, why }: safari-smoke and safari-links need Safari, so darwin). On any other host
+// they are not run and say so the same way: `host-only (linux): N suites: …` beside the host-skip line, state
+// host-skip in <name>.json, never NEW in `diff`; --no-host-skip runs them too (they then SKIP themselves).
 //
 // TIERS (battery-tiers, owner decision 2026-10-26: tier 1 -> release -> tier 2):
 //   E2E_COVERAGE=1 node scripts/ci/battery-desk.cjs run --half A ...       # + <out>/coverage/<suite>.json per suite
@@ -83,7 +87,7 @@ const STATE = process.env.BATTERY_STATE || path.join(process.env.XDG_STATE_HOME 
  *   exclude?: Record<string, string[]> }} DeskBattery
  * @typedef {{ rc: number|null, secs: number, pass: number, fail: number, last: string, fps: string[], skip?: string, skipSaid?: string }} Attempt
  * @typedef {{ name: string, status: 'pass'|'flaky'|'red'|'gone'|'host-skip'|'skip', first: Attempt, retry?: Attempt, fps: string[], builtSkip?: string }} DeskResult
- * @typedef {{ suite: string, why: string }} HostSkip
+ * @typedef {{ suite: string, why: string, only?: string[] }} HostSkip
  * @typedef {{ name: string, root: string, commit: string, sha?: string|null, dirty?: boolean, tree?: string, desk?: string, slot: string, started: string, secs: number, results: DeskResult[], hostSkip?: { platform: string, suites: HostSkip[] }, builtLeft?: string[] }} DeskRun
  * `commit` is for reading (git describe, or BATTERY_COMMIT); `sha` + `dirty` + `tree` are what runs are merged by (runKey)
  * @typedef {{ tag: string, commit: string, sha?: string|null, dirty?: boolean, tree?: string|null, desks?: string[], made: string, runs: string[], suites: Record<string, { status: string, fps: string[] }> }} Baseline
@@ -228,8 +232,9 @@ function hostPlatform() {
 /**
  * The running host's entries of a battery-host-skip.json, checked against the desk set. A name the battery does
  * not hold is a stale entry and throws (the run fails before it starts); so does an entry with no `why`. A
- * platform with no key has no entries. Pure.
- * @param {DeskBattery} b @param {Record<string, HostSkip[]>|null} list @param {string} platform @returns {HostSkip[]}
+ * platform with no key has no entries. The `hostOnly` list adds, on a host whose platform it does not name, each
+ * of its suites as an entry with `only` = the platforms it runs on (an entry with no platforms throws too). Pure.
+ * @param {DeskBattery} b @param {Record<string, any>|null} list @param {string} platform @returns {HostSkip[]}
  */
 function hostSkips(b, list, platform) {
 	const entries = list?.[platform] ?? [];
@@ -239,7 +244,15 @@ function hostSkips(b, list, platform) {
 	if (stale.length) throw new Error(`battery-host-skip.json (${platform}): not in battery.json, remove: ${stale.join(' ')}`);
 	const bare = entries.filter((e) => typeof e.why !== 'string' || !e.why.trim()).map((e) => e.suite);
 	if (bare.length) throw new Error(`battery-host-skip.json (${platform}): an entry needs its why: ${bare.join(' ')}`);
-	return entries;
+	const only = list?.hostOnly ?? [];
+	if (!Array.isArray(only)) throw new Error('battery-host-skip.json: "hostOnly" is not a list of { suite, platforms, why }');
+	const staleOnly = only.filter((e) => !known.has(e?.suite)).map((e) => e?.suite);
+	if (staleOnly.length) throw new Error(`battery-host-skip.json (hostOnly): not in battery.json, remove: ${staleOnly.join(' ')}`);
+	const bad = only.filter((e) => typeof e.why !== 'string' || !e.why.trim() || !Array.isArray(e.platforms) || !e.platforms.length || !e.platforms.every((/** @type {unknown} */ x) => typeof x === 'string' && x)).map((e) => e.suite);
+	if (bad.length) throw new Error(`battery-host-skip.json (hostOnly): an entry needs its platforms and its why: ${bad.join(' ')}`);
+	const listed = new Set(entries.map((e) => e.suite));
+	const elsewhere = only.filter((e) => !e.platforms.includes(platform) && !listed.has(e.suite)).map((e) => ({ suite: e.suite, why: e.why, only: [...e.platforms] }));
+	return [...entries, ...elsewhere];
 }
 
 /** battery-host-skip.json beside the battery file (--host-skip names another); none = no skips @param {string[]} argv */
@@ -254,9 +267,26 @@ function hostSkipLine(platform, names) {
 	return `host-skip (${platform}): ${names.length} suites${names.length ? `: ${names.join(' ')} -- not run on this host; each is owed a green on a Deck or PC cover run of the same union` : ''}`;
 }
 
-/** a host-skipped suite's row in <name>.json: never ran, no fingerprints @param {HostSkip} s @param {string} platform @returns {DeskResult} */
+/** the line for the hostOnly suites a run left out on this host, printed beside the host-skip line @param {string} platform @param {string[]} names */
+function hostOnlyLine(platform, names) {
+	return `host-only (${platform}): ${names.length} suites${names.length ? `: ${names.join(' ')} -- run only on the platforms battery-host-skip.json's hostOnly names; each is owed a green on such a host` : ''}`;
+}
+
+/**
+ * Every line a run, its summary and a dry run print for what this host leaves out: the host-skip line (always
+ * when `always`, else only when it has suites) and the host-only line when there is one.
+ * @param {string} platform @param {HostSkip[]} skipped @param {boolean} [always] @returns {string[]}
+ */
+function hostLines(platform, skipped, always = false) {
+	const skip = skipped.filter((s) => !s.only).map((s) => s.suite);
+	const only = skipped.filter((s) => s.only).map((s) => s.suite);
+	return [...(always || skip.length ? [hostSkipLine(platform, skip)] : []), ...(only.length ? [hostOnlyLine(platform, only)] : [])];
+}
+
+/** a host-skipped (or host-only) suite's row in <name>.json: never ran, no fingerprints @param {HostSkip} s @param {string} platform @returns {DeskResult} */
 function hostSkipResult(s, platform) {
-	return { name: s.suite, status: 'host-skip', first: { rc: null, secs: 0, pass: 0, fail: 0, last: `host-skip (${platform}): ${s.why}`, fps: [] }, fps: [] };
+	const last = s.only ? `host-only (${s.only.join(', ')}; this host ${platform}): ${s.why}` : `host-skip (${platform}): ${s.why}`;
+	return { name: s.suite, status: 'host-skip', first: { rc: null, secs: 0, pass: 0, fail: 0, last, fps: [] }, fps: [] };
 }
 
 /** @param {DeskBattery} b @param {string} half @param {number} of @param {string[]} [subset] split only these (a tier) */
@@ -528,8 +558,8 @@ function pickAll(b, argv, split) {
  */
 function dryRun(cmd, names, skipped, platform, leftBuilt = []) {
 	console.log(`DRY-RUN ${cmd}: ${names.length} suites would run${names.length ? `: ${names.join(' ')}` : ''}`);
-	console.log(hostSkipLine(platform, skipped.map((s) => s.suite)));
-	for (const s of skipped) console.log(`    ${s.suite}: ${s.why}`);
+	for (const l of hostLines(platform, skipped, true)) console.log(l);
+	for (const s of skipped) console.log(`    ${s.suite}: ${s.only ? `(only on ${s.only.join(', ')}) ` : ''}${s.why}`);
 	if (leftBuilt.length) console.log(builtLine(leftBuilt));
 	process.exit(0);
 }
@@ -568,7 +598,7 @@ async function run(argv) {
 	};
 	/** @type {Map<string, DeskResult>} */
 	const results = new Map();
-	if (skipped.length) say(hostSkipLine(platform, skipped.map((s) => s.suite)));
+	for (const l of hostLines(platform, skipped)) say(l);
 	if (leftBuilt.length) say(builtLine(leftBuilt));
 	// the dev server's first SSR + client graph is the slow load; one warm-up so the first suite does not pay it
 	if (url) await reachable(url);
@@ -619,11 +649,12 @@ async function run(argv) {
 	const blFile = sel ? path.join(STATE, 'baselines', `${sel.base}.json`) : '';
 	const fresh = blFile && fs.existsSync(blFile) ? classify(JSON.parse(fs.readFileSync(blFile, 'utf8')), [rec]).fresh.map((f) => f.name) : null;
 	const vs = sel ? ` · tier ${tier} vs ${sel.base}: ${fresh ? `${fresh.length} NEW${fresh.length ? ` (${fresh.join(' ')})` : ''}` : 'no baseline saved here'}` : '';
-	const hs = skipped.length ? `, ${skipped.length} host-skip` : '';
+	const nOnly = skipped.filter((s) => s.only).length;
+	const hs = `${skipped.length - nOnly ? `, ${skipped.length - nOnly} host-skip` : ''}${nOnly ? `, ${nOnly} host-only` : ''}`;
 	const skips = all.filter((r) => r.status === 'skip');
 	const sk = skips.length ? `, ${skips.length} skip (${skips.map((r) => r.name).join(' ')})` : '';
 	const summary = `BATTERY-DONE ${name} @${commit} ${slot}: ${all.length} suites, ${n('pass')} green, ${n('flaky')} flaky, ${redNames.length} red${redNames.length ? ` (${redNames.join(' ')})` : ''}, ${n('gone')} gone${hs}${sk}, ${Math.round(rec.secs / 60)} min${vs} -> ${path.join(out, name + '.json')}`;
-	if (skipped.length) say(hostSkipLine(platform, skipped.map((s) => s.suite)));
+	for (const l of hostLines(platform, skipped)) say(l);
 	if (leftBuilt.length) say(builtLine(leftBuilt));
 	if (skips.length) say(skipLine(skips.map((r) => ({ name: r.name, why: skipWhy(r) }))));
 	if (builtSkips.length) say(builtSkipLine(builtSkips.map((r) => ({ name: r.name, why: r.builtSkip || 'skipped' }))));
@@ -901,7 +932,7 @@ async function queueCmd(argv) {
 	};
 	if (other) say(`[battery] the journal also holds a run of another tree (${other}): not skipping its suites`);
 	if (resuming) say(`[battery] resume: ${green.size} suite(s) already green on tree ${tree}`);
-	if (skipped.length) say(hostSkipLine(platform, skipped.map((s) => s.suite)));
+	for (const l of hostLines(platform, skipped)) say(l);
 	if (leftBuilt.length) say(builtLine(leftBuilt));
 
 	// suites with no file here settle at once, as `run` does
@@ -1092,11 +1123,12 @@ async function queueCmd(argv) {
 	const fresh = complete && blFile && fs.existsSync(blFile) ? classify(JSON.parse(fs.readFileSync(blFile, 'utf8')), [rec]).fresh.map((f) => f.name) : null;
 	const vs = sel ? ` · tier ${tier} vs ${sel.base}: ${fresh ? `${fresh.length} NEW${fresh.length ? ` (${fresh.join(' ')})` : ''}` : 'no baseline saved here'}` : '';
 	const head = complete ? 'BATTERY-DONE' : `BATTERY-INCOMPLETE (${q.left()} left; the same command with --resume goes on)`;
-	const hs = skipped.length ? `, ${skipped.length} host-skip` : '';
+	const nOnly = skipped.filter((s) => s.only).length;
+	const hs = `${skipped.length - nOnly ? `, ${skipped.length - nOnly} host-skip` : ''}${nOnly ? `, ${nOnly} host-only` : ''}`;
 	const skips = all.filter((r) => r.status === 'skip');
 	const sk = skips.length ? `, ${skips.length} skip (${skips.map((r) => r.name).join(' ')})` : '';
 	const summary = `${head} ${name} @${commit} queue x${nWorkers} (${slotList}): ${all.length} suites, ${n('pass')} green, ${n('flaky')} flaky, ${reds.length} red${reds.length ? ` (${reds.join(' ')})` : ''}, ${n('gone')} gone${hs}${sk}, ${Math.round(rec.secs / 60)} min${vs} -> ${path.join(out, `${name}.${complete ? 'json' : 'partial'}`)}`;
-	if (skipped.length) say(hostSkipLine(platform, skipped.map((s) => s.suite)));
+	for (const l of hostLines(platform, skipped)) say(l);
 	if (leftBuilt.length) say(builtLine(leftBuilt));
 	if (skips.length) say(skipLine(skips.map((r) => ({ name: r.name, why: skipWhy(r) }))));
 	if (builtSkips.length) say(builtSkipLine(builtSkips.map((r) => ({ name: r.name, why: r.builtSkip || 'skipped' }))));
@@ -1264,7 +1296,7 @@ function latestBaseline() {
  * `skip`, so the merged skip count is what the release rule reads (RELEASING.md: 0, or each one named).
  * Only runs of one commit and tree are merged at all (oneTree throws otherwise), and only clean keyed ones prove a
  * skip: in any other set every skip is counted, and `noProof` says why (mac-built-app-4).
- * @returns {{ green: string[], flaky: string[], known: string[], fresh: { name: string, fps: string[], why: string }[], gone: string[], hostSkip: { platform: string, suites: string[] }[], skip: { name: string, why: string }[], proved: string[], noProof: string, note: string }}
+ * @returns {{ green: string[], flaky: string[], known: string[], fresh: { name: string, fps: string[], why: string }[], gone: string[], hostSkip: { platform: string, suites: string[], only?: boolean }[], skip: { name: string, why: string }[], proved: string[], noProof: string, note: string }}
  */
 function classify(bl, runs) {
 	const { proves, why, note } = oneTree(runs);
@@ -1284,7 +1316,8 @@ function classify(bl, runs) {
 			else if (s.status === 'host-skip') {
 				// never ran here: neither green nor red, and never NEW (the line in `diff` says so instead)
 				const platform = r.hostSkip?.platform || '?';
-				const g = out.hostSkip.find((x) => x.platform === platform) || out.hostSkip[out.hostSkip.push({ platform, suites: [] }) - 1];
+				const only = /^host-only\b/.test(s.first?.last ?? '');
+				const g = out.hostSkip.find((x) => x.platform === platform && !!x.only === only) || out.hostSkip[out.hostSkip.push({ platform, suites: [], ...(only ? { only: true } : {}) }) - 1];
 				if (!g.suites.includes(s.name)) g.suites.push(s.name);
 			} else {
 				const base = bl.suites[s.name];
@@ -1318,7 +1351,7 @@ function diff(argv) {
 	if (unrun.length) console.log(`  ${builtLine(unrun)} -- NOT in these runs: give diff the built-app pass's out dir too`);
 	if (c.flaky.length) console.log(`  flaky: ${c.flaky.join(' ')}`);
 	if (c.known.length) console.log(`  pre-existing (same checks red on ${bl.tag}; no A/B needed): ${c.known.join(' ')}`);
-	for (const g of c.hostSkip) console.log(`  ${hostSkipLine(g.platform, g.suites)}`);
+	for (const g of c.hostSkip) console.log(`  ${g.only ? hostOnlyLine(g.platform, g.suites) : hostSkipLine(g.platform, g.suites)}`);
 	for (const f of c.fresh) {
 		console.log(`  NEW ${f.name} — ${f.why}`);
 		for (const fp of f.fps) console.log(`      ${fp.split(' :: ')[1]}`);
@@ -1937,4 +1970,4 @@ if (require.main === module) {
 	}
 }
 
-module.exports = { identityOf, ownChanges, runKey, oneTree, deskId, buildId, keyText, skipOf, statusOf, skipLine, builtSkipsRed, builtSkipLine, servePortUrl, builtPick, builtLine, attemptOk, makeQueue, longestFirst, treeId, linkTree, resumeFrom, normalise, fingerprints, classify, coverage, e2eFiles, deskEntries, half, pickSuites, hostSkips, hostSkipLine, buildMap, formatMap, parseMap, selectTiers, readCoverage, changeOf, lockChanges, suiteRequires, releaseCheck };
+module.exports = { identityOf, ownChanges, runKey, oneTree, deskId, buildId, keyText, skipOf, statusOf, skipLine, builtSkipsRed, builtSkipLine, servePortUrl, builtPick, builtLine, attemptOk, makeQueue, longestFirst, treeId, linkTree, resumeFrom, normalise, fingerprints, classify, coverage, e2eFiles, deskEntries, half, pickSuites, hostSkips, hostSkipLine, hostLines, hostOnlyLine, buildMap, formatMap, parseMap, selectTiers, readCoverage, changeOf, lockChanges, suiteRequires, releaseCheck };

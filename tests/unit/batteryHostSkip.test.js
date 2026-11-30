@@ -10,7 +10,7 @@ import path from 'node:path';
 
 const require = createRequire(import.meta.url);
 const TOOL = path.resolve('scripts/ci/battery-desk.cjs');
-const { pickSuites, hostSkips, hostSkipLine, classify, deskEntries, half } = require(TOOL);
+const { pickSuites, hostSkips, hostSkipLine, hostOnlyLine, hostLines, classify, deskEntries, half } = require(TOOL);
 
 /** a small desk set: three suites and a modules flight */
 const b = { suites: { a: 10, gpu: 30, built: 20, z: 5 }, modules: { untangle: 60 }, desk: {}, skip: {}, optional: {}, ci: {}, shards: 1 };
@@ -77,6 +77,38 @@ describe('host skip: the diff', () => {
 		const run = { name: 'u1', root: '', commit: '', slot: '', started: 'x', secs: 0, results: [row('gpu', 'red', ['gpu :: Invalid TextureView'])] };
 		const c = classify(bl, [run]);
 		expect(c.fresh.map((/** @type {{why: string}} */ f) => f.why)).toEqual(['host-skipped on the baseline (it never ran there)']);
+	});
+});
+
+describe('host only (mac-safari): suites that run on the platforms they name only', () => {
+	const ONLY = { ...LIST, hostOnly: [{ suite: 'built', platforms: ['darwin'], why: 'needs Safari' }] };
+	it('another host leaves them out with `only`; a host they name runs them', () => {
+		const lin = pickSuites(b, [], null, { list: ONLY, platform: 'linux' });
+		expect(lin.names).toEqual(['a', 'gpu', 'z', 'MOD:untangle']);
+		expect(lin.skipped).toEqual([{ suite: 'built', why: 'needs Safari', only: ['darwin'] }]);
+		const mac = pickSuites(b, [], null, { list: ONLY, platform: 'darwin' });
+		expect(mac.names).toEqual(['a', 'built', 'z']);
+		expect(mac.skipped).toEqual(LIST.darwin);
+		expect(pickSuites(b, ['--no-host-skip'], null, { list: ONLY, platform: 'linux' }).names).toContain('built');
+	});
+	it('prints its own line beside the host-skip line, the same way', () => {
+		const lin = pickSuites(b, [], null, { list: ONLY, platform: 'linux' });
+		expect(hostLines('linux', lin.skipped)).toEqual([hostOnlyLine('linux', ['built'])]);
+		expect(hostLines('linux', lin.skipped, true)).toEqual([hostSkipLine('linux', []), hostOnlyLine('linux', ['built'])]);
+		expect(hostOnlyLine('linux', ['built'])).toMatch(/^host-only \(linux\): 1 suites: built -- run only on the platforms/);
+		expect(hostLines('darwin', LIST.darwin)).toEqual([hostSkipLine('darwin', ['gpu', 'MOD:untangle'])]);
+		expect(hostLines('linux', [])).toEqual([]);
+	});
+	it('the same rules: a stale name fails, an entry needs its platforms and its why', () => {
+		expect(() => hostSkips(b, { hostOnly: [{ suite: 'gone', platforms: ['darwin'], why: 'x' }] }, 'linux')).toThrow(/hostOnly\): not in battery\.json, remove: gone/);
+		expect(() => hostSkips(b, { hostOnly: [{ suite: 'built', why: 'x' }] }, 'darwin')).toThrow(/needs its platforms and its why: built/);
+		expect(() => hostSkips(b, { hostOnly: [{ suite: 'built', platforms: [], why: 'x' }] }, 'linux')).toThrow(/needs its platforms/);
+		expect(() => hostSkips(b, { hostOnly: [{ suite: 'built', platforms: ['darwin'], why: ' ' }] }, 'linux')).toThrow(/and its why: built/);
+		expect(() => hostSkips(b, { hostOnly: { suite: 'built' } }, 'linux')).toThrow(/"hostOnly" is not a list/);
+	});
+	it('a suite both host-skipped and host-only on a host is listed once, as the host skip', () => {
+		const both = { darwin: [{ suite: 'built', why: 'no build' }], hostOnly: [{ suite: 'built', platforms: ['linux'], why: 'x' }] };
+		expect(hostSkips(b, both, 'darwin')).toEqual([{ suite: 'built', why: 'no build' }]);
 	});
 });
 
@@ -152,6 +184,29 @@ describe('host skip: real runs on fake suites', () => {
 		expect(fs.readdirSync(marks)).toEqual([]);
 		fs.rmSync(d, { recursive: true, force: true });
 	}, 60000);
+	it('host-only on another host: not run, its own line and count, host-skip state, never NEW in diff', () => {
+		const { d, out, marks, env, tool, go } = setup({ hostOnly: [{ suite: 'gpu', platforms: ['darwin'], why: 'needs Safari' }] });
+		env.BATTERY_HOST_PLATFORM = 'linux';
+		const r = go('run');
+		expect(r.status, r.stderr).toBe(0);
+		expect(r.stdout).toMatch(/^host-only \(linux\): 1 suites: gpu -- /m);
+		expect(r.stdout).not.toMatch(/^host-skip/m);
+		expect(r.stdout).toMatch(/BATTERY-DONE u1 .*: 3 suites, 2 green, 0 flaky, 0 red, 0 gone, 1 host-only,/);
+		expect(fs.existsSync(path.join(marks, 'gpu'))).toBe(false);
+		const rec = JSON.parse(fs.readFileSync(path.join(out, 'u1.json'), 'utf8'));
+		const row = rec.results.find((/** @type {any} */ x) => x.name === 'gpu');
+		expect(row.status).toBe('host-skip');
+		expect(row.first.last).toBe('host-only (darwin; this host linux): needs Safari');
+		spawnSync('node', [tool, 'baseline', 'save', 'lin-v0', out], { encoding: 'utf8', env });
+		const diff = spawnSync('node', [tool, 'diff', '--baseline', 'lin-v0', out], { encoding: 'utf8', env });
+		expect(diff.stdout).toContain('0 NEW');
+		expect(diff.stdout).toMatch(/^ {2}host-only \(linux\): 1 suites: gpu -- /m);
+		env.BATTERY_HOST_PLATFORM = 'darwin';
+		const mac = go('run', ['--name', 'u2']);
+		expect(mac.stdout).not.toMatch(/^host-(only|skip)/m);
+		expect(fs.existsSync(path.join(marks, 'gpu'))).toBe(true);
+		fs.rmSync(d, { recursive: true, force: true });
+	}, 90000);
 	it('a tree with no list file, or a linux host, runs and prints exactly as before', () => {
 		const { d, go } = setup(null);
 		const r = go('run');
@@ -165,7 +220,7 @@ describe('host skip: real runs on fake suites', () => {
 describe('host skip: the committed list (tests/e2e/battery-host-skip.json)', () => {
 	const battery = require('../../tests/e2e/battery.json');
 	const list = require('../../tests/e2e/battery-host-skip.json');
-	const platforms = Object.keys(list).filter((k) => k !== 'comment');
+	const platforms = Object.keys(list).filter((k) => k !== 'comment' && k !== 'hostOnly');
 	it('every entry is a desk suite with its why (no stale entries, on any platform)', () => {
 		for (const p of platforms) expect(() => hostSkips(battery, list, p)).not.toThrow();
 	});
@@ -181,15 +236,23 @@ describe('host skip: the committed list (tests/e2e/battery-host-skip.json)', () 
 		for (const built of ['behaviours-on-demand', 'export-zip', 'timeline-export', 'late-joiner-compat', 'sprite2d-compat']) expect(names).not.toContain(built);
 		for (const fixed of ['explorer-multiselect', 'place-drag-extras', 'sidebar-tabs', 'cinematic-fx', 'cinematic-water']) expect(names).not.toContain(fixed);
 	});
-	it('has no linux key: the Deck and the PC pick exactly the suites they picked before', () => {
+	// mac-safari: the Deck and the PC still skip nothing, and they now leave out exactly the hostOnly (darwin) suites,
+	// which are the two Safari suites this lane added: every suite they ran before, they still run
+	const SAFARI = ['safari-links', 'safari-smoke'];
+	it('has no linux key: the Deck and the PC pick what they picked before, less the darwin-only Safari suites', () => {
 		expect(platforms).toEqual(['darwin']);
-		const before = deskEntries(battery).map((/** @type {[string, number]} */ [n]) => n);
+		const before = deskEntries(battery).map((/** @type {[string, number]} */ [n]) => n).filter((/** @type {string} */ n) => !SAFARI.includes(n));
 		const p = pickSuites(battery, [], null, { list, platform: 'linux' });
 		expect(p.names).toEqual(before);
-		expect(p.skipped).toEqual([]);
-		for (const h of ['A', 'B']) expect(pickSuites(battery, [], (/** @type {string[]|undefined} */ s) => half(battery, h, 2, s), { list, platform: 'linux' }).names).toEqual(half(battery, h, 2));
+		expect(p.skipped.map((/** @type {{suite: string, only?: string[]}} */ e) => [e.suite, e.only])).toEqual(SAFARI.map((n) => [n, ['darwin']]));
+		for (const h of ['A', 'B']) expect(pickSuites(battery, [], (/** @type {string[]|undefined} */ s) => half(battery, h, 2, s), { list, platform: 'linux' }).names).toEqual(half(battery, h, 2).filter((/** @type {string} */ n) => !SAFARI.includes(n)));
 		// and the default read (no injected list) finds the same file
 		expect(pickSuites(battery, [], null, { platform: 'linux' }).names).toEqual(before);
 		expect(pickSuites(battery, [], null, { platform: 'darwin' }).skipped.length).toBe(6);
+	});
+	it('hostOnly holds the two Safari suites, darwin only, each with its why', () => {
+		expect(list.hostOnly.map((/** @type {{suite: string}} */ e) => e.suite).sort()).toEqual(SAFARI);
+		for (const e of list.hostOnly) expect(e.platforms).toEqual(['darwin']);
+		expect(pickSuites(battery, [], null, { list, platform: 'darwin' }).names).toEqual(expect.arrayContaining(SAFARI));
 	});
 });

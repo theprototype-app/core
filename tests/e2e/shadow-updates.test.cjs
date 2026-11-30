@@ -11,7 +11,8 @@
 //   7. a quality change (Shadow detail) redraws every shadowed light
 //   8. the moving case under Shadow detail Low: at most 1 cube light a frame, every light refreshed within the
 //      round-robin period (3 frames for 3 lights); Medium = 2, High = all
-//   9. Statistics: "Shadow maps drawn this frame" reads 0 in the static scene
+//   9. Statistics: "Shadow maps drawn this frame" reads 0 in the static scene (A alone, before B joins: a joined
+//      peer's avatar is a moving skinned caster, so the rig sun's map, whose range is the scene, redraws while it moves)
 //
 //   APP_URL=https://localhost:7640/ e2e-slot --dev $PWD 7640 -- node tests/e2e/shadow-updates.test.cjs
 const h = require('./helpers.cjs');
@@ -88,6 +89,8 @@ async function measure(page, ms, act) {
 const whyOf = (m) => JSON.stringify(m.why);
 
 const totalFrames = (m) => Object.values(m.per).reduce((a, p) => a + p.frames, 0);
+/** the last 20 frames of a window drew nothing for this light */
+const quietLamp = (m, uuid) => m.log.slice(-20).every((f) => !f[uuid]);
 const framesOf = (m, uuid) => m.per[uuid]?.frames ?? 0;
 
 /** page side: the lamp (a shadowed point light) and a box under it, made through the scene commands */
@@ -116,7 +119,7 @@ async function placeLamp(page, ids) {
 		const lamp = g.getObjectByProperty('uuid', ids.lamp);
 		const box = g.getObjectByProperty('uuid', ids.box);
 		lamp.castShadow = true;
-		lamp.distance = 10;
+		lamp.distance = 5;
 		lamp.position.set(0, 3, 0);
 		box.position.set(0.5, 0.5, 0);
 		lamp.updateMatrixWorld(true);
@@ -135,16 +138,11 @@ h.run(async () => {
 	const browser = await h.launch({ args: h.GPU_ARGS });
 	const A = await h.setupPage(browser, 'A', { storage: { shadowQuality: 'high' } });
 	const B = await h.setupPage(browser, 'B', { storage: { shadowQuality: 'high' } });
-	await h.connect(A, B);
+	// A alone first: once a peer is connected its AVATAR is a skinned caster that moves (an idle clip, the presence
+	// stream), which rightly redraws every light whose range it is in — the rig sun's is the whole scene
 	const ids = await buildScene(A.page);
 	h.check(!!ids.lamp && !!ids.box, 'premise: a point light and a box on A');
-	await h.eventually(
-		() => B.page.evaluate((u) => { let g; window.__tp.test.v1.objectsGroup.subscribe((v) => (g = v))(); return !!g.getObjectByProperty('uuid', u); }, ids.box),
-		(v) => v,
-		'premise: the box reached B'
-	);
 	await placeLamp(A.page, ids);
-	await placeLamp(B.page, ids);
 	await A.page.waitForTimeout(1500);
 	const sun = await rigSun(A.page);
 
@@ -154,8 +152,6 @@ h.run(async () => {
 	h.check(totalFrames(m) === 0, `1. static scene: no shadow map drawn in ${m.frames} frames (drawn: ${JSON.stringify(m.per)}${totalFrames(m) ? '; why ' + whyOf(m) : ''})`);
 	const st1 = await stats(A.page);
 	h.check(st1.drawnLastFrame === 0, '1. the app counter agrees: 0 drawn last frame');
-	const mB = await measure(B.page, 1500);
-	h.check(totalFrames(mB) === 0, `1. B static too: no shadow map drawn in ${mB.frames} frames${totalFrames(mB) ? '; why ' + whyOf(mB) : ''}`);
 	// the counterfactual: v1.88.0's every-frame redraw
 	await A.page.evaluate(() => window.__tp.test.v1.shadowUpdates.setShadowUpdatesEnabled(false));
 	m = await measure(A.page, 1500);
@@ -164,6 +160,34 @@ h.run(async () => {
 	if (sun) h.check(framesOf(m, sun) >= m.frames * 0.9, `1. A/B switched off: the rig sun redraws every frame (${framesOf(m, sun)}/${m.frames})`);
 	await A.page.evaluate(() => window.__tp.test.v1.shadowUpdates.setShadowUpdatesEnabled(true));
 	await A.page.waitForTimeout(500);
+
+	// ---- 9. Statistics -------------------------------------------------------------------------------------------
+	await A.page.evaluate(() => window.__tp.test.v1.sceneBudget?.statsOpen?.set(true));
+	const line = await h.eventually(
+		() => A.page.locator('#stats-shadow-maps').textContent({ timeout: 1000 }).catch(() => null),
+		(t) => t !== null && t.trim() === '0',
+		'9. Statistics: "Shadow maps drawn this frame" reads 0 once nothing moves',
+		6000
+	);
+	const label = await A.page.locator('#stats-frame').textContent().catch(() => '');
+	h.check(/Shadow maps drawn this frame/.test(label || ''), '9. the line is labelled "Shadow maps drawn this frame"');
+	void line;
+	await A.page.evaluate(() => window.__tp.test.v1.sceneBudget?.statsOpen?.set(false));
+
+
+	// ---- the peer joins ------------------------------------------------------------------------------------------
+	await h.connect(A, B);
+	await h.eventually(
+		() => B.page.evaluate((u) => { let g; window.__tp.test.v1.objectsGroup.subscribe((v) => (g = v))(); return !!g.getObjectByProperty('uuid', u); }, ids.box),
+		(v) => v,
+		'premise: the box reached B'
+	);
+	await placeLamp(B.page, ids);
+	await B.page.waitForTimeout(1500);
+	const mB = await measure(B.page, 1500);
+	h.check(framesOf(mB, ids.lamp) === 0, `1. B, connected: its lamp draws nothing while nothing moves in its range (${framesOf(mB, ids.lamp)} of ${mB.frames}${framesOf(mB, ids.lamp) ? '; why ' + whyOf(mB) : ''})`);
+	const mA = await measure(A.page, 1500);
+	console.log(`  NOTE connected, A: the rig sun drew in ${framesOf(mA, sun)} of ${mA.frames} frames (${whyOf(mA)}): the other peer's avatar is a moving skinned caster inside the sun's range`);
 
 	// ---- 2. a transform edit -------------------------------------------------------------------------------------
 	const moveBox = (page, x) => page.evaluate(({ u, x }) => {
@@ -175,7 +199,7 @@ h.run(async () => {
 	}, { u: ids.box, x });
 	m = await measure(A.page, 1200, () => moveBox(A.page, 1.0));
 	h.check(framesOf(m, ids.lamp) >= 1 && framesOf(m, ids.lamp) <= 3, `2. a transform edit redraws the lamp once (${framesOf(m, ids.lamp)} frames of ${m.frames})`);
-	h.check((m.log.slice(-20).reduce((a, f) => a + Object.keys(f).length, 0)) === 0, '2. then quiet again');
+	h.check(quietLamp(m, ids.lamp), `2. then the lamp is quiet again${quietLamp(m, ids.lamp) ? '' : ' (why ' + whyOf(m) + ')'}`);
 
 	// ---- 3. a peer's edit ----------------------------------------------------------------------------------------
 	m = await measure(B.page, 2000, () =>
@@ -193,7 +217,7 @@ h.run(async () => {
 	const bx = await B.page.evaluate((u) => { let g; window.__tp.test.v1.objectsGroup.subscribe((v) => (g = v))(); return g.getObjectByProperty('uuid', u).position.x; }, ids.box);
 	h.check(Math.abs(bx + 0.6) < 0.01, `3. premise: B received the move (x ${bx.toFixed(2)})`);
 	h.check(framesOf(m, ids.lamp) >= 1, `3. a peer's edit redraws B's lamp (${framesOf(m, ids.lamp)} frames; the eased arrival may take a few)`);
-	h.check(m.log.slice(-20).reduce((a, f) => a + Object.keys(f).length, 0) === 0, '3. then quiet again on B');
+	h.check(quietLamp(m, ids.lamp), `3. then B's lamp is quiet again${quietLamp(m, ids.lamp) ? '' : ' (why ' + whyOf(m) + ')'}`);
 
 	// ---- 4. a physics body waking --------------------------------------------------------------------------------
 	await A.page.evaluate((u) => {
@@ -234,7 +258,7 @@ h.run(async () => {
 	const lamp2 = await A.page.evaluate(() => { let g; window.__tp.test.v1.objectsGroup.subscribe((v) => (g = v))(); return g.children.find((o) => o.isPointLight)?.uuid ?? null; });
 	const hop = Object.values(m.per).reduce((a, p) => a + p.frames, 0);
 	h.check(hop >= 1, `6. a level hop redraws the shadowed lights (${JSON.stringify(m.per)})`);
-	h.check(m.log.slice(-20).reduce((a, f) => a + Object.keys(f).length, 0) === 0, '6. then quiet again');
+	h.check(lamp2 ? quietLamp(m, lamp2) : false, `6. then the lamp is quiet again${lamp2 && quietLamp(m, lamp2) ? '' : ' (why ' + whyOf(m) + ')'}`);
 	await placeLamp(A.page, { lamp: lamp2 ?? ids.lamp, box: await A.page.evaluate(() => { let g; window.__tp.test.v1.objectsGroup.subscribe((v) => (g = v))(); return g.children.find((o) => o.isMesh)?.uuid; }) });
 	const lampNow = lamp2 ?? ids.lamp;
 	await A.page.waitForTimeout(600);
@@ -296,18 +320,6 @@ h.run(async () => {
 	h.check(allMoving >= m.frames * 0.8, `8. High (the top level): every cube light in range refreshes every frame (${allMoving}/${m.frames})`);
 	await A.page.evaluate(() => (window.__suMove.on = false));
 	await A.page.waitForTimeout(500);
-
-	// ---- 9. Statistics -------------------------------------------------------------------------------------------
-	await A.page.evaluate(() => window.__tp.test.v1.sceneBudget?.statsOpen?.set(true));
-	const line = await h.eventually(
-		() => A.page.locator('#stats-shadow-maps').textContent({ timeout: 1000 }).catch(() => null),
-		(t) => t !== null && t.trim() === '0',
-		'9. Statistics: "Shadow maps drawn this frame" reads 0 once nothing moves',
-		6000
-	);
-	const label = await A.page.locator('#stats-frame').textContent().catch(() => '');
-	h.check(/Shadow maps drawn this frame/.test(label || ''), '9. the line is labelled "Shadow maps drawn this frame"');
-	void line;
 
 	await h.finish(browser);
 });

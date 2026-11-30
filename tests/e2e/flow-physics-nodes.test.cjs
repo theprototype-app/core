@@ -126,15 +126,33 @@ h.run(async () => {
 		15000
 	);
 
-	// LIVE re-apply: flip the Angular Velocity sign mid-sim via setNodeData
-	await A.page.evaluate(() => window.__tp.test.v1.nodesHandler.setNodeData('av1', { speed: -5 }));
+	// LIVE re-apply: flip the Angular Velocity sign mid-sim via setNodeData.
+	// 141.7987: the re-apply is synchronous (flowGraphs -> applyLiveParams -> setAngvel), but the
+	// spin it sets is a TRANSIENT: ground friction stops it within the next frame's catch-up steps,
+	// and under load (6 suites at once: ~3 fps, ~350 ms of fixed steps per frame) that frame ran
+	// before any 400 ms poll of the live angvel could see it (the old check, 6/20 red at N=6).
+	// So read the two signals that do not decay: the body's angvel in the SAME task as the edit (no
+	// step can run in between), and the yaw it then turns through, which turns the NEW way and stays.
+	const yawOf = (d) => {
+		const s = d.find((e) => e.uuid === ids.spinner);
+		return s?.bodyRot ? 2 * Math.atan2(s.bodyRot.y, s.bodyRot.w) : null;
+	};
+	const edit = await A.page.evaluate((uuid) => {
+		const v1 = window.__tp.test.v1;
+		const spinner = () => v1.physics.physicsDebug().find((e) => e.uuid === uuid);
+		const before = spinner()?.bodyRot ?? null;
+		v1.nodesHandler.setNodeData('av1', { speed: -5 });
+		return { before, angvelY: spinner()?.angvel?.y ?? null };
+	}, ids.spinner);
+	h.check(
+		edit.angvelY != null && edit.angvelY < -4.9,
+		`editing the node mid-sim re-applies the angular velocity (live): angvel.y ${edit.angvelY} right after the edit`
+	);
+	const yawBefore = edit.before ? 2 * Math.atan2(edit.before.y, edit.before.w) : null;
 	await h.eventually(
 		debugOf,
-		(d) => {
-			const s = d.find((e) => e.uuid === ids.spinner);
-			return s && s.angvel && s.angvel.y < -1;
-		},
-		'editing the node mid-sim re-applies the angular velocity (live)',
+		(d) => yawBefore != null && yawOf(d) != null && yawOf(d) < yawBefore - 0.1,
+		'the re-applied (negative) spin turns Spinner back the other way',
 		10000
 	);
 

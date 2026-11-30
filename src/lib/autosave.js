@@ -52,6 +52,7 @@ import { disposeTree, keepSet } from './disposeTree';
 import { safeStorage, storageIsolated } from './safeStorage';
 import { registerMetricSource } from './sceneBudget';
 import { objectToJSON } from './slotGroups.js'; // 105: one serializer for slot groups
+import { withUuidExtras, withoutScratchUserData } from './userDataKeys.js'; // fix-autosave-stamp
 
 // Crash safety: snapshots of the scene (GLTF json), the node graph and the
 // camera go to IndexedDB — debounced 30s after any change plus a 3-minute
@@ -200,7 +201,7 @@ function exportScene() {
 	return new Promise((resolve) => {
 		const started = performance.now();
 		/** M5: the measurement the cadence is derived from. Taken around the WHOLE export,
-		 * park and stamp rituals included, because that is what the main thread spends.
+		 * park rituals included, because that is what the main thread spends.
 		 * @param {any} result */
 		const done = (result) => {
 			const ms = performance.now() - started;
@@ -229,19 +230,17 @@ function exportScene() {
 			unparkPieces();
 		};
 		// H1 fix: GLTFLoader assigns NEW uuids on parse, which orphans everything
-		// keyed by object uuid (object flows, annotations). Stamp each object's
-		// uuid into userData (GLTF extras round-trips it) so restoreSnapshot can
-		// re-assign the ORIGINAL uuids; markers are stripped again after export.
-		group.traverse((/** @type {any} */ child) => {
-			if (child !== group) child.userData.__uuid = child.uuid;
-		});
-		const unstamp = () =>
-			group.traverse((/** @type {any} */ child) => {
-				if (child.userData && '__uuid' in child.userData) delete child.userData.__uuid;
-			});
+		// keyed by object uuid (object flows, annotations). Each node carries its
+		// object's uuid as `extras.__uuid` so restoreSnapshot can re-assign the
+		// ORIGINAL uuids. fix-autosave-stamp: written by the exporter's node hook into
+		// its OWN JSON (withUuidExtras) — it used to be stamped on the LIVE userData
+		// and stripped in the callback, and the export is async (it awaits textures),
+		// so a session save, a peer sync or an undo snapshot taken in between carried
+		// the stamp. Same bytes on disk; nothing in the scene is written.
 		// 46: KTX2 twins are kept across a reload (KHR_texture_basisu beside the plain image)
 		// fix-agenttest 1: lights ride the `lights` sidecar instead (lightSnapshot.js)
-		const exporter = withoutPunctualLights(withTwins(new GLTFExporter()));
+		// scratch `__` keys never reach the file (userDataKeys.js); the uuid plugin goes after it
+		const exporter = withUuidExtras(withoutScratchUserData(withoutPunctualLights(withTwins(new GLTFExporter()))), group);
 		exporter.register(() => ({ afterParse: putPiecesBack }));
 		exporter.parse(
 			group,
@@ -250,15 +249,13 @@ function exportScene() {
 				// before anything unparks, or the snapshot stores the re-posed (animated/constrained) pose
 				for (const n of /** @type {any} */ (result)?.nodes ?? []) if (n.matrix) n.matrix = Array.from(n.matrix);
 				putPiecesBack();
-				unpark(); // before unstamp, so the parked objects lose their __uuid too
-				unstamp();
+				unpark();
 				restore();
 				done(result);
 			},
 			(error) => {
 				putPiecesBack();
 				unpark();
-				unstamp();
 				restore();
 				log('warn', 'autosave', 'export failed', String(error));
 				done(null);

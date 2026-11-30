@@ -21,9 +21,10 @@
 const fs = require('fs');
 const path = require('path');
 const h = require('./helpers.cjs');
+const os = require('os');
 
-const LEVELS_DIR = process.env.LEVELS_DIR || '/home/deck/.code/theprototype-app/cloud-lane-30-staging/30c-levels';
-const PACKS_DIR = process.env.PACKS_DIR || '/home/deck/.code/lanes-30/levels-packs';
+const LEVELS_DIR = process.env.LEVELS_DIR || path.join(os.homedir(), '.code/theprototype-app/cloud-lane-30-staging/30c-levels');
+const PACKS_DIR = process.env.PACKS_DIR || path.join(os.homedir(), '.code/lanes-30/levels-packs');
 const ONLY = (process.env.LEVELS || '').split(',').filter(Boolean);
 
 // what each level is walked through: [label, start {x, z, yaw}, key, ms, predicate(end), detail]
@@ -233,7 +234,7 @@ h.run(async () => {
 		// 3. the frame reads, and no quarter is a void ----------------------------------
 		await page.waitForTimeout(800);
 		const light = await frameLight(page);
-		await page.screenshot({ path: `/home/deck/.code/lanes-30/after-30c/30c-level-design/play-${level.slug}.png` });
+		await page.screenshot({ path: `${os.homedir()}/.code/lanes-30/after-30c/30c-level-design/play-${level.slug}.png` });
 		h.check(light.centre >= 0.25, `${level.title}: the play frame reads — centre luminance ${light.centre.toFixed(3)} >= 0.25`);
 		h.check(light.darkest >= 0.08, `${level.title}: no black quarter (darkest quadrant ${light.darkest.toFixed(3)}; ${light.quads.map((q) => q.toFixed(2))})`);
 

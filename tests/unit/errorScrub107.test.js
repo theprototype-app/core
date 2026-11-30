@@ -32,8 +32,8 @@ describe('scrubErrorText', () => {
 		expect(scrubErrorText('another peer is running the simulation', [{ peerId: 'x', name: 'A' }])).toBe('another peer is running the simulation');
 	});
 	it('filesystem paths and file / blob URLs become [path]; Explorer paths stay', () => {
-		const s = scrubErrorText('could not read /home/deck/x/model.glb or C:\\Users\\a\\b.png or file:///tmp/a.fbx or blob:https://theprototype.app/1234');
-		expect(s).not.toMatch(/home\/deck|Users|tmp\/a|blob:/);
+		const s = scrubErrorText('could not read /home/someone/x/model.glb or C:\\Users\\a\\b.png or file:///tmp/a.fbx or blob:https://theprototype.app/1234');
+		expect(s).not.toMatch(/home\/someone|Users|tmp\/a|blob:/);
 		expect(s.match(/\[path\]/g)?.length).toBe(4);
 		expect(scrubErrorText('a file named Sounds/boom.ogg exists')).toBe('a file named Sounds/boom.ogg exists');
 	});
@@ -76,7 +76,7 @@ describe('the dispatcher says no other person in any error frame', () => {
 		expect(f.error.message).not.toMatch(/Robin|f0fd3a21/);
 	});
 	it('a thrown error', async () => {
-		const f = await run(null, () => new Error('read /home/deck/secret.glb for Robin'));
-		expect(f.error.message).not.toMatch(/Robin|\/home\/deck/);
+		const f = await run(null, () => new Error('read /home/someone/secret.glb for Robin'));
+		expect(f.error.message).not.toMatch(/Robin|\/home\/someone/);
 	});
 });

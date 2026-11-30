@@ -16,8 +16,9 @@
 const fs = require('fs');
 const path = require('path');
 const h = require('./helpers.cjs');
+const os = require('os');
 
-const SHOTS = process.env.MP_SHOTS || '/home/deck/.code/lanes-30/after-37/37-materials';
+const SHOTS = process.env.MP_SHOTS || path.join(os.homedir(), '.code/lanes-30/after-37/37-materials');
 const shot = async (page, name) => {
 	try {
 		fs.mkdirSync(SHOTS, { recursive: true });

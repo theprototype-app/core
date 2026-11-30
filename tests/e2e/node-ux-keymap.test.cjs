@@ -5,6 +5,8 @@
 // Counterfactual (broken by hand once, the named check went red):
 //   · MeshEditPopup matching hard-coded letters again -> "the rebound key arms Extrude"
 const h = require('./helpers.cjs');
+const os = require('os');
+const path = require('path');
 
 const op = (page) => page.evaluate(() => new Promise((r) => window.__tp.test.v1.faceEdit.faceEditOp.subscribe(r)()));
 async function openShortcuts(page) {
@@ -110,7 +112,7 @@ h.run(async () => {
 		stored: localStorage.getItem('shortcutOverrides')
 	}));
 	h.check(reset.extrude === 'E' && reset.mute === 'M' && !reset.stored, `Reset all restores every default (${JSON.stringify(reset)})`);
-	await p.screenshot({ path: '/home/deck/.code/lanes-30/after-36/36-node-ux/04-keymap-settings.png' });
+	await p.screenshot({ path: path.join(os.homedir(), '.code/lanes-30/after-36/36-node-ux/04-keymap-settings.png') });
 	await p.evaluate(() => window.__tp.test.v1.settingsOpen.set(false));
 
 	await h.finish(browser);

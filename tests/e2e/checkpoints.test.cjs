@@ -5,8 +5,10 @@
 // with a peer connected going through the session proposal.
 const fs = require('fs');
 const h = require('./helpers.cjs');
+const os = require('os');
+const path = require('path');
 
-const EVIDENCE = process.env.EVIDENCE_DIR || '/home/deck/.code/lanes-30/after-36/36-editor-extras';
+const EVIDENCE = process.env.EVIDENCE_DIR || path.join(os.homedir(), '.code/lanes-30/after-36/36-editor-extras');
 
 /** h.eventually + the value it settled on (the shared helper returns nothing)
  * @param {() => Promise<any>} fn @param {(v: any) => boolean} pred @param {string} label @param {number} [ms] */

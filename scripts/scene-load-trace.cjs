@@ -14,9 +14,10 @@
 const fs = require('fs');
 const path = require('path');
 const h = require('../tests/e2e/helpers.cjs');
+const os = require('os');
 
-const SCENES_DIR = process.env.SCENES_DIR || '/home/deck/.code/theprototype-app/scenes';
-const PACKS_DIR = process.env.PACKS_DIR || '/home/deck/.code/lanes-30/levels-packs';
+const SCENES_DIR = process.env.SCENES_DIR || path.join(os.homedir(), '.code/theprototype-app/scenes');
+const PACKS_DIR = process.env.PACKS_DIR || path.join(os.homedir(), '.code/lanes-30/levels-packs');
 const SLUGS = (process.env.SLUGS || 'castle-courtyard,forest-clearing,tavern-interior').split(',').filter(Boolean);
 const CPU = Number(process.env.CPU || 6);
 const OUT = process.env.OUT || '';

@@ -5,13 +5,14 @@ import { describe, it, expect } from 'vitest';
 import { createRequire } from 'node:module';
 import fs from 'node:fs';
 import path from 'node:path';
+import os from 'node:os';
 
 const require = createRequire(import.meta.url);
 const { LEVEL_DEFS, COLLIDERS } = require('../../scripts/level-templates.cjs');
 
 // the three kits' item lists, when a local snapshot of the packs is around (the pack PRs
 // are separate repos; the list check SKIPS rather than fails without them)
-const PACKS_DIR = process.env.PACKS_DIR || '/home/deck/.code/lanes-30/levels-packs';
+const PACKS_DIR = process.env.PACKS_DIR || path.join(os.homedir(), '.code/lanes-30/levels-packs');
 // ONE lookup per pack, not per object (1,255 kit objects across the six levels). Per object, the Deck re-read and
 // re-parsed the same three files 1,255 times, and on macOS, where /home is an autofs mount (auto_home), every miss
 // is a trip to the automounter: 17.5 ms per existsSync, ~22 s in all, past vitest's 5 s (measured 30 Nov,

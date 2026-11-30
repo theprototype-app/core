@@ -13,8 +13,10 @@
 // The planner / parity halves have unit counterfactuals (tests/unit/referenceParity.test.js header).
 const h = require('./helpers.cjs');
 const fs = require('fs');
+const os = require('os');
+const path = require('path');
 
-const OUT = '/home/deck/.code/lanes-30/after-2.0/2.0-n3c/';
+const OUT = path.join(os.homedir(), '.code/lanes-30/after-2.0/2.0-n3c/');
 fs.mkdirSync(OUT, { recursive: true });
 
 const N = (id, type, x, y, data = {}) => ({ id, type, position: { x, y }, data: { type, label: id, ...data }, class: 'w-[150px]' });

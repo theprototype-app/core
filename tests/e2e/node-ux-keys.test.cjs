@@ -10,6 +10,8 @@
 //   · 54i: keyboardNav.rememberFocus adopting a closed menu's filter input as the opener → "not in a text
 //     field" + M red at a real frame rate; ContextMenu re-placing INSIDE its observer → "no ResizeObserver loop" red
 const h = require('./helpers.cjs');
+const os = require('os');
+const path = require('path');
 
 /** @param {any} page */
 const graph = (page) =>
@@ -341,6 +343,6 @@ h.run(async () => {
 	h.check((await p.evaluate(() => document.querySelector('#shortcut-sheet section')?.getAttribute('data-scope'))) === 'viewport', 'from the viewport the sheet opens on the viewport scope');
 	await p.keyboard.press('Escape');
 
-	await p.screenshot({ path: '/home/deck/.code/lanes-30/after-36/36-node-ux/01-keys-end.png' });
+	await p.screenshot({ path: path.join(os.homedir(), '.code/lanes-30/after-36/36-node-ux/01-keys-end.png') });
 	await h.finish(browser);
 });

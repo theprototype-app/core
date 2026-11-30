@@ -13,8 +13,10 @@
 //   · socketRemovalPlan with no createEdges (wires dropped) -> "removing b moves c and d down"
 //   · computeGroupIO without the socketExists filter       -> "the group drops the removed socket"
 const h = require('./helpers.cjs');
+const os = require('os');
+const path = require('path');
 
-const OUT = '/home/deck/.code/lanes-30/after-37/37-nodes/';
+const OUT = path.join(os.homedir(), '.code/lanes-30/after-37/37-nodes/');
 const graph = (page) =>
 	page.evaluate(() => {
 		let ns;

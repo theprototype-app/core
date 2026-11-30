@@ -8,11 +8,12 @@
 const fs = require('fs');
 const path = require('path');
 const h = require('./helpers.cjs');
+const os = require('os');
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const WAVES = fs.readFileSync(path.join(ROOT, 'static/behaviours/waves-spawner.js'), 'utf8');
 const REACH = fs.readFileSync(path.join(ROOT, 'static/behaviours/towers-reach.js'), 'utf8');
-const EVIDENCE = process.env.EVIDENCE_DIR || '/home/deck/.code/lanes-30/after-34/34-behaviours';
+const EVIDENCE = process.env.EVIDENCE_DIR || path.join(os.homedir(), '.code/lanes-30/after-34/34-behaviours');
 
 /** a probe module: an api handle on window, and an EVENT node type a test can pulse */
 const PROBE = () => {

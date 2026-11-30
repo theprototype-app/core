@@ -21,7 +21,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const { pathToFileURL } = require('node:url');
 
-const SHOTS = process.env.EVIDENCE_DIR || '/home/deck/.code/lanes-30/after-34/34-profiler-ui';
+const SHOTS = process.env.EVIDENCE_DIR || path.join(os.homedir(), '.code/lanes-30/after-34/34-profiler-ui');
 
 h.run(async () => {
 	const tp = await import(pathToFileURL(path.join(__dirname, '../../src/lib/perf/tpprof.js')).href);

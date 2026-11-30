@@ -13,6 +13,8 @@
 //   · realConnection returning the connection untouched -> "the wire lands on the inner socket"
 //   · commitDelete without {contents:false} in ungroup -> "ungroup keeps every member"
 const h = require('./helpers.cjs');
+const os = require('os');
+const path = require('path');
 
 const graph = (page) =>
 	page.evaluate(() => {
@@ -262,6 +264,6 @@ h.run(async () => {
 	});
 	h.check(rt.before === rt.after && rt.groups === 2, `groups survive a save/load round-trip (hash ${rt.before} == ${rt.after})`);
 
-	await p.screenshot({ path: '/home/deck/.code/lanes-30/after-36/36-node-ux/02-groups.png' });
+	await p.screenshot({ path: path.join(os.homedir(), '.code/lanes-30/after-36/36-node-ux/02-groups.png') });
 	await h.finish(browser);
 });

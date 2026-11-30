@@ -3,7 +3,8 @@
 // Tavern card read it (every render() pass of a frame summed, time inside renderer.render() as the CPU number).
 //
 //   APP_URL=https://localhost:7640/ node scripts/perf-shadows.cjs --scene <file.tpscene> \
-//        [--seconds 5] [--modes edit,play] [--out <dir>] [--label run] [--shot] [--move]
+//        [--seconds 5] [--modes edit,play,walk] [--out <dir>] [--label run] [--shot] [--move] [--walk <m/s>]
+//        [--level <basic|soft|far>]
 //
 // Per mode, on a FRESH page: load the .tpscene through the Templates path (importSessionZip + requestLoadSession),
 // wait for kit pieces to refill, optionally press Play, settle, then record SECONDS of frames:
@@ -12,6 +13,9 @@
 //   cpuMs    time inside renderer.render() per frame (mean, median, p95)
 // It counts what three draws, not what the app says it draws, so a v1.88.0 tree and a branch read the same way.
 // --move swings one shadow-casting mesh near the first shadowed point light for the whole window (the moving case).
+// Mode `walk` (mac-sun-creep) is Play holding W for the whole window at --walk m/s (default 0.5, a slow walk; set
+// through Move speed, which the controls read per 60 Hz frame). --level sets the scene's Shadow quality first.
+// Every row says how far the camera moved in the window (camMoved, m) and how much of that was height (camDy, m).
 // --shot writes <out>/<label>-<slug>-<mode>.png (the canvas) after the window, for a static-frame pixel diff.
 const path = require('path');
 const fs = require('fs');
@@ -30,6 +34,8 @@ const OUT = arg('out', path.resolve('test-results/perf-shadows'));
 const LABEL = arg('label', 'run');
 const SHOT = argv.includes('--shot');
 const MOVE = argv.includes('--move');
+const WALK = Number(arg('walk', '0.5')) || 0.5;
+const LEVEL = arg('level', null);
 
 function startRecorder() {
 	const s = window.__stores;
@@ -37,6 +43,14 @@ function startRecorder() {
 	s.globalRenderer.subscribe((v) => (r = v))();
 	const sm = r.shadowMap;
 	const rec = { frames: 0, renders: 0, calls: 0, shadowCalls: 0, maps: 0, faces: 0, curMs: 0, ms: [], on: true };
+	const camAt = () => {
+		let cam;
+		s.globalCamera.subscribe((v) => (cam = v))();
+		cam.updateWorldMatrix(true, false);
+		const e = cam.matrixWorld.elements;
+		return [e[12], e[13], e[14]];
+	};
+	const cam0 = camAt();
 	const inner = r.render;
 	const smInner = sm.render;
 	// what three DRAWS, read from the render targets it binds inside the shadow pass (a cube face each, one 2D
@@ -95,7 +109,10 @@ function startRecorder() {
 		const ms = rec.ms.slice(1).sort((x, y) => x - y);
 		const q = (p) => (ms.length ? +ms[Math.min(ms.length - 1, Math.floor(p * ms.length))].toFixed(3) : null);
 		const per = (v) => Math.round((v / n) * 10) / 10;
+		const cam1 = camAt();
 		return {
+			camMoved: +Math.hypot(cam1[0] - cam0[0], cam1[1] - cam0[1], cam1[2] - cam0[2]).toFixed(4),
+			camDy: +(cam1[1] - cam0[1]).toFixed(5),
 			frames: rec.frames,
 			renders: per(rec.renders),
 			calls: per(rec.calls),
@@ -177,7 +194,7 @@ async function probe(browser, bytes, slug, mode) {
 		await page.waitForTimeout(1500);
 		await page.evaluate(() => window.__stores.packRefs?.packRefsSettled?.());
 		await page.waitForTimeout(2500);
-		if (mode === 'play') {
+		if (mode === 'play' || mode === 'walk') {
 			await page.locator('#play-button').click({ timeout: 10000 }).catch(() => page.evaluate(() => window.__stores.isLocked.set(true)));
 			await page.waitForTimeout(2500);
 		}
@@ -188,12 +205,23 @@ async function probe(browser, bytes, slug, mode) {
 			const ext = gl.getExtension('WEBGL_debug_renderer_info');
 			return ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER);
 		});
+		if (LEVEL) {
+			await page.evaluate((l) => window.__stores.environment.setSceneShadowLevel(l), LEVEL);
+			await page.waitForTimeout(1500);
+			out.level = LEVEL;
+		}
 		out.lights = await page.evaluate(lightInventory);
 		if (MOVE) out.mover = await page.evaluate(startMover);
+		if (mode === 'walk') {
+			out.walk = WALK;
+			await page.evaluate((v) => window.__stores.charController.setPlayMoveSpeed(v / 60), WALK);
+			await page.keyboard.down('KeyW');
+		}
 		await page.waitForTimeout(800);
 		await page.evaluate(startRecorder);
 		await page.waitForTimeout(SECONDS * 1000);
 		Object.assign(out, await page.evaluate(() => window.__shadowRec.stop()));
+		if (mode === 'walk') await page.keyboard.up('KeyW');
 		if (SHOT) {
 			fs.mkdirSync(OUT, { recursive: true });
 			const file = path.join(OUT, `${LABEL}-${slug}-${mode}${MOVE ? '-move' : ''}.png`);
@@ -221,6 +249,6 @@ h.run(async () => {
 		console.log('PERF-SHADOWS ' + JSON.stringify({ label: LABEL, ...row }));
 	}
 	fs.mkdirSync(OUT, { recursive: true });
-	fs.writeFileSync(path.join(OUT, `${LABEL}-${slug}${MOVE ? '-move' : ''}.json`), JSON.stringify(rows, null, 2));
+	fs.writeFileSync(path.join(OUT, `${LABEL}-${slug}${MOVE ? '-move' : ''}${LEVEL ? '-' + LEVEL : ''}.json`), JSON.stringify(rows, null, 2));
 	await h.finish(browser);
 });

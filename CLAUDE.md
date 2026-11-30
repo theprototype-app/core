@@ -3138,8 +3138,9 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   transcript (system prompt + a preamble saying the task is from "<app>", not the person) on the person's own provider
   (`activeAiConfig`), `runChat` with the Assistant's 12-step limit; never the person's chat, never added to it. NO
   ESCALATION: every tool call of the run goes through `dispatcher.innerCall` (blocked list, schema, scope, then the same
-  `deps.agent.exec`) with the asking app PINNED as `who()` (`connector.js pinnedApp`), so grant questions and refusals
-  are the app's, never "The assistant"'s. NO LOOPS: `INNER_LEFT_OUT` (assistant_task, status, screenshot, wait_for_edit,
+  `deps.agent.exec`), each call CARRYING the hand-over frame's own connection (`exec(tool, args, {connection})`, the
+  1.88.1 per-call app), so grant questions and refusals are the app's, never "The assistant"'s. NOTHING IS PINNED
+  tab-wide (claude:9 review of #700, change 1): another app's call during the run stays that app's. NO LOOPS: `INNER_LEFT_OUT` (assistant_task, status, screenshot, wait_for_edit,
   join_session, where_are_users, what_can_you_do) is never offered and is refused if named. ONE UNDO STEP: the run holds
   one history batch; tpAgent's per-call batches stand down while `holdsBatch()` (connector agent deps + personSceneEdit).
   ONE AT A TIME: `start()` is synchronous up to the provider call; a second hand-over waits up to 90 s then answers busy;
@@ -3147,7 +3148,12 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   (`aiBusy`) is refused busy. A call waits 90 s for the reply (the Worker gives a call 120 s), then answers `running`;
   `reply: true` waits again. CONSENT: first-use kind `assistant` (GRANT_KINDS, Privacy row "Give tasks to my Assistant",
   Revoke), keyed app + kind, never in show's combined question nor an older "Allow everything" (the undo rule); "An AI
-  app" gets no Always. While a run goes the sticky toast `handover-line` shows the app, the first 120 characters and
+  app" gets no Always. "This time" is THIS ONE hand-over (it spends credits): never stored. A "No" holds for the page
+  (recorded at the PRESS through personAsk's `onAnswer`, so an app that never reads the answer cannot re-ask): later
+  asks from that app are refused with no card; one open hand-over question per app; the question's owner is the asking
+  connection (1.88.1 owners). A run, its kept reply and `reply: true` are keyed by the CONNECTION (two unnamed apps are
+  both "AI app"). No hand-over starts while the tab is hidden (code `hidden`: the line with Stop is the consent surface
+  under Always); a run already going goes on, and its closing line is a sticky card that stays until closed. While a run goes the sticky toast `handover-line` shows the app, the first 120 characters and
   Stop (= `aiState.setHandedRun` stop, which the chat window's Stop also calls); the closing line offers Undo only while
   the run's step is still on top. Limits: 2000 characters, 6 per 10 min, viewer / look-only / no provider refused with
   the reason; a provider failure says only its HTTP status. `status.assistant {available, busy, providerSet: yes|no}`;

@@ -346,9 +346,11 @@ export function createDispatcher(deps) {
 	 * 108 A1: ONE tool call of a handed-over run, checked exactly as a relayed call of the asking app (blocked list,
 	 * a tool this tab answers, the tool's own schema, the call's scope), then run by the same exec. Never the
 	 * connector's own tools (a run cannot call the connector) and never assistant_task (no hand-over from a hand-over).
-	 * @param {string} tool @param {any} args @param {'read'|'edit'} scope @returns {Promise<any>} the tool's own answer, or {error, code}
+	 * @param {string} tool @param {any} args @param {'read'|'edit'} scope @param {string | null} connection the hand-over's app
+	 * (its frame's grant id): the run's calls act as that app, whatever other app calls meanwhile
+	 * @returns {Promise<any>} the tool's own answer, or {error, code}
 	 */
-	async function innerCall(tool, args, scope) {
+	async function innerCall(tool, args, scope, connection) {
 		const plain = (/** @type {any} */ a) => ('error' in a ? { error: a.error.message, code: a.error.code } : a.result);
 		if (CONNECTOR_BLOCKED_TOOLS.has(tool)) return plain(fail('unknown_tool', '"' + tool + '" is not available through the connector — the person keeps that one.'));
 		const scene = sceneTools();
@@ -358,7 +360,7 @@ export function createDispatcher(deps) {
 		const check = validateArgs(scene.get(tool), a);
 		if (!check.ok) return plain(fail('invalid_args', 'Invalid arguments for ' + tool + ' — nothing ran. ' + check.problems.join('; ')));
 		if (scope !== 'edit' && !READ_TOOLS.has(tool) && !personToolReads(tool, a)) return plain(fail('refused', 'This connection has read-only access (session:read), so ' + tool + ' was not run.'));
-		const r = plain(await execAnswer(tool, a, null));
+		const r = plain(await execAnswer(tool, a, connection));
 		// a photo stays in the tab: the Assistant gets the facts, not the picture
 		if (r && typeof r === 'object' && typeof r.image_url === 'string') {
 			const { image_url: _drop, ...rest } = r;
@@ -379,7 +381,8 @@ export function createDispatcher(deps) {
 	/** @param {any} frame @param {any} args */
 	async function handOverCall(frame, args) {
 		const r = await /** @type {NonNullable<typeof deps.handOver>} */ (deps.handOver).run(args, {
-			inner: (tool, a) => innerCall(tool, a, frame.scope),
+			// every inner call carries the hand-over frame's own app into exec (no tab-wide pin)
+			inner: (tool, a) => innerCall(tool, a, frame.scope, typeof frame.connection === 'string' ? frame.connection : null),
 			tools: innerTools,
 			connection: String(frame.connection ?? ''),
 			scope: frame.scope === 'edit' ? 'edit' : 'read'

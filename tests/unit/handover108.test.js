@@ -32,25 +32,28 @@ const { aiBusy, stopAi } = await import('../../src/lib/ai/aiState.js');
 const flush = () => new Promise((r) => setTimeout(r, 0));
 history.registerHistoryKind('t108', () => {});
 
-/** a fake connector tab: tools with schemas, an exec that acts as `who()` and records a history step per edit */
+/** a fake connector tab: tools with schemas, an exec that acts as the CALL's own app (1.88.1: exec(tool, args,
+ * {connection})) and records a history step per edit */
 function tab(over = {}) {
 	const ran = [];
-	let pinned = null;
-	const who = () => pinned ?? 'Claude';
+	const appOf = (c) => (String(c ?? '').startsWith('g_anon') ? 'An AI app' : c === 'g_gpt' ? 'ChatGPT' : 'Claude');
 	/** the app's grants for the fake gated tool */
 	const granted = new Set(over.granted ?? []);
 	const tools = [
 		{ type: 'function', function: { name: 'list_scene', description: 'read', parameters: { type: 'object', properties: {} } } },
 		{ type: 'function', function: { name: 'create_objects', description: 'add', parameters: { type: 'object', properties: { name: { type: 'string' } }, required: ['name'] } } },
 		{ type: 'function', function: { name: 'play_mode', description: 'play', parameters: { type: 'object', properties: { do: { type: 'string' } } } } },
+		{ type: 'function', function: { name: 'ui_state', description: 'a read-type person tool', parameters: { type: 'object', properties: {} } } },
 		{ type: 'function', function: { name: 'install_modules', description: 'blocked', parameters: { type: 'object', properties: {} } } },
 		{ type: 'function', function: { name: 'what_can_you_do', description: 'help', parameters: { type: 'object', properties: {} } } }
 	];
 	const agent = {
 		tools: () => tools,
-		exec: async (name, args) => {
+		exec: async (name, args, call) => {
+			const who = () => appOf(call?.connection);
 			ran.push({ name, args, as: who(), batchOpen: history.historyBatchOpen() });
 			if (name === 'play_mode') return granted.has(who()) ? { playing: true } : { error: 'play: ' + who() + ' must be asked first', refused: true };
+			if (name === 'ui_state') return granted.has(who()) ? { panels: [] } : { error: 'ui_state: ' + who() + ' must be asked first', refused: true };
 			if (name === 'create_objects') {
 				if (over.slow) await over.slow;
 				history.recordEntry({ kind: 't108', uuid: args.name, before: 0, after: 1 });
@@ -65,10 +68,10 @@ function tab(over = {}) {
 		snapshot: () => ({ objects: [] })
 	};
 	const handOver = createHandOver({
-		appOf: (c) => (c.startsWith('g_anon') ? 'An AI app' : c === 'g_gpt' ? 'ChatGPT' : 'Claude'),
-		pin: (app) => (pinned = app),
+		appOf,
+		ownerOf: (c) => 'connector:' + c,
 		viewer: () => !!over.viewer,
-		label: () => who() + ' (connector)',
+		label: (c) => appOf(c) + ' (connector)',
 		systemPrompt: () => 'SYSTEM',
 		scene: () => '{}',
 		runChat: over.runChat,
@@ -90,7 +93,7 @@ function tab(over = {}) {
 		d.handle({ id, tool, args, scope, timeoutMs: null, connection });
 		return { id, answer: () => vi.waitFor(() => { const f = sent.find((x) => x.id === id); expect(f).toBeTruthy(); return f; }, { timeout: 4000 }) };
 	};
-	return { d, ran, sent, call, start, handOver, pinned: () => pinned };
+	return { d, ran, sent, call, start, handOver };
 }
 
 /** a scripted model: each turn is a list of tool calls, or a final text; records what it was given */
@@ -245,12 +248,11 @@ describe('no escalation, no loops', () => {
 		const seen = [];
 		const x = tab({ runChat: model([[{ name: 'create_objects', args: { name: 'Hut' } }], 'Built a hut.'], seen) });
 		const r = await x.call('assistant_task', { task: 'build a hut' });
-		expect(seen[0].tools).toEqual(['list_scene', 'create_objects', 'play_mode']);
+		expect(seen[0].tools).toEqual(['list_scene', 'create_objects', 'play_mode', 'ui_state']);
 		expect(seen[0].maxIterations).toBe(12);
 		expect(seen[0].messages[1].content).toMatch(/Task from "Claude" \(an outside app, not the person\):\nbuild a hut/);
 		expect(x.ran.find((c) => c.name === 'create_objects').as).toBe('Claude');
 		expect(r.result.reply).toEqual({ from: "the person's Assistant", data: true, text: 'Built a hut.' });
-		expect(x.pinned()).toBeNull();
 	});
 	it('a tool the app is refused is refused the Assistant in the same way, and the refused set stays refused', async () => {
 		const seen = [];
@@ -407,7 +409,7 @@ describe('review: This time is one hand-over, a No holds, replies by connection,
 		const ask = await x.call('assistant_task', { task: 'mine' }, 'edit', 'g_anon_a');
 		// B tries A's question
 		const steal = await x.call('assistant_task', { task: 'mine', confirmId: ask.result.confirmId, wait: 1 }, 'edit', 'g_anon_b');
-		expect(steal.error.message).toMatch(/another connection/);
+		expect(steal.error.message).toMatch(/no question "p[^"]*" is open for assistant_task/);
 		answerNewestAsk('This time');
 		const a = x.start('assistant_task', { task: 'mine', confirmId: ask.result.confirmId, wait: 5 }, 'edit', 'g_anon_a');
 		await vi.waitFor(() => expect(x.handOver.busy()).toBe(true));
@@ -461,5 +463,44 @@ describe('review: This time is one hand-over, a No holds, replies by connection,
 		const line = get(toastStore).find((t) => t && typeof t === 'object' && t.id === 'handover-line');
 		expect(line).toMatchObject({ sticky: true, noClose: false });
 		expect(line.text).toMatch(/is done\. One undo step takes it back/);
+	});
+});
+
+// claude:9's review of #700, change 1: no shared pin
+describe('review change 1: each inner call carries the hand-over\'s app; nothing is pinned tab-wide', () => {
+	it('app B\'s read-type person tool during app A\'s run is asked / refused as B, while A\'s run acts as A', async () => {
+		grants.setAlways('assistant', true, 'ChatGPT');
+		let release;
+		const gate = new Promise((r) => (release = r));
+		const seen = [];
+		const runChat = async (opts) => {
+			seen.push({ tool: 'ui_state', result: await opts.executeTool('ui_state', {}) });
+			await gate;
+			seen.push({ tool: 'create_objects', result: await opts.executeTool('create_objects', { name: 'GptHut' }) });
+			return { content: 'done', iterations: 2 };
+		};
+		// ChatGPT may read the person's screen; Claude may not
+		const x = tab({ runChat, granted: ['ChatGPT'] });
+		const a = x.start('assistant_task', { task: 'look, then build' }, 'edit', 'g_gpt');
+		await vi.waitFor(() => expect(x.handOver.busy()).toBe(true));
+		// app B (Claude) calls the read-type person tool in the run's window: a read passes the busy gate, and runs as B
+		const b = await x.call('ui_state', {}, 'edit', 'g_1');
+		expect(b.error.message).toMatch(/ui_state: Claude must be asked first/);
+		expect(x.ran.filter((c) => c.name === 'ui_state').map((c) => c.as)).toEqual(['ChatGPT', 'Claude']);
+		release();
+		const f = await a.answer();
+		expect(seen[0].result).toEqual({ panels: [] });
+		expect(x.ran.find((c) => c.name === 'create_objects').as).toBe('ChatGPT');
+		// the run's one undo step carries A's own label, not the tab-wide name
+		expect(f.result.undo).toMatch(/^ChatGPT \(connector\): Assistant task/);
+		// after the run, B is still B
+		expect((await x.call('ui_state', {}, 'edit', 'g_1')).error.message).toMatch(/Claude must be asked first/);
+	});
+	it('the hand-over question is owned by the asking connection (1.88.1 owners): status lists it for that app only', async () => {
+		const x = tab({ runChat: model(['ok']) });
+		const ask = await x.call('assistant_task', { task: 'mine' }, 'edit', 'g_gpt');
+		const { openPersonQuestions } = await import('../../src/lib/ai/personAsk.js');
+		expect(openPersonQuestions('connector:g_gpt').map((q) => q.confirmId)).toContain(ask.result.confirmId);
+		expect(openPersonQuestions('connector:g_1').map((q) => q.confirmId)).not.toContain(ask.result.confirmId);
 	});
 });

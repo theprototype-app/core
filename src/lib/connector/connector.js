@@ -55,10 +55,8 @@ const view = (patch) => connectorState.update((s) => ({ ...s, ...patch }));
 /** 89: the app of the call that STARTED last (its grant id): the tab-wide name on screen (status line, toasts). A call's
  * own permissions, lines and undo step never read it — each call carries its own app (`appOf`, below) */
 let shownGrant = /** @type {string | null} */ (null);
-/** 108 A1: while a handed-over run goes, its calls act as the app that handed it over, whatever call arrives meanwhile */
-let pinnedApp = /** @type {string | null} */ (null);
 /** 89: who the tab is talking to now ("Claude", "ChatGPT", "AI app") */
-const who = () => pinnedApp ?? callAppOf(client?.state(), shownGrant);
+const who = () => callAppOf(client?.state(), shownGrant);
 /** @type {ReturnType<typeof createHandOver> | null} */
 let handOver = null;
 /** 89: the label of the connector's lines and undo steps, per app */
@@ -131,15 +129,14 @@ export function youOf(st) {
 
 function setup() {
 	if (client) return client;
-	// 108 A1: the hand-over (run {action: "assistant"}): the app of ITS OWN frame, pinned for the whole run
+	// 108 A1: the hand-over (run {action: "assistant"}): the app of ITS OWN frame. Nothing is pinned tab-wide: the
+	// dispatcher hands that frame's connection into exec with every inner call of the run (claude:9 review, change 1)
 	handOver = createHandOver({
-		appOf: (connection) => callAppOf(client?.state(), connection || shownGrant),
-		pin: (app) => {
-			pinnedApp = app;
-		},
+		appOf: (connection) => appOf(connection || null).who,
+		ownerOf: (connection) => ownerFor(connection || null),
 		viewer: () => youOf(core?.agent.status()).role === 'viewer',
 		visible,
-		label: () => label(),
+		label: (connection) => appOf(connection || null).label,
 		systemPrompt: () => String(core?.agent.systemPrompt() ?? ''),
 		scene: () => JSON.stringify(core?.agent.snapshot(400) ?? {})
 	});

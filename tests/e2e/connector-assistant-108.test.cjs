@@ -14,6 +14,9 @@
 //      was done; the closing line stays (sticky, with its close button)
 //   5. refusals: a task over 2,000 characters, a look-only connection, no provider; Revoke asks again; No; review change 3:
 //      after No the next hand-over is refused without a card
+//   6. review change 1 (no shared pin), two apps: ChatGPT (no play grant) hands over "start Play" while Claude holds Always
+//      for play: the run's play_mode asks as ChatGPT and Play does not start; during ChatGPT's run Claude's read runs
+//      (as Claude) and Claude's edit is refused busy
 // One page, nothing asserted on a frame (drawing paused once the tab is connected). Holds live in a PAGE fetch wrapper,
 // never in a route handler (a sleeping route handler stalls later clicks).
 // Run: APP_URL='https://theprototype.app:7450/' npm run e2e -- connector-assistant-108
@@ -41,6 +44,8 @@ function scripted(body) {
 	if (word === 'TWO-B') return done === 0 ? toolSse('create_objects', box('B1')) : done === 1 ? toolSse('create_objects', box('B2')) : textSse('B done');
 	// 3: ONE hand-over tries all three (6 hand-overs in 10 minutes is the limit; this suite starts 5 runs, and a 7th ask would be paced)
 	if (word === 'MIX') return done === 0 ? toolSse('play_mode', { do: 'start' }) : done === 1 ? toolSse('show', { action: 'panel', name: 'Settings' }) : done === 2 ? toolSse('assistant_task', { task: 'again' }) : textSse('Tried Play, Settings and a hand-over.');
+	// 6: ChatGPT's hand-over tries Play (held after the first tool result)
+	if (word === 'PLAY6') return done === 0 ? toolSse('play_mode', { do: 'start' }) : textSse('Asked to start Play.');
 	if (word === 'SLOW') return done === 0 ? toolSse('create_objects', box('Slow1')) : done === 1 ? toolSse('create_objects', box('Slow2')) : textSse('slow done');
 	return textSse('OK');
 }
@@ -65,7 +70,7 @@ h.run(async () => {
 	// the holds: a request whose task starts with a held word waits in the PAGE until released (or aborted)
 	await page.evaluate(() => {
 		const real = window.fetch.bind(window);
-		window.__hold108 = { 'TWO-A': true, SLOW: true };
+		window.__hold108 = { 'TWO-A': true, SLOW: true, PLAY6: true };
 		window.fetch = async (input, init) => {
 			const url = String(typeof input === 'string' ? input : input?.url ?? '');
 			const body = typeof init?.body === 'string' ? init.body : '';
@@ -80,7 +85,14 @@ h.run(async () => {
 		};
 	});
 	await page.evaluate(() => window.__tp.test.v1.aiAssistantHidden.set('')); // the AI window, where Connect Claude lives
-	const relay = await fakeRelay(page);
+	// two apps on this link (review change 1): Claude (g_1) and ChatGPT (g_2)
+	const relay = await fakeRelay(page, undefined, {
+		connection: { id: 'L1', client: 'Claude', app: 'Claude', account: 'ann' },
+		connections: [
+			{ id: 'g_1', client: 'Claude', app: 'Claude', scopes: ['session:read', 'session:edit'] },
+			{ id: 'g_2', client: 'ChatGPT', app: 'ChatGPT', scopes: ['session:read', 'session:edit'] }
+		]
+	});
 	await installProvider(page);
 	await page.locator('#connect-claude-button').click();
 	await h.eventually(() => connectorPhase(A), (p) => p === 'connected', 'connected', 15000);
@@ -215,7 +227,7 @@ h.run(async () => {
 	// review change 4: the run belongs to the connection that handed it over: another connection of the same app name
 	// ("Claude" too: the tab names a connection it does not know by the session's app) cannot wait on its reply
 	const idOther = 'a' + ++seq;
-	relay.call(idOther, 'assistant_task', { reply: true }, 'edit', 'g_2');
+	relay.call(idOther, 'assistant_task', { reply: true }, 'edit', 'g_3');
 	const other = await relay.answer(idOther, 30000);
 	h.check(/No hand-over of yours/.test(err(other)) && !JSON.stringify(other).includes('slow done'), `another connection cannot read this run's reply (${short(other)})`);
 	// review change 5: the tab goes to the background (visibilityState only: no event, so the connector's own throttle
@@ -274,6 +286,37 @@ h.run(async () => {
 	const afterNo = await call('assistant_task', { task: 'HUT one more time' });
 	h.check(afterNo?.error?.code === 'refused' && /answered No to hand-overs from Claude in this session/.test(err(afterNo)) && /Settings ▸ Privacy/.test(err(afterNo)), `after No the next hand-over is refused and says so (${short(afterNo)})`);
 	h.check((await page.evaluate(() => window.__tp.test.v1.personAsk.personAskDebug().asked)) === askedNo, 'and no second card was put up');
+
+	// ---- 6 ----------------------------------------------------------------------------------------------------
+	console.log('\n=== 6. review change 1: two apps, no shared pin ===');
+	const callAs = async (connection, tool, args = {}, timeout = 60000) => {
+		const id = 'a' + ++seq;
+		relay.call(id, tool, args, 'edit', connection);
+		return relay.answer(id, timeout);
+	};
+	await page.evaluate(() => window.__tp.test.v1.showGrants.setAlways('play', true, 'Claude'));
+	const gptAsk = await callAs('g_2', 'assistant_task', { task: 'PLAY6 start Play for me' });
+	const gptCard = await page.evaluate(() => window.__tp.test.v1.personAsk.personAskDebug().open.at(-1) ?? null);
+	h.check(gptAsk?.result?.needsConfirm === true && gptAsk.result.choices?.includes('Always'), `ChatGPT's first hand-over asks for ChatGPT (${short(gptAsk?.result?.choices)})`);
+	h.check((await answerAsk('Always')) !== 'none', 'the person answers Always for ChatGPT');
+	const idG = 'a' + ++seq;
+	relay.call(idG, 'assistant_task', { task: 'PLAY6 start Play for me', confirmId: gptAsk?.result?.confirmId, wait: 10 }, 'edit', 'g_2');
+	// held after the run's play_mode answered: that answer is ChatGPT's own play question, never Claude's Always
+	await h.eventually(async () => (await page.evaluate(() => window.__tp.test.v1.personAsk.personAskDebug().open.map((q) => q.tool))).includes('play_mode'), (x) => x === true, 'the run\'s play_mode put up a question', 30000);
+	const playCard = await page.evaluate(() => window.__tp.test.v1.personAsk.personAskDebug().open.filter((q) => q.tool === 'play_mode').at(-1) ?? null);
+	const playToast = (await toasts()).map((t) => t.text).find((t) => /start and stop Play/.test(t)) ?? '';
+	h.check(!!playCard && (await locked()) !== true, `ChatGPT's run is ASKED for Play although Claude holds Always for it, and Play did not start (${short(playCard)})`);
+	h.check(!playToast || (/ChatGPT/.test(playToast) && !/Claude/.test(playToast)), `the play question names ChatGPT (${short(playToast)})`);
+	// app B (Claude) during app A's (ChatGPT's) run: its read runs as itself, its edit waits for the run
+	const bRead = await callAs('g_1', 'ui_state', {});
+	h.check(!bRead?.error && !!bRead?.result, `Claude's read runs during ChatGPT's run (${short(bRead?.error ?? 'ok')})`);
+	const bEdit = await callAs('g_1', 'create_objects', { objects: [{ kind: 'primitive', primitive: 'Box', name: 'ClaudeBox' }] });
+	h.check(bEdit?.error?.code === 'busy' && !(await names()).includes('ClaudeBox'), `Claude's edit during ChatGPT's run is refused busy (${short(bEdit?.error)})`);
+	await page.evaluate(() => (window.__hold108.PLAY6 = false));
+	const fG = await relay.answer(idG, 60000);
+	h.check(fG?.result?.done === true && (await locked()) !== true, `ChatGPT's run ends; Play never started (${short(fG?.result?.reply)})`);
+	if (playCard) await page.evaluate((id) => window.__tp.test.v1.personAsk.answerNewestAsk('No'), playCard.id);
+	void gptCard;
 
 	await h.finish(browser);
 });

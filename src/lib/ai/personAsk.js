@@ -35,6 +35,11 @@ export const ASK_MAX_WAIT_S = 60;
 const asks = new Map();
 /** whose question `id` is (undefined: no such question) @param {unknown} id @returns {string | undefined} */
 export const personQuestionOwner = (id) => asks.get(String(id))?.owner;
+/** 108 A1: is this question still open on the person's screen (past its life = no) @param {unknown} id */
+export function personQuestionOpen(id) {
+	const ask = asks.get(String(id));
+	return !!ask && statusOf(ask) === 'pending';
+}
 
 /**
  * The refusal for a confirmId that is not the calling call's own question (another app's, or one never asked), else

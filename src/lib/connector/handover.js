@@ -12,8 +12,9 @@
 //   THE LINE  every run shows the person a line naming the app, the first 120 characters of the task and Stop, for as
 //             long as it runs (Always included); the chat window's own Stop stops it too.
 //   NO ESCALATION  the run calls tools only through the dispatcher's `inner` (the same allow-list, schema and scope checks
-//             as the app's own calls) and tpAgent's exec, with the APP pinned as the caller for the whole run: every grant
-//             question is the app's, never the Assistant's own.
+//             as the app's own calls) and tpAgent's exec, each call CARRYING the hand-over frame's own app (its connection):
+//             every grant question is the app's, never the Assistant's own. Nothing tab-wide is pinned, so another app's
+//             call during the run is still that other app's.
 //   NO LOOPS  the run is never offered assistant_task or the connector's own tools, and is refused them if it names one.
 //   ONE STEP  the run holds ONE history batch from start to end (the inner calls open none: createConnectorAgent's
 //             holdsBatch), so undo takes back the whole hand-over; Stop ends it and the step keeps what was done.
@@ -63,9 +64,9 @@ const LINE_ID = 'handover-line';
 /**
  * @param {{
  *   appOf: (connection: string) => string,
- *   pin: (app: string | null) => void,
+ *   ownerOf?: (connection: string) => string,
  *   viewer: () => boolean,
- *   label: () => string,
+ *   label: (connection: string) => string,
  *   systemPrompt: () => string,
  *   scene: () => string,
  *   runChat?: (opts: any) => Promise<{content: string, iterations: number}>,
@@ -84,8 +85,6 @@ export function createHandOver(deps) {
 	let finished = null;
 	/** the open hand-over question of each app (its confirmId): one at a time per app @type {Map<string, string>} */
 	const openAsk = new Map();
-	/** whose question a confirmId is (its connection): only the asker reads its answer and its reply @type {Map<string, string>} */
-	const askOwner = new Map();
 	let seq = 0;
 	/** while true the run holds the history batch (createConnectorAgent's holdsBatch) */
 	let holding = false;
@@ -141,7 +140,6 @@ export function createHandOver(deps) {
 		pace.note();
 		debug.runs++;
 		holding = true;
-		deps.pin(app);
 		beginHistoryBatch();
 		const before = get(undoStack);
 		const top = before[before.length - 1] ?? null;
@@ -151,7 +149,7 @@ export function createHandOver(deps) {
 		const stop = () => controller.abort();
 		st.setHandedRun(stop);
 		showInfoToast(LINE_ID, lineText(app, task), [{ label: 'Stop', action: stop, keepOpen: true }], undefined, true);
-		const batchLabel = deps.label() + ': Assistant task “' + task.replace(/\s+/g, ' ').slice(0, 40) + '”';
+		const batchLabel = deps.label(ctx.connection) + ': Assistant task “' + task.replace(/\s+/g, ' ').slice(0, 40) + '”';
 		run.done = (async () => {
 			/** @type {'done' | 'stopped' | 'step limit' | 'failed'} */
 			let ended = 'done';
@@ -197,7 +195,6 @@ export function createHandOver(deps) {
 			} finally {
 				endHistoryBatch(batchLabel);
 				holding = false;
-				deps.pin(null);
 				st.aiBusy.set(false);
 				st.aiStatus.set('');
 				st.setHandedRun(null);
@@ -277,10 +274,11 @@ export function createHandOver(deps) {
 		const key = ASSISTANT_KIND + '\n' + app.trim().slice(0, 40);
 		// Always only: "This time" is never kept (each hand-over may cost credits, so each one is asked)
 		if (trusted(app) && alwaysAllowed(ASSISTANT_KIND, app)) return go();
-		const { askPerson, openPersonQuestions } = await import('../ai/personAsk.js');
+		const { askPerson, personQuestionOpen, personQuestionOwner } = await import('../ai/personAsk.js');
+		// the question belongs to this call's own connection (1.88.1's question owners): another connection's confirmId
+		// reads as an id that does not exist, so it can neither answer it nor run its task
+		const asker = deps.ownerOf ? deps.ownerOf(ctx.connection) : 'connector:' + ctx.connection;
 		const reading = args?.confirmId !== undefined && args?.confirmId !== null && args?.confirmId !== '';
-		if (reading && askOwner.has(String(args.confirmId)) && askOwner.get(String(args.confirmId)) !== owner)
-			return refuse('That question was asked for another connection\'s hand-over: call again without confirmId to ask for your own.');
 		if (!reading) {
 			// a No holds for the session: no card again
 			if (sessionAnswers.get(key) === 'no')
@@ -290,12 +288,13 @@ export function createHandOver(deps) {
 				);
 			// one open question per app: a new task does not put a second card up
 			const open = openAsk.get(key);
-			if (open && openPersonQuestions().some((q) => q.confirmId === open))
-				return askOwner.get(open) === owner
+			if (open && personQuestionOpen(open))
+				return personQuestionOwner(open) === asker
 					? refuse('Your hand-over question is already on the person\'s screen: call again with {"confirmId": "' + open + '", "wait": 30} for their answer.', { confirmId: open })
 					: refuse('A hand-over question from ' + app + ' is already on the person\'s screen: try again when it is answered.');
 		}
 		const r = await askPerson(HANDOVER_TOOL, args, {
+			owner: asker,
 			summary: 'give your Assistant a task (your own AI provider: it may cost you credits)',
 			prompt: askText(app, task),
 			choices: [...(trusted(app) ? [{ label: 'Always', value: 'always' }] : []), { label: 'This time', value: 'once' }, { label: 'No', value: 'no', cancel: true }],
@@ -308,11 +307,7 @@ export function createHandOver(deps) {
 				return go();
 			}
 		});
-		if (r?.needsConfirm && r.confirmId) {
-			openAsk.set(key, String(r.confirmId));
-			if (!r.reused) askOwner.set(String(r.confirmId), owner);
-			if (askOwner.size > 50) askOwner.delete(/** @type {string} */ (askOwner.keys().next().value));
-		}
+		if (r?.needsConfirm && r.confirmId) openAsk.set(key, String(r.confirmId));
 		if (r?.cancelled) sessionAnswers.set(key, 'no');
 		return r;
 	}
@@ -333,7 +328,6 @@ export function createHandOver(deps) {
 			pace.reset();
 			finished = null;
 			openAsk.clear();
-			askOwner.clear();
 		}
 	};
 }

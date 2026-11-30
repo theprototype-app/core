@@ -414,8 +414,8 @@ async function oneScene(browser, slug, first) {
 		if (!(await page.evaluate(() => !!navigator.gpu))) return h.check(true, `${slug}: SKIPPED, this browser has no WebGPU`);
 		if (!(await page.evaluate(() => window.__tp.test.v1.cinematicState.probeCinematic()))) return h.check(true, `${slug}: SKIPPED, the view is not offered here (${(await state(page)).why})`);
 		await page.evaluate((q) => window.__tp.test.v1.cinematicState.setCinematicQuality(q), QUALITY);
-		// which adapter this run draws on (a Mac without --enable-gpu: SwiftShader, forced through by debugCinematicSoftware)
-		if (slug === SCENES[0]) console.log(`  adapter: ${await page.evaluate(async () => { const a = await navigator.gpu.requestAdapter(); const i = a?.info || {}; return a ? `${i.vendor || '?'} ${i.architecture || ''}${(i.isFallbackAdapter ?? a.isFallbackAdapter) ? ' (software fallback)' : ''}`.trim() : 'none'; })}`);
+		// the premise: a hardware adapter (helpers webgpuPremise; a Mac without --enable-gpu got SwiftShader)
+		if (slug === SCENES[0]) await h.webgpuPremise(page);
 
 		// ---- 0. the scene, its water ready ------------------------------------------------------------------------
 		const loaded = await page.evaluate(async (slug) => {

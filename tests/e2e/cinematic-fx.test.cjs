@@ -46,8 +46,8 @@ h.run(async () => {
 		return h.finish(browser);
 	}
 	await page.evaluate(() => window.__tp.test.v1.cinematicState.setCinematicQuality('basic'));
-	// which adapter this run draws on (a Mac without --enable-gpu: SwiftShader, forced through by debugCinematicSoftware)
-	console.log(`  adapter: ${await page.evaluate(async () => { const a = await navigator.gpu.requestAdapter(); const i = a?.info || {}; return a ? `${i.vendor || '?'} ${i.architecture || ''}${(i.isFallbackAdapter ?? a.isFallbackAdapter) ? ' (software fallback)' : ''}`.trim() : 'none'; })}`);
+	// the premise: a hardware adapter (helpers webgpuPremise; a Mac without --enable-gpu got SwiftShader)
+	await h.webgpuPremise(page);
 
 	// ---- 0. the scene ----------------------------------------------------------------------------------------------
 	const ids = await page.evaluate(() => {

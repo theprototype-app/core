@@ -147,6 +147,33 @@ h.run(async () => {
 	h.check(fw?.total === 0, `match case narrows it (${short(fw)})`);
 	const bad = await call('files', { action: 'find', text: '(a+)+', match: ['regex'] });
 	h.check(/repeats a repeat/.test(errOf(bad)), `a nested-repeat regex is refused (${short(bad)})`);
+	// 107b-int-3 (claude:9 on #688): a regex runs in a Worker stopped at 500 ms; the tab keeps drawing meanwhile
+	const rx = await call('files', { action: 'find', text: 'sco+re', match: ['regex'] });
+	h.check((rx?.hits ?? []).some((x) => x.path === 'Scripts/score.js'), `a regex find answers from its Worker on this build (${short(rx?.total ?? rx)})`);
+	await hook(A, () => {
+		const s = window.__tp.test.v1;
+		s.flowGraphs.update((g) => ({ ...g, scene: { ...g.scene, nodes: [...g.scene.nodes, { id: 'n-slow-107b', type: 'script', position: { x: 0, y: 80 }, data: { code: '// ' + 'a'.repeat(40) } }] } }));
+		const w = /** @type {any} */ (window);
+		w.__findFrames = 0;
+		const tick = () => {
+			w.__findFrames++;
+			if (w.__findFramesOn) requestAnimationFrame(tick);
+		};
+		w.__findFramesOn = true;
+		requestAnimationFrame(tick);
+	});
+	const t0 = Date.now();
+	const slow = await call('files', { action: 'find', text: '(a|a)*c', match: ['regex'] });
+	const tookMs = Date.now() - t0;
+	const frames = await hook(A, () => {
+		const w = /** @type {any} */ (window);
+		w.__findFramesOn = false;
+		const s = w.__tp.test.v1;
+		s.flowGraphs.update((g) => ({ ...g, scene: { ...g.scene, nodes: g.scene.nodes.filter((n) => n.id !== 'n-slow-107b') } }));
+		return w.__findFrames;
+	});
+	h.check(/search stopped, try a plainer pattern/.test(errOf(slow)) && tookMs < 10000, `a backtracking pattern is stopped (${tookMs} ms): ${short(slow)}`);
+	h.check(frames >= 2, `the tab kept drawing while it ran (${frames} frames)`);
 
 	// ---- 3. save the person's Code tabs -------------------------------------------------------------------------------
 	const tabId = await hook(A, async (itemId) => {

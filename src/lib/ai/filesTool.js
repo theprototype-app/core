@@ -69,8 +69,10 @@ import {
 	FIND_MATCH,
 	findQueryProblem,
 	findHitRow,
-	findInSources
+	FIND_TIME_MS,
+	capFindSources
 } from './filesCore.js';
+import { findRun } from './filesFind.js';
 
 const writes = createRateLimit();
 /** files the assistant made in this page's life (rule 3) */
@@ -596,6 +598,7 @@ function restoreAction(args, by) {
 
 // ---------------------------------------------------------------- 107b F1: save the Code tabs, find in files
 
+
 /** a tab as an answer names it @param {any} t */
 const tabRow = (t) => ({ tab: t.title, kind: t.kind === 'node' ? 'script node' : t.kind === 'behaviour' ? 'behaviour node' : t.kind, ...(isDirty(t) ? { unsaved: true } : {}), ...(t.readOnly ? { readOnly: true } : {}) });
 
@@ -655,8 +658,10 @@ async function findAction(args) {
 	if (bad.length) return fail('match: any of ' + FIND_MATCH.join(', '));
 	const problem = findQueryProblem(query, match.includes('regex'));
 	if (problem) return fail(problem);
-	const sources = await findSources({ modules: match.includes('modules') });
-	const out = findInSources(sources, query, { caseSensitive: match.includes('case'), wholeWord: match.includes('word'), regex: match.includes('regex'), maxMatches: FIND_MAX_HITS });
+	const all = await findSources({ modules: match.includes('modules') });
+	const { sources, cut } = capFindSources(all);
+	const out = await findRun(sources, query, { caseSensitive: match.includes('case'), wholeWord: match.includes('word'), regex: match.includes('regex'), maxMatches: FIND_MAX_HITS });
+	if (out.stopped) return fail('search stopped, try a plainer pattern (a pattern may run ' + FIND_TIME_MS + ' ms in all)', { stopped: true });
 	if (out.error) return fail('text: not a pattern (' + out.error + ')');
 	const tabs = /** @type {any[]} */ (get(codeTabs));
 	const folders = /** @type {any[]} */ (get(explorerFolders));
@@ -676,6 +681,7 @@ async function findAction(args) {
 		total: out.total,
 		...(out.capped ? { capped: true, narrow: 'More than ' + FIND_MAX_HITS + ' matches: narrow the text (match "word" or "case").' } : {}),
 		searched: sources.length + ' sources' + (match.includes('modules') ? ' (module sources included)' : ' (module sources: match "modules")'),
+		...(cut ? { cut: cut + (cut === 1 ? ' file was' : ' files were') + ' searched in its first 256 KB only' } : {}),
 		note: DATA_NOTE + ' Show one to the person with show {action: "code", path | node, line}.'
 	};
 }

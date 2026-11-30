@@ -25,10 +25,36 @@ export const READ_ACTIONS = ['list', 'read', 'find']; // 107b F1: find
 export const FIND_MAX_QUERY = 200;
 export const FIND_MAX_HITS = 100;
 export const FIND_MATCH = ['case', 'word', 'regex', 'modules'];
+/** 107b-int-3 (claude:9 on #688): a regex find runs in a Worker stopped after this long in all (ms) */
+export const FIND_TIME_MS = 500;
+/** 107b-int-3: the most text searched in one file (characters); the rest of a bigger one is not searched (said so) */
+export const FIND_FILE_CHARS = 256 * 1024;
 
 /**
- * Why a find query is refused, or null. A regex runs in the person's own tab and JavaScript cannot stop one part
- * way, so a nested quantifier ("(a+)+", the catastrophic-backtracking shape) is refused before it runs. PURE.
+ * Each source's text cut to FIND_FILE_CHARS; how many were cut. PURE.
+ * @param {{key: string, title: string, code: string}[]} sources
+ * @returns {{sources: {key: string, title: string, code: string}[], cut: number}}
+ */
+export function capFindSources(sources) {
+	let cut = 0;
+	const out = sources.map((s) => {
+		const code = String(s.code ?? '');
+		if (code.length <= FIND_FILE_CHARS) return s;
+		cut++;
+		return { ...s, code: code.slice(0, FIND_FILE_CHARS) };
+	});
+	return { sources: out, cut };
+}
+
+/** the Worker's whole program: findInSources (self-contained, PURE) answering one message. PURE. @returns {string} */
+export function findWorkerSource() {
+	return 'const findInSources = ' + findInSources.toString() + ';\nself.onmessage = (e) => { self.postMessage(findInSources(e.data.sources, e.data.query, e.data.opts)); };';
+}
+
+/**
+ * Why a find query is refused, or null. A nested quantifier ("(a+)+", the catastrophic-backtracking shape) is refused
+ * before it runs; that does not bound run time (other shapes backtrack too), so a regex also runs off the main thread
+ * and is stopped at FIND_TIME_MS (filesTool findRun). PURE.
  * @param {string} query @param {boolean} regex @returns {string | null}
  */
 export function findQueryProblem(query, regex) {

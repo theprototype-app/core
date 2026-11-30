@@ -11,6 +11,9 @@
 //   6. AFTER A RELOAD the edited keys come back and play changed;
 //   7. PHONE sizes (folded and unfolded, a separate page): opening a clip shows Edit as keys with no extra tap; a tap
 //      on it works; no emoji on it.
+//   8. 107b-int-3 (claude:9 on #698): with a peer on an older build (B dials without the `ck` flag, as 1.88 does; or
+//      OLD_APP_URL = a built 1.88 as a third tab), Edit as keys says "People on older versions will not see this motion
+//      until you save it as a clip file"; with only current peers (section 2) it does not.
 // Counterfactual: on 4bb3b6d6 there is no #clip-edit-keys (a clip file cannot become keys), a double-click plays
 // the clip without opening the Animation window, and a clip dropped on empty space only toasts.
 const h = require('./helpers.cjs');
@@ -121,6 +124,7 @@ h.run(async () => {
 	const said = await A.page.locator('#clip-keys-said').innerText();
 	h.check(/^Opened "Pose" as keys: \d+ keys? on \d+ joints? \(from \d+ samples, within 0\.5 degrees and 1 mm per axis/.test(said), `the window says how many keys came out (${said.slice(0, 160)})`);
 	h.check(await A.page.locator('#keys-to-clip').isVisible(), 'the window offers Save as clip file');
+	h.check(!(await A.page.locator('#clip-keys-older').isVisible().catch(() => false)), 'every peer here is current: no older-version line');
 	await h.eventually(() => facts(B.page, 'Ana'), (f) => f?.clips.some((c) => c.name === kc.name && c.node === kc.node) && f.authoredPlaying, 'B holds the same keys, playing', 30000);
 	for (const [P, who] of [[A.page, 'A'], [B.page, 'B']]) await h.eventually(() => boneDir(P, 'Ana', 'mixamorigRightArm', 'mixamorigRightForeArm'), up, `${who}: the keys hold her arm up, as the clip did`, 30000);
 	// one undo step per action
@@ -241,6 +245,30 @@ h.run(async () => {
 		await h.eventually(() => facts(F.page, 'Ana'), (f) => f.clips.some((c) => c.node > 0), `${label}: a tap opens the clip as keys`, 20000);
 		await F.page.context().close();
 	}
+
+	// ---- 8. a peer on an older version ---------------------------------------------------------------------------
+	console.log('\n=== 8. a peer on an older version ===');
+	const OLD_URL = process.env.OLD_APP_URL;
+	/** @type {any} */
+	let C = null;
+	if (OLD_URL) {
+		// a real built 1.88 as a third tab, linked to A
+		C = await h.setupPage(browser, 'C', { url: OLD_URL });
+		await h.connect(C, A);
+		await h.eventually(() => A.page.evaluate((id) => { let p; window.__tp.test.v1.peers.subscribe((v) => (p = v))(); return !!p?.connections?.[id]?.open; }, C.id), (v) => v, 'premise: the 1.88 tab is linked to A', 60000);
+	} else {
+		// B's link as a 1.88 build dials it: the same caps without `ck` (what A holds for B is all A reads)
+		await A.page.evaluate((id) => {
+			let p;
+			window.__tp.test.v1.peers.subscribe((v) => (p = v))();
+			const { ck: _ck, ...rest } = p.peerCaps.get(id) ?? {};
+			p.peerCaps.set(id, rest);
+		}, B.id);
+	}
+	await A.page.evaluate((u) => window.__tp.test.v1.objectActions.applySelectionSet([u], false), ana.uuid);
+	const reopened = await A.page.evaluate(async ({ u, name }) => (await window.__tp.test.v1.clipEdit.editClipAsKeys(u, name)), { u: ana.uuid, name: 'Pose' });
+	h.check(reopened?.ok === true && reopened.olderPeers >= 1 && reopened.olderLine === 'People on older versions will not see this motion until you save it as a clip file.', `with a peer on an older version Edit as keys says so (${JSON.stringify(reopened).slice(0, 220)})`);
+	if (C) await C.page.context().close();
 
 	await h.finish(browser);
 });

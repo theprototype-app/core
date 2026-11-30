@@ -10,6 +10,8 @@
 //      the second does not; a look-only connection may not ring
 //   5. Settings > Privacy > Guide marks from Claude OFF: point_at refuses and says so, no ring; ON again: it rings;
 //      Revoke all leaves the switch alone; the read switch off asks again
+//   6. 107b-int-3 (claude:9's #697 rows): with only the play grant, the tree ASKS; guide marks on screen HIDE while the
+//      read card itself is open, and are back once it is answered
 // Run: APP_URL='https://theprototype.app:7410/' node tests/e2e/connector-grants-read-108.test.cjs
 const h = require('./helpers.cjs');
 const { installProvider, fakeRelay, connectorPhase } = require('./connectorFake.cjs');
@@ -62,6 +64,7 @@ h.run(async () => {
 		const s = window.__tp.test.v1;
 		const o = s.addObjects.spawnAtPoint('/create box', [1, 0.5, 0]);
 		if (o) s.objectActions.applySelectionSet([o.uuid], false);
+		/** @type {any} */ (window).__grBox = o?.uuid ?? null;
 	});
 	await page.waitForTimeout(1200);
 	await page.evaluate(() => window.__tp.test.v1.overloadGuard.pauseRendering('e2e: connector-grants-read-108 asserts no frame'));
@@ -174,9 +177,35 @@ h.run(async () => {
 	h.check(res(back).ringed === true || res(back).scrolledOut === true, `on again: it rings (${short(back)})`);
 	h.check((await toasts()).filter((t) => MARKS_TOAST.test(t)).length <= 1, 'still no second toast');
 
+	// ---- 6 ----------------------------------------------------------------------------------------------------
+	console.log('\n=== 6. play alone does not cover read; marks hide under the read card ===');
 	await page.evaluate(() => {
 		const s = window.__tp.test.v1;
 		s.showGrants.revokeAllGrants();
+		s.showGrants.sessionAnswers.clear();
+		localStorage.setItem(s.showGrants.GRANTS_KEY, JSON.stringify({ Claude: ['play'] }));
+	});
+	const playOnly = await page.evaluate(() => ['play', 'read'].map((k) => window.__tp.test.v1.showGrants.alwaysAllowed(k, 'Claude')));
+	h.check(JSON.stringify(playOnly) === '[true,false]', `premise: Always for play only (${short(playOnly)})`);
+	const marksUp = () => page.evaluate(() => !!document.querySelector('[data-guide-marks]'));
+	const box = await page.evaluate(() => /** @type {any} */ (window).__grBox);
+	await page.evaluate(() => window.__tp.test.v1.showTool.marksPaceResetForTest());
+	const drew = await call('show', { action: 'guide_marks', marks: [{ kind: 'ring', object: box }], clear_after_s: 60 });
+	await h.eventually(marksUp, (v) => v, `premise: a guide mark is on screen (${short(drew).slice(0, 160)})`, 5000);
+	const askPlay = await call('ui_tree', { panel: 'inspector' });
+	h.check(res(askPlay).needsConfirm === true && !res(askPlay).nodes, `with only the play grant the tree asks, and reads nothing (${short(askPlay)})`);
+	await page.waitForTimeout(400);
+	h.check(!(await marksUp()), 'the read card is open: the guide marks hide');
+	await page.waitForTimeout(1200);
+	h.check(!(await marksUp()), '...and stay hidden while it is open');
+	h.check((await answerAsk('No')) !== 'none', 'the person answers No');
+	await h.eventually(marksUp, (v) => v, 'answered: the marks are back', 4000);
+	await call('show', { action: 'clear_guide_marks' });
+
+	await page.evaluate(() => {
+		const s = window.__tp.test.v1;
+		s.showGrants.revokeAllGrants();
+		s.showGrants.sessionAnswers.clear();
 		localStorage.removeItem(s.showGrants.MARKS_KEY);
 	});
 	// h.finish: a FAIL line makes the exit code non-zero

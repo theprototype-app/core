@@ -113,11 +113,14 @@
 	let keysWhy = $state(/** @type {{text: string, retarget?: boolean, clip: string} | null} */ (null));
 	/** what the last Edit as keys made (how many keys came out), kept under the button until the clip changes */
 	let keysSaid = $state('');
+	/** 107b-int-3 (#698): the line for a session with people on an older version, or '' */
+	let keysOlder = $state('');
 	$effect(() => {
 		active;
 		untrack(() => {
 			keysWhy = null;
 			keysSaid = '';
+			keysOlder = '';
 		});
 	});
 	/** @param {boolean} [retarget] */
@@ -129,6 +132,7 @@
 			const r = retarget ? await m.retargetAndEditAsKeys(uuid, name) : await m.editClipAsKeys(uuid, name);
 			keysWhy = r?.error ? { text: r.error, retarget: !!r.retarget, clip: name } : null;
 			keysSaid = r?.ok ? 'Opened "' + name + '" as keys: ' + r.summary + '. They are the clip "' + r.name + '" below; the file stays as it is.' : '';
+			keysOlder = r?.ok && r.olderLine ? r.olderLine : '';
 		});
 	}
 	const modelName = $derived.by(() => {
@@ -172,6 +176,9 @@
 		</div>
 		{#if keysSaid}
 			<p id="clip-keys-said" class="text-[10px] leading-snug text-text-muted" role="status">{keysSaid}</p>
+		{/if}
+		{#if keysOlder}
+			<p id="clip-keys-older" class="text-[10px] leading-snug text-ink-warn" role="status">{keysOlder}</p>
 		{/if}
 		{#if keysWhy}
 			<p id="clip-keys-why" class="text-[10px] leading-snug text-ink-warn" role="status">

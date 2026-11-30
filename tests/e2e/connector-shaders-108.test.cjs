@@ -15,6 +15,9 @@
 //   6. the person's Preview tab in the Shader editor draws the sphere.
 //   7. the time box (a driver that never finishes) and a real context loss during the compile: refused, nothing written.
 //   8. pacing: at most 10 compiles a minute per app, and a paced call writes nothing.
+//   9. 107b-int-3 (claude:9's condition on 108-shaders): a PEER (A's own editor, no app, no sandbox) sends a post graph
+//      whose GLSL fails the static check, then one the driver refuses: every receiving tab refuses it or draws no post
+//      for it, keeps drawing, and does not loop on errors (console errors counted, frames counted while it draws).
 // Run: APP_URL='https://localhost:7445/' OLD_APP_URL='https://localhost:7446/' BASE_APP_URL='https://localhost:7447/' \
 //      E2E_CHROMIUM_EXTRA_ARGS=--disable-features=WebRtcHideLocalIpsWithMdns node tests/e2e/connector-shaders-108.test.cjs
 const h = require('./helpers.cjs');
@@ -332,6 +335,69 @@ h.run(async () => {
 	const pacedWrite = await raw('create_shader', { objects: [crate], text: 'g = glsl {expression: "a + 0.1"}\nout = surface\ng -> out.roughness' });
 	h.check(/a minute per app/.test(pacedWrite?.error?.message ?? ''), `8. a paced create is refused too (${short(pacedWrite).slice(0, 160)})`);
 	h.check((await stateOn(A, crate)).doc === null, '8. ... and writes nothing');
+
+	// ---- 9. a peer's bad post GLSL ---------------------------------------------------------------------------------
+	console.log('\n=== 9. a peer sends post GLSL that fails the static check, then the driver ===');
+	const postOn = (p, key) =>
+		p.page.evaluate(async (k) => {
+			const s = window.__tp.test.v1;
+			let g;
+			s.shaderGraph.shaderGraphs.subscribe((v) => (g = v))();
+			const d = s.postGraphs.postGraphsDebug();
+			return { doc: !!g?.[k], live: d.live.includes(k), errors: d.errors?.[k] ?? [] };
+		}, key);
+	const peerPost = (expression) => ({
+		domain: 'post',
+		name: 'Peer post 107b-int-3',
+		nodes: [
+			{ id: 'scene', type: 'sceneColor', position: { x: 0, y: 0 }, data: {} },
+			{ id: 'g', type: 'glsl', position: { x: 200, y: 0 }, data: { expression, type: 'vec3' } },
+			{ id: 'out', type: 'postOutput', position: { x: 400, y: 0 }, data: {} }
+		],
+		edges: [
+			{ id: 'e-scene-g.a', source: 'scene', sourceHandle: 'rgb', target: 'g', targetHandle: 'a' },
+			{ id: 'e-g-out.color', source: 'g', sourceHandle: 'out', target: 'out', targetHandle: 'color' }
+		]
+	});
+	// the receivers draw for this row (frames counted), everyone else stays paused
+	const drawing = all.slice(1);
+	for (const [, p] of drawing) await p.page.evaluate(() => window.__tp.test.v1.overloadGuard?.resumeRendering?.());
+	const frameCount = (p) =>
+		p.page.evaluate(() => {
+			const w = window;
+			if (!w.__shFrames) {
+				w.__shFrames = { n: 0 };
+				const tick = () => {
+					w.__shFrames.n++;
+					requestAnimationFrame(tick);
+				};
+				requestAnimationFrame(tick);
+			}
+			return w.__shFrames.n;
+		});
+	const postKey = await A.page.evaluate(() => window.__tp.test.v1.postGraphs.addPostGraphToLook({ name: 'Peer post 107b-int-3' }).key);
+	for (const [label, expression] of [
+		['static', 'a; discard'],
+		['driver', 'vec2(a) * vec3(a)']
+	]) {
+		await A.page.evaluate(([k, doc]) => window.__tp.test.v1.shaderGraph.setShaderGraphFor(k, doc), [postKey, peerPost(expression)]);
+		for (const [name, p] of drawing) await h.eventually(() => postOn(p, postKey), (st) => st.doc, `9. ${name} has the peer's ${label}-bad post graph`, 20000);
+		const errs0 = new Map(consoleErrors);
+		const f0 = new Map(await Promise.all(drawing.map(async ([name, p]) => [name, await frameCount(p)])));
+		await A.page.waitForTimeout(5000);
+		for (const [name, p] of drawing) {
+			const st = await postOn(p, postKey);
+			const grew = consoleErrors.get(name) - errs0.get(name);
+			const frames = (await frameCount(p)) - f0.get(name);
+			h.check(!st.live || st.errors.length > 0, `9. ${name}: the ${label}-bad post graph is refused or draws nothing (${short(st).slice(0, 200)})`);
+			if (label === 'static') h.check(!st.live && st.errors.length > 0, `9. ${name}: the static check refuses it on receipt (${short(st.errors).slice(0, 160)})`);
+			h.check(frames >= 3, `9. ${name} keeps drawing (${frames} frames in 5 s)`);
+			h.check(grew <= 3, `9. ${name}: no error loop (${grew} console errors in 5 s)`);
+			console.log(`   REPORT 9. ${label} on ${name}: live ${st.live}, errors ${short(st.errors).slice(0, 120)}, frames ${frames}, console errors ${grew}`);
+		}
+	}
+	await A.page.evaluate((k) => window.__tp.test.v1.postGraphs.deletePostGraph(k), postKey);
+	for (const [, p] of drawing) await pause(p);
 
 	await h.finish(browser);
 });

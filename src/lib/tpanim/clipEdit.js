@@ -10,7 +10,7 @@ import { get } from 'svelte/store';
 import { addItemFromBytes, itemByHash } from '../explorer';
 import { sendAsset } from '../assetShare';
 import { objectsGroup } from '../../stores/sceneStore';
-import { showToast } from '../../stores/appStore';
+import { showToast, peers } from '../../stores/appStore';
 import { clipRefsOf, setClipRefs, embeddedClipsOf, threeClipOf, restPoseOf, hasAnimatedImport, ensureClipModel, setAnimationState, animationState, clipAssetKey } from '../animatedImports';
 import { encodeTpanim, tpFromThreeClip, toHumanoid, clipFacts, clipFit } from './format.js';
 import { clipToKeyTracks, keysSummary, SAMPLE_FPS } from './clipKeysCore.js';
@@ -287,6 +287,21 @@ async function whyNotBound(root, ref) {
  * @param {string} uuid @param {string} name
  * @returns {Promise<{ok: true, clipId: string, name: string, summary: string, stats: any} | {error: string, retarget?: boolean}>}
  */
+/** 107b-int-3 (claude:9 on #698): what Edit as keys tells the person when someone in the session cannot see node keys */
+export const OLDER_KEYS_LINE = 'People on older versions will not see this motion until you save it as a clip file.';
+
+/**
+ * 107b-int-3: how many open links are to a build without the `ck` flag (before 1.89): they keep a clip of node keys and
+ * do not pose it. @returns {number}
+ */
+export function olderKeyPeers() {
+	const pc = /** @type {any} */ (get(peers));
+	const caps = pc?.peerCaps;
+	const conns = pc?.connections ?? {};
+	if (!caps || typeof caps.get !== 'function') return 0;
+	return Object.keys(conns).filter((id) => conns[id]?.open && !caps.get(id)?.ck).length;
+}
+
 export async function editClipAsKeys(uuid, name) {
 	const root = rootOf(uuid);
 	if (!root) return { error: 'That model is not in the scene any more.' };
@@ -343,8 +358,9 @@ export async function editClipAsKeys(uuid, name) {
 	if (playing) ap.play(uuid, id, { from: 0 });
 	else ap.scrub(uuid, 0, id);
 	const summary = keysSummary(stats, rig ? 'joint' : 'part');
-	showToast('Opened "' + name + '" as keys: ' + summary + '. The clip file stays in the Explorer.');
-	return { ok: true, clipId: id, name: label, summary, stats };
+	const older = olderKeyPeers();
+	showToast('Opened "' + name + '" as keys: ' + summary + '. The clip file stays in the Explorer.' + (older ? ' ' + OLDER_KEYS_LINE : ''));
+	return { ok: true, clipId: id, name: label, summary, stats, ...(older ? { olderPeers: older, olderLine: OLDER_KEYS_LINE } : {}) };
 }
 
 /**

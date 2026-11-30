@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 // 26-G: the streak watch is a pure leaf (stores + sceneBudget) — no edge into history.
-import { createStreakWatch, PHYSICS_SLOW_MS, PHYSICS_SLOW_STEPS } from './overloadGuard';
+import { createSlowStepWatch, PHYSICS_SLOW_MS, PHYSICS_SLOW_STEPS, PHYSICS_GAP_MS } from './overloadGuard';
 import { registerMetricSource } from './sceneBudget';
 import { writable, get } from 'svelte/store';
 import { flowGraphs, allNodes, allEdges, SCENE_GRAPH, runtimeGraph } from '../stores/flowStore';
@@ -40,7 +40,7 @@ import { velocityFromSamples, clampThrow, MAX_LINVEL, MAX_ANGVEL } from './throw
 import { simulateVerdict } from './simAuthority';
 import { myKind } from './inviteStore'; // 55: an agent page never simulates
 // 78 F25: the pace caps + the handoff vote rules (a leaf: pure functions + the frame meter)
-import { paceLimits, handoffCandidate, handoffDue, handoffBlocked, currentFrameMs, startFrameMeter, VOTE_EVERY_MS, VOTE_STALE_MS } from './simPace';
+import { paceLimits, catchUpFeed, handoffCandidate, handoffDue, handoffBlocked, currentFrameMs, startFrameMeter, VOTE_EVERY_MS, VOTE_STALE_MS } from './simPace';
 import { isViewer } from './objectPermissions'; // 78 F25: a viewer never takes the world
 // fix-batch-1 #14: the impact rule (closing speed along the contact normal, the legacy
 // downward channel beside it) as a leaf of pure functions
@@ -1339,6 +1339,7 @@ async function startSimulation(opts = {}) {
 	simPaused.set(false);
 	if (peer) peer.send({ type: 'simulate', running: true, peerId: peer.peer.id, ...(opts.handoff ? { handoff: true } : {}) });
 	lastStep = performance.now();
+	lastStepEnd = 0;
 	accumulator = 0;
 	resetPace();
 	setPostTick(step); // steps at the end of every flowRuntime tick
@@ -1862,15 +1863,21 @@ const buoyOut = buoyancyOut(); // 36-sim I1: one scratch result for every body
 function step(now) {
 	try {
 		const started = performance.now();
+		// mac-play-stop-walls: how long the page was NOT stepping since the last step ended (a stall, a hidden tab)
+		const idle = lastStepEnd ? started - lastStepEnd : 0;
 		stepInner(now);
-		noteStepMs(performance.now() - started);
+		const ended = performance.now();
+		lastStepEnd = ended;
+		noteStepMs(ended - started);
 		// 26-G (roadmap 26 Stage 3): A SIMULATION THAT CANNOT KEEP UP. 27-C catches a step
 		// that THROWS; nothing caught one that simply takes longer than the frame it runs
 		// in, which turns every frame late before rendering starts and reads as the app
 		// freezing. Streak-based and ONCE per streak (a single slow step while a big body
 		// is built is not a scene too heavy to simulate), and the toast carries Resume so
 		// the stop is never a dead end.
-		if (slowStepWatch.note(performance.now() - started)) stopForSlowSteps();
+		// mac-play-stop-walls: the step's OWN compute only, and a step after an idle gap over PHYSICS_GAP_MS resets the
+		// streak (a stalled page is not a scene too heavy to simulate)
+		if (slowStepWatch.note(ended - started, idle)) stopForSlowSteps();
 	} catch (error) {
 		console.warn('physics step failed, stopping the simulation', error);
 		// stopSimulation clears the post-tick hook itself, so this cannot re-enter.
@@ -1884,7 +1891,9 @@ function step(now) {
 	}
 }
 
-const slowStepWatch = createStreakWatch({ overMs: PHYSICS_SLOW_MS, count: PHYSICS_SLOW_STEPS });
+const slowStepWatch = createSlowStepWatch({ overMs: PHYSICS_SLOW_MS, count: PHYSICS_SLOW_STEPS, gapMs: PHYSICS_GAP_MS });
+/** when the last step ended (performance.now), 0 = none this run */
+let lastStepEnd = 0;
 
 // 26-E: what a simulation COSTS, for the budget sampler and the stress rig. Roadmap 26
 // section 2 budgets dynamic bodies (<200 desktop) and section 3 names the step time;
@@ -1928,7 +1937,7 @@ function stopForSlowSteps() {
 export function noteSlowStepsForTest(/** @type {number} */ n, /** @type {number} */ ms) {
 	let fired = false;
 	for (let i = 0; i < n; i++) {
-		if (slowStepWatch.note(ms)) {
+		if (slowStepWatch.note(ms, 0)) {
 			fired = true;
 			stopForSlowSteps();
 		}
@@ -1969,7 +1978,7 @@ function stepInner(now) {
 	const limits = paceLimits(substepEma, FIXED_DT);
 	pace.maxSub = limits.maxSub;
 	pace.feed = limits.feed;
-	accumulator += Math.min((now - lastStep) / 1000, limits.feed) * timeScale;
+	accumulator += catchUpFeed((now - lastStep) / 1000, limits.feed) * timeScale; // a gap catches up one feed at most
 	lastStep = now;
 	const substeps = Math.min(Math.floor(accumulator / FIXED_DT), limits.maxSub);
 	if (substeps === 0) return; // sub-frame remainder — step next frame
@@ -2743,7 +2752,7 @@ export function applySimulate(data) {
 // time, for 3 s running, at most once per 10 s) with every body's velocity and the run's start
 // poses (`simhandoff`), then stops quietly. The target starts on the stop. Never handed to or by:
 // an AI agent's page (1.48.0: an agent never steps), a viewer (its moves would be refused), and
-// never away from an initiator that is WALKING on its world in Play (its walls exist only there).
+// never away from an initiator that is IN PLAY on its world, walking or flying (its walls exist only there).
 
 function resetPace() {
 	pace = { simTime: 0, startedAt: performance.now(), maxSub: pace.maxSub, feed: pace.feed, substeps: 0, dropped: 0 };
@@ -2781,8 +2790,11 @@ function paceRound() {
 /** @param {any} peer @param {string | undefined} mine */
 function maybeHandOff(peer, mine) {
 	if (!peer || !mine || !handoffEnabled || get(simPaused)) return;
-	// walking on our own world in Play: the walls stop our player only here (fork 4)
-	if (get(isLocked) === true && get(charControl) !== null) return;
+	// IN PLAY ON OUR OWN WORLD: the walls stop our player only here (fork 4). mac-play-stop-walls: any Play, not
+	// only a Character Controller walker — the built-in flier (the grounded eye-height pin of a walk level too)
+	// collides on this world since 30b P3, and a handoff left it walking through every wall (measured: gem-arena,
+	// a 7 s stall lifted A's frame time over the line, the world went to B, A walked to z -11.6)
+	if (get(isLocked) === true) return;
 	const now = Date.now();
 	// 78-int u1: never mid-carry or mid-throw (simPace.handoffBlocked): the hold lives in this world
 	let holding = false;

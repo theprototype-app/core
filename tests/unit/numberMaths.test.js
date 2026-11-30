@@ -112,7 +112,7 @@ describe('evaluateNumber: hostile sizes', () => {
 		expect(evaluateNumber(' '.repeat(MAX_EXPRESSION_LENGTH) + '1')).toBeNaN();
 	});
 	it('very deep brackets are refused without blowing the stack', () => {
-		const deep = (n) => '('.repeat(n) + '1' + ')'.repeat(n);
+		const deep = (/** @type {number} */ n) => '('.repeat(n) + '1' + ')'.repeat(n);
 		expect(evaluateNumber(deep(31))).toBe(1); // 63 characters, under both caps
 		expect(evaluateNumber(deep(32))).toBeNaN(); // 65 characters
 		expect(evaluateNumber('('.repeat(10000) + '1' + ')'.repeat(10000))).toBeNaN();

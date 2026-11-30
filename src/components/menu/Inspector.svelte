@@ -1682,16 +1682,21 @@
 	/** @param {any} patch */
 	function setPhysics(patch) {
 		// shared write path — replicates, records props undo, pokes the collider
-		// viz and live-rebuilds mid-sim colliders (CL-A A2) for EVERY caller
-		fan('Physics', (object) => setPhysicsFor(object.uuid, patch));
+		// viz and live-rebuilds mid-sim colliders (CL-A A2) for EVERY caller.
+		// card G4: a FUNCTION patch is per object (a typed `+=2` on a multi-selection)
+		fan('Physics', (object) => setPhysicsFor(object.uuid, typeof patch === 'function' ? patch(object) : patch));
 		selectedObject.update((v) => v);
 	}
 
-	/** Material parameter → the whole selection (17-D1)
+	/** Material parameter → the whole selection (17-D1); card G4: a FUNCTION value is per
+	 * object (a typed `+=0.1` on a multi-selection reads each member's own number)
 	 * @param {string} key @param {any} value */
 	function setMat(key, value) {
-		fanMat(key, (object) => setMaterialParam(object.uuid, key, value, true, slotFor(object)));
+		fanMat(key, (object) => setMaterialParam(object.uuid, key, typeof value === 'function' ? value(object) : value, true, slotFor(object)));
 	}
+	/** card G4: the `onrelative` of a material row — the per-object form of setMat
+	 * @param {string} key @returns {(apply: (old: number) => number) => void} */
+	const matRelative = (key) => (apply) => setMat(key, (/** @type {any} */ o) => apply(Number(matOf(o)[key]) || 0));
 
 	/**
 	 * Textures fan too. The writers are async (read the file, downscale, then
@@ -4330,7 +4335,8 @@
 							<DragRow step={0.02} min={0} snap={0.5} ariaLabel="Intensity"
 								value={$selectedObject.intensity}
 								mixed={lightMixed((l) => l.intensity)}
-								onchange={(v) => setLights((light) => (light.intensity = v))} />
+								onchange={(v) => setLights((light) => (light.intensity = v))}
+								onrelative={(f) => setLights((light) => (light.intensity = f(light.intensity)))} />
 						</div>
 					{/snippet}
 					</PropRow>
@@ -4342,7 +4348,8 @@
 							step={spec.step ?? 0.05}
 							value={Number($selectedObject[spec.key] ?? 0)}
 							mixed={mixed((l) => l[spec.key], lightTargets.filter((l) => typeof l[spec.key] === 'number'))}
-							onchange={(v) => setLights((light) => (light[spec.key] = v), (light) => typeof light[spec.key] === 'number')} />
+							onchange={(v) => setLights((light) => (light[spec.key] = v), (light) => typeof light[spec.key] === 'number')}
+							onrelative={(f) => setLights((light) => (light[spec.key] = f(light[spec.key])), (light) => typeof light[spec.key] === 'number')} />
 					{/each}
 
 					{#if aimsByRotation}
@@ -4725,29 +4732,29 @@
 					{#if material.type === 'MeshStandardMaterial' || material.type === 'MeshPhysicalMaterial'}
 						<SliderRow label="Roughness" resetValue={1} min={0} max={1} step={0.05} value={material.roughness}
 							mixed={matMixed((o) => matOf(o).roughness)}
-							onchange={(v) => setMat('roughness', v)} />
+							onchange={(v) => setMat('roughness', v)} onrelative={matRelative('roughness')} />
 						<SliderRow label="Metalness" resetValue={0} min={0} max={1} step={0.05} value={material.metalness}
 							mixed={matMixed((o) => matOf(o).metalness)}
-							onchange={(v) => setMat('metalness', v)} />
+							onchange={(v) => setMat('metalness', v)} onrelative={matRelative('metalness')} />
 					{/if}
 					{#if material.type === 'MeshPhysicalMaterial'}
 						<SliderRow label="Clearcoat" resetValue={0} min={0} max={1} step={0.05} value={material.clearcoat}
 							mixed={matMixed((o) => matOf(o).clearcoat)}
-							onchange={(v) => setMat('clearcoat', v)} />
+							onchange={(v) => setMat('clearcoat', v)} onrelative={matRelative('clearcoat')} />
 						<SliderRow label="Clearcoat rough" resetValue={0} min={0} max={1} step={0.05} value={material.clearcoatRoughness}
 							mixed={matMixed((o) => matOf(o).clearcoatRoughness)}
-							onchange={(v) => setMat('clearcoatRoughness', v)} />
+							onchange={(v) => setMat('clearcoatRoughness', v)} onrelative={matRelative('clearcoatRoughness')} />
 						<SliderRow label="Transmission" resetValue={0} min={0} max={1} step={0.05} value={material.transmission}
 							mixed={matMixed((o) => matOf(o).transmission)}
-							onchange={(v) => setMat('transmission', v)} />
+							onchange={(v) => setMat('transmission', v)} onrelative={matRelative('transmission')} />
 						<SliderRow label="IOR" resetValue={1.5} min={1} max={2.333} step={0.01} decimals={2} value={material.ior}
 							mixed={matMixed((o) => matOf(o).ior)}
-							onchange={(v) => setMat('ior', v)} />
+							onchange={(v) => setMat('ior', v)} onrelative={matRelative('ior')} />
 					{/if}
 					{#if material.type === 'MeshPhongMaterial'}
 						<SliderRow label="Shininess" resetValue={30} min={0} max={100} step={1} decimals={0} value={material.shininess}
 							mixed={matMixed((o) => matOf(o).shininess)}
-							onchange={(v) => setMat('shininess', v)} />
+							onchange={(v) => setMat('shininess', v)} onrelative={matRelative('shininess')} />
 					{/if}
 					{#if material.type === 'MeshNormalMaterial' || material.type === 'MeshDepthMaterial'}
 						<p class="text-[length:var(--fs-badge)] italic text-text-muted">
@@ -4884,7 +4891,8 @@
 					{#if ($selectedObject.userData.physics?.mode ?? 'auto') === 'dynamic'}
 						<SliderRow label="Mass" resetValue={1} min={0.1} max={100} step={0.1} value={$selectedObject.userData.physics?.mass ?? 1}
 							mixed={mixed((o) => o.userData.physics?.mass ?? 1)}
-							onchange={(v) => setPhysics({ mass: v })} />
+							onchange={(v) => setPhysics({ mass: v })}
+							onrelative={(f) => setPhysics((/** @type {any} */ o) => ({ mass: f(o.userData.physics?.mass ?? 1) }))} />
 					{/if}
 					<div class="ui-row items-center gap-2">
 						<span class="w-20 shrink-0 text-xs text-text-muted">Material</span>

@@ -15,7 +15,7 @@
 	// unchanged (SPEC §0).
 	import PropRow from './PropRow.svelte';
 
-	/** @type {{label?: string, value?: number, min?: number, max?: number, step?: number, decimals?: number, id?: string, mixed?: boolean, onchange?: (next: number) => void, resetValue?: number, clipKey?: string, resetLabel?: string, onreset?: (() => void) | null}} */
+	/** @type {{label?: string, value?: number, min?: number, max?: number, step?: number, decimals?: number, id?: string, mixed?: boolean, onchange?: (next: number) => void, onrelative?: ((apply: (old: number) => number) => void) | null, resetValue?: number, clipKey?: string, resetLabel?: string, onreset?: (() => void) | null}} */
 	let {
 		label = '',
 		value = 0,
@@ -28,6 +28,8 @@
 		// dash in the box (the range thumb still sits on the primary's value)
 		mixed = false,
 		onchange = () => {},
+		// card G4: `+=2` / `*=1.5` applied per member of a multi-selection (DragRow's prop)
+		onrelative = null,
 		// 43 J3: the default the field menu's Reset puts back, and the row's name in a copied section
 		resetValue = undefined,
 		clipKey = undefined,
@@ -54,4 +56,5 @@
 	{onreset}
 	{clipKey}
 	onchange={(next) => onchange(next)}
+	{onrelative}
 />

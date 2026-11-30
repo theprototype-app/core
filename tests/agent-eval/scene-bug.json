@@ -1,0 +1,685 @@
+{
+	"$comment": "65 walk: a spider of pivot-group legs that does not walk yet, a beetle that already walks (rig list answers it), a path loop on the floor.",
+	"list_scene": {
+		"objects": [
+			{
+				"uuid": "floor-g",
+				"name": "Floor",
+				"type": "Mesh",
+				"position": [
+					0,
+					-0.05,
+					0
+				],
+				"geometry": {
+					"type": "Box",
+					"width": 12,
+					"height": 0.1,
+					"depth": 12
+				},
+				"color": "#7a9a5a"
+			},
+			{
+				"uuid": "path-g",
+				"name": "Garden path",
+				"type": "Path",
+				"position": [
+					0,
+					0.01,
+					0
+				],
+				"note": "a closed path loop on the floor, 3 m across"
+			},
+			{
+				"uuid": "spider-1",
+				"name": "Spider",
+				"type": "Group",
+				"position": [
+					-1.5,
+					0,
+					0
+				],
+				"children": [
+					"spider-hull"
+				],
+				"note": "no constraints yet"
+			},
+			{
+				"uuid": "spider-hull",
+				"name": "Spider Hull",
+				"type": "Group",
+				"position": [
+					0,
+					0,
+					0
+				],
+				"parent": "spider-1",
+				"children": [
+					"spider-shell",
+					"spider-coxa-L1",
+					"spider-coxa-L2",
+					"spider-coxa-L3",
+					"spider-coxa-L4",
+					"spider-coxa-R1",
+					"spider-coxa-R2",
+					"spider-coxa-R3",
+					"spider-coxa-R4"
+				]
+			},
+			{
+				"uuid": "spider-shell",
+				"name": "Spider Shell",
+				"type": "Mesh",
+				"position": [
+					0,
+					0.2,
+					0
+				],
+				"parent": "spider-hull",
+				"geometry": {
+					"type": "Sphere",
+					"radius": 0.18
+				},
+				"color": "#333333"
+			},
+			{
+				"uuid": "spider-coxa-L1",
+				"name": "Coxa L1",
+				"type": "Group",
+				"position": [
+					-0.15,
+					0.2,
+					0.3
+				],
+				"parent": "spider-hull",
+				"children": [
+					"spider-femur-L1"
+				],
+				"note": "a pivot group (hip)"
+			},
+			{
+				"uuid": "spider-femur-L1",
+				"name": "Femur L1",
+				"type": "Group",
+				"position": [
+					-0.15,
+					0.15,
+					0
+				],
+				"parent": "spider-coxa-L1",
+				"children": [
+					"spider-tibia-L1"
+				],
+				"note": "a pivot group (knee)"
+			},
+			{
+				"uuid": "spider-tibia-L1",
+				"name": "Tibia L1",
+				"type": "Group",
+				"position": [
+					-0.15,
+					-0.2,
+					0
+				],
+				"parent": "spider-femur-L1",
+				"children": [
+					"spider-foot-L1"
+				],
+				"note": "a pivot group (ankle)"
+			},
+			{
+				"uuid": "spider-foot-L1",
+				"name": "Foot L1",
+				"type": "Group",
+				"position": [
+					-0.05,
+					-0.15,
+					0
+				],
+				"parent": "spider-tibia-L1",
+				"note": "the toe, on the floor"
+			},
+			{
+				"uuid": "spider-coxa-L2",
+				"name": "Coxa L2",
+				"type": "Group",
+				"position": [
+					-0.15,
+					0.2,
+					0.09999999999999998
+				],
+				"parent": "spider-hull",
+				"children": [
+					"spider-femur-L2"
+				],
+				"note": "a pivot group (hip)"
+			},
+			{
+				"uuid": "spider-femur-L2",
+				"name": "Femur L2",
+				"type": "Group",
+				"position": [
+					-0.15,
+					0.15,
+					0
+				],
+				"parent": "spider-coxa-L2",
+				"children": [
+					"spider-tibia-L2"
+				],
+				"note": "a pivot group (knee)"
+			},
+			{
+				"uuid": "spider-tibia-L2",
+				"name": "Tibia L2",
+				"type": "Group",
+				"position": [
+					-0.15,
+					-0.2,
+					0
+				],
+				"parent": "spider-femur-L2",
+				"children": [
+					"spider-foot-L2"
+				],
+				"note": "a pivot group (ankle)"
+			},
+			{
+				"uuid": "spider-foot-L2",
+				"name": "Foot L2",
+				"type": "Group",
+				"position": [
+					-0.05,
+					-0.15,
+					0
+				],
+				"parent": "spider-tibia-L2",
+				"note": "the toe, on the floor"
+			},
+			{
+				"uuid": "spider-coxa-L3",
+				"name": "Coxa L3",
+				"type": "Group",
+				"position": [
+					-0.15,
+					0.2,
+					-0.10000000000000003
+				],
+				"parent": "spider-hull",
+				"children": [
+					"spider-femur-L3"
+				],
+				"note": "a pivot group (hip)"
+			},
+			{
+				"uuid": "spider-femur-L3",
+				"name": "Femur L3",
+				"type": "Group",
+				"position": [
+					-0.15,
+					0.15,
+					0
+				],
+				"parent": "spider-coxa-L3",
+				"children": [
+					"spider-tibia-L3"
+				],
+				"note": "a pivot group (knee)"
+			},
+			{
+				"uuid": "spider-tibia-L3",
+				"name": "Tibia L3",
+				"type": "Group",
+				"position": [
+					-0.15,
+					-0.2,
+					0
+				],
+				"parent": "spider-femur-L3",
+				"children": [
+					"spider-foot-L3"
+				],
+				"note": "a pivot group (ankle)"
+			},
+			{
+				"uuid": "spider-foot-L3",
+				"name": "Foot L3",
+				"type": "Group",
+				"position": [
+					-0.05,
+					-0.15,
+					0
+				],
+				"parent": "spider-tibia-L3",
+				"note": "the toe, on the floor"
+			},
+			{
+				"uuid": "spider-coxa-L4",
+				"name": "Coxa L4",
+				"type": "Group",
+				"position": [
+					-0.15,
+					0.2,
+					-0.3000000000000001
+				],
+				"parent": "spider-hull",
+				"children": [
+					"spider-femur-L4"
+				],
+				"note": "a pivot group (hip)"
+			},
+			{
+				"uuid": "spider-femur-L4",
+				"name": "Femur L4",
+				"type": "Group",
+				"position": [
+					-0.15,
+					0.15,
+					0
+				],
+				"parent": "spider-coxa-L4",
+				"children": [
+					"spider-tibia-L4"
+				],
+				"note": "a pivot group (knee)"
+			},
+			{
+				"uuid": "spider-tibia-L4",
+				"name": "Tibia L4",
+				"type": "Group",
+				"position": [
+					-0.15,
+					-0.2,
+					0
+				],
+				"parent": "spider-femur-L4",
+				"children": [
+					"spider-foot-L4"
+				],
+				"note": "a pivot group (ankle)"
+			},
+			{
+				"uuid": "spider-foot-L4",
+				"name": "Foot L4",
+				"type": "Group",
+				"position": [
+					-0.05,
+					-0.15,
+					0
+				],
+				"parent": "spider-tibia-L4",
+				"note": "the toe, on the floor"
+			},
+			{
+				"uuid": "spider-coxa-R1",
+				"name": "Coxa R1",
+				"type": "Group",
+				"position": [
+					0.15,
+					0.2,
+					0.3
+				],
+				"parent": "spider-hull",
+				"children": [
+					"spider-femur-R1"
+				],
+				"note": "a pivot group (hip)"
+			},
+			{
+				"uuid": "spider-femur-R1",
+				"name": "Femur R1",
+				"type": "Group",
+				"position": [
+					0.15,
+					0.15,
+					0
+				],
+				"parent": "spider-coxa-R1",
+				"children": [
+					"spider-tibia-R1"
+				],
+				"note": "a pivot group (knee)"
+			},
+			{
+				"uuid": "spider-tibia-R1",
+				"name": "Tibia R1",
+				"type": "Group",
+				"position": [
+					0.15,
+					-0.2,
+					0
+				],
+				"parent": "spider-femur-R1",
+				"children": [
+					"spider-foot-R1"
+				],
+				"note": "a pivot group (ankle)"
+			},
+			{
+				"uuid": "spider-foot-R1",
+				"name": "Foot R1",
+				"type": "Group",
+				"position": [
+					0.05,
+					-0.15,
+					0
+				],
+				"parent": "spider-tibia-R1",
+				"note": "the toe, on the floor"
+			},
+			{
+				"uuid": "spider-coxa-R2",
+				"name": "Coxa R2",
+				"type": "Group",
+				"position": [
+					0.15,
+					0.2,
+					0.09999999999999998
+				],
+				"parent": "spider-hull",
+				"children": [
+					"spider-femur-R2"
+				],
+				"note": "a pivot group (hip)"
+			},
+			{
+				"uuid": "spider-femur-R2",
+				"name": "Femur R2",
+				"type": "Group",
+				"position": [
+					0.15,
+					0.15,
+					0
+				],
+				"parent": "spider-coxa-R2",
+				"children": [
+					"spider-tibia-R2"
+				],
+				"note": "a pivot group (knee)"
+			},
+			{
+				"uuid": "spider-tibia-R2",
+				"name": "Tibia R2",
+				"type": "Group",
+				"position": [
+					0.15,
+					-0.2,
+					0
+				],
+				"parent": "spider-femur-R2",
+				"children": [
+					"spider-foot-R2"
+				],
+				"note": "a pivot group (ankle)"
+			},
+			{
+				"uuid": "spider-foot-R2",
+				"name": "Foot R2",
+				"type": "Group",
+				"position": [
+					0.05,
+					-0.15,
+					0
+				],
+				"parent": "spider-tibia-R2",
+				"note": "the toe, on the floor"
+			},
+			{
+				"uuid": "spider-coxa-R3",
+				"name": "Coxa R3",
+				"type": "Group",
+				"position": [
+					0.15,
+					0.2,
+					-0.10000000000000003
+				],
+				"parent": "spider-hull",
+				"children": [
+					"spider-femur-R3"
+				],
+				"note": "a pivot group (hip)"
+			},
+			{
+				"uuid": "spider-femur-R3",
+				"name": "Femur R3",
+				"type": "Group",
+				"position": [
+					0.15,
+					0.15,
+					0
+				],
+				"parent": "spider-coxa-R3",
+				"children": [
+					"spider-tibia-R3"
+				],
+				"note": "a pivot group (knee)"
+			},
+			{
+				"uuid": "spider-tibia-R3",
+				"name": "Tibia R3",
+				"type": "Group",
+				"position": [
+					0.15,
+					-0.2,
+					0
+				],
+				"parent": "spider-femur-R3",
+				"children": [
+					"spider-foot-R3"
+				],
+				"note": "a pivot group (ankle)"
+			},
+			{
+				"uuid": "spider-foot-R3",
+				"name": "Foot R3",
+				"type": "Group",
+				"position": [
+					0.05,
+					-0.15,
+					0
+				],
+				"parent": "spider-tibia-R3",
+				"note": "the toe, on the floor"
+			},
+			{
+				"uuid": "spider-coxa-R4",
+				"name": "Coxa R4",
+				"type": "Group",
+				"position": [
+					0.15,
+					0.2,
+					-0.3000000000000001
+				],
+				"parent": "spider-hull",
+				"children": [
+					"spider-femur-R4"
+				],
+				"note": "a pivot group (hip)"
+			},
+			{
+				"uuid": "spider-femur-R4",
+				"name": "Femur R4",
+				"type": "Group",
+				"position": [
+					0.15,
+					0.15,
+					0
+				],
+				"parent": "spider-coxa-R4",
+				"children": [
+					"spider-tibia-R4"
+				],
+				"note": "a pivot group (knee)"
+			},
+			{
+				"uuid": "spider-tibia-R4",
+				"name": "Tibia R4",
+				"type": "Group",
+				"position": [
+					0.15,
+					-0.2,
+					0
+				],
+				"parent": "spider-femur-R4",
+				"children": [
+					"spider-foot-R4"
+				],
+				"note": "a pivot group (ankle)"
+			},
+			{
+				"uuid": "spider-foot-R4",
+				"name": "Foot R4",
+				"type": "Group",
+				"position": [
+					0.05,
+					-0.15,
+					0
+				],
+				"parent": "spider-tibia-R4",
+				"note": "the toe, on the floor"
+			},
+			{
+				"uuid": "beetle-1",
+				"name": "Beetle",
+				"type": "Group",
+				"position": [
+					2,
+					0,
+					0
+				],
+				"children": [
+					"beetle-hull"
+				],
+				"note": "already walks on six legs (rig list)"
+			},
+			{
+				"uuid": "beetle-hull",
+				"name": "Beetle Hull",
+				"type": "Group",
+				"position": [
+					0,
+					0,
+					0
+				],
+				"parent": "beetle-1"
+			}
+		]
+	},
+	"status": {
+		"joined": true,
+		"you": {
+			"peerId": "me-1",
+			"name": "Alex",
+			"role": "host",
+			"you": true
+		},
+		"role": "host",
+		"canEdit": true,
+		"users": [
+			{
+				"peerId": "me-1",
+				"name": "Alex",
+				"you": true
+			}
+		]
+	},
+	"where_are_users": {
+		"users": [
+			{
+				"peerId": "me-1",
+				"name": "Alex",
+				"you": true,
+				"position": [
+					0,
+					1.6,
+					4
+				],
+				"yaw": 3.14159,
+				"forward": [
+					0,
+					0,
+					-1
+				],
+				"floor": 0,
+				"ahead1_5m": [
+					0,
+					0,
+					2.5
+				],
+				"ahead3m": [
+					0,
+					0,
+					1
+				]
+			}
+		]
+	},
+	"rig": {
+		"objects": [
+			{
+				"object": "Beetle",
+				"uuid": "beetle-1",
+				"constraints": [
+					{
+						"id": "w1",
+						"kind": "walk",
+						"legs": [
+							"Foot L1",
+							"Foot L2",
+							"Foot L3",
+							"Foot R1",
+							"Foot R2",
+							"Foot R3"
+						],
+						"hull": "Beetle Hull",
+						"stride": 0.16,
+						"step_height": 0.07,
+						"step_time": 0.12,
+						"follow": 0.5,
+						"mode": "distance",
+						"status": "walking"
+					},
+					{
+						"id": "k0",
+						"kind": "two_bone_ik",
+						"part": "Foot L1",
+						"status": "on target"
+					},
+					{
+						"id": "k1",
+						"kind": "two_bone_ik",
+						"part": "Foot L2",
+						"status": "on target"
+					},
+					{
+						"id": "k2",
+						"kind": "two_bone_ik",
+						"part": "Foot L3",
+						"status": "on target"
+					},
+					{
+						"id": "k3",
+						"kind": "two_bone_ik",
+						"part": "Foot R1",
+						"status": "on target"
+					},
+					{
+						"id": "k4",
+						"kind": "two_bone_ik",
+						"part": "Foot R2",
+						"status": "on target"
+					},
+					{
+						"id": "k5",
+						"kind": "two_bone_ik",
+						"part": "Foot R3",
+						"status": "on target"
+					}
+				]
+			}
+		]
+	},
+	"screenshot": {
+		"note": "a picture of the scene from iso: a green floor with a pale path loop; a black eight-legged spider standing still on the left, a brown beetle on six legs on the right"
+	}
+}

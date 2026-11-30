@@ -3127,6 +3127,16 @@ export function steppingWorldBytes() {
 	}
 }
 
+/**
+ * 65 walk: which object a collider belongs to (its uuid), or null (the ground, a caller's own collider). The walk's
+ * ground probe casts a rapier ray while a sim runs and must skip a walker's own colliders and ride what it hit.
+ * @param {number} handle @returns {{uuid: string, sensor: boolean} | null}
+ */
+export function colliderOwnerOf(handle) {
+	const o = colliderOwner.get(handle);
+	return o ? { uuid: o.uuid, sensor: o.sensor } : null;
+}
+
 /** B4: test/debug view of the world-level state (ground, bounds, timing) */
 /** 36 X2: a collider's rapier shape type by NAME ('TriMesh', 'Cuboid' …) for the debug views. @param {any} c */
 function shapeNameOf(c) {

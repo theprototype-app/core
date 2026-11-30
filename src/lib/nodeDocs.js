@@ -105,6 +105,7 @@ export const NODE_DOCS = {
 	setuniform: "Writes a number, a colour or a vector inside an object's shader graph, so a trigger, a timer or a counter can drive how the material looks.",
 	constraintweight: "Sets the weight (0-1) of one of the object's constraints (1 = the first in Inspector > Constraints) while it runs: fade an IK reach or a look-at in and out.",
 	constrainttarget: "Points one of the object's constraints (1 = the first in Inspector > Constraints) at another object while it runs.",
+	walkonlegs: "Switches the object's Walk on legs (Inspector > Constraints) on or off while it runs, and sets its pace (1 = as authored, 2 = steps twice as fast) and its stepping (by distance, or the same feet for everyone). The legs rest when it is off. What moves the body (a path, a player, physics) sets its speed.",
 	onclick: "Fires a short pulse when its object is clicked - the bridge from user input into the graph.",
 	keypress: "Fires a pulse while a keyboard key is pressed - the bridge from your keyboard into the graph.",
 	onimpact: "Fires a pulse when the connected object hits something in a physics simulation - from any side (a wall, a target), or only when it lands with From: landing only.",

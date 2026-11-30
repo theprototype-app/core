@@ -15,6 +15,11 @@
 //   ik2     — two-bone IK (arm, leg): the tip reaches the target, the middle joint bends toward
 //             the pole (where it bends now when there is no pole)
 //   ikchain — CCD chain IK over `count` joints above the tip (tails, tentacles, cranes)
+//   walk    — 65 (walk on legs): the owner is a BODY; its legs' IK entries (ik2 / ikchain, anywhere in its list or
+//             inside it) get per-tab foot points from the gait (gaitRuntime.js), and the `hull` child is lifted and
+//             tilted on the feet. The record holds the legs (foot name + home in the body's frame) and the feel
+//             (stride, step height, step time, follow, mode). Only the body's own motion travels: every tab plants
+//             the feet itself. An older peer keeps the entry verbatim and shows the legs at rest.
 //
 // We checked three's CCDIKSolver first: it takes a SkinnedMesh plus bone INDICES and a target
 // BONE, so it can neither drive a plain object chain nor aim at a scene object, and it has no
@@ -22,8 +27,9 @@
 // module is the one solver roadmaps 96 (bones for built meshes) and 65 (animate anything) call.
 
 import * as THREE from 'three';
+import { normalizeWalkFields } from './gaitCore.js';
 
-export const CONSTRAINT_KINDS = Object.freeze(['lookat', 'copy', 'limit', 'ik2', 'ikchain']);
+export const CONSTRAINT_KINDS = Object.freeze(['lookat', 'copy', 'limit', 'ik2', 'ikchain', 'walk']);
 export const MAX_CONSTRAINTS = 16;
 export const AXES = Object.freeze(['+x', '-x', '+y', '-y', '+z', '-z']);
 const NAME_MAX = 200;
@@ -97,6 +103,11 @@ export function normalizeConstraint(c) {
 	} else if (c.kind === 'ikchain') {
 		out.count = Math.max(2, Math.min(16, Math.round(finite(c.count, 3))));
 		out.iterations = Math.max(1, Math.min(32, Math.round(finite(c.iterations, 12))));
+	} else if (c.kind === 'walk') {
+		// the body itself: no bone, no target (the legs are its IK entries, the ground is probed)
+		out.bone = '';
+		out.target = null;
+		Object.assign(out, normalizeWalkFields(c));
 	}
 	return out;
 }
@@ -183,6 +194,7 @@ const _q1 = new THREE.Quaternion();
 const _q2 = new THREE.Quaternion();
 const _m1 = new THREE.Matrix4();
 const _m2 = new THREE.Matrix4();
+const _side = new THREE.Vector3();
 
 /** Refresh one node's world matrix from its (already fresh) parent, and its subtree. @param {THREE.Object3D} node */
 export function refreshWorld(node) {
@@ -359,25 +371,29 @@ function blendFrom(n, before, w) {
  * @param {THREE.Object3D} owner the node `c.bone` names ('' = the object)
  * @param {Constraint} c
  * @param {(ref: TargetRef) => THREE.Object3D | null} resolve
- * @param {{weight?: number, stop?: THREE.Object3D | null}} [opts] `weight` = the effective weight (a
+ * @param {{weight?: number, stop?: THREE.Object3D | null, point?: THREE.Vector3 | null, pole?: THREE.Vector3 | null, tipUp?: THREE.Vector3 | null, tipFrom?: THREE.Vector3 | null, walk?: WalkPose | null}} [opts] `weight` = the effective weight (a
  *   runtime override, else c.weight); `stop` = the node an IK chain may not climb into (the scene's
- *   objects group: a chain of nested objects never reaches the world root)
+ *   objects group: a chain of nested objects never reaches the world root); `point` = 108 K2 (gait
+ *   spike): a WORLD point an IK entry reaches instead of its target node (a foot's planted point,
+ *   per tab; never stored, never sent)
  * @returns {{ok: boolean, miss?: number, reason?: string}}
  */
 export function applyConstraint(owner, c, resolve, opts = {}) {
 	const weight = opts.weight ?? c.weight;
 	if (c.mute || !(weight > 0)) return { ok: false, reason: 'off' };
 	if (!CONSTRAINT_KINDS.includes(c.kind)) return { ok: false, reason: 'unknown kind' };
+	if (c.kind === 'walk') return applyWalk(owner, c, opts.walk ?? null, weight);
 	if (c.kind === 'limit') {
 		const before = poseOf(owner);
 		clampRotation(owner, c);
 		blendFrom(owner, before, weight);
 		return { ok: true };
 	}
-	const targetNode = c.target ? resolve(c.target) : null;
-	if (!targetNode) return { ok: false, reason: 'no target' };
+	const point = (c.kind === 'ik2' || c.kind === 'ikchain') && opts.point ? opts.point : null;
+	const targetNode = point ? null : c.target ? resolve(c.target) : null;
+	if (!targetNode && !point) return { ok: false, reason: 'no target' };
 	if (targetNode === owner) return { ok: false, reason: 'targets itself' };
-	const target = worldPos(targetNode, new THREE.Vector3());
+	const target = point ? point.clone() : worldPos(/** @type {THREE.Object3D} */ (targetNode), new THREE.Vector3());
 	if (c.kind === 'lookat') {
 		const dir = target.sub(worldPos(owner, _v1.clone()));
 		const wq = lookRotation(dir, c.aim, c.up);
@@ -388,7 +404,7 @@ export function applyConstraint(owner, c, resolve, opts = {}) {
 		return { ok: true };
 	}
 	if (c.kind === 'copy') {
-		const want = copyWorld(targetNode, c);
+		const want = copyWorld(/** @type {THREE.Object3D} */ (targetNode), c);
 		const local = owner.parent ? owner.parent.matrixWorld.clone().invert().multiply(want) : want;
 		const p = new THREE.Vector3(), q = new THREE.Quaternion(), s = new THREE.Vector3();
 		local.decompose(p, q, s);
@@ -410,8 +426,14 @@ export function applyConstraint(owner, c, resolve, opts = {}) {
 	let miss;
 	if (c.kind === 'ik2') {
 		const poleNode = c.pole ? resolve(c.pole) : null;
-		miss = solveTwoBone(joints[0], joints[1], owner, target, poleNode ? worldPos(poleNode, new THREE.Vector3()) : null);
-		if (c.tipRotation) setWorldQuat(owner, worldQuat(targetNode, new THREE.Quaternion()));
+		// 65: a walking leg with no pole of its own bends toward the gait's auto pole (knees up and out), per tab
+		const polePoint = poleNode ? worldPos(poleNode, new THREE.Vector3()) : point && opts.pole ? opts.pole : null;
+		// a walking biped's foot keeps its rest turn, its sole laid on the ground: `tipFrom` (the body's up) turns onto
+		// `tipUp` (the ground's normal under the foot), so the toe neither digs in nor points at the sky
+		const sole = point && opts.tipUp && opts.tipFrom ? worldQuat(owner, new THREE.Quaternion()) : null;
+		miss = solveTwoBone(joints[0], joints[1], owner, target, polePoint);
+		if (c.tipRotation && targetNode) setWorldQuat(owner, worldQuat(targetNode, new THREE.Quaternion()));
+		else if (sole) setWorldQuat(owner, sole.premultiply(_q2.setFromUnitVectors(/** @type {THREE.Vector3} */ (opts.tipFrom), /** @type {THREE.Vector3} */ (opts.tipUp))));
 	} else {
 		miss = solveCcd(joints, owner, target, c.iterations);
 	}
@@ -442,9 +464,71 @@ export function chainAbove(tip, count, stop = null) {
  * @param {THREE.Object3D} owner @param {Constraint} c @param {THREE.Object3D | null} [stop]
  */
 export function nodesWritten(owner, c, stop = null) {
+	if (c.kind === 'walk') {
+		const hull = hullOf(owner, c);
+		return hull ? [hull] : [];
+	}
 	if (c.kind === 'ik2' || c.kind === 'ikchain') {
 		const joints = chainAbove(owner, c.kind === 'ik2' ? 2 : c.count, stop) ?? [];
 		return [...joints, owner];
 	}
 	return [owner];
+}
+
+// ---------------------------------------------------------------------------------------------
+// 65 WALK: the hull on its feet. The gait (gaitRuntime.js) works out, per tab, how far the hull rises and how much it
+// pitches and rolls on the planted feet; this lays that over the hull's base pose (the runtime's base rule put it
+// there at the start of the frame), so a save, an undo and a peer all see the authored pose.
+
+/** @typedef {{lift: number, pitch: number, roll: number, sway?: number}} WalkPose sway = a biped's hips over its stance foot
+ * (metres along the body's +x) */
+
+/** The hull a walk lifts: a named node inside the body; '' (or not found) = none (the body itself is the mover's).
+ * @param {THREE.Object3D} owner @param {Constraint} c @returns {THREE.Object3D | null} */
+export function hullOf(owner, c) {
+	const name = typeof c.hull === 'string' ? c.hull : '';
+	if (!name) return null;
+	// checked on every use (still that name, still inside the body): a frame does not walk the body's tree for it
+	const hit = hulls.get(owner);
+	if (hit && hit.name === name) {
+		for (let p = hit.parent; p; p = p.parent) if (p === owner) return hit;
+	}
+	/** @type {THREE.Object3D | null} */
+	let found = null;
+	owner.traverse((n) => {
+		if (!found && n !== owner && n.name === name) found = n;
+	});
+	if (found) hulls.set(owner, found);
+	return found;
+}
+/** @type {WeakMap<THREE.Object3D, THREE.Object3D>} body -> its hull, last found */
+const hulls = new WeakMap();
+
+/** @param {THREE.Object3D} owner @param {Constraint} c @param {WalkPose | null} pose @param {number} weight */
+function applyWalk(owner, c, pose, weight) {
+	if (!pose) return { ok: false, reason: 'resting' };
+	const hull = hullOf(owner, c);
+	if (!hull) return { ok: true }; // the legs still walk; nothing to lift
+	const before = poseOf(hull);
+	// the lift is along the BODY's up (the hull's parent frame is the body or inside it): lift in the parent's frame
+	const up = _v1.set(0, 1, 0);
+	if (hull.parent && hull.parent !== owner) {
+		const pq = worldQuat(hull.parent, _q1).invert();
+		const oq = worldQuat(owner, _q2);
+		up.applyQuaternion(oq).applyQuaternion(pq);
+	}
+	hull.position.addScaledVector(up, pose.lift);
+	if (pose.sway) {
+		// its own vector: worldQuat decomposes into _v2 / _v3
+		const side = _side.set(1, 0, 0);
+		if (hull.parent && hull.parent !== owner) {
+			const oq = worldQuat(owner, _q2).clone();
+			side.applyQuaternion(oq).applyQuaternion(worldQuat(hull.parent, _q1).invert());
+		}
+		hull.position.addScaledVector(side, pose.sway);
+	}
+	hull.quaternion.premultiply(_q1.setFromEuler(new THREE.Euler(pose.pitch, 0, pose.roll)));
+	refreshWorld(hull);
+	blendFrom(hull, before, weight);
+	return { ok: true };
 }

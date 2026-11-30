@@ -22,9 +22,10 @@ import { hasAnimatedImport } from '../animatedImports';
 import { beginHistoryBatch, endHistoryBatch, historyBatchOpen } from '../history';
 import { lockSkip } from './lockNote.js';
 import { RIG_KINDS, RIG_MAX_PER_CALL } from './rigTools.js';
+import { planWalk } from '../rig/walkPreset.js';
 
 /** tool kind → stored kind */
-const TO_STORED = /** @type {Record<string, string>} */ ({ look_at: 'lookat', copy: 'copy', parent: 'copy', limit: 'limit', two_bone_ik: 'ik2', ik_chain: 'ikchain' });
+const TO_STORED = /** @type {Record<string, string>} */ ({ look_at: 'lookat', copy: 'copy', parent: 'copy', limit: 'limit', two_bone_ik: 'ik2', ik_chain: 'ikchain', walk: 'walk' });
 /** spellings a model reaches for, read as the listed kind */
 const ALIASES = /** @type {Record<string, string>} */ ({
 	lookat: 'look_at',
@@ -38,8 +39,14 @@ const ALIASES = /** @type {Record<string, string>} */ ({
 	ik: 'two_bone_ik',
 	ikchain: 'ik_chain',
 	chain: 'ik_chain',
-	chain_ik: 'ik_chain'
+	chain_ik: 'ik_chain',
+	walk_on_legs: 'walk',
+	gait: 'walk',
+	crawl: 'walk',
+	legs: 'walk'
 });
+/** 65 walk: the tool's feel fields -> the stored ones */
+const WALK_FEEL = /** @type {Record<string, string>} */ ({ stride: 'stride', step_height: 'stepHeight', step_time: 'stepTime', follow: 'follow', mode: 'mode' });
 const AXES = ['x', 'y', 'z'];
 const MAX_LIST_OWNERS = 40;
 const MAX_PARTS = 60;
@@ -295,8 +302,10 @@ export function statusWords(c, r) {
 		if (r.reason === 'chain too short') return 'not enough parents above the tip';
 		if (r.reason === 'no such bone') return 'no part named "' + c.bone + '"';
 		if (r.reason === 'on target') return 'on target';
+		if (r.reason === 'resting') return 'resting: legs at rest (switched off, or far away while many walk)';
 		return r.reason ?? 'off';
 	}
+	if (c.kind === 'walk') return 'walking';
 	if (r.miss !== undefined && r.miss > 0.005) return 'out of reach by ' + r.miss.toFixed(2) + ' m';
 	return c.kind === 'limit' ? 'active' : 'on target';
 }
@@ -327,6 +336,8 @@ export function describe(c, owner, group, result) {
 		if (c.tipRotation) out.tip_rotation = true;
 	}
 	if (c.kind === 'ikchain') Object.assign(out, { joints: c.count, iterations: c.iterations });
+	if (c.kind === 'walk')
+		Object.assign(out, { legs: c.legs.map((/** @type {any} */ l) => l.foot), ...(c.hull ? { hull: c.hull } : {}), stride: r3(c.stride), step_height: r3(c.stepHeight), step_time: r3(c.stepTime), follow: r3(c.follow), mode: c.mode });
 	out.status = statusWords(c, result ?? lastResults.get(owner.uuid + '|' + c.id));
 	return out;
 }
@@ -403,6 +414,24 @@ function commit(work) {
 	}
 }
 
+/** 65 walk: the feel fields of a spec, checked @param {any} spec @returns {{feel: Record<string, any>} | {error: string}} */
+function walkFeel(spec) {
+	/** @type {Record<string, any>} */
+	const feel = {};
+	for (const [k, stored] of Object.entries(WALK_FEEL)) {
+		if (spec[k] === undefined || spec[k] === null) continue;
+		if (k === 'mode') {
+			if (spec.mode !== 'distance' && spec.mode !== 'clock') return { error: 'mode: "distance" (a foot steps when carried a stride) or "clock" (the same feet for everyone)' };
+			feel.mode = spec.mode;
+			continue;
+		}
+		const n = Number(spec[k]);
+		if (!Number.isFinite(n) || n < 0) return { error: k + ': a number of ' + (k === 'step_time' ? 'seconds' : k === 'follow' ? '0-1' : 'metres') };
+		feel[stored] = n;
+	}
+	return { feel };
+}
+
 /** @param {any} args @param {any} group */
 async function set(args, group) {
 	const specs = Array.isArray(args.constraints) ? args.constraints : args.kind || args.id ? [args] : [];
@@ -416,6 +445,8 @@ async function set(args, group) {
 	const errors = [];
 	/** @type {string[]} */
 	const warnings = [];
+	/** @type {string[]} */
+	const walkNotes = [];
 	specs.forEach((/** @type {any} */ spec, /** @type {number} */ i) => {
 		const say = (/** @type {string} */ e) => errors.push((specs.length > 1 ? '#' + (i + 1) + ' ' : '') + e);
 		if (!spec || typeof spec !== 'object') return say('each entry is an object {object, kind, target, …}');
@@ -432,7 +463,26 @@ async function set(args, group) {
 			existing = entry.list.find((c) => c.id === String(spec.id)) ?? null;
 			if (!existing) return say('no constraint ' + spec.id + ' on "' + (at.owner.name || at.owner.uuid) + '" (rig list names them)');
 			if (!CONSTRAINT_KINDS.includes(existing.kind)) return say('constraint ' + spec.id + ' was made by a newer app version: it is kept as it is');
-		} else if (entry.list.length >= MAX_CONSTRAINTS) return say('"' + (at.owner.name || at.owner.uuid) + '" has ' + MAX_CONSTRAINTS + ' constraints, the most an object takes: remove one first');
+		} else if (entry.list.length >= MAX_CONSTRAINTS && readKind(spec.kind) !== 'walk') return say('"' + (at.owner.name || at.owner.uuid) + '" has ' + MAX_CONSTRAINTS + ' constraints, the most an object takes: remove one first');
+		// 65 walk: the body itself; a new walk (or kind walk again) finds the legs, an id with feel fields only changes the feel
+		if ((existing && existing.kind === 'walk') || (!existing && readKind(spec.kind) === 'walk')) {
+			if (at.node !== at.owner || at.bone || (typeof spec.part === 'string' && spec.part.trim())) return say('walk goes on the body itself (the object that moves), not on a part');
+			if (spec.target !== undefined && spec.target !== null) return say('walk takes no target: the feet find the ground');
+			const feel = walkFeel(spec);
+			if ('error' in feel) return say(feel.error);
+			if (existing && spec.kind === undefined && spec.ik === undefined) {
+				entry.list = entry.list.map((c) => (c.id === existing.id ? normalizeConstraint({ ...c, ...feel.feel, ...(spec.weight !== undefined ? { weight: Number(spec.weight) } : {}), ...(spec.mute !== undefined ? { mute: spec.mute === true } : {}) }) : c));
+				made.push({ owner: at.owner, id: existing.id, node: at.node });
+				return;
+			}
+			const ik = spec.ik === 'two_bone' ? 'ik2' : spec.ik === 'chain' ? 'ikchain' : 'auto';
+			const plan = planWalk(at.owner, entry.list, { ik, feel: feel.feel });
+			if ('error' in plan) return say(plan.error);
+			entry.list = plan.next;
+			walkNotes.push('"' + (at.owner.name || at.owner.uuid) + '" walks on ' + plan.legs.length + ' legs (' + plan.legs.map((l) => l.foot).join(', ') + ')' + (plan.hull ? ', riding on ' + plan.hull : '') + (plan.added ? '; ' + plan.added + ' leg IK added' : ''));
+			made.push({ owner: at.owner, id: plan.walkId, node: at.node });
+			return;
+		}
 		const built = buildConstraint(spec, at, group, isRigged, existing, new Set(entry.list.map((c) => c.id)));
 		if ('error' in built) return say(built.error);
 		warnings.push(...built.warnings);
@@ -450,6 +500,7 @@ async function set(args, group) {
 			return { ...objectWords(group, owner), ...(c ? describe(c, owner, group) : { id }), ...(node !== owner ? { stored: 'on the model, by part name' } : {}) };
 		}),
 		...(warnings.length ? { warnings: [...new Set(warnings)] } : {}),
+		...(walkNotes.length ? { walk: walkNotes, walkNote: 'What moves the body (a path, wander, a player, physics) sets its speed and keeps it near the ground; the feet are planted by every computer itself.' } : {}),
 		note: 'Every peer solves these each frame; one undo step takes the whole call back.'
 	};
 }

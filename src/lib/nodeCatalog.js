@@ -43,6 +43,7 @@ export const animationTypes = [
 	'highlight', 'pressbutton', // 85 I2 (motion/pressNodes.js)
 	'lookat', 'setcolor', 'visibility', 'setuniform',
 	'constraintweight', 'constrainttarget', // 102 M7 (rig/constraintRuntime overrides)
+	'walkonlegs', // 65 (the walk's on / off, pace, stepping mode)
 	'camerarig', // 37 (R8)
 	'follow2d', // 64-2d (sprite2d: Camera Follow 2D)
 	'deviceparam', 'notetrigger' // 23-B3

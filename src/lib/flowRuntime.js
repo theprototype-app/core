@@ -641,7 +641,7 @@ animateInEditor.subscribe((on) => (editorMotionOn = on));
  */
 // 36-fb F25: a rotor on a DYNAMIC body during a run drives it with torque (no pose write)
 // 85 N4: the light nodes write intensity / colour only
-const POSE_FREE_EFFECTS = new Set(['setcolor', 'setuniform', 'constraintweight', 'constrainttarget', 'deviceparam', 'notetrigger', 'rotor', 'lightswitch', 'lightintensity', 'lightcycle', 'windsway', 'waterflow', 'highlight']);
+const POSE_FREE_EFFECTS = new Set(['setcolor', 'setuniform', 'constraintweight', 'constrainttarget', 'walkonlegs', 'deviceparam', 'notetrigger', 'rotor', 'lightswitch', 'lightintensity', 'lightcycle', 'windsway', 'waterflow', 'highlight']);
 
 /** @param {any} object */
 function captureBase(object) {
@@ -5233,6 +5233,18 @@ function applyAnimation(object, base, anim, time, ctx) {
 					if (Number.isFinite(w)) setConstraintOverride(object.uuid, c.id, { weight: w });
 				} else if (typeof data.target === 'string' && data.target) setConstraintOverride(object.uuid, c.id, { target: { uuid: data.target } });
 			}
+		}
+	} else if (anim.type === 'walkonlegs') {
+		// 65: the object's walk (its first `walk` constraint) on / off, pace and stepping mode, LOCAL per peer and refreshed
+		// every frame like the two above (off = weight 0: the legs rest); no message (the graph replicates)
+		const list = object.userData?.constraints;
+		const c = Array.isArray(list) ? list.find((/** @type {any} */ x) => x?.kind === 'walk') : null;
+		if (c && typeof c.id === 'string') {
+			const pace = Number(data.pace);
+			setConstraintOverride(object.uuid, c.id, {
+				weight: data.on === false || data.on === 0 ? 0 : 1,
+				walk: { ...(Number.isFinite(pace) && pace > 0 ? { pace } : {}), ...(data.mode === 'distance' || data.mode === 'clock' ? { mode: data.mode } : {}) }
+			});
 		}
 	} else if (anim.type === 'setuniform') {
 		// SH7: drive a shader-graph uniform from a behaviour graph. LOCAL per peer, exactly

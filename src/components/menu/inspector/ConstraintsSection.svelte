@@ -1,6 +1,6 @@
 <script>
 	// 102 M7 — Inspector ▸ Constraints, for one selected object: its constraint stack (look at,
-	// copy transform / parent, limit rotation, two-bone IK, chain IK). Add, reorder (the stack runs
+	// copy transform / parent, limit rotation, two-bone IK, chain IK; 65: walk on legs). Add, reorder (the stack runs
 	// top to bottom), mute, weight (keyable on the Timeline), target / pole pickers, and a status
 	// line from the last frame. LAZY: Inspector loads it with {#await import()}, so the editor's
 	// boot graph only carries the runtime. Every write goes through rig/constraintEdit.js.
@@ -11,7 +11,7 @@
 	import Checkbox from '../../ui/Checkbox.svelte';
 	import { sceneRevision, objectsGroup } from '../../../stores/sceneStore';
 	import { AXES } from '$lib/rig/constraintCore.js';
-	import { lastResults } from '$lib/rig/constraintRuntime.js';
+	import { lastResults, walkStatusFor } from '$lib/rig/constraintRuntime.js';
 	import {
 		constraintsOf,
 		addConstraint,
@@ -20,7 +20,8 @@
 		moveConstraint,
 		setParentOffset,
 		beginConstraintGesture,
-		endConstraintGesture
+		endConstraintGesture,
+		makeItWalk
 	} from '$lib/rig/constraintEdit.js';
 	import { selectObject } from '$lib/objectActions';
 	import { showToast } from '../../../stores/appStore';
@@ -33,9 +34,16 @@
 		copy: 'Copy transform',
 		limit: 'Limit rotation',
 		ik2: 'Two-bone IK',
-		ikchain: 'Chain IK'
+		ikchain: 'Chain IK',
+		walk: 'Walk on legs'
 	});
+	// 65: the walk's stepping modes, in words
+	const WALK_MODES = [
+		{ value: 'distance', name: 'By distance (steps with the speed)' },
+		{ value: 'clock', name: 'Same feet for everyone' }
+	];
 	const ADD_ITEMS = [
+		{ value: 'walk', name: 'Walk on legs (finds the legs)' },
 		{ value: 'lookat', name: 'Look at' },
 		{ value: 'copy', name: 'Copy transform' },
 		{ value: 'parent', name: 'Parent (follow with offset)' },
@@ -95,9 +103,20 @@
 		return uuid ? /** @type {any} */ ($objectsGroup)?.getObjectByProperty?.('uuid', uuid) : null;
 	}
 
+	/** 65: "Make it walk" (the Add item, and Find the legs again) @param {{reset?: boolean}} [opts] */
+	function walkHere(opts = {}) {
+		const res = makeItWalk(object.uuid, opts);
+		if ('error' in res) showToast(res.error.charAt(0).toUpperCase() + res.error.slice(1));
+		else showToast('Walks on ' + res.legs.length + ' legs' + (res.hull ? ', riding on ' + res.hull : '') + (res.added ? ' (' + res.added + ' leg IK added)' : ''));
+	}
+
+	/** the Add select's value (cleared after each pick) @type {string | undefined} */
+	let addValue = $state(undefined);
+
 	/** @param {string} kind */
 	function add(kind) {
 		if (!object || !kind) return;
+		if (kind === 'walk') return walkHere();
 		const made = addConstraint(object.uuid, kind === 'parent' ? 'copy' : kind, kind === 'parent' ? { parent: true, scale: true } : {});
 		if (!made) showToast('An object takes at most 16 constraints');
 	}
@@ -121,12 +140,28 @@
 		if (done) showToast('Keyed the weight (' + Math.round(c.weight * 100) + ' %) at ' + done.t.toFixed(2) + ' s on the Timeline');
 	}
 
+	/** an IK entry a walk drives (its foot) @param {any} c */
+	function walkFoot(c) {
+		if (c.kind !== 'ik2' && c.kind !== 'ikchain') return false;
+		const w = list.find((x) => x.kind === 'walk');
+		return !!w && w.legs.some((/** @type {any} */ l) => l.foot === c.bone);
+	}
+
 	/** @param {any} c */
 	function status(c) {
 		void tick;
 		if (c.mute) return 'Muted';
+		if (c.kind === 'walk') {
+			const why = walkStatusFor(object.uuid);
+			if (why === 'no legs') return 'No legs yet: Find the legs';
+			if (why.startsWith('missing')) return 'Some legs are missing (' + why.slice(15) + '): Find the legs again';
+			if (why) return why.charAt(0).toUpperCase() + why.slice(1);
+			const r = lastResults.get(object.uuid + '|' + c.id);
+			return r?.reason === 'off' ? 'Off: the legs rest' : r ? 'Walking' : '';
+		}
 		const r = lastResults.get(object.uuid + '|' + c.id);
 		if (!r) return '';
+		if (!r.ok && r.reason === 'no target' && walkFoot(c)) return 'A foot of the walk (at rest while the walk is off)';
 		if (!r.ok) return r.reason === 'off' ? 'Weight 0' : r.reason === 'no target' ? 'Pick a target' : r.reason === 'chain too short' ? 'Not enough parents above this node' : (r.reason ?? '');
 		if (r.miss !== undefined && r.miss > 0.005) return 'Out of reach by ' + r.miss.toFixed(2) + ' m';
 		return c.kind === 'limit' ? 'Active' : 'On target';
@@ -141,10 +176,33 @@
 	</label>
 {/snippet}
 
-<Section variant="panel" label="Constraints" aliases={['IK', 'Inverse kinematics', 'Look at', 'Constraint', 'Parent']}>
+<!-- 65: the walk's rows (the legs are its IK entries below; speed belongs to whatever moves the body) -->
+{#snippet walkRows(/** @type {any} */ c)}
+	{@const hullItems = [{ value: '', name: 'None (only the legs move)' }, ...ownerBones.slice(1)]}
+	<p class="text-text-muted" data-walk-legs>{c.legs.length} legs: {c.legs.map((/** @type {any} */ l) => l.foot).join(', ') || 'none yet'}</p>
+	<div class="flex items-center gap-2">
+		<span class="w-20 shrink-0 text-text-muted">Rides</span>
+		<ThemedSelect class="min-w-0 flex-1" items={hullItems} value={c.hull} clip={false} title="The part that rises and tilts on the feet (the shell, the hips)" id={'walk-hull-' + c.id} onchange={(v) => updateConstraint(object.uuid, c.id, { hull: v })} />
+	</div>
+	<SliderRow label="Stride" value={c.stride} min={0.02} max={Math.max(2, c.stride * 2)} step={0.01} id={'walk-stride-' + c.id} onchange={(v) => updateConstraint(object.uuid, c.id, { stride: v })} />
+	<SliderRow label="Step height" value={c.stepHeight} min={0} max={Math.max(0.5, c.stepHeight * 2)} step={0.005} decimals={3} id={'walk-height-' + c.id} onchange={(v) => updateConstraint(object.uuid, c.id, { stepHeight: v })} />
+	<SliderRow label="Step time" value={c.stepTime} min={0.05} max={1.5} step={0.01} id={'walk-time-' + c.id} onchange={(v) => updateConstraint(object.uuid, c.id, { stepTime: v })} />
+	<p class="text-text-faint">Speed feel: a short step time skitters, a long one stalks.</p>
+	<SliderRow label="Body follow" value={c.follow} min={0} max={1} step={0.05} id={'walk-follow-' + c.id} onchange={(v) => updateConstraint(object.uuid, c.id, { follow: v })} />
+	<div class="flex items-center gap-2">
+		<span class="w-20 shrink-0 text-text-muted">Stepping</span>
+		<ThemedSelect class="min-w-0 flex-1" items={WALK_MODES} value={c.mode} clip={false} title="By distance: a foot steps when the body has carried it a stride. Same feet for everyone: the legs take turns on the shared clock, so every computer plants the same spots (for games where a foot's contact matters)" id={'walk-mode-' + c.id} onchange={(v) => updateConstraint(object.uuid, c.id, { mode: v })} />
+	</div>
+	<div class="flex items-center gap-2">
+		<UiButton size="sm" icon="footprints" title="Look for the legs again in the rest pose (after you add, remove or rename a leg)" data-walk-find onclick={() => walkHere()}>Find the legs again</UiButton>
+	</div>
+	<p class="text-text-faint">The walk moves the legs and the body's lift. What moves the body (a path, a player, physics) sets its speed and keeps it near the ground: a body under a surface stays under it.</p>
+{/snippet}
+
+<Section variant="panel" label="Constraints" aliases={['IK', 'Inverse kinematics', 'Look at', 'Constraint', 'Parent', 'Walk', 'Legs', 'Gait', 'Speed feel']}>
 	<div id="constraints-section" class="flex flex-col gap-2 text-xs">
 		{#if !list.length}
-			<p class="text-text-muted">Make this object (or one of its bones) look at, follow or reach for another object. Every peer runs the same constraints.</p>
+			<p class="text-text-muted">Make this object (or one of its bones) look at, follow or reach for another object, or walk on its legs. Every peer runs the same constraints.</p>
 		{/if}
 		{#each list as c, i (c.id)}
 			<div class="flex flex-col gap-1 rounded border border-border p-1.5" data-constraint={c.id} data-constraint-kind={c.kind}>
@@ -160,13 +218,15 @@
 				</div>
 				{#if KIND_LABEL[c.kind]}
 					<SliderRow label="Weight" value={c.weight} min={0} max={1} step={0.01} id={'constraint-weight-' + c.id} onchange={(w) => scrubWeight(c.id, w)} />
-					{#if ownerBones.length > 1}
+					{#if c.kind === 'walk'}
+						{@render walkRows(c)}
+					{:else if ownerBones.length > 1}
 						<label class="flex items-center gap-2" title={c.kind.startsWith('ik') ? 'The tip of the chain (a hand, a foot, the end of a tail)' : 'The bone or part this constraint moves'}>
 							<span class="w-20 shrink-0 text-text-muted">{c.kind.startsWith('ik') ? 'Tip' : 'Moves'}</span>
 							<ThemedSelect class="min-w-0 flex-1" items={ownerBones} value={c.bone} clip={false} title="Pick a bone or part" onchange={(v) => updateConstraint(object.uuid, c.id, { bone: v })} />
 						</label>
 					{/if}
-					{#if c.kind !== 'limit'}
+					{#if c.kind !== 'limit' && c.kind !== 'walk' && !(walkFoot(c) && !c.target)}
 						{@const tObj = objectByUuid(c.target?.uuid ?? '')}
 						<div class="flex items-center gap-2">
 							<span class="w-20 shrink-0 text-text-muted">Target</span>
@@ -229,7 +289,12 @@
 		{/each}
 		<div class="flex items-center gap-2">
 			<span class="w-20 shrink-0 text-text-muted">Add</span>
-			<ThemedSelect class="min-w-0 flex-1" id="constraints-add" items={ADD_ITEMS} value={undefined} placeholder="Add a constraint" clip={false} title="Add a constraint to the bottom of the stack" onchange={(v) => add(v)} />
+			<!-- 65: bound and cleared after each pick, so the same kind can be added twice in a row (the select fires on a
+			     change only, and used to keep the last pick) -->
+			<ThemedSelect class="min-w-0 flex-1" id="constraints-add" items={ADD_ITEMS} bind:value={addValue} placeholder="Add a constraint" clip={false} title="Add a constraint to the bottom of the stack" onchange={(v) => {
+				add(v);
+				addValue = undefined;
+			}} />
 		</div>
 	</div>
 </Section>

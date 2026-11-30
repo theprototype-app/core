@@ -83,6 +83,7 @@ export function playNoticeSource(n) {
  */
 export function withNotice(list, n) {
 	const at = list.findIndex((x) => x.key === n.key);
+	/** @type {PlayNotice[]} */
 	let next;
 	if (at !== -1) {
 		next = [...list];
@@ -121,6 +122,7 @@ let apiDroppedPending = 0;
  * @param {any} spec @param {string} text @param {PlayAction[]} actions @returns {Omit<PlayNotice, 'seq'> | null}
  */
 function apiShape(spec, text, actions) {
+	/** @type {PlaySource['kind']} */
 	const kind = spec.source.kind in API_ICON ? spec.source.kind : 'module';
 	const source = { kind, name: clip(spec.source.name, PLAY_API_NAME_MAX) };
 	const words = clip(text, PLAY_API_TEXT_MAX);

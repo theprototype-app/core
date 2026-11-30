@@ -40,6 +40,13 @@ node scripts/ci/battery-desk.cjs diff --baseline mac-vX.Y.Z <out>
 5. With `MAC_CTRL_AS_META=1`, a `Control` in key strings becomes `ControlOrMeta`. Suites written on Linux press
    Ctrl, and on macOS the Cmd shortcuts answer. Mouse modifiers are never changed.
 
+## Host facts (macOS)
+
+- `/home` is autofs (`auto_home`): every lookup of a path under it that does not exist costs about 17.5 ms. A test
+  must not stat per item under a `/home/...` path. The levelTemplates unit test's find did that, and fixing it
+  took the test from 27.5 s to 0.37 s (core #708). The preload's `/home/deck` redirect (item 4 above) is for writes;
+  a read or stat loop over `/home` paths pays the autofs cost on every miss.
+
 ## The built-app pass (`built.sh`)
 
 battery.json `desk.built` lists the suites that need the BUILT app. A dev server makes them red or SKIP:

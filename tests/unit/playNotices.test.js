@@ -300,7 +300,10 @@ describe('mac-play-notices-2: every API entry point hands out apiToast, never th
 		expect(read('lib/cloudPlugin.js')).not.toMatch(/toast: showToast/);
 	});
 	it('a script error and a module load failure (their words are the script’s / module’s) are API notices', () => {
-		expect(read('lib/scriptRuntime.js')).toMatch(/scriptToast\('Script error: ' \+ error, undefined, \{ play: true \}\)/);
+		// mac-play-notices-3: through apiToastLine (one live line per Script node), with the scene as its source
+		expect(read('lib/scriptRuntime.js')).toMatch(/const scriptLine = apiToastLine\(\(\) => \(\{ kind: 'script', name: sceneName\(\) \}\)\)/);
+		expect(read('lib/scriptRuntime.js')).toMatch(/scriptLine\(nodeId, 'Script error: ' \+ error, \{ play: true \}\)/);
+		expect(read('lib/scriptRuntime.js')).not.toMatch(/showToast/);
 		expect(read('lib/userModules.js')).toMatch(/apiToast\(\{ kind: 'module', name: String\(record\.name/);
 	});
 });

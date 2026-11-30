@@ -789,7 +789,8 @@ export function makeCloudApi() {
 		/** toast(message, actions?, {keep?, play?}) — fix-live F-2: `keep: true` leaves the buttons on the
 		 *  notification-history entry until one is pressed (e.g. a role offer). mac-play-notices: `play: true`
 		 *  = a PLAYER must see it too — toasts are hidden in Play — e.g. "your role changed". mac-play-notices-2: in Play
-		 *  it is drawn as the plugin's (setPluginInfo's name as a source line, plain, at most one plain button) */
+		 *  it is drawn as the plugin's (setPluginInfo's name as a source line, plain, at most one plain button).
+		 *  mac-play-notices-3: in the editor too it names the plugin, every button shown plain */
 		toast: apiToast(() => ({ kind: 'plugin', name: get(cloudPluginInfo)?.name || 'cloud' }))
 	};
 }

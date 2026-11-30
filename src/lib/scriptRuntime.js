@@ -1,6 +1,6 @@
 import { get } from 'svelte/store';
 import { scriptErrors } from '../stores/flowStore';
-import { apiToast } from '../stores/appStore';
+import { apiToastLine } from '../stores/appStore';
 import { instrument } from './loopGuard';
 import { lintScript } from './scriptLint';
 import { SCRIPT_HELPERS, harvestOutputs } from './scriptIO';
@@ -116,9 +116,10 @@ let sceneName = () => '';
 export function setScriptSceneName(read) {
 	sceneName = read;
 }
-/** a script error's words are the SCRIPT'S (whatever it throws), so in Play it is the scene's notice, not the app's:
- * the scene's name as its source line, plain, capped behind every app notice (lib/play/playNotices) */
-const scriptToast = apiToast(() => ({ kind: 'script', name: sceneName() }));
+/** a script error's words are the SCRIPT'S (whatever it throws), so it is the scene's notice, not the app's: the
+ * scene's name as its source line, plain (in Play capped behind every app notice, lib/play/playNotices).
+ * mac-play-notices-3: ONE live toast per Script node — a new message updates that node's line in place */
+const scriptLine = apiToastLine(() => ({ kind: 'script', name: sceneName() }));
 
 /** @param {string} nodeId @param {string | null} error */
 function reportError(nodeId, error) {
@@ -132,7 +133,7 @@ function reportError(nodeId, error) {
 	});
 	if (error && toasted.get(nodeId) !== error) {
 		toasted.set(nodeId, error);
-		scriptToast('Script error: ' + error, undefined, { play: true });
+		scriptLine(nodeId, 'Script error: ' + error, { play: true });
 	}
 }
 

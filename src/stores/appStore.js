@@ -3,7 +3,7 @@ import { safeStorage } from '../lib/safeStorage';
 import { notifyOn } from '../lib/notifyPrefs';
 import { mentionsIn, mergeChat } from '../lib/chatTokens'; // 37 R15 (a zero-import leaf)
 import { migrateChatKeys } from '../lib/chat/chatKeys.js'; // uir-chat (a zero-import leaf)
-import { queuePlayNotice, dropPlayNotice } from '../lib/play/playNotices.js'; // mac-play-notices (a svelte/store leaf)
+import { queuePlayNotice, dropPlayNotice, apiSource, apiSourceLine } from '../lib/play/playNotices.js'; // mac-play-notices (a svelte/store leaf)
 
 /** @type {import('svelte/store').Writable<any>} */
 export const settingsOpen = writable(null);
@@ -803,14 +803,33 @@ const API_SOURCE = Symbol('playNoticeSource');
 /** what a `play` toast queues besides its words: the core icon, or (an API toast) the source from the record
  * @param {any} opts */
 const playFrom = (opts) => (opts?.[API_SOURCE] ? { source: opts[API_SOURCE] } : { icon: playIcon(opts) });
+
+/** mac-play-notices-3: how many notices ONE module / plugin / scene keeps in the editor's toast stack; an older one
+ * leaves the stack (it is already in the notification history) */
+export const API_TOAST_PER_SOURCE = 3;
+/** @param {{kind: string, name: string}} s */
+const sourceId = (s) => s.kind + '\u0000' + s.name;
+/** the stack after an API row joined it: that source's oldest rows beyond API_TOAST_PER_SOURCE leave it
+ * @param {any[]} list @param {{kind: string, name: string} | undefined} source */
+function capPerSource(list, source) {
+  if (!source) return list;
+  const id = sourceId(source);
+  const mine = list.filter((t) => t?.source && sourceId(t.source) === id);
+  const over = mine.length - API_TOAST_PER_SOURCE;
+  if (over <= 0) return list;
+  const gone = new Set(mine.slice(0, over));
+  return list.filter((t) => !gone.has(t));
+}
+
 let _notifId = 0;
 /**
  * Append a notification to the history + bump the unread badge.
  * @param {string} text @param {string} [kind]
+ * @param {string} [source] mac-play-notices-3: a module's / plugin's / scene script's line ("Module · Pong")
  */
-export function pushNotification(text, kind = 'info') {
+export function pushNotification(text, kind = 'info', source) {
   if (!text) return;
-  const entry = { id: `n${Date.now()}_${++_notifId}`, text, ts: Date.now(), kind };
+  const entry = { id: `n${Date.now()}_${++_notifId}`, text, ts: Date.now(), kind, ...(source ? { source } : {}) };
   notifications.update((list) => [...list, entry].slice(-50));
   notificationsUnread.update((c) => c + 1);
   return entry.id;
@@ -840,11 +859,13 @@ export function showLastingToast(message, actions, opts) {
     return next;
   });
   const wrapped = actions.map((a) => ({ ...a, action: () => { answer(); a.action(); } }));
-  const row = { text: message, actions: wrapped };
-  toastStore.update((toast) => [...toast, row]);
+  /** @type {any} */
+  const source = /** @type {any} */ (opts)?.[API_SOURCE];
+  const row = source ? { text: message, actions: wrapped, source } : { text: message, actions: wrapped };
+  toastStore.update((toast) => capPerSource([...toast, row], source));
   // mac-play-notices: a line a player must see is also queued for Play (the toast lives in #editor-chrome)
   if (opts?.play) queuePlayNotice({ key: 'lasting:' + message, text: message, actions: wrapped, row, ...playFrom(opts) });
-  id = pushNotification(message, 'action') || '';
+  id = pushNotification(message, 'action', source && apiSourceLine(source)) || '';
   if (id) notificationActions.update((m) => ({ ...m, [id]: wrapped }));
   return id;
 }
@@ -866,32 +887,73 @@ export function showToast(message, actions, opts) {
     showLastingToast(message, actions, opts);
     return;
   }
-  const row = actions ? { text: message, actions } : message;
+  // mac-play-notices-3: a module's / plugin's / scene script's toast is a row that carries its source (apiToast)
+  /** @type {any} */
+  const source = /** @type {any} */ (opts)?.[API_SOURCE];
+  const row = source ? { text: message, actions: actions ?? [], source } : actions ? { text: message, actions } : message;
   toastStore.update((toast) => {
     // U-3: collapse duplicate plain-string toasts so a repeated message can't
     // spam the stack (action toasts are always distinct, never deduped)
-    if (!actions && toast.some((entry) => entry === message)) return toast;
-    return [...toast, row];
+    if (!actions && !source && toast.some((entry) => entry === message)) return toast;
+    // mac-play-notices-3: the same for a source's plain line (same source, same words)
+    if (source && !actions?.length && toast.some((t) => t?.source && sourceId(t.source) === sourceId(source) && t.text === message && !t.actions?.length)) return toast;
+    return capPerSource([...toast, row], source);
   });
   // mac-play-notices: `opts.play` = a player must see this too (Play hides every toast) — PlayNotices draws it
   if (opts?.play) queuePlayNotice({ key: actions ? 'action:' + message : message, text: message, actions: actions ?? [], row, ...playFrom(opts) });
   // E1: every toast also lands in the notification history
-  pushNotification(message, actions ? 'action' : 'info');
+  pushNotification(message, actions ? 'action' : 'info', source && apiSourceLine(source));
 }
+
+/** @typedef {{kind: 'module' | 'plugin' | 'script', name: string}} ApiSource */
+/** @param {ApiSource | (() => ApiSource)} source the record's, read at call time */
+const readSource = (source) => apiSource(typeof source === 'function' ? source() : source);
 
 /**
  * mac-play-notices-2: the toast handed to a module (`api.toast`, sdk/core.js), the cloud plugin (cloudPlugin.js) and
- * the scene-script error report (scriptRuntime). In the editor it is the plain showToast it always was (words,
- * buttons, `keep`). In Play (`play` set) it is an API notice (lib/play/playNotices): it carries `source` — read from
- * the registered record, never from the caller — as a visible line, is drawn plain with at most one plain button,
- * waits behind every app notice and is capped. The caller's icon and any other option are not passed on.
- * @param {{kind: 'module' | 'plugin' | 'script', name: string} | (() => {kind: 'module' | 'plugin' | 'script', name: string})} source
+ * the installed-module load failure (userModules). It carries `source` — read from the registered record, never from
+ * the caller. The caller's icon and any other option are not passed on.
+ * - mac-play-notices-3, the editor: the toast names its source ("Module · Pong") above the words, with the kind's icon;
+ *   EVERY button the caller passes shows with its label, drawn plain; the history entry names the source too; one
+ *   source keeps at most API_TOAST_PER_SOURCE toasts in the stack (older ones stay in the history).
+ * - Play (`play` set): an API notice (lib/play/playNotices) — the source line, plain, at most one plain button,
+ *   behind every app notice, capped.
+ * @param {ApiSource | (() => ApiSource)} source
  * @returns {(message: string, actions?: {label: string, action: () => void}[], opts?: {keep?: boolean, play?: boolean | string}) => void}
  */
 export function apiToast(source) {
   return (message, actions, opts) => {
-    const play = !!opts?.play;
-    showToast(message, actions, { keep: !!opts?.keep, play, ...(play ? { [API_SOURCE]: typeof source === 'function' ? source() : source } : {}) });
+    showToast(message, actions, { keep: !!opts?.keep, play: !!opts?.play, [API_SOURCE]: readSource(source) });
+  };
+}
+
+/**
+ * mac-play-notices-3: ONE live line per `lineId` (a scene's Script node): while its toast is up, a new message
+ * replaces the words in place — in the stack and in its history entry — instead of stacking a copy. Otherwise as
+ * apiToast without buttons (the source line; the per-source cap; `play` = an API notice in Play).
+ * @param {ApiSource | (() => ApiSource)} source
+ * @returns {(lineId: string, message: string, opts?: {play?: boolean}) => void}
+ */
+export function apiToastLine(source) {
+  return (lineId, message, opts) => {
+    if (!message) return;
+    const src = readSource(source);
+    const id = 'api-line:' + lineId;
+    /** @type {any} */
+    const up = get(toastStore).find((t) => t && typeof t === 'object' && t.id === id);
+    let historyId = up?.historyId;
+    if (historyId && get(notifications).some((n) => n.id === historyId))
+      notifications.update((list) => list.map((n) => (n.id === historyId ? { ...n, text: message, ts: Date.now(), source: apiSourceLine(src) } : n)));
+    else historyId = pushNotification(message, 'info', apiSourceLine(src));
+    const row = { id, text: message, actions: [], source: src, historyId };
+    toastStore.update((list) => {
+      const at = list.findIndex((t) => t && typeof t === 'object' && t.id === id);
+      if (at === -1) return capPerSource([...list, row], src);
+      const next = [...list];
+      next[at] = row;
+      return next;
+    });
+    if (opts?.play) queuePlayNotice({ key: id, text: message, actions: [], row, source: src });
   };
 }
 

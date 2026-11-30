@@ -68,9 +68,28 @@ function clip(v, max) {
 
 /** The visible source line of an API notice ("Module · Pong"), '' for an app notice. @param {PlayNotice} n */
 export function playNoticeSource(n) {
-	const s = n?.source;
-	if (!s) return '';
-	return s.name ? API_LABEL[s.kind] + ' \u00b7 ' + s.name : API_LABEL[s.kind];
+	return n?.source ? apiSourceLine(n.source) : '';
+}
+
+/**
+ * mac-play-notices-3: a source as the record gave it, made safe to show: a known kind (else 'module'), the name on one
+ * line cut to PLAY_API_NAME_MAX. The editor's toast stack and Play both draw from this.
+ * @param {any} raw @returns {PlaySource}
+ */
+export function apiSource(raw) {
+	const kind = Object.hasOwn(API_ICON, raw?.kind) ? raw.kind : 'module';
+	return { kind, name: clip(raw?.name, PLAY_API_NAME_MAX) };
+}
+
+/** "Module · Pong", "Plugin · cloud", "Scene script · Castle" ("Scene script" when unnamed) @param {PlaySource} s */
+export function apiSourceLine(s) {
+	const label = API_LABEL[s.kind] ?? API_LABEL.module;
+	return s.name ? label + ' \u00b7 ' + s.name : label;
+}
+
+/** the kind's icon (never the caller's) @param {PlaySource} s */
+export function apiSourceIcon(s) {
+	return API_ICON[s.kind] ?? API_ICON.module;
 }
 
 /**
@@ -122,9 +141,8 @@ let apiDroppedPending = 0;
  * @param {any} spec @param {string} text @param {PlayAction[]} actions @returns {Omit<PlayNotice, 'seq'> | null}
  */
 function apiShape(spec, text, actions) {
-	/** @type {PlaySource['kind']} */
-	const kind = spec.source.kind in API_ICON ? spec.source.kind : 'module';
-	const source = { kind, name: clip(spec.source.name, PLAY_API_NAME_MAX) };
+	const source = apiSource(spec.source);
+	const kind = source.kind;
 	const words = clip(text, PLAY_API_TEXT_MAX);
 	if (!words) return null;
 	const first = actions[0];

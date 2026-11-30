@@ -45,7 +45,7 @@ export function sdkCore(ctx) {
 			return import('../sceneAssets').then((m) => m.sceneAssetList());
 		},
 		peerId: () => /** @type {any} */ (get(peers))?.peer?.id,
-		// mac-play-notices-2: in Play a `play` toast is drawn as the module's (its registered name, plain, one button)
+		// mac-play-notices-2/-3: named by the module's registered name, in the editor (every button, plain) and in Play (one)
 		toast: apiToast({ kind: 'module', name: moduleName }),
 		now: runtimeNow,
 		// user modules are self-contained (no imports) — THREE + assets come via the api

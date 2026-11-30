@@ -54,6 +54,7 @@ import { coarsePointer } from '$lib/inputDevice'; // phone-polish item 5: the pa
     import { peerScenes, elsewhereThan, PRIVATE_SCENE } from '$lib/peerScenes';
     import { currentLevel } from '$lib/levels';
     import { showToast } from '../../stores/appStore';
+    import { apiSourceLine, apiSourceIcon } from '$lib/play/playNotices.js'; // mac-play-notices-3: a module's / plugin's / scene script's toast
     import { safeStorage } from '$lib/safeStorage';
 
     /**
@@ -267,7 +268,9 @@ function autoDismiss(node: any, toast: any) {
     if (toast?.sticky) return {}; // 15-L: info prompts wait for the user
     if (toast?.kind === 'undo') return {}; // 37 R25: undoToast.js owns this one's lifetime
     let current = toast;
-    const ms = typeof toast === 'string' ? 5000 : 15000;
+    // mac-play-notices-3: a module's / plugin's / scene script's line without buttons is a row (it carries its source)
+    // but lives as long as a plain string toast
+    const ms = typeof toast === 'string' || (toast?.source && !toast.actions?.length) ? 5000 : 15000;
     let id = setTimeout(() => dismiss(current), ms);
     return {
         // 42 I12: an id'd card updated with NEW words gets its full time again to be read
@@ -677,8 +680,10 @@ style="z-index: var(--z-toast-low); pointer-events: none;"
 </div>
 {/if}
 
+<!-- mac-play-notices-3: a toast from a module, the cloud plugin or a scene script (appStore apiToast) names its source
+     above the words, wears the kind's icon, and draws every button it passed, plain -->
 {#snippet toastCard(toast: any)}
-<div class="my-1 tp-toast" class:tp-toast--info={toast?.kind === 'info'} class:tp-toast--undo={toast?.kind === 'undo'} transition:fly={{ y: -8, duration: motionMs(180) }} use:autoDismiss={toast}>
+<div class="my-1 tp-toast" class:tp-toast--info={toast?.kind === 'info'} class:tp-toast--undo={toast?.kind === 'undo'} class:tp-toast--api={!!toast?.source} data-source={toast?.source?.kind} transition:fly={{ y: -8, duration: motionMs(180) }} use:autoDismiss={toast}>
     {#if toast?.kind === 'undo'}
         <!-- 37 R25: how long the Undo stays on offer, draining (CSS only; the timer lives in undoToast.js) -->
         <span class="tp-toast-ttl" style:animation-duration={`${toast.ttl}ms`} aria-hidden="true"></span>
@@ -687,8 +692,9 @@ style="z-index: var(--z-toast-low); pointer-events: none;"
         <button class="tp-toast-x" title="Dismiss" aria-label="Dismiss" onclick={() => dismiss(toast)}>✕</button>
     {/if}
     <div class="tp-toast-body">
-        <Icon name="info" size={16} class="tp-toast-icon" aria-hidden="true" />
+        <Icon name={toast?.source ? apiSourceIcon(toast.source) : 'info'} size={16} class="tp-toast-icon" aria-hidden="true" />
         <div class="tp-toast-main">
+            {#if toast?.source}<div class="tp-toast-src">{apiSourceLine(toast.source)}</div>{/if}
             <div class="tp-toast-text">{typeof toast === 'string' ? toast : toast.text}</div>
             {#if typeof toast !== 'string' && toast.actions?.length}
                 <div class="tp-toast-actions">
@@ -699,6 +705,7 @@ style="z-index: var(--z-toast-low); pointer-events: none;"
 						     modal version had, one layer down. -->
 						<button
 							class="tp-toast-action"
+							class:tp-toast-action--plain={!!toast?.source}
 							onclick={() => {
 								entry.action();
 								if (!entry.keepOpen) dismiss(toast);
@@ -832,6 +839,11 @@ style="z-index: var(--z-toast-low); pointer-events: none;"
     .tp-toast-actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 6px; }
     .tp-toast-action { font-size: var(--fs-desc); font-weight: 500; color: var(--accent-text); background: transparent; border: 0; cursor: pointer; padding: 0; }
     .tp-toast-action:hover { text-decoration: underline; }
+    /* mac-play-notices-3: a module's / plugin's / scene script's toast: its source line, neutral icon and plain buttons */
+    .tp-toast-src { font-size: var(--fs-badge); color: var(--text-muted); line-height: 1.4; overflow-wrap: anywhere; }
+    .tp-toast--api .tp-toast-body :global(.tp-toast-icon) { color: var(--text-muted); }
+    .tp-toast-action--plain { color: var(--text-2); font-weight: 400; padding: 1px 8px; border: 1px solid var(--border); border-radius: var(--radius-input); }
+    .tp-toast-action--plain:hover { text-decoration: none; background: var(--surface-hover); }
     .tp-toast-action:focus-visible, .tp-toast-x:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
     .tp-toast-x {
         position: absolute; top: 7px; right: 7px; width: 22px; height: 22px;

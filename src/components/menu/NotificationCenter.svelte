@@ -37,15 +37,17 @@
 		/** @type {Map<string, {text: string, items: any[]}>} */
 		const byText = new Map();
 		for (const n of $notifications) {
-			const g = byText.get(n.text);
+			// mac-play-notices-3: a module's / plugin's / scene script's line groups under its source, never with the app's
+			const k = n.source ? n.source + '\n' + n.text : n.text;
+			const g = byText.get(k);
 			if (g) g.items.push(n);
-			else byText.set(n.text, { text: n.text, items: [n] });
+			else byText.set(k, { key: k, text: n.text, source: n.source, items: [n] });
 		}
 		return [...byText.values()]
 			.map((g) => ({ ...g, latest: g.items[g.items.length - 1] }))
 			.sort((a, b) => b.latest.ts - a.latest.ts || b.latest.id - a.latest.id);
 	});
-	/** expanded groups, by text @type {Record<string, boolean>} */
+	/** expanded groups, by key (the text; a source's line: source + text) @type {Record<string, boolean>} */
 	let open = $state({});
 
 	/** @param {number} ts */
@@ -99,20 +101,21 @@
 					<EmptyState icon="bell" title="You are all caught up" description="Connection messages, joins and saves appear here." />
 				{:else}
 					<ul class="notif-list">
-						{#each groups as g (g.text)}
-							<li class="notif-row" data-count={g.items.length}>
+						{#each groups as g (g.key)}
+							<li class="notif-row" data-count={g.items.length} data-source={g.source ? 'api' : undefined}>
 								<span class="notif-icon" aria-hidden="true"><Icon name="info" size={16} /></span>
 								<span class="min-w-0">
+									{#if g.source}<span class="notif-src">{g.source}</span>{/if}
 									<span class="notif-text">{g.text}</span>
 									<span class="notif-time">{ago(g.latest.ts)}</span>
 									{#if liveActionsOf(g.items)}
 										<span class="notif-actions">
 											{#each liveActionsOf(g.items) ?? [] as a (a.label)}
-												<button class="notif-act" onclick={() => a.action()}>{a.label}</button>
+												<button class="notif-act" class:notif-act--plain={!!g.source} onclick={() => a.action()}>{a.label}</button>
 											{/each}
 										</span>
 									{/if}
-									{#if g.items.length > 1 && open[g.text]}
+									{#if g.items.length > 1 && open[g.key]}
 										<ul class="notif-times">
 											{#each [...g.items].reverse() as n (n.id)}
 												<li>{ago(n.ts)} · {new Date(n.ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}</li>
@@ -123,9 +126,9 @@
 								{#if g.items.length > 1}
 									<button
 										class="notif-count"
-										aria-expanded={!!open[g.text]}
-										title={open[g.text] ? 'Hide the individual times' : 'Show each time'}
-										onclick={() => (open = { ...open, [g.text]: !open[g.text] })}
+										aria-expanded={!!open[g.key]}
+										title={open[g.key] ? 'Hide the individual times' : 'Show each time'}
+										onclick={() => (open = { ...open, [g.key]: !open[g.key] })}
 									>×{g.items.length}</button>
 								{:else}
 									<span></span>
@@ -163,6 +166,15 @@
 	}
 	.notif-act:hover {
 		background: var(--surface-hover);
+	}
+	.notif-act--plain {
+		color: var(--text-2);
+	}
+	.notif-src {
+		display: block;
+		font-size: var(--fs-badge);
+		color: var(--text-muted);
+		overflow-wrap: anywhere;
 	}
 	.notif-list {
 		margin: 0;

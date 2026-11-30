@@ -21,7 +21,7 @@ export function personToolReads(name, args) {
 	if (name === 'ui_state') return true; // 107-ui-state
 	if (name === 'scene_stats') return action !== 'target'; // 107-ui-state: target changes the person's Statistics view
 	if (name === 'rig') return action === 'list'; // 107b K1: reading the constraints changes nothing
-	if (name === 'animate_parts') return action === 'joints'; // 108 C1: a character's joints and rest pose
+	if (name === 'animate_parts') return action === 'joints' || action === 'clip'; // 108 C1: a character's joints and rest pose; 108 clip-keys: a clip's tracks
 	if (name === 'flow_debug') return String(args?.do ?? 'status') === 'status'; // 107b-nodes: status only reads
 	if (name === 'perf_recording') return ['status', 'list', 'read', 'compare'].includes(String(args?.do ?? 'status')); // 107b R1: start / stop / rename / keep write this device's recordings
 	if (name === 'play_mode') return String(args?.do ?? 'status') === 'status'; // 107b P1: status only reads

@@ -11,6 +11,7 @@
 	import { roving, SEG_ROW, escapeReverts } from '$lib/keyboardNav'; // mac-keyboard-path-2: a tp-seg pill row is one tab stop; Escape in a field
 	import { clipRefsOf, embeddedClipsOf, setPoseDriver, clearPoseDriver } from '$lib/animatedImports';
 	import { objectsGroup } from '../../stores/sceneStore';
+	import Icon from '../ui/Icon.svelte';
 
 	/** @type {{uuid: string, clips: {name: string, duration: number, asset?: string}[], clipState: any}} */
 	let { uuid, clips, clipState } = $props();
@@ -106,6 +107,34 @@
 		}
 	}
 	let useFiles = $state(true);
+
+	// ---- 108 clip-keys: EDIT AS KEYS (the chosen clip becomes keys in this window) ---------------
+	/** the refusal of the last try, said under the button (with the retarget ask when it applies) */
+	let keysWhy = $state(/** @type {{text: string, retarget?: boolean, clip: string} | null} */ (null));
+	/** what the last Edit as keys made (how many keys came out), kept under the button until the clip changes */
+	let keysSaid = $state('');
+	$effect(() => {
+		active;
+		untrack(() => {
+			keysWhy = null;
+			keysSaid = '';
+		});
+	});
+	/** @param {boolean} [retarget] */
+	function editAsKeys(retarget = false) {
+		const name = active;
+		if (!name) return;
+		return run(async () => {
+			const m = await loadEdit();
+			const r = retarget ? await m.retargetAndEditAsKeys(uuid, name) : await m.editClipAsKeys(uuid, name);
+			keysWhy = r?.error ? { text: r.error, retarget: !!r.retarget, clip: name } : null;
+			keysSaid = r?.ok ? 'Opened "' + name + '" as keys: ' + r.summary + '. They are the clip "' + r.name + '" below; the file stays as it is.' : '';
+		});
+	}
+	const modelName = $derived.by(() => {
+		clips;
+		return $objectsGroup?.getObjectByProperty('uuid', uuid)?.name || 'this model';
+	});
 	let statesOpen = $state(false);
 	const fmt = (/** @type {number} */ t) => t.toFixed(2) + ' s';
 </script>
@@ -128,6 +157,33 @@
 				<input type="checkbox" class="tp-check" bind:checked={useFiles} /> use the files instead
 			</label>
 		</div>
+	{/if}
+
+	{#if active}
+		<!-- 108 clip-keys: the chosen clip as keys in this window (the file stays) -->
+		<div class="flex flex-wrap items-center gap-2" id="clip-keys-row">
+			<button
+				id="clip-edit-keys"
+				class="ui-button-quiet inline-flex items-center gap-1 text-accent-text"
+				disabled={busy}
+				title={'Open "' + active + '" as keys you can move one by one, as a clip of this model in the window below. The clip file stays as it is.'}
+				onclick={() => editAsKeys()}><Icon name="spline" size={16} aria-hidden="true" /> Edit as keys</button
+			>
+		</div>
+		{#if keysSaid}
+			<p id="clip-keys-said" class="text-[10px] leading-snug text-text-muted" role="status">{keysSaid}</p>
+		{/if}
+		{#if keysWhy}
+			<p id="clip-keys-why" class="text-[10px] leading-snug text-ink-warn" role="status">
+				{keysWhy.text}
+				{#if keysWhy.retarget}
+					<button id="clip-keys-retarget" class="ui-button-quiet text-accent-text" disabled={busy} onclick={() => editAsKeys(true)}
+						>Retarget onto {modelName}</button
+					>
+					<span class="text-text-muted">(a humanoid copy of the file; the original stays)</span>
+				{/if}
+			</p>
+		{/if}
 	{/if}
 
 	{#if activeRef}

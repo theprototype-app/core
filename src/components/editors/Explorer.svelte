@@ -7027,7 +7027,7 @@
 					onClose: () => gridEl?.focus()
 				});
 		} else if (item.kind === 'anim') {
-			// 57 M1: a clip PLAYS on the selected character (the drop's assign, without the drag)
+			// 57 M1: a clip PLAYS on the selected character (the drop's assign, without the drag); 108 clip-keys: and opens
 			const pick = selectedSet()[0];
 			if (!pick) {
 				// 107b-timeline (owner 29 Nov): with nothing selected the clip OPENS — the Preview window plays it on
@@ -7035,17 +7035,10 @@
 				openFilePreview({ title: item.name, kind: 'anim', itemId: item.id, name: item.name, onClose: () => gridEl?.focus() });
 				return;
 			}
-			const { assignClipAsset } = await import('$lib/tpanim/clipAssets.js');
-			const { objectsGroup } = await import('../../stores/sceneStore.js');
-			const { hasAnimatedImport } = await import('$lib/animatedImports');
-			const group: any = get(objectsGroup);
-			let root = group?.getObjectByProperty('uuid', pick);
-			// the rig the selection belongs to; else (a parts model) its top-level object
-			let rig = root;
-			while (rig && !hasAnimatedImport(rig.uuid)) rig = rig.parent;
-			while (!rig && root && root.parent && root.parent !== group) root = root.parent;
-			const target = rig ?? root;
-			if (target) assignClipAsset(target.uuid, { hash: item.hash, name: item.name }, { play: true });
+			// 108 clip-keys: it OPENS on the selection — the rig the selection belongs to, else (a parts model) its
+			// top-level object — in the Animation window with that clip chosen (Edit as keys is one press away)
+			const { openClipOn, CLIP_NEEDS_TARGET } = await import('$lib/tpanim/clipAssets.js');
+			if (!(await openClipOn(pick, { hash: item.hash, name: item.name }))) showToast(CLIP_NEEDS_TARGET);
 		} else if (item.kind === 'object' && !item.packEntry) {
 			// R22 round 12 (user): "double click on 3d objects should open same preview as
 			// when opening image". ONE window for every kind, so the arrows walk from a

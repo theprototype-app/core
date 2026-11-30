@@ -175,17 +175,21 @@ export function queuePlayNotice(spec) {
 	playNotices.set(next);
 }
 
-/** one console line per burst (a flood of 50 in one frame is one line), counted @param {number} k */
+/** the counted console line waits this long and counts every drop in between (a script that throws a new message
+ * every frame is one line a second, not sixty) */
+export const PLAY_API_DROP_LOG_MS = 1000;
+
+/** one counted console line per second at most (a flood of 50 in one frame is one line) @param {number} k */
 function countApiDrop(k) {
 	apiDropped += k;
 	if (apiDroppedPending === 0)
-		queueMicrotask(() => {
+		setTimeout(() => {
 			console.warn(
 				'Play notices: ' + apiDroppedPending + ' notice(s) from a module, plugin or scene script dropped (at most ' +
 					PLAY_API_QUEUE + ' are queued; ' + apiDropped + ' this session)'
 			);
 			apiDroppedPending = 0;
-		});
+		}, PLAY_API_DROP_LOG_MS);
 	apiDroppedPending += k;
 }
 

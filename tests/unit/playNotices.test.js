@@ -17,7 +17,8 @@ import {
 	playNoticeSource,
 	PLAY_NOTICE_WAITING,
 	PLAY_API_QUEUE,
-	PLAY_API_LABEL_MAX
+	PLAY_API_LABEL_MAX,
+	PLAY_API_DROP_LOG_MS
 } from '../../src/lib/play/playNotices.js';
 import {
 	toastStore,
@@ -237,14 +238,30 @@ describe('mac-play-notices-2: an API notice (module, cloud plugin, scene script)
 		queuePlayNotice({ key: 'world-held', text: 'held', sticky: true });
 		expect(keys().map((k) => (k.startsWith('api:') ? 'api' : k))).toEqual(['Bob disconnected', 'world-held', 'api']);
 	});
-	it(`a flood of 50 holds ${PLAY_API_QUEUE} queued (the shown one + the newest), with ONE counted console line`, async () => {
+	it(`a flood of 50 holds ${PLAY_API_QUEUE} queued (the shown one + the newest), with ONE counted console line`, () => {
+		vi.useFakeTimers();
 		const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
 		for (let i = 1; i <= 50; i++) mod('Approve request ' + i + '?', [btn('Approve')], { play: true });
 		expect(api().map((n) => n.text)).toEqual(['Approve request 1?', 'Approve request 49?', 'Approve request 50?']);
-		await Promise.resolve();
+		vi.advanceTimersByTime(PLAY_API_DROP_LOG_MS);
 		expect(warn).toHaveBeenCalledTimes(1);
 		expect(String(warn.mock.calls[0][0])).toMatch(/47 notice\(s\) from a module, plugin or scene script dropped/);
 		warn.mockRestore();
+		vi.useRealTimers();
+	});
+	it('a flood spread over frames (a script throwing a new message each frame) is one counted line a second', () => {
+		vi.useFakeTimers();
+		const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+		for (let f = 0; f < 120; f++) {
+			mod('frame ' + f, undefined, { play: true });
+			vi.advanceTimersByTime(16);
+		}
+		vi.advanceTimersByTime(PLAY_API_DROP_LOG_MS);
+		expect(warn.mock.calls.length).toBeLessThanOrEqual(3);
+		const total = warn.mock.calls.reduce((s, c) => s + Number(/^Play notices: (\d+)/.exec(String(c[0]))?.[1] ?? 0), 0);
+		expect(total).toBe(117);
+		warn.mockRestore();
+		vi.useRealTimers();
 	});
 	it('the API cap never eats an app notice, and the app cap never eats an API one', () => {
 		const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});

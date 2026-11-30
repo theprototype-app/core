@@ -1506,16 +1506,40 @@ h.run(async () => {
 	h.check(reclaimed.logKept, 'and leaves the deleted LOG alone — it is project data, not local bytes');
 
 	// ---- 47. Settings: the file rows live in their own Explorer section -----------
-	await A.page.evaluate(() => window.__tp.test.v1.settingsOpen?.set?.(true));
-	await A.page.waitForTimeout(400);
-	const hasExplorerSection = await A.page.evaluate(() =>
-		[...document.querySelectorAll('h2')].some((h) => (h.textContent || '').trim() === 'Explorer')
-	);
-	h.check(hasExplorerSection, 'Settings has an Explorer section of its own');
+	// Since 36 B14 Settings is a window of category PAGES: a section's page, and the <h2> that
+	// titles it, is mounted only while it is the open page, and Settings opens on the page it
+	// remembers. Opening it bare and looking for any <h2> "Explorer" (the accordion era, when
+	// every header was an h2) proved nothing about the section and was red whenever another
+	// page came up. So open it by the app's OWN deep link (the delete strip's "File settings"
+	// button) and check the page is there, is titled Explorer, and holds the file rows.
+	await A.page.evaluate(() => {
+		window.__tp.test.v1.settingsSection.set('explorer');
+		window.__tp.test.v1.settingsOpen.set(true);
+	});
+	let explorerPage = null;
+	for (let i = 0; i < 25; i++) {
+		await A.page.waitForTimeout(200);
+		explorerPage = await A.page.evaluate(() => {
+			const page = document.querySelector('#settings-sections .ss-page[data-section="explorer"]');
+			return {
+				page: !!page,
+				title: (page?.querySelector('h2')?.textContent || '').trim(),
+				recycleBin: !!page?.querySelector('#recycle-bin')
+			};
+		});
+		if (explorerPage.title === 'Explorer' && explorerPage.recycleBin) break;
+	}
+	h.check(explorerPage.title === 'Explorer' && explorerPage.recycleBin,
+		'Settings has an Explorer section of its own, holding the file rows (' + JSON.stringify(explorerPage) + ')');
 	// CLOSE IT. A modal left open is a full-viewport click shield for everything after it
 	// — measured as a 30s timeout on the next press, with an Accordion header reported as
 	// the intercepting element.
-	await A.page.evaluate(() => window.__tp.test.v1.settingsOpen?.set?.(null));
+	// and drop the deep link with it, or section 63 (the strip's "File settings" must LAND on
+	// 'explorer') would find it already set by this section
+	await A.page.evaluate(() => {
+		window.__tp.test.v1.settingsOpen?.set?.(null);
+		window.__tp.test.v1.settingsSection?.set?.(null);
+	});
 	await A.page.waitForTimeout(400);
 
 	// ================================================================================

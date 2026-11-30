@@ -3371,6 +3371,14 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   `what_can_you_do` carries `handOver` (when to hand over vs act directly). LOCAL ONLY: no new wire message and no mark
   on another peer (QUESTIONS-108-assistant Q1: a peer-visible busy mark is a card). Suites: vitest `handover108`; e2e
   `connector-assistant-108` (one tab, stubbed provider via page.route, holds in a page fetch wrapper).
+- **EVERY PERSON QUESTION AND GATE CARRIES ITS CALL'S IDENTITY (1.88.1 per-call apps; static check since 1.89).** An
+  `askPerson(tool, args, { owner, ... })`, `askKnown(tool, confirmId, owner)`, `gateScenewide(tool, args, change, caller)`
+  and `gateDevice(...)` call passes the CALL's own `ctx.owner` / `callerOf(opts)`, never nothing: an absent one falls back
+  to whichever connector call is running on the page (or the tab's own assistant), so the asking app can never read its
+  own answer, or another app's call lends it identity (the 1.89 union's scene restore and shader_code were caught this
+  way). `tests/unit/askOwnerStatic.test.js` parses every such call in src/lib and fails on one with no owner / caller,
+  except through a wrapper that adds it (lookTools' `gateFor(opts)`, found by the nearest binding) or an ALLOWLIST entry
+  that says why it is the person's own assistant by construction (keyed by call text; a stale entry fails too).
 - **ROADMAP 109 (109-licence) — LICENCE AND TRADEMARK HYGIENE.** `LICENSE` stays the EXACT MIT text (only the copyright
   line, `2024-2026 AlexZ005 and contributors`): GitHub's licensee read a preface or a trailing note in it as NOASSERTION
   (measured), so the files NOT under MIT (logo, favicon, app icons, `static/library/default/ThePrototypeLogo/*`) are

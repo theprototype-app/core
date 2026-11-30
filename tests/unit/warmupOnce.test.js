@@ -26,8 +26,14 @@ describe('one rapier init at a time', () => {
 	beforeEach(() => vi.spyOn(console, 'warn').mockImplementation(() => {}));
 
 	it('why: two overlapping init() calls break a world built between them', async () => {
-		const R = await freshRapier();
-		await expect(worldAcross(R, R.init(), R.init())).rejects.toThrow();
+		// 107b-int-3: the race does not reproduce on every try (measured on the Deck: 1 run in 4 resolved instead of
+		// rejecting, alone and in the full run), so the counterfactual takes up to 8 fresh modules and needs ONE break
+		let broke = 0;
+		for (let i = 0; i < 8 && !broke; i++) {
+			const R = await freshRapier();
+			await worldAcross(R, R.init(), R.init()).then(() => {}, () => broke++);
+		}
+		expect(broke, 'overlapping init() never broke a world in 8 tries').toBeGreaterThan(0);
 	});
 
 	it('singleFlight: overlapping calls share one init, and that world keeps working', async () => {

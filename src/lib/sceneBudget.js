@@ -1,6 +1,7 @@
 import { writable, get } from 'svelte/store';
 import { objectsGroup, globalRenderer, globalScene, globalCamera } from '../stores/sceneStore';
 import { coarsePointer } from './inputDevice';
+import { shadowUpdateStats } from './render/shadowUpdates.js';
 
 // 26-A (roadmap 26 sections 2 and 3) — WHAT THE SCENE COSTS, AND WHETHER THAT IS A LOT.
 //
@@ -807,6 +808,8 @@ function sample() {
 		longestTask: Math.round(tasks.longest),
 		longTasksAvailable: !!longTaskObserver,
 		heap,
+		// mac-shadow-cubes: shadow maps three drew in the last finished frame (0 in a scene nobody is changing)
+		shadowMapsDrawn: shadowUpdateStats().drawnLastFrame,
 		...extra
 	};
 	sceneMetrics.set(metrics);

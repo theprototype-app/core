@@ -247,6 +247,9 @@
 				<span class="text-right">{$sceneMetrics.heap == null ? 'not available' : mb($sceneMetrics.heap)}</span>
 				<span class="text-text-muted">Meshes / hidden</span>
 				<span class="text-right">{num($sceneMetrics.meshes)} / {num($sceneMetrics.hidden)}</span>
+				<!-- mac-shadow-cubes: a light's shadow map redraws only when something it shows changed; 0 = nothing moved -->
+				<span class="text-text-muted" title="Shadow maps redrawn in the last frame: a light keeps its map until a light or an object near it changes">Shadow maps drawn this frame</span>
+				<span id="stats-shadow-maps" class="text-right">{num($sceneMetrics.shadowMapsDrawn)}</span>
 				<span class="text-text-muted" title="The lightmap atlas this device shows: side in px, size, objects in the bake / carrying it here">Baked light</span>
 				<span id="stats-baked-light" class="text-right" data-none={baked.none ? 'true' : undefined}>{baked.text}</span>
 				{#if $sceneMetrics.ingestBacklog}

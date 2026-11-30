@@ -1,0 +1,512 @@
+// mac-play-sim-successor — A SHARED GAME SURVIVES THE PEER THAT RUNS ITS PHYSICS LEAVING.
+// Only one peer steps the world (the initiator). Before this lane, when it left (closed its tab, lost its network,
+// reloaded), nobody stepped the dynamic bodies any more: they froze where they were for every peer still playing
+// (#719 kept the guests' walls, but the game was dead).
+//
+// The arena (gem-arena's walls, a gem, and two PERPETUAL bouncers: restitution 1 on a restitution-1 ground) — one
+// ball bounces through a sensor whose On Enter (objects) counts up a Counter, so "the flow state continues" is a
+// number that only grows while somebody steps the world. Every page runs a 200 ms recorder (ball heights, who
+// steps, who it believes steps, the counter, its open links); the verdicts are read from those records.
+// The host (A) is the initiator, in Play; B (and C) play too. Cases (SS_CASES, default all):
+//   close    A closes its tab (page.close with its unload handlers: the goodbye a real tab close sends)
+//   crash    A's context is closed (no goodbye at all: a crash, a powered-off phone)
+//   offline  A loses its network for SS_OFF_MS (20 s): signaling and every peer link cut, then back
+//   reload   A reloads (and comes back on its id: the host-reload relink)
+//   three    close, with three peers (B and C remain)
+//   starter  the physics-playground template (SCENES_DIR) + a bouncer, the run started with P; A closes
+//   playlink a play link (/play, what /p/<id> frames) opened by two people; A closes
+//   takeover A present: B asks to take the world over (the successor path and Play) -> refused
+// Per case, per remaining peer: when it noticed A was gone, when the bodies stopped and started again, who steps
+// at the end, the counter before / after; for the return cases what A does once it is back.
+//
+//   APP_URL=https://localhost:7750/ node tests/e2e/play-sim-successor.test.cjs
+const fs = require('fs');
+const path = require('path');
+const h = require('./helpers.cjs');
+
+const ALL = ['close', 'crash', 'offline', 'reload', 'three', 'starter', 'playlink', 'takeover'];
+const CASES = (process.env.SS_CASES || ALL.join(',')).split(',').filter(Boolean);
+const OFF_MS = Number(process.env.SS_OFF_MS || 20000);
+/** how long a remaining peer may take, from noticing the owner left, to see the bodies move again */
+const RESUME_MS = 2000;
+const STARTER = [
+	process.env.STARTER_TPSCENE,
+	process.env.SCENES_DIR && path.join(process.env.SCENES_DIR, 'templates/physics-playground/scene.tpscene'),
+	path.resolve(__dirname, '../../../scenes/templates/physics-playground/scene.tpscene')
+].find((p) => p && fs.existsSync(p));
+
+/** runs before any app code on the page that will go offline: its network can be cut and given back */
+function offShim() {
+	const D = (window.__off = { off: false, pcs: /** @type {any[]} */ ([]) });
+	const RealWS = window.WebSocket;
+	// @ts-ignore
+	window.WebSocket = function (url, protocols) {
+		return new RealWS(D.off ? 'wss://127.0.0.1:9/' : url, protocols);
+	};
+	window.WebSocket.prototype = RealWS.prototype;
+	Object.setPrototypeOf(window.WebSocket, RealWS);
+	const Real = window.RTCPeerConnection;
+	// @ts-ignore
+	window.RTCPeerConnection = function (...args) {
+		const pc = new Real(...args);
+		D.pcs.push(pc);
+		if (D.off) setTimeout(() => pc.close(), 0);
+		return pc;
+	};
+	window.RTCPeerConnection.prototype = Real.prototype;
+	Object.setPrototypeOf(window.RTCPeerConnection, Real);
+	// @ts-ignore
+	D.cut = () => {
+		D.off = true;
+		for (const pc of D.pcs) {
+			try {
+				pc.close();
+			} catch {}
+		}
+		try {
+			/** @type {any} */ let p;
+			window.__tp.test.v1.peers.subscribe((v) => (p = v))();
+			const ws = p?.peer?._socket?._socket;
+			ws?.close();
+			ws?.onclose?.(new CloseEvent('close', { code: 1006, reason: 'offline' }));
+		} catch {}
+	};
+	// @ts-ignore
+	D.back = () => {
+		D.off = false;
+		window.dispatchEvent(new Event('online'));
+	};
+}
+
+/** the arena, built on the page that hosts it */
+const buildArena = (page, opts = {}) =>
+	page.evaluate((opts) => {
+		const s = window.__tp?.test.v1;
+		const cmd = s.commandsHandler.sceneCommand;
+		/** @type {any} */ let g;
+		s.objectsGroup.subscribe((v) => (g = v))();
+		const make = (c, name, at, physics) => {
+			cmd(c);
+			const o = g.children[g.children.length - 1];
+			o.name = name;
+			o.position.set(at[0], at[1], at[2]);
+			if (physics) o.userData.physics = physics;
+			else delete o.userData.physics;
+			o.updateMatrixWorld(true);
+			return o.uuid;
+		};
+		const wall = { mode: 'static' };
+		const bouncy = { mode: 'dynamic', mass: 1, restitution: 1, friction: 0 };
+		const ids = {
+			walls: opts.walls === false ? [] : [
+				make('/create Box 12 1.5 0.3', 'Wall N', [0, 0.75, -6], wall),
+				make('/create Box 12 1.5 0.3', 'Wall S', [0, 0.75, 6], wall),
+				make('/create Box 0.3 1.5 12', 'Wall W', [-6, 0.75, 0], wall),
+				make('/create Box 0.3 1.5 12', 'Wall E', [6, 0.75, 0], wall)
+			],
+			gem: opts.walls === false ? null : make('/create Box 0.4 0.4 0.4', 'Gem', [-3, 0.3, 0]),
+			ball: make('/create Sphere 0.3', 'Bouncer', [0, 3, -2], bouncy),
+			ball2: make('/create Sphere 0.3', 'Bouncer 2', [3, 4, 2], bouncy),
+			sensor: make('/create Box 1.2 0.6 1.2', 'Counter gate', [0, 1, -2], { mode: 'static', sensor: true })
+		};
+		const prev = s.scenePhysics ? undefined : undefined;
+		s.scenePhysics.setScenePhysics({
+			ground: { enabled: true, height: 0, restitution: 1 },
+			play: { grounded: true, simOnPlay: true, spawn: { position: [0, 0.1, 3], yaw: 0 } }
+		});
+		void prev;
+		const N = (id, type, data, x = 0, y = 0) => ({ id, type, position: { x, y }, data: { label: id, ...data } });
+		s.flowGraphs.update((m) => ({
+			...m,
+			...(ids.gem
+				? { [ids.gem]: { nodes: [N('collect', 'kit-pickups-collect', { label: 'Collect pickup', score: 1, respawn: 0 })], edges: [] } }
+				: {}),
+			scene: {
+				nodes: [
+					...((m.scene?.nodes ?? []).filter((n) => !['ss-oe', 'ss-sel', 'ss-count'].includes(n.id))),
+					N('ss-oe', 'onenter', { label: 'On Enter', pulse: 0.1, who: 'objects' }, 0, 400),
+					N('ss-sel', 'objectselector', { label: 'Object', selected: ids.sensor }, -300, 400),
+					N('ss-count', 'counter', { label: 'Counter', op: 'up', step: 1 }, 300, 400)
+				],
+				edges: [
+					...(m.scene?.edges ?? []).filter((e) => !String(e.id).startsWith('ss-')),
+					{ id: 'ss-e1', source: 'ss-oe', target: 'ss-sel' },
+					{ id: 'ss-e2', source: 'ss-oe', target: 'ss-count' }
+				]
+			}
+		}));
+		s.objectsGroup.update((v) => v);
+		return ids;
+	}, opts);
+
+/** a 200 ms recorder on the page (idempotent; survives nothing but the page) */
+const record = (P, ids) =>
+	P.page.evaluate((ids) => {
+		const w = /** @type {any} */ (window);
+		if (w.__ssRec) return;
+		const s = w.__tp.test.v1;
+		const rows = (w.__ssRec = []);
+		const sub = (st) => {
+			let v;
+			st.subscribe((x) => (v = x))();
+			return v;
+		};
+		w.__ssTimer = setInterval(() => {
+			const g = sub(s.objectsGroup);
+			const y = (u) => g?.getObjectByProperty('uuid', u)?.position?.y ?? NaN;
+			const p = sub(s.peers);
+			const t = sub(s.flowTriggers);
+			let score = null;
+			try {
+				score = s.kit?.kitDebug?.()?.doc?.slices?.score?.total ?? null;
+			} catch {}
+			rows.push({
+				t: Date.now(),
+				y1: y(ids.ball),
+				y2: y(ids.ball2),
+				sim: sub(s.physics.simulating) === true,
+				remote: sub(s.physics.remoteSimulating) ?? null,
+				count: t?.['ss-count']?.count ?? 0,
+				open: [...(p?.openedPeers ?? [])],
+				me: p?.peer?.id ?? null,
+				play: sub(s.isLocked) === true,
+				handoffs: s.physics.physicsPace?.()?.handoffs ?? 0,
+				score
+			});
+			if (rows.length > 2000) rows.splice(0, 500);
+		}, 200);
+	}, ids);
+const rows = (P) => P.page.evaluate(() => /** @type {any} */ (window).__ssRec ?? []).catch(() => []);
+const now = (P) => P.page.evaluate(() => Date.now());
+
+/** is anything bouncing in the second before `t` */
+function movingAt(rs, t) {
+	const win = rs.filter((r) => r.t <= t && r.t > t - 1000);
+	if (win.length < 3) return null;
+	const span = (k) => {
+		const v = win.map((r) => r[k]).filter(Number.isFinite);
+		return v.length ? Math.max(...v) - Math.min(...v) : 0;
+	};
+	return span('y1') > 0.05 || span('y2') > 0.05;
+}
+
+/** one remaining peer's story after the cut at `t0` (the gone owner's id `gone`) */
+function story(rs, t0, gone) {
+	const after = rs.filter((r) => r.t >= t0);
+	const s = (t) => (t == null ? '-' : ((t - t0) / 1000).toFixed(1) + ' s');
+	const notice = after.find((r) => r.remote !== gone && !r.open.includes(gone))?.t ?? null;
+	let frozen = null;
+	let resumed = null;
+	for (const r of after) {
+		const m = movingAt(rs, r.t);
+		if (m === false && frozen == null) frozen = r.t;
+		if (m === true && frozen != null && resumed == null) resumed = r.t;
+	}
+	const last = after[after.length - 1] ?? rs[rs.length - 1];
+	const before = rs.filter((r) => r.t < t0).pop();
+	return {
+		notice,
+		frozen,
+		resumed,
+		movingAtEnd: last ? movingAt(rs, last.t) : null,
+		stepsAtEnd: !!last?.sim,
+		believes: last?.remote ?? null,
+		countBefore: before?.count ?? null,
+		countEnd: last?.count ?? null,
+		handoffs: last?.handoffs ?? 0,
+		text: `noticed ${s(notice)}, bodies stopped ${s(frozen)}, moving again ${s(resumed)}, at the end: ${last?.sim ? 'STEPS' : 'watches ' + (last?.remote ? last.remote.slice(0, 6) : 'nobody')}, moving ${last ? movingAt(rs, last.t) : '?'}, counter ${before?.count ?? '?'} -> ${last?.count ?? '?'}, F25 handoffs ${last?.handoffs ?? 0}`
+	};
+}
+
+const sub = (page, expr) =>
+	page.evaluate((expr) => {
+		const s = window.__tp.test.v1;
+		return new Function('s', 'get', expr)(s, (st) => {
+			let v;
+			st.subscribe((x) => (v = x))();
+			return v;
+		});
+	}, expr);
+const state = (P) =>
+	sub(
+		P.page,
+		`const p = get(s.peers); return { me: p?.peer?.id ?? null, sim: get(s.physics.simulating) === true, remote: get(s.physics.remoteSimulating) ?? null, open: [...(p?.openedPeers ?? [])], play: get(s.isLocked) === true }`
+	).catch((e) => ({ error: String(e?.message ?? e).split('\n')[0] }));
+
+const play = async (P) => {
+	await P.page.evaluate(() => window.__tp.test.v1.isLocked.set(true));
+	await P.page.waitForTimeout(1500);
+};
+
+/** the room is up: A steps, every other page watches A, and the bodies move on all of them */
+async function premise(label, A, others) {
+	await h.eventually(() => state(A), (r) => r.sim, `${label} premise: A steps the world`, 20000);
+	for (const P of others)
+		await h.eventually(
+			() => state(P),
+			(r) => r.remote === A.id && !r.sim,
+			`${label} premise: ${P.name} watches A's run`,
+			20000
+		);
+	await A.page.waitForTimeout(2500);
+	for (const P of [A, ...others]) {
+		const rs = await rows(P);
+		h.check(movingAt(rs, rs[rs.length - 1]?.t ?? 0) === true, `${label} premise: the bouncers move on ${P.name}`);
+	}
+}
+
+/** the verdicts for the peers that remain, after the owner went at t0 */
+async function judgeRemaining(label, remaining, t0, gone, matrix) {
+	const stories = [];
+	for (const P of remaining) {
+		const st = story(await rows(P), t0, gone);
+		stories.push(st);
+		matrix[`${label} ${P.name}`] = st.text;
+		console.log(`  [${label}] ${P.name}: ${st.text}`);
+	}
+	for (const [i, P] of remaining.entries()) {
+		const st = stories[i];
+		h.check(st.notice != null, `${label}: ${P.name} notices the owner left`);
+		const back = st.frozen == null ? st.notice : st.resumed;
+		h.check(
+			st.notice != null && back != null && back - st.notice <= RESUME_MS && st.movingAtEnd === true,
+			`${label}: the bodies move on ${P.name} within ${RESUME_MS / 1000} s of it noticing (${st.text})`
+		);
+		h.check(
+			st.countEnd != null && st.countBefore != null && st.countEnd > st.countBefore + 1,
+			`${label}: the flow counter keeps counting on ${P.name} (${st.countBefore} -> ${st.countEnd})`
+		);
+	}
+	const steppers = stories.filter((s) => s.stepsAtEnd).length;
+	h.check(steppers === 1, `${label}: exactly one remaining peer steps the world (${steppers})`);
+	const owner = remaining.find((P, i) => stories[i].stepsAtEnd);
+	if (owner)
+		for (const [i, P] of remaining.entries())
+			if (P !== owner)
+				h.check(
+					stories[i].believes === owner.id,
+					`${label}: ${P.name} believes ${owner.name} steps the world (${stories[i].believes})`
+				);
+	return { stories, owner };
+}
+
+h.run(async () => {
+	const browser = await h.launch();
+	{
+		const warm = await h.setupPage(browser, 'warm');
+		await warm.page.evaluate(() => window.__tp.test.v1.physics.warmup().catch(() => {}));
+		await warm.page.waitForTimeout(2000);
+		await warm.ctx.close();
+	}
+	/** @type {Record<string, string>} */
+	const matrix = {};
+	const view = { context: { viewport: { width: 960, height: 600 } } };
+
+	for (const kase of CASES) {
+		if (kase === 'playlink') continue;
+		if (kase === 'starter' && !STARTER) {
+			console.log('SKIP starter: no physics-playground scene (STARTER_TPSCENE or SCENES_DIR)');
+			continue;
+		}
+		const label = kase;
+		console.log(`\n--- ${label}`);
+		const A = await h.setupPage(browser, 'A', kase === 'offline' ? { ...view, init: offShim } : view);
+		A.name = 'A';
+		let ids;
+		if (kase === 'starter') {
+			await A.page.evaluate(
+				async (arr) => {
+					const s = window.__tp?.test.v1;
+					const payload = await s.sessions.readSessionZip(new Uint8Array(arr).buffer);
+					await s.sessions.applySession(payload, { backup: false });
+				},
+				Array.from(fs.readFileSync(STARTER))
+			);
+			await A.page.waitForTimeout(1500);
+			ids = await buildArena(A.page, { walls: false });
+			// the starter's own choice stays: it does not start on Play, so A presses P (below)
+			await A.page.evaluate(() => window.__tp.test.v1.scenePhysics.setScenePhysics({ play: { simOnPlay: false } }));
+		} else ids = await buildArena(A.page);
+		await A.page.waitForTimeout(800);
+		const B = await h.setupPage(browser, 'B', view);
+		B.name = 'B';
+		await h.connect(B, A);
+		const C = kase === 'three' ? await h.setupPage(browser, 'C', view) : null;
+		if (C) {
+			C.name = 'C';
+			await h.connect(C, A);
+		}
+		const others = [B, C].filter(Boolean);
+		for (const P of [A, ...others]) await record(P, ids);
+		await play(A);
+		if (kase === 'starter') await A.page.evaluate(() => window.__tp.test.v1.physics.toggleSimulation());
+		for (const P of others) await play(P);
+		await premise(label, A, others);
+		const aId = A.id;
+
+		if (kase === 'takeover') {
+			// A is here and steps: B asks for the world (Play again, P) — refused; A keeps it, one stepper
+			await h.leavePlay(B);
+			await play(B);
+			await B.page.evaluate(() => window.__tp.test.v1.physics.toggleSimulation().catch(() => {}));
+			const succ = await B.page.evaluate(() => {
+				const p = window.__tp.test.v1.physics;
+				return typeof p.maybeTakeOverSimulation === 'function' ? p.maybeTakeOverSimulation('test') : 'no successor path';
+			});
+			await B.page.waitForTimeout(4000);
+			const a = await state(A);
+			const b = await state(B);
+			console.log(`  [${label}] B's take-over: ${JSON.stringify(succ)}; A ${JSON.stringify(a)}; B ${JSON.stringify(b)}`);
+			matrix[`${label}`] = `successor path: ${JSON.stringify(succ)}; A steps ${a.sim}, B steps ${b.sim}, B watches ${b.remote === aId ? 'A' : b.remote}`;
+			h.check(a.sim && !b.sim && b.remote === aId, `${label}: A present -> B's take-over is refused, A keeps the world`);
+			for (const P of [B, A]) await P.ctx.close().catch(() => {});
+			continue;
+		}
+
+		const t0 = await now(B);
+		if (kase === 'close' || kase === 'three' || kase === 'starter') await A.page.close({ runBeforeUnload: true });
+		else if (kase === 'crash') await A.ctx.close();
+		else if (kase === 'offline') await A.page.evaluate(() => /** @type {any} */ (window).__off.cut());
+		else if (kase === 'reload') await A.page.reload({ waitUntil: 'domcontentloaded' }).catch(() => {});
+
+		if (kase === 'offline') {
+			await B.page.waitForTimeout(OFF_MS);
+			const tBack = await now(B);
+			await A.page.evaluate(() => /** @type {any} */ (window).__off.back());
+			const during = await judgeRemaining(label + ' (while A is away)', others, t0, aId, matrix);
+			void during;
+			await B.page.waitForTimeout(30000);
+			const a = await state(A);
+			const aRows = await rows(A);
+			const aSt = story(aRows, t0, '');
+			const bAfter = await state(B);
+			console.log(`  [${label}] A back ${((Date.now() - tBack) / 1000).toFixed(0)} s: ${JSON.stringify(a)}; A while away: ${aSt.text}`);
+			console.log(`  [${label}] B after A is back: ${JSON.stringify(bAfter)}`);
+			matrix[`${label} A after it is back`] = `steps ${a.sim}, believes ${a.remote ? a.remote.slice(0, 6) : 'nobody'}, links ${a.open?.length ?? '?'}`;
+			const steppers = [a, bAfter].filter((r) => r.sim).length;
+			const linked = (a.open ?? []).includes(B.id);
+			matrix[`${label} room after A is back`] = `${steppers} stepping, A linked to B again: ${linked}`;
+			h.check(!(linked && a.sim && !bAfter.sim), `${label}: A coming back does not take the world back by itself`);
+			h.check(!linked || steppers === 1, `${label}: one world in the room after A is back (${steppers} stepping)`);
+		} else if (kase === 'reload') {
+			await A.page
+				.waitForFunction(() => window.__tp?.test.v1 && !!window.__tp.test.v1.moduleSDK, null, { timeout: 90000 })
+				.catch(() => {});
+			// A's recorder went with its old page
+			await B.page.waitForTimeout(25000);
+			await judgeRemaining(label, others, t0, aId, matrix);
+			const a = await state(A);
+			const bAfter = await state(B);
+			console.log(`  [${label}] A after its reload: ${JSON.stringify(a)}; B: ${JSON.stringify(bAfter)}`);
+			matrix[`${label} A after its reload`] = `steps ${a.sim}, believes ${a.remote ? (a.remote === B.id ? 'B' : a.remote.slice(0, 6)) : 'nobody'}, linked to B ${(a.open ?? []).includes(B.id)}`;
+			h.check(!a.sim, `${label}: A coming back from its reload does not take the world back`);
+			h.check([a, bAfter].filter((r) => r.sim).length === 1, `${label}: one world in the room after A's reload`);
+		} else {
+			await B.page.waitForTimeout(kase === 'crash' ? 40000 : 15000);
+			const { owner } = await judgeRemaining(label, others, t0, aId, matrix);
+			if (kase === 'close') {
+				// the 1.9 sim-on-play path: does B's Play again start a world in a room A has left?
+				const before = await state(B);
+				await h.leavePlay(B);
+				await play(B);
+				await B.page.waitForTimeout(2000);
+				const after = await state(B);
+				matrix[`${label} B Play again`] = `before: steps ${before.sim}; after Play again: steps ${after.sim}`;
+				console.log(`  [${label}] B leaves Play and plays again: ${JSON.stringify(before)} -> ${JSON.stringify(after)}`);
+			}
+			void owner;
+		}
+		for (const P of [...others].reverse()) {
+			h.check(h.pageErrors(P).length === 0, `${label}: no page error on ${P.name}`);
+			await P.ctx.close().catch(() => {});
+		}
+		await A.ctx.close().catch(() => {});
+	}
+
+	if (CASES.includes('playlink')) {
+		const label = 'playlink';
+		console.log(`\n--- ${label}`);
+		const S = await h.setupPage(browser, 'S');
+		const ids = await buildArena(S.page);
+		const bytes = await S.page.evaluate(async () => {
+			const s = window.__tp?.test.v1;
+			const payload = s.sessions.buildSessionPayload('Bouncer arena');
+			const blob = await s.sessions.exportSessionZip(payload, { assets: true, packs: false, flow: true });
+			return Array.from(blob instanceof Uint8Array ? blob : new Uint8Array(await blob.arrayBuffer()));
+		});
+		await S.ctx.close();
+		const scene = Buffer.from(bytes);
+		const open = async (name, hash) => {
+			const P = await h.setupPage(browser, name, {
+				...view,
+				route: ['**/e2e-scenes/*.tpscene', (route) => route.fulfill({ status: 200, contentType: 'application/octet-stream', body: scene })]
+			});
+			P.name = name;
+			await P.page.goto(h.URL + 'play?scene=' + encodeURIComponent('/e2e-scenes/arena.tpscene') + (hash ? '#' + hash : ''), {
+				waitUntil: 'domcontentloaded',
+				timeout: 90000
+			});
+			await P.page.waitForFunction(() => !!window.tpPlay && !!window.__tp?.test.v1?.physics, null, { timeout: 90000 });
+			await P.page.evaluate(() => Promise.race([window.tpPlay.loaded, new Promise((r) => setTimeout(r, 60000))]));
+			return P;
+		};
+		const A = await open('A');
+		A.id = await A.page
+			.waitForFunction(
+				() => {
+					let p;
+					window.__tp.test.v1.peers.subscribe((v) => (p = v))();
+					return p?.peer?.open && p.peer.id;
+				},
+				null,
+				{ timeout: 30000 }
+			)
+			.then((r) => r.jsonValue());
+		await A.page.waitForTimeout(3000);
+		const B = await open('B', A.id);
+		await A.page.waitForTimeout(4000);
+		await A.page
+			.evaluate(() => {
+				const s = window.__tp?.test.v1;
+				/** @type {any} */ let pend;
+				s.pendingApprovals?.subscribe?.((v) => (pend = v))?.();
+				for (const card of pend ?? []) s.peerApproval?.approvePeer?.(card.peerId);
+			})
+			.catch(() => {});
+		const approve = h.approveButton(A.page);
+		if (await approve.isVisible().catch(() => false)) await approve.click().catch(() => {});
+		await B.page.waitForTimeout(9000);
+		B.id = await B.page.evaluate(() => {
+			let p;
+			window.__tp.test.v1.peers.subscribe((v) => (p = v))();
+			return p?.peer?.id;
+		});
+		const joined = (await state(B)).open?.includes(A.id);
+		h.check(!!joined, `${label} premise: B's play link joined A's game`);
+		for (const P of [A, B]) {
+			await record(P, ids);
+			if (!(await state(P)).play) await play(P);
+		}
+		// the play page starts its world on its own when it is the first; make sure A is the one stepping
+		const a0 = await state(A);
+		const b0 = await state(B);
+		console.log(`  [${label}] A ${JSON.stringify(a0)}\n  [${label}] B ${JSON.stringify(b0)}`);
+		if (!a0.sim && !b0.sim) await A.page.evaluate(() => window.__tp.test.v1.physics.toggleSimulation());
+		const stepper = (await state(B)).sim ? B : A;
+		const watcher = stepper === A ? B : A;
+		if (stepper === B) console.log(`  [${label}] B steps the play link's world: B is the one that leaves`);
+		await h.eventually(() => state(watcher), (r) => r.remote === stepper.id, `${label} premise: ${watcher.name} watches ${stepper.name}'s run`, 20000);
+		await watcher.page.waitForTimeout(2500);
+		const t0 = await now(watcher);
+		await stepper.page.close({ runBeforeUnload: true });
+		await watcher.page.waitForTimeout(15000);
+		await judgeRemaining(label, [watcher], t0, stepper.id, matrix);
+		h.check(h.pageErrors(watcher).length === 0, `${label}: no page error on ${watcher.name}`);
+		await watcher.ctx.close().catch(() => {});
+		await stepper.ctx.close().catch(() => {});
+	}
+
+	console.log('\n=== the matrix');
+	for (const [k, v] of Object.entries(matrix)) console.log(`  ${k.padEnd(36)} ${v}`);
+	await h.finish(browser);
+});

@@ -367,7 +367,9 @@ describe('clock mode at rest', () => {
 			// walk 3 s (the clock phase is the real session clock: step the frames in real time)
 			const until = performance.now() + 3200;
 			let f = 0;
-			while (performance.now() < until) {
+			// 107b-int-3: and at least 3.2 s of FRAMES too: under load a late setTimeout let the 2 s of movement (counted in
+			// frames) fill the whole real-time window, so the feet never had the second to settle (red at load 29, green alone)
+			while (performance.now() < until || f * ms < 3200) {
 				if (f * ms < 2000) bug.position.z = f * ms * 0.0003;
 				tickConstraints({ now: t });
 				t += ms;
@@ -379,6 +381,6 @@ describe('clock mode at rest', () => {
 				expect(foot.swinging).toBe(false);
 				expect(Math.hypot(foot.planted[0] - foot.home[0], foot.planted[2] - foot.home[2])).toBeLessThan(0.001);
 			}
-		}, 10000);
+		}, 20000);
 	}
 });

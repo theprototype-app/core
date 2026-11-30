@@ -127,7 +127,8 @@ h.run(async () => {
 		//                              inside the vrSleeve chunk; scripts/boot-chunk-groups.cjs gives it its own)
 		//   catalog, hdriPrefs       — the scene environment's HDRI catalog + this device's HDRI prefs
 		// Anything else in the editor's boot that /play fetches is an editor surface leaking in.
-		const RUNTIME_PRIMES = /^(addObjects|waterActions|vrSleeve|vrSleeveMath|catalog|hdriPrefs)$/;
+		// ONE list with the build's PLAYER_PRIMES (scripts/boot-chunk-groups.cjs PLAYER_PRIME_MODULES): add a prime there
+		const RUNTIME_PRIMES = require('../../scripts/boot-chunk-groups.cjs').runtimePrimesPattern();
 		// a CLEAN player page: no `debugStores` — the debug hook table imports every module it names
 		// at install, which is a test page's choice and not what a shared link loads
 		const C = await playPage(browser, 'C', `play?scene=${encodeURIComponent(sceneUrl)}`, { debug: false });

@@ -63,10 +63,23 @@ const PROTECTED_ROUTE = /[\\/]routes[\\/]play[\\/]\+page\.svelte$/;
  * modules behind e2e play-entry's RUNTIME_PRIMES chunk names (addObjects, waterActions, vrSleeve, vrSleeveMath,
  * catalog, hdriPrefs). Every OTHER module that boots on another page but not on this one is an editor (or kit)
  * surface: /play fetching it is already play-entry's red, so a lazy load that only code past such a module can
- * start is not a player's (playerTrig in classifyBootModules). Keep it the test's list: a prime missing here only makes the rule
- * stricter for nothing (the walk stops at it), and a real player fetch missing from both is play-entry's red.
+ * start is not a player's (playerTrig in classifyBootModules). One list for both (PLAYER_PRIME_MODULES below, which
+ * play-entry imports): a prime missing would only make the rule stricter for nothing (the walk stops at it), and a
+ * real player fetch missing from it is play-entry's red.
  */
-const PLAYER_PRIMES = /[\\/]src[\\/]lib[\\/](?:addObjects|water[\\/]waterActions|vrSleeve|vrSleeveMath|hdri[\\/]catalog|hdri[\\/]hdriPrefs)\.js$/;
+const PLAYER_PRIME_MODULES = Object.freeze(['addObjects', 'water/waterActions', 'vrSleeve', 'vrSleeveMath', 'hdri/catalog', 'hdri/hdriPrefs']);
+/** export-primes-check: the ONE list. PLAYER_PRIMES (paths) and e2e play-entry's RUNTIME_PRIMES (chunk names, via
+ * runtimePrimesPattern) are both built from PLAYER_PRIME_MODULES; tests/unit/bootChunkGroups.test.js is red when
+ * play-entry stops deriving its list from here or either pattern names anything else. A new editor module a player
+ * fetches on /play goes in this list only. @param {string} s */
+const reEscape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const PLAYER_PRIMES = new RegExp(`[\\\\/]src[\\\\/]lib[\\\\/](?:${PLAYER_PRIME_MODULES.map((m) => m.split('/').map(reEscape).join('[\\\\/]')).join('|')})\\.js$`);
+/** the chunk names a built /play fetches for the primes: rolldown names a module's chunk after its file's basename */
+const PLAYER_PRIME_CHUNKS = Object.freeze(PLAYER_PRIME_MODULES.map((m) => m.slice(m.lastIndexOf('/') + 1)));
+/** e2e play-entry's RUNTIME_PRIMES: a whole chunk name, one of PLAYER_PRIME_CHUNKS @returns {RegExp} */
+function runtimePrimesPattern() {
+	return new RegExp(`^(?:${PLAYER_PRIME_CHUNKS.map(reEscape).join('|')})$`);
+}
 /** pass 2's growth cap: how much more module source (a fraction of what it fetched after pass 1) a lazy load a
  * user can start may fetch. 0 = not a byte: measured on v1.88.0, 0.2 buys 3 more groups and lets the kit page's
  * units / rowFit loads grow 23 % gz, so the number stays 0 */
@@ -477,4 +490,4 @@ function bootChunkGroups({ slots = 640, base = 100, mergeBelow = Number(process.
 	}));
 }
 
-module.exports = { bootChunkGroups, classifyBootModules, kitOwned };
+module.exports = { bootChunkGroups, classifyBootModules, kitOwned, PLAYER_PRIME_MODULES, PLAYER_PRIME_CHUNKS, PLAYER_PRIMES, runtimePrimesPattern };

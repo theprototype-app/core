@@ -264,3 +264,52 @@ describe('classifyBootModules', () => {
 		expect(b.startsWith('addObjects')).toBe(true);
 	});
 });
+
+// export-primes-check (#720 merge condition): the build's PLAYER_PRIMES and e2e play-entry's RUNTIME_PRIMES are ONE
+// list (PLAYER_PRIME_MODULES). Red when either pattern names anything else, or play-entry keeps a list of its own.
+describe('player primes: one list for the build and play-entry', () => {
+	const fs = require('node:fs');
+	const path = require('node:path');
+	const { PLAYER_PRIME_MODULES, PLAYER_PRIME_CHUNKS, PLAYER_PRIMES, runtimePrimesPattern } = require('../../scripts/boot-chunk-groups.cjs');
+	/** the names an alternation pattern `(?:a|b|c)` lists, separators normalised to '/' */
+	const alternation = (re) => {
+		const m = /\(\?:([^()]*)\)/.exec(re.source);
+		return m ? m[1].split('|').map((s) => s.replace(/\[\\\\\/\]/g, '/').replace(/\\(.)/g, '$1')).sort() : null;
+	};
+
+	it('PLAYER_PRIMES names exactly PLAYER_PRIME_MODULES', () => {
+		expect(alternation(PLAYER_PRIMES)).toEqual([...PLAYER_PRIME_MODULES].sort());
+	});
+
+	it('PLAYER_PRIMES matches each prime module by path (both separators) and nothing next to it', () => {
+		for (const m of PLAYER_PRIME_MODULES) {
+			expect(PLAYER_PRIMES.test(`/r/src/lib/${m}.js`)).toBe(true);
+			expect(PLAYER_PRIMES.test(`C:\\r\\src\\lib\\${m.replace(/\//g, '\\')}.js`)).toBe(true);
+			expect(PLAYER_PRIMES.test(`/r/src/lib/${m}X.js`)).toBe(false);
+			expect(PLAYER_PRIMES.test(`/r/src/lib/${m}.svelte`)).toBe(false);
+			expect(PLAYER_PRIMES.test(`/r/src/modules/${m}.js`)).toBe(false);
+		}
+		// a nested prime is matched in its folder only (hdri/catalog, not a top-level catalog.js)
+		expect(PLAYER_PRIMES.test('/r/src/lib/catalog.js')).toBe(false);
+		expect(PLAYER_PRIMES.test('/r/src/lib/waterActions.js')).toBe(false);
+	});
+
+	it('runtimePrimesPattern (play-entry) matches exactly the prime chunk names', () => {
+		const re = runtimePrimesPattern();
+		expect(alternation(re)).toEqual([...PLAYER_PRIME_CHUNKS].sort());
+		expect(PLAYER_PRIME_CHUNKS).toEqual(PLAYER_PRIME_MODULES.map((m) => path.basename(m)));
+		for (const c of PLAYER_PRIME_CHUNKS) {
+			expect(re.test(c)).toBe(true);
+			expect(re.test(`${c}2`)).toBe(false);
+			expect(re.test(`x${c}`)).toBe(false);
+		}
+		expect(re.test('addObjects|waterActions')).toBe(false);
+	});
+
+	it('e2e play-entry takes its RUNTIME_PRIMES from boot-chunk-groups.cjs (no list of its own)', () => {
+		const src = fs.readFileSync(path.resolve(__dirname, '../e2e/play-entry.test.cjs'), 'utf8');
+		const decls = src.split('\n').filter((l) => /\bRUNTIME_PRIMES\s*=/.test(l));
+		expect(decls).toHaveLength(1);
+		expect(decls[0]).toMatch(/require\(['"]\.\.\/\.\.\/scripts\/boot-chunk-groups\.cjs['"]\)\.runtimePrimesPattern\(\)/);
+	});
+});

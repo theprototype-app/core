@@ -266,9 +266,11 @@ h.run(async () => {
 		window.__step = 'ctrl-click faces';
 		return { from, a: k.screen(-0.75, 1, 0.75), b: k.screen(0.75, 1, -0.75) };
 	});
-	await A.page.keyboard.down('ControlOrMeta');
+	// literal Control on every platform: the path gesture is Ctrl ALONE by design (faceEditState pathGesture, 99 K8:
+	// Shift / Cmd keep the plain add; a Mac user without Ctrl-click has the Path toggle, checked below)
+	await A.page.keyboard.down('Control');
 	await A.page.mouse.click(pts.b[0], pts.b[1]);
-	await A.page.keyboard.up('ControlOrMeta');
+	await A.page.keyboard.up('Control');
 	const facePath = await A.page.evaluate(() => window.__k8.pick().faces.length);
 	// corner to corner across a 4x4 top: 7 quads by steps (the length path is the same staircase or the diagonal)
 	h.check(facePath >= 2 * 4 && facePath <= 2 * 7, `faces: Ctrl+click adds the path of quads (${facePath / 2} quads)`);

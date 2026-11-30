@@ -1242,6 +1242,9 @@
 		"software": ["behaviours","community-seams","files-format-row","inspector","save-project-libraries"]
 	},
 	"exclude": {
+		"mac-shadow-cubes: the shadow-map scheduler proof (each case reads what three drew in its shadow pass); a lane proof until one Deck run, then optional desk.gpu (QUESTIONS-mac-shadow-cubes Q2)": [
+			"shadow-updates"
+		],
 		"102b-arrange save-file compatibility across two trees (ARRANGE_COMPAT=base on the older release, then the lane); a lane proof, not a battery suite": ["arrange-compat"],
 		"102b-hud: runs against the RELEASED app (APP_URL = its Pages URL) on a scene game-value-hud saved; an integrator runs it once per release that changes the node set": ["game-value-old-release"],
 		"99 K4 families 4-6 (99-ops-b) on the kernel: IDs survive each op, undo/redo restore bytes + the selection; run it with the mesh suites for a change to src/lib/meshOps or the operator commits": ["mesh-kernel-ops-b"],

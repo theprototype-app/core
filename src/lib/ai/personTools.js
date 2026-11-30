@@ -43,6 +43,9 @@ const SHOW_DESCRIPTION =
 	'reveal = show a Library file or folder in their Explorer (tree expanded, selected, scrolled to; state "open" opens a folder); ' +
 	'select = set / add / remove / clear their selection (uuids, mode) WITHOUT moving the camera (clear shows the scene in Inspector and Flow editor); ' +
 	'flow = the Flow editor on the scene flow, an object\'s flow (object) or a node (node: selected and framed; the owner is selected unless select: false); ' +
+	// 107b-small (S1): the view by voice, under the camera kind (question Q4)
+	'camera also takes note (fly to a scene note: list_scene {notes}), savedView (a saved view by name; "start" = the scene\'s start view) or move (relative to the view now: closer 0.3 = 30 % nearer, turn / tilt degrees + = left / up, orbit degrees round what they look at, + = right, pan [right, up] m: "a bit closer", "turn left"). ' +
+	'view = this device\'s view, never the scene\'s: state list reads it (saved views, start view, view mode, grid, snapping, layers hidden here); name + state save | delete a saved view (save on a taken name updates it); shading shaded | ao | wireframe; grid {show, cell, major, follow, axes}; snap {on, move m, turn degrees, scale, surface}; layers {"<name>": false} hides a layer on their screen only (true shows it). Camera and view ride the camera question. ' +
 	'back = undo what the last show changed. The first time, the person is asked ONE question on their screen for every kind this app has not been answered yet, panel (also layout, reveal, select, flow) / camera / code (Always / This time / Only this / No; permissions are kept per app): ' +
 	'call again with the confirmId; after No, do not ask again, tell them where to look instead. ' +
 	'Each action leaves a line with a Back button for the person. Not in a VR headset (camera moves are refused there), not while they play, drag or type; ' +
@@ -96,8 +99,8 @@ export const PERSON_AI_TOOLS = [
 			parameters: {
 				type: 'object',
 				properties: {
-					action: { type: 'string', enum: ['panels', 'panel', 'layout', 'arrange', 'camera', 'code', 'reveal', 'select', 'flow', 'back'], description: 'what to show (panels = the list, reads only)' },
-					name: { type: 'string', description: 'panel: a panel title from panels (Animation, UV editor, Profiler, ...) or Dock / Left sidebar / Right sidebar; layout: the layout name' },
+					action: { type: 'string', enum: ['panels', 'panel', 'layout', 'arrange', 'camera', 'code', 'reveal', 'select', 'flow', 'back', 'view'], description: 'what to show (panels = the list, reads only)' },
+					name: { type: 'string', description: 'panel: a panel title from panels (Animation, UV editor, Profiler, ...) or Dock / Left sidebar / Right sidebar; layout: the layout name; view: a saved view\'s name' },
 					state: {
 						type: 'string',
 						enum: ['open', 'close', 'focus', 'toggle', 'move', 'maximize', 'restore', 'collapse', 'expand', 'popout', 'apply', 'save', 'list', 'delete', 'fullscreen'],
@@ -125,6 +128,15 @@ export const PERSON_AI_TOOLS = [
 					position: { type: 'array', items: { type: 'number' }, minItems: 3, maxItems: 3, description: 'camera: where the view goes [x, y, z] (with target)' },
 					target: { type: 'array', items: { type: 'number' }, minItems: 3, maxItems: 3, description: 'camera: the point it looks at [x, y, z]' },
 					through: { type: 'string', description: 'camera: a scene camera\'s uuid to look through' },
+					// 107b-small (S1): camera note / savedView / move; the view action's fields (showView.js)
+					// the nested keys are checked by showView itself (each refusal names them); the description lists them
+					note: { type: 'string', description: 'camera: a note id or pin number' },
+					savedView: { type: 'string', description: 'camera: a saved view, or "start"' },
+					move: { type: 'object', description: 'camera: {closer, turn, tilt, orbit, pan}' },
+					shading: { enum: ['shaded', 'ao', 'wireframe'] },
+					grid: { type: 'object' },
+					snap: { type: 'object' },
+					layers: { type: 'object' },
 					path: { type: 'string', description: 'code: an Explorer text file, "Scripts/door.js"; reveal: any file, or a folder "Sounds/"' },
 					id: { type: 'string', description: 'code / reveal: an Explorer file or folder id (instead of path)' },
 					node: { type: 'string', description: 'code: a Script or Behaviour node id; flow: any node id' },

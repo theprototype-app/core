@@ -34,6 +34,8 @@ export { playModeTool, pressGameTool, playToolResetForTest, playToolDebug } from
 import { sessionAnswers, alwaysAllowed, setAlways, GRANT_KINDS } from './showGrants.js';
 // 107b L1: layouts and docking, in show's own chunk (a chunk of its own would pass the export's file ceiling)
 import * as L1M from './showLayout.js';
+// 107b-small (S1): the view by voice (notes, saved views, relative moves, view mode, grid, snapping), in this chunk too
+import * as V from './showView.js';
 
 /** this page's answers: 'session' (This time) | 'no' — 107: kept in showGrants so Settings lists them with Revoke */
 const answers = sessionAnswers;
@@ -482,7 +484,9 @@ async function cameraAction(args, by) {
 		framed = await boxOf(uuids);
 		if (!framed) return fail('frame: none of those uuids is in the scene (list_scene gives real ones)');
 	} else if (isVec3(args.position) && isVec3(args.target)) goal = { position: args.position, target: args.target };
-	else return fail('camera: frame: [uuids], or position + target ([x, y, z] each), or through: a camera uuid');
+	// 107b-small (S1): a scene note, a saved view (or the start view), a move relative to the view now
+	else if (!V.VIEW_GOAL_KEYS.some((k) => args[k] !== undefined))
+		return fail('camera: frame: [uuids], or position + target ([x, y, z] each), or through: a camera uuid, or note, savedView or move');
 	// looking through a camera: step out first (the editor camera is the one that moves)
 	if (preview) {
 		stopCameraPreview();
@@ -496,26 +500,34 @@ async function cameraAction(args, by) {
 		const dir = [before.position[0] - before.target[0], before.position[1] - before.target[1], before.position[2] - before.target[2]];
 		goal = frameBox(framed, cam.fov ?? 50, Math.hypot(dir[0], dir[1], dir[2]) > 1e-6 ? dir : [0, 0.5, 1]);
 	}
+	/** @type {any} */
+	const viewed = !goal && !framed ? await V.viewGoal(args, before) : null;
+	if (viewed && 'error' in viewed) return fail(viewed.error);
+	if (viewed) goal = viewed.goal;
 	if (!goal) return fail('camera: nothing to look at');
 	const { flyTo, applySelectionSet } = await import('../objectActions');
 	flyTo(goal.position, goal.target, FLY_MS);
+	// a saved view brings its lens (recallBookmark's rule); Back puts the old one back
+	const unlens = viewed?.lens ? await V.applyLens(viewed.lens) : null;
 	lastCameraAt = Date.now();
 	const prevSel = /** @type {string[]} */ ([...(get(selectedObjects) ?? [])]);
 	const select = args.select === true && uuids.length;
 	if (select) applySelectionSet(uuids, false);
 	push('moved the view', async () => {
+		unlens?.();
 		if (select) applySelectionSet(prevSel, false);
 		if (preview?.uuid) startCameraPreview(preview.uuid);
 		else flyTo(before.position, before.target, FLY_MS);
 		return 'moved the view back';
 	});
-	line(by + (uuids.length ? ' showed you ' + (uuids.length === 1 ? nameOf(uuids[0]) : uuids.length + ' objects') : ' moved your view') + (select ? ' and selected ' + (uuids.length === 1 ? 'it' : 'them') : ''));
+	line(by + (viewed ? ' ' + viewed.said : uuids.length ? ' showed you ' + (uuids.length === 1 ? nameOf(uuids[0]) : uuids.length + ' objects') : ' moved your view') + (select ? ' and selected ' + (uuids.length === 1 ? 'it' : 'them') : ''));
 	return {
 		moved: true,
 		position: goal.position.map((n) => +n.toFixed(2)),
 		target: goal.target.map((n) => +n.toFixed(2)),
 		...(framed ? { framed: framed.found } : {}),
 		...(select ? { selected: uuids.length } : {}),
+		...(viewed?.extra ?? {}),
 		...(preview ? { note: 'The person was looking through a camera; they are back in the editor view now (back returns them).' } : {})
 	};
 }
@@ -632,8 +644,10 @@ export async function showTool(args, ctx = {}) {
 	}
 	// 107b L1: the saved layouts only read too
 	if (raw === 'layout' && String(a.state ?? '') === 'list') return L1M.layoutList();
+	// 107b-small (S1): the view settings and saved views only read too
+	if (raw === 'view' && String(a.state ?? '') === 'list') return V.viewState();
 	// 107-select-files: reveal (Explorer), select (no camera), flow (Flow editor) ride the panel kind's answer (MORE_KIND)
-	if (!['panel', 'camera', 'code', 'layout', 'arrange', 'reveal', 'select', 'flow'].includes(raw)) return fail('action: panel, panels, layout, arrange, camera, code, reveal, select, flow or back');
+	if (!['panel', 'camera', 'code', 'layout', 'arrange', 'reveal', 'select', 'flow', 'view'].includes(raw)) return fail('action: panel, panels, layout, arrange, camera, code, reveal, select, flow, view or back');
 	// rule 2 first: a denied or unknown panel is refused without asking and without spending the minute's calls
 	if (raw === 'panel') {
 		const asked = String(a.name ?? a.panel ?? '');
@@ -645,11 +659,12 @@ export async function showTool(args, ctx = {}) {
 		if (notNow) return fail(notNow.error, notNow.extra);
 	}
 	// 107-panels: a layout asks as a panel change (the same first-use kind: "open and close your panels and select things in them")
-	const action = raw === 'layout' || raw === 'arrange' ? 'panel' : MORE_KIND[raw] ?? raw;
+	// 107b-small (S1, question Q4): view mode, grid, snapping and saved views ride the camera kind ("move your view")
+	const action = raw === 'view' ? 'camera' : raw === 'layout' || raw === 'arrange' ? 'panel' : MORE_KIND[raw] ?? raw;
 	const busy = busyReason();
 	if (busy) return fail(busy + ': show waits until they stop (try again in a moment)', { busy: true, retryAfter: 3 });
 	// the camera's own pacing first (it is synchronous): the checks below await
-	if (action === 'camera' && answers.get(answerKey(action, by)) !== 'no') {
+	if (raw === 'camera' && answers.get(answerKey(action, by)) !== 'no') {
 		const gap = CAMERA_GAP_MS - (Date.now() - lastCameraAt);
 		if (gap > 0 && lastCameraAt) return fail('one camera move at a time: wait ' + Math.ceil(gap / 1000) + ' s', { retryAfter: Math.ceil(gap / 1000) });
 	}
@@ -668,6 +683,7 @@ export async function showTool(args, ctx = {}) {
 		if (raw === 'panel') return panelAction(a, by);
 		if (raw === 'camera') return cameraAction(a, by);
 		if (raw === 'code') return codeAction(a, by);
+		if (raw === 'view') return V.viewAction(a, { by, fail, line, push });
 		// 107-select-files (lazy): the registry's own open / read (panels.js), by id
 		const { PANEL_BY_ID } = await import('./panelsCore.js');
 		const P = await import('./panels.js');

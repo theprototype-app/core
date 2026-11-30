@@ -3019,6 +3019,32 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   collapse goes through the header's own `toggle`, so the stored `inspector:sec:<label>` key is the person's.
   Suites: unit `layout107b`, e2e `connector-layout-107b` (one page); `connector-show-panels` section 8 now answers
   the apply question.
+- **107b S1 (107b-small) — THE SMALL VOICE ASKS BY TOOL.** No new message, no new history kind, no new build file.
+  MESH: `edit_shape {mesh}` ops loop_cut {cuts, amount = one cut's place, across} / bridge {cuts, twist, invert} /
+  solidify {distance} on the picked faces, and WHOLE-MESH ops (no select) symmetrize {axis, keep: + | -} / merge
+  {distance} / recalc_normals / triangulate / quads — `faceEdit.meshOpOnObject`, the toolbox's kernel ops through
+  `objectKernelCommit` / `commitMeshGeoTriple` (meshgeo), one undo step per call, all or nothing; the loop walk takes a
+  frame now (`quadTopologyOf` / `faceLoopRingIn`, the session's `faceLoopRing` is a wrapper). Smooth / flat shading is
+  NOT an op: `setShadingSmooth` records no undo (update_objects materialParams flatShading does it). OBJECTS:
+  `edit_shape {align}` = align_objects (align.js alignSelection / distributeSelection, `to` = line up WITH that object,
+  it stays), `{boolean}` = boolean_objects (`meshBoolean.booleanObjectsResult`, the toast-free twin), `{convert}` =
+  convert_to_mesh (`convertToMesh(uuids, {select: false, report, refuse})`: the person's selection is left alone). Both
+  booleanObjects and convertToMesh open their own batch ONLY when none is open (`historyBatchOpen`): a nested
+  beginHistoryBatch FLUSHES the caller's. NOTES (`ai/notesLayers.js`, re-exported by propPaths/index.js so it rides that
+  chunk): `list_scene {notes}`, `update_objects {uuid: <object>, note}` (author "Claude for <person>", authorKey '' so
+  their own tab shows it as the assistant's), `{uuid: "note:<id>", note, name, reply}`, `delete_objects
+  ["note:<id>"]`; `annotationsHandler.loadNoteHistory()` loads the undo kind before a tool write (the primed import is
+  browser-only and async). The listing tells the assistant to keep ONE "Open tasks" note. LAYERS: plain list_scene
+  lists the table; `{uuid: "layer:<name>", name, color, locked}` (made when new; tidyActions writers, `layertable`
+  undo), `delete_objects ["layer:<name>"]`; no host question (by hand any peer edits the table). VIEW (`ai/showView.js`,
+  statically in show's chunk; THIS DEVICE only, every part under show's CAMERA kind, Q4): `show {action: "camera",
+  note | savedView ("start" = the start view) | move {closer, turn, tilt, orbit, pan}}` (pure `relativeView`), `show
+  {action: "view"}` state list (a read) / name + save | delete, shading, grid, snap, layers {"<name>": false} hidden
+  here — checked first, ONE Back. `game_setup {play_camera, openingView: "here"}` sets the start view from the person's
+  view. Tags were 107b-props' (`tags.add` / `tags.remove`). LISTING TRAP: the diet splits sentences at ". " + a capital
+  or quote, so a clause added inside update_objects' property-path sentence must join it with "; " or the path
+  sentence is dropped from the listing. Suites: vitest `small107b`, `small107bObjects`, `small107bView`; e2e
+  `connector-small-107b` (two tabs, drawing paused).
 - **107b-int-1 (1.87.0) — THE WAVE'S UNION RULES.** (1) `tests/e2e/helpers.cjs` `launch()` appends
   `E2E_CHROMIUM_EXTRA_ARGS` (space-separated): a HOST's own Chromium switches, set in that machine's lane env (the Mac's
   `--disable-features=WebRtcHideLocalIpsWithMdns`: two headless pages there meet only over host candidates); never in app

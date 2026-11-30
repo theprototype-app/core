@@ -12,8 +12,8 @@
 		"brief": "d8466b5eacd6"
 	},
 	"list_scene": {
-		"description": "c359a82a87e0",
-		"brief": "298ae401d262"
+		"description": "7617f84a9fde",
+		"brief": "38f6c07c366b"
 	},
 	"create_objects": {
 		"description": "6ad1ab2716ba",
@@ -52,8 +52,8 @@
 		"brief": "7b2c48d0aee0"
 	},
 	"show": {
-		"description": "a2e03053410c",
-		"brief": "3188d2c71a47"
+		"description": "61c3203a2a53",
+		"brief": "f11b8c51d591"
 	},
 	"create_mesh": {
 		"description": "a0a2ac2666ff",
@@ -80,8 +80,20 @@
 		"brief": "ab14c67b4e66"
 	},
 	"edit_mesh": {
-		"description": "21379b075611",
-		"brief": "00b7eceda408"
+		"description": "8bb1b7b5f5c8",
+		"brief": "20cef64bc6a0"
+	},
+	"align_objects": {
+		"description": "7ea22a99fd2e",
+		"brief": "9ebcfc79c6ad"
+	},
+	"boolean_objects": {
+		"description": "5ccd0e08687b",
+		"brief": "bd9da859adcc"
+	},
+	"convert_to_mesh": {
+		"description": "29187706a4b4",
+		"brief": "2b9dcea61cc8"
 	},
 	"duplicate": {
 		"description": "2c25dee712f4",
@@ -204,7 +216,7 @@
 		"brief": "3b1bf1b4cf32"
 	},
 	"set_play_camera": {
-		"description": "24f889c88e27",
-		"brief": "7cc767030d7b"
+		"description": "6e4f990e1ad2",
+		"brief": "c544f3188eed"
 	}
 }

@@ -6,7 +6,7 @@ import { writable, get } from 'svelte/store';
 import { flowGraphs, allNodes, allEdges, SCENE_GRAPH, runtimeGraph } from '../stores/flowStore';
 import { objectsGroup, lockedObjects, selectedObject, selectedObjects, pokeScene, editorMode, isLocked, sceneRevision } from '../stores/sceneStore';
 import { resolveTargets } from './selectorPick.js'; // 102b-flows: a selector may name a set
-import { peers, showToast, openSceneSection } from '../stores/appStore';
+import { peers, showToast, openSceneSection, peerPlayModes } from '../stores/appStore';
 import { recordTransformSet, recordEntry } from './history';
 import {
 	notifyExternalMove,
@@ -38,7 +38,9 @@ import { velocityFromSamples, clampThrow, MAX_LINVEL, MAX_ANGVEL } from './throw
 // 29-F: the lower-id-keeps-the-world rule, as a leaf that imports nothing — the whole
 // decision is a pure function of four facts, so its truth table is a vitest unit.
 import { simulateVerdict } from './simAuthority';
-import { myKind } from './inviteStore'; // 55: an agent page never simulates
+import { myKind, isAgentPeer } from './inviteStore'; // 55: an agent page never simulates
+import { pickSuccessor, takeOverVerdict } from './simSuccessor'; // mac-play-sim-successor (a leaf)
+import { rolesInfo } from './cloudHooks'; // mac-play-sim-successor: a viewer never takes the run over (store-only)
 // 78 F25: the pace caps + the handoff vote rules (a leaf: pure functions + the frame meter)
 import { paceLimits, catchUpFeed, handoffCandidate, handoffDue, handoffBlocked, currentFrameMs, startFrameMeter, VOTE_EVERY_MS, VOTE_STALE_MS } from './simPace';
 import { isViewer } from './objectPermissions'; // 78 F25: a viewer never takes the world
@@ -135,6 +137,45 @@ let lastHeldAt = 0;
 let pendingHandoff = null;
 /** @type {ReturnType<typeof setInterval> | null} */
 let paceTimer = null;
+// mac-play-sim-successor: a run whose stepping peer LEFT is taken over by one remaining player (see armSuccession)
+/** @type {Map<string, {t: number, pos: THREE.Vector3, quat: THREE.Quaternion}[]>} the stepper's last two poses per body */
+const runPoses = new Map();
+/** when the stepper we watch last moved a body here, and when its link was last seen open (Date.now ms) */
+let runMoveAt = 0;
+let stepperSeenAt = 0;
+/** @type {{from: string, name: string, seenAt: number, tries: number, skip: string[], timer: any} | null} */
+let succession = null;
+/** when this peer last took a run over (the successor's hold against an automatic handoff away) */
+let takenOverAt = 0;
+let takeOverCount = 0;
+/** @type {Record<string, any> | null} the last succession decision on this peer (debug) */
+let lastSuccession = null;
+/** a run this peer kept stepping alone while it was offline (see yieldOrphanedRun) */
+/** @type {{at: number} | null} */
+let orphanedRun = null;
+let orphanYields = 0;
+/** when our own signalling was last seen down (a pace round samples it while a run is on) */
+let signallingDownAt = 0;
+const ORPHAN_RECHECK_MS = 5000;
+/** our link layer finalizes a dropped peer well after our network is back: its window HOLDS while our signalling is
+ * down (peerDrop.SIGNALING_HOLD_MS, 60 s from the drop) and then gives a redial grace. A signalling loss within this
+ * long before that finalize is the same outage: we were the one away */
+const ORPHAN_SIGNAL_MS = 90000;
+/** a link of ours that HEALS after being down this long while our own signalling was down too: the far side's window
+ * (ICE grace + ~15.5 s, no hold, its signalling was up) has finalized us by then and the room has a successor. Our own
+ * window does not run out meanwhile (peerDrop.signalingHold holds it while our signalling is down), so this peer never
+ * finalizes anybody and the heal is the only moment it learns. Under the far side's ~17 s on purpose: a yield the room
+ * did not need costs a re-election (ORPHAN_RECHECK_MS), a missed one costs a 29-F race the returning peer may win. */
+const ORPHAN_DOWN_MS = 10000;
+const SUCCESSION_SETTLE_MS = 250;
+const SUCCESSION_WAIT_MS = 4000;
+const SUCCESSOR_HOLD_MS = 30000;
+const SUCCESSION_NOTICE_GAP_MS = 3000;
+const SUCCESSION_REANNOUNCE_MS = [3000, 8000, 16000, 30000];
+// #717's Play notice surface (`showToast(..., { play: '<lucide icon>' })`): toasts are hidden in Play. Typed loosely
+// so this stands on a base without #717, where the option is ignored and the line stays an editor toast + history.
+const PLAY_NOTICE_USERS = /** @type {any} */ ({ play: 'users' });
+const PLAY_NOTICE_PAUSE = /** @type {any} */ ({ play: 'pause' });
 // PFX-C: collision events. Rapier only reports contacts when an EventQueue is
 // passed to world.step AND a collider in the pair carries ActiveEvents flags —
 // neither existed before this phase. Impacts are INITIATOR-detected (only the
@@ -2745,6 +2786,9 @@ export function applySimulate(data) {
 		showToast(nameOf(data.peerId) + ' is simulating too — handing the physics over (lower id keeps it)');
 	}
 	if (verdict === 'clear') releaseExternalHoldsBy(theirs);
+	const before = get(remoteSimulating);
+	if (data?.running && theirs && theirs !== before) noteSuccessor(theirs, before, peer);
+	if (!data?.running || theirs !== before) runPoses.clear();
 	remoteSimulating.set(data?.running ? theirs : null);
 	queryOwnerLeft = false; // mac-play-walls-guest: a run started or stopped — the query world follows it again
 	remoteSimPaused.set(!!(data?.running && data?.paused));
@@ -2787,11 +2831,15 @@ function paceRound() {
 	/** @type {any} */
 	const peer = get(peers);
 	const mine = peer?.peer?.id;
+	if (signallingDown()) signallingDownAt = Date.now(); // mac-play-sim-successor: were WE the one offline?
 	if (get(simulating)) {
 		maybeHandOff(peer, mine);
 		return;
 	}
 	if (get(remoteSimulating)) {
+		// mac-play-sim-successor: the stepper's link is up (how long a gap was, if it ever goes)
+		const stepper = get(remoteSimulating);
+		if (stepper && peer?.connections?.[stepper]?.open) stepperSeenAt = Date.now();
 		// a spectator votes; an agent page and a viewer never take the world, so they never vote
 		if (!peer || !mine || myKind() === 'agent' || isViewer()) return;
 		const frameMs = currentFrameMs();
@@ -2811,6 +2859,8 @@ function maybeHandOff(peer, mine) {
 	// a 7 s stall lifted A's frame time over the line, the world went to B, A walked to z -11.6)
 	if (get(isLocked) === true) return;
 	const now = Date.now();
+	// mac-play-sim-successor: no ping-pong — a peer that took a run over keeps it a while before any automatic handoff
+	if (takenOverAt && now - takenOverAt < SUCCESSOR_HOLD_MS) return;
 	// 78-int u1: never mid-carry or mid-throw (simPace.handoffBlocked): the hold lives in this world
 	let holding = false;
 	bodies.forEach((entry) => {
@@ -2901,6 +2951,15 @@ export function physicsPace() {
 
 /** @param {string} peerId */
 export function physicsPeerDisconnected(peerId) {
+	// mac-play-sim-successor: our own signalling is down and this was the last peer of the run we step — we are the
+	// one that went offline, so the room has (or will have) a successor; our run carries on for our player alone
+	// until a link is back, and then gives way (yieldOrphanedRun)
+	if (get(simulating) && (signallingDown() || Date.now() - signallingDownAt < ORPHAN_SIGNAL_MS)) {
+		/** @type {any} */
+		const peer = get(peers);
+		const left = [...(peer?.openedPeers ?? [])].map(String).filter((id) => id !== peerId);
+		if (!left.length) orphanedRun = { at: Date.now() };
+	}
 	simVotes.delete(peerId); // 78 F25: a peer that left cannot take the world
 	if (pendingHandoff?.from === peerId) pendingHandoff = null;
 	if (get(remoteSimulating) === peerId) {
@@ -2908,11 +2967,225 @@ export function physicsPeerDisconnected(peerId) {
 		remoteSimulating.set(null);
 		remoteSimPaused.set(false);
 		import('./moveSmoothing').then((m) => m.clearMoveSmoothing()).catch(() => {});
+		armSuccession(peerId); // mac-play-sim-successor: one remaining player takes the run over
 	}
 	// B5: drop that peer's grab claim, or their crate stays theirs forever
 	bodies.forEach((entry) => {
 		if (entry.holdPeer === peerId) entry.holdPeer = null;
 	});
+}
+
+// ---- mac-play-sim-successor: a shared game survives the peer that runs its physics leaving ------------
+//
+// Only the stepping peer simulates, so when it left (closed its tab, lost its network, reloaded) every other peer
+// only cleared `remoteSimulating` and the dynamic bodies froze where they were for everyone still playing. Now, once
+// the stepper's link is FINALIZED (its own goodbye, or the existing reconnect window run out: handleDisconnected),
+// every remaining peer computes the same successor from data it already holds (simSuccessor.pickSuccessor: players
+// in Play, no agents, no viewers under a roles map, an admin first, else the lowest id) and that ONE peer starts the
+// run from what it has: the poses the move stream left it and a velocity per body from the stream's last two poses,
+// through the 78 F25 handoff path (`startSimulation({handoff})`: a run moving house, not a restart). It announces
+// with the ordinary `simulate` (handoff: true, so no "is simulating" toast), repeated a few times so a peer whose own
+// window on the old stepper ran longer adopts it when it gets there. Nothing about who is BELIEVED changes: every
+// receiver judges that start with the unchanged `simulateVerdict`; two successors (two different views of who is in
+// Play) are a 29-F race and the lower id keeps the world. A take-over is refused while any stepper is known here
+// (takeOverVerdict 'present'), and nothing here ever runs while the stepper's link is up.
+
+/** a `move` from a peer landed here: keep the stepper's last two poses per body (the velocity a take-over starts
+ * the body with). Spectators only; anything not from the peer we watch is ignored.
+ * @param {string} uuid @param {any} pos @param {any} rot @param {string | null | undefined} fromPeer */
+export function noteRunPose(uuid, pos, rot, fromPeer) {
+	if (!fromPeer || fromPeer !== get(remoteSimulating) || get(simulating)) return;
+	if (!Array.isArray(pos) || pos.length < 3 || !Array.isArray(rot) || rot.length < 3) return;
+	if (![...pos.slice(0, 3), ...rot.slice(0, 3)].every(Number.isFinite)) return;
+	runMoveAt = Date.now();
+	const row = {
+		t: performance.now(),
+		pos: new THREE.Vector3(pos[0], pos[1], pos[2]),
+		quat: new THREE.Quaternion().setFromEuler(new THREE.Euler(rot[0], rot[1], rot[2]))
+	};
+	const list = runPoses.get(uuid);
+	if (!list) runPoses.set(uuid, [row]);
+	else {
+		list.push(row);
+		if (list.length > 2) list.shift();
+	}
+}
+
+/** each body's velocity as the stream last showed it ([lx, ly, lz, ax, ay, az]); a body the stream had stopped
+ * moving (no move in the last 400 ms of the stream) is at rest, and gets none */
+function successionVelocities() {
+	/** @type {Record<string, number[]>} */
+	const out = {};
+	let newest = 0;
+	runPoses.forEach((list) => (newest = Math.max(newest, list[list.length - 1].t)));
+	runPoses.forEach((list, uuid) => {
+		if (list.length < 2) return;
+		const a = list[0];
+		const b = list[list.length - 1];
+		if (newest - b.t > 400 || b.t - a.t > 600) return;
+		const v = velocityFromSamples(list);
+		out[uuid] = [v.linvel.x, v.linvel.y, v.linvel.z, v.angvel.x, v.angvel.y, v.angvel.z].map((n) => Math.round(n * 1e4) / 1e4);
+	});
+	return out;
+}
+
+/** the stepper `gone` left the room: decide (after a breath, so a burst of teardowns settles) who runs the game now
+ * @param {string} gone */
+function armSuccession(gone, quiet = false) {
+	if (myKind() === 'agent') return; // an agent's page never steps; it adopts whoever does
+	if (succession) clearTimeout(succession.timer);
+	const seenAt = quiet ? Date.now() : Math.max(stepperSeenAt, runMoveAt) || Date.now();
+	succession = { from: gone, name: gone ? nameOf(gone) : '', seenAt, tries: 0, skip: [], timer: null };
+	succession.timer = setTimeout(decideSuccession, SUCCESSION_SETTLE_MS);
+}
+
+/** our own link to the signalling server is down (peerjs `disconnected`, or not open): we are the one offline */
+function signallingDown() {
+	/** @type {any} */
+	const p = /** @type {any} */ (get(peers))?.peer;
+	return !!p && (p.disconnected === true || p.open === false);
+}
+
+/**
+ * A run this peer kept stepping alone while it was offline is no longer the room's run: the room's successor has
+ * stepped it meanwhile. On the first link that opens again (peerHandler.sendHandshake, BEFORE it pushes our
+ * `simulate`) the orphaned run stops quietly — the 29-F yield, so it sends no settling moves and records no undo —
+ * and the handshake that follows makes us adopt the room's run. If nobody steps a few seconds on, the successor rule
+ * runs again (it may pick us). A voluntary yield by the peer that was away: no message, no field, receivers unchanged.
+ * Two ways to know we were the one away: we finalized the run's last peer while our signalling was down
+ * (physicsPeerDisconnected), or this handshake HEALS a link that was down `downMs` >= ORPHAN_DOWN_MS while it was.
+ * @param {{downMs?: number}} [opts] @returns {boolean} whether a run was given up
+ */
+export function yieldOrphanedRun(opts = {}) {
+	const downMs = Number(opts.downMs) || 0;
+	const awayLong = downMs >= ORPHAN_DOWN_MS && Date.now() - signallingDownAt < downMs + 2 * VOTE_EVERY_MS;
+	if (!orphanedRun && !awayLong) return false;
+	orphanedRun = null;
+	if (!get(simulating)) return false;
+	orphanYields++;
+	console.info('[physics] back online: the room kept the game running, so the run kept here while offline gives way');
+	stopSimulation({ yielded: true });
+	setTimeout(() => {
+		if (get(simulating) || get(remoteSimulating)) return;
+		armSuccession('', true);
+	}, ORPHAN_RECHECK_MS);
+	return true;
+}
+
+/** the facts every peer holds, as THIS peer sees them @param {string} gone @param {string[]} skip */
+function successionFacts(gone, skip = []) {
+	/** @type {any} */
+	const peer = get(peers);
+	const me = peer?.peer?.id ? String(peer.peer.id) : null;
+	const open = [...(peer?.openedPeers ?? [])].map(String).filter((id) => !skip.includes(id));
+	const modes = /** @type {Record<string, string>} */ (get(peerPlayModes) ?? {});
+	const info = /** @type {any} */ (get(rolesInfo));
+	const agents = open.filter((id) => isAgentPeer(id));
+	if (me && myKind() === 'agent') agents.push(me);
+	return {
+		me,
+		peers: open,
+		gone,
+		playing: (/** @type {string} */ id) => (id === me ? get(isLocked) === true : modes[id] === 'playing'),
+		agents,
+		roleOf: typeof info?.roleOf === 'function' ? (/** @type {string} */ id) => info.roleOf(id) : null,
+		selfOffline: signallingDown()
+	};
+}
+
+function decideSuccession() {
+	const s = succession;
+	if (!s) return;
+	const facts = successionFacts(s.from, s.skip);
+	const { pick, why } = pickSuccessor(facts);
+	const verdict = takeOverVerdict({ simulating: get(simulating) === true, remote: get(remoteSimulating), me: facts.me, pick, why });
+	lastSuccession = { from: s.from, pick, why, verdict, tries: s.tries, at: Date.now() };
+	if (verdict === 'present' || verdict === 'none') {
+		succession = null;
+		return;
+	}
+	if (verdict === 'pause') {
+		succession = null;
+		showToast(`The game's host left. Nobody here can run the game, so it is paused.`, undefined, PLAY_NOTICE_PAUSE);
+		return;
+	}
+	if (verdict === 'wait') {
+		// the pick starts and we adopt its `simulate`; a pick that never does (its page stalled, or it left too and
+		// our window on it is still open) is passed over on the second miss
+		s.tries++;
+		if (s.tries >= 2 && pick && !s.skip.includes(pick)) s.skip.push(pick);
+		s.timer = setTimeout(decideSuccession, SUCCESSION_WAIT_MS);
+		return;
+	}
+	succession = null;
+	takeOver(s);
+}
+
+/** we are the pick: the run carries on here from the state the stream left us @param {NonNullable<typeof succession>} s */
+function takeOver(s) {
+	const velocities = successionVelocities();
+	runPoses.clear();
+	takeOverCount++;
+	import('./moveSmoothing')
+		.then((m) => m.clearMoveSmoothing())
+		.catch(() => {})
+		.then(async () => {
+			if (get(simulating) || get(remoteSimulating)) return false; // somebody got there first: adopt them
+			await startSimulation({ handoff: { from: s.from, velocities, before: {} } });
+			return get(simulating) === true;
+		})
+		.then((started) => {
+			const gapMs = Date.now() - s.seenAt;
+			lastSuccession = { ...(lastSuccession ?? {}), took: !!started, gapMs };
+			if (!started) return;
+			takenOverAt = Date.now();
+			console.info('[physics] the stepping peer left (' + s.from + '): this peer runs the game now, ' + Object.keys(velocities).length + ' bodies in motion, gap ' + gapMs + ' ms');
+			if (s.from && gapMs > SUCCESSION_NOTICE_GAP_MS) showToast(`The game's host left. You now run it.`, undefined, PLAY_NOTICE_USERS);
+			for (const ms of SUCCESSION_REANNOUNCE_MS)
+				setTimeout(() => {
+					/** @type {any} */
+					const peer = get(peers);
+					if (get(simulating) && peer?.peer?.id) peer.send({ type: 'simulate', running: true, paused: get(simPaused), peerId: peer.peer.id, handoff: true });
+				}, ms);
+		})
+		.catch((error) => console.warn('taking the game over failed', error));
+}
+
+/** a peer's run start was adopted here: if the peer we watched before is gone (or we knew the stepper left),
+ * this is the successor — say so to a player when the world stood still long enough to notice
+ * @param {string} theirs @param {string | null} before @param {any} peer */
+function noteSuccessor(theirs, before, peer) {
+	const knewLeft = !!succession;
+	const oldGone = !!before && !peer?.connections?.[before]?.open;
+	if (succession) clearTimeout(succession.timer);
+	succession = null;
+	const seenAt = Math.max(stepperSeenAt, runMoveAt);
+	stepperSeenAt = Date.now();
+	if (!knewLeft && !oldGone) return;
+	const gapMs = seenAt ? Date.now() - seenAt : 0;
+	lastSuccession = { ...(lastSuccession ?? {}), adopted: theirs, gapMs };
+	if (gapMs > SUCCESSION_NOTICE_GAP_MS) showToast(`The game's host left. ${nameOf(theirs)} now runs it.`, undefined, PLAY_NOTICE_USERS);
+}
+
+/**
+ * TEST/DEBUG (and the refusal half of the rule): ask to take the run over NOW, as if its stepper had left. Refused
+ * ('present') while any stepper is known here — a peer never takes a running world from a stepper that is present;
+ * otherwise the ordinary decision runs ('start' / 'wait' / 'pause' / 'none').
+ * @returns {string} the verdict
+ */
+export function maybeTakeOverSimulation() {
+	const remote = get(remoteSimulating);
+	const facts = successionFacts(remote ?? '');
+	const { pick, why } = pickSuccessor(facts);
+	const verdict = takeOverVerdict({ simulating: get(simulating) === true, remote, me: facts.me, pick, why });
+	lastSuccession = { from: remote, pick, why, verdict, asked: true, at: Date.now() };
+	if (verdict === 'start') takeOver({ from: '', name: '', seenAt: Date.now(), tries: 0, skip: [], timer: null });
+	return verdict;
+}
+
+/** mac-play-sim-successor: what this peer knows about the last succession (debug / suites) */
+export function successionDebug() {
+	return { pending: succession ? { from: succession.from, tries: succession.tries, skip: [...succession.skip] } : null, last: lastSuccession, takeOvers: takeOverCount, takenOverAt, stepperSeenAt, runMoveAt, poses: runPoses.size, orphaned: !!orphanedRun, orphanYields, signallingDown: signallingDown(), signallingDownAgoMs: signallingDownAt ? Date.now() - signallingDownAt : null };
 }
 
 /**

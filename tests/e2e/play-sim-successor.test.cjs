@@ -25,7 +25,7 @@ const path = require('path');
 const h = require('./helpers.cjs');
 
 const ALL = ['close', 'crash', 'offline', 'reload', 'three', 'starter', 'playlink', 'takeover'];
-const CASES = (process.env.SS_CASES || ALL.join(',')).split(',').filter(Boolean);
+const CASES = (process.env.SS_CASES || ALL.join(',')).split(/[,+]/).filter(Boolean); // '+' too (a harness that splits on ',')
 const OFF_MS = Number(process.env.SS_OFF_MS || 20000);
 /** how long a remaining peer may take, from noticing the owner left, to see the bodies move again */
 const RESUME_MS = 2000;
@@ -35,7 +35,10 @@ const STARTER = [
 	path.resolve(__dirname, '../../../scenes/templates/physics-playground/scene.tpscene')
 ].find((p) => p && fs.existsSync(p));
 
-/** runs before any app code on the page that will go offline: its network can be cut and given back */
+/** runs before any app code on the page that will go offline: its network can be cut and given back. What a real
+ * network loss looks like FROM THAT PAGE (net-drop's HARD shape, one-sided): its signaling socket dies, its ICE reports
+ * `disconnected` (so its own link layer sees the drop and runs its reconnect window), nothing reaches it, and a second
+ * later its peer connections close (so the far side sees the drop too); while it is off nothing new can connect. */
 function offShim() {
 	const D = (window.__off = { off: false, pcs: /** @type {any[]} */ ([]) });
 	const RealWS = window.WebSocket;
@@ -55,14 +58,32 @@ function offShim() {
 	};
 	window.RTCPeerConnection.prototype = Real.prototype;
 	Object.setPrototypeOf(window.RTCPeerConnection, Real);
+	// nothing reaches a page that is offline
+	const proto = RTCDataChannel.prototype;
+	const wrap = (/** @type {Function} */ fn) =>
+		function (/** @type {any} */ event) {
+			if (D.off) return;
+			// @ts-ignore
+			return fn.call(this, event);
+		};
+	const desc = /** @type {PropertyDescriptor} */ (Object.getOwnPropertyDescriptor(proto, 'onmessage'));
+	Object.defineProperty(proto, 'onmessage', {
+		configurable: true,
+		get() {
+			return this.__onmsg ?? null;
+		},
+		set(fn) {
+			this.__onmsg = fn;
+			desc.set?.call(this, typeof fn === 'function' ? wrap(fn) : fn);
+		}
+	});
+	const add = proto.addEventListener;
+	proto.addEventListener = function (/** @type {string} */ type, /** @type {any} */ fn, /** @type {any} */ opts) {
+		return add.call(this, type, type === 'message' && typeof fn === 'function' ? wrap(fn) : fn, opts);
+	};
 	// @ts-ignore
 	D.cut = () => {
 		D.off = true;
-		for (const pc of D.pcs) {
-			try {
-				pc.close();
-			} catch {}
-		}
 		try {
 			/** @type {any} */ let p;
 			window.__tp.test.v1.peers.subscribe((v) => (p = v))();
@@ -70,6 +91,20 @@ function offShim() {
 			ws?.close();
 			ws?.onclose?.(new CloseEvent('close', { code: 1006, reason: 'offline' }));
 		} catch {}
+		const pcs = D.pcs.filter((pc) => pc.signalingState !== 'closed');
+		for (const pc of pcs) {
+			Object.defineProperty(pc, 'iceConnectionState', { configurable: true, get: () => 'disconnected' });
+			pc.dispatchEvent(new Event('iceconnectionstatechange'));
+			// @ts-ignore
+			pc.oniceconnectionstatechange?.(new Event('iceconnectionstatechange'));
+		}
+		setTimeout(() => {
+			for (const pc of pcs) {
+				try {
+					pc.close();
+				} catch {}
+			}
+		}, 1000);
 	};
 	// @ts-ignore
 	D.back = () => {
@@ -179,10 +214,12 @@ const record = (P, ids) =>
 const rows = (P) => P.page.evaluate(() => /** @type {any} */ (window).__ssRec ?? []).catch(() => []);
 const now = (P) => P.page.evaluate(() => Date.now());
 
-/** is anything bouncing in the second before `t` */
+/** is anything bouncing in the two seconds before `t`. Two, not one: the recorder is a 200 ms timer, and on a loaded
+ * machine (measured: load 48-55 on 30 cores beside a load-test lane) the page's timers stretch to ~1 s, so a one-second
+ * window held under three samples and read "unknown" while the counter it watched kept counting */
 function movingAt(rs, t) {
-	const win = rs.filter((r) => r.t <= t && r.t > t - 1000);
-	if (win.length < 3) return null;
+	const win = rs.filter((r) => r.t <= t && r.t > t - 2000);
+	if (win.length < 2) return null;
 	const span = (k) => {
 		const v = win.map((r) => r[k]).filter(Number.isFinite);
 		return v.length ? Math.max(...v) - Math.min(...v) : 0;
@@ -340,6 +377,11 @@ h.run(async () => {
 		for (const P of [A, ...others]) await record(P, ids);
 		await play(A);
 		if (kase === 'starter') await A.page.evaluate(() => window.__tp.test.v1.physics.toggleSimulation());
+		// A's run first, watched by everyone, THEN the others play (two Play presses inside the start-up window are a
+		// 29-F race, and the lower id would keep the world: the case would then be about the wrong peer)
+		await h.eventually(() => state(A), (r) => r.sim, `${label} premise: A's run starts`, 20000);
+		for (const P of others)
+			await h.eventually(() => state(P), (r) => r.remote === A.id, `${label} premise: ${P.name} hears A's run`, 20000);
 		for (const P of others) await play(P);
 		await premise(label, A, others);
 		const aId = A.id;
@@ -375,7 +417,47 @@ h.run(async () => {
 			await A.page.evaluate(() => /** @type {any} */ (window).__off.back());
 			const during = await judgeRemaining(label + ' (while A is away)', others, t0, aId, matrix);
 			void during;
-			await B.page.waitForTimeout(30000);
+			// A's own window holds while its signalling is down and then gives a redial a grace (peerDrop.signalingHold), so
+			// its view settles up to ~60 s after the cut: linked both ways again, or B gone from A's list too
+			const mutual = async () => {
+				const [x, y] = [await state(A), await state(B)];
+				return { both: (x.open ?? []).includes(B.id) && (y.open ?? []).includes(A.id), aHasB: (x.open ?? []).includes(B.id) };
+			};
+			await h
+				.eventually(mutual, (m) => m.both || !m.aHasB, `${label}: A's view of B settles after it is back`, 75000)
+				.catch(() => {});
+			const settled = await mutual();
+			matrix[`${label} relinked by itself`] = `${settled.both} (${((Date.now() - tBack) / 1000).toFixed(0)} s after A is back)`;
+			console.log(`  [${label}] relinked by itself: ${settled.both}; A's succession state then: ${JSON.stringify(await A.page.evaluate(() => window.__tp.test.v1.physics.successionDebug?.() ?? null).catch(() => null))}`);
+			if (!settled.both) {
+				// an outage longer than the reconnect window ends both links for good (net-drop's teardown, by design):
+				// coming back to the game is the player reconnecting, the ordinary way (A dials, B lets A in)
+				// (the approval card lives in the editor's chrome, which Play hides: B steps out to let A in; leaving Play
+				// never stops a run, sim-on-play only starts one)
+				await h.leavePlay(A);
+				await h.leavePlay(B);
+				await h.connect(A, B);
+				// both pages hold unsaved work of their own, so the joiner is asked first (round 33's connect decision:
+				// nothing of the room's moves until it is answered). The returning player takes the room's game: Dismiss
+				const asked = await A.page
+					.locator('#confirm-dialog-dismiss')
+					.waitFor({ state: 'visible', timeout: 8000 })
+					.then(() => true, () => false);
+				if (asked) await A.page.locator('#confirm-dialog-dismiss').click();
+				// and the room's side (B, who lets A in) is asked the classic row-5 question while both hold work: "Share
+				// your N objects with A, or stash them first?" -- an editor toast, so B answers it before going back to
+				// Play: Share (one scene, the same objects on both sides). Until it is answered B withholds the room's
+				// content from A (sessions.gateHolds), the game's moves included
+				const share = B.page.getByRole('button', { name: 'Share', exact: true });
+				const bAsked = await share.first().waitFor({ state: 'visible', timeout: 8000 }).then(() => true, () => false);
+				if (bAsked) await share.first().click();
+				console.log(`  [${label}] A reconnects to B${asked ? '; A answers the connect question: Dismiss' : ''}${bAsked ? '; B answers share-or-stash: Share' : ''}`);
+				matrix[`${label} A reconnects`] = `${asked ? 'A asked (connect decision): Dismiss' : 'A not asked'}; ${bAsked ? 'B asked (share-or-stash): Share' : 'B not asked'}`;
+				await A.page.waitForTimeout(2000);
+				await play(B);
+				await play(A);
+			}
+			await B.page.waitForTimeout(6000);
 			const a = await state(A);
 			const aRows = await rows(A);
 			const aSt = story(aRows, t0, '');
@@ -384,10 +466,56 @@ h.run(async () => {
 			console.log(`  [${label}] B after A is back: ${JSON.stringify(bAfter)}`);
 			matrix[`${label} A after it is back`] = `steps ${a.sim}, believes ${a.remote ? a.remote.slice(0, 6) : 'nobody'}, links ${a.open?.length ?? '?'}`;
 			const steppers = [a, bAfter].filter((r) => r.sim).length;
-			const linked = (a.open ?? []).includes(B.id);
-			matrix[`${label} room after A is back`] = `${steppers} stepping, A linked to B again: ${linked}`;
-			h.check(!(linked && a.sim && !bAfter.sim), `${label}: A coming back does not take the world back by itself`);
-			h.check(!linked || steppers === 1, `${label}: one world in the room after A is back (${steppers} stepping)`);
+			// one room again = each side has the other open (a half-open link is not a room yet)
+			const linked = (a.open ?? []).includes(B.id) && (bAfter.open ?? []).includes(A.id);
+			const who = a.sim ? 'A' : bAfter.sim ? 'B' : 'nobody';
+			const dbg = await A.page.evaluate(() => window.__tp.test.v1.physics.successionDebug?.() ?? null).catch(() => null);
+			const side = (P) =>
+				P.page
+					.evaluate(() => {
+						const s = window.__tp.test.v1;
+						/** @type {any} */ let pend, notes, p;
+						s.pendingApprovals?.subscribe?.((v) => (pend = v))?.();
+						s.notifications?.subscribe?.((v) => (notes = v))?.();
+						s.peers.subscribe((v) => (p = v))();
+						return {
+							cards: (pend ?? []).map((c) => c.peerId),
+							conns: Object.fromEntries(Object.entries(p?.connections ?? {}).map(([k, c]) => [k, !!c?.open])),
+							signalling: !!p?.peer?.open,
+							rooms: (() => {
+								try {
+									/** @type {any} */ let m;
+									s.peerScenes.peerScenes.subscribe((v) => (m = v))();
+									const other = Object.keys(p?.connections ?? {})[0];
+									return { rows: m, sameRoom: other ? s.peerScenes.sameRoomOrUnknown(other) : null, held: other ? s.sessions.gateHolds?.(other) : null };
+								} catch (e) {
+									return String(e);
+								}
+							})(),
+							notes: (notes ?? []).slice(-4).map((n) => String(n.text).slice(0, 90))
+						};
+					})
+					.catch((e) => ({ error: String(e?.message ?? e).split('\n')[0] }));
+			console.log(`  [${label}] A's side: ${JSON.stringify(await side(A))}\n  [${label}] B's side: ${JSON.stringify(await side(B))}`);
+			console.log(`  [${label}] A's succession state: ${JSON.stringify(dbg)}`);
+			matrix[`${label} room after A is back`] = `${steppers} stepping (${who}), linked both ways: ${linked}, A's id ${A.id < B.id ? 'lower' : 'higher'}, A gave its run up: ${dbg?.orphanYields ?? '?'}`;
+			h.check(linked, `${label}: A and B are one room again after A is back (A ${JSON.stringify(a.open)}, B ${JSON.stringify(bAfter.open)})`);
+			// A kept stepping its own run the whole time it was away; the room's run is B's now. The two meet as a 29-F
+			// race (the lower id keeps the world) unless A gives its run up: "a player who was offline rejoins the game
+			// the room kept running"
+			h.check(linked && !a.sim && bAfter.sim && a.remote === B.id, `${label}: A coming back does not take the world back by itself (the world is ${who}'s; A's id is ${A.id < B.id ? 'lower' : 'higher'})`);
+			h.check(steppers === 1, `${label}: one world in the room after A is back (${steppers} stepping)`);
+			// and it is a live game on both: the bodies move and the counter counts, on A as on B
+			const c0 = { A: (await rows(A)).pop()?.count ?? null, B: (await rows(B)).pop()?.count ?? null };
+			await B.page.waitForTimeout(4000);
+			for (const P of [A, B]) {
+				const rs = await rows(P);
+				const last = rs[rs.length - 1];
+				h.check(
+					movingAt(rs, last?.t ?? 0) === true && last?.count > (c0[P.name] ?? Infinity),
+					`${label}: after A is back the game runs on ${P.name} (moving ${movingAt(rs, last?.t ?? 0)}, counter ${c0[P.name]} -> ${last?.count})`
+				);
+			}
 		} else if (kase === 'reload') {
 			await A.page
 				.waitForFunction(() => window.__tp?.test.v1 && !!window.__tp.test.v1.moduleSDK, null, { timeout: 90000 })

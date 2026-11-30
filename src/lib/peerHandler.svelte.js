@@ -90,7 +90,7 @@ import { applyLockMode, lockModeMessage, registerLockModeHooks, claimForEdit } f
 import { myLockRows, touchMyLock, noteHeard } from '$lib/lockHeld'; // 80a K3 / K6
 import { gatedUuid } from '$lib/lockTrust';
 import { applyDrawLive, applyDrawEnd } from '$lib/drawMode';
-import { applySimulate, applySimVote, applySimHandoff, physicsExternalMove, applyThrow, applyHit, simulating, simPaused, remoteSimulating } from '$lib/physics';
+import { applySimulate, applySimVote, applySimHandoff, physicsExternalMove, noteRunPose, yieldOrphanedRun, applyThrow, applyHit, simulating, simPaused, remoteSimulating } from '$lib/physics';
 import { noteRemoteMove } from '$lib/moveSmoothing';
 import { noteRemoteHit, endKnockPrediction } from '$lib/knock';
 import { applyJointCreate, applyJointDelete, applyJointsSnapshot, sendJoints } from '$lib/joints';
@@ -1664,6 +1664,7 @@ export class PeerConnection {
 					// B5: the sending peer is the CLAIM, so two carry streams cannot
 					// fight over one crate.
 					physicsExternalMove(data.uuid, conn.peer);
+					noteRunPose(data.uuid, data.pos, data.rot, conn.peer); // mac-play-sim-successor: a take-over's velocities
 				} else if(data.type == 'throw') {
 					// B5: a peer's EXACT release. Initiator-only, never re-broadcast —
 					// the flight itself replicates through the existing move stream.
@@ -2598,6 +2599,9 @@ export class PeerConnection {
 		// football's late joiner mid-match is the case). The start message's own shape, so
 		// an older joiner applies it exactly as it applies the live one, and held with the
 		// singletons — a running sim is content about THIS room.
+		// mac-play-sim-successor: a run we kept stepping alone while offline gives way BEFORE it could be pushed here
+		// (the room kept its game running meanwhile; the push from their side makes us adopt it)
+		yieldOrphanedRun({ downMs: opts?.heal ? Date.now() - (this.windowOpenedAt.get(peerId) ?? Date.now()) : 0 })
 		if (!holdContent && get(simulating))
 			conn.send({ type: 'simulate', running: true, paused: get(simPaused), peerId: this.peer.id })
 		// module state is the one PER-PEER payload in the get* family (each peer

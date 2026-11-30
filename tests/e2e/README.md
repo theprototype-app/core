@@ -46,7 +46,7 @@ lock: the suites listed in `tests/e2e/lock.json`. Every roadmap-38 PR keeps it g
 
 | Suite | Locks |
 |---|---|
-| `lock-settings` | every settings row of the handoff's `settings-inventory.json`: its storage key, default, scope (device vs shared = does it broadcast), side effects (stores, `<html>` attributes, dialogs, downloads), and that it reads its default again after being put back |
+| `lock-settings` | every settings row of the handoff's `settings-inventory.json`: its storage key, default, scope (device vs shared = does it broadcast), side effects (stores, `<html>` attributes, dialogs, downloads), and that it reads its default again after being put back. The verify run is four suites, `lock-settings` and `lock-settings-b`/`-c`/`-d`, each well under the 8-minute cap (Shortcuts is split by row between b and c; the parts are listed at the top of `lock-settings.test.cjs`) |
 | `lock-dragrow` | the DragRow contract on every kind of scrub field (transforms + units, inspector values, shader vectors, Animation fields): scrub, Shift/Ctrl, dead zone, click-to-type live, Enter/Escape/Tab, arrows, wheel, undo steps, live broadcast, min/max clamp |
 | `lock-dragrow-sync` | two peers (local signaling): a scrub reaches the peer WHILE dragging, typed values and undo replicate |
 | `lock-shortcuts` | the keymap registry (= the `?` sheet), the sheet itself, and the FOCUS RULES as a routing table: for each focus scope (viewport, node editor, UV, Animation, Shader, HUD, text field, open modal) which command every key fires |

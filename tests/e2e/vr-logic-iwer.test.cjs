@@ -262,6 +262,19 @@ h.run(async () => {
 	// ---- R. a desktop peer's edit redraws the panel ------------------------------------------------------
 	if (want('R')) {
 		console.log('\n=== R. B edits on the desktop ===');
+		// fix-test-health-1: A has HELD the box since row 0 selected it (80a K3, the default "Lock while selected"
+		// mode: a peer's edit of an object somebody holds is refused and healed back). A lets go first (Release:
+		// out of the selection); the panel stays on the box's flow, and B's edit is then B's to make.
+		await g((u) => window.__tp.test.v1.lockControl.letGoOf([u]), ids.box);
+		await settle(4);
+		d = await dbg();
+		h.check(d.open && d.visible && d.graphId === ids.box, `letting go of the box keeps the panel on its flow (${JSON.stringify({ open: d.open, visible: d.visible, graph: d.graphId === ids.box })})`);
+		await h.eventually(
+			() => B.page.evaluate((u) => { let v; window.__tp.test.v1.lockedObjects.subscribe((x) => (v = x))(); return JSON.stringify(v ?? {}).includes(u); }, ids.box),
+			(held) => held === false,
+			'B sees the box let go',
+			10000
+		);
 		const draws0 = (await dbg()).panelDraws;
 		await B.page.evaluate(([gid, nid]) => window.__tp.test.v1.nodesHandler.setNodeData(nid, { label: 'Turn rate' }, gid), [ids.box, ids.s]);
 		await h.eventually(async () => (await dbg()).cards.find((c) => c.id === ids.s)?.label, (l) => l === 'Turn rate', "B's rename shows on A's panel", 10000);

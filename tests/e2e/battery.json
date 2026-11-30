@@ -953,6 +953,7 @@
 		"race-vr-shadows-iwer": 123,
 		"reload-memory": 72,
 		"reload-rejoin": 290,
+		"remote-bodies-1fps": 120,
 		"render-seam": 18,
 		"reset-windows": 10,
 		"resize-observer-loop": 1160,

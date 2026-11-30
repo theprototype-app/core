@@ -3584,6 +3584,53 @@ sub-entry with its line: grep the index for a word, then read this file from tha
 
 ## UI design system (redesign epic)
 
+- **SHADOWS ARE REDRAWN ONLY WHEN SOMETHING CHANGES (mac-shadow-cubes #718 + mac-sun-creep-2, 1.89)** —
+  `render/shadowUpdates.js` wraps `renderer.shadowMap.render` and drives three's per-light `shadow.autoUpdate/needsUpdate`.
+  Casters are checked on the first shadow pass of a frame (a frame = one task, closed by a microtask), lights on every
+  pass; instanced casters by content (instance matrices with the same MATRIX_EPS as plain casters: kit batches hold
+  resting physics bodies); skinned by pose; a view-fitted frustum through updateMatrices. Whole-world:
+  `markShadowsDirty(reason)` (Play, scene load, Shadow detail, governor, drawn level). A/B:
+  `setShadowUpdatesEnabled(false)` = three's every-frame redraw. Why: `shadowUpdateWhy()`. Code that changes casters and
+  renders again SYNCHRONOUSLY in the same task must call markShadowsDirty. GOTCHA: THE EDITOR DRAWS THE SCENE 3x A
+  FRAME, the later passes with every object hidden; three redrew every shadow map in each. Anything per-pass that
+  compares scene state reads those passes as changes. Suite `shadow-updates` (battery).
+  · charController (mac-sun-creep-2): a walk START (capsule not where it was left) inside something solid is lifted out
+  up to 0.3 m (START_LIFT, the autostep height) by a downward shape cast; taller = a wall, left to the controller; the
+  per-frame walk never runs the check.
+- **65 (65-walk #702) — WALK ON LEGS.** A constraint kind `walk` on the BODY (`userData.constraints`, normalized by
+  gaitCore.normalizeWalkFields: hull, legs [{foot, home}], stride, stepHeight, stepTime, follow, mode distance | clock); an
+  older peer keeps it verbatim and its legs rest. gaitRuntime (rides the constraint chunk) plants the feet per tab and hands
+  them to the legs' existing ik2 / ikchain as `point` overrides (ik2 with no pole gets an auto pole, knees up and out); the
+  hull lift / tilt is the walk entry's own apply through the runtime's base rule (walkPoseFor), and a walk runs first in its
+  stack. On a dynamic body in a running sim only the entries posing its parts run. Ground: walkGround (rapier
+  castRayAndGetNormal via physics.colliderOwnerOf, walkers and sensors skipped / scene meshes through a 2 m XZ grid, moved
+  meshes re-boxed once a frame / the ground plane). walkLanding at mid-step: normal within 40 degrees, no edge against the
+  surface's own plane, within reach; gaitCore.reachLift clamps the hull lift to every leg's reach band. Standing still, a
+  landing aims at the exact home (clock mode steps any foot > 1 mm off: the tabs agree). GOVERNOR: nearest the camera walk,
+  budget max(3 ms, 30 % of the frame), resetGovernor(). Make it walk = walkPreset.findLegs / planWalk (pure) +
+  constraintEdit.makeItWalk (the write; walkPreset must not import constraintEdit or it splits into its own chunk). nodeIn /
+  hullOf keep the node last found per object, checked on every use. Flow node walkonlegs; rig kind walk. Suites: vitest
+  walk, walkPreset; e2e walk-65 (battery), walk-65-lab (films / cost / sync / old).
+- **65-servo (#701): `servo` / `stroke` constraint kinds.** rig/servoCore.js (pure) = the move as a function of {value,
+  from, at, speed, ease} and sessionNow(); the live command per servo = the record (adopted whenever it changes: an undo
+  snaps) or a flow command (Set Joint Target, derived per peer from the trigger's shared stamp, never sent), the newer
+  wins; constraintEdit.setConstraintsFor stamps a LOCAL goal edit (from = where it stands, at = now; `stamp: false` on
+  receive). `stroke` lives on the DRIVING joint and orders nothing (dependenciesOf skips it), so it runs in the joint's
+  pass before the look_at pair; it bisects rest -> pose and reports f, and the runtime notes `held` = f x the servo's
+  value so a new command starts from the stop. flowRuntime: an object whose effects are all constraint effects
+  (constraintweight / constrainttarget / jointtarget) takes NO flow base (a base captured while posed leaked into every
+  park). CONSTRAINT_KINDS order since the 1.89 union: [..., 'walk', 'servo', 'stroke'] (servo appends after walk);
+  `walkonlegs` is NOT in servo's CONSTRAINT_EFFECTS (card). Suites: vitest servo65, e2e servo-65 (SERVO_PART=old +
+  SERVO_OLD_URL for an older build).
+- **108 PEOPLE (#689): `where_are_users` people fields.** The pure rules are in `src/lib/connector/peopleCore.js` (imports
+  nothing); the store reads are `addPeopleFields` in `whereAreUsers.js`. kind = userdata slot 6 only; role = youOf's words
+  (`host` iff no sessionHost for the person, or the peer is sessionHost; with no rolesInfo everyone else is `guest`);
+  device = peerFacts.device or peerHands active; scene = peerScenes row, elsewhere via elsewhereThan; mode = peerPlayModes /
+  isLocked === true; holding = the lockedObjects winner by holderOf (the person's own row uses selectedObjects), at most 8,
+  then holdingMore; `dataNote` on every answer. peerScenes is loaded beside whereAreUsers (like throughCamera). In a
+  look-only (read scope) connection `status` gives the same people list: you only, plus `otherPeople` as a count (int-3).
+- **108 LOFT (#694)**: a heavy vector shape or loft keeps its RECORD in its create / delete undo step, not its
+  triangles (a 36k-triangle loft used to pass the 5 MB snapshot limit and could not be undone).
 - All UI follows the redesign spec kept in the `cloud` repo: `docs/design/redesign/SPEC.md`
   (mockups in `docs/design/redesign/mockups/`). Locally that is
   `../cloud/docs/design/redesign/` from this checkout (`theprototype-app/cloud`).
@@ -3699,6 +3746,22 @@ sub-entry with its line: grep the index for a word, then read this file from tha
 
 ## Hard-won gotchas (do not rediscover)
 
+- **NUMBER FIELDS DO MATHS (mac-number-maths, 1.89).** DragRow: a plain number still applies LIVE; text that
+  `classifyNumberText` calls maths waits for Enter/blur and is evaluated by `$lib/numberMaths` (never eval). A relative
+  edit (`+=`) on a multi-selection needs the owner's `onrelative`; without it a mixed field refuses it.
+- **KEYBOARD PATH (mac-keyboard-path #715, mac-keyboard-path-2 #721, 1.89).** A pill row is ONE Tab stop:
+  `use:roving={{ item, axis: 'both', wrap: true, selected }}` (keyboardNav.js); a `tp-seg` row is `use:roving={SEG_ROW}`.
+  Arrows MOVE and never press (a pill press reapplies and replicates). roving's stop follows the pressed pill until the
+  keyboard has been in the row, and re-applies when a row that mounted hidden is shown (ResizeObserver). A panel or
+  window root takes `use:escapeReverts`: Escape in a plain text field reverts to its text at focus and blurs before
+  `change` fires; it runs BEFORE a field's own (delegated) key handler, so a field with an Escape of its own says so with
+  `data-own-escape` (or the action's `skip`); DragRow keeps its own Esc; the code editor is never touched; modal dialogs
+  do not take it (their Escape closes and discards). The typing-field ring rule is `.tp-ui`-wide (focus.css);
+  `colorAreaKeys` on ColorWrapper makes the picker's 2D area one stop.
+- **SAFARI: AUDIO AND CLIPBOARD (mac-safari-fixes-1 #708, 1.89).** WebKit's AudioContext has a fourth state,
+  'interrupted': resume through `audioEngine.resumeAudio` (`resumable` = suspended | interrupted), never a local
+  `state === 'suspended'` check. A clipboard write must be ISSUED inside the click before any await: pass the slow part
+  as a promised ClipboardItem value (`copyDiagnostics`, MomentDialog copyPicture).
 - **THE BUILD'S FILE COUNT IS A PRODUCT LIMIT, AND ROLLDOWN'S DEFAULT SPLIT BLOWS IT (fix-export-files,
   1.74 hotfix).** An exported game copies every file `build/export-manifest.json` lists and itch.io refuses
   a zip of more than 1,000; 1.74.0 listed 1,056 (the count crept ~+30 a release) and EVERY export failed its
@@ -3723,6 +3786,11 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   build's `PLAYER_PRIMES` (paths) and e2e play-entry's `RUNTIME_PRIMES` (chunk names) are both built from
   it, and tests/unit/bootChunkGroups.test.js goes red if play-entry keeps a list of its own. A new module
   a player fetches on /play goes in that list only (export-primes-check).
+  · **mac-export-file-diet (#720, 1.89)**: a second merge pass joins small editor-only boot groups that no PLAYER
+  trigger fetches on /play. A player trigger is a lazy entry reached from /play's roots without passing through an
+  editor surface; PLAYER_PRIMES mirrors play-entry's RUNTIME_PRIMES. The growth cap is 0, so every load a person can
+  start fetches the same code. 900 -> 852 files. `TP_BOOT_CHUNKS_RELAX=0` rebuilds the old split (A/B a post-union red
+  with it first). The build prints its headroom and warns from 890 files.
 - **SVELTEKIT 3 SHALLOW ENTRIES ARE ASYNC, AND THEIR STATE IS A STRING (sk3).** Both history markers
   (play's `tpPlay`, the Back stack's `tpBack`) go through `src/lib/shallowHistory.js` and nowhere else.
   `goto(url, {shallow, state})` (and the deprecated `pushState`) push the entry only after an awaited route
@@ -6223,6 +6291,15 @@ docs/tf EC2 w/ discovery + /stats since #13-J) via `https://theprototype.app:517
 of the page.** A shortcut is pressed as `ControlOrMeta+…` (never `Control+` alone: it is Cmd on a Mac), and a label
 or tooltip that names a key is read from the page (which knows its platform), never hard-coded in the suite; a
 suite that cannot run on a host goes in `tests/e2e/battery-host-skip.json` with its reason, never a silent skip.
+**Suite notes (1.89, from the lanes):** `h.connect(from, to)`: `to` is the HOST, and a reload of `to` re-links by
+itself (no card). A two-peer edit of an object the other page has selected is refused by the lock gate (default "Lock
+while selected", 80a): let go first (`lockControl.letGoOf`) when a row means the peer's edit to land (fix-test-health-1,
+mac-test-health-2). HUD suites measure the 103 H15 grid (`--hud-inset` / `--hud-gap` through a var()-sized probe), never
+16 / 7 px; lock-settings clears transient toasts before each control's idle sample (mac-test-health-2). A WebGPU suite
+takes `h.WEBGPU_ARGS`: on a Mac, headless Chromium without --enable-gpu hands WebGPU the SwiftShader fallback adapter
+(mac-cinematic-metal). When B HOSTS in a connector suite, do not set `toastsInDrawerOnly`: it hides the approval card;
+for a no-new-wire check compare windows before and after the calls (clockping every 5 s, volidx re-sent after a roles
+change) (108-people).
 **Parallel lanes**: concurrent sessions each use their own `git worktree`
 (`../theprototype-lane-*`) + own dev server port (5174-5177) + `$env:APP_URL`
 override for e2e — never share 5173 (the user's main-checkout server).

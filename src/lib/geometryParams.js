@@ -20,7 +20,7 @@ import { ARCH_SPECS } from './arch/archGeometry.js';
 // through the boot gate (builder, cleaner and rows are a lazy chunk; vectorGate.js says how a shape
 // built before the chunk lands is healed). The record is the params, so a shape edit is the ordinary
 // `geometry` message + undo entry.
-import { VECTOR_SPEC } from './vector/vectorGate.js';
+import { VECTOR_SPEC, LOFT_SPEC } from './vector/vectorGate.js'; // 108 M3: LOFT_SPEC, sweep + loft through the same gate
 // 102b-papercuts: a Box may be ROUNDED (corner radius + segments), still a Box in the file
 import { boxGeometryFor, MAX_RADIUS_SEGMENTS, DEFAULT_RADIUS_SEGMENTS } from './roundedBoxGate.js';
 
@@ -238,7 +238,8 @@ export const GEOMETRY_PARAMS = {
 		]
 	},
 	...ARCH_SPECS,
-	Vector: VECTOR_SPEC
+	Vector: VECTOR_SPEC,
+	Loft: LOFT_SPEC
 };
 
 /** Registry spec for a mesh's geometry, by three type name @param {string} gtype e.g. 'Sphere' */

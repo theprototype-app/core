@@ -16,6 +16,8 @@
 //
 // faceEdit / splineTool are loaded on first use: both sit deep in the history import family, and
 // this module is part of the assistant's static graph (and of the catalog generator's SSR load).
+import { LOFT_GTYPE, loadVectorCore } from '$lib/vector/vectorGate.js'; // 108 M3
+import { checksFor } from './loftTools.js'; // 108 M3: the result in words
 import { parentTarget } from './parentTarget.js';
 import { get } from 'svelte/store';
 import * as THREE from 'three';
@@ -66,7 +68,7 @@ const TUBE_MAX_RADIUS = 50;
 export const MIN_SIZE = 0.001;
 
 // (64-vector: a Vector shape is drawn or made by create_shape's vector kinds, never converted into)
-const TYPE_TARGETS = Object.keys(GEOMETRY_PARAMS).filter((t) => t !== 'Terrain' && t !== 'Vector');
+const TYPE_TARGETS = Object.keys(GEOMETRY_PARAMS).filter((t) => t !== 'Terrain' && t !== 'Vector' && t !== 'Loft'); // 108 M3: a loft is made, not converted
 
 /** @param {number} n */
 const r3 = (n) => Math.round(n * 1000) / 1000;
@@ -197,6 +199,9 @@ async function setGeometryOne(u) {
 	const current = geometryParamsOf(object);
 	if (!current) return { uuid, error: 'this mesh has no editable params (an import or a hand-built mesh) — use edit_mesh' };
 	if (handEdited(object) && u.force !== true) return { uuid, error: 'not changed: ' + HAND_EDITED, handEdited: true };
+	// 108 M3: a sweep / loft's rows come from the vector core chunk; the edit is refused when an older peer in the
+	// session would get a mesh too big to send, and the answer carries the result in words
+	if (current.gtype === LOFT_GTYPE) return await setLoftOne(uuid, object, current, u);
 	let gtype = current.gtype;
 	if (u.type !== undefined) {
 		const want = TYPE_TARGETS.find((t) => t.toLowerCase() === String(u.type).toLowerCase());
@@ -212,6 +217,21 @@ async function setGeometryOne(u) {
 	if (wasEdited) warnings.push('force: the hand edits were replaced by the rebuilt ' + gtype);
 	const after = objectOf(uuid);
 	return { uuid, ok: true, geometry: shapeOf(after), ...(gtype !== current.gtype ? { from: current.gtype } : {}), ...(warnings.length ? { warnings } : {}) };
+}
+
+/** 108 M3: set_geometry on a sweep / loft @param {string} uuid @param {any} object @param {any} current @param {any} u */
+async function setLoftOne(uuid, object, current, u) {
+	if (u.type !== undefined) return { uuid, error: 'type: a sweep or loft keeps its kind (make a new one with create_shape {action: "loft"})' };
+	const core = await loadVectorCore();
+	const { patch, errors, warnings } = cleanParamPatch(LOFT_GTYPE, u.params);
+	if (errors.length) return { uuid, ok: false, errors };
+	if (!Object.keys(patch).length) return { uuid, ok: false, errors: ['nothing to change: give params (twist, scaleStart, scaleEnd, segments, samples, smooth, caps, closed)'] };
+	const refusal = (await import('$lib/vector/vectorActions.js')).oldPeerRefusal(core.cleanLoft({ ...current.params, ...patch }));
+	if (refusal) return { uuid, ok: false, errors: [refusal] };
+	if (!applyGeometry(uuid, patch)) return { uuid, ok: false, errors: ['the loft could not be built from those params'] };
+	const after = objectOf(uuid);
+	const p = after?.userData?.geometryParams?.params ?? {};
+	return { uuid, ok: true, triangles: core.loftBudget(p).triangles, params: { twist: p.twist, scaleStart: p.scaleStart, scaleEnd: p.scaleEnd, segments: p.segments, samples: p.samples, smooth: p.smooth, caps: p.caps, closed: p.closed }, checks: checksFor(after), ...(warnings.length ? { warnings } : {}) };
 }
 
 /** @param {any} args */

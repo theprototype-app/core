@@ -52,6 +52,8 @@ export const TOOL_ANNOTATIONS = /** @type {Record<string, {title: string, read?:
 	list_fonts: { title: 'List fonts for 3D text', read: true },
 	create_path: { title: 'Add a path to walk along', destructive: false }, // 78 F4
 	create_vector: { title: 'Draw a flat vector shape', destructive: false }, // 64-vector
+	create_loft: { title: 'Sweep a profile along a path, or loft through sections', destructive: false }, // 108 M3
+	check_shapes: { title: 'Check a build in words', read: true }, // 108 M3
 	create_tube: { title: 'Make a tube along a path', destructive: false },
 	extrude_shape: { title: 'Extrude an outline', destructive: false },
 	create_mesh: { title: 'Make a mesh from data', destructive: false },
@@ -312,16 +314,16 @@ export const CONNECTOR_FAMILIES = Object.freeze({
 	create_shape: {
 		title: 'Make a shape',
 		summary:
-			'Make shapes the basic objects cannot: a lathe (a vase, a bowl), a tube along a path (a rail, a pipe), an extruded outline (a sign, a star), a mesh from your own vertices, 3D text, a Path to patrol, a flat vector shape or SVG, an imported glTF / GLB / OBJ model.',
-		actions: { lathe: 'create_lathe', tube: 'create_tube', extrude: 'extrude_shape', mesh: 'create_mesh', text: 'create_text', import: 'import_shape', path: 'create_path', vector: 'create_vector' }, // 78 F4 / 64-vector: a new ACTION, no new connector tool name
+			'Make shapes the basic objects cannot: a lathe (a vase, a bowl), a tube along a path (a rail, a pipe), an extruded outline (a sign, a star), a mesh from your own vertices, 3D text, a Path to patrol, a flat vector shape or SVG, a sweep (a profile along a path) or loft (a surface through sections), an imported glTF / GLB / OBJ model.',
+		actions: { lathe: 'create_lathe', tube: 'create_tube', extrude: 'extrude_shape', mesh: 'create_mesh', text: 'create_text', import: 'import_shape', path: 'create_path', vector: 'create_vector', loft: 'create_loft' }, // 78 F4 / 64-vector / 108 M3: a new ACTION, no new connector tool name
 		batch: { key: 'shapes', tool: 'create_shapes' }
 	},
 	edit_shape: {
 		title: 'Reshape or model objects',
 		summary:
-			'Change the shape of objects that exist: resize or retype in place, model faces and vertices, replace mesh data, copy or mirror, set the point an object turns about, lower the triangle count, align, boolean, merge into one mesh.',
+			'Change the shape of objects that exist: resize or retype in place, model faces and vertices, replace mesh data, copy or mirror, set the point an object turns about, lower the triangle count, align, boolean, merge into one mesh; check = a build in words (floating, buried, open, out of scale).',
 		// 102 M1: simplify; 107b-small (S1): align / distribute, boolean, convert to mesh
-		actions: { params: 'set_geometry', mesh: 'edit_mesh', update: 'update_mesh', duplicate: 'duplicate', pivot: 'set_pivot', pivot_group: 'create_pivot', simplify: 'simplify_mesh', align: 'align_objects', boolean: 'boolean_objects', convert: 'convert_to_mesh' }
+		actions: { params: 'set_geometry', mesh: 'edit_mesh', update: 'update_mesh', duplicate: 'duplicate', pivot: 'set_pivot', pivot_group: 'create_pivot', simplify: 'simplify_mesh', align: 'align_objects', boolean: 'boolean_objects', convert: 'convert_to_mesh', check: 'check_shapes' } // 108 M3: check (a read)
 	},
 	set_look: {
 		title: 'Materials, shaders, sky, light and post effects',

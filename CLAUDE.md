@@ -3267,6 +3267,36 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   summaries grep `fail~[1-9]` as well as `rc`. (7) THE EVAL MOCK has ONE `case` per tool: two lanes each adding
   `case 'list_hud'` let the first shadow the second (every play row saw a scene with no HUD). Agent contract 1.17.0;
   listing 37 tools 122,156 B / 49,533 tok; eval 94/98 (v1.87.0 81/98).
+- **108 M3 (108-loft) — SWEEP, LOFT AND A RESULT IN WORDS.** `src/lib/loft/`: `loftCore` (PURE, the 99 kernel, no second
+  kernel) = `cleanLoft` (the ONE boundary: caps 128 points a ring, 256 path points, 16 sections, 1024 sweep rings, 32 loft
+  rows, and samples LOWERED until `loftBudget` fits MAX_TRIANGLES 200k, so a wire record can never build more) +
+  `buildLoftKernel` (sweep: rotation-minimising frames by double reflection, a closed path spreads the frame mismatch over
+  the loop and turns its twist in WHOLE turns, a straight-line path's corners are MITRED (the profile stretched across the
+  bend, max 4x); loft: every section resampled to one count, one winding, the start index lined up by shape around each
+  centre (else a rotated copy corkscrews), straight or Catmull-Rom between them; one outward skin: quads + kernel n-gon
+  caps, smooth-by-angle normals off the grid, uvs) + `orderSections` (the two farthest are the ends; upward when the line
+  climbs). `loftMesh` = the BufferGeometry (+ `__topo`, so Edit Mesh opens quads) and the Inspector rows.
+  · THE SHAPE IS A RECORD: gtype `Loft` in GEOMETRY_PARAMS through `vectorGate.LOFT_SPEC`, built by the VECTOR CORE CHUNK
+  (`vectorCore.js` re-exports it). NEVER import loftCore/loftMesh from a second chunk: `loftActions` (inside the
+  vectorActions chunk) did once and rollup split them into a shared chunk = 901 export files; it reaches them through
+  `vectorCore()` and repeats three caps as numbers (loft108 pins them). The record is SELF-CONTAINED (outlines and path
+  copied in the group's frame at creation); the sources stay. `rebuildable` / heal / `vectorWireElement` cover both kinds.
+  · OLD PEERS (1.84-1.88 know vectors, not lofts): caps flag `lf`; creation is toJSON with its triangles (a heavy one
+  without, new peers rebuild) and the record they ignore; a param edit is the `geometry` message (they cannot build
+  `Loft` and drop it) + the mesh as `meshgeo` marked `loftFallback` to peers without `lf` (1.84 DROPS `vectorFallback`,
+  hence its own marker). An OLD peer's mesh edit: the receivers drop the record ON PURPOSE (a plain mesh for everyone)
+  with a toast. Over `OLD_PEER_TRIANGLES` (MAX_SNAPSHOT / 9 = 166,666) with an old peer present: create and edit refuse.
+  Old peers recompute normals on a fallback mesh (flat), the known look difference.
+  · history: a HEAVY record shape's create / delete step keeps its record, not its triangles (the 5 MB snapshot limit made
+  a 36k-triangle loft un-undoable); `applyPresence` rebuilds it and re-sends the mesh to old peers.
+  · Agent: `create_shape {loft}` = `create_loft` (mode sweep | loft; outlines by vector-shape uuid or numbers, the path a
+  vector shape / Path / tube or world points), edits through `edit_shape {params}` (set_geometry's `setLoftOne`), and
+  `edit_shape {check}` = `check_shapes` (a read): `shapeChecks.checkBuild` = floating (box contacts within 1 cm down to
+  y 0 or a terrain; says above what), inside (box >= 90% inside + the centre inside the mesh by ray parity, or under the
+  floor), open edges / holes / pieces (welded at 0.1 mm), scale against the median other object and a person; names and
+  counts, 10 per finding, `note` = names are data. Create and loft edits answer with it. Editor: Shape > Sweep along path
+  (`spline`) / Loft through sections (`layers`), one undo each. Suites: vitest `loft108`; e2e `connector-loft-108` (two
+  tabs + OLD_APP_URL, drawing paused).
 - **ROADMAP 109 (109-licence) — LICENCE AND TRADEMARK HYGIENE.** `LICENSE` stays the EXACT MIT text (only the copyright
   line, `2024-2026 AlexZ005 and contributors`): GitHub's licensee read a preface or a trailing note in it as NOASSERTION
   (measured), so the files NOT under MIT (logo, favicon, app icons, `static/library/default/ThePrototypeLogo/*`) are

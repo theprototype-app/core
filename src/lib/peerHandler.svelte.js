@@ -87,7 +87,8 @@ import { applyModuleMessage, moduleVersions, checkModuleVersions, checkPeerAppVe
 import { APP_VERSION, COMMIT_SHA } from '$lib/version.js';
 import { applyLockRequest, applyUnlock, applyLockDenied, applyRemoteLock, applyLockReject, yieldLostLocks, gateLockedEdit, dropPeerLockState, healLinkLocks, startLockLifecycle, releaseEditLock } from '$lib/lockControl';
 import { applyLockMode, lockModeMessage, registerLockModeHooks, claimForEdit } from '$lib/lockMode'; // 80a K15
-import { myLockRows, touchMyLock, noteHeard } from '$lib/lockHeld'; // 80a K3 / K6
+import { myLockRows, touchMyLock, noteHeard, nameOf } from '$lib/lockHeld'; // 80a K3 / K6 (+ nameOf: 108 M3's old-peer toast)
+import { isLoftObject } from '$lib/vector/vectorGate.js'; // 108 M3 (a boot leaf)
 import { gatedUuid } from '$lib/lockTrust';
 import { applyDrawLive, applyDrawEnd } from '$lib/drawMode';
 import { applySimulate, applySimVote, applySimHandoff, physicsExternalMove, applyThrow, applyHit, simulating, simPaused, remoteSimulating } from '$lib/physics';
@@ -2247,7 +2248,17 @@ export class PeerConnection {
 					applyVerts(data.uuid, data.indices, data.position);
 				} else if(data.type == 'meshgeo') {
 					// 64-extrude: a solid's mesh sent for builds WITHOUT vector shapes; we rebuild it from the record
-					if (!data.vectorFallback) applyMeshGeo(data.uuid, data.positions, data.groups, data.uvs, data.faceCounts, data.faceTris, data.colors);
+					// (108 M3: `loftFallback` is the same for sweeps and lofts, sent to builds without the `lf` cap)
+					if (!data.vectorFallback && !data.loftFallback) {
+						// 108 M3: a build without lofts edited a loft's MESH. Its own copy cannot rebuild from the record,
+						// so the record goes here too, on purpose: the object is a plain mesh for everyone from now on
+						const target = /** @type {any} */ (get(objectsGroup)?.getObjectByProperty('uuid', data.uuid));
+						if (isLoftObject(target) && !this.peerCaps.get(conn.peer)?.lf) {
+							delete target.userData.geometryParams;
+							showToast(`${nameOf(conn.peer)} edited "${target.name || 'Loft'}" in an older version of the app: it is a plain mesh now (its sweep or loft settings are gone)`);
+						}
+						applyMeshGeo(data.uuid, data.positions, data.groups, data.uvs, data.faceCounts, data.faceTris, data.colors);
+					}
 				} else if(data.type == 'uvpaint') {
 					applyUvPaint(data);
 				} else if(data.type == 'uvpaintend') {

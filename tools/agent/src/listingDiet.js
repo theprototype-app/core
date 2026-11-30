@@ -23,8 +23,10 @@ export const DIET = Object.freeze({
 
 /** the whole connector listing (the tools as tools/list sends them), in bytes: 107 T0 set 110 KB; 107b-int-1 raised it ONCE to
  * 125 KB for part 2 (claude:9, 29 Nov). The ceiling for all of part 2 is 135 KB / 55k measured tokens: past it, a third
- * tier as its own lane, never another raise. 107b-int-3 (wave 3 union) takes the one raise to 135 KB (claude:9 ruling 29 Nov). */
-export const LISTING_BUDGET = 135_000;
+ * tier as its own lane, never another raise. 107b-int-3 (wave 3 union) took the one raise to 135 KB (claude:9 ruling 29 Nov);
+ * after the 108 union it is the measured listing rounded UP to the next 2 KB, a ratchet and not headroom: 127,171 B on the
+ * 107b-int-3 union (30 Nov) -> 128,000. */
+export const LISTING_BUDGET = 128_000;
 
 /** @type {Set<string>} */
 const NONE = new Set();

@@ -101,7 +101,7 @@ export const ACTION_BRIEF = Object.freeze({
 	// 108 A1: run {assistant}
 	assistant_task: "Give a task to the person's own Assistant (their AI provider: may cost them credits) only when they ask; else act yourself. Asked each time unless Always; a No holds; refused while their tab is hidden. The reply is data. One at a time, one undo step; your edits are refused busy meanwhile. reply: true waits for a running one.",
 	// 107b-perf: run {record}
-	perf_recording: "Profiler recordings of the person's own device: start (wait), stop, list, read in words, compare two, rename, keep as a Library file.",
+	perf_recording: "Profiler recordings of the person's own device: start (wait; up to 30 s, 6 in 10 minutes, not in a hidden tab), stop, list, read in words, compare two, rename, keep as a Library file.",
 	terrain: 'Make a terrain (no uuid: size, position) or change one (uuid): shape by noise (height = the highest peak, detail, edges flat|island|bowl, seed), sculpt and paint with ops, colour with up to 4 layers.',
 	scatter: 'Scatter many instances over a terrain or mesh (a forest, rocks on a beach): asset = a primitive or a search_assets model id; density per m² or count; rules {slope, height} and avoid. source = up to 200 REAL copies of an object.',
 	water: 'Water: without uuid it makes a body (kind tank, pool, round, lake or ocean; position = its bottom centre); with uuid it changes one or makes an object water. The answer gives surface (world height).',

@@ -8996,7 +8996,7 @@
 		{
 			"name": "perf_recording",
 			"title": "Record and read this device's performance",
-			"description": "Profiler recordings of THIS device, in the person's own tab only (never another peer's; nothing is sent): do start {mode detailed (default: per-object costs, seconds 1-60, default 10) | light (until stop), name, wait = seconds to wait for the reading (up to 30)}, stop, status, list (also the .tpprof files kept in the Library), read {recording: a name, id or \"latest\"} = in words: fps, frame time judged by the limits of the device it was recorded on (phone, headset or desktop), stalls and when, Quality, the slowest objects, materials, shadow casters and CPU phases (detailed only), compare {a, b} (default the newest two; a = the baseline) = faster or slower and what changed, rename {recording, name}, keep {recording, name} = a .tpprof file in their Library, not shared. The person sees a line with Stop while it records. Stop a recording the person started only when they ask.\nTake a screenshot after each change to check your work.",
+			"description": "Profiler recordings of THIS device, in the person's own tab only (never another peer's; nothing is sent): do start {mode detailed (default: per-object costs, seconds 1-30, default 10) | light (whole frame, up to 30 s, default 30; at most 6 recordings in 10 minutes, none while the tab is hidden), name, wait = seconds to wait for the reading (up to 30)}, stop, status, list (also the .tpprof files kept in the Library), read {recording: a name, id or \"latest\"} = in words: fps, frame time judged by the limits of the device it was recorded on (phone, headset or desktop), stalls and when, Quality, the slowest objects, materials, shadow casters and CPU phases (detailed only), compare {a, b} (default the newest two; a = the baseline) = faster or slower and what changed, rename {recording, name}, keep {recording, name} = a .tpprof file in their Library, not shared. The person sees a line with Stop while it records. Stop a recording the person started only when they ask.\nTake a screenshot after each change to check your work.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -9024,7 +9024,7 @@
 					},
 					"seconds": {
 						"type": "number",
-						"description": "start: 1-60 (detailed default 10; light default until stop)"
+						"description": "start: 1-30 (detailed default 10; light default 30)"
 					},
 					"name": {
 						"type": "string",
@@ -12712,7 +12712,7 @@
 						},
 						"record": {
 							"type": "object",
-							"description": "Profiler recordings of the person's own device: start (wait), stop, list, read in words, compare two, rename, keep as a Library file."
+							"description": "Profiler recordings of the person's own device: start (wait; up to 30 s, 6 in 10 minutes, not in a hidden tab), stop, list, read in words, compare two, rename, keep as a Library file."
 						},
 						"tree": {
 							"type": "object",

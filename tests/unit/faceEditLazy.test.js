@@ -6,7 +6,7 @@
 //      `import('faceEdit')` (the debug hook, agent tools) is adopted, so the viewport's accessor sees that session;
 //   4. the boot half is the SAME store instances faceEdit re-exports (agent tools / e2e read `fe.faceEditObject`).
 // Counterfactual: on v1.78.0 meshGeoApply / faceEditState / faceEditLazy do not exist (every import here fails).
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, beforeAll } from 'vitest';
 import * as THREE from 'three';
 
 vi.mock('$lib/objectActions', () => ({ selectObject: () => {}, deselectObject: () => {}, moveObjectToGroup: () => {}, duplicateObject: () => null }));
@@ -62,25 +62,34 @@ describe('faceEdit on demand (102-boot-diet-2)', () => {
 		expect(lazy.faceEditNow()).toBe(null);
 	});
 
-	it('3. the loader: a direct import is adopted, and withFaceEdit is synchronous once loaded', async () => {
-		// the debug hook / agent tools import the module directly, not through the loader
-		const fe = await import('../../src/lib/faceEdit.js');
-		expect(lazy.faceEditNow()).toBe(fe);
-		let ran = false;
-		const out = lazy.withFaceEdit((m) => {
-			ran = true;
-			return m === fe;
-		});
-		expect(ran).toBe(true); // same tick: not a Promise
-		expect(out).toBe(true);
-		expect(await lazy.loadFaceEdit()).toBe(fe);
-	});
+	describe('once something imports faceEdit directly', () => {
+		// the debug hook / agent tools import the module directly, not through the loader. That first import is a cold
+		// transform of faceEdit's whole graph (~1.3 s solo, past vitest's 5 s in a loaded parallel run), so it happens
+		// here with its own budget, after tests 1 and 2 and before 3: the tests below then time only what they check.
+		beforeAll(async () => {
+			expect(lazy.faceEditNow()).toBe(null); // nothing loaded it yet: the adoption below is this direct import's
+			await import('../../src/lib/faceEdit.js');
+		}, 60_000);
 
-	it('4. faceEdit re-exports the boot half as the same instances', async () => {
-		const fe = await import('../../src/lib/faceEdit.js');
-		for (const name of ['faceEditObject', 'faceEditOp', 'faceEditSelectedTris', 'meshEditHotkeys', 'meshGizmoEnabled', 'vrFaceCap', 'knifePreview', 'lookupEditable', 'registerEditProxy', 'triangleCount'])
-			expect(fe[name], name).toBe(state[name]);
-		expect(fe.applyMeshGeo).toBe(applyMeshGeo);
-		expect(fe.VR_FACE_CAP).toBe(state.VR_FACE_CAP);
+		it('3. the loader: a direct import is adopted, and withFaceEdit is synchronous once loaded', async () => {
+			const fe = await import('../../src/lib/faceEdit.js');
+			expect(lazy.faceEditNow()).toBe(fe);
+			let ran = false;
+			const out = lazy.withFaceEdit((m) => {
+				ran = true;
+				return m === fe;
+			});
+			expect(ran).toBe(true); // same tick: not a Promise
+			expect(out).toBe(true);
+			expect(await lazy.loadFaceEdit()).toBe(fe);
+		});
+
+		it('4. faceEdit re-exports the boot half as the same instances', async () => {
+			const fe = await import('../../src/lib/faceEdit.js');
+			for (const name of ['faceEditObject', 'faceEditOp', 'faceEditSelectedTris', 'meshEditHotkeys', 'meshGizmoEnabled', 'vrFaceCap', 'knifePreview', 'lookupEditable', 'registerEditProxy', 'triangleCount'])
+				expect(fe[name], name).toBe(state[name]);
+			expect(fe.applyMeshGeo).toBe(applyMeshGeo);
+			expect(fe.VR_FACE_CAP).toBe(state.VR_FACE_CAP);
+		});
 	});
 });

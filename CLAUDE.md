@@ -3449,6 +3449,25 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   hides, so the "Physics stopped" toast never reached a player; the hold's Play half is `WorldHeldNotice` (App root,
   beside PlayBanner: up exactly as long as the hold, Resume button + P, since shortcuts stand down in Play). Anything
   a PLAYER must read needs a Play-visible surface, not a toast.
+- **A GUEST'S WALLS ARE A QUERY WORLD OF ITS OWN** (mac-play-walls-guest). `world` exists only on the STEPPING peer, so
+  every other peer in Play had no colliders at all: its walker fell to the 'plane' tier and walked through every wall,
+  gate and step whenever the host's world ran (host in Play, or back in the editor with the run still going; measured
+  4 m behind a 1.5 m wall). The walker, the built-in flier and a pack door's moving leaf now ask
+  `physics.playerWorldRuntime()` (never `physicsRuntime()`, which stays "the world this peer STEPS" for every
+  authority reader): the stepping world, else, while a PEER steps, a QUERY WORLD (`sim/queryWorld.js`) built from this
+  peer's own scene with startSimulation's collider specs (every top-level object; sensors and water left out, the
+  walker passes them), the bodies the other peer simulates and flow-animated platforms as KINEMATIC COPIES of their
+  replicated poses, the ground slabs and the scatter. Stepped for queries only (no gravity, no dynamic, no events),
+  rescanned every 250 ms or on a graph / revision / lock change (a row is rebuilt only when its key moved; the spec
+  is measured only then), freed when we step, when the run stops, or 2 s after the last ask. A stepping peer that
+  LEAVES leaves its walls (the query world stays until Play ends); a run that STOPS takes them, as from its own
+  player. Nothing on the wire, no save, the owner unchanged. Touch judging was already per player (sensors 78 F10,
+  kit pickups, checkpoints/portals): the PLAYER'S OWNER DECIDES, and the host never sees a guest's capsule (it lives
+  in the guest's query world, which has no event queue), so nothing fires twice. A unit mock of `$lib/physics` for
+  the walker must export `playerWorldRuntime` (vitest throws on a missing mock export, and the walker's catch then
+  reads "no world"). Cost on the Mac, the Tavern: 368 colliders, ~0.7 ms a frame (step 0.09, scan 0.6 avg / 7 ms max
+  every 250 ms), 393 KB of world state beside the host's 410 KB. `sim/queryWorld.js` is imported STATICALLY: a lazy
+  import minted a chunk and the build's 900-file ceiling is exact.
 - **A LEVEL WITH NO DYNAMIC BODY STARTS NO SIMULATION, so its walker collides with nothing** — every kit level ships a
   crate or a barrel for that reason (levelTemplates unit test).
 - **A sliced load changes what "right after" means.** Since 33-scene-load, `applySession` empties the objects before

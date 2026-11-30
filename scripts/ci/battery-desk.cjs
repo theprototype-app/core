@@ -21,6 +21,7 @@
 //   node scripts/ci/battery-desk.cjs run --only a,b,MOD:untangle ...
 //   node scripts/ci/battery-desk.cjs queue --workers 4 --port 5600 --out dir --name u1 [--resume] [--slot prefix] [--local-workers M]
 //   node scripts/ci/battery-desk.cjs run|queue ... --dry-run | --no-host-skip   # the host skip list (below)
+//   node scripts/ci/battery-desk.cjs queue ... --no-built; APP_URL=<built> ... run --built-only   # the built-app pass (below)
 //   node scripts/ci/battery-desk.cjs baseline save <tag> <out-dir>...      # record a tag's runs
 //   node scripts/ci/battery-desk.cjs diff [--baseline tag|file] <out-dir>...  # exit 1 when anything is NEW
 //   node scripts/ci/battery-desk.cjs flakes [--days 30]                    # flake rate per suite
@@ -76,12 +77,12 @@ const ROOT = path.resolve(__dirname, '..', '..');
 const STATE = process.env.BATTERY_STATE || path.join(process.env.XDG_STATE_HOME || path.join(os.homedir(), '.local', 'state'), 'theprototype', 'battery');
 
 /**
- * @typedef {import('./battery.cjs').Battery & { modules?: Record<string, number>, desk?: { 'prod-host'?: string[], 'peer-self'?: string[], gpu?: string[], software?: string[], local?: string[] },
+ * @typedef {import('./battery.cjs').Battery & { modules?: Record<string, number>, desk?: { 'prod-host'?: string[], 'peer-self'?: string[], gpu?: string[], software?: string[], local?: string[], built?: string[] },
  *   exclude?: Record<string, string[]> }} DeskBattery
  * @typedef {{ rc: number|null, secs: number, pass: number, fail: number, last: string, fps: string[] }} Attempt
  * @typedef {{ name: string, status: 'pass'|'flaky'|'red'|'gone'|'host-skip', first: Attempt, retry?: Attempt, fps: string[] }} DeskResult
  * @typedef {{ suite: string, why: string }} HostSkip
- * @typedef {{ name: string, root: string, commit: string, slot: string, started: string, secs: number, results: DeskResult[], hostSkip?: { platform: string, suites: HostSkip[] } }} DeskRun
+ * @typedef {{ name: string, root: string, commit: string, slot: string, started: string, secs: number, results: DeskResult[], hostSkip?: { platform: string, suites: HostSkip[] }, builtLeft?: string[] }} DeskRun
  * @typedef {{ tag: string, commit: string, made: string, runs: string[], suites: Record<string, { status: string, fps: string[] }> }} Baseline
  */
 
@@ -307,15 +308,43 @@ function opt(argv, flag) {
  * the selection's order; `names` never holds one of them.
  * @param {DeskBattery} b @param {string[]} argv @param {((subset?: string[]) => string[])|null} split
  * @param {{ list?: Record<string, HostSkip[]>|null, platform?: string }} [host] the skip file and platform (default: read them)
- * @returns {{ names: string[], sel: any, skipped: HostSkip[], platform: string }}
+ * @returns {{ names: string[], sel: any, skipped: HostSkip[], platform: string, leftBuilt: string[] }}
  */
 function pickSuites(b, argv, split, host = {}) {
 	const platform = host.platform ?? hostPlatform();
 	const entries = hostSkips(b, host.list !== undefined ? host.list : loadHostSkip(argv), platform);
-	const { names: all, sel } = pickAll(b, argv, split);
-	if (argv.includes('--no-host-skip') || !entries.length) return { names: all, sel, skipped: [], platform };
+	const { names: picked, sel } = pickAll(b, argv, split);
+	const { names: all, leftBuilt } = builtPick(b, argv, picked);
+	if (argv.includes('--no-host-skip') || !entries.length) return { names: all, sel, skipped: [], platform, leftBuilt };
 	const why = new Map(entries.map((e) => [e.suite, e]));
-	return { names: all.filter((n) => !why.has(n)), sel, skipped: /** @type {HostSkip[]} */ (all.filter((n) => why.has(n)).map((n) => why.get(n))), platform };
+	return { names: all.filter((n) => !why.has(n)), sel, skipped: /** @type {HostSkip[]} */ (all.filter((n) => why.has(n)).map((n) => why.get(n))), platform, leftBuilt };
+}
+
+/**
+ * THE BUILT-APP PASS (mac-built-app). `desk.built` (battery.json) names the suites that need the BUILT app
+ * (scripts/serve-build.cjs: the export manifest, the build's chunks, its CSP, a release build beside it); on a dev
+ * server they are red or only SKIP. A desk that serves one runs them apart from the dev-server workers:
+ * `--no-built` leaves them out of this run (and says so: `built: N suites left to the built pass ...`), and
+ * `--built-only` runs only them, with APP_URL on the built server, in a tree that has build/ and .svelte-kit/output
+ * (scripts/ci/mac-desk/built.sh does both). Neither flag: the desk runs them where it always did. Pure.
+ * @param {DeskBattery} b @param {string[]} argv @param {string[]} names @returns {{ names: string[], leftBuilt: string[] }}
+ */
+function builtPick(b, argv, names) {
+	const only = argv.includes('--built-only');
+	const none = argv.includes('--no-built');
+	if (!only && !none) return { names, leftBuilt: [] };
+	if (only && none) throw new Error('--built-only and --no-built: one run is either the built-app pass or the rest, not both');
+	const known = new Set(deskEntries(b).map(([n]) => n));
+	const built = new Set(b.desk?.built ?? []);
+	const stale = [...built].filter((n) => !known.has(n));
+	if (stale.length) throw new Error(`battery.json desk.built: not a desk suite, remove: ${stale.join(' ')}`);
+	if (only) return { names: names.filter((n) => built.has(n)), leftBuilt: [] };
+	return { names: names.filter((n) => !built.has(n)), leftBuilt: names.filter((n) => built.has(n)) };
+}
+
+/** the one line a --no-built run and its summary print @param {string[]} names */
+function builtLine(names) {
+	return `built: ${names.length} suites left to the built-app pass${names.length ? ` (run --built-only): ${names.join(' ')}` : ''}`;
 }
 
 /** @param {DeskBattery} b @param {string[]} argv @param {((subset?: string[]) => string[])|null} split */
@@ -341,11 +370,13 @@ function pickAll(b, argv, split) {
 /**
  * --dry-run: what a run of this command line would run, and the host-skip line, on stdout; nothing is run or
  * written. @param {string} cmd @param {string[]} names @param {HostSkip[]} skipped @param {string} platform
+ * @param {string[]} [leftBuilt] the built suites a --no-built run leaves to the built-app pass
  */
-function dryRun(cmd, names, skipped, platform) {
+function dryRun(cmd, names, skipped, platform, leftBuilt = []) {
 	console.log(`DRY-RUN ${cmd}: ${names.length} suites would run${names.length ? `: ${names.join(' ')}` : ''}`);
 	console.log(hostSkipLine(platform, skipped.map((s) => s.suite)));
 	for (const s of skipped) console.log(`    ${s.suite}: ${s.why}`);
+	if (leftBuilt.length) console.log(builtLine(leftBuilt));
 	process.exit(0);
 }
 
@@ -356,8 +387,8 @@ async function run(argv) {
 	const of = Number(opt(argv, '--of') || 2);
 	const h = opt(argv, '--half');
 	const tier = opt(argv, '--tier');
-	const { names, sel, skipped, platform } = pickSuites(b, argv, h ? (subset) => half(b, h, of, subset) : null);
-	if (argv.includes('--dry-run')) return dryRun('run', names, skipped, platform);
+	const { names, sel, skipped, platform, leftBuilt } = pickSuites(b, argv, h ? (subset) => half(b, h, of, subset) : null);
+	if (argv.includes('--dry-run')) return dryRun('run', names, skipped, platform, leftBuilt);
 	const name = opt(argv, '--name') || `${tier ? `t${tier}` : h ? 'half' : 'run'}${h ? h.toUpperCase() : ''}`;
 	const out = path.resolve(opt(argv, '--out') || process.env.BATTERY_OUT || path.join(root, 'test-results', 'battery'));
 	if (sel) {
@@ -382,6 +413,7 @@ async function run(argv) {
 	/** @type {Map<string, DeskResult>} */
 	const results = new Map();
 	if (skipped.length) say(hostSkipLine(platform, skipped.map((s) => s.suite)));
+	if (leftBuilt.length) say(builtLine(leftBuilt));
 	// the dev server's first SSR + client graph is the slow load; one warm-up so the first suite does not pay it
 	if (url) await reachable(url);
 	for (const n of names) {
@@ -421,7 +453,7 @@ async function run(argv) {
 	// a host-skipped suite never ran: a row in <name>.json, none in the outcome log (it is no evidence of flakiness)
 	for (const s of skipped) results.set(s.suite, hostSkipResult(s, platform));
 	/** @type {DeskRun} */
-	const rec = { name, root, commit, slot, started, secs: Math.round((Date.now() - t0) / 1000), results: [...results.values()], ...(skipped.length ? { hostSkip: { platform, suites: skipped } } : {}) };
+	const rec = { name, root, commit, slot, started, secs: Math.round((Date.now() - t0) / 1000), results: [...results.values()], ...(skipped.length ? { hostSkip: { platform, suites: skipped } } : {}), ...(leftBuilt.length ? { builtLeft: leftBuilt } : {}) };
 	fs.writeFileSync(path.join(out, `${name}.json`), JSON.stringify(rec, null, 1));
 	const all = [...results.values()];
 	const n = (/** @type {string} */ s) => all.filter((r) => r.status === s).length;
@@ -433,6 +465,7 @@ async function run(argv) {
 	const hs = skipped.length ? `, ${skipped.length} host-skip` : '';
 	const summary = `BATTERY-DONE ${name} @${commit} ${slot}: ${all.length} suites, ${n('pass')} green, ${n('flaky')} flaky, ${redNames.length} red${redNames.length ? ` (${redNames.join(' ')})` : ''}, ${n('gone')} gone${hs}, ${Math.round(rec.secs / 60)} min${vs} -> ${path.join(out, name + '.json')}`;
 	if (skipped.length) say(hostSkipLine(platform, skipped.map((s) => s.suite)));
+	if (leftBuilt.length) say(builtLine(leftBuilt));
 	say(summary);
 	fs.writeFileSync(path.join(out, `${name}.done`), summary + '\n');
 	process.exit(redNames.length ? 1 : 0);
@@ -653,8 +686,8 @@ async function queueCmd(argv) {
 	const firstPort = Number(opt(argv, '--port') || 5600);
 	const slotCmd = opt(argv, '--slot') ?? process.env.BATTERY_SLOT_CMD ?? DEFAULT_SLOT;
 	const tier = opt(argv, '--tier');
-	const { names: picked, sel, skipped, platform } = pickSuites(b, argv, null);
-	if (argv.includes('--dry-run')) return dryRun('queue', longestFirst(b, picked), skipped, platform);
+	const { names: picked, sel, skipped, platform, leftBuilt } = pickSuites(b, argv, null);
+	if (argv.includes('--dry-run')) return dryRun('queue', longestFirst(b, picked), skipped, platform, leftBuilt);
 	const name = opt(argv, '--name') || (tier ? `t${tier}` : 'queue');
 	const out = path.resolve(opt(argv, '--out') || process.env.BATTERY_OUT || path.join(root, 'test-results', 'battery'));
 	fs.mkdirSync(path.join(out, 'logs'), { recursive: true });
@@ -681,6 +714,7 @@ async function queueCmd(argv) {
 	if (other) say(`[battery] the journal also holds a run of another tree (${other}): not skipping its suites`);
 	if (resuming) say(`[battery] resume: ${green.size} suite(s) already green on tree ${tree}`);
 	if (skipped.length) say(hostSkipLine(platform, skipped.map((s) => s.suite)));
+	if (leftBuilt.length) say(builtLine(leftBuilt));
 
 	// suites with no file here settle at once, as `run` does
 	const absent = picked.filter((n) => !n.startsWith('MOD:') && !fs.existsSync(path.join(root, 'tests', 'e2e', `${n}.test.cjs`)));
@@ -856,7 +890,7 @@ async function queueCmd(argv) {
 	const all = [...ran, ...skipped.map((s) => hostSkipResult(s, platform))];
 	const slotList = [...new Set(Object.values(slots))].join(',') || '-';
 	/** @type {DeskRun} */
-	const rec = { name, root, commit, slot: `queue:${slotList}`, started, secs: Math.round((Date.now() - t0) / 1000), results: all, ...(skipped.length ? { hostSkip: { platform, suites: skipped } } : {}) };
+	const rec = { name, root, commit, slot: `queue:${slotList}`, started, secs: Math.round((Date.now() - t0) / 1000), results: all, ...(skipped.length ? { hostSkip: { platform, suites: skipped } } : {}), ...(leftBuilt.length ? { builtLeft: leftBuilt } : {}) };
 	if (!argv.includes('--keep-trees')) for (let i = 1; i <= nWorkers + ownWorkers; i++) fs.rmSync(workerTree(i), { recursive: true, force: true });
 	if (!complete) fs.writeFileSync(path.join(out, `${name}.partial`), JSON.stringify(rec, null, 1));
 	else {
@@ -872,6 +906,7 @@ async function queueCmd(argv) {
 	const hs = skipped.length ? `, ${skipped.length} host-skip` : '';
 	const summary = `${head} ${name} @${commit} queue x${nWorkers} (${slotList}): ${all.length} suites, ${n('pass')} green, ${n('flaky')} flaky, ${reds.length} red${reds.length ? ` (${reds.join(' ')})` : ''}, ${n('gone')} gone${hs}, ${Math.round(rec.secs / 60)} min${vs} -> ${path.join(out, `${name}.${complete ? 'json' : 'partial'}`)}`;
 	if (skipped.length) say(hostSkipLine(platform, skipped.map((s) => s.suite)));
+	if (leftBuilt.length) say(builtLine(leftBuilt));
 	say(summary);
 	fs.writeFileSync(path.join(out, `${name}.done`), summary + '\n');
 	process.exit(!complete ? 2 : reds.length ? 1 : 0);
@@ -1015,8 +1050,13 @@ function diff(argv) {
 	const dirs = argv.filter((a, i) => !a.startsWith('--') && argv[i - 1] !== '--baseline');
 	/** @type {Baseline} */
 	const bl = JSON.parse(fs.readFileSync(file, 'utf8'));
-	const c = classify(bl, readRuns(dirs));
+	const runs = readRuns(dirs);
+	const c = classify(bl, runs);
 	console.log(`vs baseline ${bl.tag} @${bl.commit}: ${c.green.length} green, ${c.flaky.length} flaky (green on the retry), ${c.known.length} pre-existing, ${c.fresh.length} NEW, ${c.gone.length} gone`);
+	// a --no-built run whose built-app pass is not among these runs: those suites were never run, say so
+	const ran = new Set(runs.flatMap((r) => r.results.map((x) => x.name)));
+	const unrun = [...new Set(runs.flatMap((r) => r.builtLeft ?? []))].filter((n) => !ran.has(n));
+	if (unrun.length) console.log(`  ${builtLine(unrun)} -- NOT in these runs: give diff the built-app pass's out dir too`);
 	if (c.flaky.length) console.log(`  flaky: ${c.flaky.join(' ')}`);
 	if (c.known.length) console.log(`  pre-existing (same checks red on ${bl.tag}; no A/B needed): ${c.known.join(' ')}`);
 	for (const g of c.hostSkip) console.log(`  ${hostSkipLine(g.platform, g.suites)}`);
@@ -1638,4 +1678,4 @@ if (require.main === module) {
 	}
 }
 
-module.exports = { attemptOk, makeQueue, longestFirst, treeId, linkTree, resumeFrom, normalise, fingerprints, classify, coverage, e2eFiles, deskEntries, half, pickSuites, hostSkips, hostSkipLine, buildMap, formatMap, parseMap, selectTiers, readCoverage, changeOf, lockChanges, suiteRequires, releaseCheck };
+module.exports = { builtPick, builtLine, attemptOk, makeQueue, longestFirst, treeId, linkTree, resumeFrom, normalise, fingerprints, classify, coverage, e2eFiles, deskEntries, half, pickSuites, hostSkips, hostSkipLine, buildMap, formatMap, parseMap, selectTiers, readCoverage, changeOf, lockChanges, suiteRequires, releaseCheck };

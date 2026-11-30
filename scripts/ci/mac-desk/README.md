@@ -1,0 +1,83 @@
+# Mac desk battery harness
+
+What a Mac (Apple silicon, macOS) needs to run the desk battery (`scripts/ci/battery-desk.cjs`) the way a Deck or PC
+desk does. It started as two Mac batteries' lane-local files (107b-mac-battery, mac-battery-2). mac-built-app folded
+them in here with the built-app pass, so the next Mac battery starts from the repo. It is harness only: no app code,
+and no suite is changed by it.
+
+| file | what it does |
+|---|---|
+| `queue.sh` | One whole battery: `env.sh`, the sampler, the dev-server queue with `--no-built`, then the built-app pass into the same out dir |
+| `env.sh` | Source it. Sets the sibling-repo paths (scenes, modules, packs from `THEPROTOTYPE_SIBLINGS`, default the tree's parent), `PEER_CONFIG_SELF` from the tree's `.env`, the Mac's WebRTC flag, and the preload in `NODE_OPTIONS` |
+| `pw-preload.cjs` | Host fixes on every Playwright launch, listed below |
+| `slot.sh` | Stands in for `e2e-slot --dev` (lane-dev needs `setsid` and `/proc`). One dev server per queue worker, stopped by port |
+| `built.sh` | The built-app pass, described below |
+| `sample.sh` | Load, memory, swap and thermal every 30 s, beside a run |
+| `lib.sh` | Shared helpers: port listener, stop by port, wait for 200 |
+
+```sh
+bash scripts/ci/battery-snapshot.sh vX.Y.Z <dir> && (cd <dir> && npm ci --no-audit --no-fund)
+scripts/ci/mac-desk/queue.sh <dir> 8 7500 <out> u1 vX.Y.Z --release-tag vX.Y.Z --repo .
+#   dev queue on 7500-7507, the built tree on 7509, the release build on 7510
+node scripts/ci/battery-desk.cjs diff --baseline mac-vX.Y.Z <out>
+```
+
+`built.sh` uses `git describe` to find the release tag, so a snapshot tree with no `.git` needs
+`--release-tag vX.Y.Z --repo <checkout>` (queue.sh passes both on to built.sh). The pass gets the queue's selection
+(`--only`, `--list`, `--tier ... --base ...`). To run the pass alone:
+`e2e-slot --local -- scripts/ci/mac-desk/built.sh <dir> <port> --release-tag vX.Y.Z --repo <checkout> --pass <out> u1-built`.
+
+## The preload (`pw-preload.cjs`)
+
+1. Adds `E2E_CHROMIUM_EXTRA_ARGS` (the mDNS flag) to every `chromium.launch`. Older tags' helpers and the modules
+   flights do not add it themselves.
+2. On darwin, changes `--use-angle=vulkan` to metal. The modules flights pass Linux GPU flags.
+3. Maps `theprototype.app` to loopback, in the browser and in node's `dns.lookup`. This does what a Deck's
+   `/etc/hosts` line does, for desk.prod-host and the `-compat` release servers.
+   Each launch gets one `--host-resolver-rules` and one `--disable-features` switch, with every value folded in.
+   Chromium keeps only the last of each, so before the fold our MAP replaced perf-beacon's own (mac-battery-2).
+4. Sends fs writes to `/home/deck/...` to `MAC_DECK_ROOT`. About 40 suites hard-code that Deck path.
+5. With `MAC_CTRL_AS_META=1`, a `Control` in key strings becomes `ControlOrMeta`. Suites written on Linux press
+   Ctrl, and on macOS the Cmd shortcuts answer. Mouse modifiers are never changed.
+
+## The built-app pass (`built.sh`)
+
+battery.json `desk.built` lists the suites that need the BUILT app. A dev server makes them red or SKIP:
+
+- export-zip and timeline-export need the export manifest.
+- behaviours-on-demand needs the build's chunks and the vite manifest.
+- late-joiner-compat needs a release build of the last tag beside the tree.
+
+sprite2d-compat is not on the list. It needs a release build too, but its section 3.2 imports
+`/src/lib/sprite2d/template2d.js`, which only a dev server serves. So it runs in the dev queue, and `queue.sh` keeps the
+release build served for the whole queue (`built.sh --release-only` when there is no pass).
+
+`queue --no-built` leaves them out and names them. `built.sh --pass` then runs `battery-desk run --built-only` against:
+
+- **The tree, built once per tree.** The build runs in an APFS clone, `<tree>.built` (`cp -c`: about 3 s and no disk).
+  The clone is rebuilt only when the tree's `treeId` changes. The queue's own tree never gets a `build/`: its workers
+  hard-link it, and stale-deploy-swap would then start its own server on a dev worker's port.
+- **The last tag, built once per tag.** Built into `$MAC_DESK_CACHE/release/<tag>/build` (default
+  `~/.cache/theprototype/mac-desk`): git archive, the tree's `.env` and certs, and node_modules cloned when the
+  lockfiles match.
+- **Both served with `scripts/serve-build.cjs`.** `vite preview` does not serve `build/export-manifest.json`. The tree
+  is on `https://localhost:<port>/` and the release on `https://theprototype.app:<port+1>/`. `LJ_OTHER_URL`,
+  `LJ_OTHER_DIR`, `SPRITE_OTHER_URL` and `SPRITE_OTHER_DIR` point at the release.
+
+Builds are local. Nothing is published, and no deploy credential is read.
+
+**Cost, measured on an M5 Ultra beside four other lanes:**
+
+| step | time | disk |
+|---|---|---|
+| cold: clone + build the tree | 22 s | 39 MB build |
+| cold: v1.88.0 release build | 24 s | 39 MB |
+| the built pass (4 suites, one at a time) | about 5 min | |
+| sprite2d-compat, in the dev queue | 2-3 min | |
+| new disk per tree (build + .svelte-kit; the rest of the clone is copy-on-write) | | about 105 MB |
+
+A warm pass skips both builds. The pass runs one browser at a time, and the queue runs it once at the end, so it
+adds about 5 minutes to a battery. See the mac-built-app PR for the full numbers.
+
+Without `--no-built`, a Mac queue runs the built suites on dev servers, and they are red there, as on any
+dev-server desk. A Deck or PC desk can use the same two flags with its own built server.

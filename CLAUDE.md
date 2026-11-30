@@ -3446,9 +3446,24 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   Resume the walker and the flier wait for the new world's first step. Not held: the 29-F race yield and a scene
   replace (the world is elsewhere; a hold could never end). A new automatic stop during Play goes through
   `announceSelfStop`. **EVERY TOAST IS INVISIBLE IN PLAY**: `<Toasts />` lives inside `#editor-chrome`, which Play
-  hides, so the "Physics stopped" toast never reached a player; the hold's Play half is `WorldHeldNotice` (App root,
-  beside PlayBanner: up exactly as long as the hold, Resume button + P, since shortcuts stand down in Play). Anything
-  a PLAYER must read needs a Play-visible surface, not a toast.
+  (and an embed, a play link, the play entry) hides, so the "Physics stopped" toast never reached a player; the hold's
+  Play half is the `world-held` notice of `PlayNotices` (up exactly as long as the hold, Resume button + P, since
+  shortcuts stand down in Play). Anything a PLAYER must read needs a Play-visible surface, not a toast — see the next
+  entry.
+- **A TOAST A PLAYER MUST SEE PASSES `{ play: '<icon>' }`** (mac-play-notices; `showToast(msg, actions, {play})`,
+  `showLastingToast`, `showToastById`, `showInfoToast`'s 6th arg, the cloud API's `toast`, the game shell's
+  `seams.toast`). The toast, its timer and the notification history are unchanged; the words are ALSO queued in
+  `lib/play/playNotices.js` (a svelte/store leaf) and drawn by `PlayNotices.svelte` (App AND PlayApp, after HudLayer at
+  --z-hud): one at a time, transients ahead of stickies, at most 3 waiting, the toast's own lifetimes (5 s / 15 s /
+  sticky until `dismissToastById`), a press or the close there also removes the editor's row, a Play stint's
+  transients drop on entering / leaving Play. The set is a DECISION pinned by `tests/unit/playNotices` (connection
+  lost / back / host gone, removed, a held world, a failed game save / load / level read, a script or module error
+  that stopped the game, a peer's question that blocks play); an editor hint, an offer or an update note never passes
+  it. The card drops below `[data-hud-avoid]`, `#play-join-card` and every HUD control (`dropBelow`), and carries
+  `data-play-chrome` so a top-anchored HUD moves below it. It is STATIC on purpose (+1.8 KB gz on the play boot): a
+  lazy chunk is two more build files and the export manifest sits at its 900-file ceiling. HudLayer's capture key
+  listener leaves a focused `#play-notice` button alone (Enter / Space press it, not the ring). Not in VR (DOM):
+  the in-scene notice is a follow-up card.
 - **A LEVEL WITH NO DYNAMIC BODY STARTS NO SIMULATION, so its walker collides with nothing** — every kit level ships a
   crate or a barrel for that reason (levelTemplates unit test).
 - **A sliced load changes what "right after" means.** Since 33-scene-load, `applySession` empties the objects before

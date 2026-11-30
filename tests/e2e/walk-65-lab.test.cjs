@@ -14,6 +14,11 @@
 //           clock): it steps, left and right in turn, its planted feet stand on the floor or a step (not under it, not
 //           above it), every foot stays within its leg's reach, its legs do not fold; plus a peer of an older build
 //           (GAIT_OLD_URL, built 1.88) that shows no error. The film case `biped` is the same walk on camera.
+//           mac-biped-steps: then, in tab A alone, the same checks on a 20 degree slope, on stairs (GAIT_STAIRS_RISE,
+//           default 0.18 m: 62 % of the Knight's knee height) and on a moving platform (GAIT_BIPED_SCENES, comma list,
+//           default all three; '' = the steps row only). Film cases biped-slope, biped-stairs, biped-platform.
+//   bipedcost — mac-biped-steps: 1 and 10 Knights (GAIT_BIPED_COST_N) against as many four-legged ik2 bugs, the same
+//           circles on flat ground: the walk's pass per walker a frame; the bar is 1.5x a four-legged walker's.
 const fs = require('fs');
 const path = require('path');
 const { execFileSync } = require('child_process');
@@ -25,6 +30,8 @@ const PARTS = (process.env.GAIT_PART || 'smoke').split(',');
 const COST_N = (process.env.GAIT_COST_N || '1,10,50').split(',').map(Number);
 const FILMS = process.env.GAIT_FILMS || path.join(__dirname, '../../test-results/gait-films');
 const OLD_URL = process.env.GAIT_OLD_URL || '';
+const STAIRS_RISE = Number(process.env.GAIT_STAIRS_RISE || 0.18);
+const BIPED_MORE = (process.env.GAIT_BIPED_SCENES ?? 'slope,stairs,platform').split(',').filter(Boolean);
 const out = {};
 
 /** the lab + the bug builder, into a page */
@@ -86,6 +93,51 @@ const STEP_TOPS = [0, 0.07, 0.14, 0.21, 0.28];
 /** up the steps on one side, along the landing, down the other side, back along the flat (about 11 m) */
 const BIPED_LOOP = [[-0.5, -2.2], [-0.5, 2.4], [0.5, 2.4], [0.5, -2.2]];
 const BIPED_SPEED = 0.5; // m/s: the mover's (Follow Path's) speed, the walk only answers it
+/** mac-biped-steps: the Knight's other scenes (the six-leg films' grounds): page-side ground source, the loop, the tops a
+ * planted foot stands on (null = not checked: a slope, a platform), the climb a planted foot reaches. The platform
+ * scene defines `frame` (the platform's child the path is in) and moves the platform in the lab's tickExtra */
+const BIPED_SCENES = {
+	slope: {
+		src: `L.box(16, 0.2, 16, [0, -0.1, 0], 0x8a8f7a);
+		const ang = 20 * Math.PI / 180, len = 3; L.box(2.4, 0.1, len, [0, Math.sin(ang) * len / 2 - 0.05, 0], 0xb08d57, [-ang, 0, 0]);
+		L.box(2.4, Math.sin(ang) * len, 1.6, [0, Math.sin(ang) * len / 2, Math.cos(ang) * len / 2 + 0.8], 0xb08d57);`,
+		loop: [[-0.5, -2.4], [-0.5, 2.0], [0.5, 2.0], [0.5, -2.4]],
+		tops: null,
+		climb: 0.95,
+		cam: [3.6, 1.4, 0.6]
+	},
+	stairs: {
+		src: `L.box(16, 0.2, 16, [0, -0.1, 0], 0x8a8f7a); const h = ${STAIRS_RISE};
+		for (let i = 0; i < 3; i++) L.box(2.4, h * (i + 1), 0.5, [0, h * (i + 1) / 2, -0.5 + i * 0.5], 0x9ca3af);
+		L.box(2.4, h * 4, 1.6, [0, h * 2, 1.55], 0x9ca3af);`,
+		loop: [[-0.5, -2.2], [-0.5, 1.9], [0.5, 1.9], [0.5, -2.2]],
+		tops: [0, 1, 2, 3, 4].map((i) => i * STAIRS_RISE),
+		climb: 4 * STAIRS_RISE - 0.01,
+		cam: [3.4, 1.2, 2.2]
+	},
+	platform: {
+		src: `L.box(16, 0.2, 16, [0, -0.1, 0], 0x8a8f7a);
+		const p = L.box(2.2, 0.12, 2.2, [0, 0.06, 0], 0x2f6f8f); p.name = 'Platform';
+		L.tickExtra = (s) => { p.position.x = 1.4 * Math.sin(s * 2 * Math.PI / 8); p.position.y = 0.06 + 0.12 * Math.sin(s * 2 * Math.PI / 5); p.rotation.y = 0.5 * Math.sin(s * 2 * Math.PI / 11); };
+		const frame = new THREE.Object3D(); p.add(frame); frame.position.y = -0.06;`,
+		circle: [0, 0, 0.45, 0.2],
+		tops: null,
+		climb: 0,
+		cam: [2.6, 1.6, 2.6]
+	}
+};
+
+/** a film case for the Knight on one of BIPED_SCENES (page-side source) @param {any} sc */
+function bipedCase(sc) {
+	const at = sc.loop ? sc.loop[0] : [sc.circle[0] + sc.circle[2], sc.circle[1]];
+	const drive = sc.loop ? `L.drive(k, L.loop(${JSON.stringify(sc.loop)}, ${BIPED_SPEED}));` : `L.drive(k, L.circle(${sc.circle.join(', ')}), frame);`;
+	return `(async () => { const L = window.__gaitLab; const t = window.__tp.test.v1; const THREE = t.THREE; ${sc.src}
+		const k = await (${importKnight.toString()})('Knight', [${at[0]}, 0, ${at[1]}]);
+		const res = t.constraintEdit.makeItWalk(k.uuid); if (!res.ok) throw new Error('make it walk: ' + res.error);
+		${drive}
+		t.objectActions.deselectObject?.(); t.selectedObjects.set([]);
+		L.follow = k.getObjectByName('hips'); L.camOffset = ${JSON.stringify(sc.cam)}; L.snap = true; })()`;
+}
 
 /** the film cases: [name, setup (page-side source string), camera follow name] */
 const CASES = {
@@ -116,6 +168,7 @@ const CASES = {
 		L.drive(k, L.loop(BIPED_LOOP, BIPED_SPEED));
 		t.objectActions.deselectObject?.(); t.selectedObjects.set([]);
 		L.follow = k.getObjectByName('hips'); L.camOffset = [3.4, 1.0, 2.2]; L.snap = true; })()`.replace('BIPED_LOOP', JSON.stringify(BIPED_LOOP)).replace('BIPED_SPEED', String(BIPED_SPEED)),
+	...Object.fromEntries(Object.entries(BIPED_SCENES).map(([name, sc]) => [`biped-${name}`, bipedCase(sc)])),
 	input: `(() => { const L = window.__gaitLab; L.box(20, 0.2, 20, [0, -0.1, 0], 0x8a8f7a);
 		const a = L.bug({ legs: 6 });
 		L.player(a, [[1.5, 0, 0], [4, 0.45, 0], [6, 0.4, 1.2], [7.5, 0, 0], [9, 0, 1.8], [11, 0.5, -0.6], [12.5, -0.3, 0], [14.5, 0, 0, 0.3], [16, 0, -2.2], [19, 0.6, 0.3], [30, 0, 0]]);
@@ -161,6 +214,50 @@ async function films(browser) {
 		h.check(r.every((x) => x.ok), `${name}: every leg's IK ran on the last frame`);
 		out.films[name] = { steps, maxMiss: Math.max(...misses), p50: perf.p50, frames: perf.frames, gaitMs: perf.gaitMs, passMs: perf.passMs, fit: d.map((x) => x.fit) };
 		console.log(`  ${name}: ${JSON.stringify(out.films[name])}`);
+	}
+}
+
+/** mac-biped-steps: what a walking biped costs a frame, against a four-legged walker on ik2 (the brief's bar: 1.5x) */
+async function bipedCost(browser) {
+	out.bipedCost = [];
+	const P = await h.setupPage(browser, 'P', { context: { viewport: { width: 1280, height: 720 } } });
+	await install(P.page);
+	for (const n of (process.env.GAIT_BIPED_COST_N || '1,10').split(',').map(Number))
+		for (const who of ['four', 'biped']) {
+			const r = await P.page.evaluate(
+				`(async () => { const L = window.__gaitLab; const t = window.__tp.test.v1;
+				L.clear(); let g; t.objectsGroup.subscribe((x) => (g = x))();
+				for (const o of [...g.children]) if (/^Knight/.test(o.name)) o.parent.remove(o);
+				t.constraints.resetGovernor?.(); t.constraints.markConstraintsDirty();
+				L.box(40, 0.2, 40, [0, -0.1, 0], 0x8a8f7a);
+				const n = ${n}, side = Math.ceil(Math.sqrt(n));
+				for (let i = 0; i < n; i++) {
+					const cx = (i % side) * 2.6 - side * 1.3, cz = Math.floor(i / side) * 2.6 - side * 1.3;
+					let b;
+					if ('${who}' === 'four') b = L.bug({ legs: 4, kind: 'ik2', name: 'Four' + i });
+					else {
+						b = await (${importKnight.toString()})('Knight' + i, [cx + 0.8, 0, cz]);
+						const res = t.constraintEdit.makeItWalk(b.uuid); if (!res.ok) throw new Error('make it walk: ' + res.error);
+					}
+					L.drive(b, L.circle(cx, cz, 0.8, 0.35, i));
+				}
+				t.objectActions.deselectObject?.(); t.selectedObjects.set([]);
+				t.constraints.markConstraintsDirty();
+				L.look([side * 1.6, side * 1.4 + 2, side * 2.2 + 2], [0, 0, 0]);
+				L.start();
+				await new Promise((r) => setTimeout(r, 3000));
+				return L.perf(6000); })()`
+			);
+			const row = { who, n, ...r, perWalker: r.passMs / n };
+			out.bipedCost.push(row);
+			console.log(`  bipedcost ${who} n=${n}: p50 ${r.p50.toFixed(1)} p95 ${r.p95.toFixed(1)} ms, gait ${r.gaitMs.toFixed(3)} ms, pass ${r.passMs.toFixed(3)} ms (${row.perWalker.toFixed(4)} ms a walker), rays ${r.raysPerFrame.toFixed(1)}/frame, legs ${r.legs}, walking ${r.active}/${r.bodies}`);
+		}
+	await P.ctx.close();
+	for (const n of new Set(out.bipedCost.map((x) => x.n))) {
+		const four = out.bipedCost.find((x) => x.n === n && x.who === 'four'), bi = out.bipedCost.find((x) => x.n === n && x.who === 'biped');
+		if (!four || !bi) continue;
+		h.check(bi.dropped === 0 && bi.active === n, `${n} biped(s): all walking (${bi.active} of ${n})`);
+		h.check(bi.perWalker <= 1.5 * four.perWalker, `${n} biped(s): the pass a walker is at most 1.5x a four-legged ik2 walker's (${bi.perWalker.toFixed(4)} vs ${four.perWalker.toFixed(4)} ms: ${(bi.perWalker / four.perWalker).toFixed(2)}x)`);
 	}
 }
 
@@ -431,6 +528,8 @@ const sampleBiped = (page, name, ms) =>
 			t.objectsGroup.subscribe((x) => (g = x))();
 			const k = g.getObjectByName(name);
 			const hips = k.getObjectByName('hips');
+			// a moving platform (the platform scene): each foot bone in the platform's own frame too
+			const plat = g.getObjectByName('Platform');
 			const v = new THREE.Vector3();
 			const rows = [];
 			const end = performance.now() + ms;
@@ -441,16 +540,19 @@ const sampleBiped = (page, name, ms) =>
 						const ik = [...t.constraints.lastResults.entries()].filter(([key]) => key.startsWith(k.uuid + '|')).map(([, r]) => r).filter((r) => r.miss !== undefined);
 						const feet = d.feet.map((f) => {
 							const bone = k.getObjectByName(f.foot);
-							const hip = bone?.parent?.parent?.parent; // toe < foot < lower leg < upper leg (the hip joint)
+							// the leg's top joint as the walk knows it (its IK chain's first joint: the upper leg); before the
+							// walk named it, the toe's third parent (toe < foot < lower leg < upper leg)
+							const hip = (f.hip && k.getObjectByName(f.hip)) || bone?.parent?.parent?.parent;
 							return {
 								planted: f.planted,
 								swinging: f.swinging,
 								reach: f.reach,
 								at: bone ? bone.getWorldPosition(v).toArray() : null,
+								atP: bone && plat ? plat.worldToLocal(bone.getWorldPosition(v)).toArray() : null,
 								hip: hip ? hip.getWorldPosition(v).toArray() : null
 							};
 						});
-						rows.push({ steps: d.steps, hipsY: hips.getWorldPosition(v).y, body: [k.position.x, k.position.z], feet, miss: ik.map((r) => r.miss), ok: ik.every((r) => r.ok) });
+						rows.push({ t: performance.now(), steps: d.steps, hipsY: hips.getWorldPosition(v).y, body: [k.position.x, k.position.z], feet, miss: ik.map((r) => r.miss), ok: ik.every((r) => r.ok) });
 					}
 					if (performance.now() < end) requestAnimationFrame(f);
 					else done();
@@ -463,7 +565,7 @@ const sampleBiped = (page, name, ms) =>
 	);
 
 /** what the samples say about a biped: the numbers the checks read */
-function bipedStats(rows, rest) {
+function bipedStats(rows, rest, tops = STEP_TOPS) {
 	const n = rows.length;
 	const steps = n ? rows[n - 1].steps - rows[0].steps : 0;
 	// planted feet: how far each stands off the nearest step top (rest = the foot joint's height in the shoe)
@@ -472,7 +574,20 @@ function bipedStats(rows, rest) {
 	let prev = null;
 	// per stance (one foot planted on one spot): how far its bone travels in XZ over the whole stance (a slide)
 	const stance = [], open = [];
+	// on a moving platform: a stance = the frames a foot stays down; how far its bone travels in the platform's frame
+	const stanceP = [], openP = [];
+	let minAt = null, minFrac = Infinity;
 	for (const r of rows) {
+		r.feet.forEach((f, i) => {
+			if (!f.atP || f.swinging) {
+				if (openP[i] && openP[i].n >= 6) stanceP.push(openP[i].travel);
+				openP[i] = null;
+				return;
+			}
+			if (!openP[i]) openP[i] = { start: f.atP, travel: 0, n: 0 };
+			openP[i].n++;
+			openP[i].travel = Math.max(openP[i].travel, Math.hypot(f.atP[0] - openP[i].start[0], f.atP[2] - openP[i].start[2]));
+		});
 		r.feet.forEach((f, i) => {
 			const o = open[i];
 			const same = o && !f.swinging && Math.hypot(f.planted[0] - o.p[0], f.planted[2] - o.p[2]) < 1e-6;
@@ -493,13 +608,13 @@ function bipedStats(rows, rest) {
 			const f = r.feet[i];
 			if (!f.swinging) {
 				const y = f.planted[1] - rest;
-				off.push(Math.min(...STEP_TOPS.map((s) => Math.abs(y - s))));
+				off.push(tops ? Math.min(...tops.map((s) => Math.abs(y - s))) : 0);
 				// the foot BONE (where the toe really is) against the step top under its plant: + above, - in it
-				if (f.at) {
-					const top = STEP_TOPS.reduce((b, s) => (Math.abs(y - s) < Math.abs(y - b) ? s : b), 0);
+				if (f.at && tops) {
+					const top = tops.reduce((b, s) => (Math.abs(y - s) < Math.abs(y - b) ? s : b), 0);
 					boneUp.push(f.at[1] - rest - top);
-					boneFlat.push(Math.hypot(f.at[0] - f.planted[0], f.at[2] - f.planted[2]));
 				}
+				if (f.at) boneFlat.push(Math.hypot(f.at[0] - f.planted[0], f.at[2] - f.planted[2]));
 				maxY = Math.max(maxY, y);
 				// a planted foot's bone keeps still (a slide shows as the bone moving while the plant does not)
 				const p = prev?.feet[i];
@@ -509,6 +624,7 @@ function bipedStats(rows, rest) {
 			if (f.hip && f.at) {
 				const d = Math.hypot(f.at[0] - f.hip[0], f.at[1] - f.hip[1], f.at[2] - f.hip[2]);
 				legFrac.push(d / f.reach);
+				if (d / f.reach < minFrac) (minFrac = d / f.reach), (minAt = { s: +((r.t - rows[0].t) / 1000).toFixed(2), leg: i, swinging: f.swinging, body: r.body.map((x) => +x.toFixed(3)), at: f.at.map((x) => +x.toFixed(3)), hip: f.hip.map((x) => +x.toFixed(3)), planted: r.feet.map((x) => x.planted.map((y) => +y.toFixed(3))) });
 				(f.swinging ? foldSwing : foldPlanted).push(d / f.reach < 0.5 ? 1 : 0);
 				if (d > f.reach * 1.001) reachOver++;
 			}
@@ -538,6 +654,10 @@ function bipedStats(rows, rest) {
 		boneFlatP50: q(boneFlat, 0.5),
 		boneFlatP95: q(boneFlat, 0.95),
 		stances: stance.length,
+		legMinAt: minAt,
+		stancesP: stanceP.length,
+		stancePP95: q(stanceP, 0.95),
+		stancePMax: q(stanceP, 1),
 		stanceP50: q(stance, 0.5),
 		stanceP95: q(stance, 0.95),
 		stanceMax: q(stance, 1),
@@ -545,6 +665,44 @@ function bipedStats(rows, rest) {
 		hipsMin: Math.min(...rows.map((r) => r.hipsY)),
 		ok: rows.every((r) => r.ok)
 	};
+}
+
+/** the biped row's checks on one walk @param {string} who @param {any} st @param {number} loopMs
+ * @param {{climb: number, tops: number[] | null, what: string, moving?: boolean}} o */
+function bipedChecks(who, st, loopMs, o) {
+	h.check(st.steps >= 30, `${who}: the Knight steps as it walks the loop (${st.steps} steps in ${(loopMs / 1000).toFixed(0)} s)`);
+	h.check(st.bothUp < 0.02, `${who}: a biped's steps alternate: both feet off the ground in ${(st.bothUp * 100).toFixed(1)} % of frames`);
+	if (o.tops) h.check(st.offP95 < 0.01 && st.offMax < 0.03, `${who}: planted feet stand on the floor or a step, not under it or above it (off the nearest top p95 ${(st.offP95 * 100).toFixed(1)} cm, max ${(st.offMax * 100).toFixed(1)} cm)`);
+	if (o.climb) h.check(st.climbed > o.climb, `${who}: it climbed ${o.what} (highest planted foot ${st.climbed.toFixed(3)} m, over ${o.climb.toFixed(2)})`);
+	h.check(st.ok && st.missP95 < 0.01 && st.missMax < 0.03, `${who}: the IK reaches every planted and swinging foot (miss p95 ${(st.missP95 * 100).toFixed(2)} cm, max ${(st.missMax * 100).toFixed(2)} cm)`);
+	h.check(st.reachOver === 0, `${who}: every foot stays within its leg's reach (${st.reachOver} frames past it; leg extension p50 ${(st.legP50 * 100).toFixed(0)} %)`);
+	h.check(st.folded < 0.01 && st.legMin > 0.45, `${who}: the legs do not fold (hip-to-foot under half the leg in ${(st.folded * 100).toFixed(1)} % of samples; p05 ${(st.legP05 * 100).toFixed(0)} %, shortest ${(st.legMin * 100).toFixed(0)} %)`);
+	// on a moving platform the plant itself moves every frame (no stance stays on one world spot): there the bone keeps
+	// still in the platform's own frame
+	if (o.moving) h.check(st.stancesP > 10 && st.stancePP95 < 0.02, `${who}: a planted foot does not slide on the moving platform (over a stance its bone travels p95 ${(st.stancePP95 * 100).toFixed(1)} cm, max ${(st.stancePMax * 100).toFixed(1)} cm in the platform's frame; ${st.stancesP} stances)`);
+	else h.check(st.stanceP95 < 0.02, `${who}: a planted foot does not slide (over a stance its bone travels p50 ${(st.stanceP50 * 100).toFixed(1)} cm, p95 ${(st.stanceP95 * 100).toFixed(1)} cm, max ${(st.stanceMax * 100).toFixed(1)} cm; ${st.stances} stances)`);
+}
+
+/** mac-biped-steps: tab A's Knight on another ground (BIPED_SCENES): the lab's boxes swapped, the Knight moved to the
+ * new loop and driven along it, one loop sampled @param {any} A @param {string} name */
+async function bipedScene(A, name) {
+	const sc = BIPED_SCENES[name];
+	const at = sc.loop ? sc.loop[0] : [sc.circle[0] + sc.circle[2], sc.circle[1]];
+	// one source string (page.evaluate of a string runs through the devtools protocol: the page's CSP has no say)
+	const drive = sc.loop ? `L.drive(k, L.loop(${JSON.stringify(sc.loop)}, ${BIPED_SPEED}));` : `L.drive(k, L.circle(${sc.circle.join(', ')}), frame);`;
+	await A.page.evaluate(`(() => { const L = window.__gaitLab; const t = window.__tp.test.v1; const THREE = t.THREE;
+		L.clear(); L.tickExtra = null; ${sc.src}
+		let g; t.objectsGroup.subscribe((x) => (g = x))();
+		const k = g.getObjectByName('Knight'); k.position.set(${at[0]}, 0, ${at[1]});
+		${drive} L.start(); })()`);
+	await A.page.waitForTimeout(2500); // the feet catch up with the move, the body settles
+	const loopMs = sc.loop ? 23000 : 15000;
+	const rows = await sampleBiped(A.page, 'Knight', loopMs);
+	const rest = Math.max(0, out.biped.stack?.[0]?.home?.[0]?.[1] ?? 0);
+	const st = bipedStats(rows, rest, sc.tops);
+	out.biped[name] = st;
+	console.log(`  biped ${name}: ${JSON.stringify(st)}`);
+	bipedChecks(`A ${name}`, st, loopMs, { climb: sc.climb, tops: sc.tops, what: name === 'slope' ? 'the 20 degree slope onto the top' : `the ${Math.round(STAIRS_RISE * 100)} cm stairs onto the landing`, moving: name === 'platform' });
 }
 
 async function biped(browser) {
@@ -623,14 +781,7 @@ async function biped(browser) {
 		console.log(`  biped ${who}: ${JSON.stringify(st)}`);
 		console.log(`  biped ${who} flat:  ${JSON.stringify(flat)}`);
 		console.log(`  biped ${who} steps: ${JSON.stringify(steps)}`);
-		h.check(st.steps >= 30, `${who}: the Knight steps as it walks the loop (${st.steps} steps in ${(loopMs / 1000).toFixed(0)} s)`);
-		h.check(st.bothUp < 0.02, `${who}: a biped's steps alternate: both feet off the ground in ${(st.bothUp * 100).toFixed(1)} % of frames`);
-		h.check(st.offP95 < 0.01 && st.offMax < 0.03, `${who}: planted feet stand on the floor or a step, not under it or above it (off the nearest top p95 ${(st.offP95 * 100).toFixed(1)} cm, max ${(st.offMax * 100).toFixed(1)} cm)`);
-		h.check(st.climbed > 0.27, `${who}: it climbed the steps onto the landing (highest planted foot ${st.climbed.toFixed(3)} m, landing 0.28)`);
-		h.check(st.ok && st.missP95 < 0.01 && st.missMax < 0.03, `${who}: the IK reaches every planted and swinging foot (miss p95 ${(st.missP95 * 100).toFixed(2)} cm, max ${(st.missMax * 100).toFixed(2)} cm)`);
-		h.check(st.reachOver === 0, `${who}: every foot stays within its leg's reach (${st.reachOver} frames past it; leg extension p50 ${(st.legP50 * 100).toFixed(0)} %)`);
-		h.check(st.folded < 0.01 && st.legMin > 0.45, `${who}: the legs do not fold (hip-to-foot under half the leg in ${(st.folded * 100).toFixed(1)} % of samples; p05 ${(st.legP05 * 100).toFixed(0)} %, shortest ${(st.legMin * 100).toFixed(0)} %)`);
-		h.check(st.stanceP95 < 0.02, `${who}: a planted foot does not slide (over a stance its bone travels p50 ${(st.stanceP50 * 100).toFixed(1)} cm, p95 ${(st.stanceP95 * 100).toFixed(1)} cm, max ${(st.stanceMax * 100).toFixed(1)} cm; ${st.stances} stances)`);
+		bipedChecks(who, st, loopMs, { climb: 0.27, tops: STEP_TOPS, what: 'the steps onto the landing' });
 	}
 	if (O) {
 		const seen = await O.page.evaluate(() => {
@@ -650,6 +801,7 @@ async function biped(browser) {
 		await O.ctx.close();
 	} else console.log('  biped: GAIT_OLD_URL not set, the older peer skipped');
 	await B.ctx.close();
+	for (const name of BIPED_MORE) await bipedScene(A, name);
 	await A.ctx.close();
 }
 
@@ -661,6 +813,7 @@ h.run(async () => {
 	if (PARTS.includes('sync')) await sync(browser);
 	if (PARTS.includes('old')) await old(browser);
 	if (PARTS.includes('biped')) await biped(browser);
+	if (PARTS.includes('bipedcost')) await bipedCost(browser);
 	const file = process.env.GAIT_OUT;
 	if (file) fs.writeFileSync(file, JSON.stringify(out, null, 1));
 	await h.finish(browser);

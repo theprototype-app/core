@@ -141,8 +141,13 @@ function startMover() {
 	scene.traverse((o) => {
 		if (!light && o.isPointLight && o.castShadow) light = o;
 	});
-	if (!light) return 'no shadowed point light';
-	const p = new THREE.Vector3().setFromMatrixPosition(light.matrixWorld);
+	// no shadowed point light (the Tavern of the scenes pin has none): swing it under the first shadowed light
+	if (!light)
+		scene.traverse((o) => {
+			if (!light && o.isLight && o.castShadow) light = o;
+		});
+	if (!light) return 'no shadowed light';
+	const p = light.isPointLight || light.isSpotLight ? new THREE.Vector3().setFromMatrixPosition(light.matrixWorld) : new THREE.Vector3(0, 1.8, 0);
 	const m = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.3, 0.3), new THREE.MeshStandardMaterial({ color: 0xff00ff }));
 	m.name = 'perf-shadows-mover';
 	m.castShadow = true;

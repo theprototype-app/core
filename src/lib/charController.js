@@ -368,7 +368,7 @@ function ensureCapsule(rt, eyeHeight) {
 			);
 			controller = world.createCharacterController(0.02);
 			controller.enableAutostep?.(0.3, 0.2, true);
-			controller.enableSnapToGround?.(0.3);
+			controller.enableSnapToGround?.(SNAP_TO_GROUND);
 			controller.setMaxSlopeClimbAngle?.((50 * Math.PI) / 180);
 			controller.setMinSlopeSlideAngle?.((40 * Math.PI) / 180);
 			capsuleWorld = world;
@@ -381,6 +381,30 @@ function ensureCapsule(rt, eyeHeight) {
 		}
 	}
 	return { world, half };
+}
+
+/** rapier's step-down snap (m): a walker going down a slope or a stair stays on it */
+const SNAP_TO_GROUND = 0.3;
+/** how far below a surface a snapped move may end before it counts as gone through it (the controller rests 2 cm above one) */
+const SNAP_SLOP = 0.002;
+/** the gap the character controller keeps to a surface (createCharacterController(0.02)) */
+const SKIN = 0.02;
+/**
+ * mac-walk-sweep: the height of the surface straight under (x, z), searched from just above `feet` down `drop` m, or
+ * null. Rapier's capsule shape cast misreads the 1000 m ground slab (GROUND_HALF 500): measured with the app's own
+ * slab, a 0.3 m downward capsule cast from 2.4 cm above it lands on its top 42 of 51 times. A RAY is exact against a
+ * cuboid of any size, so it is the judge of where a move may end.
+ * @param {any} world @param {any} RAPIER @param {number} x @param {number} feet @param {number} z @param {number} drop
+ * @returns {number | null}
+ */
+function surfaceUnder(world, RAPIER, x, feet, z, drop) {
+	try {
+		const up = 0.05;
+		const hit = world.castRay(new RAPIER.Ray({ x, y: feet + up, z }, { x: 0, y: -1, z: 0 }), up + drop + SKIN, true, sensorsExcluded, playerInteractionGroups(), capsule);
+		return hit ? feet + up - hit.timeOfImpact : null;
+	} catch {
+		return null;
+	}
 }
 
 // ---- tiers 2 and 3: the floor without a world -------------------------------
@@ -548,8 +572,29 @@ export function resolveWalk(feetPos, height, dt, desired, opts = {}) {
 				// 33-scenes: SENSORS are pass-through — a trigger volume, grass, flowers, a rug, a trim
 				// a level marks so. Without the flag the sweep treated every one as a wall (measured: the
 				// open front door of the Tavern held the walker at its threshold, a sensor trim there)
-				controller.computeColliderMovement(capsule, { x: dx / parts, y: pdy, z: dz / parts }, sensorsExcluded, playerInteractionGroups());
-				const moved = controller.computedMovement();
+				const want = { x: dx / parts, y: pdy, z: dz / parts };
+				controller.computeColliderMovement(capsule, want, sensorsExcluded, playerInteractionGroups());
+				let moved = controller.computedMovement();
+				// mac-walk-sweep: A MOVE MUST NOT END WITH THE FEET UNDER THE SURFACE BELOW THEM. Rapier's capsule cast
+				// misreads the app's 1000 m ground slab (surfaceUnder), and the controller never resolves what it starts
+				// inside: (1) stepping off a platform's edge, the capsule hangs on the corner a few cm over the plane and the
+				// step-down SNAP took it the whole 0.3 m down into the 0.2 m slab (walker-step-off 2.2 / 5.2: -14 cm, at
+				// every frame rate); a snapped move (down further than asked) that ends under the surface is taken again
+				// without the snap. (2) the plain move sank the same way walking on the plane (4.2: 6-8 cm; 14 cm headless):
+				// what is left under the surface is stood back on it, at the controller's own skin.
+				let below = surfaceUnder(built.world, rtNow.RAPIER, x + moved.x, feet, z + moved.z, Math.max(0, -moved.y));
+				if (moved.y < want.y - 1e-4 && below !== null && feet + moved.y < below - SNAP_SLOP) {
+					controller.disableSnapToGround?.();
+					try {
+						controller.computeColliderMovement(capsule, want, sensorsExcluded, playerInteractionGroups());
+						moved = controller.computedMovement();
+					} finally {
+						controller.enableSnapToGround?.(SNAP_TO_GROUND);
+					}
+					below = surfaceUnder(built.world, rtNow.RAPIER, x + moved.x, feet, z + moved.z, Math.max(0, -moved.y));
+				}
+				const stoodBack = below !== null && feet + moved.y < below - SNAP_SLOP;
+				if (below !== null && stoodBack) moved = { x: moved.x, y: below + SKIN - feet, z: moved.z };
 				let mx = moved.x;
 				let mz = moved.z;
 				// 30b: a dungeon raster clamps the capsule's step too (see resolveWalk)
@@ -562,7 +607,7 @@ export function resolveWalk(feetPos, height, dt, desired, opts = {}) {
 				z += mz;
 				feet += moved.y;
 				fell += moved.y;
-				grounded = !!controller.computedGrounded();
+				grounded = stoodBack || !!controller.computedGrounded();
 				if (grounded && vyPart < 0) vyPart = 0;
 			}
 			if (useGravity) vy = vyPart;

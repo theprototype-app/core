@@ -9,6 +9,9 @@
 //   · the dungeon raster (slideMove) tested the END of the move only: a run frame stepped through a wall cell
 //   · a touch pickup was asked about the player's position at a frame only: a frame step longer than the pickup's
 //     capture window landed either side of it
+// and walker-step-off's landing (point 3): stepping off a 0.4 m platform onto the app's 1000 m ground slab, the
+// step-down snap ended 14 cm inside the slab at every frame rate (rapier's capsule cast misreads a slab that size),
+// and the walk on a raised floor sank into it the same way (4.2)
 import { describe, it, expect, beforeAll, beforeEach, vi } from 'vitest';
 import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
@@ -95,6 +98,66 @@ describe('the rapier tier sweeps: one 250 ms frame stops at a 0.3 m wall (guard)
 		expect(walkFrame(rig, ctrl, { forward: 1, backward: 0, left: 0, right: 0 }, 0.1, 1 / 60)).toBe(1);
 		expect(walkFrame(rig, ctrl, { forward: 1, backward: 0, left: 0, right: 0 }, 0.1, FRAME)).toBe(3);
 	});
+});
+
+describe('walker-step-off: the landing off a 0.4 m platform stays on the ground plane (no -14 cm plunge)', () => {
+	// the app's own ground: GROUND_HALF 500, GROUND_THICK 0.2 (groundHoles.js). Rapier's capsule cast misreads a slab that
+	// size, and the step-down snap took the walker the whole 0.3 m from the platform's corner into it.
+	const ctrl = { mode: 'walk', speed: 0.06, jumpHeight: 1.1, eyeHeight: 1.7, gravity: true, sourceNodeId: 'n' };
+	const still = { forward: 0, backward: 0, left: 0, right: 0 };
+	const fwd = { forward: 1, backward: 0, left: 0, right: 0 };
+	for (const [name, dt] of [['60 Hz', 1 / 60], ['40 Hz', 1 / 40], ['15 fps', 1 / 15], ['250 ms', 0.25]]) {
+		it(`at ${name}, from 12 start points along the platform`, async () => {
+			let lowest = 1;
+			for (let k = 0; k < 12; k++) {
+				const world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
+				world.createCollider(RAPIER.ColliderDesc.cuboid(500, 0.1, 500).setTranslation(0, -0.1, 0));
+				world.createCollider(RAPIER.ColliderDesc.cuboid(1.5, 0.2, 1.5).setTranslation(0, 0.2, -2.5));
+				world.step();
+				rt = { world, RAPIER, steps: 1 };
+				resetWalker();
+				setScenePhysics({ ground: { enabled: true, height: 0 } });
+				await primePhysics();
+				resetWalker();
+				const rig = rigAt(0, 0.45 + 1.7, -2.2 - k * 0.013);
+				for (let i = 0; i < 30; i++) walkFrame(rig, ctrl, still, 0.06, dt);
+				let left = false;
+				for (let t = 0; t < 4; t += dt) {
+					walkFrame(rig, ctrl, fwd, 0.06, dt);
+					const feet = worldOf(rig).y - 1.7;
+					if (feet < 0.35) left = true;
+					if (left) lowest = Math.min(lowest, feet);
+				}
+			}
+			expect(lowest).toBeGreaterThan(-0.02);
+		});
+	}
+});
+
+describe('walker-step-off 4.2: a walk on the raised 0.3 m floor stays on it (no walking sink into the slab)', () => {
+	const ctrl = { mode: 'walk', speed: 0.05, jumpHeight: 1, eyeHeight: 1.7, gravity: true, sourceNodeId: 'n' };
+	for (const [name, dt] of [['60 Hz', 1 / 60], ['30 Hz', 1 / 30], ['15 fps', 1 / 15], ['250 ms', 0.25]]) {
+		it(`at ${name}, 6 walks`, async () => {
+			let lo = 1;
+			for (let k = 0; k < 6; k++) {
+				const world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
+				world.createCollider(RAPIER.ColliderDesc.cuboid(500, 0.1, 500).setTranslation(0, 0.3 - 0.1, 0));
+				world.step();
+				rt = { world, RAPIER, steps: 1 };
+				resetWalker();
+				setScenePhysics({ ground: { enabled: true, height: 0.3 } });
+				await primePhysics();
+				resetWalker();
+				const rig = rigAt(k * 0.37, 0.32 + 1.7, 1 + k * 0.11);
+				for (let i = 0; i < 20; i++) walkFrame(rig, ctrl, { forward: 0, backward: 0, left: 0, right: 0 }, 0.05, dt);
+				for (let t = 0; t < 3; t += dt) {
+					walkFrame(rig, ctrl, { forward: 1, backward: 0, left: 0, right: 0 }, 0.05, dt);
+					lo = Math.min(lo, worldOf(rig).y - 1.7);
+				}
+			}
+			expect(lo).toBeGreaterThan(0.3 - 0.02);
+		});
+	}
 });
 
 describe('the dungeon raster: a long frame does not step through a wall cell', () => {

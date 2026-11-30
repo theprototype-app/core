@@ -465,6 +465,28 @@ async function oneScene(browser, slug, first) {
 			`${slug}: the pack pieces have refilled (mesh count still for 3 s)`,
 			90000
 		);
+		// ...and every LOD stand-in has its pack model (aquarium: a fallback group draws its primitive LOD0 until the
+		// aquarium-kit .glb lands; the mesh count can hold still for 3 s before the fetch even starts). On a loaded Mac
+		// the plants, coral arch and fish swapped in DURING the trip: 10411 px "after != before" with a 337 px noise floor.
+		// A level that failed counts as settled (the stand-in stays, aquarium-reef 3.1).
+		/** @type {any} */
+		let lods = null;
+		await h.eventually(
+			() =>
+				page.evaluate(() =>
+					window.__tp.test.v1.lodGroup.lodGroupStats().map((g) => ({
+						name: g.name,
+						fallback: g.fallback,
+						current: g.current,
+						loading: g.levels.some((l) => l.status === 'loading'),
+						failed: g.levels.some((l) => l.status === 'failed')
+					}))
+				).then((r) => (lods = r)),
+			(r) => r.every((g) => !g.loading && (!g.fallback || g.current >= 1 || g.failed)),
+			`${slug}: every LOD stand-in has its pack model (or a failed level)`,
+			90000
+		);
+		h.check(true, `   ${slug}: LOD groups settled (${lods.filter((g) => g.fallback && g.current >= 1).length} of ${lods.filter((g) => g.fallback).length} fallback groups on a pack model)`);
 		await page.waitForTimeout(4000);
 		// the waves are held where the clock stands; WATER_T=<s> holds them at one fixed moment instead (opt-in, under
 		// test: the view blooms sun glints, so island-ocean's colour gap moved with the wave phase, 9.6 / 20.7 / 27.3)

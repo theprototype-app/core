@@ -98,8 +98,12 @@ h.run(async () => {
 		await cdp.send('Emulation.setCPUThrottlingRate', { rate });
 	}
 	console.log(`  throttle ${rate}x: best A/B frame ratio ${seen.ratio.toFixed(2)} (need ${NEED.toFixed(2)})${seen.handed ? ', handed off already' : ''}`);
-	h.check(seen.handed || seen.ratio >= NEED, `premise: the throttle slows A enough for a handoff (A/B ${seen.ratio.toFixed(2)} >= ${NEED.toFixed(2)} at ${rate}x)`);
-
+	// card 141.796: a loaded slot can keep A/B under NEED even at 24x (1.42-1.65 measured). Then no handoff is the
+	// DESIGN, not a fault: section 1 is SKIPPED with the measured ratio (counted on the finish line) and section 2 runs.
+	const reached = seen.handed || seen.ratio >= NEED;
+	if (!reached) h.skip(`1.1-1.7 the handoff: this machine cannot slow A enough (best A/B ${seen.ratio.toFixed(2)} < ${NEED.toFixed(2)} at ${rate}x)`);
+	else await handoff();
+	async function handoff() {
 	await h.eventually(
 		async () => ({ a: await pace(A.page), b: await pace(B.page) }),
 		(s) => !!s.a && !!s.b && !s.a.running && s.b.running,
@@ -123,6 +127,12 @@ h.run(async () => {
 	await h.eventually(() => posOf(A.page, slider), (p) => !!p && Math.abs(p[0] - startPos[0]) < 0.05, '1.6 Reset on B puts the slider back at the RUN\'s start (on A too)', 10000);
 	const undoAfter = await undoSize();
 	h.check(undoBefore === undoAfter, `1.7 the handoff and the reset left no undo entry on A (${undoBefore} -> ${undoAfter})`);
+	}
+	if (!reached) {
+		// no handoff happened, so A is still stepping: stop it so section 2 starts from the same place
+		await phys(A.page, 'return p.stopSimulation()');
+		await h.eventually(() => pace(A.page), (p) => !p || !p.running, 'premise: A stopped before section 2', 10000);
+	}
 
 	console.log('\n=== 2. alone and slow: the adaptive caps keep the pace ===');
 	if (rate !== 8) await cdp.send('Emulation.setCPUThrottlingRate', { rate: 8 }); // section 2's premise stays 8x

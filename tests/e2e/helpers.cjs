@@ -17,6 +17,7 @@ const CLOUD_PLUGIN = process.env.E2E_CLOUD_PLUGIN || '';
 const PEER_CONFIG = process.env.PEER_CONFIG || '';
 
 let failures = 0;
+let skips = 0;
 
 // E2E_COVERAGE=1 (battery-tiers): which APP SOURCE FILES this suite made the browser execute, so a release
 // can pick its tier-1 suites by what they cover instead of by their names. Every page setupPage opens runs
@@ -120,6 +121,13 @@ function toast(page, text) {
  * @param {import('playwright').Page} page @param {string|RegExp} text */
 async function toastShown(page, text) {
 	return toast(page, text).first().isVisible().catch(() => false);
+}
+
+/** A check the run could not make, with the reason (a premise this machine cannot meet): printed as
+ * `SKIP <label>`, counted in the finish line, never a failure. @param {string} label */
+function skip(label) {
+	console.log('SKIP ' + label);
+	skips++;
 }
 
 // Headless Chromium renders WebGL through SwiftShader by default, which makes the
@@ -1208,6 +1216,7 @@ async function finish(browser) {
 	pauseIdleSummary();
 	await browser.close();
 	for (const message of fatal) check(false, 'the page threw a render error: ' + message.split('\n')[0]);
+	if (skips) console.log(skips + ' SKIPPED');
 	console.log(failures === 0 ? 'ALL PASS' : failures + ' FAILURES');
 	process.exit(failures === 0 ? 0 : 1);
 }
@@ -1757,4 +1766,4 @@ async function paneHandleClick(page, sel, opts = {}) {
 	await page.locator('[role=menu] [role=menuitem]', { hasText: /^\s*Hide\b/ }).first().click();
 }
 
-module.exports = { t, URL, toast, toastShown, paneHandleClick, coverageKey, openDial, GPU_ARGS, N6_UA, PATIENT_CLICK_MS, BATTERY_CI, LEAN_DRAW, SLOW_RUNNER_FPS, ciTimeout, ciWait, APPROVE_LABEL, approveButton, watchPress, check, launch, setupPage, setupPageQuiet, connect, leavePlay, eventually, caughtUp, eventuallyAfter, projectPoint, freshReload, answerRestore, closePeer, finish, fixtureMissing, run, installModule, moduleZipPath, makeCollectibleChains, pageErrors, externalErrors, grabFrame, centeredClip, frameDelta, framePixelsOffColor, AUDIO_ARGS, audioMetrics, renderOffline, envelopeDelta, routeSkies, SKIES_DIR, openWsMode };
+module.exports = { t, URL, toast, toastShown, paneHandleClick, coverageKey, openDial, GPU_ARGS, N6_UA, PATIENT_CLICK_MS, BATTERY_CI, LEAN_DRAW, SLOW_RUNNER_FPS, ciTimeout, ciWait, APPROVE_LABEL, approveButton, watchPress, check, skip, launch, setupPage, setupPageQuiet, connect, leavePlay, eventually, caughtUp, eventuallyAfter, projectPoint, freshReload, answerRestore, closePeer, finish, fixtureMissing, run, installModule, moduleZipPath, makeCollectibleChains, pageErrors, externalErrors, grabFrame, centeredClip, frameDelta, framePixelsOffColor, AUDIO_ARGS, audioMetrics, renderOffline, envelopeDelta, routeSkies, SKIES_DIR, openWsMode };

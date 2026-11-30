@@ -169,14 +169,14 @@ describe('host skip: the committed list (tests/e2e/battery-host-skip.json)', () 
 	it('every entry is a desk suite with its why (no stale entries, on any platform)', () => {
 		for (const p of platforms) expect(() => hostSkips(battery, list, p)).not.toThrow();
 	});
-	it('darwin holds the 13 of the proposal, each once; the three fixed suites are not on it', () => {
+	it('darwin holds the 11 left of the proposal, each once; the fixed suites are not on it', () => {
 		const names = list.darwin.map((/** @type {{suite: string}} */ e) => e.suite);
-		expect(names.length).toBe(13);
-		expect(new Set(names).size).toBe(13);
+		expect(names.length).toBe(11);
+		expect(new Set(names).size).toBe(11);
 		expect([...names].sort()).toEqual(
-			['cinematic-fx', 'cinematic-water', 'perf-governor', 'water-migration', 'MOD:dungeon-realms', 'MOD:football', 'MOD:fx-car-blocks', 'MOD:untangle', 'behaviours-on-demand', 'export-zip', 'timeline-export', 'late-joiner-compat', 'sprite2d-compat'].sort()
+			['perf-governor', 'water-migration', 'MOD:dungeon-realms', 'MOD:football', 'MOD:fx-car-blocks', 'MOD:untangle', 'behaviours-on-demand', 'export-zip', 'timeline-export', 'late-joiner-compat', 'sprite2d-compat'].sort()
 		);
-		for (const fixed of ['explorer-multiselect', 'place-drag-extras', 'sidebar-tabs']) expect(names).not.toContain(fixed);
+		for (const fixed of ['explorer-multiselect', 'place-drag-extras', 'sidebar-tabs', 'cinematic-fx', 'cinematic-water']) expect(names).not.toContain(fixed);
 	});
 	it('has no linux key: the Deck and the PC pick exactly the suites they picked before', () => {
 		expect(platforms).toEqual(['darwin']);
@@ -187,6 +187,6 @@ describe('host skip: the committed list (tests/e2e/battery-host-skip.json)', () 
 		for (const h of ['A', 'B']) expect(pickSuites(battery, [], (/** @type {string[]|undefined} */ s) => half(battery, h, 2, s), { list, platform: 'linux' }).names).toEqual(half(battery, h, 2));
 		// and the default read (no injected list) finds the same file
 		expect(pickSuites(battery, [], null, { platform: 'linux' }).names).toEqual(before);
-		expect(pickSuites(battery, [], null, { platform: 'darwin' }).skipped.length).toBe(13);
+		expect(pickSuites(battery, [], null, { platform: 'darwin' }).skipped.length).toBe(11);
 	});
 });

@@ -12,7 +12,7 @@ import path from 'node:path';
 
 const require = createRequire(import.meta.url);
 const TOOL = path.resolve('scripts/ci/battery-desk.cjs');
-const { skipOf, statusOf, skipLine, servePortUrl, builtPick, deskEntries, classify } = require(TOOL);
+const { skipOf, statusOf, skipLine, builtSkipsRed, builtSkipLine, servePortUrl, builtPick, deskEntries, classify } = require(TOOL);
 const battery = require('../../tests/e2e/battery.json');
 
 const SIX = ['csp-build', 'levels-export', 'stale-chunk', 'text-export', 'vector-2d-export', 'stale-deploy-swap'];
@@ -161,9 +161,72 @@ describe('a run with a skip: the desk summary, baseline save and diff', () => {
 		expect(p.stdout).toMatch(/^own rc=0 pass~1 fail~0 .*PASS own on its port/m);
 		expect(fs.readFileSync(path.join(marks, 'own'), 'utf8')).toBe('https://localhost:7552/\n');
 		expect(fs.readFileSync(path.join(marks, 'exp'), 'utf8')).toBe('https://localhost:7550/\n');
-		// exp still printed SKIP in this toy tree: a built pass that skips says so, it is not green
-		expect(p.stdout).toMatch(/BATTERY-DONE p1 .*: 2 suites, 1 green, .*1 skip \(exp\)/);
+		// exp still printed SKIP in this toy tree: inside the built pass that is RED (mac-built-app-3), rc 1
+		expect(p.status).toBe(1);
+		expect(p.stdout).toMatch(/BATTERY-DONE p1 .*: 2 suites, 1 green, 0 flaky, 1 red \(exp\), 0 gone, \d+ min/);
 		expect(fs.existsSync(path.join(marks, 'a'))).toBe(false);
 		fs.rmSync(d, { recursive: true, force: true });
 	}, 90000);
+
+	// mac-built-app-3 (claude:9 on QUESTIONS-mac-built-app-2 fork 2): a SKIP inside --built-only stops a release
+	for (const cmd of ['run', 'queue']) {
+		it(`${cmd} --built-only: a skip is RED (rc 1) with a built-skip line, and diff reports it NEW`, () => {
+			const { d, env, tool, go } = setup();
+			const base = path.join(d, 'base');
+			const out = path.join(d, 'out');
+			// the baseline: exp green on a built pass (a toy exp that SKIPs when EXP_SKIP says the build is missing;
+			// no APP_URL: queue workers would each look for a server of their own)
+			fs.writeFileSync(path.join(d, 'tree/tests/e2e/exp.test.cjs'), `console.log(process.env.EXP_SKIP ? 'SKIP: no build/export-manifest.json' : 'PASS exp on the build');\n`);
+			const g = go(cmd, base, 'b0', ['--built-only', '--only', 'exp']);
+			expect(g.status, g.stdout + g.stderr).toBe(0);
+			expect(spawnSync('node', [tool, 'baseline', 'save', 'vb', base], { encoding: 'utf8', env }).stdout).toMatch(/\(1 green, 0 flaky, 0 red, 0 gone\)/);
+			const r = go(cmd, out, 'b1', ['--built-only', '--only', 'exp'], { EXP_SKIP: '1' });
+			expect(r.status, r.stdout + r.stderr).toBe(1);
+			expect(r.stdout).toMatch(/^built-skip: 1 suites SKIPPED inside the built-app pass -- RED, the built pass exists to prove them: exp SKIP \(needs a built app\)$/m);
+			expect(r.stdout).toMatch(/BATTERY-DONE b1 .*: 1 suites, 0 green, 0 flaky, 1 red \(exp\), 0 gone, \d+ min/);
+			// no `skip:` count: the skip is a red here, so a merged summary's skip count is not fed by the built pass
+			expect(r.stdout).not.toMatch(/^skip: /m);
+			const rec = JSON.parse(fs.readFileSync(path.join(out, 'b1.json'), 'utf8'));
+			const exp = rec.results.find((/** @type {any} */ x) => x.name === 'exp');
+			expect(exp.status).toBe('red');
+			expect(exp.builtSkip).toBe('needs a built app');
+			expect(exp.fps).toEqual(['exp :: SKIP inside the built-app pass (needs a built app)']);
+			const df = spawnSync('node', [tool, 'diff', '--baseline', 'vb', out], { encoding: 'utf8', env });
+			expect(df.status).toBe(1);
+			expect(df.stdout).toMatch(/0 green, .*, 1 NEW, 0 gone, 0 skip$/m);
+			expect(df.stdout).toContain('NEW exp — green on the baseline');
+			expect(df.stdout).toContain('SKIP inside the built-app pass (needs a built app)');
+			// the same skip OUTSIDE the built pass stays a skip (a count, rc 0): the rule is the built pass's only
+			const dev = go(cmd, path.join(d, 'dev'), 'd1', ['--only', 'exp'], { EXP_SKIP: '1' });
+			expect(dev.status).toBe(0);
+			expect(dev.stdout).toMatch(/BATTERY-DONE d1 .*0 red, 0 gone, 1 skip \(exp\)/);
+			expect(dev.stdout).not.toMatch(/^built-skip: /m);
+			fs.rmSync(d, { recursive: true, force: true });
+		}, 90000);
+	}
+});
+
+describe('builtSkipsRed: a skip inside the built-app pass', () => {
+	const at = (/** @type {any} */ x = {}) => ({ rc: 0, secs: 1, pass: 0, fail: 0, last: '', fps: [], ...x });
+	it('turns only the skips red, keeps the reason, gives one fingerprint', () => {
+		const rs = [
+			{ name: 'exp', status: 'skip', first: at({ skip: 'needs a built app' }), fps: [] },
+			{ name: 'a', status: 'pass', first: at({ pass: 3 }), fps: [] },
+			{ name: 'f', status: 'flaky', first: at({ rc: 1 }), retry: at({ pass: 2 }), fps: [] },
+			{ name: 'r', status: 'red', first: at({ rc: 1, fps: ['r :: x'] }), fps: ['r :: x'] },
+			// settled by its retry: the retry's reason
+			{ name: 's', status: 'skip', first: at({ rc: 1 }), retry: at({ skip: 'no sibling checkout 2' }), fps: [] },
+		];
+		const red = builtSkipsRed(/** @type {any} */ (rs));
+		expect(red.map((r) => r.name)).toEqual(['exp', 's']);
+		expect(rs.map((r) => r.status)).toEqual(['red', 'pass', 'flaky', 'red', 'red']);
+		expect(rs[0]).toMatchObject({ builtSkip: 'needs a built app', fps: ['exp :: SKIP inside the built-app pass (needs a built app)'] });
+		// fingerprints are normalised like any other (no run-to-run numbers)
+		expect(rs[4].fps).toEqual(['s :: SKIP inside the built-app pass (no sibling checkout #)']);
+		expect(rs[3].fps).toEqual(['r :: x']);
+		expect(builtSkipsRed([])).toEqual([]);
+	});
+	it('its line names each one with its reason', () => {
+		expect(builtSkipLine([{ name: 'csp-build', why: 'needs a built app' }])).toBe('built-skip: 1 suites SKIPPED inside the built-app pass -- RED, the built pass exists to prove them: csp-build SKIP (needs a built app)');
+	});
 });

@@ -23,6 +23,7 @@
 //   node scripts/ci/battery-desk.cjs run|queue ... --dry-run | --no-host-skip   # the host skip list (below)
 //   node scripts/ci/battery-desk.cjs queue ... --no-built; APP_URL=<built> ... run --built-only   # the built-app pass (below)
 //   (a suite that exits clean having passed nothing and printed a SKIP line is `skip`, never green: see skipOf)
+//   (inside --built-only such a skip is RED, rc 1, with a `built-skip:` line of its own: see builtSkipsRed)
 //   node scripts/ci/battery-desk.cjs baseline save <tag> <out-dir>...      # record a tag's runs
 //   node scripts/ci/battery-desk.cjs diff [--baseline tag|file] <out-dir>...  # exit 1 when anything is NEW
 //   node scripts/ci/battery-desk.cjs flakes [--days 30]                    # flake rate per suite
@@ -81,7 +82,7 @@ const STATE = process.env.BATTERY_STATE || path.join(process.env.XDG_STATE_HOME 
  * @typedef {import('./battery.cjs').Battery & { modules?: Record<string, number>, desk?: { 'prod-host'?: string[], 'peer-self'?: string[], gpu?: string[], software?: string[], local?: string[], built?: string[], 'built-serve'?: string[] },
  *   exclude?: Record<string, string[]> }} DeskBattery
  * @typedef {{ rc: number|null, secs: number, pass: number, fail: number, last: string, fps: string[], skip?: string }} Attempt
- * @typedef {{ name: string, status: 'pass'|'flaky'|'red'|'gone'|'host-skip'|'skip', first: Attempt, retry?: Attempt, fps: string[] }} DeskResult
+ * @typedef {{ name: string, status: 'pass'|'flaky'|'red'|'gone'|'host-skip'|'skip', first: Attempt, retry?: Attempt, fps: string[], builtSkip?: string }} DeskResult
  * @typedef {{ suite: string, why: string }} HostSkip
  * @typedef {{ name: string, root: string, commit: string, slot: string, started: string, secs: number, results: DeskResult[], hostSkip?: { platform: string, suites: HostSkip[] }, builtLeft?: string[] }} DeskRun
  * @typedef {{ tag: string, commit: string, made: string, runs: string[], suites: Record<string, { status: string, fps: string[] }> }} Baseline
@@ -155,6 +156,33 @@ function skipLine(list) {
 /** a settled result's SKIP reason (the retry's, when the retry is what settled it) @param {DeskResult} r */
 function skipWhy(r) {
 	return (r.retry ?? r.first).skip || r.first.skip || 'skipped';
+}
+
+/**
+ * mac-built-app-3 (claude:9 ruling on mac-built-app-2 QUESTIONS 2): inside the built-app pass (`--built-only`) a
+ * SKIP is RED. The pass exists to prove exactly those suites against the built app, so one that ran and proved
+ * nothing there means the built app was not right, and it must stop a release (the run's rc is 1). The result keeps
+ * its reason (`builtSkip`) and gets one fingerprint, `<suite> :: SKIP inside the built-app pass (<why>)`, so `diff`
+ * reports it NEW against a baseline that held it green. Applied once a result is settled (after the retry phase, so
+ * a skip is not retried: the built app is either right or it is not). Outside --built-only nothing changes: a skip
+ * stays a count. Mutates and returns the results that turned red. @param {Iterable<DeskResult>} results
+ */
+function builtSkipsRed(results) {
+	const red = [];
+	for (const r of results) {
+		if (r.status !== 'skip') continue;
+		const why = skipWhy(r);
+		r.status = 'red';
+		r.builtSkip = why;
+		r.fps = [`${r.name} :: SKIP inside the built-app pass (${normalise(why)})`];
+		red.push(r);
+	}
+	return red;
+}
+
+/** the line a --built-only run prints for the suites that skipped in it (red) @param {{ name: string, why: string }[]} list */
+function builtSkipLine(list) {
+	return `built-skip: ${list.length} suites SKIPPED inside the built-app pass -- RED, the built pass exists to prove them${list.length ? `: ${list.map((s) => `${s.name} SKIP (${s.why})`).join(', ')}` : ''}`;
 }
 
 /**
@@ -499,6 +527,7 @@ async function run(argv) {
 			say(`retry ${line(r.name, a)}${attemptOk(a) ? (a.skip ? ' -> SKIP' : ' -> FLAKY') : ''}`);
 		}
 	}
+	const builtSkips = argv.includes('--built-only') ? builtSkipsRed(results.values()) : [];
 	for (const r of results.values()) {
 		logOutcome({ t: started, commit, slot, suite: r.name, status: r.status, first: r.first.fps, retry: r.retry?.fps });
 	}
@@ -521,6 +550,7 @@ async function run(argv) {
 	if (skipped.length) say(hostSkipLine(platform, skipped.map((s) => s.suite)));
 	if (leftBuilt.length) say(builtLine(leftBuilt));
 	if (skips.length) say(skipLine(skips.map((r) => ({ name: r.name, why: skipWhy(r) }))));
+	if (builtSkips.length) say(builtSkipLine(builtSkips.map((r) => ({ name: r.name, why: r.builtSkip || 'skipped' }))));
 	say(summary);
 	fs.writeFileSync(path.join(out, `${name}.done`), summary + '\n');
 	process.exit(redNames.length ? 1 : 0);
@@ -833,7 +863,7 @@ async function queueCmd(argv) {
 				if (r) {
 					fs.appendFileSync(journal, JSON.stringify({ t: new Date().toISOString(), tree, commit, name: m.name, kind, worker: m.worker, slot: slots[m.worker], attempt: a }) + '\n');
 					(ranOn[m.name] ||= {})[kind] = slots[m.worker] || `worker-${m.worker}`;
-					if (kind === 'retry') say(`retry ${line(m.name, a)}${attemptOk(a) ? ' -> FLAKY' : ''}`);
+					if (kind === 'retry') say(`retry ${line(m.name, a)}${attemptOk(a) ? (a.skip ? ' -> SKIP' : ' -> FLAKY') : ''}`);
 					else {
 						say(line(m.name, a));
 						for (const f of a.fps) fs.appendFileSync(sumFile, `    ${f.split(' :: ')[1]}\n`);
@@ -937,6 +967,7 @@ async function queueCmd(argv) {
 
 	const ran = longestFirst(b, picked).map((n) => q.results.get(n)).filter((r) => !!r);
 	const complete = q.finished();
+	const builtSkips = argv.includes('--built-only') ? builtSkipsRed(ran) : [];
 	// 107b-int-2 (card 141.7958): each row names the slot (so the machine) that ran the attempt, not just 'queue'
 	if (complete)
 		for (const r of ran)
@@ -965,6 +996,7 @@ async function queueCmd(argv) {
 	if (skipped.length) say(hostSkipLine(platform, skipped.map((s) => s.suite)));
 	if (leftBuilt.length) say(builtLine(leftBuilt));
 	if (skips.length) say(skipLine(skips.map((r) => ({ name: r.name, why: skipWhy(r) }))));
+	if (builtSkips.length) say(builtSkipLine(builtSkips.map((r) => ({ name: r.name, why: r.builtSkip || 'skipped' }))));
 	say(summary);
 	fs.writeFileSync(path.join(out, `${name}.done`), summary + '\n');
 	process.exit(!complete ? 2 : reds.length ? 1 : 0);
@@ -1740,4 +1772,4 @@ if (require.main === module) {
 	}
 }
 
-module.exports = { skipOf, statusOf, skipLine, servePortUrl, builtPick, builtLine, attemptOk, makeQueue, longestFirst, treeId, linkTree, resumeFrom, normalise, fingerprints, classify, coverage, e2eFiles, deskEntries, half, pickSuites, hostSkips, hostSkipLine, buildMap, formatMap, parseMap, selectTiers, readCoverage, changeOf, lockChanges, suiteRequires, releaseCheck };
+module.exports = { skipOf, statusOf, skipLine, builtSkipsRed, builtSkipLine, servePortUrl, builtPick, builtLine, attemptOk, makeQueue, longestFirst, treeId, linkTree, resumeFrom, normalise, fingerprints, classify, coverage, e2eFiles, deskEntries, half, pickSuites, hostSkips, hostSkipLine, buildMap, formatMap, parseMap, selectTiers, readCoverage, changeOf, lockChanges, suiteRequires, releaseCheck };

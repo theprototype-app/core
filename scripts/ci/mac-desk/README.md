@@ -18,7 +18,7 @@ and no suite is changed by it.
 ```sh
 bash scripts/ci/battery-snapshot.sh vX.Y.Z <dir> && (cd <dir> && npm ci --no-audit --no-fund)
 scripts/ci/mac-desk/queue.sh <dir> 8 7500 <out> u1 vX.Y.Z --release-tag vX.Y.Z --repo .
-#   dev queue on 7500-7507, the built tree on 7509, the release build on 7510
+#   dev queue on 7500-7507, the built tree on 7509, the release build on 7510, stale-deploy-swap's own on 7511
 node scripts/ci/battery-desk.cjs diff --baseline mac-vX.Y.Z <out>
 ```
 
@@ -40,13 +40,29 @@ node scripts/ci/battery-desk.cjs diff --baseline mac-vX.Y.Z <out>
 5. With `MAC_CTRL_AS_META=1`, a `Control` in key strings becomes `ControlOrMeta`. Suites written on Linux press
    Ctrl, and on macOS the Cmd shortcuts answer. Mouse modifiers are never changed.
 
+## Host facts (macOS)
+
+- `/home` is autofs (`auto_home`): every lookup of a path under it that does not exist costs about 17.5 ms. A test
+  must not stat per item under a `/home/...` path. The levelTemplates unit test's find did that, and fixing it
+  took the test from 27.5 s to 0.37 s (core #708). The preload's `/home/deck` redirect (item 4 above) is for writes;
+  a read or stat loop over `/home` paths pays the autofs cost on every miss.
+
 ## The built-app pass (`built.sh`)
 
 battery.json `desk.built` lists the suites that need the BUILT app. A dev server makes them red or SKIP:
 
-- export-zip and timeline-export need the export manifest.
-- behaviours-on-demand needs the build's chunks and the vite manifest.
+- export-zip, timeline-export, levels-export, text-export and vector-2d-export need the export manifest.
+- behaviours-on-demand and stale-chunk need the build's chunks and the vite manifest.
+- csp-build needs the build's Content-Security-Policy (a dev server ships none).
 - late-joiner-compat needs a release build of the last tag beside the tree.
+
+`desk.built-serve` is the same, but the suite serves `build/` itself on APP_URL's port: stale-deploy-swap swaps a
+`live` symlink under its own serve-build to play a redeploy. The pass gives it a port of its own,
+`BATTERY_SERVE_PORT` (built.sh: `<port>+2`, checked free), and `run --built-only` will not start it without one.
+
+On a dev server these suites print a SKIP line and exit 0. battery-desk calls such a run (clean exit, no check
+passed, a SKIP line) a **skip**, never a green: the suite line reads `SKIP (needs a built app)` (or the suite's own
+reason), the summary says `N skip (names)`, and `diff` prints the skip count beside the greens.
 
 sprite2d-compat is not on the list. It needs a release build too, but its section 3.2 imports
 `/src/lib/sprite2d/template2d.js`, which only a dev server serves. So it runs in the dev queue, and `queue.sh` keeps the
@@ -61,7 +77,8 @@ release build served for the whole queue (`built.sh --release-only` when there i
   `~/.cache/theprototype/mac-desk`): git archive, the tree's `.env` and certs, and node_modules cloned when the
   lockfiles match.
 - **Both served with `scripts/serve-build.cjs`.** `vite preview` does not serve `build/export-manifest.json`. The tree
-  is on `https://localhost:<port>/` and the release on `https://theprototype.app:<port+1>/`. `LJ_OTHER_URL`,
+  is on `https://localhost:<port>/` and the release on `https://theprototype.app:<port+1>/`; `<port+2>` is left free
+  for the built-serve suite. `LJ_OTHER_URL`,
   `LJ_OTHER_DIR`, `SPRITE_OTHER_URL` and `SPRITE_OTHER_DIR` point at the release.
 
 Builds are local. Nothing is published, and no deploy credential is read.

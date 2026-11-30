@@ -3,7 +3,8 @@
 #
 # One desk battery on a Mac, the whole of it:
 #   - env.sh, and a resource sampler beside the run (<out>/<name>.resources.tsv);
-#   - built.sh on --built-port (default <port>+N+1; the release build on the port after it). It builds the tree's
+#   - built.sh on --built-port (default <port>+N+1; the release build on the port after it, and the port after that
+#     kept free for stale-deploy-swap, the desk.built-serve suite that serves build/ itself). It builds the tree's
 #     clone and the last tag's release build if they are not built yet, and serves both for the whole run. The
 #     release build is up for the dev queue too, because sprite2d-compat runs there: this tree on a dev server,
 #     beside the release;

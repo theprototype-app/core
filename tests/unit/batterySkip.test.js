@@ -1,0 +1,169 @@
+// mac-built-app-2: a suite that SKIPs is never green. A suite that exits clean having passed no check and printed a
+// SKIP line (the six built-only suites on any dev-server desk) is status `skip`: the desk summary prints
+// `SKIP (needs a built app)` (or the suite's own reason) and diff counts the skips apart from the greens. And the two
+// desk cases of the built-app pass: desk.built (the five APP_URL suites joined it) and desk.built-serve
+// (stale-deploy-swap, which serves build/ itself, on a port of its own: BATTERY_SERVE_PORT).
+import { describe, it, expect } from 'vitest';
+import { createRequire } from 'node:module';
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+const require = createRequire(import.meta.url);
+const TOOL = path.resolve('scripts/ci/battery-desk.cjs');
+const { skipOf, statusOf, skipLine, servePortUrl, builtPick, deskEntries, classify } = require(TOOL);
+const battery = require('../../tests/e2e/battery.json');
+
+const SIX = ['csp-build', 'levels-export', 'stale-chunk', 'text-export', 'vector-2d-export', 'stale-deploy-swap'];
+const FIVE = SIX.filter((n) => n !== 'stale-deploy-swap');
+const b = { suites: { a: 1, exp: 1, other: 1, own: 1 }, modules: {}, desk: { built: ['exp'], 'built-serve': ['own'] }, skip: {}, optional: {}, ci: {}, shards: 1 };
+const clean = { rc: 0, pass: 0, fail: 0 };
+
+describe('skipOf: which attempts proved nothing', () => {
+	it('clean exit, no check passed, a SKIP line: a skip, with its reason', () => {
+		expect(skipOf(b, 'exp', 'SKIP: no policy on this page\n', clean)).toBe('needs a built app');
+		expect(skipOf(b, 'own', 'SKIP: whatever\n', clean)).toBe('needs a built app');
+		// not on a built list, but the line names the build
+		expect(skipOf(b, 'a', 'SKIP: no build/export-manifest.json — run against `npm run build`\n', clean)).toBe('needs a built app');
+		expect(skipOf(b, 'a', 'SKIP: no build (npm run build first)\n', clean)).toBe('needs a built app');
+		// any other reason is the suite's own words
+		expect(skipOf(b, 'other', '[helpers] up\nSKIP: no sibling scenes checkout\n', clean)).toBe('no sibling scenes checkout');
+		expect(skipOf(b, 'other', '\x1b[33mSKIP\x1b[0m\n', clean)).toBe('skipped');
+	});
+	it('not a skip: a check passed, it failed, it crashed, or it printed no SKIP line', () => {
+		expect(skipOf(b, 'exp', 'SKIP 6: dev-server section\nPASS the rest\n', { ...clean, pass: 1 })).toBeUndefined();
+		expect(skipOf(b, 'exp', 'SKIP: x\nFAIL y\n', { ...clean, fail: 1 })).toBeUndefined();
+		expect(skipOf(b, 'exp', 'SKIP: x\n', { ...clean, rc: 1 })).toBeUndefined();
+		expect(skipOf(b, 'exp', 'SKIP: x\n', { ...clean, rc: null })).toBeUndefined();
+		expect(skipOf(b, 'exp', 'nothing to say\n', clean)).toBeUndefined();
+		// the word inside a line is not a SKIP line
+		expect(skipOf(b, 'exp', 'we do not SKIP here\n', clean)).toBeUndefined();
+	});
+	it('statusOf: a skip is never pass', () => {
+		expect(statusOf({ ...clean, last: '', secs: 0, fps: [], skip: 'needs a built app' })).toBe('skip');
+		expect(statusOf({ ...clean, pass: 3, last: '', secs: 0, fps: [] })).toBe('pass');
+		expect(statusOf({ ...clean, rc: 1, last: '', secs: 0, fps: [], skip: 'x' })).toBe('red');
+	});
+	it('the summary line names each skip with its reason', () => {
+		expect(skipLine([{ name: 'csp-build', why: 'needs a built app' }])).toBe('skip: 1 suites ran and proved nothing (each printed SKIP; not green): csp-build SKIP (needs a built app)');
+		expect(skipLine([])).toBe('skip: 0 suites ran and proved nothing (each printed SKIP; not green)');
+	});
+	it('classify: a skip is counted apart, never green and never NEW', () => {
+		const a = { rc: 0, secs: 1, pass: 0, fail: 0, last: 'SKIP: x', fps: [], skip: 'needs a built app' };
+		const run = { name: 'r', root: '/', commit: 'c', slot: 's', started: 't', secs: 1, results: [{ name: 'exp', status: 'skip', first: a, fps: [] }] };
+		const c = classify({ tag: 'v0', commit: 'c', made: 't', runs: [], suites: { exp: { status: 'pass', fps: [] } } }, [run]);
+		expect(c.green).toEqual([]);
+		expect(c.fresh).toEqual([]);
+		expect(c.skip).toEqual([{ name: 'exp', why: 'needs a built app' }]);
+	});
+});
+
+describe('desk.built-serve: built, on a port of its own', () => {
+	const all = deskEntries(b).map((/** @type {[string, number]} */ [n]) => n);
+	it('--no-built leaves it to the pass, --built-only runs it (with BATTERY_SERVE_PORT)', () => {
+		const was = process.env.BATTERY_SERVE_PORT;
+		try {
+			delete process.env.BATTERY_SERVE_PORT;
+			expect(builtPick(b, ['--no-built'], all).leftBuilt).toEqual(['exp', 'own']);
+			expect(() => builtPick(b, ['--built-only'], all)).toThrow(/own serves the build itself .*BATTERY_SERVE_PORT/);
+			// a pass that does not pick it needs no port
+			expect(builtPick(b, ['--built-only'], ['exp']).names).toEqual(['exp']);
+			process.env.BATTERY_SERVE_PORT = '7552';
+			expect(builtPick(b, ['--built-only'], all).names).toEqual(['exp', 'own']);
+		} finally {
+			if (was === undefined) delete process.env.BATTERY_SERVE_PORT;
+			else process.env.BATTERY_SERVE_PORT = was;
+		}
+	});
+	it('its APP_URL is the built server with the port swapped', () => {
+		expect(servePortUrl('https://localhost:7550/', '7552')).toBe('https://localhost:7552/');
+		expect(servePortUrl('https://theprototype.app:7509/x/', '7511')).toBe('https://theprototype.app:7511/x/');
+	});
+});
+
+describe('the real battery.json: the six SKIP-on-dev suites', () => {
+	const built = battery.desk.built;
+	const serve = battery.desk['built-serve'];
+	it('the five APP_URL suites are desk.built; stale-deploy-swap is desk.built-serve only', () => {
+		for (const n of FIVE) expect(built, n).toContain(n);
+		expect(serve).toEqual(['stale-deploy-swap']);
+		expect(built).not.toContain('stale-deploy-swap');
+		const known = new Set(deskEntries(battery).map((/** @type {[string, number]} */ [n]) => n));
+		for (const n of serve) expect(known.has(n), n).toBe(true);
+	});
+	it('each one SKIPs on a dev server with a line the summary reads as SKIP (needs a built app)', () => {
+		for (const n of SIX) {
+			const src = fs.readFileSync(path.resolve('tests/e2e', `${n}.test.cjs`), 'utf8');
+			const m = /console\.log\('(SKIP[^']*)'\)/.exec(src);
+			expect(m, n).toBeTruthy();
+			expect(skipOf(battery, n, `${m?.[1]}\n`, clean), n).toBe('needs a built app');
+		}
+		// stale-deploy-swap serves build/ itself, on APP_URL's port
+		expect(fs.readFileSync(path.resolve('tests/e2e/stale-deploy-swap.test.cjs'), 'utf8')).toMatch(/new URL\(h\.URL\)\.port/);
+	});
+});
+
+describe('a run with a skip: the desk summary, baseline save and diff', () => {
+	const setup = () => {
+		const d = fs.mkdtempSync(path.join(os.tmpdir(), 'bsk-'));
+		const root = path.join(d, 'tree');
+		fs.mkdirSync(path.join(root, 'tests/e2e'), { recursive: true });
+		fs.mkdirSync(path.join(root, 'scripts/ci'), { recursive: true });
+		for (const f of ['battery-desk.cjs', 'battery.cjs', 'quarantine.cjs']) fs.copyFileSync(path.resolve('scripts/ci', f), path.join(root, 'scripts/ci', f));
+		const marks = path.join(d, 'marks');
+		fs.mkdirSync(marks);
+		const mark = (/** @type {string} */ n) => `require('fs').appendFileSync(${JSON.stringify(path.join(marks, n))}, (process.env.APP_URL || '-') + '\\n');`;
+		fs.writeFileSync(path.join(root, 'tests/e2e/a.test.cjs'), `${mark('a')} console.log('PASS a');\n`);
+		fs.writeFileSync(path.join(root, 'tests/e2e/exp.test.cjs'), `${mark('exp')} console.log('SKIP: no build/export-manifest.json');\n`);
+		fs.writeFileSync(path.join(root, 'tests/e2e/other.test.cjs'), `${mark('other')} console.log('SKIP: no sibling scenes checkout');\n`);
+		fs.writeFileSync(path.join(root, 'tests/e2e/own.test.cjs'), `${mark('own')} console.log(process.env.APP_URL && new URL(process.env.APP_URL).port === '7552' ? 'PASS own on its port' : 'FAIL own on ' + process.env.APP_URL);\n`);
+		const bj = { suites: { a: 10, exp: 30, other: 5, own: 5 }, modules: {}, desk: { built: ['exp'], 'built-serve': ['own'] }, shards: 1, skip: {}, optional: {}, exclude: {} };
+		fs.writeFileSync(path.join(root, 'tests/e2e/battery.json'), JSON.stringify(bj));
+		fs.writeFileSync(path.join(root, 'tests/e2e/quarantine.json'), '{}');
+		const env = { ...process.env, BATTERY_QUEUE_HOST: '127.0.0.1', BATTERY_STATE: path.join(d, 'state'), APP_URL: '', BATTERY_COMMIT: 'test', BATTERY_HOST_PLATFORM: 'linux', BATTERY_SERVE_PORT: '' };
+		const tool = path.join(root, 'scripts/ci/battery-desk.cjs');
+		const go = (/** @type {string} */ cmd, /** @type {string} */ out, /** @type {string} */ name, /** @type {string[]} */ extra = [], /** @type {Record<string, string>} */ more = {}) =>
+			spawnSync('node', [tool, cmd, '--battery', path.join(root, 'tests/e2e/battery.json'), '--root', root, '--out', out, '--name', name, '--no-retry', ...(cmd === 'queue' ? ['--workers', '1', '--slot', '', '--port', '5997'] : []), ...extra], { encoding: 'utf8', env: { ...env, ...more }, timeout: 60000 });
+		return { d, marks, env, tool, go };
+	};
+
+	for (const cmd of ['run', 'queue']) {
+		it(`${cmd}: a skip reads SKIP (needs a built app), is no green, and diff counts it`, () => {
+			const { d, env, tool, go } = setup();
+			const out = path.join(d, 'out');
+			const r = go(cmd, out, 'u1', ['--only', 'a,exp,other']);
+			expect(r.status, r.stderr).toBe(0);
+			expect(r.stdout).toMatch(/BATTERY-DONE u1 .*: 3 suites, 1 green, 0 flaky, 0 red, 0 gone, 2 skip \(exp other\)|BATTERY-DONE u1 .*: 3 suites, 1 green, 0 flaky, 0 red, 0 gone, 2 skip \(other exp\)/);
+			expect(r.stdout).toMatch(/^skip: 2 suites ran and proved nothing \(each printed SKIP; not green\): /m);
+			expect(r.stdout).toContain('exp SKIP (needs a built app)');
+			expect(r.stdout).toContain('other SKIP (no sibling scenes checkout)');
+			if (cmd === 'run') expect(r.stdout).toMatch(/^exp rc=0 pass~0 fail~0 \d+s :: SKIP \(needs a built app\)$/m);
+			const rec = JSON.parse(fs.readFileSync(path.join(out, 'u1.json'), 'utf8'));
+			expect(rec.results.find((/** @type {any} */ x) => x.name === 'exp').status).toBe('skip');
+			expect(rec.results.find((/** @type {any} */ x) => x.name === 'a').status).toBe('pass');
+			expect(spawnSync('node', [tool, 'baseline', 'save', 'v0', out], { encoding: 'utf8', env }).stdout).toMatch(/\(1 green, 0 flaky, 0 red, 0 gone, 2 skip\)/);
+			const df = spawnSync('node', [tool, 'diff', '--baseline', 'v0', out], { encoding: 'utf8', env });
+			expect(df.status).toBe(0);
+			expect(df.stdout).toMatch(/: 1 green, 0 flaky \(green on the retry\), 0 pre-existing, 0 NEW, 0 gone, 2 skip$/m);
+			expect(df.stdout).toContain('exp SKIP (needs a built app)');
+			fs.rmSync(d, { recursive: true, force: true });
+		}, 90000);
+	}
+
+	it('the built-app pass runs the built-serve suite on BATTERY_SERVE_PORT, the built suite on APP_URL', () => {
+		const { d, marks, go } = setup();
+		const out = path.join(d, 'out');
+		const no = go('run', out, 'p0', ['--built-only'], { APP_URL: 'https://localhost:7550/' });
+		expect(no.status).not.toBe(0);
+		expect(no.stderr).toMatch(/own serves the build itself .*BATTERY_SERVE_PORT/);
+		const p = go('run', out, 'p1', ['--built-only'], { APP_URL: 'https://localhost:7550/', BATTERY_SERVE_PORT: '7552' });
+		expect(p.stdout).toMatch(/^own rc=0 pass~1 fail~0 .*PASS own on its port/m);
+		expect(fs.readFileSync(path.join(marks, 'own'), 'utf8')).toBe('https://localhost:7552/\n');
+		expect(fs.readFileSync(path.join(marks, 'exp'), 'utf8')).toBe('https://localhost:7550/\n');
+		// exp still printed SKIP in this toy tree: a built pass that skips says so, it is not green
+		expect(p.stdout).toMatch(/BATTERY-DONE p1 .*: 2 suites, 1 green, .*1 skip \(exp\)/);
+		expect(fs.existsSync(path.join(marks, 'a'))).toBe(false);
+		fs.rmSync(d, { recursive: true, force: true });
+	}, 90000);
+});

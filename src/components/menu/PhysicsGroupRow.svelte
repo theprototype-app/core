@@ -10,6 +10,9 @@
 		groupOf,
 		normalizeCollidesWith
 	} from '$lib/collisionGroups';
+	import { roving } from '$lib/keyboardNav';
+	// mac-keyboard-path (G5): each row is ONE tab stop (the pressed chip first), arrows between the chips
+	const PILLS = { item: '.tp-seg-btn', axis: /** @type {'both'} */ ('both'), wrap: true, selected: '[aria-pressed="true"]' };
 
 	/** @type {{ physics: any, water?: any, onchange: (patch: any) => void }} */
 	let { physics, water = null, onchange } = $props();
@@ -29,7 +32,7 @@
 
 <div id="physics-group-row" class="ui-row items-center gap-2">
 	<span class="w-20 shrink-0 text-xs text-text-muted">Group</span>
-	<div class="tp-seg flex-wrap" role="group" aria-label="Collision group">
+	<div class="tp-seg flex-wrap" role="group" aria-label="Collision group" use:roving={PILLS}>
 		{#each COLLISION_GROUPS as g (g.id)}
 			<button
 				type="button"
@@ -44,7 +47,7 @@
 </div>
 <div id="physics-collides-row" class="ui-row items-center gap-2">
 	<span class="w-20 shrink-0 text-xs text-text-muted">Collides with</span>
-	<div class="tp-seg flex-wrap" role="group" aria-label="Collides with">
+	<div class="tp-seg flex-wrap" role="group" aria-label="Collides with" use:roving={PILLS}>
 		{#each COLLIDES_WITH_GROUPS as g (g.id)}
 			<button
 				type="button"

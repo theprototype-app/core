@@ -28,6 +28,10 @@
 	} from '$lib/materialPresets';
 	import { sameLook, swatchLayers, NAME_MAX, LOOK_DEFAULTS } from '$lib/materialPresetsCore';
 	import { creditLine } from '$lib/cc0/cc0Core.js'; // 47-cc0: a CC0 preset names its source
+	import { roving } from '$lib/keyboardNav';
+	// mac-keyboard-path (G5): a swatch row is ONE tab stop, arrows walk the swatches in visual order (they wrap
+	// onto two lines), Enter / Space apply one. A press applies to the selection, so an arrow never does.
+	const PILLS = { item: '.mp-swatch', axis: /** @type {'both'} */ ('both'), wrap: true };
 
 	/** 105-slots: `slot` = the slot a swatch goes to (a slot list's active slot; the Inspector then edits that one
 	 * object only). Absent = 0 = as before.
@@ -231,7 +235,7 @@
 		{#if nameError}<p class="mp-error" role="alert">{nameError}</p>{/if}
 	{/if}
 
-	<div class="mp-row" role="group" aria-label="Material presets">
+	<div class="mp-row" role="group" aria-label="Material presets" use:roving={PILLS}>
 		{#each resolvedStarters as s (s.id)}
 			<button
 				type="button"
@@ -288,7 +292,7 @@
 
 	{#each peerLists as [peerId, list] (peerId)}
 		<p class="mp-peer" data-preset-peer={peerId}>From {nameOf(peerId)}</p>
-		<div class="mp-row" role="group" aria-label={`${nameOf(peerId)}'s material presets`}>
+		<div class="mp-row" role="group" aria-label={`${nameOf(peerId)}'s material presets`} use:roving={PILLS}>
 			{#each list as p, i (p.label + ':' + i)}
 				<div class="mp-mine">
 					<button

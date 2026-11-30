@@ -42,7 +42,9 @@
 // duplicate / arrange, list_hud styles; set_material {from} and faces {slot} / direction words, set_uv {tileSize} and
 // tileMetres in material answers; show arrange / layout list + delete + fullscreen / popout / Inspector sections
 // (additive: four new tool names and new optional arguments and answer fields, nothing renamed)
-export const TP_AGENT_VERSION = '1.17.0';
+// 1.18.0 (107b-int-3, 1.89.0): 108 U1: person tools ui_tree / point_at (the connector's run {tree, point}), in the
+// person's own tab only; ui_tree asks the new first-use kind `read` (additive: two new tool names, nothing renamed)
+export const TP_AGENT_VERSION = '1.18.0';
 
 /** Every method of the contract, in the order the docs list them. */
 export const TP_AGENT_METHODS = /** @type {const} */ ([

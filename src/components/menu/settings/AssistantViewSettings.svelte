@@ -1,6 +1,6 @@
 <script module>
 	/** 104 C2: what the settings search matches beyond the row names */
-	export const keywords = ['claude', 'assistant', 'ai', 'show', 'move my view', 'camera', 'panels', 'select', 'open code', 'connector', 'privacy', 'permission', 'revoke', 'granted', 'undo', 'redo', 'sky', 'light', 'post effects', 'bake', 'look preset', 'this session', 'play', 'press', 'game buttons'];
+	export const keywords = ['claude', 'assistant', 'ai', 'show', 'move my view', 'camera', 'panels', 'select', 'open code', 'connector', 'privacy', 'permission', 'revoke', 'granted', 'undo', 'redo', 'sky', 'light', 'post effects', 'bake', 'look preset', 'this session', 'play', 'press', 'game buttons', 'read', 'controls', 'values', 'guide marks', 'point', 'ring', 'arrows'];
 </script>
 
 <script>
@@ -39,7 +39,9 @@
 		{ kind: 'undo', label: 'Press my Undo and Redo', desc: 'Undo or redo your own steps for you, in order, as Ctrl+Z and Ctrl+Y do. Never a step out of order, and never over a change someone else made since.' },
 		// 107b P1
 		{ kind: 'play', label: 'Start and stop Play for me', desc: 'Play on this screen only, never in VR or AR; stopping puts your editor view back. Never in a headset, never while you drag or type.' },
-		{ kind: 'press', label: 'Press game buttons for me', desc: 'Press a HUD button, set a slider or toggle, or click an object as a player while you play. A press counts for everyone in the session, as if you pressed it.' }
+		{ kind: 'press', label: 'Press game buttons for me', desc: 'Press a HUD button, set a slider or toggle, or click an object as a player while you play. A press counts for everyone in the session, as if you pressed it.' },
+		// 108 U1
+		{ kind: 'read', label: 'See the controls in my open panels', desc: 'Their names, states and values, to tell you what you can press and where. Secret fields stay hidden; sign-in, account, Settings, consent, publishing, connected apps and payment are never read.' }
 	];
 	// 107b G1: the scene-wide look changes that ask on every call until you allow them (This session / Always)
 	const LOOK_ROWS = [
@@ -57,6 +59,16 @@
 		return { claude: Object.fromEntries([...ROWS, ...LOOK_ROWS].map((r) => [r.kind, g.alwaysAllowed(r.kind, APP)])), list: g.showGrants() };
 	});
 	const allow = $derived(grants.claude);
+	/** 108: the Guide marks switches, one per app (on by default; not a grant, so Revoke all leaves them) */
+	const marks = $derived.by(() => {
+		void version;
+		return G ? G.marksApps() : [{ app: APP, on: true }];
+	});
+	/** @param {string} app @param {boolean} on */
+	async function setMarks(app, on) {
+		const g = G ?? (await import('$lib/ai/showGrants.js'));
+		g.setMarksEnabled(app, on);
+	}
 	/** every grant the switches do not show: another app's, and any "This time" */
 	const others = $derived(grants.list.filter((g) => g.answer !== 'no' && !(g.answer === 'always' && g.app === APP)));
 	const anyGranted = $derived(grants.list.some((g) => g.answer !== 'no'));
@@ -84,6 +96,14 @@
 			<SettingRow id={'row-look-allow-' + row.kind} label={row.label} keywords="assistant claude look permission sky light post bake preset">
 				{#snippet desc()}{row.desc} On: Claude does this without asking. Off: it asks on your screen each time (Allow / This session / Always / Deny). Guests' assistants always ask the host.{/snippet}
 				<Toggle id={'look-allow-' + row.kind} label={row.label} checked={!!allow[row.kind]} onchange={(/** @type {boolean} */ next) => set(row.kind, next)} />
+			</SettingRow>
+		{/each}
+	</Section>
+	<Section variant="card" label="Guide marks" badge="This device">
+		{#each marks as m (m.app)}
+			<SettingRow id={'row-guide-marks-' + slug(m.app)} label={'Guide marks from ' + m.app} keywords="assistant claude guide marks point ring arrows numbers labels">
+				{#snippet desc()}Arrows, rings, numbers and short labels {m.app} draws on your screen to show you where things are. Only you see them, they take no clicks, and Clear or Esc takes them away. Off: {m.app} cannot draw them.{/snippet}
+				<Toggle id={'guide-marks-' + slug(m.app)} label={'Guide marks from ' + m.app} checked={m.on} onchange={(/** @type {boolean} */ next) => setMarks(m.app, next)} />
 			</SettingRow>
 		{/each}
 	</Section>

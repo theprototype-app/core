@@ -6,7 +6,8 @@
 // 107b-nodes: flow_debug (the connector's run {action: "debug"}), select_hud (hud {action: "select"})
 // 107b-play: play_mode + press_game (the connector's run {play, press})
 // 107b-perf: perf_recording (the connector's run {action: "record"})
-export const PERSON_TOOL_NAMES = /** @type {const} */ (['files', 'show', 'scene', 'ui_state', 'scene_stats', 'show_timeline', 'flow_debug', 'select_hud', 'play_mode', 'press_game', 'perf_recording']);
+// 108 U1: ui_tree + point_at (the connector's run {tree, point})
+export const PERSON_TOOL_NAMES = /** @type {const} */ (['files', 'show', 'scene', 'ui_state', 'scene_stats', 'show_timeline', 'flow_debug', 'select_hud', 'play_mode', 'press_game', 'perf_recording', 'ui_tree', 'point_at']);
 
 /** tools that only read on these arguments (a read-scoped connector and a viewer may call them) @param {string} name @param {any} args */
 export function personToolReads(name, args) {
@@ -23,6 +24,8 @@ export function personToolReads(name, args) {
 	if (name === 'flow_debug') return String(args?.do ?? 'status') === 'status'; // 107b-nodes: status only reads
 	if (name === 'perf_recording') return ['status', 'list', 'read', 'compare'].includes(String(args?.do ?? 'status')); // 107b R1: start / stop / rename / keep write this device's recordings
 	if (name === 'play_mode') return String(args?.do ?? 'status') === 'status'; // 107b P1: status only reads
+	// 108 U1: the tree only reads (it asks `read` first); point_at draws on the person's screen, like show's guide marks
+	if (name === 'ui_tree') return true;
 	return false;
 }
 

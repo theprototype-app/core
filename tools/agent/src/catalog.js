@@ -124,6 +124,9 @@ export const TOOL_ANNOTATIONS = /** @type {Record<string, {title: string, read?:
 	// 107-ui-state: what the person sees, and the Statistics / Profiler numbers (connector: run {ui, stats})
 	ui_state: { title: "Read what the person's screen shows", read: true },
 	scene_stats: { title: 'Read the Statistics and Profiler numbers', destructive: false },
+	// 108 U1 (108-grants-read): the controls in the person's open panels, and a ring round one (connector: run {tree, point})
+	ui_tree: { title: "Read the controls in the person's open panels", read: true },
+	point_at: { title: "Ring one control on the person's screen", destructive: false },
 	// 107b K1: constraints (rig {list}) is a read the dispatcher allows under a read scope
 	rig: { title: 'Rig parts: aim, follow, limit and IK', destructive: true },
 	// 107b-timeline (roadmap 107 T1): the connector's timeline {action}
@@ -351,8 +354,8 @@ export const CONNECTOR_FAMILIES = Object.freeze({
 		summary:
 			"What the game does when it runs (inspect, validate, logs), a path-traced photo of the person's view, and what the person's own screen shows: ui = their selection, panels, camera, device and Quality (read-only), stats = the Statistics and Profiler numbers, debug = their node Debugger (breakpoints, step, watches); play = start / stop Play on their screen, press = press a HUD control or click an object as a player, with the nodes that fired; record = Profiler recordings of their device (start, read in words, compare, keep).",
 		// 107-ui-state: ui / stats are new ACTIONS on run, no new connector tool name
-		// 107b-nodes: debug = the person's node Debugger (breakpoints, step, watches); 107b-play: play / press; 107b-perf: record
-		actions: { inspect: 'inspect_runtime', validate: 'validate_scene', logs: 'logs', photo: 'take_photo', ui: 'ui_state', stats: 'scene_stats', debug: 'flow_debug', play: 'play_mode', press: 'press_game', record: 'perf_recording' }
+		// 107b-nodes: debug = the person's node Debugger (breakpoints, step, watches); 107b-play: play / press; 107b-perf: record; 108 U1: tree / point
+		actions: { inspect: 'inspect_runtime', validate: 'validate_scene', logs: 'logs', photo: 'take_photo', ui: 'ui_state', stats: 'scene_stats', debug: 'flow_debug', play: 'play_mode', press: 'press_game', record: 'perf_recording', tree: 'ui_tree', point: 'point_at' }
 	},
 	assets: {
 		title: 'Images and assets',

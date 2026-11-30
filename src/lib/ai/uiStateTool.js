@@ -623,3 +623,7 @@ export function uiStateResetForTest() {
 export { grantsList };
 // 107b R1 (107b-perf): perf_recording rides this chunk (export files: no new build file)
 export { perfRecording, perfRecordResetForTest } from './perfRecordTool.js';
+
+// 108 U1 (108-tree): the interface tree rides this chunk (no lazy file of its own). Test-only wiring (claude:9 ruling,
+// 29 Nov): reads go under READ_KIND (108-grants-read: the `read` card, the listing, controlResolver for guide marks).
+export { readTree, pointAt, setReadGate, setPointGate, controlResolver, uiTreeResetForTest, uiTreeDebug } from './uiTree.js';

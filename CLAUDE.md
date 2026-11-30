@@ -3101,6 +3101,50 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   update from objects gives the person the toast Undo (a library edit, never history), `instances: update | reset` is
   the one scene edit. Suites: vitest `files107b`; e2e `connector-files-107b` (two tabs, drawing paused; THE PROOF ROW:
   a restore with B connected is the proposal on both and applies when B accepts).
+- **108 U1 (108-tree) — THE INTERFACE AS A READ-ONLY TREE; point_at.** `ai/uiTreeCore.js` (PURE leaf over panelsCore:
+  roles, names, state words, `isSecret` -> value "(hidden)", `refusedText` / `refusedEl` = show's exact names PLUS the
+  ways to a refused surface ("Sign in to connect", "Settings ▸ AI", app ids like `connect-claude-*` / `settings-*`;
+  `profiler-settings` stays), `data: true` on rows / list lines / model rows / typed values, `stableId` (an app id kept as
+  `<panel>#<id>`, else `<panel>.<hash of role, name, nth>`), `capNodes` (200, then `more: n`), `outlineOf` (12 per panel),
+  `diffNodes` + `TreeTokens` for `since`, `ringRect` / `shownIn`) + `ai/uiTree.js` (the DOM half; it rides the uiStateTool
+  chunk through a re-export, NO lazy file of its own). WHERE IT READS: only `ROOTS` (one selector list per registry panel);
+  toasts (every consent card), modals and the top bar are never under a root, and inside one a dialog, toast, hidden or
+  refused subtree is skipped WHOLE (a refused container's id takes its children). Flow / Shader editors answer graph nodes
+  and the Timeline tracks as model rows (`<panel>@<model id>`); any other canvas is "drawn, not readable"; a code editor's
+  text is never read (files {read}). point_at: only ids a read on THIS page issued (a made-up id is refused), re-checked
+  at point time; no press, focus or scroll (a scrolled-out control answers `scrolledOut`); an open panel not in front is
+  brought forward (focus restored); refused under a modal (`aria-modal`; the render-paused overlay excepted); the ring is a
+  `pointer-events: none` DOM overlay at `--z-chrome-top` (under popovers, modals and toasts), outside the 3D canvas, so no
+  recording or export holds it. GRANTS (claude:9 ruling 29 Nov): reads go under `READ_KIND = 'read'` through
+  `setReadGate`; point_at asks nothing and refuses through `setPointGate` when the app's Guide marks switch is off (both
+  wired by 108-grants-read, below). Listed as person tools `ui_tree` / `point_at` (`ai/uiTreeTools.js`, the connector's
+  `run {tree, point}`). Trap: a free-space rule hides a sidebar column while the dock is open, so a sidebar panel reads empty (nothing
+  drawn) — honest, but a suite must close the dock first. Suites: unit `uiTree108`, e2e `connector-ui-tree-108`.
+- **108 (108-grants-read) — CONSENT FOR THE TREE AND THE GUIDE MARKS** (claude:9 ruling 29 Nov, `RULING-108-grants`).
+  ONE new first-use kind `read` ("see the names and values of controls in your open panels"; `showGrants.GRANT_KINDS`,
+  `showCore.KIND_WORDS`, Privacy row "See the controls in my open panels"): `showTool.gateReadKind` asks it on its OWN
+  question (Always / This time / No per app, Always only for a named app), never in show's combined question, so an older
+  "Allow everything" (`{app: kind[]}` bytes saved on 1.87.0) never covers it; the old `show:allow:<kind>` migration is
+  limited to panel / camera / code (`OLD_KINDS`), so no planted key can grant a later kind. A read moves nothing: no
+  pacing, no busy-hands refusal. Secret fields stay "(hidden)" whatever is granted (uiTreeCore). POINT = NO QUESTION:
+  point_at's ring and 108-marks' guide marks obey the per-app GUIDE MARKS switch (`show:marks` = {app: {seen, off}},
+  `marksEnabled` / `setMarksEnabled` / `marksApps`; ON by default; NOT a grant, so no answer, Allow everything or Revoke
+  all touches it; Settings > Privacy section "Guide marks", Claude always listed, then every app that drew here).
+  `showTool.marksGate(by, phase)` = the refusal when off, else null; with phase 'draw' (every check passed, a ring or marks
+  about to be drawn) the app's FIRST time on this device shows the one-time toast "<app> can draw guide marks. Turn off
+  in Settings ▸ Privacy." (`firstMarks`), so a refused call (a made-up id) never spends it. `uiTree.controlResolver` =
+  the only way a guide mark anchors on a control (an id a read on this page issued, still in its panel, not under a
+  dialog or the refused set); `uiTreeDebug().element(id)` for suites. personTools registers
+  both gates (`setReadGate(gateReadKind)`, `setPointGate(marksGate)`) on every ui_tree / point_at call, so a suite's
+  `uiTreeResetForTest` cannot leave a real call ungated. ui_tree is a read (`personToolReads`; a look-only connection may
+  read once the person allowed it); point_at needs the edit scope like show's marks. Suites: vitest `grantsRead108`; e2e
+  `connector-grants-read-108` (one page, drawing paused: the 1.87.0-grant proof row, Privacy rows, the toast once, the
+  switch).
+  108-marks on top: `showTool.MARKS_ENABLED(app)` (= `marksEnabled`) replaced the test-only `MARKS_KIND = 'panel'` gate,
+  so guide_marks asks nothing (busy hands + the 12-a-minute pacing kept, `gateShowKind` back to its 1.87.0 shape); a
+  `control` anchor installs `uiTree.controlResolver` (only ids a ui_tree read on this page issued, still in their panel,
+  not under a dialog or the refused set) before `normalizeMarks`, and `marksGate(by, 'draw')` spends the toast only once
+  every check passed.
 - **107b-int-1 (1.87.0) — THE WAVE'S UNION RULES.** (1) `tests/e2e/helpers.cjs` `launch()` appends
   `E2E_CHROMIUM_EXTRA_ARGS` (space-separated): a HOST's own Chromium switches, set in that machine's lane env (the Mac's
   `--disable-features=WebRtcHideLocalIpsWithMdns`: two headless pages there meet only over host candidates); never in app

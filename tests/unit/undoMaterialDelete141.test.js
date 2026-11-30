@@ -103,6 +103,107 @@ describe('141.17 a one-material type switch undoes whole', () => {
 	});
 });
 
+// 141.17 follow-up (claude:9 on #740): the whole-material entry with TEXTURED materials stays under the history snapshot
+// cap (5 MB); over it, the entry holds the maps by reference (never a dropped step) and the undo message is unchanged.
+/** a textured Physical material: a colour map and a normal map, each an RGBA DataTexture of side n @param {number} n */
+const textured = (n) => {
+	const tex = (seed) => {
+		const data = new Uint8Array(n * n * 4);
+		for (let i = 0; i < data.length; i++) data[i] = (i * seed + 7) & 255;
+		const t = new THREE.DataTexture(data, n, n);
+		t.needsUpdate = true;
+		return t;
+	};
+	return new THREE.MeshPhysicalMaterial({
+		color: '#c0ffee',
+		clearcoat: 0.7,
+		sheen: 0.4,
+		map: tex(31),
+		normalMap: tex(17)
+	});
+};
+/** a material's look: its values, with what three's ObjectLoader round trip itself changes on ANY materials message
+ * left out (an image's uuid is minted again, a derived float such as reflectivity drifts in the 16th digit)
+ * @param {any} m */
+const look = (m) =>
+	JSON.parse(
+		JSON.stringify(values(m), (k, v) =>
+			typeof v === 'number'
+				? Math.round(v * 1e9) / 1e9
+				: k === 'image' && typeof v === 'string'
+					? '(image)'
+					: v && typeof v === 'object' && 'url' in v
+						? { url: v.url }
+						: v
+		)
+	);
+/** the payload keys a `materials` message has carried since 105 (materialsPayload) */
+const PAYLOAD_KEYS = ['groups', 'images', 'mapDataUrls', 'mapSources', 'materials', 'textures'];
+
+describe('141.17 follow-up: a TEXTURED type switch entry and the snapshot cap', () => {
+	it('two textured materials (before + after, 2 maps each) make an entry under the cap, kept as a payload', () => {
+		const mesh = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), textured(128));
+		group.add(mesh);
+		const before = look(mesh.material);
+		M.switchMaterialType(mesh.uuid, 'MeshStandardMaterial');
+		const entry = get(history.undoStack).at(-1);
+		const size = JSON.stringify(entry).length;
+		console.log(
+			`textured 128 px x2 maps: entry ${size} chars (whole ${entry.bytes}), cap ${history.SNAPSHOT_LIMIT}`
+		);
+		expect(size).toBeLessThan(history.SNAPSHOT_LIMIT);
+		expect(entry.before.held).toBeUndefined();
+		expect(entry.before.materials.images).toHaveLength(2);
+		history.undo();
+		expect(look(mesh.material)).toEqual(before);
+		expect(mesh.material.map.image.data[5]).toBe((5 * 31 + 7) & 255);
+		expect(Object.keys(sent.at(-1).payload).sort()).toEqual(PAYLOAD_KEYS);
+	});
+
+	it('a BIG texture: the step is kept, holds the maps by reference, and undo / redo send the same payload as a copy would', () => {
+		const mesh = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), textured(512));
+		group.add(mesh);
+		const before = look(mesh.material);
+		const wire = JSON.stringify(M.materialsPayload(mesh).images);
+		const { map: oldMap, normalMap: oldNormal } = mesh.material;
+		M.switchMaterialType(mesh.uuid, 'MeshLambertMaterial');
+		const stack = get(history.undoStack);
+		expect(stack).toHaveLength(1); // never a silently dropped step
+		const entry = stack.at(-1);
+		const size = JSON.stringify(entry).length;
+		console.log(
+			`textured 512 px x2 maps: whole ${entry.bytes} chars (over the cap), entry copy ${size} chars`
+		);
+		expect(entry.bytes).toBeGreaterThan(history.SNAPSHOT_LIMIT);
+		expect(size).toBeLessThan(history.SNAPSHOT_LIMIT);
+		expect(entry.before.held).toBeInstanceOf(Map);
+		// by reference: the very TextureSources the old material wore, not a copy of their pixels
+		expect([...entry.before.held.values()].filter((v) => v?.isTextureSource)).toEqual([
+			oldMap.source,
+			oldNormal.source
+		]);
+
+		history.undo();
+		expect(mesh.material.type).toBe('MeshPhysicalMaterial');
+		expect(look(mesh.material)).toEqual(before);
+		expect(mesh.material.map.image.data.length).toBe(512 * 512 * 4);
+		expect(mesh.material.map.image.data[5]).toBe((5 * 31 + 7) & 255);
+		const msg = sent.at(-1);
+		expect(msg).toMatchObject({
+			type: 'objectParameters',
+			parameter: 'materials',
+			uuid: mesh.uuid
+		});
+		expect(Object.keys(msg.payload).sort()).toEqual(PAYLOAD_KEYS);
+		expect(JSON.stringify(msg.payload.images)).toBe(wire); // the same image data a copy would have carried
+
+		history.redo();
+		expect(mesh.material.type).toBe('MeshLambertMaterial');
+		expect(mesh.material.map.image.data[5]).toBe((5 * 31 + 7) & 255);
+		expect(Object.keys(sent.at(-1).payload).sort()).toEqual(PAYLOAD_KEYS);
+	});
+});
+
 describe('141.18 delete -> undo gives a selected object back selected', () => {
 	it('the entry remembers the selection and the restore reports it; redo reports it gone', () => {
 		const calls = [];
@@ -113,9 +214,15 @@ describe('141.18 delete -> undo gives a selected object back selected', () => {
 		group.remove(mesh);
 		expect(get(history.undoStack).at(-1).selected).toBe(true);
 
+		sent = [];
 		history.undo();
 		expect(group.getObjectByProperty('uuid', mesh.uuid)).toBeTruthy();
 		expect(calls).toEqual([[mesh.uuid, true]]);
+		// claude:9 on #740: the selection is LOCAL to the peer that undoes: the restore sends the object as any
+		// restore does, and nothing in it says selected (the outline layer is not in the snapshot either)
+		expect(sent.map((m) => m.type)).toEqual(['object']);
+		expect(JSON.stringify(sent)).not.toMatch(/"selected"/);
+		expect(sent[0].element.object.layers).toBe(1);
 		history.redo();
 		expect(group.getObjectByProperty('uuid', mesh.uuid)).toBeFalsy();
 		expect(calls).toEqual([

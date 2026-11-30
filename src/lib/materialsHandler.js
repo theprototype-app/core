@@ -13,7 +13,8 @@ import {
 	beginHistoryBatch,
 	endHistoryBatch,
 	historyBatchOpen,
-	historyApplying
+	historyApplying,
+	SNAPSHOT_LIMIT
 } from '$lib/history';
 import {
 	TEXTURE_PARAMS,
@@ -130,7 +131,7 @@ registerHistoryKind('material', (entry, state) => {
 	if (entry.param === 'type') {
 		// 141.17: a one-material type switch keeps BOTH whole materials, so undo gives back every value of the old
 		// one (a number the new type lacks used to come back at its default). An entry without them replays by type.
-		if (state.materials) restoreTypeSwitch(object, state.materials);
+		if (state.materials) restoreTypeSwitch(object, typeSwitchPayload(state));
 		else switchMaterialType(entry.uuid, state.value, true);
 	} else if (entry.param === 'map') {
 		// 40-image: an undone/redone texture is no longer known to BE a library image, so it
@@ -772,8 +773,9 @@ function switchMaterialTypeOne(uuid, type, replicate, slot) {
 	}
 	if (slot) return; // a slot that does not exist on a single-material object
 	const old = object.material;
-	// 141.17: the WHOLE old material for undo (a copy: toJSON hands out the live userData), not just its type
-	const before = replicate && old && !Array.isArray(old) && old.type !== type ? structuredClone(materialsPayload(object)) : null;
+	// 141.17: the WHOLE old material for undo, not just its type (copied, or its maps held, by typeSwitchEntry)
+	const before =
+		replicate && old && !Array.isArray(old) && old.type !== type ? captureTypeSide(object) : null;
 	const fresh = rebuildAsType(old, type, object);
 	// 105-slots: a one-material object's slot data (its link) survives the new instance
 	if (old && !Array.isArray(old) && old.userData?.slot)
@@ -797,13 +799,82 @@ function switchMaterialTypeOne(uuid, type, replicate, slot) {
 			kind: 'material',
 			uuid,
 			param: 'type',
-			before: { value: before.materials[0]?.type, materials: before },
-			after: { value: type, materials: structuredClone(materialsPayload(object)) }
+			...typeSwitchEntry(before, captureTypeSide(object), type)
 		});
 		autoKeyMaterial(uuid);
 	}
 	if (replicate)
 		broadcast({ type: 'objectParameters', parameter: 'material', uuid: uuid, material: type });
+}
+
+/**
+ * 141.17 follow-up: one side of a type switch's undo entry, taken at that moment. Everything but the image data is
+ * copied at once (toJSON hands out the live userData); the image data (`images[].url`, and `mapDataUrls`, which
+ * repeats it for the UI) stays as the strings serialization just made, next to the TextureSource each map wears
+ * (what is already loaded), for typeSwitchEntry to copy or hold.
+ * @param {any} object
+ */
+function captureTypeSide(object) {
+	const { images, mapDataUrls, ...rest } = materialsPayload(object);
+	/** @type {Map<string, any>} */
+	const sources = new Map();
+	for (const material of listOwnOf(object))
+		for (const value of Object.values(material))
+			if (value?.isTexture && value.source?.uuid) sources.set(value.source.uuid, value.source);
+	return { rest: structuredClone(rest), images, mapDataUrls, sources };
+}
+
+/**
+ * 141.17 follow-up: the before / after states of a type switch's undo entry. The image data is what makes a textured
+ * entry big: two materials each carrying it twice, so ~4x the picture. While the whole entry stays under the history
+ * snapshot cap (SNAPSHOT_LIMIT, 5 MB) it is kept as a plain payload. Over the cap the entry leaves the image data
+ * out and HOLDS each map by reference instead (its TextureSource and its mapDataUrl string, both already loaded), so
+ * the step costs no copy of the picture and is never dropped. Undo / redo serializes a held source again
+ * (typeSwitchPayload); the `materials` message it sends has the same shape either way.
+ * @param {ReturnType<typeof captureTypeSide>} before @param {ReturnType<typeof captureTypeSide>} after @param {string} type
+ */
+function typeSwitchEntry(before, after, type) {
+	const chars = (/** @type {ReturnType<typeof captureTypeSide>} */ c) =>
+		JSON.stringify(c.rest).length +
+		JSON.stringify(c.images).length +
+		JSON.stringify(c.mapDataUrls).length;
+	const bytes = chars(before) + chars(after);
+	/** @param {ReturnType<typeof captureTypeSide>} c */
+	const side = (c) => {
+		if (bytes <= SNAPSHOT_LIMIT)
+			return { materials: { ...c.rest, images: c.images, mapDataUrls: c.mapDataUrls } };
+		/** @type {Map<string, any>} a Map: held, so it stays out of any JSON measure of the entry */
+		const held = new Map([['mapDataUrls', c.mapDataUrls]]);
+		for (const image of c.images) held.set(image.uuid, c.sources.get(image.uuid) ?? image.url);
+		return {
+			materials: {
+				...c.rest,
+				images: c.images.map((/** @type {any} */ image) => ({ uuid: image.uuid }))
+			},
+			held
+		};
+	};
+	return {
+		before: { value: before.rest.materials[0]?.type, ...side(before) },
+		after: { value: type, ...side(after) },
+		bytes
+	};
+}
+
+/**
+ * 141.17 follow-up: the `materials` payload of a type switch's undo state: the copy, or the copy with its held maps
+ * serialized again (the same {materials, textures, images, mapDataUrls, mapSources, groups} a switch sends).
+ * @param {any} state
+ */
+export function typeSwitchPayload(state) {
+	if (!state.held) return state.materials;
+	const payload = structuredClone(state.materials);
+	payload.images = payload.images.map((/** @type {any} */ image) => {
+		const held = state.held.get(image.uuid);
+		return { uuid: image.uuid, url: held?.isTextureSource ? held.toJSON().url : held };
+	});
+	payload.mapDataUrls = state.held.get('mapDataUrls');
+	return payload;
 }
 
 /**

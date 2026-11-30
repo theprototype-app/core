@@ -20,7 +20,7 @@ import { objectToJSON } from './slotGroups.js'; // 105: one serializer for slot 
 //   'material' from materialsHandler)
 
 const LIMIT = 50;
-const SNAPSHOT_LIMIT = 5_000_000; // ~5 MB of serialized object per entry
+export const SNAPSHOT_LIMIT = 5_000_000; // ~5 MB of serialized object per entry (also the material type entry's copy)
 
 /** @type {Record<string, (entry: any, state: any) => boolean>} */
 const kindHandlers = {};

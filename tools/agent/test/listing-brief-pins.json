@@ -1,7 +1,7 @@
 {
 	"status": {
-		"description": "bb9d2502cd86",
-		"brief": "13b395b5f0a3"
+		"description": "7c2b844b5bdc",
+		"brief": "74c76b9b9595"
 	},
 	"screenshot": {
 		"description": "646c3482088e",
@@ -234,6 +234,10 @@
 	"press_game": {
 		"description": "cf21bf9e845b",
 		"brief": "e85a0f4a8a18"
+	},
+	"assistant_task": {
+		"description": "cac6cdf5aa3f",
+		"brief": "736032303967"
 	},
 	"perf_recording": {
 		"description": "28e7635a821c",

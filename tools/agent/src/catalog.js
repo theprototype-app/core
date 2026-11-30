@@ -152,7 +152,9 @@ export const TOOL_ANNOTATIONS = /** @type {Record<string, {title: string, read?:
 	play_mode: { title: "Start or stop Play on the person's screen", destructive: false },
 	press_game: { title: 'Press a game button as a player', destructive: true },
 	// 107b-perf (roadmap 107 R1): the connector's run {record}
-	perf_recording: { title: "Record and read this device's performance", destructive: false }
+	perf_recording: { title: "Record and read this device's performance", destructive: false },
+	// 108 A1: the connector's run {assistant} (it runs on the person's own AI provider: open world)
+	assistant_task: { title: "Give a task to the person's Assistant", destructive: true, openWorld: true }
 });
 
 /** a title from a tool name: `create_objects` → `Create objects` @param {string} name */
@@ -365,10 +367,11 @@ export const CONNECTOR_FAMILIES = Object.freeze({
 	run: {
 		title: 'See and check what the game does',
 		summary:
-			"What the game does when it runs (inspect, validate, logs), a path-traced photo of the person's view, and what the person's own screen shows: ui = their selection, panels, camera, device and Quality (read-only), stats = the Statistics and Profiler numbers, debug = their node Debugger (breakpoints, step, watches); play = start / stop Play on their screen, press = press a HUD control or click an object as a player, with the nodes that fired; record = Profiler recordings of their device (start, read in words, compare, keep).",
+			"What the game does when it runs (inspect, validate, logs), a path-traced photo of the person's view, and what the person's own screen shows: ui = their selection, panels, camera, device and Quality (read-only), stats = the Statistics and Profiler numbers, debug = their node Debugger (breakpoints, step, watches); play = start / stop Play on their screen, press = press a HUD control or click an object as a player, with the nodes that fired; record = Profiler recordings of their device (start, read in words, compare, keep); assistant = hand a task to the person's own Assistant (their AI provider), the reply as data.",
 		// 107-ui-state: ui / stats are new ACTIONS on run, no new connector tool name
 		// 107b-nodes: debug = the person's node Debugger (breakpoints, step, watches); 107b-play: play / press; 107b-perf: record; 108 U1: tree / point
-		actions: { inspect: 'inspect_runtime', validate: 'validate_scene', logs: 'logs', photo: 'take_photo', ui: 'ui_state', stats: 'scene_stats', debug: 'flow_debug', play: 'play_mode', press: 'press_game', record: 'perf_recording', tree: 'ui_tree', point: 'point_at' }
+		// 108 A1: assistant = the dispatcher's own assistant_task (a connector tab answers it)
+		actions: { inspect: 'inspect_runtime', validate: 'validate_scene', logs: 'logs', photo: 'take_photo', ui: 'ui_state', stats: 'scene_stats', debug: 'flow_debug', play: 'play_mode', press: 'press_game', record: 'perf_recording', tree: 'ui_tree', point: 'point_at', assistant: 'assistant_task' }
 	},
 	assets: {
 		title: 'Images and assets',

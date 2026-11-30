@@ -34,7 +34,9 @@ export const KIND_WORDS = /** @type {Record<string, string>} */ ({
 	play: 'start and stop Play for you',
 	press: 'press game buttons for you',
 	// 108 (108-grants-read): ui_tree asks it, on its own question
-	read: 'see the names and values of controls in your open panels'
+	read: 'see the names and values of controls in your open panels',
+	// 108 A1: run {assistant} asks it, on its own question (it uses the person's own AI provider and may cost credits)
+	assistant: 'give tasks to your Assistant'
 });
 
 // 107-panels: the panels, their names and the refused surfaces live in ONE registry (panelsCore.js, also a

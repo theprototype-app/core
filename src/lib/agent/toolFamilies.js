@@ -34,7 +34,7 @@ export const FAMILY_ACTIONS = Object.freeze({
 		preset: 'set_look_preset',
 		bake: 'bake_light'
 	},
-	run: { inspect: 'inspect_runtime', validate: 'validate_scene', logs: 'logs', photo: 'take_photo', ui: 'ui_state', stats: 'scene_stats', debug: 'flow_debug', play: 'play_mode', press: 'press_game', record: 'perf_recording', tree: 'ui_tree', point: 'point_at' }, // 107b-nodes: debug; 107b-play: play, press; 107b-perf: record; 108 U1: tree, point
+	run: { inspect: 'inspect_runtime', validate: 'validate_scene', logs: 'logs', photo: 'take_photo', ui: 'ui_state', stats: 'scene_stats', debug: 'flow_debug', play: 'play_mode', press: 'press_game', record: 'perf_recording', tree: 'ui_tree', point: 'point_at', assistant: 'assistant_task' }, // 107b-nodes: debug; 107b-play: play, press; 107b-perf: record; 108 U1: tree, point; 108 A1: assistant
 	assets: { search: 'search_assets', place: 'place_asset', prefab: 'prefab', image: 'add_image', upload: 'upload_asset', fonts: 'list_fonts' },
 	effects: { terrain: 'terrain', scatter: 'scatter', water: 'water', particles: 'create_particles', sound: 'place_sound', music: 'set_music' },
 	hud: { create: 'create_hud', list: 'list_hud', update: 'edit_hud', panel: 'hud_panel', select: 'select_hud' }, // 107b-nodes: select

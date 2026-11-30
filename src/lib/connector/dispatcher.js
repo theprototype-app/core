@@ -14,11 +14,15 @@
 //     call already inside a tool finishes (a tool is not interruptible) and its late answer is dropped.
 //   · 86-fix N2: `join_session` (when the tab hands in `joinSession`) is an EDIT-scope call the PERSON
 //     answers on a Join / Cancel card (joinSession.js); a cancel takes the card down.
+//   · 108 A1: `assistant_task` (when the tab hands in `handOver`) hands a task to the person's own Assistant. Its run calls
+//     tools only through `inner` below: the SAME blocked list, schema check and scope as a relayed call, then the same
+//     exec. While a run goes the app's own edits are refused "busy", so the run's one undo step never holds half of one.
 
 import { BRIDGE_TOOLS, CONNECTOR_BLOCKED_TOOLS, MAX_IN_FLIGHT, MAX_WAIT_MS, answerFrame } from './protocol.js';
 import { validateArgs } from './argsSchema.js';
 import { READ_ONLY_TOOLS } from '../agent/agentCore.js';
 import { personToolReads } from '../ai/personToolNames.js';
+import { INNER_LEFT_OUT } from './handoverCore.js';
 
 /** screenshot sizes a connector may ask for (the Worker refuses images over 2 MB of base64) */
 export const SHOT_DEFAULT = 768;
@@ -91,6 +95,16 @@ export const CONNECTOR_SCHEMAS = /** @type {Record<string, any>} */ ({
 	where_are_users: {
 		type: 'object',
 		properties: { pings: { type: 'boolean', description: 'also list the recent pings (85b S2): id, who, how long ago, position, surface normal, the object it is on' } }
+	},
+	// 108 A1: the connector's run {action: "assistant"}
+	assistant_task: {
+		type: 'object',
+		properties: {
+			task: { type: 'string', description: "what the person's Assistant should do, in words (at most 2000 characters)" },
+			reply: { type: 'boolean', description: 'true, with no task: wait for the reply of your hand-over that is still running' },
+			confirmId: { type: 'string', description: 'from a needsConfirm answer' },
+			wait: { type: 'number', description: 'with confirmId: seconds to wait (at most 60)' }
+		}
 	}
 });
 
@@ -152,7 +166,9 @@ export function scrubErrorText(text, others = []) {
  *   openQuestions?: (connection: string | null) => Promise<any[]>,
  *   others?: () => {peerId: string, name: string}[],
  *   onCallStart?: (call: {id: string, tool: string}) => void,
- *   onCallEnd?: (call: {id: string, tool: string, ok: boolean}) => void
+ *   onCallEnd?: (call: {id: string, tool: string, ok: boolean}) => void,
+ *   handOver?: {run: (args: any, ctx: {inner: (tool: string, args: any) => Promise<any>, tools: () => any[], connection: string, scope: 'read'|'edit'}) => Promise<any>,
+ *     status: () => any, busy: () => boolean}
  * }} deps
  */
 export function createDispatcher(deps) {
@@ -175,7 +191,8 @@ export function createDispatcher(deps) {
 	/** the connector-only tools this tab answers (each when the tab hands it in) @returns {string[]} */
 	const ownTools = () => [
 		...(typeof deps.joinSession === 'function' ? ['join_session'] : []),
-		...(typeof deps.whereAreUsers === 'function' ? ['where_are_users'] : [])
+		...(typeof deps.whereAreUsers === 'function' ? ['where_are_users'] : []),
+		...(deps.handOver ? ['assistant_task'] : [])
 	];
 
 	/** every name a relayed call may use (hello's `tools`) */
@@ -259,6 +276,8 @@ export function createDispatcher(deps) {
 			...(lastJoinResult ? { lastJoinResult } : {}),
 			tab: { visible: deps.visible(), connector: true },
 			...(scope ? { access: scope === 'edit' ? 'edit' : 'look-only' } : {}),
+			// 108 A1: whether a hand-over can go now (never the key, never the provider's account)
+			...(deps.handOver ? { assistant: deps.handOver.status() } : {}),
 			...(questions ? { openQuestions: questions } : {})
 		};
 	}
@@ -298,6 +317,15 @@ export function createDispatcher(deps) {
 		});
 	}
 
+	/** one tool through tpAgent's exec, as a frame answer; `connection` = the app the call belongs to (its grant id)
+	 * @param {string} tool @param {any} args @param {string | null} connection */
+	async function execAnswer(tool, args, connection) {
+		const r = await deps.agent.exec(tool, args, { connection });
+		if (r && typeof r === 'object' && r.refused) return fail('refused', String(r.error ?? 'refused'));
+		if (isError(r)) return fail('failed', errorText(r));
+		return { result: r };
+	}
+
 	/**
 	 * A scene call waits its turn here. The app it belongs to (`connection`, its grant id) was read from ITS OWN frame
 	 * when it was queued and goes into exec with it: a call queued behind another app's never runs as that app.
@@ -306,9 +334,9 @@ export function createDispatcher(deps) {
 	function sceneCall(id, tool, args, connection) {
 		const job = queue.then(async () => {
 			if (!inFlight.has(id) || inFlight.get(id)?.cancelled) return fail('cancelled', 'cancelled');
-			const r = await deps.agent.exec(tool, args, { connection });
-			if (r && typeof r === 'object' && r.refused) return fail('refused', String(r.error ?? 'refused'));
-			if (isError(r)) return fail('failed', errorText(r));
+			const a = await execAnswer(tool, args, connection);
+			if ('error' in a) return a;
+			const r = a.result;
 			// 98 P2: a photo comes back as an image the AI app can see (downscaled like a screenshot)
 			// 108 M2: so does a shader's preview on its sample sphere
 			if ((tool === 'take_photo' || tool === 'preview_shader') && typeof r?.image_url === 'string') {
@@ -320,6 +348,56 @@ export function createDispatcher(deps) {
 		});
 		queue = job.catch(() => {});
 		return job;
+	}
+
+	/**
+	 * 108 A1: ONE tool call of a handed-over run, checked exactly as a relayed call of the asking app (blocked list,
+	 * a tool this tab answers, the tool's own schema, the call's scope), then run by the same exec. Never the
+	 * connector's own tools (a run cannot call the connector) and never assistant_task (no hand-over from a hand-over).
+	 * @param {string} tool @param {any} args @param {'read'|'edit'} scope @param {string | null} connection the hand-over's app
+	 * (its frame's grant id): the run's calls act as that app, whatever other app calls meanwhile
+	 * @returns {Promise<any>} the tool's own answer, or {error, code}
+	 */
+	async function innerCall(tool, args, scope, connection) {
+		const plain = (/** @type {any} */ a) => ('error' in a ? { error: a.error.message, code: a.error.code } : a.result);
+		if (CONNECTOR_BLOCKED_TOOLS.has(tool)) return plain(fail('unknown_tool', '"' + tool + '" is not available through the connector — the person keeps that one.'));
+		const scene = sceneTools();
+		if (INNER_LEFT_OUT.includes(tool) || Object.prototype.hasOwnProperty.call(BRIDGE_SCHEMAS, tool) || ownTools().includes(tool) || !scene.has(tool))
+			return plain(fail('unknown_tool', 'Unknown tool "' + tool + '" for a handed-over run.'));
+		const a = args && typeof args === 'object' && !Array.isArray(args) ? args : {};
+		const check = validateArgs(scene.get(tool), a);
+		if (!check.ok) return plain(fail('invalid_args', 'Invalid arguments for ' + tool + ' — nothing ran. ' + check.problems.join('; ')));
+		if (scope !== 'edit' && !READ_TOOLS.has(tool) && !personToolReads(tool, a)) return plain(fail('refused', 'This connection has read-only access (session:read), so ' + tool + ' was not run.'));
+		const r = plain(await execAnswer(tool, a, connection));
+		// a photo stays in the tab: the Assistant gets the facts, not the picture
+		if (r && typeof r === 'object' && typeof r.image_url === 'string') {
+			const { image_url: _drop, ...rest } = r;
+			return { ...rest, picture: 'taken (not sent to the Assistant)' };
+		}
+		return r;
+	}
+
+	/** 108 A1: the tools a handed-over run is offered: this tab's tools the asking app may call, minus the left-out ones */
+	function innerTools() {
+		const scene = sceneTools();
+		return (deps.agent.tools() ?? []).filter((t) => {
+			const n = nameOf(t);
+			return scene.has(n) && !INNER_LEFT_OUT.includes(n) && !BRIDGE_SCHEMAS[n] && !CONNECTOR_SCHEMAS[n];
+		});
+	}
+
+	/** @param {any} frame @param {any} args */
+	async function handOverCall(frame, args) {
+		const r = await /** @type {NonNullable<typeof deps.handOver>} */ (deps.handOver).run(args, {
+			// every inner call carries the hand-over frame's own app into exec (no tab-wide pin)
+			inner: (tool, a) => innerCall(tool, a, frame.scope, typeof frame.connection === 'string' ? frame.connection : null),
+			tools: innerTools,
+			connection: String(frame.connection ?? ''),
+			scope: frame.scope === 'edit' ? 'edit' : 'read'
+		});
+		if (r && typeof r === 'object' && r.refused) return fail(r.busy ? 'busy' : r.hidden ? 'hidden' : 'refused', String(r.error ?? 'refused'));
+		if (isError(r)) return fail('failed', errorText(r));
+		return { result: r };
 	}
 
 	/** 86-fix N2: the person answers on a card; a cancel (the DO's, Disconnect) takes it down
@@ -407,6 +485,11 @@ export function createDispatcher(deps) {
 				deps.send(answerFrame(id, fail('refused', 'This connection has read-only access (session:read), so ' + tool + ' was not run.')));
 				return;
 			}
+			// 108 A1: while a handed-over run goes, the app's own edits wait for it (the run is one undo step)
+			if (deps.handOver?.busy() && tool !== 'assistant_task' && !READ_TOOLS.has(tool) && !personToolReads(tool, args)) {
+				deps.send(answerFrame(id, fail('busy', 'busy: the person\'s Assistant is working on a handed-over task, so ' + tool + ' was not run. Wait for it with run {action: "assistant", reply: true}, then call again.')));
+				return;
+			}
 			inFlight.set(id, { tool, cancelled: false, wake: null });
 			try {
 				deps.onCallStart?.({ id, tool });
@@ -421,9 +504,11 @@ export function createDispatcher(deps) {
 							? waitForEdit(id, args, connection)
 							: tool === 'where_are_users'
 								? whereCall(frame.scope, args)
-								: own
-									? joinCall(id, args, connection)
-									: sceneCall(id, tool, args, connection);
+								: tool === 'assistant_task'
+									? handOverCall(frame, args)
+									: own
+										? joinCall(id, args, connection)
+										: sceneCall(id, tool, args, connection);
 			run.then(
 				(a) => answer(id, a),
 				(e) => answer(id, fail('failed', e instanceof Error ? e.message : String(e)))

@@ -16,8 +16,10 @@ import { LOOK_GRANT_KINDS } from '../agent/confirmCore.js';
 /** show's first-use kinds (showCore.SHOW_KINDS; a unit test keeps them in step, this leaf imports neither), then 107b H1's
  * `undo` (undo_last {press}: the person's own Undo / Redo, asked on its own question, never folded into show's), then
  * 107b P1's `play` (start and stop Play for you) and `press` (press game buttons for you), each its own question too;
- * 108's `read` (ui_tree: see the names and values of controls in your open panels, its own question too) */
-export const GRANT_KINDS = /** @type {const} */ (['panel', 'camera', 'code', 'undo', 'play', 'press', 'read']);
+ * 108's `read` (ui_tree: see the names and values of controls in your open panels, its own question too), then
+ * 108 A1's `assistant` (give tasks to your Assistant: the connector's run {assistant}; its own question, never covered by
+ * an older or a newer "Allow everything") */
+export const GRANT_KINDS = /** @type {const} */ (['panel', 'camera', 'code', 'undo', 'play', 'press', 'read', 'assistant']);
 /** the kinds older builds stored as `show:allow:<kind>` (only these three ever were; a later kind is never moved over) */
 const OLD_KINDS = ['panel', 'camera', 'code'];
 /** 107b G1: every kind one answer can grant — the first-use kinds above, then the scene-wide look kinds (agent/confirmCore) */

@@ -3468,7 +3468,11 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   the in-scene notice is a follow-up card.
   **AN API NOTICE IS NEVER THE APP'S OWN CARD** (mac-play-notices-2): a module's / the cloud plugin's `api.toast`, a
   scene script's error and an installed module's load failure carry SOMEONE ELSE'S words, so they go through
-  `appStore.apiToast(source)`, never `showToast`: in the editor it is the same toast; in Play the line is queued with
+  `appStore.apiToast(source)`, never `showToast`. In the editor (mac-play-notices-3) the toast row carries the source
+  too: the card draws it as a line above the words with the kind's icon and EVERY button the caller passed, plain (the
+  drawer's Toasts tab and the history entry name it as well); one source keeps at most `API_TOAST_PER_SOURCE` (3) rows in
+  the stack, older ones stay in the history; a Script node's error is ONE live line per node (`apiToastLine`, updated in
+  place with its history entry); app rows are untouched; suite `editor-notices-api`, unit `apiToasts`. In Play the line is queued with
   `source` = the REGISTERED name (the module's `name`, `setPluginInfo`'s, the scene's `currentLevel.name` via
   `setScriptSceneName`), which rides a module-private Symbol so no caller can forge it. The queue (`apiShape`) gives it a
   visible source line, the kind's icon, at most ONE plain button (label <= 20) plus the close, no key, never sticky, an

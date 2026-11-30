@@ -1288,6 +1288,7 @@ api.toast('Your team won the round', [{ label: 'Next round', action: next }], { 
                     // label cut to 20 characters) plus the close, after any notice of the app's own; at most 3
                     // of yours wait, older ones are dropped (counted in the console). The editor toast keeps
                     // every button. A scene script's error reaches Play the same way, under the scene's name.
+                    // A module's notice shows the module's name.
 api.haptic(0.6, 60);          // buzz the VR controllers (no-op on desktop and in Edit);
 api.haptic(0.6, 60, 'right'); // optional hand targets one controller (17-A1)
 api.hapticPattern('success'); // a named pattern (1.17, see Game feel)

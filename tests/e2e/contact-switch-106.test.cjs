@@ -112,6 +112,13 @@ h.run(async () => {
 	const A = await h.setupPage(browser, 'A', { context: { viewport: { width: 1280, height: 800 } } });
 	const page = A.page;
 
+	// mac-test-health-3: the REAL governor must not act while sections 1-6 test the switch. On a loaded host it saw slow
+	// frames and took contact off by itself (state at 5: contactOff, "Contact shadows off"), which zeroed 2's frame
+	// delta, failed 5 and left 7's synthetic overload nothing to take. Section 7 resets the governor and drives it on its
+	// own clock. The shadow-levels-106 / shadow-identity-106 precedent.
+	const holdQuality = () => page.evaluate(() => /** @type {any} */ (window).__tp.test.v1.qualityGovernor.keepFullQuality());
+	await holdQuality();
+
 	// ---- 1. the row ----------------------------------------------------------------------------------------------
 	const s0 = await state(page);
 	h.check(s0.tier === 'pc', `1. premise: the pc tier (${s0.tier})`);
@@ -224,6 +231,7 @@ h.run(async () => {
 	// ---- 5. per device: a reload keeps it ------------------------------------------------------------------------------
 	await h.freshReload(A);
 	await h.answerRestore(A);
+	await holdQuality();
 	await until(() => state(page), (v) => v.mode === 'on' && v.stored === 'on' && v.live > 0, '5. a reload keeps On and draws the pass again by itself', 60000);
 
 	// ---- 6. tier gating ---------------------------------------------------------------------------------------------------

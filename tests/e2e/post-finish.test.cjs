@@ -241,8 +241,21 @@ h.run(async () => {
 		mesh.position.set(0, 1.2, 0);
 		scene.add(mesh);
 		const pass = window.__tp.test.v1.traaPass.traaDebug.last;
+		// mac-test-health-3: a reading is taken after the pass has DRAWN frames (>= 3, and >= 400 ms), not after a bare
+		// 400 ms: on a loaded host a frame can take longer than that, and the velocity target then still held a frame
+		// drawn before the bones moved (0 -> 0)
+		let drawn = 0;
+		const render = pass.render;
+		pass.render = function (...a) {
+			drawn++;
+			return render.apply(this, a);
+		};
+		const frames = [];
 		const count = async () => {
-			await new Promise((r) => setTimeout(r, 400));
+			const from = drawn;
+			const t0 = performance.now();
+			while ((drawn - from < 3 || performance.now() - t0 < 400) && performance.now() - t0 < 15000) await new Promise((r) => setTimeout(r, 50));
+			frames.push(drawn - from);
 			const rt = pass.velocity;
 			const w = rt.width;
 			const hgt = rt.height;
@@ -282,10 +295,11 @@ h.run(async () => {
 		clearInterval(timer);
 		const slot = pass.prevBones.get(mesh);
 		scene.remove(mesh);
-		return { before, during, geometry: window.__pfGeometry, prevBound: !!slot && slot.fresh === false, half: pass.velocity.texture.type === THREE.HalfFloatType };
+		pass.render = render;
+		return { before, during, frames, geometry: window.__pfGeometry, prevBound: !!slot && slot.fresh === false, half: pass.velocity.texture.type === THREE.HalfFloatType };
 	});
 	h.check(skinned.prevBound, '8.5 a SkinnedMesh gets its previous pose bound in the velocity pass');
-	h.check(skinned.before === 0 && skinned.during > 0, '8.6 bending bones (mesh itself still) write motion vectors: ' + skinned.before + ' -> ' + skinned.during + ' moving samples (' + skinned.geometry + ' samples on the mesh, half float ' + skinned.half + ')');
+	h.check(skinned.before === 0 && skinned.during > 0, '8.6 bending bones (mesh itself still) write motion vectors: ' + skinned.before + ' -> ' + skinned.during + ' moving samples (' + skinned.geometry + ' samples on the mesh, half float ' + skinned.half + ', frames drawn ' + skinned.frames.join(' / ') + ')');
 
 	await page.evaluate(() => window.__tp.test.v1.isLocked.set(true));
 	await settle(page, 600);
@@ -334,5 +348,6 @@ h.run(async () => {
 	await A.page.evaluate(() => window.__tp.test.v1.qualityGovernor.governorForTest.reset());
 
 	h.check(h.pageErrors(A).length === 0, '7.1 no page errors (' + h.pageErrors(A).slice(0, 2).join(' | ') + ')');
-	await browser.close();
+	// mac-test-health-3: h.finish, not browser.close(): the suite exited 0 with FAIL lines (rc-only desks read it green)
+	await h.finish(browser);
 });

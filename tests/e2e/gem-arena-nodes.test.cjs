@@ -126,6 +126,9 @@ h.run(async () => {
 	await h.eventually(() => state(A.page), (s) => !!s.taken[ids.gems[0]], 'A walks over gem 1 and takes it', 15000).catch(() => {});
 	await A.page.keyboard.up('KeyW');
 	const a1 = await state(A.page);
+	// mac-test-health-3: where the walk ended (a miss with A at the gate, z ~ -5, is a step over the gem: touch is
+	// sampled at frame positions, card in the PR)
+	if (!a1.taken[ids.gems[0]]) console.log('INFO A walked to ' + JSON.stringify(await A.page.evaluate(() => { let c; window.__tp.test.v1.playerCam.subscribe((v) => (c = v))(); return c?.getWorldPosition(new c.position.constructor()).toArray().map((n) => +n.toFixed(2)); })));
 	h.check(a1.taken[ids.gems[0]] === a1.me, `gem 1 taken by A (${a1.taken[ids.gems[0]] ?? 'not taken'})`);
 	await h.eventually(() => state(B.page), (s) => s.hud === 'Gems: 1/3', 'B\'s HUD reads "Gems: 1/3"', 8000);
 

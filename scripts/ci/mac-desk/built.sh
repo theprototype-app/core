@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# scripts/ci/mac-desk/built.sh <tree> <port> [--base <tag>|none] [--repo <git dir>] -- <command...>
-# scripts/ci/mac-desk/built.sh <tree> <port> [--base ...] --pass <out> <name> [battery-desk run args...]
-# scripts/ci/mac-desk/built.sh <tree> <port> --release-only [--base ...] -- <command...>
+# scripts/ci/mac-desk/built.sh <tree> <port> [--release-tag <tag>|none] [--repo <git dir>] -- <command...>
+# scripts/ci/mac-desk/built.sh <tree> <port> [--release-tag ...] --pass <out> <name> [battery-desk run args...]
+# scripts/ci/mac-desk/built.sh <tree> <port> --release-only [--release-tag ...] -- <command...>
 #
 # THE BUILT-APP PASS (mac-built-app). The suites in battery.json desk.built need the BUILT app: the export manifest
 # (export-zip, timeline-export), the build's chunks and vite manifest (behaviours-on-demand), and a release build of
@@ -12,7 +12,7 @@
 #      costs no disk and about 3 s). The clone is rebuilt only when battery-desk's treeId of <tree> changes. The
 #      queue's own tree never gets a build/: its workers are hard-link copies of it, and a build/ there would let
 #      stale-deploy-swap start its own server on a dev worker's port.
-#   2. builds the last tag (`git describe --tags --abbrev=0` in --repo, default <tree>; --base names another, none
+#   2. builds the last tag (`git describe --tags --abbrev=0` in --repo, default <tree>; --release-tag names another, none
 #      skips it) ONCE PER TAG into $MAC_DESK_CACHE/release/<tag>/build (default ~/.cache/theprototype/mac-desk):
 #      git archive + the tree's .env and certs + node_modules cloned from the tree when the lockfiles match.
 #   3. serves both with scripts/serve-build.cjs (vite preview lacks build/export-manifest.json): the tree on
@@ -28,12 +28,12 @@
 # Builds are local and nothing is published: no deploy credential is read or needed. Source env.sh first (queue.sh
 # does): the compat suites need the preload's mapping of theprototype.app.
 set -uo pipefail
-tree="$(cd "${1:?usage: built.sh <tree> <port> [--base tag|none] [--repo dir] (-- cmd... | --pass out name ...)}" && pwd)"
+tree="$(cd "${1:?usage: built.sh <tree> <port> [--release-tag tag|none] [--repo dir] (-- cmd... | --pass out name ...)}" && pwd)"
 port="${2:?port}"; shift 2
 base=""; repo=""; pass=""; relonly=""
 while [ $# -gt 0 ]; do
   case "$1" in
-    --base) base="${2:?--base tag|none}"; shift 2 ;;
+    --release-tag) base="${2:?--release-tag tag|none}"; shift 2 ;;
     --repo) repo="${2:?--repo dir}"; shift 2 ;;
     --release-only) relonly=1; shift ;;
     --pass) pass=1; shift; break ;;
@@ -47,7 +47,7 @@ if [ -n "$pass" ]; then
 fi
 [ -n "$pass" ] || [ $# -gt 0 ] || { echo "built.sh: name a command after --, or --pass <out> <name>" >&2; exit 2; }
 [ -z "$relonly" ] || [ -z "$pass" ] || { echo "built.sh: --release-only serves no tree build, so it cannot run --pass" >&2; exit 2; }
-[ -z "$relonly" ] || [ "$base" != none ] || { echo "built.sh: --release-only with --base none serves nothing" >&2; exit 2; }
+[ -z "$relonly" ] || [ "$base" != none ] || { echo "built.sh: --release-only with --release-tag none serves nothing" >&2; exit 2; }
 here="$(cd "$(dirname "$0")" && pwd)"
 . "$here/lib.sh"
 case " ${NODE_OPTIONS:-} " in *pw-preload.cjs*) ;; *) echo "built.sh: NODE_OPTIONS has no pw-preload.cjs; source scripts/ci/mac-desk/env.sh first (the compat suites need theprototype.app on loopback)" >&2 ;; esac
@@ -84,7 +84,7 @@ rel=""; t_rel=-
 if [ "$base" != none ]; then
   [ -n "$repo" ] || repo="$tree"
   [ -n "$base" ] || base="$(git -C "$repo" describe --tags --abbrev=0 HEAD 2>/dev/null)"
-  [ -n "$base" ] || { echo "built.sh: no tag to build (no git in $repo?): pass --base <tag> --repo <checkout>, or --base none" >&2; exit 5; }
+  [ -n "$base" ] || { echo "built.sh: no tag to build (no git in $repo?): pass --release-tag <tag> --repo <checkout>, or --release-tag none" >&2; exit 5; }
   rel="$cache/release/$base/build"
   t_rel=cached
   if [ ! -f "$rel/index.html" ]; then

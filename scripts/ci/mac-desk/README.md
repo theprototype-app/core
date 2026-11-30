@@ -17,13 +17,15 @@ and no suite is changed by it.
 
 ```sh
 bash scripts/ci/battery-snapshot.sh vX.Y.Z <dir> && (cd <dir> && npm ci --no-audit --no-fund)
-scripts/ci/mac-desk/queue.sh <dir> 8 7500 <out> u1 vX.Y.Z      # queue on 7500-7507, built pass on 7509 + 7510
+scripts/ci/mac-desk/queue.sh <dir> 8 7500 <out> u1 vX.Y.Z --release-tag vX.Y.Z --repo .
+#   dev queue on 7500-7507, the built tree on 7509, the release build on 7510
 node scripts/ci/battery-desk.cjs diff --baseline mac-vX.Y.Z <out>
 ```
 
 `built.sh` uses `git describe` to find the release tag, so a snapshot tree with no `.git` needs
-`--base <tag> --repo <checkout>`. Pass them to `built.sh` directly, or run the pass yourself:
-`e2e-slot --local -- scripts/ci/mac-desk/built.sh <dir> <port> --base vX.Y.Z --repo <checkout> --pass <out> u1-built`.
+`--release-tag vX.Y.Z --repo <checkout>` (queue.sh passes both on to built.sh). The pass gets the queue's selection
+(`--only`, `--list`, `--tier ... --base ...`). To run the pass alone:
+`e2e-slot --local -- scripts/ci/mac-desk/built.sh <dir> <port> --release-tag vX.Y.Z --repo <checkout> --pass <out> u1-built`.
 
 ## The preload (`pw-preload.cjs`)
 

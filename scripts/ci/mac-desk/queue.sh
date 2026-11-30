@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# scripts/ci/mac-desk/queue.sh <tree> <N> <port> <out> <name> <commit> [--built-port P] [--no-built-pass] [--base <tag>] [--repo <dir>] [battery-desk queue args...]
+# scripts/ci/mac-desk/queue.sh <tree> <N> <port> <out> <name> <commit> [--built-port P] [--no-built-pass] [--release-tag <tag>] [--repo <dir>] [battery-desk queue args...]
 #
 # One desk battery on a Mac, the whole of it:
 #   - env.sh, and a resource sampler beside the run (<out>/<name>.resources.tsv);
@@ -13,7 +13,9 @@
 #     same <out> as <name>-built. `battery-desk.cjs diff --baseline <tag> <out>` and `baseline save <tag> <out>`
 #     read both records.
 # --no-built-pass runs the queue alone with the release build served (built.sh --release-only). The built suites
-# are then named as left over, and diff says so. --base/--repo go to built.sh (a snapshot tree has no .git).
+# are then named as left over, and diff says so. --release-tag/--repo go to built.sh (a snapshot tree has no .git).
+# The pass gets the queue's selection (--only, --list, --tier/--base/--selection, --no-retry, --no-host-skip); queue-only
+# flags (--resume, --keep-trees, --slot, --local-workers, --local-slot) stay with the queue.
 # Exit: the queue's status, or the pass's when the queue was green.
 set -uo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -26,16 +28,24 @@ if [ "${1:-}" = --inside ]; then
   rc=$?
   date +%FT%T > "$out/$name.wall-end"; echo "queue rc=$rc" >> "$out/$name.wall-end"
   if [ -n "$bpass" ]; then
+    sel=()   # the queue's selection, without its queue-only flags
+    while [ $# -gt 0 ]; do
+      case "$1" in
+        --resume|--keep-trees) shift ;;
+        --slot|--local-workers|--local-slot|--workers|--port|--out|--name|--root) shift 2 ;;
+        *) sel+=("$1"); shift ;;
+      esac
+    done
     date +%FT%T > "$out/$name-built.wall-start"
     ( cd "$MAC_BUILT_TREE" && APP_URL="$built_url" e2e-slot --local --wait 36000 -- \
-        node scripts/ci/battery-desk.cjs run --built-only --root "$MAC_BUILT_TREE" --out "$out" --name "$name-built" )
+        node scripts/ci/battery-desk.cjs run --built-only --root "$MAC_BUILT_TREE" --out "$out" --name "$name-built" ${sel[@]+"${sel[@]}"} )
     brc=$?
     date +%FT%T > "$out/$name-built.wall-end"; echo "built pass rc=$brc" >> "$out/$name-built.wall-end"
     [ "$rc" = 0 ] && rc=$brc
   fi
   exit $rc
 fi
-[ $# -ge 6 ] || { echo "usage: queue.sh <tree> <N> <port> <out> <name> <commit> [--built-port P] [--no-built-pass] [--base tag] [--repo dir] [queue args...]" >&2; exit 2; }
+[ $# -ge 6 ] || { echo "usage: queue.sh <tree> <N> <port> <out> <name> <commit> [--built-port P] [--no-built-pass] [--release-tag tag] [--repo dir] [queue args...]" >&2; exit 2; }
 tree="$(cd "$1" && pwd)"; n="$2"; port="$3"; out="$4"; name="$5"; commit="$6"; shift 6
 bport=$((port + n + 1)); bpass=1
 bargs=(); rest=()
@@ -43,7 +53,7 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --built-port) bport="${2:?--built-port P}"; shift 2 ;;
     --no-built-pass) bpass=""; shift ;;
-    --base|--repo) bargs+=("$1" "${2:?$1 needs a value}"); shift 2 ;;
+    --release-tag|--repo) bargs+=("$1" "${2:?$1 needs a value}"); shift 2 ;;
     *) rest+=("$1"); shift ;;
   esac
 done

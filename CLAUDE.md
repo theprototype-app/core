@@ -3437,6 +3437,31 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   14 cm into the slab off a platform edge (walker-step-off 2.2 / 5.2) and the plain move sank 6-8 cm walking (4.2).
   `resolveWalk` judges each sub-step's end with a RAY (exact at any size) and redoes a snap / stands the feet back on the
   surface. Any other capsule query against the ground is still exposed (card in the mac-walk-sweep PR).
+- **A WORLD THAT STOPS DURING PLAY TAKES EVERY WALL WITH IT** (mac-play-stop-walls). A level's walls are colliders of
+  the world THIS peer steps, so any stop mid-Play left the player walking through them. Measured on gem-arena: a 7 s
+  main-thread stall lifted A's frame-time EMA 137 -> 339 ms and the 78 F25 handoff moved the world to B (not faster,
+  only not stalled); A walked to z -11.6 with no toast. Three rules now: (1) no handoff away from an initiator IN PLAY
+  at all (`maybeHandOff`; the built-in flier collides there too since 30b P3, so the old walker-only guard missed
+  it); (2) a stall is not slowness: the frame meter skips a lone delta over 500 ms (`simPace.nextFrameEma`) and the
+  slow-step watchdog counts a step's own compute and resets after an idle gap over 500 ms measured OUTSIDE the step
+  (`createSlowStepWatch`; a frame-gap rule would blind it to scenes whose steps are the slow part); (3) a stop the app
+  makes during Play ('too slow', 'error') HOLDS the player (`charController.worldHold`: resolveWalk returns no step,
+  collideRigStep takes the fly step back, look still works, no VR snap); Resume or leaving Play frees it, and after
+  Resume the walker and the flier wait for the new world's first step. Not held: the 29-F race yield and a scene
+  replace (the world is elsewhere; a hold could never end). A new automatic stop during Play goes through
+  `announceSelfStop`. **EVERY TOAST IS INVISIBLE IN PLAY**: `<Toasts />` lives inside `#editor-chrome`, which Play
+  hides, so the "Physics stopped" toast never reached a player; the hold's Play half is `WorldHeldNotice` (App root,
+  beside PlayBanner: up exactly as long as the hold, Resume button + P, since shortcuts stand down in Play). Anything
+  a PLAYER must read needs a Play-visible surface, not a toast.
+- **AT PLAY ENTRY THE WORLD IS NOT THERE YET, AND UNDER LOAD FOR SECONDS** (mac-walls-load-hold). sim-on-play builds
+  it after Play opens (imports, rapier, the build): 2.5 s solo on the Mac, 5 s at N=6, over 10 s on the Deck, and a new
+  world answers no scene query until it has stepped. The built-in flier had NO wait (`collideRigStep`: no world = fly
+  free) and the walker's was capped at 3 s, so a player who walked at once left the level through walls that did not
+  exist yet (gem-arena A to z -15 in 3 s; play-walls-guest B through the wall in the world's first frames). Both now
+  wait for a world that is 'coming' until it has stepped (the flier in a walk level also for sim-on-play's verdict; a
+  fly scene with no world coming flies at once, 21-E6 parity); the caps are a 30 s net for a promise that never
+  settles, because a start that is refused or fails already answers 'none'. A suite that measures walls waits for the
+  world first; one that measures Play entry delays rapier (`page.route(/rapier3d/)`), not the box's load.
 - **A LEVEL WITH NO DYNAMIC BODY STARTS NO SIMULATION, so its walker collides with nothing** — every kit level ships a
   crate or a barrel for that reason (levelTemplates unit test).
 - **A sliced load changes what "right after" means.** Since 33-scene-load, `applySession` empties the objects before

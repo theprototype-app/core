@@ -79,7 +79,7 @@ export const playMoveSpeed = writable(null);
 /** The walker's own state, published for the suite (and anything that wants to draw
  * it): vertical velocity, whether we stand on something, the resolved floor and WHICH
  * tier answered.
- * @type {import('svelte/store').Writable<{vy: number, grounded: boolean, ground: number, source: 'rapier'|'dungeon'|'plane'|'wait'|'none'}>} */
+ * @type {import('svelte/store').Writable<{vy: number, grounded: boolean, ground: number, source: 'rapier'|'dungeon'|'plane'|'wait'|'held'|'none'}>} */
 export const walkerState = writable({ vy: 0, grounded: false, ground: 0, source: 'none' });
 
 let vy = 0;
@@ -107,16 +107,51 @@ let carryZ = 0;
 /** @type {'none'|'unknown'|'coming'} */
 let worldPlan = 'none';
 let worldPlanAt = 0;
-// sim-on-play ALWAYS answers (none / coming, its catch says none); the cap is only for a Play entry it never sees.
-// Not shorter: on a slow device its imports took 0.5-1.4 s, and an early release fell straight into the platform
-const WORLD_UNKNOWN_MS = 3000;
-const WORLD_COMING_MS = 3000;
+// sim-on-play ALWAYS answers (none / coming, its catch says none), and a start that is refused or fails answers
+// none when it settles, so the caps are only a net for a promise that never settles. Not shorter: on a slow device
+// its imports took 0.5-1.4 s, and an early release fell straight into the platform. mac-walls-load-hold: under load
+// the world itself took 5-20 s to build (a busy dev box; the Deck: over 10 s), and a 3 s cap let the player walk
+// out of the level through walls that did not exist yet.
+const WORLD_UNKNOWN_MS = 30000;
+const WORLD_COMING_MS = 30000;
+/**
+ * mac-play-stop-walls: THE WORLD STOPPED UNDER THE PLAYER. A level's walls exist only while a simulation runs on
+ * this peer, so when the APP stops it during Play (too slow, a step that threw), the walker, the built-in flier and
+ * the VR walker would walk through every wall. Instead they are HELD: no step at all (look still works, and a VR
+ * view does not snap), and physics' Resume toast says why. Resume (the world restarting) or leaving Play frees
+ * them. A stop the person chose is never a hold. LOCAL: each peer holds only its own player.
+ * @type {import('svelte/store').Writable<{reason: string, at: number} | null>}
+ */
+export const worldHold = writable(null);
 isLocked.subscribe((v) => {
 	if (v === true) {
 		worldPlan = 'unknown';
 		worldPlanAt = Date.now();
+	} else if (get(worldHold)) {
+		worldHold.set(null); // leaving Play frees a held player
 	}
 });
+
+/** Hold the player for a world the app stopped by itself. Only while Play runs. @param {string} reason
+ * @returns {boolean} whether a hold began */
+export function holdWalker(reason) {
+	if (get(isLocked) !== true) return false;
+	worldHold.set({ reason: String(reason || 'stopped'), at: Date.now() });
+	vy = 0;
+	carryX = 0;
+	carryZ = 0;
+	return true;
+}
+/** Free a held player. `worldComing` = a new world is starting (Resume): wait for its first step before walking
+ * into it, as at Play entry (WORLD_COMING_MS cap). @param {boolean=} worldComing */
+export function releaseWalker(worldComing) {
+	if (!get(worldHold)) return;
+	worldHold.set(null);
+	if (worldComing) {
+		worldPlan = 'coming';
+		worldPlanAt = Date.now();
+	}
+}
 /** sim-on-play's verdict at Play entry (playMode.maybeSimOnPlay). @param {'coming'|'none'} plan */
 export function expectWorld(plan) {
 	worldPlan = plan === 'coming' ? 'coming' : 'none';
@@ -480,7 +515,7 @@ export function walkFrame(rig, ctrl, input, speed, realDt) {
  * @param {{dx: number, dz: number, dy?: number}} desired the wanted step, world units
  *   (`dy` only without gravity — a flier's vertical intent)
  * @param {{gravity?: boolean, jumpHeight?: number}} [opts]
- * @returns {{dx: number, dy: number, dz: number, feet: number, grounded: boolean, vy: number, source: 'rapier'|'dungeon'|'plane'|'wait'}}
+ * @returns {{dx: number, dy: number, dz: number, feet: number, grounded: boolean, vy: number, source: 'rapier'|'dungeon'|'plane'|'wait'|'held'}}
  */
 export function resolveWalk(feetPos, height, dt, desired, opts = {}) {
 	const step = Math.max(0, Math.min(dt, 0.1)); // a tab that was backgrounded
@@ -489,6 +524,17 @@ export function resolveWalk(feetPos, height, dt, desired, opts = {}) {
 	const g = Math.abs(Number(get(sceneGravity)) || 9.81);
 	_worldPos.set(feetPos.x, feetPos.y + eyeHeight, feetPos.z);
 	let feet = feetPos.y;
+
+	// mac-play-stop-walls: a world the app stopped holds the player — no step, nothing integrated
+	if (get(worldHold)) {
+		vy = 0;
+		carryX = 0;
+		carryZ = 0;
+		const previous = get(walkerState);
+		if (previous.source !== 'held' || Math.abs(previous.ground - feet) > 1e-4)
+			walkerState.set({ vy: 0, grounded: previous.grounded, ground: feet, source: 'held' });
+		return { dx: 0, dy: 0, dz: 0, feet, grounded: previous.grounded, vy: 0, source: 'held' };
+	}
 
 	if (waitingForWorld(physicsRuntime())) {
 		// hold still: no gravity, no walk, nothing integrated (the world it would fall or walk into is not built yet)
@@ -683,11 +729,23 @@ const FLY_BODY = 1.0;
  * byte-for-byte the old one (the 21-E6 parity contract: an empty scene flies as before).
  * @param {any} rig the camera object PointerLockControls drives
  * @param {{x: number, y: number, z: number}} before the rig's WORLD position before the step
+ * @param {{grounded?: boolean}} [opts] `grounded`: the scene is a walk level (sim-on-play starts its world)
  * @returns {boolean} whether a collision pass ran
  */
-export function collideRigStep(rig, before) {
+export function collideRigStep(rig, before, opts = {}) {
 	if (!rig) return false;
 	const rt = physicsRuntime();
+	// mac-play-stop-walls: held (the app stopped the world) or just resumed into a world that has not stepped: the
+	// frame's fly step is taken back, so no wall is passable while there is nothing to sweep it against.
+	// mac-walls-load-hold: and at PLAY ENTRY, as the walker does: while sim-on-play builds the world ('coming'), and in a
+	// walk level (grounded) until it says whether one is coming. A fly scene with no world coming flies at once.
+	const waiting = (worldPlan === 'coming' || (opts.grounded === true && worldPlan === 'unknown')) && waitingForWorld(rt);
+	if (get(worldHold) || waiting) {
+		_target.set(before.x, before.y, before.z);
+		if (rig.parent) rig.parent.worldToLocal(_target);
+		rig.position.copy(_target);
+		return true;
+	}
 	if (!rt) return false;
 	if (!ensureCapsule(rt, FLY_BODY) || !capsule || !controller) return false;
 	rig.getWorldPosition(_worldPos);

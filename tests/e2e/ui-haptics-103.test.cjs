@@ -197,5 +197,5 @@ h.run(async () => {
 	const zero = await vib(page);
 	h.check(zero.length <= 1, '10.1 Off: a drag reaches no motor; the only pulse is the tap made while it was Light (' + zero.length + ')');
 	await page.context().close();
-	await browser.close();
+	await h.finish(browser);
 });

@@ -111,5 +111,5 @@ h.run(async () => {
 	const [la, lb] = [await clock(A), await clock(B)];
 	h.check(la !== null && lb !== null && Math.abs(la - lb) <= 1 && lb < 117, `late joiner ${lb} vs host ${la}`);
 
-	await browser.close();
+	await h.finish(browser);
 });

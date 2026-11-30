@@ -196,5 +196,5 @@ h.run(async () => {
 	);
 	console.log(`  after reload: B ${(await hud(B)).mine}`);
 
-	await browser.close();
+	await h.finish(browser);
 });

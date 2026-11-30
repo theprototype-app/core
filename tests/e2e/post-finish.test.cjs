@@ -334,5 +334,5 @@ h.run(async () => {
 	await A.page.evaluate(() => window.__tp.test.v1.qualityGovernor.governorForTest.reset());
 
 	h.check(h.pageErrors(A).length === 0, '7.1 no page errors (' + h.pageErrors(A).slice(0, 2).join(' | ') + ')');
-	await browser.close();
+	await h.finish(browser);
 });

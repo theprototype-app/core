@@ -126,5 +126,5 @@ h.run(async () => {
 	h.check(!!again?.title.open, '5.2 a desktop Play opens on the title again');
 	await h.leavePlay(A).catch(() => {});
 
-	await browser.close();
+	await h.finish(browser);
 });

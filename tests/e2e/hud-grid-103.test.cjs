@@ -285,5 +285,5 @@ h.run(async () => {
 		}
 		await P.context().close();
 	}
-	await browser.close();
+	await h.finish(browser);
 });

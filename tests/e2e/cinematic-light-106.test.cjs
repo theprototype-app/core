@@ -77,6 +77,18 @@ async function pickQuality(page, q) {
 }
 /** wait for the pipeline the view runs to satisfy `pred` @param {any} page @param {string} label @param {(d: any) => boolean} pred */
 const settled = (page, label, pred) => waitDebug(page, label, (d) => !!d.lighting && pred(d), 30000);
+/**
+ * The view's cost meter knows a pass's cost once BOTH configurations (with it, without it) have its minimum samples
+ * (cinematicCore createCostMeter: 20, one per 4th settled frame). Wait for them in the current configuration rather
+ * than trust the grab + frame-work window to be long enough: on a fast GPU (apple metal-3) it left 16-19.
+ * @param {any} page @param {string} label
+ */
+const sampled = (page, label) =>
+	waitDebug(page, label, (d) => {
+		const l = d.lighting;
+		const key = l && (l.gi || l.ssr ? l.scale : 'x') + '|' + (l.gi ? 1 : 0) + (l.ssr ? 1 : 0);
+		return !!key && (d.costSamples?.[key] ?? 0) >= 20;
+	});
 
 /**
  * The view's frame, downscaled, after `frames` settle frames (TRAA accumulates). @param {any} page @param {number} [frames]
@@ -246,11 +258,13 @@ h.run(async () => {
 	await closeMenu(page);
 	const noRefl = await grab(page);
 	const workNoRefl = await frameWork(page);
+	await sampled(page, '   the meter has its samples without Reflections');
 	await pick(page, 'globalLight', 'off');
 	await settled(page, '   global light off too', (x) => !x.lighting.gi && !x.lighting.ssr);
 	await closeMenu(page);
 	const none = await grab(page);
 	const workNone = await frameWork(page);
+	await sampled(page, '   the meter has its samples without either pass');
 	const cRefl = changed(both, noRefl);
 	const cGi = changed(noRefl, none);
 	console.log(`WORK_MS both=${workBoth} noReflections=${workNoRefl} none=${workNone}`);

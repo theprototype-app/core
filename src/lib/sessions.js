@@ -1542,7 +1542,8 @@ function reportOldRulesGame(payload) {
  *   job        36 F20: the claim a person's click opened (`claimLoad`) — adopted, or nothing
  *              happens when a newer load superseded it meanwhile
  * @param {{backup?: boolean, replicate?: boolean, game?: boolean, workspace?: boolean, quiet?: boolean, job?: any}} [opts]
- * @returns {Promise<boolean>} false when a newer load (or Cancel) took over before it finished
+ * @returns {Promise<boolean>} false when a newer load (or Cancel) took over before it finished, or
+ *   (141.2) when the "Backup before" stash could not be written, so nothing was replaced
  */
 export async function applySession(payload, opts = {}) {
 	// 33 L1: ONE load at a time, and it says what it is doing. Starting this one supersedes
@@ -1586,8 +1587,17 @@ async function applySessionNow(payload, opts, job) {
 	if (backup && hadContent) {
 		const phase = job.phase;
 		updateLoad(job, { phase: 'backup' });
-		await saveSession('Backup before "' + payload.name + '"', { listOnly: true });
+		const kept = await saveSession('Backup before "' + payload.name + '"', { listOnly: true });
 		updateLoad(job, { phase });
+		// 141.2: no backup, no replace. A backup that was not written (too large to save) ends
+		// the load here, before the clear below: the scene on screen stays as it is, and the
+		// load reports false (not applied) to its caller.
+		if (!kept) {
+			job.cancelled = true;
+			endLoad(job);
+			showToast('Your scene was kept: its backup could not be saved, so "' + payload.name + '" was not opened.');
+			return;
+		}
 	}
 	// 36-community (C4): the arriving scene's game identity — AFTER the backup, which saves the
 	// scene being LEFT under its own id

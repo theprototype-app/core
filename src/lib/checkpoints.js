@@ -313,16 +313,19 @@ export async function restoreCheckpoint(id) {
 		showToast('That checkpoint is gone from this device');
 		return 'missing';
 	}
+	const hadContent = (get(objectsGroup)?.children.length ?? 0) > 0;
 	/** @type {CheckpointMeta | null} */
-	const kept =
-		(get(objectsGroup)?.children.length ?? 0) > 0
-			? await saveCheckpoint({ name: 'Before restoring “' + row.name + '”', auto: true, quiet: true, backup: true })
-			: null;
+	const kept = hadContent
+		? await saveCheckpoint({ name: 'Before restoring “' + row.name + '”', auto: true, quiet: true, backup: true })
+		: null;
 	checkpointBusy.set(true);
 	try {
 		// the load's name is the SCENE's name (the game identity rides on it), never the row's
 		const load = { ...payload, name: row.scene || payload.name };
-		const applied = await requestLoadPayload(load, { backup: false, quiet: true });
+		// 141.2: a scene with content whose checkpoint was NOT written (over the storage limit,
+		// full of pinned rows) falls back to the load's own "Backup before" session, and that
+		// load stops before the clear when its backup cannot be written either
+		const applied = await requestLoadPayload(load, { backup: hadContent && kept === null, quiet: true });
 		if (applied) {
 			showInfoToast(
 				'checkpoint-restored',

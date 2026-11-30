@@ -10,7 +10,7 @@
 //     catch-up after a gap stays clamped to one feed
 //   · a world the app stops by itself while Play runs (too slow, a step error) HOLDS the walker, the built-in flier
 //     and the VR walker in place (look still works) until Resume or the world restarting frees them
-import { describe, it, expect, beforeAll, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest';
 import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { get } from 'svelte/store';
@@ -21,7 +21,7 @@ vi.mock('$lib/physics', () => ({ physicsRuntime: () => rt }));
 
 import { createSlowStepWatch, createStreakWatch, PHYSICS_SLOW_MS, PHYSICS_SLOW_STEPS, PHYSICS_GAP_MS } from '../../src/lib/overloadGuard.js';
 import { nextFrameEma, catchUpFeed, FRAME_GAP_MS, BASE_FEED, paceLimits } from '../../src/lib/simPace.js';
-import { resolveWalk, walkFrame, collideRigStep, resetWalker, worldHold, holdWalker, releaseWalker, walkerState } from '../../src/lib/charController.js';
+import { resolveWalk, walkFrame, collideRigStep, resetWalker, worldHold, holdWalker, releaseWalker, walkerState, expectWorld } from '../../src/lib/charController.js';
 import { isLocked } from '../../src/stores/sceneStore';
 import { setScenePhysics } from '../../src/lib/scenePhysics.js';
 
@@ -248,5 +248,80 @@ describe('a world the app stopped by itself during Play holds the player', () =>
 		holdWalker('too slow');
 		isLocked.set(false);
 		expect(get(worldHold)).toBe(null);
+	});
+});
+
+// mac-walls-load-hold: PLAY ENTRY UNDER LOAD. gem-arena-nodes on a loaded box (the Deck, and here with A's rapier
+// served 15 s late): Play's world took 17-20 s to exist, and the built-in grounded flier walked through the gate and
+// the north wall to z -9.9 before it did (no Play-entry wait at all; the walker's was capped at 3 s). Both now wait
+// for a world that is coming, for as long as it takes to build (the start settling without one answers 'none').
+describe('Play entry: the player waits for a world that is still being built', () => {
+	beforeEach(async () => {
+		releaseWalker();
+		isLocked.set(false);
+		rt = arena();
+		resetWalker();
+		setScenePhysics({ ground: { enabled: true, height: 0 } });
+		await primePhysics();
+		rt = null; // sim-on-play has not built it yet
+		vi.useFakeTimers({ toFake: ['Date'] });
+		isLocked.set(true); // Play entry: 'unknown' until sim-on-play answers
+	});
+	afterEach(() => {
+		vi.useRealTimers();
+		isLocked.set(false);
+	});
+	const flyAt = (rig, dz, grounded) => {
+		const before = worldOf(rig).clone();
+		rig.translateZ(dz);
+		collideRigStep(rig, before, { grounded });
+		return worldOf(rig);
+	};
+
+	it('the flier in a walk level: no step before sim-on-play answers, nor while the world is built (10 s and more)', () => {
+		const rig = rigAt(0, 1.7, -1.6);
+		const p0 = worldOf(rig).clone();
+		expect(flyAt(rig, -6, true).distanceTo(p0)).toBeLessThan(1e-6); // 'unknown', a walk level
+		expectWorld('coming');
+		for (let i = 0; i < 12; i++) {
+			vi.advanceTimersByTime(1000);
+			expect(flyAt(rig, -6, true).distanceTo(p0)).toBeLessThan(1e-6);
+		}
+		rt = arena(); // it exists and has stepped: the flier moves, and the wall stops it
+		const p = flyAt(rig, -6, true);
+		expect(p.z).toBeLessThan(p0.z - 0.5);
+		expect(p.z).toBeGreaterThan(-2.85 + 0.25);
+	});
+
+	it('the walker (Character Controller) waits the same, past the old 3 s cap', () => {
+		const rig = rigAt(0, 1.7, -1.6);
+		expectWorld('coming');
+		const z0 = worldOf(rig).z;
+		for (let i = 0; i < 8; i++) {
+			vi.advanceTimersByTime(1000);
+			walkFrame(rig, WALK, FORWARD, 0.1, 0.25);
+		}
+		expect(worldOf(rig).z).toBe(z0);
+		expect(get(walkerState).source).toBe('wait');
+		rt = arena();
+		for (let i = 0; i < 6; i++) walkFrame(rig, WALK, FORWARD, 0.1, 0.25);
+		expect(worldOf(rig).z).toBeLessThan(z0 - 0.5);
+		expect(worldOf(rig).z).toBeGreaterThan(-2.85 + 0.25);
+	});
+
+	it('a fly scene with no world coming flies at once (the 21-E6 parity: no world, no change)', () => {
+		const rig = rigAt(0, 1.7, -1.6);
+		expect(flyAt(rig, -6, false).z).toBeCloseTo(-7.6, 5); // 'unknown', not a walk level
+		expectWorld('none');
+		expect(flyAt(rig, -6, true).z).toBeCloseTo(-13.6, 5); // a walk level whose start was refused: no world, no wait
+	});
+
+	it('never frozen: a start that never settles lets go after the net (30 s)', () => {
+		const rig = rigAt(0, 1.7, -1.6);
+		expectWorld('coming');
+		vi.advanceTimersByTime(29000);
+		expect(flyAt(rig, -6, true).z).toBeCloseTo(-1.6, 5);
+		vi.advanceTimersByTime(1500);
+		expect(flyAt(rig, -6, true).z).toBeCloseTo(-7.6, 5);
 	});
 });

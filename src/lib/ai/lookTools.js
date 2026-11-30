@@ -1247,7 +1247,7 @@ const holdsFreeGlsl = (doc) => doc?.code?.use === true || (doc?.nodes ?? []).som
  * The check before keeping. `{}` = keep it; `errors` = the driver (or the compiler) refused it; `refused` = paced.
  * @param {any} candidate the whole document as it would be written @param {any} base the material it compiles from (null =
  *   the preview's neutral one) @param {any} current the document now, or null
- * @param {{probed?: boolean, paced?: boolean, memo?: Map<string, Promise<any>>}} [opts] `probed`: code that passed the
+ * @param {{probed?: boolean, paced?: boolean, memo?: Map<string, Promise<any>>, caller?: any}} [opts] `probed`: code that passed the
  *   worker test in this call; `paced`: the call already took its compile; `memo`: one compile per material type per call
  * @returns {Promise<{errors?: string[], refused?: any}>}
  */
@@ -1311,7 +1311,7 @@ function baseForKey(sg, key) {
  * driver compiles it on the sample sphere FIRST, and a refused graph is never written; a graph the GPU then refuses on
  * the object itself is taken back, as before.
  * @param {string} key an object uuid or `<uuid>/<slotId>` @param {any} patch @param {any} before the document before this write
- * @param {{memo?: Map<string, Promise<any>>, probed?: boolean, paced?: boolean}} [opts] @returns {Promise<any>} */
+ * @param {{memo?: Map<string, Promise<any>>, probed?: boolean, paced?: boolean, caller?: any}} [opts] @returns {Promise<any>} */
 async function writeObjectGraph(key, patch, before, opts = {}) {
 	const sg = await import('$lib/shaderGraph');
 	const { uuid, slot } = sg.shaderKeyParts(key);

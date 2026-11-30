@@ -325,7 +325,7 @@ async function readPanelNodes(panel) {
 //                     fn(by, 'draw') once a ring is about to be drawn (108-grants-read: the app's one-time toast)
 // With no gate registered (the suites) the read runs: there is no caller that is not a test.
 
-/** @typedef {(kind: string, args: any, by: string, run: () => Promise<any>) => Promise<any>} ReadGate
+/** @typedef {(kind: string, args: any, by: string, run: () => Promise<any>, owner?: string) => Promise<any>} ReadGate
  * @typedef {(by: string, phase?: 'draw') => string | null | Promise<string | null>} PointGate */
 /** @type {ReadGate | null} */
 let readGate = null;
@@ -353,12 +353,13 @@ async function panelStates() {
 }
 
 /**
- * THE READ, under the `read` kind. @param {any} args {panel?, since?} @param {{by?: string}} [ctx]
+ * THE READ, under the `read` kind. @param {any} args {panel?, since?} @param {{by?: string, owner?: string}} [ctx]
  * @returns {Promise<any>}
  */
 export async function readTree(args, ctx = {}) {
 	const by = String(ctx.by || 'The assistant');
-	return readGate ? readGate(READ_KIND, args, by, () => readNow(args)) : readNow(args);
+	// 107b-int-3: the question is the CALL's own (1.88.1 per-call identity): only its owner reads its confirmId
+	return readGate ? readGate(READ_KIND, args, by, () => readNow(args), ctx.owner) : readNow(args);
 }
 
 /** @param {any} args */
@@ -584,7 +585,7 @@ function drawRing(el, root) {
 
 /**
  * A ring around one control for 2 s, asking nothing (claude:9: a picture that takes no clicks). @param {any} args {id}
- * @param {{by?: string}} [ctx] @returns {Promise<any>}
+ * @param {{by?: string, owner?: string}} [ctx] @returns {Promise<any>}
  */
 export async function pointAt(args, ctx = {}) {
 	const id = String(args?.id ?? '').slice(0, 120);

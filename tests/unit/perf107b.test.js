@@ -106,13 +106,24 @@ describe('perfRecordCore', () => {
 		expect(matchRecording(rows, 'kept', [{ name: 'kept one.tpprof', hash: 'x' }]).file.name).toBe('kept one.tpprof');
 	});
 
-	it('seconds: detailed defaults to 10, light to until-stop, clamped 1-60', async () => {
+	it('seconds: detailed defaults to 10, light to the 30 s cap, clamped 1-30 (107b-int-3)', async () => {
 		const { recordSeconds } = await core();
 		expect(recordSeconds(undefined, 'detailed')).toBe(10);
-		expect(recordSeconds(undefined, 'light')).toBe(null);
-		expect(recordSeconds(500, 'detailed')).toBe(60);
+		expect(recordSeconds(undefined, 'light')).toBe(30);
+		expect(recordSeconds(500, 'detailed')).toBe(30);
 		expect(recordSeconds(0, 'light')).toBe(1);
 		expect(recordSeconds('7', 'light')).toBe(7);
+	});
+
+	it('107b-int-3: at most 6 recordings in a sliding 10 minutes', async () => {
+		const { recordRateVerdict } = await core();
+		const now = 1e9;
+		expect(recordRateVerdict([], now)).toEqual({ ok: true });
+		const five = [1, 2, 3, 4, 5].map((k) => now - k * 60000);
+		expect(recordRateVerdict(five, now).ok).toBe(true);
+		const six = [...five, now - 9 * 60000];
+		expect(recordRateVerdict(six, now)).toEqual({ ok: false, retryInSeconds: 60 });
+		expect(recordRateVerdict(six, now + 60000).ok).toBe(true); // the oldest left the window
 	});
 
 	it('the device a recording was made on comes from its own meta (never this tab)', async () => {

@@ -11,6 +11,8 @@
 //   7. Quality: hold asks on the person's screen (Allow / Keep), Allow holds the level, restore releases it; low the
 //      same; nothing in Settings was opened
 //   8. status.sceneBudget carries fps, memory and stalls
+//   9. 107b-int-3 (claude:9's rows): an app's recording is at most 30 s; at most 6 in 10 minutes; none while the tab is
+//      hidden; and across the whole suite no perflive message left the tab (every PeerConnection send is watched)
 // Run: APP_URL='https://theprototype.app:7405/' npm run e2e -- connector-perf-107b
 const h = require('./helpers.cjs');
 const { installProvider, fakeRelay, connectorPhase } = require('./connectorFake.cjs');
@@ -34,6 +36,28 @@ h.run(async () => {
 		}
 		await h.eventually(() => connectorPhase(A), (p) => p === 'connected', 'connected', 20000);
 	};
+	// 9 (watched from the start): every send of the app's PeerConnection, by message type, re-armed after the reload
+	const spyPeerSends = () =>
+		page.evaluate(() => {
+			const w = /** @type {any} */ (window);
+			w.__perfSends = w.__perfSends ?? [];
+			let pc;
+			w.__tp.test.v1.peers.subscribe((/** @type {any} */ v) => (pc = v))();
+			if (!pc || pc.__perfSpy) return !!pc;
+			pc.__perfSpy = true;
+			for (const m of ['broadcast', 'send', 'sendTo']) {
+				const orig = pc[m]?.bind(pc);
+				if (!orig) continue;
+				pc[m] = (/** @type {any[]} */ ...a) => {
+					for (const x of a) if (x && typeof x === 'object' && typeof x.type === 'string') w.__perfSends.push(x.type);
+					return orig(...a);
+				};
+			}
+			return true;
+		});
+	const perfliveSent = async () => page.evaluate(() => (/** @type {any} */ (window).__perfSends ?? []).filter((t) => t === 'perflive').length);
+	let perflive = 0;
+	h.check(await spyPeerSends(), "premise: the app's PeerConnection is watched");
 	await connect();
 	let seq = 0;
 	const call = async (tool, args = {}, scope = 'edit', timeout = 60000) => {
@@ -106,9 +130,11 @@ h.run(async () => {
 	await h.eventually(listNames, (n) => n.includes('Before boxes') && n.includes('After boxes'), '3. the Profiler keeps both names', 10000);
 
 	// ---- 4 PROOF: a named recording survives a reload and compares with a second one ----------------------------
+	perflive += await perfliveSent();
 	await h.freshReload(A);
 	await h.answerRestore(A, 'dismiss', 15000);
 	await connect();
+	h.check(await spyPeerSends(), "4. premise: the reloaded tab's PeerConnection is watched again");
 	await h.eventually(listNames, (n) => n.includes('Before boxes') && n.includes('After boxes'), '4. after a reload both named recordings are still on this device', 15000);
 	const rd = await call('perf_recording', { do: 'read', recording: 'before boxes' }, 'read');
 	h.check(rd?.result?.name === 'Before boxes' && rd.result.frames > 0, '4. read finds it by name, any case: ' + short(rd?.result?.say));
@@ -173,5 +199,27 @@ h.run(async () => {
 	h.check(typeof sb.memory?.jsHeapMB === 'number' || typeof sb.memory?.geometries === 'number', '8. memory: ' + short(sb.memory));
 	h.check(typeof sb.stalls === 'object' && (typeof sb.stalls.slowFrames === 'number' || typeof sb.stalls.longTasksPerMin === 'number'), '8. stalls: ' + short(sb.stalls));
 
-	await browser.close();
+	// ---- 9 ----------------------------------------------------------------------------------------------------
+	const long = await call('perf_recording', { do: 'start', mode: 'detailed', seconds: 500, name: 'Long ask' });
+	h.check(long?.result?.started === true && long.result.seconds === 30, '9. an app asks 500 s and gets 30 s at most: ' + short(long?.result));
+	await call('perf_recording', { do: 'stop' });
+	const light = await call('perf_recording', { do: 'start', mode: 'light', name: 'Light ask' });
+	h.check(light?.result?.started === true && light.result.seconds === 30, '9. a light one stops itself at 30 s too (never until stop): ' + short(light?.result));
+	await call('perf_recording', { do: 'stop' });
+	// since the reload this tab's tool started 2 (the two above; row 6 was refused): 4 more go, the next is refused
+	const more = [];
+	for (let k = 0; k < 5; k++) {
+		const r = await call('perf_recording', { do: 'start', mode: 'light', name: 'Rate ' + k });
+		more.push(r?.result?.started === true ? 'started' : err(r));
+		if (r?.result?.started) await call('perf_recording', { do: 'stop' });
+	}
+	h.check(more.slice(0, 4).every((m) => m === 'started') && /at most 6 recordings in 10 minutes/.test(more[4]), '9. at most 6 in 10 minutes: ' + short(more));
+	await page.evaluate(() => Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' }));
+	const hid = await call('perf_recording', { do: 'start', mode: 'light', name: 'Hidden' });
+	await page.evaluate(() => delete (/** @type {any} */ (document)).visibilityState);
+	h.check(/in the background/.test(err(hid)) && !(await listNames()).includes('Hidden'), '9. never in a hidden tab: ' + short(hid));
+	perflive += await perfliveSent();
+	h.check(perflive === 0, '9. no perflive message left the tab in the whole suite (' + perflive + ')');
+
+	await h.finish(browser);
 });

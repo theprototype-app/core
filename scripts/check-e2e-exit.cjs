@@ -15,15 +15,10 @@
 const fs = require('fs');
 const path = require('path');
 
-// Converted by 107b-int-2 (its own gate, ruling (a)), not by this lane: listed so this check can land
-// before int-2 does. An entry that no longer needs it only warns; delete it when it does.
-const OWNED_ELSEWHERE = new Set([
-	'connector-faces-107b.test.cjs',
-	'connector-play-107b.test.cjs',
-	'connector-grants-107b.test.cjs',
-	'connector-history-107b.test.cjs',
-	'agent-rig.test.cjs'
-]);
+// A suite another lane is still converting (it only warns; delete the entry when it lands). 107b-int-3: empty —
+// 107b-int-2 converted its five (connector-faces / -play / -grants / -history-107b, agent-rig).
+/** @type {Set<string>} */
+const OWNED_ELSEWHERE = new Set([]);
 
 /** @param {string} s */
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');

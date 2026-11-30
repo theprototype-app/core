@@ -225,7 +225,7 @@ function liveOverride(uuid, id, now) {
 	return ov && now - ov.at <= OVERRIDE_TTL_MS ? ov : null;
 }
 
-/** @param {any} group @param {number} now @param {{physicsRunning?: boolean}} opts */
+/** @param {any} group @param {number} now @param {{physicsRunning?: boolean, session?: number}} opts */
 function solvePass(group, now, opts) {
 	let ran = 0;
 	const resolve = (/** @type {any} */ ref) => resolveIn(group, ref);

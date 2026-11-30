@@ -6,7 +6,21 @@
 // never sent. Text inside a recording (a "Report this moment" note) is counted here, never quoted.
 
 /** a detailed recording's length the tool may ask for, seconds */
-export const RECORD_SECONDS = Object.freeze({ min: 1, max: 60, detailed: 10 });
+// 107b-int-3 (claude:9 on 107b-perf): an app's recording is at most 30 s (light ones too: none runs until stop), at most
+// 6 in 10 minutes per tab, never while the tab is hidden
+export const RECORD_SECONDS = Object.freeze({ min: 1, max: 30, detailed: 10 });
+export const RECORD_RATE = Object.freeze({ count: 6, windowMs: 10 * 60 * 1000 });
+
+/**
+ * the sliding-window rate rule: may another recording start now? PURE (the tool keeps the start times)
+ * @param {number[]} starts start times (ms) @param {number} now
+ * @returns {{ok: true} | {ok: false, retryInSeconds: number}}
+ */
+export function recordRateVerdict(starts, now) {
+	const inWindow = starts.filter((t) => now - t < RECORD_RATE.windowMs).sort((a, b) => a - b);
+	if (inWindow.length < RECORD_RATE.count) return { ok: true };
+	return { ok: false, retryInSeconds: Math.max(1, Math.ceil((inWindow[0] + RECORD_RATE.windowMs - now) / 1000)) };
+}
 /** how many rows of each ranking an answer carries */
 export const TOP = 5;
 
@@ -28,13 +42,13 @@ export function cleanRecName(name) {
 }
 
 /**
- * seconds for a recording: a detailed one defaults to 10 s; a light one runs until stop (null). Clamped to 1-60.
- * @param {unknown} seconds @param {'light' | 'detailed'} mode @returns {number | null}
+ * seconds for a recording: a detailed one defaults to 10 s, a light one to the cap (30 s). Clamped to 1-30.
+ * @param {unknown} seconds @param {'light' | 'detailed'} mode @returns {number}
  */
 export function recordSeconds(seconds, mode) {
 	const n = Number(seconds);
 	if (seconds === undefined || seconds === null || seconds === '' || !Number.isFinite(n))
-		return mode === 'detailed' ? RECORD_SECONDS.detailed : null;
+		return mode === 'detailed' ? RECORD_SECONDS.detailed : RECORD_SECONDS.max;
 	return Math.min(RECORD_SECONDS.max, Math.max(RECORD_SECONDS.min, Math.round(n)));
 }
 

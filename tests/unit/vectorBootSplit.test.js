@@ -3,6 +3,7 @@
 // point rows, `external`: their editors run them and fall back to these defaults until the module lands).
 import { describe, it, expect, vi } from 'vitest';
 
+/** @type {string[]} */
 const registered = [];
 vi.mock('../../src/lib/shortcuts', async () => {
 	const { writable } = await import('svelte/store');
@@ -14,6 +15,7 @@ vi.mock('../../src/stores/sceneStore', async () => {
 	return { selectedObject: writable(null), selectedObjects: writable([]), objectsGroup: writable(null), isVRMode: writable(false), pokeScene: () => {} };
 });
 vi.mock('../../src/stores/appStore', async () => ({ settingsOpen: (await import('svelte/store')).writable(false) }));
+/** @type {string[]} */
 const radial = [];
 vi.mock('../../src/lib/vrRadialMenu', () => ({ registerVRMenuEntry: (/** @type {any} */ e) => radial.push(e.id) }));
 vi.mock('../../src/lib/objectMenuLazy.js', () => ({ loadObjectMenu: () => Promise.resolve({}) }));

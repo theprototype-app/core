@@ -849,15 +849,17 @@ export const READ_PROMPT_TAIL =
  * by the person only). Never show's combined question and never covered by an older "Allow everything": only a stored
  * `read` (or this page's This time) lets it run. A read moves nothing, so no pacing and no busy hands.
  * @param {string} kind always 'read' @param {any} args @param {string} by @param {() => Promise<any>} run
+ * @param {string} [owner] the call's own identity (1.88.1): its question is read only by its owner
  * @returns {Promise<any>}
  */
-export async function gateReadKind(kind, args, by, run) {
+export async function gateReadKind(kind, args, by, run, owner) {
 	const who = String(by || 'The assistant');
 	if (kind !== 'read') return fail('unknown kind ' + kind);
 	if (answers.get(answerKey(kind, who)) === 'no')
 		return fail('the person said no to letting you ' + KIND_WORDS[kind] + ' in this session: ask them what they see instead', { refused: true, denied: true });
 	if (allowed(kind, who)) return run();
 	return askPerson('ui_tree', args, {
+		owner,
 		summary: KIND_WORDS[kind],
 		prompt: 'Let ' + who.replace(/^An /, 'an ') + ' ' + KIND_WORDS[kind] + '?' + READ_PROMPT_TAIL,
 		choices: [...(trustedApp(who) ? [{ label: 'Always', value: 'always' }] : []), { label: 'This time', value: 'session' }, { label: 'No', value: 'no', cancel: true }],

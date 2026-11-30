@@ -595,7 +595,7 @@ async function setTarget(args, by) {
 	};
 }
 
-/** @param {any} args @param {{by?: string}} [ctx] */
+/** @param {any} args @param {{by?: string, owner?: string}} [ctx] */
 export async function sceneStats(args, ctx = {}) {
 	const a = args && typeof args === 'object' ? args : {};
 	const action = String(a.action ?? 'read');

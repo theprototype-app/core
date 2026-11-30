@@ -318,7 +318,7 @@ export const PERSON_AI_TOOLS = [
 			name: 'perf_recording',
 			description:
 				"Profiler recordings of THIS device, in the person's own tab only (never another peer's; nothing is sent): " +
-				'do start {mode detailed (default: per-object costs, seconds 1-60, default 10) | light (until stop), name, wait = seconds to wait for the reading (up to 30)}, stop, status, list (also the .tpprof files kept in the Library), ' +
+				'do start {mode detailed (default: per-object costs, seconds 1-30, default 10) | light (whole frame, up to 30 s, default 30; at most 6 recordings in 10 minutes, none while the tab is hidden), name, wait = seconds to wait for the reading (up to 30)}, stop, status, list (also the .tpprof files kept in the Library), ' +
 				'read {recording: a name, id or "latest"} = in words: fps, frame time judged by the limits of the device it was recorded on (phone, headset or desktop), stalls and when, Quality, the slowest objects, materials, shadow casters and CPU phases (detailed only), ' +
 				'compare {a, b} (default the newest two; a = the baseline) = faster or slower and what changed, rename {recording, name}, keep {recording, name} = a .tpprof file in their Library, not shared. ' +
 				'The person sees a line with Stop while it records. Stop a recording the person started only when they ask.',
@@ -327,7 +327,7 @@ export const PERSON_AI_TOOLS = [
 				properties: {
 					do: { type: 'string', enum: ['start', 'stop', 'status', 'list', 'read', 'compare', 'rename', 'keep'], description: 'default status' },
 					mode: { type: 'string', enum: ['detailed', 'light'], description: 'start: default detailed' },
-					seconds: { type: 'number', description: 'start: 1-60 (detailed default 10; light default until stop)' },
+					seconds: { type: 'number', description: 'start: 1-30 (detailed default 10; light default 30)' },
 					name: { type: 'string', description: 'start / rename / keep: the name' },
 					wait: { type: 'number', description: 'start: seconds to wait for the reading (at most 30; the recording must end by then)' },
 					recording: { type: 'string', description: 'read / rename / keep: a name, an id or "latest"' },

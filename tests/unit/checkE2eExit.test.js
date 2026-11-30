@@ -62,7 +62,7 @@ describe('check:e2e-exit lets through', () => {
 	it('the pragma', () => {
 		expect(rules(suite("\th.check(ok, 'x'); // e2e-exit-ok: a probe, its caller reads the FAIL lines\n\tawait browser.close();"))).toEqual([]);
 	});
-	it('the shipped tests/e2e is clean (bar the suites 107b-int-2 converts)', () => {
+	it('the shipped tests/e2e is clean (bar any suite another lane is still converting)', () => {
 		const dir = path.join(__dirname, '..', 'e2e');
 		const bad = fs
 			.readdirSync(dir)

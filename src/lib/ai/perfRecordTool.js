@@ -20,6 +20,7 @@ import { showToastById, dismissToastById } from '../../stores/appStore.js';
 import {
 	cleanRecName,
 	recordSeconds,
+	recordRateVerdict,
 	profileOfMeta,
 	matchRecording,
 	rowWords,
@@ -32,6 +33,8 @@ const LINE_ID = 'perf-record-line';
 /** the longest a start {wait: true} holds the call, seconds (a confirm wait's own cap is 60) */
 const WAIT_MAX = 30;
 
+/** 107b-int-3: when this tab's tool recordings started (the 6-in-10-minutes rule) @type {number[]} */
+let starts = [];
 /** the recording THIS tool started (so stop / the answer can say who started what) @type {{id: string, name: string, mode: string, seconds: number | null, timer?: any} | null} */
 let mine = null;
 
@@ -115,12 +118,18 @@ async function start(args, by) {
 		return running.startedBy === 'person'
 			? { error: 'the person is recording in the Profiler right now (' + running.seconds + ' s so far): wait for it, or ask them to stop it', running }
 			: { already: true, running, note: 'one recording at a time: perf_recording {do: "stop"} ends it' };
+	// 107b-int-3: never in a hidden tab (its frames say nothing about the device, and the person cannot see the line)
+	if (typeof document !== 'undefined' && document.visibilityState === 'hidden')
+		return { error: 'the theprototype tab is in the background, so nothing would be measured: ask the person to bring it to the front, then start again', hidden: true };
+	const verdict = recordRateVerdict(starts, Date.now());
+	if (!verdict.ok) return { error: 'at most 6 recordings in 10 minutes: try again in ' + verdict.retryInSeconds + ' s, or read the ones already made', retryInSeconds: verdict.retryInSeconds };
 	const mode = String(args.mode ?? 'detailed') === 'light' ? 'light' : 'detailed';
 	const seconds = recordSeconds(args.seconds, mode);
 	const name = cleanRecName(args.name) || undefined;
 	const id = r.startRecording({ mode, ...(name ? { name } : {}), durationMs: mode === 'detailed' ? /** @type {number} */ (seconds) * 1000 : 0 });
 	const info = /** @type {any} */ (r.recordingInfo());
 	mine = { id, name: name ?? '', mode, seconds };
+	starts = [...starts.filter((t) => Date.now() - t < 10 * 60 * 1000), Date.now()];
 	// a light recording with a length: the recorder only times detailed ones, so the tool stops it
 	if (mode === 'light' && seconds) mine.timer = setTimeout(() => void stopMine(id), seconds * 1000);
 	// the line goes when the recording ends, however it ends (its own length, the Profiler's Stop, the line's Stop)
@@ -297,7 +306,7 @@ async function keep(args, by) {
 
 /**
  * The person's own tool (personTools.js -> uiStateTool.js re-export).
- * @param {any} args @param {{by?: string}} [ctx]
+ * @param {any} args @param {{by?: string, owner?: string}} [ctx]
  */
 export async function perfRecording(args, ctx = {}) {
 	const a = args && typeof args === 'object' ? args : {};
@@ -318,4 +327,5 @@ export async function perfRecording(args, ctx = {}) {
 export function perfRecordResetForTest() {
 	if (mine) clearTimeout(mine.timer);
 	mine = null;
+	starts = [];
 }

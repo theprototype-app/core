@@ -86,6 +86,18 @@ describe('108: the read kind', () => {
 		expect(alwaysAllowed('panel', 'Claude')).toBe(true);
 		expect(alwaysAllowed('read', 'Claude')).toBe(false);
 	});
+	it('107b-int-3: the read question is the call\'s own (1.88.1): another owner reads its confirmId as unknown', async () => {
+		let ran = 0;
+		const run = async () => ({ ran: ++ran });
+		const ask = await gateReadKind('read', {}, 'Claude', run, 'conn:a');
+		expect(ask.needsConfirm).toBe(true);
+		expect(answerNewestAsk('This time')).toBe(true);
+		const other = await gateReadKind('read', { confirmId: ask.confirmId }, 'Claude', run, 'conn:b');
+		expect(String(other.error ?? other?.result?.error ?? '')).toMatch(/no question/);
+		expect(ran).toBe(0);
+		const mine = await gateReadKind('read', { confirmId: ask.confirmId }, 'Claude', run, 'conn:a');
+		expect(mine.ran).toBe(1);
+	});
 	it('Always: stored for that app only, listed with Revoke, and Revoke asks again', async () => {
 		let ran = 0;
 		const run = async () => ({ ran: ++ran });

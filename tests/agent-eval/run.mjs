@@ -33,7 +33,7 @@ fs.mkdirSync(dir, { recursive: true });
 const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-eval-'));
 
 /** calls that only look never count against a request */
-const READS = new Set(['list_scene', 'status', 'screenshot', 'where_are_users', 'describe_node_types', 'what_can_you_do', 'list_materials', 'get_material', 'describe_shader_nodes', 'get_post', 'wait_for_edit', 'search_assets', 'list_hud', 'get_environment', 'inspect_runtime', 'validate_scene', 'logs', 'list_fonts', 'ui_state', 'ui_tree', 'list_sequences', 'list_clips']);
+const READS = new Set(['list_scene', 'status', 'screenshot', 'where_are_users', 'describe_node_types', 'what_can_you_do', 'list_materials', 'get_material', 'describe_shader_nodes', 'get_post', 'wait_for_edit', 'search_assets', 'list_hud', 'get_environment', 'inspect_runtime', 'validate_scene', 'logs', 'list_fonts', 'ui_state', 'ui_tree', 'list_sequences', 'list_clips', 'uv_islands']);
 
 const SYSTEM =
 	'You are Claude in the claude.ai app, talking with a person (often by voice). The theprototype connector is connected to their open ' +
@@ -86,6 +86,7 @@ const matches = (want, c, before) =>
 	(!want.with || [].concat(want.with).every((/** @type {string} */ k) => (c.keys ?? []).includes(k) || (c.inner ?? []).includes(k))) &&
 	(!want.do || c.do === want.do) && // 107b-play
 	(!want.state || c.state === want.state) && // 107b-layout
+	(!want.view || c.view === want.view) && // 108 V1: screenshot's view
 	!c.error &&
 	(!want.after || before.some((b) => b.tool === want.after)) &&
 	(!want.set || (c.sets ?? []).some((/** @type {string} */ p) => new RegExp(want.set).test(p))) &&

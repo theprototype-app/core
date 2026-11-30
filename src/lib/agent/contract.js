@@ -153,8 +153,11 @@ export const SCREENSHOT_DEFAULT_SIZE = 768;
 /**
  * `screenshot` options.
  * @typedef {object} TpAgentScreenshotOptions
- * @property {'current'|'top'|'front'|'iso'|'focus'|'camera'} [view] default 'iso'; 'camera' looks through the scene camera `uuid`
- *   (its pose, lens and framing aspect — mcp-diorama2)
+ * @property {'current'|'top'|'front'|'iso'|'focus'|'camera'|'uv'} [view] default 'iso'; 'camera' looks through the scene camera `uuid`
+ *   (its pose, lens and framing aspect — mcp-diorama2); 'uv' (108 V1) = the UV view of the object `uuid`, square, on a
+ *   canvas of its own (lastShot().uv says what is in it)
+ * @property {{slot?: number|string, show?: 'texture'|'grid'}} [uv] with view 'uv': the material slot (default 0) and the
+ *   backdrop (the slot's texture, default, or the labelled test grid)
  * @property {string} [uuid] the object to frame (`focus` needs this or `uuids`), or the camera for view 'camera'
  * @property {string[]} [uuids] objects to frame together
  * @property {string|{yaw: number, pitch: number}} [from] the angle around the subject, instead of `view`: front, back, left, right, top, below, iso, or degrees

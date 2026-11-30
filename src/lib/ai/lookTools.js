@@ -44,6 +44,8 @@ import {
 	uniformsOf
 } from './lookToolsCore.js';
 import { FETCH_TIMEOUT_MS } from './imageToolCore.js';
+import { islandSummary, islandsOf, planUvTransform, transformCorners, boundsOf, boundsWords, viewOf, drawUvPicture } from './uvToolsCore.js'; // 108 V1
+import { MAX_SNAPSHOT } from '$lib/meshBudget';
 import { STARTER_PRESETS } from '$lib/materialPresetsCore.js';
 import { slotIdsOf, slotOffOf, slotIndexOf } from '$lib/materialSlotsCore.js'; // 105-slots: ids, off, slot references
 import { callerOf } from '$lib/agent/confirmCore.js';
@@ -70,13 +72,15 @@ export const LOOK_TOOL_NAMES = [
 	'create_post_graph',
 	'uv_unwrap',
 	'set_uv',
+	'uv_islands',
+	'transform_uv',
 	'set_quality',
 	'set_look_preset',
 	'bake_light'
 ];
 
 /** the ones that only read */
-export const LOOK_READ_TOOLS = ['list_materials', 'get_material', 'describe_shader_nodes', 'get_post'];
+export const LOOK_READ_TOOLS = ['list_materials', 'get_material', 'describe_shader_nodes', 'get_post', 'uv_islands'];
 
 const MAX_OBJECTS = 200;
 /** a CC0 material is megabytes per object on the wire */
@@ -1985,6 +1989,170 @@ async function setUvTool(args) {
 	return { updated, ...(skipped.length ? { skipped } : {}) };
 }
 
+// ---- 108 V1: UV islands, transforms and the UV picture ---------------------------------------
+// Reads in counts and bounds (uvToolsCore), edits through the UV editor's own commit (uvEditor.uvCommit: the meshgeo
+// message a 1.84 peer applies, ONE undo entry), refused BEFORE anything changes when the mesh is too large to sync.
+
+/**
+ * The mesh and slot a UV call is about: the object itself or its first mesh with UVs (an import is a group; the UV
+ * editor resolves it the same way), its lock, and the slot by index, id or name.
+ * @param {any} args @param {any} ue the uvEditor module @returns {Promise<any>}
+ */
+async function uvTargetFor(args, ue) {
+	const uuid = args?.object ?? args?.uuid;
+	if (typeof uuid !== 'string' || !uuid) return { error: 'object: the uuid of one object (list_scene)' };
+	const object = objectOf(uuid);
+	if (!object) return { error: 'no object with this uuid' };
+	const mesh = ue.meshWithUvs(object);
+	if (!mesh) return { error: 'that object is not a mesh: it has no faces to map' };
+	const viewable = ue.uvViewable(mesh);
+	if (!viewable.ok) return { error: viewable.reason };
+	const { materialsOf } = await import('$lib/materialsHandler');
+	const list = materialsOf(mesh);
+	const ref = args?.slot === undefined ? 0 : args.slot;
+	const slot = typeof ref === 'number' ? (Number.isInteger(ref) && ref >= 0 ? ref : -1) : typeof ref === 'string' && ref.trim() ? slotIndexOf(list, ref.trim()) : -1;
+	if (slot < 0 || (slot > 0 && !list[slot])) return { error: 'slot: it has no material slot ' + JSON.stringify(ref).slice(0, 40) + ' (list_materials names its slots)' };
+	return { uuid, object, mesh, slot, slots: list.length };
+}
+
+/** the rows (readTriangles) of one slot, with their index in the whole mesh @param {any[]} all @param {number} slot @param {number} slots */
+const slotRows = (all, slot, slots) => all.map((t, tri) => ({ tri, uv: t.uv })).filter((r, i) => r.uv && slotOfTri(all[i], slots) === slot);
+
+/** @param {any} args */
+async function uvIslandsTool(args) {
+	const ue = await import('$lib/uvEditor');
+	const t = await uvTargetFor(args, ue);
+	if (t.error) return { error: t.error };
+	const rows = slotRows(ue.readTriangles(t.mesh.geometry), t.slot, t.slots);
+	if (!rows.length) return { error: 'slot ' + t.slot + ' draws no faces on this object' };
+	const { islandOfRow: _r, ...s } = islandSummary(rows, { from: args?.from });
+	const editable = ue.uvEditable(t.mesh);
+	return {
+		uuid: t.uuid,
+		...(t.mesh.uuid !== t.uuid ? { mesh: t.mesh.uuid } : {}),
+		slot: t.slot,
+		...s,
+		...(editable.ok ? {} : { cannotEdit: editable.reason })
+	};
+}
+
+/** @param {any} args */
+async function transformUvTool(args) {
+	const plan = planUvTransform(args);
+	if (plan.errors.length) return { error: plan.errors.join('; ') };
+	if (args?.faces !== undefined && args?.islands !== undefined) return { error: 'faces or islands: give one (or neither for the whole slot)' };
+	const ue = await import('$lib/uvEditor');
+	const t = await uvTargetFor(args, ue);
+	if (t.error) return { error: t.error };
+	const locked = lockSkip(t.uuid, t.object);
+	if (locked) return { error: locked };
+	// 108 V1: too large to sync = refused before anything changes, with the editor's own reason
+	const editable = ue.uvEditable(t.mesh);
+	if (!editable.ok) return { error: editable.reason };
+	const soup = ue; // readTriangles / trisTo* (uvEditor re-exports meshSoup's)
+	/** @type {any[]} */
+	let all;
+	/** @type {number[]} the picked triangles (indices into `all`) */
+	let picked;
+	/** @type {number[] | undefined} */
+	let islandsPicked;
+	if (args?.faces !== undefined) {
+		const sel = await selectFaces(t.mesh, args.faces);
+		if (sel.error) return { error: sel.error };
+		all = sel.rows;
+		const inSlot = sel.tris.filter((i) => all[i].uv && (args?.slot === undefined || slotOfTri(all[i], t.slots) === t.slot));
+		if (!inSlot.length) return { error: 'faces: none of the picked faces is drawn by slot ' + t.slot + ' with texture coordinates' };
+		picked = inSlot;
+	} else {
+		all = soup.readTriangles(t.mesh.geometry);
+		const rows = slotRows(all, t.slot, t.slots);
+		if (!rows.length) return { error: 'slot ' + t.slot + ' draws no faces on this object' };
+		if (args?.islands !== undefined) {
+			const want = Array.isArray(args.islands) ? args.islands : [args.islands];
+			const groups = islandsOf(rows);
+			const bad = want.filter((/** @type {any} */ n) => !Number.isInteger(n) || n < 0 || n >= groups.length);
+			if (!want.length || bad.length) return { error: 'islands: ' + (bad.length ? bad.slice(0, 5).join(', ') + ' out of range; ' : '') + 'island numbers from uv_islands, 0 to ' + (groups.length - 1) };
+			islandsPicked = [...new Set(want)].sort((a, b) => a - b);
+			picked = islandsPicked.flatMap((n) => groups[n].map((ri) => rows[ri].tri));
+		} else picked = rows.map((r) => r.tri);
+	}
+	const before = ue.readUvSnapshot(t.mesh);
+	const corners = picked.flatMap((i) => all[i].uv);
+	const was = boundsOf(corners);
+	const pivot = plan.pivot === 'center' && was ? [(was.uMin + was.uMax) / 2, (was.vMin + was.vMax) / 2] : /** @type {number[]} */ (plan.pivot);
+	for (const i of picked) all[i].uv = transformCorners(all[i].uv, plan, pivot);
+	const after = { positions: soup.trisToPositions(all), groups: soup.trisToGroups(all), uvs: soup.trisToUVs(all) };
+	if (after.positions.length > MAX_SNAPSHOT) return { error: 'That edit is too large to sync: nothing was changed' };
+	ue.uvCommit(t.mesh.uuid, before, after); // the UV editor's own commit: one meshgeo message, one undo entry
+	return {
+		uuid: t.uuid,
+		...(t.mesh.uuid !== t.uuid ? { mesh: t.mesh.uuid } : {}),
+		ok: true,
+		slot: t.slot,
+		triangles: picked.length,
+		...(islandsPicked ? { islands: islandsPicked } : {}),
+		pivot: pivot.map(r4),
+		before: boundsWords(was),
+		after: boundsWords(boundsOf(picked.flatMap((i) => all[i].uv)))
+	};
+}
+
+/**
+ * 108 V1: screenshot {view: "uv"} — the UV view of ONE object as a PNG: the slot's texture (or the labelled test grid)
+ * with its islands drawn on it, numbered as uv_islands numbers them. Drawn on a canvas of its own: never the tab, the
+ * renderer or any other panel.
+ * @param {{uuid?: string, size?: number, uv?: {slot?: any, show?: string}}} opts
+ * @returns {Promise<{url: string, facts: any} | {error: string}>}
+ */
+export async function uvPicture(opts) {
+	const ue = await import('$lib/uvEditor');
+	const t = await uvTargetFor({ object: opts?.uuid, slot: opts?.uv?.slot }, ue);
+	if (t.error) return { error: 'view uv: ' + t.error };
+	const show = opts?.uv?.show ?? 'texture';
+	if (show !== 'texture' && show !== 'grid') return { error: 'view uv: uv.show is "texture" (the slot\'s image, the default) or "grid" (the test grid)' };
+	const rows = slotRows(ue.readTriangles(t.mesh.geometry), t.slot, t.slots);
+	if (!rows.length) return { error: 'view uv: slot ' + t.slot + ' draws no faces on this object' };
+	const s = islandSummary(rows);
+	const view = viewOf(boundsOf(rows.flatMap((r) => r.uv)));
+	const size = Math.max(64, Math.min(2048, Math.round(Number(opts?.size) || 768)));
+	const image = show === 'texture' ? (ue.paintPreviewCanvas(t.mesh.uuid, t.slot) ?? ue.textureImageOf(t.mesh, t.slot)) : null;
+	/** @type {string | undefined} */
+	let note = show === 'texture' && !image ? 'that slot has no texture here, so the test grid is drawn' : undefined;
+	/** @param {boolean} grid */
+	const paint = (grid) => {
+		const canvas = document.createElement('canvas');
+		canvas.width = canvas.height = size;
+		const ctx = canvas.getContext('2d');
+		if (!ctx) return null;
+		drawUvPicture(ctx, size, { rows, islandOfRow: s.islandOfRow, view, image: grid ? null : image, flipImage: ue.slotFlipsV(t.mesh, t.slot), grid });
+		return canvas.toDataURL('image/png');
+	};
+	/** @type {string | null} */
+	let url = null;
+	try {
+		url = paint(!image);
+	} catch {
+		// an image from another site the browser will not let a page read back: the grid instead, and say so
+		note = 'the browser does not let the page read this texture back (another site\'s image), so the test grid is drawn';
+		url = paint(true);
+	}
+	if (!url) return { error: 'view uv: the picture could not be drawn' };
+	return {
+		url,
+		facts: {
+			object: t.uuid,
+			...(t.mesh.uuid !== t.uuid ? { mesh: t.mesh.uuid } : {}),
+			slot: t.slot,
+			show: image && !note ? 'texture' : 'grid',
+			islands: s.islands,
+			triangles: s.triangles,
+			view: boundsWords(view),
+			how: 'v up (v = 1 at the top); each island in its own colour with its uv_islands number; a darker fill is an overlap' + (image && !note ? '' : '; grid cells A-H left to right, 1-8 bottom to top'),
+			...(note ? { note } : {})
+		}
+	};
+}
+
 // ---- the dispatcher -------------------------------------------------------------------------
 
 /** @param {string} name @param {any} args @param {{by?: string}} [opts] 107: who calls (set_quality names them on its card) */
@@ -2014,6 +2182,10 @@ export async function lookTool(name, args, opts) {
 			return uvUnwrapTool(args ?? {});
 		case 'set_uv':
 			return setUvTool(args ?? {});
+		case 'uv_islands':
+			return uvIslandsTool(args ?? {});
+		case 'transform_uv':
+			return transformUvTool(args ?? {});
 		case 'set_quality':
 			return setQualityTool(args ?? {}, opts);
 		case 'set_look_preset':
@@ -2355,6 +2527,47 @@ export const LOOK_AI_TOOLS = [
 					shared: { type: 'boolean', description: 'an object whose material is shared with copies (duplicates): true retiles every object sharing it; default gives this object its own copy first and retiles only it (the answer says which)' }
 				},
 				required: ['objects']
+			}
+		}
+	},
+	// 108 V1 (lane 108-uv)
+	{
+		type: 'function',
+		function: {
+			name: 'uv_islands',
+			description:
+				'Read how one object\'s texture coordinates are laid out on a material slot, in counts and bounds (never every coordinate): its UV islands (pieces that are separate in UV space), each with its number, triangles, bounds [uMin, vMin, uMax, vMax], centre, area, mirrored triangles and whether it leaves 0..1, and the overlap (the share of the mapped area drawn twice or more, the island pairs that overlap, an island that overlaps itself). At most 20 islands per answer: more = how many are left, from = nextFrom lists them. cannotEdit says why transform_uv would refuse (a mesh too large to sync). To see it: screenshot view "uv".',
+			parameters: {
+				type: 'object',
+				properties: {
+					object: { type: 'string', description: 'object uuid (list_scene); an imported model reads its first mesh with texture coordinates' },
+					slot: { type: ['integer', 'string'], description: 'material slot: its index (default 0), or its id or name from list_materials' },
+					from: { type: 'integer', minimum: 0, description: 'the first island to list (an answer\'s nextFrom)' }
+				},
+				required: ['object']
+			}
+		}
+	},
+	{
+		type: 'function',
+		function: {
+			name: 'transform_uv',
+			description:
+				'Move, rotate, scale or flip the texture mapping of some faces or UV islands of one object, the UV editor\'s own edit (one undo step, everyone in the session sees it). Pick faces (as set_uv takes them) or islands (numbers from uv_islands), or neither for the whole slot. Numbers are in the UV view (u right, v up, 1 = the whole image), so the picture on the faces goes the other way: move [0.5, 0] slides the image half its width to the LEFT on the faces; degrees 90 turns the mapping counter-clockwise, so the image on the faces turns clockwise; scale 2 shows twice as much of the image (it looks half as big); flip "u" mirrors it left to right. About the picked corners\' centre unless pivot says [u, v]. A mesh too large to sync is refused before anything changes, with the reason. The answer gives the bounds before and after.',
+			parameters: {
+				type: 'object',
+				properties: {
+					object: { type: 'string', description: 'object uuid (list_scene)' },
+					slot: { type: ['integer', 'string'], description: 'material slot: index (default 0), id or name; with faces it narrows them to that slot' },
+					faces: FACES_SCHEMA,
+					islands: { type: ['array', 'integer'], items: { type: 'integer' }, description: 'island numbers from uv_islands (same object and slot)' },
+					move: { type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2, description: '[u, v] in UV units' },
+					degrees: { type: 'number', description: 'counter-clockwise in the UV view' },
+					scale: { type: ['array', 'number'], items: { type: 'number' }, description: 'one number or [u, v]' },
+					flip: { type: 'string', enum: ['u', 'v', 'both'] },
+					pivot: { description: '"center" (default) or [u, v]', anyOf: [{ type: 'string', enum: ['center'] }, { type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2 }] }
+				},
+				required: ['object']
 			}
 		}
 	}

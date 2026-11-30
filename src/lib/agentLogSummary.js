@@ -4,7 +4,7 @@
 // Never re-export it from agentLogCore.js: a static edge from the core puts it back on the boot.
 
 /** tools that only read: no line */
-const READ_ONLY = new Set(['list_scene', 'status', 'screenshot', 'wait_for_edit', 'tools', 'snapshot', 'list_materials', 'get_material', 'describe_shader_nodes', 'get_post', 'list_hud', 'get_environment', 'search_assets', 'inspect_runtime', 'validate_scene', 'logs', 'list_sequences', 'list_clips']);
+const READ_ONLY = new Set(['list_scene', 'status', 'screenshot', 'wait_for_edit', 'tools', 'snapshot', 'list_materials', 'get_material', 'describe_shader_nodes', 'get_post', 'list_hud', 'get_environment', 'search_assets', 'inspect_runtime', 'validate_scene', 'logs', 'list_sequences', 'list_clips', 'uv_islands']);
 
 /** @param {number} n @param {string} one @param {string} [many] */
 const count = (n, one, many = one + 's') => n + ' ' + (n === 1 ? one : many);
@@ -187,6 +187,8 @@ export function summarizeToolCall(tool, args, result, nameOf = () => '') {
 			return 'unwrapped the UVs of ' + count(arr(result.updated).length, 'object') + ' (' + String(args?.method ?? 'smart') + ')';
 		case 'set_uv':
 			return (args?.faces !== undefined ? 'mapped faces of ' : 'set the tiling on ') + count(arr(result.updated).length, 'object');
+		case 'transform_uv': // 108 V1
+			return 'moved the texture mapping of ' + count(Number(result.triangles) || 0, 'triangle');
 		// 85 H1-H7 (85-scene)
 		case 'create_hud': {
 			const els = arr(result.elements);

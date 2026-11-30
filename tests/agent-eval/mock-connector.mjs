@@ -77,6 +77,8 @@ function answer(tool, args) {
 		case 'where_are_users':
 			return scene.where_are_users;
 		case 'screenshot':
+			// 108 V1: view uv = one object's UV map, with what is in it
+			if (args?.view === 'uv') return { uv: { object: args.uuid ?? '', slot: args.uv?.slot ?? 0, show: args.uv?.show ?? 'texture', islands: 3, triangles: 12, view: [0, 0, 1, 1], how: 'v up; each island in its own colour with its uv_islands number' } };
 			return scene.screenshot ?? { note: 'a picture of the scene from iso: the floor, the table with the lamp on it, the crate and the ball beside it, the door' };
 		case 'what_can_you_do':
 			// 107 T0: {tool, action} = that tool's full text, from the catalog's own fine tools (the tab's answer)
@@ -116,6 +118,12 @@ function answer(tool, args) {
 			return { groups: { Input: ['time', 'uv', 'color'], Math: ['sin', 'multiply', 'add'], Output: ['surface (albedo, emissive, roughness, metalness, opacity)'] } };
 		case 'get_post':
 			return { enabled: false, effects: [] };
+		// 108 V1: set_look {uv_islands, uv_transform}
+		case 'uv_islands':
+			return { uuid: args?.object ?? '', slot: args?.slot ?? 0, islands: 3, triangles: 12, bounds: [0, 0, 1, 1], list: [{ island: 0, triangles: 4, bounds: [0, 0, 0.5, 0.5], centre: [0.25, 0.25], area: 0.25 }, { island: 1, triangles: 4, bounds: [0.4, 0, 0.9, 0.5], centre: [0.65, 0.25], area: 0.25 }, { island: 2, triangles: 4, bounds: [0, 0.5, 1, 1], centre: [0.5, 0.75], area: 0.5, mirrored: 4 }], overlap: { share: 0.08, pairs: [{ islands: [0, 1], share: 0.2 }] } };
+		case 'transform_uv':
+			if (args?.move === undefined && args?.degrees === undefined && args?.scale === undefined && args?.flip === undefined) return { error: 'nothing to do: give move, degrees, scale or flip' };
+			return { uuid: args?.object ?? '', ok: true, slot: args?.slot ?? 0, triangles: 2, pivot: [0.5, 0.5], before: [0, 0, 1, 1], after: [0, 0, 1, 1] };
 		// 107b-timeline: the room has one sequence (the intro) and the door has a keys clip
 		case 'list_sequences':
 			return args?.sequence
@@ -261,7 +269,7 @@ server.setRequestHandler(CallToolRequestSchema, async (/** @type {any} */ r) => 
 	const list = typeof args.action !== 'string' ? Object.values(args).find((v) => Array.isArray(v) && v.some((x) => typeof x?.action === 'string')) : undefined;
 	// 107b H1: the argument names (a request can ask for undo_last {press} rather than plain undo_last)
 	// 107b-nodes / 107b-faces / 107b-play: `inner` = the fine tool's own argument names (run {play: {here}} carries `here` one level in); play_mode's `do`; 107b-layout: show's `state`
-	const row = { t: Date.now(), tool: name, action: typeof args.action === 'string' ? args.action : undefined, keys: Object.keys(args), ...(call.tool === 'play_mode' || call.tool === 'perf_recording' ? { do: String(call.args?.do ?? 'status') } : {}), ...(list ? { batch: [...new Set(list.map((/** @type {any} */ x) => x?.action).filter((/** @type {any} */ a) => typeof a === 'string'))] } : {}), fine: call.tool, error: call.error, ...(call.args && typeof call.args === 'object' && !Array.isArray(call.args) ? { inner: Object.keys(call.args) } : {}), ...(call.tool === 'update_objects' && setPaths(call.args).length ? { sets: setPaths(call.args) } : {}), ...(call.tool === 'update_objects' && Array.isArray(call.args?.updates) ? { inner: [...Object.keys(call.args), ...new Set(call.args.updates.flatMap((/** @type {any} */ u) => (u && typeof u === 'object' ? Object.keys(u) : [])))] } : {}), ...(call.tool === 'list_scene' && typeof call.args?.describe === 'string' ? { describe: call.args.describe } : {}), ...(name === 'show' && typeof args.state === 'string' ? { state: args.state } : {}) };
+	const row = { t: Date.now(), tool: name, action: typeof args.action === 'string' ? args.action : undefined, keys: Object.keys(args), ...(call.tool === 'play_mode' || call.tool === 'perf_recording' ? { do: String(call.args?.do ?? 'status') } : {}), ...(list ? { batch: [...new Set(list.map((/** @type {any} */ x) => x?.action).filter((/** @type {any} */ a) => typeof a === 'string'))] } : {}), fine: call.tool, error: call.error, ...(call.args && typeof call.args === 'object' && !Array.isArray(call.args) ? { inner: Object.keys(call.args) } : {}), ...(call.tool === 'update_objects' && setPaths(call.args).length ? { sets: setPaths(call.args) } : {}), ...(call.tool === 'update_objects' && Array.isArray(call.args?.updates) ? { inner: [...Object.keys(call.args), ...new Set(call.args.updates.flatMap((/** @type {any} */ u) => (u && typeof u === 'object' ? Object.keys(u) : [])))] } : {}), ...(call.tool === 'list_scene' && typeof call.args?.describe === 'string' ? { describe: call.args.describe } : {}), ...(name === 'show' && typeof args.state === 'string' ? { state: args.state } : {}), ...(name === 'screenshot' && typeof args.view === 'string' ? { view: args.view } : {}) };
 	fs.appendFileSync(logFile, JSON.stringify(row) + '\n');
 	if (call.error) {
 		const refused = { content: [{ type: 'text', text: call.error }], isError: true };

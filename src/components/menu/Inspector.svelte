@@ -2866,7 +2866,10 @@
 				<p class="ui-section-label">Scene track (shared)</p>
 				<!-- 38 NOTES-38 #24 (design page): the track and its Play/Stop on one row -->
 				<div class="flex items-center gap-2">
+				<!-- mac-keyboard-path (G5): the select had no name (axe select-name, critical): its label is the line above -->
 				<select
+					id="scene-music-track"
+					aria-label="Scene track (shared)"
 					class="ui-input min-w-0 flex-1"
 					value={$music.hash ?? ''}
 					onchange={(e) => {

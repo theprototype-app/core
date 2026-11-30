@@ -18,6 +18,9 @@
 //   takeover A present: B asks to take the world over (the successor path and Play) -> refused
 //   askinplay (mac-play-sim-successor-2) A hosts IN PLAY and B, holding work of its own, joins: A's share-or-stash
 //            question must reach A in Play and be answerable there (until it is, A withholds the room from B)
+//   gatedjoin (mac-play-sim-successor-3) A hosts in Play; B joins holding work, so B's OWN question (classic merge,
+//            either answer order; or round 33's connect decision) holds A: released, B must know A steps, and on
+//            Play adopt A's run (one world, no 29-F race). SS_GJ picks variants: merge, hostfirst, decision
 // Per case, per remaining peer: when it noticed A was gone, when the bodies stopped and started again, who steps
 // at the end, the counter before / after; for the return cases what A does once it is back.
 //
@@ -26,7 +29,7 @@ const fs = require('fs');
 const path = require('path');
 const h = require('./helpers.cjs');
 
-const ALL = ['close', 'crash', 'offline', 'reload', 'three', 'starter', 'playlink', 'takeover', 'askinplay'];
+const ALL = ['close', 'crash', 'offline', 'reload', 'three', 'starter', 'playlink', 'takeover', 'askinplay', 'gatedjoin'];
 const CASES = (process.env.SS_CASES || ALL.join(',')).split(/[,+]/).filter(Boolean); // '+' too (a harness that splits on ',')
 const OFF_MS = Number(process.env.SS_OFF_MS || 20000);
 /** how long a remaining peer may take, from noticing the owner left, to see the bodies move again */
@@ -342,7 +345,7 @@ h.run(async () => {
 	const view = { context: { viewport: { width: 960, height: 600 } } };
 
 	for (const kase of CASES) {
-		if (kase === 'playlink' || kase === 'askinplay') continue;
+		if (kase === 'playlink' || kase === 'askinplay' || kase === 'gatedjoin') continue;
 		if (kase === 'starter' && !STARTER) {
 			console.log('SKIP starter: no physics-playground scene (STARTER_TPSCENE or SCENES_DIR)');
 			continue;
@@ -802,6 +805,134 @@ h.run(async () => {
 		for (const P of [A, B]) h.check(h.pageErrors(P).length === 0, `${label}: no page error on ${P.name}`);
 		await B.ctx.close().catch(() => {});
 		await A.ctx.close().catch(() => {});
+	}
+
+	if (CASES.includes('gatedjoin')) {
+		// mac-play-sim-successor-3 — A JOINER WHOSE OWN QUESTION HELD THE HOST STILL LEARNS THAT A RUN IS ON. A hosts
+		// in Play and steps the arena; B joins holding work of its own, so B's OWN share-or-stash gate (or round 33's
+		// connect decision) holds A until B answers. A's handshake pushes `simulate`, and B's gate drops it as room
+		// content (ROOM_SCOPED + gateHolds). Before this commit nothing re-stated it: B got A's world and A's moves,
+		// believed nobody steps, and on Play started a world of its own (sim-on-play), a 29-F race that moves the world
+		// to the lower id. Now the peer that steps re-states the run with the objects reply every release ends in.
+		// Variants (SS_GJ, default all): merge (classic merge, B answers first: the measured order), hostfirst (the
+		// classic merge, A answers first: A's own release reaches B while B's gate still holds A), decision (round 33's
+		// connect decision: B presses Dismiss changes). A's own question (both hold work in the merge) is not this
+		// case's business (askinplay covers its Play surface): it is answered through the toast's own action.
+		const VARIANTS = (process.env.SS_GJ || 'merge,hostfirst,decision').split(/[,+]/).filter(Boolean);
+		for (const variant of VARIANTS) {
+			const label = `gatedjoin:${variant}`;
+			console.log(`\n--- ${label}`);
+			const merge = variant !== 'decision';
+			const A = await h.setupPage(browser, 'A', view);
+			A.name = 'A';
+			const ids = await buildArena(A.page);
+			await A.page.waitForTimeout(800);
+			await record(A, ids);
+			await play(A);
+			await h.eventually(() => state(A), (r) => r.sim && r.play, `${label} premise: A hosts in Play and steps the world`, 20000);
+			const B = await h.setupPage(browser, 'B', merge ? { ...view, storage: { 'connect:mergeOnConnect': 'true' } } : view);
+			B.name = 'B';
+			await B.page.evaluate(() => window.__tp.test.v1.commandsHandler.sceneCommand('/create Box 1 1 1'));
+			await B.page.waitForTimeout(500);
+			B.id = await B.page
+				.waitForFunction(
+					() => {
+						/** @type {any} */ let p;
+						window.__tp.test.v1.peers.subscribe((v) => (p = v))();
+						return p?.peer?.open && p.peer.id;
+					},
+					null,
+					{ timeout: 30000 }
+				)
+				.then((r) => r.jsonValue());
+			await record(B, ids);
+			await (await h.openDial(B.page)).fill(A.id);
+			await B.page.getByRole('button', { name: 'Connect', exact: true }).click();
+			await A.page.locator('#play-join-card').waitFor({ state: 'visible', timeout: 30000 }).catch(() => {});
+			await A.page.evaluate((id) => window.__tp.test.v1.peerApproval.approvePeer(id), B.id);
+			const bHolds = () => B.page.evaluate((id) => window.__tp.test.v1.sessions.gateHolds(id), A.id).catch(() => null);
+			const answerA = () =>
+				sub(
+					A.page,
+					`const t = (get(s.toastStore) ?? []).find((t) => t && t.id === 'share-or-stash'); const a = t?.actions?.find((x) => x.label === 'Share'); if (!a) return false; a.action(); return true;`
+				).catch(() => false);
+			const aAsked = () => sub(A.page, `return (get(s.toastStore) ?? []).some((t) => t && t.id === 'share-or-stash')`).catch(() => false);
+			// B's gate opens on A's handshake request, ahead of A's `simulate` on the same ordered link
+			let held = false;
+			for (const t1 = Date.now(); Date.now() - t1 < 30000 && !held; ) {
+				held = (await bHolds()) === true;
+				if (!held) await B.page.waitForTimeout(300);
+			}
+			h.check(held, `${label} premise: B's own ${merge ? 'share-or-stash question' : 'connect decision'} holds A (gateHolds on B)`);
+			await B.page.waitForTimeout(1500); // A's handshake push has landed on B by now (and was dropped)
+			const bWhileHeld = await state(B);
+			console.log(`  [${label}] while B's gate holds A, B believes ${bWhileHeld.remote === A.id ? 'A' : bWhileHeld.remote ?? 'nobody'} steps`);
+			matrix[`${label} B while it decides`] = `believes ${bWhileHeld.remote === A.id ? 'A' : bWhileHeld.remote ?? 'nobody'} steps (A's push dropped by B's gate: ${bWhileHeld.remote == null})`;
+			// THE ANSWERS, in the variant's order
+			let aAnswered = null;
+			if (variant === 'hostfirst') {
+				await h.eventually(() => aAsked(), (v) => v === true, `${label} premise: A is asked too (both hold work)`, 20000);
+				aAnswered = await answerA();
+				await A.page.waitForTimeout(1500);
+			}
+			if (merge) {
+				const bShare = B.page.locator('#editor-chrome').getByRole('button', { name: 'Share', exact: true }).first();
+				const bAsked = await bShare.waitFor({ state: 'visible', timeout: 15000 }).then(() => true, () => false);
+				if (bAsked) await bShare.click().catch(() => {});
+				h.check(bAsked, `${label} premise: B is asked share-or-stash in its editor, and answers Share`);
+			} else {
+				const dismiss = B.page.locator('#confirm-dialog-dismiss');
+				const bAsked = await dismiss.waitFor({ state: 'visible', timeout: 15000 }).then(() => true, () => false);
+				if (bAsked) await dismiss.click().catch(() => {});
+				h.check(bAsked, `${label} premise: B is put the connect decision, and presses Dismiss changes`);
+			}
+			if (variant === 'merge') {
+				await h.eventually(() => aAsked(), (v) => v === true, `${label} premise: A is asked too (both hold work)`, 20000);
+				aAnswered = await answerA();
+			}
+			if (merge) h.check(aAnswered === true, `${label} premise: A answers Share (the toast's own action)`);
+			h.check((await bHolds()) === false, `${label} premise: B's gate released A`);
+			// A's world reaches B
+			let bHas = false;
+			for (const t1 = Date.now(); Date.now() - t1 < 20000 && !bHas; ) {
+				bHas = (await B.page.evaluate((u) => {
+					/** @type {any} */ let g;
+					window.__tp.test.v1.objectsGroup.subscribe((v) => (g = v))();
+					return !!g?.getObjectByProperty('uuid', u);
+				}, ids.ball).catch(() => false)) === true;
+				if (!bHas) await B.page.waitForTimeout(400);
+			}
+			h.check(bHas, `${label} premise: A's world reaches B once the gates are answered`);
+			// THE ROW: before B presses Play, B knows A steps
+			let bKnows = null;
+			for (const t1 = Date.now(); Date.now() - t1 < 10000; ) {
+				bKnows = await state(B);
+				if (bKnows.remote === A.id) break;
+				await B.page.waitForTimeout(400);
+			}
+			console.log(`  [${label}] released, in its editor: B believes ${bKnows?.remote === A.id ? 'A' : bKnows?.remote ?? 'nobody'} steps`);
+			matrix[`${label} B released`] = `believes ${bKnows?.remote === A.id ? 'A' : bKnows?.remote ?? 'nobody'} steps`;
+			h.check(bKnows?.remote === A.id && !bKnows?.sim, `${label}: released, B knows A steps the run before it presses Play (remoteSimulating ${bKnows?.remote ?? 'null'})`);
+			// B presses Play: it adopts A's run, ONE world, A keeps it (no 29-F race)
+			await play(B);
+			await B.page.waitForTimeout(6000);
+			const aP = await state(A);
+			const bP = await state(B);
+			const bRows = await rows(B);
+			const moving = movingAt(bRows, bRows[bRows.length - 1]?.t ?? 0);
+			const aRows = await rows(A);
+			const from = aRows.findIndex((r) => r.sim === true);
+			const raced = from === -1 || aRows.slice(from).some((r) => r.sim === false); // A's run ended at some point
+			console.log(`  [${label}] B in Play: A ${JSON.stringify(aP)}; B ${JSON.stringify(bP)}; moving on B ${moving}; A ever stopped stepping ${raced}`);
+			matrix[`${label} B then plays`] = `steppers ${[aP, bP].filter((r) => r.sim).length} (${aP.sim ? 'A' : bP.sim ? 'B' : 'nobody'}), B watches ${bP.remote === A.id ? 'A' : bP.remote ?? 'nobody'}, moving on B ${moving}`;
+			h.check(bP.play === true && !bP.sim, `${label}: B in Play does not start a world of its own`);
+			h.check(aP.sim === true && bP.remote === A.id, `${label}: one world: A still steps it and B watches A (A sim ${aP.sim}, B watches ${bP.remote ?? 'null'})`);
+			h.check(!raced, `${label}: no 29-F race (A never stopped stepping)`);
+			h.check(moving, `${label}: the bouncer moves on B (A's run, B in Play)`);
+			for (const P of [A, B]) h.check(h.pageErrors(P).length === 0, `${label}: no page error on ${P.name}`);
+			await B.ctx.close().catch(() => {});
+			await A.ctx.close().catch(() => {});
+		}
 	}
 
 	console.log('\n=== the matrix');

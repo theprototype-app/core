@@ -3886,5 +3886,14 @@ function pushWorldState(peerId) {
 	conn.send(kitPayload());
 	for (const msg of kitEntityPayloads()) conn.send(msg);
 	for (const msg of behaviourPayloads()) conn.send(msg);
+	// mac-play-sim-successor-3: A RUNNING WORLD IS PART OF THE WORLD. The handshake's `simulate` push is ROOM content,
+	// so a peer whose own share-or-stash question (or round 33's connect decision) held us DROPPED it, and nothing else
+	// re-states a run: it got our world and our moves, believed nobody steps, and on Play started a second world (the
+	// 29-F race). Every release ends in an objects reply from us to that peer (our own gate's resolveGate, or our
+	// answer to its refetch / deferred ask), so the peer that really steps re-states it here, to that peer only, in
+	// the handshake's own shape. An ordinary reply repeats the handshake's push a moment later: the verdict adopts the
+	// same stepper again (no successor note, no pose reset) and the identical toast collapses.
+	if (get(simulating) && peer.peer?.id)
+		conn.send({ type: 'simulate', running: true, paused: get(simPaused), peerId: peer.peer.id });
 }
 registerWorldStatePush(pushWorldState);

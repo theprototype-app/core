@@ -24,7 +24,7 @@ import { glGenerationEnding, glGenerationStarting, gpuGenerationStarting, gpuGen
 import { compileAsync } from '../render/compile.js';
 import { captureEnvironment, useCopies, restoreEnvironment } from './envHandover.js';
 import { buildPipeline, bakedMrt } from './pipeline.js';
-import { classifyMaterial, notShownText, effectiveQuality, createDropWatch, quantile, lightingPlan, planKey, stepText, createCostMeter, costKey, LIGHT_SWITCHES } from './cinematicCore.js';
+import { classifyMaterial, notShownText, effectiveQuality, createDropWatch, quantile, lightingPlan, planKey, stepText, createCostMeter, costKey, LIGHT_SWITCHES, badCanvasError } from './cinematicCore.js';
 import { HEIGHT_FOG } from '../fogModes.js';
 
 /** 102b-papercuts: what the chip names — the stand-ins, plus a height fog (WebGL-only shader chunk) @param {any} swap */
@@ -206,6 +206,7 @@ function lostGpuError(msg) {
 
 const LOST = 'the graphics device was lost.';
 const NO_COMPILE = 'its lighting does not compile on this graphics path.';
+const BAD_CANVAS = 'its canvas cannot be drawn to on this graphics path.';
 
 /** the reason fail() shows for a thrown / rejected `e` @param {any} e @param {string} otherwise */
 function reasonOf(e, otherwise) {
@@ -345,7 +346,10 @@ async function enterSteps() {
 	r.backend?.device?.addEventListener?.('uncapturederror', (/** @type {any} */ ev) => {
 		const msg = String(ev?.error?.message ?? ev).slice(0, 600);
 		if (log.errors.length < 200) log.errors.push({ at: Math.round(now()), msg });
-		if (fatalGpuError(msg)) void fail(NO_COMPILE);
+		// 141.991: the canvas texture invalid before the first good frame (SwiftShader under debugCinematicSoftware):
+		// every frame would fail the same way until the device is lost (~2-6 s), so fail now with its own reason
+		if (!t.firstFrame && badCanvasError(msg)) void fail(BAD_CANVAS);
+		else if (fatalGpuError(msg)) void fail(NO_COMPILE);
 	});
 	syncRenderer();
 	const rect = glCanvas.getBoundingClientRect();

@@ -145,7 +145,18 @@ h.run(async () => {
 		20000
 	);
 
-	// a reload: B comes back on the SAME team (the map is the authority's, the reloaded peer is announced again)
+	// a reload: B comes back on the SAME team (the map is the authority's, the reloaded peer is announced again).
+	// f076783b (24 Nov, the day after this check was written): a guest that reloads comes back BY ITSELF — its returning
+	// link proves itself with the secret the host gave it (rejoinLinks.js) and the host admits it again with no card.
+	// This check used to wait for a knock and approve it; it now proves there is none and that B is back on its own.
+	const oldB = B.id;
+	await E(A, (id) => {
+		const w = /** @type {any} */ (window);
+		w.__pptKnocks = [];
+		w.__tp.test.v1.pendingApprovals.subscribe((/** @type {any[]} */ list) => {
+			for (const c of list ?? []) if ((c?.peerId ?? c?.[0]) === id) w.__pptKnocks.push(c?.status ?? 'card');
+		});
+	}, oldB);
 	await h.freshReload(B);
 	await h.answerRestore(B);
 	B.id = await B.page.evaluate(
@@ -159,21 +170,21 @@ h.run(async () => {
 				}, 250);
 			})
 	);
-	// the host is in Play, where the join card is not answerable (92-menus' GC8): approve through the store it calls
-	await E(B, (id) => /** @type {any} */ (window).__tp.test.v1.peerApproval.requestConnect(id), A.id);
+	h.check(B.id === oldB, `the reloaded guest keeps its session id (${B.id} / ${oldB})`);
 	await h.eventually(
 		() =>
 			E(A, (id) => {
 				/** @type {any} */
-				let w;
-				/** @type {any} */ (window).__tp.test.v1.pendingApprovals.subscribe((/** @type {any} */ x) => (w = x))();
-				return (w ?? []).some((/** @type {any} */ c) => (c?.peerId ?? c?.[0]) === id);
+				let p;
+				/** @type {any} */ (window).__tp.test.v1.peers.subscribe((/** @type {any} */ v) => (p = v))();
+				return !!p?.connections?.[id]?.open;
 			}, B.id),
 		(v) => v === true,
-		'the rejoin knocks on the host',
+		'the reloaded guest is back on the host by itself (its returning link is open again)',
 		30000
 	);
-	await E(A, (id) => /** @type {any} */ (window).__tp.test.v1.peerApproval.approvePeer(id), B.id);
+	const knocks = await E(A, () => /** @type {any} */ (window).__pptKnocks);
+	h.check(knocks.length === 0, `…with no knock: the host never showed a card for it (${JSON.stringify(knocks)})`);
 	await play(B);
 	await h.eventually(
 		async () => [await hud(A), await hud(B)],
@@ -183,5 +194,5 @@ h.run(async () => {
 	);
 	console.log(`  after reload: B ${(await hud(B)).mine}`);
 
-	await browser.close();
+	await h.finish(browser);
 });

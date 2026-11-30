@@ -5,7 +5,8 @@
 //   2  sky + fog and a sun (set_sky / set_light: scene-wide → the host is asked, Allow), a sun light object
 //   3  a textured floor (an L7 pattern) and a node shader on one object
 //   4  a race HUD with a timer and a score text
-//   5  spawn + play camera (FIRST person: no third-person Play camera exists yet — 85-scene QUESTIONS 4) + opening view
+//   5  spawn + play camera + opening view (third person is a Play camera since 92-input; orbit / fixed answer unavailable;
+//      the level plays in first person)
 //   6  a campfire with particles and a crackle (an https sound copied into the library)
 //   7  a lathed vase, a tube rail along a path, an extruded sign
 //   8  four gems with collect chains; validate_scene has no error; playtest collects every gem (the host sees it)
@@ -53,6 +54,8 @@ const onHost = (page, uuid) =>
 
 const envOnHost = (page) => read(page, 'environment.environment').catch(() => null);
 const hudOnHost = (page) => read(page, 'hudDocs.hudDocs').catch(() => null);
+/** the HOST's scene-graph Character Controllers (the play camera is one) @param {any} page */
+const controllersOnHost = async (page) => ((await read(page, 'flowGraphs'))?.scene?.nodes ?? []).filter((/** @type {any} */ n) => n.type === 'charcontroller');
 const playOnHost = async (page) => {
 	const st = await read(page, 'scenePhysics.scenePhysicsState_');
 	return { spawn: st?.play?.spawn ?? null, startView: st?.startView ?? null };
@@ -177,8 +180,17 @@ h.run(async () => {
 		const cam = json(await call(B.client, 'set_play_camera', { mode: 'first', openingView: 'spawn' }));
 		h.check(!cam.error && !!cam.playCamera, '5. first-person play camera + opening view: ' + short(cam));
 		await h.eventually(() => playOnHost(A.page), (p) => Array.isArray(p.startView?.position), '5. the host has the opening view', 20000);
+		// the listed gap is closed: 92-input (633d549d) made third person a Play camera, so the agent gets it and the
+		// host's Character Controller follows; the cameras this build still lacks (orbit, fixed) answer unavailable with
+		// the route that works today. Then back to first person for the playtest below.
 		const third = json(await call(B.client, 'set_play_camera', { mode: 'third' }));
-		h.check(third.unavailable === true, '5. GAP (listed): third person answers unavailable with the route: ' + String(third.error).slice(0, 80));
+		h.check(!third.error && third.playCamera?.mode === 'third', '5. third person is a Play camera now: ' + short(third.playCamera ?? third));
+		await h.eventually(() => controllersOnHost(A.page), (cs) => cs.length === 1 && cs[0].data?.camera === 'third', '5. the host\'s Character Controller looks from behind the player (one node, camera third)', 20000);
+		const orbit = json(await call(B.client, 'set_play_camera', { mode: 'orbit' }));
+		h.check(orbit.unavailable === true && /Possess Object/.test(String(orbit.error)), '5. GAP (listed): an orbit camera answers unavailable with the route: ' + String(orbit.error).slice(0, 80));
+		const first = json(await call(B.client, 'set_play_camera', { mode: 'first' }));
+		h.check(!first.error && first.playCamera?.mode === 'first', '5. back to first person: ' + short(first.playCamera ?? first));
+		await h.eventually(() => controllersOnHost(A.page), (cs) => cs.length === 1 && cs[0].data?.camera === 'first', '5. the host\'s Character Controller is first person again (still one node)', 20000);
 
 		console.log('\n=== 6. campfire: particles + sound ===');
 		const fire = json(await call(B.client, 'create_particles', { preset: 'fire', position: [4, 2.2, 2], name: 'Campfire' }));
@@ -266,5 +278,5 @@ h.run(async () => {
 	}
 	const vr = await exec(V.page, 'validate_scene', {});
 	h.check(Array.isArray(vr?.issues), '10. a viewer may still validate (read-only)');
-	await browser.close();
+	await h.finish(browser);
 });

@@ -6,6 +6,13 @@
      rendering, so maintainer notes stay out of the user-facing window. No emoji from
      1.64 on (owner rule: no emoji in the UI); the app strips them from older entries. -->
 
+## 1.88.1 — Steadier sessions
+
+- Connector calls keep their app's name when several apps are connected.
+
+### Compatibility
+- **Sessions**: a peer on 1.88.0 still joins and works with 1.88.1. **Scene files**: no format change.
+
 ## 1.88.0 — Claude works the editors like you do
 
 ### Node editors and the HUD

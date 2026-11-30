@@ -237,6 +237,8 @@ export const DEBUG_HOOKS = [
 	['sessions', () => import('./sessions')],
 	['geometryEdit', () => import('./geometryEdit')],
 	['lightParams', () => import('./lightParams')],
+	// mac-shadow-cubes: the shadow-map scheduler's counters and its A/B switch (shadow-updates suite, perf-shadows.cjs)
+	['shadowUpdates', () => import('./render/shadowUpdates.js')],
 	// 46-media R1: the budgeted shadow (claims, fit state) — the perf gate reads shadowsKeptInXR
 	['shadowClaims', () => import('./shadowClaims')],
 	['shadowBudget', () => import('./shadowBudget')],

@@ -444,6 +444,36 @@ function surfaceUnder(world, RAPIER, x, feet, z, drop) {
 	}
 }
 
+/** mac-sun-creep: the most a walker that STARTS inside something is lifted out of it at once (the autostep height:
+ * anything taller is a wall, left to the controller) */
+export const START_LIFT = 0.3;
+/** how far the capsule must be from where it was left for a frame to count as a START (a spawn, a respawn, a new capsule) */
+const START_JUMP = 0.25;
+const _noTurn = { x: 0, y: 0, z: 0, w: 1 };
+/** debug view (charControllerDebug): starts checked, starts lifted, the last lift (m) */
+const startLifts = { checks: 0, lifted: 0, last: 0 };
+const _down = { x: 0, y: -1, z: 0 };
+
+/**
+ * mac-sun-creep — A WALKER THAT STARTS INSIDE A FLOOR STANDS ON IT AT ONCE. rapier's character controller does climb
+ * out of a collider it starts inside, but only by its normal nudge (1e-4 m) per sweep: the Tavern spawn has the feet at
+ * 0.30 m on a curb whose collider top is 0.35 m, so the walker (and the Play camera) rose 0.1 mm a frame for 11 s.
+ * Here a capsule that overlaps something solid is cast DOWN from START_LIFT above itself; when that start is clear,
+ * the lift is where the cast lands (`offset` short of contact, as the controller keeps it). Exported for the unit test.
+ * @param {any} world @param {any} collider the walker's capsule (excluded from its own query)
+ * @param {{x: number, y: number, z: number}} centre where the capsule's centre starts
+ * @param {number} offset the controller's skin @param {number} [flags] @param {number} [groups]
+ * @returns {number} how far to lift the feet (0 = nothing to climb out of, or a wall)
+ */
+export function startLift(world, collider, centre, offset, flags, groups) {
+	const shape = collider.shape;
+	if (!world.intersectionWithShape(centre, _noTurn, shape, flags, groups, collider)) return 0;
+	const from = { x: centre.x, y: centre.y + START_LIFT, z: centre.z };
+	if (world.intersectionWithShape(from, _noTurn, shape, flags, groups, collider)) return 0;
+	const hit = world.castShape(from, _noTurn, _down, shape, offset, START_LIFT, false, flags, groups, collider);
+	return hit ? Math.max(0, START_LIFT - hit.time_of_impact) : 0;
+}
+
 // ---- tiers 2 and 3: the floor without a world -------------------------------
 
 /** The scene's flat floor: the ground plane's height, or 0 when it is switched off. A
@@ -609,6 +639,18 @@ export function resolveWalk(feetPos, height, dt, desired, opts = {}) {
 			let x = _worldPos.x;
 			let z = _worldPos.z;
 			let fell = 0;
+			// mac-sun-creep: a START (the capsule is not where it was left) inside a floor stands on it now
+			const was = capsule.translation();
+			if (Math.hypot(was.x - x, was.y - (feet + eyeHeight / 2), was.z - z) > START_JUMP) {
+				const up = startLift(built.world, capsule, { x, y: feet + eyeHeight / 2, z }, controller.offset(), sensorsExcluded, playerInteractionGroups());
+				feet += up;
+				lift += up;
+				startLifts.checks++;
+				if (up > 0) {
+					startLifts.lifted++;
+					startLifts.last = up;
+				}
+			}
 			for (let i = 0; i < parts; i++) {
 				let pdy;
 				if (useGravity) {
@@ -790,7 +832,8 @@ export function charControllerDebug() {
 		walker: get(walkerState),
 		capsule: !!capsule,
 		jumpHeld,
-		jumpRequested
+		jumpRequested,
+		startLifts: { ...startLifts }
 	};
 }
 

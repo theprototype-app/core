@@ -844,6 +844,7 @@ style="z-index: var(--z-toast-low); pointer-events: none;"
     .tp-toast--api .tp-toast-body :global(.tp-toast-icon) { color: var(--text-muted); }
     .tp-toast-action--plain { color: var(--text-2); font-weight: 400; padding: 1px 8px; border: 1px solid var(--border); border-radius: var(--radius-input); }
     .tp-toast-action--plain:hover { text-decoration: none; background: var(--surface-hover); }
+    .tp-toast--api .tp-toast-actions { gap: 6px 8px; }
     .tp-toast-action:focus-visible, .tp-toast-x:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
     .tp-toast-x {
         position: absolute; top: 7px; right: 7px; width: 22px; height: 22px;

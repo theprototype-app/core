@@ -26,11 +26,18 @@
 // has the anchor AND tests/unit/kitHistoryEntry.test.js says the new shape cannot throw.
 //
 // Dev and build (the router is served from node_modules in both). An anchor that stops matching (a kit upgrade)
-// warns loudly; the unit test pins it against the installed kit.
+// STOPS A BUILD (claude:9's condition, 1 Dec 2026): a dependency bump must not drop the fix silently, so every
+// `vite build` first reads the installed router (a file that moved or lost the line is an error before anything is
+// bundled) and errors again if the router it is handed does not have the line. The dev server only warns: a
+// developer on a newer kit can still work. The unit test pins the anchor against the installed kit as well.
+
+const fs = require('node:fs');
+const path = require('node:path');
 
 const TARGET = /[\\/]@sveltejs[\\/]kit[\\/]src[\\/]runtime[\\/]client[\\/]client\.js$/;
 const ANCHOR = 'history_info[index].scroll = scroll_state();';
 const REPLACEMENT = '(history_info[index] ??= {}).scroll = scroll_state();';
+const INSTALLED = path.join(__dirname, '..', 'node_modules', '@sveltejs', 'kit', 'src', 'runtime', 'client', 'client.js');
 
 /**
  * The router with the missing note made on demand, or null when the id is not SvelteKit's client router.
@@ -43,4 +50,62 @@ function healHistoryEntry(code, id) {
 	return { code: code.replace(ANCHOR, REPLACEMENT), matched: true };
 }
 
-module.exports = { healHistoryEntry, TARGET, ANCHOR, REPLACEMENT };
+/** What a person reads when the splice no longer fits. @param {string} where */
+function missingAnchor(where) {
+	return (
+		'[kit-history-entry] the line `' + ANCHOR + '` was not found in ' + where + '. Without the splice a Back onto a ' +
+		"history entry the router has no note of throws \"Cannot set properties of undefined (setting 'scroll')\" at " +
+		'every later Back and every switch to another app (owner report, 1 Dec 2026). The installed @sveltejs/kit ' +
+		'changed: move the anchor in scripts/kit-history-entry.cjs, or remove the splice if the router now makes the ' +
+		'note itself (tests/unit/kitHistoryEntry.test.js says which).'
+	);
+}
+
+/**
+ * The installed router, read before a build: null when the splice fits it, else the message to stop on.
+ * @param {string} [file] @returns {string | null}
+ */
+function checkInstalledKit(file = INSTALLED) {
+	let src;
+	try {
+		src = fs.readFileSync(file, 'utf8');
+	} catch {
+		return missingAnchor(file + ' (the file is not there)');
+	}
+	return src.includes(ANCHOR) ? null : missingAnchor(file);
+}
+
+/**
+ * The vite plugin. A build (`vite build`, whatever its mode) stops on a missing anchor; the dev server warns.
+ * @param {{ warn?: (message: string) => void, installed?: string }} [options]
+ */
+function kitHistoryEntryPlugin(options = {}) {
+	const warn = options.warn ?? ((message) => console.warn(message));
+	let build = false;
+	return {
+		name: 'tp:kit-history-entry',
+		/** @type {'pre'} */
+		enforce: 'pre',
+		/** @param {{ command: string }} config */
+		configResolved(config) {
+			build = config.command === 'build';
+		},
+		/** @this {{ error: (message: string) => never }} */
+		buildStart() {
+			if (!build) return;
+			const problem = checkInstalledKit(options.installed);
+			if (problem) this.error(problem);
+		},
+		/** @this {{ error: (message: string) => never }} @param {string} code @param {string} id */
+		transform(code, id) {
+			const res = healHistoryEntry(code, id);
+			if (!res) return null;
+			if (res.matched) return { code: res.code, map: null };
+			if (build) this.error(missingAnchor(id));
+			warn(missingAnchor(id));
+			return null;
+		}
+	};
+}
+
+module.exports = { healHistoryEntry, checkInstalledKit, kitHistoryEntryPlugin, missingAnchor, TARGET, ANCHOR, REPLACEMENT, INSTALLED };

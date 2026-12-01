@@ -1,6 +1,7 @@
 import { parseCheckedObject } from './loadGuard.js';
 import { sessionTooLarge, TOO_LARGE_TOAST } from './sessionSize.js'; // 141.2: the size gate, a leaf
 import { showProposalStopped } from './proposalStopped.js'; // 141.2 sweep 3: a leaf (appStore only)
+import { acceptProposal, proposalStoppedByPeer, backupName } from './proposalAccept.js'; // 141.186: a leaf (appStore only)
 import { inflateSharedGeometries } from './sharedGeometry.js';
 import * as THREE from 'three';
 import { renderOffscreen } from './render/offscreen.js';
@@ -2028,17 +2029,32 @@ export async function requestLoadPayload(payload, opts = {}) {
 	return false;
 }
 
-/** Receiver side: Accept/Decline toast @param {any} data */
+/** Receiver side: Accept/Decline toast.
+ * 141.186: Accept writes THIS device's own "Backup before" first and answers only once it is
+ * written, so it is in place before the proposer's load can arrive; a backup that cannot be
+ * written answers Decline (no backup, no replace). The lasting card names the backup and can
+ * restore it (proposalAccept.js). @param {any} data
+ */
 export function applySessionProposal(data) {
 	/** @type {any} */
 	const peer = get(peers);
 	if (!peer) return;
 	const answer = (/** @type {boolean} */ accept) =>
 		peer.send({ type: 'sessionanswer', accept, from: peer.peer.id, to: data.from });
+	const name = String(data.name ?? 'scene');
+	const accept = () =>
+		void acceptProposal({
+			from: data.from,
+			name,
+			// an empty scene needs no backup (undefined); null = it could not be written
+			save: async () => (get(objectsGroup)?.children.length ? saveSession(backupName(name), { listOnly: true }) : undefined),
+			answer,
+			restore: (id) => requestLoadSession(id)
+		});
 	showToast(
 		nameOf(data.from) + ' wants to load session "' + data.name + '" (' + data.objects + ' objects). This replaces the current scene.',
 		[
-			{ label: 'Accept', action: () => answer(true) },
+			{ label: 'Accept', action: accept },
 			{ label: 'Decline', action: () => answer(false) }
 		]
 	);
@@ -2944,11 +2960,16 @@ async function applyAcceptedProposal(proposal) {
 	const job = claimLoad(payload?.name ?? 'scene');
 	const backup = opts.backup ?? true;
 	if (backup && !(await backupBeforeLoad(payload, job, true))) {
-		// 141.2 sweep 3: the proposer is the one who replicates the load, so a stop here means NOBODY loads
-		// (the peers who accepted only answered; they keep their scene and hear nothing, card 141.186).
+		// 141.2 sweep 3: the proposer is the one who replicates the load, so a stop here means NOBODY loads.
 		// The person whose scene now has no backup gets a LASTING notice with the scene download.
 		const name = payload?.name ?? 'the session';
 		showProposalStopped(name, () => import('./fileHandler.svelte').then((f) => f.saveTpScene()));
+		// 141.186: every peer who accepted is told, and clears its accept state. An additive field on
+		// `sessionanswer` with no `to`, so an older build (which reads only answers addressed to it) drops it.
+		/** @type {any} */
+		const peer = get(peers);
+		if (peer && proposal.accepts?.size)
+			peer.send({ type: 'sessionanswer', stopped: true, name, from: peer.peer.id, peers: [...proposal.accepts] });
 		return;
 	}
 	if (!isLive(job)) return;
@@ -2960,6 +2981,11 @@ async function applyAcceptedProposal(proposal) {
 export function applySessionAnswer(data) {
 	/** @type {any} */
 	const peer = get(peers);
+	// 141.186: the proposer stopped (its backup failed) after this device accepted
+	if (data.stopped) {
+		if (Array.isArray(data.peers) && data.peers.includes(peer?.peer?.id)) proposalStoppedByPeer(data);
+		return;
+	}
 	if (!pendingProposal || data.to !== peer?.peer?.id) return;
 	if (!data.accept) {
 		showToast(nameOf(data.from) + ' declined the session load');

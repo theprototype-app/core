@@ -124,8 +124,8 @@ export function bridgeTools(engine = 'browser') {
 							properties: { slot: { type: ['integer', 'string'] }, show: { type: 'string', enum: ['texture', 'grid'] } }
 						},
 						hud: { type: 'boolean', description: 'true = draw the game HUD this screen shows on top (score, timer, menus), laid out as on screen' },
-						bones: { type: 'boolean', description: 'true = draw the skeletons of the rigged models in the frame on top of them, in this picture only (left side cyan, right orange, the middle yellow); the answer\'s rig.bones counts them' },
-						weights: { type: 'string', description: 'a bone name (rig list names them): paint every mesh skinned to that bone by how much it follows it, blue 0 to red 1, in this picture only; the answer\'s rig.weights names the meshes and how many vertices follow it. Frame the model: view focus with its uuid' },
+						bones: { type: 'boolean', description: 'Rig skeletons on top. True = draw the skeletons of the rigged models in the frame on top of them, in this picture only (left side cyan, right orange, the middle yellow); the answer\'s rig.bones counts them' },
+						weights: { type: 'string', description: 'A bone: paint its skin weights. Give a bone name (rig list names them): every mesh skinned to that bone is painted by how much it follows it, blue 0 to red 1, in this picture only; the answer\'s rig.weights names the meshes and how many vertices follow it. Frame the model: view focus with its uuid' },
 						avatars: { type: 'boolean', description: 'true = keep the people (avatars, an agent\'s camera marker) in the frame; default leaves them out, except view current' },
 						postEffects: {
 							type: 'boolean',

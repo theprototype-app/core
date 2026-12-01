@@ -1988,9 +1988,9 @@ export const AI_TOOLS = [
 					from: { type: 'string', description: 'apply: the character whose clip to use (uuid or exact name)' },
 					reset: { type: 'boolean', description: 'pose: start from rest, not from the clip\'s last pose' },
 					fade: { type: 'number', description: 'pose: seconds to blend in from what plays now' },
-					layer: { type: 'boolean', description: 'play OVER the current clip on the keyed parts only (default false = it becomes the clip)' },
-					additive: { type: 'boolean', description: 'with layer: add the keys as an offset to the pose under it' },
-					weight: { type: 'number', description: 'with layer: 0..1 how much of it shows (default 1)' }
+					layer: { type: 'boolean', description: 'over the current clip' },
+					additive: { type: 'boolean' },
+					weight: { type: 'number', description: '0..1' }
 				},
 				required: ['object']
 			}

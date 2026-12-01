@@ -491,9 +491,9 @@ export const RUNTIME_AI_TOOLS = [
 						description:
 							'how a rigged character moves: watches its feet for a few seconds of this screen (a clip playing, or Play) and answers per foot its steps and its slide (metres it travels while planted: skating), with the body\'s travel. Only this; node / object are not read with it',
 						properties: {
-							object: { type: 'string', description: 'the character: uuid or exact name' },
-							seconds: { type: 'number', minimum: 0.5, maximum: 8, description: 'how long to watch (default 2)' },
-							feet: { type: 'array', items: { type: 'string' }, maxItems: 4, description: 'the foot bones or parts, when their names do not say foot / ankle / toe and a side (rig list names the bones)' }
+							object: { type: 'string', description: 'uuid or exact name' },
+							seconds: { type: 'number', minimum: 0.5, maximum: 8, description: 'default 2' },
+							feet: { type: 'array', items: { type: 'string' }, maxItems: 4, description: 'Foot bones or parts. Only when their names do not say foot / ankle / toe and a side (rig list names the bones)' }
 						},
 						required: ['object']
 					}

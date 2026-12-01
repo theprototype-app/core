@@ -866,15 +866,14 @@
 					},
 					"layer": {
 						"type": "boolean",
-						"description": "play OVER the current clip on the keyed parts only (default false = it becomes the clip)"
+						"description": "over the current clip"
 					},
 					"additive": {
-						"type": "boolean",
-						"description": "with layer: add the keys as an offset to the pose under it"
+						"type": "boolean"
 					},
 					"weight": {
 						"type": "number",
-						"description": "with layer: 0..1 how much of it shows (default 1)"
+						"description": "0..1"
 					}
 				},
 				"required": [
@@ -6411,13 +6410,13 @@
 						"properties": {
 							"object": {
 								"type": "string",
-								"description": "the character: uuid or exact name"
+								"description": "uuid or exact name"
 							},
 							"seconds": {
 								"type": "number",
 								"minimum": 0.5,
 								"maximum": 8,
-								"description": "how long to watch (default 2)"
+								"description": "default 2"
 							},
 							"feet": {
 								"type": "array",
@@ -6425,7 +6424,7 @@
 									"type": "string"
 								},
 								"maxItems": 4,
-								"description": "the foot bones or parts, when their names do not say foot / ankle / toe and a side (rig list names the bones)"
+								"description": "Foot bones or parts. Only when their names do not say foot / ankle / toe and a side (rig list names the bones)"
 							}
 						},
 						"required": [
@@ -7301,7 +7300,7 @@
 		{
 			"name": "edit_clip",
 			"title": "Put on, trim, join or re-key clip files",
-			"description": "Work with .tpanim clip files. With object (a model, a character or a parts model): op assign = put a Library clip file on it (file; it starts playing) · remove = take a clip off it (the file stays) · set = name, loop, speed, mode (\"in place\" / \"moving\") · trim (from, to seconds) · split (at; clips = the two new names) · join (clips: names in order, fade seconds) · loop = blend its end into its start · keys = replace one track's keys (track, keys: [[t, [x, y, z]], ...], rotation in degrees). Without object, on a Library file (file): trim, split, loop, set (name, loop) and keys write NEW files beside it. A changed motion is always a new file (the old one stays; the model plays the new one). One undo step.\nTake a screenshot after each change to check your work.",
+			"description": "Work with .tpanim clip files. With object (a model, a character or a parts model): op assign = put a Library clip file on it (file; it starts playing) · remove = take a clip off it (the file stays) · set = name, loop, speed, mode (\"in place\" / \"moving\"), and as a layer over the clip under it: layer, additive, weight (0..1), bones (the bones it moves; [] = all) · trim (from, to seconds) · split (at; clips = the two new names) · join (clips: names in order, fade seconds) · loop = blend its end into its start · keys = replace one track's keys (track, keys: [[t, [x, y, z]], ...], rotation in degrees). Without object, on a Library file (file): trim, split, loop, set (name, loop) and keys write NEW files beside it. A changed motion is always a new file (the old one stays; the model plays the new one). One undo step.\nTake a screenshot after each change to check your work.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -7341,6 +7340,25 @@
 					"mode": {
 						"type": "string",
 						"description": "\"in place\" or \"moving\""
+					},
+					"layer": {
+						"type": "boolean",
+						"description": "set: play over the clip under it"
+					},
+					"additive": {
+						"type": "boolean",
+						"description": "set, with layer: add as an offset"
+					},
+					"weight": {
+						"type": "number",
+						"description": "set, with layer: 0..1"
+					},
+					"bones": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						},
+						"description": "set: the bones it moves ([] = all)"
 					},
 					"from": {
 						"type": "number"
@@ -9511,11 +9529,11 @@
 					},
 					"bones": {
 						"type": "boolean",
-						"description": "true = draw the skeletons of the rigged models in the frame on top of them, in this picture only (left side cyan, right orange, the middle yellow); the answer's rig.bones counts them"
+						"description": "Rig skeletons on top. True = draw the skeletons of the rigged models in the frame on top of them, in this picture only (left side cyan, right orange, the middle yellow); the answer's rig.bones counts them"
 					},
 					"weights": {
 						"type": "string",
-						"description": "a bone name (rig list names them): paint every mesh skinned to that bone by how much it follows it, blue 0 to red 1, in this picture only; the answer's rig.weights names the meshes and how many vertices follow it. Frame the model: view focus with its uuid"
+						"description": "A bone: paint its skin weights. Give a bone name (rig list names them): every mesh skinned to that bone is painted by how much it follows it, blue 0 to red 1, in this picture only; the answer's rig.weights names the meshes and how many vertices follow it. Frame the model: view focus with its uuid"
 					},
 					"avatars": {
 						"type": "boolean",
@@ -10490,7 +10508,7 @@
 			{
 				"name": "animate_parts",
 				"title": "Animate parts",
-				"description": "Animate a model's named parts, and pose characters. action: parts (default) = one clip of keys on named parts (tracks [{part, keys: [{t, rot: [x, y, z] degrees, pos, scale}]}], offsets from rest: a rotor spins, a door opens; a rig's bones by exact name; layer: true = over the current clip on those bones, with additive and weight). pose = a rigged humanoid by joint name, kept as one clip: joints {rightUpperArm: \"up\", rightLowerArm: [0, 0, 30], hips: {move: [0, -0.3, 0]}} (a direction points the bone, [x, y, z] turns it in degrees); a bone never moves by update_objects. joints = what it has. apply = another character's clip (from + clip) or a clip file. locomotion = the Locomotion preset. One undo step each. clip = read a clip's tracks and key counts. All of it: what_can_you_do {\"tool\": \"animate_parts\"}.\nTake a screenshot after each change to check your work.",
+				"description": "Animate a model's named parts, and pose characters. action: parts (default) = one clip of keys on named parts (tracks [{part, keys: [{t, rot: [x, y, z] degrees, pos, scale}]}], offsets from rest: a rotor spins, a door opens; or a rig's bones by name). pose = a rigged humanoid by joint name, kept as one clip: joints {rightUpperArm: \"up\", rightLowerArm: [0, 0, 30], hips: {move: [0, -0.3, 0]}} (a direction points the bone, [x, y, z] turns it in degrees); a bone never moves by update_objects. joints = what it has. apply = another character's clip (from + clip) or a clip file. locomotion = the Locomotion preset. One undo step each. clip = read a clip's tracks and key counts. All of it: what_can_you_do {\"tool\": \"animate_parts\"}.\nTake a screenshot after each change to check your work.",
 				"inputSchema": {
 					"type": "object",
 					"properties": {
@@ -10596,15 +10614,14 @@
 						},
 						"layer": {
 							"type": "boolean",
-							"description": "play OVER the current clip on the keyed parts only (default false = it becomes the clip)"
+							"description": "over the current clip"
 						},
 						"additive": {
-							"type": "boolean",
-							"description": "with layer: add the keys as an offset to the pose under it"
+							"type": "boolean"
 						},
 						"weight": {
 							"type": "number",
-							"description": "with layer: 0..1 how much of it shows (default 1)"
+							"description": "0..1"
 						}
 					},
 					"required": [
@@ -11281,7 +11298,7 @@
 			{
 				"name": "edit_shape",
 				"title": "Reshape or model objects",
-				"description": "Change the shape of objects that exist: resize or retype in place, model faces and vertices, replace mesh data, copy or mirror, set the point an object turns about, lower the triangle count, align, boolean, merge into one mesh, give a built object bones; check = a build in words (floating, buried, open, out of scale).\nCall it as {\"action\": \"params\", \"params\": {…its fields…}}. An action listed with field names only, or with no fields, wants what_can_you_do {\"tool\": \"edit_shape\", \"action\": \"<action>\"} first: all its fields, types, limits and examples.\nTake a screenshot after each change to check your work.",
+				"description": "Change the shape of objects that exist: resize or retype in place, model faces and vertices, replace mesh data, copy or mirror, set the point an object turns about, lower the triangle count, align, boolean, merge into one mesh; check = a build in words (floating, buried, open, out of scale).\nCall it as {\"action\": \"params\", \"params\": {…its fields…}}. An action listed with field names only, or with no fields, wants what_can_you_do {\"tool\": \"edit_shape\", \"action\": \"<action>\"} first: all its fields, types, limits and examples.\nTake a screenshot after each change to check your work.",
 				"inputSchema": {
 					"type": "object",
 					"properties": {
@@ -11832,7 +11849,7 @@
 							"required": [
 								"object"
 							],
-							"description": "Give an object built in the app (one mesh, or a group of part meshes) a skeleton so it can bend. …"
+							"description": "A skeleton for a built mesh or part group."
 						}
 					},
 					"required": [
@@ -12801,13 +12818,13 @@
 									"properties": {
 										"object": {
 											"type": "string",
-											"description": "the character: uuid or exact name"
+											"description": "uuid or exact name"
 										},
 										"seconds": {
 											"type": "number",
 											"minimum": 0.5,
 											"maximum": 8,
-											"description": "how long to watch (default 2)"
+											"description": "default 2"
 										},
 										"feet": {
 											"type": "array",
@@ -12815,7 +12832,7 @@
 												"type": "string"
 											},
 											"maxItems": 4,
-											"description": "the foot bones or parts, when their names do not say foot /…"
+											"description": "Foot bones or parts. …"
 										}
 									},
 									"required": [
@@ -15858,7 +15875,7 @@
 			{
 				"name": "screenshot",
 				"title": "Take a picture of the scene",
-				"description": "See the scene: a PNG of a clean frame (no gizmos, no people) from a temporary camera, never moving anyone's view. view: current | top | front | iso | focus | camera (focus needs uuid or uuids; camera looks through the scene camera uuid); from = an angle or {yaw, pitch}; camera = a free {position, target}. Answers with the camera it used and frame: the picture in words, for a client that cannot see images. postEffects: true draws the scene's post effects too; hud: true the game HUD on top; avatars: true keeps the people in; bones: true draws the rigged models' skeletons, weights: \"<bone>\" paints that bone's skin weights (that picture only). view uv + uuid = one object's UV map instead (uv {slot, show: texture | grid}), islands numbered as set_look uv_islands numbers them; never the screen. All of it: what_can_you_do {\"tool\": \"screenshot\"}.",
+				"description": "See the scene: a PNG of a clean frame (no gizmos, no people) from a temporary camera, never moving anyone's view. view: current | top | front | iso | focus | camera (focus needs uuid or uuids; camera looks through the scene camera uuid); from = an angle or {yaw, pitch}; camera = a free {position, target}. Answers with the camera it used and frame: the picture in words, for a client that cannot see images. postEffects: true draws the scene's post effects too; hud: true the game HUD on top; avatars: true keeps the people in. view uv + uuid = one object's UV map instead (uv {slot, show: texture | grid}), islands numbered as set_look uv_islands numbers them; never the screen. All of it: what_can_you_do {\"tool\": \"screenshot\"}.",
 				"inputSchema": {
 					"type": "object",
 					"properties": {
@@ -16001,11 +16018,11 @@
 						},
 						"bones": {
 							"type": "boolean",
-							"description": "true = draw the skeletons of the rigged models in the frame on top of them, in this picture only…"
+							"description": "Rig skeletons on top. …"
 						},
 						"weights": {
 							"type": "string",
-							"description": "a bone name (rig list names them): paint every mesh skinned to that bone by how much it follows…"
+							"description": "A bone: paint its skin weights. …"
 						},
 						"avatars": {
 							"type": "boolean",

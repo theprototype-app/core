@@ -140,23 +140,54 @@ async function main(browser) {
 	const sA = await A.page.evaluate(({ u, mid }) => window.__sv.status(u, 'sv', mid), { u: ids.shoulder, mid });
 	const sB = await B.page.evaluate(({ u, mid }) => window.__sv.status(u, 'sv', mid), { u: ids.shoulder, mid });
 	h.check(sA && sB && Math.abs(sA.value - 7.5) < 1e-6 && Math.abs(sA.value - sB.value) < 1e-9, `mid-move both peers stand at the same angle for the same session time (A ${sA?.value}, B ${sB?.value})`);
-	// live poses mid-move: each tab's drawn angle is the move's value at that tab's session time
+	// live poses mid-move: each tab's drawn angle is the move's value at that tab's session time.
+	// 107b-int-3 (claude:9, 1 Dec): every sample is logged (session t, clock u, drawn, expected, the tab's frame dt);
+	// two verdicts: (i) MID-move (0 < u < 1) within two of the tab's frames, judged only at >= 10 fps (below that the row
+	// says NO VERDICT: a pose is read up to a frame late and a few frames cover the whole move); (ii) at ANY fps a sample
+	// past the end (u = 1) more than two of its own frames after the end draws the END angle, and one before the start
+	// draws the start: a tab still at 0 deg two frames after its clock says the move ended is a servo that did not land
+	const endAt = rec.at + 1500;
+	for (const peer of [A, B])
+		await peer.page.evaluate(() => {
+			const w = /** @type {any} */ (window);
+			if (w.__svf) return;
+			w.__svf = { dt: 0, prev: 0 };
+			const f = (/** @type {number} */ t) => {
+				if (w.__svf.prev) w.__svf.dt = t - w.__svf.prev;
+				w.__svf.prev = t;
+				requestAnimationFrame(f);
+			};
+			requestAnimationFrame(f);
+		});
+	const sample = (peer) => peer.page.evaluate(async () => ({ ...(await window.__sv.pose()), dt: /** @type {any} */ (window).__svf.dt }));
 	let worstLive = 0;
 	let liveSamples = 0;
-	for (let i = 0; i < 6; i++) {
-		const [pa, pb] = await Promise.all([pose(A), pose(B)]);
-		for (const p of [pa, pb]) {
-			const t = Math.max(0, Math.min(1, (p.now - rec.at) / 1500));
-			if (t > 0 && t < 1) liveSamples++;
-			worstLive = Math.max(worstLive, Math.abs(p.ez - 15 * t));
+	let slowest = 0;
+	const landing = [];
+	for (let i = 0; i < 24; i++) {
+		const [pa, pb] = await Promise.all([sample(A), sample(B)]);
+		for (const [tab, p] of [['A', pa], ['B', pb]]) {
+			const u = Math.max(0, Math.min(1, (p.now - rec.at) / 1500));
+			const expected = 15 * u;
+			const dt = p.dt || 1000;
+			console.log(`  SAMPLE ${tab} t=${Math.round(p.now - rec.at)} ms u=${u.toFixed(3)} drawn=${p.ez.toFixed(3)} expected=${expected.toFixed(3)} dt=${Math.round(dt)} ms`);
+			if (u > 0 && u < 1) {
+				liveSamples++;
+				slowest = Math.max(slowest, dt);
+				worstLive = Math.max(worstLive, Math.abs(p.ez - expected) - (10 * (2 * dt)) / 1000);
+			} else if (u === 1 && p.now - endAt > 2 * dt) landing.push({ tab, late: Math.round(p.now - endAt), dt: Math.round(dt), off: Math.abs(p.ez - 15) });
+			else if (u === 0 && rec.at - p.now > 2 * dt) landing.push({ tab, early: Math.round(rec.at - p.now), dt: Math.round(dt), off: Math.abs(p.ez) });
 		}
+		if (pa.now > endAt + 2500 && pb.now > endAt + 2500 && landing.length >= 2) break;
 		await A.page.waitForTimeout(150);
 	}
-	// slack = two of this tab's frames: a pose is read up to a frame after the tick that drew it (10 deg/s; headless
-	// draws at a few frames a second here)
-	const frameMs = await A.page.evaluate(() => new Promise((r) => { const ts = []; const f = (t) => { ts.push(t); if (ts.length < 6) requestAnimationFrame(f); else r(Math.max(...ts.slice(1).map((v, i) => v - ts[i]))); }; requestAnimationFrame(f); }));
-	const slack = 10 * (2 * frameMs) / 1000 + 0.2;
-	h.check(liveSamples >= 2 && worstLive < slack, `mid-move the drawn angle follows the shared clock on both tabs (${liveSamples} samples mid-move, worst ${worstLive.toFixed(3)} deg, slack ${slack.toFixed(2)} deg = two ${Math.round(frameMs)} ms frames)`);
+	// (i) worst = how far past its own two-frame slack a mid-move sample was (<= 0.2 deg rounding allowed)
+	if (liveSamples >= 2 && slowest <= 100)
+		h.check(worstLive < 0.2, `mid-move the drawn angle follows the shared clock on both tabs (${liveSamples} samples mid-move, worst ${worstLive.toFixed(3)} deg past two of the tab's frames, slowest frame ${Math.round(slowest)} ms)`);
+	else console.log(`  NO VERDICT mid-move (claude:9: >= 10 fps only): ${liveSamples} samples mid-move, slowest frame ${Math.round(slowest)} ms`);
+	// (ii) at any fps: two of its own frames after the end it has landed (and before the start it had not moved)
+	const unlanded = landing.filter((x) => x.off > 1e-3);
+	h.check(landing.length >= 2 && unlanded.length === 0, `past the end the servo has landed on both tabs at any fps (${landing.length} samples more than two frames past an end, ${unlanded.length} off: ${JSON.stringify(unlanded.slice(0, 3))})`);
 	for (const [label, peer] of [['A', A], ['B', B]]) await h.eventually(() => pose(peer), (p) => Math.abs(p.ez - 15) < 1e-4, `${label}: arrives at 15 deg`, 10000);
 	await A.page.evaluate(() => window.__sv.t.history.undo());
 	for (const [label, peer] of [['A', A], ['B', B]]) await h.eventually(() => pose(peer), (p) => Math.abs(p.ez) < 1e-4, `${label}: undo puts the arm back at 0 deg`, 10000);

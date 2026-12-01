@@ -59,6 +59,8 @@ export const BRIDGE_SCHEMAS = /** @type {Record<string, any>} */ ({
 			},
 			size: { type: 'number', description: 'longest side in pixels' },
 			hud: { type: 'boolean', description: 'true = draw the game HUD this screen shows on top (score, timer, menus), laid out as on screen' },
+			bones: { type: 'boolean', description: 'true = draw the skeletons of the rigged models in the frame on top of them, in this picture only (left side cyan, right orange, the middle yellow); the answer\'s rig.bones counts them' },
+			weights: { type: 'string', description: 'a bone name (rig list names them): paint every mesh skinned to that bone by how much it follows it, blue 0 to red 1, in this picture only; the answer\'s rig.weights names the meshes and how many vertices follow it. Frame the model: view focus with its uuid' },
 			avatars: { type: 'boolean', description: 'true = keep the people (avatars, an agent\'s camera marker) in the frame; default leaves them out, except view current' },
 			postEffects: {
 				type: 'boolean',
@@ -266,7 +268,7 @@ export function createDispatcher(deps) {
 		const { view, uuid, uuids, from, camera, aspect, zoom, margin, subject } = args;
 		const postEffects = args.postEffects === true ? true : undefined;
 		// mcp-diorama2 (26): the HUD on top, and whether the people stay in the frame
-		const extra = { ...(args.hud === true ? { hud: true } : {}), ...(typeof args.avatars === 'boolean' ? { avatars: args.avatars } : {}) };
+		const extra = { ...(args.hud === true ? { hud: true } : {}), ...(typeof args.avatars === 'boolean' ? { avatars: args.avatars } : {}), ...(args.bones === true ? { bones: true } : {}), ...(typeof args.weights === 'string' && args.weights.trim() ? { weights: args.weights.trim().slice(0, 120) } : {}) };
 		const url = await deps.agent.screenshot({ view, uuid, uuids, from, camera, aspect, zoom, margin, subject, size, ...(postEffects ? { postEffects } : {}), ...extra });
 		const used = deps.agent.lastShot?.();
 		const fresh = used && used.at >= asked ? used : null;
@@ -278,7 +280,7 @@ export function createDispatcher(deps) {
 		if (!shot) return fail('failed', 'The screenshot could not be encoded.');
 		// mcp-diorama2: what the post stack did for this frame, when it was asked for
 		const post = postEffects && fresh?.postEffects ? { postEffects: fresh.postEffects, ...(fresh.reason ? { reason: fresh.reason } : {}), ...(fresh.detail ? { detail: fresh.detail } : {}), ...(fresh.how ? { how: fresh.how } : {}) } : {};
-		return { result: fresh ? { ...shot, ...post, camera: { position: fresh.position, target: fresh.target, fov: fresh.fov, zoom: fresh.zoom, view: fresh.view, subject: fresh.subject }, ...(fresh.frame ? { frame: fresh.frame } : {}), ...(fresh.hud ? { hud: fresh.hud } : {}) } : shot };
+		return { result: fresh ? { ...shot, ...post, camera: { position: fresh.position, target: fresh.target, fov: fresh.fov, zoom: fresh.zoom, view: fresh.view, subject: fresh.subject }, ...(fresh.frame ? { frame: fresh.frame } : {}), ...(fresh.hud ? { hud: fresh.hud } : {}), ...(fresh.rig ? { rig: fresh.rig } : {}) } : shot };
 	}
 
 	/** @param {string} id @param {any} args @param {string | null} connection the call's own app (its grant id) */

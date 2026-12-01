@@ -224,7 +224,7 @@ export function createBridgeServer(opts) {
 				if (!engineReady()) return textResult({ error: 'the agent page is not up yet (' + engine.state + ')' }, true);
 				const { view, uuid, uuids, from, camera, aspect, zoom, margin, size, subject } = a;
 				const postEffects = a.postEffects === true ? true : undefined;
-				const extra = { ...(a.hud === true ? { hud: true } : {}), ...(typeof a.avatars === 'boolean' ? { avatars: a.avatars } : {}) };
+				const extra = { ...(a.hud === true ? { hud: true } : {}), ...(typeof a.avatars === 'boolean' ? { avatars: a.avatars } : {}), ...(a.bones === true ? { bones: true } : {}), ...(typeof a.weights === 'string' && a.weights.trim() ? { weights: a.weights.trim().slice(0, 120) } : {}) };
 				const shot = await engine.screenshot({ view, uuid, uuids, from, camera, aspect, zoom, margin, size, subject, ...(postEffects ? { postEffects } : {}), ...extra });
 				if ('error' in shot) return textResult({ error: shot.error }, true);
 				/** @type {any[]} */
@@ -232,8 +232,8 @@ export function createBridgeServer(opts) {
 				if (shot.note) content.push({ type: 'text', text: shot.note });
 				if (shot.camera) {
 					// mcp-diorama2: the post stack's verdict rides beside the camera (lastShot carries both)
-					const { postEffects: pe, reason, detail, how, ...cam } = shot.camera;
-					content.push({ type: 'text', text: JSON.stringify({ camera: cam, ...(postEffects && pe ? { postEffects: pe, ...(reason ? { reason } : {}), ...(detail ? { detail } : {}), ...(how ? { how } : {}) } : {}) }) });
+					const { postEffects: pe, reason, detail, how, rig, ...cam } = shot.camera;
+					content.push({ type: 'text', text: JSON.stringify({ camera: cam, ...(postEffects && pe ? { postEffects: pe, ...(reason ? { reason } : {}), ...(detail ? { detail } : {}), ...(how ? { how } : {}) } : {}), ...(rig ? { rig } : {}) }) });
 				}
 				return { content };
 			}

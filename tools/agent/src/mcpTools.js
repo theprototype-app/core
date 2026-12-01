@@ -86,7 +86,7 @@ export function bridgeTools(engine = 'browser') {
 			{
 				name: 'screenshot',
 				description:
-					'See the scene: a PNG of a clean frame (no gizmos, no people) from a temporary camera, never moving anyone\'s view. view: current | top | front | iso | focus | camera (focus needs uuid or uuids; camera looks through the scene camera uuid, its lens and framing); from = an angle or {yaw, pitch}; camera = a free {position, target}. 4:3 unless aspect says otherwise (current follows the person\'s window, or the framing of the scene camera they look through: where_are_users through). Answers with the camera it used and frame: the picture in words (what is in it by share, the background, what is under the camera, what was left out) for a client that cannot see images. A scene-wide iso / top / front shot frames the content, leaving out a sea or ground plane far bigger than the rest (subject: "scene" frames everything). postEffects: true draws the scene\'s post effects too; hud: true the game HUD on top; avatars: true keeps the people in (current keeps them unless false).',
+					'See the scene: a PNG of a clean frame (no gizmos, no people) from a temporary camera, never moving anyone\'s view. view: current | top | front | iso | focus | camera (focus needs uuid or uuids; camera looks through the scene camera uuid, its lens and framing); from = an angle or {yaw, pitch}; camera = a free {position, target}. 4:3 unless aspect says otherwise (current follows the person\'s window, or the framing of the scene camera they look through: where_are_users through). Answers with the camera it used and frame: the picture in words (what is in it by share, the background, what is under the camera, what was left out) for a client that cannot see images. A scene-wide iso / top / front shot frames the content, leaving out a sea or ground plane far bigger than the rest (subject: "scene" frames everything). postEffects: true draws the scene\'s post effects too; hud: true the game HUD on top; avatars: true keeps the people in (current keeps them unless false); bones: true draws the rigged models\' skeletons, weights: "<bone>" paints how much each vertex follows that bone (both in that picture only).',
 				inputSchema: {
 					type: 'object',
 					properties: {
@@ -119,6 +119,8 @@ export function bridgeTools(engine = 'browser') {
 						},
 						size: { type: 'number', description: 'longest side in pixels' },
 						hud: { type: 'boolean', description: 'true = draw the game HUD this screen shows on top (score, timer, menus), laid out as on screen' },
+						bones: { type: 'boolean', description: 'true = draw the skeletons of the rigged models in the frame on top of them, in this picture only (left side cyan, right orange, the middle yellow); the answer\'s rig.bones counts them' },
+						weights: { type: 'string', description: 'a bone name (rig list names them): paint every mesh skinned to that bone by how much it follows it, blue 0 to red 1, in this picture only; the answer\'s rig.weights names the meshes and how many vertices follow it. Frame the model: view focus with its uuid' },
 						avatars: { type: 'boolean', description: 'true = keep the people (avatars, an agent\'s camera marker) in the frame; default leaves them out, except view current' },
 						postEffects: {
 							type: 'boolean',

@@ -452,6 +452,7 @@
 		"add-flow-scene": 31,
 		"agent-api": 48,
 		"agent-assist": 75,
+		"agent-bones": 300,
 		"agent-bridge": 48,
 		"agent-chat": 89,
 		"agent-chat-roles": 29,

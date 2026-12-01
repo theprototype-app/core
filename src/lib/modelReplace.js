@@ -52,7 +52,8 @@ import { showChoiceEx } from './confirmDialog';
 // size jump, a Z-up export or unapplied transforms get a warning with a one-click fix.
 
 /** userData rows that describe the old FILE, not the object — the new file brings its own */
-const MODEL_BOUND = ['animatedClips', 'reduced', 'simplified', 'optimized', 'lod', 'packRef', 'packStub', 'animRef', 'aiGen', 'source', 'theprototype', 'vrmLicence'];
+// 96 R1: `builtBones` says what create_bones built INTO the file, so it leaves with the file (a replace, an undo)
+const MODEL_BOUND = ['animatedClips', 'reduced', 'simplified', 'optimized', 'lod', 'packRef', 'packStub', 'animRef', 'aiGen', 'source', 'theprototype', 'vrmLicence', 'builtBones'];
 
 /** material.userData stamps that say "a person changed this in the app" */
 const OVERRIDE_STAMPS = ['materialPreset', 'mapSource', 'mapDataUrl', 'cc0Source', 'tpEdited'];

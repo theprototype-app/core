@@ -7,7 +7,7 @@ import { cameraShake, screenFlash, hitPause } from './gameFeelFx.js'; // 102b-hu
 import { sessionNow, onSessionClockJump } from './sessionClock'; // 25-E: the synced clock is the SESSION's
 import { elapsedNow } from './scriptElapsed.js';
 import { autostartElapsed, wiredElapsed } from './hudTimerClock.js'; // 92-correct row 1: a leaf
-import { setScriptElapsed } from './sandbox/scripts.js';
+import { setScriptElapsed, restoreScriptBones } from './sandbox/scripts.js'; // 96 R2: bones a script posed go back each tick
 import { get } from 'svelte/store';
 import { phaseBegin, phaseEnd, PHASE_INPUT, PHASE_FLOW, PHASE_MODULES, PHASE_PHYSICS } from './perf/perfMarks.js'; // 34 PF: an import-free leaf
 import { flowGraphs, mutedFlowObjects, syncedAnimations, flowValues, flowTriggers, SCENE_GRAPH, startGraphMirror, allNodes, allEdges, flowPaused, runtimeGraph, orphanGraphIds } from '../stores/flowStore';
@@ -137,6 +137,7 @@ import {
 	applyBodyWave,
 	pruneBodyWaves,
 	tickMotionNodes,
+	motionOf, // 96 R2: api.motion()
 	MOTION_PHASE
 } from './motion/motionNodes.js';
 // 37 (R6): variadic math/gate + the Switcher multiplexer (a leaf, no imports)
@@ -3587,15 +3588,43 @@ function objectView(object) {
 	return Object.freeze({ uuid: object.uuid, name: object.name ?? '', position: [p.x, p.y, p.z] });
 }
 
+const DOWN = new THREE.Vector3(0, -1, 0);
+/**
+ * 96 R2: the ground under a point: the first visible surface on a ray straight down from 2 m above it,
+ * past the object named `ignore` (a foot must not stand on its own leg) and past any skinned model
+ * (a character is not ground).
+ * @param {any} at THREE.Vector3 @param {string} ignore @param {any} max how far below the point to look (m)
+ */
+function groundUnder(at, ignore, max) {
+	scriptRay.set(new THREE.Vector3(at.x, at.y + 2, at.z), DOWN);
+	scriptRay.far = 2 + (Math.max(0, num(max)) || 20);
+	const hits = scriptRay.intersectObjects(ignore ? sceneObjects.children.filter((/** @type {any} */ c) => c.uuid !== ignore) : sceneObjects.children, true);
+	for (const hit of hits) {
+		if (!hit.object.visible || hit.object.userData?.helper || /** @type {any} */ (hit.object).isSkinnedMesh) continue;
+		const owner = sceneObjectOf(hit.object);
+		if (!owner) continue;
+		const n = hit.face ? hit.face.normal.clone().transformDirection(hit.object.matrixWorld) : new THREE.Vector3(0, 1, 0);
+		if (n.y < 0) n.negate();
+		return Object.freeze({ height: hit.point.y, point: [hit.point.x, hit.point.y, hit.point.z], normal: [n.x, n.y, n.z], uuid: owner.uuid, name: owner.name ?? '' });
+	}
+	return null;
+}
+/** how many points one api.ground call may ask about */
+const GROUND_MAX_POINTS = 64;
+
 /**
  * The api object a script gets. Built per call (cheap: four closures) so a value script
  * and an effect script of the same node cannot share a refusal by accident.
  * 2.0-n3c: `self()` (this node's id) and `stamp(input)` (the newest trigger stamp, in synced seconds, on
  * one of this node's inputs; null = never) are reads of REPLICATED state, so a value script may use
  * them: a converted Random seeds itself from both, exactly as the built-in does.
+ * 96 R2 (version 3): `ground` is a read of the scene like raycast; `motion` reads how the script's own object
+ * moves (motionNodes.motionOf: `distance` is the mover's shared travel when it publishes one, so peers agree).
+ * The bones themselves (bone / bones / ik) live in the sandbox guest (sandbox/guestRig.js + scripts.js).
  * @param {string} nodeId @param {string} code @param {'effect' | 'value'} kind @param {any} [ctx] the tick's ctx (stamp reads its log)
+ * @param {number} [time] the effect clock this call runs at (motion's clock)
  */
-export function scriptApi(nodeId, code, kind, ctx = null) {
+export function scriptApi(nodeId, code, kind, ctx = null, time = NaN) {
 	return Object.freeze({
 		version: SCRIPT_API_VERSION, // 2.0-n3c: probe `(api.version ?? 1) >= 2` for self / stamp
 		self() {
@@ -3630,6 +3659,24 @@ export function scriptApi(nodeId, code, kind, ctx = null) {
 				});
 			}
 			return null;
+		},
+		// 96 R2: one point -> {height, point, normal, uuid, name} | null; a list of points -> a list, in one call
+		ground(/** @type {any} */ point, /** @type {any} */ ignore, max = 20) {
+			if (!sceneObjects) return null;
+			const skip = typeof ignore === 'string' ? ignore : '';
+			if (Array.isArray(point) && (Array.isArray(point[0]) || (point[0] && typeof point[0] === 'object')))
+				return point.slice(0, GROUND_MAX_POINTS).map((/** @type {any} */ p) => {
+					const v = vec3Of(p);
+					return v ? groundUnder(v, skip, max) : null;
+				});
+			const at = vec3Of(point);
+			return at ? groundUnder(at, skip, max) : null;
+		},
+		// 96 R2: how the script's object is moving, whatever moves it (a Follow Path, physics, the script)
+		motion(/** @type {any} */ uuid) {
+			const object = typeof uuid === 'string' && uuid && sceneObjects ? sceneObjects.getObjectByProperty('uuid', uuid) : null;
+			if (!object) return null;
+			return Object.freeze(motionOf('script|' + nodeId + '|' + uuid, object, Number.isFinite(time) ? time : effectTime(syncedNow())));
 		},
 		keys() {
 			if (kind === 'value')
@@ -5042,7 +5089,7 @@ function applyAnimation(object, base, anim, time, ctx) {
 			const inputs = {};
 			for (const socket of declared)
 				inputs[socket.name] = scriptInputValue(socket, data[socket.name] ?? socket.value, ctx);
-			runScript(anim.id, data.code ?? '', object, base, data, time, inputs, scriptApi(anim.id, data.code ?? '', 'effect', ctx));
+			runScript(anim.id, data.code ?? '', object, base, data, time, inputs, scriptApi(anim.id, data.code ?? '', 'effect', ctx, time));
 		}
 		return;
 	}
@@ -6010,6 +6057,9 @@ function runTick(now) {
 	}
 
 	pruneCameraRigs(active); // 37 (R8): a rig that stopped starts from the camera's pose next time
+	// 96 R2: every bone a script posed last tick goes back first; a script that still runs poses it again below,
+	// one that stopped, was deleted, is paused or failed has let go of it
+	restoreScriptBones();
 	// restore objects whose animations were disconnected/deleted
 	baseState.forEach((base, uuid) => {
 		if (!active.has(uuid)) {

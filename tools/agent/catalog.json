@@ -3,7 +3,7 @@
 	"format": 2,
 	"generator": {
 		"source": "tpAgent.tools() via core scripts/agent-tool-catalog.cjs, mapped by tools/agent/src/catalog.js",
-		"hostTools": 122,
+		"hostTools": 123,
 		"dropped": []
 	},
 	"instructions": "You are building in the person's own open theprototype.app tab: a live, shared 3D scene. Every change shows for everyone in the session and can be undone.\nThis may be a VOICE conversation: answer in one or two short spoken sentences and say what changed in plain words (\"Added three trees by the fire\"). Never read out uuids, lists of numbers or JSON.\nIf a tool says the tab is closed or not connected, tell the person to open theprototype.app and press Connect Claude, then wait; do not retry in a loop.\nCall status first: it says whether you may edit (a viewer can only look).\nWhen the person says \"undo that\" or \"take that back\", call undo_last; if it refuses, say who changed what.\nYou act as this person in their own tab: status \"you\" is them (their peer id, name and role); the other users are everyone else.\nCall list_scene before editing so you use real uuids; batch many objects into one call.\nFor \"in front of me\", call where_are_users and build at the spots it gives, facing the person (face_user: true). For \"here\" or \"this\", build at the person's latest ping: at: {ping: \"latest\"}; ask them to ping (Ctrl+Alt+click, or Ping in the menu) if they have none.\nMotion and interaction are flow nodes (create_flow_nodes); call describe_node_types before wiring edges.\nTake a screenshot after each change to check your work.\nWhen asked what you can do here, call what_can_you_do and say its \"say\" line.",
@@ -6880,6 +6880,148 @@
 			}
 		},
 		{
+			"name": "create_bones",
+			"title": "Give a built object bones",
+			"description": "Give an object built in the app (one mesh, or a group of part meshes) a skeleton so it can bend. List bones as {name, parent, head: [x, y, z]} in the object's OWN space (rest rotations are identity; +y up), and / or chains for a tail, a neck or a leg: {name, parent, from, to, count} or {name, parent, points} makes name1..nameN. Skin weights are automatic (nearest bone, soft at the joints, 4 per vertex); in a group, each part follows only the bones that run through it unless parts pins it. The object keeps its uuid and becomes a rigged model (its part meshes are no longer separate objects); one undo step. Afterwards: key the bones by name (animate_parts), constrain them (rig), or pose them per frame from a Script node with api.bone(name).\nTake a screenshot after each change to check your work.",
+			"inputSchema": {
+				"type": "object",
+				"properties": {
+					"object": {
+						"type": "string",
+						"description": "uuid or exact name"
+					},
+					"bones": {
+						"type": "array",
+						"maxItems": 64,
+						"items": {
+							"type": "object",
+							"properties": {
+								"name": {
+									"type": "string",
+									"description": "letters, digits, _"
+								},
+								"parent": {
+									"type": "string",
+									"description": "a bone name; absent = a root bone"
+								},
+								"head": {
+									"type": "array",
+									"items": {
+										"type": "number"
+									},
+									"minItems": 3,
+									"maxItems": 3,
+									"description": "where the bone starts (its joint)"
+								},
+								"tail": {
+									"type": "array",
+									"items": {
+										"type": "number"
+									},
+									"minItems": 3,
+									"maxItems": 3,
+									"description": "where it ends; default = its child's head"
+								}
+							},
+							"required": [
+								"name",
+								"head"
+							]
+						}
+					},
+					"chains": {
+						"type": "array",
+						"maxItems": 32,
+						"items": {
+							"type": "object",
+							"properties": {
+								"name": {
+									"type": "string",
+									"description": "the bones are name1..nameN"
+								},
+								"parent": {
+									"type": "string",
+									"description": "the bone the first one hangs from"
+								},
+								"from": {
+									"type": "array",
+									"items": {
+										"type": "number"
+									},
+									"minItems": 3,
+									"maxItems": 3
+								},
+								"to": {
+									"type": "array",
+									"items": {
+										"type": "number"
+									},
+									"minItems": 3,
+									"maxItems": 3
+								},
+								"count": {
+									"type": "integer",
+									"minimum": 1,
+									"maximum": 16,
+									"description": "bones between from and to (default 3)"
+								},
+								"points": {
+									"type": "array",
+									"minItems": 2,
+									"maxItems": 17,
+									"items": {
+										"type": "array",
+										"items": {
+											"type": "number"
+										},
+										"minItems": 3,
+										"maxItems": 3
+									},
+									"description": "the joints of a bent chain, instead of from / to / count"
+								}
+							},
+							"required": [
+								"name"
+							]
+						}
+					},
+					"space": {
+						"type": "string",
+						"enum": [
+							"local",
+							"world"
+						],
+						"description": "heads, tails and chain points in the object's own space (default) or the scene's"
+					},
+					"blend": {
+						"type": "number",
+						"minimum": 0,
+						"maximum": 2,
+						"description": "joint softness as a share of the bone length (default 0.2; 0 = hard joints)"
+					},
+					"parts": {
+						"type": "object",
+						"description": "part mesh name -> [bone names] it may follow",
+						"additionalProperties": {
+							"type": "array",
+							"items": {
+								"type": "string"
+							}
+						}
+					}
+				},
+				"required": [
+					"object"
+				]
+			},
+			"annotations": {
+				"title": "Give a built object bones",
+				"readOnlyHint": false,
+				"destructiveHint": true,
+				"openWorldHint": false
+			}
+		},
+		{
 			"name": "list_sequences",
 			"title": "Read the sequences",
 			"description": "Read the scene's sequences (the Timeline's cutscenes), changing nothing. No arguments = every sequence briefly (id, name, length, autoplay, loop, its tracks); sequence = one in full: every shot, clip, sound, event and property key with ids and object names (what edit_sequence changes by id).",
@@ -9468,7 +9610,8 @@
 				"align": "align_objects",
 				"boolean": "boolean_objects",
 				"convert": "convert_to_mesh",
-				"check": "check_shapes"
+				"check": "check_shapes",
+				"bones": "create_bones"
 			},
 			"set_look": {
 				"material": "set_material",
@@ -11079,7 +11222,7 @@
 			{
 				"name": "edit_shape",
 				"title": "Reshape or model objects",
-				"description": "Change the shape of objects that exist: resize or retype in place, model faces and vertices, replace mesh data, copy or mirror, set the point an object turns about, lower the triangle count, align, boolean, merge into one mesh; check = a build in words (floating, buried, open, out of scale).\nCall it as {\"action\": \"params\", \"params\": {…its fields…}}. An action listed with field names only, or with no fields, wants what_can_you_do {\"tool\": \"edit_shape\", \"action\": \"<action>\"} first: all its fields, types, limits and examples.\nTake a screenshot after each change to check your work.",
+				"description": "Change the shape of objects that exist: resize or retype in place, model faces and vertices, replace mesh data, copy or mirror, set the point an object turns about, lower the triangle count, align, boolean, merge into one mesh, give a built object bones; check = a build in words (floating, buried, open, out of scale).\nCall it as {\"action\": \"params\", \"params\": {…its fields…}}. An action listed with field names only, or with no fields, wants what_can_you_do {\"tool\": \"edit_shape\", \"action\": \"<action>\"} first: all its fields, types, limits and examples.\nTake a screenshot after each change to check your work.",
 				"inputSchema": {
 					"type": "object",
 					"properties": {
@@ -11096,7 +11239,8 @@
 								"align",
 								"boolean",
 								"convert",
-								"check"
+								"check",
+								"bones"
 							],
 							"description": "What to do. Put its fields in the object named after the action."
 						},
@@ -11623,6 +11767,13 @@
 								}
 							},
 							"description": "A build in words: what floats (above what), what is inside another object, open edges, size against the scene. Names and counts only."
+						},
+						"bones": {
+							"type": "object",
+							"required": [
+								"object"
+							],
+							"description": "Give an object built in the app (one mesh, or a group of part meshes) a skeleton so it can bend. …"
 						}
 					},
 					"required": [

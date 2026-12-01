@@ -34,7 +34,7 @@ export const BRIDGE_SCHEMAS = /** @type {Record<string, any>} */ ({
 	screenshot: {
 		type: 'object',
 		properties: {
-			view: { type: 'string', enum: ['current', 'top', 'front', 'iso', 'focus', 'camera', 'uv', 'reference'] },
+			view: { type: 'string', enum: ['current', 'top', 'front', 'iso', 'focus', 'camera', 'uv'] },
 			uuid: { type: 'string', description: 'object to frame, the camera to look through (view camera), or the object whose UVs view uv draws' },
 			uuids: { type: 'array', items: { type: 'string' }, description: 'objects to frame together' },
 			from: {
@@ -68,8 +68,8 @@ export const BRIDGE_SCHEMAS = /** @type {Record<string, any>} */ ({
 				properties: { slot: { type: ['integer', 'string'] }, show: { type: 'string', enum: ['texture', 'grid'] } }
 			},
 			hud: { type: 'boolean', description: 'true = draw the game HUD this screen shows on top (score, timer, menus), laid out as on screen' },
-			reference: { description: 'a reference image alone, to trace: its id (list_scene references) or {id, size, grid, overlay}' },
-			references: { type: 'boolean', description: 'true = the reference images are in the frame, as the person sees them' },
+			reference: { description: 'its id, or {id, size, grid, overlay}' },
+			references: { type: 'boolean' },
 			confirmId: { type: 'string' },
 			wait: { type: 'number' },
 			avatars: { type: 'boolean', description: 'true = keep the people (avatars, an agent\'s camera marker) in the frame; default leaves them out, except view current' },

@@ -1405,12 +1405,7 @@ export const GEOMETRY_AI_TOOLS = [
 						anyOf: [{ type: 'boolean' }, { type: 'object', properties: { thickness: { type: 'number' }, size: { type: 'number' }, segments: { type: 'integer' } } }]
 					},
 					curveSegments: { type: 'integer', description: '1-32' },
-					on: {
-						type: 'object',
-						description: 'ON a reference image: points and holes are then PICTURE PIXELS (x right, y down) and the slab lies on the picture; pass it as screenshot {reference} answered it. No position or rotation',
-						properties: { reference: { type: 'string' }, size: { type: 'number' } },
-						required: ['reference']
-					},
+					on: { type: 'object', description: '{reference, size} as screenshot {reference} answered it: points and holes are then that picture\'s PIXELS (x right, y down) and the slab lies on the picture, in its frame and scale; no position or rotation' },
 					...PLACE
 				},
 				required: ['points']

@@ -28,11 +28,10 @@ export const VECTOR_AI_TOOLS = [
 					// 110 row 2: an outline over a reference image, in the picture's own pixels (facts only: nobody is asked)
 					on: {
 						type: 'object',
-						description: 'path ON a reference image: vertices and holes are then PICTURE PIXELS (x right, y down) and the shape lands on the picture; pass it as screenshot {reference} answered it. No position or rotation',
-						properties: { reference: { type: 'string' }, size: { type: 'number', description: 'the longest side of the picture the pixels are in' } },
-						required: ['reference']
+						description: 'path in a reference image\'s pixels. vertices and holes are then PICTURE PIXELS (x right, y down) and the shape lands on the picture; pass it as screenshot {reference} answered it. No position or rotation',
+						properties: { reference: { type: 'string' }, size: { type: 'number', description: 'the longest side of the picture the pixels are in' } }
 					},
-					holes: { type: 'array', items: { type: 'array', items: { type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2 } }, description: 'closed path: outlines cut OUT of it (a window, the inside of a letter), in the units of vertices' },
+					holes: { type: 'array', items: { type: 'array' }, description: 'closed path: outlines cut OUT of it (a window, the inside of a letter), in the units of vertices' },
 					width: { type: 'number', description: 'rect / ellipse, metres (default 1)' },
 					height: { type: 'number', description: 'rect / ellipse, metres (default 1)' },
 					radius: { type: 'number', description: 'star / polygon: outer radius, metres (default 0.5)' },

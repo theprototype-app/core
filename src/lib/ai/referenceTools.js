@@ -15,11 +15,12 @@ import * as THREE from 'three';
 import { get } from 'svelte/store';
 import { globalScene, objectsGroup } from '../../stores/sceneStore';
 import { userdata } from '../../stores/appStore.js';
-import { underlays, underlayHeight, isMine, updateUnderlay } from '../underlays';
+import { underlays, underlayHeight, updateUnderlay } from '../underlays';
+import { calibratePatch, layFlatQuaternion, standUpQuaternion, rotationDegrees, quaternionFromDegrees } from '../underlayEdit.js';
 import { gateReferencePicture, pictureSummary } from './referenceAsk.js';
 import { callerOf } from '../agent/confirmCore.js';
 import { callerApp, gateOwner } from '../agent/confirmGate.js';
-import { REFERENCE_PICTURE_SIDE, pictureSize, sourceWindow, metresPerPixel, pixelToPlane, planeToPixel, gridStep } from './referenceCore.js';
+import { REFERENCE_PICTURE_SIDE, pictureSize, sourceWindow, metresPerPixel, pixelToPlane, planeToPixel, gridStep, levelQuaternion } from './referenceCore.js';
 
 export const REFERENCE_TOOL_NAMES = ['edit_reference'];
 
@@ -337,7 +338,7 @@ export async function referencePicture(opts) {
 			id: u.id,
 			name: u.name,
 			picture: size,
-			pixels: 'x rightwards, y DOWNWARDS, [0, 0] = the top-left corner; give outlines in these pixels and pass `on` as it is here',
+			pixels: 'x rightwards, y DOWNWARDS, [0, 0] = the top-left corner. To trace: create_vector {kind: "path", on, vertices, holes} or extrude_shape {on, points, holes, depth} with outlines in these pixels and `on` as it is here',
 			on: { reference: u.id, size: Math.max(size[0], size[1]) },
 			metresPerPixel: Number(mpp.toPrecision(5)),
 			widthMetres: r4(u.width),
@@ -433,71 +434,157 @@ export function changedByCreating(uuids, counts = {}) {
 	};
 }
 
+const XY = { type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2 };
+
 export const REFERENCE_AI_TOOLS = [
 	{
 		type: 'function',
 		function: {
 			name: 'edit_reference',
 			description:
-				'Set the SCALE of a reference image from a known length (a floor plan with a dimension on it): calibrate {a, b, metres} = two picture pixels (see screenshot view reference) that are `metres` apart in the real thing. The picture is resized about the first point; outlines traced afterwards come out at true size. Also opacity (0.02-1) and visible. Only the person who added the reference can change it: an agent that joined as a peer is told so.',
+				'Change a REFERENCE IMAGE the person laid in the scene (list_scene {references: true} lists them). set = {position [x, y, z], rotation [x, y, z] in DEGREES, width in metres, opacity 0.02-1, visible, locked: true, mode: "ground" (lay it flat) or "view" (stand it up)}. calibrate {a, b, metres} = two PICTURE PIXELS (as screenshot {reference} shows them) that are `metres` apart in the real thing: the picture is resized about a, and outlines traced afterwards come out at true size. level {a, b} = two picture pixels on a line that should be level (a horizon, a floor line; on a plan lying flat: a wall, along X): the picture turns about its own centre; vertical: true = the line should be upright. Pass size as the screenshot answered it. Only the person who holds the reference changes it, in their own tab: for another person\'s the answer says the values to tell them. A locked reference keeps its place and size. The answer carries `changed` (before and after).',
 			parameters: {
 				type: 'object',
 				properties: {
 					id: { type: 'string', description: 'the reference (omit when there is one)' },
-					calibrate: {
+					set: {
 						type: 'object',
 						properties: {
-							a: { type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2 },
-							b: { type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2 },
-							metres: { type: 'number' },
-							size: { type: 'number', description: 'the longest side of the picture the pixels are in (default ' + REFERENCE_PICTURE_SIDE + ')' }
-						},
-						required: ['a', 'b', 'metres']
+							position: { type: 'array', items: { type: 'number' }, minItems: 3, maxItems: 3 },
+							rotation: { type: 'array', items: { type: 'number' }, minItems: 3, maxItems: 3, description: 'DEGREES, X / Y / Z' },
+							width: { type: 'number', description: 'metres' },
+							opacity: { type: 'number' },
+							visible: { type: 'boolean' },
+							locked: { type: 'boolean' },
+							mode: { type: 'string', enum: ['ground', 'view'] }
+						}
 					},
-					opacity: { type: 'number' },
-					visible: { type: 'boolean' }
+					calibrate: { type: 'object', properties: { a: XY, b: XY, metres: { type: 'number' }, size: { type: 'number' } }, required: ['a', 'b', 'metres'] },
+					level: { type: 'object', properties: { a: XY, b: XY, vertical: { type: 'boolean' }, size: { type: 'number' } }, required: ['a', 'b'] }
 				}
 			}
 		}
 	}
 ];
 
-/** @param {string} name @param {any} args */
+/** a row's pose and look as an answer states them (before and after a change) @param {any} u */
+function stateOf(u) {
+	return {
+		position: u.position.map(r4),
+		rotationDegrees: rotationDegrees(u.quaternion),
+		width: r4(u.width),
+		height: r4(underlayHeight(u)),
+		opacity: Math.round(u.opacity * 100) / 100,
+		visible: u.visible,
+		locked: u.locked === true,
+		mode: u.mode
+	};
+}
+
+const isPixel = (/** @type {any} */ p) => Array.isArray(p) && p.length >= 2 && Number.isFinite(p[0]) && Number.isFinite(p[1]);
+const isVec3 = (/** @type {any} */ p) => Array.isArray(p) && p.length === 3 && p.every((/** @type {any} */ n) => Number.isFinite(n));
+
+/**
+ * 110 row 6: `edit_reference` (the connector lists it as assets {action: "reference"}). One writer per row: the person
+ * who holds it, in their own tab. Another person's row is never changed from here and nothing goes on the wire: the
+ * answer says the values, so the AI can tell them.
+ * @param {string} name @param {any} args
+ */
 export async function referenceTool(name, args) {
 	if (name !== 'edit_reference') return { error: 'unknown reference tool ' + name };
 	const a = args ?? {};
 	const found = rowOf(a.id);
 	if ('error' in found) return { error: found.error };
 	const u = found.u;
-	if (!isMine(u.id)) return { error: 'this reference belongs to a person in the session, and only they can change it (one writer per row). Tell them the scale: Reference images > Calibrate, or the width in metres it should have.' };
+	const set = a.set && typeof a.set === 'object' ? a.set : null;
+	if (!set && !a.calibrate && !a.level) return { error: 'nothing to change: set {position, rotation, width, opacity, visible, locked, mode}, calibrate {a, b, metres} or level {a, b}' };
 	/** @type {Record<string, any>} */
 	const patch = {};
-	if (a.calibrate) {
-		if (u.locked) return { error: 'this reference is locked: the person unlocks it first' };
-		const size = sizeFor(u, a.calibrate.size);
-		const { calibratePatch } = await import('../underlayEdit.js');
-		const q = new THREE.Quaternion().fromArray(u.quaternion);
-		const at = (/** @type {number[]} */ p) => {
-			const l = pixelToPlane(u, size, p);
-			return new THREE.Vector3(l[0], l[1], 0).applyQuaternion(q).add(new THREE.Vector3().fromArray(u.position)).toArray();
-		};
-		const c = calibratePatch(u, at(a.calibrate.a), at(a.calibrate.b), a.calibrate.metres);
-		if (!c) return { error: 'calibrate: two different pixels and a length above 0' };
-		Object.assign(patch, c);
+	/** @type {string[]} */
+	const say = [];
+	if (set) {
+		if (set.position !== undefined) {
+			if (!isVec3(set.position)) return { error: 'set.position: [x, y, z] in metres' };
+			patch.position = set.position;
+		}
+		if (set.mode !== undefined) {
+			if (set.mode !== 'ground' && set.mode !== 'view') return { error: 'set.mode: "ground" (lying flat) or "view" (standing)' };
+			patch.mode = set.mode;
+			patch.quaternion = set.mode === 'ground' ? layFlatQuaternion(u.quaternion) : standUpQuaternion(u.quaternion);
+		}
+		if (set.rotation !== undefined) {
+			if (!isVec3(set.rotation)) return { error: 'set.rotation: [x, y, z] in DEGREES (a reference lying flat face up is [-90, 0, 0])' };
+			patch.quaternion = quaternionFromDegrees(set.rotation);
+		}
+		if (set.width !== undefined) {
+			if (!(Number(set.width) >= 0.01 && Number(set.width) <= 10000)) return { error: 'set.width: metres, 0.01 to 10000' };
+			patch.width = Number(set.width);
+		}
+		if (set.opacity !== undefined) {
+			if (!(Number(set.opacity) >= 0.02 && Number(set.opacity) <= 1)) return { error: 'set.opacity: 0.02 to 1' };
+			patch.opacity = Number(set.opacity);
+		}
+		if (set.visible !== undefined) {
+			if (typeof set.visible !== 'boolean') return { error: 'set.visible: true or false' };
+			patch.visible = set.visible;
+		}
+		if (set.locked !== undefined) {
+			if (set.locked !== true && !(set.locked === false && !u.locked)) return { error: 'set.locked: true locks it; only the person unlocks a reference (Reference images > the lock)' };
+			if (set.locked === true) patch.locked = true;
+		}
+		const unknown = Object.keys(set).filter((k) => !['position', 'rotation', 'width', 'opacity', 'visible', 'locked', 'mode'].includes(k));
+		if (unknown.length) return { error: 'set.' + unknown[0] + ': not a field of a reference (position, rotation, width, opacity, visible, locked, mode). Sharing it with the session is the person\'s own switch.' };
 	}
-	if (Number.isFinite(a.opacity)) patch.opacity = a.opacity;
-	if (typeof a.visible === 'boolean') patch.visible = a.visible;
-	if (!Object.keys(patch).length) return { error: 'nothing to change: calibrate {a, b, metres}, opacity or visible' };
-	const before = u.width;
+	// calibrate and level read the row as `set` leaves it, so one call can place it and then scale it
+	const base = { ...u, ...patch };
+	if (a.calibrate) {
+		const c = a.calibrate;
+		if (!isPixel(c.a) || !isPixel(c.b)) return { error: 'calibrate: a and b are picture pixels [x, y]' };
+		const size = sizeFor(base, c.size);
+		const q = new THREE.Quaternion().fromArray(base.quaternion);
+		const at = (/** @type {number[]} */ p) => {
+			const l = pixelToPlane(base, size, p);
+			return new THREE.Vector3(l[0], l[1], 0).applyQuaternion(q).add(new THREE.Vector3().fromArray(base.position)).toArray();
+		};
+		const done = calibratePatch(base, at(c.a), at(c.b), c.metres);
+		if (!done) return { error: 'calibrate: two different pixels and a length above 0 metres' };
+		Object.assign(patch, done);
+		Object.assign(base, done);
+		say.push('width ' + r4(done.width) + ' m (it is ' + r4(u.width) + ' m)');
+	}
+	if (a.level) {
+		const l = a.level;
+		if (!isPixel(l.a) || !isPixel(l.b)) return { error: 'level: a and b are picture pixels [x, y] on the line' };
+		const done = levelQuaternion(base, sizeFor(base, l.size), l.a, l.b, l.vertical === true);
+		if (!done) return { error: 'level: two different pixels' };
+		patch.quaternion = done.quaternion;
+		base.quaternion = done.quaternion;
+		say.push('turn it ' + Math.abs(done.degrees) + ' degrees ' + (done.degrees < 0 ? 'clockwise' : 'counter-clockwise') + ' (rotation ' + rotationDegrees(done.quaternion).join(', ') + ' degrees)');
+	}
+	// ONE WRITER PER ROW. Another person's reference: nothing changes here and nothing is sent; the values are said
+	if (u.owner) {
+		const who = ownerWords(u);
+		const tell = say.length ? say : Object.keys(patch).map((k) => (k === 'quaternion' ? 'rotation ' + rotationDegrees(patch.quaternion).join(', ') + ' degrees' : k + ' ' + JSON.stringify(patch[k])));
+		return { error: 'the reference image "' + u.name + '" is held by ' + who + ', and only their own tab changes it. Nothing changed. Tell them (Reference images window): ' + tell.join('; ') + '.', refused: true };
+	}
+	const moves = ['position', 'quaternion', 'width', 'mode'].filter((k) => patch[k] !== undefined);
+	if (u.locked && moves.length) return { error: 'the reference image "' + u.name + '" is locked, so its place and size stay: the person unlocks it first (Reference images > the lock)', refused: true };
+	const before = stateOf(u);
 	updateUnderlay(u.id, patch);
-	const now = get(underlays).find((r) => r.id === u.id) ?? u;
-	const size = pictureSize(now);
+	const now = get(underlays).find((r) => !(/** @type {any} */ (r).owner) && r.id === u.id) ?? u;
+	const after = stateOf(now);
+	const keys = /** @type {(keyof typeof after)[]} */ (Object.keys(after)).filter((k) => JSON.stringify(after[k]) !== JSON.stringify(before[k]));
 	return {
 		ok: true,
 		id: now.id,
-		widthMetres: r4(now.width),
-		heightMetres: r4(underlayHeight(now)),
-		metresPerPixel: Number(metresPerPixel(now, size).toPrecision(5)),
-		...(a.calibrate ? { say: 'The reference was ' + r4(before) + ' m wide and is ' + r4(now.width) + ' m wide now.' } : {})
+		metresPerPixel: Number(metresPerPixel(now, pictureSize(now)).toPrecision(5)),
+		changed: {
+			objects: [{ id: now.id, name: now.name }],
+			counts: { references: 1, fields: keys.length },
+			before: Object.fromEntries(keys.map((k) => [k, before[k]])),
+			after: Object.fromEntries(keys.map((k) => [k, after[k]]))
+		},
+		...(keys.length ? {} : { note: 'It already was like that: nothing changed.' }),
+		...(say.length ? { say: 'The reference image: ' + say.join('; ') + '.' } : {})
 	};
 }

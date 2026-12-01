@@ -6,6 +6,8 @@
 //   2  the call is ONE line in the agent log, and its Undo takes the whole deformation back on the host
 //   3  apply: the shape goes into the mesh, the block goes, on the host too; Undo on that line brings both back
 //   4  refusals arrive as sentences: an object with no mesh, Apply on an animated model, a block made with a newer version
+//   5  111 deform-ui, forms (`shape_form` = edit_shape {action: 'form'}): save, RENAME (one line, one undo; refused in
+//      words), blend over seconds with an easing, Reset, delete, each read back on the host
 // Run: e2e-slot --dev <tree> <port> -- node tests/e2e/agent-lattice.test.cjs
 const path = require('path');
 const { pathToFileURL } = require('url');
@@ -146,6 +148,45 @@ h.run(async () => {
 		console.log('INFO 4.3 ' + short(r2));
 		const kept = await onHost(A.page, boxId);
 		h.check(JSON.stringify(kept.lattice) === JSON.stringify(newer), '4.4 the host still holds that block as it came');
+
+		// 111 deform-ui: the FORMS list through the agent package (the connector's edit_shape {action: 'form'}): what the
+		// Deform section's Save form / rename / blend / Reset / delete buttons do
+		console.log('\n=== 5. forms: save, rename, blend, reset, delete ===');
+		h.check(tools.some((t) => t.name === 'shape_form'), '5.0 shape_form is listed for the agent');
+		const jm = json(await call(B.client, 'create_objects', { objects: [{ kind: 'primitive', primitive: 'Box', name: 'Jelly', position: [-3, 0.5, 0] }] }));
+		const jelly = jm.created?.[0]?.uuid;
+		await h.eventually(() => onHost(A.page, jelly), (o) => !!o, '5.0 premise: the host has the box', 20000);
+		json(await call(B.client, 'deform_shape', { object: jelly, lattice: [2, 2, 2], preset: 'squash', amount: 0.4 }));
+		const s1 = json(await call(B.client, 'shape_form', { object: jelly, op: 'save', name: 'flat' }));
+		const s2 = json(await call(B.client, 'shape_form', { object: jelly, op: 'save', name: 'tall', preset: 'stretch', amount: 0.5 }));
+		h.check(s1.saved === 'flat' && s2.saved === 'tall' && JSON.stringify(s2.forms) === '["rest","flat","tall"]', '5.1 save twice (the shape it has, then a preset): ' + short(s2.forms));
+		await h.eventually(() => onHost(A.page, jelly), (o) => JSON.stringify(Object.keys(o?.lattice?.forms ?? {})) === '["flat","tall"]' && o.lattice.form === 'flat', '5.2 the host holds both forms and the box is in "flat"', 20000);
+		const flatShape = JSON.stringify((await onHost(A.page, jelly)).lattice.forms.flat);
+		const n5 = (await lines()).length;
+		const rn = json(await call(B.client, 'shape_form', { object: jelly, op: 'rename', name: 'flat', to: 'Pancake' }));
+		h.check(!rn.error && rn.renamed?.from === 'flat' && rn.renamed?.to === 'pancake' && JSON.stringify(rn.forms) === '["rest","pancake","tall"]' && rn.form === 'pancake', '5.3 rename: the result names both, the list keeps its order, the box is in the renamed form: ' + short(rn));
+		await h.eventually(() => onHost(A.page, jelly), (o) => JSON.stringify(Object.keys(o?.lattice?.forms ?? {})) === '["pancake","tall"]' && o.lattice.form === 'pancake' && JSON.stringify(o.lattice.forms.pancake) === flatShape, '5.4 on the host the form has the new name, the same place and the same shape', 20000);
+		const taken = json(await call(B.client, 'shape_form', { object: jelly, op: 'rename', name: 'pancake', to: 'tall' }));
+		const absent = json(await call(B.client, 'shape_form', { object: jelly, op: 'rename', name: 'flat', to: 'x' }));
+		const rest = json(await call(B.client, 'shape_form', { object: jelly, op: 'rename', name: 'tall', to: 'rest' }));
+		h.check(/already a form called "tall"/.test(taken.error ?? '') && /no form "flat" to rename/.test(absent.error ?? '') && /it has: rest, pancake, tall/.test(absent.error ?? '') && /"rest" is taken/.test(rest.error ?? ''), '5.5 refused in words (a taken name, a form that is not there, "rest"): ' + short([taken.error, absent.error, rest.error]));
+		const afterRefusals = await onHost(A.page, jelly);
+		h.check(JSON.stringify(Object.keys(afterRefusals.lattice.forms)) === '["pancake","tall"]', '5.6 and the refusals changed nothing on the host');
+		const renameLines = (await lines()).slice(n5);
+		h.check(renameLines.length === 1, `5.7 the rename is ONE line in the agent log, a refusal is none (${renameLines.length}): ` + short(renameLines.map((l) => l.text)));
+		if (renameLines[0]) {
+			await A.page.evaluate((e) => window.__tp.test.v1.agentLog.requestAgentUndo(e), renameLines[0]);
+			await h.eventually(() => onHost(A.page, jelly), (o) => JSON.stringify(Object.keys(o?.lattice?.forms ?? {})) === '["flat","tall"]' && o.lattice.form === 'flat', '5.8 Undo on that line gives the form its old name back on the host', 20000);
+		}
+		const squat = await onHost(A.page, jelly);
+		const bl = json(await call(B.client, 'shape_form', { object: jelly, op: 'apply', name: 'tall', seconds: 0.3, ease: 'out' }));
+		h.check(bl.form === 'tall' && bl.seconds === 0.3, '5.9 blend to a form over seconds with an easing: ' + short(bl));
+		await h.eventually(() => onHost(A.page, jelly), (o) => o?.lattice?.form === 'tall' && o.top > squat.top + 0.3, `5.10 the host's box is in "tall" and drawn taller (it was ${squat.top} m)`, 20000);
+		const rs = json(await call(B.client, 'shape_form', { object: jelly, op: 'apply', name: 'rest', seconds: 0 }));
+		await h.eventually(() => onHost(A.page, jelly), (o) => !!o?.lattice && o.lattice.p.every((v) => v === 0) && Object.keys(o.lattice.forms ?? {}).length === 2, '5.11 Reset (apply "rest" in 0 s): every point back on the host, both forms kept (' + short(rs).slice(0, 60) + ')', 20000);
+		const del = json(await call(B.client, 'shape_form', { object: jelly, op: 'delete', name: 'tall' }));
+		h.check(JSON.stringify(del.forms) === '["rest","flat"]', '5.12 delete: ' + short(del.forms));
+		await h.eventually(() => onHost(A.page, jelly), (o) => JSON.stringify(Object.keys(o?.lattice?.forms ?? {})) === '["flat"]', '5.13 and the host has one form left', 20000);
 	} finally {
 		await bounded(B.client.close().catch(() => {}), 10000);
 		try {

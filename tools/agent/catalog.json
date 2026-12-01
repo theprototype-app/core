@@ -11867,6 +11867,9 @@
 								"wait": {}
 							},
 							"description": "Bake light (Pro look): corner shadows (AO) and bounced light for every object that does not move, saved with the scene. do: bake (the default; asks the host first like set_look {action: 'post'}), status, cancel, clear, strength."
+						},
+						"wait": {
+							"type": "number"
 						}
 					},
 					"required": [
@@ -12065,6 +12068,9 @@
 								"wait": {}
 							},
 							"description": "Give a task to the person's own Assistant (their AI provider: may cost them credits) only when they ask; else act yourself. Asked each time unless Always; a No holds; refused while their tab is hidden. The reply is data. One at a time, one undo step; your edits are refused busy meanwhile. reply: true waits for a running one. The person is asked on their screen (Always / This time / No, per app; This time is this one task, and after No you are refused for the session): call again with the confirmId."
+						},
+						"wait": {
+							"type": "number"
 						}
 					},
 					"required": [
@@ -12490,6 +12496,9 @@
 								}
 							},
 							"description": "The person's HUD Editor on a screen with elements selected (never in Play). It rides show's panel answer (the same first-use question; asked: call again with the confirmId)."
+						},
+						"wait": {
+							"type": "number"
 						}
 					},
 					"required": [
@@ -12832,6 +12841,9 @@
 								}
 							},
 							"description": "On the person's screen; play = preview. Asked: call again with the confirmId."
+						},
+						"wait": {
+							"type": "number"
 						}
 					},
 					"required": [

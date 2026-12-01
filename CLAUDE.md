@@ -2911,7 +2911,7 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   answers the fine schema (`toolHelp.test.js` walks every tier-3 action). Each family's text names the help call once
   for "field names only, or no fields". On the int-3 union (Worker catalog): 127,792 B / 51.8k tok -> 119,178 B / 47.3k, 21 actions in tier 3 (set_pivot and edit_sequence kept in tier 2 by the eval: nod, intro-cutscene).
   · **110 listing-diet — FIELD DETAIL IS ON DEMAND** (claude:9, 1 Dec 2026: the listing keeps one or two lines per
-  tool action, the rest is `what_can_you_do`; 127,171 B -> 109,854 B on the 107b-int-3 union; `LISTING_BUDGET` 110,000
+  tool action, the rest is `what_can_you_do`; 127,171 B -> 109,954 B on the 107b-int-3 union; `LISTING_BUDGET` 110,000
   is the ratchet, and each 110 lane has 600 bytes of listing). (a) `listingDiet.slimSchema`, after `dietSchema`, for a
   tier-1 action and a standalone tool: a LEAN frame plus the short texts. No scalar `type`, no numeric limit, no
   `items` that says only a scalar type; every field name at every depth, text, enum, `required`, `default`, array /
@@ -2924,8 +2924,12 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   call needs goes in the tool's written brief (`update_objects` has one for set-by-PATH). (c) GUIDANCE: "Take a
   screenshot after each change" is off every edit tool; ONE data-first line sits on `screenshot` (check an edit by its
   answer, a picture when the look matters). No edit tool's text asks for a picture; its answer says what changed. (d) a
-  family's `action` field has no text of its own (the family text says how to call it, once). Eval: `tools/agent/eval`
-  3 runs before / after (the pr.md has the table).
+  family's `action` field has no text of its own (the family text says how to call it, once). (e) a family with an
+  action that takes `wait` declares `wait: number` at its TOP level too: the repeat of a question is written {action,
+  <action>: {…}, confirmId, wait}, and an undeclared top-level number arrived as a string (the tab's "args.wait: expected
+  number, got string" was over half of all refused calls in `tests/agent-eval`, before and after the diet). Eval:
+  `tools/agent/eval` 3 runs before / after, `tests/agent-eval` 3 runs before / after (the pr.md has the tables); on the Mac
+  both run with a stand-in for the Worker's policy module (`~/.code/lanes-30/mac/110-listing-diet/policy`).
 - **107 part 2 I1 (107b-props + 107b-scene) — PROPERTY PATHS: DESCRIBE AN OBJECT, SET BY PATH.** `list_scene {describe:
   uuid | name | "scene" | "joint:<id>", paths?}` answers every field of the target's Inspector areas as `{path, label,
   type, value, min, max, step, unit, options, nullable, readOnly, note}`; `update_objects {updates: [{uuid, set:

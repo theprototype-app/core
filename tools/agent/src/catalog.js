@@ -621,6 +621,11 @@ function familyTool(family, f, actions, batch = null) {
 		const keep = tierOf.get(action) !== 3 || Object.keys(own ?? {}).length;
 		properties[action] = { ...(keep ? schema : rest), description: lineOf.get(action) };
 	}
+	// 110 (listing-diet): the answer to a question is repeated as {action, <action>: {…}, confirmId, wait} (the needsConfirm
+	// note; withAnswerFields carries the two into the action). `wait` was declared only inside each action, the agent wrote
+	// it at the top, and an undeclared number arrived as a string: "args.wait: expected number, got string" was 16 of the
+	// 29 refused calls of the tool-choice eval (20 of 34 with the diet). Its type is declared where the agent writes it.
+	if (actions.some(([, t]) => t.inputSchema?.properties?.wait)) properties.wait = { type: 'number' };
 	const example = actions[0][0];
 	// 107b-tier3: one sentence for the three tiers (fields with text / names only / none) and the help call
 	let description =

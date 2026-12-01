@@ -309,6 +309,11 @@ check('catalog.json: 78 adds create_shape {path}, no new connector name', (() =>
 		return pairs.every(([fine, shown]) => !CONSENT.test(own(fine)) || (consentSentences(own(fine)).length > 0 && CONSENT.test(shown)));
 	}));
 	check('110: a family\'s action field carries no text of its own (the family text says how to call it, once)', list.filter((/** @type {any} */ t) => v.families[t.name]).every((/** @type {any} */ t) => t.inputSchema.properties.action.description === undefined && t.inputSchema.properties.action.type === 'string' && t.description.includes('\nCall it as {"action": "')));
+	check('110: a family that has an action with `wait` declares wait as a number at the top, where the repeat of a question writes it; no other family does', (() => {
+		const fams = list.filter((/** @type {any} */ t) => v.families[t.name]);
+		const asks = (/** @type {any} */ t) => Object.entries(v.families[t.name]).some(([action, fine]) => CONNECTOR_FAMILIES[t.name].batch?.key !== action && fineBy.get(fine).inputSchema?.properties?.wait);
+		return fams.some(asks) && fams.every((/** @type {any} */ t) => (asks(t) ? t.inputSchema.properties.wait?.type === 'number' : t.inputSchema.properties.wait === undefined)) && fams.find((/** @type {any} */ t) => t.name === 'set_look').inputSchema.properties.wait.type === 'number';
+	})());
 	check('110: no listed schema of a shortened tool carries a numeric limit, bar a batch list\'s own size', (() => {
 		const LIM = ['minimum', 'maximum', 'minItems', 'maxItems', 'minLength', 'maxLength'];
 		const has = (/** @type {any} */ x) => !!x && typeof x === 'object' && (Array.isArray(x) ? x.some(has) : Object.entries(x).some(([k, y]) => (k === 'properties' ? Object.values(/** @type {any} */ (y)).some(has) : LIM.includes(k) || (k !== 'enum' && k !== 'required' && has(y)))));

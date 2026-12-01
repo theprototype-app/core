@@ -3,7 +3,8 @@
 import { describe, it, expect } from 'vitest';
 import {
 	normalizeLattice, makeLattice, resampleLattice, restPoint, evalUvw, deformPoints, latticeGlsl, presetOffsets,
-	parseLatticeChannel, poseFromChannels, pointCount, formOffsets, formName
+	parseLatticeChannel, poseFromChannels, pointCount, formOffsets, formName,
+	latticeRowChannels, latticeChannelLabel, LATTICE_ROW_POINTS
 } from '../../src/lib/lattice/latticeCore.js';
 
 const BOX = { min: [-1, 0, -0.5], size: [2, 3, 1] };
@@ -159,5 +160,29 @@ describe('lattice core', () => {
 		expect(bez).toContain('uniform vec3 latPts[125];');
 		expect(bez).toContain('float wu[5]; float gu[5];');
 		expect(bez).toContain('for (int i = 0; i < 5; i++)');
+	});
+});
+
+// 111 deform-motion: the Animation window's rows for a form and for control points
+describe('lattice timeline rows', () => {
+	const lat = (/** @type {any} */ extra = {}) => ({ n: [2, 2, 2], mode: 'tri', box: BOX, p: new Array(24).fill(0), ...extra });
+	it('a weight row per form, then the picked point, then the moved points', () => {
+		const p = new Array(24).fill(0);
+		p[5 * 3 + 1] = 0.4; // point 5 moved up
+		const rows = latticeRowChannels(lat({ p, forms: { squash: new Array(24).fill(0), bend: new Array(24).fill(0) } }), 2);
+		expect(rows).toEqual(['lat.form.squash', 'lat.form.bend', 'lat.2.x', 'lat.2.y', 'lat.2.z', 'lat.5.x', 'lat.5.y', 'lat.5.z']);
+		expect(rows.every((c) => parseLatticeChannel(c))).toBe(true);
+	});
+	it('nothing moved, nothing picked, no forms = no rows; no lattice = none; points capped', () => {
+		expect(latticeRowChannels(lat())).toEqual([]);
+		expect(latticeRowChannels(null)).toEqual([]);
+		const p = new Array(125 * 3).fill(0.1);
+		expect(latticeRowChannels({ n: [5, 5, 5], mode: 'bez', box: BOX, p }, 100).length).toBe(LATTICE_ROW_POINTS * 3);
+		expect(latticeRowChannels({ n: [5, 5, 5], mode: 'bez', box: BOX, p }, 100)[0]).toBe('lat.100.x');
+	});
+	it('names: Form: squash, Point 7 X; another channel is not a lattice row', () => {
+		expect(latticeChannelLabel('lat.form.squash')).toBe('Form: squash');
+		expect(latticeChannelLabel('lat.7.x')).toBe('Point 7 X');
+		expect(latticeChannelLabel('pos.y')).toBeNull();
 	});
 });

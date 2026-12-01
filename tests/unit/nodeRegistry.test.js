@@ -96,3 +96,14 @@ describe('2.0 N1: a definition missing a half is an error (what fails the build)
 		expect(e.join()).toMatch(/defined twice \(also in A\)/);
 	});
 });
+
+// 111 deform-motion: Set form is finished (claude:9 kept it hidden until then): offered again, the form a picker
+describe('111 Set form', () => {
+	test('in the palette, the form a picker of the object\'s forms, seconds and ease', () => {
+		const spec = /** @type {any} */ (findNodeSpec('setform'));
+		expect(spec.hidden).toBeUndefined();
+		expect(nodeCatalog.some((g) => g.items.some((i) => i.type === 'setform'))).toBe(true);
+		expect(spec.params.map((/** @type {any} */ p) => p.key + ':' + p.kind)).toEqual(['form:form', 'seconds:range', 'ease:select']);
+		expect(spec.defaults).toEqual({ form: 'rest', seconds: 0.4, ease: 'inout' });
+	});
+});

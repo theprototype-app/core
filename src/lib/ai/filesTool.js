@@ -43,6 +43,7 @@ import { showToast } from '../../stores/appStore';
 import { allNodes } from '../../stores/flowStore';
 import { objectsGroup } from '../../stores/sceneStore';
 import { sequences } from '../sequences';
+import { fromPeer, sharerName } from '../shareDownload';
 import { sceneOfHash } from '../projectManifest';
 import { renameScene, levelSceneName } from '../levels';
 import { askPerson, askKnown } from './personAsk.js';
@@ -102,7 +103,9 @@ function fileRow(item, folders) {
 		size: item.size,
 		...(isTextName(item.name) ? {} : { text: false }),
 		...(sharedRow(item) ? { shared: true } : {}),
-		...(foreign(item) ? { readOnly: 'shared by someone else' } : {})
+		...(foreign(item) ? { readOnly: 'shared by someone else' } : {}),
+		// who it came from (a cleaned name; it stays after an unshare, like the Explorer's "from" line)
+		...(fromPeer(item) && sharerName(item) ? { sharedBy: sharerName(item) } : {})
 	};
 }
 

@@ -708,11 +708,14 @@ export async function objectParameters(data, from = 'peer') {
         let mesh = sceneObjects.getObjectByProperty('uuid', data.uuid);
         if (mesh?.geometry) {
             mesh.userData.shading = data.shading;
+            const geometry = mesh.geometry;
             if (data.shading === 'smooth') {
                 // DYNAMIC import: a static commandsHandler -> faceEdit edge would
                 // be a new arc into the history.js cycle family (CLAUDE.md)
                 const { smoothWeldedNormals } = await import('$lib/meshGeoApply');
-                smoothWeldedNormals(mesh.geometry);
+                // 111 deform-core-2: a meshgeo that landed while the import loaded (Apply sends the flag and the mesh in
+                // one batch) built its own normals with the flag already set, or carried them: leave that geometry alone
+                if (mesh.geometry === geometry) smoothWeldedNormals(geometry);
             } else mesh.geometry.computeVertexNormals();
             mesh.geometry.attributes.normal.needsUpdate = true;
             pokeScene();

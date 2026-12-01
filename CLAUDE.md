@@ -158,10 +158,19 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   parts land after its root). The 30-frame scan is only the net (`latticeRuntimeForTest.lazy` shows it in a suite).
   · APPLY = ONE undo step: every mesh is committed through `commitMesh` (meshgeo: the same uuid on every peer, so it
   replicates, saves and undoes as a mesh edit), the block is removed first, all inside one history batch and one wire
-  batch; a mesh that was drawn smooth is marked `shading: 'smooth'`. REFUSED IN WORDS (`latticeRefusal(uuid)`, a toast
+  batch. THE COMMIT CARRIES NORMALS (111 deform-core-2): `meshgeo` has an optional `normals` field (raw Float32, one per
+  vertex; absent or the wrong length = the receiver recomputes, as every mesh edit and every older build does), kept in
+  history on both sides, so Apply keeps the source's hard and smooth edges bent by the Jacobian (`deformPoints`), an
+  undo restores the source normals, and a corner the lattice does not move keeps its position and normal bytes (an
+  un-deformed Apply changes no byte). A mesh that was drawn smooth is still marked `shading: 'smooth'` for the peer
+  that recomputes. REFUSED IN WORDS (`latticeRefusal(uuid)`, a toast
   for a person, the `error` for the AI): an animated model (its save is the original file), an instanced or batched
   mesh, a block made with a newer version, and while a peer without the `lat` capability is linked (it would take the
-  baked mesh and keep the block: a scene saved there would be bent twice here). KNOWN LIMIT: the mesh commit RECOMPUTES normals, so the shape is exact but a flat low-poly mesh or one with hard AND smooth edges changes its shading at Apply (spike rows shapes 2.3 / 4.3 hold it under a ceiling; carrying normals = a `normals` field on meshgeo, not built).
+  baked mesh and keep the block: a scene saved there would be bent twice here; the refusal ends "Apply when everyone is
+  on this version, or keep it as a live deform."). Proof: spike shapes 2.3 / 4.3 (< 0.2 % of the pixels outside the
+  deformed region change at Apply), 4.5 (un-deformed Apply = identical frame bytes), lattice-peers W.1-W.3 (the field
+  on the wire, kept bit for bit, absent = recomputed), vitest `meshNormalsCarry`. Not carried: tangents and a second
+  uv set (a normal-mapped import with its own tangents is shaded from derivatives after Apply).
   · VERSIONS: a block has no `v` while it is 1. `latticeIsNewer` (a higher `v`, an unknown mode or order, more than 5
   points on an axis) = MADE WITH A NEWER VERSION: `normalizeLattice` returns null, every writer leaves it as it came,
   nothing draws it, one toast says so; unknown fields inside a readable block ride along (2,000 characters).

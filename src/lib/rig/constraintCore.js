@@ -27,6 +27,15 @@
 //             distance from `target` (the barrel end) to `end` (the rod end) must stay in
 //             [min, max] m, and when the pose this frame would leave it the joint stops at the
 //             limit (no rod leaving the barrel). It runs in the joint's own pass, before the pair aims.
+//   follow  — 96 R6 DAMPED FOLLOW: like copy (rotation, and position per channel), but the owner
+//             trails the target with a lag of `damp` seconds (ears after a turning head, a pet)
+//   spring  — 96 R6 SPRING CHAIN: the tip and `count` joints above it swing on the jiggle
+//             spring (sim/jiggleRuntime springBoneStep: stiffness, damping, gravity, maxOffset)
+//
+// follow and spring keep per-peer state between frames (the lagging pose, the tip springs): the
+// runtime hands each constraint a `memo` and the frame's `dt`. The state is never sent; a peer
+// that joins late starts from the pose it sees and settles where every other peer settles,
+// because the inputs (the record, the targets, the animation) are the same everywhere.
 //
 // We checked three's CCDIKSolver first: it takes a SkinnedMesh plus bone INDICES and a target
 // BONE, so it can neither drive a plain object chain nor aim at a scene object, and it has no
@@ -36,10 +45,13 @@
 import * as THREE from 'three';
 import { normalizeWalkFields } from './gaitCore.js';
 import { normalizeServoFields } from './servoCore.js';
+import { normalizeJiggle } from '../sim/jiggleCore.js';
 
-// new kinds go at the END: 65-walk's, then 65-servo's (an older peer keeps an unknown kind verbatim)
-export const CONSTRAINT_KINDS = Object.freeze(['lookat', 'copy', 'limit', 'ik2', 'ikchain', 'walk', 'servo', 'stroke']);
+// new kinds go at the END: 65-walk's, then 65-servo's, then 96 R6's (an older peer keeps an unknown kind verbatim)
+export const CONSTRAINT_KINDS = Object.freeze(['lookat', 'copy', 'limit', 'ik2', 'ikchain', 'walk', 'servo', 'stroke', 'follow', 'spring']);
 export const STROKE_MAX = 100;
+/** follow: the lag (s, time constant) when none is given */
+export const FOLLOW_DAMP = 0.25;
 export const MAX_CONSTRAINTS = 16;
 export const AXES = Object.freeze(['+x', '-x', '+y', '-y', '+z', '-z']);
 const NAME_MAX = 200;
@@ -125,6 +137,15 @@ export function normalizeConstraint(c) {
 		out.end = normalizeTarget(c.end);
 		out.min = Math.max(0, Math.min(STROKE_MAX, finite(c.min, 0)));
 		out.max = Math.max(out.min, Math.min(STROKE_MAX, finite(c.max, 1)));
+	} else if (c.kind === 'follow') {
+		out.position = bools3(c.position, false);
+		out.rotation = typeof c.rotation === 'boolean' ? c.rotation : true;
+		out.offset = Array.isArray(c.offset) && c.offset.length === 10 && c.offset.every(Number.isFinite) ? c.offset.slice() : null;
+		out.damp = Math.max(0.01, Math.min(5, finite(c.damp, FOLLOW_DAMP)));
+	} else if (c.kind === 'spring') {
+		out.count = Math.max(0, Math.min(15, Math.round(finite(c.count, 3))));
+		const j = normalizeJiggle(c); // the jiggle node's ranges and defaults, one boundary
+		Object.assign(out, { stiffness: j.stiffness, damping: j.damping, gravity: j.gravity, maxOffset: j.maxOffset });
 	}
 	return out;
 }
@@ -348,6 +369,75 @@ export function clampRotation(node, c) {
 	refreshWorld(node);
 }
 
+const _fp = new THREE.Vector3();
+const _fq = new THREE.Quaternion();
+const _fs = new THREE.Vector3();
+/** a jump this far (m) in one frame is a teleport: follow snaps instead of trailing across the scene */
+const FOLLOW_SNAP = 3;
+
+/**
+ * DAMPED FOLLOW: the copy pose (target world pose x offset), reached with a lag. `opts.memo` keeps the trailing
+ * world pose between frames; without one (a bake, a test) it is a plain copy. Frame-rate independent: after
+ * `damp` seconds the owner has covered 63 % of the way, whatever the frame rate.
+ * @param {THREE.Object3D} owner @param {THREE.Object3D} targetNode @param {Constraint} c @param {number} weight
+ * @param {{memo?: any, dt?: number}} opts
+ */
+function applyFollow(owner, targetNode, c, weight, opts) {
+	copyWorld(targetNode, c).decompose(_fp, _fq, _fs);
+	const memo = opts.memo;
+	if (memo) {
+		const dt = Math.max(0, Math.min(0.25, opts.dt ?? 1 / 60));
+		if (!memo.q || memo.p.distanceTo(_fp) > FOLLOW_SNAP) {
+			memo.q = _fq.clone();
+			memo.p = _fp.clone();
+		} else {
+			const a = 1 - Math.exp(-dt / c.damp);
+			memo.q.slerp(_fq, a);
+			memo.p.lerp(_fp, a);
+		}
+		_fq.copy(memo.q);
+		_fp.copy(memo.p);
+	}
+	const before = poseOf(owner);
+	if (c.rotation) setWorldQuat(owner, _fq);
+	if (c.position.some(Boolean)) {
+		const local = owner.parent ? owner.parent.worldToLocal(_fp.clone()) : _fp.clone();
+		if (c.position[0]) owner.position.x = local.x;
+		if (c.position[1]) owner.position.y = local.y;
+		if (c.position[2]) owner.position.z = local.z;
+		refreshWorld(owner);
+	}
+	blendFrom(owner, before, weight);
+	return { ok: true };
+}
+
+/**
+ * SPRING CHAIN: the `count` joints above the tip and the tip, root first, each swing on the jiggle bone spring
+ * (`opts.springStep` = sim/jiggleRuntime springBoneStep, `opts.springState` = springBoneState; the runtime passes
+ * both, so this module stays free of the jiggle runtime's stores). `opts.memo.springs` keeps each node's spring.
+ * @param {THREE.Object3D} owner @param {Constraint} c @param {number} weight
+ * @param {{memo?: any, dt?: number, stop?: THREE.Object3D | null, springStep?: Function, springState?: Function}} opts
+ */
+function applySpring(owner, c, weight, opts) {
+	if (!opts.springStep || !opts.springState || !opts.memo) return { ok: false, reason: 'not run here' };
+	const joints = c.count === 0 ? [] : chainAbove(owner, c.count, opts.stop ?? null);
+	if (!joints) return { ok: false, reason: 'chain too short' };
+	const nodes = [...joints, owner];
+	/** @type {Map<THREE.Object3D, any>} */
+	const springs = (opts.memo.springs ??= new Map());
+	const dt = Math.max(0, Math.min(0.1, opts.dt ?? 1 / 60));
+	for (const n of nodes) {
+		if (!n.parent) continue;
+		let st = springs.get(n);
+		if (!st) springs.set(n, (st = opts.springState(n)));
+		const before = poseOf(n);
+		opts.springStep(n, st, c, dt);
+		refreshWorld(n);
+		blendFrom(n, before, weight);
+	}
+	return { ok: true };
+}
+
 /** The world matrix a copy / parent constraint wants. @param {THREE.Object3D} targetNode @param {Constraint} c */
 function copyWorld(targetNode, c) {
 	const m = targetNode.matrixWorld.clone();
@@ -391,14 +481,15 @@ function blendFrom(n, before, w) {
  * @param {THREE.Object3D} owner the node `c.bone` names ('' = the object)
  * @param {Constraint} c
  * @param {(ref: TargetRef) => THREE.Object3D | null} resolve
- * @param {{weight?: number, stop?: THREE.Object3D | null, point?: THREE.Vector3 | null, pole?: THREE.Vector3 | null, tipUp?: THREE.Vector3 | null, tipFrom?: THREE.Vector3 | null, walk?: WalkPose | null, servo?: (c: Constraint) => number, base?: (n: THREE.Object3D) => {p: THREE.Vector3, q: THREE.Quaternion, s: THREE.Vector3} | null}} [opts]
+ * @param {{weight?: number, stop?: THREE.Object3D | null, point?: THREE.Vector3 | null, pole?: THREE.Vector3 | null, tipUp?: THREE.Vector3 | null, tipFrom?: THREE.Vector3 | null, walk?: WalkPose | null, servo?: (c: Constraint) => number, base?: (n: THREE.Object3D) => {p: THREE.Vector3, q: THREE.Quaternion, s: THREE.Vector3} | null, memo?: any, dt?: number, springStep?: Function, springState?: Function}} [opts]
  *  `weight` = the effective weight (a
  *   runtime override, else c.weight); `stop` = the node an IK chain may not climb into (the scene's
  *   objects group: a chain of nested objects never reaches the world root); `point` = 108 K2 (gait
  *   spike): a WORLD point an IK entry reaches instead of its target node (a foot's planted point,
  *   per tab; never stored, never sent)
  *   `servo` = where a servo stands this frame (the runtime reads the session clock; absent = at its goal); `base` = a
- *   node's authored pose (the stroke stop pulls back toward it)
+ *   node's authored pose (the stroke stop pulls back toward it); `memo` / `dt` / `springStep` / `springState` =
+ *   follow's and spring's state between frames (96 R6, see applySpring)
  * @returns {{ok: boolean, miss?: number, reason?: string, value?: number, length?: number, stopped?: boolean, f?: number}}
  */
 export function applyConstraint(owner, c, resolve, opts = {}) {
@@ -420,6 +511,7 @@ export function applyConstraint(owner, c, resolve, opts = {}) {
 		blendFrom(owner, before, weight);
 		return { ok: true };
 	}
+	if (c.kind === 'spring') return applySpring(owner, c, weight, opts);
 	const point = (c.kind === 'ik2' || c.kind === 'ikchain') && opts.point ? opts.point : null;
 	const targetNode = point ? null : c.target ? resolve(c.target) : null;
 	if (!targetNode && !point) return { ok: false, reason: 'no target' };
@@ -449,6 +541,7 @@ export function applyConstraint(owner, c, resolve, opts = {}) {
 		blendFrom(owner, before, weight);
 		return { ok: true };
 	}
+	if (c.kind === 'follow') return applyFollow(owner, targetNode, c, weight, opts);
 	// IK: the owner is the TIP; the joints are its ancestors
 	const joints = chainAbove(owner, c.kind === 'ik2' ? 2 : c.count, opts.stop ?? null);
 	if (!joints) return { ok: false, reason: 'chain too short' };
@@ -570,8 +663,8 @@ export function nodesWritten(owner, c, stop = null) {
 		const hull = hullOf(owner, c);
 		return hull ? [hull] : [];
 	}
-	if (c.kind === 'ik2' || c.kind === 'ikchain') {
-		const joints = chainAbove(owner, c.kind === 'ik2' ? 2 : c.count, stop) ?? [];
+	if (c.kind === 'ik2' || c.kind === 'ikchain' || c.kind === 'spring') {
+		const joints = (c.kind === 'spring' && c.count === 0 ? [] : chainAbove(owner, c.kind === 'ik2' ? 2 : c.count, stop)) ?? [];
 		return [...joints, owner];
 	}
 	return [owner];

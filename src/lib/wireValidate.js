@@ -637,6 +637,17 @@ export const VALIDATORS = {
 		// 102b-flows: the object a flow copy came from (a uuid), or null
 		if (d.parameter === 'flowFrom') return isUuid(d.uuid) && (d.flowFrom === null || isUuid(d.flowFrom));
 		if (d.parameter === 'lod') return isUuid(d.uuid) && (d.lod === null || (!!d.lod && typeof d.lod === 'object' && isArray(d.lod.levels)));
+		// SPIKE mac-deform-lattice: a block is three counts + at most 125 points and 16 forms (normalized again on apply)
+		if (d.parameter === 'lattice')
+			return (
+				isUuid(d.uuid) &&
+				(d.lattice === null ||
+					(!!d.lattice && typeof d.lattice === 'object' && isArray(d.lattice.n) && d.lattice.n.length === 3 && isArray(d.lattice.p) && d.lattice.p.length <= 375 &&
+						(d.lattice.forms === undefined || (!!d.lattice.forms && typeof d.lattice.forms === 'object' && Object.keys(d.lattice.forms).length <= 16))))
+			);
+		if (d.parameter === 'latticePt') return isUuid(d.uuid) && Number.isInteger(d.i) && d.i >= 0 && d.i < 125 && isArray(d.v) && d.v.length === 3 && d.v.every(Number.isFinite);
+		if (d.parameter === 'latticeForm') return isUuid(d.uuid) && typeof d.name === 'string' && d.name.length <= 32 && Number.isFinite(d.seconds) && d.seconds >= 0 && d.seconds <= 60;
+		if (d.parameter === 'latticeBake') return isUuid(d.uuid);
 		// 47 T1/T2: splat bytes are raw (ArrayBuffer / typed view) of exactly res² × 4, or null
 		if (d.parameter === 'terrainSplat') {
 			const res = d.res;

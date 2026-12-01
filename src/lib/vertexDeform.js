@@ -16,7 +16,9 @@ import * as THREE from 'three';
 // A leaf: three only.
 
 /**
- * @typedef {{kind: string, prefix: string, key: string, decl: string, vertex: string, uniforms: Record<string, any>}} DeformSpec
+ * @typedef {{kind: string, prefix: string, key: string, decl: string, vertex: string, uniforms: Record<string, any>, extra?: {anchor: string, code: string}[]}} DeformSpec
+ * SPIKE mac-deform-lattice: `extra` = further `#include <anchor>` replacements (each keeps the include inside its
+ * code), for a deformer that must run after skinning or correct the normal; absent = exactly as before.
  * @typedef {{original: any, clone: any, deformers: Map<string, DeformSpec & {slot: number}>}} DeformRecord
  */
 
@@ -41,6 +43,7 @@ function compose(record) {
 			for (const [name, uniform] of Object.entries(d.uniforms)) shader.uniforms[suffixed(name, d.prefix, d.slot)] = uniform;
 			decl += suffixed(d.decl, d.prefix, d.slot);
 			shader.vertexShader = shader.vertexShader.replace('#include <begin_vertex>', suffixed(d.vertex, d.prefix, d.slot));
+			for (const x of d.extra ?? []) shader.vertexShader = shader.vertexShader.replace('#include <' + x.anchor + '>', suffixed(x.code, d.prefix, d.slot));
 		}
 		shader.vertexShader = decl + shader.vertexShader;
 	};

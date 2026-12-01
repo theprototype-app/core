@@ -34,6 +34,7 @@ import { withTwins, attachTwinsFromGltf } from '$lib/ktx2Twins'
 import { restoreGltfNames } from '$lib/gltfNames'
 import { normalizeLodGroup } from '$lib/lodGroupCore'
 import { normalizeFluid } from '$lib/sim/fluidCore.js'; // 36-sim
+import { applyLatticeMessage } from '$lib/lattice/latticeActions.js'; // SPIKE mac-deform-lattice
 import { normalizeEmitter, normalizeInteraction } from '$lib/sim/fluidEmitterCore.js'; // 36-fb F23
 import { applyFlowPathTo } from '$lib/sim/flowPathObject.js'; // 36-fb F24
 import { normalizePortal, normalizeCheckpoint } from '$lib/gameLevels/objects.js'; // 93 LP1 / LP3
@@ -747,6 +748,10 @@ export async function objectParameters(data, from = 'peer') {
             markConstraintsDirty();
             pokeScene();
         }
+    } else if (data.parameter == 'lattice' || data.parameter == 'latticePt' || data.parameter == 'latticeForm' || data.parameter == 'latticeBake') {
+        // SPIKE mac-deform-lattice: the block, one dragged point, a form change, an Apply (normalized in latticeActions)
+        let object = sceneObjects.getObjectByProperty('uuid', data.uuid);
+        if (object) applyLatticeMessage(object, data);
     } else if (data.parameter == 'fluid') {
         // 36-sim U2b: a fluid tank's settings (the particles are each peer's own).
         // Normalized here — the one boundary a peer's bytes go through.

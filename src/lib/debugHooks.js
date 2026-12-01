@@ -781,6 +781,10 @@ export const DEBUG_HOOKS = [
 	['sprite2dTick', () => import('./sprite2d/sprite2dTick.js')],
 	['view2d', () => import('./sprite2d/view2d.js')],
 	['lodLevelEdit', () => import('./lodLevelEdit')],
+	['latticeCore', () => import('./lattice/latticeCore.js')],
+	['latticeRuntime', () => import('./lattice/latticeRuntime.js')],
+	['latticeActions', () => import('./lattice/latticeActions.js')],
+	['latticeEdit', () => import('./lattice/latticeEdit.js')],
 	['packBehavior', () => import('./packBehavior')],
 	// 37 R3: parametric architecture parts (archPartsDebug, reconcileArchParts)
 	['arch', () => import('./arch/archParts.js')],

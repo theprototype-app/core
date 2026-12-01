@@ -3921,6 +3921,17 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   RE-ENTRANT**: two overlapping calls instantiate the wasm twice and a world built between them dies on the second
   ("unreachable", "memory access out of bounds" from its finalizers, a walker on the 'plane'); `physics.warmup()` is
   single-flight (`sim/singleFlight.js`), so call it, never `RAPIER.init()` beside it.
+- **PLAY HERE IN A GROUNDED SCENE STARTS ON THE SCENE FLOOR, NOT ON THE SURFACE UNDER THE CAMERA** (107b-int-3).
+  `playHereSpawnFrom` puts the feet on the first surface under the eye, and until 1.88.1 a grounded scene never used
+  that height: the pin (`PointerLockControls`, `position.y = play.eyeHeight`) brought the player down on the first
+  frame, before any world existed. The entry hold above (walls-load-hold 2, bisected) takes that first move BACK while
+  it waits for the world, and a world that is there holds the pin up on the roof, so Play here from the usual view over
+  a roofed scene started on the roof (play-here row 1b: eye 6.70, was 1.70). `playHere.groundedFloor()` now hands the resolver the scene floor (the
+  ground plane's height, else 0, the walker's `floorHeight`) when `resolvePlaySettings().grounded`: x, z and the
+  facing come from the view, the height is the scene's (`source: 'ground'`). A scene that lets the player fly keeps the
+  surface rule, VR's `modes.js` caller and ordinary Play starts are untouched. Whether a person should land on the
+  roof or under it is an owner question; a wall change must not answer it by accident. The suite sat in
+  battery.json's `exclude` (never triaged), which is how the change passed every gate: it gates now.
 - **A LEVEL WITH NO DYNAMIC BODY STARTS NO SIMULATION, so its walker collides with nothing** — every kit level ships a
   crate or a barrel for that reason (levelTemplates unit test).
 - **A sliced load changes what "right after" means.** Since 33-scene-load, `applySession` empties the objects before

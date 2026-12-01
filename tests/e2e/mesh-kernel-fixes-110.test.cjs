@@ -55,7 +55,7 @@ const facts = (page) =>
 			topOnRim: top.filter((v) => Math.abs(v.x) > 0.999 || Math.abs(v.z) > 0.999).length,
 			midY: all.filter((v) => Math.abs(v.y) < 1e-4).length,
 			faces: fe.currentFaces().map((f) => f.triIndices.length),
-			positions: tris.map((t) => t.map(keyOf).join(';')).sort().join('/')
+			positions: [...verts.keys()].sort().join('/')
 		};
 	});
 
@@ -99,7 +99,7 @@ const toasts = (page) =>
 		const s = window.__tp.test.v1;
 		let list = [];
 		s.toastStore.subscribe((v) => (list = v))();
-		return (list ?? []).map((t) => String(t.message ?? t.text ?? '')).join(' | ');
+		return (list ?? []).map((t) => (typeof t === 'string' ? t : String(t?.text ?? ''))).join(' | ');
 	});
 
 /** the same op on a fresh box through edit_mesh; returns the box's facts */
@@ -153,7 +153,7 @@ h.run(async () => {
 	h.check(/closed all the way round/.test(await toasts(A.page)), '2. ...and the toast says the loop closed: ' + (await toasts(A.page)).slice(0, 160));
 	await shoot(A.page, '2-loop-cut-around');
 	const e2 = await viaEditMesh(A.page, { ops: [{ op: 'loop_cut', around: 'y' }] });
-	h.check(e2.f.positions === c.positions, '2. edit_mesh loop_cut around y cuts the same loop: ' + e2.r.slice(0, 120));
+	h.check(e2.f.positions === c.positions && e2.f.tris === c.tris && e2.f.odd === 0, `2. edit_mesh loop_cut around y cuts the same loop: same vertices, ${e2.f.tris} triangles, ${e2.f.odd} open edges: ` + e2.r.slice(0, 120));
 
 	console.log('\n=== 3. edge Delete ===');
 	await editBox(A.page, 'edges');
@@ -175,9 +175,15 @@ h.run(async () => {
 	await A.page.evaluate(() => {
 		const fe = window.__tp.test.v1.faceEdit;
 		const top = fe.currentFaces().find((f) => f.normal.y > 0.99);
+		fe.highlightFaceByTriangle(top.triIndices[0]);
 		fe.pickFaceUnit(top.triIndices[0]);
 	});
-	await click(A.page, '#mesh-op-subdivide');
+	// setup only (the top into 2x2 quads): the op engine directly, as mesh-newops does
+	await A.page.evaluate(() => {
+		const fe = window.__tp.test.v1.faceEdit;
+		fe.beginOpAdjust('subdivide', { levels: 1, smooth: false });
+		fe.settleOpAdjust();
+	});
 	await A.page.evaluate(() => window.__tp.test.v1.faceEdit.setFaceSubmode('edges'));
 	const before4 = await facts(A.page);
 	const two = await pickEdgesWhere(A.page, (a, b) => {

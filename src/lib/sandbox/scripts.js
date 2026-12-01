@@ -602,7 +602,7 @@ const SCRIPT_PRELUDE = String.raw`
 		e.name = 'ScriptApiMissing';
 		throw e;
 	};
-	const api = new Proxy(Object.freeze({
+	const api = Object.freeze({
 		version: 3, // = scriptIO SCRIPT_API_VERSION (scriptApiVersion.test.js)
 		object: (ref) => B.call('api', 'object', [ref && typeof ref === 'object' ? { uuid: ref.uuid } : ref]),
 		raycast: (from, dir, max) => B.call('api', 'raycast', max === undefined ? [from, dir] : [from, dir, max]),
@@ -618,7 +618,8 @@ const SCRIPT_PRELUDE = String.raw`
 		// one point -> one answer; a list of points -> a list, in ONE crossing (a walk asks for a dozen a frame)
 		ground: (point, max) => B.call('api', 'ground', max === undefined ? [point, __rig.uuid()] : [point, __rig.uuid(), max]),
 		motion: () => B.call('api', 'motion', [__rig.uuid()])
-	}), { get: (t, k) => (typeof k === 'symbol' || k in t || k === 'then' || k === 'toJSON' ? t[k] : missing(k)) });
+	});
+	const guarded = new Proxy(api, { get: (t, k) => (typeof k === 'symbol' || k in t || k === 'then' || k === 'toJSON' ? t[k] : missing(k)) });
 
 	const fns = new Map();
 	const def = (name, fn) => Object.defineProperty(globalThis, name, { value: (json) => B.encode(fn(...B.decode(json))) });
@@ -828,7 +829,7 @@ const SCRIPT_PRELUDE = String.raw`
 			let result, bn;
 			try {
 				result = v2
-					? fn(object, base, data, time, data, inputsJ ? JSON.parse(inputsJ) : undefined, dist, lerp, clamp, withApi ? api : undefined)
+					? fn(object, base, data, time, data, inputsJ ? JSON.parse(inputsJ) : undefined, dist, lerp, clamp, withApi ? guarded : undefined)
 					: fn(object, base, data, time, data);
 				bn = __rig.patch();
 			} finally {
@@ -846,7 +847,7 @@ const SCRIPT_PRELUDE = String.raw`
 	def('__setElapsed', (seconds) => {
 		globalThis.elapsed = +seconds;
 	});
-	def('__runValue', (key, inputs, time, withApi) => fnOf(key)(inputs, time, dist, lerp, clamp, withApi ? api : undefined));
+	def('__runValue', (key, inputs, time, withApi) => fnOf(key)(inputs, time, dist, lerp, clamp, withApi ? guarded : undefined));
 	def('__runPlayer', (key, settings, input, time) => fnOf(key)(settings, input, time, dist, lerp, clamp));
 })();
 `;

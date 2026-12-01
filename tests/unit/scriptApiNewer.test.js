@@ -33,14 +33,14 @@ describe('a script that calls an api member this build does not have', () => {
 	it('the members it has still work, and feature tests by `in` / version stay honest', () => {
 		const { api } = hostApi();
 		const code = "return { has: ('flyTo' in api) ? 1 : 0, bone: typeof api.bone === 'function' ? 1 : 0, v: api.version };";
-		const out = runScriptValue('newer-2', code, {}, 0, [{ name: 'has' }, { name: 'bone' }, { name: 'v' }], api);
+		const out = runScriptValue('newer-2', code, {}, 0, [{ name: 'has', type: 'number' }, { name: 'bone', type: 'number' }, { name: 'v', type: 'number' }], api);
 		expect(badge('newer-2')).toBeUndefined();
 		expect(/** @type {any} */ (out)?.__handles).toEqual({ has: 0, bone: 1, v: 3 });
 	});
 
 	it('a value script gets the same notice', () => {
 		const { api } = hostApi();
-		const out = runScriptValue('newer-3', 'return { y: api.someFutureRead() };', {}, 0, [{ name: 'y' }], api);
+		const out = runScriptValue('newer-3', 'return { y: api.someFutureRead() };', {}, 0, [{ name: 'y', type: 'number' }], api);
 		expect(out).toBeUndefined();
 		expect(badge('newer-3')).toBe(API_NEWER);
 	});

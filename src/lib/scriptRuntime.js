@@ -136,7 +136,8 @@ function reportError(nodeId, error) {
 	});
 	if (error && toasted.get(nodeId) !== error) {
 		toasted.set(nodeId, error);
-		scriptLine(nodeId, error === API_NEWER ? error : 'Script error: ' + error, { play: true });
+		if (error === API_NEWER) scriptLine(nodeId, error, { play: true });
+		else scriptLine(nodeId, 'Script error: ' + error, { play: true });
 	}
 }
 

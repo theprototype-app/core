@@ -564,7 +564,7 @@ export function sequenceRef(all, ref) {
  * The tool's key fields -> the Animation panel's channels. A compound field splits into its scalar
  * channels exactly as the panel stores them (rotation in radians, colour 0-1 per component).
  */
-export const KEY_FIELDS = /** @type {const} */ (['position', 'rotation', 'scale', 'opacity', 'color', 'visible', 'light', 'fov', 'metalness', 'roughness', 'emissive']);
+export const KEY_FIELDS = /** @type {const} */ (['position', 'rotation', 'scale', 'opacity', 'color', 'visible', 'light', 'fov', 'metalness', 'roughness', 'emissive', 'form', 'deform']);
 
 /** "#rrggbb" or [r, g, b] (0-1, sRGB) -> linear 0-1 components (three's working colour space) @param {any} v */
 export function colorToLinear(v) {
@@ -580,11 +580,23 @@ export function colorToLinear(v) {
 
 /**
  * One key's fields -> {channel: value} for the panel's channels.
- * @param {any} k @param {string} where @returns {Record<string, number>}
+ * @param {any} k @param {string} where @param {string[]} [forms] SPIKE mac-deform-lattice: every form this call keys
+ * @returns {Record<string, number>}
  */
-export function channelsOfKey(k, where) {
+export function channelsOfKey(k, where, forms = []) {
 	/** @type {Record<string, number>} */
 	const out = {};
+	// SPIKE mac-deform-lattice: `form: name` = the object IS that form at this instant: its weight 1, every other form
+	// this call keys 0 ("rest" = all 0). `deform: {points: {"i": [x, y, z]}}` = raw control-point offsets.
+	if (k.form !== undefined) {
+		const name = String(k.form).trim().toLowerCase();
+		for (const f of forms) out['lat.form.' + f] = f === name ? 1 : 0;
+	}
+	if (k.deform !== undefined) {
+		const pts = k.deform?.points;
+		if (!pts || typeof pts !== 'object' || Array.isArray(pts)) refuse(where + '.deform: a preset name, {preset, amount, axis} or {points: {"index": [x, y, z]}}');
+		for (const [i, v] of Object.entries(pts)) vec3(v, where + '.deform.points.' + i).forEach((x, c) => (out['lat.' + Number(i) + '.' + 'xyz'[c]] = x));
+	}
 	if (k.position !== undefined) vec3(k.position, where + '.position').forEach((v, i) => (out['pos.' + 'xyz'[i]] = v));
 	if (k.rotation !== undefined) vec3(k.rotation, where + '.rotation').forEach((v, i) => (out['rot.' + 'xyz'[i]] = v * DEG));
 	if (k.scale !== undefined) {
@@ -609,6 +621,8 @@ export function fieldOfChannel(ch) {
 	if (ch.startsWith('color.')) return 'color';
 	if (ch === 'light.intensity') return 'light';
 	if (ch === 'camera.fov') return 'fov';
+	if (ch.startsWith('lat.form.')) return 'form';
+	if (ch.startsWith('lat.')) return 'deform';
 	return ch;
 }
 
@@ -690,18 +704,19 @@ export function buildAuthoredClip(clip, spec, obj) {
 	const keys = spec.keys === undefined && spec.style !== undefined && clip ? [] : spec.keys;
 	if (!Array.isArray(keys) || (!keys.length && !(spec.style !== undefined && clip))) refuse('keys: [{t, position | rotation | scale | opacity | color | visible | light | fov | metalness | roughness | emissive, ease}]');
 	if (keys.length > MAX_KEYS) refuse('keys: at most ' + MAX_KEYS + ' in one call');
-	/** @type {Map<string, {t: number, v: number, ease: string}[]>} */
 	/** @type {Map<string, {t: number, v: number, ease: any}[]>} */
 	const per = new Map();
+	// SPIKE mac-deform-lattice: the forms this call keys (a key naming one sets the others to 0)
+	const forms = [...new Set(keys.map((/** @type {any} */ k) => (typeof k?.form === 'string' ? k.form.trim().toLowerCase() : '')).filter((/** @type {string} */ f) => f && f !== 'rest'))];
 	keys.forEach((/** @type {any} */ k, /** @type {number} */ i) => {
 		const where = 'keys[' + i + ']';
 		if (!k || typeof k !== 'object') refuse(where + ': {t, ...values, ease}');
 		const t = time(k.t, where + '.t');
 		const ease = curveOrName(k.ease === undefined ? (spec.ease ?? 'ease-in-out') : k.ease, where + '.ease');
-		const values = channelsOfKey(k, where);
+		const values = channelsOfKey(k, where, forms);
 		if (!Object.keys(values).length) refuse(where + ': no value to key (' + KEY_FIELDS.join(', ') + ')');
 		for (const [ch, v] of Object.entries(values)) {
-			if (!obj.applies(ch)) refuse(where + ': ' + fieldOfChannel(ch) + ' does not apply to "' + obj.name + '"' + (ch === 'light.intensity' ? ' (it is not a light)' : ch === 'camera.fov' ? ' (it is not a perspective camera)' : ' (it has no material for it)'));
+			if (!obj.applies(ch)) refuse(where + ': ' + fieldOfChannel(ch) + ' does not apply to "' + obj.name + '"' + (ch.startsWith('lat.form.') ? ' (it has no form "' + ch.slice(9) + '": shape_form {op: "save"} first, or key deform: "squash")' : ch.startsWith('lat.') ? ' (no such control point: its lattice is smaller, or it has none)' : ch === 'light.intensity' ? ' (it is not a light)' : ch === 'camera.fov' ? ' (it is not a perspective camera)' : ' (it has no material for it)'));
 			const list = per.get(ch) ?? [];
 			const same = list.findIndex((x) => Math.abs(x.t - t) < 1e-4);
 			if (same >= 0) list[same] = { t, v, ease };

@@ -12,7 +12,7 @@ import {
 	fireAnimMarker as notifyMarker
 } from './flowRuntime';
 import { recordEntry, registerHistoryKind, registerHistoryMerge, sameJson } from './history';
-import { setLatticeChannel, clearLatticeChannels, latticeChannelApplies } from './lattice/latticeRuntime.js'; // SPIKE mac-deform-lattice
+import { setLatticeChannel, clearLatticeChannels, latticeChannelApplies, latticeChannelValue } from './lattice/latticeRuntime.js'; // SPIKE mac-deform-lattice
 import { parseNodeChannel, nodeChannel } from './nodeChannel.js'; // 108 clip-keys: `@<node>/rot.x` drives a named node of the root
 
 // Authored object animation, v2 (17-E). Each object owns a set of named CLIPS;
@@ -398,7 +398,7 @@ export function channelValue(obj, channel) {
 		case 'emissive': return material?.emissiveIntensity ?? 0;
 		case 'light.intensity': return obj.isLight ? (obj.intensity ?? 1) : 0;
 		case 'camera.fov': return obj.userData?.camera?.fov ?? DEFAULT_FOV;
-		default: return 0;
+		default: return channel.startsWith('lat.') ? latticeChannelValue(obj, channel) : 0; // SPIKE mac-deform-lattice
 	}
 }
 

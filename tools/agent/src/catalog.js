@@ -55,6 +55,8 @@ export const TOOL_ANNOTATIONS = /** @type {Record<string, {title: string, read?:
 	create_loft: { title: 'Sweep a profile along a path, or loft through sections', destructive: false }, // 108 M3
 	edit_reference: { title: 'Place, scale or level a reference image', destructive: false }, // 110 reference-trace
 	check_shapes: { title: 'Check a build in words', read: true }, // 108 M3
+	deform_shape: { title: 'Deform a shape with a lattice', destructive: false }, // SPIKE mac-deform-lattice
+	shape_form: { title: 'Named forms of a deformed object', destructive: false }, // SPIKE mac-deform-lattice
 	create_tube: { title: 'Make a tube along a path', destructive: false },
 	extrude_shape: { title: 'Extrude an outline', destructive: false },
 	create_mesh: { title: 'Make a mesh from data', destructive: false },
@@ -332,9 +334,9 @@ export const CONNECTOR_FAMILIES = Object.freeze({
 	edit_shape: {
 		title: 'Reshape or model objects',
 		summary:
-			'Change the shape of objects that exist: resize or retype in place, model faces and vertices, replace mesh data, copy or mirror, set the point an object turns about, lower the triangle count, align, boolean, merge into one mesh; check = a build in words (floating, buried, open, out of scale).',
+			'Change the shape of objects that exist: resize or retype in place, model faces and vertices, replace mesh data, copy or mirror, set the point an object turns about, lower the triangle count, align, boolean, merge into one mesh; check = a build in words (floating, buried, open, out of scale); deform = squash / stretch / bend / twist / taper a shape with a lattice (the mesh stays), form = keep named shapes and blend between them.',
 		// 102 M1: simplify; 107b-small (S1): align / distribute, boolean, convert to mesh
-		actions: { params: 'set_geometry', mesh: 'edit_mesh', update: 'update_mesh', duplicate: 'duplicate', pivot: 'set_pivot', pivot_group: 'create_pivot', simplify: 'simplify_mesh', align: 'align_objects', boolean: 'boolean_objects', convert: 'convert_to_mesh', check: 'check_shapes', bones: 'create_bones' } // 108 M3: check (a read); 96 R1: bones
+		actions: { params: 'set_geometry', mesh: 'edit_mesh', update: 'update_mesh', duplicate: 'duplicate', pivot: 'set_pivot', pivot_group: 'create_pivot', simplify: 'simplify_mesh', align: 'align_objects', boolean: 'boolean_objects', convert: 'convert_to_mesh', check: 'check_shapes', bones: 'create_bones', deform: 'deform_shape', form: 'shape_form' } // 108 M3: check (a read); 96 R1: bones; 111: deform, form
 	},
 	set_look: {
 		title: 'Materials, shaders, sky, light and post effects',

@@ -522,6 +522,11 @@ async function keyObject(a) {
 	const sheet = await styleArg(a.style);
 	if (sheet && 'error' in sheet) return { error: sheet.error };
 	if (a.keys === undefined && a.style !== undefined && !existing) return { error: 'keys: this object has no keys clip yet to put a style on (key it first, or pass keys with the style)' };
+	// 111 deform: `deform` presets in the keys become forms on the object (the lattice is made when it has none)
+	const { prepareDeformKeys } = await import('./latticeTools.js');
+	const prep = await prepareDeformKeys(o, a.keys);
+	if ('error' in prep) return prep;
+	a = { ...a, keys: prep.keys };
 	const built = buildAuthoredClip(existing, { ...a, ...(want && !existing ? { name: want } : {}), ...(a.style === undefined ? {} : { style: sheet }) }, {
 		name: o.name || 'this object',
 		uuid: o.uuid,

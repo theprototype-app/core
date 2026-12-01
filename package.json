@@ -72,7 +72,7 @@
 		"@threlte/xr": "^1.6.1",
 		"@xyflow/svelte": "^1.7.0",
 		"codemirror": "^6.0.2",
-		"devalue": "^5.9.4",
+		"devalue": "^6.0.4",
 		"fflate": "^0.8.3",
 		"gifenc": "1.0.3",
 		"ktx2-encoder": "^0.6.0",

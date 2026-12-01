@@ -7,10 +7,15 @@
 //      quarter to it), and the answer counts them; an unknown bone refuses with the bones there are;
 //   3. inspect_runtime {motion} while the clip plays: per foot steps and slide — the kicking left foot lifts, the
 //      planted right foot slides with the hips (the clip has no foot pinning), and a still model says nothing moved.
+//   4. (96 union, the row #763 owed) the same three on a rig BUILT in the app: the agent makes the agent-bones fox
+//      (7 meshes from vertices, create_bones: 21 bones) and starts its walk (#764's bone Script on a Follow Path);
+//      bones: true draws the 21 bones, weights paints one leg bone's own part, and inspect {motion} on the walk
+//      finds the four paws stepping without sliding (the script plants them), at the path's speed.
 //
 // Run: APP_URL='https://localhost:5173/' node tests/e2e/agent-rig-eyes.test.cjs
 const h = require('./helpers.cjs');
 const { mixamoGlb } = require('./characterFixtures.cjs');
+const { foxParts, foxBones, WALK, WALK_SPEED, walkLoop } = require('./lib/foxFixture.cjs');
 
 h.run(async () => {
 	const browser = await h.launch();
@@ -118,6 +123,60 @@ h.run(async () => {
 	const bad = await B.page.evaluate(() => window.tpAgent.exec('inspect_runtime', { motion: { object: 'Nobody' } }));
 	h.check(/no object "Nobody"/.test(bad?.error ?? ''), `an unknown character is an error (${bad?.error})`);
 	await B.page.evaluate((uuid) => window.tpAgent.exec('play_clip', { object: uuid, state: 'stop' }), rid);
+
+	// ---- 4. a rig BUILT in the app: the fox of agent-bones ------------------------------------------------------
+	console.log('\n=== 4. a built rig: the fox (create_bones), its bones, its weights, its walk ===');
+	const ex = (tool, args) => B.page.evaluate(({ tool, args }) => window.tpAgent.exec(tool, args), { tool, args });
+	const short = (v, n = 200) => JSON.stringify(v ?? null).slice(0, n);
+	// the first model leaves, so the fox is the only rig in the frame
+	const gone = await ex('delete_objects', { uuids: [rid] });
+	h.check(!gone?.error, '4. the imported model is deleted: ' + short(gone, 120));
+	const ground = await ex('create_objects', { objects: [{ kind: 'primitive', primitive: 'Box', name: 'Ground', position: [0, -0.1, 0], scale: [8, 0.2, 9], color: '#6b8f4e' }] });
+	const made = [];
+	for (const p of foxParts()) made.push((await ex('create_mesh', { name: p.name, vertices: p.vertices, faces: p.faces, color: p.color }))?.created?.[0]?.uuid);
+	const fox = (await ex('group_objects', { name: 'Fox', memberUuids: made }))?.groupUuid ?? '';
+	h.check(ground?.created?.length === 1 && made.length === 7 && made.every(Boolean) && !!fox, '4. the agent builds the fox: 7 meshes from vertices, grouped (' + short(fox) + ')');
+	const rig = await ex('create_bones', { object: fox, space: 'world', ...foxBones() });
+	h.check(rig?.ok === true && rig.bones?.length === 21 && rig.parts?.length === 7, '4. create_bones: 21 bones, 7 skinned parts: ' + short(rig, 160));
+	const skinned = () =>
+		B.page.evaluate((uuid) => {
+			let n = 0;
+			window.__tp.test.v1.objectsGroup.subscribe((g) => g?.getObjectByProperty('uuid', uuid)?.traverse((o) => o.isSkinnedMesh && n++))();
+			return n;
+		}, fox);
+	await h.eventually(skinned, (n) => n === 7, '4. the rigged fox is in the agent\'s scene (7 skinned parts)', 30000);
+	const shot = { view: 'focus', uuid: fox, from: 'right', size: 384 };
+	const fPlain = await shoot(shot);
+	const fBones = await shoot({ ...shot, bones: true });
+	h.check(!!fBones.url && fBones.last?.rig?.bones?.models === 1 && fBones.last.rig.bones.bones === 21, `4. bones: true draws the fox's 21 bones (${short(fBones.last?.rig)})`);
+	h.check(differ(fPlain.sig, fBones.sig) > 150, `4. the built skeleton is in the picture (${differ(fPlain.sig, fBones.sig)} pixels differ from the plain shot)`);
+	// from the left: the front left leg is on that side of the fox
+	const fLeft = await shoot({ ...shot, from: 'left' });
+	const fW = await shoot({ ...shot, from: 'left', weights: 'legFL2' });
+	const fwr = fW.last?.rig?.weights;
+	const legMesh = (fwr?.meshes ?? []).find((m) => /legFL/.test(m.mesh));
+	h.check(!!fW.url && fwr?.bone === 'legFL2' && legMesh?.weighted > 0, `4. weights: "legFL2" counts the vertices of the front left leg that follow it (${short(fwr, 260)})`);
+	h.check((fwr?.meshes ?? []).filter((m) => m.weighted > 0).every((m) => /legFL/.test(m.mesh)), '4. and no other part follows that bone (a part follows only the bones that run through it)');
+	// the fox is orange (red by this count) in a plain shot; painted by weight it is blue but for that one leg
+	h.check(fW.red >= 8 && fW.red < fLeft.red / 4 && differ(fLeft.sig, fW.sig) > 150, `4. only the leg's middle is painted red (a thin leg in a shot of the whole fox), the rest of the fox blue (${fW.red} red pixels; the plain orange fox ${fLeft.red}; ${differ(fLeft.sig, fW.sig)} pixels differ)`);
+	const flow = await ex('create_flow_nodes', {
+		graph: fox,
+		nodes: [
+			{ ref: 'path', type: 'followpath', data: { points: walkLoop(), speed: WALK_SPEED, closed: true, smooth: true, align: true, pitch: false, bank: 0 } },
+			{ ref: 'walk', type: 'script', data: { label: 'Fox walk', inputs: [], code: WALK } }
+		]
+	});
+	h.check(!flow?.error && !flow?.partial, '4. Follow Path + the walk Script are created: ' + short(flow, 160));
+	const FEET = ['legFL3', 'legFR3', 'legHL3', 'legHR3'];
+	await h.eventually(() => ex('inspect_runtime', { motion: { object: fox, seconds: 1, feet: FEET } }), (x) => (x?.motion?.body?.speed ?? 0) > WALK_SPEED * 0.5, '4. the fox walks on the agent\'s page', 40000);
+	const fm = await ex('inspect_runtime', { motion: { object: fox, seconds: 5, feet: FEET } });
+	console.log('  fox motion ' + short(fm?.motion, 900));
+	const paws = fm?.motion?.feet ?? [];
+	h.check(paws.length === 4 && FEET.every((f) => paws.some((p) => p.foot === f)), `4. inspect {motion, feet} watches the four paws (${paws.map((p) => p.foot)})`);
+	h.check(paws.every((p) => p.steps >= 2 && p.lift > 0.005), `4. every paw steps and lifts (${paws.map((p) => p.steps + ' steps, lift ' + p.lift)})`);
+	h.check(paws.every((p) => p.sliding !== true), `4. no paw slides: the script plants them (${paws.map((p) => p.foot + ' worst ' + p.worstSlide + ' m')})`);
+	h.check(Math.abs((fm?.motion?.body?.speed ?? 0) - WALK_SPEED) < WALK_SPEED * 0.25, `4. the body travels at the path's speed (${fm?.motion?.body?.speed} m/s, ${WALK_SPEED} asked)`);
+	h.check(!/Sliding:/.test(fm?.motion?.say ?? ''), `4. and the answer says so (${fm?.motion?.say})`);
 	h.check((await h.pageErrors(A)).length === 0 && (await h.pageErrors(B)).length === 0, `no page errors (${JSON.stringify([...h.pageErrors(A), ...h.pageErrors(B)])})`);
 	await h.finish(browser);
 });

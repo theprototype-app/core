@@ -4,12 +4,13 @@
 // along the ground while planted — the "skating" a walk whose stride does not match its speed shows), with the body's
 // own travel beside it.
 //
-// READ-ONLY: it reads world matrices once per animation frame and writes nothing. The feet are found by name (a bone or
+// READ-ONLY: it reads world matrices once per drawn frame (96 union: at the end of the frame's pose pass) and writes nothing. The feet are found by name (a bone or
 // part whose name says foot / ankle, else toe; one per side), or named by the caller. A plant is the foot near its
 // LOCAL floor (the lowest it gets within ±0.6 s, so a walk up a ramp or stairs still reads), within a quarter of how
 // high it lifts; its slide is the ground travel while planted, each frame weighted by 2 - 2^(height / tolerance)
 // (the usual foot-skate measure: full on the floor, none at the tolerance). Pure analysis (`analyzeFoot`, `findFeet`) + one sampler with an injectable clock, so
-// tests/unit/motionInspect.test.js drives it with plain objects. Imports nothing.
+// tests/unit/motionInspect.test.js drives it with plain objects. Imports only the constraint hub's end-of-pose seam.
+import { oncePosed } from '../rig/constraintHub.js'; // 96 union: the frame as drawn (the one import)
 
 /** seconds watched when `seconds` is not given, and the bounds */
 export const MOTION_DEFAULT_S = 2;
@@ -160,17 +161,25 @@ function worldOf(node) {
 	return e ? [e[12], e[13], e[14]] : [0, 0, 0];
 }
 
-/** the next animation frame, or a stall after STALL_MS @returns {Promise<number | null>} */
+/**
+ * The next frame AS DRAWN, or a stall after STALL_MS. 96 union: the read is taken at the end of the frame's pose pass
+ * (constraintHub.oncePosed: mixer -> script -> gait -> constraints have run), never inside an animation-frame
+ * callback of our own: between frames the flow tick has already moved bodies for the next frame while their bones
+ * hold this one's pose. Measured on the union: the agent-bones fox, whose paws stay planted in every drawn frame,
+ * read as sliding 0.13 m in one plant from a callback.
+ * @returns {Promise<number | null>}
+ */
 function nextFrame() {
 	return new Promise((resolve) => {
 		let done = false;
 		const timer = setTimeout(() => {
 			if (!done) {
 				done = true;
+				forget();
 				resolve(null);
 			}
 		}, STALL_MS);
-		requestAnimationFrame((ms) => {
+		const forget = oncePosed((ms) => {
 			if (done) return;
 			done = true;
 			clearTimeout(timer);

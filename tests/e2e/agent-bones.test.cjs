@@ -61,12 +61,34 @@ const KNEES = ['legFL2', 'legFR2', 'legHL2', 'legHR2'];
  * GRADE A WALK the way the 96 prototype's measure_motion did, from the page's own frames: a foot is in contact
  * while it is within `contact` m of the ground straight below it (a ray past the fox itself); slide = how far it
  * moved over the ground WHILE in contact, summed. slidePerMetre = slide per metre walked, per foot.
+ * 96 union: every sampler here reads the frame AS DRAWN (DRAWN below: the scene's own render, once a frame). On the
+ * union one frame's pose is composed in two callbacks (the flow tick moves the body, Scene's task then runs mixer ->
+ * script -> gait -> constraints, and draws); a read from a callback of its own falls between frames and sees the
+ * body already moved for the next frame while the legs hold this one's pose, which is never on screen. Before the
+ * union (#764 alone) the script wrote body and bones in one callback, so the two reads were the same thing.
  */
+/** page-side source: `drawn(fn)` runs fn at the next frame's first render of the scene `group` sits in */
+const DRAWN = `(group) => {
+	let scene = group;
+	while (scene.parent) scene = scene.parent;
+	return (fn) => {
+		const prev = scene.onBeforeRender;
+		scene.onBeforeRender = function (...args) {
+			const now = document.timeline.currentTime;
+			if (now === scene.__drawnAt) return prev.apply(this, args);
+			scene.__drawnAt = now;
+			scene.onBeforeRender = prev;
+			fn();
+			return prev.apply(this, args);
+		};
+	};
+}`;
 const grade = (page, uuid, feet, seconds, contact) =>
 	page.evaluate(
-		({ uuid, feet, seconds, contact }) =>
+		({ uuid, feet, seconds, contact, drawnSrc }) =>
 			new Promise((resolve) =>
 				window.__tp.test.v1.objectsGroup.subscribe((group) => {
+					const drawn = (0, eval)('(' + drawnSrc + ')')(group);
 					const THREE = window.__tp.test.v1.THREE;
 					const root = group.getObjectByProperty('uuid', uuid);
 					const bones = feet.map((n) => root.getObjectByName(n));
@@ -113,12 +135,12 @@ const grade = (page, uuid, feet, seconds, contact) =>
 								feet: per.map((f, i) => ({ bone: feet[i], steps: f.steps, contact: r3(f.contactFrames / Math.max(1, frames)), slide: r3(f.slide), low: r3(f.low), high: r3(f.high) })),
 								slidePerMetre: r3(total / Math.max(1e-3, dist) / feet.length)
 							});
-						} else requestAnimationFrame(tick);
+						} else drawn(tick);
 					};
-					requestAnimationFrame(tick);
+					drawn(tick);
 				})()
 			),
-		{ uuid, feet, seconds, contact }
+		{ uuid, feet, seconds, contact, drawnSrc: DRAWN }
 	);
 
 /** how far the bones are from rest right now: the largest turn (degrees) and offset (m), and how many a script holds */
@@ -145,9 +167,10 @@ const restFacts = (page, uuid) =>
 /** samples of [shared effect clock, knee turns (degrees about their own x), root x, z, published distance] for `ms` */
 const sampleGait = (page, uuid, ms) =>
 	page.evaluate(
-		({ uuid, ms, knees }) =>
+		({ uuid, ms, knees, drawnSrc }) =>
 			new Promise((resolve) =>
 				window.__tp.test.v1.objectsGroup.subscribe((g) => {
+					const drawn = (0, eval)('(' + drawnSrc + ')')(g);
 					const s = window.__tp.test.v1;
 					const o = g.getObjectByProperty('uuid', uuid);
 					const bones = knees.map((n) => o.getObjectByName(n));
@@ -156,13 +179,13 @@ const sampleGait = (page, uuid, ms) =>
 					const tick = () => {
 						const t = s.flowRuntime.effectClockNow();
 						out.push([t, ...bones.map((b) => (2 * Math.atan2(b.quaternion.x, b.quaternion.w) * 180) / Math.PI), o.position.x, o.position.z]);
-						if (performance.now() - t0 < ms) requestAnimationFrame(tick);
+						if (performance.now() - t0 < ms) drawn(tick);
 						else resolve(out);
 					};
-					requestAnimationFrame(tick);
+					drawn(tick);
 				})()
 			),
-		{ uuid, ms, knees: KNEES }
+		{ uuid, ms, knees: KNEES, drawnSrc: DRAWN }
 	);
 
 const scriptErrorsOf = (page) => page.evaluate(() => new Promise((r) => window.__tp.test.v1.scriptErrors.subscribe((e) => r(e))()));

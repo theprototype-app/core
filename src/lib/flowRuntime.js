@@ -5077,6 +5077,40 @@ function updateJointReached() {
 	}
 }
 
+// ---- 96 R5: THE POSE STAGE — one fixed order for a part of an animated model ------------------
+// The flow tick is its own requestAnimationFrame loop (and in XR it is pumped BEFORE the mixers),
+// so a Script / Spin / Move on a bone used to land before or after the clip depending on which rAF
+// callback the browser ran first: the mixer overwrote it, or it overwrote the clip and the
+// constraints solved on the wrong pose. Parts are staged instead, and Scene's frame task runs
+//   preparePoseStage() -> tickAnimatedMixers() -> ... -> runPoseStage() -> tickConstraints()
+// i.e. MIXER -> SCRIPT -> CONSTRAINTS, every frame, on desktop and in XR alike. The effect's `base`
+// is the pose the mixer just wrote (so a script ADDS to the clip); channels the clip does not key
+// go back to the part's own base first, so an offset never accumulates frame on frame.
+
+/** uuid -> what the last flow tick asked of a staged part @type {Map<string, {object: any, base: any, anims: any[], time: number, ctx: any}>} */
+let poseStage = new Map();
+
+/** Before the mixers: staged parts back to their base (what the clip does not key stays put). */
+export function preparePoseStage() {
+	if (!poseStage.size) return;
+	for (const entry of poseStage.values()) if (entry.object.parent) restoreBase(entry.object, entry.base);
+}
+
+/** After every animation runtime, before constraints: the staged effects, on the clip's pose. */
+export function runPoseStage() {
+	if (!poseStage.size) return;
+	for (const entry of poseStage.values()) {
+		if (!entry.object.parent) continue;
+		const live = captureBase(entry.object);
+		for (const anim of entry.anims) applyAnimation(entry.object, live, anim, entry.time, entry.ctx);
+	}
+}
+
+/** test/debug view: the staged part uuids @returns {string[]} */
+export function poseStageDebug() {
+	return [...poseStage.keys()];
+}
+
 /** @param {any} object @param {any} base @param {any} anim @param {number} time @param {any} ctx */
 function applyAnimation(object, base, anim, time, ctx) {
 	const data = resolveInputs(anim, nodes, edges, time, ctx);
@@ -5945,6 +5979,7 @@ function noteFrameFailure(kind, error) {
 
 /** @param {number} now */
 function runTick(now) {
+	poseStage = new Map(); // 96 R5: refilled by this tick's effect pass
 	if (failTicksRemaining > 0) {
 		failTicksRemaining--;
 		throw new Error('forced tick failure (test hook)');
@@ -6100,8 +6135,11 @@ function runTick(now) {
 		}
 		if (!baseState.has(uuid)) baseState.set(uuid, captureBase(object));
 		const base = baseState.get(uuid);
+		// 96 R5: a PART of an animated model (a bone, a named node) is posed in the POSE STAGE —
+		// mixer -> these effects -> constraints, from Scene's frame task — so nothing here writes it
+		const staged = !!animImportsRef?.animatedPartRoot?.(object);
 		// reset to base, then let each animation add its offset
-		restoreBase(object, base);
+		if (!staged) restoreBase(object, base);
 		// 21-E3: EFFECTS evaluate on the pause-folded clock, so a paused world holds its
 		// pose and resumes where it froze instead of jumping the gap. Sounds/particles
 		// take the same clock below; value/HUD/game nodes keep the real one.
@@ -6111,6 +6149,11 @@ function runTick(now) {
 		const ordered = anims.some((/** @type {any} */ a) => MOTION_PHASE[a.type])
 			? [...anims].sort((/** @type {any} */ a, /** @type {any} */ b) => (MOTION_PHASE[a.type] ?? 0) - (MOTION_PHASE[b.type] ?? 0))
 			: anims;
+		if (staged) {
+			for (const anim of ordered) if (anim.type === 'bodywave') liveWaves.add(anim.id + '|' + object.uuid);
+			poseStage.set(uuid, { object, base, anims: ordered, time: effectTime(time), ctx });
+			return;
+		}
 		ordered.forEach((/** @type {any} */ anim) => {
 			if (anim.type === 'bodywave') liveWaves.add(anim.id + '|' + object.uuid);
 			applyAnimation(object, base, anim, effectTime(time), ctx);

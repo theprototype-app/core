@@ -219,5 +219,5 @@ h.run(async () => {
 
 	log = await page.evaluate(() => /** @type {any} */ (window).__focusLog);
 	console.log('focus log, all (' + log.length + '):\n' + log.slice(0, 16).join('\n---\n'));
-	await browser.close();
+	await h.finish(browser);
 });

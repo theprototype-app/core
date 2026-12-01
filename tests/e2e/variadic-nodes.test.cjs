@@ -173,7 +173,8 @@ h.run(async () => {
 	const socketTypes = await p.evaluate(() =>
 		['a', 'c', 'e'].map((k) => document.querySelector(`.svelte-flow__handle[data-nodeid="g"][data-handleid="${k}"]`)?.getAttribute('style') ?? '')
 	);
-	h.check(socketTypes.every((s) => s.includes('#f472b6')), 'every gate socket, the extras included, is painted boolean pink');
+	// 53 A2 (f12abf00): the hue is the theme token --socket-tint-<type>, not the literal #f472b6
+	h.check(socketTypes.every((s) => s.includes('var(--socket-tint-boolean)')), `every gate socket, the extras included, is painted with the boolean tint (${socketTypes.join(' | ')})`);
 
 	// --- 5. N1 groups: typed sockets, a removed socket's entry goes, ungroup, paste ----------
 	await focusNodes(p);

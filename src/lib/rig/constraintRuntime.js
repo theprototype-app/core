@@ -163,7 +163,7 @@ function rescan(group, now) {
 	owners = next;
 	for (const key of [...memos.keys()]) {
 		const [uuid, id] = key.split('|');
-		if (!next.get(uuid)?.list.some((c) => c.id === id)) memos.delete(key);
+		if (!next.get(uuid)?.list.some((/** @type {any} */ c) => c.id === id)) memos.delete(key);
 	}
 	// the order: targets and poles first, then each owner's nearest constrained ancestor
 	const depthOf = (/** @type {THREE.Object3D} */ o) => {

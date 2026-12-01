@@ -191,7 +191,7 @@ export function setProp(object, path, value) {
 }
 
 // the Inspector's names for the constraint kinds (ConstraintsSection), so two weights on one object read apart
-const CONSTRAINT_KIND_LABEL = /** @type {Record<string, string>} */ ({ lookat: 'Look at', copy: 'Copy transform', limit: 'Limit rotation', ik2: 'Two-bone IK', ikchain: 'Chain IK' });
+const CONSTRAINT_KIND_LABEL = /** @type {Record<string, string>} */ ({ lookat: 'Look at', copy: 'Copy transform', limit: 'Limit rotation', ik2: 'Two-bone IK', ikchain: 'Chain IK', follow: 'Damped follow', spring: 'Spring chain' });
 
 /**
  * A path's label ON this object: a constraint weight names its constraint ("Look at weight", "Chain IK weight 2"

@@ -541,7 +541,7 @@ export function applyConstraint(owner, c, resolve, opts = {}) {
 		blendFrom(owner, before, weight);
 		return { ok: true };
 	}
-	if (c.kind === 'follow') return applyFollow(owner, targetNode, c, weight, opts);
+	if (c.kind === 'follow') return applyFollow(owner, /** @type {THREE.Object3D} */ (targetNode), c, weight, opts);
 	// IK: the owner is the TIP; the joints are its ancestors
 	const joints = chainAbove(owner, c.kind === 'ik2' ? 2 : c.count, opts.stop ?? null);
 	if (!joints) return { ok: false, reason: 'chain too short' };

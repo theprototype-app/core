@@ -51,7 +51,7 @@ function tailModel(n = 4) {
 	return { group, model, root, tail };
 }
 
-/** run the runtime for `seconds` at `fps` (now in ms), calling `each(t)` before every frame */
+/** run the runtime for `seconds` at `fps` (now in ms), calling `each(t)` before every frame @param {number} seconds @param {number} fps */
 function run(seconds, fps, start = 1000, each = (/** @type {number} */ _t) => {}) {
 	const step = 1000 / fps;
 	let now = start;

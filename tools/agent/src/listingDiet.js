@@ -16,13 +16,17 @@ export const DIET = Object.freeze({
 	/** a description one level further in (a field of a field) */
 	inner: 64,
 	/** a standalone tool's own text stays whole up to here; a longer one with no written brief is cut to it */
-	tool: 500
+	tool: 500,
+	/** 107b-tier3: a rarer action whose lean field list costs this much or more lists no fields (askFirstSchema) */
+	askFirst: 150
 });
 
 /** the whole connector listing (the tools as tools/list sends them), in bytes: 107 T0 set 110 KB; 107b-int-1 raised it ONCE to
  * 125 KB for part 2 (claude:9, 29 Nov). The ceiling for all of part 2 is 135 KB / 55k measured tokens: past it, a third
- * tier as its own lane, never another raise. */
-export const LISTING_BUDGET = 125_000;
+ * tier as its own lane, never another raise. 107b-int-3 (wave 3 union) took the one raise to 135 KB (claude:9 ruling 29 Nov);
+ * after the 108 union it is the measured listing rounded UP to the next 2 KB, a ratchet and not headroom: 127,171 B on the
+ * 107b-int-3 union (30 Nov) -> 128,000. */
+export const LISTING_BUDGET = 128_000;
 
 /** @type {Set<string>} */
 const NONE = new Set();
@@ -160,6 +164,21 @@ export function leanSchema(schema) {
 		else out[k] = leanSchema(v);
 	}
 	return out;
+}
+
+/**
+ * 107b-tier3 — a THIRD-TIER action's schema as the listing carries it: no fields but the ones a consent text describes
+ * (confirmId / wait, word for word) and the `required` names. The agent reads what_can_you_do {tool, action} first; the
+ * tab checks the call against the full schema either way, and its refusal names that call.
+ * @param {any} schema the fine tool's own input schema @returns {any}
+ */
+export function askFirstSchema(schema) {
+	const consent = Object.entries(schema?.properties ?? {}).filter(([, p]) => typeof p?.description === 'string' && CONSENT.test(p.description));
+	return {
+		type: 'object',
+		...(consent.length ? { properties: Object.fromEntries(consent.map(([name, p]) => [name, leanSchema(p)])) } : {}),
+		...(Array.isArray(schema?.required) && schema.required.length ? { required: schema.required } : {})
+	};
 }
 
 /**

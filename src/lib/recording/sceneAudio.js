@@ -14,7 +14,7 @@
 //   openSceneAudioTrack()   a MediaStreamTrack for MediaRecorder (the live recorder's fallback path)
 //   createSceneAudioRing()  a rolling PCM ring of the last seconds (the moment buffer), stamped on the
 //                           performance clock the moment's frames use
-import { ensureAudioContext, bus, graphDebug, resumeAudio, BUS_NAMES } from '../audioEngine';
+import { ensureAudioContext, bus, graphDebug, resumeAudio, resumable, BUS_NAMES } from '../audioEngine';
 
 /** the buses a recording hears (never `voice`) */
 export const SCENE_BUSES = Object.freeze(BUS_NAMES.filter((b) => b !== 'voice'));
@@ -34,10 +34,10 @@ export function sceneAudioContext() {
 export async function runningSceneAudio() {
 	const ctx = sceneAudioContext();
 	if (!ctx) return null;
-	if (ctx.state === 'suspended') {
+	if (resumable(ctx.state)) {
 		resumeAudio();
 		// the resume promise is not awaited by resumeAudio; give it a moment
-		for (let i = 0; i < 10 && /** @type {string} */ (ctx.state) === 'suspended'; i++) await new Promise((r) => setTimeout(r, 20));
+		for (let i = 0; i < 10 && /** @type {string} */ (ctx.state) !== 'running'; i++) await new Promise((r) => setTimeout(r, 20));
 	}
 	return ctx.state === 'running' ? ctx : null;
 }

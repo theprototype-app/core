@@ -117,6 +117,15 @@
 	--nav-row-pad-y: var(--space-3);
 }
 
+/* 108 U1b — GUIDE MARKS (src/lib/ai/guideMarks.js draws them): the docs' annotation style (docs repo
+   tools/shots/lib/draw.cjs) — ONE warm accent on a dark halo, the same in every theme, because a mark sits on the
+   3D picture, not on chrome, and must never read as one of the app's own (blue) buttons or cards. */
+:root {
+	--mark: #ff7a45;
+	--mark-halo: rgba(12, 12, 18, 0.72);
+	--mark-on: #ffffff;
+}
+
 /* 53 (A1) — UI SCALE: the root font size follows Settings ▸ Accessibility ▸ UI scale, so every rem
    (all of Tailwind's spacing and type, the --fs-* tokens) scales with it; scripts/a11y-css.cjs
    does the same for every px length. `--ui-scale` is unset at 100 %, which computes to exactly the

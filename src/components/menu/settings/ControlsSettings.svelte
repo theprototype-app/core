@@ -11,7 +11,9 @@
 		'pinch zoom': ['touchpad', 'trackpad'],
 		'allow browser pinch zoom': ['accessibility', 'page zoom', 'ctrl+scroll'],
 		'wheel diagnostics': ['wheel', 'mouse', 'scroll', 'debug', 'steam deck'],
-		'pen only draws': ['stylus', 'pencil', 'palm', 'tablet', 'finger', 'touch', 'paint', 'uv']
+		'pen only draws': ['stylus', 'pencil', 'palm', 'tablet', 'finger', 'touch', 'paint', 'uv'],
+		'gizmo style': ['gizmo', 'transform', 'handles', 'move', 'rotate', 'resize', 'puck', 'touch puck', 'box', 'all in one', 'separate'],
+		'handle size': ['gizmo', 'handles', 'size']
 	};
 	for (const [row, words] of Object.entries(ROW_WORDS)) registerSettingsKeywords(row, words);
 </script>
@@ -83,6 +85,11 @@
 			<Toggle id="pen-only-draws" label="Pen only draws" bind:checked={$penOnlyDraws} />
 		</SettingRow>
 	</Section>
+
+	<!-- the Gizmo card (style, handle size, show only) loads with this page, not with the app (103 H7's boot rule) -->
+	{#await import('./GizmoSettings.svelte') then m}
+		<m.default />
+	{/await}
 
 	<Section variant="card" label="Diagnostics">
 		<SettingRow id="row-wheel-diagnostics" label="Wheel diagnostics" description="The last 8 wheel events over the viewport and how each was classified.">

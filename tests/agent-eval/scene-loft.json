@@ -1,0 +1,586 @@
+{
+	"$comment": "108 M3 (lane 108-loft): scene.json plus a drawn curve, three rings standing one above the other, a shelf with a book on it, and a sweep (Pipe) made earlier.",
+	"list_scene": {
+		"objects": [
+			{
+				"uuid": "floor-1",
+				"name": "Floor",
+				"type": "Mesh",
+				"geometry": {
+					"type": "Box",
+					"width": 10,
+					"height": 0.1,
+					"depth": 10
+				},
+				"position": [
+					0,
+					-0.05,
+					0
+				],
+				"color": "#8a8a8a"
+			},
+			{
+				"uuid": "table-1",
+				"name": "Table",
+				"type": "Mesh",
+				"geometry": {
+					"type": "Box",
+					"width": 1.6,
+					"height": 0.75,
+					"depth": 0.9
+				},
+				"position": [
+					0,
+					0.375,
+					0
+				],
+				"color": "#7a5230"
+			},
+			{
+				"uuid": "lamp-1",
+				"name": "Lamp",
+				"type": "Group",
+				"position": [
+					0.5,
+					0.75,
+					0
+				],
+				"children": [
+					"lampbase-1",
+					"shade-1",
+					"bulb-1"
+				]
+			},
+			{
+				"uuid": "lampbase-1",
+				"name": "Lamp base",
+				"type": "Mesh",
+				"geometry": {
+					"type": "Cylinder",
+					"radiusTop": 0.05,
+					"radiusBottom": 0.1,
+					"height": 0.4
+				},
+				"position": [
+					0,
+					0.2,
+					0
+				],
+				"parent": "lamp-1",
+				"color": "#333333"
+			},
+			{
+				"uuid": "shade-1",
+				"name": "Lamp shade",
+				"type": "Mesh",
+				"geometry": {
+					"type": "Cone",
+					"radius": 0.2,
+					"height": 0.25
+				},
+				"position": [
+					0,
+					0.5,
+					0
+				],
+				"parent": "lamp-1",
+				"color": "#f2e6c9"
+			},
+			{
+				"uuid": "bulb-1",
+				"name": "Lamp light",
+				"type": "PointLight",
+				"position": [
+					0,
+					0.45,
+					0
+				],
+				"parent": "lamp-1",
+				"intensity": 2
+			},
+			{
+				"uuid": "crate-1",
+				"name": "Crate",
+				"type": "Mesh",
+				"geometry": {
+					"type": "Box",
+					"width": 0.6,
+					"height": 0.6,
+					"depth": 0.6
+				},
+				"position": [
+					-2,
+					0.3,
+					1
+				],
+				"color": "#a0703c"
+			},
+			{
+				"uuid": "ball-1",
+				"name": "Ball",
+				"type": "Mesh",
+				"geometry": {
+					"type": "Sphere",
+					"radius": 0.25
+				},
+				"position": [
+					-1,
+					1.5,
+					0
+				],
+				"color": "#2a6fdb"
+			},
+			{
+				"uuid": "door-1",
+				"name": "Door",
+				"type": "Mesh",
+				"geometry": {
+					"type": "Box",
+					"width": 1,
+					"height": 2.1,
+					"depth": 0.08
+				},
+				"position": [
+					0,
+					1.05,
+					-5
+				],
+				"color": "#5b3a1e"
+			},
+			{
+				"uuid": "sun-1",
+				"name": "Sun",
+				"type": "DirectionalLight",
+				"position": [
+					5,
+					10,
+					5
+				],
+				"intensity": 3
+			},
+			{
+				"uuid": "curve-1",
+				"name": "Curve",
+				"type": "Mesh",
+				"geometry": {
+					"type": "Vector",
+					"kind": "path",
+					"closed": false,
+					"points": 7,
+					"smooth": true
+				},
+				"position": [
+					2,
+					1,
+					0
+				],
+				"color": "#1d2433"
+			},
+			{
+				"uuid": "ring-1",
+				"name": "Ring",
+				"type": "Mesh",
+				"geometry": {
+					"type": "Vector",
+					"kind": "ellipse",
+					"width": 0.3,
+					"height": 0.3
+				},
+				"position": [
+					3,
+					0.01,
+					1
+				],
+				"rotation": [
+					-1.5708,
+					0,
+					0
+				],
+				"color": "#4f8cff"
+			},
+			{
+				"uuid": "ring-2",
+				"name": "Ring",
+				"type": "Mesh",
+				"geometry": {
+					"type": "Vector",
+					"kind": "ellipse",
+					"width": 0.5,
+					"height": 0.5
+				},
+				"position": [
+					3,
+					0.3,
+					1
+				],
+				"rotation": [
+					-1.5708,
+					0,
+					0
+				],
+				"color": "#4f8cff"
+			},
+			{
+				"uuid": "ring-3",
+				"name": "Ring",
+				"type": "Mesh",
+				"geometry": {
+					"type": "Vector",
+					"kind": "ellipse",
+					"width": 0.2,
+					"height": 0.2
+				},
+				"position": [
+					3,
+					0.6,
+					1
+				],
+				"rotation": [
+					-1.5708,
+					0,
+					0
+				],
+				"color": "#4f8cff"
+			},
+			{
+				"uuid": "shelf-1",
+				"name": "Shelf",
+				"type": "Group",
+				"position": [
+					-3,
+					0,
+					-2
+				],
+				"children": [
+					"board-1",
+					"board-2",
+					"side-1",
+					"side-2",
+					"book-1"
+				]
+			},
+			{
+				"uuid": "board-1",
+				"name": "Shelf board",
+				"type": "Mesh",
+				"geometry": {
+					"type": "Box",
+					"width": 1,
+					"height": 0.03,
+					"depth": 0.3
+				},
+				"position": [
+					0,
+					0.4,
+					0
+				],
+				"parent": "shelf-1"
+			},
+			{
+				"uuid": "board-2",
+				"name": "Shelf board",
+				"type": "Mesh",
+				"geometry": {
+					"type": "Box",
+					"width": 1,
+					"height": 0.03,
+					"depth": 0.3
+				},
+				"position": [
+					0,
+					0.8,
+					0
+				],
+				"parent": "shelf-1"
+			},
+			{
+				"uuid": "side-1",
+				"name": "Shelf side",
+				"type": "Mesh",
+				"geometry": {
+					"type": "Box",
+					"width": 0.03,
+					"height": 1,
+					"depth": 0.3
+				},
+				"position": [
+					-0.5,
+					0.5,
+					0
+				],
+				"parent": "shelf-1"
+			},
+			{
+				"uuid": "side-2",
+				"name": "Shelf side",
+				"type": "Mesh",
+				"geometry": {
+					"type": "Box",
+					"width": 0.03,
+					"height": 1,
+					"depth": 0.3
+				},
+				"position": [
+					0.5,
+					0.5,
+					0
+				],
+				"parent": "shelf-1"
+			},
+			{
+				"uuid": "book-1",
+				"name": "Book",
+				"type": "Mesh",
+				"geometry": {
+					"type": "Box",
+					"width": 0.04,
+					"height": 0.25,
+					"depth": 0.18
+				},
+				"position": [
+					0.1,
+					0.55,
+					0
+				],
+				"parent": "shelf-1"
+			},
+			{
+				"uuid": "pipe-1",
+				"name": "Pipe",
+				"type": "Mesh",
+				"geometry": {
+					"type": "Loft",
+					"mode": "sweep",
+					"twist": 0,
+					"scaleStart": 1,
+					"scaleEnd": 1,
+					"segments": 64,
+					"smooth": true,
+					"caps": true
+				},
+				"position": [
+					1,
+					0.5,
+					2
+				],
+				"color": "#b0b4ba"
+			}
+		],
+		"count": 10
+	},
+	"status": {
+		"joined": true,
+		"you": {
+			"peerId": "me-1",
+			"name": "Alex",
+			"role": "host",
+			"you": true
+		},
+		"role": "host",
+		"canEdit": true,
+		"access": "edit",
+		"openQuestions": [],
+		"users": [
+			{
+				"peerId": "me-1",
+				"name": "Alex",
+				"you": true
+			}
+		]
+	},
+	"where_are_users": {
+		"users": [
+			{
+				"peerId": "me-1",
+				"name": "Alex",
+				"you": true,
+				"position": [
+					0,
+					1.6,
+					4
+				],
+				"yaw": 3.14159,
+				"forward": [
+					0,
+					0,
+					-1
+				],
+				"floor": 0,
+				"ahead1_5m": [
+					0,
+					0,
+					2.5
+				],
+				"ahead3m": [
+					0,
+					0,
+					1
+				]
+			}
+		]
+	},
+	"describe": {
+		"default": {
+			"object": {
+				"name": "",
+				"visible": true,
+				"castShadow": true,
+				"receiveShadow": true,
+				"renderOrder": 0,
+				"frustumCulled": true,
+				"clickThrough": false
+			},
+			"physics": {
+				"mode": "auto",
+				"mass": 1,
+				"restitution": 0.3,
+				"friction": 0.5,
+				"collider": "box",
+				"sensor": false,
+				"lock.rx": false,
+				"lock.ry": false,
+				"lock.rz": false,
+				"lock.px": false,
+				"lock.py": false,
+				"lock.pz": false,
+				"ccd": "scene",
+				"gravityScale": null
+			},
+			"tags": {
+				"": []
+			},
+			"layer": {
+				"": null
+			}
+		},
+		"crate-1": {
+			"object": {
+				"name": "Crate",
+				"visible": true,
+				"castShadow": true,
+				"receiveShadow": true,
+				"renderOrder": 0,
+				"frustumCulled": true,
+				"clickThrough": false
+			},
+			"physics": {
+				"mode": "dynamic",
+				"mass": 5,
+				"restitution": 0.3,
+				"friction": 0.5,
+				"collider": "box",
+				"sensor": false,
+				"lock.rx": false,
+				"lock.ry": false,
+				"lock.rz": false,
+				"lock.px": false,
+				"lock.py": false,
+				"lock.pz": false,
+				"ccd": "scene",
+				"gravityScale": null
+			},
+			"tags": {
+				"": [
+					"crate"
+				]
+			},
+			"layer": {
+				"": null
+			}
+		},
+		"ball-1": {
+			"object": {
+				"name": "Ball",
+				"visible": true,
+				"castShadow": true,
+				"receiveShadow": true,
+				"renderOrder": 0,
+				"frustumCulled": true,
+				"clickThrough": false
+			},
+			"physics": {
+				"mode": "dynamic",
+				"mass": 0.5,
+				"restitution": 0.3,
+				"friction": 0.5,
+				"collider": "sphere",
+				"sensor": false,
+				"lock.rx": false,
+				"lock.ry": false,
+				"lock.rz": false,
+				"lock.px": false,
+				"lock.py": false,
+				"lock.pz": false,
+				"ccd": "scene",
+				"gravityScale": null
+			},
+			"tags": {
+				"": [
+					"coin",
+					"pickup",
+					"shiny"
+				]
+			},
+			"layer": {
+				"": null
+			}
+		},
+		"door-1": {
+			"object": {
+				"name": "Door",
+				"visible": true,
+				"castShadow": true,
+				"receiveShadow": true,
+				"renderOrder": 0,
+				"frustumCulled": true,
+				"clickThrough": false
+			},
+			"physics": {
+				"mode": "static",
+				"mass": 1,
+				"restitution": 0.3,
+				"friction": 0.5,
+				"collider": "box",
+				"sensor": false,
+				"lock.rx": false,
+				"lock.ry": false,
+				"lock.rz": false,
+				"lock.px": false,
+				"lock.py": false,
+				"lock.pz": false,
+				"ccd": "scene",
+				"gravityScale": null
+			},
+			"tags": {
+				"": [
+					"door"
+				]
+			},
+			"layer": {
+				"": null
+			}
+		},
+		"bulb-1": {
+			"object": {
+				"name": "Lamp light",
+				"visible": true
+			},
+			"light": {
+				"color": "#ffe2b0",
+				"intensity": 2,
+				"distance": 0,
+				"decay": 2,
+				"castShadow": true,
+				"shadow.mapSize": 1024,
+				"shadow.bias": 0,
+				"shadow.softness": 1
+			},
+			"tags": {
+				"": []
+			},
+			"layer": {
+				"": null
+			}
+		}
+	}
+}

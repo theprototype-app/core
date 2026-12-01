@@ -1,5 +1,5 @@
 {
-	"recordedAt": "2026-11-29T13:45:54.012Z",
+	"recordedAt": "2026-11-29T17:03:32.805Z",
 	"settings": {
 		"Theme": {
 			"rows": [
@@ -382,6 +382,7 @@
 		},
 		"Show touch controls": {
 			"rows": [
+				"Gizmo style",
 				"Show helpers in Play",
 				"Show in edit",
 				"Show touch controls",
@@ -394,6 +395,7 @@
 		},
 		"Show in edit": {
 			"rows": [
+				"Give tasks to my Assistant",
 				"HUD editor: show / bring to front / hide",
 				"Node editor: show / bring to front / hide",
 				"Open and close my panels",
@@ -563,8 +565,8 @@
 			],
 			"sections": [
 				"Interface",
+				"Controls",
 				"Shortcuts",
-				"Scene",
 				"VR"
 			]
 		},
@@ -894,12 +896,15 @@
 				"Change the scene lights",
 				"Change the sky",
 				"Customize buttons",
+				"Give tasks to my Assistant",
+				"Guide marks from Claude",
 				"Move my view",
 				"Nothing yet",
 				"Open and close my panels",
 				"Open code for me",
 				"Press game buttons for me",
 				"Press my Undo and Redo",
+				"See the controls in my open panels",
 				"Simplify mesh… (fewer triangles, one undo step)",
 				"Start and stop Play for me",
 				"Touch tools",
@@ -919,6 +924,8 @@
 				"Change the post effects",
 				"Change the scene lights",
 				"Change the sky",
+				"Give tasks to my Assistant",
+				"Guide marks from Claude",
 				"Move my view",
 				"Nothing yet",
 				"Open and close my panels",
@@ -927,6 +934,7 @@
 				"Press my Undo and Redo",
 				"Redo",
 				"Redo (alternative)",
+				"See the controls in my open panels",
 				"Start and stop Play for me",
 				"Touch tools"
 			],
@@ -1757,9 +1765,7 @@
 		},
 		"Grid size": {
 			"rows": [
-				"Gizmo style",
 				"Grid size",
-				"Handle size",
 				"Placement preview",
 				"Preview triangle budget",
 				"Shadow quality",
@@ -2056,11 +2062,9 @@
 				"Draw repeated kit pieces together",
 				"Edit mesh wireframe colour",
 				"GPU fluid",
-				"Gizmo style",
 				"Grid colour",
 				"Grid opacity",
 				"Grid size",
-				"Handle size",
 				"Include VR button",
 				"Keep automatic checkpoints",
 				"Length",
@@ -2575,6 +2579,8 @@
 				"Change the sky",
 				"Cinematic view on / off (bounced light and reflections)",
 				"Edit mesh wireframe colour",
+				"Give tasks to my Assistant",
+				"Guide marks from Claude",
 				"Invert look Y",
 				"LOD levels",
 				"Light helper length",
@@ -2585,6 +2591,7 @@
 				"Press game buttons for me",
 				"Press my Undo and Redo",
 				"Scene shadow quality",
+				"See the controls in my open panels",
 				"Selection wireframe",
 				"Shadow quality",
 				"Show helpers in Play",
@@ -2771,11 +2778,9 @@
 				"Draw repeated kit pieces together",
 				"Edit mesh wireframe colour",
 				"GPU fluid",
-				"Gizmo style",
 				"Grid colour",
 				"Grid opacity",
 				"Grid size",
-				"Handle size",
 				"Import defaults",
 				"Keep automatic checkpoints",
 				"LOD 1 keeps",
@@ -2848,6 +2853,8 @@
 			"rows": [
 				"Allow browser pinch zoom",
 				"Double-click to open notes",
+				"Gizmo style",
+				"Handle size",
 				"Pen only draws",
 				"Pinch zoom",
 				"Reverse trackpad pan",
@@ -2865,6 +2872,8 @@
 			"rows": [
 				"Allow browser pinch zoom",
 				"Double-click to open notes",
+				"Gizmo style",
+				"Handle size",
 				"Pen only draws",
 				"Pinch zoom",
 				"Reverse trackpad pan",
@@ -3111,8 +3120,8 @@
 			],
 			"sections": [
 				"Interface",
+				"Controls",
 				"Shortcuts",
-				"Scene",
 				"VR"
 			]
 		},
@@ -3316,6 +3325,8 @@
 				"Change the scene lights",
 				"Change the sky",
 				"Coding agents",
+				"Give tasks to my Assistant",
+				"Guide marks from Claude",
 				"Let AI agents join as guests",
 				"Move my view",
 				"Nothing yet",
@@ -3323,6 +3334,7 @@
 				"Open code for me",
 				"Press game buttons for me",
 				"Press my Undo and Redo",
+				"See the controls in my open panels",
 				"Start and stop Play for me",
 				"Voice typing"
 			],
@@ -3461,8 +3473,8 @@
 			"sections": [
 				"Interface",
 				"Accessibility",
-				"Shortcuts",
-				"Scene"
+				"Controls",
+				"Shortcuts"
 			]
 		},
 		"menu": {
@@ -3545,6 +3557,7 @@
 				"Editor tour",
 				"Fly with WASD",
 				"Gizmo style",
+				"Handle size",
 				"Look sensitivity",
 				"Node editor mouse",
 				"Pen only draws",
@@ -3561,8 +3574,7 @@
 				"Interface",
 				"Controls",
 				"Input",
-				"Shortcuts",
-				"Scene"
+				"Shortcuts"
 			]
 		},
 		"keyboard": {
@@ -3633,9 +3645,11 @@
 				"Frame all nodes (Home)",
 				"Frame the selected nodes (all when none are selected)",
 				"Frame the selection with the PiP's camera",
+				"Gizmo style",
 				"Group the selection",
 				"Grow the selection (faces)",
 				"HUD editor: show / bring to front / hide",
+				"Handle size",
 				"Hold and drag to pan, whatever the tool (no middle button needed)",
 				"Hold while moving: snap the nearest corner onto a corner or edge middle",
 				"Invert the selection (any mode)",
@@ -3777,11 +3791,9 @@
 				"Draw repeated kit pieces together",
 				"Edit mesh wireframe colour",
 				"GPU fluid",
-				"Gizmo style",
 				"Grid colour",
 				"Grid opacity",
 				"Grid size",
-				"Handle size",
 				"Keep automatic checkpoints",
 				"Length",
 				"Light helper length",
@@ -3964,6 +3976,8 @@
 				"Change the scene lights",
 				"Change the sky",
 				"Coding agents",
+				"Give tasks to my Assistant",
+				"Guide marks from Claude",
 				"Keep sent pictures in Explorer",
 				"Move my view",
 				"Nothing yet",
@@ -3972,6 +3986,7 @@
 				"Press game buttons for me",
 				"Press my Undo and Redo",
 				"Rigging and animation services",
+				"See the controls in my open panels",
 				"Start and stop Play for me",
 				"Voice typing",
 				"Your own GPU box"
@@ -4081,6 +4096,8 @@
 				"Change the sky",
 				"Clear saved session",
 				"Diagnostics",
+				"Give tasks to my Assistant",
+				"Guide marks from Claude",
 				"Hide my IP",
 				"Let AI agents join as guests",
 				"Limit floods from peers",
@@ -4093,6 +4110,7 @@
 				"Press game buttons for me",
 				"Press my Undo and Redo",
 				"Require approval to join",
+				"See the controls in my open panels",
 				"Session size",
 				"Show where AI agents look",
 				"Signaling server",
@@ -4646,6 +4664,8 @@
 				"Change the scene lights",
 				"Change the sky",
 				"Error reports",
+				"Give tasks to my Assistant",
+				"Guide marks from Claude",
 				"Hide my IP",
 				"Move my view",
 				"Nothing yet",
@@ -4654,6 +4674,7 @@
 				"Press game buttons for me",
 				"Press my Undo and Redo",
 				"Recording the last 10 s",
+				"See the controls in my open panels",
 				"Start and stop Play for me",
 				"Usage counts"
 			],
@@ -4898,6 +4919,8 @@
 				"Dock resizes the viewport",
 				"Explorer: show / bring to front / hide",
 				"Flow code: open it in the Code window",
+				"Give tasks to my Assistant",
+				"Guide marks from Claude",
 				"HUD editor: show / bring to front / hide",
 				"High contrast",
 				"Hold and drag to pan, whatever the tool (no middle button needed)",
@@ -4920,6 +4943,7 @@
 				"Reset panel positions",
 				"Reverse trackpad pan",
 				"Right sidebar: show / hide",
+				"See the controls in my open panels",
 				"Shader editor: show / bring to front / hide",
 				"Show viewport sidebar handles",
 				"Spatial voice",
@@ -4980,7 +5004,7 @@
 			"sections": [
 				"Interface",
 				"Accessibility",
-				"Scene",
+				"Controls",
 				"VR"
 			]
 		},
@@ -5082,6 +5106,8 @@
 				"Focus mode — maximize the area under the pointer (the viewport alone, or a docked window filling the window); again to restore",
 				"GPU fluid",
 				"Ghost hands",
+				"Give tasks to my Assistant",
+				"Guide marks from Claude",
 				"Height",
 				"Hold to move vertex",
 				"Import defaults",
@@ -5114,6 +5140,7 @@
 				"Reset tips",
 				"Reverse trackpad pan",
 				"Rigging and animation services",
+				"See the controls in my open panels",
 				"Show everything",
 				"Show my status",
 				"Show where AI agents look",

@@ -19,6 +19,13 @@ import { installFaceDriver } from './gizmoControls.js';
 
 const TOUCH_SLACK = 22;
 const MOUSE_SLACK = 7;
+/** a finger's 44 px target, as a radius: the touch layout's knob and plane squares take every press this near
+ * their centre (an invisible area round a slim drawing), except one ON another handle's drawing */
+const TOUCH_ZONE = 23;
+/** the tool the knob switches to on a tap (the touch layout) @type {Record<string, string>} */
+const NEXT_TOOL = { translate: 'rotate', rotate: 'scale', scale: 'translate' };
+/** the toolbar's own words for the tools @type {Record<string, string>} */
+const TOOL_WORD = { translate: 'Move', rotate: 'Rotate', scale: 'Scale' };
 
 const _v1 = new THREE.Vector3();
 const _v2 = new THREE.Vector3();
@@ -28,6 +35,11 @@ const _wa = new THREE.Vector3();
 const _wb = new THREE.Vector3();
 const _q = new THREE.Vector3();
 const _plane = new THREE.Plane();
+const _sa = new THREE.Vector3();
+const _sb = new THREE.Vector3();
+const _sc = new THREE.Vector3();
+const _sd = new THREE.Vector3();
+const _se = new THREE.Vector3();
 const _m = new THREE.Matrix4();
 const _quat = new THREE.Quaternion();
 const _ident = new THREE.Quaternion();
@@ -69,7 +81,8 @@ function mesh(g, opacity = 1) {
  *   obj: THREE.Object3D, meshes: THREE.Mesh[], baseOpacity: number[],
  *   hit: any, tap?: boolean, own?: string, shiftMode?: string, shiftAxis?: string,
  *   inAll?: boolean, inTool?: boolean, flip?: string, dir?: THREE.Vector3, normal?: THREE.Vector3,
- *   corner?: THREE.Vector3, face?: {i: number, s: number}, extra?: boolean, hidden?: boolean, arcK?: number
+ *   corner?: THREE.Vector3, face?: {i: number, s: number}, extra?: boolean, hidden?: boolean, arcK?: number,
+ *   layout?: string, zone?: number, cycle?: boolean
  * }} Handle
  */
 
@@ -178,30 +191,58 @@ function knob(kind, tool, mode, axis, color, at, r, frame = 'space') {
 }
 
 // --- the B set (also the puck's per-axis handles and D's move arrows) ---
-/** @param {{extra?: boolean, scale?: number}} [o] @returns {Handle[]} */
+/**
+ * `touch`: THE TOUCH LAYOUT (#778 follow-up), drawn instead of the plain set while a finger has All in one on
+ * the active tool's handles (`tc.touchTools`). The same drawings, the same sizes, further apart: the arrows
+ * start at 0.32 instead of 0.1 (the knob's 44 px area sits inside their feet), the plane squares sit at 0.38
+ * instead of 0.17 and the resize cubes at 0.45 instead of 0.31, so each has 44 px a finger can take. The knob
+ * is in every tool there and a tap on it switches the tool; the plane squares and the knob take every press
+ * within 22 px of their centre (`zone`). Measured by suite gizmo-touch-default on three phone sizes.
+ * @param {{extra?: boolean, scale?: number, touch?: boolean}} [o] @returns {Handle[]} */
 function bHandles(o = {}) {
 	const k = o.scale ?? 1;
+	const t = !!o.touch;
+	const r0 = (t ? 0.32 : 0.1) * k;
+	const pa = (t ? 0.38 : 0.17) * k;
+	const ca = (t ? 0.45 : 0.31) * k;
 	const X = AXIS.X, Y = AXIS.Y, Z = AXIS.Z;
 	/** @type {Handle[]} */
 	const hs = [
-		arrow('arrows', 'translate', 'X', X, 'x', 0.1 * k, 0.62 * k, 0.012 * k),
-		arrow('arrows', 'translate', 'Y', Y, 'y', 0.1 * k, 0.62 * k, 0.012 * k),
-		arrow('arrows', 'translate', 'Z', Z, 'z', 0.1 * k, 0.62 * k, 0.012 * k),
-		planeSquare('XY', 'Z', X, Y, 'z', 0.17 * k, 0.05 * k),
-		planeSquare('YZ', 'X', Y, Z, 'x', 0.17 * k, 0.05 * k),
-		planeSquare('XZ', 'Y', X, Z, 'y', 0.17 * k, 0.05 * k),
+		arrow('arrows', 'translate', 'X', X, 'x', r0, 0.62 * k, 0.012 * k),
+		arrow('arrows', 'translate', 'Y', Y, 'y', r0, 0.62 * k, 0.012 * k),
+		arrow('arrows', 'translate', 'Z', Z, 'z', r0, 0.62 * k, 0.012 * k),
+		planeSquare('XY', 'Z', X, Y, 'z', pa, 0.05 * k),
+		planeSquare('YZ', 'X', Y, Z, 'x', pa, 0.05 * k),
+		planeSquare('XZ', 'Y', X, Z, 'y', pa, 0.05 * k),
 		ring('rings', 'X', X, Y, Z, 'x', 0.47 * k, 0.008 * k, 0, Math.PI / 2),
 		ring('rings', 'Y', Y, Z, X, 'y', 0.47 * k, 0.008 * k, 0, Math.PI / 2),
 		ring('rings', 'Z', Z, X, Y, 'z', 0.47 * k, 0.008 * k, 0, Math.PI / 2),
-		cube('cubes', 'scale', 'scale', 'X', X, 'x', 0.31 * k, 0.024 * k),
-		cube('cubes', 'scale', 'scale', 'Y', Y, 'y', 0.31 * k, 0.024 * k),
-		cube('cubes', 'scale', 'scale', 'Z', Z, 'z', 0.31 * k, 0.024 * k)
+		cube('cubes', 'scale', 'scale', 'X', X, 'x', ca, 0.024 * k),
+		cube('cubes', 'scale', 'scale', 'Y', Y, 'y', ca, 0.024 * k),
+		cube('cubes', 'scale', 'scale', 'Z', Z, 'z', ca, 0.024 * k)
 	];
 	const centre = knob('knob', 'scale', 'scale', 'XYZ', 'n', new THREE.Vector3(), 0.042 * k);
 	centre.own = 'even';
 	centre.shiftMode = 'translate';
 	centre.shiftAxis = 'XYZ';
 	hs.push(centre);
+	if (t) {
+		for (const h of hs) {
+			h.layout = 'touch';
+			if (h.kind === 'planes') h.zone = TOUCH_ZONE;
+		}
+		// the tool switch: a thin ring round the knob says it does something else than the handles; a tap on it
+		// goes move -> rotate -> scale; a drag does the tool's own free gesture (move in the view, turn freely,
+		// resize evenly)
+		const ringMesh = mesh(geo('knobring', () => new THREE.RingGeometry(1.5, 1.8, 40)), 0.8);
+		ringMesh.scale.setScalar(0.042 * k);
+		centre.obj.add(ringMesh);
+		centre.meshes.push(ringMesh);
+		centre.baseOpacity.push(0.8);
+		centre.cycle = true;
+		centre.tap = true;
+		centre.zone = TOUCH_ZONE;
+	}
 	if (o.extra) for (const h of hs) h.extra = true;
 	return hs;
 }
@@ -232,6 +273,14 @@ function scoreHandle(/** @type {Handle} */ h, /** @type {THREE.Ray} */ ray, /** 
 	const mw = h.obj.matrixWorld;
 	const scale = _v2.setFromMatrixScale(mw).x || 1;
 	const hit = h.hit;
+	if (h.zone && slack === TOUCH_SLACK) {
+		// the touch layout: a press within the zone (screen px from the handle's centre) takes it, unless it
+		// lands on another handle's drawing (a line scores 0 there and wins; a knob or cube scores below 0)
+		_p.copy(hit.type === 'point' ? hit.p : hit.c).applyMatrix4(mw);
+		const wpp = worldPerPx(tc, _p);
+		const dpx = Math.sqrt(Math.max(0, ray.distanceSqToPoint(_p))) / wpp;
+		if (dpx <= h.zone) return hit.type === 'point' ? Math.min(0.5, dpx - (hit.r * scale) / wpp) : 0.5;
+	}
 	if (hit.type === 'point') {
 		_p.copy(hit.p).applyMatrix4(mw);
 		const d = Math.sqrt(Math.max(0, ray.distanceSqToPoint(_p)));
@@ -306,6 +355,8 @@ class Face {
 		/** @type {any} */
 		this.tc = null;
 		this.expanded = false;
+		/** the knob tap's tool-name flash @type {any} */
+		this.flashTimer = undefined;
 		/** the drag a handle owns (the even knob; D's face / corner) @type {any} */
 		this.drag0 = null;
 		this.root.updateMatrixWorld = (force) => {
@@ -357,8 +408,14 @@ class Face {
 
 	/** is this handle on show right now? @param {Handle} h @param {any} tc */
 	shown(h, tc) {
+		// B's two layouts: the touch one while a finger has the active tool's handles, the plain one otherwise
+		if (h.layout && (h.layout === 'touch') !== !!tc.touchTools) return false;
 		if (tc.hiddenKinds.has(h.kind)) return false;
+		// the resize rule (gizmoOrientation.js): a frame that is not on the object's own axes offers the even
+		// resize only; a per-axis resize there would need a shear the transform cannot hold
+		if (tc.uniformScaleOnly && h.mode === 'scale' && h.axis !== 'XYZ') return false;
 		if (h.extra) return this.expanded;
+		if (h.cycle) return true;
 		const tool = tc._toolMode ?? tc.mode;
 		if (tc.handleSet === 'all') return h.inAll !== false;
 		return h.inTool !== false && h.tool === tool;
@@ -388,6 +445,8 @@ class Face {
 				const sx = _v1.x < 0 ? -1 : 1, sy = _v1.y < 0 ? -1 : 1, sz = _v1.z < 0 ? -1 : 1;
 				h.obj.scale.set(h.normal?.x ? 1 : sx, h.normal?.y ? 1 : sy, h.normal?.z ? 1 : sz);
 			}
+			// the knob's tool-switch ring faces the eye
+			if (h.cycle && h.meshes[1]) h.meshes[1].quaternion.copy(_quat.copy(q).invert().multiply(tc.camera.quaternion));
 			let fade = 1;
 			if (h.kind === 'arrows' && h.dir) {
 				const a = Math.abs(h.dir.dot(_v1));
@@ -398,6 +457,10 @@ class Face {
 				if (a < 0.12) fade = 0;
 				else if (a < 0.25) fade = (a - 0.12) / 0.13;
 			}
+			// the touch layout: a plane square that lies on an arrow on screen (the YZ square behind the X arrow from
+			// a camera looking down the diagonal) is not drawn, as an edge-on one is not: its area would take the
+			// arrow's presses, and a finger could not aim at it anyway. Turning the view brings it back.
+			if (fade > 0 && h.zone && h.kind === 'planes' && this.onAnArrow(h, tc, s, q)) fade = 0;
 			h.hidden = fade === 0;
 			const hot = active?.handle === h;
 			const dim = tc.dragging && !hot ? 0.25 : 1;
@@ -408,6 +471,23 @@ class Face {
 				m.opacity = h.baseOpacity[i] * fade * dim;
 			}
 		}
+	}
+
+	/** is a touch-layout plane square's centre within its zone of an arrow's line on screen?
+	 * @param {Handle} h @param {any} tc @param {number} s @param {THREE.Quaternion} q */
+	onAnArrow(h, tc, s, q) {
+		const el = tc.domElement;
+		const W = el?.clientWidth || 800, H = el?.clientHeight || 600;
+		const px = (/** @type {THREE.Vector3} */ v) => v.project(tc.camera).set(((v.x + 1) / 2) * W, ((1 - v.y) / 2) * H, 0);
+		const c = px(_sa.copy(tc.worldPosition));
+		const p = px(_sb.copy(h.hit.c).multiply(h.obj.scale).applyQuaternion(q).multiplyScalar(s).add(tc.worldPosition));
+		for (const a of [AXIS.X, AXIS.Y, AXIS.Z]) {
+			const e = px(_sc.copy(a).applyQuaternion(q).multiplyScalar(0.62 * s).add(tc.worldPosition));
+			const len2 = e.distanceToSquared(c);
+			const t = len2 > 0 ? Math.max(0, Math.min(1, _sd.copy(p).sub(c).dot(_se.copy(e).sub(c)) / len2)) : 0;
+			if (p.distanceTo(_sd.copy(c).lerp(e, t)) < (h.zone ?? 0)) return true;
+		}
+		return false;
 	}
 
 	/** the handle under a ray, as {handle, mode, axis, ...} or null @param {THREE.Ray} ray @param {any} tc */
@@ -426,6 +506,12 @@ class Face {
 			}
 		}
 		if (!best || bestScore > slack) return null;
+		if (best.cycle) {
+			// the touch layout's knob: a drag is the tool's own free gesture, a tap switches the tool
+			const tool = tc._toolMode ?? tc.mode;
+			if (tool === 'translate') return { handle: best, mode: 'translate', axis: best.axis, dragAxis: 'XYZ', tap: true, kind: best.kind };
+			if (tool === 'rotate') return { handle: best, mode: 'rotate', axis: best.axis, dragAxis: 'XYZE', tap: true, kind: best.kind };
+		}
 		return { handle: best, mode: best.mode, axis: best.axis, tap: best.tap, own: best.own, shiftMode: best.shiftMode, shiftAxis: best.shiftAxis, kind: best.kind };
 	}
 
@@ -435,9 +521,50 @@ class Face {
 			this.expanded = !this.expanded;
 			tc.dispatchEvent({ type: 'change' });
 		}
+		// the touch layout's knob: the wrapper (GizmoControls) switches the tool through the toolbar's own path
+		if (hit.handle?.cycle) {
+			// the tap is the gizmo's: Scene's click that follows must not also let go of the object (41 G14)
+			tc.tapTakenAt = performance.now();
+			const tool = /** @type {'translate'|'rotate'|'scale'} */ (tc.mode);
+			const next = NEXT_TOOL[tool] ?? 'translate';
+			tc.dispatchEvent({ type: 'cycletool', mode: next });
+			this.flashTool(tc, TOOL_WORD[next]);
+		}
+	}
+
+	/** a still tap on the even knob resized a hair before it was known to be a tap: put the size back @param {any} tc */
+	cancel(tc) {
+		if (this.drag0?.kind !== 'even' || !tc.object) return;
+		tc.object.scale.copy(this.drag0.scale);
+		tc.object.updateMatrixWorld(true);
+	}
+
+	/** the tool's name over the gizmo for a moment after a knob tap (a status line, read out) @param {any} tc @param {string} word */
+	flashTool(tc, word) {
+		if (typeof document === 'undefined' || !word) return;
+		let el = /** @type {HTMLElement|null} */ (document.getElementById('gizmo-tool-flash'));
+		if (!el) {
+			el = document.createElement('div');
+			el.id = 'gizmo-tool-flash';
+			el.setAttribute('role', 'status');
+			el.style.cssText =
+				'position:fixed;z-index:var(--z-toast,60);pointer-events:none;padding:2px 10px;border-radius:6px;font:600 13px/1.7 var(--font-ui,system-ui,sans-serif);background:var(--surface-2,#1b212d);color:var(--text,#e8eaee);border:1px solid var(--border,#2b3344);transform:translate(-50%,-50%)';
+			document.body.appendChild(el);
+		}
+		el.textContent = word;
+		const r = tc.domElement?.getBoundingClientRect?.();
+		if (r && tc.worldPosition) {
+			const p = tc.worldPosition.clone().project(tc.camera);
+			el.style.left = `${r.left + ((p.x + 1) / 2) * r.width}px`;
+			el.style.top = `${r.top + ((1 - p.y) / 2) * r.height - 44}px`;
+		}
+		clearTimeout(this.flashTimer);
+		this.flashTimer = setTimeout(() => el?.remove(), 1200);
 	}
 
 	dispose() {
+		clearTimeout(this.flashTimer);
+		if (typeof document !== 'undefined') document.getElementById('gizmo-tool-flash')?.remove();
 		this.root.traverse((n) => {
 			const m = /** @type {any} */ (n).material;
 			if (m) m.dispose();
@@ -818,7 +945,12 @@ export function createFace(style, tc) {
 		b.tc = tc;
 		face = new BoxFace(b);
 	}
-	else face = new Face('B', bHandles());
+	else {
+		// the plain set and the touch layout (only one is drawn at a time: Face.shown)
+		const plain = bHandles();
+		for (const h of plain) h.layout = 'plain';
+		face = new Face('B', [...plain, ...bHandles({ touch: true })]);
+	}
 	face.tc = tc;
 	if (tc.object) face.attached(tc.object, tc);
 	return face;
@@ -848,6 +980,18 @@ export function handlePoint(tc, kind, axis, along = 0.7) {
 	p.applyMatrix4(h.obj.matrixWorld).project(tc.camera);
 	const r = tc.domElement.getBoundingClientRect();
 	return { x: r.left + ((p.x + 1) / 2) * r.width, y: r.top + ((1 - p.y) / 2) * r.height };
+}
+
+/** test seam: which handle a press at client x / y takes, by the face's OWN pick ('kind:axis'), or null */
+export function pickAt(/** @type {any} */ tc, /** @type {number} */ x, /** @type {number} */ y) {
+	const face = tc?._face;
+	if (!face) return null;
+	tc.getHelper().updateMatrixWorld(true);
+	const r = tc.domElement.getBoundingClientRect();
+	const ray = new THREE.Raycaster();
+	ray.setFromCamera(new THREE.Vector2(((x - r.left) / r.width) * 2 - 1, -((y - r.top) / r.height) * 2 + 1), tc.camera);
+	const hit = face.pick(ray.ray, tc);
+	return hit ? hit.kind + ':' + hit.axis : null;
 }
 
 /** test seam: every visible handle's score (px past its edge; <= the slack = a hit) at client x / y */

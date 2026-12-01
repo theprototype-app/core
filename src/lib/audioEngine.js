@@ -76,7 +76,9 @@ function buildBuses() {
 	ctx.addEventListener?.('statechange', () => {
 		clockPairs.length = 0;
 		primeAudioClock();
+		onStateChange(ctx);
 	});
+	watchVisibility();
 	primeAudioClock();
 	// the engine's own sampler: one cheap read per 25 ms for the life of the context,
 	// so the clock filter is warm for whoever asks first (see the clock section)
@@ -139,9 +141,87 @@ export function master() {
 	return /** @type {GainNode} */ (masterGain);
 }
 
-/** Resume a context the autoplay policy left suspended. Safe to call often. */
+// ---- getting the context back to 'running' -------------------------------------
+//
+// Two states a resume can lift, not one. 'suspended' is the autoplay policy (or a page
+// that suspended it); 'interrupted' is WebKit's OWN fourth state, beside suspended /
+// running / closed: the system took the audio away (the page went hidden, a call, another
+// app's audio session). MEASURED 30 Nov, Safari 27.2 (mac-safari REPORT card 4): a context
+// created in a hidden page reports 'interrupted', and the suspended-only resume this used to
+// be left it there for good. So: resume on BOTH; when the state changes back to one of them,
+// or the page becomes visible again, ask once more; and when a resume does not reach
+// 'running' (WebKit wants a gesture for it), retry on the NEXT user gesture, inside it.
+//
+// No sound starts that was not asked for. A resume creates no source: it lets the ones the
+// app already started be heard. And nothing here resumes a context nobody has asked to be
+// heard yet: the watchers act only after a first `resumeAudio()` (every sound path calls it).
+
+/** @param {string} [state] can a `resume()` take a context in this state to 'running'? */
+export function resumable(state) {
+	return state === 'suspended' || state === 'interrupted';
+}
+
+/** someone asked for sound (a `resumeAudio` call): from then on the engine keeps it running */
+let resumeWanted = false;
+/** the next-gesture retry is armed (one set of listeners at a time) */
+let gestureArmed = false;
+const GESTURES = ['pointerdown', 'keydown', 'touchend'];
+
+/** Resume a context the autoplay policy left suspended, or WebKit left interrupted. Safe to call often. */
 export function resumeAudio() {
-	if (context && context.state === 'suspended') context.resume().catch(() => {});
+	if (!context) return;
+	resumeWanted = true;
+	tryResume(context);
+}
+
+/** @param {AudioContext} ctx */
+function tryResume(ctx) {
+	if (!resumable(ctx.state)) return;
+	/** @type {Promise<void> | undefined} */
+	let asked;
+	try {
+		asked = ctx.resume();
+	} catch {
+		asked = undefined;
+	}
+	// WebKit can resolve without reaching 'running' (no gesture) or reject: either way, the next gesture
+	Promise.resolve(asked)
+		.catch(() => {})
+		.then(() => {
+			if (context === ctx && resumable(ctx.state)) armGestureRetry();
+		});
+}
+
+/** @param {AudioContext} ctx */
+function onStateChange(ctx) {
+	if (!resumeWanted || context !== ctx || !resumable(ctx.state)) return;
+	if (pageHidden()) armGestureRetry(); // the visibility watcher asks again when it shows; a gesture may come first
+	else tryResume(ctx);
+}
+
+function pageHidden() {
+	return typeof document !== 'undefined' && document.visibilityState === 'hidden';
+}
+
+let visibilityWatched = false;
+function watchVisibility() {
+	if (visibilityWatched || typeof document === 'undefined' || !document.addEventListener) return;
+	visibilityWatched = true;
+	document.addEventListener('visibilitychange', () => {
+		if (resumeWanted && context && !pageHidden()) tryResume(context);
+	});
+}
+
+/** one retry on the next user gesture, called synchronously inside it (WebKit counts only that) */
+function armGestureRetry() {
+	if (gestureArmed || typeof window === 'undefined' || !window.addEventListener) return;
+	gestureArmed = true;
+	const fire = () => {
+		for (const type of GESTURES) window.removeEventListener(type, fire, true);
+		gestureArmed = false;
+		if (resumeWanted && context) tryResume(context);
+	};
+	for (const type of GESTURES) window.addEventListener(type, fire, true);
 }
 
 // ---- the clock ---------------------------------------------------------------

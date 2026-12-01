@@ -407,5 +407,5 @@ h.run(async () => {
 		await page.evaluate(() => /** @type {any} */ (window).__tp.test.v1.sceneMusic.setMusicTrack(null));
 		await A.ctx.close();
 	}
-	await browser.close();
+	await h.finish(browser);
 });

@@ -553,6 +553,15 @@ h.run(async () => {
 			await iwer.pose(page, pointer, from, { yaw: Math.atan2(-dd[0], -dd[2]), pitch: Math.atan2(dd[1], Math.hypot(dd[0], dd[2])) });
 		};
 		const cards = (await g(() => window.__tp.test.v1.vrAssetBrowser.vrAssetBrowserDebug())).cards;
+		// mac-test-health-3: the premise above reads the view's DATA; the laser aims at the PAINTED panel's hit map, which
+		// the next paint builds. Aimed at once, every card had no control point yet (assetControlPoint = null x 3 on the
+		// recorded cc0 fixture, then "Cannot read properties of null"). Wait for the cards to be on the panel.
+		await h.eventually(
+			() => g(() => window.__tp.test.v1.vrAssetBrowser.vrAssetBrowserDebug().buttons),
+			(b) => cards.every((k) => b.includes('card:' + k)),
+			'premise: the Free tab\'s cards are painted on the panel (they have control points)',
+			10000
+		);
 		const cdp = await page.context().newCDPSession(page);
 		await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
 		const p0 = await g(() => window.__tp.test.v1.vrAssetBrowser.vrAssetBrowserDebug().perf);

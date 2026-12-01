@@ -70,6 +70,11 @@ function main() {
 	const fileAt = args.indexOf('--file');
 	const baseline = readBaseline();
 
+	// fix-e2e-exit-codes: the e2e exit-code lint rides here too (static, well under a second), so a lane
+	// that runs only check-ratchet before pushing still meets it; CI also runs it as its own step.
+	const e2eExit = require('./check-e2e-exit.cjs');
+	const e2eClean = e2eExit.report(e2eExit.lintDir(), 'tests/e2e');
+
 	let output;
 	if (fileAt >= 0 && args[fileAt + 1]) {
 		output = fs.readFileSync(args[fileAt + 1], 'utf8');
@@ -124,6 +129,10 @@ function main() {
 		} else {
 			console.log('IMPROVED — run with --update to ratchet the baseline down (the project convention).');
 		}
+	}
+	if (!e2eClean) {
+		console.error('check:e2e-exit failed (above): an e2e suite can exit 0 after a failed check.');
+		process.exit(1);
 	}
 	process.exit(0);
 }

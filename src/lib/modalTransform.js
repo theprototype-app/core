@@ -27,6 +27,7 @@ import { hasOrigin, originWorld } from './objectOrigin';
 import { canEditObject } from './objectPermissions';
 import { captureAutoKey, playheadOf } from './animationPreview';
 import { reseatPivot } from './multiTransform';
+import { framesAligned, SCALE_NEEDS_DEFORM } from './gizmo/gizmoOrientation.js';
 import { bindingOf, comboOf } from './shortcuts';
 import { pointerAt } from './pointerAt';
 import { cancelFaceGrab, faceEditObject } from './faceEdit';
@@ -56,6 +57,7 @@ const st = {
 	lastSend: 0,
 	/** @type {THREE.Quaternion} */ basis: new THREE.Quaternion(),
 	local: false,
+	/** the resize rule's note was shown for this gesture */ scaleNoted: false,
 	pivot: new THREE.Vector3(),
 	/** @type {HTMLElement|null} */ line: null,
 	/** 103 H4 row 5: a MESH session — the gesture drives the session's own gizmo proxy */
@@ -141,6 +143,13 @@ const gesture = createGesture({
 		// proxy's own frame, and the world's in Global
 		if (st.proxy) st.local = controls?.space === 'local' && !!st.meshObject;
 		if (st.local) (st.proxy ? st.meshObject : members[0].object).getWorldQuaternion(st.basis);
+		// gizmo orientation: a selection whose gizmo is seated in a frame (Local on a set, a Face, Custom)
+		// locks on that frame's axes, the ones the handles draw
+		if (!st.proxy && controls?.object?.userData?.isMultiPivot && controls.space === 'local') {
+			st.local = true;
+			controls.object.getWorldQuaternion(st.basis);
+		}
+		st.scaleNoted = false;
 		if (st.proxy) {
 			// the proxy seats where the tools put it (pivot / centroid): turn and resize about it
 			st.prevMode = /** @type {Mode} */ (get(transformMode) || 'translate');
@@ -580,7 +589,18 @@ function applyNow(members) {
 function applyScale(members) {
 	const f = factor();
 	st.value = f;
-	const locks = st.locks.size && st.locks.size < 3 ? st.locks : null;
+	let locks = st.locks.size && st.locks.size < 3 ? st.locks : null;
+	// THE RESIZE RULE (claude:9, 1 Dec 2026; gizmoOrientation.js): a lock axis that is not one of a member's
+	// own axes would need a shear. It used to go onto the member's NEAREST own axis, which resized along a
+	// direction nobody asked for; now the resize stays even and says why, once per gesture. Edit Mesh has no
+	// such limit (vertices move), so a mesh session's proxy is left to its own rule.
+	if (locks && !st.proxy && !members.every((m) => framesAligned(st.basis, new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().extractRotation(m.startWorld))))) {
+		locks = null;
+		if (!st.scaleNoted) {
+			st.scaleNoted = true;
+			showToast(SCALE_NEEDS_DEFORM + ' (an even resize here; Local lines the axes up)');
+		}
+	}
 	const inv = st.basis.clone().invert();
 	for (const m of members) {
 		const startPos = new THREE.Vector3();

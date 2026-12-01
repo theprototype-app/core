@@ -160,7 +160,7 @@ export function replicateGeometry(uuid) {
 	if (!current) return;
 	peer.send({ type: 'geometry', uuid, gtype: current.gtype, params: current.params });
 	// 64-extrude: a peer without vector shapes gets the mesh itself, once the change settles
-	if (current.gtype === 'Vector')
+	if (current.gtype === 'Vector' || current.gtype === 'Loft') // 108 M3: a loft too (peers without the `lf` cap)
 		void import('./vector/vectorOldPeers.js').then((m) => m.scheduleOldPeerSolid(uuid));
 }
 

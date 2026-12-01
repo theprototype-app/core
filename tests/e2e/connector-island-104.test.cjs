@@ -219,5 +219,5 @@ h.run(async () => {
 	await h.eventually(() => terrainOf(A.page, I2), (t) => !!t && t.minY < -1.9, '6. after a reload the islet still has its sunk rim', 30000);
 	h.check((await paramsOf(I2))?.rim === -2, '6. and its params still say rim -2 (what a peer or the Inspector rebuilds from)');
 
-	await browser.close();
+	await h.finish(browser);
 });

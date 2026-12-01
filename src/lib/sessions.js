@@ -2002,7 +2002,8 @@ export function applySessionProposal(data) {
 		[
 			{ label: 'Accept', action: () => answer(true) },
 			{ label: 'Decline', action: () => answer(false) }
-		]
+		],
+		{ play: 'hand' }
 	);
 }
 

@@ -14,7 +14,7 @@
 	import { showGrid, globalScene, globalCamera, globalRenderer, selectedObject, selectedObjects, lockedObjects, sceneRevision } from '../../stores/sceneStore';
 	import { viewportMenu, objectSearch, objectSearchEnabled, openSceneSection } from '../../stores/appStore';
 	import { buildAddChildren } from '$lib/addObjects';
-	import { buildObjectMenuItems } from '$lib/objectMenu';
+	import { loadObjectMenu, objectMenuNow, objectMenuReady } from '$lib/objectMenuLazy.js'; // 102-boot-diet-4 (a lazy chunk)
 	import { sendPing } from '$lib/ping';
 	import { moduleToolboxes, openToolboxes, buildToolboxItems } from '$lib/moduleToolboxes';
 	import { moduleViewToggles } from '$lib/moduleWorldItems.js'; // 61-nav: module overlays (navmesh, NPC debug)
@@ -112,6 +112,12 @@
 	const countMeasurements = (_rev: number) => measurementItems().length;
 	$: measureCount = countMeasurements($sceneRevision);
 
+	// 102-boot-diet-4: the Selected submenu is the object menu's chunk; opening this menu loads it, and the row's
+	// children fill in when it lands (`ready` is the reactive dependency that re-reads them)
+	$: if (menu && !$objectMenuReady) loadObjectMenu().catch(() => {});
+	const selectedChildren = (uuid: string, ready: boolean) =>
+		(ready && objectMenuNow()?.buildObjectMenuItems(uuid)) || [{ label: 'Loading…', icon: 'loader-circle', disabled: true }];
+
 	$: hasSelection =
 		$selectedObjects.length > 0 ||
 		(!!$selectedObject?.uuid && $lockedObjects.some((lock: any) => lock[1] === $selectedObject.uuid));
@@ -160,7 +166,7 @@
 					{
 						label: 'Selected',
 						icon: 'box',
-						children: buildObjectMenuItems($selectedObject.uuid)
+						children: selectedChildren($selectedObject.uuid, $objectMenuReady)
 					}
 				]
 			: []),

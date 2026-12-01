@@ -202,3 +202,6 @@ registerHistoryKind('vectorbake', (/** @type {any} */ entry, /** @type {any} */ 
 	peer?.send({ type: 'geometry', uuid: entry.uuid, gtype: VECTOR_GTYPE, params });
 	return true;
 });
+
+// 108 M3: sweep and loft ride this chunk (no chunk of their own): the Shape menu and create_shape {action: 'loft'}
+export * from '../loft/loftActions.js';

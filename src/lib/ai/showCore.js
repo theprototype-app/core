@@ -20,7 +20,7 @@ export const CAMERA_GAP_MS = 2000;
 export const FLY_MS = 600;
 
 /** 107: the actions that ride an existing kind's first-use answer (no new question) */
-export const MORE_KIND = /** @type {Record<string, string>} */ ({ reveal: 'panel', select: 'panel', flow: 'panel' });
+export const MORE_KIND = /** @type {Record<string, string>} */ ({ reveal: 'panel', select: 'panel', flow: 'panel', preview: 'panel' });
 
 /** what the first-use question says, per kind — 107-int: also what Settings ▸ Privacy lists (uiStateCore.GRANT_WORDS is
  * this object), so the question and the list always name the same kinds in the same words */
@@ -32,7 +32,11 @@ export const KIND_WORDS = /** @type {Record<string, string>} */ ({
 	undo: 'press your Undo and Redo',
 	// 107b P1: run {play} / run {press} ask these, each on its own question
 	play: 'start and stop Play for you',
-	press: 'press game buttons for you'
+	press: 'press game buttons for you',
+	// 108 (108-grants-read): ui_tree asks it, on its own question
+	read: 'see the names and values of controls in your open panels',
+	// 108 A1: run {assistant} asks it, on its own question (it uses the person's own AI provider and may cost credits)
+	assistant: 'give tasks to your Assistant'
 });
 
 // 107-panels: the panels, their names and the refused surfaces live in ONE registry (panelsCore.js, also a

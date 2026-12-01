@@ -58,3 +58,18 @@ export async function disconnectClaude() {
 	const m = await import('./connector.js');
 	m.disconnect();
 }
+
+/**
+ * 108 A1: the person's Assistant state, REGISTERED here by ai/aiState.js at boot. The connector chunk must not import
+ * aiState (statically or by import()): either edge changes aiState's boot-chunk signature and splits it into a file
+ * of its own, and the export WATCH sits at 900/900. This leaf is already shared by both, so the bridge costs no file.
+ * @typedef {{aiBusy: import('svelte/store').Writable<boolean>, aiStatus: import('svelte/store').Writable<string>, setHandedRun: (stop: (() => void) | null) => void}} AssistantState
+ */
+/** @type {AssistantState | null} */
+let assistantState = null;
+/** @param {AssistantState} s */
+export function registerAssistantState(s) {
+	assistantState = s;
+}
+/** the registered Assistant state, or null on a page without the Assistant @returns {AssistantState | null} */
+export const assistantStateOf = () => assistantState;

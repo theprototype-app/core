@@ -4,6 +4,7 @@
 // the one under test) on its own port, so every request from the app is CROSS-ORIGIN and the
 // CORS case is real: `cors` simply leaves the Access-Control-Allow-Origin header out. The
 // certificate is the repo's dev cert; suites run with ignoreHTTPSErrors.
+// Listens on 127.0.0.1 (test servers stay off the LAN); E2E_BIND_HOST overrides it.
 //
 //   /<mode>/<anything>.glb   serves FILE under one of these behaviours:
 //     ok        whole file at once
@@ -105,7 +106,7 @@ function startFaultServer(opts = {}) {
 		}
 	);
 	return new Promise((resolve) => {
-		server.listen(opts.port ?? 0, () => {
+		server.listen(opts.port ?? 0, process.env.E2E_BIND_HOST || '127.0.0.1', () => {
 			const port = /** @type {any} */ (server.address()).port;
 			resolve({
 				port,

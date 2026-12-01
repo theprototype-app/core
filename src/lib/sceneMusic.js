@@ -1,7 +1,7 @@
 import { writable, get } from 'svelte/store';
 import { sessionNow } from './sessionClock'; // 25-E: stamps another peer compares
 import { peers } from '../stores/appStore';
-import { ensureAudioContext, bus } from './audioEngine';
+import { ensureAudioContext, bus, resumeAudio, resumable } from './audioEngine';
 import { itemByHash, itemBlob } from './explorer';
 import { requestAsset, sendAsset } from './assetShare';
 import { safeStorage } from './safeStorage';
@@ -115,8 +115,8 @@ function startSource(state) {
 function reconcile() {
 	const state = get(music);
 	const context = audioContext();
-	if (context && context.state === 'suspended') {
-		context.resume().catch(() => {});
+	if (context && resumable(context.state)) {
+		resumeAudio(); // suspended, or WebKit's interrupted
 		musicBlocked.set(true);
 	} else {
 		musicBlocked.set(false);

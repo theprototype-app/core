@@ -91,7 +91,9 @@ const EXTENSIONS = {
 	font: ['ttf', 'otf', 'woff', 'woff2'],
 	// 102: a Gaussian SPLAT (a captured scene drawn as soft points). A .ply that is a mesh is refused
 	// at the gate (splat/splatImport.js); one over the 25 MB cap is offered a smaller .spz copy
-	splat: ['ply', 'spz', 'splat']
+	splat: ['ply', 'spz', 'splat'],
+	// 107b R1: a Profiler recording kept in the Library (gzip JSON); double-click opens it in the Profiler
+	perf: ['tpprof']
 };
 
 /** 57 M1: extensions whose files MAY be animation clips — the converter decides (lazy chunk) */

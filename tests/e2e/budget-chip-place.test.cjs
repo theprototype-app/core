@@ -33,7 +33,16 @@ const chip = (page) =>
 		const visible = cs.display !== 'none' && cs.visibility !== 'hidden' && r.width > 0 && r.height > 0;
 		const freeRight = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--sb-free-right')) || 0;
 		const room = document.documentElement.classList.contains('cl-budget-placed') ? 'placed' : 'home';
-		return { visible, opacity: Number(cs.opacity), room, home: Math.abs(innerWidth - freeRight - 16 - r.right) < 3, rect: { x: r.x, y: r.y, w: r.width, h: r.height, cx: r.x + r.width / 2, cy: r.y + r.height / 2 } };
+		// home = the HUD grid's right inset (103 H15: --hud-inset, calc(12px * --ui-scale), measured; 16 px before H15)
+		let inset = 16;
+		if (getComputedStyle(document.documentElement).getPropertyValue('--hud-inset').trim()) {
+			const d = document.createElement('div');
+			d.style.cssText = 'position:absolute;visibility:hidden;width:var(--hud-inset)';
+			document.body.appendChild(d);
+			inset = d.getBoundingClientRect().width;
+			d.remove();
+		}
+		return { visible, opacity: Number(cs.opacity), room, inset, home: Math.abs(innerWidth - freeRight - inset - r.right) < 3, rect: { x: r.x, y: r.y, w: r.width, h: r.height, cx: r.x + r.width / 2, cy: r.y + r.height / 2 } };
 	});
 const record = (page) => page.evaluate(() => JSON.parse(localStorage.getItem('controlsLayout') ?? 'null'));
 const rows = (page) =>
@@ -76,12 +85,13 @@ h.run(async () => {
 	await P.locator('#restore-session-dismiss').click({ timeout: 3000 }).catch(() => {});
 	await h.eventually(() => chip(P), (c) => !!c && c.visible && c.room !== 'measuring', 'premise: the Preview pill is drawn at the top right');
 	const home = await chip(P);
-	h.check(besideBar(home), `premise: unplaced, it sits at the top right of the free viewport (${home.room})`);
+	h.check(besideBar(home), `premise: unplaced, it sits at the top right of the free viewport (${home.room}, ${Math.round(home.rect.x + home.rect.w)} of ${1440 - home.inset})`);
 
 	// ---------- 1. the chevron menu no longer hides the chip ----------
 	await P.locator('#preview-more').click();
-	await P.waitForTimeout(300);
-	h.check(await previewMenuOpen(P), 'premise: the chevron opened the Preview menu');
+	// 103-int-1: the lazy PreviewMenu is fetched on the first open BEFORE the box shows, so the box can take a module
+	// fetch (a dev server transforms it on first ask): poll for it instead of a fixed 300 ms
+	await h.eventually(() => previewMenuOpen(P), (v) => v === true, 'premise: the chevron opened the Preview menu', 10000);
 	const during = [];
 	for (let i = 0; i < 5; i++) {
 		during.push(await chip(P));

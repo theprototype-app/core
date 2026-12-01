@@ -44,5 +44,5 @@ h.run(async () => {
 	}
 	const errors = h.pageErrors(A);
 	check(!errors.length, `no page errors (${errors.slice(0, 2).join(' | ')})`);
-	await browser.close();
+	await h.finish(browser);
 });

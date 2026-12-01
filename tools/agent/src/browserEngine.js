@@ -374,6 +374,8 @@ export class BrowserEngine extends EventEmitter {
 			const m = /^data:([^;,]+)(;base64)?,/.exec(viaApi.data);
 			return m ? { data: viaApi.data.slice(m[0].length), mimeType: m[1], camera: viaApi.camera } : viaApi;
 		}
+		// 108 V1: the UV view is one object's UV map or nothing: never a picture of the page instead
+		if (String(opts?.view ?? '') === 'uv') return { error: viaApi?.error ?? 'view uv: this app build cannot draw the UV view' };
 		const canvas = await this.page.evaluateHandle(() => {
 			const all = [...document.querySelectorAll('canvas')].filter((c) => c.width > 0 && c.height > 0 && c.offsetParent !== null);
 			all.sort((a, b) => b.clientWidth * b.clientHeight - a.clientWidth * a.clientHeight);

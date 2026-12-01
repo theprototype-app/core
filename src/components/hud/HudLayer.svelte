@@ -234,6 +234,8 @@
 		// 21-E3: pointer-free, a control the player has natively focused gets native
 		// semantics - our Space on top of the browser's Space would double-fire it.
 		if (!document.pointerLockElement && /** @type {any} */ (event.target)?.closest?.('#hud-layer')) return;
+		// mac-play-notices: the same for a Play notice's own button (Tab reached it): Enter / Space press THAT, not the ring
+		if (/** @type {any} */ (event.target)?.closest?.('#play-notice')) return;
 		// 21-E1.5: PLAY MODE ONLY. This is a window-CAPTURE listener that preventDefaults
 		// and stopImmediatePropagations Tab / the arrows / Space, so while a screen with a
 		// button was merely being PREVIEWED it took those keys off every panel in the app —

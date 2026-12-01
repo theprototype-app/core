@@ -248,5 +248,5 @@ h.run(async () => {
 		h.check(!!r.nextStarts?.verts, `${kind}: the next operator starts from exactly the redone vertex IDs`);
 		h.check(!!r.nextStarts?.shared, `${kind}: ...and a move after it shares its ID channels (no topology change)`);
 	}
-	await browser.close();
+	await h.finish(browser);
 });

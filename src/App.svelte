@@ -83,13 +83,14 @@
   import { startLodGroups } from './lib/lodGroup'
   import { startKitInstancing } from './lib/kitInstancing'
   import PlayReticle from './components/play/PlayReticle.svelte'
+  import PlayNotices from './components/play/PlayNotices.svelte' // mac-play-notices (was mac-play-stop-walls' WorldHeldNotice)
   import PlayBanner from './components/play/PlayBanner.svelte'
   import MomentHost from './components/moment/MomentHost.svelte' // 95 SM1/SM2: Share a moment (buffer + preview load lazily)
   import CommandPalette from './components/menu/CommandPalette.svelte'
   import TouchPlayControls from './components/play/TouchPlayControls.svelte'
   import DrawToolbar from './components/menu/DrawToolbar.svelte'
   import { vectorTool, vectorEditObject } from '$lib/vector/vectorGate.js' // 64-vector (boot leaf)
-  import '$lib/vector/vectorBoot.js' // 64-vector: VR radial rows + palette / key rows (small; every action lazy)
+  import '$lib/vector/vectorKeys.js' // 64-vector / 102-boot-diet-4: Alt+V + the order keys + the extrude watch; vectorBoot.js (VR rows, pen / point keys) loads on first use
   import SculptToolbar from './components/menu/SculptToolbar.svelte'
   import SplineToolbar from './components/menu/SplineToolbar.svelte'
   import MeasureToolbar from './components/menu/MeasureToolbar.svelte' // 47 M1
@@ -642,6 +643,9 @@ import { startMusicToolbox } from './lib/musicToolbox'
      above (a game HUD that dies when you press play is no HUD at all). --z-hud, no
      new tier: it beats the camera PiP and loses to modal/toast/menu. -->
 <HudLayer />
+<!-- mac-play-notices: what a PLAYER must read (toasts hide in Play): one notice at a time, top centre under the
+     banner — after HudLayer, so at the same --z-hud it draws over a game's HUD text, never over its buttons -->
+<PlayNotices />
 <!-- 93: the level-change cover, the game's loading screen, the checkpoint flash (LOCAL) -->
 <LevelTransition />
 <!-- 50 R1: the AR table's dom-overlay root (rendered always, hidden until a phone asks for AR) -->

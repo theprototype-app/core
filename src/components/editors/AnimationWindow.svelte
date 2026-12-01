@@ -28,7 +28,7 @@
 		bakeAnimations,
 		addMarker, updateMarker, removeMarker
 	} from '$lib/animationPreview';
-	import { showToast, openSceneSection } from '../../stores/appStore.js';
+	import { showToast, openSceneSection, animationRevealClips } from '../../stores/appStore.js';
 	import { showOnionSkin, setOnionSkin } from '$lib/onionSkin';
 	// the clips a model was IMPORTED with are a different system (replicated,
 	// posed from the synced clock) — the window used to ignore them entirely, so
@@ -36,6 +36,7 @@
 	// reachable only from the Inspector.
 	import { animatedObjects, setAnimationState, clipInfo, behaviorOf, restRowsOf } from '$lib/animatedImports';
 	import { openApplyClip } from '$lib/characterUi.js';
+	import { parseNodeChannel } from '$lib/nodeChannel.js'; // 108 clip-keys
 	import ClipToolsPanel from './ClipToolsPanel.svelte'; // 57 M3/M8
 	import Icon from '../ui/Icon.svelte';
 	import HeadDockPop from '../ui/HeadDockPop.svelte'; // uir-polish G2/G3
@@ -80,6 +81,9 @@
 		return target ? activeClip(target.uuid) : null;
 	});
 	const tracks = $derived(anim?.tracks ?? []);
+	// 108 clip-keys: the active clip holds keys on the model's joints / parts (Edit as keys made it, or it will)
+	const nodeKeyed = $derived(tracks.some((t) => !!parseNodeChannel(t.channel)));
+	let savingKeys = $state(false);
 	const authoredClips = $derived.by(() => {
 		$animations;
 		return target ? clipList(target.uuid) : [];
@@ -1082,6 +1086,16 @@
 	// showhide-v8 (owner 2026-11-09): on a wider body the two side panes hide behind ARROW handles like every other
 	// tabbed window (per device; a phone-narrow body keeps its pane switch, the header model)
 	let listOpen = $state(readPanelOpen('animationListOpen', true));
+	// 108 clip-keys: a clip just opened on a model shows the clip pane (where Edit as keys is), on a phone too —
+	// this session only; the person's own open / closed choice is not rewritten
+	$effect(() => {
+		const at = $animationRevealClips;
+		if (!at || Date.now() - at > 5000) return;
+		untrack(() => {
+			listOpen = true;
+			phonePane = 'list';
+		});
+	});
 	let keyOpen = $state(readPanelOpen('animationKeyOpen', true));
 	// a coarse pointer (a finger) gets invisible hit areas around keys and easing handles: an
 	// 8px diamond is a mouse target. Rendered only for touch, so the desktop DOM is unchanged.
@@ -2193,6 +2207,28 @@
 							onpointermove={doClipsResize}
 							onpointerup={endClipsResize}
 						></div>
+						<!-- 108 clip-keys: keys on the model's joints / parts back into a NEW clip file beside the one they came from -->
+						{#if nodeKeyed && target}
+							<button
+								id="keys-to-clip"
+								class="ui-button-quiet mx-2 mb-1 inline-flex items-center gap-1 text-accent-text"
+								disabled={savingKeys}
+								title={anim?.source
+									? 'Write these keys to a new .tpanim beside "' + anim.source.name + '" (that file is not changed) and add it to the clips of "' + (target.name || 'the model') + '"'
+									: 'Write these keys to a new .tpanim clip file and add it to the clips of "' + (target.name || 'the model') + '"'}
+								onclick={async () => {
+									if (!target || savingKeys) return;
+									savingKeys = true;
+									try {
+										const m = await import('$lib/tpanim/clipEdit.js');
+										const r = await m.saveKeysAsClip(target.uuid);
+										if (r && 'error' in r) showToast(r.error);
+									} finally {
+										savingKeys = false;
+									}
+								}}><Icon name="save" size={16} aria-hidden="true" /> Save as clip file</button
+							>
+						{/if}
 						<!-- 57 M12: keys on a PART of a model become one clip FILE on the model (node-name .tpanim) -->
 						{#if partOf}
 							<button

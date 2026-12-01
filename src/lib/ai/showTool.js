@@ -31,9 +31,15 @@ import { createRateLimit, resolveRef, isTextName, extOf } from './filesCore.js';
 import { isDirty } from '../codeTabs';
 // 107b P1: play_mode / press_game ride this lazy chunk (no build file of their own)
 export { playModeTool, pressGameTool, playToolResetForTest, playToolDebug } from './playTool.js';
-import { sessionAnswers, alwaysAllowed, setAlways, GRANT_KINDS } from './showGrants.js';
+import { sessionAnswers, alwaysAllowed, setAlways, GRANT_KINDS, marksOffReason, firstMarks, marksToastText, marksEnabled } from './showGrants.js';
 // 107b L1: layouts and docking, in show's own chunk (a chunk of its own would pass the export's file ceiling)
 import * as L1M from './showLayout.js';
+// 107b-small (S1): the view by voice (notes, saved views, relative moves, view mode, grid, snapping), in this chunk too
+import * as V from './showView.js';
+// 108 U1b: guide marks ride this chunk (no lazy chunk of their own); the layer mounts on the first set
+import { setMarks, clearMarks, placedNow, hiddenReason, guideMarksDebug, controlCheck, setControlResolver } from './guideMarks.js';
+import { normalizeMarks, lifeOf, MARKS_MAX, LIFE_MAX_S } from './guideMarksCore.js';
+export { guideMarksDebug, setControlResolver };
 
 /** this page's answers: 'session' (This time) | 'no' — 107: kept in showGrants so Settings lists them with Revoke */
 const answers = sessionAnswers;
@@ -482,7 +488,9 @@ async function cameraAction(args, by) {
 		framed = await boxOf(uuids);
 		if (!framed) return fail('frame: none of those uuids is in the scene (list_scene gives real ones)');
 	} else if (isVec3(args.position) && isVec3(args.target)) goal = { position: args.position, target: args.target };
-	else return fail('camera: frame: [uuids], or position + target ([x, y, z] each), or through: a camera uuid');
+	// 107b-small (S1): a scene note, a saved view (or the start view), a move relative to the view now
+	else if (!V.VIEW_GOAL_KEYS.some((k) => args[k] !== undefined))
+		return fail('camera: frame: [uuids], or position + target ([x, y, z] each), or through: a camera uuid, or note, savedView or move');
 	// looking through a camera: step out first (the editor camera is the one that moves)
 	if (preview) {
 		stopCameraPreview();
@@ -496,26 +504,34 @@ async function cameraAction(args, by) {
 		const dir = [before.position[0] - before.target[0], before.position[1] - before.target[1], before.position[2] - before.target[2]];
 		goal = frameBox(framed, cam.fov ?? 50, Math.hypot(dir[0], dir[1], dir[2]) > 1e-6 ? dir : [0, 0.5, 1]);
 	}
+	/** @type {any} */
+	const viewed = !goal && !framed ? await V.viewGoal(args, before) : null;
+	if (viewed && 'error' in viewed) return fail(viewed.error);
+	if (viewed) goal = viewed.goal;
 	if (!goal) return fail('camera: nothing to look at');
 	const { flyTo, applySelectionSet } = await import('../objectActions');
 	flyTo(goal.position, goal.target, FLY_MS);
+	// a saved view brings its lens (recallBookmark's rule); Back puts the old one back
+	const unlens = viewed?.lens ? await V.applyLens(viewed.lens) : null;
 	lastCameraAt = Date.now();
 	const prevSel = /** @type {string[]} */ ([...(get(selectedObjects) ?? [])]);
 	const select = args.select === true && uuids.length;
 	if (select) applySelectionSet(uuids, false);
 	push('moved the view', async () => {
+		unlens?.();
 		if (select) applySelectionSet(prevSel, false);
 		if (preview?.uuid) startCameraPreview(preview.uuid);
 		else flyTo(before.position, before.target, FLY_MS);
 		return 'moved the view back';
 	});
-	line(by + (uuids.length ? ' showed you ' + (uuids.length === 1 ? nameOf(uuids[0]) : uuids.length + ' objects') : ' moved your view') + (select ? ' and selected ' + (uuids.length === 1 ? 'it' : 'them') : ''));
+	line(by + (viewed ? ' ' + viewed.said : uuids.length ? ' showed you ' + (uuids.length === 1 ? nameOf(uuids[0]) : uuids.length + ' objects') : ' moved your view') + (select ? ' and selected ' + (uuids.length === 1 ? 'it' : 'them') : ''));
 	return {
 		moved: true,
 		position: goal.position.map((n) => +n.toFixed(2)),
 		target: goal.target.map((n) => +n.toFixed(2)),
 		...(framed ? { framed: framed.found } : {}),
 		...(select ? { selected: uuids.length } : {}),
+		...(viewed?.extra ?? {}),
 		...(preview ? { note: 'The person was looking through a camera; they are back in the editor view now (back returns them).' } : {})
 	};
 }
@@ -632,8 +648,16 @@ export async function showTool(args, ctx = {}) {
 	}
 	// 107b L1: the saved layouts only read too
 	if (raw === 'layout' && String(a.state ?? '') === 'list') return L1M.layoutList();
+	// 107b-small (S1): the view settings and saved views only read too
+	if (raw === 'view' && String(a.state ?? '') === 'list') return V.viewState();
+	// 108 U1b: guide marks. Clearing never asks; drawing asks nothing either and obeys MARKS_ENABLED (see there)
+	if (raw === 'clear_guide_marks') {
+		const had = clearMarks('tool');
+		return { cleared: had, note: had ? 'The marks are gone from the person\'s screen.' : 'No marks were up.' };
+	}
+	if (raw === 'guide_marks') return guideMarksAction(a, by);
 	// 107-select-files: reveal (Explorer), select (no camera), flow (Flow editor) ride the panel kind's answer (MORE_KIND)
-	if (!['panel', 'camera', 'code', 'layout', 'arrange', 'reveal', 'select', 'flow'].includes(raw)) return fail('action: panel, panels, layout, arrange, camera, code, reveal, select, flow or back');
+	if (!['panel', 'camera', 'code', 'layout', 'arrange', 'reveal', 'select', 'flow', 'view', 'preview'].includes(raw)) return fail('action: panel, panels, layout, arrange, camera, code, reveal, select, flow, view, preview, guide_marks, clear_guide_marks or back');
 	// rule 2 first: a denied or unknown panel is refused without asking and without spending the minute's calls
 	if (raw === 'panel') {
 		const asked = String(a.name ?? a.panel ?? '');
@@ -645,11 +669,12 @@ export async function showTool(args, ctx = {}) {
 		if (notNow) return fail(notNow.error, notNow.extra);
 	}
 	// 107-panels: a layout asks as a panel change (the same first-use kind: "open and close your panels and select things in them")
-	const action = raw === 'layout' || raw === 'arrange' ? 'panel' : MORE_KIND[raw] ?? raw;
+	// 107b-small (S1, question Q4): view mode, grid, snapping and saved views ride the camera kind ("move your view")
+	const action = raw === 'view' ? 'camera' : raw === 'layout' || raw === 'arrange' ? 'panel' : MORE_KIND[raw] ?? raw;
 	const busy = busyReason();
 	if (busy) return fail(busy + ': show waits until they stop (try again in a moment)', { busy: true, retryAfter: 3 });
 	// the camera's own pacing first (it is synchronous): the checks below await
-	if (action === 'camera' && answers.get(answerKey(action, by)) !== 'no') {
+	if (raw === 'camera' && answers.get(answerKey(action, by)) !== 'no') {
 		const gap = CAMERA_GAP_MS - (Date.now() - lastCameraAt);
 		if (gap > 0 && lastCameraAt) return fail('one camera move at a time: wait ' + Math.ceil(gap / 1000) + ' s', { retryAfter: Math.ceil(gap / 1000) });
 	}
@@ -668,6 +693,7 @@ export async function showTool(args, ctx = {}) {
 		if (raw === 'panel') return panelAction(a, by);
 		if (raw === 'camera') return cameraAction(a, by);
 		if (raw === 'code') return codeAction(a, by);
+		if (raw === 'view') return V.viewAction(a, { by, fail, line, push });
 		// 107-select-files (lazy): the registry's own open / read (panels.js), by id
 		const { PANEL_BY_ID } = await import('./panelsCore.js');
 		const P = await import('./panels.js');
@@ -708,6 +734,57 @@ export async function showTool(args, ctx = {}) {
 		if (r?.cancelled) for (const k of kinds) answers.set(answerKey(k, by), 'no'); // No to the question = no to every kind it named
 		return r;
 	});
+}
+
+// ---------------------------------------------------------------- 108 U1b: guide marks
+// claude:9 ruling (29 Nov, 108-grants-read): marks ask NO question. They are a picture in the person's own tab that takes
+// no clicks (named chip + Clear, Esc, 20-120 s life). The app's Guide marks switch in Settings ▸ Privacy (on by default)
+// decides, and an app's first marks on this device show a one-time toast naming it. Control anchors resolve only
+// through ui_tree's issued ids (uiTree.controlResolver), so they sit behind the `read` kind by construction.
+/** may this app draw guide marks here (the person's Guide marks switch) @param {string} app */
+export const MARKS_ENABLED = (/** @type {string} */ app) => marksEnabled(app);
+/** marks have their own pacing: a numbered walk-through is a call per step, and drawing moves nothing of the person's */
+export const MARKS_PER_MINUTE = 12;
+const markCalls = createRateLimit(MARKS_PER_MINUTE);
+
+/** @param {string} uuid */
+const objectExists = (uuid) => !!(/** @type {any} */ (get(objectsGroup))?.getObjectByProperty?.('uuid', uuid));
+
+/** show {action: 'guide_marks', marks, clear_after_s, current} @param {any} a @param {string} by */
+async function guideMarksAction(a, by) {
+	if (!MARKS_ENABLED(by)) return fail(String(marksGate(by)), { refused: true, marksOff: true });
+	if (inVR()) return fail('the person is in a VR headset: marks are not drawn there. Describe where to look instead', { refused: true });
+	const busy = busyReason();
+	if (busy) return fail(busy + ': wait until they stop (try again in a moment)', { busy: true, retryAfter: 3 });
+	// a control anchor is an id a ui_tree read on this page issued, nothing else (the tree rides the uiStateTool chunk)
+	if ((Array.isArray(a.marks) ? a.marks : []).some((/** @type {any} */ m) => m && typeof m === 'object' && 'control' in m))
+		setControlResolver((await import('./uiStateTool.js')).controlResolver);
+	const checked = normalizeMarks(a.marks, { objectExists, controlOk: controlCheck });
+	if ('error' in checked) return fail(checked.error, { problems: checked.problems, max: MARKS_MAX });
+	const { life, capped } = lifeOf(a.clear_after_s);
+	/** @type {number | null} */
+	let current = null;
+	if (a.current !== undefined && a.current !== null) {
+		current = Number(a.current);
+		if (!checked.marks.some((m) => m.n === current)) return fail('current: the n of one of the marks (the step drawn stronger)');
+	}
+	const wait = markCalls.check();
+	if (wait) return fail('marks are paced (' + MARKS_PER_MINUTE + ' a minute): wait ' + wait + ' s', { retryAfter: wait });
+	markCalls.note();
+	debug.done++;
+	marksGate(by, 'draw'); // the app's first marks here: the one-time toast
+	setMarks(checked.marks, { by, life, current });
+	await waitFrames(2);
+	const hidden = hiddenReason();
+	return {
+		shown: checked.marks.length,
+		life_s: life,
+		...(capped ? { note: 'clear_after_s is at most ' + LIFE_MAX_S + ' s' } : {}),
+		...(current !== null ? { current } : {}),
+		marks: placedNow(),
+		...(hidden ? { hidden: hidden + ': the marks come back when it closes' } : {}),
+		seen: 'Only on this person\'s screen, nobody else\'s; never in a recording, photo or export. They take no clicks. A chip "' + guideMarksDebug().chip + '" with Clear is up while they are; Esc clears. A new call replaces them. The person can turn Guide marks off in Settings ▸ Privacy.'
+	};
 }
 
 /** 107: the kinds one first-use question covers — the asked kind first, then every kind this app has neither been
@@ -760,12 +837,70 @@ export async function gateShowKind(kind, args, by, run, owner) {
 	});
 }
 
+// ---------------------------------------------------------------- 108 (108-grants-read): ui_tree's `read` and the Guide marks
+// switch. personTools registers both with uiTree's seams (setReadGate / setPointGate) on each call.
+
+/** the person's answers for `read` (ui_tree) are asked here, one question of its own */
+export const READ_PROMPT_TAIL =
+	' Secret fields stay hidden; sign-in, account, Settings, consent, publishing, connected apps and payment are never read.';
+
+/**
+ * ui_tree's gate: the `read` kind, its OWN first-use question (Always / This time / No, per app, answered in this tab
+ * by the person only). Never show's combined question and never covered by an older "Allow everything": only a stored
+ * `read` (or this page's This time) lets it run. A read moves nothing, so no pacing and no busy hands.
+ * @param {string} kind always 'read' @param {any} args @param {string} by @param {() => Promise<any>} run
+ * @param {string} [owner] the call's own identity (1.88.1): its question is read only by its owner
+ * @returns {Promise<any>}
+ */
+export async function gateReadKind(kind, args, by, run, owner) {
+	const who = String(by || 'The assistant');
+	if (kind !== 'read') return fail('unknown kind ' + kind);
+	if (answers.get(answerKey(kind, who)) === 'no')
+		return fail('the person said no to letting you ' + KIND_WORDS[kind] + ' in this session: ask them what they see instead', { refused: true, denied: true });
+	if (allowed(kind, who)) return run();
+	return askPerson('ui_tree', args, {
+		owner,
+		summary: KIND_WORDS[kind],
+		prompt: 'Let ' + who.replace(/^An /, 'an ') + ' ' + KIND_WORDS[kind] + '?' + READ_PROMPT_TAIL,
+		choices: [...(trustedApp(who) ? [{ label: 'Always', value: 'always' }] : []), { label: 'This time', value: 'session' }, { label: 'No', value: 'no', cancel: true }],
+		apply: async (value) => {
+			if (value === 'always') setAlways(kind, true, who);
+			else answers.set(answerKey(kind, who), 'session');
+			return run();
+		}
+	}).then((r) => {
+		if (r?.cancelled) answers.set(answerKey(kind, who), 'no');
+		return r;
+	});
+}
+
+/**
+ * The Guide marks switch (no question): the refusal when the person turned it off for this app, else null. With phase
+ * 'draw' (a ring or marks are about to be drawn, every check passed) the app's first time on this device shows the
+ * one-time toast naming the switch, so a refused call never spends it. @param {string} by @param {'draw'} [phase]
+ * @returns {string | null}
+ */
+export function marksGate(by, phase) {
+	const who = String(by || 'The assistant');
+	const off = marksOffReason(who);
+	if (off) return off;
+	if (phase === 'draw' && firstMarks(who)) showToastById('guide-marks-first', marksToastText(who));
+	return null;
+}
+
 /** unit / e2e: forget this page's answers and pacing */
 export function showToolResetForTest() {
+	clearMarks('reset');
+	markCalls.reset();
 	answers.clear();
 	calls.reset();
 	lastCameraAt = 0;
 	stack = [];
+}
+
+/** e2e: the marks' pacing only (the answers stay) */
+export function marksPaceResetForTest() {
+	markCalls.reset();
 }
 
 /** the suites' view */

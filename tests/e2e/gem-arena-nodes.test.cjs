@@ -7,6 +7,11 @@
 //     the F11 default walker is off until its fix-batch card)
 // Two peers: A walks over gem 1, B (fly Play) stands on gems 2 and 3. Both HUDs read "Gems: 3/3"
 // and the gate is gone on both.
+// mac-play-stop-walls (after B leaves Play): a 7 s main-thread stall while A walks keeps A inside the arena and A
+// keeps its world (no handoff away from a player in Play); a forced slow-step stop during Play holds A in place
+// (look still works) behind a Resume card that stays up in Play, and Resume frees A with the walls back.
+// mac-walls-load-hold (Play entry on a loaded box): A's rapier is served 6 s late and A walks the moment Play opens;
+// A holds still until its world exists, then walks over gem 1 and the gate stops it inside the arena.
 //
 //   APP_URL=https://theprototype.app:5802/ node tests/e2e/gem-arena-nodes.test.cjs
 const h = require('./helpers.cjs');
@@ -119,14 +124,41 @@ h.run(async () => {
 	h.check(s0.total === 0 && s0.gateVisible === true, `premise: score 0, the gate stands (${JSON.stringify(s0)})`);
 	h.check(s0.hud === 'Gems: 0/3', `premise: the HUD reads "Gems: 0/3" (${JSON.stringify(s0.hud)})`);
 
-	// A: Play starts the arena's world (all static) and A walks over gem 1
+	const eye = (page) => page.evaluate(() => { let c; window.__tp.test.v1.playerCam.subscribe((x) => (c = x))(); const p = c.getWorldPosition(new c.position.constructor()); const d = c.getWorldDirection(new c.position.constructor()); return { x: p.x, z: p.z, yaw: Math.atan2(d.x, d.z) }; });
+	const inside = (p) => Math.abs(p.x) < 5.85 && Math.abs(p.z) < 5.85;
+
+	// A: Play starts the arena's world (all static) and A walks over gem 1.
+	// mac-walls-load-hold: PLAY ENTRY ON A LOADED BOX. The world exists seconds after Play opens (its rapier and its
+	// build; on the Deck under load, over 10 s), and the built-in walk walked straight out of the arena before it did
+	// (measured with A's rapier served 15 s late: through the gate and the north wall to z -9.9, then the stall walk
+	// below started outside). Here A's rapier is served 6 s late and A walks the moment Play opens.
+	let rapierAskedAt = 0;
+	await A.page.route(/rapier3d/, async (r) => {
+		rapierAskedAt = rapierAskedAt || Date.now();
+		await new Promise((f) => setTimeout(f, 6000));
+		await r.continue().catch(() => {});
+	});
+	const playAt = Date.now();
 	await A.page.evaluate(() => window.__tp.test.v1.isLocked.set(true));
-	await h.eventually(() => A.page.evaluate(() => window.__tp.test.v1.physics.isInitiator()), (on) => on === true, 'Play on A runs the all-static arena\'s world (F11)', 10000);
 	await A.page.keyboard.down('KeyW');
+	// sim-on-play asks for rapier after its own imports (1-3 s at load 40 here); A is measured 2 s into the 6 s wait
+	await h.eventually(async () => rapierAskedAt, (t) => t >= playAt, 'premise: A\'s world is being built (its rapier asked for after Play, served 6 s later)', 20000);
+	await A.page.waitForTimeout(2000);
+	const early = await eye(A.page);
+	// held = not one step toward the gate past the spawn (z 1); the eye can still be where the editor left it (z 2.4)
+	// until the spawn places it, which is not a walk
+	h.check(early.z > 0.95 && Math.abs(early.x) < 0.05, `Play entry: A holds still while its world is built (W held ${((Date.now() - playAt) / 1000).toFixed(1)} s, rapier asked at ${((rapierAskedAt - playAt) / 1000).toFixed(1)} s; A at z ${early.z.toFixed(2)}, the spawn is z 1, the gate z -5.5)`);
+	await h.eventually(() => A.page.evaluate(() => window.__tp.test.v1.physics.isInitiator()), (on) => on === true, 'Play on A runs the all-static arena\'s world (F11)', 30000); // a loaded box builds it late (the Deck: over 10 s); the claim is that it starts
 	await h.eventually(() => state(A.page), (s) => !!s.taken[ids.gems[0]], 'A walks over gem 1 and takes it', 15000).catch(() => {});
 	await A.page.keyboard.up('KeyW');
+	await A.page.unroute(/rapier3d/);
 	const a1 = await state(A.page);
+	// mac-test-health-3: where the walk ended (a miss with A at the gate, z ~ -5, is a step over the gem: touch is
+	// sampled at frame positions, card in the PR)
+	if (!a1.taken[ids.gems[0]]) console.log('INFO A walked to ' + JSON.stringify(await A.page.evaluate(() => { let c; window.__tp.test.v1.playerCam.subscribe((v) => (c = v))(); return c?.getWorldPosition(new c.position.constructor()).toArray().map((n) => +n.toFixed(2)); })));
 	h.check(a1.taken[ids.gems[0]] === a1.me, `gem 1 taken by A (${a1.taken[ids.gems[0]] ?? 'not taken'})`);
+	const walked = await eye(A.page);
+	h.check(inside(walked), `…and the gate stops it: A is inside the arena (${walked.x.toFixed(2)}, ${walked.z.toFixed(2)})`);
 	await h.eventually(() => state(B.page), (s) => s.hud === 'Gems: 1/3', 'B\'s HUD reads "Gems: 1/3"', 8000);
 
 	// B (fly Play) stands on gems 2 and 3
@@ -147,6 +179,61 @@ h.run(async () => {
 	h.check(fa.taken[ids.gems[1]] === fb.me && fa.taken[ids.gems[2]] === fb.me, 'A agrees B took gems 2 and 3');
 
 	await h.leavePlay(B);
+
+	// mac-play-stop-walls: A 7 s MAIN-THREAD STALL MID-WALK KEEPS A INSIDE THE ARENA. The arena's walls exist only in
+	// the world A steps; a stall pushed A's frame time over the 78 F25 handoff line, the world moved to B and A walked
+	// on with none, through the north wall (measured on v1.88.0: z -11.6). A in Play keeps its world, and a stall is
+	// not a slow frame (nor a slow step).
+	const handoffs = (page) => page.evaluate(() => window.__tp.test.v1.physics.physicsPace().handoffs);
+	const h0 = await handoffs(A.page);
+	const start = await eye(A.page);
+	h.check(inside(start), `premise: A starts the stall walk inside the arena (${start.x.toFixed(2)}, ${start.z.toFixed(2)})`);
+	await A.page.keyboard.down('KeyW');
+	await A.page.waitForTimeout(350);
+	await A.page.evaluate(() => { const t = performance.now(); while (performance.now() - t < 7000); });
+	await A.page.waitForTimeout(8000); // the handoff fired 3.8 s after the stall on v1.88.0
+	await A.page.keyboard.up('KeyW');
+	const stalled = await eye(A.page);
+	h.check(stalled.z > -6 && stalled.z < -4.5, `a 7 s stall mid-walk: A walked to the north wall and stays inside the arena (z ${stalled.z.toFixed(2)})`);
+	h.check((await A.page.evaluate(() => window.__tp.test.v1.physics.isInitiator())) && (await handoffs(A.page)) === h0, 'A, in Play, still steps its own world (no handoff away from a player whose walls it holds)');
+
+	// A WORLD THE APP STOPS BY ITSELF HOLDS THE WALKER: a forced slow-step stop (the watchdog's own path) while A plays.
+	// Movement is held, look still works, a card says why and stays up; Resume frees it and the walls are back.
+	await A.page.keyboard.down('KeyS');
+	await A.page.waitForTimeout(600);
+	await A.page.keyboard.up('KeyS');
+	await A.page.evaluate(() => window.__tp.test.v1.physics.noteSlowStepsForTest(30, 50));
+	h.check(!(await A.page.evaluate(() => window.__tp.test.v1.physics.isInitiator())), 'premise: a full slow-step streak stops the world during Play');
+	const held0 = await eye(A.page);
+	await A.page.keyboard.down('KeyW');
+	await A.page.waitForTimeout(2500);
+	await A.page.keyboard.up('KeyW');
+	await A.page.evaluate(() => window.__tp.test.v1.touchControls.pushTouchLook(120, 0));
+	await A.page.waitForTimeout(400);
+	const held1 = await eye(A.page);
+	h.check(Math.hypot(held1.x - held0.x, held1.z - held0.z) < 0.02, `the stopped world holds A: 2.5 s of W moves it ${Math.hypot(held1.x - held0.x, held1.z - held0.z).toFixed(3)} m (it would walk ${(2.5 * 6).toFixed(0)} m through the wall)`);
+	h.check(Math.abs(held1.yaw - held0.yaw) > 0.01, `…and look still works while held (yaw ${held0.yaw.toFixed(3)} -> ${held1.yaw.toFixed(3)})`);
+	// every toast lives in #editor-chrome, which Play hides: the Play half of the "Physics stopped" toast is this card
+	// (mac-play-notices: the world-held card is now one notice of the Play notice surface — same card, new selector)
+	const notice = A.page.locator('#play-notice[data-notice="world-held"]');
+	h.check(await notice.isVisible(), `a card in Play says why A cannot move (${JSON.stringify(await notice.textContent().catch(() => null))})`);
+	await A.page.waitForTimeout(16000); // longer than an action toast lives (15 s)
+	h.check(await notice.isVisible(), '…and stays up while the hold lasts (never a silent state)');
+	const resumeBtn = notice.locator('.pn-act', { hasText: 'Resume' });
+	const canResume = await resumeBtn.isVisible();
+	h.check(canResume, 'the card carries Resume');
+	// desktop Play holds the pointer, so the card answers P (shortcuts stand down in Play); the button is for touch
+	await A.page.keyboard.press('KeyP');
+	if (!canResume) await A.page.evaluate(() => window.__tp.test.v1.physics.toggleSimulation()); // so the checks below still report
+	await h.eventually(() => A.page.evaluate(() => window.__tp.test.v1.physics.isInitiator()), (on) => on === true, 'P (Resume) starts the world again', 10000);
+	await h.eventually(() => notice.count(), (n) => n === 0, '…and the card goes with the hold', 5000);
+	await A.page.keyboard.down('KeyW');
+	await A.page.waitForTimeout(3000);
+	await A.page.keyboard.up('KeyW');
+	const freed = await eye(A.page);
+	h.check(Math.hypot(freed.x - held1.x, freed.z - held1.z) > 0.3, `Resume frees the walker (it moved ${Math.hypot(freed.x - held1.x, freed.z - held1.z).toFixed(2)} m)`);
+	h.check(inside(freed), `…and the walls stop it again: A is inside the arena (${freed.x.toFixed(2)}, ${freed.z.toFixed(2)})`);
+
 	await h.leavePlay(A);
 	h.check(h.pageErrors(A).length === 0 && h.pageErrors(B).length === 0, 'no page error');
 	await h.finish(browser);

@@ -4,11 +4,18 @@
 // device and hands, like the theme. What a drag DOES is unchanged in every style (same undo step, same
 // `move` wire), so a peer never knows which style anyone uses.
 //
-//  gizmoStyle  'auto' (default)  B with a mouse or pen, C on touch (and in VR)
-//              'A'               separate tools: today's three.js gizmo, one tool at a time
-//              'B'               all in one: arrows + plane squares + rings + resize cubes + centre knob
-//              'C'               touch puck: ground disc, lift arrow, turn ring, even-resize knob
+//  gizmoStyle  'B' (default)     all in one: arrows + plane squares + rings + resize cubes + centre knob
+//              'C'               puck: ground disc, lift arrow, turn ring, even-resize knob
+//              'A'               separate tools: three.js's own gizmo, one tool at a time
 //              'D'               box handles: corner resize, face push / pull, a turn arc, the size shown
+//
+//  THE DEFAULT IS ALL IN ONE ON EVERY DEVICE (owner decision, 1 Dec 2026). Until then the default was
+//  'auto': all in one with a mouse, the puck on a touch screen. The puck shows no per-axis move, turn or
+//  resize until its disc is tapped, so on a phone a person could not pick an axis; it is an option now
+//  (Settings > Controls > Gizmo style), per device. A device that never chose a style had 'auto' stored as
+//  NOTHING, so it simply takes the new default; a style a person picked in Settings (A, B, C, D) is kept.
+//  In a headset no transform gizmo is drawn at all (objects are held by hand: vr/grip.js), so there is
+//  nothing to choose there.
 //  gizmoSize   'S' | 'M' (default) | 'L'
 //  gizmoHide   per style, the handle kinds switched off in Settings ("show only"): ./gizmoHide.js (lazy)
 //
@@ -16,10 +23,18 @@
 //              step (hidden) is the existing repeat-press exit (objectActions.setTransformMode), so it is
 //              not a value here. Styles B / C / D start on 'all' (row 4: none lit = all handles); A starts
 //              on 'tool' (today).
+//              ON A COARSE POINTER All in one (B) starts on 'tool' (owner, 1 Dec 2026, #778 follow-up): the
+//              thirteen handles together give a finger 7-17 px on a folded phone, the active tool's own handles
+//              give it 44. The knob in the middle then switches the tool (a tap: move, turn, resize), so all
+//              three stay in one place; a second press on the tool button still shows every handle. A mouse
+//              keeps all in one as built. To turn it back: cycleStart() answers 'all' for B.
 import { writable, derived, get } from 'svelte/store';
 import { safeStorage } from '../safeStorage';
+import { coarsePointer } from '../inputDevice.js';
 
-export const GIZMO_STYLES = ['auto', 'A', 'B', 'C', 'D'];
+export const GIZMO_STYLES = ['B', 'C', 'A', 'D'];
+/** the style a device gets until its person picks one */
+export const GIZMO_STYLE_DEFAULT = 'B';
 export const GIZMO_SIZES = ['S', 'M', 'L'];
 /** the size factor per step (M = three's own default size) */
 export const SIZE_FACTOR = { S: 0.8, M: 1, L: 1.3 };
@@ -47,47 +62,35 @@ function pref(key, fallback, allowed) {
 }
 
 /** @type {import('svelte/store').Writable<string>} */
-export const gizmoStyle = pref('gizmoStyle', 'auto', GIZMO_STYLES);
+export const gizmoStyle = pref('gizmoStyle', GIZMO_STYLE_DEFAULT, GIZMO_STYLES);
 /** @type {import('svelte/store').Writable<string>} */
 export const gizmoSize = pref('gizmoSize', 'M', GIZMO_SIZES);
 
-// --- what kind of pointer this person uses now (Auto picks from it) ---
-function coarseAtBoot() {
-	try {
-		return typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches && !matchMedia('(any-pointer: fine)').matches;
-	} catch {
-		return false;
-	}
-}
-/** 'touch' once a finger pressed last, else 'mouse' (a pen counts as a mouse: it is precise) */
-export const pointerKind = writable(coarseAtBoot() ? 'touch' : 'mouse');
-if (typeof window !== 'undefined') {
-	window.addEventListener(
-		'pointerdown',
-		(e) => {
-			const kind = e.pointerType === 'touch' ? 'touch' : 'mouse';
-			if (get(pointerKind) !== kind) pointerKind.set(kind);
-		},
-		{ capture: true, passive: true }
-	);
-}
+/** the style in force. It was Auto resolved by the pointer in use; with one default for every device it is
+ * the pref itself (the name stays: Scene, the bar buttons, Settings and the suites read it). A finger still
+ * gets its 44 px hit area: the faces read the pointer kind off each press (gizmoControls.js). */
+export const activeGizmoStyle = derived(gizmoStyle, (s) => s);
 
-/** the style in force: Auto resolved (VR is resolved by the VR driver itself: always C) */
-export const activeGizmoStyle = derived([gizmoStyle, pointerKind], ([s, kind]) => (s === 'auto' ? (kind === 'touch' ? 'C' : 'B') : s));
+/** where a style's cycle starts: A and (on a coarse pointer) B on the tool's handles, the rest on all
+ * @param {string} style */
+function startFor(style) {
+	return style === 'A' || (style === 'B' && coarsePointer()) ? 'tool' : 'all';
+}
 
 /** row 8: which handles the active tool shows — 'tool' or 'all'. Set by setTransformMode / a style change. */
-export const handleSet = writable(get(activeGizmoStyle) === 'A' ? 'tool' : 'all');
+export const handleSet = writable(startFor(get(activeGizmoStyle)));
 let lastStyle = get(activeGizmoStyle);
 activeGizmoStyle.subscribe((s) => {
-	// a style change starts that style's cycle where it starts (A: the tool; B, C, D: all in one)
+	// a style change starts that style's cycle where it starts (A: the tool; B, C, D: all in one; B on a
+	// finger: the tool). Between two styles that start alike, the set in force is kept, as before.
 	if (s === lastStyle) return;
-	if ((s === 'A') !== (lastStyle === 'A')) handleSet.set(s === 'A' ? 'tool' : 'all');
+	if (startFor(s) !== startFor(lastStyle)) handleSet.set(startFor(s));
 	lastStyle = s;
 });
 
 /** the cycle's start for the style in force */
 export function cycleStart() {
-	return get(activeGizmoStyle) === 'A' ? 'tool' : 'all';
+	return startFor(get(activeGizmoStyle));
 }
 
 // a repeat press HID the gizmo (the cycle's third step): the press that brings the selection back

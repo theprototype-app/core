@@ -13,7 +13,10 @@ const make = (page, cmd, name) =>
 			w.commandsHandler.sceneCommand(cmd);
 			const g = await new Promise((r) => w.objectsGroup.subscribe(r)());
 			const o = g.children[g.children.length - 1];
-			o.name = name;
+			// mac-test-health-3: the app's rename, not `o.name =`: a bare property write marks nothing for the autosave, so
+			// whether the restored scene still had the name was a race (N=6: the restore brought back
+			// ["Sphere","Box","Sphere","Sphere"], the painted balls under their creation names, and 'paint-ball' was "absent")
+			w.objectActions.renameObject(o.uuid, name);
 			w.objectActions.selectObject(o.uuid);
 			w.uvEditorClose.set(false);
 			w.bottomDock.activateDock('uv');
@@ -290,20 +293,25 @@ h.run(async () => {
 	// the waitForFunction above IS the gate (60 s); the time swings 10-30 s with machine load, so it is reported, not gated
 	h.check(true, `the restore finishes (${restoreMs} ms)`);
 	console.log(`INFO restore with the painted maps took ${restoreMs} ms`);
-	const reloaded = await h.eventually(
-		() =>
-			A.page.evaluate(async () => {
-				const w = window.__tp.test.v1;
-				const g = await new Promise((r) => w.objectsGroup.subscribe(r)());
-				const o = g.getObjectByName('paint-ball');
-				if (!o) return null;
-				return w.meshPaint.mapHash(o.uuid, 0, 'roughness');
-			}),
-		(x) => !!x && x.hash === keep.hash,
-		`after a reload the roughness pixels are the same (${keep?.hash})`,
-		40000
-	);
-	void reloaded;
+	const ballMap = () =>
+		A.page.evaluate(async () => {
+			const w = window.__tp.test.v1;
+			const g = await new Promise((r) => w.objectsGroup.subscribe(r)());
+			const o = g.getObjectByName('paint-ball');
+			if (!o) return null;
+			return w.meshPaint.mapHash(o.uuid, 0, 'roughness');
+		});
+	const tBall = Date.now();
+	await h.eventually(ballMap, (x) => !!x && x.hash === keep.hash, `after a reload the roughness pixels are the same (${keep?.hash})`, 40000);
+	// mac-test-health-3: the 40 s gate stays (a slow restore is the product's, carded); past it, MEASURE when the ball
+	// comes back, so the card has a number and section 8 runs on the object it is about
+	let back = await ballMap();
+	while (!(back && back.hash === keep.hash) && Date.now() - tBall < 120000) {
+		await A.page.waitForTimeout(500);
+		back = await ballMap();
+	}
+	const names = back ? '' : ' objects ' + JSON.stringify(await A.page.evaluate(async () => { const g = await new Promise((r) => window.__tp.test.v1.objectsGroup.subscribe(r)()); return g.children.map((c) => c.name || c.type); }));
+	console.log(`INFO after the restore the paint ball's roughness map matched after ${Date.now() - tBall} ms (${back ? 'present' : 'absent'}, ${back?.hash ?? null})${names}`);
 
 	// ---- 8. GLB export carries the new maps -------------------------------------------------------------------------
 	const gltf = await A.page.evaluate(async () => {

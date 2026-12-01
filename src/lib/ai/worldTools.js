@@ -14,7 +14,7 @@
 import { get } from 'svelte/store';
 import * as THREE from 'three';
 import { objectsGroup, pokeScene } from '../../stores/sceneStore.js';
-import { peers } from '../../stores/appStore.js';
+import { peers, showToast } from '../../stores/appStore.js';
 import { recordEntry, registerHistoryKind } from '$lib/history';
 import { lockSkip } from './lockNote.js';
 import { sessionNow } from '$lib/sessionClock';
@@ -460,14 +460,116 @@ async function prefabTool(args) {
 		await pf.loadPrefabs();
 		const entry = /** @type {any} */ (await pf.savePrefabSelection(uuids, typeof args.name === 'string' ? args.name.slice(0, 80) : undefined));
 		if (!entry) return { error: 'the prefab could not be saved (over 5 MB?)' };
-		return { saved: { id: 'prefab:' + entry.id, name: entry.name }, note: 'Kept in this person\'s prefab library (not a scene change). Place copies with mode "place".' };
+		// 108 C1: one rigged character keeps its rig (the file in the Library by hash) and its clips, pose and states
+		const rig = entry.rig ? { rig: 'kept: every copy is the rigged character with its clips, pose and states (its file is in the Library)' } : {};
+		return { saved: { id: 'prefab:' + entry.id, name: entry.name, ...rig }, note: 'Kept in this person\'s prefab library (not a scene change). Place copies with mode "place".' };
 	}
 	if (mode === 'place') {
 		const id = typeof args.prefab === 'string' ? (args.prefab.startsWith('prefab:') ? args.prefab : 'prefab:' + args.prefab) : '';
 		if (!id) return { error: 'prefab: the id (prefab:…) or name of a saved prefab' };
-		return placeAssetTool({ ...args, asset: id });
+		const out = await placeAssetTool({ ...args, asset: id });
+		// 108 C1: a character prefab's rig is parsed after the copy lands; answer once it holds it, inside this call's step
+		await (await import('$lib/prefabs')).prefabRigsSettled();
+		return out;
 	}
-	return { error: 'mode: save (objects → a prefab) or place (copies of one)' };
+	// 107b F1: the prefab library's own writers (prefabLibrary.js / prefabs.js / prefabLinks.js), as the Explorer's
+	// Prefabs view uses them. The library is the person's, local: tags, folders and names never reach the scene or
+	// the session; only an instance update is a scene edit (one undo step, replicated per instance).
+	if (['list', 'tags', 'move', 'rename', 'update'].includes(mode)) return prefabLibraryTool(mode, args);
+	return { error: 'mode: save (objects → a prefab), place (copies of one), list, tags, move, rename or update' };
+}
+
+/** a prefab by id (prefab:… or bare) or name @param {any} pf @param {any} ref */
+function prefabOf(pf, ref) {
+	const s = String(ref ?? '').trim();
+	if (!s) return null;
+	const id = s.startsWith('prefab:') ? s.slice(7) : s;
+	return pf.prefabById(id) ?? /** @type {any[]} */ (get(pf.prefabs)).find((e) => String(e.name).toLowerCase() === s.toLowerCase()) ?? null;
+}
+
+/** a prefab as the answers give it @param {any} p @param {any} links */
+const prefabRow = (p, links) => ({ id: 'prefab:' + p.id, name: String(p.name), folder: p.folder ? String(p.folder) : '', tags: Array.isArray(p.tags) ? p.tags : [], instances: links.prefabInstances(p.id).length });
+
+/** @param {string} mode @param {any} args */
+async function prefabLibraryTool(mode, args) {
+	// prefabLibrary / prefabs / prefabLinks only: importing prefabLibraryCore here too would split it into a chunk file of
+	// its own (the export's file ceiling); the two readings the answers need are written out below
+	const [pf, lib, links] = await Promise.all([import('$lib/prefabs'), import('$lib/prefabLibrary'), import('$lib/prefabLinks')]);
+	const normTag = (/** @type {any} */ t) => String(t ?? '').trim().toLowerCase();
+	await pf.loadPrefabs();
+	await lib.loadPrefabFolders();
+	const all = /** @type {any[]} */ (get(pf.prefabs));
+	if (mode === 'list') {
+		/** @type {Set<string>} */
+		const folders = new Set();
+		for (const f of [...all.map((p) => String(p.folder ?? '')), .../** @type {string[]} */ (get(lib.prefabFolderList))]) {
+			const parts = f.split('/').filter(Boolean);
+			for (let i = 1; i <= parts.length; i++) folders.add(parts.slice(0, i).join('/'));
+		}
+		const tags = [...new Set(all.flatMap((p) => (Array.isArray(p.tags) ? p.tags : [])))].sort();
+		return { prefabs: all.slice(0, 200).map((p) => prefabRow(p, links)), total: all.length, folders: [...folders].sort(), tags, note: 'The person\'s own prefab library (this device). Place with mode "place".' };
+	}
+	const many = mode === 'move' && Array.isArray(args.prefabs) ? args.prefabs : [args.prefab];
+	/** @type {any[]} */
+	const targets = many.map((/** @type {any} */ r) => prefabOf(pf, r));
+	if (!targets.length || targets.some((t) => !t)) return { error: 'prefab: the id (prefab:…) or name of a saved prefab (mode "list" shows them)' + (mode === 'move' ? '; prefabs: several' : '') };
+	const p = targets[0];
+	if (mode === 'rename') {
+		const name = String(args.name ?? '').trim().slice(0, 80);
+		if (!name) return { error: 'name: the new name' };
+		const was = String(p.name);
+		await pf.renamePrefab(p.id, name);
+		return { renamed: { from: was, to: name }, prefab: 'prefab:' + p.id, undo: { mode: 'rename', prefab: 'prefab:' + p.id, name: was } };
+	}
+	if (mode === 'tags') {
+		const was = Array.isArray(p.tags) ? [...p.tags] : [];
+		const list = (/** @type {any} */ v) => (Array.isArray(v) ? v.map(String) : typeof v === 'string' ? [v] : []);
+		if (args.tags === undefined && args.addTags === undefined && args.removeTags === undefined) return { error: 'tags: the whole list, or addTags / removeTags' };
+		let next = args.tags !== undefined ? list(args.tags) : was;
+		next = [...next, ...list(args.addTags)];
+		const drop = new Set(list(args.removeTags).map(normTag));
+		await lib.setPrefabTags(p.id, next.filter((t) => !drop.has(normTag(t))));
+		const now = pf.prefabById(p.id);
+		return { prefab: 'prefab:' + p.id, name: String(p.name), tags: now?.tags ?? [], was, undo: { mode: 'tags', prefab: 'prefab:' + p.id, tags: was } };
+	}
+	if (mode === 'move') {
+		if (typeof args.folder !== 'string') return { error: 'folder: the prefab folder, "Kitchen/Chairs" ("" = the top level)' };
+		const to = String(args.folder).split('/').map((x) => x.trim()).filter(Boolean).join('/');
+		const from = targets.map((t) => ({ prefab: 'prefab:' + t.id, folder: t.folder ? String(t.folder) : '' }));
+		await lib.movePrefabsTo(targets.map((t) => t.id), to);
+		return { moved: targets.map((t) => String(t.name)), folder: to, from, note: 'A prefab folder is made by putting a prefab in it.' };
+	}
+	// update: from objects (the card's "Update from selection"), and / or its instances in the scene ("Update all")
+	const { isViewer } = await import('$lib/objectPermissions');
+	const how = args.instances === undefined || args.instances === null ? null : String(args.instances);
+	if (how !== null && how !== 'update' && how !== 'reset') return { error: 'instances: "update" (keep their overrides) or "reset" (overrides dropped)' };
+	const uuids = Array.isArray(args.objects) ? [...new Set(args.objects.map(String))] : [];
+	if (!uuids.length && !how) return { error: 'update: objects (re-save the prefab from them) and / or instances: "update" | "reset" (bring its copies in the scene up to date)' };
+	if (uuids.length && (uuids.length > 200 || !uuids.every((u) => objectOf(u)))) return { error: 'objects: 1-200 uuids of objects in the scene (list_scene)' };
+	if (how && isViewer()) return { error: 'View only: the host gave the person view access, so the scene\'s copies cannot be updated from here', refused: true };
+	/** @type {any} */
+	const out = { prefab: 'prefab:' + p.id, name: String(p.name) };
+	/** @type {any} */
+	let fallback = null;
+	if (uuids.length) {
+		const before = pf.prefabSnapshot(p.id);
+		const next = await pf.updatePrefab(p.id, uuids, { toast: false });
+		if (!next) return { error: 'the prefab could not be updated from those objects (over 5 MB?)' };
+		fallback = before ? { element: before.element, graphs: before.graphs } : null;
+		// the instances it was made FROM are the new revision: re-linked quietly, as the Explorer does
+		const sources = links.prefabInstances(p.id).filter((o) => uuids.includes(o.uuid)).map((o) => o.uuid);
+		if (sources.length) await links.updateInstances(p.id, { uuids: sources, fallback, quiet: true });
+		showToast('Updated "' + p.name + '" from ' + uuids.length + ' object' + (uuids.length === 1 ? '' : 's'), before ? [{ label: 'Undo', action: () => void pf.restorePrefabBytes(before) }] : undefined);
+		out.updatedFrom = uuids.length;
+		out.undoOnScreen = 'The person has an Undo on their screen for the prefab itself (a library edit, not in undo_last).';
+	}
+	const others = links.prefabInstances(p.id).filter((o) => !uuids.includes(o.uuid)).map((o) => o.uuid);
+	if (how) {
+		const r = others.length ? await links.updateInstances(p.id, { uuids: others, fallback, reset: how === 'reset', quiet: true }) : { updated: 0, overrides: 0, total: 0 };
+		out.instances = { updated: r.updated, ...(r.overrides ? { overridesKept: r.overrides } : {}), reset: how === 'reset' };
+		if (r.updated) out.note = 'The copies in the scene changed for everyone: one undo step (undo_last).';
+	} else if (others.length) out.otherInstances = others.length + ' other cop' + (others.length === 1 ? 'y' : 'ies') + ' in the scene still show the old version: mode "update" with instances: "update" brings them along';
+	return out;
 }
 
 // ---------------------------------------------------------------- W5 particles
@@ -1356,14 +1458,21 @@ export const WORLD_AI_TOOLS = [
 		function: {
 			name: 'prefab',
 			description:
-				'Prefabs (stamps): mode "save" keeps objects (with their materials, flows and behaviours) as a prefab in this person\'s library and returns its id; mode "place" puts copies of a prefab into the scene with fresh ids (count + spacing for a row), one undo step.',
+				'Prefabs (stamps): mode "save" keeps objects (with their materials, flows and behaviours) as a prefab in this person\'s library and returns its id; one rigged character keeps its rig, clips and pose. mode "place" puts copies of a prefab into the scene with fresh ids (count + spacing for a row), one undo step. ' +
+				'The library (local to this person): list (folders, tags, copies in the scene), tags (tags, or addTags / removeTags), move (prefab or prefabs into folder), rename (name), update (objects = re-save it from them, the person gets an Undo; instances: "update" / "reset" = its copies in the scene follow, one undo step).',
 			parameters: {
 				type: 'object',
 				properties: {
-					mode: { type: 'string', enum: ['save', 'place'] },
-					objects: { type: 'array', items: { type: 'string' }, maxItems: 200, description: 'save: the uuids to keep together' },
-					name: { type: 'string' },
-					prefab: { type: 'string', description: 'place: the prefab id (prefab:…) or its name' },
+					mode: { type: 'string', enum: ['save', 'place', 'list', 'tags', 'move', 'rename', 'update'] },
+					objects: { type: 'array', items: { type: 'string' }, maxItems: 200, description: 'save: the uuids to keep together; update: re-save the prefab from these' },
+					name: { type: 'string', description: 'save / rename: the prefab\'s name' },
+					prefab: { type: 'string', description: 'place / tags / move / rename / update: the prefab id (prefab:…) or its name' },
+					prefabs: { type: 'array', items: { type: 'string' }, description: 'move: several prefabs' },
+					tags: { type: 'array', items: { type: 'string' }, description: 'tags: the whole tag list' },
+					addTags: { type: 'array', items: { type: 'string' } },
+					removeTags: { type: 'array', items: { type: 'string' } },
+					folder: { type: 'string', description: 'move: the prefab folder "Kitchen/Chairs" ("" = top level)' },
+					instances: { type: 'string', enum: ['update', 'reset'], description: 'update: bring its copies in the scene along (reset drops their overrides)' },
 					position: V3,
 					yaw: { type: 'number' },
 					count: { type: 'integer', minimum: 1, maximum: MAX_PLACE },

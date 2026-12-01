@@ -198,5 +198,5 @@ h.run(async () => {
 	);
 	h.check(errorsOf(R).length === 0 && errorsOf(L).length === 0, `6. no page error on the branch (${[...errorsOf(R), ...errorsOf(L)].join(' | ') || 'none'})`);
 
-	await browser.close();
+	await h.finish(browser);
 });

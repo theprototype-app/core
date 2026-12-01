@@ -62,6 +62,33 @@ export function createStreakWatch({ overMs, count }) {
 export const PHYSICS_SLOW_MS = 24;
 /** …for this many steps in a row (half a second at 60Hz). */
 export const PHYSICS_SLOW_STEPS = 30;
+/** mac-play-stop-walls: the page was not running for this long between two steps (hidden, stalled, a phone back
+ * from the background), so the step after it says nothing about what the simulation costs. */
+export const PHYSICS_GAP_MS = 500;
+
+/**
+ * mac-play-stop-walls: THE SLOW-STEP STREAK, BLIND TO STALLS. `note(stepMs, idleMs)`: `stepMs` is the step's OWN
+ * compute, `idleMs` the time the page spent outside the step since the last one ended. A step after an idle gap
+ * over `gapMs` resets the streak and is not counted itself — its catch-up is a page that stalled, not a scene too
+ * heavy to simulate. A scene whose STEPS are the slow part still builds the streak however long its frames are,
+ * because the gap is measured outside the step. PURE.
+ * @param {{overMs: number, count: number, gapMs: number}} opts
+ */
+export function createSlowStepWatch({ overMs, count, gapMs }) {
+	const watch = createStreakWatch({ overMs, count });
+	return {
+		/** @param {number} stepMs @param {number} idleMs @returns {boolean} true once, on the step completing a streak */
+		note(stepMs, idleMs) {
+			if (idleMs > gapMs) {
+				watch.reset();
+				return false;
+			}
+			return watch.note(stepMs);
+		},
+		reset: watch.reset,
+		streak: watch.streak
+	};
+}
 
 // --- Stage 4: the render freeze ---------------------------------------------------
 

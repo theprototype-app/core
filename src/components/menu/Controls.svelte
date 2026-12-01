@@ -28,7 +28,8 @@
 	import { requestControl, nameOf } from '$lib/lockControl';
 	import { savePrefab } from '$lib/prefabs';
 	import { sendPing } from '$lib/ping';
-	import { buildObjectMenuItems } from '$lib/objectMenu';
+	// 102-boot-diet-4: the object menu is a lazy chunk; a menu asked for before it lands opens when it does
+	import { loadObjectMenu, objectMenuNow, objectMenuReady } from '$lib/objectMenuLazy.js';
 	import * as THREE from 'three';
 	import { onMount, setContext, tick } from 'svelte';
 	import { createGesture } from '$lib/modalGrab';
@@ -988,8 +989,17 @@
 	// Right-click menu for objects (Objects.svelte rows + the viewport) — the item
 	// set is shared with ViewportMenu's "Selected" submenu so both stay in parity.
 	function objectMenuItems(menu) {
-		return buildObjectMenuItems(menu.uuid, { point: menu.point ?? null, normal: menu.normal ?? null, hitUuid: menu.hitUuid ?? null, locked: menu.locked });
+		return objectMenuNow()?.buildObjectMenuItems(menu.uuid, { point: menu.point ?? null, normal: menu.normal ?? null, hitUuid: menu.hitUuid ?? null, locked: menu.locked }) ?? [];
 	}
+	// 102-boot-diet-4: the request (right-click, Shift+F10, a tree row) WAITS in objectContextMenu while the chunk
+	// loads, and the menu renders when it lands; a failed load drops the request (chunkReload says "Reload")
+	$effect(() => {
+		if (!$objectContextMenu || $objectMenuReady) return;
+		const asked = $objectContextMenu;
+		loadObjectMenu().catch(() => {
+			if (get(objectContextMenu) === asked) objectContextMenu.set(null);
+		});
+	});
 
 	// 4a: the play FAB's RIGHT-CLICK menu — pick the mode and enter it in one gesture.
 	// VR / AR / desktop used to be reachable only through two buried Settings toggles
@@ -4476,7 +4486,7 @@
 	></div>
 </div>
 
-{#if $objectContextMenu}
+{#if $objectContextMenu && $objectMenuReady}
 	<ContextMenu
 		x={$objectContextMenu.x}
 		y={$objectContextMenu.y}

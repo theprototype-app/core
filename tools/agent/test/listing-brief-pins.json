@@ -1,19 +1,19 @@
 {
 	"status": {
-		"description": "22a0e3dc6a1c",
-		"brief": "94aeb9997fde"
+		"description": "7c2b844b5bdc",
+		"brief": "74c76b9b9595"
 	},
 	"screenshot": {
-		"description": "5eb8e1c5b4d5",
-		"brief": "c181da53e44e"
+		"description": "646c3482088e",
+		"brief": "09f38ee873de"
 	},
 	"where_are_users": {
-		"description": "f4939e6575e4",
-		"brief": "d8466b5eacd6"
+		"description": "c9ed12f1e01b",
+		"brief": "92de0ca5ff87"
 	},
 	"list_scene": {
-		"description": "c359a82a87e0",
-		"brief": "298ae401d262"
+		"description": "7617f84a9fde",
+		"brief": "38f6c07c366b"
 	},
 	"create_objects": {
 		"description": "6ad1ab2716ba",
@@ -24,8 +24,12 @@
 		"brief": "41e6c37ef442"
 	},
 	"rig": {
-		"description": "9ac1715aae17",
-		"brief": "c5fcc9089cd8"
+		"description": "058595d742c7",
+		"brief": "1d2293d0c066"
+	},
+	"animate_parts": {
+		"description": "0adaa008b63b",
+		"brief": "ae193c75754c"
 	},
 	"update_flow_nodes": {
 		"description": "217259eab9a4",
@@ -48,12 +52,12 @@
 		"brief": "349acd317840"
 	},
 	"files": {
-		"description": "2b2d4290a50d",
-		"brief": "7b2c48d0aee0"
+		"description": "f2b8eadc21a6",
+		"brief": "04a4736ca4e4"
 	},
 	"show": {
-		"description": "a2e03053410c",
-		"brief": "3188d2c71a47"
+		"description": "101845acf7d2",
+		"brief": "e4a5d8139b02"
 	},
 	"create_mesh": {
 		"description": "a0a2ac2666ff",
@@ -80,8 +84,28 @@
 		"brief": "ab14c67b4e66"
 	},
 	"edit_mesh": {
-		"description": "21379b075611",
-		"brief": "00b7eceda408"
+		"description": "8bb1b7b5f5c8",
+		"brief": "20cef64bc6a0"
+	},
+	"align_objects": {
+		"description": "7ea22a99fd2e",
+		"brief": "9ebcfc79c6ad"
+	},
+	"boolean_objects": {
+		"description": "5ccd0e08687b",
+		"brief": "bd9da859adcc"
+	},
+	"create_loft": {
+		"description": "865211637282",
+		"brief": "c23969c87244"
+	},
+	"check_shapes": {
+		"description": "30502b0f30ec",
+		"brief": "d368abd800a4"
+	},
+	"convert_to_mesh": {
+		"description": "29187706a4b4",
+		"brief": "2b9dcea61cc8"
 	},
 	"duplicate": {
 		"description": "2c25dee712f4",
@@ -104,8 +128,8 @@
 		"brief": "2c98b37dfcde"
 	},
 	"set_quality": {
-		"description": "077c83543726",
-		"brief": "c89fb39ab411"
+		"description": "e188c24f1957",
+		"brief": "0a2e360b7ad6"
 	},
 	"set_look_preset": {
 		"description": "3c0937381c59",
@@ -115,9 +139,29 @@
 		"description": "234958666892",
 		"brief": "0079747e9e75"
 	},
+	"preview_shader": {
+		"description": "040a15e3fa6d",
+		"brief": "765fb82f8845"
+	},
+	"shader_code": {
+		"description": "4e31b98510ac",
+		"brief": "e17217371bf5"
+	},
+	"shader_glsl": {
+		"description": "f9b05d1841bf",
+		"brief": "670d2fe9b355"
+	},
 	"set_uv": {
 		"description": "681e1bbf064d",
 		"brief": "068318029e18"
+	},
+	"uv_islands": {
+		"description": "a514b6ac2102",
+		"brief": "6b13fa727a5f"
+	},
+	"transform_uv": {
+		"description": "22f3dcb05f61",
+		"brief": "899459eda493"
 	},
 	"take_photo": {
 		"description": "a4c02fc2f4fd",
@@ -130,6 +174,14 @@
 	"scene_stats": {
 		"description": "c4be7584ee76",
 		"brief": "1bfb7a073fa0"
+	},
+	"ui_tree": {
+		"description": "13ed8c9a76c3",
+		"brief": "477df8699c4b"
+	},
+	"point_at": {
+		"description": "ea214ae4a3f2",
+		"brief": "4e59bce59717"
 	},
 	"list_sequences": {
 		"description": "da9906fa7376",
@@ -183,6 +235,14 @@
 		"description": "cf21bf9e845b",
 		"brief": "e85a0f4a8a18"
 	},
+	"assistant_task": {
+		"description": "cac6cdf5aa3f",
+		"brief": "736032303967"
+	},
+	"perf_recording": {
+		"description": "befa52d26c28",
+		"brief": "abd65601c228"
+	},
 	"terrain": {
 		"description": "f69b1c79a7b4",
 		"brief": "f95582a555dc"
@@ -204,7 +264,7 @@
 		"brief": "3b1bf1b4cf32"
 	},
 	"set_play_camera": {
-		"description": "24f889c88e27",
-		"brief": "7cc767030d7b"
+		"description": "6e4f990e1ad2",
+		"brief": "c544f3188eed"
 	}
 }

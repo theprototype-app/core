@@ -20,6 +20,7 @@
 // the node's score/respawn) — so a graph author needs no code at all.
 
 import { bodyDistance } from '../playReach.js';
+import { pathBodyDistance } from '../walkPath.js';
 import spec from './pickups.spec.js';
 
 const initial = () => ({ taken: {}, round: 0, autoReset: true });
@@ -154,10 +155,14 @@ export default {
 				 * (the feet..eye segment, the reach rule — a gem on the floor is touched by walking
 				 * over it) that is there to take is asked for (once until the answer lands).
 				 * `positionOf(id)` -> [x, y, z] | null (the app reads the scene). Returns the ids asked.
+				 * mac-walk-sweep: `path` = the walk's own moves since the last check (walkPath.js, eye
+				 * [from, to] pairs): the body is measured ALONG them, so a long frame that steps over a gem
+				 * still takes it. A teleport is not a walk move, so it crosses nothing.
 				 * @param {number[]} eye @param {(id: string) => number[] | null} positionOf
 				 * @param {number} [feetY] default: 1.6 m under the eye
+				 * @param {[number, number, number][][]} [path] [from, to] pairs
 				 */
-				touchCheck(eye, positionOf, feetY) {
+				touchCheck(eye, positionOf, feetY, path) {
 					const now = ctx.now();
 					/** @type {string[]} */
 					const out = [];
@@ -169,7 +174,10 @@ export default {
 						if ((asked.get(id) ?? 0) > now - 1500) continue;
 						const p = positionOf(id);
 						if (!p) continue;
-						const d = bodyDistance({ x: p[0], y: p[1], z: p[2] }, { x: eye[0], y: eye[1], z: eye[2] }, feetY ?? eye[1] - 1.6);
+						const at = { x: p[0], y: p[1], z: p[2] };
+						const feet = feetY ?? eye[1] - 1.6;
+						let d = bodyDistance(at, { x: eye[0], y: eye[1], z: eye[2] }, feet);
+						if (d > reg.radius && path) for (const [from, to] of path) d = Math.min(d, pathBodyDistance(at, from, to, eye[1] - feet));
 						if (d > reg.radius) continue;
 						asked.set(id, now);
 						collect(id);

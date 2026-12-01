@@ -87,7 +87,8 @@ import { applyModuleMessage, moduleVersions, checkModuleVersions, checkPeerAppVe
 import { APP_VERSION, COMMIT_SHA } from '$lib/version.js';
 import { applyLockRequest, applyUnlock, applyLockDenied, applyRemoteLock, applyLockReject, yieldLostLocks, gateLockedEdit, dropPeerLockState, healLinkLocks, startLockLifecycle, releaseEditLock } from '$lib/lockControl';
 import { applyLockMode, lockModeMessage, registerLockModeHooks, claimForEdit } from '$lib/lockMode'; // 80a K15
-import { myLockRows, touchMyLock, noteHeard } from '$lib/lockHeld'; // 80a K3 / K6
+import { myLockRows, touchMyLock, noteHeard, nameOf } from '$lib/lockHeld'; // 80a K3 / K6 (+ nameOf: 108 M3's old-peer toast)
+import { isLoftObject } from '$lib/vector/vectorGate.js'; // 108 M3 (a boot leaf)
 import { gatedUuid } from '$lib/lockTrust';
 import { applyDrawLive, applyDrawEnd } from '$lib/drawMode';
 import { applySimulate, applySimVote, applySimHandoff, physicsExternalMove, applyThrow, applyHit, simulating, simPaused, remoteSimulating } from '$lib/physics';
@@ -934,7 +935,7 @@ export class PeerConnection {
 				if (id) import('$lib/peerApproval').then((m) => m.abandonOutboundRequest(id)).catch(() => {});
 				showToast('Peer is unreachable. Check the ID and ask them to stay online.');
 			} else if (err.type === 'unavailable-id') {
-				showToast('Your session ID is already in use. Please reload the page.');
+				showToast('Your session ID is already in use. Please reload the page.', undefined, { play: 'wifi-off' });
 			} else if (['network', 'server-error', 'socket-error', 'socket-closed'].includes(err.type)) {
 				// 41 G21: no toast — a link that was up retries through 'disconnected'/'close' (the
 				// dot pulses); one that NEVER opened has nothing else to say it, so it is failed
@@ -944,7 +945,7 @@ export class PeerConnection {
 				// leave itself is what the user hears about
 				log('info', 'net', 'peer error during a leave — not shown', { type: err.type });
 			} else {
-				showToast('Connection error: ' + err.type);
+				showToast('Connection error: ' + err.type, undefined, { play: 'wifi-off' });
 			}
 		});
 
@@ -2247,7 +2248,17 @@ export class PeerConnection {
 					applyVerts(data.uuid, data.indices, data.position);
 				} else if(data.type == 'meshgeo') {
 					// 64-extrude: a solid's mesh sent for builds WITHOUT vector shapes; we rebuild it from the record
-					if (!data.vectorFallback) applyMeshGeo(data.uuid, data.positions, data.groups, data.uvs, data.faceCounts, data.faceTris, data.colors);
+					// (108 M3: `loftFallback` is the same for sweeps and lofts, sent to builds without the `lf` cap)
+					if (!data.vectorFallback && !data.loftFallback) {
+						// 108 M3: a build without lofts edited a loft's MESH. Its own copy cannot rebuild from the record,
+						// so the record goes here too, on purpose: the object is a plain mesh for everyone from now on
+						const target = /** @type {any} */ (get(objectsGroup)?.getObjectByProperty('uuid', data.uuid));
+						if (isLoftObject(target) && !this.peerCaps.get(conn.peer)?.lf) {
+							delete target.userData.geometryParams;
+							showToast(`${nameOf(conn.peer)} edited "${target.name || 'Loft'}" in an older version of the app: it is a plain mesh now (its sweep or loft settings are gone)`);
+						}
+						applyMeshGeo(data.uuid, data.positions, data.groups, data.uvs, data.faceCounts, data.faceTris, data.colors);
+					}
 				} else if(data.type == 'uvpaint') {
 					applyUvPaint(data);
 				} else if(data.type == 'uvpaintend') {
@@ -3705,7 +3716,7 @@ export class PeerConnection {
 		this.announceJoinedHost(hostId, undefined, this.connections[hostId]);
 		settleRejoin('joined');
 		log('info', 'net', 'the host proved it is back — linked again', { peer: hostId });
-		if (why === 'away') showToast('Linked again with ' + (name || peerLabel(hostId)) + '.');
+		if (why === 'away') showToast('Linked again with ' + (name || peerLabel(hostId)) + '.', undefined, { play: 'wifi' });
 	}
 
 	/**
@@ -3725,7 +3736,7 @@ export class PeerConnection {
 		settleRejoin('failed');
 		peers.update((value) => value);
 		log('warn', 'net', reason === 'proof' ? 'the host could not be verified — not linked' : 'the host did not come back', { peer: hostId });
-		showToast(reason === 'proof' ? 'Could not verify the host. Join again with the invite.' : 'The host has not come back. Join again with the invite.');
+		showToast(reason === 'proof' ? 'Could not verify the host. Join again with the invite.' : 'The host has not come back. Join again with the invite.', undefined, { play: 'wifi-off' });
 	}
 
 	/** Close every link to `hostId` (ours and its) and mark them so nothing more is read from them. @param {string} hostId */
@@ -3747,7 +3758,7 @@ export class PeerConnection {
 		quietLeaveOnce(hostId); // its own notice below, not "<name> disconnected"
 		// its name as we know it now: its roster row may be gone by the time it is back
 		this.hostAway = { id: hostId, at: Date.now(), tries: 0, timer: null, name: peerLabel(hostId) };
-		showToast(this.hostAway.name + ' (the host) is reloading. You will be linked again when it is back.');
+		showToast(this.hostAway.name + ' (the host) is reloading. You will be linked again when it is back.', undefined, { play: 'wifi-off' });
 		this.nextHostDial();
 	}
 

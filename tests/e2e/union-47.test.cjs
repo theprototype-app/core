@@ -192,5 +192,5 @@ h.run(async () => {
 	await page.evaluate((u) => window.__tp.test.v1.terrainSurface.applyTerrainScatter(u, null), uuid);
 	const left = await page.evaluate((ids) => window.__tp.test.v1.lod.lodStats().meshes.filter((m) => ids.includes(m.uuid)).length, cells.map((c) => c.uuid));
 	h.check(left === 0, `T2.7 removing the scatter releases its LOD entries (${left} left)`);
-	await browser.close();
+	await h.finish(browser);
 });

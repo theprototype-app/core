@@ -1211,7 +1211,7 @@ export async function travelToLevel(hash, name = '', opts = {}) {
 		}
 		if (!isLive(job)) return false;
 		if (!payload) {
-			showToast('That scene could not be read.');
+			showToast('That scene could not be read.', undefined, { play: 'triangle-alert' });
 			return false;
 		}
 		if (opts.askModules === true) {

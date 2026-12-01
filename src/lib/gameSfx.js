@@ -20,7 +20,7 @@
 // A LEAF: svelte/store + audioEngine + safeStorage. `renderGameSound` renders one into an
 // OfflineAudioContext and MEASURES it — the suite's proof that every name makes a sound.
 import { writable, get } from 'svelte/store';
-import { ensureAudioContext, bus } from './audioEngine';
+import { ensureAudioContext, bus, resumeAudio } from './audioEngine';
 import { safeStorage } from './safeStorage';
 // 31 K3: the per-game "Sound effects" switch (a leaf)
 import { sfxLevel } from './gameSettings';
@@ -355,7 +355,7 @@ export function playGameSound(name, position = null) {
 	} catch {
 		return false;
 	}
-	if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+	resumeAudio(); // suspended or (WebKit) interrupted
 	const now = ctx.currentTime;
 	while (live.length && live[0] <= now) live.shift();
 	if (live.length >= MAX_LIVE) {

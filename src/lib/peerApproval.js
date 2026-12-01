@@ -102,7 +102,7 @@ export function applyJoinRefusal(peerId, result, why) {
 		]);
 	} else if (result === 'removed') {
 		// 55 A9: a blocked peer's re-dial
-		showToast('You were removed from this session.');
+		showToast('You were removed from this session.', undefined, { play: 'circle-alert' });
 	} else if (joinWhyText(why, label(peerId))) {
 		// 71 AS4: an invite dial refused for the host's pause or for re-joining too fast
 		showToast(/** @type {string} */ (joinWhyText(why, label(peerId))), [{ label: 'Try again', action: () => requestConnect(peerId) }]);

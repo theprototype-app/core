@@ -20,6 +20,10 @@
 //   node scripts/ci/battery-desk.cjs run --half A [--of 2] [--out dir] [--name u1A] [--root tree] [--no-retry]
 //   node scripts/ci/battery-desk.cjs run --only a,b,MOD:untangle ...
 //   node scripts/ci/battery-desk.cjs queue --workers 4 --port 5600 --out dir --name u1 [--resume] [--slot prefix] [--local-workers M]
+//   node scripts/ci/battery-desk.cjs run|queue ... --dry-run | --no-host-skip   # the host skip list (below)
+//   node scripts/ci/battery-desk.cjs queue ... --no-built; APP_URL=<built> ... run --built-only   # the built-app pass (below)
+//   (a suite that exits clean having passed nothing and printed a SKIP line is `skip`, never green: see skipOf)
+//   (inside --built-only such a skip is RED, rc 1, with a `built-skip:` line of its own: see builtSkipsRed)
 //   node scripts/ci/battery-desk.cjs baseline save <tag> <out-dir>...      # record a tag's runs
 //   node scripts/ci/battery-desk.cjs diff [--baseline tag|file] <out-dir>...  # exit 1 when anything is NEW
 //   node scripts/ci/battery-desk.cjs flakes [--days 30]                    # flake rate per suite
@@ -43,6 +47,20 @@
 // --local-slot (default below). Such a worker gives its slot back when its suites are done.
 // On pc and remote slots a queue run renders on the machine's GPU (E2E_GPU_ALL, default on here), except desk.software.
 //
+// HOST SKIP (107b-mac-desk). tests/e2e/battery-host-skip.json lists, per host platform (process.platform: `darwin`),
+// the suites that are red on that kind of host for a reason that is the host's (WebGPU on Metal, a dev-server desk
+// with no built app), each with its one-line why. `run` and `queue` on such a host do not run them, and say so: the
+// line `host-skip (darwin): N suites: …` in the summary and in `diff`, and state `host-skip` in <name>.json. A name
+// the list holds that the battery does not fails the run (no stale entries). --no-host-skip runs everything;
+// --dry-run prints what would run and the host-skip line, and runs nothing. A platform with no key (linux: every
+// Deck and PC desk) picks exactly what it picked before. A skipped suite is still owed a green on a Deck or PC
+// cover run of the same union: a host skip is never a release gate change by itself.
+// BATTERY_HOST_PLATFORM=darwin reads another platform's list (a dry run on a Deck, the unit tests).
+// HOST ONLY (mac-safari): the file's `hostOnly` list is the other direction, suites that run ONLY on the platforms
+// they name ({ suite, platforms, why }: safari-smoke and safari-links need Safari, so darwin). On any other host
+// they are not run and say so the same way: `host-only (linux): N suites: …` beside the host-skip line, state
+// host-skip in <name>.json, never NEW in `diff`; --no-host-skip runs them too (they then SKIP themselves).
+//
 // TIERS (battery-tiers, owner decision 2026-10-26: tier 1 -> release -> tier 2):
 //   E2E_COVERAGE=1 node scripts/ci/battery-desk.cjs run --half A ...       # + <out>/coverage/<suite>.json per suite
 //   node scripts/ci/battery-desk.cjs map build <out-A> <out-B>             # -> tests/e2e/coverage-map.json (committed)
@@ -65,12 +83,14 @@ const ROOT = path.resolve(__dirname, '..', '..');
 const STATE = process.env.BATTERY_STATE || path.join(process.env.XDG_STATE_HOME || path.join(os.homedir(), '.local', 'state'), 'theprototype', 'battery');
 
 /**
- * @typedef {import('./battery.cjs').Battery & { modules?: Record<string, number>, desk?: { 'prod-host'?: string[], 'peer-self'?: string[], gpu?: string[], software?: string[], local?: string[] },
+ * @typedef {import('./battery.cjs').Battery & { modules?: Record<string, number>, desk?: { 'prod-host'?: string[], 'peer-self'?: string[], gpu?: string[], software?: string[], local?: string[], built?: string[], 'built-serve'?: string[] },
  *   exclude?: Record<string, string[]> }} DeskBattery
- * @typedef {{ rc: number|null, secs: number, pass: number, fail: number, last: string, fps: string[] }} Attempt
- * @typedef {{ name: string, status: 'pass'|'flaky'|'red'|'gone', first: Attempt, retry?: Attempt, fps: string[] }} DeskResult
- * @typedef {{ name: string, root: string, commit: string, slot: string, started: string, secs: number, results: DeskResult[] }} DeskRun
- * @typedef {{ tag: string, commit: string, made: string, runs: string[], suites: Record<string, { status: string, fps: string[] }> }} Baseline
+ * @typedef {{ rc: number|null, secs: number, pass: number, fail: number, last: string, fps: string[], skip?: string, skipSaid?: string }} Attempt
+ * @typedef {{ name: string, status: 'pass'|'flaky'|'red'|'gone'|'host-skip'|'skip', first: Attempt, retry?: Attempt, fps: string[], builtSkip?: string }} DeskResult
+ * @typedef {{ suite: string, why: string, only?: string[] }} HostSkip
+ * @typedef {{ name: string, root: string, commit: string, sha?: string|null, dirty?: boolean, tree?: string, desk?: string, slot: string, started: string, secs: number, results: DeskResult[], hostSkip?: { platform: string, suites: HostSkip[] }, builtLeft?: string[] }} DeskRun
+ * `commit` is for reading (git describe, or BATTERY_COMMIT); `sha` + `dirty` + `tree` are what runs are merged by (runKey)
+ * @typedef {{ tag: string, commit: string, sha?: string|null, dirty?: boolean, tree?: string|null, desks?: string[], made: string, runs: string[], suites: Record<string, { status: string, fps: string[] }> }} Baseline
  */
 
 // ---------------------------------------------------------------- fingerprints
@@ -107,6 +127,78 @@ function attemptOk(a) {
 	return a.rc === 0 && !((a.fail ?? 0) > 0);
 }
 
+/** a suite's own SKIP line (`SKIP: no build ...`, `SKIP 6: ...`) */
+const SKIP_LINE = /^\s*SKIP\b.*$/m;
+/** what a SKIP line says when the suite wanted the built app (serve-build, the export manifest, build/) */
+const BUILT_SKIP = /built app|serve-build|npm run build|export-manifest|\bno build\b/i;
+
+/**
+ * mac-built-app-2: an attempt that exited clean, PASSED NO CHECK and printed a SKIP line proved nothing. It is
+ * status `skip`, never `pass`: the six built-only suites "passed" every dev-server desk that way. The reason is
+ * `needs a built app` for a desk.built / desk.built-serve suite or a SKIP line that names the build, else the
+ * suite's own words. A suite that skipped one section and passed others is not a skip. Pure.
+ * @param {DeskBattery} b @param {string} name @param {string} log @param {{rc: number|null, pass: number, fail?: number}} a
+ * @returns {string|undefined}
+ */
+function skipOf(b, name, log, a) {
+	if (!attemptOk(a) || a.pass > 0) return undefined;
+	const said = skipSaid(log);
+	if (said === undefined) return undefined;
+	const built = (b.desk?.built ?? []).includes(name) || (b.desk?.['built-serve'] ?? []).includes(name) || BUILT_SKIP.test(said);
+	return built ? 'needs a built app' : said || 'skipped';
+}
+
+/** a log's first SKIP line in the suite's own words (`SKIP:` taken off), '' for a bare SKIP, undefined for none @param {string} log */
+function skipSaid(log) {
+	const m = SKIP_LINE.exec(log.replace(/\x1b\[[0-9;]*m/g, ''));
+	return m ? m[0].trim().replace(/^SKIP\b[\s:]*/, '').slice(0, 100) : undefined;
+}
+
+/** a first attempt's status: red, skip (it ran and proved nothing) or pass @param {Attempt} a @returns {'pass'|'skip'|'red'} */
+function statusOf(a) {
+	return !attemptOk(a) ? 'red' : a.skip ? 'skip' : 'pass';
+}
+
+/** the line a run's summary and `diff` print for the suites that skipped @param {{ name: string, why: string }[]} list */
+function skipLine(list) {
+	return `skip: ${list.length} suites ran and proved nothing (each printed SKIP; not green)${list.length ? `: ${list.map((s) => `${s.name} SKIP (${s.why})`).join(', ')}` : ''}`;
+}
+
+/** a settled result's SKIP reason (the retry's, when the retry is what settled it) @param {DeskResult} r */
+function skipWhy(r) {
+	return (r.retry ?? r.first).skip || r.first.skip || 'skipped';
+}
+
+/**
+ * mac-built-app-3 (claude:9 ruling on mac-built-app-2 QUESTIONS 2): inside the built-app pass (`--built-only`) a
+ * SKIP is RED. The pass exists to prove exactly those suites against the built app, so one that ran and proved
+ * nothing there means the built app was not right, and it must stop a release (the run's rc is 1). The result keeps
+ * its reason (`builtSkip`) and gets one fingerprint, `<suite> :: SKIP inside the built-app pass (<why>)`, so `diff`
+ * reports it NEW against a baseline that held it green. Applied once a result is settled (after the retry phase, so
+ * a skip is not retried: the built app is either right or it is not). Outside --built-only nothing changes: a skip
+ * stays a count. The reason is the suite's OWN SKIP words when it printed any (`skipSaid`): a desk.built suite's
+ * skip reads `needs a built app` elsewhere, but here the build is served, so that label would hide the real cause
+ * (export-crazygames, say, skips without the sibling scenes checkout). Mutates and returns the results that turned
+ * red. @param {Iterable<DeskResult>} results
+ */
+function builtSkipsRed(results) {
+	const red = [];
+	for (const r of results) {
+		if (r.status !== 'skip') continue;
+		const why = (r.retry ?? r.first).skipSaid || skipWhy(r);
+		r.status = 'red';
+		r.builtSkip = why;
+		r.fps = [`${r.name} :: SKIP inside the built-app pass (${normalise(why)})`];
+		red.push(r);
+	}
+	return red;
+}
+
+/** the line a --built-only run prints for the suites that skipped in it (red) @param {{ name: string, why: string }[]} list */
+function builtSkipLine(list) {
+	return `built-skip: ${list.length} suites SKIPPED inside the built-app pass -- RED, the built pass exists to prove them${list.length ? `: ${list.map((s) => `${s.name} SKIP (${s.why})`).join(', ')}` : ''}`;
+}
+
 /**
  * The fingerprints of one suite's log: one per FAIL line, the SCRIPT FAILED message, a timeout, and —
  * when a red log names none of those (a crash before the first check) — its last line.
@@ -130,6 +222,71 @@ function fingerprints(suite, log, rc) {
 /** the desk set: every listed suite (skip is about public runners) and the modules flights @param {DeskBattery} b */
 function deskEntries(b) {
 	return /** @type {[string, number][]} */ ([...Object.entries(b.suites), ...Object.entries(b.modules || {}).map(([m, s]) => [`MOD:${m}`, s])]);
+}
+
+/** the platform whose host-skip list applies: this machine's, unless BATTERY_HOST_PLATFORM names another */
+function hostPlatform() {
+	return process.env.BATTERY_HOST_PLATFORM || process.platform;
+}
+
+/**
+ * The running host's entries of a battery-host-skip.json, checked against the desk set. A name the battery does
+ * not hold is a stale entry and throws (the run fails before it starts); so does an entry with no `why`. A
+ * platform with no key has no entries. The `hostOnly` list adds, on a host whose platform it does not name, each
+ * of its suites as an entry with `only` = the platforms it runs on (an entry with no platforms throws too). Pure.
+ * @param {DeskBattery} b @param {Record<string, any>|null} list @param {string} platform @returns {HostSkip[]}
+ */
+function hostSkips(b, list, platform) {
+	const entries = list?.[platform] ?? [];
+	if (!Array.isArray(entries)) throw new Error(`battery-host-skip.json: "${platform}" is not a list of { suite, why }`);
+	const known = new Set(deskEntries(b).map(([n]) => n));
+	const stale = entries.filter((e) => !known.has(e?.suite)).map((e) => e?.suite);
+	if (stale.length) throw new Error(`battery-host-skip.json (${platform}): not in battery.json, remove: ${stale.join(' ')}`);
+	const bare = entries.filter((e) => typeof e.why !== 'string' || !e.why.trim()).map((e) => e.suite);
+	if (bare.length) throw new Error(`battery-host-skip.json (${platform}): an entry needs its why: ${bare.join(' ')}`);
+	const only = list?.hostOnly ?? [];
+	if (!Array.isArray(only)) throw new Error('battery-host-skip.json: "hostOnly" is not a list of { suite, platforms, why }');
+	const staleOnly = only.filter((e) => !known.has(e?.suite)).map((e) => e?.suite);
+	if (staleOnly.length) throw new Error(`battery-host-skip.json (hostOnly): not in battery.json, remove: ${staleOnly.join(' ')}`);
+	const bad = only.filter((e) => typeof e.why !== 'string' || !e.why.trim() || !Array.isArray(e.platforms) || !e.platforms.length || !e.platforms.every((/** @type {unknown} */ x) => typeof x === 'string' && x)).map((e) => e.suite);
+	if (bad.length) throw new Error(`battery-host-skip.json (hostOnly): an entry needs its platforms and its why: ${bad.join(' ')}`);
+	const listed = new Set(entries.map((e) => e.suite));
+	const elsewhere = only.filter((e) => !e.platforms.includes(platform) && !listed.has(e.suite)).map((e) => ({ suite: e.suite, why: e.why, only: [...e.platforms] }));
+	return [...entries, ...elsewhere];
+}
+
+/** battery-host-skip.json beside the battery file (--host-skip names another); none = no skips @param {string[]} argv */
+function loadHostSkip(argv) {
+	const bat = opt(argv, '--battery');
+	const file = opt(argv, '--host-skip') || path.join(bat ? path.dirname(path.resolve(bat)) : path.join(ROOT, 'tests', 'e2e'), 'battery-host-skip.json');
+	return fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : null;
+}
+
+/** the one line a run, its summary and `diff` print for its host skips @param {string} platform @param {string[]} names */
+function hostSkipLine(platform, names) {
+	return `host-skip (${platform}): ${names.length} suites${names.length ? `: ${names.join(' ')} -- not run on this host; each is owed a green on a Deck or PC cover run of the same union` : ''}`;
+}
+
+/** the line for the hostOnly suites a run left out on this host, printed beside the host-skip line @param {string} platform @param {string[]} names */
+function hostOnlyLine(platform, names) {
+	return `host-only (${platform}): ${names.length} suites${names.length ? `: ${names.join(' ')} -- run only on the platforms battery-host-skip.json's hostOnly names; each is owed a green on such a host` : ''}`;
+}
+
+/**
+ * Every line a run, its summary and a dry run print for what this host leaves out: the host-skip line (always
+ * when `always`, else only when it has suites) and the host-only line when there is one.
+ * @param {string} platform @param {HostSkip[]} skipped @param {boolean} [always] @returns {string[]}
+ */
+function hostLines(platform, skipped, always = false) {
+	const skip = skipped.filter((s) => !s.only).map((s) => s.suite);
+	const only = skipped.filter((s) => s.only).map((s) => s.suite);
+	return [...(always || skip.length ? [hostSkipLine(platform, skip)] : []), ...(only.length ? [hostOnlyLine(platform, only)] : [])];
+}
+
+/** a host-skipped (or host-only) suite's row in <name>.json: never ran, no fingerprints @param {HostSkip} s @param {string} platform @returns {DeskResult} */
+function hostSkipResult(s, platform) {
+	const last = s.only ? `host-only (${s.only.join(', ')}; this host ${platform}): ${s.why}` : `host-skip (${platform}): ${s.why}`;
+	return { name: s.suite, status: 'host-skip', first: { rc: null, secs: 0, pass: 0, fail: 0, last, fps: [] }, fps: [] };
 }
 
 /** @param {DeskBattery} b @param {string} half @param {number} of @param {string[]} [subset] split only these (a tier) */
@@ -194,6 +351,8 @@ function attempt(b, name, root, logFile) {
 	} else if (b.desk?.['prod-host']?.includes(name)) env.APP_URL = (env.APP_URL || '').replace('localhost', 'theprototype.app');
 	else if (b.desk?.['peer-self']?.includes(name)) env.PEER_CONFIG = env.PEER_CONFIG_SELF || '';
 	if (b.desk?.software?.includes(name)) env.PW_GPU_ALL = '0';
+	// desk.built-serve: the suite serves build/ itself on APP_URL's port, so it gets a port of its own
+	if (b.desk?.['built-serve']?.includes(name) && process.env.BATTERY_SERVE_PORT) env.APP_URL = servePortUrl(env.APP_URL || 'https://localhost/', process.env.BATTERY_SERVE_PORT);
 	const fd = fs.openSync(logFile, 'w');
 	const t0 = Date.now();
 	return new Promise((resolve) => {
@@ -213,7 +372,11 @@ function attempt(b, name, root, logFile) {
 			if (timedOut) fs.appendFileSync(logFile, `\n[battery] TIMEOUT after ${limit}s\n`);
 			const text = fs.readFileSync(logFile, 'utf8');
 			const rc = timedOut ? null : code;
-			resolve({ rc, secs: Math.round((Date.now() - t0) / 1000), ...counts(text), fps: fingerprints(name, text, rc) });
+			const c = counts(text);
+			const skip = skipOf(b, name, text, { rc, ...c });
+			// the suite's own words beside the reason: inside the built-app pass `needs a built app` says nothing (builtSkipsRed)
+			const said = skip ? skipSaid(text) : undefined;
+			resolve({ rc, secs: Math.round((Date.now() - t0) / 1000), ...c, fps: fingerprints(name, text, rc), ...(skip ? { skip } : {}), ...(said && said !== skip ? { skipSaid: said } : {}) });
 		};
 		child.on('exit', done);
 		child.on('error', () => done(127));
@@ -222,10 +385,17 @@ function attempt(b, name, root, logFile) {
 
 /** battery.sh's summary line, so the integrators' greps and `battery.cjs refresh --summary` still read it @param {string} name @param {Attempt} a */
 function line(name, a) {
-	return `${name} rc=${a.rc} pass~${a.pass} fail~${a.fail} ${a.secs}s :: ${a.last.slice(0, 140)}`;
+	return `${name} rc=${a.rc} pass~${a.pass} fail~${a.fail} ${a.secs}s :: ${a.skip ? `SKIP (${a.skip})` : a.last.slice(0, 140)}`;
 }
 
-/** @param {string} root */
+/** APP_URL with its port replaced (desk.built-serve) @param {string} url @param {string} port */
+function servePortUrl(url, port) {
+	const u = new URL(url);
+	u.port = port;
+	return u.toString();
+}
+
+/** @param {string} root git describe of the tree, or BATTERY_COMMIT: a name to READ, never a key (identityOf) */
 function commitOf(root) {
 	// a snapshot (rsync of a checkout, no .git) says what it is through the environment
 	if (process.env.BATTERY_COMMIT) return process.env.BATTERY_COMMIT;
@@ -234,6 +404,68 @@ function commitOf(root) {
 	} catch {
 		return '?';
 	}
+}
+
+/**
+ * WHAT A RUN WAS A RUN OF (mac-built-app-4). `git describe` is a name, not a key: a dirty tree and a clean one
+ * read the same without --dirty, a lightweight tag names two commits after a retag, and BATTERY_COMMIT is whatever
+ * label the caller passed. So a run records the FULL sha of HEAD and a dirty flag beside it (and treeId, by its
+ * caller), and `diff` / `baseline save` merge runs only when all three agree (oneTree).
+ * Dirty = a tracked file of the tree's own differs from HEAD: the same files treeId hashes, so a change under
+ * test-results/ (tracked, and removed in built.sh's clone) or a generated static file is not dirt. Untracked files
+ * are not dirt either; treeId sees them. The sha is read only when <root> is a checkout of its own: a snapshot dir
+ * inside some other repo must not borrow that repo's HEAD. A snapshot (no .git) names its sha in BATTERY_SHA (and
+ * BATTERY_DIRTY=1 if it is not the commit's files); without one the run has no key and proves no skip.
+ * @param {string} root @returns {{ commit: string, sha: string|null, dirty: boolean }}
+ */
+function identityOf(root) {
+	const cp = require('child_process');
+	const git = (/** @type {string[]} */ args) => cp.execFileSync('git', ['--no-optional-locks', '-C', root, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+	/** @type {string|null} */
+	let sha = null;
+	let dirty = false;
+	let own = false;
+	try {
+		own = fs.realpathSync(git(['rev-parse', '--show-toplevel']).trim()) === fs.realpathSync(root);
+	} catch {
+		own = false;
+	}
+	if (own) {
+		try {
+			sha = git(['rev-parse', '--verify', 'HEAD']).trim();
+			dirty = ownChanges(git(['status', '--porcelain=v1', '-z', '--untracked-files=no'])).length > 0;
+		} catch {
+			sha = null;
+		}
+	} else if (/^[0-9a-f]{40}([0-9a-f]{24})?$/.test(process.env.BATTERY_SHA || '')) {
+		sha = /** @type {string} */ (process.env.BATTERY_SHA);
+		dirty = process.env.BATTERY_DIRTY === '1';
+	}
+	if (sha && !/^[0-9a-f]{40}([0-9a-f]{24})?$/.test(sha)) sha = null;
+	let commit = process.env.BATTERY_COMMIT || '';
+	if (!commit && own) {
+		try {
+			commit = git(['describe', '--tags', '--always']).trim() + (dirty ? '-dirty' : '');
+		} catch {
+			commit = '';
+		}
+	}
+	return { commit: commit || '?', sha, dirty };
+}
+
+/** the paths of `git status --porcelain=v1 -z` that are the tree's own (what treeId hashes) @param {string} z */
+function ownChanges(z) {
+	const e = z.split('\0');
+	/** @type {string[]} */
+	const out = [];
+	for (let i = 0; i < e.length; i++) {
+		if (!e[i]) continue;
+		const xy = e[i].slice(0, 2);
+		const paths = [e[i].slice(3)];
+		if (/[RC]/.test(xy)) paths.push(e[++i] || '');
+		for (const p of paths) if (p && !GENERATED.has(p) && !p.split('/').some((s) => NOT_THE_TREE.has(s))) out.push(p);
+	}
+	return [...new Set(out)];
 }
 
 /** @param {object} row */
@@ -251,10 +483,56 @@ function opt(argv, flag) {
 }
 
 /**
- * The suites a command line names: --only, --list, or the tier/whole battery (`split` takes a half of it).
+ * The suites a command line names: --only, --list, or the tier/whole battery (`split` takes a half of it), minus
+ * the running host's skip list (unless --no-host-skip). `skipped` = the host-skip entries the selection held, in
+ * the selection's order; `names` never holds one of them.
  * @param {DeskBattery} b @param {string[]} argv @param {((subset?: string[]) => string[])|null} split
+ * @param {{ list?: Record<string, HostSkip[]>|null, platform?: string }} [host] the skip file and platform (default: read them)
+ * @returns {{ names: string[], sel: any, skipped: HostSkip[], platform: string, leftBuilt: string[] }}
  */
-function pickSuites(b, argv, split) {
+function pickSuites(b, argv, split, host = {}) {
+	const platform = host.platform ?? hostPlatform();
+	const entries = hostSkips(b, host.list !== undefined ? host.list : loadHostSkip(argv), platform);
+	const { names: picked, sel } = pickAll(b, argv, split);
+	const { names: all, leftBuilt } = builtPick(b, argv, picked);
+	if (argv.includes('--no-host-skip') || !entries.length) return { names: all, sel, skipped: [], platform, leftBuilt };
+	const why = new Map(entries.map((e) => [e.suite, e]));
+	return { names: all.filter((n) => !why.has(n)), sel, skipped: /** @type {HostSkip[]} */ (all.filter((n) => why.has(n)).map((n) => why.get(n))), platform, leftBuilt };
+}
+
+/**
+ * THE BUILT-APP PASS (mac-built-app). `desk.built` (battery.json) names the suites that need the BUILT app
+ * (scripts/serve-build.cjs: the export manifest, the build's chunks, its CSP, a release build beside it); on a dev
+ * server they are red or only SKIP. A desk that serves one runs them apart from the dev-server workers:
+ * `--no-built` leaves them out of this run (and says so: `built: N suites left to the built pass ...`), and
+ * `--built-only` runs only them, with APP_URL on the built server, in a tree that has build/ and .svelte-kit/output
+ * (scripts/ci/mac-desk/built.sh does both). Neither flag: the desk runs them where it always did. Pure.
+ * @param {DeskBattery} b @param {string[]} argv @param {string[]} names @returns {{ names: string[], leftBuilt: string[] }}
+ */
+function builtPick(b, argv, names) {
+	const only = argv.includes('--built-only');
+	const none = argv.includes('--no-built');
+	if (!only && !none) return { names, leftBuilt: [] };
+	if (only && none) throw new Error('--built-only and --no-built: one run is either the built-app pass or the rest, not both');
+	const known = new Set(deskEntries(b).map(([n]) => n));
+	// desk.built-serve (stale-deploy-swap) needs the build too, and serves it itself on a port of its own
+	const built = new Set([...(b.desk?.built ?? []), ...(b.desk?.['built-serve'] ?? [])]);
+	const stale = [...built].filter((n) => !known.has(n));
+	if (stale.length) throw new Error(`battery.json desk.built / desk.built-serve: not a desk suite, remove: ${stale.join(' ')}`);
+	const serves = names.filter((n) => (b.desk?.['built-serve'] ?? []).includes(n));
+	if (only && serves.length && !process.env.BATTERY_SERVE_PORT)
+		throw new Error(`--built-only: ${serves.join(' ')} serves the build itself on APP_URL's port; set BATTERY_SERVE_PORT to a free port of its own (scripts/ci/mac-desk/built.sh sets <port>+2)`);
+	if (only) return { names: names.filter((n) => built.has(n)), leftBuilt: [] };
+	return { names: names.filter((n) => !built.has(n)), leftBuilt: names.filter((n) => built.has(n)) };
+}
+
+/** the one line a --no-built run and its summary print @param {string[]} names */
+function builtLine(names) {
+	return `built: ${names.length} suites left to the built-app pass${names.length ? ` (run --built-only): ${names.join(' ')}` : ''}`;
+}
+
+/** @param {DeskBattery} b @param {string[]} argv @param {((subset?: string[]) => string[])|null} split */
+function pickAll(b, argv, split) {
 	const only = opt(argv, '--only');
 	const list = opt(argv, '--list');
 	// --tier 1|2 --base <previous tag>: the tier's suites (battery-tiers), from git here or from a `tiers --save` file
@@ -273,6 +551,19 @@ function pickSuites(b, argv, split) {
 	return { names, sel };
 }
 
+/**
+ * --dry-run: what a run of this command line would run, and the host-skip line, on stdout; nothing is run or
+ * written. @param {string} cmd @param {string[]} names @param {HostSkip[]} skipped @param {string} platform
+ * @param {string[]} [leftBuilt] the built suites a --no-built run leaves to the built-app pass
+ */
+function dryRun(cmd, names, skipped, platform, leftBuilt = []) {
+	console.log(`DRY-RUN ${cmd}: ${names.length} suites would run${names.length ? `: ${names.join(' ')}` : ''}`);
+	for (const l of hostLines(platform, skipped, true)) console.log(l);
+	for (const s of skipped) console.log(`    ${s.suite}: ${s.only ? `(only on ${s.only.join(', ')}) ` : ''}${s.why}`);
+	if (leftBuilt.length) console.log(builtLine(leftBuilt));
+	process.exit(0);
+}
+
 /** @param {string[]} argv */
 async function run(argv) {
 	const b = /** @type {DeskBattery} */ (load(opt(argv, '--battery')));
@@ -280,7 +571,8 @@ async function run(argv) {
 	const of = Number(opt(argv, '--of') || 2);
 	const h = opt(argv, '--half');
 	const tier = opt(argv, '--tier');
-	const { names, sel } = pickSuites(b, argv, h ? (subset) => half(b, h, of, subset) : null);
+	const { names, sel, skipped, platform, leftBuilt } = pickSuites(b, argv, h ? (subset) => half(b, h, of, subset) : null);
+	if (argv.includes('--dry-run')) return dryRun('run', names, skipped, platform, leftBuilt);
 	const name = opt(argv, '--name') || `${tier ? `t${tier}` : h ? 'half' : 'run'}${h ? h.toUpperCase() : ''}`;
 	const out = path.resolve(opt(argv, '--out') || process.env.BATTERY_OUT || path.join(root, 'test-results', 'battery'));
 	if (sel) {
@@ -294,16 +586,20 @@ async function run(argv) {
 	if (process.env.E2E_COVERAGE === '1') process.env.E2E_COVERAGE_OUT ||= path.join(out, 'coverage');
 	const sumFile = path.join(out, `${name}.txt`);
 	const slot = process.env.E2E_SLOT_PC ? `pc:${process.env.E2E_SLOT_PC}` : process.env.E2E_SLOT_REMOTE ? 'remote' : process.env.E2E_SLOT ? 'local' : 'none';
-	const commit = commitOf(root);
+	const { commit, sha, dirty } = identityOf(root);
+	const tree = treeId(root);
+	const desk = deskId(root);
 	const started = new Date().toISOString();
 	const t0 = Date.now();
-	fs.writeFileSync(sumFile, `snapshot: ${commit} root=${root} url=${url} slot=${slot} suites=${names.length}\n`);
+	fs.writeFileSync(sumFile, `snapshot: ${commit} ${keyText(sha, dirty, tree, desk)} root=${root} url=${url} slot=${slot} suites=${names.length}\n`);
 	const say = (/** @type {string} */ s) => {
 		console.log(s);
 		fs.appendFileSync(sumFile, s + '\n');
 	};
 	/** @type {Map<string, DeskResult>} */
 	const results = new Map();
+	for (const l of hostLines(platform, skipped)) say(l);
+	if (leftBuilt.length) say(builtLine(leftBuilt));
 	// the dev server's first SSR + client graph is the slow load; one warm-up so the first suite does not pay it
 	if (url) await reachable(url);
 	for (const n of names) {
@@ -316,7 +612,7 @@ async function run(argv) {
 		// a dead dev server turns every later suite red for the wrong reason: wait for it, say so
 		if (url && !n.startsWith('MOD:') && !(await reachable(url))) say(`[battery] dev server unreachable before ${n}`);
 		const a = await attempt(b, n, root, path.join(out, 'logs', `${n.replace(':', '-')}.log`));
-		results.set(n, { name: n, status: attemptOk(a) ? 'pass' : 'red', first: a, fps: a.fps });
+		results.set(n, { name: n, status: statusOf(a), first: a, fps: a.fps });
 		say(line(n, a));
 		for (const f of a.fps) fs.appendFileSync(sumFile, `    ${f.split(' :: ')[1]}\n`);
 	}
@@ -327,21 +623,24 @@ async function run(argv) {
 			const a = await attempt(b, r.name, root, path.join(out, 'logs', `${r.name.replace(':', '-')}.retry.log`));
 			r.retry = a;
 			if (attemptOk(a)) {
-				r.status = 'flaky';
+				r.status = a.skip ? 'skip' : 'flaky';
 				r.fps = [];
 			} else {
 				// a check red in BOTH runs is the real one; checks red once are the moment's
 				const both = r.first.fps.filter((f) => a.fps.includes(f));
 				r.fps = both.length ? both : a.fps;
 			}
-			say(`retry ${line(r.name, a)}${attemptOk(a) ? ' -> FLAKY' : ''}`);
+			say(`retry ${line(r.name, a)}${attemptOk(a) ? (a.skip ? ' -> SKIP' : ' -> FLAKY') : ''}`);
 		}
 	}
+	const builtSkips = argv.includes('--built-only') ? builtSkipsRed(results.values()) : [];
 	for (const r of results.values()) {
 		logOutcome({ t: started, commit, slot, suite: r.name, status: r.status, first: r.first.fps, retry: r.retry?.fps });
 	}
+	// a host-skipped suite never ran: a row in <name>.json, none in the outcome log (it is no evidence of flakiness)
+	for (const s of skipped) results.set(s.suite, hostSkipResult(s, platform));
 	/** @type {DeskRun} */
-	const rec = { name, root, commit, slot, started, secs: Math.round((Date.now() - t0) / 1000), results: [...results.values()] };
+	const rec = { name, root, commit, sha, dirty, tree, desk, slot, started, secs: Math.round((Date.now() - t0) / 1000), results: [...results.values()], ...(skipped.length ? { hostSkip: { platform, suites: skipped } } : {}), ...(leftBuilt.length ? { builtLeft: leftBuilt } : {}) };
 	fs.writeFileSync(path.join(out, `${name}.json`), JSON.stringify(rec, null, 1));
 	const all = [...results.values()];
 	const n = (/** @type {string} */ s) => all.filter((r) => r.status === s).length;
@@ -350,7 +649,15 @@ async function run(argv) {
 	const blFile = sel ? path.join(STATE, 'baselines', `${sel.base}.json`) : '';
 	const fresh = blFile && fs.existsSync(blFile) ? classify(JSON.parse(fs.readFileSync(blFile, 'utf8')), [rec]).fresh.map((f) => f.name) : null;
 	const vs = sel ? ` · tier ${tier} vs ${sel.base}: ${fresh ? `${fresh.length} NEW${fresh.length ? ` (${fresh.join(' ')})` : ''}` : 'no baseline saved here'}` : '';
-	const summary = `BATTERY-DONE ${name} @${commit} ${slot}: ${all.length} suites, ${n('pass')} green, ${n('flaky')} flaky, ${redNames.length} red${redNames.length ? ` (${redNames.join(' ')})` : ''}, ${n('gone')} gone, ${Math.round(rec.secs / 60)} min${vs} -> ${path.join(out, name + '.json')}`;
+	const nOnly = skipped.filter((s) => s.only).length;
+	const hs = `${skipped.length - nOnly ? `, ${skipped.length - nOnly} host-skip` : ''}${nOnly ? `, ${nOnly} host-only` : ''}`;
+	const skips = all.filter((r) => r.status === 'skip');
+	const sk = skips.length ? `, ${skips.length} skip (${skips.map((r) => r.name).join(' ')})` : '';
+	const summary = `BATTERY-DONE ${name} @${commit} ${slot}: ${all.length} suites, ${n('pass')} green, ${n('flaky')} flaky, ${redNames.length} red${redNames.length ? ` (${redNames.join(' ')})` : ''}, ${n('gone')} gone${hs}${sk}, ${Math.round(rec.secs / 60)} min${vs} -> ${path.join(out, name + '.json')}`;
+	for (const l of hostLines(platform, skipped)) say(l);
+	if (leftBuilt.length) say(builtLine(leftBuilt));
+	if (skips.length) say(skipLine(skips.map((r) => ({ name: r.name, why: skipWhy(r) }))));
+	if (builtSkips.length) say(builtSkipLine(builtSkips.map((r) => ({ name: r.name, why: r.builtSkip || 'skipped' }))));
 	say(summary);
 	fs.writeFileSync(path.join(out, `${name}.done`), summary + '\n');
 	process.exit(redNames.length ? 1 : 0);
@@ -418,7 +725,7 @@ function makeQueue(names, done = new Map(), retry = true, here = new Set()) {
 			if (kind === 'first') {
 				if (had) return null; // a late answer for a suite already run elsewhere
 				/** @type {DeskResult} */
-				const r = { name, status: attemptOk(a) ? 'pass' : 'red', first: a, fps: a.fps };
+				const r = { name, status: statusOf(a), first: a, fps: a.fps };
 				results.set(name, r);
 				if (r.status === 'red' && retry) {
 					firstOn.set(name, worker);
@@ -429,7 +736,7 @@ function makeQueue(names, done = new Map(), retry = true, here = new Set()) {
 			if (!had || had.retry) return null;
 			had.retry = a;
 			if (attemptOk(a)) {
-				had.status = 'flaky';
+				had.status = a.skip ? 'skip' : 'flaky';
 				had.fps = [];
 			} else {
 				const both = had.first.fps.filter((f) => a.fps.includes(f));
@@ -477,13 +784,39 @@ function longestFirst(b, names) {
 }
 
 // what is not the tree's own: installs, builds, outputs, this tool's markers. .git is not there in a snapshot or a mirror.
-const NOT_THE_TREE = new Set(['node_modules', '.git', '.svelte-kit', 'build', 'test-results', 'coverage', '.vite', '.muxtopus-mirror', '.snap']);
+// .mac-built-from: built.sh's marker in its build clone, the one file a fresh clone has that its tree does not
+const NOT_THE_TREE = new Set(['node_modules', '.git', '.svelte-kit', 'build', 'test-results', 'coverage', '.vite', '.muxtopus-mirror', '.snap', '.mac-built-from']);
 
 // written by the dev server's own start, so a tree that has served differs from one that has not
-const GENERATED = new Set(['static/version.json', 'static/third-party-notices.html', 'static/third-party-notices.json']);
+// (.txt too: vite.config.ts writes all three, .gitignore lists all three; mac-built-app-4 measured a served tree and its
+// build clone differing only by it, so every dev-queue + built-pass diff refused)
+const GENERATED = new Set(['static/version.json', 'static/third-party-notices.html', 'static/third-party-notices.json', 'static/third-party-notices.txt']);
 
-/** A hash of a tree's files, the same in a checkout, a snapshot and a mirror of either. @param {string} root */
+// DESK SETUP (mac-built-app-5): the per-machine files every desk makes for itself, untracked: `.env` and the dev
+// certs (certs/localhost.*; certs/req.cnf is tracked, so it stays code). They are not the code a run proves, so they
+// are out of treeId (the code key: full sha + a clean tracked tree) and hashed apart as the run's `desk` (deskId).
+// Two runs that differ only in desk MERGE, with one NOTE line: a Deck run may prove a Mac skip of the same sha.
+const isDeskFile = (/** @type {string} */ r) => r === '.env' || /^certs\/localhost\.[^/]+$/.test(r);
+
+/** A hash of a tree's files, the same in a checkout, a snapshot and a mirror of either. Desk setup is not in it. @param {string} root */
 function treeId(root) {
+	return walkHash(root, (r) => !isDeskFile(r));
+}
+
+/** A hash of a tree's desk setup (.env, certs/localhost.*), `none` when it has none. @param {string} root */
+function deskId(root) {
+	let any = false;
+	const id = walkHash(root, (r) => isDeskFile(r) && (any = true));
+	return any ? id : 'none';
+}
+
+/** what built.sh rebuilds on: the code AND the desk (.env is read into the build) @param {string} root */
+function buildId(root) {
+	return `${treeId(root)}-${deskId(root)}`;
+}
+
+/** @param {string} root @param {(rel: string) => boolean} keep */
+function walkHash(root, keep) {
 	const hash = require('crypto').createHash('sha256');
 	/** @param {string} dir @param {string} rel */
 	const walk = (dir, rel) => {
@@ -493,7 +826,7 @@ function treeId(root) {
 			const full = path.join(dir, e.name);
 			if (GENERATED.has(r)) continue;
 			if (e.isDirectory()) walk(full, r);
-			else if (e.isFile()) hash.update(r + '\0').update(fs.readFileSync(full)).update('\0');
+			else if (e.isFile() && keep(r)) hash.update(r + '\0').update(fs.readFileSync(full)).update('\0');
 		}
 	};
 	walk(root, '');
@@ -518,8 +851,8 @@ function linkTree(from, to) {
 	walk(from, to, true);
 }
 
-/** The finished, green part of an interrupted run on this tree. @param {string} file @param {string} tree @returns {{ green: Map<string, DeskResult>, other: string|null }} */
-function resumeFrom(file, tree) {
+/** The finished, green part of an interrupted run on this tree (and desk setup: a changed .env is another run). @param {string} file @param {string} tree @param {string} [desk] @returns {{ green: Map<string, DeskResult>, other: string|null }} */
+function resumeFrom(file, tree, desk) {
 	/** @type {Map<string, DeskResult>} */
 	const all = new Map();
 	const rows = fs.existsSync(file) ? fs.readFileSync(file, 'utf8').split('\n').filter(Boolean) : [];
@@ -531,11 +864,11 @@ function resumeFrom(file, tree) {
 		} catch {
 			continue; // the line the interruption cut short
 		}
-		if (r.tree !== tree) {
-			other = r.tree;
+		if (r.tree !== tree || (desk !== undefined && r.desk !== desk)) {
+			other = r.tree === tree ? `${r.tree}, desk ${r.desk || 'unrecorded'}` : r.tree;
 			continue;
 		}
-		if (r.kind === 'first') all.set(r.name, { name: r.name, status: attemptOk(r.attempt) ? 'pass' : 'red', first: r.attempt, fps: r.attempt.fps });
+		if (r.kind === 'first') all.set(r.name, { name: r.name, status: statusOf(r.attempt), first: r.attempt, fps: r.attempt.fps });
 		else {
 			const had = all.get(r.name);
 			if (had) {
@@ -571,7 +904,8 @@ async function queueCmd(argv) {
 	const firstPort = Number(opt(argv, '--port') || 5600);
 	const slotCmd = opt(argv, '--slot') ?? process.env.BATTERY_SLOT_CMD ?? DEFAULT_SLOT;
 	const tier = opt(argv, '--tier');
-	const { names: picked, sel } = pickSuites(b, argv, null);
+	const { names: picked, sel, skipped, platform, leftBuilt } = pickSuites(b, argv, null);
+	if (argv.includes('--dry-run')) return dryRun('queue', longestFirst(b, picked), skipped, platform, leftBuilt);
 	const name = opt(argv, '--name') || (tier ? `t${tier}` : 'queue');
 	const out = path.resolve(opt(argv, '--out') || process.env.BATTERY_OUT || path.join(root, 'test-results', 'battery'));
 	fs.mkdirSync(path.join(out, 'logs'), { recursive: true });
@@ -582,21 +916,24 @@ async function queueCmd(argv) {
 	// by run name: two runs of one tree must not share (or remove) each other's worker trees
 	const workerTree = (/** @type {number} */ i) => `${root}-${name}-w${i}`;
 	const tree = treeId(root);
+	const desk = deskId(root);
 	const journal = path.join(out, `${name}.journal.jsonl`);
 	const sumFile = path.join(out, `${name}.txt`);
-	const commit = commitOf(root);
+	const { commit, sha, dirty } = identityOf(root);
 	const started = new Date().toISOString();
 	const t0 = Date.now();
 	const resuming = argv.includes('--resume');
-	const { green, other } = resuming ? resumeFrom(journal, tree) : { green: new Map(), other: null };
+	const { green, other } = resuming ? resumeFrom(journal, tree, desk) : { green: new Map(), other: null };
 	if (!resuming) fs.writeFileSync(journal, '');
-	fs.writeFileSync(sumFile, `snapshot: ${commit} tree=${tree} root=${root} slot=queue workers=${nWorkers} suites=${picked.length}\n`, { flag: resuming ? 'a' : 'w' });
+	fs.writeFileSync(sumFile, `snapshot: ${commit} ${keyText(sha, dirty, tree, desk)} root=${root} slot=queue workers=${nWorkers} suites=${picked.length}\n`, { flag: resuming ? 'a' : 'w' });
 	const say = (/** @type {string} */ s) => {
 		console.log(s);
 		fs.appendFileSync(sumFile, s + '\n');
 	};
 	if (other) say(`[battery] the journal also holds a run of another tree (${other}): not skipping its suites`);
 	if (resuming) say(`[battery] resume: ${green.size} suite(s) already green on tree ${tree}`);
+	for (const l of hostLines(platform, skipped)) say(l);
+	if (leftBuilt.length) say(builtLine(leftBuilt));
 
 	// suites with no file here settle at once, as `run` does
 	const absent = picked.filter((n) => !n.startsWith('MOD:') && !fs.existsSync(path.join(root, 'tests', 'e2e', `${n}.test.cjs`)));
@@ -658,9 +995,9 @@ async function queueCmd(argv) {
 				fs.writeFileSync(path.join(out, 'logs', `${m.name.replace(':', '-')}${kind === 'retry' ? '.retry' : ''}.log`), m.log || '');
 				const r = q.report(m.worker, m.name, kind, a);
 				if (r) {
-					fs.appendFileSync(journal, JSON.stringify({ t: new Date().toISOString(), tree, commit, name: m.name, kind, worker: m.worker, slot: slots[m.worker], attempt: a }) + '\n');
+					fs.appendFileSync(journal, JSON.stringify({ t: new Date().toISOString(), tree, desk, commit, name: m.name, kind, worker: m.worker, slot: slots[m.worker], attempt: a }) + '\n');
 					(ranOn[m.name] ||= {})[kind] = slots[m.worker] || `worker-${m.worker}`;
-					if (kind === 'retry') say(`retry ${line(m.name, a)}${attemptOk(a) ? ' -> FLAKY' : ''}`);
+					if (kind === 'retry') say(`retry ${line(m.name, a)}${attemptOk(a) ? (a.skip ? ' -> SKIP' : ' -> FLAKY') : ''}`);
 					else {
 						say(line(m.name, a));
 						for (const f of a.fps) fs.appendFileSync(sumFile, `    ${f.split(' :: ')[1]}\n`);
@@ -762,15 +1099,18 @@ async function queueCmd(argv) {
 	// a pc slot copies its files back as it ends: the trees go only after that (not forever: a stuck ssh must not hold the summary)
 	for (let i = 0; kids.size && i < 240; i++) await new Promise((res) => setTimeout(res, 500));
 
-	const all = longestFirst(b, picked).map((n) => q.results.get(n)).filter((r) => !!r);
+	const ran = longestFirst(b, picked).map((n) => q.results.get(n)).filter((r) => !!r);
 	const complete = q.finished();
+	const builtSkips = argv.includes('--built-only') ? builtSkipsRed(ran) : [];
 	// 107b-int-2 (card 141.7958): each row names the slot (so the machine) that ran the attempt, not just 'queue'
 	if (complete)
-		for (const r of all)
+		for (const r of ran)
 			logOutcome({ t: started, commit, slot: ranOn[r.name]?.first ?? 'queue', ...(ranOn[r.name]?.retry ? { retrySlot: ranOn[r.name].retry } : {}), host: require('os').hostname(), suite: r.name, status: r.status, first: r.first.fps, retry: r.retry?.fps });
+	// a host-skipped suite never ran: a row in <name>.json, none in the outcome log
+	const all = [...ran, ...skipped.map((s) => hostSkipResult(s, platform))];
 	const slotList = [...new Set(Object.values(slots))].join(',') || '-';
 	/** @type {DeskRun} */
-	const rec = { name, root, commit, slot: `queue:${slotList}`, started, secs: Math.round((Date.now() - t0) / 1000), results: all };
+	const rec = { name, root, commit, sha, dirty, tree, desk, slot: `queue:${slotList}`, started, secs: Math.round((Date.now() - t0) / 1000), results: all, ...(skipped.length ? { hostSkip: { platform, suites: skipped } } : {}), ...(leftBuilt.length ? { builtLeft: leftBuilt } : {}) };
 	if (!argv.includes('--keep-trees')) for (let i = 1; i <= nWorkers + ownWorkers; i++) fs.rmSync(workerTree(i), { recursive: true, force: true });
 	if (!complete) fs.writeFileSync(path.join(out, `${name}.partial`), JSON.stringify(rec, null, 1));
 	else {
@@ -783,7 +1123,15 @@ async function queueCmd(argv) {
 	const fresh = complete && blFile && fs.existsSync(blFile) ? classify(JSON.parse(fs.readFileSync(blFile, 'utf8')), [rec]).fresh.map((f) => f.name) : null;
 	const vs = sel ? ` · tier ${tier} vs ${sel.base}: ${fresh ? `${fresh.length} NEW${fresh.length ? ` (${fresh.join(' ')})` : ''}` : 'no baseline saved here'}` : '';
 	const head = complete ? 'BATTERY-DONE' : `BATTERY-INCOMPLETE (${q.left()} left; the same command with --resume goes on)`;
-	const summary = `${head} ${name} @${commit} queue x${nWorkers} (${slotList}): ${all.length} suites, ${n('pass')} green, ${n('flaky')} flaky, ${reds.length} red${reds.length ? ` (${reds.join(' ')})` : ''}, ${n('gone')} gone, ${Math.round(rec.secs / 60)} min${vs} -> ${path.join(out, `${name}.${complete ? 'json' : 'partial'}`)}`;
+	const nOnly = skipped.filter((s) => s.only).length;
+	const hs = `${skipped.length - nOnly ? `, ${skipped.length - nOnly} host-skip` : ''}${nOnly ? `, ${nOnly} host-only` : ''}`;
+	const skips = all.filter((r) => r.status === 'skip');
+	const sk = skips.length ? `, ${skips.length} skip (${skips.map((r) => r.name).join(' ')})` : '';
+	const summary = `${head} ${name} @${commit} queue x${nWorkers} (${slotList}): ${all.length} suites, ${n('pass')} green, ${n('flaky')} flaky, ${reds.length} red${reds.length ? ` (${reds.join(' ')})` : ''}, ${n('gone')} gone${hs}${sk}, ${Math.round(rec.secs / 60)} min${vs} -> ${path.join(out, `${name}.${complete ? 'json' : 'partial'}`)}`;
+	for (const l of hostLines(platform, skipped)) say(l);
+	if (leftBuilt.length) say(builtLine(leftBuilt));
+	if (skips.length) say(skipLine(skips.map((r) => ({ name: r.name, why: skipWhy(r) }))));
+	if (builtSkips.length) say(builtSkipLine(builtSkips.map((r) => ({ name: r.name, why: r.builtSkip || 'skipped' }))));
 	say(summary);
 	fs.writeFileSync(path.join(out, `${name}.done`), summary + '\n');
 	process.exit(!complete ? 2 : reds.length ? 1 : 0);
@@ -860,14 +1208,61 @@ function readRuns(dirs) {
 	return runs;
 }
 
+/** the key in a summary's first line, and the desk beside it @param {string|null|undefined} sha @param {boolean|undefined} dirty @param {string|undefined} tree @param {string} [desk] */
+function keyText(sha, dirty, tree, desk) {
+	return `sha=${sha || 'none'}${dirty ? ' dirty' : ''} tree=${tree || 'none'}${desk ? ` desk=${desk}` : ''}`;
+}
+
+/** what runs are merged by: the full sha, dirty or not, and the tree (never the desk); null when the run recorded no sha or tree @param {DeskRun} r */
+function runKey(r) {
+	return r.sha && r.tree ? `${r.sha}${r.dirty ? '+dirty' : ''} ${r.tree}` : null;
+}
+
+/** @param {DeskRun} r */
+function runLabel(r) {
+	return `${r.name} @${r.commit || '?'} (${r.sha && r.tree ? `sha ${r.sha}${r.dirty ? ' DIRTY' : ''}, tree ${r.tree}` : 'no commit sha or tree recorded'})`;
+}
+
+/**
+ * The runs `diff` and `baseline save` merge must be runs of ONE commit and ONE tree (mac-built-app-4): before, a skip
+ * was "proved" by any run handed in, of any tree. Every run's key (runKey) must be the same, or it REFUSES (throws)
+ * with a line naming the first run and the first that differs. A run with no key (no sha or tree: an older desk tool,
+ * an import, a snapshot without BATTERY_SHA) beside a keyed one refuses too, as nothing says they are one tree.
+ * Runs that agree merge, and a skip in one may be proved by another only when they carry a key and are not dirty:
+ * a dirty tree is files no commit names, so what it proved holds for no release.
+ * The desk setup (`desk`: .env, certs/localhost.*) is not in the key (mac-built-app-5): runs that differ only there
+ * merge, and `note` is the one line that says so (`desk setup differs: <a> vs <b>`); a run that recorded no desk
+ * reads `unrecorded`.
+ * @param {DeskRun[]} runs @returns {{ proves: boolean, why: string, note: string }}
+ */
+function oneTree(runs) {
+	if (!runs.length) return { proves: false, why: 'no runs', note: '' };
+	const k = runKey(runs[0]);
+	const other = runs.find((r) => runKey(r) !== k);
+	if (other) throw new Error(`refused: these runs are not of one commit and tree, so none may stand in for another: ${runLabel(runs[0])} vs ${runLabel(other)}`);
+	const deskOf = (/** @type {DeskRun} */ r) => r.desk || 'unrecorded';
+	const odd = runs.find((r) => deskOf(r) !== deskOf(runs[0]));
+	const note = odd ? `desk setup differs: ${runs[0].name} desk ${deskOf(runs[0])} vs ${odd.name} desk ${deskOf(odd)} (.env / certs/localhost.*, not the code: merged)` : '';
+	if (!k) return { proves: false, why: `these runs record no commit sha and tree (an older desk tool, an import, or a snapshot run without BATTERY_SHA): nothing says they are one tree`, note };
+	if (runs[0].dirty) return { proves: false, why: `these runs are of a DIRTY tree (sha ${runs[0].sha} plus uncommitted changes): it proves nothing for a commit`, note };
+	return { proves: true, why: '', note };
+}
+
 /** @param {string} tag @param {string[]} dirs */
 function baselineSave(tag, dirs) {
 	const runs = readRuns(dirs);
 	if (!runs.length) throw new Error(`no desk runs (<name>.json) in ${dirs.join(' ')}`);
+	const { proves, why, note } = oneTree(runs);
 	/** @type {Baseline} */
-	const bl = { tag, commit: runs[0].commit, made: new Date().toISOString(), runs: runs.map((r) => `${r.name} ${r.slot} ${r.started}`), suites: {} };
+	const bl = { tag, commit: runs[0].commit, sha: runs[0].sha || null, dirty: !!runs[0].dirty, tree: runs[0].tree || null, desks: [...new Set(runs.map((r) => r.desk || 'unrecorded'))], made: new Date().toISOString(), runs: runs.map((r) => `${r.name} ${r.slot} ${r.started}`), suites: {} };
 	for (const r of runs) {
 		for (const s of r.results) {
+			const had = bl.suites[s.name];
+			// a skip never overwrites what another run of the same set proved (a dev-run skip beside the built
+			// pass's green: mac-built-app-3), whichever run is read last -- but only in a set that may prove a skip
+			// (oneTree); in any other set the skip stands, whichever run is read last (mac-built-app-4)
+			if (s.status === 'skip' && had && had.status !== 'skip' && proves) continue;
+			if (had && had.status === 'skip' && s.status !== 'skip' && !proves) continue;
 			// a baseline remembers EVERY check it saw red, on either attempt: a flaky check on the tag is
 			// a known one on the union too
 			const fps = [...new Set([...s.first.fps, ...(s.retry?.fps || [])])].sort();
@@ -879,7 +1274,11 @@ function baselineSave(tag, dirs) {
 	const file = path.join(dir, `${tag}.json`);
 	fs.writeFileSync(file, JSON.stringify(bl, null, 1));
 	const by = (/** @type {string} */ s) => Object.values(bl.suites).filter((v) => v.status === s).length;
-	console.log(`baseline ${tag} @${bl.commit}: ${Object.keys(bl.suites).length} suites (${by('pass')} green, ${by('flaky')} flaky, ${by('red')} red, ${by('gone')} gone) -> ${file}`);
+	const hs = by('host-skip') ? `, ${by('host-skip')} host-skip` : '';
+	const sk = by('skip') ? `, ${by('skip')} skip` : '';
+	console.log(`baseline ${tag} @${bl.commit}: ${Object.keys(bl.suites).length} suites (${by('pass')} green, ${by('flaky')} flaky, ${by('red')} red, ${by('gone')} gone${hs}${sk}) -> ${file}`);
+	if (note) console.log(`  NOTE ${note}`);
+	if (!proves && runs.length > 1) console.log(`  no skip proved by another run: ${why}`);
 }
 
 /** the newest saved baseline, by file time, when the caller names none */
@@ -892,21 +1291,39 @@ function latestBaseline() {
 
 /**
  * @param {Baseline} bl @param {DeskRun[]} runs
- * @returns {{ green: string[], flaky: string[], known: string[], fresh: { name: string, fps: string[], why: string }[], gone: string[] }}
+ * A skip whose suite RAN (pass, flaky or red) in another of these runs is not a skip of the set: that run proved it,
+ * or failed it (mac-built-app-3: a dev queue's skip beside the built-app pass's green). It goes to `proved`, not
+ * `skip`, so the merged skip count is what the release rule reads (RELEASING.md: 0, or each one named).
+ * Only runs of one commit and tree are merged at all (oneTree throws otherwise), and only clean keyed ones prove a
+ * skip: in any other set every skip is counted, and `noProof` says why (mac-built-app-4).
+ * @returns {{ green: string[], flaky: string[], known: string[], fresh: { name: string, fps: string[], why: string }[], gone: string[], hostSkip: { platform: string, suites: string[], only?: boolean }[], skip: { name: string, why: string }[], proved: string[], noProof: string, note: string }}
  */
 function classify(bl, runs) {
+	const { proves, why, note } = oneTree(runs);
 	/** @type {ReturnType<typeof classify>} */
-	const out = { green: [], flaky: [], known: [], fresh: [], gone: [] };
+	const out = { green: [], flaky: [], known: [], fresh: [], gone: [], hostSkip: [], skip: [], proved: [], noProof: proves || runs.length < 2 ? '' : why, note };
+	const ranSomewhere = new Set(proves ? runs.flatMap((r) => r.results.filter((x) => x.status === 'pass' || x.status === 'flaky' || x.status === 'red').map((x) => x.name)) : []);
 	for (const r of runs) {
 		for (const s of r.results) {
 			if (s.status === 'pass') out.green.push(s.name);
 			else if (s.status === 'flaky') out.flaky.push(s.name);
 			else if (s.status === 'gone') out.gone.push(s.name);
-			else {
+			// ran and proved nothing: neither green nor NEW, a count of its own (mac-built-app-2)
+			else if (s.status === 'skip') {
+				if (ranSomewhere.has(s.name)) out.proved.includes(s.name) || out.proved.push(s.name);
+				else if (!out.skip.some((x) => x.name === s.name)) out.skip.push({ name: s.name, why: skipWhy(s) });
+			}
+			else if (s.status === 'host-skip') {
+				// never ran here: neither green nor red, and never NEW (the line in `diff` says so instead)
+				const platform = r.hostSkip?.platform || '?';
+				const only = /^host-only\b/.test(s.first?.last ?? '');
+				const g = out.hostSkip.find((x) => x.platform === platform && !!x.only === only) || out.hostSkip[out.hostSkip.push({ platform, suites: [], ...(only ? { only: true } : {}) }) - 1];
+				if (!g.suites.includes(s.name)) g.suites.push(s.name);
+			} else {
 				const base = bl.suites[s.name];
 				const unknown = s.fps.filter((f) => !base?.fps.includes(f));
 				if (!unknown.length) out.known.push(s.name);
-				else out.fresh.push({ name: s.name, fps: unknown, why: !base ? 'not in the baseline' : base.status === 'pass' ? 'green on the baseline' : 'a check the baseline did not fail' });
+				else out.fresh.push({ name: s.name, fps: unknown, why: !base ? 'not in the baseline' : base.status === 'pass' ? 'green on the baseline' : base.status === 'host-skip' ? 'host-skipped on the baseline (it never ran there)' : base.status === 'skip' ? 'a SKIP on the baseline (it proved nothing there)' : 'a check the baseline did not fail' });
 			}
 		}
 	}
@@ -921,10 +1338,20 @@ function diff(argv) {
 	const dirs = argv.filter((a, i) => !a.startsWith('--') && argv[i - 1] !== '--baseline');
 	/** @type {Baseline} */
 	const bl = JSON.parse(fs.readFileSync(file, 'utf8'));
-	const c = classify(bl, readRuns(dirs));
-	console.log(`vs baseline ${bl.tag} @${bl.commit}: ${c.green.length} green, ${c.flaky.length} flaky (green on the retry), ${c.known.length} pre-existing, ${c.fresh.length} NEW, ${c.gone.length} gone`);
+	const runs = readRuns(dirs);
+	const c = classify(bl, runs);
+	console.log(`vs baseline ${bl.tag} @${bl.commit}: ${c.green.length} green, ${c.flaky.length} flaky (green on the retry), ${c.known.length} pre-existing, ${c.fresh.length} NEW, ${c.gone.length} gone, ${c.skip.length} skip`);
+	if (c.note) console.log(`  NOTE ${c.note}`);
+	if (c.skip.length) console.log(`  ${skipLine(c.skip)}`);
+	if (c.proved.length) console.log(`  skip proved by another run: ${c.proved.length} suites skipped in one of these runs and ran in another (counted there, not as a skip): ${c.proved.join(' ')}`);
+	if (c.noProof) console.log(`  no skip proved by another run: ${c.noProof}`);
+	// a --no-built run whose built-app pass is not among these runs: those suites were never run, say so
+	const ran = new Set(runs.flatMap((r) => r.results.map((x) => x.name)));
+	const unrun = [...new Set(runs.flatMap((r) => r.builtLeft ?? []))].filter((n) => !ran.has(n));
+	if (unrun.length) console.log(`  ${builtLine(unrun)} -- NOT in these runs: give diff the built-app pass's out dir too`);
 	if (c.flaky.length) console.log(`  flaky: ${c.flaky.join(' ')}`);
 	if (c.known.length) console.log(`  pre-existing (same checks red on ${bl.tag}; no A/B needed): ${c.known.join(' ')}`);
+	for (const g of c.hostSkip) console.log(`  ${g.only ? hostOnlyLine(g.platform, g.suites) : hostSkipLine(g.platform, g.suites)}`);
 	for (const f of c.fresh) {
 		console.log(`  NEW ${f.name} — ${f.why}`);
 		for (const fp of f.fps) console.log(`      ${fp.split(' :: ')[1]}`);
@@ -942,7 +1369,7 @@ function flakes(argv) {
 	const rows = fs.existsSync(file) ? fs.readFileSync(file, 'utf8').split('\n').filter(Boolean) : [];
 	for (const l of rows) {
 		const r = JSON.parse(l);
-		if (Date.parse(r.t) < since || r.status === 'gone') continue;
+		if (Date.parse(r.t) < since || r.status === 'gone' || r.status === 'skip') continue;
 		const p = (per[r.suite] ||= { runs: 0, flaky: 0, red: 0 });
 		p.runs++;
 		if (r.status === 'flaky') p.flaky++;
@@ -998,7 +1425,7 @@ function importRun(argv) {
 	const results = [];
 	for (const [n, a] of first) {
 		const r = again.get(n);
-		if (attemptOk(a)) results.push({ name: n, status: 'pass', first: a, fps: [] });
+		if (attemptOk(a)) results.push({ name: n, status: statusOf(a), first: a, fps: [] });
 		else if (r && attemptOk(r)) results.push({ name: n, status: 'flaky', first: a, retry: r, fps: [] });
 		else {
 			const both = r ? a.fps.filter((f) => r.fps.includes(f)) : a.fps;
@@ -1505,8 +1932,13 @@ if (require.main === module) {
 		process.exit(2);
 	}
 	try {
-		if (cmd === 'run') run(argv);
-		else if (cmd === 'queue') queueCmd(argv);
+		// async: a refusal before the first suite (a stale host-skip entry, a bad --tier) exits 2 like the others
+		const refuse = (/** @type {Error} */ e) => {
+			console.error(`battery-desk: ${e.message}`);
+			process.exit(2);
+		};
+		if (cmd === 'run') run(argv).catch(refuse);
+		else if (cmd === 'queue') queueCmd(argv).catch(refuse);
 		else if (cmd === 'queue-worker') queueWorker(argv);
 		else if (cmd === 'baseline' && argv[0] === 'save' && argv[1]) baselineSave(argv[1], argv.slice(2));
 		else if (cmd === 'diff') diff(argv);
@@ -1524,8 +1956,8 @@ if (require.main === module) {
 			for (const n of c.both) console.log(`both: ${n} is a suite AND excluded`);
 			process.exit(c.unlisted.length + c.both.length ? 1 : 0);
 		} else {
-			console.error('usage: battery-desk.cjs run --half A|B [--of N] [--only a,b] [--list f] [--out d] [--name n] [--root tree] [--no-retry]\n' + '       | run --tier 1|2 --base <tag> [--head ref] [--git dir | --selection tiers.json] [--also a,b] [--half A|B]\n' +
-					'       | queue --workers N --port P [--only a,b] [--list f] [--tier 1|2 --base <tag>] [--out d] [--name n] [--root tree] [--resume] [--no-retry] [--slot "prefix {dir} {port} --"]\n' +
+			console.error('usage: battery-desk.cjs run --half A|B [--of N] [--only a,b] [--list f] [--out d] [--name n] [--root tree] [--no-retry] [--no-host-skip] [--host-skip f] [--dry-run]\n' + '       | run --tier 1|2 --base <tag> [--head ref] [--git dir | --selection tiers.json] [--also a,b] [--half A|B]\n' +
+					'       | queue --workers N --port P [--only a,b] [--list f] [--tier 1|2 --base <tag>] [--out d] [--name n] [--root tree] [--resume] [--no-retry] [--no-host-skip] [--dry-run] [--slot "prefix {dir} {port} --"]\n' +
 					'       | baseline save <tag> <out-dir>... | diff [--baseline tag|file] <out-dir>... | flakes [--days N] | coverage\n' +
 					'       | import <battery.sh summary.txt> --logs <dir> [--retry <summary.txt> [--retry-logs dir]] [--name n] [--out dir]\n' +
 					'       | map build [--merge] [--floor-pct N] <run-dir>... | tiers --base <tag> [--head ref] [--also a,b] [--save f] [--list-out f --tier 1|2] [--verbose]\n' +
@@ -1538,4 +1970,4 @@ if (require.main === module) {
 	}
 }
 
-module.exports = { attemptOk, makeQueue, longestFirst, treeId, linkTree, resumeFrom, normalise, fingerprints, classify, coverage, e2eFiles, deskEntries, half, buildMap, formatMap, parseMap, selectTiers, readCoverage, changeOf, lockChanges, suiteRequires, releaseCheck };
+module.exports = { identityOf, ownChanges, runKey, oneTree, deskId, buildId, keyText, skipOf, statusOf, skipLine, builtSkipsRed, builtSkipLine, servePortUrl, builtPick, builtLine, attemptOk, makeQueue, longestFirst, treeId, linkTree, resumeFrom, normalise, fingerprints, classify, coverage, e2eFiles, deskEntries, half, pickSuites, hostSkips, hostSkipLine, hostLines, hostOnlyLine, buildMap, formatMap, parseMap, selectTiers, readCoverage, changeOf, lockChanges, suiteRequires, releaseCheck };

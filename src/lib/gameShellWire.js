@@ -68,7 +68,7 @@ export function startGameShell() {
 			templatesModalTab.set('games');
 			templatesModalOpen.set(true);
 		},
-		toast: (m) => showToast(m),
+		toast: (m, o) => showToast(m, undefined, o), // mac-play-notices: `o.play` routes it to Play too
 		// 92 (GC2): Restart level — the level in play again from its start (gameMenusRuntime)
 		hasLevelTable: () => (get(scenePhysicsState_)?.levels?.list?.length ?? 0) > 0,
 		restartLevel: () => {

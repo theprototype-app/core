@@ -108,5 +108,5 @@ h.run(async () => {
 	await h.connect(C, A);
 	await h.eventually(() => shown(C, [copies[0], copies[1]]), (v) => v[0] === false && v[1] === true, 'a late joiner sees the clicked copy hidden and the other shown', 30000);
 
-	await browser.close();
+	await h.finish(browser);
 });

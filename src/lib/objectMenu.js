@@ -17,6 +17,9 @@ import {
 import { requestControl, nameOf, letGoOf } from './lockControl';
 import { heldByMe, touchMyLock } from './lockHeld'; // 80a K6
 import { isVectorObject } from './vector/vectorGate.js'; // 64-vector (a boot leaf)
+// 102-boot-diet-4: the vector rows (VR radial, pen / point keys) ride this chunk: one lazy file for both (the export is at
+// its 900-file ceiling); vector/vectorKeys.js loads them through loadObjectMenu on first vector use
+import './vector/vectorBoot.js';
 import { createJoint, detachJoints, jointsFor } from './joints';
 import { addParticlesPreset, removeObjectParticles, burstObjectParticles } from './particleActions';
 import { PARTICLE_PRESETS } from './particlePresets';
@@ -188,6 +191,14 @@ function vectorMenuRows(object, targets, multi, locked, lockedTooltip) {
 	const row = (label, tip, run, off = false, offTip = '') => ({ label, disabled: locked || off, tooltip: locked ? lockedTooltip : off ? offTip : tip, action: run });
 	/** @type {any[]} */
 	const children = [];
+	// 108 M3: sweep (a shape along another shape or a Path) and loft (a surface through shapes), one undo each; the
+	// new object is selected and its Inspector rows (twist, scale, segments, caps...) rebuild it live from the kernel
+	const loft = () => import('./vector/vectorActions.js');
+	const paths = targets.filter((u) => !!group?.getObjectByProperty('uuid', u)?.userData?.spline?.points?.length);
+	if (targets.length === 2 && vectors.length >= 1 && vectors.length + paths.length === 2)
+		children.push({ ...row('Sweep along path', 'Carry the closed shape along the other shape or the Path as a solid (a pipe, a rail); twist and taper it in the Inspector. The shapes stay (one undo)', () => loft().then((m) => m.toastResult(m.sweepFromObjects(targets)))), icon: 'spline' });
+	if (vectors.length >= 2 && vectors.length === targets.length)
+		children.push({ ...row(`Loft through sections (${vectors.length})`, 'A surface through the shapes in the order they stand (a vase through rings); rows, smoothing and caps in the Inspector. The shapes stay (one undo)', () => loft().then((m) => m.toastResult(m.loftFromObjects(vectors))), vectors.length > 16, 'Pick 16 shapes or fewer'), icon: 'layers' });
 	if (vectors.length >= 2)
 		for (const [op, label, tip] of [
 			['union', 'Union', 'Merge the shapes into one'],

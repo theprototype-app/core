@@ -11,6 +11,8 @@
 	import { activeGizmoStyle, handleSet, gizmoSize, SIZE_FACTOR, selectionAppeared } from '$lib/gizmo/gizmoPrefs.js';
 	import { theme } from '$lib/themes';
 	import { selectedObjects, objectsGroup } from '../stores/sceneStore';
+	import { coarsePointer } from '$lib/deviceClass';
+	import { setTransformMode } from '$lib/objectActions';
 	import { get } from 'svelte/store';
 
 	let { controls = $bindable(), onchange, oncreate }: { controls?: any; onchange?: (e: any) => void; oncreate?: (ref: any) => void } = $props();
@@ -33,6 +35,20 @@
 		const group: any = get(objectsGroup);
 		return get(selectedObjects).map((u: string) => group?.getObjectByProperty('uuid', u)).filter(Boolean);
 	};
+	// the resize rule (gizmoOrientation.js) on three's OWN gizmo (style A): while only the even resize is
+	// offered, the per-axis and per-plane resize handles are neither drawn nor hit (three re-shows every
+	// handle in its update, so they are switched off right after it; its pick skips an invisible handle)
+	tc.uniformScaleOnly = false;
+	{
+		const stock: any = tc._gizmo;
+		const update = stock.updateMatrixWorld.bind(stock);
+		stock.updateMatrixWorld = (force?: boolean) => {
+			update(force);
+			if (!tc.uniformScaleOnly) return;
+			for (const set of [stock.gizmo?.scale, stock.picker?.scale])
+				for (const handle of set?.children ?? []) if (handle.name !== 'XYZ') handle.visible = false;
+		};
+	}
 	const attachGroup = new Group();
 	let isDragging = $state(false);
 
@@ -88,6 +104,14 @@
 			tc.setFace(face);
 			invalidate();
 		});
+	});
+	// #778 follow-up: a finger with All in one on the active tool's handles gets B's touch layout (faces.js), whose
+	// knob switches the tool on a tap through the toolbar's own path (so the tint, the cycle and the shortcuts agree)
+	tc.addEventListener('cycletool', (e: any) => setTransformMode(e.mode));
+	$effect(() => {
+		tc.touchTools = $coarsePointer && $activeGizmoStyle === 'B' && $handleSet === 'tool';
+		tc.syncFace?.();
+		invalidate();
 	});
 	$effect(() => {
 		tc.handleSet = $activeGizmoStyle === 'A' ? 'all' : $handleSet;

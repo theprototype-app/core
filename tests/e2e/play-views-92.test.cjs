@@ -189,5 +189,5 @@ h.run(async () => {
 	h.check(rows.includes('angle:top') && rows.includes('lookAhead:side') && rows.includes('collide:third'), '4. view rows declare their view: ' + rows.join(' '));
 
 	await E(A, () => /** @type {any} */ (window).__tp.test.v1.isLocked.set(false));
-	await browser.close();
+	await h.finish(browser);
 });

@@ -592,12 +592,17 @@ function tick() {
 let altHeld = false;
 let shiftHeld = false;
 
-/** the arrow rows (rebindable; Shift+ the same key is the big step) */
+/** 102-boot-diet-4: the point rows are registered by vectorBoot.js, a lazy module loaded when an edit starts; until
+ * it lands (one fetch, normally prefetched) a press answers to the row's DEFAULT key, so it is never dropped
+ * @param {string} id @param {string} fallback */
+const pointKey = (id, fallback) => bindingOf(id) ?? fallback;
+
+/** the arrow rows (rebindable; Shift+ the same key is the big step), with each row's default key */
 const NUDGES = /** @type {const} */ ([
-	['vector.point-nudge-left', -1, 0],
-	['vector.point-nudge-right', 1, 0],
-	['vector.point-nudge-up', 0, 1],
-	['vector.point-nudge-down', 0, -1]
+	['vector.point-nudge-left', -1, 0, 'ArrowLeft'],
+	['vector.point-nudge-right', 1, 0, 'ArrowRight'],
+	['vector.point-nudge-up', 0, 1, 'ArrowUp'],
+	['vector.point-nudge-down', 0, -1, 'ArrowDown']
 ]);
 
 /** @param {KeyboardEvent} event */
@@ -610,14 +615,14 @@ function onKeydown(event) {
 	let handled = true;
 	if (event.key === 'Escape') exitVectorEdit();
 	// Delete (rebindable: Settings ▸ Shortcuts ▸ Shapes) and Backspace, the laptop's delete key
-	else if ((comboOf(event) === bindingOf('vector.point-delete') || event.key === 'Backspace') && get(vectorEditPicks).length) deletePickedPoint();
-	else if (comboOf(event) === bindingOf('vector.point-all')) pickAllPoints();
-	else if (comboOf(event) === bindingOf('vector.path-close') && get(vectorEditCan).close) closePickedPath();
-	else if (comboOf(event) === bindingOf('vector.path-split') && get(vectorEditCan).split) splitAtPick();
+	else if ((comboOf(event) === pointKey('vector.point-delete', 'Delete') || event.key === 'Backspace') && get(vectorEditPicks).length) deletePickedPoint();
+	else if (comboOf(event) === pointKey('vector.point-all', 'Ctrl+A')) pickAllPoints();
+	else if (comboOf(event) === pointKey('vector.path-close', 'C') && get(vectorEditCan).close) closePickedPath();
+	else if (comboOf(event) === pointKey('vector.path-split', 'K') && get(vectorEditCan).split) splitAtPick();
 	else {
 		const combo = comboOf(event);
 		const plain = combo.replace(/^Shift\+/, '');
-		const row = get(vectorEditPicks).length ? NUDGES.find(([id]) => bindingOf(id) === combo || bindingOf(id) === plain) : null;
+		const row = get(vectorEditPicks).length ? NUDGES.find(([id, , , key]) => pointKey(id, key) === combo || pointKey(id, key) === plain) : null;
 		if (row) {
 			const step = nudgeStep(combo !== plain);
 			nudgePicked(row[1] * step, row[2] * step);

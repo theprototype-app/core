@@ -34,7 +34,7 @@ export function sdkStorage(ctx) {
 			onOverCap: () => {
 				if (storageCapWarned.has(moduleId)) return;
 				storageCapWarned.add(moduleId);
-				showToast(`"${moduleName}" hit its 256 KB storage limit on this device — that value was not saved.`);
+				showToast(`"${moduleName}" hit its 256 KB storage limit on this device — that value was not saved.`, undefined, { play: 'triangle-alert' });
 			}
 		}),
 		/**

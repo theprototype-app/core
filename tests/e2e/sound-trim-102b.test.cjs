@@ -278,5 +278,5 @@ h.run(async () => {
 		return v.edits;
 	}, saved);
 	check(back[seeded.hash]?.fadeOut === 0.3, 'loading the lane-saved scene brings the edit back');
-	await browser.close();
+	await h.finish(browser);
 });

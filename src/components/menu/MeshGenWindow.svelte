@@ -606,6 +606,12 @@
 		justify-content: flex-end;
 		padding-top: 4px;
 	}
+	/* never past the bottom edge: the height above assumes a top of at most 110 px, and the top-chrome floor dragWindow
+	   applies can be lower (a folded phone in landscape: top 112, 280 tall in 390). `--dw-top` is the window's own
+	   offset (dragWindow); in the stylesheet, so dragWindow's inline max-height (the toolbar cap) still wins */
+	#mesh-gen-window {
+		max-height: calc(100dvh - var(--dw-top, 90px) - 8px);
+	}
 	/* a phone: a bottom sheet over the bar (the asset browser's rule) */
 	:global(:root.phone-shell) #mesh-gen-window {
 		position: fixed !important;

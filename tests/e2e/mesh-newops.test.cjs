@@ -445,5 +445,5 @@ h.run(async () => {
 		return { same: k.bytes() === b && k.stack() === n && window.__sent === sent };
 	});
 	h.check(zero.same, 'arming and leaving Bisect, toggling Path: no geometry, no history, no message');
-	await browser.close();
+	await h.finish(browser);
 });

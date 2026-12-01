@@ -191,7 +191,7 @@ export function restBasis(snap, W = restWorld(snap)) {
  * rigs facing the same way must give EXACTLY identity, not a skew from a lopsided hip.
  * @param {THREE.Quaternion} q
  */
-function snapAxisAligned(q) {
+export function snapAxisAligned(q) {
 	const m = new THREE.Matrix4().makeRotationFromQuaternion(q);
 	const e = m.elements;
 	/** @type {number[]} */

@@ -1,5 +1,5 @@
 {
-	"$comment": "107b K1: a digger (a hydraulic arm of pivot groups, its piston already aimed both ways, the shoulder free) and a robot leg (Hip > Knee > Ankle pivot groups) for the rig requests. rig is what rig {list} answers.",
+	"$comment": "107b K1: a digger (a hydraulic arm of pivot groups, its piston already aimed both ways, the shoulder free) and a robot leg (Hip > Knee > Ankle pivot groups) for the rig requests. rig is what rig {list} answers. 65-servo: describe_node_types = what this release answers for the joint requests (the joint nodes, key press, HUD Input, sound).",
 	"list_scene": {
 		"objects": [
 			{
@@ -388,5 +388,76 @@
 	},
 	"screenshot": {
 		"note": "a picture of the scene from iso: a yellow digger whose arm is raised a little, its grey piston between the base and the arm; to the left a blue robot body standing on one leg; a red ball on the floor in front of the robot's foot"
+	},
+	"describe_node_types": {
+		"types": [
+			{
+				"type": "keypress",
+				"outputs": [
+					"event"
+				],
+				"params": {
+					"key": "string (a KeyboardEvent code, e.g. ArrowUp)",
+					"edge": "down|up|held"
+				}
+			},
+			{
+				"type": "jointtarget",
+				"label": "Set Joint Target",
+				"inputs": [
+					"trigger (event)",
+					"value (number)",
+					"speed (number)"
+				],
+				"outputs": [
+					"effect -> an Object Selector"
+				],
+				"params": {
+					"constraint": "which servo (empty = the first)",
+					"value": "degrees from the rest pose (a slide: metres)",
+					"speed": "0 = the servo's own"
+				},
+				"doc": "Sends a servo joint (rig kind servo) to a target angle at its speed. Wire a trigger to move on a pulse; unwired, it follows the value (a HUD slider through HUD Input)."
+			},
+			{
+				"type": "jointreached",
+				"label": "Joint Reached Target",
+				"outputs": [
+					"event"
+				],
+				"params": {
+					"constraint": "which servo (empty = any)"
+				},
+				"doc": "Fires a pulse when a servo joint on the connected object finishes its move."
+			},
+			{
+				"type": "hudinput",
+				"label": "HUD Input",
+				"outputs": [
+					"number"
+				],
+				"params": {
+					"element": "a HUD input element id (a slider reads as its number)"
+				}
+			},
+			{
+				"type": "sound",
+				"inputs": [
+					"trigger (event)"
+				],
+				"params": {
+					"sound": "a built-in sound name, e.g. beep"
+				}
+			},
+			{
+				"type": "objectselector",
+				"outputs": [
+					"object"
+				],
+				"params": {
+					"uuid": "string"
+				}
+			}
+		]
 	}
 }

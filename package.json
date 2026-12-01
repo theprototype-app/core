@@ -29,7 +29,8 @@
 		"check:storage": "node scripts/check-storage.cjs",
 		"check:tokens": "node scripts/check-tokens.cjs",
 		"check:render-seam": "node scripts/check-render-seam.cjs",
-		"check:zindex": "node scripts/check-zindex.cjs"
+		"check:zindex": "node scripts/check-zindex.cjs",
+		"check:e2e-exit": "node scripts/check-e2e-exit.cjs"
 	},
 	"devDependencies": {
 		"@axe-core/playwright": "4.14.0",

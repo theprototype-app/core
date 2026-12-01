@@ -35,7 +35,7 @@
 	import DragRow from './DragRow.svelte';
 	import { claimFieldScope, fieldClip, fieldClipScope } from '$lib/fieldMenu';
 
-	/** @type {{label?: string, labelFor?: string, value?: number, step?: number, snap?: number, decimals?: number, min?: number, max?: number, unit?: 'length'|'angle'|'angleDeg'|'', mixed?: boolean, disabled?: boolean, nodrag?: boolean, id?: string, ariaLabel?: string, title?: string, slider?: boolean, sliderMin?: number, sliderMax?: number, sliderStep?: number, valueBox?: boolean, onchange?: (next: number) => void, onscrubstart?: () => void, onscrubend?: () => void, control?: import('svelte').Snippet, clip?: any, clipKey?: string, resetValue?: number, resetLabel?: string, onreset?: (() => void) | null, changed?: boolean} & Record<string, any>} */
+	/** @type {{label?: string, labelFor?: string, value?: number, step?: number, snap?: number, decimals?: number, min?: number, max?: number, unit?: 'length'|'angle'|'angleDeg'|'', mixed?: boolean, disabled?: boolean, nodrag?: boolean, id?: string, ariaLabel?: string, title?: string, slider?: boolean, sliderMin?: number, sliderMax?: number, sliderStep?: number, valueBox?: boolean, onchange?: (next: number) => void, onrelative?: ((apply: (old: number) => number) => void) | null, onscrubstart?: () => void, onscrubend?: () => void, control?: import('svelte').Snippet, clip?: any, clipKey?: string, resetValue?: number, resetLabel?: string, onreset?: (() => void) | null, changed?: boolean} & Record<string, any>} */
 	let {
 		label = '',
 		labelFor = undefined,
@@ -58,6 +58,7 @@
 		sliderStep = undefined,
 		valueBox = true,
 		onchange = () => {},
+		onrelative = null, // card G4: `+=2` per object on a multi-selection (DragRow's prop)
 		onscrubstart = () => {},
 		onscrubend = () => {},
 		control = undefined,
@@ -180,6 +181,7 @@
 				{title}
 				ariaLabel={fieldLabel}
 				{onchange}
+				{onrelative}
 				{onscrubstart}
 				{onscrubend}
 				detents={resetValue === undefined ? [] : [resetValue]}

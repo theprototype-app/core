@@ -50,7 +50,7 @@ async function hostTools() {
 			tools: names(list).includes('generate_mesh') ? list : [...list, MESH_TOOL],
 			tabTools: names(tab),
 			conditional: ['generate_mesh'],
-			own: [...protocol.BRIDGE_TOOLS, 'join_session', 'where_are_users'],
+			own: [...protocol.BRIDGE_TOOLS, 'join_session', 'where_are_users', 'assistant_task'], // 108 A1: assistant_task
 			excluded: [...protocol.CONNECTOR_BLOCKED_TOOLS]
 		};
 	} finally {

@@ -11,6 +11,8 @@ import { areasOf, describeArea, flattenSet, parseTarget, pathFilter, planWrites,
 import './areas/index.js';
 // 107b-int-1: the scene's host ask rides this chunk (one lazy file fewer: the itch.io 1000-file export limit)
 export { gateSceneUpdate } from './areas/sceneGate.js';
+// 107b-small (S1): scene notes and the layer table ride this chunk too (the build is at its file ceiling)
+export { readNotes, addNote, updateNote, deleteNote, updateLayerRow, deleteLayerRow } from '../notesLayers.js';
 
 /** @param {string} uuid */
 const objectOf = (uuid) => /** @type {any} */ (get(objectsGroup))?.getObjectByProperty('uuid', uuid) ?? null;

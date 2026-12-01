@@ -106,11 +106,28 @@ const saveText = (page) =>
 		return JSON.stringify(p, (k, v) => (/^(id|uuid|createdAt|savedAt|updatedAt|thumbnail|at)$/.test(k) ? undefined : v));
 	});
 
+/** the span two saves differ in, with 60 chars of context before it @param {string} a @param {string} b */
+function saveDiff(a, b) {
+	let i = 0;
+	while (i < a.length && i < b.length && a[i] === b[i]) i++;
+	let j = 0;
+	while (j < a.length - i && j < b.length - i && a[a.length - 1 - j] === b[b.length - 1 - j]) j++;
+	const from = Math.max(0, i - 60);
+	return `at ${i}: "${a.slice(from, a.length - j + 20)}" -> "${b.slice(from, b.length - j + 20)}"`;
+}
+
 h.run(async () => {
 	fs.mkdirSync(OUT, { recursive: true });
 	const browser = await h.launch(GPU ? { args: h.GPU_ARGS } : {});
 	const A = await h.setupPage(browser, 'A', { context: { viewport: { width: 1280, height: 800 } } });
 	const page = A.page;
+
+	// mac-test-health-3: the REAL governor must not act while sections 1-6 test the switch. On a loaded host it saw slow
+	// frames and took contact off by itself (state at 5: contactOff, "Contact shadows off"), which zeroed 2's frame
+	// delta, failed 5 and left 7's synthetic overload nothing to take. Section 7 resets the governor and drives it on its
+	// own clock. The shadow-levels-106 / shadow-identity-106 precedent.
+	const holdQuality = () => page.evaluate(() => /** @type {any} */ (window).__tp.test.v1.qualityGovernor.keepFullQuality());
+	await holdQuality();
 
 	// ---- 1. the row ----------------------------------------------------------------------------------------------
 	const s0 = await state(page);
@@ -162,6 +179,10 @@ h.run(async () => {
 	await pick(page, 'on');
 	await until(() => state(page), (v) => v.live > 0, '3. premise: On again', 20000);
 	const saveOn = await saveText(page);
+	// mac-test-health-3b: on a miss, WHERE the saves differ (the Deck's red was 2292 chars vs 2243-2244 with no field
+	// named; changes no verdict)
+	for (const [n, x] of /** @type {[string, string][]} */ ([['Off', saveOffAgain], ['On', saveOn]]))
+		if (x !== saveOff) console.log(`  3. INFO the save with the switch ${n} differs from the Auto one (${x.length} vs ${saveOff.length} chars): ${saveDiff(saveOff, x)}`);
 	h.check(saveOn === saveOff && saveOffAgain === saveOff, `3. a save is the same with the switch On, Off and Auto (${saveOn.length} chars)`);
 	const named = [...saveOn.matchAll(/.{0,40}contact.{0,40}/gi)].map((m) => m[0]);
 	h.check(!/contactShadows/i.test(saveOn), `3. the save carries no contactShadows key (other "contact" words, unchanged On/Off: ${JSON.stringify(named.slice(0, 2))})`);
@@ -224,6 +245,7 @@ h.run(async () => {
 	// ---- 5. per device: a reload keeps it ------------------------------------------------------------------------------
 	await h.freshReload(A);
 	await h.answerRestore(A);
+	await holdQuality();
 	await until(() => state(page), (v) => v.mode === 'on' && v.stored === 'on' && v.live > 0, '5. a reload keeps On and draws the pass again by itself', 60000);
 
 	// ---- 6. tier gating ---------------------------------------------------------------------------------------------------
@@ -239,12 +261,23 @@ h.run(async () => {
 	await until(() => state(page), (v) => v.tier === 'pc' && v.live > 0, '6. back on the pc tier: the pass returns', 20000);
 
 	// ---- 7. the governor drops it first ------------------------------------------------------------------------------------
+	// mac-test-health-3b: the menu opens BEFORE the heavy premise below. That premise (qualityBaseline) is also what the
+	// 26-G freeze guard judges "heavy" by, so on a host whose real frames run over 250 ms (the Deck's software GL) the
+	// guard paused rendering and its #render-paused card covered #preview-more: the click timed out 30 s on every Deck
+	// run, both trees. Section 7 tests the governor, not the guard (overload-guard owns that); the pause is lifted below.
+	await openMenu(page);
 	await page.evaluate(() => {
 		const w = /** @type {any} */ (window);
 		const Q = w.__tp.test.v1.qualityGovernor;
 		Q.governorForTest.reset();
 		w.__g106 = { t: 1e9 };
-		Q.governorForTest.setLevel(0, w.__g106.t);
+		// mac-test-health-3: the governor stamps its clock only on a CHANGE (core setLevel: `else if (next !== level)`),
+		// so setLevel(0, t) from level 0 left the clock where reset() put it, real time counted, and on a loaded host the
+		// real long tasks took contact off before the drive ran (N=6 INFO: contactOff, reason "long tasks", m1 []).
+		// Step to 1 and back, 10 s before the drive: real time is then before the last change and its settle (real
+		// frames and long tasks are dropped), and the drive starts past the step hold (3 s).
+		Q.governorForTest.setLevel(1, w.__g106.t - 10000);
+		Q.governorForTest.setLevel(0, w.__g106.t - 10000);
 		// a heavy scene for the desktop budget (the ladder's steps only act on one; the contact pre-step does not ask)
 		w.__tp.test.v1.sceneBudget.qualityBaseline.set({ objects: 0, triangles: 0, calls: 5000 });
 		/** synthetic frames of `ms` for `dur`, a decision every 250 ms; returns the moves @param {number} dur @param {number} ms */
@@ -265,8 +298,18 @@ h.run(async () => {
 			return moves;
 		};
 	});
-	await openMenu(page);
+	const before7 = await state(page);
 	const m1 = await page.evaluate(() => /** @type {any} */ (window).__g106drive(2600, 60));
+	// mac-test-health-3: on a miss, what the governor saw (the card's evidence; changes no verdict)
+	if (!m1.length)
+		console.log('  INFO 7 empty drive: before ' + JSON.stringify(before7) + ' after ' + JSON.stringify(await page.evaluate(() => {
+			const Q = /** @type {any} */ (window).__tp.test.v1.qualityGovernor;
+			let qs;
+			Q.qualityState.subscribe((/** @type {any} */ v) => (qs = v))();
+			let auto;
+			Q.autoQuality?.subscribe((/** @type {any} */ v) => (auto = v))();
+			return { qs, now: Date.now(), auto, settle: Math.round(Q.governorForTest.settleLeft()), decide: Q.decideNow(/** @type {any} */ (window).__g106.t) };
+		})));
 	h.check(m1.length === 1 && m1[0].step === 'contact' && m1[0].level === 0, `7. the first overload takes contact off and nothing else (${JSON.stringify(m1)})`);
 	const g1 = await until(() => state(page), (v) => v.contactOff && v.level === 0 && v.live === 0 && !v.shadowsOff, '7. contact off at level 0: the pass leaves the stack, shadows stay', 20000);
 	h.check(g1.labels[0] === 'Contact shadows off' && g1.note === 'Off for now to keep it smooth', `7. the labels and the row say so (${JSON.stringify(g1.labels)}, "${g1.note}")`);
@@ -275,7 +318,11 @@ h.run(async () => {
 	const m2 = await page.evaluate(() => /** @type {any} */ (window).__g106drive(3600, 60));
 	h.check(m2.length >= 1 && m2[0].level === 1 && m2[0].step === null, `7. the next overload is step 1 (${JSON.stringify(m2)})`);
 	const g2 = await state(page);
-	h.check(g2.shadowsOff && g2.contactOff, `7. step 1 = shadows off, contact still off (${g2.shadowsOff}, ${g2.contactOff})`);
+	// mac-test-health-3: what the user gets at step 1 is shadows off and NO contact pass. The pre-step's own flag is
+	// released by the governor's next decision once the pass is no longer drawn (core decide, "contact not drawn"),
+	// and on a loaded host a real decision ran before this read (N=6: shadowsOff true, contactOff false); the old check
+	// read that transient flag. The flag or the drawn pass, both say contact is off.
+	h.check(g2.shadowsOff && (g2.contactOff || g2.live === 0), `7. step 1 = shadows off, contact still off (shadows off ${g2.shadowsOff}, pre-step ${g2.contactOff}, pass built ${g2.live})`);
 	await page.evaluate(() => /** @type {any} */ (window).__tp.test.v1.qualityGovernor.releaseQuality());
 	await until(() => state(page), (v) => !v.contactOff && !v.shadowsOff && v.level === 0 && v.live > 0, '7. "Restore full quality" gives both back (the pass returns)', 20000);
 	await page.evaluate(() => {
@@ -283,6 +330,15 @@ h.run(async () => {
 		w.__tp.test.v1.sceneBudget.qualityBaseline.set(null);
 		w.__tp.test.v1.qualityGovernor.governorForTest.reset();
 	});
+	// mac-test-health-3b: a freeze pause the synthetic heavy premise caused (above) ends with the premise
+	const paused7 = await page.evaluate(() => {
+		const G = /** @type {any} */ (window).__tp.test.v1.overloadGuard;
+		let p;
+		G.renderPaused.subscribe((/** @type {any} */ v) => (p = v))();
+		if (p) G.resumeRendering();
+		return p;
+	});
+	if (paused7) console.log(`  7. REPORT: the heavy premise paused rendering on this host (${JSON.stringify(paused7)}); resumed`);
 	await closeMenu(page);
 
 	// ---- 8. the measured cost ------------------------------------------------------------------------------------------------

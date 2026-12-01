@@ -62,6 +62,12 @@ const probeCaller = () => {
 	const c = typeof call === 'object' ? call : {};
 	return { connector: true, owner: typeof c.owner === 'string' && c.owner ? c.owner : 'connector:', ...(typeof c.who === 'string' && c.who ? { who: c.who } : {}) };
 };
+/** 108 M2: which app a call is, for per-app pacing: the call's own caller (1.88.1: never a page-wide name), else
+ * the running connector call's context, an agent page, or the in-app assistant @param {Caller} [caller] */
+export function callerApp(caller) {
+	const c = caller ?? probeCaller();
+	return c.connector ? 'connector:' + (c.who || c.owner || '') : agentRequested() ? 'agent' : 'assistant';
+}
 
 /** @param {string} peerId @param {any} msg @returns {boolean} */
 function sendTo(peerId, msg) {

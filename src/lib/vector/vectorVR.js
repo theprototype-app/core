@@ -1,4 +1,4 @@
-// 64 D1: vector shapes in the headset (the radial rows are registered at boot by vectorBoot.js; this chunk is their actions):
+// 64 D1: vector shapes in the headset (the radial rows are registered by vectorBoot.js, loaded on entering VR; this chunk is their actions):
 //   Add ▸ Shapes ▸ Rectangle / Ellipse / Star / Polygon — 2 m ahead, upright, facing you
 //   Selected ▸ Extrude (a vector shape) — steps the depth 0 -> 10 -> 25 -> 50 cm -> flat, one undo each
 //   Add ▸ Shapes ▸ Pen — the laser pen (64-vector-edit row 5, below)

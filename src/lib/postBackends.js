@@ -20,7 +20,7 @@
 // unknown key falls back to the built-in and the DOCUMENT keeps the original key — the
 // intended compile returns the moment the module does.
 
-import { BlendFunction, Effect, EffectAttribute } from 'postprocessing';
+import { BlendFunction, Effect, EffectAttribute, EffectPass } from 'postprocessing';
 
 /**
  * @typedef {object} PostShaderSpec
@@ -153,6 +153,18 @@ export async function compilePostShader(spec, ctx, key = DEFAULT_POST_BACKEND) {
 	}
 	const effect = await backend.compile(spec, ctx);
 	return { effect, backend: backend.key, fellBackFrom };
+}
+
+/**
+ * 108 M2: the merged EffectPass material ONE effect compiles to, for the sandbox's driver compile before a post graph is
+ * kept. Built against the caller's throwaway camera and never added to a composer; `dispose` takes the pass and its effect.
+ * @param {any} effect @param {any} camera @returns {{material: any, dispose: () => void}}
+ */
+export function effectPassMaterialFor(effect, camera) {
+	const pass = new EffectPass(camera, effect);
+	// the merged shader is built by recompile(), which a composer calls at the first render: build it now
+	pass.recompile();
+	return { material: pass.fullscreenMaterial, dispose: () => pass.dispose() };
 }
 
 /** Make the built-in available without compiling anything (a picker at boot). */

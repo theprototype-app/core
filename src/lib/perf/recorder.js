@@ -89,7 +89,7 @@ export function registerDetailedProbe(probe) {
  *   id: string, mode: 'light' | 'detailed', perf0: number, meta: import('./tpprof.js').TpMeta,
  *   track: import('./perfTrack.js').Track, events: import('./tpprof.js').TpEvent[],
  *   captures: import('./tpprof.js').TpCapture[], notes: import('./tpprof.js').TpNote[],
- *   gpuTimer: boolean
+ *   gpuTimer: boolean, quiet?: boolean
  * }} Active
  */
 /** @type {Active | null} */
@@ -421,7 +421,8 @@ let stopTimer = null;
  * Start a recording. A second call while one runs returns the running one's id. A DETAILED
  * recording takes a per-object capture every CAPTURE_EVERY_MS and stops itself after
  * `durationMs` (default DETAILED_MS; 0 = run until stopped).
- * @param {{mode?: 'light' | 'detailed', name?: string, durationMs?: number}} [opts]
+ * @param {{mode?: 'light' | 'detailed', name?: string, durationMs?: number, quiet?: boolean}} [opts] quiet = an app's
+ *   recording by tool: not announced to the session (liveSource)
  * @returns {string} id
  */
 export function startRecording(opts = {}) {
@@ -446,7 +447,9 @@ export function startRecording(opts = {}) {
 		events: [],
 		captures: [],
 		notes: [],
-		gpuTimer
+		gpuTimer,
+		// 107b-int-3 (claude:9 #687 row 4): a recording an app started by tool is not announced on the mesh
+		quiet: opts.quiet === true
 	};
 	noteEvent('mark', { text: 'recording started', mode });
 	if (mode === 'detailed') {
@@ -555,7 +558,7 @@ export async function stopRecording() {
 /** Is something recording, and how far along. */
 export function recordingInfo() {
 	if (!active) return null;
-	return { id: active.id, mode: active.mode, startedAt: active.meta.startedAt, frames: active.track.length };
+	return { id: active.id, mode: active.mode, startedAt: active.meta.startedAt, frames: active.track.length, quiet: !!active.quiet };
 }
 
 // ---------------------------------------------------------------- storage (IndexedDB, safeStorage-wrapped)

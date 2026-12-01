@@ -1,7 +1,7 @@
 import { writable, get } from 'svelte/store';
 import { unzipSync, strFromU8 } from 'fflate';
 import { idbGet, idbPut } from './idb';
-import { showToast } from '../stores/appStore';
+import { showToast, apiToast } from '../stores/appStore';
 import { showConfirm } from './confirmDialog';
 import { offerUndo } from './undoToast'; // 37 R25 (a leaf)
 import { APP_VERSION } from './version.js';
@@ -192,7 +192,8 @@ export async function activateUserModule(record) {
 		return isModuleLoaded(record.id);
 	} catch (error) {
 		console.log('user module ' + record.id + ' failed', error);
-		showToast('Module "' + record.name + '" failed to load: ' + error.message);
+		// mac-play-notices-2: the words after the colon are the module's (what it threw): in Play it is the module's notice
+		apiToast({ kind: 'module', name: String(record.name ?? record.id) })('Module "' + record.name + '" failed to load: ' + error.message, undefined, { play: true });
 		disabledModules.update((list) => [...new Set([...list, record.id])]);
 		return false;
 	}

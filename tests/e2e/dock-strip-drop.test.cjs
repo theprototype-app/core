@@ -325,9 +325,11 @@ h.run(async () => {
 		await window.__tp.test.v1.explorer.loadExplorer?.();
 		window.__tp.test.v1.imageEditor.openImageEditor(id);
 	}, img);
-	await page.waitForTimeout(1500);
-	ie = await pv();
-	h.check(ie.hosted === 'shown' && ie.mode === 'edit', `6.6 the docked mode survives a reload (${JSON.stringify(ie)})`);
+	// mac-test-health-3: polled, not one read after a fixed 1.5 s. On a loaded host the reloaded page still had the
+	// window floating and its image undecoded at that moment ({"hosted":null,"win":true,"pinned":true,... "size":" · PNG"})
+	const t66 = Date.now();
+	for (ie = await pv(); !(ie.hosted === 'shown' && ie.mode === 'edit') && Date.now() - t66 < 30000; ie = await pv()) await page.waitForTimeout(250);
+	h.check(ie.hosted === 'shown' && ie.mode === 'edit', `6.6 the docked mode survives a reload (${Date.now() - t66} ms; ${JSON.stringify(ie)})`);
 	// light theme shot of the strip feedback for the record
 	await S(page, () => { document.documentElement.dataset.theme = 'light'; document.documentElement.classList.remove('dark'); });
 	await page.waitForTimeout(300);

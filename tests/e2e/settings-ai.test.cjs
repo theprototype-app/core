@@ -271,5 +271,5 @@ h.run(async () => {
 	await Q.page.screenshot({ path: path.join(OUT, 'ai-n6-folded.png') }).catch(() => {});
 	h.check(h.pageErrors(Q).length === 0, 'N6 folded: no page errors');
 	await h.closePeer(Q);
-	await browser.close();
+	await h.finish(browser);
 });

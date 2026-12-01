@@ -33,6 +33,9 @@ const MAX_RUNTIME_FILES = 850;
  * out, so the 850 gate counts what that export CARRIES (exportCarried); the FULL build keeps a ceiling of its own, so the
  * editor-only side cannot grow unwatched. An export of an older (non-slim) deployment carries everything. */
 const MAX_BUILD_FILES = 900;
+/** mac-export-file-diet: the full build WARNS from here (it fails only above the ceiling). 1.88.0 sat at exactly 900, so
+ * the next lane to add a lazy chunk found out by going red; the warning gives the build log ten files of notice. */
+const WARN_BUILD_FILES = 890;
 /** the pages an export never carries as such (the play entry becomes index.html) — exportBuilder.js ENTRY_PAGES */
 const ENTRY_PAGES = new Set(['index.html', 'play.html', 'kit.html']);
 const BUILD = path.resolve(process.argv[2] || path.join(ROOT, 'build'));
@@ -142,6 +145,9 @@ function main() {
 	console.log(`export-manifest: ${cut.length} files (${(cut.reduce((n, f) => n + f.bytes, 0) / 1048576).toFixed(1)} MB) only the editor / kit page reach — an exported game leaves them out`);
 	const carried = exportCarried(files);
 	console.log(`export-manifest: a slim export carries ${carried.length} files (budget ${MAX_RUNTIME_FILES}); the full build lists ${files.length} (ceiling ${MAX_BUILD_FILES})`);
+	console.log('export-manifest: ' + headroom(files.length, carried.length));
+	const warn = nearCeiling(files.length);
+	if (warn) console.warn('export-manifest: WARNING ' + warn);
 	const over = overBudget(carried) || overBudget(files, MAX_BUILD_FILES, 'full build ceiling');
 	if (over) {
 		console.error('export-manifest: ' + over);
@@ -170,6 +176,17 @@ function overBudget(files, max = MAX_RUNTIME_FILES, what = 'export budget') {
 	return `${files.length} files is over the ${what} of ${max} — an exported game would pass itch.io's 1,000-file limit (biggest folders: ${top}). Cut files (scripts/boot-chunk-groups.cjs decides the chunk count); do not raise the budget.`;
 }
 
+/** the headroom line every build prints @param {number} build files in the full build @param {number} slim what a slim export carries */
+function headroom(build, slim) {
+	return `headroom: ${MAX_BUILD_FILES - build} files under the full build ceiling (${build} / ${MAX_BUILD_FILES}), ${MAX_RUNTIME_FILES - slim} under the slim export budget (${slim} / ${MAX_RUNTIME_FILES})`;
+}
+
+/** null below WARN_BUILD_FILES, else the warning (the build still passes up to the ceiling) @param {number} build */
+function nearCeiling(build) {
+	if (build < WARN_BUILD_FILES || build > MAX_BUILD_FILES) return null;
+	return `the full build lists ${build} files, ${MAX_BUILD_FILES - build} under its ${MAX_BUILD_FILES} ceiling: the next lazy chunk may be the one that fails it. Cut files first (scripts/boot-chunk-groups.cjs decides the chunk count); the ceiling does not move.`;
+}
+
 if (require.main === module) main();
 
-module.exports = { MAX_RUNTIME_FILES, MAX_BUILD_FILES, overBudget, exportCarried, excluded, editorOnlyFiles };
+module.exports = { MAX_RUNTIME_FILES, MAX_BUILD_FILES, WARN_BUILD_FILES, overBudget, exportCarried, excluded, editorOnlyFiles, headroom, nearCeiling };

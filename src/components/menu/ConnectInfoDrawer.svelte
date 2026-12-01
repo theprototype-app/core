@@ -28,6 +28,7 @@
 	import { cancelOutboundRequest } from '$lib/peerApproval';
 	import { failedInviteJoins } from '$lib/inviteStore'; // 71 AS4
 	import { connectionStatus } from '$lib/connectionStatus';
+	import { apiSourceLine } from '$lib/play/playNotices.js'; // mac-play-notices-3
 	import { drawerSlot, rolesInfo } from '$lib/cloudHooks';
 	import CloudSlot from '../CloudSlot.svelte';
 	// 44 M14: the pill pinned to the top row or floating — this shell's answer ($lib/connectPin)
@@ -290,12 +291,14 @@
 						</li>
 					{/each}
 					{#each $toastStore as t (t)}
-						<li class="cxd-toast cxd-live" data-kind={t?.kind === 'info' ? 'info' : 'msg'}>
+						<li class="cxd-toast cxd-live" data-kind={t?.kind === 'info' ? 'info' : 'msg'} data-source={t?.source?.kind}>
+							<!-- mac-play-notices-3: a module's / plugin's / scene script's toast names its source; its buttons are plain -->
+							{#if t?.source}<div class="cxd-toast-src">{apiSourceLine(t.source)}</div>{/if}
 							<div class="cxd-toast-text">{typeof t === 'string' ? t : t.text}</div>
 							<div class="cxd-live-actions">
 								{#if typeof t !== 'string'}
 									{#each t.actions as entry}
-										<button class="cxd-approve" onclick={() => { entry.action(); dismissToast(t); }}>{entry.label}</button>
+										<button class={t.source ? 'cxd-cancel' : 'cxd-approve'} onclick={() => { entry.action(); dismissToast(t); }}>{entry.label}</button>
 									{/each}
 								{/if}
 								{#if typeof t === 'string' || !t.noClose}
@@ -538,6 +541,11 @@
 	.cxd-toast-text {
 		font-size: var(--fs-desc);
 		color: var(--text);
+	}
+	.cxd-toast-src {
+		font-size: var(--fs-badge);
+		color: var(--text-muted);
+		overflow-wrap: anywhere;
 	}
 	.cxd-knock {
 		color: var(--text-muted);

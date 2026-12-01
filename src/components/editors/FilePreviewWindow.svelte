@@ -1,5 +1,6 @@
 <script lang="ts">
 	import Icon from '../ui/Icon.svelte';
+	import { roving, SEG_ROW } from '$lib/keyboardNav'; // mac-keyboard-path-2: a tp-seg pill row is one tab stop
 	import { untrack } from 'svelte';
 	// R22 round 11 — WAS ImagePreviewWindow, and it is the FILE preview now: image, audio
 	// or 3D, with arrows that walk the folder you are looking at.
@@ -18,7 +19,8 @@
 		openPreviewCog,
 		setPreviewWindow,
 		setPreviewMode,
-		closePreviewGuarded
+		closePreviewGuarded,
+		previewRequest
 	} from '$lib/fileWindows';
 	// uir-preview: Pin to dock + View | Edit (owner 2026-11-09)
 	import { confirmLeaveEditor, imageEditorDirty as previewEditDirty } from '$lib/image/imageEditorState';
@@ -448,7 +450,9 @@
 				if (k === 'I' && soundEditOpen && soundEdit?.ready?.()) return stop(), soundEdit.markStart();
 				if (k === 'O' && soundEditOpen && soundEdit?.ready?.()) return stop(), soundEdit.markEnd();
 			}
-			if (onRange) return;
+			// mac-keyboard-path-2: a focused PILL ROW (View | Edit) owns its arrows too, as the range does: they move
+			// along the row (roving), they do not walk the folder
+			if (onRange || el?.closest?.('.tp-seg')) return;
 			if (e.key === 'ArrowLeft') return stop(), step(-1);
 			if (e.key === 'ArrowRight') return stop(), step(1);
 			if (e.key === 'Enter') {
@@ -632,6 +636,19 @@
 		const next = stepFn($previewSiblings.entries, walkId, delta);
 		if (next) void show(next);
 	}
+
+	// 107b F1: the assistant's show {action: "preview"} goes through this window's own show / step (fileWindows
+	// previewRequest): once per request, and only the request that names this window
+	let requestDone = 0;
+	$effect(() => {
+		const r = $previewRequest;
+		if (!r || r.winId !== winId || r.n <= requestDone) return;
+		untrack(() => {
+			requestDone = r.n;
+			if (r.entry) void show(r.entry);
+			else if (r.delta) step(r.delta);
+		});
+	});
 
 	/** View | Edit. Edit needs a library image; leaving Edit asks when there are unsaved edits. */
 	async function setMode(next: 'view' | 'edit') {
@@ -920,7 +937,7 @@
 				The Edit half keeps the id `#preview-edit` of the button it replaces.
 			-->
 			{#if face === 'image'}
-				<span class="tp-seg pv-mode" class:pv-gone={hideExtras && !editing} role="group" aria-label="View or edit">
+				<span class="tp-seg pv-mode" class:pv-gone={hideExtras && !editing} role="group" aria-label="View or edit" use:roving={SEG_ROW}>
 					<button
 						id="preview-view"
 						class="tp-seg-btn"

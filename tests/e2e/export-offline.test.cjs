@@ -208,5 +208,5 @@ h.run(async () => {
 	if (EVIDENCE) fs.writeFileSync(path.join(EVIDENCE, 'summary.json'), JSON.stringify(summary, null, 2));
 	game.close();
 	host.close();
-	await browser.close();
+	await h.finish(browser);
 });

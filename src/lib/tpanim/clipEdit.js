@@ -10,9 +10,11 @@ import { get } from 'svelte/store';
 import { addItemFromBytes, itemByHash } from '../explorer';
 import { sendAsset } from '../assetShare';
 import { objectsGroup } from '../../stores/sceneStore';
-import { showToast } from '../../stores/appStore';
-import { clipRefsOf, setClipRefs, embeddedClipsOf, threeClipOf, restPoseOf, hasAnimatedImport, ensureClipModel } from '../animatedImports';
-import { encodeTpanim, tpFromThreeClip, toHumanoid, clipFacts } from './format.js';
+import { showToast, peers } from '../../stores/appStore';
+import { clipRefsOf, setClipRefs, embeddedClipsOf, threeClipOf, restPoseOf, hasAnimatedImport, ensureClipModel, setAnimationState, animationState, clipAssetKey } from '../animatedImports';
+import { encodeTpanim, tpFromThreeClip, toHumanoid, clipFacts, clipFit } from './format.js';
+import { clipToKeyTracks, keysSummary, SAMPLE_FPS } from './clipKeysCore.js';
+import { parseNodeChannel } from '../nodeChannel.js';
 import { loopSeam, makeLoop, trimClip, splitClip, joinClips, joinProblem, rootTravel } from './clipOps.js';
 import { loadClip } from './clipAssets.js';
 import { humanoidMapOf } from './humanoidMap.js';
@@ -240,4 +242,195 @@ export async function partsKeysToClip(modelUuid, clipName) {
 	setClipRefs(modelUuid, [...refs, { hash: saved.hash, name: clipName }]);
 	showToast('Saved "' + clipName + '" as a clip file on "' + (root.name || 'the model') + '" (' + parts + ' part' + (parts === 1 ? '' : 's') + ')');
 	return { name: clipName, hash: saved.hash, parts };
+}
+
+// ---- 108 clip-keys: EDIT A CLIP FILE AS KEYS, and save the keys back as a clip file -------------
+
+/** a clip file's name without its extension @param {string} name */
+const bare = (name) => String(name ?? '').replace(/\.(tpanim|vrma|glb|bvh|fbx)$/i, '');
+
+/**
+ * Why a clip on this model did not bind (so it cannot be opened as keys): the bytes are still
+ * arriving, it is a humanoid clip on a model with no humanoid bones, or it was made for another
+ * skeleton. `retarget` = the clip's own bones map onto the humanoid set and this model is a mapped
+ * humanoid, so a humanoid copy of it WOULD play here (the person is asked).
+ * @param {any} root @param {{hash: string, name: string}} ref
+ * @returns {Promise<{why: string, retarget?: boolean}>}
+ */
+async function whyNotBound(root, ref) {
+	const who = '"' + (root.name || 'this model') + '"';
+	const tp = await loadClip(ref.hash, root.uuid);
+	if (!tp) return { why: '"' + ref.name + '" is still arriving. Try again in a moment.' };
+	const map = humanoidMapOf(root);
+	if (tp.humanoid) return { why: '"' + ref.name + '" is a humanoid clip, and ' + who + ' has no humanoid bones mapped. Map them in Character setup, then open it again.' };
+	const fit = clipFit(tp, root);
+	if (fit.fit === 'none' || fit.fit === 'partial') {
+		const what = fit.fit === 'none' ? 'none of its bones are in ' + who : 'only ' + fit.matched + ' of its ' + fit.total + ' bones are in ' + who;
+		let retarget = false;
+		if (map) {
+			const { maybeHumanoid } = await import('./convert.js');
+			retarget = !!maybeHumanoid(tp).humanoid;
+		}
+		return { why: '"' + ref.name + '" was made for another skeleton: ' + what + '.', retarget };
+	}
+	return { why: '"' + ref.name + '" is not playing on ' + who + ' yet. Try again in a moment.' };
+}
+
+/** 107b-int-3 (claude:9 on #698): what Edit as keys tells the person when someone in the session cannot see node keys */
+export const OLDER_KEYS_LINE = 'People on older versions will not see this motion until you save it as a clip file.';
+
+/**
+ * 107b-int-3: how many open links are to a build without the `ck` flag (before 1.89): they keep a clip of node keys and
+ * do not pose it. @returns {number}
+ */
+export function olderKeyPeers() {
+	const pc = /** @type {any} */ (get(peers));
+	const caps = pc?.peerCaps;
+	const conns = pc?.connections ?? {};
+	if (!caps || typeof caps.get !== 'function') return 0;
+	return Object.keys(conns).filter((id) => conns[id]?.open && !caps.get(id)?.ck).length;
+}
+
+/**
+ * EDIT AS KEYS: the clip `name` this model plays — a clip file, one of its own clips, an applied
+ * clip — becomes an authored keyframe clip on the model (node channels on its root, see
+ * clipKeysCore), named after the file; the file stays. ONE undo step (one `anim` entry, one
+ * `animdata` message). Its imported clip stops so the keys are what you see; the new clip plays if
+ * that one was playing, else it shows its first frame. A clip made for another skeleton is refused
+ * with the reason (or, when a humanoid copy would play here, `retarget: true` asks), before
+ * anything is written.
+ * @param {string} uuid @param {string} name
+ * @returns {Promise<{ok: true, clipId: string, name: string, summary: string, stats: any} | {error: string, retarget?: boolean}>}
+ */
+export async function editClipAsKeys(uuid, name) {
+	const root = rootOf(uuid);
+	if (!root) return { error: 'That model is not in the scene any more.' };
+	const ref = refOf(uuid, name);
+	const clip = threeClipOf(uuid, name);
+	const nothing = ' Nothing was changed.';
+	if (!clip) {
+		if (!ref) return { error: '"' + name + '" is not a clip of "' + (root.name || 'this model') + '".' + nothing };
+		const why = await whyNotBound(root, ref);
+		return { error: why.why + (why.retarget ? '' : nothing), ...(why.retarget ? { retarget: true } : {}) };
+	}
+	if (ref) {
+		// a skeleton clip that binds only in part was made for another skeleton: never half-applied
+		const tp = await loadClip(ref.hash, uuid);
+		if (tp && !tp.humanoid) {
+			const fit = clipFit(tp, root);
+			if (fit.fit === 'partial') {
+				const why = await whyNotBound(root, ref);
+				return { error: why.why + (why.retarget ? '' : nothing), ...(why.retarget ? { retarget: true } : {}) };
+			}
+		}
+	}
+	const { tracks, duration, stats } = clipToKeyTracks(clip, root, { rest: restPoseOf(uuid) });
+	const rig = hasAnimatedImport(uuid);
+	if (!tracks.length)
+		return { error: '"' + name + '" never moves a ' + (rig ? 'joint' : 'part') + ' of "' + (root.name || 'this model') + '" away from its rest: there are no keys to edit.' + nothing };
+	const ap = await import('../animationPreview');
+	const fileName = ref ? itemByHash(ref.hash)?.name ?? name + '.tpanim' : '';
+	const want = bare(fileName) || name;
+	const taken = new Set(ap.clipList(uuid).map((c) => c.name));
+	let label = want;
+	for (let i = 2; taken.has(label); i++) label = want + ' ' + i;
+	const playing = !!animationState(uuid)?.playing;
+	const made = ap.normalizeClip({
+		name: label,
+		tracks,
+		duration,
+		loop: ref?.loop === false ? 'once' : 'loop',
+		fps: SAMPLE_FPS,
+		...(ref ? { source: { hash: ref.hash, name: fileName } } : {})
+	});
+	if (!made) return { error: 'The keys could not be written.' + nothing };
+	const current = ap.normalizeAnimSet(get(ap.animations)[uuid]);
+	const emptyDefault = !current || (Object.keys(current.clips).length === 1 && !!current.clips[ap.DEFAULT_CLIP] && !current.clips[ap.DEFAULT_CLIP].tracks.length);
+	const id = emptyDefault ? ap.DEFAULT_CLIP : ap.newId();
+	// the imported clip stops first, so the keys are the only thing posing the joints
+	if (playing) setAnimationState(uuid, { playing: false });
+	ap.editSet(uuid, (/** @type {any} */ set) => {
+		set.clips[id] = made;
+		set.active = id;
+		return set;
+	});
+	ap.switchTransportTo(uuid, id);
+	if (playing) ap.play(uuid, id, { from: 0 });
+	else ap.scrub(uuid, 0, id);
+	const summary = keysSummary(stats, rig ? 'joint' : 'part');
+	const older = olderKeyPeers();
+	showToast('Opened "' + name + '" as keys: ' + summary + '. The clip file stays in the Explorer.' + (older ? ' ' + OLDER_KEYS_LINE : ''));
+	return { ok: true, clipId: id, name: label, summary, stats, ...(older ? { olderPeers: older, olderLine: OLDER_KEYS_LINE } : {}) };
+}
+
+/**
+ * The ASK half of a refusal: a skeleton clip whose bones map onto the humanoid set, on a mapped
+ * humanoid, becomes a NEW humanoid clip file (the original stays) that this model plays instead —
+ * one ref change, one undo step — and then opens as keys.
+ * @param {string} uuid @param {string} name
+ */
+export async function retargetAndEditAsKeys(uuid, name) {
+	const root = rootOf(uuid);
+	const got = await clipOfRef(uuid, name);
+	if (!root || !got) return { error: 'There is no clip "' + name + '" to retarget.' };
+	const { maybeHumanoid } = await import('./convert.js');
+	const human = maybeHumanoid(got.tp);
+	if (!human.humanoid) return { error: '"' + name + '" has no bones that map onto a humanoid, so it cannot be retargeted. Nothing was changed.' };
+	const saved = await saveClip(human, bare(itemByHash(got.ref.hash)?.name ?? name) + ' (humanoid)', got.ref.hash);
+	if (!saved) return { error: 'The retargeted clip could not be written. Nothing was changed.' };
+	swapRef(uuid, name, saved.hash);
+	// the new file binds through the humanoid retarget (async): wait (bounded) for this model to play it
+	for (let i = 0; i < 60 && !(clipAssetKey(uuid, name) ?? '').startsWith(saved.hash + '|'); i++) await new Promise((r) => setTimeout(r, 50));
+	return editClipAsKeys(uuid, name);
+}
+
+/**
+ * SAVE AS CLIP FILE: an authored clip's keys on the model's joints / parts, baked into a NEW
+ * `.tpanim` beside the file they were opened from (humanoid when the model's bones map, so it plays
+ * on any mapped character) and added to the model's clips — one ref change, one undo step. Never
+ * written over the source file: the bytes differ, so the file does, and its name says "(edited)".
+ * Keys on the model itself (moving the whole character) stay keys.
+ * @param {string} uuid @param {string} [clipId] the authored clip (absent = the active one)
+ * @returns {Promise<{ok: true, hash: string, file: string, ref: string, same?: boolean} | {error: string}>}
+ */
+export async function saveKeysAsClip(uuid, clipId) {
+	const root = rootOf(uuid);
+	if (!root) return { error: 'That model is not in the scene any more.' };
+	const ap = await import('../animationPreview');
+	const set = ap.getAnimSet(uuid);
+	const clip = set ? set.clips[clipId ?? set.active] ?? null : null;
+	if (!clip) return { error: 'There is no clip of keys to save.' };
+	if (!clip.tracks.some((t) => parseNodeChannel(t.channel)))
+		return { error: '"' + clip.name + '" has no keys on the joints or parts of "' + (root.name || 'this model') + '" to save as a clip file.' };
+	const baked = ap.clipToThreeClip(root, clip, { nodesOnly: true, name: clip.name, fps: clip.fps ?? SAMPLE_FPS });
+	if (!baked) return { error: 'None of the joints those keys name are in "' + (root.name || 'this model') + '".' };
+	if (!ensureClipModel(root)) return { error: '"' + (root.name || 'This model') + '" is a functional item and cannot take a clip.' };
+	let tp = tpFromThreeClip(root, baked, { rest: restPoseOf(uuid), provenance: { tool: 'animation window', source: root.name || 'model', date: new Date().toISOString().slice(0, 10) } });
+	const map = hasAnimatedImport(uuid) ? humanoidMapOf(root) : null;
+	if (map) {
+		try {
+			tp = toHumanoid(tp, map);
+		} catch (error) {
+			console.log('save keys: kept a skeleton clip', error);
+		}
+	}
+	tp = { ...tp, loop: clip.loop !== 'once' };
+	const base = clip.source ? bare(clip.source.name) : (root.name ? root.name + ' - ' : '') + clip.name;
+	const fileWanted = base + ' (edited)';
+	const saved = await saveClip(tp, fileWanted, clip.source?.hash);
+	if (!saved) return { error: 'The clip file could not be written.' };
+	const same = !!clip.source && saved.hash === clip.source.hash;
+	const refs = clipRefsOf(root);
+	const held = refs.find((r) => r.hash === saved.hash);
+	let refName = held?.name ?? bare(saved.name);
+	if (!held) {
+		const taken = new Set(refs.map((r) => r.name));
+		for (let i = 2; taken.has(refName); i++) refName = bare(saved.name) + ' ' + i;
+		setClipRefs(uuid, [...refs, { hash: saved.hash, name: refName, ...(clip.loop === 'once' ? { loop: false } : {}) }]);
+	}
+	const kept = clip.tracks.some((t) => !parseNodeChannel(t.channel)) ? ' The keys moving "' + (root.name || 'the model') + '" itself stay keys.' : '';
+	showToast(
+		(same ? 'The keys match "' + clip.source?.name + '" exactly: nothing new to save.' : 'Saved "' + saved.name + '"' + (clip.source ? ' beside "' + clip.source.name + '"' : '') + ' and added it to the clips of "' + (root.name || 'the model') + '".') + kept
+	);
+	return { ok: true, hash: saved.hash, file: saved.name, ref: refName, ...(same ? { same: true } : {}) };
 }

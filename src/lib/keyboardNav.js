@@ -198,8 +198,11 @@ export function trapTab(node, e) {
  * ROVING TABINDEX over the items of a toolbar (the ARIA toolbar pattern): one tab stop, arrows
  * between the items. Items are re-read on every key and every DOM change (toolbars re-render
  * their cells), so the one tabbable item always exists.
+ * mac-keyboard-path (G5): `selected` names the item that holds the stop before the keyboard has
+ * been in the row (a pill row's chosen pill: Tab lands on what is on, the ARIA radio rule) — the
+ * first item when none matches. Once an item has had focus, that one keeps the stop.
  * @param {HTMLElement} node
- * @param {{ item: string, axis?: 'x' | 'y' | 'both', wrap?: boolean }} options
+ * @param {{ item: string, axis?: 'x' | 'y' | 'both', wrap?: boolean, selected?: string }} options
  */
 export function roving(node, options) {
 	let opts = options;
@@ -222,10 +225,21 @@ export function roving(node, options) {
 		});
 	};
 
+	/** has the keyboard been in the row? Until it has, the stop FOLLOWS the selection (mac-keyboard-path-2: a row whose
+	 *  pressed pill arrives after mount — Clip tools' root motion reads the clip's facts late — kept the stop on the
+	 *  first pill, so Tab landed on what was not on) */
+	let touched = false;
 	function apply() {
 		const list = items();
 		if (!list.length) return;
-		if (!current || !list.includes(current)) current = list[0];
+		if (!touched && opts.selected) {
+			const on = list.findIndex((el) => el.matches(/** @type {string} */ (opts.selected)));
+			if (on >= 0) current = list[on];
+		}
+		if (!current || !list.includes(current)) {
+			const on = opts.selected ? list.findIndex((el) => el.matches(/** @type {string} */ (opts.selected))) : -1;
+			current = list[rovingStart(list.length, on)];
+		}
 		for (const el of list) {
 			const want = el === current ? '0' : '-1';
 			if (el.getAttribute('tabindex') !== want) el.setAttribute('tabindex', want);
@@ -237,6 +251,7 @@ export function roving(node, options) {
 		const el = /** @type {HTMLElement} */ (e.target);
 		const list = items();
 		const hit = list.find((it) => it === el || it.contains(el));
+		if (hit) touched = true;
 		if (hit && hit !== current) {
 			current = hit;
 			apply();
@@ -271,7 +286,16 @@ export function roving(node, options) {
 	}
 
 	const mo = typeof MutationObserver === 'undefined' ? null : new MutationObserver(() => apply());
-	mo?.observe(node, { childList: true, subtree: true });
+	// mac-keyboard-path-2: a row with a `selected` rule also hears the attributes that move the selection or take an
+	// item out (the pressed pill, a class-driven `on`, a disabled pill) — never `tabindex`, which apply() itself writes.
+	// A toolbar without one (the top-right group) stays on childList only: its cells' classes change often.
+	const attrs = opts.selected ? { attributes: true, attributeFilter: ['aria-pressed', 'class', 'disabled', 'aria-disabled'] } : {};
+	mo?.observe(node, { childList: true, subtree: true, ...attrs });
+	// mac-keyboard-path-2: a row that mounts HIDDEN (a docked window not on screen yet, a pane behind a tab) has no
+	// shown items, so apply() left every pill a tab stop of its own; showing it changes nothing in the row's subtree,
+	// so the MutationObserver never heard it. Its size does change (0 -> laid out), and that is the cue.
+	const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => apply());
+	ro?.observe(node);
 	node.addEventListener('focusin', focusin);
 	node.addEventListener('keydown', keydown);
 	apply();
@@ -282,9 +306,132 @@ export function roving(node, options) {
 			apply();
 		},
 		destroy() {
+			ro?.disconnect();
 			mo?.disconnect();
 			node.removeEventListener('focusin', focusin);
 			node.removeEventListener('keydown', keydown);
+		}
+	};
+}
+
+/** mac-keyboard-path-2: the options of a `tp-seg` pill row (a one-of-N or few-of-N switch whose armed half is
+ * `aria-pressed`): ONE tab stop, on the pressed pill (else the first); the arrows move along it and wrap, Enter / Space
+ * press. `use:roving={SEG_ROW}` on the `.tp-seg` element; 'both' so a row that wraps onto two lines still steps in
+ * visual order. Arrows move, they never press: a press can switch a whole pane (the shader domain, the Explorer view). */
+export const SEG_ROW = Object.freeze({ item: '.tp-seg-btn', axis: /** @type {'both'} */ ('both'), wrap: true, selected: '[aria-pressed="true"]' });
+
+/** Where a roving row's one tab stop starts: the selected item, else the first. Pure (unit-tested).
+ * @param {number} count @param {number} selected the selected item's index, -1 = none */
+export function rovingStart(count, selected) {
+	if (count <= 0) return -1;
+	return selected >= 0 && selected < count ? selected : 0;
+}
+
+/**
+ * mac-keyboard-path (G5): Escape in a plain text field LEAVES it WITHOUT COMMITTING — the DragRow
+ * number field's rule (it reverts and blurs itself, and stops the key) for every other field
+ * under `node`: the text it held when it took focus is put back, a bound value hears an `input`
+ * with it, and the field is blurred before the browser can fire `change`, so nothing commits.
+ * A field whose own handler took the key (preventDefault) is left alone. An unedited field is
+ * only left: the key goes on as before (the shortcut layer reads it as typing and does nothing).
+ * The next Tab continues from the field (leftByKeyboard), not from the top of the page.
+ * mac-keyboard-path-2 (the other windows): it runs BEFORE the field's own key handler (svelte delegates `onkeydown` to
+ * the app root, this listener sits on the window), so a field that has an Escape of its own says so and is left alone:
+ * `data-own-escape` on it or an ancestor (an inline rename that cancels, a search that clears), or `skip` (a selector)
+ * on the action. The code editor (CodeMirror, contenteditable) is never touched: its Escape is its own.
+ * @param {HTMLElement} node
+ * @param {{ skip?: string }} [options]
+ */
+export function escapeReverts(node, options) {
+	let skip = options?.skip ?? '';
+	/** @param {any} el */
+	const plainField = (el) => isTypingField(el) && !el.isContentEditable && !ownsEscape(el, skip);
+	/** @type {WeakMap<HTMLElement, string>} */
+	const atFocus = new WeakMap();
+	/** @param {FocusEvent} e */
+	function focusin(e) {
+		const el = /** @type {any} */ (e.target);
+		if (plainField(el)) atFocus.set(el, String(el.value ?? ''));
+	}
+	/** @param {KeyboardEvent} e */
+	function keydown(e) {
+		const el = /** @type {any} */ (e.target);
+		if (e.key !== 'Escape' || e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || !plainField(el)) return;
+		const was = atFocus.get(el);
+		if (revertsOnEscape(was, el.value)) {
+			el.value = was;
+			el.dispatchEvent(new Event('input', { bubbles: true }));
+			e.preventDefault();
+			e.stopPropagation();
+		}
+		el.blur();
+		leftByKeyboard();
+	}
+	node.addEventListener('focusin', focusin);
+	node.addEventListener('keydown', keydown);
+	return {
+		/** @param {{ skip?: string }} [next] */
+		update(next) {
+			skip = next?.skip ?? '';
+		},
+		destroy() {
+			node.removeEventListener('focusin', focusin);
+			node.removeEventListener('keydown', keydown);
+		}
+	};
+}
+
+/** Does a field keep its own Escape (escapeReverts leaves it alone)? The code editor, a `data-own-escape` field or
+ * ancestor, or a field `skip` matches. Pure on the element (unit-tested).
+ * @param {any} el @param {string} [skip] */
+export function ownsEscape(el, skip = '') {
+	if (!el || typeof el.closest !== 'function') return false;
+	if (el.closest('.cm-editor, [data-own-escape]')) return true;
+	return !!skip && typeof el.matches === 'function' && el.matches(skip);
+}
+
+/** Does an Escape put a field back? Only when it was edited since it took focus. Pure (unit-tested).
+ * @param {string | undefined} atFocus @param {any} now */
+export function revertsOnEscape(atFocus, now) {
+	return typeof atFocus === 'string' && atFocus !== String(now ?? '');
+}
+
+/**
+ * mac-keyboard-path-2 (card 5) — THE COLOUR PICKER'S 2D AREA IS ONE TAB STOP (svelte-awesome-color-picker, the
+ * Background / Fog / material / HUD colours). The library draws it as two invisible sliders, saturation and brightness,
+ * each a tab stop; the saturation strip rides at the brightness height, so Tab went DOWN the area and then back UP to
+ * the brightness strip (two stops, out of visual order). Here the brightness slider leaves the Tab order and the
+ * saturation stop takes both axes, as a colour area does (React Spectrum's ColorArea): Left / Right = saturation,
+ * Up / Down = brightness (handed to the brightness slider as its own key, so the library's step and Shift x10 hold).
+ * Then Tab goes area, hue, the text fields: top to bottom. Library internals are only READ (class names .picker .s /
+ * .v, role="slider"); the action sits on the app's own wrapper (ColorWrapper.svelte).
+ * @param {HTMLElement} node
+ */
+export function colorAreaKeys(node) {
+	const HINT = 'Left and Right change the saturation, Up and Down the brightness';
+	function apply() {
+		for (const v of node.querySelectorAll('.picker .v [role="slider"]')) if (v.getAttribute('tabindex') !== '-1') v.setAttribute('tabindex', '-1');
+		for (const sl of node.querySelectorAll('.picker .s [role="slider"]')) if (sl.getAttribute('aria-description') !== HINT) sl.setAttribute('aria-description', HINT);
+	}
+	/** @param {KeyboardEvent} e */
+	function keydown(e) {
+		if ((e.key !== 'ArrowUp' && e.key !== 'ArrowDown') || e.altKey || e.ctrlKey || e.metaKey) return;
+		const sat = /** @type {HTMLElement} */ (e.target);
+		if (typeof sat?.matches !== 'function' || !sat.matches('.picker .s [role="slider"]')) return;
+		const v = sat.closest('.picker')?.querySelector('.v [role="slider"]');
+		if (!v) return;
+		e.preventDefault();
+		e.stopPropagation();
+		v.dispatchEvent(new KeyboardEvent('keydown', { key: e.key, code: e.code, shiftKey: e.shiftKey, bubbles: true, cancelable: true }));
+	}
+	const mo = typeof MutationObserver === 'undefined' ? null : new MutationObserver(apply);
+	mo?.observe(node, { childList: true, subtree: true });
+	node.addEventListener('keydown', keydown, true);
+	apply();
+	return {
+		destroy() {
+			mo?.disconnect();
+			node.removeEventListener('keydown', keydown, true);
 		}
 	};
 }

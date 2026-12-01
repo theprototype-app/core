@@ -225,5 +225,5 @@ h.run(async () => {
 	});
 	h.check(!ar || (ar.bytes > 1000 && ar.type === 'model/vnd.usdz+zip'), `cloudApi.buildArModel returns the scene's USDZ (${ar ? ar.bytes + ' B' : 'api not reachable here'})`);
 
-	await browser.close();
+	await h.finish(browser);
 });

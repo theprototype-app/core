@@ -212,5 +212,5 @@ h.run(async () => {
 		'§6 the unwired Highlight glows under the mouse'
 	);
 	await S(p, () => window.__tp.test.v1.editorMode.set('edit'));
-	await browser.close();
+	await h.finish(browser);
 });

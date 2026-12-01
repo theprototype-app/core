@@ -2,6 +2,7 @@ import { basedOnOf } from './envPresetCore.js'; // 78-int PL16
 import * as THREE from 'three';
 // 101 F3: tone curve + exposure go through the renderer seam's hooks
 import { setToneMapping, setExposure } from './render/mainRenderer.js';
+import { markShadowsDirty } from './render/shadowUpdates.js';
 import { sessionNow } from './sessionClock'; // 25-E: stamps another peer compares
 import { writable, get } from 'svelte/store';
 import { globalScene, globalRenderer, objectsGroup, backgroundColor, TControls, passthroughActive, roomLook, skyOverRoom, pokeScene } from '../stores/sceneStore';
@@ -989,9 +990,15 @@ let shadowLevelsLoading = false;
 export function shadowLevelsLoadedForTest() {
 	return !!shadowLevelsMod;
 }
+/** the drawn level the last apply saw (mac-shadow-cubes: a level change redraws every shadow map once) */
+let lastDrawnLevel = /** @type {string | null} */ (null);
 /** @param {any} scene @param {any} renderer @param {any} sun */
 function applySceneShadowLevel(scene, renderer, sun) {
 	const drawn = drawnSceneShadowLevel(renderer);
+	if (drawn !== lastDrawnLevel) {
+		lastDrawnLevel = drawn;
+		markShadowsDirty('shadow quality');
+	}
 	if (shadowLevelsMod)
 		return shadowLevelsMod.applyShadowLevel({ scene, renderer, sun, drawn, tier: shadowTier(renderer), radius: sceneRadius(), asked: shadowLevelOf(get(environment).shadowLevel), reapply: applyEnvironment });
 	// 106 S2b: the device's Contact shadows switch set to On draws the pass at Basic too (pc tier; the rule is

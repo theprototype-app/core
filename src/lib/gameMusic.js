@@ -18,7 +18,7 @@
 // stamp through the engine's filtered clock). A TIMER, not a rAF: an immersive session
 // stops window rAF on the Quest, and music must not.
 import { writable, get } from 'svelte/store';
-import { ensureAudioContext, bus, audioTimeFor } from './audioEngine';
+import { ensureAudioContext, bus, audioTimeFor, resumeAudio } from './audioEngine';
 import { sessionNow } from './sessionClock';
 import { safeStorage } from './safeStorage';
 import { gameFeelOn, gameFeelActive } from './gameFeel';
@@ -178,7 +178,7 @@ export function playGameMusic(presetId, options = {}, owner = '') {
 	} catch {
 		return false;
 	}
-	if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+	resumeAudio(); // suspended or (WebKit) interrupted
 	const gain = ctx.createGain();
 	gain.gain.value = levelFor(volume);
 	gain.connect(bus('music'));

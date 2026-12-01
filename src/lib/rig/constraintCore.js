@@ -15,6 +15,18 @@
 //   ik2     — two-bone IK (arm, leg): the tip reaches the target, the middle joint bends toward
 //             the pole (where it bends now when there is no pole)
 //   ikchain — CCD chain IK over `count` joints above the tip (tails, tentacles, cranes)
+//   walk    — 65 (walk on legs): the owner is a BODY; its legs' IK entries (ik2 / ikchain, anywhere in its list or
+//             inside it) get per-tab foot points from the gait (gaitRuntime.js), and the `hull` child is lifted and
+//             tilted on the feet. The record holds the legs (foot name + home in the body's frame) and the feel
+//             (stride, step height, step time, follow, mode). Only the body's own motion travels: every tab plants
+//             the feet itself. An older peer keeps the entry verbatim and shows the legs at rest.
+//   servo   — 65-servo: the owner turns about its local axis to a commanded angle (or slides along
+//             it to a commanded length) at a set speed, on the shared session clock (servoCore.js);
+//             0 = the authored pose, so an older peer that skips the kind shows the part at rest
+//   stroke  — 65-servo: a piston's stroke stop. The owner is the joint that DRIVES the piston; the
+//             distance from `target` (the barrel end) to `end` (the rod end) must stay in
+//             [min, max] m, and when the pose this frame would leave it the joint stops at the
+//             limit (no rod leaving the barrel). It runs in the joint's own pass, before the pair aims.
 //
 // We checked three's CCDIKSolver first: it takes a SkinnedMesh plus bone INDICES and a target
 // BONE, so it can neither drive a plain object chain nor aim at a scene object, and it has no
@@ -22,8 +34,12 @@
 // module is the one solver roadmaps 96 (bones for built meshes) and 65 (animate anything) call.
 
 import * as THREE from 'three';
+import { normalizeWalkFields } from './gaitCore.js';
+import { normalizeServoFields } from './servoCore.js';
 
-export const CONSTRAINT_KINDS = Object.freeze(['lookat', 'copy', 'limit', 'ik2', 'ikchain']);
+// new kinds go at the END: 65-walk's, then 65-servo's (an older peer keeps an unknown kind verbatim)
+export const CONSTRAINT_KINDS = Object.freeze(['lookat', 'copy', 'limit', 'ik2', 'ikchain', 'walk', 'servo', 'stroke']);
+export const STROKE_MAX = 100;
 export const MAX_CONSTRAINTS = 16;
 export const AXES = Object.freeze(['+x', '-x', '+y', '-y', '+z', '-z']);
 const NAME_MAX = 200;
@@ -97,6 +113,18 @@ export function normalizeConstraint(c) {
 	} else if (c.kind === 'ikchain') {
 		out.count = Math.max(2, Math.min(16, Math.round(finite(c.count, 3))));
 		out.iterations = Math.max(1, Math.min(32, Math.round(finite(c.iterations, 12))));
+	} else if (c.kind === 'walk') {
+		// the body itself: no bone, no target (the legs are its IK entries, the ground is probed)
+		out.bone = '';
+		out.target = null;
+		Object.assign(out, normalizeWalkFields(c));
+	} else if (c.kind === 'servo') {
+		out.target = null; // a servo turns the owner itself: nothing to aim at
+		Object.assign(out, normalizeServoFields(c));
+	} else if (c.kind === 'stroke') {
+		out.end = normalizeTarget(c.end);
+		out.min = Math.max(0, Math.min(STROKE_MAX, finite(c.min, 0)));
+		out.max = Math.max(out.min, Math.min(STROKE_MAX, finite(c.max, 1)));
 	}
 	return out;
 }
@@ -121,7 +149,10 @@ export function normalizeConstraints(list) {
 export function dependenciesOf(list) {
 	const out = new Set();
 	for (const c of list) {
-		if (c.mute) continue;
+		// 65-servo: a stroke stop reads only its two ends' POSITIONS, and it must run in its joint's own
+		// pass BEFORE the piston's look_at pair aims (the rod end rides the joint, and the pair is a
+		// cycle), so it orders nothing: an ordering edge to the barrel would put the joint after the pair
+		if (c.mute || c.kind === 'stroke') continue;
 		if (c.target?.uuid) out.add(c.target.uuid);
 		if (c.pole?.uuid) out.add(c.pole.uuid);
 	}
@@ -183,6 +214,7 @@ const _q1 = new THREE.Quaternion();
 const _q2 = new THREE.Quaternion();
 const _m1 = new THREE.Matrix4();
 const _m2 = new THREE.Matrix4();
+const _side = new THREE.Vector3();
 
 /** Refresh one node's world matrix from its (already fresh) parent, and its subtree. @param {THREE.Object3D} node */
 export function refreshWorld(node) {
@@ -359,25 +391,40 @@ function blendFrom(n, before, w) {
  * @param {THREE.Object3D} owner the node `c.bone` names ('' = the object)
  * @param {Constraint} c
  * @param {(ref: TargetRef) => THREE.Object3D | null} resolve
- * @param {{weight?: number, stop?: THREE.Object3D | null}} [opts] `weight` = the effective weight (a
+ * @param {{weight?: number, stop?: THREE.Object3D | null, point?: THREE.Vector3 | null, pole?: THREE.Vector3 | null, tipUp?: THREE.Vector3 | null, tipFrom?: THREE.Vector3 | null, walk?: WalkPose | null, servo?: (c: Constraint) => number, base?: (n: THREE.Object3D) => {p: THREE.Vector3, q: THREE.Quaternion, s: THREE.Vector3} | null}} [opts]
+ *  `weight` = the effective weight (a
  *   runtime override, else c.weight); `stop` = the node an IK chain may not climb into (the scene's
- *   objects group: a chain of nested objects never reaches the world root)
- * @returns {{ok: boolean, miss?: number, reason?: string}}
+ *   objects group: a chain of nested objects never reaches the world root); `point` = 108 K2 (gait
+ *   spike): a WORLD point an IK entry reaches instead of its target node (a foot's planted point,
+ *   per tab; never stored, never sent)
+ *   `servo` = where a servo stands this frame (the runtime reads the session clock; absent = at its goal); `base` = a
+ *   node's authored pose (the stroke stop pulls back toward it)
+ * @returns {{ok: boolean, miss?: number, reason?: string, value?: number, length?: number, stopped?: boolean, f?: number}}
  */
 export function applyConstraint(owner, c, resolve, opts = {}) {
 	const weight = opts.weight ?? c.weight;
 	if (c.mute || !(weight > 0)) return { ok: false, reason: 'off' };
 	if (!CONSTRAINT_KINDS.includes(c.kind)) return { ok: false, reason: 'unknown kind' };
+	if (c.kind === 'walk') return applyWalk(owner, c, opts.walk ?? null, weight);
+	if (c.kind === 'servo') {
+		const value = opts.servo ? opts.servo(c) : c.value;
+		const before = poseOf(owner);
+		poseServo(owner, c, value);
+		blendFrom(owner, before, weight);
+		return { ok: true, value };
+	}
+	if (c.kind === 'stroke') return applyStroke(owner, c, resolve, opts.base ?? null, weight);
 	if (c.kind === 'limit') {
 		const before = poseOf(owner);
 		clampRotation(owner, c);
 		blendFrom(owner, before, weight);
 		return { ok: true };
 	}
-	const targetNode = c.target ? resolve(c.target) : null;
-	if (!targetNode) return { ok: false, reason: 'no target' };
+	const point = (c.kind === 'ik2' || c.kind === 'ikchain') && opts.point ? opts.point : null;
+	const targetNode = point ? null : c.target ? resolve(c.target) : null;
+	if (!targetNode && !point) return { ok: false, reason: 'no target' };
 	if (targetNode === owner) return { ok: false, reason: 'targets itself' };
-	const target = worldPos(targetNode, new THREE.Vector3());
+	const target = point ? point.clone() : worldPos(/** @type {THREE.Object3D} */ (targetNode), new THREE.Vector3());
 	if (c.kind === 'lookat') {
 		const dir = target.sub(worldPos(owner, _v1.clone()));
 		const wq = lookRotation(dir, c.aim, c.up);
@@ -388,7 +435,7 @@ export function applyConstraint(owner, c, resolve, opts = {}) {
 		return { ok: true };
 	}
 	if (c.kind === 'copy') {
-		const want = copyWorld(targetNode, c);
+		const want = copyWorld(/** @type {THREE.Object3D} */ (targetNode), c);
 		const local = owner.parent ? owner.parent.matrixWorld.clone().invert().multiply(want) : want;
 		const p = new THREE.Vector3(), q = new THREE.Quaternion(), s = new THREE.Vector3();
 		local.decompose(p, q, s);
@@ -410,8 +457,14 @@ export function applyConstraint(owner, c, resolve, opts = {}) {
 	let miss;
 	if (c.kind === 'ik2') {
 		const poleNode = c.pole ? resolve(c.pole) : null;
-		miss = solveTwoBone(joints[0], joints[1], owner, target, poleNode ? worldPos(poleNode, new THREE.Vector3()) : null);
-		if (c.tipRotation) setWorldQuat(owner, worldQuat(targetNode, new THREE.Quaternion()));
+		// 65: a walking leg with no pole of its own bends toward the gait's auto pole (knees up and out), per tab
+		const polePoint = poleNode ? worldPos(poleNode, new THREE.Vector3()) : point && opts.pole ? opts.pole : null;
+		// a walking biped's foot keeps its rest turn, its sole laid on the ground: `tipFrom` (the body's up) turns onto
+		// `tipUp` (the ground's normal under the foot), so the toe neither digs in nor points at the sky
+		const sole = point && opts.tipUp && opts.tipFrom ? worldQuat(owner, new THREE.Quaternion()) : null;
+		miss = solveTwoBone(joints[0], joints[1], owner, target, polePoint);
+		if (c.tipRotation && targetNode) setWorldQuat(owner, worldQuat(targetNode, new THREE.Quaternion()));
+		else if (sole) setWorldQuat(owner, sole.premultiply(_q2.setFromUnitVectors(/** @type {THREE.Vector3} */ (opts.tipFrom), /** @type {THREE.Vector3} */ (opts.tipUp))));
 	} else {
 		miss = solveCcd(joints, owner, target, c.iterations);
 	}
@@ -420,6 +473,77 @@ export function applyConstraint(owner, c, resolve, opts = {}) {
 		blendFrom(owner, tipBefore, weight);
 	}
 	return { ok: true, miss };
+}
+
+const SERVO_AXIS = /** @type {Record<string, THREE.Vector3>} */ ({ x: new THREE.Vector3(1, 0, 0), y: new THREE.Vector3(0, 1, 0), z: new THREE.Vector3(0, 0, 1) });
+
+/**
+ * A servo's pose: `value` degrees about the owner's own local axis, or `value` metres along it, from
+ * the pose it has now (its base, plus whatever ran above it in the stack). @param {THREE.Object3D} owner
+ * @param {Constraint} c @param {number} value
+ */
+export function poseServo(owner, c, value) {
+	const ax = SERVO_AXIS[c.axis] ?? SERVO_AXIS.z;
+	if (c.mode === 'length') owner.position.addScaledVector(_v1.copy(ax).applyQuaternion(owner.quaternion), value);
+	else owner.quaternion.multiply(_q1.setFromAxisAngle(ax, THREE.MathUtils.degToRad(value))).normalize();
+	refreshWorld(owner);
+}
+
+/** a piston's length: the world distance between its two ends @param {THREE.Object3D} a @param {THREE.Object3D} b */
+function strokeLength(a, b) {
+	return worldPos(a, _v2).distanceTo(worldPos(b, _v3));
+}
+
+/** @param {THREE.Object3D} n @param {{p: THREE.Vector3, q: THREE.Quaternion, s: THREE.Vector3}} a @param {{p: THREE.Vector3, q: THREE.Quaternion, s: THREE.Vector3}} b @param {number} f */
+function poseBetween(n, a, b, f) {
+	n.position.lerpVectors(a.p, b.p, f);
+	n.quaternion.slerpQuaternions(a.q, b.q, f);
+	n.scale.lerpVectors(a.s, b.s, f);
+	refreshWorld(n);
+}
+
+const STROKE_STEPS = 20;
+const STROKE_EPS = 1e-6;
+
+/**
+ * THE STROKE STOP. When the piston (`target` → `end`) would be shorter than `min` or longer than
+ * `max` this frame, the driving joint (the owner) is pulled back along the straight path from its
+ * REST pose to its pose now, to the last point inside the stroke (bisection: deterministic, so every
+ * peer stops it at the same place). A rest pose outside the stroke is reported, never forced.
+ * @param {THREE.Object3D} owner @param {Constraint} c @param {(ref: TargetRef) => THREE.Object3D | null} resolve
+ * @param {((n: THREE.Object3D) => {p: THREE.Vector3, q: THREE.Quaternion, s: THREE.Vector3} | null) | null} baseOf @param {number} weight
+ * @returns {{ok: boolean, reason?: string, length?: number, stopped?: boolean, f?: number}}
+ */
+function applyStroke(owner, c, resolve, baseOf, weight) {
+	const a = c.target ? resolve(c.target) : null;
+	const b = c.end ? resolve(c.end) : null;
+	if (!a || !b) return { ok: false, reason: 'no target' };
+	if (a === b) return { ok: false, reason: 'targets itself' };
+	const inside = (/** @type {number} */ L) => L >= c.min - STROKE_EPS && L <= c.max + STROKE_EPS;
+	const now = strokeLength(a, b);
+	if (inside(now)) return { ok: true, length: now };
+	const rest = baseOf ? baseOf(owner) : null;
+	if (!rest) return { ok: false, reason: 'no rest pose', length: now };
+	const here = poseOf(owner);
+	poseBetween(owner, rest, here, 0);
+	const atRest = strokeLength(a, b);
+	if (!inside(atRest)) {
+		poseBetween(owner, rest, here, 1);
+		return { ok: false, reason: 'rest outside stroke', length: now };
+	}
+	let lo = 0;
+	let hi = 1;
+	for (let i = 0; i < STROKE_STEPS; i++) {
+		const f = (lo + hi) / 2;
+		poseBetween(owner, rest, here, f);
+		if (inside(strokeLength(a, b))) lo = f;
+		else hi = f;
+	}
+	poseBetween(owner, rest, here, lo);
+	const length = strokeLength(a, b);
+	blendFrom(owner, here, weight);
+	// `f` = how far along rest -> pose the joint stopped (a servo from rest stands at f x its value)
+	return { ok: true, stopped: true, length, f: lo };
 }
 
 /**
@@ -442,9 +566,71 @@ export function chainAbove(tip, count, stop = null) {
  * @param {THREE.Object3D} owner @param {Constraint} c @param {THREE.Object3D | null} [stop]
  */
 export function nodesWritten(owner, c, stop = null) {
+	if (c.kind === 'walk') {
+		const hull = hullOf(owner, c);
+		return hull ? [hull] : [];
+	}
 	if (c.kind === 'ik2' || c.kind === 'ikchain') {
 		const joints = chainAbove(owner, c.kind === 'ik2' ? 2 : c.count, stop) ?? [];
 		return [...joints, owner];
 	}
 	return [owner];
+}
+
+// ---------------------------------------------------------------------------------------------
+// 65 WALK: the hull on its feet. The gait (gaitRuntime.js) works out, per tab, how far the hull rises and how much it
+// pitches and rolls on the planted feet; this lays that over the hull's base pose (the runtime's base rule put it
+// there at the start of the frame), so a save, an undo and a peer all see the authored pose.
+
+/** @typedef {{lift: number, pitch: number, roll: number, sway?: number}} WalkPose sway = a biped's hips over its stance foot
+ * (metres along the body's +x) */
+
+/** The hull a walk lifts: a named node inside the body; '' (or not found) = none (the body itself is the mover's).
+ * @param {THREE.Object3D} owner @param {Constraint} c @returns {THREE.Object3D | null} */
+export function hullOf(owner, c) {
+	const name = typeof c.hull === 'string' ? c.hull : '';
+	if (!name) return null;
+	// checked on every use (still that name, still inside the body): a frame does not walk the body's tree for it
+	const hit = hulls.get(owner);
+	if (hit && hit.name === name) {
+		for (let p = hit.parent; p; p = p.parent) if (p === owner) return hit;
+	}
+	/** @type {THREE.Object3D | null} */
+	let found = null;
+	owner.traverse((n) => {
+		if (!found && n !== owner && n.name === name) found = n;
+	});
+	if (found) hulls.set(owner, found);
+	return found;
+}
+/** @type {WeakMap<THREE.Object3D, THREE.Object3D>} body -> its hull, last found */
+const hulls = new WeakMap();
+
+/** @param {THREE.Object3D} owner @param {Constraint} c @param {WalkPose | null} pose @param {number} weight */
+function applyWalk(owner, c, pose, weight) {
+	if (!pose) return { ok: false, reason: 'resting' };
+	const hull = hullOf(owner, c);
+	if (!hull) return { ok: true }; // the legs still walk; nothing to lift
+	const before = poseOf(hull);
+	// the lift is along the BODY's up (the hull's parent frame is the body or inside it): lift in the parent's frame
+	const up = _v1.set(0, 1, 0);
+	if (hull.parent && hull.parent !== owner) {
+		const pq = worldQuat(hull.parent, _q1).invert();
+		const oq = worldQuat(owner, _q2);
+		up.applyQuaternion(oq).applyQuaternion(pq);
+	}
+	hull.position.addScaledVector(up, pose.lift);
+	if (pose.sway) {
+		// its own vector: worldQuat decomposes into _v2 / _v3
+		const side = _side.set(1, 0, 0);
+		if (hull.parent && hull.parent !== owner) {
+			const oq = worldQuat(owner, _q2).clone();
+			side.applyQuaternion(oq).applyQuaternion(worldQuat(hull.parent, _q1).invert());
+		}
+		hull.position.addScaledVector(side, pose.sway);
+	}
+	hull.quaternion.premultiply(_q1.setFromEuler(new THREE.Euler(pose.pitch, 0, pose.roll)));
+	refreshWorld(hull);
+	blendFrom(hull, before, weight);
+	return { ok: true };
 }

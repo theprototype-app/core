@@ -14,11 +14,15 @@
 //     call already inside a tool finishes (a tool is not interruptible) and its late answer is dropped.
 //   · 86-fix N2: `join_session` (when the tab hands in `joinSession`) is an EDIT-scope call the PERSON
 //     answers on a Join / Cancel card (joinSession.js); a cancel takes the card down.
+//   · 108 A1: `assistant_task` (when the tab hands in `handOver`) hands a task to the person's own Assistant. Its run calls
+//     tools only through `inner` below: the SAME blocked list, schema check and scope as a relayed call, then the same
+//     exec. While a run goes the app's own edits are refused "busy", so the run's one undo step never holds half of one.
 
 import { BRIDGE_TOOLS, CONNECTOR_BLOCKED_TOOLS, MAX_IN_FLIGHT, MAX_WAIT_MS, answerFrame } from './protocol.js';
 import { validateArgs } from './argsSchema.js';
 import { READ_ONLY_TOOLS } from '../agent/agentCore.js';
-import { personToolReads } from '../ai/personToolNames.js';
+import { personToolReads, PERSON_READ_CALLS } from '../ai/personToolNames.js';
+import { INNER_LEFT_OUT } from './handoverCore.js';
 
 /** screenshot sizes a connector may ask for (the Worker refuses images over 2 MB of base64) */
 export const SHOT_DEFAULT = 768;
@@ -30,8 +34,8 @@ export const BRIDGE_SCHEMAS = /** @type {Record<string, any>} */ ({
 	screenshot: {
 		type: 'object',
 		properties: {
-			view: { type: 'string', enum: ['current', 'top', 'front', 'iso', 'focus', 'camera'] },
-			uuid: { type: 'string', description: 'object to frame, or the camera to look through (view camera)' },
+			view: { type: 'string', enum: ['current', 'top', 'front', 'iso', 'focus', 'camera', 'uv'] },
+			uuid: { type: 'string', description: 'object to frame, the camera to look through (view camera), or the object whose UVs view uv draws' },
 			uuids: { type: 'array', items: { type: 'string' }, description: 'objects to frame together' },
 			from: {
 				description: 'the angle around the subject, instead of view: front, back, left, right, top, below, iso, or {yaw, pitch} in degrees (yaw 0 = front, 90 = right; pitch 90 = from above)',
@@ -58,6 +62,11 @@ export const BRIDGE_SCHEMAS = /** @type {Record<string, any>} */ ({
 				description: 'what a scene-wide shot frames: content leaves a sea or ground plane far bigger than the rest out (the default for iso, top and front when one is there; camera.subject.leftOut names it), scene frames everything'
 			},
 			size: { type: 'number', description: 'longest side in pixels' },
+			uv: {
+				type: 'object',
+				description: 'with view uv: slot (index, id or name; default 0) and show: texture (the slot\'s image, default) or grid (a labelled test grid)',
+				properties: { slot: { type: ['integer', 'string'] }, show: { type: 'string', enum: ['texture', 'grid'] } }
+			},
 			hud: { type: 'boolean', description: 'true = draw the game HUD this screen shows on top (score, timer, menus), laid out as on screen' },
 			avatars: { type: 'boolean', description: 'true = keep the people (avatars, an agent\'s camera marker) in the frame; default leaves them out, except view current' },
 			postEffects: {
@@ -86,6 +95,16 @@ export const CONNECTOR_SCHEMAS = /** @type {Record<string, any>} */ ({
 	where_are_users: {
 		type: 'object',
 		properties: { pings: { type: 'boolean', description: 'also list the recent pings (85b S2): id, who, how long ago, position, surface normal, the object it is on' } }
+	},
+	// 108 A1: the connector's run {action: "assistant"}
+	assistant_task: {
+		type: 'object',
+		properties: {
+			task: { type: 'string', description: "what the person's Assistant should do, in words (at most 2000 characters)" },
+			reply: { type: 'boolean', description: 'true, with no task: wait for the reply of your hand-over that is still running' },
+			confirmId: { type: 'string', description: 'from a needsConfirm answer' },
+			wait: { type: 'number', description: 'with confirmId: seconds to wait (at most 60)' }
+		}
 	}
 });
 
@@ -96,6 +115,12 @@ export const helpHint = (tool, ownTool) => (ownTool ? '' : ' Every field of it: 
 
 /** tools that change nothing: allowed under a read scope */
 const READ_TOOLS = new Set([...READ_ONLY_TOOLS, ...BRIDGE_TOOLS, 'where_are_users']);
+/** 107b-int-3: every call a read scope may make, from the catalog itself (READ_TOOLS with no arguments + one call per
+ * personToolReads branch): what the read-scope id scan walks, so a tool added later is scanned too
+ * @returns {[string, Record<string, any>][]} */
+export function readScopeCalls() {
+	return [...[...READ_TOOLS].map((t) => /** @type {[string, Record<string, any>]} */ ([t, {}])), ...PERSON_READ_CALLS.filter(([t, a]) => personToolReads(t, a))];
+}
 
 /** @param {any} t */
 const nameOf = (t) => String(t?.function?.name ?? t?.name ?? '');
@@ -104,6 +129,40 @@ const nameOf = (t) => String(t?.function?.name ?? t?.name ?? '');
 const CODE_LOAD_FAILED = /dynamically imported module|error loading dynamically|importing a module script failed|unable to preload/i;
 const CODE_WORDS = 'its code could not be loaded, usually because a new version went live while this tab stayed open. Ask the person to reload the tab.';
 const PROBE_WAIT_MS = 3000;
+
+/**
+ * 107b-int-3 (claude:9): a reply to a look-only connection names only the person, EVERYWHERE. Every string (and object
+ * key) in the reply has each of `ids` (any case, as a whole word, and its UI short forms) replaced by "another person": a status's recent log
+ * lines, a tool's notes, a list's fields. An image's bytes are passed through. Pure, exported for the unit test.
+ * @param {any} value @param {string[]} ids
+ */
+export function scrubLookOnly(value, ids) {
+	const esc = (/** @type {string} */ v) => v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+	// every form an id takes in text: the whole id and the short forms the UI shows (its first 6 / 5 characters,
+	// shortPeer / peerLabel / agentChat), any case; one replacement for all of them, so two lines cannot be linked
+	const forms = ids.flatMap((x) => {
+		const w = String(x ?? '').trim();
+		return w.length >= 2 ? [w, ...(w.length > 6 ? [w.slice(0, 6)] : []), ...(w.length > 5 ? [w.slice(0, 5)] : [])] : [];
+	});
+	// longest first, so the whole id is replaced before a short form of it could match inside
+	const words = [...new Set(forms)].sort((x, y) => y.length - x.length);
+	if (!words.length) return value;
+	const re = new RegExp('(^|[^\\p{L}\\p{N}_])(?:' + words.map(esc).join('|') + ')(?![\\p{L}\\p{N}_])', 'giu');
+	const str = (/** @type {string} */ t) => (t.length > 20000 && /^(data:|[A-Za-z0-9+/=]+$)/.test(t.slice(0, 64)) ? t : t.replace(re, '$1another person'));
+	/** @param {any} v @returns {any} */
+	const walk = (v) => {
+		if (typeof v === 'string') return str(v);
+		if (Array.isArray(v)) return v.map(walk);
+		if (v && typeof v === 'object') {
+			/** @type {Record<string, any>} */
+			const out = {};
+			for (const [k, x] of Object.entries(v)) out[str(k)] = walk(x);
+			return out;
+		}
+		return v;
+	};
+	return walk(value);
+}
 
 /**
  * 107-int (claude:9): an error said to the AI app carries no other person's peer id and no other person's NAME, and no
@@ -146,12 +205,16 @@ export function scrubErrorText(text, others = []) {
  *   lastJoinResult?: () => any,
  *   openQuestions?: (connection: string | null) => Promise<any[]>,
  *   others?: () => {peerId: string, name: string}[],
+ *   metPeerIds?: () => string[],
  *   onCallStart?: (call: {id: string, tool: string}) => void,
- *   onCallEnd?: (call: {id: string, tool: string, ok: boolean}) => void
+ *   onCallEnd?: (call: {id: string, tool: string, ok: boolean}) => void,
+ *   handOver?: {run: (args: any, ctx: {inner: (tool: string, args: any) => Promise<any>, tools: () => any[], connection: string, scope: 'read'|'edit'}) => Promise<any>,
+ *     status: () => any, busy: () => boolean}
  * }} deps
  */
 export function createDispatcher(deps) {
 	/** id -> {cancelled, wake} @type {Map<string, {tool: string, cancelled: boolean, wake: (() => void) | null}>} */
+	/** @type {Map<string, {tool: string, cancelled: boolean, wake: (() => void) | null, scope?: string}>} */
 	const inFlight = new Map();
 	/** scene calls run one at a time HERE, so a cancelled one that has not started never starts */
 	/** @type {Promise<any>} */
@@ -170,7 +233,8 @@ export function createDispatcher(deps) {
 	/** the connector-only tools this tab answers (each when the tab hands it in) @returns {string[]} */
 	const ownTools = () => [
 		...(typeof deps.joinSession === 'function' ? ['join_session'] : []),
-		...(typeof deps.whereAreUsers === 'function' ? ['where_are_users'] : [])
+		...(typeof deps.whereAreUsers === 'function' ? ['where_are_users'] : []),
+		...(deps.handOver ? ['assistant_task'] : [])
 	];
 
 	/** every name a relayed call may use (hello's `tools`) */
@@ -207,9 +271,29 @@ export function createDispatcher(deps) {
 			deps.onCallEnd?.({ id, tool: call.tool, ok: !('error' in answer) });
 		} catch {}
 		noteOutcome(call.tool, answer);
-		deps.send(answerFrame(id, answer));
+		// 107b-int-3 (claude:9): a non-edit call's reply, success OR error, leaves through the look-only scrub
+		deps.send(answerFrame(id, call.scope === 'edit' ? answer : scrubLookOnly(answer, otherIds())));
 	}
 
+	/** every other person's id this tab knows of: the roster, the open links and the host now, and everyone it has
+	 * had a link to (connectionState.metPeerIds, via deps.metPeerIds), minus the person's own */
+	const otherIds = () => {
+		const me = deps.you?.()?.peerId ?? null;
+		const s = (() => {
+			try {
+				return deps.agent.status() ?? {};
+			} catch {
+				return {};
+			}
+		})();
+		const ids = [
+			...(deps.others?.() ?? []).map((o) => o.peerId),
+			...(Array.isArray(s.peers) ? s.peers.map((/** @type {any} */ p) => (typeof p === 'string' ? p : p?.id ?? p?.peerId)) : []),
+			s.host,
+			...(deps.metPeerIds?.() ?? [])
+		];
+		return ids.filter((x) => typeof x === 'string' && x && x.toLowerCase() !== String(me ?? '').toLowerCase());
+	};
 	/** @param {string} code @param {string} message */
 	// 107-int (claude:9): EVERY error frame goes through the scrub — no other person's id or name, no file path
 	const fail = (code, message) => ({ error: { code, message: scrubErrorText(message, deps.others?.() ?? []) } });
@@ -244,16 +328,30 @@ export function createDispatcher(deps) {
 		// 86-fix: Claude acts AS this person — say who that is, and list them among the users
 		const you = deps.you?.() ?? null;
 		const others = Array.isArray(rest.peers) ? rest.peers : [];
-		const users = you ? [{ id: you.peerId, name: you.name, you: true }, ...others] : others;
+		// 107b-int-3 (claude:9 on 108-people): a look-only connection gets the same people list as where_are_users —
+		// the person it acts as, and only a COUNT of everyone else (no other person's id or name, the host's included)
+		const look = scope === 'read';
+		const counted = look && Array.isArray(rest.peers);
+		// 107b-int-3 (claude:9): a status reply to any non-edit scope has no business carrying the tab log (the logs tool
+		// still reads it, through the look-only scrub)
+		if (scope !== 'edit') delete rest.logs;
+		if (look) {
+			delete rest.peers;
+			if (rest.host != null && rest.host !== you?.peerId) delete rest.host;
+		}
+		const users = you ? [{ id: you.peerId, name: you.name, you: true }, ...(look ? [] : others)] : look ? [] : others;
 		const lastJoinResult = deps.lastJoinResult?.() ?? null;
 		const gaps = [...broken].map(([name, reason]) => ({ name, reason }));
 		if (gaps.length) rest.missingTools = [...(rest.missingTools ?? []).filter((/** @type {any} */ m) => !broken.has(m?.name)), ...gaps];
 		return {
 			...rest,
 			...(you ? { you, peers: users } : {}),
+			...(counted ? { otherPeople: others.length } : {}),
 			...(lastJoinResult ? { lastJoinResult } : {}),
 			tab: { visible: deps.visible(), connector: true },
 			...(scope ? { access: scope === 'edit' ? 'edit' : 'look-only' } : {}),
+			// 108 A1: whether a hand-over can go now (never the key, never the provider's account)
+			...(deps.handOver ? { assistant: deps.handOver.status() } : {}),
 			...(questions ? { openQuestions: questions } : {})
 		};
 	}
@@ -266,7 +364,7 @@ export function createDispatcher(deps) {
 		const { view, uuid, uuids, from, camera, aspect, zoom, margin, subject } = args;
 		const postEffects = args.postEffects === true ? true : undefined;
 		// mcp-diorama2 (26): the HUD on top, and whether the people stay in the frame
-		const extra = { ...(args.hud === true ? { hud: true } : {}), ...(typeof args.avatars === 'boolean' ? { avatars: args.avatars } : {}) };
+		const extra = { ...(args.hud === true ? { hud: true } : {}), ...(typeof args.avatars === 'boolean' ? { avatars: args.avatars } : {}), ...(args.uv && typeof args.uv === 'object' ? { uv: args.uv } : {}) };
 		const url = await deps.agent.screenshot({ view, uuid, uuids, from, camera, aspect, zoom, margin, subject, size, ...(postEffects ? { postEffects } : {}), ...extra });
 		const used = deps.agent.lastShot?.();
 		const fresh = used && used.at >= asked ? used : null;
@@ -278,6 +376,8 @@ export function createDispatcher(deps) {
 		if (!shot) return fail('failed', 'The screenshot could not be encoded.');
 		// mcp-diorama2: what the post stack did for this frame, when it was asked for
 		const post = postEffects && fresh?.postEffects ? { postEffects: fresh.postEffects, ...(fresh.reason ? { reason: fresh.reason } : {}), ...(fresh.detail ? { detail: fresh.detail } : {}), ...(fresh.how ? { how: fresh.how } : {}) } : {};
+		// 108 V1: the UV view answers what is in it (no camera: nothing was looked at in 3D)
+		if (fresh?.uv) return { result: { ...shot, uv: fresh.uv } };
 		return { result: fresh ? { ...shot, ...post, camera: { position: fresh.position, target: fresh.target, fov: fresh.fov, zoom: fresh.zoom, view: fresh.view, subject: fresh.subject }, ...(fresh.frame ? { frame: fresh.frame } : {}), ...(fresh.hud ? { hud: fresh.hud } : {}) } : shot };
 	}
 
@@ -291,6 +391,15 @@ export function createDispatcher(deps) {
 		});
 	}
 
+	/** one tool through tpAgent's exec, as a frame answer; `connection` = the app the call belongs to (its grant id)
+	 * @param {string} tool @param {any} args @param {string | null} connection */
+	async function execAnswer(tool, args, connection) {
+		const r = await deps.agent.exec(tool, args, { connection });
+		if (r && typeof r === 'object' && r.refused) return fail('refused', String(r.error ?? 'refused'));
+		if (isError(r)) return fail('failed', errorText(r));
+		return { result: r };
+	}
+
 	/**
 	 * A scene call waits its turn here. The app it belongs to (`connection`, its grant id) was read from ITS OWN frame
 	 * when it was queued and goes into exec with it: a call queued behind another app's never runs as that app.
@@ -299,11 +408,12 @@ export function createDispatcher(deps) {
 	function sceneCall(id, tool, args, connection) {
 		const job = queue.then(async () => {
 			if (!inFlight.has(id) || inFlight.get(id)?.cancelled) return fail('cancelled', 'cancelled');
-			const r = await deps.agent.exec(tool, args, { connection });
-			if (r && typeof r === 'object' && r.refused) return fail('refused', String(r.error ?? 'refused'));
-			if (isError(r)) return fail('failed', errorText(r));
+			const a = await execAnswer(tool, args, connection);
+			if ('error' in a) return a;
+			const r = a.result;
 			// 98 P2: a photo comes back as an image the AI app can see (downscaled like a screenshot)
-			if (tool === 'take_photo' && typeof r?.image_url === 'string') {
+			// 108 M2: so does a shader's preview on its sample sphere
+			if ((tool === 'take_photo' || tool === 'preview_shader') && typeof r?.image_url === 'string') {
 				const { image_url, ...rest } = r;
 				const shot = image_url ? await deps.encodeShot(image_url) : null;
 				return { result: shot ? { ...shot, ...rest } : rest };
@@ -312,6 +422,56 @@ export function createDispatcher(deps) {
 		});
 		queue = job.catch(() => {});
 		return job;
+	}
+
+	/**
+	 * 108 A1: ONE tool call of a handed-over run, checked exactly as a relayed call of the asking app (blocked list,
+	 * a tool this tab answers, the tool's own schema, the call's scope), then run by the same exec. Never the
+	 * connector's own tools (a run cannot call the connector) and never assistant_task (no hand-over from a hand-over).
+	 * @param {string} tool @param {any} args @param {'read'|'edit'} scope @param {string | null} connection the hand-over's app
+	 * (its frame's grant id): the run's calls act as that app, whatever other app calls meanwhile
+	 * @returns {Promise<any>} the tool's own answer, or {error, code}
+	 */
+	async function innerCall(tool, args, scope, connection) {
+		const plain = (/** @type {any} */ a) => ('error' in a ? { error: a.error.message, code: a.error.code } : a.result);
+		if (CONNECTOR_BLOCKED_TOOLS.has(tool)) return plain(fail('unknown_tool', '"' + tool + '" is not available through the connector — the person keeps that one.'));
+		const scene = sceneTools();
+		if (INNER_LEFT_OUT.includes(tool) || Object.prototype.hasOwnProperty.call(BRIDGE_SCHEMAS, tool) || ownTools().includes(tool) || !scene.has(tool))
+			return plain(fail('unknown_tool', 'Unknown tool "' + tool + '" for a handed-over run.'));
+		const a = args && typeof args === 'object' && !Array.isArray(args) ? args : {};
+		const check = validateArgs(scene.get(tool), a);
+		if (!check.ok) return plain(fail('invalid_args', 'Invalid arguments for ' + tool + ' — nothing ran. ' + check.problems.join('; ')));
+		if (scope !== 'edit' && !READ_TOOLS.has(tool) && !personToolReads(tool, a)) return plain(fail('refused', 'This connection has read-only access (session:read), so ' + tool + ' was not run.'));
+		const r = plain(await execAnswer(tool, a, connection));
+		// a photo stays in the tab: the Assistant gets the facts, not the picture
+		if (r && typeof r === 'object' && typeof r.image_url === 'string') {
+			const { image_url: _drop, ...rest } = r;
+			return { ...rest, picture: 'taken (not sent to the Assistant)' };
+		}
+		return r;
+	}
+
+	/** 108 A1: the tools a handed-over run is offered: this tab's tools the asking app may call, minus the left-out ones */
+	function innerTools() {
+		const scene = sceneTools();
+		return (deps.agent.tools() ?? []).filter((t) => {
+			const n = nameOf(t);
+			return scene.has(n) && !INNER_LEFT_OUT.includes(n) && !BRIDGE_SCHEMAS[n] && !CONNECTOR_SCHEMAS[n];
+		});
+	}
+
+	/** @param {any} frame @param {any} args */
+	async function handOverCall(frame, args) {
+		const r = await /** @type {NonNullable<typeof deps.handOver>} */ (deps.handOver).run(args, {
+			// every inner call carries the hand-over frame's own app into exec (no tab-wide pin)
+			inner: (tool, a) => innerCall(tool, a, frame.scope, typeof frame.connection === 'string' ? frame.connection : null),
+			tools: innerTools,
+			connection: String(frame.connection ?? ''),
+			scope: frame.scope === 'edit' ? 'edit' : 'read'
+		});
+		if (r && typeof r === 'object' && r.refused) return fail(r.busy ? 'busy' : r.hidden ? 'hidden' : 'refused', String(r.error ?? 'refused'));
+		if (isError(r)) return fail('failed', errorText(r));
+		return { result: r };
 	}
 
 	/** 86-fix N2: the person answers on a card; a cancel (the DO's, Disconnect) takes it down
@@ -357,23 +517,25 @@ export function createDispatcher(deps) {
 		handle(frame) {
 			const { id, tool } = frame;
 			const args = frame.args ?? {};
+			// 107b-int-3 (claude:9): a refusal before the call runs leaves through the same look-only scrub as answer()
+			const early = (/** @type {any} */ a) => deps.send(answerFrame(id, frame.scope === 'edit' ? a : scrubLookOnly(a, otherIds())));
 			// the app this call belongs to, from its own frame: it travels with the call, never read later from shared state
 			const connection = typeof frame.connection === 'string' ? frame.connection : null;
 			if (inFlight.has(id)) return; // a duplicate id: the first one answers
 			if (inFlight.size >= MAX_IN_FLIGHT) {
-				deps.send(answerFrame(id, fail('busy', 'This tab is still working on earlier calls — try again in a moment.')));
+				early(fail('busy', 'This tab is still working on earlier calls — try again in a moment.'));
 				return;
 			}
 			if (frame.malformed === 'tool') {
-				deps.send(answerFrame(id, fail('unknown_tool', 'That is not a tool name. This tab answers: ' + toolNames().join(', ') + '.')));
+				early(fail('unknown_tool', 'That is not a tool name. This tab answers: ' + toolNames().join(', ') + '.'));
 				return;
 			}
 			if (frame.malformed === 'args') {
-				deps.send(answerFrame(id, fail('invalid_args', 'args: must be an object')));
+				early(fail('invalid_args', 'args: must be an object'));
 				return;
 			}
 			if (CONNECTOR_BLOCKED_TOOLS.has(tool)) {
-				deps.send(answerFrame(id, fail('unknown_tool', '"' + tool + '" is not available through the connector — the person keeps that one.')));
+				early(fail('unknown_tool', '"' + tool + '" is not available through the connector — the person keeps that one.'));
 				return;
 			}
 			const scene = sceneTools();
@@ -383,23 +545,28 @@ export function createDispatcher(deps) {
 				// mcp-fix: a listed tool this tab cannot offer right now (no mesh provider): say why, not "unknown"
 				const gap = (deps.agent.status()?.missingTools ?? []).find((/** @type {any} */ m) => m?.name === tool);
 				if (gap) {
-					deps.send(answerFrame(id, fail('refused', tool + ' is not available in this tab: ' + gap.reason)));
+					early(fail('refused', tool + ' is not available in this tab: ' + gap.reason));
 					return;
 				}
-				deps.send(answerFrame(id, fail('unknown_tool', 'Unknown tool "' + tool + '". This tab answers: ' + toolNames().join(', ') + '.')));
+				early(fail('unknown_tool', 'Unknown tool "' + tool + '". This tab answers: ' + toolNames().join(', ') + '.'));
 				return;
 			}
 			const check = validateArgs(bridge ? BRIDGE_SCHEMAS[tool] : own ? CONNECTOR_SCHEMAS[tool] : scene.get(tool), args);
 			if (!check.ok) {
-				deps.send(answerFrame(id, fail('invalid_args', 'Invalid arguments for ' + tool + ' — nothing ran. ' + check.problems.join('; ') + helpHint(tool, bridge || own))));
+				early(fail('invalid_args', 'Invalid arguments for ' + tool + ' — nothing ran. ' + check.problems.join('; ') + helpHint(tool, bridge || own)));
 				return;
 			}
 			// 104: files {list, read} only read (a look-only grant may call them)
 			if (frame.scope !== 'edit' && !READ_TOOLS.has(tool) && !personToolReads(tool, args)) {
-				deps.send(answerFrame(id, fail('refused', 'This connection has read-only access (session:read), so ' + tool + ' was not run.')));
+				early(fail('refused', 'This connection has read-only access (session:read), so ' + tool + ' was not run.'));
 				return;
 			}
-			inFlight.set(id, { tool, cancelled: false, wake: null });
+			// 108 A1: while a handed-over run goes, the app's own edits wait for it (the run is one undo step)
+			if (deps.handOver?.busy() && tool !== 'assistant_task' && !READ_TOOLS.has(tool) && !personToolReads(tool, args)) {
+				early(fail('busy', 'busy: the person\'s Assistant is working on a handed-over task, so ' + tool + ' was not run. Wait for it with run {action: "assistant", reply: true}, then call again.'));
+				return;
+			}
+			inFlight.set(id, { tool, cancelled: false, wake: null, scope: frame.scope });
 			try {
 				deps.onCallStart?.({ id, tool });
 			} catch {}
@@ -413,10 +580,13 @@ export function createDispatcher(deps) {
 							? waitForEdit(id, args, connection)
 							: tool === 'where_are_users'
 								? whereCall(frame.scope, args)
-								: own
-									? joinCall(id, args, connection)
-									: sceneCall(id, tool, args, connection);
+								: tool === 'assistant_task'
+									? handOverCall(frame, args)
+									: own
+										? joinCall(id, args, connection)
+										: sceneCall(id, tool, args, connection);
 			run.then(
+				// 107b-int-3 (claude:9): a look-only reply names nobody but the person, in any field
 				(a) => answer(id, a),
 				(e) => answer(id, fail('failed', e instanceof Error ? e.message : String(e)))
 			);

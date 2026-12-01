@@ -294,6 +294,25 @@ export function keepFullQuality() {
 	publish(0, 'kept full quality');
 }
 
+/** 107b R1 (107b-perf): undo a hold — the governor may walk again from the level it holds now (no level change). */
+export function unpinQuality() {
+	if (!pinned) return;
+	pinned = false;
+	publish(governor.level(), 'hold released');
+}
+
+/** 107b R1: undo "Keep full quality" — automatic steps may come back (the level is not changed here). */
+export function endKeepFullQuality() {
+	if (snoozedUntil !== Infinity) return;
+	snoozedUntil = 0;
+	publish(governor.level(), 'automatic again');
+}
+
+/** 107b R1: is "Keep full quality" holding for this page session? */
+export function keepingFullQuality() {
+	return snoozedUntil === Infinity;
+}
+
 /** 40 F12: the level recovery is held at because it flapped there (-1 = none). For the suite. */
 export function qualityFlapLock() {
 	return governor.flapLock();

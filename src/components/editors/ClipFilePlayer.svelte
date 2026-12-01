@@ -184,21 +184,24 @@
 		const ops = await import('$lib/tpanim/clipOps.js');
 		await write([[ops.makeLoop(tp), base + ' (loop)']], 'Looped');
 	}
-	/** the double-click's old job: play it on the selected character (the rig the selection belongs to) */
-	async function playOnSelection() {
+	/** the double-click's old job: play it on the selected character (the rig the selection belongs to). 108 clip-keys:
+	 * it also lands in the Animation window with this clip chosen; `keys` goes on to open it there as keys */
+	async function playOnSelection(keys = false) {
 		const pick = [...(get(selectedObjects) as any)][0];
 		const uuid = typeof pick === 'string' ? pick : pick?.uuid;
-		if (!uuid || !item?.hash) return showToast('Select a character or a model first, then press this again');
-		const { assignClipAsset } = await import('$lib/tpanim/clipAssets.js');
-		const { hasAnimatedImport } = await import('$lib/animatedImports');
-		const group: any = get(objectsGroup);
-		let root = group?.getObjectByProperty('uuid', uuid);
-		let rig = root;
-		while (rig && !hasAnimatedImport(rig.uuid)) rig = rig.parent;
-		while (!rig && root && root.parent && root.parent !== group) root = root.parent;
-		const target = rig ?? root;
-		if (target) assignClipAsset(target.uuid, { hash: item.hash, name: item.name }, { play: true });
+		const assets = await import('$lib/tpanim/clipAssets.js');
+		if (!uuid || !item?.hash) return showToast(assets.CLIP_NEEDS_TARGET);
+		const target = assets.clipTargetOf(uuid);
+		const clip = target ? await assets.openClipOn(target.uuid, { hash: item.hash, name: item.name }, { play: !keys }) : null;
+		if (!target || !clip) return showToast(assets.CLIP_NEEDS_TARGET);
+		if (!keys) return;
+		const edit = await import('$lib/tpanim/clipEdit.js');
+		// the file binds on that model first (a humanoid retarget is async): bounded wait, then the refusal says why
+		for (let i = 0; i < 40 && !(await import('$lib/animatedImports')).threeClipOf(target.uuid, clip); i++) await new Promise((r) => setTimeout(r, 50));
+		const r = await edit.editClipAsKeys(target.uuid, clip);
+		if (r && 'error' in r) showToast(r.error);
 	}
+	const hasSelection = $derived(($selectedObjects as any[])?.length > 0);
 </script>
 
 <div class="cf-root" id="clip-file-viewer">
@@ -242,10 +245,16 @@
 			<button class="cf-btn" id="clip-file-trim" disabled={busy} title="Keep In to Out as a new clip file" onclick={trim}><Icon name="scissors" size={16} aria-hidden="true" /> Trim</button>
 			<button class="cf-btn" id="clip-file-split" disabled={busy} title="Two new clip files, cut at the playhead" onclick={split}>Split here</button>
 			<button class="cf-btn" id="clip-file-loop" disabled={busy} title="A new clip file whose end blends into its start" onclick={loopIt}><Icon name="repeat" size={16} aria-hidden="true" /> Loop it</button>
-			<button class="cf-btn cf-primary" id="clip-file-apply" title="Play this clip on the selected character or model, for everyone" onclick={playOnSelection}>
+			<button class="cf-btn cf-primary" id="clip-file-apply" title="Play this clip on the selected character or model, for everyone" onclick={() => playOnSelection()}>
 				<Icon name="person-standing" size={16} aria-hidden="true" /> Play on the selection
 			</button>
+			<button class="cf-btn" id="clip-file-keys" title="Open this clip on the selected character or model as keys in the Animation window (the file stays)" onclick={() => playOnSelection(true)}>
+				<Icon name="spline" size={16} aria-hidden="true" /> Edit as keys
+			</button>
 		</div>
+		{#if !hasSelection}
+			<p class="cf-hint" id="clip-file-needs">Select a character or a model to play this clip on it, or to open it in the Animation window and edit it as keys.</p>
+		{/if}
 	{/if}
 </div>
 
@@ -301,6 +310,11 @@
 	}
 	.cf-btn:disabled {
 		opacity: 0.5;
+	}
+	.cf-hint {
+		margin: 0;
+		font-size: 11px;
+		color: var(--text-muted);
 	}
 	.cf-primary {
 		margin-left: auto;

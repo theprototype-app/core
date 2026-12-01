@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { httpsUrl } from '$lib/safeUrl.js';
+	import { roving, SEG_ROW } from '$lib/keyboardNav'; // mac-keyboard-path-2: a tp-seg pill row is one tab stop
 	import { explorerTouchDrop, explorerTouchHover, explorerTouchEnd } from '$lib/explorerDropTarget.js';
 	import { parseCheckedObject } from '$lib/loadGuard.js';
 	import { uiHaptic } from '$lib/uiHaptics';
@@ -1104,7 +1105,8 @@
 		scene: 'map', // 21-F4: a level (.tpscene)
 		anim: 'person-standing', // 57 M1: an animation clip (.tpanim)
 		splat: 'scan-box', // 102: a Gaussian splat (.ply / .spz / .splat)
-		tpchat: 'message-square' // 56 C10: a chat of the scene (Scene ▸ chats)
+		tpchat: 'message-square', // 56 C10: a chat of the scene (Scene ▸ chats)
+		perf: 'gauge' // 107b R1: a kept Profiler recording (.tpprof)
 	};
 	// semantic icon colors (ui.css classes over the --icon-* theme tokens)
 	/** R22-R7: what a kind is CALLED in the filter. The store values are internal
@@ -1118,11 +1120,12 @@
 		prefab: 'Prefabs',
 		scene: 'Scenes',
 		anim: 'Animation clips',
-		splat: 'Gaussian splats'
+		splat: 'Gaussian splats',
+		perf: 'Performance recordings'
 	};
 	/** R22-R7: the filter's fixed order. Every kind the Explorer can hold, so the menu is
 	 * a statement about the app rather than about this library's current contents. */
-	const FILTER_KINDS = ['image', 'object', 'splat', 'anim', 'audio', 'video', 'text', 'scene', 'prefab'];
+	const FILTER_KINDS = ['image', 'object', 'splat', 'anim', 'audio', 'video', 'text', 'scene', 'prefab', 'perf'];
 	const KIND_COLORS: Record<string, string> = {
 		image: 'ico-image',
 		audio: 'ico-audio',
@@ -3449,6 +3452,14 @@
 	/** focus the answer, so Enter confirms and Esc has a handler inside the strip to reach */
 	function focusConfirmBtn(node: HTMLElement) {
 		node.focus();
+	}
+	/** mac-keyboard-path-2: the SHARE ASK is not something you pressed — it arrives with a connect or a batch of new files,
+	 * and an Explorer a tool opens shows it at once — so it takes the keyboard only when the keyboard is already in the
+	 * Explorer (you are working here); anywhere else it waits to be reached (it stole the focus from a toolbar) */
+	function focusIfInExplorer(node: HTMLElement) {
+		const box = node.closest('#explorer-window, .tp-dock-panel, .tp-window');
+		const now = document.activeElement;
+		if (box && now && now !== document.body && box.contains(now)) node.focus();
 	}
 
 	/** the bin move a FILE takes — shared by the menu, the strip and the Deleted drop */
@@ -7016,7 +7027,7 @@
 					onClose: () => gridEl?.focus()
 				});
 		} else if (item.kind === 'anim') {
-			// 57 M1: a clip PLAYS on the selected character (the drop's assign, without the drag)
+			// 57 M1: a clip PLAYS on the selected character (the drop's assign, without the drag); 108 clip-keys: and opens
 			const pick = selectedSet()[0];
 			if (!pick) {
 				// 107b-timeline (owner 29 Nov): with nothing selected the clip OPENS — the Preview window plays it on
@@ -7024,17 +7035,10 @@
 				openFilePreview({ title: item.name, kind: 'anim', itemId: item.id, name: item.name, onClose: () => gridEl?.focus() });
 				return;
 			}
-			const { assignClipAsset } = await import('$lib/tpanim/clipAssets.js');
-			const { objectsGroup } = await import('../../stores/sceneStore.js');
-			const { hasAnimatedImport } = await import('$lib/animatedImports');
-			const group: any = get(objectsGroup);
-			let root = group?.getObjectByProperty('uuid', pick);
-			// the rig the selection belongs to; else (a parts model) its top-level object
-			let rig = root;
-			while (rig && !hasAnimatedImport(rig.uuid)) rig = rig.parent;
-			while (!rig && root && root.parent && root.parent !== group) root = root.parent;
-			const target = rig ?? root;
-			if (target) assignClipAsset(target.uuid, { hash: item.hash, name: item.name }, { play: true });
+			// 108 clip-keys: it OPENS on the selection — the rig the selection belongs to, else (a parts model) its
+			// top-level object — in the Animation window with that clip chosen (Edit as keys is one press away)
+			const { openClipOn, CLIP_NEEDS_TARGET } = await import('$lib/tpanim/clipAssets.js');
+			if (!(await openClipOn(pick, { hash: item.hash, name: item.name }))) showToast(CLIP_NEEDS_TARGET);
 		} else if (item.kind === 'object' && !item.packEntry) {
 			// R22 round 12 (user): "double click on 3d objects should open same preview as
 			// when opening image". ONE window for every kind, so the arrows walk from a
@@ -7052,6 +7056,18 @@
 				name: item.name,
 				onClose: () => gridEl?.focus()
 			});
+		} else if (item.kind === 'perf') {
+			// 107b R1: a kept Profiler recording (.tpprof) opens in the Profiler ("Showing … (not saved)", with Save)
+			const blob = await itemBlob(item.id);
+			if (!blob) return showToast(item.name + ' has no bytes on this device yet');
+			try {
+				const { decodeTpprof } = await import('$lib/perf/tpprof.js');
+				const doc = decodeTpprof(new Uint8Array(await blob.arrayBuffer()));
+				const { openProfiler } = await import('$lib/perf/profilerView.js');
+				await openProfiler({ doc, label: String(doc.meta?.name || item.name) });
+			} catch (e: any) {
+				showToast(item.name + ': ' + String(e?.message ?? e).slice(0, 120));
+			}
 		}
 	}
 </script>
@@ -7137,7 +7153,7 @@
 	clicks costs more than the 52px it takes. Icon-only, so it survives the narrow header.
 -->
 {#snippet viewChip()}
-	<div class="tp-seg shrink-0" role="group" aria-label="View mode">
+	<div class="tp-seg shrink-0" role="group" aria-label="View mode" use:roving={SEG_ROW}>
 		<button
 			id="explorer-view-thumbnails"
 			class="tp-seg-btn"
@@ -8147,7 +8163,7 @@
 					<button
 						id="explorer-share-yes"
 						class="ex-confirm-yes ex-ask-yes"
-						use:focusConfirmBtn
+						use:focusIfInExplorer
 						onclick={() => answerShareAsk('share')}
 						>{shareAsk.items.length === 1 ? 'Share' : 'Share all'}</button
 					>

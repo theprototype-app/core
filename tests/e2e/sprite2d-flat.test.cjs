@@ -203,12 +203,19 @@ h.run(async () => {
 	s = await state(A.page);
 	h.check(s.moveCell && s.rotateCell, '6.2 the bar\'s 3D transform cells are back');
 	h.check(s.showZ !== false, '6.3 the gizmo has its z handle again');
-	const persp = await A.page.evaluate(() => {
-		let c;
-		window.__tp.test.v1.globalCamera.subscribe((v) => (c = v))();
-		return !!c?.isPerspectiveCamera;
-	});
-	h.check(persp, '6.4 the editor looks through the perspective camera');
+	// mac-test-health-3: polled; the camera swap can land after the toolbar is gone (one read right after 6.1 was red
+	// on a loaded host)
+	await h.eventually(
+		() =>
+			A.page.evaluate(() => {
+				let c;
+				window.__tp.test.v1.globalCamera.subscribe((v) => (c = v))();
+				return c ? (c.isPerspectiveCamera ? 'perspective' : c.type) : null;
+			}),
+		(t) => t === 'perspective',
+		'6.4 the editor looks through the perspective camera',
+		8000
+	);
 
 	// ---- 7 save and reopen ----------------------------------------------------------------------
 	const saved = await scene(A.page);

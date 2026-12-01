@@ -15,6 +15,7 @@ import { insideTrigger, BACK_TARGET } from './objects.js';
 import { levelRow } from './table.js';
 import { sceneLevelsTable } from './runtime.js';
 import { registerParkHook } from '../parkHooks.js';
+import { walkReader, pathPoints } from '../walkPath.js';
 
 /** how often the trigger check runs (ms) */
 const CHECK_MS = 100;
@@ -100,11 +101,27 @@ registerParkHook(() => {
 	};
 });
 
+/** mac-walk-sweep: the walk's moves since the last check — a long frame steps through a 0.9 m door otherwise */
+const levelPath = walkReader();
+const _along = new THREE.Vector3();
+/** is a point along this check's moves (the eye, or the feet under it) inside the trigger?
+ * @param {any} object @param {'checkpoint'|'portal'} kind @param {number[][]} along */
+function crossedTrigger(object, kind, along) {
+	for (const p of along) {
+		_along.set(p[0], p[1], p[2]);
+		if (insideTrigger(object, kind, _along)) return true;
+		_along.y -= FEET_BELOW_EYE;
+		if (insideTrigger(object, kind, _along)) return true;
+	}
+	return false;
+}
+
 /** per frame (kit/runtime tickKit, every peer) */
 export function tickLevelObjects() {
 	const now = performance.now();
 	if (now - lastCheck < CHECK_MS) return;
 	lastCheck = now;
+	const moved = levelPath();
 	if (!gameFeelActive()) {
 		if (inside.size) inside = new Set();
 		if (hidden.size) showAll();
@@ -117,11 +134,13 @@ export function tickLevelObjects() {
 	if (!cam?.getWorldPosition) return;
 	cam.getWorldPosition(_eye);
 	_feet.copy(_eye).y -= FEET_BELOW_EYE;
+	// the points along the walk's moves (0.25 m apart), tested only for a trigger the end position misses
+	const along = moved.length ? pathPoints(moved, 0.25) : [];
 	/** @type {Set<string>} */
 	const now_ = new Set();
 	for (const cp of cache.checkpoints) {
 		if (!cp.parent) continue;
-		if (insideTrigger(cp, 'checkpoint', _feet) || insideTrigger(cp, 'checkpoint', _eye)) {
+		if (insideTrigger(cp, 'checkpoint', _feet) || insideTrigger(cp, 'checkpoint', _eye) || crossedTrigger(cp, 'checkpoint', along)) {
 			now_.add(cp.uuid);
 			if (!inside.has(cp.uuid)) void reached(cp);
 		}
@@ -129,7 +148,7 @@ export function tickLevelObjects() {
 	for (const portal of cache.portals) {
 		if (!portal.parent) continue;
 		const rec = portal.userData.portal;
-		if (insideTrigger(portal, 'portal', _feet) || insideTrigger(portal, 'portal', _eye)) {
+		if (insideTrigger(portal, 'portal', _feet) || insideTrigger(portal, 'portal', _eye) || crossedTrigger(portal, 'portal', along)) {
 			now_.add(portal.uuid);
 			if (!inside.has(portal.uuid) && !hopping && now >= busyUntil) void enterPortal(portal);
 		} else if (rec?.scene || rec?.level) {

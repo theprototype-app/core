@@ -368,10 +368,16 @@ export function startLiveSource() {
 		return watchers.size || pending ? { watchers: watchers.size, asks: pending } : null;
 	});
 	let lastRec = /** @type {string | null} */ (null);
+	let lastQuiet = false;
 	perfState.subscribe((s) => {
 		const id = s.recording?.id ?? null;
 		if (id === lastRec) return;
 		lastRec = id;
+		// 107b-int-3 (claude:9 #687 row 4): an app's recording by tool (perf_recording) stays in the tab: neither its
+		// start nor its stop is announced (a watcher the person let in still gets its own stream, as before)
+		const quiet = id ? !!recordingInfo()?.quiet : lastQuiet;
+		lastQuiet = id ? quiet : false;
+		if (quiet) return;
 		/** @type {any} */
 		const peer = get(peers);
 		try {

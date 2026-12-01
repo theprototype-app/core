@@ -57,7 +57,16 @@ h.run(async () => {
 	);
 	const ry = await rootY(A.page, B.id);
 	h.check(ry !== null && Math.abs(ry - 1.7) < 0.05, `1.2 the head A receives is B's WORLD eye (${ry?.toFixed(3)} m, was 0.8 = the local position)`);
-	h.check(s1 && Math.abs(soleWorld(s1)) <= FLOOR_TOL, `1.3 standing: B's lowest sole is on the floor (${s1 && (soleWorld(s1) * 100).toFixed(1)} cm)`);
+	// 1.1's instant is still inside the entry settle: the body comes down from the head anchor and the sole clamp
+	// follows it (probe, both builds: v1.88.1 -3.5 cm at 0.3 s, 0.0 cm from 0.9 s). "Standing" is the settled pose, so
+	// the row waits up to 3 s for it and says how long it took; a sole that stays under the floor still fails
+	const tStand = Date.now();
+	let s13 = s1;
+	while (s13 && Math.abs(soleWorld(s13)) > FLOOR_TOL && Date.now() - tStand < 3000) {
+		await A.page.waitForTimeout(100);
+		s13 = await stateOn(A.page, B.id);
+	}
+	h.check(s13 && Math.abs(soleWorld(s13)) <= FLOOR_TOL, `1.3 standing: B's lowest sole is on the floor (${s13 && (soleWorld(s13) * 100).toFixed(1)} cm, ${Date.now() - tStand} ms after the feet arrived; at that instant ${s1 && (soleWorld(s1) * 100).toFixed(1)} cm)`);
 
 	// B walks forward (W held) — sample A's copy mid-stride, several times
 	await B.page.keyboard.down('KeyW');

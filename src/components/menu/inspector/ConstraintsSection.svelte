@@ -1,6 +1,6 @@
 <script>
 	// 102 M7 — Inspector ▸ Constraints, for one selected object: its constraint stack (look at,
-	// copy transform / parent, limit rotation, two-bone IK, chain IK). Add, reorder (the stack runs
+	// copy transform / parent, limit rotation, two-bone IK, chain IK; 65: walk on legs). Add, reorder (the stack runs
 	// top to bottom), mute, weight (keyable on the Timeline), target / pole pickers, and a status
 	// line from the last frame. LAZY: Inspector loads it with {#await import()}, so the editor's
 	// boot graph only carries the runtime. Every write goes through rig/constraintEdit.js.
@@ -11,7 +11,8 @@
 	import Checkbox from '../../ui/Checkbox.svelte';
 	import { sceneRevision, objectsGroup } from '../../../stores/sceneStore';
 	import { AXES } from '$lib/rig/constraintCore.js';
-	import { lastResults } from '$lib/rig/constraintRuntime.js';
+	import { lastResults, walkStatusFor, servoStatus } from '$lib/rig/constraintRuntime.js';
+	import { SERVO_DEFAULTS, SERVO_EASES } from '$lib/rig/servoCore.js';
 	import {
 		constraintsOf,
 		addConstraint,
@@ -20,7 +21,8 @@
 		moveConstraint,
 		setParentOffset,
 		beginConstraintGesture,
-		endConstraintGesture
+		endConstraintGesture,
+		makeItWalk
 	} from '$lib/rig/constraintEdit.js';
 	import { selectObject } from '$lib/objectActions';
 	import { showToast } from '../../../stores/appStore';
@@ -33,17 +35,37 @@
 		copy: 'Copy transform',
 		limit: 'Limit rotation',
 		ik2: 'Two-bone IK',
-		ikchain: 'Chain IK'
+		ikchain: 'Chain IK',
+		walk: 'Walk on legs',
+		servo: 'Servo', // 65-servo
+		stroke: 'Stroke stop'
 	});
+	// 65: the walk's stepping modes, in words
+	const WALK_MODES = [
+		{ value: 'distance', name: 'By distance (steps with the speed)' },
+		{ value: 'clock', name: 'Same feet for everyone' }
+	];
 	const ADD_ITEMS = [
+		{ value: 'walk', name: 'Walk on legs (finds the legs)' },
 		{ value: 'lookat', name: 'Look at' },
 		{ value: 'copy', name: 'Copy transform' },
 		{ value: 'parent', name: 'Parent (follow with offset)' },
 		{ value: 'limit', name: 'Limit rotation' },
 		{ value: 'ik2', name: 'Two-bone IK (arm, leg)' },
-		{ value: 'ikchain', name: 'Chain IK (tail, tentacle)' }
+		{ value: 'ikchain', name: 'Chain IK (tail, tentacle)' },
+		{ value: 'servo', name: 'Servo (turn or slide to a target)' },
+		{ value: 'stroke', name: 'Stroke stop (a piston between two parts)' }
 	];
 	const AXIS_ITEMS = AXES.map((a) => ({ value: a, name: a.toUpperCase() }));
+	// 65-servo
+	const SERVO_MODE_ITEMS = [
+		{ value: 'angle', name: 'Turn to an angle' },
+		{ value: 'length', name: 'Slide to a length' }
+	];
+	const SERVO_AXIS_ITEMS = ['x', 'y', 'z'].map((a) => ({ value: a, name: a.toUpperCase() }));
+	const SERVO_EASE_ITEMS = SERVO_EASES.map((e) => ({ value: e, name: e[0].toUpperCase() + e.slice(1) }));
+	/** a servo value in its unit @param {any} c @param {number} v */
+	const servoUnit = (c, v) => (c.mode === 'length' ? v.toFixed(2) + ' m' : Math.round(v) + ' deg');
 
 	const list = $derived.by(() => {
 		void $sceneRevision;
@@ -95,9 +117,20 @@
 		return uuid ? /** @type {any} */ ($objectsGroup)?.getObjectByProperty?.('uuid', uuid) : null;
 	}
 
+	/** 65: "Make it walk" (the Add item, and Find the legs again) @param {{reset?: boolean}} [opts] */
+	function walkHere(opts = {}) {
+		const res = makeItWalk(object.uuid, opts);
+		if ('error' in res) showToast(res.error.charAt(0).toUpperCase() + res.error.slice(1));
+		else showToast('Walks on ' + res.legs.length + ' legs' + (res.hull ? ', riding on ' + res.hull : '') + (res.added ? ' (' + res.added + ' leg IK added)' : ''));
+	}
+
+	/** the Add select's value (cleared after each pick) @type {string | undefined} */
+	let addValue = $state(undefined);
+
 	/** @param {string} kind */
 	function add(kind) {
 		if (!object || !kind) return;
+		if (kind === 'walk') return walkHere();
 		const made = addConstraint(object.uuid, kind === 'parent' ? 'copy' : kind, kind === 'parent' ? { parent: true, scale: true } : {});
 		if (!made) showToast('An object takes at most 16 constraints');
 	}
@@ -114,6 +147,23 @@
 		gestureTimer = setTimeout(() => endConstraintGesture(uuid), 400);
 	}
 
+	/** 65-servo: a servo's target / a stroke's limits scrub like the weight: one undo entry per drag
+	 * @param {string} id @param {Record<string, any>} patch */
+	function scrub(id, patch) {
+		beginConstraintGesture(object.uuid);
+		updateConstraint(object.uuid, id, patch);
+		if (gestureTimer) clearTimeout(gestureTimer);
+		const uuid = object.uuid;
+		gestureTimer = setTimeout(() => endConstraintGesture(uuid), 400);
+	}
+
+	/** 65-servo: a stroke's piston length right now (m), null without both ends @param {any} c */
+	function strokeNow(c) {
+		void tick;
+		const r = lastResults.get(object.uuid + '|' + c.id);
+		return r && typeof r.length === 'number' ? r.length : null;
+	}
+
 	/** @param {any} c */
 	async function keyWeight(c) {
 		const { keyConstraintWeight } = await import('$lib/rig/constraintKeys.js');
@@ -121,13 +171,47 @@
 		if (done) showToast('Keyed the weight (' + Math.round(c.weight * 100) + ' %) at ' + done.t.toFixed(2) + ' s on the Timeline');
 	}
 
+	/** an IK entry a walk drives (its foot) @param {any} c */
+	function walkFoot(c) {
+		if (c.kind !== 'ik2' && c.kind !== 'ikchain') return false;
+		const w = list.find((x) => x.kind === 'walk');
+		return !!w && w.legs.some((/** @type {any} */ l) => l.foot === c.bone);
+	}
+
 	/** @param {any} c */
 	function status(c) {
 		void tick;
 		if (c.mute) return 'Muted';
+		if (c.kind === 'walk') {
+			const why = walkStatusFor(object.uuid);
+			if (why === 'no legs') return 'No legs yet: Find the legs';
+			if (why.startsWith('missing')) return 'Some legs are missing (' + why.slice(15) + '): Find the legs again';
+			if (why) return why.charAt(0).toUpperCase() + why.slice(1);
+			const r = lastResults.get(object.uuid + '|' + c.id);
+			return r?.reason === 'off' ? 'Off: the legs rest' : r ? 'Walking' : '';
+		}
 		const r = lastResults.get(object.uuid + '|' + c.id);
 		if (!r) return '';
-		if (!r.ok) return r.reason === 'off' ? 'Weight 0' : r.reason === 'no target' ? 'Pick a target' : r.reason === 'chain too short' ? 'Not enough parents above this node' : (r.reason ?? '');
+		if (!r.ok && r.reason === 'no target' && walkFoot(c)) return 'A foot of the walk (at rest while the walk is off)';
+		if (!r.ok)
+			return r.reason === 'off'
+				? 'Weight 0'
+				: r.reason === 'no target'
+					? c.kind === 'stroke'
+						? 'Pick both ends of the piston'
+						: 'Pick a target'
+					: r.reason === 'chain too short'
+						? 'Not enough parents above this node'
+						: r.reason === 'rest outside stroke'
+							? 'Its rest pose is outside the stroke: widen min / max'
+							: (r.reason ?? '');
+		if (c.kind === 'servo') {
+			const st = servoStatus(object.uuid, c.id);
+			if (!st) return '';
+			if (st.held !== null) return 'Held by the stroke stop at ' + servoUnit(c, st.held) + ' (sent to ' + servoUnit(c, st.goal) + ')';
+			return st.moving ? 'At ' + servoUnit(c, st.value) + ', moving to ' + servoUnit(c, st.goal) + (st.flow ? ' (a flow node)' : '') : 'At ' + servoUnit(c, st.value);
+		}
+		if (c.kind === 'stroke') return (r.stopped ? 'Holding at the stop: ' : 'Piston ') + (r.length ?? 0).toFixed(2) + ' m';
 		if (r.miss !== undefined && r.miss > 0.005) return 'Out of reach by ' + r.miss.toFixed(2) + ' m';
 		return c.kind === 'limit' ? 'Active' : 'On target';
 	}
@@ -141,10 +225,33 @@
 	</label>
 {/snippet}
 
-<Section variant="panel" label="Constraints" aliases={['IK', 'Inverse kinematics', 'Look at', 'Constraint', 'Parent']}>
+<!-- 65: the walk's rows (the legs are its IK entries below; speed belongs to whatever moves the body) -->
+{#snippet walkRows(/** @type {any} */ c)}
+	{@const hullItems = [{ value: '', name: 'None (only the legs move)' }, ...ownerBones.slice(1)]}
+	<p class="text-text-muted" data-walk-legs>{c.legs.length} legs: {c.legs.map((/** @type {any} */ l) => l.foot).join(', ') || 'none yet'}</p>
+	<div class="flex items-center gap-2">
+		<span class="w-20 shrink-0 text-text-muted">Rides</span>
+		<ThemedSelect class="min-w-0 flex-1" items={hullItems} value={c.hull} clip={false} title="The part that rises and tilts on the feet (the shell, the hips)" id={'walk-hull-' + c.id} onchange={(v) => updateConstraint(object.uuid, c.id, { hull: v })} />
+	</div>
+	<SliderRow label="Stride" value={c.stride} min={0.02} max={Math.max(2, c.stride * 2)} step={0.01} id={'walk-stride-' + c.id} onchange={(v) => updateConstraint(object.uuid, c.id, { stride: v })} />
+	<SliderRow label="Step height" value={c.stepHeight} min={0} max={Math.max(0.5, c.stepHeight * 2)} step={0.005} decimals={3} id={'walk-height-' + c.id} onchange={(v) => updateConstraint(object.uuid, c.id, { stepHeight: v })} />
+	<SliderRow label="Step time" value={c.stepTime} min={0.05} max={1.5} step={0.01} id={'walk-time-' + c.id} onchange={(v) => updateConstraint(object.uuid, c.id, { stepTime: v })} />
+	<p class="text-text-faint">Speed feel: a short step time skitters, a long one stalks.</p>
+	<SliderRow label="Body follow" value={c.follow} min={0} max={1} step={0.05} id={'walk-follow-' + c.id} onchange={(v) => updateConstraint(object.uuid, c.id, { follow: v })} />
+	<div class="flex items-center gap-2">
+		<span class="w-20 shrink-0 text-text-muted">Stepping</span>
+		<ThemedSelect class="min-w-0 flex-1" items={WALK_MODES} value={c.mode} clip={false} title="By distance: a foot steps when the body has carried it a stride. Same feet for everyone: the legs take turns on the shared clock, so every computer plants the same spots (for games where a foot's contact matters)" id={'walk-mode-' + c.id} onchange={(v) => updateConstraint(object.uuid, c.id, { mode: v })} />
+	</div>
+	<div class="flex items-center gap-2">
+		<UiButton size="sm" icon="footprints" title="Look for the legs again in the rest pose (after you add, remove or rename a leg)" data-walk-find onclick={() => walkHere()}>Find the legs again</UiButton>
+	</div>
+	<p class="text-text-faint">The walk moves the legs and the body's lift. What moves the body (a path, a player, physics) sets its speed and keeps it near the ground: a body under a surface stays under it.</p>
+{/snippet}
+
+<Section variant="panel" label="Constraints" aliases={['IK', 'Inverse kinematics', 'Look at', 'Constraint', 'Parent', 'Walk', 'Legs', 'Gait', 'Speed feel']}>
 	<div id="constraints-section" class="flex flex-col gap-2 text-xs">
 		{#if !list.length}
-			<p class="text-text-muted">Make this object (or one of its bones) look at, follow or reach for another object. Every peer runs the same constraints.</p>
+			<p class="text-text-muted">Make this object (or one of its bones) look at, follow or reach for another object, or walk on its legs. Every peer runs the same constraints.</p>
 		{/if}
 		{#each list as c, i (c.id)}
 			<div class="flex flex-col gap-1 rounded border border-border p-1.5" data-constraint={c.id} data-constraint-kind={c.kind}>
@@ -160,16 +267,18 @@
 				</div>
 				{#if KIND_LABEL[c.kind]}
 					<SliderRow label="Weight" value={c.weight} min={0} max={1} step={0.01} id={'constraint-weight-' + c.id} onchange={(w) => scrubWeight(c.id, w)} />
-					{#if ownerBones.length > 1}
+					{#if c.kind === 'walk'}
+						{@render walkRows(c)}
+					{:else if ownerBones.length > 1}
 						<label class="flex items-center gap-2" title={c.kind.startsWith('ik') ? 'The tip of the chain (a hand, a foot, the end of a tail)' : 'The bone or part this constraint moves'}>
 							<span class="w-20 shrink-0 text-text-muted">{c.kind.startsWith('ik') ? 'Tip' : 'Moves'}</span>
 							<ThemedSelect class="min-w-0 flex-1" items={ownerBones} value={c.bone} clip={false} title="Pick a bone or part" onchange={(v) => updateConstraint(object.uuid, c.id, { bone: v })} />
 						</label>
 					{/if}
-					{#if c.kind !== 'limit'}
+					{#if c.kind !== 'limit' && c.kind !== 'walk' && c.kind !== 'servo' && !(walkFoot(c) && !c.target)}
 						{@const tObj = objectByUuid(c.target?.uuid ?? '')}
 						<div class="flex items-center gap-2">
-							<span class="w-20 shrink-0 text-text-muted">Target</span>
+							<span class="w-20 shrink-0 text-text-muted">{c.kind === 'stroke' ? 'Barrel end' : 'Target'}</span>
 							<ThemedSelect class="min-w-0 flex-1" items={targets} value={c.target?.uuid ?? ''} clip={false} title="The object this constraint aims at, copies or reaches for" id={'constraint-target-' + c.id} onchange={(v) => updateConstraint(object.uuid, c.id, { target: v ? { uuid: v } : null })} />
 							<UiButton variant="icon" size="sm" icon="crosshair" disabled={!tObj} title="Select the target (move it with the gizmo)" aria-label="Select target" onclick={() => tObj && selectObject(tObj.uuid)} />
 						</div>
@@ -217,6 +326,40 @@
 							<UiButton variant="icon" size="sm" icon="crosshair" disabled={!pObj} title="Select the pole (move it with the gizmo)" aria-label="Select pole" onclick={() => pObj && selectObject(pObj.uuid)} />
 						</div>
 						{@render check('Tip turns with the target', c.tipRotation, (v) => updateConstraint(object.uuid, c.id, { tipRotation: v }))}
+					{:else if c.kind === 'servo'}
+						{@const d = SERVO_DEFAULTS[c.mode === 'length' ? 'length' : 'angle']}
+						<div class="flex items-center gap-2">
+							<span class="w-20 shrink-0 text-text-muted">Moves by</span>
+							<ThemedSelect class="min-w-0 flex-1" items={SERVO_MODE_ITEMS} value={c.mode} clip={false} title="Turn about an axis to an angle (a joint), or slide along it to a length (a piston rod)" onchange={(v) => updateConstraint(object.uuid, c.id, { mode: v, min: SERVO_DEFAULTS[v === 'length' ? 'length' : 'angle'].min, max: SERVO_DEFAULTS[v === 'length' ? 'length' : 'angle'].max, value: 0, from: 0, speed: SERVO_DEFAULTS[v === 'length' ? 'length' : 'angle'].speed })} />
+						</div>
+						<div class="flex items-center gap-2">
+							<span class="w-20 shrink-0 text-text-muted">Axis</span>
+							<ThemedSelect class="min-w-0 flex-1" items={SERVO_AXIS_ITEMS} value={c.axis} clip={false} title="The part's own axis it turns about (or slides along)" onchange={(v) => updateConstraint(object.uuid, c.id, { axis: v })} />
+						</div>
+						<SliderRow label={c.mode === 'length' ? 'Target (m)' : 'Target (deg)'} value={c.value} min={c.min} max={c.max} step={c.mode === 'length' ? 0.01 : 1} decimals={c.mode === 'length' ? 2 : 0} id={'constraint-servo-value-' + c.id} onchange={(v) => scrub(c.id, { value: v })} />
+						<SliderRow label={c.mode === 'length' ? 'Speed (m/s)' : 'Speed (deg/s)'} value={c.speed} min={c.mode === 'length' ? 0.01 : 1} max={c.mode === 'length' ? 5 : 720} step={c.mode === 'length' ? 0.01 : 1} decimals={c.mode === 'length' ? 2 : 0} onchange={(v) => scrub(c.id, { speed: v })} />
+						<div class="flex items-center gap-2">
+							<span class="w-20 shrink-0 text-text-muted">Ease</span>
+							<ThemedSelect class="min-w-0 flex-1" items={SERVO_EASE_ITEMS} value={c.ease} clip={false} title="How the move starts and stops" onchange={(v) => updateConstraint(object.uuid, c.id, { ease: v })} />
+						</div>
+						<SliderRow label="Range min" value={c.min} min={-d.limit} max={d.limit} step={c.mode === 'length' ? 0.01 : 1} decimals={c.mode === 'length' ? 2 : 0} onchange={(v) => scrub(c.id, { min: v })} />
+						<SliderRow label="Range max" value={c.max} min={-d.limit} max={d.limit} step={c.mode === 'length' ? 0.01 : 1} decimals={c.mode === 'length' ? 2 : 0} onchange={(v) => scrub(c.id, { max: v })} />
+						<p class="text-text-faint">0 is the pose it was built in. A Set Joint Target node, a HUD slider through it, or this row moves it; every peer plays the same move.</p>
+					{:else if c.kind === 'stroke'}
+						{@const eObj = objectByUuid(c.end?.uuid ?? '')}
+						{@const now = strokeNow(c)}
+						<div class="flex items-center gap-2">
+							<span class="w-20 shrink-0 text-text-muted">Rod end</span>
+							<ThemedSelect class="min-w-0 flex-1" items={targets} value={c.end?.uuid ?? ''} clip={false} title="The other end of the piston (the rod's mount)" id={'constraint-end-' + c.id} onchange={(v) => updateConstraint(object.uuid, c.id, { end: v ? { uuid: v } : null })} />
+							<UiButton variant="icon" size="sm" icon="crosshair" disabled={!eObj} title="Select the rod end" aria-label="Select rod end" onclick={() => eObj && selectObject(eObj.uuid)} />
+						</div>
+						<SliderRow label="Shortest (m)" value={c.min} min={0} max={5} step={0.01} decimals={2} id={'constraint-stroke-min-' + c.id} onchange={(v) => scrub(c.id, { min: v })} />
+						<SliderRow label="Longest (m)" value={c.max} min={0} max={5} step={0.01} decimals={2} id={'constraint-stroke-max-' + c.id} onchange={(v) => scrub(c.id, { max: v })} />
+						<div class="flex items-center gap-2">
+							<UiButton variant="outline" size="sm" disabled={now === null} title="The piston's length now becomes the shortest it may get" onclick={() => now !== null && updateConstraint(object.uuid, c.id, { min: Math.round(now * 1000) / 1000 })}>Shortest = now</UiButton>
+							<UiButton variant="outline" size="sm" disabled={now === null} title="The piston's length now becomes the longest it may get" onclick={() => now !== null && updateConstraint(object.uuid, c.id, { max: Math.round(now * 1000) / 1000 })}>Longest = now</UiButton>
+						</div>
+						<p class="text-text-faint">This object is the joint that drives the piston: it stops where the piston would get shorter or longer than this.</p>
 					{:else if c.kind === 'ikchain'}
 						<SliderRow label="Joints" value={c.count} min={2} max={16} step={1} decimals={0} onchange={(v) => updateConstraint(object.uuid, c.id, { count: v })} />
 						<SliderRow label="Iterations" value={c.iterations} min={1} max={32} step={1} decimals={0} onchange={(v) => updateConstraint(object.uuid, c.id, { iterations: v })} />
@@ -229,7 +372,12 @@
 		{/each}
 		<div class="flex items-center gap-2">
 			<span class="w-20 shrink-0 text-text-muted">Add</span>
-			<ThemedSelect class="min-w-0 flex-1" id="constraints-add" items={ADD_ITEMS} value={undefined} placeholder="Add a constraint" clip={false} title="Add a constraint to the bottom of the stack" onchange={(v) => add(v)} />
+			<!-- 65: bound and cleared after each pick, so the same kind can be added twice in a row (the select fires on a
+			     change only, and used to keep the last pick) -->
+			<ThemedSelect class="min-w-0 flex-1" id="constraints-add" items={ADD_ITEMS} bind:value={addValue} placeholder="Add a constraint" clip={false} title="Add a constraint to the bottom of the stack" onchange={(v) => {
+				add(v);
+				addValue = undefined;
+			}} />
 		</div>
 	</div>
 </Section>

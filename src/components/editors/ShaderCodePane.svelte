@@ -4,6 +4,7 @@
 	// Apply/Reload, FlowCode's contract) · Your GLSL (a vertex + fragment pair that replaces the
 	// graph while it is on). A post document gets the first two: your own GLSL is surface only.
 	import CodeEditor from './CodeEditor.svelte';
+	import { roving, SEG_ROW } from '$lib/keyboardNav'; // mac-keyboard-path-2: a tp-seg pill row is one tab stop
 	import { minimalScroll } from '$lib/ui/minimalScroll.js';
 	import ShaderVectorInput from './nodes/ShaderVectorInput.svelte';
 	import { showToast } from '../../stores/appStore.js';
@@ -133,7 +134,7 @@
 
 <div class="scp" id="shader-code-pane">
 	<div class="scp-bar">
-		<div class="tp-seg" role="group" aria-label="Code view">
+		<div class="tp-seg" role="group" aria-label="Code view" use:roving={SEG_ROW}>
 			<button class="tp-seg-btn" id="shader-code-tab-glsl" aria-pressed={shownTab === 'glsl'} onclick={() => setTab('glsl')}>GLSL</button>
 			<button class="tp-seg-btn" id="shader-code-tab-json" aria-pressed={shownTab === 'json'} onclick={() => setTab('json')}>Graph JSON</button>
 			{#if !isPost}
@@ -218,7 +219,7 @@
 			</div>
 		{/if}
 		<div class="scp-stage">
-			<div class="tp-seg" role="group" aria-label="Shader stage">
+			<div class="tp-seg" role="group" aria-label="Shader stage" use:roving={SEG_ROW}>
 				<button class="tp-seg-btn" id="shader-own-vertex" aria-pressed={stage === 'vertex'} onclick={() => (stage = 'vertex')}>Vertex</button>
 				<button class="tp-seg-btn" id="shader-own-fragment" aria-pressed={stage === 'fragment'} onclick={() => (stage = 'fragment')}>Fragment</button>
 			</div>

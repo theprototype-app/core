@@ -152,7 +152,7 @@ export function registerDiagnosticsSection(name, read) {
 /**
  * Everything a report needs, assembled now. Synchronous on purpose (see the header).
  * `extra` carries the one fact that cannot be read synchronously — the storage estimate
- * — which `copyDiagnostics` awaits before calling this.
+ * — which `copyDiagnostics` gathers inside the clipboard write (or from the cache primed at panel open).
  * @param {Record<string, any>} [extra]
  */
 export function bundle(extra = {}) {
@@ -226,31 +226,60 @@ export function bundleText(extra = {}) {
 	}
 }
 
+// ---- the storage figure, and the clipboard inside the gesture -------------------
+//
+// The bundle carries `navigator.storage.estimate()` (how full the disk is answers the whole
+// autosave-stopped class of question at a glance), and that one figure is async. It used to be
+// AWAITED before `writeText`, and WebKit refuses a clipboard write once the click's task has
+// passed (mac-safari REPORT card 5: Safari 27.2 refuses every write made outside a gesture). So
+// the write now happens INSIDE the gesture, first thing, in one of two ways:
+//   1. `clipboard.write([new ClipboardItem({'text/plain': promise})])`: the write is called at
+//      once, with the PROMISE of the text, and the browser waits for it (WebKit's own answer to
+//      exactly this; Chromium takes it too). The estimate is gathered inside that promise.
+//   2. where ClipboardItem is missing: `writeText` straight away, with the figure CACHED when the
+//      panel opened (`primeDiagnostics`); a bundle with no cache yet simply has no storage line.
+// The hidden-textarea fallback stays for a context with no async clipboard at all.
+
+/** @type {{usage: number, quota: number, at: string} | null} */
+let storageCache = null;
+
+/** the storage figure, now (null when the browser has none) @returns {Promise<{usage: number, quota: number} | null>} */
+async function readStorageEstimate() {
+	try {
+		if (typeof navigator === 'undefined' || !navigator.storage?.estimate) return null;
+		const estimate = await navigator.storage.estimate();
+		const out = { usage: estimate.usage ?? 0, quota: estimate.quota ?? 0 };
+		storageCache = { ...out, at: new Date().toISOString() };
+		return out;
+	} catch {
+		return null; /* private mode, or a browser without it: the rest of the bundle still stands */
+	}
+}
+
 /**
- * Put the bundle on the clipboard. Async only because `storage.estimate()` is, and a
- * report that says how full the disk is answers the whole autosave-stopped class of
- * question at a glance. Falls back to a hidden textarea where the async clipboard is
- * unavailable (a non-secure context, an older browser).
- * @returns {Promise<boolean>} did it land on the clipboard?
+ * Read the slow figure ahead of a Copy diagnostics click (Settings calls it when it opens, the
+ * error toast when it shows), so a copy that cannot wait for it still carries it.
+ * @returns {Promise<void>}
  */
-export async function copyDiagnostics() {
-	/** @type {Record<string, any>} */
-	const extra = {};
-	try {
-		if (typeof navigator !== 'undefined' && navigator.storage?.estimate) {
-			const estimate = await navigator.storage.estimate();
-			extra.storage = { usage: estimate.usage ?? 0, quota: estimate.quota ?? 0 };
-		}
-	} catch {
-		/* private mode, or a browser without it — the rest of the bundle still stands */
-	}
-	const text = bundleText(extra);
-	try {
-		await navigator.clipboard.writeText(text);
-		return true;
-	} catch {
-		/* fall through to the textarea */
-	}
+export async function primeDiagnostics() {
+	await readStorageEstimate();
+}
+
+/** the cached figure as a bundle field, with when it was read (a cache is not "now") */
+function cachedStorage() {
+	return storageCache ? { storage: { usage: storageCache.usage, quota: storageCache.quota, measuredAt: storageCache.at } } : {};
+}
+
+/** @returns {boolean} can this browser write a ClipboardItem whose value is a promise? */
+function canWritePromisedText() {
+	if (typeof navigator === 'undefined' || typeof navigator.clipboard?.write !== 'function') return false;
+	const Item = /** @type {any} */ (globalThis).ClipboardItem;
+	if (typeof Item !== 'function') return false;
+	return typeof Item.supports !== 'function' || Item.supports('text/plain') !== false;
+}
+
+/** @param {string} text */
+function copyThroughTextarea(text) {
 	try {
 		const area = document.createElement('textarea');
 		area.value = text;
@@ -266,6 +295,60 @@ export async function copyDiagnostics() {
 		log('warn', 'diagnostics', 'could not copy the bundle', String(error));
 		return false;
 	}
+}
+
+/**
+ * Put the bundle on the clipboard. CALL IT FROM THE CLICK with nothing awaited before it: the
+ * clipboard write is issued synchronously inside this call (see above), and everything slow
+ * happens after the browser has accepted it.
+ * @returns {Promise<boolean>} did it land on the clipboard?
+ */
+export function copyDiagnostics() {
+	/** @type {string | null} */
+	let text = null;
+	if (canWritePromisedText()) {
+		/** @type {Promise<Blob>} */
+		const blob = readStorageEstimate().then((storage) => {
+			text = bundleText(storage ? { storage } : {});
+			return new Blob([text], { type: 'text/plain' });
+		});
+		/** @type {Promise<void>} */
+		let written;
+		try {
+			const Item = /** @type {any} */ (globalThis).ClipboardItem;
+			written = navigator.clipboard.write([new Item({ 'text/plain': blob })]);
+		} catch (error) {
+			written = Promise.reject(error);
+		}
+		return Promise.resolve(written).then(
+			() => true,
+			// refused (no focus, a browser that wants a Blob not a promise): the plain write, then the textarea
+			async () => {
+				const late = text ?? (await blob.then(() => /** @type {string} */ (text)).catch(() => bundleText(cachedStorage())));
+				try {
+					await navigator.clipboard.writeText(late);
+					return true;
+				} catch {
+					return copyThroughTextarea(late);
+				}
+			}
+		);
+	}
+	// no ClipboardItem: the cached figure, and writeText before anything is awaited
+	text = bundleText(cachedStorage());
+	void readStorageEstimate(); // fresher for the next copy
+	/** @type {Promise<void>} */
+	let written;
+	try {
+		written = navigator.clipboard.writeText(text);
+	} catch (error) {
+		written = Promise.reject(error);
+	}
+	const sure = /** @type {string} */ (text);
+	return Promise.resolve(written).then(
+		() => true,
+		() => copyThroughTextarea(sure)
+	);
 }
 
 /**

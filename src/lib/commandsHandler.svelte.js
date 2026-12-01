@@ -371,7 +371,7 @@ export function handleDisconnected(peerId) {
     const known = users.some((/** @type {any} */ u) => u[0] === peerId);
     const quiet = quietLeaves.delete(peerId);
     // the NAME the roster knows them by, not the raw id (78 PL34)
-    if (known && !quiet && notifyOn('peerLeft')) showToast(peerLabel(peerId) + ' disconnected'); // profile-notify: Settings ▸ Interface ▸ Notifications
+    if (known && !quiet && notifyOn('peerLeft')) showToast(peerLabel(peerId) + ' disconnected', undefined, { play: 'wifi-off' }); // profile-notify: Settings ▸ Interface ▸ Notifications
     users = users.filter(u => u[0] !== peerId);
     // 107b G1: what the host let this guest's assistant do for the session goes with them
     import('$lib/ai/showGrants.js').then((m) => m.dropGuest(peerId)).catch(() => {});

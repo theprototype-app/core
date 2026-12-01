@@ -19,6 +19,8 @@ import { writable, get } from 'svelte/store';
 import { objectsGroup, pokeScene } from '../../stores/sceneStore';
 
 export const VECTOR_GTYPE = 'Vector';
+/** 108 M3: a sweep or a loft (src/lib/loft/), built by the same core chunk, healed and sent by the same rules */
+export const LOFT_GTYPE = 'Loft';
 /** above this many floats (attributes + index) the triangles stay home */
 export const WIRE_FLOAT_CAP = 45000;
 /** ...and above this many numbers in ANY ONE array. Measured on the restart (24 Nov): binarypack's per-element
@@ -39,6 +41,24 @@ export function isVectorObject(object) {
 	return !!object?.isMesh && object.userData?.geometryParams?.gtype === VECTOR_GTYPE;
 }
 
+/** 108 M3: is this object a sweep / loft (a record shape that is not a vector shape)? @param {any} object */
+export function isLoftObject(object) {
+	return !!object?.isMesh && object.userData?.geometryParams?.gtype === LOFT_GTYPE;
+}
+
+/** a vector shape or a loft: an object whose record IS its geometry @param {any} object */
+const isRecordShape = (object) => isVectorObject(object) || isLoftObject(object);
+
+/** the chunk's cleaner + builder for this object's gtype @param {any} object */
+function kit(object) {
+	return isLoftObject(object)
+		? { gtype: LOFT_GTYPE, clean: core.cleanLoft, build: core.buildLoftGeometry }
+		: { gtype: VECTOR_GTYPE, clean: core.cleanVector, build: core.buildVectorGeometry };
+}
+
+/** 102-boot-diet-4: true once the core chunk has landed (the editor loads the vector rows on it: vectorKeys.js) */
+export const vectorCoreLoaded = writable(false);
+
 /** @type {any} */ let core = null;
 /** @type {Promise<any> | null} */ let loading = null;
 
@@ -52,6 +72,7 @@ export function loadVectorCore() {
 	loading ??= import('./vectorCore.js').then((m) => {
 		core = m;
 		healVectors();
+		vectorCoreLoaded.set(true);
 		// the Inspector's Geometry rows read VECTOR_SPEC.params, which were [] until now
 		pokeScene();
 		return m;
@@ -73,7 +94,7 @@ function pendingGeometry() {
  */
 function rebuildable(object) {
 	const u = object?.userData;
-	return isVectorObject(object) && !u.vertexEdited && !u.faceEdited && !object.children?.length;
+	return isRecordShape(object) && !u.vertexEdited && !u.faceEdited && !object.children?.length;
 }
 
 /** every shape in the scene still waiting for its triangles (or its cleaned record): build it now */
@@ -84,10 +105,11 @@ function healVectors() {
 	group.traverse((/** @type {any} */ o) => {
 		if (!rebuildable(o)) return;
 		if (!o.geometry?.userData?.vectorPending && o.geometry?.attributes?.position) return;
-		const clean = core.cleanVector(o.userData.geometryParams.params ?? {});
-		o.userData.geometryParams = { gtype: VECTOR_GTYPE, params: clean };
+		const k = kit(o);
+		const clean = k.clean(o.userData.geometryParams.params ?? {});
+		o.userData.geometryParams = { gtype: k.gtype, params: clean };
 		o.geometry?.dispose?.();
-		o.geometry = core.buildVectorGeometry(clean);
+		o.geometry = k.build(clean);
 		any = true;
 	});
 	return any;
@@ -112,6 +134,28 @@ export const VECTOR_SPEC = {
 	},
 	get params() {
 		return core ? core.VECTOR_PARAMS : [];
+	}
+};
+
+/** GEOMETRY_PARAMS.Loft (108 M3): the same gate, the loft half of the chunk */
+export const LOFT_SPEC = {
+	/** @param {any} params */
+	build(params) {
+		if (core) return core.buildLoftGeometry(params);
+		void loadVectorCore();
+		return pendingGeometry();
+	},
+	/** @param {any} params */
+	clean(params) {
+		if (core) return core.cleanLoft(params);
+		void loadVectorCore();
+		return params && typeof params === 'object' && !Array.isArray(params) ? { ...params } : {};
+	},
+	get order() {
+		return core ? core.LOFT_ORDER : [];
+	},
+	get params() {
+		return core ? core.LOFT_PARAMS : [];
 	}
 };
 
@@ -157,10 +201,11 @@ export function rebuildVectorFromRecord(object) {
 		void loadVectorCore();
 		return true;
 	}
-	const clean = core.cleanVector(object.userData.geometryParams.params ?? {});
-	object.userData.geometryParams = { gtype: VECTOR_GTYPE, params: clean };
+	const k = kit(object);
+	const clean = k.clean(object.userData.geometryParams.params ?? {});
+	object.userData.geometryParams = { gtype: k.gtype, params: clean };
 	object.geometry?.dispose?.();
-	object.geometry = core.buildVectorGeometry(clean);
+	object.geometry = k.build(clean);
 	return true;
 }
 

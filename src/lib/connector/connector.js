@@ -27,8 +27,10 @@ import { startAgentRecorder, stopAgentRecorder } from '../agentLogRecorder.js';
 import { showConfirm } from '../confirmDialog.js';
 import { showToast, userdata, username } from '../../stores/appStore.js';
 import { joinSession, lastJoinResult } from './joinSession.js';
+import { metPeerIds } from '../connectionState.js';
 import { whereAreUsers } from './whereAreUsers.js';
 import { APP_VERSION } from '../version.js';
+import { createHandOver } from './handover.js'; // 108 A1
 
 /** @type {ReturnType<typeof createConnectorAgent> | null} */
 let core = null;
@@ -56,6 +58,8 @@ const view = (patch) => connectorState.update((s) => ({ ...s, ...patch }));
 let shownGrant = /** @type {string | null} */ (null);
 /** 89: who the tab is talking to now ("Claude", "ChatGPT", "AI app") */
 const who = () => callAppOf(client?.state(), shownGrant);
+/** @type {ReturnType<typeof createHandOver> | null} */
+let handOver = null;
 /** 89: the label of the connector's lines and undo steps, per app */
 const label = () => connectorLabelFor(who());
 /** whose a call's questions are: its own connection (a frame without one = the link's) @param {string | null | undefined} connection */
@@ -126,7 +130,19 @@ export function youOf(st) {
 
 function setup() {
 	if (client) return client;
-	core = createConnectorAgent(label, who);
+	// 108 A1: the hand-over (run {action: "assistant"}): the app of ITS OWN frame. Nothing is pinned tab-wide: the
+	// dispatcher hands that frame's connection into exec with every inner call of the run (claude:9 review, change 1)
+	handOver = createHandOver({
+		appOf: (connection) => appOf(connection || null).who,
+		ownerOf: (connection) => ownerFor(connection || null),
+		viewer: () => youOf(core?.agent.status()).role === 'viewer',
+		visible,
+		label: (connection) => appOf(connection || null).label,
+		systemPrompt: () => String(core?.agent.systemPrompt() ?? ''),
+		scene: () => JSON.stringify(core?.agent.snapshot(400) ?? {})
+	});
+	const ho = handOver;
+	core = createConnectorAgent(label, who, { holdsBatch: () => ho.holdsBatch(), handOver: true });
 	// 107 T0: what_can_you_do {tool} answers the long text of the dispatcher's own tools too
 	registerHelpTools(Object.entries(BRIDGE_HELP).map(([name, description]) => ({ name, description, parameters: BRIDGE_SCHEMAS[name] ?? CONNECTOR_SCHEMAS[name] ?? { type: 'object', properties: {} } })));
 	const agent = core.agent;
@@ -181,6 +197,9 @@ function setup() {
 			const me = youOf(agent.status()).peerId;
 			return (/** @type {any[]} */ (get(userdata)) ?? []).filter((u) => Array.isArray(u) && u[0] !== me).map((u) => ({ peerId: String(u[0] ?? ''), name: String(u[1] ?? '') }));
 		},
+		// 107b-int-3: everyone this tab has had a link to, so a look-only reply names none of them (dispatcher)
+		metPeerIds: () => metPeerIds(),
+		handOver: ho,
 		onCallStart: () => view({ busy: dispatcher?.inFlight() ?? 0 }),
 		onCallEnd: ({ tool, ok }) => view({ busy: dispatcher?.inFlight() ?? 0, lastCall: { tool, at: Date.now(), ok } })
 	});
@@ -202,6 +221,7 @@ function setup() {
 			if (client?.state().phase === 'reconnecting') return;
 			unsent.length = 0;
 			dispatcher?.cancelAll();
+			handOver?.stop();
 		},
 		confirmReplace: () =>
 			showConfirm({
@@ -223,6 +243,7 @@ function setup() {
 			if (s.phase === 'idle' || s.phase === 'closed' || s.phase === 'error') {
 				unsent.length = 0;
 				dispatcher?.cancelAll();
+				handOver?.stop();
 				// the link is gone: a grant of its calls names nothing on the next link (that link's own app does)
 				shownGrant = null;
 				view({ busy: 0, who: callAppOf(s, null) });
@@ -242,6 +263,7 @@ export function connect() {
 /** the kill switch */
 export function disconnect() {
 	dispatcher?.cancelAll();
+	handOver?.stop(); // 108 A1: the kill switch stops a handed-over run too (what it did stays one undo step)
 	client?.disconnect();
 	if (throttleTimer) clearTimeout(throttleTimer);
 	throttleTimer = null;
@@ -252,5 +274,5 @@ export function disconnect() {
 
 /** e2e / debug: the live pieces (reached through $lib/debugHooks only) */
 export function connectorForTest() {
-	return { client, dispatcher, core };
+	return { client, dispatcher, core, handOver };
 }

@@ -5,11 +5,25 @@
 // a position as it is. `describePose` is the pure half the unit test drives.
 import * as THREE from 'three';
 import { get } from 'svelte/store';
-import { peers, userdata } from '../../stores/appStore.js';
-import { objectsGroup, globalCamera, globalRenderer, peerHands } from '../../stores/sceneStore.js';
+import { peers, userdata, peerPlayModes } from '../../stores/appStore.js';
+import { objectsGroup, globalCamera, globalRenderer, peerHands, lockedObjects, selectedObjects, isLocked } from '../../stores/sceneStore.js';
 import { localFeet } from '$lib/avatars/avatarState.js';
 import { recentPings, pingWorld } from '$lib/pingLog.js';
 import { bodyFrom } from '$lib/ai/bodyUnitsCore.js';
+// 108 A2: the people fields. Every one of these is already in the boot graph (peerHandler imports them), so this
+// file's chunk does not grow by a module; nothing here sends anything.
+import { peerFacts, myDevice } from '$lib/peerFacts';
+import { rolesInfo } from '$lib/cloudHooks';
+import { sessionHost } from '$lib/connectionState';
+import { myKind } from '$lib/inviteStore';
+// the scene rows: loaded beside this module like throughCamera (peerScenes reaches levels -> objectActions, which a unit
+// test of this file cannot carry); it is in the boot chunk already, so this is no new chunk
+/** @type {null | typeof import('$lib/peerScenes')} */
+let scenesApi = null;
+import('$lib/peerScenes').then((m) => (scenesApi = m), () => {});
+import { myClaim } from '$lib/lockHeld';
+import { holderOf } from '$lib/lockTrust';
+import { personFields, holdersByPeer, DATA_NOTE } from './peopleCore.js';
 // 104 B2: which camera the person looks through. Loaded beside this module (it reaches cameraPreview, whose
 // graph a unit test of this file cannot carry); a connector answers long after it has landed.
 /** @type {null | ((find: (uuid: string) => any) => any)} */
@@ -85,7 +99,7 @@ export function describePing(rec, group, now) {
 
 /**
  * @param {{pings?: boolean}} [args] roadmap 85 S2: `pings: true` adds the recent pings (newest first)
- * @returns {{users: any[], pings?: any[]} | {error: string}}
+ * @returns {{users: any[], pings?: any[], dataNote?: string} | {error: string}} 108 A2: dataNote = names are data
  */
 export function whereAreUsers(args) {
 	const group = /** @type {any} */ (get(objectsGroup));
@@ -154,7 +168,76 @@ export function whereAreUsers(args) {
 		const rec = log.find((p) => p.peer === u.id);
 		if (rec) u.latestPing = describePing(rec, group, now);
 	}
-	return args?.pings ? { users, pings: log.map((rec) => describePing(rec, group, now)) } : { users };
+	// 108 A2: who each of them is (kind, role, device, scene, playing or editing, what they hold) — read only
+	addPeopleFields(users, group, me, inVR);
+	return { users, ...(args?.pings ? { pings: log.map((rec) => describePing(rec, group, now)) } : {}), dataNote: DATA_NOTE };
+}
+
+/**
+ * 108 A2: the people fields on every row, from what this tab already holds: the roster (kind), the roles bridge
+ * (role), the handshake's device word, the `atscene` and `playmode` presence rows, and the lock table (what each
+ * one holds; the person's own selection for them). Nothing is asked of anyone and nothing is sent.
+ * @param {any[]} users the rows so far (the person first) @param {any} group objectsGroup @param {string | null} me
+ * @param {boolean} inVR this tab presents in a headset
+ */
+function addPeopleFields(users, group, me, inVR) {
+	const roster = /** @type {any[]} */ (get(userdata)) ?? [];
+	const rowOf = (/** @type {string | null} */ id) => roster.find((u) => Array.isArray(u) && u[0] === id) ?? null;
+	const roles = /** @type {any} */ (get(rolesInfo));
+	/** @param {string | null} id @param {boolean} you */
+	const roleOf = (id, you) => {
+		if (!roles) return null;
+		try {
+			return you ? roles.myRole ?? null : roles.roleOf?.(id) ?? null;
+		} catch {
+			return null;
+		}
+	};
+	// the session host: the peer that let us in; none = the person hosts (a tab alone hosts its own session, as status says)
+	const host = /** @type {string | null} */ (get(sessionHost));
+	const facts = /** @type {Record<string, any>} */ (get(peerFacts) ?? {});
+	const hands = /** @type {Record<string, any>} */ (get(peerHands) ?? {});
+	const modes = /** @type {Record<string, any>} */ (get(peerPlayModes) ?? {});
+	const sc = scenesApi;
+	const scenes = /** @type {Record<string, any>} */ (sc ? get(sc.peerScenes) ?? {} : {});
+	const priv = !!sc?.amPrivate();
+	const mine = priv ? '' : sc?.myScene()?.scene ?? '';
+	const table = /** @type {any[]} */ (get(lockedObjects)) ?? [];
+	const held = holdersByPeer(
+		table.filter((r) => Array.isArray(r)).map((r) => String(r[1])),
+		(uuid) => holderOf(table, uuid, myClaim(uuid))
+	);
+	/** null = not in this scene @type {Map<string, string | null>} */
+	const names = new Map();
+	const nameOf = (/** @type {string} */ uuid) => {
+		if (!names.has(uuid)) {
+			const o = group.getObjectByProperty('uuid', uuid);
+			names.set(uuid, o ? String(o.name || '') : null);
+		}
+		return names.get(uuid) ?? null;
+	};
+	for (const u of users) {
+		const you = u.you === true;
+		const id = you ? me : u.id;
+		Object.assign(
+			u,
+			personFields({
+				row: rowOf(id),
+				you,
+				youKind: you ? myKind() : undefined,
+				host: you ? !host : !!id && id === host,
+				plugin: !!roles,
+				role: roleOf(id, you),
+				device: you ? myDevice(inVR) : facts[id]?.device,
+				inVRNow: you ? inVR : !!hands[id]?.active,
+				at: you ? (priv ? { private: true } : sc?.myScene()) : scenes[id],
+				elsewhere: you || !sc ? '' : sc.elsewhereThan(scenes, mine, id, host),
+				playing: you ? get(isLocked) === true : modes[id] === 'playing',
+				holding: you ? /** @type {string[]} */ (get(selectedObjects) ?? []) : held.get(id) ?? [],
+				nameOf
+			})
+		);
+	}
 }
 
 /** 85b S6: the smaller side of the headset's bounded play area (bounded-floor only), else null @param {any} renderer */

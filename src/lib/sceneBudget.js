@@ -1,6 +1,7 @@
 import { writable, get } from 'svelte/store';
 import { objectsGroup, globalRenderer, globalScene, globalCamera } from '../stores/sceneStore';
 import { coarsePointer } from './inputDevice';
+import { shadowUpdateStats } from './render/shadowUpdates.js';
 
 // 26-A (roadmap 26 sections 2 and 3) — WHAT THE SCENE COSTS, AND WHETHER THAT IS A LOT.
 //
@@ -342,6 +343,16 @@ function percentile(sorted, q) {
 	if (!sorted.length) return null;
 	const index = Math.min(sorted.length - 1, Math.max(0, Math.ceil(q * sorted.length) - 1));
 	return sorted[index];
+}
+
+/** 107b R1: a frame this long is a stall (the Profiler's STALL_MS, perf/tpprof.js) */
+const STALL_FRAME_MS = 100;
+
+/** 107b R1: how many frames of the ring were stalls @returns {{slow: number, of: number}} */
+export function slowFrameCount() {
+	let slow = 0;
+	for (const ms of frames) if (ms > STALL_FRAME_MS) slow++;
+	return { slow, of: frames.length };
 }
 
 /** p50 / p95 / p99 over the ring. PURE given the ring. */
@@ -807,6 +818,8 @@ function sample() {
 		longestTask: Math.round(tasks.longest),
 		longTasksAvailable: !!longTaskObserver,
 		heap,
+		// mac-shadow-cubes: shadow maps three drew in the last finished frame (0 in a scene nobody is changing)
+		shadowMapsDrawn: shadowUpdateStats().drawnLastFrame,
 		...extra
 	};
 	sceneMetrics.set(metrics);
@@ -951,6 +964,19 @@ export function agentBudgetReport(given, frames) {
 		const v = metrics[key];
 		if (typeof v === 'number' && Number.isFinite(v)) out[key] = key === 'frameP95' ? Math.round(v * 10) / 10 : v;
 	}
+	// 107b R1 (107b-perf): fps, memory and stalls, the Statistics window's own lines (fps = the median frame)
+	if (!idle && typeof metrics.fps === 'number' && metrics.fps > 0) out.fps = metrics.fps;
+	const memory = {
+		...(typeof metrics.heap === 'number' && metrics.heap > 0 ? { jsHeapMB: Math.round(metrics.heap / 1048576) } : {}),
+		...(typeof metrics.geometries === 'number' ? { geometries: metrics.geometries } : {})
+	};
+	if (Object.keys(memory).length) out.memory = memory;
+	const ring = given ? null : slowFrameCount();
+	const stalls = {
+		...(ring && ring.of ? { slowFrames: ring.slow, of: ring.of, overMs: STALL_FRAME_MS } : {}),
+		...(metrics.longTasksAvailable !== false && typeof metrics.longTasks === 'number' ? { longTasksPerMin: metrics.longTasks, longestTaskMs: metrics.longestTask ?? 0 } : {})
+	};
+	if (Object.keys(stalls).length) out.stalls = stalls;
 	const over = budgetRows(judged, profile)
 		.filter((r) => r.tier === 'amber' || r.tier === 'red')
 		.map((r) => r.key + ' ' + r.tier + ' (' + r.value + ', green up to ' + r.green + ')');

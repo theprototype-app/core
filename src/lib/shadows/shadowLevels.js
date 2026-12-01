@@ -103,6 +103,66 @@ function restoreRadius(shadow) {
 	radiusBack.delete(shadow);
 }
 
+/** mac-sun-creep: the cascades' depth moves in steps of this (m) */
+export const CASCADE_DEPTH_STEP = 1;
+const _ax = new THREE.Vector3();
+const _ay = new THREE.Vector3();
+const _az = new THREE.Vector3();
+
+/**
+ * mac-sun-creep — THE CASCADES FOLLOW THE VIEW IN STEPS. three's SunLightShadow snaps each cascade's centre across
+ * the light to its texel grid, but not the rest of what it fits to the view: the depth (the near plane sits on the
+ * view frustum's highest corner, the far on its lowest) and the radius (measured on translated corners, so it moves
+ * in its last bits) slide with every camera move. A map that only redraws when its matrices change
+ * (render/shadowUpdates.js) then redrew every frame while the Play camera crept 0.1 mm a frame. Here every number
+ * the matrices are built from is a whole multiple of something fixed while the view stands roughly still:
+ *   · the radius rounded UP to a millimetre, padded by one more texel (the centre is snapped a second time, below,
+ *     and the two half-texel snaps must not clip a frustum corner);
+ *   · the centre across the light rebuilt from whole texels of that radius;
+ *   · the near plane raised to the next whole CASCADE_DEPTH_STEP towards the light (more headroom over casters,
+ *     never less) and the far plane taken to the next whole step past the lowest corner (never shorter).
+ * A slow creep now moves no matrix until it crosses a texel (or a depth step); a real move still crosses them.
+ * Exported for the unit test. @param {any} s a SunLightShadow whose updateMatrices has just run
+ */
+export function snapCascades(s) {
+	const cams = s?._cameras;
+	if (!cams?.length || typeof s._updateMatrix !== 'function') return;
+	const step = CASCADE_DEPTH_STEP;
+	for (let i = 0; i < cams.length; i++) {
+		const c = cams[i];
+		const vp = s._viewports?.[i];
+		const resX = s.mapSize.x * (vp ? vp.z : 1);
+		const resY = s.mapSize.y * (vp ? vp.w : 1);
+		if (!(resX > 1 && resY > 1 && c.right > 0)) continue;
+		const r = Math.ceil(c.right * (1 + 2 / Math.min(resX, resY)) * 1000) / 1000;
+		const tx = (2 * r) / resX;
+		const ty = (2 * r) / resY;
+		// the light's axes: a rotation-only function of the light (compose writes them from the quaternion alone)
+		const e = c.matrixWorld.elements;
+		_ax.set(e[0], e[1], e[2]);
+		_ay.set(e[4], e[5], e[6]);
+		_az.set(e[8], e[9], e[10]);
+		const p = c.position;
+		const kx = Math.round(p.dot(_ax) / tx);
+		const ky = Math.round(p.dot(_ay) / ty);
+		const z = p.dot(_az);
+		const kz = Math.ceil(z / step);
+		const far = Math.ceil((c.far + (kz * step - z)) / step) * step;
+		p.set(0, 0, 0)
+			.addScaledVector(_ax, kx * tx)
+			.addScaledVector(_ay, ky * ty)
+			.addScaledVector(_az, kz * step);
+		c.left = -r;
+		c.right = r;
+		c.top = r;
+		c.bottom = -r;
+		c.far = far;
+		c.updateProjectionMatrix();
+		c.updateMatrixWorld();
+		s._updateMatrix(c, s._matrices[i], s._frustums[i], s._viewports[i]);
+	}
+}
+
 /**
  * three's shadow bias is in DEPTH units of the shadow camera. A cascade's depth runs from the caster ceiling to the
  * far end of 300 m of view (~400-650 m), so Basic's -0.0002 there was ~10 cm: the shadow started ~15 cm off a box's
@@ -115,6 +175,8 @@ function keepWorldBias(s) {
 	/** @this {any} @param {any} light @param {any} viewCamera */
 	s.updateMatrices = function (light, viewCamera) {
 		SunLightShadow.prototype.updateMatrices.call(this, light, viewCamera);
+		// three fits nothing without a view camera (it returns early): snapping again would pad the radius twice
+		if (viewCamera !== undefined) snapCascades(this);
 		const c = this._cameras?.[0];
 		if (c && this._worldBias) this.bias = this._worldBias / Math.max(1, c.far - c.near);
 	};

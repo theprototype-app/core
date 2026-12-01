@@ -186,5 +186,5 @@ h.run(async () => {
 	await tap(page, START);
 	await h.eventually(() => read(page, 'isLocked'), (v) => v !== true, '3. Start leaves Play (Escape\'s job)', 8000);
 
-	await browser.close();
+	await h.finish(browser);
 });

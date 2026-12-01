@@ -237,6 +237,10 @@ export const DEBUG_HOOKS = [
 	['sessions', () => import('./sessions')],
 	['geometryEdit', () => import('./geometryEdit')],
 	['lightParams', () => import('./lightParams')],
+	// mac-shadow-cubes: the shadow-map scheduler's counters and its A/B switch (shadow-updates suite, perf-shadows.cjs)
+	['shadowUpdates', () => import('./render/shadowUpdates.js')],
+	// 107b-int-3: the connector dispatcher's read-scope call list + its look-only scrub (connector-read-ids-107b)
+	['connectorDispatcher', () => import('./connector/dispatcher.js')],
 	// 46-media R1: the budgeted shadow (claims, fit state) — the perf gate reads shadowsKeptInXR
 	['shadowClaims', () => import('./shadowClaims')],
 	['shadowBudget', () => import('./shadowBudget')],
@@ -810,8 +814,13 @@ export function installDebugHooks(opts = {}) {
 	// 101 F5: the facade module loads WITH the rows (lazy: the boot graph never carries it)
 	// 99 K4: + the kernel operators' lazy chunk, so a test's synchronous operator call finds them loaded
 	// 102-boot-diet-3: + the lazy editor panels (lazyPanels.js)
+	// 102-boot-diet-4: `debugFirstUse` = 'cold' leaves the object menu and the lazy vector modules unloaded (a row answers
+	// null), so a suite drives their REAL first use on a test page with peers connected (tests/e2e/menu-on-demand)
+	const cold = safeStorage.getItem('debugFirstUse') === 'cold';
+	/** @param {string} name */
+	const skipCold = (name) => cold && (name === 'objectMenu' || (/^vector/.test(name) && name !== 'vectorGate'));
 	return Promise.all([
-		Promise.all(DEBUG_HOOKS.map(([, load]) => load())),
+		Promise.all(DEBUG_HOOKS.map(([name, load]) => (skipCold(name) ? null : load()))),
 		import('./testFacade.js'),
 		import('./editSession').then((m) => m.loadKernelOps()),
 		// 102-boot-diet-3: the lazy editor panels (dock windows, mesh toolbox), so a suite that opens one and acts at once finds it
@@ -819,7 +828,11 @@ export function installDebugHooks(opts = {}) {
 		// 107-int-2: never on /play (play-entry: "a dev /play fetches no editor module" holds on test pages too)
 		opts.play || safeStorage.getItem('debugLazyPanels') === 'cold'
 			? null
-			: import('./lazyPanels.js').then((m) => m.loadAllPanels())
+			: import('./lazyPanels.js').then((m) => m.loadAllPanels()),
+		// 102-boot-diet-4: the object menu (+ the vector rows riding its chunk) through its loader, so a suite that sets
+		// objectContextMenu and reads the menu at once finds it rendered (`debugFirstUse` = 'cold': the real first use)
+		// (through the registry: an import() of a boot module from here gives it a boot group of its own, a new file)
+		opts.play || cold ? null : registered.objectMenuLazy?.loadObjectMenu?.()
 	]).then(([mods, facade]) => {
 		/** @type {Record<string, any>} */
 		const stores = {};

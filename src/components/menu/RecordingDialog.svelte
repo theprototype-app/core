@@ -8,6 +8,7 @@
 	// 68 V9: the pill is the progress (percent, frames, time left) with Cancel, and it can shrink to a
 	// chip so the render goes on in the background while you keep working in the panels.
 	import ModalDialog from '../ui/ModalDialog.svelte';
+	import { roving, SEG_ROW } from '$lib/keyboardNav'; // mac-keyboard-path-2: a tp-seg pill row is one tab stop
 	import ExportProgress from '../ui/ExportProgress.svelte';
 	import { get } from 'svelte/store';
 	import { untrack } from 'svelte';
@@ -183,7 +184,7 @@
 				</div>
 			{:else}
 				<div class="rec-label-row">What to film</div>
-				<div class="tp-seg rec-seg" role="radiogroup" aria-label="Recording mode">
+				<div class="tp-seg rec-seg" role="radiogroup" aria-label="Recording mode" use:roving={SEG_ROW}>
 					<button id="recording-mode-turntable" type="button" class="tp-seg-btn" aria-pressed={p.mode === 'turntable'} onclick={() => setRecordingPrefs({ mode: 'turntable' })}>Turntable</button>
 					<button id="recording-mode-flythrough" type="button" class="tp-seg-btn" aria-pressed={p.mode === 'flythrough'} onclick={() => setRecordingPrefs({ mode: 'flythrough' })}>Flythrough</button>
 					<button id="recording-mode-timeline" type="button" class="tp-seg-btn" aria-pressed={p.mode === 'timeline'} onclick={() => setRecordingPrefs({ mode: 'timeline' })}>Timeline</button>

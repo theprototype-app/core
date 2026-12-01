@@ -42,7 +42,9 @@
 // duplicate / arrange, list_hud styles; set_material {from} and faces {slot} / direction words, set_uv {tileSize} and
 // tileMetres in material answers; show arrange / layout list + delete + fullscreen / popout / Inspector sections
 // (additive: four new tool names and new optional arguments and answer fields, nothing renamed)
-export const TP_AGENT_VERSION = '1.17.0';
+// 1.18.0 (107b-int-3, 1.89.0): 108 U1: person tools ui_tree / point_at (the connector's run {tree, point}), in the
+// person's own tab only; ui_tree asks the new first-use kind `read` (additive: two new tool names, nothing renamed)
+export const TP_AGENT_VERSION = '1.18.0';
 
 /** Every method of the contract, in the order the docs list them. */
 export const TP_AGENT_METHODS = /** @type {const} */ ([
@@ -124,7 +126,7 @@ export const SCREENSHOT_DEFAULT_SIZE = 768;
  * @property {{node: string, message: string}[]} [scriptErrors] mcp-fix: Script nodes failing now (their code threw, or it was paused for being slow)
  * @property {{name: string, where: string, message: string}[]} [behaviourErrors] 1.2: the latest errors thrown by
  *   the scene's code behaviours (on whichever peer runs them); absent when none — fix with edit_behaviour
- * @property {{tier: string, profile: 'desktop'|'vr', objects?: number, meshes?: number, triangles?: number, calls?: number, textures?: number, lights?: number, frameP95?: number, over?: string[], top?: {byTriangles: {uuid: string, name: string, triangles: number, calls: number}[], byCalls: {uuid: string, name: string, triangles: number, calls: number}[]}, vsync?: {onVsync: boolean, hz: number, say: string}, callsBySource?: {objects: number, otherInView: number, shadows: number, post: number, otherViews: number}}} [sceneBudget]
+ * @property {{tier: string, profile: 'desktop'|'vr'|'phone', objects?: number, meshes?: number, triangles?: number, calls?: number, textures?: number, lights?: number, frameP95?: number, fps?: number, memory?: {jsHeapMB?: number, geometries?: number}, stalls?: {slowFrames?: number, of?: number, overMs?: number, longTasksPerMin?: number, longestTaskMs?: number}, over?: string[], top?: {byTriangles: {uuid: string, name: string, triangles: number, calls: number}[], byCalls: {uuid: string, name: string, triangles: number, calls: number}[]}, vsync?: {onVsync: boolean, hz: number, say: string}, callsBySource?: {objects: number, otherInView: number, shadows: number, post: number, otherViews: number}}} [sceneBudget]
  *   1.6.0 (mcp-shapes): how heavy the scene is — the Statistics overlay's numbers, the worst tier (green | amber | red |
  *   unknown) on the profile it is judged by, and `over` = each budget past green; a frame time ON the display refresh
  *   (vsync.onVsync) is never judged (mcp-diorama2 27), and `callsBySource` splits the draw calls by where they come from
@@ -151,8 +153,11 @@ export const SCREENSHOT_DEFAULT_SIZE = 768;
 /**
  * `screenshot` options.
  * @typedef {object} TpAgentScreenshotOptions
- * @property {'current'|'top'|'front'|'iso'|'focus'|'camera'} [view] default 'iso'; 'camera' looks through the scene camera `uuid`
- *   (its pose, lens and framing aspect — mcp-diorama2)
+ * @property {'current'|'top'|'front'|'iso'|'focus'|'camera'|'uv'} [view] default 'iso'; 'camera' looks through the scene camera `uuid`
+ *   (its pose, lens and framing aspect — mcp-diorama2); 'uv' (108 V1) = the UV view of the object `uuid`, square, on a
+ *   canvas of its own (lastShot().uv says what is in it)
+ * @property {{slot?: number|string, show?: 'texture'|'grid'}} [uv] with view 'uv': the material slot (default 0) and the
+ *   backdrop (the slot's texture, default, or the labelled test grid)
  * @property {string} [uuid] the object to frame (`focus` needs this or `uuids`), or the camera for view 'camera'
  * @property {string[]} [uuids] objects to frame together
  * @property {string|{yaw: number, pitch: number}} [from] the angle around the subject, instead of `view`: front, back, left, right, top, below, iso, or degrees

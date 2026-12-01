@@ -8,8 +8,8 @@
 // from the same list, so a line about a tool appears only while that tool exists.
 
 import { mapHostTools, bridgeTools, connectorOnlyTools, BRIDGE_TOOL_NAMES } from './mcpTools.js';
-import { DIET, CONSENT, brief, dietSchema, leanSchema, sentences, shareFields } from './listingDiet.js';
-import { CONNECTOR_BRIEF, ACTION_BRIEF, DESCRIBED_ACTIONS, WHOLE_FIELDS } from './listingBriefs.js';
+import { DIET, CONSENT, askFirstSchema, brief, dietSchema, leanSchema, sentences, shareFields } from './listingDiet.js';
+import { CONNECTOR_BRIEF, ACTION_BRIEF, DESCRIBED_ACTIONS, FIELDS_KEPT, WHOLE_FIELDS } from './listingBriefs.js';
 
 /** Bump when the catalog's SHAPE changes (not when tools change). 2 = titles + annotations. */
 export const CATALOG_FORMAT = 2;
@@ -52,6 +52,8 @@ export const TOOL_ANNOTATIONS = /** @type {Record<string, {title: string, read?:
 	list_fonts: { title: 'List fonts for 3D text', read: true },
 	create_path: { title: 'Add a path to walk along', destructive: false }, // 78 F4
 	create_vector: { title: 'Draw a flat vector shape', destructive: false }, // 64-vector
+	create_loft: { title: 'Sweep a profile along a path, or loft through sections', destructive: false }, // 108 M3
+	check_shapes: { title: 'Check a build in words', read: true }, // 108 M3
 	create_tube: { title: 'Make a tube along a path', destructive: false },
 	extrude_shape: { title: 'Extrude an outline', destructive: false },
 	create_mesh: { title: 'Make a mesh from data', destructive: false },
@@ -65,11 +67,16 @@ export const TOOL_ANNOTATIONS = /** @type {Record<string, {title: string, read?:
 	edit_shader: { title: 'Edit a shader', destructive: true },
 	assign_shader: { title: 'Copy or remove a shader', destructive: true },
 	describe_shader_nodes: { title: 'Look up shader node types', read: true },
+	preview_shader: { title: 'See a shader on a sample sphere', destructive: false }, // 108 M2
+	shader_code: { title: 'Write your own GLSL for a shader', destructive: true },
+	shader_glsl: { title: 'Read the GLSL a shader compiles to', read: true },
 	set_post: { title: 'Change the post effects', destructive: true },
 	get_post: { title: 'Read the post effects', read: true },
 	create_post_graph: { title: 'Add a custom post effect', destructive: false },
 	uv_unwrap: { title: 'Unwrap UVs', destructive: true },
 	set_uv: { title: 'Set texture tiling or face mapping', destructive: true },
+	uv_islands: { title: 'Read UV islands and overlap', read: true }, // 108 V1
+	transform_uv: { title: 'Move, turn, scale or flip a texture mapping', destructive: true }, // 108 V1
 	undo_last: { title: 'Undo your last change', destructive: true },
 	set_pivot: { title: 'Set the point an object turns about', destructive: true },
 	create_pivot: { title: 'Make a pivot group', destructive: false },
@@ -124,6 +131,9 @@ export const TOOL_ANNOTATIONS = /** @type {Record<string, {title: string, read?:
 	// 107-ui-state: what the person sees, and the Statistics / Profiler numbers (connector: run {ui, stats})
 	ui_state: { title: "Read what the person's screen shows", read: true },
 	scene_stats: { title: 'Read the Statistics and Profiler numbers', destructive: false },
+	// 108 U1 (108-grants-read): the controls in the person's open panels, and a ring round one (connector: run {tree, point})
+	ui_tree: { title: "Read the controls in the person's open panels", read: true },
+	point_at: { title: "Ring one control on the person's screen", destructive: false },
 	// 107b K1: constraints (rig {list}) is a read the dispatcher allows under a read scope
 	rig: { title: 'Rig parts: aim, follow, limit and IK', destructive: true },
 	// 107b-timeline (roadmap 107 T1): the connector's timeline {action}
@@ -140,7 +150,11 @@ export const TOOL_ANNOTATIONS = /** @type {Record<string, {title: string, read?:
 	select_hud: { title: "Select HUD elements in the person's HUD Editor", destructive: false },
 	// 107b-play (roadmap 107 P1): the connector's run {play, press}
 	play_mode: { title: "Start or stop Play on the person's screen", destructive: false },
-	press_game: { title: 'Press a game button as a player', destructive: true }
+	press_game: { title: 'Press a game button as a player', destructive: true },
+	// 107b-perf (roadmap 107 R1): the connector's run {record}
+	perf_recording: { title: "Record and read this device's performance", destructive: false },
+	// 108 A1: the connector's run {assistant} (it runs on the person's own AI provider: open world)
+	assistant_task: { title: "Give a task to the person's Assistant", destructive: true, openWorld: true }
 });
 
 /** a title from a tool name: `create_objects` → `Create objects` @param {string} name */
@@ -305,20 +319,21 @@ export const CONNECTOR_FAMILIES = Object.freeze({
 	create_shape: {
 		title: 'Make a shape',
 		summary:
-			'Make shapes the basic objects cannot: a lathe (a vase, a bowl), a tube along a path (a rail, a pipe), an extruded outline (a sign, a star), a mesh from your own vertices, 3D text, a Path to patrol, a flat vector shape or SVG, an imported glTF / GLB / OBJ model.',
-		actions: { lathe: 'create_lathe', tube: 'create_tube', extrude: 'extrude_shape', mesh: 'create_mesh', text: 'create_text', import: 'import_shape', path: 'create_path', vector: 'create_vector' }, // 78 F4 / 64-vector: a new ACTION, no new connector tool name
+			'Make shapes the basic objects cannot: a lathe (a vase, a bowl), a tube along a path (a rail, a pipe), an extruded outline (a sign, a star), a mesh from your own vertices, 3D text, a Path to patrol, a flat vector shape or SVG, a sweep (a profile along a path) or loft (a surface through sections), an imported glTF / GLB / OBJ model.',
+		actions: { lathe: 'create_lathe', tube: 'create_tube', extrude: 'extrude_shape', mesh: 'create_mesh', text: 'create_text', import: 'import_shape', path: 'create_path', vector: 'create_vector', loft: 'create_loft' }, // 78 F4 / 64-vector / 108 M3: a new ACTION, no new connector tool name
 		batch: { key: 'shapes', tool: 'create_shapes' }
 	},
 	edit_shape: {
 		title: 'Reshape or model objects',
 		summary:
-			'Change the shape of objects that exist: resize or retype in place, model faces and vertices, replace mesh data, copy or mirror, set the point an object turns about, lower the triangle count.',
-		actions: { params: 'set_geometry', mesh: 'edit_mesh', update: 'update_mesh', duplicate: 'duplicate', pivot: 'set_pivot', pivot_group: 'create_pivot', simplify: 'simplify_mesh' } // 102 M1: simplify
+			'Change the shape of objects that exist: resize or retype in place, model faces and vertices, replace mesh data, copy or mirror, set the point an object turns about, lower the triangle count, align, boolean, merge into one mesh; check = a build in words (floating, buried, open, out of scale).',
+		// 102 M1: simplify; 107b-small (S1): align / distribute, boolean, convert to mesh
+		actions: { params: 'set_geometry', mesh: 'edit_mesh', update: 'update_mesh', duplicate: 'duplicate', pivot: 'set_pivot', pivot_group: 'create_pivot', simplify: 'simplify_mesh', align: 'align_objects', boolean: 'boolean_objects', convert: 'convert_to_mesh', check: 'check_shapes' } // 108 M3: check (a read)
 	},
 	set_look: {
 		title: 'Materials, shaders, sky, light and post effects',
 		summary:
-			'How things look: materials and textures, node shaders, the sky, fog and lights, the scene\'s post effects, texture mapping and tiling, a pro look in one step, baked light; sky, light and post change the whole scene, so the host is asked first; quality = ask the person to raise THIS device\'s quality (a card on their screen, Allow / Keep) when a phone hides the post effects to stay smooth.',
+			'How things look: materials and textures, node shaders (a picture on a sphere, your own GLSL, the GLSL they make), the sky, fog and lights, the scene\'s post effects, texture mapping and tiling, a pro look in one step, baked light; sky, light and post change the whole scene, so the host is asked first; quality = ask the person to raise THIS device\'s quality (a card on their screen, Allow / Keep) when a phone hides the post effects to stay smooth.',
 		actions: {
 			material: 'set_material',
 			list_materials: 'list_materials',
@@ -327,11 +342,17 @@ export const CONNECTOR_FAMILIES = Object.freeze({
 			edit_shader: 'edit_shader',
 			assign_shader: 'assign_shader',
 			shader_nodes: 'describe_shader_nodes',
+			shader_preview: 'preview_shader', // 108 M2
+			shader_code: 'shader_code',
+			shader_glsl: 'shader_glsl',
 			post: 'set_post',
 			get_post: 'get_post',
 			post_graph: 'create_post_graph',
 			unwrap: 'uv_unwrap',
 			uv: 'set_uv',
+			// 108 V1 (lane 108-uv): UV islands in counts and bounds; move / rotate / scale / flip faces or islands
+			uv_islands: 'uv_islands',
+			uv_transform: 'transform_uv',
 			sky: 'set_sky',
 			light: 'set_light',
 			environment: 'get_environment',
@@ -346,10 +367,11 @@ export const CONNECTOR_FAMILIES = Object.freeze({
 	run: {
 		title: 'See and check what the game does',
 		summary:
-			"What the game does when it runs (inspect, validate, logs), a path-traced photo of the person's view, and what the person's own screen shows: ui = their selection, panels, camera, device and Quality (read-only), stats = the Statistics and Profiler numbers, debug = their node Debugger (breakpoints, step, watches); play = start / stop Play on their screen, press = press a HUD control or click an object as a player, with the nodes that fired.",
+			"What the game does when it runs (inspect, validate, logs), a path-traced photo of the person's view, and what the person's own screen shows: ui = their selection, panels, camera, device and Quality (read-only), stats = the Statistics and Profiler numbers, debug = their node Debugger (breakpoints, step, watches); play = start / stop Play on their screen, press = press a HUD control or click an object as a player, with the nodes that fired; record = Profiler recordings of their device (start, read in words, compare, keep); assistant = hand a task to the person's own Assistant (their AI provider), the reply as data.",
 		// 107-ui-state: ui / stats are new ACTIONS on run, no new connector tool name
-		// 107b-nodes: debug = the person's node Debugger (breakpoints, step, watches); 107b-play: play / press
-		actions: { inspect: 'inspect_runtime', validate: 'validate_scene', logs: 'logs', photo: 'take_photo', ui: 'ui_state', stats: 'scene_stats', debug: 'flow_debug', play: 'play_mode', press: 'press_game' }
+		// 107b-nodes: debug = the person's node Debugger (breakpoints, step, watches); 107b-play: play / press; 107b-perf: record; 108 U1: tree / point
+		// 108 A1: assistant = the dispatcher's own assistant_task (a connector tab answers it)
+		actions: { inspect: 'inspect_runtime', validate: 'validate_scene', logs: 'logs', photo: 'take_photo', ui: 'ui_state', stats: 'scene_stats', debug: 'flow_debug', play: 'play_mode', press: 'press_game', record: 'perf_recording', tree: 'ui_tree', point: 'point_at', assistant: 'assistant_task' }
 	},
 	assets: {
 		title: 'Images and assets',
@@ -553,6 +575,25 @@ export function listedTool(t) {
 }
 
 /**
+ * The tier of a family action in the connector listing: 1 = its fields with short text (DESCRIBED_ACTIONS), 2 = field
+ * names, structure, enums only (leanSchema), 3 = no fields (askFirstSchema) when the names alone would cost
+ * DIET.askFirst bytes or more and FIELDS_KEPT does not hold it in tier 2 (107b-tier3).
+ * @param {{name: string, inputSchema: any}} t the fine tool @returns {1 | 2 | 3}
+ */
+export function actionTier(t) {
+	if (DESCRIBED_ACTIONS.has(t.name)) return 1;
+	if (FIELDS_KEPT.has(t.name)) return 2;
+	const cost = (/** @type {any} */ x) => new TextEncoder().encode(JSON.stringify(x)).length;
+	return cost(leanSchema(t.inputSchema)) - cost(askFirstSchema(t.inputSchema)) >= DIET.askFirst ? 3 : 2;
+}
+
+/** a family action's schema in the listing, by its tier @param {{name: string, inputSchema: any}} t */
+function listedActionSchema(t) {
+	const tier = actionTier(t);
+	return tier === 1 ? dietSchema(t.inputSchema, DIET.field, '', DIET.inner) : tier === 2 ? leanSchema(t.inputSchema) : askFirstSchema(t.inputSchema);
+}
+
+/**
  * One family as one MCP tool. `{action, <action>: {...}}`; the per-action object has the fine tool's own schema.
  * A batch (mcp-shapes) adds its list at the top level — `{<key>: [...]}`, no action — so `action` is then optional.
  * @param {string} family @param {{title: string, summary: string}} f @param {[string, any][]} actions
@@ -567,13 +608,20 @@ function familyTool(family, f, actions, batch = null) {
 	// same in several actions is written once, in the family's own text; the rest is what_can_you_do {tool, action}
 	/** @param {any} t */
 	const line = (t) => sayFamilyNames(withConsent(t.description, /** @type {Record<string, string>} */ (ACTION_BRIEF)[t.name] ?? brief(String(t.description ?? '').split('\n')[0], DIET.action)));
-	const dieted = shareFields(actions.map(([action, t]) => [action, DESCRIBED_ACTIONS.has(t.name) ? dietSchema(t.inputSchema, DIET.field, '', DIET.inner) : leanSchema(t.inputSchema)]));
+	const dieted = shareFields(actions.map(([action, t]) => [action, listedActionSchema(t)]));
 	const lineOf = new Map(actions.map(([action, t]) => [action, line(t)]));
-	for (const [action, schema] of dieted.actions) properties[action] = { ...schema, description: lineOf.get(action) };
+	const tierOf = new Map(actions.map(([action, t]) => [action, actionTier(t)]));
+	for (const [action, schema] of dieted.actions) {
+		// a third-tier action with no consent field lists no `properties` at all (shareFields hands back an empty one)
+		const { properties: own, ...rest } = schema;
+		const keep = tierOf.get(action) !== 3 || Object.keys(own ?? {}).length;
+		properties[action] = { ...(keep ? schema : rest), description: lineOf.get(action) };
+	}
 	const example = actions[0][0];
+	// 107b-tier3: one sentence for the three tiers (fields with text / names only / none) and the help call
 	let description =
 		f.summary +
-		'\nCall it as {"action": "' + example + '", "' + example + '": {…its fields…}}. Fields are listed short; a rarer action lists only its field names and choices, so read it first: ' + helpCall(family, example) + ' answers all of an action, with types, limits and examples.';
+		'\nCall it as {"action": "' + example + '", "' + example + '": {…its fields…}}. An action listed with field names only, or with no fields, wants ' + helpCall(family, example).replace('"' + example + '"}', '"<action>"}') + ' first: all its fields, types, limits and examples.';
 	if (dieted.shared.length) description += '\nThe same in every action that has it: ' + dieted.shared.map(([name, text]) => name + ' = ' + text).join('; ') + '.';
 	if (batch) {
 		const list = dietSchema(batch.tool.inputSchema?.properties?.[batch.key], DIET.field);

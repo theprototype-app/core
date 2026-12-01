@@ -2,6 +2,7 @@
 // the AI connection suites. No GPU, no real keys. HTTPS with the repo's dev certificate (the
 // app is https; an http fetch would be a different failure), on its own port, so every request
 // is CROSS-ORIGIN and the CORS case is real (faultServer.cjs's shape).
+// Listens on 127.0.0.1 (test servers stay off the LAN); E2E_BIND_HOST overrides it.
 //
 //   https://localhost:<port>/<mode>/v1/models | /chat/completions
 //     ok            lists `mock-model`, answers any chat with "OK"
@@ -97,7 +98,7 @@ function startMockOpenAi(opts = {}) {
 		}
 	);
 	return new Promise((resolve) => {
-		server.listen(opts.port ?? 0, () => {
+		server.listen(opts.port ?? 0, process.env.E2E_BIND_HOST || '127.0.0.1', () => {
 			const port = /** @type {any} */ (server.address()).port;
 			resolve({
 				port,

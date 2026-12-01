@@ -243,5 +243,5 @@ h.run(async () => {
 		h.check(h.pageErrors(Q).length === 0, `N6 ${name}: no page errors`);
 		await h.closePeer(Q);
 	}
-	await browser.close();
+	await h.finish(browser);
 });

@@ -231,7 +231,7 @@ export function applyKick(data, sender, pc) {
 		// still carried it would be a failed proof — since 71 AS4 that is the collapsed row, never a
 		// card, and "Allow back" could never reach the host. Removed = the invite is over: ask plainly.
 		void inviteStoreModule().then((inv) => inv?.clearJoinInvite?.());
-		showToast(data.block ? 'You were removed from this session and cannot rejoin it.' : 'You were removed from this session.');
+		showToast(data.block ? 'You were removed from this session and cannot rejoin it.' : 'You were removed from this session.', undefined, { play: 'circle-alert' });
 		return verdict;
 	}
 	const known = /** @type {any[]} */ (get(userdata)).some((u) => u[0] === data.peer);

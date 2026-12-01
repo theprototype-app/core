@@ -1282,6 +1282,13 @@ api.scene();        // THREE.Scene
 api.objectsGroup(); // the replicated objects root (add scene content here)
 api.peerId();       // our peer id (undefined before the mesh is up)
 api.toast('hi');    // toast in the corner
+api.toast('Your team won the round', [{ label: 'Next round', action: next }], { play: true });
+                    // a PLAYER must read it: toasts are hidden while playing, so `play: true` also shows it on
+                    // the Play notice card -- under your module's name, plain, with at most ONE button (its
+                    // label cut to 20 characters) plus the close, after any notice of the app's own; at most 3
+                    // of yours wait, older ones are dropped (counted in the console). The editor toast keeps
+                    // every button. A scene script's error reaches Play the same way, under the scene's name.
+                    // A module's notice shows the module's name.
 api.haptic(0.6, 60);          // buzz the VR controllers (no-op on desktop and in Edit);
 api.haptic(0.6, 60, 'right'); // optional hand targets one controller (17-A1)
 api.hapticPattern('success'); // a named pattern (1.17, see Game feel)

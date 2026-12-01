@@ -8,7 +8,11 @@
 	// `onpress(value)` fires on EVERY press, the selected chip included — for a preset row whose
 	// re-press re-applies the preset (the Inspector's environment chips). An option may carry
 	// its own `id`.
+	// mac-keyboard-path (G5): ONE tab stop per row (roving tabindex, the pressed chip first), arrows
+	// MOVE between chips in visual order and Enter / Space press one — a press re-applies a preset
+	// and replicates, so an arrow must never press (unlike Segmented's select-on-arrow).
 	import Icon from './Icon.svelte';
+	import { roving } from '$lib/keyboardNav';
 
 	/** @typedef {{value: string, label: string, id?: string, icon?: string, count?: number|string, disabled?: boolean, title?: string, kitState?: string}} ChipOption */
 	/** @type {{options?: ChipOption[], value?: string|null, values?: string[], multiple?: boolean, deselectable?: boolean, label?: string, size?: 'md'|'sm', disabled?: boolean, onchange?: (next: any) => void, onpress?: (value: string) => void} & Record<string, any>} */
@@ -25,6 +29,8 @@
 		onpress = () => {},
 		...rest
 	} = $props();
+
+	const PILL_ROW = { item: '.chip', axis: /** @type {'both'} */ ('both'), wrap: true, selected: '[aria-pressed="true"]' };
 
 	/** @param {string} v */
 	const isOn = (v) => (multiple ? values.includes(v) : value === v);
@@ -46,7 +52,7 @@
 	}
 </script>
 
-<div class="tp-ui chips" class:chips-sm={size === 'sm'} role="group" aria-label={label || undefined} {...rest}>
+<div class="tp-ui chips" class:chips-sm={size === 'sm'} role="group" aria-label={label || undefined} {...rest} use:roving={PILL_ROW}>
 	{#each options as o (o.value)}
 		<button
 			type="button"

@@ -19,6 +19,7 @@
 	import { showConfirm } from '$lib/confirmDialog.js';
 	import { showToast } from '../../stores/appStore';
 	import { dismissTip, tipShown, TIP_TEXT_3D } from '$lib/tips.js';
+	import { roving } from '$lib/keyboardNav'; // mac-keyboard-path (G5): Flat | Solid is one tab stop, arrows between
 
 	// 64-text: the ONE text object — flat (troika) or solid (extruded) on the same record, a plain
 	// block of text (wrap, align, anchor) or text on a path; bundled fonts and Library fonts (an
@@ -210,7 +211,7 @@
 					<button class="ui-chip text-text-2" aria-label="Close the tip" onclick={() => dismissTip(TIP_TEXT_3D)}>✕</button>
 				</div>
 			{/if}
-			<span class="tp-seg" role="group" aria-label="Text style">
+			<span class="tp-seg" role="group" aria-label="Text style" use:roving={{ item: '.tp-seg-btn', axis: 'x', wrap: true, selected: '[aria-pressed="true"]' }}>
 				<button id="text-mode-flat" class="tp-seg-btn" aria-pressed={!solid} title="Flat letters: crisp at any size, outline, text on a path, per-letter colour" onclick={() => setMode('flat')}>Flat</button>
 				<button
 					id="text-mode-solid"

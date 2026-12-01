@@ -3,7 +3,9 @@
 // Until this phase the grid could hold exactly ONE thing at a time — `selected`, the
 // anchor the Properties pane reads — so there was no way to download five files, delete
 // a folder-full, export two prefabs into one model, or drag more than one card into the
-// scene. This suite covers the selection model (Ctrl / Shift / Ctrl+A / Ctrl+I / Escape),
+// scene. This suite covers the selection model (Ctrl / Shift / Ctrl+A / Ctrl+I / Escape,
+// with the PLATFORM's modifier: ControlOrMeta = Cmd on a Mac, Ctrl elsewhere -- 107b-mac-desk: a Ctrl-click on
+// macOS is a secondary click, so `Control` tested the context menu there, never the Cmd-click a Mac user makes),
 // the MARQUEE driven by a real mouse, the three card states staying apart by COMPUTED
 // colour, the batch operations with their skipped-kind report, and the drag that carries
 // N — spread by default, stacked under the new setting.
@@ -216,12 +218,12 @@ h.run(async () => {
 		JSON.stringify(await selection(page)) === JSON.stringify(['alpha.obj']),
 		`a plain click selects exactly one (${(await selection(page)).join(',')})`
 	);
-	await clickCard(page, 'charlie.obj', ['Control']);
+	await clickCard(page, 'charlie.obj', ['ControlOrMeta']);
 	h.check(
 		JSON.stringify(await selection(page)) === JSON.stringify(['alpha.obj', 'charlie.obj']),
 		`Ctrl-click ADDS (${(await selection(page)).join(',')})`
 	);
-	await clickCard(page, 'alpha.obj', ['Control']);
+	await clickCard(page, 'alpha.obj', ['ControlOrMeta']);
 	h.check(
 		JSON.stringify(await selection(page)) === JSON.stringify(['charlie.obj']),
 		`Ctrl-click on a member REMOVES it (${(await selection(page)).join(',')})`
@@ -309,7 +311,7 @@ h.run(async () => {
 	await page.waitForTimeout(200);
 	h.check((await selection(page)).length === 0, 'a plain background click clears the selection');
 
-	await page.keyboard.press('Control+a');
+	await page.keyboard.press('ControlOrMeta+a');
 	await page.waitForTimeout(250);
 	const all = await selection(page);
 	h.check(all.length === 7, `Ctrl+A takes every card in this folder (${all.length})`);
@@ -321,11 +323,11 @@ h.run(async () => {
 		`…and does NOT leak to the scene's own Ctrl+A behind the panel (${sceneSel} objects selected)`
 	);
 
-	await page.keyboard.press('Control+i');
+	await page.keyboard.press('ControlOrMeta+i');
 	await page.waitForTimeout(250);
 	h.check((await selection(page)).length === 0, 'Ctrl+I inverts a full selection to an empty one');
 	await clickCard(page, 'alpha.obj');
-	await page.keyboard.press('Control+i');
+	await page.keyboard.press('ControlOrMeta+i');
 	await page.waitForTimeout(250);
 	const inverted = await selection(page);
 	h.check(
@@ -402,12 +404,12 @@ h.run(async () => {
 	// Ctrl+drag ADDS instead of replacing
 	await clickCard(page, 'echo.obj');
 	await page.mouse.move(startX, startY);
-	await page.keyboard.down('Control');
+	await page.keyboard.down('ControlOrMeta');
 	await page.mouse.down();
 	await page.mouse.move((startX + endX) / 2, (startY + endY) / 2, { steps: 5 });
 	await page.mouse.move(endX, endY, { steps: 5 });
 	await page.mouse.up();
-	await page.keyboard.up('Control');
+	await page.keyboard.up('ControlOrMeta');
 	await page.waitForTimeout(300);
 	const added = await selection(page);
 	h.check(
@@ -463,8 +465,8 @@ h.run(async () => {
 	// ---- 7. the batch menu, and the N-item zip ---------------------------------------
 	await page.mouse.click(gb.x + gb.width - 18, gb.y + gb.height - 18);
 	await clickCard(page, 'alpha.obj');
-	await clickCard(page, 'bravo.obj', ['Control']);
-	await clickCard(page, 'charlie.obj', ['Control']);
+	await clickCard(page, 'bravo.obj', ['ControlOrMeta']);
+	await clickCard(page, 'charlie.obj', ['ControlOrMeta']);
 	const batchRows = await cardMenu(page, 'bravo.obj');
 	h.check(
 		batchRows.some((r) => /Download 3 files as \.zip/.test(r)),
@@ -516,7 +518,7 @@ h.run(async () => {
 	await page.locator('#prefabs-folder').click();
 	await page.waitForTimeout(500);
 	await clickEmptyGrid(page);
-	await page.keyboard.press('Control+a');
+	await page.keyboard.press('ControlOrMeta+a');
 	await page.waitForTimeout(250);
 	const prefabSel = await selection(page);
 	h.check(
@@ -556,7 +558,7 @@ h.run(async () => {
 	);
 	await page.waitForTimeout(400);
 	await clickEmptyGrid(page);
-	await page.keyboard.press('Control+a');
+	await page.keyboard.press('ControlOrMeta+a');
 	await page.waitForTimeout(250);
 	h.check((await selection(page)).length === 2, 'premise: both pack cards are selected');
 	await clearToasts(page);
@@ -582,8 +584,8 @@ h.run(async () => {
 	await page.waitForTimeout(500);
 	await clearToasts(page);
 	await clickCard(page, 'Sub one');
-	await clickCard(page, 'delta.obj', ['Control']);
-	await clickCard(page, 'echo.obj', ['Control']);
+	await clickCard(page, 'delta.obj', ['ControlOrMeta']);
+	await clickCard(page, 'echo.obj', ['ControlOrMeta']);
 	await page.keyboard.press('Delete');
 	await page.waitForTimeout(400);
 	// R22 round 11: the batch confirm moved out of the toast stack and into the Explorer's
@@ -647,8 +649,8 @@ h.run(async () => {
 	await page.waitForTimeout(300);
 	await clickEmptyGrid(page);
 	await clickCard(page, 'alpha.obj');
-	await clickCard(page, 'bravo.obj', ['Control']);
-	await clickCard(page, 'charlie.obj', ['Control']);
+	await clickCard(page, 'bravo.obj', ['ControlOrMeta']);
+	await clickCard(page, 'charlie.obj', ['ControlOrMeta']);
 	const payload = await page.evaluate(() => {
 		const card = [...document.querySelectorAll('#explorer-list [data-card-id]')].find(
 			(el) => (el.textContent || '').trim() === 'alpha.obj'
@@ -726,7 +728,7 @@ h.run(async () => {
 	);
 
 	// ---- 12. a view change wipes the set ---------------------------------------------
-	await clickCard(page, 'bravo.obj', ['Control']);
+	await clickCard(page, 'bravo.obj', ['ControlOrMeta']);
 	h.check((await selection(page)).length === 2, 'premise: two cards picked');
 	await page.evaluate(() => window.__tp.test.v1.explorer.activeFolder.set(null));
 	await page.waitForTimeout(400);

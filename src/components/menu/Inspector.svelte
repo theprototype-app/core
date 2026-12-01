@@ -10,6 +10,7 @@
 	import { mapPreviewUrl } from '$lib/loadGuard.js';
 	import Icon from '../ui/Icon.svelte';
 	import { showConfirm } from '$lib/confirmDialog.js';
+	import { roving, escapeReverts } from '$lib/keyboardNav'; // mac-keyboard-path (G5): pill rows, Escape in a field
 	// Unified inspector (phase 64): one drawer serves every target — mesh, group,
 	// light (from the selection) and the scene itself ($inspectorKind = 'scene').
 	// Replication messages are byte-identical to the old three panels.
@@ -350,6 +351,15 @@
 	// ($lib/fieldMenu): value-box rows, toggles and choices on their own, the rows this file
 	// draws by hand through the clip specs below, and each Section as a whole.
 	provideFieldClip();
+
+	// mac-keyboard-path (G5): a PILL ROW (a set of ui-chips: presets, steps, modes) is ONE tab stop — the pill
+	// that is on, else the first — and the arrows walk it in visual order (it wraps; Home / End reach the ends).
+	// Enter / Space press the pill, as a click does. A row of distinct COMMANDS (Frame scene · Reset view …) stays
+	// one stop per button. The same shape as Chips.svelte's own rows.
+	const PILLS = { item: '.ui-chip', axis: /** @type {'both'} */ ('both'), wrap: true, selected: '.ins-chip-on' };
+	// mac-keyboard-path-2: each such row is a named `role="group"` (its visible label) and a pill that is ON says so with
+	// `aria-pressed` (the `ins-chip-on` class alone was invisible to a screen reader). A row of presets that APPLY
+	// (a peer's environment presets) has no pressed state, so its pills carry none.
 
 	// B3 (roadmap #13): camera lens presets. Labels use the familiar full-frame
 	// focal-length vocabulary; the value set is three's VERTICAL fov in degrees
@@ -1682,16 +1692,21 @@
 	/** @param {any} patch */
 	function setPhysics(patch) {
 		// shared write path — replicates, records props undo, pokes the collider
-		// viz and live-rebuilds mid-sim colliders (CL-A A2) for EVERY caller
-		fan('Physics', (object) => setPhysicsFor(object.uuid, patch));
+		// viz and live-rebuilds mid-sim colliders (CL-A A2) for EVERY caller.
+		// card G4: a FUNCTION patch is per object (a typed `+=2` on a multi-selection)
+		fan('Physics', (object) => setPhysicsFor(object.uuid, typeof patch === 'function' ? patch(object) : patch));
 		selectedObject.update((v) => v);
 	}
 
-	/** Material parameter → the whole selection (17-D1)
+	/** Material parameter → the whole selection (17-D1); card G4: a FUNCTION value is per
+	 * object (a typed `+=0.1` on a multi-selection reads each member's own number)
 	 * @param {string} key @param {any} value */
 	function setMat(key, value) {
-		fanMat(key, (object) => setMaterialParam(object.uuid, key, value, true, slotFor(object)));
+		fanMat(key, (object) => setMaterialParam(object.uuid, key, typeof value === 'function' ? value(object) : value, true, slotFor(object)));
 	}
+	/** card G4: the `onrelative` of a material row — the per-object form of setMat
+	 * @param {string} key @returns {(apply: (old: number) => number) => void} */
+	const matRelative = (key) => (apply) => setMat(key, (/** @type {any} */ o) => apply(Number(matOf(o)[key]) || 0));
 
 	/**
 	 * Textures fan too. The writers are async (read the file, downscale, then
@@ -2074,6 +2089,7 @@
 	class={'tp-ui ins-shell fixed inset-e-0 top-16 z-(--z-side-panel) w-80 overflow-y-auto overflow-x-hidden touch-pan-y p-4 pt-0' + (bottomRounded ? ' ins-rounded-bl' : '')}
 	use:minimalScroll={{ stickyTop: ':scope > #drawer-label' }}
 	use:fieldClip={nativeFieldSpec}
+	use:escapeReverts
 	id={pane === 'scene' ? 'inspector-scene' : 'inspector'}
 	data-inspector-pane={pane}
 	data-key-scope="panel"
@@ -2238,7 +2254,7 @@
 						{/if}
 						{#each envPeerLists as [peerId, list] (peerId)}
 							<p class="ui-section-label">From {nameOf(peerId)}</p>
-							<div class="flex flex-wrap gap-1">
+							<div class="flex flex-wrap gap-1" role="group" aria-label={`${nameOf(peerId)}'s environment presets`} use:roving={PILLS}>
 								{#each list as saved (saved.name)}
 									<button
 										class="ui-chip"
@@ -2441,8 +2457,9 @@
 				>
 			</Section>
 
-			<!-- 106 S1: Lights ▸ Shadow quality (scene data, lazy row) -->
-			<Section variant="panel" label="Lights" aliases={['Shadow quality', 'Shadows', 'Soft shadows', 'Far shadows']}>{#await import('./inspector/SceneShadowSection.svelte') then m}<m.default />{/await}</Section>
+			<!-- 106 S1: Lights ▸ Shadow quality (scene data, lazy row); collapsed at first like every section but Environment
+				 and Scene look (78-int PL17, owner-approved) -->
+			<Section variant="panel" label="Lights" closed aliases={['Shadow quality', 'Shadows', 'Soft shadows', 'Far shadows']}>{#await import('./inspector/SceneShadowSection.svelte') then m}<m.default />{/await}</Section>
 
 			<!-- P6 — ONE STORY, not three. The post stack, the scene default material and
 				 per-object shaders are three LAYERS of one authored look (the look plan's own
@@ -2858,7 +2875,10 @@
 				<p class="ui-section-label">Scene track (shared)</p>
 				<!-- 38 NOTES-38 #24 (design page): the track and its Play/Stop on one row -->
 				<div class="flex items-center gap-2">
+				<!-- mac-keyboard-path (G5): the select had no name (axe select-name, critical): its label is the line above -->
 				<select
+					id="scene-music-track"
+					aria-label="Scene track (shared)"
 					class="ui-input min-w-0 flex-1"
 					value={$music.hash ?? ''}
 					onchange={(e) => {
@@ -2914,11 +2934,12 @@
 					<span class="flex-1">How this device draws the scene: <span class="text-accent underline">open Preview</span></span>
 				</button>
 				{:else}
-				<div id="view-mode-switch" class="flex flex-wrap gap-1">
+				<div id="view-mode-switch" class="flex flex-wrap gap-1" role="group" aria-label="View mode" use:roving={PILLS}>
 					{#each [['shaded', 'Shaded'], ['shaded-ao', 'Shaded + AO'], ['wireframe', 'Wireframe']] as [mode, label] (mode)}
 						{@const aoTaken = mode === 'shaded-ao' && sceneProvidesAo($scenePost)}
 						<button
 							id={'view-mode-' + mode}
+							aria-pressed={$viewMode === mode}
 							class={'ui-chip ' +
 								($viewMode === mode ? 'ins-chip-on' : '') +
 								(aoTaken ? ' cursor-not-allowed opacity-40' : '')}
@@ -2966,13 +2987,14 @@
 			     framing shortcuts and the saved views. All LOCAL, never replicated —
 			     except 36 L2's start-view hold, which is scene data (CameraHoldSetting). -->
 			<Section variant="panel" label="Camera" closed>
-				<div id="lens-presets" class="flex flex-wrap gap-1">
+				<div id="lens-presets" class="flex flex-wrap gap-1" role="group" aria-label="Lens" use:roving={PILLS}>
 					{#each LENS_PRESETS as p (p.label)}
 						<button
 							class={'ui-chip ' +
 								(Math.round($globalCamera?.fov ?? 0) === p.fov
 									? 'ins-chip-on'
 									: '')}
+							aria-pressed={Math.round($globalCamera?.fov ?? 0) === p.fov}
 							title={p.mm + 'mm equivalent · ' + p.fov + '° vertical FOV'}
 							onclick={() => {
 								if ($globalCamera) {
@@ -3180,7 +3202,7 @@
 					/>
 					<span class="text-[length:var(--fs-badge)] text-text-faint">cell · major</span>
 				</div>
-				<div class="ui-row items-center gap-1">
+				<div class="ui-row items-center gap-1" role="group" aria-label="Grid fade" use:roving={PILLS}>
 					<span class="w-20 shrink-0 text-xs text-text-muted">Fade</span>
 					{#each [['auto', 'Auto'], ['fixed', 'Fixed']] as [mode, label]}
 						<button
@@ -3188,6 +3210,7 @@
 								($gridSettings.fadeMode === mode
 									? 'ins-chip-on'
 									: '')}
+							aria-pressed={$gridSettings.fadeMode === mode}
 							title={mode === 'auto' ? 'Fade scales with the camera distance' : 'A fixed fade radius'}
 							onclick={() => setGrid({ fadeMode: mode })}>{label}</button
 						>
@@ -3233,7 +3256,7 @@
 				<!-- 16-Q2: three-way follow. The old checkbox tracked your POSITION, which
 				     is not what "follow the camera" should mean while you're looking
 				     somewhere else; Look-at centres the grid under your gaze. -->
-				<div id="grid-follow" class="ui-row items-center gap-1">
+				<div id="grid-follow" class="ui-row items-center gap-1" role="group" aria-label="Grid follows" use:roving={PILLS}>
 					<span class="w-20 shrink-0 text-xs text-text-muted">Follow</span>
 					{#each [['off', 'Off'], ['lookat', 'Look-at'], ['camera', 'Camera']] as [mode, label]}
 						<button
@@ -3241,6 +3264,7 @@
 								($gridSettings.follow === mode
 									? 'ins-chip-on'
 									: '')}
+							aria-pressed={$gridSettings.follow === mode}
 							title={mode === 'lookat'
 								? 'Centre the grid under what you are looking at (horizontal only)'
 								: mode === 'camera'
@@ -3273,13 +3297,14 @@
 				>
 				<div class="snap-row">
 					<span class="text-xs text-text-muted">Position</span>
-					<div class="snap-chips">
+					<div class="snap-chips" role="group" aria-label="Position snap step" use:roving={PILLS}>
 					{#each [0.1, 0.25, 0.5, 1] as step}
 						<button
 							class={'ui-chip ' +
 								($snapSettings.translate === step
 									? 'ins-chip-on'
 									: '')}
+							aria-pressed={$snapSettings.translate === step}
 							onclick={() => snapSettings.update((s) => ({ ...s, translate: step }))}>{step}</button
 						>
 					{/each}
@@ -3300,13 +3325,14 @@
 				</div>
 				<div class="snap-row">
 					<span class="text-xs text-text-muted">Rotation</span>
-					<div class="snap-chips">
+					<div class="snap-chips" role="group" aria-label="Rotation snap step" use:roving={PILLS}>
 					{#each [5, 15, 45, 90] as step}
 						<button
 							class={'ui-chip ' +
 								($snapSettings.rotateDeg === step
 									? 'ins-chip-on'
 									: '')}
+							aria-pressed={$snapSettings.rotateDeg === step}
 							onclick={() => snapSettings.update((s) => ({ ...s, rotateDeg: step }))}>{step}°</button
 						>
 					{/each}
@@ -3327,13 +3353,14 @@
 				</div>
 				<div class="snap-row">
 					<span class="text-xs text-text-muted">Scale</span>
-					<div class="snap-chips">
+					<div class="snap-chips" role="group" aria-label="Scale snap step" use:roving={PILLS}>
 					{#each [0.05, 0.1, 0.25] as step}
 						<button
 							class={'ui-chip ' +
 								($snapSettings.scale === step
 									? 'ins-chip-on'
 									: '')}
+							aria-pressed={$snapSettings.scale === step}
 							onclick={() => snapSettings.update((s) => ({ ...s, scale: step }))}>{step}</button
 						>
 					{/each}
@@ -3373,7 +3400,7 @@
 						{activeTargetCount === 0 ? 'none — element snap is idle' : `${activeTargetCount} on`}
 					</span>
 				</div>
-				<div class="snap-cloud">
+				<div class="snap-cloud" role="group" aria-label="Snap to" use:roving={PILLS}>
 					{#each elementTargets as target}
 						<button
 							id={'snap-target-' + target[0]}
@@ -3389,13 +3416,14 @@
 				</div>
 				<div class="snap-row">
 					<span class="text-xs text-text-muted">Radius</span>
-					<div class="snap-chips">
+					<div class="snap-chips" role="group" aria-label="Snap radius" use:roving={PILLS}>
 						{#each [15, 25, 40] as preset}
 							<button
 								class={'ui-chip ' +
 									($snapTargets.radiusPx === preset
 										? 'ins-chip-on'
 										: '')}
+								aria-pressed={$snapTargets.radiusPx === preset}
 								onclick={() => snapTargets.update((t) => ({ ...t, radiusPx: preset }))}
 								>{preset}</button
 							>
@@ -3431,13 +3459,14 @@
 				     full-width button of its own rather than a third, much wider chip -->
 				<div class="snap-row">
 					<span class="text-xs text-text-muted">Snap origin</span>
-					<div class="snap-chips">
+					<div class="snap-chips" role="group" aria-label="Snap origin" use:roving={PILLS}>
 						<button
 							id="snap-anchor-auto"
 							class={'ui-chip ' +
 								($snapTargets.anchorMode === 'auto' && $snapAnchor.mode !== 'picked'
 									? 'ins-chip-on'
 									: '')}
+							aria-pressed={$snapTargets.anchorMode === 'auto' && $snapAnchor.mode !== 'picked'}
 							title="Snap from the nearest point on the object's bounding box"
 							onclick={() => {
 								clearSnapAnchor();
@@ -3450,6 +3479,7 @@
 								($snapTargets.anchorMode === 'pivot' && $snapAnchor.mode !== 'picked'
 									? 'ins-chip-on'
 									: '')}
+							aria-pressed={$snapTargets.anchorMode === 'pivot' && $snapAnchor.mode !== 'picked'}
 							title="Snap from the object's own origin"
 							onclick={() => {
 								clearSnapAnchor();
@@ -3662,11 +3692,12 @@
 			{#if isCameraObject($selectedObject)}
 				{@const cam = cameraSpec($selectedObject)}
 				<Section variant="panel" label="Camera">
-					<div class="ui-row items-center gap-1">
+					<div class="ui-row items-center gap-1" role="group" aria-label="Camera kind" use:roving={PILLS}>
 						<span class="w-20 shrink-0 text-xs text-text-muted">Kind</span>
 						{#each [['perspective', 'Perspective'], ['orthographic', 'Orthographic']] as [kind, label]}
 							<button
 								class={'ui-chip ' + (cam.kind === kind ? 'ins-chip-on' : '')}
+								aria-pressed={cam.kind === kind}
 								onclick={() => setCameraFor($selectedObject.uuid, { kind })}>{label}</button
 							>
 						{/each}
@@ -3716,11 +3747,12 @@
 							/>
 						</div>
 					</div>
-					<div class="ui-row items-center gap-1">
+					<div class="ui-row items-center gap-1" role="group" aria-label="Framing" use:roving={PILLS}>
 						<span class="w-20 shrink-0 text-xs text-text-muted">Framing</span>
 						{#each ASPECTS as aspect}
 							<button
 								class={'ui-chip ' + (cam.aspect === aspect ? 'ins-chip-on' : '')}
+								aria-pressed={cam.aspect === aspect}
 								onclick={() => setCameraFor($selectedObject.uuid, { aspect })}>{aspect}</button
 							>
 						{/each}
@@ -4196,7 +4228,7 @@
 									     a select cannot shrink below its longest option. -->
 									<div class="ui-row items-center gap-2">
 										<span class="w-20 shrink-0 text-xs text-text-muted">{spec.label}</span>
-										<div class="flex flex-wrap gap-1">
+										<div class="flex flex-wrap gap-1" role="group" aria-label={spec.label} use:roving={PILLS}>
 											{#each spec.options ?? [] as option (option)}
 												<button
 													id={`geo-choice-${spec.key}-${option}`}
@@ -4204,6 +4236,7 @@
 														(String(geoParams.params[spec.key] ?? spec.def) === option
 															? 'ins-chip-on'
 															: '')}
+													aria-pressed={String(geoParams.params[spec.key] ?? spec.def) === option}
 													onclick={() => editGeometry(spec.key, option)}>{option}</button
 												>
 											{/each}
@@ -4330,7 +4363,8 @@
 							<DragRow step={0.02} min={0} snap={0.5} ariaLabel="Intensity"
 								value={$selectedObject.intensity}
 								mixed={lightMixed((l) => l.intensity)}
-								onchange={(v) => setLights((light) => (light.intensity = v))} />
+								onchange={(v) => setLights((light) => (light.intensity = v))}
+								onrelative={(f) => setLights((light) => (light.intensity = f(light.intensity)))} />
 						</div>
 					{/snippet}
 					</PropRow>
@@ -4342,7 +4376,8 @@
 							step={spec.step ?? 0.05}
 							value={Number($selectedObject[spec.key] ?? 0)}
 							mixed={mixed((l) => l[spec.key], lightTargets.filter((l) => typeof l[spec.key] === 'number'))}
-							onchange={(v) => setLights((light) => (light[spec.key] = v), (light) => typeof light[spec.key] === 'number')} />
+							onchange={(v) => setLights((light) => (light[spec.key] = v), (light) => typeof light[spec.key] === 'number')}
+							onrelative={(f) => setLights((light) => (light[spec.key] = f(light[spec.key])), (light) => typeof light[spec.key] === 'number')} />
 					{/each}
 
 					{#if aimsByRotation}
@@ -4725,29 +4760,29 @@
 					{#if material.type === 'MeshStandardMaterial' || material.type === 'MeshPhysicalMaterial'}
 						<SliderRow label="Roughness" resetValue={1} min={0} max={1} step={0.05} value={material.roughness}
 							mixed={matMixed((o) => matOf(o).roughness)}
-							onchange={(v) => setMat('roughness', v)} />
+							onchange={(v) => setMat('roughness', v)} onrelative={matRelative('roughness')} />
 						<SliderRow label="Metalness" resetValue={0} min={0} max={1} step={0.05} value={material.metalness}
 							mixed={matMixed((o) => matOf(o).metalness)}
-							onchange={(v) => setMat('metalness', v)} />
+							onchange={(v) => setMat('metalness', v)} onrelative={matRelative('metalness')} />
 					{/if}
 					{#if material.type === 'MeshPhysicalMaterial'}
 						<SliderRow label="Clearcoat" resetValue={0} min={0} max={1} step={0.05} value={material.clearcoat}
 							mixed={matMixed((o) => matOf(o).clearcoat)}
-							onchange={(v) => setMat('clearcoat', v)} />
+							onchange={(v) => setMat('clearcoat', v)} onrelative={matRelative('clearcoat')} />
 						<SliderRow label="Clearcoat rough" resetValue={0} min={0} max={1} step={0.05} value={material.clearcoatRoughness}
 							mixed={matMixed((o) => matOf(o).clearcoatRoughness)}
-							onchange={(v) => setMat('clearcoatRoughness', v)} />
+							onchange={(v) => setMat('clearcoatRoughness', v)} onrelative={matRelative('clearcoatRoughness')} />
 						<SliderRow label="Transmission" resetValue={0} min={0} max={1} step={0.05} value={material.transmission}
 							mixed={matMixed((o) => matOf(o).transmission)}
-							onchange={(v) => setMat('transmission', v)} />
+							onchange={(v) => setMat('transmission', v)} onrelative={matRelative('transmission')} />
 						<SliderRow label="IOR" resetValue={1.5} min={1} max={2.333} step={0.01} decimals={2} value={material.ior}
 							mixed={matMixed((o) => matOf(o).ior)}
-							onchange={(v) => setMat('ior', v)} />
+							onchange={(v) => setMat('ior', v)} onrelative={matRelative('ior')} />
 					{/if}
 					{#if material.type === 'MeshPhongMaterial'}
 						<SliderRow label="Shininess" resetValue={30} min={0} max={100} step={1} decimals={0} value={material.shininess}
 							mixed={matMixed((o) => matOf(o).shininess)}
-							onchange={(v) => setMat('shininess', v)} />
+							onchange={(v) => setMat('shininess', v)} onrelative={matRelative('shininess')} />
 					{/if}
 					{#if material.type === 'MeshNormalMaterial' || material.type === 'MeshDepthMaterial'}
 						<p class="text-[length:var(--fs-badge)] italic text-text-muted">
@@ -4884,7 +4919,8 @@
 					{#if ($selectedObject.userData.physics?.mode ?? 'auto') === 'dynamic'}
 						<SliderRow label="Mass" resetValue={1} min={0.1} max={100} step={0.1} value={$selectedObject.userData.physics?.mass ?? 1}
 							mixed={mixed((o) => o.userData.physics?.mass ?? 1)}
-							onchange={(v) => setPhysics({ mass: v })} />
+							onchange={(v) => setPhysics({ mass: v })}
+							onrelative={(f) => setPhysics((/** @type {any} */ o) => ({ mass: f(o.userData.physics?.mass ?? 1) }))} />
 					{/if}
 					<div class="ui-row items-center gap-2">
 						<span class="w-20 shrink-0 text-xs text-text-muted">Material</span>

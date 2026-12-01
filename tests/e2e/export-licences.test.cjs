@@ -104,5 +104,5 @@ h.run(async () => {
 		h.check(!entry.thirdPartyTxt, `3.${preset}.7 third-party-notices.txt itself stays out of the zip`);
 	}
 	if (EVIDENCE) fs.writeFileSync(path.join(EVIDENCE, 'probe.json'), JSON.stringify({ baseline: BASELINE, engineCopyright, probe }, null, 2));
-	await browser.close();
+	await h.finish(browser);
 });

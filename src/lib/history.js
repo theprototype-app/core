@@ -6,7 +6,7 @@ import { notifyExternalMove } from '$lib/flowRuntime';
 import { parkEditOverlays, stripEditOverlays } from '$lib/editOverlays';
 import { HISTORY_BYTES, historyBytes } from '$lib/meshBudget';
 import { withWireBatch } from '$lib/wireBatch';
-import { vectorWireElement } from '$lib/vector/vectorGate.js'; // 64-vector (a boot leaf)
+import { vectorWireElement, rebuildVectorFromRecord } from '$lib/vector/vectorGate.js'; // 64-vector (a boot leaf); 108 M3: the heavy record shapes' undo
 import { currentHistoryGesture } from '$lib/historyGesture';
 import { objectToJSON } from './slotGroups.js'; // 105: one serializer for slot groups
 
@@ -508,7 +508,10 @@ export function captureObjectSnapshot(object, quiet = false) {
 	const unpark = parkEditOverlays(object);
 	try {
 		const reference = referenceSnapshot ? referenceSnapshot(object) : null;
-		const element = reference ?? objectToJSON(object); // 105: slot groups survive undo
+		// 108 M3: a HEAVY vector shape or loft is kept as its record (no triangles; undo rebuilds them, as a peer
+		// does), so a loft past the snapshot limit as a mesh still gets its create / delete step
+		const wire = reference ? null : vectorWireElement(object);
+		const element = reference ?? (wire && !wire.geometries?.[0]?.data?.attributes?.position ? wire : objectToJSON(object)); // 105: slot groups survive undo
 		if (JSON.stringify(element).length > SNAPSHOT_LIMIT) {
 			if (!quiet) showToast('Object is too large for undo history — this step will not be undoable');
 			return null;
@@ -557,6 +560,7 @@ function applyPresence(entry, state) {
 		try {
 			object = parseCheckedObject(entry.snapshot.element, 'device', 'history');
 			stripEditOverlays(object); // an entry an older build recorded mid-session
+			rebuildVectorFromRecord(object); // 108 M3: a heavy record shape was kept without its triangles
 		} catch (error) {
 			console.log('history restore failed', error);
 			showToast('Cannot restore the object from history');
@@ -568,9 +572,14 @@ function applyPresence(entry, state) {
 		(parent ?? group).add(object);
 		pokeScene();
 		// receivers take the same ObjectLoader path as light/parent sync
-		if (peer)
-			// (64-vector: a heavy vector shape re-sends its record without the triangles — vectorGate.js)
-			peer.send({ type: 'object', element: vectorWireElement(object) ?? entry.snapshot.element, groupuuid: entry.snapshot.parentUuid ?? undefined });
+		// (64-vector: a heavy vector shape re-sends its record without the triangles — vectorGate.js)
+		const record = peer ? vectorWireElement(object) : null;
+		if (peer) peer.send({ type: 'object', element: record ?? entry.snapshot.element, groupuuid: entry.snapshot.parentUuid ?? undefined });
+		// 108 M3: ...so a build without vector shapes / lofts gets the mesh itself (vectorOldPeers decides who)
+		if (record && !record.geometries?.[0]?.data?.attributes?.position) {
+			const uuid = object.uuid;
+			void import('$lib/vector/vectorOldPeers.js').then((m) => m.scheduleOldPeerSolid(uuid));
+		}
 		return true;
 	}
 

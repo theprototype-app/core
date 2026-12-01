@@ -8,12 +8,19 @@
 //
 // Pages reach it through `peerServerConfig = {mode:'local'}` (peerServer.js), seeded with
 // `LOCAL_PEER_STORAGE` — never by guessing from the page's hostname.
+//
+// LOOPBACK ONLY. The server is unauthenticated, and peer's own default host is '::' (every
+// interface), so it listens on 127.0.0.1 unless LOCAL_SIGNAL_HOST says otherwise
+// (e.g. LOCAL_SIGNAL_HOST=0.0.0.0 for a rig whose browser reaches this machine over the LAN
+// rather than through the Playwright tunnel). Pages and signalUp() dial 'localhost', which
+// may resolve to ::1 first; Chromium and node (autoSelectFamily) both fall back to 127.0.0.1.
 const fs = require('fs');
 const path = require('path');
 const https = require('https');
 const { spawn } = require('child_process');
 
 const SIGNAL_PORT = 9001;
+const SIGNAL_HOST = process.env.LOCAL_SIGNAL_HOST || '127.0.0.1';
 const ROOT = path.resolve(__dirname, '..', '..');
 const LOCAL_PEER_STORAGE = { peerServerConfig: JSON.stringify({ mode: 'local' }) };
 
@@ -45,7 +52,7 @@ async function ensureSignalServer() {
 	const crt = path.join(ROOT, 'certs', 'localhost.crt');
 	if (!fs.existsSync(bin)) throw new Error('the `peer` devDependency is missing — run npm ci');
 	if (!fs.existsSync(key)) throw new Error('certs/localhost.key missing — copy certs/ from another checkout');
-	const child = spawn(process.execPath, [bin, '--port', String(SIGNAL_PORT), '--sslkey', key, '--sslcert', crt], {
+	const child = spawn(process.execPath, [bin, '--host', SIGNAL_HOST, '--port', String(SIGNAL_PORT), '--sslkey', key, '--sslcert', crt], {
 		cwd: ROOT,
 		stdio: 'ignore'
 	});
@@ -71,4 +78,4 @@ function stopSignalServer(child) {
 	}
 }
 
-module.exports = { SIGNAL_PORT, LOCAL_PEER_STORAGE, signalUp, ensureSignalServer, stopSignalServer };
+module.exports = { SIGNAL_PORT, SIGNAL_HOST, LOCAL_PEER_STORAGE, signalUp, ensureSignalServer, stopSignalServer };

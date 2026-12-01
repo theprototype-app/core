@@ -477,6 +477,13 @@ export default {
 			type: 'constrainttarget', label: 'Set Constraint Target', defaults: { constraint: '1' },
 			sockets: { out: 'effect', in: { target: 'object' } },
 			card: 'EffectNode'
+		},
+		// 65: switch / tune the object's Walk on legs while it runs (a LOCAL override like the two above; the walk itself
+		// is in Inspector > Constraints, and what moves the body sets its speed)
+		{
+			type: 'walkonlegs', label: 'Walk on Legs', defaults: { on: true, pace: 1, mode: '' },
+			sockets: { out: 'effect', in: { on: 'boolean', pace: 'number' } },
+			card: 'EffectNode'
 		}
 	]
 };

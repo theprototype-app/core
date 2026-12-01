@@ -20,7 +20,7 @@ import { nodeEvalOf } from './nodes/index.js'; // 2.0 N1: evalNodeBody dispatche
 import { isIndexValuedKind } from './hudKinds';
 import { moduleEffects, moduleFrameTasks } from './moduleSDK';
 import { moduleValueNodes, moduleNodeInputs, evalModuleValueNode } from './moduleNodeIO';
-import { runScript, runScriptValue, runPlayerScript, reportScriptProblems, clearScriptError } from './scriptRuntime';
+import { runScript, runScriptValue, runPlayerScript, reportScriptProblems, clearScriptError, setScriptSceneName } from './scriptRuntime';
 import { builtinCodeActive, mergePlayerResult } from './builtinCode.js'; // 36-fb-code (F5): a leaf
 import { scriptInputs, scriptOutputs, isScriptValue, coerceInput, SCRIPT_API_VERSION } from './scriptIO'; // 34 D3: a leaf
 import { findNodeDef } from './customNodes';
@@ -146,7 +146,7 @@ import { runParkHooks } from './parkHooks.js'; // 68: extra parks (prop tracks),
 import { INPUT_LETTERS, socketCount, opFolds, foldMath, foldGate, switcherItems, switcherHandle, switcherIndexOf, switcherRadioIndex } from './variadicNodes.js';
 import { blendSpeedWeights, smoothWeights, clipForSlot } from './tpanim/blendSpeed.js'; // 57 M3 (a leaf)
 import { newTracker, trackPose } from './avatars/locomotion.js'; // 57 M3: a stream-safe speed (a leaf)
-import { setConstraintOverride } from './rig/constraintHub.js'; // 102 M7 (the solver loads on first use)
+import { setConstraintOverride, setServoCommand, servoStatus, servoOwners } from './rig/constraintHub.js'; // 102 M7 (the solver loads on first use); 65-servo
 import { isManySelector, resolveTargets, selectorKey, selectorCoreNow, loadSelectorCore } from './selectorPick.js'; // 102b-flows (a leaf; the resolver is lazy)
 
 // H3: inputRuntime is reached via a PRIMED dynamic import (the moduleSDK
@@ -641,7 +641,9 @@ animateInEditor.subscribe((on) => (editorMotionOn = on));
  */
 // 36-fb F25: a rotor on a DYNAMIC body during a run drives it with torque (no pose write)
 // 85 N4: the light nodes write intensity / colour only
-const POSE_FREE_EFFECTS = new Set(['setcolor', 'setuniform', 'constraintweight', 'constrainttarget', 'deviceparam', 'notetrigger', 'rotor', 'lightswitch', 'lightintensity', 'lightcycle', 'windsway', 'waterflow', 'highlight']);
+/** 65-servo: effects that only steer the constraint runtime (no pose, no flow base) */
+const CONSTRAINT_EFFECTS = new Set(['constraintweight', 'constrainttarget', 'jointtarget']);
+const POSE_FREE_EFFECTS = new Set(['setcolor', 'setuniform', 'constraintweight', 'constrainttarget', 'walkonlegs', 'deviceparam', 'notetrigger', 'rotor', 'lightswitch', 'lightintensity', 'lightcycle', 'windsway', 'waterflow', 'highlight', 'jointtarget']);
 
 /** @param {any} object */
 function captureBase(object) {
@@ -3382,6 +3384,7 @@ export function writingBasePose(uuid, write) {
 // node types that produce an OUTPUT value (not a scene effect)
 export const valueTypes = [
 	'animfinished',
+	'jointreached', // 65-servo: a servo finished its move
 	'number', 'vector3', 'toggle', 'random', 'time', 'math', 'compare', 'gate',
 	'loop', 'timer', 'distance', 'proximity', 'onclick', 'counter', // 134
 	'maprange', 'select', // 4.6
@@ -4938,6 +4941,95 @@ function tweenStamps(node, ctx, restDir = 0) {
 	};
 }
 
+// --- 65-servo: Set Joint Target / Joint Reached Target -------------------------------------------
+
+/**
+ * The servo a node names: its number in the object's stack (1 = the first constraint), its id, or
+ * empty = the first servo. @param {any} list @param {any} pick
+ */
+function pickServo(list, pick) {
+	if (!Array.isArray(list)) return null;
+	const want = String(pick ?? '').trim();
+	const n = Number(want);
+	const c = !want ? list.find((/** @type {any} */ x) => x?.kind === 'servo') : Number.isInteger(n) && n >= 1 ? list[n - 1] : list.find((/** @type {any} */ x) => x?.id === want);
+	return c && c.kind === 'servo' && typeof c.id === 'string' ? c : null;
+}
+
+/** a trigger stamp (synced seconds of the session day) as session ms, the same number on every peer @param {number} stamp */
+function sessionMsOfStamp(stamp) {
+	const now = sessionNow();
+	if (!synced) return Math.round(now - (syncedNow() - stamp) * 1000);
+	let at = Math.floor(now / 86400000) * 86400000 + stamp * 1000;
+	if (at - now > 43200000) at -= 86400000;
+	else if (now - at > 43200000) at += 86400000;
+	return Math.round(at);
+}
+
+/** (node|object) -> the command a Set Joint Target holds: its goal, speed and start @type {Map<string, {stamp: number | null, value: number, speed: number | undefined, at: number}>} */
+const jointLatches = new Map();
+
+/**
+ * What a Set Joint Target commands this frame. A wired trigger latches the value at its newest stamp
+ * (the move starts AT the stamp, so peers agree to the frame); never pulsed = no command (the servo
+ * keeps its own goal). Unwired, a changed value starts a move when this peer sees it.
+ * @param {any} anim @param {string} uuid @param {any} data @param {any} ctx
+ */
+function jointCommand(anim, uuid, data, ctx) {
+	const value = Number(data.value);
+	if (!Number.isFinite(value)) return null;
+	const speed = Number(data.speed) > 0 ? Number(data.speed) : undefined;
+	const key = anim.id + '|' + uuid;
+	let held = jointLatches.get(key);
+	if (edgesInto(edges, anim.id).some((/** @type {any} */ e) => e.targetHandle === 'trigger')) {
+		const stamp = freshStamp(anim, handleStamp(anim, 'trigger', ctx));
+		if (stamp === null) return null;
+		if (!held || held.stamp !== stamp) jointLatches.set(key, (held = { stamp, value, speed, at: sessionMsOfStamp(stamp) }));
+	} else if (!held || held.stamp !== null || Math.abs(held.value - value) > 1e-9 || held.speed !== speed) {
+		jointLatches.set(key, (held = { stamp: null, value, speed, at: Math.round(sessionNow()) }));
+	}
+	return { value: held.value, at: held.at, ...(held.speed ? { speed: held.speed } : {}) };
+}
+
+/** (node|object|servo) -> the arrival we last saw (fired or seeded) @type {Map<string, number>} */
+const jointArrivals = new Map();
+
+/**
+ * Joint Reached Target: a pulse when a servo's move ends, stamped with its ARRIVAL time (every peer
+ * derives the same one). First sight seeds a move that already ended, so a load or a join fires
+ * nothing for history.
+ */
+function updateJointReached() {
+	const reach = nodes.filter((/** @type {any} */ n) => n.type === 'jointreached');
+	if (!reach.length) {
+		if (jointArrivals.size) jointArrivals.clear();
+		if (jointLatches.size) for (const key of [...jointLatches.keys()]) if (!nodeById(nodes, key.split('|')[0])) jointLatches.delete(key);
+		return;
+	}
+	const servos = servoOwners();
+	if (!servos.length) return;
+	const now = sessionNow();
+	for (const node of reach) {
+		const pick = String(node.data?.constraint ?? '').trim();
+		const owner = implicitOwnerOf(node);
+		for (const { uuid, id, index } of servos) {
+			if (pick && pick !== id && Number(pick) !== index + 1) continue;
+			if (owner !== uuid && !reachesObjectSelector(node.id, uuid)) continue;
+			const st = servoStatus(uuid, id, now);
+			if (!st) continue;
+			const key = node.id + '|' + uuid + '|' + id;
+			const seen = jointArrivals.get(key);
+			if (seen === undefined) {
+				jointArrivals.set(key, st.moving ? -Infinity : st.arrive);
+				continue;
+			}
+			if (st.moving || st.arrive <= seen) continue;
+			jointArrivals.set(key, st.arrive);
+			noteFired(node, uuid);
+			applyNodeTrigger(node.id, stampFromWallClock(st.arrive), false);
+		}
+	}
+}
+
 /** @param {any} object @param {any} base @param {any} anim @param {number} time @param {any} ctx */
 function applyAnimation(object, base, anim, time, ctx) {
 	const data = resolveInputs(anim, nodes, edges, time, ctx);
@@ -5234,6 +5326,24 @@ function applyAnimation(object, base, anim, time, ctx) {
 				} else if (typeof data.target === 'string' && data.target) setConstraintOverride(object.uuid, c.id, { target: { uuid: data.target } });
 			}
 		}
+	} else if (anim.type === 'walkonlegs') {
+		// 65: the object's walk (its first `walk` constraint) on / off, pace and stepping mode, LOCAL per peer and refreshed
+		// every frame like the two above (off = weight 0: the legs rest); no message (the graph replicates)
+		const list = object.userData?.constraints;
+		const c = Array.isArray(list) ? list.find((/** @type {any} */ x) => x?.kind === 'walk') : null;
+		if (c && typeof c.id === 'string') {
+			const pace = Number(data.pace);
+			setConstraintOverride(object.uuid, c.id, {
+				weight: data.on === false || data.on === 0 ? 0 : 1,
+				walk: { ...(Number.isFinite(pace) && pace > 0 ? { pace } : {}), ...(data.mode === 'distance' || data.mode === 'clock' ? { mode: data.mode } : {}) }
+			});
+		}
+	} else if (anim.type === 'jointtarget') {
+		// 65-servo: a servo's FLOW command (rig/servoCore), LOCAL on every peer from the replicated
+		// graph and re-asserted every frame (the same command again changes nothing); no message
+		const c = pickServo(object.userData?.constraints, data.constraint);
+		const cmd = c ? jointCommand(anim, object.uuid, data, ctx) : null;
+		if (c && cmd) setServoCommand(object.uuid, c.id, cmd);
 	} else if (anim.type === 'setuniform') {
 		// SH7: drive a shader-graph uniform from a behaviour graph. LOCAL per peer, exactly
 		// like setcolor above: the VALUE arrives through the flow graph, which is already
@@ -5926,6 +6036,18 @@ function runTick(now) {
 			});
 			return;
 		}
+		// 65-servo: an object driven ONLY by constraint effects (Set Constraint Weight / Target, Set Joint
+		// Target) gets no flow base: those write no pose, and the constraint runtime keeps the authored pose
+		// itself. A flow base captured while the object stood posed would be put back by every park, so a
+		// save or a GLTF export carried the constrained pose as authored.
+		if (anims.every((/** @type {any} */ a) => CONSTRAINT_EFFECTS.has(a.type))) {
+			if (baseState.has(uuid)) {
+				restoreBase(object, /** @type {any} */ (baseState.get(uuid)));
+				baseState.delete(uuid);
+			}
+			anims.forEach((/** @type {any} */ anim) => applyAnimation(object, null, anim, effectTime(time), ctx));
+			return;
+		}
 		if (!baseState.has(uuid)) baseState.set(uuid, captureBase(object));
 		const base = baseState.get(uuid);
 		// reset to base, then let each animation add its offset
@@ -6149,6 +6271,7 @@ function runTick(now) {
 	// the same replicated trigger stamps, so every peer takes the same decisions.
 	updateGameNodes(time, ctx);
 	updatePlayEdgeNodes(time, ctx); // 78 F13: On Play start / stop
+	if (!paused) updateJointReached(); // 65-servo: a servo finished its move (derived on every peer)
 	updateDialogueNodes(time, ctx); // 92-dialogue GC6 (lazy)
 	hoverTargetUuids(); // 78 F2: cached on the graph; starts the hover input the first time one is watched
 	// 48 D1: the kit and the behaviours keep their own (live) clocks through a debugger pause, and
@@ -6377,7 +6500,10 @@ function safeRunTick(now) {
 			showInfoToast(
 				'flow-paused',
 				'Flow runtime paused after repeated errors. Your scene is intact; fix the node and resume.',
-				[{ label: 'Resume', action: () => resumeFlowRuntime() }]
+				[{ label: 'Resume', action: () => resumeFlowRuntime() }],
+				undefined,
+				undefined,
+				{ play: 'triangle-alert' } // mac-play-notices: a script error that stopped the game, seen in Play
 			);
 		}
 		return false;
@@ -6497,7 +6623,10 @@ export function startFlowRuntime() {
 	// beside its ref above)
 	import('./possess').then((m) => (possessRef = m));
 	// 21-F4: the travel node's loader + the allplayers verdict channel
-	import('./levels').then((m) => (levelsRef = m));
+	import('./levels').then((m) => {
+		levelsRef = m;
+		setScriptSceneName(() => String(get(m.currentLevel)?.name ?? '')); // mac-play-notices-2: a script error's source line
+	});
 	// 24-A A2: the knock's hit feed drives On Hit. PRIMED for the same reason as physics:
 	// knock.js imports physics, which imports this module.
 	import('./knock').then((m) => m.registerHitListener((hit, local) => fireObjectHit(hit, local)));

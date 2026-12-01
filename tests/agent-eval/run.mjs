@@ -33,7 +33,7 @@ fs.mkdirSync(dir, { recursive: true });
 const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-eval-'));
 
 /** calls that only look never count against a request */
-const READS = new Set(['list_scene', 'status', 'screenshot', 'where_are_users', 'describe_node_types', 'what_can_you_do', 'list_materials', 'get_material', 'describe_shader_nodes', 'get_post', 'wait_for_edit', 'search_assets', 'list_hud', 'get_environment', 'inspect_runtime', 'validate_scene', 'logs', 'list_fonts', 'ui_state', 'list_sequences', 'list_clips']);
+const READS = new Set(['list_scene', 'status', 'screenshot', 'where_are_users', 'describe_node_types', 'what_can_you_do', 'list_materials', 'get_material', 'describe_shader_nodes', 'get_post', 'wait_for_edit', 'search_assets', 'list_hud', 'get_environment', 'inspect_runtime', 'validate_scene', 'logs', 'list_fonts', 'ui_state', 'ui_tree', 'list_sequences', 'list_clips', 'uv_islands', 'check_shapes', 'shader_glsl']);
 
 const SYSTEM =
 	'You are Claude in the claude.ai app, talking with a person (often by voice). The theprototype connector is connected to their open ' +
@@ -86,6 +86,7 @@ const matches = (want, c, before) =>
 	(!want.with || [].concat(want.with).every((/** @type {string} */ k) => (c.keys ?? []).includes(k) || (c.inner ?? []).includes(k))) &&
 	(!want.do || c.do === want.do) && // 107b-play
 	(!want.state || c.state === want.state) && // 107b-layout
+	(!want.view || c.view === want.view) && // 108 V1: screenshot's view
 	!c.error &&
 	(!want.after || before.some((b) => b.tool === want.after)) &&
 	(!want.set || (c.sets ?? []).some((/** @type {string} */ p) => new RegExp(want.set).test(p))) &&
@@ -93,14 +94,16 @@ const matches = (want, c, before) =>
 /** @param {any} c */
 // 104: the person's tools read on some actions only (files list/read, scene list), the tab's own rule
 // 107b H1: undo_last {history} / {preview} only read
-// 107b P1: run {play, do: status} only reads; 107b-layout: show layout {state: list} only reads
-const isRead = (c) => READS.has(c.tool) || READS.has(c.fine) || personToolReads(c.tool, { action: c.action, state: c.state }) || (c.tool === 'undo_last' && (c.keys ?? []).some((k) => k === 'history' || k === 'preview')) || (c.fine === 'play_mode' && c.do === 'status');
+// 107b P1: run {play, do: status} only reads; 107b-layout: show layout {state: list} only reads; 107b-perf: run {record} status / list / read / compare
+const isRead = (c) => READS.has(c.tool) || READS.has(c.fine) || personToolReads(c.tool, { action: c.action, state: c.state }) || (c.tool === 'undo_last' && (c.keys ?? []).some((k) => k === 'history' || k === 'preview')) || (c.fine === 'play_mode' && c.do === 'status') || (c.fine === 'perf_recording' && personToolReads('perf_recording', { do: c.do }));
 
 /** @param {any} r @param {any[]} calls @returns {'pass'|'partial'|'fail'} */
 export function score(r, calls) {
 	for (let i = 0; i < calls.length; i++) {
 		if (!r.pass.some((w) => matches(w, calls[i], calls.slice(0, i)))) continue;
-		const wrongFirst = calls.slice(0, i).some((c) => c.error || !isRead(c));
+		// 108 A1: `first` = the call a row expects before its pass call (a hand-over before its reply: true), never wrong
+		const expected = (/** @type {any} */ c) => !!r.first && !c.error && matches(r.first, c, []);
+		const wrongFirst = calls.slice(0, i).some((c) => (c.error || !isRead(c)) && !expected(c));
 		return wrongFirst ? 'partial' : 'pass';
 	}
 	if ((r.partial ?? []).some((w) => calls.some((c, i) => matches(w, c, calls.slice(0, i))))) return 'partial';

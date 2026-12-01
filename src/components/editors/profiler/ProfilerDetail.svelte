@@ -24,6 +24,7 @@
 		BUDGET,
 		spanOf
 	} from '$lib/perf/profilerModel.js';
+	import { roving, SEG_ROW } from '$lib/keyboardNav'; // mac-keyboard-path-2: a tp-seg pill row is one tab stop
 	import { liveSourceTris } from './profilerScene.js';
 	import { minimalScroll } from '$lib/ui/minimalScroll.js';
 
@@ -165,7 +166,7 @@
 
 <div class="flex h-full min-h-0 flex-col">
 	<div class="flex shrink-0 items-center gap-2 pb-1">
-		<div class="tp-seg pf-tabs" role="group" aria-label="What the selection cost">
+		<div class="tp-seg pf-tabs" role="group" aria-label="What the selection cost" use:roving={SEG_ROW}>
 			{#each TABS as t (t.key)}
 				<button
 					class="tp-seg-btn"

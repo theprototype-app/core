@@ -7,6 +7,7 @@
 	//  · AR: the file is built first so its size is shown, then downloaded; textures capped at 2k.
 	// Keys: Enter exports / downloads, Esc closes, 1 / 2 / 3 pick STL / 3MF / USDZ.
 	import ModalDialog from '../ui/ModalDialog.svelte';
+	import { roving, SEG_ROW } from '$lib/keyboardNav'; // mac-keyboard-path-2: a tp-seg pill row is one tab stop
 	import UiButton from '../ui/Button.svelte';
 	import { export3dDialog } from '$lib/makerDialogs';
 
@@ -91,7 +92,9 @@
 		if (e.key === 'Escape') {
 			e.preventDefault();
 			close();
-		} else if (e.key === 'Enter') {
+		} else if (e.key === 'Enter' && !(/** @type {any} */ (e.target)?.closest?.('button, a[href], select'))) {
+			// mac-keyboard-path-2: Enter on a BUTTON is that button (a format or scope pill, Cancel): it used to
+			// export from any of them, and preventDefault kept the pill from being pressed at all
 			e.preventDefault();
 			run();
 		} else if (!typing && ['1', '2', '3'].includes(e.key)) {
@@ -109,12 +112,12 @@
 
 <ModalDialog title={format === 'usdz' ? 'Export for AR' : 'Export for 3D printing'} bind:open modal={false} onkeydown={onKey} oncancel={close} width="sm">
 	<div id="export3d-dialog" class="flex flex-col gap-3 text-sm" data-format={format} data-parts={facts?.parts ?? 0} data-open-edges={facts?.openEdges ?? 0}>
-		<div class="tp-seg self-start" role="group" aria-label="File format">
+		<div class="tp-seg self-start" role="group" aria-label="File format" use:roving={SEG_ROW}>
 			{#each FORMATS as f (f.id)}
 				<button type="button" class="tp-seg-btn" id={'export3d-format-' + f.id} aria-pressed={format === f.id} title={f.tip} onclick={() => (format = /** @type {any} */ (f.id))}>{f.label}</button>
 			{/each}
 		</div>
-		<div class="tp-seg self-start" role="group" aria-label="What to export">
+		<div class="tp-seg self-start" role="group" aria-label="What to export" use:roving={SEG_ROW}>
 			<button type="button" class="tp-seg-btn" id="export3d-scope-selection" aria-pressed={scope === 'selection'} disabled={!target?.uuids} title={target?.uuids ? 'Only the selected objects, where they stand' : 'Select something first to export only that'} onclick={() => (scope = 'selection')}>Selection</button>
 			<button type="button" class="tp-seg-btn" id="export3d-scope-scene" aria-pressed={scope === 'scene'} title="Every visible mesh in the scene" onclick={() => (scope = 'scene')}>Whole scene</button>
 		</div>

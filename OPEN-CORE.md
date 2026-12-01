@@ -436,7 +436,11 @@ and is **1**; a peer that sends no `proto` speaks 1 (every build up to 1.65).
   shaders" while one is connected and the scene holds a slot shader), `ck` (1.89, 108 clip-keys: an authored
   clip on a model root may key its nodes with `@<node>/` channels; a peer without it keeps the clip and does not
   pose it, and Edit as keys tells the person "People on older versions will not see this motion until you save
-  it as a clip file"). Read a flag from `peerCaps`; absent =
+  it as a clip file"), `lat` (111 deform: an object may carry a lattice deformation in `userData.lattice`, edited
+  through `objectParameters` with `parameter: 'lattice' | 'latticePt' | 'latticeForm'`; a peer without it keeps the
+  block an object arrived with, saves it back untouched, draws the plain mesh and hears none of those edits, so
+  Apply, which bakes the shape into the mesh and removes the block, is refused in words while one is linked).
+  Read a flag from `peerCaps`; absent =
   the peer does not have it.
 - **Inbound limits (F4):** each peer has a per-second budget of messages and bytes and an `object`
   size cap ([src/lib/wireBudget.js](src/lib/wireBudget.js) `LIMITS`, set at >= 4x the measured

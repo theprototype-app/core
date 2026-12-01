@@ -69,7 +69,7 @@
 	import { splinePlaceFromRay, splineToolActive, finishSpline } from '$lib/splineTool';
 	import { flattenPicking, flattenPickClick } from '$lib/flattenActions';
 	import { onLodProxyMoved, onLodProxyDragChanged } from '$lib/lodLevelEdit';
-	// SPIKE mac-deform-lattice: the lattice deformer's frame tick + its control-point proxy
+	// 111 deform: the lattice deformer's frame tick + its control-point proxy
 	import { tickLattices } from '$lib/lattice/latticeRuntime.js';
 	import { updateLatticeEdit, onLatticeProxyMoved, onLatticeProxyDragChanged } from '$lib/lattice/latticeEdit.js';
 	import { splineEditObject, splineEditClick, splineEditRightClick, exitSplineEdit, beginRadiusDrag, radiusDragMove, endRadiusDrag, radiusDragActive, onSplineProxyMoved, onSplineProxyDragChanged, tickSplineEdit } from '$lib/splineEdit';
@@ -483,7 +483,7 @@
 		tickTextPathsLazy($objectsGroup, performance.now()); // 64 D2: letters follow their carriers (and linked paths)
 		tickSprites2dLazy($objectsGroup, camera.current, renderer, performance.now()); // 64-2d (frames + the parallax view camera)
 		tickAnimationPreview(); // Animation window: local transform preview (not synced)
-		tickLattices($objectsGroup); // SPIKE mac-deform-lattice: after every clip writer above (blends, keyed forms, matrices)
+		tickLattices($objectsGroup); // 111 deform: after every clip writer above (blends, keyed forms, matrices)
 		updateLatticeEdit(); // the cage follows the drawn pose
 		tickSequences(); // 48 S2: shots / clips / audio / events of running sequences
 		// 102 M7: constraints + IK, after every animation runtime above (mixers, clips, the sequencer's
@@ -561,7 +561,7 @@
 				onLodProxyDragChanged(event.value);
 				return;
 			}
-			// SPIKE mac-deform-lattice: one control point: ONE lattice write per drag, never a move
+			// 111 deform: one control point: ONE lattice write per drag, never a move
 			if (object.userData?.isLatticeProxy) {
 				onLatticeProxyDragChanged(event.value);
 				return;
@@ -1924,7 +1924,7 @@
 			onLodProxyMoved();
 			return;
 		}
-		// SPIKE mac-deform-lattice: a control point's proxy: the pose follows locally; the release commits
+		// 111 deform: a control point's proxy: the pose follows locally; the release commits
 		if ($TControls.object?.userData?.isLatticeProxy) {
 			$TControls.visible = true;
 			onLatticeProxyMoved();

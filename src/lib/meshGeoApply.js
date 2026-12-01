@@ -133,8 +133,11 @@ function toFloats(data) {
  * @param {any} [faceTris] P9 stored topology, CSR half two — the flat triangle run
  * @param {any} [colors] mcp-shapes: per-vertex colours (3 per vertex), same wire shapes as positions;
  *   omitted = carry the previous colours when the vertex count is unchanged (else white)
+ * @param {any} [normals] 111 deform-core-2: the normals to KEEP (3 per vertex, same wire shapes as positions; Apply of a
+ *   deformation sends the bent source normals, so hard and smooth edges stay as they were). Absent, or not exactly
+ *   one per vertex = recompute, as every mesh edit does (and as an older peer does with this message)
  */
-export function applyMeshGeo(uuid, positions, groups, uvs, faceCounts, faceTris, colors) {
+export function applyMeshGeo(uuid, positions, groups, uvs, faceCounts, faceTris, colors, normals) {
 	const object = lookupEditable(uuid); // A8: also finds the collider-edit proxy
 	if (!object) return;
 	const floats = toFloats(positions);
@@ -142,11 +145,14 @@ export function applyMeshGeo(uuid, positions, groups, uvs, faceCounts, faceTris,
 	geometry.setAttribute('position', new THREE.BufferAttribute(floats, 3));
 	const previous = object.geometry;
 	const smooth = !!(object.userData.terrain || object.userData.shading === 'smooth');
+	// 111 deform-core-2: normals the sender asked to keep win over every recompute below
+	const kept = normals == null ? null : toFloats(normals);
 	// 99 K5: a MOVE (same triangles, some corners elsewhere) updates only the touched normals, from the previous
 	// geometry's — the live grab's own policy (triFrame.normalPlan), so a peer and an undo land the same normals as
 	// the editor that made the move, authored normals elsewhere stay byte-identical, and a stroke on a dense mesh
 	// skips the full recompute. Anything else recomputes in full, as before.
-	if (!incrementalNormals(geometry, previous, smooth)) {
+	if (kept && kept.length && kept.length === floats.length) geometry.setAttribute('normal', new THREE.BufferAttribute(kept, 3));
+	else if (!incrementalNormals(geometry, previous, smooth)) {
 		geometry.computeVertexNormals();
 		// T-2: terrain reads smooth, not faceted — average normals across
 		// position-welded vertices (deterministic: every peer derives the same

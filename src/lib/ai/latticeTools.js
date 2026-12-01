@@ -1,4 +1,4 @@
-// SPIKE mac-deform-lattice (c): THE AI'S HANDS ON THE LATTICE. No new connector tool name:
+// 111 DEFORM: THE AI'S HANDS ON THE LATTICE. No new connector tool name:
 //   edit_shape {action: 'deform'} = deform_shape   put a lattice on an object and shape it (preset or points); Apply; remove
 //   edit_shape {action: 'form'}   = shape_form     save / apply (= blend) / delete / list named forms
 // and timeline {action: 'keys'} (key_object) + animate_parts take `form` / `deform` in a key (timelineCore.js), so
@@ -65,6 +65,8 @@ export const LATTICE_AI_TOOLS = [
 export const LATTICE_PROMPT =
 	'\nShape without mesh editing: deform_shape puts a lattice on an object (squash, stretch, bend, twist, taper, skew, or your own control points); shape_form keeps named forms and blends between them; key_object keys take form / deform, so a bounce with squash and stretch is one call.';
 
+const NEWER = 'Made with a newer version of the app: kept and shared, but this version cannot show or edit this deformation.';
+
 /** @param {any} ref */
 function findObject(ref) {
 	const group = get(objectsGroup);
@@ -72,10 +74,12 @@ function findObject(ref) {
 	return group?.getObjectByProperty('uuid', want) ?? group?.children.find((/** @type {any} */ c) => c.name === want) ?? group?.getObjectByName(want) ?? null;
 }
 
-/** the block in the tool's words @param {any} o */
-function describe(o) {
+/** the block in the tool's words @param {any} o @param {any} C latticeCore */
+function describe(o, C) {
 	const lat = o.userData.lattice;
 	if (!lat) return { object: o.uuid, name: o.name, lattice: null };
+	// made with a newer version: kept on the object, not drawn, not editable here
+	if (C.latticeIsNewer(lat) || !Array.isArray(lat.p) || !Array.isArray(lat.n) || !lat.box) return { object: o.uuid, name: o.name, lattice: 'newer', note: NEWER };
 	const moved = [];
 	for (let i = 0; i < lat.p.length; i += 3) if (lat.p[i] || lat.p[i + 1] || lat.p[i + 2]) moved.push(i / 3);
 	return {
@@ -112,6 +116,8 @@ export async function latticeTool(name, args) {
 	const L = await import('../lattice/latticeActions.js');
 	const C = await import('../lattice/latticeCore.js');
 	const uuid = o.uuid;
+	// a block this version cannot read is never touched from here (a newer app made it and will read it again)
+	if (C.latticeIsNewer(o.userData.lattice) && !(name === 'shape_form' && a.op === 'list')) return { error: '"' + o.name + '": ' + NEWER };
 
 	if (name === 'deform_shape') {
 		if (a.remove === true) {
@@ -121,9 +127,9 @@ export async function latticeTool(name, args) {
 		}
 		if (a.apply === true && a.preset === undefined && a.points === undefined) {
 			if (!o.userData.lattice) return { error: '"' + o.name + '" has no lattice to apply' };
-			const r = await L.applyLattice(uuid);
-			if (!r.ok) return { error: r.refused?.length ? 'a skinned model bakes only with order "pre" (with "post" the result depends on the pose of the moment)' : 'nothing to apply' };
-			return { object: uuid, applied: true, meshes: r.meshes, note: 'the shape is in the mesh now and the lattice is gone' };
+			const r = await L.applyLattice(uuid, { quiet: true });
+			if (!r.ok) return { error: r.why ?? 'nothing to apply' };
+			return { object: uuid, applied: true, meshes: r.meshes, note: 'the shape is in the mesh now and the lattice is gone. One undo step brings both back.' };
 		}
 		if (a.preset !== undefined && !PRESETS.includes(String(a.preset))) return { error: 'preset: ' + PRESETS.join(', ') };
 		if (a.axis !== undefined && !['x', 'y', 'z'].includes(String(a.axis))) return { error: 'axis: x, y or z' };
@@ -133,24 +139,35 @@ export async function latticeTool(name, args) {
 			n = a.lattice;
 		}
 		const had = !!o.userData.lattice;
-		const made = L.addLattice(uuid, { ...(n ? { n } : {}), ...(a.smooth !== undefined ? { mode: a.smooth ? 'bez' : 'tri' } : {}), ...(a.order ? { order: a.order } : {}) });
-		if (!made) return { error: '"' + o.name + '" has no mesh to deform (an empty group, a light, a camera)' };
-		if (a.preset !== undefined) L.presetLattice(uuid, String(a.preset), a.amount === undefined ? 0.3 : Number(a.amount), a.axis ?? 'y');
-		else if (a.points !== undefined) {
-			const c = cleanPoints(a.points, C.pointCount(made.n));
-			if ('error' in c) return c;
-			L.setLatticePoints(uuid, c.points);
+		// ONE undo step for the call: the lattice, its shape and the bake (our own batch, unless the caller holds one)
+		const H = await import('../history');
+		const own = !H.historyBatchOpen();
+		if (own) H.beginHistoryBatch();
+		try {
+			const made = L.addLattice(uuid, { ...(n ? { n } : {}), ...(a.smooth !== undefined ? { mode: a.smooth ? 'bez' : 'tri' } : {}), ...(a.order ? { order: a.order } : {}), quiet: true });
+			// refused with the reason in words: an instanced object, an object with no mesh
+			if (!made) return { error: '"' + o.name + '": ' + (L.latticeRefusal(uuid) || 'it has no mesh to deform (an empty group, a light, a camera)') };
+			if (a.preset !== undefined) L.presetLattice(uuid, String(a.preset), a.amount === undefined ? 0.3 : Number(a.amount), a.axis ?? 'y');
+			else if (a.points !== undefined) {
+				const c = cleanPoints(a.points, C.pointCount(made.n));
+				if ('error' in c) return c;
+				L.setLatticePoints(uuid, c.points);
+			}
+			const leftOut = L.latticeLeftOut(uuid);
+			if (a.apply === true) {
+				const r = await L.applyLattice(uuid, { quiet: true });
+				if (!r.ok) return { ...describe(o, C), applied: false, why: r.why, note: 'shaped, not baked: the lattice is still on the object' };
+				return { object: uuid, applied: true, meshes: r.meshes, ...(leftOut ? { leftOut } : {}), note: 'shaped and baked into the mesh. One undo step.' };
+			}
+			return { ...describe(o, C), made: !had, ...(leftOut ? { leftOut } : {}), note: 'non-destructive: the mesh is untouched (apply: true bakes it). take_photo shows it. One undo step.' };
+		} finally {
+			if (own) H.endHistoryBatch('Deform');
 		}
-		if (a.apply === true) {
-			const r = await L.applyLattice(uuid);
-			return { object: uuid, applied: r.ok, meshes: r.meshes, note: 'shaped and baked into the mesh' };
-		}
-		return { ...describe(o), made: !had, note: 'non-destructive: the mesh is untouched (apply: true bakes it). take_photo shows it. One undo step.' };
 	}
 
 	if (name === 'shape_form') {
 		const op = String(a.op ?? '');
-		if (op === 'list') return describe(o);
+		if (op === 'list') return describe(o, C);
 		if (!o.userData.lattice) return { error: '"' + o.name + '" has no lattice yet: deform_shape {object} first' };
 		const lat = C.normalizeLattice(o.userData.lattice);
 		if (!lat) return { error: 'its lattice cannot be read' };
@@ -170,7 +187,7 @@ export async function latticeTool(name, args) {
 			}
 			const saved = L.saveLatticeForm(uuid, nm, offsets);
 			if (!saved) return { error: 'an object keeps at most ' + C.FORMS_MAX + ' forms' };
-			return { ...describe(o), saved: nm, note: 'apply it with op apply, or key it: key_object {keys: [{t, form: "' + nm + '"}]}' };
+			return { ...describe(o, C), saved: nm, note: 'apply it with op apply, or key it: key_object {keys: [{t, form: "' + nm + '"}]}' };
 		}
 		if (op === 'apply') {
 			const nm = String(a.name ?? '').trim().toLowerCase();
@@ -181,7 +198,7 @@ export async function latticeTool(name, args) {
 		}
 		if (op === 'delete') {
 			if (!L.deleteLatticeForm(uuid, String(a.name ?? ''))) return { error: 'no form "' + a.name + '" (it has: ' + L.latticeFormsOf(uuid).join(', ') + ')' };
-			return describe(o);
+			return describe(o, C);
 		}
 		return { error: 'op: save, apply, delete or list' };
 	}
@@ -201,7 +218,7 @@ export async function prepareDeformKeys(o, keys) {
 	if (!Array.isArray(keys) || !keys.some((k) => k && (k.deform !== undefined || k.form !== undefined))) return { keys, made: [] };
 	const L = await import('../lattice/latticeActions.js');
 	const C = await import('../lattice/latticeCore.js');
-	if (!o.userData.lattice && !L.addLattice(o.uuid, { n: [2, 2, 2] })) return { error: '"' + o.name + '" has no mesh to deform' };
+	if (!o.userData.lattice && !L.addLattice(o.uuid, { n: [2, 2, 2], quiet: true })) return { error: '"' + o.name + '": ' + (L.latticeRefusal(o.uuid) || 'it has no mesh to deform') };
 	/** @type {string[]} */
 	const made = [];
 	const out = [];

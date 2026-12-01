@@ -5729,8 +5729,9 @@ function withFaces(state) {
 }
 
 /** @param {string} uuid @param {ArrayLike<number>} positions @param {any[] | null} [groups]
- * @param {ArrayLike<number> | null} [uvs] @param {ArrayLike<number> | null} [colors] */
-function broadcastMeshGeo(uuid, positions, groups, uvs, colors) {
+ * @param {ArrayLike<number> | null} [uvs] @param {ArrayLike<number> | null} [colors]
+ * @param {ArrayLike<number> | null} [normals] the normals the receiver keeps (111 deform-core-2; absent = it recomputes) */
+function broadcastMeshGeo(uuid, positions, groups, uvs, colors, normals) {
 	// P9: the topology rides as OPTIONAL sibling fields read off the object we just
 	// committed to — that is the partition by construction, so no call site has to
 	// thread it through. An older peer ignores the fields and re-derives, exactly as it
@@ -5741,6 +5742,7 @@ function broadcastMeshGeo(uuid, positions, groups, uvs, colors) {
 		groups,
 		uvs,
 		colors,
+		normals,
 		faceFields: facesWireFields(readStoredFaces(lookupEditable(uuid)?.geometry))
 	});
 }
@@ -5862,7 +5864,7 @@ export function commitMesh(c) {
 		const had = c.carryColors ? lookupEditable(uuid)?.geometry?.attributes?.color : null;
 		if (had && before && typeof before === 'object' && before.colors == null && before.positions?.length === had.count * 3) before = { ...before, colors: Array.from(had.array) };
 		const packed = c.faces?.length ? packFaces(c.faces) : null;
-		applyMeshGeo(uuid, positions, groups, uvs, packed?.faceCounts, packed?.faceTris, after.colors);
+		applyMeshGeo(uuid, positions, groups, uvs, packed?.faceCounts, packed?.faceTris, after.colors, after.normals);
 		const now = c.carryColors ? lookupEditable(uuid)?.geometry?.attributes?.color : null;
 		if (now && after.colors == null) after = { ...after, colors: Array.from(now.array) };
 	}
@@ -5871,7 +5873,7 @@ export function commitMesh(c) {
 	// live geometry and never re-emits the entry arrays
 	if (uuid === editSession.uuid) editSession.edited = true;
 	if (c.wireFaces === 'none') sendMeshGeo(uuid, positions, { groups, uvs });
-	else broadcastMeshGeo(uuid, positions, groups, uvs, bare ? undefined : after.colors);
+	else broadcastMeshGeo(uuid, positions, groups, uvs, bare ? undefined : after.colors, bare || c.apply !== 'object' ? undefined : after.normals);
 	if (c.stampFaces)
 		after = withFacesOn(c.apply === 'session' ? FS.object : lookupEditable(uuid), {
 			positions,
@@ -8069,6 +8071,7 @@ registerHistoryKind('meshgeo', (entry, state) => {
 	const groups = state?.positions ? state.groups : undefined;
 	const uvs = state?.positions ? state.uvs : undefined;
 	const colors = state?.positions ? state.colors : undefined; // mcp-shapes
+	const normals = state?.positions ? state.normals : undefined; // 111 deform-core-2: Apply keeps its normals through undo / redo
 	// P9: topology travels INSIDE the state object (A5), and only for producers that
 	// authored one. Packed here so the replay and the re-broadcast agree byte for byte
 	// (99 K2: history keeps it packed already — `faceCounts`/`faceTris` — or as `faces`).
@@ -8078,12 +8081,12 @@ registerHistoryKind('meshgeo', (entry, state) => {
 	const sel = entry.selection;
 	const undoing = state === entry.before;
 	if (sel && undoing) sel.after = captureSelection(entry.uuid);
-	applyMeshGeo(entry.uuid, positions, groups, uvs, packed?.faceCounts, packed?.faceTris, colors);
+	applyMeshGeo(entry.uuid, positions, groups, uvs, packed?.faceCounts, packed?.faceTris, colors, normals);
 	// 99 K4: an undo / redo of a kernel op's step brings its element IDs back with it
 	if (state?.ids) noteGeometryIds(entry.uuid, state.ids);
 	if (sel) restoreCapturedSelection(undoing ? sel.before : sel.after, entry.uuid);
 	// the one meshgeo sender; the topology is the STATE's, never the object's carry-over
-	sendMeshGeo(entry.uuid, positions, { groups, uvs, colors, faceFields: packed });
+	sendMeshGeo(entry.uuid, positions, { groups, uvs, colors, normals, faceFields: packed });
 	return true;
 });
 

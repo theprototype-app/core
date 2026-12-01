@@ -145,7 +145,7 @@ function stateBytes(state, seen) {
 	if (Array.isArray(state) || ArrayBuffer.isView(state)) return arrayBytes(state, seen); // a bare positions array
 	if (typeof state !== 'object') return 0;
 	let total = 0;
-	for (const key of ['positions', 'uvs', 'colors', 'faceTris', 'faceCounts']) total += arrayBytes(state[key], seen);
+	for (const key of ['positions', 'uvs', 'colors', 'normals', 'faceTris', 'faceCounts']) total += arrayBytes(state[key], seen);
 	if (Array.isArray(state.faces))
 		for (const face of state.faces) total += (face?.length ?? 0) * 4;
 	if (state.ids) total += arrayBytes(state.ids.cornerVertex, seen) + arrayBytes(state.ids.triFace, seen);

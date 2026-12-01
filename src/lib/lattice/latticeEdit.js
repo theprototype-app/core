@@ -1,4 +1,4 @@
-// SPIKE mac-deform-lattice — THE CAGE AND THE GIZMO ON ONE CONTROL POINT (the lodLevelEdit shape).
+// 111 DEFORM — THE CAGE AND THE GIZMO ON ONE CONTROL POINT (the lodLevelEdit shape).
 //
 // While an object's lattice is being edited, a scene-root helper draws the cage (lines between neighbouring points)
 // and a dot per control point, following the DRAWN pose every frame. A press on a dot puts the app's transform gizmo

@@ -1,5 +1,5 @@
 // @ts-nocheck
-// SPIKE mac-deform-lattice: the lattice maths (latticeCore.js, a pure leaf).
+// 111 deform: the lattice maths (latticeCore.js, a pure leaf).
 import { describe, it, expect } from 'vitest';
 import {
 	normalizeLattice, makeLattice, resampleLattice, restPoint, evalUvw, deformPoints, latticeGlsl, presetOffsets,
@@ -24,10 +24,13 @@ function affineOffsets(lat, M, t) {
 }
 
 describe('lattice core', () => {
-	it('normalizes: counts clamp to 2..5, a wrong-length point list becomes rest, junk is null', () => {
+	// 111 deform-core: this row used to clamp a count of 9 to 5 and read an unknown mode as trilinear. Both now mean
+	// "made with a newer version" (latticeProduct.test.js): the block is kept as it is, not bent into a shape its
+	// author never made. What is still clamped is a count UNDER 2, which no version writes.
+	it('normalizes: a count under 2 clamps to 2, a wrong-length point list becomes rest, junk is null', () => {
 		expect(normalizeLattice(null)).toBe(null);
 		expect(normalizeLattice({ n: [2, 2], box: BOX })).toBe(null);
-		const lat = normalizeLattice({ n: [1, 9, 3], mode: 'nope', box: BOX, p: [1, 2, 3] });
+		const lat = normalizeLattice({ n: [1, 5, 3], box: BOX, p: [1, 2, 3] });
 		expect(lat.n).toEqual([2, 5, 3]);
 		expect(lat.mode).toBe('tri');
 		expect(lat.p.length).toBe(2 * 5 * 3 * 3);

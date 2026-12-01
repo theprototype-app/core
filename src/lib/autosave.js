@@ -52,6 +52,7 @@ import { disposeTree, keepSet } from './disposeTree';
 import { safeStorage, storageIsolated } from './safeStorage';
 import { registerMetricSource } from './sceneBudget';
 import { objectToJSON } from './slotGroups.js'; // 105: one serializer for slot groups
+import { markLatticesDirty } from './lattice/latticeMark.js'; // 111 deform
 
 // Crash safety: snapshots of the scene (GLTF json), the node graph and the
 // camera go to IndexedDB — debounced 30s after any change plus a 3-minute
@@ -667,6 +668,7 @@ function restoreMultiMaterial(entries) {
 		const parent = twin.parent ?? group;
 		parent.remove(twin);
 		parent.add(mesh);
+		markLatticesDirty(); // 111 deform
 		// 27-G: the twin was parsed from the GLTF snapshot moments ago and is now replaced,
 		// so nothing else refers to its buffers — but compute a keep set anyway, and AFTER
 		// the add, so a resource the two happen to share is protected.

@@ -185,7 +185,7 @@ export function notShownText(kinds) {
 }
 
 /** the vertex deformers fxCover.js has a TSL twin for (vertexDeform.js kinds) */
-export const DEFORM_COVERED = Object.freeze(['jiggle', 'bodywave', 'windsway', 'waterflow', 'lattice']); // SPIKE mac-deform-lattice: lattice
+export const DEFORM_COVERED = Object.freeze(['jiggle', 'bodywave', 'windsway', 'waterflow', 'lattice']); // 111 deform: lattice
 
 /**
  * Which effect the Cinematic view draws itself (fxCover.js), from the object and its CURRENT material:

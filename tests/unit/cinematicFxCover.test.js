@@ -118,7 +118,7 @@ describe('fxCoverKind', () => {
 		expect(fxCoverKind(n, new W.MeshBasicNodeMaterial())).toBe(null);
 	});
 	it('covers a deformed mesh only when every deformer on it has a TSL twin', () => {
-		expect(DEFORM_COVERED).toEqual(['jiggle', 'bodywave', 'windsway', 'waterflow']);
+		expect(DEFORM_COVERED).toEqual(['jiggle', 'bodywave', 'windsway', 'waterflow', 'lattice']); // 111 deform: the lattice has a TSL twin (position only)
 		for (const k of DEFORM_COVERED) {
 			const mesh = deformedMesh([k]);
 			expect(fxCoverKind(mesh, mesh.material, deformKinds)).toBe('deform');

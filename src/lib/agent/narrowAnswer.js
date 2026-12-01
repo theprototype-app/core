@@ -208,9 +208,10 @@ function sayAll(objects, added, removed) {
 /**
  * One object's entry from its two snapshots (null when nothing about it changed and no hint names it).
  * @param {ObjectSnap | null | undefined} before @param {ObjectSnap | null | undefined} after @param {string[]} [hint] words the tool itself gives
+ * @param {string[]} [otherwise] words for an object the tool says it changed when the snapshots show no difference
  * @returns {any | null}
  */
-export function changedObject(before, after, hint = []) {
+export function changedObject(before, after, hint = [], otherwise = []) {
 	const snap = after ?? before;
 	if (!snap) return null;
 	/** @type {string[]} */
@@ -225,7 +226,9 @@ export function changedObject(before, after, hint = []) {
 		const moved = isVec(before.position) && isVec(after.position) && !sameVec(before.position, after.position);
 		const turned = Array.isArray(before.quaternion) && Array.isArray(after.quaternion) ? angleDeg(before.quaternion, after.quaternion) : 0;
 		const scaled = isVec(before.scale) && isVec(after.scale) && !sameVec(before.scale, after.scale);
-		const reshaped = !sameCounts(before.counts, after.counts) || (before.shape !== undefined && after.shape !== undefined && before.shape !== after.shape);
+		// a side read without its mesh (a light snapshot) says nothing about the shape
+		const counted = !!before.counts && !!after.counts && !sameCounts(before.counts, after.counts);
+		const reshaped = counted || (before.shape !== undefined && after.shape !== undefined && before.shape !== after.shape);
 		if (moved) {
 			what.push('moved');
 			entry.position = { before: /** @type {number[]} */ (before.position).map(r3), after: /** @type {number[]} */ (after.position).map(r3) };
@@ -251,12 +254,13 @@ export function changedObject(before, after, hint = []) {
 		if (before.visible !== undefined && after.visible !== undefined && before.visible !== after.visible) what.push(after.visible ? 'shown' : 'hidden');
 	}
 	for (const w of hint) if (!what.includes(w)) what.push(w);
+	if (!what.length) what.push(...otherwise);
 	if (!what.length) return null;
 	if (bb || ba) entry.bounds = { ...(bb ? { before: bb } : {}), ...(ba ? { after: ba } : {}) };
 	const sb = sizeOf(bb);
 	const sa = sizeOf(ba);
 	if (sb && sa && !sameVec(sb, sa)) entry.size = { before: sb, after: sa };
-	if (before && after && !sameCounts(before.counts, after.counts)) entry.counts = { before: before.counts ?? {}, after: after.counts ?? {} };
+	if (before?.counts && after?.counts && !sameCounts(before.counts, after.counts)) entry.counts = { before: before.counts, after: after.counts };
 	return entry;
 }
 
@@ -265,10 +269,11 @@ const snaps = (v) => (v instanceof Map ? [...v.values()] : Array.isArray(v) ? v 
 
 /**
  * The `changed` block from the snapshots of a call: every object that is new, gone or different.
- * `hints` gives words a tool knows that a snapshot cannot show ("keyed", "wired"), by uuid.
+ * `hints` gives words a tool knows that a snapshot cannot show ("keyed", "wired"), by uuid; `otherwise` gives words
+ * used only when nothing else about that object changed ("edited": the tool says it updated it).
  * @param {Map<string, ObjectSnap> | ObjectSnap[] | Record<string, ObjectSnap>} before the objects the call could touch, before it ran
  * @param {Map<string, ObjectSnap> | ObjectSnap[] | Record<string, ObjectSnap>} after the same objects and the new ones, after (a removed one is absent)
- * @param {{hints?: Record<string, string[]>}} [options]
+ * @param {{hints?: Record<string, string[]>, otherwise?: Record<string, string[]>}} [options]
  */
 export function changedFrom(before, after, options = {}) {
 	const was = new Map(snaps(before).map((s) => [s.uuid, s]));
@@ -278,7 +283,7 @@ export function changedFrom(before, after, options = {}) {
 	/** the snapshots behind each entry, for the sums @type {{b?: ObjectSnap, a?: ObjectSnap}[]} */
 	const pairs = [];
 	for (const uuid of new Set([...was.keys(), ...now.keys()])) {
-		const entry = changedObject(was.get(uuid), now.get(uuid), options.hints?.[uuid]);
+		const entry = changedObject(was.get(uuid), now.get(uuid), options.hints?.[uuid], options.otherwise?.[uuid]);
 		if (!entry) continue;
 		entries.push(entry);
 		pairs.push({ b: was.get(uuid), a: now.get(uuid) });

@@ -82,6 +82,7 @@ import { RIG_TOOL_NAMES, RIG_AI_TOOLS, RIG_PROMPT, rigTool } from './rigTools.js
 import { TIMELINE_TOOL_NAMES, TIMELINE_AI_TOOLS, TIMELINE_PROMPT, timelineTool } from './timelineTools.js'; // 107b T1: sequences, clips, keys
 import { beginAiEdit, endAiEdit } from '../sceneEditBy.js'; // 78-int PL13: "changed by Claude (AI)"
 import { PERSON_TOOL_NAMES, PERSON_AI_TOOLS, runPersonTool } from './personTools.js'; // 104 C1-C3: files, show, scene
+import { beginChanged, endChanged } from './changedProbe.js'; // 110: the `changed` block on every editing tool's answer
 
 // AI tool layer (roadmap #10, A4). Maps OpenAI-style function calls onto the
 // existing REPLICATED mutation surface — every tool applies locally AND broadcasts
@@ -1295,6 +1296,26 @@ async function runAiTool(rawName, rawArgs, opts) {
 	// F-1: a viewer's edits never reach anyone, so refuse instead of reporting success
 	const refusal = viewerToolRefusal(name, isViewer());
 	if (refusal) return refusal;
+	// 110: what the call changed, as data (objects, what, bounds and size before and after, counts), measured here
+	// for every editing tool; a probe that fails never costs the call its answer
+	/** @type {ReturnType<typeof beginChanged>} */
+	let probe = null;
+	try {
+		probe = beginChanged(name, args, opts, animatedBaseOf);
+	} catch {
+		probe = null;
+	}
+	const result = await dispatchAiTool(name, args, opts, rawName, physics);
+	if (!probe) return result;
+	try {
+		return endChanged(probe, args, result, animatedBaseOf);
+	} catch {
+		return result;
+	}
+}
+
+/** the tools themselves @param {string} name @param {any} args @param {ToolOpts | undefined} opts @param {string} rawName @param {boolean} physics @returns {Promise<any>} */
+async function dispatchAiTool(name, args, opts, rawName, physics) {
 	try {
 		switch (name) {
 			case 'list_scene':

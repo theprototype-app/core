@@ -97,19 +97,37 @@ h.run(async () => {
 		if (idPaths(e, others).length) editSaw++;
 	}
 	console.log('  scanned (read scope): ' + scanned.join(' '));
-	// the ERROR path (claude:9): a read-scope call that fails with another person's id in its message. The candidates
-	// echo the id they were given; the edit-scope answer is the premise (the id IS in the message there)
+	// a call nobody answered was not scanned (a loaded slot: 30 s without a reply): the walk counts answers only
+	const silent = scanned.filter((x) => x.endsWith('(no answer)'));
+	if (!RECORD) h.check(silent.length === 0, `every read-scope call was answered (${silent.length} without an answer${silent.length ? ': ' + silent.join(' ') : ''})`);
+	// the ERROR path (claude:9): a read-scope call that really FAILS with another person's id in its message. These
+	// tools quote the `object` / `sequence` they were given in their failure ('no object "<id>"'). The premise is the
+	// tool's OWN failure text, read from the tab's executor: the edit-scope answer cannot be it, since every error
+	// frame, with edit access too, has left through scrubErrorText since 107-int (the roster's ids and names), which is
+	// why the first form of this row (the id in the edit-scope message) could never hold.
+	const rawFail = (tool, args) => B.page.evaluate(([t, a]) => window.__tp.test.v1.aiTools.executeAiTool(t, a).then((r) => String(r?.error ?? ''), (e) => 'threw: ' + String(e?.message ?? e)), [tool, args]);
 	let errPremise = 0;
-	for (const [tool, args] of [['get_material', { uuid: cId }], ['uv_islands', { uuid: cId }], ['inspect_runtime', { uuid: cId }], ['check_shapes', { uuids: [cId] }], ['list_clips', { uuid: cId }]]) {
-		const e = await ask(tool, args, 'edit');
-		if (!(e?.type === 'error' && JSON.stringify(e).toLowerCase().includes(cId.toLowerCase()))) continue;
+	for (const [tool, args] of [['inspect_runtime', { object: cId }], ['list_clips', { object: cId }], ['list_sequences', { sequence: cId }], ['rig', { action: 'list', object: cId }], ['animate_parts', { action: 'joints', object: aId }]]) {
+		const who = args.object ?? args.sequence;
+		const raw = await rawFail(tool, args);
+		if (!raw.toLowerCase().includes(who.toLowerCase())) {
+			console.log(`  (no premise for ${tool}: its own failure does not quote the id: ${raw.slice(0, 100)})`);
+			continue;
+		}
 		errPremise++;
 		const r = await ask(tool, args, 'read');
 		const hits = idPaths(r, others);
+		const message = String(r?.error?.message ?? '');
 		if (RECORD) console.log(`RECORD error ${tool} [${r?.error?.code ?? r?.type}] ${hits.length ? hits.join(' | ') : 'no other id'}`);
-		else h.check(r?.type === 'error' && hits.length === 0, `read ${tool} that fails: its error names nobody (${r?.error?.code}: ${String(r?.error?.message ?? '').slice(0, 120)})`);
+		else {
+			h.check(r?.type === 'error' && hits.length === 0, `read ${tool} that fails: its error names nobody (${r?.error?.code}: ${message.slice(0, 120)})`);
+			// the same failure, with the id replaced (not some other refusal that never held it)
+			h.check(/another person/.test(message), `read ${tool} that fails: it is the tool's own failure, the id replaced (own text: ${raw.replace(new RegExp(who, 'gi'), '<id>').slice(0, 80)})`);
+		}
+		const e = await ask(tool, args, 'edit');
+		console.log(`   REPORT error ${tool} with edit access [${e?.error?.code ?? e?.type}]: ${idPaths(e, others).length} id hit(s) (error frames are scrubbed for every scope since 107-int)`);
 	}
-	if (!RECORD) h.check(errPremise >= 1, `error-path premise: ${errPremise} read tool(s) fail with the given id in the edit-scope message`);
+	if (!RECORD) h.check(errPremise >= 3, `error-path premise: ${errPremise} read tool(s) really fail with another person's id in their own message`);
 	// the scan can see an id when one is there (status / where_are_users / list_scene name the others with edit access)
 	h.check(editSaw >= 2, `positive control: with edit access the same scan finds the others' ids in ${editSaw} replies`);
 	h.check(scanned.length === CALLS.length, `${CALLS.length} read-scope calls scanned`);

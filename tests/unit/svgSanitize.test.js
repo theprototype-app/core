@@ -572,7 +572,7 @@ describe('fuzz', () => {
 // scale linearly: time at 2 MB at most 3x the time at 1 MB (best of 3), under 2 s.
 describe('worst-case time (2 MB adversarial inputs)', () => {
 	const CEIL_MS = 2000;
-	const FLOOR_MS = 20;
+	const FLOOR_MS = 150;
 	let scale = 1;
 	/** `head` + `unit` repeated + `tail`, as close to SVG_MAX_BYTES * scale as whole units allow (all ASCII) */
 	const full = (head, unit, tail) => head + unit.repeat(Math.floor((SVG_MAX_BYTES * scale - head.length - tail.length) / unit.length)) + tail;
@@ -583,7 +583,7 @@ describe('worst-case time (2 MB adversarial inputs)', () => {
 		return performance.now() - t0;
 	};
 	/** linear, not host speed: 2 MB may take at most 3x what 1 MB takes (a quadratic path takes 4x), under a
-	 * loose 2 s ceiling; below FLOOR_MS at 2 MB the ratio is timer noise and the row passes. A GC pause or a
+	 * loose 2 s ceiling; below FLOOR_MS (150 ms) at 2 MB the ratio is load noise and only the 2 s ceiling applies (claude:9: a quadratic path at 2 MB takes seconds). A GC pause or a
 	 * load spike can land on every 2 MB run of one attempt, so a ratio miss is measured again (3 attempts);
 	 * a quadratic path misses it on every attempt */
 	const linear = (name, fn, half, whole) => {

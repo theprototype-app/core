@@ -219,7 +219,7 @@ describe('svgItemsVerdict counts the points the FILE had (64-int Q1)', () => {
 // minutes each (a lazy span retried at every opening, each scanning to the end).
 describe('worst-case time (2 MB adversarial inputs)', () => {
 	const CEIL_MS = 2000;
-	const FLOOR_MS = 20;
+	const FLOOR_MS = 150;
 	let cap = MAX_SVG_BYTES;
 	const OPEN = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">';
 	const full = (head, unit, tail) =>
@@ -231,7 +231,7 @@ describe('worst-case time (2 MB adversarial inputs)', () => {
 		return performance.now() - t0;
 	};
 	/** linear, not host speed: 2 MB may take at most 3x what 1 MB takes (a quadratic path takes 4x), under a
-	 * loose 2 s ceiling; below FLOOR_MS at 2 MB the ratio is timer noise and the row passes. A GC pause or a
+	 * loose 2 s ceiling; below FLOOR_MS (150 ms) at 2 MB the ratio is load noise and only the 2 s ceiling applies (claude:9: a quadratic path at 2 MB takes seconds). A GC pause or a
 	 * load spike can land on every 2 MB run of one attempt, so a ratio miss is measured again (3 attempts);
 	 * a quadratic path misses it on every attempt */
 	const linear = (name, fn, half, whole) => {

@@ -56,12 +56,14 @@ h.run(async () => {
 		const f = window.__tp.test.v1.faceEdit;
 		const THREE = window.__tp.test.v1.THREE;
 		const box = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1));
-		const dense = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 32));
+		const dense = new THREE.Mesh(new THREE.SphereGeometry(1, 64, 32));
 		return { cap: f.VR_FACE_CAP, boxOk: f.vrFaceEditable(box), denseOk: f.vrFaceEditable(dense) };
 	});
-	// D7: raised default (user-editable setting); a 32x32 sphere (1984 tris)
-	// still refuses
-	h.check(cap.cap === 1000, 'default VR face cap is 1000 triangles (D7, user-editable)');
+	// D7: raised default (user-editable setting); a sphere over the cap
+	// still refuses.
+	// ce9056fa (R2-R5, ceilings measured) raised VR_FACE_CAP to 2500, so the dense probe is a 64x32
+	// sphere (3968 tris); the old 32x32 one (1984) is under the cap now and editable
+	h.check(cap.cap === 2500, `default VR face cap is 2500 triangles (D7, user-editable) (${cap.cap})`);
 	h.check(cap.boxOk === true && cap.denseOk === false, 'a box is editable, a dense sphere is refused');
 
 	// --- VR flow: enter mode, arm op, highlight, commit an extrude ---

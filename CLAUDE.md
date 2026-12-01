@@ -161,7 +161,7 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   batch; a mesh that was drawn smooth is marked `shading: 'smooth'`. REFUSED IN WORDS (`latticeRefusal(uuid)`, a toast
   for a person, the `error` for the AI): an animated model (its save is the original file), an instanced or batched
   mesh, a block made with a newer version, and while a peer without the `lat` capability is linked (it would take the
-  baked mesh and keep the block: a scene saved there would be bent twice here).
+  baked mesh and keep the block: a scene saved there would be bent twice here). KNOWN LIMIT: the mesh commit RECOMPUTES normals, so the shape is exact but a flat low-poly mesh or one with hard AND smooth edges changes its shading at Apply (spike rows shapes 2.3 / 4.3 hold it under a ceiling; carrying normals = a `normals` field on meshgeo, not built).
   · VERSIONS: a block has no `v` while it is 1. `latticeIsNewer` (a higher `v`, an unknown mode or order, more than 5
   points on an axis) = MADE WITH A NEWER VERSION: `normalizeLattice` returns null, every writer leaves it as it came,
   nothing draws it, one toast says so; unknown fields inside a readable block ride along (2,000 characters).

@@ -214,7 +214,11 @@ h.run(async () => {
 		h.check(applied?.ok && applied.meshes === info.meshes, '2.2 Apply on a model bakes every mesh (a mesh commit each; the spike baked in place): ' + JSON.stringify(applied));
 		const baked = await grab();
 		const par = await delta(gpu, baked);
-		h.check(par < Math.max(150, moved * 0.015), `2.3 PARITY, LIT: GPU frame equals the baked model (positions, normals by the Jacobian, shadow): ${par} px differ against ${moved} px`);
+		// 111 core, KNOWN LIMIT. Before: lit parity within 1.5 % (the spike baked in place and carried the authored normals
+		// by the Jacobian: 76 px on its base). Now: Apply goes through the mesh commit (one undo step, replicated, saved),
+		// which RECOMPUTES normals, so the shape is exact (lattice-core apply.13, unlit) and the shading differs at the
+		// model's hard edges. This row holds that difference under 3 % of the deformed pixels (measured 796 px, 1.8 %).
+		h.check(par < moved * 0.03, `2.3 LIT after Apply, KNOWN LIMIT: the baked model's normals are recomputed, its shading differs from the lattice's frame by ${par} px against ${moved} px (under 3 %)`);
 		await hide(lamp, true);
 	}
 
@@ -383,7 +387,10 @@ h.run(async () => {
 		const applied = await lat(page, 'latticeActions', 'applyLattice', trio);
 		const baked = await grab();
 		const par = await delta(movedMember, baked);
-		h.check(applied?.ok && applied.meshes === 3 && par < Math.max(150, moved * 0.015), `4.3 Apply on the group bakes all three (lit parity ${par} px against ${moved} px): ${JSON.stringify(applied)}`);
+		// 111 core, KNOWN LIMIT (see 2.3). Before: lit parity within 1.5 % (203 px on the spike's base). Now: the box comes
+		// out flat-shaded per triangle and the cone loses its smooth side or its hard base edge (measured 5,084 to 5,567 px,
+		// 7.5 to 8.2 %); the shape itself is exact (lattice-core apply.9, unlit). Held under 10 %.
+		h.check(applied?.ok && applied.meshes === 3 && par < moved * 0.1, `4.3 Apply on the group bakes all three; LIT, KNOWN LIMIT: normals are recomputed, shading differs by ${par} px against ${moved} px (under 10 %): ${JSON.stringify(applied)}`);
 		await hide(trio, true);
 	}
 

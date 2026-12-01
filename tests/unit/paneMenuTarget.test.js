@@ -4,11 +4,16 @@ import { describe, it, expect } from 'vitest';
 import { paneMenuVerdict, ownsContextMenu, paneMenuApplies, PANE_BAND } from '../../src/lib/ui/paneMenuTarget.js';
 
 const EVENTS = Symbol('events'); // what svelte/internal's `delegated()` writes on an element
-/** a fake element: tag + attributes, no DOM needed */
-function el(tag, { attrs = {}, dataset = {}, delegated = null, prop = null } = {}) {
+/**
+ * a fake element: tag + attributes, no DOM needed
+ * @param {string} tag @param {any} [o]
+ * @returns {any}
+ */
+function el(tag, o = {}) {
+	const { attrs = {}, dataset = {}, delegated = null, prop = null } = o;
 	const n = /** @type {any} */ ({ nodeType: 1, tagName: tag.toUpperCase(), dataset: { ...dataset }, oncontextmenu: prop });
-	n.matches = (sel) =>
-		sel.split(',').some((s) => {
+	n.matches = (/** @type {string} */ sel) =>
+		sel.split(',').some((/** @type {string} */ s) => {
 			s = s.trim();
 			if (s === tag) return true;
 			const m = s.match(/^\[contenteditable="(.*)"\]$/);
@@ -70,7 +75,7 @@ describe('paneMenuVerdict', () => {
 describe('paneMenuApplies', () => {
 	const pane = el('div');
 	pane.getBoundingClientRect = () => ({ top: 100 });
-	const ev = (y, path, prevented = false) => ({ clientY: y, defaultPrevented: prevented, composedPath: () => path, target: path[0] });
+	const ev = (/** @type {number} */ y, /** @type {any[]} */ path, prevented = false) => ({ clientY: y, defaultPrevented: prevented, composedPath: () => path, target: path[0] });
 	it('opens on the strip inside the band, not below it, not when already prevented', () => {
 		expect(paneMenuApplies(/** @type {any} */ (ev(110, [pane])), pane)).toBe(true);
 		expect(paneMenuApplies(/** @type {any} */ (ev(100 + PANE_BAND + 1, [pane])), pane)).toBe(false);

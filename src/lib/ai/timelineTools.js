@@ -83,7 +83,7 @@ export const TIMELINE_AI_TOOLS = [
 	),
 	fn(
 		'key_object',
-		'Animate a WHOLE object with keys and easing (any object: a crate, a lamp, a camera, a door): move, turn, scale, fade (opacity), colour, show / hide, a light\'s intensity, a camera\'s lens, metalness, roughness, glow. ' + KEY_TEXT + ' It writes one clip of the Animation panel (clip = its name; a new name makes a new clip; left out = the object\'s default clip). Each value named replaces that channel\'s keys; the clip\'s other channels stay (clear: true drops them). A channel whose first key is after 0 s holds the object\'s value until then. Position keys are where it goes, and the movement replays from wherever the object stands when it plays. loop: loop (default) | once | pingpong; play: false = do not start it. One undo step; every peer gets it; saved with the scene. Child parts of an imported model: animate_parts.',
+		'Animate a WHOLE object with keys and easing (any object: a crate, a lamp, a camera, a door): move, turn, scale, fade (opacity), colour, show / hide, a light\'s intensity, a camera\'s lens, metalness, roughness, glow. ' + KEY_TEXT + ' It writes one clip of the Animation panel (clip = its name; a new name makes a new clip; left out = the object\'s default clip). Each value named replaces that channel\'s keys; the clip\'s other channels stay (clear: true drops them). A channel whose first key is after 0 s holds the object\'s value until then. space: absolute (default) = position keys are where it goes (the object moves to its first key) | relative = offsets from where it stands; the movement then replays from wherever it stands. loop: loop (default) | once | pingpong; play: false = do not start it. One undo step; every peer gets it; saved with the scene. Child parts of an imported model: animate_parts.',
 		{
 			object: { type: 'string' },
 			clip: { type: 'string' },
@@ -91,7 +91,8 @@ export const TIMELINE_AI_TOOLS = [
 			ease: { type: 'string', description: 'the default for keys that name none: ' + EASE.join(', ') },
 			loop: { type: 'string', description: 'loop, once or pingpong' },
 			clear: { type: 'boolean' },
-			play: { type: 'boolean' }
+			play: { type: 'boolean' },
+			space: { type: 'string' }
 		},
 		['object', 'keys']
 	),

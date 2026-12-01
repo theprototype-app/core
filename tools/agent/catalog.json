@@ -7221,7 +7221,7 @@
 		{
 			"name": "key_object",
 			"title": "Animate an object with keys",
-			"description": "Animate a WHOLE object with keys and easing (any object: a crate, a lamp, a camera, a door): move, turn, scale, fade (opacity), colour, show / hide, a light's intensity, a camera's lens, metalness, roughness, glow. keys = [{t, ...values, ease}]: t in seconds and any of position [x, y, z], rotation [x, y, z] degrees, scale (a number or [x, y, z]), opacity 0-1, color \"#rrggbb\", visible, light (intensity), fov (a camera's lens, degrees), metalness, roughness, emissive, and the SHAPE: deform \"squash\" | \"stretch\" | \"bend\" | \"twist\" | \"taper\" | \"skew\" | \"rest\" or {preset, amount (0.3 = 30 %), axis} (a lattice is put on the object when it has none), or form (a saved form's name, \"rest\" = undeformed); a bouncing ball = position keys with deform \"stretch\" in the air and \"squash\" at each landing, in ONE call; ease = the curve to the next key: linear, smooth, ease-in, ease-out, ease-in-out, overshoot, anticipate, stepped, bounce (default ease-in-out). It writes one clip of the Animation panel (clip = its name; a new name makes a new clip; left out = the object's default clip). Each value named replaces that channel's keys; the clip's other channels stay (clear: true drops them). A channel whose first key is after 0 s holds the object's value until then. Position keys are where it goes, and the movement replays from wherever the object stands when it plays. loop: loop (default) | once | pingpong; play: false = do not start it. One undo step; every peer gets it; saved with the scene. Child parts of an imported model: animate_parts.\nTake a screenshot after each change to check your work.",
+			"description": "Animate a WHOLE object with keys and easing (any object: a crate, a lamp, a camera, a door): move, turn, scale, fade (opacity), colour, show / hide, a light's intensity, a camera's lens, metalness, roughness, glow. keys = [{t, ...values, ease}]: t in seconds and any of position [x, y, z], rotation [x, y, z] degrees, scale (a number or [x, y, z]), opacity 0-1, color \"#rrggbb\", visible, light (intensity), fov (a camera's lens, degrees), metalness, roughness, emissive, and the SHAPE: deform \"squash\" | \"stretch\" | \"bend\" | \"twist\" | \"taper\" | \"skew\" | \"rest\" or {preset, amount (0.3 = 30 %), axis} (a lattice is put on the object when it has none), or form (a saved form's name, \"rest\" = undeformed); a bouncing ball = position keys with deform \"stretch\" in the air and \"squash\" at each landing, in ONE call; ease = the curve to the next key: linear, smooth, ease-in, ease-out, ease-in-out, overshoot, anticipate, stepped, bounce (default ease-in-out). It writes one clip of the Animation panel (clip = its name; a new name makes a new clip; left out = the object's default clip). Each value named replaces that channel's keys; the clip's other channels stay (clear: true drops them). A channel whose first key is after 0 s holds the object's value until then. space: absolute (default) = position keys are where it goes (the object moves to its first key) | relative = offsets from where it stands; the movement then replays from wherever it stands. loop: loop (default) | once | pingpong; play: false = do not start it. One undo step; every peer gets it; saved with the scene. Child parts of an imported model: animate_parts.\nTake a screenshot after each change to check your work.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -7250,6 +7250,9 @@
 					},
 					"play": {
 						"type": "boolean"
+					},
+					"space": {
+						"type": "string"
 					}
 				},
 				"required": [
@@ -13789,7 +13792,8 @@
 								"ease": {},
 								"loop": {},
 								"clear": {},
-								"play": {}
+								"play": {},
+								"space": {}
 							},
 							"required": [
 								"object",

@@ -89,7 +89,7 @@ export const ACTION_BRIEF = Object.freeze({
 	list_sequences: 'Read sequences.',
 	create_sequence: 'A whole cutscene in one call.',
 	edit_sequence: 'Change or delete a sequence.',
-	key_object: 'Keys with easing on a whole object: motion, look, shape (deform / form).', // 111 deform: the shape keys
+	key_object: 'Keys with easing on a whole object: motion, look, shape (deform / form); space absolute | relative.', // 111 deform: the shape keys
 	list_clips: "An object's clips, or a .tpanim's.",
 	play_clip: "Play or stop a clip for everyone.",
 	edit_clip: 'Put on, trim, split, join, loop or re-key a .tpanim.',

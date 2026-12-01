@@ -48,3 +48,5 @@ export { subdivideUnits, subdivideLevels, subdivideEdges, symmetrize } from './s
 export { smoothSubdivide } from './smooth.js';
 export { pathSelect } from './select.js';
 export { bisectRegion } from './bisectOp.js';
+// 110-mesh-words: the edge bevel of a chain (picked edges that share vertices)
+export { bevelEdgeChains } from './chainBevel.js';

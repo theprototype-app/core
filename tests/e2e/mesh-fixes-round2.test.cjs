@@ -250,6 +250,10 @@ h.run(async () => {
 		const g = await new Promise((r) => w.objectsGroup.subscribe(r)());
 		const box = g.children[g.children.length - 1];
 		w.faceEdit.enterFaceEdit(box.uuid);
+		// the submode is STICKY across sessions and the dissolve section above left it on 'edges'; since
+		// 43ab1bbc the stash writes ONE slot (the mode being left), so the face pick is made in Faces,
+		// as a user picking a face would be
+		w.faceEdit.faceEditSubmode.set('faces');
 		const top = w.faceEdit.currentFaces().find((f) => f.normal.y > 0.99);
 		w.faceEdit.pickFaceUnit(top.triIndices[0]);
 		const readF = () => {

@@ -67,8 +67,8 @@ export const ACTION_BRIEF = Object.freeze({
 	edit_reference: 'Place, scale (calibrate) or level a reference image; add one from a Library picture.',
 	create_loft: 'mode sweep = a profile along a path (a bent pipe, a rail, a twisted column), loft = a surface through sections (a vase through rings); shapes in the scene by uuid or numbers; params editable later. Answers with checks in words.',
 	// 111 deform: edit_shape {deform}, edit_shape {form}
-	deform_shape: 'Change a shape without editing its mesh: preset squash | stretch | bend | twist | taper | skew (amount, axis) or your own control points on a lattice of 2 to 5 points per axis; works on an object, a model or a group; apply bakes it, remove takes it off.',
-	shape_form: 'Named forms of a deformed object ("rest" always exists): op save | apply (blends over seconds, ease) | delete | list. Key them in time with timeline {keys} (form / deform in a key).',
+	deform_shape: 'Reshape without editing the mesh: preset squash | stretch | bend | twist | taper | skew (amount, axis) or lattice control points (2 to 5 per axis); an object, a model or a group; apply bakes it, remove takes it off.',
+	shape_form: 'Named forms of a deformed object ("rest" always exists): op save | apply (seconds, ease) | delete | list.',
 	check_shapes: 'A build in words (default the whole scene): what floats (above what), what is inside another object, open edges, size against the scene. rank: true = the whole scene ranked worst first (floating, sunk, intersecting, off-scale): each finding\'s fix is one update_objects, fixAll does the page (use it only for fix everything).',
 	// 96 union-2 (listing diet): the automatic line kept a 100-byte first sentence
 	create_bones: 'A skeleton for a built mesh or part group.',
@@ -100,7 +100,7 @@ export const ACTION_BRIEF = Object.freeze({
 	list_sequences: 'Read sequences.',
 	create_sequence: 'A whole cutscene in one call; shots = a shot list it plays, style = a sheet.',
 	edit_sequence: 'Change or delete a sequence; shots and style apply again.',
-	key_object: 'Keys with easing on a whole object: motion, look and SHAPE (deform / form in a key); style = a sheet for how every move plays.', // 111: the shape keys
+	key_object: 'Keys with easing on a whole object: motion, look, shape (deform / form); style = a sheet for how every move plays.', // 111 deform: the shape keys
 	list_clips: "An object's clips, or a .tpanim's.",
 	play_clip: "Play or stop a clip for everyone.",
 	edit_clip: 'Put on, trim, split, join, loop, re-key or bake (a script\'s bone poses) a .tpanim.',

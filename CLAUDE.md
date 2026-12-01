@@ -126,6 +126,49 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   passes run inside the composite's onBeforeRender ONCE per frame per camera (the desktop
   pipeline renders the scene ~4x); the push on dynamic bodies is capped by the buoyancy
   model (raw water-mass reaction launched a 0.5 kg ball 25 m).
+- `src/lib/lattice/` (111 DEFORM, the core lane): A LATTICE DEFORMER, non-destructive. `userData.lattice`
+  `{n: [nx, ny, nz] 2..5, mode: 'tri' | 'bez', order?: 'pre' | 'post', box: {min, size}, p: [3 offsets per point],
+  forms?: {name: offsets}, form?}` on any object bends every mesh under it (a built shape, the members of a group, the
+  parts of a model). Each control point stores an OFFSET from its rest place, so an untouched lattice is all zeros.
+  `latticeCore` = the maths, a pure leaf (ONE formula written for the CPU, as compiled-in GLSL, as uniform-driven GLSL
+  and as TSL in `cinematic/fxCover.js`); `latticeRuntime` = the GPU half on `vertexDeform`'s one material clone per
+  mesh (a mesh with several material SLOTS is cloned slot by slot: `addDeformer(..., {slots: true})`, and a deformer's
+  `variant(material)` gives a lit and an unlit slot their own code); `latticeActions` = the write paths (one `props`
+  undo entry, the existing `objectParameters` message with `parameter: 'lattice' | 'latticePt' | 'latticeForm'`, no new
+  message type); `latticeEdit` = the cage and the gizmo on one point; `ai/latticeTools` = `deform_shape` /
+  `shape_form` (the connector's `edit_shape {action: 'deform' | 'form'}`); `latticeMark` = the dirty flag, a leaf with
+  NO imports so history, autosave and the appliers can raise it.
+  · THE POSE IS NOT THE BLOCK: `lattice.p` is what a person authored (saved, sent); the pose is what is drawn (`p`, a
+  blend on its way to a form, a clip's `lat.<i>.<axis>` / `lat.form.<name>` channels). A scrub never reaches a save.
+  · WHAT FOLLOWS THE DRAWN SHAPE: the lit pass; the shadow passes (`customDepthMaterial` / `customDistanceMaterial`
+  carry the block); EVERY OVERRIDE PASS (the Wireframe view, a draw-as mode, the selection outline's mask):
+  `scene.overrideMaterial` draws all objects with one material, so that material gets `LATTICE_GLSL_ANY` once (counts
+  and mode as uniforms, `lovOn` = 0 for a plain object) and each deformed mesh hands it its own lattice in
+  `onBeforeRender`, then drops the bound program (`renderer.state.useProgram(null)`) because three uploads a
+  material's uniforms only when the material or the program changes between two draws; `onAfterRender` puts "no
+  lattice" back the same way. Picking = an instance `raycast` on a CPU copy cached per pose. BOUNDS = own
+  `mesh.boundingBox` / `mesh.boundingSphere` (three's frustum test and `Box3.setFromObject` read them before the
+  geometry's, so culling, Frame and fly-to follow while the SHARED geometry's bounds stay untouched): the cheap box
+  that can only be too large while a pose moves (the geometry's box grown by `offsetRange`), the exact one after 12
+  frames at rest; `mesh.getVertexPosition` deforms too, so a precise box follows. Array copies (`arrayRuntime`) take
+  the object's shadow materials and hooks. Colliders do NOT follow until Apply.
+  · DEFORMED ON THE FIRST FRAME: `tickLattices` runs before the frame is drawn and rescans when `markLatticesDirty`
+  was raised (the object and group appliers, history's restore, autosave, an animated import) or an object joined or
+  left the root (`childadded` / `childremoved`); each live owner's mesh count is compared every frame (a model's
+  parts land after its root). The 30-frame scan is only the net (`latticeRuntimeForTest.lazy` shows it in a suite).
+  · APPLY = ONE undo step: every mesh is committed through `commitMesh` (meshgeo: the same uuid on every peer, so it
+  replicates, saves and undoes as a mesh edit), the block is removed first, all inside one history batch and one wire
+  batch; a mesh that was drawn smooth is marked `shading: 'smooth'`. REFUSED IN WORDS (`latticeRefusal(uuid)`, a toast
+  for a person, the `error` for the AI): an animated model (its save is the original file), an instanced or batched
+  mesh, a block made with a newer version, and while a peer without the `lat` capability is linked (it would take the
+  baked mesh and keep the block: a scene saved there would be bent twice here).
+  · VERSIONS: a block has no `v` while it is 1. `latticeIsNewer` (a higher `v`, an unknown mode or order, more than 5
+  points on an axis) = MADE WITH A NEWER VERSION: `normalizeLattice` returns null, every writer leaves it as it came,
+  nothing draws it, one toast says so; unknown fields inside a readable block ride along (2,000 characters).
+  An OLDER build (1.89) keeps the block through open and save, for an animated model too (`userDataFields`, 59 T1).
+  Suites: `lattice-core`, `lattice-peers`, `agent-lattice`, `lattice-old-peer` (OLD_APP_URL); vitest `latticeCore`,
+  `latticeProduct`. Not built here: the Inspector section and forms list (111-deform-ui), timeline rows and Set form
+  (111-deform-motion).
 - `src/lib/spawner.js` + `src/lib/transientObjects.js` (21-B B7): mid-sim body creation,
   which did not exist at all before — `startSimulation` walked `group.children` once, so
   an object created during a run was INERT. `createBodyFor` was extracted VERBATIM and is

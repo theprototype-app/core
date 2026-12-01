@@ -580,13 +580,13 @@ export function colorToLinear(v) {
 
 /**
  * One key's fields -> {channel: value} for the panel's channels.
- * @param {any} k @param {string} where @param {string[]} [forms] SPIKE mac-deform-lattice: every form this call keys
+ * @param {any} k @param {string} where @param {string[]} [forms] 111 deform: every form this call keys
  * @returns {Record<string, number>}
  */
 export function channelsOfKey(k, where, forms = []) {
 	/** @type {Record<string, number>} */
 	const out = {};
-	// SPIKE mac-deform-lattice: `form: name` = the object IS that form at this instant: its weight 1, every other form
+	// 111 deform: `form: name` = the object IS that form at this instant: its weight 1, every other form
 	// this call keys 0 ("rest" = all 0). `deform: {points: {"i": [x, y, z]}}` = raw control-point offsets.
 	if (k.form !== undefined) {
 		const name = String(k.form).trim().toLowerCase();
@@ -706,7 +706,7 @@ export function buildAuthoredClip(clip, spec, obj) {
 	if (keys.length > MAX_KEYS) refuse('keys: at most ' + MAX_KEYS + ' in one call');
 	/** @type {Map<string, {t: number, v: number, ease: any}[]>} */
 	const per = new Map();
-	// SPIKE mac-deform-lattice: the forms this call keys (a key naming one sets the others to 0)
+	// 111 deform: the forms this call keys (a key naming one sets the others to 0)
 	const forms = [...new Set(keys.map((/** @type {any} */ k) => (typeof k?.form === 'string' ? k.form.trim().toLowerCase() : '')).filter((/** @type {string} */ f) => f && f !== 'rest'))];
 	keys.forEach((/** @type {any} */ k, /** @type {number} */ i) => {
 		const where = 'keys[' + i + ']';

@@ -81,7 +81,10 @@ export function myCaps(opts = {}) {
 	// without it keeps such a clip and does not pose it; Edit as keys says so (clipEdit.olderKeyPeers)
 	// Q10 part 2 `mr`: mesh revision stamps (`meshgeo.rev` / `on`, `object.revs`, `meshnewer`). It gates nothing: a
 	// peer without it applies mesh commits in arrival order and gets one re-send after a crossing it watched
-	const caps = { wb: 1, dev: 1, lk: 1, rj: 1, slots2: 1, slotShaders: 1, vs: 1, lf: 1, ck: 1, mr: 1 };
+	// 111 deform `lat`: lattice deformations (`userData.lattice`, the `lattice` / `latticePt` / `latticeForm`
+	// parameters). A peer without it keeps the block an object arrived with and draws the plain mesh; it hears none
+	// of the later lattice edits, so Apply is refused while one is linked (latticeActions.latticeOlderPeers).
+	const caps = { wb: 1, dev: 1, lk: 1, rj: 1, slots2: 1, slotShaders: 1, vs: 1, lf: 1, ck: 1, mr: 1, lat: 1 };
 	if (opts.fc) caps.fc = 1;
 	// test seam: `localStorage.debugCapsOff = 'slots2'` dials as a build without that flag (the heal path)
 	try {

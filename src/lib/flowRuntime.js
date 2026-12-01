@@ -1,6 +1,6 @@
 import { writeUniformSlot } from './uniformWrite.js';
 import * as THREE from 'three';
-import { normalizeLattice, formOffsets } from './lattice/latticeCore.js'; // SPIKE mac-deform-lattice (d): Set form
+import { normalizeLattice, formOffsets } from './lattice/latticeCore.js'; // 111 deform: Set form
 import { blendLatticeTo } from './lattice/latticeRuntime.js';
 // `{v}` labels for the HUD — 'Gems: {v}' needs no string node and no string socket type
 import { hudFormat } from './hudFormat.js';
@@ -2412,7 +2412,7 @@ function updateGameNodes(time, ctx) {
 			const uuid = typeof data.camera === 'string' ? data.camera : '';
 			if (uuid) lookThroughCamera(uuid);
 		} else if (type === 'setform') {
-			// SPIKE mac-deform-lattice (d, a sketch): "Set form" for games. The wired object, else the graph's owner,
+			// 111 deform (Set form: 111-deform-motion finishes the card and the reset): "Set form" for games. The wired object, else the graph's owner,
 			// blends to one of its named forms over `seconds`. LOCAL per peer and RUNTIME only, the setlook rule: the
 			// trigger is already replicated, so every peer runs the same blend and no message is needed; it moves the
 			// DRAWN pose, never the authored block, so a game cannot leave a squashed crate in the save.

@@ -225,9 +225,17 @@ export function createBridgeServer(opts) {
 				const { view, uuid, uuids, from, camera, aspect, zoom, margin, size, subject } = a;
 				const postEffects = a.postEffects === true ? true : undefined;
 				// 108 V1: view uv takes uv {slot, show}
-				const extra = { ...(a.hud === true ? { hud: true } : {}), ...(typeof a.avatars === 'boolean' ? { avatars: a.avatars } : {}), ...(a.uv && typeof a.uv === 'object' ? { uv: a.uv } : {}), ...(a.reference !== undefined ? { reference: a.reference } : {}) };
+				/** @type {Record<string, any>} */
+				const extra = { ...(a.hud === true ? { hud: true } : {}), ...(typeof a.avatars === 'boolean' ? { avatars: a.avatars } : {}), ...(a.uv && typeof a.uv === 'object' ? { uv: a.uv } : {}) };
+				// 110 row 1: a reference image's picture (alone, or in the frame) and the answer plumbing of its question
+				if (typeof a.reference === 'string' || (a.reference && typeof a.reference === 'object')) extra.reference = a.reference;
+				if (a.references === true) extra.references = true;
+				if (typeof a.confirmId === 'string') extra.confirmId = a.confirmId;
+				if (a.wait !== undefined) extra.wait = a.wait;
 				const shot = await engine.screenshot({ view, uuid, uuids, from, camera, aspect, zoom, margin, size, subject, ...(postEffects ? { postEffects } : {}), ...extra });
 				if ('error' in shot) return textResult({ error: shot.error }, true);
+				// 110 row 1: no picture yet, the holder of the reference image is being asked (or said no): the answer, with its confirmId
+				if ('answer' in shot) return textResult(shot.answer, resultIsError(shot.answer));
 				/** @type {any[]} */
 				const content = [{ type: 'image', data: shot.data, mimeType: shot.mimeType || 'image/png' }];
 				if (shot.note) content.push({ type: 'text', text: shot.note });

@@ -13,6 +13,7 @@ import { get } from 'svelte/store';
 import { globalScene, objectsGroup } from '../../stores/sceneStore';
 import { userdata } from '../../stores/appStore.js';
 import { underlays, underlayHeight, isMine, updateUnderlay } from '../underlays';
+import { gateReferencePicture } from './referenceAsk.js';
 import { REFERENCE_PICTURE_SIDE, pictureSize, sourceWindow, metresPerPixel, pixelToPlane, planeToPixel, gridStep, latheProfile } from './referenceCore.js';
 
 export const REFERENCE_TOOL_NAMES = ['edit_reference'];
@@ -87,6 +88,33 @@ function rowOf(id) {
 	const u = id === undefined || id === null || id === '' ? (list.length === 1 ? list[0] : null) : list.find((r) => r.id === id || r.name === id);
 	if (!u) return { error: (id ? 'no reference "' + String(id).slice(0, 60) + '"' : 'which reference?') + ': ' + list.map((r) => r.id + ' ("' + r.name + '")').join(', ') };
 	return { u };
+}
+
+/** does a screenshot call ask for a reference image's picture (alone, or in the frame)? @param {any} o */
+export const wantsReferencePicture = (o) => o?.reference !== undefined || o?.references === true || String(o?.view ?? '').toLowerCase() === 'reference';
+
+/**
+ * 110 row 1: THE ONE WAY a reference image's picture reaches a screenshot. Resolves the rows the call names and runs the
+ * picture gate (referenceAsk.js: the person's yes, once per reference per app; another person's reference asks its owner).
+ *   {answer}      no picture now: the question is open, was cancelled, or the row is not there (the caller answers it)
+ *   {one: true}   screenshot {reference}: draw it (referencePicture)
+ *   {references}  screenshot {references: true}: the ids the frame may draw, and the ones left out with the reason
+ * @param {any} o the screenshot call's arguments
+ * @param {any} toolOpts the call's own tool options (who it is)
+ * @param {Parameters<typeof gateReferencePicture>[3]} [deps]
+ * @returns {Promise<{answer: any} | {one: true} | {references: {ids: string[], notShown: {id: string, name: string, why: string}[]}}>}
+ */
+export async function referenceShotGate(o, toolOpts, deps) {
+	if (o?.reference !== undefined || String(o?.view ?? '').toLowerCase() === 'reference') {
+		const id = typeof o.reference === 'string' ? o.reference : o.reference?.id;
+		const found = rowOf(id);
+		if ('error' in found) return { answer: { error: 'reference: ' + found.error } };
+		const g = await gateReferencePicture(o, { rows: [found.u] }, toolOpts, deps);
+		return 'answer' in g ? g : { one: true };
+	}
+	// the frame as the person sees it: only the references that are switched on
+	const g = await gateReferencePicture(o, { rows: get(underlays).filter((u) => u.visible !== false), all: true }, toolOpts, deps);
+	return 'answer' in g ? g : { references: { ids: g.ids, notShown: g.notShown } };
 }
 
 /** the picture size a call speaks in: on.size (its longest side), else the default hand-over size */
@@ -232,14 +260,14 @@ function overlayObjects(which) {
 export async function referencePicture(opts) {
 	const o = typeof opts?.reference === 'string' ? { id: opts.reference } : (opts?.reference ?? {});
 	const found = rowOf(o.id);
-	if ('error' in found) return { error: 'view reference: ' + found.error };
+	if ('error' in found) return { error: 'reference: ' + found.error };
 	const u = found.u;
 	const size = sizeFor(u, o.size ?? opts?.size);
 	let canvas;
 	try {
 		canvas = await drawWindow(u, size);
 	} catch (e) {
-		return { error: 'view reference: ' + String(/** @type {any} */ (e)?.message ?? e) };
+		return { error: 'reference: ' + String(/** @type {any} */ (e)?.message ?? e) };
 	}
 	const g = /** @type {CanvasRenderingContext2D} */ (canvas.getContext('2d'));
 	const objects = o.overlay ? overlayObjects(o.overlay) : [];
@@ -298,7 +326,8 @@ export async function referencePicture(opts) {
 			id: u.id,
 			name: u.name,
 			picture: size,
-			pixels: 'x rightwards, y DOWNWARDS, [0, 0] = the top-left corner; give outlines in these pixels with on: {reference: "' + u.id + '"}',
+			pixels: 'x rightwards, y DOWNWARDS, [0, 0] = the top-left corner; give outlines in these pixels and pass `on` as it is here',
+			on: { reference: u.id, size: Math.max(size[0], size[1]) },
 			metresPerPixel: Number(mpp.toPrecision(5)),
 			widthMetres: r4(u.width),
 			heightMetres: r4(underlayHeight(u)),

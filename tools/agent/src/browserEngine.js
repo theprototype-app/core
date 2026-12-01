@@ -340,7 +340,7 @@ export class BrowserEngine extends EventEmitter {
 	 * A PNG of the scene: tpAgent.screenshot (A5: a clean frame from a temporary camera), else
 	 * the renderer canvas as the page draws it (`fallback: true`, chrome-free but with helpers).
 	 * A refused shot answers `{error}` (the reason), with no picture.
-	 * @param {any} opts @returns {Promise<{data: string, mimeType: string, fallback?: boolean, note?: string} | {error: string}>}
+	 * @param {any} opts @returns {Promise<{data: string, mimeType: string, fallback?: boolean, note?: string, camera?: any} | {error: string} | {answer: any}>}
 	 */
 	async screenshot(opts = {}) {
 		if (this.state !== 'ready' || !this.page) throw new Error('the agent page is not ready (state ' + this.state + ')');
@@ -354,6 +354,8 @@ export class BrowserEngine extends EventEmitter {
 					// mcp-diorama2 (26): a REFUSED shot (view camera with no uuid, a bad view) says why in lastShot —
 					// the reason goes back to the agent instead of a live-canvas picture it did not ask for
 					const last = typeof api.lastShot === 'function' ? api.lastShot() : null;
+					// 110 row 1: a reference image's picture that waits for its holder's answer says so the same way
+					if (last && last.answer && typeof last.answer === 'object' && last.at >= asked) return { answer: last.answer };
 					return last && typeof last.error === 'string' && last.at >= asked ? { refused: last.error } : null;
 				}
 				if (typeof Blob !== 'undefined' && r instanceof Blob) {
@@ -370,12 +372,15 @@ export class BrowserEngine extends EventEmitter {
 			}, opts)
 			.catch((/** @type {any} */ e) => ({ error: firstLine(e) }));
 		if (viaApi && typeof viaApi.refused === 'string') return { error: viaApi.refused };
+		if (viaApi && viaApi.answer) return { answer: viaApi.answer };
 		if (viaApi && typeof viaApi.data === 'string') {
 			const m = /^data:([^;,]+)(;base64)?,/.exec(viaApi.data);
 			return m ? { data: viaApi.data.slice(m[0].length), mimeType: m[1], camera: viaApi.camera } : viaApi;
 		}
 		// 108 V1: the UV view is one object's UV map or nothing: never a picture of the page instead
 		if (String(opts?.view ?? '') === 'uv') return { error: viaApi?.error ?? 'view uv: this app build cannot draw the UV view' };
+		// 110 row 1: a reference image's picture is handed over by the app's own gate or not at all: never the live canvas instead
+		if (opts?.reference !== undefined || opts?.references === true || String(opts?.view ?? '') === 'reference') return { error: viaApi?.error ?? 'reference: this app build cannot show a reference image' };
 		const canvas = await this.page.evaluateHandle(() => {
 			const all = [...document.querySelectorAll('canvas')].filter((c) => c.width > 0 && c.height > 0 && c.offsetParent !== null);
 			all.sort((a, b) => b.clientWidth * b.clientHeight - a.clientWidth * a.clientHeight);

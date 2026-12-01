@@ -129,7 +129,7 @@ export function toolName(tool) {
  *   who changed what since a moment (other people, and the person at this tab), newest first, this agent's own left out
  * @property {(cb: (ping: any) => void) => () => void} [onPing] mcp-diorama2 (19): a person's NEW ping (as where_are_users
  *   reads one) — wait_for_edit wakes on it, because "build here" starts with a ping and changes nothing
- * @property {(opts: any) => Promise<string|null>} screenshot
+ * @property {(opts: any, call?: AgentCall) => Promise<string|null>} screenshot `call`: whose shot it is (110: a reference image's picture asks per app)
  * @property {() => any} [lastShot] what the last screenshot used
  * @property {() => Promise<void>} leave
  * @property {Record<string, {schema: any, run: (args: any, call?: AgentCall) => Promise<any>|any}>} [extraTools]
@@ -476,9 +476,9 @@ export function createAgentCore(deps) {
 		snapshot: (/** @type {number} */ cap = 1000) => deps.summarize(Math.max(1, Math.min(5000, Number(cap) || 1000))),
 		status,
 		waitForEdit,
-		screenshot: (/** @type {any} */ opts = {}) => {
+		screenshot: (/** @type {any} */ opts = {}, /** @type {AgentCall | undefined} */ call = undefined) => {
 			if (deps.inVR()) return Promise.resolve(null);
-			return deps.screenshot(opts ?? {}).catch(() => null);
+			return deps.screenshot(opts ?? {}, call).catch(() => null);
 		},
 		lastShot: () => deps.lastShot?.() ?? null,
 		pendingOffers: () => offers.list(),

@@ -23,8 +23,8 @@ import { whatCanYouDo, WHAT_CAN_YOU_DO_SCHEMA } from './voiceHelp.js';
 import { toolHelp, helpTools } from './toolHelp.js'; // 107 T0
 import { CONNECTOR_BLOCKED_TOOLS } from '$lib/connector/protocol.js'; // 107 T0: no help for a tool the connector never runs
 import { peerMeshReady, askMeshState, requestHostMesh } from './meshRelay.js';
-import { takeScreenshot, lastShot } from './screenshot.js';
-import { referencePicture } from '$lib/ai/referenceTools.js'; // SPIKE mac-ai-trace: screenshot view reference
+import { takeScreenshot, lastShot, shotAnswer } from './screenshot.js';
+import { referencePicture, referenceShotGate, wantsReferencePicture } from '$lib/ai/referenceTools.js'; // 110 row 1: a reference image's picture, behind its gate
 import { uvPicture } from '$lib/ai/lookTools.js'; // 108 V1: screenshot view uv (already in this graph through tools.js)
 import { agentInbox } from './agentInbox.js';
 import { beginHistoryBatch, endHistoryBatch, undoStack } from '$lib/history';
@@ -619,7 +619,20 @@ export function createTpAgent(extra = {}) {
 				}
 			});
 		},
-		screenshot: (opts) => (extra.screenshot ?? ((/** @type {any} */ o) => takeScreenshot(o, { uvPicture, referencePicture })))(opts),
+		// 110 row 1: a reference image's picture passes the picture gate HERE, the one place the connector's tab and the agent
+		// page share, with the call's own identity (which app asks). Refused or still asked = no picture, and the answer is
+		// left where a shot's reason is read (lastShot)
+		screenshot: (opts, call) =>
+			(extra.screenshot ??
+				(async (/** @type {any} */ o) => {
+					if (!wantsReferencePicture(o)) return takeScreenshot(o, { uvPicture });
+					const gate = await referenceShotGate(o, optsFor(call));
+					if ('answer' in gate) {
+						shotAnswer(gate.answer);
+						return null;
+					}
+					return takeScreenshot(o, 'one' in gate ? { uvPicture, referencePicture } : { uvPicture, references: gate.references });
+				}))(opts),
 		lastShot: () => lastShot,
 		leave: async () => {
 			// a goodbye of our own is not the host leaving us

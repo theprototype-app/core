@@ -164,8 +164,10 @@ h.run(async () => {
 	];
 	let turn = 0;
 	await page.route('**/mock-ai/v1/chat/completions', async (route) => {
-		const body = PLAN[Math.min(turn++, PLAN.length - 1)];
-		await new Promise((r) => setTimeout(r, 900)); // the model thinking: time to type
+		const n = turn++;
+		const body = PLAN[Math.min(n, PLAN.length - 1)];
+		// the model thinking: time to type; the SECOND turn is long, so the run is surely still going when Enter is pressed
+		await new Promise((r) => setTimeout(r, n === 1 ? 4000 : 900));
 		await route.fulfill({ status: 200, contentType: 'text/event-stream', body }).catch(() => {});
 	});
 	await page.route('**/mock-ai/v1/models', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: [{ id: 'mock' }] }) }));
@@ -188,10 +190,12 @@ h.run(async () => {
 	const userTurns = () => page.evaluate(() => { let m = []; window.__tp.test.v1.aiAssistant.aiMessages.subscribe((v) => (m = v))(); return m.filter((x) => x.role === 'user').length; });
 	const usersBefore = await userTurns();
 	let enterMid = null;
+	let busyBefore = null;
 	for (const word of ['and ', 'then ', 'make ', 'it ', 'red ']) {
 		await type(word);
 		watch.push(await state());
 		if (word === 'then ') {
+			busyBefore = await page.evaluate(() => { let b; window.__tp.test.v1.aiAssistant.aiBusy.subscribe((v) => (b = v))(); return b; });
 			// Enter while the Assistant works: nothing is sent, the words stay for after the run
 			await page.keyboard.press('Enter');
 			enterMid = {
@@ -207,6 +211,7 @@ h.run(async () => {
 	const after3 = await state();
 	h.check(turn >= 3, `premise: the Assistant ran its tools while the person typed (${turn} model turns)`);
 	h.check(watch.every((s) => s.focused), `the composer kept the focus through the Assistant's run (${short(watch.map((s) => s.active + (s.disabled ? '/disabled' : '')))})`);
+	h.check(busyBefore === true, `premise: the Assistant is still working when Enter is pressed (busy ${busyBefore})`);
 	h.check(enterMid?.value === 'and then ' && enterMid.focused, `Enter during the run keeps the typed text in the field, focused (${short(enterMid)})`);
 	h.check(enterMid?.users === usersBefore && enterMid.busy === true, `Enter during the run sends nothing: no new user turn, the Assistant still busy (${enterMid?.users} vs ${usersBefore} user turns, busy ${enterMid?.busy})`);
 	h.check(enterMid?.stop === true && enterMid.send === 0, `the send button still shows busy: Stop in its place, no Send (stop ${enterMid?.stop}, #ai-send x${enterMid?.send})`);

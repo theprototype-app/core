@@ -9,7 +9,7 @@
 
 import * as THREE from 'three';
 import { writable, get } from 'svelte/store';
-import { TControls, globalScene, objectsGroup, globalCamera as cameraStore, globalRenderer as rendererStore } from '../../stores/sceneStore';
+import { TControls, globalScene, objectsGroup, selectedObjects, globalCamera as cameraStore, globalRenderer as rendererStore } from '../../stores/sceneStore';
 import { normalizeLattice, pointCount, pointIndex, restPoint } from './latticeCore.js';
 import { latticeWorldPoint, latticePoseOf, previewLatticePoint } from './latticeRuntime.js';
 import { setLatticePoints, streamLatticePoint } from './latticeActions.js';
@@ -19,6 +19,8 @@ export const latticeEditing = writable(null);
 
 /** @type {{ uuid: string, index: number, group: any, lines: any, dots: any, proxy: any, shape: string, before: any, lastStream: number, dom: any } | null} */
 let S = null;
+
+let tookPress = false;
 
 const _v = new THREE.Vector3();
 const _w = new THREE.Vector3();
@@ -81,6 +83,8 @@ export function startLatticeEdit(uuid) {
 	S = { uuid, index: -1, group, lines: null, dots: null, proxy: null, shape: '', before: null, lastStream: 0, dom };
 	buildHelper(lat);
 	dom?.addEventListener('pointerdown', onPointerDown, true);
+	dom?.addEventListener('pointerup', swallowAfterPress, true);
+	dom?.addEventListener('click', swallowAfterPress, true);
 	latticeEditing.set({ uuid, index: -1 });
 	updateLatticeEdit();
 	return true;
@@ -96,6 +100,8 @@ export function stopLatticeEdit() {
 		S.proxy.removeFromParent();
 	}
 	S.dom?.removeEventListener('pointerdown', onPointerDown, true);
+	S.dom?.removeEventListener('pointerup', swallowAfterPress, true);
+	S.dom?.removeEventListener('click', swallowAfterPress, true);
 	S.group.removeFromParent();
 	S.lines?.geometry.dispose();
 	S.lines?.material.dispose();
@@ -110,9 +116,16 @@ export function updateLatticeEdit() {
 	if (!S) return;
 	const owner = ownerOf(S.uuid);
 	const lat = owner?.userData.lattice;
-	if (!owner || !lat) {
+	// the cage belongs to a SELECTED object (Scene takes the gizmo off whenever nothing is selected): losing the
+	// selection closes it
+	if (!owner || !lat || !get(selectedObjects).includes(S.uuid)) {
 		stopLatticeEdit();
 		return;
+	}
+	// the gizmo went elsewhere (back on the object, onto another proxy): no point is picked any more
+	if (S.index >= 0 && /** @type {any} */ (get(TControls))?.object !== S.proxy) {
+		S.index = -1;
+		latticeEditing.set({ uuid: S.uuid, index: -1 });
 	}
 	if (lat.n.join('x') !== S.shape) buildHelper(normalizeLattice(lat));
 	const dots = S.dots.geometry.attributes.position;
@@ -169,9 +182,20 @@ function onPointerDown(event) {
 	if (controls?.dragging || controls?.axis) return; // the press is on the gizmo itself
 	const index = dotAt(event);
 	if (index < 0) return;
-	event.stopPropagation();
+	// the canvas is the event's own target, so only stopIMMEDIATEPropagation keeps the scene's, the orbit controls' and
+	// the gizmo's listeners on the same element from also taking the press (and the click after it from deselecting)
+	event.stopImmediatePropagation();
 	event.preventDefault();
+	tookPress = true;
 	selectLatticePoint(index);
+}
+
+/** the pointerup and the click that belong to a press a dot took: nobody else's @param {Event} event */
+function swallowAfterPress(event) {
+	if (!tookPress) return;
+	event.stopImmediatePropagation();
+	if (event.type === 'click') tookPress = false;
+	else setTimeout(() => (tookPress = false), 0); // a press that ends off the canvas fires no click
 }
 
 /** Put the gizmo on control point `index` (-1 takes it off). @param {number} index */

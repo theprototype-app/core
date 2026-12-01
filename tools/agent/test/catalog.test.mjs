@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import { createHash } from 'node:crypto';
 import { buildCatalog, connectorInstructions, annotate, guidanceGaps, withGuidance, CATALOG_FORMAT, CONNECTOR_FAMILIES, CONNECTOR_STANDALONE, connectorView, listedTool, withConsent, helpCall, HELPED, CONSENT_TOOLS, resolveFamilyCall, sayFamilyNames, sayToolNames, familyNames, actionTier } from '../src/catalog.js';
 import { BRIDGE_TOOL_NAMES } from '../src/mcpTools.js';
-import { DIET, LISTING_BUDGET, MORE, CONSENT, askFirstSchema, brief, dietSchema, leanSchema, repeatsName, sentences, shareFields } from '../src/listingDiet.js';
+import { DIET, LISTING_BUDGET, MORE, CONSENT, askFirstSchema, brief, consentSentences, dietSchema, leanSchema, repeatsName, sentences, shareFields, slimSchema } from '../src/listingDiet.js';
 import { CONNECTOR_BRIEF, ACTION_BRIEF, DESCRIBED_ACTIONS, FIELDS_KEPT } from '../src/listingBriefs.js';
 
 let pass = 0;
@@ -79,7 +79,10 @@ check('join_session (86-fix N2) is listed as an edit that asks the person', c.to
 	check('TB: family members are replaced by their family, standalone + excluded tools stay', names.join() === 'list_scene,create_shape,edit_shape,set_look,undo_last,import_file');
 	check('TB: a family lists only the actions whose tool exists', JSON.stringify(v.families.create_shape) === '{"lathe":"create_lathe"}' && Object.keys(v.families.set_look).join() === 'material,get_material');
 	const look = v.tools.find((t) => t.name === 'set_look');
-	check('TB: the action is required and an enum; each action carries its tool\'s own schema', look.inputSchema.required.join() === 'action' && look.inputSchema.properties.action.enum.join() === 'material,get_material' && look.inputSchema.properties.material.properties.x.type === 'number');
+	check('TB: the action is required and an enum; each action carries its tool\'s own schema', look.inputSchema.required.join() === 'action' && look.inputSchema.properties.action.enum.join() === 'material,get_material' && 'x' in look.inputSchema.properties.material.properties && 'x' in look.inputSchema.properties.get_material.properties);
+	// 110 (listing-diet): the check above used to read material.properties.x.type === 'number' (the action's object was the
+	// fine schema with its scalar types); a listed action carries its field NAMES now, and the types are the help's
+	check('110: a described action lists its fields without scalar types', look.inputSchema.properties.material.properties.x.type === undefined && look.inputSchema.properties.material.type === 'object');
 	check('TB: fine names inside a family say the connector\'s way', /edit_shape \{action: 'pivot'\}/.test(look.inputSchema.properties.get_material.description) && !/\bset_pivot\b/.test(look.inputSchema.properties.get_material.description));
 	check('TB: a family is an edit; read-only only when every action is (it never is)', look.annotations.readOnlyHint === false && typeof look.annotations.destructiveHint === 'boolean');
 	check('TB: the connector view has its own instructions and no guidance gap', typeof v.instructions === 'string' && guidanceGaps(v).length === 0);
@@ -213,6 +216,15 @@ check('catalog.json: 78 adds create_shape {path}, no new connector name', (() =>
 	const sh = shareFields([['a', { type: 'object', properties: { color: { type: 'string', description: 'hex' }, x: { type: 'number', description: 'only a' } } }], ['b', { type: 'object', properties: { color: { type: 'string', description: 'hex' } } }]]);
 	check('diet: a field described the same in two actions is written once', JSON.stringify(sh.shared) === '[["color","hex"]]' && sh.actions[0][1].properties.color.description === undefined && sh.actions[0][1].properties.color.type === 'string' && sh.actions[0][1].properties.x.description === 'only a');
 	check('diet: withConsent appends a consent sentence the short form left out, word for word', withConsent('Sets the sky. It answers needsConfirm, then repeat with confirmId. One undo step.', 'Sets the sky.') === 'Sets the sky. It answers needsConfirm, then repeat with confirmId.');
+	// 110 (listing-diet): a described schema = a lean frame + its texts; consent is cut to its own sentence
+	const slim = slimSchema(dietSchema({ ...schema, properties: { ...schema.properties, slot: { type: ['integer', 'string'], description: 'index or name' }, bare: { type: 'number', minimum: 0, default: 2 }, rows: { type: 'array', items: { type: 'object', properties: { n: { type: 'integer' } }, required: ['n'] } } } }, 64));
+	check('110: a described schema keeps every name, text, enum, required, default, array / object and union type', Object.keys(slim.properties).join() === 'name,at,kind,confirmId,slot,bare,rows' && slim.properties.kind.description === 'which' && slim.properties.kind.enum.join() === 'a,b' && slim.required.join() === 'at' && slim.properties.at.type === 'array' && slim.properties.slot.type.join() === 'integer,string' && slim.properties.bare.default === 2 && slim.properties.rows.items.required.join() === 'n' && Object.keys(slim.properties.rows.items.properties).join() === 'n');
+	check('110: a described schema carries no scalar type, no numeric limit and no items that say only a scalar type', slim.properties.kind.type === undefined && slim.properties.bare.type === undefined && slim.properties.bare.minimum === undefined && slim.properties.at.minItems === undefined && slim.properties.at.items === undefined && slim.properties.rows.items.properties.n.type === undefined && slim.type === 'object');
+	check('110: a described schema leaves a consent text whole', slim.properties.confirmId.description === schema.properties.confirmId.description);
+	const run = 'Where it is: state and role. top = the heavy objects. openQuestions lists what waits, each with its confirmId: use that id, e.g. with wait. assistant says who is free. The first call returns needsConfirm; call again.';
+	check('110: a consent sentence is cut out of a lower-case run, word for word; "e.g." does not end it', JSON.stringify(consentSentences(run)) === JSON.stringify(['openQuestions lists what waits, each with its confirmId: use that id, e.g. with wait.', 'The first call returns needsConfirm; call again.']));
+	check('110: a text with no consent word has no consent sentence; one whole consent sentence comes back as it is', consentSentences('Sets the sky. One undo step.').length === 0 && consentSentences('It answers needsConfirm, then repeat with confirmId.').join() === 'It answers needsConfirm, then repeat with confirmId.');
+	check('110: withConsent appends the consent sentence of a lower-case run and nothing else of it', withConsent(run, 'Where it is.') === 'Where it is. openQuestions lists what waits, each with its confirmId: use that id, e.g. with wait. The first call returns needsConfirm; call again.');
 	const long = annotate({ name: 'brand_new', description: ('A long sentence about the tool. '.repeat(30)).trim(), inputSchema: { type: 'object', properties: { x: { type: 'number' } } } });
 	const listed = listedTool(long);
 	check('diet: a long tool with no written brief is cut to its first sentences and names the help call', size(listed.description) < DIET.tool + 80 && listed.description.includes(helpCall('brand_new')));
@@ -225,7 +237,7 @@ check('catalog.json: 78 adds create_shape {path}, no new connector name', (() =>
 	const list = v.tools.filter((/** @type {any} */ t) => !out.has(t.name));
 	const total = list.reduce((/** @type {number} */ n, /** @type {any} */ t) => n + size(JSON.stringify({ name: t.name, description: t.description, inputSchema: t.inputSchema, annotations: t.annotations })), 0);
 	console.log('     the connector listing: ' + list.length + ' tools, ' + total + ' bytes (budget ' + LISTING_BUDGET + ')');
-	check('diet: the connector listing fits the budget (107 T0 110 KB, raised once to 125 KB in 107b-int-1, to 135 KB in 107b-int-3, then the 108 union ratchets it to 128,000)', total <= LISTING_BUDGET);
+	check('diet: the connector listing fits the budget (107 T0 110 KB, raised once to 125 KB in 107b-int-1, to 135 KB in 107b-int-3, the 108 union ratchets it to 128,000, 110 listing-diet to 110,000)', total <= LISTING_BUDGET);
 	/** every field path of a schema, with its enum @param {any} s @param {string} at @param {Map<string, string>} into */
 	const paths = (s, at, into) => {
 		if (!s || typeof s !== 'object') return into;
@@ -283,10 +295,25 @@ check('catalog.json: 78 adds create_shape {path}, no new connector name', (() =>
 	for (const t of list) {
 		const actions = v.families[t.name];
 		const pairs = actions ? Object.entries(actions).map(([action, fine]) => [fineBy.get(fine), String(t.inputSchema.properties[action].description ?? '')]) : fineBy.has(t.name) ? [[fineBy.get(t.name), t.description]] : [];
-		for (const [fine, shown] of pairs) for (const s of sentences(own(fine))) if (CONSENT.test(s) && !shown.includes(sayFamilyNames(s)) && !shown.includes(s)) shortened.push(fine.name + ': ' + s.slice(0, 60));
+		// 110 (listing-diet): before, a "sentence" here ended only before a capital letter, so a lower-case run that named
+		// confirmId once (status: its whole text) had to be in the listing whole; now it is each consent SENTENCE of
+		// such a run (consentSentences), still word for word
+		for (const [fine, shown] of pairs) for (const s of consentSentences(own(fine))) if (!shown.includes(sayFamilyNames(s)) && !shown.includes(s)) shortened.push(fine.name + ': ' + s.slice(0, 60));
 	}
 	if (shortened.length) console.log('     shortened consent: ' + shortened.join(' | '));
 	check('diet: no consent sentence (needsConfirm / confirmId) is shortened', shortened.length === 0);
+	check('110: every tool or action whose own text names needsConfirm / confirmId has a consent sentence in its listing', list.every((/** @type {any} */ t) => {
+		const actions = v.families[t.name];
+		const pairs = actions ? Object.entries(actions).map(([action, fine]) => [fineBy.get(fine), String(t.inputSchema.properties[action].description ?? '')]) : fineBy.has(t.name) ? [[fineBy.get(t.name), t.description]] : [];
+		return pairs.every(([fine, shown]) => !CONSENT.test(own(fine)) || (consentSentences(own(fine)).length > 0 && CONSENT.test(shown)));
+	}));
+	check('110: a family\'s action field carries no text of its own (the family text says how to call it, once)', list.filter((/** @type {any} */ t) => v.families[t.name]).every((/** @type {any} */ t) => t.inputSchema.properties.action.description === undefined && t.inputSchema.properties.action.type === 'string' && t.description.includes('\nCall it as {"action": "')));
+	check('110: no listed schema of a shortened tool carries a numeric limit, bar a batch list\'s own size', (() => {
+		const LIM = ['minimum', 'maximum', 'minItems', 'maxItems', 'minLength', 'maxLength'];
+		const has = (/** @type {any} */ x) => !!x && typeof x === 'object' && (Array.isArray(x) ? x.some(has) : Object.entries(x).some(([k, y]) => (k === 'properties' ? Object.values(/** @type {any} */ (y)).some(has) : LIM.includes(k) || (k !== 'enum' && k !== 'required' && has(y)))));
+		const shortTools = list.filter((/** @type {any} */ t) => t.description.includes('what_can_you_do {"tool": "' + t.name + '"'));
+		return shortTools.length > 20 && shortTools.every((/** @type {any} */ t) => !has(Object.fromEntries(Object.entries(t.inputSchema.properties ?? {}).filter(([k]) => CONNECTOR_FAMILIES[t.name]?.batch?.key !== k))));
+	})());
 	check('diet: the consent tools and the dispatcher\'s unhelped tools are listed whole', [...CONSENT_TOOLS, 'join_session', 'wait_for_edit'].every((n) => own(list.find((/** @type {any} */ t) => t.name === n)) === own(fineBy.get(n))));
 	check('diet: show still names every refused surface', /Never opens sign-in, account, settings, consent, publishing or export, connected apps or payment \(each refused by name, with its reason\)/.test(list.find((/** @type {any} */ t) => t.name === 'show').description));
 	// a shortened tool names its help call; a family names it once for its actions

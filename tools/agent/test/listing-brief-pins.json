@@ -1,7 +1,7 @@
 {
 	"status": {
 		"description": "7c2b844b5bdc",
-		"brief": "74c76b9b9595"
+		"brief": "04b5909d4945"
 	},
 	"screenshot": {
 		"description": "646c3482088e",
@@ -18,6 +18,10 @@
 	"create_objects": {
 		"description": "6ad1ab2716ba",
 		"brief": "527af861dce8"
+	},
+	"update_objects": {
+		"description": "9c7009db3268",
+		"brief": "2fea0b11a2c7"
 	},
 	"probe": {
 		"description": "28e8046d664a",

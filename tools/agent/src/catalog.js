@@ -8,7 +8,7 @@
 // from the same list, so a line about a tool appears only while that tool exists.
 
 import { mapHostTools, bridgeTools, connectorOnlyTools, BRIDGE_TOOL_NAMES } from './mcpTools.js';
-import { DIET, CONSENT, askFirstSchema, brief, dietSchema, leanSchema, sentences, shareFields } from './listingDiet.js';
+import { DIET, askFirstSchema, brief, consentSentences, dietSchema, leanSchema, shareFields, slimSchema } from './listingDiet.js';
 import { CONNECTOR_BRIEF, ACTION_BRIEF, DESCRIBED_ACTIONS, FIELDS_KEPT, WHOLE_FIELDS } from './listingBriefs.js';
 
 /** Bump when the catalog's SHAPE changes (not when tools change). 2 = titles + annotations. */
@@ -543,7 +543,7 @@ export const helpCall = (tool, action) => 'what_can_you_do {"tool": "' + tool + 
  * @param {string} full the tool's own description @param {string} listed its short form @returns {string}
  */
 export function withConsent(full, listed) {
-	const keep = sentences(String(full ?? '')).filter((s) => CONSENT.test(s) && !listed.includes(s));
+	const keep = consentSentences(String(full ?? '')).filter((s) => !listed.includes(s));
 	return keep.length ? [listed, ...keep].join(' ') : listed;
 }
 
@@ -571,7 +571,7 @@ export function listedTool(t) {
 	const written = /** @type {Record<string, string>} */ (CONNECTOR_BRIEF)[t.name];
 	const short = withConsent(own, written ?? (size <= DIET.tool ? own : brief(own, DIET.tool - 80)));
 	const whole = new Set([...WHOLE_FIELDS].filter((f) => f.startsWith(t.name + '.')).map((f) => f.slice(t.name.length + 1)));
-	const inputSchema = dietSchema(t.inputSchema, DIET.ownField, '', DIET.inner, whole);
+	const inputSchema = slimSchema(dietSchema(t.inputSchema, DIET.ownField, '', DIET.inner, whole));
 	const cut = short !== own || JSON.stringify(inputSchema) !== JSON.stringify(t.inputSchema);
 	const pointer = 'All of it: ' + helpCall(t.name) + '.';
 	return { ...t, description: cut && !short.includes(helpCall(t.name)) ? short + ' ' + pointer : short, inputSchema };
@@ -593,7 +593,7 @@ export function actionTier(t) {
 /** a family action's schema in the listing, by its tier @param {{name: string, inputSchema: any}} t */
 function listedActionSchema(t) {
 	const tier = actionTier(t);
-	return tier === 1 ? dietSchema(t.inputSchema, DIET.field, '', DIET.inner) : tier === 2 ? leanSchema(t.inputSchema) : askFirstSchema(t.inputSchema);
+	return tier === 1 ? slimSchema(dietSchema(t.inputSchema, DIET.field, '', DIET.inner)) : tier === 2 ? leanSchema(t.inputSchema) : askFirstSchema(t.inputSchema);
 }
 
 /**
@@ -605,7 +605,8 @@ function listedActionSchema(t) {
 function familyTool(family, f, actions, batch = null) {
 	/** @type {Record<string, any>} */
 	const properties = {
-		action: { type: 'string', enum: actions.map(([a]) => a), description: 'What to do. Put its fields in the object named after the action.' }
+		// 110: no description here; the family's own text says it once ("Call it as {"action": …, "<action>": {…}}")
+		action: { type: 'string', enum: actions.map(([a]) => a) }
 	};
 	// 107 T0: each action's object carries ONE line and its fields with short descriptions; a field that means the
 	// same in several actions is written once, in the family's own text; the rest is what_can_you_do {tool, action}
@@ -627,6 +628,7 @@ function familyTool(family, f, actions, batch = null) {
 		'\nCall it as {"action": "' + example + '", "' + example + '": {…its fields…}}. An action listed with field names only, or with no fields, wants ' + helpCall(family, example).replace('"' + example + '"}', '"<action>"}') + ' first: all its fields, types, limits and examples.';
 	if (dieted.shared.length) description += '\nThe same in every action that has it: ' + dieted.shared.map(([name, text]) => name + ' = ' + text).join('; ') + '.';
 	if (batch) {
+		// the batch list keeps its own size limit (maxItems): "up to 50" is the one number a first call needs
 		const list = dietSchema(batch.tool.inputSchema?.properties?.[batch.key], DIET.field);
 		properties[batch.key] = { ...(list ?? { type: 'array' }), description: line(batch.tool) };
 		description += '\nMany at once: {"' + batch.key + '": [{"action": "' + example + '", "' + example + '": {…}}, …]} with no action — one call, one undo step.';

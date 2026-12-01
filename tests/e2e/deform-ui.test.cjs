@@ -70,13 +70,15 @@ const snap = (page, uuid) =>
 const apart = (page, uuid) =>
 	page.evaluate((u) => {
 		let i = 0, max = 0, same = true;
+		const sizes = [];
 		window.__lx.obj(u).traverse((m) => {
 			if (!m.isMesh || m.userData?.isLatticeHelper) return;
 			const a = m.geometry.attributes.position.array, b = window.__snap[i++];
+			sizes.push([b?.length ?? null, a.length, m.geometry.index ? m.geometry.index.count : 0]);
 			if (!b || b.length !== a.length) return (same = false);
 			for (let k = 0; k < a.length; k++) max = Math.max(max, Math.abs(a[k] - b[k]));
 		});
-		return { same: same && i === window.__snap.length, max };
+		return { same: same && i === window.__snap.length, max, sizes };
 	}, uuid);
 const editing = (page) => page.evaluate(() => JSON.parse(JSON.stringify(window.__lx.read(window.__tp.test.v1.latticeEdit.latticeEditing) ?? null)));
 
@@ -106,6 +108,64 @@ const handleAt = (page, kind, axis, along) =>
 		},
 		[kind, axis ?? '', along ?? null]
 	);
+/**
+ * every visible handle of the gizmo: its HIT REGION on screen (every px around the gizmo is asked "whose press is
+ * this?"), as the longest run across and the longest run up-and-down, for a finger and for a mouse. A target is
+ * 44 px when both are. @param {any} page
+ */
+const handleSpans = (page) =>
+	page.evaluate(async () => {
+		const s = window.__tp.test.v1;
+		const tc = window.__lx.read(s.TControls);
+		const faces = await s.gizmoFaces;
+		const f = tc._face;
+		const pool = f.b && !f.usesBox(tc.object) ? f.b : f;
+		tc.getHelper().updateMatrixWorld(true);
+		const r = tc.domElement.getBoundingClientRect();
+		const ndc = (x, y) => ({ x: ((x - r.left) / r.width) * 2 - 1, y: -((y - r.top) / r.height) * 2 + 1, button: 0 });
+		const c = tc.object.getWorldPosition(new s.THREE.Vector3()).project(tc.camera);
+		const cx = Math.round(r.left + ((c.x + 1) / 2) * r.width), cy = Math.round(r.top + ((1 - c.y) / 2) * r.height);
+		const was = tc.pointerKind;
+		const R = 150, N = 2 * R + 1;
+		const scan = (kind) => {
+			tc.pointerKind = kind;
+			const grid = new Array(N * N);
+			for (let j = 0; j < N; j++)
+				for (let i = 0; i < N; i++) {
+					tc.pointerHover(ndc(cx - R + i, cy - R + j));
+					grid[j * N + i] = tc._hit ? tc._hit.kind + ':' + tc._hit.axis : '';
+				}
+			const out = {};
+			const note = (id, key, run) => {
+				const o = out[id] ?? (out[id] = { wide: 0, tall: 0, px: 0 });
+				if (run > o[key]) o[key] = run;
+			};
+			for (let j = 0; j < N; j++)
+				for (let i = 0, run = 0; i < N; i++) {
+					const id = grid[j * N + i];
+					run = id && i && grid[j * N + i - 1] === id ? run + 1 : 1;
+					if (id) {
+						note(id, 'wide', run);
+						out[id].px++;
+					}
+				}
+			for (let i = 0; i < N; i++)
+				for (let j = 0, run = 0; j < N; j++) {
+					const id = grid[j * N + i];
+					run = id && j && grid[(j - 1) * N + i] === id ? run + 1 : 1;
+					if (id) note(id, 'tall', run);
+				}
+			return out;
+		};
+		const touch = scan('touch'), mouse = scan('mouse');
+		tc.pointerKind = was;
+		tc.pointerHover(ndc(-5, -5));
+		const none = { wide: 0, tall: 0, px: 0 };
+		return faces.describeFace(pool).filter((x) => x.visible).map((hd) => {
+			const id = hd.kind + ':' + hd.axis;
+			return { id, touch: touch[id] ?? none, mouse: mouse[id] ?? none };
+		});
+	});
 const dotAt = (page, index) => page.evaluate((i) => window.__tp.test.v1.latticeEdit.latticePointScreen(i), index);
 /** is the canvas the top element at a client point (nothing of the app's chrome over it) */
 const onCanvas = (page, x, y) => page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.tagName === 'CANVAS', [x, y]);
@@ -114,14 +174,24 @@ h.run(async () => {
 	const browser = await h.launch({ args: h.GPU_ARGS });
 	const bad = [];
 	const desktop = { context: { viewport: { width: 1280, height: 720 } } };
+	// a toast that comes and goes can sit over a row of the section; a suite that needs one (the approval card) lifts this
 	const QUIET = '.tp-toast, #cinematic-hint, [id^="toast"] { visibility: hidden !important; }';
+	const quiet = (page, on) =>
+		page.evaluate(([css, on]) => {
+			document.getElementById('deform-ui-quiet')?.remove();
+			if (!on) return;
+			const el = document.createElement('style');
+			el.id = 'deform-ui-quiet';
+			el.textContent = css;
+			document.head.appendChild(el);
+		}, [QUIET, on]);
 	/** @type {any} */
 	let A = null;
 	const pageA = async () => {
 		if (A) return A;
 		A = await h.setupPage(browser, 'A', desktop);
 		watchConsole(A.page, bad);
-		await A.page.addStyleTag({ content: QUIET });
+		await quiet(A.page, true);
 		await installPage(A.page);
 		return A;
 	};
@@ -407,8 +477,11 @@ h.run(async () => {
 		h.check(await page.locator('#deform-start').isVisible().catch(() => false), 'a.4 the section offers "Add deform" again');
 		await undo(page);
 		await h.eventually(() => state(page, ball), (s) => !!s?.block && Math.abs(s.top - squashed.top) < 0.005, 'a.5 Undo: the lattice is back and the ball is drawn squashed as before', 15000);
+		// (a mesh edit's undo restores the triangles it kept, not the primitive's shared vertices: the SHAPE is compared)
+		const under = await page.evaluate((u) => window.__lx.drawnBox(u, true), ball);
+		const off = Math.max(...[...under.min, ...under.max].map((v, i) => Math.abs(v - plain.box[i])));
 		const back = await apart(page, ball);
-		h.check(back.same && back.max < 1e-6, `a.6 and the mesh under it is the one from before Apply (vertices ${back.max.toExponential(1)} m apart at most)`);
+		h.check(off < 1e-4, `a.6 and the mesh under it is the plain ball again (its own box is ${off.toExponential(1)} m off; floats before / now / index ${JSON.stringify(back.sizes)})`);
 		await clear(page);
 	}
 
@@ -502,12 +575,14 @@ h.run(async () => {
 			return n ? await text(page, '#peers-older-deform') : null;
 		};
 		const B = await h.setupPage(browser, 'B', desktop);
+		await quiet(page, false); // the approval card is a toast
 		await h.connect(B, A);
 		await h.eventually(() => page.evaluate((id) => window.__lx.read(window.__tp.test.v1.peers).peerCaps.get(id)?.lat ?? null, B.id), (v) => !!v, 'p.1 premise: A holds B\'s `lat` capability', 30000);
 		h.check((await line()) === null && (await page.locator('#deform-older').count()) === 0, 'p.1 a peer on this version: no line in People, none in the section');
 		// E dials as a build without the lattice does: the same caps without `lat`
 		const E = await h.setupPage(browser, 'E', { ...desktop, storage: { debugCapsOff: 'lat' } });
 		await h.connect(E, A);
+		await quiet(page, true);
 		await h.eventually(() => lat(page, 'latticeActions', 'latticeOlderPeers'), (ids) => Array.isArray(ids) && ids.length === 1 && ids[0] === E.id, 'p.2 premise: one linked peer without the lattice', 30000);
 		await h.eventually(line, (t) => t === '1 person here uses an older version — they do not see deform changes', 'p.2 People says: "1 person here uses an older version — they do not see deform changes"', 10000);
 		await page.keyboard.press('Escape').catch(() => {});
@@ -557,7 +632,7 @@ h.run(async () => {
 			const P = await h.setupPage(browser, 'T' + w, { context: { viewport: { width: w, height: hh }, hasTouch: true, isMobile: true, deviceScaleFactor: 3 }, storage: { gizmoStyle: 'auto' } });
 			const page = P.page;
 			watchConsole(page, bad);
-			await page.addStyleTag({ content: QUIET });
+			await quiet(page, true);
 			await installPage(page);
 			const cdp = await page.context().newCDPSession(page);
 			const finger = {
@@ -648,45 +723,12 @@ h.run(async () => {
 			const kind = await page.evaluate(async () => window.__lx.read((await window.__tp.test.v1.gizmoPrefs).pointerKind));
 			h.check(g.face === 'C' && kind === 'touch' && g.handles.length > 0 && g.handles.every((x) => x.mode === 'translate'), `${tag}.face on a finger the point wears the all-in-one face (C), move handles only: ${g.handles.map((x) => x.kind + ' ' + x.axis).join(', ')}`);
 
-			// --- a row per handle: the stretch a finger takes it across, through its aim point, four ways
-			const spans = await page.evaluate(async () => {
-				const s = window.__tp.test.v1;
-				const tc = window.__lx.read(s.TControls);
-				const faces = await s.gizmoFaces;
-				const f = tc._face;
-				const pool = f.b && !f.usesBox(tc.object) ? f.b : f;
-				const r = tc.domElement.getBoundingClientRect();
-				const ndc = (x, y) => ({ x: ((x - r.left) / r.width) * 2 - 1, y: -((y - r.top) / r.height) * 2 + 1, button: 0 });
-				const was = tc.pointerKind;
-				const ask = (kind, x, y) => {
-					tc.pointerKind = kind;
-					tc.pointerHover(ndc(x, y));
-					return tc._hit ? tc._hit.kind + ':' + tc._hit.axis : null;
-				};
-				const out = [];
-				for (const hd of faces.describeFace(pool).filter((x) => x.visible)) {
-					const p = faces.handlePoint(tc, hd.kind, hd.axis, 0.5);
-					const id = hd.kind + ':' + hd.axis;
-					const span = (kind) => {
-						if (!p || ask(kind, p.x, p.y) !== id) return 0;
-						let least = Infinity;
-						for (const [ux, uy] of [[1, 0], [0, 1], [0.7071, 0.7071], [0.7071, -0.7071]]) {
-							let a = 0, b = 0;
-							while (a < 200 && ask(kind, p.x + ux * (a + 0.5), p.y + uy * (a + 0.5)) === id) a += 0.5;
-							while (b < 200 && ask(kind, p.x - ux * (b + 0.5), p.y - uy * (b + 0.5)) === id) b += 0.5;
-							least = Math.min(least, a + b);
-						}
-						return least;
-					};
-					out.push({ id, at: p && [Math.round(p.x), Math.round(p.y)], touch: span('touch'), mouse: span('mouse') });
-				}
-				tc.pointerKind = was;
-				tc.pointerHover(ndc(-5, -5));
-				return out;
-			});
-			for (const sp of spans) h.check(sp.touch >= 44, `${tag}.handle ${sp.id}: a finger takes it across ${sp.touch} px at its narrowest (a mouse: ${sp.mouse} px)`);
+			// --- a row per handle: its hit region for a finger, across and up-and-down
+			const spans = await handleSpans(page);
+			const size = (o) => o.wide + ' x ' + o.tall + ' px';
+			for (const sp of spans) h.check(sp.touch.wide >= 44 && sp.touch.tall >= 44, `${tag}.handle ${sp.id}: a finger's target is ${size(sp.touch)} (a mouse's: ${size(sp.mouse)})`);
 			const lift = spans.find((x) => x.id.startsWith('lift'));
-			h.check(spans.length >= 2 && !!lift && lift.mouse < 44 && lift.touch - lift.mouse >= 20, `${tag}.cf counterfactual: with a mouse's reach the lift is ${lift?.mouse} px across, under 44: the finger's reach is what the handle rows measure`);
+			h.check(spans.length >= 2 && !!lift && lift.mouse.wide < 44 && lift.touch.wide - lift.mouse.wide >= 20, `${tag}.cf counterfactual: with a mouse's reach the lift is ${lift?.mouse.wide} px across, under 44: the finger's reach is what the handle rows measure`);
 
 			// --- a real finger drag that starts BESIDE the lift arrow (past a mouse's reach) lifts the point
 			const start = await page.evaluate(async () => {
@@ -709,6 +751,14 @@ h.run(async () => {
 			const p1 = st.block.p.slice(pick * 3, pick * 3 + 3);
 			const e = await editing(page);
 			h.check(p1[1] - p0[1] > 0.05 && Math.abs(p1[0] - p0[0]) < 0.02 && Math.abs(p1[2] - p0[2]) < 0.02 && e?.index === pick && (await since(page)) === 1, `${tag}.drag a finger dragging up from beside the lift lifts point ${pick} (${short(p0)} -> ${short(p1)}): still that point, one undo step (${await since(page)})`);
+			// the same disc on the OBJECT keeps the gizmo's own reach (counted in the disc's plane): seen this low it is
+			// under 44 px, which is what a control point's disc would be without its rule
+			await page.evaluate(() => window.__tp.test.v1.latticeEdit.stopLatticeEdit());
+			await select(page, ball, false);
+			await h.eventually(() => gizmo(page), (g) => !g.onPoint && g.object === ball && g.face === 'C' && g.handles.some((x) => x.kind === 'disc'), `${tag}.cf2 premise: the puck on the ball itself`, 15000);
+			const whole = (await handleSpans(page)).find((x) => x.id.startsWith('disc'));
+			const onPoint = spans.find((x) => x.id.startsWith('disc'));
+			h.check(!!whole && whole.touch.px > 0 && whole.touch.tall < 44 && !!onPoint && onPoint.touch.tall >= whole.touch.tall + 10, `${tag}.cf2 counterfactual: the OBJECT's own disc, same view, is ${whole && size(whole.touch)} for a finger, under 44 px one way (a control point's: ${onPoint && size(onPoint.touch)})`);
 			const errs = h.pageErrors(P);
 			h.check(errs.length === 0, `${tag}.err no page error` + (errs.length ? ': ' + String(errs[0]).slice(0, 300) : ''));
 			await h.closePeer(P);

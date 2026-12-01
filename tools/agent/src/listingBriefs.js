@@ -99,7 +99,7 @@ export const ACTION_BRIEF = Object.freeze({
 	key_object: 'Keys with easing on a whole object; style = a sheet for how every move plays.',
 	list_clips: "An object's clips, or a .tpanim's.",
 	play_clip: "Play or stop a clip for everyone.",
-	edit_clip: 'Put on, trim, split, join, loop or re-key a .tpanim.',
+	edit_clip: 'Put on, trim, split, join, loop, re-key or bake (a script\'s bone poses) a .tpanim.',
 	show_timeline: "On the person's screen; play = preview.",
 	// 107b-nodes (N1): run {debug}, hud {select}, and the HUD Editor's Duplicate / Arrange on hud {update}
 	flow_debug: "The person's node Debugger, their tab and Play only: do status, break / unbreak nodes, clear, step, resume, pause, watch.",

@@ -223,6 +223,9 @@ export const DEBUG_HOOKS = [
 	// 57 M3/M8/M11: clip edits + ops, the Animation states graph + runtime
 	['clipEdit', () => import('./tpanim/clipEdit.js')],
 	['clipOps', () => import('./tpanim/clipOps.js')],
+	// 96 R7: bake a script's poses to a clip; the clip download (Object > Download)
+	['scriptBake', () => import('./tpanim/scriptBake.js')],
+	['characterDownload', () => import('./download/characterDownload.js')],
 	['animGraph', () => import('./tpanim/animGraph.js')],
 	['animGraphRuntime', () => import('./tpanim/animGraphRuntime.js')],
 	['fileHandler', () => import('./fileHandler.svelte')],

@@ -538,7 +538,7 @@ async function keyObject(a) {
 
 // ---------------------------------------------------------------- clip files
 
-const CLIP_OPS = ['assign', 'remove', 'set', 'trim', 'split', 'join', 'loop', 'keys'];
+const CLIP_OPS = ['assign', 'remove', 'set', 'trim', 'split', 'join', 'loop', 'keys', 'bake'];
 
 /** @param {any} a */
 async function editClip(a) {
@@ -557,6 +557,14 @@ async function editClip(a) {
 		const name = CA.assignClipAsset(o.uuid, { hash: item.hash, name: item.name }, { play: true });
 		if (!name) return { error: '"' + o.name + '" cannot take a clip (a functional item has its own behaviour)' };
 		return { object: o.uuid, clip: name, file: item.name, playing: true, note: 'it binds by bone or part name: list_clips {file} shows which nodes it moves. One undo step.' };
+	}
+	if (op === 'bake') {
+		// 96 R7: what its Script nodes pose, sampled for `seconds`, as a new clip file on it (travel stays with Follow Path)
+		const B = await import('../tpanim/scriptBake.js');
+		const r = await B.bakeScriptClip(o.uuid, { seconds: a.seconds, fps: a.fps, name: a.name, loop: a.loop });
+		if ('error' in r) return r;
+		const { keyed, ...facts } = r;
+		return { ...facts, keyed: keyed.length, note: 'a new clip file on it, not playing: bypass the script, then play_clip. Bones only; the object\'s own travel (Follow Path) is not in the clip. One undo step.' };
 	}
 	const refs = ai.clipRefsOf(o);
 	const ref = refs.find((r) => r.name === a.clip);

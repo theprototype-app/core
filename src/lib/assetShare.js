@@ -1,5 +1,6 @@
 import { get, writable } from 'svelte/store';
-import { peers, showToast } from '../stores/appStore';
+import { peers, showToast, userdata } from '../stores/appStore';
+import { sharerStamp } from './shareDownload';
 import {
 	explorerFolders,
 	explorerItems,
@@ -8,7 +9,8 @@ import {
 	itemById,
 	addItemFromBytes,
 	replaceItemBytes,
-	hashBytes
+	hashBytes,
+	patchRecord
 } from './explorer';
 import { projectManifest, isSyntheticId, itemRowLive } from './projectManifest';
 import { idbGet, idbPut } from './idb';
@@ -92,9 +94,17 @@ function destinationFor(hash) {
  * legacy (synthetic-id) row still lands by hash, as it always did. Bytes nothing in the
  * document describes — a scene asset pushed before its row, or a hash nobody shared —
  * take the old path: one record at `destinationFor`.
- * @param {string} hash @param {string} name @param {ArrayBuffer} buffer
+ *
+ * Every record written here keeps WHO THE BYTES CAME FROM (`sharedBy`: the row's owner, else the
+ * participant that sent them). `from` is absent when the caller is this device reading its own file
+ * (a project or session import), and then nothing is stamped.
+ * @param {string} hash @param {string} name @param {ArrayBuffer} buffer @param {string} [from]
  */
-async function landBytes(hash, name, buffer) {
+async function landBytes(hash, name, buffer, from) {
+	const sender = from ? String(from) : '';
+	const senderName = sender ? ((/** @type {any[]} */ (get(userdata)) ?? []).find((e) => e?.[0] === sender)?.[1] ?? '') : '';
+	/** @param {any} [owner] */
+	const stamp = (owner) => (sender ? sharerStamp(owner, sender, senderName) : null);
 	/** @type {any} */
 	const doc = get(projectManifest);
 	const tombs = doc?.removed?.items ?? {};
@@ -102,26 +112,33 @@ async function landBytes(hash, name, buffer) {
 		(/** @type {any} */ r) => r?.hash === hash && itemRowLive(r, tombs)
 	);
 	if (!rows.length) {
-		await addItemFromBytes(buffer, name, destinationFor(hash));
+		const sharedBy = stamp();
+		await addItemFromBytes(buffer, name, destinationFor(hash), sharedBy ? { sharedBy } : {});
 		return;
 	}
 	for (const row of rows) {
 		const folder =
 			row.folderId && get(explorerFolders).some((f) => f.id === row.folderId) ? row.folderId : null;
+		const sharedBy = stamp(row.owner);
 		if (isSyntheticId(row.id)) {
 			// a pre-24 row: by hash, through the dedupe — the sweep marks whatever record holds it
-			await addItemFromBytes(buffer, row.name ?? name, folder);
+			await addItemFromBytes(buffer, row.name ?? name, folder, sharedBy ? { sharedBy } : {});
 			continue;
 		}
 		const held = itemById(row.id);
 		if (held) {
-			if (held.hash !== hash) await replaceItemBytes(row.id, buffer);
+			if (held.hash !== hash) {
+				await replaceItemBytes(row.id, buffer);
+				// the record now holds bytes that came over the wire, whoever minted it
+				if (sharedBy && JSON.stringify(/** @type {any} */ (held).sharedBy ?? null) !== JSON.stringify(sharedBy)) patchRecord(row.id, { sharedBy });
+			}
 			continue;
 		}
 		await addItemFromBytes(buffer, row.name ?? name, folder, {
 			id: row.id,
 			share: 'peer',
-			owner: row.owner
+			owner: row.owner,
+			...(sharedBy ? { sharedBy } : {})
 		});
 	}
 }
@@ -250,7 +267,7 @@ export async function applyAssetFile(data, from) {
 		});
 	activateTransfer(tx, buffer.byteLength);
 	// 56 C13: a session-volume pull hands the bytes to its opener and never lands them here
-	if (!deliverToVolume(data.hash, buffer)) await landBytes(data.hash, data.name ?? 'shared-asset', buffer);
+	if (!deliverToVolume(data.hash, buffer)) await landBytes(data.hash, data.name ?? 'shared-asset', buffer, from);
 	finishTransfer(tx);
 	settlePull(data.hash);
 }
@@ -736,7 +753,7 @@ export async function applyAssetChunk(data) {
 		next.delete(hash);
 		return next;
 	});
-	if (!deliverToVolume(hash, whole.buffer)) await landBytes(hash, state.name, whole.buffer);
+	if (!deliverToVolume(hash, whole.buffer)) await landBytes(hash, state.name, whole.buffer, state.from);
 	finishTransfer(state.tx);
 	settlePull(hash);
 }

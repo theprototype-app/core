@@ -21,7 +21,7 @@ import {
 	noteObjectPose
 } from './flowRuntime';
 import { colliderSpecOf } from './colliderSpec';
-import { charControl, holdWalker, releaseWalker } from './charController'; // 78 F11: a leaf (stores + THREE)
+import { charControl, holdWalker, releaseWalker, setWalkerWaterTest } from './charController'; // 78 F11: a leaf (stores + THREE)
 import { colliderDescsFor } from './colliderDescs';
 import { groupOf, interactionGroups, isGroupId, playerInteractionGroups, groupsInteract } from './collisionGroups';
 import { walkReader, sweptShapeHit } from './walkPath.js'; // mac-walk-sweep: the walk's moves, for the swept player sensors (a leaf)
@@ -86,6 +86,9 @@ import { singleFlight } from './sim/singleFlight.js'; // mac-walls-load-hold: on
 // no new message: incoming `move`s on a dynamic body become a kinematic hold
 // (physicsExternalMove), released after 250ms of silence.
 // Stopping leaves one transformSet undo entry = "restore layout".
+
+// mac-walker-upkick-2: the walker's up-kick cap stays off in water; this frame's water list answers (a leaf hook)
+setWalkerWaterTest((x, y, z) => !!queryWater(x, y, z));
 
 export const simulating = writable(false);
 export const simPaused = writable(false);

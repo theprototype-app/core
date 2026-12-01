@@ -229,6 +229,15 @@ export async function takeScreenshot(opts = {}, deps = {}) {
 		lastShot = { view: 'uv', uv: pic.facts, at: Date.now() };
 		return pic.url;
 	}
+	// SPIKE mac-ai-trace: view 'reference' = the person's reference image itself (referenceTools.referencePicture),
+	// with an optional pixel grid and an overlay of scene objects projected onto it; like view uv, its own canvas
+	if (String(opts.view ?? '').toLowerCase() === 'reference') {
+		if (!deps.referencePicture) return refuse('view reference is answered by an agent or a connector tab only');
+		const pic = await deps.referencePicture({ reference: /** @type {any} */ (opts).reference, size: opts.size });
+		if ('error' in pic) return refuse(pic.error);
+		lastShot = { view: 'reference', reference: pic.facts, at: Date.now() };
+		return pic.url;
+	}
 	if (!renderer || !scene || renderer.xr?.isPresenting) return null;
 	const canvas = renderer.domElement;
 	const canvasAspect = canvas?.width && canvas?.height ? canvas.width / canvas.height : 16 / 9;

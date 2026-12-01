@@ -20,11 +20,26 @@ export const VECTOR_AI_TOOLS = [
 		function: {
 			name: 'create_vector',
 			description:
-				'Add a flat VECTOR SHAPE (a 2D drawing standing in the scene: a logo, a sign, a decal-like panel, a star, a speech bubble): kind rect / ellipse (width, height), star (count points, radius, innerRatio), polygon (sides, radius); rect / star / polygon take a live corner radius. path = your own outline: vertices [[x, y], …] in metres in the shape\'s own plane around its position, closed (fills) or open (a line), smooth for a curve through them. svg = an SVG file as text (scripts, embedded HTML and external links are refused or taken out; up to 2 MB, 500 shapes). Colours: fill, stroke + strokeWidth, fill2 for a gradient (fillType linear or radial). depth > 0 extrudes it into a solid. It faces the camera unless rotation is given. Returns the uuid(s); change it later with set_geometry params (the same keys), combine shapes from the object menu (union, subtract).',
+				'Add a flat VECTOR SHAPE (a 2D drawing standing in the scene: a logo, a sign, a decal-like panel, a star, a speech bubble): kind rect / ellipse (width, height), star (count points, radius, innerRatio), polygon (sides, radius); rect / star / polygon take a live corner radius. path = your own outline: vertices [[x, y], …] in metres in the shape\'s own plane around its position, closed (fills) or open (a line), smooth for a curve through them. svg = an SVG file as text (scripts, embedded HTML and external links are refused or taken out; up to 2 MB, 500 shapes). Colours: fill, stroke + strokeWidth, fill2 for a gradient (fillType linear or radial). depth > 0 extrudes it into a solid. It faces the camera unless rotation is given. TRACING A REFERENCE IMAGE: look at it first (screenshot {view: "reference"}), then either kind path with on: {reference} and vertices in the picture\'s pixels, or kind trace with on: {reference} and at = one pixel inside the thing: the app follows its edge itself (holes included), which is far more exact than points placed by eye. Returns the uuid(s); change it later with set_geometry params (the same keys), combine shapes from the object menu (union, subtract).',
 			parameters: {
 				type: 'object',
 				properties: {
-					kind: { type: 'string', enum: AGENT_VECTOR_KINDS },
+					kind: { type: 'string', enum: [...AGENT_VECTOR_KINDS, 'trace'] },
+					// SPIKE mac-ai-trace: an outline over the person's reference image, in the picture's own pixels
+					on: {
+						type: 'object',
+						description: 'draw ON a reference image: vertices (and holes) are then PICTURE PIXELS as screenshot {view: "reference"} shows them, and the shape lands on the picture in its frame and scale (position and rotation are not needed)',
+						properties: { reference: { type: 'string', description: 'the reference id' }, size: { type: 'number', description: 'the longest side of the picture your pixels are in (default 1024, the size you were shown)' } },
+						required: ['reference']
+					},
+					holes: { type: 'array', items: { type: 'array', items: { type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2 } }, description: 'path with on: closed outlines cut OUT of the shape (a window, the inside of a letter), picture pixels; trace: false = fill the holes' },
+					at: { type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2, description: 'trace: a picture pixel INSIDE the thing to trace' },
+					select: { type: 'string', enum: ['colour', 'figure'], description: 'trace: colour = the patch of the colour under `at` (a flat logo, the walls of a plan); figure = everything that is not the backdrop (a shaded photo of one thing)' },
+					tolerance: { type: 'number', description: 'trace: 0.05-0.95, how far from that colour still counts (default 0.5 = the middle of a soft edge)' },
+					simplify: { type: 'number', description: 'trace: how closely the outline follows the edge, in picture pixels (default 1; larger = fewer points)' },
+					minWidth: { type: 'number', description: 'trace: ignore anything thinner than this many picture pixels (door swings, dimension lines, hatching that touch the thing)' },
+					snap: { description: 'path with on: true or a radius in picture pixels: move each of your points onto the nearest strong edge of the picture' },
+					contiguous: { type: 'boolean', description: 'trace: false = every patch of that colour, not only the one under `at`' },
 					width: { type: 'number', description: 'rect / ellipse, metres (default 1)' },
 					height: { type: 'number', description: 'rect / ellipse, metres (default 1)' },
 					radius: { type: 'number', description: 'star / polygon: outer radius, metres (default 0.5)' },
@@ -92,9 +107,28 @@ function placement(a) {
 async function createVectorTool(args) {
 	const a = args ?? {};
 	if (!get(objectsGroup)) return { error: 'the scene is not ready' };
-	const r = vectorArgs(a);
+	// SPIKE mac-ai-trace: on {reference} = the outline is given in the reference picture's pixels
+	/** @type {any} */
+	let onRef = null;
+	let call = a;
+	if (a.on && typeof a.on === 'object') {
+		if (a.kind !== 'path' && a.kind !== 'trace') return { error: 'on: with kind path (your own outline in picture pixels) or trace (the app follows the edge)' };
+		const ref = await import('./referenceTools.js');
+		onRef = await ref.onReference(a);
+		if ('error' in onRef) return { error: onRef.error };
+		// a traced FILL has no stroke unless the call asks for one: a stroke is drawn half outside the outline, so the
+		// shape would stand that much proud of the picture's edge all round (measured: IoU 0.99 -> 0.93 with the default)
+		call = { ...a, kind: 'path', vertices: onRef.rings[0], closed: a.kind === 'trace' ? true : a.closed !== false, smooth: a.kind === 'trace' ? false : a.smooth };
+		if (call.closed && a.strokeWidth === undefined) call.strokeWidth = 0;
+	} else if (a.kind === 'trace') return { error: 'trace: needs on: {reference: id} (the picture to trace) and at: [x, y]' };
+	const r = vectorArgs(call);
 	if ('error' in r) return { error: r.error };
-	const at = placement(a);
+	if (onRef && onRef.rings.length > 1 && 'params' in r) {
+		const { pointsToSubpath2d } = await import('../vector/vectorCurve.js');
+		const { cleanVector } = await import('../vector/vectorRecord.js');
+		r.params = cleanVector({ ...r.params, paths: [...r.params.paths, ...onRef.rings.slice(1).map((/** @type {number[][]} */ ring) => pointsToSubpath2d(ring, { closed: true, smooth: false }))] });
+	}
+	const at = onRef ? { world: onRef.world, position: onRef.position, quaternion: onRef.quaternion } : placement(a);
 	if ('svg' in r) {
 		const svg = await import('../vector/vectorSvgActions.js');
 		const { checkSvgText } = await import('../vector/vectorSvgSafety.js');
@@ -112,6 +146,7 @@ async function createVectorTool(args) {
 		uuid: mesh.uuid,
 		name: mesh.name,
 		kind: r.params.kind,
+		...(onRef ? { on: onRef.facts, check: 'screenshot {view: "reference", reference: {id: "' + onRef.facts.reference + '", overlay: "' + mesh.uuid + '"}} shows it over the picture' } : {}),
 		hint: 'Edit it with set_geometry params (width, height, radius, points, corner, fill, stroke, strokeWidth, depth, …). Booleans (union, subtract, intersect, exclude) are in the object menu under Shape.'
 	};
 }

@@ -62,6 +62,7 @@ import { GEOMETRY_TOOL_NAMES, GEOMETRY_AI_TOOLS, GEOMETRY_PROMPT, geometryTool, 
 import { TEXT_TOOL_NAMES, TEXT_AI_TOOLS, TEXT_PROMPT, textTool } from './textTools.js';
 import { PATH_TOOL_NAMES, PATH_AI_TOOLS, PATH_PROMPT, pathTool } from './pathTools.js'; // 78 F4
 import { VECTOR_TOOL_NAMES, VECTOR_AI_TOOLS, VECTOR_PROMPT, vectorTool } from './vectorTools.js'; // 64-vector
+import { REFERENCE_TOOL_NAMES, REFERENCE_AI_TOOLS, referenceTool } from './referenceTools.js'; // SPIKE mac-ai-trace
 import { LOFT_TOOL_NAMES, LOFT_AI_TOOLS, LOFT_PROMPT, loftTool } from './loftTools.js'; // 108 M3
 import { SIMPLIFY_TOOL_NAMES, SIMPLIFY_AI_TOOLS, SIMPLIFY_PROMPT, simplifyTool } from './simplifyTools.js'; // 102 M1
 import { shapePose } from './shapeBatchCore.js';
@@ -984,6 +985,7 @@ const TOOL_NAMES = [
 	...TEXT_TOOL_NAMES, // 64-text TX7: create_text, list_fonts (textTools.js)
 	...PATH_TOOL_NAMES, // 78 F4: create_path (pathTools.js)
 	...VECTOR_TOOL_NAMES, // 64-vector: create_vector (vectorTools.js)
+	...REFERENCE_TOOL_NAMES, // SPIKE mac-ai-trace: edit_reference
 	...LOFT_TOOL_NAMES, // 108 M3: create_loft, check_shapes (loftTools.js)
 	...SIMPLIFY_TOOL_NAMES, // 102 M1: simplify_mesh (simplifyTools.js)
 	...LOOK_TOOL_NAMES, // 85 L1-L5 (lookTools.js)
@@ -1530,6 +1532,9 @@ async function runAiTool(rawName, rawArgs, opts) {
 			case 'create_vector':
 				// 64-vector: flat vector shapes and SVG text (vectorTools.js)
 				return await vectorTool(name, args);
+			case 'edit_reference':
+				// SPIKE mac-ai-trace: calibrate a reference image (referenceTools.js)
+				return await referenceTool(name, args);
 			case 'create_loft':
 			case 'check_shapes':
 				// 108 M3: sweep, loft and the result in words (loftTools.js)
@@ -2296,7 +2301,7 @@ const PHYSICS_AI_TOOLS = [
  * Call this per turn (readiness can change). @param {ToolOpts} [opts] @returns {any[]} */
 export function getAiTools(opts) {
 	const physics = !!opts?.physics || physicsToolsEnabled();
-	const tools = [...AI_TOOLS, ...GEOMETRY_AI_TOOLS, ...TEXT_AI_TOOLS, ...PATH_AI_TOOLS, ...VECTOR_AI_TOOLS, ...LOFT_AI_TOOLS, ...SIMPLIFY_AI_TOOLS, ...LOOK_AI_TOOLS, ...HUD_AI_TOOLS, ...SCENE_SETUP_AI_TOOLS, ...LEVELS_AI_TOOLS, ...MENUS_AI_TOOLS, ...NPC_AI_TOOLS, ...DIALOGUE_AI_TOOLS, ...WORLD_AI_TOOLS, ...ASSIST_AI_TOOLS, ...RUNTIME_AI_TOOLS, ...PROBE_AI_TOOLS, ...RIG_AI_TOOLS, ...TIMELINE_AI_TOOLS, ...flowToolSchemas(physics), ...behaviourToolSchemas()];
+	const tools = [...AI_TOOLS, ...GEOMETRY_AI_TOOLS, ...TEXT_AI_TOOLS, ...PATH_AI_TOOLS, ...VECTOR_AI_TOOLS, ...REFERENCE_AI_TOOLS, ...LOFT_AI_TOOLS, ...SIMPLIFY_AI_TOOLS, ...LOOK_AI_TOOLS, ...HUD_AI_TOOLS, ...SCENE_SETUP_AI_TOOLS, ...LEVELS_AI_TOOLS, ...MENUS_AI_TOOLS, ...NPC_AI_TOOLS, ...DIALOGUE_AI_TOOLS, ...WORLD_AI_TOOLS, ...ASSIST_AI_TOOLS, ...RUNTIME_AI_TOOLS, ...PROBE_AI_TOOLS, ...RIG_AI_TOOLS, ...TIMELINE_AI_TOOLS, ...flowToolSchemas(physics), ...behaviourToolSchemas()];
 	if (physics) tools.push(...PHYSICS_AI_TOOLS);
 	if (meshGenReady()) tools.push(MESH_TOOL);
 	if (opts?.person) tools.push(...PERSON_AI_TOOLS);

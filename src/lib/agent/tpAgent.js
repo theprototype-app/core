@@ -24,6 +24,7 @@ import { toolHelp, helpTools } from './toolHelp.js'; // 107 T0
 import { CONNECTOR_BLOCKED_TOOLS } from '$lib/connector/protocol.js'; // 107 T0: no help for a tool the connector never runs
 import { peerMeshReady, askMeshState, requestHostMesh } from './meshRelay.js';
 import { takeScreenshot, lastShot } from './screenshot.js';
+import { referencePicture } from '$lib/ai/referenceTools.js'; // SPIKE mac-ai-trace: screenshot view reference
 import { uvPicture } from '$lib/ai/lookTools.js'; // 108 V1: screenshot view uv (already in this graph through tools.js)
 import { agentInbox } from './agentInbox.js';
 import { beginHistoryBatch, endHistoryBatch, undoStack } from '$lib/history';
@@ -618,7 +619,7 @@ export function createTpAgent(extra = {}) {
 				}
 			});
 		},
-		screenshot: (opts) => (extra.screenshot ?? ((/** @type {any} */ o) => takeScreenshot(o, { uvPicture })))(opts),
+		screenshot: (opts) => (extra.screenshot ?? ((/** @type {any} */ o) => takeScreenshot(o, { uvPicture, referencePicture })))(opts),
 		lastShot: () => lastShot,
 		leave: async () => {
 			// a goodbye of our own is not the host leaving us

@@ -1226,8 +1226,19 @@ export async function geometryTool(name, args, createBase) {
 	switch (name) {
 		case 'set_geometry':
 			return setGeometryTool(args);
-		case 'create_lathe':
+		case 'create_lathe': {
+			// SPIKE mac-ai-trace: on {reference, axis} = the profile is read off a side view, in picture pixels
+			if (args?.on && typeof args.on === 'object') {
+				const ref = await import('./referenceTools.js');
+				const placed = await ref.latheOnReference(args);
+				if ('error' in placed) return { error: placed.error };
+				const e = new THREE.Euler().setFromQuaternion(new THREE.Quaternion().fromArray(placed.quaternion), 'XYZ');
+				const { on: _on, ...rest } = args;
+				const made = await createLatheTool(createBase, { segments: 48, ...rest, profile: placed.profile, position: placed.position, rotation: [e.x, e.y, e.z] });
+				return made && typeof made === 'object' && !made.error ? { ...made, on: placed.facts } : made;
+			}
 			return createLatheTool(createBase, args ?? {});
+		}
 		case 'create_tube':
 			return createTubeTool(args ?? {});
 		case 'extrude_shape':
@@ -1340,6 +1351,13 @@ export const GEOMETRY_AI_TOOLS = [
 					segments: { type: 'integer', description: 'around the axis, 3-128 (default 12; 32+ looks round)' },
 					phiStart: { type: 'number', description: 'radians' },
 					phiLength: { type: 'number', description: 'radians, default 2π (a full turn)' },
+					// SPIKE mac-ai-trace
+					on: {
+						type: 'object',
+						description: 'read the profile off a reference image (a SIDE VIEW): profile is then [[x, y], …] PICTURE PIXELS along ONE side of the outline (screenshot {view: "reference"}), axis = the x pixel of the axis it turns about. The solid stands on the picture, at the picture\'s scale; position and rotation are not needed',
+						properties: { reference: { type: 'string' }, axis: { type: 'number' }, size: { type: 'number', description: 'the longest side of the picture your pixels are in (default 1024)' }, snap: { description: 'true or a radius in pixels: move each point onto the nearest strong edge of the picture' } },
+						required: ['reference', 'axis']
+					},
 					...PLACE
 				},
 				required: ['profile']

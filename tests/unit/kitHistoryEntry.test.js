@@ -2,12 +2,12 @@
 // 1.89.1 (owner report, 1 Dec 2026): "Cannot set properties of undefined (setting 'scroll')". SvelteKit's router
 // may arrive, by a Back, on a history entry it has no note of; scripts/kit-history-entry.cjs makes the note on
 // demand. The splice still matches the installed kit, and the spliced line no longer throws.
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
-const { healHistoryEntry, ANCHOR, REPLACEMENT } = require('../../scripts/kit-history-entry.cjs');
+const { healHistoryEntry, checkInstalledKit, kitHistoryEntryPlugin, ANCHOR, REPLACEMENT, INSTALLED } = require('../../scripts/kit-history-entry.cjs');
 
 const CLIENT = new URL('../../node_modules/@sveltejs/kit/src/runtime/client/client.js', import.meta.url);
 const ID = '/x/node_modules/@sveltejs/kit/src/runtime/client/client.js';
@@ -60,9 +60,62 @@ describe('the SvelteKit router splice (a history entry with no note)', () => {
 		expect(bare).toEqual([]);
 	});
 
-	it('the vite config runs the splice', () => {
+	it('the vite config runs the splice, through the plugin that stops a build', () => {
 		const cfg = readFileSync(new URL('../../vite.config.ts', import.meta.url), 'utf8');
 		expect(cfg).toMatch(/healKitHistoryEntry\(\),/);
-		expect(cfg).toMatch(/scripts\/kit-history-entry\.cjs/);
+		expect(cfg).toMatch(/scripts\/kit-history-entry\.cjs'\)\.kitHistoryEntryPlugin\(\)/);
+	});
+});
+
+// claude:9's condition (1 Dec 2026): a dependency bump that drops the fix must FAIL a build, not pass with a warning
+describe('a router the splice no longer fits', () => {
+	const src = readFileSync(CLIENT, 'utf8');
+	const BUMPED = src.replace(ANCHOR, 'history_info[index].scroll = read_scroll();');
+	/** vite's plugin context: this.error throws, as rollup's does */
+	const ctx = { error: (message) => { throw new Error(message); } };
+	const plugin = (command, options) => {
+		const p = kitHistoryEntryPlugin(options);
+		p.configResolved({ command });
+		return p;
+	};
+
+	it('a build stops when the router it is handed has lost the line', () => {
+		const p = plugin('build');
+		expect(() => p.transform.call(ctx, BUMPED, ID)).toThrow(/kit-history-entry.*was not found in .*client\.js/);
+		expect(() => p.transform.call(ctx, BUMPED, ID)).toThrow(/setting 'scroll'/);
+	});
+
+	it('a build stops before it bundles anything when the installed router lost the line or moved', () => {
+		const gone = new URL('./no-such-router.js', import.meta.url).pathname;
+		const other = new URL('./kitHistoryEntry.test.js', import.meta.url).pathname;
+		// this test file names the anchor only through the import, so it stands for a router without the line
+		expect(readFileSync(other, 'utf8').includes(ANCHOR)).toBe(false);
+		expect(() => plugin('build', { installed: gone }).buildStart.call(ctx)).toThrow(/the file is not there/);
+		expect(() => plugin('build', { installed: other }).buildStart.call(ctx)).toThrow(/was not found in/);
+		expect(checkInstalledKit(gone)).toMatch(/the file is not there/);
+	});
+
+	it('the dev server warns and serves the router as it is', () => {
+		const warn = vi.fn();
+		const p = plugin('serve', { warn, installed: new URL('./no-such-router.js', import.meta.url).pathname });
+		expect(p.buildStart.call(ctx)).toBeUndefined(); // dev does not read the installed router up front
+		expect(p.transform.call(ctx, BUMPED, ID)).toBeNull();
+		expect(warn).toHaveBeenCalledTimes(1);
+		expect(warn.mock.calls[0][0]).toMatch(/kit-history-entry.*was not found in/);
+	});
+
+	it('the installed kit passes both: a build starts, and build and dev hand back the spliced router without a word', () => {
+		expect(checkInstalledKit()).toBeNull();
+		expect(INSTALLED.replace(/\\/g, '/')).toMatch(/node_modules\/@sveltejs\/kit\/src\/runtime\/client\/client\.js$/);
+		for (const command of ['build', 'serve']) {
+			const warn = vi.fn();
+			const p = plugin(command, { warn });
+			expect(p.buildStart.call(ctx)).toBeUndefined();
+			const out = p.transform.call(ctx, src, ID);
+			expect(out.code.includes(REPLACEMENT)).toBe(true);
+			expect(out.code.includes(ANCHOR)).toBe(false);
+			expect(p.transform.call(ctx, 'export const x = 1;', '/src/lib/backStack.js')).toBeNull();
+			expect(warn).not.toHaveBeenCalled();
+		}
 	});
 });

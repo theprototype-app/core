@@ -102,18 +102,8 @@ function importRetry(): Plugin {
 // of our shallow marker entries on top) and then throws at every later Back and every tab hide. One line of the
 // router makes the note on demand. The why, the anchor and when to remove it: scripts/kit-history-entry.cjs.
 function healKitHistoryEntry(): Plugin {
-	const { healHistoryEntry } = createRequire(import.meta.url)('./scripts/kit-history-entry.cjs');
-	return {
-		name: 'tp:kit-history-entry',
-		enforce: 'pre',
-		transform(code: string, id: string) {
-			const res = healHistoryEntry(code, id);
-			if (!res) return null;
-			// fail LOUDLY on a kit bump rather than silently shipping the error again
-			if (!res.matched) console.warn('[kit-history-entry] anchor not found in ' + id + ' — a Back onto an entry the router has no note of will throw again');
-			return res.matched ? { code: res.code, map: null } : null;
-		}
-	};
+	// a build stops when the router no longer has the line (a kit bump must not drop the fix silently); dev warns
+	return createRequire(import.meta.url)('./scripts/kit-history-entry.cjs').kitHistoryEntryPlugin();
 }
 
 // SH0 COSTING PROBE — @shaderfrog/core 3.2.0 drops the ARRAY DIMENSION when it

@@ -206,13 +206,14 @@ h.run(async () => {
 		console.log('\n=== 7. picture fallbacks ===');
 		const shotCall = await call(B.client, 'screenshot', { view: 'focus', uuid: boxId, shading: 'wireframe', projection: 'ortho', dims: true, only: true, selection: true, size: 480 });
 		const image = shotCall.content.find((/** @type {any} */ c) => c.type === 'image');
-		const shot = json(shotCall);
+		// the camera facts are the text part that is JSON (a note, when there is one, is plain words)
+		const shot = shotCall.content.filter((/** @type {any} */ c) => c.type === 'text').map((/** @type {any} */ c) => { try { return JSON.parse(c.text); } catch { return null; } }).find((/** @type {any} */ v) => v?.camera) ?? {};
 		h.check(!!image && image.data.length > 2000, '7. screenshot {shading, projection, dims, selection, only} answers a picture (' + (image?.data?.length ?? 0) + ' base64 characters)');
 		h.check(shot.camera?.shading === 'wireframe' && shot.camera?.projection === 'ortho' && shot.camera?.orthoHeight > 0 && same(shot.camera?.only, [boxId]), '7. … and says how it was drawn: ' + short({ shading: shot.camera?.shading, projection: shot.camera?.projection, only: shot.camera?.only }));
 		h.check(shot.camera?.dims?.width === 1 && shot.camera?.dims?.height === 1.1 && shot.camera?.dims?.depth === 1, '7. dims are answered as numbers too: ' + short(shot.camera?.dims));
 		h.check(shot.camera?.selection !== undefined, '7. selection is answered as data: ' + short(shot.camera?.selection));
 		const badShot = await call(B.client, 'screenshot', { view: 'iso', shading: 'xray' });
-		h.check(/shading is "shaded" \(default\) or "wireframe"/.test(JSON.stringify(badShot.content)), '7. a wrong shading is refused with what to send');
+		h.check(/shading is "shaded" \(default\) or "wireframe"/.test(String(json(badShot).error)), '7. a wrong shading is refused with what to send: ' + short(json(badShot).error));
 	} finally {
 		await bounded(B.client.close().catch(() => {}), 10000);
 	}

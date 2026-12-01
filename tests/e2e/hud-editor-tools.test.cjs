@@ -641,7 +641,8 @@ h.run(async () => {
 		const panel = parent?.querySelector(':scope > div');
 		return [...(panel?.querySelectorAll(':scope > [role="menuitem"]') ?? [])].map((el) => ({
 			label: (el.querySelector(':scope > span > span.flex-1')?.textContent ?? '').trim(),
-			dim: el.className.includes('text-gray-400')
+			// 38 R6 (1a0ae7e9, one menu style): a disabled row is .ctx-disabled + aria-disabled, no longer text-gray-400
+			dim: el.getAttribute('aria-disabled') === 'true' && el.classList.contains('ctx-disabled')
 		}));
 	});
 	h.check(alignRows.length === 6, `the Align submenu carries the six align ops (${alignRows.length})`);

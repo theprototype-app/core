@@ -23,8 +23,14 @@
 //              step (hidden) is the existing repeat-press exit (objectActions.setTransformMode), so it is
 //              not a value here. Styles B / C / D start on 'all' (row 4: none lit = all handles); A starts
 //              on 'tool' (today).
+//              ON A COARSE POINTER All in one (B) starts on 'tool' (owner, 1 Dec 2026, #778 follow-up): the
+//              thirteen handles together give a finger 7-17 px on a folded phone, the active tool's own handles
+//              give it 44. The knob in the middle then switches the tool (a tap: move, turn, resize), so all
+//              three stay in one place; a second press on the tool button still shows every handle. A mouse
+//              keeps all in one as built. To turn it back: cycleStart() answers 'all' for B.
 import { writable, derived, get } from 'svelte/store';
 import { safeStorage } from '../safeStorage';
+import { coarsePointer } from '../inputDevice.js';
 
 export const GIZMO_STYLES = ['B', 'C', 'A', 'D'];
 /** the style a device gets until its person picks one */
@@ -65,19 +71,26 @@ export const gizmoSize = pref('gizmoSize', 'M', GIZMO_SIZES);
  * gets its 44 px hit area: the faces read the pointer kind off each press (gizmoControls.js). */
 export const activeGizmoStyle = derived(gizmoStyle, (s) => s);
 
+/** where a style's cycle starts: A and (on a coarse pointer) B on the tool's handles, the rest on all
+ * @param {string} style */
+function startFor(style) {
+	return style === 'A' || (style === 'B' && coarsePointer()) ? 'tool' : 'all';
+}
+
 /** row 8: which handles the active tool shows — 'tool' or 'all'. Set by setTransformMode / a style change. */
-export const handleSet = writable(get(activeGizmoStyle) === 'A' ? 'tool' : 'all');
+export const handleSet = writable(startFor(get(activeGizmoStyle)));
 let lastStyle = get(activeGizmoStyle);
 activeGizmoStyle.subscribe((s) => {
-	// a style change starts that style's cycle where it starts (A: the tool; B, C, D: all in one)
+	// a style change starts that style's cycle where it starts (A: the tool; B, C, D: all in one; B on a
+	// finger: the tool). Between two styles that start alike, the set in force is kept, as before.
 	if (s === lastStyle) return;
-	if ((s === 'A') !== (lastStyle === 'A')) handleSet.set(s === 'A' ? 'tool' : 'all');
+	if (startFor(s) !== startFor(lastStyle)) handleSet.set(startFor(s));
 	lastStyle = s;
 });
 
 /** the cycle's start for the style in force */
 export function cycleStart() {
-	return get(activeGizmoStyle) === 'A' ? 'tool' : 'all';
+	return startFor(get(activeGizmoStyle));
 }
 
 // a repeat press HID the gizmo (the cycle's third step): the press that brings the selection back

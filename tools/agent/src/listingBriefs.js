@@ -68,7 +68,7 @@ export const ACTION_BRIEF = Object.freeze({
 	create_loft: 'mode sweep = a profile along a path (a bent pipe, a rail, a twisted column), loft = a surface through sections (a vase through rings); shapes in the scene by uuid or numbers; params editable later. Answers with checks in words.',
 	// 111 deform: edit_shape {deform}, edit_shape {form}
 	deform_shape: 'Reshape without editing the mesh: preset squash | stretch | bend | twist | taper | skew (amount, axis) or lattice control points (2 to 5 per axis); an object, a model or a group; apply bakes it, remove takes it off.',
-	shape_form: 'Named forms of a deformed object ("rest" always exists): op save | apply (seconds, ease) | delete | list.',
+	shape_form: 'Named forms of a deformed object ("rest" always exists): op save | apply (seconds, ease) | rename (to) | delete | list.',
 	check_shapes: 'A build in words (default the whole scene): what floats (above what), what is inside another object, open edges, size against the scene. rank: true = the whole scene ranked worst first (floating, sunk, intersecting, off-scale): each finding\'s fix is one update_objects, fixAll does the page (use it only for fix everything).',
 	// 96 union-2 (listing diet): the automatic line kept a 100-byte first sentence
 	create_bones: 'A skeleton for a built mesh or part group.',

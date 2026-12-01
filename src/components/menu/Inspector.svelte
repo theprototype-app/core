@@ -4198,6 +4198,11 @@
 				{#await import('./inspector/ArraySection.svelte') then m}<m.default object={$selectedObject} />{/await}
 			{/if}
 
+			{#if !isLight && !multiCount && $selectedObject?.uuid && $selectedObject?.isObject3D && !$selectedObject.userData?.decal && !$selectedObject.userData?.splat}
+				<!-- 111 deform-ui: Deform (a lattice of control points, presets, forms; lazy, nothing paid at boot) -->
+				{#await import('./inspector/DeformSection.svelte') then m}<m.default object={$selectedObject} />{/await}
+			{/if}
+
 			{#if devPrimary}
 				<Section variant="panel" label="Device">
 					<!-- 23-B4: the device's declared params, fanned over the selection; presets and

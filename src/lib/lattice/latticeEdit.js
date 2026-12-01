@@ -156,16 +156,30 @@ export function latticePointScreen(index) {
 	return { x: rect.left + ((_v.x + 1) / 2) * rect.width, y: rect.top + ((1 - _v.y) / 2) * rect.height, depth: _v.z };
 }
 
-/** the dot under a pointer event, nearest first (10 px) @param {PointerEvent} event */
-function dotAt(event) {
+// HIT AREAS (111 deform-ui, the touch rule of #778): a finger takes a dot within 22 px of its centre (a 44 px
+// target, the gizmo faces' own TOUCH_SLACK), a mouse or a pen within 10 px. Nearest wins, so dense cages share.
+export const DOT_HIT_TOUCH = 22;
+export const DOT_HIT_MOUSE = 10;
+
+/**
+ * The control point under client x / y, nearest first, or -1. `kind` 'touch' = a finger's radius. The point the
+ * gizmo stands on is left out while the gizmo is on it (its handles answer there).
+ * @param {number} x @param {number} y @param {'touch' | 'mouse'} [kind]
+ */
+export function latticeDotAt(x, y, kind = 'mouse') {
 	if (!S) return -1;
 	const count = S.dots.geometry.attributes.position.count;
+	const r = kind === 'touch' ? DOT_HIT_TOUCH : DOT_HIT_MOUSE;
+	/** @type {any} */
+	const controls = get(TControls);
+	const onPoint = S.proxy && controls?.object === S.proxy ? S.index : -1;
 	let best = -1;
-	let bestD = 10 * 10;
+	let bestD = r * r;
 	for (let i = 0; i < count; i++) {
+		if (i === onPoint) continue;
 		const s = latticePointScreen(i);
 		if (!s || s.depth > 1) continue;
-		const d = (s.x - event.clientX) ** 2 + (s.y - event.clientY) ** 2;
+		const d = (s.x - x) ** 2 + (s.y - y) ** 2;
 		if (d < bestD) {
 			bestD = d;
 			best = i;
@@ -180,7 +194,12 @@ function onPointerDown(event) {
 	/** @type {any} */
 	const controls = get(TControls);
 	if (controls?.dragging || controls?.axis) return; // the press is on the gizmo itself
-	const index = dotAt(event);
+	// a finger has no hover: ask the gizmo first, so a press on a handle over a dot stays the gizmo's
+	if (S.proxy && controls?.object === S.proxy && typeof controls._getPointer === 'function') {
+		controls.pointerHover?.(controls._getPointer(event));
+		if (controls.axis) return;
+	}
+	const index = latticeDotAt(event.clientX, event.clientY, event.pointerType === 'touch' ? 'touch' : 'mouse');
 	if (index < 0) return;
 	// the canvas is the event's own target, so only stopIMMEDIATEPropagation keeps the scene's, the orbit controls' and
 	// the gizmo's listeners on the same element from also taking the press (and the click after it from deselecting)

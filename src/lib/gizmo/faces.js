@@ -477,13 +477,16 @@ class Face {
 		// B's two layouts: the touch one while a finger has the active tool's handles, the plain one otherwise
 		if (h.layout && (h.layout === 'touch') !== !!tc.touchTools) return false;
 		if (tc.hiddenKinds.has(h.kind)) return false;
+		// 111 deform: a lattice CONTROL POINT only moves (a turn or a resize of one point means nothing), so its
+		// all-in-one face is the move handles alone, and every tool shows them
+		if (tc.object?.userData?.isLatticeProxy && h.mode !== 'translate') return false;
 		// the resize rule (gizmoOrientation.js): a frame that is not on the object's own axes offers the even
 		// resize only; a per-axis resize there would need a shear the transform cannot hold
 		if (tc.uniformScaleOnly && h.mode === 'scale' && h.axis !== 'XYZ') return false;
 		if (h.cycle) return true;
 		// the puck's second lift arrow: a plane lock shows its two axes (1.92 C1)
 		if (h.second) return tc.axisLock?.length === 2;
-		const tool = tc._toolMode ?? tc.mode;
+		const tool = tc.object?.userData?.isLatticeProxy ? 'translate' : (tc._toolMode ?? tc.mode);
 		if (tc.handleSet === 'all') return h.inAll !== false;
 		return h.inTool !== false && h.tool === tool;
 	}
@@ -784,11 +787,11 @@ class BoxFace extends Face {
 		this.root.add(b.root);
 	}
 
-	/** a box fits whole objects and the selection pivot; mesh elements take the all-in-one face */
+	/** a box fits whole objects and the selection pivot; mesh elements and lattice control points take the all-in-one face */
 	/** @param {any} object */
 	usesBox(object) {
 		const ud = object?.userData;
-		return !!object && !ud?.isVertexProxy && !ud?.isFaceProxy;
+		return !!object && !ud?.isVertexProxy && !ud?.isFaceProxy && !ud?.isLatticeProxy;
 	}
 
 	/** @param {any} object @param {any} tc */

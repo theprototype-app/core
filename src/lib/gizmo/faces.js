@@ -28,6 +28,9 @@ const _wa = new THREE.Vector3();
 const _wb = new THREE.Vector3();
 const _q = new THREE.Vector3();
 const _plane = new THREE.Plane();
+const _ra = new THREE.Vector3();
+const _rb = new THREE.Vector3();
+const _rc = new THREE.Vector3();
 const _m = new THREE.Matrix4();
 const _quat = new THREE.Quaternion();
 const _ident = new THREE.Quaternion();
@@ -227,6 +230,22 @@ function worldPerPx(tc, at) {
 	return (2 * d * Math.tan((Math.PI * cam.fov) / 360)) / cam.zoom / h;
 }
 
+/** distance (px on screen) from the ray to a disc's rim: centre c, unit axes u / v, world radius R */
+function rimPx(/** @type {THREE.Ray} */ ray, /** @type {any} */ tc, /** @type {THREE.Vector3} */ c, /** @type {THREE.Vector3} */ u, /** @type {THREE.Vector3} */ v, /** @type {number} */ R) {
+	const N = 32;
+	let best = Infinity;
+	_ra.copy(c).addScaledVector(u, R);
+	for (let i = 1; i <= N; i++) {
+		const a = (i / N) * Math.PI * 2;
+		_rb.copy(c).addScaledVector(u, R * Math.cos(a)).addScaledVector(v, R * Math.sin(a));
+		const d2 = ray.distanceSqToSegment(_ra, _rb, undefined, _rc);
+		const px = Math.sqrt(Math.max(0, d2)) / worldPerPx(tc, _rc);
+		if (px < best) best = px;
+		_ra.copy(_rb);
+	}
+	return best;
+}
+
 /** distance (px) from the ray to a handle's shape, less its drawn radius; Infinity = miss */
 function scoreHandle(/** @type {Handle} */ h, /** @type {THREE.Ray} */ ray, /** @type {any} */ tc, /** @type {number} */ slack) {
 	const mw = h.obj.matrixWorld;
@@ -270,7 +289,14 @@ function scoreHandle(/** @type {Handle} */ h, /** @type {THREE.Ray} */ ray, /** 
 		const rel = at.sub(c);
 		if (hit.type === 'disc') {
 			const r = rel.length() / scale;
-			return r <= hit.R ? slack * 0.5 : ((r - hit.R) * scale) / wpp + slack * 0.5;
+			if (r <= hit.R) return slack * 0.5;
+			// 111 deform-ui: on a lattice CONTROL POINT the disc is the only way across the ground, and a ground disc
+			// seen from low is a thin ellipse whose reach past the rim, counted in the disc's own plane as below, is a
+			// few px on screen (measured: 16-26 px across for a finger at a 20 degree view). There the reach is counted
+			// on SCREEN and a press takes the disc up to the whole slack past its rim (22 px for a finger: a 44 px
+			// target from any angle the disc is drawn at); a line near it still wins, as inside the disc.
+			if (tc.object?.userData?.isLatticeProxy) return slack * 0.5 + rimPx(ray, tc, c, u, v, hit.R * scale) * 0.5;
+			return ((r - hit.R) * scale) / wpp + slack * 0.5;
 		}
 		const du = Math.abs(rel.dot(u)) / scale - hit.half;
 		const dv = Math.abs(rel.dot(v)) / scale - hit.half;

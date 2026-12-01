@@ -33,6 +33,20 @@
 		const group: any = get(objectsGroup);
 		return get(selectedObjects).map((u: string) => group?.getObjectByProperty('uuid', u)).filter(Boolean);
 	};
+	// the resize rule (gizmoOrientation.js) on three's OWN gizmo (style A): while only the even resize is
+	// offered, the per-axis and per-plane resize handles are neither drawn nor hit (three re-shows every
+	// handle in its update, so they are switched off right after it; its pick skips an invisible handle)
+	tc.uniformScaleOnly = false;
+	{
+		const stock: any = tc._gizmo;
+		const update = stock.updateMatrixWorld.bind(stock);
+		stock.updateMatrixWorld = (force?: boolean) => {
+			update(force);
+			if (!tc.uniformScaleOnly) return;
+			for (const set of [stock.gizmo?.scale, stock.picker?.scale])
+				for (const handle of set?.children ?? []) if (handle.name !== 'XYZ') handle.visible = false;
+		};
+	}
 	const attachGroup = new Group();
 	let isDragging = $state(false);
 

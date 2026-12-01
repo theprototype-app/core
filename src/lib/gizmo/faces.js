@@ -358,6 +358,9 @@ class Face {
 	/** is this handle on show right now? @param {Handle} h @param {any} tc */
 	shown(h, tc) {
 		if (tc.hiddenKinds.has(h.kind)) return false;
+		// the resize rule (gizmoOrientation.js): a frame that is not on the object's own axes offers the even
+		// resize only; a per-axis resize there would need a shear the transform cannot hold
+		if (tc.uniformScaleOnly && h.mode === 'scale' && h.axis !== 'XYZ') return false;
 		if (h.extra) return this.expanded;
 		const tool = tc._toolMode ?? tc.mode;
 		if (tc.handleSet === 'all') return h.inAll !== false;

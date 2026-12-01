@@ -117,6 +117,9 @@
 		reseatPivot,
 		pivotOnly,
 		pivotPose, pivotMode, pivotParentAvailable } from '$lib/multiTransform';
+	// the gizmo's orientation: per person, for the session (never saved, never sent)
+	import { gizmoOrientation, gizmoFace, gizmoCustom, gizmoFacePicking, gizmoFrameTurning, gizmoScaleNote, customEuler } from '$lib/gizmo/gizmoOrientation.js';
+	import { chooseOrientation, startGizmoFacePick, cancelGizmoFacePick, toggleFrameTurning, resetCustomFrame, setCustomEuler } from '$lib/gizmo/orientationActions.js';
 	// 17-D: per-object transform ORIGIN (userData.origin, a local pivot offset)
 	import { originOf, originWorld, setOriginFromWorld, resetOrigin, originPreset } from '$lib/objectOrigin';
 	// the HINGE point: snap the origin to the vertices picked in Edit Mesh
@@ -3920,6 +3923,72 @@
 						{/snippet}
 						</PropRow>
 					{/if}
+				</div>
+				<!-- THE GIZMO'S ORIENTATION: which axes the handles draw and drag on. This person's, for the
+				     session; the typed rows above keep meaning what they mean (only the handles turn). -->
+				<div id="gizmo-orientation" class="mt-1 rounded-sm border border-border p-1.5">
+					<div class="mb-1 flex items-center justify-between gap-2">
+						<span id="gizmo-orientation-label" class="text-[length:var(--fs-badge)] text-text-2">Gizmo orientation</span>
+						<span class="text-[length:var(--fs-badge)] text-text-faint">Only you, this session</span>
+					</div>
+					<Segmented
+						id="gizmo-orient"
+						labelledby="gizmo-orientation-label"
+						full
+						options={[
+							{ value: 'world', label: 'World', title: 'The world axes' },
+							{ value: 'local', label: 'Local', title: multiCount ? 'The axes of the object selected last' : "The object's own axes" },
+							{ value: 'face', label: 'Face', title: 'The frame of a face you pick, on this or another object' },
+							{ value: 'custom', label: 'Custom', title: 'A frame you turn yourself, without moving anything' }
+						]}
+						value={$gizmoOrientation}
+						onchange={(v) => chooseOrientation(/** @type {any} */ (v))} />
+					{#if $gizmoOrientation === 'face'}
+						<div class="mt-1 flex items-center justify-between gap-2">
+							<span id="gizmo-face-name" class="min-w-0 truncate text-[length:var(--fs-badge)] text-text-muted">
+								{$gizmoFacePicking ? 'Click a face on any object…' : $gizmoFace ? 'A face of ' + $gizmoFace.name : 'No face picked yet: the world axes'}
+							</span>
+							<UiButton
+								id="gizmo-face-pick"
+								size="sm"
+								variant={$gizmoFacePicking ? 'primary' : 'outline'}
+								onclick={() => ($gizmoFacePicking ? cancelGizmoFacePick() : startGizmoFacePick())}
+							>
+								{$gizmoFacePicking ? 'Cancel' : $gizmoFace ? 'Pick another' : 'Pick a face'}
+							</UiButton>
+						</div>
+					{:else if $gizmoOrientation === 'custom'}
+						{@const frameAngles = customEuler($gizmoCustom)}
+						<div class="ins-transform mt-1">
+							<PropRow label="Frame" valueBox={false}>
+							{#snippet control()}
+							<div id="gizmo-custom-angles" class="ins-axes">
+								<DragRow label="X" accent="ins-axis-x" step={0.01} snap={RAD_SNAP} unit="angle" value={frameAngles[0]}
+									onchange={(v) => setCustomEuler([v, frameAngles[1], frameAngles[2]])} />
+								<DragRow label="Y" accent="ins-axis-y" step={0.01} snap={RAD_SNAP} unit="angle" value={frameAngles[1]}
+									onchange={(v) => setCustomEuler([frameAngles[0], v, frameAngles[2]])} />
+								<DragRow label="Z" accent="ins-axis-z" step={0.01} snap={RAD_SNAP} unit="angle" value={frameAngles[2]}
+									onchange={(v) => setCustomEuler([frameAngles[0], frameAngles[1], v])} />
+							</div>
+							{/snippet}
+							</PropRow>
+						</div>
+						<div class="mt-1 flex flex-wrap items-center gap-1">
+							<UiButton id="gizmo-frame-turn" size="sm" variant={$gizmoFrameTurning ? 'primary' : 'outline'} onclick={() => toggleFrameTurning()}>
+								{$gizmoFrameTurning ? 'Done' : 'Turn the gizmo'}
+							</UiButton>
+							<UiButton id="gizmo-frame-reset" size="sm" variant="outline" onclick={() => resetCustomFrame()}>Reset</UiButton>
+							{#if $gizmoFrameTurning}
+								<span class="text-[length:var(--fs-badge)] ins-accent-text">Drag a ring: the gizmo turns, nothing moves.</span>
+							{/if}
+						</div>
+					{/if}
+					{#if $gizmoScaleNote}
+						<p id="gizmo-scale-note" class="mt-1 text-[length:var(--fs-badge)] text-text-muted">
+							Only the even resize is offered in this frame. {$gizmoScaleNote}. Local puts the resize handles on the object's own axes.
+						</p>
+					{/if}
+					<p class="mt-1 text-[length:var(--fs-badge)] text-text-faint">Only the handles turn. Typed position, rotation and scale keep their meaning.</p>
 				</div>
 				{#if originTarget}
 					<!-- 17-D: this object's OWN origin (userData.origin). Moving it does not

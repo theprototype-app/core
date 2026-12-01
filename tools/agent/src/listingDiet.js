@@ -173,20 +173,22 @@ const SCALARS = new Set(['string', 'number', 'integer', 'boolean']);
  * tier-1 action and a standalone tool, after dietSchema: no numeric limit (minimum, maxItems …), no scalar `type`
  * (string, number, integer, boolean: the name and the text say it, "hex like #ff8800", "0-1", "[x,y,z]"), no `items`
  * that says nothing but a scalar type. What stays: every field name at every depth, every description, enum,
- * `required` and `default`, what is an array or an object, and a union type (`["integer", "string"]`). So a tier-1
- * action is a tier-2 one plus its texts. The tab checks every call against the full schema and its refusal names the
+ * `required` and `default`, what is an array or an object, and a union type (`["integer", "string"]`, or the scalar
+ * alternatives of an anyOf / oneOf). So a tier-1 action is a tier-2 one plus its texts. The tab checks every call against the full schema and its refusal names the
  * help call; types and limits in full are what_can_you_do {tool, action}.
- * @param {any} schema @returns {any}
+ * @param {any} schema @param {boolean} [union] this schema is an alternative of an anyOf / oneOf @returns {any}
  */
-export function slimSchema(schema) {
-	if (Array.isArray(schema)) return schema.map(slimSchema);
+export function slimSchema(schema, union = false) {
+	if (Array.isArray(schema)) return schema.map((s) => slimSchema(s));
 	if (!schema || typeof schema !== 'object') return schema;
 	/** @type {Record<string, any>} */
 	const out = {};
 	for (const [k, v] of Object.entries(schema)) {
 		if (k !== 'default' && LIMITS.has(k)) continue;
-		if (k === 'type' && typeof v === 'string' && SCALARS.has(v)) continue;
+		// an alternative of anyOf / oneOf keeps its scalar type: there the type IS the union ("a number or [x, y, z]")
+		if (k === 'type' && typeof v === 'string' && SCALARS.has(v) && !union) continue;
 		if (k === 'properties' && v && typeof v === 'object') out[k] = Object.fromEntries(Object.entries(v).map(([name, s]) => [name, slimSchema(s)]));
+		else if ((k === 'anyOf' || k === 'oneOf') && Array.isArray(v)) out[k] = v.map((s) => slimSchema(s, true));
 		else if (k === 'items') {
 			const items = slimSchema(v);
 			if (items && typeof items === 'object' && Object.keys(items).length) out[k] = items;

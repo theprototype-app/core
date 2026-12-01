@@ -10382,7 +10382,9 @@
 								"bevel": {
 									"description": "true, or {thickness, size, segments}",
 									"anyOf": [
-										{},
+										{
+											"type": "boolean"
+										},
 										{
 											"type": "object",
 											"properties": {
@@ -10455,6 +10457,7 @@
 												"type": "array"
 											},
 											{
+												"type": "string",
 												"description": "#rrggbb"
 											}
 										]
@@ -14058,6 +14061,7 @@
 							"description": "panel: where to move it — dock, left, right or floating. code: with line, the last line to select",
 							"anyOf": [
 								{
+									"type": "string",
 									"enum": [
 										"dock",
 										"left",
@@ -14065,7 +14069,9 @@
 										"floating"
 									]
 								},
-								{}
+								{
+									"type": "number"
+								}
 							]
 						},
 						"pane": {
@@ -14107,7 +14113,9 @@
 						"select": {
 							"description": "camera: true = also select the framed objects. flow: false = keep the selection. code…",
 							"anyOf": [
-								{},
+								{
+									"type": "boolean"
+								},
 								{
 									"type": "object",
 									"properties": {
@@ -14418,6 +14426,7 @@
 							"description": "the angle around the subject, instead of view: front, back, left, right, top, below, iso…",
 							"anyOf": [
 								{
+									"type": "string",
 									"enum": [
 										"front",
 										"back",
@@ -14462,8 +14471,12 @@
 						"aspect": {
 							"description": "width to height: \"4:3\" (default), \"1:1\", \"16:9\" or a number. view current defaults to the…",
 							"anyOf": [
-								{},
-								{}
+								{
+									"type": "string"
+								},
+								{
+									"type": "number"
+								}
 							]
 						},
 						"zoom": {

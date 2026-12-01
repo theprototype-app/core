@@ -140,7 +140,7 @@ import {
 	pathGesture
 } from './faceEditState';
 import { applyMeshGeo, smoothWeldedNormals, preserveMaterialGroups, preserveUVs } from './meshGeoApply';
-import { carryParts, partWireFields, partsStateOf, unfoldState, foldActive } from './meshParts'; // 110-named-parts
+import { carryParts, partWireFields, partsStateOf, unfoldState, foldActive, readParts, lostPartsOf, partTris, withPart, withoutPart, renamedPart } from './meshParts'; // 110-named-parts
 import { adoptFaceEdit } from './faceEditLazy';
 // 102-boot-diet-3: Bisect's first half (stores in faceEditState; click / hover / Esc / Enter / cancel) rides this
 // chunk; the boot calls it through faceEditNow() like the knife's
@@ -1833,6 +1833,69 @@ export function selectFacesOfSlot(slot) {
 		return true;
 	});
 }
+/** 110-named-parts: select the faces of a named part (Edit Mesh's Parts list). @param {string} name */
+export function selectFacesOfPart(name) {
+	return withSelectionHistory('faces', () => {
+		if (!FS.object) return false;
+		faceEditSelectedTris.set(partTris(readParts(FS.object.geometry), name));
+		refreshFaceOverlay();
+		return true;
+	});
+}
+
+/** 110-named-parts: the parts of the mesh open in Edit Mesh, for its Parts list: name + triangle count; `lost` = names
+ * an edit that does not carry parts took away @returns {{ parts: { name: string, tris: number }[], lost: string[] }} */
+export function facePartsList() {
+	const geometry = FS.object?.geometry;
+	const parts = readParts(geometry);
+	return { parts: parts ? parts.names.map((name) => ({ name, tris: partTris(parts, name).length })) : [], lost: lostPartsOf(geometry) };
+}
+
+/**
+ * 110-named-parts: commit a new parts list on a mesh as ONE meshgeo step (positions, groups and uvs unchanged): it
+ * replicates (partNames / partBits), saves and undoes like any mesh edit. edit_mesh {name / forget / rename} and the
+ * Parts list both land here. @param {string} uuid @param {{ names: string[], bits: ArrayLike<number> }} next
+ * @returns {boolean}
+ */
+export function commitParts(uuid, next) {
+	const geometry = lookupEditable(uuid)?.geometry;
+	if (!geometry) return false;
+	const { tris, partition } = facePartitionOf(geometry);
+	const state = { positions: trisToPositions(tris), groups: trisToGroups(tris), uvs: trisToUVs(tris), faces: readStoredFaces(geometry) ?? partition };
+	const before = { ...state, parts: partsStateOf(geometry) ?? { names: [], bits: new Int32Array(0) } };
+	return commitMeshGeoTriple(uuid, before, { ...state, parts: { names: next.names.slice(), bits: Int32Array.from(next.bits) } });
+}
+
+/**
+ * 110-named-parts: the Parts list's edits on the open face session: 'new' / 'add' / 'remove' = the picked faces
+ * into a part (new replaces one of that name), 'rename' (to), 'forget'. @param {'new' | 'add' | 'remove' | 'rename' | 'forget'} action
+ * @param {string} name @param {string} [to] @returns {string | null} an error to show, or null
+ */
+export function editFacePart(action, name, to) {
+	const object = FS.object;
+	if (!object) return 'Open a mesh in Edit Mesh first';
+	const parts = readParts(object.geometry);
+	const count = facePartitionOf(object.geometry).tris.length;
+	const picked = get(faceEditSelectedTris);
+	if ((action === 'new' || action === 'add' || action === 'remove') && !picked.length) return 'Pick faces first';
+	/** @type {any} */
+	const next =
+		action === 'forget'
+			? withoutPart(/** @type {any} */ (parts), name)
+			: action === 'rename'
+				? renamedPart(/** @type {any} */ (parts), name, to ?? '')
+				: withPart(parts, count, name, picked, action === 'new' ? 'replace' : action);
+	if ('error' in next) return next.error;
+	const keep = picked.slice();
+	if (!commitParts(object.uuid, next)) return 'The mesh is too large to sync';
+	// the commit swapped the geometry (same triangles): the pick still means the same faces
+	if (FS.object === object && keep.length) {
+		faceEditSelectedTris.set(keep);
+		refreshFaceOverlay();
+	}
+	return null;
+}
+
 /** M6: invert the selection (by pick UNIT, so quads stay whole). @returns {boolean} */
 export function invertFaceSelection() {
 	return withSelectionHistory('faces', () => invertFaceSelectionInner());

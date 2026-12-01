@@ -57,8 +57,7 @@ import { islandsOf } from './uvToolsCore.js';
 import { changedBlock } from '$lib/agent/narrowAnswer.js';
 import { uiStateViews } from './uiStateCore.js';
 import { slotIndexOf } from '$lib/materialSlotsCore.js';
-import { readParts, lostPartsOf, partsStateOf, withPart, withoutPart, renamedPart, beginPartFold, endPartFold } from '$lib/meshParts.js';
-import { trisToPositions, trisToGroups, trisToUVs } from '$lib/meshSoup';
+import { readParts, lostPartsOf, withPart, withoutPart, renamedPart, beginPartFold, endPartFold } from '$lib/meshParts.js';
 import { partsSummary, suggestParts } from './meshPartsCore.js';
 
 /** the tool names this module answers */
@@ -1012,7 +1011,7 @@ async function editMeshTool(args) {
 /**
  * 110-named-parts: run one op with the mesh's part bits folded into the slot tag every operator carries (the
  * commit takes them out again), so faces made from a part's faces join it, as they join its slot.
- * @template T @param {string} uuid @param {any} object @param {() => T} run @returns {T}
+ * @param {string} uuid @param {any} object @param {() => any} run @returns {any}
  */
 function foldedOp(uuid, object, run) {
 	const folded = beginPartFold(object);
@@ -1076,12 +1075,9 @@ function partsCall(fe, uuid, object, args, topSel, slots) {
 		next = withPart(parts, tris.length, args.name, got.picked.flatMap((/** @type {any} */ f) => f.tris), how);
 	}
 	if ('error' in next) return next;
-	const state = { positions: trisToPositions(tris), groups: trisToGroups(tris), uvs: trisToUVs(tris), faces: readStoredFaces(geometry) ?? partition };
-	const before = { ...state, parts: partsStateOf(geometry) ?? { names: [], bits: new Int32Array(0) } };
-	const after = { ...state, parts: { names: next.names, bits: next.bits } };
 	const counts = { faces: partition.length, triangles: tris.length };
 	const bounds = worldBoundsOf(object);
-	if (!fe.commitMeshGeoTriple(uuid, before, after)) return { error: 'the change could not be committed (the mesh is too large to sync)' };
+	if (!fe.commitParts(uuid, next)) return { error: 'the change could not be committed (the mesh is too large to sync)' };
 	const now = objectOf(uuid) ?? object;
 	const at = fe.facePartitionOf(now.geometry);
 	return {

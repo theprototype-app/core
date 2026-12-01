@@ -79,7 +79,7 @@ const inBox = (p, b) => p.every((v, i) => v >= b.min[i] - 1e-6 && v <= b.max[i] 
 
 /**
  * Check a `select` object. @param {any} select
- * @returns {{all: boolean, indices: number[] | null, normal: number[] | null, cos: number, box: {min: number[], max: number[]} | null, slot: number | string | null, slotIndex: number | null} | {error: string}}
+ * @returns {{all: boolean, indices: number[] | null, normal: number[] | null, cos: number, box: {min: number[], max: number[]} | null, slot: number | string | null, slotIndex: number | null, part: string | null, partTris: Set<number> | null, partKeys: Set<string> | null} | {error: string}}
  */
 export function parseSelect(select) {
 	if (!select || typeof select !== 'object' || Array.isArray(select))
@@ -151,12 +151,13 @@ export function bindPart(sel, parts, tris, lost = []) {
 		return 'select.part: this mesh has no part ' + JSON.stringify(sel.part).slice(0, 44) + (parts?.names.length ? ' (it has ' + parts.names.map((n) => JSON.stringify(n)).join(', ') + ')' : ' (it has none; edit_mesh {name, select} saves one)');
 	}
 	const bit = 1 << i;
+	const bits = /** @type {ArrayLike<number>} */ (parts?.bits);
 	/** @type {Set<number>} */
 	const set = new Set();
 	/** @type {Set<string>} */
 	const keys = new Set();
-	for (let t = 0; t < parts.bits.length; t++)
-		if (parts.bits[t] & bit) {
+	for (let t = 0; t < bits.length; t++)
+		if (bits[t] & bit) {
 			set.add(t);
 			for (const c of tris[t] ?? []) keys.add(vertexKey(c));
 		}

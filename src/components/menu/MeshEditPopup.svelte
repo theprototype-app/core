@@ -324,6 +324,28 @@
 		return faceEditNow()?.faceSelectionInfo() ?? { tris: 0, faces: 0, pieces: 0, loops: null };
 	});
 
+	// 110-named-parts: the Parts list (re-read on every pick and every geometry swap, like selInfo)
+	const partsInfo = $derived.by(() => {
+		void $faceEditSelectedTris;
+		void $objectsGroup;
+		return faceEditNow()?.facePartsList?.() ?? { parts: [], lost: [] };
+	});
+	let newPartName = $state('');
+	let partError = $state('');
+	/** @param {'new' | 'add' | 'remove' | 'rename' | 'forget'} action @param {string} name @param {string} [to] */
+	function partAct(action, name, to) {
+		partError = faceEditNow()?.editFacePart(action, name, to) ?? '';
+	}
+	function savePart() {
+		const name = newPartName.trim();
+		if (!name) {
+			partError = 'Type a name first';
+			return;
+		}
+		partAct('new', name);
+		if (!partError) newPartName = '';
+	}
+
 	// 19-A P2: the PRECONDITION map — what the focused tool's pane says when its
 	// op cannot apply yet (the selInfo pattern: reactive triggers voided, cheap
 	// exported checkers do the work). '' = ready, so the grid click auto-applies.
@@ -1001,6 +1023,49 @@
 				>
 			{/each}
 		</div>
+		{#if mode === 'faces'}
+			<!-- 110-named-parts: PARTS = selections saved on the mesh under a name (not a material: a face can be in
+			     several). Select brings a part back as the pick; + / - add or take away the pick; the name renames on
+			     Enter. One undo step each, replicated. The AI does the same with edit_mesh {name / forget / rename}. -->
+			<span class="tbx-label">Parts</span>
+			<div id="mesh-parts" class="tbx-row flex-col items-stretch gap-1">
+				{#each partsInfo.parts as p (p.name)}
+					<div class="flex items-center gap-1" data-part={p.name}>
+						<input
+							class="mesh-part-name min-w-0 flex-1 rounded border border-border bg-surface-2 px-1 text-[11px]"
+							value={p.name}
+							aria-label={`Part ${p.name}: rename`}
+							onkeydown={(e) => {
+								if (e.key === 'Enter') partAct('rename', p.name, /** @type {HTMLInputElement} */ (e.currentTarget).value);
+							}}
+						/>
+						<span class="text-[10px] text-text-muted" title="triangles">{p.tris}</span>
+						<button class="tbx-cmd mesh-part-select" title="Select this part's faces" onclick={() => faceEditNow()?.selectFacesOfPart(p.name)}>Select</button>
+						<button class="tbx-cmd mesh-part-add" title="Add the picked faces to this part" onclick={() => partAct('add', p.name)}>+</button>
+						<button class="tbx-cmd mesh-part-remove" title="Take the picked faces out of this part" onclick={() => partAct('remove', p.name)}>-</button>
+						<button class="tbx-cmd mesh-part-forget" title="Forget this part (the faces stay)" aria-label={`Forget ${p.name}`} onclick={() => partAct('forget', p.name)}><Icon name="x" size={12} /></button>
+					</div>
+				{/each}
+				{#if partsInfo.lost.length}
+					<div id="mesh-parts-lost" class="text-[10px] italic text-text-muted">
+						Lost by an edit that does not keep parts: {partsInfo.lost.join(', ')}. Pick the faces and save them again.
+					</div>
+				{/if}
+				<div class="flex items-center gap-1">
+					<input
+						id="mesh-part-new-name"
+						class="min-w-0 flex-1 rounded border border-border bg-surface-2 px-1 text-[11px]"
+						placeholder="Name the pick…"
+						bind:value={newPartName}
+						onkeydown={(e) => {
+							if (e.key === 'Enter') savePart();
+						}}
+					/>
+					<button id="mesh-part-save" class="tbx-cmd" title="Save the picked faces as a part under this name" onclick={savePart}>Save</button>
+				</div>
+				{#if partError}<div id="mesh-part-error" class="text-[10px] italic text-text-muted" role="status">{partError}</div>{/if}
+			</div>
+		{/if}
 
 		{#if mode === 'edges'}
 			<!-- M4: edge tools — the pick is a set of EDGES, not faces.

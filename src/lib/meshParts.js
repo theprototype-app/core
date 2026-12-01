@@ -259,7 +259,8 @@ export function partTris(parts, name) {
 	const bit = 1 << i;
 	/** @type {number[]} */
 	const out = [];
-	for (let t = 0; t < parts.bits.length; t++) if (parts.bits[t] & bit) out.push(t);
+	const bits = /** @type {ArrayLike<number>} */ (parts?.bits);
+	for (let t = 0; t < bits.length; t++) if (bits[t] & bit) out.push(t);
 	return out;
 }
 

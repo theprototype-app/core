@@ -41,6 +41,8 @@ const FULL_MAX = 64;
 const CHEAP_MAX = 400;
 /** a mesh up to this many vertices gets the vertex sum */
 const SUM_MAX_VERTS = 200000;
+/** vertices summed per side of one call; past it an object is read the cheap way (naming a huge group stays quick) */
+const SUM_BUDGET = 1500000;
 /** strings read out of a call's arguments or answer */
 const STRINGS_MAX = 600;
 /** calls kept per caller for undo_last {preview} */
@@ -167,6 +169,15 @@ export function snapObject(object, how = {}) {
 	};
 }
 
+/** how many vertices an object's snapshot would sum @param {any} object */
+function vertexTotal(object) {
+	let n = 0;
+	const add = (/** @type {any} */ m) => (n += m.geometry?.attributes?.position?.count ?? 0);
+	if (object.isMesh) add(object);
+	else object.traverse((/** @type {any} */ o) => o.isMesh && add(o));
+	return n;
+}
+
 /** @typedef {{tool: string, before: Map<string, any>, after: Map<string, any>}} KeptCall */
 /** the last editing calls of each caller, newest last @type {Map<string, KeptCall[]>} */
 const kept = new Map();
@@ -207,9 +218,13 @@ export function beginChanged(name, args, opts, baseOf) {
 	/** @type {Map<string, any>} */
 	const before = new Map();
 	let n = 0;
+	let budget = SUM_BUDGET;
 	for (const [uuid, o] of targets) {
 		if (n >= CHEAP_MAX) break;
-		before.set(uuid, snapObject(o, { base: baseOf(uuid), cheap: n++ >= FULL_MAX, root: group }));
+		const verts = vertexTotal(o);
+		const cheap = n++ >= FULL_MAX || verts > budget;
+		if (!cheap) budget -= verts;
+		before.set(uuid, snapObject(o, { base: baseOf(uuid), cheap, root: group }));
 	}
 	/** parent of every object, for one row per removed tree @type {Map<string, string | null>} */
 	const parents = new Map();
@@ -240,15 +255,23 @@ export function endChanged(probe, args, result, baseOf) {
 	/** @type {Record<string, string[]>} */
 	const otherwise = {};
 	let full = 0;
-	const read = (/** @type {string} */ uuid, /** @type {boolean} */ cheap) => {
+	let budget = SUM_BUDGET;
+	/** @param {string} uuid @param {boolean} [as] the way it was read before (a new object: by count and budget) */
+	const read = (uuid, as) => {
 		const o = now.get(uuid);
 		if (!o || after.has(uuid) || after.size >= CHEAP_MAX) return;
-		after.set(uuid, snapObject(o, { base: baseOf(uuid), cheap: cheap || full++ >= FULL_MAX, root: group }));
+		let cheap = as;
+		if (cheap === undefined) {
+			const verts = vertexTotal(o);
+			cheap = full++ >= FULL_MAX || verts > budget;
+			if (!cheap) budget -= verts;
+		}
+		after.set(uuid, snapObject(o, { base: baseOf(uuid), cheap, root: group }));
 	};
 	// the objects the arguments named, read the way they were read before
-	for (const [uuid, snap] of before) read(uuid, snap.cheap);
+	for (const [uuid, snap] of before) read(uuid, snap.cheap === true);
 	// new objects: one row per new tree (a model's parts are inside its row)
-	for (const [uuid, o] of now) if (!was.has(uuid) && !(o.parent && o.parent !== group && !was.has(o.parent.uuid))) read(uuid, false);
+	for (const [uuid, o] of now) if (!was.has(uuid) && !(o.parent && o.parent !== group && !was.has(o.parent.uuid))) read(uuid);
 	// gone objects: one row per removed tree, read off the detached object when the arguments did not name it
 	let gone = 0;
 	for (const [uuid, o] of was) {
@@ -267,7 +290,7 @@ export function endChanged(probe, args, result, baseOf) {
 	for (const s of named) {
 		if (!now.has(s) || !was.has(s)) continue;
 		if (!then.has(s)) then.set(s, { uuid: s, name: now.get(s).name || now.get(s).type });
-		read(s, false);
+		read(s);
 	}
 	if (!failed(result)) {
 		// "updated: [{uuid, ok}]" = the tool says it changed that object, and a snapshot may not show how (a material value, physics)

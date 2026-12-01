@@ -198,7 +198,8 @@ function sayObject(entry) {
 
 /** @param {any[]} objects every entry (not only the listed ones) @param {number} added @param {number} removed */
 function sayAll(objects, added, removed) {
-	if (!objects.length) return 'no object changed';
+	// said with its scope: a call that set the sky or wired the scene graph changed something, just no object
+	if (!objects.length) return "no object's pose, shape, colour or name changed";
 	// many of one kind read as a count, not a list
 	if (objects.length > 3 && (added === objects.length || removed === objects.length)) return objects.length + ' objects ' + (added ? 'added' : 'removed');
 	const head = objects.slice(0, 3).map(sayObject).join('; ');
@@ -228,7 +229,8 @@ export function changedObject(before, after, hint = [], otherwise = []) {
 		const scaled = isVec(before.scale) && isVec(after.scale) && !sameVec(before.scale, after.scale);
 		// a side read without its mesh (a light snapshot) says nothing about the shape
 		const counted = !!before.counts && !!after.counts && !sameCounts(before.counts, after.counts);
-		const reshaped = counted || (before.shape !== undefined && after.shape !== undefined && before.shape !== after.shape);
+		// (a shape read two different ways, a sum and a version, says nothing either)
+		const reshaped = counted || (before.shape !== undefined && after.shape !== undefined && typeof before.shape === typeof after.shape && before.shape !== after.shape);
 		if (moved) {
 			what.push('moved');
 			entry.position = { before: /** @type {number[]} */ (before.position).map(r3), after: /** @type {number[]} */ (after.position).map(r3) };

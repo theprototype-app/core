@@ -230,7 +230,7 @@ describe('words a snapshot cannot show', () => {
 		const r = call('create_flow_nodes', { graph: a.uuid, nodes: [] }, null, { graph: a.uuid, created: [] });
 		expect(r.changed.say).toBe('Lid: wired');
 		// a scene-graph edit names no object: the block is there and says so
-		expect(call('create_flow_nodes', { nodes: [] }, null, { graph: 'scene', created: [] }).changed).toEqual({ say: 'no object changed', objects: [], added: 0, removed: 0, more: 0 });
+		expect(call('create_flow_nodes', { nodes: [] }, null, { graph: 'scene', created: [] }).changed).toEqual({ say: "no object's pose, shape, colour or name changed", objects: [], added: 0, removed: 0, more: 0 });
 	});
 });
 

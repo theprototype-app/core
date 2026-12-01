@@ -128,7 +128,7 @@ describe('changedFrom', () => {
 		expect(c.objects.map((/** @type {any} */ o) => o.uuid)).toEqual(['b']);
 		expect(c.say).toBe('Box: moved by [0, 1.5, 0] m');
 		const none = changedFrom([snap('a')], [snap('a')]);
-		expect(none).toEqual({ say: 'no object changed', objects: [], added: 0, removed: 0, more: 0 });
+		expect(none).toEqual({ say: "no object's pose, shape, colour or name changed", objects: [], added: 0, removed: 0, more: 0 });
 	});
 
 	it('a uniform scale reads as a factor; hints reach an object a snapshot shows unchanged', () => {

@@ -44,7 +44,10 @@
 // (additive: four new tool names and new optional arguments and answer fields, nothing renamed)
 // 1.18.0 (107b-int-3, 1.89.0): 108 U1: person tools ui_tree / point_at (the connector's run {tree, point}), in the
 // person's own tab only; ui_tree asks the new first-use kind `read` (additive: two new tool names, nothing renamed)
-export const TP_AGENT_VERSION = '1.18.0';
+// 1.19.0 (96 union, after 1.89.0): screenshot {bones, weights} + its rig answer; inspect_runtime {motion} (run {inspect,
+// motion}); tool create_bones (edit_shape {bones}); animate_parts keys an imported rig's bones by name and takes layer /
+// additive / weight (additive: one new tool name, new optional arguments and answer fields, nothing renamed)
+export const TP_AGENT_VERSION = '1.19.0';
 
 /** Every method of the contract, in the order the docs list them. */
 export const TP_AGENT_METHODS = /** @type {const} */ ([

@@ -198,4 +198,76 @@ const askState = (page, o) => page.evaluate((o) => (window.__tp.test.v1.referenc
 
 const near = (/** @type {number} */ a, /** @type {number} */ b, eps = 0.02) => Math.abs(a - b) <= eps;
 
-module.exports = { ARROW, HOLE, FLAT, outline, holeRing, addArrow, rowOf, pixelsOf, iou, diff, worldBox, toasts, press, askState, near };
+
+// 110-reference-trace-b (rows 4, 5, 8): THE BOTTLE, a side view 600 x 800 pixels (black on white), its axis at x 300.
+// One side of its outline in SOURCE pixels, bottom to top: base 220 px across, a curved shoulder, a 70 px neck.
+const BOTTLE_AXIS = 300;
+const BOTTLE_BOTTOM = 740;
+const BOTTLE_TOP = 90;
+const BOTTLE_SIDE = (() => {
+	/** @type {number[][]} */
+	const pts = [[300, 740], [410, 740], [410, 420]];
+	for (let i = 1; i <= 16; i++) {
+		const t = i / 16;
+		pts.push([335 + (75 * (1 + Math.cos(Math.PI * t))) / 2, 420 - 160 * t]);
+	}
+	pts.push([335, 90], [300, 90]);
+	return pts;
+})();
+/** the side in the pixels of a picture whose longest side is `side` (800 source pixels tall); `off` pushes every point
+ * that is not on the axis outwards by that many of those pixels (points placed by eye, a little wide) */
+const bottleSide = (/** @type {number} */ side, off = 0) =>
+	BOTTLE_SIDE.map(([x, y]) => {
+		const k = side / 800;
+		return [x * k + (x > BOTTLE_AXIS ? off : 0), y * k];
+	});
+
+/** the bottle picture as PNG bytes (an array of numbers, so it crosses page.evaluate) @param {any} page */
+const bottlePng = (page) =>
+	page.evaluate(async (side) => {
+		const c = document.createElement('canvas');
+		c.width = 600;
+		c.height = 800;
+		const g = /** @type {CanvasRenderingContext2D} */ (c.getContext('2d'));
+		g.fillStyle = '#ffffff';
+		g.fillRect(0, 0, 600, 800);
+		g.fillStyle = '#000000';
+		g.beginPath();
+		const ring = [...side, ...side.slice().reverse().map((/** @type {number[]} */ p) => [600 - p[0], p[1]])];
+		ring.forEach((p, i) => (i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1])));
+		g.closePath();
+		g.fill();
+		const blob = /** @type {Blob} */ (await new Promise((r) => c.toBlob(r, 'image/png')));
+		return Array.from(new Uint8Array(await blob.arrayBuffer()));
+	}, BOTTLE_SIDE);
+
+/** the PERSON puts the bottle into their Library (Explorer), optionally shared with the session
+ * @param {any} page @param {{name?: string, share?: boolean}} [o] @returns {Promise<{id: string, hash: string, name: string}>} */
+async function bottleToLibrary(page, o = {}) {
+	const bytes = await bottlePng(page);
+	return page.evaluate(
+		async (o) => {
+			const s = window.__tp.test.v1;
+			const item = await s.explorer.addItemFromBytes(new Uint8Array(o.bytes).buffer, o.name, null);
+			if (o.share) s.sharedLibrary.shareItem(item.id);
+			return { id: item.id, hash: item.hash, name: item.name };
+		},
+		{ bytes, name: o.name ?? 'bottle-side.png', share: o.share === true }
+	);
+}
+
+/** the PERSON adds the bottle as a reference image of their own, standing (mode view) @param {any} page @param {{share?: boolean, width?: number, position?: number[]}} [o] */
+async function addBottle(page, o = {}) {
+	const bytes = await bottlePng(page);
+	return page.evaluate(
+		async (o) => {
+			const U = window.__tp.test.v1.underlays;
+			const u = await U.addUnderlay(new File([new Uint8Array(o.bytes)], 'bottle.png', { type: 'image/png' }), { mode: 'view', position: o.position, quaternion: [0, 0, 0, 1], width: o.width });
+			if (u && o.share) U.setUnderlayShared(u.id, true);
+			return u ? { id: u.id, name: u.name, px: u.px } : null;
+		},
+		{ bytes, share: o.share === true, width: o.width ?? 0.6, position: o.position ?? [2, 0.4, 0] }
+	);
+}
+
+module.exports = { ARROW, HOLE, FLAT, outline, holeRing, addArrow, rowOf, pixelsOf, iou, diff, worldBox, toasts, press, askState, near, BOTTLE_AXIS, BOTTLE_BOTTOM, BOTTLE_TOP, BOTTLE_SIDE, bottleSide, bottleToLibrary, addBottle };

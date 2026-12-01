@@ -4,6 +4,7 @@
 	import { rememberFocus } from '$lib/keyboardNav';
 	import ContextMenuItems from './ContextMenuItems.svelte';
 	import Icon from './ui/Icon.svelte';
+	import { keyText } from '$lib/keyLabel.js'; // mac-shortcut-labels
 	import { collectLeaves, rankMatches } from '$lib/menuFilter';
 	import { minimalScroll } from '$lib/ui/minimalScroll.js';
 	import { autofocusOk, typeToFocus } from '$lib/inputDevice';
@@ -530,14 +531,14 @@
 				data-ctx-active={index === highlight}
 				role="menuitem"
 				aria-disabled={match.item.disabled ? 'true' : undefined}
-				title={match.item.tooltip ?? ''}
+				title={keyText(match.item.tooltip ?? '')}
 				on:mouseenter={() => (highlight = index)}
 				on:click={() => run(match.item)}
 			>
 				{#if match.path.length}
 					<span class="ctx-match-path">{match.path.join(' ▸ ')} ▸ </span>
 				{/if}{match.item.label}
-				{#if match.item.hint}<span class="ctx-hint-inline">{match.item.hint}</span>{/if}
+				{#if match.item.hint}<span class="ctx-hint-inline">{keyText(match.item.hint)}</span>{/if}
 			</div>
 		{/each}
 		{#if !matches.length}

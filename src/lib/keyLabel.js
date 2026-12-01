@@ -36,7 +36,7 @@ const MAC_KEEPS_CTRL = new Set(['Ctrl+Space', 'Ctrl+Alt+D']);
 /** @param {string} combo one combo, modifiers joined by + @param {string} sep */
 function macCombo(combo, sep = '+') {
 	const keepCtrl = MAC_KEEPS_CTRL.has(combo.split(sep).join('+'));
-	return combo.replace(/\b(Ctrl|Alt)\b/g, (m) => (m === 'Alt' ? 'Option' : keepCtrl ? 'Ctrl' : 'Cmd'));
+	return combo.replace(/\b(Ctrl|ctrl|Alt)\b/g, (m) => (m === 'Alt' ? 'Option' : keepCtrl ? m : m === 'ctrl' ? 'cmd' : 'Cmd'));
 }
 
 /**
@@ -49,8 +49,9 @@ export function keyLabel(combo) {
 }
 
 // a modifier run (`Ctrl`, `Ctrl+Alt`, `Ctrl+Shift`), optionally followed by +key (a key ends at
-// space or punctuation that closes a phrase); `Ctrl-click`, `hold Alt` and `Ctrl A` match the run alone
-const COMBO_IN_TEXT = /\b(?:Ctrl|Alt)\b(?:[+](?:Ctrl|Alt|Shift)\b)*(?:\+[^\s,;:)·—"'`]+)?/g;
+// space or punctuation that closes a phrase); `Ctrl-click`, `hold Alt` and `Ctrl A` match the run alone.
+// Lower-case `ctrl` ("ctrl-click for several") reads `cmd`; lower-case `alt` is left alone (alt text).
+const COMBO_IN_TEXT = /\b(?:Ctrl|ctrl|Alt)\b(?:[+](?:Ctrl|Alt|Shift)\b)*(?:\+[^\s,;:)·—"'`]+)?/g;
 
 /**
  * Free text that names keys ("Save (Ctrl+S)", "Ctrl+click adds", "hold Alt to preview"): every combo
@@ -60,6 +61,6 @@ const COMBO_IN_TEXT = /\b(?:Ctrl|Alt)\b(?:[+](?:Ctrl|Alt|Shift)\b)*(?:\+[^\s,;:)
  */
 export function keyText(text) {
 	if (!text || !isMacKeys() || typeof text !== 'string') return text;
-	if (/\bCmd\b|⌘/.test(text)) return text;
+	if (/\b[Cc]md\b|⌘/.test(text)) return text;
 	return /** @type {T} */ (text.replace(COMBO_IN_TEXT, (m) => macCombo(m.replace(/\.$/, '')) + (m.endsWith('.') ? '.' : '')));
 }

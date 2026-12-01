@@ -1,4 +1,5 @@
 <script>
+	import { keyLabel, keyText } from '$lib/keyLabel.js'; // mac-shortcut-labels: Cmd / Option on a Mac
 	// 64 D1: the vector toolbar — which shape the next drag draws (or the pen), the style it is
 	// drawn with, and the pen's Finish / Undo point; while a shape's points are being edited, the
 	// session's own strip (convert / delete / done). The DrawToolbar shape, one tool family over.
@@ -9,8 +10,8 @@
 	const LABELS = { rect: 'Rectangle', ellipse: 'Ellipse', star: 'Star', polygon: 'Polygon', pen: 'Pen' };
 	/** @type {Record<string, string>} */
 	const TIPS = {
-		rect: 'Drag a rectangle (Shift = square, Alt = from the centre)',
-		ellipse: 'Drag an ellipse (Shift = circle, Alt = from the centre)',
+		rect: keyText('Drag a rectangle (Shift = square, Alt = from the centre)'),
+		ellipse: keyText('Drag an ellipse (Shift = circle, Alt = from the centre)'),
 		star: 'Drag out a star from its centre',
 		polygon: 'Drag out a polygon from its centre',
 		pen: 'Click for corners, click-drag for curves; click the first point to close, Enter to finish'
@@ -78,9 +79,9 @@
 		class="fixed left-1/2 top-20 z-(--z-window) flex w-max max-w-[calc(100vw-2rem)] -translate-x-1/2 flex-wrap items-center gap-3 rounded-2xl sm:rounded-full bg-surface-1 px-4 py-2 text-sm text-text shadow-window"
 	>
 		<span class="font-semibold">Edit points</span>
-		<span class="text-xs text-text-2">drag points and handles · Shift picks more · click the outline to add · double-click to convert · Alt breaks a handle</span>
+		<span class="text-xs text-text-2">drag points and handles · Shift picks more · click the outline to add · double-click to convert · {keyLabel('Alt')} breaks a handle</span>
 		<span id="vector-edit-count" class="text-xs text-text-2">{$vectorEditPicks.length} picked</span>
-		<button id="vector-edit-all" class="rounded-full bg-surface-2 px-2.5 py-0.5 text-xs hover:bg-surface-hover" title="Pick every point (Ctrl+A)" onclick={() => pickAllPoints()}>All</button>
+		<button id="vector-edit-all" class="rounded-full bg-surface-2 px-2.5 py-0.5 text-xs hover:bg-surface-hover" title={keyText('Pick every point (Ctrl+A)')} onclick={() => pickAllPoints()}>All</button>
 		<button
 			id="vector-edit-convert"
 			class="rounded-full bg-surface-2 px-2.5 py-0.5 text-xs hover:bg-surface-hover disabled:opacity-50"

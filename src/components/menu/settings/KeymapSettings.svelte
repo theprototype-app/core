@@ -6,6 +6,7 @@
 	import SettingRow from '../../ui/SettingRow.svelte';
 	import { keymapPreset, setKeymapPreset } from '$lib/shortcuts';
 	import { KEYMAP_PRESETS } from '$lib/keymapPresets';
+	import { keyText } from '$lib/keyLabel.js'; // mac-shortcut-labels: Cmd / Option on a Mac
 	import { flyWithWasd, flyDirection } from '$lib/flyPrefs';
 
 	/** @type {{ onchange?: () => void }} */
@@ -15,7 +16,7 @@
 <!-- 103 H5: the keymap preset (a set of default bindings; your own rebinds win) and the two fly
      prefs the presets lean on -->
 <Section variant="card" label="Keymap">
-	<SettingRow label="Keymap preset" description={KEYMAP_PRESETS.find((p) => p.id === $keymapPreset)?.hint ?? ''}>
+	<SettingRow label="Keymap preset" description={keyText(KEYMAP_PRESETS.find((p) => p.id === $keymapPreset)?.hint ?? '')}>
 		<select
 			id="keymap-preset"
 			class="settings-text"

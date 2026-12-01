@@ -1,4 +1,5 @@
 <script>
+	import { keyText } from '$lib/keyLabel.js'; // mac-shortcut-labels: Cmd / Option on a Mac
 	// 36-fb-code (F7): the code workspace's RIGHT sidebar — one panel at a time:
 	//   Outline      functions / handlers / params / state / inputs / outputs of the active file
 	//   Problems     parse errors + lint of EVERY open file as typed, plus what a node reported
@@ -132,7 +133,7 @@
 				aria-controls="code-ws-rpanel"
 				tabindex={$codeRightPanel === p ? 0 : -1}
 				data-panel={p}
-				title={LABELS[p] + (p === 'find' ? ' (Ctrl+Shift+F)' : '')}
+				title={LABELS[p] + (p === 'find' ? keyText(' (Ctrl+Shift+F)') : '')}
 				aria-label={LABELS[p]}
 				onclick={() => codeRightPanel.set(p)}
 			>

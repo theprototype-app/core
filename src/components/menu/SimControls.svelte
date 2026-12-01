@@ -1,4 +1,5 @@
 <script>
+	import { keyText } from '$lib/keyLabel.js'; // mac-shortcut-labels: Cmd / Option on a Mac
 	import Icon from '../ui/Icon.svelte';
 	// P-A: compact physics transport (own component so it can use onclick without
 	// mixing with Controls.svelte's on: style — MobileAddButton precedent).
@@ -30,7 +31,7 @@
 		<button id="sim-pause" class={btn} aria-label={$simPaused ? 'Resume simulation' : 'Pause simulation'} title={$simPaused ? 'Resume' : 'Pause'} onclick={() => pauseSimulation()}>
 			{#if $simPaused}<Icon name="play" size={16} aria-hidden="true" />{:else}<Icon name="pause" size={16} aria-hidden="true" />{/if}
 		</button>
-		<button id="sim-stop" class={btn + ' hud-fab-warn'} aria-label="Stop simulation" title="Stop — Ctrl+Z restores the layout" onclick={() => toggleSimulation()}>
+		<button id="sim-stop" class={btn + ' hud-fab-warn'} aria-label="Stop simulation" title={keyText('Stop — Ctrl+Z restores the layout')} onclick={() => toggleSimulation()}>
 			<Icon name="square" size={16} aria-hidden="true" />
 		</button>
 	{:else}

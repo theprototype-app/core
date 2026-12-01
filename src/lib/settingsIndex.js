@@ -1,3 +1,4 @@
+import { keyText } from './keyLabel.js'; // mac-shortcut-labels: Cmd / Option on a Mac
 // 38 R8 (NOTES-38 #14): the Settings rows the command palette can find, by section — generated
 // from the redesign handoff inventory (cloud docs/design/redesign/screenshots/before/
 // settings-inventory.json, 1.24). A pick opens Settings with the row's name in its own search, so
@@ -48,7 +49,7 @@ export const SETTINGS_ROWS = [
 	["Interface", "Panels button", "A button beside your profile for the sidebars: a press opens the left one, the next the right one, the next hid…"],
 	["Interface", "Show viewport sidebar handles", "A slim tab on each screen edge that opens or closes that side's sidebar. Auto: on with a mouse (shown only whil…"],
 	["Interface", "Dim the handles at rest", "The handles stay faint until you point at them or focus them."],
-	["Interface", "Touch tools", "Undo / Redo / Multi-select buttons beside the logo, for touch — no Ctrl+Z or Shift needed."],
+	["Interface", "Touch tools", keyText("Undo / Redo / Multi-select buttons beside the logo, for touch — no Ctrl+Z or Shift needed.")],
 	["Interface", "Allow undocking (touch)", "On touch / small screens the Flow and Explorer panels stay docked and their \"undock\" buttons are hidden (fl…"],
 	["Interface", "Advanced mode", "Show system objects (module content, environment rig) as a System filter in the object list"],
 	["Interface", "Environment in list", "Show the environment group as an Environment filter in the object list"],

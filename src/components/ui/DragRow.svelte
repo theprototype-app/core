@@ -1,4 +1,5 @@
 <script>
+	import { keyText } from '$lib/keyLabel.js'; // mac-shortcut-labels: Cmd / Option on a Mac
 	import {
 		lengthUnit,
 		angleUnit,
@@ -361,8 +362,8 @@
 		aria-label={ariaLabel || label || 'value'}
 		title={title ||
 			(uKind
-				? `Drag to scrub · type to set (a suffix wins: 12cm, 4in, 90deg) · ↑↓ steps (Ctrl ×10, Shift ×100) · Esc reverts`
-				: 'Drag to scrub · type to set · ↑↓ steps (Ctrl ×10, Shift ×100) · Esc reverts')}
+				? keyText(`Drag to scrub · type to set (a suffix wins: 12cm, 4in, 90deg) · ↑↓ steps (Ctrl ×10, Shift ×100) · Esc reverts`)
+				: keyText('Drag to scrub · type to set · ↑↓ steps (Ctrl ×10, Shift ×100) · Esc reverts'))}
 		value={display}
 		{disabled}
 		use:keys

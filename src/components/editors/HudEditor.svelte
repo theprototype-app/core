@@ -1,4 +1,5 @@
 <script>
+	import { keyText } from '$lib/keyLabel.js'; // mac-shortcut-labels: Cmd / Option on a Mac
 	import { onLayoutRestore, storedPanelLayout } from '$lib/uiLayoutsCore';
 	// A4 — the HUD dock tab: a 2D layout editor and the SIXTH FLOW_FAMILY member.
 	//
@@ -1055,7 +1056,7 @@
 					>
 				{/each}
 				<span class="hud-sep"></span>
-				<button class="hud-btn" title="Duplicate (Ctrl+D)" disabled={!selected.length} onclick={duplicate}><Icon name="copy" size={16} aria-hidden="true" /></button>
+				<button class="hud-btn" title={keyText('Duplicate (Ctrl+D)')} disabled={!selected.length} onclick={duplicate}><Icon name="copy" size={16} aria-hidden="true" /></button>
 				<button
 					class="hud-btn hud-danger"
 					title="Delete (Del)"

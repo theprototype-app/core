@@ -1,4 +1,5 @@
 <script>
+	import { keyText } from '$lib/keyLabel.js'; // mac-shortcut-labels: Cmd / Option on a Mac
 	// 38 R3 — ONE menu style (SPEC §4: context menus, the Add menu, the viewport menu):
 	// 32px items (48 on touch), icon 16, the shortcut in mono right-aligned, section labels in
 	// faint uppercase, separators. This is the menu's LOOK and keyboard model only — where it
@@ -59,7 +60,7 @@
 				<span class="menu-text">{it.label}</span>
 				{#if it.dot}<span class="menu-dot" aria-hidden="true"></span>{/if}
 				{#if it.value}<span class="menu-value">{it.value}</span>{/if}
-				{#if it.shortcut}<kbd class="menu-kbd">{it.shortcut}</kbd>{/if}
+				{#if it.shortcut}<kbd class="menu-kbd">{keyText(it.shortcut)}</kbd>{/if}
 				{#if it.submenu}<span class="menu-chev" aria-hidden="true"><Icon name="chevron-right" size={16} /></span>{/if}
 			</button>
 		{/if}

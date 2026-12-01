@@ -1,3 +1,4 @@
+import { keyText } from './keyLabel.js'; // mac-shortcut-labels: Cmd / Option on a Mac
 import * as THREE from 'three';
 import { handleSet, noteHiddenByTool } from './gizmo/gizmoPrefs';
 import { showConfirm } from './confirmDialog.js';
@@ -613,7 +614,7 @@ export function requestDeleteSelection() {
 			// 41 G16: a destructive question is a modal, not a toast
 			void showConfirm({
 				title: 'Delete this group?',
-				message: `"${name}" and the ${count} object${count === 1 ? '' : 's'} inside it will be deleted (Ctrl+Z brings them back).`,
+				message: keyText(`"${name}" and the ${count} object${count === 1 ? '' : 's'} inside it will be deleted (Ctrl+Z brings them back).`),
 				confirmLabel: 'Delete'
 			}).then((ok) => ok && deleteWithUndo([object.uuid]));
 			return;

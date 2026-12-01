@@ -3,6 +3,7 @@ import { safeStorage } from '../lib/safeStorage';
 import { notifyOn } from '../lib/notifyPrefs';
 import { mentionsIn, mergeChat } from '../lib/chatTokens'; // 37 R15 (a zero-import leaf)
 import { migrateChatKeys } from '../lib/chat/chatKeys.js'; // uir-chat (a zero-import leaf)
+import { keyText } from '../lib/keyLabel.js'; // mac-shortcut-labels (a zero-import leaf): "Ctrl+Z" reads "Cmd+Z" on a Mac
 
 /** @type {import('svelte/store').Writable<any>} */
 export const settingsOpen = writable(null);
@@ -821,6 +822,7 @@ export const notificationActions = writable({});
  * @returns {string} the history entry id
  */
 export function showLastingToast(message, actions) {
+  message = keyText(message);
   /** @type {string} */
   let id = '';
   const answer = () => notificationActions.update((m) => {
@@ -845,6 +847,7 @@ export function showLastingToast(message, actions) {
  * @param {{keep?: boolean}=} opts
  */
 export function showToast(message, actions, opts) {
+  message = keyText(message);
   if (actions?.length && opts?.keep) {
     showLastingToast(message, actions);
     return;
@@ -868,6 +871,7 @@ export function showToast(message, actions, opts) {
  * @param {string} id @param {string} message @param {{label: string, action: () => void}[]=} actions
  */
 export function showToastById(id, message, actions) {
+  message = keyText(message);
   toastStore.update((list) => {
     const row = { id, text: message, actions: actions ?? [] };
     const at = list.findIndex((entry) => entry && typeof entry === 'object' && entry.id === id);

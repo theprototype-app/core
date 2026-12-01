@@ -21,7 +21,8 @@ const PROSE = [
 	'Ctrl A',
 	'Deleted 2 measurements — Ctrl+Z brings them back',
 	'Then Ctrl+V (or "Move here") on the folder',
-	'Fewer triangles, same look (Ctrl+Alt+D)'
+	'Fewer triangles, same look (Ctrl+Alt+D)',
+	'Click a vertex (ctrl-click for several), alt text stays'
 ];
 
 describe('off a Mac: identity', () => {
@@ -64,7 +65,8 @@ describe('on a Mac', () => {
 			'Cmd A',
 			'Deleted 2 measurements — Cmd+Z brings them back',
 			'Then Cmd+V (or "Move here") on the folder',
-			'Fewer triangles, same look (Ctrl+Option+D)'
+			'Fewer triangles, same look (Ctrl+Option+D)',
+			'Click a vertex (cmd-click for several), alt text stays'
 		]);
 	});
 	it('text already written for both platforms is left alone', () => {

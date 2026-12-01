@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { keyText } from '$lib/keyLabel.js'; // mac-shortcut-labels: Cmd / Option on a Mac
 	import { onLayoutRestore } from '$lib/uiLayoutsCore';
 	import { minimalScroll } from '$lib/ui/minimalScroll.js';
 	import { edgeFade } from '$lib/ui/edgeFade.js';
@@ -1358,7 +1359,7 @@
 		// the default bar, so a profile that never asks for it is byte-identical; the same act is
 		// Play's right-click row and Ctrl+Shift+Enter.
 		playhere: {
-			title: 'Play here — start from this view (Ctrl+Shift+Enter)',
+			title: keyText('Play here — start from this view (Ctrl+Shift+Enter)'),
 			label: 'Play here',
 			slot: 'play-here-button',
 			icon: 'map-pin',

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { keyText } from '$lib/keyLabel.js'; // mac-shortcut-labels: Cmd / Option on a Mac
 	// 48 S1 — THE TIMELINE: a cutscene sequencer, the 7th FLOW_FAMILY dock tab.
 	//
 	// A sequence is SCENE DATA (sequences.js: saved, replicated, undoable); this editor is
@@ -964,7 +965,7 @@
 			variant="ghost"
 			icon="magnet"
 			pressed={snapOn}
-			title={snapOn ? 'Snapping on (Alt drags freely)' : 'Snapping off'}
+			title={snapOn ? keyText('Snapping on (Alt drags freely)') : 'Snapping off'}
 			id="timeline-snap"
 			onclick={() => setSnap(!snapOn)}
 		/>

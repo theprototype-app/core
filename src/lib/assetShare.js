@@ -95,16 +95,16 @@ function destinationFor(hash) {
  * document describes — a scene asset pushed before its row, or a hash nobody shared —
  * take the old path: one record at `destinationFor`.
  *
- * Every record written here keeps WHO THE BYTES CAME FROM (`sharedBy`: the row's owner, else the
- * participant that sent them). `from` is absent when the caller is this device reading its own file
+ * Every record written here keeps WHO THE BYTES CAME FROM (`sharedBy`: the participant that sent
+ * them, whatever owner the row claims). `from` is absent when the caller is this device reading its own file
  * (a project or session import), and then nothing is stamped.
  * @param {string} hash @param {string} name @param {ArrayBuffer} buffer @param {string} [from]
  */
 async function landBytes(hash, name, buffer, from) {
 	const sender = from ? String(from) : '';
 	const senderName = sender ? ((/** @type {any[]} */ (get(userdata)) ?? []).find((e) => e?.[0] === sender)?.[1] ?? '') : '';
-	/** @param {any} [owner] */
-	const stamp = (owner) => (sender ? sharerStamp(owner, sender, senderName) : null);
+	// the participant the bytes came from, never the owner a row claims (anyone can write that)
+	const stamp = () => (sender ? sharerStamp(sender, senderName) : null);
 	/** @type {any} */
 	const doc = get(projectManifest);
 	const tombs = doc?.removed?.items ?? {};
@@ -119,7 +119,7 @@ async function landBytes(hash, name, buffer, from) {
 	for (const row of rows) {
 		const folder =
 			row.folderId && get(explorerFolders).some((f) => f.id === row.folderId) ? row.folderId : null;
-		const sharedBy = stamp(row.owner);
+		const sharedBy = stamp();
 		if (isSyntheticId(row.id)) {
 			// a pre-24 row: by hash, through the dedupe — the sweep marks whatever record holds it
 			await addItemFromBytes(buffer, row.name ?? name, folder, sharedBy ? { sharedBy } : {});

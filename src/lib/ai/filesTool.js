@@ -39,7 +39,7 @@ import { nodesBoundTo } from '../scriptAssets';
 import { codeTabs, saveCodeTab, findSources } from '../codeWorkspace';
 import { isDirty } from '../codeTabs';
 import { offerUndo } from '../undoToast';
-import { showToast } from '../../stores/appStore';
+import { showToast, userdata, peers } from '../../stores/appStore';
 import { allNodes } from '../../stores/flowStore';
 import { objectsGroup } from '../../stores/sceneStore';
 import { sequences } from '../sequences';
@@ -92,6 +92,9 @@ const foreign = (row) => row?.share === 'peer';
 /** it is in the session's shared index (rule 7) @param {any} row */
 const sharedRow = (row) => row?.share === 'mine' || row?.share === 'peer';
 
+/** @param {any} item */
+const sharedByName = (item) => sharerName(item, get(userdata), get(peers)?.peer?.id ?? null);
+
 /** @param {any} item @param {any[]} folders */
 function fileRow(item, folders) {
 	return {
@@ -104,8 +107,9 @@ function fileRow(item, folders) {
 		...(isTextName(item.name) ? {} : { text: false }),
 		...(sharedRow(item) ? { shared: true } : {}),
 		...(foreign(item) ? { readOnly: 'shared by someone else' } : {}),
-		// who it came from (a cleaned name; it stays after an unshare, like the Explorer's "from" line)
-		...(fromPeer(item) && sharerName(item) ? { sharedBy: sharerName(item) } : {})
+		// who it came from: the roster name of the participant the bytes came from, never a row's claimed
+		// owner (a cleaned name; it stays after an unshare, like the Explorer's "shared here by" line)
+		...(fromPeer(item) && sharedByName(item) ? { sharedBy: sharedByName(item) } : {})
 	};
 }
 

@@ -25,7 +25,9 @@ const bob = { id: 'bob-peer-id', name: 'Bob' };
 /** @param {string} name @param {Record<string, any>} [more] */
 const mine = (name, more = {}) => ({ id: 'i1', name, kind: 'text', ...more });
 /** @param {string} name @param {Record<string, any>} [more] */
-const theirs = (name, more = {}) => ({ id: 'i2', name, kind: 'text', share: 'peer', owner: bob, ...more });
+const theirs = (name, more = {}) => ({ id: 'i2', name, kind: 'text', share: 'peer', owner: bob, sharedBy: bob, ...more });
+const me = { id: 'my-peer-id', name: 'Me' };
+const roster = [[bob.id, 'Bob'], [me.id, 'Me'], ['cy-peer-id', 'Cy']];
 
 describe('the ACTIVE list', () => {
 	it('is the one list, exactly as ruled', () => {
@@ -114,35 +116,60 @@ describe('who a row came from', () => {
 			expect(sharerName(item)).toBe('');
 		}
 	});
-	it('a shared row names its owner', () => {
+	it('a copy unshared and then re-shared by its holder keeps the stamp and the question', () => {
+		const received = theirs('x.html');
+		const unshared = { ...received, share: 'no', owner: undefined, wasShared: true };
+		const reshared = { ...unshared, share: 'mine', owner: me, wasShared: undefined };
+		for (const item of [received, unshared, reshared]) {
+			expect(item.sharedBy).toEqual(bob);
+			expect(sharerName(item, roster, me.id)).toBe('Bob');
+			expect(downloadAsks(item, null)).toBe(true);
+			expect(downloadQuestion(item, roster, me.id)).toMatch(/^Bob shared this file\./);
+		}
+	});
+	it('the name is who the bytes came from, never the owner a row claims', () => {
 		expect(fromPeer(theirs('a.png'))).toBe(true);
 		expect(sharerName(theirs('a.png'))).toBe('Bob');
-		expect(sharerName({ remoteItem: true, owner: { id: 'x', name: 'Ann', account: 'ann' } })).toBe('ann');
-		expect(sharerName(theirs('a.png', { owner: { id: 'abcdef', name: '' } }))).toBe('peer abcd');
-		expect(fromPeer(theirs('a.png', { owner: undefined }))).toBe(true);
-		expect(sharerName(theirs('a.png', { owner: undefined }))).toBe('');
+		// a row claiming another owner (the reader's own name included) shows the sender
+		expect(sharerName(theirs('a.png', { owner: { id: 'x', name: 'Ann', account: 'ann' } }), roster, me.id)).toBe('Bob');
+		expect(sharerName(theirs('a.png', { owner: me }), roster, me.id)).toBe('Bob');
+		expect(sharerOf(theirs('a.png', { owner: me }))).toEqual(bob);
+		// a third participant serving the bytes is named, and that is true
+		expect(sharerName(theirs('a.png', { sharedBy: { id: 'cy-peer-id', name: '' } }), roster, me.id)).toBe('Cy');
+		// a row with no bytes here yet names nobody (its owner is only a claim), and still counts as theirs
+		expect(fromPeer({ remoteItem: true, owner: bob })).toBe(true);
+		expect(sharerName({ remoteItem: true, owner: bob }, roster, me.id)).toBe('');
+		expect(sharerName(theirs('a.png', { sharedBy: undefined }))).toBe('');
 	});
-	it('the stamp outlives an unshare, and the live owner wins while shared', () => {
+	it('the roster name wins over the stamp, and a peer that left keeps the stamp or its id', () => {
+		expect(sharerName(theirs('a.png', { sharedBy: { id: bob.id, name: 'Old name' } }), [[bob.id, 'Robert']])).toBe('Robert');
+		expect(sharerName(theirs('a.png', { sharedBy: { id: bob.id, name: 'Old name' } }), [])).toBe('Old name');
+		expect(sharerName(theirs('a.png', { sharedBy: { id: 'abcdef', name: '' } }), [])).toBe('peer abcd');
+	});
+	it('never the reader\'s own name on a file that is not theirs', () => {
+		expect(sharerName(theirs('a.png', { sharedBy: me }), roster, me.id)).toBe('');
+		expect(downloadQuestion(theirs('x.html', { sharedBy: me }), roster, me.id)).toMatch(/^Another participant shared this file\./);
+	});
+	it('the stamp outlives an unshare and a re-share', () => {
 		const unshared = mine('a.html', { share: 'no', wasShared: true, sharedBy: bob });
 		expect(fromPeer(unshared)).toBe(true);
 		expect(sharerName(unshared)).toBe('Bob');
-		const reshared = mine('a.html', { share: 'mine', owner: { id: 'me', name: 'Me' }, sharedBy: bob });
-		expect(sharerName(reshared)).toBe('Bob');
-		expect(sharerName(theirs('a.html', { owner: { id: 'c', name: 'Cy' }, sharedBy: bob }))).toBe('Cy');
+		const reshared = mine('a.html', { share: 'mine', owner: me, sharedBy: bob });
+		expect(sharerName(reshared, roster, me.id)).toBe('Bob');
+		expect(sharerName(theirs('a.html', { owner: { id: 'c', name: 'Cy' } }), roster)).toBe('Bob');
 	});
 	it('a name from the wire is drawn as one plain line', () => {
 		expect(cleanLabel('Bob\u202e\n\tthe  builder')).toBe('Bob the builder');
 		expect(Array.from(cleanLabel('x'.repeat(200))).length).toBe(40);
-		expect(sharerName(theirs('a.png', { owner: { id: 'x', name: 'Eve\u202egnp' } }))).toBe('Evegnp');
+		expect(sharerName(theirs('a.png', { sharedBy: { id: 'x', name: 'Eve\u202egnp' } }))).toBe('Evegnp');
+		expect(sharerName(theirs('a.png', { sharedBy: { id: 'x', name: 'Eve' } }), [['x', 'Ev\u202ee']])).toBe('Eve');
 	});
-	it('the stamp is a small plain object', () => {
-		expect(sharerStamp({ id: 'p1', name: 'Bob', account: 'bob', extra: { deep: 1 } })).toEqual({ id: 'p1', name: 'Bob', account: 'bob' });
-		expect(sharerStamp(null, 'p2', 'Ann')).toEqual({ id: 'p2', name: 'Ann' });
-		expect(sharerStamp(undefined, 'p2')).toEqual({ id: 'p2', name: '' });
-		expect(sharerStamp({ name: 'x'.repeat(500) }, 'p3')?.name.length).toBe(80);
-		expect(sharerStamp({ name: 'Row' }, 'p3')).toEqual({ id: 'p3', name: 'Row' });
-		expect(sharerStamp(null, '', '')).toBe(null);
-		expect(sharerStamp('not an object', 'p4', 'Dee')).toEqual({ id: 'p4', name: 'Dee' });
+	it('the stamp is the sender and its roster name, nothing else', () => {
+		expect(sharerStamp('p2', 'Ann')).toEqual({ id: 'p2', name: 'Ann' });
+		expect(sharerStamp('p2')).toEqual({ id: 'p2', name: '' });
+		expect(sharerStamp('p3', 'x'.repeat(500))?.name.length).toBe(80);
+		expect(sharerStamp('', 'Ann')).toBe(null);
+		expect(sharerStamp(null)).toBe(null);
 	});
 });
 
@@ -205,9 +232,9 @@ describe('when a download asks', () => {
 	});
 	it('asks in the ruled words', () => {
 		expect(downloadQuestion(theirs('x.html'))).toBe('Bob shared this file. Files of this kind can run code when opened. Download it anyway?');
-		expect(downloadQuestion(theirs('x.html', { owner: undefined }))).toBe('Another participant shared this file. Files of this kind can run code when opened. Download it anyway?');
+		expect(downloadQuestion(theirs('x.html', { sharedBy: undefined }))).toBe('Another participant shared this file. Files of this kind can run code when opened. Download it anyway?');
 		expect(downloadQuestionMany([theirs('x.html')])).toBe(downloadQuestion(theirs('x.html')));
 		expect(downloadQuestionMany([theirs('x.html'), theirs('y.js')])).toBe('Bob shared 2 of these files. Files of this kind can run code when opened. Download them anyway?');
-		expect(downloadQuestionMany([theirs('x.html'), theirs('y.js', { owner: { id: 'c', name: 'Cy' } })])).toMatch(/^Other participants shared 2 of these files\./);
+		expect(downloadQuestionMany([theirs('x.html'), theirs('y.js', { sharedBy: { id: 'c', name: 'Cy' } })])).toMatch(/^Other participants shared 2 of these files\./);
 	});
 });

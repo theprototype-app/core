@@ -20,7 +20,7 @@
 	// undocks into a floating window.
 	import { get } from 'svelte/store';
 	import { tick, untrack } from 'svelte';
-	import { explorerClose, mobileUndockAllowed, explorerSceneSaveArm, explorerRevealArm, peers } from '../../stores/appStore.js';
+	import { explorerClose, mobileUndockAllowed, explorerSceneSaveArm, explorerRevealArm, peers, userdata } from '../../stores/appStore.js';
 	import { settingsOpen, settingsSection } from '../../stores/appStore.js';
 	import { explainMissing, openToolRow } from '$lib/tools/toolLinks.js'; // 73 AI4
 	import { featureStatus } from '$lib/tools/toolStatus.js';
@@ -754,16 +754,17 @@
 	/**
 	 * Who a Library row came from, '' for our own files and for cards that are views of something else
 	 * (a pack, the Scene manifest, a mounted project, the bin). The rules live in shareDownload.js; this
-	 * is only the wording. A row somebody shared without a name still says it came from someone.
+	 * is only the wording. The name is the roster name of the participant the bytes came from, never the
+	 * owner a shared row claims; a row with no bytes here yet says only that it came from someone.
 	 */
 	function fromLabel(item: any) {
 		if (!item || item.packEntry || item.sceneEntry || item.volumeItem || item.deletedEntry || !fromPeer(item)) return '';
-		return sharerName(item) || 'another participant';
+		return sharerName(item, $userdata, $peers?.peer?.id ?? null) || 'another participant';
 	}
 	/** a row from somebody else that is stored as text although its name says another kind */
 	const keptText = (item: any) => !!item && !item.remoteItem && !!fromLabel(item) && keptAsText(item, kindOf(String(item.name ?? '')));
 	const fromTitle = (item: any) =>
-		'Shared by ' + fromLabel(item) + (keptText(item) ? '. Kept as text: it downloads with .txt added.' : '');
+		'Shared here by ' + fromLabel(item) + (keptText(item) ? '. Kept as text: it downloads with .txt added.' : '');
 
 	/**
 	 * R22 round 2 (user) — THE MUTED TREATMENT, in one place because it lands on four
@@ -3938,7 +3939,7 @@
 		if (!answered && downloadAsks(item, claimed) && !downloadAnswered.has(downloadKey(item))) {
 			askInExplorer({
 				title: 'Download ' + cleanLabel(item.name, 48) + '?',
-				detail: downloadQuestion(item),
+				detail: downloadQuestion(item, $userdata, $peers?.peer?.id ?? null),
 				confirmLabel: 'Download',
 				icon: 'download',
 				noSettings: true,
@@ -4242,7 +4243,7 @@
 		if (!answered && asking.length) {
 			askInExplorer({
 				title: 'Download ' + plural(files.length, 'file') + '?',
-				detail: downloadQuestionMany(asking),
+				detail: downloadQuestionMany(asking, $userdata, $peers?.peer?.id ?? null),
 				confirmLabel: 'Download',
 				icon: 'download',
 				noSettings: true,
@@ -5228,7 +5229,7 @@
 					: [
 							// who it came from, right above the way out
 							...(fromLabel(item)
-								? [{ label: 'Shared by ' + fromLabel(item), icon: 'users', disabled: true, tooltip: fromTitle(item) }]
+								? [{ label: 'Shared here by ' + fromLabel(item), icon: 'users', disabled: true, tooltip: fromTitle(item) }]
 								: []),
 							{
 								label: item.kind === 'scene' ? 'Download (.tpscene)' : 'Download',
@@ -7421,7 +7422,7 @@
 								<span
 									class="explorer-from ml-1 shrink-0 rounded-full bg-surface-active px-1 text-[9px] leading-4 text-text-2"
 									title={fromTitle(item)}
-									data-from={fromLabel(item)}>from {fromLabel(item)}</span
+									data-from={fromLabel(item)}>shared here by {fromLabel(item)}</span
 								>
 							{/if}
 							{#if keptText(item)}
@@ -8661,7 +8662,7 @@
 									data-from={fromLabel(item)}
 									data-kept-text={keptText(item) ? '1' : undefined}
 								>
-									from {fromLabel(item)}{keptText(item) ? ' · kept as text' : ''}
+									shared here by {fromLabel(item)}{keptText(item) ? ' · kept as text' : ''}
 								</span>
 							{/if}
 						</div>

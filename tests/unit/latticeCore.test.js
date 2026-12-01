@@ -1,3 +1,4 @@
+// @ts-nocheck
 // SPIKE mac-deform-lattice: the lattice maths (latticeCore.js, a pure leaf).
 import { describe, it, expect } from 'vitest';
 import {

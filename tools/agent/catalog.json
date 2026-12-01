@@ -13795,7 +13795,7 @@
 								"object",
 								"keys"
 							],
-							"description": "Keys with easing on a whole object."
+							"description": "Keys with easing on a whole object: motion, look and SHAPE (deform / form in a key)."
 						},
 						"clips": {
 							"type": "object",

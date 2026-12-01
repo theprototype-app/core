@@ -10,6 +10,7 @@ import {
 	runValueInGuest,
 	applyObjectPatch,
 	restoreScriptBones,
+	setScriptBoneStage,
 	scriptBonesPosed,
 	loadScriptIk
 } from '../../src/lib/sandbox/scripts.js';
@@ -63,6 +64,7 @@ beforeAll(async () => {
 	await loadSandbox();
 });
 beforeEach(() => {
+	setScriptBoneStage(false);
 	restoreScriptBones();
 });
 
@@ -146,6 +148,43 @@ describe('96 R2 risk 2: a script that stops returns its bones to rest', () => {
 		expect(tail.quaternion.toArray()).toEqual(authored);
 		expect(tail.position.y).toBe(1);
 		expect(scriptBonesPosed()).toBe(0);
+	});
+
+	// 96 union: a script that runs in the pose stage (after the mixers) poses its bones there, and the flow tick,
+	// its own requestAnimationFrame loop, must not take them back before the frame is drawn
+	it('the flow tick leaves a pose-stage script\'s bones alone; the stage takes its own back', () => {
+		const a = leg();
+		const b = leg();
+		const key = compiled("api.bone('knee').rotateX(0.7);");
+		run(key, a.root); // posed from the flow tick
+		setScriptBoneStage(true);
+		run(key, b.root); // posed in the pose stage
+		setScriptBoneStage(false);
+		expect(scriptBonesPosed()).toBe(2);
+		expect(restoreScriptBones(false)).toBe(1); // the flow tick's restore
+		expect(a.knee.quaternion.toArray()).toEqual([0, 0, 0, 1]);
+		expect(b.knee.quaternion.x).toBeCloseTo(Math.sin(0.35), 6);
+		expect(scriptBonesPosed()).toBe(1);
+		expect(restoreScriptBones(true)).toBe(1); // preparePoseStage's
+		expect(b.knee.quaternion.toArray()).toEqual([0, 0, 0, 1]);
+		expect(scriptBonesPosed()).toBe(0);
+	});
+
+	it('a staged constant turn does not add up over frames, and a park lifts it like any script pose', () => {
+		const { root, knee } = leg();
+		const key = compiled("api.bone('knee').rotateX(0.2);");
+		for (let i = 0; i < 5; i++) {
+			restoreScriptBones(false); // a flow tick in between changes nothing
+			restoreScriptBones(true); // preparePoseStage
+			setScriptBoneStage(true);
+			run(key, root);
+			setScriptBoneStage(false);
+		}
+		expect(2 * Math.asin(knee.quaternion.x)).toBeCloseTo(0.2, 6);
+		const back = runParkHooks();
+		expect(knee.quaternion.toArray()).toEqual([0, 0, 0, 1]);
+		back();
+		expect(2 * Math.asin(knee.quaternion.x)).toBeCloseTo(0.2, 6);
 	});
 
 	it('a script that throws keeps none of its pose', () => {

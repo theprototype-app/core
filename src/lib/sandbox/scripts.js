@@ -130,8 +130,19 @@ function rigOf(root) {
 	return rig;
 }
 
-/** root -> (bone -> {base, written}): the bones a script posed this tick @type {Map<any, Map<any, {base: number[], written: number[]}>>} */
+/** root -> (bone -> {base, written, staged}): the bones a script posed this tick @type {Map<any, Map<any, {base: number[], written: number[], staged: boolean}>>} */
 const posed = new Map();
+/**
+ * 96 union: WHO put a script pose back. A script that runs in the POSE STAGE (flowRuntime.runPoseStage: after the
+ * mixers, before gait and constraints) poses its bones there, and only the stage may take them back
+ * (preparePoseStage, before the next mixer pass). The flow tick is its own requestAnimationFrame loop: were it to
+ * restore them, a tick that ran between the stage and the render would show the frame without the script.
+ */
+let stageWrites = false;
+/** flowRuntime brackets runPoseStage with this @param {boolean} on */
+export function setScriptBoneStage(on) {
+	stageWrites = !!on;
+}
 const pose7 = (/** @type {any} */ b) => [b.position.x, b.position.y, b.position.z, b.quaternion.x, b.quaternion.y, b.quaternion.z, b.quaternion.w];
 const shows7 = (/** @type {any} */ b, /** @type {number[]} */ a) =>
 	b.position.x === a[0] && b.position.y === a[1] && b.position.z === a[2] && b.quaternion.x === a[3] && b.quaternion.y === a[4] && b.quaternion.z === a[5] && b.quaternion.w === a[6];
@@ -144,17 +155,24 @@ const put7 = (/** @type {any} */ b, /** @type {number[]} */ a) => {
  * 96 R2: every bone a script posed goes back on its own pose (one something else moved since keeps
  * that). The flow tick calls it before effects run; whatever does not pose a bone again this tick (a
  * stopped, deleted, paused or failing script) has therefore let go of it. Returns how many went back.
+ * 96 union: `staged` picks one side: false = the bones posed from the flow tick (its own restore), true = the
+ * bones posed in the pose stage (preparePoseStage); absent = all of them (a park, a test).
+ * @param {boolean} [staged]
  */
-export function restoreScriptBones() {
+export function restoreScriptBones(staged) {
 	if (!posed.size) return 0;
 	let n = 0;
-	for (const bones of posed.values())
-		for (const [bone, e] of bones)
+	for (const [root, bones] of posed) {
+		for (const [bone, e] of bones) {
+			if (staged !== undefined && e.staged !== staged) continue;
 			if (shows7(bone, e.written)) {
 				put7(bone, e.base);
 				n++;
 			}
-	posed.clear();
+			bones.delete(bone);
+		}
+		if (!bones.size) posed.delete(root);
+	}
 	return n;
 }
 
@@ -454,7 +472,8 @@ export function applyObjectPatch(object, p) {
 				posed.set(object, (bones = new Map()));
 			}
 			let e = bones.get(b);
-			if (!e) bones.set(b, (e = { base: pose7(b), written: [] }));
+			if (!e) bones.set(b, (e = { base: pose7(b), written: [], staged: stageWrites }));
+			e.staged = stageWrites;
 			b.position.set(row[1], row[2], row[3]);
 			b.quaternion.set(row[4], row[5], row[6], row[7]).normalize();
 			e.written = pose7(b);

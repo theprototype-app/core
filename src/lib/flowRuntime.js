@@ -7,7 +7,7 @@ import { cameraShake, screenFlash, hitPause } from './gameFeelFx.js'; // 102b-hu
 import { sessionNow, onSessionClockJump } from './sessionClock'; // 25-E: the synced clock is the SESSION's
 import { elapsedNow } from './scriptElapsed.js';
 import { autostartElapsed, wiredElapsed } from './hudTimerClock.js'; // 92-correct row 1: a leaf
-import { setScriptElapsed, restoreScriptBones } from './sandbox/scripts.js'; // 96 R2: bones a script posed go back each tick
+import { setScriptElapsed, restoreScriptBones, setScriptBoneStage } from './sandbox/scripts.js'; // 96 R2: bones a script posed go back each tick
 import { get } from 'svelte/store';
 import { phaseBegin, phaseEnd, PHASE_INPUT, PHASE_FLOW, PHASE_MODULES, PHASE_PHYSICS } from './perf/perfMarks.js'; // 34 PF: an import-free leaf
 import { flowGraphs, mutedFlowObjects, syncedAnimations, flowValues, flowTriggers, SCENE_GRAPH, startGraphMirror, allNodes, allEdges, flowPaused, runtimeGraph, orphanGraphIds } from '../stores/flowStore';
@@ -5087,22 +5087,63 @@ function updateJointReached() {
 // is the pose the mixer just wrote (so a script ADDS to the clip); channels the clip does not key
 // go back to the part's own base first, so an offset never accumulates frame on frame.
 
-/** uuid -> what the last flow tick asked of a staged part @type {Map<string, {object: any, base: any, anims: any[], time: number, ctx: any}>} */
+//
+// 96 union (#764 meets #766): A SCRIPT THAT POSES BONES IS STAGED TOO. A Script on the MODEL itself that
+// uses the bones api (api.bone / bones / ik, script api 3) ran in the flow tick: the mixer then overwrote
+// every bone a moving clip keys (measured on the union: the script's turn was in 0 of 540 renders), and
+// whether constraints saw it depended on which rAF callback ran first. Such a script (`poses: true`) runs
+// HERE instead, the model's other effects (a Follow Path, a Move) stay in the flow tick, so one frame is
+//   flow tick: the object's own pose   then, in Scene's task:
+//   MIXER -> SCRIPT (parts, bone scripts) -> GAIT (tickGait, the first thing tickConstraints does) -> CONSTRAINTS.
+// Its `base` is the object's flow base as before; the object is put back on the pose the flow tick left
+// (`live`) before a second run with no tick between, so a relative write never adds up.
+
+/** a v2 Script whose code calls the bones api: `.bone(`, `.bones(` or `.ik(` on anything (a liberal read: a
+ * script staged for nothing still runs right; one that hides the call keeps #764's flow-tick behaviour) */
+const BONES_API = /\.\s*(?:bone|bones|ik)\s*\(/;
+/** code -> does it pose bones (a handful of scripts; cleared when it grows) @type {Map<string, boolean>} */
+const bonesApiUse = new Map();
+/** @param {any} anim */
+function posesBones(anim) {
+	const code = anim.type === 'script' && Array.isArray(anim.data?.inputs) ? anim.data.code : null;
+	if (typeof code !== 'string' || !code) return false;
+	let uses = bonesApiUse.get(code);
+	if (uses === undefined) {
+		if (bonesApiUse.size > 256) bonesApiUse.clear();
+		bonesApiUse.set(code, (uses = BONES_API.test(code)));
+	}
+	return uses;
+}
+
+/** uuid -> what the last flow tick asked of a staged part, or of a model's bone scripts (`poses`)
+ * @type {Map<string, {object: any, base: any, anims: any[], time: number, ctx: any, poses?: boolean, live?: any}>} */
 let poseStage = new Map();
 
 /** Before the mixers: staged parts back to their base (what the clip does not key stays put). */
 export function preparePoseStage() {
+	restoreScriptBones(true); // bones a staged script posed last frame; one that is staged no more has let go
 	if (!poseStage.size) return;
-	for (const entry of poseStage.values()) if (entry.object.parent) restoreBase(entry.object, entry.base);
+	for (const entry of poseStage.values()) if (!entry.poses && entry.object.parent) restoreBase(entry.object, entry.base);
 }
 
 /** After every animation runtime, before constraints: the staged effects, on the clip's pose. */
 export function runPoseStage() {
 	if (!poseStage.size) return;
-	for (const entry of poseStage.values()) {
-		if (!entry.object.parent) continue;
-		const live = captureBase(entry.object);
-		for (const anim of entry.anims) applyAnimation(entry.object, live, anim, entry.time, entry.ctx);
+	setScriptBoneStage(true);
+	try {
+		for (const entry of poseStage.values()) {
+			if (!entry.object.parent) continue;
+			if (entry.poses) {
+				if (entry.live) restoreBase(entry.object, entry.live);
+				else entry.live = captureBase(entry.object);
+				for (const anim of entry.anims) applyAnimation(entry.object, entry.base, anim, entry.time, entry.ctx);
+				continue;
+			}
+			const live = captureBase(entry.object);
+			for (const anim of entry.anims) applyAnimation(entry.object, live, anim, entry.time, entry.ctx);
+		}
+	} finally {
+		setScriptBoneStage(false);
 	}
 }
 
@@ -6093,8 +6134,9 @@ function runTick(now) {
 
 	pruneCameraRigs(active); // 37 (R8): a rig that stopped starts from the camera's pose next time
 	// 96 R2: every bone a script posed last tick goes back first; a script that still runs poses it again below,
-	// one that stopped, was deleted, is paused or failed has let go of it
-	restoreScriptBones();
+	// one that stopped, was deleted, is paused or failed has let go of it (96 union: only what a script posed
+	// from THIS tick; the pose stage takes its own back, see preparePoseStage)
+	restoreScriptBones(false);
 	// restore objects whose animations were disconnected/deleted
 	baseState.forEach((base, uuid) => {
 		if (!active.has(uuid)) {
@@ -6154,10 +6196,14 @@ function runTick(now) {
 			poseStage.set(uuid, { object, base, anims: ordered, time: effectTime(time), ctx });
 			return;
 		}
+		// 96 union: a Script that poses this model's bones runs in the pose stage (after the mixers)
+		const posing = ordered.some(posesBones) ? ordered.filter(posesBones) : null;
 		ordered.forEach((/** @type {any} */ anim) => {
 			if (anim.type === 'bodywave') liveWaves.add(anim.id + '|' + object.uuid);
+			if (posing && posing.includes(anim)) return;
 			applyAnimation(object, base, anim, effectTime(time), ctx);
 		});
+		if (posing) poseStage.set(uuid, { object, base, anims: posing, time: effectTime(time), ctx, poses: true });
 	});
 	// 40 F15: a Body Wave whose node or object went away puts its original materials back
 	pruneBodyWaves(liveWaves);

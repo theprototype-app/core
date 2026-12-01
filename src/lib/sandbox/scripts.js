@@ -595,7 +595,14 @@ const SCRIPT_PRELUDE = String.raw`
 	};
 	const lerp = (a, b, t) => a + (b - a) * t;
 	const clamp = (v, lo, hi) => Math.min(Math.max(v, lo), hi);
-	const api = Object.freeze({
+	// 96 union-2 (Q2, the read half): a member this build does not have is ONE typed error when called, so a script written
+	// for a newer app gets the update notice (scriptRuntime API_NEWER), not "not a function". 'name' in api stays false.
+	const missing = (k) => () => {
+		const e = new Error('api.' + k + ' is not in this version of the app');
+		e.name = 'ScriptApiMissing';
+		throw e;
+	};
+	const api = new Proxy(Object.freeze({
 		version: 3, // = scriptIO SCRIPT_API_VERSION (scriptApiVersion.test.js)
 		object: (ref) => B.call('api', 'object', [ref && typeof ref === 'object' ? { uuid: ref.uuid } : ref]),
 		raycast: (from, dir, max) => B.call('api', 'raycast', max === undefined ? [from, dir] : [from, dir, max]),
@@ -611,7 +618,7 @@ const SCRIPT_PRELUDE = String.raw`
 		// one point -> one answer; a list of points -> a list, in ONE crossing (a walk asks for a dozen a frame)
 		ground: (point, max) => B.call('api', 'ground', max === undefined ? [point, __rig.uuid()] : [point, __rig.uuid(), max]),
 		motion: () => B.call('api', 'motion', [__rig.uuid()])
-	});
+	}), { get: (t, k) => (typeof k === 'symbol' || k in t || k === 'then' || k === 'toJSON' ? t[k] : missing(k)) });
 
 	const fns = new Map();
 	const def = (name, fn) => Object.defineProperty(globalThis, name, { value: (json) => B.encode(fn(...B.decode(json))) });

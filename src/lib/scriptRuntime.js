@@ -103,6 +103,9 @@ const SLOW_MS = 8;
  * enough that a GC pause or a tab waking up cannot trip it. */
 const SLOW_FRAMES = 30;
 const PAUSED_BADGE = 'paused: too slow';
+/** 96 union-2 (Q2): a script called an api member this build does not have (the guest's ScriptApiMissing) — said
+ * once, and the script stops running until its code changes (a newer member would throw again every frame) */
+export const API_NEWER = 'This script needs a newer version of the app. Update to run it.';
 
 /** @type {Map<string, {code: string, slow: number, paused: boolean}>} */
 const budget = new Map();
@@ -133,7 +136,7 @@ function reportError(nodeId, error) {
 	});
 	if (error && toasted.get(nodeId) !== error) {
 		toasted.set(nodeId, error);
-		scriptLine(nodeId, 'Script error: ' + error, { play: true });
+		scriptLine(nodeId, error === API_NEWER ? error : 'Script error: ' + error, { play: true });
 	}
 }
 
@@ -187,6 +190,11 @@ function timed(nodeId, code, entry, call) {
 		if (/** @type {any} */ (error)?.interrupted) {
 			b.paused = true;
 			reportError(nodeId, PAUSED_BADGE);
+			return undefined;
+		}
+		if (/** @type {any} */ (error)?.name === 'ScriptApiMissing') {
+			if (entry !== PENDING) entry.error = API_NEWER;
+			reportError(nodeId, API_NEWER);
 			return undefined;
 		}
 		reportError(nodeId, String(error));

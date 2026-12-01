@@ -145,6 +145,11 @@ export default {
 		// first user wired it expecting: R -> that camera, with its grade. A camera look
 		// only composes while you are LOOKING THROUGH that camera, so a node that sets
 		// the look without moving the view is silent — measured, and reported.
+		// SPIKE mac-deform-lattice (d, a sketch): a deformed object goes to one of its named forms when a pulse arrives
+		{
+			type: 'setform', label: 'Set form', defaults: { form: 'rest', seconds: 0.4, ease: 'inout' },
+			sockets: { out: 'effect', in: { trigger: 'event', object: 'object' } }
+		},
 		{
 			type: 'setlook', label: 'Set Look', defaults: { camera: '', on: true, activate: true },
 			sockets: { out: 'effect', in: { trigger: 'event', camera: 'object', on: 'boolean' } },

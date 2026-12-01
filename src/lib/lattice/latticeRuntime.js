@@ -127,7 +127,9 @@ function attachMesh(rec, mesh) {
 		latToUvw: { value: new THREE.Matrix4() },
 		latFromOwner: { value: new THREE.Matrix3() },
 		latMix: { value: 1 },
-		latPts: { value: rec.pose }
+		latPts: { value: rec.pose },
+		// not a uniform (no `value`): what the Cinematic view's node twin needs to build the same sum (fxCover.js)
+		latInfo: { n: rec.lat.n, mode: rec.lat.mode, key: rec.shape }
 	};
 	const id = 'lattice:' + rec.owner.uuid;
 	if (!addDeformer(mesh, id, specFor(rec, mesh, pre, uniforms))) return null;

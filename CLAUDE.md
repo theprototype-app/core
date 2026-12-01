@@ -3254,6 +3254,60 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   `control` anchor installs `uiTree.controlResolver` (only ids a ui_tree read on this page issued, still in their panel,
   not under a dialog or the refused set) before `normalizeMarks`, and `marksGate(by, 'draw')` spends the toast only once
   every check passed.
+- **110 data-eyes (110-data-eyes) — AI EYES, DATA FIRST.** No new tool name, message, history kind or build file;
+  the AI checks its work in NUMBERS and takes a picture only when the look matters. ONE SHARED FILE,
+  `src/lib/agent/narrowAnswer.js` (pure, imports nothing; every 110 lane imports it): `narrowAnswer(rows, {from | next,
+  limit, summary, item, items})` = `{count, summary, items (20, at most 100), more, next}` (`items: false` = the summary
+  alone, the unfiltered question on a big thing), and the `changed` block: `changedFrom(before, after, {hints,
+  otherwise})` from two snapshots, `changedBlock({objects, counts, bounds})` = a tool's OWN block, `mergeChanged(own,
+  measured)` (the tool's counts and box win: edit_mesh counts faces, a snapshot counts triangles). Shape: `{say, objects
+  [{uuid, name, what, bounds {before, after}, size, position, turnedDeg, counts, color, renamed, parent}] (10, then more),
+  counts, bounds, added, removed, more}`; boxes are WORLD `{min, max}` in metres (list_scene's `[[min], [max]]` is read
+  too); `what` is from `CHANGED_WHAT`.
+  · **THE DISPATCHER MEASURES IT, not each tool** (`ai/changedProbe.js`; tools.js `runAiTool` wraps the switch, now
+  `dispatchAiTool`): `beginChanged` snapshots every object the ARGUMENTS name (any string that is a uuid or an exact
+  name, depth 5) and the scene's uuid set; `endChanged` reads them again plus the new trees (one row per new root), the
+  gone trees (read off the detached object: its last world matrix stands) and the objects the ANSWER names. A snapshot is
+  world pose, world box and a SUM over the vertex positions (+ the index order), so a moved vertex with the same counts
+  and box is still "reshaped"; over 200k vertices or past 64 objects it falls back to the cached box and the geometry's
+  version. `NO_CHANGED` = the read tools (a unit test holds it to agentCore's READ_ONLY_TOOLS). TRAPS: (1) an object
+  under a running flow is read at its AUTHORED pose (`animatedBaseOf`, list_scene's rule), or every call "moved" a
+  spinner; (2) `group.updateMatrixWorld()` first: an object deleted before it was ever drawn has a stale world matrix;
+  (3) `updated: [{uuid, ok}]` with no visible difference is "edited" (`otherwise`), never silence; (4) a failed call gets
+  a block only when something DID change; a question (`needsConfirm`) gets none; (5) the probe is in try / catch on both
+  sides: it never costs a call its answer. `undo_last {preview}` carries `changed {preview: true, say: "if undone: …"}`
+  from the kept sides of that caller's last 32 calls (matched to `wouldUndo` by tool name, newest first; left out when
+  they do not line up); a real undo forgets what it took back.
+  · **`probe {relate}` / `{measure}`** (`ai/relateCore.js`, pure three; probeTools hands it the group and the ground).
+  A thing = a uuid or name, a point, a NAMED POINT `"uuid:top"` / `"uuid:bottom-front-left"` (center, top, bottom, front,
+  back, left, right, origin), or `"ground"` (relate's last only). An object stands for its BOX: its own turned box for
+  the words and `gapInB`, its world box for `gap`; a round primitive (Cylinder, Cone, Capsule, Sphere, Torus, Circle,
+  Ring, still unedited) is read by its true outline, or a lamp beside a turned wall reads as overlapping by its box
+  corner. Overlap is the separating axis test on the turned boxes (world boxes of a turned wall and a lamp beside it DO
+  overlap). Front = own +Z, right = own +X ("your right as you face its front", edit_mesh's DIRECTION_WORDS), top = the
+  own axis nearest to up; `side` names the own axis so a model facing another way can still be read. Up / on / under are
+  the WORLD's. More than two things = each against the LAST plus the row they make (straight, even, spacing, angleToB,
+  sameGap), in the narrow shape. `measure`: two = distance / delta / pitch / yaw (two objects: gap, clearance, turnDeg),
+  three = the angle at the middle one, one object = its size and named points.
+  · **`edit_mesh {summary: true}`** (`ai/meshFactsCore.js`, pure, over faceEdit's `facePartitionOf`): the narrow shape
+  with NO items: counts, quads / triangles / n-gons, size, area, faces by direction, CLOSED edge loops and face rings as
+  named sets (where each lies), open borders, LOOSE vertices (a border vertex inside another border edge: the face beside
+  it was not cut), sharp edges, pieces, symmetry (vertices AND face centres: a box without its top is not symmetric top
+  to bottom), parts by slot name, shading, primitive or hand-edited. An edge is a border of a FACE, never a diagonal.
+  The hook in `editMeshTool` is three lines on purpose (110-mesh-words rewrote that function).
+  · **PICTURE FALLBACKS** `screenshot {shading: "wireframe", projection: "ortho", dims, selection, only}`
+  (`screenshotCore.planExtras` + screenshot.js): wireframe = `scene.overrideMaterial` for the one frame (the viewMode
+  rule; the shadow catcher hidden); ortho = an OrthographicCamera at the same pose, as wide at the target as the lens was;
+  dims / selection are drawn on the finished 2D canvas AND answered (`lastShot.dims`, `.selection`); selection = this
+  tab's `selectedObjects` + what other people hold (`lockedObjects`) + the Edit Mesh pick overlays (`hideHelpers {keep}`);
+  only = `isolate()` hides the rest of objectsGroup for the frame. TWO callers pass the options: the connector's
+  `dispatcher.js` (its own schema) and the agent package's `mcpServer.js`. `create_objects {kind: "measurement",
+  points}` = the Measure tool's own kept item (`measureItems.createMeasurement`, lazy like decals).
+  · **THE LISTING**: +594 B for all of it (allowance 600): the listed fields carry NO text, the full description does
+  (what_can_you_do). The line "Take a screenshot after each change" is off every edit tool (110-listing-diet's change,
+  carried verbatim) and the one data-first line on `screenshot` names `changed`. Suites: vitest `narrowAnswer110`,
+  `changedProbe110`, `probeRelate110`, `meshFacts110`, `shotFallbacks110`; e2e `agent-data-eyes-110` (the scout's
+  requests 3, 4, 7 and "10 cm taller" through the agent package, each question one data call).
 - **108 V1 (108-uv) — UV EDITING BY TOOL.** Two set_look actions and a screenshot view; no new message, no new history
   kind, no save-format change, no new build file. `uv_islands` (read, `set_look {action: "uv_islands"}`) = one object's
   islands on a slot IN COUNTS AND BOUNDS, never the coordinates (pure `ai/uvToolsCore.js`, keyed in UV space at the UV

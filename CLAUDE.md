@@ -927,6 +927,15 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   SLOT (15-G) and `uv` = per-corner texture coords (M1); every op that clones/maps/
   splits tris must carry them, and `trisToGroups`/`trisToUVs` return NULL for the
   single-material / untextured case so it stays byte-identical.
+  **110 NAMED PARTS** (`meshParts.js`, pure): a third per-triangle tag that is NOT on the tri array —
+  `geometry.userData.__parts = {names, bits}` (a bitmask per triangle, <= 24 parts, beside `__topo`), so a face can be
+  in several parts and a part costs no draw. Carried like `__topo` on every swap (`carryParts`: same triangle count
+  = kept, else `{names, lost: true}`, which the mesh summary SAYS); history sides carry `parts`; the wire carries
+  `partNames` + `partBits` (Int32 raw bytes) read off the object in `broadcastMeshGeo`, an older peer ignores them.
+  THROUGH OPERATORS it rides the slot tag: edit_mesh folds the bits into the groups (`slot + 1024 * (combo + 1)`,
+  `beginPartFold`) for ONE op and `commitMesh` unfolds before apply / send / record — so any operator that keeps
+  `mi` keeps parts for free, and a new commit path that bypasses `commitMesh` while a fold is live would leak folded
+  groups. Edit Mesh's own tools do not fold yet: their topology edits leave the parts lost (said, never wrong).
   Granularity **Quad**(default)/Face/Triangle/Shell/Object — `pairQuads` pairs coplanar
   co-facing neighbours whose quad is CONVEX, greedy best-first by squareness with
   index tie-breaks (deterministic); legacy 'polygon' migrates to 'triangle', NOT quad.

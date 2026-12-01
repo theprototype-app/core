@@ -859,6 +859,27 @@ export function animatedPartRoot(object) {
 	return null;
 }
 
+/**
+ * 96 union-2 (R5.6): make the mixer WRITE a staged part this frame. The pose stage puts a staged part back on its base
+ * before the mixers (flowRuntime preparePoseStage), but three's PropertyMixer.apply sets a channel only when its mixed
+ * value differs from the last frame's accumulator, so a frame whose clock repeats left the part on its base and the
+ * script added its offset to that (one frame of base + offset). Poisoning both accumulators of the part's bindings makes
+ * the next apply() write; the next frame's comparison is ordinary again. Three internals (0.186), pinned by unit
+ * poseStageWrite. @param {any} mixer @param {any} part
+ */
+export function forceMixerWriteOn(mixer, part) {
+	for (const pm of mixer?._bindings ?? []) {
+		if (pm?.binding?.node !== part || !pm.buffer || !(pm.valueSize > 0)) continue;
+		pm.buffer[pm.valueSize] = NaN;
+		pm.buffer[2 * pm.valueSize] = NaN;
+	}
+}
+/** forceMixerWriteOn for a part of an animated model (its own model's mixer) @param {any} part */
+export function forceMixerWrite(part) {
+	const uuid = animatedPartRoot(part);
+	if (uuid) forceMixerWriteOn(mixers.get(uuid)?.mixer, part);
+}
+
 /** Per-frame from the scene loop: pose = pure function of the synced clock */
 export function tickAnimatedMixers() {
 	const states = get(animatedObjects);

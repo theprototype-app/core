@@ -5123,7 +5123,11 @@ let poseStage = new Map();
 export function preparePoseStage() {
 	restoreScriptBones(true); // bones a staged script posed last frame; one that is staged no more has let go
 	if (!poseStage.size) return;
-	for (const entry of poseStage.values()) if (!entry.poses && entry.object.parent) restoreBase(entry.object, entry.base);
+	for (const entry of poseStage.values()) {
+		if (entry.poses || !entry.object.parent) continue;
+		restoreBase(entry.object, entry.base);
+		animImportsRef?.forceMixerWrite?.(entry.object); // 96 union-2 (R5.6): a repeated mixed value would not be written
+	}
 }
 
 /** After every animation runtime, before constraints: the staged effects, on the clip's pose. */

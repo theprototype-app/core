@@ -99,6 +99,7 @@
 			entry.texture.offset.set(win.offset[0], win.offset[1]);
 			entry.texture.repeat.set(win.repeat[0], win.repeat[1]);
 			entry.gray.value = u.gray ? 1 : 0;
+			m.userData.gray = u.gray === true; // what the uniform says, readable from outside
 			m.visible = u.visible && !hide;
 			m.userData.owner = u.owner ?? '';
 		}

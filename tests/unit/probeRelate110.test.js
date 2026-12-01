@@ -73,6 +73,25 @@ describe('scout request 4: five lamps along a wall turned 30 degrees', () => {
 		expect('overlap' in r).toBe(false);
 	});
 
+	it('round lamps (cylinders, not turned with the wall) are their radius from it, not their box corner', () => {
+		const wall = box('Wall', [6, 2.5, 0.2], [0, 1.25, 0], TURN);
+		const row = [-2.4, -1.2, 0, 1.2, 2.4].map((s, i) => {
+			const p = along.clone().multiplyScalar(s).addScaledVector(normal, 0.1 + 0.15 + 0.02);
+			const lamp = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, 1.5, 16), new THREE.MeshBasicMaterial());
+			lamp.name = 'Lamp ' + (i + 1);
+			lamp.userData.geometryParams = { gtype: 'Cylinder', params: {} };
+			lamp.position.set(p.x, 0.75, p.z);
+			group.add(lamp);
+			return lamp;
+		});
+		const r = relate([...row.map((l) => l.uuid), wall.uuid]);
+		expect(r.summary).toMatchObject({ straight: true, even: true, sameGap: true, gapToB: [0.02, 0.02], relation: 'in front of' });
+		expect(relate([row[0].uuid, wall.uuid])).toMatchObject({ relation: ['in front of'], clearance: 0.02 });
+		// the same lamp as a plain box (no primitive record) reads by its box: its corner is in the wall
+		delete row[0].userData.geometryParams;
+		expect(relate([row[0].uuid, wall.uuid]).relation).toEqual(['overlapping']);
+	});
+
 	it('an uneven or bent row says so, with the numbers', () => {
 		box('Wall', [6, 2.5, 0.2], [0, 1.25, 0]);
 		const a = box('A', [0.2, 1, 0.2], [-2, 0.5, 1]);

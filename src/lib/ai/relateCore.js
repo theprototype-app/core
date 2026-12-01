@@ -45,7 +45,12 @@ const isVec = (v) => Array.isArray(v) && v.length === 3 && v.every((x) => typeof
  * @property {THREE.Vector3} origin where its position is
  * @property {number} up the own axis nearest to the vertical (0, 1, 2) @property {number} upSign
  * @property {number} front @property {number} frontSign @property {number} side @property {number} leftSign
+ * @property {number | null} [round] a round primitive is not its box from the side: the own axis a cylinder / cone /
+ *   capsule (1), a torus / circle / ring (2) is round about, 3 for a sphere, null for anything else
  */
+
+/** the own axis each round primitive is round about (3 = every way) */
+const ROUND = /** @type {Record<string, number>} */ ({ Cylinder: 1, Cone: 1, Capsule: 1, Torus: 2, Circle: 2, Ring: 2, Sphere: 3 });
 
 /**
  * @param {any} object @param {any} group
@@ -85,7 +90,11 @@ export function objectFacts(object, group) {
 	const side = 3 - up - front;
 	const rightVec = new THREE.Vector3().crossVectors(axes[up].clone().multiplyScalar(upSign), axes[front]);
 	const leftSign = rightVec.dot(axes[side]) < 0 ? 1 : -1;
-	return { object, center, axes, half, box, origin: new THREE.Vector3().setFromMatrixPosition(own), up, upSign, front, frontSign: 1, side, leftSign };
+	// still the primitive it was made as (an edited mesh is its box)
+	const gtype = object.userData?.geometryParams?.gtype;
+	const edited = object.userData?.faceEdited || object.userData?.vertexEdited || object.geometry?.userData?.__topo;
+	const round = object.isMesh && !edited && typeof gtype === 'string' && gtype in ROUND ? ROUND[gtype] : null;
+	return { object, center, axes, half, box, origin: new THREE.Vector3().setFromMatrixPosition(own), up, upSign, front, frontSign: 1, side, leftSign, round };
 }
 
 /** the eight corners of a box @param {{center: THREE.Vector3, axes: THREE.Vector3[], half: number[]}} f */
@@ -150,8 +159,20 @@ export function resolveThing(group, ref, env) {
 	return 'error' in point ? point : { point, label: name + ':' + at.toLowerCase(), of: facts, at: at.toLowerCase() };
 }
 
-/** half the width of a box seen along a unit direction @param {Facts} f @param {THREE.Vector3} dir */
-const radius = (f, dir) => f.half[0] * Math.abs(f.axes[0].dot(dir)) + f.half[1] * Math.abs(f.axes[1].dot(dir)) + f.half[2] * Math.abs(f.axes[2].dot(dir));
+/**
+ * Half the width of a thing seen along a unit direction: its box, or for a round primitive its true outline (a
+ * cylinder beside a turned wall is its radius away, not its box's corner).
+ * @param {Facts} f @param {THREE.Vector3} dir
+ */
+function radius(f, dir) {
+	const c = [0, 1, 2].map((i) => f.half[i] * f.axes[i].dot(dir));
+	if (f.round === 3) return Math.hypot(c[0], c[1], c[2]);
+	if (f.round === 1 || f.round === 2 || f.round === 0) {
+		const [a, b] = [0, 1, 2].filter((i) => i !== f.round);
+		return Math.abs(c[f.round]) + Math.hypot(c[a], c[b]);
+	}
+	return Math.abs(c[0]) + Math.abs(c[1]) + Math.abs(c[2]);
+}
 
 /**
  * How far two turned boxes are apart (above 0), or how deep one is in the other (below 0): the separating axis test.

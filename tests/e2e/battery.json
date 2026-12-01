@@ -476,6 +476,7 @@
 		"agent-travel": 240,
 		"agent-world": 57,
 		"walk-65": 90,
+		"ai-chat-focus": 90,
 		"ai-connection": 90,
 		"ai-flow-physics": 24,
 		"ai-vision": 420,

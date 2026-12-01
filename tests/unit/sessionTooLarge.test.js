@@ -28,7 +28,7 @@ describe('the save path uses it, and a failed backup never sweeps (141.2)', () =
 	const src = readFileSync(new URL('../../src/lib/sessions.js', import.meta.url), 'utf8');
 	it('persistSession gates on sessionTooLarge, not a bare JSON.stringify', () => {
 		const body = src.slice(src.indexOf('async function persistSession('), src.indexOf('export async function saveSessionWithLibrary'));
-		expect(body).toMatch(/if \(sessionTooLarge\(payload\)\) \{\s*showToast\('Scene is too large to save as a session \(>50 MB\)'\);\s*return null;/);
+		expect(body).toMatch(/if \(sessionTooLarge\(payload\)\) \{\s*showToast\(TOO_LARGE_TOAST\);\s*return null;/);
 		expect(body).not.toMatch(/JSON\.stringify\(payload\)/);
 	});
 	it('stashAndJoin returns before sweepGateWork when the stash was not written', () => {

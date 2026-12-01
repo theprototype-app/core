@@ -14,7 +14,8 @@ const h = vi.hoisted(() => ({
 	choice: /** @type {string | null} */ ('save'),
 	/** @type {any} */ published: null,
 	/** @type {any} */ savedItem: null,
-	dirty: true
+	dirty: true,
+	loadAs: /** @type {'applied' | 'stopped' | 'proposed' | 'declined'} */ ('applied')
 }));
 
 vi.mock('../../src/stores/appStore', async () => {
@@ -46,7 +47,13 @@ vi.mock('../../src/lib/autosave', async () => {
 });
 vi.mock('../../src/lib/sessions', () => ({
 	buildSessionPayload: (/** @type {string} */ name) => (h.payload ? { ...h.payload, id: 'cp-' + Math.random(), name } : null),
-	requestLoadPayload: async (/** @type {any} */ p, /** @type {any} */ opts) => (h.loads.push({ p, opts }), true)
+	requestLoadPayload: async (/** @type {any} */ p, /** @type {any} */ opts) => {
+		h.loads.push({ p, opts });
+		if (h.loadAs === 'applied') return true;
+		if (h.loadAs === 'stopped' && opts?.outcome) opts.outcome.stopped = 'the backup could not be saved';
+		if (h.loadAs === 'proposed' && opts?.outcome) opts.outcome.proposed = true;
+		return false;
+	}
 }));
 vi.mock('../../src/lib/levels', async () => {
 	const { writable } = await import('svelte/store');
@@ -78,6 +85,7 @@ beforeEach(() => {
 	h.published = null;
 	h.savedItem = null;
 	h.dirty = true;
+	h.loadAs = 'applied';
 });
 
 describe('open-scene guard: "Save and open" whose save did not go through opens nothing (141.2)', () => {
@@ -133,18 +141,77 @@ describe('checkpoint restore: a "Before restoring" row that was not written fall
 	});
 });
 
+describe('checkpoint restore: a restore the backup stopped says so, never "asked the room" (141.2)', () => {
+	/** @param {any} target */
+	async function seed(target) {
+		const cp = await import('../../src/lib/checkpoints.js');
+		h.db.set(cp.KEY + 'old', target);
+		h.db.set(cp.INDEX_KEY, [{ id: 'old', name: 'Morning', scene: 'Castle', count: 1, createdAt: 1, bytes: 10, sig: 'x' }]);
+		await cp.checkpointsDebug.reload();
+		return cp;
+	}
+	it('a load stopped by its backup returns its own result', async () => {
+		const cp = await seed({ id: 'old', name: 'Castle', objects: [{ n: 1 }] });
+		h.payload = { objects: [{ n: 5 }] };
+		h.loadAs = 'stopped';
+		expect(await cp.restoreCheckpoint('old')).toEqual({ stopped: 'the backup could not be saved' });
+		expect(h.toasts.join('\n')).not.toMatch(/Restored/);
+	});
+	it('"proposed" only when it really went to the room; a declined load is "cancelled"', async () => {
+		const cp = await seed({ id: 'old', name: 'Castle', objects: [{ n: 1 }] });
+		h.payload = { objects: [{ n: 6 }] };
+		h.loadAs = 'proposed';
+		expect(await cp.restoreCheckpoint('old')).toBe('proposed');
+		h.loadAs = 'declined';
+		expect(await cp.restoreCheckpoint('old')).toBe('cancelled');
+	});
+	it('the checkpoints panel shows the stop in its own words and stays open', () => {
+		const ui = readFileSync(new URL('../../src/components/menu/checkpoints/CheckpointTimeline.svelte', import.meta.url), 'utf8');
+		const fn = ui.slice(ui.indexOf('async function restore('), ui.indexOf('async function remove('));
+		expect(fn).toMatch(/if \(result === 'applied' \|\| result === 'proposed'\) checkpointsOpen\.set\(false\);/);
+		expect(fn).toMatch(/else if \(typeof result === 'object'\) stopped = 'Not restored: ' \+ result\.stopped \+ ', so your scene was left as it is\.';/);
+		expect(ui).toMatch(/<p id="checkpoint-restore-stopped" class="cp-stopped text-xs" role="status">\{stopped\}<\/p>/);
+	});
+});
+
 describe('session load: a "Backup before" stash that was not written stops before the clear (141.2)', () => {
 	const src = readFileSync(new URL('../../src/lib/sessions.js', import.meta.url), 'utf8');
 	const body = src.slice(src.indexOf('async function applySessionNow('), src.indexOf('beginStartView(job, payload.camera'));
+	const helper = src.slice(src.indexOf('async function backupBeforeLoad('), src.indexOf('async function applySessionNow('));
 	it('the backup result is kept and checked', () => {
-		expect(body).toMatch(/const kept = await saveSession\('Backup before /);
-		expect(body).toMatch(/if \(!kept\) \{[\s\S]*?job\.cancelled = true;[\s\S]*?endLoad\(job\);[\s\S]*?return;/);
+		expect(helper).toMatch(/const kept = await saveSession\('Backup before /);
+		expect(helper).toMatch(/if \(kept\) return true;\s*job\.cancelled = true;\s*endLoad\(job\);[\s\S]*?return false;/);
+		expect(body).toMatch(/if \(backup && !backedUp && !\(await backupBeforeLoad\(payload, job\)\)\) return;/);
 	});
 	it('the check sits before every way the scene is cleared', () => {
-		const guard = body.indexOf('if (!kept)');
+		const guard = body.indexOf('backupBeforeLoad(payload, job)');
 		expect(guard).toBeGreaterThan(0);
 		expect(guard).toBeLessThan(body.indexOf("sceneCommand('/clear all')"));
 		expect(guard).toBeLessThan(body.indexOf('clearSceneLocal()'));
 		expect(guard).toBeLessThan(body.indexOf('restoreSessionLibrary(payload)'));
+	});
+});
+
+describe('requestLoadPayload: the backup comes before the module switch, so a stopped load changes nothing (141.2)', () => {
+	const src = readFileSync(new URL('../../src/lib/sessions.js', import.meta.url), 'utf8');
+	const load = src.slice(src.indexOf('export async function requestLoadPayload('), src.indexOf('/** Receiver side: Accept/Decline toast'));
+	const accepted = src.slice(src.indexOf('async function applyAcceptedProposal('), src.indexOf('/** Proposer side: collect answers'));
+	it('alone: backup, then (only if it was written) the module switch, then an apply that takes no second backup', () => {
+		const backup = load.indexOf('backupBeforeLoad(payload, job)');
+		expect(backup).toBeGreaterThan(0);
+		expect(load.slice(backup, load.indexOf('moduleSwitch.run()'))).toMatch(/outcome\.stopped = BACKUP_NOT_SAVED;\s*return false;/);
+		expect(backup).toBeLessThan(load.indexOf('moduleSwitch.run()'));
+		expect(load).toMatch(/applySession\(payload, \{ \.\.\.applyOpts, backup: false, backedUp: applyOpts\.backup \?\? true, job \}\)/);
+	});
+	it('a proposal everyone accepted keeps the same order (the module switch waits for the backup)', () => {
+		expect(load).not.toMatch(/proposal\.beforeApply\?\.\(\);\s*applySession/);
+		const backup = accepted.indexOf('backupBeforeLoad(payload, job)');
+		expect(backup).toBeGreaterThan(0);
+		expect(backup).toBeLessThan(accepted.indexOf('proposal.beforeApply?.()'));
+		expect(accepted).toMatch(/backup: false, backedUp: backup, job/);
+		expect(src).toMatch(/void applyAcceptedProposal\(proposal\);/);
+	});
+	it('the outcome says it went to the room only when it did', () => {
+		expect(load).toMatch(/peer\.send\(\{[\s\S]*?type: 'sessionproposal'[\s\S]*?if \(outcome\) outcome\.proposed = true;\s*return false;\s*\}\s*$/);
 	});
 });

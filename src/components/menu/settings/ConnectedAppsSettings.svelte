@@ -17,6 +17,7 @@
 	import Button from '../../ui/Button.svelte';
 	import { connectorProvider } from '$lib/cloudHooks';
 	import { connectorState, connectorLine, connectClaude, disconnectClaude } from '$lib/connector/connectorStore';
+	import { CONNECT_LABEL } from '$lib/connector/connectorLinks.js';
 	import { showConfirm } from '$lib/confirmDialog';
 	import { showToast } from '../../../stores/appStore';
 
@@ -112,16 +113,16 @@
 {#if $connectorProvider}
 	<div class="contents" data-keywords={keywords.join(' ')} id="connected-apps-settings">
 		<Section variant="card" label="This tab" badge="This device">
-			<SettingRow id="row-connector-tab" label="Claude connector" keywords="claude chatgpt connector tab voice ai apps">
+			<SettingRow id="row-connector-tab" label="AI app connector" keywords="connect ai claude chatgpt gemini cursor vs code connector tab voice ai apps">
 				{#snippet desc()}
 					{live
 						? connectorLine(s)
-						: 'Press Connect Claude to let claude.ai — chat or voice — or another AI app you added build in this tab, with your access. Keep the tab open while it works.'}
+						: 'Press ' + CONNECT_LABEL + ' to let Claude, ChatGPT or another AI app you added build in this tab, with your access. Keep the tab open while it works.'}
 				{/snippet}
 				{#if live}
 					<Button id="connected-apps-disconnect" variant="outline" size="sm" icon="unlink" onclick={disconnectClaude}>Disconnect</Button>
 				{:else}
-					<Button id="connected-apps-connect" variant="secondary" size="sm" icon="link" onclick={connectClaude}>Connect Claude</Button>
+					<Button id="connected-apps-connect" variant="secondary" size="sm" icon="link" onclick={connectClaude}>{CONNECT_LABEL}</Button>
 				{/if}
 			</SettingRow>
 		</Section>
@@ -136,7 +137,7 @@
 				<SettingRow
 					id="row-connected-apps-none"
 					label="No connected apps"
-					description="Add theprototype as a connector in claude.ai (Settings ▸ Connectors), ChatGPT or another AI app, sign in, and it appears here."
+					description="Add theprototype in Claude, ChatGPT or another AI app, approve it, and it appears here."
 				/>
 			{:else}
 				{#each apps as app (app.id)}

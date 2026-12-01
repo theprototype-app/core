@@ -7,11 +7,14 @@
 	// up): a card with a title and what it means, and — signed out on a cloud build (cloudHooks.connectorSignInSlot)
 	// — "Sign in to connect" in place of the button. One instance at a time, so the ids hold.
 	// FW-AI (76): that press opens the top-right profile pop-up; no login buttons live in this window.
+	// mac-connect-any-ai: ANY AI app connects here (Claude, ChatGPT, Gemini CLI, VS Code, Cursor: docs ai/use-any-ai.md),
+	// so the words name no app where the step is the same for all, and the one step that differs (adding theprototype in
+	// the app) has a pick per app. The ids keep their `connect-claude-*` spelling: suites and ui_tree's refusal read them.
 	import { onDestroy } from 'svelte';
 	import Icon from '../ui/Icon.svelte';
 	import Button from '../ui/Button.svelte';
 	import { connectorState, connectorAvailable, connectorLine, connectClaude, disconnectClaude } from '$lib/connector/connectorStore';
-	import { CONNECTOR_DIRECTORY_URL, CONNECTOR_DOCS_URL, CONNECTOR_MCP_URL } from '$lib/connector/connectorLinks.js';
+	import { CONNECTOR_DIRECTORY_URL, CONNECTOR_MCP_URL, USE_ANY_AI_DOCS_URL, CONNECT_LABEL } from '$lib/connector/connectorLinks.js';
 	import { connectorSignInSlot } from '$lib/cloudHooks';
 	import { showToast } from '../../stores/appStore';
 	import { openSettingsAt } from '$lib/settings/openSettingsAt.js';
@@ -36,6 +39,14 @@
 		if (c?.ok && AGENT_GAMES_TIP_TOOLS.has(c.tool) && $gamesTip) dismissTip(TIP_AGENT_GAMES);
 	});
 	const tone = $derived(s.phase === 'connected' ? 'ok' : s.phase === 'reconnecting' || s.throttled ? 'warn' : s.phase === 'closed' || s.phase === 'error' ? 'bad' : 'idle');
+
+	/** which app's way of adding theprototype step 1 shows; the rest of the steps are the same for every app */
+	const APPS = [
+		{ id: 'claude', name: 'Claude' },
+		{ id: 'chatgpt', name: 'ChatGPT' },
+		{ id: 'other', name: 'Other apps' }
+	];
+	let app = $state('claude');
 
 	let copied = $state(false);
 	let copiedTimer: ReturnType<typeof setTimeout> | undefined;
@@ -70,12 +81,12 @@
 		class:cc-card={welcome}
 		data-phase={s.phase}
 		data-tone={tone}
-		aria-label={welcome ? undefined : 'Claude connector'}
+		aria-label={welcome ? undefined : 'AI app connector'}
 		aria-labelledby={welcome ? 'connect-claude-title' : undefined}
 	>
 		{#if welcome}
-			<h3 id="connect-claude-title" class="cc-title"><span class="cc-mark" aria-hidden="true">★</span> Connect Claude</h3>
-			<p class="cc-desc">Use your Claude account (chat or voice), no API key.</p>
+			<h3 id="connect-claude-title" class="cc-title"><span class="cc-mark" aria-hidden="true">★</span> Connect an AI app</h3>
+			<p class="cc-desc">Claude, ChatGPT or another AI app you use builds in this tab with your account, no API key.</p>
 		{/if}
 		<div class="cc-row">
 			<span class="cc-dot" aria-hidden="true"></span>
@@ -87,7 +98,7 @@
 				{:else if signIn}
 					Sign in from your profile, top right.
 				{:else}
-					Use this tab from claude.ai — chat or voice.
+					Let Claude, ChatGPT or another AI app build in this tab.
 				{/if}
 			</span>
 			{#if signIn}
@@ -95,52 +106,65 @@
 			{:else if live}
 				<Button id="connect-claude-disconnect" variant="outline" size="sm" icon="unlink" onclick={disconnectClaude}>Disconnect</Button>
 			{:else}
-				<Button id="connect-claude-button" variant="secondary" size="sm" icon="link" onclick={connectClaude}>Connect Claude</Button>
+				<Button id="connect-claude-button" variant="secondary" size="sm" icon="link" onclick={connectClaude}>{CONNECT_LABEL}</Button>
 			{/if}
 		</div>
 		{#if welcome && !live}
-			<!-- what to do on the claude.ai side: the directory first, the manual way under it -->
+			<!-- what to do in the AI app: one set of steps; only adding theprototype differs per app -->
 			<ol id="connect-claude-steps" class="cc-steps">
 				<li id="connect-claude-step-1">
-					<span class="cc-step-title">Add theprototype to Claude</span>
-					<div class="cc-add">
-						<Button id="connect-claude-add" variant="secondary" size="sm" icon="plus" iconRight="external-link" href={CONNECTOR_DIRECTORY_URL} target="_blank" rel="noopener noreferrer">Add to Claude</Button>
+					<span class="cc-step-title">Add theprototype to your AI app</span>
+					<div class="tp-seg cc-apps" role="group" aria-label="Your AI app">
+						{#each APPS as a (a.id)}
+							<button type="button" class="tp-seg-btn cc-app" id={'connect-claude-app-' + a.id} aria-pressed={app === a.id} onclick={() => (app = a.id)}>{a.name}</button>
+						{/each}
 					</div>
-					<p class="cc-manual">or add it by hand: Settings ▸ Connectors ▸ Add custom connector</p>
+					<div class="cc-app-way" id="connect-claude-app-way">
+						{#if app === 'claude'}
+							<div class="cc-add">
+								<Button id="connect-claude-add" variant="secondary" size="sm" icon="plus" iconRight="external-link" href={CONNECTOR_DIRECTORY_URL} target="_blank" rel="noopener noreferrer">Add to Claude</Button>
+							</div>
+							<p class="cc-manual">or in Claude: Settings ▸ Connectors ▸ Add custom connector, with this address:</p>
+						{:else if app === 'chatgpt'}
+							<p class="cc-manual">In ChatGPT: Settings ▸ Apps ▸ Advanced settings, turn on Developer mode, then Create with this address and OAuth. Building needs a plan that allows write tools there.</p>
+						{:else}
+							<p class="cc-manual">Gemini CLI, VS Code (Copilot agent mode), Cursor: add this address as a remote (HTTP) MCP server. LM Studio, Open WebUI: not supported yet, unless your version adds remote MCP servers with OAuth sign-in.</p>
+						{/if}
+					</div>
 					<div class="cc-address">
 						<code class="cc-url">{#each CONNECTOR_MCP_URL.split(/(?<=\/)(?!\/)/) as part, i (i)}{#if i}<wbr />{/if}{part}{/each}</code>
 						<Button id="connect-claude-copy" variant="icon" size="sm" icon={copied ? 'check' : 'copy'} label="Copy connector address" onclick={copyMcpLink} />
 					</div>
 					<span class="sr-only" role="status" aria-live="polite">{copied ? 'Copied' : ''}</span>
-					<a id="connect-claude-how" class="cc-link cc-how" href={CONNECTOR_DOCS_URL} target="_blank" rel="noopener noreferrer"><Icon name="circle-help" size={16} aria-hidden="true" />How it works</a>
-					<!-- 89 I2 (find-it): beside How it works, so the card keeps its height (the N6 unfolded welcome fits with no inner scroll) -->
-					<button type="button" id="connect-claude-other" class="cc-link cc-how cc-other" title="ChatGPT, Gemini CLI, VS Code, Cursor: they connect the same way, in Settings ▸ AI" onclick={openOtherApps}>ChatGPT or another AI app?</button>
+					<a id="connect-claude-how" class="cc-link cc-how" href={USE_ANY_AI_DOCS_URL} target="_blank" rel="noopener noreferrer"><Icon name="circle-help" size={16} aria-hidden="true" />Steps for each app</a>
+					<!-- 89 I2 (find-it): beside the docs link, so the card keeps its height (the N6 unfolded welcome fits with no inner scroll) -->
+					<button type="button" id="connect-claude-other" class="cc-link cc-how cc-other" title="Every app you allowed, and Revoke, in Settings ▸ AI" onclick={openOtherApps}>Settings ▸ AI</button>
 				</li>
 				<li id="connect-claude-step-2">
-					{#if signIn}Then press Sign in to connect above. Once you are signed in, the same button reads Connect Claude: press it and keep this tab open.{:else}Then press Connect Claude here and keep this tab open.{/if}
+					{#if signIn}Approve theprototype on the page the app opens. Then press Sign in to connect above; once you are signed in, the same button reads {CONNECT_LABEL}: press it and keep this tab open.{:else}Approve theprototype on the page the app opens, then press {CONNECT_LABEL} here and keep this tab open.{/if}
 				</li>
 			</ol>
 		{/if}
 		{#if s.phase === 'connected' && s.throttled}
 			<p class="cc-hint cc-warn" id="connect-claude-throttled">
 				<Icon name="triangle-alert" size={16} aria-hidden="true" />
-				This tab was in the background long enough for the browser to slow it down. Keep it in front while Claude works.
+				This tab was in the background long enough for the browser to slow it down. Keep it in front while the AI app works.
 			</p>
 		{:else if live}
 			<p class="cc-hint" id="connect-claude-keep-open">
-				Keep this tab open — Claude builds through it, with your access in this session.
+				Keep this tab open — {s.who || 'the AI app'} builds through it, with your access in this session.
 				{#if s.phase === 'connected' && !s.connections.length}
-					Add theprototype as a connector in claude.ai (Settings ▸ Connectors) to talk to it.
+					Add theprototype in your AI app (the steps are in Settings ▸ AI) to talk to it.
 				{/if}
 				<button type="button" class="cc-link" onclick={openConnectedApps}>Connected apps</button>
 			</p>
 			{#if s.phase === 'connected' && $gamesTip}
 				<p class="cc-hint cc-new" id="connect-claude-tip" role="note">
-					New in 1.60: ask Claude for hills with a forest and a lake, a campfire that crackles, a race HUD, a night sky with fog — or “check my game”.
+					New in 1.60: ask {s.who || 'the AI app'} for hills with a forest and a lake, a campfire that crackles, a race HUD, a night sky with fog — or “check my game”.
 				</p>
 			{:else if s.phase === 'connected' && $shapesTip}
 				<p class="cc-hint cc-new" id="connect-claude-tip" role="note">
-					New: ask Claude for a curvy vase, a handrail or a star-shaped sign, a wood or glass look — or say “undo that”.
+					New: ask {s.who || 'the AI app'} for a curvy vase, a handrail or a star-shaped sign, a wood or glass look — or say “undo that”.
 				</p>
 			{/if}
 		{/if}
@@ -283,6 +307,23 @@
 	}
 	.cc-other {
 		margin-left: var(--space-3);
+	}
+	/* mac-connect-any-ai: the app pick under step 1's title; a thumb-sized half on a phone */
+	.cc-apps {
+		margin-top: 4px;
+	}
+	.cc-app {
+		min-height: 28px;
+		padding: 2px 10px;
+		font-size: var(--fs-desc);
+	}
+	@media (pointer: coarse) {
+		.cc-app {
+			min-height: 36px;
+		}
+	}
+	.cc-app-way {
+		min-width: 0;
 	}
 	.cc-link {
 		padding: 0 2px;

@@ -34,9 +34,12 @@ describe('89 appName', () => {
 		expect(connectorLabelFor('Claude')).toBe(CONNECTOR_LABEL);
 		expect(connectorLabelFor('')).toBe(CONNECTOR_LABEL);
 	});
-	it('close words: Claude reads exactly as before, another app is named, the button stays "Connect Claude"', () => {
+	it('close words: Claude reads as CLOSE_WORDS, another app is named, the button is Connect in the AI window', () => {
 		for (const r of Object.keys(CLOSE_WORDS)) expect(closeWords(r, 'Claude')).toBe(CLOSE_WORDS[r]);
-		expect(closeWords('revoked', 'ChatGPT')).toBe('ChatGPT’s access was revoked (Settings ▸ AI ▸ Connected apps). Press Connect Claude to connect again.');
+		expect(closeWords('revoked', 'ChatGPT')).toBe('ChatGPT’s access was revoked (Settings ▸ AI ▸ Connected apps). Press Connect in the AI window to connect again.');
+		// mac-connect-any-ai: no close words name a "Connect Claude" button any more (the button names no app)
+		for (const r of Object.keys(CLOSE_WORDS)) expect(CLOSE_WORDS[r]).not.toMatch(/Connect Claude/);
+		expect(closeWords('replaced', 'ChatGPT')).toBe('ChatGPT is now connected in another tab. Press Connect in this tab’s AI window to bring it back here.');
 		expect(closeWords('replaced', 'AI app')).toMatch(/^AI app is now connected in another tab/);
 		expect(closeWords('refused', 'ChatGPT')).toBe(CLOSE_WORDS.refused);
 		expect(closeWords('nope', 'ChatGPT')).toBeUndefined();

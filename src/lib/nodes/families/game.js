@@ -148,6 +148,7 @@ export default {
 		// 111 deform (Set form: 111-deform-motion finishes the card and the reset): a deformed object goes to one of its named forms when a pulse arrives
 		{
 			type: 'setform', label: 'Set form', defaults: { form: 'rest', seconds: 0.4, ease: 'inout' },
+			hidden: true, // claude:9 (1 Dec): out of the palette until 111-deform-motion finishes it (a saved graph still runs it)
 			params: [
 				{ key: 'form', kind: 'text', placeholder: 'rest', maxLength: 32 },
 				{ key: 'seconds', kind: 'range', min: 0, max: 10, step: 0.05 },

@@ -1,0 +1,188 @@
+// mac-shortcut-labels: on a Mac every shortcut label says Cmd / Option, and the Cmd form of each one
+// works; everywhere else every label is unchanged. ONE formatter (src/lib/keyLabel.js) decides, and it
+// reads navigator.platform / userAgentData.platform once, so the platform is SPOOFED per page from the
+// first frame: the suite proves both halves on any machine (a Mac, the Deck, a GitHub runner).
+//
+// Five labels, each read on a "Mac" page and pressed in its Cmd form there, then read again on a
+// "Linux" page where they must be exactly what v1.88.1 printed:
+//   1 Explorer's Save scene button title   (Ctrl+S)   -> Meta+S saves the open scene
+//   2 the burger's command-search hint      (Ctrl+K)   -> Meta+K opens the palette
+//   3 a command palette row (Duplicate)     (Ctrl+D)   -> Meta+D duplicates the selection
+//   4 Settings > Shortcuts (Undo)           (Ctrl+Z)   -> Meta+Z undoes
+//   5 the shortcut sheet (Select all)       (Ctrl+A)   -> Meta+A selects every object
+// plus the one deliberate exception: focus mode stays Ctrl+Space on a Mac (Cmd+Space is Spotlight).
+const h = require('./helpers.cjs');
+
+/** @param {'mac' | 'linux'} os */
+const spoof = (os) => [
+	(o) => {
+		const platform = o === 'mac' ? 'MacIntel' : 'Linux x86_64';
+		const uaPlatform = o === 'mac' ? 'macOS' : 'Linux';
+		Object.defineProperty(Navigator.prototype, 'platform', { get: () => platform, configurable: true });
+		const real = Object.getOwnPropertyDescriptor(Navigator.prototype, 'userAgentData');
+		if (real) {
+			Object.defineProperty(Navigator.prototype, 'userAgentData', {
+				configurable: true,
+				get() {
+					const d = real.get.call(this);
+					return new Proxy(d, { get: (t, k) => (k === 'platform' ? uaPlatform : typeof t[k] === 'function' ? t[k].bind(t) : t[k]) });
+				}
+			});
+		}
+	},
+	os
+];
+
+const store = (page, path) =>
+	page.evaluate((p) => {
+		let v;
+		const s = p.split('.').reduce((o, k) => o[k], window.__tp.test.v1);
+		s.subscribe((x) => (v = x))();
+		return v;
+	}, path);
+const set = (page, path, value) =>
+	page.evaluate(
+		({ p, value }) => p.split('.').reduce((o, k) => o[k], window.__tp.test.v1).set(value),
+		{ p: path, value }
+	);
+const childCount = (page) => page.evaluate(() => new Promise((r) => window.__tp.test.v1.objectsGroup.subscribe((g) => r(g.children.length))()));
+const selectedCount = (page) => page.evaluate(() => new Promise((r) => window.__tp.test.v1.selectedObjects.subscribe((s) => r((s ?? []).length))()));
+const create = (page, cmd) => page.evaluate((c) => window.__tp.test.v1.commandsHandler.sceneCommand(c), cmd);
+const blur = (page) => page.evaluate(() => /** @type {HTMLElement} */ (document.activeElement)?.blur?.());
+
+/** read the five labels (and the exception) on one page; leaves every surface closed */
+async function readLabels(page) {
+	const out = {};
+	// 1 — Save scene: a named scene, dirty, with the Explorer mounted
+	await page.evaluate(() => window.__tp.test.v1.levels.saveSceneAsLevel('Keys'));
+	await h.eventually(() => store(page, 'levels.currentLevel'), (l) => l?.name === 'Keys', 'premise: a named scene is open');
+	await create(page, '/create cone');
+	await h.eventually(() => store(page, 'sceneIdentity.sceneDirty'), (d) => d === true, 'premise: the scene is dirty', 15000);
+	await page.evaluate(() => {
+		window.__tp.test.v1.explorerClose.set(false);
+		window.__tp.test.v1.bottomDock.bottomDockActive.set('explorer');
+	});
+	await page.waitForSelector('#explorer-save-scene', { timeout: 15000 });
+	out.save = await page.locator('#explorer-save-scene').getAttribute('title');
+
+	// 2 — the burger's search row
+	await set(page, 'closeMenu', false);
+	await page.waitForSelector('#open-command-palette .side-hint', { timeout: 5000 });
+	out.search = (await page.locator('#open-command-palette .side-hint').textContent())?.trim();
+	await set(page, 'closeMenu', true);
+
+	// 3 — a palette row
+	await set(page, 'commandPaletteOpen', true);
+	await page.waitForSelector('#command-palette-input', { timeout: 5000 });
+	await page.locator('#command-palette-input').fill('Duplicate');
+	const row = page.locator('#command-palette-list [data-command="shortcut:objects.duplicate"] .cp-keys').first();
+	await row.waitFor({ timeout: 5000 });
+	out.palette = (await row.textContent())?.trim();
+	await set(page, 'commandPaletteOpen', false);
+
+	// 4 — Settings > Shortcuts
+	await set(page, 'settingsSection', 'shortcuts');
+	await set(page, 'settingsOpen', true);
+	const undoKeys = page.locator('[data-shortcut="history.undo"] .sc-keys').first();
+	await undoKeys.waitFor({ timeout: 10000 });
+	out.settings = (await undoKeys.textContent())?.trim();
+	out.focus = (await page.locator('[data-shortcut="view.focus"] .sc-keys').first().textContent().catch(() => ''))?.trim();
+	await set(page, 'settingsOpen', false);
+
+	// 5 — the shortcut sheet
+	await set(page, 'shortcutsRegistry.cheatSheetOpen', true);
+	const kbd = page.locator('.sheet-row[data-shortcut-id="objects.select-all"] .sheet-keys kbd');
+	await kbd.first().waitFor({ timeout: 5000 });
+	out.sheet = (await kbd.allTextContents()).map((s) => s.trim());
+	await set(page, 'shortcutsRegistry.cheatSheetOpen', false);
+	await page.waitForTimeout(300);
+
+	// every visible title / aria-label / hint text on the page while the burger is open: none may say Cmd
+	// or Option off a Mac (the corpus check beside the five exact ones)
+	await set(page, 'closeMenu', false);
+	await page.waitForTimeout(400);
+	out.corpus = await page.evaluate(() => {
+		const all = [];
+		for (const el of document.querySelectorAll('[title], [aria-label], [placeholder], kbd, .side-hint, .ctx-hint')) {
+			for (const a of ['title', 'aria-label', 'placeholder']) if (el.getAttribute(a)) all.push(el.getAttribute(a));
+			if (el.matches('kbd, .side-hint, .ctx-hint')) all.push(el.textContent || '');
+		}
+		return all;
+	});
+	await set(page, 'closeMenu', true);
+	return out;
+}
+
+h.run(async () => {
+	const browser = await h.launch();
+
+	// ---------------- the Mac page ----------------
+	const M = await h.setupPage(browser, 'Mac', { init: spoof('mac') });
+	const mac = await readLabels(M.page);
+	h.check(mac.save === 'Save "Keys" (Cmd+S)', `1.1 Mac: Save scene title says Cmd+S (${JSON.stringify(mac.save)})`);
+	h.check(mac.search === 'Cmd+K', `1.2 Mac: the burger's search hint says Cmd+K (${JSON.stringify(mac.search)})`);
+	h.check(mac.palette === 'Cmd+D', `1.3 Mac: the palette's Duplicate row says Cmd+D (${JSON.stringify(mac.palette)})`);
+	h.check(mac.settings === 'Cmd+Z', `1.4 Mac: Settings > Shortcuts Undo says Cmd+Z (${JSON.stringify(mac.settings)})`);
+	h.check(JSON.stringify(mac.sheet) === '["Cmd","A"]', `1.5 Mac: the shortcut sheet's Select all reads Cmd A (${JSON.stringify(mac.sheet)})`);
+	h.check(mac.focus === 'Ctrl+Space', `1.6 Mac: focus mode keeps Ctrl+Space (Cmd+Space is Spotlight) (${JSON.stringify(mac.focus)})`);
+	const macCtrl = mac.corpus.filter((t) => /\bCtrl\+(?!Space)/.test(t));
+	h.check(macCtrl.length === 0, `1.7 Mac: no other label on the open burger names Ctrl+ (${JSON.stringify(macCtrl.slice(0, 5))})`);
+
+	// ---- each label's Cmd form works ----
+	// 2.1 Meta+S saves the open scene (dirty -> clean)
+	await blur(M.page);
+	h.check((await store(M.page, 'sceneIdentity.sceneDirty')) === true, 'premise: still dirty before Meta+S');
+	await M.page.keyboard.press('Meta+s');
+	await h.eventually(() => store(M.page, 'sceneIdentity.sceneDirty'), (d) => d === false, '2.1 Meta+S saves the open scene', 20000);
+
+	// 2.2 Meta+K opens the command palette
+	await blur(M.page);
+	await M.page.keyboard.press('Meta+k');
+	await h.eventually(() => store(M.page, 'commandPaletteOpen'), (o) => o === true, '2.2 Meta+K opens the command palette');
+	await set(M.page, 'commandPaletteOpen', false);
+
+	// 2.3 Meta+D duplicates the selection (a creation selects the new object; duplicate-after-create's way)
+	await create(M.page, '/create Box 1 1 1');
+	await M.page.waitForTimeout(600);
+	h.check((await selectedCount(M.page)) === 1, 'premise: the new box is selected');
+	const beforeDup = await childCount(M.page);
+	await blur(M.page);
+	await M.page.keyboard.press('Meta+d');
+	await h.eventually(() => childCount(M.page), (n) => n === beforeDup + 1, `2.3 Meta+D duplicates the selection (${beforeDup} -> +1)`);
+
+	// 2.4 Meta+Z undoes it
+	await blur(M.page);
+	await M.page.keyboard.press('Meta+z');
+	await h.eventually(() => childCount(M.page), (n) => n === beforeDup, `2.4 Meta+Z undoes the duplicate (back to ${beforeDup})`);
+
+	// 2.5 Meta+A selects every object
+	await M.page.evaluate(() => window.__tp.test.v1.selectedObjects.set([]));
+	await M.page.waitForTimeout(300);
+	const all = await childCount(M.page);
+	h.check(all >= 2 && (await selectedCount(M.page)) === 0, `premise: ${all} objects, none selected`);
+	await blur(M.page);
+	await M.page.keyboard.press('Meta+a');
+	await h.eventually(() => selectedCount(M.page), (n) => n === all, `2.5 Meta+A selects every object (${all})`);
+
+	const macErrs = await h.pageErrors(M);
+	h.check(macErrs.length === 0, `2.6 no page errors on the Mac page (${JSON.stringify(macErrs)})`);
+	await h.closePeer(M);
+
+	// ---------------- the Linux page: every label exactly as v1.88.1 printed it ----------------
+	const L = await h.setupPage(browser, 'Linux', { init: spoof('linux') });
+	const lin = await readLabels(L.page);
+	h.check(lin.save === 'Save "Keys" (Ctrl+S)', `3.1 Linux: Save scene title unchanged (${JSON.stringify(lin.save)})`);
+	h.check(lin.search === 'Ctrl+K', `3.2 Linux: search hint unchanged (${JSON.stringify(lin.search)})`);
+	h.check(lin.palette === 'Ctrl+D', `3.3 Linux: palette row unchanged (${JSON.stringify(lin.palette)})`);
+	h.check(lin.settings === 'Ctrl+Z', `3.4 Linux: Settings > Shortcuts unchanged (${JSON.stringify(lin.settings)})`);
+	h.check(JSON.stringify(lin.sheet) === '["Ctrl","A"]', `3.5 Linux: shortcut sheet unchanged (${JSON.stringify(lin.sheet)})`);
+	h.check(lin.focus === 'Ctrl+Space', `3.6 Linux: focus mode unchanged (${JSON.stringify(lin.focus)})`);
+	const linMac = lin.corpus.filter((t) => /\bCmd\b|\bOption\+|⌘/.test(t));
+	h.check(lin.corpus.length > 20 && linMac.length === 0, `3.7 Linux: none of ${lin.corpus.length} labels names Cmd / Option (${JSON.stringify(linMac.slice(0, 5))})`);
+	// counterfactual: the corpus check can see a Ctrl label at all
+	h.check(lin.corpus.some((t) => /\bCtrl\+K\b/.test(t)), '3.8 counterfactual: the Linux corpus does contain Ctrl+K');
+	const linErrs = await h.pageErrors(L);
+	h.check(linErrs.length === 0, `3.9 no page errors on the Linux page (${JSON.stringify(linErrs)})`);
+
+	await h.finish(browser);
+});

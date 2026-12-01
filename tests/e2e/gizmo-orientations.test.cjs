@@ -750,5 +750,48 @@ h.run(async () => {
 	o = await orient(A.page);
 	h.check(o.mode === 'world' && o.target === ids.p && o.space === 'world' && o.note === '', `B7 back on World the gizmo is on the object again, in world space (${o.target === ids.p ? 'object' : o.target}, ${o.space})`);
 
+	// ---- B8: the resize rule is the PIVOT's. Edit Mesh has no such limit (vertices move), and must not inherit it
+	const limit = await A.page.evaluate(async () => {
+		const s = window.__tp.test.v1;
+		const T = s.THREE;
+		const go = await s.gizmoOrientation;
+		const fe = s.faceEdit;
+		const frames = (n) => new Promise((r) => {
+			const step = () => (n-- > 0 ? requestAnimationFrame(step) : r());
+			step();
+		});
+		let tc;
+		s.TControls.subscribe((v) => (tc = v))();
+		const scaleHandles = async () => {
+			tc.getHelper().updateMatrixWorld(true);
+			return (await s.gizmoFaces).describeFace(tc._face).filter((x) => x.visible && x.mode === 'scale').map((x) => x.kind).sort().join();
+		};
+		// a face of the OTHER object: not this object's axes, so only the even resize is offered
+		const q = window.__q;
+		q.updateMatrixWorld(true);
+		const ray = new T.Raycaster(q.localToWorld(new T.Vector3(0.1, 3, 0.2)), new T.Vector3(0, -1, 0).applyQuaternion(q.getWorldQuaternion(new T.Quaternion())));
+		go.pickGizmoFace(ray.intersectObject(q, true)[0], 'the other box');
+		await frames(3);
+		const out = { before: { flag: !!tc.uniformScaleOnly, handles: await scaleHandles(), pivot: !!tc.object?.userData?.isMultiPivot } };
+		// Edit Mesh on the selected object: the gizmo goes to the face proxy
+		fe.faceGizmoSpace.set('local');
+		fe.enterFaceEdit(window.__p.uuid);
+		fe.setFaceSubmode('faces'); // Edit Mesh remembers the element mode: section A2 left it on edges
+		const faces = fe.currentFaces();
+		fe.pickFaceUnit(faces[faces.findIndex((f) => f.normal.y > 0.9)].triIndices[0]);
+		fe.attachFaceGizmo();
+		await frames(3);
+		out.editing = { flag: !!tc.uniformScaleOnly, handles: await scaleHandles(), proxy: !!tc.object?.userData?.isFaceProxy };
+		fe.exitFaceEdit();
+		s.objectActions.selectObject(window.__p.uuid, true);
+		await frames(4);
+		out.after = { flag: !!tc.uniformScaleOnly, handles: await scaleHandles(), pivot: !!tc.object?.userData?.isMultiPivot };
+		return out;
+	});
+	h.check(limit.before.pivot && limit.before.flag && limit.before.handles === 'knob', `B8 premise: on the pivot in another object's face frame only the even resize is offered (${JSON.stringify(limit.before)})`);
+	h.check(limit.editing.proxy && !limit.editing.flag && limit.editing.handles === 'cubes,cubes,cubes,knob', `B8 in Edit Mesh the three resize cubes are there: the limit is the pivot's, not the gizmo's (${JSON.stringify(limit.editing)})`);
+	h.check(limit.after.pivot && limit.after.flag && limit.after.handles === 'knob', `B8 back in object mode the pivot has its rule again (${JSON.stringify(limit.after)})`);
+	await A.page.evaluate(async () => (await window.__tp.test.v1.orientationActions).chooseOrientation('world'));
+
 	await h.finish(browser);
 });

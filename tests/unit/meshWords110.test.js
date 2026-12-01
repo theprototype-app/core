@@ -142,7 +142,7 @@ describe('110 mesh-words: the mesh as the words see it (pure core)', () => {
 		expect(words.parseSelectWords({ loop: 'sideways', all: true }).error).toMatch(/select\.loop/);
 		expect(words.parseSelectWords({ like: 'that' }).error).toMatch(/select\.like/);
 		expect(words.parseSelectWords({ world: { box: 3 } }).error).toMatch(/WORLD metres/);
-		expect(words.parseSelectWords({ invert: true }).error).toMatch(/give indices, normal, box, slot or all: true; or a word/);
+		expect(words.parseSelectWords({ invert: true }).error).toMatch(/give indices, normal, box, slot, part or all: true; or a word/);
 		expect(words.parseSelectWords({ mode: 'faces', ring: 'top' }).error).toMatch(/ring: an edge word/);
 	});
 

@@ -5,6 +5,7 @@ import { peers, showToast, specatorMode } from '../stores/appStore';
 import { recordTransformSet } from './history';
 import { findCameraObject, cameraSpec } from './cameraObjects';
 import { frustumSuppressed } from './cameraHelpers';
+import { registerParkHook } from './parkHooks.js'; // fix-autosave-stamp-2
 
 // 16-P5 preview mode: render the scene through a camera OBJECT for real (a true
 // PerspectiveCamera/OrthographicCamera built from userData.camera — an ortho
@@ -193,6 +194,20 @@ let lastBroadcast = 0;
 /** the marker's own `visible` flag before we hid it for the preview */
 /** @type {boolean | null} */
 let markerWasVisible = null;
+/** the marker we hid (fix-autosave-stamp-2) @type {any} */
+let hiddenMarker = null;
+
+// fix-autosave-stamp-2: the hidden marker never reaches a save. `visible` is saved and synced, so a
+// session save during a preview wrote the camera body hidden, and autosave's GLTF (visible objects
+// only) left the camera out of the recovery snapshot. Shown again while a serialiser reads the scene.
+registerParkHook(() => {
+	const marker = hiddenMarker;
+	if (!marker || !markerWasVisible || marker.visible !== false) return null;
+	marker.visible = true;
+	return () => {
+		if (hiddenMarker === marker) marker.visible = false;
+	};
+});
 
 /** Looking THROUGH a camera means standing inside its body mesh — hide it while
  *  previewing (LOCAL only: `visible` is normally replicated, but this is our view,
@@ -203,9 +218,11 @@ function setMarkerHidden(object, hide) {
 	if (hide) {
 		if (markerWasVisible === null) markerWasVisible = object.visible;
 		object.visible = false;
+		hiddenMarker = object;
 	} else if (markerWasVisible !== null) {
 		object.visible = markerWasVisible;
 		markerWasVisible = null;
+		hiddenMarker = null;
 	}
 	pokeScene();
 }

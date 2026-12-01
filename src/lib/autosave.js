@@ -20,8 +20,8 @@ import { withTwins, attachTwinsFromGltf } from './ktx2Twins';
 import { restoreGltfNames } from './gltfNames';
 // B7: a spawner's copies must never reach a snapshot — a crash mid-run would otherwise
 // restore them as permanent scene content
-import { isTransient, parkTransientObjects } from './transientObjects';
-import { parkPackPieces, fillPackRef, isPristinePackRef, stubElementOf, warmPrograms } from './packRefs';
+import { isTransient, transientObjects } from './transientObjects';
+import { packStubPatches, fillPackRef, isPristinePackRef, stubElementOf, warmPrograms } from './packRefs';
 import { beginLoad, endLoad, progress, slice, updateLoad, onCancel, isLive, LoadCancelled, throttledPoke, holdFrames, releaseFrames, nextFrames, within, WARM_WAIT_MS, warmComposer, loading as sceneLoading, loadSettled } from './sceneLoader';
 // 36 L2: the saved view is applied at the START of a restore (startView.js)
 import { beginStartView, settleStartView, sceneHoldsCamera } from './startView';
@@ -53,6 +53,7 @@ import { safeStorage, storageIsolated } from './safeStorage';
 import { registerMetricSource } from './sceneBudget';
 import { objectToJSON } from './slotGroups.js'; // 105: one serializer for slot groups
 import { withUuidExtras, withoutScratchUserData } from './userDataKeys.js'; // fix-autosave-stamp
+import { exportView } from './exportView.js'; // fix-autosave-stamp-2
 
 // Crash safety: snapshots of the scene (GLTF json), the node graph and the
 // camera go to IndexedDB — debounced 30s after any change plus a 3-minute
@@ -212,23 +213,18 @@ function exportScene() {
 		if (!group || group.children.length === 0) return resolve(null);
 		// snapshots must store animation BASE poses, not the current swing (88)
 		const restore = parkAnimatedAtBase();
-		// B7: transient objects (a spawner's copies) are DETACHED for the export. There is
+		// B7: transient objects (a spawner's copies) are LEFT OUT of the export. There is
 		// no per-child filter to hook here — the whole group goes through one GLTF pass —
 		// and hiding them instead would lean on GLTFExporter's onlyVisible default, which
 		// is the documented trap in reverse. A crash mid-run must not leave forty crates in
 		// the snapshot to be restored as permanent scene content.
-		const unpark = parkTransientObjects(group);
-		// 33 L1: pristine kit pieces are written as STUBS (packRefs.parkPackPieces), and put
-		// back the moment the exporter has READ the tree — its `afterParse` hook — not when
-		// the export finishes: the bytes are encoded in later tasks, and a frame drawn in
-		// between must not show a hollow castle. The callbacks put them back too (an error).
-		const unparkPieces = parkPackPieces(group);
-		let piecesBack = false;
-		const putPiecesBack = () => {
-			if (piecesBack) return;
-			piecesBack = true;
-			unparkPieces();
-		};
+		// 33 L1: pristine kit pieces are written as STUBS (packRefs.packStubPatches).
+		// fix-autosave-stamp-2: both are done in an EXPORT VIEW of the group (exportView.js),
+		// never on the live tree. They used to be detached / hollowed on the live group and put
+		// back after the async node walk, so a sync in that window missed the copies, a delete
+		// of one was undone, and a userData write to a hollowed kit root was lost. The view
+		// also means a frame drawn mid-export can no longer show a hollow castle.
+		const view = exportView(group, { skip: transientObjects(group), patch: packStubPatches(group) });
 		// H1 fix: GLTFLoader assigns NEW uuids on parse, which orphans everything
 		// keyed by object uuid (object flows, annotations). Each node carries its
 		// object's uuid as `extras.__uuid` so restoreSnapshot can re-assign the
@@ -240,22 +236,17 @@ function exportScene() {
 		// 46: KTX2 twins are kept across a reload (KHR_texture_basisu beside the plain image)
 		// fix-agenttest 1: lights ride the `lights` sidecar instead (lightSnapshot.js)
 		// scratch `__` keys never reach the file (userDataKeys.js); the uuid plugin goes after it
-		const exporter = withUuidExtras(withoutScratchUserData(withoutPunctualLights(withTwins(new GLTFExporter()))), group);
-		exporter.register(() => ({ afterParse: putPiecesBack }));
+		const exporter = withUuidExtras(withoutScratchUserData(withoutPunctualLights(withTwins(new GLTFExporter()))), view);
 		exporter.parse(
-			group,
+			view,
 			(result) => {
 				// 102 M7: GLTFExporter keeps a REFERENCE to each node's live `matrix.elements`; copy them
 				// before anything unparks, or the snapshot stores the re-posed (animated/constrained) pose
 				for (const n of /** @type {any} */ (result)?.nodes ?? []) if (n.matrix) n.matrix = Array.from(n.matrix);
-				putPiecesBack();
-				unpark();
 				restore();
 				done(result);
 			},
 			(error) => {
-				putPiecesBack();
-				unpark();
 				restore();
 				log('warn', 'autosave', 'export failed', String(error));
 				done(null);

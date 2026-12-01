@@ -44,7 +44,7 @@ import { objectsGroup } from '../stores/sceneStore';
 import { showToast } from '../stores/appStore';
 import { addPrefabRecord, prefabElementFor, prefabThumbnail, finishPrefabElement, prefabRigFor } from './prefabs';
 import { gltfBytesFor } from './fileHandler.svelte.js';
-import { draftsInSelection, isDraftUuid, liftLocalObjects, noteLocalObjectsExcluded } from './objectPermissions';
+import { draftsInSelection, isDraftUuid, withoutLocalObjects, noteLocalObjectsExcluded } from './objectPermissions';
 
 /**
  * The catalog, as DATA — the `buildObjectMenuItems` / `hudActions` shape, so the menu
@@ -149,20 +149,21 @@ function rootsOf(uuids) {
  */
 export async function saveSelectionAs(formatId, uuids, name) {
 	// 80a D2: a prefab or a selection export is a file — drafts in the selection (or inside a selected
-	// group) stay out, lifted from the tree for the whole build and said once
+	// group) stay out, said once. fix-autosave-stamp-2: each tree READ leaves them out on its own (a
+	// synchronous lift around a synchronous build, a view for the async GLTF export). They used to be
+	// lifted from the live tree across every await below, so an autosave in that window lost them from
+	// the recovery snapshot and a delete in it was undone by the put-back.
 	const all = (uuids ?? []).filter(Boolean);
 	const drafts = draftsInSelection(all);
 	if (!drafts) return saveSelectionAsInner(formatId, all, name);
 	noteLocalObjectsExcluded(drafts);
 	const list = all.filter((uuid) => !isDraftUuid(uuid));
 	if (!list.length) return null;
-	const lift = liftLocalObjects();
-	try {
-		return await saveSelectionAsInner(formatId, list, name);
-	} finally {
-		lift.restore();
-	}
+	return saveSelectionAsInner(formatId, list, name);
 }
+
+/** a synchronous build with the drafts out of the tree (put back before it returns) @template T @param {() => T} fn @returns {T} */
+const withoutDrafts = (fn) => withoutLocalObjects(fn).result;
 
 /** @param {string} formatId @param {string[]} uuids @param {string} [name] @returns {Promise<any>} */
 async function saveSelectionAsInner(formatId, uuids, name) {
@@ -180,7 +181,7 @@ async function saveSelectionAsInner(formatId, uuids, name) {
 		return true;
 	}
 	if (format.id === 'snapshot') {
-		const element = prefabElementFor(list, name);
+		const element = withoutDrafts(() => prefabElementFor(list, name));
 		if (!element) return null;
 		// 37 R4: keyed for its own id, and carrying the objects' graphs
 		const id = crypto.randomUUID();
@@ -195,7 +196,7 @@ async function saveSelectionAsInner(formatId, uuids, name) {
 	// thing that lands at the cursor when the prefab is dragged back out. `keepUuids` is
 	// only meaningful for .tpscene, where the documents are keyed by them, but asking for
 	// it in both places keeps the two branches the same shape.
-	const snap = prefabElementFor(list, name, { keepUuids: true });
+	const snap = withoutDrafts(() => prefabElementFor(list, name, { keepUuids: true }));
 	if (!snap) return null;
 	const thumbnail = prefabThumbnail(snap.element);
 	const bytes = format.id === 'glb' ? await glbBytes(list) : await tpsceneBytes(snap.name, list);
@@ -216,14 +217,14 @@ async function saveSelectionAsInner(formatId, uuids, name) {
 
 /** @param {string[]} uuids @returns {Promise<ArrayBuffer|null>} */
 export function glbBytes(uuids) {
-	return gltfBytesFor(rootsOf(uuids), { binary: true });
+	return gltfBytesFor(rootsOf(uuids), { binary: true, dropLocal: true });
 }
 
 /** @param {string} name @param {string[]} uuids @returns {Promise<ArrayBuffer|null>} */
 export async function tpsceneBytes(name, uuids) {
 	try {
 		const { buildSelectionPayload, exportSessionZip } = await import('./sessions');
-		const payload = buildSelectionPayload(name, uuids);
+		const payload = withoutDrafts(() => buildSelectionPayload(name, uuids));
 		// `assets: false` — a prefab is objects, and a texture already lives in the library
 		// it is being saved into. `flow: true` keeps the graphs, which is the whole point.
 		const zip = await exportSessionZip(payload, { assets: false, packs: false, flow: true });
@@ -236,7 +237,7 @@ export async function tpsceneBytes(name, uuids) {
 
 /** the two rows that only download. @param {SaveAsFormat} format @param {string[]} uuids @param {string} [name] */
 async function downloadSelectionAs(format, uuids, name) {
-	const bytes = await gltfBytesFor(rootsOf(uuids), { binary: format.ext === 'glb' });
+	const bytes = await gltfBytesFor(rootsOf(uuids), { binary: format.ext === 'glb', dropLocal: true });
 	if (!bytes) {
 		showToast('Nothing in the selection could be exported');
 		return null;

@@ -8,7 +8,7 @@
 /** @type {Readonly<Record<string, Readonly<Record<string, string>>>>} */
 export const FAMILY_ACTIONS = Object.freeze({
 	create_shape: { lathe: 'create_lathe', tube: 'create_tube', extrude: 'extrude_shape', mesh: 'create_mesh', text: 'create_text', import: 'import_shape', path: 'create_path', vector: 'create_vector', shapes: 'create_shapes' },
-	edit_shape: { params: 'set_geometry', mesh: 'edit_mesh', update: 'update_mesh', duplicate: 'duplicate', pivot: 'set_pivot', pivot_group: 'create_pivot', simplify: 'simplify_mesh' },
+	edit_shape: { params: 'set_geometry', mesh: 'edit_mesh', update: 'update_mesh', duplicate: 'duplicate', pivot: 'set_pivot', pivot_group: 'create_pivot', simplify: 'simplify_mesh', bones: 'create_bones' }, // 96 R1: bones
 	set_look: {
 		material: 'set_material',
 		list_materials: 'list_materials',

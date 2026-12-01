@@ -54,7 +54,8 @@ const facts = (page) =>
 			top: top.length,
 			topOnRim: top.filter((v) => Math.abs(v.x) > 0.999 || Math.abs(v.z) > 0.999).length,
 			midY: all.filter((v) => Math.abs(v.y) < 1e-4).length,
-			faces: fe.currentFaces().map((f) => f.triIndices.length),
+			// the STORED face partition (meshTopology __topo): currentFaces() merges a coplanar 2x2 top into one face
+			faces: Array.from(window.__box.geometry.userData.__topo?.counts ?? fe.currentFaces().map((f) => f.triIndices.length)),
 			positions: [...verts.keys()].sort().join('/')
 		};
 	});
@@ -179,11 +180,15 @@ h.run(async () => {
 		fe.pickFaceUnit(top.triIndices[0]);
 	});
 	// setup only (the top into 2x2 quads): the op engine directly, as mesh-newops does
-	await A.page.evaluate(() => {
+	const sub = await A.page.evaluate(async () => {
 		const fe = window.__tp.test.v1.faceEdit;
-		fe.beginOpAdjust('subdivide', { levels: 1, smooth: false });
-		fe.settleOpAdjust();
+		const top = fe.currentFaces().find((f) => f.normal.y > 0.99);
+		fe.highlightFaceByTriangle(top.triIndices[0]);
+		const r = fe.commitFaceOp('subdivide', 1);
+		await new Promise((res) => setTimeout(res, 300));
+		return { r: String(r), faces: window.__box.geometry.userData.__topo?.counts?.length };
 	});
+	h.check(sub.faces === 9, `premise: Subdivide made the top 2x2 quads (${JSON.stringify(sub)})`);
 	await A.page.evaluate(() => window.__tp.test.v1.faceEdit.setFaceSubmode('edges'));
 	const before4 = await facts(A.page);
 	const two = await pickEdgesWhere(A.page, (a, b) => {

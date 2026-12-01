@@ -6714,7 +6714,9 @@
 		// session's world is the host's, and nothing is ever swapped into it silently. Leaving
 		// opens the scene on this device alone; staying takes the ordinary route (which asks
 		// share-or-private for a scene the session has never seen).
-		if ($sessionHost && !item.volumeItem && $sessionVolumes.length) {
+		// A project scene's REMOTE card is not in our Library (it exists because the bytes are not
+		// here): the question would say it was, and Leave would cut us off from the peers that hold it.
+		if ($sessionHost && !item.volumeItem && !item.remoteScene && $sessionVolumes.length) {
 			const host = ($sessionVolumes[0] as any).host;
 			const answer = await showChoice({
 				title: 'Open "' + levelSceneName(item.name) + '"?',

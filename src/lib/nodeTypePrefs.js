@@ -45,9 +45,10 @@ export function nodeTypeEnabled(type) {
  * @param {G[]} groups @param {string[]} disabled @returns {G[]}
  */
 export function enabledCatalog(groups, disabled) {
-	if (!disabled.length) return groups;
+	if (!disabled.length && !groups.some((g) => g.items.some((i) => /** @type {any} */ (i).hidden))) return groups;
 	const off = new Set(disabled);
+	// a definition marked `hidden` runs in a saved graph but is not offered (a node not finished yet)
 	return groups
-		.map((g) => ({ ...g, items: g.items.filter((i) => !off.has(i.type)) }))
+		.map((g) => ({ ...g, items: g.items.filter((i) => !off.has(i.type) && !(/** @type {any} */ (i).hidden)) }))
 		.filter((g) => g.items.length > 0);
 }

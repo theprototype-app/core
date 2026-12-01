@@ -1,7 +1,7 @@
 // Explorer says who shared a file, and asks before downloading file types that can run code.
 //   1. B shares x.html; A holds it and its record keeps who the bytes came from.
 //   2. A's Explorer names the sharer on the card and in the list row.
-//   3. the item menu says "Shared by <name>"; Download asks in the Explorer's own strip, keyboard on Cancel.
+//   3. the item menu says "Shared here by <name>"; Download asks in the Explorer's own strip, keyboard on Cancel.
 //   4. Cancel writes nothing; Download writes the file; the same item does not ask twice.
 //   5. your own file never asks and names nobody (A's own, and B's own x.html).
 //   6. the name written to disk is cleaned (separators, direction characters, trailing dots and spaces).
@@ -79,7 +79,7 @@ const fromOf = (peer, id) =>
 		};
 	}, id);
 
-const labelOf = (who) => who?.account || who?.name || (who?.id ? 'peer ' + String(who.id).slice(0, 4) : '');
+const labelOf = (who) => who?.name || (who?.id ? 'peer ' + String(who.id).slice(0, 4) : '');
 
 h.run(async () => {
 	const browser = await h.launch({ args: h.GPU_ARGS });
@@ -141,7 +141,7 @@ h.run(async () => {
 	const bId = B.id;
 	h.check(!!held?.sharedBy && !!held.sharedBy.id, `its record keeps who the bytes came from (${JSON.stringify(held?.sharedBy)})`);
 	h.check(!bId || held?.sharedBy?.id === bId, `and that is B (${String(held?.sharedBy?.id).slice(0, 8)} / ${String(bId).slice(0, 8)})`);
-	const label = labelOf(held?.owner ?? held?.sharedBy);
+	const label = labelOf(held?.sharedBy);
 	h.check(label.length > 0, `the sharer has a name to show ("${label}")`);
 	const wire = await A.page.evaluate(() => {
 		let m;
@@ -154,11 +154,11 @@ h.run(async () => {
 	const mine = await addFile(A, '<!doctype html><p>mine</p>', 'mine.html');
 	await openExplorer(A);
 	const cardSays = await fromOf(A, held.id);
-	h.check(cardSays.card && cardSays.from === 'from ' + label, `the card says who shared it (${JSON.stringify(cardSays.from)})`);
+	h.check(cardSays.card && cardSays.from === 'shared here by ' + label, `the card says who shared it (${JSON.stringify(cardSays.from)})`);
 	await A.page.locator('#explorer-view-list').click();
 	await A.page.waitForTimeout(500);
 	const rowSays = await fromOf(A, held.id);
-	h.check(rowSays.card && rowSays.from === 'from ' + label, `the list row says it too (${JSON.stringify(rowSays.from)})`);
+	h.check(rowSays.card && rowSays.from === 'shared here by ' + label, `the list row says it too (${JSON.stringify(rowSays.from)})`);
 	const mineRow = await fromOf(A, mine.id);
 	h.check(mineRow.card && mineRow.from === null, 'my own file names nobody in the list');
 	await A.page.locator('#explorer-view-thumbnails').click();
@@ -169,7 +169,7 @@ h.run(async () => {
 	// ---- 3 ------------------------------------------------------------------------------------------
 	await cardMenu(A, held.id);
 	const rows = await menuRows(A);
-	h.check(rows.includes('Shared by ' + label), `the item menu says "Shared by ${label}" (${JSON.stringify(rows.slice(0, 8))})`);
+	h.check(rows.includes('Shared here by ' + label), `the item menu says "Shared here by ${label}" (${JSON.stringify(rows.slice(0, 8))})`);
 	await closeMenu(A);
 	await pressDownload(A, held.id);
 	const strip = await stripOf(A);
@@ -194,7 +194,7 @@ h.run(async () => {
 	// ---- 5 ------------------------------------------------------------------------------------------
 	await cardMenu(A, mine.id);
 	const mineRows = await menuRows(A);
-	h.check(mineRows.includes('Download') && !mineRows.some((r) => r.startsWith('Shared by ') && r !== 'Shared by you'), `my own file's menu names nobody (${JSON.stringify(mineRows.slice(0, 8))})`);
+	h.check(mineRows.includes('Download') && !mineRows.some((r) => r.startsWith('Shared here by ')), `my own file's menu names nobody (${JSON.stringify(mineRows.slice(0, 8))})`);
 	await closeMenu(A);
 	await pressDownload(A, mine.id);
 	h.check((await stripOf(A)) === null, 'my own .html does not ask');
@@ -246,11 +246,30 @@ h.run(async () => {
 	h.check(heldL?.owner === null && !!heldL?.sharedBy?.id, `the unshare cleared the owner and kept the stamp (${JSON.stringify({ share: heldL?.share, owner: heldL?.owner, sharedBy: heldL?.sharedBy })})`);
 	await A.page.waitForTimeout(600);
 	const lateLabel = labelOf(heldL?.sharedBy);
-	h.check((await fromOf(A, heldL.id)).from === 'from ' + lateLabel, `the card still says who shared it ("${lateLabel}")`);
+	h.check((await fromOf(A, heldL.id)).from === 'shared here by ' + lateLabel, `the card still says who shared it ("${lateLabel}")`);
 	await pressDownload(A, heldL.id);
 	h.check((await stripOf(A))?.detail === lateLabel + QUESTION, 'and Download still asks');
 	await A.page.locator('#explorer-confirm-no').click();
 	h.check((await quiet(A)) && A.downloads.length === 5, `Cancel writes nothing (${A.downloads.length})`);
+
+	// ---- 8b -----------------------------------------------------------------------------------------
+	// a shared row's owner is only a claim: one naming the reader (or anybody else) never changes the name shown
+	const claimed = await A.page.evaluate(([hash, aId]) => {
+		const store = window.__tp.test.v1.explorer.explorerItems;
+		let before = null;
+		store.update((v) => v.map((i) => (i.hash === hash ? ((before = i.owner ?? null), { ...i, owner: { id: aId, name: 'Claimed Name' } }) : i)));
+		return before;
+	}, [X.hash, A.id]);
+	await A.page.waitForTimeout(400);
+	const claimSays = await fromOf(A, held.id);
+	h.check(claimSays.from === 'shared here by ' + label && !claimSays.text.includes('Claimed Name'), `a row claiming the reader as owner still shows the sender (${JSON.stringify(claimSays.from)})`);
+	await cardMenu(A, held.id);
+	const claimRows = await menuRows(A);
+	h.check(claimRows.includes('Shared here by ' + label) && !claimRows.some((r) => r.includes('Claimed Name')), `and so does its menu (${JSON.stringify(claimRows.slice(0, 8))})`);
+	await closeMenu(A);
+	await A.page.evaluate(([hash, owner]) => {
+		window.__tp.test.v1.explorer.explorerItems.update((v) => v.map((i) => (i.hash === hash ? { ...i, owner } : i)));
+	}, [X.hash, claimed]);
 
 	// ---- 9 ------------------------------------------------------------------------------------------
 	await A.page.locator('[data-card-id="' + mine.id + '"]').first().click();

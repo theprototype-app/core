@@ -245,18 +245,20 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   deleted` replicates whole, so a local pref that pruned it would delete other people's
   record and strand restorable bytes).
 - `src/lib/shareDownload.js` (a LEAF, imports nothing) + `Explorer.svelte` — WHO SHARED A FILE, AND THE DOWNLOAD
-  QUESTION. A Library record whose bytes came from another participant keeps a LOCAL `sharedBy {id, name, account?}`:
-  `assetShare.landBytes` writes it from the shared row's owner, else the sender; `sessionVolumes.copySessionItems` stamps
-  the host; a Duplicate carries it. It is never in the shared index (rows are built field by field). `owner` could not
-  hold it: every unshare clears `owner`, and `wasShared` is also set on our own file. The Explorer shows "from <name>" on
-  the card and the list row and "Shared by <name>" in the item menu (`sharerName`: account, name, else `peer <id4>`,
-  cleaned and capped at 40). Download of such a file whose cleaned name ends in a type on `ACTIVE` (the one list) asks in
+  QUESTION. A Library record whose bytes came from another participant keeps a LOCAL `sharedBy {id, name}`: the peer the
+  bytes ACTUALLY came from (`assetShare.landBytes` from the transport sender, never the row's `owner`, which is only what
+  the shared index claims and any participant can write); `sessionVolumes.copySessionItems` stamps the host; a Duplicate
+  carries it (an unstamped peer row copies as an unnamed stamp). It is never in the shared index (rows are built field by field). `owner` could not
+  hold it: every unshare clears `owner`, and `wasShared` is also set on our own file. The Explorer shows "shared here by <name>"
+  on the card and the list row and "Shared here by <name>" in the item menu (`sharerName(item, roster, myId)`: the
+  roster's current name for the stamp's peer, else the stamp's name, else `peer <id4>`; never the reader's own name;
+  cleaned and capped at 40). A row with no bytes here yet names nobody ("another participant"). Download of such a file whose cleaned name ends in a type on `ACTIVE` (the one list) asks in
   the Explorer's own strip (`askInExplorer`; `focusNo` starts the keyboard on Cancel), once per `<id>:<hash>` per page; a
   selection saved as one .zip asks one question; your own files never ask. A record stored as text under another kind's
   name reads "kept as text" and downloads with `.txt` added (`keptAsText`, decided from the RECORD so the row and the
   download agree). Every name handed to the browser goes through `cleanFileName` (separators and `:` to `_`; control,
   direction and zero-width characters removed; no trailing dots or spaces; 120 characters, keeping the extension).
-  AI: `files` list rows carry `sharedBy` (a read); the question is the person's, in the tab. TRAP for tests: the browser
+  AI: `files` list rows carry `sharedBy` (the same name, a read); the question is the person's, in the tab. TRAP for tests: the browser
   cleans a suggested file name itself, so assert the anchor's `download` value too. Suites: vitest `shareDownload`,
   e2e `share-download` (two peers).
 - `src/lib/explorerView.js` (R22 round 9, a LEAF — stores + arithmetic, imports NOTHING

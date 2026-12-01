@@ -606,7 +606,7 @@ export async function copySessionItems(volumeId, itemIds, into = null) {
 			continue;
 		}
 		// the bytes are the host's: the copy keeps who they came from (shareDownload.js)
-		const sharedBy = sharerStamp(null, vol.peerId, vol.host);
+		const sharedBy = sharerStamp(vol.peerId, vol.host);
 		await addItemFromBytes(await blob.arrayBuffer(), row.name, libraryFolderFor(vol, row.folderId, into), { imported: true, ...(sharedBy ? { sharedBy } : {}) });
 		copied++;
 	}

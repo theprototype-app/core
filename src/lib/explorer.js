@@ -884,9 +884,10 @@ async function duplicateItemNow(id, opts, wantId) {
 		...(wantId ? { id: wantId } : {}),
 		...(opts.share ? { share: opts.share } : {}),
 		...(opts.owner ? { owner: opts.owner } : {}),
-		// a copy of somebody else's file is still their bytes
-		...(/** @type {any} */ (source).sharedBy || (source.share === 'peer' && source.owner)
-			? { sharedBy: /** @type {any} */ (source).sharedBy ?? source.owner }
+		// a copy of somebody else's file is still their bytes; with no stamp (bytes that landed before
+		// stamps existed) it keeps an unnamed one: a row's claimed owner is never copied in as the sender
+		...(/** @type {any} */ (source).sharedBy || source.share === 'peer'
+			? { sharedBy: /** @type {any} */ (source).sharedBy ?? { id: '', name: '' } }
 			: {})
 	});
 	await persistIndex();

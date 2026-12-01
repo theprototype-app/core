@@ -1,7 +1,7 @@
 // Explorer downloads: who a file came from, which file types ask first, and the name written to disk.
 // A LEAF (imports nothing), so the three rules are testable with no browser and no library.
 //
-// A Library record that arrived from another participant carries `sharedBy` ({id, name, account?}),
+// A Library record that arrived from another participant carries `sharedBy` ({id, name}: the sender),
 // written once when its bytes land and never cleared by Share / Unshare (those change `share` and
 // `owner`, which say how the file is distributed NOW; `sharedBy` says where the bytes came from).
 
@@ -76,37 +76,44 @@ export function fromPeer(item) {
 }
 
 /**
- * Who shared it: the row's owner while the file is still shared (it follows the index), else the stamp
- * from when its bytes arrived. null = our own file, or nobody was named.
- * @param {any} item @returns {{id?: string, name?: string, account?: string} | null}
+ * Who shared it HERE: the participant this device actually received the bytes from (the stamp written
+ * when they landed). A shared row's `owner` is only what the index CLAIMS (any participant can write any
+ * name on a row), so it is never shown. null = our own file, or no bytes have arrived yet.
+ * @param {any} item @returns {{id?: string, name?: string} | null}
  */
 export function sharerOf(item) {
 	if (!fromPeer(item)) return null;
-	if ((item.share === 'peer' || item.remoteItem) && item.owner) return item.owner;
-	return item.sharedBy ?? item.owner ?? null;
-}
-
-/** the sharer as plain text, '' when nobody was named @param {any} item @returns {string} */
-export function sharerName(item) {
-	const who = sharerOf(item);
-	if (!who) return '';
-	const id = cleanLabel(who.id, 64);
-	return cleanLabel(who.account) || cleanLabel(who.name) || (id ? 'peer ' + id.slice(0, 4) : '');
+	const by = item.sharedBy;
+	return by && typeof by === 'object' && (by.id || by.name) ? by : null;
 }
 
 /**
- * The stamp a landing record keeps: a small plain object, whatever the wire carried.
- * @param {any} owner the shared row's owner, when a row names the bytes
- * @param {any} [senderId] the participant the bytes came from
- * @param {any} [senderName] @returns {{id: string, name: string, account?: string} | null}
+ * The sharer as plain text, '' when nobody can be named. The name is the one the session's roster has
+ * for that peer now (the stamp's name only when the peer has left), else `peer <id4>`; never the
+ * reader's own name.
+ * @param {any} item @param {any[]} [roster] the roster rows ([id, name, ...]) @param {string | null} [myId]
+ * @returns {string}
  */
-export function sharerStamp(owner, senderId, senderName) {
-	const from = owner && typeof owner === 'object' ? owner : null;
-	const id = String(from?.id ?? senderId ?? '').slice(0, 128);
-	const name = String(from?.name ?? (from ? '' : (senderName ?? ''))).slice(0, 80);
-	const account = from?.account ? String(from.account).slice(0, 80) : '';
-	if (!id && !name && !account) return null;
-	return { id, name, ...(account ? { account } : {}) };
+export function sharerName(item, roster, myId) {
+	const who = sharerOf(item);
+	if (!who) return '';
+	const rawId = String(who.id ?? '');
+	if (rawId && myId && rawId === myId) return '';
+	const row = rawId && Array.isArray(roster) ? roster.find((e) => Array.isArray(e) && e[0] === rawId) : null;
+	const id = cleanLabel(rawId, 64);
+	return cleanLabel(row?.[1]) || cleanLabel(who.name) || (id ? 'peer ' + id.slice(0, 4) : '');
+}
+
+/**
+ * The stamp a landing record keeps: the participant the bytes came from and the roster name it had
+ * then, whatever a shared row claims.
+ * @param {any} senderId the participant the bytes came from @param {any} [senderName] its roster name
+ * @returns {{id: string, name: string} | null}
+ */
+export function sharerStamp(senderId, senderName) {
+	const id = String(senderId ?? '').slice(0, 128);
+	if (!id) return null;
+	return { id, name: String(senderName ?? '').slice(0, 80) };
 }
 
 /**
@@ -137,18 +144,18 @@ export function downloadAsks(item, claimedKind) {
 	return fromPeer(item) && isActiveName(downloadName(item, claimedKind));
 }
 
-/** the question, for one file @param {any} item @returns {string} */
-export function downloadQuestion(item) {
-	return (sharerName(item) || 'Another participant') + ' shared this file. Files of this kind can run code when opened. Download it anyway?';
+/** the question, for one file @param {any} item @param {any[]} [roster] @param {string | null} [myId] @returns {string} */
+export function downloadQuestion(item, roster, myId) {
+	return (sharerName(item, roster, myId) || 'Another participant') + ' shared this file. Files of this kind can run code when opened. Download it anyway?';
 }
 
 /**
  * The question for a selection saved as one .zip. @param {any[]} asking the rows that ask
- * @returns {string}
+ * @param {any[]} [roster] @param {string | null} [myId] @returns {string}
  */
-export function downloadQuestionMany(asking) {
-	if (asking.length === 1) return downloadQuestion(asking[0]);
-	const names = [...new Set(asking.map((item) => sharerName(item)).filter(Boolean))];
+export function downloadQuestionMany(asking, roster, myId) {
+	if (asking.length === 1) return downloadQuestion(asking[0], roster, myId);
+	const names = [...new Set(asking.map((item) => sharerName(item, roster, myId)).filter(Boolean))];
 	const who = names.length === 1 ? names[0] : 'Other participants';
 	return who + ' shared ' + asking.length + ' of these files. Files of this kind can run code when opened. Download them anyway?';
 }

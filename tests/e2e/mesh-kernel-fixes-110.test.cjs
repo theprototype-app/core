@@ -194,5 +194,5 @@ h.run(async () => {
 	h.check(/Dissolved 2 edges into 1 face/.test(await toasts(A.page)), '4. ...and the toast says so: ' + (await toasts(A.page)).slice(0, 160));
 	await shoot(A.page, '4-edge-dissolve');
 
-	await browser.close();
+	await h.finish(browser);
 });

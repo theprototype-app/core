@@ -50,6 +50,12 @@ h.run(async () => {
 	const undo = () => ev(() => window.__tp.test.v1.history.undo());
 	const redo = () => ev(() => window.__tp.test.v1.history.redo());
 	const near = (a, b, tol) => Math.abs(a - b) <= tol;
+	/** the canvas on the page (the view is not the whole window) */
+	const canvasRect = () =>
+		ev(() => {
+			const r = window.__lx.read(window.__tp.test.v1.globalRenderer).domElement.getBoundingClientRect();
+			return { x: r.x, y: r.y, w: r.width, h: r.height };
+		});
 
 	// =============================================================================================================
 	if (want('wire')) {
@@ -85,12 +91,11 @@ h.run(async () => {
 		h.check(par < Math.max(60, moved * 0.01), `wire.3 PARITY: the override pass draws the CPU's deformed wires (${par} px differ, against ${moved} px of deformation)`);
 		// the plain cone, drawn by the same material right after a deformed mesh, is drawn plain
 		const coneBox = await ev((u) => window.__lx.screenBox(u, true), cone);
-		const clip = { x: Math.floor(coneBox.left * 1280) - 4, y: Math.floor((1 - coneBox.top) * 720) - 4, width: Math.ceil((coneBox.right - coneBox.left) * 1280) + 8, height: Math.ceil((coneBox.top - coneBox.bottom) * 720) + 8 };
-		const canvas = await ev(() => {
-			const r = window.__lx.read(window.__tp.test.v1.globalRenderer).domElement.getBoundingClientRect();
-			return { x: r.x, y: r.y };
-		});
-		const coneClip = { ...clip, x: clip.x + canvas.x, y: clip.y + canvas.y };
+		const canvas = await canvasRect();
+		const coneClip = {
+			x: canvas.x + Math.floor(coneBox.left * canvas.w) - 4, y: canvas.y + Math.floor((1 - coneBox.top) * canvas.h) - 4,
+			width: Math.ceil((coneBox.right - coneBox.left) * canvas.w) + 8, height: Math.ceil((coneBox.top - coneBox.bottom) * canvas.h) + 8
+		};
 		const coneNow = await h.grabFrame(A, coneClip);
 		await lat(page, 'latticeActions', 'removeLattice', ball);
 		await lat(page, 'latticeActions', 'removeLattice', crate);
@@ -520,14 +525,9 @@ h.run(async () => {
 		h.check(copies.n >= 1 && copies.material && copies.shadow && copies.hooks && !copies.culled, 'refuse.8 the copies draw with the object\'s lattice: its material, its shadow material, its per-draw hooks, never culled by the plain bounds ' + JSON.stringify(copies));
 		// the copies' part of the frame (right of the object) changes as much as a bent post does
 		const srcBox = await ev((u) => window.__lx.screenBox(u), post);
-		const half = Math.ceil(Math.max(srcBox.right, 0.3) * 1280) + 10;
-		const canvasAt = await ev(() => {
-			const r = window.__lx.read(window.__tp.test.v1.globalRenderer).domElement.getBoundingClientRect();
-			return { x: r.x, y: r.y, w: r.width, h: r.height };
-		});
-		const right = { x: canvasAt.x + half, y: canvasAt.y, width: Math.max(10, 1280 - half), height: 720 };
-		const rowPlain = await h.grabFrame(A, right);
-		await ev((u) => (window.__lx.kept = window.__lx.obj(u).userData.lattice), post);
+		const canvasAt = await canvasRect();
+		const half = Math.ceil(Math.min(0.9, Math.max(srcBox.right, 0.3)) * canvasAt.w) + 10;
+		const right = { x: canvasAt.x + half, y: canvasAt.y, width: Math.max(10, Math.floor(canvasAt.w - half)), height: Math.floor(canvasAt.h) };
 		const copiesMoved = (await h.frameDelta(page, plainRow, bentRow, 12)).changed;
 		h.check(copiesMoved > 6000, `refuse.9 the whole row is bent, not only the first post (${copiesMoved} px of the frame differ from the plain row)`);
 		// wireframe: the copies' wires are bent too (the same clip, plain against bent)
@@ -540,7 +540,6 @@ h.run(async () => {
 		await viewMode('shaded');
 		const wireMoved = (await h.frameDelta(page, wirePlain, wireBent, 12)).changed;
 		h.check(wireMoved > 1500, `refuse.10 in the Wireframe view the copies are bent too (${wireMoved} px of the copies' part differ from plain wires)`);
-		void rowPlain;
 		const copiesOff = await ev((u) => {
 			const s = window.__tp.test.v1;
 			const insts = window.__lx.read(s.globalScene).getObjectsByProperty('isInstancedMesh', true).filter((m) => m.userData.arrayVisual === u);

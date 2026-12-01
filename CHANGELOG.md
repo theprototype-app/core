@@ -57,6 +57,9 @@
 - In Play, the sun's shadow is no longer redrawn every frame because of resting physics objects or a slowly moving camera. <!-- mac-sun-creep-2 on #718 -->
 - Faster start in the editor: the object right-click menu and the shape key rows load in the background once the editor is up. The first right-click still opens the menu. <!-- 102-boot-diet-4 (#703) -->
 
+### Changed
+- A read-only connection sees less: its status names only you and how many others are here, and no reply, logs and error messages included, names anyone else. <!-- 107b-int-3 read scope -->
+
 ### Fixes
 - The bundled skies now load from our own CDN (cdn.theprototype.app) instead of jsDelivr, so a third-party package size limit can no longer break them. <!-- sky-cdn-own (deploy env VITE_HDRI_BASE) -->
 - On a slow or busy device, a player who started walking the moment Play opened could walk out of the level through walls that had not been built yet. Players now wait until the level's walls exist (usually a second or two; never more than 30 s). <!-- mac-walls-load-hold on #716 / #719 -->

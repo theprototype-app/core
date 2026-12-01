@@ -125,6 +125,33 @@ const CODE_WORDS = 'its code could not be loaded, usually because a new version 
 const PROBE_WAIT_MS = 3000;
 
 /**
+ * 107b-int-3 (claude:9): a reply to a look-only connection names only the person, EVERYWHERE. Every string (and object
+ * key) in the reply has each of `ids` (any case, as a whole word) replaced by "another person": a status's recent log
+ * lines, a tool's notes, a list's fields. An image's bytes are passed through. Pure, exported for the unit test.
+ * @param {any} value @param {string[]} ids
+ */
+export function scrubLookOnly(value, ids) {
+	const esc = (/** @type {string} */ v) => v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+	const words = [...new Set(ids.map((x) => String(x ?? '').trim()).filter((x) => x.length >= 2))];
+	if (!words.length) return value;
+	const re = new RegExp('(^|[^\\p{L}\\p{N}_])(?:' + words.map(esc).join('|') + ')(?![\\p{L}\\p{N}_])', 'giu');
+	const str = (/** @type {string} */ t) => (t.length > 20000 && /^(data:|[A-Za-z0-9+/=]+$)/.test(t.slice(0, 64)) ? t : t.replace(re, '$1another person'));
+	/** @param {any} v @returns {any} */
+	const walk = (v) => {
+		if (typeof v === 'string') return str(v);
+		if (Array.isArray(v)) return v.map(walk);
+		if (v && typeof v === 'object') {
+			/** @type {Record<string, any>} */
+			const out = {};
+			for (const [k, x] of Object.entries(v)) out[str(k)] = walk(x);
+			return out;
+		}
+		return v;
+	};
+	return walk(value);
+}
+
+/**
  * 107-int (claude:9): an error said to the AI app carries no other person's peer id and no other person's NAME, and no
  * file path. 107 sends a tool's `errors` / `skipped` reasons / `note` along with the error, and a lock skip names its
  * holder as `Name (peer <id>)` (lockNote.js): to the AI app it is "another person". `others` = the other people in the
@@ -165,6 +192,7 @@ export function scrubErrorText(text, others = []) {
  *   lastJoinResult?: () => any,
  *   openQuestions?: (connection: string | null) => Promise<any[]>,
  *   others?: () => {peerId: string, name: string}[],
+ *   metPeerIds?: () => string[],
  *   onCallStart?: (call: {id: string, tool: string}) => void,
  *   onCallEnd?: (call: {id: string, tool: string, ok: boolean}) => void,
  *   handOver?: {run: (args: any, ctx: {inner: (tool: string, args: any) => Promise<any>, tools: () => any[], connection: string, scope: 'read'|'edit'}) => Promise<any>,
@@ -233,6 +261,25 @@ export function createDispatcher(deps) {
 	}
 
 	/** @param {string} code @param {string} message */
+	/** every other person's id this tab knows of: the roster, the open links and the host now, and everyone it has
+	 * had a link to (connectionState.metPeerIds, via deps.metPeerIds), minus the person's own */
+	const otherIds = () => {
+		const me = deps.you?.()?.peerId ?? null;
+		const s = (() => {
+			try {
+				return deps.agent.status() ?? {};
+			} catch {
+				return {};
+			}
+		})();
+		const ids = [
+			...(deps.others?.() ?? []).map((o) => o.peerId),
+			...(Array.isArray(s.peers) ? s.peers.map((/** @type {any} */ p) => (typeof p === 'string' ? p : p?.id ?? p?.peerId)) : []),
+			s.host,
+			...(deps.metPeerIds?.() ?? [])
+		];
+		return ids.filter((x) => typeof x === 'string' && x && x.toLowerCase() !== String(me ?? '').toLowerCase());
+	};
 	// 107-int (claude:9): EVERY error frame goes through the scrub — no other person's id or name, no file path
 	const fail = (code, message) => ({ error: { code, message: scrubErrorText(message, deps.others?.() ?? []) } });
 
@@ -519,7 +566,8 @@ export function createDispatcher(deps) {
 										? joinCall(id, args, connection)
 										: sceneCall(id, tool, args, connection);
 			run.then(
-				(a) => answer(id, a),
+				// 107b-int-3 (claude:9): a look-only reply names nobody but the person, in any field
+				(a) => answer(id, frame.scope === 'edit' ? a : scrubLookOnly(a, otherIds())),
 				(e) => answer(id, fail('failed', e instanceof Error ? e.message : String(e)))
 			);
 		},

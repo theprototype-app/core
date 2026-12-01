@@ -2,7 +2,7 @@
 // file path. 107-look-fixes sends an error answer's errors / skipped reasons / note along, and a lock skip names its
 // holder "Name (peer <id>)" (lockNote.js). The scrub sits in the dispatcher's fail(): every error frame goes through it.
 import { describe, it, expect } from 'vitest';
-import { scrubErrorText, createDispatcher } from '../../src/lib/connector/dispatcher.js';
+import { scrubErrorText, scrubLookOnly, createDispatcher } from '../../src/lib/connector/dispatcher.js';
 import { lockNoteText } from '../../src/lib/ai/lockNote.js';
 
 const ROBIN = { peerId: 'f0fd3a21-77', name: 'Robin' };
@@ -78,5 +78,48 @@ describe('the dispatcher says no other person in any error frame', () => {
 	it('a thrown error', async () => {
 		const f = await run(null, () => new Error('read /home/deck/secret.glb for Robin'));
 		expect(f.error.message).not.toMatch(/Robin|\/home\/deck/);
+	});
+});
+
+// 107b-int-3 (claude:9): a look-only reply names only the person, in ANY field (a status's log lines were the leak)
+describe('a look-only reply names nobody but the person', () => {
+	it('scrubLookOnly: every string and key, any case, whole words only; image bytes untouched', () => {
+		const img = 'data:image/png;base64,' + 'A'.repeat(30000);
+		const r = scrubLookOnly({ logs: [{ text: 'C186B has approved your connection request.' }, { text: 'send channel {"peer":"c186b"}' }], c186b: 1, keep: 'c186bx', img }, ['c186b', '34fea']);
+		expect(JSON.stringify(r)).not.toMatch(/c186b[^x]|34fea/i);
+		expect(r.logs[0].text).toBe('another person has approved your connection request.');
+		expect(r.keep).toBe('c186bx');
+		expect(r.img).toBe(img);
+	});
+	const run = async (/** @type {'read'|'edit'} */ scope) => {
+		/** @type {any[]} */
+		const sent = [];
+		const d = createDispatcher({
+			agent: {
+				tools: () => [{ type: 'function', function: { name: 'list_scene', parameters: { type: 'object', properties: {} } } }],
+				exec: async () => ({ objects: [{ name: 'Box', lockedBy: 'AB12C' }], note: 'made by peer zz99q' }),
+				status: () => ({ role: 'editor', peers: ['ab12c'], host: 'ab12c', logs: [{ text: 'AB12C has approved your connection request.' }, { text: 'zz99q left' }] }),
+				waitForEdit: () => new Promise(() => {}),
+				screenshot: async () => ''
+			},
+			send: (/** @type {string} */ t) => sent.push(JSON.parse(t)),
+			visible: () => true,
+			encodeShot: async () => null,
+			you: () => ({ peerId: 'me001', name: 'Me' }),
+			others: () => [],
+			metPeerIds: () => ['zz99q', 'me001']
+		});
+		d.handle(/** @type {any} */ ({ id: 's1', tool: 'status', args: {}, scope, timeoutMs: null, connection: 'g_1' }));
+		d.handle(/** @type {any} */ ({ id: 'l1', tool: 'list_scene', args: {}, scope, timeoutMs: null, connection: 'g_1' }));
+		for (let i = 0; i < 100 && sent.filter((f) => f.id === 's1' || f.id === 'l1').length < 2; i++) await new Promise((r) => setTimeout(r, 5));
+		return sent.filter((f) => f.id === 's1' || f.id === 'l1');
+	};
+	it('read scope: status and a read tool carry no other id (the host, an open link, one who left); edit scope keeps them', async () => {
+		const look = JSON.stringify(await run('read'));
+		expect(look).not.toMatch(/ab12c|zz99q/i);
+		expect(look).toMatch(/me001/);
+		expect(look).toMatch(/another person has approved/);
+		const edit = JSON.stringify(await run('edit'));
+		expect(edit).toMatch(/AB12C/);
 	});
 });

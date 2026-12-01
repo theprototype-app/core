@@ -146,7 +146,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: SBOM (syft, SPDX JSON)
-        uses: anchore/sbom-action@v0.24.3
+        uses: anchore/sbom-action@v0.24.4
         with:
           path: .
           config: .syft.yaml
@@ -154,7 +154,7 @@ jobs:
           output-file: sbom.spdx.json
           artifact-name: sbom.spdx.json
       - name: vulnerability gate (grype, fails on critical/high)
-        uses: anchore/scan-action@v7.4.2
+        uses: anchore/scan-action@v7.4.3
         with:
           sbom: sbom.spdx.json
           config: .grype.yaml

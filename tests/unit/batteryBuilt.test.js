@@ -21,7 +21,8 @@ const all = deskEntries(b).map((/** @type {[string, number]} */ [n]) => n);
 
 describe('built-app pass: which suites a run picks', () => {
 	it('no flag: everything, as before (whole battery and halves)', () => {
-		expect(builtPick(b, [], all)).toEqual({ names: all, leftBuilt: [] });
+		// claude:9 ruling A on #771: neither flag = --no-built
+		expect(builtPick(b, [], all)).toEqual(builtPick(b, ['--no-built'], all));
 		for (const h of ['A', 'B']) expect(pickSuites(b, [], (/** @type {string[]|undefined} */ s) => half(b, h, 2, s), { list: null, platform: 'linux' }).names).toEqual(half(b, h, 2));
 	});
 	it('--no-built leaves desk.built out and names them; --built-only runs only them', () => {

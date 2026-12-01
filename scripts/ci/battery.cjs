@@ -128,7 +128,11 @@ function counts(log) {
 	// the threshold is helpers.cjs SLOW_RUNNER_FPS alone: a page under it prints "(SLOW RUNNER, …)" on its fps line
 	const slow = lines.some((l) => /^\[helpers\] fps .*SLOW RUNNER/.test(l));
 	const slowWaits = lines.filter((l) => /^\[helpers\] slow (wait|click):/.test(l)).length;
-	return { pass, fail, last, minFps, slow, slowWaits };
+	// h.sectionNotRun (mac-skip-is-red-sweep-2): `SECTION NOT RUN <what> (runs in <tier>)`, a section left to another
+	// tier; never a pass, never a fail. The red form (`FAIL SECTION NOT RUN`) is a fail line and is not counted here.
+	const notRun = lines.map((l) => /^SECTION NOT RUN (.*) \(runs in ([\w-]+)\)/.exec(l)).filter(Boolean).map((m) => ({ what: /** @type {RegExpExecArray} */ (m)[1], tier: /** @type {RegExpExecArray} */ (m)[2] }));
+	const notRunRed = lines.map((l) => /^FAIL SECTION NOT RUN (.*) \(runs in ([\w-]+), and this run IS/.exec(l)).filter(Boolean).map((m) => ({ what: /** @type {RegExpExecArray} */ (m)[1], tier: /** @type {RegExpExecArray} */ (m)[2] }));
+	return { pass, fail, last, minFps, slow, slowWaits, ...(notRun.length ? { notRun } : {}), ...(notRunRed.length ? { notRunRed } : {}) };
 }
 
 /** @param {{minFps?: number, slow?: boolean}} r */

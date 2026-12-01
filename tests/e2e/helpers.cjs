@@ -1212,6 +1212,20 @@ async function closePeer(peer) {
 	await peer.ctx.close();
 }
 
+/** The tiers a skipped section may name (h.sectionNotRun), and what puts a run in each: battery-desk sets E2E_TIER
+ * per attempt (scripts/ci/battery-desk.cjs runTiersOf). */
+const SECTION_TIERS = {
+	built: 'the built-app pass: battery-desk run --built-only (desk.built), APP_URL = npm run build served by serve-build',
+	compat: 'the compat pass: battery-desk run --compat (desk.compat), cached old builds under COMPAT_BUILDS_DIR on OLD_APP_URL',
+	production: 'the post-deploy checks: E2E_TIER=production against the live site',
+	gpu: "desk.gpu: a slot that renders on the machine's own GPU",
+	'deck-local': "desk.local on a Deck: the Deck's own local slot (E2E_PC and E2E_REMOTE empty)",
+};
+/** the tiers THIS run is in (battery-desk sets E2E_TIER; none = an ordinary dev-server run) */
+const RUN_TIERS = (process.env.E2E_TIER || '').split(',').map((x) => x.trim()).filter(Boolean);
+let sectionsNotRun = 0;
+let tierRed = false;
+
 /**
  * FIXTURE MISSING (mac-skip-is-red-sweep, claude:9 ruling 1 Dec): a suite whose fixture, build or env is not
  * there has proved nothing, so it is RED, never `SKIP ... ALL PASS` rc 0 (scene-load passed every battery that
@@ -1227,16 +1241,34 @@ function fixtureMissing(what) {
 }
 
 /**
- * SECTION NOT RUN (test-health-sprite-pace-2, claude:9 ruling 1 Dec): a section whose premise this host
- * cannot be brought to meet, after the suite tried to bring it there (a bounded, deterministic attempt),
- * proved nothing, so it is RED like a failed check, never a green SKIP: battery readers that read only
- * `^FAIL` lines and rc see `FAIL SECTION NOT RUN ...` and rc 1. The suite carries on with its other
- * sections. `tier` names where the section does run, so a reader knows where to look.
- * @param {string} section what was not run @param {string} tier the tier (slot, host) that runs it
- * @param {string} [why] the measurement that says why not */
-function sectionNotRun(section, tier, why = '') {
-	console.log(`FAIL SECTION NOT RUN ${section}${why ? ' (' + why + ')' : ''}; runs in: ${tier}`);
-	failures++;
+ * SECTION NOT RUN (claude:9 ruling 1 Dec, one helper for every section skip; first written by
+ * test-health-sprite-pace-2, final meaning by mac-skip-is-red-sweep-2). A section a run cannot make is legal ONLY
+ * when another TIER runs it with the env it needs: the run is told its own tiers by battery-desk (E2E_TIER, a
+ * comma list, see SECTION_TIERS), so
+ *  - the section's tier is ANOTHER tier: `SECTION NOT RUN <what> (runs in <tier>)`, counted in the summary line's
+ *    `sections not run: N`, not a failure and never a PASS;
+ *  - this run IS that tier: the same call is red, `FAIL SECTION NOT RUN ...`, and the suite exits 2 (the tier's env
+ *    or fixture is missing, the FIXTURE MISSING code);
+ *  - a tier that is not in SECTION_TIERS: red (rc 1). A section no tier runs is red until it has one or is deleted.
+ * TWO_PEER and CORE_DIR are not tiers: the battery snapshot sets them (missing = h.fixtureMissing).
+ * check:e2e (rule section-skip) takes only this form for a skipped section.
+ * @param {string} what the section, in words @param {string} tier a SECTION_TIERS key @param {string} [why] the measurement or the missing env
+ */
+function sectionNotRun(what, tier, why = '') {
+	const said = why ? ` -- ${why}` : '';
+	if (!Object.hasOwn(SECTION_TIERS, tier)) {
+		console.log(`FAIL SECTION NOT RUN ${what} (runs in ${tier}: not a tier; tiers: ${Object.keys(SECTION_TIERS).join(' ')})${said}`);
+		failures++;
+		return;
+	}
+	if (RUN_TIERS.includes(tier)) {
+		console.log(`FAIL SECTION NOT RUN ${what} (runs in ${tier}, and this run IS ${tier}: what it needs is missing)${said}`);
+		failures++;
+		tierRed = true;
+		return;
+	}
+	console.log(`SECTION NOT RUN ${what} (runs in ${tier})${said}`);
+	sectionsNotRun++;
 }
 
 /** Close up and exit with the right code. */
@@ -1254,8 +1286,9 @@ async function finish(browser) {
 	pauseIdleSummary();
 	await browser.close();
 	for (const message of fatal) check(false, 'the page threw a render error: ' + message.split('\n')[0]);
-	console.log(failures === 0 ? 'ALL PASS' : failures + ' FAILURES');
-	process.exit(failures === 0 ? 0 : 1);
+	const notRun = sectionsNotRun ? `; sections not run: ${sectionsNotRun}` : '';
+	console.log((failures === 0 ? 'ALL PASS' : failures + ' FAILURES') + notRun);
+	process.exit(failures === 0 ? 0 : tierRed ? 2 : 1);
 }
 
 // fix-e2e-exit-codes (claude:9 ruling 29 Nov 2026 (d)): ~50 suites ended with a bare browser.close(), so a
@@ -1266,7 +1299,7 @@ async function finish(browser) {
 process.on('exit', (code) => {
 	if (failures > 0 && code === 0) {
 		console.log(failures + ' FAILURES (the suite left without h.finish: exit code 1)');
-		process.exitCode = 1;
+		process.exitCode = tierRed ? 2 : 1;
 	}
 });
 
@@ -1815,4 +1848,4 @@ async function paneHandleClick(page, sel, opts = {}) {
 	await page.locator('[role=menu] [role=menuitem]', { hasText: /^\s*Hide\b/ }).first().click();
 }
 
-module.exports = { t, URL, toast, toastShown, paneHandleClick, coverageKey, openDial, GPU_ARGS, WEBGPU_ARGS, webgpuPremise, N6_UA, PATIENT_CLICK_MS, BATTERY_CI, LEAN_DRAW, SLOW_RUNNER_FPS, ciTimeout, ciWait, APPROVE_LABEL, approveButton, watchPress, check, launch, setupPage, setupPageQuiet, connect, leavePlay, eventually, caughtUp, eventuallyAfter, projectPoint, freshReload, answerRestore, closePeer, finish, run, installModule, moduleZipPath, makeCollectibleChains, pageErrors, externalErrors, grabFrame, centeredClip, frameDelta, framePixelsOffColor, AUDIO_ARGS, audioMetrics, renderOffline, envelopeDelta, routeSkies, SKIES_DIR, openWsMode, fixtureMissing, sectionNotRun };
+module.exports = { t, URL, toast, toastShown, paneHandleClick, coverageKey, openDial, GPU_ARGS, WEBGPU_ARGS, webgpuPremise, N6_UA, PATIENT_CLICK_MS, BATTERY_CI, LEAN_DRAW, SLOW_RUNNER_FPS, ciTimeout, ciWait, APPROVE_LABEL, approveButton, watchPress, check, launch, setupPage, setupPageQuiet, connect, leavePlay, eventually, caughtUp, eventuallyAfter, projectPoint, freshReload, answerRestore, closePeer, finish, run, installModule, moduleZipPath, makeCollectibleChains, pageErrors, externalErrors, grabFrame, centeredClip, frameDelta, framePixelsOffColor, AUDIO_ARGS, audioMetrics, renderOffline, envelopeDelta, routeSkies, SKIES_DIR, openWsMode, fixtureMissing, sectionNotRun, SECTION_TIERS, RUN_TIERS };

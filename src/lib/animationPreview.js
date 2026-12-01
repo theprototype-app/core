@@ -12,7 +12,7 @@ import {
 	fireAnimMarker as notifyMarker
 } from './flowRuntime';
 import { recordEntry, registerHistoryKind, registerHistoryMerge, sameJson } from './history';
-import { setLatticeChannel, clearLatticeChannels, latticeChannelApplies, latticeChannelValue } from './lattice/latticeRuntime.js'; // SPIKE mac-deform-lattice
+import { setLatticeChannel, clearLatticeChannels, latticeChannelApplies, latticeChannelValue } from './lattice/latticeRuntime.js'; // 111 deform
 import { parseNodeChannel, nodeChannel } from './nodeChannel.js'; // 108 clip-keys: `@<node>/rot.x` drives a named node of the root
 
 // Authored object animation, v2 (17-E). Each object owns a set of named CLIPS;
@@ -398,7 +398,7 @@ export function channelValue(obj, channel) {
 		case 'emissive': return material?.emissiveIntensity ?? 0;
 		case 'light.intensity': return obj.isLight ? (obj.intensity ?? 1) : 0;
 		case 'camera.fov': return obj.userData?.camera?.fov ?? DEFAULT_FOV;
-		default: return channel.startsWith('lat.') ? latticeChannelValue(obj, channel) : 0; // SPIKE mac-deform-lattice
+		default: return channel.startsWith('lat.') ? latticeChannelValue(obj, channel) : 0; // 111 deform
 	}
 }
 
@@ -410,7 +410,7 @@ export function channelApplies(obj, channel) {
 	const nc = parseNodeChannel(channel);
 	if (nc) return !!nodeOf(obj, nc.node);
 	if (channel === 'light.intensity') return !!obj.isLight;
-	if (channel.startsWith('lat.')) return latticeChannelApplies(obj, channel); // SPIKE mac-deform-lattice
+	if (channel.startsWith('lat.')) return latticeChannelApplies(obj, channel); // 111 deform
 	// 72 LK4: an orthographic camera has a size, not an angle
 	if (channel === 'camera.fov') return !!obj.userData?.camera && obj.userData.camera.kind !== 'orthographic';
 	if (!MATERIAL_CHANNELS.has(channel)) return true;
@@ -593,7 +593,7 @@ function setChannel(obj, channel, v) {
 			if (obj.isLight) obj.intensity = Math.max(0, v);
 			break;
 		default:
-			// SPIKE mac-deform-lattice: `lat.<i>.<axis>` / `lat.form.<name>` (anything else is ignored, as before)
+			// 111 deform: `lat.<i>.<axis>` / `lat.form.<name>` (anything else is ignored, as before)
 			if (channel.charCodeAt(0) === 108 && channel.startsWith('lat.')) setLatticeChannel(obj, channel, v);
 			break;
 		case 'camera.fov':
@@ -687,7 +687,7 @@ function captureBase(object) {
 
 /** @param {any} object @param {any} base */
 function restoreBase(object, base) {
-	clearLatticeChannels(object); // SPIKE mac-deform-lattice: a clip's deform keys let go with the pose
+	clearLatticeChannels(object); // 111 deform: a clip's deform keys let go with the pose
 	object.position.fromArray(base.pos);
 	object.rotation.set(base.rot[0], base.rot[1], base.rot[2]);
 	object.scale.fromArray(base.scale);

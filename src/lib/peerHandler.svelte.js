@@ -5,6 +5,7 @@ import { sceneCommand, lockRestore, checkLocks, createObject, sendObjects, healO
 import { gateCreationBroadcast, gateDraftsOutbound, gateDraftsInbound } from './objectPermissions';
 import { scrubOutbound } from './userDataKeys.js'; // fix-autosave-stamp: a leaf
 import { createGeometry, createLight, createGroup, changeName, moveGeometry, moveCamera } from '$lib/geometries.svelte';
+import { markLatticesDirty } from '$lib/lattice/latticeMark.js'; // 111 deform
 import { sendNodes, applyNodesSnapshot, applyNodeSync, noteNodesSnapshot, noteNodesAsked, noteNodesAskFrom, noteNodeSyncHandshake, forgetNodeSyncPeer, createFlowNode, moveFlowNode, updateFlowNodeData, deleteFlowNodes, createFlowEdge, deleteFlowEdges, applyFlowCursor } from '$lib/nodesHandler';
 import { preloadSandboxFor } from '$lib/sandbox/preload.js';
 import { applyGraphCreate, applyGraphDelete } from '$lib/flowGraphs';
@@ -1690,6 +1691,7 @@ export class PeerConnection {
 						if (made) {
 							const { __localOnly, ...rows } = data.userData; // whether it is a draft is ours to say
 							made.userData = { ...made.userData, ...rows };
+							if (rows.lattice) markLatticesDirty(); // 111 deform: a group's lattice bends its members as they land
 							pokeScene();
 						}
 					}

@@ -705,7 +705,9 @@ export const SESSION_FORMAT = 1;
 // 102b-papercuts: 4 = a Box geometry may carry `radius` / `radiusSegments` (a rounded box; an older reader
 // draws the plain box of the same size) and a file may carry `sharedGeometries` (repeated meshes saved once,
 // see sharedGeometry.js; an older reader draws each repeat as a plain box of its size).
-export const SESSION_FORMAT_MINOR = 4;
+// 111 deform: 5 = an object may carry `userData.lattice` (a lattice deformation: control points, named forms) and
+// a clip track a `lat.*` channel. An older reader draws the plain mesh and saves the block back untouched.
+export const SESSION_FORMAT_MINOR = 5;
 
 /** Parse + shape-validate a session JSON string. @param {string} json */
 function parseSessionJson(json) {

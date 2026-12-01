@@ -25,7 +25,17 @@
 		Music: '#fb7185', // 23-B3's group had no accent (palette-groups red on feat/1.17): rose
 		// 'Object Flow' was MISSING, so flowinput/flowoutput/objectflow fell through to
 		// the module-node gray and read as third-party cards. Fixed while adding HUD.
-		'Object Flow': '#818cf8' // indigo
+		'Object Flow': '#818cf8', // indigo
+		// 34 R2's eight kit groups had no accent and rendered module gray (palette-groups red
+		// since 84919583). One lime hue for the whole family: they are one kit, told apart by name.
+		'Kit: Health': '#a3e635',
+		'Kit: Levels': '#a3e635',
+		'Kit: Mover': '#a3e635',
+		'Kit: Pickups': '#a3e635',
+		'Kit: Round': '#a3e635',
+		'Kit: Rules': '#a3e635',
+		'Kit: Score': '#a3e635',
+		'Kit: Spawner': '#a3e635'
 	};
 	const MODULE_ACCENT = '#94a3b8'; // a module group with no hue of its own
 	const CUSTOM_ACCENT = '#e879f9'; // a user-designed custom node

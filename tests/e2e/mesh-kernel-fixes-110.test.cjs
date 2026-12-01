@@ -89,7 +89,7 @@ const click = (page, sel) =>
 		const fe = window.__tp.test.v1.faceEdit;
 		let st = null;
 		fe.opAdjustState.subscribe((v) => (st = v))();
-		if (st) fe.commitOpAdjust?.();
+		if (st) fe.settleOpAdjust();
 		return !!document.querySelector(sel);
 	}, sel);
 
@@ -98,7 +98,7 @@ const toasts = (page) =>
 	page.evaluate(() => {
 		const s = window.__tp.test.v1;
 		let list = [];
-		s.appStore?.toasts?.subscribe((v) => (list = v))();
+		s.toastStore.subscribe((v) => (list = v))();
 		return (list ?? []).map((t) => String(t.message ?? t.text ?? '')).join(' | ');
 	});
 
@@ -108,8 +108,8 @@ const viaEditMesh = async (page, args) => {
 	await page.evaluate(() => window.__tp.test.v1.faceEdit.exitFaceEdit());
 	const r = await page.evaluate(
 		async ({ uuid, args }) => {
-			const tools = await window.__tp.test.v1.aiTools;
-			const out = await (tools.executeAiTool ?? tools.default?.executeAiTool)('edit_mesh', { object: uuid, ...args });
+			const tools = window.__tp.test.v1.aiTools;
+			const out = await tools.executeAiTool('edit_mesh', { object: uuid, ...args });
 			return typeof out === 'string' ? out : JSON.stringify(out);
 		},
 		{ uuid, args }
@@ -165,7 +165,7 @@ h.run(async () => {
 	h.check(d.tris === 8, `3. the two quads either side go whole: 12 -> 8 triangles (${d.tris}; half quads left 10)`);
 	h.check(d.faces.every((n) => n === 2) && d.faces.length === 4, `3. ...every face left is a whole quad (${JSON.stringify(d.faces)})`);
 	await shoot(A.page, '3-edge-delete');
-	const e3 = await viaEditMesh(A.page, { select: { mode: 'edges', where: { y: '>0.99', x: '>0.99' } }, ops: [{ op: 'delete' }] });
+	const e3 = await viaEditMesh(A.page, { select: { mode: 'edges', box: { min: [0.99, 0.99, -5], max: [5, 5, 5] } }, ops: [{ op: 'delete' }] });
 	h.check(e3.f.tris === 8, '3. edit_mesh edge delete removes the same two quads: ' + e3.r.slice(0, 120));
 
 	console.log('\n=== 4. edge Dissolve, two edges on one face ===');

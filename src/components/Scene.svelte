@@ -76,6 +76,9 @@
 	import { surfaceSnap, dropToSurface } from '$lib/snapping';
 	import { startSnapEngine, setSnapPointer, beginSnapDrag, endSnapDrag, maybeSnapGizmo, snapAnchorPicking, snapAnchorClick, updateSnapAnchor } from '$lib/snapEngine';
 	import { meshPivotPicking, meshPivotClick, tickMeshPivotMarker } from '$lib/meshPivot';
+	import { tickGizmoOrientation, registerStandInHooks } from '$lib/multiTransform'; // gizmo orientation
+	import { gizmoFacePicking } from '$lib/gizmo/gizmoOrientation.js';
+	import { gizmoFaceClick, startGizmoOrientation } from '$lib/gizmo/orientationActions.js';
 	import { editingObject, enterEditMode, exitEditMode, raycastHandles, clearVertexSelection, onProxyMoved, onProxyDragChanged, tickMeshEdit, selectVerticesInRect } from '$lib/meshEdit';
 	import { faceEditObject, faceEditOp, faceEditMulti, lookupEditable, faceEditSubmode, faceEditSelectedTris, knifePreview, bisectPreview, pathGesture } from '$lib/faceEditState';
 	import { faceEditNow, withFaceEdit, loadFaceEdit } from '$lib/faceEditLazy';
@@ -490,6 +493,7 @@
 		tickMeshEdit(); // vertex handles follow the object if it moves (119)
 		faceEditNow()?.tickEditWireframe(); // ...and the edit wireframe stays parented to it (faceEdit)
 		tickMeshPivotMarker(); // ...and the placed transform pivot's marker (meshPivot)
+		tickGizmoOrientation(); // the gizmo's frame (World / Local / Face / Custom) and the chip under it
 		tickSplineEdit(); // 57.3: spline handles do the same (scene-root, world space)
 		tickPathObjects(scene, $objectsGroup, { playing: $isLocked === true, selected: $selectedObjects ?? [] }); // 78 F4: hide in Play, numbers, scrub ghost
 		updateLightHelpers();
@@ -762,6 +766,16 @@
 		startCables(); // 23-A4
 		startEditorNavigation();
 		startSnapEngine(); // 19-B: wires the element-snap candidate marker
+		startGizmoOrientation(); // Escape leaves a face pick / the turn-only mode
+		// ONE plain object dragged through a Face / Custom frame rides the selection pivot: it keeps what a
+		// direct drag does for it below (its constraints held for the drag, a key written when auto-key is armed)
+		registerStandInHooks({
+			begin: (uuid) => holdConstraints(uuid),
+			end: (uuid) => {
+				releaseConstraints(uuid);
+				captureAutoKey(uuid, playheadOf(uuid));
+			}
+		});
 		// #20 P5: hand editResume the LIVE session modules. It imports nothing itself
 		// (a static import would close a cycle through history; a dynamic one binds a
 		// SECOND instance once vite HMR-stamps the app's copy, which is exactly how the
@@ -1300,6 +1314,13 @@
 			if ($snapAnchorPicking) {
 				setRayFromEvent(event);
 				snapAnchorClick(selectionRaycaster, [event.clientX, event.clientY]);
+				return;
+			}
+			// the gizmo orientation's FACE pick captures one click too, on ANY object, ahead of the gizmo
+			// guard and of the selection path (which would select the object the face is on)
+			if ($gizmoFacePicking) {
+				setRayFromEvent(event);
+				gizmoFaceClick(selectionRaycaster);
 				return;
 			}
 			// mesh PIVOT pick mode captures ONE click the same way — and for the same

@@ -60,6 +60,7 @@
 	import AnnotationMarkers from './menu/AnnotationMarkers.svelte';
 	import MeasureLabels from './menu/MeasureLabels.svelte'; // 47 M1
 	import KnifeOverlay from './menu/KnifeOverlay.svelte';
+	import GizmoOrientChip from './menu/GizmoOrientChip.svelte'; // the orientation control on the gizmo itself
 	import NotesDrawer from './menu/NotesDrawer.svelte';
 	import LayoutsMenu from './menu/LayoutsMenu.svelte'; // 37 R14
 	// 21-H2: Library.svelte is GONE. It was a SECOND home for prefabs, and it was
@@ -141,6 +142,7 @@
 <!-- 47 M1: measure dimension labels (screen-space, local) -->
 <MeasureLabels />
 <KnifeOverlay />
+<GizmoOrientChip />
 <AnnotationPopover />
 <NotesDrawer />
 <LayoutsMenu />

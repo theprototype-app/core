@@ -46,6 +46,8 @@ h.run(async () => {
 		fs.writeFileSync(path.join(dir, row + '-b.png'), b);
 	};
 	const viewMode = (mode) => ev((mode) => window.__tp.test.v1.viewMode.set(mode), mode);
+	// the view this device starts in (Shaded + AO where the device can): a frame is compared in the view it was taken in
+	const litView = (await ev(() => window.__lx.read(window.__tp.test.v1.viewMode))) || 'shaded';
 	const stats = () => ev(() => ({ ...window.__tp.test.v1.latticeRuntime.latticeStats(), ...window.__tp.test.v1.latticeRuntime.latticeRuntimeForTest }));
 	const clearScene = async () => {
 		await ev(async () => {
@@ -117,7 +119,7 @@ h.run(async () => {
 		await undo();
 		await frames(page, 4);
 		// back in the shaded view the lit pass is what it was (the holders went back to "no lattice")
-		await viewMode('shaded');
+		await viewMode(litView);
 		const shadedAfter = await grab();
 		const lit = await delta(shadedBefore, shadedAfter);
 		if (lit >= 60) keep('wire5', shadedBefore, shadedAfter);
@@ -548,7 +550,7 @@ h.run(async () => {
 		await lat(page, 'latticeActions', 'removeLattice', post);
 		await frames(page, 8);
 		const wirePlain = await h.grabFrame(A, right);
-		await viewMode('shaded');
+		await viewMode(litView);
 		const wireMoved = (await h.frameDelta(page, wirePlain, wireBent, 12)).changed;
 		h.check(wireMoved > 1500, `refuse.10 in the Wireframe view the copies are bent too (${wireMoved} px of the copies' part differ from plain wires)`);
 		const copiesOff = await ev((u) => {
@@ -596,7 +598,11 @@ h.run(async () => {
 		const box = await primitive(page, { primitive: 'Box', name: 'From the future', position: [0, 0.5, 0] });
 		await deselect();
 		await lookFrom(page, [3, 3, 6], [0, 0.5, 0]);
-		const plain = await grab();
+		// the scene's part of the view: the notice this row raises also counts on the bell in the top bar
+		const view = await canvasRect();
+		const scenePart = { x: Math.round(view.x + view.w * 0.15), y: Math.round(view.y + view.h * 0.14), width: Math.round(view.w * 0.7), height: Math.round(view.h * 0.72) };
+		await frames(page, 6);
+		const plain = await h.grabFrame(A, scenePart);
 		// as a peer on a newer build would send it
 		await ev(({ u, block }) => {
 			const s = window.__tp.test.v1;
@@ -607,7 +613,7 @@ h.run(async () => {
 		h.check(JSON.stringify(kept) === JSON.stringify(NEWER_BLOCK), 'newer.1 the block is stored as it came, unknown fields and all');
 		const st = await stats();
 		h.check(st.newer === 1 && st.owners === 0, `newer.2 the runtime knows it and bends nothing with it (${st.newer} newer, ${st.owners} live)`);
-		const newerFrame = await grab();
+		const newerFrame = await h.grabFrame(A, scenePart);
 		const newerMoved = await delta(plain, newerFrame);
 		if (newerMoved) keep('newer3', plain, newerFrame);
 		h.check(newerMoved === 0, `newer.3 the object is drawn as the plain mesh (${newerMoved} px differ)`);
@@ -641,7 +647,9 @@ h.run(async () => {
 		}, again);
 		await frames(page, 6);
 		const st2 = await stats();
-		h.check(st2.newer === 0 && st2.owners === 1, `newer.9 a readable block that arrives later is drawn (${st2.owners} live, ${st2.newer} newer)`);
+		// the counterfactual of newer.3: the same part of the view does change once the block is one this build draws
+		const shown = await delta(plain, await h.grabFrame(A, scenePart));
+		h.check(st2.newer === 0 && st2.owners === 1 && shown > 2000, `newer.9 a readable block that arrives later is drawn (${st2.owners} live, ${st2.newer} newer, ${shown} px differ from the plain box)`);
 		await clearScene();
 	}
 
@@ -656,9 +664,11 @@ h.run(async () => {
 		await frames(page, 4);
 		const dupe = await ev((u) => {
 			const s = window.__tp.test.v1;
-			const made = s.objectActions.duplicateObject(u, { offset: [3, 0, 0] });
+			const made = s.objectActions.duplicateObject(u, { at: [1.5, 1, 0] });
 			return typeof made === 'string' ? made : (made?.uuid ?? null);
 		}, ball);
+		// a duplicate arrives selected: its outline and gizmo are not part of the shape
+		await deselect();
 		await frames(page, 8);
 		const copy = dupe ?? (await ev((u) => window.__lx.read(window.__tp.test.v1.objectsGroup).children.find((c) => c.uuid !== u && c.userData?.lattice)?.uuid ?? null, ball));
 		h.check(!!copy, 'copy.0 premise: the duplicate exists and carries a block');

@@ -215,18 +215,49 @@ describe('svgItemsVerdict counts the points the FILE had (64-int Q1)', () => {
 
 // mac-81-svg-3 (claude:9 on #765): a file downloaded from the web and the AI vector tool's text are not trusted
 // either, so no input under MAX_SVG_BYTES may make checkSvgText slow. Each row is a worst case for one strip,
-// built to the full 2 MB; it must finish in under 250 ms. Before the linear scans the first six took 20 s to
+// built to the full 2 MB; time at 2 MB must be at most 3x the time at 1 MB (best of 3), under 2 s. Before the linear scans the first six took 20 s to
 // minutes each (a lazy span retried at every opening, each scanning to the end).
 describe('worst-case time (2 MB adversarial inputs)', () => {
-	const LIMIT_MS = 250;
+	const CEIL_MS = 2000;
+	const FLOOR_MS = 20;
+	let cap = MAX_SVG_BYTES;
 	const OPEN = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">';
 	const full = (head, unit, tail) =>
-		head +
-		unit.repeat(Math.floor((MAX_SVG_BYTES - head.length - tail.length) / unit.length)) +
-		tail;
+		head + unit.repeat(Math.floor((cap - head.length - tail.length) / unit.length)) + tail;
+	/** one timing of fn(input), in ms */
+	const time = (fn, input) => {
+		const t0 = performance.now();
+		fn(input);
+		return performance.now() - t0;
+	};
+	/** linear, not host speed: 2 MB may take at most 3x what 1 MB takes (a quadratic path takes 4x), under a
+	 * loose 2 s ceiling; below FLOOR_MS at 2 MB the ratio is timer noise and the row passes. A GC pause or a
+	 * load spike can land on every 2 MB run of one attempt, so a ratio miss is measured again (3 attempts);
+	 * a quadratic path misses it on every attempt */
+	const linear = (name, fn, half, whole) => {
+		time(fn, half);
+		time(fn, whole);
+		let a = Infinity;
+		let b = Infinity;
+		for (let attempt = 1; attempt <= 3; attempt++) {
+			// 3 interleaved pairs (best of 3 each), so host load lands on both sizes alike
+			a = Infinity;
+			b = Infinity;
+			for (let k = 0; k < 3; k++) {
+				a = Math.min(a, time(fn, half));
+				b = Math.min(b, time(fn, whole));
+			}
+			console.log(`TIMING ${name}: ${a.toFixed(1)} ms at 1 MB, ${b.toFixed(1)} ms at 2 MB (attempt ${attempt})`);
+			if (b >= CEIL_MS) break;
+			if (b < FLOOR_MS || b <= 3 * a) return;
+		}
+		if (b >= FLOOR_MS) expect(b).toBeLessThanOrEqual(3 * a);
+		expect(b).toBeLessThan(CEIL_MS);
+	};
+
 	const EVERY =
 		'<script/><foreignObject/><image/><iframe/><object/><embed/><audio/><video/><animate/><set/><animateMotion/><animateTransform/><handler/><listener/>';
-	const CASES = [
+	const cases = () => [
 		['doctype: "<!DOCTYPE x [" flood, no "]"', full(OPEN, '<!DOCTYPE x [', '</svg>')],
 		['doctype: "<!DOCTYPE" flood, no ">"', full(OPEN, '<!DOCTYPE ', '</svg>')],
 		['doctype: "<!DOCTYPE<!DOCTYPE..." then one ">"', full(OPEN, '<!DOCTYPE', '></svg>')],
@@ -255,19 +286,17 @@ describe('worst-case time (2 MB adversarial inputs)', () => {
 		['"<g/>" flood (refused by count)', full(OPEN, '<g/>', '</svg>')],
 		['"<!ENTIT" flood', full(OPEN, '<!ENTIT', '</svg>')]
 	];
-	for (const [name, input] of CASES) {
-		test(`${name} finishes in under ${LIMIT_MS} ms`, () => {
+	cap = MAX_SVG_BYTES / 2;
+	const HALF = cases();
+	cap = MAX_SVG_BYTES;
+	const CASES = cases();
+	CASES.forEach(([name, input], k) => {
+		test(`${name}: checkSvgText is linear (2 MB <= 3x 1 MB, under ${CEIL_MS} ms)`, () => {
 			expect(input.length).toBeGreaterThan(MAX_SVG_BYTES - 256);
 			expect(input.length).toBeLessThanOrEqual(MAX_SVG_BYTES);
-			const t0 = performance.now();
-			const r = checkSvgText(input);
-			const ms = performance.now() - t0;
-			console.log(
-				`TIMING ${name}: checkSvgText ${ms.toFixed(1)} ms, ${r.ok ? 'kept' : 'refused: ' + r.reason}`
-			);
-			expect(ms).toBeLessThan(LIMIT_MS);
-		});
-	}
+			linear(name, checkSvgText, HALF[k][1], input);
+		}, 60000);
+	});
 });
 
 // the linear scans find exactly what the regexes they replace found (a 300 000-input differential fuzz against

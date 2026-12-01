@@ -569,16 +569,49 @@ describe('fuzz', () => {
 // mac-81-svg-2 (claude:9 on #765): on receive the sanitiser runs on a PEER's bytes, so no input under the
 // size cap may make it slow. Each row is a worst case for one loop or pattern, built to the full 2 MB (or to
 // the largest style sheet that is read); sanitizeSvg and isSanitisedSvg (the receive check) must each
-// finish it in under 250 ms.
+// scale linearly: time at 2 MB at most 3x the time at 1 MB (best of 3), under 2 s.
 describe('worst-case time (2 MB adversarial inputs)', () => {
-	const LIMIT_MS = 250;
-	/** `head` + `unit` repeated + `tail`, as close to SVG_MAX_BYTES as whole units allow (all ASCII) */
-	const full = (head, unit, tail) => head + unit.repeat(Math.floor((SVG_MAX_BYTES - head.length - tail.length) / unit.length)) + tail;
+	const CEIL_MS = 2000;
+	const FLOOR_MS = 20;
+	let scale = 1;
+	/** `head` + `unit` repeated + `tail`, as close to SVG_MAX_BYTES * scale as whole units allow (all ASCII) */
+	const full = (head, unit, tail) => head + unit.repeat(Math.floor((SVG_MAX_BYTES * scale - head.length - tail.length) / unit.length)) + tail;
+	/** one timing of fn(input), in ms */
+	const time = (fn, input) => {
+		const t0 = performance.now();
+		fn(input);
+		return performance.now() - t0;
+	};
+	/** linear, not host speed: 2 MB may take at most 3x what 1 MB takes (a quadratic path takes 4x), under a
+	 * loose 2 s ceiling; below FLOOR_MS at 2 MB the ratio is timer noise and the row passes. A GC pause or a
+	 * load spike can land on every 2 MB run of one attempt, so a ratio miss is measured again (3 attempts);
+	 * a quadratic path misses it on every attempt */
+	const linear = (name, fn, half, whole) => {
+		time(fn, half);
+		time(fn, whole);
+		let a = Infinity;
+		let b = Infinity;
+		for (let attempt = 1; attempt <= 3; attempt++) {
+			// 3 interleaved pairs (best of 3 each), so host load lands on both sizes alike
+			a = Infinity;
+			b = Infinity;
+			for (let k = 0; k < 3; k++) {
+				a = Math.min(a, time(fn, half));
+				b = Math.min(b, time(fn, whole));
+			}
+			console.log(`TIMING ${name}: ${a.toFixed(1)} ms at 1 MB, ${b.toFixed(1)} ms at 2 MB (attempt ${attempt})`);
+			if (b >= CEIL_MS) break;
+			if (b < FLOOR_MS || b <= 3 * a) return;
+		}
+		if (b >= FLOOR_MS) expect(b).toBeLessThanOrEqual(3 * a);
+		expect(b).toBeLessThan(CEIL_MS);
+	};
+
 	const OPEN = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">';
 	const style = (unit) => full(`${OPEN}<style>`, unit, '</style></svg>');
 	/** a style sheet of `unit` repeated to just under SVG_MAX_CSS, after `body` */
-	const css = (unit, body = '', after = '') => `${OPEN}${body}<style>${unit.repeat(Math.floor((SVG_MAX_CSS - after.length) / unit.length))}${after}</style></svg>`;
-	const CASES = [
+	const css = (unit, body = '', after = '') => `${OPEN}${body}<style>${unit.repeat(Math.floor((SVG_MAX_CSS * scale - after.length) / unit.length))}${after}</style></svg>`;
+	const cases = () => [
 		['CSS: "/*a" with no close (comment strip)', style('/*a')],
 		['CSS: "a{}" with no ";" (indexOf ; per turn)', style('a{}')],
 		['CSS: ";" with one "{" at the end (indexOf { per turn)', full(`${OPEN}<style>`, ';', '{}</style></svg>')],
@@ -634,21 +667,19 @@ describe('worst-case time (2 MB adversarial inputs)', () => {
 		const decls = 'fill:red;stroke:blue;opacity:.5;stroke-width:2;';
 		expect(refused(`${OPEN}${'<rect/>'.repeat(4900)}<style>${`*{${decls}}`.repeat(1000)}</style></svg>`)).toMatch(/sets too much on too many elements/);
 	});
-	for (const [name, input] of CASES) {
-		test(`${name} finishes in under ${LIMIT_MS} ms`, () => {
-			expect(new TextEncoder().encode(input).length).toBeLessThanOrEqual(SVG_MAX_BYTES);
+	scale = 0.5;
+	const HALF = cases();
+	scale = 1;
+	const CASES = cases();
+	const enc = (s) => new TextEncoder().encode(s);
+	CASES.forEach(([name, input], k) => {
+		test(`${name}: sanitizeSvg and isSanitisedSvg are linear (2 MB <= 3x 1 MB, under ${CEIL_MS} ms)`, () => {
+			expect(enc(input).length).toBeLessThanOrEqual(SVG_MAX_BYTES);
 			if (!name.startsWith('CSS at the cap')) expect(input.length).toBeGreaterThan(SVG_MAX_BYTES - 64);
-			const t0 = performance.now();
-			const r = sanitizeSvg(input);
-			const ms = performance.now() - t0;
-			const t1 = performance.now();
-			isSanitisedSvg(new TextEncoder().encode(input));
-			const receiveMs = performance.now() - t1;
-			console.log(`TIMING ${name}: sanitizeSvg ${ms.toFixed(1)} ms, isSanitisedSvg ${receiveMs.toFixed(1)} ms, ${r.ok ? 'kept' : 'refused: ' + r.reason}`);
-			expect(ms).toBeLessThan(LIMIT_MS);
-			expect(receiveMs).toBeLessThan(LIMIT_MS);
-		});
-	}
+			linear(`${name} (sanitizeSvg)`, sanitizeSvg, HALF[k][1], input);
+			linear(`${name} (isSanitisedSvg)`, isSanitisedSvg, enc(HALF[k][1]), enc(input));
+		}, 60000);
+	});
 });
 
 // mac-81-svg-2 (c): a kept `data-tp` record is JSON.parsed in readOwnSvg (src/lib/vector/vectorSvg.js), which

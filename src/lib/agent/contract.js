@@ -175,6 +175,11 @@ export const SCREENSHOT_DEFAULT_SIZE = 768;
  * @property {boolean} [avatars] draw the people (avatars, an agent's camera marker) — default false: a clean frame
  *   shows the scene; view 'current' keeps them unless this is false (mcp-diorama2)
  * @property {boolean} [hud] draw the game HUD on top, the screens this tab shows (default false; mcp-diorama2)
+ * @property {boolean} [bones] draw the skeletons of the rigged models in the frame on top, in this shot only (96 R4):
+ *   left side cyan, right orange, the middle yellow; lastShot().rig.bones counts them
+ * @property {string} [weights] a bone's name: paint every mesh skinned to it by how much it follows it (blue 0 -> red 1),
+ *   in this shot only (96 R4); lastShot().rig.weights names the meshes and how many vertices follow it. An unknown
+ *   name refuses with the bones the shot holds
  */
 
 /**

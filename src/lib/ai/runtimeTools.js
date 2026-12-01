@@ -33,6 +33,7 @@ import {
 	PLAYTEST_MAX_STEPS,
 	PLAYTEST_MAX_SECONDS
 } from './runtimeCore.js';
+import { watchMotion } from './motionInspect.js'; // 96 R4: feet, steps and slide
 
 /** the tool names this module answers */
 export const RUNTIME_TOOL_NAMES = ['inspect_runtime', 'validate_scene', 'logs', 'playtest', 'take_photo'];
@@ -219,6 +220,16 @@ async function inspectRuntime(args) {
 	})();
 	const scriptErrs = Object.entries(/** @type {Record<string, string>} */ (get(scriptErrors))).slice(0, 10).map(([node, message]) => ({ node, message: String(message).slice(0, 200) }));
 	const errors = [...behaviourErrs.slice(0, 10), ...scriptErrs];
+	// 96 R4: how a rig moves — watch its feet for a few seconds of drawn frames
+	if (args?.motion && typeof args.motion === 'object') {
+		const ref = String(args.motion.object ?? args.motion.uuid ?? '').trim();
+		if (!ref) return { error: 'motion: name the character (motion.object, its uuid or exact name)' };
+		const o = objectOf(ref) ?? (get(objectsGroup)?.children ?? []).find((/** @type {any} */ c) => c.name === ref);
+		if (!o) return { error: 'motion: no object "' + ref.slice(0, 64) + '" (list_scene gives the uuid)' };
+		const motion = await watchMotion(o, { seconds: args.motion.seconds, feet: Array.isArray(args.motion.feet) ? args.motion.feet : undefined });
+		if ('error' in motion) return { error: motion.error };
+		return { playingHere: base.playingHere, motion };
+	}
 	if (typeof args?.node === 'string' && args.node) return { ...base, ...explainNode(w, args.node), ...(errors.length ? { errors } : {}) };
 	if (typeof args?.object === 'string' && args.object) {
 		const o = objectOf(args.object);
@@ -468,13 +479,24 @@ export const RUNTIME_AI_TOOLS = [
 			name: 'inspect_runtime',
 			description:
 				'Read what the game is doing right now, without changing anything: when each event and action node last fired, the game state and variables, who runs the physics and the game rules, behaviour and script errors, and what the HUD shows. ' +
-				'Pass node (a flow node id) or object (a uuid) to ask "why didn\'t it fire?": it names the missing link (no source upstream, a selector wired the wrong way, nothing clicked it yet). Action nodes run only when an upstream source fires; firing one directly does nothing.',
+				'Pass node (a flow node id) or object (a uuid) to ask "why didn\'t it fire?": it names the missing link (no source upstream, a selector wired the wrong way, nothing clicked it yet). Action nodes run only when an upstream source fires; firing one directly does nothing. Pass motion {object} to watch a rigged character walk: steps and foot slide per foot.',
 			parameters: {
 				type: 'object',
 				properties: {
 					node: { type: 'string', description: 'a flow node id: explain this node' },
 					object: { type: 'string', description: 'an object uuid: its nodes and why they did or did not fire' },
-					limit: { type: 'integer', minimum: 1, maximum: 80, description: 'overview: how many nodes (default 40)' }
+					limit: { type: 'integer', minimum: 1, maximum: 80, description: 'overview: how many nodes (default 40)' },
+					motion: {
+						type: 'object',
+						description:
+							'how a rigged character moves: watches its feet for a few seconds of this screen (a clip playing, or Play) and answers per foot its steps and its slide (metres it travels while planted: skating), with the body\'s travel. Only this; node / object are not read with it',
+						properties: {
+							object: { type: 'string', description: 'the character: uuid or exact name' },
+							seconds: { type: 'number', minimum: 0.5, maximum: 8, description: 'how long to watch (default 2)' },
+							feet: { type: 'array', items: { type: 'string' }, maxItems: 4, description: 'the foot bones or parts, when their names do not say foot / ankle / toe and a side (rig list names the bones)' }
+						},
+						required: ['object']
+					}
 				}
 			}
 		}

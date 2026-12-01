@@ -26,6 +26,7 @@ import { postState, renderWithPost } from './postShot.js';
 // 55 A7 (union): every peer draws the "AI" camera marker where this shot looked (agentLog is store-only)
 import { noteAgentView } from '$lib/agentLog';
 import { createRenderTarget, readPixels } from '../render/renderTargets.js'; // 101 F3: the one factory
+import { addRigOverlay } from './screenshotRig.js'; // 96 R4: bones / weights, drawn into this one shot
 
 /** supersampling factor (the target is not multisampled: an MSAA target reads back as zeros) */
 const SUPERSAMPLE = 2;
@@ -346,6 +347,19 @@ export async function takeScreenshot(opts = {}, deps = {}) {
 	// avatars: false — it is what the person sees); looking through a camera, its own body is out of the frame too
 	const people = /** @type {any} */ (opts).avatars === true ? false : /** @type {any} */ (opts).avatars === false ? true : !plan.current;
 	const restore = hideHelpers(scene, renderer, !!opts.grid, { people, also: through ? [through] : [] });
+	// 96 R4: the skeleton / one bone's weights, in this frame only (taken out again in the finally below)
+	/** @type {any} */
+	let rig = null;
+	const rigAsk = /** @type {any} */ (opts);
+	if (rigAsk.bones === true || (typeof rigAsk.weights === 'string' && rigAsk.weights.trim())) {
+		const framed = subject.kind === 'objects' && subject.uuids ? subject.uuids.map((uuid) => group?.getObjectByProperty?.('uuid', uuid)).filter(Boolean) : [...(group?.children ?? [])];
+		rig = addRigOverlay(scene, framed, { bones: rigAsk.bones === true, weights: rigAsk.weights });
+		if ('error' in rig) {
+			restore();
+			target.dispose();
+			return refuse(rig.error);
+		}
+	}
 	const previous = renderer.getRenderTarget();
 	const autoClear = renderer.autoClear;
 	/** @type {Float32Array|Uint8Array} */
@@ -376,6 +390,7 @@ export async function takeScreenshot(opts = {}, deps = {}) {
 	} finally {
 		renderer.setRenderTarget(previous);
 		renderer.autoClear = autoClear;
+		rig?.restore?.();
 		restore();
 		target.dispose();
 	}
@@ -440,6 +455,7 @@ export async function takeScreenshot(opts = {}, deps = {}) {
 		avatars: !people,
 		...(hud ? { hud } : {}),
 		...(frame ? { frame } : {}),
+		...(rig?.report && Object.keys(rig.report).length ? { rig: rig.report } : {}),
 		at: Date.now()
 	};
 	// 56 C8: a PERSON's "ask about this selection" picture is not where an agent looked

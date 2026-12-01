@@ -199,6 +199,7 @@ describe('an agent page', () => {
 		const who = { app: callerApp(callerOf({})), caller: callerOf({}) };
 		expect(who.app).toBe('agent');
 		expect(await gateReferencePicture({}, { rows: [PLAN] }, who)).toEqual({ ok: true, ids: [PLAN.id], notShown: [] });
+		/** @type {any[]} */
 		const asked = [];
 		const g = await gateReferencePicture({}, { rows: [THEIRS] }, who, { askOwner: async (_a, u) => (asked.push(u.id), { needsConfirm: true, confirmId: 'r1' }) });
 		expect(asked).toEqual([THEIRS.id]);

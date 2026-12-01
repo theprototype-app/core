@@ -281,13 +281,14 @@ export async function gateReferencePicture(args, want, who, deps = {}) {
 	const about = { references: [...keys].sort() };
 	const hasId = args?.confirmId !== undefined && args?.confirmId !== null && args?.confirmId !== '';
 	if (!hasId) debug.asked++;
-	const r = await askPerson('screenshot', { ...about, ...(hasId ? { confirmId: args.confirmId, wait: args.wait } : {}) }, q);
+	// the owner is named AT the call too (unit askOwnerStatic reads the call's own text)
+	const r = await askPerson('screenshot', { ...about, ...(hasId ? { confirmId: args.confirmId, wait: args.wait } : {}) }, { ...q, owner: caller?.owner });
 	if (r?.allowed !== true) return { answer: r };
 	// a yes: it was kept at the press. Read the rule again rather than trust the id, which may be an older question's
 	by = sort();
 	if (!by['ask-here'].length) return done();
 	debug.asked++;
-	return { answer: await askPerson('screenshot', about, q) };
+	return { answer: await askPerson('screenshot', about, { ...q, owner: caller?.owner }) };
 }
 
 // ---------------------------------------------------------------- the OWNER's half: a peer's AI app asks to see mine

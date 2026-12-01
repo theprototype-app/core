@@ -2759,6 +2759,35 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   gray) taken when the window opened (`markUnderlayBaselines`; rows added later from when they came). While calibrating
   the layer draws the points, the line and its length (group `underlay-calibrate` inside `reference-underlays`: find the
   image planes by name `underlay:<id>`, not `children[0]`). Suites `underlay` + `underlay-edit`.
+- **110 — THE AI SEES AND DRAWS ON A REFERENCE IMAGE** (lane 110-reference-trace-a; `ai/referenceCore.js` pure pixel
+  frame, `ai/referenceTools.js` facts / picture / overlay / placement / `edit_reference`, `ai/referenceAsk.js` the picture
+  gate; hooks in `agent/tpAgent.js`, `agent/screenshot.js`, `agent/confirmGate.js gateOwner`, `connector/dispatcher.js`,
+  `vectorTools.js`, `geometryTools.js`; agent package `mcpTools.js` / `mcpServer.js` / `browserEngine.js`). FACTS ARE FREE,
+  THE PICTURE ASKS: `list_scene {references: true}` answers the narrow shape with place, size, `pixels` and
+  `metresPerPixel` and never a pixel. `screenshot {reference: id | {id, size, grid, overlay, mask}}` (the picture alone)
+  and `screenshot {references: true}` (in the frame) pass ONE gate, `referenceShotGate` in `tpAgent`'s screenshot, the only
+  place the connector tab and the agent page share; `takeScreenshot` takes the picture through `deps` only
+  (`referencePicture`, `references`), never through `opts`, so no caller's arguments put a reference into a frame.
+  · THE ASK: once per reference per app. My own row in a connector tab: a card Yes / Always for my references / No, kept
+  in localStorage `reference:pictureGrants` AT THE PRESS (a No for the page only); `referenceGrants()` is an array of
+  `{app, always, references}` and `revokeReferenceGrants(app)` takes the `app` FIELD (`connector:Claude`), not an index.
+  My own row on an agent page: allowed. ANOTHER PERSON'S shared row asks its OWNER: `gateOwner` reuses
+  `agentconfirmreq` / `agentconfirmans` with one additive field `ref`, sent to that peer only; the owner's tab
+  (`ownerPictureAsk`) looks the row up among its own shared rows and words the card itself (Yes / All my shared references
+  (this session) / No, memory per asking peer and app for the page). The asker's call answers `{needsConfirm, status:
+  "pending", confirmId, note}` after a 3 s quick wait and reads the answer with `confirmId` + `wait`.
+  · ANSWER SHAPES DIFFER BY PATH: a connector error is an `error` FRAME carrying only the message (`refused` / `denied`
+  flags are gone: tests match the words); the agent package answers an error as text with `isError`. A reference shot
+  answers `reference: {picture: [w, h] AS SENT, on: {reference, size}}` and an outline is given in THOSE pixels (x right,
+  y down); a reference shot never falls back to the live canvas.
+  · DRAWING IS FREE (reads the pose, no pixel): `create_vector {kind: "path", on, vertices, holes}` (a traced fill has no
+  stroke: a stroke stands half outside the outline) and `extrude_shape {on, points, holes, depth}` (back face on the
+  plane); both answer `on`, `changed` and `check` (the overlay call). `holes` also works on a plain closed path, in metres.
+  · ONE WRITER PER ROW: `edit_reference` (the connector lists it as `assets {action: "reference"}`: set in DEGREES,
+  calibrate, level) changes only a row this tab holds; another person's row is refused with the values in words and
+  nothing goes on the wire. The AI may lock, never unlock.
+  Suites: vitest `referenceAsk110`, `referenceCore110`; e2e `agent-reference-110` (the scout's Request 3 through the MCP
+  bridge), `connector-reference-110`, `connector-reference-peer-110`; shared helper `tests/e2e/lib/reference110.cjs`.
 - **ROADMAP 33 — FUNCTIONAL PACK ITEMS (33-anim-core, contract P2)** (`behaviorCore.js` pure + vitest, `packBehavior.js`).
   **NOTHING AUTOPLAYS**: an animated import registers with its clip selected and NOT playing (the first play schedules
   the action). A pack row (or a GLB's `scene.extras.behavior`; the row wins) may carry `behavior {type: door|toggle|

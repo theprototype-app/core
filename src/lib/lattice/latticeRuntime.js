@@ -25,7 +25,7 @@ import { markShadowsDirty } from '../render/shadowUpdates.js';
 import { normalizeLattice, latticeGlsl, latticeKey, deformPoints, pointCount, parseLatticeChannel, poseFromChannels, restPoint } from './latticeCore.js';
 
 /**
- * @typedef {{ mesh: any, id: string, pre: boolean, uniforms: Record<string, { value: any }>, depth: any, distance: any,
+ * @typedef {{ mesh: any, id: string, pre: boolean, uniforms: Record<string, any>, depth: any, distance: any,
  *   prev: { frustumCulled: boolean, depth: any, distance: any, ownRaycast: any }, pick: { key: string, geometry: any } | null }} MeshRec
  * @typedef {{ owner: any, raw: any, lat: import('./latticeCore.js').Lattice, shape: string, pose: Float32Array, poseVersion: number,
  *   drawnVersion: number, meshes: MeshRec[], weights: Record<string, number>, points: Map<number, number>, animated: boolean,
@@ -70,7 +70,7 @@ const PRE_POSITION = /* glsl */ `#include <begin_vertex>
 const PRE_NORMAL = /* glsl */ `#include <beginnormal_vertex>
 { mat3 jm; latEval(position, jm); objectNormal = normalize(latNormal(jm, objectNormal)); }`;
 
-/** @param {Rec} rec @param {any} mesh @param {boolean} pre @param {Record<string, { value: any }>} uniforms */
+/** @param {Rec} rec @param {any} mesh @param {boolean} pre @param {Record<string, any>} uniforms */
 function specFor(rec, mesh, pre, uniforms) {
 	const lit = isLit(mesh.material);
 	const decl = latticeGlsl(rec.lat.n, rec.lat.mode) + NORMAL_FN;
@@ -85,7 +85,7 @@ function specFor(rec, mesh, pre, uniforms) {
 	};
 }
 
-/** the shadow pass's material for one deformed mesh @param {'depth' | 'distance'} kind @param {Rec} rec @param {boolean} pre @param {Record<string, { value: any }>} uniforms */
+/** the shadow pass's material for one deformed mesh @param {'depth' | 'distance'} kind @param {Rec} rec @param {boolean} pre @param {Record<string, any>} uniforms */
 function shadowMaterial(kind, rec, pre, uniforms) {
 	const m = kind === 'distance' ? new THREE.MeshDistanceMaterial() : new THREE.MeshDepthMaterial();
 	const decl = latticeGlsl(rec.lat.n, rec.lat.mode);

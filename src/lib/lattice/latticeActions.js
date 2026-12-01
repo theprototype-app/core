@@ -255,6 +255,9 @@ export function applyLatticeForm(uuid, name, seconds = 0.4, ease = 'inout', opts
 
 // --- Apply (bake) ----------------------------------------------------------------------------------------------
 
+/** The second sentence of Apply's refusal while a peer on an older version is linked (claude:9, 1 Dec, verbatim). */
+const LATTICE_APPLY_OLDER = 'Apply when everyone is on this version, or keep it as a live deform.';
+
 /**
  * The linked peers on a version without the lattice (no `lat` capability): they draw the plain mesh and hear no
  * lattice edit. The Deform section says so; Apply waits for them (see below). @returns {string[]} peer ids
@@ -301,6 +304,25 @@ function looksSmooth(geometry) {
 }
 
 /**
+ * The geometry's normals in the corner order of `trisToPositions(readTriangles(geometry))` (the index expanded), or
+ * null when it has none (the commit then recomputes them). @param {any} geometry @returns {Float32Array | null}
+ */
+function cornerNormals(geometry) {
+	const nrm = geometry?.attributes?.normal, pos = geometry?.attributes?.position;
+	if (!nrm || !pos || nrm.count !== pos.count) return null;
+	const index = geometry.index;
+	const count = index ? index.count : pos.count;
+	const out = new Float32Array(Math.floor(count / 3) * 9);
+	for (let i = 0; i < out.length / 3; i++) {
+		const j = index ? index.getX(i) : i;
+		out[i * 3] = nrm.getX(j);
+		out[i * 3 + 1] = nrm.getY(j);
+		out[i * 3 + 2] = nrm.getZ(j);
+	}
+	return out;
+}
+
+/**
  * APPLY: the drawn shape becomes the mesh, the lattice goes. ONE undo step, on every peer, whatever the object is:
  *   · a built shape, a group, an imported model: every mesh under the object is committed through the app's own
  *     `meshgeo` path (each mesh has the same uuid on every peer, so the geometry replicates, saves and undoes as any
@@ -308,8 +330,11 @@ function looksSmooth(geometry) {
  *   · an animated model (its save and its late joiners get the ORIGINAL FILE, which a bake cannot reach): refused
  *     with a sentence, the deformation stays live;
  *   · while a peer on a version without the lattice is linked: refused with a sentence (see the comment inside).
- * A mesh that was drawn smooth is marked `shading: 'smooth'` so the baked mesh keeps that look (a mesh edit
- * recomputes normals; without the mark a baked ball would come out faceted).
+ * The commit CARRIES NORMALS (111 deform-core-2): the source's own normals, bent the way the live deformation bends
+ * them (the inverse transpose of the lattice's Jacobian, `deformPoints`), so hard and smooth edges look the same after
+ * Apply as before it; a corner the lattice does not move keeps its normal bit for bit, and so does an undo (the
+ * entry's before side holds the source normals). A peer on a build without the field recomputes, which is why a mesh
+ * that was drawn smooth is still marked `shading: 'smooth'` (without the mark a recomputed ball comes out faceted).
  * @param {string} uuid @param {{ quiet?: boolean }} [opts]
  * @returns {Promise<{ ok: boolean, meshes?: number, why?: string }>}
  */
@@ -326,7 +351,8 @@ export async function applyLattice(uuid, opts = {}) {
 	// A peer on an older version would take the baked meshes (a mesh edit it knows) and KEEP the block it joined
 	// with (a removal it does not hear): a scene saved there would bend the baked mesh a second time in this version.
 	if (latticeOlderPeers().length)
-		return fail('Apply waits while someone in this session is on an older version of the app: their copy would keep the old deformation beside the baked mesh. Ask them to reload, then apply.');
+		// claude:9's sentence (1 Dec), verbatim after the reason: keep it so
+		return fail('Someone in this session is on an older version of the app. ' + LATTICE_APPLY_OLDER);
 	const rig = animatedIn(object);
 	if (rig)
 		return fail(
@@ -345,9 +371,11 @@ export async function applyLattice(uuid, opts = {}) {
 			return fail('"' + (f.mesh.name || object.name || 'This mesh') + '" is too dense to apply (' + Math.round(positions.length / 9).toLocaleString('en-US') + ' triangles; the limit for a mesh edit is ' + Math.round(MAX_SNAPSHOT / 9).toLocaleString('en-US') + ').');
 		const groups = trisToGroups(tris), uvs = trisToUVs(tris);
 		const baked = Float32Array.from(positions);
-		deformPoints(have, pose, baked, f.toUvw, f.fromOwner);
-		const side = (/** @type {ArrayLike<number>} */ p) => ({ positions: Array.from(p), ...(groups ? { groups } : {}), ...(uvs ? { uvs } : {}) });
-		jobs.push({ mesh: f.mesh, before: side(positions), after: side(baked), smooth: f.mesh.userData?.shading === undefined && looksSmooth(f.mesh.geometry) });
+		const normals = cornerNormals(f.mesh.geometry);
+		const bent = normals && Float32Array.from(normals);
+		deformPoints(have, pose, baked, f.toUvw, f.fromOwner, bent);
+		const side = (/** @type {ArrayLike<number>} */ p, /** @type {Float32Array | null} */ n) => ({ positions: Array.from(p), ...(groups ? { groups } : {}), ...(uvs ? { uvs } : {}), ...(n ? { normals: n } : {}) });
+		jobs.push({ mesh: f.mesh, before: side(positions, normals), after: side(baked, bent), smooth: f.mesh.userData?.shading === undefined && looksSmooth(f.mesh.geometry) });
 	}
 	refusals.delete(uuid);
 	// one undo step: our own batch, or the caller's when one is open (an AI call is one step already)

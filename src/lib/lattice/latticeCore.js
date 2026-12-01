@@ -330,10 +330,13 @@ export function deformPoints(lat, pose, positions, toUvw, fromOwner, normals = n
 		const v = m[1] * x + m[5] * y + m[9] * z + m[13];
 		const w = m[2] * x + m[6] * y + m[10] * z + m[14];
 		evalUvw(lat.n, lat.mode, pose, u, v, w, d, jac);
-		positions[i] = x + mix * (f[0] * d[0] + f[3] * d[1] + f[6] * d[2]);
-		positions[i + 1] = y + mix * (f[1] * d[0] + f[4] * d[1] + f[7] * d[2]);
-		positions[i + 2] = z + mix * (f[2] * d[0] + f[5] * d[1] + f[8] * d[2]);
-		if (!normals || !jac) continue;
+		// a point the lattice does not move keeps its bytes (x + 0 would turn a -0 into +0), and its normal too
+		if (d[0] !== 0 || d[1] !== 0 || d[2] !== 0) {
+			positions[i] = x + mix * (f[0] * d[0] + f[3] * d[1] + f[6] * d[2]);
+			positions[i + 1] = y + mix * (f[1] * d[0] + f[4] * d[1] + f[7] * d[2]);
+			positions[i + 2] = z + mix * (f[2] * d[0] + f[5] * d[1] + f[8] * d[2]);
+		}
+		if (!normals || !jac || jac.every((value) => value === 0)) continue;
 		// G = fromOwner * [dD/du dD/dv dDdw] (columns), J = I + mix * G * A with A = mat3(toUvw)
 		for (let c = 0; c < 3; c++)
 			for (let r = 0; r < 3; r++) {

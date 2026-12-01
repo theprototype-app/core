@@ -11528,7 +11528,7 @@
 							"required": [
 								"object"
 							],
-							"description": "Model a mesh like Edit Mesh: ops on selected faces, edges or vertices; the whole-mesh ops (symmetrize, merge, recalc_normals, triangulate, quads) need none. select takes words too: loop, ring, border (\"top\" = the rim of the top faces), grow, shrink, invert, linked, island, world {box}, like. Edges: bevel {width}, dissolve, slide, extrude, fill. transform {scale, rotate {axis, angle}, offset, along, pivot} moves the pick. loop_cut {around: \"x\", cuts} = loops around that axis. An op without its own select goes on with what the previous op left selected. ops: [] previews; a select answers picked, an edit changed."
+							"description": "Model a mesh like Edit Mesh: ops on selected faces, edges or vertices; the whole-mesh ops (symmetrize, merge, recalc_normals, triangulate, quads) need none. select takes words too: loop, ring, border (\"top\" = the rim of the top faces), grow, shrink, invert, linked, island, world {box}, like. Edges: bevel {width}, dissolve, slide, extrude, fill. transform {scale, rotate {axis, angle}, offset, along, pivot} moves the pick. loop_cut {around: \"x\", cuts} = loops around that axis. An op without its own select goes on with what the previous op left selected. ops: [] previews; a select answers picked, an edit changed. session: open / keep / close = in the person's own Edit Mesh, which they watch."
 						},
 						"update": {
 							"type": "object",

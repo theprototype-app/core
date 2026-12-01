@@ -425,7 +425,24 @@ function extrudeParamsOf(args) {
 }
 
 /** @param {CreateBase} createBase @param {any} args */
-function extrudeShapeTool(createBase, args) {
+async function extrudeShapeTool(createBase, args) {
+	// 110 row 2: on {reference, size} = points and holes are a reference picture's PIXELS; the slab lies on the picture,
+	// in its frame and scale, its back face on the plane (facts only: no pixel is read, nobody is asked)
+	if (args.on !== undefined) {
+		const depth = args.depth === undefined ? 0.2 : Number(args.depth);
+		if (!Number.isFinite(depth) || depth <= 0 || depth > 100) return { error: 'depth: a positive number of metres (≤ 100)' };
+		const ref = await import('./referenceTools.js');
+		const placed = ref.onReference(args.on, args.points, args.holes, { min: 3, lift: depth / 2 + 0.003, what: 'points' });
+		if ('error' in placed) return { error: placed.error };
+		const e = new THREE.Euler().setFromQuaternion(placed.quaternion, 'XYZ');
+		const { on: _on, ...rest } = args;
+		const call = { ...rest, points: placed.rings[0], holes: placed.rings.slice(1), depth, position: placed.position.toArray(), rotation: [e.x, e.y, e.z] };
+		const made = extrudeParamsOf(call);
+		if ('error' in made) return { error: made.error };
+		const out = createParametric(createBase, 'Extrude', call, made.params);
+		if (out.error || !out.created?.[0]?.uuid) return out;
+		return { ...out, on: placed.facts, changed: ref.changedByCreating([out.created[0].uuid], { points: placed.rings[0].length, holes: placed.holes }), check: 'screenshot {reference: {id: "' + placed.facts.reference + '", overlay: "' + out.created[0].uuid + '"}} draws it over the picture' };
+	}
 	const made = extrudeParamsOf(args);
 	if ('error' in made) return { error: made.error };
 	return createParametric(createBase, 'Extrude', args, made.params);
@@ -1226,19 +1243,8 @@ export async function geometryTool(name, args, createBase) {
 	switch (name) {
 		case 'set_geometry':
 			return setGeometryTool(args);
-		case 'create_lathe': {
-			// SPIKE mac-ai-trace: on {reference, axis} = the profile is read off a side view, in picture pixels
-			if (args?.on && typeof args.on === 'object') {
-				const ref = await import('./referenceTools.js');
-				const placed = await ref.latheOnReference(args);
-				if ('error' in placed) return { error: placed.error };
-				const e = new THREE.Euler().setFromQuaternion(new THREE.Quaternion().fromArray(placed.quaternion), 'XYZ');
-				const { on: _on, ...rest } = args;
-				const made = await createLatheTool(createBase, { segments: 48, ...rest, profile: placed.profile, position: placed.position, rotation: [e.x, e.y, e.z] });
-				return made && typeof made === 'object' && !made.error ? { ...made, on: placed.facts } : made;
-			}
+		case 'create_lathe':
 			return createLatheTool(createBase, args ?? {});
-		}
 		case 'create_tube':
 			return createTubeTool(args ?? {});
 		case 'extrude_shape':
@@ -1351,13 +1357,6 @@ export const GEOMETRY_AI_TOOLS = [
 					segments: { type: 'integer', description: 'around the axis, 3-128 (default 12; 32+ looks round)' },
 					phiStart: { type: 'number', description: 'radians' },
 					phiLength: { type: 'number', description: 'radians, default 2π (a full turn)' },
-					// SPIKE mac-ai-trace
-					on: {
-						type: 'object',
-						description: 'read the profile off a reference image (a SIDE VIEW): profile is then [[x, y], …] PICTURE PIXELS along ONE side of the outline (screenshot {view: "reference"}), axis = the x pixel of the axis it turns about. The solid stands on the picture, at the picture\'s scale; position and rotation are not needed',
-						properties: { reference: { type: 'string' }, axis: { type: 'number' }, size: { type: 'number', description: 'the longest side of the picture your pixels are in (default 1024)' }, snap: { description: 'true or a radius in pixels: move each point onto the nearest strong edge of the picture' } },
-						required: ['reference', 'axis']
-					},
 					...PLACE
 				},
 				required: ['profile']
@@ -1406,6 +1405,12 @@ export const GEOMETRY_AI_TOOLS = [
 						anyOf: [{ type: 'boolean' }, { type: 'object', properties: { thickness: { type: 'number' }, size: { type: 'number' }, segments: { type: 'integer' } } }]
 					},
 					curveSegments: { type: 'integer', description: '1-32' },
+					on: {
+						type: 'object',
+						description: 'ON a reference image: points and holes are then PICTURE PIXELS (x right, y down) and the slab lies on the picture; pass it as screenshot {reference} answered it. No position or rotation',
+						properties: { reference: { type: 'string' }, size: { type: 'number' } },
+						required: ['reference']
+					},
 					...PLACE
 				},
 				required: ['points']

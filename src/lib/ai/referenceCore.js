@@ -1,4 +1,4 @@
-// SPIKE mac-ai-trace: the PURE half of "the AI traces the person's reference image" (no stores, no DOM,
+// 110 reference-trace: the PURE half of "the AI traces the person's reference image" (no stores, no DOM,
 // no THREE): the picture's own pixel frame and the way it maps onto the reference plane.
 //
 // THE FRAME. A reference row (underlays.js) is a plane: centre `position`, local +X = the picture's right,
@@ -55,29 +55,6 @@ export function planeToPixel(u, size, q) {
 export function gridStep(length) {
 	for (const s of [25, 50, 100, 200, 250, 500]) if (length / s <= 12) return s;
 	return 500;
-}
-
-/**
- * A LATHE PROFILE read off a side view: points along ONE side of the outline, in picture pixels, and the x
- * of the axis of symmetry. Radius = the distance from the axis, height = up from the lowest point. Returned
- * bottom to top, as create_lathe takes it.
- * @param {any} u @param {number[]} size @param {number} axisX @param {number[][]} pts
- * @returns {{profile: [number, number][], base: [number, number], height: number} | {error: string}}
- */
-export function latheProfile(u, size, axisX, pts) {
-	if (!Array.isArray(pts) || pts.length < 2) return { error: 'profile: at least two [x, y] pixels along one side of the outline' };
-	if (!pts.every((p) => Array.isArray(p) && Number.isFinite(p[0]) && Number.isFinite(p[1]))) return { error: 'profile: each point [x, y], numbers (picture pixels)' };
-	if (!Number.isFinite(axisX)) return { error: 'on.axis: the x (picture pixels) of the axis the shape turns about' };
-	const k = metresPerPixel(u, size);
-	const ordered = pts[0][1] >= pts[pts.length - 1][1] ? pts : [...pts].reverse();
-	const bottom = Math.max(...ordered.map((p) => p[1]));
-	const top = Math.min(...ordered.map((p) => p[1]));
-	const r6 = (/** @type {number} */ v) => Math.round(v * 1e6) / 1e6;
-	return {
-		profile: ordered.map((p) => /** @type {[number, number]} */ ([r6(Math.abs(p[0] - axisX) * k), r6((bottom - p[1]) * k)])),
-		base: pixelToPlane(u, size, [axisX, bottom]),
-		height: r6((bottom - top) * k)
-	};
 }
 
 /**

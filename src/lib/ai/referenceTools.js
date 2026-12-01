@@ -1,11 +1,14 @@
-// SPIKE mac-ai-trace: THE AI AND THE REFERENCE IMAGE, the scene half (referenceCore.js is the pure half).
-//   referencePicture   screenshot {view: 'reference'}: the picture itself, as the person sees it on the
-//                      plane (crop, flips), with an optional pixel grid and an optional OVERLAY of scene
-//                      objects projected back onto it (the AI's own trace, to check it)
-//   onReference        create_vector {on: {reference}}: an outline given in the picture's pixels lands on
-//                      the plane, in the reference's frame and scale; kind 'trace' lets the app follow the edge
-//   latheOnReference   create_lathe {on: {reference, axis}}: a profile read off a side view
-//   edit_reference     calibrate by two pixels a known distance apart (#767's calibrate), the owner's row only
+// 110 reference-trace -- THE AI AND THE REFERENCE IMAGE, the scene half (referenceCore.js is the pure half).
+//   listReferences     list_scene {references: true}: each reference's FACTS, narrow, never a pixel (Free)
+//   referenceShotGate  the one way a reference's PICTURE reaches a screenshot: through the picture gate
+//                      (referenceAsk.js: the holder's yes, once per reference per app)
+//   referencePicture   screenshot {reference}: the picture itself, as the person sees it on the plane (crop,
+//                      flips), with an optional pixel grid and an optional OVERLAY of scene objects projected
+//                      back onto it (the AI's own trace, to check it)
+//   onReference        create_vector {on} / extrude_shape {on}: an outline given in the picture's pixels lands
+//                      on the plane, in the reference's frame and scale. Facts only: no pixel is read (Free)
+//   edit_reference     the app tool behind the connector's assets {action: "reference"}: set, calibrate, level;
+//                      the owner's own tab only
 // It reads the rows this page HOLDS: its own, and the ones a peer shares with the session. A row that is not
 // shared never reaches an agent that joined as a peer: sharing stays the person's switch.
 import * as THREE from 'three';
@@ -16,7 +19,7 @@ import { underlays, underlayHeight, isMine, updateUnderlay } from '../underlays'
 import { gateReferencePicture, pictureSummary } from './referenceAsk.js';
 import { callerOf } from '../agent/confirmCore.js';
 import { callerApp, gateOwner } from '../agent/confirmGate.js';
-import { REFERENCE_PICTURE_SIDE, pictureSize, sourceWindow, metresPerPixel, pixelToPlane, planeToPixel, gridStep, latheProfile } from './referenceCore.js';
+import { REFERENCE_PICTURE_SIDE, pictureSize, sourceWindow, metresPerPixel, pixelToPlane, planeToPixel, gridStep } from './referenceCore.js';
 
 export const REFERENCE_TOOL_NAMES = ['edit_reference'];
 
@@ -139,10 +142,10 @@ function planeWorld(u) {
 }
 
 /** a point of the plane's frame (metres, lifted off the picture) -> where an object goes in objectsGroup
- * @param {any} u @param {number[]} q @returns {{position: any, quaternion: any, world: number[]}} */
-function placeOnPlane(u, q) {
+ * @param {any} u @param {number[]} q @param {number} [lift] @returns {{position: any, quaternion: any, world: number[]}} */
+function placeOnPlane(u, q, lift = LIFT) {
 	const m = planeWorld(u);
-	const world = new THREE.Vector3(q[0], q[1], LIFT).applyMatrix4(m);
+	const world = new THREE.Vector3(q[0], q[1], lift).applyMatrix4(m);
 	const wq = new THREE.Quaternion().setFromRotationMatrix(m);
 	/** @type {any} */
 	const group = get(objectsGroup);
@@ -348,129 +351,85 @@ export async function referencePicture(opts) {
 	};
 }
 
-/** the picture's own pixels (no grid, no overlay), for the tracer: the source window at up to its own size
- * @param {any} u @returns {Promise<{rgba: Uint8ClampedArray, w: number, h: number}>} */
-async function pixelsOf(u) {
-	const win = sourceWindow(u);
-	const size = pictureSize(u, Math.min(2048, Math.round(Math.max(win.sw, win.sh))));
-	const canvas = await drawWindow(u, size);
-	const g = /** @type {CanvasRenderingContext2D} */ (canvas.getContext('2d'));
-	return { rgba: g.getImageData(0, 0, size[0], size[1]).data, w: size[0], h: size[1] };
-}
-
 /**
- * create_vector {on: {reference, size}}: picture pixels -> the outline on the plane.
- *   kind 'path'   vertices (and holes: [[...]]) are picture pixels
- *   kind 'trace'  at = a pixel INSIDE the thing; the app follows its edge (traceCore)
- * @param {any} a the tool's arguments
- * @returns {Promise<{rings: number[][][], holes: number, position: any, quaternion: any, world: number[], facts: any} | {error: string}>}
- *   rings in metres in the shape's own plane (outer rings first)
+ * 110 row 2: an outline given in a reference picture's PIXELS -> the same outline on the reference's plane, in its frame
+ * and scale. `create_vector {on}` and `extrude_shape {on}` both come here. It reads the reference's FACTS only (pose,
+ * size, crop), never a pixel of the picture, so nobody is asked.
+ * @param {any} on `{reference: id, size}`: `size` = the longest side of the picture the pixels are in (what the
+ *   screenshot answered as `on`; default 1024)
+ * @param {any} outline `[[x, y], ...]` picture pixels
+ * @param {any} holes `[[[x, y], ...], ...]` closed outlines cut out of it, picture pixels (optional)
+ * @param {{min?: number, lift?: number, what?: string}} [o] `min` points of the outline (default 2: an open line);
+ *   `lift`: how far off the picture the object's origin sits (a slab: half its depth); `what`: the outline's field name
+ * @returns {{rings: number[][][], holes: number, position: any, quaternion: any, world: number[], facts: any} | {error: string}}
+ *   rings in metres in the shape's own plane around its origin (the outline first, then the holes), x right, y up
  */
-export async function onReference(a) {
-	const found = rowOf(a.on?.reference);
+export function onReference(on, outline, holes, o = {}) {
+	if (typeof on?.reference !== 'string' || !on.reference) return { error: 'on: {reference: id, size} (the id from list_scene {references: true}; size as the screenshot answered it)' };
+	const found = rowOf(on.reference);
 	if ('error' in found) return { error: 'on.reference: ' + found.error };
 	const u = found.u;
-	const size = sizeFor(u, a.on?.size);
-	const inside = (/** @type {any} */ p) => Array.isArray(p) && p.length >= 2 && Number.isFinite(p[0]) && Number.isFinite(p[1]);
+	const size = sizeFor(u, on.size);
+	const what = o.what ?? 'vertices';
+	const min = o.min ?? 2;
+	const isPoint = (/** @type {any} */ p) => Array.isArray(p) && p.length >= 2 && Number.isFinite(p[0]) && Number.isFinite(p[1]);
+	if (!Array.isArray(outline) || outline.length < min || !outline.every(isPoint)) return { error: what + ': [[x, y], ...] at least ' + min + ' points in PICTURE PIXELS (x right, y down, as screenshot {reference} shows them)' };
 	/** @type {number[][][]} */
-	let px = [];
-	let holes = 0;
-	/** @type {any} */
-	let traced = null;
-	if (a.kind === 'trace') {
-		if (!inside(a.at)) return { error: 'at: [x, y], a picture pixel INSIDE the thing to trace' };
-		const { traceRegion } = await import('../vector/traceCore.js');
-		const img = await pixelsOf(u);
-		const k = img.w / size[0];
-		const t = traceRegion(img.rgba, img.w, img.h, {
-			at: [a.at[0] * k, a.at[1] * k],
-			select: a.select === 'figure' ? 'figure' : 'colour',
-			tolerance: a.tolerance,
-			contiguous: a.contiguous !== false,
-			simplify: Number.isFinite(Number(a.simplify)) ? Number(a.simplify) * k : undefined,
-			holes: a.holes !== false,
-			minWidth: Number.isFinite(Number(a.minWidth)) ? Number(a.minWidth) * k : undefined
-		});
-		if ('error' in t) return { error: t.error };
-		px = t.rings.map((ring) => ring.map((p) => [p[0] / k, p[1] / k]));
-		holes = t.holes;
-		traced = { outlines: t.outer, holes: t.holes, points: t.nodes, areaPixels: Math.round(t.area / (k * k)), colour: t.seed, backdrop: t.background };
-	} else {
-		if (!Array.isArray(a.vertices) || a.vertices.length < 2 || !a.vertices.every(inside)) return { error: 'vertices: [[x, y], ...] picture pixels (see screenshot view reference)' };
-		const extra = Array.isArray(a.holes) ? a.holes.filter((/** @type {any} */ r) => Array.isArray(r) && r.length >= 3 && r.every(inside)) : [];
-		px = [a.vertices, ...extra];
-		holes = extra.length;
-		// snap: each point placed by eye moves along the outline's normal to the nearest strong edge of the picture
-		if (a.snap && a.closed !== false) {
-			const { snapToEdge } = await import('../vector/traceCore.js');
-			const img = await pixelsOf(u);
-			const k = img.w / size[0];
-			const radius = (a.snap === true ? 10 : Math.max(1, Number(a.snap) || 10)) * k;
-			let moved = 0;
-			px = px.map((ring) => {
-				const s = snapToEdge(img.rgba, img.w, img.h, ring.map((p) => [p[0] * k, p[1] * k]), { radius, closed: true });
-				moved += s.moved;
-				return s.points.map((p) => [p[0] / k, p[1] / k]);
-			});
-			traced = { snapped: moved + ' of ' + px.flat().length + ' points moved onto an edge' };
+	const cut = [];
+	if (holes !== undefined && holes !== null) {
+		if (!Array.isArray(holes)) return { error: 'holes: a list of closed outlines, each [[x, y], ...] in picture pixels' };
+		for (let i = 0; i < holes.length; i++) {
+			if (!Array.isArray(holes[i]) || holes[i].length < 3 || !holes[i].every(isPoint)) return { error: 'holes[' + i + ']: [[x, y], ...] at least 3 points in picture pixels' };
+			cut.push(holes[i]);
 		}
 	}
+	const px = [outline, ...cut];
 	const out = px.flat().filter((p) => p[0] < -1 || p[1] < -1 || p[0] > size[0] + 1 || p[1] > size[1] + 1).length;
-	// the shape's own origin: the middle of its first ring's box, so its pivot is on the shape
-	const xs = px[0].map((p) => p[0]);
-	const ys = px[0].map((p) => p[1]);
+	// the shape's own origin: the middle of its outline's box, so its pivot is on the shape
+	const xs = outline.map((/** @type {number[]} */ p) => p[0]);
+	const ys = outline.map((/** @type {number[]} */ p) => p[1]);
 	const centre = pixelToPlane(u, size, [(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...ys) + Math.max(...ys)) / 2]);
 	const rings = px.map((ring) =>
-		ring.map((p) => {
+		ring.map((/** @type {number[]} */ p) => {
 			const q = pixelToPlane(u, size, p);
 			return [q[0] - centre[0], q[1] - centre[1]];
 		})
 	);
 	return {
 		rings,
-		holes,
-		...placeOnPlane(u, centre),
+		holes: cut.length,
+		...placeOnPlane(u, centre, o.lift),
 		facts: {
 			reference: u.id,
 			picture: size,
 			metresPerPixel: Number(metresPerPixel(u, size).toPrecision(5)),
-			...(traced ? { traced } : {}),
 			...(out ? { note: out + ' point(s) lie outside the picture (' + size[0] + ' x ' + size[1] + ' pixels): is on.size the size you were shown?' } : {})
 		}
 	};
 }
 
 /**
- * create_lathe {on: {reference, axis, size}}: profile = pixels along one side of the outline in a side view.
- * The solid stands on the plane with its axis on the picture's axis, the picture cutting it through the middle.
- * @param {any} a @returns {Promise<{profile: number[][], position: number[], quaternion: number[], facts: any} | {error: string}>}
+ * 110: the `changed` block of an answer that made objects: which, how many, and the world box they fill now (nothing
+ * was there before). The answer is read instead of a picture; a picture is for when looks matter.
+ * @param {string[]} uuids @param {Record<string, number>} [counts]
  */
-export async function latheOnReference(a) {
-	const found = rowOf(a.on?.reference);
-	if ('error' in found) return { error: 'on.reference: ' + found.error };
-	const u = found.u;
-	const size = sizeFor(u, a.on?.size);
-	let pts = a.profile;
+export function changedByCreating(uuids, counts = {}) {
 	/** @type {any} */
-	let snapped = null;
-	if (a.on?.snap && Array.isArray(pts) && pts.every((/** @type {any} */ p) => Array.isArray(p) && Number.isFinite(p[0]) && Number.isFinite(p[1]))) {
-		const { snapToEdge } = await import('../vector/traceCore.js');
-		const img = await pixelsOf(u);
-		const k = img.w / size[0];
-		const s = snapToEdge(img.rgba, img.w, img.h, pts.map((/** @type {number[]} */ p) => [p[0] * k, p[1] * k]), { radius: (a.on.snap === true ? 10 : Math.max(1, Number(a.on.snap) || 10)) * k, closed: false });
-		pts = s.points.map((p) => [p[0] / k, p[1] / k]);
-		snapped = s.moved + ' of ' + pts.length + ' points moved onto an edge';
+	const group = get(objectsGroup);
+	const box = new THREE.Box3();
+	/** @type {{uuid: string, name: string}[]} */
+	const objects = [];
+	for (const id of uuids) {
+		const obj = group?.getObjectByProperty('uuid', id);
+		if (!obj) continue;
+		obj.updateWorldMatrix(true, true);
+		box.expandByObject(obj);
+		objects.push({ uuid: id, name: String(obj.name ?? '') });
 	}
-	const r = latheProfile(u, size, Number(a.on?.axis), pts);
-	if ('error' in r) return r;
-	const m = planeWorld(u);
-	const world = new THREE.Vector3(r.base[0], r.base[1], 0).applyMatrix4(m);
-	const wq = new THREE.Quaternion().setFromRotationMatrix(m);
 	return {
-		profile: r.profile,
-		position: world.toArray(),
-		quaternion: wq.toArray(),
-		facts: { reference: u.id, picture: size, metresPerPixel: Number(metresPerPixel(u, size).toPrecision(5)), heightMetres: r.height, maxRadiusMetres: Math.max(...r.profile.map((p) => p[0])), ...(snapped ? { snapped } : {}) }
+		objects,
+		counts: { created: objects.length, ...counts },
+		bounds: { before: null, after: box.isEmpty() ? null : { min: box.min.toArray().map(r4), max: box.max.toArray().map(r4) } }
 	};
 }
 

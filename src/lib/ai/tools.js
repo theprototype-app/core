@@ -62,7 +62,7 @@ import { GEOMETRY_TOOL_NAMES, GEOMETRY_AI_TOOLS, GEOMETRY_PROMPT, geometryTool, 
 import { TEXT_TOOL_NAMES, TEXT_AI_TOOLS, TEXT_PROMPT, textTool } from './textTools.js';
 import { PATH_TOOL_NAMES, PATH_AI_TOOLS, PATH_PROMPT, pathTool } from './pathTools.js'; // 78 F4
 import { VECTOR_TOOL_NAMES, VECTOR_AI_TOOLS, VECTOR_PROMPT, vectorTool } from './vectorTools.js'; // 64-vector
-import { REFERENCE_TOOL_NAMES, REFERENCE_AI_TOOLS, referenceTool } from './referenceTools.js'; // SPIKE mac-ai-trace
+import { REFERENCE_TOOL_NAMES, REFERENCE_AI_TOOLS, referenceTool, listReferences } from './referenceTools.js'; // 110 reference-trace: the reference images
 import { LOFT_TOOL_NAMES, LOFT_AI_TOOLS, LOFT_PROMPT, loftTool } from './loftTools.js'; // 108 M3
 import { SIMPLIFY_TOOL_NAMES, SIMPLIFY_AI_TOOLS, SIMPLIFY_PROMPT, simplifyTool } from './simplifyTools.js'; // 102 M1
 import { shapePose } from './shapeBatchCore.js';
@@ -985,7 +985,7 @@ const TOOL_NAMES = [
 	...TEXT_TOOL_NAMES, // 64-text TX7: create_text, list_fonts (textTools.js)
 	...PATH_TOOL_NAMES, // 78 F4: create_path (pathTools.js)
 	...VECTOR_TOOL_NAMES, // 64-vector: create_vector (vectorTools.js)
-	...REFERENCE_TOOL_NAMES, // SPIKE mac-ai-trace: edit_reference
+	...REFERENCE_TOOL_NAMES, // 110 row 6: edit_reference (the connector lists it as assets {action: "reference"})
 	...LOFT_TOOL_NAMES, // 108 M3: create_loft, check_shapes (loftTools.js)
 	...SIMPLIFY_TOOL_NAMES, // 102 M1: simplify_mesh (simplifyTools.js)
 	...LOOK_TOOL_NAMES, // 85 L1-L5 (lookTools.js)
@@ -1307,7 +1307,7 @@ async function runAiTool(rawName, rawArgs, opts) {
 				// 107b-small (S1): the scene notes (the notes drawer's list, with replies)
 				if (args && args.notes !== undefined && args.notes !== false) return (await import('./propPaths/index.js')).readNotes(args.notes);
 				// 110 row 1: the reference images' facts (no pixels: the picture is screenshot {reference}, which asks)
-				if (args && args.references === true) return (await import('./referenceTools.js')).listReferences({ limit: args.limit, cursor: args.cursor });
+				if (args && args.references === true) return listReferences({ limit: args.limit, cursor: args.cursor });
 				// 55 (1.48.1): narrowed reads
 				// mcp-diorama2 (28): near / bounds test origins, or world mesh bounds (by)
 				for (const k of /** @type {const} */ (['near', 'bounds']))
@@ -1535,7 +1535,7 @@ async function runAiTool(rawName, rawArgs, opts) {
 				// 64-vector: flat vector shapes and SVG text (vectorTools.js)
 				return await vectorTool(name, args);
 			case 'edit_reference':
-				// SPIKE mac-ai-trace: calibrate a reference image (referenceTools.js)
+				// 110 row 6: set, calibrate and level a reference image, the owner's tab only (referenceTools.js)
 				return await referenceTool(name, args);
 			case 'create_loft':
 			case 'check_shapes':

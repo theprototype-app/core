@@ -920,6 +920,59 @@ export function dismissToastById(id) {
   toastStore.update((list) => list.filter((entry) => !(entry && entry.id === id)));
 }
 
+// decision-toasts-sweep: A DECISION SOMEBODY ELSE WAITS ON (another device, an agent, the connector). A plain action
+// toast closes itself after 15 s (Toasts.svelte autoDismiss), which left the waiting side with nobody able to answer
+// (#768-3, the session proposal). An ask is one STICKY card per ask id (a second ask under the same id replaces it in
+// place) whose buttons also stay on its notification-history entry; only the answer (a press in either place) or the
+// asking side's withdrawal (withdrawAskToast) takes it away. tests/unit/decisionToasts.test.js keeps every ask on it.
+/** @type {Map<string, string>} ask id -> its notification-history entry id */
+const askEntries = new Map();
+/** @param {string} id */
+function dropAskButtons(id) {
+  const entry = askEntries.get(id);
+  if (!entry) return;
+  askEntries.delete(id);
+  notificationActions.update((m) => {
+    if (!(entry in m)) return m;
+    const next = { ...m };
+    delete next[entry];
+    return next;
+  });
+}
+/**
+ * @param {string} id the ask's own id (one card per ask)
+ * @param {string} text @param {{label: string, action: () => void}[]} actions
+ * @param {(() => void)=} onDismiss the card's close (also runs on a press); the history buttons stay after a bare close
+ */
+export function showAskToast(id, text, actions, onDismiss) {
+  dropAskButtons(id);
+  const wrapped = actions.map((a) => ({
+    ...a,
+    action: () => {
+      dropAskButtons(id);
+      dismissToastById(id);
+      a.action();
+    }
+  }));
+  showInfoToast(id, text, wrapped, onDismiss);
+  const entry = pushNotification(text, 'action');
+  if (entry) {
+    askEntries.set(id, entry);
+    notificationActions.update((m) => ({ ...m, [entry]: wrapped }));
+  }
+}
+/** The asking side withdrew the ask (it stopped, left, expired, or the subject is gone): the card and its history
+ * buttons go, and `notice` (when given) says why as an ordinary toast. @param {string} id @param {string=} notice */
+export function withdrawAskToast(id, notice) {
+  dropAskButtons(id);
+  dismissToastById(id);
+  if (notice) showToast(notice);
+}
+/** is the ask `id` still on screen @param {string} id */
+export function askToastOpen(id) {
+  return get(toastStore).some((entry) => entry && typeof entry === 'object' && entry.id === id);
+}
+
 /** 26-B: the uuids of an inbound object batch still outstanding. Typed, because it is
  * now WRITTEN as an array (the old code spliced in place and re-assigned), and
  * `writable([])` alone infers `never[]`. */

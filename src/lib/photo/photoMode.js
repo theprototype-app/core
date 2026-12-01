@@ -16,7 +16,7 @@
 // got; after this person presses Stop twice on one sender, that sender is refused for the session (Undo).
 // `photoreq` is rate-limited like a chat line (peerRateLimit) and sits off the viewer role floor.
 import { writable, get } from 'svelte/store';
-import { peers, showToast } from '../../stores/appStore';
+import { peers, showToast, showAskToast, withdrawAskToast } from '../../stores/appStore';
 import { globalCamera, globalRenderer, isVRMode } from '../../stores/sceneStore';
 import { peerFacts } from '$lib/peerFacts.js';
 import { peerName } from '$lib/peerActions.js';
@@ -292,7 +292,10 @@ export async function onPhotoMessage(data, from) {
 	const ctl = new AbortController();
 	const who = personName(peerName(from), from) || 'someone in this session';
 	answering = { id: data.id, from, ctl };
-	showToast('Rendering a photo for ' + who + '…', [
+	// decision-toasts-sweep: the asker waits on this render (its progress and its photo), and Stop is the only way to end
+	// it here, so the card is sticky for the render's whole life (it used to close after 15 s, long before a big photo)
+	const cardId = 'photo-render:' + from + ':' + String(data.id);
+	showAskToast(cardId, 'Rendering a photo for ' + who + '…', [
 		{
 			label: 'Stop',
 			action: () => {
@@ -320,6 +323,7 @@ export async function onPhotoMessage(data, from) {
 	} catch (e) {
 		reply({ error: String(/** @type {any} */ (e)?.message ?? e).slice(0, 200) });
 	} finally {
+		withdrawAskToast(cardId); // the photo went, failed or was stopped (here or by the asker): the card's job is over
 		answering = null;
 		cooldownUntil.set(from, Date.now() + PEER_COOLDOWN_MS);
 	}

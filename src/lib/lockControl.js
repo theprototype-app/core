@@ -1,6 +1,6 @@
 import { get, writable } from 'svelte/store';
 import { lockedObjects, objectsGroup, TControls, selectedObject, selectedObjects } from '../stores/sceneStore';
-import { peers, showToast, closeSelectionInspector } from '../stores/appStore';
+import { peers, showToast, closeSelectionInspector, showAskToast, withdrawAskToast } from '../stores/appStore';
 import { selectObject, applySelectionSet, deselectObject } from './objectActions';
 import { registerLockModeHooks, clearEditTimers, resetLockMode, lockOnEdit, lockMode } from './lockMode';
 import { sessionHost } from './connectionState';
@@ -54,13 +54,41 @@ export function applyLockRequest(data, from) {
 	if (!heldByMe(data.uuid)) return;
 	if (!requestLimiter.allow(from, data.uuid, Date.now())) return;
 	const objectName = get(objectsGroup)?.getObjectByProperty('uuid', data.uuid)?.name ?? 'object';
-	showToast(nameOf(from) + ' asks to control "' + objectName + '"', [
-		{ label: 'Approve', action: () => releaseLock(data.uuid) },
+	// decision-toasts-sweep: the asker waits (controlAsked) until this answer comes, so the card is sticky, one per
+	// asker and object; it used to close after 15 s and leave the asker waiting with nobody able to answer
+	const id = lockAskId(from, data.uuid);
+	lockAsks.set(id, { uuid: data.uuid, from });
+	showAskToast(id, nameOf(from) + ' asks to control "' + objectName + '"', [
+		{ label: 'Approve', action: () => (lockAsks.delete(id), releaseLock(data.uuid)) },
 		{
 			label: 'Deny',
-			action: () => peer.send({ type: 'lockdenied', uuid: data.uuid, to: from })
+			action: () => (lockAsks.delete(id), peer.send({ type: 'lockdenied', uuid: data.uuid, to: from }))
 		}
-	]);
+	], () => lockAsks.delete(id));
+	watchLockAsks();
+}
+
+/** the take-control asks open here: card id -> what it asks @type {Map<string, {uuid: string, from: string}>} */
+const lockAsks = new Map();
+/** @param {string} from @param {string} uuid */
+export const lockAskId = (from, uuid) => 'lock-ask:' + from + ':' + uuid;
+/** Withdraw every open ask the predicate names (the lock is no longer ours, or the asker left).
+ * @param {(a: {uuid: string, from: string}) => boolean} which */
+function withdrawLockAsks(which) {
+	for (const [id, a] of [...lockAsks]) {
+		if (!which(a)) continue;
+		lockAsks.delete(id);
+		withdrawAskToast(id);
+	}
+}
+let lockAskWatch = false;
+/** an ask is moot once we no longer hold its object, whichever way the lock went (release, idle let-go, reject) */
+function watchLockAsks() {
+	if (lockAskWatch) return;
+	lockAskWatch = true;
+	myLocks.subscribe(() => {
+		if (lockAsks.size) withdrawLockAsks((a) => !heldByMe(a.uuid));
+	});
 }
 
 /** Give up our own lock on an object and tell everyone @param {string} uuid */
@@ -246,6 +274,7 @@ export function flushParked() {
 
 /** a peer left: its parked edits go with it @param {string} peerId */
 export function dropPeerLockState(peerId) {
+	withdrawLockAsks((a) => a.from === peerId); // the asker left: nobody waits on the answer
 	forgetLink(peerId);
 	for (const [key, entry] of parked) if (key.startsWith(peerId + '\n')) (clearTimeout(entry.timer), parked.delete(key));
 	for (const key of rejectAt.keys()) if (key.startsWith(peerId + '\n')) rejectAt.delete(key);

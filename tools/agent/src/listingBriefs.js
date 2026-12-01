@@ -100,7 +100,7 @@ export const ACTION_BRIEF = Object.freeze({
 	list_sequences: 'Read sequences.',
 	create_sequence: 'A whole cutscene in one call; shots = a shot list it plays, style = a sheet.',
 	edit_sequence: 'Change or delete a sequence; shots and style apply again.',
-	key_object: 'Keys with easing on a whole object: motion, look, shape (deform / form); style = a sheet for how every move plays.', // 111 deform: the shape keys
+	key_object: 'Keys with easing on a whole object: motion, look, shape (deform / form); space absolute | relative; style = a sheet for how every move plays.', // 111 deform: the shape keys
 	list_clips: "An object's clips, or a .tpanim's.",
 	play_clip: "Play or stop a clip for everyone.",
 	edit_clip: 'Put on, trim, split, join, loop, re-key or bake (a script\'s bone poses) a .tpanim.',

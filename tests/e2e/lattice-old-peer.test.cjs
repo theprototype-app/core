@@ -162,7 +162,7 @@ h.run(async () => {
 		return { ok, names: window.__ox.names(), blocks: window.__ox.blocks() };
 	}, saved);
 	h.check(NAMES.every((n) => opened.names.includes(n)), 'file.1 the older build opens the scene: every object is there (' + opened.names.join(', ') + ')');
-	for (const n of NAMES) h.check(JSON.stringify(opened.blocks[n]) === JSON.stringify(made[n]), `file.2 ${n}: the older build holds its block untouched`);
+	for (const n of NAMES) h.check(!!made[n] && JSON.stringify(opened.blocks[n]) === JSON.stringify(made[n]), `file.2 ${n}: the older build holds its block untouched`);
 	const dialog = await O.page.locator('[role="dialog"], [role="alertdialog"]').filter({ hasText: /newer/i }).count();
 	h.check(dialog === 0, 'file.3 it opens without a "newer format" question (the lattice is an additive revision)');
 	const resaved = await O.page.evaluate(async () => JSON.stringify(await window.__tp.test.v1.sessions.buildSessionPayload('lattice-old-peer')));
@@ -176,7 +176,7 @@ h.run(async () => {
 	}, resaved);
 	await frames(N.page, 45);
 	const after = await blocksOf(N.page);
-	for (const n of NAMES) h.check(JSON.stringify(after[n]) === JSON.stringify(made[n]), `file.4 ${n}: its lattice survives the older build's save byte for byte` + (after[n] ? '' : ' (GONE)'));
+	for (const n of NAMES) h.check(!!made[n] && JSON.stringify(after[n]) === JSON.stringify(made[n]), `file.4 ${n}: its lattice survives the older build's save byte for byte` + (after[n] ? '' : ' (GONE)'));
 	const st = await lat(N.page, 'latticeRuntime', 'latticeStats');
 	const plain = await N.page.evaluate(() => window.__lx.plainDraws);
 	h.check(back.ok !== false && st.owners === 4, `file.5 opened here again, all four are bent (${st.owners} owners, ${st.meshes} meshes)`);
@@ -193,7 +193,7 @@ h.run(async () => {
 	await h.eventually(() => O.page.evaluate(() => window.__ox.names()), (names) => NAMES.every((n) => names.includes(n)), 'session.1 the older build receives the four objects', 90000);
 	await O.page.waitForTimeout(1500);
 	const joined = await O.page.evaluate(() => window.__ox.blocks());
-	for (const n of NAMES) h.check(JSON.stringify(joined[n]) === JSON.stringify(after[n]), `session.2 ${n}: it holds the block it joined with`);
+	for (const n of NAMES) h.check(!!after[n] && JSON.stringify(joined[n]) === JSON.stringify(after[n]), `session.2 ${n}: it holds the block it joined with`);
 	const ballNow = await N.page.evaluate(() => window.__lx.byName('Ball'));
 	// a live edit here: the older build has no applier for it
 	await lat(N.page, 'latticeActions', 'presetLattice', ballNow, 'twist', 0.7, 'y');

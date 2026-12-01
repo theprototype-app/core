@@ -380,7 +380,7 @@ const FOLLOW_SNAP = 3;
  * world pose between frames; without one (a bake, a test) it is a plain copy. Frame-rate independent: after
  * `damp` seconds the owner has covered 63 % of the way, whatever the frame rate.
  * @param {THREE.Object3D} owner @param {THREE.Object3D} targetNode @param {Constraint} c @param {number} weight
- * @param {{memo?: any, dt?: number}} opts
+ * @param {{memo?: any, dt?: number, stale?: boolean}} opts
  */
 function applyFollow(owner, targetNode, c, weight, opts) {
 	copyWorld(targetNode, c).decompose(_fp, _fq, _fs);

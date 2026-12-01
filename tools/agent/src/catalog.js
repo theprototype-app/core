@@ -9,7 +9,7 @@
 
 import { mapHostTools, bridgeTools, connectorOnlyTools, BRIDGE_TOOL_NAMES } from './mcpTools.js';
 import { DIET, CONSENT, askFirstSchema, brief, dietSchema, leanSchema, sentences, shareFields } from './listingDiet.js';
-import { CONNECTOR_BRIEF, ACTION_BRIEF, DESCRIBED_ACTIONS, FIELDS_KEPT, WHOLE_FIELDS } from './listingBriefs.js';
+import { CONNECTOR_BRIEF, ACTION_BRIEF, DESCRIBED_ACTIONS, FIELDS_KEPT, LEAN_FIELDS, WHOLE_FIELDS } from './listingBriefs.js';
 
 /** Bump when the catalog's SHAPE changes (not when tools change). 2 = titles + annotations. */
 export const CATALOG_FORMAT = 2;
@@ -556,6 +556,18 @@ export const HELPED = Object.freeze(['status', 'screenshot', 'where_are_users'])
  * them to hand back, so their listing stays whole */
 const WHOLE = new Set([...BRIDGE_TOOL_NAMES, ...connectorOnlyTools().map((t) => t.name), 'what_can_you_do'].filter((n) => !HELPED.includes(n)));
 
+/** a schema with the fields named in `names` (at any depth) listed lean (leanSchema) @param {any} s @param {Set<string>} names @returns {any} */
+function leanFields(s, names) {
+	if (!names.size || !s || typeof s !== 'object') return s;
+	if (Array.isArray(s)) return s.map((x) => leanFields(x, names));
+	return Object.fromEntries(
+		Object.entries(s).map(([k, v]) => [
+			k,
+			k === 'properties' && v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([n, f]) => [n, names.has(n) ? leanSchema(f) : leanFields(f, names)])) : leanFields(v, names)
+		])
+	);
+}
+
 /**
  * 107 T0 — a standalone tool as the connector lists it: its written brief (listingBriefs.js), or its own text when
  * that is short, else its first sentences; field descriptions shortened; and where anything was shortened, the call
@@ -569,7 +581,8 @@ export function listedTool(t) {
 	const written = /** @type {Record<string, string>} */ (CONNECTOR_BRIEF)[t.name];
 	const short = withConsent(own, written ?? (size <= DIET.tool ? own : brief(own, DIET.tool - 80)));
 	const whole = new Set([...WHOLE_FIELDS].filter((f) => f.startsWith(t.name + '.')).map((f) => f.slice(t.name.length + 1)));
-	const inputSchema = dietSchema(t.inputSchema, DIET.ownField, '', DIET.inner, whole);
+	const lean = new Set([...LEAN_FIELDS].filter((f) => f.startsWith(t.name + '.')).map((f) => f.slice(t.name.length + 1)));
+	const inputSchema = leanFields(dietSchema(t.inputSchema, DIET.ownField, '', DIET.inner, whole), lean);
 	const cut = short !== own || JSON.stringify(inputSchema) !== JSON.stringify(t.inputSchema);
 	const pointer = 'All of it: ' + helpCall(t.name) + '.';
 	return { ...t, description: cut && !short.includes(helpCall(t.name)) ? short + ' ' + pointer : short, inputSchema };

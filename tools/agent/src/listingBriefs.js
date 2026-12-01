@@ -19,7 +19,7 @@ export const CONNECTOR_BRIEF = Object.freeze({
 	probe:
 		'Read what is UNDER a point, without changing anything: the height of the ground straight under an x/z (a terrain, a floor, a table top), its surface normal and which object it is, and the water there (surface level, depth). Use it before placing things "on the ground", "on the water" or along a slope. at: [x, z] for one point, points: [[x, z], …] (up to 64) for many, ray: {from, dir, max} for the first thing a ray meets. list_scene {near} answers "which objects are around here".',
 	rig:
-		'Rig motion: constraints that pose an object, a child part or a bone (part) every frame, on every peer. look_at = aim an axis at the target (a piston at its rod end); copy / parent = follow it; limit = turn only between two angles (x / y / z: [min, max] degrees); two_bone_ik = the part reaches the target, its two parents bend (a leg); ik_chain = a tail; walk = the object walks on its legs (no target; what moves it sets the speed); servo = a joint goes to an angle `to` (mode length: a slide to a length) at `speed` and holds it, the same move on every peer; stroke = on the joint driving a piston, it stops where the piston (target to end) leaves range [min, max]; damped_follow = parent with a lag (ears); spring_chain = the tip and joints above it swing on springs, no target (a tail). Parts turn about their own origin: make joints pivot groups (edit_shape {action: "pivot_group"}), not a pivot point. set = add (kind) or change (id), one undo step. Recipes (hydraulic arm, a leg reaching a point, a bug that crawls, an excavator arm): what_can_you_do {"tool": "rig"}.',
+		'Rig motion: constraints that pose an object, a child part or a bone (part) every frame, on every peer. look_at = aim an axis at the target; copy / parent = follow it; limit = turn only between two angles (x / y / z: [min, max] degrees); two_bone_ik = the part reaches the target, two parents bend (a leg); ik_chain = a tail; walk = the object walks on its legs (no target); servo = a joint goes to an angle `to` (mode length: a slide) at `speed` and holds it; stroke = on the joint driving a piston, stops where the piston (target to end) leaves range [min, max]; damped_follow = parent with a lag (ears); spring_chain = a tail that swings, no target. Parts turn about their own origin: make joints pivot groups (edit_shape {action: "pivot_group"}), not a pivot point. set = add (kind) or change (id), one undo step. Recipes, spring fields: what_can_you_do {"tool": "rig"}.',
 	// 108 C1 (108-characters): the automatic brief kept only the parts sentence, so a character was moved bone by bone
 	animate_parts:
 		'Animate a model\'s named parts, and pose characters. action: parts (default) = one clip of keys on named parts (tracks [{part, keys: [{t, rot: [x, y, z] degrees, pos, scale}]}], offsets from rest: a rotor spins, a door opens; or a rig\'s bones by name). pose = a rigged humanoid by joint name, kept as one clip: joints {rightUpperArm: "up", rightLowerArm: [0, 0, 30], hips: {move: [0, -0.3, 0]}} (a direction points the bone, [x, y, z] turns it in degrees); a bone never moves by update_objects. joints = what it has. apply = another character\'s clip (from + clip) or a clip file. locomotion = the Locomotion preset. One undo step each. clip = read a clip\'s tracks and key counts.',
@@ -134,6 +134,13 @@ export const DESCRIBED_ACTIONS = Object.freeze(
 
 /** field descriptions the listing keeps whole, by `tool.field` (the innermost name): the table a first call needs */
 export const WHOLE_FIELDS = Object.freeze(new Set(['create_objects.params']));
+
+/**
+ * fields the listing carries LEAN, by `tool.field` (the innermost name): the name and any enum stay (the contract), the
+ * type, limits and prose are what_can_you_do {tool} (the fine schema); the tab checks the call against it either way.
+ * 96 R6 (claude:9, 1 Dec): a new kind's tuning fields are one line in the brief, their detail on demand.
+ */
+export const LEAN_FIELDS = Object.freeze(new Set(['rig.damp', 'rig.stiffness', 'rig.damping', 'rig.gravity', 'rig.max_offset']));
 
 /**
  * 107b-tier3 — THE THIRD TIER. A rarer (lean) action whose field list would cost at least DIET.askFirst bytes lists NO

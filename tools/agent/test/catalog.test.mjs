@@ -223,6 +223,12 @@ check('catalog.json: 78 adds create_shape {path}, no new connector name', (() =>
 	const total = list.reduce((/** @type {number} */ n, /** @type {any} */ t) => n + size(JSON.stringify({ name: t.name, description: t.description, inputSchema: t.inputSchema, annotations: t.annotations })), 0);
 	console.log('     the connector listing: ' + list.length + ' tools, ' + total + ' bytes (budget ' + LISTING_BUDGET + ')');
 	check('diet: the connector listing fits the budget (107 T0 110 KB, raised once to 125 KB in 107b-int-1, to 135 KB in 107b-int-3, then the 108 union ratchets it to 128,000)', total <= LISTING_BUDGET);
+	// 96 R6 (claude:9, 1 Dec): a LEAN_FIELDS field is listed by name only; its type and limits stay in the fine schema what_can_you_do answers
+	{
+		const listedRig = list.find((/** @type {any} */ t) => t.name === 'rig')?.inputSchema?.properties?.constraints?.items?.properties ?? {};
+		const fineRig = fineBy.get('rig')?.inputSchema?.properties?.constraints?.items?.properties ?? {};
+		check('diet: rig spring fields are listed lean (name only) and the fine schema keeps their limits', ['damp', 'stiffness', 'damping', 'gravity', 'max_offset'].every((n) => JSON.stringify(listedRig[n]) === '{}' && typeof fineRig[n]?.maximum === 'number') && listedRig.weight?.maximum === 1);
+	}
 	/** every field path of a schema, with its enum @param {any} s @param {string} at @param {Map<string, string>} into */
 	const paths = (s, at, into) => {
 		if (!s || typeof s !== 'object') return into;

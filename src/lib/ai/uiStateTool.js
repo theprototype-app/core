@@ -34,7 +34,8 @@ import {
 	targetOf,
 	TARGET_WORDS,
 	grantsList,
-	SNAPSHOT_MAX
+	SNAPSHOT_MAX,
+	uiStateViews
 } from './uiStateCore.js';
 
 const MAX_SELECTION = 20;
@@ -250,14 +251,17 @@ export async function uiState(_args) {
 					? { object: objectRef(sel[sel.length - 1]) }
 					: {})
 			};
-	const [device, quality, camera, shader, timeline, grants, panels] = await Promise.all([
+	const [device, quality, camera, shader, timeline, grants, panels, editing] = await Promise.all([
 		deviceView(),
 		qualityView(),
 		cameraView(),
 		shaderView(),
 		timelineView(),
 		grantsView(),
-		panelsView()
+		panelsView(),
+		// 110-mesh-words: the mesh tools register this view (uiStateCore `uiStateViews`): this lazy module imports nothing
+		// of theirs, so no chunk is split off the tools' graph
+		(uiStateViews.editing ? uiStateViews.editing() : Promise.resolve(null)).catch(() => null)
 	]);
 	let budgetTarget = null;
 	try {
@@ -272,6 +276,8 @@ export async function uiState(_args) {
 		},
 		inspector,
 		flow: flowView(),
+		// 110-mesh-words: the mesh open in Edit Mesh and the person's own pick
+		...(editing ? { editing: { ...editing, object: objectRef(editing.object) } } : {}),
 		...(shader ? { shader } : {}),
 		...(timeline ? { timeline } : {}),
 		camera,

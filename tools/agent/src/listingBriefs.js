@@ -51,7 +51,8 @@ export const ACTION_BRIEF = Object.freeze({
 	create_path: 'A Path object guards patrol along, animals wander or a camera rides: points are WORLD positions (each may wait, set a speed, jump or fire an event); walkers = object uuids that walk it at once.',
 	create_vector: 'A flat VECTOR SHAPE standing in the scene (a logo, a sign, a star): kind rect / ellipse / star / polygon, path = your own outline, or svg = an SVG file as text; fill, stroke, depth.',
 	set_geometry: 'Reshape objects in place (uuid, transform, material and flows kept): a primitive\'s params (the keys list_scene shows under geometry) or its TYPE (box → Cylinder). A hand-edited mesh needs force: true.',
-	edit_mesh: 'Model a mesh like Edit Mesh: ops on selected faces or vertices; the whole-mesh ops (symmetrize, merge, recalc_normals, triangulate, quads) need none. An op without its own select goes on with what the previous face op left selected (the cap of an extrude). ops: [] previews faces / vertices.',
+	// 110-mesh-words: edges, the select words, transform, loops around an axis, picked / changed (600 bytes allowed)
+	edit_mesh: 'Model a mesh like Edit Mesh: ops on selected faces, edges or vertices; the whole-mesh ops (symmetrize, merge, recalc_normals, triangulate, quads) need none. select takes words too: loop, ring, border ("top" = the rim of the top faces), grow, shrink, invert, linked, island, world {box}, like. Edges: bevel {width}, dissolve, slide, extrude, fill. transform {scale, rotate {axis, angle}, offset, along, pivot} moves the pick. loop_cut {around: "x", cuts} = loops around that axis. An op without its own select goes on with what the previous op left selected. ops: [] previews; a select answers picked, an edit changed.',
 	// 107b-small (S1)
 	align_objects: 'Line objects up, or space 3+ evenly, on one world axis.',
 	boolean_objects: 'Cut one mesh out of another, join two, or keep their overlap.',
@@ -77,7 +78,7 @@ export const ACTION_BRIEF = Object.freeze({
 	uv_islands: "One object's UV islands and their overlap on a slot, in counts and bounds (20 at a time). To see them: screenshot view uv.",
 	transform_uv: 'Move, rotate, scale or flip the mapping of faces or islands, in UV-view numbers (the image on the faces goes the opposite way). One undo step; a mesh too large to sync is refused first.',
 	take_photo: 'A PHOTO of the person\'s current view: a path-traced still, rendered in their tab in seconds to a minute; their view never moves. For a photo or render they ask for; to check your work use screenshot.',
-	ui_state: 'What the person sees in THEIR OWN tab, read-only: selection, what the Inspector, Flow editor, Shader editor and Timeline show, their camera, device, Quality, panels and the permissions they granted you.',
+	ui_state: 'What the person sees in THEIR OWN tab, read-only: selection, what the Inspector, Flow editor, Shader editor and Timeline show, their camera, device, Quality, panels, their Edit Mesh pick and the permissions they granted you.',
 	scene_stats: 'The person\'s Statistics and Profiler numbers as text: triangles, draw calls, textures, lights, frame time average and p95, memory, the heaviest objects, the Budget verdict. action read (default), compare, snapshot, diff, target.',
 	// 108 U1: run {tree, point}
 	ui_tree: "The controls in the person's open panels (role, name, state, value, id); panel = one in full, since = only changes. Secrets read (hidden).",

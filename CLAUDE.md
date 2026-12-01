@@ -3431,6 +3431,12 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   on `online`, never an error. e2e: `h.routeSkies` (OPT-IN — a route disables the context's HTTP cache) serves them
   from a local packs checkout. Suites: vitest `toolStatus` (incl. the storage migration); e2e `tools-connections`,
   `sky-cdn`.
+  PRODUCTION SKIES COME FROM OUR OWN CDN since 1.89 (sky-cdn-own): both cloud env files of the deploying checkout set
+  `VITE_HDRI_BASE=https://cdn.theprototype.app/sky/v1` (R2 tp-community `sky/v1/hdri/` + sums + credits) AND
+  `VITE_CSP_EXTRA_CONNECT=https://cdn.theprototype.app` (never `VITE_CSP_CONNECT_SRC`: it REPLACES the default
+  connect-src). SKY FILES ARE VERSIONED PATHS: new or changed content goes to `sky/v2` (then point VITE_HDRI_BASE at
+  it), NEVER overwrite a file under an existing `v<n>` (served 1 y immutable). Standing post-deploy row: 5 skies x 3
+  tiers load from cdn.theprototype.app on the live site, 0 sky requests to jsDelivr, no CSP report.
 - **ROADMAP 78 F4 + F9 (78-path) — THE PATH OBJECT.** A Path is a SPLINE OBJECT (`userData.spline`) whose record
   carries a `path` block `{version, mode: loop|pingpong|once|random, speed, smooth, showInPlay, preview, seed}` plus
   optional per-point extras: the POINT's own `wait`/`event`/`facing`, and the SPAN LEAVING it (point k owns k→k+1)

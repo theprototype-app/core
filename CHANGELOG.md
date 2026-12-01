@@ -58,6 +58,7 @@
 - Faster start in the editor: the object right-click menu and the shape key rows load in the background once the editor is up. The first right-click still opens the menu. <!-- 102-boot-diet-4 (#703) -->
 
 ### Fixes
+- The bundled skies now load from our own CDN (cdn.theprototype.app) instead of jsDelivr, so a third-party package size limit can no longer break them. <!-- sky-cdn-own (deploy env VITE_HDRI_BASE) -->
 - On a slow or busy device, a player who started walking the moment Play opened could walk out of the level through walls that had not been built yet. Players now wait until the level's walls exist (usually a second or two; never more than 30 s). <!-- mac-walls-load-hold on #716 / #719 -->
 - A guest joining a shared game could load the physics engine several times at once; on a busy device that could corrupt the guest's walls or crash the tab. It now loads once. <!-- mac-walls-load-hold -->
 - A guest whose host stops the game right as they press Play is no longer left standing. <!-- mac-walls-load-hold -->

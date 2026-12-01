@@ -1519,7 +1519,7 @@ async function runAiTool(rawName, rawArgs, opts) {
 			case 'boolean_objects':
 			case 'convert_to_mesh':
 				// 85 G1-G6 (+ mcp-shapes: create_shapes, many in one call): shape and model objects (geometryTools.js)
-				return await geometryTool(name, args, createOne);
+				return await geometryTool(name, args, createOne, opts); // 110-mesh-session: edit_mesh {session} reads opts.person
 			case 'create_text':
 			case 'list_fonts':
 				// 64-text TX7: 3D text objects and their fonts (textTools.js)

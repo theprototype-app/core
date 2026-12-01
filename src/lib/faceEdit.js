@@ -1622,6 +1622,33 @@ export function restoreElementSelection() {
 	return true;
 }
 
+/**
+ * 110-mesh-session: light up a pick in the OPEN session the way the person's own pick is lit (the AI's edit_mesh
+ * {session}, in the person's tab). Faces = triangle indices, edges = welded edge keys, vertices = local positions
+ * (the vertex session re-finds its handles, meshEdit's `reselect`). No selection-history entry: the call's edit is the
+ * undo step, and a Ctrl+Z must not stop on the AI's pick first.
+ * @param {'faces'|'edges'|'vertices'} mode @param {any[]} picks @returns {boolean} whether a session took it
+ */
+export function showSessionPick(mode, picks) {
+	if (mode === 'vertices') {
+		const hooks = editHooks.vertexSelectionHistory;
+		if (!hooks?.snapshot?.()) return false;
+		hooks.reselect?.({ anchor: null, members: picks.map((p) => new THREE.Vector3(p[0], p[1], p[2])) });
+		return true;
+	}
+	if (!FS.object) return false;
+	interruptOpAdjust();
+	if (mode === 'edges') {
+		edgeEditSelected.set(picks.filter((k) => !!edgeEndpoints(k)));
+		refreshEdgeOverlay();
+	} else {
+		faceEditSelectedTris.set(picks.filter((ti) => hasTri(FS.frame, ti)));
+		refreshFaceOverlay();
+	}
+	if (typeof window !== 'undefined' && get(faceEditOp) === 'move') attachFaceGizmo();
+	return true;
+}
+
 /** Put back what this mode had, unless the geometry changed underneath.
  * @param {'faces'|'edges'} mode */
 export function restoreSelection(mode) {

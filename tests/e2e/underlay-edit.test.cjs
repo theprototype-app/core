@@ -2,7 +2,8 @@
 // (two viewport clicks on the picture + the real length), the gizmo on a proxy (Move / Rotate /
 // Scale through Scene's real gizmo hooks: no object selected, no `move` sent), the numeric fields,
 // Lay flat / Stand up, Lock, Flip, Crop and Grayscale — and a shared row carrying the new fields
-// to a peer, read-only there.
+// to a peer, read-only there. Follow-up (section 8): the calibrate markers, Esc on a calibration and
+// on a gizmo drag, the undo answer (outside undo: no step, Undo leaves it) and the row's Reset.
 const h = require('./helpers.cjs');
 
 const store = (name) => `(() => { let v; window.__tp.test.v1.${name}.subscribe((x) => (v = x))(); return v; })()`;
@@ -47,7 +48,8 @@ const plane = (page) =>
 	page.evaluate(() => {
 		const s = window.__tp.test.v1;
 		const get = (st) => { let v; st.subscribe((x) => (v = x))(); return v; };
-		const m = get(s.globalScene)?.getObjectByName('reference-underlays')?.children[0];
+		// the image planes are named underlay:<id> (the layer also holds the calibrate markers)
+		const m = get(s.globalScene)?.getObjectByName('reference-underlays')?.children.find((c) => c.name.startsWith('underlay:'));
 		if (!m) return null;
 		const t = m.material.map;
 		return { scale: m.scale.toArray(), position: m.position.toArray(), offset: t.offset.toArray(), repeat: t.repeat.toArray(), gray: m.userData.gray === true, visible: m.visible };
@@ -303,6 +305,159 @@ h.run(async () => {
 	const grey = await centrePixel(P);
 	h.check((await row(P)).gray === true && (await plane(P)).gray, 'Grayscale sets the row and the plane');
 	h.check(!reddish(grey) && Math.max(...grey) - Math.min(...grey) < 12, `...and the same pixel renders grey (${grey})`);
+
+	// ---- 8. (follow-up) calibrate markers, Esc, the undo answer, Reset ------------------------------
+	const markers = () =>
+		P.evaluate(() => {
+			const s = window.__tp.test.v1;
+			const get = (st) => { let v; st.subscribe((x) => (v = x))(); return v; };
+			const g = get(s.globalScene)?.getObjectByName('underlay-calibrate');
+			return g ? { visible: g.visible, ...g.userData } : null;
+		});
+	const captures = () => P.evaluate(() => { let v; window.__tp.test.v1.captureStack.captureStack.subscribe((x) => (v = x))(); return v.map((c) => c.id); });
+	const pose3 = (r) => ({ position: r.position, quaternion: r.quaternion, width: r.width });
+	const samePose = (a, b) => close(a.position, b.position, 1e-6) && close(a.quaternion, b.quaternion, 1e-6) && Math.abs(a.width - b.width) < 1e-6;
+	// 8a. the two picked points show as markers, with the measured line and its length
+	let r8 = await row(P);
+	await P.locator(`${W} [data-ul="calibrate"]`).click();
+	h.check((await captures()).includes('ref-calibrate'), 'calibrating is on the capture stack (the banner says so, Esc is its)');
+	let mk = await markers();
+	h.check(!!mk && mk.visible === false && mk.points.length === 0, `no markers before the first click (${JSON.stringify(mk)})`);
+	await P.mouse.click(cx - 100, cy);
+	await h.eventually(markers, (m) => m?.visible && m.points.length === 1 && !m.line && !m.label, 'the first point shows as a marker (no line yet)');
+	await P.waitForTimeout(250);
+	await P.mouse.click(cx + 100, cy);
+	await h.eventually(markers, (m) => m?.visible && m.points.length === 2 && m.line && m.label, 'the second point: two markers, the line between them and its length label');
+	mk = await markers();
+	const c8 = (await gz(P)).calibrate;
+	const len8 = Math.hypot(...[0, 1, 2].map((i) => c8.points[1][i] - c8.points[0][i]));
+	h.check(close(mk.points.flat(), c8.points.flat(), 1e-9) && Math.abs(mk.length - len8) < 1e-9, `...drawn at the picked points, labelled with their distance (${mk.length?.toFixed(3)} m)`);
+	h.check((await P.locator(`${W} [data-ul="cal-status"]`).innerText()).includes(String(Math.round(len8 * 1000) / 1000)), '...the same length the window reads');
+	// 8b. Esc cancels a calibration: nothing changed
+	await P.keyboard.press('Escape');
+	await h.eventually(() => gz(P), (d) => !d.calibrate, 'Esc cancels the calibration');
+	h.check(samePose(await row(P), pose3(r8)), '...and the picture is as it was');
+	mk = await markers();
+	h.check(mk.visible === false && !(await captures()).includes('ref-calibrate'), '...the markers go and the capture is off the stack');
+	await P.locator(`${W} [data-ul="calibrate"]`).click();
+	await P.mouse.click(cx - 100, cy);
+	await P.waitForTimeout(250);
+	await P.mouse.click(cx + 100, cy);
+	await h.eventually(() => gz(P), (d) => d.calibrate?.points.length === 2, '(a second calibration, two points)');
+	await P.locator(`${W} [data-ul="cal-length"]`).fill('123');
+	await P.locator(`${W} [data-ul="cal-length"]`).press('Escape');
+	await h.eventually(() => gz(P), (d) => !d.calibrate, 'Esc in the length field cancels it too');
+	h.check(samePose(await row(P), pose3(r8)), '...with the length typed but not applied: nothing changed');
+
+	// 8c. Esc cancels a gizmo drag: a REAL pointer drag on the gizmo, Esc with the button still down
+	await aim(P, [r8.position[0] + 6, 8, r8.position[2] + 6], r8.position);
+	await P.locator(`${W} [data-ul="gizmo-translate"]`).click();
+	await h.eventually(() => gz(P), (d) => d.attached && d.mode === 'translate', '(the gizmo on the picture, Move)');
+	await P.waitForTimeout(200);
+	const at = await P.evaluate(() => {
+		const s = window.__tp.test.v1;
+		const get = (st) => { let v; st.subscribe((x) => (v = x))(); return v; };
+		const tc = get(s.TControls);
+		const cam = get(s.globalCamera);
+		const el = get(s.globalRenderer).domElement.getBoundingClientRect();
+		const v = new s.THREE.Vector3().setFromMatrixPosition(tc.object.matrixWorld).project(cam);
+		return [el.x + ((v.x + 1) / 2) * el.width, el.y + ((1 - v.y) / 2) * el.height];
+	});
+	const tcAxis = () => P.evaluate(() => { let v; window.__tp.test.v1.TControls.subscribe((x) => (v = x))(); return { axis: v.axis, dragging: v.dragging }; });
+	// find a handle: the centre first, then a few steps out along the screen
+	let grab = null;
+	for (const [dx, dy] of [[0, 0], [2, 2], [-3, 3], [6, 0], [0, -6], [12, 0], [-12, 0], [0, 12], [0, -12], [20, 0], [-20, 0], [0, 20], [0, -20], [30, 8], [-30, 8], [40, 0], [-40, 0], [0, 40], [0, -40]]) {
+		await P.mouse.move(at[0] + dx, at[1] + dy, { steps: 2 });
+		await P.waitForTimeout(60);
+		if ((await tcAxis()).axis) {
+			grab = [at[0] + dx, at[1] + dy];
+			break;
+		}
+	}
+	h.check(!!grab, `the pointer finds a gizmo handle (${grab ? 'axis ' + (await tcAxis()).axis : 'none'})`);
+	if (grab) {
+		const before = pose3(await row(P));
+		await P.mouse.down();
+		await P.mouse.move(grab[0] + 60, grab[1] + 40, { steps: 6 });
+		await P.waitForTimeout(150);
+		const mid = await row(P);
+		h.check((await tcAxis()).dragging && !close(mid.position, before.position, 1e-3), `a real drag moves the picture (${mid.position.map((v) => v.toFixed(2))})`);
+		await P.keyboard.press('Escape');
+		await P.waitForTimeout(100);
+		h.check(!(await tcAxis()).dragging, 'Esc ends the drag with the button still down');
+		h.check(samePose(await row(P), before), `...and the picture is back where the drag began (${(await row(P)).position.map((v) => v.toFixed(3))})`);
+		await P.mouse.move(grab[0] + 140, grab[1] + 90, { steps: 6 });
+		await P.mouse.up();
+		await P.waitForTimeout(200);
+		const g8 = await gz(P);
+		h.check(samePose(await row(P), before), '...moving on and letting go changes nothing more');
+		h.check(g8.attached && g8.target === r8.id && !g8.dragStart, '...the gizmo stays on the picture, ready for the next drag');
+		h.check(close(g8.proxy.position, before.position, 1e-4) && close(g8.proxy.scale, [1, 1, 1]), `...its proxy re-seated on the picture at scale 1 (${g8.proxy.position.map((v) => v.toFixed(3))})`);
+	}
+	// a scale drag too: Esc puts the WIDTH back (drag driven on the proxy, Esc a real key)
+	await P.locator(`${W} [data-ul="gizmo-scale"]`).click();
+	const wBefore8 = (await row(P)).width;
+	await P.evaluate(() => {
+		const s = window.__tp.test.v1;
+		const get = (st) => { let v; st.subscribe((x) => (v = x))(); return v; };
+		const tc = get(s.TControls);
+		tc.axis = 'X';
+		tc.dragging = true; // the setter sends dragging-changed
+		tc.object.scale.multiplyScalar(1.7);
+		tc.object.updateMatrixWorld(true);
+		tc.dispatchEvent({ type: 'change' }); // Scene follows the proxy on `change`
+		tc.dispatchEvent({ type: 'objectChange' });
+	});
+	h.check(Math.abs((await row(P)).width / wBefore8 - 1.7) < 1e-3, '(a scale drag in progress widens the picture)');
+	await P.keyboard.press('Escape');
+	await P.waitForTimeout(100);
+	h.check(Math.abs((await row(P)).width - wBefore8) < 1e-9 && !(await tcAxis()).dragging, `Esc during a scale drag puts the width back (${(await row(P)).width.toFixed(3)})`);
+	await P.locator(`${W} [data-ul="gizmo-scale"]`).click(); // put it away
+
+	// 8d. the undo answer: a reference image is OUTSIDE undo — a gizmo move, a flip, a crop and a
+	// calibration record nothing, and Undo leaves the picture alone
+	const undoLen = () => P.evaluate(() => { let v; window.__tp.test.v1.history.undoStack.subscribe((x) => (v = x))(); return v.length; });
+	const n0 = await undoLen();
+	await P.locator(`${W} [data-ul="gizmo-translate"]`).click();
+	await gizmoDrag(P, { move: [0.5, 0, 0.25] });
+	await P.locator(`${W} [data-ul="gizmo-translate"]`).click();
+	const nMove = await undoLen();
+	await P.locator(`${W} [data-ul="flip-y"]`).click();
+	const nFlip = await undoLen();
+	await P.locator(`${W} [data-ul="crop-top"]`).fill('10'); // (the crop fold is open since section 6)
+	await P.locator(`${W} [data-ul="crop-top"]`).press('Enter');
+	await P.waitForTimeout(150);
+	const nCrop = await undoLen();
+	await aim(P, [r8.position[0], 10, r8.position[2] + 0.01], r8.position);
+	await P.locator(`${W} [data-ul="calibrate"]`).click();
+	await P.mouse.click(cx - 60, cy);
+	await P.waitForTimeout(250);
+	await P.mouse.click(cx + 60, cy);
+	await h.eventually(() => gz(P), (d) => d.calibrate?.points.length === 2, '(a calibration, two points)');
+	await P.locator(`${W} [data-ul="cal-length"]`).fill('3');
+	await P.locator(`${W} [data-ul="cal-apply"]`).click();
+	await P.waitForTimeout(200);
+	const nCal = await undoLen();
+	h.check(nMove === n0 && nFlip === n0 && nCrop === n0 && nCal === n0, `gizmo move, flip, crop and calibrate add NO undo step (stack ${n0} -> ${nMove}/${nFlip}/${nCrop}/${nCal})`);
+	const edited = await row(P);
+	h.check(edited.flipY === true && !!edited.crop && !samePose(edited, pose3(r8)), '(the picture is changed four ways)');
+	await P.evaluate(() => window.__tp.test.v1.history.undo());
+	await P.waitForTimeout(200);
+	const afterUndo = await row(P);
+	h.check(samePose(afterUndo, pose3(edited)) && afterUndo.flipY === true && close(afterUndo.crop, edited.crop), 'Undo does not touch the reference image');
+	await P.evaluate(() => window.__tp.test.v1.history.redo());
+	// 8e. ...so the row's Reset is the way back: to how it was when the window opened
+	const reset = P.locator(`${W} [data-ul="reset"]`);
+	h.check(await reset.isEnabled(), 'Reset is on once the picture has changed');
+	await reset.click();
+	await P.waitForTimeout(200);
+	const back = await row(P);
+	h.check(samePose(back, pose3(u0)) && back.mode === u0.mode && Math.abs(back.opacity - u0.opacity) < 1e-9, `Reset puts place and size back to how it was added (width ${back.width.toFixed(3)} = ${u0.width.toFixed(3)})`);
+	h.check(['flipX', 'flipY', 'crop', 'gray'].every((k) => !(k in back)), `...and flip, crop and grayscale (fields absent again: ${Object.keys(back).join(',')})`);
+	h.check(!(await reset.isEnabled()), '...after which Reset has nothing to do');
+	// what section 7 starts from: grayscale on
+	await P.locator(`${W} [data-ul="gray"]`).check();
+	await P.waitForTimeout(150);
 
 	// ---- 7. shared: the fields travel, read-only on the peer ----------------------------------------
 	await P.locator(`${W} [data-ul="flip-x"]`).click();

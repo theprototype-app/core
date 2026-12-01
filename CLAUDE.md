@@ -2709,7 +2709,13 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   (Scene asks `underlayCalibrateClick` ahead of its gizmo guard, the snapAnchorPicking shape), the window asks the real
   length, and the picture scales by real / measured about the FIRST point. Lock pins the pose only (gizmo, numeric fields,
   Lay flat / Stand up, size, height, calibrate); flip, crop, grayscale and opacity stay. No undo by design: a reference
-  image is a working aid outside the scene's history. Suites `underlay` + `underlay-edit`.
+  image is a working aid outside the scene's history (no step recorded, Undo leaves it). Instead (follow-up): Esc DURING
+  a gizmo drag ends it via three's `pointerUp(null)` and writes the drag's start pose (a capture keydown listener lives
+  only while dragging); calibrating is a capture-stack entry `ref-calibrate` (captureModes.js), so Esc / the banner
+  cancel it, and Esc in the length field too; the row's RESET writes `editSnapshot` (place, size, opacity, flip, crop,
+  gray) taken when the window opened (`markUnderlayBaselines`; rows added later from when they came). While calibrating
+  the layer draws the points, the line and its length (group `underlay-calibrate` inside `reference-underlays`: find the
+  image planes by name `underlay:<id>`, not `children[0]`). Suites `underlay` + `underlay-edit`.
 - **ROADMAP 33 — FUNCTIONAL PACK ITEMS (33-anim-core, contract P2)** (`behaviorCore.js` pure + vitest, `packBehavior.js`).
   **NOTHING AUTOPLAYS**: an animated import registers with its clip selected and NOT playing (the first play schedules
   the action). A pack row (or a GLB's `scene.extras.behavior`; the row wins) may carry `behavior {type: door|toggle|

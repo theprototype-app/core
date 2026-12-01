@@ -61,7 +61,8 @@ const layer = (page) =>
 		});
 		return {
 			found: !!root,
-			meshes: (root?.children ?? []).map((m) => ({ id: m.userData.underlay, visible: m.visible, opacity: m.material.opacity, owner: m.userData.owner, layer: m.layers.mask })),
+			// the image planes (underlay:<id>); 81 X4's calibrate markers live in the same layer
+			meshes: (root?.children ?? []).filter((m) => m.name.startsWith('underlay:')).map((m) => ({ id: m.userData.underlay, visible: m.visible, opacity: m.material.opacity, owner: m.userData.owner, layer: m.layers.mask })),
 			inObjects
 		};
 	});
@@ -121,7 +122,7 @@ h.run(async () => {
 	const ray = await P.evaluate(() => {
 		const s = window.__tp?.test.v1;
 		const get = (st) => { let v; st.subscribe((x) => (v = x))(); return v; };
-		const mesh = get(s.globalScene).getObjectByName('reference-underlays').children[0];
+		const mesh = get(s.globalScene).getObjectByName('reference-underlays').children.find((c) => c.name.startsWith('underlay:'));
 		const rc = new s.THREE.Raycaster(new s.THREE.Vector3(0, 5, 0), new s.THREE.Vector3(0, -1, 0));
 		const twin = new s.THREE.Mesh(mesh.geometry, mesh.material);
 		twin.position.copy(mesh.position);

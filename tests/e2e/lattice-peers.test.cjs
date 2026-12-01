@@ -88,6 +88,12 @@ h.run(async () => {
 	await onB(ball, (s) => sameShape(s, undoneA), '2.5 B: the plain mesh and the lattice are back');
 	await h.eventually(() => C.page.evaluate((u) => window.__lx.shape(u), ball), (s) => sameShape(s, undoneA), '2.6 the peer who joined after the Apply converges too (it never held the plain mesh: the undo carried it)', 30000);
 	h.check(JSON.stringify(await C.page.evaluate((u) => window.__lx.block(u), ball)) === JSON.stringify(await A.page.evaluate((u) => window.__lx.block(u), ball)), '2.7 with the same block');
+	await frames(C.page, 30);
+	const plainC = await C.page.evaluate(() => window.__lx.plainDraws);
+	h.check(plainC === 0, `2.8 and it never drew the ball undeformed while it held a lattice (${plainC} plain draws since it opened)`);
+	const errsC = h.pageErrors(C);
+	h.check(errsC.length === 0, 'no page error on C' + (errsC.length ? ': ' + String(errsC[0]).slice(0, 300) : ''));
+	await h.closePeer(C); // at most four pages at a time in one slot
 
 	// ------------------------------------------------------------------------------------------------------------
 	console.log('== 3 a group and an animated model reach a late joiner deformed');
@@ -154,8 +160,9 @@ h.run(async () => {
 	await frames(D.page, 30);
 	const plainD = await D.page.evaluate(() => window.__lx.plainDraws);
 	h.check(plainD === 0, `3.2 and no frame on the late joiner drew one of them undeformed (${plainD} plain draws since it opened)`);
-	const plainC = await C.page.evaluate(() => window.__lx.plainDraws);
-	h.check(plainC === 0, `3.3 nor on the peer that was connected while they were made (${plainC} plain draws)`);
+	const errsD = h.pageErrors(D);
+	h.check(errsD.length === 0, 'no page error on D' + (errsD.length ? ': ' + String(errsD[0]).slice(0, 300) : ''));
+	await h.closePeer(D);
 
 	// ------------------------------------------------------------------------------------------------------------
 	console.log('== 4 a block made with a newer version, on the wire');
@@ -200,7 +207,7 @@ h.run(async () => {
 	h.check(now5?.ok === true, '5.5 and Apply goes through: ' + JSON.stringify(now5));
 
 	h.check(bad.length === 0, 'no shader error in any console' + (bad.length ? ': ' + bad[0].slice(0, 300) : ''));
-	for (const [P, n] of [[A, 'A'], [B, 'B'], [C, 'C'], [D, 'D']]) {
+	for (const [P, n] of [[A, 'A'], [B, 'B']]) {
 		const errs = h.pageErrors(P);
 		h.check(errs.length === 0, `no page error on ${n}` + (errs.length ? ': ' + String(errs[0]).slice(0, 300) : ''));
 	}

@@ -95,7 +95,7 @@ h.run(async () => {
 	h.check(/profile, top right/.test((await A.page.locator('#connect-claude .cc-text').textContent()) ?? ''), 'the window says to sign in from the profile, top right');
 	// 78 PL10: one wording: signed out, step 2 names the button the user sees (Sign in to connect), not Connect Claude
 	const step2Out = (await A.page.locator('#connect-claude-step-2').textContent()) ?? '';
-	h.check(/press Sign in to connect/.test(step2Out) && !/press Connect here/.test(step2Out), `signed out: step 2 names the Sign in to connect button (${step2Out.trim().slice(0, 90)})`);
+	h.check(/press Sign in to connect/.test(step2Out) && !/press Connect AI here/.test(step2Out), `signed out: step 2 names the Sign in to connect button (${step2Out.trim().slice(0, 90)})`);
 	h.check((await A.page.locator('#ai-header-signin').count()) === 0, 'the welcome carries the button: none in the header too');
 	await pressOpensProfile(A.page, '#connect-claude-signin', 'welcome');
 	h.check((await read(A.page, 'aiAssistantHidden')) === '', 'on a desktop the AI window stays open behind the pop-up');
@@ -110,7 +110,7 @@ h.run(async () => {
 	await button.waitFor({ state: 'visible', timeout: 10000 });
 	h.check((await read(A.page, 'aiAssistantHidden')) === '' && (await A.page.locator('#connect-claude-signin').count()) === 0, 'after sign-in the same window shows the Connect button');
 	h.check((await A.page.locator('#connect-claude').count()) === 1, 'one connector control (the top row stands down while the welcome shows)');
-	h.check(((await button.textContent()) ?? '').trim() === 'Connect', 'the button reads Connect (it names no app)');
+	h.check(((await button.textContent()) ?? '').trim() === 'Connect AI', 'the button reads Connect AI (one name everywhere)');
 	// the AI app's half: two short steps, Claude picked first, the link one press away
 	const step1 = (await A.page.locator('#connect-claude-step-1').textContent()) ?? '';
 	h.check((await A.page.locator('#connect-claude-app-claude').getAttribute('aria-pressed')) === 'true' && /Add theprototype to your AI app/.test(step1) && /Add custom connector/.test(step1) && step1.includes('https://theprototype.app/mcp'), `step 1 shows both ways (${step1.trim().slice(0, 90)})`);
@@ -160,7 +160,7 @@ h.run(async () => {
 	h.check(copySeen.status.includes('Copied'), `a polite live region says Copied (${[...new Set(copySeen.status)].join(' / ')})`);
 	await A.page.waitForFunction((b) => document.querySelector('#connect-claude-copy svg')?.getAttribute('class') === b, iconBefore, { timeout: 4000 }).catch(() => {});
 	h.check((await copyIcon()) === iconBefore && !(await A.page.locator('#connect-claude-step-1 [role="status"]').textContent()), 'after 2 s it turns back');
-	h.check(/press Connect here/.test((await A.page.locator('#connect-claude-step-2').textContent()) ?? ''), 'step 2 says to approve in the app, then press Connect here');
+	h.check(/press Connect AI here/.test((await A.page.locator('#connect-claude-step-2').textContent()) ?? ''), 'step 2 says to approve in the app, then press Connect AI here');
 	await axe(A.page, '#ai-welcome', 'AI welcome (signed in)');
 	await A.page.screenshot({ path: path.join(OUT, 'n1-welcome.png') }).catch(() => {});
 

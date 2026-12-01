@@ -36,10 +36,10 @@ describe('89 appName', () => {
 	});
 	it('close words: Claude reads as CLOSE_WORDS, another app is named, the button is Connect in the AI window', () => {
 		for (const r of Object.keys(CLOSE_WORDS)) expect(closeWords(r, 'Claude')).toBe(CLOSE_WORDS[r]);
-		expect(closeWords('revoked', 'ChatGPT')).toBe('ChatGPT’s access was revoked (Settings ▸ AI ▸ Connected apps). Press Connect in the AI window to connect again.');
+		expect(closeWords('revoked', 'ChatGPT')).toBe('ChatGPT’s access was revoked (Settings ▸ AI ▸ Connected apps). Press Connect AI in the AI window to connect again.');
 		// mac-connect-any-ai: no close words name a "Connect Claude" button any more (the button names no app)
 		for (const r of Object.keys(CLOSE_WORDS)) expect(CLOSE_WORDS[r]).not.toMatch(/Connect Claude/);
-		expect(closeWords('replaced', 'ChatGPT')).toBe('ChatGPT is now connected in another tab. Press Connect in this tab’s AI window to bring it back here.');
+		expect(closeWords('replaced', 'ChatGPT')).toBe('ChatGPT is now connected in another tab. Press Connect AI in this tab’s AI window to bring it back here.');
 		expect(closeWords('replaced', 'AI app')).toMatch(/^AI app is now connected in another tab/);
 		expect(closeWords('refused', 'ChatGPT')).toBe(CLOSE_WORDS.refused);
 		expect(closeWords('nope', 'ChatGPT')).toBeUndefined();
@@ -58,7 +58,12 @@ describe('89 appName', () => {
 		expect(CONNECTOR_IDLE.who).toBe('Claude');
 		expect(connectorLine({ ...CONNECTOR_IDLE, phase: 'connected' })).toBe('Claude connected · this tab');
 		expect(connectorLine({ ...CONNECTOR_IDLE, phase: 'connected', who: 'ChatGPT' })).toBe('ChatGPT connected · this tab');
-		expect(connectorLine({ ...CONNECTOR_IDLE, phase: 'pairing', who: 'AI app' })).toBe('Connecting AI app…');
+		// the pairing line: the app when a grant names it, else this tab; never Claude as a fallback
+		expect(connectorLine({ ...CONNECTOR_IDLE, phase: 'pairing', who: 'ChatGPT' })).toBe('Connecting ChatGPT…');
+		expect(connectorLine({ ...CONNECTOR_IDLE, phase: 'pairing' })).toBe('Connecting this tab…');
+		expect(connectorLine({ ...CONNECTOR_IDLE, phase: 'connecting', who: '' })).toBe('Connecting this tab…');
+		expect(connectorLine({ ...CONNECTOR_IDLE, phase: 'pairing', who: 'AI app' })).toBe('Connecting this tab…');
+		expect(connectorLine({ ...CONNECTOR_IDLE, phase: 'pairing', who: 'Claude', connections: [{ id: 'g', client: 'Claude', app: 'Claude', scopes: [], lastUsed: 1 }] })).toBe('Connecting Claude…');
 		expect(connectorLine({ ...CONNECTOR_IDLE, phase: 'reconnecting', who: '' })).toBe('Claude reconnecting…');
 	});
 });

@@ -29,6 +29,7 @@ import {
 } from '../animatedImports';
 import { decodeTpanim, tpToThreeClip, bindHumanoid, clipFit } from './format.js';
 import { stripRootMotion } from './clipOps.js';
+import { shapeLayerClip, layerBindKey } from './clipLayers.js';
 import { humanoidMapOf } from './humanoidMap.js';
 import { registerSceneAssetSource } from '../sceneAssets';
 
@@ -147,18 +148,21 @@ export async function attachClipAssets(uuid) {
 	const refs = clipRefsOf(root);
 	pruneClipActions(uuid, new Set(refs.map((r) => r.name)));
 	setClipPlayback(uuid, refs); // 57 M8: speed / play-once per ref
+	// 96 R5: a ref's mask / additive flag are part of what its bind depends on
+	const keyOf = (/** @type {any} */ r) => r.hash + '|' + (r.mode ?? '') + layerBindKey(r);
 	for (const ref of refs) {
-		const key = ref.hash + '|' + (ref.mode ?? '');
+		const key = keyOf(ref);
 		if (clipAssetKey(uuid, ref.name) === key) continue;
 		const tp = await loadClip(ref.hash, uuid);
 		if (!tp) continue;
 		if (tp.humanoid && !characterRig) characterRig = await import('../humanoid/humanoidRig.js');
 		// the refs may have moved on while the bytes decoded
-		if (!clipRefsOf(root).some((r) => r.hash === ref.hash && r.name === ref.name && (r.mode ?? '') === (ref.mode ?? ''))) continue;
+		if (!clipRefsOf(root).some((r) => r.name === ref.name && keyOf(r) === key)) continue;
 		// 57 M3: In place strips the root's travel at bind time (the file is untouched); Moving keeps it
 		const shaped = ref.mode === 'inplace' && tp.rootMotion !== 'inplace' ? stripRootMotion(tp) : tp;
 		const clip = bindClip(shaped, root, ref.name);
-		if (clip) addClipAction(uuid, clip, ref.hash, key);
+		// 96 R5: the mask keeps the masked branches' tracks, additive makes it a delta (on the BOUND clip)
+		if (clip) addClipAction(uuid, shapeLayerClip(clip, root, ref), ref.hash, key);
 	}
 }
 
@@ -202,8 +206,9 @@ export function removeClipAsset(uuid, name) {
 }
 
 /**
- * Change one ref's per-clip settings (57 M8: rename / loop / speed) — one undo step.
- * @param {string} uuid @param {string} name @param {{name?: string, loop?: boolean, speed?: number, mode?: 'inplace'|'moving'}} patch
+ * Change one ref's per-clip settings (57 M8: rename / loop / speed; 96 R5: mask / additive / layer /
+ * weight — pass `mask: []`, `additive: false`, `layer: false` or `weight: 1` to clear one) — one undo step.
+ * @param {string} uuid @param {string} name @param {{name?: string, loop?: boolean, speed?: number, mode?: 'inplace'|'moving', mask?: string[], additive?: boolean, layer?: boolean, weight?: number}} patch
  */
 export function updateClipRef(uuid, name, patch) {
 	const root = rootOf(uuid);

@@ -1829,7 +1829,7 @@ export const AI_TOOLS = [
 		function: {
 			name: 'animate_parts',
 			description:
-				"Animate a model's NAMED PARTS (child nodes from list_scene: a rotor, a door, a lid) with one clip — e.g. spin a rotor: tracks [{part: 'rotor', keys: [{t: 0, rot: [0, 0, 0]}, {t: 1, rot: [0, 360, 0]}]}], loop true. Keys are offsets from each part's rest pose (mode 'relative', the default; 'absolute' = local values). rot is Euler degrees [x, y, z]; pos metres [x, y, z]; scale a factor. The clip is saved as a .tpanim file, plays on every peer, and is one undo step.",
+				"Animate a model's NAMED PARTS (child nodes from list_scene: a rotor, a door, a lid — or the BONES of an imported rig by their exact names: 'Head', 'mixamorig:LeftArm') with one clip — e.g. spin a rotor: tracks [{part: 'rotor', keys: [{t: 0, rot: [0, 0, 0]}, {t: 1, rot: [0, 360, 0]}]}], loop true. Keys are offsets from each part's rest pose (mode 'relative', the default; 'absolute' = local values). rot is Euler degrees [x, y, z]; pos metres [x, y, z]; scale a factor. The clip is saved as a .tpanim file, plays on every peer, and is one undo step. On a rig that already plays a clip (a walk), pass layer: true to play this one OVER it on the keyed bones only (additive: true adds it as an offset instead of replacing those bones; weight 0..1). A part name that is not found is listed in missing, and the error lists the model's node names.",
 			parameters: {
 				type: 'object',
 				properties: {
@@ -1860,7 +1860,10 @@ export const AI_TOOLS = [
 					},
 					loop: { type: 'boolean', description: 'repeat (default true); false = play once and hold' },
 					mode: { type: 'string', enum: ['relative', 'absolute'] },
-					play: { type: 'boolean', description: 'start it now (default true)' }
+					play: { type: 'boolean', description: 'start it now (default true)' },
+					layer: { type: 'boolean', description: 'play OVER the current clip on the keyed parts only (default false = it becomes the clip)' },
+					additive: { type: 'boolean', description: 'with layer: add the keys as an offset to the pose under it' },
+					weight: { type: 'number', description: 'with layer: 0..1 how much of it shows (default 1)' }
 				},
 				required: ['object', 'clip', 'tracks']
 			}

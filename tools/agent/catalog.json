@@ -485,6 +485,26 @@
 										"type": "number"
 									}
 								},
+								"move": {
+									"type": "array",
+									"items": {
+										"type": "number"
+									},
+									"description": "slide it by [x,y,z] metres along the orientation's axes"
+								},
+								"turn": {
+									"type": "array",
+									"items": {
+										"type": "number"
+									},
+									"description": "turn it by [x,y,z] radians about the orientation's axes"
+								},
+								"resize": {
+									"description": "a factor, or [x,y,z] on its own axes. [x,y,z] along the orientation's axes is taken only when they are the object's own axes (else refused: a transform cannot hold a skew)."
+								},
+								"orientation": {
+									"description": "\"world\" | \"local\" | {face: {object, normal, point}}. The frame move / turn / resize act in: local = its own axes; face = that face's frame (Z its normal, X / Y along its edges), with normal ([x,y,z] or up|down|left|right|front|back) and point in that object's own space."
+								},
 								"color": {
 									"type": "string",
 									"description": "hex #rrggbb"
@@ -1467,6 +1487,9 @@
 									},
 									"minItems": 3,
 									"maxItems": 3
+								},
+								"orientation": {
+									"description": "\"local\" | \"world\" | \"normal\" | {face}. The frame of a vertex move's offset: normal = Z along the pick's normal; a face as in update_objects."
 								},
 								"factor": {
 									"type": "number"
@@ -10025,6 +10048,26 @@
 											"type": "number"
 										}
 									},
+									"move": {
+										"type": "array",
+										"items": {
+											"type": "number"
+										},
+										"description": "slide it by [x,y,z] metres along the orientation's axes"
+									},
+									"turn": {
+										"type": "array",
+										"items": {
+											"type": "number"
+										},
+										"description": "turn it by [x,y,z] radians about the orientation's axes"
+									},
+									"resize": {
+										"description": "a factor, or [x,y,z] on its own axes. …"
+									},
+									"orientation": {
+										"description": "\"world\" | \"local\" | {face: {object, normal, point}}. …"
+									},
 									"color": {
 										"type": "string",
 										"description": "hex #rrggbb"
@@ -11374,6 +11417,9 @@
 												},
 												"minItems": 3,
 												"maxItems": 3
+											},
+											"orientation": {
+												"description": "\"local\" | \"world\" | \"normal\" | {face}. …"
 											},
 											"factor": {
 												"type": "number"

@@ -462,6 +462,7 @@
 		"agent-conformance": 200,
 		"agent-diorama2": 360,
 		"agent-geometry": 46,
+		"agent-orientations": 120,
 		"agent-host-leaves": 180,
 		"agent-level-proof": 360,
 		"agent-look": 240,

@@ -4,7 +4,7 @@
 // plane), the heading of the view, and the fallbacks: the scene's spawn, then the camera's own eye.
 import { describe, it, expect } from 'vitest';
 import * as THREE from 'three';
-import { playHereSpawnFrom, headingOf, surfaceBelowIn, notGround } from '../../src/lib/playHereCore.js';
+import { playHereSpawnFrom, headingOf, surfaceBelowIn, notGround, groundedStartFloor } from '../../src/lib/playHereCore.js';
 
 const EYE = 1.7;
 const GROUND_ON = { enabled: true, height: 0 };
@@ -126,6 +126,21 @@ describe('playHereSpawnFrom', () => {
 		const root = scene(box(30, -40, 5));
 		expect(playHereSpawnFrom({ eye: [30, 12, -40], yaw: 0 }, below(root, GROUND_ON), spawn, EYE, null).position[1]).toBeCloseTo(5);
 		expect(playHereSpawnFrom({ eye: [30, 12, -40], yaw: 0 }, below(root, GROUND_ON), spawn, EYE).source).toBe('surface');
+	});
+});
+
+describe('groundedStartFloor (who gets the ground start)', () => {
+	it('the built-in walk of a grounded scene: the ground plane height, else 0', () => {
+		expect(groundedStartFloor({ grounded: true, walker: false, ground: { enabled: true, height: 2 } })).toBe(2);
+		expect(groundedStartFloor({ grounded: true, walker: false, ground: { enabled: false, height: 2 } })).toBe(0);
+		expect(groundedStartFloor({ grounded: true, ground: null })).toBe(0);
+	});
+	it('a walk Character Controller owns its height: the surface rule (null)', () => {
+		expect(groundedStartFloor({ grounded: true, walker: true, ground: { enabled: true, height: 0 } })).toBeNull();
+	});
+	it('a scene that lets the player fly: the surface rule (null)', () => {
+		expect(groundedStartFloor({ grounded: false, walker: false, ground: { enabled: true, height: 0 } })).toBeNull();
+		expect(groundedStartFloor()).toBeNull();
 	});
 });
 

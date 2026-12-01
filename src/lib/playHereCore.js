@@ -32,6 +32,20 @@ export function playHereSpawnFrom(view, surfaceBelow, fallback, eyeHeight, groun
 	return { position: [x, y - eyeHeight, z], yaw, source: 'camera' };
 }
 
+/**
+ * The floor a Play here start is put on, or null for the surface rule. Only the BUILT-IN walk of a grounded scene
+ * has one: its pin holds the eye at the scene's eye height over that floor whatever is under the camera, so the
+ * start belongs there too. A walk Character Controller owns its height (its floor is whatever it stands on: a slab,
+ * a hill) and a scene that lets the player fly starts where the view is: both keep the surface under the eye.
+ * @param {{grounded?: boolean, walker?: boolean, ground?: {enabled?: boolean, height?: number} | null}} facts
+ *   `grounded`: playSettings' verdict; `walker`: a walk Character Controller is in force; `ground`: the physics ground plane
+ * @returns {number | null}
+ */
+export function groundedStartFloor({ grounded, walker, ground } = {}) {
+	if (grounded !== true || walker === true) return null;
+	return ground?.enabled ? Number(ground.height ?? 0) || 0 : 0;
+}
+
 /** the heading of an orientation — rotation.y in YXZ order, which stays right when the view looks
  * straight down (a forward vector has no horizontal part there) @param {any} quaternion */
 export function headingOf(quaternion) {

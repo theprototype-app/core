@@ -13,7 +13,8 @@ import {
 	SVG_MAX_ELEMENTS,
 	SVG_MAX_EXPANDED,
 	SVG_MAX_DEPTH,
-	SVG_MAX_REF_DEPTH
+	SVG_MAX_REF_DEPTH,
+	SVG_MAX_CSS
 } from '../../src/lib/svg/svgSanitize.js';
 import { checkSvgText } from '../../src/lib/vector/vectorSvgSafety.js';
 
@@ -563,4 +564,188 @@ describe('fuzz', () => {
 		}
 		expect(accepted).toBeGreaterThan(300);
 	}, 60000);
+});
+
+// mac-81-svg-2 (claude:9 on #765): on receive the sanitiser runs on a PEER's bytes, so no input under the
+// size cap may make it slow. Each row is a worst case for one loop or pattern, built to the full 2 MB (or to
+// the largest style sheet that is read); sanitizeSvg and isSanitisedSvg (the receive check) must each
+// finish it in under 250 ms.
+describe('worst-case time (2 MB adversarial inputs)', () => {
+	const LIMIT_MS = 250;
+	/** `head` + `unit` repeated + `tail`, as close to SVG_MAX_BYTES as whole units allow (all ASCII) */
+	const full = (head, unit, tail) => head + unit.repeat(Math.floor((SVG_MAX_BYTES - head.length - tail.length) / unit.length)) + tail;
+	const OPEN = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">';
+	const style = (unit) => full(`${OPEN}<style>`, unit, '</style></svg>');
+	/** a style sheet of `unit` repeated to just under SVG_MAX_CSS, after `body` */
+	const css = (unit, body = '', after = '') => `${OPEN}${body}<style>${unit.repeat(Math.floor((SVG_MAX_CSS - after.length) / unit.length))}${after}</style></svg>`;
+	const CASES = [
+		['CSS: "/*a" with no close (comment strip)', style('/*a')],
+		['CSS: "a{}" with no ";" (indexOf ; per turn)', style('a{}')],
+		['CSS: ";" with one "{" at the end (indexOf { per turn)', full(`${OPEN}<style>`, ';', '{}</style></svg>')],
+		['CSS: one rule with a huge selector list', full(`${OPEN}${'<g/>'.repeat(4900)}<style>`, 'a,', 'a{fill:red}</style></svg>')],
+		['CSS: "*" rules x many decls on 4 900 elements', full(`${OPEN}${'<rect/>'.repeat(4900)}<style>`, '*{fill:red;stroke:blue;opacity:.5;stroke-width:2}', '</style></svg>')],
+		['CSS: unclosed "{" nest', style('{')],
+		// the same shapes at the largest style sheet that is READ (just under SVG_MAX_CSS), so the loops after the cap run
+		['CSS at the cap: "/*a" with no close', css('/*a')],
+		['CSS at the cap: "a{}" with no ";"', css('a{}')],
+		['CSS at the cap: ";" with one "{" at the end', css(';', '', '{}')],
+		['CSS at the cap: one rule with a huge selector list, 4 900 elements', css('a,', '<g/>'.repeat(4900), 'a{fill:red}')],
+		['CSS at the cap: "*" rules on 4 900 elements', css('*{fill:red;stroke:blue;opacity:.5;stroke-width:2}', '<rect/>'.repeat(4900))],
+		['CSS at the cap: ".c" rules on 4 900 elements that do not match', css('.c{fill:red}', '<rect/>'.repeat(4900))],
+		['CSS at the cap: ".c.x" rules on 4 900 class="c" elements (candidates that never match)', css('.c.x{fill:red}', '<rect class="c"/>'.repeat(4900))],
+		['CSS at the cap: unclosed "{" nest', css('{')],
+		['tag: 2 MB of white space inside <svg ...>', full('<svg', ' ', '></svg>')],
+		['tag: 2 MB of white space then a name with no "="', full('<svg', ' ', 'a></svg>')],
+		['tag: attribute flood on the root', full('<svg', ' a="1"', '></svg>')],
+		['tag: attribute flood on a kept <path>', full(`${OPEN}<path`, ' fill="red"', '/></svg>')],
+		['tag: an attribute value that never closes', full(`${OPEN}<path d="`, 'M', '/></svg>')],
+		['text: "&" flood in a <text>', full(`${OPEN}<text>`, '&amp;&', '</text></svg>')],
+		['text: comments cutting a <text> into pieces', full(`${OPEN}<text>`, 'a<!---->', '</text></svg>')],
+		['style attribute: "!" and spaces flood', full(`${OPEN}<path style="fill:red`, '! ', '"/></svg>')],
+		['style attribute: ";" flood', full(`${OPEN}<path style="`, ';', 'fill:red"/></svg>')],
+		['class attribute: space flood', full(`${OPEN}<path class="`, ' a', '"/></svg>')]
+	];
+	test('output that escaping makes larger than 2 MB is refused (the fixed point holds for every kept file)', () => {
+		expect(refused(full(`${OPEN}<text>`, '"', '</text></svg>'))).toMatch(/over 2 MB once cleaned/);
+		const r = ok(`${OPEN}<text>${'"'.repeat(300000)}</text></svg>`);
+		expect(r.text.length).toBeGreaterThan(1800000);
+	});
+	test(`more than ${SVG_MAX_CSS / 1024} KB of style sheet is refused with a sentence`, () => {
+		expect(refused(`${OPEN}<style>${'a'.repeat(SVG_MAX_CSS)}</style><style>a</style></svg>`)).toMatch(/more than 256 KB of style sheet/);
+		ok(`${OPEN}<style>${' '.repeat(SVG_MAX_CSS - 20)}path{fill:red}</style><path d="M0 0"/></svg>`);
+	});
+	test('a comment that never ends takes the rest of the style sheet with it; one that ends is read past', () => {
+		expect(ok(`${OPEN}<style>path{fill:red}/* path{fill:blue}</style><path d="M0 0"/></svg>`).text).toContain('fill="red"');
+		expect(ok(`${OPEN}<style>path{fill:red}/* x */path{fill:blue}</style><path d="M0 0"/></svg>`).text).toContain('fill="blue"');
+		expect(ok(`${OPEN}<style>path{fill:red}/*/ path{fill:blue} */</style><path d="M0 0"/></svg>`).text).toContain('fill="red"');
+	});
+	test('the cascade order is kept: weight, then order (one sort for all elements)', () => {
+		const t = ok(`${OPEN}<style>#p{fill:#000001} .c{fill:#000002} path{fill:#000003} .c{stroke:#000004} *{stroke:#000005}</style><path id="p" class="c" d="M0 0"/><path class="c" d="M0 0"/><path d="M0 0"/></svg>`).text;
+		expect(t).toContain('<path id="p" d="M0 0" fill="#000001" stroke="#000004"/>');
+		expect(t).toContain('<path d="M0 0" fill="#000002" stroke="#000004"/>');
+		expect(t).toContain('<path d="M0 0" fill="#000003" stroke="#000005"/>');
+	});
+	test('a selector list cannot make more than MAX_RULES rules (the last selector of 2 000 is not read)', () => {
+		const t = ok(`${OPEN}<style>${Array.from({ length: 2000 }, (_, k) => `.c${k}`).join(',')}{fill:red}</style><path class="c999" d="M0 0"/><path class="c1999" d="M1 1"/></svg>`).text;
+		expect(t).toContain('<path d="M0 0" fill="red"/>');
+		expect(t).toContain('<path d="M1 1"/>');
+	});
+	test('a style sheet that sets too much on too many elements is refused', () => {
+		const decls = 'fill:red;stroke:blue;opacity:.5;stroke-width:2;';
+		expect(refused(`${OPEN}${'<rect/>'.repeat(4900)}<style>${`*{${decls}}`.repeat(1000)}</style></svg>`)).toMatch(/sets too much on too many elements/);
+	});
+	for (const [name, input] of CASES) {
+		test(`${name} finishes in under ${LIMIT_MS} ms`, () => {
+			expect(new TextEncoder().encode(input).length).toBeLessThanOrEqual(SVG_MAX_BYTES);
+			if (!name.startsWith('CSS at the cap')) expect(input.length).toBeGreaterThan(SVG_MAX_BYTES - 64);
+			const t0 = performance.now();
+			const r = sanitizeSvg(input);
+			const ms = performance.now() - t0;
+			const t1 = performance.now();
+			isSanitisedSvg(new TextEncoder().encode(input));
+			const receiveMs = performance.now() - t1;
+			console.log(`TIMING ${name}: sanitizeSvg ${ms.toFixed(1)} ms, isSanitisedSvg ${receiveMs.toFixed(1)} ms, ${r.ok ? 'kept' : 'refused: ' + r.reason}`);
+			expect(ms).toBeLessThan(LIMIT_MS);
+			expect(receiveMs).toBeLessThan(LIMIT_MS);
+		});
+	}
+});
+
+// mac-81-svg-2 (c): a kept `data-tp` record is JSON.parsed in readOwnSvg (src/lib/vector/vectorSvg.js), which
+// placeSvg calls on checkSvgText's copy of the sanitised text. The sanitiser keeps the record as an opaque
+// string (<= 400 000 characters); what makes a hostile one harmless is the reader: JSON.parse inside a
+// try (a broken record is skipped), then cleanVector, which BUILDS a new record from literal keys with
+// typed, clamped values, then svgItemsVerdict (shapes and points in all).
+describe('a hostile data-tp record (the 64-vector reader)', () => {
+	const KEYS = ['kind', 'width', 'height', 'radius', 'points', 'innerRatio', 'corner', 'paths', 'fillType', 'fill', 'fill2', 'gradAngle', 'gradX', 'gradY', 'gradR', 'stops', 'stroke', 'strokeWidth', 'join', 'cap', 'dash', 'gap', 'depth', 'bevel', 'bevelSegments'];
+	const file = (records) =>
+		`<svg xmlns="http://www.w3.org/2000/svg" data-tp-vector="1" viewBox="0 0 100 100">${records.map((r) => `<path d="M0 0 L1 1" data-tp='${r}'/>`).join('')}</svg>`;
+	/** the path placeSvg takes: sanitise (import / receive), the 64-vector text gate, the reader, the caps */
+	const place = async (records) => {
+		const { readOwnSvg } = await import('../../src/lib/vector/vectorSvg.js');
+		const { svgItemsVerdict } = await import('../../src/lib/vector/vectorSvgSafety.js');
+		const r = ok(file(records));
+		const gate = checkSvgText(r.text);
+		expect(gate.ok).toBe(true);
+		const items = readOwnSvg(gate.text) ?? [];
+		return { items, verdict: svgItemsVerdict(items) };
+	};
+	const typed = (p) => {
+		expect(Object.keys(p).filter((k) => k !== 'layer').sort()).toEqual([...KEYS].sort());
+		expect(Object.getPrototypeOf(p)).toBe(Object.prototype);
+		for (const k of ['width', 'height', 'radius', 'points', 'innerRatio', 'corner', 'gradAngle', 'gradX', 'gradY', 'gradR', 'strokeWidth', 'dash', 'gap', 'depth', 'bevel', 'bevelSegments']) {
+			expect(typeof p[k], k).toBe('number');
+			expect(Number.isFinite(p[k]), k).toBe(true);
+			expect(Math.abs(p[k]), k).toBeLessThanOrEqual(360);
+		}
+		for (const k of ['kind', 'fillType', 'join', 'cap']) expect(typeof p[k], k).toBe('string');
+		for (const k of ['fill', 'fill2', 'stroke']) expect(p[k], k).toMatch(/^#[0-9a-f]{6}$/);
+		expect(Array.isArray(p.paths) && Array.isArray(p.stops)).toBe(true);
+		for (const sub of p.paths) for (const n of sub.nodes) for (const v of [n.x, n.y, n.ix, n.iy, n.ox, n.oy]) expect(Number.isFinite(v) && Math.abs(v) <= 200).toBe(true);
+		for (const [off, colour] of p.stops) expect(off >= 0 && off <= 1 && /^#[0-9a-f]{6}$/.test(colour)).toBe(true);
+	};
+
+	test('wrong types come back as the defaults, every value typed', async () => {
+		const { items } = await place(['{"kind":["path"],"width":"9","height":{"valueOf":1},"points":true,"fill":{"x":1},"stroke":"red","paths":"M0 0","stops":{"length":100000000},"join":7,"layer":"9"}']);
+		expect(items).toHaveLength(1);
+		typed(items[0].params);
+		expect(items[0].params.kind).toBe('rect');
+		expect(items[0].params.width).toBe(1);
+		expect(items[0].params.stops).toEqual([]);
+	});
+
+	test('huge and non-finite numbers are clamped or dropped', async () => {
+		const { items } = await place(['{"kind":"path","width":1e308,"strokeWidth":1e999,"gradAngle":-1e308,"points":1e300,"layer":1e308,"paths":[{"nodes":[{"x":1e308,"y":-1e308,"ix":1e999},{"x":0,"y":0},{"x":"1","y":2}]}],"stops":[[1e308,"#FFFFFF"],[-1e308,"#00ff00"]]}']);
+		const p = items[0].params;
+		typed(p);
+		expect(p.width).toBe(200);
+		expect(p.points).toBe(64);
+		expect(p.paths[0].nodes).toHaveLength(2);
+		expect(p.paths[0].nodes[0]).toMatchObject({ x: 200, y: -200, ix: 0 });
+		expect(p.stops).toEqual([[0, '#00ff00'], [1, '#ffffff']]);
+	});
+
+	test('__proto__ and constructor keys pollute nothing and are not copied', async () => {
+		const { items } = await place(['{"__proto__":{"kind":"path","polluted":1,"paths":[{"nodes":[{"x":1,"y":1},{"x":2,"y":2}]}]},"constructor":{"prototype":{"polluted":1}},"kind":"ellipse"}']);
+		const p = items[0].params;
+		typed(p);
+		expect(p.kind).toBe('ellipse');
+		expect(p.paths).toEqual([]);
+		expect(Object.hasOwn(p, '__proto__') || Object.hasOwn(p, 'constructor') || 'polluted' in p).toBe(false);
+		expect({}.polluted).toBeUndefined();
+		expect(Object.prototype.polluted).toBeUndefined();
+	});
+
+	test('a 400 KB record is read, cut to MAX_NODES, and a 400 001-character one is never kept', async () => {
+		const { MAX_NODES } = await import('../../src/lib/vector/vectorRecord.js');
+		const node = '{"x":1,"y":2},';
+		const head = '{"kind":"path","paths":[{"nodes":[';
+		const tail = '{"x":0,"y":0}]}]}';
+		const big = head + node.repeat(Math.floor((400000 - head.length - tail.length) / node.length)) + tail;
+		expect(big.length).toBeLessThanOrEqual(400000);
+		expect(big.length).toBeGreaterThan(400000 - node.length);
+		const t0 = performance.now();
+		const { items, verdict } = await place([big, big]); // two: escaped, each is about 970 KB of output
+		const ms = performance.now() - t0;
+		console.log(`TIMING data-tp: two 400 KB records through sanitise + gate + reader + caps: ${ms.toFixed(1)} ms`);
+		expect(ms).toBeLessThan(1000);
+		expect(items).toHaveLength(2);
+		for (const it of items) {
+			typed(it.params);
+			expect(it.params.paths[0].nodes.length).toBe(MAX_NODES);
+		}
+		expect(verdict).toBeNull(); // 2 x 4 000 points: under MAX_SVG_NODES
+		// three are over 2 MB once escaped: refused whole, since that output would not be its own fixed point
+		expect(refused(file([big, big, big]))).toMatch(/over 2 MB once cleaned/);
+		const over = big + ' '.repeat(400001 - big.length);
+		const r = ok(file([over]));
+		expect(r.text).not.toContain('data-tp=');
+		expect(r.dropped.attributes).toContain('data-tp');
+	});
+
+	test('a record that is not JSON is skipped, the rest still read', async () => {
+		const { items } = await place(['{"kind":', '{"kind":"star"}', 'null', '[]', '"x"']);
+		expect(items.map((it) => it.params.kind)).toEqual(['star', 'rect', 'rect', 'rect']);
+		for (const it of items) typed(it.params);
+	});
 });

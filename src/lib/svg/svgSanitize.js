@@ -42,6 +42,8 @@ export const SVG_MAX_ELEMENTS = 5000;
 export const SVG_MAX_EXPANDED = 50000;
 export const SVG_MAX_DEPTH = 64;
 export const SVG_MAX_REF_DEPTH = 16;
+/** characters of CSS (all <style> text together) read; more refuses the file */
+export const SVG_MAX_CSS = 256 * 1024;
 /** the size written on the root when the file gives none (the browsers' own default) */
 const DEFAULT_SIZE = [300, 150];
 const MAX_SIDE = 16384;
@@ -316,7 +318,11 @@ function read(s) {
 	const addText = (chunk) => {
 		const top = stack[stack.length - 1];
 		if (!top) return;
-		if (top.css) css += chunk;
+		if (top.css) {
+			// every loop over the CSS below is linear, and this keeps their input small as well
+			if (css.length + chunk.length > SVG_MAX_CSS) refuse(`That SVG has more than ${SVG_MAX_CSS / 1024} KB of style sheet`);
+			css += chunk;
+		}
 		else if (top.node && TEXT_HOLDERS.has(top.node.name)) top.node.children.push(chunk.replace(/\r\n?/g, '\n'));
 	};
 	const n = s.length;
@@ -454,6 +460,32 @@ function makeNode(source, name) {
 // ---- CSS: resolved into attributes, never written ---------------------------------------------
 
 const MAX_RULES = 1000;
+/** turns of the rule loop, rule or not (an at-rule statement or an empty block adds none) */
+const MAX_RULE_TURNS = 4 * MAX_RULES;
+/** the cascade's work over all elements: candidate rules looked at + properties written */
+const MAX_CASCADE = 400000;
+
+/**
+ * CSS comments out, in one pass: each `/*` finds its end once. A comment that never ends takes the
+ * rest of the text with it (as in CSS). @param {string} css
+ */
+function stripComments(css) {
+	/** @type {string[]} */
+	const parts = [];
+	let i = 0;
+	for (;;) {
+		const open = css.indexOf('/*', i);
+		if (open < 0) {
+			parts.push(css.slice(i));
+			break;
+		}
+		parts.push(css.slice(i, open), ' ');
+		const close = css.indexOf('*/', open + 2);
+		if (close < 0) break;
+		i = close + 2;
+	}
+	return parts.join('');
+}
 const RE_SELECTOR = /^(\*|[A-Za-z][A-Za-z0-9_-]*)?((?:\.[A-Za-z_][A-Za-z0-9_-]*)*)(#[A-Za-z_][A-Za-z0-9_.-]*)?$/;
 
 /**
@@ -465,12 +497,17 @@ const RE_SELECTOR = /^(\*|[A-Za-z][A-Za-z0-9_-]*)?((?:\.[A-Za-z_][A-Za-z0-9_-]*)
 function readRules(css) {
 	/** @type {{tag: string, classes: string[], id: string, weight: number, decls: Map<string, string>}[]} */
 	const rules = [];
-	const s = css.replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/<!--|-->/g, ' ');
+	const s = stripComments(css).replace(/<!--|-->/g, ' ');
+	// each search is remembered until `i` passes it, so the text is searched for each once (-1 = none
+	// after here, which stays true)
+	let brace = -2;
+	let semi = -2;
 	let i = 0;
-	while (i < s.length && rules.length < MAX_RULES) {
-		const brace = s.indexOf('{', i);
+	let turns = 0;
+	while (i < s.length && rules.length < MAX_RULES && turns++ < MAX_RULE_TURNS) {
+		if (brace !== -1 && brace < i) brace = s.indexOf('{', i);
 		if (brace < 0) break;
-		const semi = s.indexOf(';', i);
+		if (semi !== -1 && semi < i) semi = s.indexOf(';', i);
 		if (semi >= 0 && semi < brace) {
 			i = semi + 1; // an at-rule statement (@import ...;) is passed over
 			continue;
@@ -488,7 +525,7 @@ function readRules(css) {
 		if (prelude[0] === '@' || body.includes('{')) continue; // @media, @font-face, nested blocks
 		const decls = readDeclarations(body);
 		if (!decls.size) continue;
-		for (const one of prelude.split(',')) {
+		for (const one of prelude.split(',', MAX_RULES - rules.length)) {
 			const m = RE_SELECTOR.exec(one.trim());
 			if (!m || !m[0]) continue;
 			const tag = m[1] && m[1] !== '*' ? m[1] : '';
@@ -507,7 +544,22 @@ function readRules(css) {
  * @param {SvgNode} root @param {string} css
  */
 function resolveStyles(root, css) {
-	const rules = (css.trim() ? readRules(css) : []).map((rule, order) => ({ rule, order }));
+	// in cascade order once (weight, then order: Array.prototype.sort is stable); an element's
+	// candidates are put back in that order by their index
+	const rules = (css.trim() ? readRules(css) : []).sort((a, b) => a.weight - b.weight);
+	// each rule filed under ONE key it needs (its id, else its first class, else its tag, else `*`), so
+	// an element looks only at the rules that could match it, not at all of them
+	/** @type {Map<string, number[]>} */
+	const filed = new Map();
+	rules.forEach((rule, k) => {
+		const key = rule.id ? '#' + rule.id : rule.classes.length ? '.' + rule.classes[0] : rule.tag ? rule.tag : '*';
+		const list = filed.get(key);
+		if (list) list.push(k);
+		else filed.set(key, [k]);
+	});
+	// every candidate looked at and every property written counts: no stylesheet makes this
+	// elements x rules
+	let work = 0;
 	/** @type {SvgNode[]} */
 	const todo = [root];
 	while (todo.length) {
@@ -515,10 +567,22 @@ function resolveStyles(root, css) {
 		if (rules.length) {
 			const id = node.own.get('id') ?? '';
 			const classes = new Set(node.classes);
-			const matched = rules
-				.filter(({ rule }) => (!rule.tag || rule.tag === node.source) && (!rule.id || rule.id === id) && rule.classes.every((c) => classes.has(c)))
-				.sort((a, b) => a.rule.weight - b.rule.weight || a.order - b.order);
-			for (const { rule } of matched) for (const [k, v] of rule.decls) node.attrs.set(k, v);
+			/** @type {number[]} */
+			const candidates = [];
+			for (const key of ['*', node.source, ...(id ? ['#' + id] : []), ...[...classes].map((c) => '.' + c)]) {
+				const list = filed.get(key);
+				if (list) for (const k of list) candidates.push(k);
+			}
+			work += candidates.length;
+			if (candidates.length > 1) candidates.sort((a, b) => a - b);
+			for (const k of candidates) {
+				const rule = rules[k];
+				if ((rule.tag && rule.tag !== node.source) || (rule.id && rule.id !== id) || !rule.classes.every((c) => classes.has(c))) continue;
+				work += rule.decls.size;
+				if (work > MAX_CASCADE) break;
+				for (const [name, value] of rule.decls) node.attrs.set(name, value);
+			}
+			if (work > MAX_CASCADE) refuse('That SVG has a style sheet that sets too much on too many elements');
 		}
 		if (node.inline) for (const [k, v] of node.inline) node.attrs.set(k, v);
 		for (const child of node.children) if (typeof child !== 'string') todo.push(child);
@@ -686,7 +750,12 @@ export function sanitizeSvg(input) {
 		/** @type {string[]} */
 		const out = [];
 		write(root, out, true);
-		return { ok: true, text: out.join(''), width, height, elements, dropped: { elements: [...droppedElements], attributes: [...droppedAttributes] } };
+		const clean = out.join('');
+		// escaping can make the output larger than the file (a `"` is written as six characters); output
+		// over the cap would not be its own fixed point, so it is refused here, not on the next reading
+		if (clean.length > SVG_MAX_BYTES / 3 && svgBytes(clean).length > SVG_MAX_BYTES)
+			return { ok: false, reason: `That SVG would be over ${SVG_MAX_BYTES / 1048576} MB once cleaned, so it was not kept` };
+		return { ok: true, text: clean, width, height, elements, dropped: { elements: [...droppedElements], attributes: [...droppedAttributes] } };
 	} catch (error) {
 		if (error instanceof Refusal) return { ok: false, reason: error.message };
 		// a bug here must never let a file through: anything unexpected is a refusal

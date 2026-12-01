@@ -12,14 +12,16 @@
 //   6. saved and reloaded in a fresh tab it comes back rigged and walking; an older scene (no bones) loads as before
 //      and a row from a newer app is kept and said once;
 //   7. a late joiner gets the rigged fox and walks it from the SAME phase (risk 1: one shared phase source), with 0
-//      bone messages in 5 s; exported as GLB it carries the skin and its 21 joints.
+//      bone messages in 5 s; exported as GLB it carries the skin and its 21 joints;
+//   8. (two builds) a v1.88.1 build opens the fox and saves it; this build reopens that save: the skin and the
+//      builtBones row survive (BONES_OLD_URL = the older build served beside this tree; unset = the section is not run).
 // Counterfactual: on v1.88.1 `create_bones` is an unknown tool and api.bone is not a function.
 // Run: APP_URL='https://localhost:7910/' node tests/e2e/agent-bones.test.cjs   (BONES_ONLY=1,2,3 runs some sections)
 const h = require('./helpers.cjs');
 const { installProvider, fakeRelay, connectorPhase } = require('./connectorFake.cjs');
 const { foxParts, foxBones, WALK, WALK_SPEED, walkLoop } = require('./lib/foxFixture.cjs');
 
-const ONLY = (process.env.BONES_ONLY || '1,2,3,4,5,6,7').split(',');
+const ONLY = (process.env.BONES_ONLY || '1,2,3,4,5,6,7,8').split(',');
 const short = (v, n = 260) => JSON.stringify(v ?? null).slice(0, n);
 /** the words of a refusal, whichever way the answer carries them */
 const said = (r) => String(r?.error?.message ?? r?.error ?? '');
@@ -535,6 +537,51 @@ h.run(async () => {
 		h.check(!!facts.glb && facts.glb.skins >= 1 && facts.glb.joints === 21 && facts.glb.hasLeg && facts.glb.skinnedNodes === 7, '7. EXPORTED AS GLB: the skin, its 21 joints and 7 skinned parts are in the file: ' + short(facts.glb));
 		if (walkId) h.check(facts.glb?.rest === true, '7. exported at rest, not mid-step (the script pose is parked for the export)');
 		await C.ctx.close();
+	}
+
+	// ---- 8. the OLDER BUILD's round trip (claude:9 condition i) ----------------------------------------------------
+	// A real v1.88.1 build (BONES_OLD_URL, served beside this tree) opens the rigged fox, the person saves there,
+	// and this build opens that save again: the saved row and the skin must both come back, or the old build must
+	// have said before the save that it would drop them. Absent BONES_OLD_URL the section says so and checks nothing.
+	if (ONLY.includes('8')) {
+		console.log('\n=== 8. an older build opens the fox, saves it; this build reopens that save ===');
+		const OLD = process.env.BONES_OLD_URL || '';
+		if (!OLD) console.log('8. not run: BONES_OLD_URL is not set (a v1.88.1 build served beside this tree)');
+		else {
+			const payload = await page.evaluate(() => window.__tp.test.v1.sessions.buildSessionPayload('fox-bones-old', { thumbnail: false }));
+			const O = await h.setupPage(browser, 'OLD', { url: OLD });
+			const oldVersion = await O.page.evaluate(() => window.__tp.test.v1.version?.APP_VERSION ?? null);
+			h.check(oldVersion === '1.88.1', '8. (setup) the older page is a v1.88.1 build: ' + oldVersion + ' at ' + OLD);
+			await O.page.evaluate((p) => window.__tp.test.v1.sessions.applySession(p), payload);
+			await h.eventually(() => rigFacts(O.page, fox).then((f) => f?.bones), (n) => n === 21, '8. the older build opens the fox rigged: 21 bones', 30000);
+			const there = await rigFacts(O.page, fox);
+			h.check(there?.skinned.length === 7 && there.row?.v === 1 && there.row.bones === 21, '8. there: 7 skinned parts, and the row it does not know is still on the object: ' + short(there, 300));
+			// what the older build SAID before the person saves (every toast and notice on the page, verbatim)
+			await O.page.waitForTimeout(1500);
+			const said8 = await O.page.evaluate(() => [...document.querySelectorAll('[role="status"], [role="alert"], .toast, .tp-toast')].map((t) => (t.textContent ?? '').trim()).filter(Boolean));
+			facts.oldBuildNotices = said8;
+			console.log('8. what the older build shows before the save: ' + short(said8, 1200));
+			const resaved = await O.page.evaluate(() => window.__tp.test.v1.sessions.buildSessionPayload('fox-bones-old-saved', { thumbnail: false }));
+			const json8 = JSON.stringify(resaved);
+			const rowOut = /"builtBones":\{"v":1,/.test(json8);
+			h.check(rowOut || said8.some((t) => /newer version/i.test(t)), '8. the older build\'s save keeps the builtBones row (' + rowOut + '), or it said before the save that it would not');
+			facts.oldSave = { chars: json8.length, row: rowOut, version: resaved?.appVersion };
+			await O.ctx.close();
+			// and THIS build opens what the older one saved
+			const R = await h.setupPage(browser, 'R');
+			await R.page.evaluate((p) => window.__tp.test.v1.sessions.applySession(p), resaved);
+			await h.eventually(() => rigFacts(R.page, fox).then((f) => f?.bones), (n) => n === 21, '8. reopened here from the older build\'s save: 21 bones', 30000);
+			const back = await rigFacts(R.page, fox);
+			h.check(back?.skinned.length === 7 && back.animated && back.row?.v === 1 && back.row.bones === 21 && back.provenance.includes('bones'), '8. the skin, the file and the builtBones row all survive the trip: ' + short(back, 300));
+			if (walkId) {
+				await R.page.waitForTimeout(2500);
+				const a = await sampleGait(R.page, fox, 900);
+				const span = (i) => Math.max(...a.map((r) => r[i])) - Math.min(...a.map((r) => r[i]));
+				const e = await scriptErrorsOf(R.page);
+				h.check(span(1) > 5 && !Object.keys(e ?? {}).length, '8. and the walk script moves its bones again (knee swings ' + Math.round(span(1) * 10) / 10 + ' degrees), no script error');
+			}
+			await R.ctx.close();
+		}
 	}
 
 	console.log('facts ' + short({ ...facts, plainPayload: undefined, rig: undefined, after: undefined }, 3000));

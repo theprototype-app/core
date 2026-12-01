@@ -4,10 +4,20 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { readFileSync } from 'node:fs';
 
-const h = vi.hoisted(() => ({ cards: /** @type {any[]} */ ([]), toasts: /** @type {string[]} */ ([]) }));
+const h = vi.hoisted(() => ({
+	cards: /** @type {any[]} */ ([]),
+	toasts: /** @type {string[]} */ ([]),
+	dismissed: /** @type {string[]} */ ([]),
+	byId: /** @type {any[]} */ ([]),
+	history: /** @type {string[]} */ ([])
+}));
 vi.mock('../../src/stores/appStore', () => ({
-	showInfoToast: (/** @type {string} */ id, /** @type {string} */ text, /** @type {any[]} */ actions) => h.cards.push({ id, text, actions }),
-	showToast: (/** @type {string} */ text) => h.toasts.push(text)
+	showInfoToast: (/** @type {string} */ id, /** @type {string} */ text, /** @type {any[]} */ actions, /** @type {any} */ onDismiss) =>
+		h.cards.push({ id, text, actions, onDismiss }),
+	showToast: (/** @type {string} */ text) => h.toasts.push(text),
+	showToastById: (/** @type {string} */ id, /** @type {string} */ text, /** @type {any[]} */ actions) => h.byId.push({ id, text, actions }),
+	dismissToastById: (/** @type {string} */ id) => h.dismissed.push(id),
+	pushNotification: (/** @type {string} */ text) => h.history.push(text)
 }));
 
 import {
@@ -24,7 +34,10 @@ import {
 	NAME_MAX,
 	closeProposal,
 	closedName,
-	stopMessage
+	stopMessage,
+	askProposal,
+	proposalAskStopped,
+	askIdFor
 } from '../../src/lib/proposalAccept.js';
 
 const last = () => /** @type {any} */ (h.cards.at(-1));
@@ -141,7 +154,7 @@ describe('sessions.js wiring (141.186)', () => {
 	const recv = src.slice(src.indexOf('export function applySessionProposal('), src.indexOf('// ---- share-or-stash on connect'));
 	const ans = src.slice(src.indexOf('export function applySessionAnswer('));
 	it('Accept goes through acceptProposal with the "Backup before" save, never a bare answer(true)', () => {
-		expect(recv).toMatch(/\{ label: 'Accept', action: accept \}/);
+		expect(recv).toMatch(/askProposal\(\{[\s\S]*?\n\t\taccept,\n/);
 		expect(recv).not.toMatch(/answer\(true\)/);
 		expect(recv).toMatch(/saveSession\(backupName\(name\), \{ listOnly: true \}\)/);
 		expect(recv).toMatch(/restore: \(id\) => requestLoadSession\(id\)/);
@@ -150,7 +163,7 @@ describe('sessions.js wiring (141.186)', () => {
 		const stop = ans.indexOf('if (data.stopped)');
 		expect(stop).toBeGreaterThan(0);
 		expect(stop).toBeLessThan(ans.indexOf('if (!pendingProposal'));
-		expect(ans).toMatch(/data\.peers\.includes\(peer\?\.peer\?\.id\)\) proposalStoppedByPeer\(data, link, \(id\) => deleteSession\(id\)\);\s*return;/);
+		expect(ans).toMatch(/data\.peers\.includes\(peer\?\.peer\?\.id\)\) \{\s*if \(!proposalStoppedByPeer\(data, link, \(id\) => deleteSession\(id\)\)\) proposalAskStopped\(data, link\);\s*\}\s*return;/);
 	});
 });
 
@@ -288,10 +301,11 @@ describe('#768 row 4: a decline stops the load for everyone; the accepters are t
 		expect(closedName('q3')).toBe(undefined);
 		expect(closedName(7)).toBe(undefined);
 	});
-	it('a decline from a peer the proposal asked closes it and sends the stop to the peers that accepted', () => {
+	it('a decline from a peer the proposal asked closes it and sends the stop to every other peer it asked', () => {
 		const dec = ans.slice(ans.indexOf('if (!data.accept) {'));
 		expect(dec).toMatch(/if \(!pendingProposal\.needed\.includes\(link\)\) return;/);
-		expect(dec).toMatch(/closeProposal\(pid, name\);\s*if \(accepts\.size\) peer\.send\(stopMessage\(\{ from: peer\.peer\.id, pid, name, peers: \[\.\.\.accepts\] \}\)\);\s*pendingProposal = null;/);
+		// #768-3: every peer the proposal asked except the one who declined: the accepters are told, an open prompt closes
+		expect(dec).toMatch(/closeProposal\(pid, name\);\s*(?:\/\/[^\n]*\s*)?const others = needed\.filter\(\(id\) => id !== link\);\s*if \(others\.length\) peer\.send\(stopMessage\(\{ from: peer\.peer\.id, pid, name, peers: others \}\)\);\s*pendingProposal = null;/);
 	});
 	it('an accept that arrives after the proposal closed is answered with the stop, and never counted', () => {
 		const late = ans.slice(ans.indexOf('if (data.accept && typeof data.pid'), ans.indexOf('if (!pendingProposal) return;'));
@@ -302,5 +316,81 @@ describe('#768 row 4: a decline stops the load for everyone; the accepters are t
 	it('the proposal names itself (pid) and the receiver echoes it on its answer', () => {
 		expect(src).toMatch(/type: 'sessionproposal',[\s\S]{0,80}pid,/);
 		expect(src).toMatch(/peer\.send\(\{ type: 'sessionanswer', accept, pid, from: peer\.peer\.id, to: data\.from \}\)/);
+	});
+});
+
+// #768-3 (the red on pc + Deck): C's Accept/Decline card closed itself after 15 s (Toasts.svelte autoDismiss, a plain
+// action toast), so on a slow host it was gone under the person's click and the proposal stayed open with nobody
+// to answer it. The prompt is now one sticky card per proposal (id'd by its pid, so the stack keeps its node); only
+// the person's answer, the proposer's own stop for that pid, or a newer proposal from the same proposer replaces it.
+describe('#768-3: the proposal prompt waits for the person', () => {
+	// the prompts are module state: each test asks from its own proposers
+	let run = 0;
+	/** @param {string} x */
+	const L = (x) => x + run;
+	beforeEach(() => {
+		run++;
+		h.cards.length = 0;
+		h.dismissed.length = 0;
+		h.byId.length = 0;
+		h.history.length = 0;
+	});
+	/** @param {string} link @param {string | undefined} pid */
+	const ask = (link, pid, name = 'Arena') => {
+		const said = /** @type {string[]} */ ([]);
+		askProposal({ link, pid, name, text: 'A wants to load session "' + name + '"', accept: () => said.push('accept'), decline: () => said.push('decline') });
+		return { said, card: last() };
+	};
+	it('the card is sticky and id\'d by the pid (never a timed toast), and lands in the history', () => {
+		const { card } = ask(L('A'), 'p7');
+		expect(card.id).toBe(askIdFor(L('A'), 'p7'));
+		expect(card.actions.map((/** @type {any} */ a) => a.label)).toEqual(['Accept', 'Decline']);
+		expect(h.toasts).not.toContain('A wants to load session "Arena"');
+		expect(h.history).toEqual(['A wants to load session "Arena"']);
+	});
+	it('a stop from a third peer, or naming another proposal, leaves the card alone', () => {
+		ask(L('A'), 'p7');
+		expect(proposalAskStopped({ pid: 'p7' }, L('C'))).toBe(false);
+		expect(proposalAskStopped({ pid: 'other' }, L('A'))).toBe(false);
+		expect(proposalAskStopped({}, L('A'))).toBe(false);
+		expect(h.byId).toEqual([]);
+		expect(h.dismissed).toEqual([]);
+	});
+	it('the proposer\'s own stop for that pid replaces the card in place with the notice, once', () => {
+		ask(L('A'), 'p8');
+		expect(proposalAskStopped({ pid: 'p8' }, L('A'))).toBe(true);
+		expect(h.byId).toEqual([{ id: askIdFor(L('A'), 'p8'), text: peerStoppedText('Arena'), actions: [] }]);
+		expect(proposalAskStopped({ pid: 'p8' }, L('A'))).toBe(false);
+		expect(h.byId.length).toBe(1);
+	});
+	it('a newer proposal from the same proposer replaces the older card; another proposer\'s does not', () => {
+		ask(L('A'), 'p1');
+		ask(L('B'), 'q1');
+		ask(L('A'), 'p2');
+		expect(h.dismissed).toEqual([askIdFor(L('A'), 'p1')]);
+		expect(proposalAskStopped({ pid: 'p1' }, L('A'))).toBe(false);
+		expect(proposalAskStopped({ pid: 'q1' }, L('B'))).toBe(true);
+	});
+	it('an answer settles the card: a later stop for it is the accept\'s business, not the prompt\'s', () => {
+		const { said, card } = ask(L('A'), 'p9');
+		card.actions[1].action();
+		expect(said).toEqual(['decline']);
+		expect(proposalAskStopped({ pid: 'p9' }, L('A'))).toBe(false);
+		const two = ask(L('A'), 'p10');
+		two.card.onDismiss();
+		expect(proposalAskStopped({ pid: 'p10' }, L('A'))).toBe(false);
+	});
+	it('an older proposer (no pid) gets a card keyed by its link that no stop can close', () => {
+		const { card } = ask(L('A'), undefined);
+		expect(card.id).toBe(askIdFor(L('A'), undefined));
+		expect(proposalAskStopped({ pid: undefined }, L('A'))).toBe(false);
+	});
+	it('sessions.js asks through askProposal (no plain showToast), and a stop that is not for an accept goes to the prompt', () => {
+		const src = readFileSync(new URL('../../src/lib/sessions.js', import.meta.url), 'utf8');
+		const prop = src.slice(src.indexOf('export function applySessionProposal('), src.indexOf('// ---- share-or-stash on connect'));
+		expect(prop).toMatch(/askProposal\(\{/);
+		expect(prop).not.toMatch(/showToast\(/);
+		const ans = src.slice(src.indexOf('export function applySessionAnswer('));
+		expect(ans).toMatch(/if \(!proposalStoppedByPeer\(data, link, \(id\) => deleteSession\(id\)\)\) proposalAskStopped\(data, link\);/);
 	});
 });

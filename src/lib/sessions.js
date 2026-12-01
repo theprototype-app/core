@@ -1,7 +1,7 @@
 import { parseCheckedObject } from './loadGuard.js';
 import { sessionTooLarge, TOO_LARGE_TOAST } from './sessionSize.js'; // 141.2: the size gate, a leaf
 import { showProposalStopped } from './proposalStopped.js'; // 141.2 sweep 3: a leaf (appStore only)
-import { acceptProposal, proposalStoppedByPeer, proposalLoadArrived, backupName, cleanName, newPid, closeProposal, closedName, stopMessage } from './proposalAccept.js'; // 141.186: a leaf (appStore only)
+import { acceptProposal, proposalStoppedByPeer, proposalLoadArrived, backupName, cleanName, newPid, closeProposal, closedName, stopMessage, askProposal, proposalAskStopped } from './proposalAccept.js'; // 141.186: a leaf (appStore only)
 import { inflateSharedGeometries } from './sharedGeometry.js';
 import * as THREE from 'three';
 import { renderOffscreen } from './render/offscreen.js';
@@ -2057,13 +2057,15 @@ export function applySessionProposal(data, link = data?.from) {
 			answer,
 			restore: (id) => requestLoadSession(id)
 		});
-	showToast(
-		nameOf(data.from) + ' wants to load session "' + name + '" (' + (Number(data.objects) || 0) + ' objects). This replaces the current scene.',
-		[
-			{ label: 'Accept', action: accept },
-			{ label: 'Decline', action: () => answer(false) }
-		]
-	);
+	// #768-3: a sticky card per proposal (proposalAccept.askProposal), never a 15 s toast: it waits for the person
+	askProposal({
+		link,
+		pid,
+		name,
+		text: nameOf(data.from) + ' wants to load session "' + name + '" (' + (Number(data.objects) || 0) + ' objects). This replaces the current scene.',
+		accept,
+		decline: () => answer(false)
+	});
 }
 
 // ---- share-or-stash on connect (50.4) --------------------------------------
@@ -2997,7 +2999,10 @@ export function applySessionAnswer(data, link = data?.from) {
 	// 141.186: the proposer stopped after this device accepted. Row 1: only the proposer's own link, only the
 	// proposal open here (proposalStoppedByPeer); row 3: the backup that accept took is deleted.
 	if (data.stopped) {
-		if (Array.isArray(data.peers) && data.peers.includes(peer?.peer?.id)) proposalStoppedByPeer(data, link, (id) => deleteSession(id));
+		// #768-3: a peer that has not answered yet has its prompt closed by the same stop (same proposer, same pid)
+		if (Array.isArray(data.peers) && data.peers.includes(peer?.peer?.id)) {
+			if (!proposalStoppedByPeer(data, link, (id) => deleteSession(id))) proposalAskStopped(data, link);
+		}
 		return;
 	}
 	if (data.to !== peer?.peer?.id) return;
@@ -3013,10 +3018,12 @@ export function applySessionAnswer(data, link = data?.from) {
 		if (!pendingProposal.needed.includes(link)) return;
 		showToast(nameOf(data.from) + ' declined the session load');
 		// 141.186 row 4: a decline stops the load for everyone; the peers that already accepted are told
-		const { pid, payload, accepts } = pendingProposal;
+		const { pid, payload, needed } = pendingProposal;
 		const name = payload?.name ?? 'the session';
 		closeProposal(pid, name);
-		if (accepts.size) peer.send(stopMessage({ from: peer.peer.id, pid, name, peers: [...accepts] }));
+		// #768-3: every other peer it asked: an accepter is told and its backup goes, an open prompt closes
+		const others = needed.filter((id) => id !== link);
+		if (others.length) peer.send(stopMessage({ from: peer.peer.id, pid, name, peers: others }));
 		pendingProposal = null;
 		return;
 	}

@@ -11,7 +11,7 @@
 // again and everyone is asked). If the proposer then stops (its own backup failed, sweep 3), it tells every peer
 // that accepted; this device clears its accept state and the same card says so. A leaf: appStore only, the
 // session functions come in as arguments (sessions.js is too heavy to import in a unit test).
-import { showInfoToast, showToast } from '../stores/appStore';
+import { dismissToastById, pushNotification, showInfoToast, showToast, showToastById } from '../stores/appStore';
 
 export const PROPOSAL_ACCEPTED_ID = 'proposal-accepted-backup';
 
@@ -143,6 +143,55 @@ export function proposalStoppedByPeer(data, link, remove) {
 		} catch {}
 	}
 	showInfoToast(PROPOSAL_ACCEPTED_ID, peerStoppedText(name), []);
+	return true;
+}
+
+// #768-3: THE PROMPT ITSELF. It was a plain action toast, which the stack closes after 15 s (Toasts.svelte
+// autoDismiss): on a slow device the Accept/Decline card left from under the person's finger and the proposal stayed
+// open on the proposer with nobody able to answer it. It is now one sticky card per proposal, id'd by its pid so the
+// stack keeps its node across a re-render. Only three things replace it: the person's answer, the proposer's own
+// stop for that pid (the card then says the load stopped), or a newer proposal from the same proposer.
+/** @type {Map<string, {id: string, pid: string | undefined, name: string}>} proposer link -> the prompt open here */
+const asks = new Map();
+
+/** @param {string} link @param {string | undefined} pid @returns {string} the prompt card's toast id */
+export function askIdFor(link, pid) {
+	return 'session-proposal:' + (pid ?? 'link:' + link);
+}
+
+/**
+ * Show the Accept/Decline prompt for a proposal that came over `link`.
+ * @param {{link: string, pid?: string, name: string, text: string, accept: () => void, decline: () => void}} p
+ *   name: already cleaned (the stop notice uses it); text: the whole prompt
+ */
+export function askProposal({ link, pid, name, text, accept, decline }) {
+	const prev = asks.get(link);
+	if (prev) dismissToastById(prev.id);
+	const id = askIdFor(link, pid);
+	asks.set(link, { id, pid, name });
+	const settle = () => {
+		if (asks.get(link)?.id === id) asks.delete(link);
+	};
+	showInfoToast(
+		id,
+		text,
+		[
+			{ label: 'Accept', action: () => (settle(), accept()) },
+			{ label: 'Decline', action: () => (settle(), decline()) }
+		],
+		settle
+	);
+	pushNotification(text, 'action');
+}
+
+/** The proposer stopped a proposal this device has not answered yet (another peer declined). Honoured only from the
+ * proposer's link and for the pid on the card; the card turns into the stop notice in place.
+ * @param {{pid?: unknown}} data @param {string} link @returns {boolean} true = the prompt was closed */
+export function proposalAskStopped(data, link) {
+	const open = asks.get(link);
+	if (!open || !open.pid || data?.pid !== open.pid) return false;
+	asks.delete(link);
+	showToastById(open.id, peerStoppedText(open.name), []);
 	return true;
 }
 

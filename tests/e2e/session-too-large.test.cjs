@@ -171,6 +171,11 @@ h.run(async () => {
 	// card, and its backup deleted.
 	for (const p of [A, B]) await p.page.locator('.tp-toast', { hasText: /You accepted "/ }).getByRole('button', { name: 'Dismiss' }).first().click().catch(() => {});
 	const C = await h.setupPage(browser, 'C');
+	// the red on pc + Deck was a slow C: THROTTLE_C=4 reproduces it on a fast host
+	if (process.env.THROTTLE_C) {
+		const cdp = await C.page.context().newCDPSession(C.page);
+		await cdp.send('Emulation.setCPUThrottlingRate', { rate: Number(process.env.THROTTLE_C) });
+	}
 	await h.connect(C, A);
 	const linked = (/** @type {any} */ p, /** @type {string} */ id) =>
 		p.page.evaluate((/** @type {string} */ to) => {
@@ -200,6 +205,7 @@ h.run(async () => {
 	await A.page.evaluate((id) => window.__tp.test.v1.sessions.requestLoadSession(id), longId);
 	const askB = B.page.locator('.tp-toast', { hasText: /wants to load session "Arena/ });
 	await askB.waitFor({ timeout: 15000 });
+	const askCAt = await C.page.locator('.tp-toast', { hasText: /wants to load session "Arena/ }).waitFor({ timeout: 15000 }).then(() => Date.now());
 	const askText = (await askB.locator('.tp-toast-text').first().textContent()) ?? '';
 	h.check(askText.includes('"' + CLEAN + '" (') && !UNSAFE.test(askText), '5.2 B\'s prompt shows the name cleaned and cut at 80: ' + JSON.stringify(askText.slice(0, 140)));
 	h.check((await askB.locator('.tp-toast-text').first().evaluate((el) => el.children.length)) === 0, '5.3 the name is plain text (no element in the message)');
@@ -223,8 +229,11 @@ h.run(async () => {
 	h.check((await sessionList(B.page)).some((s) => s.name === 'Backup before "' + CLEAN + '"'), '5.9 B\'s backup is untouched');
 	// C declines: the load stops for everyone, B is told
 	const askC = C.page.locator('.tp-toast', { hasText: /wants to load session "Arena/ }).getByRole('button', { name: 'Decline', exact: true });
-	await askC.waitFor({ timeout: 15000 });
-	await askC.click();
+	// #768-3: C's prompt waits for C. It used to close itself after 15 s (Toasts.svelte autoDismiss), so on a slow
+	// host the card was gone under the Decline click and A's proposal stayed open with nobody left to answer it.
+	await C.page.waitForTimeout(Math.max(0, 16000 - (Date.now() - askCAt)));
+	h.check((await askC.count()) === 1, '5.9a C\'s prompt is still up 16 s after it arrived (a decision waits for the person)');
+	await askC.click({ timeout: 15000 });
 	const stopB5 = B.page.locator('.tp-toast', { hasText: '"' + CLEAN + '" was not loaded. Nobody\'s scene changed.' });
 	await stopB5.first().waitFor({ timeout: 15000 }).catch(() => {});
 	h.check((await stopB5.count()) === 1, '5.10 row 4: B, who accepted, is told in one notice when C declines');

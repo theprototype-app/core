@@ -86,7 +86,7 @@
 	>
 		{#if welcome}
 			<h3 id="connect-claude-title" class="cc-title"><span class="cc-mark" aria-hidden="true">★</span> Connect an AI app</h3>
-			<p class="cc-desc">Claude, ChatGPT or another AI app you use builds in this tab with your account, no API key.</p>
+			<p class="cc-desc">Claude, ChatGPT or another AI app, with your account, no API key.</p>
 		{/if}
 		<div class="cc-row">
 			<span class="cc-dot" aria-hidden="true"></span>
@@ -113,18 +113,21 @@
 			<!-- what to do in the AI app: one set of steps; only adding theprototype differs per app -->
 			<ol id="connect-claude-steps" class="cc-steps">
 				<li id="connect-claude-step-1">
-					<span class="cc-step-title">Add theprototype to your AI app</span>
-					<div class="tp-seg cc-apps" role="group" aria-label="Your AI app">
-						{#each APPS as a (a.id)}
-							<button type="button" class="tp-seg-btn cc-app" id={'connect-claude-app-' + a.id} aria-pressed={app === a.id} onclick={() => (app = a.id)}>{a.name}</button>
-						{/each}
+					<!-- the app pick sits beside the step's title (wraps under it when narrow): the N6 unfolded welcome fits unscrolled -->
+					<div class="cc-step-head">
+						<span class="cc-step-title">Add theprototype to your AI app</span>
+						<div class="tp-seg cc-apps" role="group" aria-label="Your AI app">
+							{#each APPS as a (a.id)}
+								<button type="button" class="tp-seg-btn cc-app" id={'connect-claude-app-' + a.id} aria-pressed={app === a.id} onclick={() => (app = a.id)}>{a.name}</button>
+							{/each}
+						</div>
 					</div>
 					<div class="cc-app-way" id="connect-claude-app-way">
 						{#if app === 'claude'}
 							<div class="cc-add">
 								<Button id="connect-claude-add" variant="secondary" size="sm" icon="plus" iconRight="external-link" href={CONNECTOR_DIRECTORY_URL} target="_blank" rel="noopener noreferrer">Add to Claude</Button>
 							</div>
-							<p class="cc-manual">or in Claude: Settings ▸ Connectors ▸ Add custom connector, with this address:</p>
+							<p class="cc-manual">or Settings ▸ Connectors ▸ Add custom connector:</p>
 						{:else if app === 'chatgpt'}
 							<p class="cc-manual">In ChatGPT: Settings ▸ Apps ▸ Advanced settings, turn on Developer mode, then Create with this address and OAuth. Building needs a plan that allows write tools there.</p>
 						{:else}
@@ -141,7 +144,7 @@
 					<button type="button" id="connect-claude-other" class="cc-link cc-how cc-other" title="Every app you allowed, and Revoke, in Settings ▸ AI" onclick={openOtherApps}>Settings ▸ AI</button>
 				</li>
 				<li id="connect-claude-step-2">
-					{#if signIn}Approve theprototype on the page the app opens. Then press Sign in to connect above; once you are signed in, the same button reads {CONNECT_LABEL}: press it and keep this tab open.{:else}Approve theprototype on the page the app opens, then press {CONNECT_LABEL} here and keep this tab open.{/if}
+					{#if signIn}Approve on the page the app opens. Then press Sign in to connect above; once you are signed in, the same button reads {CONNECT_LABEL}: press it and keep this tab open.{:else}Approve on the page the app opens, press {CONNECT_LABEL} here, keep this tab open.{/if}
 				</li>
 			</ol>
 		{/if}
@@ -193,12 +196,12 @@
 		color: var(--accent-text);
 	}
 	.cc-desc {
-		margin: 2px 0 8px;
+		margin: 2px 0 6px;
 		font-size: var(--fs-desc);
 		color: var(--text-muted);
 	}
 	.cc-steps {
-		margin: 8px 0 0;
+		margin: 6px 0 0;
 		padding-left: 18px;
 		list-style: decimal;
 		font-size: var(--fs-desc);
@@ -216,7 +219,7 @@
 		margin-top: 4px;
 	}
 	.cc-manual {
-		margin: 8px 0 4px;
+		margin: 4px 0;
 	}
 	.cc-address {
 		display: flex;
@@ -309,17 +312,20 @@
 		margin-left: var(--space-3);
 	}
 	/* mac-connect-any-ai: the app pick under step 1's title; a thumb-sized half on a phone */
-	.cc-apps {
-		margin-top: 4px;
+	.cc-step-head {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 4px var(--space-2);
 	}
 	.cc-app {
-		min-height: 28px;
+		min-height: 26px;
 		padding: 2px 10px;
 		font-size: var(--fs-desc);
 	}
 	@media (pointer: coarse) {
 		.cc-app {
-			min-height: 36px;
+			min-height: 32px;
 		}
 	}
 	.cc-app-way {

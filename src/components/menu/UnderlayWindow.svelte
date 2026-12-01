@@ -289,7 +289,7 @@
 					{:else}
 						<div class="tbx-row text-xs">
 							<button class="tbx-cmd" data-ul="calibrate" title="Click two points on the image whose real distance you know, then type it: the image is scaled to match" onclick={() => startUnderlayCalibrate(u.id)}
-								><Icon name="ruler" size={14} aria-hidden="true" /> Calibrate scale…</button
+								><Icon name="ruler" size={16} aria-hidden="true" /> Calibrate scale…</button
 							>
 						</div>
 					{/if}

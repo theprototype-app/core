@@ -35,25 +35,30 @@ h.run(async () => {
 	await h.eventually(() => childCount(B.page), (n) => n === 2, 'both objects on B');
 	await h.eventually(() => pongPresent(B.page), (v) => v === true, 'pong content on B');
 
-	// clear via the sidebar with the confirmation toast
+	// clear via the sidebar: one confirm modal (6eb2bc9b, 33 L3 replaced the
+	// "Clear the scene for everyone?" toast). Pong is loaded, so the modal also
+	// offers the "reset the game setup" box; it starts OFF while objects exist.
 	await A.page.evaluate(() => window.__tp.test.v1.closeMenu.set(false));
 	await A.page.waitForTimeout(400);
 	await A.page.locator('#clear-scene').click();
-	await A.page.waitForTimeout(300);
+	await h.eventually(() => A.page.locator('#confirm-clear-scene').isVisible(), (v) => v, 'clear-scene modal shows', 8000);
 	h.check(
-		await A.page.getByText(/Clear the scene for everyone/).isVisible(),
-		'confirmation toast appears'
+		(await A.page.locator('#confirm-dialog-clear').textContent()).trim() === 'Clear objects',
+		'confirmation modal appears (primary: Clear objects)'
 	);
 
 	// cancel first — nothing happens
-	await A.page.getByRole('button', { name: 'Cancel', exact: true }).click();
-	await A.page.waitForTimeout(400);
+	await A.page.locator('#confirm-dialog-cancel').click();
+	await h.eventually(() => A.page.locator('#confirm-clear-scene').isVisible(), (v) => v === false, 'modal closed on cancel', 5000);
 	h.check((await childCount(A.page)) === 2, 'cancel keeps the scene');
 
 	// confirm — everything clears on BOTH peers, including module content
+	// (the sidebar row closes the menu behind the modal, 6eb2bc9b: reopen it)
+	await A.page.evaluate(() => window.__tp.test.v1.closeMenu.set(false));
+	await A.page.waitForTimeout(400);
 	await A.page.locator('#clear-scene').click();
-	await A.page.waitForTimeout(300);
-	await A.page.getByRole('button', { name: 'Clear', exact: true }).click();
+	await h.eventually(() => A.page.locator('#confirm-clear-scene').isVisible(), (v) => v, 'clear-scene modal shows again', 8000);
+	await A.page.locator('#confirm-dialog-clear').click();
 	await h.eventually(() => childCount(A.page), (n) => n === 0, 'objects cleared on A');
 	await h.eventually(() => childCount(B.page), (n) => n === 0, 'clear replicated to B');
 	await h.eventually(() => pongPresent(A.page), (v) => v === false, 'module content cleared on A');
@@ -75,10 +80,10 @@ h.run(async () => {
 	await A.page.evaluate(async () => {
 		const w = window.__tp?.test.v1;
 		const p = await new Promise((r) => w.peers.subscribe((v) => r(v))());
-		w.__clearSends = 0;
+		window.__clearSends = 0;
 		const orig = p.send.bind(p);
 		p.send = (d) => {
-			if (d && d.type === 'clearscene') w.__clearSends++;
+			if (d && d.type === 'clearscene') window.__clearSends++;
 			return orig(d);
 		};
 		w.cloudHooks.rolesInfo.set({
@@ -94,18 +99,19 @@ h.run(async () => {
 	await A.page.waitForTimeout(300);
 	await A.page.locator('#clear-scene').click();
 	await A.page.waitForTimeout(300);
+	// the toast card, not the a11y live region that mirrors its text (e3edaee5)
 	h.check(
-		await A.page.getByText(/View-only — ask an editor to clear the scene/).isVisible(),
+		await A.page.locator('.tp-toast-text', { hasText: /View-only — ask an editor to clear the scene/ }).first().isVisible(),
 		'viewer gets the view-only toast'
 	);
 	h.check(
-		(await A.page.evaluate(() => window.__tp.test.v1.__clearSends)) === 0,
+		(await A.page.evaluate(() => window.__clearSends)) === 0,
 		'viewer clear sends no clearscene'
 	);
 	// the chat-command path is gated too
 	await A.page.evaluate(() => window.__tp.test.v1.commandsHandler.sceneCommand('/clear all'));
 	h.check(
-		(await A.page.evaluate(() => window.__tp.test.v1.__clearSends)) === 0,
+		(await A.page.evaluate(() => window.__clearSends)) === 0,
 		'viewer /clear all sends no clearscene'
 	);
 	// drop the roles plugin → behavior returns to normal (empty scene clears w/o confirm)
@@ -114,7 +120,7 @@ h.run(async () => {
 	await A.page.waitForTimeout(300);
 	await A.page.locator('#clear-scene').click();
 	await h.eventually(
-		() => A.page.evaluate(() => window.__tp.test.v1.__clearSends),
+		() => A.page.evaluate(() => window.__clearSends),
 		(n) => n === 1,
 		'editor clear broadcasts again'
 	);

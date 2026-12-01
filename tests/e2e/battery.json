@@ -942,6 +942,7 @@
 		"placeholders": 98,
 		"play-entry": 240,
 		"play-exits": 42,
+		"play-gizmo-restore": 180,
 		"play-hud-layout": 600,
 		"play-interact": 46,
 		"play-link-devices": 300,

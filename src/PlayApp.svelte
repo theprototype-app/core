@@ -103,8 +103,9 @@
   import { createPeer, PeerConnection } from '$lib/peerHandler.svelte';
   import { peers } from './stores/appStore';
 
-  // before children mount: node components / effects must exist when the runtime first looks them up
-  initModules(coreModules.filter((mod) => !get(disabledModules).includes(mod.id)));
+  // before children mount: node components / effects must exist when the runtime first looks them up.
+  // Not under the Node prerender (see App.svelte): no module load is attempted there
+  if (typeof window !== 'undefined') initModules(coreModules.filter((mod) => !get(disabledModules).includes(mod.id)));
 
   if (typeof window !== 'undefined' && !get(peers)) peers.set(new PeerConnection(createPeer(), () => {}));
 

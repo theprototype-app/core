@@ -172,8 +172,11 @@ h.run(async () => {
 		h.check(/already a form called "tall"/.test(taken.error ?? '') && /no form "flat" to rename/.test(absent.error ?? '') && /it has: rest, pancake, tall/.test(absent.error ?? '') && /"rest" is taken/.test(rest.error ?? ''), '5.5 refused in words (a taken name, a form that is not there, "rest"): ' + short([taken.error, absent.error, rest.error]));
 		const afterRefusals = await onHost(A.page, jelly);
 		h.check(JSON.stringify(Object.keys(afterRefusals.lattice.forms)) === '["pancake","tall"]', '5.6 and the refusals changed nothing on the host');
-		const renameLines = (await lines()).slice(n5);
-		h.check(renameLines.length === 1, `5.7 the rename is ONE line in the agent log, a refusal is none (${renameLines.length}): ` + short(renameLines.map((l) => l.text)));
+		// a refused call is a "tried ..." line that carries the sentence; only the rename changed something
+		const since5 = (await lines()).slice(n5);
+		const renameLines = since5.filter((l) => !/^tried /.test(l.text ?? ''));
+		const triedLines = since5.filter((l) => /^tried /.test(l.text ?? ''));
+		h.check(renameLines.length === 1 && triedLines.length === 3 && /already a form called/.test(triedLines[0].text), `5.7 the rename is ONE line in the agent log; each refusal is a "tried" line with its sentence (${renameLines.length} + ${triedLines.length}): ` + short(since5.map((l) => l.text), 200));
 		if (renameLines[0]) {
 			await A.page.evaluate((e) => window.__tp.test.v1.agentLog.requestAgentUndo(e), renameLines[0]);
 			await h.eventually(() => onHost(A.page, jelly), (o) => JSON.stringify(Object.keys(o?.lattice?.forms ?? {})) === '["flat","tall"]' && o.lattice.form === 'flat', '5.8 Undo on that line gives the form its old name back on the host', 20000);

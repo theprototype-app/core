@@ -183,8 +183,27 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   nothing draws it, one toast says so; unknown fields inside a readable block ride along (2,000 characters).
   An OLDER build (1.89) keeps the block through open and save, for an animated model too (`userDataFields`, 59 T1).
   Suites: `lattice-core`, `lattice-peers`, `agent-lattice`, `lattice-old-peer` (OLD_APP_URL); vitest `latticeCore`,
-  `latticeProduct`. Not built here: the Inspector section and forms list (111-deform-ui), timeline rows and Set form
-  (111-deform-motion).
+  `latticeProduct`. Not built here: timeline rows and Set form (111-deform-motion).
+  · THE SECTION (111 deform-ui, `components/menu/inspector/DeformSection.svelte`, a lazy chunk after Array): every
+  button is one of latticeActions' writes, so each is one undo step and the AI's `edit_shape {action: 'deform' |
+  'form'}` (shape_form gained op `rename`, field `to`). LOCAL to the section: the preset last pressed, amount, axis,
+  seconds, easing; the lit chip, the note and a half-typed name are dropped when ANOTHER object is shown (amount and
+  axis stay: they are the person's choices). A form's name is stored lower-case (`formName`); `renameLatticeForm`
+  keeps the list's order and does not rename timeline keys that name the form. Reset = apply "rest" in 0 s.
+  · CONTROL POINTS ON THE GIZMO: `latticeEdit` puts the gizmo on a scene-root proxy (`isLatticeProxy`). On it
+  `gizmo/faces.js` shows MOVE handles only whatever the tool, and the box style (D) falls back to its inner face.
+  WHO TAKES A PRESS ON A DOT: while the gizmo stands on a point its handles do (the gizmo is asked first, a finger
+  has no hover); while it still stands on the OBJECT the dot does, because the object's own handles can sit on the
+  dots (style D's corner and face handles ARE a fresh lattice's corners and face centres: with `controls.axis` set by
+  the hover no point of a 2 x 2 x 2 cage could be picked with a mouse). FINGER SIZES: a dot is 22 px of radius for a
+  finger, 10 for a mouse (`latticeDotAt`, nearest wins, so dots closer than 44 px share); the puck's ground disc on a
+  point counts its reach past the rim on SCREEN and gives a finger the whole slack (`rimPx`), since a ground disc
+  seen from low is a few px tall and an object's disc keeps the reach counted in its own plane (measured at a 20
+  degree view: 18 x 8 to 41 x 21 px for a finger on the object, 122 x 62 px and more on a point). Suite `deform-ui`
+  measures each handle's whole hit region (longest run across and up-and-down) at 353x681, 718x587 and 770x837 by
+  emulation; a mesh edit's undo restores triangles, not a primitive's shared vertices, so its Apply-undo row compares
+  the SHAPE. The People list's `#peers-older-deform` line counts linked peers without the `lat` capability while
+  the scene holds a lattice. Vitest `latticeForms`.
 - `src/lib/spawner.js` + `src/lib/transientObjects.js` (21-B B7): mid-sim body creation,
   which did not exist at all before — `startSimulation` walked `group.children` once, so
   an object created during a run was INERT. `createBodyFor` was extracted VERBATIM and is

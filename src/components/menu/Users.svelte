@@ -38,7 +38,7 @@
 	import { invites, listInvites, revokeInvite, revokeAllInvites, inviteSheet, kindOfRow, myKind } from '$lib/inviteStore';
 	// 78 PL34: nobody is "Peer" — a nameless person is "Guest N" (the host 1, joiners from 2)
 	import { displayName, nextGuestName, guestClash } from '$lib/guestName';
-	import { globalScene, globalCamera, camSave, peerHands, isLocked, objectsGroup } from '../../stores/sceneStore.js';
+	import { globalScene, globalCamera, camSave, peerHands, isLocked, objectsGroup, sceneRevision } from '../../stores/sceneStore.js';
 	// 21-F3: who is in play mode, and who may end the round
 	import { peerPlayModes, resetAllowed, requestResetGame } from '$lib/gamePresence';
 	// P2b: WHICH SCENE each peer is standing in. Reported as "if a peer opens another
@@ -470,6 +470,19 @@
 		if (!Object.keys($shaderGraphs).some((k) => shaderKeyParts(k).slot)) return 0;
 		const links = pc?.connections ?? {};
 		return Object.keys(links).filter((id) => links[id]?.open && !pc?.peerCaps?.get?.(id)?.slotShaders).length;
+	});
+	// 111 deform-ui (claude:9 ruling 3): connected peers whose build has no lattice (no `lat` cap) — counted only while
+	// this scene holds a deformation: they keep the shape they joined with and do not see later deform changes
+	const noLatticePeers = $derived.by(() => {
+		const pc: any = $peers;
+		void $sceneRevision;
+		let any = false;
+		($objectsGroup as any)?.traverse?.((o: any) => {
+			if (!any && o.userData?.lattice) any = true;
+		});
+		if (!any) return 0;
+		const links = pc?.connections ?? {};
+		return Object.keys(links).filter((id) => links[id]?.open && !pc?.peerCaps?.get?.(id)?.lat).length;
 	});
 	const mayModerate = $derived(canModerateWith({ host: $sessionHost, amAdmin: ri?.amAdmin, hasRoles: !!ri, connected: !!($peers as any)?.openedPeers?.size }));
 	// 21-G5 (F7): the project's OTHER rooms — mine is excluded, and a room with no
@@ -1488,13 +1501,21 @@
 					{/if}
 					<!-- 101 F1: a peer on an OLDER session protocol was refused before any scene data moved;
 					     this is the one place it shows on this side (it sees "Reload to update"). -->
-					{#if $olderPeers.length || noSlotShaderPeers}
+					{#if $olderPeers.length || noSlotShaderPeers || noLatticePeers}
 						<div id="peers-older" class="mt-1 border-t border-border pt-1">
 							{#if noSlotShaderPeers}
 								<div id="peers-older-slots" class="peers-row peers-older-row rounded">
 									<Icon name="refresh-cw" size={16} aria-hidden="true" />
 									<div class="peer-info">
 										<div class="peer-meta"><span class="truncate">{noSlotShaderPeers + (noSlotShaderPeers === 1 ? ' person here uses' : ' people here use') + ' an older version — they do not see per-slot shaders'}</span></div>
+									</div>
+								</div>
+							{/if}
+							{#if noLatticePeers}
+								<div id="peers-older-deform" class="peers-row peers-older-row rounded">
+									<Icon name="refresh-cw" size={16} aria-hidden="true" />
+									<div class="peer-info">
+										<div class="peer-meta"><span class="truncate" title="They see each object as it was bent when they joined, and Apply waits until everyone is on this version">{noLatticePeers + (noLatticePeers === 1 ? ' person here uses' : ' people here use') + ' an older version — they do not see deform changes'}</span></div>
 									</div>
 								</div>
 							{/if}

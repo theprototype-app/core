@@ -2724,7 +2724,7 @@
 		{
 			"name": "shape_form",
 			"title": "Named forms of a deformed object",
-			"description": "Named FORMS of a deformed object (an object with a lattice: deform_shape first). A form is one set of control-point positions; \"rest\" (no deformation) always exists. op save = keep the shape it has now under name (or give preset + amount + axis, or points, to save that shape WITHOUT changing what is shown) · apply = go to form name, blending over seconds (default 0.4; 0 = at once) with ease linear | in | out | inout | spring, on every peer · delete · list. Forms are saved with the object. To cycle forms in time, key them: key_object {keys: [{t, form}]}.\nTake a screenshot after each change to check your work.",
+			"description": "Named FORMS of a deformed object (an object with a lattice: deform_shape first). A form is one set of control-point positions; \"rest\" (no deformation) always exists. op save = keep the shape it has now under name (or give preset + amount + axis, or points, to save that shape WITHOUT changing what is shown) · apply = go to form name, blending over seconds (default 0.4; 0 = at once) with ease linear | in | out | inout | spring, on every peer · rename = form name gets the name to (timeline keys that name the old form are not renamed) · delete · list. \"rest\" with seconds 0 = Reset. Forms are saved with the object. To cycle forms in time, key them: key_object {keys: [{t, form}]}.\nTake a screenshot after each change to check your work.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -2736,12 +2736,17 @@
 						"enum": [
 							"save",
 							"apply",
+							"rename",
 							"delete",
 							"list"
 						]
 					},
 					"name": {
 						"type": "string"
+					},
+					"to": {
+						"type": "string",
+						"description": "rename: the new name"
 					},
 					"seconds": {
 						"type": "number"
@@ -11788,7 +11793,7 @@
 								"object",
 								"op"
 							],
-							"description": "Named forms of a deformed object (\"rest\" always exists): op save | apply (seconds, ease) | delete | list."
+							"description": "Named forms of a deformed object (\"rest\" always exists): op save | apply (seconds, ease) | rename (to) | delete | list."
 						}
 					},
 					"required": [

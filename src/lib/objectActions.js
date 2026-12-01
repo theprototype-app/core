@@ -462,7 +462,7 @@ export function setTransformMode(mode) {
 	// all in one -> hidden (the hide below, as before) -> that tool's handles. A different tool always
 	// lands on its own handles. Targets whose tools restrict the gizmo (scatter, spline, LOD) have no
 	// all-in-one and keep the old two-step.
-	const allInOne = !!object && !object.userData?.isScatterProxy && !object.userData?.isSplineProxy && !object.userData?.isLodLevelProxy && !object.userData?.isLatticeProxy;
+	const allInOne = !!object && !object.userData?.isScatterProxy && !object.userData?.isSplineProxy && !object.userData?.isLodLevelProxy;
 	if (!same) handleSet.set('tool');
 	else if (object && !vr && allInOne && get(handleSet) === 'tool') {
 		handleSet.set('all');

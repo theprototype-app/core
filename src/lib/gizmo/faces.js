@@ -358,8 +358,11 @@ class Face {
 	/** is this handle on show right now? @param {Handle} h @param {any} tc */
 	shown(h, tc) {
 		if (tc.hiddenKinds.has(h.kind)) return false;
+		// 111 deform: a lattice CONTROL POINT only moves (a turn or a resize of one point means nothing), so its
+		// all-in-one face is the move handles alone, and every tool shows them
+		if (tc.object?.userData?.isLatticeProxy && h.mode !== 'translate') return false;
 		if (h.extra) return this.expanded;
-		const tool = tc._toolMode ?? tc.mode;
+		const tool = tc.object?.userData?.isLatticeProxy ? 'translate' : tc._toolMode ?? tc.mode;
 		if (tc.handleSet === 'all') return h.inAll !== false;
 		return h.inTool !== false && h.tool === tool;
 	}
@@ -537,11 +540,11 @@ class BoxFace extends Face {
 		this.root.add(b.root);
 	}
 
-	/** a box fits whole objects and the selection pivot; mesh elements take the all-in-one face */
+	/** a box fits whole objects and the selection pivot; mesh elements and lattice control points take the all-in-one face */
 	/** @param {any} object */
 	usesBox(object) {
 		const ud = object?.userData;
-		return !!object && !ud?.isVertexProxy && !ud?.isFaceProxy;
+		return !!object && !ud?.isVertexProxy && !ud?.isFaceProxy && !ud?.isLatticeProxy;
 	}
 
 	/** @param {any} object @param {any} tc */

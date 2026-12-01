@@ -11,6 +11,7 @@
 import * as THREE from 'three';
 import { get } from 'svelte/store';
 import { globalScene, objectsGroup } from '../../stores/sceneStore';
+import { userdata } from '../../stores/appStore.js';
 import { underlays, underlayHeight, isMine, updateUnderlay } from '../underlays';
 import { REFERENCE_PICTURE_SIDE, pictureSize, sourceWindow, metresPerPixel, pixelToPlane, planeToPixel, gridStep, latheProfile } from './referenceCore.js';
 
@@ -21,25 +22,62 @@ const LIFT = 0.003;
 
 const r4 = (/** @type {number} */ v) => Math.round(v * 1e4) / 1e4;
 
-/** every reference this page holds, as the AI is told about them */
+/** who holds a row, in words the AI can repeat: only the owner's own tab changes it (edit_reference)
+ * @param {any} u */
+function ownerWords(u) {
+	if (!u.owner) return 'this person';
+	const row = (/** @type {any[]} */ (get(userdata)) ?? []).find((r) => Array.isArray(r) && r[0] === u.owner);
+	return row?.[1] ? String(row[1]).slice(0, 40) : 'another person in the session';
+}
+
+/** one reference's FACTS (110 row 1, tier Free): never a pixel of the picture @param {any} u */
+function factsOf(u) {
+	const size = pictureSize(u);
+	return {
+		id: u.id,
+		name: u.name,
+		mode: u.mode,
+		position: u.position.map(r4),
+		quaternion: u.quaternion.map(r4),
+		width: r4(u.width),
+		height: r4(underlayHeight(u)),
+		pixels: size,
+		metresPerPixel: Number(metresPerPixel(u, size).toPrecision(5)),
+		opacity: Math.round(u.opacity * 100) / 100,
+		visible: u.visible,
+		shared: u.shared === true,
+		owner: ownerWords(u),
+		mine: !u.owner,
+		...(u.locked ? { locked: true } : {})
+	};
+}
+
+/** every reference this page holds, as the AI is told about them (facts only) */
 export function referenceRows() {
-	return get(underlays).map((u) => {
-		const size = pictureSize(u);
-		return {
-			id: u.id,
-			name: u.name,
-			mode: u.mode,
-			widthMetres: r4(u.width),
-			heightMetres: r4(underlayHeight(u)),
-			picture: size,
-			metresPerPixel: Number(metresPerPixel(u, size).toPrecision(5)),
-			position: u.position.map(r4),
-			visible: u.visible,
-			shared: u.shared === true,
-			owner: /** @type {any} */ (u).owner ? 'a person in the session' : 'this page',
-			...(/** @type {any} */ (u).locked ? { locked: true } : {})
-		};
-	});
+	return get(underlays).map(factsOf);
+}
+
+/**
+ * 110 row 1: `list_scene {references: true}` = the reference images, NARROW (`{count, summary, items, more, next}`, 20 a
+ * page, at most 100). Facts only, so nobody is asked; the picture is `screenshot {reference: id}` and asks the person once.
+ * @param {{limit?: unknown, cursor?: unknown}} [opts]
+ */
+export function listReferences(opts = {}) {
+	const all = referenceRows();
+	const limit = Math.max(1, Math.min(100, Math.floor(Number(opts.limit)) || 20));
+	const from = Math.max(0, Math.floor(Number(opts.cursor)) || 0);
+	const items = all.slice(from, from + limit);
+	const more = from + items.length < all.length;
+	const mine = all.filter((r) => r.mine).length;
+	return {
+		count: all.length,
+		summary: all.length
+			? all.length + ' reference image' + (all.length === 1 ? '' : 's') + ' (' + mine + ' this person\'s own, ' + (all.length - mine) + ' shared by others). pixels = the size screenshot {reference: id} shows it at; width and height are metres. The picture itself: screenshot {reference: id} (the person is asked once).'
+			: 'No reference image here. The person adds one in the Reference images window; one that another person holds shows only after they tick Share with session.',
+		items,
+		more,
+		...(more ? { next: from + items.length } : {})
+	};
 }
 
 /** @param {any} id @returns {{u: any} | {error: string}} */

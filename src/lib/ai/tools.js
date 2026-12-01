@@ -1306,6 +1306,8 @@ async function runAiTool(rawName, rawArgs, opts) {
 				if (args && args.describe !== undefined) return (await import('./propPaths/index.js')).describeTarget(args.describe, { paths: args.paths });
 				// 107b-small (S1): the scene notes (the notes drawer's list, with replies)
 				if (args && args.notes !== undefined && args.notes !== false) return (await import('./propPaths/index.js')).readNotes(args.notes);
+				// 110 row 1: the reference images' facts (no pixels: the picture is screenshot {reference}, which asks)
+				if (args && args.references === true) return (await import('./referenceTools.js')).listReferences({ limit: args.limit, cursor: args.cursor });
 				// 55 (1.48.1): narrowed reads
 				// mcp-diorama2 (28): near / bounds test origins, or world mesh bounds (by)
 				for (const k of /** @type {const} */ (['near', 'bounds']))
@@ -1720,7 +1722,8 @@ export const AI_TOOLS = [
 					// 107b-props (I1)
 					describe: { type: 'string', description: 'one object (uuid or exact name), "scene" or "joint:<id>": every Inspector field by path, with value, range and choices; nothing else is listed' },
 					paths: { type: 'array', items: { type: 'string' }, description: 'with describe: only these areas or paths, e.g. ["light", "physics.lock"]' },
-					notes: { type: ['boolean', 'string'], description: 'true = the scene notes; or one: id, pin number or title' }
+					notes: { type: ['boolean', 'string'], description: 'true = the scene notes; or one: id, pin number or title' },
+					references: { type: 'boolean', description: 'true = the reference images (id, pose, metres, pixels); the picture: screenshot {reference: id}' }
 				}
 			}
 		}

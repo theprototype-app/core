@@ -6,6 +6,10 @@
      rendering, so maintainer notes stay out of the user-facing window. No emoji from
      1.64 on (owner rule: no emoji in the UI); the app strips them from older entries. -->
 
+## Unreleased
+
+- Explorer says who shared a file, and asks before downloading file types that can run code.
+
 ## 1.89.0 — Walls for every player
 
 ### Playing together

@@ -425,11 +425,18 @@ function applySpring(owner, c, weight, opts) {
 	const nodes = [...joints, owner];
 	/** @type {Map<THREE.Object3D, any>} */
 	const springs = (opts.memo.springs ??= new Map());
-	const dt = Math.max(0, Math.min(0.1, opts.dt ?? 1 / 60));
+	const raw = Math.max(0, opts.dt ?? 1 / 60);
+	const dt = Math.min(0.1, raw);
+	// a slow frame (under 10 fps) is not a fling: the part of the gap the capped step does not cover carries each
+	// tip along with its bone, so the chain swings as it would have over the frames that were not drawn
+	const carry = raw > dt ? 1 - dt / raw : 0;
 	for (const n of nodes) {
 		if (!n.parent) continue;
 		let st = springs.get(n);
 		if (!st) springs.set(n, (st = opts.springState(n)));
+		const at = worldPos(n, new THREE.Vector3());
+		if (carry && st.tip && st.at) st.tip.addScaledVector(at.clone().sub(st.at), carry);
+		st.at = at;
 		const before = poseOf(n);
 		opts.springStep(n, st, c, dt);
 		refreshWorld(n);

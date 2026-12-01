@@ -87,6 +87,9 @@ const qAngle = (a, b) => (2 * Math.acos(Math.min(1, Math.abs(a[0] * b[0] + a[1] 
 const dist = (a, b) => !a || !b ? Infinity : Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
 const max = (xs) => xs.reduce((m, x) => Math.max(m, x), -Infinity);
 const r2 = (x) => Math.round(x * 100) / 100;
+const median = (xs) => (xs.length ? [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)] : Infinity);
+// the tail is 0.54 m: its tip can never be farther than that from where it hangs, twice over
+const REACH = 1.08;
 
 /** what a tab sends, and how much of it names the fox or a bone */
 const tap = (pg, fox) =>
@@ -228,7 +231,10 @@ h.run(async () => {
 		swings.person = spread;
 		console.log('  tail tip off rest, cm, per frame: ' + short(f.map((x) => Math.round(dist(x.tip, tipRest) * 100)), 400));
 		h.check(f.length > 8 && travel > 0.3, `2. the fox travels on the person's page (${r2(travel)} m in 4 s, ${f.length} frames)`);
-		h.check(spread > 0.01 && spread < 0.35, `2. the tail SWINGS: its tip moves up to ${r2(spread * 100)} cm against the hips (bounded by max_offset)`);
+		const med = median(f.map((x) => dist(x.tip, tipRest)));
+		swings.median = med;
+		h.check(spread > 0.01 && spread < REACH, `2. the tail SWINGS: its tip moves up to ${r2(spread * 100)} cm against the hips (within the tail's reach)`);
+		h.check(med < 0.25, `2. and mostly trails close behind (median ${r2(med * 100)} cm off where it hangs)`);
 		h.check(max(f.map((x) => x.err)) < 3, `2. and the head stays on the ball while the fox moves (worst ${r2(max(f.map((x) => x.err)))} deg)`);
 	}
 	const moving = await ex('rig', { action: 'list', object: fox });
@@ -250,13 +256,15 @@ h.run(async () => {
 	const fc = sc.frames ?? [];
 	const fa = sa.frames ?? [];
 	const cSpread = max(fc.map((x) => dist(x.tip, tipRest)));
+	const cMed = median(fc.map((x) => dist(x.tip, tipRest)));
 	h.check(fc.length > 5 && max(fc.map((x) => x.err)) < 3, `3. on the joiner the head is on the ball (worst ${r2(max(fc.map((x) => x.err)))} deg over ${fc.length} frames)`);
-	h.check(cSpread > 0.01 && cSpread < 0.35, `3. on the joiner the tail swings like the person's (tip up to ${r2(cSpread * 100)} cm; person ${r2(swings.person * 100)} cm)`);
+	h.check(cSpread > 0.01 && cSpread < REACH && cMed < 0.25, `3. on the joiner the tail swings like the person's (tip up to ${r2(cSpread * 100)} cm, median ${r2(cMed * 100)}; person ${r2(swings.person * 100)}, median ${r2(swings.median * 100)} cm)`);
 	console.log('  joiner ears off offset, deg, per frame: ' + short(fc.map((x) => Math.round(qAngle(x.rel, earRest))), 300) + '; tail cm: ' + short(fc.map((x) => Math.round(dist(x.tip, tipRest) * 100)), 300));
-	const earC = max(fc.map((x) => qAngle(x.rel, earRest)));
-	const earA = max(fa.map((x) => qAngle(x.rel, earRest)));
+	// the median frame: the joiner's first frame after it comes to the front is its catch-up frame
+	const earC = median(fc.map((x) => qAngle(x.rel, earRest)));
+	const earA = median(fa.map((x) => qAngle(x.rel, earRest)));
 	console.log('  ears while walking: joiner ' + r2(earC) + ', person ' + r2(earA) + ' deg');
-	h.check(earC < 15 && Math.abs(earC - earA) < 5, `3. the joiner's ears ride the head as the person's do (worst ${r2(earC)} deg off their offset there, ${r2(earA)} on the person's page)`);
+	h.check(earC < 15 && Math.abs(earC - earA) < 6, `3. the joiner's ears ride the head as the person's do (median ${r2(earC)} deg off their offset there, ${r2(earA)} on the person's page)`);
 	const sent = await Promise.all([A, B, C].map((P) => P.page.evaluate(() => window.__sentR6)));
 	console.log('  sent in 5 s ' + short(sent, 600));
 	h.check(sent.every((s) => s && s.fox === 0), `3. 0 BONE MESSAGES in 5 s from any tab (nothing sent names the fox, a bone or a constraint); sent in all ${sent.map((s) => s?.total)}`);

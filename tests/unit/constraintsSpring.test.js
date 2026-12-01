@@ -174,6 +174,30 @@ describe('spring (spring chain on the jiggle bone spring)', () => {
 		for (const b of tail) expect(Math.abs(b.quaternion.w)).toBeGreaterThan(0.9999);
 	});
 
+	it('a slow frame is not a fling: at 3 fps the tail swings about as far as at 10 fps', () => {
+		/** @param {number} fps */
+		const worst = (fps) => {
+			resetConstraintRuntimeForTest();
+			const { model, tail } = tailModel();
+			model.userData.constraints = [{ id: 's', kind: 'spring', bone: 'tail4', count: 3, gravity: 0, damping: 0.5 }];
+			markConstraintsDirty();
+			let now = run(0.2, fps);
+			let off = 0;
+			run(2, fps, now, (t) => {
+				model.position.x = t * 1.4; // the fox's pace on its path
+				model.updateMatrixWorld(true);
+				const tip = tail[3].getWorldPosition(new THREE.Vector3());
+				off = Math.max(off, Math.hypot(tip.x - model.position.x, tip.z + 0.48));
+			});
+			return off;
+		};
+		const capped = worst(10); // 0.1 s frames: the step covers each frame exactly
+		const slow = worst(3);
+		expect(capped).toBeGreaterThan(0.05);
+		// measured: 10 fps 0.19 m, 3 fps 0.18 m; without the carry a 0.33 s frame flung the tip 0.37 m
+		expect(slow).toBeLessThan(capped * 1.3);
+	});
+
 	it('gravity sags it to the same pose at any frame rate (a late joiner settles where the host is)', () => {
 		const sag = (/** @type {number} */ fps) => {
 			resetConstraintRuntimeForTest();

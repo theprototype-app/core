@@ -12,13 +12,19 @@
 //  · CALIBRATE: two clicks in the viewport land on the picture's PLANE (Scene's click path asks
 //    here before its gizmo guard, the snapAnchorPicking shape), the window asks how far apart they
 //    really are, and the picture is scaled about the first point (underlayEdit.calibratePatch).
-// Nothing here records undo: a reference image is a working aid outside the scene's history.
+// Nothing here records undo: a reference image is a working aid outside the scene's history
+// (Ctrl+Z neither undoes nor records a change to one). What stands in for it (81 X4 follow-up):
+//  · Esc DURING a gizmo drag ends the drag and puts the pose (position, rotation, width) back to
+//    where the drag began; Esc while calibrating (the capture stack's entry, captureModes.js)
+//    drops the picked points and changes nothing;
+//  · the row's RESET puts every look-and-place field back to what it was when the Reference images
+//    window was opened (or the image added, if later): `markUnderlayBaselines` / `resetUnderlay`.
 import * as THREE from 'three';
 import { writable, get } from 'svelte/store';
 import { TControls, globalScene, selectedObjects, transformMode, isLocked, isVRMode } from '../stores/sceneStore';
 import { showToast } from '../stores/appStore';
 import { underlays, updateUnderlay, isMine } from './underlays';
-import { planeHit, calibratePatch } from './underlayEdit';
+import { planeHit, calibratePatch, editSnapshot } from './underlayEdit';
 import { applySelectionSet } from './objectActions';
 
 /** the id of the row carrying the gizmo, or null. LOCAL. */
@@ -30,6 +36,10 @@ export const underlayCalibrate = writable(/** @type {{id: string, points: number
 /** @type {string | null} */ let target = null;
 /** the row's width when the drag began (scale is relative to it) */
 let startWidth = 0;
+/** the row's pose when the drag began — what Esc puts back @type {{position: number[], quaternion: number[], width: number} | null} */
+let dragStart = null;
+/** set while Esc ends the drag, so the release writes `dragStart` instead of the proxy's pose */
+let dragCancelled = false;
 
 const _m = new THREE.Matrix4();
 const _n = new THREE.Matrix4();
@@ -115,6 +125,7 @@ export function stopUnderlayGizmo() {
 	}
 	proxy = null;
 	startWidth = 0;
+	endDragKeys();
 	if (target) {
 		target = null;
 		underlayGizmo.set(null);
@@ -174,14 +185,81 @@ export function onUnderlayProxyDragChanged(dragging) {
 	if (!u) return stopUnderlayGizmo();
 	if (dragging) {
 		startWidth = u.width;
+		dragStart = { position: [...u.position], quaternion: [...u.quaternion], width: u.width };
+		dragCancelled = false;
+		window.addEventListener('keydown', onDragKeydown, true);
 		return;
 	}
-	const pose = proxyPose();
+	const pose = dragCancelled ? dragStart : proxyPose();
 	if (pose && editable(u)) updateUnderlay(target, pose);
 	startWidth = 0;
+	endDragKeys();
 	// the next drag scales from the new width: the proxy goes back to scale 1 on the row's pose
 	const now = rowOf(target);
 	if (now) placeProxy(now);
+}
+
+/** the drag is over (or the gizmo gone): Esc is nobody's here any more */
+function endDragKeys() {
+	dragStart = null;
+	dragCancelled = false;
+	if (typeof window !== 'undefined') window.removeEventListener('keydown', onDragKeydown, true);
+}
+
+/** Esc while dragging — a capture listener added at the drag's start, so it runs before the
+ * window's other Esc handlers and the 3D view keeps its own Esc for later @param {KeyboardEvent} event */
+function onDragKeydown(event) {
+	if (event.key !== 'Escape' || event.repeat) return;
+	if (!cancelUnderlayDrag()) return;
+	event.preventDefault();
+	event.stopImmediatePropagation();
+}
+
+/**
+ * End the gizmo drag in progress and put the picture back where the drag began. three's own
+ * release (`pointerUp`) ends it: dragging-changed(false) reaches onUnderlayProxyDragChanged, which
+ * writes `dragStart` instead of the proxy's pose and re-seats the proxy. The pointer still held
+ * does nothing more (the gizmo is not dragging), and its release is not a click (it moved).
+ * @returns {boolean} true when a drag was cancelled
+ */
+export function cancelUnderlayDrag() {
+	/** @type {any} */
+	const controls = get(TControls);
+	if (!target || !dragStart || !controls?.dragging || controls.object !== proxy) return false;
+	dragCancelled = true;
+	controls.pointerUp(null);
+	// a gizmo that did not report the release still must not leave the picture moved
+	if (dragStart) {
+		updateUnderlay(target, dragStart);
+		endDragKeys();
+		const now = rowOf(target);
+		if (now) placeProxy(now);
+	}
+	return true;
+}
+
+// ---- reset: the row as it was when the window was opened ----------------------------------
+
+/** id -> the row's look and place when the window opened (or it was added since). LOCAL. */
+export const underlayBaselines = writable(/** @type {Record<string, any>} */ ({}));
+
+/** The window opened: what each of MY rows looks like now is what its Reset goes back to. */
+export function markUnderlayBaselines() {
+	/** @type {Record<string, any>} */
+	const next = {};
+	for (const u of get(underlays)) if (isMine(u.id)) next[u.id] = editSnapshot(u);
+	underlayBaselines.set(next);
+}
+
+/** Put the row back as its baseline says (a locked row is left alone). @param {string} id @returns {boolean} */
+export function resetUnderlay(id) {
+	const snap = get(underlayBaselines)[id];
+	const u = rowOf(id);
+	if (!snap || !editable(u)) return false;
+	cancelUnderlayDrag();
+	if (get(underlayCalibrate)?.id === id) cancelUnderlayCalibrate();
+	updateUnderlay(id, snap);
+	return true;
 }
 
 // ---- calibrate by two points ----------------------------------------------------------------
@@ -286,6 +364,10 @@ underlays.subscribe((list) => {
 	}
 	const c = get(underlayCalibrate);
 	if (c && !editable(list.find((r) => r.id === c.id))) underlayCalibrate.set(null);
+	// an image added (or arrived) since the window opened: its Reset goes back to how it came
+	const base = get(underlayBaselines);
+	const added = list.filter((u) => !base[u.id] && isMine(u.id));
+	if (added.length) underlayBaselines.set({ ...base, ...Object.fromEntries(added.map((u) => [u.id, editSnapshot(u)])) });
 });
 
 /** test/debug view */
@@ -296,6 +378,7 @@ export function underlayGizmoDebug() {
 		target,
 		attached: !!proxy && controls?.object === proxy,
 		mode: controls?.mode ?? null,
+		dragStart,
 		proxy: proxy ? { position: proxy.position.toArray(), quaternion: proxy.quaternion.toArray(), scale: proxy.scale.toArray() } : null,
 		calibrate: get(underlayCalibrate)
 	};

@@ -19,7 +19,7 @@
 		normalizeUnderlay,
 		cropOf
 	} from '$lib/underlays';
-	import { cropPatch, layFlatQuaternion, standUpQuaternion, rotationDegrees, quaternionFromDegrees } from '$lib/underlayEdit';
+	import { matchesSnapshot, cropPatch, layFlatQuaternion, standUpQuaternion, rotationDegrees, quaternionFromDegrees } from '$lib/underlayEdit';
 	import {
 		underlayGizmo,
 		underlayCalibrate,
@@ -27,7 +27,10 @@
 		stopUnderlayGizmo,
 		startUnderlayCalibrate,
 		cancelUnderlayCalibrate,
-		applyUnderlayCalibrate
+		applyUnderlayCalibrate,
+		underlayBaselines,
+		markUnderlayBaselines,
+		resetUnderlay
 	} from '$lib/underlayGizmo';
 	import { transformMode } from '../../stores/sceneStore';
 	import { underlayPoseFromView, GROUND_LIFT } from '$lib/underlayPose';
@@ -110,7 +113,7 @@
 		if (!open) {
 			stopUnderlayGizmo();
 			cancelUnderlayCalibrate();
-		}
+		} else markUnderlayBaselines(); // 81 X4 follow-up: what each row's Reset goes back to
 	});
 	const metres = (/** @type {number} */ v) => Math.round(v * 1000) / 1000;
 	/** @param {any} u @param {number} axis @param {string} value */
@@ -280,7 +283,23 @@
 						</div>
 						<div class="tbx-row text-xs">
 							{#if pts.length >= 2}
-								<input class="ul-num ul-len" type="number" min="0" step="any" data-ul="cal-length" aria-label="The real distance between the two points (m)" bind:value={calLength} />
+								<input
+									class="ul-num ul-len"
+									type="number"
+									min="0"
+									step="any"
+									data-ul="cal-length"
+									aria-label="The real distance between the two points (m)"
+									bind:value={calLength}
+									onkeydown={(e) => {
+										// the field owns its keys (the capture stack lets a typing Esc pass): Esc cancels here too
+										if (e.key === 'Escape') {
+											e.preventDefault();
+											e.stopPropagation();
+											cancelUnderlayCalibrate();
+										}
+									}}
+								/>
 								<span class="text-text-muted">m</span>
 								<button class="tbx-primary" data-ul="cal-apply" onclick={() => applyUnderlayCalibrate(calLength)}>Apply</button>
 							{/if}
@@ -297,6 +316,15 @@
 					<div class="tbx-row text-xs">
 						<button class="tbx-cmd" class:tbx-on={u.flipX === true} data-ul="flip-x" aria-pressed={u.flipX === true} title="Mirror the image left to right" onclick={() => updateUnderlay(u.id, { flipX: !u.flipX })}>Flip H</button>
 						<button class="tbx-cmd" class:tbx-on={u.flipY === true} data-ul="flip-y" aria-pressed={u.flipY === true} title="Mirror the image top to bottom" onclick={() => updateUnderlay(u.id, { flipY: !u.flipY })}>Flip V</button>
+						{#if !u.locked}
+							<button
+								class="tbx-cmd"
+								data-ul="reset"
+								disabled={!$underlayBaselines[u.id] || matchesSnapshot(u, $underlayBaselines[u.id])}
+								title="Put this image back as it was when you opened this window: place, size, opacity, flip, crop and grayscale (reference images are not in Undo)"
+								onclick={() => resetUnderlay(u.id)}>Reset</button
+							>
+						{/if}
 						<label class="flex items-center gap-1" title="Show the image in shades of grey, so colour in the scene stands out over it">
 							<input class="tbx-check" type="checkbox" data-ul="gray" checked={u.gray === true} onchange={(e) => updateUnderlay(u.id, { gray: e.currentTarget.checked })} />
 							Grayscale

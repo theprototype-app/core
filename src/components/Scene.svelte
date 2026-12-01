@@ -1309,7 +1309,7 @@
 				return;
 			}
 			// 81 X4: calibrating a reference image's scale captures its two clicks the same way
-			if ($underlayCalibrate) {
+			if ($underlayCalibrate && captureOwns('ref-calibrate')) {
 				setRayFromEvent(event);
 				if (underlayCalibrateClick(selectionRaycaster.ray)) return;
 			}

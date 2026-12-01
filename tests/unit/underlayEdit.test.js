@@ -14,7 +14,9 @@ import {
 	rotationDegrees,
 	quaternionFromDegrees,
 	planeHit,
-	calibratePatch
+	calibratePatch,
+	editSnapshot,
+	matchesSnapshot
 } from '../../src/lib/underlayEdit.js';
 
 const near = (a, b, eps = 1e-5) => a.forEach((v, i) => expect(v).toBeCloseTo(b[i], 5 - Math.log10(eps / 1e-5)));
@@ -143,5 +145,37 @@ describe('two-point calibration', () => {
 		expect(calibratePatch(u, [1, 0, 1], [1, 0, 1], 3)).toBe(null);
 		expect(calibratePatch(u, [0, 0, 0], [1, 0, 0], 0)).toBe(null);
 		expect(calibratePatch(u, [0, 0, 0], [1, 0, 0], 'x')).toBe(null);
+	});
+});
+
+describe('81 X4 follow-up: the Reset snapshot', () => {
+	const base = normalizeUnderlay({ id: 'r', px: [200, 100], position: [1, 0.01, 2], quaternion: [0, 0, 0, 1], width: 4 });
+	it('holds every look-and-place field, defaults written out so a patch clears them', () => {
+		const snap = editSnapshot(base);
+		expect(snap).toEqual({ mode: 'ground', position: [1, 0.01, 2], quaternion: [0, 0, 0, 1], width: 4, opacity: base.opacity, flipX: false, flipY: false, gray: false, crop: [0, 0, 0, 0] });
+		// applied as a patch over an edited row, the edit fields go back to ABSENT (the additive save)
+		const edited = normalizeUnderlay({ ...base, flipX: true, gray: true, crop: [0.1, 0, 0, 0], width: 9, position: [5, 5, 5] });
+		const back = normalizeUnderlay({ ...edited, ...snap });
+		expect(back.flipX).toBe(undefined);
+		expect(back.gray).toBe(undefined);
+		expect(back.crop).toBe(undefined);
+		expect(back.width).toBe(4);
+		expect(back.position).toEqual([1, 0.01, 2]);
+	});
+	it('is a copy: a later change to the row does not move the snapshot', () => {
+		const u = { ...base, position: [...base.position] };
+		const snap = editSnapshot(u);
+		u.position[0] = 99;
+		expect(snap.position[0]).toBe(1);
+	});
+	it('matchesSnapshot tells an edited row from an untouched one', () => {
+		const snap = editSnapshot(base);
+		expect(matchesSnapshot(base, snap)).toBe(true);
+		expect(matchesSnapshot({ ...base, flipY: true }, snap)).toBe(false);
+		expect(matchesSnapshot({ ...base, width: 4.5 }, snap)).toBe(false);
+		// lock / show / share are not Reset's
+		expect(matchesSnapshot({ ...base, locked: true, visible: false, shared: true }, snap)).toBe(true);
+		expect(matchesSnapshot(null, snap)).toBe(false);
+		expect(matchesSnapshot(base, null)).toBe(false);
 	});
 });

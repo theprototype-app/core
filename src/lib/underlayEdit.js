@@ -134,3 +134,28 @@ export function calibratePatch(u, a, b, metres) {
 		position: [0, 1, 2].map((i) => r6(a[i] + (u.position[i] - a[i]) * k))
 	};
 }
+
+/**
+ * 81 X4 follow-up: what the row's Reset puts back — every field the window types, drags or toggles
+ * into the picture's look and place (lock, show and share are one-click switches of their own).
+ * A full patch: a field at its default is written as the default, so updateUnderlay drops it.
+ * @param {any} u
+ */
+export function editSnapshot(u) {
+	return {
+		mode: u.mode === 'view' ? 'view' : 'ground',
+		position: [...u.position],
+		quaternion: [...u.quaternion],
+		width: u.width,
+		opacity: u.opacity,
+		flipX: u.flipX === true,
+		flipY: u.flipY === true,
+		gray: u.gray === true,
+		crop: [...cropOf(u)]
+	};
+}
+
+/** does the row still look and lie as the snapshot says? @param {any} u @param {any} snap */
+export function matchesSnapshot(u, snap) {
+	return !!u && !!snap && JSON.stringify(editSnapshot(u)) === JSON.stringify(snap);
+}

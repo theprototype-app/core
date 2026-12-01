@@ -6682,7 +6682,7 @@
 		{
 			"name": "rig",
 			"title": "Rig parts: aim, follow, limit and IK",
-			"description": "Rig motion: constraints that hold parts in relation to each other every frame, on every peer (Inspector ▸ Constraints, saved with the scene). They pose a whole object, a child part of a built object, or a bone of a rigged model: object = the object (uuid or exact name), part = a bone or named part inside it (rig list {object} names them). Kinds: walk (the object walks on its legs: found in its rest pose, each foot gets a two_bone_ik, the feet step on the ground as whatever moves the object carries it; no target; recipe bug_that_crawls), look_at (an axis aims at the target: a piston at its rod end, a head at a ball), copy (copy the target's world position / rotation / scale per channel), parent (follow the target keeping today's offset: a part that stays with something that is not its parent), limit (clamp local rotation per axis: a joint that turns only between two angles; x / y / z: [min, max] degrees), two_bone_ik (the part is the TIP: its parent and grandparent bend so it reaches the target; pole = where the middle joint points), ik_chain (the tip and `joints` parents above it reach the target: a tail, a crane). target / pole = an object (uuid or exact name), target_part / pole_part = a bone or part inside it. look_at aim / up = the part's axes (+x … -z). copy position / rotation / scale = which channels. weight 0-1 = how much it applies, mute = off but kept; also iterations (ik_chain solver passes, default 12) and name (a label shown in the Inspector). A stack runs top to bottom (a limit after an IK clamps what the IK did); at most 16 per object. Constraints turn a node about its OWN origin, not a set_pivot point: make each joint a pivot group (create_pivot) at the joint, as the recipes do; a part inside an object stretched unevenly (scale [1, 0.2, 1]) turns skewed, so keep joints in groups that are not stretched. set: each entry adds one (kind) or changes one (id; kind cannot change); all entries or none, ONE undo step; the answer gives each id and its status this frame (\"on target\", \"out of reach by 0.12 m\"). remove: ids, every constraint moving a part, or all: true. list: one object (with its parts and bones) or every constrained object. A part inside a rigged model is stored on the model by its bone name (its inner ids are each peer's own). While a simulation runs, a dynamic body is left to physics. servo (a joint that moves to an angle: the part turns about its own axis x / y / z to `to` degrees from the pose it was built in, at `speed` degrees a second with `ease`; mode \"length\" slides it `to` metres along the axis instead; range = the [min, max] it may be sent to. A new `to` starts a move that every peer plays from the shared clock; nothing else is sent) and stroke (a piston's stroke stop, set on the JOINT that drives the piston: target = the barrel end, end = the rod end, range = [shortest, longest] metres; where the pose would push the piston out of it, the joint stops, and the answer says \"holding at the stop\"; put it after the joint's servo and before the piston's look_at pair). Worked builds: HYDRAULIC ARM (a piston between a base and an arm): 1. create_objects Base (a box) and Arm (a long box); create_pivot {objects: [Arm], at: the shoulder point, name: \"Shoulder\"} so the arm turns about the shoulder. 2. Barrel = a Cylinder standing on its mount point on the Base; create_pivot {objects: [Barrel], at: its bottom end, name: \"Barrel mount\"}. Rod = a thinner Cylinder hanging from its mount point on the Arm; create_pivot {objects: [Rod], at: its top end, name: \"Rod mount\"}; nest Rod mount in Shoulder (update_objects parentUuid) so it rides the arm. 3. rig set [{object: \"Barrel mount\", kind: \"look_at\", target: \"Rod mount\", aim: \"+y\"}, {object: \"Rod mount\", kind: \"look_at\", target: \"Barrel mount\", aim: \"-y\"}, {object: \"Shoulder\", kind: \"limit\", z: [0, 60]}]. 4. Turn Shoulder (update_objects rotation, a flow node, animate_parts): the barrel and the rod stay on one line and slide in each other, and the arm stops at 0 and 60 degrees. LEG REACHES A POINT (two-bone IK on plain parts): 1. create_objects Thigh, Shin (Cylinders) and Foot (a box) hanging in a line under the Body. 2. Build the joints from the foot up, each a pivot group: create_pivot {objects: [Foot], at: the ankle, name: \"Ankle\"}; create_pivot {objects: [Shin, Ankle], at: the knee, name: \"Knee\"}; create_pivot {objects: [Thigh, Knee], at: the hip, name: \"Hip\"}; nest Hip in Body (update_objects parentUuid). 3. create_objects a small \"Foot target\" where the foot should go and a \"Knee pole\" in front of the knee. 4. rig set [{object: \"Ankle\", kind: \"two_bone_ik\", target: \"Foot target\", pole: \"Knee pole\"}]: Hip and Knee bend so the ankle reaches the target, the knee toward the pole; move the target and the leg follows; the answer says \"out of reach by 0.2 m\" when it cannot. A rigged character: object = the character, part = its foot bone (rig list {object} names the bones), the same call. BUG THAT CRAWLS (65 walk on legs): 1. Body = an empty group (create_objects); Hull = a group inside it holding the shell meshes. Each leg = pivot groups hanging from the Hull, built from the hip down: Coxa (at the hip) > Femur (at the knee) > Tibia (at the ankle) > Foot (at the toe, touching the ground), a thin box inside each for the segment; name every Foot uniquely (\"Foot L1\", \"Foot R1\" …), legs in pairs left (-x) and right (+x), the head toward +z. 2. rig set [{object: \"Body\", kind: \"walk\"}]: it finds the legs in the rest pose (2, 4, 6 or 8; bones of a rigged model too), adds a two_bone_ik per foot (knees bend up and out) and the walk; the answer lists the legs and the stride. stride / step_height (metres), step_time (seconds: short = a skitter, long = a stalk), follow (0-1, how much the hull tilts on its feet), mode (\"distance\", or \"clock\" = the same feet on every computer, for a game where a foot's contact matters). 3. Move the Body: a path (create_flow_nodes followpath, \"make this spider walk along the path\"), wander, possess, physics. The walk follows whatever moves it and lays the feet on the ground, slopes, steps and moving platforms; the body's speed and its height are its mover's (a body under a surface stays under it). A Walk on Legs flow node switches it on / off and sets its pace and stepping while it runs. Again after changing the legs: rig set [{object: \"Body\", kind: \"walk\"}] finds them again; change only the feel with {id, stride, …}. EXCAVATOR ARM (two servo joints, two pistons that stop): 1. Build the hydraulic arm twice over, as pivot groups: \"Boom joint\" at the boom's foot on the Base holding the Boom; \"Stick joint\" at the boom's tip, nested in Boom joint, holding the Stick. Piston 1: \"Barrel mount 1\" on the Base, \"Rod mount 1\" nested in Boom joint; piston 2: \"Barrel mount 2\" nested in Boom joint, \"Rod mount 2\" nested in Stick joint; each mount holds its Barrel or Rod cylinder. 2. rig set [{object: \"Boom joint\", kind: \"servo\", axis: \"z\", to: 0, speed: 20}, {object: \"Boom joint\", kind: \"stroke\", target: \"Barrel mount 1\", end: \"Rod mount 1\", range: [0.6, 1.1]}, {object: \"Stick joint\", kind: \"servo\", axis: \"z\", to: 0, speed: 30}, {object: \"Stick joint\", kind: \"stroke\", target: \"Barrel mount 2\", end: \"Rod mount 2\", range: [0.5, 0.9]}, then each piston's look_at pair as in the hydraulic arm]. Pick range from the piston lengths rig list reports (\"piston 0.82 m\"): the rest pose must sit inside it. 3. Move it: rig set [{id, to: 35}] (every peer plays the same move from the shared clock), or a Set Joint Target node (On Key Press into its trigger, or a HUD slider through HUD Input into its target); Joint Reached Target fires when a move ends. Past the stroke the joint stops: \"holding at the stop\".\nTake a screenshot after each change to check your work.",
+			"description": "Rig motion: constraints that hold parts in relation to each other every frame, on every peer (Inspector ▸ Constraints, saved with the scene). They pose a whole object, a child part of a built object, or a bone of a rigged model: object = the object (uuid or exact name), part = a bone or named part inside it (rig list {object} names them). Kinds: walk (the object walks on its legs: found in its rest pose, each foot gets a two_bone_ik, the feet step on the ground as whatever moves the object carries it; no target; recipe bug_that_crawls), look_at (an axis aims at the target: a piston at its rod end, a head at a ball), copy (copy the target's world position / rotation / scale per channel), parent (follow the target keeping today's offset: a part that stays with something that is not its parent), limit (clamp local rotation per axis: a joint that turns only between two angles; x / y / z: [min, max] degrees), two_bone_ik (the part is the TIP: its parent and grandparent bend so it reaches the target; pole = where the middle joint points), ik_chain (the tip and `joints` parents above it reach the target: a tail, a crane), damped_follow (like parent, but it trails the target by `damp` seconds: ears that flop after a turning head, a pet behind its owner; rotation by default, position: true to trail the place too), spring_chain (no target: the part is the TIP, it and `joints` parents above it swing on springs from how the object moves: a tail, a ponytail, an antenna; stiffness (default 120), damping 0-2 (default 0.15, higher settles sooner), gravity (sag, default 0.3), max_offset m). A creature: head look_at a ball (part head, aim the axis the face points along), ears damped_follow the head (part earL1, target the creature, target_part head), tail spring_chain (part = the last tail bone, joints = the tail bones above it). target / pole = an object (uuid or exact name), target_part / pole_part = a bone or part inside it. look_at aim / up = the part's axes (+x … -z). copy position / rotation / scale = which channels. weight 0-1 = how much it applies, mute = off but kept; also iterations (ik_chain solver passes, default 12) and name (a label shown in the Inspector). A stack runs top to bottom (a limit after an IK clamps what the IK did); at most 16 per object. Constraints turn a node about its OWN origin, not a set_pivot point: make each joint a pivot group (create_pivot) at the joint, as the recipes do; a part inside an object stretched unevenly (scale [1, 0.2, 1]) turns skewed, so keep joints in groups that are not stretched. set: each entry adds one (kind) or changes one (id; kind cannot change); all entries or none, ONE undo step; the answer gives each id and its status this frame (\"on target\", \"out of reach by 0.12 m\"). remove: ids, every constraint moving a part, or all: true. list: one object (with its parts and bones) or every constrained object. A part inside a rigged model is stored on the model by its bone name (its inner ids are each peer's own). While a simulation runs, a dynamic body is left to physics. servo (a joint that moves to an angle: the part turns about its own axis x / y / z to `to` degrees from the pose it was built in, at `speed` degrees a second with `ease`; mode \"length\" slides it `to` metres along the axis instead; range = the [min, max] it may be sent to. A new `to` starts a move that every peer plays from the shared clock; nothing else is sent) and stroke (a piston's stroke stop, set on the JOINT that drives the piston: target = the barrel end, end = the rod end, range = [shortest, longest] metres; where the pose would push the piston out of it, the joint stops, and the answer says \"holding at the stop\"; put it after the joint's servo and before the piston's look_at pair). Worked builds: HYDRAULIC ARM (a piston between a base and an arm): 1. create_objects Base (a box) and Arm (a long box); create_pivot {objects: [Arm], at: the shoulder point, name: \"Shoulder\"} so the arm turns about the shoulder. 2. Barrel = a Cylinder standing on its mount point on the Base; create_pivot {objects: [Barrel], at: its bottom end, name: \"Barrel mount\"}. Rod = a thinner Cylinder hanging from its mount point on the Arm; create_pivot {objects: [Rod], at: its top end, name: \"Rod mount\"}; nest Rod mount in Shoulder (update_objects parentUuid) so it rides the arm. 3. rig set [{object: \"Barrel mount\", kind: \"look_at\", target: \"Rod mount\", aim: \"+y\"}, {object: \"Rod mount\", kind: \"look_at\", target: \"Barrel mount\", aim: \"-y\"}, {object: \"Shoulder\", kind: \"limit\", z: [0, 60]}]. 4. Turn Shoulder (update_objects rotation, a flow node, animate_parts): the barrel and the rod stay on one line and slide in each other, and the arm stops at 0 and 60 degrees. LEG REACHES A POINT (two-bone IK on plain parts): 1. create_objects Thigh, Shin (Cylinders) and Foot (a box) hanging in a line under the Body. 2. Build the joints from the foot up, each a pivot group: create_pivot {objects: [Foot], at: the ankle, name: \"Ankle\"}; create_pivot {objects: [Shin, Ankle], at: the knee, name: \"Knee\"}; create_pivot {objects: [Thigh, Knee], at: the hip, name: \"Hip\"}; nest Hip in Body (update_objects parentUuid). 3. create_objects a small \"Foot target\" where the foot should go and a \"Knee pole\" in front of the knee. 4. rig set [{object: \"Ankle\", kind: \"two_bone_ik\", target: \"Foot target\", pole: \"Knee pole\"}]: Hip and Knee bend so the ankle reaches the target, the knee toward the pole; move the target and the leg follows; the answer says \"out of reach by 0.2 m\" when it cannot. A rigged character: object = the character, part = its foot bone (rig list {object} names the bones), the same call. BUG THAT CRAWLS (65 walk on legs): 1. Body = an empty group (create_objects); Hull = a group inside it holding the shell meshes. Each leg = pivot groups hanging from the Hull, built from the hip down: Coxa (at the hip) > Femur (at the knee) > Tibia (at the ankle) > Foot (at the toe, touching the ground), a thin box inside each for the segment; name every Foot uniquely (\"Foot L1\", \"Foot R1\" …), legs in pairs left (-x) and right (+x), the head toward +z. 2. rig set [{object: \"Body\", kind: \"walk\"}]: it finds the legs in the rest pose (2, 4, 6 or 8; bones of a rigged model too), adds a two_bone_ik per foot (knees bend up and out) and the walk; the answer lists the legs and the stride. stride / step_height (metres), step_time (seconds: short = a skitter, long = a stalk), follow (0-1, how much the hull tilts on its feet), mode (\"distance\", or \"clock\" = the same feet on every computer, for a game where a foot's contact matters). 3. Move the Body: a path (create_flow_nodes followpath, \"make this spider walk along the path\"), wander, possess, physics. The walk follows whatever moves it and lays the feet on the ground, slopes, steps and moving platforms; the body's speed and its height are its mover's (a body under a surface stays under it). A Walk on Legs flow node switches it on / off and sets its pace and stepping while it runs. Again after changing the legs: rig set [{object: \"Body\", kind: \"walk\"}] finds them again; change only the feel with {id, stride, …}. EXCAVATOR ARM (two servo joints, two pistons that stop): 1. Build the hydraulic arm twice over, as pivot groups: \"Boom joint\" at the boom's foot on the Base holding the Boom; \"Stick joint\" at the boom's tip, nested in Boom joint, holding the Stick. Piston 1: \"Barrel mount 1\" on the Base, \"Rod mount 1\" nested in Boom joint; piston 2: \"Barrel mount 2\" nested in Boom joint, \"Rod mount 2\" nested in Stick joint; each mount holds its Barrel or Rod cylinder. 2. rig set [{object: \"Boom joint\", kind: \"servo\", axis: \"z\", to: 0, speed: 20}, {object: \"Boom joint\", kind: \"stroke\", target: \"Barrel mount 1\", end: \"Rod mount 1\", range: [0.6, 1.1]}, {object: \"Stick joint\", kind: \"servo\", axis: \"z\", to: 0, speed: 30}, {object: \"Stick joint\", kind: \"stroke\", target: \"Barrel mount 2\", end: \"Rod mount 2\", range: [0.5, 0.9]}, then each piston's look_at pair as in the hydraulic arm]. Pick range from the piston lengths rig list reports (\"piston 0.82 m\"): the rest pose must sit inside it. 3. Move it: rig set [{id, to: 35}] (every peer plays the same move from the shared clock), or a Set Joint Target node (On Key Press into its trigger, or a HUD slider through HUD Input into its target); Joint Reached Target fires when a move ends. Past the stroke the joint stops: \"holding at the stop\".\nTake a screenshot after each change to check your work.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -6738,7 +6738,9 @@
 										"ik_chain",
 										"walk",
 										"servo",
-										"stroke"
+										"stroke",
+										"damped_follow",
+										"spring_chain"
 									]
 								},
 								"target": {
@@ -6820,9 +6822,9 @@
 								},
 								"joints": {
 									"type": "integer",
-									"minimum": 2,
+									"minimum": 0,
 									"maximum": 16,
-									"description": "ik_chain: parents that bend"
+									"description": "ik_chain: parents that bend (2-16); spring_chain: 0-15"
 								},
 								"stride": {
 									"type": "number"
@@ -6893,6 +6895,31 @@
 										"length"
 									],
 									"description": "walk: distance | clock (clock = same feet for everyone); servo: angle | length"
+								},
+								"damp": {
+									"type": "number",
+									"minimum": 0.01,
+									"maximum": 5
+								},
+								"stiffness": {
+									"type": "number",
+									"minimum": 1,
+									"maximum": 2000
+								},
+								"damping": {
+									"type": "number",
+									"minimum": 0,
+									"maximum": 2
+								},
+								"gravity": {
+									"type": "number",
+									"minimum": 0,
+									"maximum": 5
+								},
+								"max_offset": {
+									"type": "number",
+									"minimum": 0,
+									"maximum": 5
 								},
 								"weight": {
 									"type": "number",
@@ -14172,7 +14199,7 @@
 			{
 				"name": "rig",
 				"title": "Rig parts: aim, follow, limit and IK",
-				"description": "Rig motion: constraints that pose an object, a child part or a bone (part) every frame, on every peer. look_at = aim an axis at the target (a piston at its rod end); copy / parent = follow it; limit = turn only between two angles (x / y / z: [min, max] degrees); two_bone_ik = the part reaches the target, its two parents bend (a leg); ik_chain = a tail; walk = the object walks on its legs (no target; what moves it sets the speed); servo = a joint goes to an angle `to` (mode length: a slide to a length) at `speed` and holds it, the same move on every peer; stroke = on the joint driving a piston, it stops where the piston (target to end) leaves range [min, max]. Parts turn about their own origin: make joints pivot groups (edit_shape {action: \"pivot_group\"}), not a pivot point. set = add (kind) or change (id), one undo step. Recipes (hydraulic arm, a leg reaching a point, a bug that crawls, an excavator arm): what_can_you_do {\"tool\": \"rig\"}.\nTake a screenshot after each change to check your work.",
+				"description": "Rig motion: constraints that pose an object, a child part or a bone (part) every frame, on every peer. look_at = aim an axis at the target (a piston at its rod end); copy / parent = follow it; limit = turn only between two angles (x / y / z: [min, max] degrees); two_bone_ik = the part reaches the target, its two parents bend (a leg); ik_chain = a tail; walk = the object walks on its legs (no target; what moves it sets the speed); servo = a joint goes to an angle `to` (mode length: a slide to a length) at `speed` and holds it, the same move on every peer; stroke = on the joint driving a piston, it stops where the piston (target to end) leaves range [min, max]; damped_follow = parent with a lag (ears); spring_chain = the tip and joints above it swing on springs, no target (a tail). Parts turn about their own origin: make joints pivot groups (edit_shape {action: \"pivot_group\"}), not a pivot point. set = add (kind) or change (id), one undo step. Recipes (hydraulic arm, a leg reaching a point, a bug that crawls, an excavator arm): what_can_you_do {\"tool\": \"rig\"}.\nTake a screenshot after each change to check your work.",
 				"inputSchema": {
 					"type": "object",
 					"properties": {
@@ -14228,7 +14255,9 @@
 											"ik_chain",
 											"walk",
 											"servo",
-											"stroke"
+											"stroke",
+											"damped_follow",
+											"spring_chain"
 										]
 									},
 									"target": {
@@ -14310,9 +14339,9 @@
 									},
 									"joints": {
 										"type": "integer",
-										"minimum": 2,
+										"minimum": 0,
 										"maximum": 16,
-										"description": "ik_chain: parents that bend"
+										"description": "ik_chain: parents that bend (2-16); spring_chain: 0-15"
 									},
 									"stride": {
 										"type": "number"
@@ -14383,6 +14412,31 @@
 											"length"
 										],
 										"description": "walk: distance | clock (clock = same feet for everyone)…"
+									},
+									"damp": {
+										"type": "number",
+										"minimum": 0.01,
+										"maximum": 5
+									},
+									"stiffness": {
+										"type": "number",
+										"minimum": 1,
+										"maximum": 2000
+									},
+									"damping": {
+										"type": "number",
+										"minimum": 0,
+										"maximum": 2
+									},
+									"gravity": {
+										"type": "number",
+										"minimum": 0,
+										"maximum": 5
+									},
+									"max_offset": {
+										"type": "number",
+										"minimum": 0,
+										"maximum": 5
 									},
 									"weight": {
 										"type": "number",

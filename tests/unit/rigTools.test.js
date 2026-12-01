@@ -345,3 +345,72 @@ describe('rig tool: words, schema and scope', () => {
 		expect(personToolReads('rig', { action: 'remove' })).toBe(false);
 	});
 });
+
+describe('rig tool: 96 R6 damped_follow and spring_chain', () => {
+	it('damped_follow keeps the offset, trails the target, then settles on it', async () => {
+		const { group } = arm();
+		const lamp = node('Lamp', group, [3, 3, 0]);
+		group.updateMatrixWorld(true);
+		const was = W(lamp);
+		const res = await runRig({ action: 'set', constraints: [{ object: 'Lamp', kind: 'damped_follow', target: 'Shoulder', position: true, damp: 0.25 }] });
+		expect(res.ok, JSON.stringify(res)).toBe(true);
+		expect(res.set[0]).toMatchObject({ kind: 'damped_follow', position: true, rotation: true, damp: 0.25 });
+		expect(lamp.userData.constraints[0]).toMatchObject({ kind: 'follow', damp: 0.25 });
+		let t = 1000;
+		frame(t);
+		expect(W(lamp).distanceTo(was)).toBeLessThan(1e-4); // stays where it is
+		const shoulder = /** @type {any} */ (group.getObjectByName('Shoulder'));
+		shoulder.position.x += 1;
+		frame((t += 16));
+		const lag = W(lamp).x - was.x;
+		expect(lag).toBeGreaterThan(0.01); // it moves …
+		expect(lag).toBeLessThan(0.5); // … but trails
+		for (let i = 0; i < 180; i++) frame((t += 16));
+		expect(W(lamp).x).toBeCloseTo(was.x + 1, 2); // and settles at the offset
+		const read = await runRig({ action: 'list', object: 'Lamp' });
+		expect(read.constraints[0]).toMatchObject({ kind: 'damped_follow', status: 'following' });
+	});
+
+	it('spring_chain takes no target, swings when the object moves and comes back to rest', async () => {
+		const group = new THREE.Group();
+		const body = node('Body', group, [0, 1, 0]);
+		const t1 = node('T1', body, [0, 0, -0.3]);
+		const t2 = node('T2', t1, [0, 0, -0.3]);
+		const t3 = node('T3', t2, [0, 0, -0.3]);
+		node('T4', t3, [0, 0, -0.3]);
+		group.updateMatrixWorld(true);
+		objectsGroup.set(/** @type {any} */ (group));
+		const bad = await runRig({ action: 'set', constraints: [{ object: 'T3', kind: 'spring_chain', target: 'Body' }] });
+		expect(bad.error).toMatch(/spring_chain takes no target/);
+		const res = await runRig({ action: 'set', constraints: [{ object: 'T3', kind: 'spring_chain', joints: 2, damping: 0.5, gravity: 0 }] });
+		expect(res.ok, JSON.stringify(res)).toBe(true);
+		expect(res.set[0]).toMatchObject({ kind: 'spring_chain', joints: 2, damping: 0.5, gravity: 0 });
+		expect(t3.userData.constraints[0]).toMatchObject({ kind: 'spring', count: 2 });
+		let t = 1000;
+		for (let i = 0; i < 30; i++) frame((t += 16));
+		const rest = [t1, t2, t3].map((n) => n.quaternion.clone());
+		let swing = 0;
+		for (let i = 0; i < 20; i++) {
+			body.position.x += 0.04; // 2.5 m/s sideways
+			frame((t += 16));
+			swing = Math.max(swing, ...[t1, t2, t3].map((n, k) => n.quaternion.angleTo(rest[k])));
+		}
+		expect(swing).toBeGreaterThan(0.02); // the tail swings
+		for (let i = 0; i < 400; i++) frame((t += 16));
+		const after = Math.max(...[t1, t2, t3].map((n, k) => n.quaternion.angleTo(rest[k])));
+		expect(after).toBeLessThan(0.01); // and settles back
+		const read = await runRig({ action: 'list', object: 'T3' });
+		expect(read.constraints[0]).toMatchObject({ kind: 'spring_chain', status: 'active' });
+		const j = await runRig({ action: 'set', constraints: [{ object: 'T3', id: res.set[0].id, joints: 20 }] });
+		expect(j.error).toMatch(/joints: 0-15/);
+	});
+
+	it('reads the new kinds and their aliases', () => {
+		expect(readKind('damped follow')).toBe('damped_follow');
+		expect(readKind('lag')).toBe('damped_follow');
+		expect(readKind('jiggle')).toBe('spring_chain');
+		expect(toolKind({ kind: 'follow' })).toBe('damped_follow');
+		expect(toolKind({ kind: 'spring' })).toBe('spring_chain');
+		expect(RIG_KINDS.slice(-2)).toEqual(['damped_follow', 'spring_chain']);
+	});
+});

@@ -353,6 +353,24 @@ export const PUBLISH_PREPARE_NOTE =
 	"Publishing and Unpublishing are the person's presses in the Publish tab: you cannot do either. Tell them what to check, then let them press Publish.";
 
 /**
+ * Why a fill + open cannot happen now (a refusal), or null. showTool asks this BEFORE the panel kind's question, so
+ * nobody is asked to allow a Publish form that would not open. @param {any} a @param {{fail: (msg: string, extra?: any) => any, inVR: () => boolean}} ctx
+ */
+export async function publishNotNow(a, ctx) {
+	const state = String(a?.state ?? 'open');
+	if (state !== 'open') return ctx.fail('publish: state check (read the publish check) or open (default: fill the form and open it)');
+	const S = await import('../export/exportStores.js');
+	if (!get(S.publishSlot)) return ctx.fail('this app has no publishing (the hosted app at theprototype.app has it): the person can Export instead', { refused: true, noPublish: true });
+	if (get(isLocked) === true) return ctx.fail('the person is playing: the Publish form opens in Edit. Ask them to press Esc first', { refused: true, playing: true });
+	if (get(specatorMode)) return ctx.fail("the person is watching someone else's view: ask them to press Exit first", { refused: true });
+	if (ctx.inVR()) return ctx.fail('the person is in a VR headset: the Publish form is on their screen, not in the headset', { refused: true, vr: true });
+	if (get(anyModalOpen)) return ctx.fail("a dialog is open on the person's screen (Settings, Sessions, ...): ask them to close it first", { busy: true, retryAfter: 5 });
+	const { isViewer } = await import('../objectPermissions.js');
+	if (isViewer()) return ctx.fail('the person is view-only in this session: an editor publishes', { refused: true, role: 'viewer' });
+	return null;
+}
+
+/**
  * show {action: 'publish'}: state 'check' reads the publish check (no question, nothing on screen changes); otherwise
  * title / summary / tags go into the Publish form and Publish / Export opens on the Publish tab.
  * @param {any} args @param {{by: string, fail: (msg: string, extra?: any) => any, line: (text: string) => void,
@@ -364,25 +382,24 @@ export async function publishAction(args, ctx) {
 	const { publishCheckData } = await import('../export/publishCheckData.js');
 	const check = async () => publishCheckData({ bundle: a.bundle === true });
 	if (state === 'check') return { check: await check(), note: PUBLISH_PREPARE_NOTE };
-	if (state !== 'open') return ctx.fail('publish: state check (read the publish check) or open (default: fill the form and open it)');
+	const no = await publishNotNow(a, ctx);
+	if (no) return no;
 	const S = await import('../export/exportStores.js');
-	if (!get(S.publishSlot)) return ctx.fail('this app has no publishing (the hosted app at theprototype.app has it): the person can Export instead', { refused: true, noPublish: true });
-	if (get(isLocked) === true) return ctx.fail('the person is playing: the Publish form opens in Edit. Ask them to press Esc first', { refused: true, playing: true });
-	if (get(specatorMode)) return ctx.fail("the person is watching someone else's view: ask them to press Exit first", { refused: true });
-	if (ctx.inVR()) return ctx.fail('the person is in a VR headset: the Publish form is on their screen, not in the headset', { refused: true, vr: true });
-	if (get(anyModalOpen)) return ctx.fail("a dialog is open on the person's screen (Settings, Sessions, ...): ask them to close it first", { busy: true, retryAfter: 5 });
-	const { isViewer } = await import('../objectPermissions.js');
-	if (isViewer()) return ctx.fail('the person is view-only in this session: an editor publishes', { refused: true, role: 'viewer' });
 	const ignored = ['visibility', 'license', 'licence', 'contest', 'publish', 'unpublish'].filter((k) => a[k] !== undefined);
 	const fields = S.cleanPublishDraft(a);
 	const filled = Object.keys(fields);
 	const before = get(S.publishDraft);
 	const wasOpen = get(S.publishExportOpen);
 	const wasTab = get(S.publishExportTab);
-	if (filled.length) S.publishDraft.set({ ...(before ?? {}), ...fields, by: ctx.by, at: Date.now() });
+	// 102b-publish-2: every app open stamps the draft (by, at), filled or not, so the plugin's form knows an app opened
+	// it; the Publish tab's buttons wait PUBLISH_PRESS_HOLD_MS (core's guard and the plugin's own)
+	const at = Date.now();
+	S.publishDraft.set({ ...(before ?? {}), ...fields, by: ctx.by, at });
+	S.publishPressHold.set(at + S.PUBLISH_PRESS_HOLD_MS);
 	S.openPublishExport('publish');
 	ctx.push('opened the Publish form', () => {
 		S.publishDraft.set(before);
+		S.publishPressHold.set(0);
 		if (wasOpen) S.publishExportTab.set(wasTab);
 		else S.publishExportOpen.set(false);
 		return wasOpen ? 'put the Publish form back' : 'closed the Publish form';
@@ -394,6 +411,7 @@ export async function publishAction(args, ctx) {
 		...(filled.length ? { draft: fields } : {}),
 		...(ignored.length ? { ignored, why: 'only title, summary and tags are yours to fill: the rest is the person\'s choice' } : {}),
 		check: await check(),
-		note: 'A field the person already typed in is kept. ' + PUBLISH_PREPARE_NOTE
+		pressHoldMs: S.PUBLISH_PRESS_HOLD_MS,
+		note: 'A field the person already typed in is kept. The Publish button waits a moment after you fill it, so no press lands on it by accident. ' + PUBLISH_PREPARE_NOTE
 	};
 }

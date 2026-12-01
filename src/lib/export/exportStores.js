@@ -44,9 +44,15 @@ export const publishedLink = writable(null);
 /** the form's limits (the cloud plugin's own: title 80, summary 300, 6 tags of 24) */
 export const DRAFT_LIMITS = Object.freeze({ title: 80, summary: 300, tags: 6, tag: 24 });
 
+/** 102b-publish-2 (claude:9): bidi embeddings / overrides / isolates (U+202A-202E, U+2066-2069) and zero-width
+ *  characters / marks (U+200B-200F, plus U+2060 and U+FEFF) never reach the form: a title that reads one way and
+ *  says another. The cloud plugin's publishDraftCore keeps its own copy of this list. */
+export const INVISIBLE_RE = /[\u200b-\u200f\u202a-\u202e\u2060\u2066-\u2069\ufeff]/g;
+
 /** @param {unknown} v @param {number} max one line, no control characters */
 const oneLine = (v, max) =>
 	String(v ?? '')
+		.replace(INVISIBLE_RE, '')
 		.replace(/[\u0000-\u001f\u007f]+/g, ' ')
 		.replace(/\s+/g, ' ')
 		.trim()
@@ -55,6 +61,7 @@ const oneLine = (v, max) =>
 /** a tag the way the form slugs one @param {unknown} v */
 const tagSlug = (v) =>
 	String(v ?? '')
+		.replace(INVISIBLE_RE, '')
 		.toLowerCase()
 		.normalize('NFKD')
 		.replace(/[̀-ͯ]/g, '')
@@ -75,6 +82,7 @@ export function cleanPublishDraft(raw) {
 	if (a.title !== undefined) out.title = oneLine(a.title, DRAFT_LIMITS.title);
 	if (a.summary !== undefined) {
 		out.summary = String(a.summary ?? '')
+			.replace(INVISIBLE_RE, '')
 			.replace(/[\u0000-\u0009\u000b-\u001f\u007f]+/g, ' ')
 			.trim()
 			.slice(0, DRAFT_LIMITS.summary);
@@ -92,6 +100,34 @@ export function cleanPublishDraft(raw) {
  * @type {import('svelte/store').Writable<{title?: string, summary?: string, tags?: string[], by: string, at: number} | null>}
  */
 export const publishDraft = writable(null);
+
+/** 102b-publish-2 (claude:9): NO ACCIDENTAL PRESS. After an app opens or fills the Publish form, presses on the
+ *  Publish tab's buttons wait this long (a press already on its way must not land on Publish) */
+export const PUBLISH_PRESS_HOLD_MS = 1500;
+
+/** until when (epoch ms) the Publish tab's buttons take no press; 0 = none. Set by show {action: 'publish'} */
+export const publishPressHold = writable(0);
+
+/**
+ * PURE: what PublishExportModal's guard around the plugin's Publish tab does with one event.
+ * 'block' = swallow it (preventDefault + stopPropagation); 'refocus' = move the focus off the button; '' = let it be.
+ * While held, no button there takes a press or the focus; while an app's draft is in the form, Enter in a one-line
+ * field never submits (a textarea's Enter is a new line).
+ * Button rules run in the capture phase (before the button's own handler); the Enter rule only in the bubble phase,
+ * after the field's own handler (the tag field's Enter adds a tag).
+ * @param {{type: string, key?: string, tag: string, inputType?: string, isButton: boolean, bubble?: boolean}} ev
+ * @param {{held: boolean, appDraft: boolean}} st
+ * @returns {'block' | 'refocus' | ''}
+ */
+export function publishGuard(ev, st) {
+	if (st.held && ev.isButton && !ev.bubble) {
+		if (ev.type === 'click' || ev.type === 'pointerdown' || ev.type === 'mousedown') return 'block';
+		if (ev.type === 'keydown' && (ev.key === 'Enter' || ev.key === ' ')) return 'block';
+		if (ev.type === 'focusin') return 'refocus';
+	}
+	if (ev.bubble && (st.held || st.appDraft) && ev.type === 'keydown' && ev.key === 'Enter' && ev.tag === 'INPUT' && !/^(button|submit|checkbox|radio)$/i.test(ev.inputType ?? '')) return 'block';
+	return '';
+}
 
 /* ---------------------------------------------------------------- the defaults ---- */
 

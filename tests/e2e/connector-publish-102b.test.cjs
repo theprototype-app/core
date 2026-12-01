@@ -7,6 +7,9 @@
 //   3. THE PROOF ROW: the connector cannot publish or unpublish: tools named publish / unpublish / republish are
 //      unknown, show {panel: "Publish"} stays refused (deny-list), and the stand-in tab was never pressed
 //   4. back closes the form and forgets the draft
+//   102b-publish-2 (claude:9): 2 also proves FIRST USE ASKS (the panel kind's Always / This time / No; nothing opens
+//   before the answer); 5 NO ACCIDENTAL PRESS: after the app's open / fill the Publish button does not hold the focus,
+//   a real click within 1.5 s does not land, Enter in a field does not submit, and after the hold a click does
 // Run: APP_URL='https://theprototype.app:7104/' node tests/e2e/connector-publish-102b.test.cjs
 const h = require('./helpers.cjs');
 const { installProvider, fakeRelay, connectorPhase } = require('./connectorFake.cjs');
@@ -29,6 +32,11 @@ h.run(async () => {
 	const short = (x) => String(JSON.stringify(x)).slice(0, 320);
 	const err = (r) => String(r?.error?.message ?? r?.result?.error ?? '');
 	const res = (r) => r?.result ?? {};
+	const answerAsk = async (label) => {
+		const btn = page.locator('button', { hasText: new RegExp('^\\s*' + label + '\\s*$') }).last();
+		if ((await btn.isVisible().catch(() => false)) && (await btn.dispatchEvent('click', {}, { timeout: 3000 }).then(() => true, () => false))) return 'clicked';
+		return (await page.evaluate((l) => window.__tp.test.v1.personAsk.answerNewestAsk(l), label)) ? 'hook' : 'none';
+	};
 	const stores = () =>
 		page.evaluate(() => {
 			const s = window.__tp.test.v1.exportStores;
@@ -40,20 +48,38 @@ h.run(async () => {
 			return { open: read(s.publishExportOpen), tab: read(s.publishExportTab), draft: read(s.publishDraft), presses: window.__publishPresses ?? 0 };
 		});
 
-	// a stand-in Publish tab: what a plugin mounts. Its button counts presses; nothing here may ever press it
+	// a stand-in Publish tab: what a plugin mounts (a title field and a Publish button in a form, the worst case: the
+	// button grabs the focus on mount). Every submit counts as a press; nothing the app does may ever press it
 	await page.evaluate(() => {
 		const s = window.__tp.test.v1.exportStores;
 		window.__publishPresses = 0;
 		s.publishDraft.set(null);
+		window.__tp.test.v1.showGrants.sessionAnswers.clear();
+		window.__tp.test.v1.showGrants.setAlways('panel', false, 'Claude');
 		s.publishSlot.set((el) => {
+			const f = document.createElement('form');
+			const t = document.createElement('input');
+			t.id = 'tp-publish-title';
 			const b = document.createElement('button');
 			b.id = 'tp-publish-go';
+			b.type = 'submit';
 			b.textContent = 'Publish';
-			b.onclick = () => (window.__publishPresses = (window.__publishPresses ?? 0) + 1);
-			el.append(b);
-			return () => b.remove();
+			f.onsubmit = (e) => {
+				e.preventDefault();
+				window.__publishPresses = (window.__publishPresses ?? 0) + 1;
+			};
+			f.append(t, b);
+			el.append(f);
+			setTimeout(() => b.focus(), 0);
+			return () => f.remove();
 		});
 	});
+	const focusAndHold = () =>
+		page.evaluate(() => {
+			let hold = 0;
+			window.__tp.test.v1.exportStores.publishPressHold.subscribe((x) => (hold = x))();
+			return { active: document.activeElement?.id ?? '', left: hold - Date.now(), presses: window.__publishPresses ?? 0 };
+		});
 
 	// 1. the check reads
 	const c1 = await call('show', { action: 'publish', state: 'check' });
@@ -65,7 +91,13 @@ h.run(async () => {
 	// 2. the fill
 	const f0 = await call('show', { action: 'publish', title: 'x' }, 'read');
 	h.check(!!err(f0) && (await stores()).draft === null, '2 a read-scoped link may not fill the form (' + short(f0) + ')');
-	const f1 = await call('show', { action: 'publish', title: 'Marble run', summary: 'Roll the marble to the cup.', tags: ['Physics', 'marble'], visibility: 'unlisted', license: 'CC0-1.0' });
+	const fill1 = { action: 'publish', title: 'Marble run', summary: 'Roll the marble to the cup.', tags: ['Physics', 'marble'], visibility: 'unlisted', license: 'CC0-1.0' };
+	const ask1 = await call('show', fill1);
+	const s1a = await stores();
+	h.check(res(ask1).needsConfirm === true && JSON.stringify(res(ask1).choices) === '["Always","This time","No"]', '2 FIRST USE ASKS: the fill rides the panel kind\'s Always / This time / No (' + short(ask1) + ')');
+	h.check(s1a.open === false && s1a.draft === null, '2 nothing opens and nothing is filled before the person answers (' + short(s1a) + ')');
+	h.check((await answerAsk('This time')) !== 'none', '2 the person answers This time');
+	const f1 = await call('show', { ...fill1, confirmId: res(ask1).confirmId, wait: 10 });
 	const s2 = await stores();
 	h.check(res(f1).opened === true && short(res(f1).filled) === '["title","summary","tags"]' && short(res(f1).ignored) === '["visibility","license"]', '2 fills title / summary / tags and names what it ignored (' + short(f1) + ')');
 	h.check(s2.open === true && s2.tab === 'publish', '2 the Publish / Export dialog is open on the Publish tab (' + short(s2) + ')');
@@ -87,6 +119,27 @@ h.run(async () => {
 	const b4 = await call('show', { action: 'back' });
 	const s4 = await stores();
 	h.check(s4.open === false && s4.draft === null && s4.presses === 0, '4 back closes the form and forgets the draft (' + short(b4) + ' ' + short(s4) + ')');
+
+	// 5. no accidental press (core's guard around the plugin's tab; the cloud plugin also disables its own button)
+	console.log('\n=== 5. no accidental press ===');
+	await call('show', { action: 'publish', title: 'Hold test' });
+	await page.locator('#tp-publish-go').waitFor({ state: 'visible', timeout: 10000 });
+	await page.waitForTimeout(50);
+	const f5 = await focusAndHold();
+	h.check(f5.left > 0 && f5.active !== 'tp-publish-go', '5 after the app\'s fill the Publish button does not hold the focus, though it grabbed it on mount (' + short(f5) + ')');
+	const before5 = await focusAndHold();
+	await page.locator('#tp-publish-go').click({ timeout: 3000 }).catch(() => {});
+	const c5 = await focusAndHold();
+	h.check(before5.left > 0 && c5.presses === 0, '5 a real click within 1.5 s of the fill does not land on Publish (' + short({ before5, c5 }) + ')');
+	await page.waitForTimeout(Math.max(0, c5.left) + 200);
+	await page.locator('#tp-publish-title').click();
+	await page.keyboard.press('Enter');
+	const e5 = await focusAndHold();
+	h.check(e5.left <= 0 && e5.presses === 0 && e5.active === 'tp-publish-title', '5 Enter in a field of an app-filled form does not submit (' + short(e5) + ')');
+	await page.locator('#tp-publish-go').click({ timeout: 3000 });
+	const p5 = await focusAndHold();
+	h.check(p5.presses === 1, '5 after the hold the person\'s own click lands (positive control) (' + short(p5) + ')');
+	await call('show', { action: 'back' });
 
 	await page.evaluate(() => window.__tp.test.v1.exportStores.publishSlot.set(null));
 	await h.finish(browser);

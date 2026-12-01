@@ -22,6 +22,7 @@ const { isLocked } = await import('../../src/stores/sceneStore');
 const { rolesInfo } = await import('../../src/lib/cloudHooks');
 const { deniedPanel } = await import('../../src/lib/ai/showCore.js');
 const { playToolResetForTest } = await import('../../src/lib/ai/showTool.js');
+const G = await import('../../src/lib/ai/showGrants.js');
 
 const show = (/** @type {any} */ args, by = 'Claude') => runPersonTool('show', { action: 'publish', ...args }, { by });
 /** a plugin's Publish tab (the mount fn) and nothing pressed in it */
@@ -36,6 +37,11 @@ beforeEach(() => {
 	isLocked.set(null);
 	rolesInfo.set(null);
 	playToolResetForTest?.();
+	G.sessionAnswers.clear();
+	G.setAlways('panel', false, 'Claude');
+	// 102b-publish-2: the fill rides the panel kind's ask-once; most rows here run as an app the person allowed
+	G.allowForSession('panel', 'Claude');
+	S.publishPressHold.set(0);
 });
 
 describe('102b cleanPublishDraft', () => {
@@ -48,6 +54,84 @@ describe('102b cleanPublishDraft', () => {
 		expect(d.tags).toEqual(['physics', 'marble-run', 'a', 'b', 'c', 'd']);
 		expect(S.cleanPublishDraft({})).toEqual({});
 		expect(S.cleanPublishDraft({ tags: 'one, Two' }).tags).toEqual(['one', 'two']);
+	});
+});
+
+describe('102b-publish-2 cleanPublishDraft strips bidi and zero-width characters', () => {
+	const INVISIBLE = ['\u200b', '\u200c', '\u200d', '\u200e', '\u200f', '\u202a', '\u202b', '\u202c', '\u202d', '\u202e', '\u2066', '\u2067', '\u2068', '\u2069'];
+	it('every character the ruling names (U+202A-202E, U+2066-2069, U+200B-200F) is gone from title, summary and tags', () => {
+		for (const c of INVISIBLE) {
+			const d = S.cleanPublishDraft({ title: 'Mar' + c + 'ble', summary: 'Ro' + c + 'll\nit', tags: ['phy' + c + 'sics', c] });
+			expect(d.title, 'U+' + c.codePointAt(0)?.toString(16)).toBe('Marble');
+			expect(d.summary).toBe('Roll\nit');
+			expect(d.tags).toEqual(['physics']);
+		}
+	});
+	it('an override that would flip how a title reads is dropped, not turned into a space', () => {
+		const d = S.cleanPublishDraft({ title: 'Free \u202Eemag\u202C game', summary: '\u2067hidden\u2069 text\u200B' });
+		expect(d.title).toBe('Free emag game');
+		expect(d.summary).toBe('hidden text');
+		expect('a\u2060\ufeffb'.replace(S.INVISIBLE_RE, '')).toBe('ab');
+	});
+});
+
+describe('102b-publish-2 no accidental press (publishGuard)', () => {
+	const held = { held: true, appDraft: true };
+	const free = { held: false, appDraft: false };
+	it('while held, a button takes no click, pointer, Enter or Space, and loses the focus', () => {
+		for (const type of ['click', 'pointerdown', 'mousedown']) expect(S.publishGuard({ type, tag: 'BUTTON', isButton: true }, held)).toBe('block');
+		expect(S.publishGuard({ type: 'keydown', key: 'Enter', tag: 'BUTTON', isButton: true }, held)).toBe('block');
+		expect(S.publishGuard({ type: 'keydown', key: ' ', tag: 'BUTTON', isButton: true }, held)).toBe('block');
+		expect(S.publishGuard({ type: 'focusin', tag: 'BUTTON', isButton: true }, held)).toBe('refocus');
+		expect(S.publishGuard({ type: 'click', tag: 'BUTTON', isButton: true }, free)).toBe('');
+		expect(S.publishGuard({ type: 'focusin', tag: 'BUTTON', isButton: true }, { held: false, appDraft: true })).toBe('');
+	});
+	it('with an app draft, Enter in a one-line field never submits (bubble phase: the field\'s own Enter runs first); a textarea keeps its new line', () => {
+		const ev = { type: 'keydown', key: 'Enter', tag: 'INPUT', inputType: 'text', isButton: false, bubble: true };
+		expect(S.publishGuard(ev, { held: false, appDraft: true })).toBe('block');
+		expect(S.publishGuard({ ...ev, bubble: false }, { held: false, appDraft: true })).toBe('');
+		expect(S.publishGuard({ ...ev, tag: 'TEXTAREA' }, { held: true, appDraft: true })).toBe('');
+		expect(S.publishGuard(ev, free)).toBe('');
+		expect(S.PUBLISH_PRESS_HOLD_MS).toBe(1500);
+	});
+});
+
+describe('102b-publish-2 first use asks (the panel kind)', () => {
+	it('an app the person never allowed to open panels is asked before any Publish form opens; check is never asked', async () => {
+		G.sessionAnswers.clear();
+		const r = /** @type {any} */ (await show({ title: 'Marble run' }));
+		expect(r.needsConfirm).toBe(true);
+		expect(r.opened).toBeUndefined();
+		expect(get(S.publishExportOpen)).toBe(false);
+		expect(get(S.publishDraft)).toBeNull();
+		const c = /** @type {any} */ (await show({ state: 'check' }));
+		expect(c.needsConfirm).toBeUndefined();
+		expect(c.check.problems[0].id).toBe('scene-no-spawn');
+	});
+	it('a fill that cannot happen now is refused before anyone is asked', async () => {
+		G.sessionAnswers.clear();
+		S.publishSlot.set(null);
+		const r = /** @type {any} */ (await show({ title: 'x' }));
+		expect(r.noPublish).toBe(true);
+		expect(r.needsConfirm).toBeUndefined();
+	});
+	it('after a No, the fill is refused and says so', async () => {
+		G.sessionAnswers.clear();
+		G.sessionAnswers.set('panel\nClaude', 'no');
+		const r = /** @type {any} */ (await show({ title: 'x' }));
+		expect(r.needsConfirm).toBeUndefined();
+		expect(get(S.publishExportOpen)).toBe(false);
+	});
+	it('an allowed fill stamps the draft and holds the presses for 1.5 s; back lets go', async () => {
+		const t0 = Date.now();
+		const r = /** @type {any} */ (await show({}));
+		expect(r.opened).toBe(true);
+		expect(r.filled).toEqual([]);
+		expect(r.pressHoldMs).toBe(1500);
+		expect(get(S.publishDraft)).toMatchObject({ by: 'Claude' });
+		expect(get(S.publishPressHold)).toBeGreaterThanOrEqual(t0 + 1500);
+		await runPersonTool('show', { action: 'back' }, { by: 'Claude' });
+		expect(get(S.publishPressHold)).toBe(0);
 	});
 });
 

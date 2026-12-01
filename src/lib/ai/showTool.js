@@ -656,18 +656,19 @@ export async function showTool(args, ctx = {}) {
 		return { cleared: had, note: had ? 'The marks are gone from the person\'s screen.' : 'No marks were up.' };
 	}
 	if (raw === 'guide_marks') return guideMarksAction(a, by);
-	// 102b-publish (tier "prepare only"): the check reads; the fill asks nothing (the person's Publish press is the
-	// consent) but is paced like every show change. Never a grant kind: publishing is not one (showGrants rule)
+	// 102b-publish (tier "prepare only"): state 'check' only reads (no question, not paced). Never a grant kind: publishing
+	// is not one (showGrants rule). 102b-publish-2 (claude:9): fill + open rides the panel kind's ask-once (Always / This
+	// time / No), so an app the person never let open panels cannot pop the Publish form on their screen. A fill that
+	// cannot happen now is refused before anyone is asked
 	if (raw === 'publish') {
-		if (String(a.state ?? 'open') !== 'check') {
-			const wait = calls.check();
-			if (wait) return fail('show is paced (6 a minute): wait ' + wait + ' s', { retryAfter: wait });
-			calls.note();
-		}
-		return (await import('./showMore.js')).publishAction(a, { by, fail, line, push, inVR });
+		const P = await import('./showMore.js');
+		const pctx = { by, fail, line, push, inVR };
+		if (String(a.state ?? 'open') === 'check') return P.publishAction(a, pctx);
+		const no = await P.publishNotNow(a, pctx);
+		if (no) return no;
 	}
 	// 107-select-files: reveal (Explorer), select (no camera), flow (Flow editor) ride the panel kind's answer (MORE_KIND)
-	if (!['panel', 'camera', 'code', 'layout', 'arrange', 'reveal', 'select', 'flow', 'view', 'preview'].includes(raw)) return fail('action: panel, panels, layout, arrange, camera, code, reveal, select, flow, view, preview, publish, guide_marks, clear_guide_marks or back');
+	if (!['panel', 'camera', 'code', 'layout', 'arrange', 'reveal', 'select', 'flow', 'view', 'preview', 'publish'].includes(raw)) return fail('action: panel, panels, layout, arrange, camera, code, reveal, select, flow, view, preview, publish, guide_marks, clear_guide_marks or back');
 	// rule 2 first: a denied or unknown panel is refused without asking and without spending the minute's calls
 	if (raw === 'panel') {
 		const asked = String(a.name ?? a.panel ?? '');
@@ -680,7 +681,7 @@ export async function showTool(args, ctx = {}) {
 	}
 	// 107-panels: a layout asks as a panel change (the same first-use kind: "open and close your panels and select things in them")
 	// 107b-small (S1, question Q4): view mode, grid, snapping and saved views ride the camera kind ("move your view")
-	const action = raw === 'view' ? 'camera' : raw === 'layout' || raw === 'arrange' ? 'panel' : MORE_KIND[raw] ?? raw;
+	const action = raw === 'view' ? 'camera' : raw === 'layout' || raw === 'arrange' || raw === 'publish' ? 'panel' : MORE_KIND[raw] ?? raw;
 	const busy = busyReason();
 	if (busy) return fail(busy + ': show waits until they stop (try again in a moment)', { busy: true, retryAfter: 3 });
 	// the camera's own pacing first (it is synchronous): the checks below await
@@ -704,6 +705,7 @@ export async function showTool(args, ctx = {}) {
 		if (raw === 'camera') return cameraAction(a, by);
 		if (raw === 'code') return codeAction(a, by);
 		if (raw === 'view') return V.viewAction(a, { by, fail, line, push });
+		if (raw === 'publish') return (await import('./showMore.js')).publishAction(a, { by, fail, line, push, inVR });
 		// 107-select-files (lazy): the registry's own open / read (panels.js), by id
 		const { PANEL_BY_ID } = await import('./panelsCore.js');
 		const P = await import('./panels.js');

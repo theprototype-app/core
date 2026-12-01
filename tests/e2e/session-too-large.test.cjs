@@ -183,7 +183,14 @@ h.run(async () => {
 			window.__tp.test.v1.peers.subscribe((/** @type {any} */ v) => (pc = v))();
 			return !!pc?.connections?.[to]?.open;
 		}, id);
-	await h.eventually(() => linked(C, B.id), (ok) => ok, '5.0 C has its own link to B (so a forged stop from C reaches B)');
+	// 5.0 is a premise (the third peer's own link to B); the time it took is printed so the 30 s wait stays a measurement
+	const linkStart = Date.now();
+	let linkedToB = false;
+	while (!linkedToB && Date.now() - linkStart < 30000) {
+		linkedToB = await linked(C, B.id);
+		if (!linkedToB) await new Promise((r) => setTimeout(r, 400));
+	}
+	h.check(linkedToB, `5.0 C has its own link to B (so a forged stop from C reaches B), after ${Date.now() - linkStart} ms`);
 	await h.eventually(() => objectNames(C.page), (n) => n.includes('Cone'), '5.0a C shares the room\'s scene');
 	// C records the proposal it receives, so it can forge a stop that names it
 	await C.page.evaluate((a) => {

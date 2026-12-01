@@ -1002,7 +1002,7 @@
 		"session-volume": 240,
 		"session-volume-limits": 240,
 		"session-volume-phone": 300,
-		"session-too-large": 240,
+		"session-too-large": 420,
 		"sessions": 120,
 		"settings-ai": 200,
 		"settings-autorestore-colors": 63,

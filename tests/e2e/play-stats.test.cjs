@@ -98,7 +98,7 @@ const tracker = (/** @type {any} */ page) => page.evaluate(() => /** @type {any}
 h.run(async () => {
 	const browser = await h.launch();
 	if (!sceneOf(SLUG)) {
-		h.fixtureMissing(`${SLUG} scene (SHELL_SCENES_DIR or a sibling scenes checkout)`);
+		console.log(`SKIP: no ${SLUG} scene (SHELL_SCENES_DIR or a sibling scenes checkout)`);
 		check(false, `the ${SLUG} scene is available to the suite`);
 		return h.finish(browser);
 	}

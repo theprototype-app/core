@@ -35,6 +35,12 @@ const h = require('./helpers.cjs');
  * Note `Crate`'s geometry is deliberately translated off its origin: that is the only way
  * `entry.offset` is ever non-zero, and the offset is exactly the bookkeeping the
  * extraction could have broken silently.
+ *
+ * 1 Dec 2026 (lane mac-triage-repair-a): two ADDITIVE fields, no construction value changed, were
+ * added without updating this golden: shapeKey gained `g`/`cw` (065484e8, 36 X5 collision groups;
+ * 'default' on the dynamic bodies, null on the kinematic Platform) and the fixed-set entries gained
+ * `shapes` (c5243239, 36 X2 exact trimesh, Slab = ['Cuboid']). Every other field is byte-identical
+ * to the pre-extraction capture.
  */
 const GOLDEN = {
 	bodies: [
@@ -45,7 +51,7 @@ const GOLDEN = {
 			offset: [0, 0, 0],
 			initialQuat: [0, 0, 0, 1],
 			shapeKey:
-				'{"c":"sphere","v":null,"sm":[null,null],"s":false,"f":null,"r":0.6,"fr":null,"m":1,"cs":null,"src":null}',
+				'{"c":"sphere","v":null,"sm":[null,null],"s":false,"f":null,"r":0.6,"fr":null,"m":1,"cs":null,"g":"default","cw":null,"src":null}',
 			mass: 1,
 			linearDamping: 0,
 			angularDamping: 0.05,
@@ -60,7 +66,7 @@ const GOLDEN = {
 			offset: [0, -0.5, 0],
 			initialQuat: [0, 0.198669, 0, 0.980067],
 			shapeKey:
-				'{"c":null,"v":null,"sm":[null,null],"s":false,"f":null,"r":null,"fr":null,"m":2.5,"cs":null,"src":null}',
+				'{"c":null,"v":null,"sm":[null,null],"s":false,"f":null,"r":null,"fr":null,"m":2.5,"cs":null,"g":"default","cw":null,"src":null}',
 			mass: 2.5,
 			linearDamping: 0,
 			angularDamping: 0.05,
@@ -75,7 +81,7 @@ const GOLDEN = {
 			offset: [0, 0, 0],
 			initialQuat: [0.148692, 0.098712, 0.014919, 0.983831],
 			shapeKey:
-				'{"c":"hull","v":null,"sm":[null,null],"s":false,"f":null,"r":null,"fr":null,"m":1,"cs":null,"src":null}',
+				'{"c":"hull","v":null,"sm":[null,null],"s":false,"f":null,"r":null,"fr":null,"m":1,"cs":null,"g":"default","cw":null,"src":null}',
 			mass: 1,
 			linearDamping: 0,
 			angularDamping: 0.05,
@@ -90,7 +96,7 @@ const GOLDEN = {
 			offset: [0, 0, 0],
 			initialQuat: [0, 0.049979, 0, 0.99875],
 			shapeKey:
-				'{"c":null,"v":null,"sm":[null,null],"s":false,"f":null,"r":null,"fr":null,"m":null,"cs":null,"src":null}',
+				'{"c":null,"v":null,"sm":[null,null],"s":false,"f":null,"r":null,"fr":null,"m":null,"cs":null,"g":null,"cw":null,"src":null}',
 			mass: 1,
 			linearDamping: 0,
 			angularDamping: 0,
@@ -111,8 +117,9 @@ const GOLDEN = {
 			{
 				name: 'Slab',
 				colliders: 1,
+				shapes: ['Cuboid'],
 				shapeKey:
-					'{"c":null,"v":null,"sm":[null,null],"s":false,"f":null,"r":null,"fr":null,"m":null,"cs":null,"src":null}'
+					'{"c":null,"v":null,"sm":[null,null],"s":false,"f":null,"r":null,"fr":null,"m":null,"cs":null,"g":"default","cw":null,"src":null}'
 			}
 		]
 	}
@@ -718,8 +725,9 @@ h.run(async () => {
 		'7.9 ...and resolves to a real card in Nodes.svelte (the two-registry rule)'
 	);
 	h.check(
-		JSON.stringify(registries.inputs) === JSON.stringify(['trigger', 'at', 'source']),
-		'7.10 its named sockets are trigger/at/source (' + JSON.stringify(registries.inputs) + ')'
+		// 7c7f5b6f (31, clap nodes) added a 4th socket: `position`, a place that wins over the `at` offset
+		JSON.stringify(registries.inputs) === JSON.stringify(['trigger', 'at', 'source', 'position']),
+		'7.10 its named sockets are trigger/at/source/position (' + JSON.stringify(registries.inputs) + ')'
 	);
 	h.check(
 		!!registries.note && /only while the simulation runs/i.test(registries.note),

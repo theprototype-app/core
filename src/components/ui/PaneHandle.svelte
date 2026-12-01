@@ -20,6 +20,7 @@
 	import ContextMenu from '../ContextMenu.svelte';
 	import { paneLocks, togglePaneLock } from '$lib/ui/paneLocks.js';
 	import { registerPaneHandle } from '$lib/ui/paneKeys.js';
+	import { paneMenuApplies } from '$lib/ui/paneMenuTarget.js';
 
 	let {
 		edge,
@@ -95,9 +96,8 @@
 			window.removeEventListener('resize', measureShift);
 		};
 	});
-	// O2: the open pane's header / tab strip (its top band) carries this menu while the handle is not drawn. A row
-	// with a menu of its own (it calls preventDefault) keeps it; a text field keeps the browser's
-	const BAND = 44;
+	// O2: the open pane's header / tab strip (its top band, PANE_BAND) carries this menu while the handle is not drawn.
+	// A row or control with a menu of its own keeps it; a text field keeps the browser's
 	// the handle and its pane carry one key, so a test (or a tool) can find the band that stands in for a hidden handle
 	const phKey = `ph${++phSeq}`;
 	$effect(() => {
@@ -111,12 +111,10 @@
 	$effect(() => {
 		const el = pane;
 		if (!el || !open) return;
+		// mac-pane-menu-rows: decided from the TARGET PATH ($lib/ui/paneMenuTarget), because this direct listener runs
+		// before a row's delegated `oncontextmenu`, so `defaultPrevented` alone never saw the row's own menu
 		const onPaneMenu = (e: MouseEvent) => {
-			if (e.defaultPrevented) return;
-			const t = e.target as HTMLElement | null;
-			if (t?.closest?.('input, textarea, select, [contenteditable=""], [contenteditable="true"]')) return;
-			if (e.clientY - el.getBoundingClientRect().top > BAND) return;
-			onMenu(e);
+			if (paneMenuApplies(e, el)) onMenu(e);
 		};
 		el.addEventListener('contextmenu', onPaneMenu);
 		return () => el.removeEventListener('contextmenu', onPaneMenu);

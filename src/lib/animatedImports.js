@@ -717,6 +717,20 @@ export function animatedImportPayload(uuid) {
 	return fileBytes.get(uuid) ?? null;
 }
 
+
+// 96 R1: `userData.builtBones` is the row create_bones leaves on a rig it built (rig/bonesCore.js, which stays
+// off the boot graph: only the number is repeated here, and bonesCore.test.js holds the two together). A row a
+// NEWER app wrote is kept exactly as it is (nothing here rewrites it) and said once per tab.
+const BUILT_BONES_KNOWN = 1;
+let saidNewerBones = false;
+/** @param {any} root */
+function noteBuiltBones(root) {
+	const v = Number(root?.userData?.builtBones?.v);
+	if (!(v > BUILT_BONES_KNOWN) || saidNewerBones) return;
+	saidNewerBones = true;
+	showToast('A skeleton in this scene was made with a newer version of theprototype.app — it is kept as it is, and may move differently here. Reload to update.');
+}
+
 /**
  * Track an imported animated root: keep bytes, build the mixer. 33 P2: NOTHING AUTOPLAYS
  * any more — placing an animated GLB used to start (and loop) its FIRST clip at once, which
@@ -727,6 +741,7 @@ export function animatedImportPayload(uuid) {
  * @param {'gltf'|'fbx'|'vrm'} [kind] which parser those bytes need (default gltf; 57 M4 vrm)
  */
 export function registerAnimatedImport(root, animations, bytes, kind = 'gltf') {
+	noteBuiltBones(root);
 	fileBytes.set(root.uuid, bytes);
 	fileKinds.set(root.uuid, kind);
 	restRows.set(root.uuid, captureRestRows(root));

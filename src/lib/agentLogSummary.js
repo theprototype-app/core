@@ -35,6 +35,7 @@ export function touchedUuids(tool, args, result) {
 	for (const r of arr(result?.updated)) add(r?.uuid);
 	add(result?.groupUuid);
 	if (tool === 'import_file') add(result?.uuid); // 66 S4b: the placed card
+	if (tool === 'create_bones') add(result?.uuid); // 96 R1: the object that got the skeleton
 	for (const u of arr(result?.members)) add(u);
 	if (tool === 'add_image') add(result?.uuid); // a placed card
 	for (const u of arr(args?.updates)) add(u?.uuid);
@@ -293,6 +294,9 @@ export function summarizeToolCall(tool, args, result, nameOf = () => '') {
 			const names = nameList([...new Set(set.map((r) => r?.part || r?.object))]);
 			return 'rigged ' + (names || count(set.length, 'part')) + (kinds ? ' (' + kinds + ')' : '');
 		}
+		case 'create_bones':
+			// 96 R1: "gave Fox 21 bones"
+			return 'gave ' + (nameOf(String(result.uuid ?? '')) || 'an object') + ' ' + count(arr(result.bones).length, 'bone');
 		default:
 			return tool.replace(/_/g, ' ');
 	}

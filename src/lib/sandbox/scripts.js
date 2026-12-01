@@ -239,19 +239,24 @@ export function solveScriptIk(rig, job) {
 		if (!solverAsked) void loadScriptIk();
 		return { wait: true };
 	}
+	// what the guest sends is checked as if a script had written it by hand: sizes first, then every index
 	const n = rig.bones.length;
-	const chain = Array.isArray(job.chain) ? job.chain.filter((/** @type {any} */ i) => Number.isInteger(i) && i >= 0 && i < n) : [];
-	if (chain.length < 2 || chain.length !== job.chain.length || chain.length > 32) return { error: 'ik: chain = 2 to 32 bones, root first' };
+	if (!Array.isArray(job.chain) || job.chain.length < 2 || job.chain.length > 32) return { error: 'ik: chain = 2 to 32 bones, root first' };
+	/** @type {number[]} */
+	const chain = job.chain;
+	if (!chain.every((/** @type {any} */ i) => Number.isInteger(i) && i >= 0 && i < n)) return { error: 'ik: chain = 2 to 32 bones, root first' };
 	for (let k = 1; k < chain.length; k++) if (rig.par[chain[k]] !== chain[k - 1]) return { error: 'ik: each bone of the chain is the child of the one before it' };
 	if (!nums(job.target, 3) || !nums(job.root, 8)) return { error: 'ik: target = [x, y, z] in world space' };
-	for (const i of chain) if (!nums(job.loc?.[i], 7)) return { error: 'ik: missing the pose of a chain bone' };
+	const loc = job.loc && typeof job.loc === 'object' ? job.loc : {};
+	// the bones whose pose matters: the chain and everything it hangs from (bounded by the rig, never by the job)
+	const need = [...chain];
+	for (let i = rig.par[chain[0]], guard = 0; i >= 0 && guard <= n; i = rig.par[i], guard++) need.push(i);
+	for (const i of need) if (!nums(loc[i], 7)) return { error: 'ik: missing the pose of a bone the chain hangs from' };
 	const { root, nodes } = scratchOf(rig);
 	const fromRest = job.fromRest !== false;
 	const tip = chain[chain.length - 1];
-	// every bone the chain hangs from, and the chain itself, as the script has them now
-	for (const [k, v] of Object.entries(job.loc ?? {})) {
-		const i = Number(k);
-		if (!Number.isInteger(i) || i < 0 || i >= n || !nums(v, 7)) continue;
+	for (const i of need) {
+		const v = loc[i];
 		nodes[i].position.set(v[0], v[1], v[2]);
 		const rest = fromRest && chain.includes(i) && i !== tip;
 		if (rest) nodes[i].quaternion.set(rig.rest[i * 7 + 3], rig.rest[i * 7 + 4], rig.rest[i * 7 + 5], rig.rest[i * 7 + 6]);
@@ -439,8 +444,10 @@ export function applyObjectPatch(object, p) {
 	if (Array.isArray(p.bn)) {
 		const rig = rigs.get(object);
 		let bones = posed.get(object);
-		for (const row of p.bn) {
-			const b = rig && Array.isArray(row) && row.length === 8 && Number.isInteger(row[0]) ? rig.bones[row[0]] : null;
+		// at most one row per bone: a longer list is not something the guest's own patch writes
+		for (let k = 0, max = rig ? Math.min(p.bn.length, rig.bones.length) : 0; k < max; k++) {
+			const row = p.bn[k];
+			const b = Array.isArray(row) && row.length === 8 && Number.isInteger(row[0]) ? rig.bones[row[0]] : null;
 			if (!b || !row.every(finite)) continue;
 			if (!bones) {
 				if (posed.size > 512) restoreScriptBones();

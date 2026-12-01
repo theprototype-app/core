@@ -242,6 +242,44 @@ describe('96 R2: api.ik solves with the shipped solver (rig/constraintCore.js)',
 	});
 });
 
+describe('96 R2: what the guest sends is checked on the host', () => {
+	it('a job written by hand (bad indices, a huge chain, a missing pose) is refused in words, never run', async () => {
+		await loadScriptIk();
+		const { root, hip, knee } = leg();
+		const key = compiled(
+			`if (typeof __bridge === 'undefined') return 'no bridge';
+			api.bones();
+			const j = { target: [0, 0, 0], root: [0, 0, 0, 0, 0, 0, 1, 1], loc: {} };
+			return [
+				__bridge.call('ik', { ...j, chain: [0, 99] }),
+				__bridge.call('ik', { ...j, chain: new Array(5000).fill(0) }),
+				__bridge.call('ik', { ...j, chain: [0, 2] }),
+				__bridge.call('ik', { ...j, chain: [0, 1, 2] }),
+				__bridge.call('ik', { ...j, chain: [0, 1, 2], target: ['x', 0, 0] }),
+				__bridge.call('ik', null)
+			].map((r) => (r && r.error) || 'ran');`
+		);
+		const out = run(key, root);
+		expect(out).not.toBe('no bridge');
+		if (out !== 'no bridge') {
+			expect(out).toHaveLength(6);
+			for (const words of out) expect(words).toMatch(/^ik: /);
+			expect(out[3]).toMatch(/missing the pose/);
+		}
+		expect(hip.quaternion.toArray()).toEqual([0, 0, 0, 1]);
+		expect(knee.quaternion.toArray()).toEqual([0, 0, 0, 1]);
+	});
+
+	it('a bone patch longer than the rig is cut at one row per bone', () => {
+		const { root, knee } = leg();
+		run(compiled('api.bones();'), root);
+		const rows = Array.from({ length: 10000 }, () => [1, 0, -0.5, 0, 0, 0, 0, 1]);
+		rows[9999] = [1, 5, 5, 5, 0, 0, 0, 1]; // far past the cut
+		applyObjectPatch(root, { bn: rows });
+		expect(knee.position.toArray()).toEqual([0, -0.5, 0]);
+	});
+});
+
 describe('96 R2 risk 1: one shared phase source', () => {
 	const PATH = { points: [[0, 0, 0], [10, 0, 0], [10, 0, 10], [0, 0, 10]], closed: true, smooth: false, speed: 0.5, align: true };
 	/** one peer's view of the same walker over [from, to] at `fps` */

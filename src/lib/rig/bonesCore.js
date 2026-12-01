@@ -220,7 +220,8 @@ export function partWeights(mesh, bones, opts = {}) {
 	const lengths = used.map((b) => len(sub(b.tail, b.head))).sort((a, b) => a - b);
 	const typical = lengths.length ? lengths[Math.floor(lengths.length / 2)] : 0;
 	const steps = blendSteps(clampBlend(opts.blend), typical, meanEdge(mesh.positions, mesh.index));
-	const w = heatWeights(mesh, segs, { steps });
+	// a bone this part may not follow is passed as null (heatWeights' own rule for a bone that must not deform)
+	const w = heatWeights(mesh, /** @type {any} */ (segs), { steps });
 	const n = mesh.positions.length / 3;
 	const perBone = bones.map(() => 0);
 	const first = segs.findIndex(Boolean);

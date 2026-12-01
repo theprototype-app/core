@@ -146,4 +146,75 @@ function foxBones() {
 	};
 }
 
-module.exports = { loft, foxParts, foxBones, LEGS };
+// ---------------------------------------------------------------------------------------------
+// THE WALK, written the way an agent would: ONE Script node on the fox, no built-in gait. A 4-leg walk in
+// lateral sequence (HL, FL, HR, FR). The phase comes from api.motion().distance, which is the Follow Path's
+// own shared travel (every peer reads the same number at the same shared time); each foot is held where it
+// landed for its whole stance and swings to the next landing; the body follows the ground under it; the
+// ground under every point of the frame is asked in ONE api.ground call.
+const WALK = String.raw`
+const m = api.motion();
+if (!m) return;
+const STRIDE = 0.30, DUTY = 0.62, LIFT = 0.06, ANKLE = 0.03;
+const fwd = [Math.sin(m.heading), Math.cos(m.heading)];
+// one shared phase source: the mover's travel while it publishes one, else the shared clock
+const phase = (m.shared ? m.distance : time * 0.35) / STRIDE;
+const feet = object.__feet || (object.__feet = {});
+const legs = [
+  { k: 'HL', off: 0.00, z: -0.22, x: 0.08, pole: 1 },
+  { k: 'FL', off: 0.25, z: 0.20, x: 0.08, pole: -1 },
+  { k: 'HR', off: 0.50, z: -0.22, x: -0.08, pole: 1 },
+  { k: 'FR', off: 0.75, z: 0.20, x: -0.08, pole: -1 }
+];
+const at = (lx, lz) => [object.position.x + fwd[0] * lz + fwd[1] * lx, object.position.y + 1, object.position.z + fwd[1] * lz - fwd[0] * lx];
+// every point this frame needs the ground under: 4 for the body, then for each leg where it will land and
+// where it stands now (in its stance) or left the ground (in its swing), counted back along the walk
+const pts = [at(0.08, 0.2), at(-0.08, 0.2), at(0.08, -0.22), at(-0.08, -0.22)];
+for (const L of legs) {
+  L.u = (((phase + L.off) % 1) + 1) % 1;
+  L.step = Math.floor(phase + L.off);
+  pts.push(at(L.x, L.z + 0.5 * STRIDE * DUTY), at(L.x, L.z + (0.5 - Math.min(L.u, DUTY) / DUTY) * STRIDE * DUTY - Math.max(0, L.u - DUTY) * STRIDE));
+}
+const gr = api.ground(pts, 3).map((r) => (r ? r.height : 0));
+const hF = (gr[0] + gr[1]) / 2, hH = (gr[2] + gr[3]) / 2;
+object.position.y += (hF + hH) / 2 + 0.01 * Math.sin(phase * Math.PI * 4) - object.position.y;
+object.rotateX(-Math.atan2(hF - hH, 0.42));
+legs.forEach((L, n) => {
+  const land = pts[4 + n * 2], here = pts[5 + n * 2];
+  const landing = [land[0], gr[4 + n * 2] + ANKLE, land[2]];
+  const spot = [here[0], gr[5 + n * 2] + ANKLE, here[2]];
+  const f = feet[L.k] || (feet[L.k] = { planted: null, from: null, step: null });
+  let target;
+  if (L.u < DUTY) {
+    // a new stance: the foot is planted once and held there until it lifts
+    if (!f.planted || f.step !== L.step) f.planted = spot;
+    f.from = null;
+    target = f.planted;
+  } else {
+    // the swing: from where it stood to where it will land
+    if (!f.from || f.step !== L.step) f.from = f.planted && f.step === L.step ? f.planted : spot;
+    f.planted = null;
+    const w = (L.u - DUTY) / (1 - DUTY), e = w * w * (3 - 2 * w);
+    target = [f.from[0] + (landing[0] - f.from[0]) * e, f.from[1] + (landing[1] - f.from[1]) * e + Math.sqrt(Math.sin(w * Math.PI)) * LIFT, f.from[2] + (landing[2] - f.from[2]) * e];
+  }
+  f.step = L.step;
+  const hip = api.bone('leg' + L.k + '1').worldPosition();
+  api.ik({ chain: ['leg' + L.k + '1', 'leg' + L.k + '2', 'leg' + L.k + '3'], target,
+           pole: [hip.x + fwd[0] * 0.3 * L.pole, hip.y - 0.1, hip.z + fwd[1] * 0.3 * L.pole] });
+});
+for (let i = 1; i <= 4; i++) { const b = api.bone('tail' + i); b.rotateY(Math.sin(phase * Math.PI * 2 - i * 0.6) * 0.18); b.rotateX(0.08); }
+api.bone('head').rotateX(Math.sin(phase * Math.PI * 4) * 0.05);
+`;
+
+/** the closed path the fox walks (around the hill, over the cross-slope) and how fast */
+const WALK_SPEED = 0.35;
+function walkLoop() {
+	const loop = [];
+	for (let i = 0; i < 16; i++) {
+		const a = (i / 16) * Math.PI * 2;
+		loop.push([Math.round(Math.cos(a) * 1.5 * 100) / 100, 0, Math.round(Math.sin(a) * 2.4 * 100) / 100]);
+	}
+	return loop;
+}
+
+module.exports = { loft, foxParts, foxBones, LEGS, WALK, WALK_SPEED, walkLoop };

@@ -1,6 +1,7 @@
 // 96 R1: the pure half of create_bones (bone lists, chains, the part rule, the weights it asks
 // weightsCore for, and the saved row).
 import { describe, it, expect } from 'vitest';
+import { readFileSync } from 'node:fs';
 import {
 	chainBones,
 	boneListOf,
@@ -17,6 +18,7 @@ import {
 } from '../../src/lib/rig/bonesCore.js';
 import { BONES_AI_TOOLS, BONES_TOOL_NAMES, bonesTool } from '../../src/lib/ai/bonesTools.js';
 import { FAMILY_ACTIONS } from '../../src/lib/agent/toolFamilies.js';
+import { summarizeToolCall, touchedUuids } from '../../src/lib/agentLogSummary.js';
 
 /** a square tube along +y: `rings` rings of 4 vertices, quads between them (two triangles each) */
 function tube(/** @type {number[]} */ ys, r = 0.1) {
@@ -185,6 +187,13 @@ describe('96 bonesCore: the saved row', () => {
 		expect(JSON.stringify(raw)).toBe(before);
 	});
 
+	it('the boot-side notice knows the same version number (animatedImports repeats it to stay off this module)', () => {
+		const src = readFileSync(new URL('../../src/lib/animatedImports.js', import.meta.url), 'utf8');
+		expect(src).toMatch(new RegExp('const BUILT_BONES_KNOWN = ' + BUILT_BONES_VERSION + ';'));
+		expect(src).toMatch(/made with a newer version of theprototype\.app/);
+		expect(src).not.toMatch(/from '\.\/rig\/bonesCore/);
+	});
+
 	it('blend clamps to 0..2 and defaults to 0.2', () => {
 		expect([clampBlend(undefined), clampBlend(null), clampBlend('x'), clampBlend(-1), clampBlend(9), clampBlend(0)]).toEqual([0.2, 0.2, 0.2, 0, 2, 0]);
 	});
@@ -200,9 +209,16 @@ describe('96 create_bones: the tool as it is listed', () => {
 		expect(Object.keys(fn.parameters.properties)).toEqual(['object', 'bones', 'chains', 'space', 'blend', 'parts']);
 	});
 
+	it('the agent log says what it did and which object it touched', () => {
+		const result = { ok: true, uuid: 'fox-1', bones: ['hips', 'spine', 'tail1'] };
+		expect(summarizeToolCall('create_bones', { object: 'Fox' }, result, () => 'Fox')).toBe('gave Fox 3 bones');
+		expect(summarizeToolCall('create_bones', {}, { ok: true, uuid: 'gone', bones: ['a'] }, () => '')).toBe('gave an object 1 bone');
+		expect(touchedUuids('create_bones', { object: 'Fox' }, result)).toEqual(['fox-1']);
+	});
+
 	it('refuses before loading anything when the call names no object or no bones', async () => {
 		expect(await bonesTool('create_bones', { bones: [] })).toEqual({ error: 'object: the uuid or exact name of the object to give bones' });
-		expect((await bonesTool('create_bones', { object: 'Fox' })).error).toMatch(/^give bones/);
-		expect((await bonesTool('other', {})).error).toMatch(/unknown bones tool/);
+		expect(/** @type {any} */ (await bonesTool('create_bones', { object: 'Fox' })).error).toMatch(/^give bones/);
+		expect(/** @type {any} */ (await bonesTool('other', {})).error).toMatch(/unknown bones tool/);
 	});
 });

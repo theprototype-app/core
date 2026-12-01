@@ -334,7 +334,7 @@ describe('key_object space', () => {
 		expect(to).toEqual([0, 0, 0]);
 		// replay at the bottom of the bounce = base (now the first key) + (key - first key)
 		const y = built.clip.tracks.find((/** @type {any} */ t) => t.channel === 'pos.y');
-		const low = Math.min(...y.keys.map((/** @type {any} */ k) => to[1] + (k.v - y.keys[0].v)));
+		const low = Math.min(...y.keys.map((/** @type {any} */ k) => (to?.[1] ?? NaN) + (k.v - y.keys[0].v)));
 		expect(low).toBe(0);
 	});
 	it('absolute: no move when it already stands at the first key, or the first key is after 0 s', () => {

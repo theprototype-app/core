@@ -11,7 +11,7 @@
 //      objects' pixels alone while the unbaked one changes; with the mask taken off (counterfactual) they change
 //
 // GPU: wants a GPU slot (E2E_GPU=1, real WebGPU). On software GL `debugCinematicSoftware=1` lets it run on SwiftShader
-// (slow; the frame-work comparison is then reported, not asserted). No WebGPU at all = SKIP with the reason.
+// (slow; the frame-work comparison is then reported, not asserted). No WebGPU at all = RED (FIXTURE MISSING, rc 2) with the reason.
 //
 //   APP_URL=https://theprototype.app:7202/ E2E_PC= e2e-slot --local --dev $PWD 7202 -- env E2E_GPU=1 node tests/e2e/cinematic-light-106.test.cjs
 const h = require('./helpers.cjs');
@@ -151,13 +151,11 @@ h.run(async () => {
 	const A = await h.setupPage(browser, 'A', { context: { viewport: { width: 1440, height: 900 } }, storage: STORAGE });
 	const page = A.page;
 	if (!(await page.evaluate(() => !!navigator.gpu))) {
-		h.check(true, 'SKIPPED: this browser has no WebGPU (navigator.gpu missing)');
-		return h.finish(browser);
+		h.fixtureMissing('WebGPU in this browser (navigator.gpu missing): a desk.gpu suite, run it on a slot with a real GPU');
 	}
 	const offered = await page.evaluate(() => window.__tp.test.v1.cinematicState.probeCinematic());
 	if (!offered) {
-		h.check(true, `SKIPPED: the view is not offered in this browser (${(await state(page)).why})`);
-		return h.finish(browser);
+		h.fixtureMissing(`the Cinematic view in this browser (not offered: ${(await state(page)).why}): a desk.gpu suite, run it on a slot with a real GPU`);
 	}
 
 	// ---- the room (baked later in 6): a smooth floor that reflects, walls, coloured boxes, a sun, one moving ball --

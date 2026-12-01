@@ -5,7 +5,7 @@
 //
 // GPU: real WebGPU wants a GPU slot (E2E_GPU=1, desk case "gpu"). On software GL the page gets a SwiftShader
 // adapter, which the offer refuses; `debugCinematicSoftware=1` lets the suite through on it (slow, but the same
-// code). If the browser has no WebGPU at all the suite SKIPs with the reason.
+// code). If the browser has no WebGPU at all the suite is RED (FIXTURE MISSING, rc 2) with the reason.
 //
 //   APP_URL=https://theprototype.app:7034/ e2e-slot --dev $PWD 7034 -- node tests/e2e/cinematic-view.test.cjs
 const h = require('./helpers.cjs');
@@ -207,16 +207,14 @@ h.run(async () => {
 
 	const hasGpu = await page.evaluate(() => !!navigator.gpu);
 	if (!hasGpu) {
-		h.check(true, 'SKIPPED: this browser has no WebGPU (navigator.gpu missing)');
-		return h.finish(browser);
+		h.fixtureMissing('WebGPU in this browser (navigator.gpu missing): a desk.gpu suite, run it on a slot with a real GPU');
 	}
 
 	// ---- 1. offered, and the pill appears (mounted by the probe, not by App) ---------------------------------
 	const offered = await page.evaluate(() => window.__tp.test.v1.cinematicState.probeCinematic());
 	const why = (await state(page)).why;
 	if (!offered) {
-		h.check(true, `SKIPPED: the view is not offered in this browser (${why})`);
-		return h.finish(browser);
+		h.fixtureMissing(`the Cinematic view in this browser (not offered: ${why}): a desk.gpu suite, run it on a slot with a real GPU`);
 	}
 	await page.waitForSelector('#cinematic-toggle', { timeout: 30000 });
 	h.check(true, '1. offered here, and the "Preview" pill is on screen');

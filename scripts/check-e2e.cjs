@@ -161,7 +161,9 @@ function callEnd(s, open) {
 	return -1;
 }
 
-const SKIP_LOG = /console\.(?:log|warn|error|info)\(\s*(['"`])\s*SKIP\b/g;
+// a SKIP line, or a skip dressed as a check (`h.check(true, 'SKIPPED: no WebGPU')`: a ^PASS row that proved nothing)
+const SKIP_LOG = /(?:console\.(?:log|warn|error|info)|\bcheck)\(\s*(?:true\s*,\s*)?(['"`])\s*SKIP(?:PED)?\b/g;
+const FAKE_CHECK = /\bcheck\(\s*true\s*,\s*(['"`])\s*SKIP/g;
 const HAND_ALL_PASS = /console\.log\(\s*(['"`])ALL PASS\1\s*\)/g;
 // what may sit between the SKIP line and the exit without changing the shape: `;` `{` `}`, a trailing
 // `// comment`, another log line, a browser/context close
@@ -183,7 +185,7 @@ function scanSkips(text) {
 		if (!CLEAN_EXIT.test(after.slice(fill ? fill[0].length : 0))) continue;
 		// a check before it (inside the run body, else the file) = a late section skip, not this shape
 		const runAt = s.lastIndexOf('h.run(', m.index);
-		if (/\bcheck\(/.test(s.slice(runAt < 0 ? 0 : runAt, m.index))) continue;
+		if (/\bcheck\(/.test(s.slice(runAt < 0 ? 0 : runAt, m.index).replace(FAKE_CHECK, ''))) continue;
 		const line = lineOf(m.index);
 		if (pragma(line)) continue;
 		hits.push({ line, what: "a SKIP line then a clean exit before any check (rc 0, nothing proved): use h.fixtureMissing('<what>')" });
@@ -205,7 +207,9 @@ function skipSelfTest() {
 		// with the browser up: close + return, and a one-line h.finish
 		"h.run(async () => {\n\tconst browser = await h.launch();\n\tif (!man) {\n\t\tconsole.log('SKIP: no export-manifest.json');\n\t\tawait browser.close();\n\t\treturn;\n\t}\n\tif (!zip) { console.log(`SKIP: no ${id}.zip`); await h.finish(browser); }\n});\n",
 		// a loop of SKIP lines then return; a SKIP call split over lines then exit(0)
-		"h.run(async () => {\n\tif (!OLD) {\n\t\tfor (const s of ['a', 'b'])\n\t\t\tconsole.log(`SKIP ${s}: OLD_APP_URL not set`);\n\t\treturn;\n\t}\n\tif (!nav) {\n\t\tconsole.log(\n\t\t\t'SKIP: no navigation.zip at ' +\n\t\t\t\tp\n\t\t);\n\t\tprocess.exit(0);\n\t}\n});\n"
+		"h.run(async () => {\n\tif (!OLD) {\n\t\tfor (const s of ['a', 'b'])\n\t\t\tconsole.log(`SKIP ${s}: OLD_APP_URL not set`);\n\t\treturn;\n\t}\n\tif (!nav) {\n\t\tconsole.log(\n\t\t\t'SKIP: no navigation.zip at ' +\n\t\t\t\tp\n\t\t);\n\t\tprocess.exit(0);\n\t}\n});\n",
+		// a skip dressed as a check (cinematic-fx, shadow-identity-106 before this lane): two in a row, then finish / exit
+		"h.run(async () => {\n\tif (!gpu) {\n\t\th.check(true, 'SKIPPED: this browser has no WebGPU');\n\t\treturn h.finish(browser);\n\t}\n\tif (!offered) {\n\t\th.check(true, `SKIPPED: the view is not offered here (${why})`);\n\t\treturn h.finish(browser);\n\t}\n\tif (!BASE) {\n\t\th.check(true, 'SKIPPED: BASE_URL is not set');\n\t\tprocess.exit(0);\n\t}\n});\n"
 	];
 	const good = [
 		"h.run(async () => {\n\tif (!fs.existsSync(p)) h.fixtureMissing('templates/castle-courtyard under SCENES_DIR=' + DIR);\n\th.check(true, 'x');\n});\n",
@@ -216,9 +220,9 @@ function skipSelfTest() {
 		// the pragma
 		"h.run(async () => {\n\tconsole.log('SKIP: by design, see the PR'); // skip-ok\n\treturn;\n});\n"
 	];
-	const want = [2, 1, 2, 2];
+	const want = [2, 1, 2, 2, 3];
 	const b = bad.map((t) => scanSkips(t).length), g = good.map((t) => scanSkips(t).length);
-	console.log(`check:e2e self-test (skip-is-green): old shapes flagged ${b.join('+')} (want ${want.join('+')}), right shapes flagged ${g.join('+')} (want 0+0+0+0)`);
+	console.log(`check:e2e self-test (skip-is-green): old shapes flagged ${b.join('+')} (want ${want.join('+')}), right shapes flagged ${g.join("+")} (want 0+0+0+0)`);
 	return b.every((n, i) => n === want[i]) && g.every((n) => n === 0);
 }
 

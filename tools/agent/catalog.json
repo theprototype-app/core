@@ -3,7 +3,7 @@
 	"format": 2,
 	"generator": {
 		"source": "tpAgent.tools() via core scripts/agent-tool-catalog.cjs, mapped by tools/agent/src/catalog.js",
-		"hostTools": 122,
+		"hostTools": 124,
 		"dropped": []
 	},
 	"instructions": "You are building in the person's own open theprototype.app tab: a live, shared 3D scene. Every change shows for everyone in the session and can be undone.\nThis may be a VOICE conversation: answer in one or two short spoken sentences and say what changed in plain words (\"Added three trees by the fire\"). Never read out uuids, lists of numbers or JSON.\nIf a tool says the tab is closed or not connected, tell the person to open theprototype.app and press Connect Claude, then wait; do not retry in a loop.\nCall status first: it says whether you may edit (a viewer can only look).\nWhen the person says \"undo that\" or \"take that back\", call undo_last; if it refuses, say who changed what.\nYou act as this person in their own tab: status \"you\" is them (their peer id, name and role); the other users are everyone else.\nCall list_scene before editing so you use real uuids; batch many objects into one call.\nFor \"in front of me\", call where_are_users and build at the spots it gives, facing the person (face_user: true). For \"here\" or \"this\", build at the person's latest ping: at: {ping: \"latest\"}; ask them to ping (Ctrl+Alt+click, or Ping in the menu) if they have none.\nMotion and interaction are flow nodes (create_flow_nodes); call describe_node_types before wiring edges.\nTake a screenshot after each change to check your work.\nWhen asked what you can do here, call what_can_you_do and say its \"say\" line.",
@@ -2644,6 +2644,153 @@
 			"annotations": {
 				"title": "Check a build in words",
 				"readOnlyHint": true,
+				"openWorldHint": false
+			}
+		},
+		{
+			"name": "deform_shape",
+			"title": "Deform a shape with a lattice",
+			"description": "Change an object's SHAPE without editing its mesh: a lattice (a box of control points around it; moving a point pulls the surface near it) on any object, a model or a whole group. preset = squash | stretch | bend | twist | taper | skew with amount (0.3 = 30 % of its size; bend / twist: 1 = 90 degrees) along axis x | y | z (default y; squash and stretch keep the volume and hold the low face, as a ball on the ground does). Or points = {\"index\": [x, y, z]} offsets in metres from each control point's rest place (index = i + nx * (j + ny * k), i along x). lattice = [nx, ny, nz] control points per axis, 2 to 5 (default [2, 2, 2]; more points = finer control; changing it keeps the shape). smooth: true = one smooth curve through all points (Bezier), false = straight between neighbours. It stays editable (the mesh is untouched): apply: true bakes it into the mesh and removes the lattice, remove: true takes it off. To switch between shapes over time use shape_form; to animate it use key_object with deform / form in the keys. take_photo shows the result. One undo step; every peer sees it.\nTake a screenshot after each change to check your work.",
+			"inputSchema": {
+				"type": "object",
+				"properties": {
+					"object": {
+						"type": "string",
+						"description": "uuid or exact name"
+					},
+					"lattice": {
+						"type": "array",
+						"items": {
+							"type": "number"
+						},
+						"minItems": 3,
+						"maxItems": 3
+					},
+					"preset": {
+						"type": "string",
+						"enum": [
+							"squash",
+							"stretch",
+							"bend",
+							"twist",
+							"taper",
+							"skew"
+						]
+					},
+					"amount": {
+						"type": "number"
+					},
+					"axis": {
+						"type": "string",
+						"enum": [
+							"x",
+							"y",
+							"z"
+						]
+					},
+					"points": {
+						"type": "object",
+						"description": "{\"index\": [x, y, z]} offsets in metres; unnamed points keep theirs"
+					},
+					"smooth": {
+						"type": "boolean"
+					},
+					"order": {
+						"type": "string",
+						"enum": [
+							"post",
+							"pre"
+						],
+						"description": "a skinned model only: post (default) = the lattice stays put and the posed body moves through it; pre = the shape change rides the bones"
+					},
+					"apply": {
+						"type": "boolean"
+					},
+					"remove": {
+						"type": "boolean"
+					}
+				},
+				"required": [
+					"object"
+				]
+			},
+			"annotations": {
+				"title": "Deform a shape with a lattice",
+				"readOnlyHint": false,
+				"destructiveHint": false,
+				"openWorldHint": false
+			}
+		},
+		{
+			"name": "shape_form",
+			"title": "Named forms of a deformed object",
+			"description": "Named FORMS of a deformed object (an object with a lattice: deform_shape first). A form is one set of control-point positions; \"rest\" (no deformation) always exists. op save = keep the shape it has now under name (or give preset + amount + axis, or points, to save that shape WITHOUT changing what is shown) · apply = go to form name, blending over seconds (default 0.4; 0 = at once) with ease linear | in | out | inout | spring, on every peer · delete · list. Forms are saved with the object. To cycle forms in time, key them: key_object {keys: [{t, form}]}.\nTake a screenshot after each change to check your work.",
+			"inputSchema": {
+				"type": "object",
+				"properties": {
+					"object": {
+						"type": "string"
+					},
+					"op": {
+						"type": "string",
+						"enum": [
+							"save",
+							"apply",
+							"delete",
+							"list"
+						]
+					},
+					"name": {
+						"type": "string"
+					},
+					"seconds": {
+						"type": "number"
+					},
+					"ease": {
+						"type": "string",
+						"enum": [
+							"linear",
+							"in",
+							"out",
+							"inout",
+							"spring"
+						]
+					},
+					"preset": {
+						"type": "string",
+						"enum": [
+							"squash",
+							"stretch",
+							"bend",
+							"twist",
+							"taper",
+							"skew"
+						]
+					},
+					"amount": {
+						"type": "number"
+					},
+					"axis": {
+						"type": "string",
+						"enum": [
+							"x",
+							"y",
+							"z"
+						]
+					},
+					"points": {
+						"type": "object"
+					}
+				},
+				"required": [
+					"object",
+					"op"
+				]
+			},
+			"annotations": {
+				"title": "Named forms of a deformed object",
+				"readOnlyHint": false,
+				"destructiveHint": false,
 				"openWorldHint": false
 			}
 		},
@@ -7074,7 +7221,7 @@
 		{
 			"name": "key_object",
 			"title": "Animate an object with keys",
-			"description": "Animate a WHOLE object with keys and easing (any object: a crate, a lamp, a camera, a door): move, turn, scale, fade (opacity), colour, show / hide, a light's intensity, a camera's lens, metalness, roughness, glow. keys = [{t, ...values, ease}]: t in seconds and any of position [x, y, z], rotation [x, y, z] degrees, scale (a number or [x, y, z]), opacity 0-1, color \"#rrggbb\", visible, light (intensity), fov (a camera's lens, degrees), metalness, roughness, emissive; ease = the curve to the next key: linear, smooth, ease-in, ease-out, ease-in-out, overshoot, anticipate, stepped, bounce (default ease-in-out). It writes one clip of the Animation panel (clip = its name; a new name makes a new clip; left out = the object's default clip). Each value named replaces that channel's keys; the clip's other channels stay (clear: true drops them). A channel whose first key is after 0 s holds the object's value until then. Position keys are where it goes, and the movement replays from wherever the object stands when it plays. loop: loop (default) | once | pingpong; play: false = do not start it. One undo step; every peer gets it; saved with the scene. Child parts of an imported model: animate_parts.\nTake a screenshot after each change to check your work.",
+			"description": "Animate a WHOLE object with keys and easing (any object: a crate, a lamp, a camera, a door): move, turn, scale, fade (opacity), colour, show / hide, a light's intensity, a camera's lens, metalness, roughness, glow. keys = [{t, ...values, ease}]: t in seconds and any of position [x, y, z], rotation [x, y, z] degrees, scale (a number or [x, y, z]), opacity 0-1, color \"#rrggbb\", visible, light (intensity), fov (a camera's lens, degrees), metalness, roughness, emissive, and the SHAPE: deform \"squash\" | \"stretch\" | \"bend\" | \"twist\" | \"taper\" | \"skew\" | \"rest\" or {preset, amount (0.3 = 30 %), axis} (a lattice is put on the object when it has none), or form (a saved form's name, \"rest\" = undeformed); a bouncing ball = position keys with deform \"stretch\" in the air and \"squash\" at each landing, in ONE call; ease = the curve to the next key: linear, smooth, ease-in, ease-out, ease-in-out, overshoot, anticipate, stepped, bounce (default ease-in-out). It writes one clip of the Animation panel (clip = its name; a new name makes a new clip; left out = the object's default clip). Each value named replaces that channel's keys; the clip's other channels stay (clear: true drops them). A channel whose first key is after 0 s holds the object's value until then. Position keys are where it goes, and the movement replays from wherever the object stands when it plays. loop: loop (default) | once | pingpong; play: false = do not start it. One undo step; every peer gets it; saved with the scene. Child parts of an imported model: animate_parts.\nTake a screenshot after each change to check your work.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -9468,7 +9615,9 @@
 				"align": "align_objects",
 				"boolean": "boolean_objects",
 				"convert": "convert_to_mesh",
-				"check": "check_shapes"
+				"check": "check_shapes",
+				"deform": "deform_shape",
+				"form": "shape_form"
 			},
 			"set_look": {
 				"material": "set_material",
@@ -11079,7 +11228,7 @@
 			{
 				"name": "edit_shape",
 				"title": "Reshape or model objects",
-				"description": "Change the shape of objects that exist: resize or retype in place, model faces and vertices, replace mesh data, copy or mirror, set the point an object turns about, lower the triangle count, align, boolean, merge into one mesh; check = a build in words (floating, buried, open, out of scale).\nCall it as {\"action\": \"params\", \"params\": {…its fields…}}. An action listed with field names only, or with no fields, wants what_can_you_do {\"tool\": \"edit_shape\", \"action\": \"<action>\"} first: all its fields, types, limits and examples.\nTake a screenshot after each change to check your work.",
+				"description": "Change the shape of objects that exist: resize or retype in place, model faces and vertices, replace mesh data, copy or mirror, set the point an object turns about, lower the triangle count, align, boolean, merge into one mesh; check = a build in words (floating, buried, open, out of scale); deform = squash / stretch / bend / twist / taper a shape with a lattice (the mesh stays), form = keep named shapes and blend between them.\nCall it as {\"action\": \"params\", \"params\": {…its fields…}}. An action listed with field names only, or with no fields, wants what_can_you_do {\"tool\": \"edit_shape\", \"action\": \"<action>\"} first: all its fields, types, limits and examples.\nTake a screenshot after each change to check your work.",
 				"inputSchema": {
 					"type": "object",
 					"properties": {
@@ -11096,7 +11245,9 @@
 								"align",
 								"boolean",
 								"convert",
-								"check"
+								"check",
+								"deform",
+								"form"
 							],
 							"description": "What to do. Put its fields in the object named after the action."
 						},
@@ -11623,6 +11774,21 @@
 								}
 							},
 							"description": "A build in words: what floats (above what), what is inside another object, open edges, size against the scene. Names and counts only."
+						},
+						"deform": {
+							"type": "object",
+							"required": [
+								"object"
+							],
+							"description": "Change a shape without editing its mesh: preset squash | stretch | bend | twist | taper | skew (amount, axis) or your own control points on a lattice of 2 to 5 points per axis; works on an object, a model or a group; apply bakes it, remove takes it off."
+						},
+						"form": {
+							"type": "object",
+							"required": [
+								"object",
+								"op"
+							],
+							"description": "Named forms of a deformed object (\"rest\" always exists): op save | apply (blends over seconds, ease) | delete | list. Key them in time with timeline {keys} (form / deform in a key)."
 						}
 					},
 					"required": [

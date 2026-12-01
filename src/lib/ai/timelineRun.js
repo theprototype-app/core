@@ -315,6 +315,11 @@ async function keyObject(a) {
 	const want = a.clip === undefined ? '' : String(a.clip).trim();
 	const id = want ? ap.clipIdByName(o.uuid, want) : set && set.clips[set.active]?.tracks.length ? set.active : null;
 	const existing = id ? (set?.clips[id] ?? null) : null;
+	// SPIKE mac-deform-lattice: `deform` presets in the keys become forms on the object (the lattice is made when it has none)
+	const { prepareDeformKeys } = await import('./latticeTools.js');
+	const prep = await prepareDeformKeys(o, a.keys);
+	if ('error' in prep) return prep;
+	a = { ...a, keys: prep.keys };
 	const built = buildAuthoredClip(existing, { ...a, ...(want && !existing ? { name: want } : {}) }, {
 		name: o.name || 'this object',
 		applies: (ch) => ap.channelApplies(o, ch),

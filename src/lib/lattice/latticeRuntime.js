@@ -362,6 +362,15 @@ export function latticeChannelApplies(owner, channel) {
 	return ch.form ? !!lat.forms?.[ch.form] : ch.index < lat.n[0] * lat.n[1] * lat.n[2];
 }
 
+/** What a channel reads NOW from the authored block (a key at t > 0 starts from it). @param {any} owner @param {string} channel */
+export function latticeChannelValue(owner, channel) {
+	const ch = parseLatticeChannel(channel);
+	const lat = owner?.userData?.lattice;
+	if (!ch || !lat) return 0;
+	if (ch.form) return lat.form === ch.form ? 1 : 0;
+	return Number(lat.p?.[ch.index * 3 + ch.axis]) || 0;
+}
+
 /** World position of control point `index` as drawn (rest + pose). @param {any} owner @param {number} index @param {THREE.Vector3} out */
 export function latticeWorldPoint(owner, index, out) {
 	const rec = recOf(owner);

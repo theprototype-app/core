@@ -57,6 +57,9 @@ export const ACTION_BRIEF = Object.freeze({
 	boolean_objects: 'Cut one mesh out of another, join two, or keep their overlap.',
 	// 108 M3: create_shape {loft}, edit_shape {check}
 	create_loft: 'mode sweep = a profile along a path (a bent pipe, a rail, a twisted column), loft = a surface through sections (a vase through rings); shapes in the scene by uuid or numbers; params editable later. Answers with checks in words.',
+	// SPIKE mac-deform-lattice: edit_shape {deform}, edit_shape {form}
+	deform_shape: 'Change a shape without editing its mesh: preset squash | stretch | bend | twist | taper | skew (amount, axis) or your own control points on a lattice of 2 to 5 points per axis; works on an object, a model or a group; apply bakes it, remove takes it off.',
+	shape_form: 'Named forms of a deformed object ("rest" always exists): op save | apply (blends over seconds, ease) | delete | list. Key them in time with timeline {keys} (form / deform in a key).',
 	check_shapes: 'A build in words: what floats (above what), what is inside another object, open edges, size against the scene. Names and counts only.',
 	convert_to_mesh: 'Merge a group or several objects into ONE mesh.',
 	duplicate: 'Copy an object you built (children, materials, behaviour and physics come along): count copies stepping by offset, or mirror "x"|"y"|"z" = its mirror image (a left arm → the right one).',

@@ -730,7 +730,8 @@ async function meshSummaryTool(object, uuid) {
 	return meshFacts(tris, partition, {
 		uuid,
 		name: object.name || object.type,
-		slotOf: (tri) => slotOfTri(tri, materials.length),
+		// the slot a triangle draws with (its `mi` tag; one slot = everything is slot 0)
+		slotOf: (tri) => (materials.length > 1 && Number.isInteger(tri?.mi) && tri.mi >= 0 && tri.mi < materials.length ? tri.mi : 0),
 		slotNames: materials.map((/** @type {any} */ m, /** @type {number} */ i) => m?.name || 'slot ' + i),
 		shading: object.userData?.shading === 'smooth' ? 'smooth' : 'flat',
 		primitive: !hand && object.userData?.geometryParams?.gtype ? String(object.userData.geometryParams.gtype) : null,
@@ -1432,7 +1433,7 @@ export const GEOMETRY_AI_TOOLS = [
 				type: 'object',
 				properties: {
 					object: { type: 'string', description: 'the mesh uuid' },
-					summary: { type: 'boolean', description: 'true, no ops: the mesh as facts (counts, loops, borders, sharp edges), no lists' },
+					summary: { type: 'boolean' }, // 110: said in the description (the listing's 600 bytes)
 					select: SELECT,
 					ops: {
 						type: 'array',

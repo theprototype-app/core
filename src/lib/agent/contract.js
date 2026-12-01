@@ -175,6 +175,13 @@ export const SCREENSHOT_DEFAULT_SIZE = 768;
  * @property {boolean} [avatars] draw the people (avatars, an agent's camera marker) — default false: a clean frame
  *   shows the scene; view 'current' keeps them unless this is false (mcp-diorama2)
  * @property {boolean} [hud] draw the game HUD on top, the screens this tab shows (default false; mcp-diorama2)
+ * @property {'shaded'|'wireframe'} [shading] 110 picture fallbacks: 'wireframe' = the edges, not the surfaces
+ * @property {'perspective'|'ortho'} [projection] 'ortho' = no perspective, as wide at the target as the lens was
+ *   (lastShot().projection, .orthoHeight); not with view 'camera'
+ * @property {boolean} [dims] draw the subject's width / height / depth on its box (lastShot().dims has the numbers)
+ * @property {boolean} [selection] outline what is selected: this tab's selection, what other people hold, an Edit Mesh
+ *   pick (lastShot().selection lists it)
+ * @property {boolean|string[]} [only] true = nothing but the subject (`uuid` / `uuids`) in the frame; an array = just those
  */
 
 /**

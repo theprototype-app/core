@@ -149,8 +149,8 @@ describe('changedBlock and mergeChanged', () => {
 	it('a tool block alone is a whole block (the shape 110-mesh-words reads)', () => {
 		const c = own();
 		expect(c.counts).toEqual({ before: { faces: 6, vertices: 8, triangles: 12 }, after: { faces: 14, vertices: 16, triangles: 28 } });
-		expect(c.bounds.after).toEqual(c.bounds.before);
-		expect(c.bounds.after).toEqual({ min: [-0.5, 0, -0.5], max: [0.5, 1, 0.5] });
+		expect(c.bounds?.after).toEqual(c.bounds?.before);
+		expect(c.bounds?.after).toEqual({ min: [-0.5, 0, -0.5], max: [0.5, 1, 0.5] });
 		expect(c.objects[0]).toMatchObject({ uuid: 'a', name: 'Box', what: ['reshaped'] });
 		expect(c.say).toBe('Box: 8 faces added');
 		expect([c.added, c.removed, c.more]).toEqual([0, 0, 0]);

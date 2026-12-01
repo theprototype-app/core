@@ -265,8 +265,9 @@ export const PROBE_AI_TOOLS = [
 						},
 						required: ['from', 'dir']
 					},
-					relate: { type: 'array', minItems: 2, maxItems: RELATE_MAX, items: {}, description: '[a, b]: how a stands to b, as words and numbers; a thing = uuid, [x, y, z] or "uuid:top"; b may be "ground"; more than two = each against the last, and their row' },
-					measure: { type: 'array', minItems: 1, maxItems: 3, items: {}, description: '[a, b]: distance and angles between two things (a third = the angle at b; one object = its size and named points)' },
+					// 110: no field text here (the listing's 600 bytes): the description above says both
+					relate: { type: 'array' },
+					measure: { type: 'array' },
 					include: {
 						type: 'string',
 						enum: ['solid', 'all'],

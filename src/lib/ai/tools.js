@@ -82,6 +82,7 @@ import { RIG_TOOL_NAMES, RIG_AI_TOOLS, RIG_PROMPT, rigTool } from './rigTools.js
 import { TIMELINE_TOOL_NAMES, TIMELINE_AI_TOOLS, TIMELINE_PROMPT, timelineTool } from './timelineTools.js'; // 107b T1: sequences, clips, keys
 import { beginAiEdit, endAiEdit } from '../sceneEditBy.js'; // 78-int PL13: "changed by Claude (AI)"
 import { PERSON_TOOL_NAMES, PERSON_AI_TOOLS, runPersonTool } from './personTools.js'; // 104 C1-C3: files, show, scene
+import { resolveThing } from './relateCore.js'; // 110: named points for a measurement
 import { beginChanged, endChanged } from './changedProbe.js'; // 110: the `changed` block on every editing tool's answer
 
 // AI tool layer (roadmap #10, A4). Maps OpenAI-style function calls onto the
@@ -652,6 +653,31 @@ let decalEditMod = null;
 /** @param {any} spec */
 const createDecalOne = (spec) => (decalEditMod ? decalEditMod.createDecalFromSpec(spec) : { error: 'the decal tools are still loading — try again' });
 
+/** 110 (110-data-eyes): Measure's kept item (lazy: it registers a history kind), loaded when a measurement is asked for @type {any} */
+let measureItemsMod = null;
+/**
+ * 110: a measurement LEFT FOR THE PERSON: the Measure tool's own scene item (dimension lines and labels on every
+ * peer, in the object list, one undo step), from points or named points ("uuid:top").
+ * @param {any} spec
+ */
+function createMeasurementOne(spec) {
+	if (!measureItemsMod) return { error: 'the measure tools are still loading — try again' };
+	const group = /** @type {any} */ (get(objectsGroup));
+	const list = Array.isArray(spec.points) ? spec.points : [];
+	if (list.length < 2 || list.length > 64) return { error: 'measurement: points = 2 to 64 places in a chain, each [x, y, z] or a named point "uuid:top"; every segment gets its length' };
+	/** @type {number[][]} */
+	const world = [];
+	for (let i = 0; i < list.length; i++) {
+		const t = resolveThing(group, list[i], {});
+		if ('error' in t) return { error: 'measurement points[' + i + ']: ' + t.error };
+		const p = 'point' in t ? t.point : /** @type {any} */ (t).facts.center;
+		world.push(group.localToWorld(p.clone()).toArray());
+	}
+	const object = measureItemsMod.createMeasurement(world);
+	if (!object) return { error: 'measurement: the points could not be kept (two different places are needed)' };
+	return { uuid: object.uuid, name: object.name, measurement: measureItemsMod.measurementSummary(object) };
+}
+
 /** @param {any} spec @returns {any} one created object's result */
 function createOne(spec, extraTypes = /** @type {string[]} */ ([])) {
 	// 85b S6: "hip", "0.5 reach" … are metres from here on
@@ -662,6 +688,7 @@ function createOne(spec, extraTypes = /** @type {string[]} */ ([])) {
 	if (parentCheck && 'error' in parentCheck) return { error: parentCheck.error };
 	// 102 M3: a decal is placed ON an object (a child of it), not at a free position
 	if (spec.kind === 'decal') return createDecalOne(spec);
+	if (spec.kind === 'measurement') return createMeasurementOne(spec);
 	const uuid = genUuid();
 	let created = null;
 	if (spec.kind === 'light') {
@@ -1350,6 +1377,8 @@ async function dispatchAiTool(name, args, opts, rawName, physics) {
 					return { error: 'no objects provided — pass objects: [{ kind: "primitive", primitive: "Box", ... }]' };
 				// 102 M3: the decal write path is a lazy chunk, loaded only when a decal is asked for
 				if (specs.some((/** @type {any} */ s) => s?.kind === 'decal')) decalEditMod = await import('../decalEdit.js');
+				// 110: Measure's kept item, the same lazy way
+				if (specs.some((/** @type {any} */ s) => s?.kind === 'measurement')) measureItemsMod = await import('$lib/measureItems');
 				const results = specs.map((/** @type {any} */ s) => createOne(s));
 				if (copies) return { created: results, copies };
 				// surface a total failure at the TOP level so the caller (and the undo
@@ -1746,7 +1775,7 @@ export const AI_TOOLS = [
 		function: {
 			name: 'create_objects',
 			description:
-				'Create one or more primitives, lights, empty groups, decals or cameras in a single call. A camera (kind camera, orthographic: true for a flat one) is a viewpoint object: set its lens with update_objects set camera.*, look through it with screenshot {view: "camera"}. A decal (kind decal) is an image projected onto the surface of the object `on`: give point + normal (world) or just normal (aimed at that object\'s middle from that side; default from above). Ground is the y=0 plane; place objects so they rest ON it (a box of height h sits at y=h/2). Returns the new uuids. To copy an existing object instead (a row of fence posts, a ring of chairs), pass from: its uuid, count, offset [x,y,z] between one copy and the next, and optionally randomRot / randomScale with a seed: deep copies (children, materials, flows), one undo step, uuids in order, in the source\'s own group. lookAt turns an object so its local +Z axis (its front) faces a point or another object, +Y kept up.',
+				'Create one or more primitives, lights, empty groups, decals or cameras in a single call. A camera (kind camera, orthographic: true for a flat one) is a viewpoint object: set its lens with update_objects set camera.*, look through it with screenshot {view: "camera"}. A decal (kind decal) is an image projected onto the surface of the object `on`: give point + normal (world) or just normal (aimed at that object\'s middle from that side; default from above). Ground is the y=0 plane; place objects so they rest ON it (a box of height h sits at y=h/2). Returns the new uuids. To copy an existing object instead (a row of fence posts, a ring of chairs), pass from: its uuid, count, offset [x,y,z] between one copy and the next, and optionally randomRot / randomScale with a seed: deep copies (children, materials, flows), one undo step, uuids in order, in the source\'s own group. lookAt turns an object so its local +Z axis (its front) faces a point or another object, +Y kept up. kind measurement leaves a MEASUREMENT for the person (the Measure tool\'s own item: dimension lines with their lengths, seen by everyone, in the object list): points = 2 to 64 places in a chain, each [x, y, z] or a named point "uuid:top" / "uuid:bottom-front-left" (probe {measure} names them); for the number alone use probe {measure}.',
 			parameters: {
 				type: 'object',
 				properties: {
@@ -1762,7 +1791,8 @@ export const AI_TOOLS = [
 						items: {
 							type: 'object',
 							properties: {
-								kind: { type: 'string', enum: ['primitive', 'light', 'group', 'decal', 'camera'] },
+								kind: { type: 'string', enum: ['primitive', 'light', 'group', 'decal', 'camera', 'measurement'] },
+								points: { type: 'array' }, // 110 kind measurement: said in the description (the listing's 600 bytes)
 								orthographic: { type: 'boolean', description: 'kind=camera: an orthographic camera (default perspective); lens and framing: update_objects set camera.*' },
 								on: { type: 'string', description: 'kind=decal: uuid of the object to put it on (not a skinned character or scattered copies)' },
 								point: { type: 'array', items: { type: 'number' }, description: 'kind=decal: world [x,y,z] on that object\'s surface' },

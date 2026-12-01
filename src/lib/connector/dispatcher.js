@@ -69,6 +69,13 @@ export const BRIDGE_SCHEMAS = /** @type {Record<string, any>} */ ({
 			},
 			hud: { type: 'boolean', description: 'true = draw the game HUD this screen shows on top (score, timer, menus), laid out as on screen' },
 			avatars: { type: 'boolean', description: 'true = keep the people (avatars, an agent\'s camera marker) in the frame; default leaves them out, except view current' },
+			// 110 (110-data-eyes): picture fallbacks, for when the numbers (changed, probe relate / measure, edit_mesh summary) leave a doubt
+			// (no field text: the listing's 600 bytes; bridgeHelp.js says each)
+			shading: { type: 'string' },
+			projection: { type: 'string' },
+			dims: { type: 'boolean' },
+			selection: { type: 'boolean' },
+			only: { type: ['boolean', 'array'] },
 			postEffects: {
 				type: 'boolean',
 				description:
@@ -299,7 +306,7 @@ export function createDispatcher(deps) {
 		const { view, uuid, uuids, from, camera, aspect, zoom, margin, subject } = args;
 		const postEffects = args.postEffects === true ? true : undefined;
 		// mcp-diorama2 (26): the HUD on top, and whether the people stay in the frame
-		const extra = { ...(args.hud === true ? { hud: true } : {}), ...(typeof args.avatars === 'boolean' ? { avatars: args.avatars } : {}), ...(args.uv && typeof args.uv === 'object' ? { uv: args.uv } : {}) };
+		const extra = { ...(args.hud === true ? { hud: true } : {}), ...(typeof args.avatars === 'boolean' ? { avatars: args.avatars } : {}), ...(args.uv && typeof args.uv === 'object' ? { uv: args.uv } : {}), ...(args.shading !== undefined ? { shading: args.shading } : {}), ...(args.projection !== undefined ? { projection: args.projection } : {}), ...(args.dims === true ? { dims: true } : {}), ...(args.selection === true ? { selection: true } : {}), ...(args.only !== undefined ? { only: args.only } : {}) };
 		const url = await deps.agent.screenshot({ view, uuid, uuids, from, camera, aspect, zoom, margin, subject, size, ...(postEffects ? { postEffects } : {}), ...extra });
 		const used = deps.agent.lastShot?.();
 		const fresh = used && used.at >= asked ? used : null;
@@ -313,7 +320,7 @@ export function createDispatcher(deps) {
 		const post = postEffects && fresh?.postEffects ? { postEffects: fresh.postEffects, ...(fresh.reason ? { reason: fresh.reason } : {}), ...(fresh.detail ? { detail: fresh.detail } : {}), ...(fresh.how ? { how: fresh.how } : {}) } : {};
 		// 108 V1: the UV view answers what is in it (no camera: nothing was looked at in 3D)
 		if (fresh?.uv) return { result: { ...shot, uv: fresh.uv } };
-		return { result: fresh ? { ...shot, ...post, camera: { position: fresh.position, target: fresh.target, fov: fresh.fov, zoom: fresh.zoom, view: fresh.view, subject: fresh.subject }, ...(fresh.frame ? { frame: fresh.frame } : {}), ...(fresh.hud ? { hud: fresh.hud } : {}) } : shot };
+		return { result: fresh ? { ...shot, ...post, camera: { position: fresh.position, target: fresh.target, fov: fresh.fov, zoom: fresh.zoom, view: fresh.view, subject: fresh.subject, ...(fresh.projection ? { projection: fresh.projection, orthoHeight: fresh.orthoHeight } : {}), ...(fresh.shading ? { shading: fresh.shading } : {}), ...(fresh.only ? { only: fresh.only } : {}) }, ...(fresh.dims ? { dims: fresh.dims } : {}), ...(fresh.selection ? { selection: fresh.selection } : {}), ...(fresh.frame ? { frame: fresh.frame } : {}), ...(fresh.hud ? { hud: fresh.hud } : {}) } : shot };
 	}
 
 	/** @param {string} id @param {any} args @param {string | null} connection the call's own app (its grant id) */

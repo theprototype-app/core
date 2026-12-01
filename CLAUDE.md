@@ -1455,7 +1455,13 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   dispatcher like take_photo; edit scope, since `text` sends driver input), `shader_code` (Your GLSL; `use: false` back,
   a stub-only document is deleted), `shader_glsl` (formatGeneratedGlsl or the code, capped 6,000, marked data; a read).
   The person's half: the Shader editor's Preview tab (`ShaderPreview.svelte`, eye), the same sandbox, redrawn 400 ms after
-  an edit while open. Seams: `shaderSandboxForTest` (setVerdict / setStuck / setTimeoutMs / resetPacing). Old peers: no new
+  an edit while open. Seams: `shaderSandboxForTest` (setVerdict / setStuck / setTimeoutMs / resetPacing). **A PEER'S OR THE
+  PERSON'S OWN POST GRAPH ARRIVES UNCHECKED** (107b-int-3, #695's condition): `postGraphs.make` adopts it and asks the
+  driver once per fragment (`checkDriver` → `driverVerdicts`); a refusal drops the entry and shows the driver's log as the
+  graph's errors. THE VERDICT IS PART OF THE KIND'S `signature` (`'refused:' + fragment`): Outline rebuilds the chain only
+  when `postStackSignature` changes, so a poke of `postStacks` alone rebuilt nothing and the refused program stayed live on
+  the receiving tab (unit postGraphDriver; e2e connector-shaders-108 s9). Any late verdict that must change what the chain
+  holds goes into a signature, never only into a poke. Old peers: no new
   node type and no new message; a node type a peer does not know (tested as a newer peer would send it) keeps the object's
   own material with "Unknown node type" in the editor on 1.84, the 1.88 candidate and this build, no console errors.
   Suites: vitest `shaders108`; e2e `connector-shaders-108` (OLD_APP_URL = built v1.84.0, BASE_APP_URL = built base).

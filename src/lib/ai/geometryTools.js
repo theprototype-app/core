@@ -951,7 +951,7 @@ async function editMeshTool(args, opts) {
 		if (why) return { error: why, refused: true };
 	}
 	// select {picked: true}, and "keep" with no select: start from what the PERSON has picked in Edit Mesh
-	const theirs = inTab || args.select?.picked !== undefined || ops.some((op) => op?.select?.picked !== undefined) ? personPick(fe) : null;
+	const theirs = inTab || args.select?.picked !== undefined || ops.some((/** @type {any} */ op) => op?.select?.picked !== undefined) ? personPick(fe) : null;
 	if (sessionWord === 'keep' && inTab && args.select === undefined && theirs?.uuid === uuid && theirs.picked.length) args = { ...args, select: { picked: true } };
 	{
 		const top = theirPick(args.select, theirs, uuid, '');

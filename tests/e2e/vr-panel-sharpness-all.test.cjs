@@ -4,7 +4,8 @@
 // headset pixels than it has texels reads soft on a perfectly sharp eye buffer.
 //
 // THE PROBE: for each surface the VR game UI draws — the game board (a game's own menu), the
-// pause menu on the board, the left-wrist card, the top strip and the announce banner — at the
+// pause menu on the board, the left-wrist card, the in-game HUD band (was the top strip until 36 B12)
+// and the announce banner — at the
 // pose it is really drawn at (vrGamePanelFrame from a standing head, the wrist turned to read),
 // texels per metre (canvas px / world width) against a Quest 3's display density at that
 // distance (~25 px per degree): `texelRatio` >= 1 is crisp. MEASURED before this lane: board
@@ -69,7 +70,7 @@ h.run(async () => {
 			if (what === 'banner') s.gameKit.gameAnnounce.announce('Level 3', { sub: 'Light every star', ms: 4000 });
 			for (let i = 0; i < 4; i++) k.vrGamePanelFrame({ head, hands: [left, null], force: true });
 			const out = {};
-			for (const name of ['vr-game-panel', 'vr-game-wrist', 'vr-game-strip', 'vr-game-announce']) {
+			for (const name of ['vr-game-panel', 'vr-game-wrist', 'vr-game-announce']) {
 				const surf = k.vrGameSurface(name);
 				if (!surf?.mesh?.visible) continue;
 				const worldW = surf.mesh.geometry.parameters.width;
@@ -77,6 +78,10 @@ h.run(async () => {
 				const dist = centre.distanceTo(head.position);
 				out[name] = { px: surf.canvas.width, worldW, dist, ratio: k.texelRatio(surf.canvas.width, worldW, dist) };
 			}
+			// 36 B12 (d1f9d7ae): the head-locked top strip became vr-game-hud, ONE curved band with a canvas
+			// atlas; a flat px/width ratio does not describe a band, so it reports 33 X1's texelRatio per group
+			const band = s.gameKit.vrHud?.vrHudDebug?.();
+			if (band?.visible) out['vr-game-hud'] = { ratios: band.groups.map((g) => g.texelRatio), atlas: band.atlas };
 			return out;
 		}, what);
 
@@ -99,7 +104,11 @@ h.run(async () => {
 	await page.evaluate(() => window.__tp.test.v1.gameState.setGameState('playing'));
 	await page.waitForTimeout(300);
 	const round = await measure('banner');
-	h.check(!!round['vr-game-strip'] && round['vr-game-strip'].ratio >= 1, `the top strip is crisp: ${round['vr-game-strip'] ? fmt(round['vr-game-strip']) : 'not drawn'}`);
+	const band = round['vr-game-hud'];
+	h.check(
+		!!band && band.ratios.length > 0 && band.ratios.every((r) => r >= 1 - 1e-9),
+		`the in-game HUD band (which replaced the top strip, d1f9d7ae) is crisp: ${band ? 'texel ratio per group ' + band.ratios.map((r) => r.toFixed(2)).join(', ') + ' (atlas ' + JSON.stringify(band.atlas) + ')' : 'not drawn'}`
+	);
 	h.check(!!round['vr-game-announce'] && round['vr-game-announce'].ratio >= 1, `the announce banner is crisp: ${round['vr-game-announce'] ? fmt(round['vr-game-announce']) : 'not drawn'}`);
 
 	// ---- every canvas-textured surface the VR game UI draws was measured above
@@ -113,7 +122,7 @@ h.run(async () => {
 		});
 		return names;
 	});
-	const measured = ['vr-game-panel', 'vr-game-wrist', 'vr-game-strip', 'vr-game-announce'];
+	const measured = ['vr-game-panel', 'vr-game-wrist', 'vr-game-hud', 'vr-game-announce'];
 	const unmeasured = canvases.filter((n) => !measured.includes(n));
 	h.check(unmeasured.length === 0, `every visible VR canvas panel is in the probe (${canvases.join(', ')}${unmeasured.length ? ' — NOT measured: ' + unmeasured.join(', ') : ''})`);
 

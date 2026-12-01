@@ -144,7 +144,7 @@
 					<button type="button" id="connect-claude-other" class="cc-link cc-how cc-other" title="Every app you allowed, and Revoke, in Settings ▸ AI" onclick={openOtherApps}>Settings ▸ AI</button>
 				</li>
 				<li id="connect-claude-step-2">
-					{#if signIn}Approve on the page the app opens. Then press Sign in to connect above; once you are signed in, the same button reads {CONNECT_LABEL}: press it and keep this tab open.{:else}Approve on the page the app opens, press {CONNECT_LABEL} here, keep this tab open.{/if}
+					{#if signIn}Approve on the page the app opens. Then press Sign in to connect above; once you are signed in, the same button reads {CONNECT_LABEL}: press it and keep this tab open.{:else}Approve in the app, press {CONNECT_LABEL} here, keep this tab open.{/if}
 				</li>
 			</ol>
 		{/if}

@@ -83,6 +83,18 @@
 	let renameText = $state('');
 	let note = $state('');
 
+	// another object: the lit chip, the note and a half-typed name were about the one before (amount, axis, seconds
+	// and easing are this person's choices and stay)
+	let shownFor = '';
+	$effect.pre(() => {
+		if (uuid === shownFor) return;
+		shownFor = uuid;
+		preset = '';
+		note = '';
+		renaming = '';
+		newName = '';
+	});
+
 	/** @param {string} [why] */
 	const say = (why) => (note = why ?? latticeRefusal(uuid));
 
@@ -179,7 +191,7 @@
 			</PropRow>
 			<div class="flex flex-wrap items-center justify-end gap-1">
 				<UiButton id="deform-edit" size="sm" variant={editing ? 'primary' : 'outline'} icon="move-3d" text={editing ? 'Done' : 'Edit points'} pressed={!!editing} title="Show the control points: tap or click one to move it with the gizmo (one undo per drag)" onclick={toggleEdit} />
-				<UiButton id="deform-reset" size="sm" variant="ghost" icon="rotate-ccw" text="Reset" title="Every point back to rest: the undeformed shape (forms are kept; one undo)" disabled={!moved} onclick={() => resetLattice(uuid)} />
+				<UiButton id="deform-reset" size="sm" variant="ghost" icon="rotate-ccw" text="Reset" title="Every point back to rest: the undeformed shape (forms are kept; one undo)" disabled={!moved} onclick={() => { preset = ''; resetLattice(uuid); }} />
 				<UiButton id="deform-apply" size="sm" variant="outline" icon="check" text="Apply" title="Bake the shape into the mesh and take the lattice off (one undo)" onclick={apply} />
 				<UiButton id="deform-remove" size="sm" variant="ghost" icon="trash-2" text="Remove" title="Take the lattice off; the mesh is as it was (one undo)" onclick={() => { stopLatticeEdit(); removeLattice(uuid); }} />
 			</div>

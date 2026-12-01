@@ -193,10 +193,14 @@ function onPointerDown(event) {
 	if (!S || event.button !== 0) return;
 	/** @type {any} */
 	const controls = get(TControls);
-	if (controls?.dragging || controls?.axis) return; // the press is on the gizmo itself
-	// a finger has no hover: ask the gizmo first, so a press on a handle over a dot stays the gizmo's
-	if (S.proxy && controls?.object === S.proxy && typeof controls._getPointer === 'function') {
-		controls.pointerHover?.(controls._getPointer(event));
+	if (controls?.dragging) return;
+	// WHO TAKES A PRESS ON A DOT. While the gizmo stands on a control point, its handles do (a finger has no hover, so
+	// the gizmo is asked first: a press on a handle over a dot stays the gizmo's). While it still stands on the OBJECT,
+	// the dot does: the cage is open to pick points, and the object's own handles can sit right on them (the box
+	// style's corner and face handles ARE the corners and face centres of a fresh lattice: with a mouse hovering one,
+	// no point of a 2 x 2 x 2 cage could be picked at all).
+	if (S.proxy && controls?.object === S.proxy) {
+		if (typeof controls._getPointer === 'function') controls.pointerHover?.(controls._getPointer(event));
 		if (controls.axis) return;
 	}
 	const index = latticeDotAt(event.clientX, event.clientY, event.pointerType === 'touch' ? 'touch' : 'mouse');

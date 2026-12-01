@@ -185,7 +185,11 @@ function signature(params) {
 	const doc = shaderGraphOf(key);
 	if (!doc) return 'missing';
 	const result = compilePostGraphToIR(doc);
-	return result.ok ? /** @type {any} */ (result.ir).fragment : 'error';
+	if (!result.ok) return 'error';
+	const fragment = /** @type {any} */ (result.ir).fragment;
+	// the driver's refusal is part of the signature: the verdict lands AFTER the effect was adopted and the chain
+	// rebuilds only on a new signature, so a poke alone left the refused program live on a receiving tab (#695, s9 B)
+	return driverVerdicts.get(fragment)?.length ? 'refused:' + fragment : fragment;
 }
 
 // ---- the driver's verdict (107b-int-3) -----------------------------------------------------------------------------
@@ -209,7 +213,8 @@ function checkDriver(doc, fragment) {
 	const settle = (errors) => {
 		if (driverVerdicts.size >= DRIVER_VERDICTS_MAX) driverVerdicts.delete(/** @type {string} */ (driverVerdicts.keys().next().value));
 		driverVerdicts.set(fragment, errors);
-		// a stamp-free poke (the async-backend precedent below): the chain rebuilds and drops the refused entry
+		// a stamp-free poke: `signature` now answers 'refused:…' for this fragment, so the chain rebuilds and `make`
+		// drops the entry (and disposes the adopted effect) on every tab that holds the document
 		if (errors.length) postStacks.update((map) => ({ ...map }));
 	};
 	void (async () => {

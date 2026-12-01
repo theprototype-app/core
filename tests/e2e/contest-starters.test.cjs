@@ -1,8 +1,8 @@
 // 28-G: the two contest STARTER scenes (make-a-mirror, follow-the-beat) as authored by
 // scripts/author-templates.cjs into the scenes repo. The files live in THAT repo, so this
 // suite reads them from a sibling checkout (CONTEST_SCENES_DIR, else the usual sibling
-// paths — a lane worktree sits beside its `scenes-<lane>` worktree) and SKIPS, never
-// fails, when none is there: the installModule precedent for content that lives elsewhere.
+// paths — a lane worktree sits beside its `scenes-<lane>` worktree) and is RED (FIXTURE MISSING, rc 2)
+// when none is there (it used to SKIP and pass, which proved nothing).
 //
 // What it proves: the ghost is the sculpture reflected across x = 0 (position x negated,
 // yaw and roll negated, the spline point by point), faint, shadowless, ONE hide-able
@@ -24,9 +24,7 @@ const SCENES_DIR = CANDIDATES.find((p) => fs.existsSync(path.join(p, 'contests/m
 
 h.run(async () => {
 	if (!SCENES_DIR) {
-		console.log('SKIP: no scenes checkout with contests/make-a-mirror beside this one (tried ' + CANDIDATES.join(', ') + ')');
-		console.log('ALL PASS');
-		return;
+		h.fixtureMissing('scenes checkout with contests/make-a-mirror beside this one (tried ' + CANDIDATES.join(', ') + ')');
 	}
 	console.log('contest starters from ' + SCENES_DIR);
 	// AUDIO_ARGS: the track is a Sound node one-shot, and a suspended AudioContext never

@@ -28,9 +28,7 @@ h.run(async () => {
 				.sort()
 		: [];
 	if (!zips.length) {
-		console.log('SKIP: no packed module zips in ' + dir + ' (npm run pack -- --all there)');
-		console.log('ALL PASS');
-		process.exit(0);
+		h.fixtureMissing('packed module zips in ' + dir + ' (npm run pack -- --all there)');
 	}
 	const browser = await h.launch({ args: [...h.AUDIO_ARGS] });
 	const A = await h.setupPage(browser, 'A');

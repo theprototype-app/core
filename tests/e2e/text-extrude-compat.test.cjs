@@ -5,8 +5,8 @@
 // same kind of mesh. If old text looks different, the fix would be to keep the old builder path for old records.
 //
 // TWO TREES (the vector-old-peer pattern): the RELEASE is a v1.78.0 production build at OLD_APP_URL (its text
-// builder is the 1.61 one: ExtrudeGeometry), the UNION is APP_URL. Without OLD_APP_URL every section prints SKIP and
-// the run is green.
+// builder is the 1.61 one: ExtrudeGeometry), the UNION is APP_URL. Without OLD_APP_URL the suite is RED (FIXTURE MISSING, rc 2):
+// the compat tier keeps the old build cached and sets it.
 //   §0 premise: the release builds an ExtrudeGeometry, the union a plain BufferGeometry with the kernel's face
 //      partition (`__topo`) — the two pages really run two different builders
 //   §1 on a RELEASE page, with the release's own APIs (textPathEdit.createTextObject, textFonts.addGoogleFont with
@@ -463,11 +463,8 @@ const bakeAndRead = (page, uuid) =>
 	}, uuid);
 
 h.run(async () => {
-	if (!OLD_URL) {
-		for (const s of ['§0 builders', '§1 release scene', '§2 union opens it', '§3 triangles', '§4 build time', '§5 silhouette', '§6 bake', '§7 page errors'])
-			console.log(`SKIP ${s}: OLD_APP_URL not set (a v1.78.0 production build, e.g. https://theprototype.app:7231/)`);
-		return;
-	}
+	// compat tier (claude:9, 1 Dec): every section needs the old build, so a missing OLD_APP_URL is red, never 8 SKIPs
+	if (!OLD_URL) h.fixtureMissing('OLD_APP_URL (a v1.78.0 production build, e.g. https://theprototype.app:7231/): §0-§7 all need it');
 	fs.mkdirSync(OUT, { recursive: true });
 	const browser = await h.launch();
 	// a PROD build's service worker would forward the Google fetches past page.route: block it on both pages

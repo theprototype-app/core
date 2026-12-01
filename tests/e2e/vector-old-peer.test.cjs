@@ -17,7 +17,7 @@
 //   6. an old scene (saved by the release: a box, a sphere) loads in the branch unchanged (same objects,
 //      same vertex counts)
 // Run: OLD_APP_URL=https://theprototype.app:<old port>/ APP_URL=https://theprototype.app:<branch port>/ node tests/e2e/vector-old-peer.test.cjs
-// Without OLD_APP_URL it prints a SKIP line (the int battery runs it with the release tree, see the PR).
+// Without OLD_APP_URL it is RED (FIXTURE MISSING, rc 2) (the int battery runs it with the release tree, see the PR).
 const h = require('./helpers.cjs');
 
 const OLD_URL = process.env.OLD_APP_URL;
@@ -57,8 +57,7 @@ const errorsOf = (peer) => [...(peer.page.__errors ?? [])];
 
 h.run(async () => {
 	if (!OLD_URL) {
-		console.log('SKIP: OLD_APP_URL not set (a v1.78.0 tree; see the 64-vector PR)');
-		return;
+		h.fixtureMissing('OLD_APP_URL (a built v1.78.0 tree; see the 64-vector PR)');
 	}
 	const hOld = helpersFor(OLD_URL);
 	const browser = await h.launch();

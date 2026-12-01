@@ -21,8 +21,7 @@ const TPSCENE = CANDIDATES.find((p) => fs.existsSync(p));
 
 h.run(async () => {
 	if (!TPSCENE) {
-		console.log('SKIP: no authored games/sky-run/scene.tpscene (set SKY_RUN_TPSCENE)');
-		return;
+		h.fixtureMissing('authored games/sky-run/scene.tpscene (set SKY_RUN_TPSCENE)');
 	}
 	const browser = await h.launch({ args: h.GPU_ARGS });
 	const A = await h.setupPage(browser, 'A', { context: { viewport: { width: 1280, height: 720 } } });

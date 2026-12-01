@@ -20,8 +20,7 @@ const TPSCENE = process.env.TOWERS_TPSCENE || (SCENES_REPO && path.join(SCENES_R
 
 h.run(async () => {
 	if (!TPSCENE || !fs.existsSync(TPSCENE)) {
-		console.log('SKIP: no games/towers/scene.tpscene (set TOWERS_TPSCENE to the staged build)');
-		return;
+		h.fixtureMissing('games/towers/scene.tpscene (set TOWERS_TPSCENE to the staged build)');
 	}
 	const browser = await h.launch({ args: h.GPU_ARGS });
 	{
@@ -48,8 +47,7 @@ h.run(async () => {
 		return !!g.getObjectByName('Towers game');
 	});
 	if (!marker) {
-		console.log('SKIP: this Towers scene predates 31 (no "Towers game" marker) — author it or set TOWERS_TPSCENE');
-		await h.finish(browser);
+		h.fixtureMissing('this Towers scene predates 31 (no "Towers game" marker) — author it or set TOWERS_TPSCENE');
 		return;
 	}
 	h.check(await page.evaluate(() => !!window.__towers), 'the core towers module is loaded');

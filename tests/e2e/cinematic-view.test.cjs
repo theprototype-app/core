@@ -5,7 +5,7 @@
 //
 // GPU: real WebGPU wants a GPU slot (E2E_GPU=1, desk case "gpu"). On software GL the page gets a SwiftShader
 // adapter, which the offer refuses; `debugCinematicSoftware=1` lets the suite through on it (slow, but the same
-// code). If the browser has no WebGPU at all the suite SKIPs with the reason. On a Mac the suite asks for the
+// code). If the browser has no WebGPU at all the suite is RED (FIXTURE MISSING, rc 2) with the reason. On a Mac the suite asks for the
 // machine's GPU itself (h.WEBGPU_ARGS: --enable-gpu), and h.webgpuPremise checks it is not a software adapter
 // (allowed only on the GitHub runner or with E2E_SOFTWARE_WEBGPU=1).
 //
@@ -210,16 +210,14 @@ h.run(async () => {
 
 	const hasGpu = await page.evaluate(() => !!navigator.gpu);
 	if (!hasGpu) {
-		h.check(true, 'SKIPPED: this browser has no WebGPU (navigator.gpu missing)');
-		return h.finish(browser);
+		h.fixtureMissing('WebGPU in this browser (navigator.gpu missing): a desk.gpu suite, run it on a slot with a real GPU');
 	}
 
 	// ---- 1. offered, and the pill appears (mounted by the probe, not by App) ---------------------------------
 	const offered = await page.evaluate(() => window.__tp.test.v1.cinematicState.probeCinematic());
 	const why = (await state(page)).why;
 	if (!offered) {
-		h.check(true, `SKIPPED: the view is not offered in this browser (${why})`);
-		return h.finish(browser);
+		h.fixtureMissing(`the Cinematic view in this browser (not offered: ${why}): a desk.gpu suite, run it on a slot with a real GPU`);
 	}
 	// the premise: a hardware adapter (helpers webgpuPremise; a Mac without --enable-gpu got SwiftShader)
 	await h.webgpuPremise(page);

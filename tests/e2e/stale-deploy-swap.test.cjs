@@ -109,8 +109,7 @@ function goLive(target) {
 
 h.run(async () => {
 	if (!fs.existsSync(path.join(BUILD, 'index.html')) || !fs.existsSync(path.join(BUILD, 'version.json'))) {
-		console.log('SKIP: no build (npm run build first)');
-		return;
+		h.fixtureMissing('build (npm run build first)');
 	}
 	fs.mkdirSync(WORK, { recursive: true });
 	const made = makeDeploymentB();

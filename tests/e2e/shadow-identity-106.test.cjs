@@ -305,8 +305,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 h.run(async () => {
 	if (!BASE_URL) {
-		h.check(true, 'SKIPPED: BASE_URL (a server of the release before 106) is not set');
-		process.exit(0);
+		h.fixtureMissing('BASE_URL (a server of the release before 106)');
 	}
 	const browser = await h.launch({ args: process.env.E2E_GPU === '1' ? h.GPU_ARGS : [] });
 	const A = await h.setupPage(browser, 'A', { context: { viewport: VIEW } });

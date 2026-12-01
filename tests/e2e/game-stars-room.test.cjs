@@ -31,8 +31,7 @@ const TPSCENE =
 
 h.run(async () => {
 	if (!TPSCENE || !fs.existsSync(TPSCENE)) {
-		console.log('SKIP: no games/stars-room/scene.tpscene in a sibling scenes checkout and no STARS_ROOM_TPSCENE');
-		return;
+		h.fixtureMissing('games/stars-room/scene.tpscene in a sibling scenes checkout and no STARS_ROOM_TPSCENE');
 	}
 	const browser = await h.launch({ args: h.GPU_ARGS });
 	{

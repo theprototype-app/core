@@ -209,14 +209,12 @@ const collect = (page, count) =>
 h.run(async () => {
 	const scene = await sceneBytes();
 	if (!scene) {
-		console.log('SKIP: games/dungeon-realms/scene.tpscene unreachable (feed ' + SCENES_BASE + ', no DUNGEON_REALMS_TPSCENE, no sibling scenes checkout)');
-		return;
+		h.fixtureMissing('games/dungeon-realms/scene.tpscene unreachable (feed ' + SCENES_BASE + ', no DUNGEON_REALMS_TPSCENE, no sibling scenes checkout)');
 	}
 	const kitZip = await zipBytes('dungeon', 'DUNGEON_KIT_ZIP');
 	const realmsZip = await zipBytes('dungeon-realms', 'DUNGEON_REALMS_ZIP');
 	if (!kitZip || !realmsZip) {
-		console.log('SKIP: dungeon.zip / dungeon-realms.zip unreachable (no env override, no MODULES_REPO, no packed sibling checkout, CDN ' + MODULES_BASE + ')');
-		return;
+		h.fixtureMissing('dungeon.zip / dungeon-realms.zip unreachable (no env override, no MODULES_REPO, no packed sibling checkout, CDN ' + MODULES_BASE + ')');
 	}
 	console.log('  scene from ' + scene.from + ' (' + scene.bytes.length + ' bytes)');
 	console.log('  kit from ' + kitZip.from + ' (' + kitZip.bytes.length + ' bytes), realms from ' + realmsZip.from + ' (' + realmsZip.bytes.length + ' bytes)');

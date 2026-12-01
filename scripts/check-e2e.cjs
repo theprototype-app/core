@@ -14,8 +14,15 @@
 // wraps one), plus an UPPER_CASE constant passed there. A locator literal is flagged when it is
 // a piece of such a string (>= 8 chars). A line that really means the page (a label that merely
 // shares a toast's words) carries the pragma `toast-scope-ok`.
+//
+// Rule skip-is-green (mac-skip-is-red-sweep, claude:9 ruling 1 Dec): a suite that prints a SKIP line and
+// then leaves cleanly (`return`, `process.exit(0)`, `h.finish(...)`) before ANY check has run proved
+// nothing, yet exits 0 (scene-load passed every battery that way without its castle, core #732). A
+// missing fixture, build or env is `h.fixtureMissing('<what>')`: `FIXTURE MISSING <what>`, rc 2. Also
+// flagged: a suite printing `ALL PASS` by hand (only h.finish may say it). A SKIP of one SECTION that
+// carries on, or one after a check, is not this shape. A line that really means it: pragma `skip-ok`.
 //   node scripts/check-e2e.cjs [file.cjs ...]   (default: tests/e2e/**/*.cjs)
-//   node scripts/check-e2e.cjs --self-test      (the counterfactual: an unscoped line is flagged)
+//   node scripts/check-e2e.cjs --self-test      (the counterfactuals: an unscoped line / a green skip is flagged)
 const fs = require('fs');
 const path = require('path');
 
@@ -132,6 +139,93 @@ function scan(text, copy) {
 	return hits;
 }
 
+// ---- skip-is-green -------------------------------------------------------------------------------------
+
+/** the text with comments blanked (same length, so offsets and line numbers hold) @param {string} text */
+function uncomment(text) {
+	return text
+		.replace(/\/\*[\s\S]*?\*\//g, (c) => c.replace(/[^\n]/g, ' '))
+		.replace(/^(\s*)\/\/.*$/gm, (c, ws) => ws + ' '.repeat(c.length - ws.length));
+}
+
+/** index just past the call whose `(` is at `open` (strings skipped), or -1 @param {string} s @param {number} open */
+function callEnd(s, open) {
+	let depth = 0, q = '';
+	for (let j = open; j < s.length; j++) {
+		const c = s[j];
+		if (q) { if (c === '\\') j++; else if (c === q) q = ''; continue; }
+		if (c === "'" || c === '"' || c === '`') q = c;
+		else if (c === '(') depth++;
+		else if (c === ')' && --depth === 0) return j + 1;
+	}
+	return -1;
+}
+
+// a SKIP line, or a skip dressed as a check (`h.check(true, 'SKIPPED: no WebGPU')`: a ^PASS row that proved nothing)
+const SKIP_LOG = /(?:console\.(?:log|warn|error|info)|\bcheck)\(\s*(?:true\s*,\s*)?(['"`])\s*SKIP(?:PED)?\b/g;
+const FAKE_CHECK = /\bcheck\(\s*true\s*,\s*(['"`])\s*SKIP/g;
+const HAND_ALL_PASS = /console\.log\(\s*(['"`])ALL PASS\1\s*\)/g;
+// what may sit between the SKIP line and the exit without changing the shape: `;` `{` `}`, a trailing
+// `// comment`, another log line, a browser/context close
+const FILLER = /^(?:[\s;{}]|\/\/[^\n]*|console\.(?:log|warn|info)\([^;\n]*\)|await\s+\w+(?:\.\w+)*\.close\(\)(?:\.catch\([^)]*\))?)+/;
+const CLEAN_EXIT = /^(?:return\s*(?:;|\}|$)|return\s+(?:await\s+)?h\.finish\(|process\.exit\(\s*0?\s*\)|await\s+h\.finish\(|h\.finish\()/;
+
+/** @param {string} text the file's text @returns {{line:number, what:string}[]} */
+function scanSkips(text) {
+	const hits = [];
+	const s = uncomment(text);
+	const lines = text.split('\n');
+	const lineOf = (/** @type {number} */ i) => s.slice(0, i).split('\n').length;
+	const pragma = (/** @type {number} */ n) => /skip-ok/.test(lines[n - 1] ?? '');
+	for (const m of s.matchAll(SKIP_LOG)) {
+		const end = callEnd(s, s.indexOf('(', m.index));
+		if (end < 0) continue;
+		const after = s.slice(end, end + 400);
+		const fill = FILLER.exec(after);
+		if (!CLEAN_EXIT.test(after.slice(fill ? fill[0].length : 0))) continue;
+		// a check before it (inside the run body, else the file) = a late section skip, not this shape
+		const runAt = s.lastIndexOf('h.run(', m.index);
+		if (/\bcheck\(/.test(s.slice(runAt < 0 ? 0 : runAt, m.index).replace(FAKE_CHECK, ''))) continue;
+		const line = lineOf(m.index);
+		if (pragma(line)) continue;
+		hits.push({ line, what: "a SKIP line then a clean exit before any check (rc 0, nothing proved): use h.fixtureMissing('<what>')" });
+	}
+	for (const m of s.matchAll(HAND_ALL_PASS)) {
+		const line = lineOf(m.index);
+		if (!pragma(line)) hits.push({ line, what: "'ALL PASS' printed by hand (only h.finish may say it, after the checks)" });
+	}
+	return hits;
+}
+
+/** the counterfactual: each old shape is flagged, each right shape is not @returns {boolean} */
+function skipSelfTest() {
+	const bad = [
+		// scene-load before this lane: SKIP + a hand-printed ALL PASS + return
+		"h.run(async () => {\n\tif (!fs.existsSync(p)) {\n\t\tconsole.log('SKIP no castle-courtyard scene at ' + DIR);\n\t\tconsole.log('ALL PASS');\n\t\treturn;\n\t}\n\th.check(true, 'x');\n});\n",
+		// exit(0)
+		"h.run(async () => {\n\tif (!DIR) {\n\t\tconsole.log('SKIP: LOD_PACKS_DIR not set');\n\t\tprocess.exit(0);\n\t}\n});\n",
+		// with the browser up: close + return, and a one-line h.finish
+		"h.run(async () => {\n\tconst browser = await h.launch();\n\tif (!man) {\n\t\tconsole.log('SKIP: no export-manifest.json');\n\t\tawait browser.close();\n\t\treturn;\n\t}\n\tif (!zip) { console.log(`SKIP: no ${id}.zip`); await h.finish(browser); }\n});\n",
+		// a loop of SKIP lines then return; a SKIP call split over lines then exit(0)
+		"h.run(async () => {\n\tif (!OLD) {\n\t\tfor (const s of ['a', 'b'])\n\t\t\tconsole.log(`SKIP ${s}: OLD_APP_URL not set`);\n\t\treturn;\n\t}\n\tif (!nav) {\n\t\tconsole.log(\n\t\t\t'SKIP: no navigation.zip at ' +\n\t\t\t\tp\n\t\t);\n\t\tprocess.exit(0);\n\t}\n});\n",
+		// a skip dressed as a check (cinematic-fx, shadow-identity-106 before this lane): two in a row, then finish / exit
+		"h.run(async () => {\n\tif (!gpu) {\n\t\th.check(true, 'SKIPPED: this browser has no WebGPU');\n\t\treturn h.finish(browser);\n\t}\n\tif (!offered) {\n\t\th.check(true, `SKIPPED: the view is not offered here (${why})`);\n\t\treturn h.finish(browser);\n\t}\n\tif (!BASE) {\n\t\th.check(true, 'SKIPPED: BASE_URL is not set');\n\t\tprocess.exit(0);\n\t}\n});\n"
+	];
+	const good = [
+		"h.run(async () => {\n\tif (!fs.existsSync(p)) h.fixtureMissing('templates/castle-courtyard under SCENES_DIR=' + DIR);\n\th.check(true, 'x');\n});\n",
+		// a section skip that carries on
+		"h.run(async () => {\n\th.check(true, 'a');\n\tif (!OLD) console.log('SKIP 5: OLD_APP_URL not set');\n\telse h.check(true, 'b');\n\tawait h.finish(browser);\n});\n",
+		// a skip after checks have run, then finish (a late section)
+		"h.run(async () => {\n\th.check(true, 'a');\n\tif (!scene) {\n\t\tconsole.log('SKIP 6: no mini-golf scene');\n\t\tawait h.finish(browser);\n\t\treturn;\n\t}\n});\n",
+		// the pragma
+		"h.run(async () => {\n\tconsole.log('SKIP: by design, see the PR'); // skip-ok\n\treturn;\n});\n"
+	];
+	const want = [2, 1, 2, 2, 3];
+	const b = bad.map((t) => scanSkips(t).length), g = good.map((t) => scanSkips(t).length);
+	console.log(`check:e2e self-test (skip-is-green): old shapes flagged ${b.join('+')} (want ${want.join('+')}), right shapes flagged ${g.join("+")} (want 0+0+0+0)`);
+	return b.every((n, i) => n === want[i]) && g.every((n) => n === 0);
+}
+
 function main() {
 	const args = process.argv.slice(2);
 	const copy = toastCopy();
@@ -146,22 +240,29 @@ function main() {
 		const b = scan(bad, copy), g = scan(good, copy);
 		console.log(`check:e2e self-test: ${copy.length} toast strings; unscoped probe flagged ${b.length}/3, scoped probe flagged ${g.length}/0`);
 		for (const x of b) console.log(`  flagged line ${x.line}: "${x.words}"`);
-		process.exit(b.length === 3 && g.length === 0 ? 0 : 1);
+		const skipsOk = skipSelfTest();
+		process.exit(b.length === 3 && g.length === 0 && skipsOk ? 0 : 1);
 	}
 	const files = args.length ? args.map((a) => path.resolve(a)) : walk(path.join(ROOT, 'tests', 'e2e'), /\.cjs$/);
-	let n = 0;
+	let n = 0, k = 0;
 	for (const f of files) {
-		for (const x of scan(fs.readFileSync(f, 'utf8'), copy)) {
+		const text = fs.readFileSync(f, 'utf8');
+		for (const x of scan(text, copy)) {
 			n++;
 			console.log(`${path.relative(ROOT, f)}:${x.line}: page-wide text locator on toast copy "${x.words}" (toast: "${x.toast.slice(0, 60)}")`);
 		}
+		// helpers.cjs owns the one legitimate 'ALL PASS' (h.finish)
+		if (path.basename(f) === 'helpers.cjs') continue;
+		for (const x of scanSkips(text)) {
+			k++;
+			console.log(`${path.relative(ROOT, f)}:${x.line}: skip-is-green: ${x.what}`);
+		}
 	}
-	if (n) {
-		console.log(`\ncheck:e2e: ${n} unscoped toast locator(s) — the words are also in the sr-only live region; use h.toast(page, text) / h.toastShown(page, text), or \`toast-scope-ok\` on the line when the page is meant`);
-		process.exit(1);
-	}
-	console.log(`check:e2e: clean (${files.length} files, ${copy.length} toast strings)`);
+	if (n) console.log(`\ncheck:e2e: ${n} unscoped toast locator(s) — the words are also in the sr-only live region; use h.toast(page, text) / h.toastShown(page, text), or \`toast-scope-ok\` on the line when the page is meant`);
+	if (k) console.log(`\ncheck:e2e: ${k} green skip(s) — a missing fixture, build or env proved nothing: h.fixtureMissing('<what>') (FIXTURE MISSING, rc 2), or \`skip-ok\` on the line when it is meant`);
+	if (n || k) process.exit(1);
+	console.log(`check:e2e: clean (${files.length} files, ${copy.length} toast strings, no green skip)`);
 }
 
 if (require.main === module) main();
-module.exports = { toastCopy, scan };
+module.exports = { toastCopy, scan, scanSkips };

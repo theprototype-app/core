@@ -22,8 +22,7 @@ const TPSCENE = process.env.TOWERS_TPSCENE || (SCENES_REPO && path.join(SCENES_R
 
 h.run(async () => {
 	if (!TPSCENE || !fs.existsSync(TPSCENE)) {
-		console.log('SKIP: no sibling scenes checkout with games/towers/scene.tpscene (or TOWERS_TPSCENE)');
-		return;
+		h.fixtureMissing('sibling scenes checkout with games/towers/scene.tpscene (or TOWERS_TPSCENE)');
 	}
 	const browser = await h.launch({ args: h.GPU_ARGS });
 	const A = await h.setupPage(browser, 'A', { context: { viewport: { width: 1280, height: 720 } } });
@@ -55,8 +54,7 @@ h.run(async () => {
 	// 1 — the arena every level names arrived, and nothing loose on the floor
 	let st = await snap();
 	if (!st.names.includes('Towers game')) {
-		console.log('SKIP: this Towers scene predates 31 (no "Towers game" marker) — author it or set TOWERS_TPSCENE');
-		await h.finish(browser);
+		h.fixtureMissing('this Towers scene predates 31 (no "Towers game" marker) — author it or set TOWERS_TPSCENE');
 		return;
 	}
 	const need = ['Build pad', 'Pedestal', 'Wobble plate', 'Rack west', 'Rack east', 'High ledge', 'Star perch', 'Goal ring', 'Yard ring', 'Ghost wall', 'Template vault', 'Card camera'];

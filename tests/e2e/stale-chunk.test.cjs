@@ -35,8 +35,7 @@ h.run(async () => {
 	});
 	const manifestPath = path.join(ROOT, '.svelte-kit/output/client/.vite/manifest.json');
 	if (!/_app\/immutable\//.test(html) || /@vite\/client/.test(html) || !fs.existsSync(manifestPath)) {
-		console.log('SKIP: not a built app (run `npm run build`, then serve it with scripts/serve-build.cjs)');
-		return;
+		h.fixtureMissing('not a built app (run `npm run build`, then serve it with scripts/serve-build.cjs)');
 	}
 	const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
 	const file = manifest['src/components/editors/Profiler.svelte']?.file;

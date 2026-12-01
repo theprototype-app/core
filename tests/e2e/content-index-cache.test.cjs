@@ -38,8 +38,7 @@ h.run(async () => {
 			{ stdio: 'ignore' }
 		);
 	} catch {
-		console.log('SKIP: openssl is not available to mint the local CDN certificate');
-		return;
+		h.fixtureMissing('openssl is not available to mint the local CDN certificate');
 	}
 	const crypto = require('crypto');
 	const publicKey = crypto.createPublicKey(fs.readFileSync(dir + '/cert.pem'));
@@ -127,9 +126,7 @@ h.run(async () => {
 		console.log('bases: ' + JSON.stringify(bases));
 		const onCdn = (/** @type {string} */ base) => base.startsWith('https://cdn.jsdelivr.net/gh/theprototype-app/');
 		if (!onCdn(bases.scenes) || !onCdn(bases.packs) || !onCdn(bases.modules)) {
-			console.log('SKIP: this build points a content base off jsDelivr (VITE_*_BASE set) — nothing here to cache-test');
-			await browser.close();
-			return;
+			h.fixtureMissing('this build points a content base off jsDelivr (VITE_*_BASE set) — nothing here to cache-test');
 		}
 
 		/** the General tab's remote slugs, through the real modal */

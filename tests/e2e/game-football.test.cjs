@@ -248,13 +248,11 @@ const hudButton = (page, name) => page.getByRole('button', { name, exact: true }
 h.run(async () => {
 	const scene = await sceneBytes();
 	if (!scene) {
-		console.log('SKIP: games/football/scene.tpscene unreachable (feed ' + SCENES_BASE + ', no FOOTBALL_TPSCENE, no sibling scenes checkout)');
-		return;
+		h.fixtureMissing('games/football/scene.tpscene unreachable (feed ' + SCENES_BASE + ', no FOOTBALL_TPSCENE, no sibling scenes checkout)');
 	}
 	const zip = await zipBytes();
 	if (!zip) {
-		console.log('SKIP: football.zip unreachable (no FOOTBALL_ZIP, no packed sibling modules checkout, modules CDN ' + MODULES_BASE + ')');
-		return;
+		h.fixtureMissing('football.zip unreachable (no FOOTBALL_ZIP, no packed sibling modules checkout, modules CDN ' + MODULES_BASE + ')');
 	}
 	console.log('  scene from ' + scene.from + ' (' + scene.bytes.length + ' bytes)');
 	console.log('  module from ' + zip.from + ' (' + zip.bytes.length + ' bytes)');

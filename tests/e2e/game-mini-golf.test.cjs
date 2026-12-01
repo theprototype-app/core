@@ -34,8 +34,7 @@ async function waitFor(fn, pred, ms) {
 
 h.run(async () => {
 	if (!TPSCENE) {
-		console.log('SKIP: no authored games/mini-golf/scene.tpscene (set MINIGOLF_TPSCENE)');
-		return;
+		h.fixtureMissing('authored games/mini-golf/scene.tpscene (set MINIGOLF_TPSCENE)');
 	}
 	const browser = await h.launch({ args: h.GPU_ARGS });
 	const A = await h.setupPage(browser, 'A', { context: { viewport: { width: 1280, height: 720 } } });

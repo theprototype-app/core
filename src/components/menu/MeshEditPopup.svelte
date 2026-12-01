@@ -899,7 +899,7 @@
 					class="tbx-hbtn"
 					aria-label="Undo"
 					disabled={!$canUndo}
-					title={keyText('Undo (Ctrl+Z) — steps back inside this edit session')}
+					title={keyLabel('Undo (Ctrl+Z) — steps back inside this edit session')}
 					onclick={() => undo()}><Icon name="undo-2" size={16} aria-hidden="true" /></button
 				>
 				<button
@@ -907,7 +907,7 @@
 					class="tbx-hbtn"
 					aria-label="Redo"
 					disabled={!$canRedo}
-					title={keyText('Redo (Ctrl+Y) — replay the step you just undid')}
+					title={keyLabel('Redo (Ctrl+Y) — replay the step you just undid')}
 					onclick={() => redo()}><Icon name="redo-2" size={16} aria-hidden="true" /></button
 				>
 				<!-- The session discard is NOT a bigger undo, and drawing it as one
@@ -1121,7 +1121,7 @@
 					? 'tbx-on bg-accent-fill text-on-accent'
 					: 'tbx-disabled'}"
 				aria-label="Create a face from the selected vertices"
-				title={keyText('Create face — select 3-4 vertices (Ctrl+click adds) first')}
+				title={keyLabel('Create face — select 3-4 vertices (Ctrl+click adds) first')}
 				onclick={createFace}><Icon name="tool:create-face" size={20} /></button
 			>
 			<button
@@ -1190,7 +1190,7 @@
 				class:tbx-flash={flashOp === 'vdelete'}
 				onanimationend={() => (flashOp = '')}
 				aria-label="Delete the selected vertices"
-				title={keyText('Delete — remove every face that uses a selected vertex, leaving a hole (Ctrl+click adds vertices)')}
+				title={keyLabel('Delete — remove every face that uses a selected vertex, leaving a hole (Ctrl+click adds vertices)')}
 				onclick={() => {
 					if (deleteSelectedVerts()) flash('vdelete');
 				}}><Icon name="tool:delete-face" size={20} /></button
@@ -1580,7 +1580,7 @@
 				<span id="edge-sel-count">{$edgeEditSelected.length} edge{$edgeEditSelected.length === 1 ? '' : 's'}</span>
 			{:else if mode === 'faces'}
 				<!-- E10: Multi button retired — ctrl-click always adds; live counts here -->
-				<span id="mesh-sel-counts" title={keyText('Selected faces · triangles (Ctrl+click adds)')}>
+				<span id="mesh-sel-counts" title={keyLabel('Selected faces · triangles (Ctrl+click adds)')}>
 					{selInfo.faces} face{selInfo.faces === 1 ? '' : 's'} · {selInfo.tris} tri{selInfo.tris === 1 ? '' : 's'}{#if selInfo.loops}<span
 							class={selInfo.loops[0] === selInfo.loops[1] ? '' : 'text-ink-bad'}
 							title="Boundary edges of the two selected pieces — Bridge needs them EQUAL"

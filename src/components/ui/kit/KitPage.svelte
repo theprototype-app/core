@@ -1,5 +1,5 @@
 <script>
-	import { keyLabel } from '$lib/keyLabel.js'; // mac-shortcut-labels: Cmd / Option on a Mac
+	import { keyText } from '$lib/keyLabel.js'; // mac-shortcut-labels: Cmd / Option on a Mac
 	// 38 R3 — the UI KIT page behind /kit (public since NOTES-38 #17: the module-author reference; see routes/kit).
 	// Every redesign primitive in every state, under Dark, Light, a CUSTOM theme written with
 	// legacy keys only (kitData.js — it proves the token derivation), and the exotic built-ins.
@@ -645,7 +645,7 @@
 				Exposure <b>{exposure.toFixed(2)}</b> · scrubs started {scrubs.start}, ended {scrubs.end} · position {pos.x.toFixed(2)},
 				{pos.y.toFixed(2)}, {pos.z.toFixed(2)}
 			</p>
-			<p class="kit-note">Drag a value sideways (Shift = fine, {keyLabel('Ctrl')} = snap), click to type, ↑↓ step, Esc restores. Long labels wrap; mixed shows a dash; disabled cannot scrub.</p>
+			<p class="kit-note">Drag a value sideways (Shift = fine, {keyText('Ctrl')} = snap), click to type, ↑↓ step, Esc restores. Long labels wrap; mixed shows a dash; disabled cannot scrub.</p>
 		</section>
 
 		<!-- ================= NavRow ================= -->

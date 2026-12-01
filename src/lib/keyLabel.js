@@ -1,10 +1,15 @@
-// mac-shortcut-labels: THE ONE formatter for shortcut text the user reads (tooltips, titles, menu-row
-// hints, the shortcut sheet, Settings ▸ Shortcuts, toasts, hint lines). Zero imports, like keyOf.js.
+// mac-shortcut-labels: THE ONE formatter for shortcut text the user reads. Zero imports, like keyOf.js.
 //
 // The registry (shortcuts.js) spells every combo in its canonical `Ctrl+Alt+Shift+K` form and comboOf
 // folds Meta into Ctrl, so on a Mac every `Ctrl+…` row ALSO answers Cmd. This file only changes what
-// the label SAYS there: `Ctrl` -> `Cmd`, `Alt` -> `Option`. Everywhere else both functions return their
-// argument unchanged (the same string, not a copy), so Linux / Windows labels cannot drift.
+// the label SAYS there. Two forms, as macOS itself writes them:
+//   keyLabel - LABELS (menu-row hints, tooltips, placeholders, the shortcut sheet, Settings ▸ Shortcuts,
+//              the palette): a combo with a key reads as glyphs, modifiers in Apple order Control,
+//              Option, Shift, Command, then the key, no plus signs: `Ctrl+Shift+S` -> `⇧⌘S`.
+//   keyText  - PROSE (sentences, toasts, hint lines, aria-labels): words, `Ctrl+S` -> `Cmd+S`.
+// A bare modifier or a gesture (`hold Alt`, `Ctrl+click`, `Ctrl-click`) is words in both.
+// Everywhere else both functions return their argument unchanged (the same string, not a copy), so
+// Linux / Windows labels cannot drift. The glyphs are text (U+2303 U+2325 U+21E7 U+2318), not emoji.
 //
 // Text that means the real Control key on a Mac too (the mesh path pick, Ctrl+wheel pinch, voice
 // push-to-talk) is simply not passed through here.
@@ -39,13 +44,59 @@ function macCombo(combo, sep = '+') {
 	return combo.replace(/\b(Ctrl|ctrl|Alt)\b/g, (m) => (m === 'Alt' ? 'Option' : keepCtrl ? m : m === 'ctrl' ? 'cmd' : 'Cmd'));
 }
 
+// Apple's modifier order and glyphs: Control, Option, Shift, Command
+/** @type {Record<string, string>} */
+const GLYPH = { control: '\u2303', option: '\u2325', shift: '\u21E7', command: '\u2318' };
+const APPLE_ORDER = ['control', 'option', 'shift', 'command'];
+/** @type {Record<string, string>} */
+const MOD = { Ctrl: 'command', ctrl: 'command', Alt: 'option', Shift: 'shift', Meta: 'command', Cmd: 'command' };
+// a lower-case word after the modifiers is a gesture or a description (click, drag, wheel, arrow), not a key
+const GESTURE = /^[a-z]{2,}$/;
+
 /**
- * One registry combo for display: `Ctrl+Shift+S` -> `Cmd+Shift+S` on a Mac, unchanged elsewhere.
+ * A combo as macOS glyphs (`Ctrl+Alt+B` -> `⌥⌘B`), or null when it is not modifiers + a key
+ * (a bare modifier, a gesture, a plain key): those keep the words.
+ * @param {string} combo
+ */
+function macGlyphs(combo) {
+	const plus = combo.endsWith('++'); // `Ctrl++`: the key is the plus sign
+	const parts = (plus ? combo.slice(0, -2) : combo).split('+');
+	const key = plus ? '+' : parts.pop();
+	if (!key || !parts.length || key in MOD || GESTURE.test(key)) return null;
+	const keepCtrl = MAC_KEEPS_CTRL.has([...parts, key].join('+'));
+	const mods = new Set();
+	for (const p of parts) {
+		if (!(p in MOD)) return null;
+		mods.add(keepCtrl && /^ctrl$/i.test(p) ? 'control' : MOD[p]);
+	}
+	return APPLE_ORDER.filter((m) => mods.has(m)).map((m) => GLYPH[m]).join('') + key;
+}
+
+// one combo in the words form (Ctrl -> Cmd, Alt -> Option)
+/** @param {string} combo */
+const macWords = (combo) => macCombo(combo.replace(/\.$/, '')) + (combo.endsWith('.') ? '.' : '');
+
+// a whole label that is one combo (`Ctrl+Shift+S`, `Ctrl++`); no spaces
+const WHOLE_COMBO = /^(?:(?:Ctrl|ctrl|Alt|Shift|Meta|Cmd)\+)+\S+$/;
+// a combo inside a label: like COMBO_IN_TEXT, and a Shift-led run counts when a key follows it
+const COMBO_IN_LABEL = /\b(?:(?:Ctrl|ctrl|Alt)\b(?:[+](?:Ctrl|Alt|Shift)\b)*(?:\+[^\s,;:)·—"'`]+)?|Shift(?:[+](?:Ctrl|Alt)\b)*\+[^\s,;:)·—"'`]+)/g;
+
+/**
+ * A LABEL (a registry combo, a menu-row hint, a tooltip such as `Save (Ctrl+S)`): on a Mac every combo
+ * in it reads as macOS glyphs (`⌘S`, `⇧⌘Z`, `⌃Space`); a bare modifier or a gesture keeps the words
+ * (`Cmd+click`, `hold Option`). Unchanged elsewhere.
  * @template {string | null | undefined} T @param {T} combo @returns {T}
  */
 export function keyLabel(combo) {
-	if (!combo || !isMacKeys()) return combo;
-	return /** @type {T} */ (macCombo(combo));
+	if (!combo || !isMacKeys() || typeof combo !== 'string') return combo;
+	if (WHOLE_COMBO.test(combo)) return /** @type {T} */ (macGlyphs(combo) ?? macCombo(combo));
+	if (/\b[Cc]md\b|\u2318/.test(combo)) return combo; // written for both platforms
+	if (!/\b(?:Ctrl|ctrl|Alt|Shift)\b/.test(combo)) return combo;
+	return /** @type {T} */ (combo.replace(COMBO_IN_LABEL, (m) => {
+		const dot = m.endsWith('.') && m.length > 1 && !m.endsWith('+.') ? '.' : '';
+		const c = dot ? m.slice(0, -1) : m;
+		return (macGlyphs(c) ?? macWords(c)) + dot;
+	}));
 }
 
 // a modifier run (`Ctrl`, `Ctrl+Alt`, `Ctrl+Shift`), optionally followed by +key (a key ends at
@@ -54,13 +105,13 @@ export function keyLabel(combo) {
 const COMBO_IN_TEXT = /\b(?:Ctrl|ctrl|Alt)\b(?:[+](?:Ctrl|Alt|Shift)\b)*(?:\+[^\s,;:)·—"'`]+)?/g;
 
 /**
- * Free text that names keys ("Save (Ctrl+S)", "Ctrl+click adds", "hold Alt to preview"): every combo
- * in it gets the Mac names on a Mac. Text that already names Cmd / ⌘ is left alone (it was written
- * for both). Unchanged elsewhere.
+ * PROSE that names keys ("Ctrl+click adds", "hold Alt to preview", "Ctrl+Z brings them back"): every
+ * combo in it gets the Mac WORDS on a Mac (Cmd, Option). Text that already names Cmd / ⌘ is left alone
+ * (it was written for both). Unchanged elsewhere.
  * @template {string | null | undefined} T @param {T} text @returns {T}
  */
 export function keyText(text) {
 	if (!text || !isMacKeys() || typeof text !== 'string') return text;
-	if (/\b[Cc]md\b|⌘/.test(text)) return text;
-	return /** @type {T} */ (text.replace(COMBO_IN_TEXT, (m) => macCombo(m.replace(/\.$/, '')) + (m.endsWith('.') ? '.' : '')));
+	if (/\b[Cc]md\b|\u2318/.test(text)) return text;
+	return /** @type {T} */ (text.replace(COMBO_IN_TEXT, macWords));
 }

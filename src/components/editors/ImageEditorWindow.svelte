@@ -1,5 +1,5 @@
 <script>
-	import { keyText } from '$lib/keyLabel.js'; // mac-shortcut-labels: Cmd / Option on a Mac
+	import { keyLabel, keyText } from '$lib/keyLabel.js'; // mac-shortcut-labels: Cmd / Option on a Mac
 	// 40-image (roadmap 40 F13) — THE IMAGE EDITOR. The UV editor's shape (WindowShell: a
 	// canvas you zoom and pan, a right-hand sidebar) holding an Explorer image: crop,
 	// rotate/flip, resize and brightness/contrast/saturation, then Save (same file, every
@@ -925,8 +925,8 @@
 					<div class="min-w-0 flex-1">
 					<ScrollStrip label="Image editor tools" id="image-editor-toolbar">
 						<div class="flex shrink-0 items-center gap-1">
-							<UiButton id="image-editor-undo" variant="icon" size="sm" icon="undo-2" label={keyText('Undo (Ctrl+Z)')} title={keyText('Undo (Ctrl+Z)')} disabled={!undoStack.length} onclick={undo} />
-							<UiButton id="image-editor-redo" variant="icon" size="sm" icon="redo-2" label={keyText('Redo (Ctrl+Shift+Z)')} title={keyText('Redo (Ctrl+Shift+Z)')} disabled={!redoStack.length} onclick={redo} />
+							<UiButton id="image-editor-undo" variant="icon" size="sm" icon="undo-2" label={keyText('Undo (Ctrl+Z)')} title={keyLabel('Undo (Ctrl+Z)')} disabled={!undoStack.length} onclick={undo} />
+							<UiButton id="image-editor-redo" variant="icon" size="sm" icon="redo-2" label={keyText('Redo (Ctrl+Shift+Z)')} title={keyLabel('Redo (Ctrl+Shift+Z)')} disabled={!redoStack.length} onclick={redo} />
 							<span class="ie-sep"></span>
 							<UiButton variant="icon" size="sm" icon="zoom-out" label="Zoom out" title="Zoom out (-)" disabled={!work} onclick={() => zoomAt(1 / 1.25)} />
 							<span class="ie-zoom" id="image-editor-zoom">{Math.round(scale * 100)}%</span>
@@ -946,7 +946,7 @@
 					</ScrollStrip>
 					</div>
 					<div class="shrink-0">
-						<UiButton id="image-editor-save" size="sm" variant="primary" icon="save" disabled={!dirty || saving} title={keyText('Save over this image (Ctrl+S) — its earlier version stays in Versions')} onclick={save}>Save</UiButton>
+						<UiButton id="image-editor-save" size="sm" variant="primary" icon="save" disabled={!dirty || saving} title={keyLabel('Save over this image (Ctrl+S) — its earlier version stays in Versions')} onclick={save}>Save</UiButton>
 					</div>
 				</div>
 			{/snippet}

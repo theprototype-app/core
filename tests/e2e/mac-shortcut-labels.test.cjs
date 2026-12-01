@@ -1,4 +1,5 @@
-// mac-shortcut-labels: on a Mac every shortcut label says Cmd / Option, and the Cmd form of each one
+// mac-shortcut-labels: on a Mac every shortcut label reads as the macOS glyphs (⌘S, ⇧⌘Z: Control,
+// Option, Shift, Command in Apple order, then the key, no plus signs), and the Cmd form of each one
 // works; everywhere else every label is unchanged. ONE formatter (src/lib/keyLabel.js) decides, and it
 // reads navigator.platform / userAgentData.platform once, so the platform is SPOOFED per page from the
 // first frame: the suite proves both halves on any machine (a Mac, the Deck, a GitHub runner).
@@ -10,7 +11,8 @@
 //   3 a command palette row (Duplicate)     (Ctrl+D)   -> Meta+D duplicates the selection
 //   4 Settings > Shortcuts (Undo)           (Ctrl+Z)   -> Meta+Z undoes
 //   5 the shortcut sheet (Select all)       (Ctrl+A)   -> Meta+A selects every object
-// plus the one deliberate exception: focus mode stays Ctrl+Space on a Mac (Cmd+Space is Spotlight).
+// plus the one deliberate exception: focus mode keeps the real Control on a Mac, ⌃Space (Cmd+Space is
+// Spotlight). Prose ("hold Cmd and click") keeps the words; tests/unit/keyLabel.test.js covers it.
 const h = require('./helpers.cjs');
 
 /** @param {'mac' | 'linux'} os */
@@ -87,6 +89,7 @@ async function readLabels(page) {
 	await undoKeys.waitFor({ timeout: 10000 });
 	out.settings = (await undoKeys.textContent())?.trim();
 	out.focus = (await page.locator('[data-shortcut="view.focus"] .sc-keys').first().textContent().catch(() => ''))?.trim();
+	out.settingsKeys = (await page.locator('.sc-keys').allTextContents()).map((t) => t.trim()).filter((t) => t && t !== 'Not set');
 	await set(page, 'settingsOpen', false);
 
 	// 5 — the shortcut sheet
@@ -109,6 +112,7 @@ async function readLabels(page) {
 		}
 		return all;
 	});
+	out.hints = await page.evaluate(() => [...document.querySelectorAll('kbd, .side-hint, .ctx-hint')].map((el) => (el.textContent || '').trim()).filter(Boolean));
 	await set(page, 'closeMenu', true);
 	return out;
 }
@@ -119,14 +123,20 @@ h.run(async () => {
 	// ---------------- the Mac page ----------------
 	const M = await h.setupPage(browser, 'Mac', { init: spoof('mac') });
 	const mac = await readLabels(M.page);
-	h.check(mac.save === 'Save "Keys" (Cmd+S)', `1.1 Mac: Save scene title says Cmd+S (${JSON.stringify(mac.save)})`);
-	h.check(mac.search === 'Cmd+K', `1.2 Mac: the burger's search hint says Cmd+K (${JSON.stringify(mac.search)})`);
-	h.check(mac.palette === 'Cmd+D', `1.3 Mac: the palette's Duplicate row says Cmd+D (${JSON.stringify(mac.palette)})`);
-	h.check(mac.settings === 'Cmd+Z', `1.4 Mac: Settings > Shortcuts Undo says Cmd+Z (${JSON.stringify(mac.settings)})`);
-	h.check(JSON.stringify(mac.sheet) === '["Cmd","A"]', `1.5 Mac: the shortcut sheet's Select all reads Cmd A (${JSON.stringify(mac.sheet)})`);
-	h.check(mac.focus === 'Ctrl+Space', `1.6 Mac: focus mode keeps Ctrl+Space (Cmd+Space is Spotlight) (${JSON.stringify(mac.focus)})`);
+	h.check(mac.save === 'Save "Keys" (\u2318S)', `1.1 Mac: Save scene title says ⌘S (${JSON.stringify(mac.save)})`);
+	h.check(mac.search === '\u2318K', `1.2 Mac: the burger's search hint says ⌘K, two characters (${JSON.stringify(mac.search)})`);
+	h.check(mac.palette === '\u2318D', `1.3 Mac: the palette's Duplicate row says ⌘D (${JSON.stringify(mac.palette)})`);
+	h.check(mac.settings === '\u2318Z', `1.4 Mac: Settings > Shortcuts Undo says ⌘Z (${JSON.stringify(mac.settings)})`);
+	h.check(JSON.stringify(mac.sheet) === '["\u2318","A"]', `1.5 Mac: the shortcut sheet's Select all reads ⌘ A (${JSON.stringify(mac.sheet)})`);
+	h.check(mac.focus === '\u2303Space', `1.6 Mac: focus mode keeps the real Control, ⌃Space (Cmd+Space is Spotlight) (${JSON.stringify(mac.focus)})`);
 	const macCtrl = mac.corpus.filter((t) => /\bCtrl\+(?!Space)/.test(t));
 	h.check(macCtrl.length === 0, `1.7 Mac: no other label on the open burger names Ctrl+ (${JSON.stringify(macCtrl.slice(0, 5))})`);
+	// a combo with a key in a hint is glyphs, never the words with plus signs (Apple order: ⌃⌥⇧⌘ then the key)
+	const keyed = mac.hints.concat(mac.settingsKeys);
+	const wordy = keyed.filter((t) => /\b(Cmd|Option|Shift)\+[^\s]/.test(t));
+	const badOrder = keyed.filter((t) => /[\u2318][\u2303\u2325\u21E7]|[\u21E7][\u2303\u2325]|[\u2325][\u2303]|\uFE0F/.test(t));
+	h.check(mac.hints.length >= 2 && mac.settingsKeys.length > 30 && wordy.length === 0 && badOrder.length === 0, `1.8 Mac: all ${mac.hints.length} burger hints and ${mac.settingsKeys.length} Settings > Shortcuts keys are glyphs in Apple order, text not emoji (${JSON.stringify(wordy.concat(badOrder).slice(0, 5))})`);
+	h.check(mac.hints.includes('\u21E7\u2318S'), `1.9 Mac: the burger's Save as row reads Shift then Command (${JSON.stringify(mac.hints.slice(0, 8))})`);
 
 	// ---- each label's Cmd form works ----
 	// 2.1 Meta+S saves the open scene (dirty -> clean)

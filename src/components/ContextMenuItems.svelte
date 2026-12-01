@@ -48,7 +48,7 @@
 	// and keyboard. Hover-intent lives here: 120ms to open, 150ms to close.
 	import { tick } from 'svelte';
 	import Icon from './ui/Icon.svelte';
-	import { keyText } from '$lib/keyLabel.js'; // mac-shortcut-labels: Cmd / Option on a Mac
+	import { keyLabel } from '$lib/keyLabel.js'; // mac-shortcut-labels: Cmd / Option on a Mac
 	import { rowIcon } from '$lib/ui/menuIcons.js';
 	import { minimalScroll } from '$lib/ui/minimalScroll.js';
 	export let items: any[] = [];
@@ -234,7 +234,7 @@
 				{/if}
 				<span class="flex-1">{item.label}</span>
 				{#if item.hint}
-					<span class="ctx-hint">{keyText(item.hint)}</span>
+					<span class="ctx-hint">{keyLabel(item.hint)}</span>
 				{/if}
 				<span class="ctx-chev" aria-hidden="true">▸</span>
 			</span>
@@ -277,7 +277,7 @@
 			data-testid={item.testid}
 			role="menuitem"
 			aria-disabled={item.disabled ? 'true' : undefined}
-			title={keyText((item.tooltip ?? '') + (item.multiPick ? (item.tooltip ? ' — ' : '') + 'Ctrl- or Shift-click to pick several' : ''))}
+			title={keyLabel((item.tooltip ?? '') + (item.multiPick ? (item.tooltip ? ' — ' : '') + 'Ctrl- or Shift-click to pick several' : ''))}
 			aria-label={item.rowActions ? item.label : undefined}
 			on:mouseenter={() => hoverRow(item, indexOf.get(item) ?? -1)}
 			on:mouseleave={leaveRow}
@@ -290,10 +290,10 @@
 				<span class="flex-1">{item.label}</span>
 				{#if item.hint && item.hoverHint}
 					<!-- uir-polish F3: a row that MOVES its window says so while it is hovered / highlighted -->
-					<span class="ctx-hint ctx-hint-rest">{keyText(item.hint)}</span>
+					<span class="ctx-hint ctx-hint-rest">{keyLabel(item.hint)}</span>
 					<span class="ctx-hint ctx-hint-hover" data-ctx-hover-hint>{item.hoverHint}</span>
 				{:else if item.hint}
-					<span class="ctx-hint">{keyText(item.hint)}</span>
+					<span class="ctx-hint">{keyLabel(item.hint)}</span>
 				{/if}
 				{#if item.rowActions}
 					<span class="ctx-actions">
@@ -301,7 +301,7 @@
 							<button
 								type="button"
 								class="ctx-act"
-								title={keyText(act.tooltip ?? act.label)}
+								title={keyLabel(act.tooltip ?? act.label)}
 								aria-label={act.label}
 								disabled={act.disabled}
 								on:click|stopPropagation={(e) => runRowAction(act, e.currentTarget)}

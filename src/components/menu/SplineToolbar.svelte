@@ -104,7 +104,7 @@
 				>
 			</div>
 			<div class="tbx-row" role="group" aria-label="Picked points">
-				<button id="path-select-all" class="tbx-cmd" title={keyText('Pick every point (Ctrl+A)')} onclick={() => selectPoints(Array.from({ length: $splinePointCount }, (_v, i) => i))}
+				<button id="path-select-all" class="tbx-cmd" title={keyLabel('Pick every point (Ctrl+A)')} onclick={() => selectPoints(Array.from({ length: $splinePointCount }, (_v, i) => i))}
 					><Icon name="box-select" size={16} aria-hidden="true" /> All</button
 				>
 				<button
@@ -129,7 +129,7 @@
 				</div>
 			{/if}
 			<p class="tbx-row text-[11px] leading-snug text-text-muted">
-				Click a point to pick it · {keyLabel('Ctrl')}/Shift-click to pick several and move, rotate or scale them together · click a
+				Click a point to pick it · {keyText('Ctrl')}/Shift-click to pick several and move, rotate or scale them together · click a
 				<span class="text-text-2">grey</span> marker to insert a point · right-click a point to delete it. Waits, speeds,
 				jumps and events are in the Properties panel.
 			</p>

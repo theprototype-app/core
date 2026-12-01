@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { keyText } from '$lib/keyLabel.js'; // mac-shortcut-labels: Cmd / Option on a Mac
+	import { keyLabel } from '$lib/keyLabel.js'; // mac-shortcut-labels: Cmd / Option on a Mac
 	import Icon from '../ui/Icon.svelte';
 	import { untrack } from 'svelte';
 	// R22 round 11 — WAS ImagePreviewWindow, and it is the FILE preview now: image, audio
@@ -852,7 +852,7 @@
 			<button
 				id="preview-prev"
 				class="ui-button-quiet"
-				title={editing ? keyText('Previous image in this folder ([ or Ctrl+←)') : 'Previous file in this folder (←)'}
+				title={editing ? keyLabel('Previous image in this folder ([ or Ctrl+←)') : 'Previous file in this folder (←)'}
 				aria-label="Previous file"
 				disabled={!canPrev}
 				onclick={() => step(-1)}><Icon name="chevron-left" size={16} aria-hidden="true" /></button
@@ -885,7 +885,7 @@
 			<button
 				id="preview-next"
 				class="ui-button-quiet"
-				title={editing ? keyText('Next image in this folder (] or Ctrl+→)') : 'Next file in this folder (→)'}
+				title={editing ? keyLabel('Next image in this folder (] or Ctrl+→)') : 'Next file in this folder (→)'}
 				aria-label="Next file"
 				disabled={!canNext}
 				onclick={() => step(1)}><Icon name="chevron-right" size={16} aria-hidden="true" /></button

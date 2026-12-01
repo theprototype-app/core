@@ -1,5 +1,5 @@
 <script>
-	import { keyLabel } from '$lib/keyLabel.js'; // mac-shortcut-labels: Cmd / Option on a Mac
+	import { keyText } from '$lib/keyLabel.js'; // mac-shortcut-labels: Cmd / Option on a Mac
 	// 36 F22 / S8 — Configure Scene ▸ Advanced ▸ "Selection passes through". SCENE data (saved
 	// with the scene and replicated with the other scene settings — the scenePhysics singleton,
 	// the CameraHoldSetting precedent); its own file so the Inspector edit is one line.
@@ -33,7 +33,7 @@
 	>
 	<p class="text-[length:var(--fs-badge)] italic text-text-muted">
 		Saved with the scene. A click selects what is inside or behind these; with nothing behind,
-		the click takes them. <strong>{keyLabel('Alt+click')}</strong> cycles through everything under the cursor,
-		front to back (hold {keyLabel('Alt')} to preview). The object list always reaches them.
+		the click takes them. <strong>{keyText('Alt+click')}</strong> cycles through everything under the cursor,
+		front to back (hold {keyText('Alt')} to preview). The object list always reaches them.
 	</p>
 </div>

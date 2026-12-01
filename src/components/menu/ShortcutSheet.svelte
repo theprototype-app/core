@@ -4,7 +4,7 @@
 	// what the keys actually do. The scope that had the keyboard when `?` was pressed is
 	// listed first and marked; the rest follow in a fixed order.
 	import { cheatSheetOpen, shortcuts } from '$lib/shortcuts';
-	import { keyLabel } from '$lib/keyLabel.js'; // mac-shortcut-labels: Cmd / Option on a Mac
+	import { keyLabel, keyText } from '$lib/keyLabel.js'; // mac-shortcut-labels: Cmd / Option on a Mac
 	import { lastScope, scopeLabel, SCOPE_LABELS } from '$lib/keyScope';
 	import { minimalScroll } from '$lib/ui/minimalScroll.js';
 
@@ -68,7 +68,7 @@
 	function matches(row) {
 		const q = query.trim().toLowerCase();
 		if (!q) return true;
-		return (row.label + ' ' + row.keys + ' ' + keyLabel(row.keys)).toLowerCase().includes(q);
+		return (row.label + ' ' + row.keys + ' ' + keyLabel(row.keys) + ' ' + keyText(row.keys)).toLowerCase().includes(q); // "cmd s" finds ⌘S
 	}
 
 	const visible = $derived(
@@ -93,9 +93,15 @@
 		}
 	}
 
-	/** Split a combo for display: `Ctrl+Shift+G` -> ['Ctrl', 'Shift', 'G']. @param {string} keys */
+	/**
+	 * Split a combo for display: `Ctrl+Shift+G` -> ['Ctrl', 'Shift', 'G']; the macOS glyph form
+	 * keyLabel gives on a Mac splits per modifier: `⇧⌘G` -> ['⇧', '⌘', 'G'].
+	 * @param {string} keys
+	 */
 	function parts(keys) {
 		if (!keys) return ['none']; // 99 K8: an unbound row (Settings ▸ Shortcuts gives it a key)
+		const glyphs = /^[\u2303\u2325\u21E7\u2318]+/.exec(keys);
+		if (glyphs) return [...glyphs[0], keys.slice(glyphs[0].length)];
 		if (/\s/.test(keys) || keys.length === 1) return [keys];
 		return keys.split('+');
 	}

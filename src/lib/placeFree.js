@@ -13,7 +13,7 @@
 // strips (TabStrips) and the header merge (windowTabs) all read the one switch, and windowTabs sits under
 // sidebarDrop's import chain, so this cannot live there.
 
-import { keyLabel } from './keyLabel.js'; // mac-shortcut-labels: Ctrl reads Cmd on a Mac
+import { keyText } from './keyLabel.js'; // mac-shortcut-labels: Ctrl reads Cmd on a Mac
 let held = false;
 /** @type {Set<(held: boolean) => void>} */
 const watchers = new Set();
@@ -62,7 +62,7 @@ export function watchPlaceFree(fn) {
 
 /** the modifier's name on this machine */
 export function placeFreeKey() {
-	return keyLabel('Ctrl'); // mac-shortcut-labels: the one formatter
+	return keyText('Ctrl'); // mac-shortcut-labels: the one formatter
 }
 /** the hint a docking target carries */
 export function placeFreeHint() {

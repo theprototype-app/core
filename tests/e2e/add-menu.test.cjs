@@ -151,6 +151,10 @@ h.run(async () => {
 	// because it moves the camera
 	await A.page.mouse.move(600, 300);
 	await A.page.mouse.down({ button: 'right' });
+	// where contextmenu fires on the press (Linux, macOS) the press must not open a menu yet: it
+	// cannot know whether a drag follows (it used to open here, outside fly 'rmb' mode)
+	await A.page.waitForTimeout(300);
+	h.check((await A.page.locator('[role="menuitem"]').count()) === 0, 'a held right press opens no menu before it is released');
 	await A.page.mouse.move(750, 420, { steps: 6 });
 	await A.page.mouse.up({ button: 'right' });
 	await A.page.waitForTimeout(300);

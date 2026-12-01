@@ -17,6 +17,8 @@ export const MOTION_MIN_S = 0.5;
 export const MOTION_MAX_S = 8;
 /** a foot that slides further than this within one plant is called sliding (m) */
 export const SLIDE_LIMIT = 0.03;
+/** ground speed above this in one frame is a jump (a clip's loop wrapping back, a reset), not a slide (m/s) */
+export const JUMP_SPEED = 8;
 /** the local floor's half window (s) */
 const FLOOR_HALF_S = 0.6;
 /** no frame for this long = the tab is not drawing (hidden, or in the background) */
@@ -100,11 +102,12 @@ export function findFeet(root, named) {
 /**
  * One foot's plants from its samples. `t` seconds, `p` world positions [x, y, z] (y up).
  * @param {number[]} t @param {number[][]} p
- * @returns {{steps: number, plants: {at: number, for: number, slide: number, drift: number}[], slide: number, worstSlide: number, lift: number, sliding: boolean}}
+ * @returns {{steps: number, plants: {at: number, for: number, slide: number, drift: number}[], slide: number, worstSlide: number, lift: number, sliding: boolean, jumps?: number}}
  */
 export function analyzeFoot(t, p) {
 	const n = Math.min(t.length, p.length);
 	if (n < 2) return { steps: 0, plants: [], slide: 0, worstSlide: 0, lift: 0, sliding: false };
+	// frames that jump (a loop wrapping back) are left out of the slide and counted
 	// the local floor: the lowest this foot gets within ±FLOOR_HALF_S
 	const floor = new Array(n);
 	let lo = 0;
@@ -124,6 +127,7 @@ export function analyzeFoot(t, p) {
 	/** @type {{at: number, for: number, slide: number, drift: number}[]} */
 	const plants = [];
 	let steps = 0;
+	let jumps = 0;
 	for (let i = 0; i < n; ) {
 		if (!down[i]) {
 			i++;
@@ -136,7 +140,9 @@ export function analyzeFoot(t, p) {
 			// tolerance), so the frames where it is just coming down or lifting off count for little
 			const h = Math.max(0, (above[j] + above[j + 1]) / 2);
 			const weight = tol === Infinity ? 1 : Math.max(0, Math.min(1, 2 - Math.pow(2, h / tol)));
-			path += weight * Math.hypot(p[j + 1][0] - p[j][0], p[j + 1][2] - p[j][2]);
+			const d = Math.hypot(p[j + 1][0] - p[j][0], p[j + 1][2] - p[j][2]);
+			if (d > JUMP_SPEED * Math.max(1 / 240, t[j + 1] - t[j])) jumps++;
+			else path += weight * d;
 			j++;
 		}
 		if (i > 0) steps++;
@@ -145,7 +151,7 @@ export function analyzeFoot(t, p) {
 	}
 	const slide = plants.reduce((s, q) => s + q.slide, 0);
 	const worstSlide = plants.reduce((s, q) => Math.max(s, q.slide), 0);
-	return { steps, plants, slide: r3(slide), worstSlide: r3(worstSlide), lift: r3(lift), sliding: worstSlide > SLIDE_LIMIT };
+	return { steps, plants, slide: r3(slide), worstSlide: r3(worstSlide), lift: r3(lift), sliding: worstSlide > SLIDE_LIMIT, ...(jumps ? { jumps } : {}) };
 }
 
 /** world position of a node from its matrixWorld (no three needed) @param {any} node @returns {number[]} */
@@ -190,6 +196,13 @@ export async function watchMotion(root, ask, seams = {}) {
 	const feet = found.feet.map(() => []);
 	/** @type {number[][]} */
 	const body = [];
+	/** @type {number[][]} */
+	const hips = [];
+	/** @type {any} */
+	let top = null;
+	root.traverse?.((/** @type {any} */ n) => {
+		if (!top && n.isBone) top = n;
+	});
 	let start = -1;
 	for (;;) {
 		const ms = await frame();
@@ -202,10 +215,23 @@ export async function watchMotion(root, ask, seams = {}) {
 		t.push((ms - start) / 1000);
 		found.feet.forEach((f, i) => feet[i].push(worldOf(f.node)));
 		body.push(worldOf(root));
+		if (top) hips.push(worldOf(top));
 		if (ms - start >= seconds * 1000) break;
 	}
 	const span = t[t.length - 1] - t[0];
-	const travel = Math.hypot(body[body.length - 1][0] - body[0][0], body[body.length - 1][2] - body[0][2]);
+	const along = (/** @type {number[][]} */ q) => {
+		// the ground path, jumps (a loop wrapping back) left out
+		let d = 0;
+		for (let i = 1; i < q.length; i++) {
+			const step = Math.hypot(q[i][0] - q[i - 1][0], q[i][2] - q[i - 1][2]);
+			if (step <= JUMP_SPEED * Math.max(1 / 240, t[i] - t[i - 1])) d += step;
+		}
+		return d;
+	};
+	const objectTravel = along(body);
+	// an in-place import moves its hips, not the object: the top bone's path is the body's then
+	const hipTravel = hips.length ? along(hips) : 0;
+	const travel = Math.max(objectTravel, hipTravel);
 	const sideName = ['left', 'right', 'foot'];
 	const rows = found.feet.map((f, i) => {
 		const a = analyzeFoot(t, feet[i]);
@@ -216,13 +242,14 @@ export async function watchMotion(root, ask, seams = {}) {
 	const say = !moved
 		? 'Nothing moved in ' + r2(span) + ' s: no clip or walk is playing on it (play_clip, or press Play and walk it).'
 		: rows.map((r) => r.side + ' (' + r.foot + '): ' + r.steps + ' step(s), slides ' + r.slide + ' m' + (r.plants.length ? ' (worst ' + r.worstSlide + ' m in one plant)' : '')).join('; ') +
-			'. Body travelled ' + r2(travel) + ' m in ' + r2(span) + ' s.' +
+			'. Body travelled ' + r2(travel) + ' m in ' + r2(span) + ' s' + (hipTravel > objectTravel && top ? ' (its ' + top.name + ')' : '') + '.' +
+			(rows.some((r) => r.jumps) ? ' Jumps (a loop wrapping back) are left out.' : '') +
 			(sliding.length ? ' Sliding: ' + sliding.map((r) => r.side).join(' and ') + ' foot moves more than ' + SLIDE_LIMIT + ' m while planted (the stride does not match the speed, or the foot is not pinned).' : moved ? ' No foot slides while planted.' : '');
 	return {
 		object: { uuid: root.uuid, name: String(root.name ?? '') },
 		seconds: r2(span),
 		frames: t.length,
-		body: { travel: r3(travel), speed: span > 0 ? r2(travel / span) : 0 },
+		body: { travel: r3(travel), speed: span > 0 ? r2(travel / span) : 0, ...(hipTravel > objectTravel && top ? { by: String(top.name) } : {}) },
 		feet: rows,
 		say
 	};

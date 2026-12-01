@@ -56,7 +56,21 @@ describe('96 R4 motion: one foot', () => {
 		expect(a.slide).toBeCloseTo(0.6, 3);
 	});
 
-	it('the floor is local: a walk up a ramp still finds its plants', () => {
+	it('a loop wrapping back is a jump, not a slide', () => {
+		const t = [0, 1, 2, 3, 4].map((i) => i / 60);
+		const p = [
+			[0, 0, 0],
+			[0.05, 0, 0],
+			[0.1, 0, 0],
+			[-0.4, 0, 0],
+			[-0.35, 0, 0]
+		];
+		const a = analyzeFoot(t, p);
+		expect(a.jumps).toBe(1);
+		expect(a.slide).toBeCloseTo(0.15, 3);
+	});
+
+		it('the floor is local: a walk up a ramp still finds its plants', () => {
 		const { t, p } = walk({ seconds: 3 });
 		const ramp = p.map((q) => [q[0], q[1] + q[0] * 0.2, q[2]]);
 		const a = analyzeFoot(t, ramp);

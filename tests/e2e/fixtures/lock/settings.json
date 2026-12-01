@@ -2357,6 +2357,111 @@
 					]
 				},
 				{
+					"name": "Gizmo style",
+					"controls": [
+						{
+							"kind": "select",
+							"id": "gizmo-style",
+							"label": "",
+							"where": "control",
+							"default": "Separate",
+							"disabled": false,
+							"options": [
+								"All in one",
+								"Puck",
+								"Separate",
+								"Box"
+							],
+							"state": "Box",
+							"effects": {
+								"storage": {
+									"gizmoStyle": "D"
+								},
+								"stores": {
+									"gizmoPrefs.activeGizmoStyle": "D",
+									"gizmoPrefs.gizmoStyle": "D",
+									"gizmoPrefs.handleSet": "all"
+								},
+								"html": [],
+								"body": [],
+								"dialogs": [],
+								"broadcasts": [],
+								"events": []
+							},
+							"scope": "device",
+							"restored": "Separate",
+							"storageAfterRestore": {},
+							"exercise": "done"
+						}
+					]
+				},
+				{
+					"name": "Handle size",
+					"controls": [
+						{
+							"kind": "segment",
+							"id": "gizmo-size-S",
+							"label": "Small",
+							"where": "control",
+							"default": false,
+							"disabled": false,
+							"state": true,
+							"effects": {
+								"storage": {
+									"gizmoSize": "S"
+								},
+								"stores": {
+									"gizmoPrefs.gizmoSize": "S"
+								},
+								"html": [],
+								"body": [],
+								"dialogs": [],
+								"broadcasts": [],
+								"events": []
+							},
+							"scope": "device",
+							"restored": false,
+							"storageAfterRestore": {},
+							"exercise": "done"
+						},
+						{
+							"kind": "segment",
+							"id": "gizmo-size-M",
+							"label": "Medium",
+							"where": "control",
+							"default": true,
+							"disabled": false,
+							"exercise": "skip"
+						},
+						{
+							"kind": "segment",
+							"id": "gizmo-size-L",
+							"label": "Large",
+							"where": "control",
+							"default": false,
+							"disabled": false,
+							"state": true,
+							"effects": {
+								"storage": {
+									"gizmoSize": "L"
+								},
+								"stores": {
+									"gizmoPrefs.gizmoSize": "L"
+								},
+								"html": [],
+								"body": [],
+								"dialogs": [],
+								"broadcasts": [],
+								"events": []
+							},
+							"scope": "device",
+							"restored": false,
+							"storageAfterRestore": {},
+							"exercise": "done"
+						}
+					]
+				},
+				{
 					"name": "Wheel diagnostics",
 					"controls": [
 						{
@@ -6659,112 +6764,6 @@
 								},
 								"stores": {
 									"showSimControls": true
-								},
-								"html": [],
-								"body": [],
-								"dialogs": [],
-								"broadcasts": [],
-								"events": []
-							},
-							"scope": "device",
-							"restored": false,
-							"storageAfterRestore": {},
-							"exercise": "done"
-						}
-					]
-				},
-				{
-					"name": "Gizmo style",
-					"controls": [
-						{
-							"kind": "select",
-							"id": "gizmo-style",
-							"label": "",
-							"where": "control",
-							"default": "Separate",
-							"disabled": false,
-							"options": [
-								"Auto",
-								"Separate",
-								"All in one",
-								"Touch puck",
-								"Box"
-							],
-							"state": "All in one",
-							"effects": {
-								"storage": {
-									"gizmoStyle": "B"
-								},
-								"stores": {
-									"gizmoPrefs.activeGizmoStyle": "B",
-									"gizmoPrefs.gizmoStyle": "B",
-									"gizmoPrefs.handleSet": "all"
-								},
-								"html": [],
-								"body": [],
-								"dialogs": [],
-								"broadcasts": [],
-								"events": []
-							},
-							"scope": "device",
-							"restored": "Separate",
-							"storageAfterRestore": {},
-							"exercise": "done"
-						}
-					]
-				},
-				{
-					"name": "Handle size",
-					"controls": [
-						{
-							"kind": "segment",
-							"id": "gizmo-size-S",
-							"label": "Small",
-							"where": "control",
-							"default": false,
-							"disabled": false,
-							"state": true,
-							"effects": {
-								"storage": {
-									"gizmoSize": "S"
-								},
-								"stores": {
-									"gizmoPrefs.gizmoSize": "S"
-								},
-								"html": [],
-								"body": [],
-								"dialogs": [],
-								"broadcasts": [],
-								"events": []
-							},
-							"scope": "device",
-							"restored": false,
-							"storageAfterRestore": {},
-							"exercise": "done"
-						},
-						{
-							"kind": "segment",
-							"id": "gizmo-size-M",
-							"label": "Medium",
-							"where": "control",
-							"default": true,
-							"disabled": false,
-							"exercise": "skip"
-						},
-						{
-							"kind": "segment",
-							"id": "gizmo-size-L",
-							"label": "Large",
-							"where": "control",
-							"default": false,
-							"disabled": false,
-							"state": true,
-							"effects": {
-								"storage": {
-									"gizmoSize": "L"
-								},
-								"stores": {
-									"gizmoPrefs.gizmoSize": "L"
 								},
 								"html": [],
 								"body": [],
@@ -13612,6 +13611,36 @@
 				]
 			},
 			{
+				"name": "Gizmo style",
+				"controls": [
+					{
+						"kind": "select",
+						"id": "gizmo-style",
+						"default": "Separate"
+					}
+				]
+			},
+			{
+				"name": "Handle size",
+				"controls": [
+					{
+						"kind": "segment",
+						"id": "gizmo-size-S",
+						"default": false
+					},
+					{
+						"kind": "segment",
+						"id": "gizmo-size-M",
+						"default": true
+					},
+					{
+						"kind": "segment",
+						"id": "gizmo-size-L",
+						"default": false
+					}
+				]
+			},
+			{
 				"name": "Wheel diagnostics",
 				"controls": [
 					{
@@ -15122,36 +15151,6 @@
 					{
 						"kind": "toggle",
 						"id": "show-sim-controls",
-						"default": false
-					}
-				]
-			},
-			{
-				"name": "Gizmo style",
-				"controls": [
-					{
-						"kind": "select",
-						"id": "gizmo-style",
-						"default": "Separate"
-					}
-				]
-			},
-			{
-				"name": "Handle size",
-				"controls": [
-					{
-						"kind": "segment",
-						"id": "gizmo-size-S",
-						"default": false
-					},
-					{
-						"kind": "segment",
-						"id": "gizmo-size-M",
-						"default": true
-					},
-					{
-						"kind": "segment",
-						"id": "gizmo-size-L",
 						"default": false
 					}
 				]

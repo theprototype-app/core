@@ -79,11 +79,20 @@ h.run(async () => {
 	const z2 = await rotationZ(A.page, uuid);
 	h.check(z1 !== z2 && z1 !== null, 'wave effect animates locally');
 
+	// the peer runs THIS page's modules with only hello's version changed. A list of hello alone
+	// (Phase 30, when hello was the only module) now reads as a peer missing the ten bundled
+	// defaults: ten "does not have" toasts pushed the mismatch out of the three-card stack.
 	await A.page.evaluate(() =>
-		window.__tp.test.v1.moduleSDK.checkModuleVersions([{ id: 'hello', version: '9.9.9' }])
+		window.__tp.test.v1.moduleSDK.checkModuleVersions(
+			window.__tp.test.v1.moduleSDK.loadedModules.map((m) => ({ id: m.id, version: m.id === 'hello' ? '9.9.9' : m.version }))
+		)
 	);
-	const toastShown = await A.page.getByText(/version differs/).first().isVisible().catch(() => false);
-	h.check(toastShown, 'version mismatch toast shown');
+	await h.eventually(
+		() => A.page.getByText(/version differs/).first().isVisible().catch(() => false),
+		(v) => v === true,
+		'version mismatch toast shown',
+		5000
+	);
 
 	const B = await h.setupPage(browser, 'B');
 	await h.connect(B, A, 14000); // object sync + nodesync round

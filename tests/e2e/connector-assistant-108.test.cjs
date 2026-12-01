@@ -299,11 +299,15 @@ h.run(async () => {
 	const gptCard = await page.evaluate(() => window.__tp.test.v1.personAsk.personAskDebug().open.at(-1) ?? null);
 	h.check(gptAsk?.result?.needsConfirm === true && gptAsk.result.choices?.includes('Always'), `ChatGPT's first hand-over asks for ChatGPT (${short(gptAsk?.result?.choices)})`);
 	h.check((await answerAsk('Always')) !== 'none', 'the person answers Always for ChatGPT');
+	// a play question left open by section 1 (its No did not land on a slow slot) is not this run's: only a NEW id counts
+	const openPlay = () => page.evaluate(() => window.__tp.test.v1.personAsk.personAskDebug().open.filter((q) => q.tool === 'play_mode'));
+	const leftover = (await openPlay()).map((q) => q.id);
+	if (leftover.length) console.log('   REPORT 6. ' + leftover.length + ' play question(s) already open before the run (left by an earlier section)');
 	const idG = 'a' + ++seq;
 	relay.call(idG, 'assistant_task', { task: 'PLAY6 start Play for me', confirmId: gptAsk?.result?.confirmId, wait: 10 }, 'edit', 'g_2');
 	// held after the run's play_mode answered: that answer is ChatGPT's own play question, never Claude's Always
-	await h.eventually(async () => (await page.evaluate(() => window.__tp.test.v1.personAsk.personAskDebug().open.map((q) => q.tool))).includes('play_mode'), (x) => x === true, 'the run\'s play_mode put up a question', 30000);
-	const playCard = await page.evaluate(() => window.__tp.test.v1.personAsk.personAskDebug().open.filter((q) => q.tool === 'play_mode').at(-1) ?? null);
+	await h.eventually(async () => (await openPlay()).some((q) => !leftover.includes(q.id)), (x) => x === true, 'the run\'s play_mode put up a question', 30000);
+	const playCard = (await openPlay()).filter((q) => !leftover.includes(q.id)).at(-1) ?? null;
 	// the NEWEST play toast is this question's (toasts append; a question's toast carries no id of its own). Never the
 	// first on the page: section 1's question (Claude's) was answered through the hook where its button was not
 	// clickable (a remote slot), which settles the question and leaves its toast listed, and that text names Claude

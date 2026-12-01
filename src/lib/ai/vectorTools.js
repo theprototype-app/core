@@ -14,6 +14,9 @@ export const VECTOR_TOOL_NAMES = ['create_vector'];
 
 const V3 = { type: 'array', items: { type: 'number' }, minItems: 3, maxItems: 3 };
 
+/** 110 row 5: on.snap, the same field on create_vector, extrude_shape and create_lathe */
+export const SNAP = { description: 'true or a radius in picture pixels (default 10): each point placed by eye moves onto the nearest strong edge of the picture, in the app' };
+
 export const VECTOR_AI_TOOLS = [
 	{
 		type: 'function',
@@ -29,7 +32,7 @@ export const VECTOR_AI_TOOLS = [
 					on: {
 						type: 'object',
 						description: 'path in a reference image\'s pixels. vertices and holes are then PICTURE PIXELS (x right, y down) and the shape lands on the picture; pass it as screenshot {reference} answered it. No position or rotation',
-						properties: { reference: { type: 'string' }, size: { type: 'number', description: 'the longest side of the picture the pixels are in' } }
+						properties: { reference: { type: 'string' }, size: { type: 'number', description: 'the longest side of the picture the pixels are in' }, snap: SNAP }
 					},
 					holes: { type: 'array', items: { type: 'array' }, description: 'closed path: outlines cut OUT of it (a window, the inside of a letter), in the units of vertices' },
 					width: { type: 'number', description: 'rect / ellipse, metres (default 1)' },
@@ -106,7 +109,13 @@ async function createVectorTool(args) {
 	if (a.on !== undefined) {
 		if (a.kind !== 'path') return { error: 'on: with kind path (your own outline, in the picture\'s pixels)' };
 		const ref = await import('./referenceTools.js');
-		onRef = ref.onReference(a.on, a.vertices, a.holes, { min: a.closed === false ? 2 : 3 });
+		// 110 row 5: on.snap moves the points placed by eye onto the picture's nearest strong edge first (app-side)
+		const hasHoles = Array.isArray(a.holes);
+		const snap = await ref.snapOnReference(a.on, Array.isArray(a.vertices) ? [a.vertices, ...(hasHoles ? a.holes : [])] : [], { closed: a.closed !== false });
+		if ('error' in snap) return { error: snap.error };
+		const vertices = snap.snapped ? snap.rings[0] : a.vertices;
+		const holes = snap.snapped && hasHoles ? snap.rings.slice(1) : a.holes;
+		onRef = ref.onReference(a.on, vertices, holes, { min: a.closed === false ? 2 : 3, snapped: snap.snapped });
 		if ('error' in onRef) return { error: onRef.error };
 		// a traced FILL has no stroke unless the call asks for one: a stroke is drawn half outside the outline, so the
 		// shape would stand that much proud of the picture's edge all round (measured: IoU 0.99 -> 0.93 with the default)

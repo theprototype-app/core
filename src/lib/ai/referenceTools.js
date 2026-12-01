@@ -7,6 +7,9 @@
 //                      back onto it (the AI's own trace, to check it)
 //   onReference        create_vector {on} / extrude_shape {on}: an outline given in the picture's pixels lands
 //                      on the plane, in the reference's frame and scale. Facts only: no pixel is read (Free)
+//   snapOnReference    on.snap (row 5): points placed by eye move onto the picture's nearest strong edge, app-side
+//                      (the pixels are read HERE and never leave: only points come back, so it is Free)
+//   latheOnReference   create_lathe {on: {reference, axis}} (row 4): a profile read off a side view
 //   edit_reference     the app tool behind the connector's assets {action: "reference"}: set, calibrate, level;
 //                      the owner's own tab only
 // It reads the rows this page HOLDS: its own, and the ones a peer shares with the session. A row that is not
@@ -20,7 +23,7 @@ import { calibratePatch, layFlatQuaternion, standUpQuaternion, rotationDegrees, 
 import { gateReferencePicture, pictureSummary } from './referenceAsk.js';
 import { callerOf } from '../agent/confirmCore.js';
 import { callerApp, gateOwner } from '../agent/confirmGate.js';
-import { REFERENCE_PICTURE_SIDE, pictureSize, sourceWindow, metresPerPixel, pixelToPlane, planeToPixel, gridStep, levelQuaternion } from './referenceCore.js';
+import { REFERENCE_PICTURE_SIDE, REFERENCE_PICTURE_MAX, pictureSize, sourceWindow, metresPerPixel, pixelToPlane, planeToPixel, gridStep, levelQuaternion, latheProfile, snapToEdge, snapRadius } from './referenceCore.js';
 
 export const REFERENCE_TOOL_NAMES = ['edit_reference'];
 
@@ -360,7 +363,7 @@ export async function referencePicture(opts) {
  *   screenshot answered as `on`; default 1024)
  * @param {any} outline `[[x, y], ...]` picture pixels
  * @param {any} holes `[[[x, y], ...], ...]` closed outlines cut out of it, picture pixels (optional)
- * @param {{min?: number, lift?: number, what?: string}} [o] `min` points of the outline (default 2: an open line);
+ * @param {{min?: number, lift?: number, what?: string, snapped?: any}} [o] `snapped`: snapOnReference's facts; `min` points of the outline (default 2: an open line);
  *   `lift`: how far off the picture the object's origin sits (a slab: half its depth); `what`: the outline's field name
  * @returns {{rings: number[][][], holes: number, position: any, quaternion: any, world: number[], facts: any} | {error: string}}
  *   rings in metres in the shape's own plane around its origin (the outline first, then the holes), x right, y up
@@ -404,7 +407,89 @@ export function onReference(on, outline, holes, o = {}) {
 			reference: u.id,
 			picture: size,
 			metresPerPixel: Number(metresPerPixel(u, size).toPrecision(5)),
+			...(o.snapped ? { snapped: o.snapped } : {}),
 			...(out ? { note: out + ' point(s) lie outside the picture (' + size[0] + ' x ' + size[1] + ' pixels): is on.size the size you were shown?' } : {})
+		}
+	};
+}
+
+/**
+ * 110 row 5: on.snap. Points placed BY EYE in the picture's pixels each move onto the nearest strong edge (referenceCore
+ * snapToEdge), read from the picture at full detail in this tab. Only points come back: no pixel leaves (Free).
+ * @param {any} on the call's `on` ({reference, size, snap}) @param {any[]} rings outlines in picture pixels (each [[x, y], ...])
+ * @param {{closed?: boolean}} [o] closed = outlines (default); false = one open run (its two ends stay)
+ * @returns {Promise<{rings: number[][][], snapped: {moved: number, of: number, meanPixels: number, radius: number} | null} | {error: string}>}
+ */
+export async function snapOnReference(on, rings, o = {}) {
+	const radius = snapRadius(on?.snap);
+	if (!radius) return { rings, snapped: null };
+	const found = rowOf(on?.reference);
+	if ('error' in found) return { error: 'on.reference: ' + found.error };
+	const u = found.u;
+	const size = sizeFor(u, on.size);
+	const ok = rings.every((r) => Array.isArray(r) && r.every((p) => Array.isArray(p) && Number.isFinite(p[0]) && Number.isFinite(p[1])));
+	if (!ok) return { rings, snapped: null }; // onReference says what is wrong with them
+	// read at the picture's own detail (up to the largest hand-over side), so a snap is finer than the pixels the AI saw
+	const win = sourceWindow(u);
+	const full = pictureSize(u, Math.min(REFERENCE_PICTURE_MAX, Math.round(Math.max(win.sw, win.sh, size[0], size[1]))));
+	let canvas;
+	try {
+		canvas = await drawWindow(u, full);
+	} catch (e) {
+		return { error: 'on.snap: ' + (/** @type {any} */ (e)?.message ?? 'the picture could not be read') };
+	}
+	const g = /** @type {CanvasRenderingContext2D} */ (canvas.getContext('2d', { willReadFrequently: true }));
+	const rgba = g.getImageData(0, 0, full[0], full[1]).data;
+	const k = full[0] / size[0];
+	let moved = 0;
+	let of = 0;
+	let sum = 0;
+	const out = rings.map((ring) => {
+		const s = snapToEdge(rgba, full[0], full[1], ring.map((/** @type {number[]} */ p) => [p[0] * k, p[1] * k]), { radius: radius * k, closed: o.closed !== false });
+		moved += s.moved;
+		of += ring.length;
+		sum += s.mean * s.moved;
+		return s.points.map((p) => [Math.round((p[0] / k) * 100) / 100, Math.round((p[1] / k) * 100) / 100]);
+	});
+	return { rings: out, snapped: { moved, of, meanPixels: moved ? Math.round((sum / moved / k) * 10) / 10 : 0, radius } };
+}
+
+/**
+ * 110 row 4: create_lathe {on: {reference, axis, size, snap}}. `profile` is then picture pixels along ONE side of a SIDE
+ * VIEW's outline, and `axis` the x pixel of the axis it turns about. The solid stands on the picture at its scale: its
+ * axis on the picture's axis line, the picture cutting it through the middle. Facts only, unless snap (row 5).
+ * @param {any} on @param {any} profile
+ * @returns {Promise<{profile: number[][], position: any, quaternion: any, facts: any} | {error: string}>}
+ */
+export async function latheOnReference(on, profile) {
+	if (!on || typeof on !== 'object' || typeof on.reference !== 'string' || !on.reference) return { error: 'on: {reference: id, axis: x pixel of the axis, size} (the id from list_scene {references: true}; size as the screenshot answered it)' };
+	const found = rowOf(on.reference);
+	if ('error' in found) return { error: 'on.reference: ' + found.error };
+	const u = found.u;
+	const size = sizeFor(u, on.size);
+	let pts = profile;
+	/** @type {any} */
+	let snapped = null;
+	if (on.snap && Array.isArray(pts)) {
+		const s = await snapOnReference(on, [pts], { closed: false });
+		if ('error' in s) return s;
+		pts = s.rings[0];
+		snapped = s.snapped;
+	}
+	const r = latheProfile(u, size, Number(on.axis), pts);
+	if ('error' in r) return r;
+	const placed = placeOnPlane(u, r.base, 0);
+	return {
+		profile: r.profile,
+		position: placed.position,
+		quaternion: placed.quaternion,
+		facts: {
+			reference: u.id,
+			picture: size,
+			metresPerPixel: Number(metresPerPixel(u, size).toPrecision(5)),
+			heightMetres: r.height,
+			radiusMetres: r.radius,
+			...(snapped ? { snapped } : {})
 		}
 	};
 }

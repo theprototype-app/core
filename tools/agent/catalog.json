@@ -1012,6 +1012,10 @@
 						"type": "number",
 						"description": "radians, default 2π (a full turn)"
 					},
+					"on": {
+						"type": "object",
+						"description": "a SIDE VIEW reference: {reference, axis, size, snap} as screenshot {reference} answered it; profile is then PICTURE PIXELS along one side of the outline and axis the x pixel it turns about. It stands on the picture at its scale; no position or rotation. snap: true moves each point onto the nearest edge"
+					},
 					"name": {
 						"type": "string"
 					},
@@ -1220,7 +1224,7 @@
 					},
 					"on": {
 						"type": "object",
-						"description": "{reference, size} as screenshot {reference} answered it: points and holes are then that picture's PIXELS (x right, y down) and the slab lies on the picture, in its frame and scale; no position or rotation"
+						"description": "{reference, size, snap} as screenshot {reference} answered it: points and holes are then that picture's PIXELS (x right, y down) and the slab lies on the picture, in its frame and scale; no position or rotation. snap: true moves each point onto the nearest edge"
 					},
 					"name": {
 						"type": "string"
@@ -2408,6 +2412,9 @@
 							"size": {
 								"type": "number",
 								"description": "the longest side of the picture the pixels are in"
+							},
+							"snap": {
+								"description": "true or a radius in picture pixels (default 10): each point placed by eye moves onto the nearest strong edge of the picture, in the app"
 							}
 						}
 					},
@@ -10635,6 +10642,10 @@
 									"type": "number",
 									"description": "radians, default 2π (a full turn)"
 								},
+								"on": {
+									"type": "object",
+									"description": "a SIDE VIEW reference: {reference, axis, size…"
+								},
 								"name": {
 									"type": "string"
 								},
@@ -10814,7 +10825,7 @@
 								},
 								"on": {
 									"type": "object",
-									"description": "{reference, size} as screenshot {reference} answered it…"
+									"description": "{reference, size, snap} as screenshot {reference} answered…"
 								},
 								"name": {
 									"type": "string"

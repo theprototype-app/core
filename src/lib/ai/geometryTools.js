@@ -393,6 +393,25 @@ function createLatheTool(createBase, args) {
 	return createParametric(createBase, 'Lathe', args, made.params);
 }
 
+/**
+ * 110 row 4: create_lathe {on: {reference, axis, size, snap}}: the profile is a SIDE VIEW's pixels along one side of its
+ * outline; the solid stands on the picture, at its scale (referenceTools.latheOnReference)
+ * @param {CreateBase} createBase @param {any} args
+ */
+async function createLatheOnReference(createBase, args) {
+	const ref = await import('./referenceTools.js');
+	const placed = await ref.latheOnReference(args.on, args.profile);
+	if ('error' in placed) return { error: placed.error };
+	const e = new THREE.Euler().setFromQuaternion(placed.quaternion, 'XYZ');
+	const { on: _on, ...rest } = args;
+	const call = { segments: 48, ...rest, profile: placed.profile, position: placed.position.toArray(), rotation: [e.x, e.y, e.z] };
+	const made = latheParamsOf(call);
+	if ('error' in made) return { error: made.error };
+	const out = createParametric(createBase, 'Lathe', call, made.params);
+	if (out.error || !out.created?.[0]?.uuid) return out;
+	return { ...out, on: placed.facts, changed: ref.changedByCreating([out.created[0].uuid], { points: placed.profile.length }), check: 'screenshot {reference: {id: "' + placed.facts.reference + '", overlay: "' + out.created[0].uuid + '"}} draws it over the picture' };
+}
+
 /** an extrusion's params from the agent's args, or the error @param {any} args @returns {{params: Record<string, any>} | {error: string}} */
 function extrudeParamsOf(args) {
 	const outline = points2(args?.points, 'points', 3, OUTLINE_MAX_POINTS);
@@ -432,7 +451,13 @@ async function extrudeShapeTool(createBase, args) {
 		const depth = args.depth === undefined ? 0.2 : Number(args.depth);
 		if (!Number.isFinite(depth) || depth <= 0 || depth > 100) return { error: 'depth: a positive number of metres (≤ 100)' };
 		const ref = await import('./referenceTools.js');
-		const placed = ref.onReference(args.on, args.points, args.holes, { min: 3, lift: depth / 2 + 0.003, what: 'points' });
+		// 110 row 5: on.snap moves the points placed by eye onto the picture's nearest strong edge first (app-side)
+		const hasHoles = Array.isArray(args.holes);
+		const snap = await ref.snapOnReference(args.on, Array.isArray(args.points) ? [args.points, ...(hasHoles ? args.holes : [])] : [], { closed: true });
+		if ('error' in snap) return { error: snap.error };
+		const points = snap.snapped ? snap.rings[0] : args.points;
+		const holes = snap.snapped && hasHoles ? snap.rings.slice(1) : args.holes;
+		const placed = ref.onReference(args.on, points, holes, { min: 3, lift: depth / 2 + 0.003, what: 'points', snapped: snap.snapped });
 		if ('error' in placed) return { error: placed.error };
 		const e = new THREE.Euler().setFromQuaternion(placed.quaternion, 'XYZ');
 		const { on: _on, ...rest } = args;
@@ -1244,6 +1269,7 @@ export async function geometryTool(name, args, createBase) {
 		case 'set_geometry':
 			return setGeometryTool(args);
 		case 'create_lathe':
+			if (args?.on !== undefined) return createLatheOnReference(createBase, args);
 			return createLatheTool(createBase, args ?? {});
 		case 'create_tube':
 			return createTubeTool(args ?? {});
@@ -1357,6 +1383,7 @@ export const GEOMETRY_AI_TOOLS = [
 					segments: { type: 'integer', description: 'around the axis, 3-128 (default 12; 32+ looks round)' },
 					phiStart: { type: 'number', description: 'radians' },
 					phiLength: { type: 'number', description: 'radians, default 2π (a full turn)' },
+					on: { type: 'object', description: 'a SIDE VIEW reference: {reference, axis, size, snap} as screenshot {reference} answered it; profile is then PICTURE PIXELS along one side of the outline and axis the x pixel it turns about. It stands on the picture at its scale; no position or rotation. snap: true moves each point onto the nearest edge' },
 					...PLACE
 				},
 				required: ['profile']
@@ -1405,7 +1432,7 @@ export const GEOMETRY_AI_TOOLS = [
 						anyOf: [{ type: 'boolean' }, { type: 'object', properties: { thickness: { type: 'number' }, size: { type: 'number' }, segments: { type: 'integer' } } }]
 					},
 					curveSegments: { type: 'integer', description: '1-32' },
-					on: { type: 'object', description: '{reference, size} as screenshot {reference} answered it: points and holes are then that picture\'s PIXELS (x right, y down) and the slab lies on the picture, in its frame and scale; no position or rotation' },
+					on: { type: 'object', description: '{reference, size, snap} as screenshot {reference} answered it: points and holes are then that picture\'s PIXELS (x right, y down) and the slab lies on the picture, in its frame and scale; no position or rotation. snap: true moves each point onto the nearest edge' },
 					...PLACE
 				},
 				required: ['points']

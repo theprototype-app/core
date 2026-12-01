@@ -46,9 +46,9 @@ export const MAX_ITEM_BYTES = 25 * 1024 * 1024;
  *
  * `owner` rides beside them: display provenance for a row somebody else published, in
  * cloudHooks.ownerStamp's three tiers.
- * @type {import('svelte/store').Writable<{id: string, name: string, parentId: string | null, share?: string, owner?: any, wasShared?: boolean}[]>} */
+ * @type {import('svelte/store').Writable<{id: string, name: string, parentId: string | null, share?: string, owner?: any, wasShared?: boolean, sharedBy?: any}[]>} */
 export const explorerFolders = writable([]);
-/** @type {import('svelte/store').Writable<{id: string, name: string, kind: string, folderId: string | null, size: number, hash: string, thumbnail: string | null, createdAt: number, imported?: boolean, share?: string, owner?: any, wasShared?: boolean}[]>} */
+/** @type {import('svelte/store').Writable<{id: string, name: string, kind: string, folderId: string | null, size: number, hash: string, thumbnail: string | null, createdAt: number, imported?: boolean, share?: string, owner?: any, wasShared?: boolean, sharedBy?: any}[]>} */
 export const explorerItems = writable([]);
 /**
  * 21-G7 — THE HIDDEN SHELF. Same record shape as `explorerItems`, same idb index
@@ -62,7 +62,7 @@ export const explorerItems = writable([]);
  * what keeps every existing call site working on a hidden version with no edit at all.
  * The record shape is the one `explorerItems` documents — an item MOVES between
  * the two lists and nothing else about it changes, R22-R1 share flags included.
- * @type {import('svelte/store').Writable<{id: string, name: string, kind: string, folderId: string | null, size: number, hash: string, thumbnail: string | null, createdAt: number, imported?: boolean, share?: string, owner?: any, wasShared?: boolean}[]>}
+ * @type {import('svelte/store').Writable<{id: string, name: string, kind: string, folderId: string | null, size: number, hash: string, thumbnail: string | null, createdAt: number, imported?: boolean, share?: string, owner?: any, wasShared?: boolean, sharedBy?: any}[]>}
  */
 export const hiddenItems = writable([]);
 /** selected folder id, null = library root, 'prefabs' = the virtual prefab folder */
@@ -624,7 +624,7 @@ const writing = new Map();
  * dedupe, the `imported` stamp and the thumbnail rule cannot drift between them; the
  * caller owns `persistIndex` because a batch import should write the index once.
  * @param {ArrayBuffer} buffer @param {string} name @param {string | null} folderId
- * @param {{kind?: string, type?: string, imported?: boolean, hash?: string, thumbnail?: string | null}} [meta]
+ * @param {{kind?: string, type?: string, imported?: boolean, hash?: string, thumbnail?: string | null, sharedBy?: any}} [meta]
  */
 async function writeItem(buffer, name, folderId, meta = {}) {
 	const hash = meta.hash ?? (await sha256(buffer));
@@ -652,7 +652,7 @@ async function writeItem(buffer, name, folderId, meta = {}) {
 
 /** @param {ArrayBuffer} buffer @param {string} name @param {string | null} folderId
  *  @param {{kind?: string, type?: string, imported?: boolean, hash?: string, thumbnail?: string | null,
- *    id?: string, share?: string, owner?: any}} meta
+ *    id?: string, share?: string, owner?: any, sharedBy?: any}} meta
  *  `thumbnail` (24-C1): a copy carries its source's, so a duplicate costs no decode.
  *  `id` (24-C2): the record is minted under a GIVEN uuid — a shared row's id is network
  *  identity, so a peer materialising the row must hold it under the same one (the
@@ -694,6 +694,9 @@ async function writeItemNow(buffer, name, folderId, meta) {
 		...(meta.imported ? { imported: true } : {}),
 		...(meta.share ? { share: meta.share } : {}),
 		...(meta.owner ? { owner: meta.owner } : {}),
+		// where the bytes came from, when that was another participant (shareDownload.js); LOCAL, and
+		// unlike `share`/`owner` nothing later clears it
+		...(meta.sharedBy ? { sharedBy: meta.sharedBy } : {}),
 		// 39 P4: a model's size (LOCAL — never published in the shared index, which carries
 		// hash/name/kind/folderId only)
 		...(facts.dims ? { dims: facts.dims } : {})
@@ -711,7 +714,7 @@ async function writeItemNow(buffer, name, folderId, meta) {
  * through `importFiles` / the duplicate resolver instead.
  * @param {ArrayBuffer} buffer @param {string} name
  * @param {string | null} folderId
- * @param {{imported?: boolean, allowDuplicate?: boolean, id?: string, share?: string, owner?: any, thumbnail?: string | null, kind?: string, type?: string}} [opts]
+ * @param {{imported?: boolean, allowDuplicate?: boolean, id?: string, share?: string, owner?: any, sharedBy?: any, thumbnail?: string | null, kind?: string, type?: string}} [opts]
  *   loose-scenes fix: stamp provenance — see `writeItem`. Absent means "this app minted
  *   it", so nothing already stored changes. `allowDuplicate` (24-C1): skip the hash dedupe
  *   and mint a SECOND record for bytes we already hold — a copy is a record, its bytes are
@@ -757,7 +760,7 @@ async function mintOnce(id, fn) {
 
 /** the body of addItemFromBytes, once any id lock is held
  * @param {ArrayBuffer} buffer @param {string} name @param {string | null} folderId
- * @param {{imported?: boolean, allowDuplicate?: boolean, id?: string, share?: string, owner?: any, thumbnail?: string | null, kind?: string, type?: string}} opts
+ * @param {{imported?: boolean, allowDuplicate?: boolean, id?: string, share?: string, owner?: any, sharedBy?: any, thumbnail?: string | null, kind?: string, type?: string}} opts
  * @param {string} wantId */
 async function addItemFromBytesNow(buffer, name, folderId, opts, wantId) {
 	if (wantId) {
@@ -779,6 +782,7 @@ async function addItemFromBytesNow(buffer, name, folderId, opts, wantId) {
 			return shelved;
 		}
 	}
+	const from = opts.sharedBy ? { sharedBy: opts.sharedBy } : {};
 	const thumb = {
 		...(opts.thumbnail !== undefined ? { thumbnail: opts.thumbnail } : {}),
 		...(opts.kind ? { kind: opts.kind } : {}),
@@ -792,9 +796,10 @@ async function addItemFromBytesNow(buffer, name, folderId, opts, wantId) {
 					...thumb,
 					...(wantId ? { id: wantId } : {}),
 					...(opts.share ? { share: opts.share } : {}),
-					...(opts.owner ? { owner: opts.owner } : {})
+					...(opts.owner ? { owner: opts.owner } : {}),
+					...from
 				})
-			: await writeItem(buffer, name, folderId, { hash, imported: !!opts.imported, ...thumb });
+			: await writeItem(buffer, name, folderId, { hash, imported: !!opts.imported, ...thumb, ...from });
 	await persistIndex();
 	return item;
 }
@@ -878,7 +883,12 @@ async function duplicateItemNow(id, opts, wantId) {
 		thumbnail: source.thumbnail ?? null,
 		...(wantId ? { id: wantId } : {}),
 		...(opts.share ? { share: opts.share } : {}),
-		...(opts.owner ? { owner: opts.owner } : {})
+		...(opts.owner ? { owner: opts.owner } : {}),
+		// a copy of somebody else's file is still their bytes; with no stamp (bytes that landed before
+		// stamps existed) it keeps an unnamed one: a row's claimed owner is never copied in as the sender
+		...(/** @type {any} */ (source).sharedBy || source.share === 'peer'
+			? { sharedBy: /** @type {any} */ (source).sharedBy ?? { id: '', name: '' } }
+			: {})
 	});
 	await persistIndex();
 	return item;

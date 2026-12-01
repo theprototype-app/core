@@ -200,8 +200,9 @@ h.run(async () => {
 				h.check(after.flash === word, `${tag} 2 ...and says which tool it is now ("${after.flash}", want "${word}")`);
 				h.check((await pose()) === before, `${tag} 2 ...and the tap moved, turned and resized nothing`);
 			}
+			// a picture per tool, each after a knob tap (move: after the tap that closes the cycle; the label shows)
+			if (process.env.GIZMO_SHOTS && i > 0) await page.screenshot({ path: `${process.env.GIZMO_SHOTS}/touch-${tag.replace(/\s+/g, '-')}-${mode}-after-tap.png` });
 			if (i === order.length - 1) break; // back to move: the cycle closes
-			if (process.env.GIZMO_SHOTS) await page.screenshot({ path: `${process.env.GIZMO_SHOTS}/touch-${tag.replace(/\s+/g, '-')}-${mode}.png` });
 			const kinds = [...TOOL_HANDLES[mode], 'knob'];
 			const part = await measure(page, HANDLES.filter((x) => kinds.includes(x[0])));
 			if (i === 0) console.log(`  ${tag}: canvas ${part.canvas[2]} x ${part.canvas[3]} css px, gizmo centre (${part.centre}), ${part.pxPerUnit} px per gizmo unit`);

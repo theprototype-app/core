@@ -22,9 +22,9 @@ const MOUSE_SLACK = 7;
 /** a finger's 44 px target, as a radius: the touch layout's knob and plane squares take every press this near
  * their centre (an invisible area round a slim drawing), except one ON another handle's drawing */
 const TOUCH_ZONE = 23;
-/** the tool the knob switches to on a tap (the touch layout) */
+/** the tool the knob switches to on a tap (the touch layout) @type {Record<string, string>} */
 const NEXT_TOOL = { translate: 'rotate', rotate: 'scale', scale: 'translate' };
-/** the toolbar's own words for the tools */
+/** the toolbar's own words for the tools @type {Record<string, string>} */
 const TOOL_WORD = { translate: 'Move', rotate: 'Rotate', scale: 'Scale' };
 
 const _v1 = new THREE.Vector3();

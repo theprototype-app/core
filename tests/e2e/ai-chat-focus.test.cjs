@@ -185,14 +185,23 @@ h.run(async () => {
 	await input.click().catch(() => {});
 	typed = '';
 	const watch = [];
+	const userTurns = () => page.evaluate(() => { let m = []; window.__tp.test.v1.aiAssistant.aiMessages.subscribe((v) => (m = v))(); return m.filter((x) => x.role === 'user').length; });
+	const usersBefore = await userTurns();
+	let enterMid = null;
 	for (const word of ['and ', 'then ', 'make ', 'it ', 'red ']) {
 		await type(word);
 		watch.push(await state());
+		if (word === 'then ') {
+			// Enter while the Assistant works: nothing is sent, the words stay for after the run
+			await page.keyboard.press('Enter');
+			enterMid = { ...(await state()), users: await userTurns() };
+		}
 		await page.waitForTimeout(500);
 	}
 	const after3 = await state();
 	h.check(turn >= 3, `premise: the Assistant ran its tools while the person typed (${turn} model turns)`);
 	h.check(watch.every((s) => s.focused), `the composer kept the focus through the Assistant's run (${short(watch.map((s) => s.active + (s.disabled ? '/disabled' : '')))})`);
+	h.check(enterMid?.value === 'and then ' && enterMid.users === usersBefore, `Enter during the run sends nothing and keeps the text (${short(enterMid)}, ${usersBefore} user turns before)`);
 	h.check(after3.value === typed, `every character typed during the run is in the field (${JSON.stringify(after3.value)} vs ${JSON.stringify(typed)})`);
 
 	log = await page.evaluate(() => /** @type {any} */ (window).__focusLog);

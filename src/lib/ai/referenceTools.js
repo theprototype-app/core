@@ -13,7 +13,9 @@ import { get } from 'svelte/store';
 import { globalScene, objectsGroup } from '../../stores/sceneStore';
 import { userdata } from '../../stores/appStore.js';
 import { underlays, underlayHeight, isMine, updateUnderlay } from '../underlays';
-import { gateReferencePicture } from './referenceAsk.js';
+import { gateReferencePicture, pictureSummary } from './referenceAsk.js';
+import { callerOf } from '../agent/confirmCore.js';
+import { callerApp, gateOwner } from '../agent/confirmGate.js';
 import { REFERENCE_PICTURE_SIDE, pictureSize, sourceWindow, metresPerPixel, pixelToPlane, planeToPixel, gridStep, latheProfile } from './referenceCore.js';
 
 export const REFERENCE_TOOL_NAMES = ['edit_reference'];
@@ -101,19 +103,25 @@ export const wantsReferencePicture = (o) => o?.reference !== undefined || o?.ref
  *   {references}  screenshot {references: true}: the ids the frame may draw, and the ones left out with the reason
  * @param {any} o the screenshot call's arguments
  * @param {any} toolOpts the call's own tool options (who it is)
- * @param {Parameters<typeof gateReferencePicture>[3]} [deps]
  * @returns {Promise<{answer: any} | {one: true} | {references: {ids: string[], notShown: {id: string, name: string, why: string}[]}}>}
  */
-export async function referenceShotGate(o, toolOpts, deps) {
+export async function referenceShotGate(o, toolOpts) {
+	const caller = callerOf(toolOpts);
+	const who = { app: callerApp(caller), caller };
+	// another person's reference: its owner is asked, in their own tab (the relay, confirmGate.gateOwner)
+	const deps = {
+		askOwner: (/** @type {any} */ args, /** @type {any} */ u, /** @type {{label: string, caller: any}} */ ctx) =>
+			gateOwner('screenshot', args, { summary: pictureSummary(ctx.label, [u]), apply: () => ({ allowed: true }) }, ctx.caller, { peer: String(u.owner), ref: String(u.id) })
+	};
 	if (o?.reference !== undefined || String(o?.view ?? '').toLowerCase() === 'reference') {
 		const id = typeof o.reference === 'string' ? o.reference : o.reference?.id;
 		const found = rowOf(id);
 		if ('error' in found) return { answer: { error: 'reference: ' + found.error } };
-		const g = await gateReferencePicture(o, { rows: [found.u] }, toolOpts, deps);
+		const g = await gateReferencePicture(o, { rows: [found.u] }, who, deps);
 		return 'answer' in g ? g : { one: true };
 	}
 	// the frame as the person sees it: only the references that are switched on
-	const g = await gateReferencePicture(o, { rows: get(underlays).filter((u) => u.visible !== false), all: true }, toolOpts, deps);
+	const g = await gateReferencePicture(o, { rows: get(underlays).filter((u) => u.visible !== false), all: true }, who, deps);
 	return 'answer' in g ? g : { references: { ids: g.ids, notShown: g.notShown } };
 }
 

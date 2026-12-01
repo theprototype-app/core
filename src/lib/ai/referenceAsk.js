@@ -9,20 +9,25 @@
 // Who is asked is decided by whose ROW it is, never by the kind of page:
 //   my row, a person's tab (a connector app, the assistant)   a card in THIS tab: Yes / Always for my references / No
 //   my row, an agent page                                    allowed: its own picture, nobody at its screen
-//   another person's row (shared with the session)           its OWNER is asked, in the owner's own tab (confirmGate)
+//   another person's row (shared with the session)           its OWNER is asked, in the owner's own tab: the asker's
+//                                                            half is confirmGate.gateOwner, the owner's half is
+//                                                            ownerPictureAsk below (Yes / All my shared references
+//                                                            (this session) / No, remembered for this page only: a
+//                                                            guest's id lasts one session)
 //
 // Yes = this reference for this app, kept on this device (localStorage) until taken back. Always = every reference
 // I own, for this app. No = kept for this page: the app is not asked again and again. The facts never ask.
 //
 // The answers live HERE and not in showGrants.js: that store's kinds are a closed list other features pin. A Settings
 // row to see and take these back is not in this lane: referenceGrants() / revokeReferenceGrants() are what it calls.
+// Imports nothing of confirmGate (which imports THIS module for the owner's half): who the call is comes in as `who`.
 
 import { get } from 'svelte/store';
 import { safeStorage } from '../safeStorage';
-import { userdata } from '../../stores/appStore.js';
+import { userdata, showToast } from '../../stores/appStore.js';
+import { underlays } from '../underlays';
 import { askPerson } from './personAsk.js';
-import { callerOf } from '../agent/confirmCore.js';
-import { callerApp } from '../agent/confirmGate.js';
+import { registerDebugHook } from '../debugHookRegistry.js';
 
 export const REFERENCE_GRANTS_KEY = 'reference:pictureGrants';
 /** how many apps, and how many references an app, the kept answers hold (the oldest go first) */
@@ -72,7 +77,7 @@ const pageYes = new Map();
 /** this page's No answers, `app \n row key` @type {Set<string>} */
 const pageNo = new Set();
 /** the suites' view */
-const debug = { asked: 0, allowed: 0, refused: 0 };
+const debug = { asked: 0, allowed: 0, refused: 0, ownerAsked: 0 };
 
 /** a row's key in the answers: my row is its id; another person's is theirs, by their connection @param {any} u */
 export const rowKey = (u) => (u?.owner ? String(u.owner) + '/' : '') + String(u?.id ?? '');
@@ -210,14 +215,15 @@ const noText = (/** @type {string} */ label, /** @type {any} */ u) =>
  * and named in `notShown`, and only this person's own are asked for (in one card).
  * @param {any} args the screenshot call's own arguments (`confirmId`, `wait` are read here)
  * @param {{rows: any[], all?: boolean}} want
- * @param {{owner?: unknown, by?: unknown, person?: unknown} | null} [opts] the call's own tool options (who it is)
+ * @param {{app: string, caller?: {connector: boolean, owner: string, who?: string}}} who the call's own identity:
+ *   `app` = confirmGate.callerApp (`connector:<name>` | `agent` | `assistant`), `caller` = confirmCore.callerOf
  * @param {{askOwner?: (args: any, u: any, ctx: {app: string, label: string, caller: any}) => Promise<any>}} [deps]
  *   `askOwner` relays the question to the row's owner (confirmGate.gateOwner): `{allowed: true}` or the answer to give
  * @returns {Promise<{ok: true, ids: string[], notShown: {id: string, name: string, why: string}[]} | {answer: any}>}
  */
-export async function gateReferencePicture(args, want, opts, deps = {}) {
-	const caller = callerOf(opts);
-	const app = callerApp(caller);
+export async function gateReferencePicture(args, want, who, deps = {}) {
+	const caller = who.caller;
+	const app = who.app;
 	const label = appLabel(app, caller);
 	const rows = want.rows ?? [];
 	const sort = () => {
@@ -284,12 +290,69 @@ export async function gateReferencePicture(args, want, opts, deps = {}) {
 	return { answer: await askPerson('screenshot', about, q) };
 }
 
+// ---------------------------------------------------------------- the OWNER's half: a peer's AI app asks to see mine
+
+/** what this page answered a guest's app: `peer \n app` -> the references it may see (`all` = every shared one)
+ * @type {Map<string, {all: boolean, refs: Set<string>, no: Set<string>}>} */
+const guests = new Map();
+const MAX_GUESTS = 50;
+
+/**
+ * A peer's AI app asks to see a reference image THIS person holds (the relay's owner side, confirmGate.handleConfirmRelay).
+ * The row is looked up HERE, among this person's own rows that are shared with the session: the card names the image by
+ * this tab's own record, never by a word the asker sent, and a row that is not this person's or not shared is refused
+ * in one sentence (which of the two is not said). The answer is this page's memory, per asking peer and app.
+ * @param {{from: string, fromName: string, who: string, ref: unknown}} q `who`: the asker's app in its own words
+ *   ("Claude", "agent", "assistant"), already cleaned for a card
+ * @param {(allow: boolean, error?: string) => void} answer
+ * @returns {boolean} true = a card is on the screen (the caller counts it against the asker's open questions)
+ */
+export function ownerPictureAsk(q, answer) {
+	const ref = typeof q.ref === 'string' ? q.ref : '';
+	const u = ref ? get(underlays).find((r) => !(/** @type {any} */ (r).owner) && r.id === ref && r.shared === true) : null;
+	if (!u) {
+		answer(false, 'that reference image is not shared with the session');
+		return false;
+	}
+	const key = q.from + '\n' + q.who;
+	let g = guests.get(key);
+	if (g && (g.all || g.refs.has(ref))) {
+		answer(true);
+		return false;
+	}
+	if (g?.no.has(ref)) {
+		answer(false, 'the person who holds it said no in this session');
+		return false;
+	}
+	if (!g) {
+		if (guests.size >= MAX_GUESTS) guests.delete(guests.keys().next().value ?? '');
+		g = { all: false, refs: new Set(), no: new Set() };
+		guests.set(key, g);
+	}
+	const mem = g;
+	const asker = q.who === 'agent' ? q.fromName : q.fromName + '\'s ' + q.who;
+	debug.ownerAsked++;
+	showToast(
+		asker + ' wants to see your reference image ' + nameOf(u) + '. The picture goes from here to that AI app.',
+		[
+			{ label: 'Yes', action: () => { mem.refs.add(ref); answer(true); } },
+			{ label: 'All my shared references (this session)', action: () => { mem.all = true; answer(true); } },
+			{ label: 'No', action: () => { mem.no.add(ref); answer(false, 'the person who holds it said no'); } }
+		],
+		{ keep: true }
+	);
+	return true;
+}
+
 /** the suites' view (and their reset) @param {{reset?: boolean}} [o] */
 export function referenceAskDebug(o) {
 	if (o?.reset) {
 		pageYes.clear();
 		pageNo.clear();
-		debug.asked = debug.allowed = debug.refused = 0;
+		guests.clear();
+		debug.asked = debug.allowed = debug.refused = debug.ownerAsked = 0;
 	}
-	return { ...debug, kept: referenceGrants(), pageYes: [...pageYes].map(([app, set]) => ({ app, references: [...set] })), pageNo: [...pageNo] };
+	return { ...debug, kept: referenceGrants(), pageYes: [...pageYes].map(([app, set]) => ({ app, references: [...set] })), pageNo: [...pageNo], guests: [...guests].map(([k, g]) => ({ key: k, all: g.all, references: [...g.refs], no: [...g.no] })) };
 }
+
+registerDebugHook('referenceAsk', { state: referenceAskDebug, grants: referenceGrants, revoke: revokeReferenceGrants });

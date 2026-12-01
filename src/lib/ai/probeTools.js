@@ -16,6 +16,7 @@ import { objectsGroup } from '../../stores/sceneStore.js';
 import { scenePhysicsGround } from '$lib/scenePhysics.js';
 import { waterVolumes, isWaterBlob } from '$lib/water/volumes.js';
 import { waterHoles } from '$lib/sim/groundHoles.js';
+import { relateScene, measureScene, RELATE_MAX } from './relateCore.js'; // 110: two things related, measure
 
 export const PROBE_TOOL_NAMES = ['probe'];
 export const PROBE_MAX_POINTS = 64;
@@ -111,6 +112,9 @@ export function probeScene(group, args, env = {}) {
 	const a = args && typeof args === 'object' ? args : {};
 	const include = a.include === undefined ? 'solid' : a.include;
 	if (include !== 'solid' && include !== 'all') return { error: 'include: "solid" (default: water and trigger volumes are looked through) or "all"' };
+	// 110: how two things stand to each other, and a measurement (relateCore.js)
+	if (a.relate !== undefined) return relateScene(group, a.relate, { ground: env.ground?.enabled ? (Number.isFinite(env.ground.height) ? /** @type {number} */ (env.ground.height) : 0) : null });
+	if (a.measure !== undefined) return measureScene(group, a.measure);
 	group.updateWorldMatrix(true, true);
 	const inv = new THREE.Matrix4().copy(group.matrixWorld).invert();
 	const ray = new THREE.Raycaster();
@@ -156,7 +160,7 @@ export function probeScene(group, args, env = {}) {
 		const bad = a.points.findIndex((/** @type {any} */ p) => !isVec(p, 2) && !isVec(p, 3));
 		if (bad >= 0) return { error: 'points[' + bad + ']: [x, z]' };
 		pts = a.points;
-	} else return { error: 'give at: [x, z], points: [[x, z], …] or ray: {from, dir}' };
+	} else return { error: 'give at: [x, z], points: [[x, z], …], ray: {from, dir}, relate: [a, b] or measure: [a, b]' };
 
 	const box = new THREE.Box3().setFromObject(group);
 	const topY = box.isEmpty() ? 10 : box.max.y + ABOVE;
@@ -235,7 +239,12 @@ export const PROBE_AI_TOOLS = [
 				PROBE_MAX_POINTS +
 				') for many (a row of posts, a path), ray: {from, dir, max} for the first thing a ray meets (what is in front of a door, under a lamp). ' +
 				'Water bodies and trigger volumes are looked through unless include is "all". ' +
-				'probe answers "what is under this point"; list_scene {near} answers "which objects are around here".',
+				'probe answers "what is under this point"; list_scene {near} answers "which objects are around here". ' +
+				'RELATE and MEASURE, as numbers (no picture needed): relate: [a, b] = how a stands to b: relation (on, above, under, in front of, behind, left of, right of, against, overlapping, inside, around, sunk into, apart), distance, gap [x, y, z] between their boxes (below 0 = they overlap on that axis), clearance, a in b\'s own frame (inB {along, across, up} from b\'s centre, gapInB = the gap to b\'s faces), each one\'s size, up axis, tiltDeg and lies (flat / upright / tilted), and say = the sentence. b may be "ground" (is it flat on the ground, floating, sunk). relate: [a1, a2, …, b] (up to ' +
+				RELATE_MAX +
+				') = each against the LAST plus the row they make: straight, even, spacing, angleToB, sameGap. ' +
+				'measure: [a, b] = distance, delta [x, y, z], level distance, pitchDeg / yawDeg of the line (two objects: also gap, clearance, turnDeg); a third thing = angleDeg at b; one object alone = its width / height / depth and its named points. ' +
+				'A thing is an object uuid (or name), a point [x, y, z] or a NAMED POINT "uuid:top" (center, top, bottom, front, back, left, right, origin, or joined: "uuid:top-front-left"). Front is the object\'s own +Z, top its side that is up; an object stands for its box.',
 			parameters: {
 				type: 'object',
 				properties: {
@@ -256,6 +265,8 @@ export const PROBE_AI_TOOLS = [
 						},
 						required: ['from', 'dir']
 					},
+					relate: { type: 'array', minItems: 2, maxItems: RELATE_MAX, items: {}, description: '[a, b]: how a stands to b, as words and numbers; a thing = uuid, [x, y, z] or "uuid:top"; b may be "ground"; more than two = each against the last, and their row' },
+					measure: { type: 'array', minItems: 1, maxItems: 3, items: {}, description: '[a, b]: distance and angles between two things (a third = the angle at b; one object = its size and named points)' },
 					include: {
 						type: 'string',
 						enum: ['solid', 'all'],
@@ -269,4 +280,4 @@ export const PROBE_AI_TOOLS = [
 
 /** one line of the assistant's system prompt */
 export const PROBE_PROMPT =
-	'\nprobe {at: [x, z]} reads the ground height and the water under a point (read-only): use its y to stand things on terrain, water.surface to float them.';
+	'\nprobe {at: [x, z]} reads the ground height and the water under a point (read-only): use its y to stand things on terrain, water.surface to float them. probe {relate: [a, b]} says how two things stand to each other (on, in front of, overlapping, by how much; b may be "ground") and probe {measure: [a, b]} the distance (a thing: uuid, [x, y, z] or "uuid:top"): check a placement with these numbers, not with a picture.';

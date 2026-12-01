@@ -21,7 +21,7 @@
 import { BRIDGE_TOOLS, CONNECTOR_BLOCKED_TOOLS, MAX_IN_FLIGHT, MAX_WAIT_MS, answerFrame } from './protocol.js';
 import { validateArgs } from './argsSchema.js';
 import { READ_ONLY_TOOLS } from '../agent/agentCore.js';
-import { personToolReads } from '../ai/personToolNames.js';
+import { personToolReads, PERSON_READ_CALLS } from '../ai/personToolNames.js';
 import { INNER_LEFT_OUT } from './handoverCore.js';
 
 /** screenshot sizes a connector may ask for (the Worker refuses images over 2 MB of base64) */
@@ -115,6 +115,12 @@ export const helpHint = (tool, ownTool) => (ownTool ? '' : ' Every field of it: 
 
 /** tools that change nothing: allowed under a read scope */
 const READ_TOOLS = new Set([...READ_ONLY_TOOLS, ...BRIDGE_TOOLS, 'where_are_users']);
+/** 107b-int-3: every call a read scope may make, from the catalog itself (READ_TOOLS with no arguments + one call per
+ * personToolReads branch): what the read-scope id scan walks, so a tool added later is scanned too
+ * @returns {[string, Record<string, any>][]} */
+export function readScopeCalls() {
+	return [...[...READ_TOOLS].map((t) => /** @type {[string, Record<string, any>]} */ ([t, {}])), ...PERSON_READ_CALLS.filter(([t, a]) => personToolReads(t, a))];
+}
 
 /** @param {any} t */
 const nameOf = (t) => String(t?.function?.name ?? t?.name ?? '');
@@ -126,13 +132,20 @@ const PROBE_WAIT_MS = 3000;
 
 /**
  * 107b-int-3 (claude:9): a reply to a look-only connection names only the person, EVERYWHERE. Every string (and object
- * key) in the reply has each of `ids` (any case, as a whole word) replaced by "another person": a status's recent log
+ * key) in the reply has each of `ids` (any case, as a whole word, and its UI short forms) replaced by "another person": a status's recent log
  * lines, a tool's notes, a list's fields. An image's bytes are passed through. Pure, exported for the unit test.
  * @param {any} value @param {string[]} ids
  */
 export function scrubLookOnly(value, ids) {
 	const esc = (/** @type {string} */ v) => v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-	const words = [...new Set(ids.map((x) => String(x ?? '').trim()).filter((x) => x.length >= 2))];
+	// every form an id takes in text: the whole id and the short forms the UI shows (its first 6 / 5 characters,
+	// shortPeer / peerLabel / agentChat), any case; one replacement for all of them, so two lines cannot be linked
+	const forms = ids.flatMap((x) => {
+		const w = String(x ?? '').trim();
+		return w.length >= 2 ? [w, ...(w.length > 6 ? [w.slice(0, 6)] : []), ...(w.length > 5 ? [w.slice(0, 5)] : [])] : [];
+	});
+	// longest first, so the whole id is replaced before a short form of it could match inside
+	const words = [...new Set(forms)].sort((x, y) => y.length - x.length);
 	if (!words.length) return value;
 	const re = new RegExp('(^|[^\\p{L}\\p{N}_])(?:' + words.map(esc).join('|') + ')(?![\\p{L}\\p{N}_])', 'giu');
 	const str = (/** @type {string} */ t) => (t.length > 20000 && /^(data:|[A-Za-z0-9+/=]+$)/.test(t.slice(0, 64)) ? t : t.replace(re, '$1another person'));
@@ -260,7 +273,6 @@ export function createDispatcher(deps) {
 		deps.send(answerFrame(id, answer));
 	}
 
-	/** @param {string} code @param {string} message */
 	/** every other person's id this tab knows of: the roster, the open links and the host now, and everyone it has
 	 * had a link to (connectionState.metPeerIds, via deps.metPeerIds), minus the person's own */
 	const otherIds = () => {
@@ -280,6 +292,7 @@ export function createDispatcher(deps) {
 		];
 		return ids.filter((x) => typeof x === 'string' && x && x.toLowerCase() !== String(me ?? '').toLowerCase());
 	};
+	/** @param {string} code @param {string} message */
 	// 107-int (claude:9): EVERY error frame goes through the scrub — no other person's id or name, no file path
 	const fail = (code, message) => ({ error: { code, message: scrubErrorText(message, deps.others?.() ?? []) } });
 
@@ -317,6 +330,9 @@ export function createDispatcher(deps) {
 		// the person it acts as, and only a COUNT of everyone else (no other person's id or name, the host's included)
 		const look = scope === 'read';
 		const counted = look && Array.isArray(rest.peers);
+		// 107b-int-3 (claude:9): a status reply to any non-edit scope has no business carrying the tab log (the logs tool
+		// still reads it, through the look-only scrub)
+		if (scope !== 'edit') delete rest.logs;
 		if (look) {
 			delete rest.peers;
 			if (rest.host != null && rest.host !== you?.peerId) delete rest.host;

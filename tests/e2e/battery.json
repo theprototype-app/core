@@ -564,6 +564,7 @@
 		"connector-play-107b": 200,
 		"connector-assistant-108": 150,
 		"connector-perf-107b": 150,
+		"connector-read-ids-107b": 300,
 		"connector-join": 120,
 		"connector-layout-107b": 150,
 		"connector-look-107": 200,

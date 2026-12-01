@@ -553,13 +553,13 @@ function schedule(lights, scene, camera, force) {
 
 // ---- the install ----------------------------------------------------------------------------------------------
 
+/** renderers whose context-restore listener is wired (once per renderer, not per shadow map) */
+const restoreWired = new WeakSet();
+
 /**
  * Wrap this renderer's shadow pass. Once per renderer (a restored context or a renderer switch makes a new one).
  * @param {any} renderer @returns {boolean}
  */
-/** renderers whose context-restore listener is wired (once per renderer, not per shadow map) */
-const restoreWired = new WeakSet();
-
 export function installShadowUpdates(renderer) {
 	const sm = renderer?.shadowMap;
 	if (!sm || typeof sm.render !== 'function' || sm.__shadowUpdates) return false;

@@ -6,7 +6,8 @@
 //   other people's ids in every place they can live (presence, selection, edits, chat, logs). Every read-scope tool
 //   is called with scope 'read' and its whole reply is scanned for A's and C's ids (any case); a hit prints its JSON
 //   path. The same calls with scope 'edit' are the positive control: there the ids DO appear (the scan can see them).
-//   READ_IDS_RECORD=1 = record only (no checks; for a run against an older build).
+//   READ_IDS_RECORD=1 = record only (no checks; for a run against an older build, with READ_IDS_CALLS = a JSON list of
+//   [tool, args] when that build has no readScopeCalls on its debug hooks).
 //
 // Run: APP_URL='https://theprototype.app:5890/' npm run e2e -- connector-read-ids-107b
 const h = require('./helpers.cjs');
@@ -31,49 +32,9 @@ function idPaths(v, ids, at = '$', out = []) {
 	return out;
 }
 
-// every tool a read scope may call (dispatcher READ_TOOLS = agentCore READ_ONLY_TOOLS + status / screenshot /
-// wait_for_edit + where_are_users, and personToolReads' read actions), with arguments that make it answer
-const CALLS = [
-	['status', {}],
-	['where_are_users', {}],
-	['screenshot', { size: 64 }],
-	['wait_for_edit', { timeout_ms: 1500 }],
-	['list_scene', {}],
-	['describe_node_types', {}],
-	['what_can_you_do', {}],
-	['list_materials', {}],
-	['get_material', {}],
-	['describe_shader_nodes', {}],
-	['get_post', {}],
-	['list_hud', {}],
-	['get_environment', {}],
-	['search_assets', { query: 'box' }],
-	['inspect_runtime', {}],
-	['validate_scene', {}],
-	['logs', {}],
-	['probe', {}],
-	['list_sequences', {}],
-	['list_clips', {}],
-	['uv_islands', {}],
-	['check_shapes', {}],
-	['shader_glsl', {}],
-	['files', { action: 'list' }],
-	['files', { action: 'find', query: 'a' }],
-	['scene', { action: 'list' }],
-	['scene', { action: 'versions' }],
-	['show', { action: 'panels' }],
-	['show', { action: 'layout', state: 'list' }],
-	['show', { action: 'view', state: 'list' }],
-	['ui_state', {}],
-	['scene_stats', {}],
-	['rig', { action: 'list' }],
-	['animate_parts', { action: 'joints' }],
-	['flow_debug', { do: 'status' }],
-	['perf_recording', { do: 'status' }],
-	['perf_recording', { do: 'list' }],
-	['play_mode', { do: 'status' }],
-	['ui_tree', {}]
-];
+// the calls come from the catalog (dispatcher.readScopeCalls: READ_TOOLS + one call per personToolReads branch), so a
+// read tool added later is scanned with nobody remembering; a few get arguments that make them answer
+const ARGS = { screenshot: { size: 64 }, wait_for_edit: { timeout_ms: 1500 }, search_assets: { query: 'box' } };
 
 const peerIdOf = (peer) => peer.page.evaluate(() => { let p; window.__tp.test.v1.peers.subscribe((v) => (p = v))(); return p?.peer?.id ?? null; });
 
@@ -109,6 +70,9 @@ h.run(async () => {
 	await h.eventually(() => connectorPhase(B), (p) => p === 'connected', 'B connected to Claude', 15000);
 	await B.page.waitForTimeout(2000);
 
+	if (!process.env.READ_IDS_CALLS) await h.eventually(() => B.page.evaluate(() => typeof window.__tp?.test?.v1?.connectorDispatcher?.readScopeCalls === 'function'), (x) => x === true, 'the read-scope call list is on the debug hooks', 30000);
+	const CALLS = (process.env.READ_IDS_CALLS ? JSON.parse(process.env.READ_IDS_CALLS) : await B.page.evaluate(() => window.__tp.test.v1.connectorDispatcher.readScopeCalls())).map(([t, a]) => [t, Object.keys(a).length ? a : ARGS[t] ?? {}]);
+	h.check(CALLS.length >= 30 && CALLS.some(([t]) => t === 'status') && CALLS.some(([t]) => t === 'logs'), `the catalog lists ${CALLS.length} read-scope calls (status and logs among them)`);
 	const others = [aId, cId];
 	let k = 0;
 	const ask = async (tool, args, scope) => {

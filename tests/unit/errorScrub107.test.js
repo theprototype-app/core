@@ -90,6 +90,9 @@ describe('a look-only reply names nobody but the person', () => {
 		expect(r.logs[0].text).toBe('another person has approved your connection request.');
 		expect(r.keep).toBe('c186bx');
 		expect(r.img).toBe(img);
+		// the short forms the UI shows (first 6 / 5 characters, any case), one replacement for all
+		const long = scrubLookOnly({ t: 'K7QZ2M4X approved; K7QZ2M has approved; k7qz2 undid "move"; K7QZ2M4Xa stays' }, ['k7qz2m4x']);
+		expect(long.t).toBe('another person approved; another person has approved; another person undid "move"; K7QZ2M4Xa stays');
 	});
 	const run = async (/** @type {'read'|'edit'} */ scope) => {
 		/** @type {any[]} */
@@ -105,7 +108,7 @@ describe('a look-only reply names nobody but the person', () => {
 			send: (/** @type {string} */ t) => sent.push(JSON.parse(t)),
 			visible: () => true,
 			encodeShot: async () => null,
-			you: () => ({ peerId: 'me001', name: 'Me' }),
+			you: () => ({ peerId: 'me001', name: 'Me', role: /** @type {'editor'} */ ('editor'), inVR: false }),
 			others: () => [],
 			metPeerIds: () => ['zz99q', 'me001']
 		});
@@ -118,7 +121,8 @@ describe('a look-only reply names nobody but the person', () => {
 		const look = JSON.stringify(await run('read'));
 		expect(look).not.toMatch(/ab12c|zz99q/i);
 		expect(look).toMatch(/me001/);
-		expect(look).toMatch(/another person has approved/);
+		// a non-edit status carries no tab log at all; the read tool still answers (scrubbed)
+		expect(look).not.toMatch(/has approved/);
 		const edit = JSON.stringify(await run('edit'));
 		expect(edit).toMatch(/AB12C/);
 	});

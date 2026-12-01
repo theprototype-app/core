@@ -63,5 +63,50 @@ h.run(async () => {
 	h.check(!!row && row.count === 2, '2.3 it is in the Sessions list with both objects');
 	await h.eventually(() => toastShown(A.page, new RegExp('Session saved: ' + SMALL)), (ok) => ok, '2.4 its "Session saved" toast');
 
+	// 3 — sweep 3: A proposes a session to B, B accepts, A's own "Backup before" cannot be written. A is the one that
+	// replicates the load, so NOBODY loads: A keeps its scene and gets a LASTING notice naming the session with a
+	// Download scene button; B keeps its scene too. Nothing new goes on the wire (whether B hears is card 141.186).
+	await A.page.evaluate(async () => {
+		window.__tp.test.v1.commandsHandler.sceneCommand('/create cone');
+		await new Promise((r) => setTimeout(r, 300));
+	});
+	h.check((await objectNames(A.page)).includes('Cone'), '3.0 A has work past the saved session (Cone)');
+	const B = await h.setupPage(browser, 'B');
+	await h.connect(B, A);
+	await h.eventually(() => objectNames(B.page), (n) => n.includes('Cone') && n.includes('Box'), '3.1 B shares A\'s scene');
+	await A.page.evaluate((name) => {
+		const real = /** @type {any} */ (window).__realStringify;
+		JSON.stringify = function (v, ...rest) {
+			if (v && typeof v === 'object' && 'formatMinor' in v && Array.isArray(v.objects) && v.name === 'Backup before "' + name + '"')
+				throw new RangeError('Invalid string length');
+			return real.call(this, v, ...rest);
+		};
+	}, SMALL);
+	await A.page.evaluate((id) => window.__tp.test.v1.sessions.requestLoadSession(id), row?.id);
+	const ask = B.page.locator('.tp-toast', { hasText: /wants to load session/ }).getByRole('button', { name: 'Accept', exact: true });
+	await ask.waitFor({ timeout: 15000 });
+	await ask.click();
+	const notice = A.page.locator('.tp-toast', { hasText: /was not replaced because its backup could not be saved/ });
+	await notice.waitFor({ timeout: 20000 });
+	const text = (await notice.locator('.tp-toast-text').first().textContent()) ?? '';
+	h.check(text.includes('"' + SMALL + '" was not loaded for the room'), '3.2 the notice names the session that was not loaded: ' + text);
+	h.check((await notice.getByRole('button', { name: 'Dismiss' }).count()) === 1, '3.3 the person can close it (✕)');
+	h.check(!(await toastShown(A.page, /its backup could not be saved, so ".*" was not opened/)), '3.4 one message, not a timed toast beside it');
+	await A.page.waitForTimeout(16000); // past a timed toast's 15 s
+	h.check(await notice.isVisible(), '3.5 it is still there after 16 s (lasting, not a timed toast)');
+	const namesA = await objectNames(A.page);
+	h.check(namesA.includes('Cone') && namesA.includes('Box') && namesA.includes('Sphere'), '3.6 A kept its scene: ' + namesA.join(','));
+	const namesB = await objectNames(B.page);
+	h.check(namesB.includes('Cone') && namesB.includes('Box'), '3.7 B kept its scene too (the room did not move): ' + namesB.join(','));
+	console.log('  3.8 what B sees after accepting: ' + JSON.stringify(await B.page.evaluate(() => [...document.querySelectorAll('.tp-toast-text')].map((t) => t.textContent))));
+	const [dl] = await Promise.all([A.page.waitForEvent('download', { timeout: 30000 }), notice.getByRole('button', { name: 'Download scene', exact: true }).click()]);
+	h.check(/\.tpscene$/.test(dl.suggestedFilename()), '3.9 Download scene offers a .tpscene file: ' + dl.suggestedFilename());
+	h.check(await notice.isVisible(), '3.10 the notice stays after the download');
+	await A.page.evaluate(() => {
+		JSON.stringify = /** @type {any} */ (window).__realStringify;
+	});
+	const thrownB = h.pageErrors(A).filter((e) => /Invalid string length/.test(e));
+	h.check(thrownB.length === 0, '3.11 nothing escaped on A: ' + JSON.stringify(thrownB));
+
 	await h.finish(browser);
 });

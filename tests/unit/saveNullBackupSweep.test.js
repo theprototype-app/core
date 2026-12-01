@@ -205,11 +205,21 @@ describe('requestLoadPayload: the backup comes before the module switch, so a st
 	});
 	it('a proposal everyone accepted keeps the same order (the module switch waits for the backup)', () => {
 		expect(load).not.toMatch(/proposal\.beforeApply\?\.\(\);\s*applySession/);
-		const backup = accepted.indexOf('backupBeforeLoad(payload, job)');
+		const backup = accepted.indexOf('backupBeforeLoad(payload, job, true)');
 		expect(backup).toBeGreaterThan(0);
 		expect(backup).toBeLessThan(accepted.indexOf('proposal.beforeApply?.()'));
 		expect(accepted).toMatch(/backup: false, backedUp: backup, job/);
 		expect(src).toMatch(/void applyAcceptedProposal\(proposal\);/);
+	});
+	it('a proposal stopped by its backup raises the lasting notice with the scene download, and sends nothing (sweep 3)', () => {
+		const stop = accepted.slice(accepted.indexOf('backupBeforeLoad(payload, job, true)'), accepted.indexOf('if (!isLive(job)) return;'));
+		expect(src).toMatch(/import \{ showProposalStopped \} from '\.\/proposalStopped\.js';/);
+		expect(stop).toMatch(/showProposalStopped\(name, \(\) => import\('\.\/fileHandler\.svelte'\)\.then\(\(f\) => f\.saveTpScene\(\)\)\)[\s\S]*?return;/);
+		expect(stop).not.toMatch(/beforeApply|applySession\(/);
+		expect(accepted).not.toMatch(/peer\.send|\.send\(/); // whether the room is told is card 141.186
+		// quiet: the notice is the one message, no timed toast beside it
+		const helper = src.slice(src.indexOf('async function backupBeforeLoad('), src.indexOf('async function applySessionNow('));
+		expect(helper).toMatch(/if \(!quiet\) showToast\(/);
 	});
 	it('the outcome says it went to the room only when it did', () => {
 		expect(load).toMatch(/peer\.send\(\{[\s\S]*?type: 'sessionproposal'[\s\S]*?if \(outcome\) outcome\.proposed = true;\s*return false;\s*\}\s*$/);

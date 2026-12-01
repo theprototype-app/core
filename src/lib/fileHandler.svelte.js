@@ -95,8 +95,9 @@ export function tpsceneOptions() {
 	};
 }
 
-/** B3: save the scene as a .tpscene bundle (session.json + assets/ + packs/) */
-async function saveTpScene() {
+/** B3: save the scene as a .tpscene bundle (session.json + assets/ + packs/). Exported for the 141.2
+ * stopped-proposal notice's Download scene button (proposalStopped.js), which reports a RangeError itself. */
+export async function saveTpScene() {
 	const { buildSessionPayload, exportSessionZip } = await import('./sessions');
 	// 36-community (C4): a saved file carries the scene's permanent game id
 	(await import('./gameIdentity.js')).ensureGameId();

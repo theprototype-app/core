@@ -1,5 +1,6 @@
 import { parseCheckedObject } from './loadGuard.js';
 import { sessionTooLarge, TOO_LARGE_TOAST } from './sessionSize.js'; // 141.2: the size gate, a leaf
+import { showProposalStopped } from './proposalStopped.js'; // 141.2 sweep 3: a leaf (appStore only)
 import { inflateSharedGeometries } from './sharedGeometry.js';
 import * as THREE from 'three';
 import { renderOffscreen } from './render/offscreen.js';
@@ -1585,9 +1586,10 @@ export const BACKUP_NOT_SAVED = 'the backup could not be saved';
  * reports false (not applied). A scene with nothing in it (or a half-built one a newer
  * load interrupted, 33 L1) needs no backup.
  * @param {any} payload @param {import('./sceneLoader').LoadJob} job
+ * @param {boolean} [quiet] no toast: the caller says it in its own words (the stopped-proposal notice)
  * @returns {Promise<boolean>} true = written or not needed; false = the load stopped
  */
-async function backupBeforeLoad(payload, job) {
+async function backupBeforeLoad(payload, job, quiet = false) {
 	const group = get(objectsGroup);
 	if (!group?.children.length || job.interrupted) return true;
 	const phase = job.phase;
@@ -1597,7 +1599,7 @@ async function backupBeforeLoad(payload, job) {
 	if (kept) return true;
 	job.cancelled = true;
 	endLoad(job);
-	showToast('Your scene was kept: its backup could not be saved, so "' + payload.name + '" was not opened.');
+	if (!quiet) showToast('Your scene was kept: its backup could not be saved, so "' + payload.name + '" was not opened.');
 	return false;
 }
 
@@ -2941,7 +2943,14 @@ async function applyAcceptedProposal(proposal) {
 	const { payload, opts = {} } = proposal;
 	const job = claimLoad(payload?.name ?? 'scene');
 	const backup = opts.backup ?? true;
-	if (backup && !(await backupBeforeLoad(payload, job))) return;
+	if (backup && !(await backupBeforeLoad(payload, job, true))) {
+		// 141.2 sweep 3: the proposer is the one who replicates the load, so a stop here means NOBODY loads
+		// (the peers who accepted only answered; they keep their scene and hear nothing, card 141.186).
+		// The person whose scene now has no backup gets a LASTING notice with the scene download.
+		const name = payload?.name ?? 'the session';
+		showProposalStopped(name, () => import('./fileHandler.svelte').then((f) => f.saveTpScene()));
+		return;
+	}
 	if (!isLive(job)) return;
 	proposal.beforeApply?.();
 	if (await applySession(payload, { ...opts, backup: false, backedUp: backup, job })) proposal.afterApply?.();

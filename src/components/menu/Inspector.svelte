@@ -3988,7 +3988,7 @@
 							Only the even resize is offered in this frame. {$gizmoScaleNote}. Local puts the resize handles on the object's own axes.
 						</p>
 					{/if}
-					<p class="mt-1 text-[length:var(--fs-badge)] text-text-faint">Only the handles turn. Typed position, rotation and scale keep their meaning.</p>
+					<p class="mt-1 text-[length:var(--fs-badge)] text-text-faint">Only the handles turn. The typed values above keep their meaning.</p>
 				</div>
 				{#if originTarget}
 					<!-- 17-D: this object's OWN origin (userData.origin). Moving it does not

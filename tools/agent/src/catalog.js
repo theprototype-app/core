@@ -222,7 +222,10 @@ export const GUIDANCE = [
 		when: 'describe_node_types'
 	},
 	{ line: 'Motion and interaction are flow nodes (create_flow_nodes).', on: ['create_flow_nodes'], when: '!describe_node_types' },
-	{ line: 'Take a screenshot after each change to check your work.', on: [EDITS], when: 'screenshot' },
+	// 110 (listing-diet): data first. The line "Take a screenshot after each change to check your work." sat on EVERY edit
+	// tool (102 of 129 descriptions, 36 of the connector's) and taught a picture per edit; the scout's probes took 23 shots
+	// in 133 calls and a data answer covered 19 of them. It is said ONCE now, on the tool it is about.
+	{ line: 'Check an edit by its answer (what changed, the numbers): take a screenshot when the look matters, not after every change.', on: ['screenshot'] },
 	{ line: 'When asked what you can do here, call what_can_you_do and say its "say" line.', on: ['what_can_you_do'] }
 ];
 

@@ -36,7 +36,10 @@ export function ownMenu(node, arg) {
 	const onMenu = (/** @type {Event} */ e) => opts.menu?.(/** @type {MouseEvent} */ (e));
 	node.addEventListener('contextmenu', onMenu);
 	// a touch hold is wired when the first argument asks for one (`hold` present, even null: suppression only)
-	const held = 'hold' in opts ? touchHold(/** @type {HTMLElement} */ (node), { onhold: opts.hold ?? undefined }) : null;
+	const held =
+		'hold' in opts
+			? touchHold(/** @type {HTMLElement} */ (node), { onhold: opts.hold ?? undefined })
+			: null;
 	return {
 		/** @param {OwnMenuArg} next */
 		update(next) {

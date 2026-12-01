@@ -20,7 +20,10 @@ const SRC = path.join(ROOT, 'src');
 
 /** a `use:touchHold` that is not a menu (file -> count, reason) */
 const ALLOWED = {
-	'src/components/ui/Breadcrumbs.svelte': { touchHold: 1, why: 'a long press on a crumb shows its full-name tip, not a menu' }
+	'src/components/ui/Breadcrumbs.svelte': {
+		touchHold: 1,
+		why: 'a long press on a crumb shows its full-name tip, not a menu'
+	}
 };
 
 /** @param {string} dir @param {string[]} out */
@@ -43,7 +46,9 @@ function resolveSpec(from, spec) {
 
 /** the pane hosts and everything they render */
 function paneScope() {
-	const hosts = svelteFiles(SRC).filter((f) => /<(PaneHandle|WindowShell)\b/.test(fs.readFileSync(f, 'utf8')));
+	const hosts = svelteFiles(SRC).filter((f) =>
+		/<(PaneHandle|WindowShell)\b/.test(fs.readFileSync(f, 'utf8'))
+	);
 	const seen = new Set();
 	const queue = [...hosts];
 	while (queue.length) {
@@ -77,10 +82,16 @@ export function unmarkedMenus(text) {
 		const end = text.indexOf('<', m.index);
 		const tag = text.slice(start, end < 0 ? undefined : end);
 		if (/\sdata-pane-strip\b/.test(tag)) continue;
-		out.push({ line: lineOf(/** @type {number} */ (m.index)), what: 'oncontextmenu (use:ownMenu)' });
+		out.push({
+			line: lineOf(/** @type {number} */ (m.index)),
+			what: 'oncontextmenu (use:ownMenu)'
+		});
 	}
 	for (const m of text.matchAll(/(?<=\s)use:touchHold\b/g)) {
-		out.push({ line: lineOf(/** @type {number} */ (m.index)), what: 'use:touchHold (use:ownMenu with hold)' });
+		out.push({
+			line: lineOf(/** @type {number} */ (m.index)),
+			what: 'use:touchHold (use:ownMenu with hold)'
+		});
 	}
 	return out;
 }
@@ -91,17 +102,29 @@ describe('ownMenu guard: every menu under a PaneHandle pane carries data-own-men
 
 	it('finds the pane hosts and what they render (the scope is not empty)', () => {
 		const names = hosts.map(rel);
-		for (const h of ['src/components/shared/WindowShell.svelte', 'src/components/editors/Explorer.svelte', 'src/components/editors/CodeWorkspace.svelte'])
+		for (const h of [
+			'src/components/shared/WindowShell.svelte',
+			'src/components/editors/Explorer.svelte',
+			'src/components/editors/CodeWorkspace.svelte'
+		])
 			expect(names).toContain(h);
 		// CodeSidebarLeft is not a host: it is reached through CodeWorkspace's import
 		expect(files.map(rel)).toContain('src/components/editors/CodeSidebarLeft.svelte');
 	});
 
 	it('the check catches a bare handler and a hold menu, and passes a strip header and the action (counterfactual)', () => {
-		expect(unmarkedMenus('<div class="row"\n\toncontextmenu={(e) => rowMenu(e)}>x</div>')).toHaveLength(1);
-		expect(unmarkedMenus('<button use:touchHold={{ onhold: (x, y) => m(x, y) }}>x</button>')).toHaveLength(1);
-		expect(unmarkedMenus('<div class="head" oncontextmenu={onHeadMenu} data-pane-strip>x</div>')).toHaveLength(0);
-		expect(unmarkedMenus('<div use:ownMenu={{ menu: (e) => m(e), hold: null }}>x</div>')).toHaveLength(0);
+		expect(
+			unmarkedMenus('<div class="row"\n\toncontextmenu={(e) => rowMenu(e)}>x</div>')
+		).toHaveLength(1);
+		expect(
+			unmarkedMenus('<button use:touchHold={{ onhold: (x, y) => m(x, y) }}>x</button>')
+		).toHaveLength(1);
+		expect(
+			unmarkedMenus('<div class="head" oncontextmenu={onHeadMenu} data-pane-strip>x</div>')
+		).toHaveLength(0);
+		expect(
+			unmarkedMenus('<div use:ownMenu={{ menu: (e) => m(e), hold: null }}>x</div>')
+		).toHaveLength(0);
 		// a SvelteFlow prop that merely ends in "contextmenu" is not a DOM handler
 		expect(unmarkedMenus('<SvelteFlow onselectioncontextmenu={f} />')).toHaveLength(0);
 	});
@@ -120,11 +143,17 @@ describe('ownMenu guard: every menu under a PaneHandle pane carries data-own-men
 			}
 			for (const x of found) bad.push(`${r}:${x.line} ${x.what}`);
 		}
-		expect(bad, 'write these through the shared action $lib/ui/ownMenu (it sets data-own-menu)').toEqual([]);
+		expect(
+			bad,
+			'write these through the shared action $lib/ui/ownMenu (it sets data-own-menu)'
+		).toEqual([]);
 	});
 
 	it('the converted rows really use the action', () => {
-		const uses = files.reduce((n, f) => n + (fs.readFileSync(f, 'utf8').match(/use:ownMenu=\{/g) ?? []).length, 0);
+		const uses = files.reduce(
+			(n, f) => n + (fs.readFileSync(f, 'utf8').match(/use:ownMenu=\{/g) ?? []).length,
+			0
+		);
 		expect(uses).toBeGreaterThanOrEqual(24);
 	});
 });

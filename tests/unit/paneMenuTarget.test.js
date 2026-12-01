@@ -1,7 +1,12 @@
 // mac-pane-menu-rows: the target-path walk that decides whether a right-click in a pane's top band is the PANE's
 // (Hide / Switch sidebar side / Lock sidebars) or belongs to the row / control under the pointer.
 import { describe, it, expect } from 'vitest';
-import { paneMenuVerdict, ownsContextMenu, paneMenuApplies, PANE_BAND } from '../../src/lib/ui/paneMenuTarget.js';
+import {
+	paneMenuVerdict,
+	ownsContextMenu,
+	paneMenuApplies,
+	PANE_BAND
+} from '../../src/lib/ui/paneMenuTarget.js';
 
 /**
  * a fake element: tag + attributes, no DOM needed
@@ -10,7 +15,12 @@ import { paneMenuVerdict, ownsContextMenu, paneMenuApplies, PANE_BAND } from '..
  */
 function el(tag, o = {}) {
 	const { attrs = {}, dataset = {}, own = false, prop = null } = o;
-	const n = /** @type {any} */ ({ nodeType: 1, tagName: tag.toUpperCase(), dataset: { ...dataset }, oncontextmenu: prop });
+	const n = /** @type {any} */ ({
+		nodeType: 1,
+		tagName: tag.toUpperCase(),
+		dataset: { ...dataset },
+		oncontextmenu: prop
+	});
 	n.matches = (/** @type {string} */ sel) =>
 		sel.split(',').some((/** @type {string} */ s) => {
 			s = s.trim();
@@ -60,7 +70,9 @@ describe('paneMenuVerdict', () => {
 	});
 	it('a text field keeps the browser menu', () => {
 		expect(paneMenuVerdict([el('input'), pane], pane)).toBe('typing');
-		expect(paneMenuVerdict([el('span'), el('div', { attrs: { contenteditable: 'true' } }), pane], pane)).toBe('typing');
+		expect(
+			paneMenuVerdict([el('span'), el('div', { attrs: { contenteditable: 'true' } }), pane], pane)
+		).toBe('typing');
 	});
 	it('a path that never reaches the pane is not the pane menu', () => {
 		expect(paneMenuVerdict([el('div'), el('div')], pane)).toBe('outside');
@@ -73,14 +85,21 @@ describe('paneMenuVerdict', () => {
 describe('paneMenuApplies', () => {
 	const pane = el('div');
 	pane.getBoundingClientRect = () => ({ top: 100 });
-	const ev = (/** @type {number} */ y, /** @type {any[]} */ path, prevented = false) => ({ clientY: y, defaultPrevented: prevented, composedPath: () => path, target: path[0] });
+	const ev = (/** @type {number} */ y, /** @type {any[]} */ path, prevented = false) => ({
+		clientY: y,
+		defaultPrevented: prevented,
+		composedPath: () => path,
+		target: path[0]
+	});
 	it('opens on the strip inside the band, not below it, not when already prevented', () => {
 		expect(paneMenuApplies(/** @type {any} */ (ev(110, [pane])), pane)).toBe(true);
 		expect(paneMenuApplies(/** @type {any} */ (ev(100 + PANE_BAND + 1, [pane])), pane)).toBe(false);
 		expect(paneMenuApplies(/** @type {any} */ (ev(110, [pane], true)), pane)).toBe(false);
 	});
 	it('does not open over a row that owns its menu, even though nothing has prevented it yet', () => {
-		expect(paneMenuApplies(/** @type {any} */ (ev(110, [el('button', { own: true }), pane])), pane)).toBe(false);
+		expect(
+			paneMenuApplies(/** @type {any} */ (ev(110, [el('button', { own: true }), pane])), pane)
+		).toBe(false);
 	});
 	it('falls back to the parent chain when composedPath is empty', () => {
 		const child = el('span');

@@ -352,7 +352,7 @@
 		"sound-node": "fixed on the desk or quarantined per check by test-health-1 (2026-10-24, tests/e2e/quarantine.json); not yet seen green on a GitHub runner, so it reports and does not gate until a deps run has",
 		"sound-trim-102b": "joined from 102b-sound (2026-11-23): new, reports and does not gate until measured on a runner",
 		"sound-trim-102b-compat": "joined from 102b-sound (2026-11-23): new, reports and does not gate until measured on a runner",
-		"sprite2d-compat": "joined from 64-2d (2026-11-24; this build beside the v1.78.0 build: needs it served on :7223, or SPRITE_OTHER_URL / SPRITE_OTHER_DIR, and the fixture sprite2d-flat writes): reports and does not gate until measured on a runner",
+		"sprite2d-compat": "joined from 64-2d (2026-11-24; this build beside the newest release build, kept in ../build-release/build: needs it served on :7223, or SPRITE_OTHER_URL / SPRITE_OTHER_DIR, and the fixture sprite2d-flat writes): reports and does not gate until measured on a runner",
 		"sticky-panel-header": "flaky on the GitHub runner (SwiftShader): red or green-on-retry in deps-auto run 5 or 6 with unchanged code, 2026-10-24",
 		"storage-hardening": "red on the GitHub runner (SwiftShader, no retry) with unchanged code: deps-auto run 5, 2026-10-24",
 		"tank-water-splash": "red on the GitHub runner (SwiftShader, no retry) with unchanged code: deps-auto run 5, 2026-10-24",

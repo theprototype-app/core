@@ -3,7 +3,8 @@
 // with the backlog thrown away: below ~30 fps the world ran in slow motion for every peer.
 //
 // Two peers. A is CPU-throttled 8x (CDP Emulation.setCPUThrottlingRate) and starts a run of six
-// dynamic boxes; B is not throttled.
+// dynamic boxes; B is not throttled. Section 1 slows A further in bounded stages (16x, 24x, then a
+// held frame loop on A) until A/B reaches the handoff margin; short of it the section is red.
 //   1. THE HANDOFF: within ~15 s the world moves to B (A stops stepping, B steps), the boxes carry
 //      their velocity across (a sliding box keeps sliding), and B's sim time keeps pace with wall
 //      time (within 5 %). Reset on B still goes back to the run's START poses (they rode along).
@@ -78,40 +79,65 @@ h.run(async () => {
 	const fB = await pace(B.page);
 	console.log('  frame ms: A', fA?.frameMs, 'B', fB?.frameMs);
 	// 107b-int-2 (card 141.7960): a handoff needs B's frame time <= HANDOFF_MARGIN (0.6) x A's, i.e. A/B >= 1.67. On a
-	// loaded slot the 8x throttle reached only A/B 1.42-1.65 (no handoff BY DESIGN). Premise the ratio, raising the
-	// throttle (16x, 24x) while it falls short, so a red below is a handoff fault and not a machine that cannot slow A.
-	// mac-test-health-3: the premise is the ratio HELD for the product's sustain window (simPace HANDOFF_SUSTAIN_MS,
-	// 3 s), not touched once. A fast desktop at 8x drew A at vsync (16.4-16.9 ms, B the same) with one 2.61 spike
-	// after the run started: the old best-sample premise passed, and no handoff was due by design.
+	// loaded slot the CDP throttle alone reached only A/B 1.42-1.65 even at 24x (card 141.796): B shares the loaded CPU, so
+	// throttling A slows B too. claude:9 (1 Dec): the row always runs. Slow A until the condition is met, in bounded
+	// stages: the CDP throttle (8x, 16x, 24x), then a HELD FRAME LOOP on A (a rAF callback that holds A's main thread for
+	// a fixed wall-clock time each frame: simPace's frame meter is an EMA of rAF deltas, so this adds the same ms to A's
+	// frame time whatever the load, and B's frames are untouched). Only when the last stage still falls short is the
+	// section NOT RUN, and that is red (h.sectionNotRun), never a green skip.
 	const NEED = 1 / 0.6;
-	const SUSTAIN_MS = 3000;
-	let rate = 8;
-	let seen = { ratio: 0, held: 0, handed: false, last: '' };
-	for (;;) {
-		const until = Date.now() + 6000 + SUSTAIN_MS;
-		let since = 0;
-		seen = { ratio: 0, held: 0, handed: seen.handed, last: '' };
+	const STAGES = [{ rate: 8, hold: 0 }, { rate: 16, hold: 0 }, { rate: 24, hold: 0 }, { rate: 24, hold: 60 }, { rate: 24, hold: 120 }, { rate: 24, hold: 240 }];
+	const holdFrames = (ms) =>
+		A.page.evaluate((ms) => {
+			const w = /** @type {any} */ (window);
+			if (!w.__paceHold) {
+				w.__paceHold = { ms: 0 };
+				const loop = () => {
+					const t = performance.now();
+					while (performance.now() - t < w.__paceHold.ms) {
+						/* hold the frame */
+					}
+					if (w.__paceHold.ms > 0) requestAnimationFrame(loop);
+					else w.__paceHold = null;
+				};
+				requestAnimationFrame(loop);
+			}
+			w.__paceHold.ms = ms;
+		}, ms);
+	// The gate is the handoff ITSELF (or the condition HELD): simPace hands over only after one candidate stays best
+	// for HANDOFF_SUSTAIN_MS (3 s, votes every 1.5 s), so a single A/B sample over NEED proved nothing (run 2 on the
+	// Deck: a 3.11 spike, then A/B 1.66 for the whole wait, no handoff, 1.1-1.6 red). A stage ends when B took the
+	// world, or when A/B stayed >= NEED for HOLD_MS without a handoff (then the handoff itself is at fault: 1.1 is red).
+	const STAGE_MS = 10000;
+	const HOLD_MS = 6000;
+	let stage = STAGES[0];
+	let seen = { ratio: 0, handed: false, held: false };
+	for (const st of STAGES) {
+		stage = st;
+		await cdp.send('Emulation.setCPUThrottlingRate', { rate: st.rate });
+		if (st.hold) await holdFrames(st.hold);
+		const until = Date.now() + STAGE_MS;
+		let best = 0;
+		let last = 0;
+		let overSince = 0;
 		while (Date.now() < until) {
 			const [a, b] = [await pace(A.page), await pace(B.page)];
 			if (a && b && !a.running && b.running) seen.handed = true;
-			const r = a?.frameMs > 0 && b?.frameMs > 0 ? a.frameMs / b.frameMs : 0;
-			seen.ratio = Math.max(seen.ratio, r);
-			seen.last = `${a?.frameMs} / ${b?.frameMs} ms`;
-			if (r >= NEED) {
-				since ||= Date.now();
-				seen.held = Math.max(seen.held, Date.now() - since);
-			} else since = 0;
-			if (seen.handed || seen.held >= SUSTAIN_MS) break;
+			last = a?.frameMs > 0 && b?.frameMs > 0 ? a.frameMs / b.frameMs : 0;
+			best = Math.max(best, last);
+			overSince = last >= NEED ? overSince || Date.now() : 0;
+			if (overSince && Date.now() - overSince >= HOLD_MS) seen.held = true;
+			if (seen.handed || seen.held) break;
 			await A.page.waitForTimeout(400);
 		}
-		if (seen.handed || seen.held >= SUSTAIN_MS || rate >= 48) break;
-		rate = rate < 24 ? rate + 8 : rate * 2;
-		await cdp.send('Emulation.setCPUThrottlingRate', { rate });
+		seen.ratio = Math.max(seen.ratio, best);
+		console.log(`  stage throttle ${st.rate}x + hold ${st.hold} ms/frame: A/B best ${best.toFixed(2)} last ${last.toFixed(2)} (need ${NEED.toFixed(2)} for ${HOLD_MS / 1000} s)${seen.handed ? ', handed off' : seen.held ? ', held without a handoff' : ''}`);
+		if (seen.handed || seen.held) break;
 	}
-	const sustained = seen.handed || seen.held >= SUSTAIN_MS;
-	console.log(`  throttle ${rate}x: A/B >= ${NEED.toFixed(2)} held ${seen.held} ms (need ${SUSTAIN_MS}), best ${seen.ratio.toFixed(2)}, last A/B ${seen.last}${seen.handed ? ', handed off already' : ''}`);
-	h.check(sustained, `premise: the throttle slows A enough for a handoff (A/B >= ${NEED.toFixed(2)} for ${SUSTAIN_MS / 1000} s at ${rate}x; held ${seen.held} ms, best ${seen.ratio.toFixed(2)})`);
-
+	const reached = seen.handed || seen.held;
+	if (reached) await handoff();
+	else h.sectionNotRun('1.1-1.7 the handoff under a slow initiator', 'a pc slot (E2E_PC=pc) or any host where A/B reaches 1.67', `A/B never held ${NEED.toFixed(2)} for ${HOLD_MS / 1000} s (best ${seen.ratio.toFixed(2)}) after throttle ${stage.rate}x + hold ${stage.hold} ms/frame`);
+	async function handoff() {
 	await h.eventually(
 		async () => ({ a: await pace(A.page), b: await pace(B.page) }),
 		(s) => !!s.a && !!s.b && !s.a.running && s.b.running,
@@ -135,9 +161,17 @@ h.run(async () => {
 	await h.eventually(() => posOf(A.page, slider), (p) => !!p && Math.abs(p[0] - startPos[0]) < 0.05, '1.6 Reset on B puts the slider back at the RUN\'s start (on A too)', 10000);
 	const undoAfter = await undoSize();
 	h.check(undoBefore === undoAfter, `1.7 the handoff and the reset left no undo entry on A (${undoBefore} -> ${undoAfter})`);
+	}
+	await holdFrames(0); // section 2 measures the CDP throttle alone
+	if ((await pace(A.page))?.running) {
+		// no handoff happened (or it failed), so A still steps: stop it so section 2 starts from the same place, not
+		// toggled OFF by its own start
+		await phys(A.page, 'return p.stopSimulation()');
+		await h.eventually(() => pace(A.page), (p) => !p || !p.running, 'premise: A stopped before section 2', 10000);
+	}
 
 	console.log('\n=== 2. alone and slow: the adaptive caps keep the pace ===');
-	if (rate !== 8) await cdp.send('Emulation.setCPUThrottlingRate', { rate: 8 }); // section 2's premise stays 8x
+	if (stage.rate !== 8) await cdp.send('Emulation.setCPUThrottlingRate', { rate: 8 }); // section 2's premise stays 8x
 	await phys(A.page, 'return p.setSimHandoffEnabled(false)');
 	await phys(A.page, 'return p.toggleSimulation()');
 	await h.eventually(() => pace(A.page), (p) => !!p && p.running, 'premise: A steps the world again', 20000);

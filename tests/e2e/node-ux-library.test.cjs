@@ -59,8 +59,10 @@ h.run(async () => {
 	await p.waitForTimeout(300);
 	const found = await p.evaluate(() => [...document.querySelectorAll('[role="menu"] [role="menuitem"]')].map((r) => r.textContent.trim()).filter((t) => /▸ Number$|^Number$/.test(t)));
 	h.check(found.length === 0, `…and the node search (${JSON.stringify(found)})`);
-	await p.keyboard.press('Escape');
-	await p.keyboard.press('Escape');
+	// the menu's Esc unwinds one step at a time (ContextMenu, d632d831): query -> search mode -> closed,
+	// so a typed search needs THREE presses; two left the menu's backdrop over Settings below
+	for (let i = 0; i < 3; i++) await p.keyboard.press('Escape');
+	await h.eventually(() => p.locator('[role="menu"]').count(), (n) => n === 0, 'the node search closes on Esc', 5000);
 	const live = await p.evaluate(() => window.__tp.test.v1.runtimeGraph(window.__tp.test.v1.allNodes(), window.__tp.test.v1.allEdges()).nodes.some((n) => n.id === 'a'));
 	h.check(live && (await p.locator('.svelte-flow__node[data-id="a"]').count()) === 1, 'a Number node already in the graph keeps working');
 	await p.evaluate(() => {

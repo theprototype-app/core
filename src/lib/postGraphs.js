@@ -188,6 +188,53 @@ function signature(params) {
 	return result.ok ? /** @type {any} */ (result.ir).fragment : 'error';
 }
 
+// ---- the driver's verdict (107b-int-3) -----------------------------------------------------------------------------
+// The static check (compilePostGraphToIR) cannot see a TYPE error inside a GLSL expression (`vec2(a) * vec3(a)`), and
+// every post effect merges into ONE EffectPass, so a program the driver refuses would take the whole look with it on
+// every receiving tab. Each new fragment is compiled once, as the EffectPass it would merge into, on the 108 M2 sandbox
+// (the scene's renderer, a scene of its own, time-boxed); it stays adopted meanwhile, as before. A refusal drops the
+// entry from the stack and shows the driver's log as the graph's errors (the editor's place for them); a timeout, a
+// lost context or no renderer keep today's behaviour. Values never change the fragment, so a scrub checks nothing.
+/** fragment text -> the driver's errors ([] = runnable or not decidable here). @type {Map<string, string[]>} */
+const driverVerdicts = new Map();
+/** @type {Set<string>} */
+const driverChecking = new Set();
+const DRIVER_VERDICTS_MAX = 64;
+
+/** @param {any} doc @param {string} fragment */
+function checkDriver(doc, fragment) {
+	if (driverChecking.has(fragment) || driverVerdicts.has(fragment)) return;
+	driverChecking.add(fragment);
+	/** @param {string[]} errors */
+	const settle = (errors) => {
+		if (driverVerdicts.size >= DRIVER_VERDICTS_MAX) driverVerdicts.delete(/** @type {string} */ (driverVerdicts.keys().next().value));
+		driverVerdicts.set(fragment, errors);
+		// a stamp-free poke (the async-backend precedent below): the chain rebuilds and drops the refused entry
+		if (errors.length) postStacks.update((map) => ({ ...map }));
+	};
+	void (async () => {
+		try {
+			const guard = await import('./shaderCodeGuard.js');
+			if (!guard.sandboxAvailable()) return settle([]);
+			const { PerspectiveCamera } = await import('three');
+			const built = /** @type {any} */ (await postCandidateMaterial(doc, new PerspectiveCamera()));
+			if ('skip' in built) return settle([]);
+			if ('errors' in built) return settle(built.errors);
+			try {
+				const verdict = await guard.sandboxCompile(built.material);
+				settle(verdict.status === 'error' ? verdict.errors : []);
+			} finally {
+				if (built.dispose) built.dispose();
+				else built.material?.dispose?.();
+			}
+		} catch {
+			settle([]);
+		} finally {
+			driverChecking.delete(fragment);
+		}
+	})();
+}
+
 /**
  * Build the Effect for one stack entry. SYNCHRONOUS, because `compilePostStack` is —
  * the built-in `inject` backend compiles synchronously, and a module backend that does
@@ -206,8 +253,16 @@ function make(params, ctx) {
 		setErrors(key, result.errors ?? ['This post graph does not compile.']);
 		return null;
 	}
-	setErrors(key, []);
 	const ir = /** @type {any} */ (result.ir);
+	// 107b-int-3 (claude:9's condition on 108-shaders): a program the DRIVER refuses never stays in the stack, whoever
+	// wrote it (an app's write was checked before it was kept; a peer's or the person's own arrives here unchecked)
+	const refused = driverVerdicts.get(ir.fragment);
+	if (refused?.length) {
+		setErrors(key, refused);
+		return null;
+	}
+	if (!refused) checkDriver(doc, ir.fragment);
+	setErrors(key, []);
 	/** @type {Record<string, any>} */
 	const uniforms = {};
 	for (const uniform of ir.uniforms) uniforms[uniform.name] = { value: uniform.value };

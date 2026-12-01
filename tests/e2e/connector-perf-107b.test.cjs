@@ -12,7 +12,8 @@
 //      same; nothing in Settings was opened
 //   8. status.sceneBudget carries fps, memory and stalls
 //   9. 107b-int-3 (claude:9's rows): an app's recording is at most 30 s; at most 6 in 10 minutes; none while the tab is
-//      hidden; and across the whole suite no perflive message left the tab (every PeerConnection send is watched)
+//      hidden; and across the whole suite no perflive message left the tab for a recording an app started (every
+//      PeerConnection send is watched; the person's own recording in 6 is still announced, start + stop: the control)
 // Run: APP_URL='https://theprototype.app:7405/' npm run e2e -- connector-perf-107b
 const h = require('./helpers.cjs');
 const { installProvider, fakeRelay, connectorPhase } = require('./connectorFake.cjs');
@@ -165,11 +166,17 @@ h.run(async () => {
 	h.check(fromFile > 0, '5. the file holds the bytes (' + fromFile + ' B)');
 
 	// ---- 6 ----------------------------------------------------------------------------------------------------
+	const beforeHand = await perfliveSent();
 	await page.evaluate(() => window.__tp.test.v1.perf.startRecording({ mode: 'light', name: 'Mine by hand' }));
 	const over = await call('perf_recording', { do: 'start' });
 	h.check(/the person is recording/.test(err(over)), '6. the tool never starts over the person\'s own recording: ' + short(over));
 	const stopped = await call('perf_recording', { do: 'stop' });
 	h.check(stopped?.result?.stopped === true && stopped.result.startedBy === 'person', '6. stop says it was the person\'s: ' + short(stopped?.result));
+	// the person's OWN recording is announced to the session as it always was (start + stop `state`): the positive control
+	// that the watch sees perflive at all; only an app's recordings stay in the tab (row 9)
+	let handSent = 0;
+	for (const t0 = Date.now(); Date.now() - t0 < 5000 && handSent < 2; await page.waitForTimeout(100)) handSent = (await perfliveSent()) - beforeHand;
+	h.check(handSent === 2, '6. ...exactly its start and its stop (' + handSent + ')');
 
 	// ---- 7 ----------------------------------------------------------------------------------------------------
 	const pinned = () => page.evaluate(() => { let v; window.__tp.test.v1.qualityGovernor.qualityState.subscribe((x) => (v = x))(); return !!v?.pinned; });
@@ -218,8 +225,8 @@ h.run(async () => {
 	const hid = await call('perf_recording', { do: 'start', mode: 'light', name: 'Hidden' });
 	await page.evaluate(() => delete (/** @type {any} */ (document)).visibilityState);
 	h.check(/in the background/.test(err(hid)) && !(await listNames()).includes('Hidden'), '9. never in a hidden tab: ' + short(hid));
-	perflive += await perfliveSent();
-	h.check(perflive === 0, '9. no perflive message left the tab in the whole suite (' + perflive + ')');
+	perflive += (await perfliveSent()) - handSent;
+	h.check(perflive === 0, '9. no perflive message left the tab for any recording an app started, in the whole suite (' + perflive + ')');
 
 	await h.finish(browser);
 });

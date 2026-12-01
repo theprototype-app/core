@@ -126,7 +126,7 @@ async function start(args, by) {
 	const mode = String(args.mode ?? 'detailed') === 'light' ? 'light' : 'detailed';
 	const seconds = recordSeconds(args.seconds, mode);
 	const name = cleanRecName(args.name) || undefined;
-	const id = r.startRecording({ mode, ...(name ? { name } : {}), durationMs: mode === 'detailed' ? /** @type {number} */ (seconds) * 1000 : 0 });
+	const id = r.startRecording({ mode, quiet: true, ...(name ? { name } : {}), durationMs: mode === 'detailed' ? /** @type {number} */ (seconds) * 1000 : 0 });
 	const info = /** @type {any} */ (r.recordingInfo());
 	mine = { id, name: name ?? '', mode, seconds };
 	starts = [...starts.filter((t) => Date.now() - t < 10 * 60 * 1000), Date.now()];

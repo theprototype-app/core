@@ -179,6 +179,8 @@ h.run(async () => {
 
 	// ---- 6 ----------------------------------------------------------------------------------------------------
 	console.log('\n=== 6. play alone does not cover read; marks hide under the read card ===');
+	// 5 ends on a read question nobody answered (after Revoke all): close it, or the marks start hidden under it
+	for (let i = 0; i < 4 && (await answerAsk('No')) !== 'none'; i++) await page.waitForTimeout(200);
 	await page.evaluate(() => {
 		const s = window.__tp.test.v1;
 		s.showGrants.revokeAllGrants();

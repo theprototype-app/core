@@ -5737,7 +5737,7 @@
 		{
 			"name": "inspect_runtime",
 			"title": "See what the game is doing",
-			"description": "Read what the game is doing right now, without changing anything: when each event and action node last fired, the game state and variables, who runs the physics and the game rules, behaviour and script errors, and what the HUD shows. Pass node (a flow node id) or object (a uuid) to ask \"why didn't it fire?\": it names the missing link (no source upstream, a selector wired the wrong way, nothing clicked it yet). Action nodes run only when an upstream source fires; firing one directly does nothing.",
+			"description": "Read what the game is doing right now, without changing anything: when each event and action node last fired, the game state and variables, who runs the physics and the game rules, behaviour and script errors, and what the HUD shows. Pass node (a flow node id) or object (a uuid) to ask \"why didn't it fire?\": it names the missing link (no source upstream, a selector wired the wrong way, nothing clicked it yet). Action nodes run only when an upstream source fires; firing one directly does nothing. Pass motion {object} to watch a rigged character walk: steps and foot slide per foot.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -5754,6 +5754,33 @@
 						"minimum": 1,
 						"maximum": 80,
 						"description": "overview: how many nodes (default 40)"
+					},
+					"motion": {
+						"type": "object",
+						"description": "how a rigged character moves: watches its feet for a few seconds of this screen (a clip playing, or Play) and answers per foot its steps and its slide (metres it travels while planted: skating), with the body's travel. Only this; node / object are not read with it",
+						"properties": {
+							"object": {
+								"type": "string",
+								"description": "the character: uuid or exact name"
+							},
+							"seconds": {
+								"type": "number",
+								"minimum": 0.5,
+								"maximum": 8,
+								"description": "how long to watch (default 2)"
+							},
+							"feet": {
+								"type": "array",
+								"items": {
+									"type": "string"
+								},
+								"maxItems": 4,
+								"description": "the foot bones or parts, when their names do not say foot / ankle / toe and a side (rig list names the bones)"
+							}
+						},
+						"required": [
+							"object"
+						]
 					}
 				}
 			},
@@ -8212,7 +8239,7 @@
 		{
 			"name": "screenshot",
 			"title": "Take a picture of the scene",
-			"description": "See the scene: a PNG of a clean frame (no gizmos, no people) from a temporary camera, never moving anyone's view. view: current | top | front | iso | focus | camera (focus needs uuid or uuids; camera looks through the scene camera uuid, its lens and framing); from = an angle or {yaw, pitch}; camera = a free {position, target}. 4:3 unless aspect says otherwise (current follows the person's window, or the framing of the scene camera they look through: where_are_users through). Answers with the camera it used and frame: the picture in words (what is in it by share, the background, what is under the camera, what was left out) for a client that cannot see images. A scene-wide iso / top / front shot frames the content, leaving out a sea or ground plane far bigger than the rest (subject: \"scene\" frames everything). postEffects: true draws the scene's post effects too; hud: true the game HUD on top; avatars: true keeps the people in (current keeps them unless false).",
+			"description": "See the scene: a PNG of a clean frame (no gizmos, no people) from a temporary camera, never moving anyone's view. view: current | top | front | iso | focus | camera (focus needs uuid or uuids; camera looks through the scene camera uuid, its lens and framing); from = an angle or {yaw, pitch}; camera = a free {position, target}. 4:3 unless aspect says otherwise (current follows the person's window, or the framing of the scene camera they look through: where_are_users through). Answers with the camera it used and frame: the picture in words (what is in it by share, the background, what is under the camera, what was left out) for a client that cannot see images. A scene-wide iso / top / front shot frames the content, leaving out a sea or ground plane far bigger than the rest (subject: \"scene\" frames everything). postEffects: true draws the scene's post effects too; hud: true the game HUD on top; avatars: true keeps the people in (current keeps them unless false); bones: true draws the rigged models' skeletons, weights: \"<bone>\" paints how much each vertex follows that bone (both in that picture only).",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -8332,6 +8359,14 @@
 					"hud": {
 						"type": "boolean",
 						"description": "true = draw the game HUD this screen shows on top (score, timer, menus), laid out as on screen"
+					},
+					"bones": {
+						"type": "boolean",
+						"description": "true = draw the skeletons of the rigged models in the frame on top of them, in this picture only (left side cyan, right orange, the middle yellow); the answer's rig.bones counts them"
+					},
+					"weights": {
+						"type": "string",
+						"description": "a bone name (rig list names them): paint every mesh skinned to that bone by how much it follows it, blue 0 to red 1, in this picture only; the answer's rig.weights names the meshes and how many vertices follow it. Frame the model: view focus with its uuid"
 					},
 					"avatars": {
 						"type": "boolean",
@@ -11550,6 +11585,33 @@
 									"minimum": 1,
 									"maximum": 80,
 									"description": "overview: how many nodes (default 40)"
+								},
+								"motion": {
+									"type": "object",
+									"description": "how a rigged character moves…",
+									"properties": {
+										"object": {
+											"type": "string",
+											"description": "the character: uuid or exact name"
+										},
+										"seconds": {
+											"type": "number",
+											"minimum": 0.5,
+											"maximum": 8,
+											"description": "how long to watch (default 2)"
+										},
+										"feet": {
+											"type": "array",
+											"items": {
+												"type": "string"
+											},
+											"maxItems": 4,
+											"description": "the foot bones or parts, when their names do not say foot /…"
+										}
+									},
+									"required": [
+										"object"
+									]
 								}
 							},
 							"description": "Read what the game is doing right now, without changing anything: when each event and action node last fired…"
@@ -15142,6 +15204,14 @@
 						"hud": {
 							"type": "boolean",
 							"description": "true = draw the game HUD this screen shows on top (score, timer, menus), laid out as on screen"
+						},
+						"bones": {
+							"type": "boolean",
+							"description": "true = draw the skeletons of the rigged models in the frame on top of them, in this picture only…"
+						},
+						"weights": {
+							"type": "string",
+							"description": "a bone name (rig list names them): paint every mesh skinned to that bone by how much it follows…"
 						},
 						"avatars": {
 							"type": "boolean",

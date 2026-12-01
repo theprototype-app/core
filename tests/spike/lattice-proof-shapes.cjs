@@ -16,6 +16,8 @@ h.run(async () => {
 	const page = A.page;
 	const bad = [];
 	watchConsole(page, bad);
+	// frames are compared pixel for pixel: a toast that comes and goes (an import's notice is ~22.7 k px) is not the scene
+	await page.addStyleTag({ content: '.tp-toast, #cinematic-hint, [id^="toast"] { visibility: hidden !important; }' });
 
 	await page.evaluate(() => {
 		const s = window.__tp.test.v1;
@@ -300,10 +302,16 @@ h.run(async () => {
 		// the lattice is fitted on the STRAIGHT pose: a taper toward the top, strong enough to read
 		await lat(page, 'latticeActions', 'addLattice', worm, { n: [2, 3, 2], order: 'post' });
 		await lat(page, 'latticeActions', 'presetLattice', worm, 'stretch', 0.6, 'x');
+		await frames(page, 40);
 		const postStraight = await grab();
 		await lat(page, 'latticeActions', 'addLattice', worm, { order: 'pre' });
+		// a new order is a new program: look at the frames right after the switch too (is the object drawn while it compiles?)
+		await frames(page, 2);
+		const early = await h.grabFrame(A);
+		await frames(page, 40);
 		const preStraight = await grab();
 		const sameStraight = await delta(postStraight, preStraight);
+		console.log('INFO order switch: 2 frames after it the frame differs from the settled one by ' + (await delta(early, preStraight)) + ' px (0 = no blink while the new program compiles)');
 		const movedStraight = await delta(straightPlain, postStraight);
 		h.check(movedStraight > 1500 && sameStraight < 120, `3.2 unposed, the two orders draw the same thing (${sameStraight} px apart; the lattice itself moves ${movedStraight} px)`);
 

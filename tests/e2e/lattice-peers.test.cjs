@@ -111,7 +111,9 @@ h.run(async () => {
 		const fe = window.__tp.test.v1.faceEdit;
 		const mesh = window.__lx.obj(u);
 		const carried = Float32Array.from(mesh.geometry.attributes.normal.array);
-		const positions = Float32Array.from(mesh.geometry.attributes.position.array);
+		const kept = Float32Array.from(mesh.geometry.attributes.position.array);
+		// every corner moved a little (a positions-only message for the SAME positions keeps the normals it has: 99 K5)
+		const positions = kept.map((v, i) => (i % 3 === 1 ? v * 1.01 : v));
 		fe.applyMeshGeo(u, positions.buffer.slice(0));
 		const now = Float32Array.from(mesh.geometry.attributes.normal.array);
 		// what a build without the field computes: three's per-triangle normals, welded smooth (the ball is marked smooth)
@@ -127,10 +129,11 @@ h.run(async () => {
 		let differs = 0;
 		for (let i = 0; i < now.length; i++) if (Math.abs(now[i] - carried[i]) > 1e-4) differs++;
 		// put the carried normals back, so the rows below see B as A left it
-		fe.applyMeshGeo(u, positions.buffer.slice(0), null, null, null, null, null, carried.buffer.slice(0));
-		return { differs, of: now.length, reference, shading: mesh.userData.shading ?? null };
+		fe.applyMeshGeo(u, kept.buffer.slice(0), null, null, null, null, null, carried.buffer.slice(0));
+		const restored = Array.from(mesh.geometry.attributes.normal.array).every((v, i) => v === carried[i]);
+		return { differs, of: now.length, reference, restored, shading: mesh.userData.shading ?? null };
 	}, ball);
-	h.check(recomputed.differs > 0 && recomputed.reference !== false, `W.3 a meshgeo WITHOUT the field is recomputed from the positions (${recomputed.differs} of ${recomputed.of} normal components differ from the carried ones; equals a fresh recompute: ${recomputed.reference}; shading ${recomputed.shading})`);
+	h.check(recomputed.differs > 0 && recomputed.reference !== false && recomputed.restored, `W.3 a meshgeo WITHOUT the field is recomputed from the positions (${recomputed.differs} of ${recomputed.of} normal components differ from the carried ones; equals a fresh recompute: ${recomputed.reference}; shading ${recomputed.shading}; the carried ones back after: ${recomputed.restored})`);
 
 	// a peer who joins NOW holds only the baked mesh
 	const C = await h.setupPage(browser, 'C', view);

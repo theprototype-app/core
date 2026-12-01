@@ -436,7 +436,10 @@ h.run(async () => {
 		// the undo brings the live lattice back over the SOURCE normals (the entry's before side carries them)
 		const undone = await page.evaluate(() => window.__tp.test.v1.history.undo?.() ?? null);
 		const back = await grab();
-		h.check((await delta(movedMember, back)) < 150, `4.4 one undo puts the live lattice back over the source normals: ${await delta(movedMember, back)} px differ from the frame before Apply (${JSON.stringify(undone)})`);
+		h.check((await delta(movedMember, back)) < 150, `4.4 one undo puts the live lattice back over the source normals: ${await delta(movedMember, back)} px differ from the frame before Apply`);
+		void undone;
+		// the undo left the trio's lattice live: take it off, so row 5.4 counts its own mesh's picks (the worm precedent)
+		await lat(page, 'latticeActions', 'removeLattice', trio);
 		await hide(trio, true);
 
 		console.log('== 4b an un-deformed Apply changes no byte');

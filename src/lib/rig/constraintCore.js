@@ -387,7 +387,7 @@ function applyFollow(owner, targetNode, c, weight, opts) {
 	const memo = opts.memo;
 	if (memo) {
 		const dt = Math.max(0, Math.min(0.25, opts.dt ?? 1 / 60));
-		if (!memo.q || memo.p.distanceTo(_fp) > FOLLOW_SNAP) {
+		if (!memo.q || opts.stale || memo.p.distanceTo(_fp) > FOLLOW_SNAP) {
 			memo.q = _fq.clone();
 			memo.p = _fp.clone();
 		} else {
@@ -481,7 +481,7 @@ function blendFrom(n, before, w) {
  * @param {THREE.Object3D} owner the node `c.bone` names ('' = the object)
  * @param {Constraint} c
  * @param {(ref: TargetRef) => THREE.Object3D | null} resolve
- * @param {{weight?: number, stop?: THREE.Object3D | null, point?: THREE.Vector3 | null, pole?: THREE.Vector3 | null, tipUp?: THREE.Vector3 | null, tipFrom?: THREE.Vector3 | null, walk?: WalkPose | null, servo?: (c: Constraint) => number, base?: (n: THREE.Object3D) => {p: THREE.Vector3, q: THREE.Quaternion, s: THREE.Vector3} | null, memo?: any, dt?: number, springStep?: Function, springState?: Function}} [opts]
+ * @param {{weight?: number, stop?: THREE.Object3D | null, point?: THREE.Vector3 | null, pole?: THREE.Vector3 | null, tipUp?: THREE.Vector3 | null, tipFrom?: THREE.Vector3 | null, walk?: WalkPose | null, servo?: (c: Constraint) => number, base?: (n: THREE.Object3D) => {p: THREE.Vector3, q: THREE.Quaternion, s: THREE.Vector3} | null, memo?: any, dt?: number, stale?: boolean, springStep?: Function, springState?: Function}} [opts]
  *  `weight` = the effective weight (a
  *   runtime override, else c.weight); `stop` = the node an IK chain may not climb into (the scene's
  *   objects group: a chain of nested objects never reaches the world root); `point` = 108 K2 (gait
@@ -489,7 +489,8 @@ function blendFrom(n, before, w) {
  *   per tab; never stored, never sent)
  *   `servo` = where a servo stands this frame (the runtime reads the session clock; absent = at its goal); `base` = a
  *   node's authored pose (the stroke stop pulls back toward it); `memo` / `dt` / `springStep` / `springState` =
- *   follow's and spring's state between frames (96 R6, see applySpring)
+ *   follow's and spring's state between frames (96 R6, see applySpring); `stale` = the
+ *   last frame was 1 s or more ago (a follow snaps to its target)
  * @returns {{ok: boolean, miss?: number, reason?: string, value?: number, length?: number, stopped?: boolean, f?: number}}
  */
 export function applyConstraint(owner, c, resolve, opts = {}) {

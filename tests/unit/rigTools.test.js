@@ -367,6 +367,9 @@ describe('rig tool: 96 R6 damped_follow and spring_chain', () => {
 		expect(lag).toBeLessThan(0.5); // … but trails
 		for (let i = 0; i < 180; i++) frame((t += 16));
 		expect(W(lamp).x).toBeCloseTo(was.x + 1, 2); // and settles at the offset
+		shoulder.position.x += 1;
+		frame((t += 2000)); // a frame after a hidden-tab gap: it is where its target is, it does not crawl from the old place
+		expect(W(lamp).x).toBeCloseTo(was.x + 2, 3);
 		const read = await runRig({ action: 'list', object: 'Lamp' });
 		expect(read.constraints[0]).toMatchObject({ kind: 'damped_follow', status: 'following' });
 	});

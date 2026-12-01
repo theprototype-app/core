@@ -17,7 +17,8 @@ export function personToolReads(name, args) {
 	// 107-panels: the panel registry with each panel's state
 	// 107b L1: the saved layouts' names (panels already lists them)
 	// 107b-small: the view settings and saved views
-	if (name === 'show') return action === 'panels' || ((action === 'layout' || action === 'view') && String(args?.state ?? '') === 'list');
+	// 102b-publish: the publish check only reads
+	if (name === 'show') return action === 'panels' || (action === 'publish' && String(args?.state ?? '') === 'check') || ((action === 'layout' || action === 'view') && String(args?.state ?? '') === 'list');
 	if (name === 'ui_state') return true; // 107-ui-state
 	if (name === 'scene_stats') return action !== 'target'; // 107-ui-state: target changes the person's Statistics view
 	if (name === 'rig') return action === 'list'; // 107b K1: reading the constraints changes nothing

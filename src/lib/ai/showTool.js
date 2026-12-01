@@ -656,8 +656,18 @@ export async function showTool(args, ctx = {}) {
 		return { cleared: had, note: had ? 'The marks are gone from the person\'s screen.' : 'No marks were up.' };
 	}
 	if (raw === 'guide_marks') return guideMarksAction(a, by);
+	// 102b-publish (tier "prepare only"): the check reads; the fill asks nothing (the person's Publish press is the
+	// consent) but is paced like every show change. Never a grant kind: publishing is not one (showGrants rule)
+	if (raw === 'publish') {
+		if (String(a.state ?? 'open') !== 'check') {
+			const wait = calls.check();
+			if (wait) return fail('show is paced (6 a minute): wait ' + wait + ' s', { retryAfter: wait });
+			calls.note();
+		}
+		return (await import('./showMore.js')).publishAction(a, { by, fail, line, push, inVR });
+	}
 	// 107-select-files: reveal (Explorer), select (no camera), flow (Flow editor) ride the panel kind's answer (MORE_KIND)
-	if (!['panel', 'camera', 'code', 'layout', 'arrange', 'reveal', 'select', 'flow', 'view', 'preview'].includes(raw)) return fail('action: panel, panels, layout, arrange, camera, code, reveal, select, flow, view, preview, guide_marks, clear_guide_marks or back');
+	if (!['panel', 'camera', 'code', 'layout', 'arrange', 'reveal', 'select', 'flow', 'view', 'preview'].includes(raw)) return fail('action: panel, panels, layout, arrange, camera, code, reveal, select, flow, view, preview, publish, guide_marks, clear_guide_marks or back');
 	// rule 2 first: a denied or unknown panel is refused without asking and without spending the minute's calls
 	if (raw === 'panel') {
 		const asked = String(a.name ?? a.panel ?? '');

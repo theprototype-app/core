@@ -310,13 +310,28 @@ h.run(async () => {
 					if (Math.hypot(v[0], v[1]) > 1e-5) moving++;
 				}
 			window.__pfGeometry = geometry;
+			// the two poses the LAST drawn frame compared (this frame's, the stored previous one): if they are equal,
+			// 0 moving samples is the CORRECT reading and a red here is the check's fault, not the product's
+			const slot = pass.prevBones.get(mesh);
+			let poseDiff = 0;
+			if (slot) {
+				const cur = slot.tex[slot.read].image.data;
+				const prev = slot.tex[1 - slot.read].image.data;
+				for (let i = 0; i < cur.length; i++) poseDiff = Math.max(poseDiff, Math.abs(cur[i] - prev[i]));
+			}
+			poses.push(+poseDiff.toFixed(4));
 			return moving;
 		};
+		const poses = [];
 		const before = await count();
 		// bend on EVERY FRAME, by a step that never repeats a pose two frames running (a sawtooth: +0.25 rad per
 		// frame, wrapping at +-0.75). The old 16 ms setInterval + sin() left frames where the pose had not changed
 		// since the last one (no tick in between, or the flat crest of the sine), and the velocity buffer then
-		// correctly read 0: measured per frame 76, 6, 0, 31, 81 moving samples.
+		// correctly read 0: measured per frame 76, 6, 0, 31, 81 moving samples. Measured again on v1.88.0 (lane
+		// mac-flaky-thresholds-2), every frame logged: a pose that moved ALWAYS wrote velocity over the whole buffer
+		// (>= 2241 texels, 133 of 133 frames), an unchanged pose never did (75 of 75). The 9x9 window below also loses
+		// the tip once the bend passes ~1.1 rad (sweep: 0.7 rad 36/81, 1.0 rad 8/81, >= 1.2 rad 0/81) and the old sine
+		// reached 1.2; the sawtooth stays within +-0.75 (>= 28/81 seen).
 		let k = 0;
 		let bending = true;
 		const bend = () => {
@@ -330,10 +345,10 @@ h.run(async () => {
 		bending = false;
 		const slot = pass.prevBones.get(mesh);
 		scene.remove(mesh);
-		return { before, during, waits: waits.join(', '), geometry: window.__pfGeometry, prevBound: !!slot && slot.fresh === false, half: pass.velocity.texture.type === THREE.HalfFloatType };
+		return { before, during, poseMoved: poses[1] > 0, poses: poses.join(' -> '), waits: waits.join(', '), geometry: window.__pfGeometry, prevBound: !!slot && slot.fresh === false, half: pass.velocity.texture.type === THREE.HalfFloatType };
 	});
 	h.check(skinned.prevBound, '8.5 a SkinnedMesh gets its previous pose bound in the velocity pass');
-	h.check(skinned.before === 0 && skinned.during > 0, '8.6 bending bones (mesh itself still) write motion vectors: ' + skinned.before + ' -> ' + skinned.during + ' moving samples (' + skinned.geometry + ' samples on the mesh, half float ' + skinned.half + '; waited ' + skinned.waits + ')');
+	h.check(skinned.before === 0 && skinned.poseMoved && skinned.during > 0, '8.6 bending bones (mesh itself still) write motion vectors: ' + skinned.before + ' -> ' + skinned.during + ' moving samples (' + skinned.geometry + ' samples on the mesh, half float ' + skinned.half + '; pose change between the two frames compared ' + skinned.poses + '; waited ' + skinned.waits + ')');
 
 	await page.evaluate(() => window.__tp.test.v1.isLocked.set(true));
 	await settle(page, 600);

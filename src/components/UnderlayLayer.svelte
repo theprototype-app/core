@@ -10,6 +10,7 @@
 	import * as THREE from 'three';
 	import { onDestroy } from 'svelte';
 	import { underlays, setUnderlayScene, loadUnderlays, underlayHeight } from '$lib/underlays';
+	import { textureWindow } from '$lib/underlayEdit';
 	import { markHelper } from '$lib/helperLayer';
 	import { currentLevel } from '$lib/levels';
 	import { isLocked, editorMode, pokeScene } from '../stores/sceneStore';
@@ -18,7 +19,7 @@
 	root.name = 'reference-underlays';
 	root.userData.underlay = true;
 
-	/** @type {Map<string, {mesh: any, src: string, texture: any}>} */
+	/** @type {Map<string, {mesh: any, src: string, texture: any, gray: {value: number}}>} */
 	const live = new Map();
 	const loader = new THREE.TextureLoader();
 	const noRaycast = () => {};
@@ -44,13 +45,26 @@
 			polygonOffsetFactor: -1,
 			polygonOffsetUnits: -4
 		});
+		// 81 X4: grayscale is one uniform on the plane's own program (luminance of the mapped colour),
+		// so turning it on or off never recompiles; crop and flip are the texture's offset / repeat
+		const gray = { value: u.gray ? 1 : 0 };
+		material.onBeforeCompile = (/** @type {any} */ shader) => {
+			shader.uniforms.uUnderlayGray = gray;
+			shader.fragmentShader = shader.fragmentShader
+				.replace('#include <common>', '#include <common>\nuniform float uUnderlayGray;')
+				.replace(
+					'#include <map_fragment>',
+					'#include <map_fragment>\n\tdiffuseColor.rgb = mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722))), uUnderlayGray);'
+				);
+		};
+		material.customProgramCacheKey = () => 'tp-underlay-gray';
 		const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), material);
 		mesh.name = 'underlay:' + u.id;
 		mesh.userData.underlay = u.id;
 		mesh.raycast = noRaycast;
 		mesh.renderOrder = -1;
 		markHelper(mesh);
-		return { mesh, src: u.src, texture };
+		return { mesh, src: u.src, texture, gray };
 	}
 
 	function dispose(/** @type {{mesh: any, texture: any}} */ entry) {
@@ -81,6 +95,10 @@
 			m.quaternion.fromArray(u.quaternion);
 			m.scale.set(u.width, underlayHeight(u), 1);
 			m.material.opacity = u.opacity;
+			const win = textureWindow(u);
+			entry.texture.offset.set(win.offset[0], win.offset[1]);
+			entry.texture.repeat.set(win.repeat[0], win.repeat[1]);
+			entry.gray.value = u.gray ? 1 : 0;
 			m.visible = u.visible && !hide;
 			m.userData.owner = u.owner ?? '';
 		}

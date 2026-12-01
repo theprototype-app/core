@@ -810,8 +810,8 @@ function switchMaterialTypeOne(uuid, type, replicate, slot) {
 /**
  * 141.17 follow-up: one side of a type switch's undo entry, taken at that moment. Everything but the image data is
  * copied at once (toJSON hands out the live userData); the image data (`images[].url`, and `mapDataUrls`, which
- * repeats it for the UI) stays as the strings serialization just made, next to the TextureSource each map wears
- * (what is already loaded), for typeSwitchEntry to copy or hold.
+ * repeats it for the UI) stays as the strings serialization just made, next to the TextureSource of each map whose
+ * pixels cannot change (what is already loaded), for typeSwitchEntry to copy or hold.
  * @param {any} object
  */
 function captureTypeSide(object) {
@@ -820,16 +820,51 @@ function captureTypeSide(object) {
 	const sources = new Map();
 	for (const material of listOwnOf(object))
 		for (const value of Object.values(material))
-			if (value?.isTexture && value.source?.uuid) sources.set(value.source.uuid, value.source);
-	return { rest: structuredClone(rest), images, mapDataUrls, sources };
+			if (value?.isTexture && value.source?.uuid && fixedPixels(value.source.data))
+				sources.set(value.source.uuid, value.source);
+	// the material JSON repeats the picture a third time (userData.mapDataUrl): taken out before the copy, kept as is
+	const userDataUrls = rest.materials.map((/** @type {any} */ m) => m.userData?.mapDataUrl ?? null);
+	const copy = structuredClone({
+		...rest,
+		materials: rest.materials.map((/** @type {any} */ m) => {
+			if (!m.userData?.mapDataUrl) return m;
+			const { mapDataUrl, ...userData } = m.userData;
+			return { ...m, userData };
+		})
+	});
+	return { rest: copy, images, mapDataUrls, userDataUrls, sources };
+}
+
+/**
+ * put each material's userData.mapDataUrl back into a payload copy @param {any} payload @param {(string | null)[]} urls
+ */
+function withUserDataUrls(payload, urls) {
+	urls.forEach((url, i) => {
+		if (url && payload.materials[i])
+			payload.materials[i].userData = { ...payload.materials[i].userData, mapDataUrl: url };
+	});
+	return payload;
+}
+
+/**
+ * Can these pixels never change in place? A decoded image or bitmap cannot; a canvas can (102 M6 paints a map on one)
+ * and so can a DataTexture's array, so those are held as the url the switch serialized, never as a live source.
+ * @param {any} data
+ */
+function fixedPixels(data) {
+	return (
+		(typeof HTMLImageElement !== 'undefined' && data instanceof HTMLImageElement) ||
+		(typeof ImageBitmap !== 'undefined' && data instanceof ImageBitmap)
+	);
 }
 
 /**
  * 141.17 follow-up: the before / after states of a type switch's undo entry. The image data is what makes a textured
- * entry big: two materials each carrying it twice, so ~4x the picture. While the whole entry stays under the history
+ * entry big: two materials each carrying it three times (images, mapDataUrls, the material's userData), ~6x the picture. While the whole entry stays under the history
  * snapshot cap (SNAPSHOT_LIMIT, 5 MB) it is kept as a plain payload. Over the cap the entry leaves the image data
- * out and HOLDS each map by reference instead (its TextureSource and its mapDataUrl string, both already loaded), so
- * the step costs no copy of the picture and is never dropped. Undo / redo serializes a held source again
+ * out and HOLDS each map by reference instead (its TextureSource and its mapDataUrl strings, all already loaded), so
+ * the step costs no copy of the picture and is never dropped (a map whose pixels can change is held as the url the
+ * switch serialized: right, at the cost of that string). Undo / redo serializes a held source again
  * (typeSwitchPayload); the `materials` message it sends has the same shape either way.
  * @param {ReturnType<typeof captureTypeSide>} before @param {ReturnType<typeof captureTypeSide>} after @param {string} type
  */
@@ -837,14 +872,23 @@ function typeSwitchEntry(before, after, type) {
 	const chars = (/** @type {ReturnType<typeof captureTypeSide>} */ c) =>
 		JSON.stringify(c.rest).length +
 		JSON.stringify(c.images).length +
-		JSON.stringify(c.mapDataUrls).length;
+		JSON.stringify(c.mapDataUrls).length +
+		JSON.stringify(c.userDataUrls).length;
 	const bytes = chars(before) + chars(after);
 	/** @param {ReturnType<typeof captureTypeSide>} c */
 	const side = (c) => {
 		if (bytes <= SNAPSHOT_LIMIT)
-			return { materials: { ...c.rest, images: c.images, mapDataUrls: c.mapDataUrls } };
+			return {
+				materials: withUserDataUrls(
+					{ ...c.rest, images: c.images, mapDataUrls: c.mapDataUrls },
+					c.userDataUrls
+				)
+			};
 		/** @type {Map<string, any>} a Map: held, so it stays out of any JSON measure of the entry */
-		const held = new Map([['mapDataUrls', c.mapDataUrls]]);
+		const held = new Map([
+			['mapDataUrls', c.mapDataUrls],
+			['userDataUrls', c.userDataUrls]
+		]);
 		for (const image of c.images) held.set(image.uuid, c.sources.get(image.uuid) ?? image.url);
 		return {
 			materials: {
@@ -874,7 +918,7 @@ export function typeSwitchPayload(state) {
 		return { uuid: image.uuid, url: held?.isTextureSource ? held.toJSON().url : held };
 	});
 	payload.mapDataUrls = state.held.get('mapDataUrls');
-	return payload;
+	return withUserDataUrls(payload, state.held.get('userDataUrls'));
 }
 
 /**

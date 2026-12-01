@@ -160,7 +160,7 @@ describe('141.17 follow-up: a TEXTURED type switch entry and the snapshot cap', 
 		expect(Object.keys(sent.at(-1).payload).sort()).toEqual(PAYLOAD_KEYS);
 	});
 
-	it('a BIG texture: the step is kept, holds the maps by reference, and undo / redo send the same payload as a copy would', () => {
+	it('a BIG texture: the step is kept, its image data held outside the entry copy, and undo / redo send the same payload', () => {
 		const mesh = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), textured(512));
 		group.add(mesh);
 		const before = look(mesh.material);
@@ -177,11 +177,14 @@ describe('141.17 follow-up: a TEXTURED type switch entry and the snapshot cap', 
 		expect(entry.bytes).toBeGreaterThan(history.SNAPSHOT_LIMIT);
 		expect(size).toBeLessThan(history.SNAPSHOT_LIMIT);
 		expect(entry.before.held).toBeInstanceOf(Map);
-		// by reference: the very TextureSources the old material wore, not a copy of their pixels
-		expect([...entry.before.held.values()].filter((v) => v?.isTextureSource)).toEqual([
-			oldMap.source,
-			oldNormal.source
-		]);
+		// a DataTexture's array can change in place, so it is held as the url the switch serialized, never as a live
+		// source (an image or a bitmap is held as its TextureSource: the e2e, with real images)
+		expect([...entry.before.held.values()].some((v) => v?.isTextureSource)).toBe(false);
+		const images = JSON.parse(wire);
+		expect(JSON.stringify(entry.before.held.get(oldMap.source.uuid))).toBe(
+			JSON.stringify(images[0].url)
+		);
+		expect(oldNormal.source.uuid).toBe(images[1].uuid);
 
 		history.undo();
 		expect(mesh.material.type).toBe('MeshPhysicalMaterial');

@@ -9,6 +9,7 @@ import { peers, showToast } from '../stores/appStore';
 import { registerHistoryKind, recordEntry } from './history';
 import { runtimeNow } from './moduleSDK';
 import { normalizeBehavior } from './behaviorCore';
+import { markLatticesDirty } from './lattice/latticeMark.js'; // 111 deform
 
 // Animated imports (GLTF/GLB and, since 17-D2, FBX). Rigs cannot survive the
 // per-node GLTF sync (bones are children and the exporter round-trip is lossy),
@@ -1269,6 +1270,7 @@ export async function applyObjectFile(data, opts = {}) {
 		if (!data.override) return;
 		if (data.name) held.name = data.name;
 		applyUserDataFields(held, opts.inbound ? withoutDraftFlag(data.userData) : data.userData);
+		markLatticesDirty(); // 111 deform
 		if (data.lod && typeof data.lod === 'object') held.userData.lod = data.lod;
 		applyRootData(held, data);
 		if (data.character)
@@ -1318,6 +1320,7 @@ export async function applyObjectFile(data, opts = {}) {
 		// (yet) falls back to the scene root, which is where every pre-59 objectfile landed
 		const parent = typeof data.parent === 'string' ? group.getObjectByProperty('uuid', data.parent) : null;
 		(parent ?? group).add(root);
+		markLatticesDirty(); // 111 deform: its lattice rides the root's userData
 		pokeScene();
 		registerAnimatedImport(
 			root,

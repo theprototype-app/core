@@ -1,4 +1,4 @@
-// SPIKE mac-deform-lattice — THE LATTICE DEFORMER'S MATHS (a pure leaf: no three, no stores).
+// 111 DEFORM — THE LATTICE DEFORMER'S MATHS (a pure leaf: no three, no stores).
 //
 // A lattice is a box of control points, `n = [nx, ny, nz]` per axis (2..5 each), in its OWNER's local frame
 // (`box.min` + `box.size`). Each control point stores an OFFSET from its rest position (owner-local metres), so a
@@ -10,15 +10,44 @@
 // and nothing has to be re-encoded when a count changes from 2 to 5. A vertex outside the box takes the offset of the
 // nearest point on the box face (uvw is clamped): continuous, and a mesh larger than its lattice does not tear.
 //
-// ONE formula, written three times and kept line for line: `evalLattice` here (the CPU: Apply, picking, tests),
-// `latticeGlsl` below (WebGL vertex stage) and `cinematic/fxCover.js` DEFORM.lattice (TSL, the Cinematic view).
-// Each returns the displacement AND the Jacobian, so normals follow the deformed surface (inverse transpose).
+// ONE formula, written four times and kept line for line: `evalUvw` here (the CPU: Apply, picking, bounds, tests),
+// `latticeGlsl` below (WebGL vertex stage, counts compiled in), `latticeGlslAny` (the same sum with the counts as
+// uniforms, for a pass that draws every object with ONE material: Wireframe, the selection outline's mask) and
+// `cinematic/fxCover.js` DEFORM.lattice (TSL, the Cinematic view). Each returns the displacement AND the Jacobian,
+// so normals follow the deformed surface (inverse transpose).
+//
+// VERSIONS. A block carries no `v` today (absent = 1). A block this build cannot read (a higher `v`, a mode or an
+// order it does not know, more than 5 points on an axis) was MADE WITH A NEWER VERSION: `latticeIsNewer` says so,
+// `normalizeLattice` returns null for it, and every writer keeps it VERBATIM (stored, saved, sent on) and draws the
+// plain mesh. Fields this build does not know inside a block it CAN read ride along untouched.
 
 export const LATTICE_MIN = 2;
 export const LATTICE_MAX = 5;
 export const LATTICE_MAX_POINTS = LATTICE_MAX ** 3;
 
+/** the block shape this build writes and reads (never written while it is 1: absent = 1) */
+export const LATTICE_VERSION = 1;
+
 /** @typedef {{ n: [number, number, number], mode: 'tri' | 'bez', order?: 'pre' | 'post', box: { min: number[], size: number[] }, p: number[], forms?: Record<string, number[]>, form?: string }} Lattice */
+
+const KNOWN_KEYS = new Set(['n', 'mode', 'order', 'box', 'p', 'forms', 'form', 'v']);
+/** unknown fields of a readable block ride along up to this much JSON (a newer build's additive field, not a payload) */
+const EXTRA_MAX = 2000;
+
+/**
+ * Was this block made with a newer version of the app than this build can read? Then it is kept as it is (never
+ * normalized, never drawn) and the app says so once.
+ * @param {any} raw
+ */
+export function latticeIsNewer(raw) {
+	if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return false;
+	if (Number(raw.v) > LATTICE_VERSION) return true;
+	if (raw.mode !== undefined && raw.mode !== 'tri' && raw.mode !== 'bez') return true;
+	if (raw.order !== undefined && raw.order !== 'pre' && raw.order !== 'post') return true;
+	return Array.isArray(raw.n) && raw.n.some((/** @type {any} */ v) => Number(v) > LATTICE_MAX);
+}
+/** the sentence every surface uses for such a block */
+export const LATTICE_NEWER_NOTE = 'Made with a newer version of the app: kept and shared, but this version cannot show or edit this deformation.';
 
 /** forms kept on one object, and the longest name */
 export const FORMS_MAX = 16;
@@ -40,12 +69,14 @@ export const pointCount = (n) => n[0] * n[1] * n[2];
 export const pointIndex = (i, j, k, n) => i + n[0] * (j + n[1] * k);
 
 /**
- * The one boundary: a stored / received block becomes a valid lattice or null. Unknown fields are dropped (the spike
- * owns the whole block); offsets are rounded to 1e-5 m so two peers hold the same numbers.
+ * The one boundary: a stored / received block becomes a valid lattice or null. Offsets are rounded to 1e-5 m so two
+ * peers hold the same numbers. Null for a block made with a newer version (see VERSIONS above: the caller keeps the
+ * raw block). Fields this build does not know are carried over as they are.
  * @param {any} raw @returns {Lattice | null}
  */
 export function normalizeLattice(raw) {
 	if (!raw || typeof raw !== 'object' || !Array.isArray(raw.n) || raw.n.length !== 3) return null;
+	if (latticeIsNewer(raw)) return null;
 	const n = /** @type {[number, number, number]} */ (raw.n.map((/** @type {any} */ v) => Math.min(LATTICE_MAX, Math.max(LATTICE_MIN, Math.round(fin(v, 2))))));
 	const box = raw.box;
 	if (!box || !Array.isArray(box.min) || !Array.isArray(box.size) || box.min.length !== 3 || box.size.length !== 3) return null;
@@ -72,6 +103,36 @@ export function normalizeLattice(raw) {
 	}
 	// the form the object is IN (what `p` was last set from); absent = hand-shaped or rest
 	if (typeof raw.form === 'string' && (raw.form === REST_FORM || out.forms?.[raw.form])) out.form = raw.form;
+	/** @type {Record<string, any> | null} */
+	let extra = null;
+	for (const key of Object.keys(raw)) if (!KNOWN_KEYS.has(key)) (extra ??= {})[key] = raw[key];
+	if (extra) {
+		try {
+			const json = JSON.stringify(extra);
+			if (json.length <= EXTRA_MAX) Object.assign(out, JSON.parse(json));
+		} catch {
+			/* not plain data: left out */
+		}
+	}
+	return out;
+}
+
+/**
+ * The range a vertex's displacement can take, owner-local: per axis the smallest and the largest offset. Both
+ * interpolations are convex sums of the offsets (the weights are >= 0 and add up to one, uvw is clamped), so no
+ * vertex moves outside it. Bounds for culling grow by this much and never clip a stretched object.
+ * @param {ArrayLike<number>} pose three per point @param {number[]} [out] [minX, minY, minZ, maxX, maxY, maxZ]
+ */
+export function offsetRange(pose, out = [0, 0, 0, 0, 0, 0]) {
+	out[0] = out[1] = out[2] = Infinity;
+	out[3] = out[4] = out[5] = -Infinity;
+	for (let i = 0; i + 2 < pose.length; i += 3)
+		for (let c = 0; c < 3; c++) {
+			const v = pose[i + c];
+			if (v < out[c]) out[c] = v;
+			if (v > out[3 + c]) out[3 + c] = v;
+		}
+	if (!(out[0] <= out[3])) out.fill(0);
 	return out;
 }
 
@@ -383,6 +444,107 @@ vec3 latEval(vec3 p, out mat3 J) {
 
 /** Cache key of a lattice's program shape. @param {number[]} n @param {'tri' | 'bez'} mode @param {string} variant */
 export const latticeKey = (n, mode, variant) => `lattice:${n.join('x')}:${mode === 'bez' ? 'bez' : 'tri'}:${variant}`;
+
+/**
+ * The same sum with counts and mode as UNIFORMS (`lov` = lattice, override): one block that serves every lattice
+ * shape, for a material that draws many objects (scene.overrideMaterial: the Wireframe view, the selection
+ * outline's mask, a draw-as mode). `lovOn` = 0 leaves a vertex alone, so objects without a lattice share the
+ * program. Both modes go through one loop: trilinear is the same sum with hat weights (two non-zero per axis).
+ */
+export const LATTICE_GLSL_ANY = /* glsl */ `
+uniform float lovOn;
+uniform float lovPre;
+uniform float lovBez;
+uniform vec3 lovN;
+uniform mat4 lovToUvw;
+uniform mat3 lovFromOwner;
+uniform vec3 lovPts[${LATTICE_MAX_POINTS}];
+void lovBernstein(float t, int m, out float w[5], out float g[5]) {
+	float d[5];
+	for (int i = 0; i < 5; i++) { d[i] = 0.0; w[i] = 0.0; g[i] = 0.0; }
+	d[0] = 1.0;
+	for (int j = 1; j < m; j++) {
+		float before = 0.0;
+		for (int i = 0; i <= j; i++) { float cur = d[i]; d[i] = cur * (1.0 - t) + before * t; before = cur; }
+	}
+	float prev = 0.0;
+	for (int i = 0; i <= m; i++) {
+		float cur = i < m ? d[i] : 0.0;
+		w[i] = cur * (1.0 - t) + prev * t;
+		g[i] = float(m) * (prev - cur);
+		prev = cur;
+	}
+}
+void lovHat(float t, int n, out float w[5], out float g[5]) {
+	for (int i = 0; i < 5; i++) { w[i] = 0.0; g[i] = 0.0; }
+	float s = t * float(n - 1);
+	int b = int(min(floor(s), float(n - 2)));
+	float f = s - float(b);
+	w[b] = 1.0 - f; w[b + 1] = f;
+	g[b] = -float(n - 1); g[b + 1] = float(n - 1);
+}
+vec3 lovEval(vec3 p, out mat3 J) {
+	vec3 uvw = (lovToUvw * vec4(p, 1.0)).xyz;
+	vec3 inside = step(vec3(0.0), uvw) * step(uvw, vec3(1.0));
+	vec3 c = clamp(uvw, 0.0, 1.0);
+	ivec3 n = ivec3(lovN + 0.5);
+	float wu[5]; float gu[5]; float wv[5]; float gv[5]; float ww[5]; float gw[5];
+	if (lovBez > 0.5) { lovBernstein(c.x, n.x - 1, wu, gu); lovBernstein(c.y, n.y - 1, wv, gv); lovBernstein(c.z, n.z - 1, ww, gw); }
+	else { lovHat(c.x, n.x, wu, gu); lovHat(c.y, n.y, wv, gv); lovHat(c.z, n.z, ww, gw); }
+	vec3 d = vec3(0.0), du = vec3(0.0), dv = vec3(0.0), dw = vec3(0.0);
+	for (int k = 0; k < n.z; k++) for (int j = 0; j < n.y; j++) {
+		float wjk = wv[j] * ww[k], dj = gv[j] * ww[k], dk = wv[j] * gw[k];
+		for (int i = 0; i < n.x; i++) {
+			vec3 o = lovPts[i + n.x * (j + n.y * k)];
+			d += o * (wu[i] * wjk); du += o * (gu[i] * wjk); dv += o * (wu[i] * dj); dw += o * (wu[i] * dk);
+		}
+	}
+	du *= inside.x; dv *= inside.y; dw *= inside.z;
+	J = mat3(1.0) + lovFromOwner * mat3(du, dv, dw) * mat3(lovToUvw);
+	return lovFromOwner * d;
+}
+vec3 lovNormal(mat3 m, vec3 n) {
+	vec3 r = mat3(cross(m[1], m[2]), cross(m[2], m[0]), cross(m[0], m[1])) * n;
+	return dot(m[0], cross(m[1], m[2])) < 0.0 ? -r : r;
+}
+`;
+
+/**
+ * The weights the uniform block above computes, on the CPU (a unit test holds the two against `evalUvw`): one axis
+ * of `count` points at `t` in 0..1. @param {boolean} bez @param {number} count @param {number} t
+ * @returns {{ w: number[], g: number[] }}
+ */
+export function axisWeightsAny(bez, count, t) {
+	const w = [0, 0, 0, 0, 0], g = [0, 0, 0, 0, 0];
+	if (!bez) {
+		const s = t * (count - 1);
+		const b = Math.min(Math.floor(s), count - 2);
+		const f = s - b;
+		w[b] = 1 - f;
+		w[b + 1] = f;
+		g[b] = -(count - 1);
+		g[b + 1] = count - 1;
+		return { w, g };
+	}
+	const m = count - 1;
+	const d = [1, 0, 0, 0, 0];
+	for (let j = 1; j < m; j++) {
+		let before = 0;
+		for (let i = 0; i <= j; i++) {
+			const cur = d[i];
+			d[i] = cur * (1 - t) + before * t;
+			before = cur;
+		}
+	}
+	let prev = 0;
+	for (let i = 0; i <= m; i++) {
+		const cur = i < m ? d[i] : 0;
+		w[i] = cur * (1 - t) + prev * t;
+		g[i] = m * (prev - cur);
+		prev = cur;
+	}
+	return { w, g };
+}
 
 /** A timeline channel for one control point's axis: `lat.<index>.<x|y|z>`. @param {string} channel */
 export function parseLatticeChannel(channel) {

@@ -9,6 +9,7 @@ import { withWireBatch } from '$lib/wireBatch';
 import { vectorWireElement, rebuildVectorFromRecord } from '$lib/vector/vectorGate.js'; // 64-vector (a boot leaf); 108 M3: the heavy record shapes' undo
 import { currentHistoryGesture } from '$lib/historyGesture';
 import { objectToJSON } from './slotGroups.js'; // 105: one serializer for slot groups
+import { markLatticesDirty } from './lattice/latticeMark.js'; // 111 deform
 
 // Undo/redo for local edits; remote peers' changes are not recorded, so
 // histories stay per-user.
@@ -570,6 +571,7 @@ function applyPresence(entry, state) {
 			? group.getObjectByProperty('uuid', entry.snapshot.parentUuid)
 			: null;
 		(parent ?? group).add(object);
+		markLatticesDirty(); // 111 deform: a restored object is bent on the first frame it is drawn
 		pokeScene();
 		// receivers take the same ObjectLoader path as light/parent sync
 		// (64-vector: a heavy vector shape re-sends its record without the triangles — vectorGate.js)

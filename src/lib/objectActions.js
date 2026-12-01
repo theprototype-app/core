@@ -55,7 +55,7 @@ import { shareDuplicatedMaterials, linkMaterials } from './materialSharing';
 import { slotIdsOf, ownOf } from './slotDraw.js'; // 105-slot-shaders: a copy keeps its slot ids (a leaf)
 import { applyFlowPathTo } from './sim/flowPathObject.js'; // 36-fb F24 (a three leaf)
 import { applyTextPathTo, bumpTextTurn } from './textPathObject.js'; // 64 D2 (a three leaf)
-import { markLatticesDirty } from './lattice/latticeRuntime.js'; // SPIKE mac-deform-lattice
+import { markLatticesDirty } from './lattice/latticeRuntime.js'; // 111 deform
 import { markConstraintsDirty } from './rig/constraintHub.js'; // 102 M7 (the solver loads on first use)
 import {
 	duplicateCarriesAnimation,
@@ -984,7 +984,7 @@ registerHistoryKind('props', (entry, state) => {
 		if (peer) peer.send({ type: 'objectParameters', parameter: 'constraints', uuid: entry.uuid, constraints: state.constraints ?? null });
 	}
 	if ('lattice' in state) {
-		// SPIKE mac-deform-lattice: the lattice block (lattice/latticeActions.setLattice is the write path)
+		// 111 deform: the lattice block (lattice/latticeActions.setLattice is the write path)
 		if (state.lattice) object.userData.lattice = JSON.parse(JSON.stringify(state.lattice));
 		else delete object.userData.lattice;
 		markLatticesDirty();

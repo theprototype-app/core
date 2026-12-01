@@ -1,4 +1,5 @@
-// D7 (roadmap 13): the VR mesh-edit caps are raised (face 300->1000 tris,
+// D7 (roadmap 13): the VR mesh-edit caps are raised (face 300->1000 tris, then to 2500 by
+// ce9056fa R2-R5 'three ceilings get measured';
 // vertex 500->800) so the default sphere (960 tris / 561 verts) edits out of
 // the box, AND both limits are user-editable Settings rows (localStorage).
 // Over-limit attempts warn with a toast that deep-links to Settings > VR;
@@ -76,7 +77,7 @@ h.run(async () => {
 		const groupToast = lastToast();
 
 		// restore defaults for later suites
-		s.faceEdit.vrFaceCap.set(1000);
+		s.faceEdit.vrFaceCap.set(2500); // the default (VR_FACE_CAP, faceEditState.js)
 		s.meshEdit.vrVertexCap.set(800);
 
 		return {
@@ -94,8 +95,8 @@ h.run(async () => {
 	});
 
 	h.check(
-		res.defaults.faceCap === 1000 && res.defaults.vertexCap === 800,
-		`default caps raised to 1000 tris / 800 verts (${res.defaults.faceCap}/${res.defaults.vertexCap})`
+		res.defaults.faceCap === 2500 && res.defaults.vertexCap === 800,
+		`default caps raised to 2500 tris (ce9056fa) / 800 verts (${res.defaults.faceCap}/${res.defaults.vertexCap})`
 	);
 	h.check(
 		res.defaults.tris === 960 &&
@@ -134,7 +135,8 @@ h.run(async () => {
 		window.__tp.test.v1.settingsOpen.set(true);
 	});
 	await A.page.waitForTimeout(600);
-	const faceInput = A.page.locator('#vr-face-cap');
+	// f5786455 (VR settings revision): the row is schema-driven now, #vr-set-faceCap (a free number on the desktop)
+	const faceInput = A.page.locator('#vr-set-faceCap');
 	h.check(await faceInput.isVisible(), 'Settings > VR shows the face edit limit row');
 	await faceInput.fill('1200');
 	await faceInput.press('Tab');

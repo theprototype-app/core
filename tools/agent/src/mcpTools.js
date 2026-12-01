@@ -90,7 +90,13 @@ export function bridgeTools(engine = 'browser') {
 				inputSchema: {
 					type: 'object',
 					properties: {
-						view: { type: 'string', enum: ['current', 'top', 'front', 'iso', 'focus', 'camera', 'uv'] },
+						view: { type: 'string', enum: ['current', 'top', 'front', 'iso', 'focus', 'camera', 'uv', 'reference'] },
+						// SPIKE mac-ai-trace
+						reference: {
+							type: 'object',
+							description: 'view reference: the person\'s REFERENCE IMAGE itself (a floor plan, a logo, a side view they laid in the scene and shared), as a picture with its pixel size and metres per pixel, so you can trace it (create_vector on / kind trace, create_lathe on). grid: true draws numbered pixel lines; overlay: a uuid, [uuids] or true draws those objects over the picture as they lie on it (check your trace)',
+							properties: { id: { type: 'string' }, size: { type: 'number', description: 'longest side in pixels, 64-2048 (default 1024)' }, grid: { type: 'boolean' }, overlay: {}, mask: { type: 'boolean' } }
+						},
 						uuid: { type: 'string', description: 'object to frame, the camera to look through (view camera), or the object whose UVs view uv draws' },
 						uuids: { type: 'array', items: { type: 'string' }, description: 'objects to frame together' },
 						from: {

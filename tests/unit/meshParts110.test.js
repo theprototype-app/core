@@ -160,6 +160,8 @@ describe('edit_mesh: named parts (the scout 11.1 run, as a part)', () => {
 		const bad = await edit(o, { select: { part: 'nose' }, ops: [{ op: 'extrude', distance: 0.1 }, { op: 'bridge' }] });
 		expect(bad.error ?? bad.updated?.[0]?.error).toBeTruthy();
 		expect(JSON.stringify(part(await edit(o, {}), 'nose'))).toBe(before);
+		// the rollback's replay told the peers the parts too (it used to send the mesh alone: the peer marked them lost)
+		expect(sent.filter((m) => m.type === 'meshgeo').pop().partNames).toEqual(['nose']);
 
 		// make "the nose longer" by name, then undo it: the part comes back with the mesh
 		const longer = await edit(o, { ops: [{ op: 'move', distance: 0.2, select: { part: 'nose', normal: 'front' } }] });
@@ -167,6 +169,7 @@ describe('edit_mesh: named parts (the scout 11.1 run, as a part)', () => {
 		expect(part(longer, 'nose').bounds.max[2]).toBeCloseTo(1.0, 5);
 		history.undo();
 		expect(part(await edit(o, {}), 'nose').bounds.max[2]).toBeCloseTo(0.8, 5);
+		expect(sent.filter((m) => m.type === 'meshgeo').pop().partNames).toEqual(['nose']);
 	});
 
 	it('select {part} works in every select: faces, edges, vertices, set_material; unknown and lost parts are said', async () => {

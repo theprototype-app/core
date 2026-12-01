@@ -8162,7 +8162,8 @@ registerHistoryKind('meshgeo', (entry, state) => {
 	if (state?.ids) noteGeometryIds(entry.uuid, state.ids);
 	if (sel) restoreCapturedSelection(undoing ? sel.before : sel.after, entry.uuid);
 	// the one meshgeo sender; the topology is the STATE's, never the object's carry-over
-	sendMeshGeo(entry.uuid, positions, { groups, uvs, colors, faceFields: packed });
+	// 110-named-parts: the replay sends the parts it applied (read off the object), or the peer would mark them lost
+	sendMeshGeo(entry.uuid, positions, { groups, uvs, colors, faceFields: { ...(packed ?? {}), ...partWireFields(lookupEditable(entry.uuid)?.geometry) } });
 	return true;
 });
 

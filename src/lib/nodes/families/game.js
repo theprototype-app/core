@@ -148,7 +148,14 @@ export default {
 		// SPIKE mac-deform-lattice (d, a sketch): a deformed object goes to one of its named forms when a pulse arrives
 		{
 			type: 'setform', label: 'Set form', defaults: { form: 'rest', seconds: 0.4, ease: 'inout' },
-			sockets: { out: 'effect', in: { trigger: 'event', object: 'object' } }
+			params: [
+				{ key: 'form', kind: 'text', placeholder: 'rest', maxLength: 32 },
+				{ key: 'seconds', kind: 'range', min: 0, max: 10, step: 0.05 },
+				{ key: 'ease', kind: 'select', options: ['linear', 'in', 'out', 'inout', 'spring'] }
+			],
+			inputs: ['trigger', 'object'],
+			sockets: { out: 'effect', in: { trigger: 'event', object: 'object' } },
+			card: 'AnimationNode' // the generic parameter card: form (text), seconds, ease
 		},
 		{
 			type: 'setlook', label: 'Set Look', defaults: { camera: '', on: true, activate: true },

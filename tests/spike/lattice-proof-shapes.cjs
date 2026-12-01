@@ -102,6 +102,43 @@ h.run(async () => {
 		return h.grabFrame(A);
 	};
 	const delta = async (a, b) => (await h.frameDelta(page, a, b, 12)).changed;
+	// 111 deform-core-2: where Apply changed the picture. The DEFORMED REGION is every pixel the lattice itself changed
+	// (plain vs live frame, over the same threshold as `delta`), grown by 2 px for the anti-aliased rim; `outside` counts
+	// the pixels Apply changed (live vs baked) everywhere else, `inside` those within the region.
+	const regionDelta = (plain, live, baked) =>
+		page.evaluate(
+			async ({ a, b, c }) => {
+				const read = async (b64) => {
+					const bitmap = await createImageBitmap(await (await fetch('data:image/png;base64,' + b64)).blob());
+					const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+					const g = canvas.getContext('2d');
+					g.drawImage(bitmap, 0, 0);
+					return g.getImageData(0, 0, bitmap.width, bitmap.height);
+				};
+				const [P, L, B] = [await read(a), await read(b), await read(c)];
+				const w = P.width, hgt = P.height, n = w * hgt;
+				const off = (X, Y, i) => Math.abs(X.data[i] - Y.data[i]) + Math.abs(X.data[i + 1] - Y.data[i + 1]) + Math.abs(X.data[i + 2] - Y.data[i + 2]) > 12;
+				const core = new Uint8Array(n);
+				for (let i = 0; i < n; i++) core[i] = off(P, L, i * 4) ? 1 : 0;
+				const region = new Uint8Array(n);
+				for (let y = 0; y < hgt; y++)
+					for (let x = 0; x < w; x++) {
+						if (!core[y * w + x]) continue;
+						for (let dy = -2; dy <= 2; dy++)
+							for (let dx = -2; dx <= 2; dx++) {
+								const X = x + dx, Y = y + dy;
+								if (X >= 0 && Y >= 0 && X < w && Y < hgt) region[Y * w + X] = 1;
+							}
+					}
+				let inside = 0, outside = 0, regionPx = 0;
+				for (let i = 0; i < n; i++) {
+					regionPx += region[i];
+					if (off(L, B, i * 4)) region[i] ? inside++ : outside++;
+				}
+				return { inside, outside, regionPx, outsidePx: n - regionPx, total: n, outsidePct: (100 * outside) / Math.max(1, n - regionPx) };
+			},
+			{ a: plain.toString('base64'), b: live.toString('base64'), c: baked.toString('base64') }
+		);
 	const hide = (uuid, on) => page.evaluate(({ uuid, on }) => (window.__lx.obj(uuid).visible = !on), { uuid, on });
 
 	// =============================================================================================================
@@ -214,11 +251,14 @@ h.run(async () => {
 		h.check(applied?.ok && applied.meshes === info.meshes, '2.2 Apply on a model bakes every mesh (a mesh commit each; the spike baked in place): ' + JSON.stringify(applied));
 		const baked = await grab();
 		const par = await delta(gpu, baked);
-		// 111 core, KNOWN LIMIT. Before: lit parity within 1.5 % (the spike baked in place and carried the authored normals
-		// by the Jacobian: 76 px on its base). Now: Apply goes through the mesh commit (one undo step, replicated, saved),
-		// which RECOMPUTES normals, so the shape is exact (lattice-core apply.13, unlit) and the shading differs at the
-		// model's hard edges. This row holds that difference under 3 % of the deformed pixels (measured 796 px, 1.8 %).
-		h.check(par < moved * 0.03, `2.3 LIT after Apply, KNOWN LIMIT: the baked model's normals are recomputed, its shading differs from the lattice's frame by ${par} px against ${moved} px (under 3 %)`);
+		const split = await regionDelta(plain, gpu, baked);
+		await shot(page, 'glb-2-after-apply');
+		// 111 deform-core-2. History of this row: the spike (baked in place, authored normals bent by the Jacobian) held
+		// lit parity within 1.5 % (76 px); #785 committed through the mesh commit, which RECOMPUTED normals (796 px, 1.8 %),
+		// and held it under 3 % as a known limit. Now the commit carries the bent source normals, so Apply must not change
+		// how the model is shaded: under 0.2 % of the pixels outside the deformed region change, and the whole difference
+		// is back under the spike's own ceiling.
+		h.check(split.outsidePct < 0.2 && par < Math.max(150, moved * 0.015), `2.3 PARITY, LIT: Apply keeps the model's shading (normals carried): ${split.outside} px changed outside the deformed region (${split.outsidePct.toFixed(3)} % of ${split.outsidePx}, under 0.2 %), ${split.inside} inside it; ${par} px in all against ${moved} px deformed`);
 		await hide(lamp, true);
 	}
 
@@ -387,11 +427,53 @@ h.run(async () => {
 		const applied = await lat(page, 'latticeActions', 'applyLattice', trio);
 		const baked = await grab();
 		const par = await delta(movedMember, baked);
-		// 111 core, KNOWN LIMIT (see 2.3). Before: lit parity within 1.5 % (203 px on the spike's base). Now: the box comes
-		// out flat-shaded per triangle and the cone loses its smooth side or its hard base edge (measured 5,084 to 5,567 px,
-		// 7.5 to 8.2 %); the shape itself is exact (lattice-core apply.9, unlit). Held under 10 %.
-		h.check(applied?.ok && applied.meshes === 3 && par < moved * 0.1, `4.3 Apply on the group bakes all three; LIT, KNOWN LIMIT: normals are recomputed, shading differs by ${par} px against ${moved} px (under 10 %): ${JSON.stringify(applied)}`);
+		const split = await regionDelta(plain, movedMember, baked);
+		await shot(page, 'group-3-after-apply');
+		// 111 deform-core-2 (see 2.3). History: the spike held lit parity within 1.5 % (203 px); #785 recomputed normals (the
+		// box came out flat per triangle, the cone lost its smooth side or its hard base edge: 5,084 to 5,567 px, 7.5 to
+		// 8.2 %) and held it under 10 %. Now the hard AND smooth edges of all three come through Apply.
+		h.check(applied?.ok && applied.meshes === 3 && split.outsidePct < 0.2 && par < Math.max(150, moved * 0.015), `4.3 Apply on the group bakes all three and keeps their shading: ${split.outside} px changed outside the deformed region (${split.outsidePct.toFixed(3)} %, under 0.2 %), ${split.inside} inside; ${par} px in all against ${moved} px: ${JSON.stringify(applied)}`);
+		// the undo brings the live lattice back over the SOURCE normals (the entry's before side carries them)
+		const undone = await page.evaluate(() => window.__tp.test.v1.history.undo?.() ?? null);
+		const back = await grab();
+		h.check((await delta(movedMember, back)) < 150, `4.4 one undo puts the live lattice back over the source normals: ${await delta(movedMember, back)} px differ from the frame before Apply (${JSON.stringify(undone)})`);
 		await hide(trio, true);
+
+		console.log('== 4b an un-deformed Apply changes no byte');
+		const a2 = await primitive(page, { primitive: 'Box', name: 'R box', position: [-1.6, 0.5, 0], scale: [0.5, 0.5, 0.5] });
+		const b2 = await primitive(page, { primitive: 'Sphere', name: 'R ball', position: [0, 0.6, 0], scale: [0.6, 0.6, 0.6] });
+		const c2 = await primitive(page, { primitive: 'Cone', name: 'R cone', position: [1.6, 0.6, 0], scale: [0.6, 0.6, 0.6] });
+		const rest = (await tool(page, 'create_pivot', { objects: [a2, b2, c2], at: [0, 0, 0], name: 'Rest trio' }))?.groupUuid;
+		await deselect();
+		// every corner of every mesh as it is drawn (index expanded): position and normal bytes, as hex
+		const corners = (u) =>
+			page.evaluate((u) => {
+				const out = [];
+				const hex = (f) => Array.from(new Uint8Array(new Float32Array(f).buffer), (b) => b.toString(16).padStart(2, '0')).join('');
+				window.__lx.obj(u).traverse((o) => {
+					if (!o.isMesh) return;
+					const g = o.geometry, pos = g.attributes.position, nrm = g.attributes.normal, idx = g.index;
+					const count = idx ? idx.count : pos.count;
+					const p = [], q = [];
+					for (let i = 0; i < count; i++) {
+						const j = idx ? idx.getX(i) : i;
+						p.push(pos.getX(j), pos.getY(j), pos.getZ(j));
+						q.push(nrm.getX(j), nrm.getY(j), nrm.getZ(j));
+					}
+					out.push(o.name + ':' + hex(p) + ':' + hex(q));
+				});
+				return out.sort();
+			}, u);
+		const before = await corners(rest);
+		const untouched = await grab();
+		await lat(page, 'latticeActions', 'addLattice', rest, { n: [3, 3, 3], mode: 'tri' });
+		const live = await grab();
+		const restApplied = await lat(page, 'latticeActions', 'applyLattice', rest);
+		const after = await grab();
+		await shot(page, 'group-4-undeformed-apply');
+		const same = before.length === 3 && JSON.stringify(await corners(rest)) === JSON.stringify(before);
+		h.check(restApplied?.ok && restApplied.meshes === 3 && same && untouched.equals(after), `4.5 an UN-DEFORMED Apply changes no byte: every corner's position and normal bytes equal the source's (${same}), and the frame after Apply is byte-identical to the frame before the lattice was added (${untouched.equals(after)}, ${after.length} B; the live rest lattice's frame ${live.equals(after) ? 'is identical too' : 'differs by ' + (await delta(live, after)) + ' px'}): ${JSON.stringify(restApplied)}`);
+		await hide(rest, true);
 	}
 
 	// =============================================================================================================

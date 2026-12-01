@@ -65,12 +65,72 @@ h.run(async () => {
 	// ------------------------------------------------------------------------------------------------------------
 	console.log('== 2 Apply and its one undo, on both peers');
 	const stack0 = await A.page.evaluate(() => window.__lx.undoCount());
+	// 111 deform-core-2 wire rows: record A's outgoing meshgeo for the ball (inside a batch or alone)
+	await A.page.evaluate((u) => {
+		window.__tp.test.v1.peers.subscribe((p) => {
+			if (!p || p.__wireTap) return;
+			const send = p.send.bind(p);
+			p.__wireTap = true;
+			window.__lx.meshgeoOut = [];
+			p.send = (m, ...rest) => {
+				for (const x of m?.type === 'batch' ? (m.items ?? []) : [m])
+					if (x?.type === 'meshgeo' && x.uuid !== undefined)
+						window.__lx.meshgeoOut.push({ uuid: x.uuid, keys: Object.keys(x), positions: x.positions?.byteLength ?? -1, normals: x.normals?.byteLength ?? -1 });
+				return send(m, ...rest);
+			};
+		})();
+		void u;
+	}, ball);
 	const applied = await lat(A.page, 'latticeActions', 'applyLattice', ball);
 	const stack1 = await A.page.evaluate(() => window.__lx.undoCount());
 	await frames(A.page, 20);
 	const bakedA = await shape(A, ball);
 	h.check(applied?.ok && stack1 === stack0 + 1 && !bakedA.lattice && bakedA.top === bentA.top && bakedA.hash !== plainA.hash, `2.1 A: the mesh holds the shape, no block, one undo step (top ${bakedA.top} m)`);
 	await onB(ball, (s) => sameShape(s, bakedA), '2.2 B: the same baked mesh, no block (the geometry travelled as the object\'s own mesh edit)');
+
+	// 111 deform-core-2: THE MESH COMMIT CARRIES THE NORMALS IT KEEPS (an optional `normals` field; absent = recompute)
+	const sentA = await A.page.evaluate(() => window.__lx.meshgeoOut ?? []);
+	const mine = sentA.filter((m) => m.uuid === ball);
+	const one = mine.find((m) => m.normals > 0);
+	h.check(!!one && one.normals === one.positions && one.keys.includes('normals'), `W.1 A's Apply sends its meshgeo WITH the normals field, one normal per vertex (${JSON.stringify(mine).slice(0, 220)})`);
+	const normalsHash = (P, u) =>
+		P.page.evaluate((u) => {
+			let hash = 0, count = 0;
+			window.__lx.obj(u).traverse((m) => {
+				if (!m.isMesh || m.userData?.isLatticeHelper) return;
+				const n = new Uint32Array(Float32Array.from(m.geometry.attributes.normal.array).buffer);
+				for (let i = 0; i < n.length; i++) hash = (Math.imul(hash, 31) + n[i]) | 0;
+				count += n.length;
+			});
+			return hash + ':' + count;
+		}, u);
+	const nA = await normalsHash(A, ball);
+	await h.eventually(() => normalsHash(B, ball), (v) => v === nA, `W.2 B keeps exactly A's normals, bit for bit (${nA}): it did not recompute them`, 20000);
+	// an older peer's message (no field) through B's own applier: the normals are recomputed from the positions, as before
+	const recomputed = await B.page.evaluate(async (u) => {
+		const fe = window.__tp.test.v1.faceEdit;
+		const mesh = window.__lx.obj(u);
+		const carried = Float32Array.from(mesh.geometry.attributes.normal.array);
+		const positions = Float32Array.from(mesh.geometry.attributes.position.array);
+		fe.applyMeshGeo(u, positions.buffer.slice(0));
+		const now = Float32Array.from(mesh.geometry.attributes.normal.array);
+		// what a build without the field computes: three's per-triangle normals, welded smooth (the ball is marked smooth)
+		const THREE = window.__tp.test.v1.THREE ?? null;
+		let reference = null;
+		if (THREE) {
+			const g = new THREE.BufferGeometry();
+			g.setAttribute('position', new THREE.BufferAttribute(Float32Array.from(positions), 3));
+			g.computeVertexNormals();
+			if (mesh.userData.shading === 'smooth') fe.smoothWeldedNormals(g);
+			reference = Array.from(g.attributes.normal.array).every((v, i) => Math.abs(v - now[i]) < 1e-6);
+		}
+		let differs = 0;
+		for (let i = 0; i < now.length; i++) if (Math.abs(now[i] - carried[i]) > 1e-4) differs++;
+		// put the carried normals back, so the rows below see B as A left it
+		fe.applyMeshGeo(u, positions.buffer.slice(0), null, null, null, null, null, carried.buffer.slice(0));
+		return { differs, of: now.length, reference, shading: mesh.userData.shading ?? null };
+	}, ball);
+	h.check(recomputed.differs > 0 && recomputed.reference !== false, `W.3 a meshgeo WITHOUT the field is recomputed from the positions (${recomputed.differs} of ${recomputed.of} normal components differ from the carried ones; equals a fresh recompute: ${recomputed.reference}; shading ${recomputed.shading})`);
 
 	// a peer who joins NOW holds only the baked mesh
 	const C = await h.setupPage(browser, 'C', view);

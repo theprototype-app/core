@@ -8,10 +8,29 @@
 # this checkout's `.env` and `certs/localhost.*` too (the dev server's TLS), and the desk tool from THIS tree
 # (a tag older than it has no scripts/ci/battery-desk.cjs). node_modules: a pc slot installs it by lockfile; for a
 # local run, `npm ci` in <dir> (or hard-link a checkout's whose package-lock.json is identical).
+#
+# FIXTURES (mac-skip-is-red-sweep, claude:9 ruling 1 Dec): a suite whose fixture is missing is RED now
+# (`FIXTURE MISSING <what>`, rc 2), where it used to SKIP and pass. So the snapshot NAMES the trees the run reads,
+# SCENES_DIR (scene-load needs templates/castle-courtyard; the default Deck scenes checkout lacks it, core #732) and
+# LOD_PACKS_DIR (lod-real-packs, tier 2: architecture-kit/ default/ cube_diorama/), ASSERTS them before it builds
+# anything (exit 4, one FIXTURE MISSING line each), and writes them to <dir>.battery-env BESIDE the snapshot (not in
+# it: the desk hashes the tree). Source that file before the run: it re-asserts both, so a tree that went away
+# between the snapshot and the run stops the run (`. <dir>.battery-env || exit 4`) instead of turning two suites red.
+#   defaults: SCENES_DIR = <this checkout>/../scenes, LOD_PACKS_DIR = <this checkout>/../packs
 set -euo pipefail
 tag="${1:?usage: battery-snapshot.sh <tag> <dir>}"; dir="${2:?usage: battery-snapshot.sh <tag> <dir>}"
 here="$(cd "$(dirname "$0")/../.." && pwd)"
 [ ! -e "$dir" ] || [ -z "$(ls -A "$dir")" ] || { echo "battery-snapshot: $dir is not empty" >&2; exit 2; }
+scenes="${SCENES_DIR:-$here/../scenes}"; lod="${LOD_PACKS_DIR:-$here/../packs}"
+FIXTURES=('templates/castle-courtyard/scene.tpscene|SCENES_DIR|scene-load' 'architecture-kit|LOD_PACKS_DIR|lod-real-packs' 'default|LOD_PACKS_DIR|lod-real-packs' 'cube_diorama|LOD_PACKS_DIR|lod-real-packs')
+missing=0
+for f in "${FIXTURES[@]}"; do
+  IFS='|' read -r rel var suite <<< "$f"
+  if [ "$var" = SCENES_DIR ]; then base="$scenes"; else base="$lod"; fi
+  [ -e "$base/$rel" ] || { echo "battery-snapshot: FIXTURE MISSING $rel under $var=$base ($suite)" >&2; missing=1; }
+done
+[ "$missing" = 0 ] || { echo "battery-snapshot: set SCENES_DIR / LOD_PACKS_DIR to trees that carry them; nothing was written" >&2; exit 4; }
+scenes="$(cd "$scenes" && pwd)"; lod="$(cd "$lod" && pwd)"
 mkdir -p "$dir"
 git -C "$here" archive "$tag" | tar -x -C "$dir"
 for f in .env certs/localhost.crt certs/localhost.key; do
@@ -25,6 +44,17 @@ cp "$here/tests/e2e/battery.json" "$here/tests/e2e/quarantine.json" "$dir/tests/
 if [ -f "$dir/tools/agent/package-lock.json" ] && [ -z "${BATTERY_SNAPSHOT_NO_AGENT:-}" ]; then
   (cd "$dir/tools/agent" && npm ci --no-audit --no-fund --loglevel=error) || { echo "battery-snapshot: npm ci in tools/agent failed" >&2; exit 3; }
 fi
+env_file="${dir%/}.battery-env"
+cat > "$env_file" <<EOF
+# battery-snapshot.sh $tag: the fixture trees this run reads. Source it before the run: . $env_file || exit 4
+# it exports them and re-asserts each fixture (FIXTURE MISSING, status 4) so a missing tree stops the run.
+export SCENES_DIR='$scenes' LOD_PACKS_DIR='$lod'
+for _f in "\$SCENES_DIR/templates/castle-courtyard/scene.tpscene" "\$LOD_PACKS_DIR/architecture-kit" "\$LOD_PACKS_DIR/default" "\$LOD_PACKS_DIR/cube_diorama"; do
+  [ -e "\$_f" ] || { echo "battery-env: FIXTURE MISSING \$_f" >&2; return 4 2>/dev/null || exit 4; }
+done
+unset _f
+EOF
+echo "battery-snapshot: fixtures asserted, SCENES_DIR=$scenes LOD_PACKS_DIR=$lod -> before the run: . $env_file || exit 4"
 if git -C "$here" diff --quiet "$tag" HEAD -- package-lock.json; then lock=same; else lock=differs; fi
 echo "$tag $(git -C "$here" rev-parse --short "$tag^{commit}") (package-lock vs this tree: $lock)" > "$dir/.snap"
 echo "battery-snapshot: $dir = $tag + .env + certs + the desk tool + tools/agent deps; run it with BATTERY_COMMIT=$tag"

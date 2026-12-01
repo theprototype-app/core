@@ -49,6 +49,7 @@ import { safeStorage } from '$lib/safeStorage';
 import { APP_VERSION } from '$lib/version.js';
 import { peerScenes, myScene, amPrivate, elsewhereThan, PRIVATE_SCENE } from '$lib/peerScenes';
 import { currentLevel } from '$lib/levels';
+import { answerableOfferKind } from './offerKinds.js';
 
 /** Sticky cards that only NUDGE a person (save your scene, send perf reports): answered "not now". */
 export const NUDGE_TOAST_IDS = new Set(['shared-library-offer', 'perf-reports-offer']);
@@ -511,14 +512,14 @@ export function createTpAgent(extra = {}) {
 			pending_offers: {
 				schema: {
 					description:
-						'List the questions the app is asking this page (an admin-role offer, "share or stash your scene"…), each with its buttons. Answer one with accept_offer.',
+						'List the questions the app is asking this page. The ones meant for you (a role offered to you, "share or stash your scene", a proposal to load a session) are answerable: true and list their buttons: answer one with accept_offer. Any other question is answerable: false: it is for a person and stays in the app.',
 					parameters: { type: 'object', properties: {} }
 				},
 				run: () => ({ offers: core.agent.pendingOffers() })
 			},
 			accept_offer: {
 				schema: {
-					description: 'Press a button on a pending offer (see pending_offers). action = the button label; omit for the first button.',
+					description: 'Press a button on a pending offer that is answerable: true (see pending_offers). action = the button label; omit for the first button. A question that is not meant for you is refused.',
 					parameters: { type: 'object', properties: { id: { type: 'string' }, action: { type: 'string' } }, required: ['id'] }
 				},
 				run: (/** @type {any} */ args) => core.agent.accept(String(args?.id ?? ''), args?.action)
@@ -763,10 +764,19 @@ export function startQuiet(core) {
 				}
 				if (!fresh && entry.id == null) continue;
 				const key = entry.id != null ? 'toast:' + entry.id : entry;
-				core.offers.put(key, text, actions, () => {
-					if (entry.id != null) dismissToastById(entry.id);
-					else toastStore.update((l) => l.filter((e) => e !== entry));
-				});
+				// answerable only with an explicit offer kind from the allow-list (offerKinds.js); any other
+				// question is listed for the agent with no button to press and stays in the app for a person
+				const kind = answerableOfferKind(entry);
+				core.offers.put(
+					key,
+					text,
+					kind ? actions : [],
+					() => {
+						if (entry.id != null) dismissToastById(entry.id);
+						else toastStore.update((l) => l.filter((e) => e !== entry));
+					},
+					kind
+				);
 			}
 			for (const id of seenIds) if (!ids.has(id)) core.offers.withdraw('toast:' + id);
 			seenIds = ids;

@@ -321,8 +321,8 @@ describe('offers (T2)', () => {
 		const id = offers.put('k1', 'Admin offered. Accept?', [
 			{ label: 'Accept', action: () => pressed.push('accept') },
 			{ label: 'Decline', action: () => pressed.push('decline') }
-		], () => removed++);
-		expect(offers.list()).toEqual([{ id, text: 'Admin offered. Accept?', actions: ['Accept', 'Decline'], at: 1000 }]);
+		], () => removed++, 'role-offer');
+		expect(offers.list()).toEqual([{ id, text: 'Admin offered. Accept?', actions: ['Accept', 'Decline'], at: 1000, answerable: true, kind: 'role-offer' }]);
 		expect(offers.accept(id, 'decline')).toEqual({ ok: true, action: 'Decline' });
 		expect(pressed).toEqual(['decline']);
 		expect(removed).toBe(1);
@@ -333,27 +333,27 @@ describe('offers (T2)', () => {
 		let t = 0;
 		const offers = createOffers(() => t);
 		/** @type {string[]} */ const pressed = [];
-		const a = offers.put('share', 'v1', [{ label: 'Share', action: () => pressed.push('share') }]);
-		const b = offers.put('share', 'v2', [{ label: 'Share', action: () => pressed.push('share2') }, { label: 'Stash', action: () => {} }]);
+		const a = offers.put('share', 'v1', [{ label: 'Share', action: () => pressed.push('share') }], undefined, 'scene-share');
+		const b = offers.put('share', 'v2', [{ label: 'Share', action: () => pressed.push('share2') }, { label: 'Stash', action: () => {} }], undefined, 'scene-share');
 		expect(b).toBe(a);
 		expect(offers.list()[0].text).toBe('v2');
 		expect(offers.accept(a, 'nope').ok).toBe(false);
 		expect(offers.accept(a)).toEqual({ ok: true, action: 'Share' });
 		expect(pressed).toEqual(['share2']);
-		offers.put('gone', 'x', [{ label: 'Ok', action: () => {} }]);
+		offers.put('gone', 'x', [{ label: 'Ok', action: () => {} }], undefined, 'session-load');
 		offers.withdraw('gone');
 		expect(offers.list()).toEqual([]);
 	});
 	it('expires an unanswered offer', () => {
 		let t = 0;
 		const offers = createOffers(() => t);
-		offers.put('x', 'old', [{ label: 'Ok', action: () => {} }]);
+		offers.put('x', 'old', [{ label: 'Ok', action: () => {} }], undefined, 'session-load');
 		t = 11 * 60 * 1000;
 		expect(offers.list()).toEqual([]);
 	});
 	it('surface through the agent', () => {
 		const core = createAgentCore(fakeApp().deps);
-		const id = core.offers.put('k', 'Join?', [{ label: 'Yes', action: () => {} }]);
+		const id = core.offers.put('k', 'Join?', [{ label: 'Yes', action: () => {} }], undefined, 'session-load');
 		expect(core.agent.pendingOffers().map((o) => o.id)).toEqual([id]);
 		expect(core.agent.status().pendingOffers).toBe(1);
 		expect(core.agent.accept(id).ok).toBe(true);

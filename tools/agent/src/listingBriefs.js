@@ -59,7 +59,7 @@ export const ACTION_BRIEF = Object.freeze({
 	create_loft: 'mode sweep = a profile along a path (a bent pipe, a rail, a twisted column), loft = a surface through sections (a vase through rings); shapes in the scene by uuid or numbers; params editable later. Answers with checks in words.',
 	// 111 deform: edit_shape {deform}, edit_shape {form}
 	deform_shape: 'Reshape without editing the mesh: preset squash | stretch | bend | twist | taper | skew (amount, axis) or lattice control points (2 to 5 per axis); an object, a model or a group; apply bakes it, remove takes it off.',
-	shape_form: 'Named forms of a deformed object ("rest" always exists): op save | apply (seconds, ease) | delete | list.',
+	shape_form: 'Named forms of a deformed object ("rest" always exists): op save | apply (seconds, ease) | rename (to) | delete | list.',
 	check_shapes: 'A build in words: what floats (above what), what is inside another object, open edges, size against the scene. Names and counts only.',
 	convert_to_mesh: 'Merge a group or several objects into ONE mesh.',
 	duplicate: 'Copy an object you built (children, materials, behaviour and physics come along): count copies stepping by offset, or mirror "x"|"y"|"z" = its mirror image (a left arm → the right one).',

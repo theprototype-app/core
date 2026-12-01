@@ -538,6 +538,17 @@ h.run(async () => {
 				await S(P, () => window.__tp.test.v1.chatHidden.set('hidden'));
 			});
 		}
+		// claude:9 (1.89.1 read): the one-frame hide (inline opacity 0 + data-placing) must never outlive the placing:
+		// no window is still flagged, and the Chat is drawn, two seconds after it was shown
+		await S(P, () => window.__tp.test.v1.chatHidden.set(''));
+		await P.waitForTimeout(2000);
+		const left = await S(P, () => {
+			const w = /** @type {HTMLElement | null} */ (document.querySelector('#chat-window'));
+			return { flagged: [...document.querySelectorAll('[data-placing]')].map((e) => e.id || e.className.toString().slice(0, 40)), shown: !!w && w.offsetWidth > 0, opacity: w ? getComputedStyle(w).opacity : '', inline: w ? w.style.opacity : '' };
+		});
+		h.check(left.shown, `${T}(premise) the Chat is shown for the two-second read`);
+		h.check(left.flagged.length === 0 && left.opacity === '1' && left.inline === '', `${T}two seconds after it was shown no window is left hidden for placing (flagged [${left.flagged}], Chat opacity ${left.opacity}, inline "${left.inline}")`);
+		await S(P, () => window.__tp.test.v1.chatHidden.set('hidden'));
 		h.check(!(await crashToast(P)), `${T}no "Something went wrong: ResizeObserver" card at the end`);
 		await A.ctx.close();
 	}

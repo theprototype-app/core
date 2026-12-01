@@ -127,7 +127,7 @@ h.run(async () => {
 	// (a page that misses frames here may honestly be red; the unit suite sceneBudgetPhone covers that side)
 	const p95 = report.frames?.p95;
 	if (p95 != null && p95 <= 17.5) h.check(report.tier !== 'red' && !report.red.includes('frameP95'), `at the display's 60 frames per second the report is not red (tier ${report.tier}, p95 ${p95.toFixed(1)} ms, red rows [${report.red}], display "${report.display}")`);
-	else console.log(`SKIP the report's tier at a steady 60: this host missed frames (p95 ${p95})`);
+	else h.sectionNotRun("the report's tier at a steady 60", 'a slot that holds 60 frames per second (a GPU slot); the judging itself: unit sceneBudgetPhone', `this host missed frames, p95 ${p95}`);
 	await O.ctx.close();
 
 	// ---- the real Stars Room on the phone: AO is gone from the stack, shadows off

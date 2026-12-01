@@ -104,29 +104,39 @@ h.run(async () => {
 			}
 			w.__paceHold.ms = ms;
 		}, ms);
+	// The gate is the handoff ITSELF (or the condition HELD): simPace hands over only after one candidate stays best
+	// for HANDOFF_SUSTAIN_MS (3 s, votes every 1.5 s), so a single A/B sample over NEED proved nothing (run 2 on the
+	// Deck: a 3.11 spike, then A/B 1.66 for the whole wait, no handoff, 1.1-1.6 red). A stage ends when B took the
+	// world, or when A/B stayed >= NEED for HOLD_MS without a handoff (then the handoff itself is at fault: 1.1 is red).
+	const STAGE_MS = 10000;
+	const HOLD_MS = 6000;
 	let stage = STAGES[0];
-	let seen = { ratio: 0, handed: false };
+	let seen = { ratio: 0, handed: false, held: false };
 	for (const st of STAGES) {
 		stage = st;
 		await cdp.send('Emulation.setCPUThrottlingRate', { rate: st.rate });
 		if (st.hold) await holdFrames(st.hold);
-		const until = Date.now() + 6000;
+		const until = Date.now() + STAGE_MS;
 		let best = 0;
+		let last = 0;
+		let overSince = 0;
 		while (Date.now() < until) {
 			const [a, b] = [await pace(A.page), await pace(B.page)];
 			if (a && b && !a.running && b.running) seen.handed = true;
-			const r = a?.frameMs > 0 && b?.frameMs > 0 ? a.frameMs / b.frameMs : 0;
-			best = Math.max(best, r);
-			if (seen.handed || best >= NEED) break;
+			last = a?.frameMs > 0 && b?.frameMs > 0 ? a.frameMs / b.frameMs : 0;
+			best = Math.max(best, last);
+			overSince = last >= NEED ? overSince || Date.now() : 0;
+			if (overSince && Date.now() - overSince >= HOLD_MS) seen.held = true;
+			if (seen.handed || seen.held) break;
 			await A.page.waitForTimeout(400);
 		}
 		seen.ratio = Math.max(seen.ratio, best);
-		console.log(`  stage throttle ${st.rate}x + hold ${st.hold} ms/frame: best A/B ${best.toFixed(2)} (need ${NEED.toFixed(2)})${seen.handed ? ', handed off' : ''}`);
-		if (seen.handed || best >= NEED) break;
+		console.log(`  stage throttle ${st.rate}x + hold ${st.hold} ms/frame: A/B best ${best.toFixed(2)} last ${last.toFixed(2)} (need ${NEED.toFixed(2)} for ${HOLD_MS / 1000} s)${seen.handed ? ', handed off' : seen.held ? ', held without a handoff' : ''}`);
+		if (seen.handed || seen.held) break;
 	}
-	const reached = seen.handed || seen.ratio >= NEED;
+	const reached = seen.handed || seen.held;
 	if (reached) await handoff();
-	else h.sectionNotRun('1.1-1.7 the handoff under a slow initiator', 'a pc slot (E2E_PC=pc) or any host where A/B reaches 1.67', `best A/B ${seen.ratio.toFixed(2)} < ${NEED.toFixed(2)} after throttle ${stage.rate}x + hold ${stage.hold} ms/frame`);
+	else h.sectionNotRun('1.1-1.7 the handoff under a slow initiator', 'a pc slot (E2E_PC=pc) or any host where A/B reaches 1.67', `A/B never held ${NEED.toFixed(2)} for ${HOLD_MS / 1000} s (best ${seen.ratio.toFixed(2)}) after throttle ${stage.rate}x + hold ${stage.hold} ms/frame`);
 	async function handoff() {
 	await h.eventually(
 		async () => ({ a: await pace(A.page), b: await pace(B.page) }),
@@ -153,8 +163,9 @@ h.run(async () => {
 	h.check(undoBefore === undoAfter, `1.7 the handoff and the reset left no undo entry on A (${undoBefore} -> ${undoAfter})`);
 	}
 	await holdFrames(0); // section 2 measures the CDP throttle alone
-	if (!reached) {
-		// no handoff happened, so A is still stepping: stop it so section 2 starts from the same place
+	if ((await pace(A.page))?.running) {
+		// no handoff happened (or it failed), so A still steps: stop it so section 2 starts from the same place, not
+		// toggled OFF by its own start
 		await phys(A.page, 'return p.stopSimulation()');
 		await h.eventually(() => pace(A.page), (p) => !p || !p.running, 'premise: A stopped before section 2', 10000);
 	}

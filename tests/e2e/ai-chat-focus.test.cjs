@@ -66,8 +66,8 @@ h.run(async () => {
 	});
 
 	// ---- open the Assistant and start typing ---------------------------------------------------------------------
-	await page.locator('#ai-hud-button').click();
 	const input = page.locator('#ai-assistant-window input[type="text"]');
+	if (!(await input.isVisible().catch(() => false))) await page.locator('#ai-hud-button').click();
 	await input.waitFor({ state: 'visible', timeout: 15000 });
 	await input.click();
 	let typed = '';
@@ -117,7 +117,85 @@ h.run(async () => {
 	await step('open a panel', () => call('show', { action: 'panel', name: 'Explorer' }), 'the');
 	await step('delete objects', () => call('delete_objects', { uuids: [seed] }), 'door');
 
-	const log = await page.evaluate(() => /** @type {any} */ (window).__focusLog);
-	console.log('focus log (' + log.length + '):\n' + log.slice(0, 12).join('\n---\n'));
+	let log = await page.evaluate(() => /** @type {any} */ (window).__focusLog);
+	console.log('focus log, connector (' + log.length + '):\n' + log.slice(0, 12).join('\n---\n'));
+
+	// ---- 2. an agent in the session (the agent page, window.tpAgent), the composer addressed to it --------------
+	console.log('\n=== 2. an agent peer at work while the person types to it ===');
+	const B = await h.setupPage(browser, 'B', { storage: { agentApi: '1' } });
+	await h.connect(B, A);
+	await h.eventually(() => B.page.evaluate(() => !!window.tpAgent?.status?.().joined), (v) => v === true, 'the agent joined', 40000);
+	await B.page.evaluate(() => window.tpAgent.chatStatus('listening', { mode: 'mcp' }));
+	await page.locator(`#ai-target option[value="a:${B.id}"]`).waitFor({ state: 'attached', timeout: 15000 });
+	await page.selectOption('#ai-target', `a:${B.id}`);
+	const toAgent = page.locator('#ai-assistant-window input[aria-label^="Message"]');
+	await toAgent.waitFor({ state: 'visible', timeout: 15000 });
+	const heard = B.page.evaluate(() => window.tpAgent.nextMessage(60000, 'focus'));
+	await toAgent.fill('add some boxes');
+	await page.locator('#ai-send').click();
+	const msg = await heard;
+	h.check(!!msg, `premise: the agent heard the request (${short(msg?.text ?? msg)})`);
+	await B.page.evaluate(() => window.tpAgent.chatStatus('working', { mode: 'mcp' }));
+	await toAgent.click();
+	typed = '';
+	await type('and ');
+	const agent = (tool, args) => B.page.evaluate(([t, a]) => window.tpAgent.exec(t, a), [tool, args]);
+	let made2 = null;
+	await step('agent: create objects', async () => (made2 = await agent('create_objects', { objects: [{ type: 'box', name: 'AgentBox', position: [3, 0.5, 3] }, { type: 'sphere', name: 'AgentBall', position: [-3, 0.5, 3] }] })), 'then');
+	const ab = made2?.created?.[0]?.uuid ?? made2?.result?.created?.[0]?.uuid;
+	await step('agent: move objects', () => agent('update_objects', { objects: [{ uuid: ab, position: [3, 2, -3] }] }), 'paint');
+	await step('agent: a progress line', () => B.page.evaluate((to) => window.tpAgent.reply({ to, text: 'Two boxes so far.', final: false }), A.id), 'them');
+	await step('agent: delete objects', () => agent('delete_objects', { uuids: [ab] }), 'blue');
+	await step('agent: its answer', () => B.page.evaluate((to) => window.tpAgent.reply({ to, text: 'Done.', final: true }), A.id), 'thanks');
+
+	// ---- 3. the Assistant itself at work (a provider's tool calls) while the person types the next message ------
+	console.log('\n=== 3. the Assistant runs tools while the person types the next message ===');
+	const ev = (o) => 'data: ' + JSON.stringify(o) + '\n\n';
+	const toolSse = (name, args) =>
+		ev({ choices: [{ delta: { tool_calls: [{ index: 0, id: 'call_' + name, type: 'function', function: { name, arguments: '' } }] } }] }) +
+		ev({ choices: [{ delta: { tool_calls: [{ index: 0, function: { arguments: JSON.stringify(args) } }] } }] }) +
+		ev({ choices: [{ delta: {}, finish_reason: 'tool_calls' }] }) + 'data: [DONE]\n\n';
+	const sayDone = ev({ choices: [{ delta: { content: 'Done.' } }] }) + ev({ choices: [{ delta: {}, finish_reason: 'stop' }] }) + 'data: [DONE]\n\n';
+	const PLAN = [
+		toolSse('create_objects', { objects: [{ kind: 'primitive', primitive: 'Box', name: 'AsstBox', position: [0, 0.5, 4] }] }),
+		toolSse('create_objects', { objects: [{ kind: 'primitive', primitive: 'Sphere', name: 'AsstBall', position: [2, 0.5, 4] }] }),
+		toolSse('create_objects', { objects: [{ kind: 'primitive', primitive: 'Cone', name: 'AsstCone', position: [-2, 0.5, 4] }] }),
+		sayDone
+	];
+	let turn = 0;
+	await page.route('**/mock-ai/v1/chat/completions', async (route) => {
+		const body = PLAN[Math.min(turn++, PLAN.length - 1)];
+		await new Promise((r) => setTimeout(r, 900)); // the model thinking: time to type
+		await route.fulfill({ status: 200, contentType: 'text/event-stream', body }).catch(() => {});
+	});
+	await page.route('**/mock-ai/v1/models', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: [{ id: 'mock' }] }) }));
+	const pid = await page.evaluate((base) => {
+		const p = window.__tp.test.v1.aiProviders;
+		p.addAiProvider({ preset: 'custom', label: 'Mock', baseUrl: base, apiKey: 'test', model: 'mock' });
+		p.setAiEnabled(true);
+		let id = null;
+		p.aiActiveProvider.subscribe((v) => (id = v))();
+		return id;
+	}, h.URL.replace(/\/+$/, '') + '/mock-ai/v1');
+	await page.selectOption('#ai-target', `p:${pid}`);
+	await input.waitFor({ state: 'visible', timeout: 15000 });
+	await input.fill('make three things');
+	await input.press('Enter');
+	await h.eventually(() => page.evaluate(() => { let b; window.__tp.test.v1.aiAssistant?.aiBusy?.subscribe((v) => (b = v))(); return b ?? null; }), (b) => b !== false, 'the Assistant is working', 5000);
+	await input.click().catch(() => {});
+	typed = '';
+	const watch = [];
+	for (const word of ['and ', 'then ', 'make ', 'it ', 'red ']) {
+		await type(word);
+		watch.push(await state());
+		await page.waitForTimeout(500);
+	}
+	const after3 = await state();
+	h.check(turn >= 3, `premise: the Assistant ran its tools while the person typed (${turn} model turns)`);
+	h.check(watch.every((s) => s.focused), `the composer kept the focus through the Assistant's run (${short(watch.map((s) => s.active + (s.disabled ? '/disabled' : '')))})`);
+	h.check(after3.value === typed, `every character typed during the run is in the field (${JSON.stringify(after3.value)} vs ${JSON.stringify(typed)})`);
+
+	log = await page.evaluate(() => /** @type {any} */ (window).__focusLog);
+	console.log('focus log, all (' + log.length + '):\n' + log.slice(0, 16).join('\n---\n'));
 	await browser.close();
 });

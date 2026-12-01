@@ -405,8 +405,8 @@ function agentTools(opts) {
 }
 
 /** A6: generate_mesh goes to the host's provider when this page has none
- * @param {string} name @param {any} args @param {{physics?: boolean, localSim?: boolean, by?: string, owner?: string}} [opts]
- *   `owner`: who the call is (a connector call's "connector:<grant>"): it goes on with the call, or the call's gates and
+ * @param {string} name @param {any} args @param {{physics?: boolean, localSim?: boolean, by?: string, owner?: string, personTab?: boolean}} [opts]
+ *   `personTab` (110-mesh-session): a connector call, run in the person's own tab. `owner`: who the call is (a connector call's "connector:<grant>"): it goes on with the call, or the call's gates and
  *   questions would take it for this tab's own assistant */
 async function agentRun(name, args, opts) {
 	const real = repairToolCall(name, args).name;
@@ -433,7 +433,7 @@ async function agentRun(name, args, opts) {
 		const { requestHostSim } = await import('./simRelay.js');
 		return requestHostSim(host, String(repairToolCall(name, args).args?.action ?? ''));
 	}
-	return executeAiTool(name, args, { physics: opts?.physics, by: opts?.by, ...(opts?.owner ? { owner: opts.owner } : {}) });
+	return executeAiTool(name, args, { physics: opts?.physics, by: opts?.by, ...(opts?.owner ? { owner: opts.owner } : {}), ...(opts?.personTab ? { personTab: true } : {}) });
 }
 
 /**
@@ -464,7 +464,8 @@ export function createTpAgent(extra = {}) {
 	 * tab's own assistant's) @param {import('./agentCore.js').AgentCall} [call] */
 	const ownerOfCall = (call) => (typeof call?.owner === 'string' && call.owner) || (extra.connector ? 'connector:' : undefined);
 	/** the tool options for one call: its own `by` and owner @param {import('./agentCore.js').AgentCall} [call] */
-	const optsFor = (call) => (extra.connector ? { physics: toolOpts.physics, localSim: toolOpts.localSim, by: byOf(call), owner: ownerOfCall(call) } : toolOpts);
+	// 110-mesh-session: personTab = the call runs in a person's own tab (edit_mesh {session} opens THEIR Edit Mesh)
+	const optsFor = (call) => (extra.connector ? { physics: toolOpts.physics, localSim: toolOpts.localSim, by: byOf(call), owner: ownerOfCall(call), personTab: true } : toolOpts);
 	/** @type {ReturnType<typeof createAgentCore>} */
 	let core;
 	const inbox = agentInbox();

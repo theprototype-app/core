@@ -928,7 +928,7 @@ function theirPick(sel, pick, uuid, where) {
 	return { ...rest, mode: pick.mode, indices: pick.picked };
 }
 
-/** @param {any} args @param {{person?: boolean}} [opts] */
+/** @param {any} args @param {{person?: boolean, personTab?: boolean}} [opts] person = the in-app assistant, personTab = the connector */
 async function editMeshTool(args, opts) {
 	const uuid = String(args?.object ?? args?.uuid ?? '');
 	const object = objectOf(uuid);
@@ -940,7 +940,7 @@ async function editMeshTool(args, opts) {
 	if (sessionWord !== undefined && !SESSION_WORDS.includes(sessionWord))
 		return { error: 'session: "open" (Edit Mesh opens in the person\'s tab and stays open), "keep" (the same; with no select the ops start from THEIR pick) or "close" (Done at the end), got ' + JSON.stringify(sessionWord).slice(0, 40) };
 	// the local agent has no person at its tab: the edit runs as it always did, and the answer says so
-	const inTab = sessionWord !== undefined && !!opts?.person;
+	const inTab = sessionWord !== undefined && !!(opts?.person || opts?.personTab);
 	const tabNote = sessionWord !== undefined && !inTab ? 'session: Edit Mesh opens only in the person\'s own tab (the connector); this edit ran without one' : null;
 	const ops = Array.isArray(args.ops) ? args.ops.slice() : [];
 	if (ops.length > MAX_OPS) return { error: 'ops: at most ' + MAX_OPS + ' per call' };
@@ -1605,7 +1605,7 @@ async function duplicateTool(args) {
  * @param {string} name one of GEOMETRY_TOOL_NAMES
  * @param {any} args
  * @param {CreateBase} createBase create_objects' createOne (name, transform, parent, colour, physics)
- * @param {{person?: boolean}} [opts] the call's options (110-mesh-session: edit_mesh {session} runs in the person's Edit Mesh only when person)
+ * @param {{person?: boolean, personTab?: boolean}} [opts] the call's options (110-mesh-session: edit_mesh {session} runs in the person's Edit Mesh only when person)
  * @returns {Promise<any>}
  */
 export async function geometryTool(name, args, createBase, opts) {

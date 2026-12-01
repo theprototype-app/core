@@ -147,6 +147,21 @@ describe('110 mesh-session: edit_mesh {session} in the person\'s Edit Mesh', () 
 		expect(r.session).toBe(undefined);
 	});
 
+	it('the connector\'s scene-tool call (personTab) opens the session too; tpAgent forwards it', async () => {
+		const b = box();
+		history.beginHistoryBatch();
+		let r;
+		try {
+			r = await geometryTool('edit_mesh', { object: b.uuid, session: 'open', select: { normal: 'top' }, ops: [] }, () => null, { personTab: true });
+		} finally {
+			history.endHistoryBatch();
+		}
+		expect([r.session?.open, get(fe.faceEditObject)]).toEqual([true, b.uuid]);
+		const src = (await import('node:fs')).readFileSync(new URL('../../src/lib/agent/tpAgent.js', import.meta.url), 'utf8');
+		expect(src).toMatch(/extra\.connector \? \{[^}]*personTab: true \}/);
+		expect(src).toMatch(/opts\?\.personTab \? \{ personTab: true \}/);
+	});
+
 	it('the tool text says session and select.picked', () => {
 		const tool = GEOMETRY_AI_TOOLS.find((t) => t.function.name === 'edit_mesh').function;
 		expect(tool.parameters.properties.session.enum).toEqual(['open', 'keep', 'close']);

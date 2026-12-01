@@ -4,11 +4,13 @@
 // and the flow family's create. Tier: Free (scene building, timeline, play).
 //   1  key_object space absolute (the default): a bounce keyed 0.5 -> 2.5 -> 0.5 on a box standing at y = 3 moves
 //      it to its first key and plays ON the floor line, not 3 m under it (the spike's bug); changed {space, moved};
-//      ONE agent-log line, and one Undo takes the move and the clip back
+//      ONE agent-log line, and Undo on it takes the move and the clip back
 //   2  space relative: the same keys are offsets from where it stands (3 -> 4 -> 3), nothing moved
 //   3  a wrong space is refused in a sentence; animate_parts forwards space
 //   4  create_flow_nodes setform (the node is offered to the AI again): Play start blends the box to its form, Play
 //      stop puts the shape back to its stored block
+//   5  the Animation window's rows are named (Form: flat, Point 7 Y); REC armed + a control point let go of = a key on
+//      its row and the point in the block, ONE undo step (the person's gesture, driven through the editor's hooks)
 // Run: e2e-slot --dev <tree> <port> -- node tests/e2e/agent-deform-motion.test.cjs
 const path = require('path');
 const { pathToFileURL } = require('url');
@@ -158,8 +160,8 @@ h.run(async () => {
 		h.check(s1.lo >= 0.45 && s1.hi <= 2.55 && s1.hi > 1.5, '1.3 it bounces between 0.5 and 2.5 m (not 3 m lower): ' + short(s1));
 		const mine = (await lines()).slice(before).filter((l) => /key_object|Animate/i.test(JSON.stringify(l)));
 		h.check(mine.length === 1, '1.4 ONE line in the agent log (' + mine.length + ')');
-		await host(A.page, () => window.__tp.test.v1.history.undo());
-		await until(() => motion(A.page, hop), (o) => Math.abs(o.y - 3) < 1e-3 && !o.keys, '1.5 one Undo: the box back at y = 3 and no bounce clip', 20000);
+		if (mine[0]) await host(A.page, (e) => window.__tp.test.v1.agentLog.requestAgentUndo(e), mine[0]);
+		await until(() => motion(A.page, hop), (o) => Math.abs(o.y - 3) < 1e-3 && !o.keys, '1.5 Undo on that line: the box back at y = 3 and no bounce clip', 20000);
 
 		console.log('\n=== 2. space relative ===');
 		const k2 = json(await call(B.client, 'key_object', { object: flo, space: 'relative', keys: [{ t: 0, position: [0, 0, 0] }, { t: 0.5, position: [0, 1, 0] }, { t: 1, position: [0, 0, 0] }], play: false }));
@@ -189,6 +191,55 @@ h.run(async () => {
 		h.check(!!inPlay && !!rest && JSON.stringify(inPlay.lattice.p) === JSON.stringify(rest.lattice.p), '4.5 the stored block is not changed by the game');
 		await host(A.page, () => window.__tp.test.v1.isLocked.set(null));
 		await until(() => onHost(A.page, sq), (o) => !!rest && Math.abs(o.top - rest.top) < 0.02, '4.6 Play stop: the shape is back to its stored block', 20000);
+		console.log('\n=== 5. timeline rows + record a played edit (REC) ===');
+		const rec = json(await call(B.client, 'create_objects', { objects: [{ kind: 'primitive', primitive: 'Box', name: 'Recorder', position: [8, 0.5, 0] }] })).created?.[0]?.uuid;
+		const rd = json(await call(B.client, 'deform_shape', { object: rec, lattice: [2, 2, 2], preset: 'stretch', amount: 0.1, axis: 'y' }));
+		h.check(!!rec && !rd.error, '5.0 premise: a deformed box: ' + short(rd));
+		const rows = await host(A.page, (u) => {
+			const s = window.__tp.test.v1;
+			/** @type {any} */ let g;
+			s.objectsGroup.subscribe((x) => (g = x))();
+			const o = g.getObjectByProperty('uuid', u);
+			return { label: s.animationPreview.channelLabel('lat.form.flat') + ' | ' + s.animationPreview.channelLabel('lat.7.y'), applies: s.animationPreview.channelApplies(o, 'lat.7.y') };
+		}, rec);
+		h.check(rows.label === 'Form: flat | Point 7 Y' && rows.applies === true, '5.1 the rows are named and apply to the box: ' + short(rows));
+		const r = await host(A.page, async (u) => {
+			const s = window.__tp.test.v1;
+			/** @type {any} */ let g, c, stack;
+			s.objectsGroup.subscribe((x) => (g = x))();
+			const o = g.getObjectByProperty('uuid', u);
+			s.selectedObjects.set([u]);
+			s.latticeEdit.startLatticeEdit(u);
+			s.latticeEdit.selectLatticePoint(7);
+			s.TControls.subscribe((x) => (c = x))();
+			const proxy = c?.object;
+			if (!proxy?.userData?.isLatticeProxy) return { error: 'no proxy on the gizmo' };
+			const fromY = o.userData.lattice.p[7 * 3 + 1];
+			s.history.undoStack.subscribe((v) => (stack = v.length))();
+			const depth0 = stack;
+			s.animationPreview.autoKeyFor.set(u);
+			s.latticeEdit.onLatticeProxyDragChanged(true);
+			proxy.position.y += 0.3;
+			proxy.updateMatrixWorld(true);
+			s.latticeEdit.onLatticeProxyMoved();
+			s.latticeEdit.onLatticeProxyDragChanged(false);
+			s.animationPreview.autoKeyFor.set(null);
+			s.history.undoStack.subscribe((v) => (stack = v.length))();
+			const set = s.animationPreview.getAnimSet(u);
+			const clip = set?.clips?.[set.active];
+			const tr = clip?.tracks?.find((/** @type {any} */ t) => t.channel === 'lat.7.y');
+			const after = { fromY, blockY: o.userData.lattice.p[7 * 3 + 1], keys: tr ? tr.keys.map((/** @type {any} */ k) => [Math.round(k.t * 1000) / 1000, Math.round(k.v * 1000) / 1000]) : null, steps: stack - depth0, others: (clip?.tracks ?? []).filter((/** @type {any} */ t) => t.channel !== 'lat.7.y' && t.channel.startsWith('lat.7.')).length };
+			s.history.undo();
+			const set2 = s.animationPreview.getAnimSet(u);
+			const clip2 = set2?.clips?.[set2.active];
+			s.latticeEdit.stopLatticeEdit();
+			return { ...after, undoneBlockY: o.userData.lattice.p[7 * 3 + 1], undoneTrack: !!clip2?.tracks?.find((/** @type {any} */ t) => t.channel === 'lat.7.y') };
+		}, rec);
+		console.log('INFO 5 ' + short(r));
+		h.check(!r.error && !!r.keys && r.keys.length >= 1 && Math.abs(r.keys[r.keys.length - 1][1] - (r.fromY + 0.3)) < 0.02, '5.2 REC + a point let go of = a key on its Y row at the playhead');
+		h.check(!r.error && Math.abs(r.blockY - (r.fromY + 0.3)) < 0.02 && r.others === 0, '5.3 the point is in the block too; the axes that did not move got no row');
+		h.check(r.steps === 1, '5.4 ONE undo step (' + r.steps + ')');
+		h.check(Math.abs(r.undoneBlockY - r.fromY) < 1e-4 && r.undoneTrack === false, '5.5 one Undo takes the key and the point back');
 	} finally {
 		await bounded(B.client.close().catch(() => {}), 10000);
 		try {

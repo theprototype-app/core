@@ -184,7 +184,7 @@ h.run(async () => {
 	await input.fill('make three things');
 	await input.press('Enter');
 	await h.eventually(() => page.evaluate(() => { let b; window.__tp.test.v1.aiAssistant?.aiBusy?.subscribe((v) => (b = v))(); return b ?? null; }), (b) => b !== false, 'the Assistant is working', 5000);
-	await input.click().catch(() => {});
+	// no click: the person is already in the field (Enter just sent from it); a click would also wait behind the held model turn
 	typed = '';
 	const watch = [];
 	const userTurns = () => page.evaluate(() => { let m = []; window.__tp.test.v1.aiAssistant.aiMessages.subscribe((v) => (m = v))(); return m.filter((x) => x.role === 'user').length; });
@@ -193,7 +193,7 @@ h.run(async () => {
 	let busyBefore = null;
 	for (const word of ['and ', 'then ', 'make ', 'it ', 'red ']) {
 		await type(word);
-		watch.push(await state());
+		watch.push({ ...(await state()), busy: await page.evaluate(() => { let b; window.__tp.test.v1.aiAssistant.aiBusy.subscribe((v) => (b = v))(); return b; }), turns: turn });
 		if (word === 'then ') {
 			busyBefore = await page.evaluate(() => { let b; window.__tp.test.v1.aiAssistant.aiBusy.subscribe((v) => (b = v))(); return b; });
 			// Enter while the Assistant works: nothing is sent, the words stay for after the run
@@ -209,7 +209,7 @@ h.run(async () => {
 		await page.waitForTimeout(500);
 	}
 	const after3 = await state();
-	h.check(turn >= 3, `premise: the Assistant ran its tools while the person typed (${turn} model turns)`);
+	h.check(watch.every((s) => s.busy === true) && watch[watch.length - 1].turns >= 2, `premise: every word was typed while the Assistant worked, after a tool ran (${short(watch.map((s) => s.busy + '@' + s.turns))})`);
 	h.check(watch.every((s) => s.focused), `the composer kept the focus through the Assistant's run (${short(watch.map((s) => s.active + (s.disabled ? '/disabled' : '')))})`);
 	h.check(busyBefore === true, `premise: the Assistant is still working when Enter is pressed (busy ${busyBefore})`);
 	h.check(enterMid?.value === 'and then ' && enterMid.focused, `Enter during the run keeps the typed text in the field, focused (${short(enterMid)})`);

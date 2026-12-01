@@ -118,7 +118,7 @@ function refreshScaleRule() {
 		}
 	}
 	uniformOnly = only;
-	if (controls) controls.uniformScaleOnly = only;
+	if (controls) controls.uniformScaleOnly = only && controls.object === pivot;
 	const note = only ? SCALE_NEEDS_DEFORM : '';
 	if (get(gizmoScaleNote) !== note) gizmoScaleNote.set(note);
 }
@@ -666,6 +666,9 @@ export function tickGizmoOrientation() {
 	const selection = get(selectedObjects);
 	const onPivot = !!target && target === pivot;
 	const onObject = !!target && !onPivot && selection.includes(target.uuid);
+	// the resize rule belongs to the PIVOT's frame: the flag on the shared gizmo follows the gizmo's target, so
+	// an Edit Mesh proxy (no such limit: vertices move) or a plain object never inherits it from the pivot
+	if (controls && !!controls.uniformScaleOnly !== (onPivot && uniformOnly)) controls.uniformScaleOnly = onPivot && uniformOnly;
 	if (!onPivot && !onObject) {
 		if (get(gizmoChipAt)) gizmoChipAt.set(null);
 		chipX = NaN;
@@ -674,7 +677,6 @@ export function tickGizmoOrientation() {
 	if (onObject) {
 		const want = get(gizmoOrientation) === 'local' ? 'local' : 'world';
 		if (controls.space !== want) controls.setSpace(want);
-		if (controls.uniformScaleOnly) controls.uniformScaleOnly = false;
 	} else if (!controls.dragging && !pivotStartInverse && !pivotTyped && !get(pivotOnly) && !get(gizmoFrameTurning)) {
 		const objects = selection.map(sceneObject).filter(Boolean);
 		if (objects.length) {

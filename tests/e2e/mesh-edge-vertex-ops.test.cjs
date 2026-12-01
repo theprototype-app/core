@@ -130,8 +130,9 @@ h.run(async () => {
 	);
 	h.check(deleted === true, 'Delete edges commits');
 	h.check(
-		afterTris === beforeTris - picked.incident,
-		`exactly the edge's ${picked.incident} incident triangles went (${beforeTris} -> ${afterTris})`
+		// 110: the two QUADS either side go whole (it used to remove only the 2 triangles on the edge, leaving half quads)
+		afterTris === beforeTris - 2 * picked.incident,
+		`the ${picked.incident} quads either side of the edge went whole (${beforeTris} -> ${afterTris})`
 	);
 	h.check(selAfter === 0, '...and the edge selection is cleared by the op itself');
 	h.check(
@@ -383,7 +384,7 @@ h.run(async () => {
 		fe.deleteSelectedEdges();
 	}, netUuid);
 	const mineTris = await triCount(A.page, netUuid);
-	h.check(mineTris === 10, `A deleted the edge's two faces while connected (${mineTris} left)`);
+	h.check(mineTris === 8, `A deleted the edge's two quads whole while connected (${mineTris} left)`);
 	await h.eventually(
 		() => triCount(B.page, netUuid),
 		(n) => n === mineTris,

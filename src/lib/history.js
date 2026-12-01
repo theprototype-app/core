@@ -4,7 +4,7 @@ import { objectsGroup, TControls, selectedObject, pokeScene } from '../stores/sc
 import { peers, showToast, closeSelectionInspector } from '../stores/appStore';
 import { notifyExternalMove } from '$lib/flowRuntime';
 import { parkEditOverlays, stripEditOverlays } from '$lib/editOverlays';
-import { HISTORY_BYTES, historyBytes } from '$lib/meshBudget';
+import { HISTORY_BYTES, historyBytes, registerPayloadBytes, forgetPayloadBytes } from '$lib/meshBudget';
 import { withWireBatch } from '$lib/wireBatch';
 import { vectorWireElement } from '$lib/vector/vectorGate.js'; // 64-vector (a boot leaf)
 import { currentHistoryGesture } from '$lib/historyGesture';
@@ -114,7 +114,7 @@ function foldIntoTop(list, entry, gesture) {
 	// never reach below a mesh-edit session's barrier
 	if (!batch && sessionBase >= 0 && list.length <= sessionBase) return null;
 	foldIntoGesture(top, entry);
-	return { drop: isNoop(top) };
+	return { drop: isNoop(top), top };
 }
 
 /** @param {any} top @param {any} next */
@@ -315,6 +315,7 @@ export function recordEntry(entry) {
 	if (gesture) {
 		const folded = foldIntoTop(batch ?? get(undoStack), entry, gesture);
 		if (folded) {
+			forgetPayloadBytes(folded.top); // its payload changed in place: counted again
 			if (batch) {
 				if (folded.drop) batch.pop();
 				return;
@@ -509,13 +510,15 @@ export function captureObjectSnapshot(object, quiet = false) {
 	try {
 		const reference = referenceSnapshot ? referenceSnapshot(object) : null;
 		const element = reference ?? objectToJSON(object); // 105: slot groups survive undo
-		if (JSON.stringify(element).length > SNAPSHOT_LIMIT) {
+		const chars = JSON.stringify(element).length;
+		if (chars > SNAPSHOT_LIMIT) {
 			if (!quiet) showToast('Object is too large for undo history — this step will not be undoable');
 			return null;
 		}
 		const group = get(objectsGroup);
 		const parentUuid = object.parent && object.parent !== group ? object.parent.uuid : null;
-		return { element, parentUuid };
+		// chars: what HISTORY_BYTES counts for the entry (the measure the cap already took; never sent)
+		return { element, parentUuid, chars };
 	} catch (error) {
 		console.log('captureObjectSnapshot failed', error);
 		return null;
@@ -602,7 +605,10 @@ function applyPresence(entry, state) {
 	// the stored snapshot held the default origin pose, so undo+redo teleported
 	// the object to the world centre, on peers too (they replay this element).
 	const fresh = captureObjectSnapshot(existing, true);
-	if (fresh) entry.snapshot = fresh;
+	if (fresh) {
+		entry.snapshot = fresh;
+		forgetPayloadBytes(entry); // counted again at its new size
+	}
 	if (get(selectedObject)?.uuid === entry.uuid) {
 		// selectedObject keeps its last value on purpose (the inspector binds to
 		// it) — just detach the gizmo and close it, like deselectObject does
@@ -618,6 +624,11 @@ function applyPresence(entry, state) {
 
 registerHistoryKind('create', applyPresence);
 registerHistoryKind('delete', applyPresence);
+// 141.17 follow-up: a presence entry holds its object serialized, up to SNAPSHOT_LIMIT: counted in HISTORY_BYTES
+/** @param {any} entry */
+const presenceBytes = (entry) => entry.snapshot?.chars ?? 0;
+registerPayloadBytes('create', presenceBytes);
+registerPayloadBytes('delete', presenceBytes);
 
 // --- transformSet: batch of transforms (physics restore, future multi-select) ---
 

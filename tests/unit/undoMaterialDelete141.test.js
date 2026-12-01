@@ -247,3 +247,101 @@ describe('141.18 delete -> undo gives a selected object back selected', () => {
 		expect(calls).toEqual([]);
 	});
 });
+
+// 141.17 follow-up 2 (claude:9 on #740): HISTORY_BYTES counted geometry entries only, so the material entries #740 makes
+// large (a textured type switch: up to SNAPSHOT_LIMIT each) and the serialized object of a 'create' / 'delete' entry
+// sat in history uncounted. They are counted now, and evicted oldest first exactly as geometry entries are.
+describe('141.17 follow-up: HISTORY_BYTES counts material and presence entries', async () => {
+	const budget = await import('../../src/lib/meshBudget.js');
+	const counted = () => budget.historyBytes(get(history.undoStack));
+	const TYPES = [
+		'MeshStandardMaterial',
+		'MeshLambertMaterial',
+		'MeshPhongMaterial',
+		'MeshPhysicalMaterial'
+	];
+
+	it('50 textured type switches are counted, stay under the budget, and the 51st evicts the oldest', () => {
+		const mesh = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), textured(256));
+		group.add(mesh);
+		for (let i = 0; i < 50; i++) M.switchMaterialType(mesh.uuid, TYPES[i % TYPES.length]);
+		const stack = get(history.undoStack);
+		expect(stack).toHaveLength(50);
+		const each = stack.map((e) => budget.entryBytes(e));
+		console.log(
+			`50 textured 256 px switches: counted ${counted()} bytes (each ${Math.min(...each)}..${Math.max(...each)}), budget ${budget.HISTORY_BYTES}`
+		);
+		// every step counts its copy (it counted 0 before), a plain payload under the snapshot cap
+		for (const [i, entry] of stack.entries()) {
+			expect(entry.before.held).toBeUndefined();
+			// at least the image data the two whole materials carry as strings
+			const pictures = JSON.stringify([
+				entry.before.materials.images,
+				entry.after.materials.images
+			]).length;
+			expect(each[i]).toBeGreaterThan(pictures);
+			expect(each[i]).toBeGreaterThan(1_000_000);
+		}
+		expect(counted()).toBeGreaterThan(50 * 1_000_000);
+		expect(counted()).toBeLessThanOrEqual(budget.HISTORY_BYTES);
+		const first = stack[0];
+		const last = stack.at(-1);
+		M.switchMaterialType(mesh.uuid, 'MeshToonMaterial');
+		const next = get(history.undoStack);
+		expect(next).toHaveLength(50);
+		expect(next).not.toContain(first);
+		expect(next.at(-2)).toBe(last);
+		expect(next.at(-1).after.value).toBe('MeshToonMaterial');
+	});
+
+	it('over the budget the OLDEST material steps are evicted, never the newest', () => {
+		const mesh = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), textured(256));
+		group.add(mesh);
+		for (let i = 0; i < 20; i++) M.switchMaterialType(mesh.uuid, TYPES[i % TYPES.length]);
+		const switches = [...get(history.undoStack)];
+		const perStep = budget.entryBytes(switches[0]);
+		// a painted map's step holds two data URLs (meshPaint / uvEditor record them per stroke): one that, with the
+		// switches, passes the budget by about five steps
+		const room = budget.HISTORY_BYTES - budget.historyBytes(switches);
+		const half = Math.ceil((room + 4.5 * perStep) / 2);
+		const url = 'data:image/png;base64,' + 'A'.repeat(half);
+		const painted = 'data:image/png;base64,' + 'C'.repeat(half);
+		M.recordMaterialChange(mesh.uuid, 'map', null, url, painted);
+		const stack = get(history.undoStack);
+		expect(counted()).toBeLessThanOrEqual(budget.HISTORY_BYTES);
+		expect(stack.at(-1).param).toBe('map'); // the newest is kept
+		const gone = switches.filter((e) => !stack.includes(e));
+		console.log(
+			`a ${2 * half} char paint step: ${gone.length} of 20 switches evicted, ${stack.length} steps kept`
+		);
+		expect(gone.length).toBeGreaterThanOrEqual(4);
+		expect(gone).toEqual(switches.slice(0, gone.length)); // oldest first, in order
+		expect(stack.slice(0, -1)).toEqual(switches.slice(gone.length));
+
+		// one step bigger than the whole budget is still kept, alone (an undo that cannot undo what you just did is worse)
+		const huge = 'data:image/png;base64,' + 'B'.repeat(Math.ceil(budget.HISTORY_BYTES / 2) + 10);
+		M.recordMaterialChange(mesh.uuid, 'map', null, url, huge);
+		expect(get(history.undoStack)).toHaveLength(1);
+		expect(get(history.undoStack)[0].after.value).toBe(huge);
+	});
+
+	it('a delete entry counts its serialized object, recounted when undo / redo refreshes it', () => {
+		const mesh = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), textured(64));
+		group.add(mesh);
+		history.recordObjectPresence('delete', mesh);
+		group.remove(mesh);
+		const entry = get(history.undoStack).at(-1);
+		expect(entry.snapshot.chars).toBe(JSON.stringify(entry.snapshot.element).length);
+		expect(budget.entryBytes(entry)).toBe(entry.snapshot.chars);
+		expect(entry.snapshot.chars).toBeGreaterThan(64 * 64 * 4);
+		history.undo();
+		const restored = group.getObjectByProperty('uuid', mesh.uuid);
+		restored.material = new THREE.MeshBasicMaterial(); // lighter on its way out
+		history.redo(); // the snapshot is refreshed from the live object
+		expect(budget.entryBytes(entry)).toBe(entry.snapshot.chars);
+		expect(entry.snapshot.chars).toBeLessThan(64 * 64 * 4);
+		// the chars ride in the history entry only: the restore message carries the element, as before
+		history.undo();
+		expect(Object.keys(sent.at(-1)).sort()).toEqual(['element', 'groupuuid', 'type']);
+	});
+});

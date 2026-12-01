@@ -692,7 +692,8 @@ export function tickGizmoOrientation() {
 			}
 		}
 	}
-	// the chip: under the gizmo's centre, clear of its handles; hidden while a handle is dragged
+	// the chip on the gizmo: where the gizmo's centre is on screen and how far its handles reach from it
+	// (the chip itself picks a side that is free of chrome); nothing while a handle is dragged
 	const el = controls.domElement;
 	const camera = controls.camera;
 	if (!el || !camera || controls.dragging || !controls.visible || get(isVRMode)) {
@@ -702,12 +703,9 @@ export function tickGizmoOrientation() {
 	}
 	target.getWorldPosition(_chipV).project(camera);
 	const rect = el.getBoundingClientRect();
-	const behind = _chipV.z > 1 || _chipV.z < -1;
 	const x = rect.left + ((_chipV.x + 1) / 2) * rect.width;
-	// the drawn gizmo reaches ~0.16 of the viewport's height from its centre at size M; the chip sits past that
-	const reach = Math.min(rect.height * 0.2 * (controls.sizeFactor ?? 1), rect.height * 0.3);
-	const y = rect.top + ((1 - _chipV.y) / 2) * rect.height + reach;
-	if (behind || x < rect.left + 24 || x > rect.right - 24 || y < rect.top + 8 || y > rect.bottom - 52) {
+	const y = rect.top + ((1 - _chipV.y) / 2) * rect.height;
+	if (_chipV.z > 1 || _chipV.z < -1 || x < rect.left || x > rect.right || y < rect.top || y > rect.bottom) {
 		if (get(gizmoChipAt)) gizmoChipAt.set(null);
 		chipX = NaN;
 		return;
@@ -715,7 +713,9 @@ export function tickGizmoOrientation() {
 	if (Math.abs(x - chipX) > 0.5 || Math.abs(y - chipY) > 0.5 || !get(gizmoChipAt)) {
 		chipX = x;
 		chipY = y;
-		gizmoChipAt.set({ x: Math.round(x), y: Math.round(y) });
+		// a gizmo unit is 0.2375 of the viewport's height at size M; the drawn handles end 0.67 units out
+		const reach = Math.round(0.2375 * rect.height * (controls.sizeFactor ?? 1) * 0.72);
+		gizmoChipAt.set({ x: Math.round(x), y: Math.round(y), reach });
 	}
 }
 

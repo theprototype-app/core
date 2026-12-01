@@ -46,8 +46,9 @@ export const gizmoFacePicking = writable(false);
 export const gizmoFrameTurning = writable(false);
 /** why the per-axis resize handles are not shown ('' = they are) */
 export const gizmoScaleNote = writable('');
-/** where the chip sits: client px under the gizmo's centre, null = no gizmo on an object
- * @type {import('svelte/store').Writable<{x: number, y: number} | null>} */
+/** for the chip on the gizmo: the gizmo's centre in client px and how far its handles reach from it (px);
+ * null = no gizmo on an object
+ * @type {import('svelte/store').Writable<{x: number, y: number, reach: number} | null>} */
 export const gizmoChipAt = writable(null);
 
 /** listeners that re-seat the gizmo for the current selection (multiTransform registers) */

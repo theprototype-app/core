@@ -853,6 +853,18 @@ export function handlePoint(tc, kind, axis, along = 0.7) {
 	return { x: r.left + ((p.x + 1) / 2) * r.width, y: r.top + ((1 - p.y) / 2) * r.height };
 }
 
+/** test seam: which handle a press at client x / y takes, by the face's OWN pick ('kind:axis'), or null */
+export function pickAt(/** @type {any} */ tc, /** @type {number} */ x, /** @type {number} */ y) {
+	const face = tc?._face;
+	if (!face) return null;
+	tc.getHelper().updateMatrixWorld(true);
+	const r = tc.domElement.getBoundingClientRect();
+	const ray = new THREE.Raycaster();
+	ray.setFromCamera(new THREE.Vector2(((x - r.left) / r.width) * 2 - 1, -((y - r.top) / r.height) * 2 + 1), tc.camera);
+	const hit = face.pick(ray.ray, tc);
+	return hit ? hit.kind + ':' + hit.axis : null;
+}
+
 /** test seam: every visible handle's score (px past its edge; <= the slack = a hit) at client x / y */
 export function pickScores(/** @type {any} */ tc, /** @type {number} */ x, /** @type {number} */ y) {
 	const face = tc?._face;

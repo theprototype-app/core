@@ -283,8 +283,9 @@ async function setupPage(browser, name, options = {}) {
 		localStorage.setItem('hasSeenWelcome', 'true');
 		if (peerConfig) localStorage.setItem('peerServerConfig', peerConfig);
 		// 103 H7: the suites written before the gizmo styles drag three's own handles (style A); the
-		// app's default is Auto (B with a mouse, C on touch), so a suite that wants it seeds its own
-		// `gizmoStyle` through options.storage (which runs after this and wins)
+		// app's default is B, all in one, on every device (it was Auto: B with a mouse, C on touch), so a
+		// suite that wants another seeds its own `gizmoStyle` through options.storage (which runs after this
+		// and wins), and one that wants the true default removes the key (gizmo-touch-default)
 		if (localStorage.getItem('gizmoStyle') === null) localStorage.setItem('gizmoStyle', 'A');
 	}, PEER_CONFIG);
 	// E2E_NO_PERF_OFFER=1: a deployed PREVIEW build offers perf reports in a sticky toast that covers clicks and

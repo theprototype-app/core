@@ -188,22 +188,24 @@ h.run(async () => {
 		during?.preview?.segments === 4,
 		`1. a preview line is up: one segment per ring quad (${during?.preview?.segments})`
 	);
-	const ys = new Set();
-	for (let i = 1; i < (during?.preview?.points?.length ?? 0); i += 3)
-		ys.add(Math.abs(+during.preview.points[i].toFixed(3)));
+	// 110-mesh-kernel-fixes: the cut runs ALONG the belt, every quad from one rail, so the whole preview lies on ONE
+	// plane across the belt (x or z) at |0.2|; before the fix the side quads' pieces sat at y = +-0.2
+	const pts = during?.preview?.points ?? [];
+	const onAxis = (/** @type {number} */ o) => new Set(Array.from({ length: Math.floor(pts.length / 3) }, (_, i) => +pts[i * 3 + o].toFixed(3)));
+	const cutO = onAxis(0).size === 1 ? 0 : 2;
+	const CUT = cutO === 0 ? 'x' : 'z';
+	const flat = [...onAxis(cutO)];
 	h.check(
-		[...ys].some((y) => Math.abs(y - 0.2) < 0.011),
-		`1. ...at the scrubbed position (side quads at |y| = 0.2: ${JSON.stringify([...ys])})`
+		flat.length === 1 && Math.abs(Math.abs(flat[0]) - 0.2) < 0.011,
+		`1. ...at the scrubbed position: ONE plane across the belt at |0.2| (x ${JSON.stringify([...onAxis(0)])}, z ${JSON.stringify([...onAxis(2)])})`
 	);
 	h.check(during?.sent === 0, `1. A sent NO geometry while scrubbing (${during?.sent})`);
 
-	const pAfter = await planes(A.page, uuid, 'y');
+	const pAfter = await planes(A.page, uuid, CUT);
 	h.check((await preview(A.page)) === null, '2. the release takes the preview down');
 	h.check((await triCount(A.page, uuid)) === 20, '2. the release cut ONE loop (20 triangles)');
 	h.check(
-		pAfter.length === 4 &&
-			pAfter.some((y) => Math.abs(y - 0.2) < 0.011) &&
-			pAfter.some((y) => Math.abs(y + 0.2) < 0.011),
+		pAfter.length === 3 && pAfter.some((v) => Math.abs(Math.abs(v) - 0.2) < 0.011),
 		`2. ...at the final position: planes ${JSON.stringify(pAfter)}`
 	);
 	const sentAfter = await sentGeo(A.page);
@@ -212,7 +214,7 @@ h.run(async () => {
 		`2. the release sent the result (${sentAfter} geometry message(s))`
 	);
 	await h.eventually(
-		() => planes(B.page, uuid, 'y'),
+		() => planes(B.page, uuid, CUT),
 		(p) => JSON.stringify(p) === JSON.stringify(pAfter),
 		'2. B holds the released cut, plane for plane',
 		15000
@@ -240,7 +242,7 @@ h.run(async () => {
 		(await triCount(A.page, uuid)) === 4 + 4 * 8,
 		'3. the release cuts 3 loops (36 triangles)'
 	);
-	const p3 = await planes(A.page, uuid, 'y');
+	const p3 = await planes(A.page, uuid, CUT);
 	h.check(p3.length === 5, `3. ...evenly spaced: ${JSON.stringify(p3)}`);
 	await h.eventually(
 		() => triCount(B.page, uuid),

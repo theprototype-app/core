@@ -79,10 +79,23 @@ h.run(async () => {
 	const z2 = await rotationZ(A.page, uuid);
 	h.check(z1 !== z2 && z1 !== null, 'wave effect animates locally');
 
-	await A.page.evaluate(() =>
-		window.__tp.test.v1.moduleSDK.checkModuleVersions([{ id: 'hello', version: '9.9.9' }])
-	);
-	const toastShown = await A.page.getByText(/version differs/).first().isVisible().catch(() => false);
+	// the peer runs the SAME module set with only hello's version changed. A list holding hello alone also tells
+	// the check "the peer lacks every other module", and with a modules repo on the machine (the Mac desk loads ten
+	// more) the ten "Peer does not have" toasts buried the one under test past the visible stack
+	await A.page.evaluate(() => {
+		const sdk = window.__tp.test.v1.moduleSDK;
+		sdk.checkModuleVersions(sdk.loadedModules.map((m) => ({ id: m.id, version: m.id === 'hello' ? '9.9.9' : m.version })));
+	});
+	// the toast renders on the next tick(s): a bare isVisible() read straight after the call raced it. Wait for the
+	// toast itself, bounded; a toast that never comes still fails the check
+	const toastShown = await A.page
+		.getByText(/version differs/)
+		.first()
+		.waitFor({ state: 'visible', timeout: 10000 })
+		.then(
+			() => true,
+			() => false
+		);
 	h.check(toastShown, 'version mismatch toast shown');
 
 	const B = await h.setupPage(browser, 'B');

@@ -1506,11 +1506,24 @@ h.run(async () => {
 	h.check(reclaimed.logKept, 'and leaves the deleted LOG alone — it is project data, not local bytes');
 
 	// ---- 47. Settings: the file rows live in their own Explorer section -----------
-	await A.page.evaluate(() => window.__tp.test.v1.settingsOpen?.set?.(true));
-	await A.page.waitForTimeout(400);
-	const hasExplorerSection = await A.page.evaluate(() =>
-		[...document.querySelectorAll('h2')].some((h) => (h.textContent || '').trim() === 'Explorer')
-	);
+	// Settings shows ONE section page at a time now (SettingsSection renders only while open), so an 'Explorer'
+	// heading exists only on that page: open it through the deep link the Explorer's own cog uses
+	// (settingsSection 'explorer'), and wait for its heading (bounded) instead of a fixed 400 ms. An unknown
+	// section key lands elsewhere and the check stays red.
+	await A.page.evaluate(() => {
+		window.__tp.test.v1.settingsSection?.set?.('explorer');
+		window.__tp.test.v1.settingsOpen?.set?.(true);
+	});
+	const hasExplorerSection = await A.page
+		.waitForFunction(
+			() => [...document.querySelectorAll('h2')].some((h) => (h.textContent || '').trim() === 'Explorer'),
+			null,
+			{ timeout: 15000, polling: 100 }
+		)
+		.then(
+			() => true,
+			() => false
+		);
 	h.check(hasExplorerSection, 'Settings has an Explorer section of its own');
 	// CLOSE IT. A modal left open is a full-viewport click shield for everything after it
 	// — measured as a 30s timeout on the next press, with an Accordion header reported as

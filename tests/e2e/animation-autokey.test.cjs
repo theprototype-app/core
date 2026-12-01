@@ -27,7 +27,13 @@ const arrowPoint = (page, axis) =>
 		const v = new window.__tp.test.v1.THREE.Vector3();
 		pick.getWorldPosition(v);
 		v.project(cam);
-		return [((v.x + 1) / 2) * window.innerWidth, ((1 - v.y) / 2) * window.innerHeight];
+		// against the CANVAS, not the window (helpers.projectPoint, W9): this suite opens the bottom dock, which
+		// RESIZES the viewport, so window arithmetic aimed the press at the dock's tab row and the gizmo never saw it
+		let renderer = null;
+		window.__tp.test.v1.globalRenderer.subscribe((/** @type {any} */ r) => (renderer = r))();
+		const rect = renderer?.domElement?.getBoundingClientRect?.();
+		const box = rect && rect.width > 0 && rect.height > 0 ? rect : { left: 0, top: 0, width: window.innerWidth, height: window.innerHeight };
+		return [box.left + ((v.x + 1) / 2) * box.width, box.top + ((1 - v.y) / 2) * box.height];
 	}, axis);
 
 const keysOf = (page, uuid) =>
@@ -85,6 +91,15 @@ h.run(async () => {
 	const before = await keysOf(A.page, uuid);
 	const point = await arrowPoint(A.page, 'Y');
 	h.check(Array.isArray(point), `the gizmo's Y arrow is on screen (${JSON.stringify(point)})`);
+	// ...and UNCOVERED: the check above passed while the point sat under the dock's tab row, so the press below
+	// went to the DOM and the drag silently never happened
+	const hitsCanvas = (p) =>
+		A.page.evaluate(([x, y]) => {
+			let r = null;
+			window.__tp.test.v1.globalRenderer.subscribe((/** @type {any} */ v) => (r = v))();
+			return !!r && document.elementFromPoint(x, y) === r.domElement;
+		}, p);
+	if (Array.isArray(point)) h.check(await hitsCanvas(point), 'nothing covers the arrow: the press reaches the viewport canvas');
 	if (Array.isArray(point)) {
 		await A.page.mouse.move(point[0], point[1]);
 		await A.page.mouse.down();

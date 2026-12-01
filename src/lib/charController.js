@@ -508,16 +508,18 @@ export function setWalkerWaterTest(fn) {
  * @param {number} feet the feet before the move @param {number} rise the move's result (m, + = up) @param {number} wantY
  * @param {number | null} ground @param {number} ny @param {string | null | (() => string | null)} exempt why the cap
  *   stays off, or null; a function is asked only when the cap would act (its lookups cost nothing on an ordinary move)
- * @returns {{rise: number, why: 'capped'|'noGround'|'stepUp'|'moving'|'water'|'pushed'|null}}
+ * @returns {{rise: number, why: 'capped'|'noGround'|'stepUp'|'moving'|'water'|'pushed'|null, onGround?: boolean}}
  */
 export function capRise(feet, rise, wantY, ground, ny, exempt) {
 	if (!(wantY <= 0) || !(rise > CAP_EPS)) return { rise, why: null };
 	if (ground === null) return { rise, why: 'noGround' };
-	const rest = Math.max(feet, ground + (CAPSULE_RADIUS + SKIN) / Math.max(CAP_MIN_NY, Math.min(1, ny)) - CAPSULE_RADIUS);
+	const onFloor = ground + (CAPSULE_RADIUS + SKIN) / Math.max(CAP_MIN_NY, Math.min(1, ny)) - CAPSULE_RADIUS;
+	const rest = Math.max(feet, onFloor);
 	if (feet + rise <= rest + CAP_SLACK) return { rise, why: null };
 	const why = typeof exempt === 'function' ? exempt() : exempt;
 	if (why) return { rise, why: /** @type {any} */ (why) };
-	return { rise: rest - feet, why: 'capped' };
+	// on the ground when the rest under the end is where it stops (not a walker in the air above it, held at its feet)
+	return { rise: rest - feet, why: 'capped', onGround: rest <= onFloor + CAP_SLACK };
 }
 
 /** mac-sun-creep: the most a walker that STARTS inside something is lifted out of it at once (the autostep height:
@@ -742,6 +744,7 @@ export function resolveWalk(feetPos, height, dt, desired, opts = {}) {
 				const want = { x: dx / parts, y: pdy, z: dz / parts };
 				controller.computeColliderMovement(capsule, want, sensorsExcluded, playerInteractionGroups());
 				let moved = controller.computedMovement();
+				let capGround = false; // mac-walker-upkick-2: a capped kick that ends resting on the ground under it
 				// mac-walk-sweep: A MOVE MUST NOT END WITH THE FEET UNDER THE SURFACE BELOW THEM. Rapier's capsule cast
 				// misreads the app's 1000 m ground slab (surfaceUnder), and the controller never resolves what it starts
 				// inside: (1) stepping off a platform's edge, the capsule hangs on the corner a few cm over the plane and the
@@ -780,6 +783,8 @@ export function resolveWalk(feetPos, height, dt, desired, opts = {}) {
 					if (cap.why === 'capped') {
 						upkick.largest = Math.max(upkick.largest, moved.y - cap.rise);
 						moved = { x: moved.x, y: cap.rise, z: moved.z };
+						// the controller's verdict was about the kicked move (in the air over the floor): this one stands on it
+						capGround = !!cap.onGround;
 					}
 				}
 				let mx = moved.x;
@@ -803,7 +808,7 @@ export function resolveWalk(feetPos, height, dt, desired, opts = {}) {
 					fell += floorNow - feet;
 					feet = floorNow;
 				}
-				grounded = clamped || stoodBack || !!controller.computedGrounded();
+				grounded = clamped || stoodBack || capGround || !!controller.computedGrounded();
 				if (grounded && vyPart < 0) vyPart = 0;
 			}
 			if (useGravity) vy = vyPart;

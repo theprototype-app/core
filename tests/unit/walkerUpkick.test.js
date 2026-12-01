@@ -149,7 +149,7 @@ const DIRS = [
 	[0, 0, 0, 1],
 	[0, 0, 1, 0]
 ];
-const flat = (extra) => ({ k: extra, start: (i) => [i * 0.37 - 2, 0, 1 + i * 0.11], dir: (i) => DIRS[i % 5], T: 2.4 });
+const flat = (extra) => ({ flat: true, k: extra, start: (i) => [i * 0.37 - 2, 0, 1 + i * 0.11], dir: (i) => DIRS[i % 5], T: 2.4 });
 /** the hop rows: the ruling's floors (slab, cuboid 50 / 200 / 1000 m, the ramp) and the trimesh control */
 const HOP_ROWS = {
 	'slab walk': flat({}),
@@ -169,6 +169,7 @@ async function walkRow(sc, fps, need, seed0 = 4242, each = null) {
 	let max = 0;
 	let runs = 0;
 	let z = 0;
+	let air = 0; // frames the walker ends airborne (after its 30 still frames)
 	const before = charControllerDebug().upkick ?? {}; // (absent on a base tree: the probe's before column)
 	while (asked < need && runs < 400) {
 		const k = { ...sc.k };
@@ -191,6 +192,7 @@ async function walkRow(sc, fps, need, seed0 = 4242, each = null) {
 			each?.(w, k, dt);
 			moves = [];
 			walkFrame(rig, ctrl, { forward: f, backward: b, left: l, right: r }, 0.06, dt);
+			if (!get(walkerState).grounded) air++;
 			for (const m of moves) {
 				if (!(m.want <= 0)) continue;
 				asked++;
@@ -203,7 +205,7 @@ async function walkRow(sc, fps, need, seed0 = 4242, each = null) {
 	}
 	const after = charControllerDebug().upkick ?? {};
 	const cap = Object.fromEntries(Object.keys(after).map((key) => [key, key === 'largest' ? after.largest : after[key] - before[key]]));
-	return { asked, hops, max, runs, cap, z, feet: get(walkerState).ground };
+	return { asked, hops, max, runs, cap, z, air, feet: get(walkerState).ground };
 }
 
 const cm = (v) => (v * 100).toFixed(2);
@@ -215,12 +217,14 @@ describe('walker up-kick cap (mac-walker-upkick-2)', () => {
 			const got = [];
 			for (const fps of [60, 30, 8]) {
 				const r = await walkRow(sc, fps, MOVES);
-				table.push(`${name} | ${fps} | ${r.asked} | ${r.hops} | ${cm(r.max)} | ${r.cap.capped}`);
+				table.push(`${name} | ${fps} | ${r.asked} | ${r.hops} | ${cm(r.max)} | ${r.cap.capped} | ${sc.flat ? r.air : '-'}`);
 				got.push({ fps, ...r });
 			}
 			for (const r of got) {
 				expect(r.asked, `${name} ${r.fps} fps: enough asked-down moves`).toBeGreaterThanOrEqual(MOVES);
 				expect(r.hops, `${name} ${r.fps} fps: hops > 3 cm (largest ${cm(r.max)} cm)`).toBe(0);
+				// a flat walk never leaves the floor (walker-step-off 4.2's "never airborne"); off a platform or a ramp it may
+				if (sc.flat) expect(r.air, `${name} ${r.fps} fps: airborne frames on a flat floor`).toBe(0);
 			}
 		}, 600000);
 	}
@@ -293,6 +297,9 @@ describe('walker up-kick cap (mac-walker-upkick-2)', () => {
 		expect(capRise(0.02, 0.05, -0.01, 0, 1, ex).rise).toBeCloseTo(0, 9);
 		// asked level (a flier, gravity off) is capped the same
 		expect(capRise(0.02, 0.05, 0, 0, 1, ex).why).toBe('capped');
+		// a capped kick that ends on the floor stands on it; one held at the feet of a walker above the floor does not
+		expect(capRise(0.02, 0.05, -0.01, 0, 1, ex).onGround).toBe(true);
+		expect(capRise(0.5, 0.05, -0.01, 0, 1, ex).onGround).toBe(false);
 		// a jump or an upward ask is never capped
 		expect(capRise(0.02, 0.05, 0.01, 0, 1, ex)).toEqual({ rise: 0.05, why: null });
 		// up a ramp: the ground under the end is 3 cm higher, so 3 cm of rise is legal
@@ -317,6 +324,6 @@ describe('walker up-kick cap (mac-walker-upkick-2)', () => {
 	});
 
 	it('report', () => {
-		if (REPORT) console.log('\nrow | fps | asked-down moves | hops > 3 cm | largest rise (cm) | capped\n' + table.join('\n'));
+		if (REPORT) console.log('\nrow | fps | asked-down moves | hops > 3 cm | largest rise (cm) | capped | airborne frames (flat rows)\n' + table.join('\n'));
 	});
 });

@@ -6,7 +6,10 @@
 //   1. remember the editor camera (pose + orbit target) and the selection;
 //   2. resolve a spawn from the camera (playSpawn.playHereSpawnFrom — pure, unit-tested): the
 //      feet on the first solid surface straight under the eye, facing the view's heading; nothing
-//      under it → the scene's spawn; no spawn either → the eye stays where the camera is;
+//      under it → the scene's spawn; no spawn either → the eye stays where the camera is.
+//      A GROUNDED scene (the default: no flying) takes only x, z and the facing from the view and
+//      starts at its own eye height on its floor, UNDER a roof the camera looks down on, never on
+//      it (the surface rule above is for a scene that lets the player fly);
 //   3. hand that spawn to playSpawn as a session-only OVERRIDE — `currentSpawn()` is the one read
 //      every spawn path shares (PointerLockControls, the VR walker, api.respawnPlayer, the game
 //      shell), so a character controller, a game's restart and a fall out of the world all
@@ -20,12 +23,13 @@
 // reaches objectActions by DYNAMIC import for that reason.
 import * as THREE from 'three';
 import { get, writable } from 'svelte/store';
-import { editorCam, orbitControls, isLocked, isVRMode, objectsGroup, selectedObjects, selectedObject } from '../stores/sceneStore';
+import { editorCam, orbitControls, isLocked, isVRMode, objectsGroup, selectedObjects, selectedObject, globalScene } from '../stores/sceneStore';
 import { requestPlay } from './playMode';
 import { desktopSpawn, setPlayHereSpawn, playHereSpawn, SPAWN_EYE } from './playSpawn';
 import { playHereSpawnFrom, headingOf, surfaceBelowIn } from './playHereCore';
 import { ensureBoundsTrees } from './bvhPicking';
 import { scenePhysicsGround } from './scenePhysics';
+import { resolvePlaySettings } from './playSettings';
 
 /** true from a Play here press until that Play ends (the toolbar cell's tint, the suites' view) */
 export const playingHere = writable(false);
@@ -61,11 +65,19 @@ export function editorView() {
 	return { eye: eye.toArray(), yaw: headingOf(q) };
 }
 
+/** the floor a GROUNDED scene starts Play here on (the walker's flat floor: the ground plane's height, else 0);
+ * null when the scene lets the player fly, where the start is the surface under the eye @returns {number | null} */
+function groundedFloor() {
+	if (resolvePlaySettings(get(globalScene)).grounded !== true) return null;
+	const ground = get(scenePhysicsGround);
+	return ground?.enabled ? Number(ground.height ?? 0) || 0 : 0;
+}
+
 /** resolve (without playing) where Play here would put the player — the suites' and the button's view */
 export function resolvePlayHere() {
 	const view = editorView();
 	if (!view) return null;
-	return playHereSpawnFrom(view, surfaceBelow, desktopSpawn(), SPAWN_EYE);
+	return playHereSpawnFrom(view, surfaceBelow, desktopSpawn(), SPAWN_EYE, groundedFloor());
 }
 
 function snapshotEditor() {

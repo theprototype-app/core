@@ -109,6 +109,24 @@ describe('playHereSpawnFrom', () => {
 		const s = playHereSpawnFrom({ eye: [0, 5, 0], yaw: NaN }, () => 0, null, EYE);
 		expect(s.yaw).toBe(0);
 	});
+	// 107b-int-3: a grounded scene starts under the camera at its own height (v1.88.1's start, play-here row 1b):
+	// with walls for every player the roof would otherwise hold the player up where the pin used to bring them down
+	it('a grounded scene: x, z and facing from the view, the feet on the scene floor, under the roof', () => {
+		const root = scene(box(30, -40, 5));
+		const s = playHereSpawnFrom({ eye: [30, 12, -40], yaw: 0.5 }, below(root, GROUND_ON), spawn, EYE, 0);
+		expect(s).toEqual({ position: [30, 0, -40], yaw: 0.5, source: 'ground' });
+		// the ground plane's own height is the floor
+		expect(playHereSpawnFrom({ eye: [30, 12, -40], yaw: 0 }, below(root, { enabled: true, height: 2 }), spawn, EYE, 2).position[1]).toBe(2);
+	});
+	it('a grounded scene with nothing under the camera still starts on the scene spawn', () => {
+		const s = playHereSpawnFrom({ eye: [30, 12, -40], yaw: 0.5 }, below(scene(), GROUND_OFF), spawn, EYE, 0);
+		expect(s).toEqual({ position: [5, 0, -5], yaw: 1.2, source: 'spawn' });
+	});
+	it('a scene that lets the player fly keeps the surface rule (no floor given, or null)', () => {
+		const root = scene(box(30, -40, 5));
+		expect(playHereSpawnFrom({ eye: [30, 12, -40], yaw: 0 }, below(root, GROUND_ON), spawn, EYE, null).position[1]).toBeCloseTo(5);
+		expect(playHereSpawnFrom({ eye: [30, 12, -40], yaw: 0 }, below(root, GROUND_ON), spawn, EYE).source).toBe('surface');
+	});
 });
 
 describe('headingOf', () => {

@@ -7,17 +7,24 @@ import * as THREE from 'three';
  * facing the view's heading; nothing under it → the scene's own spawn (with its own facing); no
  * spawn either → the eye stays exactly where the camera is (feet = eye − eyeHeight), which is where
  * a flying player would start anyway.
+ * A GROUNDED scene (`groundFloor` given) keeps its own height: the surface under the eye only says
+ * WHERE (x, z), the feet go on the scene's floor, so a view from above a roof starts under it. The
+ * round's walls then start with the player there, they never carry the start up to the roof.
  * @param {{eye: number[], yaw: number}} view the editor camera: eye + heading (rotation.y, 0 faces −Z)
  * @param {(eye: number[]) => number | null} surfaceBelow y of the first solid surface under `eye`, or null
  * @param {{position: number[], yaw: number} | null} fallback the scene's spawn
  * @param {number} eyeHeight how far above the feet the eye stands (SPAWN_EYE on a screen, the head height in VR)
- * @returns {{position: [number, number, number], yaw: number, source: 'surface' | 'spawn' | 'camera'}}
+ * @param {number | null} [groundFloor] the floor of a grounded scene (its ground plane, else 0); null = not grounded
+ * @returns {{position: [number, number, number], yaw: number, source: 'surface' | 'ground' | 'spawn' | 'camera'}}
  */
-export function playHereSpawnFrom(view, surfaceBelow, fallback, eyeHeight) {
+export function playHereSpawnFrom(view, surfaceBelow, fallback, eyeHeight, groundFloor = null) {
 	const [x, y, z] = view.eye;
 	const yaw = Number.isFinite(view.yaw) ? view.yaw : 0;
 	const floor = surfaceBelow(view.eye);
-	if (floor != null && Number.isFinite(floor) && floor <= y) return { position: [x, floor, z], yaw, source: 'surface' };
+	if (floor != null && Number.isFinite(floor) && floor <= y) {
+		if (groundFloor != null && Number.isFinite(groundFloor)) return { position: [x, groundFloor, z], yaw, source: 'ground' };
+		return { position: [x, floor, z], yaw, source: 'surface' };
+	}
 	if (fallback) {
 		const [fx, fy, fz] = fallback.position;
 		return { position: [fx, fy, fz], yaw: Number.isFinite(fallback.yaw) ? fallback.yaw : 0, source: 'spawn' };

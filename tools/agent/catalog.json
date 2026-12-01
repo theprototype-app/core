@@ -8145,7 +8145,7 @@
 		{
 			"name": "pending_offers",
 			"title": "List questions the app is asking",
-			"description": "List the questions the app is asking this page (an admin-role offer, \"share or stash your scene\"…), each with its buttons. Answer one with accept_offer.",
+			"description": "List the questions the app is asking this page. The ones meant for you (a role offered to you, \"share or stash your scene\", a proposal to load a session) are answerable: true and list their buttons: answer one with accept_offer. Any other question is answerable: false: it is for a person and stays in the app.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {}
@@ -8159,7 +8159,7 @@
 		{
 			"name": "accept_offer",
 			"title": "Answer a question the app asks",
-			"description": "Press a button on a pending offer (see pending_offers). action = the button label; omit for the first button.\nTake a screenshot after each change to check your work.",
+			"description": "Press a button on a pending offer that is answerable: true (see pending_offers). action = the button label; omit for the first button. A question that is not meant for you is refused.\nTake a screenshot after each change to check your work.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -14964,7 +14964,7 @@
 			{
 				"name": "pending_offers",
 				"title": "List questions the app is asking",
-				"description": "List the questions the app is asking this page (an admin-role offer, \"share or stash your scene\"…), each with its buttons. Answer one with accept_offer.",
+				"description": "List the questions the app is asking this page. The ones meant for you (a role offered to you, \"share or stash your scene\", a proposal to load a session) are answerable: true and list their buttons: answer one with accept_offer. Any other question is answerable: false: it is for a person and stays in the app.",
 				"inputSchema": {
 					"type": "object",
 					"properties": {}
@@ -14978,7 +14978,7 @@
 			{
 				"name": "accept_offer",
 				"title": "Answer a question the app asks",
-				"description": "Press a button on a pending offer (see pending_offers). action = the button label; omit for the first button.\nTake a screenshot after each change to check your work.",
+				"description": "Press a button on a pending offer that is answerable: true (see pending_offers). action = the button label; omit for the first button. A question that is not meant for you is refused.\nTake a screenshot after each change to check your work.",
 				"inputSchema": {
 					"type": "object",
 					"properties": {

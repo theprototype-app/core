@@ -72,7 +72,7 @@ h.run(async () => {
 	};
 	/** @param {any} page */
 	const dbg = (page) => page.evaluate(() => ({ ...(window.__tp.test.v1.chunkReload?.chunkReloadDebug ?? {}) }));
-	const toastSel = 'text=A new version is ready';
+	const toastText = 'A new version is ready';
 
 	// ============================================================ A. the chunk is gone
 	fs.renameSync(onDisk, bak);
@@ -90,7 +90,7 @@ h.run(async () => {
 		await page.evaluate(() => { /** @type {any} */ (window).__staleChunkMark = true; });
 		const sameWindow = () => page.evaluate(() => /** @type {any} */ (window).__staleChunkMark === true).catch(() => false);
 		await openProfiler(page);
-		const toast = page.locator(toastSel).first();
+		const toast = h.toast(page, toastText).first();
 		await toast.waitFor({ state: 'visible', timeout: 15000 }).catch(() => {});
 		const d = await dbg(page);
 		// vite also lists the chunk among its own preload links, so "once" is a preload + an import

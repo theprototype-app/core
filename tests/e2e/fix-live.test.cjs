@@ -166,7 +166,7 @@ h.run(async () => {
 	await h.eventually(() => opened(A.page, C.id), (v) => v === true, 'F-5: C was admitted automatically', 30000);
 	const admitText = C.id.toUpperCase() + ' joined as a guest';
 	await h.eventually(() => notes(A.page), (n) => n.some((t) => t.includes(admitText)), 'F-5: a notification-history entry on the host');
-	h.check(await A.page.getByText(admitText).first().isVisible(), 'F-5: and a toast on the host');
+	h.check(await h.toastShown(A.page, admitText), 'F-5: and a toast on the host');
 	h.check((await A.page.evaluate(() => new Promise((r) => window.__tp.test.v1.pendingApprovals.subscribe((v) => r(v.length))()))) === 0, 'F-5: no approval card was needed');
 	// the bell keeps the buttons
 	await A.page.evaluate(() => window.__tp.test.v1.toastStore.set([]));

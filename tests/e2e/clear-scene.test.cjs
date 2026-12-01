@@ -95,7 +95,7 @@ h.run(async () => {
 	await A.page.locator('#clear-scene').click();
 	await A.page.waitForTimeout(300);
 	h.check(
-		await A.page.getByText(/View-only — ask an editor to clear the scene/).isVisible(),
+		await h.toastShown(A.page, /View-only — ask an editor to clear the scene/),
 		'viewer gets the view-only toast'
 	);
 	h.check(

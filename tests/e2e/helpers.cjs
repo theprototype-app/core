@@ -105,6 +105,23 @@ function check(ok, label) {
 	if (!ok) failures++;
 }
 
+// TOASTS (mac-toast-strict-sweep): every toast's words are ALSO written into the sr-only live
+// regions #a11y-live-polite / #a11y-live-assertive (e3edaee5), and they STAY there after the
+// toast is gone. A page-wide getByText / 'text=' on toast copy therefore matches two elements:
+// isVisible() throws (strict mode) and a `.catch(() => false)` reads "not shown"; `.first()`
+// or a count() reads the 1x1 sr-only copy as "shown" even when no toast rendered. Ask the
+// toast itself. scripts/check-e2e.cjs flags the unscoped form.
+/** the toast card(s) carrying `text` (string or RegExp), never the live-region copy
+ * @param {import('playwright').Page} page @param {string|RegExp} text */
+function toast(page, text) {
+	return page.locator('.tp-toast', { hasText: text });
+}
+/** is a toast carrying `text` on screen now? (false, never a throw, when it is not)
+ * @param {import('playwright').Page} page @param {string|RegExp} text */
+async function toastShown(page, text) {
+	return toast(page, text).first().isVisible().catch(() => false);
+}
+
 // Headless Chromium renders WebGL through SwiftShader by default, which makes the
 // viewport the frame-rate bottleneck (measured: ~4.5 fps at 1280x720 with the AO
 // pass on). These flags hand ANGLE the real GPU when there is one — ANGLE falls
@@ -1771,4 +1788,4 @@ async function paneHandleClick(page, sel, opts = {}) {
 	await page.locator('[role=menu] [role=menuitem]', { hasText: /^\s*Hide\b/ }).first().click();
 }
 
-module.exports = { t, URL, paneHandleClick, coverageKey, openDial, GPU_ARGS, WEBGPU_ARGS, webgpuPremise, N6_UA, PATIENT_CLICK_MS, BATTERY_CI, LEAN_DRAW, SLOW_RUNNER_FPS, ciTimeout, ciWait, APPROVE_LABEL, approveButton, watchPress, check, launch, setupPage, setupPageQuiet, connect, leavePlay, eventually, caughtUp, eventuallyAfter, projectPoint, freshReload, answerRestore, closePeer, finish, run, installModule, moduleZipPath, makeCollectibleChains, pageErrors, externalErrors, grabFrame, centeredClip, frameDelta, framePixelsOffColor, AUDIO_ARGS, audioMetrics, renderOffline, envelopeDelta, routeSkies, SKIES_DIR, openWsMode };
+module.exports = { t, URL, toast, toastShown, paneHandleClick, coverageKey, openDial, GPU_ARGS, WEBGPU_ARGS, webgpuPremise, N6_UA, PATIENT_CLICK_MS, BATTERY_CI, LEAN_DRAW, SLOW_RUNNER_FPS, ciTimeout, ciWait, APPROVE_LABEL, approveButton, watchPress, check, launch, setupPage, setupPageQuiet, connect, leavePlay, eventually, caughtUp, eventuallyAfter, projectPoint, freshReload, answerRestore, closePeer, finish, run, installModule, moduleZipPath, makeCollectibleChains, pageErrors, externalErrors, grabFrame, centeredClip, frameDelta, framePixelsOffColor, AUDIO_ARGS, audioMetrics, renderOffline, envelopeDelta, routeSkies, SKIES_DIR, openWsMode };

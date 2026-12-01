@@ -139,19 +139,19 @@ describe('the words', () => {
 		expect(s.say).toContain('sunk into it by 0.05 m');
 	});
 
-	it('inside and around; left and right are b own sides; apart has a distance', () => {
+	it('inside and around; right is b own +x (your right as you face its front); apart has a distance', () => {
 		const room = box('Room', [4, 3, 4], [0, 1.5, 0]);
 		const ball = box('Ball', [0.5, 0.5, 0.5], [1, 1, 1]);
 		expect(relate([ball.uuid, room.uuid]).relation).toEqual(['inside']);
 		expect(relate([room.uuid, ball.uuid]).relation).toEqual(['around']);
 		const post = box('Post', [0.2, 2, 0.2], [5, 1, 0]);
 		const r = relate([post.uuid, room.uuid]);
-		expect(r.relation).toEqual(['left of']);
+		expect(r.relation).toEqual(['right of']);
 		expect(r.side).toEqual(['+x']);
 		expect(r.clearance).toBe(2.9);
-		expect(r.say).toMatch(/^Post is left of Room by 2\.9 m/);
+		expect(r.say).toMatch(/^Post is right of Room by 2\.9 m/);
 		post.position.x = -5;
-		expect(relate([post.uuid, room.uuid]).relation).toEqual(['right of']);
+		expect(relate([post.uuid, room.uuid]).relation).toEqual(['left of']);
 	});
 
 	it('a point and a named point are things too', () => {
@@ -179,9 +179,9 @@ describe('named points', () => {
 		expect(at('bottom')).toEqual([0, 0, 0]);
 		expect(at('front')).toEqual([0, 1, 1.5]);
 		expect(at('back')).toEqual([0, 1, -1.5]);
-		expect(at('left')).toEqual([0.5, 1, 0]);
-		expect(at('right')).toEqual([-0.5, 1, 0]);
-		expect(at('top-front-left')).toEqual([0.5, 2, 1.5]);
+		expect(at('left')).toEqual([-0.5, 1, 0]);
+		expect(at('right')).toEqual([0.5, 1, 0]);
+		expect(at('top-front-left')).toEqual([-0.5, 2, 1.5]);
 		expect(at('center')).toEqual([0, 1, 0]);
 		expect(namedPoint(f, 'top-bottom').error).toContain('opposite sides');
 	});

@@ -244,7 +244,7 @@ export const PROBE_AI_TOOLS = [
 				RELATE_MAX +
 				') = each against the LAST plus the row they make: straight, even, spacing, angleToB, sameGap. ' +
 				'measure: [a, b] = distance, delta [x, y, z], level distance, pitchDeg / yawDeg of the line (two objects: also gap, clearance, turnDeg); a third thing = angleDeg at b; one object alone = its width / height / depth and its named points. ' +
-				'A thing is an object uuid (or name), a point [x, y, z] or a NAMED POINT "uuid:top" (center, top, bottom, front, back, left, right, origin, or joined: "uuid:top-front-left"). Front is the object\'s own +Z, top its side that is up; an object stands for its box.',
+				'A thing is an object uuid (or name), a point [x, y, z] or a NAMED POINT "uuid:top" (center, top, bottom, front, back, left, right, origin, or joined: "uuid:top-front-left"). Front is the object\'s own +Z, right its +X (your right as you face its front), top its side that is up; an object stands for its box.',
 			parameters: {
 				type: 'object',
 				properties: {

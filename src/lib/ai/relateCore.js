@@ -14,8 +14,8 @@
 // A thing is a uuid (or a name), a point [x, y, z], a NAMED POINT of an object ("uuid:top", "uuid:front-left",
 // "uuid:bottom-back-right", "uuid:center", "uuid:origin"), or "ground" (relate's b only). An object stands for its
 // BOX: its own box (turned with it) for the words and the gaps in b's frame, its world box for `gap`. A group is the
-// box around everything in it. Front is the object's own +Z (the app's rule), left its +X, top its own axis nearest
-// to up: `side` names the own axis in the answer, so a model that faces another way can still be read.
+// box around everything in it. Front is the object's own +Z (the app's rule), right its +X (your right as you face
+// its front, edit_mesh's rule), top its own axis nearest to up: `side` names the own axis in the answer, so a model that faces another way can still be read.
 
 import * as THREE from 'three';
 
@@ -76,14 +76,15 @@ export function objectFacts(object, group) {
 	const center = local.getCenter(new THREE.Vector3()).applyMatrix4(own);
 	const box = new THREE.Box3();
 	for (const p of corners({ center, axes, half })) box.expandByPoint(p);
-	// top = the own axis nearest to up; front = own +Z (own +X when Z is the one pointing up); left = up x front
+	// top = the own axis nearest to up; front = own +Z (own +X when Z is the one pointing up); right = up x front:
+	// "your right as you face its front", edit_mesh's rule (meshSelectCore DIRECTION_WORDS): own +X for an upright object
 	let up = 1;
 	for (let i = 0; i < 3; i++) if (Math.abs(axes[i].y) > Math.abs(axes[up].y) + 1e-9) up = i;
 	const upSign = axes[up].y < 0 ? -1 : 1;
 	const front = up === 2 ? 0 : 2;
 	const side = 3 - up - front;
-	const leftVec = new THREE.Vector3().crossVectors(axes[up].clone().multiplyScalar(upSign), axes[front]);
-	const leftSign = leftVec.dot(axes[side]) < 0 ? -1 : 1;
+	const rightVec = new THREE.Vector3().crossVectors(axes[up].clone().multiplyScalar(upSign), axes[front]);
+	const leftSign = rightVec.dot(axes[side]) < 0 ? 1 : -1;
 	return { object, center, axes, half, box, origin: new THREE.Vector3().setFromMatrixPosition(own), up, upSign, front, frontSign: 1, side, leftSign };
 }
 
@@ -330,7 +331,7 @@ export function relateScene(group, list, env = {}) {
 	}
 	const b = things[things.length - 1];
 	/** a point stands as a box of no size @param {any} t @returns {Facts} */
-	const asFacts = (t) => t.facts ?? { object: { uuid: null, name: t.label, type: 'point' }, center: t.point, axes: [new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, 1, 0), new THREE.Vector3(0, 0, 1)], half: [0, 0, 0], box: new THREE.Box3(t.point.clone(), t.point.clone()), origin: t.point, up: 1, upSign: 1, front: 2, frontSign: 1, side: 0, leftSign: 1 };
+	const asFacts = (t) => t.facts ?? { object: { uuid: null, name: t.label, type: 'point' }, center: t.point, axes: [new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, 1, 0), new THREE.Vector3(0, 0, 1)], half: [0, 0, 0], box: new THREE.Box3(t.point.clone(), t.point.clone()), origin: t.point, up: 1, upSign: 1, front: 2, frontSign: 1, side: 0, leftSign: -1 };
 	const pair = (/** @type {any} */ a) => ('ground' in b ? relateGround(asFacts(a), b.ground) : relatePair(asFacts(a), asFacts(b)));
 	if (things.length === 2) return pair(things[0]);
 	const firsts = things.slice(0, -1);

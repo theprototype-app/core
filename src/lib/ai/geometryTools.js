@@ -52,6 +52,7 @@ import {
 	MESH_MAX_FACES,
 	MESH_MAX_MATERIALS
 } from './meshSelectCore.js';
+import { meshFacts } from './meshFactsCore.js'; // 110: edit_mesh {summary: true}
 import { slotIndexOf } from '$lib/materialSlotsCore.js';
 
 /** the tool names this module answers */
@@ -713,6 +714,30 @@ function runOp(fe, uuid, object, mode, op, picked, tris) {
 	}
 }
 
+/**
+ * 110 (110-data-eyes): edit_mesh {object, summary: true}: the mesh as facts (meshFactsCore.js), no lists.
+ * @param {any} object @param {string} uuid
+ */
+async function meshSummaryTool(object, uuid) {
+	const fe = await import('$lib/faceEdit');
+	const { materialsOf } = await import('$lib/materialsHandler');
+	const { tris, partition } = fe.facePartitionOf(object.geometry);
+	const materials = materialsOf(object);
+	object.updateWorldMatrix(true, false);
+	const box = new THREE.Box3().setFromBufferAttribute(object.geometry.attributes.position).applyMatrix4(object.matrixWorld);
+	const r = (/** @type {number} */ n) => Math.round(n * 1000) / 1000 || 0;
+	const hand = !!(object.userData?.faceEdited || object.userData?.vertexEdited || object.geometry.userData?.__topo);
+	return meshFacts(tris, partition, {
+		uuid,
+		name: object.name || object.type,
+		slotOf: (tri) => slotOfTri(tri, materials.length),
+		slotNames: materials.map((/** @type {any} */ m, /** @type {number} */ i) => m?.name || 'slot ' + i),
+		shading: object.userData?.shading === 'smooth' ? 'smooth' : 'flat',
+		primitive: !hand && object.userData?.geometryParams?.gtype ? String(object.userData.geometryParams.gtype) : null,
+		world: box.isEmpty() ? null : { min: box.min.toArray().map(r), max: box.max.toArray().map(r) }
+	});
+}
+
 /** @param {any} args */
 async function editMeshTool(args) {
 	const uuid = String(args?.object ?? args?.uuid ?? '');
@@ -723,6 +748,8 @@ async function editMeshTool(args) {
 	if (lock) return { error: lock, skipped: lock };
 	const ops = Array.isArray(args.ops) ? args.ops : [];
 	if (ops.length > MAX_OPS) return { error: 'ops: at most ' + MAX_OPS + ' per call' };
+	// 110: mesh facts as data: what the mesh is made of, in place of the face-by-face list (changes nothing)
+	if (args.summary === true || args.ask === 'summary') return ops.length ? { error: 'summary: a read, give it without ops' } : meshSummaryTool(object, uuid);
 	const fe = await import('$lib/faceEdit');
 	await fe.loadKernelOps(); // 99 K4: the face operators run on the lazy kernel chunk
 	const topSel = args.select === undefined ? null : parseSelect(args.select);
@@ -1399,11 +1426,13 @@ export const GEOMETRY_AI_TOOLS = [
 		function: {
 			name: 'edit_mesh',
 			description:
-				'Model an existing mesh like Edit Mesh does: run ops on a selection of its faces or vertices. Face ops: extrude {distance}, inset {amount 0-1}, move {distance} along the normal, bevel {width, segments, profile}, subdivide (each quad into four, flat), subdivide_smooth {levels 1-3} (Catmull-Clark: rounds the picked faces off, an open border keeps its line; select all to smooth the whole mesh), bisect {point, normal, clear: inner|outer, fill} (cut the picked faces, or all of them, with a plane in the object\'s local coordinates (as the preview reports them); clear removes the side behind the normal (inner) or in front (outer), fill closes the cut), delete, flip, loop_cut {cuts 1-20, amount = where one cut sits 0-1, across} (a loop through the picked quad; across = the other way; the new loop stays selected), bridge {cuts 0-20, twist, invert} (two separate picked pieces joined by a tunnel), solidify {distance} (the picked surface gets a back that far in, - = out). Whole mesh, no select needed: symmetrize {axis x|y|z, keep + | -} (mirror one half onto the other), merge {distance} (vertices closer than that, default 0.001 m), recalc_normals (point every shell outward), triangulate, quads (pair triangles into quads). Vertex ops: weld (to their centre), move {offset [x,y,z]}, smooth {factor, iterations}, dissolve, bevel {width}, delete, connect (2 vertices), create_face (3-4 vertices). An op without its own select goes on with what the previous face op left selected (after extrude / inset / move / flip: the cap, the inset\'s inner face), like Edit Mesh; otherwise the select is read again on the mesh as it is at that op (indices too). Call with ops: [] first to preview faces / vertices (index, normal, centre). Afterwards the object counts as hand-edited (set_geometry then needs force). One undo step per call, all or nothing: when an op fails, the ops before it are taken back and the mesh is as it was.',
+				'Model an existing mesh like Edit Mesh does: run ops on a selection of its faces or vertices. Face ops: extrude {distance}, inset {amount 0-1}, move {distance} along the normal, bevel {width, segments, profile}, subdivide (each quad into four, flat), subdivide_smooth {levels 1-3} (Catmull-Clark: rounds the picked faces off, an open border keeps its line; select all to smooth the whole mesh), bisect {point, normal, clear: inner|outer, fill} (cut the picked faces, or all of them, with a plane in the object\'s local coordinates (as the preview reports them); clear removes the side behind the normal (inner) or in front (outer), fill closes the cut), delete, flip, loop_cut {cuts 1-20, amount = where one cut sits 0-1, across} (a loop through the picked quad; across = the other way; the new loop stays selected), bridge {cuts 0-20, twist, invert} (two separate picked pieces joined by a tunnel), solidify {distance} (the picked surface gets a back that far in, - = out). Whole mesh, no select needed: symmetrize {axis x|y|z, keep + | -} (mirror one half onto the other), merge {distance} (vertices closer than that, default 0.001 m), recalc_normals (point every shell outward), triangulate, quads (pair triangles into quads). Vertex ops: weld (to their centre), move {offset [x,y,z]}, smooth {factor, iterations}, dissolve, bevel {width}, delete, connect (2 vertices), create_face (3-4 vertices). An op without its own select goes on with what the previous face op left selected (after extrude / inset / move / flip: the cap, the inset\'s inner face), like Edit Mesh; otherwise the select is read again on the mesh as it is at that op (indices too). Call with ops: [] first to preview faces / vertices (index, normal, centre). Afterwards the object counts as hand-edited (set_geometry then needs force). One undo step per call, all or nothing: when an op fails, the ops before it are taken back and the mesh is as it was. ' +
+				'summary: true (no ops) answers what the mesh is MADE OF as facts, no lists: counts, quads / triangles / n-gons, size, area, faces by direction with their area, closed edge loops and face rings (where each lies), open borders, loose vertices (on a neighbouring face\'s edge: that face was not cut), sharp edges, pieces, symmetry, parts by name, shading. Read it before and after a cut in place of the full preview or a picture; every edit\'s answer also carries changed (size, box and counts before and after).',
 			parameters: {
 				type: 'object',
 				properties: {
 					object: { type: 'string', description: 'the mesh uuid' },
+					summary: { type: 'boolean', description: 'true, no ops: the mesh as facts (counts, loops, borders, sharp edges), no lists' },
 					select: SELECT,
 					ops: {
 						type: 'array',

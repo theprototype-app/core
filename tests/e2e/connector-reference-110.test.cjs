@@ -60,10 +60,10 @@ h.run(async () => {
 	h.check(card === 'Let Claude see your reference image "arrow"? The picture leaves this device.', '2. the card says what leaves the device (' + card + ')');
 	h.check(await R.press(page, 'No'), '2. the person presses No');
 	const no = await call('screenshot', { reference: r1.id, confirmId: ask.confirmId, wait: 10 }, 'read');
-	h.check(!no.image && (no.cancelled === true || no.denied === true || no.refused === true), '2. No: no picture (' + short(no) + ')');
+	h.check(!no.image && /^the person said no to showing Claude the reference image "arrow"/.test(String(no.error)), '2. No: no picture, and the answer says who said no to what (' + short(no) + ')');
 	const denied = await call('screenshot', { reference: r1.id }, 'read');
-	h.check(!denied.image && denied.refused === true && denied.denied === true && (await state()).asked === 1, '2. the No is kept for the page: refused, no second card (' + short(denied) + ')');
-	h.check(Object.keys((await state()).kept ?? {}).length === 0, '2. nothing was stored');
+	h.check(!denied.image && /said no .* in this session/.test(String(denied.error)) && (await state()).asked === 1, '2. the No is kept for the page: refused, no second card (' + short(denied) + ')');
+	h.check(((await state()).kept ?? []).length === 0, '2. nothing was stored');
 
 	console.log('\n=== 3. Yes: the picture and its size ===');
 	await state({ reset: true });
@@ -89,9 +89,9 @@ h.run(async () => {
 	const r3 = await R.addArrow(page, { name: 'third.png', position: [0, 0.004, 6] });
 	const shot3 = await call('screenshot', { reference: r3.id }, 'read');
 	h.check(!!shot3.image && (await state()).asked === 2, '4. Always: a third reference is shown with no question');
-	const kept = (await state()).kept ?? {};
-	const app = Object.keys(kept)[0];
-	h.check(Object.keys(kept).length === 1 && kept[app]?.always === true, '4. the kept answer: one app, always (' + short(kept) + ')');
+	const kept = (await state()).kept ?? [];
+	const app = kept[0]?.app;
+	h.check(kept.length === 1 && typeof app === 'string' && kept[0].always === true && kept[0].references.includes(r1.id), '4. the kept answer: one app, always (' + short(kept) + ')');
 	await page.evaluate((app) => (window.__tp.test.v1.referenceAsk ?? /** @type {any} */ (window).__stores.referenceAsk).revoke(app), app);
 	await state({ reset: true });
 	const ask4 = await call('screenshot', { reference: r3.id }, 'read');
@@ -146,7 +146,7 @@ h.run(async () => {
 	const moved = await edit({ id: r1.id, set: { width: 5 } });
 	const dim = await edit({ id: r1.id, set: { opacity: 0.4 } });
 	const unlock = await edit({ id: r1.id, set: { locked: false } });
-	h.check(locked.ok === true && moved.refused === true && /is locked/.test(String(moved.error)) && dim.ok === true && /only the person unlocks/.test(String(unlock.error)) && (await R.rowOf(page, r1.id)).locked === true && R.near((await R.rowOf(page, r1.id)).width, 4, 1e-3), '7. locked: place and size stay, the look may change, and only the person unlocks (' + short({ moved: moved.error, unlock: unlock.error }) + ')');
+	h.check(locked.ok === true && /is locked/.test(String(moved.error)) && dim.ok === true && /only the person unlocks/.test(String(unlock.error)) && (await R.rowOf(page, r1.id)).locked === true && R.near((await R.rowOf(page, r1.id)).width, 4, 1e-3), '7. locked: place and size stay, the look may change, and only the person unlocks (' + short({ moved: moved.error, unlock: unlock.error }) + ')');
 	h.check(/Sharing it with the session is the person's own switch/.test(String((await edit({ id: r3.id, set: { shared: true } })).error)) && (await R.rowOf(page, r3.id)).shared === false, '7. sharing is not a field: the person\'s own switch');
 	h.check(/nothing to change/.test(String((await edit({ id: r3.id })).error)) && /assets needs an action/.test(String((await call('assets', { action: 'calibrate' })).error)), '7. no change named, or an action that is not one: said in words');
 	const hide = await edit({ id: r2.id, set: { visible: false } });

@@ -71,7 +71,7 @@ h.run(async () => {
 	console.log('\n=== 3. No ===');
 	h.check(await R.press(B.page, 'No'), '3. B presses No');
 	const no = await call('screenshot', { reference: b1.id, confirmId: ask.confirmId, wait: 20 }, 'read');
-	h.check(!no.image && no.denied === true && /did not allow it/.test(String(no.error)), '3. No: no picture (' + short(no) + ')');
+	h.check(!no.image && /did not allow it: they said no — no picture was sent/.test(String(no.error)), '3. No: no picture (' + short(no) + ')');
 	const asked = (await R.askState(B.page)).ownerAsked;
 	const again = await call('screenshot', { reference: b1.id }, 'read');
 	h.check(!again.image && /said no/.test(String(again.error)) && (await R.askState(B.page)).ownerAsked === asked, '3. asked again: refused inside the call, no second card on B (' + short(again) + ')');
@@ -119,14 +119,14 @@ h.run(async () => {
 	console.log('\n=== 8. only its holder changes a reference ===');
 	const before = await R.rowOf(B.page, b1.id);
 	const set = await call('assets', { action: 'reference', reference: { id: b1.id, set: { width: 12 } } });
-	h.check(set.refused === true && /only their own tab changes it\. Nothing changed\. Tell them \(Reference images window\): width 12/.test(String(set.error)), '8. set on B\'s row: refused, and the answer says the value to tell them (' + short(set) + ')');
+	h.check(/only their own tab changes it\. Nothing changed\. Tell them \(Reference images window\): width 12/.test(String(set.error)), '8. set on B\'s row: refused, and the answer says the value to tell them (' + short(set) + ')');
 	const cal = await call('assets', { action: 'reference', reference: { id: b1.id, calibrate: { a: [128, 384], b: [896, 384], metres: 6 } } });
-	h.check(cal.refused === true && /width 8 m \(it is 4 m\)/.test(String(cal.error)), '8. calibrate on B\'s row: the width it would have, in words (' + short(cal.error) + ')');
+	h.check(/width 8 m \(it is 4 m\)/.test(String(cal.error)), '8. calibrate on B\'s row: the width it would have, in words (' + short(cal.error) + ')');
 	await new Promise((r) => setTimeout(r, 1500));
 	const after = await R.rowOf(B.page, b1.id);
 	h.check(JSON.stringify(after) === JSON.stringify(before) && after.width === 4, '8. B\'s row did not change (' + short({ width: after?.width }) + ')');
 	const mine = await call('assets', { action: 'reference', reference: { id: b1.id, set: { width: 6 } } });
-	h.check(mine.refused === true, '8. (the same call again is refused the same way)');
+	h.check(/Nothing changed\. Tell them .*width 6/.test(String(mine.error)), '8. (another value is refused the same way)');
 	await B.page.evaluate((id) => window.__tp.test.v1.underlays.setUnderlayShared(id, false), b1.id);
 	await h.eventually(async () => (await call('list_scene', { references: true }, 'read')).count, (n) => n === 2, '8. B unshares it: gone from A\'s list', 15000);
 	h.check(/no reference/.test(String((await call('screenshot', { reference: b1.id }, 'read')).error)), '8. ... and its picture is no longer handed over');

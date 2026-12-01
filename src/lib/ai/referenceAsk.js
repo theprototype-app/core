@@ -321,7 +321,7 @@ export function ownerPictureAsk(q, answer) {
 		return false;
 	}
 	if (g?.no.has(ref)) {
-		answer(false, 'the person who holds it said no in this session');
+		answer(false, 'they said no earlier in this session');
 		return false;
 	}
 	if (!g) {
@@ -337,7 +337,7 @@ export function ownerPictureAsk(q, answer) {
 		[
 			{ label: 'Yes', action: () => { mem.refs.add(ref); answer(true); } },
 			{ label: 'All my shared references (this session)', action: () => { mem.all = true; answer(true); } },
-			{ label: 'No', action: () => { mem.no.add(ref); answer(false, 'the person who holds it said no'); } }
+			{ label: 'No', action: () => { mem.no.add(ref); answer(false, 'they said no'); } }
 		],
 		{ keep: true }
 	);

@@ -273,7 +273,7 @@ describe('another person\'s reference: its owner is asked, in their own tab', ()
 
 	it('asker: a No, and an owner who is not connected', async () => {
 		const r = await gateOwner('screenshot', {}, change, me(), { peer: 'OWNER', ref: THEIRS.id });
-		handleConfirmRelay('OWNER', { type: 'agentconfirmans', id: r.confirmId, allow: false, error: 'the person who holds it said no' });
+		handleConfirmRelay('OWNER', { type: 'agentconfirmans', id: r.confirmId, allow: false, error: 'they said no' });
 		const no = await gateOwner('screenshot', { confirmId: r.confirmId }, change, me(), { peer: 'OWNER', ref: THEIRS.id });
 		expect(no.denied).toBe(true);
 		expect(no.error).toMatch(/did not allow it/);
@@ -321,7 +321,7 @@ describe('another person\'s reference: its owner is asked, in their own tab', ()
 	it('owner: No is kept for the session; All my shared references covers the next one', () => {
 		ask();
 		press('No');
-		expect(answers()[0]).toEqual({ type: 'agentconfirmans', id: 'r' + '1'.repeat(32), allow: false, error: 'the person who holds it said no' });
+		expect(answers()[0]).toEqual({ type: 'agentconfirmans', id: 'r' + '1'.repeat(32), allow: false, error: 'they said no' });
 		ask();
 		expect(cards.length).toBe(1);
 		expect(answers()[1].allow).toBe(false);

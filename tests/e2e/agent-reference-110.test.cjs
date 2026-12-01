@@ -137,7 +137,7 @@ h.run(async () => {
 		console.log('\n=== 5. the trace over the picture ===');
 		const over = await req('screenshot', { reference: { id: ref.id, overlay: made.uuid } });
 		const op = image(over) ? await R.pixelsOf(A.page, image(over)) : null;
-		h.check(op && op.pink > op.total * 0.05 && /1 object/.test(String(merged(over).reference?.overlay)), '5. overlay: the shape drawn over the picture, no second question (' + short({ pink: op?.pink, overlay: merged(over).reference?.overlay, q: json(over).needsConfirm }) + ')');
+		h.check(op && op.pink > 2000 && !json(over).needsConfirm && /1 object/.test(String(merged(over).reference?.overlay)), '5. overlay: the shape\'s pink outline is drawn over the picture, no second question (' + short({ pinkPixels: op?.pink, overlay: merged(over).reference?.overlay }) + ')');
 		const mask = await call(B.client, 'screenshot', { reference: { id: ref.id, overlay: made.uuid, mask: true } });
 		const m = image(mask) && pic ? await R.iou(A.page, image(mask), pic) : null;
 		h.check(m && m.iou >= 0.97, '5. IoU of the trace against the picture\'s own figure >= 0.97 (' + short(m) + ')');
@@ -179,7 +179,7 @@ h.run(async () => {
 		await h.eventually(async () => (await R.toasts(A.page)).some((t) => /reference image "second"/.test(t)), (x) => x, '8. the card names the second picture', 15000);
 		h.check(await R.press(A.page, 'No'), '8. the person presses No');
 		const no = await call(B.client, 'screenshot', { reference: ref2.id, confirmId: ask2.confirmId, wait: 30 });
-		h.check(!image(no) && json(no).denied === true && /did not allow it/.test(String(json(no).error)), '8. No: no picture, and the answer says so (' + short(json(no)) + ')');
+		h.check(!image(no) && no.isError === true && /did not allow it: they said no — no picture was sent/.test(String(json(no).error)), '8. No: no picture, and the answer says so (' + short(json(no)) + ')');
 		const asked = (await R.askState(A.page))?.ownerAsked;
 		const again = await call(B.client, 'screenshot', { reference: ref2.id });
 		h.check(!image(again) && /said no/.test(String(json(again).error)) && (await R.askState(A.page))?.ownerAsked === asked, '8. asked again: refused at once, no second card (' + short(json(again)) + ')');

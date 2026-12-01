@@ -247,7 +247,7 @@ export async function gateScenewide(tool, args, change, caller) {
 		if (Number.isFinite(wait)) await waitFor(ask, Math.min(CONFIRM_MAX_WAIT_S, wait));
 		const status = statusOf(ask);
 		if (status === 'pending') return pendingResult(ask);
-		if (status === 'denied') return { error: (ask.id.startsWith('d') ? 'the person said no' : ask.id.startsWith('r') ? 'the person who holds it did not allow it' : 'the host said no') + (ask.reason ? ': ' + ask.reason : '') + ' — nothing changed', status: 'denied', denied: true };
+		if (status === 'denied') return { error: (ask.id.startsWith('d') ? 'the person said no' : ask.id.startsWith('r') ? 'the person who holds it did not allow it' : 'the host said no') + (ask.reason ? ': ' + ask.reason : '') + (ask.id.startsWith('r') ? ' — no picture was sent' : ' — nothing changed'), status: 'denied', denied: true };
 		if (status === 'expired') return { error: 'nobody answered in time — nothing changed; call again without confirmId to ask again', status: 'expired', expired: true };
 		if (status === 'applied') return withStatus(ask.result, { alreadyApplied: true });
 		ask.status = 'applied';

@@ -304,14 +304,14 @@ h.run(async () => {
 	// held after the run's play_mode answered: that answer is ChatGPT's own play question, never Claude's Always
 	await h.eventually(async () => (await page.evaluate(() => window.__tp.test.v1.personAsk.personAskDebug().open.map((q) => q.tool))).includes('play_mode'), (x) => x === true, 'the run\'s play_mode put up a question', 30000);
 	const playCard = await page.evaluate(() => window.__tp.test.v1.personAsk.personAskDebug().open.filter((q) => q.tool === 'play_mode').at(-1) ?? null);
-	// the question's OWN toast (person-ask-<id>), never the first play toast on the page: section 1's question (Claude's,
-	// answered No) can still be leaving the list on a slow slot, and its text names Claude
+	// the NEWEST play toast is this question's (toasts append; a question's toast carries no id of its own). Never the
+	// first on the page: section 1's question (Claude's) was answered through the hook where its button was not
+	// clickable (a remote slot), which settles the question and leaves its toast listed, and that text names Claude
 	const playToasts = (await toasts()).filter((t) => /start and stop Play/.test(t.text));
-	const playToast = playToasts.find((t) => t.id === 'person-ask-' + playCard?.id)?.text ?? '';
-	if (playToasts.length > 1 || !playToast) console.log('   REPORT 6. open questions: ' + short(await page.evaluate(() => window.__tp.test.v1.personAsk.personAskDebug().open.map((q) => q.id + ' ' + q.tool))) + (playToast ? '' : '; the question has no toast of its own listed'));
-	if (playToasts.length > 1) console.log('   REPORT 6. other play toasts still listed: ' + playToasts.filter((t) => t.id !== 'person-ask-' + playCard?.id).map((t) => t.id + ' ' + short(t.text)).join(' | '));
+	const playToast = playToasts.at(-1)?.text ?? '';
+	if (playToasts.length > 1) console.log('   REPORT 6. ' + (playToasts.length - 1) + ' older play toast(s) still listed: ' + playToasts.slice(0, -1).map((t) => short(t.text).slice(0, 60)).join(' | '));
 	h.check(!!playCard && (await locked()) !== true, `ChatGPT's run is ASKED for Play although Claude holds Always for it, and Play did not start (${short(playCard)})`);
-	h.check(!playToast || (/ChatGPT/.test(playToast) && !/Claude/.test(playToast)), `the play question names ChatGPT (${short(playToast)})`);
+	h.check(/ChatGPT/.test(playToast) && !/Claude/.test(playToast), `the play question names ChatGPT (${short(playToast)})`);
 	// app B (Claude) during app A's (ChatGPT's) run: its read runs as itself, its edit waits for the run
 	const bRead = await callAs('g_1', 'ui_state', {});
 	h.check(!bRead?.error && !!bRead?.result, `Claude's read runs during ChatGPT's run (${short(bRead?.error ?? 'ok')})`);

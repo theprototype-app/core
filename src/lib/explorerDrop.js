@@ -285,7 +285,8 @@ export async function dropClipFiles(files, clientX, clientY) {
  * @param {number} clientX @param {number} clientY
  */
 export async function dropExplorerItem(payload, clientX, clientY) {
-	const target = dropTarget(clientX, clientY);
+	// 81 X2: `client` = where the pointer let go (an SVG dropped on empty space is placed by the vector tool's own frame)
+	const target = { ...dropTarget(clientX, clientY), client: [clientX, clientY] };
 	const many = Array.isArray(payload?.items) && payload.items.length > 1 ? payload.items : null;
 	if (!many) return placeExplorerPayload(payload, target);
 	const stack = get(stackOnDrop);
@@ -300,7 +301,7 @@ export async function dropExplorerItem(payload, clientX, clientY) {
  * Place ONE payload at an already-resolved drop target (21-H3 split this out of
  * `dropExplorerItem` unchanged so the multi path could reuse the single one verbatim).
  * @param {any} payload
- * @param {{point: number[] | null, object: any, normal: number[] | null, hit?: any, slot?: number, noPlay?: boolean}} target
+ * @param {{point: number[] | null, object: any, normal: number[] | null, hit?: any, slot?: number, noPlay?: boolean, client?: number[]}} target
  */
 async function placeExplorerPayload(payload, target) {
 	if (payload.prefabId) {
@@ -380,6 +381,33 @@ async function placeExplorerPayload(payload, target) {
 			return;
 		}
 		await applyExplorerImage(at.uuid, { id: item.id }, at.slot);
+	} else if (item.kind === 'svg') {
+		// 81 X2: ON an object the drawing becomes a picture (drawn through an <img>, svg/svgItem.js) and
+		// textures the slot under the pointer; on empty space it becomes editable vector shapes there.
+		// Both read the file through the sanitiser again, here.
+		const svg = await import('./svg/svgItem.js');
+		if (target.object) {
+			const at = imageDropSlot(target);
+			if (!at) {
+				showToast('That object has no material that takes a texture');
+				return;
+			}
+			const file = await svg.svgTextureFile(item.id, item.name);
+			if (!file) {
+				showToast('Could not draw ' + item.name);
+				return;
+			}
+			await setObjectTexture(at.uuid, file, at.slot, { source: item.hash });
+			return;
+		}
+		const clean = await svg.safeSvgOfItem(item.id);
+		if (!clean) {
+			showToast(item.name + ' could not be read as an SVG');
+			return;
+		}
+		const { placeSvg } = await import('./vector/vectorSvgActions.js');
+		const made = placeSvg(clean.text, { clientX: target.client?.[0] ?? null, clientY: target.client?.[1] ?? null });
+		if (made.length) showToast(`Placed ${made.length} shape${made.length === 1 ? '' : 's'} from ${item.name}`);
 	} else {
 		// 23-C2: a module object may TAKE an audio/text item (a sampler pad takes a sample) -
 		// the handler gets the exact mesh under the drop; the first to return true owns it

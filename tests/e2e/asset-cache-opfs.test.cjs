@@ -16,6 +16,8 @@ const STATIC = path.join(__dirname, '../../static/library');
 const DUCK =
 	'https://cdn.jsdelivr.net/gh/theprototype-app/packs@format-1/default/Duck/glTF-Binary/Duck.glb';
 const DUCK_BYTES = fs.statSync(path.join(STATIC, 'default/Duck/glTF-Binary/Duck.glb')).size;
+// b8a3cddc (59-hub T3): the bundled skies left static/hdri for the packs CDN, so the sky is fetched where the
+// app fetches it now (hdriSky.skyUrl) and h.routeSkies serves it from a local packs checkout when there is one
 const SKY = 'hdri/meadow_2_1k.hdr';
 const LEGACY =
 	'https://cdn.jsdelivr.net/gh/theprototype-app/packs@format-1/default/legacy-probe.glb';
@@ -50,6 +52,8 @@ h.run(async () => {
 		})
 	);
 
+	await h.routeSkies(A.page);
+
 	const facts = () =>
 		A.page.evaluate(async () => {
 			const s = window.__tp?.test.v1;
@@ -83,7 +87,7 @@ h.run(async () => {
 		async ({ duck, sky }) => {
 			const s = window.__tp?.test.v1;
 			const a = await s.packCache.fetchPackBuffer(duck);
-			const b = await s.assetCache.fetchCached(new URL(sky, document.baseURI).href, {
+			const b = await s.assetCache.fetchCached(s.hdriSky.skyUrl(sky), {
 				kind: 'sky',
 				version: 'e2e'
 			});
@@ -134,7 +138,7 @@ h.run(async () => {
 		async ({ duck, sky }) => {
 			const s = window.__tp?.test.v1;
 			const a = await s.packCache.fetchPackBuffer(duck);
-			const b = await s.assetCache.fetchCached(new URL(sky, document.baseURI).href, {
+			const b = await s.assetCache.fetchCached(s.hdriSky.skyUrl(sky), {
 				kind: 'sky',
 				version: 'e2e'
 			});

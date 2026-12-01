@@ -122,6 +122,10 @@ h.run(async () => {
 	h.check(s.spotTarget === null, 'userData.spotTarget is gone after the migration');
 	h.check(Math.abs(dot(s.forward, norm(sub([2, 0, -2], s.pos))) - 1) < 1e-3, `...and the spot aims where the old point was (${fmt(s.forward)})`);
 	// (b) an OLD peer's `lighttarget` message lands as the same one-shot lookAt
+	// 232a2bb6 (80a K3): `lighttarget` is lock-gated on the receiving side, and A still holds the Spot it
+	// created (selected = locked), so B's edit would be rejected by design. A lets go first.
+	await A.page.evaluate(() => window.__tp.test.v1.objectActions.deselectObject());
+	await A.page.waitForTimeout(300);
 	await B.page.evaluate((uuid) => {
 		let p;
 		window.__tp.test.v1.peers.subscribe((x) => (p = x))();

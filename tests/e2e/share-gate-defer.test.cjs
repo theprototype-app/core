@@ -123,13 +123,16 @@ h.run(async () => {
 	// rather than the decision modal. That fork is the thing under test and stays unanswered.
 	await h.connect(B, A);
 
+	// e3edaee5 (a11y live regions): every toast's text is ALSO in #a11y-live-polite (sr-only), so a page-wide
+	// getByText matched two elements and isVisible threw a strict-mode error the catch read as 'not shown'.
+	// The ask the person sees is the toast; look for it there.
 	await h.eventually(
-		() => A.page.getByText(/Share your 2 objects/).isVisible().catch(() => false),
+		() => A.page.locator('.tp-toast', { hasText: /Share your 2 objects/ }).isVisible().catch(() => false),
 		(v) => v === true,
 		'A is asked about its 2 objects'
 	);
 	await h.eventually(
-		() => B.page.getByText(/Share your 1 object\b/).isVisible().catch(() => false),
+		() => B.page.locator('.tp-toast', { hasText: /Share your 1 object\b/ }).isVisible().catch(() => false),
 		(v) => v === true,
 		'B is asked about its 1 object'
 	);
@@ -140,8 +143,10 @@ h.run(async () => {
 	// told that the ask is now what is holding both directions.
 	const ask = (await askOn(B)) ?? { text: '', labels: [] };
 	h.check(
-		ask.text.includes('unsaved') && ask.text.includes('one shared room'),
-		`the ask says the scene is unsaved and that unsaved scenes share a room (${JSON.stringify(ask.text)})`
+		// a6f3cd77 (R22 round 36, rooms) corrected this sentence (sessions.js): an unsaved scene is no longer
+		// "one shared room" but the SESSION's own world, the host's room, which the asker is standing in with them
+		ask.text.includes('unsaved') && ask.text.includes('the session\u2019s own world'),
+		`the ask says the scene is unsaved and that you are standing in the session's own world (${JSON.stringify(ask.text)})`
 	);
 	h.check(
 		ask.text.includes('Nothing of yours leaves this screen') && ask.text.includes('nothing of theirs arrives'),

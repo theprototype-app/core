@@ -177,7 +177,11 @@ h.run(async () => {
 	// back onto Level Three content so the peers have a scene to share
 	await A.page.evaluate((hash) => window.__tp.test.v1.levels.travelToLevel(hash, 'Level Three'), savedThree.hash);
 	const B = await h.setupPage(browser, 'B');
-	await h.connect(A, B);
+	// a6f3cd77 (rooms): an UNNAMED world resolves to the HOST's room; it used to gate nothing. Dialled the
+	// other way (A -> B) the fresh B is the host, its unnamed world is its own room, and A, standing in
+	// Level Three, is elsewhere: the handshake rightly withholds the scene. B JOINS A instead (B dials,
+	// A approves and hosts), so B's unnamed world is A's room and the scene comes over as it should.
+	await h.connect(B, A);
 	await h.eventually(
 		() => childUuids(B),
 		(ids) => ids.length === 3,

@@ -159,6 +159,13 @@ h.run(async () => {
 	await A.page.evaluate(() => window.__tp.test.v1.objectActions.setEditorMode('interact'));
 	await A.page.evaluate(() => window.__tp.test.v1.objectActions.deselectObject?.());
 	await A.page.waitForTimeout(300);
+	// 974e8be0 (60 Q6): the first pack download asks, in a toast with no timeout, whether to keep downloads on this
+	// device; it sits over the door's aim point. Answered as a person would, before the real click
+	const keepAsk = A.page.locator('.tp-toast', { hasText: 'short of space' });
+	if (await keepAsk.count()) {
+		await keepAsk.getByRole('button', { name: 'Not now', exact: true }).click();
+		await keepAsk.waitFor({ state: 'detached', timeout: 5000 });
+	}
 	const pt = await h.projectPoint(A.page, [0.2, 1.2, -3]);
 	const under = await A.page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.tagName, pt);
 	h.check(under === 'CANVAS', '5.1 the aim point is the viewport (' + under + ')');

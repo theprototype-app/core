@@ -41,13 +41,16 @@ h.run(async () => {
 	await h.connect(B, A);
 
 	// each side gets the question about ITS objects
+	// e3edaee5 (a11y live regions): every toast's text is ALSO in #a11y-live-polite (sr-only), so a page-wide
+	// getByText matched two elements and isVisible threw a strict-mode error the catch read as 'not shown'.
+	// The ask the person sees is the toast; look for it there.
 	await h.eventually(
-		() => A.page.getByText(/Share your 2 objects/).isVisible().catch(() => false),
+		() => A.page.locator('.tp-toast', { hasText: /Share your 2 objects/ }).isVisible().catch(() => false),
 		(v) => v === true,
 		'A asked about its 2 objects'
 	);
 	await h.eventually(
-		() => B.page.getByText(/Share your 1 object\b/).isVisible().catch(() => false),
+		() => B.page.locator('.tp-toast', { hasText: /Share your 1 object\b/ }).isVisible().catch(() => false),
 		(v) => v === true,
 		'B asked about its 1 object'
 	);

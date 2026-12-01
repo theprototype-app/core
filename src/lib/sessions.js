@@ -2953,7 +2953,7 @@ function askUnnamedRoomForState(p) {
  * Proposer side, everyone accepted: as `requestLoadPayload`'s solo path — the backup first
  * (141.2), then the module switch, then the apply — so a backup that cannot be written
  * stops the load before any module is kept or unloaded.
- * @param {{payload: any, opts?: any, beforeApply?: () => void, afterApply?: () => void}} proposal
+ * @param {{payload: any, opts?: any, accepts?: Set<string>, beforeApply?: () => void, afterApply?: () => void}} proposal
  */
 async function applyAcceptedProposal(proposal) {
 	const { payload, opts = {} } = proposal;

@@ -126,7 +126,11 @@ h.run(async () => {
 	// later change that made tall menus CAP to the viewport and scroll vertically
 	// (context-menu-overflow owns that contract) — this suite is on CLAUDE.md's
 	// known-failing list partly because of it.
-	await pane.click({ button: 'right', position: { x: 150, y: 285 } });
+	// y: 285 was 19 px above the bottom of the 304 px pane this was written against (ceb4ed2f); the
+	// tabbed bottom dock (5651aaa9) put its tab strip inside the same dock height, so the pane is
+	// shorter and 285 fell below the window. Same spot relative to the pane's real bottom edge.
+	const paneH = (await pane.boundingBox()).height;
+	await pane.click({ button: 'right', position: { x: 150, y: Math.round(paneH - 19) } });
 	await A.page.waitForTimeout(300);
 	const menuBox = await A.page.evaluate(() => {
 		const el = document.querySelector('[role="menu"]');
@@ -237,12 +241,18 @@ h.run(async () => {
 		const header = selectorCard?.querySelector('div')?.textContent?.trim() ?? '';
 		const select = selectorCard?.querySelector('select');
 		const bg = select ? getComputedStyle(select).backgroundColor : '';
-		return { header, bg };
+		// 38-tokens R2 (2e2299b4): inputs paint the --surface-inset token; resolve it in the card's own scope
+		const probe = document.createElement('div');
+		probe.style.background = 'var(--surface-inset)';
+		(selectorCard ?? document.body).appendChild(probe);
+		const inset = getComputedStyle(probe).backgroundColor;
+		probe.remove();
+		return { header, bg, inset };
 	});
 	h.check(look.header.includes('Object Selector'), `card header shows the label (${look.header})`);
 	h.check(
-		look.bg.startsWith('rgba(17, 24, 39') || look.bg.startsWith('rgb(17, 24, 39'),
-		`node selects are dark-styled (${look.bg})`
+		!!look.bg && look.bg === look.inset && look.bg !== 'rgba(0, 0, 0, 0)',
+		`node selects are dark-styled: the --surface-inset input token (${look.bg} vs token ${look.inset})`
 	);
 
 	await h.finish(browser);

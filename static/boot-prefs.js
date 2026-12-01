@@ -20,9 +20,11 @@ try {
 	if (savedScale >= 90 && savedScale <= 150 && savedScale !== 100) document.documentElement.style.setProperty('--ui-scale', String(Math.round(savedScale / 10) / 10));
 	if (savedScale >= 120 && savedScale <= 150) document.documentElement.dataset.uiLarge = '';
 } catch (e) {}
-// mac-browser-floor: THE UNSUPPORTED-BROWSER MESSAGE. The pages are prerendered, so a browser below the
-// floor used to get the app's chrome with nothing behind it (the module boot dies on its first parse
-// error and nothing says why). This file is a classic ES5 script, so it still runs there: it tests a
+// mac-browser-floor: THE UNSUPPORTED-BROWSER MESSAGE. Measured before it: a Safari 15.4-16.3 engine parses
+// SvelteKit's start chunk but not the page's (class static blocks, regex lookbehind) and showed a bare
+// "500 Internal Error"; an older engine fails on the start chunk and kept the PRERENDERED page, the app's
+// chrome with nothing behind it ("Connecting...", dead buttons). Neither said why. This file is a
+// classic ES5 script, so it still runs there: it tests a
 // few things every floor browser has and the older ones lack, and if one is missing it covers the page
 // with one plain sentence. The floor itself lives in browser-floor.config.js; the block below is
 // generated from it (node scripts/check-browser-floor.cjs --write) and the postbuild check fails when

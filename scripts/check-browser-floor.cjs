@@ -7,8 +7,10 @@
 // parses EVERY .js / .mjs file under build/ with acorn at the floor's ECMAScript year (SYNTAX_ECMA)
 // and fails when one needs newer syntax: acorn rejects a syntax form, and a regex literal's flags and
 // groups, introduced after that year (the `v` flag is ES2024, `(?i:)` modifiers ES2025).
-// Not covered: a pattern built with `new RegExp(string)` and runtime APIs (those are feature-detected
-// or filled; the floor's README section lists the ones measured).
+// It also validates `RegExp("...", "...")` calls with literal arguments the same way: that is what the
+// bundler turns a too-new regex LITERAL into (measured: `/[\p{L}--[a-z]]/v` in src ships as
+// `RegExp(`[\\p{L}--[a-z]]`,`v`)`, which parses on Safari 16.4 and throws there at run time).
+// Not covered: a pattern assembled at run time, and runtime APIs (feature-detected or filled).
 //
 // It also keeps the generated FLOOR block in static/boot-prefs.js (the unsupported-browser message)
 // equal to FLOOR_TEXT, so the message cannot name a different floor than the config.
@@ -41,8 +43,8 @@ function syntaxAbove(code, ecma) {
 	let first = null;
 	for (const sourceType of /** @type {const} */ (['module', 'script'])) {
 		try {
-			acorn.parse(code, { ecmaVersion: /** @type {any} */ (ecma), sourceType, allowHashBang: true, locations: true });
-			return null;
+			const ast = acorn.parse(code, { ecmaVersion: /** @type {any} */ (ecma), sourceType, allowHashBang: true, locations: true });
+			return regexpCallAbove(ast, ecma);
 		} catch (e) {
 			// keep the error from the sourceType the file parses as at 'latest' (a module's import lines
 			// make every script-mode error point at line 1)
@@ -56,6 +58,72 @@ function syntaxAbove(code, ecma) {
 		}
 	}
 	return first;
+}
+
+/** A RegExp() source string as regex-literal text: bare `/` escaped, existing escapes kept. @param {string} p */
+function escapeSlashes(p) {
+	let out = '';
+	for (let i = 0; i < p.length; i++) {
+		if (p[i] === '\\') out += p[i] + (p[++i] ?? '');
+		else out += p[i] === '/' ? '\\/' : p[i];
+	}
+	return out;
+}
+
+/** @param {any} n */
+function literalText(n) {
+	if (!n) return null;
+	if (n.type === 'Literal' && typeof n.value === 'string') return n.value;
+	if (n.type === 'TemplateLiteral' && n.expressions.length === 0) return n.quasis[0].value.cooked;
+	return null;
+}
+
+/**
+ * The bundler LOWERS a regex literal it thinks is too new into `RegExp("...", "v")`: the file then
+ * parses everywhere and throws at run time on the floor browsers instead. So a `RegExp(...)` /
+ * `new RegExp(...)` call whose pattern and flags are literals is validated as if it were the
+ * literal; with a non-literal pattern, its literal flags still are.
+ * @param {any} ast
+ * @param {number} ecma
+ * @returns {null | { message: string, line: number, column: number, parsesLatest: boolean }}
+ */
+function regexpCallAbove(ast, ecma) {
+	/** @type {any} */
+	let hit = null;
+	/** @param {any} n */
+	const visit = (n) => {
+		if (hit || !n || typeof n.type !== 'string') return;
+		if ((n.type === 'CallExpression' || n.type === 'NewExpression') && n.arguments.length) {
+			const c = n.callee;
+			const isRegExp = (c.type === 'Identifier' && c.name === 'RegExp') || (c.type === 'MemberExpression' && !c.computed && c.property.name === 'RegExp');
+			if (isRegExp) {
+				const pattern = literalText(n.arguments[0]);
+				const flags = n.arguments.length > 1 ? literalText(n.arguments[1]) : '';
+				if (flags !== null && (pattern !== null || flags)) {
+					const lit = '/' + (pattern === null ? '(?:)' : escapeSlashes(pattern) || '(?:)') + '/' + flags;
+					try {
+						acorn.parse(lit, { ecmaVersion: /** @type {any} */ (ecma) });
+					} catch (e) {
+						let ok = false;
+						try {
+							acorn.parse(lit, { ecmaVersion: 'latest' });
+							ok = true;
+						} catch {}
+						// a pattern no engine accepts is the code's own business (it throws everywhere); only a newer one is ours
+						if (ok) hit = { message: 'RegExp(' + JSON.stringify(pattern) + ', ' + JSON.stringify(flags) + '): ' + String(/** @type {any} */ (e).message).replace(/ \(\d+:\d+\)$/, ''), line: n.loc.start.line, column: n.loc.start.column, parsesLatest: true };
+					}
+				}
+			}
+		}
+		for (const k in n) {
+			if (k === 'loc') continue;
+			const v = n[k];
+			if (Array.isArray(v)) for (const x of v) visit(x);
+			else if (v && typeof v === 'object' && typeof v.type === 'string') visit(v);
+		}
+	};
+	visit(ast);
+	return hit;
 }
 
 /** @param {string} dir @returns {string[]} */
@@ -133,4 +201,4 @@ async function main() {
 
 if (require.main === module) main();
 
-module.exports = { syntaxAbove, checkBuild, floorBlock, syncedBlock, listJs };
+module.exports = { escapeSlashes, syntaxAbove, checkBuild, floorBlock, syncedBlock, listJs };

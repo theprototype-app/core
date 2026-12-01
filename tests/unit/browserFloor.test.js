@@ -1,3 +1,4 @@
+// @ts-nocheck — a hand-built DOM stub stands in for document, and the check script is CommonJS
 // mac-browser-floor: the floor's build check (scripts/check-browser-floor.cjs) and the unsupported-browser
 // message + Promise.withResolvers fill in static/boot-prefs.js.
 import { describe, it, expect } from 'vitest';
@@ -9,7 +10,7 @@ import vm from 'node:vm';
 import { SYNTAX_ECMA, FLOOR_TEXT, BUILD_TARGET } from '../../browser-floor.config.js';
 
 const require = createRequire(import.meta.url);
-const { syntaxAbove, checkBuild, syncedBlock } = require('../../scripts/check-browser-floor.cjs');
+const { syntaxAbove, checkBuild, syncedBlock, escapeSlashes } = require('../../scripts/check-browser-floor.cjs');
 const BOOT_PREFS = fs.readFileSync(new URL('../../static/boot-prefs.js', import.meta.url), 'utf8');
 
 describe('the floor', () => {
@@ -38,6 +39,22 @@ describe('syntaxAbove', () => {
 		expect(e).not.toBe(null);
 		expect(e.line).toBe(2);
 		expect(e.parsesLatest).toBe(true);
+	});
+	it('a too-new regex the bundler LOWERED to RegExp("...", "v") is still caught (it would throw on Safari 16.4)', () => {
+		const e = syntaxAbove('export const a = 1;\nvar p = RegExp(`[\\\\p{L}--[a-z]]`, `v`);', 2022);
+		expect(e).not.toBe(null);
+		expect(e.line).toBe(2);
+		expect(e.message).toContain('RegExp(');
+		expect(syntaxAbove('var p = new RegExp(x, "v");', 2022)).not.toBe(null);
+	});
+	it('RegExp calls the floor can run pass: lookbehind, d/s/u flags, a run-time pattern, a pattern that is broken everywhere', () => {
+		expect(syntaxAbove('var a = RegExp("(?<![.\\\\w$])Date", "g"), b = new RegExp("a/b", "dsu"), c = RegExp(x), d = RegExp(x, f);', 2022)).toBe(null);
+		expect(syntaxAbove('try { new RegExp("(") } catch {}', 2022)).toBe(null);
+	});
+	it('escapeSlashes keeps existing escapes', () => {
+		expect(escapeSlashes('a/b')).toBe('a\\/b');
+		expect(escapeSlashes('a\\/b')).toBe('a\\/b');
+		expect(escapeSlashes('[/]')).toBe('[\\/]');
 	});
 	it('a file that parses at no year is reported, not passed', () => {
 		const e = syntaxAbove('this is not javascript', 2022);

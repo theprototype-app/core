@@ -11,6 +11,8 @@
 // THE CORE CHECK is parity against the CPU: the GPU's frame (or mask, or box) beside the same shape computed by
 // latticeCore on the CPU. Every parity row carries its counterfactual, so "equal" is never "nothing happened".
 // ONLY=wire,outline,... runs some sections.
+const fs = require('fs');
+const path = require('path');
 const { h, watchConsole, tool, primitive, frames, lat, lookFrom, installPage } = require('./lib/lattice.cjs');
 
 const only = (process.env.ONLY || '').split(',').filter(Boolean);
@@ -35,6 +37,14 @@ h.run(async () => {
 		return h.grabFrame(A);
 	};
 	const delta = async (a, b) => (await h.frameDelta(page, a, b, 12)).changed;
+	/** a red frame comparison leaves its two frames beside the logs (DUMP=1), named by the row */
+	const keep = (row, a, b) => {
+		if (!process.env.DUMP || !process.env.OUT_DIR) return;
+		const dir = path.join(process.env.OUT_DIR, 'frames');
+		fs.mkdirSync(dir, { recursive: true });
+		fs.writeFileSync(path.join(dir, row + '-a.png'), a);
+		fs.writeFileSync(path.join(dir, row + '-b.png'), b);
+	};
 	const viewMode = (mode) => ev((mode) => window.__tp.test.v1.viewMode.set(mode), mode);
 	const stats = () => ev(() => ({ ...window.__tp.test.v1.latticeRuntime.latticeStats(), ...window.__tp.test.v1.latticeRuntime.latticeRuntimeForTest }));
 	const clearScene = async () => {
@@ -110,6 +120,7 @@ h.run(async () => {
 		await viewMode('shaded');
 		const shadedAfter = await grab();
 		const lit = await delta(shadedBefore, shadedAfter);
+		if (lit >= 60) keep('wire5', shadedBefore, shadedAfter);
 		h.check(lit < 60, `wire.5 after the Wireframe view the shaded frame is the one from before (${lit} px differ)`);
 		await clearScene();
 	}
@@ -240,8 +251,8 @@ h.run(async () => {
 		const ball = await primitive(page, { primitive: 'Sphere', name: 'Ball', position: [0, 1, 0] });
 		const a = await primitive(page, { primitive: 'Box', name: 'Part A', position: [-3, 0.5, 0] });
 		const b = await primitive(page, { primitive: 'Cylinder', name: 'Part B', position: [-4.5, 0.5, 0] });
-		const grouped = await tool(page, 'group_objects', { objects: [a, b], name: 'Pair' });
-		const pair = grouped?.group?.uuid ?? grouped?.uuid ?? (await ev(() => window.__lx.byName('Pair')));
+		const grouped = await tool(page, 'group_objects', { memberUuids: [a, b], name: 'Pair' });
+		const pair = grouped?.groupUuid ?? (await ev(() => window.__lx.byName('Pair')));
 		h.check(!!pair, 'load.0 premise: a group of two shapes (' + JSON.stringify(grouped).slice(0, 120) + ')');
 		await deselect();
 		await lookFrom(page, [0, 3.5, 10], [-1, 1, 0]);
@@ -311,12 +322,12 @@ h.run(async () => {
 		const gpu = await grab();
 		const moved = await delta(plain, gpu);
 		const block = await ev((u) => JSON.stringify(window.__lx.obj(u).userData.lattice), ball);
-		const stack0 = await ev(() => window.__lx.undoCount());
+		await ev(() => window.__lx.undoMark());
 		const applied = await lat(page, 'latticeActions', 'applyLattice', ball);
-		const stack1 = await ev(() => window.__lx.undoCount());
+		const steps = await ev(() => window.__lx.undoSince());
 		const gone = await ev((u) => !window.__lx.obj(u).userData.lattice, ball);
 		h.check(applied?.ok && applied.meshes === 1 && gone, 'apply.1 Apply on a built shape: the mesh holds the shape, the block is gone ' + JSON.stringify(applied));
-		h.check(stack1 === stack0 + 1, `apply.2 it is ONE undo step (the stack grew by ${stack1 - stack0})`);
+		h.check(steps === 1, `apply.2 it is ONE undo step (${steps} recorded since the step before it)`);
 		const baked = await grab();
 		const par = await delta(gpu, baked);
 		h.check(par < Math.max(400, moved * 0.03), `apply.3 the baked ball LOOKS as the lattice drew it, lit and shadowed (${par} px differ, against ${moved} px of deformation; it stays smooth)`);
@@ -343,7 +354,7 @@ h.run(async () => {
 		// --- a group of three shapes in one lattice
 		const ids = [];
 		for (const [name, kind, x] of [['G box', 'Box', -1.5], ['G ball', 'Sphere', 0], ['G cone', 'Cone', 1.5]]) ids.push(await primitive(page, { primitive: kind, name, position: [x, 0.5, 0] }));
-		await tool(page, 'group_objects', { objects: ids, name: 'Trio' });
+		await tool(page, 'group_objects', { memberUuids: ids, name: 'Trio' });
 		const trio = await ev(() => window.__lx.byName('Trio'));
 		await deselect();
 		for (const u of ids) await ev((u) => window.__lx.basic(u, 0x4488cc), u);
@@ -351,13 +362,13 @@ h.run(async () => {
 		await lat(page, 'latticeActions', 'addLattice', trio, { n: [4, 2, 2], mode: 'bez' });
 		await lat(page, 'latticeActions', 'presetLattice', trio, 'bend', 0.9, 'x');
 		const gGpu = await grab();
-		const g0 = await ev(() => window.__lx.undoCount());
+		await ev(() => window.__lx.undoMark());
 		const gApplied = await lat(page, 'latticeActions', 'applyLattice', trio);
-		const g1 = await ev(() => window.__lx.undoCount());
+		const gSteps = await ev(() => window.__lx.undoSince());
 		for (const u of ids) await ev((u) => window.__lx.basic(u, 0x4488cc), u);
 		const gBaked = await grab();
 		const gPar = await delta(gGpu, gBaked);
-		h.check(gApplied?.ok && gApplied.meshes === 3 && g1 === g0 + 1, `apply.8 Apply on a group bakes its three members as ONE undo step (${JSON.stringify(gApplied)}, stack +${g1 - g0})`);
+		h.check(gApplied?.ok && gApplied.meshes === 3 && gSteps === 1, `apply.8 Apply on a group bakes its three members as ONE undo step (${JSON.stringify(gApplied)}, ${gSteps} recorded)`);
 		h.check(gPar < 150, `apply.9 PARITY: the baked group is the frame the lattice drew (${gPar} px differ)`);
 		await undo();
 		await frames(page, 6);
@@ -396,12 +407,12 @@ h.run(async () => {
 		await lat(page, 'latticeActions', 'addLattice', lamp, { n: [2, 4, 2], mode: 'bez' });
 		await lat(page, 'latticeActions', 'presetLattice', lamp, 'bend', 0.8, 'y');
 		const mGpu = await grab();
-		const m0 = await ev(() => window.__lx.undoCount());
+		await ev(() => window.__lx.undoMark());
 		const mApplied = await lat(page, 'latticeActions', 'applyLattice', lamp);
-		const m1 = await ev(() => window.__lx.undoCount());
+		const mSteps = await ev(() => window.__lx.undoSince());
 		await ev((u) => window.__lx.basic(u, 0xcc8844), lamp);
 		const mBaked = await grab();
-		h.check(mApplied?.ok && mApplied.meshes === 2 && m1 === m0 + 1, `apply.12 Apply on an imported model: every mesh, ONE undo step (${JSON.stringify(mApplied)}, stack +${m1 - m0})`);
+		h.check(mApplied?.ok && mApplied.meshes === 2 && mSteps === 1, `apply.12 Apply on an imported model: every mesh, ONE undo step (${JSON.stringify(mApplied)}, ${mSteps} recorded)`);
 		h.check((await delta(mGpu, mBaked)) < 150, 'apply.13 PARITY: the baked model is the frame the lattice drew');
 		await undo();
 		await frames(page, 6);
@@ -509,7 +520,7 @@ h.run(async () => {
 		await deselect();
 		await ev((u) => window.__lx.basic(u, 0xd08040), post);
 		await lookFrom(page, [0, 4, 11], [0, 1, 0]);
-		const arrayOn = await ev((u) => window.__tp.test.v1.arrayActions.setArray(u, { mode: 'linear', count: 4, offset: [2, 0, 0] }), post);
+		const arrayOn = await ev((u) => window.__tp.test.v1.arrayActions.setArray(u, { mode: 'line', count: 4, step: [2, 0, 0] }), post);
 		await h.eventually(() => ev((u) => window.__lx.read(window.__tp.test.v1.globalScene).getObjectsByProperty('isInstancedMesh', true).filter((m) => m.userData.arrayVisual === u).length, post), (n) => n >= 1, 'refuse.7 premise: the array draws its copies (' + arrayOn + ')', 20000);
 		const plainRow = await grab();
 		await lat(page, 'latticeActions', 'addLattice', post, { n: [2, 4, 2], mode: 'bez' });
@@ -572,7 +583,9 @@ h.run(async () => {
 		await ev((u) => window.__lx.twin(u, 0x999999), crate);
 		const slotsCpu = await grab();
 		await ev(() => window.__lx.dropTwins());
-		h.check((await delta(slotsFlat, slotsCpu)) < 60, 'refuse.13 PARITY: every slot is bent as the CPU bends it');
+		const slotsPar = await delta(slotsFlat, slotsCpu);
+		if (slotsPar >= 60) keep('refuse13', slotsFlat, slotsCpu);
+		h.check(slotsPar < 60, `refuse.13 PARITY: every slot is bent as the CPU bends it (${slotsPar} px differ)`);
 		h.check(bad.length === 0, 'refuse.14 a lit and an unlit slot compile side by side (' + bad.length + ' shader errors' + (bad[0] ? ': ' + bad[0].slice(0, 200) : '') + ')');
 		await clearScene();
 	}
@@ -594,7 +607,10 @@ h.run(async () => {
 		h.check(JSON.stringify(kept) === JSON.stringify(NEWER_BLOCK), 'newer.1 the block is stored as it came, unknown fields and all');
 		const st = await stats();
 		h.check(st.newer === 1 && st.owners === 0, `newer.2 the runtime knows it and bends nothing with it (${st.newer} newer, ${st.owners} live)`);
-		h.check((await delta(plain, await grab())) === 0, 'newer.3 the object is drawn as the plain mesh');
+		const newerFrame = await grab();
+		const newerMoved = await delta(plain, newerFrame);
+		if (newerMoved) keep('newer3', plain, newerFrame);
+		h.check(newerMoved === 0, `newer.3 the object is drawn as the plain mesh (${newerMoved} px differ)`);
 		const toast = await ev(() => [...document.querySelectorAll('.tp-toast')].map((n) => n.textContent ?? '').filter((t) => /newer version/.test(t)));
 		h.check(toast.length === 1 && /kept and shared/.test(toast[0]), 'newer.4 the app says so, once: "' + (toast[0] ?? '').trim().slice(0, 160) + '"');
 		// no writer touches it
@@ -608,7 +624,7 @@ h.run(async () => {
 		h.check(JSON.stringify(still) === JSON.stringify(NEWER_BLOCK), 'newer.6 and the block is untouched');
 		const t = await tool(page, 'deform_shape', { object: box, preset: 'squash' });
 		const list = await tool(page, 'shape_form', { object: box, op: 'list' });
-		h.check(/newer version/.test(t?.error ?? '') && list?.lattice === 'newer', 'newer.7 the AI is told the same, and can still read that it is there: ' + JSON.stringify(t).slice(0, 140));
+		h.check(/newer version/.test(t?.error ?? '') && list?.lattice === 'newer', 'newer.7 the AI is told the same, and can still read that it is there: ' + JSON.stringify(t).slice(0, 140) + ' / list: ' + JSON.stringify(list).slice(0, 160));
 		// a save and a load carry it
 		const round = await ev(async (u) => {
 			const s = window.__tp.test.v1;
@@ -669,7 +685,9 @@ h.run(async () => {
 			await ev((u) => window.__lx.twin(u, 0x999999), copy);
 			const cpu = await grab();
 			await ev(() => window.__lx.dropTwins());
-			h.check((await delta(flat, cpu)) < 60, 'copy.3 PARITY: the copy is bent once, by its own block');
+			const copyPar = await delta(flat, cpu);
+			if (copyPar >= 60) keep('copy3', flat, cpu);
+			h.check(copyPar < 60, `copy.3 PARITY: the copy is bent once, by its own block (${copyPar} px differ)`);
 		}
 		await clearScene();
 	}

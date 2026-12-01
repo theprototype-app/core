@@ -69,7 +69,7 @@ h.run(async () => {
 	const ball = await primitive(N.page, { primitive: 'Sphere', name: 'Ball', position: [0, 1, 0] });
 	const ids = [];
 	for (const [name, kind, x] of [['G box', 'Box', -4], ['G cone', 'Cone', -5.5]]) ids.push(await primitive(N.page, { primitive: kind, name, position: [x, 0.5, 0] }));
-	await tool(N.page, 'group_objects', { objects: ids, name: 'Pair' });
+	await tool(N.page, 'group_objects', { memberUuids: ids, name: 'Pair' });
 	const pair = await N.page.evaluate(() => window.__lx.byName('Pair'));
 	const glb = (animated) =>
 		N.page.evaluate(

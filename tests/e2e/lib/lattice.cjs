@@ -117,6 +117,8 @@ const installPage = (page) =>
 					twin.matrix.copy(mesh.matrixWorld);
 					twin.frustumCulled = false;
 					twin.userData.isLatticeHelper = true;
+					// the stand-in casts the shadow its original cast: in a lit view the floor is part of the frame
+					twin.castShadow = mesh.castShadow;
 					read(s.globalScene).add(twin);
 					made.push({ mesh, twin, was: mesh.visible });
 					mesh.visible = false;
@@ -189,7 +191,19 @@ const installPage = (page) =>
 				};
 			},
 			ownKeys: (uuid) => ['raycast', 'getVertexPosition', 'onBeforeRender', 'onAfterRender', 'boundingBox', 'boundingSphere'].filter((k) => Object.prototype.hasOwnProperty.call(obj(uuid), k)),
-			undoCount: () => read(s.history.undoStack).length
+			undoCount: () => read(s.history.undoStack).length,
+			/** the stack holds 50 steps and drops the oldest: count steps from a marked entry, never by length */
+			undoMark() {
+				const stack = read(s.history.undoStack);
+				window.__lx.marked = stack[stack.length - 1] ?? null;
+			},
+			/** undo steps recorded since undoMark (-1 = the marked step is gone from the stack) */
+			undoSince() {
+				const stack = read(s.history.undoStack);
+				if (!window.__lx.marked) return stack.length;
+				const at = stack.lastIndexOf(window.__lx.marked);
+				return at < 0 ? -1 : stack.length - 1 - at;
+			}
 		};
 	});
 

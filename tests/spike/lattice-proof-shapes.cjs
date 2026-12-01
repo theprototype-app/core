@@ -121,22 +121,22 @@ h.run(async () => {
 		const moved = await delta(plain, gpu);
 		h.check(moved > 3000, `1.1 trilinear 3x3x3 with irregular points changes the frame (${moved} px; ${verts} vertices)`);
 		const applied = await lat(page, 'latticeActions', 'applyLattice', ball);
-		h.check(applied?.ok && applied.route === 'meshgeo', '1.2 Apply on a built shape rides the meshgeo commit: ' + JSON.stringify(applied));
+		// 111 core: Apply answers {ok, meshes} (every mesh is a mesh commit; the spike's result named a route per kind)
+		h.check(applied?.ok && applied.meshes === 1, '1.2 Apply on a built shape commits its mesh: ' + JSON.stringify(applied));
 		const gone = await page.evaluate((u) => !window.__lx.obj(u).userData.lattice, ball);
 		h.check(gone, '1.3 after Apply the object has no lattice block');
 		await page.evaluate((u) => window.__lx.basic(u, 0xd08040), ball);
 		const baked = await grab();
 		const par = await delta(gpu, baked);
 		h.check(par < Math.max(120, moved * 0.01), `1.4 PARITY: the GPU frame equals the baked mesh's frame, shadow included (${par} px differ, against ${moved} px of deformation)`);
-		// undo: the bake, then the lattice's removal
-		await page.evaluate(() => window.__tp.test.v1.history.undo());
+		// 111 core: Apply is ONE undo step (the spike recorded two: the bake, then the lattice's removal)
 		await page.evaluate(() => window.__tp.test.v1.history.undo());
 		await frames(page, 4);
 		const back = await page.evaluate((u) => JSON.stringify(window.__lx.obj(u).userData.lattice?.n ?? null), ball);
 		await page.evaluate((u) => window.__lx.basic(u, 0xd08040), ball);
 		const undone = await grab();
 		const parUndo = await delta(gpu, undone);
-		h.check(back === '[3,3,3]' && parUndo < Math.max(120, moved * 0.01), `1.5 two undos bring back the plain mesh WITH its lattice (block ${back}, ${parUndo} px from the deformed frame)`);
+		h.check(back === '[3,3,3]' && parUndo < Math.max(120, moved * 0.01), `1.5 ONE undo brings back the plain mesh WITH its lattice (block ${back}, ${parUndo} px from the deformed frame)`);
 
 		// Bezier 5x5x5
 		await lat(page, 'latticeActions', 'addLattice', ball, { n: [5, 5, 5], mode: 'bez' });
@@ -211,7 +211,7 @@ h.run(async () => {
 		const stats = await lat(page, 'latticeRuntime', 'latticeStats');
 		h.check(made?.n?.join() === '2,4,2' && stats.meshes === info.meshes && moved > 3000, `2.1 ONE lattice on the model's root deforms all ${info.meshes} meshes (${info.verts} vertices, ${moved} px; box ${JSON.stringify(made?.box)})`);
 		const applied = await lat(page, 'latticeActions', 'applyLattice', lamp);
-		h.check(applied?.ok && applied.route === 'local' && applied.meshes === info.meshes, '2.2 Apply on a model bakes each mesh in place: ' + JSON.stringify(applied));
+		h.check(applied?.ok && applied.meshes === info.meshes, '2.2 Apply on a model bakes every mesh (a mesh commit each; the spike baked in place): ' + JSON.stringify(applied));
 		const baked = await grab();
 		const par = await delta(gpu, baked);
 		h.check(par < Math.max(150, moved * 0.015), `2.3 PARITY, LIT: GPU frame equals the baked model (positions, normals by the Jacobian, shadow): ${par} px differ against ${moved} px`);
@@ -337,12 +337,14 @@ h.run(async () => {
 		// Apply
 		await lat(page, 'latticeActions', 'addLattice', worm, { order: 'post' });
 		const refused = await lat(page, 'latticeActions', 'applyLattice', worm);
-		h.check(refused?.ok === false && refused.refused?.[0] === 'post-skin', "3.6 Apply refuses a 'post' lattice on a skinned mesh (the result depends on the pose): " + JSON.stringify(refused));
+		// 111 core: Apply on an animated model is refused whatever the order (a save and a late joiner hold the original
+		// file, so a bake in place was lost there). The spike refused 'post' only and baked 'pre' into the bind pose.
+		h.check(refused?.ok === false && /animated model/.test(refused.why ?? ''), "3.6 Apply refuses a 'post' lattice on an animated model, in words: " + JSON.stringify(refused));
 		await lat(page, 'latticeActions', 'addLattice', worm, { order: 'pre' });
 		const okPre = await lat(page, 'latticeActions', 'applyLattice', worm);
 		const afterBake = await grab();
 		const parBake = await delta(preBent, afterBake);
-		h.check(okPre?.ok && okPre.route === 'local' && parBake < Math.max(120, apart * 0.03), `3.7 Apply bakes a 'pre' lattice into the bind pose; the posed frame is unchanged (${parBake} px): ${JSON.stringify(okPre)}`);
+		h.check(okPre?.ok === false && /animated model/.test(okPre.why ?? '') && parBake < Math.max(120, apart * 0.03), `3.7 Apply refuses a 'pre' lattice on an animated model too; the lattice stays live and the posed frame is unchanged (${parBake} px): ${JSON.stringify(okPre)}`);
 		await hide(worm, true);
 	}
 

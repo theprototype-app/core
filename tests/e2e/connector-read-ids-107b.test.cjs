@@ -79,15 +79,24 @@ h.run(async () => {
 		const id = 'r' + k++;
 		relay.call(id, tool, args, scope);
 		if (tool === 'wait_for_edit') setTimeout(() => C.page.evaluate(() => window.__stores.commandsHandler.sceneCommand('/create Box 0.3 0.3 0.3')).catch(() => {}), 200);
-		return relay.answer(id, 30000);
+		return relay.answer(id, waitFor(tool));
 	};
+	// the wait is per call and the failure names the tool and its wait (claude:9): search_assets reads the packs CDN and
+	// the CC0 lists, which a remote slot answers in tens of seconds; the dispatcher runs calls in order, so a call that
+	// is still out when the walk moves on also costs the NEXT call its answer. A missing answer stays a failure.
+	const WAIT_MS = { search_assets: 150000 };
+	const waitFor = (/** @type {string} */ tool) => WAIT_MS[tool] ?? 30000;
+	/** @type {[string, number][]} */
+	const took = [];
 	/** @type {string[]} */
 	const scanned = [];
 	let editSaw = 0;
 	for (const [tool, args] of CALLS) {
 		const label = tool + (args.action ? ':' + args.action : args.do ? ':' + args.do : args.state ? ':' + args.state : '');
+		const t0 = Date.now();
 		const r = await ask(tool, args, 'read');
-		const kind = r?.type === 'result' ? 'result' : r?.error?.code ?? 'no answer';
+		took.push([label, Date.now() - t0]);
+		const kind = r?.type === 'result' ? 'result' : r?.error?.code ?? `no answer in ${waitFor(tool) / 1000} s`;
 		const hits = idPaths(r, others);
 		scanned.push(label + '(' + kind + ')');
 		if (RECORD) console.log(`RECORD ${label} [${kind}] ${hits.length ? hits.join(' | ') : 'no other id'}`);
@@ -98,7 +107,8 @@ h.run(async () => {
 	}
 	console.log('  scanned (read scope): ' + scanned.join(' '));
 	// a call nobody answered was not scanned (a loaded slot: 30 s without a reply): the walk counts answers only
-	const silent = scanned.filter((x) => x.endsWith('(no answer)'));
+	const silent = scanned.filter((x) => /\(no answer in \d+ s\)$/.test(x));
+	console.log('   REPORT slowest read-scope answers: ' + took.sort((x, y) => y[1] - x[1]).slice(0, 3).map(([l, ms]) => `${l} ${(ms / 1000).toFixed(1)} s`).join(', '));
 	if (!RECORD) h.check(silent.length === 0, `every read-scope call was answered (${silent.length} without an answer${silent.length ? ': ' + silent.join(' ') : ''})`);
 	// the ERROR path (claude:9): a read-scope call that really FAILS with another person's id in its message. These
 	// tools quote the `object` / `sequence` they were given in their failure ('no object "<id>"'). The premise is the

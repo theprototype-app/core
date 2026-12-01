@@ -23,6 +23,7 @@ const vec3 = (v) => (Array.isArray(v) && v.length === 3 && v.every((n) => typeof
 /** the mesh a uuid names: itself, or the first mesh inside it (an imported model is a group) @param {any} object */
 function meshOf(object) {
 	if (object?.isMesh && object.geometry?.attributes?.position) return object;
+	/** @type {any} */
 	let found = null;
 	object?.traverse?.((/** @type {any} */ n) => {
 		if (!found && n.isMesh && n.geometry?.attributes?.position) found = n;

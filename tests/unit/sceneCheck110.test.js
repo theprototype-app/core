@@ -127,6 +127,12 @@ describe('110-scene-check: rankScene', () => {
 		expect(namedSize('Lamp 1')).toBeNull();
 		expect(namedSize('Door')?.word).toBe('door');
 	});
+	test('the ground slab itself (top at y 0, floating-point top 1e-9) is never sunk into the ground plane, and needs no fix', () => {
+		const g = B('Ground', [0, -0.05, 0], [16, 0.1, 16]);
+		g.box.max[1] = 1e-9;
+		const r = rankScene([g, B('Crate', [0, 0.3, 0], [0.6, 0.6, 0.6]), B('Chair', [2, 0.45, 0], [0.5, 0.9, 0.5])]);
+		expect(r.findings).toEqual([]);
+	});
 	test('a small seat (2 cm into a slab) and a turned-to-touch neighbour are not findings', () => {
 		const r = rankScene([B('Floor', [0, -0.05, 0], [10, 0.1, 10]), B('Crate', [0, 0.28, 0], [0.6, 0.6, 0.6]), B('Crate 2', [0.61, 0.28, 0], [0.6, 0.6, 0.6])]);
 		expect(r.findings).toEqual([]);

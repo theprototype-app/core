@@ -154,7 +154,9 @@ export function rankScene(units, options = {}) {
 			const depth = f.box.max[1] - u.box.min[1];
 			if (depth > (sink?.depth ?? 0) && u.box.max[1] > f.box.max[1]) sink = { depth, into: '"' + nameOf(f) + '"' };
 		}
-		if (!sink && u.box.min[1] < -MIN_DEPTH && u.box.max[1] > 0 && !u.terrain) sink = { depth: -u.box.min[1], into: 'the ground (y 0)' };
+		// a ground slab (its top at y 0, a floor for something) IS the ground, never sunk into it
+		const isFloor = props.some((p) => p !== u && floorFor(u, p));
+		if (!sink && u.box.min[1] < -MIN_DEPTH && u.box.max[1] > MIN_DEPTH && !u.terrain && !isFloor) sink = { depth: -u.box.min[1], into: 'the ground (y 0)' };
 		if (sink && sink.depth >= MIN_DEPTH && sink.depth / h >= SINK_SHARE) {
 			const share = sink.depth / h;
 			findings.push({

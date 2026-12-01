@@ -344,6 +344,27 @@ describe('offers (T2)', () => {
 		offers.withdraw('gone');
 		expect(offers.list()).toEqual([]);
 	});
+	it('an agent written for the older offer shape still reads every row', () => {
+		// 1.18 and earlier: {id, text, actions, at}. The newer fields are optional additions, and a question for a
+		// person keeps the old four with an empty button list, so an older agent finds nothing to press.
+		const offers = createOffers(() => 1000);
+		offers.put('mine', 'Load the session?', [{ label: 'Load', action: () => {} }], undefined, 'session-load');
+		offers.put('theirs', 'Let them in?', [{ label: 'Allow', action: () => {} }]);
+		const rows = offers.list();
+		expect(rows).toHaveLength(2);
+		for (const row of rows) {
+			expect(typeof row.id).toBe('string');
+			expect(typeof row.text).toBe('string');
+			expect(typeof row.at).toBe('number');
+			expect(Array.isArray(row.actions) && row.actions.every((a) => typeof a === 'string')).toBe(true);
+		}
+		const [mine, theirs] = rows;
+		expect(mine.actions).toEqual(['Load']);
+		expect(theirs.actions).toEqual([]);
+		// the older habit "press the first button" on a row with none is a refusal, never a press
+		expect(offers.accept(theirs.id).ok).toBe(false);
+		expect(offers.accept(mine.id)).toEqual({ ok: true, action: 'Load' });
+	});
 	it('expires an unanswered offer', () => {
 		let t = 0;
 		const offers = createOffers(() => t);

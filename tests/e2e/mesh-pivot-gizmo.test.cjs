@@ -227,6 +227,11 @@ h.run(async () => {
 		box.position.set(0, 0, 0);
 		box.updateMatrixWorld(true);
 		window.__box = box;
+		// WORLD axes for the whole suite. It is about WHERE the gizmo sits and what it turns around, and
+		// every number below is written on world axes. Until lane mac-gizmo-orientations vertex mode had
+		// no other frame (the proxy was seated unturned in Local too); Local now means the pick's own
+		// frame (Z = the mean normal around the picked vertices), which suite gizmo-orientations measures.
+		s.faceEdit.faceGizmoSpace.set('world');
 		return box.uuid;
 	});
 	await A.page.evaluate((uuid) => window.__tp.test.v1.meshEdit.enterEditMode(uuid), uuid);

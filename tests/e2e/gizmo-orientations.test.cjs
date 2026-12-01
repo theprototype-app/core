@@ -110,14 +110,21 @@ h.run(async () => {
 		out.worldMove = gz.offWorld(gz.frame('translate'));
 		out.worldResize = gz.offWorld(gz.frame('scale'));
 		// ... and a World Resize drag along the gizmo's X stretches along WORLD X
+		// (the cap's corners are followed by attribute index: a world stretch lifts them out of the box's top plane)
+		fe.onFaceGizmoDragChanged(true);
+		const capIndices = [];
+		{
+			const p = box.geometry.attributes.position;
+			for (let i = 0; i < p.count; i++) if (p.getY(i) > 0.49) capIndices.push(i);
+		}
 		const extentAlong = (dir) => {
-			const pts = gz.top().map((p) => box.localToWorld(new T.Vector3(...p)).dot(dir));
+			const p = box.geometry.attributes.position;
+			const pts = capIndices.map((i) => box.localToWorld(new T.Vector3().fromBufferAttribute(p, i)).dot(dir));
 			return Math.max(...pts) - Math.min(...pts);
 		};
 		const wx = new T.Vector3(1, 0, 0);
 		const wy = new T.Vector3(0, 1, 0);
 		const before = { x: extentAlong(wx), y: extentAlong(wy) };
-		fe.onFaceGizmoDragChanged(true);
 		c.object.scale.set(2, 1, 1);
 		fe.onFaceGizmoMoved();
 		out.worldResizeX = extentAlong(wx) / before.x;

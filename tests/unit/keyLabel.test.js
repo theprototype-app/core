@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach } from 'vitest';
-import { keyLabel, keyText, setMacKeysForTest } from '../../src/lib/keyLabel.js';
+import { keyLabel, keyText, keyGlyphRun, setMacKeysForTest } from '../../src/lib/keyLabel.js';
 import { readFileSync } from 'node:fs';
 
 // the registry cannot be imported in node (it pulls the scene stack), so its combos are read as text
@@ -103,5 +103,14 @@ describe('on a Mac', () => {
 	it('text already written for both platforms is left alone', () => {
 		setMacKeysForTest(true);
 		expect(keyText('Ctrl-click (Cmd on a Mac) adds')).toBe('Ctrl-click (Cmd on a Mac) adds');
+	});
+	it('a menu hint splits into its glyph run and the key (the run is drawn in the sans stack)', () => {
+		setMacKeysForTest(true);
+		expect(keyGlyphRun(keyLabel('Ctrl+K'))).toEqual({ glyphs: '\u2318', rest: 'K' });
+		expect(keyGlyphRun(keyLabel('Ctrl+Shift+S'))).toEqual({ glyphs: '\u21E7\u2318', rest: 'S' });
+		expect(keyGlyphRun(keyLabel('Ctrl+Space'))).toEqual({ glyphs: '\u2303', rest: 'Space' });
+		setMacKeysForTest(false);
+		expect(keyGlyphRun(keyLabel('Ctrl+Shift+S'))).toEqual({ glyphs: '', rest: 'Ctrl+Shift+S' });
+		expect(keyGlyphRun(undefined)).toEqual({ glyphs: '', rest: '' });
 	});
 });

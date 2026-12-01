@@ -115,3 +115,15 @@ export function keyText(text) {
 	if (/\b[Cc]md\b|\u2318/.test(text)) return text;
 	return /** @type {T} */ (text.replace(COMBO_IN_TEXT, macWords));
 }
+
+/**
+ * A short HINT (a menu-row hint such as `⇧⌘S`) split into its leading modifier glyphs and the rest, so the
+ * glyphs can sit in the UI sans stack: in the mono stack the fallback ⌘ draws smaller than the letter.
+ * Off a Mac the label has no glyphs and the whole of it comes back as `rest`.
+ * @param {string | null | undefined} label @returns {{ glyphs: string, rest: string }}
+ */
+export function keyGlyphRun(label) {
+	const s = String(label ?? '');
+	const n = s.match(/^[⌃⌥⇧⌘]*/)?.[0].length ?? 0;
+	return { glyphs: s.slice(0, n), rest: s.slice(n) };
+}

@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { keyLabel } from '$lib/keyLabel.js'; // mac-shortcut-labels: Cmd / Option on a Mac
+	import { keyLabel, keyGlyphRun } from '$lib/keyLabel.js'; // mac-shortcut-labels: Cmd / Option on a Mac
 	import { backClose } from '$lib/backStack.js'; // phone-polish: Android Back closes it
 	import { edgeFade } from '$lib/ui/edgeFade.js'; // 98-int UI-6: the edge with more rows fades (the scroll cue)
 	import Icon from '../ui/Icon.svelte';
@@ -252,6 +252,12 @@
 	}
 </script>
 
+<!-- mac-shortcut-labels-3: a menu-row hint; on a Mac its modifier glyphs get their own span (.side-glyphs) -->
+{#snippet hint(combo: string)}
+	{@const run = keyGlyphRun(keyLabel(combo))}
+	<span class="side-hint">{#if run.glyphs}<span class="side-glyphs">{run.glyphs}</span>{/if}{run.rest}</span>
+{/snippet}
+
 <!-- 94: the logo IS the menu button. Open state = accent ring. -->
 <button
 	id="logo-menu"
@@ -297,7 +303,7 @@
 		     words move ("Load" -> "Open…", "Clear scene…" last in Scene behind a divider). No Undo / Redo row (owner). -->
 		<button id="open-command-palette" class="side-row side-search" onclick={() => { closeMenu.set(true); commandPaletteOpen.set(true); }}>
 			<span class="side-ico"><Icon name="search" size={16} aria-hidden="true" /></span><span class="flex-1 whitespace-nowrap">Search commands…</span>
-			<span class="side-hint">{keyLabel('Ctrl+K')}</span>
+			{@render hint('Ctrl+K')}
 		</button>
 		<div class="side-label">File</div>
 		{#if $projectActionsLayout === 'compact'}
@@ -424,7 +430,7 @@
 				>
 					<span class="side-ico"><Icon name="wrench" size={16} aria-hidden="true" /></span>
 					<span class="flex-1 whitespace-nowrap">{box.label}</span>
-					{#if box.shortcut}<span class="side-hint">{keyLabel(box.shortcut)}</span>{/if}
+					{#if box.shortcut}{@render hint(box.shortcut)}{/if}
 				</button>
 			{/each}
 		{:else}
@@ -442,7 +448,7 @@
 		<!-- 36 B14: named checkpoints + the timeline they live in -->
 		<button id="save-checkpoint" class="side-row" onclick={() => { checkpointSaveOpen.set(true); closeMenu.set(true); }}>
 			<span class="side-ico"><Icon name="bookmark" size={16} aria-hidden="true" /></span><span class="flex-1 whitespace-nowrap">Save checkpoint…</span>
-			<span class="side-hint">{keyLabel('Ctrl+Shift+S')}</span>
+			{@render hint('Ctrl+Shift+S')}
 		</button>
 		<button id="open-checkpoints" class="side-row" onclick={() => { checkpointsOpen.set(true); closeMenu.set(true); }}>
 			<span class="side-ico"><Icon name="history" size={16} aria-hidden="true" /></span><span class="flex-1 whitespace-nowrap">Checkpoints</span>
@@ -655,6 +661,12 @@
 		color: var(--text-faint);
 		font-family: var(--font-ui-mono);
 		font-size: var(--fs-badge);
+	}
+	/* mac-shortcut-labels-3: on a Mac the modifier glyphs are drawn in the UI sans stack: the mono stack's
+	   fallback glyphs sat smaller than the letter. Off a Mac there are no glyphs and this
+	   span is never rendered */
+	.side-glyphs {
+		font-family: var(--font-ui);
 	}
 	.side-label {
 		padding: 8px 10px 4px;

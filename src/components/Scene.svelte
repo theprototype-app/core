@@ -25,7 +25,8 @@
 		isolateObjects,
 		clearIsolation,
 		isIsolated,
-		flyTo
+		flyTo,
+		reseatGizmo
 	} from '$lib/objectActions';
 	// 78 PL32: a joiner whose camera opens inside the host's avatar steps to the side once
 	import { watchJoinSideStep } from '$lib/joinSideStep';
@@ -1865,6 +1866,13 @@
 	});
 
 	function oncreate() { $TControls.visible = false; }
+	// 1.89.1 (owner, 1 Dec): the gizmo is unmounted for Play / VR and MADE AGAIN afterwards; a new one sits on its
+	// own empty group at the origin. Each new one takes the selection that still stands, or shows none.
+	let seatedGizmo: any = null;
+	$: if ($TControls && $TControls !== seatedGizmo) {
+		seatedGizmo = $TControls;
+		reseatGizmo();
+	}
 	// 80a K15: the gizmo fires `change` on attach, hover and axis changes too; only a pose that moved
 	// is an edit (a `move` sent on select would take the object in "Lock only while editing")
 	let gizmoPose = { uuid: '', key: '' };

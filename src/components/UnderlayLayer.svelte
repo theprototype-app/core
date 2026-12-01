@@ -148,9 +148,9 @@
 		calCanvas.width = w;
 		calCanvas.height = 40;
 		ctx.font = font;
-		ctx.fillStyle = 'rgba(20, 20, 24, 0.85)';
+		ctx.fillStyle = 'rgba(20, 20, 24, 0.85)'; // tokens-ok: drawn into a canvas texture (the calibration length label's plate)
 		ctx.fillRect(0, 0, w, 40);
-		ctx.fillStyle = '#ffb020';
+		ctx.fillStyle = '#ffb020'; // tokens-ok: drawn into a canvas texture (the label's text)
 		ctx.textBaseline = 'middle';
 		ctx.fillText(text, 10, 21);
 		calTexture.needsUpdate = true;

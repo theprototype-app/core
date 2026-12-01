@@ -13,6 +13,7 @@
 //   · the agent's own exec never wakes its own waitForEdit.
 
 import { TP_AGENT_VERSION } from './contract.js';
+import { AGENT_OFFER_KINDS, PERSON_ONLY_OFFER } from './offerKinds.js';
 
 /** Tools that change nothing in the shared scene, so a viewer may run them. */
 export const READ_ONLY_TOOLS = new Set(['list_scene', 'describe_node_types', 'what_can_you_do', 'list_materials', 'get_material', 'describe_shader_nodes', 'get_post', 'list_hud', 'get_environment', 'search_assets', 'inspect_runtime', 'validate_scene', 'logs', 'probe', 'list_sequences', 'list_clips', 'uv_islands', 'check_shapes', 'shader_glsl']);
@@ -142,11 +143,15 @@ export function toolName(tool) {
  */
 
 /**
- * The offers registry: actions the app put in front of a person, kept until answered.
+ * The offers registry: questions the app asked with buttons, kept until answered.
+ *
+ * Agents answer only the offers meant for them; other questions stay with a person. An offer is ANSWERABLE only
+ * when it is recorded with an explicit kind from `AGENT_OFFER_KINDS`. Any other question is listed with
+ * `answerable: false`, and its buttons are NOT kept here: there is nothing `accept` could press.
  * @param {() => number} now
  */
 export function createOffers(now) {
-	/** @type {Map<string, {id: string, key: any, text: string, actions: {label: string, action: () => void}[], at: number, onAnswer?: () => void}>} */
+	/** @type {Map<string, {id: string, key: any, text: string, kind: string | null, actions: {label: string, action: () => void}[], at: number, onAnswer?: () => void}>} */
 	const offers = new Map();
 	let seq = 0;
 	/** key (a toast's own id, or the toast object) -> offer id */
@@ -156,12 +161,15 @@ export function createOffers(now) {
 		 * Record (or refresh) one offer. Same key = the same question asked again with new words.
 		 * @param {any} key @param {string} text @param {{label: string, action: () => void}[]} actions
 		 * @param {() => void} [onAnswer] called after a button is pressed (e.g. remove the toast)
+		 * @param {string | null} [kind] the offer kind (offerKinds.js). Absent or unknown = a question for a person:
+		 *   listed, never pressable, its buttons dropped
 		 */
-		put(key, text, actions, onAnswer) {
+		put(key, text, actions, onAnswer, kind) {
 			const known = byKey.get(key);
 			const id = known ?? 'o' + ++seq;
 			const prev = offers.get(id);
-			offers.set(id, { id, key, text: String(text ?? ''), actions: actions.slice(), at: prev?.at ?? now(), onAnswer });
+			const mine = typeof kind === 'string' && Object.prototype.hasOwnProperty.call(AGENT_OFFER_KINDS, kind) ? kind : null;
+			offers.set(id, { id, key, text: String(text ?? ''), kind: mine, actions: mine ? actions.slice() : [], at: prev?.at ?? now(), onAnswer: mine ? onAnswer : undefined });
 			byKey.set(key, id);
 			return id;
 		},
@@ -179,12 +187,17 @@ export function createOffers(now) {
 					offers.delete(id);
 					byKey.delete(o.key);
 				}
-			return [...offers.values()].map((o) => ({ id: o.id, text: o.text, actions: o.actions.map((a) => a.label), at: o.at }));
+			return [...offers.values()].map((o) =>
+				o.kind
+					? { id: o.id, text: o.text, actions: o.actions.map((a) => a.label), at: o.at, answerable: true, kind: o.kind }
+					: { id: o.id, text: o.text, actions: [], at: o.at, answerable: false, note: PERSON_ONLY_OFFER }
+			);
 		},
 		/** @param {string} id @param {string|number} [which] */
 		accept(id, which) {
 			const o = offers.get(String(id));
 			if (!o) return { ok: false, error: 'no pending offer "' + id + '"' };
+			if (!o.kind) return { ok: false, error: PERSON_ONLY_OFFER };
 			/** @type {{label: string, action: () => void} | undefined} */
 			let action = o.actions[0];
 			if (typeof which === 'number') action = o.actions[which];
@@ -204,7 +217,9 @@ export function createOffers(now) {
 			} catch {}
 			return { ok: true, action: action.label };
 		},
-		size: () => offers.size
+		size: () => offers.size,
+		/** how many of them this page may answer */
+		answerable: () => [...offers.values()].filter((o) => o.kind).length
 	};
 }
 
@@ -389,7 +404,8 @@ export function createAgentCore(deps) {
 			peers,
 			missingTools: deps.missingTools(),
 			missingModules: deps.missingModules(),
-			pendingOffers: offers.list().length,
+			// only what this page may answer (list() first: it drops the expired ones)
+			pendingOffers: (offers.list(), offers.answerable()),
 			inVR: deps.inVR(),
 			// 55 owner finding 1: where we are and where the host is — an agent left behind says so
 			...(room ? { scene: room.scene, hostScene: room.hostScene, withHost: room.withHost, following: room.following } : {}),

@@ -139,7 +139,8 @@ export const SCREENSHOT_DEFAULT_SIZE = 768;
 /**
  * A question the app asked this page that a person would answer with a button (an admin-role
  * offer, a "join their scene?" card…). Kept until answered, unlike the toast that showed it.
- * @typedef {{id: string, text: string, actions: string[], at: number}} TpAgentOffer
+ * @typedef {{id: string, text: string, actions: string[], at: number, answerable?: boolean, kind?: string, note?: string}} TpAgentOffer
+ *   (`answerable: false` = a question for a person: no actions, `accept` refuses it; `kind` = the offer kind of an answerable one)
  */
 
 /**

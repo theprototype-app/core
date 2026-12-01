@@ -237,7 +237,7 @@ export function rankScene(units, options = {}) {
 		if (!target) continue;
 		const f = target / largest;
 		// keep it standing where it stood: the bottom stays put while it scales about its pivot
-		const pivot = u.pivot ?? u.box.min.map((v, k) => (v + u.box.max[k]) / 2);
+		const pivot = u.pivot ?? u.box.min.map((/** @type {number} */ v, /** @type {number} */ k) => (v + u.box.max[k]) / 2);
 		const dy = u.box.min[1] - (pivot[1] + (u.box.min[1] - pivot[1]) * f);
 		const times = ratio >= 1 ? `${Math.round(ratio * 10) / 10} times` : `a ${Math.round(1 / ratio)}th of`;
 		findings.push({

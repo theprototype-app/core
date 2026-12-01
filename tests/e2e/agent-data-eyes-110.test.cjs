@@ -110,7 +110,12 @@ h.run(async () => {
 		h.check(['shading', 'projection', 'dims', 'selection', 'only'].every((k) => tool('screenshot')?.inputSchema?.properties?.[k]), '1. screenshot lists shading, projection, dims, selection, only');
 		h.check((tool('create_objects')?.inputSchema?.properties?.objects?.items?.properties?.kind?.enum ?? []).includes('measurement'), '1. create_objects lists kind measurement');
 		h.check(tools.length > 20 && tools.every((t) => !/screenshot after each change/i.test(t.description ?? '')), '1. no tool says to take a screenshot after each change');
-		h.check(/answer's `changed`/.test(tool('screenshot')?.description ?? ''), '1. the screenshot tool carries the data-first line, naming changed');
+		// the local bridge lists its own screenshot text; the GUIDANCE lines are appended for the connector (catalog.js
+		// withGuidance -> catalog.json), so the data-first line is read where it is listed
+		const listed = JSON.parse(require('fs').readFileSync(path.join(agentDir, 'catalog.json'), 'utf8'));
+		const listedShot = listed.tools.find((/** @type {any} */ t) => t.name === 'screenshot');
+		h.check(/answer's `changed`/.test(listedShot?.description ?? '') && /answer's `changed`/.test(listed.instructions ?? ''), '1. the connector\'s screenshot text and instructions (catalog.json) carry the data-first line, naming changed');
+		h.check(String(listedShot?.description ?? '').startsWith(tool('screenshot')?.description ?? '?'), '1. … and the bridge\'s own screenshot text is that text\'s start (one source)');
 
 		let st = null;
 		for (let i = 0; i < 90 && !(st?.joined && !st.loading); i++) {
@@ -190,7 +195,8 @@ h.run(async () => {
 		const dim = await ask('taller', 'create_objects', { objects: [{ kind: 'measurement', points: [boxId + ':bottom', boxId + ':top'] }] });
 		const dimId = dim.created?.[0]?.uuid;
 		h.check(!!dimId && /1\.1/.test(String(dim.created?.[0]?.measurement)), '5. create_objects kind measurement leaves a dimension line: ' + short(dim.created?.[0]));
-		const kept = await h.eventually(() => onHost(A.page, dimId), (o) => Array.isArray(o?.measure) && o.measure.length === 2, '5. the host has the measurement (two points)', 20000);
+		await h.eventually(() => onHost(A.page, dimId), (o) => Array.isArray(o?.measure) && o.measure.length === 2, '5. the host has the measurement (two points)', 20000);
+		const kept = await onHost(A.page, dimId);
 		h.check(!!kept && near(Math.abs(kept.measure[1][1] - kept.measure[0][1]), 1.1), '5. … 1.1 m apart on the host: ' + short(kept?.measure));
 
 		console.log('\n=== 6. what changed: undo_last {preview}, a boolean ===');

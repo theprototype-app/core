@@ -17,7 +17,6 @@ const CLOUD_PLUGIN = process.env.E2E_CLOUD_PLUGIN || '';
 const PEER_CONFIG = process.env.PEER_CONFIG || '';
 
 let failures = 0;
-let skips = 0;
 
 // E2E_COVERAGE=1 (battery-tiers): which APP SOURCE FILES this suite made the browser execute, so a release
 // can pick its tier-1 suites by what they cover instead of by their names. Every page setupPage opens runs
@@ -121,13 +120,6 @@ function toast(page, text) {
  * @param {import('playwright').Page} page @param {string|RegExp} text */
 async function toastShown(page, text) {
 	return toast(page, text).first().isVisible().catch(() => false);
-}
-
-/** A check the run could not make, with the reason (a premise this machine cannot meet): printed as
- * `SKIP <label>`, counted in the finish line, never a failure. @param {string} label */
-function skip(label) {
-	console.log('SKIP ' + label);
-	skips++;
 }
 
 // Headless Chromium renders WebGL through SwiftShader by default, which makes the
@@ -1201,6 +1193,19 @@ function fixtureMissing(what) {
 	process.exit(2);
 }
 
+/**
+ * SECTION NOT RUN (test-health-sprite-pace-2, claude:9 ruling 1 Dec): a section whose premise this host
+ * cannot be brought to meet, after the suite tried to bring it there (a bounded, deterministic attempt),
+ * proved nothing, so it is RED like a failed check, never a green SKIP: battery readers that read only
+ * `^FAIL` lines and rc see `FAIL SECTION NOT RUN ...` and rc 1. The suite carries on with its other
+ * sections. `tier` names where the section does run, so a reader knows where to look.
+ * @param {string} section what was not run @param {string} tier the tier (slot, host) that runs it
+ * @param {string} [why] the measurement that says why not */
+function sectionNotRun(section, tier, why = '') {
+	console.log(`FAIL SECTION NOT RUN ${section}${why ? ' (' + why + ')' : ''}; runs in: ${tier}`);
+	failures++;
+}
+
 /** Close up and exit with the right code. */
 async function finish(browser) {
 	// collect before the browser goes away
@@ -1216,7 +1221,6 @@ async function finish(browser) {
 	pauseIdleSummary();
 	await browser.close();
 	for (const message of fatal) check(false, 'the page threw a render error: ' + message.split('\n')[0]);
-	if (skips) console.log(skips + ' SKIPPED');
 	console.log(failures === 0 ? 'ALL PASS' : failures + ' FAILURES');
 	process.exit(failures === 0 ? 0 : 1);
 }
@@ -1766,4 +1770,4 @@ async function paneHandleClick(page, sel, opts = {}) {
 	await page.locator('[role=menu] [role=menuitem]', { hasText: /^\s*Hide\b/ }).first().click();
 }
 
-module.exports = { t, URL, toast, toastShown, paneHandleClick, coverageKey, openDial, GPU_ARGS, N6_UA, PATIENT_CLICK_MS, BATTERY_CI, LEAN_DRAW, SLOW_RUNNER_FPS, ciTimeout, ciWait, APPROVE_LABEL, approveButton, watchPress, check, skip, launch, setupPage, setupPageQuiet, connect, leavePlay, eventually, caughtUp, eventuallyAfter, projectPoint, freshReload, answerRestore, closePeer, finish, fixtureMissing, run, installModule, moduleZipPath, makeCollectibleChains, pageErrors, externalErrors, grabFrame, centeredClip, frameDelta, framePixelsOffColor, AUDIO_ARGS, audioMetrics, renderOffline, envelopeDelta, routeSkies, SKIES_DIR, openWsMode };
+module.exports = { t, URL, toast, toastShown, paneHandleClick, coverageKey, openDial, GPU_ARGS, N6_UA, PATIENT_CLICK_MS, BATTERY_CI, LEAN_DRAW, SLOW_RUNNER_FPS, ciTimeout, ciWait, APPROVE_LABEL, approveButton, watchPress, check, launch, setupPage, setupPageQuiet, connect, leavePlay, eventually, caughtUp, eventuallyAfter, projectPoint, freshReload, answerRestore, closePeer, finish, fixtureMissing, sectionNotRun, run, installModule, moduleZipPath, makeCollectibleChains, pageErrors, externalErrors, grabFrame, centeredClip, frameDelta, framePixelsOffColor, AUDIO_ARGS, audioMetrics, renderOffline, envelopeDelta, routeSkies, SKIES_DIR, openWsMode };

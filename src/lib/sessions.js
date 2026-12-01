@@ -1,7 +1,7 @@
 import { parseCheckedObject } from './loadGuard.js';
 import { sessionTooLarge, TOO_LARGE_TOAST } from './sessionSize.js'; // 141.2: the size gate, a leaf
 import { showProposalStopped } from './proposalStopped.js'; // 141.2 sweep 3: a leaf (appStore only)
-import { acceptProposal, proposalStoppedByPeer, backupName } from './proposalAccept.js'; // 141.186: a leaf (appStore only)
+import { acceptProposal, proposalStoppedByPeer, proposalLoadArrived, backupName, cleanName, newPid, closeProposal, closedName, stopMessage } from './proposalAccept.js'; // 141.186: a leaf (appStore only)
 import { inflateSharedGeometries } from './sharedGeometry.js';
 import * as THREE from 'three';
 import { renderOffscreen } from './render/offscreen.js';
@@ -1855,7 +1855,7 @@ async function applySessionNow(payload, opts, job) {
 
 // ---- proposal flow (50.3) --------------------------------------------------
 
-/** @type {{payload: any, opts?: any, accepts: Set<string>, needed: string[], beforeApply?: () => void, afterApply?: () => void} | null} */
+/** @type {{payload: any, opts?: any, pid: string, accepts: Set<string>, needed: string[], beforeApply?: () => void, afterApply?: () => void} | null} */
 let pendingProposal = null;
 
 /** Load a session — solo applies immediately, with peers it becomes a proposal
@@ -2017,11 +2017,14 @@ export async function requestLoadPayload(payload, opts = {}) {
 	}
 	// a proposal applies later, through its own load (acceptance runs applySession)
 	endLoad(job);
-	pendingProposal = { payload, opts: applyOpts, accepts: new Set(), needed: connected, beforeApply: moduleSwitch.run, afterApply };
+	// 141.186 row 1: `pid` (additive) names this proposal; the answers and a stop echo it
+	const pid = newPid();
+	pendingProposal = { payload, opts: applyOpts, pid, accepts: new Set(), needed: connected, beforeApply: moduleSwitch.run, afterApply };
 	peer.send({
 		type: 'sessionproposal',
 		name: payload.name,
 		objects: payload.count ?? 0,
+		pid,
 		from: peer.peer.id
 	});
 	showToast('Asked ' + connected.length + ' peer' + (connected.length === 1 ? '' : 's') + ' to load "' + payload.name + '"…');
@@ -2033,18 +2036,21 @@ export async function requestLoadPayload(payload, opts = {}) {
  * 141.186: Accept writes THIS device's own "Backup before" first and answers only once it is
  * written, so it is in place before the proposer's load can arrive; a backup that cannot be
  * written answers Decline (no backup, no replace). The lasting card names the backup and can
- * restore it (proposalAccept.js). @param {any} data
+ * restore it (proposalAccept.js). The name is a peer's text: cleaned (row 2) before it is shown or
+ * used as the backup's name. @param {any} data @param {string} [link] the peer it came from (the connection)
  */
-export function applySessionProposal(data) {
+export function applySessionProposal(data, link = data?.from) {
 	/** @type {any} */
 	const peer = get(peers);
 	if (!peer) return;
+	const pid = typeof data.pid === 'string' ? data.pid : undefined;
 	const answer = (/** @type {boolean} */ accept) =>
-		peer.send({ type: 'sessionanswer', accept, from: peer.peer.id, to: data.from });
-	const name = String(data.name ?? 'scene');
+		peer.send({ type: 'sessionanswer', accept, pid, from: peer.peer.id, to: data.from });
+	const name = cleanName(data.name);
 	const accept = () =>
 		void acceptProposal({
-			from: data.from,
+			from: link,
+			pid,
 			name,
 			// an empty scene needs no backup (undefined); null = it could not be written
 			save: async () => (get(objectsGroup)?.children.length ? saveSession(backupName(name), { listOnly: true }) : undefined),
@@ -2052,7 +2058,7 @@ export function applySessionProposal(data) {
 			restore: (id) => requestLoadSession(id)
 		});
 	showToast(
-		nameOf(data.from) + ' wants to load session "' + data.name + '" (' + data.objects + ' objects). This replaces the current scene.',
+		nameOf(data.from) + ' wants to load session "' + name + '" (' + (Number(data.objects) || 0) + ' objects). This replaces the current scene.',
 		[
 			{ label: 'Accept', action: accept },
 			{ label: 'Decline', action: () => answer(false) }
@@ -2953,7 +2959,7 @@ function askUnnamedRoomForState(p) {
  * Proposer side, everyone accepted: as `requestLoadPayload`'s solo path — the backup first
  * (141.2), then the module switch, then the apply — so a backup that cannot be written
  * stops the load before any module is kept or unloaded.
- * @param {{payload: any, opts?: any, accepts?: Set<string>, beforeApply?: () => void, afterApply?: () => void}} proposal
+ * @param {{payload: any, opts?: any, pid?: string, accepts?: Set<string>, beforeApply?: () => void, afterApply?: () => void}} proposal
  */
 async function applyAcceptedProposal(proposal) {
 	const { payload, opts = {} } = proposal;
@@ -2969,7 +2975,7 @@ async function applyAcceptedProposal(proposal) {
 		/** @type {any} */
 		const peer = get(peers);
 		if (peer && proposal.accepts?.size)
-			peer.send({ type: 'sessionanswer', stopped: true, name, from: peer.peer.id, peers: [...proposal.accepts] });
+			peer.send(stopMessage({ from: peer.peer.id, pid: proposal.pid, name, peers: [...proposal.accepts] }));
 		return;
 	}
 	if (!isLive(job)) return;
@@ -2977,18 +2983,40 @@ async function applyAcceptedProposal(proposal) {
 	if (await applySession(payload, { ...opts, backup: false, backedUp: backup, job })) proposal.afterApply?.();
 }
 
-/** Proposer side: collect answers, apply when everyone accepted @param {any} data */
-export function applySessionAnswer(data) {
+/** 141.186 row 3: a peer cleared the scene (the proposer's load is arriving): an accept open for that peer's
+ * proposal is settled, and its backup stays. @param {string} link */
+export function noteSceneClearedBy(link) {
+	proposalLoadArrived(link);
+}
+
+/** Proposer side: collect answers, apply when everyone accepted.
+ * @param {any} data @param {string} [link] the peer it came from (the connection, never the payload's `from`) */
+export function applySessionAnswer(data, link = data?.from) {
 	/** @type {any} */
 	const peer = get(peers);
-	// 141.186: the proposer stopped (its backup failed) after this device accepted
+	// 141.186: the proposer stopped after this device accepted. Row 1: only the proposer's own link, only the
+	// proposal open here (proposalStoppedByPeer); row 3: the backup that accept took is deleted.
 	if (data.stopped) {
-		if (Array.isArray(data.peers) && data.peers.includes(peer?.peer?.id)) proposalStoppedByPeer(data);
+		if (Array.isArray(data.peers) && data.peers.includes(peer?.peer?.id)) proposalStoppedByPeer(data, link, (id) => deleteSession(id));
 		return;
 	}
-	if (!pendingProposal || data.to !== peer?.peer?.id) return;
+	if (data.to !== peer?.peer?.id) return;
+	// 141.186 row 4: an accept for a proposal that already closed (another peer declined) is told it stopped
+	if (data.accept && typeof data.pid === 'string' && data.pid !== pendingProposal?.pid) {
+		const closedAs = closedName(data.pid);
+		if (closedAs !== undefined) peer.send(stopMessage({ from: peer.peer.id, pid: data.pid, name: closedAs, peers: [link] }));
+		return;
+	}
+	if (!pendingProposal) return;
 	if (!data.accept) {
+		// only a peer this proposal asked can decline it
+		if (!pendingProposal.needed.includes(link)) return;
 		showToast(nameOf(data.from) + ' declined the session load');
+		// 141.186 row 4: a decline stops the load for everyone; the peers that already accepted are told
+		const { pid, payload, accepts } = pendingProposal;
+		const name = payload?.name ?? 'the session';
+		closeProposal(pid, name);
+		if (accepts.size) peer.send(stopMessage({ from: peer.peer.id, pid, name, peers: [...accepts] }));
 		pendingProposal = null;
 		return;
 	}

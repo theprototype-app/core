@@ -143,7 +143,10 @@ h.run(async () => {
 		nodes.forEach((node) => peer.send({ type: 'nodecreate', node }));
 		peer.send({ type: 'edgecreate', edge });
 	}, uuid);
-	await A.page.waitForTimeout(2500);
+	// B must receive the nodes, compile the script and run a tick: a fixed 2.5 s was the load casualty on a busy
+	// host. Poll B's own state (bounded, 30 s) and let the check decide.
+	for (const until = Date.now() + 30000; Date.now() < until && !(Math.abs((await objX(B.page, uuid)) - 1) < 0.01); )
+		await B.page.waitForTimeout(250);
 	h.check(Math.abs((await objX(B.page, uuid)) - 1) < 0.01, 'premise: the inline script runs on B (x = 1)');
 	await S(A.page, () => {
 		// the editor's scope follows the selection, and /create selects the box (21-E)

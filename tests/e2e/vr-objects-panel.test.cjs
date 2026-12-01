@@ -70,7 +70,22 @@ h.run(async () => {
 
 	// --- objects panel: rows mirror the scene, actions route ---
 	await A.page.evaluate(() => window.__tp.test.v1.vrObjectsPanelOpen.set(true));
-	await A.page.waitForTimeout(500);
+	// the panel is a lazy chunk ({#await import()} in Scene.svelte) that a dev server under load compiles in seconds: wait for its own signal (the named panel holding its control meshes), bounded; the check decides
+	await A.page
+		.waitForFunction(
+			([root, prefix]) => {
+				let sc;
+				window.__tp.test.v1.globalScene.subscribe((v) => (sc = v))();
+				let n = 0;
+				sc?.getObjectByName(root)?.traverse((o) => {
+					if (o.name?.startsWith(prefix)) n++;
+				});
+				return n > 0;
+			},
+			['vr-objects-panel', 'vrpanel-select:'],
+			{ timeout: 20000, polling: 100 }
+		)
+		.catch(() => {});
 	const rows = await A.page.evaluate(
 		() =>
 			new Promise((resolve) => {

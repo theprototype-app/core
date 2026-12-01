@@ -64,9 +64,12 @@ h.run(async () => {
 		window.__tp.test.v1.settingsSection.set('ai');
 		window.__tp.test.v1.settingsOpen.set(true);
 	});
-	await A.page.waitForTimeout(400);
-	// 59 T4: the 'ai' deep link lands on Tools & connections, the provider is a Chat providers row
-	h.check(await A.page.locator('#settings-main [data-tool-section="chat"]').first().isVisible(), 'Settings -> Tools & connections renders the Chat providers section');
+	// 59 T4: the 'ai' deep link lands on Tools & connections, the provider is a Chat providers row. The AI settings
+	// pane is a lazy import (Settings.svelte), which a dev server under load compiles in seconds: wait for the section
+	// itself (bounded) instead of a fixed 400 ms, then check
+	const chatSection = A.page.locator('#settings-main [data-tool-section="chat"]').first();
+	await chatSection.waitFor({ state: 'visible', timeout: 20000 }).catch(() => {});
+	h.check(await chatSection.isVisible(), 'Settings -> Tools & connections renders the Chat providers section');
 	await A.page.evaluate(() => window.__tp.test.v1.settingsOpen.set(false));
 	await A.page.waitForTimeout(200);
 	// The pill is rendered by AiAssistant.svelte from its OWN static import of the

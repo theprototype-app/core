@@ -19,7 +19,23 @@ h.run(async () => {
 		s.vrEditMenuOpen.set(true);
 		s.vrControls.executeVRMenuAction('edit:mode:stretch');
 	});
-	await A.page.waitForTimeout(400);
+	// the Edit menu is a lazy chunk ({#await import()} in Scene.svelte), which a dev server under load compiles in
+	// seconds: wait for the menu's own signal (its group published, holding stretch meshes), bounded; the check decides
+	await A.page
+		.waitForFunction(
+			() => {
+				let g;
+				window.__tp.test.v1.vrControls.vrEditGroup.subscribe((v) => (g = v))();
+				let n = 0;
+				g?.traverse((o) => {
+					if (o.name?.startsWith('vrstretch-')) n++;
+				});
+				return n > 0;
+			},
+			null,
+			{ timeout: 20000, polling: 100 }
+		)
+		.catch(() => {});
 
 	// three W/H/D slider handles render in the stretch tab
 	const handles = await A.page.evaluate(() => {

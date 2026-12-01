@@ -11,6 +11,8 @@
 	import { activeGizmoStyle, handleSet, gizmoSize, SIZE_FACTOR, selectionAppeared } from '$lib/gizmo/gizmoPrefs.js';
 	import { theme } from '$lib/themes';
 	import { selectedObjects, objectsGroup } from '../stores/sceneStore';
+	import { coarsePointer } from '$lib/deviceClass';
+	import { setTransformMode } from '$lib/objectActions';
 	import { get } from 'svelte/store';
 
 	let { controls = $bindable(), onchange, oncreate }: { controls?: any; onchange?: (e: any) => void; oncreate?: (ref: any) => void } = $props();
@@ -102,6 +104,14 @@
 			tc.setFace(face);
 			invalidate();
 		});
+	});
+	// #778 follow-up: a finger with All in one on the active tool's handles gets B's touch layout (faces.js), whose
+	// knob switches the tool on a tap through the toolbar's own path (so the tint, the cycle and the shortcuts agree)
+	tc.addEventListener('cycletool', (e: any) => setTransformMode(e.mode));
+	$effect(() => {
+		tc.touchTools = $coarsePointer && $activeGizmoStyle === 'B' && $handleSet === 'tool';
+		tc.syncFace?.();
+		invalidate();
 	});
 	$effect(() => {
 		tc.handleSet = $activeGizmoStyle === 'A' ? 'all' : $handleSet;

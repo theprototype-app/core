@@ -1346,6 +1346,8 @@
 				!!$TControls && !$TControls.dragging && !!$TControls.axis && !event.altKey &&
 				!$editingObject && !$faceEditObject && !$splineEditObject && !$measureMode && !splineToolActive();
 			if ($TControls && ($TControls.dragging || ($TControls.axis && !event.altKey)) && !(touchTap && onGizmo)) return;
+			// #778 follow-up: a tap the gizmo itself answered (the touch layout's knob switching the tool) is not a select
+			if ($TControls && performance.now() - ($TControls.tapTakenAt ?? -1e9) < 600) return;
 			if (!$objectsGroup) return;
 
 			const rect = element.getBoundingClientRect();

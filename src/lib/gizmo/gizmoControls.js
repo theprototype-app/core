@@ -83,7 +83,7 @@ const driver = {
 		const hit = this._face.pick(ray.ray, this);
 		this._hit = hit;
 		// the plane three drags on is chosen from (mode, axis): hover alone keeps the tool's mode
-		this.axis = hit ? hit.axis : null;
+		this.axis = hit ? hit.dragAxis ?? hit.axis : null;
 	},
 
 	/** @param {any} pointer */
@@ -94,7 +94,8 @@ const driver = {
 		if (!hit) return;
 		this._down = { x: pointer?.x ?? 0, y: pointer?.y ?? 0, t: performance.now(), hit };
 		let mode = hit.mode;
-		let axis = hit.axis;
+		// the touch layout's knob drags on the tool's free axis (XYZ move, XYZE turn) but is named knob:XYZ
+		let axis = hit.dragAxis ?? hit.axis;
 		// B's centre knob: resize evenly, or move freely with Shift held
 		if (hit.shiftMode && this.shiftKey) {
 			mode = hit.shiftMode;
@@ -147,6 +148,7 @@ const driver = {
 		const px = el ? Math.hypot(((pointer?.x ?? 0) - (down?.x ?? 0)) * el.clientWidth, ((pointer?.y ?? 0) - (down?.y ?? 0)) * el.clientHeight) / 2 : 99;
 		const tap = !!down?.hit?.tap && this.dragging && px < 8 && performance.now() - down.t < 450;
 		if (tap && !this._own) this.reset();
+		if (tap && this._own) this._face.cancel?.(this);
 		if (this._own) {
 			this._face.end?.(this);
 			this._own = null;
@@ -185,6 +187,8 @@ export function installFaceDriver(tc) {
 	tc._down = null;
 	tc.pointerKind = 'mouse';
 	tc.shiftKey = false;
+	// B's touch layout (faces.js bHandles touch): a coarse pointer with the active tool's handles; the wrapper sets it
+	tc.touchTools ??= false;
 	tc.faceColors ??= { x: 0xf0625a, y: 0x74c655, z: 0x5b97f5, hover: 0xffd166, neutral: 0xe8e4d8 };
 	tc.hiddenKinds ??= new Set();
 	for (const [name, fn] of Object.entries(driver)) tc[name] = fn;

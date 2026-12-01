@@ -44,7 +44,10 @@
 // (additive: four new tool names and new optional arguments and answer fields, nothing renamed)
 // 1.18.0 (107b-int-3, 1.89.0): 108 U1: person tools ui_tree / point_at (the connector's run {tree, point}), in the
 // person's own tab only; ui_tree asks the new first-use kind `read` (additive: two new tool names, nothing renamed)
-export const TP_AGENT_VERSION = '1.18.0';
+// 1.19.0: agents answer only the offers meant for them; other questions stay with a person. An offer row gains the
+// optional `answerable`, `kind` and `note`; a question for a person is listed with `actions: []` and `answerable: false`
+// and `accept` refuses it (additive: three optional answer fields, the four old ones keep their meaning)
+export const TP_AGENT_VERSION = '1.19.0';
 
 /** Every method of the contract, in the order the docs list them. */
 export const TP_AGENT_METHODS = /** @type {const} */ ([
@@ -139,7 +142,8 @@ export const SCREENSHOT_DEFAULT_SIZE = 768;
 /**
  * A question the app asked this page that a person would answer with a button (an admin-role
  * offer, a "join their scene?" card…). Kept until answered, unlike the toast that showed it.
- * @typedef {{id: string, text: string, actions: string[], at: number}} TpAgentOffer
+ * @typedef {{id: string, text: string, actions: string[], at: number, answerable?: boolean, kind?: string, note?: string}} TpAgentOffer
+ *   (`answerable: false` = a question for a person: no actions, `accept` refuses it; `kind` = the offer kind of an answerable one)
  */
 
 /**

@@ -129,20 +129,37 @@ h.run(async () => {
 	h.check(quiet?.timedOut === true, `and waitForEdit times out cleanly when nothing happens (${JSON.stringify(quiet)})`);
 
 	// ---- 6. T2: a question with buttons is kept until answered ---------------------------------
+	// Agents answer only the offers meant for them; other questions stay with a person.
 	await B.page.evaluate(() => {
 		window.__answered = [];
-		window.__tp.test.v1.showToast('You have been offered the ADMIN role by HOST. Accept?', [{ label: 'Accept', action: () => window.__answered.push('accept') }]);
+		// a question with no offer kind (whatever its words say) is a person's
+		window.__tp.test.v1.showToast('You have been offered the ADMIN role by HOST. Accept?', [{ label: 'Accept', action: () => window.__answered.push('admin') }]);
+		// one raised with a kind from the table is the agent's to answer
+		window.__tp.test.v1.showToast('HOST wants to load the session "E2E". Accept?', [{ label: 'Accept', action: () => window.__answered.push('load') }, { label: 'Decline', action: () => window.__answered.push('decline') }], { offer: 'session-load' });
+		// a kind this build does not list is a person's too
+		window.__tp.test.v1.showToast('Let HOST use this device? UNLISTED', [{ label: 'Allow', action: () => window.__answered.push('unlisted') }], { offer: 'e2e-not-a-kind' });
 	});
 	await B.page.waitForTimeout(200);
-	// the toast expires (or is closed) — the offer must outlive it
+	// the toasts expire (or are closed) — the questions must outlive them
 	await B.page.evaluate(() => window.__tp.test.v1.toastStore.set([]));
 	const offers = await B.page.evaluate(() => window.tpAgent.pendingOffers());
 	const admin = offers.find((o) => /ADMIN/.test(o.text));
-	h.check(!!admin && admin.actions.join() === 'Accept', `the admin offer is a pending offer after its toast is gone (${JSON.stringify(offers).slice(0, 120)})`);
-	const viaTool = await B.page.evaluate((id) => window.tpAgent.exec('accept_offer', { id, action: 'Accept' }), admin?.id);
-	h.check(viaTool.ok === true && (await B.page.evaluate(() => window.__answered.join())) === 'accept', 'accept_offer presses its button');
+	const load = offers.find((o) => /load the session/.test(o.text));
+	const unlisted = offers.find((o) => /UNLISTED/.test(o.text));
+	h.check(!!admin && admin.answerable === false && admin.actions.length === 0 && /for a person/.test(admin.note ?? ''), `a question with no offer kind is listed for a person, with no button (${JSON.stringify(admin)})`);
+	h.check(!!unlisted && unlisted.answerable === false && unlisted.actions.length === 0, `so is one with a kind the table does not list (${JSON.stringify(unlisted)})`);
+	h.check(!!load && load.answerable === true && load.kind === 'session-load' && load.actions.join() === 'Accept,Decline', `an offer meant for the agent is pending with its buttons after its toast is gone (${JSON.stringify(load)})`);
+	const pendingCount = await B.page.evaluate(() => window.tpAgent.status().pendingOffers);
+	h.check(pendingCount === offers.filter((o) => o.answerable).length, `status counts only the answerable ones (${pendingCount})`);
+	const noPress = await B.page.evaluate((id) => window.tpAgent.exec('accept_offer', { id, action: 'Accept' }), admin?.id);
+	const noPress2 = await B.page.evaluate((id) => window.tpAgent.exec('accept_offer', { id }), unlisted?.id);
+	h.check(noPress.ok === false && /for a person/.test(noPress.error ?? '') && noPress2.ok === false && /for a person/.test(noPress2.error ?? ''), `accept_offer refuses a person's question with a plain sentence (${JSON.stringify(noPress)})`);
+	h.check((await B.page.evaluate(() => window.__answered.join())) === '', 'and no button was pressed');
+	h.check((await B.page.evaluate(() => window.tpAgent.pendingOffers())).some((o) => o.id === admin?.id), 'the question stays listed');
+	const viaTool = await B.page.evaluate((id) => window.tpAgent.exec('accept_offer', { id, action: 'Accept' }), load?.id);
+	h.check(viaTool.ok === true && (await B.page.evaluate(() => window.__answered.join())) === 'load', 'accept_offer presses the button of an offer meant for the agent');
 	// (a cloud build also holds the roles plugin's own view-only notice: only the answered offer must go)
-	h.check(!(await B.page.evaluate(() => window.tpAgent.pendingOffers())).some((o) => o.id === admin?.id), 'and the offer is gone');
+	h.check(!(await B.page.evaluate(() => window.tpAgent.pendingOffers())).some((o) => o.id === load?.id), 'and the offer is gone');
 
 	// ---- 7. T7: the human prompts stay out of an agent page -------------------------------------
 	await B.page.evaluate(() => {

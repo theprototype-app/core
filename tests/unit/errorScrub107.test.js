@@ -126,4 +126,34 @@ describe('a look-only reply names nobody but the person', () => {
 		const edit = JSON.stringify(await run('edit'));
 		expect(edit).toMatch(/AB12C/);
 	});
+	it('read scope: an ERROR answer (a thrown tool error, a refusal) leaves through the same scrub', async () => {
+		/** @type {any[]} */
+		const sent = [];
+		const d = createDispatcher({
+			agent: {
+				tools: () => [{ type: 'function', function: { name: 'list_scene', parameters: { type: 'object', properties: {} } } }, { type: 'function', function: { name: 'set_material', parameters: { type: 'object', properties: {} } } }],
+				exec: async () => {
+					throw new Error('ZZ99Q4 and zz99q4ab are holding it');
+				},
+				status: () => ({ role: 'editor', peers: [] }),
+				waitForEdit: () => new Promise(() => {}),
+				screenshot: async () => ''
+			},
+			send: (/** @type {string} */ t) => sent.push(JSON.parse(t)),
+			visible: () => true,
+			encodeShot: async () => null,
+			you: () => ({ peerId: 'me001', name: 'Me', role: /** @type {'editor'} */ ('editor'), inVR: false }),
+			others: () => [],
+			metPeerIds: () => ['zz99q4ab']
+		});
+		d.handle(/** @type {any} */ ({ id: 'x1', tool: 'list_scene', args: {}, scope: 'read', timeoutMs: null, connection: 'g_1' }));
+		d.handle(/** @type {any} */ ({ id: 'x2', tool: 'set_material', args: { note: 'zz99q4ab' }, scope: 'read', timeoutMs: null, connection: 'g_1' }));
+		for (let i = 0; i < 100 && sent.filter((f) => f.id === 'x1').length < 1; i++) await new Promise((r) => setTimeout(r, 5));
+		const all = JSON.stringify(sent);
+		expect(sent.find((f) => f.id === 'x1')?.type).toBe('error');
+		expect(sent.find((f) => f.id === 'x2')?.error?.code).toBe('refused');
+		expect(all).not.toMatch(/zz99q/i);
+		expect(all).toMatch(/another person and another person are holding it/);
+	});
 });
+

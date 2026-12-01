@@ -97,6 +97,19 @@ h.run(async () => {
 		if (idPaths(e, others).length) editSaw++;
 	}
 	console.log('  scanned (read scope): ' + scanned.join(' '));
+	// the ERROR path (claude:9): a read-scope call that fails with another person's id in its message. The candidates
+	// echo the id they were given; the edit-scope answer is the premise (the id IS in the message there)
+	let errPremise = 0;
+	for (const [tool, args] of [['get_material', { uuid: cId }], ['uv_islands', { uuid: cId }], ['inspect_runtime', { uuid: cId }], ['check_shapes', { uuids: [cId] }], ['list_clips', { uuid: cId }]]) {
+		const e = await ask(tool, args, 'edit');
+		if (!(e?.type === 'error' && JSON.stringify(e).toLowerCase().includes(cId.toLowerCase()))) continue;
+		errPremise++;
+		const r = await ask(tool, args, 'read');
+		const hits = idPaths(r, others);
+		if (RECORD) console.log(`RECORD error ${tool} [${r?.error?.code ?? r?.type}] ${hits.length ? hits.join(' | ') : 'no other id'}`);
+		else h.check(r?.type === 'error' && hits.length === 0, `read ${tool} that fails: its error names nobody (${r?.error?.code}: ${String(r?.error?.message ?? '').slice(0, 120)})`);
+	}
+	if (!RECORD) h.check(errPremise >= 1, `error-path premise: ${errPremise} read tool(s) fail with the given id in the edit-scope message`);
 	// the scan can see an id when one is there (status / where_are_users / list_scene name the others with edit access)
 	h.check(editSaw >= 2, `positive control: with edit access the same scan finds the others' ids in ${editSaw} replies`);
 	h.check(scanned.length === CALLS.length, `${CALLS.length} read-scope calls scanned`);

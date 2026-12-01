@@ -214,6 +214,7 @@ export function scrubErrorText(text, others = []) {
  */
 export function createDispatcher(deps) {
 	/** id -> {cancelled, wake} @type {Map<string, {tool: string, cancelled: boolean, wake: (() => void) | null}>} */
+	/** @type {Map<string, {tool: string, cancelled: boolean, wake: (() => void) | null, scope?: string}>} */
 	const inFlight = new Map();
 	/** scene calls run one at a time HERE, so a cancelled one that has not started never starts */
 	/** @type {Promise<any>} */
@@ -270,7 +271,8 @@ export function createDispatcher(deps) {
 			deps.onCallEnd?.({ id, tool: call.tool, ok: !('error' in answer) });
 		} catch {}
 		noteOutcome(call.tool, answer);
-		deps.send(answerFrame(id, answer));
+		// 107b-int-3 (claude:9): a non-edit call's reply, success OR error, leaves through the look-only scrub
+		deps.send(answerFrame(id, call.scope === 'edit' ? answer : scrubLookOnly(answer, otherIds())));
 	}
 
 	/** every other person's id this tab knows of: the roster, the open links and the host now, and everyone it has
@@ -515,23 +517,25 @@ export function createDispatcher(deps) {
 		handle(frame) {
 			const { id, tool } = frame;
 			const args = frame.args ?? {};
+			// 107b-int-3 (claude:9): a refusal before the call runs leaves through the same look-only scrub as answer()
+			const early = (/** @type {any} */ a) => deps.send(answerFrame(id, frame.scope === 'edit' ? a : scrubLookOnly(a, otherIds())));
 			// the app this call belongs to, from its own frame: it travels with the call, never read later from shared state
 			const connection = typeof frame.connection === 'string' ? frame.connection : null;
 			if (inFlight.has(id)) return; // a duplicate id: the first one answers
 			if (inFlight.size >= MAX_IN_FLIGHT) {
-				deps.send(answerFrame(id, fail('busy', 'This tab is still working on earlier calls — try again in a moment.')));
+				early(fail('busy', 'This tab is still working on earlier calls — try again in a moment.'));
 				return;
 			}
 			if (frame.malformed === 'tool') {
-				deps.send(answerFrame(id, fail('unknown_tool', 'That is not a tool name. This tab answers: ' + toolNames().join(', ') + '.')));
+				early(fail('unknown_tool', 'That is not a tool name. This tab answers: ' + toolNames().join(', ') + '.'));
 				return;
 			}
 			if (frame.malformed === 'args') {
-				deps.send(answerFrame(id, fail('invalid_args', 'args: must be an object')));
+				early(fail('invalid_args', 'args: must be an object'));
 				return;
 			}
 			if (CONNECTOR_BLOCKED_TOOLS.has(tool)) {
-				deps.send(answerFrame(id, fail('unknown_tool', '"' + tool + '" is not available through the connector — the person keeps that one.')));
+				early(fail('unknown_tool', '"' + tool + '" is not available through the connector — the person keeps that one.'));
 				return;
 			}
 			const scene = sceneTools();
@@ -541,28 +545,28 @@ export function createDispatcher(deps) {
 				// mcp-fix: a listed tool this tab cannot offer right now (no mesh provider): say why, not "unknown"
 				const gap = (deps.agent.status()?.missingTools ?? []).find((/** @type {any} */ m) => m?.name === tool);
 				if (gap) {
-					deps.send(answerFrame(id, fail('refused', tool + ' is not available in this tab: ' + gap.reason)));
+					early(fail('refused', tool + ' is not available in this tab: ' + gap.reason));
 					return;
 				}
-				deps.send(answerFrame(id, fail('unknown_tool', 'Unknown tool "' + tool + '". This tab answers: ' + toolNames().join(', ') + '.')));
+				early(fail('unknown_tool', 'Unknown tool "' + tool + '". This tab answers: ' + toolNames().join(', ') + '.'));
 				return;
 			}
 			const check = validateArgs(bridge ? BRIDGE_SCHEMAS[tool] : own ? CONNECTOR_SCHEMAS[tool] : scene.get(tool), args);
 			if (!check.ok) {
-				deps.send(answerFrame(id, fail('invalid_args', 'Invalid arguments for ' + tool + ' — nothing ran. ' + check.problems.join('; ') + helpHint(tool, bridge || own))));
+				early(fail('invalid_args', 'Invalid arguments for ' + tool + ' — nothing ran. ' + check.problems.join('; ') + helpHint(tool, bridge || own)));
 				return;
 			}
 			// 104: files {list, read} only read (a look-only grant may call them)
 			if (frame.scope !== 'edit' && !READ_TOOLS.has(tool) && !personToolReads(tool, args)) {
-				deps.send(answerFrame(id, fail('refused', 'This connection has read-only access (session:read), so ' + tool + ' was not run.')));
+				early(fail('refused', 'This connection has read-only access (session:read), so ' + tool + ' was not run.'));
 				return;
 			}
 			// 108 A1: while a handed-over run goes, the app's own edits wait for it (the run is one undo step)
 			if (deps.handOver?.busy() && tool !== 'assistant_task' && !READ_TOOLS.has(tool) && !personToolReads(tool, args)) {
-				deps.send(answerFrame(id, fail('busy', 'busy: the person\'s Assistant is working on a handed-over task, so ' + tool + ' was not run. Wait for it with run {action: "assistant", reply: true}, then call again.')));
+				early(fail('busy', 'busy: the person\'s Assistant is working on a handed-over task, so ' + tool + ' was not run. Wait for it with run {action: "assistant", reply: true}, then call again.'));
 				return;
 			}
-			inFlight.set(id, { tool, cancelled: false, wake: null });
+			inFlight.set(id, { tool, cancelled: false, wake: null, scope: frame.scope });
 			try {
 				deps.onCallStart?.({ id, tool });
 			} catch {}
@@ -583,7 +587,7 @@ export function createDispatcher(deps) {
 										: sceneCall(id, tool, args, connection);
 			run.then(
 				// 107b-int-3 (claude:9): a look-only reply names nobody but the person, in any field
-				(a) => answer(id, frame.scope === 'edit' ? a : scrubLookOnly(a, otherIds())),
+				(a) => answer(id, a),
 				(e) => answer(id, fail('failed', e instanceof Error ? e.message : String(e)))
 			);
 		},

@@ -194,14 +194,22 @@ h.run(async () => {
 		if (word === 'then ') {
 			// Enter while the Assistant works: nothing is sent, the words stay for after the run
 			await page.keyboard.press('Enter');
-			enterMid = { ...(await state()), users: await userTurns() };
+			enterMid = {
+				...(await state()),
+				users: await userTurns(),
+				busy: await page.evaluate(() => { let b; window.__tp.test.v1.aiAssistant.aiBusy.subscribe((v) => (b = v))(); return b; }),
+				stop: await page.locator('#ai-assistant-window button', { hasText: /^\s*Stop\s*$/ }).isVisible().catch(() => false),
+				send: await page.locator('#ai-send').count()
+			};
 		}
 		await page.waitForTimeout(500);
 	}
 	const after3 = await state();
 	h.check(turn >= 3, `premise: the Assistant ran its tools while the person typed (${turn} model turns)`);
 	h.check(watch.every((s) => s.focused), `the composer kept the focus through the Assistant's run (${short(watch.map((s) => s.active + (s.disabled ? '/disabled' : '')))})`);
-	h.check(enterMid?.value === 'and then ' && enterMid.users === usersBefore, `Enter during the run sends nothing and keeps the text (${short(enterMid)}, ${usersBefore} user turns before)`);
+	h.check(enterMid?.value === 'and then ' && enterMid.focused, `Enter during the run keeps the typed text in the field, focused (${short(enterMid)})`);
+	h.check(enterMid?.users === usersBefore && enterMid.busy === true, `Enter during the run sends nothing: no new user turn, the Assistant still busy (${enterMid?.users} vs ${usersBefore} user turns, busy ${enterMid?.busy})`);
+	h.check(enterMid?.stop === true && enterMid.send === 0, `the send button still shows busy: Stop in its place, no Send (stop ${enterMid?.stop}, #ai-send x${enterMid?.send})`);
 	h.check(after3.value === typed, `every character typed during the run is in the field (${JSON.stringify(after3.value)} vs ${JSON.stringify(typed)})`);
 
 	log = await page.evaluate(() => /** @type {any} */ (window).__focusLog);

@@ -6772,7 +6772,7 @@
 								},
 								"pole": {
 									"type": "string",
-									"description": "two_bone_ik: where the knee / elbow points"
+									"description": "two_bone_ik: an object (uuid or name) the knee / elbow points at"
 								},
 								"pole_part": {
 									"type": "string"
@@ -6784,7 +6784,7 @@
 									"type": "integer",
 									"minimum": 2,
 									"maximum": 16,
-									"description": "ik_chain: parents that bend"
+									"description": "ik_chain: how many parents bend (2-16)"
 								},
 								"stride": {
 									"type": "number"
@@ -13114,12 +13114,12 @@
 										"description": "limit: [min, max] degrees"
 									},
 									"pole": {
-										"description": "two_bone_ik: where the knee / elbow points"
+										"description": "two_bone_ik: an object (uuid or name) the knee / elbow points at"
 									},
 									"pole_part": {},
 									"tip_rotation": {},
 									"joints": {
-										"description": "ik_chain: parents that bend"
+										"description": "ik_chain: how many parents bend (2-16)"
 									},
 									"stride": {},
 									"step_height": {},

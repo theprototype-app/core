@@ -2911,12 +2911,14 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   answers the fine schema (`toolHelp.test.js` walks every tier-3 action). Each family's text names the help call once
   for "field names only, or no fields". On the int-3 union (Worker catalog): 127,792 B / 51.8k tok -> 119,178 B / 47.3k, 21 actions in tier 3 (set_pivot and edit_sequence kept in tier 2 by the eval: nod, intro-cutscene).
   · **110 listing-diet — FIELD DETAIL IS ON DEMAND** (claude:9, 1 Dec 2026: the listing keeps one or two lines per
-  tool action, the rest is `what_can_you_do`; 127,171 B -> 109,954 B on the 107b-int-3 union; `LISTING_BUDGET` 110,000
+  tool action, the rest is `what_can_you_do`; 127,171 B -> 109,987 B on the 107b-int-3 union; `LISTING_BUDGET` 110,000
   is the ratchet, and each 110 lane has 600 bytes of listing). (a) `listingDiet.slimSchema`, after `dietSchema`, for a
   tier-1 action and a standalone tool: a LEAN frame plus the short texts. No scalar `type`, no numeric limit, no
   `items` that says only a scalar type; every field name at every depth, text, enum, `required`, `default`, array /
   object and union type stays (tier 1 = tier 2 + texts; a batch list keeps its own `maxItems`). A type or range a first
-  call needs goes in the field's TEXT ("0-1", "[x,y,z]", "hex"), never back into the listed schema. (b)
+  call needs goes in the field's TEXT ("0-1", "[x,y,z]", "hex"), never back into the listed schema (rig `pole` said
+  "where the knee / elbow points" and, with its `string` gone, was sent as a vector and refused 3 times of 3: the text
+  now says it is an object). (b)
   `consentSentences`: consent is word for word PER SENTENCE. `sentences` ends one only before a capital, so a lower-case
   run ("… green). top = …; access says …") was ONE consent sentence and was listed whole (status carried its full text
   twice); the run is now split at every ". " and only the pieces naming needsConfirm / confirmId are appended. THE

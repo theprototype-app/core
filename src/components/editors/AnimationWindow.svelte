@@ -1,4 +1,5 @@
 <script>
+	import { ownMenu } from '$lib/ui/ownMenu.js';
 	import { onLayoutRestore, storedPanelLayout } from '$lib/uiLayoutsCore';
 	import { feelSnap } from '$lib/uiHaptics'; // 103 (H13): snapping touch feedback
 	// Animation window: a keyframe animator for the selected object. DOCKED mode is a
@@ -2496,7 +2497,7 @@
 							onpointerdown={plotDown}
 							onwheel={onPlotWheel}
 							onpointerdowncapture={touchDownCapture}
-							oncontextmenu={plotContext}
+							use:ownMenu={plotContext}
 						>
 							<!-- ruler: drag anywhere along it to sweep the playhead -->
 							<rect
@@ -2531,7 +2532,7 @@
 										class="cursor-ew-resize an-marker"
 										class:an-sel={markDrag === index}
 										onpointerdown={(e) => markerDown(index, e)}
-										oncontextmenu={(e) => markerContext(index, e)}
+										use:ownMenu={(e) => markerContext(index, e)}
 									/>
 									<text
 										x={tx(marker.t) + 6} y={RULER_H + MARK_H - 3}
@@ -2569,14 +2570,14 @@
 											class="cursor-ew-resize an-key"
 											class:an-sel={isKeySelected(track.id, index)}
 											onpointerdown={(e) => keyDown(e, track.id, index)}
-											oncontextmenu={(e) => keyContext(e, track.id, index)}
+											use:ownMenu={(e) => keyContext(e, track.id, index)}
 										/>
 										{#if coarse}
 											<circle
 												cx={tx(key.t)} cy={rowY(row)} r="11"
 												class="an-hit"
 												onpointerdown={(e) => keyDown(e, track.id, index)}
-												oncontextmenu={(e) => keyContext(e, track.id, index)}
+												use:ownMenu={(e) => keyContext(e, track.id, index)}
 											/>
 										{/if}
 									{/each}
@@ -2621,14 +2622,14 @@
 										class="cursor-move an-key"
 										class:an-sel={isKeySelected(selTrack.id, index)}
 										onpointerdown={(e) => keyDown(e, selTrack.id, index)}
-										oncontextmenu={(e) => keyContext(e, selTrack.id, index)}
+										use:ownMenu={(e) => keyContext(e, selTrack.id, index)}
 									/>
 									{#if coarse}
 										<circle
 											cx={tx(key.t)} cy={vy(key.v)} r="14"
 											class="an-hit"
 											onpointerdown={(e) => keyDown(e, selTrack.id, index)}
-											oncontextmenu={(e) => keyContext(e, selTrack.id, index)}
+											use:ownMenu={(e) => keyContext(e, selTrack.id, index)}
 										/>
 									{/if}
 								{/each}

@@ -1,4 +1,5 @@
 <script lang="ts" module>
+	import { ownMenu } from '$lib/ui/ownMenu.js';
 	let phSeq = 0;
 </script>
 
@@ -160,7 +161,7 @@
 	data-ph-key={pane ? phKey : undefined}
 	bind:this={btn}
 	onclick={press}
-	oncontextmenu={onMenu}
+	use:ownMenu={onMenu}
 	{...rest}
 >
 	<span class="ph-tab" aria-hidden="true">

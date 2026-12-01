@@ -3,14 +3,13 @@
 import { describe, it, expect } from 'vitest';
 import { paneMenuVerdict, ownsContextMenu, paneMenuApplies, PANE_BAND } from '../../src/lib/ui/paneMenuTarget.js';
 
-const EVENTS = Symbol('events'); // what svelte/internal's `delegated()` writes on an element
 /**
  * a fake element: tag + attributes, no DOM needed
  * @param {string} tag @param {any} [o]
  * @returns {any}
  */
 function el(tag, o = {}) {
-	const { attrs = {}, dataset = {}, delegated = null, prop = null } = o;
+	const { attrs = {}, dataset = {}, own = false, prop = null } = o;
 	const n = /** @type {any} */ ({ nodeType: 1, tagName: tag.toUpperCase(), dataset: { ...dataset }, oncontextmenu: prop });
 	n.matches = (/** @type {string} */ sel) =>
 		sel.split(',').some((/** @type {string} */ s) => {
@@ -19,19 +18,18 @@ function el(tag, o = {}) {
 			const m = s.match(/^\[contenteditable="(.*)"\]$/);
 			return !!m && attrs.contenteditable === m[1];
 		});
-	if (delegated) n[EVENTS] = { contextmenu: delegated };
+	if (own) n.dataset.ownMenu = ''; // what $lib/ui/ownMenu sets
 	return n;
 }
 
 describe('ownsContextMenu', () => {
-	it('sees a svelte delegated oncontextmenu, a DOM property and the data-own-menu marker', () => {
-		expect(ownsContextMenu(el('button', { delegated: () => {} }))).toBe(true);
+	it('sees the data-own-menu mark ($lib/ui/ownMenu) and an oncontextmenu DOM property', () => {
+		expect(ownsContextMenu(el('button', { own: true }))).toBe(true);
 		expect(ownsContextMenu(el('div', { prop: () => {} }))).toBe(true);
-		expect(ownsContextMenu(el('div', { dataset: { ownMenu: '' } }))).toBe(true);
 	});
-	it('a delegated handler for another event, a plain element and a text node are not owners', () => {
+	it('reads no framework internals: a svelte-style delegated map alone is NOT an owner (the guard covers that)', () => {
 		const other = el('button');
-		other[EVENTS] = { click: () => {} };
+		other[Symbol.for('events')] = { contextmenu: () => {} };
 		expect(ownsContextMenu(other)).toBe(false);
 		expect(ownsContextMenu(el('div'))).toBe(false);
 		expect(ownsContextMenu({ nodeType: 3 })).toBe(false);
@@ -41,10 +39,10 @@ describe('ownsContextMenu', () => {
 
 describe('paneMenuVerdict', () => {
 	const pane = el('div');
-	const shell = el('div', { delegated: () => {} }); // an ancestor ABOVE the pane with its own menu: never reached
+	const shell = el('div', { own: true }); // an ancestor ABOVE the pane with its own menu: never reached
 	it('a row with its own menu inside the band keeps it (the O2 card)', () => {
 		const label = el('span');
-		const row = el('button', { delegated: () => {} });
+		const row = el('button', { own: true });
 		expect(paneMenuVerdict([label, row, el('div'), pane, shell], pane)).toBe('own');
 	});
 	it('the empty strip, or a plain control with no menu of its own, is the pane menu', () => {
@@ -52,13 +50,13 @@ describe('paneMenuVerdict', () => {
 		expect(paneMenuVerdict([el('span'), el('button'), pane, shell], pane)).toBe('pane');
 	});
 	it('a header marked data-pane-strip defers to the pane menu even though it has a handler', () => {
-		const head = el('div', { dataset: { paneStrip: '' }, delegated: () => {} });
+		const head = el('div', { dataset: { paneStrip: '' }, own: true });
 		expect(paneMenuVerdict([el('button'), head, pane], pane)).toBe('pane');
 		expect(paneMenuVerdict([head, pane], pane)).toBe('pane');
 	});
 	it('the nearest owner wins: a row inside a strip-marked header keeps its menu', () => {
 		const head = el('div', { dataset: { paneStrip: '' } });
-		expect(paneMenuVerdict([el('button', { delegated: () => {} }), head, pane], pane)).toBe('own');
+		expect(paneMenuVerdict([el('button', { own: true }), head, pane], pane)).toBe('own');
 	});
 	it('a text field keeps the browser menu', () => {
 		expect(paneMenuVerdict([el('input'), pane], pane)).toBe('typing');
@@ -82,7 +80,7 @@ describe('paneMenuApplies', () => {
 		expect(paneMenuApplies(/** @type {any} */ (ev(110, [pane], true)), pane)).toBe(false);
 	});
 	it('does not open over a row that owns its menu, even though nothing has prevented it yet', () => {
-		expect(paneMenuApplies(/** @type {any} */ (ev(110, [el('button', { delegated: () => {} }), pane])), pane)).toBe(false);
+		expect(paneMenuApplies(/** @type {any} */ (ev(110, [el('button', { own: true }), pane])), pane)).toBe(false);
 	});
 	it('falls back to the parent chain when composedPath is empty', () => {
 		const child = el('span');

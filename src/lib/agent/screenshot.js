@@ -483,6 +483,17 @@ export async function takeScreenshot(opts = {}, deps = {}) {
 		scene.overrideMaterial = wireMaterial;
 		scene.background = new THREE.Color(0x15171c);
 	}
+	/** the scene as the person has it again. Called right after the frame is DRAWN (before the readback's await), so
+	 * their own next frame never shows the wires or the emptied scene; and again in `finally` (idempotent) */
+	const unstage = () => {
+		if (wireMaterial) {
+			scene.overrideMaterial = overrideBefore;
+			scene.background = backgroundBefore;
+			wireMaterial.dispose();
+			wireMaterial = null;
+		}
+		unisolate?.();
+	};
 	const previous = renderer.getRenderTarget();
 	const autoClear = renderer.autoClear;
 	/** @type {Float32Array|Uint8Array} */
@@ -508,17 +519,13 @@ export async function takeScreenshot(opts = {}, deps = {}) {
 			renderer.setRenderTarget(target);
 			renderer.clear();
 			renderer.render(scene, eye);
+			unstage();
 			await readPixels(renderer, target, 0, 0, rw, rh, pixels);
 		}
 	} finally {
 		renderer.setRenderTarget(previous);
 		renderer.autoClear = autoClear;
-		if (wire) {
-			scene.overrideMaterial = overrideBefore;
-			scene.background = backgroundBefore;
-			wireMaterial?.dispose();
-		}
-		unisolate?.();
+		unstage();
 		restore();
 		target.dispose();
 	}

@@ -357,14 +357,14 @@ h.run(async () => {
 				window.__tp.test.v1.objectsGroup.subscribe((x) => (g = x))();
 				return (g.getObjectByProperty('uuid', u)?.userData?.clipRefs ?? []).find((r) => r.name === 'Wag') ?? null;
 			}, fox);
-		const lay = await ex('timeline', { action: 'clip_file', clip_file: { op: 'set', object: fox, clip: 'Wag', layer: true, additive: true, weight: 0.4, bones: ['tail1', 'tail2'] } });
-		h.check(!lay?.error && lay?.set?.layer === true && lay.set.mask?.join() === 'tail1,tail2', '3. timeline {clip_file: {op: set}} sets layer / additive / weight / bones on a clip ref: ' + short(lay, 200));
+		const lay = await ex('edit_clip', { op: 'set', object: fox, clip: 'Wag', layer: true, additive: true, weight: 0.4, bones: ['tail1', 'tail2'] });
+		h.check(!lay?.error && lay?.set?.layer === true && lay.set.mask?.join() === 'tail1,tail2', '3. edit_clip {op: set} (the connector family: timeline {clip_file}) sets layer / additive / weight / bones on a clip ref: ' + short(lay, 200));
 		await h.eventually(wagRef, (r) => r?.layer === true && r.additive === true && r.weight === 0.4 && r.mask?.join() === 'tail1,tail2', '3. the Wag ref holds it, as the clip tools row writes it (mask = the bones)', 8000);
-		const badW = await ex('timeline', { action: 'clip_file', clip_file: { op: 'set', object: fox, clip: 'Wag', weight: 2 } });
+		const badW = await ex('edit_clip', { op: 'set', object: fox, clip: 'Wag', weight: 2 });
 		h.check(/weight: 0 to 1/.test(said(badW)) && (await wagRef())?.weight === 0.4, '3. a weight past 1 is refused and nothing changes: ' + short(badW, 120));
-		const plain = await ex('timeline', { action: 'clip_file', clip_file: { op: 'set', object: fox, clip: 'Wag', layer: false, additive: false, weight: 1, bones: [] } });
+		const plain = await ex('edit_clip', { op: 'set', object: fox, clip: 'Wag', layer: false, additive: false, weight: 1, bones: [] });
 		h.check(!plain?.error, '3. ...and cleared the same way (layer false, bones []): ' + short(plain, 160));
-		await h.eventually(wagRef, (r) => r?.layer === false && r.additive === false && r.weight === 1 && r.mask?.length === 0, '3. the Wag ref is a plain clip again', 8000);
+		await h.eventually(wagRef, (r) => !!r && !('layer' in r) && !('additive' in r) && !('weight' in r) && !('mask' in r), '3. the Wag ref is a plain clip again (a cleared field leaves no key)', 8000);
 	}
 
 	// ---- 4. the walk ----------------------------------------------------------------------------------------

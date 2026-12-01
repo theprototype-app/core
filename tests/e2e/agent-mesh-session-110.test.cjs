@@ -100,6 +100,8 @@ h.run(async () => {
 	};
 	const call = async (tool, args = {}, timeout = 90000) => {
 		const a = await relay.answer(send(tool, args), timeout);
+		// a refused or failed call comes back as an error frame: read it as the tool's own {error, refused}
+		if (a?.type === 'error') return { error: String(a.error?.message ?? ''), refused: a.error?.code === 'refused', code: a.error?.code };
 		return a?.result ?? a;
 	};
 	// the debug hooks load faceEdit / meshEdit lazily: touch both once
@@ -148,7 +150,11 @@ h.run(async () => {
 	// the person leaves the cylinder (Done) and picks the box's top face in THEIR tab
 	await call('edit_mesh', { object: canId, session: 'close' });
 	const box0 = await mesh(page, boxId);
-	await page.evaluate((u) => window.__tp.test.v1.faceEdit.enterFaceEdit(u), boxId);
+	await page.evaluate((u) => {
+		const fe = window.__tp.test.v1.faceEdit;
+		fe.enterFaceEdit(u);
+		fe.setFaceSubmode('faces'); // the person presses Faces (the last session was left in Edges)
+	}, boxId);
 	const topTri = await page.evaluate((u) => {
 		const s = window.__tp.test.v1;
 		let g;
@@ -162,15 +168,15 @@ h.run(async () => {
 	h.check(picked.face === boxId && picked.tris === 2, 'premise: the person has Edit Mesh open on the box with its top face picked (' + short(picked) + ')');
 	const r2 = await call('edit_mesh', { object: boxId, session: 'keep', ops: [{ op: 'extrude', distance: 0.5 }] });
 	const box2 = await mesh(page, boxId);
-	h.check(r2?.updated?.[0]?.ops?.[0]?.faces === 1 && box2?.max[1] === Math.round((box0.max[1] + 0.5) * 1000) / 1000, '2. "keep" with no select extrudes THEIR face: the box is 0.5 m taller (' + short(box2) + ', ' + short(r2?.updated?.[0]?.ops) + ')');
+	h.check(r2?.updated?.[0]?.ops?.[0]?.faces === 1 && box2?.max[1] === Math.round((box0.max[1] + 0.5) * 1000) / 1000, '2. "keep" with no select extrudes THEIR face: the box is 0.5 m taller (' + short(box2) + ', ' + short(r2?.updated?.[0]?.ops ?? r2) + ')');
 	const g2 = await call('edit_mesh', { object: boxId, session: 'keep', select: { picked: true, grow: 1 }, ops: [] });
 	h.check(g2?.picked?.count === 5 && (await tab(page)).tris === 10, '2. select {picked: true, grow: 1}: the extruded cap and the four walls, lit in the tab (' + short(g2?.picked?.summary ?? g2) + ')');
 
 	console.log('\n=== 3. vertices ===');
-	const r3 = await call('edit_mesh', { object: boxId, session: 'open', select: { mode: 'vertices', normal: 'top' }, ops: [{ op: 'transform', scale: 0.5 }] });
+	const r3 = await call('edit_mesh', { object: boxId, session: 'open', select: { mode: 'vertices', box: { min: [-1, 0.9, -1], max: [1, 1.1, 1] } }, ops: [{ op: 'transform', scale: 0.5 }] });
 	const t3 = await tab(page);
 	h.check(t3.vertex === boxId && t3.face === null && t3.tabs.vertices === true, '3. the vertex session is open on the box, the toolbox on its Vertices tab (' + short(t3) + ')');
-	h.check(r3?.updated?.[0]?.ok === true && r3.session?.mode === 'vertices', '3. the transform ran and the answer says vertices (' + short(r3?.session && { mode: r3.session.mode, count: r3.session.picked?.count }) + ')');
+	h.check(r3?.updated?.[0]?.ok === true && r3.updated[0].ops?.[0]?.vertices === 4 && r3.session?.mode === 'vertices', '3. the transform ran on the cap\'s 4 corners and the answer says vertices (' + short(r3?.session ? { mode: r3.session.mode, count: r3.session.picked?.count } : r3) + ')');
 
 	console.log('\n=== 4. close = Done; undo_last ===');
 	const r4 = await call('edit_mesh', { object: boxId, session: 'close' });

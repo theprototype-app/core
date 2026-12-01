@@ -162,6 +162,17 @@ describe('110 mesh-session: edit_mesh {session} in the person\'s Edit Mesh', () 
 		expect(src).toMatch(/opts\?\.personTab \? \{ personTab: true \}/);
 	});
 
+	it('a session closed by the AI is a line of its own (its Done step is what undo_last takes back); a preview is not', async () => {
+		const { summarizeToolCall } = await import('../../src/lib/agentLogSummary.js');
+		const b = box();
+		await call(b, { session: 'open', select: { normal: 'top' }, ops: [{ op: 'extrude', distance: 0.2 }] });
+		const r = await call(b, { session: 'close' });
+		expect(summarizeToolCall('edit_mesh', { object: b.uuid, session: 'close' }, r, () => 'Crate')).toBe('closed Edit Mesh on Crate (Done)');
+		const again = await call(b, { session: 'close' });
+		expect(summarizeToolCall('edit_mesh', { object: b.uuid, session: 'close' }, again)).toBe(null);
+		expect(summarizeToolCall('edit_mesh', { object: b.uuid, session: 'open', ops: [] }, { object: b.uuid, picked: {}, session: { open: true } })).toBe(null);
+	});
+
 	it('the tool text says session and select.picked', () => {
 		const tool = GEOMETRY_AI_TOOLS.find((t) => t.function.name === 'edit_mesh').function;
 		expect(tool.parameters.properties.session.enum).toEqual(['open', 'keep', 'close']);

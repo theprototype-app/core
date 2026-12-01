@@ -10,7 +10,8 @@ fs.mkdirSync(OUT, { recursive: true });
 function watchConsole(page, bag) {
 	page.on('console', (m) => {
 		const t = m.text();
-		if (/Shader Error|WebGLProgram|VALIDATE_STATUS|ERROR: 0:|redefinition|undeclared|TSL|WGSL|GPUValidation|Invalid ShaderModule/i.test(t)) bag.push(t.slice(0, 1500));
+		// (three's own "THREE.TSL: x has been renamed" notices are not errors)
+		if (/Shader Error|WebGLProgram|VALIDATE_STATUS|ERROR: 0:|redefinition|undeclared|WGSL|GPUValidation|Invalid ShaderModule|Error while parsing/i.test(t) && !/has been renamed/.test(t)) bag.push(t.slice(0, 1500));
 	});
 }
 

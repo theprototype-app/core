@@ -147,14 +147,28 @@ h.run(async () => {
 	// The run counter rides the target box's position.z: since 69 T1 a script runs in the sandbox
 	// guest, whose globalThis is not the page's, while `object` is diffed back onto the real box.
 	// It tells "the node did not run" from "it ran and was never paused" when the badge never comes.
-	const SLOW_SRC =
-		'let s = 0; for (let i = 0; i < 500000; i++) { s += Math.sin(i) * Math.cos(i); } data.s = s; object.position.z += 1;';
-	const bodyMs = await A.page.evaluate((src) => {
-		const fn = new Function('object', 'data', src);
-		const t0 = performance.now();
-		fn({ position: { z: 0 } }, {});
-		return performance.now() - t0;
-	}, SLOW_SRC);
+	// CALIBRATED to the machine (mac-triage-repair-c): one sin*cos term per iteration took 10+ ms on the Deck and
+	// CI but 5.4 ms on an Apple-silicon Mac, under the 8 ms budget, so the premise failed for the fixture's sake.
+	// The loop length cannot grow (the million-iteration guard), so the WORK PER ITERATION scales: a probe times
+	// one term, and the fixture carries enough terms for ~20 ms (2.5x the budget) here. Never fewer than one, so
+	// a slow runner keeps the old fixture verbatim. The premise check below still measures the real fixture.
+	const slowSrcOf = (terms) =>
+		'let s = 0; for (let i = 0; i < 500000; i++) { s += ' +
+		Array.from({ length: terms }, (_, k) => `Math.sin(i + ${k}) * Math.cos(i - ${k})`).join(' + ') +
+		'; } data.s = s; object.position.z += 1;';
+	const timeBody = (src) =>
+		A.page.evaluate((s) => {
+			const fn = new Function('object', 'data', s);
+			fn({ position: { z: 0 } }, {}); // warm the JIT, so the probe times steady state
+			const t0 = performance.now();
+			fn({ position: { z: 0 } }, {});
+			return performance.now() - t0;
+		}, src);
+	const oneTermMs = await timeBody(slowSrcOf(1));
+	const terms = Math.max(1, Math.min(16, Math.ceil(20 / Math.max(oneTermMs, 0.5))));
+	const SLOW_SRC = slowSrcOf(terms);
+	const bodyMs = await timeBody(SLOW_SRC);
+	console.log(`[script-guard] slow fixture: ${terms} term(s) per iteration (one term ${oneTermMs.toFixed(1)} ms)`);
 	h.check(
 		bodyMs > 8,
 		`premise: the slow fixture really is over the 8ms budget on this machine (${bodyMs.toFixed(1)}ms)`

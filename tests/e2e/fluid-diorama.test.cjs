@@ -107,8 +107,7 @@ const perf = (page, ms) =>
 
 h.run(async () => {
 	if (!FILE) {
-		console.log('SKIP: no water-works scene.tpscene found (DIORAMA_TPSCENE)');
-		return;
+		h.fixtureMissing('water-works scene.tpscene found (DIORAMA_TPSCENE)');
 	}
 	const browser = await h.launch({ args: h.GPU_ARGS });
 	const A = await h.setupPage(browser, 'A', { context: { viewport: { width: 1280, height: 720 } } });

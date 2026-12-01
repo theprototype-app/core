@@ -6,7 +6,7 @@
 //   2  C (a real viewer) is told the agent will not change the scene; its question reaches the agent with role viewer
 //   3  an edit during that request is refused, and nothing reaches the host
 //   4  a viewer's forged role on the wire changes nothing
-// A build with no roles plugin (rolesInfo null) has nothing to prove: it says so and passes.
+// A build with no roles plugin (rolesInfo null) has nothing to prove: it is RED (FIXTURE MISSING, rc 2), never a pass.
 // Run: APP_URL=https://preview-N.theprototype.pages.dev/ E2E_BLOCK_SW=1 npm run e2e -- agent-chat-roles
 const h = require('./helpers.cjs');
 
@@ -44,9 +44,7 @@ h.run(async () => {
 	await until(() => B.page.evaluate(() => !!window.tpAgent?.status?.().joined), (v) => v === true, 40000);
 
 	if ((await roleOf(A, A.id)) == null) {
-		console.log('no roles plugin in this build: the fake-role suites (agent-chat, agent-chat-window) cover it');
-		await h.finish(browser, [A, B]);
-		return;
+		h.fixtureMissing('a roles plugin (rolesInfo is null): run it on a cloud build, APP_URL=https://preview-N.theprototype.pages.dev/ (agent-chat / agent-chat-window cover the fake-role rule)');
 	}
 	const C = await h.setupPageQuiet(browser, 'C', [A, B], { storage: parked });
 	await h.connect(C, A);

@@ -11,8 +11,7 @@ const FILE = process.env.GAME_VALUE_SAVED || path.resolve(__dirname, '../../test
 
 h.run(async () => {
 	if (!fs.existsSync(FILE)) {
-		console.log('SKIP: no lane-saved.tpscene (run game-value-hud first)');
-		return;
+		h.fixtureMissing('lane-saved.tpscene (run game-value-hud first)');
 	}
 	const browser = await h.launch({ args: h.GPU_ARGS });
 	const A = await h.setupPage(browser, 'A');

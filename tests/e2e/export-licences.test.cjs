@@ -1,5 +1,5 @@
 // 109 row 3 — AN EXPORTED GAME CARRIES ITS LICENCES. Against a BUILT app (scripts/serve-build.cjs; a dev server has no
-// export manifest and the suite SKIPS):
+// export manifest and the suite is RED (FIXTURE MISSING, rc 2)):
 //   1. a starter scene is exported through the app's builder, preset itch and preset static; both pass
 //      scripts/check-export.cjs
 //   2. every text file in each zip (scripts too) is scanned for the engine's own MIT text (the build's LICENSE: its
@@ -11,7 +11,7 @@
 //
 // LICENCE_BASELINE=1 runs the "before" assertions instead of 3, against a build from before row 3: no zip file holds
 // the engine's MIT text, and there is no LICENSES.txt and no README line.
-// Scenes: STARTER_TPSCENE (else the sibling scenes checkout's games/starter-dash, then mini-golf). Missing = SKIP.
+// Scenes: STARTER_TPSCENE (else the sibling scenes checkout's games/starter-dash, then mini-golf). Missing = FIXTURE MISSING, rc 2.
 // Evidence: EXPORT_EVIDENCE=<dir> keeps the zips and writes probe.json.
 const h = require('./helpers.cjs');
 const fs = require('fs');
@@ -34,8 +34,7 @@ const TEXT = /\.(txt|md|html?|json|js|mjs|css|svg)$/i;
 
 h.run(async () => {
 	if (!STARTER) {
-		console.log('SKIP: no starter / mini-golf .tpscene (set STARTER_TPSCENE)');
-		return;
+		h.fixtureMissing('starter / mini-golf .tpscene (set STARTER_TPSCENE)');
 	}
 	if (EVIDENCE) fs.mkdirSync(EVIDENCE, { recursive: true });
 	const browser = await h.launch({ args: h.GPU_ARGS });
@@ -43,9 +42,7 @@ h.run(async () => {
 	const page = A.page;
 	const built0 = await page.evaluate(() => fetch(new URL('export-manifest.json', document.baseURI)).then((r) => r.ok).catch(() => false));
 	if (!built0) {
-		console.log('SKIP: no export-manifest.json — run against the BUILT app (scripts/serve-build.cjs)');
-		await browser.close();
-		return;
+		h.fixtureMissing('export-manifest.json — run against the BUILT app (scripts/serve-build.cjs)');
 	}
 	// the engine licence of the build under test, as its host serves it: the copyright line is the marker that tells the
 	// engine's MIT text apart from the MIT texts of third-party packages

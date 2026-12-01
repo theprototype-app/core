@@ -20,8 +20,7 @@ h.run(async () => {
 	// 17-A: dungeon lives in the modules repo now — install it on BOTH peers
 	// (every peer needs the same modules for shared behaviour to match)
 	if (!require('fs').existsSync(h.moduleZipPath('dungeon'))) {
-		console.log('SKIP: ../theprototype.app-modules/dungeon.zip not built (npm run pack -- --all there)');
-		await h.finish(browser);
+		h.fixtureMissing('../theprototype.app-modules/dungeon.zip not built (npm run pack -- --all there)');
 		return;
 	}
 	await h.installModule(A, 'dungeon');

@@ -21,16 +21,14 @@ const TPSCENE = process.env.JAM_ROOM_TPSCENE || (SCENES_REPO && path.join(SCENES
 
 h.run(async () => {
 	if (!TPSCENE || !fs.existsSync(TPSCENE)) {
-		console.log('SKIP: no games/jam-room/scene.tpscene in a sibling scenes checkout and no JAM_ROOM_TPSCENE');
-		return;
+		h.fixtureMissing('games/jam-room/scene.tpscene in a sibling scenes checkout and no JAM_ROOM_TPSCENE');
 	}
 	const browser = await h.launch({ args: h.AUDIO_ARGS });
 	const A = await h.setupPage(browser, 'A', { context: { viewport: { width: 1280, height: 720 } } });
 	const page = A.page;
 	for (const id of ['music-lab', 'music-fx'])
 		if (!(await h.installModule(A, id))) {
-			console.log('SKIP: no ' + id + '.zip in the sibling modules checkout');
-			await h.finish(browser);
+			h.fixtureMissing('' + id + '.zip in the sibling modules checkout');
 			return;
 		}
 	await page.evaluate(() => window.__tp.test.v1.modulesOpen.set(false));

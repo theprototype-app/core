@@ -1,7 +1,7 @@
 // 33 (K2) — REAL pack LOD files (33-pack-fix-lod's offline levels) through the loader. The
 // pack files are served from a local checkout of that branch:
 //   LOD_PACKS_DIR=<dir holding architecture-kit/, default/, cube_diorama/>
-// (absent = SKIP, never fail). For each item: placed through the real list + import path, every
+// (absent = RED: FIXTURE MISSING, rc 2). For each item: placed through the real list + import path, every
 // level builds as a name-matched SWAP covering every mesh, far away the frame draws the level's
 // triangles (measured from renderer.info with the piece shown vs hidden), and it has no page
 // errors. Near/far shots (plain + "Show LOD level") go to LOD_SHOTS when set.
@@ -21,9 +21,7 @@ const ITEMS = [
 
 h.run(async () => {
 	if (!DIR || !fs.existsSync(DIR)) {
-		console.log('SKIP: LOD_PACKS_DIR not set / missing — nothing to check');
-		console.log('ALL PASS');
-		process.exit(0);
+		h.fixtureMissing('LOD_PACKS_DIR (not set, or not a directory: ' + (process.env.LOD_PACKS_DIR || 'unset') + ')');
 	}
 	const browser = await h.launch({ args: h.GPU_ARGS });
 	const A = await h.setupPage(browser, 'A', { context: { viewport: { width: 1280, height: 720 } } });

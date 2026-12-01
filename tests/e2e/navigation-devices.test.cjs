@@ -52,9 +52,7 @@ async function until(fn, ok, label, ms = 10000) {
 
 h.run(async () => {
 	if (!fs.existsSync(h.moduleZipPath('navigation'))) {
-		console.log('SKIP: no navigation.zip at ' + h.moduleZipPath('navigation'));
-		console.log('ALL PASS');
-		process.exit(0);
+		h.fixtureMissing('navigation.zip at ' + h.moduleZipPath('navigation'));
 	}
 	const browser = await h.launch({});
 

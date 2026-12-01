@@ -21,8 +21,7 @@ const SHOTS = process.env.SHOTS_DIR || '';
 
 h.run(async () => {
 	if (!TPSCENE) {
-		console.log('SKIP: no target-toss scene.tpscene (set TARGET_TOSS_TPSCENE)');
-		return;
+		h.fixtureMissing('target-toss scene.tpscene (set TARGET_TOSS_TPSCENE)');
 	}
 	const browser = await h.launch({ args: h.GPU_ARGS });
 	const A = await h.setupPage(browser, 'A', { context: { viewport: { width: 1280, height: 720 } } });

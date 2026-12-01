@@ -15,7 +15,7 @@
 //   4. Fluid tanks: no fluid sim ticks while a load builds (Fluid tank toy).
 //   Reported, not gated: the longest task of the load (before/after in the evidence table).
 //
-// SCENES_DIR = a scenes checkout at origin/main or later; SKIPS when Island Ocean is not there.
+// SCENES_DIR = a scenes checkout at origin/main or later; is RED (FIXTURE MISSING, rc 2) when Island Ocean is not there.
 const fs = require('fs');
 const path = require('path');
 const h = require('./helpers.cjs');
@@ -28,8 +28,7 @@ const SHOTS = process.env.SHOTS_DIR || '';
 
 h.run(async () => {
 	if (!fs.existsSync(ISLAND)) {
-		console.log('SKIP: no ' + ISLAND);
-		process.exit(0);
+		h.fixtureMissing('' + ISLAND);
 	}
 	const browser = await h.launch({ args: h.GPU_ARGS });
 	// THEME=light for the light-theme screenshots (the default is dark)

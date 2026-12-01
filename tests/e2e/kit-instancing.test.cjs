@@ -10,7 +10,7 @@
 //   4. (98-int T1b) BAKED LIGHT keeps the batches: after a bake the same pieces are batched, and
 //      the batched baked picture is the unbatched baked picture (and not the batch without the
 //      bake — the counterfactual of a signature fix alone).
-// Needs the architecture kit served by the build (VITE_PACKS_BASE); SKIPS otherwise.
+// Needs the architecture kit served by the build (VITE_PACKS_BASE); is RED (FIXTURE MISSING, rc 2) otherwise.
 //
 //   APP_URL=https://theprototype.app:5282/ node tests/e2e/kit-instancing.test.cjs
 const h = require('./helpers.cjs');
@@ -30,8 +30,7 @@ h.run(async () => {
 		return !!res?.ok;
 	});
 	if (!served) {
-		console.log('SKIP the architecture kit is not served by this build (set VITE_PACKS_BASE)');
-		await h.finish(browser);
+		h.fixtureMissing('the architecture kit is not served by this build (set VITE_PACKS_BASE)');
 		return;
 	}
 

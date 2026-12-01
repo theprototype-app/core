@@ -42,8 +42,7 @@ const MOCK_SDK = `(() => {
 
 h.run(async () => {
 	if (!STARTER) {
-		console.log('SKIP: no starter / mini-golf .tpscene (set STARTER_TPSCENE)');
-		return;
+		h.fixtureMissing('starter / mini-golf .tpscene (set STARTER_TPSCENE)');
 	}
 	if (EVIDENCE) fs.mkdirSync(EVIDENCE, { recursive: true });
 	const browser = await h.launch({ args: h.GPU_ARGS });
@@ -51,9 +50,7 @@ h.run(async () => {
 	const page = A.page;
 	const built0 = await page.evaluate(() => fetch(new URL('export-manifest.json', document.baseURI)).then((r) => r.ok).catch(() => false));
 	if (!built0) {
-		console.log('SKIP: no export-manifest.json — run against the BUILT app (scripts/serve-build.cjs)');
-		await browser.close();
-		return;
+		h.fixtureMissing('export-manifest.json — run against the BUILT app (scripts/serve-build.cjs)');
 	}
 
 	// ---------------------------------------------------------------- 1. the export

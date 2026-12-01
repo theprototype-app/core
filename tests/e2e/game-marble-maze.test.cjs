@@ -54,8 +54,7 @@ const CANDIDATES = [
 (async () => {
 	const TPSCENE = CANDIDATES.find((p) => fs.existsSync(p));
 	if (!TPSCENE) {
-		console.log('SKIP: no authored marble-maze scene.tpscene (author it: node scripts/author-templates.cjs --only marble-maze --out <dir>)');
-		return;
+		h.fixtureMissing('authored marble-maze scene.tpscene (author it: node scripts/author-templates.cjs --only marble-maze --out <dir>)');
 	}
 	const browser = await h.launch({ args: h.GPU_ARGS });
 	const A = await h.setupPage(browser, 'A', { context: { viewport: { width: 1280, height: 720 } } });

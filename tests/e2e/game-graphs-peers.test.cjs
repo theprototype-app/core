@@ -20,8 +20,7 @@ const TPSCENE = [
 
 h.run(async () => {
 	if (!TPSCENE) {
-		console.log('SKIP: no staged games/mini-golf/scene.tpscene (set MINIGOLF_TPSCENE)');
-		return;
+		h.fixtureMissing('staged games/mini-golf/scene.tpscene (set MINIGOLF_TPSCENE)');
 	}
 	const browser = await h.launch({ args: h.GPU_ARGS });
 	const ctx = { context: { viewport: { width: 1280, height: 720 } } };

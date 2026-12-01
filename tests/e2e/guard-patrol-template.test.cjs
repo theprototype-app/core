@@ -49,9 +49,7 @@ h.run(async () => {
 		['the guard-patrol template', FILE]
 	]) {
 		if (!fs.existsSync(p)) {
-			console.log('SKIP: no ' + what + ' at ' + p);
-			console.log('ALL PASS');
-			process.exit(0);
+			h.fixtureMissing('' + what + ' at ' + p);
 		}
 	}
 	const browser = await h.launch({ args: h.GPU_ARGS });

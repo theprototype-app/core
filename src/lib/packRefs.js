@@ -82,9 +82,6 @@ const sharedTextures = new Map();
 /** root uuid -> its refill, so two scans never fill one root twice
  * @type {Map<string, Promise<boolean>>} */
 const filling = new Map();
-/** roots hollowed for an autosave export this very moment — never refilled meanwhile
- * @type {WeakSet<any>} */
-const parkedRoots = new WeakSet();
 /** urls already reported as unreachable (one toast per piece, not per copy) */
 const reported = new Set();
 
@@ -817,41 +814,35 @@ export function stubElementOf(root) {
  * would silently get no crash recovery at all — and restoring it parsed all of that, then
  * serialized every child again for the wire. The export has no per-child filter (the
  * transient-objects ritual says the same), so a pristine piece is HOLLOWED for the export:
- * its children detached, `packStub` set and its kids recorded, exactly the shape
- * `stubElementOf` writes for a save, and put back afterwards. The restore refills it from
- * the pack like any other stub (the browser has the file cached from the session it
- * came from); an unreachable pack keeps the stub and says so, never dropping the piece.
+ * its children left out, `packStub` set and its kids recorded, exactly the shape
+ * `stubElementOf` writes for a save. The restore refills it from the pack like any other
+ * stub (the browser has the file cached from the session it came from); an unreachable
+ * pack keeps the stub and says so, never dropping the piece.
+ * fix-autosave-stamp-2: hollowed in an EXPORT VIEW (exportView.js), never on the live root.
+ * It used to swap the live root's userData and detach its children until the exporter's
+ * afterParse, after an async node walk: a userData write to the root in that window was
+ * lost on the restore, and a refill had to be held off meanwhile.
  * @param {any} group the tree about to be exported
- * @returns {() => void} the unpark, to run once the export has read the tree
+ * @returns {Map<any, {userData: any, children: any[]}>} the stub patches for `exportView`
  */
-export function parkPackPieces(group) {
-	/** @type {{root: any, children: any[], userData: any}[]} */
-	const parked = [];
-	if (!group) return () => {};
+export function packStubPatches(group) {
+	/** @type {Map<any, {userData: any, children: any[]}>} */
+	const patches = new Map();
+	if (!group) return patches;
 	/** @type {any[]} */
 	const roots = [];
 	group.traverse((/** @type {any} */ node) => {
 		if (node !== group && packRefOf(node) && !node.userData.packStub && node.children.length) roots.push(node);
 	});
 	for (const root of roots) {
-		// a piece nested inside another piece is parked with its ancestor
-		if (parked.some((p) => p.children.some((c) => c === root || isAncestor(c, root)))) continue;
+		// a piece nested inside another piece is hollowed with its ancestor
+		if ([...patches.keys()].some((p) => isAncestor(p, root))) continue;
 		if (!isPristinePackRef(root)) continue;
 		const userData = root.userData;
 		const ref = /** @type {PackRef} */ (packRefOf(root));
-		const children = [...root.children];
-		root.userData = { ...userData, packRef: { ...ref, kids: descendantUuids(root), box: ref.box ?? boxOf(root) }, packStub: true };
-		for (const child of children) root.remove(child);
-		parkedRoots.add(root);
-		parked.push({ root, children, userData });
+		patches.set(root, { userData: { ...userData, packRef: { ...ref, kids: descendantUuids(root), box: ref.box ?? boxOf(root) }, packStub: true }, children: [] });
 	}
-	return () => {
-		for (const { root, children, userData } of parked) {
-			parkedRoots.delete(root);
-			for (const child of children) root.add(child);
-			root.userData = userData;
-		}
-	};
+	return patches;
 }
 
 /** @param {any} ancestor @param {any} node */
@@ -921,7 +912,7 @@ export function kitMeshSource(mesh) {
  * @param {any} root @param {PackRef} ref @param {string} hash @param {any} scene
  */
 function attachCopy(root, ref, hash, scene) {
-	if (!root.userData.packStub || root.children.length || parkedRoots.has(root)) return false;
+	if (!root.userData.packStub || root.children.length) return false;
 	// still in the scene? (an ancestor walk, not a tree search per piece)
 	const group = get(objectsGroup);
 	let up = root.parent;
@@ -975,7 +966,7 @@ function pokeSoon() {
  * @param {any} root @returns {Promise<boolean>}
  */
 export function fillPackRef(root) {
-	if (!root?.userData?.packStub || parkedRoots.has(root)) return Promise.resolve(false);
+	if (!root?.userData?.packStub) return Promise.resolve(false);
 	const ref = packRefOf(root);
 	if (!ref) return Promise.resolve(false);
 	const inflight = filling.get(root.uuid);
@@ -1033,12 +1024,10 @@ function scan() {
 		if (node.userData.packStub) {
 			if (!node.children.length) {
 				fillPackRef(node);
-				if (!parkedRoots.has(node)) {
-					// 36 U9: a stub with no box (a file saved before 1.19) gets a 1 m block, so
-					// it can be seen, selected and recovered like every other
-					hollow.push({ stub: node, url: packRefUrl(ref), box: placeholderBoxOf(node) });
-					node.raycast = stubRaycast;
-				}
+				// 36 U9: a stub with no box (a file saved before 1.19) gets a 1 m block, so
+				// it can be seen, selected and recovered like every other
+				hollow.push({ stub: node, url: packRefUrl(ref), box: placeholderBoxOf(node) });
+				node.raycast = stubRaycast;
 			}
 		} else if (ref.hash && !fingerprints.has(ref.hash)) {
 			loadPackTemplate(packRefUrl(ref)).catch(() => {});

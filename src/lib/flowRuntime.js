@@ -142,7 +142,7 @@ import {
 // 37 (R6): variadic math/gate + the Switcher multiplexer (a leaf, no imports)
 import { rigGoal, rigStep, validVec } from './cameraRig.js'; // 37 (R8): a three leaf
 import { sprite2dRuntime, loadSprite2dRuntime, onSprite2dRuntime } from './sprite2d/sprite2dTick.js'; // 64-2d: a boot leaf (the runtime chunk stays lazy)
-import { runParkHooks } from './parkHooks.js'; // 68: extra parks (prop tracks), a leaf
+import { runParkHooks, outermostPark } from './parkHooks.js'; // 68: extra parks (prop tracks), a leaf
 import { INPUT_LETTERS, socketCount, opFolds, foldMath, foldGate, switcherItems, switcherHandle, switcherIndexOf, switcherRadioIndex } from './variadicNodes.js';
 import { blendSpeedWeights, smoothWeights, clipForSlot } from './tpanim/blendSpeed.js'; // 57 M3 (a leaf)
 import { newTracker, trackPose } from './avatars/locomotion.js'; // 57 M3: a stream-safe speed (a leaf)
@@ -3302,6 +3302,11 @@ export function resumeAnimation(uuid) {
  * suspended are left alone.
  */
 export function parkAnimatedAtBase() {
+	return sharedPark();
+}
+
+// fix-autosave-stamp-2: outermost-only (parkHooks.outermostPark) — see there for why
+const sharedPark = outermostPark(() => {
 	const parked = [...baseState.keys()].filter((uuid) => !suspended.has(uuid));
 	parked.forEach(suspendAnimation);
 	// 17-E: AUTHORED clips are a second animation runtime with its own base poses,
@@ -3323,10 +3328,7 @@ export function parkAnimatedAtBase() {
 	const unpark4 = parkJiggle();
 	// 68: the sequencer's property tracks (and any later runtime) through one registry
 	const unpark5 = runParkHooks();
-	let restored = false;
 	return () => {
-		if (restored) return;
-		restored = true;
 		parked.forEach(resumeAnimation);
 		unpark?.();
 		unpark2();
@@ -3334,7 +3336,7 @@ export function parkAnimatedAtBase() {
 		unpark4();
 		unpark5();
 	};
-}
+});
 
 /**
  * An external move (remote peer, undo, align-to-ground) just wrote the intended

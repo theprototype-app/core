@@ -17,10 +17,12 @@
 //                    keeps an ordinary copy, which is the honest degradation — it will
 //                    simply outlive the run on that peer)
 //   sessions       — `buildSessionPayload` filters them out of `objects`
-//   autosave       — `parkTransientObjects` DETACHES them for the duration of the GLTF
-//                    export (the parkAnimatedAtBase ritual: a hide would rely on
-//                    GLTFExporter's onlyVisible default, and a local hide is a delete for
-//                    every late joiner — the documented trap, backwards)
+//   autosave       — the GLTF export leaves them out of an EXPORT VIEW of the group
+//                    (exportView.js; a hide would rely on GLTFExporter's onlyVisible
+//                    default, and a local hide is a delete for every late joiner — the
+//                    documented trap, backwards). fix-autosave-stamp-2: they used to be
+//                    DETACHED from the live group across the async export, so a sync in
+//                    that window missed them and a delete in it was undone by the re-add
 //   undo           — the creator passes `history: false`; nothing here is recorded, and
 //                    `removeTransientObjects` deliberately does NOT record either
 //
@@ -71,20 +73,6 @@ export function transientObjects(group) {
 /** @param {any=} group */
 export function transientUuids(group) {
 	return transientObjects(group).map((object) => object.uuid);
-}
-
-/**
- * DETACH every transient object for the duration of a serialization, returning the
- * restore. The autosave path exports the whole group in one GLTF pass, so there is no
- * per-child filter to hook — this is the parkAnimatedAtBase shape, and like it the
- * restore MUST run in a `finally`.
- * @param {any=} group @returns {() => void}
- */
-export function parkTransientObjects(group) {
-	const root = group ?? get(objectsGroup);
-	const parked = transientObjects(root);
-	parked.forEach((object) => root.remove(object));
-	return () => parked.forEach((object) => root.add(object));
 }
 
 /**

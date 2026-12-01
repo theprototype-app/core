@@ -1043,7 +1043,7 @@
 						<button class="tbx-cmd mesh-part-select" title="Select this part's faces" onclick={() => faceEditNow()?.selectFacesOfPart(p.name)}>Select</button>
 						<button class="tbx-cmd mesh-part-add" title="Add the picked faces to this part" onclick={() => partAct('add', p.name)}>+</button>
 						<button class="tbx-cmd mesh-part-remove" title="Take the picked faces out of this part" onclick={() => partAct('remove', p.name)}>-</button>
-						<button class="tbx-cmd mesh-part-forget" title="Forget this part (the faces stay)" aria-label={`Forget ${p.name}`} onclick={() => partAct('forget', p.name)}><Icon name="x" size={12} /></button>
+						<button class="tbx-cmd mesh-part-forget" title="Forget this part (the faces stay)" aria-label={`Forget ${p.name}`} onclick={() => partAct('forget', p.name)}><Icon name="x" size={16} /></button>
 					</div>
 				{/each}
 				{#if partsInfo.lost.length}

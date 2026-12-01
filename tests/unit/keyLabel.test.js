@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach } from 'vitest';
-import { keyLabel, keyText, keyGlyphRun, setMacKeysForTest } from '../../src/lib/keyLabel.js';
+import { keyLabel, keyText, keyGlyphRun, keyHint, setMacKeysForTest } from '../../src/lib/keyLabel.js';
 import { readFileSync } from 'node:fs';
 
 // the registry cannot be imported in node (it pulls the scene stack), so its combos are read as text
@@ -112,5 +112,35 @@ describe('on a Mac', () => {
 		setMacKeysForTest(false);
 		expect(keyGlyphRun(keyLabel('Ctrl+Shift+S'))).toEqual({ glyphs: '', rest: 'Ctrl+Shift+S' });
 		expect(keyGlyphRun(undefined)).toEqual({ glyphs: '', rest: '' });
+	});
+
+	// mac-shortcut-labels-4: the one hint renderer. A stub element (the unit env has no DOM): what it ends up holding
+	it('keyHint puts a Mac hint glyph run in .key-glyphs and leaves every other hint one plain text node', () => {
+		/** @returns {any} */
+		const fake = () => {
+			/** @type {any} */
+			const el = { textContent: '', kids: /** @type {any[]} */ ([]), ownerDocument: { createElement: () => ({ className: '', textContent: '' }) } };
+			Object.defineProperty(el, 'textContent', { get: () => el.kids.map((/** @type {any} */ k) => (typeof k === 'string' ? k : k.textContent)).join(''), set: (v) => (el.kids = v ? [String(v)] : []) });
+			/** @param {any} n */ el.prepend = (n) => el.kids.unshift(n);
+			return el;
+		};
+		/** @param {any} el */ const shape = (el) => el.kids.map((/** @type {any} */ k) => (typeof k === 'string' ? k : `<${k.className}>${k.textContent}`));
+		setMacKeysForTest(true);
+		let el = fake();
+		keyHint(keyLabel('Ctrl+Shift+S'))(el);
+		expect(shape(el)).toEqual(['<key-glyphs>\u21E7\u2318', 'S']);
+		keyHint(keyLabel('Ctrl+K'))(el); // a re-run (the label changed) replaces, never appends
+		expect(shape(el)).toEqual(['<key-glyphs>\u2318', 'K']);
+		keyHint('Press keys')(el);
+		expect(shape(el)).toEqual(['Press keys']);
+		setMacKeysForTest(false);
+		el = fake();
+		keyHint(keyLabel('Ctrl+Shift+S'))(el);
+		expect(shape(el)).toEqual(['Ctrl+Shift+S']);
+		el = fake();
+		keyHint('\u21E71')(el); // a glyph written into a hint by hand is not split off a Mac either
+		expect(shape(el)).toEqual(['\u21E71']);
+		keyHint(undefined)(el);
+		expect(shape(el)).toEqual([]);
 	});
 });

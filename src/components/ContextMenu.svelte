@@ -4,7 +4,7 @@
 	import { rememberFocus } from '$lib/keyboardNav';
 	import ContextMenuItems from './ContextMenuItems.svelte';
 	import Icon from './ui/Icon.svelte';
-	import { keyLabel } from '$lib/keyLabel.js'; // mac-shortcut-labels
+	import { keyLabel, keyHint } from '$lib/keyLabel.js'; // mac-shortcut-labels
 	import { collectLeaves, rankMatches } from '$lib/menuFilter';
 	import { minimalScroll } from '$lib/ui/minimalScroll.js';
 	import { autofocusOk, typeToFocus } from '$lib/inputDevice';
@@ -538,7 +538,7 @@
 				{#if match.path.length}
 					<span class="ctx-match-path">{match.path.join(' ▸ ')} ▸ </span>
 				{/if}{match.item.label}
-				{#if match.item.hint}<span class="ctx-hint-inline">{keyLabel(match.item.hint)}</span>{/if}
+				{#if match.item.hint}<span class="ctx-hint-inline" {@attach keyHint(keyLabel(match.item.hint))}></span>{/if}
 			</div>
 		{/each}
 		{#if !matches.length}

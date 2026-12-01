@@ -48,7 +48,7 @@
 	// and keyboard. Hover-intent lives here: 120ms to open, 150ms to close.
 	import { tick } from 'svelte';
 	import Icon from './ui/Icon.svelte';
-	import { keyLabel } from '$lib/keyLabel.js'; // mac-shortcut-labels: Cmd / Option on a Mac
+	import { keyLabel, keyHint } from '$lib/keyLabel.js'; // mac-shortcut-labels: Cmd / Option on a Mac
 	import { rowIcon } from '$lib/ui/menuIcons.js';
 	import { minimalScroll } from '$lib/ui/minimalScroll.js';
 	export let items: any[] = [];
@@ -234,7 +234,7 @@
 				{/if}
 				<span class="flex-1">{item.label}</span>
 				{#if item.hint}
-					<span class="ctx-hint">{keyLabel(item.hint)}</span>
+					<span class="ctx-hint" {@attach keyHint(keyLabel(item.hint))}></span>
 				{/if}
 				<span class="ctx-chev" aria-hidden="true">▸</span>
 			</span>
@@ -290,10 +290,10 @@
 				<span class="flex-1">{item.label}</span>
 				{#if item.hint && item.hoverHint}
 					<!-- uir-polish F3: a row that MOVES its window says so while it is hovered / highlighted -->
-					<span class="ctx-hint ctx-hint-rest">{keyLabel(item.hint)}</span>
+					<span class="ctx-hint ctx-hint-rest" {@attach keyHint(keyLabel(item.hint))}></span>
 					<span class="ctx-hint ctx-hint-hover" data-ctx-hover-hint>{item.hoverHint}</span>
 				{:else if item.hint}
-					<span class="ctx-hint">{keyLabel(item.hint)}</span>
+					<span class="ctx-hint" {@attach keyHint(keyLabel(item.hint))}></span>
 				{/if}
 				{#if item.rowActions}
 					<span class="ctx-actions">

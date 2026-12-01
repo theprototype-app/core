@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { keyLabel, keyGlyphRun } from '$lib/keyLabel.js'; // mac-shortcut-labels: Cmd / Option on a Mac
+	import { keyLabel, keyHint } from '$lib/keyLabel.js'; // mac-shortcut-labels: Cmd / Option on a Mac
 	import { backClose } from '$lib/backStack.js'; // phone-polish: Android Back closes it
 	import { edgeFade } from '$lib/ui/edgeFade.js'; // 98-int UI-6: the edge with more rows fades (the scroll cue)
 	import Icon from '../ui/Icon.svelte';
@@ -252,10 +252,9 @@
 	}
 </script>
 
-<!-- mac-shortcut-labels-3: a menu-row hint; on a Mac its modifier glyphs get their own span (.side-glyphs) -->
+<!-- mac-shortcut-labels-3: a menu-row hint; its glyphs are drawn by the shared keyHint attachment (-4) -->
 {#snippet hint(combo: string)}
-	{@const run = keyGlyphRun(keyLabel(combo))}
-	<span class="side-hint">{#if run.glyphs}<span class="side-glyphs">{run.glyphs}</span>{/if}{run.rest}</span>
+	<span class="side-hint" {@attach keyHint(keyLabel(combo))}></span>
 {/snippet}
 
 <!-- 94: the logo IS the menu button. Open state = accent ring. -->
@@ -661,12 +660,6 @@
 		color: var(--text-faint);
 		font-family: var(--font-ui-mono);
 		font-size: var(--fs-badge);
-	}
-	/* mac-shortcut-labels-3: on a Mac the modifier glyphs are drawn in the UI sans stack: the mono stack's
-	   fallback glyphs sat smaller than the letter. Off a Mac there are no glyphs and this
-	   span is never rendered */
-	.side-glyphs {
-		font-family: var(--font-ui);
 	}
 	.side-label {
 		padding: 8px 10px 4px;

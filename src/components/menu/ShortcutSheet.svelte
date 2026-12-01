@@ -4,7 +4,7 @@
 	// what the keys actually do. The scope that had the keyboard when `?` was pressed is
 	// listed first and marked; the rest follow in a fixed order.
 	import { cheatSheetOpen, shortcuts } from '$lib/shortcuts';
-	import { keyLabel, keyText } from '$lib/keyLabel.js'; // mac-shortcut-labels: Cmd / Option on a Mac
+	import { keyLabel, keyText, keyHint } from '$lib/keyLabel.js'; // mac-shortcut-labels: Cmd / Option on a Mac
 	import { lastScope, scopeLabel, SCOPE_LABELS } from '$lib/keyScope';
 	import { minimalScroll } from '$lib/ui/minimalScroll.js';
 
@@ -147,7 +147,7 @@
 								{#each group.rows as row (row.id)}
 									<div class="sheet-row" data-shortcut-id={row.id}>
 										<span class="sheet-keys">
-											{#each parts(keyLabel(row.keys)) as part, i (i)}<kbd>{part}</kbd>{/each}
+											{#each parts(keyLabel(row.keys)) as part, i (i)}<kbd {@attach keyHint(part)}></kbd>{/each}
 										</span>
 										<span class="sheet-label">{row.label}</span>
 									</div>

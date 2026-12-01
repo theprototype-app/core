@@ -1,5 +1,5 @@
 <script>
-	import { keyLabel, keyText } from '$lib/keyLabel.js'; // mac-shortcut-labels: Cmd / Option on a Mac
+	import { keyLabel, keyText, keyHint } from '$lib/keyLabel.js'; // mac-shortcut-labels: Cmd / Option on a Mac
 	import { viewportHasKeys } from '$lib/keyScope'; // 36 U11
 	import { tabEditsMesh } from '$lib/keyboardNav'; // 53 A3
 	// Desktop mesh-edit toolbar (135 -> 144 pinned strip -> CL-B B5 floating
@@ -1638,7 +1638,7 @@
 					</div>
 					{#each section.rows as [keys, what] (keys)}
 						<div class="flex items-baseline justify-between gap-3 py-0.5">
-							<span class="shrink-0 font-mono text-accent-text">{keys}</span>
+							<span class="shrink-0 font-mono text-accent-text" {@attach keyHint(keys)}></span>
 							<span class="text-right text-text-2">{what}</span>
 						</div>
 					{/each}

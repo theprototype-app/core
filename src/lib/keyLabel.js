@@ -127,3 +127,26 @@ export function keyGlyphRun(label) {
 	const n = s.match(/^[⌃⌥⇧⌘]*/)?.[0].length ?? 0;
 	return { glyphs: s.slice(0, n), rest: s.slice(n) };
 }
+
+/**
+ * mac-shortcut-labels-4: THE one renderer of a shortcut HINT's text, as an attachment on the element that shows it
+ * (`<span class="ctx-hint" {@attach keyHint(keyLabel(combo))}></span>`, the element left empty). On a Mac the
+ * leading glyph run goes in a `.key-glyphs` span (the global rule in styles/ui.utilities.css sets it in the UI sans
+ * stack: the mono stack's fallback ⌘ draws smaller than the letter); the rest stays in the element's own font.
+ * Off a Mac nothing is split: the element holds the same single text node it always did. An attachment, not a
+ * component, so it lives in this zero-import leaf every caller already loads (a component was a chunk file of its
+ * own, over the export file ceiling). Text only, never markup.
+ * @param {string | null | undefined} label @returns {(el: Element) => void}
+ */
+export function keyHint(label) {
+	return (el) => {
+		const { glyphs, rest } = isMacKeys() ? keyGlyphRun(label) : { glyphs: '', rest: String(label ?? '') };
+		el.textContent = rest;
+		if (glyphs) {
+			const span = el.ownerDocument.createElement('span');
+			span.className = 'key-glyphs';
+			span.textContent = glyphs;
+			el.prepend(span);
+		}
+	};
+}

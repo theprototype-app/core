@@ -53,6 +53,22 @@ const create = (page, cmd) => page.evaluate((c) => window.__tp.test.v1.commandsH
 const blur = (page) => page.evaluate(() => /** @type {HTMLElement} */ (document.activeElement)?.blur?.());
 
 /** read the five labels (and the exception) on one page; leaves every surface closed */
+// mac-shortcut-labels-4: how a hint element draws its glyphs. `g` = the text of its .key-glyphs span(s) (the ONE
+// shared KeyHint class), `sans` = every such span is in a non-mono stack, `loose` = it starts with a modifier
+// glyph that is NOT inside .key-glyphs (a hint that skipped the shared renderer).
+const GLYPH_SRC = '^[\\u2303\\u2325\\u21E7\\u2318]';
+function glyphInfo(el, src) {
+	const spans = [...el.querySelectorAll('.key-glyphs')];
+	const first = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, { acceptNode: (n) => (n.textContent.trim() ? 1 : 3) }).nextNode();
+	return {
+		g: spans.map((s) => s.textContent).join(''),
+		sans: spans.length > 0 && spans.every((s) => !/mono/i.test(getComputedStyle(s).fontFamily)),
+		loose: !!first && new RegExp(src).test(first.textContent.trim()) && !first.parentElement.closest('.key-glyphs')
+	};
+}
+const glyphsOf = (loc) => loc.evaluate((el, [fn, src]) => new Function('return ' + fn)()(el, src), [glyphInfo.toString(), GLYPH_SRC]);
+const glyphsAll = (page, sel) => page.evaluate(([sel, fn, src]) => [...document.querySelectorAll(sel)].map((el) => ({ t: el.textContent.trim(), ...new Function('return ' + fn)()(el, src) })), [sel, glyphInfo.toString(), GLYPH_SRC]);
+
 async function readLabels(page) {
 	const out = {};
 	// 1 — Save scene: a named scene, dirty, with the Explorer mounted
@@ -71,7 +87,18 @@ async function readLabels(page) {
 	await set(page, 'closeMenu', false);
 	await page.waitForSelector('#open-command-palette .side-hint', { timeout: 5000 });
 	out.search = (await page.locator('#open-command-palette .side-hint').textContent())?.trim();
+	out.gSearch = await glyphsOf(page.locator('#open-command-palette .side-hint'));
 	await set(page, 'closeMenu', true);
+
+	// 2b — a ContextMenu row (the viewport menu's Undo), mac-shortcut-labels-4
+	await page.evaluate(() => window.__tp.test.v1.viewportMenu.set({ x: 260, y: 160, point: [0, 0, 0] }));
+	const undoRow = page.locator('[role="menuitem"]').filter({ hasText: 'Undo' }).first().locator('.ctx-hint');
+	await undoRow.waitFor({ timeout: 5000 });
+	out.ctx = (await undoRow.textContent())?.trim();
+	out.gCtx = await glyphsOf(undoRow);
+	out.gCtxAll = await glyphsAll(page, '.ctx-hint');
+	await page.evaluate(() => window.__tp.test.v1.viewportMenu.set(null));
+	await page.waitForTimeout(300);
 
 	// 3 — a palette row
 	await set(page, 'commandPaletteOpen', true);
@@ -80,6 +107,7 @@ async function readLabels(page) {
 	const row = page.locator('#command-palette-list [data-command="shortcut:objects.duplicate"] .cp-keys').first();
 	await row.waitFor({ timeout: 5000 });
 	out.palette = (await row.textContent())?.trim();
+	out.gPalette = await glyphsOf(row);
 	await set(page, 'commandPaletteOpen', false);
 
 	// 4 — Settings > Shortcuts
@@ -90,6 +118,8 @@ async function readLabels(page) {
 	out.settings = (await undoKeys.textContent())?.trim();
 	out.focus = (await page.locator('[data-shortcut="view.focus"] .sc-keys').first().textContent().catch(() => ''))?.trim();
 	out.settingsKeys = (await page.locator('.sc-keys').allTextContents()).map((t) => t.trim()).filter((t) => t && t !== 'Not set');
+	out.gSettings = await glyphsOf(undoKeys);
+	out.gSettingsAll = await glyphsAll(page, '.sc-keys');
 	await set(page, 'settingsOpen', false);
 
 	// 5 — the shortcut sheet
@@ -97,6 +127,8 @@ async function readLabels(page) {
 	const kbd = page.locator('.sheet-row[data-shortcut-id="objects.select-all"] .sheet-keys kbd');
 	await kbd.first().waitFor({ timeout: 5000 });
 	out.sheet = (await kbd.allTextContents()).map((s) => s.trim());
+	out.gSheet = await glyphsOf(kbd.first());
+	out.gSheetAll = await glyphsAll(page, '.sheet-keys kbd');
 	await set(page, 'shortcutsRegistry.cheatSheetOpen', false);
 	await page.waitForTimeout(300);
 
@@ -113,6 +145,7 @@ async function readLabels(page) {
 		return all;
 	});
 	out.hints = await page.evaluate(() => [...document.querySelectorAll('kbd, .side-hint, .ctx-hint')].map((el) => (el.textContent || '').trim()).filter(Boolean));
+	out.gBurgerAll = await glyphsAll(page, '.side-hint');
 	await set(page, 'closeMenu', true);
 	return out;
 }
@@ -137,6 +170,14 @@ h.run(async () => {
 	const badOrder = keyed.filter((t) => /[\u2318][\u2303\u2325\u21E7]|[\u21E7][\u2303\u2325]|[\u2325][\u2303]|\uFE0F/.test(t));
 	h.check(mac.hints.length >= 2 && mac.settingsKeys.length > 30 && wordy.length === 0 && badOrder.length === 0, `1.8 Mac: all ${mac.hints.length} burger hints and ${mac.settingsKeys.length} Settings > Shortcuts keys are glyphs in Apple order, text not emoji (${JSON.stringify(wordy.concat(badOrder).slice(0, 5))})`);
 	h.check(mac.hints.includes('\u21E7\u2318S'), `1.9 Mac: the burger's Save as row reads Shift then Command (${JSON.stringify(mac.hints.slice(0, 8))})`);
+	// mac-shortcut-labels-4: every surface draws its glyph run through the ONE shared class, in the sans stack
+	h.check(mac.ctx === '\u2318Z', `1.10 Mac: the viewport ContextMenu's Undo row says ⌘Z (${JSON.stringify(mac.ctx)})`);
+	const surfaces = { burger: [mac.gSearch, '\u2318'], contextMenu: [mac.gCtx, '\u2318'], palette: [mac.gPalette, '\u2318'], settings: [mac.gSettings, '\u2318'], sheet: [mac.gSheet, '\u2318'] };
+	const offShared = Object.entries(surfaces).filter(([, [gi, want]]) => !(gi && gi.g === want && gi.sans && !gi.loose)).map(([k, [gi]]) => k + ':' + JSON.stringify(gi));
+	h.check(offShared.length === 0, `1.11 Mac: burger, ContextMenu row, palette, Settings > Shortcuts and the sheet each draw the Command glyph in .key-glyphs, sans (${JSON.stringify(offShared)})`);
+	const looseAll = [...mac.gBurgerAll, ...mac.gCtxAll, ...mac.gSettingsAll, ...mac.gSheetAll].filter((gi) => gi.loose || (gi.g && !gi.sans));
+	const withGlyphs = [...mac.gBurgerAll, ...mac.gCtxAll, ...mac.gSettingsAll, ...mac.gSheetAll].filter((gi) => gi.g).length;
+	h.check(withGlyphs > 30 && looseAll.length === 0, `1.12 Mac: all ${withGlyphs} glyph hints on those surfaces sit in the shared class, none outside it (${JSON.stringify(looseAll.slice(0, 5))})`);
 
 	// ---- each label's Cmd form works ----
 	// 2.1 Meta+S saves the open scene (dirty -> clean)
@@ -186,6 +227,8 @@ h.run(async () => {
 	h.check(lin.palette === 'Ctrl+D', `3.3 Linux: palette row unchanged (${JSON.stringify(lin.palette)})`);
 	h.check(lin.settings === 'Ctrl+Z', `3.4 Linux: Settings > Shortcuts unchanged (${JSON.stringify(lin.settings)})`);
 	h.check(JSON.stringify(lin.sheet) === '["Ctrl","A"]', `3.5 Linux: shortcut sheet unchanged (${JSON.stringify(lin.sheet)})`);
+	const linAll = [lin.gSearch, lin.gCtx, lin.gPalette, lin.gSettings, lin.gSheet, ...lin.gBurgerAll, ...lin.gCtxAll, ...lin.gSettingsAll, ...lin.gSheetAll];
+	h.check(lin.ctx === 'Ctrl+Z' && linAll.length > 30 && linAll.every((gi) => gi.g === ''), `3.10 Linux: the ContextMenu Undo row reads Ctrl+Z and none of ${linAll.length} hints has a .key-glyphs span (${JSON.stringify(lin.ctx)})`);
 	h.check(lin.focus === 'Ctrl+Space', `3.6 Linux: focus mode unchanged (${JSON.stringify(lin.focus)})`);
 	const linMac = lin.corpus.filter((t) => /\bCmd\b|\bOption\+|⌘/.test(t));
 	h.check(lin.corpus.length > 20 && linMac.length === 0, `3.7 Linux: none of ${lin.corpus.length} labels names Cmd / Option (${JSON.stringify(linMac.slice(0, 5))})`);

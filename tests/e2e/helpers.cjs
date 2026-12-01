@@ -1179,6 +1179,20 @@ async function closePeer(peer) {
 	await peer.ctx.close();
 }
 
+/**
+ * FIXTURE MISSING (mac-skip-is-red-sweep, claude:9 ruling 1 Dec): a suite whose fixture, build or env is not
+ * there has proved nothing, so it is RED, never `SKIP ... ALL PASS` rc 0 (scene-load passed every battery that
+ * way without opening its castle). Prints `FIXTURE MISSING <what>` and exits 2 (1 = a check failed, 2 = the
+ * suite could not run). Playwright kills a launched browser when the process exits. scripts/check-e2e.cjs
+ * flags a SKIP line followed by a clean return / exit(0) before any check, so a new one cannot land.
+ * @param {string} what the fixture or env var, and where it was looked for
+ * @returns {never} */
+function fixtureMissing(what) {
+	console.log('FIXTURE MISSING ' + what);
+	console.log('1 FAILURES (the suite ran no check: nothing was proved)');
+	process.exit(2);
+}
+
 /** Close up and exit with the right code. */
 async function finish(browser) {
 	// collect before the browser goes away
@@ -1743,4 +1757,4 @@ async function paneHandleClick(page, sel, opts = {}) {
 	await page.locator('[role=menu] [role=menuitem]', { hasText: /^\s*Hide\b/ }).first().click();
 }
 
-module.exports = { t, URL, toast, toastShown, paneHandleClick, coverageKey, openDial, GPU_ARGS, N6_UA, PATIENT_CLICK_MS, BATTERY_CI, LEAN_DRAW, SLOW_RUNNER_FPS, ciTimeout, ciWait, APPROVE_LABEL, approveButton, watchPress, check, launch, setupPage, setupPageQuiet, connect, leavePlay, eventually, caughtUp, eventuallyAfter, projectPoint, freshReload, answerRestore, closePeer, finish, run, installModule, moduleZipPath, makeCollectibleChains, pageErrors, externalErrors, grabFrame, centeredClip, frameDelta, framePixelsOffColor, AUDIO_ARGS, audioMetrics, renderOffline, envelopeDelta, routeSkies, SKIES_DIR, openWsMode };
+module.exports = { t, URL, toast, toastShown, paneHandleClick, coverageKey, openDial, GPU_ARGS, N6_UA, PATIENT_CLICK_MS, BATTERY_CI, LEAN_DRAW, SLOW_RUNNER_FPS, ciTimeout, ciWait, APPROVE_LABEL, approveButton, watchPress, check, launch, setupPage, setupPageQuiet, connect, leavePlay, eventually, caughtUp, eventuallyAfter, projectPoint, freshReload, answerRestore, closePeer, finish, fixtureMissing, run, installModule, moduleZipPath, makeCollectibleChains, pageErrors, externalErrors, grabFrame, centeredClip, frameDelta, framePixelsOffColor, AUDIO_ARGS, audioMetrics, renderOffline, envelopeDelta, routeSkies, SKIES_DIR, openWsMode };

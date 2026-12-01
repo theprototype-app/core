@@ -99,7 +99,7 @@ h.run(async () => {
 	console.log('== 3 a group and an animated model reach a late joiner deformed');
 	const ids = [];
 	for (const [name, kind, x] of [['G box', 'Box', -4], ['G cone', 'Cone', -5.5]]) ids.push(await primitive(A.page, { primitive: kind, name, position: [x, 0.5, 0] }));
-	await tool(A.page, 'group_objects', { objects: ids, name: 'Pair' });
+	await tool(A.page, 'group_objects', { memberUuids: ids, name: 'Pair' });
 	const pair = await A.page.evaluate(() => window.__lx.byName('Pair'));
 	await lat(A.page, 'latticeActions', 'addLattice', pair, { n: [4, 2, 2] });
 	await lat(A.page, 'latticeActions', 'presetLattice', pair, 'bend', 0.8, 'x');

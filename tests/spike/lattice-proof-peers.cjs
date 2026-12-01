@@ -227,9 +227,9 @@ h.run(async () => {
 	const hashA = await A.page.evaluate((u) => window.__lx.positionsHash(u), ball);
 	await h.eventually(() => B.page.evaluate((u) => ({ ...window.__lx.positionsHash(u), lattice: !!window.__lx.block(u) }), ball), (r) => r.hash === hashA.hash && !r.lattice, '4.1 Apply on a built shape: B holds the same baked mesh and no lattice', 20000);
 	const geo = applyMsgs.find((m) => m.type === 'meshgeo');
-	console.log(`INFO bytes: Apply on a built shape (${hashA.floats / 3} soup vertices) = meshgeo ${geo?.bytes} B + lattice:null ${applyMsgs.find((m) => m.parameter === 'lattice')?.bytes} B (route ${applied?.route}); channel ${a1.bytes - a0.bytes} B`);
+	console.log(`INFO bytes: Apply on a built shape (${hashA.floats / 3} soup vertices) = meshgeo ${geo?.bytes} B + lattice:null ${applyMsgs.find((m) => m.parameter === 'lattice')?.bytes} B (${applied?.meshes} mesh); channel ${a1.bytes - a0.bytes} B`);
 
-	// a model: Apply sends no geometry, each peer bakes its own parse
+	// a model: every mesh is a mesh commit (the spike sent no geometry and each peer baked its own parse)
 	const bytes = await A.page.evaluate(
 		() =>
 			new Promise((resolve) => {
@@ -278,8 +278,8 @@ h.run(async () => {
 	const b1 = await wire();
 	const bakeMsgs = await msgs((m) => isLat(m) || m.type === 'meshgeo' || /object/.test(m.type));
 	const hashLampA = await A.page.evaluate((u) => window.__lx.positionsHash(u), lamp);
-	await h.eventually(() => B.page.evaluate((u) => ({ ...window.__lx.positionsHash(u), lattice: !!window.__lx.block(u) }), lamp), (r) => r.hash === hashLampA.hash && !r.lattice, '4.5 Apply on a model: B baked ITS OWN copy to the same positions, and no geometry travelled', 20000);
-	console.log(`INFO bytes: Apply on a model (${hashLampA.floats / 3} vertices) = ${JSON.stringify(bakeMsgs)} (route ${applied2?.route}); channel ${b1.bytes - b0.bytes} B in 1.5 s (idle ${Math.round(idlePerSec * 1.5)})`);
+	await h.eventually(() => B.page.evaluate((u) => ({ ...window.__lx.positionsHash(u), lattice: !!window.__lx.block(u) }), lamp), (r) => r.hash === hashLampA.hash && !r.lattice, '4.5 Apply on a model: B holds the same baked meshes and no lattice (111 core: each mesh travels as a mesh commit; the spike had each peer bake its own parse)', 20000);
+	console.log(`INFO bytes: Apply on a model (${hashLampA.floats / 3} vertices) = ${JSON.stringify(bakeMsgs)} (${applied2?.meshes} meshes); channel ${b1.bytes - b0.bytes} B in 1.5 s (idle ${Math.round(idlePerSec * 1.5)})`);
 
 	// ---- 5 a late joiner and a saved session ---------------------------------------------------------------------
 	const cone = await primitive(A.page, { primitive: 'Cone', name: 'Kept', position: [-3, 1, 0] });

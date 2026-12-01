@@ -74,12 +74,12 @@ function findObject(ref) {
 	return group?.getObjectByProperty('uuid', want) ?? group?.children.find((/** @type {any} */ c) => c.name === want) ?? group?.getObjectByName(want) ?? null;
 }
 
-/** the block in the tool's words @param {any} o */
-function describe(o) {
+/** the block in the tool's words @param {any} o @param {any} C latticeCore */
+function describe(o, C) {
 	const lat = o.userData.lattice;
 	if (!lat) return { object: o.uuid, name: o.name, lattice: null };
 	// made with a newer version: kept on the object, not drawn, not editable here
-	if (!Array.isArray(lat.p) || !Array.isArray(lat.n) || !lat.box) return { object: o.uuid, name: o.name, lattice: 'newer', note: NEWER };
+	if (C.latticeIsNewer(lat) || !Array.isArray(lat.p) || !Array.isArray(lat.n) || !lat.box) return { object: o.uuid, name: o.name, lattice: 'newer', note: NEWER };
 	const moved = [];
 	for (let i = 0; i < lat.p.length; i += 3) if (lat.p[i] || lat.p[i + 1] || lat.p[i + 2]) moved.push(i / 3);
 	return {
@@ -156,10 +156,10 @@ export async function latticeTool(name, args) {
 			const leftOut = L.latticeLeftOut(uuid);
 			if (a.apply === true) {
 				const r = await L.applyLattice(uuid, { quiet: true });
-				if (!r.ok) return { ...describe(o), applied: false, why: r.why, note: 'shaped, not baked: the lattice is still on the object' };
+				if (!r.ok) return { ...describe(o, C), applied: false, why: r.why, note: 'shaped, not baked: the lattice is still on the object' };
 				return { object: uuid, applied: true, meshes: r.meshes, ...(leftOut ? { leftOut } : {}), note: 'shaped and baked into the mesh. One undo step.' };
 			}
-			return { ...describe(o), made: !had, ...(leftOut ? { leftOut } : {}), note: 'non-destructive: the mesh is untouched (apply: true bakes it). take_photo shows it. One undo step.' };
+			return { ...describe(o, C), made: !had, ...(leftOut ? { leftOut } : {}), note: 'non-destructive: the mesh is untouched (apply: true bakes it). take_photo shows it. One undo step.' };
 		} finally {
 			if (own) H.endHistoryBatch('Deform');
 		}
@@ -167,7 +167,7 @@ export async function latticeTool(name, args) {
 
 	if (name === 'shape_form') {
 		const op = String(a.op ?? '');
-		if (op === 'list') return describe(o);
+		if (op === 'list') return describe(o, C);
 		if (!o.userData.lattice) return { error: '"' + o.name + '" has no lattice yet: deform_shape {object} first' };
 		const lat = C.normalizeLattice(o.userData.lattice);
 		if (!lat) return { error: 'its lattice cannot be read' };
@@ -187,7 +187,7 @@ export async function latticeTool(name, args) {
 			}
 			const saved = L.saveLatticeForm(uuid, nm, offsets);
 			if (!saved) return { error: 'an object keeps at most ' + C.FORMS_MAX + ' forms' };
-			return { ...describe(o), saved: nm, note: 'apply it with op apply, or key it: key_object {keys: [{t, form: "' + nm + '"}]}' };
+			return { ...describe(o, C), saved: nm, note: 'apply it with op apply, or key it: key_object {keys: [{t, form: "' + nm + '"}]}' };
 		}
 		if (op === 'apply') {
 			const nm = String(a.name ?? '').trim().toLowerCase();
@@ -198,7 +198,7 @@ export async function latticeTool(name, args) {
 		}
 		if (op === 'delete') {
 			if (!L.deleteLatticeForm(uuid, String(a.name ?? ''))) return { error: 'no form "' + a.name + '" (it has: ' + L.latticeFormsOf(uuid).join(', ') + ')' };
-			return describe(o);
+			return describe(o, C);
 		}
 		return { error: 'op: save, apply, delete or list' };
 	}

@@ -85,8 +85,9 @@ h.run(async () => {
 
 	console.log('\n=== 3. calibrate: the bottle is 0.30 m tall ===');
 	const cal = await req('assets', { action: 'reference', reference: { id: add.id, calibrate: { a: [R.BOTTLE_AXIS * k, R.BOTTLE_BOTTOM * k], b: [R.BOTTLE_AXIS * k, R.BOTTLE_TOP * k], metres: 0.3, size: side } } });
-	const mpp = 0.3 / ((R.BOTTLE_BOTTOM - R.BOTTLE_TOP) * k);
-	h.check(cal.ok === true && R.near(cal.metresPerPixel, mpp, mpp * 0.002), '3. calibrate: metres per pixel ' + cal.metresPerPixel + ' (want ' + mpp.toPrecision(5) + ') ' + short(cal.error ?? cal.changed));
+	// the answer's metresPerPixel is per pixel of the default 1024 picture (768 x 1024), whatever size was sent
+	const mpp = 0.3 / ((R.BOTTLE_BOTTOM - R.BOTTLE_TOP) * (1024 / 800));
+	h.check(cal.ok === true && R.near(cal.metresPerPixel, mpp, mpp * 0.002), '3. calibrate: metres per pixel ' + cal.metresPerPixel + ' (want ' + mpp.toPrecision(5) + ', the 1024 picture; sent ' + side + ') ' + short(cal.error ?? cal.changed));
 
 	console.log('\n=== 4. the lathe from the side view, snapped (rows 4 + 5) ===');
 	const wide = R.bottleSide(side, 3);
@@ -96,8 +97,9 @@ h.run(async () => {
 	const sn = lathe.on?.snapped;
 	h.check(sn && sn.moved >= sn.of - 4 && sn.moved > 10 && sn.meanPixels > 2 && sn.meanPixels < 4, '4. snap moved the points placed by eye onto the edge, about 3 px each (' + short(sn) + ')');
 	h.check(R.near(lathe.on?.heightMetres, 0.3, 0.002) && R.near(lathe.on?.radiusMetres, 0.3 * 110 / 650, 0.002), '4. 0.30 m tall, radius ' + lathe.on?.radiusMetres + ' m (true ' + (0.3 * 110 / 650).toFixed(4) + ')');
-	const box = lid ? await R.worldBox(page, lid) : null;
-	h.check(box && R.near(box.max[1] - box.min[1], 0.3, 0.003) && R.near(box.max[0] - box.min[0], 0.6 * 110 / 650, 0.004), '4. in the scene: ' + (box ? (box.max[0] - box.min[0]).toFixed(4) + ' x ' + (box.max[1] - box.min[1]).toFixed(4) : '?') + ' m (true 0.1015 x 0.3000)');
+	// the reference stands facing the view (tilted like the camera), so the lathe is measured in its own frame
+	const own = lid ? await R.ownSize(page, lid) : null;
+	h.check(own && R.near(own[1], 0.3, 0.003) && R.near(own[0], 0.6 * 110 / 650, 0.004) && R.near(own[2], own[0], 0.003), '4. in the scene: ' + (own ? own.map((v) => v.toFixed(4)).join(' x ') : '?') + ' m (true 0.1015 x 0.3000 x 0.1015)');
 	const mask = lid ? await call('screenshot', { reference: { id: add.id, overlay: lid, mask: true } }, 'read') : null;
 	const m = url(mask) && pic ? await R.iou(page, url(mask), pic) : null;
 	h.check(m && m.iou >= 0.98, '4. the lathe over the picture: IoU >= 0.98 (' + short(m) + ')');

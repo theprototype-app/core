@@ -174,6 +174,22 @@ const worldBox = (page, uuid) =>
 		return { min: b.min.toArray(), max: b.max.toArray(), type: o.userData?.vector ? 'vector' : String(o.geometry?.type ?? o.type) };
 	}, uuid);
 
+/** an object's size in its OWN frame (geometry box times its world scale): a turned object's world box is larger
+ * @param {any} page @param {string} uuid @returns {Promise<number[] | null>} */
+const ownSize = (page, uuid) =>
+	page.evaluate((u) => {
+		const s = window.__tp.test.v1;
+		/** @type {any} */ let g;
+		s.objectsGroup.subscribe((/** @type {any} */ x) => (g = x))();
+		const o = g?.getObjectByProperty('uuid', u);
+		if (!o?.geometry) return null;
+		o.updateWorldMatrix(true, false);
+		o.geometry.computeBoundingBox();
+		const size = o.geometry.boundingBox.getSize(new s.THREE.Vector3());
+		const scale = new s.THREE.Vector3().setFromMatrixScale(o.matrixWorld);
+		return [size.x * scale.x, size.y * scale.y, size.z * scale.z];
+	}, uuid);
+
 /** the newest toasts' texts @param {any} page */
 const toasts = (page) =>
 	page.evaluate(() => {
@@ -270,4 +286,4 @@ async function addBottle(page, o = {}) {
 	);
 }
 
-module.exports = { ARROW, HOLE, FLAT, outline, holeRing, addArrow, rowOf, pixelsOf, iou, diff, worldBox, toasts, press, askState, near, BOTTLE_AXIS, BOTTLE_BOTTOM, BOTTLE_TOP, BOTTLE_SIDE, bottleSide, bottleToLibrary, addBottle };
+module.exports = { ARROW, HOLE, FLAT, outline, holeRing, addArrow, rowOf, pixelsOf, iou, diff, worldBox, ownSize, toasts, press, askState, near, BOTTLE_AXIS, BOTTLE_BOTTOM, BOTTLE_TOP, BOTTLE_SIDE, bottleSide, bottleToLibrary, addBottle };

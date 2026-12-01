@@ -104,7 +104,7 @@ h.run(async () => {
 		console.log('\n=== 2. the lathe, snapped (rows 4 + 5) ===');
 		const lathe = json(await req('create_lathe', { name: 'Bottle', profile: R.bottleSide(side, 3), on: { ...facts.on, axis: R.BOTTLE_AXIS * k, snap: true } }));
 		const lid = lathe.created?.[0]?.uuid;
-		const mpp = 0.6 / side;
+		const mpp = 0.6 / (600 * k); // 0.6 m across the picture's 600 * k pixels
 		h.check(!!lid && lathe.on?.reference === ref.id && lathe.changed?.counts?.created === 1, '2. create_lathe {on: {reference, axis, snap}}: one call (' + short({ created: lathe.created, on: lathe.on, error: lathe.error }) + ')');
 		h.check(lathe.on?.snapped?.moved > 10 && R.near(lathe.on?.heightMetres, 650 * k * mpp, 0.003) && R.near(lathe.on?.radiusMetres, 110 * k * mpp, 0.002), '2. snapped, and the bottle\'s size at the picture\'s scale (' + short(lathe.on) + ')');
 		let box = null;

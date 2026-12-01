@@ -234,6 +234,7 @@
 	import { sessionVolumes, isSessionVolumeId } from '$lib/sessionVolumeState';
 	const sessionRuntime = () => import('$lib/sessionVolumes');
 	import { formatBytes, SHARE_SCOPE_LABELS } from '$lib/sessionVolumeCore';
+	import { fromPeer, sharerName, keptAsText, downloadName, downloadAsks, downloadQuestion, downloadQuestionMany, cleanFileName, cleanLabel } from '$lib/shareDownload';
 	// ROADMAP 22 R4 — WHO IS IN THIS SCENE, on the card. The session is the mesh and every
 	// peer in it carries a scene tag (peerScenes); a scene card reads the tags for the scene
 	// it stands for and says who is standing there, you included, and offers to JOIN them.
@@ -749,6 +750,20 @@
 		if (!o.name && !o.id) return '';
 		return o.name || 'peer ' + String(o.id ?? '').slice(0, 4);
 	}
+
+	/**
+	 * Who a Library row came from, '' for our own files and for cards that are views of something else
+	 * (a pack, the Scene manifest, a mounted project, the bin). The rules live in shareDownload.js; this
+	 * is only the wording. A row somebody shared without a name still says it came from someone.
+	 */
+	function fromLabel(item: any) {
+		if (!item || item.packEntry || item.sceneEntry || item.volumeItem || item.deletedEntry || !fromPeer(item)) return '';
+		return sharerName(item) || 'another participant';
+	}
+	/** a row from somebody else that is stored as text although its name says another kind */
+	const keptText = (item: any) => !!item && !item.remoteItem && !!fromLabel(item) && keptAsText(item, kindOf(String(item.name ?? '')));
+	const fromTitle = (item: any) =>
+		'Shared by ' + fromLabel(item) + (keptText(item) ? '. Kept as text: it downloads with .txt added.' : '');
 
 	/**
 	 * R22 round 2 (user) — THE MUTED TREATMENT, in one place because it lands on four
@@ -3368,6 +3383,8 @@
 		/** Cancel is an ANSWER too, once the question has MOVED the user to ask it */
 		cancel?: () => void;
 		noSettings?: boolean;
+		/** the keyboard starts on Cancel: a question where Enter must not be the risky answer */
+		focusNo?: boolean;
 	};
 	let confirmStrip = $state<ConfirmSpec | null>(null);
 	/**
@@ -3450,8 +3467,8 @@
 		if (choice === 'share') showToast(`Sharing ${n} file${n === 1 ? '' : 's'} with the session`);
 	}
 	/** focus the answer, so Enter confirms and Esc has a handler inside the strip to reach */
-	function focusConfirmBtn(node: HTMLElement) {
-		node.focus();
+	function focusConfirmBtn(node: HTMLElement, on: boolean = true) {
+		if (on) node.focus();
 	}
 	/** mac-keyboard-path-2: the SHARE ASK is not something you pressed — it arrives with a connect or a batch of new files,
 	 * and an Explorer a tool opens shows it at once — so it takes the keyboard only when the keyboard is already in the
@@ -3914,7 +3931,25 @@
 	// path verbatim (anchor + object URL + revoke) — there is no other way to start a
 	// download from a page, and copying eight lines beats exporting a helper that would
 	// pull fileHandler's whole export machinery into the Explorer.
-	async function downloadItem(item: any) {
+	async function downloadItem(item: any, answered = false) {
+		// A file somebody else shared, of a type that can run code when opened, asks first: once per
+		// item (and again if its bytes change). Our own files never ask. Rules: shareDownload.js.
+		const claimed = kindOf(String(item?.name ?? ''));
+		if (!answered && downloadAsks(item, claimed) && !downloadAnswered.has(downloadKey(item))) {
+			askInExplorer({
+				title: 'Download ' + cleanLabel(item.name, 48) + '?',
+				detail: downloadQuestion(item),
+				confirmLabel: 'Download',
+				icon: 'download',
+				noSettings: true,
+				focusNo: true,
+				run: () => {
+					downloadAnswered.add(downloadKey(item));
+					void downloadItem(item, true);
+				}
+			});
+			return;
+		}
 		const stored = await itemBlob(item.id);
 		if (!stored) return showToast('That file has no stored bytes to download');
 		// 56 C10 (fork F5): a scene file's private AI chats stay on this machine
@@ -3925,11 +3960,15 @@
 		a.style.display = 'none';
 		const url = URL.createObjectURL(blob);
 		a.href = url;
-		a.download = item.name || 'download';
+		a.download = downloadName(item, claimed);
 		a.click();
 		URL.revokeObjectURL(url);
 		a.remove();
 	}
+
+	/** the downloads the person already said yes to, `<id>:<hash>`; this page's memory only */
+	const downloadAnswered = new Set<string>();
+	const downloadKey = (item: any) => String(item?.id ?? '') + ':' + String(item?.hash ?? '');
 
 	/** the anchor + object-URL download, factored out of `downloadItem` for the zip */
 	function saveBlob(blob: Blob, filename: string) {
@@ -3938,7 +3977,8 @@
 		a.style.display = 'none';
 		const url = URL.createObjectURL(blob);
 		a.href = url;
-		a.download = filename;
+		// a folder name can be one somebody else chose
+		a.download = cleanFileName(filename);
 		a.click();
 		URL.revokeObjectURL(url);
 		a.remove();
@@ -4191,10 +4231,29 @@
 	 * outright block in some. fflate is already a dependency (the .tpscene / .tp
 	 * precedent), and the menu LABEL says .zip so nobody wonders where their files went.
 	 */
-	async function downloadSelection() {
+	async function downloadSelection(answered = false) {
 		const files = selectionParts().items.filter((item: any) => item.kind !== 'prefab' && item.id);
 		if (!files.length) return showToast('Nothing in this selection has stored bytes to download');
 		if (files.length === 1) return downloadItem(files[0]);
+		// the .zip asks ONE question for every file in it that would ask on its own
+		const asking = files.filter(
+			(item: any) => downloadAsks(item, kindOf(String(item.name ?? ''))) && !downloadAnswered.has(downloadKey(item))
+		);
+		if (!answered && asking.length) {
+			askInExplorer({
+				title: 'Download ' + plural(files.length, 'file') + '?',
+				detail: downloadQuestionMany(asking),
+				confirmLabel: 'Download',
+				icon: 'download',
+				noSettings: true,
+				focusNo: true,
+				run: () => {
+					for (const item of asking) downloadAnswered.add(downloadKey(item));
+					void downloadSelection(true);
+				}
+			});
+			return;
+		}
 		const { zipSync } = await import('fflate');
 		/** @type {Record<string, Uint8Array>} */
 		const entries: Record<string, Uint8Array> = {};
@@ -4206,7 +4265,7 @@
 				continue;
 			}
 			const { blob } = await sceneBlobForDoor(stored, item.name); // 56 C10
-			entries[uniqueZipName(entries, item.name || 'file')] = new Uint8Array(
+			entries[uniqueZipName(entries, downloadName(item, kindOf(String(item.name ?? ''))))] = new Uint8Array(
 				await blob.arrayBuffer()
 			);
 		}
@@ -5167,10 +5226,16 @@
 				...(item.packEntry
 					? []
 					: [
+							// who it came from, right above the way out
+							...(fromLabel(item)
+								? [{ label: 'Shared by ' + fromLabel(item), icon: 'users', disabled: true, tooltip: fromTitle(item) }]
+								: []),
 							{
 								label: item.kind === 'scene' ? 'Download (.tpscene)' : 'Download',
 								icon: 'download',
-								tooltip: 'Save this file to your computer',
+								tooltip: keptText(item)
+									? 'Save this file to your computer. It is kept as text, so it is saved with .txt added.'
+									: 'Save this file to your computer',
 								action: () => downloadItem(item)
 							}
 						]),
@@ -7352,6 +7417,20 @@
 									>
 								{/if}
 							{/if}
+							{#if fromLabel(item)}
+								<span
+									class="explorer-from ml-1 shrink-0 rounded-full bg-surface-active px-1 text-[9px] leading-4 text-text-2"
+									title={fromTitle(item)}
+									data-from={fromLabel(item)}>from {fromLabel(item)}</span
+								>
+							{/if}
+							{#if keptText(item)}
+								<span
+									class="explorer-kept-text ml-1 shrink-0 rounded-full bg-surface-active px-1 text-[9px] leading-4 text-text-2"
+									title="Stored as text although its name says another kind. It downloads with .txt added."
+									>kept as text</span
+								>
+							{/if}
 						{:else if sharingOn && (folder.share === 'mine' || folder.share === 'peer')}
 							<span
 								class="ex-dot {folder.share === 'mine' ? 'bg-icon-audio' : 'bg-icon-accent'}"
@@ -8089,7 +8168,7 @@
 					<button
 						id="explorer-confirm-yes"
 						class="ex-confirm-yes {confirmStrip.safe ? 'ex-confirm-safe' : ''}"
-						use:focusConfirmBtn
+						use:focusConfirmBtn={!confirmStrip.focusNo}
 						onclick={confirmStripYes}>{confirmStrip.confirmLabel}</button
 					>
 					{#if confirmStrip.altLabel}
@@ -8097,7 +8176,7 @@
 							>{confirmStrip.altLabel}</button
 						>
 					{/if}
-					<button id="explorer-confirm-no" class="ex-confirm-no" onclick={confirmStripNo}>Cancel</button>
+					<button id="explorer-confirm-no" class="ex-confirm-no" use:focusConfirmBtn={!!confirmStrip.focusNo} onclick={confirmStripNo}>Cancel</button>
 					{#if !confirmStrip.noSettings}
 						<button
 							id="explorer-confirm-settings"
@@ -8572,6 +8651,17 @@
 									title={item.name + ' — ' + shareTitle(item)}
 								>
 									{item.name}
+								</span>
+							{/if}
+							{#if fromLabel(item)}
+								<!-- who shared it, in words: the dots say HOW a file is shared, this says whose it is -->
+								<span
+									class="explorer-from w-full overflow-hidden text-ellipsis whitespace-nowrap text-center text-[9px] leading-3 text-text-faint"
+									title={fromTitle(item)}
+									data-from={fromLabel(item)}
+									data-kept-text={keptText(item) ? '1' : undefined}
+								>
+									from {fromLabel(item)}{keptText(item) ? ' · kept as text' : ''}
 								</span>
 							{/if}
 						</div>

@@ -22,7 +22,9 @@ import { kindOf } from '../../src/lib/explorer.js';
 // and who a row came from.
 
 const bob = { id: 'bob-peer-id', name: 'Bob' };
+/** @param {string} name @param {Record<string, any>} [more] */
 const mine = (name, more = {}) => ({ id: 'i1', name, kind: 'text', ...more });
+/** @param {string} name @param {Record<string, any>} [more] */
 const theirs = (name, more = {}) => ({ id: 'i2', name, kind: 'text', share: 'peer', owner: bob, ...more });
 
 describe('the ACTIVE list', () => {
@@ -137,7 +139,7 @@ describe('who a row came from', () => {
 		expect(sharerStamp({ id: 'p1', name: 'Bob', account: 'bob', extra: { deep: 1 } })).toEqual({ id: 'p1', name: 'Bob', account: 'bob' });
 		expect(sharerStamp(null, 'p2', 'Ann')).toEqual({ id: 'p2', name: 'Ann' });
 		expect(sharerStamp(undefined, 'p2')).toEqual({ id: 'p2', name: '' });
-		expect(sharerStamp({ name: 'x'.repeat(500) }, 'p3').name.length).toBe(80);
+		expect(sharerStamp({ name: 'x'.repeat(500) }, 'p3')?.name.length).toBe(80);
 		expect(sharerStamp({ name: 'Row' }, 'p3')).toEqual({ id: 'p3', name: 'Row' });
 		expect(sharerStamp(null, '', '')).toBe(null);
 		expect(sharerStamp('not an object', 'p4', 'Dee')).toEqual({ id: 'p4', name: 'Dee' });

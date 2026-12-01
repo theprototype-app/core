@@ -28,7 +28,7 @@ const SHOTS = process.env.SHOTS_DIR || '';
 
 h.run(async () => {
 	if (!fs.existsSync(ISLAND)) {
-		h.fixtureMissing('' + ISLAND);
+		h.fixtureMissing(String(ISLAND));
 	}
 	const browser = await h.launch({ args: h.GPU_ARGS });
 	// THEME=light for the light-theme screenshots (the default is dark)

@@ -28,7 +28,7 @@ h.run(async () => {
 	const page = A.page;
 	for (const id of ['music-lab', 'music-fx'])
 		if (!(await h.installModule(A, id))) {
-			h.fixtureMissing('' + id + '.zip in the sibling modules checkout');
+			h.fixtureMissing(id + '.zip in the sibling modules checkout');
 			return;
 		}
 	await page.evaluate(() => window.__tp.test.v1.modulesOpen.set(false));

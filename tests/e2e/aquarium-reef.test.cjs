@@ -70,7 +70,7 @@ async function sample(page, fn, n, ms) {
 
 h.run(async () => {
 	if (!fs.existsSync(AQUARIUM)) {
-		h.fixtureMissing('' + AQUARIUM);
+		h.fixtureMissing(String(AQUARIUM));
 	}
 	const browser = await h.launch({ args: h.GPU_ARGS });
 	const A = await h.setupPage(browser, 'A', { context: { viewport: { width: 1440, height: 900 } } });

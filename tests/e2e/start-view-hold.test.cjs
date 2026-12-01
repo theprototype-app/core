@@ -81,7 +81,7 @@ function maxOffView(rec, saved, from, to = Infinity) {
 h.run(async () => {
 	const index = S.readIndex();
 	if (!index || !S.entryOf(index, SLUG)) {
-		h.fixtureMissing('' + SLUG + ' in the scenes feed at ' + S.SCENES_DIR);
+		h.fixtureMissing(SLUG + ' in the scenes feed at ' + S.SCENES_DIR);
 	}
 	const fsrv = await startFaultServer();
 	const trickle = await startFaultServer({ chunk: 600, tick: 300 });

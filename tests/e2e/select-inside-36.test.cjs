@@ -119,7 +119,7 @@ async function aimThrough(page, name, front) {
 
 h.run(async () => {
 	if (!fs.existsSync(AQUARIUM)) {
-		h.fixtureMissing('' + AQUARIUM + ' (set SCENES_DIR to a scenes checkout at origin/main)');
+		h.fixtureMissing(AQUARIUM + ' (set SCENES_DIR to a scenes checkout at origin/main)');
 	}
 	const browser = await h.launch({ args: h.GPU_ARGS });
 	// THEME=light for the light-theme screenshots (the default is dark)

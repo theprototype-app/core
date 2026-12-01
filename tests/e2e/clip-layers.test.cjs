@@ -279,5 +279,28 @@ h.run(async () => {
 	});
 	await h.eventually(async () => worst((await sample(500)).map((x) => angle(x.q, x.t))), (a) => a < 1e-3, 'R5.7: unwired, the head is the clip pose again', 10000);
 
+	// ---------- the person's way in: the Animation window's clip tools write the same ref fields ----------
+	await A.page.evaluate((uuid) => {
+		const s = window.__tp?.test.v1;
+		s.animatedImports.setAnimationState(uuid, { clip: 'Look', playing: true });
+		s.objectActions.selectObject(uuid);
+		s.animationClose.set(false);
+	}, uuid);
+	await A.page.locator('#clip-layer').waitFor({ timeout: 15000 });
+	h.check(await A.page.locator('#clip-layer').isChecked(), 'R5.8: the clip tools show the Look ref as a layer');
+	await A.page.locator('#clip-mask').fill(names.head);
+	await A.page.locator('#clip-mask').blur();
+	await A.page.locator('#clip-weight').fill('0.25');
+	await A.page.locator('#clip-weight').blur();
+	const lookRef = (page) =>
+		page.evaluate((uuid) => {
+			const s = window.__tp?.test.v1;
+			let g;
+			s.objectsGroup.subscribe((x) => (g = x))();
+			return (g.getObjectByProperty('uuid', uuid)?.userData?.clipRefs ?? []).find((r) => r.name === 'Look') ?? null;
+		}, uuid);
+	await h.eventually(() => lookRef(A.page), (r) => r?.mask?.join() === names.head && r.weight === 0.25 && r.layer === true, 'R5.8: the bones field and weight write the ref (mask = the head, weight 0.25)', 10000);
+	await h.eventually(() => lookRef(B.page), (r) => r?.mask?.join() === names.head && r.weight === 0.25, '...and B holds the same ref', 20000);
+
 	await h.finish(browser);
 });

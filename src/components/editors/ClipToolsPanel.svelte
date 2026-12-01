@@ -215,6 +215,38 @@
 				onclick={() => loadAssets().then((/** @type {any} */ m) => m.removeClipAsset(uuid, activeRef.name))}>Remove</button
 			>
 		</div>
+		<!-- 96 R5: clip LAYERS (ref fields): over the current clip, on the masked bones, added or replacing -->
+		<div class="flex flex-wrap items-center gap-2" id="clip-layer-row">
+			<label class="flex items-center gap-1 text-text-muted" title="Play over the model's current clip instead of replacing it (on every peer, on the shared clock)">
+				<input id="clip-layer" type="checkbox" class="tp-check" checked={!!activeRef.layer} onchange={(e) => update({ layer: e.currentTarget.checked })} /> layer
+			</label>
+			<label class="flex items-center gap-1 text-text-muted" title="Add the clip as an offset from its first frame, instead of replacing the bones it moves">
+				<input id="clip-additive" type="checkbox" class="tp-check" checked={!!activeRef.additive} onchange={(e) => update({ additive: e.currentTarget.checked })} /> additive
+			</label>
+			<label class="flex items-center gap-1 text-text-muted" title="How much of the layer shows (0 = off)">
+				weight
+				<input
+					id="clip-weight"
+					type="number"
+					min="0"
+					max="1"
+					step="0.05"
+					class="w-14 rounded-sm border border-border bg-surface-inset px-1 py-0.5 text-text"
+					value={activeRef.weight ?? 1}
+					onchange={(e) => update({ weight: Math.min(1, Math.max(0, Number(e.currentTarget.value))) })}
+				/>
+			</label>
+			<label class="flex min-w-0 flex-1 items-center gap-1 text-text-muted" title="Bone names, comma separated. Each takes its whole branch (Spine = the upper body). Empty = every bone.">
+				bones
+				<input
+					id="clip-mask"
+					class="min-w-0 flex-1 rounded-sm border border-border bg-surface-inset px-1 py-0.5 text-text"
+					placeholder="all"
+					value={(activeRef.mask ?? []).join(', ')}
+					onchange={(e) => update({ mask: e.currentTarget.value.split(',').map((n) => n.trim()).filter(Boolean) })}
+				/>
+			</label>
+		</div>
 
 		<!-- in/out markers + the local preview playhead -->
 		{#if duration > 0}

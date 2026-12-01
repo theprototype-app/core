@@ -13,6 +13,7 @@ import {
 } from './flowRuntime';
 import { recordEntry, registerHistoryKind, registerHistoryMerge, sameJson } from './history';
 import { setLatticeChannel, clearLatticeChannels, latticeChannelApplies, latticeChannelValue } from './lattice/latticeRuntime.js'; // 111 deform
+import { latticeChannelLabel } from './lattice/latticeCore.js'; // 111 deform-motion: the rows' names
 import { parseNodeChannel, nodeChannel } from './nodeChannel.js'; // 108 clip-keys: `@<node>/rot.x` drives a named node of the root
 
 // Authored object animation, v2 (17-E). Each object owns a set of named CLIPS;
@@ -438,7 +439,7 @@ export function channelLabel(channel) {
 			metalness: 'Metalness', roughness: 'Roughness', emissive: 'Emission',
 			'light.intensity': 'Light intensity',
 			'camera.fov': 'Field of view'
-		}[channel] ?? channel
+		}[channel] ?? latticeChannelLabel(channel) ?? channel
 	);
 }
 

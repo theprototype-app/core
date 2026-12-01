@@ -107,7 +107,7 @@ export const CROP_MIN_WINDOW = 0.05;
 /** `{crop}` when the insets crop anything, else nothing (absent = the whole image) @param {any} c */
 function cropField(c) {
 	if (!finite(c, 4)) return {};
-	const v = c.map((x) => clamp(x, 0, 1 - CROP_MIN_WINDOW));
+	const v = c.map((/** @type {number} */ x) => clamp(x, 0, 1 - CROP_MIN_WINDOW));
 	// a pair that leaves less than the minimum window gives the rest back from both sides alike
 	for (const [a, b] of [[0, 2], [1, 3]]) {
 		const over = v[a] + v[b] - (1 - CROP_MIN_WINDOW);
@@ -116,8 +116,8 @@ function cropField(c) {
 			v[b] = Math.max(0, 1 - CROP_MIN_WINDOW - v[a]);
 		}
 	}
-	const r = v.map((x) => Math.round(x * 1e4) / 1e4);
-	return r.some((x) => x > 0) ? { crop: /** @type {[number, number, number, number]} */ (r) } : {};
+	const r = v.map((/** @type {number} */ x) => Math.round(x * 1e4) / 1e4);
+	return r.some((/** @type {number} */ x) => x > 0) ? { crop: /** @type {[number, number, number, number]} */ (r) } : {};
 }
 
 /** the crop insets of a row, [0, 0, 0, 0] when it has none @param {{crop?: number[]}} u */

@@ -36,6 +36,7 @@ import { lockSkip } from './lockNote.js';
 import { aiCreatePhysics } from './aiPhysicsDefault.js';
 import { shapePose, checkShapes, SHAPES_MAX, SHAPE_ACTIONS } from './shapeBatchCore.js';
 import { applyShadowFlags } from './shadowFlags.js';
+import { meshOffsetLocal } from './orientTransform.js';
 import { catmullClark, subdivisionSize } from './worldToolsCore.js';
 import {
 	parseSelect,
@@ -677,9 +678,24 @@ function runOp(fe, uuid, object, mode, op, picked, tris) {
 				for (const v of picked) for (let k = 0; k < 3; k++) c[k] += v.position[k] / picked.length;
 				target = c;
 			}
-			const off = name === 'move' ? op.offset : null;
+			let off = name === 'move' ? op.offset : null;
 			if (name === 'move' && !(Array.isArray(off) && off.length === 3 && off.every((/** @type {any} */ n) => typeof n === 'number' && Number.isFinite(n))))
-				return 'move: offset [x, y, z] (object-local metres)';
+				return 'move: offset [x, y, z] (metres; object-local unless orientation says world, normal or a face)';
+			if (name === 'move' && op.orientation !== undefined) {
+				// gizmo orientations: the offset in a frame (orientTransform.js). "normal" = the pick's own frame
+				const sum = new THREE.Vector3();
+				const tn = new THREE.Vector3();
+				for (const t of tris) {
+					tn.crossVectors(t[1].clone().sub(t[0]), t[2].clone().sub(t[0]));
+					if (tn.lengthSq() < 1e-20) continue;
+					tn.normalize();
+					for (let c = 0; c < 3; c++)
+						if (set.has(vertexKey(t[c]))) sum.addScaledVector(tn, t[(c + 1) % 3].clone().sub(t[c]).angleTo(t[(c + 2) % 3].clone().sub(t[c])));
+				}
+				const turned = meshOffsetLocal(off, op.orientation, object, objectOf, sum.length() > 1e-6 ? sum.normalize() : null);
+				if ('error' in turned) return turned.error;
+				off = turned.offset;
+			}
 			const out = tris.map((/** @type {any[]} */ t) =>
 				t.map((v) => {
 					if (!set.has(vertexKey(v))) return v;
@@ -1420,6 +1436,7 @@ export const GEOMETRY_AI_TOOLS = [
 								profile: { type: 'number', description: '-1..1' },
 								direction: { type: 'string', enum: ['out', 'in'] },
 								offset: V3,
+								orientation: { description: '"local" | "world" | "normal" | {face}. The frame of a vertex move\'s offset: normal = Z along the pick\'s normal; a face as in update_objects.' },
 								factor: { type: 'number' },
 								iterations: { type: 'integer' },
 								levels: { type: 'integer', minimum: 1, maximum: 3, description: 'subdivide_smooth: Catmull-Clark levels' },

@@ -67,6 +67,7 @@ import { SIMPLIFY_TOOL_NAMES, SIMPLIFY_AI_TOOLS, SIMPLIFY_PROMPT, simplifyTool }
 import { shapePose } from './shapeBatchCore.js';
 import { meshStats } from './meshStats.js';
 import { applyShadowFlags, SHADOW_SCHEMA } from './shadowFlags.js';
+import { applyOriented, hasOriented } from './orientTransform.js';
 import { duplicatePlan, DUPLICATE_MAX } from './duplicateCore.js';
 import { LOOK_TOOL_NAMES, LOOK_AI_TOOLS, LOOK_PROMPT, lookTool } from './lookTools.js';
 import { HUD_TOOL_NAMES, HUD_AI_TOOLS, HUD_PROMPT, hudTool } from './hudTools.js';
@@ -429,9 +430,11 @@ function lockedByPeer(uuid) {
  * @param {any} object @param {{position?: number[], rotation?: number[], scale?: number[]}} t
  */
 export function applyAiTransform(object, t) {
-	if (!t.position && !t.rotation && !t.scale) return;
+	const oriented = hasOriented(t);
+	if (!t.position && !t.rotation && !t.scale && !oriented) return [];
 	/** @type {any} */ let before;
 	/** @type {any} */ let after;
+	/** @type {string[]} */ let errors = [];
 	// mcp-fix: what an AI moves is the authored pose, whatever frame an animation is on
 	writingBasePose(object.uuid, () => {
 		before = {
@@ -445,6 +448,9 @@ export function applyAiTransform(object, t) {
 		if (t.rotation && t.rotation.length === 3)
 			object.rotation.set(t.rotation[0], t.rotation[1], t.rotation[2]);
 		if (t.scale && t.scale.length === 3) object.scale.fromArray(t.scale);
+		// gizmo orientations: move / turn / resize are RELATIVE, in an orientation (world | local | a face's
+		// frame), after any absolute field of the same update (orientTransform.js; all or nothing)
+		if (oriented) errors = applyOriented(object, t, objectOf);
 		// 85 set_pivot: an object with a pivot turns and scales ABOUT it, the way the gizmo does; a position
 		// given in the same update is where the person asked for it, so it stands
 		if (!t.position) aboutOriginPosition(object, hadQuat, hadScale);
@@ -454,9 +460,12 @@ export function applyAiTransform(object, t) {
 			scale: object.scale.toArray()
 		};
 	});
+	// a REFUSED relative transform that left the pose as it was sends and records nothing
+	if (errors.length && JSON.stringify(before) === JSON.stringify(after)) return errors;
 	pokeScene();
 	broadcast({ type: 'move', uuid: object.uuid, pos: after.pos, rot: after.rot, scale: after.scale });
 	recordTransform({ uuid: object.uuid, before, after });
+	return errors;
 }
 
 /** a colour an AI may pass: hex (3 or 6 digits — never 8) or a plain CSS name ('red'), else null @param {any} v */
@@ -849,7 +858,7 @@ async function updateOne(spec) {
 	if (lock) return { uuid, skipped: lock };
 	// 108 C1: a plain move on a BONE of a rigged character used to be a silent no-op (its clips pose it every frame and
 	// its inner id is this tab's own parse, so no peer has it): it answers what it is and which action poses it
-	if (['position', 'rotation', 'scale', 'at', 'snap', 'face_user', 'parentUuid', 'lookAt'].some((k) => spec[k] !== undefined)) {
+	if (['position', 'rotation', 'scale', 'move', 'turn', 'resize', 'at', 'snap', 'face_user', 'parentUuid', 'lookAt'].some((k) => spec[k] !== undefined)) {
 		const bone = await boneAnswer(object);
 		if (bone) return { uuid, ...bone };
 	}
@@ -857,7 +866,7 @@ async function updateOne(spec) {
 	const errors = [];
 	// 85b S5: where it was, in case the move would put it inside a headset wearer
 	const was = { position: object.position.toArray(), rotation: [object.rotation.x, object.rotation.y, object.rotation.z], scale: object.scale.toArray() };
-	const moves = ['position', 'rotation', 'scale', 'at', 'snap', 'face_user', 'parentUuid', 'lookAt'].some((k) => spec[k] !== undefined);
+	const moves = ['position', 'rotation', 'scale', 'move', 'turn', 'resize', 'at', 'snap', 'face_user', 'parentUuid', 'lookAt'].some((k) => spec[k] !== undefined);
 
 	if (typeof spec.name === 'string') renameObject(uuid, spec.name);
 	// 55 (1.48.1 a): re-nest FIRST (the object keeps its world pose), then a given position is LOCAL to the new parent
@@ -869,7 +878,7 @@ async function updateOne(spec) {
 			else if (target) errors.push(target.error.replace(' — nothing was made', ''));
 		}
 	}
-	applyAiTransform(object, spec);
+	errors.push(...(applyAiTransform(object, spec) ?? []));
 	if (object.isLight) {
 		errors.push(...applyAiLight(object, spec));
 		if (spec.receiveShadow !== undefined) errors.push('receiveShadow: a light casts shadows, nothing falls on it');
@@ -1829,6 +1838,11 @@ export const AI_TOOLS = [
 								position: { type: 'array', items: { type: 'number' } },
 								rotation: { type: 'array', items: { type: 'number' } }, // 85: an object with a pivot turns about it (set_pivot says so; the connector's live schema stays byte-identical)
 								scale: { type: 'array', items: { type: 'number' } },
+								// gizmo orientations: a relative move / turn / resize in a frame (orientTransform.js)
+								move: { type: 'array', items: { type: 'number' }, description: 'slide it by [x,y,z] metres along the orientation\'s axes' },
+								turn: { type: 'array', items: { type: 'number' }, description: 'turn it by [x,y,z] radians about the orientation\'s axes' },
+								resize: { description: 'a factor, or [x,y,z] on its own axes. [x,y,z] along the orientation\'s axes is taken only when they are the object\'s own axes (else refused: a transform cannot hold a skew).' },
+								orientation: { description: '"world" | "local" | {face: {object, normal, point}}. The frame move / turn / resize act in: local = its own axes; face = that face\'s frame (Z its normal, X / Y along its edges), with normal ([x,y,z] or up|down|left|right|front|back) and point in that object\'s own space.' },
 								color: { type: 'string', description: 'hex #rrggbb' },
 								materialType: {
 									type: 'string',

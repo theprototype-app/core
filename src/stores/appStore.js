@@ -924,7 +924,8 @@ export function dismissToastById(id) {
 // toast closes itself after 15 s (Toasts.svelte autoDismiss), which left the waiting side with nobody able to answer
 // (#768-3, the session proposal). An ask is one STICKY card per ask id (a second ask under the same id replaces it in
 // place) whose buttons also stay on its notification-history entry; only the answer (a press in either place) or the
-// asking side's withdrawal (withdrawAskToast) takes it away. tests/unit/decisionToasts.test.js keeps every ask on it.
+// asking side's withdrawal (withdrawAskToast) takes it away. The row carries `ask: true`: it is never an agent offer
+// (agents do not answer it; tpAgent passes it on as a notice). tests/unit/decisionToasts.test.js keeps every ask on it.
 /** @type {Map<string, string>} ask id -> its notification-history entry id */
 const askEntries = new Map();
 /** @param {string} id */
@@ -954,7 +955,16 @@ export function showAskToast(id, text, actions, onDismiss) {
       a.action();
     }
   }));
-  showInfoToast(id, text, wrapped, onDismiss);
+  // ONE write, with the `ask` mark already on the row: tpAgent's toast subscriber turns an action card into an agent
+  // offer on the first write it sees, and an ask is the person's to answer, never an agent's (claude:9)
+  toastStore.update((list) => {
+    const row = { id, text, actions: wrapped, kind: 'info', sticky: true, ask: true, onDismiss, noClose: false };
+    const at = list.findIndex((e) => e && e.id === id);
+    if (at === -1) return [...list, row];
+    const next = [...list];
+    next[at] = row;
+    return next;
+  });
   const entry = pushNotification(text, 'action');
   if (entry) {
     askEntries.set(id, entry);
@@ -967,6 +977,11 @@ export function withdrawAskToast(id, notice) {
   dropAskButtons(id);
   dismissToastById(id);
   if (notice) showToast(notice);
+}
+/** May an agent page answer this toast row as an offer (tpAgent's pending_offers / accept_offer)? A sticky ask never:
+ * it is the person's (claude:9). @param {any} entry a toastStore row */
+export function agentMayAnswer(entry) {
+  return !(entry && typeof entry === 'object' && entry.ask === true);
 }
 /** is the ask `id` still on screen @param {string} id */
 export function askToastOpen(id) {

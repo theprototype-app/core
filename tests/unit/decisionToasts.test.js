@@ -165,6 +165,26 @@ describe('showAskToast: one sticky card per ask id', () => {
 		expect(Object.keys(get(app.notificationActions)).length).toBe(1);
 	});
 
+	it('an ask is never an agent offer (claude:9): agents do not answer it; a plain action toast still is one', () => {
+		app.showAskToast('ask:4', 'Q?', [{ label: 'Yes', action: () => {} }]);
+		// the FIRST write the agent page's subscriber sees already carries the mark (one store write, no unmarked frame)
+		/** @type {any[][]} */
+		const seen = [];
+		const off = app.toastStore.subscribe((l) => seen.push(l));
+		app.showAskToast('ask:5', 'Q2?', [{ label: 'Yes', action: () => {} }]);
+		off();
+		expect(seen.length).toBe(2); // the current value, then exactly one write
+		expect(seen[1].find((t) => t?.id === 'ask:5')?.ask).toBe(true);
+		expect(app.agentMayAnswer(card('ask:4'))).toBe(false);
+		expect(app.agentMayAnswer(card('ask:5'))).toBe(false);
+		app.showToast('Plain?', [{ label: 'Open', action: () => {} }]);
+		const plain = get(app.toastStore).find((t) => t && typeof t === 'object' && t.text === 'Plain?');
+		expect(app.agentMayAnswer(plain)).toBe(true);
+		// the agent page's offer loop goes through this predicate (tpAgent cannot load under vitest: svelte runes)
+		const tp = fs.readFileSync(path.join(ROOT, 'src/lib/agent/tpAgent.js'), 'utf8');
+		expect(tp).toMatch(/if \(!actions\.length \|\| onlyOpensModules \|\| !agentMayAnswer\(entry\)\) \{/);
+	});
+
 	it('withdrawal takes the card and the bell buttons away, and can say why', () => {
 		app.showAskToast('ask:3', 'Q?', [{ label: 'Yes', action: () => {} }]);
 		app.withdrawAskToast('ask:3', 'They stopped asking.');

@@ -28,7 +28,7 @@ import { agentInbox } from './agentInbox.js';
 import { beginHistoryBatch, endHistoryBatch, undoStack } from '$lib/history';
 import { changesSince as changesSinceCore } from '$lib/historyWords.js'; // 107b H1 (pure)
 import { peerEditLog } from '$lib/peerFacts.js';
-import { peers, userdata, waitingForApproval, toastStore, dismissToastById, loading, loadingcount } from '../../stores/appStore.js';
+import { peers, userdata, waitingForApproval, toastStore, dismissToastById, loading, loadingcount, agentMayAnswer } from '../../stores/appStore.js';
 import { sceneLoad } from '$lib/sceneLoader.js';
 import { globalRenderer, objectsGroup } from '../../stores/sceneStore.js';
 import { agentBudgetReport } from '$lib/sceneBudget';
@@ -729,7 +729,9 @@ export function startQuiet(core) {
 				// a version/module mismatch card whose only button opens the Modules window is a
 				// notice for an agent (status().missingModules + install_modules answer it)
 				const onlyOpensModules = actions.length > 0 && actions.every((/** @type {any} */ a) => a.label === 'Modules');
-				if (!actions.length || onlyOpensModules) {
+				// decision-toasts-sweep (claude:9): a sticky ask (appStore.showAskToast) is the person's to answer; it is
+				// never an offer an agent can press, only a notice
+				if (!actions.length || onlyOpensModules || !agentMayAnswer(entry)) {
 					if (fresh) core.notice(text);
 					continue;
 				}

@@ -12,7 +12,7 @@ import { get } from 'svelte/store';
 import { phaseBegin, phaseEnd, PHASE_INPUT, PHASE_FLOW, PHASE_MODULES, PHASE_PHYSICS } from './perf/perfMarks.js'; // 34 PF: an import-free leaf
 import { flowGraphs, mutedFlowObjects, syncedAnimations, flowValues, flowTriggers, SCENE_GRAPH, startGraphMirror, allNodes, allEdges, flowPaused, runtimeGraph, orphanGraphIds } from '../stores/flowStore';
 // 21-F2: `isLocked` is the LOCAL play substate the recipe gate reads — see gamePlayActive
-import { objectsGroup, isLocked, sceneRevision, globalScene } from '../stores/sceneStore';
+import { objectsGroup, isLocked, sceneRevision, globalScene, noteVisibility } from '../stores/sceneStore';
 import { peers, showToast, showInfoToast, dismissToastById} from '../stores/appStore';
 import { animationTypes, findNodeSpec } from './nodeCatalog';
 import { nodeEvalOf } from './nodes/index.js'; // 2.0 N1: evalNodeBody dispatches through the definitions
@@ -3013,6 +3013,18 @@ function triggerStampFor(nodeId, ctx, alias = '') {
 	return newest;
 }
 
+/** mac-ui-leads-1: each effect-driven object's visibility at the END of the last tick (uuid -> bool).
+ * An effect rewrites `visible` every frame (restore, then apply), so only a change between two tick
+ * ENDS is a real flip; that, and only that, tells the object list (noteVisibility). @type {Map<string, boolean>} */
+const shownLastTick = new Map();
+/** @param {string} uuid @param {boolean} shown */
+function noteShown(uuid, shown) {
+	const prev = shownLastTick.get(uuid);
+	shownLastTick.set(uuid, shown);
+	// first sighting: the list drew the object as it was before the effect took it; only a hide is news
+	if (prev === undefined ? shown === false : prev !== shown) noteVisibility();
+}
+
 /** @param {any} object @param {any} base */
 function restoreBase(object, base) {
 	object.position.fromArray(base.pos);
@@ -5905,6 +5917,8 @@ function runTick(now) {
 		if (!active.has(uuid)) {
 			const object = sceneObjects?.getObjectByProperty('uuid', uuid);
 			if (object) restoreBase(object, base);
+			if (object && shownLastTick.has(uuid)) noteShown(uuid, object.visible);
+			shownLastTick.delete(uuid);
 			baseState.delete(uuid);
 		}
 	});
@@ -5915,6 +5929,7 @@ function runTick(now) {
 		const object = sceneObjects.getObjectByProperty('uuid', uuid);
 		if (!object) {
 			baseState.delete(uuid);
+			shownLastTick.delete(uuid);
 			return;
 		}
 		// somebody else owns the POSE (a drag, a ride, a dynamic body for the run) — so no
@@ -5943,6 +5958,7 @@ function runTick(now) {
 			if (anim.type === 'bodywave') liveWaves.add(anim.id + '|' + object.uuid);
 			applyAnimation(object, base, anim, effectTime(time), ctx);
 		});
+		noteShown(uuid, object.visible !== false);
 	});
 	// 40 F15: a Body Wave whose node or object went away puts its original materials back
 	pruneBodyWaves(liveWaves);

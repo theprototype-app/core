@@ -23,7 +23,7 @@ import {
 	gizmoSuppressed,
 	editorMode,
 	isLocked,
-	cameraClaim, pokeScene } from '../stores/sceneStore';
+	cameraClaim, pokeScene, noteVisibility } from '../stores/sceneStore';
 import { attachMultiPivot, releaseMultiPivot, hasCustomOrigin, pivotPose, setPivotOrigin } from './multiTransform';
 import { faceEditObject } from './faceEditState';
 import { faceEditNow } from './faceEditLazy';
@@ -912,6 +912,8 @@ registerHistoryKind('props', (entry, state) => {
 	}
 	if ('visible' in state) {
 		object.visible = state.visible;
+		setBaseVisible(entry.uuid, state.visible); // a flow-driven object keeps the undone value too
+		noteVisibility(); // mac-ui-leads-1: the object list's hidden marker
 		if (peer)
 			peer.send({ type: 'objectParameters', parameter: 'visible', uuid: entry.uuid, visible: state.visible });
 	}

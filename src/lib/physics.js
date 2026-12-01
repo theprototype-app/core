@@ -60,7 +60,7 @@ import { BODY_TUNING_KEYS, bodyTuningOf } from './physicsTuning'; // 102b
 import { bodySamples, applyBuoyancy, buoyancyOut, normalizeFloats } from './sim/buoyancy.js';
 import { beginWaterFrame, ensureWaterRoot, queryWater, currentWaterVolumes } from './sim/waterQuery.js';
 // 36-fb-water F12: the ground gets holes where water goes below it (a leaf, imports nothing)
-import { waterHoles, groundSlabs, holesKey, GROUND_THICK } from './sim/groundHoles.js';
+import { waterHoles, groundSlabs, holesKey, GROUND_THICK, setLiveGroundHoles } from './sim/groundHoles.js';
 // mac-play-walls-guest: the player's query world on a peer that does not step (a leaf: THREE + colliderDescs, both
 // already here — static, so it costs no chunk; the build's file ceiling is exact)
 import * as queryLib from './sim/queryWorld.js';
@@ -1391,6 +1391,7 @@ function buildGround(cfg) {
 	beginWaterFrame();
 	const holes = waterHoles(currentWaterVolumes(), height);
 	groundHolesKey = holesKey(holes);
+	setLiveGroundHoles(holes);
 	for (const slab of groundSlabs(height, holes)) {
 		const desc = RAPIER.ColliderDesc.cuboid(slab.hx, GROUND_THICK / 2, slab.hz).setTranslation(slab.cx, slab.top - GROUND_THICK / 2, slab.cz);
 		if (cfg.friction != null) desc.setFriction(cfg.friction);
@@ -3005,6 +3006,7 @@ function scanQueryWorld(/** @type {any} */ group) {
 		ensureWaterRoot(group);
 		beginWaterFrame();
 		const holes = waterHoles(currentWaterVolumes(), height);
+		setLiveGroundHoles(holes);
 		queryLib.setGround(queryWorld, height + '|' + holesKey(holes), groundSlabs(height, holes), GROUND_THICK);
 	} else queryLib.setGround(queryWorld, 'off', [], GROUND_THICK);
 	// 48 B1: the scatter's rocks (its builders arrive with the first stepping world, or are loaded here)

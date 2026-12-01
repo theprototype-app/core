@@ -6,6 +6,7 @@ import { sceneGravity, scenePhysicsGround } from './scenePhysics';
 import { dungeonData, slideMove } from './dungeonPlay';
 import { kitPlayRules } from './kit/runtime.js'; // 34 R2: kit.rules' jump height
 import { playerInteractionGroups } from './collisionGroups'; // 36 X5: a leaf
+import { onGroundSlab, GROUND_THICK } from './sim/groundHoles.js'; // a leaf: the live ground's holes
 
 // 21-E6 — THE CHARACTER CONTROLLER, as data a graph can own.
 //
@@ -697,7 +698,16 @@ export function resolveWalk(feetPos, height, dt, desired, opts = {}) {
 				z += mz;
 				feet += moved.y;
 				fell += moved.y;
-				grounded = stoodBack || !!controller.computedGrounded();
+				// mac-ground-slab-fix: THE FEET NEVER END INSIDE THE GROUND SLAB. Rapier's capsule queries misread the
+				// 1000 m slab, so a sweep can still end a few mm into it (measured on int-3: -2 mm at every frame rate,
+				// walk-sweep's slop). The slab's top is known analytically: feet inside it (over no water hole, not deeper
+				// than its thickness: under it is a pool's own floor) stand on its top, as the plane tier does.
+				const clamped = planeOn && feet < floorNow && feet > floorNow - GROUND_THICK && onGroundSlab(x, z);
+				if (clamped) {
+					fell += floorNow - feet;
+					feet = floorNow;
+				}
+				grounded = clamped || stoodBack || !!controller.computedGrounded();
 				if (grounded && vyPart < 0) vyPart = 0;
 			}
 			if (useGravity) vy = vyPart;

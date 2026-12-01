@@ -1219,6 +1219,9 @@ function defaultTo(channel, from) {
 		return from >= 0.5 ? 0 : 1;
 	if (channel.startsWith('color')) return from >= 0.5 ? 0 : 1;
 	if (channel === 'camera.fov') return from >= 40 ? from / 2 : from * 2; // a zoom you can see, inside the lens range
+	// 111 deform-motion: a form row blends all the way in (or out); a control point moves a visible quarter metre
+	if (channel.startsWith('lat.form.')) return from >= 0.5 ? 0 : 1;
+	if (channel.startsWith('lat.')) return from + 0.25;
 	return from + 2;
 }
 
@@ -2132,6 +2135,23 @@ export function captureAutoKey(uuid, seconds) {
 		writes.push({ trackId: null, channel, v: current, from: at > 1e-4 ? before : null });
 	}
 	if (!writes.length) return 0;
+	writeAutoKeys(uuid, object, !!clip, at, writes);
+	// the new pose becomes the reference, so the NEXT drag is measured from here
+	rememberAutoKeyReference(uuid);
+	// ...and the drag has just been ABSORBED into the clip, so it is no longer an
+	// unrecorded user move: without this the next scrub would treat it as one and
+	// re-anchor the whole clip onto it (rebaseIfMoved)
+	posedPositions.set(uuid, object.position.toArray());
+	return writes.length;
+}
+
+/**
+ * Auto-key's writes as ONE `Auto-key` gesture (one undo): a channel without a track gets one holding the value it
+ * came FROM at 0 s, then every write is a key at `at`. Shared by captureAutoKey and captureLatticeKeys (111).
+ * @param {string} uuid @param {any} object @param {boolean} hadClip @param {number} at
+ * @param {{trackId: string|null, channel: string, v: number, from: number|null}[]} writes
+ */
+function writeAutoKeys(uuid, object, hadClip, at, writes) {
 	beginAnimGesture(uuid, 'Auto-key');
 	// REC with NO CLIP YET: the first change creates one. Arming alone deliberately
 	// creates nothing — a clip is replicated, saved data, and toggling REC on and off
@@ -2142,7 +2162,7 @@ export function captureAutoKey(uuid, seconds) {
 	// This is Blender's model: switching auto-keying on does nothing, and the first
 	// keyed change creates the Action. Inside the gesture, so ONE undo removes the
 	// clip and the keys together.
-	if (!clip) {
+	if (!hadClip) {
 		// No `createClip` here: `emptySet()` already carries a default clip and every
 		// write below goes through editSet, so the clip materialises with the first
 		// addTrack. Creating one explicitly as well produced TWO (the default plus the
@@ -2164,12 +2184,38 @@ export function captureAutoKey(uuid, seconds) {
 		addKey(uuid, trackId, at, write.v);
 	}
 	endAnimGesture();
-	// the new pose becomes the reference, so the NEXT drag is measured from here
-	rememberAutoKeyReference(uuid);
-	// ...and the drag has just been ABSORBED into the clip, so it is no longer an
-	// unrecorded user move: without this the next scrub would treat it as one and
-	// re-anchor the whole clip onto it (rebaseIfMoved)
-	posedPositions.set(uuid, object.position.toArray());
+}
+
+/**
+ * 111 deform-motion (roadmap 110's card "record a played edit as keys"): with REC armed for this object, a control
+ * point the person let go of becomes keys on `lat.<i>.<x|y|z>` at `seconds` (the playhead, also while the clip
+ * plays); an axis that did not move and has no track gets none. `from` = the point's offset before the drag.
+ * Returns how many keys it wrote (0 = REC not armed for it, or nothing moved).
+ * @param {string} uuid @param {number} seconds @param {number} index @param {number[]} from @param {number[]} to
+ */
+export function captureLatticeKeys(uuid, seconds, index, from, to) {
+	if (get(autoKeyFor) !== uuid) return 0;
+	const object = objectFor(uuid);
+	if (!object || !(index >= 0)) return 0;
+	const clip = activeClip(uuid);
+	const at = Math.max(0, num(seconds));
+	const byChannel = new Map((clip?.tracks ?? []).map((track) => [track.channel, track]));
+	/** @type {{trackId: string|null, channel: string, v: number, from: number|null}[]} */
+	const writes = [];
+	for (let a = 0; a < 3; a++) {
+		const channel = 'lat.' + index + '.' + 'xyz'[a];
+		const v = num(to[a]);
+		const track = byChannel.get(channel);
+		if (track) {
+			const sampled = sampleTrack(track, at);
+			if (sampled !== null && Math.abs(sampled - v) < 1e-5) continue;
+			writes.push({ trackId: track.id, channel, v, from: null });
+		} else if (Math.abs(v - num(from[a])) >= 1e-5) {
+			writes.push({ trackId: null, channel, v, from: at > 1e-4 ? num(from[a]) : null });
+		}
+	}
+	if (!writes.length) return 0;
+	writeAutoKeys(uuid, object, !!clip, at, writes);
 	return writes.length;
 }
 

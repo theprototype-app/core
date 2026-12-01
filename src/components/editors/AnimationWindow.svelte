@@ -15,7 +15,9 @@
 	// undo entry and ONE broadcast instead of dozens.
 	import { get } from 'svelte/store';
 	import { untrack } from 'svelte';
-	import { selectedObject, objectsGroup } from '../../stores/sceneStore';
+	import { selectedObject, objectsGroup, sceneRevision } from '../../stores/sceneStore';
+	import { normalizeLattice, latticeRowChannels } from '$lib/lattice/latticeCore.js'; // 111 deform-motion
+	import { latticeEditing } from '$lib/lattice/latticeEdit.js';
 	import { animationClose } from '../../stores/appStore.js';
 	import {
 		animations, playback, playheads, CHANNELS, EASINGS, STEPPED, channelLabel, isRotChannel,
@@ -94,7 +96,17 @@
 	let newChannel = $state('pos.y');
 	// only offer channels the object actually HAS — a light intensity track on a box,
 	// or a metalness track on a material without one, would never animate anything
-	const addableChannels = $derived(target ? CHANNELS.filter((c) => channelApplies(target, c)) : CHANNELS);
+	// 111 deform-motion: + a row per saved form and X / Y / Z rows for the picked and the moved control points
+	// (sceneRevision: a form saved or a point moved since)
+	const latticeRows = $derived.by(() => {
+		$sceneRevision;
+		const ed = $latticeEditing;
+		const lat = target?.userData?.lattice ? normalizeLattice(target.userData.lattice) : null;
+		return lat ? latticeRowChannels(lat, ed && ed.uuid === target?.uuid ? ed.index : -1) : [];
+	});
+	const addableChannels = $derived(target ? [...CHANNELS.filter((c) => channelApplies(target, c)), ...latticeRows] : CHANNELS);
+	/** a track's own channel stays in its picker when the object no longer offers it as a row */
+	const channelChoices = $derived(selTrack && !CHANNELS.includes(selTrack.channel) && !latticeRows.includes(selTrack.channel) ? [...CHANNELS, ...latticeRows, selTrack.channel] : [...CHANNELS, ...latticeRows]);
 	/** the selected keys as [trackId, index] pairs — shift-click adds to it, and a
 	 *  drag moves every one of them by the same delta */
 	let selKeys = $state(/** @type {[string, number][]} */ ([]));
@@ -2744,7 +2756,7 @@
 							value={selTrack.channel}
 							onchange={(e) => target && updateTrack(target.uuid, selTrack.id, { channel: e.currentTarget.value })}
 						>
-							{#each CHANNELS as c}<option value={c}>{channelLabel(c)}</option>{/each}
+							{#each channelChoices as c}<option value={c}>{channelLabel(c)}</option>{/each}
 						</select>
 					</label>
 

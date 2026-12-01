@@ -179,7 +179,7 @@ describe('the inventory: which toasts reach Play is a decision, written down her
 				const p = path.join(dir, e.name);
 				if (e.isDirectory()) walk(p);
 				else if (/\.(js|ts|svelte)$/.test(e.name)) {
-					const n = (fs.readFileSync(p, 'utf8').match(/\{\s*play:\s*'[a-z-]+'\s*\}/g) || []).length;
+					const n = (fs.readFileSync(p, 'utf8').match(/\{\s*play:\s*'[a-z-]+'\s*(?:,\s*offer:\s*'[a-z-]+'\s*)?\}/g) || []).length;
 					if (n) found[path.relative(path.resolve(root, '..'), p).split(path.sep).join('/')] = n;
 				}
 			}

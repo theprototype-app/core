@@ -42,12 +42,12 @@ h.run(async () => {
 
 	// each side gets the question about ITS objects
 	await h.eventually(
-		() => A.page.getByText(/Share your 2 objects/).isVisible().catch(() => false),
+		() => h.toastShown(A.page, /Share your 2 objects/),
 		(v) => v === true,
 		'A asked about its 2 objects'
 	);
 	await h.eventually(
-		() => B.page.getByText(/Share your 1 object\b/).isVisible().catch(() => false),
+		() => h.toastShown(B.page, /Share your 1 object\b/),
 		(v) => v === true,
 		'B asked about its 1 object'
 	);

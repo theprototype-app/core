@@ -124,12 +124,12 @@ h.run(async () => {
 	await h.connect(B, A);
 
 	await h.eventually(
-		() => A.page.getByText(/Share your 2 objects/).isVisible().catch(() => false),
+		() => h.toastShown(A.page, /Share your 2 objects/),
 		(v) => v === true,
 		'A is asked about its 2 objects'
 	);
 	await h.eventually(
-		() => B.page.getByText(/Share your 1 object\b/).isVisible().catch(() => false),
+		() => h.toastShown(B.page, /Share your 1 object\b/),
 		(v) => v === true,
 		'B is asked about its 1 object'
 	);

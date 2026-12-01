@@ -82,7 +82,7 @@ h.run(async () => {
 	await A.page.evaluate(() =>
 		window.__tp.test.v1.moduleSDK.checkModuleVersions([{ id: 'hello', version: '9.9.9' }])
 	);
-	const toastShown = await A.page.getByText(/version differs/).first().isVisible().catch(() => false);
+	const toastShown = await h.toastShown(A.page, /version differs/);
 	h.check(toastShown, 'version mismatch toast shown');
 
 	const B = await h.setupPage(browser, 'B');

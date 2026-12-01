@@ -345,6 +345,9 @@ h.run(async () => {
 		const afterBake = await grab();
 		const parBake = await delta(preBent, afterBake);
 		h.check(okPre?.ok === false && /animated model/.test(okPre.why ?? '') && parBake < Math.max(120, apart * 0.03), `3.7 Apply refuses a 'pre' lattice on an animated model too; the lattice stays live and the posed frame is unchanged (${parBake} px): ${JSON.stringify(okPre)}`);
+		// the refused Apply leaves the worm's lattice live (the spike baked it away here): take it off, so the rows
+		// below count their own meshes and picks (a skinned mesh's pick copy is rebuilt per ray, by design)
+		await lat(page, 'latticeActions', 'removeLattice', worm);
 		await hide(worm, true);
 	}
 

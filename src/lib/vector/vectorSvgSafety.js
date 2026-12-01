@@ -45,6 +45,26 @@ const DRAWABLE =
 const tag = (name) => `(?:[\\w.-]+:)?${name}`;
 
 /**
+ * Drop each whole run of white space that is followed by `tail` (a sticky regex), together with that tail.
+ * The same result as `/(?<!\s)\s+<tail>/gi` without a lookbehind (a parse error on Safari before 16.4, which
+ * would take this whole chunk down): one sticky try at the end of each run, so it stays linear.
+ * @param {string} s @param {RegExp} tail sticky (y) and case-insensitive
+ */
+function stripAfterSpace(s, tail) {
+	const runs = /\s+/g;
+	let out = '';
+	let from = 0;
+	for (let m = runs.exec(s); m; m = runs.exec(s)) {
+		tail.lastIndex = runs.lastIndex;
+		const t = tail.exec(s);
+		if (!t) continue;
+		out += s.slice(from, m.index);
+		from = runs.lastIndex = tail.lastIndex;
+	}
+	return from ? out + s.slice(from) : s;
+}
+
+/**
  * @param {unknown} text
  * @returns {{ok: true, text: string, stripped: string[]} | {ok: false, reason: string}}
  */
@@ -85,11 +105,11 @@ export function checkSvgText(text) {
 		strip((s) => stripSelfClosed(s, name), name);
 		strip((s) => stripPaired(s, name), name);
 	}
-	// event handlers, quoted or not (`(?<!\s)`: tried once per run of white space, not at each space in it)
-	strip(/(?<!\s)\s+on[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, 'handler');
+	// event handlers, quoted or not: tried once per run of white space, not at each space in it
+	strip((s) => stripAfterSpace(s, /on[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/iy), 'handler');
 	// an href that leaves the document (anything but #id) is dropped; #id stays (SVGLoader's <use>)
 	strip(
-		/(?<!\s)\s+(?:[\w.-]+:)?href\s*=\s*(?:"(?!\s*#)[^"]*"|'(?!\s*#)[^']*'|(?![#"'])[^\s>]+)/gi,
+		(s) => stripAfterSpace(s, /(?:[\w.-]+:)?href\s*=\s*(?:"(?!\s*#)[^"]*"|'(?!\s*#)[^']*'|(?![#"'])[^\s>]+)/iy),
 		'external link'
 	);
 	// url(...) that is not url(#id): a fill / filter / mask pointing off the document

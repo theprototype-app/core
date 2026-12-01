@@ -255,6 +255,17 @@ export function applyLatticeForm(uuid, name, seconds = 0.4, ease = 'inout', opts
 
 // --- Apply (bake) ----------------------------------------------------------------------------------------------
 
+/**
+ * The linked peers on a version without the lattice (no `lat` capability): they draw the plain mesh and hear no
+ * lattice edit. The Deform section says so; Apply waits for them (see below). @returns {string[]} peer ids
+ */
+export function latticeOlderPeers() {
+	/** @type {any} */
+	const pc = get(peers);
+	const conns = pc?.connections ?? {};
+	return Object.keys(conns).filter((id) => conns[id]?.open && !pc.peerCaps?.get?.(id)?.lat);
+}
+
 /** is this object, something above it or something under it an animated import (its save is the original file)? @param {any} object */
 function animatedIn(object) {
 	for (let o = object; o; o = o.parent) if (o.uuid && hasAnimatedImport(o.uuid)) return o;
@@ -295,7 +306,8 @@ function looksSmooth(geometry) {
  *     `meshgeo` path (each mesh has the same uuid on every peer, so the geometry replicates, saves and undoes as any
  *     mesh edit does), the block is removed, and the whole is ONE history step sent as ONE wire batch;
  *   · an animated model (its save and its late joiners get the ORIGINAL FILE, which a bake cannot reach): refused
- *     with a sentence, the deformation stays live.
+ *     with a sentence, the deformation stays live;
+ *   · while a peer on a version without the lattice is linked: refused with a sentence (see the comment inside).
  * A mesh that was drawn smooth is marked `shading: 'smooth'` so the baked mesh keeps that look (a mesh edit
  * recomputes normals; without the mark a baked ball would come out faceted).
  * @param {string} uuid @param {{ quiet?: boolean }} [opts]
@@ -311,6 +323,10 @@ export async function applyLattice(uuid, opts = {}) {
 	if (blocked) return fail(blocked);
 	const have = object.userData.lattice ? normalizeLattice(object.userData.lattice) : null;
 	if (!have) return fail('This object has no deformation to apply.');
+	// A peer on an older version would take the baked meshes (a mesh edit it knows) and KEEP the block it joined
+	// with (a removal it does not hear): a scene saved there would bend the baked mesh a second time in this version.
+	if (latticeOlderPeers().length)
+		return fail('Apply waits while someone in this session is on an older version of the app: their copy would keep the old deformation beside the baked mesh. Ask them to reload, then apply.');
 	const rig = animatedIn(object);
 	if (rig)
 		return fail(
@@ -384,6 +400,6 @@ export function applyLatticeMessage(object, data) {
 	} else if (data.parameter === 'latticeForm') {
 		applyLatticeForm(object.uuid, String(data.name ?? ''), Number(data.seconds) || 0, String(data.ease ?? 'inout'), { remote: true });
 	}
-	// `latticeBake` (the spike's local bake on every peer) is gone: Apply travels as the object's own mesh edits
+	// Apply has no message of its own: it travels as the object's own mesh edits and the block's removal
 	pokeScene();
 }

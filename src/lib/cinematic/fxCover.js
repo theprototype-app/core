@@ -419,7 +419,7 @@ export function createFxCover(o) {
 
 	/** @type {Record<string, (u: Record<string, any>, p: any, raw: Record<string, any>) => any>} each GLSL block, the same maths */
 	const DEFORM = {
-		// SPIKE mac-deform-lattice: latticeCore.latticeGlsl as nodes. The sum over the control points is unrolled here
+		// 111 deform: latticeCore.latticeGlsl as nodes. The sum over the control points is unrolled here
 		// (the counts are fixed per material), with hat weights for trilinear and Bernstein weights for Bezier, so one
 		// body serves both. POSITION ONLY: the normal is not corrected in this view yet (said in the report).
 		lattice(u, p, raw) {
@@ -664,7 +664,7 @@ export function createFxCover(o) {
 				coverDeform(obj, m);
 				if (deforms.has(m)) {
 					liveDeform.add(m);
-					// SPIKE mac-deform-lattice: this frame's control points into the node's vec3 array
+					// 111 deform: this frame's control points into the node's vec3 array
 					for (const s of deformSpecsOf(obj)) s.uniforms.latInfo?.syncTsl?.();
 				}
 				return;

@@ -626,6 +626,35 @@
 				addMeshes(outlineEffectLocked.selection, $lockedObjects[i][1]);
 		}
 	});
+	// e2e hook (debugStores opt-in), 111 deform: the selection outline's MASK as the pass drew it (the selected
+	// meshes through the effect's own material), as a box and a pixel count in 0..1 of the mask. A deformed object's
+	// mask must be its drawn silhouette, and only a read of the target can say so (a screenshot also holds the gizmo).
+	onMount(() => {
+		if (typeof localStorage === 'undefined' || !safeStorage.getItem('debugStores')) return;
+		(window as any).__outlineMask = () => {
+			const target = (outlineEffectSelected as any)?.renderTargetMask;
+			if (!target || !renderer) return null;
+			const w = target.width, h = target.height;
+			const px = new Uint8Array(w * h * 4);
+			(renderer as any).readRenderTargetPixels(target, 0, 0, w, h, px);
+			// the object is whichever of the two values covers less of the mask
+			let dark = 0;
+			for (let i = 0; i < px.length; i += 4) if (px[i] < 128) dark++;
+			const objectIsDark = dark * 2 < w * h;
+			let count = 0, minX = w, minY = h, maxX = -1, maxY = -1;
+			for (let y = 0; y < h; y++)
+				for (let x = 0; x < w; x++) {
+					if (px[(y * w + x) * 4] < 128 !== objectIsDark) continue;
+					count++;
+					if (x < minX) minX = x;
+					if (x > maxX) maxX = x;
+					if (y < minY) minY = y;
+					if (y > maxY) maxY = y;
+				}
+			// rows come bottom-up from GL: top = the highest row
+			return { w, h, count: count / (w * h), left: minX / w, right: (maxX + 1) / w, bottom: minY / h, top: (maxY + 1) / h };
+		};
+	});
 	// e2e hook (debugStores opt-in): the effects live in this component only
 	onMount(() => {
 		if (typeof localStorage !== 'undefined' && safeStorage.getItem('debugStores'))

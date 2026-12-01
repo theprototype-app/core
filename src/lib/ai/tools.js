@@ -63,7 +63,7 @@ import { TEXT_TOOL_NAMES, TEXT_AI_TOOLS, TEXT_PROMPT, textTool } from './textToo
 import { PATH_TOOL_NAMES, PATH_AI_TOOLS, PATH_PROMPT, pathTool } from './pathTools.js'; // 78 F4
 import { VECTOR_TOOL_NAMES, VECTOR_AI_TOOLS, VECTOR_PROMPT, vectorTool } from './vectorTools.js'; // 64-vector
 import { LOFT_TOOL_NAMES, LOFT_AI_TOOLS, LOFT_PROMPT, loftTool } from './loftTools.js'; // 108 M3
-import { LATTICE_TOOL_NAMES, LATTICE_AI_TOOLS, LATTICE_PROMPT, latticeTool } from './latticeTools.js'; // SPIKE mac-deform-lattice
+import { LATTICE_TOOL_NAMES, LATTICE_AI_TOOLS, LATTICE_PROMPT, latticeTool } from './latticeTools.js'; // 111 deform
 import { SIMPLIFY_TOOL_NAMES, SIMPLIFY_AI_TOOLS, SIMPLIFY_PROMPT, simplifyTool } from './simplifyTools.js'; // 102 M1
 import { shapePose } from './shapeBatchCore.js';
 import { meshStats } from './meshStats.js';
@@ -986,7 +986,7 @@ const TOOL_NAMES = [
 	...PATH_TOOL_NAMES, // 78 F4: create_path (pathTools.js)
 	...VECTOR_TOOL_NAMES, // 64-vector: create_vector (vectorTools.js)
 	...LOFT_TOOL_NAMES, // 108 M3: create_loft, check_shapes (loftTools.js)
-	...LATTICE_TOOL_NAMES, // SPIKE mac-deform-lattice: deform_shape, shape_form (latticeTools.js)
+	...LATTICE_TOOL_NAMES, // 111 deform: deform_shape, shape_form (latticeTools.js)
 	...SIMPLIFY_TOOL_NAMES, // 102 M1: simplify_mesh (simplifyTools.js)
 	...LOOK_TOOL_NAMES, // 85 L1-L5 (lookTools.js)
 	...HUD_TOOL_NAMES, // 85 H1 / H2 + hud panel (hudTools.js)
@@ -1319,7 +1319,7 @@ async function runAiTool(rawName, rawArgs, opts) {
 				// undoable clip path (lazy: the clip tools load only when asked)
 				const { animateParts } = await import('$lib/tpanim/animateParts.js');
 				if (args?.object && lockedByPeer(String(args.object))) return { error: 'that object is being edited by another peer' };
-				// SPIKE mac-deform-lattice: `keys` with form / deform are the OBJECT's own keys (the Animation panel's clip,
+				// 111 deform: `keys` with form / deform are the OBJECT's own keys (the Animation panel's clip,
 				// where lattice channels live); a parts clip (.tpanim through the mixer) has no channel for them
 				if (Array.isArray(args?.keys)) {
 					const keyed = await timelineTool('key_object', { object: args.object, clip: args.clip, keys: args.keys, loop: args.loop === false ? 'once' : args.loop === true ? 'loop' : args.loop, play: args.play });
@@ -1546,7 +1546,7 @@ async function runAiTool(rawName, rawArgs, opts) {
 				return await loftTool(name, args);
 			case 'deform_shape':
 			case 'shape_form':
-				// SPIKE mac-deform-lattice: the lattice deformer and its named forms (latticeTools.js)
+				// 111 deform: the lattice deformer and its named forms (latticeTools.js)
 				if (args?.object && lockedByPeer(String(args.object))) return { error: 'that object is being edited by another peer' };
 				return await latticeTool(name, args);
 			case 'simplify_mesh':

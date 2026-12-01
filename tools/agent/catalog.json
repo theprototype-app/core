@@ -11228,7 +11228,7 @@
 			{
 				"name": "edit_shape",
 				"title": "Reshape or model objects",
-				"description": "Change the shape of objects that exist: resize or retype in place, model faces and vertices, replace mesh data, copy or mirror, set the point an object turns about, lower the triangle count, align, boolean, merge into one mesh; check = a build in words (floating, buried, open, out of scale); deform = squash / stretch / bend / twist / taper a shape with a lattice (the mesh stays), form = keep named shapes and blend between them.\nCall it as {\"action\": \"params\", \"params\": {…its fields…}}. An action listed with field names only, or with no fields, wants what_can_you_do {\"tool\": \"edit_shape\", \"action\": \"<action>\"} first: all its fields, types, limits and examples.\nTake a screenshot after each change to check your work.",
+				"description": "Change the shape of objects that exist: resize or retype in place, model faces and vertices, replace mesh data, copy or mirror, set the point an object turns about, lower the triangle count, align, boolean, merge into one mesh; check = a build in words (floating, buried, open, out of scale); deform = reshape with a lattice (the mesh stays), form = named shapes to blend.\nCall it as {\"action\": \"params\", \"params\": {…its fields…}}. An action listed with field names only, or with no fields, wants what_can_you_do {\"tool\": \"edit_shape\", \"action\": \"<action>\"} first: all its fields, types, limits and examples.\nTake a screenshot after each change to check your work.",
 				"inputSchema": {
 					"type": "object",
 					"properties": {
@@ -11780,7 +11780,7 @@
 							"required": [
 								"object"
 							],
-							"description": "Change a shape without editing its mesh: preset squash | stretch | bend | twist | taper | skew (amount, axis) or your own control points on a lattice of 2 to 5 points per axis; works on an object, a model or a group; apply bakes it, remove takes it off."
+							"description": "Reshape without editing the mesh: preset squash | stretch | bend | twist | taper | skew (amount, axis) or lattice control points (2 to 5 per axis); an object, a model or a group; apply bakes it, remove takes it off."
 						},
 						"form": {
 							"type": "object",
@@ -11788,7 +11788,7 @@
 								"object",
 								"op"
 							],
-							"description": "Named forms of a deformed object (\"rest\" always exists): op save | apply (blends over seconds, ease) | delete | list. Key them in time with timeline {keys} (form / deform in a key)."
+							"description": "Named forms of a deformed object (\"rest\" always exists): op save | apply (seconds, ease) | delete | list."
 						}
 					},
 					"required": [
@@ -13795,7 +13795,7 @@
 								"object",
 								"keys"
 							],
-							"description": "Keys with easing on a whole object: motion, look and SHAPE (deform / form in a key)."
+							"description": "Keys with easing on a whole object: motion, look, shape (deform / form)."
 						},
 						"clips": {
 							"type": "object",

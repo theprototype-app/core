@@ -11,7 +11,9 @@
 // threshold, and the phone dock tabs + the fold/unfold transition.
 // Desktop 1440x900 (real mouse), unfolded OPPO Find N6 770x850 DPR 2.9 (real CDP touch), folded 390x896.
 // Counterfactual: on origin/feat/43-int the phase that trips is RED (see the lane evidence).
-// ONLY=desk,unfolded,folded runs those groups alone; THEME=light switches the theme.
+// ONLY=desk,unfolded,folded,owner runs those groups alone; THEME=light switches the theme.
+// 1.89.1 "owner" group: the owner's phone on its side (691x634, DPR 3.25), the Chat opened and closed three times.
+// The first opening is where a hidden-at-mount window gets its default place: on v1.88.1 that phase is RED.
 const h = require('./helpers.cjs');
 
 const THEME = process.env.THEME || 'dark';
@@ -472,6 +474,70 @@ h.run(async () => {
 			}
 		});
 
+		h.check(!(await crashToast(P)), `${T}no "Something went wrong: ResizeObserver" card at the end`);
+		await A.ctx.close();
+	}
+
+	// ═══ THE OWNER'S PHONE 691x634 DPR 3.25 — a window that mounted hidden gets its place (1.89.1, 1 Dec 2026) ═══
+	// The report: "ResizeObserver loop completed with undelivered notifications" x3 around a /clear all typed in the
+	// Chat. dragWindow resolved a hidden-at-mount window's defaults inside the ResizeObserver delivery of its first
+	// visible frame, and on a screen this short that caps the window's own height: the observed box resized inside
+	// its own callback. Once per window, at its FIRST opening only, so the first round is the one that matters.
+	if (want('owner')) {
+		const T = `[owner ${THEME}] `;
+		const A = await h.setupPage(browser, 'owner', {
+			context: {
+				viewport: { width: 691, height: 634 }, hasTouch: true, isMobile: true, deviceScaleFactor: 3.25,
+				userAgent: 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36'
+			},
+			storage: { theme: THEME, toursSeen: '{"editor-touch":true,"editor":true}' },
+			init: LISTEN
+		});
+		const P = A.page;
+		await S(P, () => window.__tp.test.v1.templatesModalOpen?.set(false));
+		await phase(P, T, 'boot, idle', async () => { await P.waitForTimeout(800); });
+		const chat = () =>
+			S(P, () => {
+				const w = document.querySelector('#chat-window');
+				if (!w) return null;
+				const r = w.getBoundingClientRect();
+				return { shown: w.offsetWidth > 0, left: w.style.left, top: w.style.top, cap: w.style.maxHeight, opacity: getComputedStyle(w).opacity, placing: w.dataset.placing ?? '', x: r.x, y: r.y, r: r.right, b: r.bottom };
+			});
+		const before = await chat();
+		h.check(!!before && !before.shown && !before.left, `${T}(premise) the Chat is mounted, hidden and not placed yet (${JSON.stringify(before)})`);
+		for (let i = 0; i < 3; i++) {
+			/** @type {any[]} */
+			let frames = [];
+			await phase(P, T, `Chat opened, round ${i + 1}`, async () => {
+				// every frame from the opening on: what that frame PAINTED, so read in a task after its rendering (a
+				// read inside requestAnimationFrame comes before the frame's ResizeObserver step and sees a state
+				// that is never drawn)
+				frames = await S(P, async () => {
+					const s = window.__tp.test.v1;
+					const w = /** @type {HTMLElement} */ (document.querySelector('#chat-window'));
+					/** @type {any[]} */
+					const out = [];
+					s.chatTab?.set?.('session');
+					s.chatHidden.set('');
+					for (let f = 0; f < 12; f++) {
+						await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
+						out.push({ f, shown: w.offsetWidth > 0, seen: w.offsetWidth > 0 && getComputedStyle(w).opacity !== '0', placed: w.style.left !== '' && w.style.top !== '' });
+					}
+					return out;
+				});
+			});
+			const now = await chat();
+			const unplaced = frames.filter((f) => f.seen && !f.placed);
+			const firstPlaced = frames.find((f) => f.shown && f.placed);
+			h.check(frames.some((f) => f.shown), `${T}round ${i + 1}: (premise) the Chat came up within 12 frames`);
+			h.check(unplaced.length === 0, `${T}round ${i + 1}: the Chat is never on the screen before it has its place (${unplaced.length} of ${frames.length} frames, first ${JSON.stringify(unplaced[0] ?? null)})`);
+			h.check(!!firstPlaced && firstPlaced.f <= 4, `${T}round ${i + 1}: ...and it has its place within four frames (frame ${firstPlaced ? firstPlaced.f : 'never'})`);
+			h.check(!!now && now.shown && now.opacity === '1' && !now.placing, `${T}round ${i + 1}: the placed Chat is fully drawn (${JSON.stringify(now && { opacity: now.opacity, placing: now.placing })})`);
+			h.check(!!now && now.x >= 0 && now.y >= 0 && now.r <= 691 + 0.5 && now.b <= 634 + 0.5, `${T}round ${i + 1}: ...and whole on the screen (${JSON.stringify(now && { x: now.x, y: now.y, r: now.r, b: now.b, cap: now.cap })})`);
+			await phase(P, T, `Chat closed, round ${i + 1}`, async () => {
+				await S(P, () => window.__tp.test.v1.chatHidden.set('hidden'));
+			});
+		}
 		h.check(!(await crashToast(P)), `${T}no "Something went wrong: ResizeObserver" card at the end`);
 		await A.ctx.close();
 	}

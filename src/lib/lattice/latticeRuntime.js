@@ -290,7 +290,9 @@ export function tickLattices(root, now = performance.now()) {
 
 /** the record of an owner, made now if its block is there but no tick has seen it yet @param {any} owner */
 function recOf(owner) {
-	return live.get(owner) ?? (owner?.userData?.lattice ? sync(owner) : null);
+	const rec = live.get(owner);
+	if (rec && owner.userData?.lattice === rec.raw) return rec;
+	return owner?.userData?.lattice ? sync(owner) : null;
 }
 
 /** The drawn offsets of an owner (three per point), or null. A live view: do not keep it across a count change. @param {any} owner */
@@ -487,6 +489,16 @@ export function bakeLatticeMeshes(owner) {
 		const { positions, normals } = deformedPositions(rec, m, true);
 		return { mesh: m.mesh, positions, normals };
 	});
+}
+
+/**
+ * Every mesh under `owner` AS DRAWN, on the CPU (mesh-local, a skinned mesh posed, in the lattice's own order): the
+ * ground truth a suite draws beside the GPU's result, and what picking tests against.
+ * @param {any} owner @returns {{ mesh: any, positions: Float32Array }[]}
+ */
+export function latticeDrawnPositions(owner) {
+	const rec = recOf(owner);
+	return rec ? rec.meshes.map((m) => ({ mesh: m.mesh, positions: deformedPositions(rec, m).positions })) : [];
 }
 
 /** What is live (suites, the report's numbers). */

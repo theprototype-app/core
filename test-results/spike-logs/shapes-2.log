@@ -1,0 +1,20 @@
+A id: b67fc
+== 3 a skinned model: order against skinning
+PASS 3.0 the rig is placed
+PASS 3.1 (premise) the import holds a skinned mesh on 3 bones: {"skinned":1,"bones":3}
+PASS 3.2 unposed, the two orders draw the same thing (0 px apart; the lattice itself moves 18445 px)
+PASS 3.3 posed, the ORDER MATTERS: post-skin and pre-skin frames differ by 10764 px
+PASS 3.4 'post' = lattice(skin(v)): GPU equals the CPU's bones-then-lattice (0 px)
+PASS 3.5 'pre' = skin(lattice(v)): GPU equals the CPU's lattice-then-bones (0 px)
+PASS 3.6 Apply refuses a 'post' lattice on a skinned mesh (the result depends on the pose): {"ok":false,"refused":["post-skin"]}
+PASS 3.7 Apply bakes a 'pre' lattice into the bind pose; the posed frame is unchanged (0 px): {"ok":true,"route":"local","meshes":1}
+== 6 the gizmo on a control point
+PASS 6.1 the cage is up and control point 7 is on screen: {"x":693.7103456913075,"y":302.983417516025,"depth":0.9854264457918919}
+PASS 6.2 a press on the dot puts the gizmo on that control point (and selects nothing else): {"editing":{"uuid":"328efbd7-e5ba-4bb4-a5c8-e4553cca9271","index":7},"onProxy":true,"selected":0}
+PASS 6.3 the gizmo shows its Y arrow: [655.3010014710286,477.3180532639668]
+FAIL 6.4 DURING the drag the pose moves and nothing is stored yet (pose y 0.000, stored y 0)
+FAIL 6.5 the release stores the point's offset, along the dragged axis only: [0,0,0]
+FAIL 6.6 ONE undo takes the whole drag back (undefined; undo count before null)
+PASS no shader error in the console
+PASS no page error
+3 FAILURES

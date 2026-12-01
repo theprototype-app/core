@@ -1,0 +1,9 @@
+A id: 3505a
+== 6 the gizmo on a control point
+PASS 6.1 the cage is up and control point 7 is on screen: {"x":693.7103456913075,"y":302.983417516025,"depth":0.9854264457918919}
+FAIL 6.2 a press on the dot puts the gizmo on that control point (and selects nothing else): {"editing":{"uuid":"fad9012f-3b16-4e7b-a016-6864a3114e22","index":7},"onProxy":false,"selected":0}
+SCRIPT FAILED: page.evaluate: TypeError: Cannot read properties of undefined (reading 'getWorldPosition')
+    at eval (eval at evaluate (:370:30), <anonymous>:9:20)
+    at UtilityScript.evaluate (<anonymous>:372:16)
+    at UtilityScript.<anonymous> (<anonymous>:1:44)
+    at /Users/alex/.code/theprototype-app/wt-mac-deform-lattice-spike/tests/spike/lattice-proof-shapes.cjs:458:28

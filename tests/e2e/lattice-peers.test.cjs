@@ -199,7 +199,7 @@ h.run(async () => {
 	const s5 = await A.page.evaluate(() => window.__lx.undoCount());
 	const held = await lat(A.page, 'latticeActions', 'applyLattice', ball, { quiet: true });
 	const why5 = await lat(A.page, 'latticeActions', 'latticeRefusal', ball);
-	h.check(held?.ok === false && /older version/.test(held.why ?? '') && why5 === held.why, '5.2 Apply is refused with the reason: "' + (held?.why ?? '') + '"');
+	h.check(held?.ok === false && /older version/.test(held.why ?? '') && (held.why ?? '').endsWith(' Apply when everyone is on this version, or keep it as a live deform.') && why5 === held.why, '5.2 Apply is refused with the reason and claude:9\'s sentence: "' + (held?.why ?? '') + '"');
 	h.check(sameShape(await shape(A, ball), before5) && (await A.page.evaluate(() => window.__lx.undoCount())) === s5, '5.3 and nothing changed: the lattice still bends the ball, no undo step');
 	await h.closePeer(E);
 	await h.eventually(() => lat(A.page, 'latticeActions', 'latticeOlderPeers'), (ids) => Array.isArray(ids) && ids.length === 0, '5.4 once that peer has left, nobody is in the way', 60000);

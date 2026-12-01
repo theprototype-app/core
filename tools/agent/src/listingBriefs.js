@@ -57,7 +57,7 @@ export const ACTION_BRIEF = Object.freeze({
 	boolean_objects: 'Cut one mesh out of another, join two, or keep their overlap.',
 	// 108 M3: create_shape {loft}, edit_shape {check}
 	create_loft: 'mode sweep = a profile along a path (a bent pipe, a rail, a twisted column), loft = a surface through sections (a vase through rings); shapes in the scene by uuid or numbers; params editable later. Answers with checks in words.',
-	check_shapes: 'A build in words: what floats (above what), what is inside another object, open edges, size against the scene. Names and counts only.',
+	check_shapes: 'A build in words: what floats (above what), what is inside another object, open edges, size against the scene. rank: true = the whole scene ranked worst first (floating, sunk, intersecting, off-scale), a repair each and one update_objects for all.',
 	convert_to_mesh: 'Merge a group or several objects into ONE mesh.',
 	duplicate: 'Copy an object you built (children, materials, behaviour and physics come along): count copies stepping by offset, or mirror "x"|"y"|"z" = its mirror image (a left arm → the right one).',
 	set_material: 'Colour, roughness, metalness, emissive, opacity and texture maps on many objects in one call; from = copy another object\'s whole material onto them. maps = a library image hash or an https URL; cc0 = a free material by name or words ("brown planks"); preset = Wood, Metal, Glass …; faces + slot = those faces onto a slot that exists.',

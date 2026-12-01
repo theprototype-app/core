@@ -317,3 +317,52 @@ export function checkBuild(parts, group) {
 		note: NAMES_NOTE
 	};
 }
+
+/** 110-scene-check: a top-level object that is not a prop (a camera, a light, text, a measurement, a path, a
+ * sensor or a helper) is never judged and never holds anything up @param {any} o */
+export function notAProp(o) {
+	const u = o?.userData ?? {};
+	if (o?.isLight || o?.isCamera || u.camera || u.textPath || u.measure || u.spline || u.sprite) return true;
+	if (u.helper || u.isHelper || u.agentMarker || u.editOverlay || u.portal || u.checkpoint || u.flowPath) return true;
+	return Boolean(u.physics?.sensor);
+}
+
+/**
+ * The scene's THINGS for the ranked check: each visible top-level object of `group` (a group is one thing) as
+ * plain data for sceneCheckCore.rankScene. @param {any} group objectsGroup
+ * @returns {any[]} {uuid, name, box: {min, max}, prop, terrain, pivot, object}
+ */
+export function sceneUnits(group) {
+	return (group?.children ?? [])
+		.filter((/** @type {any} */ o) => o && o.visible !== false)
+		.slice(0, MAX_OTHERS)
+		.map((/** @type {any} */ o) => {
+			const prop = solid(o) && !notAProp(o);
+			const b = prop ? boxOf(o) : null;
+			const pivot = new THREE.Vector3();
+			o.getWorldPosition(pivot);
+			return {
+				uuid: o.uuid,
+				name: String(o.name || o.type || 'object'),
+				prop: Boolean(prop && b && !b.isEmpty()),
+				terrain: Boolean(o.userData?.terrain),
+				box: b && !b.isEmpty() ? { min: b.min.toArray(), max: b.max.toArray() } : null,
+				pivot: pivot.toArray(),
+				object: o
+			};
+		});
+}
+
+/** 110-scene-check: is some point of the box overlap `region` inside BOTH things' meshes (a 3 x 3 x 3 grid,
+ * rays)? A sphere's box corner is not the sphere. @param {any} a @param {any} b units of sceneUnits
+ * @param {{min: number[], max: number[]}} region */
+export function solidOverlap(a, b, region) {
+	const p = new THREE.Vector3();
+	for (let i = 0; i < 3; i++)
+		for (let j = 0; j < 3; j++)
+			for (let k = 0; k < 3; k++) {
+				p.set(.../** @type {[number, number, number]} */ ([i, j, k].map((t, n) => region.min[n] + ((t + 0.5) / 3) * (region.max[n] - region.min[n]))));
+				if (pointInside(a.object, p) && pointInside(b.object, p)) return true;
+			}
+	return false;
+}

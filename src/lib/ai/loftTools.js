@@ -7,7 +7,9 @@ import * as THREE from 'three';
 import { get } from 'svelte/store';
 import { objectsGroup, selectedObjects } from '../../stores/sceneStore';
 import { loadVectorCore, vectorCore, LOFT_GTYPE } from '../vector/vectorGate.js';
-import { checkBuild } from '../loft/shapeChecks.js';
+import { checkBuild, sceneUnits, solidOverlap, NAMES_NOTE } from '../loft/shapeChecks.js';
+import { rankScene } from '../loft/sceneCheckCore.js';
+import { narrowAnswer, narrowLimit } from '../agent/narrowAnswer.js';
 
 export const LOFT_TOOL_NAMES = ['create_loft', 'check_shapes'];
 
@@ -61,10 +63,15 @@ export const LOFT_AI_TOOLS = [
 		function: {
 			name: 'check_shapes',
 			description:
-				'Check a build in words before you say it is done: which parts float (and how far above what), which are inside another object or under the floor, which have open edges or loose pieces, and each part\'s size against the scene\'s typical object and a person. uuids = the parts (default the selection, else the whole scene, at most 50). Names and counts only, capped at 10 per finding. Changes nothing.',
+				'Check a build in words before you say it is done: which parts float (and how far above what), which are inside another object or under the floor, which have open edges or loose pieces, and each part\'s size against the scene\'s typical object and a person. uuids = the parts (default the selection, else the whole scene, at most 50). Names and counts only, capped at 10 per finding. rank: true = what looks wrong in the whole scene, worst first, each with its repair (apply fix with update_objects). Changes nothing.',
 			parameters: {
 				type: 'object',
-				properties: { uuids: { type: 'array', items: { type: 'string' }, description: 'the parts to check (default the selection)' } }
+				properties: {
+					uuids: { type: 'array', items: { type: 'string' }, description: 'the parts to check (default the selection); with rank: the things to judge (a part = its top-level thing), default the whole scene' },
+					rank: { type: 'boolean', description: 'the whole scene as ONE list ranked by severity (high, medium, low): floating, sunk into a floor, intersecting side by side, off-scale against a named real size or the scene; each finding with its repair, and fix = one update_objects for the page. Cameras, lights, text, measurements, paths and sensors are skipped; a group is one thing' },
+					limit: { type: 'number', description: 'rank: findings a page (20, at most 100)' },
+					from: { type: 'number', description: 'rank: the first finding of the page (an answer\'s next)' }
+				}
 			}
 		}
 	}
@@ -225,10 +232,79 @@ async function createLoftTool(args) {
 	};
 }
 
+/** @param {number} v */
+const mm = (v) => Math.round(v * 1000) / 1000 || 0;
+
+/**
+ * 110-scene-check: check_shapes {rank: true}. The ranked list, narrow, and ONE update_objects that applies the
+ * page's repairs (the first finding of each thing: a thing that floats AND is off-scale is dropped first, then
+ * a second check says what is left). @param {any} args @param {any} group
+ */
+function rankTool(args, group) {
+	const units = sceneUnits(group);
+	const byUuid = new Map(units.map((u) => [u.uuid, u]));
+	/** @type {Set<string> | undefined} */
+	let only;
+	let missing = 0;
+	if (Array.isArray(args?.uuids) && args.uuids.length) {
+		only = new Set();
+		for (const id of args.uuids.slice(0, 100)) {
+			let o = typeof id === 'string' ? group.getObjectByProperty('uuid', id) : null;
+			while (o && o.parent && o.parent !== group) o = o.parent;
+			if (o && byUuid.has(o.uuid)) only.add(o.uuid);
+			else missing++;
+		}
+	}
+	const { findings, typical, judged, skipped } = rankScene(units, { only, solidOverlap });
+	const counts = { high: 0, medium: 0, low: 0 };
+	for (const f of findings) counts[/** @type {'high' | 'medium' | 'low'} */ (f.severity)]++;
+	const things = new Set(findings.map((f) => f.uuid)).size;
+	const summary = findings.length
+		? `${things} of ${judged} things look wrong: ${findings.length} findings (${counts.high} high, ${counts.medium} medium, ${counts.low} low), worst first.` +
+			` ${skipped} not judged (cameras, lights, text, measurements, paths, sensors, empties).`
+		: `${judged} things checked: nothing floats, sinks, overlaps or is off-scale.` + (skipped ? ` ${skipped} not judged (cameras, lights, text, measurements, paths, sensors, empties).` : '');
+	const answer = narrowAnswer(findings, {
+		from: args?.from,
+		next: args?.next,
+		limit: narrowLimit(args?.limit),
+		summary
+	});
+	// the repair rows: world moves into each thing's parent frame, a scale on its own scale; one row a thing
+	/** @type {any[]} */
+	const updates = [];
+	const seen = new Set();
+	const v = new THREE.Vector3();
+	for (const f of answer.items) {
+		if (seen.has(f.uuid)) continue;
+		seen.add(f.uuid);
+		const o = byUuid.get(f.uuid)?.object;
+		if (!o) continue;
+		/** @type {any} */
+		const row = { uuid: f.uuid };
+		if (f.fix.move) {
+			o.getWorldPosition(v).add(new THREE.Vector3(...f.fix.move));
+			o.parent?.worldToLocal(v);
+			row.position = v.toArray().map(mm);
+		}
+		if (f.fix.scaleBy) row.scale = o.scale.toArray().map((/** @type {number} */ s) => Math.round(s * f.fix.scaleBy * 10000) / 10000);
+		updates.push(row);
+	}
+	return {
+		scope: only ? 'given' : 'scene',
+		...answer,
+		...(updates.length ? { fix: { tool: 'update_objects', args: { updates }, say: `applies the first repair of each of ${updates.length} things on this page as one undo step; check again after` } } : {}),
+		...(typical ? { sceneTypical: typical } : {}),
+		...(missing ? { missing } : {}),
+		how: 'World bounding boxes (a turned object reads bigger); touching within 1 cm holds a thing up from the ground (y 0) or a terrain; sunk = more than 3 cm and a tenth of its height into a wide flat thing under it; intersecting = over 3 cm and 8 % of its own depth side by side (up and down is resting), confirmed by a point inside both meshes; off-scale = 2.5 times a named real size either way, else under a quarter or over 8 times the scene\'s median thing.',
+		note: NAMES_NOTE
+	};
+}
+
 /** @param {any} args */
 function checkBuildTool(args) {
 	const group = /** @type {any} */ (get(objectsGroup));
 	if (!group) return { error: 'the scene is not ready' };
+	if (args?.rank === true) return rankTool(args, group);
 	/** @type {string[]} */
 	let uuids = Array.isArray(args?.uuids) ? args.uuids.filter((/** @type {any} */ u) => typeof u === 'string').slice(0, 50) : [];
 	let scope = 'given';

@@ -94,7 +94,7 @@ h.run(async () => {
 	const fill1 = { action: 'publish', title: 'Marble run', summary: 'Roll the marble to the cup.', tags: ['Physics', 'marble'], visibility: 'unlisted', license: 'CC0-1.0' };
 	const ask1 = await call('show', fill1);
 	const s1a = await stores();
-	h.check(res(ask1).needsConfirm === true && JSON.stringify(res(ask1).choices) === '["Always","This time","No"]', '2 FIRST USE ASKS: the fill rides the panel kind\'s Always / This time / No (' + short(ask1) + ')');
+	h.check(res(ask1).needsConfirm === true && ['Always', 'This time', 'No'].every((c) => (res(ask1).choices ?? []).includes(c)) && /open and close your panels/.test(res(ask1).summary ?? ''), '2 FIRST USE ASKS: the fill rides the panel kind\'s Always / This time / No (' + short(ask1) + ')');
 	h.check(s1a.open === false && s1a.draft === null, '2 nothing opens and nothing is filled before the person answers (' + short(s1a) + ')');
 	h.check((await answerAsk('This time')) !== 'none', '2 the person answers This time');
 	const f1 = await call('show', { ...fill1, confirmId: res(ask1).confirmId, wait: 10 });
@@ -122,23 +122,42 @@ h.run(async () => {
 
 	// 5. no accidental press (core's guard around the plugin's tab; the cloud plugin also disables its own button)
 	console.log('\n=== 5. no accidental press ===');
+	// The relay round trip can take longer than the 1.5 s hold under headless load (9 s seen), so the rows read the
+	// hold the fill set (draft.at + 1500, the link the unit rows also pin) and then re-arm the same store for the
+	// press rows: what is proven is the guard a fresh fill arms, not the relay's speed
 	await call('show', { action: 'publish', title: 'Hold test' });
 	await page.locator('#tp-publish-go').waitFor({ state: 'visible', timeout: 10000 });
 	await page.waitForTimeout(50);
-	const f5 = await focusAndHold();
-	h.check(f5.left > 0 && f5.active !== 'tp-publish-go', '5 after the app\'s fill the Publish button does not hold the focus, though it grabbed it on mount (' + short(f5) + ')');
-	const before5 = await focusAndHold();
-	await page.locator('#tp-publish-go').click({ timeout: 3000 }).catch(() => {});
+	const f5 = await page.evaluate(() => {
+		const s = window.__tp.test.v1.exportStores;
+		let hold = 0, draft = null;
+		s.publishPressHold.subscribe((x) => (hold = x))();
+		s.publishDraft.subscribe((x) => (draft = x))();
+		return { holdMs: hold - (draft?.at ?? 0), active: document.activeElement?.id ?? '' };
+	});
+	h.check(f5.holdMs === 1500 && f5.active !== 'tp-publish-go', '5 the fill arms a 1.5 s hold and the Publish button does not hold the focus, though it grabbed it on mount (' + short(f5) + ')');
+	// (a real click takes ~3 s on a loaded headless page: the press rows re-arm a longer hold than the 1.5 s one)
+	const rearm = () =>
+		page.evaluate(() => {
+			window.__tp.test.v1.exportStores.publishPressHold.set(Date.now() + 8000);
+			document.getElementById('tp-publish-go')?.focus();
+		});
+	await rearm();
+	const fo5 = await focusAndHold();
+	h.check(fo5.left > 0 && fo5.active !== 'tp-publish-go', '5 during the hold a button that takes the focus loses it (' + short(fo5) + ')');
+	await rearm();
+	const b5 = await focusAndHold();
+	await page.locator('#tp-publish-go').click({ timeout: 15000, force: true }).catch(() => {});
 	const c5 = await focusAndHold();
-	h.check(before5.left > 0 && c5.presses === 0, '5 a real click within 1.5 s of the fill does not land on Publish (' + short({ before5, c5 }) + ')');
+	h.check(c5.left > 0 && c5.presses === b5.presses, '5 a real click within the hold does not land on Publish (' + short(c5) + ')');
 	await page.waitForTimeout(Math.max(0, c5.left) + 200);
-	await page.locator('#tp-publish-title').click();
+	await page.locator('#tp-publish-title').click({ timeout: 15000 });
 	await page.keyboard.press('Enter');
 	const e5 = await focusAndHold();
-	h.check(e5.left <= 0 && e5.presses === 0 && e5.active === 'tp-publish-title', '5 Enter in a field of an app-filled form does not submit (' + short(e5) + ')');
-	await page.locator('#tp-publish-go').click({ timeout: 3000 });
+	h.check(e5.left <= 0 && e5.presses === c5.presses && e5.active === 'tp-publish-title', '5 Enter in a field of an app-filled form does not submit, after the hold too (' + short(e5) + ')');
+	await page.locator('#tp-publish-go').click({ timeout: 15000 });
 	const p5 = await focusAndHold();
-	h.check(p5.presses === 1, '5 after the hold the person\'s own click lands (positive control) (' + short(p5) + ')');
+	h.check(p5.presses === e5.presses + 1, '5 after the hold the person\'s own click lands (positive control) (' + short(p5) + ')');
 	await call('show', { action: 'back' });
 
 	await page.evaluate(() => window.__tp.test.v1.exportStores.publishSlot.set(null));

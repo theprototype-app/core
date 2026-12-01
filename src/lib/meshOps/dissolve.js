@@ -404,6 +404,146 @@ export function dissolveEdges(om, pairs, partner) {
 	return { ok: true, dissolved, skipped };
 }
 
+// ---- 110-mesh-kernel-fixes: EDGE DELETE AND DISSOLVE ON WHOLE FACES ------------------------------------
+
+/**
+ * The output triangles of every STORED FACE with a side on one of the vertex pairs, ascending: a quad goes as a quad
+ * (`trianglesOnSides` gives only the triangles that touch the edge, and the other half of each quad stayed standing).
+ * @param {OpMesh} om @param {[number, number][]} pairs @returns {number[]}
+ */
+export function facesOnSides(om, pairs) {
+	const { view } = om;
+	const groups = new Set(trianglesOnSides(om, pairs).map((t) => om.logical[view.tFace[t]]));
+	/** @type {number[]} */
+	const out = [];
+	for (let t = 0; t < view.count; t++) if (groups.has(om.logical[view.tFace[t]])) out.push(t);
+	return out;
+}
+
+/**
+ * EDGE DISSOLVE on whole faces: each picked edge joins the two STORED faces either side of it; faces joined through
+ * picked edges are one region, and each region becomes ONE n-gon face (its outline fanned from its best corner, no
+ * spoke on a dissolved edge or on a side that stays). An edge is refused, with the reason counted, when it is a border
+ * (one face) or a model corner (the faces are not flat together); a region whose outline is not one loop (it would
+ * hold a hole) is refused whole. Two picked edges on one face are fine: the dissolve by quad pairs skipped the second.
+ * @param {OpMesh} om @param {[number, number][]} pairs
+ * @returns {{ ok: true, dissolved: number, faces: number, border: number, corner: number, outline: number } | { error: string }}
+ *   dissolved = edges removed, faces = n-gons made; border / corner / outline = edges refused for that reason
+ */
+export function dissolveEdgeRegions(om, pairs) {
+	const m = om.mesh;
+	const { view } = om;
+	const T = view.count;
+	/** @type {number[][]} */
+	const V = new Array(T);
+	/** @type {Map<number, number>} triangle -> its stored face (logical group) */
+	const groupOf = new Map();
+	/** @type {Map<number, number[]>} */
+	const trisOf = new Map();
+	/** @type {Map<number, number[]>} */
+	const byPair = new Map();
+	for (let t = 0; t < T; t++) {
+		const v = (V[t] = triVerts(om, t));
+		const g = om.logical[view.tFace[t]];
+		groupOf.set(t, g);
+		let list = trisOf.get(g);
+		if (!list) trisOf.set(g, (list = []));
+		list.push(t);
+		for (let e = 0; e < 3; e++) {
+			const k = pairKey(om, v[e], v[(e + 1) % 3]);
+			let at = byPair.get(k);
+			if (!at) byPair.set(k, (at = []));
+			at.push(t);
+		}
+	}
+	/** @param {number} t */
+	const normalOf = (t) => triNormal(pos(om, V[t][0]), pos(om, V[t][1]), pos(om, V[t][2]));
+	/** @param {number} g a face is flat when its triangles agree; its normal is its first triangle's */
+	const flatNormal = (g) => {
+		const list = /** @type {number[]} */ (trisOf.get(g));
+		const n0 = normalOf(list[0]);
+		return list.every((t) => dot(normalOf(t), n0) >= 0.999) ? n0 : null;
+	};
+	/** @type {Map<number, number>} union-find over faces */
+	const parent = new Map();
+	/** @param {number} g @returns {number} */
+	const find = (g) => {
+		let r = g;
+		while (parent.has(r) && parent.get(r) !== r) r = /** @type {number} */ (parent.get(r));
+		parent.set(g, r);
+		return r;
+	};
+	let border = 0;
+	let corner = 0;
+	/** @type {{ pair: [number, number], faces: number[] }[]} */
+	const taken = [];
+	for (const [a, b] of pairs) {
+		const sides = a >= 0 && b >= 0 ? byPair.get(pairKey(om, a, b)) : undefined;
+		const faces = [...new Set((sides ?? []).map((t) => /** @type {number} */ (groupOf.get(t))))];
+		if (faces.length !== 2 || (sides?.length ?? 0) !== 2) {
+			// one face (a border, or an edge inside one face), or more than two (a fin): nothing to join
+			border++;
+			continue;
+		}
+		const n0 = flatNormal(faces[0]);
+		const n1 = flatNormal(faces[1]);
+		if (!n0 || !n1 || dot(n0, n1) < 0.999) {
+			corner++; // dissolving a non-flat join would change the silhouette
+			continue;
+		}
+		for (const g of faces) if (!parent.has(g)) parent.set(g, g);
+		parent.set(find(faces[0]), find(faces[1]));
+		taken.push({ pair: [a, b], faces });
+	}
+	/** @type {Map<number, { faces: Set<number>, pairs: [number, number][] }>} */
+	const regions = new Map();
+	for (const e of taken) {
+		const r = find(e.faces[0]);
+		let reg = regions.get(r);
+		if (!reg) regions.set(r, (reg = { faces: new Set(), pairs: [] }));
+		e.faces.forEach((g) => reg.faces.add(g));
+		reg.pairs.push(e.pair);
+	}
+	let outline = 0;
+	/** @type {{ ring: number[], uvs: number[][], material: number, tris: number[], ends: Set<number> }[]} */
+	const plans = [];
+	for (const reg of regions.values()) {
+		const tris = [...reg.faces].flatMap((g) => /** @type {number[]} */ (trisOf.get(g)));
+		const loop = boundaryLoopOf(om, tris);
+		if (!loop || loop.length < 3) {
+			outline += reg.pairs.length;
+			continue;
+		}
+		/** @type {Map<number, number[]>} */
+		const uv = new Map();
+		for (const t of tris) for (let k = 0; k < 3; k++) if (!uv.has(V[t][k])) uv.set(V[t][k], triUv(om, t, k));
+		plans.push({ ring: loop, uvs: loop.map((v) => uv.get(v) ?? [0, 0]), material: m.fMat[view.tFace[tris[0]]], tris, ends: new Set(reg.pairs.flat()) });
+	}
+	const dissolved = taken.length - outline;
+	if (!plans.length)
+		return {
+			error: corner
+				? 'Nothing to dissolve — an edge must join TWO COPLANAR faces (a model corner cannot be dissolved without changing the shape)'
+				: outline
+					? 'Nothing to dissolve: the faces those edges join would make one face with a hole in it (leave one edge of the ring)'
+					: 'Nothing to dissolve: an edge must have a face on BOTH sides (a border edge has nothing to join)'
+		};
+	const drop = new Set(plans.flatMap((p) => p.tris));
+	/** @type {Set<number>} every side of the triangles that stay, and the dissolved edges (a spoke there brings one back) */
+	const avoid = new Set();
+	for (let t = 0; t < T; t++) {
+		if (drop.has(t)) continue;
+		for (let e = 0; e < 3; e++) avoid.add(pairKey(om, V[t][e], V[t][(e + 1) % 3]));
+	}
+	for (const e of taken) avoid.add(pairKey(om, e.pair[0], e.pair[1]));
+	removeTriangles(om, [...drop], new Set(plans.flatMap((p) => p.ring)));
+	/** @type {number[]} */
+	const added = [];
+	for (const p of plans) addFan(om, p.ring, p.uvs, p.material, avoid, p.ends, added);
+	appendToView(om, added);
+	return { ok: true, dissolved, faces: plans.length, border, corner, outline };
+}
+
 // ---- DISSOLVE VERTICES --------------------------------------------------------------------------------
 
 /**

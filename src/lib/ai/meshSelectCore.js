@@ -110,8 +110,14 @@ export function parseSelect(select) {
 			return { error: 'select.slot: a material slot: its index from 0, or its id or name from list_materials' };
 		slot = typeof select.slot === 'string' ? select.slot.trim() : select.slot;
 	}
-	if (!all && !indices && !normal && !box && slot === null) return { error: 'select: give indices, normal, box, slot or all: true' };
-	return { all, indices, normal, cos: Math.cos((angle * Math.PI) / 180), box, slot, slotIndex: typeof slot === 'number' ? slot : null };
+	// 110-named-parts: the faces of a named part (bindPart resolves it on the object)
+	let part = null;
+	if (select.part !== undefined) {
+		if (typeof select.part !== 'string' || !select.part.trim()) return { error: 'select.part: the name of one of this mesh\'s parts (edit_mesh with no select lists them)' };
+		part = select.part.trim();
+	}
+	if (!all && !indices && !normal && !box && slot === null && part === null) return { error: 'select: give indices, normal, box, slot, part or all: true' };
+	return { all, indices, normal, cos: Math.cos((angle * Math.PI) / 180), box, slot, slotIndex: typeof slot === 'number' ? slot : null, part, partTris: null, partKeys: null };
 }
 
 /**
@@ -127,6 +133,35 @@ export function bindSlot(sel, slots, indexOf) {
 	if (!(at >= 0 && at < Math.max(1, slots)))
 		return 'select.slot: it has no material slot ' + JSON.stringify(sel.slot).slice(0, 40) + ' (' + Math.max(1, slots) + ' slot' + (slots > 1 ? 's' : '') + '; list_materials names them)';
 	sel.slotIndex = at;
+	return null;
+}
+
+/**
+ * 110-named-parts: a parsed selection's `part` against the mesh's own parts. Sets `partTris` (its triangles) and
+ * `partKeys` (the welded keys of their corners: a vertex is in a part when it is a corner of one of its faces).
+ * @param {any} sel parseSelect's result (or null) @param {{names: string[], bits: ArrayLike<number>} | null} parts
+ * @param {any[]} tris readTriangles rows @param {string[]} [lost] the names of parts the mesh lost
+ * @returns {string | null} an error, or null
+ */
+export function bindPart(sel, parts, tris, lost = []) {
+	if (!sel || sel.part === null || sel.part === undefined) return null;
+	const i = parts ? parts.names.indexOf(sel.part) : -1;
+	if (i < 0) {
+		if (lost.includes(sel.part)) return 'select.part: "' + sel.part.slice(0, 40) + '" was lost: an edit that does not carry parts changed the mesh (save it again with edit_mesh {name, select})';
+		return 'select.part: this mesh has no part ' + JSON.stringify(sel.part).slice(0, 44) + (parts?.names.length ? ' (it has ' + parts.names.map((n) => JSON.stringify(n)).join(', ') + ')' : ' (it has none; edit_mesh {name, select} saves one)');
+	}
+	const bit = 1 << i;
+	/** @type {Set<number>} */
+	const set = new Set();
+	/** @type {Set<string>} */
+	const keys = new Set();
+	for (let t = 0; t < parts.bits.length; t++)
+		if (parts.bits[t] & bit) {
+			set.add(t);
+			for (const c of tris[t] ?? []) keys.add(vertexKey(c));
+		}
+	sel.partTris = set;
+	sel.partKeys = keys;
 	return null;
 }
 
@@ -216,6 +251,12 @@ export function applySelect(rows, sel, pointOf) {
 		// 107b-faces: a slot filter keeps the faces drawn with that slot (rows read with facesOf's `slots`); a row with no
 		// slot (a vertex) never matches it
 		if (sel.slotIndex !== null && sel.slotIndex !== undefined && /** @type {any} */ (row).slot !== sel.slotIndex) return false;
+		// 110-named-parts: a face is in a part when one of its triangles is; a vertex when it is a corner of one
+		if (sel.part && !sel.partTris) return false; // an unbound part picks nothing, never everything
+		if (sel.partTris) {
+			const r = /** @type {any} */ (row);
+			if (r.tris ? !r.tris.some((/** @type {number} */ t) => sel.partTris.has(t)) : !(r.key && sel.partKeys?.has(r.key))) return false;
+		}
 		return true;
 	});
 	return { picked, outOfRange };

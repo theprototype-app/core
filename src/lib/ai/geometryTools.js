@@ -39,6 +39,7 @@ import { applyShadowFlags } from './shadowFlags.js';
 import { catmullClark, subdivisionSize } from './worldToolsCore.js';
 import {
 	bindSlot,
+	bindPart,
 	DIRECTION_WORDS,
 	vertexKey,
 	applySelect,
@@ -56,6 +57,9 @@ import { islandsOf } from './uvToolsCore.js';
 import { changedBlock } from '$lib/agent/narrowAnswer.js';
 import { uiStateViews } from './uiStateCore.js';
 import { slotIndexOf } from '$lib/materialSlotsCore.js';
+import { readParts, lostPartsOf, partsStateOf, withPart, withoutPart, renamedPart, beginPartFold, endPartFold } from '$lib/meshParts.js';
+import { trisToPositions, trisToGroups, trisToUVs } from '$lib/meshSoup';
+import { partsSummary, suggestParts } from './meshPartsCore.js';
 
 /** the tool names this module answers */
 export const GEOMETRY_TOOL_NAMES = ['set_geometry', 'create_lathe', 'create_tube', 'extrude_shape', 'edit_mesh', 'create_mesh', 'create_shapes', 'update_mesh', 'duplicate', 'align_objects', 'boolean_objects', 'convert_to_mesh'];
@@ -659,6 +663,11 @@ function wordContext(object, tris, topo, parsed, slots, loops) {
  */
 function resolveSelection(fe, object, mode, parsed, slots, loops = []) {
 	const { tris, partition } = fe.facePartitionOf(object.geometry);
+	// 110-named-parts: a part's faces on the mesh as it is NOW (an earlier op of the call may have grown it)
+	if (parsed?.base?.part) {
+		const partError = bindPart(parsed.base, readParts(object.geometry), tris, lostPartsOf(object.geometry));
+		if (partError) return { error: partError };
+	}
 	const topo = meshTopo(tris, partition, slots);
 	const r = pickByWords(topo, mode, parsed, wordContext(object, tris, topo, parsed, slots ?? 0, loops));
 	if ('error' in r) return r;
@@ -834,7 +843,10 @@ async function editMeshTool(args) {
 	// 107b-faces: select {slot} = the faces a material slot draws (an id or a name is this object's own)
 	const { materialsOf } = await import('$lib/materialsHandler');
 	const slots = materialsOf(object).length;
-	const bind = (/** @type {any} */ parsed) => bindSlot(parsed?.base, slots, (ref) => slotIndexOf(materialsOf(object), ref));
+	// 110-named-parts: select {part} = the faces of a part saved on this mesh (checked here, bound again per op)
+	const bind = (/** @type {any} */ parsed) =>
+		bindSlot(parsed?.base, slots, (ref) => slotIndexOf(materialsOf(object), ref)) ??
+		(parsed?.base?.part ? bindPart(parsed.base, readParts(object.geometry), fe.facePartitionOf(object.geometry).tris, lostPartsOf(object.geometry)) : null);
 	// 110-mesh-words: "edges" is a mode (it used to be read as faces without a word); anything else is said
 	const topMode = args.select?.mode;
 	/** @param {any} s the op's own select @param {any} op @returns {MeshMode} */
@@ -858,6 +870,11 @@ async function editMeshTool(args) {
 		}
 		return topParsed.get(mode);
 	};
+	// 110-named-parts: save / forget / rename a part, or the app's own guess; none of them runs ops
+	if (args.name !== undefined || args.forget !== undefined || args.parts !== undefined) {
+		if (ops.length) return { error: 'name / forget / parts: not with ops in the same call (edit first, then name the faces)' };
+		return partsCall(fe, uuid, object, args, topSel, slots);
+	}
 	// no ops = a preview: what the selection picks (or the whole mesh), so the next call can aim
 	if (!ops.length) {
 		const mode = modeOf(null, null);
@@ -868,7 +885,7 @@ async function editMeshTool(args) {
 		const { faces, vertices } = topo;
 		const counts = { faceCount: faces.length, vertexCount: vertices.length, edgeCount: topo.edges.length };
 		const note = 'nothing changed — pass ops to edit';
-		if (!top) return { object: uuid, ...previewOf(faces, vertices, slots > 1), edgeCount: topo.edges.length, note };
+		if (!top) return { object: uuid, ...previewOf(faces, vertices, slots > 1), edgeCount: topo.edges.length, ...partsOfSummary(object, tris, partition, materialsOf(object)), note };
 		const r = pickByWords(topo, mode, top, wordContext(object, tris, topo, top, slots, []));
 		if ('error' in r) return { error: r.error };
 		object.updateWorldMatrix(true, false);
@@ -944,7 +961,7 @@ async function editMeshTool(args) {
 		const live = objectOf(uuid) ?? object;
 		// 107b-small: a whole-mesh op needs no selection (and leaves none to go on with)
 		if (WHOLE_OPS.includes(op.op)) {
-			const res = runOp(fe, uuid, live, 'faces', op, [], [], /** @type {any} */ (null));
+			const res = foldedOp(uuid, live, () => runOp(fe, uuid, live, 'faces', op, [], [], /** @type {any} */ (null)));
 			if (typeof res === 'string') return fail('ops[' + i + '] ' + res);
 			carry = null;
 			done.push({ op: op.op, ...(res?.note ? { note: res.note } : {}) });
@@ -967,7 +984,7 @@ async function editMeshTool(args) {
 		if (outOfRange.length) return fail('ops[' + i + ']: ' + mode + ' ' + outOfRange.slice(0, 5).join(', ') + ' do not exist (preview with ops: [])');
 		if (!picked.length) return fail('ops[' + i + ']: the selection picks no ' + mode);
 		if (op.op === 'loop_cut' && op.through !== undefined && op.through >= topo.edges.length) return fail('ops[' + i + '] loop_cut: edge ' + op.through + ' does not exist (the mesh has ' + topo.edges.length + ')');
-		const res = runOp(fe, uuid, live, mode, op, picked, tris, topo);
+		const res = foldedOp(uuid, live, () => runOp(fe, uuid, live, mode, op, picked, tris, topo));
 		if (typeof res === 'string') return fail('ops[' + i + '] ' + res);
 		carry = res?.kept ? { mode: 'faces', tris: res.kept } : res?.keptKeys ? { mode: mode === 'faces' ? 'edges' : mode, keys: res.keptKeys } : null;
 		if (res?.loops) loops = res.loops;
@@ -988,7 +1005,92 @@ async function editMeshTool(args) {
 		counts: { before: before.counts, after: { faces: after.partition.length, vertices: new Set(after.tris.flatMap((/** @type {any[]} */ t) => t.map((c) => vertexKey(c)))).size, triangles: after.tris.length } },
 		bounds: { before: before.bounds, after: worldBoundsOf(now) }
 	});
-	return { updated: [{ uuid, ok: true, ops: done, triangles: after.tris.length, trianglesBefore, faces: after.partition.length }], changed };
+	const partRows = partsOfSummary(now, after.tris, after.partition, null);
+	return { updated: [{ uuid, ok: true, ops: done, triangles: after.tris.length, trianglesBefore, faces: after.partition.length, ...partRows }], changed };
+}
+
+/**
+ * 110-named-parts: run one op with the mesh's part bits folded into the slot tag every operator carries (the
+ * commit takes them out again), so faces made from a part's faces join it, as they join its slot.
+ * @template T @param {string} uuid @param {any} object @param {() => T} run @returns {T}
+ */
+function foldedOp(uuid, object, run) {
+	const folded = beginPartFold(object);
+	try {
+		return run();
+	} finally {
+		if (folded) endPartFold(uuid);
+	}
+}
+
+/**
+ * 110-named-parts: what a mesh summary says about its parts (and, S-size, its slots' names): `parts` = name, faces,
+ * triangles, area (m2) and bounds (local); `partsLost` = names an edit that does not carry parts took away.
+ * @param {any} object @param {any[]} tris @param {number[][]} partition @param {any[] | null} materials the slot list (null = leave out)
+ */
+function partsOfSummary(object, tris, partition, materials) {
+	const parts = readParts(object.geometry);
+	const lost = lostPartsOf(object.geometry);
+	const names = materials && materials.length > 1 ? materials.map((m, i) => m?.name || 'slot ' + i) : null;
+	return {
+		...(parts ? { parts: partsSummary(parts, tris, partition) } : {}),
+		...(lost.length ? { partsLost: lost, partsNote: 'an edit that does not carry parts changed this mesh: name them again (edit_mesh {name, select})' } : {}),
+		...(names ? { slotNames: names } : {})
+	};
+}
+
+/**
+ * 110-named-parts: edit_mesh {name, select [, how]} saves the faces a select picks as a part (replace, or add /
+ * remove them), {forget}, {name, rename}, {parts: "suggest"} (the app's own guess; nothing saved). One undo step.
+ * @param {any} fe @param {string} uuid @param {any} object @param {any} args @param {(mode: MeshMode) => any} topSel @param {number} slots
+ */
+function partsCall(fe, uuid, object, args, topSel, slots) {
+	const geometry = object.geometry;
+	const { tris, partition } = fe.facePartitionOf(geometry);
+	const parts = readParts(geometry);
+	if (args.parts !== undefined) {
+		if (args.parts !== 'suggest') return { error: 'parts: "suggest" (the app\'s own guess at this mesh\'s parts; nothing is saved)' };
+		const s = suggestParts(meshTopo(tris, partition, slots), tris);
+		return {
+			object: uuid,
+			by: s.by,
+			suggested: s.parts.slice(0, 20).map((p) => ({ name: p.name, faceCount: p.faces.length, faces: p.faces.slice(0, 100), triangles: p.triangles, area: p.area, bounds: p.bounds })),
+			note: 'nothing saved: save one with edit_mesh {name, select: {indices: <its faces>}} (rename it as you like)'
+		};
+	}
+	/** @type {any} */
+	let next;
+	if (args.forget !== undefined) next = withoutPart(/** @type {any} */ (parts), String(args.forget));
+	else if (args.rename !== undefined) next = renamedPart(/** @type {any} */ (parts), String(args.name), args.rename);
+	else {
+		if (args.select === undefined) return { error: 'name: give select too (the faces to save under that name), or rename / forget' };
+		if (args.select?.mode !== undefined && args.select.mode !== 'faces') return { error: 'name: a part is a set of faces; select them in mode "faces" (its vertices and edges are those of its faces)' };
+		const how = args.how ?? 'replace';
+		if (!['replace', 'add', 'remove'].includes(how)) return { error: 'how: "replace" (the default), "add" or "remove"' };
+		const top = topSel('faces');
+		if (top && 'error' in top) return { error: top.error };
+		const got = resolveSelection(fe, object, 'faces', top, slots, []);
+		if ('error' in got) return { error: got.error };
+		if (got.outOfRange.length) return { error: 'select: faces ' + got.outOfRange.slice(0, 5).join(', ') + ' do not exist (the mesh has ' + partition.length + ')' };
+		if (!got.picked.length) return { error: 'select: picks no faces, nothing saved' };
+		next = withPart(parts, tris.length, args.name, got.picked.flatMap((/** @type {any} */ f) => f.tris), how);
+	}
+	if ('error' in next) return next;
+	const state = { positions: trisToPositions(tris), groups: trisToGroups(tris), uvs: trisToUVs(tris), faces: readStoredFaces(geometry) ?? partition };
+	const before = { ...state, parts: partsStateOf(geometry) ?? { names: [], bits: new Int32Array(0) } };
+	const after = { ...state, parts: { names: next.names, bits: next.bits } };
+	const counts = { faces: partition.length, triangles: tris.length };
+	const bounds = worldBoundsOf(object);
+	if (!fe.commitMeshGeoTriple(uuid, before, after)) return { error: 'the change could not be committed (the mesh is too large to sync)' };
+	const now = objectOf(uuid) ?? object;
+	const at = fe.facePartitionOf(now.geometry);
+	return {
+		object: uuid,
+		ok: true,
+		...partsOfSummary(now, at.tris, at.partition, null),
+		changed: changedBlock({ objects: [{ uuid, name: now.name }], counts: { before: counts, after: counts }, bounds: { before: bounds, after: worldBoundsOf(now) } }),
+		note: args.forget !== undefined ? 'forgot "' + args.forget + '"' : args.rename !== undefined ? 'renamed' : 'saved: use it as select {part: "' + String(args.name).trim() + '"} in any select'
+	};
 }
 
 /**

@@ -13,6 +13,7 @@ import { applyNodeDef, applyNodeDefDelete, applyNodeDefsSnapshot, sendNodeDefs }
 import { applyRemoteDuplicate } from '$lib/objectActions';
 import { applyVerts } from '$lib/meshEdit';
 import { applyMeshGeo } from '$lib/meshGeoApply';
+import { partsFromWire } from '$lib/meshParts'; // 110-named-parts
 // UV3 texture paint: live stroke segments. Safe as a STATIC import — uvEditor
 // registers no history kind at module eval and its own imports (faceEdit,
 // materialsHandler, history) are already in this file's subtree.
@@ -2257,7 +2258,7 @@ export class PeerConnection {
 							delete target.userData.geometryParams;
 							showToast(`${nameOf(conn.peer)} edited "${target.name || 'Loft'}" in an older version of the app: it is a plain mesh now (its sweep or loft settings are gone)`);
 						}
-						applyMeshGeo(data.uuid, data.positions, data.groups, data.uvs, data.faceCounts, data.faceTris, data.colors);
+						applyMeshGeo(data.uuid, data.positions, data.groups, data.uvs, data.faceCounts, data.faceTris, data.colors, partsFromWire(data.partNames, data.partBits) ?? undefined);
 					}
 				} else if(data.type == 'uvpaint') {
 					applyUvPaint(data);

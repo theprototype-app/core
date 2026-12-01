@@ -20,7 +20,9 @@ import { peers } from '../../stores/appStore.js';
 import { toHexColor, checkMaterialParam } from '$lib/materialParamRules.js';
 import { lockSkip } from './lockNote.js';
 import { textToGraph, graphToText } from '$lib/graphText';
-import { parseSelect, facesOf, applySelect, bindSlot, slotOfTri, DIRECTION_WORDS } from './meshSelectCore.js';
+import { parseSelect, facesOf, applySelect, bindSlot,
+	bindPart, slotOfTri, DIRECTION_WORDS } from './meshSelectCore.js';
+import { readParts, lostPartsOf } from '$lib/meshParts.js';
 import {
 	SLOT_WORD,
 	URL_MAX_BYTES,
@@ -353,6 +355,11 @@ async function selectFaces(object, faces) {
 	const slotError = bindSlot(sel, list.length, (ref) => slotIndexOf(list, ref));
 	if (slotError) return { tris: [], rows: [], error: slotError.replace(/^select/, 'faces') };
 	const { rows, partition } = await partitionOf(object);
+	// 110-named-parts: faces {part} = the faces of a part saved on this mesh
+	if (sel.part) {
+		const partError = bindPart(sel, readParts(object.geometry), rows, lostPartsOf(object.geometry));
+		if (partError) return { tris: [], rows: [], error: partError.replace(/^select/, 'faces') };
+	}
 	const { picked, outOfRange } = applySelect(facesOf(rows, partition, list.length), sel, (f) => f.centroid);
 	if (outOfRange.length) return { tris: [], rows, error: 'faces.indices: ' + outOfRange.slice(0, 5).join(', ') + ' out of range (' + partition.length + ' faces)' };
 	const tris = picked.flatMap((f) => f.tris);

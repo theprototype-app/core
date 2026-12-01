@@ -69,6 +69,7 @@
 	import { splinePlaceFromRay, splineToolActive, finishSpline } from '$lib/splineTool';
 	import { flattenPicking, flattenPickClick } from '$lib/flattenActions';
 	import { onLodProxyMoved, onLodProxyDragChanged } from '$lib/lodLevelEdit';
+	import { onUnderlayProxyMoved, onUnderlayProxyDragChanged, underlayGizmo, underlayCalibrate, underlayCalibrateClick } from '$lib/underlayGizmo'; // 81 X4
 	import { splineEditObject, splineEditClick, splineEditRightClick, exitSplineEdit, beginRadiusDrag, radiusDragMove, endRadiusDrag, radiusDragActive, onSplineProxyMoved, onSplineProxyDragChanged, tickSplineEdit } from '$lib/splineEdit';
 	import { capturePathClick } from '$lib/pathCapture';
 	import { captureOwns } from '$lib/captureStack'; // 78 F5: the top capture owns viewport clicks
@@ -527,8 +528,13 @@
 			// multi-select pivot excludes EVERY member (P3: its drags snap too).
 			if (!event.value) endSnapDrag();
 			else if (object.userData?.isMultiPivot) beginSnapDrag([...$selectedObjects]);
-			else if (!object.userData?.isVertexProxy && !object.userData?.isFaceProxy && !object.userData?.isLodLevelProxy && !object.userData?.isBisectProxy)
+			else if (!object.userData?.isVertexProxy && !object.userData?.isFaceProxy && !object.userData?.isLodLevelProxy && !object.userData?.isBisectProxy && !object.userData?.isUnderlayProxy)
 				beginSnapDrag([object.uuid]);
+			// 81 X4: a reference image's proxy — the row follows; no move, no undo entry
+			if (object.userData?.isUnderlayProxy) {
+				onUnderlayProxyDragChanged(event.value);
+				return;
+			}
 			// vertex handles record their own history entries
 			if (object.userData?.isVertexProxy) {
 				onProxyDragChanged(event.value);
@@ -594,7 +600,7 @@
 	// reload used to leave it attached/visible at the origin with nothing to edit
 	// 53 A2: the High contrast theme's gizmo — bigger, axis hues from the theme's tokens
 	$: applyGizmoContrast($TControls, $highContrast);
-	$: if ($TControls && !$editingObject && !$faceEditObject && !$splineEditObject && !$selectedObject?.uuid) {
+	$: if ($TControls && !$editingObject && !$faceEditObject && !$splineEditObject && !$selectedObject?.uuid && !$underlayGizmo) {
 		$TControls.visible = false;
 		if ($TControls.object && !$TControls.object.userData?.isMultiPivot) $TControls.detach();
 	}
@@ -1302,6 +1308,11 @@
 				snapAnchorClick(selectionRaycaster, [event.clientX, event.clientY]);
 				return;
 			}
+			// 81 X4: calibrating a reference image's scale captures its two clicks the same way
+			if ($underlayCalibrate) {
+				setRayFromEvent(event);
+				if (underlayCalibrateClick(selectionRaycaster.ray)) return;
+			}
 			// mesh PIVOT pick mode captures ONE click the same way — and for the same
 			// reason it sits ahead of the gizmo guard: the seated mesh gizmo's hover
 			// would swallow a click anywhere near the point you are aiming at
@@ -1906,6 +1917,12 @@
 		if ($TControls.object?.userData?.isScatterProxy) {
 			$TControls.visible = true;
 			onScatterProxyMoved();
+			return;
+		}
+		// 81 X4: a reference image's proxy — the row follows (a shared row reaches the room as itself)
+		if ($TControls.object?.userData?.isUnderlayProxy) {
+			$TControls.visible = true;
+			onUnderlayProxyMoved();
 			return;
 		}
 		// 33: a LOD level's proxy — the level follows locally; the release commits

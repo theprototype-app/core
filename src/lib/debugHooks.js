@@ -632,6 +632,9 @@ export const DEBUG_HOOKS = [
 	// 60 Q5: reference image underlays
 	['underlays', () => import('./underlays')],
 	['underlayPose', () => import('./underlayPose')],
+	// 81 X4: the reference image's gizmo / calibrate and its maths
+	['underlayGizmo', () => import('./underlayGizmo')],
+	['underlayEdit', () => import('./underlayEdit')],
 	// 36-export: the export builder, its stores, the export boot + runtime state
 	['exportBuilder', () => import('./export/exportBuilder.js')],
 	['exportStores', () => import('./export/exportStores.js')],

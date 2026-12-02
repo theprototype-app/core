@@ -9,6 +9,7 @@ import { sessionHost } from './connectionState';
 import { inviteGrantFor, onInvitesChange, isAgentPeer, joinedVia } from './inviteStore';
 import {
 	setCapabilityProvider,
+	setPlayGuestPolicy,
 	setAuthProvider,
 	getAuthProvider,
 	setMessageHandler,
@@ -306,6 +307,8 @@ export function makeCloudApi() {
 		// --- peer hooks ---
 		/** install the receive-side capability gate (roles enforcement) */
 		setCapabilityProvider,
+		/** name the peers that may play as guests while this peer is in Play (probe: typeof) */
+		setPlayGuestPolicy,
 		/** install the identity/auth provider (pre-approve known peers) */
 		setAuthProvider,
 		getAuthProvider,

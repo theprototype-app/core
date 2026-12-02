@@ -22,6 +22,7 @@ import { applySplineEdit } from '$lib/splineTool';
 import { initVoiceChat, attachVoiceToPeer, voicePeerConnected, releaseMic } from '$lib/voiceChat';
 import { resolvePeerOptions, describePeerServer, peerServerStatus, parseInviteHash, decodeInviteServer, applyInviteServerOverride, inviteServerOverride } from '$lib/peerServer';
 import { admitRate, applyRateNotice } from '$lib/peerRateGate';
+import { admitPlayGuest, playGuestPose, playGuestLeave } from '$lib/playGuest';
 import { hideMyIp, applyHideMyIp, whenRelayReady, relayDialWait, RELAY_DIAL_FAILED } from '$lib/hideMyIp';
 // 27-B/27-G integration: the RECOVERY story belongs in the copyable bundle, not in a
 // console nobody reads. diagnostics.js is a zero-dependency leaf, so this closes no cycle.
@@ -1496,7 +1497,16 @@ export class PeerConnection {
 				// M1a (open-core): the ONE receive-side capability gate. Default allows
 				// everything (byte-identical OSS behavior); a cloud plugin's provider
 				// drops disallowed message types from a peer (e.g. a viewer's mutations).
-				if (data && !canApply(conn.peer, data.type)) return;
+				if (data && !canApply(conn.peer, data.type)) {
+					// play-viewer-plays: while WE are in Play, a play guest's refused pickup / zone message gets ONE
+					// second look against our own world (playGuestGate.js). What comes back is a REBUILT message
+					// (allow-listed fields only) and every gate below still runs on it; nothing = dropped, as before.
+					const refused = data;
+					data = admitPlayGuest(conn.peer, refused, () => {
+						if (conn.open !== false) dispatch(refused);
+					});
+					if (!data) return;
+				}
 				// a peer speaks for itself: presence and chat are read as the sender's own (rosterTrust.js)
 				data = asSendersOwn(data, conn.peer);
 				// 71 TR7: per-peer edit and chat limits (peerRateLimit.js)
@@ -1944,6 +1954,7 @@ export class PeerConnection {
 					cameraSettings(data, data.vrmode);
 				} else if(data.type == 'camera') {
 					moveCamera(data);
+					playGuestPose(conn.peer); // play-viewer-plays: a contact that waited for this pose
 				} else if(data.type == 'sceneaccess') {
 					// R22 round 35: "may I see your private scene?" / "yes" / "no". DELIBERATELY
 					// NOT ROOM_SCOPED — see the note in peerScenes' MESH-WIDE list: a private
@@ -2050,6 +2061,7 @@ export class PeerConnection {
 						this.cameBack.delete(data.peerId);
 						handleDisconnected(data.peerId);
 						dropPeerPlayMode(data.peerId); // 21-F3
+						playGuestLeave(data.peerId);
 						dropPeerScene(data.peerId); // P2b
 						dropPeerVars(data.peerId); // 21-G4
 						dropPeerColocation(data.peerId); // CO5
@@ -3324,6 +3336,7 @@ export class PeerConnection {
 		dropPeerLook(peerId); // P2
 		dropPeerFilm(peerId); // 68 V7
 		dropPeerPlayMode(peerId); // 21-F3
+		playGuestLeave(peerId);
 		dropPeerScene(peerId); // P2b
 		dropPeerVars(peerId); // 21-G4
 		dropPeerColocation(peerId); // CO5
@@ -3388,6 +3401,7 @@ export class PeerConnection {
 				dropPeerLook(peerId); // P2
 				dropPeerFilm(peerId); // 68 V7
 				dropPeerPlayMode(peerId); // 21-F3
+				playGuestLeave(peerId);
 				dropPeerScene(peerId); // P2b
 				dropPeerVars(peerId); // 21-G4
 				dropPeerColocation(peerId); // CO5

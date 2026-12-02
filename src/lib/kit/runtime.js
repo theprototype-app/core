@@ -222,6 +222,18 @@ function touchPickups() {
 	}, undefined, path);
 }
 
+/** play-viewer-plays: where a REGISTERED pickup is in THIS peer's world and how near a body must be;
+ * null for an id that is not registered here or has no object @param {string} id
+ * @returns {{pos: number[], radius: number} | null} */
+export function kitPickupTouchFacts(id) {
+	const facts = kit.impls.pickups?.touchFacts?.(id);
+	/** @type {any} */
+	const group = get(objectsGroup);
+	if (!facts || !group) return null;
+	const object = group.getObjectByProperty('uuid', id);
+	return object ? { pos: object.getWorldPosition(new THREE.Vector3()).toArray(), radius: facts.radius } : null;
+}
+
 /** a scene clear / load: the next game starts from nothing.
  * 78 F16: `shared` = the room clears together (a replicated `/clear all`, a peer's
  * `clearscene`) with somebody here to share it — stamped fresh, so it beats a stale document.

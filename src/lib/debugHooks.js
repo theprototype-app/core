@@ -48,6 +48,7 @@ export const DEBUG_HOOKS = [
 	['chunkReload', () => import('./chunkReload.js')],
 	['hideMyIp', () => import('./hideMyIp')],
 	['peerRateGate', () => import('./peerRateGate')],
+	['playGuest', () => import('./playGuest')],
 	['staleModules', () => import('./staleModules')],
 	['perfMoment', () => import('./perf/moment')],
 	// 95 SM1-SM3: Share a moment — the stores (setting, status, open); the buffer itself publishes

@@ -4865,6 +4865,55 @@ export function fireObjectExit(uuid, otherUuid) {
 }
 
 /**
+ * play-viewer-plays: what THIS peer's graph says about a PLAYER touching node `nodeId` — its type, whether
+ * its pulse is per player, and the sensors it hears a player on (fireSensorEdge's own rules: scoped by a
+ * selector or its owner, or unscoped in the scene graph; then `who` and the filter), each with its world
+ * box. `obj` named = that sensor or none. Null = no such node. Reads only; fires nothing.
+ * @param {string} nodeId @param {string | null} obj
+ * @returns {{type: string, perPlayer: boolean, sensors: {uuid: string, min: number[], max: number[]}[]} | null}
+ */
+export function playerContactFacts(nodeId, obj) {
+	const node = nodeById(nodes, nodeId);
+	if (!node) return null;
+	const type = String(node.type);
+	const facts = { type, perPlayer: !replicatesPulse(node), sensors: /** @type {{uuid: string, min: number[], max: number[]}[]} */ ([]) };
+	if ((type !== 'onenter' && type !== 'onexit') || !sceneObjects) return facts;
+	/** @type {any[]} */
+	const candidates = [];
+	if (obj) {
+		const object = sceneObjects.getObjectByProperty('uuid', obj);
+		if (object?.userData?.physics?.sensor) candidates.push(object);
+	} else
+		sceneObjects.traverse((/** @type {any} */ object) => {
+			if (object.userData?.physics?.sensor && candidates.length < 64) candidates.push(object);
+		});
+	if (!candidates.length) return facts;
+	const data = resolveInputs(node, nodes, edges, syncedNow(), runtimeCtx());
+	const box = new THREE.Box3();
+	for (const object of candidates) {
+		const uuid = String(object.uuid);
+		const scoped = reachesObjectSelector(node.id, uuid) || implicitOwnerOf(node) === uuid;
+		const free = !scoped && sensorUnscoped(node, uuid, 'player');
+		if (!scoped && !free) continue;
+		if (!(free ? contactPassesEither(data, uuid, 'player') : contactPasses(data, 'player'))) continue;
+		box.setFromObject(object);
+		if (box.isEmpty()) continue;
+		facts.sensors.push({ uuid, min: box.min.toArray(), max: box.max.toArray() });
+	}
+	return facts;
+}
+
+/** play-viewer-plays: seconds since a trigger stamp on THIS peer's clock (the day wrap corrected); null while
+ * the clock is not the session's (two peers' stamps are then not comparable) @param {number} t */
+export function triggerStampAge(t) {
+	if (!synced || !Number.isFinite(t)) return null;
+	let age = syncedNow() - t;
+	if (age > 43200) age -= 86400;
+	else if (age < -43200) age += 86400;
+	return age;
+}
+
+/**
  * 85 N1/N2 (debug + the two-peer suites): the pose ONE effect node gives `uuid` at shared time
  * `time`, computed on a detached copy from the object's base — so two peers asked about the same
  * moment answer for the same moment, whatever frame each happens to be drawing.

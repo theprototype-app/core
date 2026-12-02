@@ -89,11 +89,10 @@ h.run(async () => {
 	const sel = P.locator('dialog.settings-dialog #play-start-from-settings');
 	const seen = { select: false, listbox: false, option: false };
 	seen.select = await sel.waitFor({ state: 'visible', timeout: 15000 }).then(() => true, () => false);
-	await sel.scrollIntoViewIfNeeded().catch(() => {});
-	await sel.click().catch(() => {});
-	const opt = P.locator('[role="listbox"] [role="option"]', { hasText: 'Where I look' }).last();
-	seen.listbox = await opt.waitFor({ state: 'visible', timeout: 5000 }).then(() => true, () => false);
-	seen.option = await opt.click({ timeout: 5000 }).then(() => true, () => false);
+	// the house recipe for a ThemedSelect (flow-background, flow-properties): DOM clicks on the button and the option
+	await P.evaluate(() => document.querySelector('dialog.settings-dialog #play-start-from-settings')?.click());
+	seen.listbox = await P.locator('.ts-list .ts-opt', { hasText: 'Where I look' }).first().waitFor({ state: 'attached', timeout: 5000 }).then(() => true, () => false);
+	seen.option = await P.evaluate(() => { const o = [...document.querySelectorAll('.ts-list .ts-opt')].find((x) => x.textContent.trim() === 'Where I look'); o?.click(); return !!o; });
 	await P.waitForTimeout(200);
 	h.check((await pref()) === 'look', `Settings > Scene > Play sets Where I look (${await pref()} ${JSON.stringify(seen)})`);
 	await P.evaluate(() => window.__tp.test.v1.settingsOpen.set(false));

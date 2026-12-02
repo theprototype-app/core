@@ -1,12 +1,11 @@
 // 2.0-n3c step 4/5 (roadmap 2.0 N4a, formatMinor 3): what the scene file now carries — custom node
 // definitions, a per-node `v`, the Convert to code marker — through a REAL reload (autosave), a .tpscene load
-// into a live room, the phone node sheet, and (N3C_OLD_URL set) an OLDER build opening the newer file.
+// into a live room, the phone node sheet.
 //
 // The bug this reproduces first: customNodeDefs had no save path, so a scene reloaded alone kept its custom
 // node instances and lost what they run (no sockets, nothing evaluated).
 //
-// N3C_OLD_URL=https://theprototype.app:<port>/ (a v1.67.1 tree served by the lane, see STATUS) runs §5; without
-// it §5 says SKIP and the rest still runs (the battery has no old build to point at).
+// (§5, the v1.67.1 older-build read, was deleted in mac-skip-is-red-sweep-2: no tier runs a fixed old tag.)
 //
 // Counterfactual (run 2026-11-20, evidence e2e-cf2-autosave-no-defs.log): autosave.js restoring no definitions ->
 // "the custom node's definition comes back after a real reload" and "its instance draws its two sockets again" red
@@ -17,7 +16,6 @@ const fs = require('fs');
 
 const OUT = '/home/deck/.code/lanes-30/after-2.0/2.0-n3c/';
 fs.mkdirSync(OUT, { recursive: true });
-const OLD = process.env.N3C_OLD_URL || '';
 
 const DEF = {
 	id: 'wobble-def',
@@ -192,52 +190,9 @@ h.run(async () => {
 	h.check(back === 'math', `tapping it on the phone converts back (${back})`);
 	await h.closePeer(P);
 
-	// --- 5. an older build opens the newer file --------------------------------------------------
-	console.log('\n=== 5. older build ===');
-	if (!OLD) console.log('SKIP: N3C_OLD_URL not set (the v1.67.1 proof runs from the lane, see STATUS)');
-	else {
-		const ctx = await browser.newContext({ ignoreHTTPSErrors: true });
-		await ctx.addInitScript(() => {
-			localStorage.setItem('debugStores', 'true');
-			localStorage.setItem('hasSeenDisclaimer', 'true');
-			localStorage.setItem('hasSeenWelcome', 'true');
-		});
-		const o = await ctx.newPage();
-		const errors = [];
-		o.on('pageerror', (e) => errors.push(String(e?.message ?? e)));
-		await o.goto(OLD, { waitUntil: 'domcontentloaded', timeout: 120000 });
-		await o.waitForFunction(() => !!(window.__tp?.test?.v1?.sessions || window.__stores?.sessions), null, { timeout: 120000 });
-		const res = await o.evaluate(async (payload) => {
-			const t = window.__tp?.test?.v1 ?? window.__stores;
-			let threw = null;
-			try {
-				await t.sessions.applySession(payload, { backup: false });
-			} catch (e) {
-				threw = String(e?.message ?? e);
-			}
-			await new Promise((r) => setTimeout(r, 3000));
-			let ns;
-			t.flowNodes.subscribe((v) => (ns = v))();
-			let vals;
-			t.flowValues.subscribe((x) => (vals = x))();
-			const m = vals?.m;
-			return {
-				version: t.sessions.SESSION_FORMAT_MINOR ?? null,
-				app: document.querySelector('meta[name="app-version"]')?.getAttribute('content') ?? null,
-				threw,
-				nodes: ns.map((n) => n.id + ':' + n.type).sort(),
-				m: m && typeof m === 'object' && m.__handles ? m.__default : m
-			};
-		}, future);
-		console.log('older build:', JSON.stringify(res));
-		fs.writeFileSync(OUT + 'minor3-older-build.json', JSON.stringify({ url: OLD, ...res, errors }, null, 1));
-		h.check(res.version === 2, `the older build reads formatMinor 2 (${res.version}): this is a newer file to it`);
-		h.check(res.threw === null, `the older build opens the formatMinor 3 file without an error (${res.threw})`);
-		h.check(JSON.stringify(res.nodes) === JSON.stringify(future.graphs.scene.nodes.map((n) => n.id + ':' + n.type).sort()), 'with every node');
-		h.check(res.m === 12, `and runs the converted Math as an ordinary Script node (${res.m})`);
-		await o.screenshot({ path: OUT + 'minor3-03-older-build.png' });
-		await ctx.close();
-	}
+	// §5 (an older build opens the newer file) was DELETED in mac-skip-is-red-sweep-2 (claude:9 ruling 1 Dec): it needed
+	// v1.67.1, the release before minor 3, and every release since 1.71 reads minor 3 itself, so no tier runs it
+	// against the previous release; the v1.67.1 proof stands in the 1.71 lane's STATUS.
 
 	await h.finish(browser);
 });

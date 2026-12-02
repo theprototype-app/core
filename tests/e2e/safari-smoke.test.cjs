@@ -190,9 +190,8 @@ const buttonLabelled = (s, source) =>
 
 const avail = safari.available();
 if (!avail.ok) {
-	console.log(`SKIP ${SUITE}: ${avail.why} (a darwin-only suite)`);
-	console.log('ALL PASS');
-	process.exit(0);
+	// battery-host-skip.json keeps it off every other host (hostOnly darwin); run here anyway, it proved nothing
+	h.fixtureMissing(`Safari for ${SUITE}: ${avail.why} (a darwin-only suite)`);
 }
 
 h.run(async () => {

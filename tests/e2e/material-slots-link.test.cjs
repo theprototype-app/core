@@ -403,7 +403,7 @@ h.run(async () => {
 	h.check(d2?.ok === false, 'L8.3 an object sharing its whole material (D2) refuses a slot link');
 
 	// ---- L9 the release before this one (optional) ------------------------------------------------------------------------
-	if (!BASE) console.log('SKIP L9 E2E_BASE_URL not set (a peer on the release before this one)');
+	if (!BASE) h.sectionNotRun('L9 a peer on the previous release', 'compat', 'E2E_BASE_URL is not set');
 	else {
 		const O = await h.setupPageQuiet(browser, 'O', [A, B], {
 			url: BASE,

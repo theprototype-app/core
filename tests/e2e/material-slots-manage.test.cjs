@@ -634,7 +634,7 @@ h.run(async () => {
 
 	// ---- 7. the release before this one (optional second server) ----------------------------------------------------
 	if (!BASE)
-		console.log('SKIP 7 E2E_BASE_URL not set (a peer and a file on the release before this one)');
+		h.sectionNotRun('7 a peer and a file on the previous release', 'compat', 'E2E_BASE_URL is not set');
 	else {
 		await A.page.evaluate(
 			(payload) =>

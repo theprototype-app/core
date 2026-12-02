@@ -141,7 +141,7 @@ h.run(async () => {
 	h.check(JSON.stringify(listed?.objects?.[0]?.slots?.[0]?.tiling) === JSON.stringify(t), `list_materials gives the tiling (${short(listed?.objects?.[0]?.slots)})`);
 
 	// ---- 4. an older peer ----------------------------------------------------------------------------------------
-	if (!O) console.log('SKIP 4: OLD_APP_URL is not set (an older release tree, e.g. v1.84.0)');
+	if (!O) h.sectionNotRun('4 an older peer', 'compat', 'OLD_APP_URL is not set (the previous release, served by the compat pass)');
 	else {
 		console.log('\n=== 4. a peer on an older release ===');
 		await h.eventually(() => matsOn(O, chair), (m) => m?.n === 2 && m.tris[1] === 4, '4. the old peer drew sections 1-2: the chair with its Seat slot top and bottom', 20000);

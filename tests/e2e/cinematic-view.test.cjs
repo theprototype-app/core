@@ -246,7 +246,7 @@ h.run(async () => {
 	// the fallback path for real: assert it, run the forced-drop check, and skip the sections that need the view
 	const came = await poll(() => state(page), (v) => v.mode === 'on' || (v.mode === 'off' && !!v.disabled), 90000);
 	if (came?.mode === 'off' && /lost/.test(came.disabled)) {
-		h.check(true, `SKIPPED 2-8: this browser dropped the WebGPU instance while the view started (${came.disabled}); the fallback is checked instead`);
+		h.sectionNotRun('2-8 the view on', 'gpu', `this browser dropped the WebGPU instance while the view started (${came.disabled}); the fallback is checked instead`);
 		await assertFallback(A, '2. a real drop');
 		await forcedDrop(browser, A);
 		return h.finish(browser);

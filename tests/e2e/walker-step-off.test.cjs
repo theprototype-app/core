@@ -197,7 +197,7 @@ h.run(async () => {
 	// bounds gate a run that walked at >= 20 fps (the 2 s walk + 0.4 s rest sampled every frame), and a slower run prints
 	const fps4 = walk4.length / 2.4;
 	if (fps4 < 20) {
-		console.log(`SKIP 4.2 (walk sampled at ${fps4.toFixed(1)} fps < 20: the low-frame-rate walking sink is the walker card's) feet ${(Math.min(...y4) * 100).toFixed(1)} .. ${(Math.max(...y4) * 100).toFixed(1)} cm, ${air} airborne`);
+		h.sectionNotRun('4.2 the walk bounds at >= 20 fps', 'deck-local', `walk sampled at ${fps4.toFixed(1)} fps < 20 (the low-frame-rate walking sink is the walker card's); feet ${(Math.min(...y4) * 100).toFixed(1)} .. ${(Math.max(...y4) * 100).toFixed(1)} cm, ${air} airborne`);
 		h.check(air === 0 && Math.min(...y4) > 0.1, `4.2-low the slow walk still stands on the raised floor, never airborne, no fall through (${walk4.length} frames, min ${(Math.min(...y4) * 100).toFixed(1)} cm)`);
 	} else h.check(
 		walk4.length > 10 && Math.min(...y4) >= 0.27 && Math.max(...y4) <= 0.35 && air === 0,

@@ -184,7 +184,7 @@ async function main(browser) {
 	// (i) worst = how far past its own two-frame slack a mid-move sample was (<= 0.2 deg rounding allowed)
 	if (liveSamples >= 2 && slowest <= 100)
 		h.check(worstLive < 0.2, `mid-move the drawn angle follows the shared clock on both tabs (${liveSamples} samples mid-move, worst ${worstLive.toFixed(3)} deg past two of the tab's frames, slowest frame ${Math.round(slowest)} ms)`);
-	else console.log(`  NO VERDICT mid-move (claude:9: >= 10 fps only): ${liveSamples} samples mid-move, slowest frame ${Math.round(slowest)} ms`);
+	else h.sectionNotRun('mid-move angle', 'gpu', `>= 10 fps only (claude:9): ${liveSamples} samples mid-move, slowest frame ${Math.round(slowest)} ms`);
 	// (ii) at any fps: two of its own frames after the end it has landed (and before the start it had not moved)
 	const unlanded = landing.filter((x) => x.off > 1e-3);
 	h.check(landing.length >= 2 && unlanded.length === 0, `past the end the servo has landed on both tabs at any fps (${landing.length} samples more than two frames past an end, ${unlanded.length} off: ${JSON.stringify(unlanded.slice(0, 3))})`);

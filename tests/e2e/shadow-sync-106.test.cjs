@@ -6,13 +6,11 @@
 //   3. a save carries the level (only when it is not Basic), a reload of the joiner rejoins at the same level
 //   4. an old scene (a payload with no level) loads as Basic on both peers
 //   5. view-off: a scene that never asks loads no Soft / Far code and runs no contact pass
-//   6. with BASE_URL (the release before 106): a file saved here, at Far, opens there with no error and the
-//      same sky (the old release reads it as Basic)
+//   (6, the release-before-106 read, was deleted in mac-skip-is-red-sweep-2: no tier runs a pre-1.79 build)
 //
 //   APP_URL=https://theprototype.app:7201/ e2e-slot --dev $PWD 7201 -- node tests/e2e/shadow-sync-106.test.cjs
 const h = require('./helpers.cjs');
 
-const BASE_URL = process.env.BASE_URL || '';
 
 /** what a page holds and draws for the shadow level */
 const state = (page) =>
@@ -189,35 +187,9 @@ h.run(async () => {
 			20000
 		);
 
-	// 6: the newest release opens a file saved here
-	if (BASE_URL) {
-		const C = await h.setupPage(browser, 'C');
-		await C.page.goto(BASE_URL, { waitUntil: 'domcontentloaded', timeout: 120000 });
-		await C.page.waitForFunction(() => !!window.__stores?.sessions?.applySession, null, {
-			timeout: 240000
-		});
-		const res = await C.page.evaluate(async (p) => {
-			const s = window.__stores;
-			let err = null;
-			try {
-				await s.sessions.applySession(p);
-			} catch (e) {
-				err = String(e && e.message);
-			}
-			let env;
-			s.environment.environment.subscribe((v) => (env = v))();
-			return { err, preset: env.preset, level: env.shadowLevel ?? null };
-		}, payload);
-		h.check(
-			res.err === null,
-			`6. the release before 106 opens a file saved at Far (${res.err ?? 'no error'})`
-		);
-		h.check(res.preset === payload.environment.preset, `6. with the same sky (${res.preset})`);
-		h.check(
-			h.pageErrors(C).length === 0,
-			`6. no page errors there (${JSON.stringify(h.pageErrors(C)).slice(0, 200)})`
-		);
-	} else h.check(true, 'SKIPPED 6: BASE_URL is not set');
+	// 6 (the release before 106 reads a Far file as Basic) was DELETED in mac-skip-is-red-sweep-2 (claude:9 ruling
+	// 1 Dec): it needed a release before 1.79; the previous release reads Far itself, so no tier runs it.
+
 
 	h.check(
 		h.pageErrors(A).length === 0 && h.pageErrors(B).length === 0,

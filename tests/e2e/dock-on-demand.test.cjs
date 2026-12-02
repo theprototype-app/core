@@ -153,9 +153,7 @@ h.run(async () => {
 	const browser = await h.launch();
 
 	if (!built)
-		console.log(
-			'SKIP 0-2: not a built app (npm run build, then serve it with scripts/serve-build.cjs)'
-		);
+		h.sectionNotRun('0-2 the built chunk loads on demand', 'built', 'not a built app: npm run build, then serve it with scripts/serve-build.cjs');
 	else {
 		// ---- 0. the build -------------------------------------------------------------------------------------
 		const bs = require('../../scripts/boot-size.cjs');

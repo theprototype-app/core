@@ -311,7 +311,7 @@ h.run(async () => {
 	);
 
 	// ---- 11. a peer on the previous release (optional) ------------------------------------------------------------------
-	if (!BASE) console.log('SKIP 11 (no E2E_BASE_URL): an older peer keeps + forwards the slot document, draws the own material, its save drops it');
+	if (!BASE) h.sectionNotRun('11 an older peer keeps + forwards the slot document, draws the own material, its save drops it', 'compat', 'E2E_BASE_URL is not set');
 	else {
 		const P = await h.setupPageQuiet(browser, 'P', [A], { url: BASE, context: { viewport: { width: 900, height: 640 } } });
 		await h.answerRestore(P);

@@ -224,7 +224,7 @@ h.run(async () => {
 	await pickQuality(page, 'standard');
 	const came = await until(() => state(page), (s) => s.mode === 'on' || (s.mode === 'off' && !!s.disabled), 'the view comes on', 90000);
 	if (came?.mode !== 'on') {
-		h.check(true, `SKIPPED 2-6: the view did not start here (${came?.disabled})`);
+		h.sectionNotRun('2-6 the view on', 'gpu', `the view did not start here (${came?.disabled})`);
 		return h.finish(browser);
 	}
 	await page.waitForTimeout(1500);

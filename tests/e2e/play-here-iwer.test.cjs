@@ -133,15 +133,18 @@ h.run(async () => {
 	h.check(await space(P, 'edit', 'same'), '...in the reference space Edit had');
 
 	// ---- 4. an ordinary Interact afterwards uses the scene's spawn (the override did not leak) -----
+	// play-start-choice: this device's "Play starts from" = Where I am does NOT move a VR start (VR always uses the spawn)
+	await P.evaluate(() => window.__tp.test.v1.playStart.setPlayStartFrom('here'));
 	await applied(P);
 	await iwer.tap(P, 'left', 5);
 	await iwer.frames(P, 8);
 	h.check((await mode(P)) === 'interact', 'left Y: an ordinary Interact');
 	a = await applied(P);
 	const toSpawn = Math.hypot(-10 - 8, 10 + 6);
-	h.check(near(a.move, toSpawn, 0.15), `...moves the player to the scene's spawn (${a.move} m vs ${toSpawn.toFixed(2)})`);
+	h.check(near(a.move, toSpawn, 0.15), `...moves the player to the scene's spawn, though this device says Where I am (${a.move} m vs ${toSpawn.toFixed(2)})`);
 	h.check(a.turns.some((t) => Math.abs(Math.abs(t) - 0.5) < 0.03), `...and turns them to its facing (turns ${JSON.stringify(a.turns)})`);
 
+	await P.evaluate(() => window.__tp.test.v1.playStart.setPlayStartFrom('start'));
 	await iwer.exit(P);
 	await h.finish(browser);
 });

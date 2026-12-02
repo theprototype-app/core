@@ -141,6 +141,7 @@ describe('108 U1 tree: the refused set never appears (rule 2)', () => {
 		expect(one({ tag: 'button', id: 'connected-apps-use-tab', text: 'Use this tab' })).toBe(null);
 		expect(one({ tag: 'button', id: 'connect-claude-setup-more', text: 'Set up another AI app' })).toBe(null);
 		expect(one({ tag: 'button', id: 'connected-apps-connect', text: 'Connect AI' })).toBe(null);
+		expect(one({ tag: 'button', id: 'connected-apps-switch', text: '' })).toBe(null);
 		expect(one({ tag: 'button', id: 'connect-claude-app-chatgpt', text: 'ChatGPT' })).toBe(null);
 		expect(one({ tag: 'button', id: 'settings-done', text: 'Done' })).toBe(null);
 		expect(one({ tag: 'option', text: 'Publishing' })).toBe(null);

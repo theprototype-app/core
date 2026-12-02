@@ -14,7 +14,7 @@
 	import Icon from '../ui/Icon.svelte';
 	import Button from '../ui/Button.svelte';
 	import Toggle from '../ui/Toggle.svelte';
-	import { connectorState, connectorAvailable, connectorLine, connectClaude, disconnectClaude, awayOf, AWAY_WORDS } from '$lib/connector/connectorStore';
+	import { connectorState, connectorAvailable, connectorLine, connectClaude, disconnectClaude, awayOf, AWAY_WORDS, onRest } from '$lib/connector/connectorStore';
 	import { CONNECTOR_DIRECTORY_URL, CONNECTOR_MCP_URL, TESTED_APPS_DOCS_URL, SETUP_DONE_KEY } from '$lib/connector/connectorLinks.js';
 	import { safeStorage } from '$lib/safeStorage';
 	import { connectorSignInSlot } from '$lib/cloudHooks';
@@ -115,8 +115,9 @@
 			{#if signIn}
 				<Button id="connect-claude-signin" variant="secondary" size="sm" onclick={requestSignIn}>Sign in to connect</Button>
 			{:else}
-				<!-- the word and the switch are one press target (a label for the button): 32 px, 44 px on touch -->
-				<label class="cc-switch" for="connect-claude-switch">
+				<!-- the word and the switch are one press target (a label for the button): 32 px, 44 px on touch. Tier NEVER
+				     (M2): the label flips the switch, so it and all inside are no tree node and no AI path resolves them -->
+				<label class="cc-switch" id="connect-claude-switch-label" for="connect-claude-switch" data-tree-skip>
 					<span class="cc-sw-label" aria-hidden="true">{live ? 'On' : 'Off'}</span>
 					<Toggle id="connect-claude-switch" checked={live} labelledby="connect-claude-title" describedby="connect-claude-status" title={live ? 'AI building: on' : 'AI building: off'} onchange={toggle} />
 				</label>
@@ -130,7 +131,7 @@
 			<!-- one polite live region: the screen reader hears every state change, the two-tab ones included (the modal is gone) -->
 			<span class="cc-text" id="connect-claude-status" role="status" aria-live="polite">
 				{#if s.phase === 'connected'}
-					<span class="cc-on">On in this tab</span> · {s.who || 'Claude'} is connected{#if s.busy}<span class="cc-busy"> · working</span>{/if}
+					<span class="cc-on">On in this tab</span> · {onRest(s)}{#if s.busy}<span class="cc-busy"> · working</span>{/if}
 				{:else if live}
 					{connectorLine(s)}
 				{:else if away}

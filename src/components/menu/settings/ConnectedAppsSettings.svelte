@@ -16,8 +16,8 @@
 	import SettingRow from '../../ui/SettingRow.svelte';
 	import Button from '../../ui/Button.svelte';
 	import { connectorProvider } from '$lib/cloudHooks';
-	import { connectorState, connectorLine, connectClaude, disconnectClaude, awayWords } from '$lib/connector/connectorStore';
-	import { CONNECT_LABEL } from '$lib/connector/connectorLinks.js';
+	import Toggle from '../../ui/Toggle.svelte';
+	import { connectorState, connectorLine, connectClaude, disconnectClaude, awayWords, onRest } from '$lib/connector/connectorStore';
 	import { showConfirm } from '$lib/confirmDialog';
 	import { showToast } from '../../../stores/appStore';
 
@@ -114,21 +114,25 @@
 {#if $connectorProvider}
 	<div class="contents" data-keywords={keywords.join(' ')} id="connected-apps-settings">
 		<Section variant="card" label="This tab" badge="This device">
-			<SettingRow id="row-connector-tab" label="AI app connector" keywords="connect ai claude chatgpt gemini cursor vs code connector tab voice ai apps">
+			<!-- S2 (claude:9 read): the AI window's switch words. The switch is a Settings control: never in ui_tree (Settings
+			     is refused whole, and connected-apps-* by id) -->
+			<SettingRow id="row-connector-tab" label="AI building" keywords="connect ai claude chatgpt gemini cursor vs code connector tab voice ai apps switch on off">
 				{#snippet desc()}
-					{live
-						? connectorLine(s)
-						: away
-							? awayWords(s)
-							: 'Press ' + CONNECT_LABEL + ' to let Claude, ChatGPT or another AI app you added build in this tab, with your access. Keep the tab open while it works.'}
+					<span id="connected-apps-status">
+						{s.phase === 'connected'
+							? 'On in this tab · ' + onRest(s)
+							: live
+								? connectorLine(s)
+								: away
+									? awayWords(s)
+									: 'Let an AI app you already use build in this tab. Your account, no API key.'}
+					</span>
 				{/snippet}
-				{#if live}
-					<Button id="connected-apps-disconnect" variant="outline" size="sm" icon="unlink" onclick={disconnectClaude}>Disconnect</Button>
-				{:else if away}
+				{#if away && !live}
 					<Button id="connected-apps-use-tab" variant="secondary" size="sm" onclick={() => connectClaude(true)}>Use this tab</Button>
-				{:else}
-					<Button id="connected-apps-connect" variant="secondary" size="sm" icon="link" onclick={() => connectClaude()}>{CONNECT_LABEL}</Button>
 				{/if}
+				<span class="ca-sw" aria-hidden="true">{live ? 'On' : 'Off'}</span>
+				<Toggle id="connected-apps-switch" checked={live} label="AI building" describedby="connected-apps-status" title={live ? 'AI building: on' : 'AI building: off'} onchange={() => (live ? disconnectClaude() : connectClaude())} />
 			</SettingRow>
 		</Section>
 		<Section variant="card" label="Connected apps" badge="Your account">
@@ -160,3 +164,11 @@
 		</Section>
 	</div>
 {/if}
+
+<style>
+	.ca-sw {
+		font-size: var(--fs-section);
+		font-weight: 600;
+		color: var(--text-muted);
+	}
+</style>

@@ -56,6 +56,12 @@ export function connectorLine(s) {
 	}
 }
 
+/** ai-window-wording S1 (claude:9 read): the rest of 'On in this tab · …': the app only when a grant names it, never the
+ *  default 'Claude' before one (exact words) @param {ConnectorView} s */
+export function onRest(s) {
+	return appKnown(s) ? s.who + ' is connected' : 'waiting for your AI app';
+}
+
 /** ai-window-wording: the AI builds in another tab of this account: it was on there when this tab tried (`elsewhere`),
  *  or it moved there from here (the relay's 'replaced' close). Either way [Use this tab] brings it here.
  *  @param {ConnectorView} s @returns {'' | 'other' | 'moved'} */

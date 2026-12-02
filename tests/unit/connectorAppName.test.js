@@ -4,7 +4,7 @@ import { describe, it, expect } from 'vitest';
 import { appNameOf, whoOf, connectorLabelFor, FALLBACK_APP, UNKNOWN_APP } from '../../src/lib/connector/appName.js';
 import { closeWords, CLOSE_WORDS } from '../../src/lib/connector/relayClient.js';
 import { parseFrame } from '../../src/lib/connector/protocol.js';
-import { connectorLine, CONNECTOR_IDLE, awayOf, awayWords, AWAY_WORDS } from '../../src/lib/connector/connectorStore.js';
+import { connectorLine, CONNECTOR_IDLE, awayOf, awayWords, AWAY_WORDS, onRest } from '../../src/lib/connector/connectorStore.js';
 const CONNECTOR_LABEL = 'Claude (connector)'; // tpAgent.js's fixed words (importing it pulls the scene runes in)
 
 describe('89 appName', () => {
@@ -86,5 +86,16 @@ describe('ai-window-wording two-tab states', () => {
 		expect(awayOf(CONNECTOR_IDLE)).toBe('');
 		expect(awayOf({ ...CONNECTOR_IDLE, phase: 'closed', reason: 'revoked' })).toBe('');
 		expect(awayOf({ ...CONNECTOR_IDLE, phase: 'closed', reason: 'refused' })).toBe('');
+	});
+});
+
+describe('ai-window-wording S1: On in this tab', () => {
+	it('names the app only when a grant names it: never a default Claude before a grant', () => {
+		/** @type {any} */ const on = { ...CONNECTOR_IDLE, phase: 'connected' };
+		/** @type {any} */ const grant = { id: 'g_1', client: 'Claude', app: 'Claude', scopes: [], lastUsed: 1 };
+		expect('On in this tab · ' + onRest(on)).toBe('On in this tab · waiting for your AI app');
+		expect(onRest({ ...on, who: 'AI app', connections: [grant] })).toBe('waiting for your AI app');
+		expect(onRest({ ...on, who: 'Claude', connections: [grant] })).toBe('Claude is connected');
+		expect(onRest({ ...on, who: 'ChatGPT' })).toBe('ChatGPT is connected');
 	});
 });

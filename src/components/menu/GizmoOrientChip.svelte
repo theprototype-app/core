@@ -17,6 +17,8 @@
 	// that shows the viewport, else not drawn.
 	import { gizmoOrientation, gizmoChipAt, gizmoFace, gizmoFacePicking, gizmoFrameTurning, gizmoAxisLock, AXIS_LOCKS, ORIENTATION_LABEL } from '$lib/gizmo/gizmoOrientation.js';
 	import { activeGizmoStyle } from '$lib/gizmo/gizmoPrefs.js';
+	import { get } from 'svelte/store';
+	import { TControls } from '../../stores/sceneStore';
 	import { chooseOrientation, startGizmoFacePick, cancelGizmoFacePick, toggleFrameTurning, resetCustomFrame } from '$lib/gizmo/orientationActions.js';
 
 	/** @type {{x: number, y: number, items: any[]} | null} */
@@ -87,6 +89,24 @@
 		}
 		rowSpot = rowDy ? { x, y: chip.y + rowDy } : null;
 	}
+	// 1.91 (owner report 2 Dec, B2; claude:9): a lock the person cannot SEE never acts. Another gizmo style
+	// clears it at once; a row that stays hidden (no free side, the gizmo off screen, Play, no selection) clears
+	// it after a short grace, so the hide during a handle drag and a one-frame reseat keep it
+	$effect(() => {
+		if ($activeGizmoStyle !== 'C' && $gizmoAxisLock) gizmoAxisLock.set(null);
+	});
+	$effect(() => {
+		if (rowSpot || !$gizmoAxisLock) return;
+		/** @type {any} */
+		let timer;
+		const check = () => {
+			if (rowSpot || !get(gizmoAxisLock)) return;
+			if (/** @type {any} */ (get(TControls))?.dragging) timer = setTimeout(check, 300);
+			else gizmoAxisLock.set(null);
+		};
+		timer = setTimeout(check, 400);
+		return () => clearTimeout(timer);
+	});
 	/** @param {string} axis */
 	function pickAxis(axis) {
 		gizmoAxisLock.set($gizmoAxisLock === axis ? null : /** @type {any} */ (axis));

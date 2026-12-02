@@ -27,7 +27,7 @@ import { hasOrigin, originWorld } from './objectOrigin';
 import { canEditObject } from './objectPermissions';
 import { captureAutoKey, playheadOf } from './animationPreview';
 import { reseatPivot } from './multiTransform';
-import { framesAligned, SCALE_NEEDS_DEFORM } from './gizmo/gizmoOrientation.js';
+import { framesAligned, SCALE_NEEDS_DEFORM, gizmoAxisLock } from './gizmo/gizmoOrientation.js';
 import { bindingOf, comboOf } from './shortcuts';
 import { pointerAt } from './pointerAt';
 import { cancelFaceGrab, faceEditObject } from './faceEdit';
@@ -286,6 +286,14 @@ export function startMeshModal(mode) {
 	return ok;
 }
 
+/** the lock on the gizmo's axis chips as lock axes, only while the chips row is ON SCREEN (a lock the
+ * person cannot see never acts; GizmoOrientChip clears a hidden one) @returns {Set<string>} */
+function chipLocks() {
+	const lock = get(gizmoAxisLock);
+	if (!lock || typeof document === 'undefined' || !document.getElementById('gizmo-axis-chips')) return new Set();
+	return new Set(String(lock).toLowerCase().split(''));
+}
+
 /**
  * 103 H7 row 4 — the TOUCH TWIN of the keys: a press that starts on the bar's Move / Rotate / Resize
  * button and travels becomes that transform at once, anywhere on screen, following the finger (or
@@ -305,7 +313,11 @@ export function startDragTransform(mode, press) {
 	const mesh = !!(proxy?.userData?.isVertexProxy || proxy?.userData?.isFaceProxy);
 	if (!mesh && !get(selectedObjects).length) return false;
 	st.mode = mode;
-	st.locks = new Set();
+	// 1.91 (owner report 2 Dec, B2): a press-and-drag from the bar / the phone strip starts with the lock the
+	// person can SEE on the gizmo's axis chips (Y = along Y, XY = on that plane, in the chips' frame: the basis
+	// below follows the gizmo's space), not the view plane; no chip lit = exactly the old start. A press-drag
+	// hears no keys (modalGrab listens only in a modal gesture), so the keyboard path keeps its own empty start
+	st.locks = mesh ? new Set() : chipLocks();
 	st.typed = '';
 	st.shift = false;
 	st.ctrl = false;

@@ -43,6 +43,7 @@
 - A right-drag on the viewport no longer opens the Add/object menu as it starts (macOS, Linux); a short right-tap opens it on release. Open here on a project scene you do not have yet downloads it again. A node setting changed while a graph resync is in flight is no longer put back. <!-- #769 -->
 - Kit node groups have their own card colour; the object list shows an object as hidden however it was hidden; preview windows keep their cascade above the toolbar; the Explorer Library keeps its minimum height. <!-- #750 -->
 - The start page no longer flashes "Module ... failed to load" toasts while it loads. <!-- #774 -->
+- With an axis picked on the puck, dragging from the Move, Rotate or Resize button now keeps to that axis. <!-- #827 -->
 
 ### For AI agents and developers
 - Connected apps: the connector's tool list is about 14 % smaller (field types and limits are read on demand with what_can_you_do), and tools no longer tell the AI to take a screenshot after every change. <!-- #782 -->

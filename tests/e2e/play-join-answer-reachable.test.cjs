@@ -176,5 +176,5 @@ h.run(async () => {
 	h.check(await page.locator('#game-shell-menu').isVisible().catch(() => false), '3.11 a game\'s Escape still opens the pause menu with nobody waiting');
 	h.check((await locked(page)) === true, '3.12 …in Play');
 	await h.closePeer(D);
-	await browser.close();
+	await h.finish(browser);
 });

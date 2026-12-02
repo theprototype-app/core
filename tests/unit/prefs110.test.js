@@ -36,7 +36,19 @@ beforeEach(() => {
 	panEnabled.set(true);
 });
 
+// P1 (claude:9 ruling, 2 Dec 2026): the 20 rows written out by hand. A row added to PREFS + PREF_BINDINGS together
+// (which the test below allows) goes red here until claude:9 has read the move to a freer tier.
+const FROZEN_PREFS = Object.freeze([
+	'quality', 'shift_add_menu', 'note_double_click', 'trackpad_gestures', 'two_finger_pan', 'reverse_trackpad_pan', 'pinch_zoom',
+	'pen_only_draws', 'gamepad', 'swap_sticks', 'invert_look_y', 'stick_deadzone', 'look_sensitivity', 'node_editor_mouse',
+	'gizmo_style', 'gizmo_size', 'sidebar_handles', 'sidebar_handles_dim', 'panels_button', 'undock_button'
+]);
+
 describe('110: the allow-list', () => {
+	it('the rows are exactly the 20 frozen names (a new row needs claude:9\'s read)', () => {
+		expect(FROZEN_PREFS).toHaveLength(20);
+		expect(PREFS.map((p) => p.name).sort()).toEqual([...FROZEN_PREFS].sort());
+	});
 	it('every row has its own binding and nothing else is bound', () => {
 		expect(Object.keys(PREF_BINDINGS).sort()).toEqual(PREFS.map((p) => p.name).sort());
 		expect(new Set(PREFS.map((p) => p.name)).size).toBe(PREFS.length);

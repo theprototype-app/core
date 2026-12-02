@@ -178,7 +178,8 @@ h.run(async () => {
 	await N.page.waitForTimeout(200);
 	await N.page.evaluate(() => window.__tp.test.v1.moduleToolboxes.openModuleToolbox('mod-core-music'));
 	await N.page.waitForTimeout(500);
-	const sheet = await N.page.evaluate(() => { const el = document.querySelector('#mod-core-music'); return { inDom: !!el, isSheet: !!el?.classList.contains('tbx-sheet'), hasGrabber: !!el?.querySelector('.tbx-sheet-grab') }; });
+	const sheet = await N.page.evaluate(() => { const el = document.querySelector('#mod-core-music'); return { inDom: !!el, isSheet: !!el?.classList.contains('tbx-sheet'), hasGrabber: !!el?.querySelector('.tbx-sheet-resize [data-sheet-grip]') }; });
+	// 40 F1 (58db817a): the sheet's grab bar is the shared ui/SheetGrip inside .tbx-sheet-resize (was .tbx-sheet-grab)
 	h.check(sheet.inDom && sheet.isSheet && sheet.hasGrabber, '7.1 on a 600px viewport the toolbox is the bottom sheet, grabber and all');
 	await N.ctx.close();
 
@@ -193,6 +194,9 @@ h.run(async () => {
 	const moved = await page.evaluate(() => ({ left: Math.round(document.querySelector('#mod-core-music').getBoundingClientRect().left), stored: localStorage.getItem('win:modtbx-core-music') }));
 	h.check(!!moved.stored, '8.1 the header drag persisted the rect under the toolbox key (' + moved.stored + ')');
 	await h.freshReload(A);
+	// 41 G16 (71efb07e, newer than this suite): the autosave restore question is a blocking modal and
+	// would swallow section 9's Approve click; dismiss it (the scene stays empty, as section 9 expects)
+	await h.answerRestore(A);
 	await inPage(page, KINDS);
 	await page.waitForTimeout(200);
 	await page.evaluate(() => window.__tp.test.v1.moduleToolboxes.openModuleToolbox('mod-core-music'));

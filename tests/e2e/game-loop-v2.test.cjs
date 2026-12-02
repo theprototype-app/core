@@ -119,7 +119,9 @@ h.run(async () => {
 			...doc,
 			screens: doc.screens.map((sc) => ({
 				...sc,
-				...(sc.id === menuId ? { showWhile: 'menu' } : {}),
+				// 30 P1 (0da7522d): the menu is pressed IN PLAY now, so it frees the pointer the way every
+				// Games-tab menu does (21-E3's menu substate) - the same change game-loop got in that commit
+				...(sc.id === menuId ? { showWhile: 'menu', input: 'menu' } : {}),
 				...(sc.id === playId ? { showWhile: 'playing' } : {}),
 				...(sc.id === pauseId ? { input: 'menu' } : {})
 			}))
@@ -214,6 +216,10 @@ h.run(async () => {
 	h.check(peerReady, 'premise: the peer holds the whole graph before anything is pressed');
 
 	await page.evaluate(() => window.__tp.test.v1.hudEditorClose.set(true));
+	// 30 P1 (0da7522d): a GAME's screens are drawn in PLAY, never over the editor (game-editor-flow),
+	// so both players press play first, as game-loop does since that commit: Start is a button
+	// inside the game, not a switch in the editor
+	for (const p of [A, B]) await p.page.evaluate(() => window.__tp.test.v1.playMode.requestPlay());
 	await page.waitForTimeout(1300);
 	h.check((await onScreen(A)).includes('Start'), 'A sees the menu');
 	h.check((await onScreen(B)).includes('Start'), 'and so does B');
@@ -609,6 +615,8 @@ h.run(async () => {
 		const s = window.__tp?.test.v1;
 		s.hudDocs.showHudScreen('scene', null);
 		s.gameState.setGameState('menu');
+		// 30 P1: the menu is drawn in Play, so A looks from inside Play (it left to approve C)
+		s.playMode.requestPlay();
 		await new Promise((r) => setTimeout(r, 1500));
 		return [...document.querySelectorAll('#hud-layer .hud-el')].map((e) => e.textContent?.trim());
 	});
@@ -616,6 +624,8 @@ h.run(async () => {
 		backToMenu.includes('Start'),
 		`returning to the menu state brings the menu screen back by itself — showWhile (${JSON.stringify(backToMenu)})`
 	);
+	// 30 P1: the joiner looks at the game the way a player does, from inside Play (game-loop's shape)
+	await C.page.evaluate(() => window.__tp.test.v1.playMode.requestPlay());
 	await C.page.waitForTimeout(1600);
 	const lateMenu = await onScreen(C);
 	h.check(

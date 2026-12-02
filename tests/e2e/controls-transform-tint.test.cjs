@@ -1,6 +1,6 @@
 // Phase 151: the 1/2/3 shortcuts drive the toolbar transform tint (via the
-// shared transformMode store), and pressing the active mode again deselects +
-// detaches the gizmo (a repeat press is "done", not a no-op). Toolbar setter
+// shared transformMode store), and pressing the active mode again steps to the
+// all-in-one gizmo, then deselects + detaches it (103 H7 row 8 triple switch). Toolbar setter
 // and keyboard stay in sync.
 const h = require('./helpers.cjs');
 

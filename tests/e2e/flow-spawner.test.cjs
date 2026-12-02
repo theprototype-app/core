@@ -39,6 +39,12 @@ const h = require('./helpers.cjs');
  * Note `Crate`'s geometry is deliberately translated off its origin: that is the only way
  * `entry.offset` is ever non-zero, and the offset is exactly the bookkeeping the
  * extraction could have broken silently.
+ *
+ * 1 Dec 2026 (lane mac-triage-repair-a): two ADDITIVE fields, no construction value changed, were
+ * added without updating this golden: shapeKey gained `g`/`cw` (065484e8, 36 X5 collision groups;
+ * 'default' on the dynamic bodies, null on the kinematic Platform) and the fixed-set entries gained
+ * `shapes` (c5243239, 36 X2 exact trimesh, Slab = ['Cuboid']). Every other field is byte-identical
+ * to the pre-extraction capture.
  */
 const GOLDEN = {
 	bodies: [

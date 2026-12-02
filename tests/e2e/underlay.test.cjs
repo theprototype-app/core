@@ -197,6 +197,7 @@ h.run(async () => {
 	await h.eventually(() => layer(Q), (l) => l.meshes.length === 1 && l.meshes[0].visible && l.meshes[0].owner === A.id, 'B draws the plane, owned by A');
 	h.check(!(await layer(Q)).inObjects, '...outside B\'s sceneObjects too');
 	await Q.evaluate(() => window.__tp.test.v1.underlays.underlayWindowOpen.set(true));
+	await Q.locator('#underlay-window').waitFor({ state: 'visible', timeout: 30000 }); // boot-diet-191: the window loads on its first open
 	await Q.waitForTimeout(400);
 	const bRow = Q.locator(`#underlay-window [data-underlay="${mine.id}"]`);
 	h.check((await bRow.locator('[data-ul="from"]').count()) === 1 && (await bRow.locator('[data-ul="opacity"]').count()) === 0, 'B\'s window lists it read-only (no controls)');
@@ -234,6 +235,7 @@ h.run(async () => {
 	await h.eventually(() => layer(C.page), (l) => l.meshes.length === 1, '...and draws it');
 	// removing it on A takes it away from the joiner
 	await P.evaluate(() => window.__tp.test.v1.underlays.underlayWindowOpen.set(true));
+	await P.locator('#underlay-window').waitFor({ state: 'visible', timeout: 30000 }); // boot-diet-191: the window loads on its first open
 	await P.waitForTimeout(400);
 	await P.locator('#underlay-window [data-ul="remove"]').click();
 	await h.eventually(() => layer(C.page), (l) => l.meshes.length === 0, 'A removes it: gone for the joiner');

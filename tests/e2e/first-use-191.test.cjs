@@ -83,7 +83,8 @@ h.run(async () => {
 	await cdp.send('Fetch.enable', { patterns: [{ urlPattern: '*UnderlayWindow*' }] });
 	step = 1;
 	await drop();
-	const uf = await h.eventually(ul, (s) => !s.menu && !s.open, 'UF the failed load closes the drop menu', 15000);
+	await h.eventually(ul, (s) => !s.menu && !s.open, 'UF the failed load closes the drop menu', 15000);
+	const uf = await ul();
 	h.check(failed > 0, `UF premise: the drop fetched the window chunk (${failed} requests, failed)`);
 	h.check(!!uf && !uf.menu && !uf.open && uf.mine === 0, `UF the chunk failed: drop menu closed, window closed, no image added (${JSON.stringify(uf)})`);
 	h.check((await page.locator('[role="menuitem"]', { hasText: 'Use as reference' }).count()) === 0, 'UF ...and no "Use as reference" item is on screen');
@@ -98,18 +99,21 @@ h.run(async () => {
 	h.check(true, 'U1 the next drop loads the window: "Use as reference — on the ground" is offered');
 	step = 3;
 	await item.click();
-	const added = await h.eventually(ul, (s) => s.mine === 1 && s.open, 'U2 choosing it adds the image, then the window opens', 15000);
+	await h.eventually(ul, (s) => s.mine === 1 && s.open, 'U2 choosing it adds the image, then the window opens', 15000);
+	const added = await ul();
 	h.check(!!added && added.mine === 1 && added.open, `U2 the image is added and the Reference images window opens (${JSON.stringify(added)})`);
 	await page.waitForSelector('#underlay-window [data-ul="gizmo-translate"]', { timeout: 10000 });
 	h.check(firstAt('pose') >= 2 && firstAt('gizmo') >= 2, `U2 order: the gizmo and pose code were fetched by the drop, not at boot (gizmo at step ${firstAt('gizmo')}, pose ${firstAt('pose')})`);
 	step = 4;
 	await page.click('#underlay-window [data-ul="gizmo-translate"]');
-	const gz = await h.eventually(
-		() => page.evaluate(() => import('/src/lib/underlayGizmo.js').then((m) => m.underlayGizmoDebug())),
+	const gzRead = () => page.evaluate(() => import('/src/lib/underlayGizmo.js').then((m) => m.underlayGizmoDebug()));
+	await h.eventually(
+		gzRead,
 		(g) => !!g?.attached,
 		'U3 the first Move press puts the gizmo on the image',
 		10000
 	);
+	const gz = await gzRead();
 	h.check(!!gz?.attached && gz.mode === 'translate', `U3 the first Move press puts the gizmo on the image, in Move (${JSON.stringify(gz && { attached: gz.attached, mode: gz.mode })})`);
 	await page.click('#underlay-window [data-ul="gizmo-translate"]');
 	await page.evaluate(() => window.__tp.test.v1.underlays.underlayWindowOpen.set(false));
@@ -128,9 +132,11 @@ h.run(async () => {
 	await page.waitForTimeout(300);
 	await page.click('#recording-start');
 	const rec = () => page.evaluate(() => { let s; window.__tp.test.v1.recordingStores.recordingState.subscribe((v) => (s = v))(); return s; });
-	const seenRec = await h.eventually(rec, (s) => s.status === 'recording' || s.status === 'done', 'R2 the first take starts recording', 20000);
+	await h.eventually(rec, (s) => s.status === 'recording' || s.status === 'done', 'R2 the first take starts recording', 20000);
+	const seenRec = await rec();
 	h.check(!!seenRec && (seenRec.status === 'recording' || seenRec.status === 'done'), `R2 the first take records through the driver's stages (${seenRec?.status})`);
-	const done = await h.eventually(rec, (s) => s.status === 'done' || s.status === 'error', 'R3 the first take finishes', 30000);
+	await h.eventually(rec, (s) => s.status === 'done' || s.status === 'error', 'R3 the first take finishes', 30000);
+	const done = await rec();
 	h.check(done?.status === 'done' && (done.frames ?? 0) > 0, `R3 ...and finishes with frames (${done?.status} ${done?.frames} ${done?.error || ''})`);
 	await page.evaluate(() => window.__tp.test.v1.recordingStores.recordingOpen.set(false));
 
@@ -138,7 +144,8 @@ h.run(async () => {
 	h.check(seen('guest') === 0, `S premise: nothing fetched the guest sources yet (${seen('guest')})`);
 	step = 6;
 	const first = await page.evaluate(() => window.__tp.test.v1.scriptBones.scriptSandboxReady());
-	const ready = await h.eventually(() => page.evaluate(() => window.__tp.test.v1.scriptBones.scriptSandboxReady()), (r) => r === true, 'S1 the guest is ready once the engine loaded', 30000);
+	await h.eventually(() => page.evaluate(() => window.__tp.test.v1.scriptBones.scriptSandboxReady()), (r) => r === true, 'S1 the guest is ready once the engine loaded', 30000);
+	const ready = await page.evaluate(() => window.__tp.test.v1.scriptBones.scriptSandboxReady());
 	h.check(first === false && ready === true, `S1 the first ask starts the load (ready ${first}), the guest follows (${ready})`);
 	h.check(firstAt('guest') === 6, `S2 the guest sources loaded with the engine, on that first ask (step ${firstAt('guest')})`);
 	h.check(await page.evaluate(() => !!window.__tp.test.v1.scriptBones.scriptGuestForTest()), 'S3 ...and the scripts guest exists');

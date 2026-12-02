@@ -103,7 +103,7 @@ h.run(async () => {
 	await aim(P, [0, 12, 6], [0, 0, 0]);
 	await addImage(P);
 	await h.eventually(() => row(P), (u) => !!u, 'a reference image of mine on the ground');
-	await P.locator(W).waitFor({ state: 'visible', timeout: 5000 });
+	await P.locator(W).waitFor({ state: 'visible', timeout: 30000 }); // boot-diet-191: the window loads on its first open
 	const u0 = await row(P);
 	h.check(['locked', 'flipX', 'flipY', 'crop', 'gray'].every((k) => !(k in u0)), `a fresh row carries none of the new fields (${Object.keys(u0).join(',')})`);
 
@@ -472,6 +472,7 @@ h.run(async () => {
 	await h.eventually(theirs, (l) => l.length === 1 && l[0].flipX === true && l[0].gray === true && close(l[0].crop ?? [], [0.25, 0, 0, 0]), 'B gets the shared row with flip, crop and grayscale', 15000);
 	await h.eventually(() => plane(Q), (pl) => !!pl && pl.gray && pl.repeat[0] < 0, '...and draws it that way');
 	await Q.evaluate(() => window.__tp.test.v1.underlays.underlayWindowOpen.set(true));
+	await Q.locator('#underlay-window').waitFor({ state: 'visible', timeout: 30000 }); // boot-diet-191: the window loads on its first open
 	await Q.waitForTimeout(400);
 	h.check((await Q.locator(`${W} [data-ul="gizmo-translate"]`).count()) === 0 && (await Q.locator(`${W} [data-ul="lock"]`).count()) === 0 && (await Q.locator(`${W} [data-ul="flip-x"]`).count()) === 0, "B's window offers none of the edits (read-only)");
 	h.check((await Q.evaluate((id) => window.__tp.test.v1.underlayGizmo.startUnderlayGizmo(id, 'translate'), u.id)) === false, "...and B cannot put a gizmo on A's row");

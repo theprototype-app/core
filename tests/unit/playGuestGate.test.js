@@ -286,6 +286,41 @@ describe('nodetrigger: a contact', () => {
 		expect(gate.stats().last).toBe('already-inside');
 		expect(gate.stats().admitted).toBe(1);
 	});
+	it('a visit ends when the receiver sees the body leave: the next honest walk in counts, with no On Exit node', () => {
+		const { w, gate } = playing();
+		const inside = w.pose;
+		expect(gate.admit(V, enter(w))).not.toBeNull();
+		// still standing in it: poses arrive, the visit stays open
+		gate.poseArrived(V);
+		expect(gate.admit(V, enter(w, { t: w.clock - 0.05 }))).toBeNull();
+		expect(gate.stats().last).toBe('already-inside');
+		// a pose nobody can read ends nothing
+		w.pose = { eye: [NaN, 1.6, 0], feetY: 0, age: 50 };
+		gate.poseArrived(V);
+		w.pose = { ...inside, age: 5000 };
+		gate.poseArrived(V);
+		w.pose = inside;
+		expect(gate.admit(V, enter(w, { t: w.clock - 0.04 }))).toBeNull();
+		expect(gate.stats().left).toBe(0);
+		// it walks away: the receiver's own pose of it says so
+		w.pose = { eye: [20, 1.6, 0], feetY: 0, age: 50 };
+		gate.poseArrived(V);
+		expect(gate.stats().left).toBe(1);
+		// a replay of the first enter is still a replay, and from out there a fresh one is still far
+		w.pose = inside;
+		expect(gate.admit(V, enter(w))).toBeNull();
+		w.pose = { eye: [20, 1.6, 0], feetY: 0, age: 50 };
+		expect(gate.admit(V, enter(w, { t: w.clock - 0.03 }))).toBeNull();
+		expect(gate.stats().last).toBe('far-sensor');
+		// back inside with a newer stamp: counted once more, and only once
+		w.pose = inside;
+		expect(gate.admit(V, enter(w, { t: w.clock - 0.02 }))).not.toBeNull();
+		expect(gate.admit(V, enter(w, { t: w.clock - 0.01 }))).toBeNull();
+		expect(gate.stats().admitted).toBe(2);
+		// another peer's pose never ends this peer's visit
+		gate.poseArrived('viewer-2');
+		expect(gate.stats().left).toBe(1);
+	});
 	it('refuses a contact from far away, with the far body, on the second look too', () => {
 		const { w, gate } = playing();
 		w.pose = { eye: [20, 1.6, 0], feetY: 0, age: 50 };

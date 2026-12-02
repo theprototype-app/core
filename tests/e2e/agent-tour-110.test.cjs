@@ -133,12 +133,15 @@ h.run(async () => {
 		const vArgs = { video: { sequence: 'Tour teaser', format: 'webm', fps: 12 } };
 		let v = json(await call(B.client, 'take_photo', vArgs));
 		// a film longer than one call's wait answers its progress; the same call again picks the render up
+		let filmCalls = 1;
 		for (let i = 0; i < 6 && v.filming; i++) {
+			filmCalls++;
 			console.log('   still filming: ' + short(v.filming) + ' debug ' + JSON.stringify(v.debug ?? null));
 			v = json(await call(B.client, 'take_photo', vArgs));
 		}
 		h.check(!v.error && v.video?.frames > 0 && v.library?.folder === 'Recordings' && v.video.width === 854 && v.video.frames === 18, '4. the teaser is filmed into the Library (480p by default on the agent page; the tour ends at its last stop: 1.5 s = 18 frames): ' + short(v.video ?? v));
 		if (v.error) console.log('   video answer: ' + short(v));
+		h.check(filmCalls === 1, '4. the agent page films every frame it asks for (no 5 s draw gap): done in ' + filmCalls + ' call(s)');
 	} finally {
 		await bounded(B.client.close().catch(() => {}), 5000);
 	}

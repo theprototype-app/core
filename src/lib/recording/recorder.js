@@ -66,6 +66,11 @@ export function setFrameHooks(hooks) {
 	frameHooks = hooks;
 }
 
+/** 110-tour: is a frame-exact export running? It asks for every frame, so a draw-rate cap stands aside @returns {boolean} */
+export function exportOwnsFrames() {
+	return frameHooks !== null;
+}
+
 /**
  * 95 SM1: the moment buffer's tap (momentBuffer.js, loaded on the first Play) — called from the
  * capture stage while no recording runs, so it reads the frame just drawn. One null check otherwise.

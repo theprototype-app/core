@@ -2278,7 +2278,8 @@ export class PeerConnection {
 					// boot-diet-191: a remote's UV-paint stroke loads the UV editor on its first message (as meshpaint
 					// below: one import() promise, so the stroke's messages apply in the order they came)
 					const kind = data.type;
-					import('$lib/uvEditor').then((m) => (kind == 'uvpaint' ? m.applyUvPaint(data) : m.applyUvPaintEnd(data))).catch(() => {});
+					// a failed load is a wire error (claude:9 on #822): a peer whose strokes never land shows in diagnostics
+					import('$lib/uvEditor').then((m) => (kind == 'uvpaint' ? m.applyUvPaint(data) : m.applyUvPaintEnd(data))).catch((e) => noteWireError(conn.peer, 'lazy:' + kind, e));
 				} else if(data.type == 'meshpaint' || data.type == 'meshpaintend') {
 					// 102 M6: a live mesh-paint stroke (a lazy chunk; import() keeps the messages in order once loaded)
 					const kind = data.type;

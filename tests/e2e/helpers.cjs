@@ -171,7 +171,10 @@ async function webgpuPremise(page) {
 	const hw = !!a && !a.fallback && !/swiftshader/i.test(`${a.vendor} ${a.architecture}`);
 	const allowed = BATTERY_CI ? 'BATTERY_CI, the GitHub runner' : process.env.E2E_SOFTWARE_WEBGPU === '1' ? 'E2E_SOFTWARE_WEBGPU=1' : '';
 	if (!hw && allowed) console.log(`  adapter: ${name} (software fallback, allowed: ${allowed})`);
-	else check(hw, `premise: WebGPU draws on a hardware adapter, not a software one (adapter: ${name}, isFallbackAdapter ${a ? a.fallback : 'n/a'})`);
+	// a software adapter is the SLOT's missing GPU, not an app failure (sweep-2: cinematic-view 24/1 on the PC GPU
+	// slot, whose WebGPU is SwiftShader, read as a red check): rc 2 with the adapter named, like a missing navigator.gpu
+	else if (!hw) fixtureMissing(`a hardware WebGPU adapter (this slot gives ${name}, isFallbackAdapter ${a ? a.fallback : 'n/a'}): a desk.gpu suite, run it on a slot whose WebGPU is the machine's GPU (Mac --enable-gpu, Deck GPU slot)`);
+	else check(true, `premise: WebGPU draws on a hardware adapter, not a software one (adapter: ${name})`);
 	return hw;
 }
 

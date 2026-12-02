@@ -367,5 +367,25 @@ check('catalog.json: 78 adds create_shape {path}, no new connector name', (() =>
 	check('diet: the connector\'s instructions keep the standing lines only, each still in a description', v.instructions.split('\n').length === 6 && /VOICE/.test(v.instructions) && /undo_last/.test(v.instructions) && /Call status first/.test(v.instructions) && guidanceGaps(v).length === 0 && committed.instructions.split('\n').length > 6);
 }
 
+// 102b-publish (AI tier "prepare only, the person presses", claude:9 1 Dec; canonical cloud #563): the connector may run
+// the publish check and fill the Publish form, and nothing more. No tool, family action or field publishes, updates or
+// unpublishes, show's publish action says so in words the model reads, and the consent-shaped fields are absent.
+{
+	const PUBLISHES = /(^|_)(un|re)?publish/i;
+	const views = [committed.tools, committed.connector.tools];
+	check('102b: no tool name publishes or unpublishes (app view and connector view)', views.every((tools) => tools.every((t) => !PUBLISHES.test(t.name))));
+	const famActions = Object.entries(committed.connector.families ?? {}).flatMap(([fam, f]) => Object.entries(f.actions ?? f).map(([a, tool]) => fam + '.' + a + '=' + tool));
+	check('102b: no family action publishes or unpublishes', famActions.length > 20 && famActions.every((x) => !PUBLISHES.test(x)));
+	check('102b: no family action names a tool outside the catalog that could', Object.values(CONNECTOR_FAMILIES).every((f) => Object.values(f.actions).every((tool) => !PUBLISHES.test(tool))));
+	for (const [label, tools] of [['app', committed.tools], ['connector', committed.connector.tools]]) {
+		const show = tools.find((t) => t.name === 'show');
+		const props = show?.inputSchema?.properties ?? {};
+		check('102b ' + label + ': show offers publish as an action', (props.action?.enum ?? []).includes('publish') && (props.state?.enum ?? []).includes('check'));
+		check('102b ' + label + ': show publish fills text only (no visibility, licence, contest, publish or unpublish field)', !['visibility', 'license', 'licence', 'contest', 'publish', 'unpublish', 'confirmPublish'].some((k) => k in props) && ['title', 'summary', 'tags'].every((k) => k in props));
+		check('102b ' + label + ': the wording says the person presses Publish and Unpublish', /cannot publish, update or unpublish|Publish, update and Unpublish are the person/i.test(show?.description ?? ''));
+	}
+	check('102b: the listing brief says it too', /Unpublish are the person/i.test(CONNECTOR_BRIEF.show ?? ''));
+}
+
 console.log('\n' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);

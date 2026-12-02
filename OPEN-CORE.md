@@ -220,6 +220,15 @@ A `CloudSlot` rendered **directly under the Save row's format segment** in the l
 the sidebar republishes its row look under the slot, so a foreign button reads as a native
 row (`#sidebar-cloud-slot` wraps it). Nothing renders without a plugin.
 
+#### `publishDraft` (store) + `clearPublishDraft()` — 102b, additive, typeof-probed
+
+What a connected app typed into the Publish form through `show {action: 'publish'}` (AI tier "prepare only, the
+person presses"): a readable store of `{title?, summary?, tags?, by, at} | null`, already cleaned to the form's
+limits (title 80, summary 300, 6 tags of 24). Seed the form from it, keep any field the person typed in, and say
+"Filled in by <by>". Core never calls into the Publish tab, so no app can press Publish, Update or Unpublish;
+visibility, licence and a contest entry are never in a draft. `at` changes on every fill; `clearPublishDraft()`
+after a publish. The draft lives for the page only.
+
 #### `setCommunityProvider(provider | null)`
 
 Swap the Templates modal's **Community** tab source. Core never learns what is behind the

@@ -45,7 +45,7 @@ import { gameIdentity, ensureGameId, forkGameId } from './gameIdentity.js';
 import { exportMode } from './export/exportBoot.js';
 // 94 SP1: the play entry (`/play`) loads the play-side plugin build and says so (a leaf)
 import { playEntry } from './play/playEntry.js';
-import { publishSlot, publishedLink, openPublishExport } from './export/exportStores.js';
+import { publishSlot, publishedLink, openPublishExport, publishDraft } from './export/exportStores.js';
 // CL-5 (37-continuity): a zero-import leaf — the scene-change feed over autosave's dirtyPulse
 import { sceneChangeFeed } from './sceneChangeFeed.js';
 
@@ -643,6 +643,12 @@ export function makeCloudApi() {
 		 *  fixLabel?}], fixes, note}`). Warnings never block: `summary.blocking` is 0 for 'publish'.
 		 *  `{bundle: true}` also measures the bundle against the publish limit (slower). Reads only. */
 		publishCheck: async (/** @type {any} */ opts) => (await import('./export/publishCheckData.js')).publishCheckData({ ...(opts && typeof opts === 'object' ? opts : {}) }),
+		/** 102b-publish — ADDITIVE, typeof-probed: what a connected app typed into the Publish form (`show
+		 *  {action: 'publish'}`), a readable store of `{title?, summary?, tags?, by, at} | null`. Seed the form
+		 *  from it, keep a field the person typed in, say "Filled in by <by>". Publish stays the person's press. */
+		publishDraft: { subscribe: publishDraft.subscribe },
+		/** 102b-publish: forget the draft (after a publish, or the person's Clear). */
+		clearPublishDraft: () => publishDraft.set(null),
 		/** What the plugin just published from this scene — `{id, title, playUrl, pageUrl}` — so
 		 *  the Export tab's Embed preset can point its iframe at the play link. Null clears. */
 		setPublishedLink: (/** @type {any} */ info) =>

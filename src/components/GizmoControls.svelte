@@ -14,6 +14,7 @@
 	import { coarsePointer } from '$lib/deviceClass';
 	import { setTransformMode } from '$lib/objectActions';
 	import { get } from 'svelte/store';
+	import { guardReleaseCapture } from '$lib/gizmo/pointerCaptureGuard.js';
 
 	let { controls = $bindable(), onchange, oncreate }: { controls?: any; onchange?: (e: any) => void; oncreate?: (ref: any) => void } = $props();
 
@@ -26,6 +27,9 @@
 	}) as any;
 
 	const tc: any = new TransformControls(camera.current, dom);
+	// HONOR r1900-06: release only a pointer capture the canvas holds (a held touch Grab is released at Stop by a
+	// synthetic pointerup); wrapped once per element, however often this mounts
+	guardReleaseCapture(dom);
 	// 103 H7: three's own gizmo; the faces chunk makes it face-capable when a style B / C / D loads
 	tc.isGizmoControls = true;
 	// the face driver's own redraw event (styles / show only / attach), never three's 'change'

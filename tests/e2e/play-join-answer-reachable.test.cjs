@@ -1,0 +1,180 @@
+// play-join-answer-reachable — THE HOST ANSWERS A JOIN WITHOUT LEAVING PLAY (claude:9, 2 Dec, from
+// play-guest-viewer-measure): the host is in Play with the pointer held, a join request arrives. The in-game card says
+// "Esc to answer"; Escape (and the pause menu's Join requests page) must reach Admit and Decline in ANY played scene,
+// not only in a scene that counts as a game. The answer stays the person's press (nothing is let in before it), and
+// Admit gives the newcomer the viewer role (the cloud plugin's roles). No role, wire or consent rule changes.
+//
+//  1 a plain scene (no spawn, no game HUD) played: the card shows, nobody is let in, Escape opens the menu with
+//    Join requests and the host is still in Play; Decline by keyboard (arrows + Enter): B hears no, not in
+//  2 a second dial (C): Admit by the keyboard on the Join requests page → C is in as a VIEWER, the host never left
+//    Play; with nobody waiting the plain scene's Escape leaves Play again (the 1.89 behaviour, unchanged)
+//  3 a game scene (a spawn): the card's "Esc to answer" and the menu still work the same way (the neighbour)
+//
+// The cloud plugin (roles) is loaded by default (E2E_CLOUD_PLUGIN overrides; needs the network).
+//   APP_URL=https://localhost:6080/ node tests/e2e/play-join-answer-reachable.test.cjs
+process.env.E2E_CLOUD_PLUGIN = process.env.E2E_CLOUD_PLUGIN || 'https://theprototype.pages.dev/cloud-plugin.js';
+const h = require('./helpers.cjs');
+
+const one = (page, path) =>
+	page.evaluate((p) => {
+		let obj = window.__tp?.test.v1;
+		for (const k of p.split('.')) obj = obj?.[k];
+		let v;
+		obj?.subscribe?.((x) => (v = x))();
+		return v;
+	}, path);
+const locked = (page) => one(page, 'isLocked');
+const openTo = (peer, id) => peer.page.evaluate((x) => new Promise((r) => window.__tp.test.v1.peers.subscribe((p) => r(!!p?.connections?.[x]?.open))()), id);
+const roleOf = (page, id) =>
+	page.evaluate((cid) => {
+		let ri;
+		window.__tp.test.v1.cloudHooks.rolesInfo.subscribe((v) => (ri = v))();
+		return ri?.roleOf?.(cid) ?? null;
+	}, id);
+const diag = (page) =>
+	page.evaluate(() => {
+		const s = window.__tp.test.v1;
+		const g = (st) => { let v; st?.subscribe?.((x) => (v = x))(); return v; };
+		return {
+			locked: g(s.isLocked),
+			free: g(s.playPointerFree),
+			shell: g(s.gameKit.gameShell.shellMenu),
+			available: s.gameKit.gameShell.shellMenuAvailable?.(),
+			pending: (g(s.pendingApprovals) ?? []).map((a) => a.peerId),
+			card: !!document.querySelector('#play-join-card'),
+			menu: !!document.querySelector('#game-shell-menu'),
+			items: [...document.querySelectorAll('[data-shell-item]')].map((b) => b.getAttribute('data-shell-item')),
+			active: document.activeElement?.tagName + '#' + (document.activeElement?.id || '') + '.' + String(document.activeElement?.className || '').slice(0, 30)
+		};
+	});
+async function poll(fn, ms) {
+	const until = Date.now() + ms;
+	let last = null;
+	while (Date.now() < until) {
+		last = await fn().catch(() => null);
+		if (last) return last;
+		await new Promise((r) => setTimeout(r, 400));
+	}
+	return last;
+}
+async function enterPlay(page) {
+	await page.evaluate(() => window.__tp.test.v1.playMode.requestPlay());
+	for (let i = 0; i < 40 && (await locked(page)) !== true; i++) await page.waitForTimeout(100);
+	await page.waitForTimeout(400);
+}
+async function dial(P, hostId) {
+	await (await h.openDial(P.page)).fill(hostId);
+	await P.page.getByRole('button', { name: 'Connect', exact: true }).click();
+}
+/** the keyboard only: arrows until `sel` has focus, then Enter. @returns {Promise<boolean>} */
+async function pressByKeys(page, sel, max = 16) {
+	for (let i = 0; i < max; i++) {
+		if (await page.evaluate((s) => !!document.activeElement?.matches?.(s), sel)) {
+			await page.keyboard.press('Enter');
+			return true;
+		}
+		await page.keyboard.press('ArrowDown');
+		await page.waitForTimeout(80);
+	}
+	return false;
+}
+/** a card waits, then Escape and the menu's Join requests page by keys; @returns where the keys landed */
+async function toJoinsPage(page, tag) {
+	await page.locator('#play-join-card').waitFor({ state: 'visible', timeout: 30000 }).catch(() => {});
+	const card = await page.locator('#play-join-card').isVisible();
+	h.check(card, tag + '.1 the in-game join card shows over Play');
+	h.check((await locked(page)) === true, tag + '.2 the host is in Play');
+	await page.waitForTimeout(2500);
+	const pend = (await one(page, 'pendingApprovals')) ?? [];
+	h.check(pend.length === 1, tag + '.3 nothing answers for the host: the card still waits after 2.5 s (' + pend.length + ')');
+	await page.keyboard.press('Escape');
+	await page.waitForTimeout(500);
+	const menu = await page.locator('#game-shell-menu').isVisible().catch(() => false);
+	if (!menu) console.log('  ' + tag + '.4 state: ' + JSON.stringify(await diag(page)));
+	h.check(menu, tag + '.4 Escape opens the pause menu');
+	h.check((await locked(page)) === true, tag + '.5 …and the host is still in Play');
+	const joins = menu && (await pressByKeys(page, '[data-shell-item="joins"]'));
+	h.check(joins, tag + '.6 the keyboard reaches Join requests (arrows + Enter)');
+	await page.locator('#game-join-requests').waitFor({ state: 'visible', timeout: 6000 }).catch(() => {});
+	const list = await page.locator('#game-join-requests').isVisible().catch(() => false);
+	if (!list) console.log('  ' + tag + '.7 state: ' + JSON.stringify(await diag(page)));
+	h.check(list, tag + '.7 the Join requests page lists the card');
+	return list;
+}
+
+h.run(async () => {
+	const browser = await h.launch();
+	const A = await h.setupPage(browser, 'A');
+	const page = A.page;
+	h.check(await page.evaluate(() => window.__tp.test.v1.cloudHooks.hasCapabilityProvider()), 'premise: the cloud plugin is loaded on the host (roles exist)');
+
+	console.log('\n=== 1. a plain scene played: a join arrives, Decline by the keyboard ===');
+	await page.evaluate(() => window.__tp.test.v1.commandsHandler.sceneCommand('/create box'));
+	await page.waitForTimeout(600);
+	await enterPlay(page);
+	h.check((await locked(page)) === true, 'premise: the host is in Play');
+	h.check((await page.evaluate(() => window.__tp.test.v1.gameKit.gameShell.shellSceneIsGame())) === false, 'premise: the scene is not a game (no spawn, no game HUD)');
+	const B = await h.setupPage(browser, 'B');
+	await dial(B, A.id);
+	if (await toJoinsPage(page, '1')) {
+		const decl = await pressByKeys(page, '[data-join-decline]');
+		h.check(decl, '1.8 the keyboard reaches Decline');
+		await page.waitForTimeout(3000);
+		h.check(!(await openTo(B, A.id)), '1.9 Decline: B is not in');
+		h.check(((await one(page, 'pendingApprovals')) ?? []).length === 0, '1.10 the card is answered');
+		h.check((await locked(page)) === true, '1.11 the host never left Play');
+	}
+	await h.closePeer(B);
+
+	console.log('\n=== 2. a second dial: Admit by the keyboard gives a viewer ===');
+	await page.locator('[data-shell-item="resume"]').click({ timeout: 3000 }).catch(() => {});
+	await page.waitForTimeout(400);
+	const C = await h.setupPage(browser, 'C');
+	await dial(C, A.id);
+	if (await toJoinsPage(page, '2')) {
+		h.check(!(await openTo(C, A.id)), '2.8 before the press nobody is let in');
+		const adm = await pressByKeys(page, '[data-join-admit]');
+		h.check(adm, '2.9 the keyboard reaches Admit');
+		const cOpen = await poll(() => openTo(C, A.id), 45000);
+		h.check(!!cOpen, '2.10 Admit: C is in');
+		const role = await poll(() => roleOf(page, C.id), 15000);
+		h.check(role === 'viewer', '2.11 Admit = viewer (' + role + ')');
+		h.check((await locked(page)) === true, '2.12 the host never left Play');
+	}
+	await page.locator('[data-shell-item="resume"]').click({ timeout: 3000 }).catch(() => {});
+	await page.waitForTimeout(600);
+	const menuGone = !(await page.locator('#game-shell-menu').isVisible().catch(() => false));
+	h.check(menuGone && (await one(page, 'playPointerFree')) === false, '2.13 Resume closes the menu and gives the game the pointer back');
+	await page.keyboard.press('Escape');
+	await page.waitForTimeout(600);
+	h.check((await locked(page)) !== true, '2.14 nobody waiting: the plain scene\'s Escape leaves Play (unchanged)');
+	await h.closePeer(C);
+
+	console.log('\n=== 3. a game scene (a spawn): the card and the menu, the neighbour ===');
+	await page.evaluate(() => window.__tp.test.v1.scenePhysics.setScenePhysics({ ground: { enabled: true, height: 0 }, play: { spawn: { position: [0, 0.1, 3], yaw: 0 } } }));
+	await page.waitForTimeout(400);
+	await enterPlay(page);
+	h.check((await page.evaluate(() => window.__tp.test.v1.gameKit.gameShell.shellSceneIsGame())) === true, 'premise: the scene is a game (a spawn)');
+	const D = await h.setupPage(browser, 'D');
+	await dial(D, A.id);
+	if (await toJoinsPage(page, '3')) {
+		const b = await page.evaluate(() => {
+			const x = document.querySelector('[data-join-admit]');
+			if (!x) return false;
+			const r = x.getBoundingClientRect();
+			return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === x;
+		});
+		h.check(b, '3.8 Admit is the top element under the pointer (a mouse reaches it too)');
+		await page.locator('[data-join-admit]').first().click({ timeout: 8000, force: true }).catch(() => {});
+		h.check(!!(await poll(() => openTo(D, A.id), 45000)), '3.9 Admit by the mouse: D is in');
+		h.check((await poll(() => roleOf(page, D.id), 15000)) === 'viewer', '3.10 Admit = viewer');
+	}
+	await page.locator('[data-shell-item="resume"]').click({ timeout: 3000 }).catch(() => {});
+	await page.waitForTimeout(500);
+	await page.keyboard.press('Escape');
+	await page.waitForTimeout(500);
+	h.check(await page.locator('#game-shell-menu').isVisible().catch(() => false), '3.11 a game\'s Escape still opens the pause menu with nobody waiting');
+	h.check((await locked(page)) === true, '3.12 …in Play');
+	await h.closePeer(D);
+	await browser.close();
+});

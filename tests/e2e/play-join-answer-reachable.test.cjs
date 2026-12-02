@@ -41,6 +41,10 @@ const diag = (page) =>
 			shell: g(s.gameKit.gameShell.shellMenu),
 			available: s.gameKit.gameShell.shellMenuAvailable?.(),
 			pending: (g(s.pendingApprovals) ?? []).map((a) => a.peerId),
+			plock: document.pointerLockElement ? document.pointerLockElement.tagName : null,
+			keys: (/** @type {any} */ (window).__pjKeys ?? []).slice(-6),
+			dbg: (() => { const d = s.gameKit.gameShell.gameShellDebug(); return { opens: d.opens, items: d.items.slice(-5) }; })(),
+			title: g(s.gameMenusKit?.gameMenus?.titleScreen)?.open,
 			card: !!document.querySelector('#play-join-card'),
 			menu: !!document.querySelector('#game-shell-menu'),
 			items: [...document.querySelectorAll('[data-shell-item]')].map((b) => b.getAttribute('data-shell-item')),
@@ -106,6 +110,7 @@ h.run(async () => {
 	const browser = await h.launch();
 	const A = await h.setupPage(browser, 'A');
 	const page = A.page;
+	await page.evaluate(() => { const w = /** @type {any} */ (window); w.__pjKeys = []; window.addEventListener('keydown', (e) => w.__pjKeys.push(e.code + (e.defaultPrevented ? '!' : '')), true); document.addEventListener('pointerlockchange', () => w.__pjKeys.push('lock:' + !!document.pointerLockElement)); });
 	h.check(await page.evaluate(() => window.__tp.test.v1.cloudHooks.hasCapabilityProvider()), 'premise: the cloud plugin is loaded on the host (roles exist)');
 
 	console.log('\n=== 1. a plain scene played: a join arrives, Decline by the keyboard ===');
@@ -123,12 +128,14 @@ h.run(async () => {
 		h.check(!(await openTo(B, A.id)), '1.9 Decline: B is not in');
 		h.check(((await one(page, 'pendingApprovals')) ?? []).length === 0, '1.10 the card is answered');
 		h.check((await locked(page)) === true, '1.11 the host never left Play');
+		await page.keyboard.press('Escape');
+		await page.waitForTimeout(500);
+		h.check(!(await page.locator('#game-shell-menu').isVisible().catch(() => false)) && (await one(page, 'playPointerFree')) === false, '1.12 Escape closes the menu and gives the game the pointer back');
+		h.check((await locked(page)) === true, '1.13 …in Play');
 	}
 	await h.closePeer(B);
 
 	console.log('\n=== 2. a second dial: Admit by the keyboard gives a viewer ===');
-	await page.locator('[data-shell-item="resume"]').click({ timeout: 3000 }).catch(() => {});
-	await page.waitForTimeout(400);
 	const C = await h.setupPage(browser, 'C');
 	await dial(C, A.id);
 	if (await toJoinsPage(page, '2')) {
@@ -141,10 +148,11 @@ h.run(async () => {
 		h.check(role === 'viewer', '2.11 Admit = viewer (' + role + ')');
 		h.check((await locked(page)) === true, '2.12 the host never left Play');
 	}
-	await page.locator('[data-shell-item="resume"]').click({ timeout: 3000 }).catch(() => {});
+	await page.keyboard.press('Escape');
 	await page.waitForTimeout(600);
 	const menuGone = !(await page.locator('#game-shell-menu').isVisible().catch(() => false));
-	h.check(menuGone && (await one(page, 'playPointerFree')) === false, '2.13 Resume closes the menu and gives the game the pointer back');
+	if (!menuGone) console.log('  2.13 state: ' + JSON.stringify(await diag(page)));
+	h.check(menuGone && (await one(page, 'playPointerFree')) === false, '2.13 Escape closes the menu and gives the game the pointer back');
 	await page.keyboard.press('Escape');
 	await page.waitForTimeout(600);
 	h.check((await locked(page)) !== true, '2.14 nobody waiting: the plain scene\'s Escape leaves Play (unchanged)');
@@ -169,8 +177,9 @@ h.run(async () => {
 		h.check(!!(await poll(() => openTo(D, A.id), 45000)), '3.9 Admit by the mouse: D is in');
 		h.check((await poll(() => roleOf(page, D.id), 15000)) === 'viewer', '3.10 Admit = viewer');
 	}
-	await page.locator('[data-shell-item="resume"]').click({ timeout: 3000 }).catch(() => {});
+	await page.keyboard.press('Escape');
 	await page.waitForTimeout(500);
+	h.check(!(await page.locator('#game-shell-menu').isVisible().catch(() => false)), '3.10a Escape closes the menu');
 	await page.keyboard.press('Escape');
 	await page.waitForTimeout(500);
 	h.check(await page.locator('#game-shell-menu').isVisible().catch(() => false), '3.11 a game\'s Escape still opens the pause menu with nobody waiting');

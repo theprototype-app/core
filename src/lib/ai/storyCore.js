@@ -70,6 +70,8 @@ export function restyleDoc(doc, worn, ctx) {
 	let added = 0;
 	doc.tracks = doc.tracks.filter((/** @type {any} */ tr) => !tr.style?.made);
 	const camera = doc.story?.camera ?? '';
+	// the story camera frames the shots; a style never plays it
+	for (const tr of doc.tracks) if (tr.kind === 'prop' && camera && tr.target === camera) delete tr.style;
 	const props = doc.tracks.filter((/** @type {any} */ tr) => tr.kind === 'prop' && tr.target !== camera);
 	if (!worn) {
 		for (const tr of props) {

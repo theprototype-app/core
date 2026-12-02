@@ -439,6 +439,8 @@ function previousRelease(root) {
  */
 function runTiersOf(b, name, env, home = require('os').homedir()) {
 	const out = (env.BATTERY_TIER || '').split(',').filter(Boolean);
+	// S5 (claude:9 on #814): no pass tier = the dev-server pass, the tier of a section only a dev server can make
+	if (!out.length) out.push('dev');
 	if (b.desk?.gpu?.includes(name) && env.PW_GPU_ALL !== '0') out.push('gpu');
 	if (b.desk?.local?.includes(name) && !env.E2E_PC && !env.E2E_REMOTE && /^\/home\/deck\b/.test(home)) out.push('deck-local');
 	return [...new Set(out)];
@@ -797,7 +799,7 @@ async function run(argv) {
 	if (argv.includes('--evidence')) {
 		const { spec, flags } = evidencePlan(b);
 		await serveCompat({ ...b, desk: { ...b.desk, compat: spec } }, names, root);
-		process.env.BATTERY_TIER = '';
+		process.env.BATTERY_TIER = 'evidence';
 		evidenceFlags = flags;
 	}
 	const name = opt(argv, '--name') || `${tier ? `t${tier}` : h ? 'half' : 'run'}${h ? h.toUpperCase() : ''}`;
@@ -1137,6 +1139,7 @@ async function queueCmd(argv) {
 	const slotCmd = opt(argv, '--slot') ?? process.env.BATTERY_SLOT_CMD ?? DEFAULT_SLOT;
 	const tier = opt(argv, '--tier');
 	if (argv.includes('--compat')) throw new Error('--compat is a run, not a queue: the old builds it serves answer on this machine only (run --compat)');
+	if (argv.includes('--built-only')) process.env.BATTERY_TIER = 'built';
 	if (argv.includes('--production')) throw new Error('--production is a run, not a queue: a handful of suites against the live site (run --production)');
 	const { names: picked, sel, skipped, platform, leftBuilt, leftCompat } = pickSuites(b, argv, null);
 	if (argv.includes('--dry-run')) return dryRun('queue', longestFirst(b, picked), skipped, platform, leftBuilt);

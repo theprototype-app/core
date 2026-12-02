@@ -316,8 +316,7 @@ h.run(async () => {
 		return { rough: !!look?.roughnessMap };
 	}, box3).catch(() => null);
 	if (look) h.check(look.rough, '13.3 a saved look keeps the roughness map');
-	else if (h.RUN_TIERS.includes('built') || h.RUN_TIERS.includes('production')) console.log('13.3 not made: a built app serves no /src module'); // skip-ok: a built app has no /src; the dev-server run makes 13.3
-	else h.check(false, '13.3 the /src/lib/materialPresets.js import works on this dev server');
+	else h.sectionNotRun('13.3 a saved look keeps the roughness map (the /src/lib/materialPresets.js import)', 'dev', 'a built app serves no /src module');
 
 	console.log('\n=== 14. N6, folded and unfolded ===');
 	await page.evaluate((id) => window.__tp.test.v1.objectActions.selectObject(id), box);

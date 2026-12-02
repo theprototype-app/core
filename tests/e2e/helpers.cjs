@@ -1223,6 +1223,7 @@ const SECTION_TIERS = {
 	production: 'the post-deploy checks: BATTERY_TIER=production against the live site, the suites battery.json desk.production lists',
 	gpu: "desk.gpu: a slot that renders on the machine's own GPU",
 	'deck-local': "desk.local on a Deck: the Deck's own local slot (E2E_PC and E2E_REMOTE empty)",
+	dev: 'the dev-server pass: battery-desk run / queue with no pass flag (a section that needs the dev server: /src, /node_modules)',
 };
 /** the tiers THIS run is in (battery-desk sets E2E_TIER; none = an ordinary dev-server run) */
 const RUN_TIERS = (process.env.E2E_TIER || '').split(',').map((x) => x.trim()).filter(Boolean);

@@ -355,8 +355,8 @@ h.run(async () => {
 		// C2-1: a second peer's name label (when the editor shows one for them) is covered like every troika text
 		const bName = await B.page.evaluate(() => { let u; window.__tp.test.v1.username?.subscribe?.((x) => (u = x))(); return u ?? null; });
 		const lb = await poll(() => labelState(page), (st) => st.texts.some((x) => x.text && x.text === bName), 8000);
-		if (!lb) h.check(true, `3b. SKIPPED peer-name label: no 3D name label for B in this layout (${bName})`);
-		else h.check(lb.texts.filter((x) => x.text === bName).every((x) => x.cover?.visible && !x.troikaDraws), `3b. B's name label draws as a quad (${JSON.stringify(lb.texts.filter((x) => x.text === bName))})`);
+		h.check(!!lb, `3b. premise: the editor shows a 3D name label for B (${bName}) (claude:9 S5: a real check, not a skip)`);
+		if (lb) h.check(lb.texts.filter((x) => x.text === bName).every((x) => x.cover?.visible && !x.troikaDraws), `3b. B's name label draws as a quad (${JSON.stringify(lb.texts.filter((x) => x.text === bName))})`);
 		const nA = await objectCount(page);
 		await B.page.evaluate(() => window.__tp.test.v1.commandsHandler.sceneCommand('/create sphere'));
 		await h.eventually(() => objectCount(page), (n) => n === nA + 1, "the peer's sphere reached A", 30000);

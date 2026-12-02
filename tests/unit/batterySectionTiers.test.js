@@ -41,7 +41,7 @@ describe('h.sectionNotRun: the tier of the run decides', () => {
 	it('a tier that does not exist is red (rc 1): a section no tier runs has no legal skip', () => {
 		const r = suite("h.sectionNotRun('the handoff', 'a pc slot')", '');
 		expect(r.status).toBe(1);
-		expect(r.stdout).toMatch(/^FAIL SECTION NOT RUN the handoff \(runs in a pc slot: not a tier; tiers: built compat production gpu deck-local\)/m);
+		expect(r.stdout).toMatch(/^FAIL SECTION NOT RUN the handoff \(runs in a pc slot: not a tier; tiers: built compat production gpu deck-local dev\)/m);
 	});
 });
 
@@ -49,16 +49,20 @@ describe('runTiersOf: the tiers one attempt runs in', () => {
 	const b = { suites: { g: 1, l: 1, x: 1 }, desk: { gpu: ['g'], local: ['l'] } };
 	it('the pass (BATTERY_TIER) for every suite; gpu for a desk.gpu suite unless the slot is software', () => {
 		expect(runTiersOf(b, 'x', { BATTERY_TIER: 'built' }, '/Users/x')).toEqual(['built']);
-		expect(runTiersOf(b, 'g', {}, '/Users/x')).toEqual(['gpu']);
-		expect(runTiersOf(b, 'g', { PW_GPU_ALL: '0' }, '/Users/x')).toEqual([]);
+		expect(runTiersOf(b, 'g', {}, '/Users/x')).toEqual(['dev', 'gpu']);
+		expect(runTiersOf(b, 'g', { PW_GPU_ALL: '0' }, '/Users/x')).toEqual(['dev']);
 		expect(runTiersOf(b, 'g', { BATTERY_TIER: 'compat' }, '/Users/x')).toEqual(['compat', 'gpu']);
 	});
 	it('deck-local only for a desk.local suite on a Deck with no PC or remote slot', () => {
-		expect(runTiersOf(b, 'l', {}, '/home/deck')).toEqual(['deck-local']);
-		expect(runTiersOf(b, 'l', { E2E_PC: 'pc' }, '/home/deck')).toEqual([]);
-		expect(runTiersOf(b, 'l', { E2E_REMOTE: 'r' }, '/home/deck')).toEqual([]);
-		expect(runTiersOf(b, 'l', {}, '/Users/alex')).toEqual([]);
-		expect(runTiersOf(b, 'x', {}, '/home/deck')).toEqual([]);
+		expect(runTiersOf(b, 'l', {}, '/home/deck')).toEqual(['dev', 'deck-local']);
+		expect(runTiersOf(b, 'l', { E2E_PC: 'pc' }, '/home/deck')).toEqual(['dev']);
+		expect(runTiersOf(b, 'l', { E2E_REMOTE: 'r' }, '/home/deck')).toEqual(['dev']);
+		expect(runTiersOf(b, 'l', {}, '/Users/alex')).toEqual(['dev']);
+		expect(runTiersOf(b, 'x', {}, '/home/deck')).toEqual(['dev']);
+	});
+	it('dev (S5): a run with no pass tier is the dev-server pass; an evidence pass is not', () => {
+		expect(runTiersOf(b, 'x', { BATTERY_TIER: 'evidence' }, '/Users/x')).toEqual(['evidence']);
+		expect(runTiersOf(b, 'x', { BATTERY_TIER: 'production' }, '/Users/x')).toEqual(['production']);
 	});
 });
 
@@ -143,7 +147,9 @@ describe('every section skip names a tier that runs its suite', () => {
 		compat: list(b.desk?.compat),
 		gpu: list(b.desk?.gpu),
 		'deck-local': list(b.desk?.local),
-		production: list(b.desk?.production)
+		production: list(b.desk?.production),
+		// S5: every suite the dev-server pass runs (not desk.built / built-serve, not a compat-only suite)
+		dev: Object.keys(b.suites).filter((n) => ![...list(b.desk?.built), ...list(b.desk?.['built-serve'])].includes(n) && !(b.desk?.compat?.[n] && !b.desk.compat[n].also))
 	};
 	/** @type {string[]} */
 	const bad = [];

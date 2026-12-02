@@ -96,7 +96,7 @@ h.run(async () => {
 	h.check(q.length === 0, `the Quest browser downloaded nothing of the Cinematic view (${q.join(', ') || 'none'})`);
 	// positive control: a desktop with WebGPU asks the probe (else the filter above would pass on anything)
 	if (dGpu) h.check(d.some((n) => /cinematicState/.test(n)), `control: the desktop page fetched the offer probe (${d.join(', ') || 'none'})`);
-	else h.check(true, 'control skipped: this browser has no navigator.gpu on the desktop page');
+	else h.sectionNotRun('control: the desktop page fetches the offer probe', 'deck-local', 'this browser has no navigator.gpu on the desktop page: the Deck\'s local slot has it');
 
 	await h.finish(browser);
 });

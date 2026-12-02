@@ -118,6 +118,22 @@ h.run(async () => {
 		}
 		return false;
 	};
+	/** tap the bar's Move / Rotate / Resize button (the phone strip's id first) @param {string} m */
+	const toolTap = async (m) => {
+		const b = await page.evaluate((m) => {
+			const id = { translate: '#ps-move', rotate: '#ps-rotate', scale: '#ps-scale' }[m];
+			for (const el of [document.querySelector(id), ...document.querySelectorAll(`[data-tool="${m}"]`)]) {
+				if (!el) continue;
+				const r = el.getBoundingClientRect();
+				if (r.width < 4 || r.height < 4) continue;
+				const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+				if (top && (top === el || el.contains(top))) return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+			}
+			return null;
+		}, m);
+		if (b) await tap(b);
+		return !!b;
+	};
 	const L = '2.unfolded';
 
 	await page.evaluate(() => window.__tp.test.v1.commandsHandler.sceneCommand('/create box'));
@@ -242,6 +258,69 @@ h.run(async () => {
 	await page.waitForTimeout(300);
 	pd = await puckDrawn();
 	h.check(pd.lifts.length === 1 && Math.abs(pd.lifts[0].dir[1]) > 0.999 && Math.abs(pd.ring.normal[1]) > 0.999 && pd.ring.colour === AXIS_COLOUR.Y, `${L}.10 no lock: one arrow up, the ring flat, both green (${JSON.stringify(pd)})`);
+
+	// C3 (owner picture 1): Resize on the puck never refuses. World, the box turned 30 deg about Y, Resize, Z lit:
+	// the knob resizes along the box's OWN Z only, no card in the view, the axis line lies on the box's Z, the chip
+	// reads 'Local (resize)'
+	const boxState = () =>
+		page.evaluate((u) => {
+			const o = window.__tp.test.v1.objectsGroup;
+			let g;
+			o.subscribe((v) => (g = v))();
+			const b = g.getObjectByProperty('uuid', u);
+			return { s: b.scale.toArray().map((n) => +n.toFixed(4)), q: b.quaternion.toArray() };
+		}, boxId);
+	await page.evaluate((u) => {
+		let g;
+		window.__tp.test.v1.objectsGroup.subscribe((v) => (g = v))();
+		const b = g.getObjectByProperty('uuid', u);
+		b.quaternion.set(0, Math.sin(Math.PI / 12), 0, Math.cos(Math.PI / 12));
+		b.updateMatrixWorld(true);
+	}, boxId);
+	await page.evaluate(async () => {
+		(await window.__tp.test.v1.gizmoOrientation).gizmoOrientation.set('world');
+	});
+	await toolTap('scale');
+	await page.evaluate((u) => window.__tp.test.v1.objectActions.selectObject(u), boxId);
+	await page.waitForTimeout(800);
+	await pick('Z', 'Z');
+	await page.waitForTimeout(300);
+	const chipText = await page.evaluate(() => document.getElementById('gizmo-orient-chip')?.textContent?.trim() ?? document.querySelector('[aria-label^="Gizmo orientation"]')?.getAttribute('aria-label') ?? null);
+	const lineDir = await page.evaluate(() => {
+		let tc;
+		window.__tp.test.v1.TControls.subscribe((v) => (tc = v))();
+		tc.getHelper().updateMatrixWorld(true);
+		const l = tc._face.lockLine;
+		if (!l?.visible) return null;
+		const e = l.matrixWorld.elements;
+		const n = Math.hypot(e[0], e[1], e[2]) || 1;
+		return [e[0] / n, e[1] / n, e[2] / n].map((v) => +v.toFixed(3));
+	});
+	// the box's own Z in the world: (sin 30, 0, cos 30)
+	const ownZ = [Math.sin(Math.PI / 6), 0, Math.cos(Math.PI / 6)];
+	const lineOk = !!lineDir && Math.abs(Math.abs(lineDir[0] * ownZ[0] + lineDir[2] * ownZ[2]) - 1) < 0.01;
+	h.check(/Local \(resize\)/.test(String(chipText)) && lineOk, `${L}.11 C3 World + Resize + Z lit on a turned box: the chip reads 'Local (resize)', the axis line on the box's own Z (${JSON.stringify({ chipText, lineDir })})`);
+	const s0 = await boxState();
+	const kp = await page.evaluate(async () => {
+		let tc;
+		window.__tp.test.v1.TControls.subscribe((v) => (tc = v))();
+		return (await window.__tp.test.v1.gizmoFaces).handlePoint(tc, 'knob');
+	});
+	if (kp) {
+		await touch('touchStart', kp.x, kp.y);
+		for (let i = 1; i <= 8; i++) {
+			await touch('touchMove', kp.x + i * 8, kp.y - i * 4);
+			await page.waitForTimeout(40);
+		}
+		await touch('touchEnd');
+		await page.waitForTimeout(500);
+	}
+	const s1 = await boxState();
+	const card = await page.evaluate(() => /needs Deform or Edit Mesh/.test(document.body.innerText));
+	const onlyZ = Math.abs(s1.s[2] - s0.s[2]) > 0.02 && Math.abs(s1.s[0] - s0.s[0]) < 1e-4 && Math.abs(s1.s[1] - s0.s[1]) < 1e-4;
+	h.check(!!kp && onlyZ && !card, `${L}.12 C3 the knob with Z lit resizes the box's own Z only, never refused, no card (${JSON.stringify({ kp: !!kp, s0: s0.s, s1: s1.s, card })})`);
+	await pick('Z', null);
+	await toolTap('translate');
 
 	// B1, the class of it: any Face state change is on screen at once. All in one on touch: a tap on the centre knob
 	// switches the tool (Move -> Rotate -> Resize); the handles drawn two frames later are the new tool's

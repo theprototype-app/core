@@ -58,6 +58,7 @@ const st = {
 	/** @type {THREE.Quaternion} */ basis: new THREE.Quaternion(),
 	local: false,
 	/** the resize rule's note was shown for this gesture */ scaleNoted: false,
+	/** the locks came from the axis chips (a bar / strip press-drag), not from keys */ chipSeed: false,
 	pivot: new THREE.Vector3(),
 	/** @type {HTMLElement|null} */ line: null,
 	/** 103 H4 row 5: a MESH session — the gesture drives the session's own gizmo proxy */
@@ -148,6 +149,13 @@ const gesture = createGesture({
 		if (!st.proxy && controls?.object?.userData?.isMultiPivot && controls.space === 'local') {
 			st.local = true;
 			controls.object.getWorldQuaternion(st.basis);
+		}
+		// 1.92 C3 (owner report 2 Dec, picture 1): Resize never refuses on ONE plain object. With Resize the chips mean the
+		// object's own X / Y / Z (Unity's scale tool), whatever the orientation: the locked resize goes along them, no
+		// shear and no note. A pivot seated in a Face / Custom frame keeps the rule below (the Inspector row says why).
+		if (st.mode === 'scale' && st.chipSeed && !st.proxy && members.length === 1 && !controls?.object?.userData?.isMultiPivot) {
+			st.local = true;
+			members[0].object.getWorldQuaternion(st.basis);
 		}
 		st.scaleNoted = false;
 		if (st.proxy) {
@@ -246,6 +254,7 @@ export function startModalTransform(mode) {
 	}
 	st.mode = mode;
 	st.locks = new Set();
+	st.chipSeed = false;
 	st.typed = '';
 	st.shift = false;
 	st.ctrl = false;
@@ -272,6 +281,7 @@ export function startMeshModal(mode) {
 	}
 	st.mode = mode;
 	st.locks = new Set();
+	st.chipSeed = false;
 	st.typed = '';
 	st.shift = false;
 	st.ctrl = false;
@@ -318,6 +328,7 @@ export function startDragTransform(mode, press) {
 	// below follows the gizmo's space), not the view plane; no chip lit = exactly the old start. A press-drag
 	// hears no keys (modalGrab listens only in a modal gesture), so the keyboard path keeps its own empty start
 	st.locks = mesh ? new Set() : chipLocks();
+	st.chipSeed = st.locks.size > 0;
 	st.typed = '';
 	st.shift = false;
 	st.ctrl = false;

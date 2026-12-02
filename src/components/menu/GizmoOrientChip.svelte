@@ -18,7 +18,7 @@
 	import { gizmoOrientation, gizmoChipAt, gizmoFace, gizmoFacePicking, gizmoFrameTurning, gizmoAxisLock, AXIS_LOCKS, ORIENTATION_LABEL } from '$lib/gizmo/gizmoOrientation.js';
 	import { activeGizmoStyle } from '$lib/gizmo/gizmoPrefs.js';
 	import { get } from 'svelte/store';
-	import { TControls } from '../../stores/sceneStore';
+	import { TControls, transformMode } from '../../stores/sceneStore';
 	import { chooseOrientation, startGizmoFacePick, cancelGizmoFacePick, toggleFrameTurning, resetCustomFrame } from '$lib/gizmo/orientationActions.js';
 
 	/** @type {{x: number, y: number, items: any[]} | null} */
@@ -148,7 +148,9 @@
 		return () => clearInterval(timer);
 	});
 
-	const label = $derived(/** @type {Record<string, string>} */ (ORIENTATION_LABEL)[$gizmoOrientation] ?? 'World');
+	// 1.92 C3: on the puck, Resize goes along the object's own axes whatever the orientation, and the chip says so
+	const resizeLocal = $derived($activeGizmoStyle === 'C' && $transformMode === 'scale' && $gizmoOrientation === 'world');
+	const label = $derived(resizeLocal ? 'Local (resize)' : (/** @type {Record<string, string>} */ (ORIENTATION_LABEL)[$gizmoOrientation] ?? 'World'));
 	const armed = $derived($gizmoFacePicking || $gizmoFrameTurning);
 
 	/** the menu's rows: the four frames, then what the frame in force can do */

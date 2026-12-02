@@ -16,7 +16,7 @@
 // size with screen-sized knobs on it.
 import * as THREE from 'three';
 import { installFaceDriver } from './gizmoControls.js';
-import { framesAligned, SCALE_NEEDS_DEFORM, axisChipsOnScreen, lockRulesOut } from './gizmoOrientation.js';
+import { axisChipsOnScreen, lockRulesOut } from './gizmoOrientation.js';
 
 const TOUCH_SLACK = 22;
 const MOUSE_SLACK = 7;
@@ -43,6 +43,7 @@ const _sd = new THREE.Vector3();
 const _se = new THREE.Vector3();
 const _m = new THREE.Matrix4();
 const _quat = new THREE.Quaternion();
+const _q2 = new THREE.Quaternion();
 const _ident = new THREE.Quaternion();
 const AXIS = { X: new THREE.Vector3(1, 0, 0), Y: new THREE.Vector3(0, 1, 0), Z: new THREE.Vector3(0, 0, 1) };
 
@@ -357,6 +358,13 @@ function chipsShown() {
 	return axisChipsOnScreen();
 }
 
+/** 1.92 C3: is the puck's lock a RESIZE lock right now (the Resize tool, or the knob in a drag)? Then it means the
+ * object's own axes. @param {any} tc */
+export function resizeLock(tc) {
+	const tool = tc._toolMode ?? tc.mode;
+	return tool === 'scale' || (!!tc.dragging && tc._down?.hit?.handle?.kind === 'knob');
+}
+
 /**
  * The puck's axis chips (owner pick 2 Dec 2026, V1): a hit on the disc / lift / ring / knob while a chip is
  * picked is held to that axis or plane, in the gizmo's frame (the space group: World or the frame in force).
@@ -368,18 +376,12 @@ function chipsShown() {
 function lockHit(hit, h, lock, tc) {
 	if (h.kind === 'disc' || h.kind === 'lift') return { ...hit, mode: 'translate', axis: lock, dragAxis: undefined, locked: lock };
 	if (h.kind === 'ring') return { ...hit, mode: 'rotate', axis: lock.length === 1 ? lock : PLANE_NORMAL[/** @type {'XY'} */ (lock)], locked: lock };
-	// the knob: which of the object's own axes the frame's axes are (null = not on them)
-	const frameQ = tc.space === 'local' ? tc.worldQuaternion : _ident;
-	if (tc.uniformScaleOnly || !tc.worldQuaternion || !framesAligned(frameQ, tc.worldQuaternion)) return { ...hit, locked: lock, lockNote: SCALE_NEEDS_DEFORM };
-	_quat.copy(tc.worldQuaternion).invert().multiply(frameQ);
-	/** @type {number[]} */
-	const axes = [];
-	for (const c of lock) {
-		_v1.copy(AXIS[/** @type {'X'} */ (c)]).applyQuaternion(_quat);
-		const a = [Math.abs(_v1.x), Math.abs(_v1.y), Math.abs(_v1.z)];
-		axes.push(a.indexOf(Math.max(...a)));
-	}
-	return { ...hit, mode: 'scale', axis: lock, locked: lock, lockAxes: axes };
+	// 1.92 C3 (owner report 2 Dec, picture 1): the knob never refuses. Resize goes along the OBJECT's own axes whatever
+	// the orientation (Unity's scale tool): with Resize the chips mean the object's X / Y / Z and the axis line follows
+	// the object. A pivot seated in a Face / Custom frame (uniformScaleOnly) keeps the even resize; the Inspector row
+	// says why, never a card in the middle of the view.
+	if (tc.uniformScaleOnly || !tc.worldQuaternion) return { ...hit, locked: lock };
+	return { ...hit, mode: 'scale', axis: lock, locked: lock, lockAxes: [...lock].map((c) => 'XYZ'.indexOf(c)) };
 }
 
 // ============================================================================================
@@ -442,7 +444,6 @@ class Face {
 	begin(hit, ray, tc) {
 		if (hit.own !== 'even' || !tc.object) return false;
 		this.drag0 = { kind: 'even', scale: tc.object.scale.clone(), p: { x: tc._ptr?.x ?? 0, y: tc._ptr?.y ?? 0 }, axes: hit.lockAxes ?? null };
-		if (hit.lockNote) this.flashTool(tc, hit.lockNote);
 		return true;
 	}
 
@@ -497,6 +498,10 @@ class Face {
 			this.lockLine.visible = on;
 			if (on) {
 				this.lockLine.quaternion.copy(LINE_TURN[/** @type {'X'} */ (lock)]);
+				// 1.92 C3: with Resize the chip means the object's own axis, so the line is drawn on it (the line lives in
+				// the space group: turn it from the space frame onto the object's)
+				if (this.style === 'C' && resizeLock(tc) && tc.worldQuaternion && tc.space !== 'local')
+					this.lockLine.quaternion.premultiply(_q2.copy(tc.worldQuaternion));
 				const m = /** @type {THREE.MeshBasicMaterial} */ (this.lockLine.material);
 				m.color.set(colorOf(tc, lock.toLowerCase()));
 				m.opacity = tc.dragging ? 0.95 : 0.8;

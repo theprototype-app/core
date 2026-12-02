@@ -41,7 +41,8 @@
       effectiveSpeed,
       setJumpRequested,
       walkFrame,
-      collideRigStep
+      collideRigStep,
+      pinFloorAt
     } from '$lib/charController'
     import { noteWalk } from '$lib/walkPath'
     import { setLocalFeet } from '$lib/avatars/avatarState'
@@ -416,7 +417,9 @@
 
       if (play.grounded && $isLocked && $cameraParent) {
         const grounded: any = $cameraParent
-        grounded.position.y = play.eyeHeight
+        // play-here-view-surface: a Play here round with no world stands on the mesh floor under the player (0 otherwise)
+        const at = grounded.getWorldPosition(feetProbe)
+        grounded.position.y = play.eyeHeight + pinFloorAt(at.x, at.z)
         // 37 R23: the pin stands the eye `eyeHeight` above the camera group's 0.9 m base, i.e. on
         // the floor at that base less 0.9 — tell peers so our body stands on it
         grounded.updateWorldMatrix(true, false)

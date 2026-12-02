@@ -7,10 +7,11 @@
 //   2. resolve a spawn from the camera (playSpawn.playHereSpawnFrom — pure, unit-tested): the
 //      feet on the first solid surface straight under the eye, facing the view's heading; nothing
 //      under it → the scene's spawn; no spawn either → the eye stays where the camera is.
-//      The BUILT-IN WALK of a grounded scene (the default: no flying, no Character Controller) takes
-//      only x, z and the facing from the view and starts at the scene's eye height on its floor,
-//      UNDER a roof the camera looks down on, never on it. The surface rule above is for a scene
-//      that lets the player fly and for a walk Character Controller, which owns its own height;
+//      A WALK (a grounded scene, the default, or a walk Character Controller) starts instead on the
+//      surface at the CENTRE of the view (playHereCore.viewSurfaceStart: the roof you look at, the
+//      floor seen through a door, a wall's foot), and for the round walks on the meshes while no
+//      world runs (charController.setPlayFloorProbe). The surface-under-the-eye rule above is for a
+//      scene that lets the player fly;
 //   3. hand that spawn to playSpawn as a session-only OVERRIDE — `currentSpawn()` is the one read
 //      every spawn path shares (PointerLockControls, the VR walker, api.respawnPlayer, the game
 //      shell), so a character controller, a game's restart and a fall out of the world all
@@ -27,11 +28,11 @@ import { get, writable } from 'svelte/store';
 import { editorCam, orbitControls, isLocked, isVRMode, objectsGroup, selectedObjects, selectedObject, globalScene } from '../stores/sceneStore';
 import { requestPlay } from './playMode';
 import { desktopSpawn, setPlayHereSpawn, playHereSpawn, SPAWN_EYE } from './playSpawn';
-import { playHereSpawnFrom, headingOf, surfaceBelowIn, groundedStartFloor } from './playHereCore';
+import { playHereSpawnFrom, viewSurfaceStart, headingOf, surfaceBelowIn, surfaceAtViewIn, meshFloorBelow } from './playHereCore';
 import { ensureBoundsTrees } from './bvhPicking';
 import { scenePhysicsGround } from './scenePhysics';
 import { resolvePlaySettings } from './playSettings';
-import { charControl } from './charController';
+import { charControl, setPlayFloorProbe } from './charController';
 
 /** true from a Play here press until that Play ends (the toolbar cell's tint, the suites' view) */
 export const playingHere = writable(false);
@@ -56,7 +57,20 @@ export function surfaceBelow(eye) {
 	return surfaceBelowIn(group, eye, get(scenePhysicsGround));
 }
 
-/** the editor camera as a Play here view: eye + heading @returns {{eye: number[], yaw: number} | null} */
+/**
+ * The first solid surface at the CENTRE of the view (the ray through the screen centre), with its world normal; the
+ * same filter as `surfaceBelow`. null = the view meets nothing.
+ * @param {number[]} eye @param {number[]} dir
+ * @returns {{point: number[], normal: number[]} | null}
+ */
+export function surfaceAtView(eye, dir) {
+	/** @type {any} */
+	const group = get(objectsGroup);
+	if (group?.children?.length) ensureBoundsTrees(group);
+	return surfaceAtViewIn(group, eye, dir, get(scenePhysicsGround));
+}
+
+/** the editor camera as a Play here view: eye, forward and heading @returns {{eye: number[], dir: number[], yaw: number} | null} */
 export function editorView() {
 	/** @type {any} */
 	const cam = get(editorCam);
@@ -64,24 +78,28 @@ export function editorView() {
 	cam.updateMatrixWorld(true);
 	const eye = cam.getWorldPosition(new THREE.Vector3());
 	const q = cam.getWorldQuaternion(new THREE.Quaternion());
-	return { eye: eye.toArray(), yaw: headingOf(q) };
+	return { eye: eye.toArray(), dir: new THREE.Vector3(0, 0, -1).applyQuaternion(q).toArray(), yaw: headingOf(q) };
 }
 
-/** the floor Play here starts on in a grounded scene's built-in walk; null = the surface under the eye
- * (playHereCore.groundedStartFloor holds the rule) @returns {number | null} */
-function groundedFloor() {
-	return groundedStartFloor({
-		grounded: resolvePlaySettings(get(globalScene)).grounded === true,
-		walker: get(charControl)?.mode === 'walk',
-		ground: get(scenePhysicsGround)
-	});
+/** whether this Play here is a WALK (a grounded scene's built-in walk, or a walk Character Controller): a walk starts on
+ * the surface at the view's centre; a scene that lets the player fly keeps the surface under the eye @returns {boolean} */
+function walkStart() {
+	return resolvePlaySettings(get(globalScene)).grounded === true || get(charControl)?.mode === 'walk';
+}
+
+/** the round's floor probe (charController.setPlayFloorProbe): the top of the first mesh under a point, never in VR
+ * @param {number} x @param {number} z @param {number} fromY @returns {number | null} */
+function roundFloorProbe(x, z, fromY) {
+	if (get(isVRMode)) return null;
+	return meshFloorBelow(get(objectsGroup), x, fromY, z);
 }
 
 /** resolve (without playing) where Play here would put the player — the suites' and the button's view */
 export function resolvePlayHere() {
 	const view = editorView();
 	if (!view) return null;
-	return playHereSpawnFrom(view, surfaceBelow, desktopSpawn(), SPAWN_EYE, groundedFloor());
+	if (walkStart()) return viewSurfaceStart(view, surfaceAtView, surfaceBelow, desktopSpawn(), SPAWN_EYE);
+	return playHereSpawnFrom(view, surfaceBelow, desktopSpawn(), SPAWN_EYE);
 }
 
 function snapshotEditor() {
@@ -117,6 +135,13 @@ export function playHere(opts = {}) {
 	saved = snapshotEditor();
 	lastSpawn = spawn;
 	setPlayHereSpawn(spawn);
+	// a walk that starts on a surface walks on the meshes for the round while no world runs (charController's probe)
+	if (spawn.source === 'view' || spawn.source === 'below') {
+		/** @type {any} */
+		const group = get(objectsGroup);
+		if (group?.children?.length) ensureBoundsTrees(group);
+		setPlayFloorProbe(roundFloorProbe, spawn.position[1]);
+	}
 	playingHere.set(true);
 	requestPlay(opts.flat ? { flat: true } : {});
 	// a press that could not start Play (already in a transient exit, a refused session) must not
@@ -168,6 +193,7 @@ function restoreEditor() {
 export function endPlayHere() {
 	if (!get(playingHere) && !playHereSpawn()) return;
 	setPlayHereSpawn(null);
+	setPlayFloorProbe(null);
 	playingHere.set(false);
 	restoreEditor();
 }

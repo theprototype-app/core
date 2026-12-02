@@ -725,8 +725,10 @@ export function resolveWalk(feetPos, height, dt, desired, opts = {}) {
 			dz = slid.z - _worldPos.z;
 			source = 'dungeon';
 		}
-		// tiers 2 and 3 share the flat floor — the dungeon raster carries no heights
-		const floor = raster ? 0 : floorHeight();
+		// tiers 2 and 3 share the flat floor — the dungeon raster carries no heights; a Play here round also stands on
+		// the mesh floor under the player (play-here-view-surface: none outside a round)
+		const meshFloor = raster ? null : playFloorAt(_worldPos.x + dx, _worldPos.z + dz, feet);
+		const floor = raster ? 0 : meshFloor != null ? Math.max(floorHeight(), meshFloor) : floorHeight();
 		feet += dy;
 		if (!useGravity) {
 			// a flier (30b: `desired.dy` given) keeps its height above the floor; the walker
@@ -757,6 +759,44 @@ export function resolveWalk(feetPos, height, dt, desired, opts = {}) {
 	)
 		walkerState.set(state);
 	return { dx, dy: dy + lift, dz, feet, grounded, vy, source };
+}
+
+// play-here-view-surface: THE FLOOR A PLAY HERE ROUND WALKS ON WHILE NO WORLD RUNS. A walk that starts on the surface
+// at the view's centre (a slab, a roof, a hill) knew no floor but y 0 until a world ran, so the built-in walk's pin took
+// it straight down (under the slab, inside the hill) and a walk Character Controller fell to the plane. For the round,
+// playHere hands in a probe (the top of the first mesh under a point); the pin stands the eye on it and the walker's
+// plane tier lands on it. A step up of at most FLOOR_STEP is climbed, anything higher is walked through as before. With
+// a world the world holds the player (the pin's sweep, the walker's capsule) and the probe is not read for the pin.
+// No probe (ordinary Play, VR, a fly scene) = every line below is inert.
+/** @type {((x: number, z: number, fromY: number) => number | null) | null} */
+let playFloorProbe = null;
+const FLOOR_STEP = 0.4;
+let pinFloor = 0;
+/** @type {number[] | null} */
+let pinFloorAt_ = null;
+
+/** the round's floor probe (null ends it) and the feet the round starts on @param {((x: number, z: number, fromY: number) => number | null) | null} probe @param {number} [startFeet] */
+export function setPlayFloorProbe(probe, startFeet = 0) {
+	playFloorProbe = probe;
+	pinFloor = probe ? Math.max(0, Number(startFeet) || 0) : 0;
+	pinFloorAt_ = null;
+}
+
+/** the top of the first mesh under (x, z) from a step above `feet`; null = none, or no round @param {number} x @param {number} z @param {number} feet @returns {number | null} */
+export function playFloorAt(x, z, feet) {
+	if (!playFloorProbe) return null;
+	const y = playFloorProbe(x, z, feet + FLOOR_STEP);
+	return y != null && Number.isFinite(y) ? y : null;
+}
+
+/** how far above y 0 the built-in walk's pin stands the player at (x, z): 0 with no round, with a world, or on the
+ * plane; re-probed only when the player has moved @param {number} x @param {number} z @returns {number} */
+export function pinFloorAt(x, z) {
+	if (!playFloorProbe || physicsRuntime()) return 0;
+	if (pinFloorAt_ && Math.abs(pinFloorAt_[0] - x) + Math.abs(pinFloorAt_[1] - z) < 1e-3) return pinFloor;
+	pinFloorAt_ = [x, z];
+	pinFloor = Math.max(0, playFloorAt(x, z, pinFloor) ?? 0);
+	return pinFloor;
 }
 
 /** the head-sized capsule the built-in flier collides with: eye .. eye - FLY_BODY */

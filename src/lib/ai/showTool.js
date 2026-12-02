@@ -845,7 +845,7 @@ export async function gateShowKind(kind, args, by, run, owner) {
 // ---------------------------------------------------------------- 110 (110-settings-ask): this device's preferences
 
 /** what the preferences question adds to its first line */
-export const PREFS_PROMPT_TAIL = ' Each change shows here with Back. Privacy, safety, sign-in, account and connection are never changed.';
+export const PREFS_PROMPT_TAIL = ' Each change shows here and can be put back. Privacy, safety, sign-in, account and connection are never changed.';
 
 /**
  * THE ONE QUESTION for this device's own preferences (the `prefs` kind): show {preference} and set_quality both ask

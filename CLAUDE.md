@@ -3260,6 +3260,29 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   `control` anchor installs `uiTree.controlResolver` (only ids a ui_tree read on this page issued, still in their panel,
   not under a dialog or the refused set) before `normalizeMarks`, and `marksGate(by, 'draw')` spends the toast only once
   every check passed.
+- **110 (110-settings-ask) — THIS DEVICE'S PREFERENCES, ASK ONCE PER APP** (owner's AI tiers, 1 Dec; claude:9 reads
+  the diff). `show {action: "preference", name, value}` (existing tool, new action + field `value`; the connector, the
+  in-app assistant the same): no name (or a group: quality | controls | gizmo | layout) LISTS the rows as a narrow answer
+  (`{count, summary, items, more}`, at most 20 rows; values only once the person has answered for this app), a name
+  reads one, name + value changes one. THE ALLOW-LIST IS DATA: `ai/prefsCore.js` `PREFS` (a pure leaf, 20 rows: quality;
+  13 controls rows of Settings > Controls / Input; gizmo_style, gizmo_size; 4 layout rows of Settings > Interface) and
+  `ai/prefsTool.js` `PREF_BINDINGS` (each row's own store, written by hand; a unit test keeps the two lists equal).
+  Nothing else is reachable: a name outside the list is refused with the names, and `neverSurface` refuses privacy,
+  safety, consent and permission answers, sign-in, account, AI keys, connection and connected apps, sharing, publishing
+  and payment BY NAME with `never: true` and no question. The Settings dialog is never opened or read (ui_tree's refusal
+  stays). THE ASK IS IN ONE PLACE: `showTool.gatePrefsKind` (kind `prefs`, `showCore.KIND_WORDS`, `GRANT_KINDS` last):
+  its OWN question per app (Always / This time / No; Always only for a named app; the card names the first change), never
+  show's combined question, never covered by an older "Allow everything" (same rule as 108's `read`); a No stays a No for
+  the session; 10 applied changes a minute for all rows together (`PREFS_PER_MINUTE`); busy hands refuse. Each applied
+  change answers with `changed` (`preferences: [{name, before, after}]`, no objects) and leaves show's line with Back
+  (`show {back}` undoes it too). `set_quality` (set_look {quality}) asks the SAME question through `lookTools.gateQuality`
+  and has no Allow / Keep card of its own any more (its notice with Undo and `restore` stay; an agent's own page applies
+  as before: it is its own device); `confirmGate.gateDevice` has no caller left. Settings > Privacy: the switch "Change
+  this device's preferences" (`#show-allow-prefs`, Claude's Always) and a Revoke row for any other app or a This time.
+  Listing: the show brief gained one clause and set_quality's texts got shorter (127,171 -> 127,057 bytes); no new
+  build file (prefsCore / prefsTool ride show's chunk). Suites: vitest `prefs110` (+ `perfQuality107b`, `lookTools85`,
+  `uiState107`, `showScene`); e2e `connector-prefs-110` (two apps on the fake relay, the calls resolved through the
+  agent package's connector listing), `connector-perf-107b` row 7 and `agent-diorama2` row 10 on the one question.
 - **108 V1 (108-uv) — UV EDITING BY TOOL.** Two set_look actions and a screenshot view; no new message, no new history
   kind, no save-format change, no new build file. `uv_islands` (read, `set_look {action: "uv_islands"}`) = one object's
   islands on a slot IN COUNTS AND BOUNDS, never the coordinates (pure `ai/uvToolsCore.js`, keyed in UV space at the UV

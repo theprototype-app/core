@@ -7,12 +7,13 @@ import { normalizeGameMenus, menusRules, menusNewer, MENUS_VERSION } from '../..
 import { patchGameMenus, titleItems, pauseWanted, setGameMenus } from '../../src/lib/gameMenusPlan.js';
 import { normalizeScenePhysics, scenePhysicsState_ } from '../../src/lib/scenePhysics.js';
 import { gameMenus, openTitleScreen, closeTitleScreen, titleScreen } from '../../src/lib/gameMenus.js';
-import { isVRMode } from '../../src/stores/sceneStore';
-import { shellMenuItems, resetGameShell, pressShellHit, shellMenu, showShellPage, shellListRows, playerSettingViews, stepGameSetting } from '../../src/lib/gameShell.js';
+import { isVRMode, isLocked } from '../../src/stores/sceneStore';
+import { shellMenuAvailable, shellJoinsOnly, openShellMenu, closeShellMenu, shellMenuItems, resetGameShell, pressShellHit, shellMenu, showShellPage, shellListRows, playerSettingViews, stepGameSetting } from '../../src/lib/gameShell.js';
 import { autoAdmitVerdict } from '../../src/lib/playJoins.js';
 import { slotViewOf } from '../../src/lib/saveSlots.js';
 import { SAVE_VERSION } from '../../src/lib/gameLevels/save.js';
 import { pendingApprovals } from '../../src/stores/appStore.js';
+import { sessionHost } from '../../src/lib/connectionState.js';
 import { motionPref } from '../../src/lib/motion.js';
 import { lookTuning, setGameSetting } from '../../src/lib/gameSettings.js';
 
@@ -96,6 +97,48 @@ describe('92 title buttons and the pause rule', () => {
 		expect(pauseWanted({ rule: true, othersPlaying: 0 })).toBe(true);
 		expect(pauseWanted({ rule: true, othersPlaying: 1 })).toBe(false);
 		expect(pauseWanted({ rule: false, othersPlaying: 0 })).toBe(false);
+	});
+});
+
+describe('play-join-answer-reachable: a join waits while I play a scene that is not a game', () => {
+	beforeEach(() => {
+		resetGameShell();
+		closeShellMenu();
+		pendingApprovals.set([]);
+		scenePhysicsState_.set(normalizeScenePhysics({}));
+		isVRMode.set(false);
+	});
+	it('nobody waiting: no menu (Escape leaves Play, as in 1.89)', () => {
+		isLocked.set(true);
+		expect(shellMenuAvailable()).toBe(false);
+		isLocked.set(false);
+	});
+	it('a card waits: the short menu is offered (Resume, Join requests, Back to editor) and stays while open', () => {
+		isLocked.set(true);
+		pendingApprovals.set(/** @type {any} */ ([{ peerId: 'abcdef123' }]));
+		expect(shellJoinsOnly()).toBe(true);
+		expect(openShellMenu('main')).toBe(true);
+		expect(shellMenuItems().map((i) => i.id)).toEqual(['resume', 'joins', 'editor']);
+		// the last card answered: the menu stays (the pointer is never stranded), Join requests leaves the list
+		pendingApprovals.set([]);
+		expect(shellMenuAvailable()).toBe(true);
+		expect(shellMenuItems().map((i) => i.id)).toEqual(['resume', 'editor']);
+		closeShellMenu();
+		expect(shellMenuAvailable()).toBe(false);
+		isLocked.set(false);
+	});
+	it('never in a headset (its own approve card), never outside Play, never as a joiner', () => {
+		pendingApprovals.set(/** @type {any} */ ([{ peerId: 'abcdef123' }]));
+		expect(shellJoinsOnly()).toBe(false);
+		isLocked.set(true);
+		isVRMode.set(true);
+		expect(shellJoinsOnly()).toBe(false);
+		isVRMode.set(false);
+		expect(shellMenuItems({ vr: true }).map((i) => i.id)).not.toEqual(['resume', 'joins', 'editor']);
+		sessionHost.set(/** @type {any} */ ('host-peer'));
+		expect(shellJoinsOnly()).toBe(false);
+		sessionHost.set(null);
+		isLocked.set(false);
 	});
 });
 

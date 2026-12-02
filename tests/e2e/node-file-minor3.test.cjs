@@ -16,8 +16,10 @@
 // (tests/unit/nodeFileMinor3.test.js).
 const h = require('./helpers.cjs');
 const fs = require('fs');
+const os = require('os');
+const path = require('path');
 
-const OUT = '/home/deck/.code/lanes-30/after-2.0/2.0-n3c/';
+const OUT = path.join(os.homedir(), '.code/lanes-30/after-2.0/2.0-n3c/');
 fs.mkdirSync(OUT, { recursive: true });
 const OLD = process.env.OLD_APP_URL || '';
 

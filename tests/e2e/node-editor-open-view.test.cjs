@@ -139,7 +139,7 @@ h.run(async () => {
 	pl = await placement(p);
 	if (!pl.count) {
 		console.log('DEBUG obj', JSON.stringify(await p.evaluate((id) => { let g; window.__tp.test.v1.flowGraphs.subscribe((v) => (g = v))(); let fn; window.__tp.test.v1.flowNodes.subscribe((v) => (fn = v))(); return { doc: g[id]?.nodes?.length, view: fn.length, empty: !!document.querySelector('#flow-empty-state'), dom: document.querySelectorAll('.svelteFlow .svelte-flow__node').length }; }, objUuid)));
-		await p.screenshot({ path: '/tmp/claude-1000/-home-deck--code-theprototype-app/2840b79f-dd47-4214-aff4-10a6d40d0f85/scratchpad/shots/dbg-obj.png' });
+		await p.screenshot({ path: require('path').join(require('os').tmpdir(), 'dbg-obj.png') });
 	}
 	h.check((await p.evaluate(() => new Promise((r) => window.__tp.test.v1.activeGraphId.subscribe(r)()))) === objUuid, 'selecting the object switches the editor to its flow');
 	h.check(pl.ids?.includes('o0') && framed(pl), `that graph opens framed (${pl.inside}/${pl.count}, off-centre ${Math.round(pl.dx)},${Math.round(pl.dy)})`);
@@ -160,7 +160,7 @@ h.run(async () => {
 	await load(B2.page, withView);
 	await ensureEditor(B2.page); // the file's workspace may already have opened it
 	const plB = await placement(B2.page);
-	if (!plB.vp) await B2.page.screenshot({ path: '/tmp/claude-1000/-home-deck--code-theprototype-app/2840b79f-dd47-4214-aff4-10a6d40d0f85/scratchpad/shots/dbg-b2.png' });
+	if (!plB.vp) await B2.page.screenshot({ path: require('path').join(require('os').tmpdir(), 'dbg-b2.png') });
 	if (!plB.vp) console.log('DEBUG B2 placement', JSON.stringify(plB), await B2.page.evaluate(() => ({ open: !!document.querySelector('.svelteFlow'), active: document.querySelector('.svelteFlow') ? 1 : 0, n: window.__tp.test.v1.allNodes().length })));
 	h.check(Math.abs(plB.vp.x - panned.vp.x) < 3 && Math.abs(plB.vp.y - panned.vp.y) < 3 && Math.abs(plB.vp.zoom - panned.vp.zoom) < 0.005, `a fresh page opens the file on the creator's view (${plB.vp.x},${plB.vp.y} vs ${panned.vp.x},${panned.vp.y})`);
 	// a different pane size keeps the same flow point in the middle (the view is a centre)

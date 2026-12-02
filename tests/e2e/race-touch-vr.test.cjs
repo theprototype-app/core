@@ -18,15 +18,16 @@ const h = require('./helpers.cjs');
 const xr = require('./fakeXR.cjs');
 const fs = require('fs');
 const path = require('path');
+const os = require('os');
 
 const CANDIDATES = [
 	process.env.RACE_TPSCENE,
 	path.resolve(__dirname, '../../../scenes/games/race/scene.tpscene'),
 	path.resolve(__dirname, '../../../scenes-lane-36-int-125/games/race/scene.tpscene'),
-	'/home/deck/.code/lanes-30/after-36/36-backlog-21c/scenes/games/race/scene.tpscene'
+	path.join(os.homedir(), '.code/lanes-30/after-36/36-backlog-21c/scenes/games/race/scene.tpscene')
 ].filter(Boolean);
 const TPSCENE = CANDIDATES.find((p) => fs.existsSync(p));
-const SHOTS = process.env.RACE_SHOTS ?? '/home/deck/.code/lanes-30/after-37/37-slipped';
+const SHOTS = process.env.RACE_SHOTS ?? path.join(os.homedir(), '.code/lanes-30/after-37/37-slipped');
 const shoot = async (page, name) => {
 	if (!SHOTS) return;
 	try {

@@ -16,8 +16,9 @@
 const h = require('./helpers.cjs');
 const fs = require('fs');
 const path = require('path');
+const os = require('os');
 
-const SHOTS = process.env.TOUCH_SHOTS || '/home/deck/.code/lanes-30/after-36/36-touch';
+const SHOTS = process.env.TOUCH_SHOTS || path.join(os.homedir(), '.code/lanes-30/after-36/36-touch');
 const shoot = async (page, name) => {
 	if (!SHOTS) return;
 	try {

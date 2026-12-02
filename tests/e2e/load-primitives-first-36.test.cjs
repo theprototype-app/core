@@ -19,8 +19,9 @@
 const fs = require('fs');
 const path = require('path');
 const h = require('./helpers.cjs');
+const os = require('os');
 
-const SCENES_DIR = process.env.SCENES_DIR || '/home/deck/.code/theprototype-app/scenes';
+const SCENES_DIR = process.env.SCENES_DIR || path.join(os.homedir(), '.code/theprototype-app/scenes');
 const ISLAND = path.join(SCENES_DIR, 'examples/island-ocean/scene.tpscene');
 const FLUID = path.join(SCENES_DIR, 'examples/fluid-tank-toy/scene.tpscene');
 const CPU = Number(process.env.CPU || 4);

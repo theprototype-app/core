@@ -1,7 +1,9 @@
 // 37-hdri — evidence probe (not a suite): pick each HDRI preset, screenshot the viewport.
 //   APP_URL=https://theprototype.app:5356/ node tests/e2e/hdri-probe.cjs [preset ...]
 const h = require('./helpers.cjs');
-const OUT = process.env.HDRI_OUT || '/home/deck/.code/lanes-30/after-37/37-hdri';
+const os = require('os');
+const path = require('path');
+const OUT = process.env.HDRI_OUT || path.join(os.homedir(), '.code/lanes-30/after-37/37-hdri');
 h.run(async () => {
 	const browser = await h.launch({ args: h.GPU_ARGS });
 	const A = await h.setupPage(browser, 'A', { context: { viewport: { width: 1280, height: 720 } } });

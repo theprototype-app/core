@@ -9,9 +9,10 @@
 const h = require('./helpers.cjs');
 const fs = require('fs');
 const path = require('path');
+const os = require('os');
 
 const ROOT = path.resolve(__dirname, '../../..');
-const STAGED = process.env.SCENE_SWITCH_SCENES || '/home/deck/.code/lanes-30/after-33/33-scene-switch/scenes';
+const STAGED = process.env.SCENE_SWITCH_SCENES || path.join(os.homedir(), '.code/lanes-30/after-33/33-scene-switch/scenes');
 const OPEN_MS = 90000;
 
 /** a game's scene bytes: the staged copy, else a sibling scenes checkout @param {string} slug */

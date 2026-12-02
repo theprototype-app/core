@@ -27,10 +27,11 @@ const fs = require('fs');
 const path = require('path');
 const h = require('./helpers.cjs');
 const VIEWS = require('../../scripts/level-views.cjs');
+const os = require('os');
 
-const LEVELS_DIR = process.env.LEVELS_DIR || '/home/deck/.code/theprototype-app/cloud-lane-30-staging/33-scenes';
+const LEVELS_DIR = process.env.LEVELS_DIR || path.join(os.homedir(), '.code/theprototype-app/cloud-lane-30-staging/33-scenes');
 const PACKS_DIR = process.env.PACKS_DIR || '';
-const SHOTS = process.env.SHOTS || '/home/deck/.code/lanes-30/after-33/33-scenes';
+const SHOTS = process.env.SHOTS || path.join(os.homedir(), '.code/lanes-30/after-33/33-scenes');
 const ONLY = (process.env.LEVELS || '').split(',').filter(Boolean);
 const PI = Math.PI;
 const BUDGET = 150;

@@ -26,8 +26,9 @@
 const h = require('./helpers.cjs');
 const path = require('node:path');
 const fs = require('node:fs');
+const os = require('os');
 
-const SHOTS = process.env.EVIDENCE_DIR || '/home/deck/.code/lanes-30/after-36/36-ui-polish';
+const SHOTS = process.env.EVIDENCE_DIR || path.join(os.homedir(), '.code/lanes-30/after-36/36-ui-polish');
 const PHASE = process.env.BEFORE ? 'before' : 'after';
 const UA =
 	'Mozilla/5.0 (Linux; Android 16; CPH2765) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/154.0.0.0 Mobile Safari/537.36';

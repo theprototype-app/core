@@ -7,8 +7,10 @@
 // Counterfactual (broken by hand once, the named check went red):
 //   · flowRuntime `switcher` returning the plain index -> "the multiplexer passes item 0's input"
 const h = require('./helpers.cjs');
+const os = require('os');
+const path = require('path');
 
-const OUT = '/home/deck/.code/lanes-30/after-37/37-nodes/';
+const OUT = path.join(os.homedir(), '.code/lanes-30/after-37/37-nodes/');
 const graph = (page) =>
 	page.evaluate(() => {
 		let ns;

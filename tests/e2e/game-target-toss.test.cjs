@@ -8,11 +8,12 @@ const h = require('./helpers.cjs');
 const xr = require('./fakeXR.cjs');
 const fs = require('fs');
 const path = require('path');
+const os = require('os');
 
 const CANDIDATES = [
 	process.env.TARGET_TOSS_TPSCENE,
 	path.resolve(__dirname, '../../../cloud-lane-30-staging/36-games-graphs/games/target-toss/scene.tpscene'),
-	'/home/deck/.code/theprototype-app/cloud-lane-30-staging/35-target-toss/games/target-toss/scene.tpscene',
+	path.join(os.homedir(), '.code/theprototype-app/cloud-lane-30-staging/35-target-toss/games/target-toss/scene.tpscene'),
 	path.resolve(__dirname, '../../../scenes/games/target-toss/scene.tpscene'),
 	path.resolve(__dirname, '../../../theprototype.app-scenes/games/target-toss/scene.tpscene')
 ].filter(Boolean);

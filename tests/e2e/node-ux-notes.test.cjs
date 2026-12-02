@@ -7,6 +7,8 @@
 //   · onNodeDrag without the frame carry -> "dragging a frame carries its nodes"
 //   · selectionItems without the Align submenu -> "the multi-selection menu offers Align"
 const h = require('./helpers.cjs');
+const os = require('os');
+const path = require('path');
 
 const graph = (page) =>
 	page.evaluate(() => {
@@ -274,6 +276,6 @@ h.run(async () => {
 	await p.waitForTimeout(400);
 	h.check(!(await graph(p)).nodes.some((n) => n.type === 'group'), 'Ungroup from the menu ungroups');
 
-	await p.screenshot({ path: '/home/deck/.code/lanes-30/after-36/36-node-ux/03-notes.png' });
+	await p.screenshot({ path: path.join(os.homedir(), '.code/lanes-30/after-36/36-node-ux/03-notes.png') });
 	await h.finish(browser);
 });

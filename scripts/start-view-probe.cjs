@@ -10,9 +10,10 @@
 const fs = require('fs');
 const path = require('path');
 const h = require('../tests/e2e/helpers.cjs');
+const os = require('os');
 
-const SCENES_DIR = process.env.SCENES_DIR || '/home/deck/.code/theprototype-app/scenes-lane-36-load-polish';
-const PACKS_DIR = process.env.PACKS_DIR || '/home/deck/.code/lanes-30/levels-packs';
+const SCENES_DIR = process.env.SCENES_DIR || path.join(os.homedir(), '.code/theprototype-app/scenes-lane-36-load-polish');
+const PACKS_DIR = process.env.PACKS_DIR || path.join(os.homedir(), '.code/lanes-30/levels-packs');
 const SLUGS = (process.env.SLUGS || 'tavern-interior,market-square,castle-courtyard,forest-clearing').split(',').filter(Boolean);
 const CPU = Number(process.env.CPU || 1);
 const DRAG_AT = Number(process.env.DRAG_AT || 400);

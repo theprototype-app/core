@@ -9,6 +9,7 @@
 const h = require('./helpers.cjs');
 const fs = require('fs');
 const path = require('path');
+const os = require('os');
 
 const CANDIDATES = [
 	process.env.SKY_RUN_TPSCENE,
@@ -162,7 +163,7 @@ h.run(async () => {
 	const best = await page.evaluate(() => window.__skyrun.info({ read: 'stageBest', level: '1' }));
 	h.check(/best \d+:\d\d\.\d/.test(best), `the best time is saved on this device (${best})`);
 	await page.waitForTimeout(500);
-	await page.screenshot({ path: '/home/deck/.code/lanes-30/after-35/sky-run/results.png' }).catch(() => {});
+	await page.screenshot({ path: path.join(os.homedir(), '.code/lanes-30/after-35/sky-run/results.png') }).catch(() => {});
 	// no editor helper in Play
 	const helpers = await page.evaluate(() => {
 		let sc; window.__tp.test.v1.globalScene.subscribe((v) => (sc = v))();
@@ -178,7 +179,7 @@ h.run(async () => {
 	const fresh = await run();
 	h.check(fresh.coins === 0 && fresh.flag === 0 && !fresh.finished, `a fresh run: coins and checkpoint reset (${fresh.coins}/${fresh.flag})`);
 	await page.waitForTimeout(600);
-	await page.screenshot({ path: '/home/deck/.code/lanes-30/after-35/sky-run/play.png' }).catch(() => {});
+	await page.screenshot({ path: path.join(os.homedir(), '.code/lanes-30/after-35/sky-run/play.png') }).catch(() => {});
 	// finish again, then Next stage: stage 2 starts and the player stands on ITS start pad
 	await page.evaluate(() => window.__skyrun.teleportTo('Sky S1 finish'));
 	await h.eventually(() => snap().then((v) => v.state), (v) => v === 'over', 'the portal ends the round again', 8000);

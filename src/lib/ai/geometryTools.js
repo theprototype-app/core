@@ -847,10 +847,101 @@ function editableOf(list) {
 }
 
 
+/** the union world box of some objects, rounded to the millimetre (null for none) @param {string[]} uuids */
+function boundsOf(uuids) {
+	const box = new THREE.Box3();
+	for (const uuid of uuids) {
+		const o = objectOf(uuid);
+		if (o) box.union(new THREE.Box3().setFromObject(o));
+	}
+	return box.isEmpty() ? null : { min: box.min.toArray().map(r3), max: box.max.toArray().map(r3) };
+}
+
+/** @param {any} v */
+const point2 = (v) => Array.isArray(v) && (v.length === 2 || v.length === 3) && v.every((n) => typeof n === 'number' && Number.isFinite(n) && Math.abs(n) <= 100000);
+
+/**
+ * 110-arrange: `along` (a uuid, or {from, to}) as a line on the ground, and the side to stand on.
+ * @param {any} args @param {any} al align.js
+ * @returns {{line: any, side: number | 'auto', ref: string | null} | {error: string}}
+ */
+function alongOf(args, al) {
+	const along = args.along;
+	let line = null;
+	let ref = null;
+	if (typeof along === 'string') {
+		const o = objectOf(along);
+		if (!o) return { error: 'along: no object with that uuid (list_scene lists them)' };
+		line = al.lineOfObject(o);
+		if (!line) return { error: 'along: that object has no length on the ground (it stands straight up, or is empty)' };
+		ref = along;
+	} else if (along && typeof along === 'object' && point2(along.from) && point2(along.to)) {
+		line = al.lineOfPoints(along.from, along.to);
+		if (!line) return { error: 'along: from and to are the same point' };
+	} else return { error: 'along: an object\'s uuid (a wall), or {"from": [x, z], "to": [x, z]} in world metres' };
+	const side = args.side;
+	if (side === undefined) return { line, side: 'auto', ref };
+	if (side === 'front') return { line, side: 1, ref };
+	if (side === 'back') return { line, side: -1, ref };
+	if (side === 'on') return { line, side: 0, ref };
+	if (point2(side)) {
+		const p = side.length === 3 ? [side[0], side[2]] : side;
+		return { line, side: al.sideOf(line, p) || 1, ref };
+	}
+	return { error: 'side: "front", "back", "on" (centred on the line), or toward a point [x, z]' };
+}
+
 /** @param {any} args */
 async function alignObjectsTool(args) {
+	const al = await import('$lib/align.js');
+	const drop = args.drop === true;
+	if (args.drop !== undefined && typeof args.drop !== 'boolean') return { error: 'drop: true rests each object on the surface below it (or the ground)' };
+	// 110-arrange: along a wall or a line, on a side of it, spaced
+	if (args.along !== undefined) {
+		const mixed = ['axis', 'edge', 'to', 'distribute'].filter((k) => args[k] !== undefined);
+		if (mixed.length) return { error: mixed.join(', ') + ': not with along (along lines them up on the line itself)' };
+		const gap = args.gap ?? 0.02;
+		if (typeof gap !== 'number' || !Number.isFinite(gap) || gap < 0 || gap > 100) return { error: 'gap: metres between the line\'s face and each object (default 0.02)' };
+		const spread = args.spread ?? 'even';
+		if (spread !== 'even' && spread !== 'keep' && !(typeof spread === 'number' && Number.isFinite(spread) && spread >= 0 && spread <= 1000))
+			return { error: 'spread: "even" (the whole length, an equal share each), "keep" (where each stands now) or metres from centre to centre' };
+		const at = alongOf(args, al);
+		if ('error' in at) return { error: at.error };
+		const ids = (Array.isArray(args.objects) ? args.objects : []).map(String).filter((u) => u !== at.ref);
+		const { ok, skipped, missing } = editableOf(ids);
+		if (missing.length) return { error: 'objects: no object with uuid ' + missing.slice(0, 3).join(', ') };
+		if (!ok.length) return { error: 'objects: one or more uuids to line up (not the line object itself)' + (skipped.length ? ' that nobody else is holding' : ''), ...(skipped.length ? { skipped } : {}) };
+		const before = boundsOf(ok);
+		const r = al.alongSelection({ line: at.line, side: at.side, gap, spread, drop, uuids: ok });
+		const order = r.uuids.map((u, i) => ({ u, t: r.ts[i] })).sort((p, q) => p.t - q.t);
+		const steps = order.slice(1).map((o, i) => r3(o.t - order[i].t));
+		const { c, d, half } = at.line;
+		return {
+			moved: r.moved,
+			line: { from: [r3(c[0] - d[0] * half), r3(c[1] - d[1] * half)], to: [r3(c[0] + d[0] * half), r3(c[1] + d[1] * half)], length: r3(half * 2) },
+			side: r.side === 1 ? 'front' : r.side === -1 ? 'back' : 'on',
+			// the row as numbers: the same distance out from the line for each, and the steps between neighbours
+			row: { out: [...new Set(r.us.map(r3))], steps, order: order.map((o) => o.u) },
+			objects: r.uuids.map(where),
+			changed: { objects: r.moved, bounds: { before, after: boundsOf(ok) } },
+			...(r.moved ? {} : { note: 'already in place: nothing moved' }),
+			...(skipped.length ? { skipped } : {})
+		};
+	}
 	const axis = String(args.axis ?? '').toLowerCase();
-	if (!['x', 'y', 'z'].includes(axis)) return { error: 'axis: x, y or z (world: x right, y up, z towards the front)' };
+	// drop alone: rest each one on what is below it
+	if (args.axis === undefined && drop) {
+		if (['edge', 'to', 'distribute', 'side', 'gap', 'spread'].some((k) => args[k] !== undefined)) return { error: 'drop alone takes objects only (side, gap, spread go with along; edge, to, distribute with axis)' };
+		const { ok, skipped, missing } = editableOf(args.objects);
+		if (missing.length) return { error: 'objects: no object with uuid ' + missing.slice(0, 3).join(', ') };
+		if (!ok.length) return { error: 'objects: one or more uuids' };
+		const before = boundsOf(ok);
+		const moved = al.dropSelection({ uuids: ok });
+		return { moved, objects: ok.map(where), changed: { objects: moved, bounds: { before, after: boundsOf(ok) } }, ...(moved ? {} : { note: 'already resting: nothing moved' }), ...(skipped.length ? { skipped } : {}) };
+	}
+	if (!['x', 'y', 'z'].includes(axis)) return { error: 'axis: x, y or z (world: x right, y up, z towards the front) — or along: a wall\'s uuid / {from, to} for a line at any angle' };
+	const sideOnly = ['side', 'gap', 'spread'].filter((k) => args[k] !== undefined);
+	if (sideOnly.length) return { error: sideOnly.join(', ') + ': with along only' };
 	const distribute = args.distribute;
 	if (distribute !== undefined && distribute !== 'centers' && distribute !== 'gaps') return { error: 'distribute: "centers" or "gaps"' };
 	const edge = args.edge ?? 'center';
@@ -864,17 +955,22 @@ async function alignObjectsTool(args) {
 	const uuids = to ? [...ok, to] : ok;
 	const need = distribute ? 3 : 2;
 	if (uuids.length < need) return { error: (distribute ? 'distribute needs three or more objects' : 'align needs two or more objects (or one and to)') + (skipped.length ? ' that nobody else is holding' : ''), ...(skipped.length ? { skipped } : {}) };
-	const { alignSelection, distributeSelection } = await import('$lib/align.js');
-	const moved = distribute ? distributeSelection(/** @type {any} */ (axis), distribute, { uuids }) : alignSelection(/** @type {any} */ (axis), edge, { uuids, ...(to ? { to: 'active' } : {}) });
-	const where = (/** @type {string} */ uuid) => {
-		const o = objectOf(uuid);
-		return { uuid, name: o?.name ?? '', position: o ? o.position.toArray().map((/** @type {number} */ n) => Math.round(n * 1000) / 1000) : null };
-	};
+	const before = boundsOf(uuids);
+	const moved = distribute
+		? al.distributeSelection(/** @type {any} */ (axis), distribute, { uuids, drop })
+		: al.alignSelection(/** @type {any} */ (axis), edge, { uuids, drop, ...(to ? { to: 'active' } : {}) });
 	return {
 		moved,
 		...(moved ? { objects: uuids.map(where) } : { note: 'already in place: nothing moved' }),
+		changed: { objects: moved, bounds: { before, after: boundsOf(uuids) } },
 		...(skipped.length ? { skipped } : {})
 	};
+}
+
+/** where an object stands now (rounded) @param {string} uuid */
+function where(uuid) {
+	const o = objectOf(uuid);
+	return { uuid, name: o?.name ?? '', position: o ? o.position.toArray().map((/** @type {number} */ n) => Math.round(n * 1000) / 1000) : null };
 }
 
 /** @param {any} args */
@@ -1447,7 +1543,7 @@ export const GEOMETRY_AI_TOOLS = [
 		function: {
 			name: 'align_objects',
 			description:
-				'Line objects up or space them evenly on one WORLD axis (x right, y up, z towards the front), by their bounds, like the Inspector\'s Arrange: align = every object\'s min / center / max edge to the same line (default the group\'s own bounds; to = an object they line up WITH, which stays); distribute = 3+ objects evenly by centers or by equal gaps, the two outermost staying. Rotated and nested objects are measured by their world bounds. One undo step.',
+				'Line objects up or space them evenly on one WORLD axis (x right, y up, z towards the front), by their bounds, like the Inspector\'s Arrange: align = every object\'s min / center / max edge to the same line (default the group\'s own bounds; to = an object they line up WITH, which stays); distribute = 3+ objects evenly by centers or by equal gaps, the two outermost staying. along = a line at ANY angle instead of an axis: a wall\'s uuid (its length, turned with it) or {from, to}; the objects stand in a row on one side (side: front = the wall\'s own +Z face, back, on, or toward [x, z]; default the side they are on now), gap metres off its face, spread even over its length (or metres centre to centre, or keep), keeping their order; the answer gives the line, the distance out and the steps between neighbours, so check those numbers. drop: true then rests each on the surface below it (alone: drop only). Rotated and nested objects are measured by their world bounds. One undo step.',
 			parameters: {
 				type: 'object',
 				properties: {
@@ -1455,9 +1551,14 @@ export const GEOMETRY_AI_TOOLS = [
 					axis: { type: 'string', enum: ['x', 'y', 'z'] },
 					edge: { type: 'string', enum: ['min', 'center', 'max'], description: 'align: default center' },
 					to: { type: 'string', description: 'align: line up with this object (it stays)' },
-					distribute: { type: 'string', enum: ['centers', 'gaps'] }
+					distribute: { type: 'string', enum: ['centers', 'gaps'] },
+					along: { description: 'a wall uuid, or {from: [x, z], to: [x, z]}' },
+					side: { description: '"front" / "back" / "on", or toward [x, z]' },
+					gap: { type: 'number', description: 'metres off the face (0.02)' },
+					spread: { description: '"even" / "keep" / metres' },
+					drop: { type: 'boolean' }
 				},
-				required: ['objects', 'axis']
+				required: ['objects']
 			}
 		}
 	},

@@ -8,7 +8,8 @@ import { suspendAnimation, resumeAnimation } from './flowRuntime';
 import { dropToSurface } from './snapping';
 import { canEditObject } from './objectPermissions';
 import { reseatPivot } from './multiTransform';
-import { alignDeltas, distributeDeltas, axisIndex } from './alignCore';
+import { alignDeltas, distributeDeltas, axisIndex, alongTargets, sideOf } from './alignCore';
+export { sideOf };
 
 // 47 M2: Align / Distribute / Drop to ground over the SELECTION — the multi-select Inspector's
 // Arrange section and the object menu's Transform ▸ rows. Each op is ONE undo entry (a
@@ -51,17 +52,22 @@ function worldBox(object) {
  * record + replicate the whole set as ONE entry.
  * @param {any[]} objects @param {() => (object: any, i: number) => boolean} plan
  * @param {string} what for the toast
+ * @param {boolean} [drop] 110-arrange: then rest each one on the surface below it, in the same entry
  * @returns {number} how many objects moved
  */
-function commitArrange(objects, plan, what) {
+function commitArrange(objects, plan, what, drop = false) {
 	objects.forEach((object) => suspendAnimation(object.uuid));
 	/** @type {TransformItem[]} */
 	const items = [];
 	try {
 		const move = plan();
+		const group = drop ? get(objectsGroup) : null;
 		objects.forEach((object, i) => {
 			const before = poseOf(object);
-			if (move(object, i)) items.push({ uuid: object.uuid, before, after: poseOf(object) });
+			const shifted = move(object, i);
+			const dropped = group ? dropToSurface(object, group) : false;
+			if (dropped) object.updateMatrixWorld(true);
+			if (shifted || dropped) items.push({ uuid: object.uuid, before, after: poseOf(object) });
 		});
 	} finally {
 		objects.forEach((object) => resumeAnimation(object.uuid)); // the new spot is the new base
@@ -99,7 +105,7 @@ function shiftWorld(object, axis, delta) {
 /**
  * Align the selection on one axis.
  * @param {'x'|'y'|'z'} axis @param {'min'|'center'|'max'} edge
- * @param {{to?: 'selection'|'active', uuids?: string[], label?: string, box?: Function, shift?: Function}} [opts] `to: 'active'`
+ * @param {{to?: 'selection'|'active', uuids?: string[], label?: string, box?: Function, shift?: Function, drop?: boolean}} [opts] `to: 'active'`
  *   lines everything up with the ACTIVE (last picked) object, which stays; default = the selection's bounds.
  *   64-vector-edit: `box(object)` / `shift(object, axis, delta)` measure and move in another frame (a shape's plane)
  * @returns {number} objects moved
@@ -123,7 +129,8 @@ export function alignSelection(axis, edge, opts = {}) {
 			const deltaOf = indexMap(keep, deltas);
 			return (object, i) => shift(object, a, deltaOf[i]);
 		},
-		label
+		label,
+		!!opts.drop
 	);
 }
 
@@ -137,7 +144,7 @@ function indexMap(keep, deltas) {
 /**
  * Distribute 3+ selected objects on one axis (the two outermost stay).
  * @param {'x'|'y'|'z'} axis @param {'centers'|'gaps'} mode
- * @param {{uuids?: string[], label?: string, box?: Function, shift?: Function}} [opts] (box / shift: as alignSelection) @returns {number} objects moved
+ * @param {{uuids?: string[], label?: string, box?: Function, shift?: Function, drop?: boolean}} [opts] (box / shift: as alignSelection) @returns {number} objects moved
  */
 export function distributeSelection(axis, mode, opts = {}) {
 	const objects = arrangeTargets(opts.uuids);
@@ -155,7 +162,8 @@ export function distributeSelection(axis, mode, opts = {}) {
 			const deltaOf = indexMap(keep, distributeDeltas(/** @type {any} */ (boxes.filter(Boolean)), a, mode));
 			return (object, i) => shift(object, a, deltaOf[i]);
 		},
-		opts.label ?? `Distribute ${AXIS_NAME[a]} ${mode === 'gaps' ? 'gaps' : 'centres'}`
+		opts.label ?? `Distribute ${AXIS_NAME[a]} ${mode === 'gaps' ? 'gaps' : 'centres'}`,
+		!!opts.drop
 	);
 }
 
@@ -185,4 +193,102 @@ export function dropSelection(opts = {}) {
 		},
 		'Drop to ground'
 	);
+}
+
+/** a unit [x, z] from a world vector, or null when it points (nearly) straight up or down @param {any} v */
+function flat(v) {
+	const len = Math.hypot(v.x, v.z);
+	return len < 1e-6 ? null : [v.x / len, v.z / len];
+}
+
+/**
+ * 110-arrange: an object as a LINE on the ground — its longer horizontal side (a wall's length), measured
+ * in its own turned frame with its size (so a wall turned 30 degrees gives a line turned 30 degrees).
+ * Its front is the side its own +Z faces (+X for one that is longer in Z).
+ * @param {any} object @returns {{c: number[], d: number[], n: number[], half: number, face: number} | null}
+ */
+export function lineOfObject(object) {
+	object.updateMatrixWorld(true);
+	const pos = new THREE.Vector3();
+	const quat = new THREE.Quaternion();
+	object.matrixWorld.decompose(pos, quat, new THREE.Vector3());
+	const inv = new THREE.Matrix4().compose(pos, quat, new THREE.Vector3(1, 1, 1)).invert();
+	const box = new THREE.Box3();
+	const m = new THREE.Matrix4();
+	object.traverse((/** @type {any} */ node) => {
+		const g = node.geometry;
+		if (!g?.attributes?.position) return;
+		if (!g.boundingBox) g.computeBoundingBox();
+		box.union(g.boundingBox.clone().applyMatrix4(m.multiplyMatrices(inv, node.matrixWorld)));
+	});
+	if (box.isEmpty()) return null;
+	const ax = flat(new THREE.Vector3(1, 0, 0).applyQuaternion(quat));
+	const az = flat(new THREE.Vector3(0, 0, 1).applyQuaternion(quat));
+	const size = box.getSize(new THREE.Vector3());
+	const longX = size.x >= size.z;
+	const d = longX ? ax : az;
+	const other = longX ? az : ax;
+	if (!d) return null;
+	// the normal is square to the line on the ground, signed like the object's own other axis
+	let n = [d[1], -d[0]];
+	if (other && n[0] * other[0] + n[1] * other[1] < 0) n = [-n[0], -n[1]];
+	const centre = box.getCenter(new THREE.Vector3()).applyQuaternion(quat).add(pos);
+	return { c: [centre.x, centre.z], d, n, half: (longX ? size.x : size.z) / 2, face: (longX ? size.z : size.x) / 2 };
+}
+
+/** a line from two points [x, z] or [x, y, z] (front = the left hand walking from -> to)
+ * @param {number[]} from @param {number[]} to */
+export function lineOfPoints(from, to) {
+	const a = from.length === 3 ? [from[0], from[2]] : from;
+	const b = to.length === 3 ? [to[0], to[2]] : to;
+	const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+	if (len < 1e-6) return null;
+	const d = [(b[0] - a[0]) / len, (b[1] - a[1]) / len];
+	return { c: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], d, n: [d[1], -d[0]], half: len / 2, face: 0 };
+}
+
+/**
+ * 110-arrange: line objects up ALONG a line (a wall, or from -> to) on a side of it, spaced, and
+ * optionally dropped to the ground — ONE undo entry, the ordinary `move` on the wire.
+ * @param {{line: {c: number[], d: number[], n: number[], half: number, face: number}, side: number | 'auto',
+ *   gap: number, spread: 'even'|'keep'|number, drop?: boolean, uuids: string[]}} spec
+ * @returns {{moved: number, side: number, ts: number[], us: number[], uuids: string[]}}
+ */
+export function alongSelection(spec) {
+	const objects = arrangeTargets(spec.uuids);
+	/** @type {{side: number, ts: number[], us: number[]}} */
+	const out = { side: 0, ts: [], us: [] };
+	if (!objects.length) return { moved: 0, ...out, uuids: [] };
+	const moved = commitArrange(
+		objects,
+		() => {
+			const { line } = spec;
+			const items = objects.map((o) => {
+				const b = worldBox(o);
+				if (!b) {
+					const w = o.getWorldPosition(new THREE.Vector3());
+					return { c: [w.x, w.z], ext: 0 };
+				}
+				// half the box across the line: the box's corners read on the normal
+				const half = (Math.abs(line.n[0]) * (b.max[0] - b.min[0]) + Math.abs(line.n[1]) * (b.max[2] - b.min[2])) / 2;
+				return { c: [(b.min[0] + b.max[0]) / 2, (b.min[2] + b.max[2]) / 2], ext: half };
+			});
+			let side = spec.side;
+			if (side === 'auto') {
+				// the side the objects stand on now (their middle); a plain line puts them ON it
+				const mid = items.reduce((acc, it) => [acc[0] + it.c[0] / items.length, acc[1] + it.c[1] / items.length], [0, 0]);
+				side = line.face > 0 ? sideOf(line, mid) || 1 : 0;
+			}
+			const plan = alongTargets(line, items, /** @type {number} */ (side), spec.gap, spec.spread);
+			Object.assign(out, { side, ts: plan.ts, us: plan.us });
+			return (object, i) => {
+				const dx = shiftWorld(object, 0, plan.targets[i][0] - items[i].c[0]);
+				const dz = shiftWorld(object, 2, plan.targets[i][1] - items[i].c[1]);
+				return dx || dz;
+			};
+		},
+		'Arrange along',
+		!!spec.drop
+	);
+	return { moved, ...out, uuids: objects.map((o) => o.uuid) };
 }

@@ -1556,7 +1556,7 @@
 		{
 			"name": "align_objects",
 			"title": "Align objects",
-			"description": "Line objects up or space them evenly on one WORLD axis (x right, y up, z towards the front), by their bounds, like the Inspector's Arrange: align = every object's min / center / max edge to the same line (default the group's own bounds; to = an object they line up WITH, which stays); distribute = 3+ objects evenly by centers or by equal gaps, the two outermost staying. Rotated and nested objects are measured by their world bounds. One undo step.\nTake a screenshot after each change to check your work.",
+			"description": "Line objects up or space them evenly on one WORLD axis (x right, y up, z towards the front), by their bounds, like the Inspector's Arrange: align = every object's min / center / max edge to the same line (default the group's own bounds; to = an object they line up WITH, which stays); distribute = 3+ objects evenly by centers or by equal gaps, the two outermost staying. along = a line at ANY angle instead of an axis: a wall's uuid (its length, turned with it) or {from, to}; the objects stand in a row on one side (side: front = the wall's own +Z face, back, on, or toward [x, z]; default the side they are on now), gap metres off its face, spread even over its length (or metres centre to centre, or keep), keeping their order; the answer gives the line, the distance out and the steps between neighbours, so check those numbers. drop: true then rests each on the surface below it (alone: drop only). Rotated and nested objects are measured by their world bounds. One undo step.\nTake a screenshot after each change to check your work.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -1594,11 +1594,26 @@
 							"centers",
 							"gaps"
 						]
+					},
+					"along": {
+						"description": "a wall uuid, or {from: [x, z], to: [x, z]}"
+					},
+					"side": {
+						"description": "\"front\" / \"back\" / \"on\", or toward [x, z]"
+					},
+					"gap": {
+						"type": "number",
+						"description": "metres off the face (0.02)"
+					},
+					"spread": {
+						"description": "\"even\" / \"keep\" / metres"
+					},
+					"drop": {
+						"type": "boolean"
 					}
 				},
 				"required": [
-					"objects",
-					"axis"
+					"objects"
 				]
 			},
 			"annotations": {
@@ -11577,10 +11592,9 @@
 						"align": {
 							"type": "object",
 							"required": [
-								"objects",
-								"axis"
+								"objects"
 							],
-							"description": "Line objects up, or space 3+ evenly, on one world axis."
+							"description": "Line objects up on a world axis or along a wall or line at any angle; space evenly; drop to ground."
 						},
 						"boolean": {
 							"type": "object",

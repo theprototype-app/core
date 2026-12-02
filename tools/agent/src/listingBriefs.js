@@ -53,7 +53,7 @@ export const ACTION_BRIEF = Object.freeze({
 	set_geometry: 'Reshape objects in place (uuid, transform, material and flows kept): a primitive\'s params (the keys list_scene shows under geometry) or its TYPE (box → Cylinder). A hand-edited mesh needs force: true.',
 	edit_mesh: 'Model a mesh like Edit Mesh: ops on selected faces or vertices; the whole-mesh ops (symmetrize, merge, recalc_normals, triangulate, quads) need none. An op without its own select goes on with what the previous face op left selected (the cap of an extrude). ops: [] previews faces / vertices.',
 	// 107b-small (S1)
-	align_objects: 'Line objects up, or space 3+ evenly, on one world axis.',
+	align_objects: 'Line objects up on a world axis or along a wall or line at any angle; space evenly; drop to ground.',
 	boolean_objects: 'Cut one mesh out of another, join two, or keep their overlap.',
 	// 108 M3: create_shape {loft}, edit_shape {check}
 	create_loft: 'mode sweep = a profile along a path (a bent pipe, a rail, a twisted column), loft = a surface through sections (a vase through rings); shapes in the scene by uuid or numbers; params editable later. Answers with checks in words.',

@@ -201,17 +201,24 @@ h.run(async () => {
 			const inset = fe.commitFaceOp('inset', 0.2);
 			const out = { extruded, afterExtrude, inset, afterInset: lidTris().length, lost: !!geo().userData.__parts.lost, folded: geo().groups.some((/** @type {any} */ gr) => gr.materialIndex >= 1024) };
 			fe.exitFaceEdit();
+			s.editSession.sealEditHistorySession(); // the Done path
+			s.lockControl.letGoOf([u]); // ...and the person lets go of the crate (Edit Mesh keeps it locked until then)
 			return out;
 		}, crateId);
 		h.check(person.extruded === true && person.afterExtrude === 10, '9. the person\'s extrude: the lid = cap + four walls (10 triangles): ' + short(person));
 		h.check(person.inset === true && person.afterInset === 18, '9. the person\'s inset of the cap: the lid = inner cap + ring + walls (18 triangles): ' + short(person));
 		h.check(person.lost === false && person.folded === false, '9. nothing said lost, no folded slot left on the mesh');
-		const seen = json(await call(B.client, 'edit_mesh', { object: crateId, ops: [] }));
+		// the agent sees the unlock a moment after Done (the lock message has to reach it)
+		/** @type {any} */ let seen = null;
+		for (let i = 0; i < 20 && !seen?.parts; i++) {
+			seen = json(await call(B.client, 'edit_mesh', { object: crateId, ops: [] }));
+			if (!seen?.parts) await new Promise((r) => setTimeout(r, 1000));
+		}
 		const lid9 = (seen.parts ?? []).find((/** @type {any} */ p) => p.name === 'lid');
 		h.check(lid9?.triangles === 18 && seen.partsLost === undefined, '9. the agent sees the grown lid (it replicated with the mesh): ' + short(seen.parts ?? seen.partsLost));
 		const moved = json(await call(B.client, 'edit_mesh', { object: crateId, ops: [{ op: 'move', distance: 0.1, select: { part: 'lid', normal: 'top' } }] }));
 		const lidMoved = (moved.updated?.[0]?.parts ?? []).find((/** @type {any} */ p) => p.name === 'lid');
-		h.check(moved.updated?.[0]?.ok === true && lidMoved?.triangles === 18, '9. AI: the agent edits the person-grown part by name in one call: ' + short(moved.error ?? lidMoved));
+		h.check(moved.updated?.[0]?.ok === true && lidMoved?.triangles === 18 && lidMoved?.bounds?.max?.[1] > lid9?.bounds?.max?.[1], '9. AI: the agent edits the person-grown part by name in one call: ' + short(moved.error ?? lidMoved));
 		await h.eventually(() => partsOnHost(A.page, crateId), (o) => o?.parts?.lid?.tris === 18 && !o.lost, '9. the host holds the 18-triangle lid after the agent\'s move', 20000);
 	} finally {
 		await bounded(B.client.close().catch(() => {}), 10000);

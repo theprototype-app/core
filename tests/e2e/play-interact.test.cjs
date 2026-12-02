@@ -713,6 +713,33 @@ h.run(async () => {
 		await tp.evaluate(async () => (await window.__tp.test.v1.playMode).exitPlay());
 		await h.eventually(locked, (v) => v !== true, '9.8 (premise) Stop', 10000);
 		h.check(errors.length === 0, '9.9 no page error in the whole section (' + JSON.stringify(errors) + ')');
+		// claude:9 on #823: GizmoControls mounts again after every Play and every selection gap; the guard wraps the
+		// element ONCE. Remount it 50 times (the gizmo component store off and on, the dev server's module) and read
+		// the element's own releasePointerCapture: one element, one function, the same before and after.
+		const deep = await tp.evaluate(async () => {
+			const own = () => [...document.querySelectorAll('*')].filter((e) => Object.prototype.hasOwnProperty.call(e, 'releasePointerCapture'));
+			const m = await import('/src/lib/gizmo/gizmoComponent.js');
+			let comp;
+			m.gizmoComponent.subscribe((c) => (comp = c))();
+			const frame = () => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
+			const before = own();
+			const fn = before[0]?.releasePointerCapture;
+			for (let i = 0; i < 50; i++) {
+				m.gizmoComponent.set(null);
+				await frame();
+				m.gizmoComponent.set(comp);
+				await frame();
+			}
+			const after = own();
+			return { before: before.length, after: after.length, same: !!fn && after[0]?.releasePointerCapture === fn, comp: !!comp };
+		});
+		h.check(deep.comp && deep.before === 1 && deep.after === 1 && deep.same, '9.10 50 gizmo remounts leave ONE guard on the element (' + JSON.stringify(deep) + ')');
+		// and Stop while CARRYING after the remounts (the finger still down): still no page error
+		await playAndAim(11);
+		await tp.evaluate(async () => (await window.__tp.test.v1.playMode).exitPlay());
+		await h.eventually(locked, (v) => v !== true, '9.12 (premise) Stop with the finger still on Grab, after the remounts', 10000);
+		await fingerUp();
+		h.check(errors.length === 0, '9.13 Stop while carrying after the remounts: no page error (' + JSON.stringify(errors) + ')');
 		await cdp.detach().catch(() => {});
 		await T.ctx.close();
 	}

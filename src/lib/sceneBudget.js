@@ -1012,15 +1012,25 @@ export function agentBudgetReport(given, frames) {
 	return out;
 }
 
-/** One line per budget, for the diagnostics bundle (audit H4). */
+/**
+ * One line per budget, for the diagnostics bundle (audit H4) and the problem report.
+ * 1.89.1 (owner report, 1 Dec 2026): it judges the device the way the Statistics window and the footer dot do. It
+ * used to skip the phone verdict, so a phone (a coarse pointer = the sample's 'vr') was held to a headset's 11-14 ms
+ * and a steady 60 fps read "profile vr, tier red". And a frame time that IS the display's refresh is the display's
+ * cap, never the scene's amber or red (agentBudgetReport's rule): the row keeps its value, unjudged, and `display`
+ * says why.
+ */
 export function budgetSummary() {
 	const metrics = get(sceneMetrics);
-	const profile = metrics.profile === 'vr' ? 'vr' : 'desktop';
+	const profile = phoneDevice ? 'phone' : metrics.profile === 'vr' ? 'vr' : 'desktop';
+	const v = vsyncVerdict(frameStats());
+	const judged = v?.onVsync ? { ...metrics, frameP95: null } : metrics;
 	return {
 		profile,
-		tier: worstTier(metrics, profile),
+		tier: worstTier(judged, profile),
 		metrics,
-		budgets: budgetRows(metrics, profile).map((r) => ({ key: r.key, value: r.value, tier: r.tier })),
+		budgets: budgetRows(judged, profile).map((r) => ({ key: r.key, value: metrics?.[r.key] ?? null, tier: r.tier })),
+		...(v?.onVsync ? { display: v.say } : {}),
 		wire: wireStats().rows.slice(0, 12)
 	};
 }

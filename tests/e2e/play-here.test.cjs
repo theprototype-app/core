@@ -231,5 +231,12 @@ h.run(async () => {
 	await Q.evaluate(() => window.__tp.test.v1.playMode.exitPlay());
 	await waitLocked(Q, null);
 
+	// ---- 1c. from above where the walkable floor is NOT the ground plane (a slab under a roof, a terrain hill): the
+	// built-in walk and a walk Character Controller, a fresh page each (lib/playHereFloors.cjs; v1.88.1's numbers)
+	if (!process.env.PH_SKIP_FLOORS) {
+		console.log('\n=== 1c. Play here over a raised floor and over a hill ===');
+		await require('./lib/playHereFloors.cjs')(browser);
+	}
+
 	await h.finish(browser);
 });

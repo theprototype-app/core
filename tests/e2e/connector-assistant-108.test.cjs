@@ -299,14 +299,23 @@ h.run(async () => {
 	const gptCard = await page.evaluate(() => window.__tp.test.v1.personAsk.personAskDebug().open.at(-1) ?? null);
 	h.check(gptAsk?.result?.needsConfirm === true && gptAsk.result.choices?.includes('Always'), `ChatGPT's first hand-over asks for ChatGPT (${short(gptAsk?.result?.choices)})`);
 	h.check((await answerAsk('Always')) !== 'none', 'the person answers Always for ChatGPT');
+	// a play question left open by section 1 (its No did not land on a slow slot) is not this run's: only a NEW id counts
+	const openPlay = () => page.evaluate(() => window.__tp.test.v1.personAsk.personAskDebug().open.filter((q) => q.tool === 'play_mode'));
+	const leftover = (await openPlay()).map((q) => q.id);
+	if (leftover.length) console.log('   REPORT 6. ' + leftover.length + ' play question(s) already open before the run (left by an earlier section)');
 	const idG = 'a' + ++seq;
 	relay.call(idG, 'assistant_task', { task: 'PLAY6 start Play for me', confirmId: gptAsk?.result?.confirmId, wait: 10 }, 'edit', 'g_2');
 	// held after the run's play_mode answered: that answer is ChatGPT's own play question, never Claude's Always
-	await h.eventually(async () => (await page.evaluate(() => window.__tp.test.v1.personAsk.personAskDebug().open.map((q) => q.tool))).includes('play_mode'), (x) => x === true, 'the run\'s play_mode put up a question', 30000);
-	const playCard = await page.evaluate(() => window.__tp.test.v1.personAsk.personAskDebug().open.filter((q) => q.tool === 'play_mode').at(-1) ?? null);
-	const playToast = (await toasts()).map((t) => t.text).find((t) => /start and stop Play/.test(t)) ?? '';
+	await h.eventually(async () => (await openPlay()).some((q) => !leftover.includes(q.id)), (x) => x === true, 'the run\'s play_mode put up a question', 30000);
+	const playCard = (await openPlay()).filter((q) => !leftover.includes(q.id)).at(-1) ?? null;
+	// the NEWEST play toast is this question's (toasts append; a question's toast carries no id of its own). Never the
+	// first on the page: section 1's question (Claude's) was answered through the hook where its button was not
+	// clickable (a remote slot), which settles the question and leaves its toast listed, and that text names Claude
+	const playToasts = (await toasts()).filter((t) => /start and stop Play/.test(t.text));
+	const playToast = playToasts.at(-1)?.text ?? '';
+	if (playToasts.length > 1) console.log('   REPORT 6. ' + (playToasts.length - 1) + ' older play toast(s) still listed: ' + playToasts.slice(0, -1).map((t) => short(t.text).slice(0, 60)).join(' | '));
 	h.check(!!playCard && (await locked()) !== true, `ChatGPT's run is ASKED for Play although Claude holds Always for it, and Play did not start (${short(playCard)})`);
-	h.check(!playToast || (/ChatGPT/.test(playToast) && !/Claude/.test(playToast)), `the play question names ChatGPT (${short(playToast)})`);
+	h.check(/ChatGPT/.test(playToast) && !/Claude/.test(playToast), `the play question names ChatGPT (${short(playToast)})`);
 	// app B (Claude) during app A's (ChatGPT's) run: its read runs as itself, its edit waits for the run
 	const bRead = await callAs('g_1', 'ui_state', {});
 	h.check(!bRead?.error && !!bRead?.result, `Claude's read runs during ChatGPT's run (${short(bRead?.error ?? 'ok')})`);

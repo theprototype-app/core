@@ -9,6 +9,32 @@
 // 108 U1: ui_tree + point_at (the connector's run {tree, point})
 export const PERSON_TOOL_NAMES = /** @type {const} */ (['files', 'show', 'scene', 'ui_state', 'scene_stats', 'show_timeline', 'flow_debug', 'select_hud', 'play_mode', 'press_game', 'perf_recording', 'ui_tree', 'point_at']);
 
+/** 107b-int-3 (claude:9): one call per read branch of personToolReads, so the read-scope id scan (connector-read-ids-107b)
+ * reaches every one without a list of its own; unit personToolReadCalls fails when a branch is added without one
+ * @type {[string, Record<string, any>][]} */
+export const PERSON_READ_CALLS = [
+	['files', { action: 'list' }],
+	['files', { action: 'read' }],
+	['files', { action: 'find', query: 'a' }],
+	['scene', { action: 'list' }],
+	['scene', { action: 'versions' }],
+	['show', { action: 'panels' }],
+	['show', { action: 'layout', state: 'list' }],
+	['show', { action: 'view', state: 'list' }],
+	['ui_state', {}],
+	['scene_stats', {}],
+	['rig', { action: 'list' }],
+	['animate_parts', { action: 'joints' }],
+	['animate_parts', { action: 'clip' }],
+	['flow_debug', { do: 'status' }],
+	['perf_recording', { do: 'status' }],
+	['perf_recording', { do: 'list' }],
+	['perf_recording', { do: 'read' }],
+	['perf_recording', { do: 'compare' }],
+	['play_mode', { do: 'status' }],
+	['ui_tree', {}]
+];
+
 /** tools that only read on these arguments (a read-scoped connector and a viewer may call them) @param {string} name @param {any} args */
 export function personToolReads(name, args) {
 	const action = String(args?.action ?? '');

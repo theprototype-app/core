@@ -553,6 +553,9 @@ function schedule(lights, scene, camera, force) {
 
 // ---- the install ----------------------------------------------------------------------------------------------
 
+/** renderers whose context-restore listener is wired (once per renderer, not per shadow map) */
+const restoreWired = new WeakSet();
+
 /**
  * Wrap this renderer's shadow pass. Once per renderer (a restored context or a renderer switch makes a new one).
  * @param {any} renderer @returns {boolean}
@@ -565,8 +568,17 @@ export function installShadowUpdates(renderer) {
 	let lastType = sm.type;
 	let forceNext = true;
 	const canvas = renderer.domElement;
-	// a restored context has empty shadow textures: everything redraws
-	canvas?.addEventListener?.('webglcontextrestored', () => markShadowsDirty('context restored'));
+	// a restored context has empty shadow textures: everything redraws. 107b-int-3 (render-seam, cinematic-water): three's
+	// own onContextRestore (registered first, so it runs first) builds a NEW renderer.shadowMap in initGLContext; that one
+	// must be wrapped too, or the lights keep autoUpdate false and no shadow is drawn again after a GPU reset or the
+	// Cinematic switch (cinematic/mainContext.js forces a loss and a restore)
+	if (!restoreWired.has(renderer)) {
+		restoreWired.add(renderer);
+		canvas?.addEventListener?.('webglcontextrestored', () => {
+			installShadowUpdates(renderer);
+			markShadowsDirty('context restored');
+		});
+	}
 	sm.render = function (/** @type {any[]} */ lights, /** @type {any} */ scene, /** @type {any} */ camera) {
 		// NOT a redraw on re-enable: postprocessing switches the shadow map off around its own depth / normal passes
 		// every frame (measured: that alone redrew every map every frame, diag2). Nothing goes stale while it is off

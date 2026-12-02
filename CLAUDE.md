@@ -1455,7 +1455,13 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   dispatcher like take_photo; edit scope, since `text` sends driver input), `shader_code` (Your GLSL; `use: false` back,
   a stub-only document is deleted), `shader_glsl` (formatGeneratedGlsl or the code, capped 6,000, marked data; a read).
   The person's half: the Shader editor's Preview tab (`ShaderPreview.svelte`, eye), the same sandbox, redrawn 400 ms after
-  an edit while open. Seams: `shaderSandboxForTest` (setVerdict / setStuck / setTimeoutMs / resetPacing). Old peers: no new
+  an edit while open. Seams: `shaderSandboxForTest` (setVerdict / setStuck / setTimeoutMs / resetPacing). **A PEER'S OR THE
+  PERSON'S OWN POST GRAPH ARRIVES UNCHECKED** (107b-int-3, #695's condition): `postGraphs.make` adopts it and asks the
+  driver once per fragment (`checkDriver` → `driverVerdicts`); a refusal drops the entry and shows the driver's log as the
+  graph's errors. THE VERDICT IS PART OF THE KIND'S `signature` (`'refused:' + fragment`): Outline rebuilds the chain only
+  when `postStackSignature` changes, so a poke of `postStacks` alone rebuilt nothing and the refused program stayed live on
+  the receiving tab (unit postGraphDriver; e2e connector-shaders-108 s9). Any late verdict that must change what the chain
+  holds goes into a signature, never only into a poke. Old peers: no new
   node type and no new message; a node type a peer does not know (tested as a newer peer would send it) keeps the object's
   own material with "Unknown node type" in the editor on 1.84, the 1.88 candidate and this build, no console errors.
   Suites: vitest `shaders108`; e2e `connector-shaders-108` (OLD_APP_URL = built v1.84.0, BASE_APP_URL = built base).
@@ -3431,6 +3437,12 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   on `online`, never an error. e2e: `h.routeSkies` (OPT-IN — a route disables the context's HTTP cache) serves them
   from a local packs checkout. Suites: vitest `toolStatus` (incl. the storage migration); e2e `tools-connections`,
   `sky-cdn`.
+  PRODUCTION SKIES COME FROM OUR OWN CDN since 1.89 (sky-cdn-own): both cloud env files of the deploying checkout set
+  `VITE_HDRI_BASE=https://cdn.theprototype.app/sky/v1` (R2 tp-community `sky/v1/hdri/` + sums + credits) AND
+  `VITE_CSP_EXTRA_CONNECT=https://cdn.theprototype.app` (never `VITE_CSP_CONNECT_SRC`: it REPLACES the default
+  connect-src). SKY FILES ARE VERSIONED PATHS: new or changed content goes to `sky/v2` (then point VITE_HDRI_BASE at
+  it), NEVER overwrite a file under an existing `v<n>` (served 1 y immutable). Standing post-deploy row: 5 skies x 3
+  tiers load from cdn.theprototype.app on the live site, 0 sky requests to jsDelivr, no CSP report.
 - **ROADMAP 78 F4 + F9 (78-path) — THE PATH OBJECT.** A Path is a SPLINE OBJECT (`userData.spline`) whose record
   carries a `path` block `{version, mode: loop|pingpong|once|random, speed, smooth, showInPlay, preview, seed}` plus
   optional per-point extras: the POINT's own `wait`/`event`/`facing`, and the SPAN LEAVING it (point k owns k→k+1)
@@ -3754,6 +3766,33 @@ sub-entry with its line: grep the index for a word, then read this file from tha
 
 ## Hard-won gotchas (do not rediscover)
 
+- **A NEW GIZMO INSTANCE IS RE-SEATED (mac-owner-bugs-1dec #789 row 1, 1.89.1).** The transform gizmo is unmounted
+  for Play and for VR and made again afterwards; a new TransformControls sits on an empty group at the origin until
+  something attaches it. `objectActions.reseatGizmo()` (the attach decision of `applySelectionSet`, one function:
+  `seatGizmo`) seats it on the selection that still stands (tool and pivot too) or detaches it; Scene calls it once per
+  new instance. The agent's play/stop goes through the same `playMode.exitPlay()`. Suite: play-gizmo-restore.
+- **THE ROUTER'S MISSING HISTORY NOTE IS A BUILD-TIME SPLICE (#789 row 2 + fix-up, 1.89.1).** SvelteKit's client router
+  `capture_scroll(index)` writes `history_info[index].scroll` with no note on an entry the browser holds and the
+  notes do not (a tab restored without its session storage, one Back from our shallow marker entries): "Cannot set
+  properties of undefined (setting 'scroll')" at every hide. `scripts/kit-history-entry.cjs` (vite plugin
+  `healKitHistoryEntry`) splices the line to `(history_info[index] ??= {}).scroll`. A `vite build` STOPS when the
+  installed router moved or lost the anchor (the dev server only warns): on a kit bump move the anchor or, once
+  upstream fixes it, remove the splice. Unit kitHistoryEntry, e2e history-restore.
+- **A WINDOW THAT MOUNTS HIDDEN IS PLACED ONE FRAME AFTER IT FIRST HAS A BOX (#789 row 4, 1.89.1).** dragWindow used to
+  resolve the default place inside the ResizeObserver delivery of the first visible frame; on a short screen the
+  placing also capped the height = a callback resizing its own target = "ResizeObserver loop completed with
+  undelivered notifications". House rule: an observed box is never written inside its own callback. The window is
+  transparent for that frame (inline opacity + `data-placing`, both gone once placed): a suite that reads such a
+  window's box in the frame it opens waits for `data-placing` to go. Suite: ro-loop-guard "owner" group.
+- **THE PROBLEM REPORT JUDGES THE DEVICE LIKE THE STATISTICS WINDOW (#789 row 3, 1.89.1).** `sceneBudget.budgetSummary()`
+  (the report's `scene-budget` section and the diagnostics bundle): profile `phone` on a phone (it used to say `vr`
+  for any coarse pointer), and a frame time that IS the display's refresh is unjudged: the row keeps its value and a
+  `display` line says why (`agentBudgetReport`'s rule). Unit sceneBudgetPhone, e2e quality-phone.
+- **THE ASSISTANT'S TEXT FIELD STAYS ENABLED WHILE IT WORKS (fix-ai-chat-focus #793, 1.89.1).** A focused input that
+  becomes disabled drops focus to `<body>`, so typed keys went to the viewport for a whole run (and a connector
+  `assistant_task` handover, which also sets aiBusy). ChatAssistant: `disabled` only for an agent chat; `submit()` and
+  `runPrompt` refuse a second send while busy (Enter keeps the text, the button still shows busy). Consent and
+  permission focus rules are unchanged. Suite: ai-chat-focus.
 - **NUMBER FIELDS DO MATHS (mac-number-maths, 1.89).** DragRow: a plain number still applies LIVE; text that
   `classifyNumberText` calls maths waits for Enter/blur and is evaluated by `$lib/numberMaths` (never eval). A relative
   edit (`+=`) on a multi-selection needs the owner's `onrelative`; without it a mixed field refuses it.
@@ -3909,6 +3948,21 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   RE-ENTRANT**: two overlapping calls instantiate the wasm twice and a world built between them dies on the second
   ("unreachable", "memory access out of bounds" from its finalizers, a walker on the 'plane'); `physics.warmup()` is
   single-flight (`sim/singleFlight.js`), so call it, never `RAPIER.init()` beside it.
+- **PLAY HERE IN A GROUNDED SCENE STARTS ON THE SCENE FLOOR, NOT ON THE SURFACE UNDER THE CAMERA** (107b-int-3).
+  `playHereSpawnFrom` puts the feet on the first surface under the eye, and until 1.88.1 a grounded scene never used
+  that height: the pin (`PointerLockControls`, `position.y = play.eyeHeight`) brought the player down on the first
+  frame, before any world existed. The entry hold above (walls-load-hold 2, bisected) takes that first move BACK while
+  it waits for the world, and a world that is there holds the pin up on the roof, so Play here from the usual view over
+  a roofed scene started on the roof (play-here row 1b: eye 6.70, was 1.70). `playHere.groundedFloor()` now hands the resolver the scene floor (the
+  ground plane's height, else 0) for the BUILT-IN WALK of a grounded scene (`playHereCore.groundedStartFloor`, pure): x, z
+  and the facing come from the view, the height is the scene's (`source: 'ground'`). NOT for a walk Character Controller,
+  which owns its height (its floor is the slab or the hill it stands on: a ground start put it inside a hill until a
+  world lifted it, 1.88.1 started it on the hill), and not for a scene that lets the player fly: both keep the surface
+  rule; VR's `modes.js` caller and ordinary Play starts are untouched. play-here section 1c (lib/playHereFloors.cjs)
+  holds v1.88.1's numbers over a slab under a roof and over a terrain hill, both walks. The built-in walk starts UNDER a
+  raised floor and INSIDE a hill there, as it always did (it knows no floor but y 0 until a world runs): old behaviour. Whether a person should land on the
+  roof or under it is an owner question; a wall change must not answer it by accident. The suite sat in
+  battery.json's `exclude` (never triaged), which is how the change passed every gate: it gates now.
 - **A LEVEL WITH NO DYNAMIC BODY STARTS NO SIMULATION, so its walker collides with nothing** — every kit level ships a
   crate or a barrel for that reason (levelTemplates unit test).
 - **A sliced load changes what "right after" means.** Since 33-scene-load, `applySession` empties the objects before

@@ -179,6 +179,8 @@ h.run(async () => {
 
 	// ---- 6 ----------------------------------------------------------------------------------------------------
 	console.log('\n=== 6. play alone does not cover read; marks hide under the read card ===');
+	// 5 ends on a read question nobody answered (after Revoke all): close it, or the marks start hidden under it
+	for (let i = 0; i < 4 && (await answerAsk('No')) !== 'none'; i++) await page.waitForTimeout(200);
 	await page.evaluate(() => {
 		const s = window.__tp.test.v1;
 		s.showGrants.revokeAllGrants();
@@ -188,6 +190,25 @@ h.run(async () => {
 	const playOnly = await page.evaluate(() => ['play', 'read'].map((k) => window.__tp.test.v1.showGrants.alwaysAllowed(k, 'Claude')));
 	h.check(JSON.stringify(playOnly) === '[true,false]', `premise: Always for play only (${short(playOnly)})`);
 	const marksUp = () => page.evaluate(() => !!document.querySelector('[data-guide-marks]'));
+	const openNow = () =>
+		page.evaluate(() => {
+			const s = window.__tp.test.v1;
+			const read = (st) => { let v; st?.subscribe?.((x) => (v = x))(); return v; };
+			return {
+				modalStore: !!read(s.anyModalOpen),
+				approvals: (read(s.pendingApprovals) ?? []).length,
+				toasts: (read(s.toastStore) ?? []).map((t) => (typeof t === 'string' ? t : (t?.kind ?? t?.type ?? '') + ':' + String(t?.text ?? t?.title ?? '').slice(0, 50))),
+				els: [...document.querySelectorAll('[aria-modal="true"], dialog[open]')].map((e) => e.tagName + '#' + e.id + '.' + String(e.className).slice(0, 50) + ' "' + String(e.textContent).replace(/\s+/g, ' ').slice(0, 70) + '"')
+			};
+		});
+	// this suite pauses drawing (line 70: it asserts with no frame), and the app's own "Rendering paused" overlay is an
+	// aria-modal alertdialog: #685's rule hides the marks under ANY dialog, that one included, so the marks rows (the
+	// int rows 9313297be added for #697) draw for their length and the pause comes back after them
+	await page.evaluate(() => window.__tp.test.v1.overloadGuard.resumeRendering?.());
+	await page.locator('#render-paused').waitFor({ state: 'detached', timeout: 10000 }).catch(() => {});
+	const open6 = await openNow();
+	console.log('   REPORT 6. open before the marks: ' + short(open6));
+	h.check(open6.els.length === 0 && !open6.modalStore, `premise: no dialog is open before the marks (${short(open6.els)})`);
 	const box = await page.evaluate(() => /** @type {any} */ (window).__grBox);
 	await page.evaluate(() => window.__tp.test.v1.showTool.marksPaceResetForTest());
 	const drew = await call('show', { action: 'guide_marks', marks: [{ kind: 'ring', object: box }], clear_after_s: 60 });
@@ -201,6 +222,7 @@ h.run(async () => {
 	h.check((await answerAsk('No')) !== 'none', 'the person answers No');
 	await h.eventually(marksUp, (v) => v, 'answered: the marks are back', 4000);
 	await call('show', { action: 'clear_guide_marks' });
+	await page.evaluate(() => window.__tp.test.v1.overloadGuard.pauseRendering('e2e: connector-grants-read-108 asserts no frame'));
 
 	await page.evaluate(() => {
 		const s = window.__tp.test.v1;

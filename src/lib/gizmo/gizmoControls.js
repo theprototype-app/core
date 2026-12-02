@@ -17,6 +17,7 @@
 import { TransformControls } from 'three/examples/jsm/controls/TransformControls.js';
 import { get } from 'svelte/store';
 import { gizmoHide } from './gizmoHide.js';
+import { gizmoAxisLock } from './gizmoOrientation.js';
 
 const base = /** @type {any} */ (TransformControls.prototype);
 
@@ -196,6 +197,13 @@ export function installFaceDriver(tc) {
 	gizmoHide.subscribe((all) => {
 		tc.hiddenKinds = new Set(all[tc._face?.style] ?? []);
 		tc.syncFace();
+	});
+	// the puck's axis chips: the axis / plane its drags are held to (faces.js lockHit), redrawn on a pick
+	tc.axisLock = null;
+	gizmoAxisLock.subscribe((v) => {
+		tc.axisLock = v ?? null;
+		tc._hit = null;
+		tc.dispatchEvent({ type: 'facechange' });
 	});
 	const getPointer = tc._getPointer;
 	tc._getPointer = (/** @type {PointerEvent} */ e) => {

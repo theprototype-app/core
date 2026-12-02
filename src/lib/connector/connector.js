@@ -27,6 +27,7 @@ import { startAgentRecorder, stopAgentRecorder } from '../agentLogRecorder.js';
 import { showConfirm } from '../confirmDialog.js';
 import { showToast, userdata, username } from '../../stores/appStore.js';
 import { joinSession, lastJoinResult } from './joinSession.js';
+import { metPeerIds } from '../connectionState.js';
 import { whereAreUsers } from './whereAreUsers.js';
 import { APP_VERSION } from '../version.js';
 import { createHandOver } from './handover.js'; // 108 A1
@@ -196,6 +197,8 @@ function setup() {
 			const me = youOf(agent.status()).peerId;
 			return (/** @type {any[]} */ (get(userdata)) ?? []).filter((u) => Array.isArray(u) && u[0] !== me).map((u) => ({ peerId: String(u[0] ?? ''), name: String(u[1] ?? '') }));
 		},
+		// 107b-int-3: everyone this tab has had a link to, so a look-only reply names none of them (dispatcher)
+		metPeerIds: () => metPeerIds(),
 		handOver: ho,
 		onCallStart: () => view({ busy: dispatcher?.inFlight() ?? 0 }),
 		onCallEnd: ({ tool, ok }) => view({ busy: dispatcher?.inFlight() ?? 0, lastCall: { tool, at: Date.now(), ok } })

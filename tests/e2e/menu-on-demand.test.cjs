@@ -344,7 +344,10 @@ h.run(async () => {
 			check(held[made.star.uuid].verts === 0, `5${label} HELD: the hostile record is not built (${held[made.star.uuid].verts} verts)`);
 			check(held[made.rect.uuid]?.verts === 0, `5${label} HELD: the edited rect waits for the check too (${held[made.rect.uuid]?.verts} verts)`);
 		}
-		if (opts.abort) {
+		if (opts.abort && !coreChunk) {
+			// a dev server serves modules, not chunks: there is no chunk to abort, so the check loads (header: the throttles SKIP)
+			console.log(`SKIP 5${label} (abort): a dev server has no check chunk to fail; the built app runs it`);
+		} else if (opts.abort) {
 			await R.page.waitForTimeout(6000);
 			const after = await theirs();
 			check(!after[made.heavy.uuid].core && after[made.heavy.uuid].verts === 0 && after[made.star.uuid].verts === 0, `5${label} the check's chunk FAILED to load: still nothing built (keeps refusing): ${JSON.stringify({ heavy: after[made.heavy.uuid].verts, star: after[made.star.uuid].verts })}`);

@@ -16,6 +16,7 @@
 // size with screen-sized knobs on it.
 import * as THREE from 'three';
 import { installFaceDriver } from './gizmoControls.js';
+import { framesAligned, SCALE_NEEDS_DEFORM } from './gizmoOrientation.js';
 
 const TOUCH_SLACK = 22;
 const MOUSE_SLACK = 7;
@@ -335,6 +336,42 @@ function colorOf(tc, key) {
 	return key === 'x' ? c.x : key === 'y' ? c.y : key === 'z' ? c.z : c.neutral;
 }
 
+/** the puck's handles an axis chip holds to its axis / plane */
+const LOCKABLE = new Set(['disc', 'lift', 'ring', 'knob']);
+/** a plane chip's normal: a turn held to the XY plane is a turn about Z */
+const PLANE_NORMAL = { XY: 'Z', YZ: 'X', XZ: 'Y' };
+/** the axis line's direction per axis (the line is drawn along +X and turned) */
+const LINE_TURN = {
+	X: new THREE.Quaternion(),
+	Y: new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, 1, 0)),
+	Z: new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, 0, 1))
+};
+
+/**
+ * The puck's axis chips (owner pick 2 Dec 2026, V1): a hit on the disc / lift / ring / knob while a chip is
+ * picked is held to that axis or plane, in the gizmo's frame (the space group: World or the frame in force).
+ * Disc and lift move along it (three's own translate maths for that axis), the ring turns about it (a plane:
+ * about its normal), the knob resizes along it (the face owns it, like the even resize) when the frame lies
+ * on the object's own axes, else stays the even resize and says why (the gizmo-orientations resize rule).
+ * @param {any} hit @param {Handle} h @param {string} lock @param {any} tc
+ */
+function lockHit(hit, h, lock, tc) {
+	if (h.kind === 'disc' || h.kind === 'lift') return { ...hit, mode: 'translate', axis: lock, dragAxis: undefined, locked: lock };
+	if (h.kind === 'ring') return { ...hit, mode: 'rotate', axis: lock.length === 1 ? lock : PLANE_NORMAL[/** @type {'XY'} */ (lock)], locked: lock };
+	// the knob: which of the object's own axes the frame's axes are (null = not on them)
+	const frameQ = tc.space === 'local' ? tc.worldQuaternion : _ident;
+	if (tc.uniformScaleOnly || !tc.worldQuaternion || !framesAligned(frameQ, tc.worldQuaternion)) return { ...hit, locked: lock, lockNote: SCALE_NEEDS_DEFORM };
+	_quat.copy(tc.worldQuaternion).invert().multiply(frameQ);
+	/** @type {number[]} */
+	const axes = [];
+	for (const c of lock) {
+		_v1.copy(AXIS[/** @type {'X'} */ (c)]).applyQuaternion(_quat);
+		const a = [Math.abs(_v1.x), Math.abs(_v1.y), Math.abs(_v1.z)];
+		axes.push(a.indexOf(Math.max(...a)));
+	}
+	return { ...hit, mode: 'scale', axis: lock, locked: lock, lockAxes: axes };
+}
+
 // ============================================================================================
 // THE FACE
 // ============================================================================================
@@ -359,6 +396,18 @@ class Face {
 		this.flashTimer = undefined;
 		/** the drag a handle owns (the even knob; D's face / corner) @type {any} */
 		this.drag0 = null;
+		/** the puck's axis line: a long line through the object along the picked axis (V1 + V2's line) */
+		this.lockLine = null;
+		if (style === 'C') {
+			// a thin MESH, like every handle (a THREE.Line is not drawn by this gizmo's render path: measured blank)
+			const line = mesh(geo('axisline', () => new THREE.CylinderGeometry(0.009, 0.009, 1000, 6, 1, true).rotateZ(Math.PI / 2)), 0.85);
+			line.name = 'puck-axis-line';
+			line.renderOrder = 1e6 - 1;
+			line.frustumCulled = false;
+			line.visible = false;
+			this.space.add(line);
+			this.lockLine = line;
+		}
 		this.root.updateMatrixWorld = (force) => {
 			if (this.tc && this.root.visible) this.update(this.tc);
 			THREE.Group.prototype.updateMatrixWorld.call(this.root, force);
@@ -383,7 +432,8 @@ class Face {
 	 */
 	begin(hit, ray, tc) {
 		if (hit.own !== 'even' || !tc.object) return false;
-		this.drag0 = { kind: 'even', scale: tc.object.scale.clone(), p: { x: tc._ptr?.x ?? 0, y: tc._ptr?.y ?? 0 } };
+		this.drag0 = { kind: 'even', scale: tc.object.scale.clone(), p: { x: tc._ptr?.x ?? 0, y: tc._ptr?.y ?? 0 }, axes: hit.lockAxes ?? null };
+		if (hit.lockNote) this.flashTool(tc, hit.lockNote);
 		return true;
 	}
 
@@ -394,8 +444,14 @@ class Face {
 		const el = tc.domElement;
 		const px = ((tc._ptr?.x ?? 0) - d.p.x) * (el?.clientWidth ?? 800) / 2 + ((tc._ptr?.y ?? 0) - d.p.y) * (el?.clientHeight ?? 600) / 2;
 		let k = Math.exp(px / 150);
-		const scale = d.scale.clone().multiplyScalar(k);
-		if (tc.scaleSnap) scale.set(...scale.toArray().map((/** @type {number} */ v) => Math.max(tc.scaleSnap, Math.round(v / tc.scaleSnap) * tc.scaleSnap)));
+		const scale = d.scale.clone();
+		// an axis chip holds the resize to the picked axes; else every axis evenly
+		const axes = d.axes ?? [0, 1, 2];
+		for (const i of axes) {
+			let v = d.scale.getComponent(i) * k;
+			if (tc.scaleSnap) v = Math.max(tc.scaleSnap, Math.round(v / tc.scaleSnap) * tc.scaleSnap);
+			scale.setComponent(i, v);
+		}
 		tc.object.scale.copy(scale);
 		tc.object.updateMatrixWorld(true);
 		return true;
@@ -425,6 +481,17 @@ class Face {
 	update(tc) {
 		this.tc = tc;
 		const s = screenFactor(tc, tc.worldPosition);
+		if (this.lockLine) {
+			const lock = tc.axisLock;
+			const on = !!lock && lock.length === 1;
+			this.lockLine.visible = on;
+			if (on) {
+				this.lockLine.quaternion.copy(LINE_TURN[/** @type {'X'} */ (lock)]);
+				const m = /** @type {THREE.MeshBasicMaterial} */ (this.lockLine.material);
+				m.color.set(colorOf(tc, lock.toLowerCase()));
+				m.opacity = tc.dragging ? 0.95 : 0.8;
+			}
+		}
 		const spaceQuat = tc.space === 'local' ? tc.worldQuaternion : _ident;
 		this.space.position.copy(tc.worldPosition);
 		this.space.quaternion.copy(spaceQuat);
@@ -512,7 +579,9 @@ class Face {
 			if (tool === 'translate') return { handle: best, mode: 'translate', axis: best.axis, dragAxis: 'XYZ', tap: true, kind: best.kind };
 			if (tool === 'rotate') return { handle: best, mode: 'rotate', axis: best.axis, dragAxis: 'XYZE', tap: true, kind: best.kind };
 		}
-		return { handle: best, mode: best.mode, axis: best.axis, tap: best.tap, own: best.own, shiftMode: best.shiftMode, shiftAxis: best.shiftAxis, kind: best.kind };
+		const hit = { handle: best, mode: best.mode, axis: best.axis, tap: best.tap, own: best.own, shiftMode: best.shiftMode, shiftAxis: best.shiftAxis, kind: best.kind };
+		if (this.style === 'C' && tc.axisLock && LOCKABLE.has(best.kind)) return lockHit(hit, best, tc.axisLock, tc);
+		return hit;
 	}
 
 	/** @param {any} hit @param {any} tc */

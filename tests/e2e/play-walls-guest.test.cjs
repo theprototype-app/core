@@ -493,18 +493,26 @@ h.run(async () => {
 		A.id = aId;
 		await A.page.waitForTimeout(3000);
 		const B = await open('B', aId);
-		// the host answers the join card from Play (the play page's own card, else the store path)
+		// the host answers the join card from Play: the play page's own card FIRST, else the store path. On a build with
+		// roles (the hosted app) the card's button is "Editor access" and the store path approves with no role, which
+		// leaves the guest a viewer: the host takes no pickup and no sensor from a viewer, and the rows below read
+		// that as walls that do not judge (107b-int-3 preview proof: pickup "no fire", sensor "host +0")
 		await A.page.waitForTimeout(4000);
-		await A.page
-			.evaluate(() => {
-				const s = window.__tp?.test.v1;
-				/** @type {any} */ let pend;
-				s.pendingApprovals?.subscribe?.((v) => (pend = v))?.();
-				for (const card of pend ?? []) s.peerApproval?.approvePeer?.(card.peerId);
-			})
-			.catch(() => {});
 		const approve = h.approveButton(A.page);
-		if (await approve.isVisible().catch(() => false)) await approve.click().catch(() => {});
+		const viaCard = await approve
+			.waitFor({ state: 'visible', timeout: 8000 })
+			.then(() => approve.click().then(() => true))
+			.catch(() => false);
+		if (!viaCard)
+			await A.page
+				.evaluate(() => {
+					const s = window.__tp?.test.v1;
+					/** @type {any} */ let pend;
+					s.pendingApprovals?.subscribe?.((v) => (pend = v))?.();
+					for (const card of pend ?? []) s.peerApproval?.approvePeer?.(card.peerId);
+				})
+				.catch(() => {});
+		console.log(`   REPORT ${label}: the host approved through ${viaCard ? "the card's button" : 'the store path'}`);
 		await B.page.waitForTimeout(9000);
 		const joined = await B.page.evaluate((aId) => {
 			let p;
@@ -512,6 +520,33 @@ h.run(async () => {
 			return !!p?.connections?.[aId]?.open;
 		}, aId);
 		h.check(joined, `${label} premise: B's play link joined A's game`);
+		// a build with roles: the store path approved B with no role (a viewer). The host hands B the editor role, as
+		// "Editor access" on the card does; a build without roles has no rolesInfo and this is a no-op
+		const bId = await B.page.evaluate(() => {
+			let p;
+			window.__tp.test.v1.peers.subscribe((v) => (p = v))();
+			return p?.peer?.id ?? null;
+		});
+		const roles = async () =>
+			A.page
+				.evaluate(async (bId) => {
+					const hooks = await window.__tp?.test.v1?.cloudHooks;
+					/** @type {any} */ let r;
+					hooks?.rolesInfo?.subscribe?.((/** @type {any} */ v) => (r = v))?.();
+					return r ? { mine: r.myRole ?? null, b: r.roleOf?.(bId) ?? null } : null;
+				}, bId)
+				.catch((e) => ({ unread: String(e?.message ?? e).slice(0, 80) }));
+		const before = await roles();
+		if (before && before.b && before.b !== 'editor' && before.b !== 'admin') {
+			await A.page.evaluate(async (bId) => {
+				const hooks = await window.__tp?.test.v1?.cloudHooks;
+				/** @type {any} */ let r;
+				hooks?.rolesInfo?.subscribe?.((/** @type {any} */ v) => (r = v))?.();
+				r?.setRole?.(bId, 'editor');
+			}, bId);
+			await B.page.waitForTimeout(2000);
+		}
+		console.log(`   REPORT ${label}: roles on the host ${JSON.stringify(before)} -> ${JSON.stringify(await roles())}`);
 		for (const P of [A, B]) {
 			const locked = await P.page.evaluate(() => {
 				let v;

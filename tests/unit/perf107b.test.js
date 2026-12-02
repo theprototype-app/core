@@ -24,7 +24,7 @@ vi.mock('$lib/perf/recorder.js', async () => {
 		recordingInfo: info,
 		startRecording: (opts = {}) => {
 			if (R.active) return R.active.id;
-			R.active = { id: 'r' + ++R.seq, mode: opts.mode ?? 'light', name: opts.name ?? 'Light 2026-11-29 12:00:00', startedAt: Date.now(), durationMs: opts.durationMs };
+			R.active = { id: 'r' + ++R.seq, mode: opts.mode ?? 'light', name: opts.name ?? 'Light 2026-11-29 12:00:00', startedAt: Date.now(), durationMs: opts.durationMs, quiet: opts.quiet };
 			perfState.set({ recording: info() });
 			return R.active.id;
 		},
@@ -152,6 +152,8 @@ describe('perf_recording', () => {
 		const r = await perfRecording({ do: 'start', name: 'Before trees', seconds: 5 }, { by: 'Claude' });
 		expect(r).toMatchObject({ started: true, mode: 'detailed', seconds: 5, name: 'Before trees' });
 		expect(R.active.durationMs).toBe(5000);
+		// 107b-int-3 (claude:9 #687 row 4): an app's recording starts quiet, so liveSource never announces it on the mesh
+		expect(R.active.quiet).toBe(true);
 		const line = get(toastStore).find((t) => t?.id === 'perf-record-line');
 		expect(line.text).toMatch(/^Claude is recording 5 s of this device's frames/);
 		expect(line.actions.map((a) => a.label)).toEqual(['Stop']);

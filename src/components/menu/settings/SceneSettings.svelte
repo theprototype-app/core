@@ -47,6 +47,7 @@
 	import Segmented from '../../ui/Segmented.svelte';
 	import Button from '../../ui/Button.svelte';
 	import ThemedSelect from '../../ui/ThemedSelect.svelte';
+	import PlayStartFrom from '../../play/PlayStartFrom.svelte';
 	import Icon from '../../ui/Icon.svelte';
 	import CheckpointSettings from './CheckpointSettings.svelte';
 	import LoadingSettings from './LoadingSettings.svelte';
@@ -193,6 +194,13 @@
 		<SettingRow id="row-ping-sound" label="Ping sound" badge="Shared" description="What others hear when you ping.">
 			<ThemedSelect id="ping-sound" items={PING_SOUNDS.map((s) => ({ value: s.id, name: s.name }))} bind:value={$pingSound} />
 			<Button id="ping-preview" variant="icon" size="sm" icon="play" label="Preview the ping" title="Preview the ping" onclick={() => playPing($pingSound)} />
+		</SettingRow>
+	</Section>
+
+	<!-- play-start-choice: where Play starts on this device (the Play menu and Configure Scene show the same control) -->
+	<Section variant="card" label="Play" badge="This device">
+		<SettingRow id="row-play-start-from" label="Play starts from" description="Start point = where the game puts a player (a scene without one starts where you are). Where I am = the surface under your view. Where I look = the surface at its centre. Published games, play links, guests and VR always use the scene's start point.">
+			<PlayStartFrom id="play-start-from-settings" />
 		</SettingRow>
 	</Section>
 

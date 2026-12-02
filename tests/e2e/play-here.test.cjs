@@ -2,9 +2,11 @@
 // surface straight under it, facing the view's heading — and leaving Play puts the editor view and the
 // selection back. Nothing under the camera → the scene's spawn; no spawn either → the camera's own eye.
 // The override is a ONE-ROUND thing: the next ordinary Play lands on the scene's spawn again.
-// HEIGHT: desktop Play is GROUNDED by default (37 R24 — PointerLockControls pins the eye at the
-// scene's eye height), so the surface height counts where the scene lets the player fly (or a walk
-// controller owns Y); a grounded scene keeps X/Z + facing and its own eye height. Both are covered.
+// play-start-choice (owner design, 2 Dec 2026): Play here = this device's non-pawn choice last picked, default WHERE I
+// AM: the surface straight under the camera in a walk too (above a roof = the roof; until 1.89.1 a grounded scene's
+// built-in walk started on the scene floor under it: rows 1b and 5 were rewritten on purpose). WHERE I LOOK (the
+// surface at the view's centre) and the walk holding a raised floor are section 1c; the preference itself, the Start
+// at list and the published / guest gates are play-start-choice.test.cjs.
 // Entry points covered: Ctrl+Shift+Enter, the Play button's right-click row, the optional toolbar
 // button, and on a phone the Play long-press row + More ▸ Play here.
 // IWER (the headset) lives in play-here-iwer.test.cjs.
@@ -122,13 +124,14 @@ h.run(async () => {
 	const dbg = await P.evaluate(() => window.__tp.test.v1.playHere.playHereDebug());
 	h.check(dbg.override === null && dbg.playing === false, `the override is gone with the round (${JSON.stringify({ o: dbg.override, p: dbg.playing })})`);
 
-	// ---- 1b. a GROUNDED scene (the default): X/Z and facing from the camera, the scene's eye height --
+	// ---- 1b. a GROUNDED scene (the default): WHERE I AM is the box roof under the camera, as in a fly scene
+	// (play-start-choice: until 1.89.1 a grounded scene started on the scene floor under the roof, at the eye height) --
 	await P.evaluate(() => window.__tp.test.v1.scenePhysics.setScenePhysics({ play: { locomotion: { fly: false } } }));
 	await P.keyboard.press('Control+Shift+Enter');
 	h.check(await waitLocked(P, true), 'grounded: Play here');
 	await P.waitForTimeout(400);
 	c = await cams(P);
-	h.check(near(c.player[0], 40) && near(c.player[2], -32) && near(c.player[1], 1.7), `grounded: under the camera at the scene's eye height (${c.player.map((v) => v.toFixed(2))})`);
+	h.check(near(c.player[0], 40) && near(c.player[2], -32) && near(c.player[1], box.top + 1.7, 0.12), `grounded: on the roof under the camera, the eye 1.7 m over it (${c.player.map((v) => v.toFixed(2))} vs top ${box.top.toFixed(2)})`);
 	h.check(near(wrap(c.playerYaw - Math.PI / 4), 0, 0.03), `grounded: facing the view (${c.playerYaw.toFixed(3)})`);
 	await h.leavePlay(A);
 	await P.evaluate(() => window.__tp.test.v1.scenePhysics.setScenePhysics({ play: { locomotion: { fly: true } } }));
@@ -206,8 +209,8 @@ h.run(async () => {
 	h.check(await waitLocked(Q, true), 'phone: the row enters Play');
 	await Q.waitForTimeout(400);
 	c = await cams(Q);
-	// a phone scene is grounded by default: X/Z from the camera, the eye at the scene's height
-	h.check(near(c.player[0], -20) && near(c.player[2], 15) && near(c.player[1], 1.7), `phone: under the camera, grounded (${c.player.map((v) => v.toFixed(2))}, box top ${top.toFixed(2)})`);
+	// a phone scene is grounded by default: WHERE I AM = the box roof straight under the camera (a roof drop)
+	h.check(near(c.player[0], -20) && near(c.player[2], 15) && near(c.player[1], top + 1.7, 0.12), `phone: on the roof under the camera, grounded (${c.player.map((v) => v.toFixed(2))}, box top ${top.toFixed(2)})`);
 	h.check(near(wrap(c.playerYaw), 0, 0.03), `phone: facing the view (${c.playerYaw.toFixed(3)})`);
 	// the touch ✕ is the phone's way out
 	const exitBtn = Q.locator('#touch-play-exit, [data-touch-exit], button[aria-label="Exit play"]').first();
@@ -227,14 +230,14 @@ h.run(async () => {
 	h.check(await waitLocked(Q, true), 'phone: the More tile enters Play');
 	await Q.waitForTimeout(300);
 	c = await cams(Q);
-	h.check(near(c.player[0], -20) && near(c.player[2], 15), `phone (More): under the camera again (${c.player.map((v) => v.toFixed(2))})`);
+	h.check(near(c.player[0], -20) && near(c.player[2], 15) && near(c.player[1], top + 1.7, 0.12), `phone (More): on the roof under the camera again (${c.player.map((v) => v.toFixed(2))})`);
 	await Q.evaluate(() => window.__tp.test.v1.playMode.exitPlay());
 	await waitLocked(Q, null);
 
-	// ---- 1c. from above where the walkable floor is NOT the ground plane (a slab under a roof, a terrain hill): the
-	// built-in walk and a walk Character Controller, a fresh page each (lib/playHereFloors.cjs; v1.88.1's numbers)
+	// ---- 1c. where I am / where I look in a walk: a slab, a roof drop, the roof looked at, through a door, a hill, a steep
+	// wall, inside a room; the built-in walk and a walk Character Controller, a fresh page each (lib/playHereFloors.cjs)
 	if (!process.env.PH_SKIP_FLOORS) {
-		console.log('\n=== 1c. Play here over a raised floor and over a hill ===');
+		console.log('\n=== 1c. where I am / where I look, held by the walk ===');
 		await require('./lib/playHereFloors.cjs')(browser);
 	}
 

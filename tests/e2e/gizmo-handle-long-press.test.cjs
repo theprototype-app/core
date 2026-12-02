@@ -59,22 +59,23 @@ const findHandle = (page) =>
 		const c = tc.object.getWorldPosition(tc.object.position.clone()).project(tc.camera);
 		const cx = r.left + ((c.x + 1) / 2) * r.width;
 		const cy = r.top + ((1 - c.y) / 2) * r.height;
-		const canvas = document.querySelector('canvas');
+		const canvas = el;
 		let found = null;
+		const under = document.elementFromPoint(cx, cy);
 		for (let rad = 14; rad <= 220 && !found; rad += 6) {
 			for (let i = 0; i < 24 && !found; i++) {
 				const a = (i / 24) * Math.PI * 2;
 				const x = cx + Math.cos(a) * rad;
 				const y = cy + Math.sin(a) * rad;
 				if (x < r.left + 8 || x > r.right - 8 || y < r.top + 8 || y > r.bottom - 8) continue;
-				if (document.elementFromPoint(x, y) !== canvas) continue;
+				if (!canvas.contains(document.elementFromPoint(x, y))) continue;
 				tc.pointerHover({ x: ((x - r.left) / r.width) * 2 - 1, y: -((y - r.top) / r.height) * 2 + 1, button: -1 });
 				if (tc.axis) found = { x: Math.round(x), y: Math.round(y), axis: tc.axis, kind: tc._hit?.kind ?? null };
 			}
 		}
 		tc.axis = null;
 		if ('_hit' in tc) tc._hit = null;
-		return found;
+		return found ?? { miss: true, cx: Math.round(cx), cy: Math.round(cy), under: under ? under.tagName + '#' + under.id + '.' + String(under.className).slice(0, 40) : null, el: el.tagName + '.' + String(el.className).slice(0, 30), rect: [r.left, r.top, r.width, r.height].map(Math.round) };
 	});
 
 // a canvas pixel with no gizmo handle and no object under it
@@ -85,14 +86,14 @@ const findEmpty = (page) =>
 		const v1 = window.__tp.test.v1;
 		v1.TControls.subscribe((v) => (tc = v))();
 		v1.objectsGroup.subscribe((v) => (group = v))();
-		const canvas = document.querySelector('canvas');
+		const canvas = tc.domElement;
 		const r = canvas.getBoundingClientRect();
 		const ray = new (tc.getRaycaster().constructor)();
 		for (const [fx, fy] of [[0.15, 0.8], [0.85, 0.8], [0.15, 0.3], [0.85, 0.3], [0.5, 0.85], [0.2, 0.6], [0.8, 0.6]]) {
 			const x = r.left + r.width * fx;
 			const y = r.top + r.height * fy;
-			if (document.elementFromPoint(x, y) !== canvas) continue;
-			const ndc = { x: fx * 2 - 1, y: -(fy * 2 - 1) };
+			if (!canvas.contains(document.elementFromPoint(x, y))) continue;
+			const ndc = { x: fx * 2 - 1, y: -(fy * 2 - 1) }; // r is the gizmo's own element
 			tc.pointerHover({ ...ndc, button: -1 });
 			const onHandle = !!tc.axis;
 			tc.axis = null;
@@ -152,8 +153,8 @@ h.run(async () => {
 			await page.waitForTimeout(500);
 			const g0 = await gizmoState(page);
 			const at = await findHandle(page);
-			h.check(!!at && g0.object === boxId, `${L}.1 premise: a handle pixel on the canvas (${JSON.stringify({ at, g0 })})`);
-			if (!at) continue;
+			h.check(!!at && !at.miss && g0.object === boxId, `${L}.1 premise: a handle pixel on the canvas (${JSON.stringify({ at, g0 })})`);
+			if (!at || at.miss) continue;
 			const before = await pose(page, boxId);
 			await hold(at, 700);
 			const m = await menus(page);

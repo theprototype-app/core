@@ -12,6 +12,10 @@
 //   6  {parts: "suggest"} on a fresh box: six regions named by facing, nothing saved
 //   7  a boolean cut through the nose (an edit that does not carry parts) SAYS so: partsLost ["nose"]
 //   8  {forget}: the part is gone on the host as well
+//   9  (110-named-parts-2) the PERSON's Edit Mesh tools carry parts: on the host, extrude then inset the crate's named
+//      "lid" with the toolbox's own operators (commitFaceOp); the lid grows to the faces made from it (cap, walls,
+//      ring), nothing is said lost, on the host AND in the agent's summary; the agent then edits the person-grown
+//      part by name (select {part: "lid"}, move), one call; undo on the host brings the 2-triangle lid back
 // Run: e2e-slot --dev <tree> 8098 -- node tests/e2e/agent-named-parts-110.test.cjs
 const path = require('path');
 const { pathToFileURL } = require('url');
@@ -171,6 +175,44 @@ h.run(async () => {
 		const gone = json(await call(B.client, 'edit_mesh', { object: crateId, forget: 'lid' }));
 		h.check(gone.ok === true && gone.parts === undefined, '8. {forget: "lid"} in one call: ' + short(gone.error ?? gone.note));
 		await h.eventually(() => partsOnHost(A.page, crateId), (o) => o && same(o.names, []), '8. the host forgot it too', 20000);
+
+		console.log('\n=== 9. the person extrudes and insets a named part with Edit Mesh: the part grows with it ===');
+		await call(B.client, 'edit_mesh', { object: crateId, name: 'lid', select: { normal: 'top' } });
+		await h.eventually(() => partsOnHost(A.page, crateId), (o) => o?.parts?.lid?.tris === 2, '9. premise: the host has the lid', 20000);
+		const person = await A.page.evaluate((u) => {
+			const s = window.__tp.test.v1;
+			const fe = s.faceEdit;
+			/** @type {any} */ let g;
+			s.objectsGroup.subscribe((x) => (g = x))();
+			const geo = () => g.getObjectByProperty('uuid', u).geometry;
+			const lidTris = () => {
+				const p = geo().userData.__parts;
+				const i = p.names.indexOf('lid');
+				return p.bits.map((/** @type {number} */ b, /** @type {number} */ t) => (b & (1 << i) ? t : -1)).filter((/** @type {number} */ t) => t >= 0);
+			};
+			fe.exitFaceEdit?.();
+			fe.enterFaceEdit(u);
+			fe.setFaceSubmode?.('faces');
+			const store = fe.faceEditSelectedTris;
+			store.set(lidTris());
+			const extruded = fe.commitFaceOp('extrude', 0.25);
+			const afterExtrude = lidTris().length;
+			store.set(lidTris().slice(0, 2)); // the cap (its indices survive the op)
+			const inset = fe.commitFaceOp('inset', 0.2);
+			const out = { extruded, afterExtrude, inset, afterInset: lidTris().length, lost: !!geo().userData.__parts.lost, folded: geo().groups.some((/** @type {any} */ gr) => gr.materialIndex >= 1024) };
+			fe.exitFaceEdit();
+			return out;
+		}, crateId);
+		h.check(person.extruded === true && person.afterExtrude === 10, '9. the person\'s extrude: the lid = cap + four walls (10 triangles): ' + short(person));
+		h.check(person.inset === true && person.afterInset === 18, '9. the person\'s inset of the cap: the lid = inner cap + ring + walls (18 triangles): ' + short(person));
+		h.check(person.lost === false && person.folded === false, '9. nothing said lost, no folded slot left on the mesh');
+		const seen = json(await call(B.client, 'edit_mesh', { object: crateId, ops: [] }));
+		const lid9 = (seen.parts ?? []).find((/** @type {any} */ p) => p.name === 'lid');
+		h.check(lid9?.triangles === 18 && seen.partsLost === undefined, '9. the agent sees the grown lid (it replicated with the mesh): ' + short(seen.parts ?? seen.partsLost));
+		const moved = json(await call(B.client, 'edit_mesh', { object: crateId, ops: [{ op: 'move', distance: 0.1, select: { part: 'lid', normal: 'top' } }] }));
+		const lidMoved = (moved.updated?.[0]?.parts ?? []).find((/** @type {any} */ p) => p.name === 'lid');
+		h.check(moved.updated?.[0]?.ok === true && lidMoved?.triangles === 18, '9. AI: the agent edits the person-grown part by name in one call: ' + short(moved.error ?? lidMoved));
+		await h.eventually(() => partsOnHost(A.page, crateId), (o) => o?.parts?.lid?.tris === 18 && !o.lost, '9. the host holds the 18-triangle lid after the agent\'s move', 20000);
 	} finally {
 		await bounded(B.client.close().catch(() => {}), 10000);
 	}

@@ -935,7 +935,14 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   THROUGH OPERATORS it rides the slot tag: edit_mesh folds the bits into the groups (`slot + 1024 * (combo + 1)`,
   `beginPartFold`) for ONE op and `commitMesh` unfolds before apply / send / record — so any operator that keeps
   `mi` keeps parts for free, and a new commit path that bypasses `commitMesh` while a fold is live would leak folded
-  groups. Edit Mesh's own tools do not fold yet: their topology edits leave the parts lost (said, never wrong).
+  groups. 110-named-parts-2: Edit Mesh's OWN tools carry them the same way, one level down: `heldOpMesh` builds the
+  op mesh from `foldedGroupsOf(geometry)`, so the bits ride the kernel's `fMat` (a wall / ring / grid cell takes the
+  material of the face it grew from = its ancestor), and `commitMesh` (`unfoldWith`, the live parts' names), the
+  adjust preview, its ✕ and its undo side take them out. The combo table is ONE per page and EVERY triangle folds
+  (bits 0 too), so an output triangle below the stride is one with NO ancestor (no part), and an output with no
+  folded triangle at all is the only case the swap's carry still says lost. The held op mesh is keyed by the
+  `__parts` object too (a rename / forget changes what the tags mean). A soup-only operator still says lost.
+  MIXED VERSIONS: an older peer ignores `partNames` / `partBits`, and its own re-broadcast of that mesh drops them.
   Granularity **Quad**(default)/Face/Triangle/Shell/Object — `pairQuads` pairs coplanar
   co-facing neighbours whose quad is CONVEX, greedy best-first by squareness with
   index tie-breaks (deterministic); legacy 'polygon' migrates to 'triangle', NOT quad.

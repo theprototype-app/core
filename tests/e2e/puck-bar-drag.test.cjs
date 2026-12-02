@@ -2,7 +2,8 @@
 // strip's) Move / Rotate / Resize button starts with the lock the person can SEE on the puck's axis chips
 // (Y = along Y only, XZ = on that plane, Rotate about the locked axis) and the readout names it. No chip lit =
 // exactly the old start (the view plane). A lock that is not on screen never acts: another gizmo style clears
-// it at once, so a press-drag there is the view plane and the puck comes back with no chip lit.
+// it at once, so a press-drag there is the view plane and the puck comes back with no chip lit. Resize with a
+// lock in World on a turned box keeps the existing scale rule (even + the Deform note), never a skew.
 // Viewports: HONOR unfolded emulation 770x850 (hasTouch, coarse, real CDP touch) and desktop 1280x800 (mouse).
 // Red on v1.90.0 (the drag started with no locks: 'Move · view plane' while the Y chip was lit).
 // Run: APP_URL=https://theprototype.app:<port>/ node tests/e2e/puck-bar-drag.test.cjs   (VPS=unfolded,desktop)
@@ -191,6 +192,18 @@ h.run(async () => {
 		const turned = Math.abs(q[1]) > 0.01;
 		h.check(st.lock === 'Y' && turned && Math.abs(q[0]) < 1e-4 && Math.abs(q[2]) < 1e-4 && r.line?.locks === 'y', `${L}.3 Y chip lit, press-drag from Rotate: turns about Y only (q ${fmt(q)}, ${JSON.stringify(r.line)})`);
 		await setPose(page, boxId, home);
+
+		// 4 Resize with a lock in World on a TURNED box: the existing scale rule (even, with the Deform note), never a skew
+		await setPose(page, boxId, { ...home, q: [0, 0, Math.sin(Math.PI / 12), Math.cos(Math.PI / 12)] }); // 30 deg about Z
+		await page.waitForTimeout(500);
+		a = await pose(page, boxId);
+		r = await barDrag('scale', 40, -220);
+		const sAfter = (await pose(page, boxId)).s;
+		const even = Math.abs(sAfter[0] - sAfter[1]) < 1e-4 && Math.abs(sAfter[1] - sAfter[2]) < 1e-4;
+		const note = await page.evaluate(() => /needs Deform or Edit Mesh/.test(document.body.innerText));
+		h.check((await chipState(page)).lock === 'Y' && Math.abs(sAfter[1] - a.s[1]) > 0.02 && even && note && r.line?.locks === 'y', `${L}.4 Y lit in World, box turned 30 deg, press-drag from Resize: an even resize with the Deform note, no skew (s ${fmt(sAfter)}, note ${note}, ${JSON.stringify(r.line)})`);
+		await setPose(page, boxId, home);
+		await page.waitForTimeout(300);
 
 		// 5 the same chip again = no lock: the old start, the view plane
 		await pick('Y', null);

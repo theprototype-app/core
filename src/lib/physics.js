@@ -21,7 +21,7 @@ import {
 	noteObjectPose
 } from './flowRuntime';
 import { colliderSpecOf } from './colliderSpec';
-import { charControl, holdWalker, releaseWalker } from './charController'; // 78 F11: a leaf (stores + THREE)
+import { charControl, holdWalker, releaseWalker, setWalkerWaterTest } from './charController'; // 78 F11: a leaf (stores + THREE)
 import { colliderDescsFor } from './colliderDescs';
 import { groupOf, interactionGroups, isGroupId, playerInteractionGroups, groupsInteract } from './collisionGroups';
 import { walkReader, sweptShapeHit } from './walkPath.js'; // mac-walk-sweep: the walk's moves, for the swept player sensors (a leaf)
@@ -62,7 +62,7 @@ import { BODY_TUNING_KEYS, bodyTuningOf } from './physicsTuning'; // 102b
 import { bodySamples, applyBuoyancy, buoyancyOut, normalizeFloats } from './sim/buoyancy.js';
 import { beginWaterFrame, ensureWaterRoot, queryWater, currentWaterVolumes } from './sim/waterQuery.js';
 // 36-fb-water F12: the ground gets holes where water goes below it (a leaf, imports nothing)
-import { waterHoles, groundSlabs, holesKey, GROUND_THICK } from './sim/groundHoles.js';
+import { waterHoles, groundSlabs, holesKey, GROUND_THICK, setLiveGroundHoles } from './sim/groundHoles.js';
 // mac-play-walls-guest: the player's query world on a peer that does not step (a leaf: THREE + colliderDescs, both
 // already here — static, so it costs no chunk; the build's file ceiling is exact)
 import * as queryLib from './sim/queryWorld.js';
@@ -88,6 +88,9 @@ import { singleFlight } from './sim/singleFlight.js'; // mac-walls-load-hold: on
 // no new message: incoming `move`s on a dynamic body become a kinematic hold
 // (physicsExternalMove), released after 250ms of silence.
 // Stopping leaves one transformSet undo entry = "restore layout".
+
+// mac-walker-upkick-2: the walker's up-kick cap stays off in water; this frame's water list answers (a leaf hook)
+setWalkerWaterTest((x, y, z) => !!queryWater(x, y, z));
 
 export const simulating = writable(false);
 export const simPaused = writable(false);
@@ -1432,6 +1435,7 @@ function buildGround(cfg) {
 	beginWaterFrame();
 	const holes = waterHoles(currentWaterVolumes(), height);
 	groundHolesKey = holesKey(holes);
+	setLiveGroundHoles(holes);
 	for (const slab of groundSlabs(height, holes)) {
 		const desc = RAPIER.ColliderDesc.cuboid(slab.hx, GROUND_THICK / 2, slab.hz).setTranslation(slab.cx, slab.top - GROUND_THICK / 2, slab.cz);
 		if (cfg.friction != null) desc.setFriction(cfg.friction);
@@ -3278,6 +3282,7 @@ function scanQueryWorld(/** @type {any} */ group) {
 		ensureWaterRoot(group);
 		beginWaterFrame();
 		const holes = waterHoles(currentWaterVolumes(), height);
+		setLiveGroundHoles(holes);
 		queryLib.setGround(queryWorld, height + '|' + holesKey(holes), groundSlabs(height, holes), GROUND_THICK);
 	} else queryLib.setGround(queryWorld, 'off', [], GROUND_THICK);
 	// 48 B1: the scatter's rocks (its builders arrive with the first stepping world, or are loaded here)

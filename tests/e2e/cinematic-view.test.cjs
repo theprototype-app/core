@@ -172,18 +172,18 @@ const seenFallback = (page) => page.evaluate(() => /** @type {any} */ (window)._
  * G30: the fallback after a dropped instance / lost device, as the user sees it: the view's own note (never
  * "Something went wrong"), the switch still on screen, disabled, with the reason, no unhandled rejection,
  * and the WebGL view drawing again.
- * @param {any} P a peer from setupPage @param {string} label
+ * @param {any} P a peer from setupPage @param {string} label @param {RegExp} [re] the reason (141.991: an invalid canvas has its own)
  */
-async function assertFallback(P, label) {
+async function assertFallback(P, label, re = /lost/) {
 	const page = P.page;
 	// the press starts the view first (mode 'entering'): wait for the failure itself, then for the teardown
 	await h.eventually(() => state(page), (v) => !!v?.disabled, label + ': the start failed and said so', 90000);
 	await waitMode(page, 'off', label + ': the view fell back');
 	const s = await state(page);
-	h.check(s.offered === false && /lost/.test(s.disabled ?? ''), `${label}: off for the session with its reason (${JSON.stringify({ why: s.why, disabled: s.disabled, error: s.error })})`);
+	h.check(s.offered === false && re.test(s.disabled ?? ''), `${label}: off for the session with its reason (${JSON.stringify({ why: s.why, disabled: s.disabled, error: s.error })})`);
 	const seen = await seenFallback(page);
 	const t = [...new Set([...(await toasts(page)), ...seen.toasts])];
-	h.check(t.some((m) => /Cinematic view is off: the graphics device was lost/.test(m)), `   the view's own note says so (${JSON.stringify(t).slice(0, 240)})`);
+	h.check(t.some((m) => /Cinematic view is off: /.test(m) && re.test(m)), `   the view's own note says so (${JSON.stringify(t).slice(0, 240)})`);
 	h.check(!t.some((m) => /Something went wrong/i.test(m)), '   and no "Something went wrong" toast');
 	await page.waitForSelector('#cinematic-toggle', { timeout: 10000 }).catch(() => null);
 	const sw = await page.evaluate(() => {
@@ -191,8 +191,8 @@ async function assertFallback(P, label) {
 		const w = document.getElementById('cinematic-why');
 		return b ? { disabled: b.getAttribute('aria-disabled'), why: b.getAttribute('data-why'), title: b.getAttribute('title'), note: w && !w.hidden ? w.textContent : null } : null;
 	});
-	const note = sw?.note ?? seen.notes.find((n) => /lost/.test(n)) ?? null;
-	h.check(!!sw && sw.disabled === 'true' && /lost/.test(sw.why ?? '') && /lost/.test(sw.title ?? '') && /lost/.test(note ?? ''), `   the switch stays, disabled, and shows the reason (${JSON.stringify({ ...sw, note })})`);
+	const note = sw?.note ?? seen.notes.find((n) => re.test(n)) ?? null;
+	h.check(!!sw && sw.disabled === 'true' && re.test(sw.why ?? '') && re.test(sw.title ?? '') && re.test(note ?? ''), `   the switch stays, disabled, and shows the reason (${JSON.stringify({ ...sw, note })})`);
 	await page.click('#cinematic-toggle', { force: true }); // aria-disabled: Playwright would wait for "enabled"
 	await page.waitForTimeout(400);
 	h.check((await mode(page)) === 'off', '   pressing it does not start the view again');
@@ -245,9 +245,9 @@ h.run(async () => {
 	// G30: a browser that drops the WebGPU instance while the view starts (a loaded software-GL worker) takes
 	// the fallback path for real: assert it, run the forced-drop check, and skip the sections that need the view
 	const came = await poll(() => state(page), (v) => v.mode === 'on' || (v.mode === 'off' && !!v.disabled), 90000);
-	if (came?.mode === 'off' && /lost/.test(came.disabled)) {
-		h.sectionNotRun('2-8 the view on', 'gpu', `this browser dropped the WebGPU instance while the view started (${came.disabled}); the fallback is checked instead`);
-		await assertFallback(A, '2. a real drop');
+	if (came?.mode === 'off' && /lost|canvas cannot be drawn/.test(came.disabled)) {
+		h.sectionNotRun('2-8 the view on', 'gpu', `this browser dropped the WebGPU instance, or its canvas was invalid (141.991), while the view started (${came.disabled}); the fallback is checked instead`);
+		await assertFallback(A, '2. a real drop', /canvas cannot be drawn/.test(came.disabled) ? /canvas cannot be drawn/ : /lost/);
 		await forcedDrop(browser, A);
 		return h.finish(browser);
 	}

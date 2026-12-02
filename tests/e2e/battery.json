@@ -540,6 +540,7 @@
 		"chat-media": 480,
 		"chat-v2": 70,
 		"checkpoint-clean": 132,
+		"cinematic-fail-fast": 120,
 		"cinematic-fx": 480,
 		"cinematic-light-106": 420,
 		"cinematic-offer-net": 46,
@@ -1352,7 +1353,7 @@
 		"local": ["agent-assist","cinematic-fx","cinematic-light-106","cinematic-offer-net","cinematic-view","cinematic-water","fb-water-phone","fluid-gpu","net-stress","physics-pace","quality-phone","throw-peer","walker-step-off"],
 		"peer-self": ["arch-primitives","game-race"],
 		"prod-host": ["agent-mcp","error-reports"],
-		"software": ["behaviours","community-seams","files-format-row","inspector","save-project-libraries"]
+		"software": ["behaviours","cinematic-fail-fast","community-seams","files-format-row","inspector","save-project-libraries"]
 	},
 	"exclude": {
 		"LANE EVIDENCE (mac-skip-is-red-sweep-2, claude:9 1 Dec): B is a v1.74.0 dev tree (BASE_URL), no cached release build; ~100 min on software GL. Its promise (an old scene reads as Basic) is guarded in the gate by shadow-sync-106 section 4; the pixel / draw-call identity against a pre-106 tree runs by hand at a minor int; FIXTURE MISSING without BASE_URL": ["shadow-identity-106"],

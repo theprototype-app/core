@@ -557,10 +557,33 @@ function refresh(argv) {
 
 // ---------------------------------------------------------------- plan
 
-function plan() {
+/**
+ * `plan --only a,b` (deps.yml workflow_dispatch input `only`): the optional matrix becomes one shard per named suite,
+ * each entry carrying `only` (battery.yml hands it to `run --only`), so a long shard's deadline cannot crowd a named
+ * suite out. Names must be battery suites; at most 20 (the account's concurrent jobs).
+ * @param {Battery} b @param {string} list @returns {{shard: number, of: number, suites: number, est: number, only: string}[]}
+ */
+function onlyMatrix(b, list) {
+	const names = [...new Set(list.split(',').map((x) => x.trim()).filter(Boolean))];
+	if (!names.length) throw new Error('--only: no suite named');
+	const unknown = names.filter((n) => !(n in b.suites));
+	if (unknown.length) throw new Error(`--only: not a battery suite: ${unknown.join(', ')}`);
+	if (names.length > 20) throw new Error(`--only: ${names.length} suites, at most 20 (one shard each)`);
+	return names.map((n, i) => ({ shard: i + 1, of: names.length, suites: 1, est: Math.round(b.suites[n] / 60), only: n }));
+}
+
+/** @param {string[]} [argv] */
+function plan(argv = []) {
 	const b = load();
+	const only = opt(argv, '--only');
 	let line = '';
 	for (const set of /** @type {BatterySet[]} */ (['required', 'optional'])) {
+		if (only && set === 'optional') {
+			const include = onlyMatrix(b, only);
+			line += `optional_matrix=${JSON.stringify({ include })}\noptional_shards=${include.length}\n`;
+			console.log(`optional (--only): ${include.length} shards\n` + include.map((s) => `  shard ${s.shard}: ${s.only} ~${s.est} min`).join('\n'));
+			continue;
+		}
 		const of = shardCount(b, set);
 		const include = assign(b, of, set).map((s, i) => ({ shard: i + 1, of, suites: s.suites.length, est: Math.round(s.secs / 60 / (b.shards.par || 1)) }));
 		const key = set === 'required' ? 'matrix' : 'optional_matrix';
@@ -578,14 +601,14 @@ if (require.main === module) {
 		console.error('battery.cjs: ' + ciError);
 		process.exit(2);
 	}
-	if (cmd === 'plan') plan();
+	if (cmd === 'plan') plan(argv);
 	else if (cmd === 'run') run(argv);
 	else if (cmd === 'report') report(argv);
 	else if (cmd === 'refresh') refresh(argv);
 	else {
-		console.error('usage: battery.cjs plan | run --shard N --of M [--set required|optional|all|confirm --from <dir>] [--serve] [--port P] [--par K] [--deadline MIN] [--only a,b] | report <dir> | refresh [--list f] [--summary f] [--results dir] [--red dir --reason r [--green dir]]');
+		console.error('usage: battery.cjs plan [--only a,b] | run --shard N --of M [--set required|optional|all|confirm --from <dir>] [--serve] [--port P] [--par K] [--deadline MIN] [--only a,b] | report <dir> | refresh [--list f] [--summary f] [--results dir] [--red dir --reason r [--green dir]]');
 		process.exit(2);
 	}
 }
 
-module.exports = { load, assign, shardCount, runnable, counts, ciEnvError, ciSuiteEnv, ciOptional };
+module.exports = { load, assign, shardCount, onlyMatrix, runnable, counts, ciEnvError, ciSuiteEnv, ciOptional };

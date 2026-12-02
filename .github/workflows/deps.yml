@@ -28,6 +28,11 @@ on:
   pull_request:
     branches: [deps, main]
   workflow_dispatch:
+    inputs:
+      only:
+        description: optional set only these battery suites, comma-separated, one shard each (at most 20); empty = the whole optional set
+        type: string
+        default: ''
 
 permissions:
   contents: read
@@ -117,7 +122,9 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - id: plan
-        run: node scripts/ci/battery.cjs plan
+        env:
+          ONLY: ${{ github.event_name == 'workflow_dispatch' && inputs.only || '' }}
+        run: node scripts/ci/battery.cjs plan ${ONLY:+--only "$ONLY"}
       - id: pw
         run: echo "version=$(node -p "require('./package-lock.json').packages['node_modules/playwright'].version")" >> "$GITHUB_OUTPUT"
       - id: refs
@@ -151,6 +158,8 @@ jobs:
 
   # red or flaky on SwiftShader with the same red on unchanged code: reported, never waited for, and only on a run
   # started by hand (refreshing battery.json's classification); ~750 runner-min a time is too much for every PR.
+  # The dispatch input `only` (battery.cjs plan --only) runs just the named suites, one shard each, so a long shard's
+  # deadline cannot crowd one out (the weekly test-health run of the suites moved to optional on 2026-12-02).
   # They start AFTER the required shards and the confirm step (the free plan runs 20 jobs at once).
   e2e-optional:
     needs: [plan, e2e, confirm]

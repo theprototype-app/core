@@ -21,7 +21,7 @@
 import { BRIDGE_TOOLS, CONNECTOR_BLOCKED_TOOLS, MAX_IN_FLIGHT, MAX_WAIT_MS, answerFrame } from './protocol.js';
 import { validateArgs } from './argsSchema.js';
 import { READ_ONLY_TOOLS } from '../agent/agentCore.js';
-import { personToolReads } from '../ai/personToolNames.js';
+import { personToolReads, PERSON_READ_CALLS } from '../ai/personToolNames.js';
 import { INNER_LEFT_OUT } from './handoverCore.js';
 
 /** screenshot sizes a connector may ask for (the Worker refuses images over 2 MB of base64) */
@@ -115,6 +115,12 @@ export const helpHint = (tool, ownTool) => (ownTool ? '' : ' Every field of it: 
 
 /** tools that change nothing: allowed under a read scope */
 const READ_TOOLS = new Set([...READ_ONLY_TOOLS, ...BRIDGE_TOOLS, 'where_are_users']);
+/** 107b-int-3: every call a read scope may make, from the catalog itself (READ_TOOLS with no arguments + one call per
+ * personToolReads branch): what the read-scope id scan walks, so a tool added later is scanned too
+ * @returns {[string, Record<string, any>][]} */
+export function readScopeCalls() {
+	return [...[...READ_TOOLS].map((t) => /** @type {[string, Record<string, any>]} */ ([t, {}])), ...PERSON_READ_CALLS.filter(([t, a]) => personToolReads(t, a))];
+}
 
 /** @param {any} t */
 const nameOf = (t) => String(t?.function?.name ?? t?.name ?? '');
@@ -123,6 +129,40 @@ const nameOf = (t) => String(t?.function?.name ?? t?.name ?? '');
 const CODE_LOAD_FAILED = /dynamically imported module|error loading dynamically|importing a module script failed|unable to preload/i;
 const CODE_WORDS = 'its code could not be loaded, usually because a new version went live while this tab stayed open. Ask the person to reload the tab.';
 const PROBE_WAIT_MS = 3000;
+
+/**
+ * 107b-int-3 (claude:9): a reply to a look-only connection names only the person, EVERYWHERE. Every string (and object
+ * key) in the reply has each of `ids` (any case, as a whole word, and its UI short forms) replaced by "another person": a status's recent log
+ * lines, a tool's notes, a list's fields. An image's bytes are passed through. Pure, exported for the unit test.
+ * @param {any} value @param {string[]} ids
+ */
+export function scrubLookOnly(value, ids) {
+	const esc = (/** @type {string} */ v) => v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+	// every form an id takes in text: the whole id and the short forms the UI shows (its first 6 / 5 characters,
+	// shortPeer / peerLabel / agentChat), any case; one replacement for all of them, so two lines cannot be linked
+	const forms = ids.flatMap((x) => {
+		const w = String(x ?? '').trim();
+		return w.length >= 2 ? [w, ...(w.length > 6 ? [w.slice(0, 6)] : []), ...(w.length > 5 ? [w.slice(0, 5)] : [])] : [];
+	});
+	// longest first, so the whole id is replaced before a short form of it could match inside
+	const words = [...new Set(forms)].sort((x, y) => y.length - x.length);
+	if (!words.length) return value;
+	const re = new RegExp('(^|[^\\p{L}\\p{N}_])(?:' + words.map(esc).join('|') + ')(?![\\p{L}\\p{N}_])', 'giu');
+	const str = (/** @type {string} */ t) => (t.length > 20000 && /^(data:|[A-Za-z0-9+/=]+$)/.test(t.slice(0, 64)) ? t : t.replace(re, '$1another person'));
+	/** @param {any} v @returns {any} */
+	const walk = (v) => {
+		if (typeof v === 'string') return str(v);
+		if (Array.isArray(v)) return v.map(walk);
+		if (v && typeof v === 'object') {
+			/** @type {Record<string, any>} */
+			const out = {};
+			for (const [k, x] of Object.entries(v)) out[str(k)] = walk(x);
+			return out;
+		}
+		return v;
+	};
+	return walk(value);
+}
 
 /**
  * 107-int (claude:9): an error said to the AI app carries no other person's peer id and no other person's NAME, and no
@@ -165,6 +205,7 @@ export function scrubErrorText(text, others = []) {
  *   lastJoinResult?: () => any,
  *   openQuestions?: (connection: string | null) => Promise<any[]>,
  *   others?: () => {peerId: string, name: string}[],
+ *   metPeerIds?: () => string[],
  *   onCallStart?: (call: {id: string, tool: string}) => void,
  *   onCallEnd?: (call: {id: string, tool: string, ok: boolean}) => void,
  *   handOver?: {run: (args: any, ctx: {inner: (tool: string, args: any) => Promise<any>, tools: () => any[], connection: string, scope: 'read'|'edit'}) => Promise<any>,
@@ -173,6 +214,7 @@ export function scrubErrorText(text, others = []) {
  */
 export function createDispatcher(deps) {
 	/** id -> {cancelled, wake} @type {Map<string, {tool: string, cancelled: boolean, wake: (() => void) | null}>} */
+	/** @type {Map<string, {tool: string, cancelled: boolean, wake: (() => void) | null, scope?: string}>} */
 	const inFlight = new Map();
 	/** scene calls run one at a time HERE, so a cancelled one that has not started never starts */
 	/** @type {Promise<any>} */
@@ -229,9 +271,29 @@ export function createDispatcher(deps) {
 			deps.onCallEnd?.({ id, tool: call.tool, ok: !('error' in answer) });
 		} catch {}
 		noteOutcome(call.tool, answer);
-		deps.send(answerFrame(id, answer));
+		// 107b-int-3 (claude:9): a non-edit call's reply, success OR error, leaves through the look-only scrub
+		deps.send(answerFrame(id, call.scope === 'edit' ? answer : scrubLookOnly(answer, otherIds())));
 	}
 
+	/** every other person's id this tab knows of: the roster, the open links and the host now, and everyone it has
+	 * had a link to (connectionState.metPeerIds, via deps.metPeerIds), minus the person's own */
+	const otherIds = () => {
+		const me = deps.you?.()?.peerId ?? null;
+		const s = (() => {
+			try {
+				return deps.agent.status() ?? {};
+			} catch {
+				return {};
+			}
+		})();
+		const ids = [
+			...(deps.others?.() ?? []).map((o) => o.peerId),
+			...(Array.isArray(s.peers) ? s.peers.map((/** @type {any} */ p) => (typeof p === 'string' ? p : p?.id ?? p?.peerId)) : []),
+			s.host,
+			...(deps.metPeerIds?.() ?? [])
+		];
+		return ids.filter((x) => typeof x === 'string' && x && x.toLowerCase() !== String(me ?? '').toLowerCase());
+	};
 	/** @param {string} code @param {string} message */
 	// 107-int (claude:9): EVERY error frame goes through the scrub — no other person's id or name, no file path
 	const fail = (code, message) => ({ error: { code, message: scrubErrorText(message, deps.others?.() ?? []) } });
@@ -270,6 +332,9 @@ export function createDispatcher(deps) {
 		// the person it acts as, and only a COUNT of everyone else (no other person's id or name, the host's included)
 		const look = scope === 'read';
 		const counted = look && Array.isArray(rest.peers);
+		// 107b-int-3 (claude:9): a status reply to any non-edit scope has no business carrying the tab log (the logs tool
+		// still reads it, through the look-only scrub)
+		if (scope !== 'edit') delete rest.logs;
 		if (look) {
 			delete rest.peers;
 			if (rest.host != null && rest.host !== you?.peerId) delete rest.host;
@@ -452,23 +517,25 @@ export function createDispatcher(deps) {
 		handle(frame) {
 			const { id, tool } = frame;
 			const args = frame.args ?? {};
+			// 107b-int-3 (claude:9): a refusal before the call runs leaves through the same look-only scrub as answer()
+			const early = (/** @type {any} */ a) => deps.send(answerFrame(id, frame.scope === 'edit' ? a : scrubLookOnly(a, otherIds())));
 			// the app this call belongs to, from its own frame: it travels with the call, never read later from shared state
 			const connection = typeof frame.connection === 'string' ? frame.connection : null;
 			if (inFlight.has(id)) return; // a duplicate id: the first one answers
 			if (inFlight.size >= MAX_IN_FLIGHT) {
-				deps.send(answerFrame(id, fail('busy', 'This tab is still working on earlier calls — try again in a moment.')));
+				early(fail('busy', 'This tab is still working on earlier calls — try again in a moment.'));
 				return;
 			}
 			if (frame.malformed === 'tool') {
-				deps.send(answerFrame(id, fail('unknown_tool', 'That is not a tool name. This tab answers: ' + toolNames().join(', ') + '.')));
+				early(fail('unknown_tool', 'That is not a tool name. This tab answers: ' + toolNames().join(', ') + '.'));
 				return;
 			}
 			if (frame.malformed === 'args') {
-				deps.send(answerFrame(id, fail('invalid_args', 'args: must be an object')));
+				early(fail('invalid_args', 'args: must be an object'));
 				return;
 			}
 			if (CONNECTOR_BLOCKED_TOOLS.has(tool)) {
-				deps.send(answerFrame(id, fail('unknown_tool', '"' + tool + '" is not available through the connector — the person keeps that one.')));
+				early(fail('unknown_tool', '"' + tool + '" is not available through the connector — the person keeps that one.'));
 				return;
 			}
 			const scene = sceneTools();
@@ -478,28 +545,28 @@ export function createDispatcher(deps) {
 				// mcp-fix: a listed tool this tab cannot offer right now (no mesh provider): say why, not "unknown"
 				const gap = (deps.agent.status()?.missingTools ?? []).find((/** @type {any} */ m) => m?.name === tool);
 				if (gap) {
-					deps.send(answerFrame(id, fail('refused', tool + ' is not available in this tab: ' + gap.reason)));
+					early(fail('refused', tool + ' is not available in this tab: ' + gap.reason));
 					return;
 				}
-				deps.send(answerFrame(id, fail('unknown_tool', 'Unknown tool "' + tool + '". This tab answers: ' + toolNames().join(', ') + '.')));
+				early(fail('unknown_tool', 'Unknown tool "' + tool + '". This tab answers: ' + toolNames().join(', ') + '.'));
 				return;
 			}
 			const check = validateArgs(bridge ? BRIDGE_SCHEMAS[tool] : own ? CONNECTOR_SCHEMAS[tool] : scene.get(tool), args);
 			if (!check.ok) {
-				deps.send(answerFrame(id, fail('invalid_args', 'Invalid arguments for ' + tool + ' — nothing ran. ' + check.problems.join('; ') + helpHint(tool, bridge || own))));
+				early(fail('invalid_args', 'Invalid arguments for ' + tool + ' — nothing ran. ' + check.problems.join('; ') + helpHint(tool, bridge || own)));
 				return;
 			}
 			// 104: files {list, read} only read (a look-only grant may call them)
 			if (frame.scope !== 'edit' && !READ_TOOLS.has(tool) && !personToolReads(tool, args)) {
-				deps.send(answerFrame(id, fail('refused', 'This connection has read-only access (session:read), so ' + tool + ' was not run.')));
+				early(fail('refused', 'This connection has read-only access (session:read), so ' + tool + ' was not run.'));
 				return;
 			}
 			// 108 A1: while a handed-over run goes, the app's own edits wait for it (the run is one undo step)
 			if (deps.handOver?.busy() && tool !== 'assistant_task' && !READ_TOOLS.has(tool) && !personToolReads(tool, args)) {
-				deps.send(answerFrame(id, fail('busy', 'busy: the person\'s Assistant is working on a handed-over task, so ' + tool + ' was not run. Wait for it with run {action: "assistant", reply: true}, then call again.')));
+				early(fail('busy', 'busy: the person\'s Assistant is working on a handed-over task, so ' + tool + ' was not run. Wait for it with run {action: "assistant", reply: true}, then call again.'));
 				return;
 			}
-			inFlight.set(id, { tool, cancelled: false, wake: null });
+			inFlight.set(id, { tool, cancelled: false, wake: null, scope: frame.scope });
 			try {
 				deps.onCallStart?.({ id, tool });
 			} catch {}
@@ -519,6 +586,7 @@ export function createDispatcher(deps) {
 										? joinCall(id, args, connection)
 										: sceneCall(id, tool, args, connection);
 			run.then(
+				// 107b-int-3 (claude:9): a look-only reply names nobody but the person, in any field
 				(a) => answer(id, a),
 				(e) => answer(id, fail('failed', e instanceof Error ? e.message : String(e)))
 			);

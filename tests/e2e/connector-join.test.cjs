@@ -99,10 +99,14 @@ h.run(async () => {
 	let ids = [], k = 0;
 	await h.eventually(async () => {
 		const id = 'su' + k++;
-		relay.call(id, 'status', {}, 'read');
+		// 107b-int-3: an EDIT scope lists the users; a read scope names only the person (checked just below)
+		relay.call(id, 'status', {}, 'edit');
 		return (ids = ((await relay.answer(id))?.result?.peers ?? []).map((p) => p.id + (p.you ? '*' : '')));
 	}, (x) => x.includes(aId), 'A in the users list', 20000);
 	h.check(ids[0] === B.id + '*' && ids.includes(aId), `the users list holds the person (you: true) and A (${ids})`);
+	relay.call('su-read', 'status', {}, 'read');
+	const lookSt = (await relay.answer('su-read'))?.result;
+	h.check(lookSt?.peers?.length === 1 && lookSt.peers[0].id === B.id && lookSt.otherPeople >= 1 && !JSON.stringify(lookSt).includes(aId), `a read scope's status names only the person and counts A (${JSON.stringify({ peers: lookSt?.peers, otherPeople: lookSt?.otherPeople })})`);
 
 	// ---- where_are_users: the person from this tab's camera, A from the avatar A's camera stream poses -------
 	const camOf = (peer) => peer.page.evaluate(() => new Promise((r) => window.__tp.test.v1.globalCamera.subscribe((c) => { c.updateWorldMatrix(true, false); r(Array.from(c.matrixWorld.elements)); })()));

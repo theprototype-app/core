@@ -200,9 +200,12 @@ h.run(async () => {
 		occ.castShadow = true;
 		const measure = () => {
 			const open = window.__g.sample().px;
+			// 1.89 #718: casters are checked once per task, so a caster added and sampled in one task says so
 			scene.add(occ);
+			window.__tp.test.v1.shadowUpdates.markShadowsDirty('shader-graph occluder');
 			const shut = window.__g.sample().px;
 			scene.remove(occ);
+			window.__tp.test.v1.shadowUpdates.markShadowsDirty('shader-graph occluder');
 			return { open, shut };
 		};
 		const shaderResponse = measure();

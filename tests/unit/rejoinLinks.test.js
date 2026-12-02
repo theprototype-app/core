@@ -23,6 +23,10 @@ beforeAll(async () => {
 beforeEach(() => mem.clear());
 
 const settle = () => new Promise((r) => setTimeout(r, 20));
+/** 107b-int-3: wait for a condition the async proof settles (20 ms was not enough at load 30), at most 3 s @param {() => boolean} ok */
+const settleUntil = async (ok) => {
+	for (const t0 = Date.now(); !ok() && Date.now() - t0 < 3000; ) await settle();
+};
 
 /** Two ends of one link: what one side sends arrives at the other through its gate. */
 function link(aId, bId) {
@@ -94,7 +98,7 @@ describe('a returning link', () => {
 		ends['b0b0b'].deliver({ type: 'objects', n: 1 });
 		ends['b0b0b'].deliver({ type: 'objects', n: 2 });
 		expect(guest.applied).toEqual([]);
-		await settle();
+		await settleUntil(() => seen.includes('host ok') && seen.includes('guest ok') && guest.applied.length === 2);
 		expect(seen).toContain('host ok');
 		expect(seen).toContain('guest ok');
 		expect(seen.indexOf('guest ok')).toBeLessThan(seen.indexOf('guest open'));

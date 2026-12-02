@@ -25,7 +25,8 @@
 		isolateObjects,
 		clearIsolation,
 		isIsolated,
-		flyTo
+		flyTo,
+		reseatGizmo
 	} from '$lib/objectActions';
 	// 78 PL32: a joiner whose camera opens inside the host's avatar steps to the side once
 	import { watchJoinSideStep } from '$lib/joinSideStep';
@@ -1650,6 +1651,10 @@
 					// 64-vector-edit: a tool (or module) that owns the press keeps it — a slow pen handle
 					// drag that starts with a still finger is not a long-press
 					if (modulePressOwned) return;
+					// gizmo-handle-long-press (1.89.1 HONOR): a finger held still on a gizmo handle is the
+					// HANDLE's press (the gizmo is already dragging, or names the handle under it) — a long
+					// press there must not open the menu over it; empty viewport still does
+					if ($TControls?.dragging || $TControls?.axis) return;
 					openViewportMenuAt(holdX, holdY);
 				}, 500);
 			},
@@ -1888,6 +1893,13 @@
 	});
 
 	function oncreate() { $TControls.visible = false; }
+	// 1.89.1 (owner, 1 Dec): the gizmo is unmounted for Play / VR and MADE AGAIN afterwards; a new one sits on its
+	// own empty group at the origin. Each new one takes the selection that still stands, or shows none.
+	let seatedGizmo: any = null;
+	$: if ($TControls && $TControls !== seatedGizmo) {
+		seatedGizmo = $TControls;
+		reseatGizmo();
+	}
 	// 80a K15: the gizmo fires `change` on attach, hover and axis changes too; only a pose that moved
 	// is an edit (a `move` sent on select would take the object in "Lock only while editing")
 	let gizmoPose = { uuid: '', key: '' };

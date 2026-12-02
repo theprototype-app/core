@@ -159,6 +159,38 @@ describe('a static scene draws its shadow maps once', () => {
 	});
 });
 
+describe('a lost and restored context (107b-int-3: render-seam, cinematic-water)', () => {
+	test("three's restore builds a NEW shadowMap: it is wrapped too, and every light draws again", async () => {
+		const w = world();
+		const canvas = new EventTarget();
+		const r = fakeRenderer();
+		/** @type {any} */ (r).domElement = canvas;
+		su.installShadowUpdates(r);
+		w.scene.add(pointLight('A', [0, 3, 0]), box('b1', [0, 1, 0]));
+		const lights = [w.scene.children[0]];
+		const frame = async () => {
+			w.scene.updateMatrixWorld();
+			r.shadowMap.render(lights, w.scene, w.camera);
+			await Promise.resolve();
+			return r.drawn.splice(0);
+		};
+		expect(await frame()).toEqual(['A']);
+		expect(await frame()).toEqual([]);
+		// what three's onContextRestore -> initGLContext does: a fresh WebGLShadowMap on the renderer
+		const fresh = fakeRenderer();
+		r.shadowMap = fresh.shadowMap;
+		fresh.shadowMap.render = fresh.shadowMap.render.bind(Object.assign(fresh.shadowMap, {}));
+		r.drawn = fresh.drawn;
+		canvas.dispatchEvent(new Event('webglcontextrestored'));
+		expect(/** @type {any} */ (r.shadowMap).__shadowUpdates).toBeTruthy();
+		expect(await frame()).toEqual(['A']);
+		expect(await frame()).toEqual([]);
+		// a second restore wires nothing twice (one listener per renderer)
+		canvas.dispatchEvent(new Event('webglcontextrestored'));
+		expect(await frame()).toEqual(['A']);
+	});
+});
+
 describe('what makes a map redraw', () => {
 	test('a caster moving INSIDE a light range redraws that light only', async () => {
 		const w = world();

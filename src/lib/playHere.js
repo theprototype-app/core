@@ -31,7 +31,7 @@ import { scenePhysicsGround } from './scenePhysics';
 import { resolvePlaySettings, runtimeSpawn } from './playSettings';
 import { charControl, setPlayFloorProbe } from './charController';
 import { sessionHost } from './connectionState';
-import { playStartFrom, playHereFrom, setPlayStartFrom, startAtPick, setStartAt, ordinaryStart, START_CHOICES, START_LABELS, START_HINTS } from './playStart';
+import { playStartFrom, playHereFrom, setPlayStartFrom, startAtPick, setStartAt, ordinaryStart, isStartPointObject, START_CHOICES, START_LABELS, START_HINTS } from './playStart';
 
 /** true from a Play here press until that Play ends (the toolbar cell's tint, the suites' view) */
 export const playingHere = writable(false);
@@ -108,7 +108,8 @@ export function resolvePlayHere(from = get(playHereFrom)) {
 }
 
 /**
- * The scene's start points a player can be sent to from the Play menu: the objects marked as spawn points (they join
+ * THE ONE FUNCTION the Start at list and "Play from this start" read start points through (roadmap 112 swaps its
+ * source: playStart.isStartPointObject). The scene's start points a player can be sent to from the Play menu: the objects marked as spawn points (they join
  * the scene's own spawn: spawnPick), by name. Empty without a scene spawn (marks count only beside one).
  * @returns {{key: string, name: string, position: [number, number, number], yaw: number}[]}
  */
@@ -121,7 +122,7 @@ export function startPoints() {
 	const v = new THREE.Vector3();
 	const q = new THREE.Quaternion();
 	group?.traverse?.((/** @type {any} */ o) => {
-		if (o === group || o.userData?.spawnPoint !== true) return;
+		if (o === group || !isStartPointObject(o)) return;
 		o.updateWorldMatrix(true, false);
 		o.getWorldPosition(v);
 		o.getWorldQuaternion(q);

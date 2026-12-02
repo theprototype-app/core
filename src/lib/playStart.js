@@ -103,6 +103,16 @@ export function startAtPick(sceneKeys) {
 }
 
 /**
+ * THE ONE SOURCE of start points (roadmap 112 'Starts by rule' swaps it here): is this scene object a start point?
+ * Today: an object marked `userData.spawnPoint` (spawnPick's marks). playHere.startPoints() (the Start at list,
+ * "Play from this start") and the object menu's row read start points only through this.
+ * @param {any} object @returns {boolean}
+ */
+export function isStartPointObject(object) {
+	return object?.userData?.spawnPoint === true;
+}
+
+/**
  * THE RULE of an ordinary Play in the editor (pure): what it starts from.
  *   'spawn' the scene's start point by the game's own rule (the ordinary Play of before)
  *   'pick'  the start point picked in "Start at"   'here' / 'look' the editor view

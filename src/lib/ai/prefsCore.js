@@ -94,7 +94,7 @@ const NEVER = /** @type {[RegExp, string][]} */ ([
 	[/safety|comfort|vr|headset|vignette|photosens|flash|seizure|block|mute|kick|role/, 'safety'],
 	[/sign_?in|log_?in|account|password|passkey|email|profile/, 'sign-in and account'],
 	[/api_key|key|token|provider|assistant|voice|speech|generation|\bai\b|^ai_|_ai$/, 'AI keys and providers'],
-	[/connected_app|connector|connection|relay|server|signal|stun|turn_server|peer|invite|join/, 'connection and connected apps'],
+	[/connected_app|connector|connection|(^|_)connect(_|$)|relay|server|signal|stun|turn_server|peer|invite|join/, 'connection and connected apps'],
 	[/shar(e|ing)|publish|gallery|export/, 'sharing and publishing'],
 	[/pay|billing|subscription|credit|purchase/, 'payment']
 ]);

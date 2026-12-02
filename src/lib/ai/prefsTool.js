@@ -74,24 +74,23 @@ const names = () => PREFS.map((p) => p.name).join(', ');
 export async function preferenceAction(a, ctx) {
 	const asked = String(a?.name ?? '').trim();
 	const confirming = a?.confirmId !== undefined && a?.confirmId !== null && a?.confirmId !== '';
+	// a confirm re-call reads its own question's answer: the stored change runs (at most once), whatever else the call carries
+	if (confirming) return ctx.gate('show', a, ctx.by, async () => ({}), ctx.owner);
 	const group = prefGroup(asked);
 	// the list reads: no question, no pacing. Values only once the person has allowed this app to change them
-	if (!confirming && (!asked || group)) return { ...prefsList(group, ctx.mayRead ? readRow : undefined), note: 'Change one: show {"action": "preference", "name": "<name>", "value": <value>}. The person is asked once.' };
+	if (!asked || group) return { ...prefsList(group, ctx.mayRead ? readRow : undefined), note: 'Change one: show {"action": "preference", "name": "<name>", "value": <value>}. The person is asked once.' };
 	const row = findPref(asked);
 	if (!row) {
 		const surface = neverSurface(asked);
 		if (surface) return ctx.fail('"' + asked.slice(0, 60) + '" belongs to ' + surface + ': an app never changes it, not even with a question. The person changes it themselves in Settings.', { refused: true, never: true, surface });
 		return ctx.fail('no preference "' + asked.slice(0, 60) + '" that an app can change: nothing changed. Names: ' + names() + '. ' + PREFS_NEVER_NOTE, { refused: true, preferences: PREFS.map((p) => p.name) });
 	}
-	if (a.value === undefined && !confirming) return { preference: prefItem(row, ctx.mayRead ? saidValue(row, readRow(row)) : undefined), where: row.where };
-	/** @type {ReturnType<typeof prefValue>} */
-	const parsed = confirming && a.value === undefined ? { ok: true, value: undefined, said: undefined } : prefValue(row, a.value);
+	if (a.value === undefined) return { preference: prefItem(row, ctx.mayRead ? saidValue(row, readRow(row)) : undefined), where: row.where };
+	const parsed = prefValue(row, a.value);
 	if (!parsed.ok) return ctx.fail(row.name + ' ' + parsed.error, { preference: prefItem(row) });
-	if (!confirming) {
-		if (ctx.mayRead && same(readRow(row), parsed.value)) return { unchanged: true, preference: row.name, value: parsed.said, where: row.where };
-		const busy = ctx.busy();
-		if (busy) return ctx.fail(busy + ': a preference waits until they stop (try again in a moment)', { busy: true, retryAfter: 3 });
-	}
+	if (ctx.mayRead && same(readRow(row), parsed.value)) return { unchanged: true, preference: row.name, value: parsed.said, where: row.where };
+	const busy = ctx.busy();
+	if (busy) return ctx.fail(busy + ': a preference waits until they stop (try again in a moment)', { busy: true, retryAfter: 3 });
 	const run = async () => {
 		const before = readRow(row);
 		const was = saidValue(row, before);

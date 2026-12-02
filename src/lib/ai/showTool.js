@@ -947,6 +947,7 @@ export function showToolResetForTest() {
 	markCalls.reset();
 	answers.clear();
 	calls.reset();
+	prefsPace.reset();
 	lastCameraAt = 0;
 	stack = [];
 }

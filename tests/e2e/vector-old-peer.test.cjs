@@ -154,7 +154,7 @@ h.run(async () => {
 			);
 		}
 		h.check(errorsOf(O).length === 0, `4. no page error on the release after the rejoin (${errorsOf(O).join(' | ') || 'none'})`);
-	} else console.log('  4. (evidence only, not in the gate) the release reloads and rejoins (EVIDENCE_REJOIN=1, desk.evidence; the previous release is gated by old-peer-rejoin)');
+	} else h.evidenceOnly('4. the v1.78.0 release reloads and rejoins (EVIDENCE_REJOIN=1; the previous release is gated by old-peer-rejoin)');
 
 	// ---- 5. a file saved by the branch opens in the release ------------------------------------------
 	// at most three pages at once from here: a fourth boot on a loaded box passed setupPage's 90 s (day1c)

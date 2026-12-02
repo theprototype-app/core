@@ -334,8 +334,10 @@ async function old(browser) {
 		await O.page.waitForTimeout(1500);
 		const seen = await pose(O);
 		h.check(Math.abs(seen.ez) < 1e-6 && Math.abs(seen.len - 1) < 1e-3, `the ${version} peer shows the arm at rest (${seen.ez.toFixed(4)} deg, piston ${seen.len.toFixed(4)} m)`);
-	} else
+	} else {
+		h.evidenceOnly('a pre-servo peer shows the arm at rest (v1.84.0, EVIDENCE_PREFEATURE=1)');
 		await h.eventually(() => pose(O), (p) => p && Math.abs(p.ez - 15) < 1e-3, `the ${version} peer stands where this build stands (15 deg)`, 10000);
+	}
 	await A.page.evaluate((u) => window.__sv.t.constraintEdit.updateConstraint(u, 'sv', { value: 10 }), ids.shoulder);
 	await h.eventually(() => O.page.evaluate(async () => (await window.__sv.byName('Shoulder Group')).userData.constraints[0]?.value), (v) => v === 10, `the ${version} peer takes a later goal edit (kept verbatim)`, 10000);
 	await O.page.waitForTimeout(1000);

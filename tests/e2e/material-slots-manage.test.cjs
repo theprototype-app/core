@@ -681,7 +681,7 @@ h.run(async () => {
 				"7a off is ignored there: it draws the slot's own material and keeps the flag: " +
 					JSON.stringify(oDrawn?.drawnNames)
 			);
-		}
+		} else h.evidenceOnly('7a off is ignored by a pre-slots peer (v1.78.1, EVIDENCE_PREFEATURE=1)');
 		await call(A, `w.materialsHandler.setMaterialParam(uuid, 'roughness', 0.81, true, 2);`);
 		await h.eventually(
 			() => snap(O),

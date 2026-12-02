@@ -212,6 +212,7 @@ h.run(async () => {
 		}
 
 	} else {
+		h.evidenceOnly('rows 1-4 + 5 vs a pre-loft peer (v1.84.0, EVIDENCE_PREFEATURE=1)');
 		// ---- 5. over what one mesh carried to a pre-loft peer -------------------------------------------------
 		console.log('\n=== 5. a heavy sweep is made ===');
 		const tooBig = await raw('create_loft', { mode: 'sweep', profile: { shape: 'circle', radius: 0.05, sides: 128 }, path: { points: [[0, 1, 4], [6, 1, 4]], smooth: false }, segments: 1024, name: 'Huge' });

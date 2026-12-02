@@ -331,6 +331,23 @@ let running = null;
 
 /** @type {{ urls: Record<string, string>, dirOf: (tag: string) => string, previous: string } | null} set by run --compat */
 let compatServed = null;
+/** @type {Record<string, Record<string, string>>|null} the EVIDENCE_* flags of a `run --evidence` pass, per suite */
+let evidenceFlags = null;
+
+/**
+ * desk.evidence as a pass (claude:9 S2 on #814): each entry's tag-valued keys become the old builds to serve (the
+ * compat machinery), its EVIDENCE_* keys the flags its rows read; `row` / `tag` are words. Pure.
+ * @param {DeskBattery} b @returns {{ spec: Record<string, Record<string, string>>, flags: Record<string, Record<string, string>> }}
+ */
+function evidencePlan(b) {
+	/** @type {Record<string, Record<string, string>>} */ const spec = {};
+	/** @type {Record<string, Record<string, string>>} */ const flags = {};
+	for (const [n, e] of Object.entries(b.desk?.evidence ?? {})) {
+		spec[n] = Object.fromEntries(Object.entries(e).filter(([k, v]) => k !== 'row' && k !== 'tag' && /^(?:v\d+\.\d+\.\d+|previous)(?::dir)?$/.test(String(v))));
+		flags[n] = Object.fromEntries(Object.entries(e).filter(([k]) => /^EVIDENCE_/.test(k)));
+	}
+	return { spec, flags };
+}
 
 /**
  * THE COMPAT PASS's env for one suite (claude:9 ruling B on #771): desk.compat maps a suite to { VAR: spec } where spec
@@ -450,7 +467,8 @@ function attempt(b, name, root, logFile) {
 	else if (b.desk?.['peer-self']?.includes(name)) env.PEER_CONFIG = env.PEER_CONFIG_SELF || '';
 	if (b.desk?.software?.includes(name)) env.PW_GPU_ALL = '0';
 	// the compat pass: the old builds it serves (COMPAT_SERVED, set by run --compat) on the env names desk.compat gives
-	if (compatServed) Object.assign(env, compatEnv(b, name, compatServed.urls, compatServed.dirOf, compatServed.previous));
+	if (compatServed) Object.assign(env, compatEnv(evidenceFlags ? { ...b, desk: { ...b.desk, compat: evidencePlan(b).spec } } : b, name, compatServed.urls, compatServed.dirOf, compatServed.previous));
+	if (evidenceFlags?.[name]) Object.assign(env, evidenceFlags[name]);
 	// MOD:x U2 reads fakeXR.cjs from core: the tree under test is core (it was a /home/deck path, #771 table row 17)
 	if (name.startsWith('MOD:')) env.CORE_DIR ||= root;
 	// desk.built-serve: the suite serves build/ itself on APP_URL's port, so it gets a port of its own
@@ -627,6 +645,10 @@ function builtPick(b, argv, names) {
 	const prod = argv.includes('--production');
 	if (prod && (only || none || compat)) throw new Error('--production and --built-only / --no-built / --compat: one run is one pass');
 	if (prod) return { names: names.filter((n) => (b.desk?.production ?? []).includes(n)), leftBuilt: [] };
+	// S2: the evidence rows (desk.evidence), by hand at each minor int: `battery-desk.cjs evidence` = run --evidence
+	const ev = argv.includes('--evidence');
+	if (ev && (only || none || compat || prod)) throw new Error('--evidence and another pass flag: one run is one pass');
+	if (ev) return { names: names.filter((n) => Object.hasOwn(b.desk?.evidence ?? {}, n)), leftBuilt: [] };
 	const known = new Set(deskEntries(b).map(([n]) => n));
 	// desk.built-serve (stale-deploy-swap) needs the build too, and serves it itself on a port of its own
 	const built = new Set([...(b.desk?.built ?? []), ...(b.desk?.['built-serve'] ?? [])]);
@@ -677,7 +699,7 @@ function sectionsRan(runs) {
 
 /** the pass a run is (S1 closing gate): `built` (--built-only), `compat` (--compat), `production` (--production), else `dev` @param {string[]} argv */
 function passOf(argv) {
-	return argv.includes('--built-only') ? 'built' : argv.includes('--compat') ? 'compat' : argv.includes('--production') ? 'production' : 'dev';
+	return argv.includes('--built-only') ? 'built' : argv.includes('--compat') ? 'compat' : argv.includes('--production') ? 'production' : argv.includes('--evidence') ? 'evidence' : 'dev';
 }
 
 /**
@@ -772,6 +794,12 @@ async function run(argv) {
 	if (argv.includes('--built-only')) process.env.BATTERY_TIER = 'built';
 	if (argv.includes('--production')) process.env.BATTERY_TIER = 'production';
 	if (argv.includes('--compat')) await serveCompat(b, names, root);
+	if (argv.includes('--evidence')) {
+		const { spec, flags } = evidencePlan(b);
+		await serveCompat({ ...b, desk: { ...b.desk, compat: spec } }, names, root);
+		process.env.BATTERY_TIER = '';
+		evidenceFlags = flags;
+	}
 	const name = opt(argv, '--name') || `${tier ? `t${tier}` : h ? 'half' : 'run'}${h ? h.toUpperCase() : ''}`;
 	const out = path.resolve(opt(argv, '--out') || process.env.BATTERY_OUT || path.join(root, 'test-results', 'battery'));
 	if (sel) {
@@ -2149,6 +2177,8 @@ if (require.main === module) {
 			process.exit(2);
 		};
 		if (cmd === 'run') run(argv).catch(refuse);
+		// S2: the desk.evidence rows, by hand at each MINOR int (no gate; the rows print EVIDENCE ONLY in every other run)
+		else if (cmd === 'evidence') run(['--evidence', '--name', 'evidence', ...argv]).catch(refuse);
 		else if (cmd === 'queue') queueCmd(argv).catch(refuse);
 		else if (cmd === 'queue-worker') queueWorker(argv);
 		else if (cmd === 'baseline' && argv[0] === 'save' && argv[1]) baselineSave(argv[1], argv.slice(2));
@@ -2190,4 +2220,4 @@ if (require.main === module) {
 	}
 }
 
-module.exports = { compatEnv, compatTags, runTiersOf, notRunOf, sectionsRan, sectionsGate, passOf, compatLine, identityOf, ownChanges, runKey, oneTree, deskId, buildId, keyText, skipOf, statusOf, skipLine, builtSkipsRed, builtSkipLine, servePortUrl, builtPick, builtLine, attemptOk, makeQueue, longestFirst, treeId, linkTree, resumeFrom, normalise, fingerprints, classify, coverage, e2eFiles, deskEntries, half, pickSuites, hostSkips, hostSkipLine, hostLines, hostOnlyLine, buildMap, formatMap, parseMap, selectTiers, readCoverage, changeOf, lockChanges, suiteRequires, releaseCheck };
+module.exports = { evidencePlan, compatEnv, compatTags, runTiersOf, notRunOf, sectionsRan, sectionsGate, passOf, compatLine, identityOf, ownChanges, runKey, oneTree, deskId, buildId, keyText, skipOf, statusOf, skipLine, builtSkipsRed, builtSkipLine, servePortUrl, builtPick, builtLine, attemptOk, makeQueue, longestFirst, treeId, linkTree, resumeFrom, normalise, fingerprints, classify, coverage, e2eFiles, deskEntries, half, pickSuites, hostSkips, hostSkipLine, hostLines, hostOnlyLine, buildMap, formatMap, parseMap, selectTiers, readCoverage, changeOf, lockChanges, suiteRequires, releaseCheck };

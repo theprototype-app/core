@@ -36,6 +36,10 @@ as green alone. Every `battery-desk.cjs run` / `queue` summary carries the closi
 production proof after deploy is `BATTERY_TIER=production` via `battery-desk.cjs run --production --out <same dir>`
 (desk.production, the live site), at every release; it closes the gate. By hand:
 `node scripts/ci/battery-desk.cjs sections <out>` (rc 1 on RED or OPEN). A lane's PR body states its N.
+The lane-evidence rows (battery.json `desk.evidence`: rows that hold only against a fixed pre-feature tag) have no
+gate; they print `EVIDENCE ONLY <row>` in every run and run by hand at each MINOR int:
+`node scripts/ci/battery-desk.cjs evidence --out <own dir>` (serves each entry's tag like the compat pass, sets its
+`EVIDENCE_*` flag; its own `--out`, not the int's).
 
 **No unproved skip (mac-built-app-3).** Before the tag, every suite whose status is `skip` in the gate battery
 (it exited clean, passed no check and printed a SKIP line: see the desk battery below) must be green in a built-app

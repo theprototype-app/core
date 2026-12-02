@@ -1257,6 +1257,15 @@ function fixtureMissing(what) {
  * check:e2e (rule section-skip) takes only this form for a skipped section.
  * @param {string} what the section, in words @param {string} tier a SECTION_TIERS key @param {string} [why] the measurement or the missing env
  */
+/**
+ * EVIDENCE ONLY (claude:9 S2 on #814): a row kept as lane evidence against a fixed old tag (battery.json desk.evidence)
+ * that this run did not make. Not a check, not a skip of the gate: the gate has no such row. The rows run by hand at
+ * each MINOR int: `node scripts/ci/battery-desk.cjs evidence` (it serves each entry's tag and sets its EVIDENCE_* flag).
+ * @param {string} row the row, in words */
+function evidenceOnly(row) {
+	console.log(`EVIDENCE ONLY ${row} (not run here: node scripts/ci/battery-desk.cjs evidence, by hand at each minor int)`);
+}
+
 function sectionNotRun(what, tier, why = '') {
 	const said = why ? ` -- ${why}` : '';
 	if (!Object.hasOwn(SECTION_TIERS, tier)) {
@@ -1851,4 +1860,4 @@ async function paneHandleClick(page, sel, opts = {}) {
 	await page.locator('[role=menu] [role=menuitem]', { hasText: /^\s*Hide\b/ }).first().click();
 }
 
-module.exports = { t, URL, toast, toastShown, paneHandleClick, coverageKey, openDial, GPU_ARGS, WEBGPU_ARGS, webgpuPremise, N6_UA, PATIENT_CLICK_MS, BATTERY_CI, LEAN_DRAW, SLOW_RUNNER_FPS, ciTimeout, ciWait, APPROVE_LABEL, approveButton, watchPress, check, launch, setupPage, setupPageQuiet, connect, leavePlay, eventually, caughtUp, eventuallyAfter, projectPoint, freshReload, answerRestore, closePeer, finish, run, installModule, moduleZipPath, makeCollectibleChains, pageErrors, externalErrors, grabFrame, centeredClip, frameDelta, framePixelsOffColor, AUDIO_ARGS, audioMetrics, renderOffline, envelopeDelta, routeSkies, SKIES_DIR, openWsMode, fixtureMissing, sectionNotRun, SECTION_TIERS, RUN_TIERS };
+module.exports = { t, URL, toast, toastShown, paneHandleClick, coverageKey, openDial, GPU_ARGS, WEBGPU_ARGS, webgpuPremise, N6_UA, PATIENT_CLICK_MS, BATTERY_CI, LEAN_DRAW, SLOW_RUNNER_FPS, ciTimeout, ciWait, APPROVE_LABEL, approveButton, watchPress, check, launch, setupPage, setupPageQuiet, connect, leavePlay, eventually, caughtUp, eventuallyAfter, projectPoint, freshReload, answerRestore, closePeer, finish, run, installModule, moduleZipPath, makeCollectibleChains, pageErrors, externalErrors, grabFrame, centeredClip, frameDelta, framePixelsOffColor, AUDIO_ARGS, audioMetrics, renderOffline, envelopeDelta, routeSkies, SKIES_DIR, openWsMode, fixtureMissing, sectionNotRun, evidenceOnly, SECTION_TIERS, RUN_TIERS };

@@ -322,7 +322,7 @@ h.run(async () => {
 			await h.eventually(() => call(P, `if (!o) return null; const all = await new Promise((r) => w.shaderGraph.shaderGraphs.subscribe(r)()); return { keys: Object.keys(all).filter((k) => k.startsWith(uuid + '/')).length, drawsOwn: !(Array.isArray(o.material) ? o.material : [o.material]).some((m) => m?.userData?.shaderUniforms && m.userData.shaderUniforms.u_cB2_value) };`), (x) => x?.keys === 2 && x?.drawsOwn === true, '11a the older peer keeps both slot documents and draws the slots\' own materials', 40000);
 			const theirs = await call(P, `const p = w.sessions.buildSessionPayload('older', { thumbnail: false }); return Object.keys(p.shaderGraphs ?? {}).filter((k) => k.includes('/')).length;`);
 			h.check(theirs === 0, '11b ... and its own save drops it (its prune reads the key as an object id): ' + theirs);
-		}
+		} else h.evidenceOnly('11a/11b a pre-slots peer (v1.78.1, EVIDENCE_PREFEATURE=1)');
 		const opened = await P.page.evaluate(async (payload) => {
 			const w = window.__tp.test.v1;
 			await w.sessions.applySession(payload, { backup: false, replicate: false, quiet: true });

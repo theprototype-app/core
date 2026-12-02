@@ -36,6 +36,7 @@
 - Agents answer only the offers meant for them; other questions stay with a person. <!-- #798 -->
 - Connected apps: update_objects takes move / turn / resize in an orientation. <!-- #778 -->
 - The files tool's list rows say who shared a file (sharedBy). <!-- #796 -->
+- Agent: now requires ws 8.23.1 or newer (upstream advisory GHSA-37g9-w4hg-h9qr). If you run the agent with --engine=wire on Node 20, update it.
 
 ## 1.89.2 — Library sharing hardening
 

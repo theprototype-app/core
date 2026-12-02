@@ -14,6 +14,8 @@
 import * as THREE from 'three';
 import { get } from 'svelte/store';
 import { globalScene } from '../../stores/sceneStore.js';
+import { renderPaused } from '../overloadGuard.js';
+import { qualityState } from '../qualityGovernor.js';
 
 /** the words that steer a play (edit_mesh {play: word}) */
 export const PLAY_WORDS = ['pause', 'resume', 'slower', 'faster', 'step', 'skip', 'replay', 'stop'];
@@ -23,10 +25,68 @@ export const PLAY_MIN_SECONDS = 0.2;
 export const PLAY_MAX_SECONDS = 60;
 const SPEED_MIN = 0.125;
 const SPEED_MAX = 8;
+// 110-live-edits-fix L1/L2 (claude:9): the limits on the work a play may do
+/** at most this many plays at once; a new one ends the oldest */
+export const PLAY_MAX_AT_ONCE = 4;
+/** a mesh with more vertices than this does not play: it shows the end shape at once */
+export const PLAY_MAX_VERTICES = 200000;
+/** at most this many kept frames per play (the start shape included); later ops fold into the last frame */
+export const PLAY_MAX_FRAMES = 32;
+/** a play left paused or waiting for a step ends by itself after this long */
+export const PLAY_IDLE_END_MS = 5 * 60 * 1000;
+/** how long the bar shows a play that ended by itself (a limit or the idle end), so the person can read why */
+const ENDED_LINGER_MS = 4000;
+
+/** the vertex count a play would tween (an indexed primitive is a soup after its first edit) @param {any} g */
+export function playVertexCount(g) {
+	return g?.index ? g.index.count : (g?.attributes?.position?.count ?? 0);
+}
+
+/** the words when `g` is too big to play, else null @param {any} g @returns {string | null} */
+export function playTooBig(g) {
+	const n = playVertexCount(g);
+	return n > PLAY_MAX_VERTICES ? 'play: this mesh has ' + n.toLocaleString('en-US') + ' vertices, over the ' + PLAY_MAX_VERTICES.toLocaleString('en-US') + ' a play can draw, so it shows the end shape at once (the edit itself is done)' : null;
+}
+
+/**
+ * Keep one frame (and its op's label) for a play, at most PLAY_MAX_FRAMES: past that the newest frame REPLACES the last
+ * one and the last label says how many ops it holds, so a 100-op call keeps 32 frames and still ends on its end shape.
+ * @param {any[]} frames @param {string[]} labels @param {any} frame @param {string} label
+ */
+export function keepFrame(frames, labels, frame, label) {
+	if (!frame) return;
+	const f = /** @type {any} */ (frames);
+	if (frames.length < PLAY_MAX_FRAMES) {
+		frames.push(frame);
+		labels.push(label);
+		return;
+	}
+	frames[frames.length - 1] = frame;
+	if (!f.folded) (f.folded = 1, (f.foldFirst = labels[frames.length - 2]));
+	f.folded++;
+	labels[frames.length - 2] = f.foldFirst + ' and ' + (f.folded - 1) + ' more op(s)';
+}
+
+/**
+ * Why a play must jump to its end now, or null: the tab is hidden (nobody sees it, and the browser stops the frames), the
+ * overload guard paused drawing, or the quality governor shed a level since the play began.
+ * @param {{hidden?: boolean, renderPaused?: any, level?: number, startLevel?: number}} f @returns {string | null}
+ */
+export function shedReason(f) {
+	if (f.hidden) return 'the tab was hidden';
+	if (f.renderPaused) return 'drawing was paused to keep the app answering';
+	if ((f.level ?? 0) > (f.startLevel ?? 0)) return 'the device was struggling and lowered its quality';
+	return null;
+}
+
+/** a play resting (paused, or waiting for a step) since `since` has rested too long at `now` @param {PlayState} s @param {number} since @param {number} now */
+export function idleEnds(s, since, now) {
+	return !s.done && s.paused && since > 0 && now - since >= PLAY_IDLE_END_MS;
+}
 
 /**
  * @typedef {{steps: number, t: number, speed: number, secondsPerStep: number, paused: boolean, stepping: boolean,
- *   target: number, done: boolean}} PlayState
+ *   target: number, done: boolean, ended?: string}} PlayState
  */
 
 /**
@@ -79,7 +139,7 @@ export function controlPlayState(s, word) {
 		case 'skip':
 			return { ...s, t: s.steps, done: true, paused: false };
 		case 'replay':
-			return { ...s, t: 0, done: false, paused: false, stepping: false, target: s.steps };
+			return { ...s, t: 0, done: false, paused: false, stepping: false, target: s.steps, ended: undefined };
 		default:
 			return s;
 	}
@@ -96,14 +156,14 @@ export function frameOf(s) {
 /** the state as edit_mesh answers it @param {PlayState} s */
 export function playAnswer(s) {
 	const state = s.done ? 'done' : s.paused ? (s.stepping ? 'waiting for step' : 'paused') : 'playing';
-	return { state, step: Math.min(s.steps, Math.floor(s.t + 1e-9) + (s.done ? 0 : 1)), steps: s.steps, speed: s.speed, seconds: Math.round(s.secondsPerStep * s.steps * 100) / 100 };
+	return { state, step: Math.min(s.steps, Math.floor(s.t + 1e-9) + (s.done ? 0 : 1)), steps: s.steps, speed: s.speed, seconds: Math.round(s.secondsPerStep * s.steps * 100) / 100, ...(s.ended ? { ended: s.ended } : {}) };
 }
 
 // ---- the browser half ----------------------------------------------------------------------------------------------
 
 /**
  * @typedef {{uuid: string, object: any, real: any, show: any, frames: {pos: Float32Array, nor: Float32Array | null}[],
- *   s: PlayState, name: string, labels: string[], doneAt: number}} Play
+ *   s: PlayState, name: string, labels: string[], doneAt: number, level0: number, restSince: number}} Play
  */
 /** @type {Map<string, Play>} */
 const plays = new Map();
@@ -190,23 +250,57 @@ function paint(p) {
 	p.show.computeBoundingBox();
 }
 
+/** the governor's level now (0 when it never ran) */
+const levelNow = () => get(qualityState)?.level ?? 0;
+const tabHidden = () => typeof document !== 'undefined' && document.visibilityState === 'hidden';
+const clock = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
+
+/** a play ends by itself (a limit, the device, the idle end): the end shape shows and the bar says why @param {Play} p @param {string} why @param {number} now */
+function endBy(p, why, now) {
+	if (p.s.done) return;
+	p.s = { ...controlPlayState(p.s, 'skip'), ended: why };
+	p.doneAt = now;
+	paint(p);
+}
+
+let watchingVisibility = false;
+function watchVisibility() {
+	if (watchingVisibility || typeof document === 'undefined') return;
+	watchingVisibility = true;
+	// a hidden tab gets no animation frames, so the jump cannot wait for the next tick
+	document.addEventListener('visibilitychange', () => {
+		if (!tabHidden() || !plays.size) return;
+		for (const p of plays.values()) endBy(p, 'the tab was hidden', clock());
+		renderBar();
+	});
+}
+
 function tick(/** @type {number} */ now) {
 	raf = 0;
 	const ms = last ? Math.min(100, now - last) : 0;
 	last = now;
+	const hidden = tabHidden();
+	const paused = get(renderPaused);
+	const level = levelNow();
 	for (const p of [...plays.values()]) {
 		// the real geometry was swapped (undo, a peer, another edit): the play is over, the mesh shows what it is
 		if (p.object.geometry !== p.real || !p.object.parent) {
 			endPlay(p);
 			continue;
 		}
+		const shed = shedReason({ hidden, renderPaused: paused, level, startLevel: p.level0 });
+		if (shed) endBy(p, shed, now);
+		else if (p.s.paused && !p.s.done) {
+			if (!p.restSince) p.restSince = now;
+			else if (idleEnds(p.s, p.restSince, now)) endBy(p, 'it was left paused for 5 minutes', now);
+		} else p.restSince = 0;
 		const was = p.s;
 		p.s = advancePlay(p.s, ms);
 		if (p.s !== was) paint(p);
 		if (p.s.done) {
 			if (!p.doneAt) p.doneAt = now;
 			// the bar says Done for a moment, then the play leaves (the real mesh already is the end shape)
-			if (now - p.doneAt > 1500) endPlay(p);
+			if (now - p.doneAt > (p.s.ended ? ENDED_LINGER_MS : 1500)) endPlay(p);
 		}
 	}
 	renderBar();
@@ -222,6 +316,12 @@ function run() {
 function endPlay(p) {
 	plays.delete(p.uuid);
 	p.show?.dispose?.();
+	// the last play gone: drop the pending frame too, so the next play schedules its own
+	if (!plays.size && raf) {
+		if (typeof cancelAnimationFrame !== 'undefined') cancelAnimationFrame(raf);
+		raf = 0;
+		last = 0;
+	}
 	renderBar();
 }
 
@@ -235,6 +335,8 @@ function endPlay(p) {
  */
 export function startEditPlay(object, frames, o, labels = []) {
 	const real = object?.geometry;
+	const big = playTooBig(real);
+	if (big) return { error: big };
 	const count = real?.attributes?.position?.array?.length ?? 0;
 	let from = 0;
 	for (let i = frames.length - 1; i >= 0; i--)
@@ -245,19 +347,35 @@ export function startEditPlay(object, frames, o, labels = []) {
 	const kept = frames.slice(from);
 	// a run of equal frames (an op that moved nothing) is no step
 	const steps = kept.filter((f, i) => i > 0 && !sameFloats(f.pos, kept[i - 1].pos));
-	const playable = [kept[0], ...steps].filter(Boolean);
+	let playable = [kept[0], ...steps].filter(Boolean);
+	// a caller that did not fold with keepFrame: keep the first frames and the end shape
+	if (playable.length > PLAY_MAX_FRAMES) playable = [...playable.slice(0, PLAY_MAX_FRAMES - 1), playable[playable.length - 1]];
 	if (playable.length < 2) return { error: 'play: the ops left no move to play (an op that adds or removes faces shows at once; transform, move and smooth play)' };
 	const old = plays.get(object.uuid);
 	if (old) endPlay(old);
+	/** @type {string[]} */
+	const ended = [];
+	while (plays.size >= PLAY_MAX_AT_ONCE) {
+		const oldest = /** @type {Play} */ (plays.values().next().value);
+		ended.push(oldest.name);
+		endPlay(oldest);
+	}
 	installHooks();
+	watchVisibility();
 	const show = real.clone();
 	/** @type {Play} */
-	const p = { uuid: object.uuid, object, real, show, frames: playable, s: playTimeline(playable.length - 1, o), name: String(object.name || 'the mesh'), labels, doneAt: 0 };
+	const p = { uuid: object.uuid, object, real, show, frames: playable, s: playTimeline(playable.length - 1, o), name: String(object.name || 'the mesh'), labels, doneAt: 0, level0: levelNow(), restSince: 0 };
 	plays.set(object.uuid, p);
 	paint(p);
+	const shed = shedReason({ hidden: tabHidden(), renderPaused: get(renderPaused) });
+	if (shed) endBy(p, shed, clock());
 	run();
 	renderBar();
-	return { ...playAnswer(p.s), ...(from > 0 ? { note: 'the first ' + from + ' op(s) changed the faces and show at once; the rest play' } : {}) };
+	/** @type {string[]} */
+	const notes = [];
+	if (from > 0) notes.push('the first ' + from + ' op(s) changed the faces and show at once; the rest play');
+	if (ended.length) notes.push('at most ' + PLAY_MAX_AT_ONCE + ' edits play at once: the play on ' + ended.join(', ') + ' ended and shows its end shape');
+	return { ...playAnswer(p.s), ...(notes.length ? { note: notes.join('; ') } : {}) };
 }
 
 /** @param {Float32Array} a @param {Float32Array} b */
@@ -276,6 +394,7 @@ export function controlEditPlay(uuid, word) {
 		return { state: 'stopped', steps: p.s.steps };
 	}
 	p.s = controlPlayState(p.s, word);
+	p.restSince = 0;
 	if (word === 'skip' || word === 'replay') (p.doneAt = 0, paint(p));
 	run();
 	renderBar();
@@ -307,6 +426,7 @@ const CSS = `
 #edit-play-bar button:hover { background: var(--accent-muted); }
 #edit-play-bar button:disabled { opacity: 0.5; cursor: default; }
 @media (max-width: 640px) { #edit-play-bar { bottom: 128px; } #edit-play-bar button { min-height: 36px; padding: 0 8px; } }
+@media (pointer: coarse) { #edit-play-bar { padding: 4px 4px 4px 10px; gap: 4px; } #edit-play-bar button { min-height: 44px; min-width: 44px; padding: 0 8px; } }
 `;
 
 /** @type {{bar: HTMLElement, words: HTMLElement, speed: HTMLElement, buttons: Record<string, HTMLButtonElement>} | null} */
@@ -364,7 +484,7 @@ function renderBar() {
 	if (!d) return;
 	const a = playAnswer(p.s);
 	const label = p.labels[a.step - 1];
-	const text = a.state === 'done' ? p.name + ': done' : p.name + ': step ' + a.step + ' of ' + a.steps + (label ? ', ' + label : '') + (a.state === 'playing' ? '' : ' (' + a.state + ')');
+	const text = a.state === 'done' ? p.name + (p.s.ended ? ': ended, ' + p.s.ended : ': done') : p.name + ': step ' + a.step + ' of ' + a.steps + (label ? ', ' + label : '') + (a.state === 'playing' ? '' : ' (' + a.state + ')');
 	if (d.words.textContent !== text) d.words.textContent = text;
 	const sp = 'x' + (Math.round(p.s.speed * 1000) / 1000);
 	if (d.speed.textContent !== sp) d.speed.textContent = sp;

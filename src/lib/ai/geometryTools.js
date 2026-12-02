@@ -28,7 +28,7 @@ import { GEOMETRY_PARAMS, geometrySpec } from '$lib/geometryParams';
 import { PROFILE_MAX_POINTS, OUTLINE_MAX_POINTS, OUTLINE_MAX_HOLES } from '$lib/customGeometries';
 import { recordObjectPresence, recordTransform, historyMark, rollbackTo, beginHistoryBatch, endHistoryBatch, historyBatchOpen } from '$lib/history';
 // 110-live-edits: edit_mesh {play} = the call's ops played over time in this tab (one undo step, one wire envelope)
-import { PLAY_WORDS, parsePlay, startEditPlay, controlEditPlay, geometryFrame } from './editPlayer.js';
+import { PLAY_WORDS, parsePlay, startEditPlay, controlEditPlay, geometryFrame, keepFrame, playTooBig } from './editPlayer.js';
 import { beginWireBatch, endWireBatch } from '$lib/wireBatch.js';
 import { moveObjectToGroup } from '$lib/objectActions';
 import { toHexColor } from '$lib/materialParamRules.js';
@@ -1128,7 +1128,10 @@ async function editMeshTool(args, opts) {
 	};
 	openPlayBatches = closeBatches;
 	/** the shape before the first op and after each op, for the play */
-	const frames = playing ? [geometryFrame(object.geometry)] : [];
+	// a mesh too big to play copies no frames at all (each frame is a copy of every vertex)
+	const tooBig = playing ? playTooBig(object.geometry) : null;
+	const framing = !!playing && !tooBig;
+	const frames = framing ? [geometryFrame(object.geometry)] : [];
 	/** @type {string[]} */
 	const labels = [];
 	const mark = historyMark();
@@ -1160,7 +1163,7 @@ async function editMeshTool(args, opts) {
 			if (typeof res === 'string') return fail('ops[' + i + '] ' + res);
 			carry = null;
 			done.push({ op: op.op, ...(res?.note ? { note: res.note } : {}) });
-			if (playing) (frames.push(geometryFrame(objectOf(uuid)?.geometry)), labels.push(op.op));
+			if (framing) keepFrame(frames, labels, geometryFrame(objectOf(uuid)?.geometry), op.op);
 			continue;
 		}
 		/** @type {NonNullable<Carry> | null} */
@@ -1200,7 +1203,7 @@ async function editMeshTool(args, opts) {
 			} else lightPick(fe, mode, []);
 		}
 		if (res?.loops) loops = res.loops;
-		if (playing) (frames.push(geometryFrame(objectOf(uuid)?.geometry)), labels.push(op.op + (res?.soft ? ' (soft)' : '')));
+		if (framing) keepFrame(frames, labels, geometryFrame(objectOf(uuid)?.geometry), op.op + (res?.soft ? ' (soft)' : ''));
 		done.push({
 			op: op.op,
 			[mode]: picked.length,
@@ -1214,7 +1217,7 @@ async function editMeshTool(args, opts) {
 	const now = objectOf(uuid) ?? object;
 	closeBatches();
 	// the mesh already IS the end shape everywhere; this tab now shows it getting there
-	const play = playing ? startEditPlay(now, /** @type {any[]} */ (frames.filter(Boolean)), playing, labels) : null;
+	const play = tooBig ? { error: tooBig } : playing ? startEditPlay(now, /** @type {any[]} */ (frames.filter(Boolean)), playing, labels) : null;
 	const after = fe.facePartitionOf(now.geometry);
 	const changed = changedBlock({
 		objects: [{ uuid, name: now.name }],

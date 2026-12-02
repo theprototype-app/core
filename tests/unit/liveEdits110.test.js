@@ -250,3 +250,145 @@ describe('110-live-edits: edit_mesh {play}', () => {
 		await raw(head, { play: 'stop' });
 	});
 });
+
+// 110-live-edits-fix L1/L2 (claude:9's read of #820): the limits on the work a play may do
+describe('110-live-edits-fix: the limits on a play', () => {
+	const sheetFrames = (n, len = 9) => Array.from({ length: n }, (_, i) => ({ pos: new Float32Array(len).fill(i), nor: null }));
+	/** a fake mesh whose geometry is `len / 3` vertices, as startEditPlay reads it */
+	const fakeMesh = (name, len = 9) => {
+		const g = new THREE.BufferGeometry();
+		g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(len), 3));
+		const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial());
+		m.name = name;
+		group.add(m);
+		return m;
+	};
+	const stopAll = () => {
+		for (const p of player.editPlayDebug().plays) player.controlEditPlay(p.uuid, 'stop');
+	};
+	let frameCbs = [];
+	beforeEach(() => {
+		stopAll();
+		frameCbs = [];
+		vi.stubGlobal('requestAnimationFrame', (cb) => (frameCbs.push(cb), frameCbs.length));
+	});
+	const pump = (t) => {
+		const cbs = frameCbs;
+		frameCbs = [];
+		for (const cb of cbs) cb(t);
+	};
+	const o = (x = {}) => ({ seconds: 2, speed: 1, step: false, ...x });
+
+	it('L1a: at most 4 plays at once; a 5th ends the oldest and the answer says so', () => {
+		const meshes = ['A', 'B', 'C', 'D', 'E'].map((n) => fakeMesh(n));
+		const answers = meshes.map((m) => player.startEditPlay(m, sheetFrames(3), o()));
+		expect(player.PLAY_MAX_AT_ONCE).toBe(4);
+		expect(answers[3].note).toBeUndefined();
+		expect(answers[4].note).toBe('at most 4 edits play at once: the play on A ended and shows its end shape');
+		const left = player.editPlayDebug().plays.map((p) => p.uuid);
+		expect(left).toEqual(meshes.slice(1).map((m) => m.uuid));
+		vi.unstubAllGlobals();
+		stopAll();
+	});
+
+	it('L1b: a mesh over 200,000 vertices does not play; the words say why and the edit is done', () => {
+		const g = new THREE.BufferGeometry();
+		g.setIndex(new THREE.BufferAttribute(new Uint32Array(200001), 1));
+		expect(player.playVertexCount(g)).toBe(200001);
+		const words = player.playTooBig(g);
+		expect(words).toBe('play: this mesh has 200,001 vertices, over the 200,000 a play can draw, so it shows the end shape at once (the edit itself is done)');
+		expect(player.playTooBig({ index: { count: 200000 } })).toBeNull();
+		const big = fakeMesh('Big', 600003);
+		expect(player.startEditPlay(big, sheetFrames(3, 600003), o())).toEqual({ error: 'play: this mesh has 200,001 vertices, over the 200,000 a play can draw, so it shows the end shape at once (the edit itself is done)' });
+		expect(player.editPlayDebug().plays).toHaveLength(0);
+		vi.unstubAllGlobals();
+	});
+
+	it('L1c: at most 32 kept frames per play; later ops fold into the last frame (end shape kept)', () => {
+		const frames = [sheetFrames(1)[0]];
+		const labels = [];
+		for (let i = 1; i <= 100; i++) player.keepFrame(frames, labels, sheetFrames(i + 1)[i], 'op' + i);
+		expect(frames).toHaveLength(32);
+		expect(labels).toHaveLength(31);
+		expect(frames[31].pos[0]).toBe(100);
+		expect(labels[30]).toBe('op31 and 69 more op(s)');
+		player.keepFrame(frames, labels, null, 'nothing');
+		expect(frames).toHaveLength(32);
+		// a caller that passes more anyway: startEditPlay keeps 31 + the end shape
+		const a = player.startEditPlay(fakeMesh('Long'), sheetFrames(50), o());
+		expect(a.steps).toBe(31);
+		vi.unstubAllGlobals();
+		stopAll();
+	});
+
+	it('L1d: the governor shedding a level jumps the play to its end; so does a render pause', async () => {
+		const { qualityState } = await import('../../src/lib/qualityGovernor.js');
+		const { renderPaused } = await import('../../src/lib/overloadGuard.js');
+		const was = get(qualityState);
+		const m = fakeMesh('Shed');
+		expect(player.startEditPlay(m, sheetFrames(4), o({ seconds: 60 })).state).toBe('playing');
+		pump(1000);
+		expect(player.editPlayOf(m.uuid).state).toBe('playing');
+		qualityState.set({ ...was, level: was.level + 1 });
+		pump(1016);
+		expect(player.editPlayOf(m.uuid)).toMatchObject({ state: 'done', ended: 'the device was struggling and lowered its quality' });
+		qualityState.set(was);
+		const m2 = fakeMesh('Paused');
+		player.startEditPlay(m2, sheetFrames(4), o({ seconds: 60 }));
+		renderPaused.set({ reason: 'frozen', at: 1 });
+		pump(2000);
+		expect(player.editPlayOf(m2.uuid)).toMatchObject({ state: 'done', ended: 'drawing was paused to keep the app answering' });
+		renderPaused.set(null);
+		// the pure rule: a level the play STARTED at is no shedding (a phone starts above 0)
+		expect(player.shedReason({ level: 3, startLevel: 3 })).toBeNull();
+		expect(player.shedReason({ hidden: true })).toBe('the tab was hidden');
+		vi.unstubAllGlobals();
+		stopAll();
+	});
+
+	it('L1d: a hidden tab jumps every play to its end at once (no frame needed), and a play started hidden ends', () => {
+		let state = 'visible';
+		const listeners = {};
+		const el = () => ({ setAttribute() {}, append() {}, remove() {}, addEventListener() {}, style: {}, textContent: '', className: '', id: '' });
+		vi.stubGlobal('document', {
+			get visibilityState() {
+				return state;
+			},
+			addEventListener: (k, f) => ((listeners[k] ??= []).push(f)),
+			createElement: el,
+			body: { appendChild() {} }
+		});
+		const m = fakeMesh('Hide');
+		expect(player.startEditPlay(m, sheetFrames(4), o({ seconds: 60 })).state).toBe('playing');
+		state = 'hidden';
+		for (const f of listeners.visibilitychange ?? []) f();
+		expect(player.editPlayOf(m.uuid)).toMatchObject({ state: 'done', ended: 'the tab was hidden' });
+		const m2 = fakeMesh('Hidden');
+		expect(player.startEditPlay(m2, sheetFrames(4), o())).toMatchObject({ state: 'done', ended: 'the tab was hidden' });
+		vi.unstubAllGlobals();
+		stopAll();
+	});
+
+	it('L2: a play left paused or waiting for a step ends by itself after 5 minutes; the answer and the bar say so', () => {
+		const m = fakeMesh('Rest');
+		expect(player.startEditPlay(m, sheetFrames(4), o({ step: true })).state).toBe('waiting for step');
+		pump(1000);
+		pump(1000 + 4 * 60 * 1000);
+		expect(player.editPlayOf(m.uuid).state).toBe('waiting for step');
+		// a word from the person or the AI starts the five minutes again
+		player.controlEditPlay(m.uuid, 'pause');
+		pump(1000 + 5 * 60 * 1000);
+		pump(1000 + 9 * 60 * 1000);
+		expect(player.editPlayOf(m.uuid).state).toBe('paused');
+		pump(1000 + 10 * 60 * 1000 + 1);
+		expect(player.editPlayOf(m.uuid)).toMatchObject({ state: 'done', ended: 'it was left paused for 5 minutes' });
+		// it lingers so the bar can say it, then leaves
+		pump(1000 + 10 * 60 * 1000 + 5000);
+		expect(player.editPlayOf(m.uuid)).toBeNull();
+		const s = player.playTimeline(2, o({ step: true }));
+		expect(player.idleEnds(s, 1, 1 + player.PLAY_IDLE_END_MS)).toBe(true);
+		expect(player.idleEnds(s, 1, player.PLAY_IDLE_END_MS)).toBe(false);
+		expect(player.idleEnds(player.controlPlayState(s, 'resume'), 1, 1e12)).toBe(false);
+		vi.unstubAllGlobals();
+	});
+});

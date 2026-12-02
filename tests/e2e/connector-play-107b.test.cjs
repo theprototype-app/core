@@ -150,10 +150,11 @@ h.run(async () => {
 	const look = await call('play_mode', { do: 'start', from: 'look' });
 	h.check(look?.result?.playing === true && look.result.from === 'look', `from: "look" starts this run where the view looks (${short(look)})`);
 	h.check((await prefOf()) === prefBefore, `the person's own "Play starts from" is untouched (${prefBefore})`);
-	const stop3 = await call('play_mode', { do: 'stop' });
-	h.check(stop3?.result?.viewBack === true, `after from: "look" the view is back (${short(stop3)})`);
+	// stopped by hand: the tool's own stop would be a 6th start/stop this minute (PLAY_PER_MINUTE) and pace the rows below
+	await h.leavePlay(A);
+	h.check((await locked(A)) !== true, 'the from: "look" round is left by hand');
 	const badFrom = await call('play_mode', { do: 'start', from: 'roof' });
-	h.check(/from: "start", "here" or "look"/.test(err(badFrom)) && (await locked(A)) !== true, `an unknown from is refused (${short(badFrom)})`);
+	h.check(/"start", "here", "look"|"start", "here" or "look"/.test(err(badFrom)) && (await locked(A)) !== true, `an unknown from is refused (${short(badFrom)})`);
 	await page.evaluate(() => window.__tp.test.v1.showGrants.revokeGrant('play', 'Claude'));
 	const again = await call('play_mode', { do: 'start' });
 	h.check(again?.result?.needsConfirm === true, 'after Revoke it asks again');

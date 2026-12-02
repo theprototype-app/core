@@ -2,8 +2,9 @@
 //
 // Each peer gets a budget of messages per second and bytes per second. A message that arrives
 // while its sender is over budget is DROPPED and counted; the person is told once (throttled per
-// peer), and the link stays up — a burst is never a disconnect. The limits sit at four times or
-// more the highest rate measured on the heaviest suites (asset share, mesh edits, a 500-object
+// peer), and the link stays up — a burst is never a disconnect. The message and object limits sit at
+// four times or more, the bytes/s limit at two times or more (measured peak 6 MB/s on a 192 MB loopback
+// join, 18-23 MB/s on the PC; the cap is 64 MB/s), the highest rate measured on the heaviest suites (asset share, mesh edits, a 500-object
 // batch, a grab stream, a late join into the biggest scene); the numbers and how they were
 // measured are in the 101-proto STATUS / OPEN-CORE.md.
 //

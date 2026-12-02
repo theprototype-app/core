@@ -104,7 +104,10 @@ h.run(async () => {
 	console.log('  PEAKS on A (from B): ' + JSON.stringify({ maxMsgs: legit.maxMsgs, maxBytes: legit.maxBytes, maxObject: legit.maxObject, dropped: legit.dropped }));
 	h.check(legit.dropped === 0, `0 legit messages dropped (${legit.dropped})`);
 	h.check(legit.maxMsgs * 4 <= limits.msgsPerSec, `msgs/s limit is >= 4x the peak (${legit.maxMsgs} x4 <= ${limits.msgsPerSec})`);
-	h.check(legit.maxBytes * 4 <= limits.bytesPerSec, `bytes/s limit is >= 4x the peak (${legit.maxBytes} x4 <= ${limits.bytesPerSec})`);
+	// bytes/s headroom is 2x, not 4x (claude:9 ruling, 1 Dec 2026): the cap is 64 MB/s and a legit peak on the PC is
+	// 18-23 MB/s (~2.8-3.5x). Measured on the M5 Mac (app's own meter, load 17-23): this suite 0.5-0.75 MB/s (3 runs);
+	// a 192 MB join (8 x 24 MB assets, loopback, 3 runs) 5.8-6.0 MB/s, 0 dropped; both far under 32 MB/s.
+	h.check(legit.maxBytes * 2 <= limits.bytesPerSec, `bytes/s limit is >= 2x the peak (${legit.maxBytes} x2 <= ${limits.bytesPerSec})`);
 	h.check(legit.maxObject * 4 <= limits.objectBytes, `object cap is >= 4x the largest object here (${legit.maxObject} x4 <= ${limits.objectBytes})`);
 	h.check(!(await notes(A)).some((t) => /sending faster/.test(t)), 'no throttle toast');
 

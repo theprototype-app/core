@@ -58,7 +58,6 @@ const st = {
 	/** @type {THREE.Quaternion} */ basis: new THREE.Quaternion(),
 	local: false,
 	/** the resize rule's note was shown for this gesture */ scaleNoted: false,
-	/** the locks came from the puck's axis chip (a press-and-drag): the first lock key replaces them */ seeded: false,
 	pivot: new THREE.Vector3(),
 	/** @type {HTMLElement|null} */ line: null,
 	/** 103 H4 row 5: a MESH session — the gesture drives the session's own gizmo proxy */
@@ -247,7 +246,6 @@ export function startModalTransform(mode) {
 	}
 	st.mode = mode;
 	st.locks = new Set();
-	st.seeded = false;
 	st.typed = '';
 	st.shift = false;
 	st.ctrl = false;
@@ -274,7 +272,6 @@ export function startMeshModal(mode) {
 	}
 	st.mode = mode;
 	st.locks = new Set();
-	st.seeded = false;
 	st.typed = '';
 	st.shift = false;
 	st.ctrl = false;
@@ -318,9 +315,9 @@ export function startDragTransform(mode, press) {
 	st.mode = mode;
 	// 1.91 (owner report 2 Dec, B2): a press-and-drag from the bar / the phone strip starts with the lock the
 	// person can SEE on the gizmo's axis chips (Y = along Y, XY = on that plane, in the chips' frame: the basis
-	// below follows the gizmo's space), not the view plane; no chip lit = exactly the old start
+	// below follows the gizmo's space), not the view plane; no chip lit = exactly the old start. A press-drag
+	// hears no keys (modalGrab listens only in a modal gesture), so the keyboard path keeps its own empty start
 	st.locks = mesh ? new Set() : chipLocks();
-	st.seeded = st.locks.size > 0;
 	st.typed = '';
 	st.shift = false;
 	st.ctrl = false;
@@ -357,11 +354,6 @@ function onKey(ctx, e) {
 	for (const axis of AXES) {
 		const bound = bindingOf('transform.lock-' + axis);
 		if (bound && combo === bound) {
-			if (st.seeded) {
-				// a key typed during a chip-seeded drag replaces the chip's lock (then toggles as ever)
-				st.seeded = false;
-				st.locks.clear();
-			}
 			if (st.locks.has(axis)) st.locks.delete(axis);
 			else st.locks.add(axis);
 			gesture.refresh();

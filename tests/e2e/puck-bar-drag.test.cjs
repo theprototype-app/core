@@ -2,8 +2,7 @@
 // strip's) Move / Rotate / Resize button starts with the lock the person can SEE on the puck's axis chips
 // (Y = along Y only, XZ = on that plane, Rotate about the locked axis) and the readout names it. No chip lit =
 // exactly the old start (the view plane). A lock that is not on screen never acts: another gizmo style clears
-// it at once, so a press-drag there is the view plane and the puck comes back with no chip lit. A lock key typed
-// during a seeded drag replaces the chip's lock (desktop).
+// it at once, so a press-drag there is the view plane and the puck comes back with no chip lit.
 // Viewports: HONOR unfolded emulation 770x850 (hasTouch, coarse, real CDP touch) and desktop 1280x800 (mouse).
 // Red on v1.90.0 (the drag started with no locks: 'Move · view plane' while the Y chip was lit).
 // Run: APP_URL=https://theprototype.app:<port>/ node tests/e2e/puck-bar-drag.test.cjs   (VPS=unfolded,desktop)
@@ -130,11 +129,23 @@ h.run(async () => {
 			await page.waitForTimeout(500);
 			return { b, line };
 		};
-		const pick = async (axis) => {
-			await page.waitForTimeout(400);
-			const c = (await chipBoxes(page)).find((x) => x.axis === axis);
-			if (c) await press(c);
-			return !!c;
+		/** press a chip once the row stands still (it follows the gizmo), until the store says the wanted lock
+		 * @param {string} axis @param {string|null} want */
+		const pick = async (axis, want) => {
+			for (let tries = 0; tries < 3; tries++) {
+				let all = await chipBoxes(page);
+				for (let i = 0; i < 20; i++) {
+					await page.waitForTimeout(200);
+					const again = await chipBoxes(page);
+					const still = again.length === all.length && again.every((b, k) => Math.abs(b.x - all[k].x) < 1 && Math.abs(b.y - all[k].y) < 1);
+					all = again;
+					if (still && all.length) break;
+				}
+				const c = all.find((x) => x.axis === axis);
+				if (c) await press(c);
+				if ((await chipState(page)).lock === want) return true;
+			}
+			return false;
 		};
 
 		await page.evaluate(() => window.__tp.test.v1.commandsHandler.sceneCommand('/create box'));
@@ -153,7 +164,7 @@ h.run(async () => {
 		h.check(!!btn && (await chipState(page)).row, `${L}.0b premise: the chips row and a Move button to press on (${JSON.stringify(btn)})`);
 
 		// 1 Y chip + press-drag from Move: along Y only, the readout names Y
-		await pick('Y');
+		await pick('Y', 'Y');
 		let st = await chipState(page);
 		let a = await pose(page, boxId);
 		let r = await barDrag('translate', 30, -260);
@@ -163,7 +174,7 @@ h.run(async () => {
 		await setPose(page, boxId, home);
 
 		// 2 a plane chip: XZ keeps the height
-		await pick('XZ');
+		await pick('XZ', 'XZ');
 		st = await chipState(page);
 		a = await pose(page, boxId);
 		r = await barDrag('translate', 90, -200);
@@ -172,7 +183,7 @@ h.run(async () => {
 		await setPose(page, boxId, home);
 
 		// 3 Rotate about the locked axis: Y chip + press-drag from Rotate turns about Y only
-		await pick('Y');
+		await pick('Y', 'Y');
 		st = await chipState(page);
 		a = await pose(page, boxId);
 		r = await barDrag('rotate', 160, -200);
@@ -181,16 +192,8 @@ h.run(async () => {
 		h.check(st.lock === 'Y' && turned && Math.abs(q[0]) < 1e-4 && Math.abs(q[2]) < 1e-4 && r.line?.locks === 'y', `${L}.3 Y chip lit, press-drag from Rotate: turns about Y only (q ${fmt(q)}, ${JSON.stringify(r.line)})`);
 		await setPose(page, boxId, home);
 
-		// 4 a lock key during a seeded drag replaces the chip's lock (desktop: a keyboard)
-		if (!vp.touch) {
-			a = await pose(page, boxId);
-			r = await barDrag('translate', 60, -200, 'x');
-			h.check(r.line?.before?.locks === 'y' && r.line?.after?.locks === 'x', `${L}.4 X typed during a Y-seeded drag replaces the lock (${JSON.stringify(r.line)})`);
-			await setPose(page, boxId, home);
-		}
-
 		// 5 the same chip again = no lock: the old start, the view plane
-		await pick('Y');
+		await pick('Y', null);
 		st = await chipState(page);
 		a = await pose(page, boxId);
 		r = await barDrag('translate', 60, -200);
@@ -199,7 +202,7 @@ h.run(async () => {
 		await setPose(page, boxId, home);
 
 		// 6 a lock that is not on screen never acts: Y on the puck, switch to all-in-one -> view plane; back -> no chip lit
-		await pick('Y');
+		await pick('Y', 'Y');
 		const before = await chipState(page);
 		await page.evaluate(async () => (await window.__tp.test.v1.gizmoPrefs).gizmoStyle.set('A'));
 		await page.waitForTimeout(600);

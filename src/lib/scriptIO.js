@@ -20,10 +20,12 @@
  * 2.0-n3c (planner Q3): the SCRIPT api's contract number, as `api.version` inside a Script node / behaviour.
  * 1 (absent) = object, raycast, keys, spawn. 2 = + `self()` (this node's id) and `stamp(input)` (the newest
  * trigger stamp on one of this node's inputs, synced seconds, null = never). Probe: `(api.version ?? 1) >= 2`.
+ * 3 (96 R2, additive) = + the bones of the object an effect runs on: `bone(name)`, `bones()`, `ik({chain, target,
+ * pole})`, and what a walk reads: `ground(point | points)` and `motion()`. Probe: `(api.version ?? 1) >= 3`.
  * The sandbox guest's api (sandbox/scripts.js SCRIPT_PRELUDE) carries the same literal; scriptApiVersion.test.js
  * holds the two together.
  */
-export const SCRIPT_API_VERSION = 2;
+export const SCRIPT_API_VERSION = 3;
 export const SCRIPT_INPUT_TYPES = ['number', 'boolean', 'vector3', 'color', 'object', 'event', 'any'];
 // 2.0-n3c: 'any' hands the code the RAW wired value (text, a list, a number) and `undefined` when
 // nothing is wired and nothing is dialled — what a converted HUD Text's value and a converted

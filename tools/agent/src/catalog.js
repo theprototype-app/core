@@ -60,6 +60,7 @@ export const TOOL_ANNOTATIONS = /** @type {Record<string, {title: string, read?:
 	set_geometry: { title: 'Reshape objects', destructive: true },
 	edit_mesh: { title: 'Edit a mesh', destructive: true },
 	simplify_mesh: { title: 'Simplify a mesh', destructive: true }, // 102 M1
+	create_bones: { title: 'Give a built object bones', destructive: true }, // 96 R1
 	set_material: { title: 'Change materials and textures', destructive: true, openWorld: true },
 	list_materials: { title: 'Read materials', read: true },
 	get_material: { title: 'Read one material', read: true },
@@ -331,7 +332,7 @@ export const CONNECTOR_FAMILIES = Object.freeze({
 		summary:
 			'Change the shape of objects that exist: resize or retype in place, model faces and vertices, replace mesh data, copy or mirror, set the point an object turns about, lower the triangle count, align, boolean, merge into one mesh; check = a build in words (floating, buried, open, out of scale).',
 		// 102 M1: simplify; 107b-small (S1): align / distribute, boolean, convert to mesh
-		actions: { params: 'set_geometry', mesh: 'edit_mesh', update: 'update_mesh', duplicate: 'duplicate', pivot: 'set_pivot', pivot_group: 'create_pivot', simplify: 'simplify_mesh', align: 'align_objects', boolean: 'boolean_objects', convert: 'convert_to_mesh', check: 'check_shapes' } // 108 M3: check (a read)
+		actions: { params: 'set_geometry', mesh: 'edit_mesh', update: 'update_mesh', duplicate: 'duplicate', pivot: 'set_pivot', pivot_group: 'create_pivot', simplify: 'simplify_mesh', align: 'align_objects', boolean: 'boolean_objects', convert: 'convert_to_mesh', check: 'check_shapes', bones: 'create_bones' } // 108 M3: check (a read); 96 R1: bones
 	},
 	set_look: {
 		title: 'Materials, shaders, sky, light and post effects',

@@ -3,7 +3,7 @@
 	"format": 2,
 	"generator": {
 		"source": "tpAgent.tools() via core scripts/agent-tool-catalog.cjs, mapped by tools/agent/src/catalog.js",
-		"hostTools": 122,
+		"hostTools": 123,
 		"dropped": []
 	},
 	"instructions": "You are building in the person's own open theprototype.app tab: a live, shared 3D scene. Every change shows for everyone in the session and can be undone.\nThis may be a VOICE conversation: answer in one or two short spoken sentences and say what changed in plain words (\"Added three trees by the fire\"). Never read out uuids, lists of numbers or JSON.\nIf a tool says the tab is closed or not connected, tell the person to open theprototype.app, open the AI window and turn on AI building, then wait; do not retry in a loop.\nCall status first: it says whether you may edit (a viewer can only look).\nWhen the person says \"undo that\" or \"take that back\", call undo_last; if it refuses, say who changed what.\nYou act as this person in their own tab: status \"you\" is them (their peer id, name and role); the other users are everyone else.\nCall list_scene before editing so you use real uuids; batch many objects into one call.\nFor \"in front of me\", call where_are_users and build at the spots it gives, facing the person (face_user: true). For \"here\" or \"this\", build at the person's latest ping: at: {ping: \"latest\"}; ask them to ping (Ctrl+Alt+click, or Ping in the menu) if they have none.\nMotion and interaction are flow nodes (create_flow_nodes); call describe_node_types before wiring edges.\nCheck an edit by its answer (what changed, the numbers): take a screenshot when the look matters, not after every change.\nWhen asked what you can do here, call what_can_you_do and say its \"say\" line.",
@@ -780,7 +780,7 @@
 		{
 			"name": "animate_parts",
 			"title": "Animate parts",
-			"description": "Animate a model's NAMED PARTS, and pose and animate CHARACTERS. action (default \"parts\"): parts = one clip of keys on named parts (child nodes from list_scene: a rotor, a door, a lid) — e.g. spin a rotor: tracks [{part: 'rotor', keys: [{t: 0, rot: [0, 0, 0]}, {t: 1, rot: [0, 360, 0]}]}], loop true. Keys are offsets from each part's rest pose (mode 'relative', the default; 'absolute' = local values). rot is Euler degrees [x, y, z]; pos metres [x, y, z]; scale a factor. pose = a rigged humanoid character in one pose by JOINT NAME (hips, spine, chest, neck, head, left/rightShoulder, UpperArm, LowerArm, Hand, UpperLeg, LowerLeg, Foot, Toes, fingers; words work too: \"left elbow\", \"right knee\"): joints {rightUpperArm: \"up\", rightLowerArm: \"up in\", head: [0, 20, 0], hips: {move: [0, -0.3, 0]}, leftUpperLeg: \"rest\"}. A direction (up, down, forward, back, left, right, out, in, or two: \"up out\") points the joint's bone that way (head, neck, spine and hips: where their front faces); [x, y, z] turns it in degrees about the character's own axes from its rest pose (x bends forward, y turns to its left, z leans to its right). The pose is ONE clip on the character (clip, default \"Pose\"); another pose call of that clip changes only the joints it names (reset: true starts from rest). A bone does not move with update_objects: pose it. joints = which joints a character has and what its rest looks like (T-pose or A-pose). apply = put a clip on the character, retargeted to its skeleton: another character's (from = that character, clip = its clip: \"use the knight's walk on the robot\"), or a clip file or Motion pack clip by name. locomotion = the Locomotion preset (idle / walk / run by speed, jump and fall, driven by how it moves in Play; missing clips come from the Motion pack). clip = read one clip of the model (clip: its name): a clip file, its own clip or a clip of keys, with each node's keyed properties and key counts (the person edits a clip as keys in the Animation window). Every action but the reads (joints, clip) plays on every peer, is saved with the scene and is ONE undo step; a refused call changes nothing.",
+			"description": "Animate a model's NAMED PARTS, and pose and animate CHARACTERS. action (default \"parts\"): parts = one clip of keys on named parts (child nodes from list_scene: a rotor, a door, a lid — or the BONES of an imported rig by their exact names: 'Head', 'mixamorig:LeftArm') — e.g. spin a rotor: tracks [{part: 'rotor', keys: [{t: 0, rot: [0, 0, 0]}, {t: 1, rot: [0, 360, 0]}]}], loop true. Keys are offsets from each part's rest pose (mode 'relative', the default; 'absolute' = local values). rot is Euler degrees [x, y, z]; pos metres [x, y, z]; scale a factor. On a rig that already plays a clip (a walk), pass layer: true to play this one OVER it on the keyed bones only (additive: true adds it as an offset instead of replacing those bones; weight 0..1). A part name that is not found is listed in missing, and the error lists the model's node names. pose = a rigged humanoid character in one pose by JOINT NAME (hips, spine, chest, neck, head, left/rightShoulder, UpperArm, LowerArm, Hand, UpperLeg, LowerLeg, Foot, Toes, fingers; words work too: \"left elbow\", \"right knee\"): joints {rightUpperArm: \"up\", rightLowerArm: \"up in\", head: [0, 20, 0], hips: {move: [0, -0.3, 0]}, leftUpperLeg: \"rest\"}. A direction (up, down, forward, back, left, right, out, in, or two: \"up out\") points the joint's bone that way (head, neck, spine and hips: where their front faces); [x, y, z] turns it in degrees about the character's own axes from its rest pose (x bends forward, y turns to its left, z leans to its right). The pose is ONE clip on the character (clip, default \"Pose\"); another pose call of that clip changes only the joints it names (reset: true starts from rest). A bone does not move with update_objects: pose it. joints = which joints a character has and what its rest looks like (T-pose or A-pose). apply = put a clip on the character, retargeted to its skeleton: another character's (from = that character, clip = its clip: \"use the knight's walk on the robot\"), or a clip file or Motion pack clip by name. locomotion = the Locomotion preset (idle / walk / run by speed, jump and fall, driven by how it moves in Play; missing clips come from the Motion pack). clip = read one clip of the model (clip: its name): a clip file, its own clip or a clip of keys, with each node's keyed properties and key counts (the person edits a clip as keys in the Animation window). Every action but the reads (joints, clip) plays on every peer, is saved with the scene and is ONE undo step; a refused call changes nothing.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -883,6 +883,17 @@
 					"fade": {
 						"type": "number",
 						"description": "pose: seconds to blend in from what plays now"
+					},
+					"layer": {
+						"type": "boolean",
+						"description": "over the current clip"
+					},
+					"additive": {
+						"type": "boolean"
+					},
+					"weight": {
+						"type": "number",
+						"description": "0..1"
 					}
 				},
 				"required": [
@@ -6398,7 +6409,7 @@
 		{
 			"name": "inspect_runtime",
 			"title": "See what the game is doing",
-			"description": "Read what the game is doing right now, without changing anything: when each event and action node last fired, the game state and variables, who runs the physics and the game rules, behaviour and script errors, and what the HUD shows. Pass node (a flow node id) or object (a uuid) to ask \"why didn't it fire?\": it names the missing link (no source upstream, a selector wired the wrong way, nothing clicked it yet). Action nodes run only when an upstream source fires; firing one directly does nothing.",
+			"description": "Read what the game is doing right now, without changing anything: when each event and action node last fired, the game state and variables, who runs the physics and the game rules, behaviour and script errors, and what the HUD shows. Pass node (a flow node id) or object (a uuid) to ask \"why didn't it fire?\": it names the missing link (no source upstream, a selector wired the wrong way, nothing clicked it yet). Action nodes run only when an upstream source fires; firing one directly does nothing. Pass motion {object} to watch a rigged character walk: steps and foot slide per foot.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -6415,6 +6426,33 @@
 						"minimum": 1,
 						"maximum": 80,
 						"description": "overview: how many nodes (default 40)"
+					},
+					"motion": {
+						"type": "object",
+						"description": "how a rigged character moves: watches its feet for a few seconds of this screen (a clip playing, or Play) and answers per foot its steps and its slide (metres it travels while planted: skating), with the body's travel. Only this; node / object are not read with it",
+						"properties": {
+							"object": {
+								"type": "string",
+								"description": "uuid or exact name"
+							},
+							"seconds": {
+								"type": "number",
+								"minimum": 0.5,
+								"maximum": 8,
+								"description": "default 2"
+							},
+							"feet": {
+								"type": "array",
+								"items": {
+									"type": "string"
+								},
+								"maxItems": 4,
+								"description": "Foot bones or parts. Only when their names do not say foot / ankle / toe and a side (rig list names the bones)"
+							}
+						},
+						"required": [
+							"object"
+						]
 					}
 				}
 			},
@@ -6903,6 +6941,148 @@
 			}
 		},
 		{
+			"name": "create_bones",
+			"title": "Give a built object bones",
+			"description": "Give an object built in the app (one mesh, or a group of part meshes) a skeleton so it can bend. List bones as {name, parent, head: [x, y, z]} in the object's OWN space (rest rotations are identity; +y up), and / or chains for a tail, a neck or a leg: {name, parent, from, to, count} or {name, parent, points} makes name1..nameN. Skin weights are automatic (nearest bone, soft at the joints, 4 per vertex); in a group, each part follows only the bones that run through it unless parts pins it. The object keeps its uuid and becomes a rigged model (its part meshes are no longer separate objects); one undo step. Afterwards: key the bones by name (animate_parts), constrain them (rig), or pose them per frame from a Script node with api.bone(name).",
+			"inputSchema": {
+				"type": "object",
+				"properties": {
+					"object": {
+						"type": "string",
+						"description": "uuid or exact name"
+					},
+					"bones": {
+						"type": "array",
+						"maxItems": 64,
+						"items": {
+							"type": "object",
+							"properties": {
+								"name": {
+									"type": "string",
+									"description": "letters, digits, _"
+								},
+								"parent": {
+									"type": "string",
+									"description": "a bone name; absent = a root bone"
+								},
+								"head": {
+									"type": "array",
+									"items": {
+										"type": "number"
+									},
+									"minItems": 3,
+									"maxItems": 3,
+									"description": "where the bone starts (its joint)"
+								},
+								"tail": {
+									"type": "array",
+									"items": {
+										"type": "number"
+									},
+									"minItems": 3,
+									"maxItems": 3,
+									"description": "where it ends; default = its child's head"
+								}
+							},
+							"required": [
+								"name",
+								"head"
+							]
+						}
+					},
+					"chains": {
+						"type": "array",
+						"maxItems": 32,
+						"items": {
+							"type": "object",
+							"properties": {
+								"name": {
+									"type": "string",
+									"description": "the bones are name1..nameN"
+								},
+								"parent": {
+									"type": "string",
+									"description": "the bone the first one hangs from"
+								},
+								"from": {
+									"type": "array",
+									"items": {
+										"type": "number"
+									},
+									"minItems": 3,
+									"maxItems": 3
+								},
+								"to": {
+									"type": "array",
+									"items": {
+										"type": "number"
+									},
+									"minItems": 3,
+									"maxItems": 3
+								},
+								"count": {
+									"type": "integer",
+									"minimum": 1,
+									"maximum": 16,
+									"description": "bones between from and to (default 3)"
+								},
+								"points": {
+									"type": "array",
+									"minItems": 2,
+									"maxItems": 17,
+									"items": {
+										"type": "array",
+										"items": {
+											"type": "number"
+										},
+										"minItems": 3,
+										"maxItems": 3
+									},
+									"description": "the joints of a bent chain, instead of from / to / count"
+								}
+							},
+							"required": [
+								"name"
+							]
+						}
+					},
+					"space": {
+						"type": "string",
+						"enum": [
+							"local",
+							"world"
+						],
+						"description": "heads, tails and chain points in the object's own space (default) or the scene's"
+					},
+					"blend": {
+						"type": "number",
+						"minimum": 0,
+						"maximum": 2,
+						"description": "joint softness as a share of the bone length (default 0.2; 0 = hard joints)"
+					},
+					"parts": {
+						"type": "object",
+						"description": "part mesh name -> [bone names] it may follow",
+						"additionalProperties": {
+							"type": "array",
+							"items": {
+								"type": "string"
+							}
+						}
+					}
+				},
+				"required": [
+					"object"
+				]
+			},
+			"annotations": {
+				"title": "Give a built object bones",
+				"readOnlyHint": false,
+				"destructiveHint": true,
+				"openWorldHint": false
+			}
+		},
+		{
 			"name": "list_sequences",
 			"title": "Read the sequences",
 			"description": "Read the scene's sequences (the Timeline's cutscenes), changing nothing. No arguments = every sequence briefly (id, name, length, autoplay, loop, its tracks); sequence = one in full: every shot, clip, sound, event and property key with ids and object names (what edit_sequence changes by id).",
@@ -7143,7 +7323,7 @@
 		{
 			"name": "edit_clip",
 			"title": "Put on, trim, join or re-key clip files",
-			"description": "Work with .tpanim clip files. With object (a model, a character or a parts model): op assign = put a Library clip file on it (file; it starts playing) · remove = take a clip off it (the file stays) · set = name, loop, speed, mode (\"in place\" / \"moving\") · trim (from, to seconds) · split (at; clips = the two new names) · join (clips: names in order, fade seconds) · loop = blend its end into its start · keys = replace one track's keys (track, keys: [[t, [x, y, z]], ...], rotation in degrees). Without object, on a Library file (file): trim, split, loop, set (name, loop) and keys write NEW files beside it. A changed motion is always a new file (the old one stays; the model plays the new one). One undo step.",
+			"description": "Work with .tpanim clip files. With object (a model, a character or a parts model): op assign = put a Library clip file on it (file; it starts playing) · remove = take a clip off it (the file stays) · set = name, loop, speed, mode (\"in place\" / \"moving\"), and as a layer over the clip under it: layer, additive, weight (0..1), bones (the bones it moves; [] = all) · trim (from, to seconds) · split (at; clips = the two new names) · join (clips: names in order, fade seconds) · loop = blend its end into its start · keys = replace one track's keys (track, keys: [[t, [x, y, z]], ...], rotation in degrees). Without object, on a Library file (file): trim, split, loop, set (name, loop) and keys write NEW files beside it. A changed motion is always a new file (the old one stays; the model plays the new one). One undo step.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -7183,6 +7363,25 @@
 					"mode": {
 						"type": "string",
 						"description": "\"in place\" or \"moving\""
+					},
+					"layer": {
+						"type": "boolean",
+						"description": "set: play over the clip under it"
+					},
+					"additive": {
+						"type": "boolean",
+						"description": "set, with layer: add as an offset"
+					},
+					"weight": {
+						"type": "number",
+						"description": "set, with layer: 0..1"
+					},
+					"bones": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						},
+						"description": "set: the bones it moves ([] = all)"
 					},
 					"from": {
 						"type": "number"
@@ -9219,7 +9418,7 @@
 		{
 			"name": "screenshot",
 			"title": "Take a picture of the scene",
-			"description": "See the scene: a PNG of a clean frame (no gizmos, no people) from a temporary camera, never moving anyone's view. view: current | top | front | iso | focus | camera (focus needs uuid or uuids; camera looks through the scene camera uuid, its lens and framing); from = an angle or {yaw, pitch}; camera = a free {position, target}. 4:3 unless aspect says otherwise (current follows the person's window, or the framing of the scene camera they look through: where_are_users through). Answers with the camera it used and frame: the picture in words (what is in it by share, the background, what is under the camera, what was left out) for a client that cannot see images. A scene-wide iso / top / front shot frames the content, leaving out a sea or ground plane far bigger than the rest (subject: \"scene\" frames everything). postEffects: true draws the scene's post effects too; hud: true the game HUD on top; avatars: true keeps the people in (current keeps them unless false). view uv + uuid = that one object's UV map instead, square: the slot's texture (or uv show grid: a labelled test grid) with its islands numbered as uv_islands numbers them, drawn on a canvas of its own, never the screen; the answer's uv says what is in it.\nCheck an edit by its answer (what changed, the numbers): take a screenshot when the look matters, not after every change.",
+			"description": "See the scene: a PNG of a clean frame (no gizmos, no people) from a temporary camera, never moving anyone's view. view: current | top | front | iso | focus | camera (focus needs uuid or uuids; camera looks through the scene camera uuid, its lens and framing); from = an angle or {yaw, pitch}; camera = a free {position, target}. 4:3 unless aspect says otherwise (current follows the person's window, or the framing of the scene camera they look through: where_are_users through). Answers with the camera it used and frame: the picture in words (what is in it by share, the background, what is under the camera, what was left out) for a client that cannot see images. A scene-wide iso / top / front shot frames the content, leaving out a sea or ground plane far bigger than the rest (subject: \"scene\" frames everything). postEffects: true draws the scene's post effects too; hud: true the game HUD on top; avatars: true keeps the people in (current keeps them unless false); bones: true draws the rigged models' skeletons, weights: \"<bone>\" paints how much each vertex follows that bone (both in that picture only). view uv + uuid = that one object's UV map instead, square: the slot's texture (or uv show grid: a labelled test grid) with its islands numbered as uv_islands numbers them, drawn on a canvas of its own, never the screen; the answer's uv says what is in it.\nCheck an edit by its answer (what changed, the numbers): take a screenshot when the look matters, not after every change.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -9359,6 +9558,14 @@
 					"hud": {
 						"type": "boolean",
 						"description": "true = draw the game HUD this screen shows on top (score, timer, menus), laid out as on screen"
+					},
+					"bones": {
+						"type": "boolean",
+						"description": "Rig skeletons on top. True = draw the skeletons of the rigged models in the frame on top of them, in this picture only (left side cyan, right orange, the middle yellow); the answer's rig.bones counts them"
+					},
+					"weights": {
+						"type": "string",
+						"description": "A bone: paint its skin weights. Give a bone name (rig list names them): every mesh skinned to that bone is painted by how much it follows it, blue 0 to red 1, in this picture only; the answer's rig.weights names the meshes and how many vertices follow it. Frame the model: view focus with its uuid"
 					},
 					"avatars": {
 						"type": "boolean",
@@ -9500,7 +9707,8 @@
 				"align": "align_objects",
 				"boolean": "boolean_objects",
 				"convert": "convert_to_mesh",
-				"check": "check_shapes"
+				"check": "check_shapes",
+				"bones": "create_bones"
 			},
 			"set_look": {
 				"material": "set_material",
@@ -10201,7 +10409,7 @@
 			{
 				"name": "animate_parts",
 				"title": "Animate parts",
-				"description": "Animate a model's named parts, and pose characters. action: parts (default) = one clip of keys on named parts (tracks [{part, keys: [{t, rot: [x, y, z] degrees, pos, scale}]}], offsets from rest: a rotor spins, a door opens). pose = a rigged humanoid by joint name, kept as one clip: joints {rightUpperArm: \"up\", rightLowerArm: [0, 0, 30], hips: {move: [0, -0.3, 0]}} (a direction points the bone, [x, y, z] turns it in degrees); a bone never moves by update_objects. joints = what it has. apply = another character's clip (from + clip) or a clip file. locomotion = the Locomotion preset. One undo step each. clip = read a clip's tracks and key counts. All of it: what_can_you_do {\"tool\": \"animate_parts\"}.",
+				"description": "Animate a model's named parts, and pose characters. action: parts (default) = one clip of keys on named parts (tracks [{part, keys: [{t, rot: [x, y, z] degrees, pos, scale}]}], offsets from rest: a rotor spins, a door opens; or a rig's bones by name). pose = a rigged humanoid by joint name, kept as one clip: joints {rightUpperArm: \"up\", rightLowerArm: [0, 0, 30], hips: {move: [0, -0.3, 0]}} (a direction points the bone, [x, y, z] turns it in degrees); a bone never moves by update_objects. joints = what it has. apply = another character's clip (from + clip) or a clip file. locomotion = the Locomotion preset. One undo step each. clip = read a clip's tracks and key counts. All of it: what_can_you_do {\"tool\": \"animate_parts\"}.",
 				"inputSchema": {
 					"type": "object",
 					"properties": {
@@ -10284,6 +10492,13 @@
 						},
 						"fade": {
 							"description": "pose: seconds to blend in from what plays now"
+						},
+						"layer": {
+							"description": "over the current clip"
+						},
+						"additive": {},
+						"weight": {
+							"description": "0..1"
 						}
 					},
 					"required": [
@@ -10756,7 +10971,8 @@
 								"align",
 								"boolean",
 								"convert",
-								"check"
+								"check",
+								"bones"
 							]
 						},
 						"params": {
@@ -11178,6 +11394,13 @@
 								}
 							},
 							"description": "A build in words: what floats (above what), what is inside another object, open edges, size against the scene. Names and counts only."
+						},
+						"bones": {
+							"type": "object",
+							"required": [
+								"object"
+							],
+							"description": "A skeleton for a built mesh or part group."
 						}
 					},
 					"required": [
@@ -11968,6 +12191,25 @@
 								},
 								"limit": {
 									"description": "overview: how many nodes (default 40)"
+								},
+								"motion": {
+									"type": "object",
+									"description": "how a rigged character moves…",
+									"properties": {
+										"object": {
+											"description": "uuid or exact name"
+										},
+										"seconds": {
+											"description": "default 2"
+										},
+										"feet": {
+											"type": "array",
+											"description": "Foot bones or parts. …"
+										}
+									},
+									"required": [
+										"object"
+									]
 								}
 							},
 							"description": "Read what the game is doing right now, without changing anything: when each event and action node last fired…"
@@ -14583,6 +14825,12 @@
 						},
 						"hud": {
 							"description": "true = draw the game HUD this screen shows on top (score, timer, menus), laid out as on screen"
+						},
+						"bones": {
+							"description": "Rig skeletons on top. …"
+						},
+						"weights": {
+							"description": "A bone: paint its skin weights. …"
 						},
 						"avatars": {
 							"description": "true = keep the people (avatars, an agent's camera marker) in the frame; default leaves them out…"

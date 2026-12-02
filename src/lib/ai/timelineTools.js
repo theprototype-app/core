@@ -97,7 +97,7 @@ export const TIMELINE_AI_TOOLS = [
 	),
 	fn(
 		'edit_clip',
-		'Work with .tpanim clip files. With object (a model, a character or a parts model): op assign = put a Library clip file on it (file; it starts playing) · remove = take a clip off it (the file stays) · set = name, loop, speed, mode ("in place" / "moving") · trim (from, to seconds) · split (at; clips = the two new names) · join (clips: names in order, fade seconds) · loop = blend its end into its start · keys = replace one track\'s keys (track, keys: [[t, [x, y, z]], ...], rotation in degrees). Without object, on a Library file (file): trim, split, loop, set (name, loop) and keys write NEW files beside it. A changed motion is always a new file (the old one stays; the model plays the new one). One undo step.',
+		'Work with .tpanim clip files. With object (a model, a character or a parts model): op assign = put a Library clip file on it (file; it starts playing) · remove = take a clip off it (the file stays) · set = name, loop, speed, mode ("in place" / "moving"), and as a layer over the clip under it: layer, additive, weight (0..1), bones (the bones it moves; [] = all) · trim (from, to seconds) · split (at; clips = the two new names) · join (clips: names in order, fade seconds) · loop = blend its end into its start · keys = replace one track\'s keys (track, keys: [[t, [x, y, z]], ...], rotation in degrees). Without object, on a Library file (file): trim, split, loop, set (name, loop) and keys write NEW files beside it. A changed motion is always a new file (the old one stays; the model plays the new one). One undo step.',
 		{
 			op: { type: 'string', enum: ['assign', 'remove', 'set', 'trim', 'split', 'join', 'loop', 'keys'] },
 			object: { type: 'string' },
@@ -107,6 +107,10 @@ export const TIMELINE_AI_TOOLS = [
 			loop: { type: 'boolean' },
 			speed: { type: 'number' },
 			mode: { type: 'string', description: '"in place" or "moving"' },
+			layer: { type: 'boolean', description: 'set: play over the clip under it' },
+			additive: { type: 'boolean', description: 'set, with layer: add as an offset' },
+			weight: { type: 'number', description: 'set, with layer: 0..1' },
+			bones: { type: 'array', items: { type: 'string' }, description: 'set: the bones it moves ([] = all)' },
 			from: { type: 'number' },
 			to: { type: 'number' },
 			at: { type: 'number' },

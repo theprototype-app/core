@@ -9,6 +9,7 @@ import { peers, showToast } from '../stores/appStore';
 import { registerHistoryKind, recordEntry } from './history';
 import { runtimeNow } from './moduleSDK';
 import { normalizeBehavior } from './behaviorCore';
+import { normalizeLayerFields, layersOf, poseLayers, stopLayers } from './tpanim/clipLayers.js';
 
 // Animated imports (GLTF/GLB and, since 17-D2, FBX). Rigs cannot survive the
 // per-node GLTF sync (bones are children and the exporter round-trip is lossy),
@@ -29,7 +30,7 @@ export const animatedObjects = writable({});
 const fileBytes = new Map();
 /** @type {Map<string, 'gltf'|'fbx'|'vrm'>} rootUuid -> which parser those bytes need */
 const fileKinds = new Map();
-/** @type {Map<string, {mixer: any, actions: Record<string, any>, durations: Record<string, number>, rest?: Map<any, {p: number[], q: number[], s: number[]}>, assets?: Record<string, string>, clipSpeed?: Record<string, number>, clipOnce?: Record<string, boolean>, assetKeys?: Record<string, string>, embeddedOff?: boolean, embedded?: string[], stashed?: Record<string, any>, parts?: boolean, nodeCount?: number, born?: number}>} */
+/** @type {Map<string, {mixer: any, actions: Record<string, any>, durations: Record<string, number>, rest?: Map<any, {p: number[], q: number[], s: number[]}>, assets?: Record<string, string>, clipSpeed?: Record<string, number>, clipOnce?: Record<string, boolean>, layers?: {name: string, weight: number, additive: boolean, speed: number}[], assetKeys?: Record<string, string>, embeddedOff?: boolean, embedded?: string[], stashed?: Record<string, any>, parts?: boolean, nodeCount?: number, born?: number}>} */
 const mixers = new Map();
 
 // ---- 57 M2: a rig's REST POSE, and clips computed on this peer ---------------------------
@@ -238,7 +239,7 @@ const MAX_CLIP_REFS = 64;
 
 /**
  * The clip refs on a root, normalized (hash + name strings, deduped by hash, capped).
- * @param {any} root @returns {{hash: string, name: string, speed?: number, loop?: boolean, mode?: 'inplace'|'moving'}[]}
+ * @param {any} root @returns {{hash: string, name: string, speed?: number, loop?: boolean, mode?: 'inplace'|'moving', mask?: string[], additive?: boolean, layer?: boolean, weight?: number}[]}
  */
 export function clipRefsOf(root) {
 	return normalizeClipRefs(root?.userData?.clipRefs);
@@ -260,6 +261,8 @@ export function normalizeClipRefs(raw) {
 		if (typeof r.loop === 'boolean') ref.loop = r.loop;
 		// 57 M3: In place / Moving per clip on this model (absent = what the file says)
 		if (r.mode === 'inplace' || r.mode === 'moving') ref.mode = r.mode;
+		// 96 R5: per-bone mask / additive / layer / weight (absent = a plain ref, byte for byte)
+		normalizeLayerFields(r, ref);
 		out.push(ref);
 		if (out.length >= MAX_CLIP_REFS) break;
 	}
@@ -721,6 +724,20 @@ export function animatedImportPayload(uuid) {
 	return fileBytes.get(uuid) ?? null;
 }
 
+
+// 96 R1: `userData.builtBones` is the row create_bones leaves on a rig it built (rig/bonesCore.js, which stays
+// off the boot graph: only the number is repeated here, and bonesCore.test.js holds the two together). A row a
+// NEWER app wrote is kept exactly as it is (nothing here rewrites it) and said once per tab.
+const BUILT_BONES_KNOWN = 1;
+let saidNewerBones = false;
+/** @param {any} root */
+function noteBuiltBones(root) {
+	const v = Number(root?.userData?.builtBones?.v);
+	if (!(v > BUILT_BONES_KNOWN) || saidNewerBones) return;
+	saidNewerBones = true;
+	showToast('A skeleton in this scene was made with a newer version of theprototype.app — it is kept as it is, and may move differently here. Reload to update.');
+}
+
 /**
  * Track an imported animated root: keep bytes, build the mixer. 33 P2: NOTHING AUTOPLAYS
  * any more — placing an animated GLB used to start (and loop) its FIRST clip at once, which
@@ -731,6 +748,7 @@ export function animatedImportPayload(uuid) {
  * @param {'gltf'|'fbx'|'vrm'} [kind] which parser those bytes need (default gltf; 57 M4 vrm)
  */
 export function registerAnimatedImport(root, animations, bytes, kind = 'gltf') {
+	noteBuiltBones(root);
 	fileBytes.set(root.uuid, bytes);
 	fileKinds.set(root.uuid, kind);
 	restRows.set(root.uuid, captureRestRows(root));
@@ -830,6 +848,38 @@ export function dropProceduralBehavior(uuid) {
 	dropAnimatedImport(uuid);
 }
 
+/**
+ * 96 R5: the uuid of the animated model `object` is a PART of (a bone, a named node — never the
+ * model's own root), or null. A flow effect on such a part runs in the pose stage, after the mixer.
+ * @param {any} object @returns {string | null}
+ */
+export function animatedPartRoot(object) {
+	if (!mixers.size) return null;
+	for (let o = object?.parent; o; o = o.parent) if (mixers.has(o.uuid)) return o.uuid;
+	return null;
+}
+
+/**
+ * 96 union-2 (R5.6): make the mixer WRITE a staged part this frame. The pose stage puts a staged part back on its base
+ * before the mixers (flowRuntime preparePoseStage), but three's PropertyMixer.apply sets a channel only when its mixed
+ * value differs from the last frame's accumulator, so a frame whose clock repeats left the part on its base and the
+ * script added its offset to that (one frame of base + offset). Poisoning both accumulators of the part's bindings makes
+ * the next apply() write; the next frame's comparison is ordinary again. Three internals (0.186), pinned by unit
+ * poseStageWrite. @param {any} mixer @param {any} part
+ */
+export function forceMixerWriteOn(mixer, part) {
+	for (const pm of mixer?._bindings ?? []) {
+		if (pm?.binding?.node !== part || !pm.buffer || !(pm.valueSize > 0)) continue;
+		pm.buffer[pm.valueSize] = NaN;
+		pm.buffer[2 * pm.valueSize] = NaN;
+	}
+}
+/** forceMixerWriteOn for a part of an animated model (its own model's mixer) @param {any} part */
+export function forceMixerWrite(part) {
+	const uuid = animatedPartRoot(part);
+	if (uuid) forceMixerWriteOn(mixers.get(uuid)?.mixer, part);
+}
+
 /** Per-frame from the scene loop: pose = pure function of the synced clock */
 export function tickAnimatedMixers() {
 	const states = get(animatedObjects);
@@ -871,12 +921,24 @@ export function tickAnimatedMixers() {
 				to.setEffectiveWeight(w);
 				to.time = t;
 			}
+			if (record.layers?.length) poseLayers(record, time, new Set([fromName, state.clip])); // 96 R5
 			mixer.update(0);
 			return;
 		}
 		if (from?.isScheduled()) {
 			from.stop();
 			actions[state.clip]?.setEffectiveWeight(1);
+		}
+		// 96 R5: layers play over the clip, each on its own phase of the clock — so the base takes its
+		// time explicitly and the mixer evaluates once (setTime would push every action to `t`)
+		if (record.layers?.length && poseLayers(record, time, new Set([state.clip]))) {
+			const base = actions[state.clip];
+			if (base) {
+				if (!base.isScheduled()) base.play();
+				base.time = t;
+			}
+			mixer.update(0);
+			return;
 		}
 		mixer.setTime(t);
 	});
@@ -1121,13 +1183,17 @@ function applyDriver(record, d, time) {
 	const live = (/** @type {string} */ name) => d.weights[name] > 0 && d.weights[name] >= floor;
 	let sum = 0;
 	for (const name of Object.keys(d.weights)) if (record.actions[name] && live(name)) sum += d.weights[name];
+	/** 96 R5: the clips the blend plays (a layer it does not weigh still plays over it) @type {Set<string>} */
+	const blended = new Set();
+	const layerNames = new Set((record.layers ?? []).map((/** @type {any} */ l) => l.name));
 	for (const [name, action] of Object.entries(record.actions)) {
 		const w = sum > 0 && live(name) ? d.weights[name] / sum : 0;
 		const a = /** @type {any} */ (action);
 		if (w <= 0) {
-			if (a.isScheduled()) a.stop();
+			if (a.isScheduled() && !layerNames.has(name)) a.stop();
 			continue;
 		}
+		blended.add(name);
 		if (!a.isScheduled()) a.play();
 		const duration = record.durations[name] || 1;
 		const rate = (d.rates[name] ?? 1) * (record.clipSpeed?.[name] ?? 1);
@@ -1137,6 +1203,7 @@ function applyDriver(record, d, time) {
 		a.setEffectiveWeight(w);
 		a.time = d.phase[name];
 	}
+	if (record.layers?.length) poseLayers(record, time, blended);
 	record.mixer.update(0);
 }
 
@@ -1153,7 +1220,7 @@ function releaseDriver(uuid, record) {
 
 /**
  * 57 M8: per-clip playback factors from the refs (speed multiplier, play-once) — kept on the record
- * so the tick reads plain numbers. @param {string} uuid @param {{name: string, speed?: number, loop?: boolean}[]} refs
+ * so the tick reads plain numbers. 96 R5: and the LAYERS. @param {string} uuid @param {{name: string, speed?: number, loop?: boolean, layer?: boolean, weight?: number, additive?: boolean}[]} refs
  */
 export function setClipPlayback(uuid, refs) {
 	const record = mixers.get(uuid);
@@ -1168,6 +1235,10 @@ export function setClipPlayback(uuid, refs) {
 	}
 	record.clipSpeed = speed;
 	record.clipOnce = once;
+	// 96 R5: the layers, in ref order (a layer that went stops; poseLayers schedules the rest)
+	const layers = layersOf(refs);
+	for (const old of record.layers ?? []) if (!layers.some((l) => l.name === old.name)) record.actions[old.name]?.stop();
+	record.layers = layers;
 }
 
 /**
@@ -1226,7 +1297,10 @@ export function setAnimationState(uuid, next, replicate = true) {
 		// 57 M3: stop() keeps an action's weight, so one left mid-crossfade would play half-strength
 		record.actions[state.clip]?.setEffectiveWeight(1).play();
 	}
-	if (!state.playing && next.playing === false) record.mixer.setTime(0);
+	if (!state.playing && next.playing === false) {
+		stopLayers(record); // 96 R5: a stopped transport stops its layers too
+		record.mixer.setTime(0);
+	}
 	if (replicate) {
 		/** @type {any} */
 		const peer = get(peers);

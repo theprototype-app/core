@@ -53,7 +53,7 @@ const mA = new THREE.Matrix4();
  * Per (node, object) motion tracking in WORLD space: velocity, speed and turn rate, smoothed so
  * a single jittery frame does not snap a fish around. Keyed per node so two nodes reading one
  * object do not share a clock. LOCAL per peer (every peer converges on the same movers).
- * @type {Map<string, {pos: THREE.Vector3, t: number, vel: THREE.Vector3, speed: number, yaw: number, yawRate: number, quat: THREE.Quaternion | null, phase: number, seen: number}>}
+ * @type {Map<string, {pos: THREE.Vector3, t: number, vel: THREE.Vector3, speed: number, yaw: number, yawRate: number, quat: THREE.Quaternion | null, phase: number, seen: number, dist: number}>}
  */
 const tracks = new Map();
 let frameNo = 0;
@@ -75,7 +75,7 @@ function track(key, object, time) {
 	const p = vA.setFromMatrixPosition(object.matrixWorld);
 	let t = tracks.get(key);
 	if (!t) {
-		t = { pos: p.clone(), t: time, vel: new THREE.Vector3(), speed: 0, yaw: NaN, yawRate: 0, quat: null, phase: 0, seen: frameNo };
+		t = { pos: p.clone(), t: time, vel: new THREE.Vector3(), speed: 0, yaw: NaN, yawRate: 0, quat: null, phase: 0, seen: frameNo, dist: 0 };
 		tracks.set(key, t);
 		return { t, dt: 0 };
 	}
@@ -97,9 +97,55 @@ function track(key, object, time) {
 		if (Number.isFinite(t.yaw)) t.yawRate += (wrapAngle(yaw - t.yaw) / dt - t.yawRate) * damp(4, dt);
 		t.yaw = yaw;
 	} else t.yawRate += (0 - t.yawRate) * damp(4, dt);
+	t.dist += Math.hypot(p.x - t.pos.x, p.z - t.pos.z); // 96 R2: this peer's own odometer (ground distance)
 	t.pos.copy(p);
 	t.t = time;
 	return { t, dt };
+}
+
+// ---- 96 R2: what a script reads as api.motion() ----------------------------------------------
+//
+// ONE SHARED PHASE SOURCE. A gait takes its phase from the distance walked. An odometer each peer
+// integrates for itself starts at 0 whenever that peer arrives, so two peers would show the same
+// animal on different legs. A mover that is a pure function of the shared clock (Follow Path) knows
+// how far it has carried its object without any history, so it PUBLISHES that distance each tick
+// (`travel`), and motionOf hands it out as `distance` with `shared: true`: every peer, a late joiner
+// included, reads the same number at the same shared time. Only an object nothing publishes for
+// (physics, a controller, a drag) falls back to this peer's own odometer, and says so
+// (`shared: false`): take the phase from `time` there.
+
+/** object uuid -> the distance its mover carried it, published this tick @type {Map<string, {d: number, frame: number}>} */
+const travels = new Map();
+
+/** a pure-function mover says how far it has carried `object` @param {any} object @param {number} metres */
+function publishTravel(object, metres) {
+	if (!Number.isFinite(metres)) return;
+	if (travels.size > 2048) travels.clear();
+	travels.set(object.uuid, { d: metres, frame: frameNo });
+}
+
+/**
+ * How `object` is moving, in world space: velocity and speed (smoothed), the heading it FACES
+ * (radians about +Y from +Z), its turn rate, and the ground distance it has travelled (see above).
+ * @param {string} key one tracker per reader (node + object) @param {any} object @param {number} time the effect clock
+ * @returns {{velocity: number[], speed: number, forwardSpeed: number, distance: number, shared: boolean, heading: number, turnRate: number}}
+ */
+export function motionOf(key, object, time) {
+	const { t } = track(key, object, time);
+	const fwd = vB.set(0, 0, 1).transformDirection(object.matrixWorld);
+	const heading = Math.atan2(fwd.x, fwd.z);
+	const pub = travels.get(object.uuid);
+	// published this tick, or last tick when the reader runs before its mover in the graph
+	const shared = !!pub && frameNo - pub.frame <= 1;
+	return {
+		velocity: [t.vel.x, t.vel.y, t.vel.z],
+		speed: Math.hypot(t.vel.x, t.vel.z),
+		forwardSpeed: t.vel.x * Math.sin(heading) + t.vel.z * Math.cos(heading),
+		distance: shared ? /** @type {{d: number}} */ (pub).d : t.dist,
+		shared,
+		heading,
+		turnRate: t.yawRate
+	};
 }
 
 /**
@@ -215,9 +261,13 @@ export function applyFollowPath(object, base, data, time, ctx) {
 	if (!path) return null;
 	const speed = clampNum(data.speed, 0.5, -20, 20);
 	const mode = data.mode === 'pingpong' || data.mode === 'once' ? data.mode : 'loop';
-	const { s, dir } = pathDistance(time, speed, path.total, mode, clampNum(data.offset, 0, 0, 1));
+	const offset = clampNum(data.offset, 0, 0, 1);
+	const { s, dir } = pathDistance(time, speed, path.total, mode, offset);
 	const here = samplePath(path, s);
 	setWorldPos(object, here.p);
+	// 96 R2: how far this rider has come, as the same pure function of the shared clock (a loop and a
+	// ping-pong never stop adding; `once` stops at its end)
+	publishTravel(object, mode === 'once' ? Math.abs(s - offset * path.total) : Math.abs(speed) * Math.max(0, time));
 	const kappa = curvatureAt(path, s);
 	const moving = mode !== 'once' || (s > 0 && s < path.total);
 	const yawRate = moving ? kappa * Math.abs(speed) * dir : 0;
@@ -535,6 +585,7 @@ export function pruneBodyWaves(liveKeys) {
 
 /** put every original material back (a serializer's park, a scene clear) */
 export function resetMotionNodes() {
+	travels.clear();
 	for (const key of [...waves.keys()]) detachWave(key);
 	tracks.clear();
 	pathCache.clear();

@@ -7,7 +7,7 @@ import { cameraShake, screenFlash, hitPause } from './gameFeelFx.js'; // 102b-hu
 import { sessionNow, onSessionClockJump } from './sessionClock'; // 25-E: the synced clock is the SESSION's
 import { elapsedNow } from './scriptElapsed.js';
 import { autostartElapsed, wiredElapsed } from './hudTimerClock.js'; // 92-correct row 1: a leaf
-import { setScriptElapsed } from './sandbox/scripts.js';
+import { setScriptElapsed, restoreScriptBones, setScriptBoneStage } from './sandbox/scripts.js'; // 96 R2: bones a script posed go back each tick
 import { get } from 'svelte/store';
 import { phaseBegin, phaseEnd, PHASE_INPUT, PHASE_FLOW, PHASE_MODULES, PHASE_PHYSICS } from './perf/perfMarks.js'; // 34 PF: an import-free leaf
 import { flowGraphs, mutedFlowObjects, syncedAnimations, flowValues, flowTriggers, SCENE_GRAPH, startGraphMirror, allNodes, allEdges, flowPaused, runtimeGraph, orphanGraphIds } from '../stores/flowStore';
@@ -137,6 +137,7 @@ import {
 	applyBodyWave,
 	pruneBodyWaves,
 	tickMotionNodes,
+	motionOf, // 96 R2: api.motion()
 	MOTION_PHASE
 } from './motion/motionNodes.js';
 // 37 (R6): variadic math/gate + the Switcher multiplexer (a leaf, no imports)
@@ -3589,15 +3590,43 @@ function objectView(object) {
 	return Object.freeze({ uuid: object.uuid, name: object.name ?? '', position: [p.x, p.y, p.z] });
 }
 
+const DOWN = new THREE.Vector3(0, -1, 0);
+/**
+ * 96 R2: the ground under a point: the first visible surface on a ray straight down from 2 m above it,
+ * past the object named `ignore` (a foot must not stand on its own leg) and past any skinned model
+ * (a character is not ground).
+ * @param {any} at THREE.Vector3 @param {string} ignore @param {any} max how far below the point to look (m)
+ */
+function groundUnder(at, ignore, max) {
+	scriptRay.set(new THREE.Vector3(at.x, at.y + 2, at.z), DOWN);
+	scriptRay.far = 2 + (Math.max(0, num(max)) || 20);
+	const hits = scriptRay.intersectObjects(ignore ? sceneObjects.children.filter((/** @type {any} */ c) => c.uuid !== ignore) : sceneObjects.children, true);
+	for (const hit of hits) {
+		if (!hit.object.visible || hit.object.userData?.helper || /** @type {any} */ (hit.object).isSkinnedMesh) continue;
+		const owner = sceneObjectOf(hit.object);
+		if (!owner) continue;
+		const n = hit.face ? hit.face.normal.clone().transformDirection(hit.object.matrixWorld) : new THREE.Vector3(0, 1, 0);
+		if (n.y < 0) n.negate();
+		return Object.freeze({ height: hit.point.y, point: [hit.point.x, hit.point.y, hit.point.z], normal: [n.x, n.y, n.z], uuid: owner.uuid, name: owner.name ?? '' });
+	}
+	return null;
+}
+/** how many points one api.ground call may ask about */
+const GROUND_MAX_POINTS = 64;
+
 /**
  * The api object a script gets. Built per call (cheap: four closures) so a value script
  * and an effect script of the same node cannot share a refusal by accident.
  * 2.0-n3c: `self()` (this node's id) and `stamp(input)` (the newest trigger stamp, in synced seconds, on
  * one of this node's inputs; null = never) are reads of REPLICATED state, so a value script may use
  * them: a converted Random seeds itself from both, exactly as the built-in does.
+ * 96 R2 (version 3): `ground` is a read of the scene like raycast; `motion` reads how the script's own object
+ * moves (motionNodes.motionOf: `distance` is the mover's shared travel when it publishes one, so peers agree).
+ * The bones themselves (bone / bones / ik) live in the sandbox guest (sandbox/guestRig.js + scripts.js).
  * @param {string} nodeId @param {string} code @param {'effect' | 'value'} kind @param {any} [ctx] the tick's ctx (stamp reads its log)
+ * @param {number} [time] the effect clock this call runs at (motion's clock)
  */
-export function scriptApi(nodeId, code, kind, ctx = null) {
+export function scriptApi(nodeId, code, kind, ctx = null, time = NaN) {
 	return Object.freeze({
 		version: SCRIPT_API_VERSION, // 2.0-n3c: probe `(api.version ?? 1) >= 2` for self / stamp
 		self() {
@@ -3632,6 +3661,24 @@ export function scriptApi(nodeId, code, kind, ctx = null) {
 				});
 			}
 			return null;
+		},
+		// 96 R2: one point -> {height, point, normal, uuid, name} | null; a list of points -> a list, in one call
+		ground(/** @type {any} */ point, /** @type {any} */ ignore, max = 20) {
+			if (!sceneObjects) return null;
+			const skip = typeof ignore === 'string' ? ignore : '';
+			if (Array.isArray(point) && (Array.isArray(point[0]) || (point[0] && typeof point[0] === 'object')))
+				return point.slice(0, GROUND_MAX_POINTS).map((/** @type {any} */ p) => {
+					const v = vec3Of(p);
+					return v ? groundUnder(v, skip, max) : null;
+				});
+			const at = vec3Of(point);
+			return at ? groundUnder(at, skip, max) : null;
+		},
+		// 96 R2: how the script's object is moving, whatever moves it (a Follow Path, physics, the script)
+		motion(/** @type {any} */ uuid) {
+			const object = typeof uuid === 'string' && uuid && sceneObjects ? sceneObjects.getObjectByProperty('uuid', uuid) : null;
+			if (!object) return null;
+			return Object.freeze(motionOf('script|' + nodeId + '|' + uuid, object, Number.isFinite(time) ? time : effectTime(syncedNow())));
 		},
 		keys() {
 			if (kind === 'value')
@@ -5088,6 +5135,85 @@ function updateJointReached() {
 	}
 }
 
+// ---- 96 R5: THE POSE STAGE — one fixed order for a part of an animated model ------------------
+// The flow tick is its own requestAnimationFrame loop (and in XR it is pumped BEFORE the mixers),
+// so a Script / Spin / Move on a bone used to land before or after the clip depending on which rAF
+// callback the browser ran first: the mixer overwrote it, or it overwrote the clip and the
+// constraints solved on the wrong pose. Parts are staged instead, and Scene's frame task runs
+//   preparePoseStage() -> tickAnimatedMixers() -> ... -> runPoseStage() -> tickConstraints()
+// i.e. MIXER -> SCRIPT -> CONSTRAINTS, every frame, on desktop and in XR alike. The effect's `base`
+// is the pose the mixer just wrote (so a script ADDS to the clip); channels the clip does not key
+// go back to the part's own base first, so an offset never accumulates frame on frame.
+
+//
+// 96 union (#764 meets #766): A SCRIPT THAT POSES BONES IS STAGED TOO. A Script on the MODEL itself that
+// uses the bones api (api.bone / bones / ik, script api 3) ran in the flow tick: the mixer then overwrote
+// every bone a moving clip keys (measured on the union: the script's turn was in 0 of 540 renders), and
+// whether constraints saw it depended on which rAF callback ran first. Such a script (`poses: true`) runs
+// HERE instead, the model's other effects (a Follow Path, a Move) stay in the flow tick, so one frame is
+//   flow tick: the object's own pose   then, in Scene's task:
+//   MIXER -> SCRIPT (parts, bone scripts) -> GAIT (tickGait, the first thing tickConstraints does) -> CONSTRAINTS.
+// Its `base` is the object's flow base as before; the object is put back on the pose the flow tick left
+// (`live`) before a second run with no tick between, so a relative write never adds up.
+
+/** a v2 Script whose code calls the bones api: `.bone(`, `.bones(` or `.ik(` on anything (a liberal read: a
+ * script staged for nothing still runs right; one that hides the call keeps #764's flow-tick behaviour) */
+const BONES_API = /\.\s*(?:bone|bones|ik)\s*\(/;
+/** code -> does it pose bones (a handful of scripts; cleared when it grows) @type {Map<string, boolean>} */
+const bonesApiUse = new Map();
+/** @param {any} anim */
+function posesBones(anim) {
+	const code = anim.type === 'script' && Array.isArray(anim.data?.inputs) ? anim.data.code : null;
+	if (typeof code !== 'string' || !code) return false;
+	let uses = bonesApiUse.get(code);
+	if (uses === undefined) {
+		if (bonesApiUse.size > 256) bonesApiUse.clear();
+		bonesApiUse.set(code, (uses = BONES_API.test(code)));
+	}
+	return uses;
+}
+
+/** uuid -> what the last flow tick asked of a staged part, or of a model's bone scripts (`poses`)
+ * @type {Map<string, {object: any, base: any, anims: any[], time: number, ctx: any, poses?: boolean, live?: any}>} */
+let poseStage = new Map();
+
+/** Before the mixers: staged parts back to their base (what the clip does not key stays put). */
+export function preparePoseStage() {
+	restoreScriptBones(true); // bones a staged script posed last frame; one that is staged no more has let go
+	if (!poseStage.size) return;
+	for (const entry of poseStage.values()) {
+		if (entry.poses || !entry.object.parent) continue;
+		restoreBase(entry.object, entry.base);
+		animImportsRef?.forceMixerWrite?.(entry.object); // 96 union-2 (R5.6): a repeated mixed value would not be written
+	}
+}
+
+/** After every animation runtime, before constraints: the staged effects, on the clip's pose. */
+export function runPoseStage() {
+	if (!poseStage.size) return;
+	setScriptBoneStage(true);
+	try {
+		for (const entry of poseStage.values()) {
+			if (!entry.object.parent) continue;
+			if (entry.poses) {
+				if (entry.live) restoreBase(entry.object, entry.live);
+				else entry.live = captureBase(entry.object);
+				for (const anim of entry.anims) applyAnimation(entry.object, entry.base, anim, entry.time, entry.ctx);
+				continue;
+			}
+			const live = captureBase(entry.object);
+			for (const anim of entry.anims) applyAnimation(entry.object, live, anim, entry.time, entry.ctx);
+		}
+	} finally {
+		setScriptBoneStage(false);
+	}
+}
+
+/** test/debug view: the staged part uuids @returns {string[]} */
+export function poseStageDebug() {
+	return [...poseStage.keys()];
+}
+
 /** @param {any} object @param {any} base @param {any} anim @param {number} time @param {any} ctx */
 function applyAnimation(object, base, anim, time, ctx) {
 	const data = resolveInputs(anim, nodes, edges, time, ctx);
@@ -5100,7 +5226,7 @@ function applyAnimation(object, base, anim, time, ctx) {
 			const inputs = {};
 			for (const socket of declared)
 				inputs[socket.name] = scriptInputValue(socket, data[socket.name] ?? socket.value, ctx);
-			runScript(anim.id, data.code ?? '', object, base, data, time, inputs, scriptApi(anim.id, data.code ?? '', 'effect', ctx));
+			runScript(anim.id, data.code ?? '', object, base, data, time, inputs, scriptApi(anim.id, data.code ?? '', 'effect', ctx, time));
 		}
 		return;
 	}
@@ -5956,6 +6082,7 @@ function noteFrameFailure(kind, error) {
 
 /** @param {number} now */
 function runTick(now) {
+	poseStage = new Map(); // 96 R5: refilled by this tick's effect pass
 	if (failTicksRemaining > 0) {
 		failTicksRemaining--;
 		throw new Error('forced tick failure (test hook)');
@@ -6068,6 +6195,10 @@ function runTick(now) {
 	}
 
 	pruneCameraRigs(active); // 37 (R8): a rig that stopped starts from the camera's pose next time
+	// 96 R2: every bone a script posed last tick goes back first; a script that still runs poses it again below,
+	// one that stopped, was deleted, is paused or failed has let go of it (96 union: only what a script posed
+	// from THIS tick; the pose stage takes its own back, see preparePoseStage)
+	restoreScriptBones(false);
 	// restore objects whose animations were disconnected/deleted
 	baseState.forEach((base, uuid) => {
 		if (!active.has(uuid)) {
@@ -6108,8 +6239,11 @@ function runTick(now) {
 		}
 		if (!baseState.has(uuid)) baseState.set(uuid, captureBase(object));
 		const base = baseState.get(uuid);
+		// 96 R5: a PART of an animated model (a bone, a named node) is posed in the POSE STAGE —
+		// mixer -> these effects -> constraints, from Scene's frame task — so nothing here writes it
+		const staged = !!animImportsRef?.animatedPartRoot?.(object);
 		// reset to base, then let each animation add its offset
-		restoreBase(object, base);
+		if (!staged) restoreBase(object, base);
 		// 21-E3: EFFECTS evaluate on the pause-folded clock, so a paused world holds its
 		// pose and resumes where it froze instead of jumping the gap. Sounds/particles
 		// take the same clock below; value/HUD/game nodes keep the real one.
@@ -6119,10 +6253,19 @@ function runTick(now) {
 		const ordered = anims.some((/** @type {any} */ a) => MOTION_PHASE[a.type])
 			? [...anims].sort((/** @type {any} */ a, /** @type {any} */ b) => (MOTION_PHASE[a.type] ?? 0) - (MOTION_PHASE[b.type] ?? 0))
 			: anims;
+		if (staged) {
+			for (const anim of ordered) if (anim.type === 'bodywave') liveWaves.add(anim.id + '|' + object.uuid);
+			poseStage.set(uuid, { object, base, anims: ordered, time: effectTime(time), ctx });
+			return;
+		}
+		// 96 union: a Script that poses this model's bones runs in the pose stage (after the mixers)
+		const posing = ordered.some(posesBones) ? ordered.filter(posesBones) : null;
 		ordered.forEach((/** @type {any} */ anim) => {
 			if (anim.type === 'bodywave') liveWaves.add(anim.id + '|' + object.uuid);
+			if (posing && posing.includes(anim)) return;
 			applyAnimation(object, base, anim, effectTime(time), ctx);
 		});
+		if (posing) poseStage.set(uuid, { object, base, anims: posing, time: effectTime(time), ctx, poses: true });
 	});
 	// 40 F15: a Body Wave whose node or object went away puts its original materials back
 	pruneBodyWaves(liveWaves);

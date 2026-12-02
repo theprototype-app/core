@@ -80,6 +80,7 @@ import { WORLD_TOOL_NAMES, WORLD_AI_TOOLS, WORLD_PROMPT, worldTool, resolvePatte
 import { RUNTIME_TOOL_NAMES, RUNTIME_AI_TOOLS, RUNTIME_PROMPT, runtimeTool } from './runtimeTools.js';
 import { PROBE_TOOL_NAMES, PROBE_AI_TOOLS, PROBE_PROMPT, probeTool } from './probeTools.js'; // 104 B1
 import { RIG_TOOL_NAMES, RIG_AI_TOOLS, RIG_PROMPT, rigTool } from './rigTools.js'; // 107b K1
+import { BONES_TOOL_NAMES, BONES_AI_TOOLS, BONES_PROMPT, bonesTool } from './bonesTools.js'; // 96 R1: bones for a built object
 import { TIMELINE_TOOL_NAMES, TIMELINE_AI_TOOLS, TIMELINE_PROMPT, timelineTool } from './timelineTools.js'; // 107b T1: sequences, clips, keys
 import { beginAiEdit, endAiEdit } from '../sceneEditBy.js'; // 78-int PL13: "changed by Claude (AI)"
 import { PERSON_TOOL_NAMES, PERSON_AI_TOOLS, runPersonTool } from './personTools.js'; // 104 C1-C3: files, show, scene
@@ -1007,6 +1008,7 @@ const TOOL_NAMES = [
 	...RUNTIME_TOOL_NAMES, // 85b R1-R4 (runtimeTools.js): inspect, validate, logs, playtest
 	...PROBE_TOOL_NAMES, // 104 B1 (probeTools.js): what is under a point
 	...RIG_TOOL_NAMES, // 107b K1 (rigTools.js): constraints on objects, parts and bones
+	...BONES_TOOL_NAMES, // 96 R1 (bonesTools.js): create_bones
 	...TIMELINE_TOOL_NAMES // 107b T1 (timelineTools.js): sequences, an object's clips, keys with easing, .tpanim files
 ];
 
@@ -1650,6 +1652,11 @@ async function runAiTool(rawName, rawArgs, opts) {
 				return await rigTool(name, args);
 			}
 
+			case 'create_bones':
+				// 96 R1: a skeleton + automatic weights for a built object (bonesTools.js; the work is a lazy chunk).
+				// `opts` = the call's own identity (by / owner), as every tool path carries it since 1.88.1
+				return await bonesTool(name, args, opts);
+
 			case 'list_sequences':
 			case 'create_sequence':
 			case 'edit_sequence':
@@ -1955,7 +1962,7 @@ export const AI_TOOLS = [
 			name: 'animate_parts',
 			description:
 				"Animate a model's NAMED PARTS, and pose and animate CHARACTERS. action (default \"parts\"): " +
-				"parts = one clip of keys on named parts (child nodes from list_scene: a rotor, a door, a lid) — e.g. spin a rotor: tracks [{part: 'rotor', keys: [{t: 0, rot: [0, 0, 0]}, {t: 1, rot: [0, 360, 0]}]}], loop true. Keys are offsets from each part's rest pose (mode 'relative', the default; 'absolute' = local values). rot is Euler degrees [x, y, z]; pos metres [x, y, z]; scale a factor. " +
+				"parts = one clip of keys on named parts (child nodes from list_scene: a rotor, a door, a lid — or the BONES of an imported rig by their exact names: 'Head', 'mixamorig:LeftArm') — e.g. spin a rotor: tracks [{part: 'rotor', keys: [{t: 0, rot: [0, 0, 0]}, {t: 1, rot: [0, 360, 0]}]}], loop true. Keys are offsets from each part's rest pose (mode 'relative', the default; 'absolute' = local values). rot is Euler degrees [x, y, z]; pos metres [x, y, z]; scale a factor. On a rig that already plays a clip (a walk), pass layer: true to play this one OVER it on the keyed bones only (additive: true adds it as an offset instead of replacing those bones; weight 0..1). A part name that is not found is listed in missing, and the error lists the model's node names. " +
 				'pose = a rigged humanoid character in one pose by JOINT NAME (hips, spine, chest, neck, head, left/rightShoulder, UpperArm, LowerArm, Hand, UpperLeg, LowerLeg, Foot, Toes, fingers; words work too: "left elbow", "right knee"): joints {rightUpperArm: "up", rightLowerArm: "up in", head: [0, 20, 0], hips: {move: [0, -0.3, 0]}, leftUpperLeg: "rest"}. A direction (up, down, forward, back, left, right, out, in, or two: "up out") points the joint\'s bone that way (head, neck, spine and hips: where their front faces); [x, y, z] turns it in degrees about the character\'s own axes from its rest pose (x bends forward, y turns to its left, z leans to its right). The pose is ONE clip on the character (clip, default "Pose"); another pose call of that clip changes only the joints it names (reset: true starts from rest). A bone does not move with update_objects: pose it. ' +
 				'joints = which joints a character has and what its rest looks like (T-pose or A-pose). apply = put a clip on the character, retargeted to its skeleton: another character\'s (from = that character, clip = its clip: "use the knight\'s walk on the robot"), or a clip file or Motion pack clip by name. locomotion = the Locomotion preset (idle / walk / run by speed, jump and fall, driven by how it moves in Play; missing clips come from the Motion pack). clip = read one clip of the model (clip: its name): a clip file, its own clip or a clip of keys, with each node\'s keyed properties and key counts (the person edits a clip as keys in the Animation window). ' +
 				'Every action but the reads (joints, clip) plays on every peer, is saved with the scene and is ONE undo step; a refused call changes nothing.',
@@ -1994,7 +2001,10 @@ export const AI_TOOLS = [
 					joints: { type: 'object', description: 'pose: {jointName: "up" | [x, y, z] degrees | "rest" | {point, rot, move}}' },
 					from: { type: 'string', description: 'apply: the character whose clip to use (uuid or exact name)' },
 					reset: { type: 'boolean', description: 'pose: start from rest, not from the clip\'s last pose' },
-					fade: { type: 'number', description: 'pose: seconds to blend in from what plays now' }
+					fade: { type: 'number', description: 'pose: seconds to blend in from what plays now' },
+					layer: { type: 'boolean', description: 'over the current clip' },
+					additive: { type: 'boolean' },
+					weight: { type: 'number', description: '0..1' }
 				},
 				required: ['object']
 			}
@@ -2310,7 +2320,7 @@ const PHYSICS_AI_TOOLS = [
  * Call this per turn (readiness can change). @param {ToolOpts} [opts] @returns {any[]} */
 export function getAiTools(opts) {
 	const physics = !!opts?.physics || physicsToolsEnabled();
-	const tools = [...AI_TOOLS, ...GEOMETRY_AI_TOOLS, ...TEXT_AI_TOOLS, ...PATH_AI_TOOLS, ...VECTOR_AI_TOOLS, ...LOFT_AI_TOOLS, ...SIMPLIFY_AI_TOOLS, ...LOOK_AI_TOOLS, ...HUD_AI_TOOLS, ...SCENE_SETUP_AI_TOOLS, ...LEVELS_AI_TOOLS, ...MENUS_AI_TOOLS, ...NPC_AI_TOOLS, ...DIALOGUE_AI_TOOLS, ...WORLD_AI_TOOLS, ...ASSIST_AI_TOOLS, ...RUNTIME_AI_TOOLS, ...PROBE_AI_TOOLS, ...RIG_AI_TOOLS, ...TIMELINE_AI_TOOLS, ...flowToolSchemas(physics), ...behaviourToolSchemas()];
+	const tools = [...AI_TOOLS, ...GEOMETRY_AI_TOOLS, ...TEXT_AI_TOOLS, ...PATH_AI_TOOLS, ...VECTOR_AI_TOOLS, ...LOFT_AI_TOOLS, ...SIMPLIFY_AI_TOOLS, ...LOOK_AI_TOOLS, ...HUD_AI_TOOLS, ...SCENE_SETUP_AI_TOOLS, ...LEVELS_AI_TOOLS, ...MENUS_AI_TOOLS, ...NPC_AI_TOOLS, ...DIALOGUE_AI_TOOLS, ...WORLD_AI_TOOLS, ...ASSIST_AI_TOOLS, ...RUNTIME_AI_TOOLS, ...PROBE_AI_TOOLS, ...RIG_AI_TOOLS, ...BONES_AI_TOOLS, ...TIMELINE_AI_TOOLS, ...flowToolSchemas(physics), ...behaviourToolSchemas()];
 	if (physics) tools.push(...PHYSICS_AI_TOOLS);
 	if (meshGenReady()) tools.push(MESH_TOOL);
 	if (opts?.person) tools.push(...PERSON_AI_TOOLS);
@@ -2417,6 +2427,6 @@ export function buildSystemPrompt(opts) {
 		"an object's name as the tool name — the name of a thing you create belongs in that object's",
 		'`name` field inside create_objects. Every call takes effect immediately, so never repeat a',
 		'call that already came back without an error — once the scene matches the request, stop',
-		'calling tools and write the summary.' + meshLine + toolsLine + GEOMETRY_PROMPT + TEXT_PROMPT + PATH_PROMPT + VECTOR_PROMPT + LOFT_PROMPT + SIMPLIFY_PROMPT + LOOK_PROMPT + HUD_PROMPT + SCENE_SETUP_PROMPT + LEVELS_PROMPT + MENUS_PROMPT + NPC_PROMPT + DIALOGUE_PROMPT + WORLD_PROMPT + ASSIST_PROMPT + RUNTIME_PROMPT + PROBE_PROMPT + RIG_PROMPT + TIMELINE_PROMPT + flowBlock + extraBlock + physicsBlock
+		'calling tools and write the summary.' + meshLine + toolsLine + GEOMETRY_PROMPT + TEXT_PROMPT + PATH_PROMPT + VECTOR_PROMPT + LOFT_PROMPT + SIMPLIFY_PROMPT + LOOK_PROMPT + HUD_PROMPT + SCENE_SETUP_PROMPT + LEVELS_PROMPT + MENUS_PROMPT + NPC_PROMPT + DIALOGUE_PROMPT + WORLD_PROMPT + ASSIST_PROMPT + RUNTIME_PROMPT + PROBE_PROMPT + RIG_PROMPT + BONES_PROMPT + TIMELINE_PROMPT + flowBlock + extraBlock + physicsBlock
 	].join('\n');
 }

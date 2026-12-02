@@ -57,6 +57,26 @@ export const gizmoAxisLock = writable(null);
 /** the chips in their row order */
 export const AXIS_LOCKS = /** @type {const} */ (['X', 'Y', 'Z', 'XY', 'YZ', 'XZ']);
 
+/** is the axis-chip row on screen? (no DOM = a unit test: the lock is the store's) A lock that is not on screen never acts. */
+export function axisChipsOnScreen() {
+	return typeof document === 'undefined' || !!document.getElementById('gizmo-axis-chips');
+}
+
+/**
+ * 1.92 C8 (owner picture 5: 'Z locked, every handle still lit'): does a chip lock rule this handle out? A move / resize
+ * handle is ruled out when it acts on an axis the lock does not hold (X arrow under Z; the XY square under X); a turn
+ * handle when it turns about another axis than the lock's (a plane lock turns about its normal). Free handles (the
+ * centre, the view ring, the free turn) never are. The handle still works: it is dimmed so the picture agrees.
+ * @param {string} mode 'translate' | 'rotate' | 'scale' @param {string|null|undefined} axis @param {string|null|undefined} lock
+ */
+export function lockRulesOut(mode, axis, lock) {
+	if (!lock || !axis || axis === 'XYZ' || axis === 'XYZE' || axis === 'E') return false;
+	if (!/^[XYZ]{1,2}$/.test(axis)) return false;
+	if (mode === 'rotate') return axis !== (lock.length === 1 ? lock : { XY: 'Z', YZ: 'X', XZ: 'Y' }[lock]);
+	for (const c of axis) if (!lock.includes(c)) return true;
+	return false;
+}
+
 /** listeners that re-seat the gizmo for the current selection (multiTransform registers) */
 /** @type {Set<() => void>} */
 const reseaters = new Set();

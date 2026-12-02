@@ -16,7 +16,7 @@
 // size with screen-sized knobs on it.
 import * as THREE from 'three';
 import { installFaceDriver } from './gizmoControls.js';
-import { framesAligned, SCALE_NEEDS_DEFORM } from './gizmoOrientation.js';
+import { framesAligned, SCALE_NEEDS_DEFORM, axisChipsOnScreen, lockRulesOut } from './gizmoOrientation.js';
 
 const TOUCH_SLACK = 22;
 const MOUSE_SLACK = 7;
@@ -354,7 +354,7 @@ const LINE_TURN = {
 
 /** is the puck's axis-chip row on screen? (no DOM = a unit test: the lock is the store's) */
 function chipsShown() {
-	return typeof document === 'undefined' || !!document.getElementById('gizmo-axis-chips');
+	return axisChipsOnScreen();
 }
 
 /**
@@ -511,6 +511,7 @@ class Face {
 		this.local.quaternion.copy(tc.worldQuaternion);
 		this.local.scale.setScalar(s);
 		const active = tc.dragging ? tc._down?.hit ?? tc._hit : tc._hit;
+		const lockDim = this.style !== 'C' && !!tc.axisLock && chipsShown();
 		for (const h of this.handles) {
 			const on = this.shown(h, tc);
 			h.obj.visible = on;
@@ -541,7 +542,8 @@ class Face {
 			if (fade > 0 && h.zone && h.kind === 'planes' && this.onAnArrow(h, tc, s, q)) fade = 0;
 			h.hidden = fade === 0;
 			const hot = active?.handle === h;
-			const dim = tc.dragging && !hot ? 0.25 : 1;
+			// 1.92 C8: a lock on screen dims the handles it rules out (the puck's own handles follow the lock instead)
+			const dim = (tc.dragging && !hot ? 0.25 : 1) * (lockDim && lockRulesOut(h.mode, h.axis, tc.axisLock) ? 0.25 : 1);
 			const col = hot ? tc.faceColors.hover : colorOf(tc, h.color);
 			for (let i = 0; i < h.meshes.length; i++) {
 				const m = /** @type {THREE.MeshBasicMaterial} */ (h.meshes[i].material);

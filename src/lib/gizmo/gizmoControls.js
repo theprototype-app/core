@@ -17,7 +17,7 @@
 import { TransformControls } from 'three/examples/jsm/controls/TransformControls.js';
 import { get } from 'svelte/store';
 import { gizmoHide } from './gizmoHide.js';
-import { gizmoAxisLock } from './gizmoOrientation.js';
+import { gizmoAxisLock, axisChipsOnScreen, lockRulesOut } from './gizmoOrientation.js';
 
 const base = /** @type {any} */ (TransformControls.prototype);
 
@@ -210,6 +210,22 @@ export function installFaceDriver(tc) {
 		tc._hit = null;
 		tc.dispatchEvent({ type: 'facechange' });
 	});
+	// 1.92 C8 for the separate tools (three's own gizmo): a lock on screen dims the handles it rules out. Three paints
+	// every handle from its material each frame and handles of one colour share a material, so a material is dimmed
+	// only when every handle drawing with it is ruled out.
+	const g = tc._gizmo;
+	if (g?.updateMatrixWorld) {
+		const gUpdate = g.updateMatrixWorld;
+		g.updateMatrixWorld = function (/** @type {boolean} */ force) {
+			gUpdate.call(this, force);
+			const lock = tc.axisLock;
+			const set = g.gizmo?.[g.mode];
+			if (!lock || !g.visible || !set || !axisChipsOnScreen()) return;
+			const keep = new Set(), out = new Set();
+			for (const h of set.children) (lockRulesOut(g.mode, h.name, lock) ? out : keep).add(h.material);
+			for (const m of out) if (!keep.has(m)) m.opacity = (m._opacity ?? m.opacity) * 0.25;
+		};
+	}
 	const getPointer = tc._getPointer;
 	tc._getPointer = (/** @type {PointerEvent} */ e) => {
 		tc.shiftKey = !!e?.shiftKey;

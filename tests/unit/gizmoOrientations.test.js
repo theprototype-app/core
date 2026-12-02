@@ -5,7 +5,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import * as THREE from 'three';
 import { frameFromNormal, frameAlongEdge, vertexSetNormal, objectAxesWorld, normalToWorld } from '../../src/lib/gizmo/gizmoFrames.js';
-import { framesAligned, faceFrameFromHit, turnedFrame, gizmoOrientation, gizmoFace, gizmoCustom, setGizmoOrientation, pickGizmoFace, resetGizmoCustom, SCALE_NEEDS_DEFORM } from '../../src/lib/gizmo/gizmoOrientation.js';
+import { framesAligned, faceFrameFromHit, turnedFrame, gizmoOrientation, gizmoFace, gizmoCustom, setGizmoOrientation, pickGizmoFace, resetGizmoCustom, SCALE_NEEDS_DEFORM, lockRulesOut } from '../../src/lib/gizmo/gizmoOrientation.js';
 import { applyOriented, orientationOf, faceHitOf, meshOffsetLocal } from '../../src/lib/ai/orientTransform.js';
 
 const WORLD = [new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, 1, 0), new THREE.Vector3(0, 0, 1)];
@@ -239,5 +239,29 @@ describe('orientTransform: the same frames for an app', () => {
 		expect(up.map((v) => +v.toFixed(6) + 0)).toEqual([0, 0.2, 0]);
 		expect('error' in meshOffsetLocal([0, 0, 0.2], 'normal', w, objectOf, null)).toBe(true);
 		expect(meshOffsetLocal([1, 2, 3], undefined, p, objectOf, null).offset).toEqual([1, 2, 3]);
+	});
+});
+
+describe('1.92 C8: lockRulesOut (a lock on screen dims the handles it rules out)', () => {
+	it('move / resize: a handle acting off the lock is ruled out, one inside it is kept', () => {
+		expect(lockRulesOut('translate', 'X', 'Z')).toBe(true);
+		expect(lockRulesOut('translate', 'Z', 'Z')).toBe(false);
+		expect(lockRulesOut('translate', 'XY', 'Z')).toBe(true);
+		expect(lockRulesOut('translate', 'XY', 'X')).toBe(true);
+		expect(lockRulesOut('translate', 'X', 'XY')).toBe(false);
+		expect(lockRulesOut('translate', 'XY', 'XY')).toBe(false);
+		expect(lockRulesOut('scale', 'Y', 'XZ')).toBe(true);
+		expect(lockRulesOut('scale', 'Z', 'XZ')).toBe(false);
+	});
+	it('turn: only the ring about the locked axis (a plane: its normal) is kept', () => {
+		expect(lockRulesOut('rotate', 'Z', 'Z')).toBe(false);
+		expect(lockRulesOut('rotate', 'X', 'Z')).toBe(true);
+		expect(lockRulesOut('rotate', 'Z', 'XY')).toBe(false);
+		expect(lockRulesOut('rotate', 'Y', 'XY')).toBe(true);
+		expect(lockRulesOut('rotate', 'X', 'YZ')).toBe(false);
+	});
+	it('free handles and no lock are never ruled out', () => {
+		for (const a of ['XYZ', 'XYZE', 'E', 'START', undefined, null]) expect(lockRulesOut('translate', a, 'Z')).toBe(false);
+		expect(lockRulesOut('translate', 'X', null)).toBe(false);
 	});
 });

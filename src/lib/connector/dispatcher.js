@@ -76,6 +76,8 @@ export const BRIDGE_SCHEMAS = /** @type {Record<string, any>} */ ({
 			dims: { type: 'boolean' },
 			selection: { type: 'boolean' },
 			only: { type: ['boolean', 'array'] },
+			compare: { type: 'string' },
+			words: { type: 'boolean' },
 			postEffects: {
 				type: 'boolean',
 				description:
@@ -306,7 +308,7 @@ export function createDispatcher(deps) {
 		const { view, uuid, uuids, from, camera, aspect, zoom, margin, subject } = args;
 		const postEffects = args.postEffects === true ? true : undefined;
 		// mcp-diorama2 (26): the HUD on top, and whether the people stay in the frame
-		const extra = { ...(args.hud === true ? { hud: true } : {}), ...(typeof args.avatars === 'boolean' ? { avatars: args.avatars } : {}), ...(args.uv && typeof args.uv === 'object' ? { uv: args.uv } : {}), ...(args.shading !== undefined ? { shading: args.shading } : {}), ...(args.projection !== undefined ? { projection: args.projection } : {}), ...(args.dims === true ? { dims: true } : {}), ...(args.selection === true ? { selection: true } : {}), ...(args.only !== undefined ? { only: args.only } : {}) };
+		const extra = { ...(args.hud === true ? { hud: true } : {}), ...(typeof args.avatars === 'boolean' ? { avatars: args.avatars } : {}), ...(args.uv && typeof args.uv === 'object' ? { uv: args.uv } : {}), ...(args.shading !== undefined ? { shading: args.shading } : {}), ...(args.projection !== undefined ? { projection: args.projection } : {}), ...(args.dims === true ? { dims: true } : {}), ...(args.selection === true ? { selection: true } : {}), ...(args.only !== undefined ? { only: args.only } : {}), ...(args.compare !== undefined ? { compare: args.compare } : {}), ...(args.words !== undefined ? { words: args.words } : {}) };
 		const url = await deps.agent.screenshot({ view, uuid, uuids, from, camera, aspect, zoom, margin, subject, size, ...(postEffects ? { postEffects } : {}), ...extra });
 		const used = deps.agent.lastShot?.();
 		const fresh = used && used.at >= asked ? used : null;
@@ -314,13 +316,16 @@ export function createDispatcher(deps) {
 		if (!url) return fail('failed', fresh?.error ?? 'No frame: the person is in VR, or the 3D view is not ready.');
 		// hidden while it rendered: nothing leaves the tab
 		if (!deps.visible()) return fail('hidden', 'Your theprototype tab went to the background.');
+		const camOf = (/** @type {any} */ f) => ({ position: f.position, target: f.target, fov: f.fov, zoom: f.zoom, view: f.view, subject: f.subject, ...(f.projection ? { projection: f.projection, orthoHeight: f.orthoHeight } : {}), ...(f.shading ? { shading: f.shading } : {}), ...(f.only ? { only: f.only } : {}) });
+		// 110 (110-data-eyes-2): words = the frame as rows, no picture leaves the tab
+		if (fresh?.words) return { result: { words: fresh.words, camera: camOf(fresh), ...(fresh.frame ? { frame: fresh.frame } : {}), ...(fresh.compare ? { compare: fresh.compare } : {}), ...(fresh.dims ? { dims: fresh.dims } : {}), ...(fresh.selection ? { selection: fresh.selection } : {}) } };
 		const shot = await deps.encodeShot(url);
 		if (!shot) return fail('failed', 'The screenshot could not be encoded.');
 		// mcp-diorama2: what the post stack did for this frame, when it was asked for
 		const post = postEffects && fresh?.postEffects ? { postEffects: fresh.postEffects, ...(fresh.reason ? { reason: fresh.reason } : {}), ...(fresh.detail ? { detail: fresh.detail } : {}), ...(fresh.how ? { how: fresh.how } : {}) } : {};
 		// 108 V1: the UV view answers what is in it (no camera: nothing was looked at in 3D)
 		if (fresh?.uv) return { result: { ...shot, uv: fresh.uv } };
-		return { result: fresh ? { ...shot, ...post, camera: { position: fresh.position, target: fresh.target, fov: fresh.fov, zoom: fresh.zoom, view: fresh.view, subject: fresh.subject, ...(fresh.projection ? { projection: fresh.projection, orthoHeight: fresh.orthoHeight } : {}), ...(fresh.shading ? { shading: fresh.shading } : {}), ...(fresh.only ? { only: fresh.only } : {}) }, ...(fresh.dims ? { dims: fresh.dims } : {}), ...(fresh.selection ? { selection: fresh.selection } : {}), ...(fresh.frame ? { frame: fresh.frame } : {}), ...(fresh.hud ? { hud: fresh.hud } : {}) } : shot };
+		return { result: fresh ? { ...shot, ...post, camera: camOf(fresh), ...(fresh.compare ? { compare: fresh.compare } : {}), ...(fresh.dims ? { dims: fresh.dims } : {}), ...(fresh.selection ? { selection: fresh.selection } : {}), ...(fresh.frame ? { frame: fresh.frame } : {}), ...(fresh.hud ? { hud: fresh.hud } : {}) } : shot };
 	}
 
 	/** @param {string} id @param {any} args @param {string | null} connection the call's own app (its grant id) */

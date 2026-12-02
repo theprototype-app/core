@@ -328,6 +328,9 @@ export function frameText(f) {
 //   dims: true               the subject's width / height / depth drawn on its box, and answered as numbers
 //   selection: true          what is selected (this tab's selection, what other people hold, an Edit Mesh pick) outlined
 //   only: true | [uuids]     nothing else in the frame (true = just the subject)
+//   compare: "undo"          (110-data-eyes-2) the last AI edit undo_last would take back: each changed object's box
+//                            before (dashed amber) and now (green), framed on them unless a subject is given
+//   words: true              (110-data-eyes-2) no picture: the frame in words and one row per thing in view
 
 export const SHOT_SHADINGS = Object.freeze(['shaded', 'wireframe']);
 export const SHOT_PROJECTIONS = Object.freeze(['perspective', 'ortho']);
@@ -335,7 +338,7 @@ export const SHOT_PROJECTIONS = Object.freeze(['perspective', 'ortho']);
 /**
  * The picture-fallback options of a shot, checked. `plan` is planShot's answer for the same options.
  * @param {any} opts @param {{view: string, uuids: string[]}} plan
- * @returns {{problem: string} | {problem: null, shading: string, ortho: boolean, dims: boolean, selection: boolean, only: string[] | null}}
+ * @returns {{problem: string} | {problem: null, shading: string, ortho: boolean, dims: boolean, selection: boolean, only: string[] | null, compare: boolean, words: boolean}}
  */
 export function planExtras(opts, plan) {
 	const o = opts ?? {};
@@ -353,7 +356,33 @@ export function planExtras(opts, plan) {
 		only = plan.uuids;
 	} else if (Array.isArray(o.only) && o.only.length && o.only.every((/** @type {any} */ u) => typeof u === 'string' && u)) only = [...new Set(/** @type {string[]} */ (o.only))];
 	else if (given(o.only) && o.only !== false) return { problem: 'only is true (just the subject) or [uuids]' };
-	return { problem: null, shading, ortho: projection === 'ortho', dims: o.dims === true, selection: o.selection === true, only };
+	if (given(o.compare) && o.compare !== false && o.compare !== 'undo') return { problem: 'compare is "undo": the last AI edit, before and now' };
+	if (given(o.words) && typeof o.words !== 'boolean') return { problem: 'words is true (the frame in words, no picture) or false' };
+	return { problem: null, shading, ortho: projection === 'ortho', dims: o.dims === true, selection: o.selection === true, only, compare: o.compare === 'undo', words: o.words === true };
+}
+
+/** where a point of the frame is, in words (x, y in -1..1, NDC) @param {number} x @param {number} y */
+export function frameSpot(x, y) {
+	const col = x < -1 / 3 ? 'left' : x > 1 / 3 ? 'right' : '';
+	const row = y > 1 / 3 ? 'top' : y < -1 / 3 ? 'bottom' : '';
+	return [row, col].filter(Boolean).join(' ') || 'centre';
+}
+
+/**
+ * 110 (110-data-eyes-2) screenshot {words: true}: one row per thing in view, biggest first: name, uuid, share of the
+ * picture (%), where its middle is (top left … bottom right, centre) and how far from the camera (m). At most `max`.
+ * @param {{name: string, uuid?: string, share: number, at?: number[], distance?: number}[]} inView @param {number} [max]
+ */
+export function wordsRows(inView, max = 12) {
+	const shown = inView.filter((o) => o.share >= 0.0005);
+	const rows = shown.slice(0, max).map((o) => ({
+		name: o.name,
+		...(o.uuid ? { uuid: o.uuid } : {}),
+		share: Math.round(o.share * 1000) / 10,
+		...(o.at ? { at: frameSpot(o.at[0], o.at[1]) } : {}),
+		...(Number.isFinite(o.distance) ? { distance: Math.round(Number(o.distance) * 10) / 10 } : {})
+	}));
+	return { rows, ...(shown.length > max ? { more: shown.length - max } : {}) };
 }
 
 /**

@@ -4111,6 +4111,32 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   fly scenes. A round sets the charController floor probe (`setPlayFloorProbe`) so the built-in walk's pin
   (`pinFloorAt`, with or without a world) and a walk Character Controller stand on the probed mesh floor. Start points
   come only through `playHere.startPoints()` / `playStart.isStartPointObject`.
+- **A RUN WHOSE STEPPER LEFT IS TAKEN OVER, NOT ABANDONED** (mac-play-sim-successor). Only the initiator steps, so when
+  it left (tab closed, reload, lost network) every other peer only cleared `remoteSimulating` and the dynamic bodies
+  froze for everyone still playing (measured on #719: close / reload / play link / crash / offline, counter frozen,
+  F25 never fires -- it only hands a run away from a PRESENT initiator). Now `physicsPeerDisconnected` of the stepper
+  (its goodbye, or the reconnect window run out) arms `armSuccession`: every remaining peer runs
+  `simSuccessor.pickSuccessor` on what it already holds -- players IN PLAY (own isLocked + `peerPlayModes`), no agent
+  page, no viewer under a roles map (the cloud gate drops a viewer's `simulate`/`move`), never itself while its own
+  signalling is down; an admin first, else the LOWEST id (29-F's tie-break, so a brief disagreement that starts two
+  ends in the race rule's same winner). NOT `sessionHost`: null on the host, the host's id elsewhere = two picks. The
+  pick starts through the F25 handoff path (`startSimulation({handoff})`) with the poses the move stream left it and a
+  velocity per body from the stream's last two poses (`noteRunPose`, fed from peerHandler's `move` branch; a body the
+  stream had stopped is at rest), announces with the ordinary `simulate` (+ `handoff: true`, no toast) and REPEATS it
+  at 3/8/16/30 s for a peer whose own window on the old stepper ran longer (it `ignore`s a higher-id claim while it
+  still watches the old one). 30 s hold against an automatic F25 handoff away. `takeOverVerdict` refuses while any
+  stepper is known here. Nothing changes who is BELIEVED: receivers keep `simulateVerdict` as it was.
+  **THE RETURNING PEER**: one that kept stepping its own run while ITS signalling was down (it never finalizes anybody
+  while that lasts: `peerDrop.signalingHold` holds its window up to 60 s) gives the run up in `sendHandshake` BEFORE
+  the `simulate` push (`yieldOrphanedRun`, the 29-F quiet yield) when the outage was its own -- it finalized the run's
+  last peer within `ORPHAN_SIGNAL_MS` of a signalling loss, or the heal of a link down >= 10 s -- and adopts the room's
+  run; nobody stepping 5 s later re-runs the pick. Without it the lower id would take the world back. After an outage
+  longer than the window nobody relinks by themselves (by design): the player reconnects, and when both sides hold
+  work the ROOM's side is asked share-or-stash (an editor toast) and withholds the game's moves from the returning
+  player until it is answered (sessions.gateHolds) -- a card: unseen while that player is in Play. The notice ("The game's host
+  left. <name> now runs it.") is `showToast(..., { play: 'users' })`, #717's Play surface, and only after a gap > 3 s
+  (`stepperSeenAt`, refreshed by each pace round while the link is up); a goodbye is seamless and silent. Debug:
+  `physics.successionDebug()`, `physics.maybeTakeOverSimulation()` (the refusal). Suite `play-sim-successor`.
 - **A LEVEL WITH NO DYNAMIC BODY STARTS NO SIMULATION, so its walker collides with nothing** — every kit level ships a
   crate or a barrel for that reason (levelTemplates unit test).
 - **A sliced load changes what "right after" means.** Since 33-scene-load, `applySession` empties the objects before

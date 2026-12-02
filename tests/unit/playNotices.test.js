@@ -163,8 +163,10 @@ describe('the inventory: which toasts reach Play is a decision, written down her
 		'src/lib/moduleSDK.js': 1, // a module failed to load
 		'src/lib/peerApproval.js': 1, // you were removed
 		'src/lib/peerHandler.svelte.js': 5, // session id taken, connection error, host reloading / back / gone
+		'src/lib/physics.js': 2, // #722: the game's host left: you / <peer> now run it, or nobody here can
 		'src/lib/peerModeration.js': 1, // you were removed (and blocked)
 		'src/lib/sdk/storage.js': 1, // a module's saved value did not fit
+		'src/lib/sessions.js': 1, // #722: share-or-stash (a question that blocks play)
 		'src/lib/proposalAccept.js': 1 // <peer> wants to load a session (Accept / Decline): #768's sticky card, was sessions.js
 		// a script error and an installed module's load failure carry the SCRIPT'S / MODULE'S words: they are API
 		// notices now (apiToast, below), not core lines

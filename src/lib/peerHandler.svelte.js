@@ -93,7 +93,7 @@ import { myLockRows, touchMyLock, noteHeard, nameOf } from '$lib/lockHeld'; // 8
 import { isLoftObject } from '$lib/vector/vectorGate.js'; // 108 M3 (a boot leaf)
 import { gatedUuid } from '$lib/lockTrust';
 import { applyDrawLive, applyDrawEnd } from '$lib/drawMode';
-import { applySimulate, applySimVote, applySimHandoff, physicsExternalMove, applyThrow, applyHit, simulating, simPaused, remoteSimulating } from '$lib/physics';
+import { applySimulate, applySimVote, applySimHandoff, physicsExternalMove, noteRunPose, yieldOrphanedRun, applyThrow, applyHit, simulating, simPaused, remoteSimulating } from '$lib/physics';
 import { noteRemoteMove } from '$lib/moveSmoothing';
 import { noteRemoteHit, endKnockPrediction } from '$lib/knock';
 import { applyJointCreate, applyJointDelete, applyJointsSnapshot, sendJoints } from '$lib/joints';
@@ -1678,6 +1678,7 @@ export class PeerConnection {
 					// B5: the sending peer is the CLAIM, so two carry streams cannot
 					// fight over one crate.
 					physicsExternalMove(data.uuid, conn.peer);
+					noteRunPose(data.uuid, data.pos, data.rot, conn.peer); // mac-play-sim-successor: a take-over's velocities
 				} else if(data.type == 'throw') {
 					// B5: a peer's EXACT release. Initiator-only, never re-broadcast —
 					// the flight itself replicates through the existing move stream.
@@ -2625,6 +2626,9 @@ export class PeerConnection {
 		// football's late joiner mid-match is the case). The start message's own shape, so
 		// an older joiner applies it exactly as it applies the live one, and held with the
 		// singletons — a running sim is content about THIS room.
+		// mac-play-sim-successor: a run we kept stepping alone while offline gives way BEFORE it could be pushed here
+		// (the room kept its game running meanwhile; the push from their side makes us adopt it)
+		yieldOrphanedRun({ downMs: opts?.heal ? Date.now() - (this.windowOpenedAt.get(peerId) ?? Date.now()) : 0 })
 		if (!holdContent && get(simulating))
 			conn.send({ type: 'simulate', running: true, paused: get(simPaused), peerId: this.peer.id })
 		// module state is the one PER-PEER payload in the get* family (each peer
@@ -3911,5 +3915,14 @@ function pushWorldState(peerId) {
 	conn.send(kitPayload());
 	for (const msg of kitEntityPayloads()) conn.send(msg);
 	for (const msg of behaviourPayloads()) conn.send(msg);
+	// mac-play-sim-successor-3: A RUNNING WORLD IS PART OF THE WORLD. The handshake's `simulate` push is ROOM content,
+	// so a peer whose own share-or-stash question (or round 33's connect decision) held us DROPPED it, and nothing else
+	// re-states a run: it got our world and our moves, believed nobody steps, and on Play started a second world (the
+	// 29-F race). Every release ends in an objects reply from us to that peer (our own gate's resolveGate, or our
+	// answer to its refetch / deferred ask), so the peer that really steps re-states it here, to that peer only, in
+	// the handshake's own shape. An ordinary reply repeats the handshake's push a moment later: the verdict adopts the
+	// same stepper again (no successor note, no pose reset) and the identical toast collapses.
+	if (get(simulating) && peer.peer?.id)
+		conn.send({ type: 'simulate', running: true, paused: get(simPaused), peerId: peer.peer.id });
 }
 registerWorldStatePush(pushWorldState);

@@ -2547,8 +2547,13 @@ export function deferUntilShareChoice(kind, sender, opts = {}) {
 	// decides whether the user's work merges into somebody else's scene, so nothing may
 	// decide it implicitly — the 14s auto-share could silently publish a scene they meant
 	// to stash, and a dismiss-that-shares would be the same trap smaller.
+	// mac-play-sim-successor-2: and a question that BLOCKS PLAY reaches a player in Play. Until it is answered the
+	// joiner gets nothing of this room (gateHolds: the game's moves included, so it sees a frozen game), and a host in
+	// Play never saw the toast (Play hides #editor-chrome). #717's Play notice option mirrors the same sticky card,
+	// the same words and buttons, no close, into PlayNotices; a press there answers it here too. The `any` keeps this
+	// line typed on a base without #717 (there showInfoToast takes five arguments and the option is not read).
 	const ask = (/** @type {string} */ text, /** @type {any[]} */ actions) =>
-		showInfoToast('share-or-stash', text, actions, undefined, true, { offer: 'scene-share' });
+		showInfoToast('share-or-stash', text, actions, undefined, true, { play: 'hand', offer: 'scene-share' });
 	const bring = {
 		label: 'Bring into ' + roomLabel,
 		action: () => {

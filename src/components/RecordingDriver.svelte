@@ -9,7 +9,7 @@
 	// frame-exact export (offlineRender.js) borrows the same two stages through recorder.js.
 	import { onDestroy } from 'svelte';
 	import { useStage, useTask, useThrelte } from '@threlte/core';
-	import { registerRecordingDriver, recordingBeforeRender, recordingAfterRender } from '$lib/recording/recorder.js';
+	import { registerRecordingDriver, recordingBeforeRender, recordingAfterRender } from '$lib/recording/recordingStores.js'; // boot-diet-191: the stages, not the recorder
 
 	const { mainStage, renderStage, dpr, invalidate } = useThrelte();
 	const poseStage = useStage('tp-recording-pose', { after: mainStage, before: renderStage });

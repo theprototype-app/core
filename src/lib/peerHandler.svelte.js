@@ -14,10 +14,8 @@ import { applyNodeDef, applyNodeDefDelete, applyNodeDefsSnapshot, sendNodeDefs }
 import { applyRemoteDuplicate } from '$lib/objectActions';
 import { applyVerts } from '$lib/meshEdit';
 import { applyMeshGeo } from '$lib/meshGeoApply';
-// UV3 texture paint: live stroke segments. Safe as a STATIC import — uvEditor
-// registers no history kind at module eval and its own imports (faceEdit,
-// materialsHandler, history) are already in this file's subtree.
-import { applyUvPaint, applyUvPaintEnd } from '$lib/uvEditor';
+// UV3 texture paint: live stroke segments load uvEditor on the first message (boot-diet-191; it registers
+// no history kind at module eval, so loading it late changes nothing else).
 import { applySplineEdit } from '$lib/splineTool';
 import { initVoiceChat, attachVoiceToPeer, voicePeerConnected, releaseMic } from '$lib/voiceChat';
 import { resolvePeerOptions, describePeerServer, peerServerStatus, parseInviteHash, decodeInviteServer, applyInviteServerOverride, inviteServerOverride } from '$lib/peerServer';
@@ -2276,10 +2274,11 @@ export class PeerConnection {
 						}
 						applyMeshGeo(data.uuid, data.positions, data.groups, data.uvs, data.faceCounts, data.faceTris, data.colors);
 					}
-				} else if(data.type == 'uvpaint') {
-					applyUvPaint(data);
-				} else if(data.type == 'uvpaintend') {
-					applyUvPaintEnd(data);
+				} else if(data.type == 'uvpaint' || data.type == 'uvpaintend') {
+					// boot-diet-191: a remote's UV-paint stroke loads the UV editor on its first message (as meshpaint
+					// below: one import() promise, so the stroke's messages apply in the order they came)
+					const kind = data.type;
+					import('$lib/uvEditor').then((m) => (kind == 'uvpaint' ? m.applyUvPaint(data) : m.applyUvPaintEnd(data))).catch(() => {});
 				} else if(data.type == 'meshpaint' || data.type == 'meshpaintend') {
 					// 102 M6: a live mesh-paint stroke (a lazy chunk; import() keeps the messages in order once loaded)
 					const kind = data.type;

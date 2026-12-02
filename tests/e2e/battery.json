@@ -14,6 +14,7 @@
 		"error-reports": "needs the production origin mapped to the dev server (a hosts-file setup)",
 		"game-race": "two peers on the self-hosted signaling box (ci.yml: a public runner is not pointed at it)",
 		"levels-export": "needs the built app (scripts/serve-build.cjs): the exporter reads build/export-manifest.json, so it only SKIPs on a dev server",
+		"menu-on-demand": "needs the built app (scripts/serve-build.cjs): 0-2 and 4 are bundle-shape checks, so a dev server prints SECTION NOT RUN (red); 3-5 alone run on dev only by hand",
 		"net-stress": "multi-peer stress on the self-hosted signaling box",
 		"perf-beacon": "reads a hosts-mapped preview origin",
 		"play-viewer-plays": "needs the roles plugin built from the cloud checkout (E2E_LANE_PLUGIN=<cloud>/client-plugin/dist/cloud-plugin.js, else CLOUD_DIR or a sibling ../cloud with a dist build); without one it is a red FAIL SECTION NOT RUN (rc 1), so the int runs it with the plugin built, on a GPU or pc slot",
@@ -1289,7 +1290,7 @@
 		"untangle": 146
 	},
 	"desk": {
-		"built": ["behaviours-on-demand","csp-build","export-crazygames","export-licences","export-offline","export-zip","game-menus-92-export","late-joiner-compat","levels-export","stale-chunk","text-export","timeline-export","vector-2d-export"],
+		"built": ["behaviours-on-demand","csp-build","export-crazygames","export-licences","export-offline","export-zip","game-menus-92-export","late-joiner-compat","levels-export","menu-on-demand","stale-chunk","text-export","timeline-export","vector-2d-export"],
 		"built-serve": ["stale-deploy-swap"],
 		"gpu": ["MOD:fx-car-blocks","MOD:untangle","cinematic-view","cinematic-fx","cinematic-water","cinematic-light-106","contact-switch-106"],
 		"local": ["cinematic-fx","cinematic-light-106","cinematic-view","cinematic-water","fb-water-phone","fluid-gpu","net-stress","quality-phone","throw-peer"],

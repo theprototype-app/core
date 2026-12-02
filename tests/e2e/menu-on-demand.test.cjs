@@ -24,7 +24,7 @@
 //      (5b, OLD_APP_URL; SKIP without it); 5c the core chunk ABORTED: the shape stays unbuilt (keeps refusing).
 // Counterfactual (base 9c09dd83): objectMenu sits in an editor boot chunk -- 0b and 2 are red.
 // Chunk detection (builtChunks.cjs): the served bundle's import graph + a module marker on a built app, the module path on
-// a dev server -- never a local manifest or a source file name. 0-2 and 4 are build properties (a note on dev); the
+// a dev server -- never a local manifest or a source file name. 0-2 and 4 are build properties (h.sectionNotRun on dev = red; the suite is built-app only); the
 // throttles and 3-5 run on both.
 const fs = require('fs');
 const path = require('path');
@@ -125,7 +125,7 @@ h.run(async () => {
 	/** @type {string | null} */
 	let coreChunk = built ? D.coreChunk : '/src/lib/vector/vectorCore.js';
 
-	if (!built) console.log('note: 0-2 (bundle shape, /play, idle prefetch) are build properties and 4 needs the built app; the throttles and 3-5 run on the dev modules');
+	if (!built) h.sectionNotRun('0-2 and 4: bundle shape', 'the built app via scripts/serve-build.cjs');
 	else {
 		// ---- 0. the build ---------------------------------------------------------------------------------
 		check(!!menuChunk && D.menuBody.length > 0, `0a the lazy object-menu chunk is found in the served bundle by its markers (${menuChunk})`);
@@ -340,7 +340,7 @@ h.run(async () => {
 			check(held[made.rect.uuid]?.verts === 0, `5${label} HELD: the edited rect waits for the check too (${held[made.rect.uuid]?.verts} verts)`);
 		}
 		if (opts.abort && !coreChunk) {
-			// a dev server serves modules, not chunks: there is no chunk to abort, so the check loads (header: the throttles SKIP)
+			// a dev server serves modules, not chunks: there is no chunk to abort, so the check loads
 			console.log(`SKIP 5${label} (abort): a dev server has no check chunk to fail; the built app runs it`);
 		} else if (opts.abort) {
 			await R.page.waitForTimeout(6000);

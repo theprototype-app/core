@@ -22,6 +22,28 @@ const extras = (page) =>
 		const extra = face.handles.filter((x) => !['disc', 'lift', 'ring', 'knob'].includes(x.kind) && face.shown(x, tc)).map((x) => x.kind + ':' + x.axis);
 		return { style: face.style, visible: tc.visible, expanded: !!face.expanded, extra };
 	});
+/** handles DRAWN otherwise than the face's own rule says, two frames after a change (no update() called here: what is on
+ * screen). On 1.90 a disc tap changed the face's state with no redraw, so the drawn set lagged until the next redraw.
+ * @param {any} page */
+const drawnLag = (page) =>
+	page.evaluate(async () => {
+		await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+		let tc;
+		window.__tp.test.v1.TControls.subscribe((v) => (tc = v))();
+		const face = tc?._face;
+		if (!face || !face.root.visible) return { none: true, face: !!face, object: !!tc?.object, lag: [] };
+		const f = face.b && !face.usesBox(tc.object) ? face.b : face;
+		return { lag: f.handles.filter((x) => x.obj.visible !== f.shown(x, tc)).map((x) => x.kind + ':' + x.axis + (x.obj.visible ? '+' : '-')) };
+	});
+/** the object's centre on screen @param {any} page */
+const centreAt = (page) =>
+	page.evaluate(() => {
+		let tc;
+		window.__tp.test.v1.TControls.subscribe((v) => (tc = v))();
+		const r = tc.domElement.getBoundingClientRect();
+		const p = tc.worldPosition.clone().project(tc.camera);
+		return { x: r.left + ((p.x + 1) / 2) * r.width, y: r.top + ((1 - p.y) / 2) * r.height };
+	});
 /** the lift arrow as drawn: its world direction and colour @param {any} page */
 const liftDrawn = (page) =>
 	page.evaluate(() => {
@@ -31,7 +53,7 @@ const liftDrawn = (page) =>
 		if (!h) return null;
 		tc.getHelper().updateMatrixWorld(true);
 		const d = h.dir.clone().transformDirection(h.obj.matrixWorld);
-		return { dir: d.toArray().map((n) => +n.toFixed(3)), colour: h.meshes[0].material.color.getHex(), visible: h.obj.visible && !h.hidden };
+		return { dir: d.toArray().map((n) => +n.toFixed(3)), colour: h.meshes[0].material.color.getHex(), visible: h.obj.visible && !h.hidden, on: !!tc.object && tc._face.root.visible, lock: tc.axisLock };
 	});
 /** a pixel the puck's own pick names as the disc @param {any} page */
 const discAt = (page) =>
@@ -111,22 +133,60 @@ h.run(async () => {
 	let e = await extras(page);
 	h.check(!!boxId && e.style === 'C' && e.extra.length === 0, `${L}.0 premise: the puck on a box, only its own handles (${JSON.stringify(e)})`);
 
-	// B1 a tap on the disc must not draw the all-in-one set over the puck
+	// B1 a tap on the disc must not draw the all-in-one set over the puck, and what a tap changes is on screen at once
 	const d = await discAt(page);
 	if (d) await tap(d);
+	const lag1 = await drawnLag(page); // first: extras() runs the face's update and would hide a lag
 	e = await extras(page);
 	h.check(!!d && e.extra.length === 0, `${L}.1 B1 a tap on the disc: no all-in-one handles over the puck (${JSON.stringify({ d, extra: e.extra })})`);
+	h.check(!!d && !lag1.none && lag1.lag.length === 0, `${L}.1b B1 the gizmo as drawn = the face's own rule two frames after a disc tap (${JSON.stringify(lag1)})`);
 	if (e.extra.length) {
 		await tap(d); // put it back for the rows below
 		await page.waitForTimeout(300);
 	}
 
-	// B1 with a chip lock on (the owner's picture: Y lit), a tap on the disc again
+	// B1 the ruling's row: 20 taps on the disc and 20 on the object's centre, then a chip pick: only puck parts
+	let tapped = 0;
+	let seen = 0; // taps after which the all-in-one set would draw
+	for (let i = 0; i < 20; i++) {
+		const p = await discAt(page);
+		if (p) {
+			await touch('touchStart', p.x, p.y);
+			await page.waitForTimeout(40);
+			await touch('touchEnd');
+			await page.waitForTimeout(120);
+			tapped++;
+			if ((await extras(page)).extra.length) seen++;
+		}
+	}
+	for (let i = 0; i < 20; i++) {
+		const p = await centreAt(page);
+		await touch('touchStart', p.x, p.y);
+		await page.waitForTimeout(40);
+		await touch('touchEnd');
+		await page.waitForTimeout(120);
+		tapped++;
+		if ((await extras(page)).extra.length) seen++;
+	}
+	await page.waitForTimeout(400);
+	// a centre tap may select / deselect: put the box back before the chip pick
+	await page.evaluate((u) => window.__tp.test.v1.objectActions.selectObject(u), boxId);
+	await page.waitForSelector('#gizmo-axis-chips', { timeout: 8000 }).catch(() => {});
 	await pick('Y', 'Y');
+	const lag2 = await drawnLag(page);
+	e = await extras(page);
+	const kinds = await page.evaluate(() => {
+		let tc;
+		window.__tp.test.v1.TControls.subscribe((v) => (tc = v))();
+		return [...new Set((tc?._face?.handles ?? []).filter((x) => x.obj.visible).map((x) => x.kind))].sort();
+	});
+	h.check(tapped === 40 && seen === 0 && e.style === 'C' && e.extra.length === 0 && !lag2.none && lag2.lag.length === 0 && kinds.every((k) => ['disc', 'lift', 'ring', 'knob'].includes(k)), `${L}.2 B1 20 disc taps + 20 centre taps, then Y: only the puck's own parts drawn (${JSON.stringify({ tapped, seen, extra: e.extra, lag: lag2.lag, kinds })})`);
+
+	// B1 with a chip lock on (the owner's picture: Y lit), a tap on the disc again
 	const d2 = await discAt(page);
 	if (d2) await tap(d2);
 	e = await extras(page);
-	h.check(!!d2 && (await lockOf(page)) === 'Y' && e.extra.length === 0, `${L}.2 B1 Y lit, a tap on the disc: still the puck alone (${JSON.stringify({ d2, extra: e.extra })})`);
+	h.check(!!d2 && (await lockOf(page)) === 'Y' && e.extra.length === 0, `${L}.2b B1 Y lit, a tap on the disc: still the puck alone (${JSON.stringify({ d2, extra: e.extra })})`);
 	if (e.extra.length && d2) await tap(d2);
 
 	// B1 after Play and Stop (the reseat) the puck comes back alone
@@ -152,6 +212,64 @@ h.run(async () => {
 	await page.waitForTimeout(300);
 	const l0 = await liftDrawn(page);
 	h.check(!!l0 && Math.abs(l0.dir[1]) > 0.999 && l0.colour === AXIS_COLOUR.Y, `${L}.6 no lock: today's arrow, up and green (${JSON.stringify(l0)})`);
+
+	// C1 a plane lock shows its two axes; C2 the turn ring lies across the axis it turns about, in that axis's colour
+	const puckDrawn = () =>
+		page.evaluate(() => {
+			let tc;
+			window.__tp.test.v1.TControls.subscribe((v) => (tc = v))();
+			tc.getHelper().updateMatrixWorld(true);
+			const f = tc._face;
+			const r = (v) => v.toArray().map((n) => +n.toFixed(3));
+			const lifts = f.handles.filter((x) => x.kind === 'lift' && x.obj.visible).map((x) => ({ dir: r(x.dir.clone().transformDirection(x.obj.matrixWorld)), colour: x.meshes[0].material.color.getHex() }));
+			const ring = f.handles.find((x) => x.kind === 'ring');
+			const THREE_V = ring.obj.matrixWorld.elements;
+			// the ring is built about +Y: its normal is the matrix's second column
+			const n = [THREE_V[4], THREE_V[5], THREE_V[6]];
+			const len = Math.hypot(...n) || 1;
+			return { on: !!tc.object && f.root.visible, lock: tc.axisLock, lifts, ring: { normal: n.map((v) => +(v / len).toFixed(3)), colour: ring.meshes[0].material.color.getHex(), visible: ring.obj.visible } };
+		});
+	await pick('Z', 'Z');
+	await page.waitForTimeout(300);
+	let pd = await puckDrawn();
+	h.check(Math.abs(pd.ring.normal[2]) > 0.999 && pd.ring.colour === AXIS_COLOUR.Z && pd.lifts.length === 1, `${L}.8 C2 Z lit: the turn ring lies across Z (turns about Z), blue; one lift arrow (${JSON.stringify(pd)})`);
+	await pick('XY', 'XY');
+	await page.waitForTimeout(300);
+	pd = await puckDrawn();
+	const along = (i, c) => pd.lifts.some((l) => Math.abs(l.dir[i]) > 0.999 && l.colour === c);
+	h.check(pd.lifts.length === 2 && along(0, AXIS_COLOUR.X) && along(1, AXIS_COLOUR.Y) && Math.abs(pd.ring.normal[2]) > 0.999 && pd.ring.colour === AXIS_COLOUR.Z, `${L}.9 C1/C2 XY lit: two lift arrows (X red, Y green), the ring turns about Z in blue (${JSON.stringify(pd)})`);
+	await pick('XY', null);
+	await page.waitForTimeout(300);
+	pd = await puckDrawn();
+	h.check(pd.lifts.length === 1 && Math.abs(pd.lifts[0].dir[1]) > 0.999 && Math.abs(pd.ring.normal[1]) > 0.999 && pd.ring.colour === AXIS_COLOUR.Y, `${L}.10 no lock: one arrow up, the ring flat, both green (${JSON.stringify(pd)})`);
+
+	// B1, the class of it: any Face state change is on screen at once. All in one on touch: a tap on the centre knob
+	// switches the tool (Move -> Rotate -> Resize); the handles drawn two frames later are the new tool's
+	await page.evaluate(async () => (await window.__tp.test.v1.gizmoPrefs).gizmoStyle.set('B'));
+	await page.waitForTimeout(800);
+	const modes = [];
+	let lagB = [];
+	for (let i = 0; i < 3; i++) {
+		const k = await page.evaluate(async () => {
+			let tc;
+			window.__tp.test.v1.TControls.subscribe((v) => (tc = v))();
+			return (await window.__tp.test.v1.gizmoFaces).handlePoint(tc, 'knob');
+		});
+		if (!k) break;
+		await touch('touchStart', k.x, k.y);
+		await page.waitForTimeout(40);
+		await touch('touchEnd');
+		const r = await drawnLag(page);
+		modes.push(await page.evaluate(() => {
+			let tc;
+			window.__tp.test.v1.TControls.subscribe((v) => (tc = v))();
+			return tc._toolMode ?? tc.mode;
+		}));
+		lagB = lagB.concat(r.none ? ["none"] : r.lag);
+		await page.waitForTimeout(500);
+	}
+	h.check(modes.length === 3 && new Set(modes).size === 3 && lagB.length === 0, `${L}.7 B1 class: all in one on touch, three knob taps switch the tool and each is drawn within two frames (${JSON.stringify({ modes, lag: lagB })})`);
+	await page.evaluate(async () => (await window.__tp.test.v1.gizmoPrefs).gizmoStyle.set('C'));
 
 	await page.context().close();
 	await h.finish(browser);

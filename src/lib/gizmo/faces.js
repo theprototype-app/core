@@ -82,7 +82,7 @@ function mesh(g, opacity = 1) {
  *   obj: THREE.Object3D, meshes: THREE.Mesh[], baseOpacity: number[],
  *   hit: any, tap?: boolean, own?: string, shiftMode?: string, shiftAxis?: string,
  *   inAll?: boolean, inTool?: boolean, flip?: string, dir?: THREE.Vector3, normal?: THREE.Vector3,
- *   corner?: THREE.Vector3, face?: {i: number, s: number}, hidden?: boolean, arcK?: number,
+ *   corner?: THREE.Vector3, face?: {i: number, s: number}, hidden?: boolean, arcK?: number, second?: boolean,
  *   layout?: string, zone?: number, cycle?: boolean
  * }} Handle
  */
@@ -339,6 +339,12 @@ function colorOf(tc, key) {
 const LOCKABLE = new Set(['disc', 'lift', 'ring', 'knob']);
 /** a plane chip's normal: a turn held to the XY plane is a turn about Z */
 const PLANE_NORMAL = { XY: 'Z', YZ: 'X', XZ: 'Y' };
+/** the puck's lift arrow and turn ring are built about +Y; turned onto a locked axis (1.92 C1 / C2) */
+const FROM_Y = {
+	X: new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(1, 0, 0)),
+	Y: new THREE.Quaternion(),
+	Z: new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(0, 0, 1))
+};
 /** the axis line's direction per axis (the line is drawn along +X and turned) */
 const LINE_TURN = {
 	X: new THREE.Quaternion(),
@@ -474,6 +480,8 @@ class Face {
 		// resize only; a per-axis resize there would need a shear the transform cannot hold
 		if (tc.uniformScaleOnly && h.mode === 'scale' && h.axis !== 'XYZ') return false;
 		if (h.cycle) return true;
+		// the puck's second lift arrow: a plane lock shows its two axes (1.92 C1)
+		if (h.second) return tc.axisLock?.length === 2;
 		const tool = tc._toolMode ?? tc.mode;
 		if (tc.handleSet === 'all') return h.inAll !== false;
 		return h.inTool !== false && h.tool === tool;
@@ -494,6 +502,7 @@ class Face {
 				m.opacity = tc.dragging ? 0.95 : 0.8;
 			}
 		}
+		if (this.style === 'C') this.aimToLock(tc.axisLock);
 		const spaceQuat = tc.space === 'local' ? tc.worldQuaternion : _ident;
 		this.space.position.copy(tc.worldPosition);
 		this.space.quaternion.copy(spaceQuat);
@@ -539,6 +548,26 @@ class Face {
 				m.color.set(col);
 				m.opacity = h.baseOpacity[i] * fade * dim;
 			}
+		}
+	}
+
+	/**
+	 * The puck follows its chip (1.92 C1 / C2, owner report 2 Dec: 'the axis line is blue while the arrow is green and
+	 * points up'): the lift arrow points along the locked axis in its colour (a plane lock: two arrows, one per axis),
+	 * the turn ring lies across the axis it turns about (a plane: its normal) in that axis's colour. No lock = +Y, green.
+	 * @param {string|null} lock
+	 */
+	aimToLock(lock) {
+		const one = lock?.length === 1 ? lock : null;
+		const two = lock?.length === 2 ? lock : null;
+		for (const h of this.handles) {
+			/** @type {string|undefined} */
+			let a;
+			if (h.kind === 'lift') a = one ?? (two ? two[h.second ? 1 : 0] : 'Y');
+			else if (h.kind === 'ring') a = one ?? (two ? PLANE_NORMAL[/** @type {'XY'} */ (two)] : 'Y');
+			if (!a) continue;
+			h.obj.quaternion.copy(FROM_Y[/** @type {'X'} */ (a)]);
+			h.color = a.toLowerCase();
 		}
 	}
 
@@ -589,6 +618,9 @@ class Face {
 
 	/** @param {any} hit @param {any} tc */
 	tap(hit, tc) {
+		// the puck's disc (1.92 B1 ruling): a still tap does nothing at all, and it is the gizmo's, so Scene's click that
+		// follows does not let go of the object either (1.90 toggled the hidden all-in-one set here and deselected)
+		if (hit.kind === 'disc') tc.tapTakenAt = performance.now();
 		// the touch layout's knob: the wrapper (GizmoControls) switches the tool through the toolbar's own path
 		if (hit.handle?.cycle) {
 			// the tap is the gizmo's: Scene's click that follows must not also let go of the object (41 G14)
@@ -662,6 +694,10 @@ function puckHandles() {
 	}
 	const lift = arrow('lift', 'translate', 'Y', Y, 'y', 0.06, 0.6, 0.022);
 	hs.push(lift);
+	// a plane lock's second axis (hidden otherwise; aimToLock turns both)
+	const lift2 = arrow('lift', 'translate', 'Y', Y, 'y', 0.06, 0.6, 0.022);
+	lift2.second = true;
+	hs.push(lift2);
 	hs.push(ring('ring', 'Y', Y, Z, X, 'y', 0.4, 0.018, 0, Math.PI * 2));
 	const k = knob('knob', 'scale', 'scale', 'XYZ', 'n', new THREE.Vector3(0.4 * Math.SQRT1_2, 0, 0.4 * Math.SQRT1_2), 0.055);
 	k.own = 'even';

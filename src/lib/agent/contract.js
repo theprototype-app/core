@@ -93,6 +93,13 @@ export const SCREENSHOT_DEFAULT_SIZE = 768;
  */
 
 /**
+ * 110 (agent context): one open peer in status().peers. For a PERSON (not an agent): `selection` = what they hold
+ * selected (uuid + name, at most 20; selectionMore counts the rest) and `lastPing` = their newest ping of the last
+ * two minutes (where it is now in the build frame, and the object it is on).
+ * @typedef {{id: string, name: string, selection?: {uuid: string, name: string}[], selectionMore?: number,
+ *   lastPing?: {id: string, at: number, secondsAgo: number, position?: number[], object?: {uuid: string, name: string}}}} TpAgentPeer
+ */
+/**
  * `status()` — who and where the agent is.
  * @typedef {object} TpAgentStatus
  * @property {string} version contract version (TP_AGENT_VERSION)
@@ -107,7 +114,7 @@ export const SCREENSHOT_DEFAULT_SIZE = 768;
  *   request is out this page is not joined, and an edit is refused until it is
  * @property {'admin'|'editor'|'viewer'|null} role null = no roles in this build (everyone edits)
  * @property {boolean} canEdit false for a viewer: `exec` refuses every edit
- * @property {{id: string, name: string}[]} peers peers with an open connection
+ * @property {TpAgentPeer[]} peers peers with an open connection (110: a person's selection and newest ping)
  * @property {TpAgentMissingTool[]} missingTools tools this page cannot offer, and why
  * @property {TpAgentMissingModule[]} missingModules modules peers run that this page lacks
  * @property {number} pendingOffers questions waiting for an answer (`pendingOffers()`)

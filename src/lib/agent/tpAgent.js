@@ -39,7 +39,7 @@ import { sessionHost, snapshotPending, peerJoinedAt } from '$lib/connectionState
 import { firstArrived } from '$lib/rosterTrust'; // 80a R3
 import { isAgentPeer } from '$lib/inviteStore';
 import { pingLog } from '$lib/pingLog.js';
-import { describePing } from '$lib/connector/whereAreUsers.js';
+import { describePing, peerContext } from '$lib/connector/whereAreUsers.js';
 import { requestConnect } from '$lib/peerApproval';
 import { rolesInfo } from '$lib/cloudHooks';
 import { dirtyPulse, dismissRestore, restoreAvailable } from '$lib/autosave';
@@ -576,7 +576,11 @@ export function createTpAgent(extra = {}) {
 			return st ? { scene: st.scene, hostScene: st.hostScene, withHost: st.withHost, following: st.following } : null;
 		},
 		waiting: () => (/** @type {any[]} */ (get(waitingForApproval)) ?? []).some((w) => Array.isArray(w) && w[1] === 'pending'),
-		openPeers: () => openPeerIds().map((id) => ({ id, name: nameOf(id) })),
+		// 110: each PERSON's selection and newest ping, so "this", "these five", "that wall" resolve (read-only)
+		openPeers: () => {
+			const ctx = peerContext();
+			return openPeerIds().map((id) => ({ id, name: nameOf(id), ...(isAgentPeer(id) ? {} : ctx(id)) }));
+		},
 		inVR: () => !!(/** @type {any} */ (get(globalRenderer))?.xr?.isPresenting),
 		missingTools: () =>
 			extra.missingTools?.() ??

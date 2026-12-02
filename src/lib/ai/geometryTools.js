@@ -21,8 +21,8 @@ import { checksFor } from './loftTools.js'; // 108 M3: the result in words
 import { parentTarget } from './parentTarget.js';
 import { get } from 'svelte/store';
 import * as THREE from 'three';
-import { objectsGroup, pokeScene } from '../../stores/sceneStore.js';
-import { peers } from '../../stores/appStore.js';
+import { objectsGroup, pokeScene, isLocked, isVRMode, globalRenderer, TControls, marqueeRect } from '../../stores/sceneStore.js';
+import { peers, specatorMode } from '../../stores/appStore.js';
 import { applyGeometry, geometryParamsOf } from '$lib/geometryEdit';
 import { GEOMETRY_PARAMS, geometrySpec } from '$lib/geometryParams';
 import { PROFILE_MAX_POINTS, OUTLINE_MAX_POINTS, OUTLINE_MAX_HOLES } from '$lib/customGeometries';
@@ -38,20 +38,23 @@ import { shapePose, checkShapes, SHAPES_MAX, SHAPE_ACTIONS } from './shapeBatchC
 import { applyShadowFlags } from './shadowFlags.js';
 import { catmullClark, subdivisionSize } from './worldToolsCore.js';
 import {
-	parseSelect,
 	bindSlot,
 	DIRECTION_WORDS,
 	vertexKey,
-	facesOf,
-	verticesOf,
 	applySelect,
 	previewOf,
 	meshFromData,
 	vertexColorsLinear,
 	MESH_MAX_VERTICES,
 	MESH_MAX_FACES,
-	MESH_MAX_MATERIALS
+	MESH_MAX_MATERIALS,
+	slotOfTri
 } from './meshSelectCore.js';
+// 110-mesh-words: edges mode, selection by words, the transform op, the pick as data
+import { SELECT_MODES, SELECT_WORDS_HELP, edgeKey, meshTopo, parseSelectWords, pickByWords, describePick, parseTransform, transformPoints } from './meshWordsCore.js';
+import { islandsOf } from './uvToolsCore.js';
+import { changedBlock } from '$lib/agent/narrowAnswer.js';
+import { uiStateViews } from './uiStateCore.js';
 import { slotIndexOf } from '$lib/materialSlotsCore.js';
 
 /** the tool names this module answers */
@@ -602,43 +605,138 @@ async function createMeshTool(args) {
 // mesh: no select needed), through faceEdit.meshOpOnObject
 const REGION_MESH_OPS = ['loop_cut', 'bridge', 'solidify'];
 const WHOLE_OPS = ['symmetrize', 'merge', 'recalc_normals', 'triangulate', 'quads'];
-const FACE_OPS = ['extrude', 'inset', 'move', 'bevel', 'subdivide', 'subdivide_smooth', 'bisect', 'delete', 'flip', ...REGION_MESH_OPS, ...WHOLE_OPS];
-const VERTEX_OPS = ['weld', 'smooth', 'dissolve', 'bevel', 'delete', 'connect', 'create_face', 'move'];
+// 110-mesh-words: `transform` (scale / rotate / offset / along the normals) moves the picked elements' vertices, in
+// every mode; EDGES are the third mode, with the toolbox's edge ops (faceEdit.edgeOpOnObject)
+const FACE_OPS = ['extrude', 'inset', 'move', 'bevel', 'subdivide', 'subdivide_smooth', 'bisect', 'delete', 'flip', 'transform', ...REGION_MESH_OPS, ...WHOLE_OPS];
+const VERTEX_OPS = ['weld', 'smooth', 'dissolve', 'bevel', 'delete', 'connect', 'create_face', 'move', 'transform'];
+const EDGE_OPS = ['bevel', 'dissolve', 'slide', 'extrude', 'subdivide', 'fill', 'delete', 'transform'];
+/** @type {Record<string, string[]>} */
+const OPS_OF = { faces: FACE_OPS, vertices: VERTEX_OPS, edges: EDGE_OPS };
+
+/** @typedef {'faces' | 'vertices' | 'edges'} MeshMode */
+/** what an op left selected, for the next op that names no select: triangles, or welded edge / vertex keys
+ * @typedef {{mode: MeshMode, tris?: number[], keys?: string[]} | null} Carry */
+
+/** a loop cut that runs ALONG its ring (110-mesh-words): it needs no pick of its own @param {any} op */
+const cutsAlong = (op) => op?.op === 'loop_cut' && (op.around !== undefined || op.through !== undefined);
+
+/**
+ * What the words need beyond the mesh: world metres, UV islands, the loops the call's last loop cut made.
+ * @param {any} object @param {any[]} tris @param {import('./meshWordsCore.js').Topo} topo @param {any} parsed @param {number} slots @param {string[][]} loops
+ */
+function wordContext(object, tris, topo, parsed, slots, loops) {
+	const w = parsed.words;
+	/** @type {{toWorld?: (p: number[]) => number[], islandOfFace?: (f: number) => number, islands?: number, newLoops?: number[][]}} */
+	const ctx = {};
+	object.updateWorldMatrix(true, false);
+	const m = object.matrixWorld;
+	const v = new THREE.Vector3();
+	ctx.toWorld = (p) => v.set(p[0], p[1], p[2]).applyMatrix4(m).toArray();
+	if (w.island) {
+		// numbered as uv_islands numbers them: the textured triangles one slot draws, in order
+		const slot = parsed.base?.slotIndex ?? 0;
+		const rows = tris.map((t, tri) => ({ tri, uv: t.uv })).filter((r) => r.uv && slotOfTri(tris[r.tri], slots) === slot);
+		if (rows.length) {
+			const groups = islandsOf(rows);
+			/** @type {Map<number, number>} */
+			const ofTri = new Map();
+			groups.forEach((g, n) => g.forEach((ri) => ofTri.set(rows[ri].tri, n)));
+			ctx.islands = groups.length;
+			ctx.islandOfFace = (f) => ofTri.get(topo.faces[f].tris[0]) ?? -1;
+		}
+	}
+	if (w.newLoop !== null) ctx.newLoops = loops.map((keys) => /** @type {number[]} */ (keys.map((k) => topo.edgeAt.get(k)).filter((i) => i !== undefined)));
+	return ctx;
+}
 
 /**
  * The selection as the op needs it, read off the object's CURRENT geometry (indices are always
  * against the mesh as it is when that op runs).
- * @param {any} fe faceEdit @param {any} object @param {'faces'|'vertices'} mode @param {any} sel parsed
+ * @param {any} fe faceEdit @param {any} object @param {MeshMode} mode @param {any} parsed parseSelectWords' result
  * @param {number} [slots] (107b-faces) the object's material slot count: each face's slot, for a slot filter
+ * @param {string[][]} [loops] the loops the call's last loop cut made (select.newLoop)
+ * @returns {{tris: any[], topo: import('./meshWordsCore.js').Topo, picked: any[], outOfRange: number[], note?: string} | {error: string}}
  */
-function resolveSelection(fe, object, mode, sel, slots) {
+function resolveSelection(fe, object, mode, parsed, slots, loops = []) {
 	const { tris, partition } = fe.facePartitionOf(object.geometry);
-	if (mode === 'faces') {
-		const { picked, outOfRange } = applySelect(facesOf(tris, partition, slots), sel, (f) => f.centroid);
-		return { tris, picked, outOfRange, count: partition.length };
-	}
-	const { picked, outOfRange } = applySelect(verticesOf(tris), sel, (v) => v.position);
-	return { tris, picked, outOfRange, count: picked.length };
+	const topo = meshTopo(tris, partition, slots);
+	const r = pickByWords(topo, mode, parsed, wordContext(object, tris, topo, parsed, slots ?? 0, loops));
+	if ('error' in r) return r;
+	const rows = mode === 'faces' ? topo.faces : mode === 'vertices' ? topo.vertices : topo.edges;
+	return { tris, topo, picked: r.picked.map((i) => rows[i]), outOfRange: r.outOfRange, ...(r.note ? { note: r.note } : {}) };
 }
 
-/** the faces made of the carried triangles @param {any} fe @param {any} object @param {number[]} carry */
+/** what the previous op left selected, on the mesh as it is now @param {any} fe @param {any} object @param {NonNullable<Carry>} carry
+ * @returns {{tris: any[], topo: import('./meshWordsCore.js').Topo, picked: any[], outOfRange: number[]}} */
 function carriedSelection(fe, object, carry) {
 	const { tris, partition } = fe.facePartitionOf(object.geometry);
-	const set = new Set(carry);
-	const picked = facesOf(tris, partition).filter((f) => f.tris.length && f.tris.every((/** @type {number} */ t) => set.has(t)));
-	return { tris, picked, outOfRange: [] };
+	const topo = meshTopo(tris, partition);
+	if (carry.mode === 'faces') {
+		const set = new Set(carry.tris ?? []);
+		return { tris, topo, picked: topo.faces.filter((f) => f.tris.length && f.tris.every((/** @type {number} */ t) => set.has(t))), outOfRange: [] };
+	}
+	const keys = new Set(carry.keys ?? []);
+	const rows = carry.mode === 'edges' ? topo.edges : topo.vertices;
+	return { tris, topo, picked: rows.filter((r) => keys.has(r.key)), outOfRange: [] };
 }
 
-/** null or {kept} when it ran, else the error
- * @param {any} fe @param {string} uuid @param {any} object @param {'faces'|'vertices'} mode @param {any} op @param {any[]} picked @param {any[]} tris
- * @returns {string | null | {kept: number[] | null, note?: string}} */
-function runOp(fe, uuid, object, mode, op, picked, tris) {
+/** null or what it left selected when it ran, else the error
+ * @param {any} fe @param {string} uuid @param {any} object @param {MeshMode} mode @param {any} op @param {any[]} picked @param {any[]} tris
+ * @param {import('./meshWordsCore.js').Topo} topo
+ * @returns {string | null | {kept?: number[] | null, keptKeys?: string[] | null, note?: string, loops?: string[][], pivot?: number[], vertices?: number}} */
+function runOp(fe, uuid, object, mode, op, picked, tris, topo) {
 	const name = String(op.op);
+	if (name === 'transform') {
+		// 110-mesh-words: the picked elements' welded vertices, scaled / turned about a pivot, shifted, or along their normals
+		const t = parseTransform(op);
+		if ('error' in t) return t.error;
+		/** @type {Set<number>} */
+		const mine = new Set();
+		if (mode === 'vertices') picked.forEach((v) => mine.add(v.index));
+		else if (mode === 'edges') picked.forEach((e) => e.v.forEach((/** @type {number} */ vi) => mine.add(vi)));
+		else {
+			const set = new Set(picked.map((f) => f.index));
+			topo.vertexFaces.forEach((list, vi) => list.some((f) => set.has(f)) && mine.add(vi));
+		}
+		const verts = [...mine].map((vi) => topo.vertices[vi]);
+		const { moved, pivot } = transformPoints(verts, t);
+		/** @type {Map<string, number[]>} */
+		const to = new Map(verts.map((v, i) => [v.key, moved[i]]));
+		if (moved.some((p) => p.some((n) => !Number.isFinite(n) || Math.abs(n) > 1000))) return 'transform: that moves a vertex further than 1000 m from the object';
+		const before = fe.trisToPositions(tris);
+		const out = tris.map((/** @type {any[]} */ tri) =>
+			tri.map((v) => {
+				const p = to.get(vertexKey(v));
+				return p ? new THREE.Vector3(p[0], p[1], p[2]) : v;
+			})
+		);
+		const after = fe.trisToPositions(out);
+		if (!fe.commitMeshGeoSnapshot(uuid, before, after)) return 'transform: the edit is too large to sync';
+		const keyAt = (/** @type {number[]} */ p) => vertexKey({ x: p[0], y: p[1], z: p[2] });
+		const moves = { pivot: pivot.map((n) => Math.round(n * 1000) / 1000 || 0), vertices: verts.length };
+		if (mode === 'faces') return { kept: picked.flatMap((f) => f.tris), ...moves };
+		if (mode === 'vertices') return { keptKeys: verts.map((v) => keyAt(/** @type {number[]} */ (to.get(v.key)))), ...moves };
+		return { keptKeys: picked.map((e) => edgeKey(keyAt(/** @type {number[]} */ (to.get(topo.vertices[e.v[0]].key))), keyAt(/** @type {number[]} */ (to.get(topo.vertices[e.v[1]].key))))), ...moves };
+	}
+	if (mode === 'edges' && name === 'delete') {
+		// the FACES along the picked edges, whole (the toolbox's edge Delete drops the triangles that use the edge, which
+		// leaves the other half of each quad standing)
+		const along = new Set(picked.flatMap((e) => e.faces));
+		const r = fe.faceOpOnObject(uuid, 'delete', [...along].flatMap((f) => topo.faces[f].tris), {});
+		return r.ok ? { kept: null, note: 'deleted the ' + along.size + (along.size === 1 ? ' face' : ' faces') + ' along ' + picked.length + (picked.length === 1 ? ' edge' : ' edges') } : r.error;
+	}
+	if (mode === 'edges') {
+		const r = fe.edgeOpOnObject(uuid, name, picked.map((e) => e.key), { width: op.width, segments: op.segments, profile: op.profile, distance: op.distance, factor: op.factor });
+		return r.ok ? { keptKeys: r.keptEdges, ...(r.note ? { note: r.note } : {}) } : r.error;
+	}
 	if (mode === 'faces' && (REGION_MESH_OPS.includes(name) || WHOLE_OPS.includes(name))) {
 		const r = fe.meshOpOnObject(uuid, name, WHOLE_OPS.includes(name) ? [] : picked.flatMap((f) => f.tris), {
 			cuts: op.cuts,
 			position: op.amount,
 			across: op.across,
+			// 110-mesh-words: the loops go around an axis, or cross one edge's ring
+			around: op.around,
+			through: op.through === undefined ? undefined : (topo.edges[op.through]?.key ?? ''),
 			twist: op.twist,
 			invert: op.invert,
 			thickness: op.distance,
@@ -646,7 +744,7 @@ function runOp(fe, uuid, object, mode, op, picked, tris) {
 			keep: op.keep,
 			distance: op.distance
 		});
-		return r.ok ? { kept: r.kept, ...(r.note ? { note: r.note } : {}) } : r.error;
+		return r.ok ? { kept: r.kept, ...(r.note ? { note: r.note } : {}), ...(r.loops ? { loops: r.loops } : {}) } : r.error;
 	}
 	if (mode === 'faces') {
 		const triIndices = picked.flatMap((f) => f.tris);
@@ -713,43 +811,235 @@ function runOp(fe, uuid, object, mode, op, picked, tris) {
 	}
 }
 
+/** an object's own vertices in WORLD metres, as a box @param {any} object */
+function worldBoundsOf(object) {
+	object.updateWorldMatrix(true, false);
+	const box = new THREE.Box3().setFromBufferAttribute(object.geometry.attributes.position).applyMatrix4(object.matrixWorld);
+	const r = (/** @type {number} */ n) => Math.round(n * 1000) / 1000 || 0;
+	return box.isEmpty() ? null : { min: box.min.toArray().map(r), max: box.max.toArray().map(r) };
+}
+
 /** @param {any} args */
-async function editMeshTool(args) {
+// ---- 110-mesh-session: edit_mesh {session} = the edit in the PERSON'S OWN Edit Mesh ------------------------------
+// In the person's tab (the connector) the call opens Edit Mesh on the object, sets the element mode the way the
+// toolbox's mode tabs do, lights each op's pick as the person's own pick is lit, then runs the op (the same kernel
+// operators; the session re-derives itself on the geometry swap, meshGeoApply's faceSessionSwap). The local agent has
+// no person at its tab: there `session` is a note and the edit runs as before.
+
+/** the words `session` takes */
+const SESSION_WORDS = ['open', 'keep', 'close'];
+/** how long a pick stays lit before its op runs, so the person sees what is about to change */
+const SESSION_BEAT_MS = 350;
+const beat = () => new Promise((r) => setTimeout(r, SESSION_BEAT_MS));
+/** @param {string} uuid */
+const nameOfObject = (uuid) => String(objectOf(uuid)?.name || uuid);
+
+/** why Edit Mesh cannot open on `uuid` in the person's tab now, or null (show's refusals: Play, a headset, their hands)
+ * @param {any} fe @param {any} me @param {string} uuid */
+function sessionRefusal(fe, me, uuid) {
+	if (get(isLocked) === true) return 'the person is playing (Play mode): Edit Mesh belongs to Edit. Nothing changed. Ask them to press Esc, then call again';
+	/** @type {any} */
+	const r = get(globalRenderer);
+	if (r?.xr?.isPresenting || get(isVRMode)) return 'the person is in a VR headset: edit_mesh does not open their Edit Mesh there. Nothing changed. Call without session to make the edit without it';
+	if (get(specatorMode)) return "the person is watching someone else's view: ask them to press Exit first. Nothing changed";
+	if (/** @type {any} */ (get(TControls))?.dragging) return 'the person is dragging something: call again in a moment. Nothing changed';
+	if (get(marqueeRect)) return 'the person is selecting with a box: call again in a moment. Nothing changed';
+	const open = get(fe.faceEditObject) ?? get(me.editingObject);
+	if (open && open !== uuid) return 'the person has Edit Mesh open on another object (' + nameOfObject(String(open)) + '): their session is left alone. Nothing changed. Edit that object, or ask them to press Done';
+	return null;
+}
+
+/** open (or switch) the person's Edit Mesh on `uuid` in `mode`, as the toolbox's mode tabs do; null or why not
+ * @param {any} fe @param {any} me @param {string} uuid @param {MeshMode} mode */
+function sessionInMode(fe, me, uuid, mode) {
+	if (mode === 'vertices') {
+		if (get(me.editingObject) === uuid) return null;
+		if (get(fe.faceEditObject)) {
+			fe.stashSelections();
+			fe.exitFaceEdit();
+		}
+		me.enterEditMode(uuid);
+		return get(me.editingObject) === uuid ? null : 'Edit Mesh did not open on it in vertices (the tab says why)';
+	}
+	if (get(fe.faceEditObject) !== uuid) {
+		if (get(me.editingObject)) me.exitEditMode();
+		fe.enterFaceEdit(uuid);
+		if (get(fe.faceEditObject) !== uuid) return 'Edit Mesh did not open on it (over the face edit limit, or held by another person: the tab says which)';
+	}
+	fe.setFaceSubmode(mode === 'edges' ? 'edges' : 'faces');
+	return null;
+}
+
+/** light `picked` (rows of `mode`) in the open session @param {any} fe @param {MeshMode} mode @param {any[]} picked */
+function lightPick(fe, mode, picked) {
+	fe.showSessionPick(mode, mode === 'faces' ? picked.flatMap((f) => f.tris) : mode === 'edges' ? picked.map((e) => e.key) : picked.map((v) => v.position));
+}
+
+/** Done, as the toolbox's Done: both element sessions leave and the session seals into ONE undo step @param {any} fe @param {any} me */
+async function closeSession(fe, me) {
+	me.exitEditMode();
+	fe.exitFaceEdit();
+	const { sealEditHistorySession } = await import('$lib/editSession');
+	sealEditHistorySession();
+}
+
+/**
+ * The person's own pick in Edit Mesh as edit_mesh numbers it (the partition's faces, the real edges, the welded
+ * vertices), or null when no session is open. ui_state.editing and select {picked: true} read it.
+ * @param {any} fe
+ * @returns {{uuid: string, object: any, mode: MeshMode, topo: import('./meshWordsCore.js').Topo, picked: number[]} | null}
+ */
+function personPick(fe) {
+	const faceUuid = get(fe.faceEditObject);
+	const vertexPick = faceUuid ? null : fe.vertexSessionPick();
+	const uuid = faceUuid ?? vertexPick?.uuid ?? null;
+	if (!uuid) return null;
+	const object = objectOf(String(uuid));
+	if (!object?.geometry?.attributes?.position) return null;
+	const { tris, partition } = fe.facePartitionOf(object.geometry);
+	const topo = meshTopo(tris, partition);
+	/** @type {MeshMode} */
+	const mode = faceUuid ? (get(fe.faceEditSubmode) === 'edges' ? 'edges' : 'faces') : 'vertices';
+	/** @type {number[]} */
+	let picked = [];
+	if (mode === 'faces') {
+		const sel = new Set(get(fe.faceEditSelectedTris));
+		picked = topo.faces.filter((f) => f.tris.length && f.tris.every((t) => sel.has(t))).map((f) => f.index);
+	} else if (mode === 'edges') {
+		picked = /** @type {number[]} */ (get(fe.edgeEditSelected).map((/** @type {string} */ k) => topo.edgeAt.get(k)).filter((/** @type {any} */ i) => i !== undefined));
+	} else {
+		const at = new Map(topo.vertices.map((v) => [v.key, v.index]));
+		const keys = (vertexPick?.positions ?? []).map((/** @type {number[]} */ p) => vertexKey({ x: p[0], y: p[1], z: p[2] }));
+		picked = /** @type {number[]} */ ([...new Set(keys.map((/** @type {string} */ k) => at.get(k)))].filter((i) => i !== undefined));
+	}
+	picked.sort((a, b) => a - b);
+	return { uuid: String(uuid), object, mode, topo, picked };
+}
+
+/** select {picked: true} = the person's own pick (in their mode) as indices; the other words go on from it
+ * @param {any} sel @param {ReturnType<typeof personPick>} pick @param {string} uuid @param {string} where */
+function theirPick(sel, pick, uuid, where) {
+	if (!sel || typeof sel !== 'object' || sel.picked === undefined) return sel;
+	if (sel.picked !== true) return { error: where + 'select.picked: true (what the person has picked in Edit Mesh; ui_state.editing shows it)' };
+	if (!pick || pick.uuid !== uuid) return { error: where + 'select.picked: the person has no Edit Mesh open on this object' + (pick ? ' (it is open on ' + nameOfObject(pick.uuid) + ')' : '') + '; ui_state.editing says what they have open' };
+	if (sel.mode !== undefined && sel.mode !== pick.mode) return { error: where + 'select.picked: their pick is ' + pick.mode + ', not ' + sel.mode };
+	if (!pick.picked.length) return { error: where + 'select.picked: the person has nothing picked (' + pick.mode + ' mode)' };
+	const { picked: _p, ...rest } = sel;
+	return { ...rest, mode: pick.mode, indices: pick.picked };
+}
+
+/** @param {any} args @param {{person?: boolean, personTab?: boolean}} [opts] person = the in-app assistant, personTab = the connector */
+async function editMeshTool(args, opts) {
 	const uuid = String(args?.object ?? args?.uuid ?? '');
 	const object = objectOf(uuid);
 	if (!object) return { error: 'object: no object with that uuid' };
 	if (!object.isMesh || !object.geometry?.attributes?.position) return { error: 'object: not a mesh (a group or a light has no faces) — pick one of its child meshes' };
 	const lock = lockSkip(uuid, object);
 	if (lock) return { error: lock, skipped: lock };
-	const ops = Array.isArray(args.ops) ? args.ops : [];
+	const sessionWord = args.session;
+	if (sessionWord !== undefined && !SESSION_WORDS.includes(sessionWord))
+		return { error: 'session: "open" (Edit Mesh opens in the person\'s tab and stays open), "keep" (the same; with no select the ops start from THEIR pick) or "close" (Done at the end), got ' + JSON.stringify(sessionWord).slice(0, 40) };
+	// the local agent has no person at its tab: the edit runs as it always did, and the answer says so
+	const inTab = sessionWord !== undefined && !!(opts?.person || opts?.personTab);
+	const tabNote = sessionWord !== undefined && !inTab ? 'session: Edit Mesh opens only in the person\'s own tab (the connector); this edit ran without one' : null;
+	const ops = Array.isArray(args.ops) ? args.ops.slice() : [];
 	if (ops.length > MAX_OPS) return { error: 'ops: at most ' + MAX_OPS + ' per call' };
 	const fe = await import('$lib/faceEdit');
+	const me = inTab ? await import('$lib/meshEdit') : null;
+	if (me) {
+		const why = sessionRefusal(fe, me, uuid);
+		if (why) return { error: why, refused: true };
+	}
+	// select {picked: true}, and "keep" with no select: start from what the PERSON has picked in Edit Mesh
+	const theirs = inTab || args.select?.picked !== undefined || ops.some((/** @type {any} */ op) => op?.select?.picked !== undefined) ? personPick(fe) : null;
+	if (sessionWord === 'keep' && inTab && args.select === undefined && theirs?.uuid === uuid && theirs.picked.length) args = { ...args, select: { picked: true } };
+	{
+		const top = theirPick(args.select, theirs, uuid, '');
+		if (top?.error) return { error: top.error };
+		if (top !== args.select) args = { ...args, select: top };
+		for (let i = 0; i < ops.length; i++) {
+			const s = theirPick(ops[i]?.select, theirs, uuid, 'ops[' + i + '].');
+			if (s?.error) return { error: s.error };
+			if (s !== ops[i]?.select) ops[i] = { ...ops[i], select: s };
+		}
+	}
+	// "close" alone = Done on the session that is open on it
+	if (me && sessionWord === 'close' && !ops.length && args.select === undefined) {
+		const open = get(fe.faceEditObject) === uuid || get(me.editingObject) === uuid;
+		if (open) await closeSession(fe, me);
+		return { object: uuid, session: { open: false }, note: open ? 'Edit Mesh closed (Done): the session is one undo step' : 'Edit Mesh was not open on it; nothing changed' };
+	}
+	/** the person's Edit Mesh after the call (ui_state.editing's block), or closed */
+	const sessionAnswer = async () => {
+		if (!me) return tabNote ? { note: tabNote } : {};
+		if (sessionWord === 'close') {
+			await closeSession(fe, me);
+			return { session: { open: false } };
+		}
+		const view = await meshEditingView();
+		return { session: view ? { open: true, ...view } : { open: false } };
+	};
 	await fe.loadKernelOps(); // 99 K4: the face operators run on the lazy kernel chunk
-	const topSel = args.select === undefined ? null : parseSelect(args.select);
-	if (topSel && 'error' in topSel) return { error: topSel.error };
 	// 107b-faces: select {slot} = the faces a material slot draws (an id or a name is this object's own)
 	const { materialsOf } = await import('$lib/materialsHandler');
 	const slots = materialsOf(object).length;
-	const bind = (/** @type {any} */ sel) => bindSlot(sel, slots, (ref) => slotIndexOf(materialsOf(object), ref));
-	const topSlotError = bind(topSel);
-	if (topSlotError) return { error: topSlotError };
-	const modeOf = (/** @type {any} */ s, /** @type {any} */ op) => {
-		const m = s?.mode ?? args.select?.mode;
-		if (m === 'faces' || m === 'vertices') return m;
-		if (op && !FACE_OPS.includes(op.op) && VERTEX_OPS.includes(op.op)) return 'vertices';
+	const bind = (/** @type {any} */ parsed) => bindSlot(parsed?.base, slots, (ref) => slotIndexOf(materialsOf(object), ref));
+	// 110-mesh-words: "edges" is a mode (it used to be read as faces without a word); anything else is said
+	const topMode = args.select?.mode;
+	/** @param {any} s the op's own select @param {any} op @returns {MeshMode} */
+	const modeOf = (s, op) => {
+		const m = s?.mode ?? topMode;
+		if (SELECT_MODES.includes(m)) return m;
+		if (op && !FACE_OPS.includes(op.op)) {
+			if (VERTEX_OPS.includes(op.op)) return 'vertices';
+			if (EDGE_OPS.includes(op.op)) return 'edges';
+		}
 		return 'faces';
+	};
+	/** the top-level select as each mode reads it, checked once per mode @type {Map<MeshMode, any>} */
+	const topParsed = new Map();
+	const topSel = (/** @type {MeshMode} */ mode) => {
+		if (args.select === undefined) return null;
+		if (!topParsed.has(mode)) {
+			const parsed = parseSelectWords(args.select, mode);
+			const slotError = 'error' in parsed ? null : bind(parsed);
+			topParsed.set(mode, slotError ? { error: slotError } : parsed);
+		}
+		return topParsed.get(mode);
 	};
 	// no ops = a preview: what the selection picks (or the whole mesh), so the next call can aim
 	if (!ops.length) {
+		const mode = modeOf(null, null);
+		const top = topSel(mode);
+		if (top && 'error' in top) return { error: top.error };
 		const { tris, partition } = fe.facePartitionOf(object.geometry);
-		const faces = facesOf(tris, partition, slots);
-		const vertices = verticesOf(tris);
-		if (!topSel) return { object: uuid, ...previewOf(faces, vertices, slots > 1), note: 'nothing changed — pass ops to edit' };
-		const pf = applySelect(faces, topSel, (f) => f.centroid).picked;
+		const topo = meshTopo(tris, partition, slots);
+		const { faces, vertices } = topo;
+		const counts = { faceCount: faces.length, vertexCount: vertices.length, edgeCount: topo.edges.length };
+		const note = 'nothing changed — pass ops to edit';
+		// 110-mesh-session: in the person's tab the preview opens Edit Mesh in that mode and lights what the select picks
+		if (me) {
+			const why = sessionInMode(fe, me, uuid, mode);
+			if (why) return { error: why };
+		}
+		if (!top) return { object: uuid, ...previewOf(faces, vertices, slots > 1), edgeCount: topo.edges.length, note, ...(await sessionAnswer()) };
+		const r = pickByWords(topo, mode, top, wordContext(object, tris, topo, top, slots, []));
+		if ('error' in r) return { error: r.error };
+		if (me && !r.outOfRange.length) lightPick(fe, mode, r.picked.map((i) => (mode === 'faces' ? faces : mode === 'edges' ? topo.edges : vertices)[i]));
+		object.updateWorldMatrix(true, false);
+		const v = new THREE.Vector3();
+		const pick = describePick(topo, mode, r.picked, { from: args.from, limit: args.limit, slotted: slots > 1, toWorld: (p) => v.set(p[0], p[1], p[2]).applyMatrix4(object.matrixWorld).toArray() });
+		// the pick as data (110-mesh-words): an edge pick, a pick by words and a paged read answer with it alone
+		if (mode === 'edges' || top.wordy || args.from !== undefined || args.limit !== undefined) {
+			if (r.outOfRange.length) return { error: 'select: ' + mode + ' ' + r.outOfRange.slice(0, 5).join(', ') + ' do not exist (the mesh has ' + (mode === 'faces' ? faces.length : mode === 'edges' ? topo.edges.length : vertices.length) + ')' };
+			return { object: uuid, picked: pick, ...counts, note: (r.note ? r.note + '. ' : '') + note, ...(await sessionAnswer()) };
+		}
+		const pf = applySelect(faces, top.base, (f) => f.centroid).picked;
 		// a slot is a face's: the vertices it picks are those of the picked faces
-		const corners = new Set(pf.flatMap((f) => f.tris.flatMap((/** @type {number} */ t) => tris[t].map((/** @type {any} */ v) => vertexKey(v)))));
-		const pv = topSel.slotIndex !== null ? vertices.filter((v) => corners.has(v.key)) : applySelect(vertices, topSel, (v) => v.position).picked;
-		return { object: uuid, selected: previewOf(pf, pv, slots > 1), faceCount: faces.length, vertexCount: vertices.length, note: 'nothing changed — pass ops to edit' };
+		const corners = new Set(pf.flatMap((f) => f.tris.flatMap((/** @type {number} */ t) => tris[t].map((/** @type {any} */ c) => vertexKey(c)))));
+		const pv = top.base.slotIndex !== null ? vertices.filter((c) => corners.has(c.key)) : applySelect(vertices, top.base, (c) => c.position).picked;
+		const { items: _items, more: _more, next: _next, ...summary } = /** @type {any} */ (pick);
+		return { object: uuid, selected: previewOf(pf, pv, slots > 1), picked: summary, ...counts, note, ...(await sessionAnswer()) };
 	}
 	// 107: every op is checked BEFORE any runs (shape, select, the op's mode), so a typo changes nothing
 	/** @type {any[]} each op's parsed select (107b-faces: bound to this object's slots once) */
@@ -757,56 +1047,151 @@ async function editMeshTool(args) {
 	for (let i = 0; i < ops.length; i++) {
 		const op = ops[i];
 		if (!op || typeof op.op !== 'string') return { error: 'ops[' + i + ']: {op: "extrude", distance: 0.5} …' };
-		const sel = op.select !== undefined ? parseSelect(op.select) : topSel;
-		if (sel && 'error' in sel) return { error: 'ops[' + i + '].' + sel.error };
-		const slotError = op.select !== undefined ? bind(sel) : null;
-		if (slotError) return { error: 'ops[' + i + '].' + slotError };
-		sels.push(sel);
 		const mode = modeOf(op.select ?? null, op);
-		if (mode === 'vertices' && sel && /** @type {any} */ (sel).slotIndex !== null && /** @type {any} */ (sel).slotIndex !== undefined)
+		const badMode = op.select?.mode ?? topMode;
+		if (badMode !== undefined && !SELECT_MODES.includes(badMode)) return { error: (op.select?.mode !== undefined ? 'ops[' + i + '].' : '') + 'select.mode: "faces" (the default), "vertices" or "edges", got ' + JSON.stringify(badMode).slice(0, 40) };
+		/** @type {any} */
+		let sel = null;
+		if (op.select !== undefined) {
+			sel = parseSelectWords(op.select, mode);
+			if ('error' in sel) return { error: 'ops[' + i + '].' + sel.error };
+			const slotError = bind(sel);
+			if (slotError) return { error: 'ops[' + i + '].' + slotError };
+		} else {
+			sel = topSel(mode);
+			if (sel && 'error' in sel) return { error: sel.error };
+		}
+		sels.push(sel);
+		if (mode === 'vertices' && sel?.base && sel.base.slotIndex !== null && sel.base.slotIndex !== undefined)
 			return { error: 'ops[' + i + ']: select.slot picks faces; a vertex op takes indices, normal or box' };
-		const allowed = mode === 'faces' ? FACE_OPS : VERTEX_OPS;
+		const allowed = OPS_OF[mode];
 		if (!allowed.includes(op.op)) return { error: 'ops[' + i + ']: "' + op.op + '" is not a ' + mode + ' op — ' + mode + ': ' + allowed.join(', ') };
+		if (op.op === 'transform') {
+			const t = parseTransform(op);
+			if ('error' in t) return { error: 'ops[' + i + '] ' + t.error };
+		}
+		if (op.op === 'loop_cut') {
+			if (op.around !== undefined && !['x', 'y', 'z'].includes(String(op.around).toLowerCase())) return { error: 'ops[' + i + '] loop_cut: around is "x", "y" or "z" (the object\'s own axis the loops go around)' };
+			if (op.through !== undefined && !(Number.isInteger(op.through) && op.through >= 0)) return { error: 'ops[' + i + '] loop_cut: through is the number of an edge the loops cross (from a preview with select mode "edges")' };
+		}
 		// the first op has nothing to go on with; a later one may continue on the previous op's selection
-		if (!sel && i === 0 && !WHOLE_OPS.includes(op.op)) return { error: 'ops[0]: no selection — give select (top level or on the op)' };
+		if (!sel && i === 0 && !WHOLE_OPS.includes(op.op) && !cutsAlong(op)) return { error: 'ops[0]: no selection — give select (top level or on the op)' };
 	}
-	const trianglesBefore = fe.facePartitionOf(object.geometry).tris.length;
+	const start = fe.facePartitionOf(object.geometry);
+	const trianglesBefore = start.tris.length;
+	const before = { counts: { faces: start.partition.length, vertices: new Set(start.tris.flatMap((/** @type {any[]} */ t) => t.map((c) => vertexKey(c)))).size, triangles: trianglesBefore }, bounds: worldBoundsOf(object) };
 	const mark = historyMark();
 	/** @type {any[]} */
 	const done = [];
-	/** @type {number[] | null} the triangles the last face op left selected */
+	/** what the last op left selected @type {Carry} */
 	let carry = null;
+	/** the loops the last loop cut made, as edge keys (select.newLoop) @type {string[][]} */
+	let loops = [];
 	/** a failed op takes the WHOLE call back (107): never ok:false with a changed mesh @param {string} error */
-	const fail = (error) => failed(uuid, done, error, done.length ? rollbackTo(mark) : true);
+	const fail = (error) => {
+		const r = failed(uuid, done, error, done.length ? rollbackTo(mark) : true);
+		// a lit pick of a mesh that was taken back would point at nothing
+		if (me) lightPick(fe, get(fe.faceEditObject) ? (get(fe.faceEditSubmode) === 'edges' ? 'edges' : 'faces') : 'vertices', []);
+		return r;
+	};
 	for (let i = 0; i < ops.length; i++) {
 		const op = ops[i];
 		const sel = sels[i];
-		const mode = modeOf(op.select ?? null, op);
-		// an op with no select of its own goes on with what the last face op left selected (the extruded cap, the
-		// inset's inner face), like Edit Mesh — with or without a top-level select; otherwise the select is read again
+		let mode = modeOf(op.select ?? null, op);
+		// an op with no select of its own goes on with what the last op left selected (the extruded cap, the
+		// inset's inner face, the new band of a loop cut, an extruded edge's new rim), like Edit Mesh — with or without a
+		// top-level select; otherwise the select is read again
 		const live = objectOf(uuid) ?? object;
 		// 107b-small: a whole-mesh op needs no selection (and leaves none to go on with)
 		if (WHOLE_OPS.includes(op.op)) {
-			const res = runOp(fe, uuid, live, 'faces', op, [], []);
+			const res = runOp(fe, uuid, live, 'faces', op, [], [], /** @type {any} */ (null));
 			if (typeof res === 'string') return fail('ops[' + i + '] ' + res);
 			carry = null;
 			done.push({ op: op.op, ...(res?.note ? { note: res.note } : {}) });
 			continue;
 		}
-		const carried = op.select === undefined && carry && mode === 'faces';
-		if (!carried && !sel)
+		/** @type {NonNullable<Carry> | null} */
+		const held = op.select === undefined ? carry : null;
+		// 110-mesh-words: what was left selected may be edges or vertices: an op that fits that mode goes on with it
+		const carried = !!held && (held.mode === mode || (topMode === undefined && OPS_OF[held.mode].includes(op.op)));
+		if (carried) mode = /** @type {NonNullable<Carry>} */ (held).mode;
+		if (!carried && !sel && !cutsAlong(op))
 			return fail('ops[' + i + ']: no selection to go on with — the previous op (' + ops[i - 1].op + ') leaves none selected; give this op a select');
-		const { tris, picked, outOfRange } = carried ? carriedSelection(fe, live, /** @type {number[]} */ (carry)) : resolveSelection(fe, live, mode, sel, slots);
+		if (me) {
+			const why = sessionInMode(fe, me, uuid, mode);
+			if (why) return fail('ops[' + i + '] ' + why);
+		}
+		const got = carried
+			? carriedSelection(fe, live, /** @type {NonNullable<Carry>} */ (held))
+			: sel
+				? resolveSelection(fe, live, mode, sel, slots, loops)
+				: resolveSelection(fe, live, 'faces', parseSelectWords({ all: true }), slots);
+		if ('error' in got) return fail('ops[' + i + '].' + got.error);
+		const { tris, topo, picked, outOfRange } = got;
 		if (outOfRange.length) return fail('ops[' + i + ']: ' + mode + ' ' + outOfRange.slice(0, 5).join(', ') + ' do not exist (preview with ops: [])');
 		if (!picked.length) return fail('ops[' + i + ']: the selection picks no ' + mode);
-		const res = runOp(fe, uuid, live, mode, op, picked, tris);
+		if (op.op === 'loop_cut' && op.through !== undefined && op.through >= topo.edges.length) return fail('ops[' + i + '] loop_cut: edge ' + op.through + ' does not exist (the mesh has ' + topo.edges.length + ')');
+		// the person sees what is about to change, then the change
+		if (me) {
+			lightPick(fe, mode, picked);
+			await beat();
+		}
+		const res = runOp(fe, uuid, live, mode, op, picked, tris, topo);
 		if (typeof res === 'string') return fail('ops[' + i + '] ' + res);
-		carry = res?.kept ?? null;
-		done.push({ op: op.op, [mode]: picked.length, ...(carried ? { on: 'previous' } : {}), ...(res?.note ? { note: res.note } : {}) });
+		carry = res?.kept ? { mode: 'faces', tris: res.kept } : res?.keptKeys ? { mode: mode === 'faces' ? 'edges' : mode, keys: res.keptKeys } : null;
+		// ...and what the op left selected stays lit, in its mode (a loop cut's new band, an extruded cap)
+		if (me) {
+			if (carry) {
+				const why = sessionInMode(fe, me, uuid, carry.mode);
+				if (!why) lightPick(fe, carry.mode, carriedSelection(fe, objectOf(uuid) ?? live, carry).picked);
+			} else lightPick(fe, mode, []);
+		}
+		if (res?.loops) loops = res.loops;
+		done.push({
+			op: op.op,
+			[mode]: picked.length,
+			...(carried ? { on: 'previous' } : {}),
+			...(res?.pivot ? { pivot: res.pivot, ...(mode === 'vertices' ? {} : { vertices: res.vertices }) } : {}),
+			...(res?.loops ? { newLoops: res.loops.length } : {}),
+			...(res?.note ? { note: res.note } : {}),
+			.../** @type {any} */ ('note' in got && got.note ? { selectNote: got.note } : {})
+		});
 	}
-	const after = fe.facePartitionOf(objectOf(uuid).geometry);
-	return { updated: [{ uuid, ok: true, ops: done, triangles: after.tris.length, trianglesBefore, faces: after.partition.length }] };
+	const now = objectOf(uuid) ?? object;
+	const after = fe.facePartitionOf(now.geometry);
+	const changed = changedBlock({
+		objects: [{ uuid, name: now.name }],
+		counts: { before: before.counts, after: { faces: after.partition.length, vertices: new Set(after.tris.flatMap((/** @type {any[]} */ t) => t.map((c) => vertexKey(c)))).size, triangles: after.tris.length } },
+		bounds: { before: before.bounds, after: worldBoundsOf(now) }
+	});
+	return { updated: [{ uuid, ok: true, ops: done, triangles: after.tris.length, trianglesBefore, faces: after.partition.length }], changed, ...(await sessionAnswer()) };
 }
+
+/**
+ * 110-mesh-words: the mesh the person has open in Edit Mesh and THEIR OWN pick, as data (ui_state's `editing`): the
+ * object's uuid, the element mode, the armed face tool, and the pick the way edit_mesh answers one (count, summary, 20
+ * rows, bounds, area or length, the loops it holds). The numbers are edit_mesh's own (the partition's faces, the real
+ * edges, the welded vertices), so a pick read here can be named in the next edit_mesh call. Null when none is open.
+ */
+export async function meshEditingView() {
+	// the session stores through faceEdit's own re-exports (already this module's lazy import): no new import edge
+	const fe = await import('$lib/faceEdit');
+	const p = personPick(fe);
+	if (!p) return null;
+	const { object, mode, topo, picked } = p;
+	object.updateWorldMatrix(true, false);
+	const v = new THREE.Vector3();
+	return {
+		object: p.uuid,
+		mode,
+		...(mode === 'faces' ? { tool: String(get(fe.faceEditOp)) } : {}),
+		picked: describePick(topo, mode, picked, { toWorld: (q) => v.set(q[0], q[1], q[2]).applyMatrix4(object.matrixWorld).toArray() }),
+		counts: { faces: topo.faces.length, edges: topo.edges.length, vertices: topo.vertices.length }
+	};
+}
+
+// ui_state reads it through the registry (uiStateTool.js is a lazy module that imports nothing of this one)
+uiStateViews.editing = meshEditingView;
 
 /**
  * 107: an edit that stopped part-way. The ops that ran are taken back (one call is all or nothing); only when the
@@ -1220,9 +1605,10 @@ async function duplicateTool(args) {
  * @param {string} name one of GEOMETRY_TOOL_NAMES
  * @param {any} args
  * @param {CreateBase} createBase create_objects' createOne (name, transform, parent, colour, physics)
+ * @param {{person?: boolean, personTab?: boolean}} [opts] the call's options (110-mesh-session: edit_mesh {session} runs in the person's Edit Mesh only when person)
  * @returns {Promise<any>}
  */
-export async function geometryTool(name, args, createBase) {
+export async function geometryTool(name, args, createBase, opts) {
 	switch (name) {
 		case 'set_geometry':
 			return setGeometryTool(args);
@@ -1233,7 +1619,7 @@ export async function geometryTool(name, args, createBase) {
 		case 'extrude_shape':
 			return extrudeShapeTool(createBase, args ?? {});
 		case 'edit_mesh':
-			return editMeshTool(args ?? {});
+			return editMeshTool(args ?? {}, opts);
 		case 'create_mesh':
 			return createMeshTool(args ?? {});
 		case 'create_shapes':
@@ -1279,9 +1665,9 @@ const PLACE = {
 const SELECT = {
 	type: 'object',
 	description:
-		'which part of the mesh, in its OWN (local) space; filters AND together. mode "faces" (default) or "vertices". indices = face / vertex numbers from a preview (edit_mesh with ops: []; on a slot list each face says its slot); normal = a direction ([x,y,z] or a word: ' + DIRECTION_WORDS + ') within angle degrees (default 30); box = {min, max}; slot = the faces one material slot draws (index, id or name); all: true',
+		'which part of the mesh, in its OWN (local) space; filters AND together. mode "faces" (default), "vertices" or "edges" (the real edges: a quad\'s diagonal is not one). indices = face / vertex / edge numbers from a preview (edit_mesh with ops: []; on a slot list each face says its slot); normal = a direction ([x,y,z] or a word: ' + DIRECTION_WORDS + ') within angle degrees (default 30; in edges mode: the edges of the faces facing that way); box = {min, max} (an edge: both ends inside); slot = the faces one material slot draws (index, id or name); all: true. Then the ' + SELECT_WORDS_HELP + '. They apply in this order: the filters, linked, loop / ring, border, grow, shrink, invert',
 	properties: {
-		mode: { type: 'string', enum: ['faces', 'vertices'] },
+		mode: { type: 'string', enum: SELECT_MODES },
 		indices: { type: 'array', items: { type: 'integer' } },
 		normal: { description: '[x, y, z] or top | bottom | front | back | right | left (local +y -y +z -z +x -x)' },
 		angle: { type: 'number', description: 'degrees, default 30' },
@@ -1399,19 +1785,24 @@ export const GEOMETRY_AI_TOOLS = [
 		function: {
 			name: 'edit_mesh',
 			description:
-				'Model an existing mesh like Edit Mesh does: run ops on a selection of its faces or vertices. Face ops: extrude {distance}, inset {amount 0-1}, move {distance} along the normal, bevel {width, segments, profile}, subdivide (each quad into four, flat), subdivide_smooth {levels 1-3} (Catmull-Clark: rounds the picked faces off, an open border keeps its line; select all to smooth the whole mesh), bisect {point, normal, clear: inner|outer, fill} (cut the picked faces, or all of them, with a plane in the object\'s local coordinates (as the preview reports them); clear removes the side behind the normal (inner) or in front (outer), fill closes the cut), delete, flip, loop_cut {cuts 1-20, amount = where one cut sits 0-1, across} (a loop through the picked quad; across = the other way; the new loop stays selected), bridge {cuts 0-20, twist, invert} (two separate picked pieces joined by a tunnel), solidify {distance} (the picked surface gets a back that far in, - = out). Whole mesh, no select needed: symmetrize {axis x|y|z, keep + | -} (mirror one half onto the other), merge {distance} (vertices closer than that, default 0.001 m), recalc_normals (point every shell outward), triangulate, quads (pair triangles into quads). Vertex ops: weld (to their centre), move {offset [x,y,z]}, smooth {factor, iterations}, dissolve, bevel {width}, delete, connect (2 vertices), create_face (3-4 vertices). An op without its own select goes on with what the previous face op left selected (after extrude / inset / move / flip: the cap, the inset\'s inner face), like Edit Mesh; otherwise the select is read again on the mesh as it is at that op (indices too). Call with ops: [] first to preview faces / vertices (index, normal, centre). Afterwards the object counts as hand-edited (set_geometry then needs force). One undo step per call, all or nothing: when an op fails, the ops before it are taken back and the mesh is as it was.',
+				'Model an existing mesh like Edit Mesh does: run ops on a selection of its faces, edges or vertices. Face ops: extrude {distance}, inset {amount 0-1}, move {distance} along the normal, bevel {width, segments, profile}, subdivide (each quad into four, flat), subdivide_smooth {levels 1-3} (Catmull-Clark: rounds the picked faces off, an open border keeps its line; select all to smooth the whole mesh), bisect {point, normal, clear: inner|outer, fill} (cut the picked faces, or all of them, with a plane in the object\'s local coordinates (as the preview reports them); clear removes the side behind the normal (inner) or in front (outer), fill closes the cut), delete, flip, loop_cut {cuts 1-20, amount = where one cut sits 0-1} three ways: around: "x" | "y" | "z" = edge loops that go AROUND that axis of the object, through every picked quad whose edges run along it (no select = the whole mesh; "three loop cuts around the arm" = {op: "loop_cut", around: "x", cuts: 3} on an arm long in x), through: n = loops that cross edge number n and its ring, or neither = Edit Mesh\'s own Loop cut, which slices each quad of the loop through the picked quad across the way the loop runs (across = the other loop). The new band stays selected, and select {mode: "edges", newLoop: n} picks the n-th new loop (0 first, from the low end of the axis) for the next op, bridge {cuts 0-20, twist, invert} (two separate picked pieces joined by a tunnel), solidify {distance} (the picked surface gets a back that far in, - = out). Whole mesh, no select needed: symmetrize {axis x|y|z, keep + | -} (mirror one half onto the other), merge {distance} (vertices closer than that, default 0.001 m), recalc_normals (point every shell outward), triangulate, quads (pair triangles into quads). Vertex ops: weld (to their centre), move {offset [x,y,z]}, smooth {factor, iterations}, dissolve, bevel {width}, delete, connect (2 vertices), create_face (3-4 vertices). Edge ops (select mode "edges"): bevel {width in metres, segments 1-8, profile: 0 flat, about 0.3 round, - hollow} (a real edge bevel: the edge becomes a strip and the mesh keeps its size; edges that share vertices are bevelled as ONE run with mitered corners: "bevel the top edges" = select {mode: "edges", normal: "top"}; a cylinder\'s top rim = select {mode: "edges", border: "top"}), dissolve (remove an edge between two flat faces), slide {factor -1..1} (a loop along the edges either side), extrude {distance} (a border edge grows a strip), subdivide (a vertex at the middle), fill (close the hole the picked border edges ring), delete (the faces along them). Every mode: transform {scale: n or [x,y,z], rotate: {axis, angle in degrees}, offset [x,y,z], along: "normals" with distance, pivot: "center" (of the picked vertices, the default) | "origin" | [x,y,z]} moves the picked elements\' vertices: scale, then rotate, then the shifts ("pull the ring out" = scale [1, 1.5, 1.5] on a loop around x). An op without its own select goes on with what the previous op left selected (after extrude / inset / move / flip / transform: the same faces; after a loop cut: the new band; after an edge extrude / slide / subdivide: the new edges), like Edit Mesh; otherwise the select is read again on the mesh as it is at that op (indices too). Call with ops: [] first to preview faces / vertices (index, normal, centre); with a select it answers picked: what the select picks as data ({count, summary, items (20; limit up to 100, from = the next page), more, next}, its bounds (local and world), area or length, and the closed loops and open chains its edges or rim form). An edit answers changed: the faces / vertices / triangles and the world bounds before and after; read that to check the result, and take a picture only when looks matter. Afterwards the object counts as hand-edited (set_geometry then needs force). One undo step per call, all or nothing: when an op fails, the ops before it are taken back and the mesh is as it was. In the person\'s own tab (the connector), session works in THEIR Edit Mesh so they watch it: "open" opens Edit Mesh on the object in the select\'s mode (faces, edges or vertices), lights each op\'s pick as their own pick is lit, runs the op, leaves what it made selected and stays open (ops: [] = open it and show the pick); "keep" is the same, and with no select the ops start from what the PERSON has picked; "close" does the same and then presses Done (the session = one undo step; close alone = Done). select {picked: true, ...} = their pick (ui_state.editing shows it) as the start of the other words, e.g. {picked: true, grow: 1}. The answer carries session {open, object, mode, picked, counts}. Refused, with nothing changed, while they play, wear a headset, drag or have Edit Mesh open on another object. Without session (and for the local agent) the edit is made without opening Edit Mesh.',
 			parameters: {
 				type: 'object',
 				properties: {
 					object: { type: 'string', description: 'the mesh uuid' },
 					select: SELECT,
+					// 110-mesh-words: a preview's page (the listing allowance keeps their words in the description above)
+					from: { type: 'integer' },
+					limit: { type: 'integer' },
+					// 110-mesh-session: the person's own Edit Mesh (said in the description)
+					session: { enum: SESSION_WORDS },
 					ops: {
 						type: 'array',
 						maxItems: MAX_OPS,
 						items: {
 							type: 'object',
 							properties: {
-								op: { type: 'string', enum: [...new Set([...FACE_OPS, ...VERTEX_OPS])] },
+								op: { type: 'string', enum: [...new Set([...FACE_OPS, ...VERTEX_OPS, ...EDGE_OPS])] },
 								select: SELECT,
 								distance: { type: 'number' },
 								amount: { type: 'number' },
@@ -1429,6 +1820,13 @@ export const GEOMETRY_AI_TOOLS = [
 								fill: { type: 'boolean', description: 'bisect: close the cut with a face (with clear)' },
 								cuts: { type: 'integer' },
 								across: { type: 'boolean' },
+								// 110-mesh-words: loop_cut {around | through}, transform {scale, rotate, pivot, along} (said in the description)
+								around: { enum: ['x', 'y', 'z'] },
+								through: { type: 'integer' },
+								scale: {},
+								rotate: { type: 'object' },
+								pivot: {},
+								along: { enum: ['normals'] },
 								twist: { type: 'integer' },
 								invert: { type: 'boolean' },
 								axis: { enum: ['x', 'y', 'z'] },
@@ -1626,7 +2024,9 @@ export const GEOMETRY_PROMPT = [
 	'(path → rail, pipe), extrude_shape (outline → sign, letter, floor plan), create_mesh (raw',
 	'vertices/faces, subdivide: 1-2 to smooth it; update_mesh sends it new vertices); create_shapes makes many in one call. With parentUuid every coordinate is the',
 	'group\'s own (local) space. edit_mesh models a mesh: extrude/inset/bevel/subdivide faces picked by normal',
-	'("up"), box or index; weld/smooth/dissolve vertices. Preview a selection with ops: [].',
+	'("up"), box or index; bevel/slide/dissolve edges (select mode "edges"; border: "top" = the top rim); weld/smooth/dissolve',
+	'vertices; transform scales or turns a pick; loop_cut around: "x" adds loops around an axis. Preview a selection with ops: []',
+	'and read its answer (picked, changed) instead of a picture.',
 	'duplicate copies an object (count + offset for a row, mirror: "x" for the other side of a group).',
 	'align_objects lines objects up / spaces them evenly; boolean_objects cuts one mesh out of another; convert_to_mesh',
 	'merges a group into one mesh.'

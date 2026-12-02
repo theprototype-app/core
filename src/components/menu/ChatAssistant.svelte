@@ -241,7 +241,9 @@
 			<!-- 55 A8: what the AI agents in the session did, on every peer -->
 			<AgentLog />
 
-			<div bind:this={scroller} class="min-h-0 flex-1 overflow-y-auto px-2 py-2" use:minimalScroll>
+			<!-- a scroll region keyboard users can reach (axe scrollable-region-focusable): the empty state holds nothing focusable -->
+			<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+			<div bind:this={scroller} class="min-h-0 flex-1 overflow-y-auto px-2 py-2" use:minimalScroll tabindex="0" role="region" aria-label="Assistant messages">
 				{#if welcome}
 					<AiWelcome />
 				{:else if !$aiMessages.length}

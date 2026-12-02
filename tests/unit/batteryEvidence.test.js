@@ -11,11 +11,12 @@ describe('battery desk.evidence', () => {
 	const ev = battery.desk.evidence;
 	it('has entries', () => expect(Object.keys(ev).length).toBeGreaterThan(0));
 	for (const [name, env] of Object.entries(ev)) {
-		it(`${name}: a real suite that reads EVIDENCE_PREFEATURE and a fixed tag`, () => {
+		it(`${name}: a real suite that reads its EVIDENCE_* flag (PREFEATURE, or REJOIN for vector-old-peer sec 4) and a fixed tag`, () => {
 			const file = path.join(root, 'tests/e2e', `${name}.test.cjs`);
 			expect(fs.existsSync(file)).toBe(true);
-			expect(fs.readFileSync(file, 'utf8')).toContain("EVIDENCE_PREFEATURE === '1'");
-			expect(env.EVIDENCE_PREFEATURE).toBe('1');
+			const flag = env.EVIDENCE_REJOIN ? 'EVIDENCE_REJOIN' : 'EVIDENCE_PREFEATURE';
+			expect(fs.readFileSync(file, 'utf8')).toContain(`${flag} === '1'`);
+			expect(env[flag]).toBe('1');
 			expect(typeof env.row).toBe('string');
 			expect(Object.values(env).some((v) => /^v\d+\.\d+\.\d+$/.test(String(v)))).toBe(true);
 		});

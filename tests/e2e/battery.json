@@ -1304,6 +1304,7 @@
 			"material-slots-manage": {"E2E_BASE_URL": "v1.78.1", "EVIDENCE_PREFEATURE": "1", "row": "7a off is ignored there", "tag": "v1.78.1 = the release before the slots shipped (v1.79.0); 55/0 there 2 Dec"},
 			"shader-slots": {"E2E_BASE_URL": "v1.78.1", "EVIDENCE_PREFEATURE": "1", "row": "11a/11b an older peer draws the slots' own materials, its save drops them", "tag": "v1.78.1 = the release before the slots shipped (v1.79.0); 37/0 there 2 Dec"},
 			"connector-loft-108": {"OLD_APP_URL": "v1.84.0", "OLD_LABEL": "1.84", "EVIDENCE_PREFEATURE": "1", "row": "5 refusal too big for an older version, 6 an older peer's mesh edit"},
+			"vector-old-peer": {"OLD_APP_URL": "v1.78.0", "EVIDENCE_REJOIN": "1", "row": "4 a v1.78.0 joiner reloads and rejoins (24/4: no open link 90 s after reload); the gate holds the same rejoin against the previous release in old-peer-rejoin"},
 			"servo-65": {"SERVO_OLD_URL": "v1.84.0", "SERVO_PART": "old", "EVIDENCE_PREFEATURE": "1", "row": "the older peer shows the arm at rest"}
 		},
 		"built": ["behaviours-on-demand","csp-build","export-crazygames","export-licences","export-offline","export-zip","game-menus-92-export","late-joiner-compat","levels-export","stale-chunk","text-export","timeline-export","vector-2d-export"],

@@ -231,7 +231,7 @@ import { startMusicToolbox } from './lib/musicToolbox'
   import { worthProbing } from '$lib/cinematic/cinematicOffer.js'
   import { initModules, disabledModules } from '$lib/moduleSDK'
   import { coreModules } from './modules/index.js'
-  import ModulesManager from './components/menu/ModulesManager.svelte'
+  import ModulesManager from './components/menu/ModulesManagerLazy.svelte' // boot-diet-190-fix: loaded on first open
   import PlaceDragOverlay from './components/menu/PlaceDragOverlay.svelte'
   // W9: the pref that decides whether the bottom dock RESIZES the viewport (default)
   // or overlays it. A local view preference — see the .viewport style below.

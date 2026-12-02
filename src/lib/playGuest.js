@@ -7,29 +7,71 @@
 // `playGuestPose` when a peer's pose landed, `playGuestLeave` when a peer is gone.
 
 import { isLocked } from '../stores/sceneStore';
-import { playGuestPolicy } from './cloudHooks';
+import { playGuestPolicy, playGuestPolicyInstalled } from './cloudHooks';
 import { playModeOf } from './gamePresence';
 import { sameRoomOrUnknown } from './peerScenes';
 import { chargePlayGuest } from './peerRateGate';
 import { peerPoseOf } from './geometries.svelte';
 import { kitPickupTouchFacts } from './kit/runtime';
 import { playerContactFacts, triggerStampAge } from './flowRuntime';
-import { createPlayGuestGate, PLAY_GUEST_TYPES } from './playGuestGate';
+import { PLAY_GUEST_TYPES } from './playGuestTypes';
 
-const gate = createPlayGuestGate({
+// boot-diet-190-fix — THE GATE LOADS WHEN THIS PEER ENTERS PLAY WITH A POLICY (claude:9's security rule, binding).
+// The boot keeps only the type check and this loader; the verdict tables (playGuestGate.js) load when THIS peer
+// is in Play and a play-guest policy is installed (or the policy arrives while in Play), never at a viewer's
+// first message. Until the gate is loaded a refused message is dropped exactly as on v1.89.2 (null: no queue,
+// no default allow); a failed load stays closed and is tried again at the next Play. The gate starts at LOAD
+// time when this peer is still in Play (stamps before it stay refused); a Stop before the load finishes means
+// it does not open.
+const world = {
 	now: () => performance.now(),
 	isGuest: playGuestPolicy,
-	peerPlaying: (peerId) => playModeOf(peerId) === 'playing',
+	peerPlaying: (/** @type {string} */ peerId) => playModeOf(peerId) === 'playing',
 	sameScene: sameRoomOrUnknown,
 	charge: chargePlayGuest,
 	body: peerPoseOf,
 	pickup: kitPickupTouchFacts,
 	contact: playerContactFacts,
 	stampAge: triggerStampAge
-});
+};
+
+/** @type {ReturnType<import('./playGuestGate').createPlayGuestGate> | null} */
+let gate = null;
+let playing = false;
+let policy = false;
+let loading = false;
+/** the load failed in THIS Play: closed, tried again at the next Play */
+let failed = false;
+
+const load = () => {
+	if (gate || loading || failed || !playing || !policy) return;
+	loading = true;
+	import('./playGuestGate').then(
+		(m) => {
+			loading = false;
+			gate = m.createPlayGuestGate(world);
+			if (playing) gate.start();
+		},
+		(error) => {
+			loading = false;
+			failed = true;
+			console.error('play guest gate: it did not load; guests stay refused until the next Play', error);
+		}
+	);
+};
 
 // the gate is open exactly while THIS peer is in Play (`true`; Interact and the editor are not Play)
-isLocked.subscribe((locked) => (locked === true ? gate.start() : gate.stop()));
+isLocked.subscribe((locked) => {
+	const was = playing;
+	playing = locked === true;
+	if (playing && !was) failed = false; // a new Play: a failed load is tried again
+	if (gate) playing ? gate.start() : gate.stop();
+	else load();
+});
+playGuestPolicyInstalled.subscribe((on) => {
+	policy = on;
+	load();
+});
 
 /**
  * The second look at a message the roles gate refused. Returns the REBUILT message to apply in its
@@ -39,7 +81,7 @@ isLocked.subscribe((locked) => (locked === true ? gate.start() : gate.stop()));
  * @returns {any | null}
  */
 export function admitPlayGuest(peerId, data, retry) {
-	if (!data || !PLAY_GUEST_TYPES.has(data.type) || !gate.open()) return null;
+	if (!data || !PLAY_GUEST_TYPES.has(data.type) || !gate?.open()) return null;
 	try {
 		return gate.admit(peerId, data, retry);
 	} catch {
@@ -49,13 +91,15 @@ export function admitPlayGuest(peerId, data, retry) {
 
 /** a pose of this peer landed @param {string} peerId */
 export function playGuestPose(peerId) {
-	gate.poseArrived(peerId);
+	gate?.poseArrived(peerId);
 }
 
 /** this peer left the session @param {string} peerId */
 export function playGuestLeave(peerId) {
-	gate.leave(peerId);
+	gate?.leave(peerId);
 }
 
 /** a test seam and the diagnostics line: what the gate was asked and what it answered */
-export const playGuestStats = () => gate.stats();
+export const playGuestStats = () => gate?.stats() ?? null;
+/** test seam: is the gate loaded (boot-diet-190-fix) */
+export const playGuestGateLoaded = () => !!gate;

@@ -92,7 +92,7 @@ h.run(async () => {
 		}
 		h.check(st?.joined === true, 'premise: the agent joined');
 		if (st?.joined !== true) throw new Error('the agent never joined: ' + short(st));
-		const ground = idOf(json(await call(B.client, 'create_objects', { objects: [{ kind: 'primitive', primitive: 'Box', name: 'Ground', position: [0, -0.05, 0], params: { width: 30, height: 0.1, depth: 30 } }] })));
+		const ground = idOf(json(await call(B.client, 'create_objects', { objects: [{ kind: 'primitive', primitive: 'Box', name: 'Ground', position: [0, -0.05, 0], params: [30, 0.1, 30] }] })));
 		const target = idOf(json(await call(B.client, 'create_objects', { objects: [{ kind: 'primitive', primitive: 'Box', name: 'Target', position: [0, 0.5, 0] }] })));
 		h.check(!!ground && !!target, 'premise: Ground and Target made');
 
@@ -106,7 +106,8 @@ h.run(async () => {
 
 		await section('a. create_vector closed path', async () => {
 			const r = json(await call(B.client, 'create_vector', { kind: 'path', vertices: [[0, 0], [1, 0], [1, 1], [0, 1]], closed: true, position: [-3, 1, 0], rotation: [0, 0, 0], name: 'Traced' }));
-			const o = await h.eventually(() => onHost(A.page, r.uuid), (x) => !!x?.params, 'a. premise: the host has the traced shape', 20000);
+			await h.eventually(() => onHost(A.page, r.uuid), (x) => !!x?.params, 'a. premise: the host has the traced shape', 20000);
+			const o = await onHost(A.page, r.uuid);
 			h.check(o?.params?.strokeWidth === 0 && o.params.fillType === 'solid', 'a. a closed path fills with NO stroke by default (was 0.03 m): ' + short(o?.params));
 		});
 
@@ -128,7 +129,7 @@ h.run(async () => {
 		});
 
 		await section('1. edit_mesh select.mode "edges"', async () => {
-			const box = idOf(json(await call(B.client, 'create_objects', { objects: [{ kind: 'primitive', primitive: 'Box', name: 'Bar', position: [-6, 0.1, 0], params: { width: 1, height: 0.2, depth: 0.2 } }] })));
+			const box = idOf(json(await call(B.client, 'create_objects', { objects: [{ kind: 'primitive', primitive: 'Box', name: 'Bar', position: [-6, 0.1, 0], params: [1, 0.2, 0.2] }] })));
 			const r = json(await call(B.client, 'edit_mesh', { object: box, select: { mode: 'edges', normal: 'up' }, ops: [{ op: 'extrude', distance: 0.1 }] }));
 			h.check(/select\.mode: faces or vertices/.test(String(r.error ?? '')), '1. refused, naming the modes (ran as faces): ' + short(r));
 		});
@@ -149,7 +150,8 @@ h.run(async () => {
 
 		await section('6 + 7. a camera aimed with lookAt; frame words', async () => {
 			const cam = idOf(json(await call(B.client, 'create_objects', { objects: [{ kind: 'camera', name: 'Shot', position: [0, 1.6, 4], lookAt: target }] })));
-			const o = await h.eventually(() => onHost(A.page, cam), (x) => !!x, '6. premise: the host has the camera', 20000);
+			await h.eventually(() => onHost(A.page, cam), (x) => !!x, '6. premise: the host has the camera', 20000);
+			const o = await onHost(A.page, cam);
 			const to = [0 - o.world[0], 0.5 - o.world[1], 0 - o.world[2]];
 			const dot = -(o.plusZ[0] * to[0] + o.plusZ[1] * to[1] + o.plusZ[2] * to[2]);
 			h.check(dot > 0, '6. the camera LOOKS at Target (its -Z toward it; was its back): dot ' + dot.toFixed(2));

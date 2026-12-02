@@ -99,9 +99,18 @@ async function toJoinsPage(page, tag) {
 	h.check((await locked(page)) === true, tag + '.5 …and the host is still in Play');
 	const joins = menu && (await pressByKeys(page, '[data-shell-item="joins"]'));
 	h.check(joins, tag + '.6 the keyboard reaches Join requests (arrows + Enter)');
+	const t0 = Date.now();
 	await page.locator('#game-join-requests').waitFor({ state: 'visible', timeout: 6000 }).catch(() => {});
 	const list = await page.locator('#game-join-requests').isVisible().catch(() => false);
+	// (a note, not a row) how long the page took to show its list, against the cards waiting: the list is a lazy
+	// part of the menu, and a host who does not see a request is the bug this suite exists for (190-int, preview 1)
+	console.log('  ' + tag + '.7 note: list ' + (list ? 'shown' : 'NOT shown') + ' ' + (Date.now() - t0) + ' ms after the press, ' + ((await one(page, 'pendingApprovals')) ?? []).length + ' waiting');
 	if (!list) console.log('  ' + tag + '.7 state: ' + JSON.stringify(await diag(page)));
+	if (!list)
+		console.log(
+			'  ' + tag + '.7 menu DOM: ' +
+				JSON.stringify(await page.evaluate(() => (document.querySelector('#game-shell-menu')?.innerHTML ?? '(no menu)').replace(/<svg[\s\S]*?<\/svg>/g, '').slice(0, 1500)))
+		);
 	h.check(list, tag + '.7 the Join requests page lists the card');
 	return list;
 }

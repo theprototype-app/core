@@ -405,7 +405,7 @@ async function playtest(args) {
 
 // ---------------------------------------------------------------- the dispatch
 
-/** @param {string} name @param {any} args @returns {Promise<any>} */
+/** @param {string} name @param {any} args @param {any} [opts] @returns {Promise<any>} */
 export async function runtimeTool(name, args, opts) {
 	switch (name) {
 		case 'inspect_runtime':
@@ -465,6 +465,10 @@ async function takePhotoTool(args) {
 /** 110-tour: how long a video may take to render, per second of film, and at least */
 const VIDEO_MS_PER_SECOND = 20000;
 const VIDEO_MIN_MS = 90000;
+/** 110-tour: one call waits at most this long; a longer film answers its progress and keeps filming */
+const VIDEO_WAIT_MS = 100000;
+/** @type {{seq: string, done: Promise<any>, result: any, progress: () => number} | null} the film being rendered */
+let videoJob = null;
 
 /**
  * 110-tour: take_photo {video: {sequence, format?, resolution?, fps?}} — the sequence filmed FRAME BY FRAME (the
@@ -491,30 +495,42 @@ async function takeVideoTool(args, opts) {
 		const rec = await import('$lib/recording/offlineRender.js');
 		const { recordingState } = await import('$lib/recording/recordingStores.js');
 		const override = { mode: /** @type {'timeline'} */ ('timeline'), sequence: seq.id, format, ...(v.resolution !== undefined ? { resolution: v.resolution } : {}), ...(v.fps !== undefined ? { fps: Number(v.fps) } : {}) };
-		const started = await rec.startExport(override);
-		if (!started) return { error: 'video: ' + (/** @type {any} */ (get(recordingState)).error || 'the export did not start') };
-		const limit = Math.max(VIDEO_MIN_MS, (Number(seq.duration) || 10) * VIDEO_MS_PER_SECOND);
-		/** @type {any} */
-		const end = await new Promise((resolve) => {
-			/** @type {() => void} */
-			let stop = () => {};
-			const timer = setTimeout(() => {
-				stop();
-				resolve({ status: 'timeout' });
-			}, limit);
-			stop = recordingState.subscribe((st) => {
-				if (st.status !== 'done' && st.status !== 'error' && st.status !== 'idle') return;
-				clearTimeout(timer);
-				queueMicrotask(() => stop());
-				resolve(st);
-			});
-		});
-		if (end.status === 'timeout') {
-			const dbg = /** @type {any} */ (rec.exportDebug?.() ?? {});
-			rec.cancelExport();
-			const st = /** @type {any} */ (get(recordingState));
-			return { error: 'video: it did not finish in ' + Math.round(limit / 1000) + ' s (stalled at ' + Math.round((Number(st.progress) || 0) * 100) + ' %, status ' + st.status + '; a hidden tab pauses it)', ...(dbg && typeof dbg === 'object' ? { debug: dbg } : {}) };
+		if (videoJob && videoJob.seq !== seq.id) return { error: 'video: another sequence is being filmed (' + Math.round(videoJob.progress() * 100) + ' %); ask again when it is done' };
+		if (!videoJob) {
+			const started = await rec.startExport(override);
+			if (!started) return { error: 'video: ' + (/** @type {any} */ (get(recordingState)).error || 'the export did not start') };
+			const limit = Math.max(VIDEO_MIN_MS, (Number(seq.duration) || 10) * VIDEO_MS_PER_SECOND);
+			/** @type {any} */
+			const job = { seq: seq.id, result: null, progress: () => Number(/** @type {any} */ (get(recordingState)).progress) || 0 };
+			job.done = new Promise((resolve) => {
+				/** @type {() => void} */
+				let stop = () => {};
+				const timer = setTimeout(() => {
+					stop();
+					const dbg = /** @type {any} */ (rec.exportDebug?.() ?? {});
+					const st = /** @type {any} */ (get(recordingState));
+					const pct = Math.round((Number(st.progress) || 0) * 100);
+					rec.cancelExport();
+					resolve({ status: 'timeout', error: 'video: it did not finish in ' + Math.round(limit / 1000) + ' s (stalled at ' + pct + ' %, status ' + st.status + '; a hidden tab pauses it)', ...(dbg && typeof dbg === 'object' ? { debug: dbg } : {}) });
+				}, limit);
+				stop = recordingState.subscribe((st) => {
+					if (st.status !== 'done' && st.status !== 'error' && st.status !== 'idle') return;
+					clearTimeout(timer);
+					queueMicrotask(() => stop());
+					resolve(st);
+				});
+			}).then((r) => (job.result = r));
+			videoJob = job;
 		}
+		const job = videoJob;
+		/** @type {any} */
+		const end = await Promise.race([job.done, new Promise((r) => setTimeout(() => r(null), VIDEO_WAIT_MS))]);
+		if (!end) {
+			const pct = Math.round(job.progress() * 100);
+			return { filming: { sequence: seq.name, progress: pct }, say: 'Still filming "' + seq.name + '" (' + pct + ' %).', note: 'ask again with the same take_photo {video: {sequence}} for the result; it keeps filming meanwhile' };
+		}
+		videoJob = null;
+		if (end.status === 'timeout') return { error: end.error, ...(end.debug ? { debug: end.debug } : {}) };
 		if (end.status !== 'done' || !end.result) return { error: 'video: ' + (end.error || 'the export stopped') };
 		const r = end.result;
 		/** @type {any} */

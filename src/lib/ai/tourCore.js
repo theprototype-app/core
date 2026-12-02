@@ -41,6 +41,7 @@ export function tourTracks(tour) {
 		if (!last && glide > 0) shots.push({ t: r3(t + hold), dur: r3(glide), camera, to: String(tour[i + 1]?.camera ?? '').trim(), ease: 'smooth' });
 		t += hold + glide;
 	}
+	/** @type {{kind: string, name: string, items: any[]}[]} */
 	const tracks = [{ kind: 'camera', name: 'Tour', items: shots }];
 	if (beats.length) tracks.push({ kind: 'audio', name: 'Tour captions', items: beats });
 	tracks.push({ kind: 'event', name: 'Tour stops', items: marks });

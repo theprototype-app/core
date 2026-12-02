@@ -34,6 +34,16 @@ async function startBridge(args, onChanged) {
 	await client.connect(transport);
 	return { client, transport };
 }
+const json = (r) => JSON.parse(r.content.find((c) => c.type === 'text').text);
+const short = (v) => JSON.stringify(v ?? null).slice(0, 300);
+// a hard cap: whatever hangs, the slot is freed
+const CAP_MS = 12 * 60 * 1000;
+setTimeout(() => {
+	console.error('SCRIPT FAILED: agent-tour-110 passed its ' + CAP_MS / 60000 + ' min cap');
+	process.exit(2);
+}, CAP_MS).unref();
+/** a promise that gives up after `ms` @param {Promise<any>} p @param {number} ms */
+const bounded = (p, ms) => Promise.race([p, new Promise((r) => setTimeout(r, ms).unref())]);
 const call = (client, name, args = {}) => client.callTool({ name, arguments: args }, undefined, { timeout: 150000 });
 
 h.run(async () => {
@@ -114,12 +124,17 @@ h.run(async () => {
 		h.check(listed.stops?.length === 3 && listed.stops[2].caption === 'The old wall', '3. list_sequences shows the stops: ' + short(listed.stops));
 
 		console.log('\n=== 4. take_photo {video} ===');
-		const v = json(await call(B.client, 'take_photo', { video: { sequence: 'Courtyard tour', format: 'webm', resolution: 'viewport', fps: 12 } }));
+		const vArgs = { video: { sequence: 'Courtyard tour', format: 'webm', resolution: 'viewport', fps: 12 } };
+		let v = json(await call(B.client, 'take_photo', vArgs));
+		// a film longer than one call's wait answers its progress; the same call again picks the render up
+		for (let i = 0; i < 5 && v.filming; i++) {
+			console.log('   still filming: ' + short(v.filming));
+			v = json(await call(B.client, 'take_photo', vArgs));
+		}
 		h.check(!v.error && v.video?.frames > 0 && v.library?.folder === 'Recordings', '4. the tour is filmed into the Library: ' + short(v.video ?? v));
 		if (v.error) console.log('   video answer: ' + short(v));
 	} finally {
 		await bounded(B.client.close().catch(() => {}), 5000);
 	}
 	await bounded(h.finish(browser), 30000);
-	process.exit(2);
 });

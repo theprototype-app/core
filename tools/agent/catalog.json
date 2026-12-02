@@ -6937,6 +6937,13 @@
 							"type": "object"
 						},
 						"description": "tracks: {kind: camera | clip | audio | event, name?, items} or a property track"
+					},
+					"tour": {
+						"type": "array",
+						"items": {
+							"type": "object"
+						},
+						"description": "stops {camera, caption?, hold?, glide?}: held shots, glides, captions"
 					}
 				}
 			},
@@ -8822,6 +8829,14 @@
 					"play": {
 						"type": "boolean",
 						"description": "with sequence: true = preview here, false = stop the preview"
+					},
+					"stop": {
+						"type": "integer",
+						"description": "with sequence: jump to tour stop n and play on"
+					},
+					"pause": {
+						"type": "boolean",
+						"description": "with sequence: true = hold it there"
 					},
 					"confirmId": {
 						"type": "string",
@@ -13604,18 +13619,6 @@
 						},
 						"create": {
 							"type": "object",
-							"properties": {
-								"name": {},
-								"duration": {},
-								"autoplay": {},
-								"loop": {},
-								"tracks": {
-									"type": "array",
-									"items": {
-										"type": "object"
-									}
-								}
-							},
 							"description": "A whole cutscene in one call."
 						},
 						"edit": {
@@ -13720,6 +13723,8 @@
 								"object": {},
 								"file": {},
 								"play": {},
+								"stop": {},
+								"pause": {},
 								"confirmId": {
 									"description": "from a needsConfirm answer"
 								},

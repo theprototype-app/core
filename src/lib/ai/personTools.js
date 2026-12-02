@@ -227,6 +227,8 @@ export const PERSON_AI_TOOLS = [
 					object: { type: 'string', description: 'an object uuid or exact name' },
 					file: { type: 'string', description: 'a .tpanim in the Library (name or hash)' },
 					play: { type: 'boolean', description: 'with sequence: true = preview here, false = stop the preview' },
+					stop: { type: 'integer', description: 'with sequence: jump to tour stop n and play on' },
+					pause: { type: 'boolean', description: 'with sequence: true = hold it there' },
 					confirmId: { type: 'string', description: 'from a needsConfirm answer' },
 					wait: { type: 'number', description: 'with confirmId: seconds to wait (at most 60)' }
 				}

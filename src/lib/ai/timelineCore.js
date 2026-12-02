@@ -187,9 +187,10 @@ export function itemFromSpec(kind, raw, ctx, where) {
 		return normalizeItem('anim', { ...base, target: o.uuid, clip, ...(raw.speed !== undefined ? { speed: num(raw.speed, where + '.speed') } : {}) });
 	}
 	if (kind === 'audio') {
-		const s = ctx.sound(raw.sound);
-		if (!s) refuse(where + ': no sound "' + raw.sound + '" in the Library (assets upload or effects sound put one there)');
 		const caption = raw.caption === undefined ? undefined : String(raw.caption).slice(0, 200);
+		// 110: a caption with no sound is a subtitle (the player shows it, sequencePlayer startAudio)
+		const s = !raw.sound && caption ? { hash: '', name: '' } : ctx.sound(raw.sound);
+		if (!s) refuse(where + ': no sound "' + raw.sound + '" in the Library (assets upload or effects sound put one there; a caption alone needs no sound)');
 		return normalizeItem('audio', { ...base, sound: s.hash, name: s.name, ...(raw.gain !== undefined ? { gain: num(raw.gain, where + '.gain') } : {}), ...(caption ? { caption } : {}) });
 	}
 	const name = String(raw.name ?? raw.event ?? '').trim();

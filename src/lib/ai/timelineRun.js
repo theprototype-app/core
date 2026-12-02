@@ -12,6 +12,7 @@ import { get } from 'svelte/store';
 import { objectsGroup, lockedObjects } from '../../stores/sceneStore';
 import { sequences, setSequence, sequenceList } from '../sequences';
 import { getProp } from '../propTracks.js';
+import { tourTracks, tourStops } from './tourCore.js';
 import {
 	attempt,
 	buildSequence,
@@ -113,7 +114,10 @@ async function listSequences(a) {
 	const all = get(sequences);
 	if (a.sequence !== undefined) {
 		const seq = sequenceRef(all, a.sequence);
-		return describeSequence(seq, nameOf, { full: true, playing: await previewing(seq.id) });
+		const full = describeSequence(seq, nameOf, { full: true, playing: await previewing(seq.id) });
+		// 110-tour: a tour's stops in order
+		const stops = tourStops(seq);
+		return stops.length ? { ...full, stops } : full;
 	}
 	const list = sequenceList();
 	return {
@@ -125,6 +129,10 @@ async function listSequences(a) {
 /** @param {any} a */
 async function createSequence(a) {
 	const ctx = await sceneCtx();
+	// 110-tour: tour = stops turned into ordinary tracks (held shots, glides, text beats, stop-n events)
+	const tour = a.tour === undefined ? null : tourTracks(a.tour);
+	if (tour && tour.problem !== null) return { error: tour.problem };
+	if (tour) a = { ...a, tracks: [...(Array.isArray(a.tracks) ? a.tracks : []), ...tour.tracks] };
 	const { id, doc } = buildSequence(a, get(sequences), ctx);
 	// THE Timeline's setter, not createSequence(): one message + one undo step, and the person's Timeline stays
 	// on the sequence they were looking at
@@ -133,6 +141,7 @@ async function createSequence(a) {
 	return {
 		created: { id, name: doc.name, duration: doc.duration },
 		tracks: doc.tracks.map((/** @type {any} */ t) => ({ id: t.id, kind: t.kind === 'anim' ? 'clip' : t.kind === 'prop' ? 'property' : t.kind, name: t.name })),
+		...(tour ? { tour: { stops: tour.stops.map((st) => ({ n: st.n, t: st.t, ...(st.caption ? { caption: st.caption } : {}) })), note: 'show_timeline {sequence, play: true} plays the tour on the person\'s screen; {stop: n} jumps to a stop, {pause: true} holds it, play: false ends it' } } : {}),
 		note: playNote(doc)
 	};
 }

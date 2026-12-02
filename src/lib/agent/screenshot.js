@@ -52,6 +52,8 @@ function topLevelItems(group) {
 	const items = [];
 	for (const o of group.children) {
 		if (!o.visible || (skip && o === skip)) continue;
+		// 110-defects (7): a camera marker standing where the picture is taken from is the camera itself
+		if (o.userData?.camera && o.getWorldPosition(v).distanceTo(camera.getWorldPosition(view)) < 0.05) continue;
 		const b = boxOf(o);
 		if (!b) continue;
 		const sx = b.max[0] - b.min[0];

@@ -50,6 +50,12 @@ export const gizmoScaleNote = writable('');
  * null = no gizmo on an object
  * @type {import('svelte/store').Writable<{x: number, y: number, reach: number} | null>} */
 export const gizmoChipAt = writable(null);
+/** the puck's axis chips (owner pick 2 Dec 2026, V1): the axis or plane a puck drag is held to, in the gizmo's
+ * orientation; null = free (the default). PER PERSON, SESSION ONLY, like the orientation.
+ * @type {import('svelte/store').Writable<'X'|'Y'|'Z'|'XY'|'YZ'|'XZ'|null>} */
+export const gizmoAxisLock = writable(null);
+/** the chips in their row order */
+export const AXIS_LOCKS = /** @type {const} */ (['X', 'Y', 'Z', 'XY', 'YZ', 'XZ']);
 
 /** listeners that re-seat the gizmo for the current selection (multiTransform registers) */
 /** @type {Set<() => void>} */

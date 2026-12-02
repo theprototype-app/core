@@ -775,5 +775,9 @@ function updateLine() {
 
 function hideLine() {
 	st.line?.remove();
-	if (get(gizmoReadoutOn)) gizmoReadoutOn.set(false);
+	// the chip and its row re-seat on the next frame (the gizmo tick): ask for one, the render is on demand
+	if (get(gizmoReadoutOn)) {
+		gizmoReadoutOn.set(false);
+		pokeScene();
+	}
 }

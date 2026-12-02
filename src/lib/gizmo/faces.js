@@ -82,7 +82,7 @@ function mesh(g, opacity = 1) {
  *   obj: THREE.Object3D, meshes: THREE.Mesh[], baseOpacity: number[],
  *   hit: any, tap?: boolean, own?: string, shiftMode?: string, shiftAxis?: string,
  *   inAll?: boolean, inTool?: boolean, flip?: string, dir?: THREE.Vector3, normal?: THREE.Vector3,
- *   corner?: THREE.Vector3, face?: {i: number, s: number}, extra?: boolean, hidden?: boolean, arcK?: number,
+ *   corner?: THREE.Vector3, face?: {i: number, s: number}, hidden?: boolean, arcK?: number,
  *   layout?: string, zone?: number, cycle?: boolean
  * }} Handle
  */
@@ -199,7 +199,7 @@ function knob(kind, tool, mode, axis, color, at, r, frame = 'space') {
  * instead of 0.17 and the resize cubes at 0.45 instead of 0.31, so each has 44 px a finger can take. The knob
  * is in every tool there and a tap on it switches the tool; the plane squares and the knob take every press
  * within 22 px of their centre (`zone`). Measured by suite gizmo-touch-default on three phone sizes.
- * @param {{extra?: boolean, scale?: number, touch?: boolean}} [o] @returns {Handle[]} */
+ * @param {{scale?: number, touch?: boolean}} [o] @returns {Handle[]} */
 function bHandles(o = {}) {
 	const k = o.scale ?? 1;
 	const t = !!o.touch;
@@ -244,7 +244,6 @@ function bHandles(o = {}) {
 		centre.tap = true;
 		centre.zone = TOUCH_ZONE;
 	}
-	if (o.extra) for (const h of hs) h.extra = true;
 	return hs;
 }
 
@@ -396,7 +395,6 @@ class Face {
 		for (const h of handles) (h.frame === 'local' ? this.local : h.frame === 'world' ? this.world : this.space).add(h.obj);
 		/** @type {any} */
 		this.tc = null;
-		this.expanded = false;
 		/** the knob tap's tool-name flash @type {any} */
 		this.flashTimer = undefined;
 		/** the drag a handle owns (the even knob; D's face / corner) @type {any} */
@@ -475,7 +473,6 @@ class Face {
 		// the resize rule (gizmoOrientation.js): a frame that is not on the object's own axes offers the even
 		// resize only; a per-axis resize there would need a shear the transform cannot hold
 		if (tc.uniformScaleOnly && h.mode === 'scale' && h.axis !== 'XYZ') return false;
-		if (h.extra) return this.expanded;
 		if (h.cycle) return true;
 		const tool = tc._toolMode ?? tc.mode;
 		if (tc.handleSet === 'all') return h.inAll !== false;
@@ -592,10 +589,6 @@ class Face {
 
 	/** @param {any} hit @param {any} tc */
 	tap(hit, tc) {
-		if (hit.kind === 'disc') {
-			this.expanded = !this.expanded;
-			tc.dispatchEvent({ type: 'change' });
-		}
 		// the touch layout's knob: the wrapper (GizmoControls) switches the tool through the toolbar's own path
 		if (hit.handle?.cycle) {
 			// the tap is the gizmo's: Scene's click that follows must not also let go of the object (41 G14)
@@ -652,7 +645,7 @@ function puckHandles() {
 	const X = AXIS.X, Y = AXIS.Y, Z = AXIS.Z;
 	/** @type {Handle[]} */
 	const hs = [];
-	// the ground disc: slide on the ground (tap = the per-axis handles)
+	// the ground disc: slide on the ground (a still tap does nothing: it is not a drag)
 	{
 		const obj = new THREE.Group();
 		const d = mesh(geo('disc', () => new THREE.CircleGeometry(1, 48)), 0.3);
@@ -673,7 +666,9 @@ function puckHandles() {
 	const k = knob('knob', 'scale', 'scale', 'XYZ', 'n', new THREE.Vector3(0.4 * Math.SQRT1_2, 0, 0.4 * Math.SQRT1_2), 0.055);
 	k.own = 'even';
 	hs.push(k);
-	return hs.concat(bHandles({ extra: true, scale: 1.25 }));
+	// 1.92 (owner report 2 Dec, B1): no hidden all-in-one set under the puck any more (a disc tap drew it one redraw
+	// late = 'two gizmos'); the axis chips, the gizmo menu and the style setting are the ways to the per-axis handles
+	return hs;
 }
 
 // --- D: box handles ---

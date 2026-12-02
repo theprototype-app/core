@@ -161,7 +161,12 @@ const driver = {
 			this.mode = /** @type {any} */ (this._toolMode);
 			this._toolMode = null;
 		}
-		if (tap) this._face?.tap?.(down.hit, this);
+		if (tap) {
+			this._face?.tap?.(down.hit, this);
+			// 1.92 B1, the class of it: whatever a tap changes in what the face draws is on screen THIS frame. Three's
+			// 'change' is Scene's drag handler and GizmoControls does not redraw on it; 'facechange' is the redraw
+			this.dispatchEvent({ type: 'facechange' });
+		}
 		this._face?.dragEnded?.(this);
 	},
 

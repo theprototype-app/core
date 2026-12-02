@@ -69,10 +69,14 @@ export function admitRate(conn, type, msg) {
  * A play guest's message (playGuestGate.js) spends one token of that peer's `edit` bucket: the bucket a
  * viewer never uses otherwise, so no limit changes. SILENT on purpose: no toast and no `ratelimited`
  * notice, because the sender is playing, not editing. False = over the bucket, drop it.
+ * FLOOR: a preset with no edit bucket (`off`) still charges a play guest at the NORMAL numbers: each
+ * admitted look walks the scene, so a viewer's flood is never free. Editors and the presets are unchanged.
  * @param {string} peerId @returns {boolean}
  */
 export function chargePlayGuest(peerId) {
-	const ok = limiter.takeKind(peerId, 'edit', get(peerRateLimits)) === 'ok';
+	const preset = get(peerRateLimits);
+	const charged = RATE_PRESETS[preset]?.edit ? preset : DEFAULT_RATE_PRESET;
+	const ok = limiter.takeKind(peerId, 'edit', charged) === 'ok';
 	if (ok) stats.playGuest.ok++;
 	else stats.playGuest.refused++;
 	return ok;

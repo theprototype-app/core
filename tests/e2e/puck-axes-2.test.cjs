@@ -162,43 +162,6 @@ h.run(async () => {
 		await page.waitForTimeout(300);
 	}
 
-	// B1 the ruling's row: 20 taps on the disc and 20 on the object's centre, then a chip pick: only puck parts
-	let tapped = 0;
-	let seen = 0; // taps after which the all-in-one set would draw
-	for (let i = 0; i < 20; i++) {
-		const p = await discAt(page);
-		if (p) {
-			await touch('touchStart', p.x, p.y);
-			await page.waitForTimeout(40);
-			await touch('touchEnd');
-			await page.waitForTimeout(120);
-			tapped++;
-			if ((await extras(page)).extra.length) seen++;
-		}
-	}
-	for (let i = 0; i < 20; i++) {
-		const p = await centreAt(page);
-		await touch('touchStart', p.x, p.y);
-		await page.waitForTimeout(40);
-		await touch('touchEnd');
-		await page.waitForTimeout(120);
-		tapped++;
-		if ((await extras(page)).extra.length) seen++;
-	}
-	await page.waitForTimeout(400);
-	// a centre tap may select / deselect: put the box back before the chip pick
-	await page.evaluate((u) => window.__tp.test.v1.objectActions.selectObject(u), boxId);
-	await page.waitForSelector('#gizmo-axis-chips', { timeout: 8000 }).catch(() => {});
-	await pick('Y', 'Y');
-	const lag2 = await drawnLag(page);
-	e = await extras(page);
-	const kinds = await page.evaluate(() => {
-		let tc;
-		window.__tp.test.v1.TControls.subscribe((v) => (tc = v))();
-		return [...new Set((tc?._face?.handles ?? []).filter((x) => x.obj.visible).map((x) => x.kind))].sort();
-	});
-	h.check(tapped === 40 && seen === 0 && e.style === 'C' && e.extra.length === 0 && !lag2.none && lag2.lag.length === 0 && kinds.every((k) => ['disc', 'lift', 'ring', 'knob'].includes(k)), `${L}.2 B1 20 disc taps + 20 centre taps, then Y: only the puck's own parts drawn (${JSON.stringify({ tapped, seen, extra: e.extra, lag: lag2.lag, kinds })})`);
-
 	// B1 with a chip lock on (the owner's picture: Y lit), a tap on the disc again
 	const d2 = await discAt(page);
 	if (d2) await tap(d2);
@@ -322,6 +285,44 @@ h.run(async () => {
 	h.check(!!kp && onlyZ && !card, `${L}.12 C3 the knob with Z lit resizes the box's own Z only, never refused, no card (${JSON.stringify({ kp: !!kp, s0: s0.s, s1: s1.s, card })})`);
 	await pick('Z', null);
 	await toolTap('translate');
+
+	// (last of the puck rows: forty quick taps move the view, after which the row may find no free side)
+	// B1 the ruling's row: 20 taps on the disc and 20 on the object's centre, then a chip pick: only puck parts
+	let tapped = 0;
+	let seen = 0; // taps after which the all-in-one set would draw
+	for (let i = 0; i < 20; i++) {
+		const p = await discAt(page);
+		if (p) {
+			await touch('touchStart', p.x, p.y);
+			await page.waitForTimeout(40);
+			await touch('touchEnd');
+			await page.waitForTimeout(120);
+			tapped++;
+			if ((await extras(page)).extra.length) seen++;
+		}
+	}
+	for (let i = 0; i < 20; i++) {
+		const p = await centreAt(page);
+		await touch('touchStart', p.x, p.y);
+		await page.waitForTimeout(40);
+		await touch('touchEnd');
+		await page.waitForTimeout(120);
+		tapped++;
+		if ((await extras(page)).extra.length) seen++;
+	}
+	await page.waitForTimeout(400);
+	// a centre tap may select / deselect and a quick pair zooms the view: put the box back before the chip pick
+	await page.evaluate((u) => window.__tp.test.v1.objectActions.selectObject(u), boxId);
+	await page.waitForSelector('#gizmo-axis-chips', { timeout: 8000 }).catch(() => {});
+	await pick('Y', 'Y');
+	const lag2 = await drawnLag(page);
+	e = await extras(page);
+	const kinds = await page.evaluate(() => {
+		let tc;
+		window.__tp.test.v1.TControls.subscribe((v) => (tc = v))();
+		return [...new Set((tc?._face?.handles ?? []).filter((x) => x.obj.visible).map((x) => x.kind))].sort();
+	});
+	h.check(tapped === 40 && seen === 0 && e.style === 'C' && e.extra.length === 0 && !lag2.none && lag2.lag.length === 0 && kinds.every((k) => ['disc', 'lift', 'ring', 'knob'].includes(k)), `${L}.2 B1 20 disc taps + 20 centre taps, then Y: only the puck's own parts drawn (${JSON.stringify({ tapped, seen, extra: e.extra, lag: lag2.lag, kinds })})`);
 
 	// B1, the class of it: any Face state change is on screen at once. All in one on touch: a tap on the centre knob
 	// switches the tool (Move -> Rotate -> Resize); the handles drawn two frames later are the new tool's

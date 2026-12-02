@@ -57,6 +57,10 @@ export const gizmoAxisLock = writable(null);
 /** the chips in their row order */
 export const AXIS_LOCKS = /** @type {const} */ (['X', 'Y', 'Z', 'XY', 'YZ', 'XZ']);
 
+/** 1.92 C4: a press-drag's readout line is on screen (modalTransform). The chip and its row stand down meanwhile, as in a
+ * handle drag, and the lock they show is kept; the readout takes the row's place. @type {import('svelte/store').Writable<boolean>} */
+export const gizmoReadoutOn = writable(false);
+
 /** is the axis-chip row on screen? (no DOM = a unit test: the lock is the store's) A lock that is not on screen never acts. */
 export function axisChipsOnScreen() {
 	return typeof document === 'undefined' || !!document.getElementById('gizmo-axis-chips');

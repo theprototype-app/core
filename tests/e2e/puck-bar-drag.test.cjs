@@ -106,6 +106,10 @@ h.run(async () => {
 		const barDrag = async (mode, dx, dy, key) => {
 			const b = await buttonOf(page, mode);
 			if (!b) return { b: null, line: null };
+			const rowBefore = await page.evaluate(() => {
+				const r = document.getElementById('gizmo-axis-chips')?.getBoundingClientRect();
+				return r && r.height > 0 ? Math.round(r.top) : null;
+			});
 			if (vp.touch) {
 				await touch('touchStart', b.x, b.y);
 				await page.waitForTimeout(80);
@@ -122,7 +126,7 @@ h.run(async () => {
 			}
 			await page.waitForTimeout(200);
 			let line = await readout(page);
-			seen.push(line);
+			seen.push(line && { ...line, rowDuring: line.chipsTop, chipsTop: rowBefore });
 			if (key) {
 				await page.keyboard.press(key);
 				await page.waitForTimeout(150);
@@ -240,8 +244,9 @@ h.run(async () => {
 		// 1.92 C4 (owner picture 2): the readout is one line just above the chips row (it sat under the header pill), and
 		// 'Let go to keep' shows on the first three press-drags of this device only
 		const placed = seen.filter((l) => l && l.chipsTop != null);
-		const above = placed.length > 0 && placed.every((l) => l.bottom <= l.chipsTop && l.chipsTop - l.bottom <= 24);
-		h.check(above, `${L}.7 C4 the readout sits just above the chips row (${JSON.stringify(placed.map((l) => [l.top, l.bottom, l.chipsTop]))})`);
+		const above = placed.length > 0 && placed.every((l) => l.bottom <= l.chipsTop && l.chipsTop - l.bottom <= 24 && l.rowDuring == null);
+		const rowBack = (await chipState(page)).row;
+		h.check(above && rowBack, `${L}.7 C4 the readout sits just above where the chips row stood; the row stands down during the drag and is back after (${JSON.stringify({ at: placed.map((l) => [l.top, l.bottom, l.chipsTop, l.rowDuring]), rowBack })})`);
 		const hint = seen.map((l) => !!l && /Let go to keep/.test(l.text));
 		h.check(seen.length >= 5 && hint.slice(0, 3).every(Boolean) && hint.slice(3).every((x) => !x), `${L}.8 C4 'Let go to keep' on the first three press-drags only (${JSON.stringify(hint)})`);
 

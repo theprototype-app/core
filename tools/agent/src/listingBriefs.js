@@ -86,7 +86,7 @@ export const ACTION_BRIEF = Object.freeze({
 	list_sequences: 'Read sequences.',
 	create_sequence: 'A whole cutscene in one call.',
 	edit_sequence: 'Change or delete a sequence.',
-	key_object: 'Keys with easing on a whole object.',
+	key_object: 'Keys with easing on a whole object; style = a sheet for how every move plays.',
 	list_clips: "An object's clips, or a .tpanim's.",
 	play_clip: "Play or stop a clip for everyone.",
 	edit_clip: 'Put on, trim, split, join, loop or re-key a .tpanim.',

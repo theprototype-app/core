@@ -22,7 +22,11 @@ const PROP_TEXT =
 	'A property track {kind: "property", object, path, keys: [{t, v, ease}]}: path = position, position.x|y|z, rotation ([x, y, z] degrees), rotation.x|y|z (degrees), scale, visible, camera.fov, camera.focus, camera.aperture, camera.roll, camera.exposure or constraint.<id>.weight; v = a number, [x, y, z] or true / false; ease = the curve to the next key: ' + EASE.join(', ') + ' (default smooth).';
 
 const KEY_TEXT =
-	'keys = [{t, ...values, ease}]: t in seconds and any of position [x, y, z], rotation [x, y, z] degrees, scale (a number or [x, y, z]), opacity 0-1, color "#rrggbb", visible, light (intensity), fov (a camera\'s lens, degrees), metalness, roughness, emissive; ease = the curve to the next key: ' + EASE.join(', ') + ' (default ease-in-out).';
+	'keys = [{t, ...values, ease}]: t in seconds and any of position [x, y, z], rotation [x, y, z] degrees, scale (a number or [x, y, z]), opacity 0-1, color "#rrggbb", visible, light (intensity), fov (a camera\'s lens, degrees), metalness, roughness, emissive; ease = the curve to the next key: ' + EASE.join(', ') + ' or four numbers [x1, y1, x2, y2] (default ease-in-out).';
+
+// 110: the style sheet, said once in the fine text (the connector's short form points at what_can_you_do)
+const STYLE_TEXT =
+	'style = how every move between two keys plays (a sheet {"format": "tp-anim-style"}, all fields optional, wrong values clamped and reported in the answer\'s style.notes): timing {scale 0.1-10, holdFrames 0-12, fps, stagger s, minMove s}, phases {anticipation {amount 0-1, share 0-0.4, ease}, action {ease}, overshoot {amount, share, ease}, settle {share, bounces 0-4, ease}}, squash {amount 0-0.6, along travel|up|x|y|z, keepVolume}, arc {lift 0-2}, overrides [{match {name glob | tag | uuid}, ...fields}] (first match wins). An ease = a name or four numbers [x1, y1, x2, y2]. Or the path of a .json in the Library ("Styles/snappy.style.json"); keys: [] re-plays the clip\'s own keys in it; style: null takes it off (the keys as keyed come back). Examples to copy, not a list: snappy cartoon {"timing": {"scale": 0.8}, "phases": {"anticipation": {"amount": 0.2}, "overshoot": {"amount": 0.12}, "settle": {"share": 0.2, "bounces": 1}}, "squash": {"amount": 0.25}, "arc": {"lift": 0.1}} · heavy and slow {"timing": {"scale": 1.4}, "phases": {"settle": {"share": 0.3, "bounces": 1}}, "squash": {"amount": 0.05}} · stop motion {"timing": {"fps": 12, "holdFrames": 2}, "phases": {"action": {"ease": "linear"}}}. list_clips {object, clip, style: true} reads one back (worn, or measured from the keys with confidence).';
 
 /** @param {string} name @param {string} description @param {any} properties @param {string[]} [required] */
 const fn = (name, description, properties, required) => ({ type: 'function', function: { name, description, parameters: { type: 'object', properties, ...(required ? { required } : {}) } } });
@@ -66,7 +70,8 @@ export const TIMELINE_AI_TOOLS = [
 			object: { type: 'string', description: 'uuid or exact name' },
 			clip: { type: 'string', description: 'with object: one keys clip in full' },
 			file: { type: 'string', description: 'a .tpanim in the Library (its name or hash)' },
-			track: { type: 'number', description: 'with file: one track\'s keys' }
+			track: { type: 'number', description: 'with file: one track\'s keys' },
+			style: { type: 'boolean', description: 'with clip: its style sheet, worn or measured from its keys' }
 		}
 	),
 	fn(
@@ -83,7 +88,7 @@ export const TIMELINE_AI_TOOLS = [
 	),
 	fn(
 		'key_object',
-		'Animate a WHOLE object with keys and easing (any object: a crate, a lamp, a camera, a door): move, turn, scale, fade (opacity), colour, show / hide, a light\'s intensity, a camera\'s lens, metalness, roughness, glow. ' + KEY_TEXT + ' It writes one clip of the Animation panel (clip = its name; a new name makes a new clip; left out = the object\'s default clip). Each value named replaces that channel\'s keys; the clip\'s other channels stay (clear: true drops them). A channel whose first key is after 0 s holds the object\'s value until then. Position keys are where it goes, and the movement replays from wherever the object stands when it plays. loop: loop (default) | once | pingpong; play: false = do not start it. One undo step; every peer gets it; saved with the scene. Child parts of an imported model: animate_parts.',
+		'Animate a WHOLE object with keys and easing (any object: a crate, a lamp, a camera, a door): move, turn, scale, fade (opacity), colour, show / hide, a light\'s intensity, a camera\'s lens, metalness, roughness, glow. ' + KEY_TEXT + ' It writes one clip of the Animation panel (clip = its name; a new name makes a new clip; left out = the object\'s default clip). Each value named replaces that channel\'s keys; the clip\'s other channels stay (clear: true drops them). A channel whose first key is after 0 s holds the object\'s value until then. Position keys are where it goes, and the movement replays from wherever the object stands when it plays. loop: loop (default) | once | pingpong; play: false = do not start it. One undo step; every peer gets it; saved with the scene. Child parts of an imported model: animate_parts. ' + STYLE_TEXT,
 		{
 			object: { type: 'string' },
 			clip: { type: 'string' },
@@ -91,7 +96,8 @@ export const TIMELINE_AI_TOOLS = [
 			ease: { type: 'string', description: 'the default for keys that name none: ' + EASE.join(', ') },
 			loop: { type: 'string', description: 'loop, once or pingpong' },
 			clear: { type: 'boolean' },
-			play: { type: 'boolean' }
+			play: { type: 'boolean' },
+			style: { description: 'a style sheet, or its Library path; null = off' }
 		},
 		['object', 'keys']
 	),

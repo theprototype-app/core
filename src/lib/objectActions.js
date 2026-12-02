@@ -5,7 +5,7 @@ import { get } from 'svelte/store';
 import { registerParkHook } from './parkHooks.js'; // fix-autosave-stamp-2: isolation parks for saves
 import { motionMs } from './motion'; // 53 A5
 import { dropToSurface } from './snapping';
-import { recordTransform, recordEntry, recordObjectPresence, registerHistoryKind, registerHistoryMerge, sameJson, beginHistoryBatch, endHistoryBatch, historyBatchOpen, undoEntry, undoStack } from './history';
+import { recordTransform, recordEntry, recordObjectPresence, registerHistoryKind, registerHistoryMerge, registerPresenceSelection, sameJson, beginHistoryBatch, endHistoryBatch, historyBatchOpen, undoEntry, undoStack } from './history';
 import { offerUndo } from './undoToast'; // 37 R25 (a leaf)
 import { cascadeJointDeletes, copyJointsWithin } from './joints';
 import { createGroup } from './geometries.svelte';
@@ -564,6 +564,14 @@ export function selectionUuids() {
 	return primary ? [primary] : [];
 }
 
+// 141.18: a history restore of an object that went while selected puts it back INTO the selection (beside whatever
+// is selected now: one undo can restore several), and a history removal takes it out of the set
+registerPresenceSelection((uuid, on) => {
+	const set = get(selectedObjects);
+	if (on && !set.includes(uuid)) applySelectionSet([...set, uuid], false);
+	else if (!on && set.includes(uuid)) applySelectionSet(set.filter((u) => u !== uuid), false);
+});
+
 /** Delete the whole selection (context menu / Delete key) */
 /** Delete a specific set of objects by uuid (replicated + undoable). @param {string[]} uuids */
 export function deleteObjectsByUuid(uuids) {
@@ -572,6 +580,7 @@ export function deleteObjectsByUuid(uuids) {
 	// lets go first (it may hold a doomed object); what is still in the scene afterwards is selected again.
 	const gone = new Set(uuids);
 	const keep = get(selectedObjects).filter((/** @type {string} */ u) => !gone.has(u));
+	const wasSelected = new Set(get(selectedObjects)); // 141.18: undo gives these back selected
 	deselectObject();
 	/** @type {any} */
 	const peer = get(peers);
@@ -583,7 +592,7 @@ export function deleteObjectsByUuid(uuids) {
 		for (const uuid of uuids) {
 			const object = group?.getObjectByProperty('uuid', uuid);
 			if (!object) continue;
-			recordObjectPresence('delete', object);
+			recordObjectPresence('delete', object, { selected: wasSelected.has(uuid) });
 			object.parent?.remove(object);
 			if (peer) peer.send({ type: 'delete', uuid, peerId: peer.peer.id });
 		}

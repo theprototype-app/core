@@ -55,13 +55,58 @@ export const KIT_VERDICTS = /** @type {Record<string, 'touch' | 'deny'>} */ ({
 	'rules.setReach': 'deny',
 	'rules.setJump': 'deny',
 	'rules.setBounds': 'deny',
-	'rules.clearRules': 'deny'
+	'rules.clearRules': 'deny',
+	// entities: a spawn happens only when this peer's own graph reaches an authored spawner
+	'spawner.spawn': 'deny',
+	'spawner.despawn': 'deny',
+	'spawner.clear': 'deny',
+	'spawner.clearOwned': 'deny',
+	'spawner.setTags': 'deny',
+	'spawner.setData': 'deny',
+	// other players' and entities' rows
+	'health.damage': 'deny',
+	'health.damageArea': 'deny',
+	'health.heal': 'deny',
+	'health.revive': 'deny',
+	'mover.seek': 'deny',
+	'mover.arrive': 'deny',
+	'mover.patrol': 'deny',
+	'mover.stop': 'deny',
+	'mover.knock': 'deny',
+	'mover.setSpeed': 'deny',
+	'mover.chase': 'deny',
+	'mover.halt': 'deny'
 });
 
 /** EVERY event node type -> verdict. Only a sensor contact can be checked against the world. */
 export const NODE_VERDICTS = /** @type {Record<string, 'enter' | 'exit' | 'deny'>} */ ({
 	onenter: 'enter',
-	onexit: 'exit'
+	onexit: 'exit',
+	// everything else is "run a flow by id": no fact in this peer's world can vouch for it
+	ongamestate: 'deny',
+	onplaystart: 'deny',
+	onplaystop: 'deny',
+	allplayers: 'deny',
+	onclap: 'deny',
+	hudbutton: 'deny',
+	dialogue: 'deny',
+	delay: 'deny',
+	sequence: 'deny',
+	once: 'deny',
+	onclick: 'deny', // a reach-checked click is a later change
+	onhover: 'deny',
+	ongrab: 'deny',
+	keypress: 'deny',
+	onhit: 'deny',
+	onrest: 'deny',
+	gamepadbutton: 'deny',
+	onpathevent: 'deny',
+	animfinished: 'deny',
+	animmarker: 'deny',
+	onanimstate: 'deny',
+	onseqevent: 'deny',
+	jointreached: 'deny',
+	onimpact: 'deny'
 });
 
 /** how far past a pickup's radius or a sensor's box a body may be (m): the pose stream trails the event */
@@ -118,7 +163,7 @@ export function createPlayGuestGate(world) {
 	/** null = this peer is not in Play: nothing is ever admitted @type {{at: number} | null} */
 	let session = null;
 	/** per peer, per sensor: is its body inside, and which nodes already heard this visit
-	 * @type {Map<string, Map<string, {inside: boolean, enters: Set<string>, exits: Set<string>, last: Map<string, number>}>>} */
+	 * @type {Map<string, Map<string, {inside: boolean, enters: Set<string>, exits: Set<string>, last: Map<string, number>, at: number}>>} */
 	const contacts = new Map();
 	/** request ids admitted, per peer. Kept across Stop (a replay in the next Play is still a replay) @type {Map<string, string[]>} */
 	const rids = new Map();
@@ -189,7 +234,8 @@ export function createPlayGuestGate(world) {
 		const age = world.stampAge(t);
 		if (age === null || !Number.isFinite(age)) return refuse('clock');
 		const sessionAge = (world.now() - /** @type {{at: number}} */ (session).at) / 1000;
-		if (age > STAMP_MAX_AGE_S || age < -STAMP_AHEAD_S || age > sessionAge + STAMP_AHEAD_S) return refuse('old-stamp');
+		// strictly inside THIS Play: a stamp made before it began is a replay, however fresh
+		if (age > STAMP_MAX_AGE_S || age < -STAMP_AHEAD_S || age > sessionAge) return refuse('old-stamp');
 		const facts = world.contact(id, obj);
 		if (!facts) return refuse('unknown-node');
 		const verdict = own(NODE_VERDICTS, String(facts.type));
@@ -203,7 +249,7 @@ export function createPlayGuestGate(world) {
 			let v = mine.get(uuid);
 			if (!v) {
 				if (mine.size >= SENSOR_CAP) mine.delete(/** @type {string} */ (mine.keys().next().value));
-				v = { inside: false, enters: new Set(), exits: new Set(), last: new Map() };
+				v = { inside: false, enters: new Set(), exits: new Set(), last: new Map(), at: -Infinity };
 				mine.set(uuid, v);
 			}
 			return v;
@@ -214,10 +260,11 @@ export function createPlayGuestGate(world) {
 			for (const s of sensors) {
 				const v = mine.get(s.uuid);
 				if (!v || !v.enters.size || v.exits.has(id)) continue;
-				if (!(t > (v.last.get(id) ?? -Infinity))) continue;
+				if (!(t > (v.last.get(id) ?? -Infinity)) || !(t >= v.at)) continue;
 				v.inside = false;
 				v.exits.add(id);
 				v.last.set(id, t);
+				v.at = t;
 				return out();
 			}
 			return refuse('no-open-enter');
@@ -230,7 +277,8 @@ export function createPlayGuestGate(world) {
 			near = true;
 			const v = visit(s.uuid);
 			if (v.inside && v.enters.has(id)) continue; // this node already heard this visit
-			if (!(t > (v.last.get(id) ?? -Infinity))) continue;
+			if (!(t > (v.last.get(id) ?? -Infinity)) || !(t >= v.at)) continue;
+			v.at = t;
 			if (!v.inside) {
 				v.inside = true;
 				v.enters = new Set();
@@ -244,9 +292,11 @@ export function createPlayGuestGate(world) {
 		// the pose stream can trail the event: one more look when the sender's next pose lands
 		if (retry && !second.has(data)) {
 			const list = row(waiting, peerId, () => /** @type {{data: any, retry: () => void, until: number}[]} */ ([]));
+			const now = world.now();
+			for (let i = list.length - 1; i >= 0; i--) if (now > list[i].until) list.splice(i, 1);
 			if (list.length < RETRY_PER_PEER) {
 				second.add(data);
-				list.push({ data, retry, until: world.now() + RETRY_MS });
+				list.push({ data, retry, until: now + RETRY_MS });
 				stats.queued++;
 				stats.last = 'queued';
 				return null;

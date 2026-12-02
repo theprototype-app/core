@@ -163,6 +163,7 @@ h.run(async () => {
 	}
 
 	// B1 with a chip lock on (the owner's picture: Y lit), a tap on the disc again
+	await pick('Y', 'Y');
 	const d2 = await discAt(page);
 	if (d2) await tap(d2);
 	e = await extras(page);

@@ -19,7 +19,7 @@ const OUT = process.env.E2E_OUT || 'test-results/86-fix';
 async function axe(page, include, label) {
 	const res = await new AxeBuilder({ page }).include(include).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'best-practice']).analyze();
 	const gated = res.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical');
-	for (const v of res.violations) console.log(`  [${label}] ${v.impact} ${v.id} (${v.nodes.length}) — ${v.help}`);
+	for (const v of res.violations) console.log(`  [${label}] ${v.impact} ${v.id} (${v.nodes.length}) — ${v.help} — ${v.nodes.map((x) => x.target.join(' ')).join(' | ').slice(0, 200)}`);
 	h.check(gated.length === 0, `${label}: no serious/critical axe violations (${gated.map((v) => v.id).join(', ') || 'none'})`);
 }
 

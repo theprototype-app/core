@@ -52,6 +52,12 @@
 
 	/** ai-window-wording: the switch is ON for every live phase; turning it off is the kill switch */
 	const away = $derived(awayOf(s));
+	/** the away line answers a press of the switch: in the folded phone's dock tab (128 px) it would sit below the
+	 *  visible part, so it is brought into view once when it appears (nearest: nothing moves when it is already shown) */
+	$effect(() => {
+		if (!away) return;
+		queueMicrotask(() => document.getElementById('connect-claude-use-tab')?.scrollIntoView({ block: 'nearest' }));
+	});
 	function toggle() {
 		if (live) disconnectClaude();
 		else connectClaude();

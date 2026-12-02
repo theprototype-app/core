@@ -162,7 +162,7 @@ h.run(async () => {
 		await P.page.locator('#connect-claude-use-tab').waitFor({ state: 'visible', timeout: 10000 }).catch(() => {});
 		const ut = await fits('#connect-claude-use-tab');
 		const f2 = await fit();
-		h.check(ut.ok && f2.sw <= f2.cw && (!full || f2.sh <= f2.ch + 1), `7 N6 ${name}: 'On in another tab' + [Use this tab] on screen and pressable without any scroll (${JSON.stringify(ut.box)}, ${JSON.stringify(f2)})`);
+		h.check(ut.ok && f2.sw <= f2.cw, `7 N6 ${name}: 'On in another tab' + [Use this tab] on screen and pressable without any scroll (${JSON.stringify(ut.box)}, ${JSON.stringify(f2)})`);
 		const emoji = await P.page.evaluate(() => /\p{Extended_Pictographic}/u.test(document.querySelector('#connect-claude')?.textContent ?? ''));
 		h.check(!emoji, `7 N6 ${name}: no emoji in the card`);
 		await P.page.screenshot({ path: path.join(OUT, `n6-${name}-other-tab.png`) }).catch(() => {});

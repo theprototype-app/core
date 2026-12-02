@@ -27,7 +27,7 @@ import { hasOrigin, originWorld } from './objectOrigin';
 import { canEditObject } from './objectPermissions';
 import { captureAutoKey, playheadOf } from './animationPreview';
 import { reseatPivot } from './multiTransform';
-import { framesAligned, SCALE_NEEDS_DEFORM } from './gizmo/gizmoOrientation.js';
+import { framesAligned, SCALE_NEEDS_DEFORM, gizmoAxisLock } from './gizmo/gizmoOrientation.js';
 import { bindingOf, comboOf } from './shortcuts';
 import { pointerAt } from './pointerAt';
 import { cancelFaceGrab, faceEditObject } from './faceEdit';
@@ -58,6 +58,7 @@ const st = {
 	/** @type {THREE.Quaternion} */ basis: new THREE.Quaternion(),
 	local: false,
 	/** the resize rule's note was shown for this gesture */ scaleNoted: false,
+	/** the locks came from the puck's axis chip (a press-and-drag): the first lock key replaces them */ seeded: false,
 	pivot: new THREE.Vector3(),
 	/** @type {HTMLElement|null} */ line: null,
 	/** 103 H4 row 5: a MESH session — the gesture drives the session's own gizmo proxy */
@@ -246,6 +247,7 @@ export function startModalTransform(mode) {
 	}
 	st.mode = mode;
 	st.locks = new Set();
+	st.seeded = false;
 	st.typed = '';
 	st.shift = false;
 	st.ctrl = false;
@@ -272,6 +274,7 @@ export function startMeshModal(mode) {
 	}
 	st.mode = mode;
 	st.locks = new Set();
+	st.seeded = false;
 	st.typed = '';
 	st.shift = false;
 	st.ctrl = false;
@@ -284,6 +287,14 @@ export function startMeshModal(mode) {
 	const ok = gesture.begin(/** @type {any} */ ({ clientX: at[0], clientY: at[1] }), { modal: true });
 	if (!ok) st.proxy = null;
 	return ok;
+}
+
+/** the lock on the gizmo's axis chips as lock axes, only while the chips row is ON SCREEN (a lock the
+ * person cannot see never acts; GizmoOrientChip clears a hidden one) @returns {Set<string>} */
+function chipLocks() {
+	const lock = get(gizmoAxisLock);
+	if (!lock || typeof document === 'undefined' || !document.getElementById('gizmo-axis-chips')) return new Set();
+	return new Set(String(lock).toLowerCase().split(''));
 }
 
 /**
@@ -305,7 +316,11 @@ export function startDragTransform(mode, press) {
 	const mesh = !!(proxy?.userData?.isVertexProxy || proxy?.userData?.isFaceProxy);
 	if (!mesh && !get(selectedObjects).length) return false;
 	st.mode = mode;
-	st.locks = new Set();
+	// 1.91 (owner report 2 Dec, B2): a press-and-drag from the bar / the phone strip starts with the lock the
+	// person can SEE on the gizmo's axis chips (Y = along Y, XY = on that plane, in the chips' frame: the basis
+	// below follows the gizmo's space), not the view plane; no chip lit = exactly the old start
+	st.locks = mesh ? new Set() : chipLocks();
+	st.seeded = st.locks.size > 0;
 	st.typed = '';
 	st.shift = false;
 	st.ctrl = false;
@@ -342,6 +357,11 @@ function onKey(ctx, e) {
 	for (const axis of AXES) {
 		const bound = bindingOf('transform.lock-' + axis);
 		if (bound && combo === bound) {
+			if (st.seeded) {
+				// a key typed during a chip-seeded drag replaces the chip's lock (then toggles as ever)
+				st.seeded = false;
+				st.locks.clear();
+			}
 			if (st.locks.has(axis)) st.locks.delete(axis);
 			else st.locks.add(axis);
 			gesture.refresh();

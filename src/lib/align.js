@@ -62,12 +62,21 @@ function commitArrange(objects, plan, what, drop = false) {
 	try {
 		const move = plan();
 		const group = drop ? get(objectsGroup) : null;
+		const befores = objects.map((object) => poseOf(object));
+		const moved = objects.map((object, i) => move(object, i));
+		// 110-arrange: drop only once EVERY object stands in its new place (one still in a slot another is moving
+		// into would catch it), lowest first so a stack settles onto itself
+		const dropped = new Set();
+		if (group)
+			objects
+				.map((object) => ({ object, y: worldBox(object)?.min[1] ?? Infinity }))
+				.sort((p, q) => p.y - q.y)
+				.forEach(({ object }) => {
+					if (dropToSurface(object, group)) dropped.add(object);
+					object.updateMatrixWorld(true);
+				});
 		objects.forEach((object, i) => {
-			const before = poseOf(object);
-			const shifted = move(object, i);
-			const dropped = group ? dropToSurface(object, group) : false;
-			if (dropped) object.updateMatrixWorld(true);
-			if (shifted || dropped) items.push({ uuid: object.uuid, before, after: poseOf(object) });
+			if (moved[i] || dropped.has(object)) items.push({ uuid: object.uuid, before: befores[i], after: poseOf(object) });
 		});
 	} finally {
 		objects.forEach((object) => resumeAnimation(object.uuid)); // the new spot is the new base

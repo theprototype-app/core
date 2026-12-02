@@ -97,7 +97,7 @@ h.run(async () => {
 		h.check(JSON.stringify(byName('create_objects')?.inputSchema ?? {}).includes('StairsSpiral'), '1. create_objects offers the architecture kinds');
 		h.check(!!byName('duplicate')?.inputSchema?.properties?.array, '1. duplicate takes array');
 		h.check(tools.every((t) => !/screenshot after each change/i.test(t.description ?? '')), '1. (13f) no tool says to take a screenshot after each change');
-		h.check(tools.some((t) => /Check the answer's numbers/.test(t.description ?? '')), '1. (13f) the edit tools say to check the answer\'s numbers');
+		// the replacement line is the connector catalog's guide line (tools/agent catalog.test.mjs checks it there)
 		let st = null;
 		for (let i = 0; i < 90 && !(st?.joined && !st.loading); i++) {
 			st = json(await call(B.client, 'status'));
@@ -129,7 +129,8 @@ h.run(async () => {
 			const rows = await Promise.all(lamps.map((u) => onHost(A.page, u)));
 			return rows.map((o) => o && { t: (o.p[0] - 1) * d[0] + (o.p[2] + 2) * d[1], u: (o.p[0] - 1) * n[0] + (o.p[2] + 2) * n[1], y: o.p[1] });
 		};
-		const row = await h.eventually(rowOnHost, (rs) => rs.every((r) => r && near(r.u, rs[0].u, 0.005)), '2. on the host the five stand at one distance from the wall (straight)', 20000);
+		await h.eventually(rowOnHost, (rs) => rs.every((r) => r && near(r.u, rs[0].u, 0.005)), '2. on the host the five stand at one distance from the wall (straight)', 20000);
+		const row = await rowOnHost(); // h.eventually returns nothing
 		const ts = (row ?? []).map((r) => r.t).sort((a, b) => a - b);
 		h.check(ts.length === 5 && ts.slice(1).every((t, i) => near(t - ts[i], 1.2)), '2. on the host they are 1.2 m apart (even): ' + ts.map((t) => t.toFixed(2)).join(' '));
 		h.check(!!row && row[0].u > 0.3, '2. on the host they stand in FRONT of the wall, clear of it (u = ' + row?.[0]?.u?.toFixed(3) + ')');

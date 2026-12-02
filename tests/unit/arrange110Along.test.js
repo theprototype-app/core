@@ -171,3 +171,17 @@ describe('110 row 7 the activity line', () => {
 		expect(say('align_objects', { drop: true }, { moved: 2 })).toBe('dropped 2 objects to the ground');
 	});
 });
+
+describe('110 row 7 drop after the row is placed', () => {
+	it('a lifted object does not land on one still standing in its new slot', async () => {
+		const { wall, lamps } = scene4();
+		await call('align_objects', { objects: lamps.map((l) => l.uuid), along: wall.uuid, side: 'front' });
+		const slot = lamps.map((l) => flatCentre(l));
+		// lift two and put them where two others stand, then line them up again with drop
+		lamps[0].position.set(slot[3][0], 2, slot[3][1]);
+		lamps[1].position.set(slot[4][0], 3, slot[4][1]);
+		lamps.forEach((l) => l.updateMatrixWorld(true));
+		await call('align_objects', { objects: lamps.map((l) => l.uuid), along: wall.uuid, side: 'front', drop: true });
+		for (const l of lamps) expect(l.position.y).toBeCloseTo(0.3, 5);
+	});
+});

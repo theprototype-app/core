@@ -6,6 +6,14 @@
      rendering, so maintainer notes stay out of the user-facing window. No emoji from
      1.64 on (owner rule: no emoji in the UI); the app strips them from older entries. -->
 
+## 1.89.2 — Library sharing hardening
+
+- Library sharing hardening: files an AI app adds follow your sharing setting.
+- If you use the agent package (@theprototype/agent), update the agent package to 1.89.2.
+
+### Compatibility
+- **Sessions**: a peer on 1.89.1 still joins and works with 1.89.2. **Scene files**: no format change.
+
 ## 1.89.1 — Fixes after Play and on phones
 
 - After you leave Play, the object you had selected is selected again with its gizmo on it, ready to move. With nothing selected no gizmo shows; it used to appear at the centre of the scene and could not be moved. <!-- mac-owner-bugs-1dec row 1 (#789) -->

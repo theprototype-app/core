@@ -32,6 +32,8 @@ async function startBridge(args, onChanged) {
 }
 const call = (client, name, args = {}) => client.callTool({ name, arguments: args }, undefined, { timeout: 150000 });
 const json = (r) => JSON.parse(r.content.find((c) => c.type === 'text').text);
+/** the page's status sits under `session` in the MCP status answer @param {any} s */
+const peersOf = (s) => s?.session?.peers ?? s?.peers ?? [];
 const short = (v) => JSON.stringify(v ?? null).slice(0, 260);
 const near = (a, b, eps = 0.01) => Array.isArray(a) && a.length === b.length && a.every((v, i) => Math.abs(v - b[i]) < eps);
 const b64 = (s) => Buffer.from(s).toString('base64');
@@ -95,7 +97,7 @@ h.run(async () => {
 
 		console.log('\n=== 2. nothing selected, no ping: the fields say so ===');
 		let st = json(await call(B.client, 'status'));
-		let row = (st.peers ?? []).find((p) => p.id === me);
+		let row = peersOf(st).find((p) => p.id === me);
 		h.check(!!row && Array.isArray(row.selection) && row.selection.length === 0, '2. the person is in status().peers with an empty selection: ' + short(row));
 		h.check(row && !('lastPing' in row), '2. no ping yet, no lastPing: ' + short(row));
 
@@ -110,36 +112,40 @@ h.run(async () => {
 		await h.eventually(
 			async () => json(await call(B.client, 'status')),
 			(s) => {
-				const r = (s.peers ?? []).find((p) => p.id === me);
+				const r = peersOf(s).find((p) => p.id === me);
 				return r?.selection?.length === 5 && !!r?.lastPing;
 			},
 			'4. status shows the five and the ping',
 			20000
 		);
 		st = json(await call(B.client, 'status'));
-		row = (st?.peers ?? []).find((p) => p.id === me);
+		row = peersOf(st).find((p) => p.id === me);
 		const sel = (row?.selection ?? []).map((s) => s.uuid);
 		h.check(sel.length === 5 && five.every((u) => sel.includes(u)), '4. selection = exactly the five lamps: ' + short(row?.selection));
 		h.check((row?.selection ?? []).every((s) => /^Lamp /.test(s.name)), '4. each selected object comes named');
 		h.check(row?.lastPing?.object?.uuid === wall && row?.lastPing?.object?.name === 'Wall', '4. lastPing names the wall it landed on: ' + short(row?.lastPing));
 		h.check(Array.isArray(row?.lastPing?.position) && row.lastPing.position.length === 3 && Number.isFinite(row.lastPing.at), '4. lastPing carries where and when');
-		const edit = await call(B.client, 'update_objects', { updates: [...sel.map((uuid) => ({ uuid, color: '#ff0000' })), { uuid: row.lastPing.object.uuid, color: '#0000ff' }] });
-		h.check(!edit.isError, '4. one update_objects call, no error: ' + short(json(edit)));
-		await h.eventually(async () => Promise.all(five.map((u) => colourOn(A.page, u))), (c) => c.every((x) => x === 'ff0000'), '4. the host sees the five lamps red', 20000);
+		// the ONE edit the request needs. Today the person's selection IS their lock ("Lock while selected", the
+		// default), so an agent peer's edit of what they hold is skipped, naming them (lock policy, not this row).
+		// The orchestrator's ruling decides whether a holder's lock admits the agent; until then this pins the skip.
+		const edit = json(await call(B.client, 'update_objects', { updates: [...sel.map((uuid) => ({ uuid, color: '#ff0000' })), { uuid: row?.lastPing?.object?.uuid ?? wall, color: '#0000ff' }] }));
+		const skipped = (edit.updated ?? []).filter((u) => /locked by/.test(String(u.skipped ?? '')));
+		h.check(skipped.length === 5 && skipped.every((u) => five.includes(u.uuid)), '4. one update_objects call: the five held lamps are skipped as locked by the person (today\'s lock rule): ' + skipped.length);
+		h.check(skipped.every((u) => u.skipped.includes(me.slice(0, 5)) || u.skipped.includes(me)), '4. each skip names the person who holds it');
+		await h.eventually(() => colourOn(A.page, wall), (c) => c === '0000ff', '4. the wall (not held) turns blue on the host in the same call', 20000);
 		const others = await Promise.all([lamps[0], lamps[3]].map((u) => colourOn(A.page, u)));
 		h.check(others.every((c) => c === 'cccccc'), '4. the two lamps not selected stay as they were: ' + short(others));
-		await h.eventually(() => colourOn(A.page, wall), (c) => c === '0000ff', '4. the host sees the wall blue', 20000);
 
-		console.log('\n=== 5. the person clears the selection: status follows ===');
+		console.log('\n=== 4b. the person lets go: the uuids the agent read now take the edit ===');
 		await A.page.evaluate(() => window.__tp.test.v1.objectActions.applySelectionSet([]));
-		await h.eventually(
-			async () => ((json(await call(B.client, 'status')).peers ?? []).find((p) => p.id === me)?.selection ?? null),
-			(s) => Array.isArray(s) && s.length === 0,
-			'5. the selection empties in status',
-			20000
-		);
-		const desc = json(await call(B.client, 'what_can_you_do', { tool: 'status' }));
-		h.check(/lastPing/.test(JSON.stringify(desc)) && /selection/.test(JSON.stringify(desc)), '5. status help names selection and lastPing');
+		await h.eventually(async () => peersOf(json(await call(B.client, 'status'))).find((p) => p.id === me)?.selection?.length ?? -1, (n) => n === 0, '4b. status shows the selection let go', 20000);
+		const again = json(await call(B.client, 'update_objects', { updates: sel.map((uuid) => ({ uuid, color: '#ff0000' })) }));
+		h.check(!(again.updated ?? []).some((u) => u.skipped), '4b. the same five uuids take the edit once let go: ' + short(again));
+		await h.eventually(async () => Promise.all(five.map((u) => colourOn(A.page, u))), (c) => c.every((x) => x === 'ff0000'), '4b. the host sees the five lamps red', 20000);
+
+		console.log('\n=== 5. the listed status text names the fields ===');
+		const listed = (await B.client.listTools()).tools.find((t) => t.name === 'status');
+		h.check(/selection/.test(listed?.description ?? '') && /lastPing/.test(listed?.description ?? ''), '5. the agent package\'s status description names selection and lastPing');
 	} finally {
 		await closeBridge(B);
 	}

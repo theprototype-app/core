@@ -9,7 +9,7 @@
 		},
 		"editor": {
 			"html": "index.html",
-			"maxJsGzBytes": 2688000,
+			"maxJsGzBytes": 2693120,
 			"maxFirstFrameMs": 32000
 		}
 	},
@@ -342,6 +342,13 @@
 			"play": "v1.88.1 1712.0 KB -> union 1728.6 KB (+16.6) -> line 1730.0 KB (the int boot rule, #703: the measured union, next 5 KB up). Over the old 1715 line by 13.6 KB; told to claude:9 with the per-merge split",
 			"editor": "v1.88.1 2618.9 KB -> union 2623.0 KB (+4.1) -> line 2625.0 KB (the same rule; down from 2740)",
 			"note": "measured on the Deck, v1.88.1 and every first-parent merge of the union built back to back on one hard-linked node_modules (lanes-30/107b/int-3/bootsplit). Play growth is spread, all real play runtime: #720 -0.5, #713+#716 +1.4, #717 notices +3.2, #719 walls for every player +2.1, #714/#715/#721 keyboard +0.9, #686+#696 +0.8, #695 shader static check on receive +2.3, #693 +0.9, #698 +0.8, #694 +0.5, #702+#701 walk/servo +0.9, #708+#709 +0.6, #718 shadow updates +2.6. No single merge to trim. All of it sits in the three_core chunk (app code rides it)."
+		},
+		{
+			"date": "2026-12-02",
+			"lane": "1.89.2 (on v1.89.1, 5d661779)",
+			"play": "v1.89.1 1729.4 KB -> 1729.5 KB (+0.1), line 1730.0 KB unchanged",
+			"editor": "v1.89.1 2624.4 KB -> 2625.1 KB (+0.7, one new chunk: 167 -> 168) -> line 2630.0 KB (the int boot rule, #703: the measured build, next 5 KB up)",
+			"note": "v1.89.1 from its ci.yml run on main, 1.89.2 measured on the Deck. The growth is the library sharing hardening: sharedLibrary and one small new module, both on the boot path."
 		}
 	],
 	"throttle": {

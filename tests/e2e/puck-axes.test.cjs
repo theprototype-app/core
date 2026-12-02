@@ -76,6 +76,26 @@ const handleAt = (page, kind, axis, along) =>
 		},
 		[kind, axis ?? '', along ?? null]
 	);
+/** a pixel the puck's OWN pick names as the disc (the lift's slack covers the disc's middle on a phone) @param {any} page */
+const discAt = (page) =>
+	page.evaluate(async () => {
+		let tc;
+		window.__tp.test.v1.TControls.subscribe((v) => (tc = v))();
+		const faces = await window.__tp.test.v1.gizmoFaces;
+		const d = faces.handlePoint(tc, 'disc');
+		if (!d) return null;
+		const r = tc.domElement.getBoundingClientRect();
+		const p = tc.worldPosition.clone().project(tc.camera);
+		const c = { x: r.left + ((p.x + 1) / 2) * r.width, y: r.top + ((1 - p.y) / 2) * r.height };
+		const R = Math.max(8, Math.hypot(d.x - c.x, d.y - c.y) * 2);
+		for (const f of [0.6, 0.45, 0.75, 0.3, 0.9])
+			for (let i = 0; i < 16; i++) {
+				const a = (i / 16) * Math.PI * 2;
+				const x = Math.round(c.x + Math.cos(a) * R * f), y = Math.round(c.y + Math.sin(a) * R * f * 0.6);
+				if (String(faces.pickAt(tc, x, y)).startsWith('disc')) return { x, y };
+			}
+		return null;
+	});
 /** the chips' boxes and what is on top at each centre @param {any} page */
 const chipBoxes = (page) =>
 	page.evaluate(() =>
@@ -98,7 +118,15 @@ h.run(async () => {
 		const A = await h.setupPage(browser, name, { context: ctx });
 		const page = A.page;
 		const cdp = vp.touch ? await page.context().newCDPSession(page) : null;
-		const touch = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y, id: 1 }] });
+		const touch = async (type, x, y) => {
+			const params = { type, touchPoints: type === 'touchEnd' ? [] : [{ x: Math.round(x), y: Math.round(y), id: 1 }] };
+			try {
+				await cdp.send('Input.dispatchTouchEvent', params);
+			} catch (e) {
+				console.log('touch refused: ' + JSON.stringify(params) + ' ' + e.message);
+				throw e;
+			}
+		};
 		const press = async (p) => {
 			if (vp.touch) {
 				await touch('touchStart', p.x, p.y);
@@ -129,12 +157,32 @@ h.run(async () => {
 			await page.waitForTimeout(350);
 		};
 		const chip = async (axis) => {
-			const all = await chipBoxes(page);
+			// the row follows the gizmo: wait until it stands still (a pose set by the suite moves it on the next tick)
+			let all = await chipBoxes(page);
+			for (let i = 0; i < 20; i++) {
+				await page.waitForTimeout(200);
+				const again = await chipBoxes(page);
+				const still = again.length === all.length && again.every((b, j) => Math.abs(b.x - all[j].x) < 1 && Math.abs(b.y - all[j].y) < 1);
+				all = again;
+				if (still && all.length) break;
+			}
 			const c = all.find((b) => b.axis === axis);
+			if (process.env.PUCK_DIAG) console.log('chip ' + axis + ': ' + JSON.stringify({ c, d: await diag(c) }));
 			if (c) await press(c);
+			if (process.env.PUCK_DIAG) console.log('chip ' + axis + ' after: ' + JSON.stringify(await diag(null)));
 			return !!c;
 		};
 		const L = `1.${name}`;
+		const diag = (pt) =>
+			page.evaluate(async (q) => {
+				let tc, at;
+				window.__tp.test.v1.TControls.subscribe((v) => (tc = v))();
+				const o = await window.__tp.test.v1.gizmoOrientation;
+				o.gizmoChipAt.subscribe((v) => (at = v))();
+				const top = q ? document.elementFromPoint(q.x, q.y) : null;
+				const faces = await window.__tp.test.v1.gizmoFaces;
+				return { obj: tc?.object?.name ?? null, vis: tc?.visible, drag: tc?.dragging, at, chip: !!document.getElementById('gizmo-orient-chip'), row: !!document.getElementById('gizmo-axis-chips'), top: top ? top.tagName + '#' + top.id + '.' + String(top.className).slice(0, 40) : null, pick: q ? faces.pickAt(tc, q.x, q.y) : null };
+			}, pt);
 
 		await page.evaluate(() => window.__tp.test.v1.commandsHandler.sceneCommand('/create box'));
 		await page.waitForTimeout(1500);
@@ -175,11 +223,16 @@ h.run(async () => {
 		h.check(st.lock === 'X' && st.pressed.join() === 'X' && st.line && !!st.dir && Math.abs(st.dir[0]) > 0.999, `${L}.2 X picked: store, aria-pressed, the axis line along world X (${JSON.stringify(st)})`);
 
 		const discDrag = async () => {
-			const d = await handleAt(page, 'disc');
-			if (!d) return null;
+			const d = await discAt(page);
+			if (!d || !Number.isFinite(d.x) || !Number.isFinite(d.y)) {
+				console.log('disc point: ' + JSON.stringify(d));
+				return null;
+			}
+			console.log('disc point: ' + JSON.stringify(d));
 			const a = await pose(page, boxId);
-			await drag(page, d, 60, -45);
+			await drag(d, 60, -45);
 			const b = await pose(page, boxId);
+			if (process.env.PUCK_DIAG) console.log('after drag: ' + JSON.stringify(await diag(d)));
 			return sub(b.p, a.p);
 		};
 		// 3 X: disc moves along X only
@@ -219,9 +272,10 @@ h.run(async () => {
 		await page.evaluate(async () => (await window.__tp.test.v1.orientationActions).chooseOrientation('world'));
 		await page.waitForTimeout(300);
 		{
-			const r = await handleAt(page, 'ring', undefined, 0.15);
+			const r = await handleAt(page, 'ring', undefined, 0.6);
+			if (process.env.PUCK_DIAG) console.log('ring: ' + JSON.stringify(await diag(r)));
 			const a = await pose(page, boxId);
-			if (r) await drag(page, r, 50, 40);
+			if (r) await drag(r, 50, 40);
 			const b = await pose(page, boxId);
 			const dr = sub(b.r, a.r);
 			h.check(!!r && Math.abs(dr[0]) > 0.02 && Math.abs(dr[1]) < 1e-3 && Math.abs(dr[2]) < 1e-3, `${L}.7 X picked: the ring turns about X only (${r ? fmt(dr) : 'no ring point'})`);
@@ -235,7 +289,7 @@ h.run(async () => {
 		{
 			const k = await handleAt(page, 'knob');
 			const a = await pose(page, boxId);
-			if (k) await drag(page, k, 50, -50);
+			if (k) await drag(k, 50, -50);
 			const b = await pose(page, boxId);
 			const ds = sub(b.s, a.s);
 			h.check(!!k && Math.abs(ds[1]) > 0.02 && Math.abs(ds[0]) < 1e-3 && Math.abs(ds[2]) < 1e-3, `${L}.8 Local, Y picked: the knob resizes along Y only (${k ? fmt(ds) : 'no knob point'})`);

@@ -24,7 +24,7 @@ import { embedMode } from '../playMode';
 import { scenePlay } from '../scenePhysics';
 import { isPhoneDevice } from '../qualityGovernor';
 import { onInput } from '../inputRuntime';
-import { setMomentTap } from '../recording/recorder.js';
+import { setMomentTap } from '../recording/recordingStores.js'; // boot-diet-191: the leaf, not the recorder
 import { registerDebugHook } from '../debugHookRegistry.js';
 import { momentRecording, momentStatus, momentOpen, openMoment, MOMENT_KEY, MOMENT_PAD_BUTTON } from './momentStores.js';
 import {

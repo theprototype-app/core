@@ -98,7 +98,7 @@
   import { view2d } from './lib/sprite2d/view2d.js' // 64-2d D6
   import CaptureBanner from './components/menu/CaptureBanner.svelte' // 78 F5
   import { startCaptureModes } from '$lib/captureModes' // 78 F5: the viewport capture stack
-  import UnderlayWindow from './components/menu/UnderlayWindow.svelte' // 60 Q5
+  import UnderlayWindow from './components/menu/UnderlayWindowLazy.svelte' // 60 Q5 (boot-diet-191: on first open)
   import { underlayDropMenu } from '$lib/underlays'
   import ModuleToolboxLayer from './components/ui/ModuleToolboxLayer.svelte'
   // 48 D1: the node graph debugger's panel (loaded the first time it opens)

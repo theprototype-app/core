@@ -20,7 +20,7 @@ import * as THREE from 'three';
 import { frameCanvas, frameCount } from '../render/view.js'; // 100 C1: the Cinematic view's canvas when it draws
 import { get } from 'svelte/store';
 import { globalCamera, globalRenderer, globalScene, objectsGroup, orbitControls, selectedObjects, isVRMode, isLocked, TControls, cameraClaim } from '../../stores/sceneStore';
-import { recordingState, recordingPrefs, IDLE_RECORDING } from './recordingStores.js';
+import { recordingState, recordingPrefs, IDLE_RECORDING, recordingDriver, setFrameHooks, setMomentTap, registerRecordingDriver, frameHooksNow, momentTapNow, setLiveTake } from './recordingStores.js';
 import { recordingClean, setMarkersHidden, markersAreHidden } from '../helperLayer';
 import {
 	coerceRecordingPrefs,
@@ -40,50 +40,14 @@ import {
 import { fixWebmDuration } from './webmDuration.js';
 import { sequences } from '../sequences';
 import { findSequence } from '../sequenceCore';
+import { bookmarks as cameraBookmarks } from '../cameraBookmarks';
 
 export const RECORDINGS_FOLDER = 'Recordings';
 
-/** what the driver component hands over: threlte's own pixel-ratio knob (Scene's governor rule —
- * renderer.setPixelRatio directly would be undone by threlte's resize effect) and (65) its invalidate
- * @typedef {{getDpr: () => number, setDpr: (v: number) => void, invalidate?: () => void}} RecordingDriver
- * @type {RecordingDriver | null} */
-let driver = null;
-
-/** 65 M4: the threlte hooks, for the frame-exact export @returns {RecordingDriver | null} */
-export function recordingDriver() {
-	return driver;
-}
-
-/**
- * 65 M4: the frame-exact export (offlineRender.js, loaded LAZILY so its encoders stay off the boot
- * graph) borrows the driver's two stages while it runs. One take at a time: either this module's live
- * session or these hooks.
- * @type {{before: () => void, after: () => void, cancel: () => void} | null}
- */
-let frameHooks = null;
-/** @param {{before: () => void, after: () => void, cancel: () => void} | null} hooks */
-export function setFrameHooks(hooks) {
-	frameHooks = hooks;
-}
-
-/**
- * 95 SM1: the moment buffer's tap (momentBuffer.js, loaded on the first Play) — called from the
- * capture stage while no recording runs, so it reads the frame just drawn. One null check otherwise.
- * @type {(() => void) | null}
- */
-let momentTap = null;
-/** @param {(() => void) | null} fn */
-export function setMomentTap(fn) {
-	momentTap = fn;
-}
-
-/** @param {RecordingDriver | null} d @returns {() => void} */
-export function registerRecordingDriver(d) {
-	driver = d;
-	return () => {
-		if (driver === d) driver = null;
-	};
-}
+// boot-diet-191: the driver, the frame hooks and the moment tap live in recordingStores.js (a leaf on the boot
+// path, with the two per-frame stages RecordingDriver.svelte runs); this module loads with the first take and
+// plugs its live session into those stages (setLiveTake, at the end of this file).
+export { recordingDriver, setFrameHooks, setMomentTap, registerRecordingDriver };
 
 /**
  * The live recording. One at a time.
@@ -110,7 +74,7 @@ export function isRecording() {
  * @param {import('./recordingCore.js').RecordingPrefs} [prefs]
  */
 export function recordingBlocker(prefs) {
-	if (session || frameHooks) return 'A recording is already running.';
+	if (session || frameHooksNow()) return 'A recording is already running.';
 	if (typeof MediaRecorder === 'undefined') return 'This browser cannot record video (no MediaRecorder).';
 	if (!pickMimeType((m) => MediaRecorder.isTypeSupported(m))) return 'This browser cannot record webm or mp4 video.';
 	const r = /** @type {any} */ (get(globalRenderer));
@@ -123,7 +87,7 @@ export function recordingBlocker(prefs) {
  * @param {import('./recordingCore.js').RecordingPrefs} [prefs]
  */
 export function sceneBlocker(prefs) {
-	if (session || frameHooks) return 'A recording is already running.';
+	if (session || frameHooksNow()) return 'A recording is already running.';
 	if (!get(globalRenderer)) return 'The viewport is not ready yet.';
 	if (get(isVRMode)) return 'Leave VR to record — the headset owns the camera.';
 	if (get(isLocked) === true) return 'Leave Play to record — the recorder drives the editor camera.';
@@ -136,11 +100,9 @@ export function sceneBlocker(prefs) {
 
 /* --------------------------------------------------------------- planning ---- */
 
-/** the saved camera views, in order — loaded on demand so this module stays off the boot graph */
-let bookmarksStore = /** @type {any} */ (null);
-import('../cameraBookmarks')
-	.then((m) => (bookmarksStore = m.bookmarks))
-	.catch(() => {});
+/** the saved camera views, in order. boot-diet-191: a static import again — this module itself loads with the
+ * first take now (off the boot graph), so the views are there when the dialog first asks for a flythrough */
+const bookmarksStore = /** @type {any} */ (cameraBookmarks);
 
 function flythroughViews() {
 	const list = bookmarksStore ? /** @type {any[]} */ (get(bookmarksStore)) : [];
@@ -203,6 +165,7 @@ export function planPose(prefs) {
  * @returns {() => void}
  */
 export function takeOverScene(prefs, out) {
+	const driver = recordingDriver(); // boot-diet-191: the driver lives in recordingStores.js
 	const camera = /** @type {any} */ (get(globalCamera));
 	const controls = /** @type {any} */ (get(orbitControls));
 	const dom = /** @type {HTMLCanvasElement} */ (/** @type {any} */ (get(globalRenderer)).domElement);
@@ -254,7 +217,8 @@ export function takeOverScene(prefs, out) {
 			ctl.update?.();
 		}
 		// put the pixel ratio back only if nothing else (the quality governor) moved it meanwhile
-		if (driver && boostedDpr !== null && Math.abs(driver.getDpr() - boostedDpr) < 1e-6) driver.setDpr(saved.dpr);
+		const drvNow = recordingDriver(); // the driver at restore time, as before
+		if (drvNow && boostedDpr !== null && Math.abs(drvNow.getDpr() - boostedDpr) < 1e-6) drvNow.setDpr(saved.dpr);
 		if (prefs.hideHelpers) {
 			recordingClean.set(false);
 			setMarkersHidden(saved.markers);
@@ -304,7 +268,7 @@ export async function startRecording(override) {
 		}
 	}
 	// the take may have been refused or another started while the sound was being set up
-	if (session || frameHooks) {
+	if (session || frameHooksNow()) {
 		sound.audio?.dispose();
 		recordingState.set({ ...IDLE_RECORDING, status: 'error', error: 'A recording is already running.' });
 		return false;
@@ -386,7 +350,7 @@ export async function startRecording(override) {
 	recordingState.set({ ...IDLE_RECORDING, status: 'preparing', duration: prefs.duration });
 	// 102b-sound: the session now starts after an await (the sound), so the renders the Start click caused may
 	// have run before it existed: ask for the next frame, as the frame-exact export does
-	driver?.invalidate?.();
+	recordingDriver()?.invalidate?.();
 	return true;
 }
 
@@ -451,8 +415,7 @@ export function applyPose(p) {
 }
 
 /** the driver's pose stage: after OrbitControls' update, before the render */
-export function recordingBeforeRender() {
-	if (frameHooks) return frameHooks.before();
+function sessionBeforeRender() {
 	const s = session;
 	if (!s) return;
 	if (get(isVRMode)) return abort('Recording stopped: VR started.');
@@ -480,10 +443,9 @@ export function recordingBeforeRender() {
 }
 
 /** the driver's capture stage: right after the render, while the drawing buffer still holds it */
-export function recordingAfterRender() {
-	if (frameHooks) return frameHooks.after();
+function sessionAfterRender() {
 	const s = session;
-	if (!s || s.phase !== 'recording') return momentTap?.();
+	if (!s || s.phase !== 'recording') return momentTapNow()?.();
 	const renderer = /** @type {any} */ (get(globalRenderer));
 	if (!renderer) return;
 	const frameNo = frameCount(renderer);
@@ -631,7 +593,8 @@ function abort(reason) {
 
 /** Cancel the running recording; nothing is saved. */
 export function cancelRecording() {
-	if (frameHooks) return frameHooks.cancel();
+	const hooks = frameHooksNow();
+	if (hooks) return hooks.cancel();
 	// 65: an export still loading its encoder has no session yet — going idle is what tells it to stop
 	if (!session) return recordingState.set({ ...IDLE_RECORDING });
 	abort('');
@@ -640,7 +603,7 @@ export function cancelRecording() {
 /** Forget a finished/failed result (the dialog's Close / New recording). */
 export function resetRecording() {
 	const st = get(recordingState);
-	if (session || frameHooks) return;
+	if (session || frameHooksNow()) return;
 	if (st.result?.url) setTimeout(() => URL.revokeObjectURL(/** @type {string} */ (st.result?.url)), 60000);
 	recordingState.set({ ...IDLE_RECORDING });
 }
@@ -662,3 +625,6 @@ export function recordingDebug() {
 	const s = session;
 	return s ? { phase: s.phase, frames: s.frames, out: s.out, mime: s.mime, manual: s.manual, sound: !!s.sound } : null;
 }
+
+// boot-diet-191: the live session's half of the two stages (the leaf runs the frame hooks first, as before)
+setLiveTake({ before: sessionBeforeRender, after: sessionAfterRender });

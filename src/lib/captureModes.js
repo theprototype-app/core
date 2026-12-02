@@ -9,7 +9,7 @@ import { pathCaptureNode, endPathCapture } from './pathCapture';
 import { measureMode, measureEditing, measureEscape, stopMeasure } from './measure';
 import { drawMode, drawTool, toggleDrawMode } from './drawMode';
 import { flattenPicking, cancelFlattenPick } from './flattenActions';
-import { underlayCalibrate, cancelUnderlayCalibrate } from './underlayGizmo';
+import { underlayCalibrate, underlayGizmoNow } from './underlayGizmoState'; // boot-diet-191: a calibration exists only once the gizmo loaded
 import { scopeOfEvent, viewportHasKeys } from './keyScope';
 import { showToast } from '../stores/appStore';
 
@@ -93,7 +93,7 @@ export function startCaptureModes() {
 					hint: 'Click two points on the image',
 					icon: 'ruler',
 					escape: () => {
-						if (cancelUnderlayCalibrate()) showToast('Calibration cancelled');
+						if (underlayGizmoNow()?.cancelUnderlayCalibrate()) showToast('Calibration cancelled');
 					},
 					keyOk: notTyping
 				});

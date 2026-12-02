@@ -71,7 +71,7 @@
 	import { splinePlaceFromRay, splineToolActive, finishSpline } from '$lib/splineTool';
 	import { flattenPicking, flattenPickClick } from '$lib/flattenActions';
 	import { onLodProxyMoved, onLodProxyDragChanged } from '$lib/lodLevelEdit';
-	import { onUnderlayProxyMoved, onUnderlayProxyDragChanged, underlayGizmo, underlayCalibrate, underlayCalibrateClick } from '$lib/underlayGizmo'; // 81 X4
+	import { underlayGizmo, underlayCalibrate, underlayGizmoNow } from '$lib/underlayGizmoState'; // 81 X4 (boot-diet-191: the gizmo loads with its window)
 	import { splineEditObject, splineEditClick, splineEditRightClick, exitSplineEdit, beginRadiusDrag, radiusDragMove, endRadiusDrag, radiusDragActive, onSplineProxyMoved, onSplineProxyDragChanged, tickSplineEdit } from '$lib/splineEdit';
 	import { capturePathClick } from '$lib/pathCapture';
 	import { captureOwns } from '$lib/captureStack'; // 78 F5: the top capture owns viewport clicks
@@ -541,7 +541,7 @@
 				beginSnapDrag([object.uuid]);
 			// 81 X4: a reference image's proxy — the row follows; no move, no undo entry
 			if (object.userData?.isUnderlayProxy) {
-				onUnderlayProxyDragChanged(event.value);
+				underlayGizmoNow()?.onUnderlayProxyDragChanged(event.value);
 				return;
 			}
 			// vertex handles record their own history entries
@@ -1342,7 +1342,7 @@
 			// 81 X4: calibrating a reference image's scale captures its two clicks the same way
 			if ($underlayCalibrate && captureOwns('ref-calibrate')) {
 				setRayFromEvent(event);
-				if (underlayCalibrateClick(selectionRaycaster.ray)) return;
+				if (underlayGizmoNow()?.underlayCalibrateClick(selectionRaycaster.ray)) return;
 			}
 			// mesh PIVOT pick mode captures ONE click the same way — and for the same
 			// reason it sits ahead of the gizmo guard: the seated mesh gizmo's hover
@@ -1967,7 +1967,7 @@
 		// 81 X4: a reference image's proxy — the row follows (a shared row reaches the room as itself)
 		if ($TControls.object?.userData?.isUnderlayProxy) {
 			$TControls.visible = true;
-			onUnderlayProxyMoved();
+			underlayGizmoNow()?.onUnderlayProxyMoved();
 			return;
 		}
 		// 33: a LOD level's proxy — the level follows locally; the release commits

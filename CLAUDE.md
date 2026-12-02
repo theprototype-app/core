@@ -3308,6 +3308,27 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   carried verbatim) and the one data-first line on `screenshot` names `changed`. Suites: vitest `narrowAnswer110`,
   `changedProbe110`, `probeRelate110`, `meshFacts110`, `shotFallbacks110`; e2e `agent-data-eyes-110` (the scout's
   requests 3, 4, 7 and "10 cm taller" through the agent package, each question one data call).
+- **110 data-eyes-2 (110-data-eyes-2) — THE FOLLOW-UP ROWS: AROUND AN OBJECT, THE LAST EDIT, THE FRAME IN WORDS.** No
+  new tool name, message, history kind or build file; listing -2 B (it may add none).
+  · `list_scene {near: {object, radius (default 0.5), by}}`: what is around an OBJECT (uuid or exact name), by the GAP
+  between world boxes (`by` defaults to `touches` here; origin / inside keep their meaning); the object itself, its
+  parts and its parents are left out, and every row carries `gap` (m). `sceneFilter` takes the RESOLVED box
+  (`near.box` + `near.self`; tools.js `nearObject` resolves it) so the predicate stays pure. A `near` that is neither
+  form is refused now (it used to be ignored silently).
+  · `screenshot {compare: "undo"}`: the newest call any AI made in this tab that undo_last would take back
+  (`changedProbe.lastChange`, the kept `changed` snapshots, newest by `at`; an undo forgets it), each changed object's
+  world box BEFORE dashed amber and NOW green, framed on them (view focus, margin 1.6) unless a subject is given;
+  `lastShot.compare` answers the boxes. Handed in by tpAgent (the uvPicture way), so screenshot.js imports nothing new (a dynamic import split a chunk: +1 file).
+  · `screenshot {words: true}`: NO PICTURE leaves the tab (connector dispatcher and the bridge's mcpServer return text
+  only): `words.rows` = name, uuid, share %, where (`frameSpot`: top left … centre), distance, biggest first, 12 max.
+  The frame is still rendered (the camera plan is shared); only the bytes stay home.
+  · edit_mesh `ops: []` previews are NARROW (claude:9, one lane owns the shape): `faces` / `vertices` are each a
+  `narrowAnswer` (count, summary, 20 items, limit up to 100, from; next / more) — faces summary = triangles, `facing`
+  per axis direction, the box of the centres, `slots` on a slot list; vertices summary = the box. `PREVIEW_MAX` and
+  `truncated` are gone. `from` / `limit` are the same two fields 110-mesh-words lists (identical lines, so the union
+  lists them once); its `picked` summary rides beside.
+  · The local bridge's INSTRUCTIONS stop saying "use screenshot to look at the result": check an edit by the answer's
+  changed block, a picture when the look matters. Suites: vitest `dataEyes2110`; e2e `agent-data-eyes-2-110`.
 - **108 V1 (108-uv) — UV EDITING BY TOOL.** Two set_look actions and a screenshot view; no new message, no new history
   kind, no save-format change, no new build file. `uv_islands` (read, `set_look {action: "uv_islands"}`) = one object's
   islands on a slot IN COUNTS AND BOUNDS, never the coordinates (pure `ai/uvToolsCore.js`, keyed in UV space at the UV

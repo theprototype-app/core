@@ -32,10 +32,13 @@ vi.mock('../../src/lib/debugHookRegistry.js', () => ({ registerDebugHook: () => 
 vi.mock('../../src/lib/agent/agentMode.js', () => ({ agentRequested: () => agentPage.on }));
 vi.mock('$lib/connector/connectorStore.js', () => ({ connectorState: writable({ who: 'Claude' }) }));
 
-import { pictureVerdict, gateReferencePicture, referenceGrants, revokeReferenceGrants, referenceAskDebug, ownerPictureAsk, pictureSummary, REFERENCE_GRANTS_KEY } from '../../src/lib/ai/referenceAsk.js';
+import { pictureVerdict, gateReferencePicture, referenceGrants, revokeReferenceGrants, referenceGrantsVersion, grantAppName, referenceAskDebug, ownerPictureAsk, pictureSummary, REFERENCE_GRANTS_KEY } from '../../src/lib/ai/referenceAsk.js';
 import { callerOf, CONFIRM_SUMMARY_MAX } from '../../src/lib/agent/confirmCore.js';
 import { callerApp, gateOwner, handleConfirmRelay, askLine } from '../../src/lib/agent/confirmGate.js';
 import { VALIDATORS } from '../../src/lib/wireValidate.js';
+import { refusedEl, refusedText } from '../../src/lib/ai/uiTreeCore.js';
+import fs from 'node:fs';
+import path from 'node:path';
 
 const validWire = (/** @type {any} */ m) => VALIDATORS[m.type](m) === true;
 import { safeStorage } from '../../src/lib/safeStorage';
@@ -272,6 +275,20 @@ describe('another person\'s reference: its owner is asked, in their own tab', ()
 		expect((await gateOwner('screenshot', { confirmId: r.confirmId }, change, callerOf({ by: 'ChatGPT', owner: 'connector:g3' }), { peer: 'OWNER', ref: THEIRS.id })).error).toMatch(/^no question/);
 	}, 10000);
 
+	it('R2: an answer to an owner question is taken ONLY from the owner peer it was sent to; another peer\'s is dropped', async () => {
+		const r = await gateOwner('screenshot', {}, change, me(), { peer: 'OWNER', ref: THEIRS.id });
+		expect(sent.map((m) => m[0])).toEqual(['OWNER']);
+		// a third peer's yes, and a third peer's no, for that very id: neither settles it
+		handleConfirmRelay(GUEST, { type: 'agentconfirmans', id: r.confirmId, allow: true, grant: 'session' });
+		handleConfirmRelay('HOST', { type: 'agentconfirmans', id: r.confirmId, allow: false, error: 'not yours to answer' });
+		const still = await gateOwner('screenshot', { confirmId: r.confirmId }, change, me(), { peer: 'OWNER', ref: THEIRS.id });
+		expect(still.needsConfirm).toBe(true);
+		expect(still.denied).toBeUndefined();
+		// the owner's own answer counts, and nothing a third peer sent came with it (no session grant)
+		handleConfirmRelay('OWNER', { type: 'agentconfirmans', id: r.confirmId, allow: true });
+		expect(await gateOwner('screenshot', { confirmId: r.confirmId }, change, me(), { peer: 'OWNER', ref: THEIRS.id })).toEqual({ allowed: true, status: 'allowed' });
+	}, 10000);
+
 	it('asker: a No, and an owner who is not connected', async () => {
 		const r = await gateOwner('screenshot', {}, change, me(), { peer: 'OWNER', ref: THEIRS.id });
 		handleConfirmRelay('OWNER', { type: 'agentconfirmans', id: r.confirmId, allow: false, error: 'they said no' });
@@ -358,5 +375,70 @@ describe('another person\'s reference: its owner is asked, in their own tab', ()
 		press('Yes');
 		expect(ownerPictureAsk({ from: GUEST, fromName: 'Ben', who: 'agent', ref: LOGO.id }, (allow, error) => got.push([allow, error]))).toBe(false);
 		expect(got).toEqual([[true, undefined], [true, undefined]]);
+	});
+});
+
+describe('R1: Settings ▸ Privacy lists the kept picture answers per app, with Revoke and Revoke all', () => {
+	it('grant -> listed, per app, in a person\'s words; every change bumps the version the list re-reads on', async () => {
+		const seen = [];
+		const off = referenceGrantsVersion.subscribe((v) => seen.push(v));
+		await gateReferencePicture({}, { rows: [PLAN] }, app('Claude'));
+		press('Yes');
+		await gateReferencePicture({}, { rows: [LOGO] }, app('ChatGPT'));
+		press('Always for my references');
+		off();
+		expect(referenceGrants()).toEqual([
+			{ app: 'connector:Claude', always: false, references: [PLAN.id] },
+			{ app: 'connector:ChatGPT', always: true, references: [] }
+		]);
+		expect(seen.length).toBeGreaterThanOrEqual(3);
+		expect(referenceGrants().map((g) => grantAppName(g.app))).toEqual(['Claude', 'ChatGPT']);
+		expect(grantAppName('assistant')).toBe('The assistant');
+		expect(grantAppName('connector:')).toBe('An AI app');
+	});
+
+	it('Revoke -> that app asks again; the other app keeps its answer', async () => {
+		await gateReferencePicture({}, { rows: [PLAN] }, app('Claude'));
+		press('Yes');
+		await gateReferencePicture({}, { rows: [PLAN] }, app('ChatGPT'));
+		press('Yes');
+		revokeReferenceGrants('connector:Claude');
+		expect(referenceGrants().map((g) => g.app)).toEqual(['connector:ChatGPT']);
+		expect('answer' in (await gateReferencePicture({}, { rows: [PLAN] }, app('Claude')))).toBe(true);
+		expect(await gateReferencePicture({}, { rows: [PLAN] }, app('ChatGPT'))).toEqual({ ok: true, ids: [PLAN.id], notShown: [] });
+	});
+
+	it('Revoke all -> every app\'s answers are gone, kept and page-only, and the key leaves storage', async () => {
+		await gateReferencePicture({}, { rows: [PLAN] }, app('Claude'));
+		press('Yes');
+		await gateReferencePicture({}, { rows: [LOGO] }, app('ChatGPT'));
+		press('Always for my references');
+		revokeReferenceGrants();
+		expect(referenceGrants()).toEqual([]);
+		expect(safeStorage.getItem(REFERENCE_GRANTS_KEY)).toBeNull();
+		expect('answer' in (await gateReferencePicture({}, { rows: [PLAN] }, app('Claude')))).toBe(true);
+		expect('answer' in (await gateReferencePicture({}, { rows: [LOGO] }, app('ChatGPT')))).toBe(true);
+	});
+
+	it('NEVER tier: the list is Settings-only (its ids are ui_tree\'s refused set; no tool or connector module imports it)', () => {
+		expect(refusedEl({ id: 'privacy-reference-revoke-claude', text: 'Revoke' })).toBe(true);
+		expect(refusedEl({ id: 'privacy-reference-grant-claude', text: 'Claude may see your reference images' })).toBe(true);
+		// and the whole of Settings is a modal, never under a ui_tree root; a pointer to it is refused text
+		expect(refusedText('Settings ▸ Privacy')).toBe(true);
+		const root = path.resolve(__dirname, '../../src');
+		/** @type {string[]} */
+		const users = [];
+		const walk = (/** @type {string} */ d) => {
+			for (const e of fs.readdirSync(d, { withFileTypes: true })) {
+				const f = path.join(d, e.name);
+				if (e.isDirectory()) walk(f);
+				else if (/\.(js|svelte)$/.test(e.name) && /referenceGrants|revokeReferenceGrants|REFERENCE_GRANTS_KEY|reference:pictureGrants/.test(fs.readFileSync(f, 'utf8'))) users.push(path.relative(root, f));
+			}
+		};
+		walk(root);
+		expect(users.sort()).toEqual(['components/menu/settings/AssistantViewSettings.svelte', 'lib/ai/referenceAsk.js']);
+		// nor the agent package (the connector's tool list)
+		const agent = path.resolve(__dirname, '../../tools/agent/src');
+		for (const f of fs.readdirSync(agent)) if (f.endsWith('.js')) expect(fs.readFileSync(path.join(agent, f), 'utf8')).not.toMatch(/referenceGrants|pictureGrants/);
 	});
 });

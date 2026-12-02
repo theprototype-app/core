@@ -6,7 +6,7 @@
 // C3 the touch layout editor whose chunk fails: editing ends (no stuck mode).
 // The hold is a raw CDP Fetch interception (the browser holds the request; no Playwright route handler sleeps,
 // memory playwright-route-hold-stalls; a page fetch wrapper cannot see an import()).
-// Counterfactual: on 8b10a22d5 (boot-diet-190 before this fix) C1a, C1b, C2a, C2b, C2c, C3a are red.
+// Counterfactual: on 8b10a22d5 (boot-diet-190 before this fix) C1a, C1b, C2a, C2b (the box is deleted), C2d, C3a are red.
 // Run: APP_URL='https://theprototype.app:6167/' npm run e2e -- lazy-ui-held
 const h = require('./helpers.cjs');
 

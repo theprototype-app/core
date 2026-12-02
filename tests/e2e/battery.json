@@ -802,6 +802,7 @@
 		"late-joiner-slots": 120,
 		"layout": 16,
 		"layout-matrix": 325,
+		"lazy-ui-held": 146,
 		"levels-export": 300,
 		"levels-progress": 300,
 		"lights-in-saves": 22,

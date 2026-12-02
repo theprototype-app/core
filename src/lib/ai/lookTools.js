@@ -2017,7 +2017,7 @@ const askerOf = (opts) => {
  */
 async function setQualityTool(args, opts) {
 	// a confirm re-call ({confirmId, wait}) carries no level: the stored ask runs its own apply
-	if (args.confirmId !== undefined) return (await import('$lib/agent/confirmGate')).gateDevice('set_quality', args, { summary: '', prompt: '', apply: async () => ({}) }, callerOf(opts));
+	if (args.confirmId !== undefined) return gateQuality(args, opts, '', async () => ({}));
 	const level = String(args.level ?? args.quality ?? '');
 	if (!QUALITY_LEVELS.includes(level)) return { error: 'level: ' + QUALITY_LEVELS.join(', ') + ' (high = full quality, post effects on; restore = what it was before you asked)' };
 	const q = await import('$lib/qualityGovernor');
@@ -2037,21 +2037,27 @@ async function setQualityTool(args, opts) {
 	if (level === was) return { unchanged: true, ...(await after()) };
 	const label = level === 'auto' ? 'Auto' : level.charAt(0).toUpperCase() + level.slice(1);
 	const why = typeof args.reason === 'string' && args.reason.trim() ? ' — ' + args.reason.trim().slice(0, 120) : level === 'high' ? ' so the post effects show' : '';
-	const { gateDevice } = await import('$lib/agent/confirmGate');
-	return gateDevice('set_quality', args, {
-		summary: 'quality preset on this device: ' + label,
-		prompt: askerOf(opts) + ' wants ' + label + ' quality on this device' + why + '. It may run slower; only this screen changes.',
-		apply: async () => {
-			const before = String(get(q.qualityPreset));
-			q.qualityPreset.set(/** @type {any} */ (level));
-			qualityChange = { was: qualityChange?.was ?? before, now: level };
-			showToast('Quality preset: ' + label + ' on this device.', [{ label: 'Undo', action: () => {
-				q.qualityPreset.set(/** @type {any} */ (before));
-				qualityChange = null;
-			} }]);
-			return { updated: [{ quality: level, ok: true }], ...(await after()), was: before, undo: 'set_quality {"level": "restore"}, or the Undo on the person\'s card' };
-		}
-	}, callerOf(opts));
+	return gateQuality(args, opts, label + ' quality' + why, async () => {
+		const before = String(get(q.qualityPreset));
+		q.qualityPreset.set(/** @type {any} */ (level));
+		qualityChange = { was: qualityChange?.was ?? before, now: level };
+		showToast('Quality preset: ' + label + ' on this device.', [{ label: 'Undo', action: () => {
+			q.qualityPreset.set(/** @type {any} */ (before));
+			qualityChange = null;
+		} }]);
+		return { updated: [{ quality: level, ok: true }], ...(await after()), was: before, undo: 'set_quality {"level": "restore"}, or the Undo on the person\'s card' };
+	});
+}
+
+/**
+ * 110 (110-settings-ask): this device's quality is one of its own preferences, so set_quality asks THE ONE preferences
+ * question (showTool.gatePrefsKind, the `prefs` kind: once per app, Always / This time / No) and no card of its own. An
+ * agent's own page is its own device with nobody to ask: it applies there, as it always did.
+ * @param {any} args @param {any} opts @param {string} what the change, in words @param {() => Promise<any>} apply
+ */
+async function gateQuality(args, opts, what, apply) {
+	if ((await import('$lib/agent/agentMode.js')).agentRequested()) return args?.confirmId !== undefined ? { error: 'no question "' + String(args.confirmId).slice(0, 40) + '" is open for set_quality' } : apply();
+	return (await import('./showTool.js')).gatePrefsKind('set_quality', args, askerOf(opts), apply, opts?.owner, what);
 }
 
 /**
@@ -2070,30 +2076,25 @@ async function holdQualityTool(level, args, opts, q, after) {
 			: 'keep full quality on this device until the page reloads (no automatic lowering)';
 	const why = typeof args.reason === 'string' && args.reason.trim() ? ' — ' + args.reason.trim().slice(0, 120) : '';
 	const { showToast } = await import('../../stores/appStore.js');
-	const { gateDevice } = await import('$lib/agent/confirmGate');
-	return gateDevice('set_quality', args, {
-		summary: level === 'hold' ? 'hold the quality level on this device' : 'keep full quality on this device',
-		prompt: askerOf(opts) + ' wants to ' + what + why + '. ' + (level === 'full' ? 'It may run slower; only this screen changes.' : 'Only this screen changes.'),
-		apply: async () => {
-			if (level === 'hold') q.pinQuality();
-			else q.keepFullQuality();
-			qualityChange = { was: qualityChange?.was ?? String(get(q.qualityPreset)), now: level };
-			const undo = () => {
-				if (level === 'hold') q.unpinQuality();
-				else q.endKeepFullQuality();
-				qualityChange = null;
-			};
-			showToast(level === 'hold' ? 'Quality held at this level on this device.' : 'Full quality kept on this device until the page reloads.', [{ label: 'Undo', action: undo }]);
-			const now = /** @type {any} */ (get(q.qualityState));
-			return {
-				updated: [{ quality: level, ok: true }],
-				level: Number(now?.level) || 0,
-				...(level === 'hold' ? { held: true } : { keptFull: true }),
-				...(await after()),
-				undo: 'set_quality {"level": "restore"}, or the Undo on the person\'s card'
-			};
-		}
-	}, callerOf(opts));
+	return gateQuality(args, opts, what + why, async () => {
+		if (level === 'hold') q.pinQuality();
+		else q.keepFullQuality();
+		qualityChange = { was: qualityChange?.was ?? String(get(q.qualityPreset)), now: level };
+		const undo = () => {
+			if (level === 'hold') q.unpinQuality();
+			else q.endKeepFullQuality();
+			qualityChange = null;
+		};
+		showToast(level === 'hold' ? 'Quality held at this level on this device.' : 'Full quality kept on this device until the page reloads.', [{ label: 'Undo', action: undo }]);
+		const now = /** @type {any} */ (get(q.qualityState));
+		return {
+			updated: [{ quality: level, ok: true }],
+			level: Number(now?.level) || 0,
+			...(level === 'hold' ? { held: true } : { keptFull: true }),
+			...(await after()),
+			undo: 'set_quality {"level": "restore"}, or the Undo on the person\'s card'
+		};
+	});
 }
 
 /** @param {any} args */

@@ -124,14 +124,20 @@ h.run(async () => {
 		h.check(listed.stops?.length === 3 && listed.stops[2].caption === 'The old wall', '3. list_sequences shows the stops: ' + short(listed.stops));
 
 		console.log('\n=== 4. take_photo {video} ===');
-		const vArgs = { video: { sequence: 'Courtyard tour', format: 'webm', resolution: 'viewport', fps: 12 } };
+		// a short cut of the tour: the agent page draws in software (seconds a frame), so 18 frames prove the chain
+		const cut = json(await call(B.client, 'create_sequence', { name: 'Tour teaser', tour: [
+			{ camera: 'Tour cam 1', caption: 'The courtyard', hold: 0.5, glide: 0.5 },
+			{ camera: 'Tour cam 2', caption: 'The fountain', hold: 0.5 }
+		] }));
+		h.check(!cut.error, '4. premise: the teaser sequence is made: ' + short(cut.error ?? cut.stops));
+		const vArgs = { video: { sequence: 'Tour teaser', format: 'webm', fps: 12 } };
 		let v = json(await call(B.client, 'take_photo', vArgs));
 		// a film longer than one call's wait answers its progress; the same call again picks the render up
-		for (let i = 0; i < 5 && v.filming; i++) {
+		for (let i = 0; i < 6 && v.filming; i++) {
 			console.log('   still filming: ' + short(v.filming));
 			v = json(await call(B.client, 'take_photo', vArgs));
 		}
-		h.check(!v.error && v.video?.frames > 0 && v.library?.folder === 'Recordings', '4. the tour is filmed into the Library: ' + short(v.video ?? v));
+		h.check(!v.error && v.video?.frames > 0 && v.library?.folder === 'Recordings' && v.video.width === 854, '4. the teaser is filmed into the Library (480p by default on the agent page): ' + short(v.video ?? v));
 		if (v.error) console.log('   video answer: ' + short(v));
 	} finally {
 		await bounded(B.client.close().catch(() => {}), 5000);

@@ -462,9 +462,8 @@ async function takePhotoTool(args) {
 	};
 }
 
-/** 110-tour: how long a video may take to render, per second of film, and at least */
-const VIDEO_MS_PER_SECOND = 20000;
-const VIDEO_MIN_MS = 90000;
+/** 110-tour: a film is given up only when no new frame came for this long (a slow, software-drawn page is not a stall) */
+const VIDEO_STALL_MS = 60000;
 /** 110-tour: one call waits at most this long; a longer film answers its progress and keeps filming */
 const VIDEO_WAIT_MS = 100000;
 /** @type {{seq: string, done: Promise<any>, result: any, progress: () => number} | null} the film being rendered */
@@ -494,40 +493,52 @@ async function takeVideoTool(args, opts) {
 	const film = async () => {
 		const rec = await import('$lib/recording/offlineRender.js');
 		const { recordingState } = await import('$lib/recording/recordingStores.js');
-		const override = { mode: /** @type {'timeline'} */ ('timeline'), sequence: seq.id, format, ...(v.resolution !== undefined ? { resolution: v.resolution } : {}), ...(v.fps !== undefined ? { fps: Number(v.fps) } : {}) };
+		// the agent page draws in software: a small film unless the AI asked for a size
+		const resolution = v.resolution !== undefined ? v.resolution : opts?.person ? undefined : '480p';
+		const override = { mode: /** @type {'timeline'} */ ('timeline'), sequence: seq.id, format, ...(resolution !== undefined ? { resolution } : {}), ...(v.fps !== undefined ? { fps: Number(v.fps) } : {}) };
 		if (videoJob && videoJob.seq !== seq.id) return { error: 'video: another sequence is being filmed (' + Math.round(videoJob.progress() * 100) + ' %); ask again when it is done' };
 		if (!videoJob) {
 			const started = await rec.startExport(override);
 			if (!started) return { error: 'video: ' + (/** @type {any} */ (get(recordingState)).error || 'the export did not start') };
-			const limit = Math.max(VIDEO_MIN_MS, (Number(seq.duration) || 10) * VIDEO_MS_PER_SECOND);
 			/** @type {any} */
 			const job = { seq: seq.id, result: null, progress: () => Number(/** @type {any} */ (get(recordingState)).progress) || 0 };
 			job.done = new Promise((resolve) => {
 				/** @type {() => void} */
 				let stop = () => {};
-				const timer = setTimeout(() => {
+				let seen = -1;
+				let lastMove = Date.now();
+				const watch = setInterval(() => {
+					const at = Number(/** @type {any} */ (rec.exportDebug?.() ?? {}).frame);
+					if (at !== seen) {
+						seen = at;
+						lastMove = Date.now();
+						return;
+					}
+					if (Date.now() - lastMove < VIDEO_STALL_MS) return;
+					clearInterval(watch);
 					stop();
 					const dbg = /** @type {any} */ (rec.exportDebug?.() ?? {});
 					const st = /** @type {any} */ (get(recordingState));
 					const pct = Math.round((Number(st.progress) || 0) * 100);
 					rec.cancelExport();
-					resolve({ status: 'timeout', error: 'video: it did not finish in ' + Math.round(limit / 1000) + ' s (stalled at ' + pct + ' %, status ' + st.status + '; a hidden tab pauses it)', ...(dbg && typeof dbg === 'object' ? { debug: dbg } : {}) });
-				}, limit);
+					resolve({ status: 'timeout', error: 'video: no new frame for ' + Math.round(VIDEO_STALL_MS / 1000) + ' s (stalled at ' + pct + ' %, status ' + st.status + '; a hidden tab pauses it)', ...(dbg && typeof dbg === 'object' ? { debug: dbg } : {}) });
+				}, 2000);
 				stop = recordingState.subscribe((st) => {
 					if (st.status !== 'done' && st.status !== 'error' && st.status !== 'idle') return;
-					clearTimeout(timer);
+					clearInterval(watch);
 					queueMicrotask(() => stop());
 					resolve(st);
 				});
 			}).then((r) => (job.result = r));
 			videoJob = job;
 		}
-		const job = videoJob;
+		const job = /** @type {NonNullable<typeof videoJob>} */ (videoJob);
 		/** @type {any} */
 		const end = await Promise.race([job.done, new Promise((r) => setTimeout(() => r(null), VIDEO_WAIT_MS))]);
 		if (!end) {
 			const pct = Math.round(job.progress() * 100);
-			return { filming: { sequence: seq.name, progress: pct }, say: 'Still filming "' + seq.name + '" (' + pct + ' %).', note: 'ask again with the same take_photo {video: {sequence}} for the result; it keeps filming meanwhile' };
+			const dbg = /** @type {any} */ (rec.exportDebug?.() ?? {});
+			return { filming: { sequence: seq.name, progress: pct, ...(Number.isFinite(dbg.frame) ? { frame: dbg.frame, frames: dbg.frames } : {}) }, say: 'Still filming "' + seq.name + '" (' + pct + ' %).', note: 'ask again with the same take_photo {video: {sequence}} for the result; it keeps filming meanwhile' };
 		}
 		videoJob = null;
 		if (end.status === 'timeout') return { error: end.error, ...(end.debug ? { debug: end.debug } : {}) };

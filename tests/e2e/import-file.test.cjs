@@ -120,8 +120,11 @@ h.run(async () => {
 		 return { hook: o.onBeforeRender.name, drawn, tilt, want: Math.atan2(5 - p.x, 0 - p.z), authored: o.rotation.y };`,
 		res?.uuid
 	);
-	// a function NAME: minified on a built app, where the drawn rotation below is the proof
-	if (/localhost|:\d+\//.test(process.env.APP_URL || '')) h.check(facing?.hook === 'faceCamera', `A installed the facing hook on the arriving card (${facing?.hook})`);
+	// a function NAME: 'faceCamera' on a dev server, a minified short name on ANY built app (a locally served build
+	// too: the old guard read the URL and took a build on localhost for dev, red on 1.89.1 and 1.89.2). What never
+	// passes is three's own default hook ('onBeforeRender') or none; the drawn rotation below is the proof it works.
+	const hookName = String(facing?.hook ?? '');
+	h.check(hookName === 'faceCamera' || (hookName.length > 0 && hookName.length <= 3 && hookName !== 'onBeforeRender'), `A installed the facing hook on the arriving card (${facing?.hook})`);
 	h.check(!!facing && Math.abs(facing.drawn - facing.want) < 1e-3 && facing.tilt < 1e-6, `camera-y: drawn turned toward the camera about Y only (${JSON.stringify(facing)})`);
 	h.check(!!facing && Math.abs(facing.authored) < 1e-6, 'the authored rotation is untouched (the turn is per viewer)');
 

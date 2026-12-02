@@ -315,8 +315,8 @@ h.run(async () => {
 		const P = await h.setupPageQuiet(browser, 'P', [A], { url: BASE, context: { viewport: { width: 900, height: 640 } } });
 		await h.answerRestore(P);
 		await h.connect(P, A);
-		// LANE EVIDENCE (sweep-2, claude:9): 11a/11b need a peer older than slot shaders (v1.84.0); the compat peer is the
-		// previous release, which draws them itself. They run only with EVIDENCE_PREFEATURE=1 and E2E_BASE_URL = v1.84.0
+		// LANE EVIDENCE (sweep-2, claude:9): 11a/11b need a peer older than slot shaders (v1.78.1); the compat peer is the
+		// previous release, which draws them itself. They run only with EVIDENCE_PREFEATURE=1 and E2E_BASE_URL = v1.78.1
 		// (battery.json desk.evidence, by hand at a minor int). 11c below holds against the previous release and stays in compat.
 		if (process.env.EVIDENCE_PREFEATURE === '1') {
 			await h.eventually(() => call(P, `if (!o) return null; const all = await new Promise((r) => w.shaderGraph.shaderGraphs.subscribe(r)()); return { keys: Object.keys(all).filter((k) => k.startsWith(uuid + '/')).length, drawsOwn: !(Array.isArray(o.material) ? o.material : [o.material]).some((m) => m?.userData?.shaderUniforms && m.userData.shaderUniforms.u_cB2_value) };`), (x) => x?.keys === 2 && x?.drawsOwn === true, '11a the older peer keeps both slot documents and draws the slots\' own materials', 40000);

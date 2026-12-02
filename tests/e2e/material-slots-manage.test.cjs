@@ -671,9 +671,9 @@ h.run(async () => {
 			'7a the older peer has the slot list (names, colours, groups)',
 			30000
 		);
-		// LANE EVIDENCE (sweep-2, claude:9): "7a off is ignored there" needs a peer older than "off" (v1.84.0). The compat
+		// LANE EVIDENCE (sweep-2, claude:9): "7a off is ignored there" needs a peer older than "off" (v1.78.1). The compat
 		// peer is the previous release, which honours off itself, so the row runs only when EVIDENCE_PREFEATURE=1 is set
-		// with E2E_BASE_URL = v1.84.0 (battery.json desk.evidence, run by hand at a minor int).
+		// with E2E_BASE_URL = v1.78.1 (battery.json desk.evidence, run by hand at a minor int).
 		if (process.env.EVIDENCE_PREFEATURE === '1') {
 			const oDrawn = await snap(O);
 			h.check(

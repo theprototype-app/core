@@ -100,7 +100,10 @@ async function toJoinsPage(page, tag) {
 	const joins = menu && (await pressByKeys(page, '[data-shell-item="joins"]'));
 	h.check(joins, tag + '.6 the keyboard reaches Join requests (arrows + Enter)');
 	const t0 = Date.now();
-	await page.locator('#game-join-requests').waitFor({ state: 'visible', timeout: 6000 }).catch(() => {});
+	// the row waits on the event, not on a number (190-int, measured 2 Dec): the list mounts in 4-5 task hops, and on a
+	// software-GL slot (2 fps) every hop waits one whole frame = 1.7-4.3 s, against 0-1 frames (2-25 ms) on real GPUs;
+	// 60 s is a hang guard only, the note below keeps the measured time in the log
+	await page.locator('#game-join-requests').waitFor({ state: 'visible', timeout: 60000 }).catch(() => {});
 	const list = await page.locator('#game-join-requests').isVisible().catch(() => false);
 	// (a note, not a row) how long the page took to show its list, against the cards waiting: the list is a lazy
 	// part of the menu, and a host who does not see a request is the bug this suite exists for (190-int, preview 1)

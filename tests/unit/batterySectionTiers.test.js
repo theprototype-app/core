@@ -1,6 +1,7 @@
 // mac-skip-is-red-sweep-2 (claude:9 ruling 1 Dec): one rule for every section skip. h.sectionNotRun knows the run's
 // tiers (E2E_TIER, set per attempt by scripts/ci/battery-desk.cjs runTiersOf); the compat pass's env per suite
 // (compatEnv / compatTags); the int's gate line (sectionsRan): every section left to another tier ran there.
+// @ts-nocheck - fixture-shaped batteries (partial DeskBattery objects), like the other tests/unit battery fixtures
 import { describe, it, expect } from 'vitest';
 import { createRequire } from 'node:module';
 import { spawnSync } from 'node:child_process';

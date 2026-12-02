@@ -189,8 +189,7 @@ h.run(async () => {
 
 		// ---- 6. the older peer edits a sweep's mesh ----------------------------------------------------------
 		console.log('\n=== 6. an older peer edits the mesh ===');
-		if (!O) console.log('SKIP 6: OLD_APP_URL is not set');
-		else {
+		{
 			const moved = await O.page.evaluate((uuid) => {
 				const T = window.__tp.test.v1;
 				let g;

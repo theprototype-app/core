@@ -83,7 +83,7 @@ const ROOT = path.resolve(__dirname, '..', '..');
 const STATE = process.env.BATTERY_STATE || path.join(process.env.XDG_STATE_HOME || path.join(os.homedir(), '.local', 'state'), 'theprototype', 'battery');
 
 /**
- * @typedef {import('./battery.cjs').Battery & { modules?: Record<string, number>, desk?: { 'prod-host'?: string[], 'peer-self'?: string[], gpu?: string[], software?: string[], local?: string[], built?: string[], 'built-serve'?: string[] },
+ * @typedef {Omit<import('./battery.cjs').Battery, 'desk'> & { modules?: Record<string, number>, desk?: { 'prod-host'?: string[], 'peer-self'?: string[], gpu?: string[], software?: string[], local?: string[], built?: string[], 'built-serve'?: string[], 'built-also'?: string[], production?: string[], compat?: Record<string, Record<string, string|boolean>>, evidence?: Record<string, Record<string, string>> },
  *   exclude?: Record<string, string[]> }} DeskBattery
  * @typedef {{ rc: number|null, secs: number, pass: number, fail: number, last: string, fps: string[], skip?: string, skipSaid?: string, tiers?: string[], notRun?: { what: string, tier: string }[], notRunRed?: { what: string, tier: string }[] }} Attempt
  * @typedef {{ name: string, status: 'pass'|'flaky'|'red'|'gone'|'host-skip'|'skip', first: Attempt, retry?: Attempt, fps: string[], builtSkip?: string }} DeskResult
@@ -295,7 +295,7 @@ function half(b, half, of, subset) {
 	const entries = subset ? deskEntries(b).filter(([n]) => subset.includes(n)) : deskEntries(b);
 	// the desk runs every suite the same way: `optional` is a GitHub-runner property, so it is not a set here — and
 	// neither is `ci.optionalTags` (a desk.gpu suite is GPU-only on GitHub, and gates here where the GPU is real)
-	const shards = assign({ ...b, skip: {}, optional: {}, ci: { ...b.ci, optionalTags: {} }, suites: Object.fromEntries(entries) }, of);
+	const shards = assign(/** @type {any} */ ({ ...b, skip: {}, optional: {}, ci: { ...b.ci, optionalTags: {} }, suites: Object.fromEntries(entries) }), of);
 	if (!(i >= 0 && i < of)) throw new Error(`--half ${half}: there are ${of} halves (A..${String.fromCharCode(64 + of)})`);
 	return shards[i].suites;
 }

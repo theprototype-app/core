@@ -11,7 +11,7 @@ const extras = (opts) => {
 
 describe('planExtras', () => {
 	it('nothing asked: a shaded perspective frame of everything', () => {
-		expect(extras({ view: 'iso' })).toEqual({ problem: null, shading: 'shaded', ortho: false, dims: false, selection: false, only: null });
+		expect(extras({ view: 'iso' })).toEqual({ problem: null, shading: 'shaded', ortho: false, dims: false, selection: false, only: null, compare: false, words: false });
 	});
 
 	it('shading wireframe, projection ortho (or orthographic), dims and selection', () => {

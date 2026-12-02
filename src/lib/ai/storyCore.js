@@ -79,7 +79,8 @@ export function restyleDoc(doc, worn, ctx) {
 			tr.keys = propKeys(pathOf(tr), tr.style.plain, [], 'plain');
 			delete tr.style;
 		}
-		delete doc.style;
+		// null, not delete: the Timeline's setter merges a patch onto the document it holds
+		doc.style = null;
 		return { moves: 0, keysAdded: 0, notes, override: -1 };
 	}
 	const order = [...new Set(props.map((/** @type {any} */ tr) => tr.target))];

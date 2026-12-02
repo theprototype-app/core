@@ -31,7 +31,7 @@ describe('110 sequence style', () => {
 		restyleDoc(doc, null, sctx);
 		expect(doc.tracks.length).toBe(1);
 		expect(doc.tracks[0].keys.length).toBe(plainCount);
-		expect(doc.style).toBeUndefined();
+		expect(doc.style).toBeNull();
 	});
 	it('stagger delays each next object; holdFrames steps; four numbers become a named ease', () => {
 		const two = [hop, { ...hop, object: 'spider' }];

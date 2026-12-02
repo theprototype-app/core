@@ -6,7 +6,7 @@
 //   2  a sloppy sheet still plays: clamped / ignored fields come back as notes
 //   3  list_clips {object, clip} reads each key as [t, v, ease]; list_clips {style: true} reads a style FROM an
 //      example (measured, with confidence), and key_object {style: <that sheet>} puts it on another object
-//   4  files writes "Styles/snappy.style.json"; key_object {style: path} wears it by path; style: null takes it off
+//   4  the person saves snappy.style.json in the Library; key_object {style: its path} wears it; style: null takes it off
 //   5  create_sequence {shots: the brave mouse}: one story camera, a shot per beat with its words, the mouse's move,
 //      a caption with no sound, the spiders as labelled stand-ins listed unresolved; list_sequences returns the list
 //   6  edit_sequence {style} styles the story's moves (not its camera); edit_sequence {shots} again replaces exactly
@@ -71,7 +71,8 @@ h.run(async () => {
 		await h.approveButton(A.page).click({ timeout: 120000 });
 		await h.eventually(async () => changed, (n) => n > 0, 'the host tools arrived (tools/list_changed)', 60000);
 		const tools = (await B.client.listTools()).tools;
-		h.check(['key_object', 'list_clips', 'create_sequence', 'edit_sequence', 'list_sequences', 'files'].every((n) => tools.some((t) => t.name === n)), '0. the timeline tools and files are listed');
+		const missing = ['key_object', 'list_clips', 'create_sequence', 'edit_sequence', 'list_sequences'].filter((n) => !tools.some((t) => t.name === n));
+		h.check(!missing.length, '0. the timeline tools are listed (missing: ' + missing.join(', ') + '; listed: ' + tools.map((t) => t.name).filter((n) => /seq|clip|key|file|time/.test(n)).join(', ') + ')');
 		let st = null;
 		for (let i = 0; i < 90 && !(st?.joined && !st.loading); i++) {
 			st = json(await call(B.client, 'status'));
@@ -102,18 +103,28 @@ h.run(async () => {
 		const plain = json(await call(B.client, 'key_object', { object: 'Copycat', clip: 'Plain', keys: HOP, play: false }));
 		h.check(!plain.error, 'premise: a plain hop on Copycat');
 		const back = json(await call(B.client, 'list_clips', { object: 'Copycat', clip: 'Plain' }));
-		const px = back.channels?.position?.find((c) => c.channel === 'pos.x');
+		const px = back.clips?.[0]?.channels?.position?.find((c) => c.channel === 'pos.x');
 		h.check(px?.keys?.[0]?.[2] === 'anticipate' && px.keys[1][2] === 'ease-in', '3. list_clips reads each key as [t, v, ease]: ' + short(px?.keys));
-		const measured = json(await call(B.client, 'list_clips', { object: 'Hopper', clip: 'Hop', style: true }));
-		h.check(!!measured.styleRead?.sheet, '3. list_clips {style: true} answers a sheet: ' + short(measured.styleRead));
-		const wear = json(await call(B.client, 'key_object', { object: 'Copycat', clip: 'Plain', keys: [], style: measured.styleRead.sheet, play: false }));
+		const measured = json(await call(B.client, 'list_clips', { object: 'Copycat', clip: 'Plain', style: true }));
+		const sr = measured.clips?.[0]?.styleRead;
+		h.check(!!sr?.sheet && sr.measured !== 'worn' && Array.isArray(sr.measured), '3. list_clips {style: true} measures a sheet from the plain hop: ' + short(sr));
+		const wear = json(await call(B.client, 'key_object', { object: 'Hopper', clip: 'Hop', keys: [], style: sr?.sheet ?? {}, play: false }));
 		h.check(!wear.error && wear.style?.moves >= 1, '3. key_object {style: the read sheet} wears it on another object: ' + short(wear.style));
 
 		console.log('\n=== 4. a sheet in the Library, by path; off ===');
-		const file = json(await call(B.client, 'files', { action: 'create', path: 'Styles/snappy.style.json', text: JSON.stringify(SNAPPY, null, 2) }));
-		h.check(!file.error, '4. files writes Styles/snappy.style.json: ' + short(file));
+		// the person saves the sheet in the Library (the agent bridge offers no files tool; the claude.ai connector's
+		// files writes the same text file)
+		const saved = await A.page.evaluate(async (text) => {
+			const S = window.__tp.test.v1;
+			const it = await S.explorer.addItemFromBytes(new TextEncoder().encode(text).buffer, 'snappy.style.json');
+			// the agent works in its own joined tab: the file reaches its Library the way it reaches any peer's
+			if (it?.id) S.sharedLibrary.shareItem(it.id);
+			return it?.name ?? it?.hash ?? null;
+		}, JSON.stringify(SNAPPY, null, 2));
+		h.check(!!saved, '4. the sheet is a .json in the Library, shared with the session: ' + short(saved));
+		await new Promise((r) => setTimeout(r, 8000)); // the shared index + bytes reach the agent's tab
 		const byPath = json(await call(B.client, 'key_object', { object: 'Copycat', clip: 'Plain', keys: [], style: 'Styles/snappy.style.json', play: false }));
-		h.check(!byPath.error && byPath.style?.from === 'Styles/snappy.style.json' && byPath.style.name === 'snappy cartoon', '4. worn by path: ' + short(byPath.style));
+		h.check(!byPath.error && /snappy\.style\.json$/.test(byPath.style?.from ?? '') && byPath.style.name === 'snappy cartoon', '4. worn by path: ' + short(byPath.error ? byPath : byPath.style));
 		const off = json(await call(B.client, 'key_object', { object: 'Copycat', clip: 'Plain', keys: [], style: null, play: false }));
 		h.check(!off.error && off.style?.off === true, '4. style: null takes it off: ' + short(off.style));
 		await h.eventually(() => clipsOnHost(A.page, copycat), (cs) => { const c = cs.find((x) => x.name === 'Plain'); return !!c && !c.style && c.tracks.every((t) => t.keys.every((k) => k.made !== 'style')); }, '4. the host clip is back to its keys as keyed', 20000);
@@ -144,8 +155,8 @@ h.run(async () => {
 		const d7 = (await seqsOnHost(A.page)).find((d) => d.name === 'The brave mouse');
 		h.check(d7.tracks.filter((t) => t.kind === 'camera').length === 1 && d7.tracks.find((t) => t.kind === 'camera').items.length === 1 && d7.story.camera === camId, '6. it replaced exactly what the last list made (one shots track, one beat, the same camera)');
 		const plainSeq = json(await call(B.client, 'edit_sequence', { sequence: 'The brave mouse', style: null }));
-		const d8 = (await seqsOnHost(A.page)).find((d) => d.name === 'The brave mouse');
-		h.check(!plainSeq.error && plainSeq.style?.off === true && !d8.style && d8.tracks.every((t) => !t.style), '6. style: null: the keys as written: ' + short(plainSeq.style));
+		h.check(!plainSeq.error && plainSeq.style?.off === true, '6. style: null answers off: ' + short(plainSeq.style));
+		await h.eventually(async () => (await seqsOnHost(A.page)).find((d) => d.name === 'The brave mouse'), (d) => !!d && !d.style && d.tracks.every((t) => !t.style), '6. the host sequence is back to the keys as written', 20000);
 	} finally {
 		await bounded(B.client.close().catch(() => {}), 5000);
 		await bounded(browser.close().catch(() => {}), 10000);

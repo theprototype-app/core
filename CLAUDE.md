@@ -135,7 +135,7 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   why the extraction was gated on a byte-identical `physicsDebug` parity check).
   `transientObjects` is the LEAF holding `userData.transient` and, in ONE place, all four
   paths per-object state travels on: the wire (an additive field on the existing
-  `duplicate`), sessions, autosave (a park/restore ritual — the GLTF export has no
+  `duplicate`), sessions, autosave (until 1.90 a park/restore ritual, now a read-only `exportView`: the GLTF export has no
   per-child filter and hiding instead would lean on `onlyVisible`, the documented trap in
   reverse) and undo (nothing recorded). The sweep runs BEFORE stopSimulation's
   beforeStates loop, or the copies land in the transformSet undo entry and broadcast a
@@ -145,6 +145,21 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   — a held key re-stamps several times a second). The `spawn` node acts on the stamp edge
   inside the actionSeenAt family; the INITIATOR spawns and peers receive the ordinary
   `duplicate`, so there is no new message type.
+- `src/lib/exportView.js` (a LEAF, imports nothing) + `parkHooks.outermostPark` (fix-autosave-stamp-2, #797) — NO
+  TEMPORARY SCENE STATE ACROSS AN ASYNC EXPORT. `exportView(root, {skip, patch})` is a READ-ONLY VIEW for a serialiser:
+  each node on the path to a change is `Object.create(live)` with its own `children` (a stub: its own `userData`), the
+  rest reads through to the live object. GLTFExporter, `traverse` and `clone` read `children` as an array only, so the
+  bytes equal the old parked tree's and the live tree is never written. Use it instead of detaching or splicing the live
+  tree; never `.add` to a view node; no await before the view is built (it stays a static import). Autosave passes
+  spawner copies as `skip` and pristine kit roots as `packRefs.packStubPatches` (returns the stub userData). REMOVED:
+  `transientObjects.parkTransientObjects`, `packRefs.parkPackPieces`, `packRefs.parkedRoots`. File exports leave drafts
+  out of a view (`fileHandler` `draftsLeftOut`; `gltfBytesFor {dropLocal}` = `excludeLocal` without the note;
+  `saveAs.saveSelectionAs` holds no lift across awaits). NESTED PARKS: `parkAnimatedAtBase` and `runParkHooks` go
+  through `outermostPark`: the first holder parks, the last one out restores; a nested holder sees what was parked when
+  the outer one began; a park hook is never re-entered. MODE-LENGTH LOOKS ARE PARK HOOKS: Isolate (`objectActions`), the
+  camera preview marker (`cameraPreview`), recording's marker layers (`helperLayer`), cinematic stand-in materials
+  (`cinematicView`; `createSwapper` is exported for the test). AI: no tool change. Suites: vitest `autosaveParks` (holds
+  the real exporter open mid-walk), e2e `autosave-object-flows`, `pack-refs`, `drafts-leak`, `drafts-gate`.
 - `src/lib/sharedLibrary.js` + `src/lib/transferLedger.js` + `components/editors/
   TransferLog.svelte` (ROADMAP 22 — THE EXPLORER LIBRARY REPLICATES AT LAST). The finding
   the batch rests on: **the library did not replicate AT ALL** — no message carried folders
@@ -791,6 +806,25 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   replies, which keep flowing), checked right after `canApply`; the session host is exempt. A refused sender hears
   one `ratelimited` every 30 s (on the ALWAYS_ALLOWED floor) and the host/admin gets a notice with Remove.
   cloudApi `removePeer(peerId, {block})` is the seam the cloud's account block list enforces through.
+- `src/lib/playGuestGate.js` (PURE: verdict tables + `createPlayGuestGate(world)`) + `playGuest.js` (the wired half and
+  the loader) + `playGuestTypes.js` (LEAF) + `cloudHooks.js` `setPlayGuestPolicy` / `playGuestPolicyInstalled`
+  (play-viewer-plays, #807) — A VIEWER PLAYS THE HOST'S GAME. A receiver that is ITSELF in Play, and only then, passes a
+  message the role gate refused from a play guest (a peer the roles plugin's policy names as a viewer; no plugin =
+  nothing changes) to the gate: `peerHandler` calls `admitPlayGuest`, `playGuestPose` and `playGuestLeave`. TWO THINGS
+  PASS, each checked on the receiver's OWN world and REBUILT: `kitreq` pickups.collect (pickup registered here, the
+  sender's avatar within its radius + 1.5 m, pose younger than 2 s; rebuilt as `collect [id]` credited to the
+  connection's peer id) and `nodetrigger` for an On Enter / On Exit node (exactly that type, not per-player, `other` the
+  player marker, avatar inside the sensor's box + 1.5 m, stamp inside this Play, within 5 s, newer than the last
+  admitted; rebuilt as `{id, t, other, obj}`). NO DEFAULT-ALLOW PATH: `KIT_VERDICTS` / `NODE_VERDICTS` classify every
+  kit piece, op and trigger node type; the unit table fails on an unclassified one, so a new piece adds its row. Charged
+  to the peer's edit bucket BEFORE the geometry check (`peerRateGate.chargePlayGuest`: the Normal bucket when limits are
+  off). A contact refused only for distance waits at most 400 ms, 4 per peer, re-checked on that peer's next pose; Stop
+  closes the gate. Effects live only in play state; no new wire type or field. Not counted: an On Exit with no admitted
+  On Enter, per-player zones, clicks. TRAPS for tests: the suite needs a roles plugin build (`E2E_LANE_PLUGIN=<cloud
+  checkout>/client-plugin/dist/cloud-plugin.js`), else a red `FAIL SECTION NOT RUN` (`h.sectionNotRun`; listed skipped
+  in battery.json); at about 2 fps a pose trailing a contact by over 400 ms is not counted (use a pc slot). AI: no tool
+  change. Suites: vitest `playGuestGate`, `playGuestSeam`, `peerRateGate`; e2e `play-viewer-plays` (host, viewer, a
+  third editor).
 - `src/lib/inviteLimits.js` (71 AS4, PURE: imports only inviteCore) + `peerModeration.blockToast` /
   `requireApproval` (71 AS3) — ROOMS YOU CAN TRUST. INVITES: <= 20 live per host device and <= 10 minted per 10 min
   (`mintVerdict`; the window counts MINTS in `tp:inviteMints`, never records, or mint-forget-mint walks past it);
@@ -2357,6 +2391,47 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   or the sender's next `verts` indices address a layout the peer no longer holds. The selection
   is re-found by POSITION after the swap. `applyPivotTransform` now covers the falloff for
   rotate and scale by slerping the rotation and lerping the scale toward identity per vertex.
+- `src/lib/gizmo/gizmoFrames.js` (PURE, three only) + `gizmoOrientation.js` (a LEAF: stores + the frame maths) +
+  `orientationActions.js` (what the UI calls; reaches scenePick, so never import it from objectActions or
+  multiTransform) + `components/menu/GizmoOrientChip.svelte` + `ai/orientTransform.js` (mac-gizmo-orientations). ONE
+  RULE FOR "THIS ELEMENT'S FRAME", used by Edit Mesh's three modes, the object-mode orientation and the agent tools:
+  face = Z the normal, X / Y seeded from the OWNER's axis least aligned with it and turned about the normal to the
+  pick's longest border edge; edge = X along it, Z the mean normal of the faces that share it; vertex = Z the
+  corner-angle weighted mean normal, X / Y the owner's axes laid into the plane; normals that cancel = the owner's
+  frame. WORLD IS AN UNTURNED PROXY, not a flag: three draws Resize handles in the gizmo object's own frame whatever
+  `space` says. Object mode: `gizmoOrientation` world | local | face | custom is PER PERSON, SESSION ONLY (no storage,
+  no scene field, no message). World / Local on one plain object are three's own `space`, enforced once per frame in
+  `multiTransform.tickGizmoOrientation` (every attach path lands there); every other case seats the selection pivot
+  TURNED to the frame (`pivotFrame`), and one plain object under Face / Custom rides it as a `standIn` (Scene registers
+  what a direct drag does for it: constraints held, auto-key). TYPED VALUES KEEP THEIR MEANING: the panel's rows read
+  the pivot's turn SINCE THE SEAT and `applyPivotTransform` writes a turned seat through an unturned stand-in. THE
+  RESIZE RULE: per-axis resize only when the frame is on every member's own axes (`framesAligned`), otherwise the even
+  resize and `SCALE_NEEDS_DEFORM`; never the nearest own axis (drawn faces, three's own gizmo, the pivot maths,
+  modalTransform's locked Resize, and `applyOriented` for an app). The default gizmo style is B on every device
+  (`gizmoPrefs`: no 'auto', no pointer-kind store); no gizmo is drawn in VR. Gotchas: a `$effect` that seats the chip
+  must not read the `$state` it writes; the shared ContextMenu's separator is `{section: ' '}`; a Settings card that
+  moves pages reds lock-settings, lock-search and settings-shell by design. Since boot-diet-190 the chip and
+  `orientationActions` load on the first selection through `gizmo/orientationLazy.js` (`warmOrientation`,
+  `orientationAction`; /play never fetches them); the frame maths stays static with the gizmo. AI: `update_objects`
+  takes move / turn / resize with `orientation` "world" | "local" | `{face: {object, normal, point}}`; `edit_shape
+  {action: mesh}`'s vertex move takes "local" | "world" | "normal" | a face; a per-axis resize off the object's own axes
+  is refused with the Inspector's sentence. No new tool name. Suites: e2e `gizmo-orientations` (B0 = the first press
+  after the first selection), `gizmo-touch-default` (hit sizes on three phone viewports), `agent-orientations` (a real
+  MCP stdio client; needs `npm ci` in tools/agent), vitest `gizmoOrientations`.
+- `src/lib/gizmo/faces.js` (`lockHit`, `lockLine`) + `gizmoControls.js` (`tc.axisLock`) + `gizmoOrientation.js`
+  (`gizmoAxisLock`, `AXIS_LOCKS`) + `GizmoOrientChip.svelte` (`#gizmo-axis-chips`) (puck-axes-build, #804) — THE PUCK'S
+  AXIS CHIPS. With the puck (gizmo style C) a row of six 44 px chips sits next to the orientation chip: X Y Z, a gap, XY
+  YZ XZ. Same seating rule as the chip (only on a side that shows the viewport; when the chip has no free side neither
+  shows, and the Inspector's Transform block has the orientation but no axis lock). A picked chip holds the puck's drags
+  to that axis or plane IN THE ORIENTATION IN FORCE (World / Local / Face / Custom): the disc and the lift move along
+  it, the ring turns about it (a plane: about its normal), the knob resizes along it; when the frame is not on the
+  object's own axes the knob stays the even resize and says why (the resize rule above). An axis pick draws a long line
+  in the axis colour through the object, a plane draws none. The same chip again = free drag, the default. Per person,
+  session only, like the orientation. TRAP: A `THREE.Line` IN A GIZMO FACE IS NOT DRAWN (this gizmo's render path;
+  measured blank on both slot kinds): draw lines as THIN MESHES, like every handle. A suite's `visible` flag passed with
+  the blank line, so puck-axes row .2b reads screenshot pixels. AI: no tool change (`update_objects` with orientation
+  already reaches the transform). Suites: e2e `puck-axes` (folded + unfolded with real CDP touch, desktop),
+  `gizmo-handle-long-press`, `gizmo-styles-103`.
 
 - **THE VOCABULARY (roadmap 22 R4, locked):** a **session** is the mesh — one per invite link
   — and owns the project: its library, manifest, scenes and who is where. A **scene** is where a
@@ -2421,7 +2496,7 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   per slice + warmPrograms. Refill attach through `schedule`; refills poke at most every 200 ms;
   `packRef.box` (root-frame bounds, additive) drawn as ONE scene-root InstancedMesh of grey
   `kit-placeholders` while a piece is on its way.
-  · **The autosave writes pristine kit pieces as STUBS** (`parkPackPieces`, reverses 30c's
+  · **The autosave writes pristine kit pieces as STUBS** (reverses 30c; since 1.90 `packRefs.packStubPatches` on a read-only `exportView`, nothing is parked: the park wording below is history; was `parkPackPieces`,'s
   "autosave stays full"): hollowed for the GLTF export and put back on the exporter's `afterParse`
   hook (once the tree is READ, before the async encode lets a frame draw a hollow castle;
   `parkedRoots` keeps a scan from refilling one mid-export). The fingerprint is NOT cached — a
@@ -2698,6 +2773,19 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   · Stars Room: `clapGesture.js` (pure) + `clap.js` (On Clap node; a spawned copy answers to its
   template — `transientObjects.spawnedFromOf`), `pointGrab.js` (Point Grab node gates the VR
   grip RAY and the desktop carry; touch still holds), Game Setting node.
+- `src/lib/gameShell.js` `shellJoinsOnly()` + `GameShellMenu.svelte` (play-join-answer-reachable, #802) — A JOIN REQUEST
+  IS ANSWERABLE IN PLAY IN ANY SCENE. In a scene that is not a game `shellMenuAvailable()` was false, so Escape (or
+  losing the pointer lock) ended Play and the in-game card's "Esc to answer" opened nothing. Desktop Play (`isLocked`,
+  not VR, no game menu) with a join card waiting for me as host (`shellJoinCards()`) now offers the pause menu as a
+  SHORT one: `shellMenuItems` = Resume, Join requests (n), Back to editor. `shellJoinsOnly` STAYS TRUE WHILE THE MENU IS
+  OPEN, so answering the last card does not strand the pointer. Admit / Decline are the existing Join requests page
+  (`admitFromPlay` / `declineFromPlay`); the answer stays the person's press, and Admit = viewer under the cloud roles.
+  No role, wire or consent-rule change; VR keeps its own approve card; a joiner never gets the menu; with nobody waiting
+  Escape leaves Play as before; game scenes are unchanged. TRAP for tests: the Toasts card is hidden in Play by design,
+  so an in-Play reach row reads the Join requests page, not the toast. AI: no (answering a join request is a consent
+  answer, the never tier). Suites: e2e `play-join-answer-reachable` (cloud plugin loaded; optional in battery.json until
+  measured on a runner), neighbours `play-mode-menu`, `game-menus-92-join`, `game-menus-92`, `game-shell`; vitest
+  `gameMenus`.
 
 - **ROADMAP 33 — MODULES ACROSS A SCENE SWITCH (33-scene-switch, L2/L3/L4)**. A module is a SCENE
   SCRIPT more than an editor plugin, so the modules a scene came with are what a switch is about.
@@ -3855,6 +3943,22 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   editor surface; PLAYER_PRIMES mirrors play-entry's RUNTIME_PRIMES. The growth cap is 0, so every load a person can
   start fetches the same code. 900 -> 852 files. `TP_BOOT_CHUNKS_RELAX=0` rebuilds the old split (A/B a post-union red
   with it first). The build prints its headroom and warns from 890 files.
+- **UI THAT LOADS ON FIRST USE MUST ANSWER WHEN ITS CHUNK IS HELD OR FAILS** (boot-diet-190 + fix, #809). Now an
+  `import()` at first use: the gizmo orientation chip + `orientationActions` (`gizmo/orientationLazy.js`, on the first
+  selection; the editor keeps GizmoControls STATIC via `gizmo/gizmoComponent.js`, so the first gizmo press never waits),
+  the command palette (`CommandPaletteLazy.svelte`), the confirm dialog (`ConfirmModalLazy.svelte`), the touch layout
+  editor (`TouchPlayControls`), the Modules manager (`ModulesManagerLazy.svelte`, mounts the first time it is open).
+  RULES, each after `chunkReload.retryImport`: C1 a failed confirm chunk answers the pending question FALSE
+  (`resolveConfirm(false)`) and clears the load; C2 while the palette is open and not mounted, a window CAPTURE keydown
+  takes every key (Escape closes, the rest is dropped: with the chunk held, Delete removed the selection) and a failed
+  load sets `commandPaletteOpen` false (the manager: the same); C3 a failed layout editor chunk calls
+  `closeTouchLayoutEditor()`. `playGuestGate.js` loads when THIS peer enters Play with a policy installed
+  (`cloudHooks.playGuestPolicyInstalled`, or the policy arrives during Play), NEVER on a message; not loaded = dropped
+  (no queue, no default allow); a failed load stays closed until the next Play; a Stop during the load means it never
+  opens. NOT LAZY ON PURPOSE: `exportView` (#797: no await before the view), `playHere.js` (`registerEditorStart`), the
+  drag-time frame maths. BOOT LINES (`perf/boot-budget.json`): play 1730.0 KB, editor 2625.0 KB; the union measured play
+  1728.7, editor 2619.0. TRAP for tests: hold or fail a chunk with CDP `Fetch`, not `page.route`. Suites: e2e
+  `lazy-ui-held`, `gizmo-orientations` B0 (the first press after the first selection); vitest `playGuestLoad`.
 - **SVELTEKIT 3 SHALLOW ENTRIES ARE ASYNC, AND THEIR STATE IS A STRING (sk3).** Both history markers
   (play's `tpPlay`, the Back stack's `tpBack`) go through `src/lib/shallowHistory.js` and nowhere else.
   `goto(url, {shallow, state})` (and the deprecated `pushState`) push the entry only after an awaited route
@@ -3965,21 +4069,11 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   RE-ENTRANT**: two overlapping calls instantiate the wasm twice and a world built between them dies on the second
   ("unreachable", "memory access out of bounds" from its finalizers, a walker on the 'plane'); `physics.warmup()` is
   single-flight (`sim/singleFlight.js`), so call it, never `RAPIER.init()` beside it.
-- **PLAY HERE IN A GROUNDED SCENE STARTS ON THE SCENE FLOOR, NOT ON THE SURFACE UNDER THE CAMERA** (107b-int-3).
-  `playHereSpawnFrom` puts the feet on the first surface under the eye, and until 1.88.1 a grounded scene never used
-  that height: the pin (`PointerLockControls`, `position.y = play.eyeHeight`) brought the player down on the first
-  frame, before any world existed. The entry hold above (walls-load-hold 2, bisected) takes that first move BACK while
-  it waits for the world, and a world that is there holds the pin up on the roof, so Play here from the usual view over
-  a roofed scene started on the roof (play-here row 1b: eye 6.70, was 1.70). `playHere.groundedFloor()` now hands the resolver the scene floor (the
-  ground plane's height, else 0) for the BUILT-IN WALK of a grounded scene (`playHereCore.groundedStartFloor`, pure): x, z
-  and the facing come from the view, the height is the scene's (`source: 'ground'`). NOT for a walk Character Controller,
-  which owns its height (its floor is the slab or the hill it stands on: a ground start put it inside a hill until a
-  world lifted it, 1.88.1 started it on the hill), and not for a scene that lets the player fly: both keep the surface
-  rule; VR's `modes.js` caller and ordinary Play starts are untouched. play-here section 1c (lib/playHereFloors.cjs)
-  holds v1.88.1's numbers over a slab under a roof and over a terrain hill, both walks. The built-in walk starts UNDER a
-  raised floor and INSIDE a hill there, as it always did (it knows no floor but y 0 until a world runs): old behaviour. Whether a person should land on the
-  roof or under it is an owner question; a wall change must not answer it by accident. The suite sat in
-  battery.json's `exclude` (never triaged), which is how the change passed every gate: it gates now.
+- Play's start is `playStart.ordinaryStart` (pure) + `playHere.playFrom(here|look|point)`, hooked into
+  `playMode.requestPlay` via `registerEditorStart` (`opts.asIs` skips it); gates embedMode, a joined session, isVRMode,
+  fly scenes. A round sets the charController floor probe (`setPlayFloorProbe`) so the built-in walk's pin
+  (`pinFloorAt`, with or without a world) and a walk Character Controller stand on the probed mesh floor. Start points
+  come only through `playHere.startPoints()` / `playStart.isStartPointObject`.
 - **A LEVEL WITH NO DYNAMIC BODY STARTS NO SIMULATION, so its walker collides with nothing** — every kit level ships a
   crate or a barrel for that reason (levelTemplates unit test).
 - **A sliced load changes what "right after" means.** Since 33-scene-load, `applySession` empties the objects before
@@ -6379,6 +6473,16 @@ takes `h.WEBGPU_ARGS`: on a Mac, headless Chromium without --enable-gpu hands We
 (mac-cinematic-metal). When B HOSTS in a connector suite, do not set `toastsInDrawerOnly`: it hides the approval card;
 for a no-new-wire check compare windows before and after the calls (clockping every 5 s, volidx re-sent after a roles
 change) (108-people).
+**Suite notes (1.90, from the int): a connector suite waits on the answer EVENT, never on a wall-clock number.** A Deck
+local slot draws about 1.7 fps under software GL and every connector answer is frame-paced (`show_timeline {play: true}`
+took 69.7 s there). `connector-timeline` is the model: its `ex()` helper waits for the answer and ends early only when
+the connector is no longer connected; `HANG_MS` is a hang guard, not an expectation.
+**Boot size is measured against the CURRENT int head before a lane reports "+0 files" or no boot change**: `npm run
+build`, then `node scripts/boot-size.cjs --check`. In 1.90 three lanes each reported no boot change and the union was +7
+KB, then +6 KB more.
+**A row that looks for a toast's words reads `.tp-toast-text`, never `getByText`**: the same words are in the
+screen-reader live region (`ui/LiveRegions.svelte`, `#a11y-live-polite`), so `getByText` matches two elements and
+`isVisible()` throws in strict mode (share-stash, share-gate-defer).
 **Parallel lanes**: concurrent sessions each use their own `git worktree`
 (`../theprototype-lane-*`) + own dev server port (5174-5177) + `$env:APP_URL`
 override for e2e — never share 5173 (the user's main-checkout server).

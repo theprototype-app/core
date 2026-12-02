@@ -5,9 +5,8 @@
 // saved scene reopened, two peers, a late joiner, the older-peer note (a page dialling without `slotShaders`), the
 // Shader editor chip, and a single-material object staying on today's path.
 //
-// Optional E2E_BASE_URL = a dev server on the release before this one: §9 joins a page there (it keeps and forwards
-// the slot document, draws the slot's own material, drops the document from its own save) and opens a file saved
-// by this build there. Without it §9 prints a SKIP line.
+// Optional E2E_BASE_URL = the previous release (the compat tier): §11 joins a page there and opens a file saved by
+// this build there. Without it §11 is SECTION NOT RUN (runs in compat).
 //
 // Counterfactual (the base, origin/feat/105-slots @ ca56d95d): §1 is red — the slot never draws the shader
 // (shaderTargetSupported refuses the list, kinds stay ["material","material"]).
@@ -311,14 +310,14 @@ h.run(async () => {
 	);
 
 	// ---- 11. a peer on the previous release (optional) ------------------------------------------------------------------
-	if (!BASE) h.sectionNotRun('11 an older peer keeps + forwards the slot document, draws the own material, its save drops it', 'compat', 'E2E_BASE_URL is not set');
+	if (!BASE) h.sectionNotRun('11 a file saved by this build opens on the previous release', 'compat', 'E2E_BASE_URL is not set');
 	else {
 		const P = await h.setupPageQuiet(browser, 'P', [A], { url: BASE, context: { viewport: { width: 900, height: 640 } } });
 		await h.answerRestore(P);
 		await h.connect(P, A);
-		await h.eventually(() => call(P, `if (!o) return null; const all = await new Promise((r) => w.shaderGraph.shaderGraphs.subscribe(r)()); return { keys: Object.keys(all).filter((k) => k.startsWith(uuid + '/')).length, drawsOwn: !(Array.isArray(o.material) ? o.material : [o.material]).some((m) => m?.userData?.shaderUniforms && m.userData.shaderUniforms.u_cB2_value) };`), (x) => x?.keys === 2 && x?.drawsOwn === true, '11a the older peer keeps both slot documents and draws the slots\' own materials', 40000);
-		const theirs = await call(P, `const p = w.sessions.buildSessionPayload('older', { thumbnail: false }); return Object.keys(p.shaderGraphs ?? {}).filter((k) => k.includes('/')).length;`);
-		h.check(theirs === 0, '11b ... and its own save drops it (its prune reads the key as an object id): ' + theirs);
+		// 11a/11b (the older peer keeps the slot documents but draws the slots' own materials, and its save drops them)
+		// are deleted: they need a peer older than slot shaders; the compat peer is the previous release, which draws
+		// the slot shaders itself (red 35/2 on v1.89.1, sweep-2). 11c (a file saved here opens there) holds and stays.
 		const opened = await P.page.evaluate(async (payload) => {
 			const w = window.__tp.test.v1;
 			await w.sessions.applySession(payload, { backup: false, replicate: false, quiet: true });

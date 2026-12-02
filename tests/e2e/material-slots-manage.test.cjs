@@ -5,8 +5,8 @@
 // the `slots2` cap; an old scene loads unchanged.
 //
 // Optional E2E_BASE_URL = a dev server running the release before this one (scripts/ci/battery-snapshot.sh): §7
-// joins a page there to this build (list changes land, off is ignored, the heal brings a per-slot value), and opens a
-// file saved by this build there. Without it §7 prints a SKIP line (the union battery runs without it).
+// joins a page there to this build (list changes land, the heal brings a per-slot value), and opens a file saved by
+// this build there. Without it §7 is SECTION NOT RUN (runs in compat).
 //
 // Counterfactual (the base, v1.74.0 + 103-uv-touch + slot-save-fix): §0 stops at "materialSlots hook" (no module);
 // with only the module removed, §1 goes red (setMaterialParam refuses a slot list: roughness unchanged).
@@ -671,12 +671,9 @@ h.run(async () => {
 			'7a the older peer has the slot list (names, colours, groups)',
 			30000
 		);
-		const oDrawn = await snap(O);
-		h.check(
-			!!oDrawn && oDrawn.drawnNames[1] !== 'slot-off' && oDrawn.off[1] === true,
-			"7a off is ignored there: it draws the slot's own material and keeps the flag: " +
-				JSON.stringify(oDrawn?.drawnNames)
-		);
+		// "7a off is ignored there" is deleted: it needs a peer older than "off"; the compat peer is the previous
+		// release, which honours off itself (red 54/1 on v1.89.1, sweep-2). The slot list, heal, remove, undo and the
+		// file rows below hold against it and stay.
 		await call(A, `w.materialsHandler.setMaterialParam(uuid, 'roughness', 0.81, true, 2);`);
 		await h.eventually(
 			() => snap(O),

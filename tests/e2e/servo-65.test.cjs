@@ -169,7 +169,13 @@ async function main(browser) {
 		for (const [tab, p] of [['A', pa], ['B', pb]]) {
 			const u = Math.max(0, Math.min(1, (p.now - rec.at) / 1500));
 			const expected = 15 * u;
-			const dt = p.dt || 1000;
+			// no frame measured yet (the rAF probe was installed one frame ago): not a 1000 ms frame, no verdict from it
+			// (sweep-2: every run's first sample read dt 0 -> 'slowest frame 1000 ms', a NO VERDICT on any GPU)
+			if (!p.dt) {
+				console.log(`  SAMPLE ${tab} t=${Math.round(p.now - rec.at)} ms (no frame measured yet: not judged)`);
+				continue;
+			}
+			const dt = p.dt;
 			console.log(`  SAMPLE ${tab} t=${Math.round(p.now - rec.at)} ms u=${u.toFixed(3)} drawn=${p.ez.toFixed(3)} expected=${expected.toFixed(3)} dt=${Math.round(dt)} ms`);
 			if (u > 0 && u < 1) {
 				liveSamples++;
@@ -332,7 +338,8 @@ async function old(browser) {
 
 h.run(async () => {
 	// on the Mac host, E2E_CHROMIUM_EXTRA_ARGS (its lane env) carries the mDNS switch two headless pages need there
-	const browser = await h.launch();
+	// GPU_ARGS: the mid-move verdict wants >= 10 fps on two tabs; without them the Mac draws on SwiftShader (~8 fps)
+	const browser = await h.launch({ args: h.GPU_ARGS });
 	if (PARTS.includes('main')) await main(browser);
 	if (PARTS.includes('old')) await old(browser);
 	await h.finish(browser);

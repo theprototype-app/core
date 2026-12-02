@@ -82,7 +82,7 @@ describe('ai-window-wording two-tab states', () => {
 		expect(awayWords({ ...CONNECTOR_IDLE, phase: 'closed', reason: 'replaced' })).toBe('Moved to another tab. This tab is off now.');
 	});
 	it('nothing is "away" while this tab is live, idle, revoked or refused', () => {
-		for (const phase of ['pairing', 'connecting', 'connected', 'reconnecting']) expect(awayOf({ ...CONNECTOR_IDLE, phase, elsewhere: true })).toBe('');
+		for (const phase of /** @type {const} */ (['pairing', 'connecting', 'connected', 'reconnecting'])) expect(awayOf({ ...CONNECTOR_IDLE, phase, elsewhere: true })).toBe('');
 		expect(awayOf(CONNECTOR_IDLE)).toBe('');
 		expect(awayOf({ ...CONNECTOR_IDLE, phase: 'closed', reason: 'revoked' })).toBe('');
 		expect(awayOf({ ...CONNECTOR_IDLE, phase: 'closed', reason: 'refused' })).toBe('');

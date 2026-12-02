@@ -8,7 +8,29 @@
 
 ## Unreleased
 
-- Explorer says who shared a file, and asks before downloading file types that can run code.
+### Playing together
+- Playing a scene that is not a game, the host can now answer a join request without leaving Play: Escape opens a short menu with Join requests, where Admit and Decline work by keyboard, mouse or gamepad. Admit still lets the person in as a viewer. <!-- play-join-answer-reachable (#802) -->
+
+### Gizmo
+- Gizmo: all in one is now the default on every device. A phone or tablet that had the touch puck by default now shows the all-in-one gizmo; the puck is in Settings > Controls > Gizmo style, per device. A style you picked yourself is kept. <!-- mac-gizmo-orientations (#778) -->
+- Gizmo on phones and tablets: All in one now starts with the current tool's handles only, each one big enough for a finger. Tap the round knob in the middle to switch between Move, Rotate and Scale; press the tool button again to see every handle at once. With a mouse nothing changes.
+- Gizmo orientation: World, Local, Face (click a face on this or another object), Custom, in the Inspector and on the gizmo; yours for the session, not saved, not sent; typed values keep their meaning.
+- Resize along a direction that is not the object's own is not offered: the even resize, and "Scale along this direction needs Deform or Edit Mesh".
+- Edit Mesh: Local follows what you picked; World is the world axes in every tool.
+- The puck gizmo has axis chips: X, Y, Z and the XY, YZ, XZ planes, next to the orientation chip. Pick one and the puck moves, turns and resizes only along it, with a line through the object for an axis. Pick it again to drag freely. <!-- puck-axes-build (#804) -->
+- A long press on a gizmo handle stays the handle's: the viewport menu no longer opens over it. <!-- gizmo-handle-long-press (#803) -->
+- Settings: the Gizmo card moved from Scene to Controls.
+
+### Files and sharing
+- Explorer says who shared a file, and asks before downloading file types that can run code. <!-- #796 -->
+
+### Fixes
+- Fixed: a save, a sync or an edit made while autosave or a file export was running could miss or undo changes, and saves made while isolating, previewing a camera, recording or in the cinematic view could store that mode's temporary look. <!-- fix-autosave-stamp-2 (#797) -->
+
+### For AI agents and developers
+- Agents answer only the offers meant for them; other questions stay with a person. <!-- #798 -->
+- Connected apps: update_objects takes move / turn / resize in an orientation. <!-- #778 -->
+- The files tool's list rows say who shared a file (sharedBy). <!-- #796 -->
 
 ## 1.89.2 — Library sharing hardening
 

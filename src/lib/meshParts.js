@@ -266,9 +266,27 @@ export function partTris(parts, name) {
 
 // ---- the fold ----------------------------------------------------------------------------------
 
+/** 110-named-parts-2: the fold's combo table, ONE per page: a combo index means the same bits in every fold (the
+ * session's op mesh outlives an operator, and edit_mesh and Edit Mesh fold the same mesh) @type {Map<number, number>} */
+const comboIndex = new Map();
+/** @type {number[]} combo index -> bits */
+const comboBits = [];
+
+/** the combo index of `bits` (registered on first sight) @param {number} bits */
+function comboOf(bits) {
+	let c = comboIndex.get(bits);
+	if (c === undefined) {
+		c = comboBits.length;
+		comboBits.push(bits);
+		comboIndex.set(bits, c);
+	}
+	return c;
+}
+
 /**
  * Fold part bits into material groups: one group per run of equal (slot, bits); `materialIndex` =
- * slot + FOLD_STRIDE * (combo + 1) for a triangle in any part, the plain slot otherwise.
+ * slot + FOLD_STRIDE * (combo + 1) for EVERY triangle (bits 0 has a combo too), so a triangle that comes out of an
+ * operator below FOLD_STRIDE is one with no ancestor (110-named-parts-2).
  * @param {any[] | null | undefined} groups the geometry's own @param {number} count triangles
  * @param {ArrayLike<number>} bits @returns {{ groups: any[], combos: number[] }}
  */
@@ -277,31 +295,41 @@ export function foldGroups(groups, count, bits) {
 	for (const g of groups ?? []) {
 		const s = Math.max((g.start | 0) / 3, 0);
 		const e = Math.min(s + (g.count | 0) / 3, count);
-		for (let t = s; t < e; t++) slots[t] = g.materialIndex || 0;
+		for (let t = s; t < e; t++) slots[t] = (g.materialIndex || 0) % FOLD_STRIDE;
 	}
-	/** @type {Map<number, number>} */
-	const comboOf = new Map();
-	/** @type {number[]} */
-	const combos = [];
 	/** @type {any[]} */
 	const out = [];
 	for (let t = 0; t < count; t++) {
-		let m = slots[t];
-		const b = bits[t] | 0;
-		if (b) {
-			let c = comboOf.get(b);
-			if (c === undefined) {
-				c = combos.length;
-				combos.push(b);
-				comboOf.set(b, c);
-			}
-			m += FOLD_STRIDE * (c + 1);
-		}
+		const m = slots[t] + FOLD_STRIDE * (comboOf(bits[t] | 0) + 1);
 		const last = out[out.length - 1];
 		if (last && last.materialIndex === m) last.count += 3;
 		else out.push({ start: t * 3, count: 3, materialIndex: m });
 	}
-	return { groups: out, combos };
+	return { groups: out, combos: comboBits };
+}
+
+/**
+ * 110-named-parts-2: the groups an operator should see for `geometry`: its own with the part bits folded in when it
+ * has parts (already folded ones as they are), else its own. @param {any} geometry @returns {any[]}
+ */
+export function foldedGroupsOf(geometry) {
+	const parts = readParts(geometry);
+	if (!parts || isFolded(geometry.groups)) return geometry.groups;
+	return foldGroups(geometry.groups, triCountOf(geometry), parts.bits).groups;
+}
+
+/**
+ * 110-named-parts-2: an operator's output state with its parts taken out of the slot tag: plain groups plus
+ * `parts {names, bits}` (a triangle with no ancestor is in no part). A state with plain groups (no triangle came from
+ * a folded one) comes back as it went, so the swap's carry says the parts lost. @param {any} state
+ * @param {string[]} names the parts of the mesh the operator ran on
+ */
+export function unfoldWith(state, names) {
+	if (!state || typeof state !== 'object' || Array.isArray(state) || ArrayBuffer.isView(state)) return state;
+	if (!isFolded(state.groups)) return state;
+	const count = Math.floor((state.positions?.length ?? 0) / 9);
+	const { groups, bits } = unfoldGroups(state.groups, count, comboBits);
+	return { ...state, groups, parts: { names: names.slice(), bits } };
 }
 
 /** is this group list folded @param {any[] | null | undefined} groups */
@@ -386,7 +414,7 @@ export function unfoldState(uuid, state) {
 		return state;
 	if (!isFolded(state.groups)) return state;
 	const count = Math.floor((state.positions?.length ?? 0) / 9);
-	const { groups, bits } = unfoldGroups(state.groups, count, f.combos);
+	const { groups, bits } = unfoldGroups(state.groups, count, comboBits);
 	return { ...state, groups, parts: { names: f.names.slice(), bits } };
 }
 

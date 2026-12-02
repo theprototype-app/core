@@ -122,7 +122,8 @@ describe('meshParts: the pure store', () => {
 		const u = P.unfoldGroups(f.groups, 6, f.combos);
 		expect(Array.from(u.bits)).toEqual(bits);
 		expect(u.groups).toEqual([{ start: 0, count: 9, materialIndex: 0 }, { start: 9, count: 9, materialIndex: 2 }]);
-		expect(P.unfoldGroups(P.foldGroups(null, 2, [1, 0]).groups, 2, [1]).groups).toBe(null); // all slot 0 = no groups
+		const z = P.foldGroups(null, 2, [1, 0]);
+		expect(P.unfoldGroups(z.groups, 2, z.combos).groups).toBe(null); // all slot 0 = no groups
 	});
 });
 

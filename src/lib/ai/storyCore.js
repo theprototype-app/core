@@ -202,7 +202,7 @@ export function readShots(raw) {
 		const mv = String(cam.move ?? 'still').toLowerCase();
 		const move = MOVE_WORDS.find((w) => mv.includes(w)) ?? (mv.includes('push') ? 'push in' : mv.includes('pull') ? 'pull out' : 'still');
 		if (cam.move !== undefined && move === 'still' && !mv.includes('still')) notes.push(where + '.camera.move "' + text(cam.move, 40) + '": ' + MOVE_WORDS.join(', ') + ', used still');
-		const action = (Array.isArray(b.action) ? b.action : b.action ? [b.action] : []).slice(0, 16).filter((a) => a && typeof a === 'object').map((/** @type {any} */ a) => {
+		const action = (Array.isArray(b.action) ? b.action : b.action ? [b.action] : []).slice(0, 16).filter((/** @type {any} */ a) => a && typeof a === 'object').map((/** @type {any} */ a) => {
 			const d = String(a.do ?? 'move').toLowerCase();
 			const verb = DO_WORDS.find((w) => d.includes(w)) ?? 'move';
 			return { who: text(a.who, 40), do: verb, to: a.to, from: a.from, pace: String(a.pace ?? '').toLowerCase(), stagger: isNum(a.stagger) ? clamp(a.stagger, 0, 5) : 0 };

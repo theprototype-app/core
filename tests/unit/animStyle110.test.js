@@ -16,7 +16,7 @@ describe('110 style sheet: read', () => {
 		expect(r.sheet.phases.overshoot.amount).toBe(1);
 		expect(r.sheet.phases.action).toBeUndefined();
 		expect(r.notes).toContain('phases.overshoot.amount 3 is above 1: used 1');
-		expect(r.notes.some((n) => n.startsWith('phases.action.ease "snappy" is not an ease'))).toBe(true);
+		expect(r.notes.some((/** @type {string} */ n) => n.startsWith('phases.action.ease "snappy" is not an ease'))).toBe(true);
 		expect(r.notes).toContain('glow: not a field, ignored');
 	});
 	it('refuses only a non-object or > 16 KB', () => {

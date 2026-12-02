@@ -551,14 +551,14 @@ const BOUNCE = [
 /**
  * The keys of one channel with their eases made real: a bezier on the key, a held value for stepped
  * (an extra key just before the next), a bounce as the touch-down keys curveEdit inserts.
- * @param {{t: number, v: number, ease: string}[]} keys sorted @returns {{t: number, v: number, ease?: number[]}[]}
+ * @param {{t: number, v: number, ease: any, made?: string}[]} keys sorted @returns {{t: number, v: number, ease?: number[]}[]}
  */
 export function easedKeys(keys) {
 	/** @type {{t: number, v: number, ease?: number[], e?: any, made?: string}[]} */
 	const out = [];
 	// 110: each key keeps the tool's own ease (`e`: a name of the nine or four numbers) and a key an ease or a style
 	// made is marked (`made`), so list_clips reads the curve back and never lists a made key as the person's own
-	const tag = (/** @type {any} */ k, /** @type {string | undefined} */ made) => ({ e: Array.isArray(k.ease) ? [...k.ease] : k.ease, ...(made ? { made } : k.made ? { made: k.made } : {}) });
+	const tag = (/** @type {any} */ k, made = /** @type {string | undefined} */ (undefined)) => ({ e: Array.isArray(k.ease) ? [...k.ease] : k.ease, ...(made ? { made } : k.made ? { made: k.made } : {}) });
 	keys.forEach((k, n) => {
 		const next = keys[n + 1];
 		if (Array.isArray(k.ease)) return void out.push({ t: k.t, v: k.v, ease: [...k.ease], ...tag(k) });
@@ -610,13 +610,14 @@ export function plainKeysOf(clip) {
  * (relative to the first key), so a moved object still runs the same path from its new place.
  * @param {any} clip the clip now (null = a new one) @param {any} spec the tool's args
  * @param {{value: (channel: string) => number, applies: (channel: string) => boolean, name: string, uuid?: string, tags?: string[]}} obj
- * @returns {{clip: any, channels: string[], fields: string[]}}
+ * @returns {{clip: any, channels: string[], fields: string[], style?: any}}
  */
 export function buildAuthoredClip(clip, spec, obj) {
 	const keys = spec.keys === undefined && spec.style !== undefined && clip ? [] : spec.keys;
 	if (!Array.isArray(keys) || (!keys.length && !(spec.style !== undefined && clip))) refuse('keys: [{t, position | rotation | scale | opacity | color | visible | light | fov | metalness | roughness | emissive, ease}]');
 	if (keys.length > MAX_KEYS) refuse('keys: at most ' + MAX_KEYS + ' in one call');
 	/** @type {Map<string, {t: number, v: number, ease: string}[]>} */
+	/** @type {Map<string, {t: number, v: number, ease: any}[]>} */
 	const per = new Map();
 	keys.forEach((/** @type {any} */ k, /** @type {number} */ i) => {
 		const where = 'keys[' + i + ']';
@@ -654,7 +655,7 @@ export function buildAuthoredClip(clip, spec, obj) {
 		if (sheet) {
 			styled = styleChannels(all, sheet, { name: obj.name, uuid: obj.uuid, tags: obj.tags, scale: obj.applies('scale.x') ? ['scale.x', 'scale.y', 'scale.z'].map(obj.value) : null });
 			play = styled.per;
-			base.style = { sheet, ...(spec.style?.name ?? wearing?.name ? { name: spec.style?.name ?? wearing?.name } : {}), ...(spec.style?.from ?? (spec.style === undefined ? wearing?.from : undefined) ? { from: spec.style?.from ?? wearing?.from } : {}), plain: Object.fromEntries([...all].map(([ch, l]) => [ch, l.map((k) => [k.t, k.v, k.ease])])) };
+			base.style = { sheet, ...(spec.style?.name ?? wearing?.name ? { name: spec.style?.name ?? wearing?.name } : {}), ...(spec.style?.from ?? (spec.style === undefined ? wearing?.from : undefined) ? { from: spec.style?.from ?? wearing?.from } : {}), plain: Object.fromEntries([...all].map(([ch, l]) => [ch, l.map((/** @type {any} */ k) => [k.t, k.v, k.ease])])) };
 			// held motion: the pose changes every holdFrames frames of fps (the clip's STEP is that rate, in poses a second)
 			if (styled.holdFrames > 0) base.step = Math.max(1, Math.round((styled.fps ?? base.fps ?? 24) / styled.holdFrames));
 			else delete base.step;

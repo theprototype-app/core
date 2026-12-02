@@ -241,8 +241,7 @@ h.run(async () => {
 		let g;
 		s.objectsGroup.subscribe((v) => (g = v))();
 		const b = g.children[g.children.length - 1];
-		b.position.set(-40, 0.5, -40); // out of every later section's way
-		b.updateMatrixWorld(true);
+		// in view (the chip sits beside the gizmo on screen); deleted again before section A
 		window.__b0box = b.uuid;
 		s.objectActions.selectObject(b.uuid, true);
 		window.__b0.push('selected');

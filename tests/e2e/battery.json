@@ -541,7 +541,6 @@
 		"chat-media": 480,
 		"chat-v2": 70,
 		"checkpoint-clean": 132,
-		"cinematic-fail-fast": 120,
 		"cinematic-fx": 480,
 		"cinematic-light-106": 420,
 		"cinematic-offer-net": 46,
@@ -1363,9 +1362,10 @@
 		"local": ["agent-assist","cinematic-fx","cinematic-light-106","cinematic-offer-net","cinematic-view","cinematic-water","fb-water-phone","fluid-gpu","net-stress","physics-pace","quality-phone","throw-peer","walker-step-off"],
 		"peer-self": ["arch-primitives","game-race"],
 		"prod-host": ["agent-mcp","error-reports"],
-		"software": ["behaviours","cinematic-fail-fast","community-seams","files-format-row","inspector","save-project-libraries"]
+		"software": ["behaviours","community-seams","files-format-row","inspector","save-project-libraries"]
 	},
 	"exclude": {
+		"141.991 Mac lane evidence (191-int, 2 Dec): cinematic-fail-fast needs an adapter whose canvas is invalid from frame 1 (macOS headless SwiftShader, debugCinematicSoftware=1); the Deck's SwiftShader loses the device instead (Deck local slot, 2 Dec: 0 invalid-texture rows, 1 lost row), so a desk run proves nothing. Run it on the Mac for a change to the cinematic start / fail path; FIXTURE MISSING elsewhere": ["cinematic-fail-fast"],
 		"LANE EVIDENCE (mac-skip-is-red-sweep-2, claude:9 1 Dec): B is a v1.74.0 dev tree (BASE_URL), no cached release build; ~100 min on software GL. Its promise (an old scene reads as Basic) is guarded in the gate by shadow-sync-106 section 4; the pixel / draw-call identity against a pre-106 tree runs by hand at a minor int; FIXTURE MISSING without BASE_URL": ["shadow-identity-106"],
 		"65 walk lab (from the 108 K2 gait spike): films, cost rows, the two-tab gap and an older-build peer (GAIT_PART / GAIT_OLD_URL); a lane's evidence, not a battery suite (walk-65 is)": ["walk-65-lab"],
 		"102b-arrange save-file compatibility across two trees (ARRANGE_COMPAT=base on the older release, then the lane); a lane proof, not a battery suite": ["arrange-compat"],

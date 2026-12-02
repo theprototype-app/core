@@ -134,7 +134,7 @@ h.run(async () => {
 		let v = json(await call(B.client, 'take_photo', vArgs));
 		// a film longer than one call's wait answers its progress; the same call again picks the render up
 		for (let i = 0; i < 6 && v.filming; i++) {
-			console.log('   still filming: ' + short(v.filming));
+			console.log('   still filming: ' + short(v.filming) + ' debug ' + JSON.stringify(v.debug ?? null));
 			v = json(await call(B.client, 'take_photo', vArgs));
 		}
 		h.check(!v.error && v.video?.frames > 0 && v.library?.folder === 'Recordings' && v.video.width === 854 && v.video.frames === 18, '4. the teaser is filmed into the Library (480p by default on the agent page; the tour ends at its last stop: 1.5 s = 18 frames): ' + short(v.video ?? v));

@@ -495,7 +495,9 @@ async function takeVideoTool(args, opts) {
 		const { recordingState } = await import('$lib/recording/recordingStores.js');
 		// the agent page draws in software: a small film unless the AI asked for a size
 		const resolution = v.resolution !== undefined ? v.resolution : opts?.person ? undefined : '480p';
-		const override = { mode: /** @type {'timeline'} */ ('timeline'), sequence: seq.id, format, ...(resolution !== undefined ? { resolution } : {}), ...(v.fps !== undefined ? { fps: Number(v.fps) } : {}) };
+		// the film's length is the sequence's (the Recording dialog does the same when a sequence is picked)
+		const duration = Math.min(core.MAX_DURATION, Math.max(core.MIN_DURATION, Number(seq.duration) || core.MIN_DURATION));
+		const override = { mode: /** @type {'timeline'} */ ('timeline'), sequence: seq.id, format, duration, ...(resolution !== undefined ? { resolution } : {}), ...(v.fps !== undefined ? { fps: Number(v.fps) } : {}) };
 		if (videoJob && videoJob.seq !== seq.id) return { error: 'video: another sequence is being filmed (' + Math.round(videoJob.progress() * 100) + ' %); ask again when it is done' };
 		if (!videoJob) {
 			const started = await rec.startExport(override);
@@ -538,7 +540,7 @@ async function takeVideoTool(args, opts) {
 		if (!end) {
 			const pct = Math.round(job.progress() * 100);
 			const dbg = /** @type {any} */ (rec.exportDebug?.() ?? {});
-			return { filming: { sequence: seq.name, progress: pct, ...(Number.isFinite(dbg.frame) ? { frame: dbg.frame, frames: dbg.frames } : {}) }, say: 'Still filming "' + seq.name + '" (' + pct + ' %).', note: 'ask again with the same take_photo {video: {sequence}} for the result; it keeps filming meanwhile' };
+			return { filming: { sequence: seq.name, progress: pct, ...(Number.isFinite(dbg.frame) ? { frame: dbg.frame, frames: dbg.frames } : {}) }, debug: dbg, say: 'Still filming "' + seq.name + '" (' + pct + ' %).', note: 'ask again with the same take_photo {video: {sequence}} for the result; it keeps filming meanwhile' };
 		}
 		videoJob = null;
 		if (end.status === 'timeout') return { error: end.error, ...(end.debug ? { debug: end.debug } : {}) };

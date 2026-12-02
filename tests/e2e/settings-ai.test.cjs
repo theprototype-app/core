@@ -173,7 +173,7 @@ h.run(async () => {
 	// 6a ZERO CHANGE: a Worker before 89 (no `app` anywhere) — the words are Claude's, exactly as before
 	const old = await fakeRelay(P);
 	await S('S.aiAssistantHidden.set("");');
-	await P.waitForSelector('#connect-claude-button', { state: 'visible', timeout: 20000 });
+	await P.waitForSelector('#connect-claude-switch', { state: 'visible', timeout: 20000 });
 	// the AI window's Connect card points other AI apps at card 2 (find-it: the window said only "Claude")
 	await P.locator('#connect-claude-other').click();
 	await P.waitForSelector('#ai-card-in-scene', { timeout: 15000 });
@@ -181,8 +181,8 @@ h.run(async () => {
 	h.check((await pageTitle()) === 'AI' && (await inView('#ai-card-in-scene')), 'the Connect card\'s "Settings ▸ AI" link lands on card 2');
 	await closeSettings();
 	await S('S.aiAssistantHidden.set("");');
-	await P.waitForSelector('#connect-claude-button', { state: 'visible', timeout: 20000 });
-	await P.locator('#connect-claude-button').click();
+	await P.waitForSelector('#connect-claude-switch', { state: 'visible', timeout: 20000 });
+	await P.locator('#connect-claude-switch').click();
 	await h.eventually(() => connectorPhase(A), (p) => p === 'connected', 'connected', 20000);
 	const chipOld = await P.locator('#connect-claude-chip').textContent().catch(() => '');
 	h.check(/^\s*Claude connected · this tab\s*$/.test(chipOld ?? ''), `no app from the Worker: the chip reads as before (${chipOld?.trim()})`);
@@ -192,7 +192,7 @@ h.run(async () => {
 	await P.locator('#agent-log .alog-line').filter({ hasText: 'created 1 object' }).first().waitFor({ state: 'visible', timeout: 10000 });
 	const who0 = await P.locator('#agent-log .alog-who').first().textContent();
 	h.check(/Claude \(connector\)/.test(who0 ?? ''), `…and its line is "Claude (connector)" (${who0?.trim()})`);
-	await P.locator('#connect-claude-disconnect').click().catch(() => {});
+	await P.locator('#connect-claude-switch[aria-pressed="true"]').click().catch(() => {});
 	await h.eventually(() => connectorPhase(A), (p) => p === 'idle', 'disconnected', 10000);
 	await P.unrouteAll({ behavior: 'ignoreErrors' }).catch(() => {});
 
@@ -201,7 +201,7 @@ h.run(async () => {
 		connection: { id: 'L2', client: 'ChatGPT', app: 'ChatGPT', account: 'ann' },
 		connections: [{ id: 'g_2', client: 'ChatGPT', app: 'ChatGPT', scopes: ['session:read', 'session:edit'], lastUsed: NOW }]
 	});
-	await P.locator('#connect-claude-button').click();
+	await P.locator('#connect-claude-switch').click();
 	await h.eventually(() => connectorPhase(A), (p) => p === 'connected', 'connected', 20000);
 	const chip = await P.locator('#connect-claude-chip').textContent().catch(() => '');
 	h.check(/ChatGPT connected · this tab/.test(chip ?? ''), `the chip names the app (${chip?.trim()})`);
@@ -228,7 +228,7 @@ h.run(async () => {
 	const showLines = await toastLines(); // h.eventually returns nothing
 	h.check(/ChatGPT opened Explorer/.test(showLines ?? '') && !/Claude opened Explorer/.test(showLines ?? ''), `the show line names ChatGPT, not Claude (${showLines})`);
 	await S('S.showGrants.revokeGrant("panel"); S.showTool?.showToolResetForTest?.();');
-	await P.locator('#connect-claude-disconnect').click().catch(() => {});
+	await P.locator('#connect-claude-switch[aria-pressed="true"]').click().catch(() => {});
 	await h.eventually(() => connectorPhase(A), (p) => p === 'idle', 'disconnected', 10000);
 	await S('S.aiAssistantHidden.set("1");');
 

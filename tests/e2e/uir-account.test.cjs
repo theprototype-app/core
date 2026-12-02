@@ -162,8 +162,8 @@ h.run(async () => {
 	// ---- 5. Connect Claude's link + Revoke ---------------------------------------------------------------------------
 	await P.evaluate(() => /** @type {any} */ (window).__tp.test.v1.aiAssistantHidden.set(''));
 	await fakeRelay(P);
-	await P.waitForSelector('#connect-claude-button', { state: 'visible', timeout: 20000 });
-	await P.locator('#connect-claude-button').click();
+	await P.waitForSelector('#connect-claude-switch', { state: 'visible', timeout: 20000 });
+	await P.locator('#connect-claude-switch').click();
 	await h.eventually(() => connectorPhase(A), (p) => p === 'connected', 'connected', 20000);
 	await P.locator('#connect-claude-keep-open .cc-link').click();
 	await P.waitForSelector('#ai-card-in-scene #connected-apps-settings [data-app="g_1"]', { timeout: 15000 });

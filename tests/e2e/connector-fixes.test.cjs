@@ -29,7 +29,7 @@ h.run(async () => {
 	await A.page.evaluate(() => window.__tp.test.v1.aiAssistantHidden.set(''));
 	const relay = await fakeRelay(A.page);
 	await installProvider(A.page);
-	await A.page.locator('#connect-claude-button').click();
+	await A.page.locator('#connect-claude-switch').click();
 	await h.eventually(() => connectorPhase(A), (p) => p === 'connected', 'connected', 15000);
 	let seq = 0;
 	const call = async (tool, args = {}, scope = 'edit', timeout = 60000) => {
@@ -443,7 +443,7 @@ h.run(async () => {
 	await C.page.evaluate(() => window.__tp.test.v1.aiAssistantHidden.set(''));
 	const relayC = await fakeRelay(C.page);
 	await installProvider(C.page);
-	await C.page.locator('#connect-claude-button').click();
+	await C.page.locator('#connect-claude-switch').click();
 	await h.eventually(() => connectorPhase(C), (x) => x === 'connected', 'the second tab connects', 30000);
 	// what a tab left open across a release meets: chunks it has not loaded yet are gone. Built chunk names are hashes,
 	// so everything after the connect is refused, not one file by name

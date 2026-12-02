@@ -30,7 +30,7 @@ h.run(async () => {
 		const t0 = Date.now();
 		while (Date.now() - t0 < 4000 && (await connectorPhase(A)) !== 'connected') await page.waitForTimeout(250);
 		if ((await connectorPhase(A)) !== 'connected') {
-			const btn = page.locator('#connect-claude-button');
+			const btn = page.locator('#connect-claude-switch');
 			await btn.waitFor({ state: 'visible', timeout: 30000 });
 			await btn.click();
 		}

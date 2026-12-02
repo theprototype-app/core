@@ -3,15 +3,17 @@
 // connector-* suites; no server and no Worker are needed.
 const RELAY = 'wss://relay.connector.test/mcp/tab/R1';
 
-/** install a fake connector provider (the cloud plugin's half) on a page */
-async function installProvider(page, grants = [{ id: 'g_1', client: 'Claude', scopes: ['session:read', 'session:edit'], lastUsed: Date.now() }]) {
+/** install a fake connector provider (the cloud plugin's half) on a page. ai-window-wording: `replaces` plays the DO's
+ *  answer when ANOTHER tab of the account holds the link (a resume of this tab never replaces, as on the real DO);
+ *  a test may flip window.__connectorFake.replaces later. */
+async function installProvider(page, grants = [{ id: 'g_1', client: 'Claude', scopes: ['session:read', 'session:edit'], lastUsed: Date.now() }], replaces = false) {
 	await page.evaluate(
-		({ relay, grants }) => {
-			window.__connectorFake = { revoked: [], pairs: [] };
+		({ relay, grants, replaces }) => {
+			window.__connectorFake = { revoked: [], pairs: [], replaces };
 			window.__tp.test.v1.cloudHooks.setConnectorProvider({
 				pair: async ({ resume }) => {
 					window.__connectorFake.pairs.push(resume ?? null);
-					return { wsUrl: relay, pairingToken: 'tpp_e2e_' + window.__connectorFake.pairs.length, expiresAt: Date.now() + 60000, replaces: false, connections: grants };
+					return { wsUrl: relay, pairingToken: 'tpp_e2e_' + window.__connectorFake.pairs.length, expiresAt: Date.now() + 60000, replaces: !!window.__connectorFake.replaces && !resume, connections: grants };
 				},
 				connections: async () => ({ connections: grants.filter((g) => !window.__connectorFake.revoked.includes(g.id)), tab: { linked: true } }),
 				revoke: async (id) => void window.__connectorFake.revoked.push(id),
@@ -19,7 +21,7 @@ async function installProvider(page, grants = [{ id: 'g_1', client: 'Claude', sc
 				account: () => ({ signedIn: true, name: 'ann' })
 			});
 		},
-		{ relay: RELAY, grants }
+		{ relay: RELAY, grants, replaces }
 	);
 }
 

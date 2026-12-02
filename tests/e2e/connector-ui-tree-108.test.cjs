@@ -364,7 +364,8 @@ h.run(async () => {
 	}
 	for (const madeUp of [
 		'settings#settings-done',
-		'assistant#connect-claude-button',
+		'assistant#connect-claude-switch',
+		'assistant#connect-claude-use-tab',
 		'assistant#ai-header-signin',
 		'chat#connect-claude',
 		'inspector#settings-search',

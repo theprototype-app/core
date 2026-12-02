@@ -109,10 +109,11 @@
 			{#if signIn}
 				<Button id="connect-claude-signin" variant="secondary" size="sm" onclick={requestSignIn}>Sign in to connect</Button>
 			{:else}
-				<span class="cc-switch">
+				<!-- the word and the switch are one press target (a label for the button): 32 px, 44 px on touch -->
+				<label class="cc-switch" for="connect-claude-switch">
 					<span class="cc-sw-label" aria-hidden="true">{live ? 'On' : 'Off'}</span>
 					<Toggle id="connect-claude-switch" checked={live} labelledby="connect-claude-title" describedby="connect-claude-status" title={live ? 'AI building: on' : 'AI building: off'} onchange={toggle} />
-				</span>
+				</label>
 			{/if}
 		</div>
 		{#if welcome}
@@ -243,6 +244,14 @@
 		display: inline-flex;
 		align-items: center;
 		gap: 6px;
+		min-height: 32px;
+		padding-left: 6px;
+		cursor: pointer;
+	}
+	@media (pointer: coarse) {
+		.cc-switch {
+			min-height: 44px;
+		}
 	}
 	.cc-sw-label {
 		font-size: var(--fs-section);

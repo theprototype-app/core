@@ -45,7 +45,7 @@ h.run(async () => {
 	await h.connect(B, A);
 	const relay = await fakeRelay(A.page);
 	await installProvider(A.page);
-	const button = A.page.locator('#connect-claude-button');
+	const button = A.page.locator('#connect-claude-switch');
 	await button.waitFor({ state: 'visible', timeout: 10000 });
 	h.check(true, 'a signed-in cloud build shows Connect Claude in the AI window');
 
@@ -158,7 +158,7 @@ h.run(async () => {
 	// ---- B5: Disconnect stops an in-flight call -------------------------------------------------------
 	relay.call('w1', 'wait_for_edit', { timeout_ms: 60000 });
 	await A.page.waitForTimeout(500);
-	await A.page.locator('#connect-claude-disconnect').click();
+	await A.page.locator('#connect-claude-switch[aria-pressed="true"]').click();
 	await h.eventually(() => connectorPhase(A), (p) => p === 'idle', 'Disconnect → idle', 10000);
 	const bye = relay.frames.some((x) => x.f.type === 'bye');
 	h.check(bye, 'Disconnect says bye to the DO');
@@ -210,12 +210,12 @@ h.run(async () => {
 			window.__tp.test.v1.toastsInDrawerOnly.set(true);
 			window.__tp.test.v1.aiAssistantHidden.set('');
 		});
-		const b = P.page.locator('#connect-claude-button');
+		const b = P.page.locator('#connect-claude-switch');
 		await b.waitFor({ state: 'visible', timeout: 15000 }).catch(() => {});
 		const box = await b.boundingBox();
 		// pressable = the button itself is what a tap at its centre reaches (nothing parked over it)
 		const hit = box
-			? await P.page.evaluate(([x, y]) => !!document.elementFromPoint(x, y)?.closest('#connect-claude-button'), [box.x + box.width / 2, box.y + box.height / 2])
+			? await P.page.evaluate(([x, y]) => !!document.elementFromPoint(x, y)?.closest('#connect-claude-switch'), [box.x + box.width / 2, box.y + box.height / 2])
 			: false;
 		h.check(!!box && box.x >= 0 && box.x + box.width <= viewport.width && box.height >= 32 && hit, `N6 ${name}: Connect Claude is on screen and pressable (${JSON.stringify(box)}, hit ${hit})`);
 		await P.page.screenshot({ path: require('path').join(process.env.E2E_OUT || 'test-results/86-b', `n6-${name}.png`) }).catch(() => {});

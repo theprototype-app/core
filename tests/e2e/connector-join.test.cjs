@@ -28,7 +28,7 @@ h.run(async () => {
 	});
 	const relay = await fakeRelay(B.page);
 	await installProvider(B.page);
-	await B.page.locator('#connect-claude-button').click();
+	await B.page.locator('#connect-claude-switch').click();
 	await h.eventually(() => connectorPhase(B), (p) => p === 'connected', 'B connected to Claude', 15000);
 	const hello = relay.frames.find((x) => x.f.type === 'hello')?.f;
 	h.check(hello?.tools?.includes('join_session') && !hello.tools.includes('connect'), `the tab answers join_session, not the CLI connect (${hello?.tools?.length} tools)`);

@@ -101,7 +101,7 @@ h.run(async () => {
 
 	const relay = await fakeRelay(pa);
 	await installProvider(pa);
-	await pa.locator('#connect-claude-button').click();
+	await pa.locator('#connect-claude-switch').click();
 	await h.eventually(() => connectorPhase(A), (p) => p === 'connected', 'connected', 30000);
 	const hello = relay.frames.find((x) => x.f.type === 'hello')?.f;
 	for (const t of ['list_sequences', 'create_sequence', 'edit_sequence', 'list_clips', 'play_clip', 'key_object', 'edit_clip', 'show_timeline'])

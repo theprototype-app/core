@@ -88,7 +88,7 @@ const STATE = process.env.BATTERY_STATE || path.join(process.env.XDG_STATE_HOME 
  * @typedef {{ rc: number|null, secs: number, pass: number, fail: number, last: string, fps: string[], skip?: string, skipSaid?: string, tiers?: string[], notRun?: { what: string, tier: string }[], notRunRed?: { what: string, tier: string }[] }} Attempt
  * @typedef {{ name: string, status: 'pass'|'flaky'|'red'|'gone'|'host-skip'|'skip', first: Attempt, retry?: Attempt, fps: string[], builtSkip?: string }} DeskResult
  * @typedef {{ suite: string, why: string, only?: string[] }} HostSkip
- * @typedef {{ name: string, root: string, commit: string, sha?: string|null, dirty?: boolean, tree?: string, desk?: string, slot: string, started: string, secs: number, results: DeskResult[], hostSkip?: { platform: string, suites: HostSkip[] }, builtLeft?: string[], compatLeft?: string[], sectionsNotRun?: number }} DeskRun
+ * @typedef {{ name: string, root: string, commit: string, sha?: string|null, dirty?: boolean, tree?: string, desk?: string, slot: string, started: string, secs: number, results: DeskResult[], hostSkip?: { platform: string, suites: HostSkip[] }, builtLeft?: string[], compatLeft?: string[], sectionsNotRun?: number, pass?: string }} DeskRun
  * `commit` is for reading (git describe, or BATTERY_COMMIT); `sha` + `dirty` + `tree` are what runs are merged by (runKey)
  * @typedef {{ tag: string, commit: string, sha?: string|null, dirty?: boolean, tree?: string|null, desks?: string[], made: string, runs: string[], suites: Record<string, { status: string, fps: string[] }> }} Baseline
  */
@@ -623,6 +623,10 @@ function builtPick(b, argv, names) {
 	const compat = argv.includes('--compat');
 	if (only && none) throw new Error('--built-only and --no-built: one run is either the built-app pass or the rest, not both');
 	if (compat && (only || none)) throw new Error('--compat and --built-only / --no-built: one run is one pass');
+	// S2 (claude:9 on #814): the production proof is a pass of its own: only desk.production, against the live site, E2E_TIER=production
+	const prod = argv.includes('--production');
+	if (prod && (only || none || compat)) throw new Error('--production and --built-only / --no-built / --compat: one run is one pass');
+	if (prod) return { names: names.filter((n) => (b.desk?.production ?? []).includes(n)), leftBuilt: [] };
 	const known = new Set(deskEntries(b).map(([n]) => n));
 	// desk.built-serve (stale-deploy-swap) needs the build too, and serves it itself on a port of its own
 	const built = new Set([...(b.desk?.built ?? []), ...(b.desk?.['built-serve'] ?? [])]);
@@ -669,6 +673,47 @@ function sectionsRan(runs) {
 		? `sections: ${missing.length} of ${owed.size} did NOT run in any tier: ${missing.map((s) => `${s.suite}: ${s.what} (runs in ${s.tier})`).join('; ')}`
 		: `sections: every section ran in at least one tier (${owed.size} left to another tier, each ran there)`;
 	return { line, missing };
+}
+
+/** the pass a run is (S1 closing gate): `built` (--built-only), `compat` (--compat), `production` (--production), else `dev` @param {string[]} argv */
+function passOf(argv) {
+	return argv.includes('--built-only') ? 'built' : argv.includes('--compat') ? 'compat' : argv.includes('--production') ? 'production' : 'dev';
+}
+
+/**
+ * THE CLOSING GATE (claude:9 S1 on #814, 2 Dec): a not-run section is rc 0 + `sections not run: N` in a pass that is
+ * not its tier, which is only acceptable because THIS gate always runs: every `run` / `queue` summary computes it over
+ * the release's runs (every record of the same commit in its --out dir) and BATTERY-DONE carries its line.
+ *  - every owed section ran in a run of its tier: `sections: all ran in a tier` (green);
+ *  - a section is owed to a pass that has not run into this --out yet (built / compat that a record left to it, or the
+ *    production proof after deploy): `sections: OPEN ...`, not red here; the closing pass (the one that pays it) is;
+ *  - a section owed to a tier no pending pass pays (gpu, deck-local, or a built / compat / production pass that ran
+ *    and did not run it): RED, the pass exits 1. A suite line `ALL PASS; sections not run: N` is never quoted as green
+ *    without this line. Pure.
+ * @param {DeskRun[]} runs @returns {{ line: string, red: boolean, open: boolean }}
+ */
+function sectionsGate(runs) {
+	const { missing } = sectionsRan(runs);
+	const owed = notRunOf(runs.flatMap((r) => r.results)).length;
+	if (!missing.length) return { line: `sections: all ran in a tier (${owed} left to another tier, each ran there; ${runs.length} run(s))`, red: false, open: false };
+	const passes = new Set(runs.map((r) => r.pass ?? 'dev'));
+	const due = new Set(['production']);
+	for (const r of runs) {
+		if (r.builtLeft?.length) due.add('built');
+		if (r.compatLeft?.length) due.add('compat');
+	}
+	const pending = [...due].filter((t) => !passes.has(t));
+	const waits = missing.filter((s) => pending.includes(s.tier));
+	const reds = missing.filter((s) => !pending.includes(s.tier));
+	const list = (/** @type {typeof missing} */ l) => l.map((s) => `${s.suite}: ${s.what} (runs in ${s.tier})`).join('; ');
+	if (reds.length) return { line: `sections: RED, ${reds.length} ran in NO tier: ${list(reds)}${waits.length ? `; ${waits.length} more owed to the ${[...new Set(waits.map((s) => s.tier))].join(' / ')} pass` : ''}`, red: true, open: false };
+	return { line: `sections: OPEN, ${waits.length} owed to the ${[...new Set(waits.map((s) => s.tier))].join(' / ')} pass, not run into this --out yet (the pass that pays them closes the gate): ${list(waits)}`, red: false, open: true };
+}
+
+/** the release's runs a summary's gate reads: every record in `out` of the same commit (and tree sha when both have one) @param {string} out @param {DeskRun} rec */
+function gateRuns(out, rec) {
+	const others = fs.existsSync(out) ? readRuns([out]).filter((r) => r.name !== rec.name && r.commit === rec.commit && (!r.sha || !rec.sha || r.sha === rec.sha)) : [];
+	return [...others, rec];
 }
 
 /** the one line a run prints for the suites it leaves to the compat pass @param {string[]} names */
@@ -725,6 +770,7 @@ async function run(argv) {
 	if (argv.includes('--dry-run')) return dryRun('run', names, skipped, platform, leftBuilt);
 	// the pass is the run's tier (h.sectionNotRun): a section of THIS tier that cannot run is red here, rc 2
 	if (argv.includes('--built-only')) process.env.BATTERY_TIER = 'built';
+	if (argv.includes('--production')) process.env.BATTERY_TIER = 'production';
 	if (argv.includes('--compat')) await serveCompat(b, names, root);
 	const name = opt(argv, '--name') || `${tier ? `t${tier}` : h ? 'half' : 'run'}${h ? h.toUpperCase() : ''}`;
 	const out = path.resolve(opt(argv, '--out') || process.env.BATTERY_OUT || path.join(root, 'test-results', 'battery'));
@@ -794,7 +840,7 @@ async function run(argv) {
 	// a host-skipped suite never ran: a row in <name>.json, none in the outcome log (it is no evidence of flakiness)
 	for (const s of skipped) results.set(s.suite, hostSkipResult(s, platform));
 	/** @type {DeskRun} */
-	const rec = { name, root, commit, sha, dirty, tree, desk, slot, started, secs: Math.round((Date.now() - t0) / 1000), results: [...results.values()], ...(skipped.length ? { hostSkip: { platform, suites: skipped } } : {}), ...(leftBuilt.length ? { builtLeft: leftBuilt } : {}), ...(leftCompat.length ? { compatLeft: leftCompat } : {}), sectionsNotRun: notRunOf([...results.values()]).length };
+	const rec = { name, root, commit, sha, dirty, tree, desk, slot, started, secs: Math.round((Date.now() - t0) / 1000), results: [...results.values()], ...(skipped.length ? { hostSkip: { platform, suites: skipped } } : {}), ...(leftBuilt.length ? { builtLeft: leftBuilt } : {}), ...(leftCompat.length ? { compatLeft: leftCompat } : {}), sectionsNotRun: notRunOf([...results.values()]).length, pass: passOf(argv) };
 	fs.writeFileSync(path.join(out, `${name}.json`), JSON.stringify(rec, null, 1));
 	const all = [...results.values()];
 	const n = (/** @type {string} */ s) => all.filter((r) => r.status === s).length;
@@ -808,15 +854,17 @@ async function run(argv) {
 	const skips = all.filter((r) => r.status === 'skip');
 	const sk = skips.length ? `, ${skips.length} skip (${skips.map((r) => r.name).join(' ')})` : '';
 	const snr = notRunOf(all).length;
-	const summary = `BATTERY-DONE ${name} @${commit} ${slot}: ${all.length} suites, ${n('pass')} green, ${n('flaky')} flaky, ${redNames.length} red${redNames.length ? ` (${redNames.join(' ')})` : ''}, ${n('gone')} gone${hs}${sk}${snr ? `, sections not run: ${snr}` : ''}, ${Math.round(rec.secs / 60)} min${vs} -> ${path.join(out, name + '.json')}`;
+	const gate = sectionsGate(gateRuns(out, rec));
+	const summary = `BATTERY-DONE ${name} @${commit} ${slot}: ${all.length} suites, ${n('pass')} green, ${n('flaky')} flaky, ${redNames.length} red${redNames.length ? ` (${redNames.join(' ')})` : ''}, ${n('gone')} gone${hs}${sk}${snr ? `, sections not run: ${snr}` : ''}, ${Math.round(rec.secs / 60)} min${vs} -> ${path.join(out, name + '.json')} · ${gate.line}`;
 	for (const l of hostLines(platform, skipped)) say(l);
 	if (leftBuilt.length) say(builtLine(leftBuilt));
 	if (leftCompat.length) say(compatLine(leftCompat));
 	if (skips.length) say(skipLine(skips.map((r) => ({ name: r.name, why: skipWhy(r) }))));
 	if (builtSkips.length) say(builtSkipLine(builtSkips.map((r) => ({ name: r.name, why: r.builtSkip || 'skipped' }))));
+	say(gate.line);
 	say(summary);
 	fs.writeFileSync(path.join(out, `${name}.done`), summary + '\n');
-	process.exit(redNames.length ? 1 : 0);
+	process.exit(redNames.length || gate.red ? 1 : 0);
 }
 
 // ---------------------------------------------------------------- the queue
@@ -1061,6 +1109,7 @@ async function queueCmd(argv) {
 	const slotCmd = opt(argv, '--slot') ?? process.env.BATTERY_SLOT_CMD ?? DEFAULT_SLOT;
 	const tier = opt(argv, '--tier');
 	if (argv.includes('--compat')) throw new Error('--compat is a run, not a queue: the old builds it serves answer on this machine only (run --compat)');
+	if (argv.includes('--production')) throw new Error('--production is a run, not a queue: a handful of suites against the live site (run --production)');
 	const { names: picked, sel, skipped, platform, leftBuilt, leftCompat } = pickSuites(b, argv, null);
 	if (argv.includes('--dry-run')) return dryRun('queue', longestFirst(b, picked), skipped, platform, leftBuilt);
 	const name = opt(argv, '--name') || (tier ? `t${tier}` : 'queue');
@@ -1268,7 +1317,7 @@ async function queueCmd(argv) {
 	const all = [...ran, ...skipped.map((s) => hostSkipResult(s, platform))];
 	const slotList = [...new Set(Object.values(slots))].join(',') || '-';
 	/** @type {DeskRun} */
-	const rec = { name, root, commit, sha, dirty, tree, desk, slot: `queue:${slotList}`, started, secs: Math.round((Date.now() - t0) / 1000), results: all, ...(skipped.length ? { hostSkip: { platform, suites: skipped } } : {}), ...(leftBuilt.length ? { builtLeft: leftBuilt } : {}), ...(leftCompat.length ? { compatLeft: leftCompat } : {}), sectionsNotRun: notRunOf(all).length };
+	const rec = { name, root, commit, sha, dirty, tree, desk, slot: `queue:${slotList}`, started, secs: Math.round((Date.now() - t0) / 1000), results: all, ...(skipped.length ? { hostSkip: { platform, suites: skipped } } : {}), ...(leftBuilt.length ? { builtLeft: leftBuilt } : {}), ...(leftCompat.length ? { compatLeft: leftCompat } : {}), sectionsNotRun: notRunOf(all).length, pass: passOf(argv) };
 	if (!argv.includes('--keep-trees')) for (let i = 1; i <= nWorkers + ownWorkers; i++) fs.rmSync(workerTree(i), { recursive: true, force: true });
 	if (!complete) fs.writeFileSync(path.join(out, `${name}.partial`), JSON.stringify(rec, null, 1));
 	else {
@@ -1285,15 +1334,18 @@ async function queueCmd(argv) {
 	const hs = `${skipped.length - nOnly ? `, ${skipped.length - nOnly} host-skip` : ''}${nOnly ? `, ${nOnly} host-only` : ''}`;
 	const skips = all.filter((r) => r.status === 'skip');
 	const sk = skips.length ? `, ${skips.length} skip (${skips.map((r) => r.name).join(' ')})` : '';
-	const summary = `${head} ${name} @${commit} queue x${nWorkers} (${slotList}): ${all.length} suites, ${n('pass')} green, ${n('flaky')} flaky, ${reds.length} red${reds.length ? ` (${reds.join(' ')})` : ''}, ${n('gone')} gone${hs}${sk}, ${Math.round(rec.secs / 60)} min${vs} -> ${path.join(out, `${name}.${complete ? 'json' : 'partial'}`)}`;
+	const snr = rec.sectionsNotRun ?? 0;
+	const gate = sectionsGate(gateRuns(out, rec));
+	const summary = `${head} ${name} @${commit} queue x${nWorkers} (${slotList}): ${all.length} suites, ${n('pass')} green, ${n('flaky')} flaky, ${reds.length} red${reds.length ? ` (${reds.join(' ')})` : ''}, ${n('gone')} gone${hs}${sk}${snr ? `, sections not run: ${snr}` : ''}, ${Math.round(rec.secs / 60)} min${vs} -> ${path.join(out, `${name}.${complete ? 'json' : 'partial'}`)} · ${gate.line}`;
 	for (const l of hostLines(platform, skipped)) say(l);
 	if (leftBuilt.length) say(builtLine(leftBuilt));
 	if (leftCompat.length) say(compatLine(leftCompat));
 	if (skips.length) say(skipLine(skips.map((r) => ({ name: r.name, why: skipWhy(r) }))));
 	if (builtSkips.length) say(builtSkipLine(builtSkips.map((r) => ({ name: r.name, why: r.builtSkip || 'skipped' }))));
+	say(gate.line);
 	say(summary);
 	fs.writeFileSync(path.join(out, `${name}.done`), summary + '\n');
-	process.exit(!complete ? 2 : reds.length ? 1 : 0);
+	process.exit(!complete ? 2 : reds.length || gate.red ? 1 : 0);
 }
 
 /** One worker, on its slot: asks for a suite, runs it, sends the result and the log back. @param {string[]} argv */
@@ -2110,9 +2162,10 @@ if (require.main === module) {
 			// node scripts/ci/battery-desk.cjs sections <out-dir|run.json>... : the int's gate line, exit 1 when a section ran nowhere
 			const files = argv.flatMap((d) => (d.endsWith('.json') ? [d] : fs.readdirSync(d).filter((f) => /^[^.]+\.json$/.test(f) && !f.includes('worker')).map((f) => path.join(d, f))));
 			const runs = files.map((f) => JSON.parse(fs.readFileSync(f, 'utf8'))).filter((r) => Array.isArray(r?.results));
-			const { line, missing } = sectionsRan(runs);
-			console.log(line);
-			process.exit(missing.length ? 1 : 0);
+			// the closing check by hand: OPEN counts as red here (a pass that pays a section has not run)
+			const g = sectionsGate(runs);
+			console.log(g.line);
+			process.exit(g.red || g.open ? 1 : 0);
 		}
 		else if (cmd === 'coverage') {
 			const c = coverage(/** @type {DeskBattery} */ (load()), e2eFiles());
@@ -2137,4 +2190,4 @@ if (require.main === module) {
 	}
 }
 
-module.exports = { compatEnv, compatTags, runTiersOf, notRunOf, sectionsRan, compatLine, identityOf, ownChanges, runKey, oneTree, deskId, buildId, keyText, skipOf, statusOf, skipLine, builtSkipsRed, builtSkipLine, servePortUrl, builtPick, builtLine, attemptOk, makeQueue, longestFirst, treeId, linkTree, resumeFrom, normalise, fingerprints, classify, coverage, e2eFiles, deskEntries, half, pickSuites, hostSkips, hostSkipLine, hostLines, hostOnlyLine, buildMap, formatMap, parseMap, selectTiers, readCoverage, changeOf, lockChanges, suiteRequires, releaseCheck };
+module.exports = { compatEnv, compatTags, runTiersOf, notRunOf, sectionsRan, sectionsGate, passOf, compatLine, identityOf, ownChanges, runKey, oneTree, deskId, buildId, keyText, skipOf, statusOf, skipLine, builtSkipsRed, builtSkipLine, servePortUrl, builtPick, builtLine, attemptOk, makeQueue, longestFirst, treeId, linkTree, resumeFrom, normalise, fingerprints, classify, coverage, e2eFiles, deskEntries, half, pickSuites, hostSkips, hostSkipLine, hostLines, hostOnlyLine, buildMap, formatMap, parseMap, selectTiers, readCoverage, changeOf, lockChanges, suiteRequires, releaseCheck };

@@ -10,7 +10,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 const require = createRequire(import.meta.url);
-const { runTiersOf, compatEnv, compatTags, sectionsRan, notRunOf } = require('../../scripts/ci/battery-desk.cjs');
+const { runTiersOf, compatEnv, compatTags, sectionsRan, sectionsGate, passOf, notRunOf } = require('../../scripts/ci/battery-desk.cjs');
 const { counts } = require('../../scripts/ci/battery.cjs');
 
 /** run a three-line suite that calls h.sectionNotRun under E2E_TIER @param {string} call @param {string} tier */
@@ -91,6 +91,41 @@ describe('sectionsRan: the int gate line', () => {
 			expect(r.missing).toEqual([{ suite: 's', what: 'mid-move angle', tier: 'gpu' }]);
 			expect(r.line).toBe('sections: 1 of 1 did NOT run in any tier: s: mid-move angle (runs in gpu)');
 		}
+	});
+});
+
+// S1 (claude:9 full read of #814): the closing gate every run / queue summary carries; red-capable.
+describe('sectionsGate: the closing gate in BATTERY-DONE', () => {
+	const at = (/** @type {any} */ x) => ({ rc: 0, secs: 1, pass: 1, fail: 0, last: '', fps: [], ...x });
+	const owe = (/** @type {string} */ tier, /** @type {any} */ extra = {}) => ({ name: 'dev', pass: 'dev', ...extra, results: [{ name: 's', first: at({ tiers: [], notRun: [{ what: 'sec 9', tier }] }) }] });
+	it('the pass flags', () => {
+		expect([passOf(['--built-only']), passOf(['--compat']), passOf(['--production']), passOf(['--half', 'A'])]).toEqual(['built', 'compat', 'production', 'dev']);
+	});
+	it('nothing owed, or owed and paid by its tier: green', () => {
+		expect(sectionsGate([{ name: 'a', results: [{ name: 's', first: at({}) }] }])).toMatchObject({ red: false, open: false });
+		const paid = { name: 'b', pass: 'built', results: [{ name: 's', first: at({ tiers: ['built'] }) }] };
+		const g = sectionsGate([owe('built', { builtLeft: ['s'] }), paid]);
+		expect(g).toMatchObject({ red: false, open: false });
+		expect(g.line).toMatch(/^sections: all ran in a tier \(1 left/);
+	});
+	it('owed to a built pass that has not run into the --out yet: OPEN, not red', () => {
+		const g = sectionsGate([owe('built', { builtLeft: ['s'] })]);
+		expect(g).toMatchObject({ red: false, open: true });
+		expect(g.line).toContain('OPEN, 1 owed to the built pass');
+	});
+	it('the built pass ran and did not pay it: RED (the closing pass)', () => {
+		const built = { name: 'b', pass: 'built', results: [{ name: 'x', first: at({ tiers: ['built'] }) }] };
+		const g = sectionsGate([owe('built', { builtLeft: ['s'] }), built]);
+		expect(g.red).toBe(true);
+		expect(g.line).toBe('sections: RED, 1 ran in NO tier: s: sec 9 (runs in built)');
+	});
+	it('gpu / deck-local: no pass pays them later, so a run without that tier is red at once', () => {
+		for (const t of ['gpu', 'deck-local']) expect(sectionsGate([owe(t)]).red).toBe(true);
+	});
+	it('production: OPEN until the production proof runs into the --out, then red if it did not pay', () => {
+		expect(sectionsGate([owe('production')])).toMatchObject({ red: false, open: true });
+		const prod = { name: 'p', pass: 'production', results: [{ name: 'x', first: at({ tiers: ['production'] }) }] };
+		expect(sectionsGate([owe('production'), prod]).red).toBe(true);
 	});
 });
 

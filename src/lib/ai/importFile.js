@@ -24,7 +24,7 @@
 // line with per-line Undo in the AI assistant window.
 
 import { get } from 'svelte/store';
-import { broughtIsShared, broughtSentence } from '$lib/broughtFilesCore.js';
+import { broughtIsShared, broughtSentence } from './broughtSentence.js';
 import { sniffFont } from '$lib/text3dCore.js';
 import { objectsGroup, pokeScene } from '../../stores/sceneStore.js';
 import { peers, userdata } from '../../stores/appStore.js';

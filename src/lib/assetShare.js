@@ -1,6 +1,6 @@
 import { get, writable } from 'svelte/store';
 import { peers, showToast, userdata } from '../stores/appStore';
-import { sharerStamp } from './shareDownload';
+import { sharerStamp } from './sharerStamp.js';
 import {
 	explorerFolders,
 	explorerItems,

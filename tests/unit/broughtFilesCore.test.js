@@ -1,6 +1,7 @@
 // Library sharing hardening: a file an app brings into the library follows the same rule as a file a person adds.
 import { describe, it, expect } from 'vitest';
-import { broughtVerdict, broughtSentence, broughtIsShared } from '../../src/lib/broughtFilesCore.js';
+import { broughtVerdict } from '../../src/lib/broughtFilesCore.js';
+import { broughtSentence, broughtIsShared } from '../../src/lib/ai/broughtSentence.js';
 
 const SETTINGS = ['ask', 'always', 'never'];
 

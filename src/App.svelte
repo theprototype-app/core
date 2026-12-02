@@ -86,7 +86,7 @@
   import PlayNotices from './components/play/PlayNotices.svelte' // mac-play-notices (was mac-play-stop-walls' WorldHeldNotice)
   import PlayBanner from './components/play/PlayBanner.svelte'
   import MomentHost from './components/moment/MomentHost.svelte' // 95 SM1/SM2: Share a moment (buffer + preview load lazily)
-  import CommandPalette from './components/menu/CommandPalette.svelte'
+  import CommandPalette from './components/menu/CommandPaletteLazy.svelte' // boot-diet-190: loaded on first open
   import TouchPlayControls from './components/play/TouchPlayControls.svelte'
   import DrawToolbar from './components/menu/DrawToolbar.svelte'
   import { vectorTool, vectorEditObject } from '$lib/vector/vectorGate.js' // 64-vector (boot leaf)
@@ -235,6 +235,11 @@ import { startMusicToolbox } from './lib/musicToolbox'
   import PlaceDragOverlay from './components/menu/PlaceDragOverlay.svelte'
   // W9: the pref that decides whether the bottom dock RESIZES the viewport (default)
   // or overlays it. A local view preference — see the .viewport style below.
+  // the transform gizmo, static in the editor boot: a press right after boot never waits (boot-diet-190);
+  // Scene mounts it from this holder, /play loads it lazily
+  import GizmoControls from './components/GizmoControls.svelte'
+  import { gizmoComponent } from '$lib/gizmo/gizmoComponent.js'
+  gizmoComponent.set(GizmoControls)
   import { viewPrefs } from '$lib/viewPrefs'
 
   // before children mount: node components/effects must exist when the

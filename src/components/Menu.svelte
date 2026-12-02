@@ -60,7 +60,15 @@
 	import AnnotationMarkers from './menu/AnnotationMarkers.svelte';
 	import MeasureLabels from './menu/MeasureLabels.svelte'; // 47 M1
 	import KnifeOverlay from './menu/KnifeOverlay.svelte';
-	import GizmoOrientChip from './menu/GizmoOrientChip.svelte'; // the orientation control on the gizmo itself
+	// the orientation control on the gizmo itself: loaded with the gizmo's actions when the first object is
+	// selected (a gizmo can show only then), not at boot (boot-diet-190)
+	import { selectedObjects as gizmoSelection } from '../stores/sceneStore';
+	import { warmOrientation } from '$lib/gizmo/orientationLazy.js';
+	let GizmoOrientChip: any = $state(null);
+	$effect(() => {
+		if (GizmoOrientChip || !$gizmoSelection?.length) return;
+		Promise.all([import('./menu/GizmoOrientChip.svelte'), warmOrientation()]).then(([m]) => (GizmoOrientChip = m.default));
+	});
 	import NotesDrawer from './menu/NotesDrawer.svelte';
 	import LayoutsMenu from './menu/LayoutsMenu.svelte'; // 37 R14
 	// 21-H2: Library.svelte is GONE. It was a SECOND home for prefabs, and it was
@@ -142,7 +150,7 @@
 <!-- 47 M1: measure dimension labels (screen-space, local) -->
 <MeasureLabels />
 <KnifeOverlay />
-<GizmoOrientChip />
+{#if GizmoOrientChip}<GizmoOrientChip />{/if}
 <AnnotationPopover />
 <NotesDrawer />
 <LayoutsMenu />

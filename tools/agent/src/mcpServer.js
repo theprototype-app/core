@@ -227,8 +227,9 @@ export function createBridgeServer(opts) {
 				// 108 V1: view uv takes uv {slot, show}
 				// 110: the picture fallbacks ride as they are (the page checks them and says what is wrong)
 				const extra = { ...(a.hud === true ? { hud: true } : {}), ...(typeof a.avatars === 'boolean' ? { avatars: a.avatars } : {}), ...(a.uv && typeof a.uv === 'object' ? { uv: a.uv } : {}), ...(a.shading !== undefined ? { shading: a.shading } : {}), ...(a.projection !== undefined ? { projection: a.projection } : {}), ...(a.dims === true ? { dims: true } : {}), ...(a.selection === true ? { selection: true } : {}), ...(a.only !== undefined ? { only: a.only } : {}) };
-				const shot = await engine.screenshot({ view, uuid, uuids, from, camera, aspect, zoom, margin, size, subject, ...(postEffects ? { postEffects } : {}), ...extra });
+				const shot = await engine.screenshot({ view, uuid, uuids, from, camera, aspect, zoom, margin, size, subject, ...(postEffects ? { postEffects } : {}), ...extra, ...(a.suggest !== undefined ? { suggest: a.suggest } : {}) });
 				if ('error' in shot) return textResult({ error: shot.error }, true);
+				if ('suggest' in shot) return textResult(shot.suggest);
 				/** @type {any[]} */
 				const content = [{ type: 'image', data: shot.data, mimeType: shot.mimeType || 'image/png' }];
 				if (shot.note) content.push({ type: 'text', text: shot.note });

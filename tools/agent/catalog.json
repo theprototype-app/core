@@ -369,7 +369,7 @@
 									"description": "meshes and models: shadows fall on it (on by default)"
 								},
 								"lookAt": {
-									"description": "turn it so its front (local +Z, or the front you give) faces this: a world point [x,y,z] or another object's uuid (+Y stays up; lights use aim)"
+									"description": "turn it so its front (local +Z, or the front you give) faces this: a world point [x,y,z] or another object's uuid (+Y stays up; a camera aims its lens; lights use aim)"
 								},
 								"at": {
 									"type": "object",
@@ -566,7 +566,7 @@
 									"description": "meshes and models: shadows fall on it (on by default)"
 								},
 								"lookAt": {
-									"description": "turn it so its front (local +Z, or the front you give) faces this: a world point [x,y,z] or another object's uuid (+Y stays up; lights use aim)"
+									"description": "turn it so its front (local +Z, or the front you give) faces this: a world point [x,y,z] or another object's uuid (+Y stays up; a camera aims its lens; lights use aim)"
 								},
 								"at": {
 									"type": "object",
@@ -9306,6 +9306,13 @@
 						"type": "number",
 						"description": "room around the subject: 1 touches the frame, default 1.15"
 					},
+					"suggest": {
+						"type": [
+							"integer",
+							"boolean"
+						],
+						"description": "rank n (1-8) viewpoints of uuid or the scene: data, no picture"
+					},
 					"subject": {
 						"type": "string",
 						"enum": [
@@ -15770,6 +15777,13 @@
 						"margin": {
 							"type": "number",
 							"description": "room around the subject: 1 touches the frame, default 1.15"
+						},
+						"suggest": {
+							"type": [
+								"integer",
+								"boolean"
+							],
+							"description": "rank n (1-8) viewpoints of uuid or the scene: data, no picture"
 						},
 						"subject": {
 							"type": "string",

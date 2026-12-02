@@ -340,7 +340,7 @@ export class BrowserEngine extends EventEmitter {
 	 * A PNG of the scene: tpAgent.screenshot (A5: a clean frame from a temporary camera), else
 	 * the renderer canvas as the page draws it (`fallback: true`, chrome-free but with helpers).
 	 * A refused shot answers `{error}` (the reason), with no picture.
-	 * @param {any} opts @returns {Promise<{data: string, mimeType: string, fallback?: boolean, note?: string} | {error: string}>}
+	 * @param {any} opts @returns {Promise<{data: string, mimeType: string, fallback?: boolean, note?: string} | {error: string} | {suggest: any}>}
 	 */
 	async screenshot(opts = {}) {
 		if (this.state !== 'ready' || !this.page) throw new Error('the agent page is not ready (state ' + this.state + ')');
@@ -354,6 +354,8 @@ export class BrowserEngine extends EventEmitter {
 					// mcp-diorama2 (26): a REFUSED shot (view camera with no uuid, a bad view) says why in lastShot —
 					// the reason goes back to the agent instead of a live-canvas picture it did not ask for
 					const last = typeof api.lastShot === 'function' ? api.lastShot() : null;
+					// 110-tour: suggest = ranked viewpoints as data, no picture
+					if (last && last.suggest && last.at >= asked) return { suggest: last.suggest };
 					return last && typeof last.error === 'string' && last.at >= asked ? { refused: last.error } : null;
 				}
 				if (typeof Blob !== 'undefined' && r instanceof Blob) {
@@ -370,6 +372,8 @@ export class BrowserEngine extends EventEmitter {
 			}, opts)
 			.catch((/** @type {any} */ e) => ({ error: firstLine(e) }));
 		if (viaApi && typeof viaApi.refused === 'string') return { error: viaApi.refused };
+		if (viaApi && viaApi.suggest) return { suggest: viaApi.suggest };
+		if (opts && opts.suggest !== undefined && opts.suggest !== false) return { error: viaApi?.error ?? 'suggest: this app build cannot rank viewpoints' };
 		if (viaApi && typeof viaApi.data === 'string') {
 			const m = /^data:([^;,]+)(;base64)?,/.exec(viaApi.data);
 			return m ? { data: viaApi.data.slice(m[0].length), mimeType: m[1], camera: viaApi.camera } : viaApi;

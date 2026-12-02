@@ -23,6 +23,7 @@ import { peers, userdata } from '../../stores/appStore';
 import { isEditorHelper } from '$lib/water/waterRuntime.js';
 import { planShot, viewPose, boundsOf, linearFrameToSrgb, contentSplit, CONTENT_VIEWS, frameText, planExtras, boxEdges, dimLines, dimLabel } from './screenshotCore.js';
 import { postState, renderWithPost } from './postShot.js';
+import { planSuggest, candidateViews, scoreView, rankViews, suggestAnswer, clippedRect, SUGGEST_GRID, SUGGEST_GRID_SMALL } from './viewpointCore.js';
 // 55 A7 (union): every peer draws the "AI" camera marker where this shot looked (agentLog is store-only)
 import { noteAgentView } from '$lib/agentLog';
 import { createRenderTarget, readPixels } from '../render/renderTargets.js'; // 101 F3: the one factory
@@ -74,20 +75,19 @@ function sharesInView(group, camera) {
 		if (!o.visible) continue;
 		const b = boxOf(o);
 		if (!b) continue;
-		let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity, front = 0;
+		// 110-tour (defect 7): cut the box at the near plane; a box partly behind the camera is no longer the whole frame
+		const corners = [];
 		for (let k = 0; k < 8; k++) {
-			v.set(k & 1 ? b.max[0] : b.min[0], k & 2 ? b.max[1] : b.min[1], k & 4 ? b.max[2] : b.min[2]);
-			view.copy(v).applyMatrix4(camera.matrixWorldInverse);
-			if (view.z > -camera.near) continue; // behind the camera
-			front++;
-			v.project(camera);
-			x0 = Math.min(x0, v.x); x1 = Math.max(x1, v.x); y0 = Math.min(y0, v.y); y1 = Math.max(y1, v.y);
+			view.set(k & 1 ? b.max[0] : b.min[0], k & 2 ? b.max[1] : b.min[1], k & 4 ? b.max[2] : b.min[2]).applyMatrix4(camera.matrixWorldInverse);
+			corners.push(view.toArray());
 		}
-		// a box the camera stands inside or beside fills what it can see of it: count the whole frame
-		if (front < 8 && front > 0) { x0 = Math.min(x0, -1); x1 = Math.max(x1, 1); y0 = Math.min(y0, -1); y1 = Math.max(y1, 1); }
-		if (!front) continue;
-		const w = Math.max(0, Math.min(1, x1) - Math.max(-1, x0));
-		const h = Math.max(0, Math.min(1, y1) - Math.max(-1, y0));
+		const rect = clippedRect(corners, camera.near, (p) => {
+			v.fromArray(p).applyMatrix4(camera.projectionMatrix);
+			return [v.x, v.y];
+		});
+		if (!rect) continue;
+		const w = rect[1] - rect[0];
+		const h = rect[3] - rect[2];
 		const share = (w * h) / 4;
 		if (share > 0) out.push({ name: String(o.name || o.type), share });
 	}
@@ -116,6 +116,119 @@ function underCamera(group, at) {
 		return String(root.name || root.type) + (water ? ' (water)' : root.userData?.terrain ? ' (terrain)' : '') + ', ' + Math.round(h.distance * 10) / 10 + ' m below';
 	}
 	return 'nothing (open air)';
+}
+
+/** 110-tour: a top-level object that is not a thing to look at (a camera, a light rig) @param {any} o */
+function notAProp(o) {
+	if (o.userData?.camera || o.isLight || o.isCamera || isEditorHelper(o)) return true;
+	let mesh = false;
+	o.traverse?.((/** @type {any} */ n) => {
+		if (n.isMesh && n.visible && !isEditorHelper(n)) mesh = true;
+	});
+	return !mesh;
+}
+
+/**
+ * 110-tour: screenshot {suggest: n, subject} — candidate cameras around the subject, each scored by a grid of rays
+ * (no render), the best n answered narrow. Nobody's view moves and no picture is drawn.
+ * @param {any} opts @param {any} group @param {number} fov @param {number} aspect
+ * @returns {{problem: string} | ReturnType<typeof suggestAnswer>}
+ */
+function suggestViews(opts, group, fov, aspect) {
+	const plan = planSuggest(opts);
+	if (plan.problem !== null) return { problem: plan.problem };
+	if (!group) return { problem: 'the scene is not ready' };
+	group.updateMatrixWorld(true);
+	const items = topLevelItems(group).filter((it) => {
+		const o = group.getObjectByProperty('uuid', it.uuid);
+		return o && !notAProp(o);
+	});
+	const byUuid = new Map(items.map((it) => [it.uuid, it]));
+	/** @type {Set<string>} the subject's top-level things */
+	let subjectSet;
+	let subjectName;
+	if (plan.subject.toLowerCase() === 'scene' || plan.subject.toLowerCase() === 'content') {
+		const props = items.filter((it) => it.kind === 'object');
+		subjectSet = new Set((props.length ? props : items).map((it) => it.uuid));
+		subjectName = 'the scene';
+	} else {
+		const o = group.getObjectByProperty('uuid', plan.subject);
+		if (!o) return { problem: 'subject: no object with that uuid (or "scene")' };
+		let root = o;
+		while (root.parent && root.parent !== group) root = root.parent;
+		subjectSet = new Set([root.uuid]);
+		subjectName = String(o.name || o.type);
+		if (!byUuid.has(root.uuid)) {
+			const b = boxOf(root);
+			if (!b) return { problem: 'subject: it has nothing to look at' };
+			const it = { uuid: root.uuid, name: String(root.name || root.type), kind: 'object', box: b };
+			items.push(it);
+			byUuid.set(root.uuid, it);
+		}
+	}
+	const subjectItems = items.filter((it) => subjectSet.has(it.uuid));
+	if (!subjectItems.length) return suggestAnswer([], 0, subjectName);
+	const box = {
+		min: [0, 1, 2].map((i) => Math.min(...subjectItems.map((it) => it.box.min[i]))),
+		max: [0, 1, 2].map((i) => Math.max(...subjectItems.map((it) => it.box.max[i])))
+	};
+	// the meshes rays may stop on, each mapped to its top-level thing
+	/** @type {any[]} */
+	const meshes = [];
+	/** @type {Map<any, string>} */
+	const rootOf = new Map();
+	for (const it of items) {
+		const o = group.getObjectByProperty('uuid', it.uuid);
+		o?.traverse((/** @type {any} */ n) => {
+			if (!n.isMesh || isEditorHelper(n)) return;
+			for (let p = n; p && p !== group; p = p.parent) if (!p.visible || p.userData?.camera) return;
+			meshes.push(n);
+			rootOf.set(n, it.uuid);
+		});
+	}
+	const [cols, rows] = meshes.length > 400 ? SUGGEST_GRID_SMALL : SUGGEST_GRID;
+	const groundY = Math.min(...items.filter((it) => it.kind === 'ground').map((it) => it.box.max[1]), box.min[1]);
+	const candidates = candidateViews(box, { fov, aspect, groundY });
+	const cam = new THREE.PerspectiveCamera(fov, aspect, 0.05, 2000);
+	const ray = new THREE.Raycaster();
+	const ndc = new THREE.Vector2();
+	const centre = new THREE.Vector3();
+	const scored = candidates.map((c) => {
+		cam.position.fromArray(c.position);
+		cam.up.set(0, 1, 0);
+		cam.lookAt(new THREE.Vector3().fromArray(c.target));
+		cam.updateMatrixWorld(true);
+		cam.updateProjectionMatrix();
+		/** @type {Map<string, number>} */
+		const counts = new Map();
+		for (let i = 0; i < cols; i++)
+			for (let j = 0; j < rows; j++) {
+				ndc.set(((i + 0.5) / cols) * 2 - 1, ((j + 0.5) / rows) * 2 - 1);
+				ray.setFromCamera(ndc, cam);
+				const hit = ray.intersectObjects(meshes, false)[0];
+				if (!hit) continue;
+				const u = /** @type {string} */ (rootOf.get(hit.object));
+				counts.set(u, (counts.get(u) ?? 0) + 1);
+			}
+		// a subject thing whose middle is in the frame but no ray reached it is hidden behind others
+		const hidden = [];
+		for (const it of subjectItems) {
+			if (it.kind !== 'object' || counts.get(it.uuid)) continue;
+			centre.set((it.box.min[0] + it.box.max[0]) / 2, (it.box.min[1] + it.box.max[1]) / 2, (it.box.min[2] + it.box.max[2]) / 2);
+			const inView = centre.clone().applyMatrix4(cam.matrixWorldInverse).z < -cam.near;
+			centre.project(cam);
+			if (inView && Math.abs(centre.x) <= 1 && Math.abs(centre.y) <= 1) hidden.push(it.name);
+		}
+		const hits = [...counts].map(([u, count]) => {
+			const it = /** @type {any} */ (byUuid.get(u));
+			return { name: it.name, count, subject: subjectSet.has(u), backdrop: it.kind !== 'object' };
+		});
+		const dy = c.target[1] - c.position[1];
+		const flat = Math.hypot(c.target[0] - c.position[0], c.target[2] - c.position[2]);
+		const pitchDeg = (Math.atan2(dy, flat) * 180) / Math.PI;
+		return { ...c, ...scoreView({ rays: cols * rows, hits, things: subjectItems.filter((it) => it.kind === 'object').length || subjectItems.length, hidden, pitchDeg }) };
+	});
+	return suggestAnswer(rankViews(scored, plan.n), scored.length, subjectName);
 }
 
 /** @param {string} why @returns {never} */
@@ -325,6 +438,14 @@ export async function takeScreenshot(opts = {}, deps = {}) {
 		if ('error' in pic) return refuse(pic.error);
 		lastShot = { view: 'uv', uv: pic.facts, at: Date.now() };
 		return pic.url;
+	}
+	// 110-tour: suggest = ranked viewpoints as data, no picture (the answer rides lastShot.suggest)
+	if (/** @type {any} */ (opts).suggest !== undefined && /** @type {any} */ (opts).suggest !== false) {
+		const canvas0 = renderer?.domElement;
+		const answer = suggestViews(opts, group, Number(userCamera?.fov) || 50, canvas0?.width && canvas0?.height ? canvas0.width / canvas0.height : 16 / 9);
+		if ('problem' in answer) return refuse(answer.problem);
+		lastShot = { suggest: answer, at: Date.now() };
+		return null;
 	}
 	if (!renderer || !scene || renderer.xr?.isPresenting) return null;
 	const canvas = renderer.domElement;

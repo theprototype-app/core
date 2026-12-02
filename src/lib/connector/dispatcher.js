@@ -56,6 +56,7 @@ export const BRIDGE_SCHEMAS = /** @type {Record<string, any>} */ ({
 			aspect: { description: 'width to height: "4:3" (default), "1:1", "16:9" or a number. view current defaults to the person\'s window', anyOf: [{ type: 'string' }, { type: 'number' }] },
 			zoom: { type: 'number', description: 'above 1 is closer, 0.1 to 10' },
 			margin: { type: 'number', description: 'room around the subject: 1 touches the frame, default 1.15' },
+			suggest: { type: ['integer', 'boolean'], description: 'rank n (1-8) viewpoints of uuid or the scene: data, no picture' },
 			subject: {
 				type: 'string',
 				enum: ['content', 'scene'],
@@ -300,6 +301,15 @@ export function createDispatcher(deps) {
 
 	/** @param {string} id @param {any} args */
 	async function screenshot(id, args) {
+		// 110-tour: suggest answers ranked viewpoints as data (rays, no render): no picture, so a hidden tab can answer
+		if (args.suggest !== undefined && args.suggest !== false) {
+			const asked0 = Date.now();
+			await deps.agent.screenshot({ suggest: args.suggest, uuid: args.uuid, subject: args.subject, view: args.view, from: args.from, camera: args.camera });
+			const last = deps.agent.lastShot?.();
+			if (inFlight.get(id)?.cancelled) return fail('cancelled', 'cancelled');
+			if (last && last.at >= asked0 && last.suggest) return { result: last.suggest };
+			return fail('failed', last && last.at >= asked0 && last.error ? last.error : 'No viewpoints: the 3D view is not ready.');
+		}
 		if (!deps.visible()) return fail('hidden', 'Your theprototype tab is in the background, so nothing is rendered. Ask the person to bring the tab to the front, then try again.');
 		const size = Math.max(64, Math.min(SHOT_MAX, Number(args.size) || SHOT_DEFAULT));
 		const asked = Date.now();

@@ -599,7 +599,8 @@ async function applyAiMaterialParams(uuid, params) {
 function lookAtTarget(object, target, front) {
 	if (object.isLight) return 'lookAt: a light turns with aim: [x, y, z]';
 	// mcp-diorama2 (25): which local axis is the front (default +Z); the turn lands that axis on the target
-	const axis = frontVector(front);
+	// 110-tour: a camera object looks down its -Z (its lens): with no front given, lookAt aims the lens, not its back
+	const axis = frontVector(front === undefined && object.userData?.camera ? '-z' : front);
 	if (!axis) return 'front: one of ' + FRONT_AXES.join(', ') + ' (the local axis the model faces along)';
 	const root = get(objectsGroup);
 	root?.updateMatrixWorld(true);
@@ -1829,7 +1830,7 @@ export const AI_TOOLS = [
 								color: { type: 'string', description: 'hex like #ff8800 (a mesh, or a light\'s colour)' },
 								...LIGHT_SCHEMA,
 								...SHADOW_SCHEMA,
-								lookAt: { description: 'turn it so its front (local +Z, or the front you give) faces this: a world point [x,y,z] or another object\'s uuid (+Y stays up; lights use aim)' },
+								lookAt: { description: 'turn it so its front (local +Z, or the front you give) faces this: a world point [x,y,z] or another object\'s uuid (+Y stays up; a camera aims its lens; lights use aim)' },
 								at: {
 									type: 'object',
 									description: 'build at a spot a person PINGED (Ctrl+Alt+click, the menu\'s Ping, a long-press menu, the VR stick click): {ping: id} from where_are_users {pings: true}, or {ping: "latest"} = "here"; on a floor or table top it stands on it, and the ping follows the object it landed on. Or around a PERSON as they are now: {user: "me" | peer id | name, ahead: 1.5, right: 0, up: 0} (metres or body units; it faces them; call again to follow them as they walk). Sizes, positions and these offsets also take BODY UNITS: "eye", "height", "shoulder", "hip", "knee", "reach", "room", with a factor ("0.5 reach") — that person\'s, from where_are_users body',
@@ -1893,7 +1894,7 @@ export const AI_TOOLS = [
 								},
 								...LIGHT_SCHEMA,
 								...SHADOW_SCHEMA,
-								lookAt: { description: 'turn it so its front (local +Z, or the front you give) faces this: a world point [x,y,z] or another object\'s uuid (+Y stays up; lights use aim)' },
+								lookAt: { description: 'turn it so its front (local +Z, or the front you give) faces this: a world point [x,y,z] or another object\'s uuid (+Y stays up; a camera aims its lens; lights use aim)' },
 								at: {
 									type: 'object',
 									description: 'build at a spot a person PINGED (Ctrl+Alt+click, the menu\'s Ping, a long-press menu, the VR stick click): {ping: id} from where_are_users {pings: true}, or {ping: "latest"} = "here"; on a floor or table top it stands on it, and the ping follows the object it landed on. Or around a PERSON as they are now: {user: "me" | peer id | name, ahead: 1.5, right: 0, up: 0} (metres or body units; it faces them; call again to follow them as they walk). Sizes, positions and these offsets also take BODY UNITS: "eye", "height", "shoulder", "hip", "knee", "reach", "room", with a factor ("0.5 reach") — that person\'s, from where_are_users body',

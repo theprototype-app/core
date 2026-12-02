@@ -16,7 +16,7 @@
 	import SettingRow from '../../ui/SettingRow.svelte';
 	import Button from '../../ui/Button.svelte';
 	import { connectorProvider } from '$lib/cloudHooks';
-	import { connectorState, connectorLine, connectClaude, disconnectClaude } from '$lib/connector/connectorStore';
+	import { connectorState, connectorLine, connectClaude, disconnectClaude, awayWords } from '$lib/connector/connectorStore';
 	import { CONNECT_LABEL } from '$lib/connector/connectorLinks.js';
 	import { showConfirm } from '$lib/confirmDialog';
 	import { showToast } from '../../../stores/appStore';
@@ -30,6 +30,7 @@
 
 	const s = $derived($connectorState);
 	const live = $derived(s.phase === 'connected' || s.phase === 'reconnecting' || s.phase === 'pairing' || s.phase === 'connecting');
+	const away = $derived(!!awayWords(s));
 
 	async function load() {
 		const p = /** @type {any} */ ($connectorProvider);
@@ -117,12 +118,16 @@
 				{#snippet desc()}
 					{live
 						? connectorLine(s)
-						: 'Press ' + CONNECT_LABEL + ' to let Claude, ChatGPT or another AI app you added build in this tab, with your access. Keep the tab open while it works.'}
+						: away
+							? awayWords(s)
+							: 'Press ' + CONNECT_LABEL + ' to let Claude, ChatGPT or another AI app you added build in this tab, with your access. Keep the tab open while it works.'}
 				{/snippet}
 				{#if live}
 					<Button id="connected-apps-disconnect" variant="outline" size="sm" icon="unlink" onclick={disconnectClaude}>Disconnect</Button>
+				{:else if away}
+					<Button id="connected-apps-use-tab" variant="secondary" size="sm" onclick={() => connectClaude(true)}>Use this tab</Button>
 				{:else}
-					<Button id="connected-apps-connect" variant="secondary" size="sm" icon="link" onclick={connectClaude}>{CONNECT_LABEL}</Button>
+					<Button id="connected-apps-connect" variant="secondary" size="sm" icon="link" onclick={() => connectClaude()}>{CONNECT_LABEL}</Button>
 				{/if}
 			</SettingRow>
 		</Section>

@@ -24,7 +24,6 @@ import { BRIDGE_HELP } from './bridgeHelp.js';
 import { BRIDGE_SCHEMAS, CONNECTOR_SCHEMAS } from './dispatcher.js';
 import { callAppOf, connectorLabelFor } from './appName.js';
 import { startAgentRecorder, stopAgentRecorder } from '../agentLogRecorder.js';
-import { showConfirm } from '../confirmDialog.js';
 import { showToast, userdata, username } from '../../stores/appStore.js';
 import { joinSession, lastJoinResult } from './joinSession.js';
 import { whereAreUsers } from './whereAreUsers.js';
@@ -220,13 +219,16 @@ function setup() {
 			dispatcher?.cancelAll();
 			handOver?.stop();
 		},
-		confirmReplace: () =>
-			showConfirm({
-				title: 'Use this tab for ' + who() + '?',
-				message: who() + ' is connected in another theprototype tab. Connecting here moves it to this tab; the other tab stops answering.',
-				confirmLabel: 'Use this tab',
-				cancelLabel: 'Cancel'
-			}).then((ok) => !!ok),
+		// ai-window-wording (claude:9 STEP 0 ruling): no modal. Another tab holds the link → this tab stays off and the card
+		// says 'On in another tab' with [Use this tab]; that press (takeOver) is the person's confirm: the newest tab wins.
+		confirmReplace: async () => {
+			if (takeOver) {
+				takeOver = false;
+				return true;
+			}
+			view({ elsewhere: true });
+			return false;
+		},
 		visible,
 		onState: (s) => {
 			view({ phase: s.phase, reason: s.reason, message: s.message, connections: s.connections, retryAt: s.retryAt, who: callAppOf(s, shownGrant) });
@@ -251,10 +253,14 @@ function setup() {
 	return client;
 }
 
-/** the Connect Claude press */
-export function connect() {
+/** [Use this tab] pressed: the next pairing may move the link here from another tab (the person's own press) */
+let takeOver = false;
+
+/** the AI building switch turned on, or [Use this tab] (`take`) @param {boolean} [take] */
+export function connect(take = false) {
+	takeOver = take;
+	view({ hidden: !visible(), throttled: false, elsewhere: false });
 	setup().connect();
-	view({ hidden: !visible(), throttled: false });
 }
 
 /** the kill switch */

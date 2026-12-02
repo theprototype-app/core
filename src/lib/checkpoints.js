@@ -302,7 +302,10 @@ export function checkpointPayload(id) {
  * restoring …"), so a restore is itself undoable from the same list — which is also why the
  * sessions load is asked NOT to write its "Backup before" into Sessions. With peers connected
  * this is a proposal like any session load: it applies when everybody in the room accepted.
- * @param {string} id @returns {Promise<'applied' | 'proposed' | 'cancelled' | 'missing'>}
+ * 141.2: a restore that stopped before changing anything (its backup could not be written)
+ * returns `{stopped: reason}` — it neither applied nor asked the room; a load declined or
+ * superseded on the way returns 'cancelled'.
+ * @param {string} id @returns {Promise<'applied' | 'proposed' | 'cancelled' | 'missing' | {stopped: string}>}
  */
 export async function restoreCheckpoint(id) {
 	await ensureLoaded();
@@ -313,16 +316,21 @@ export async function restoreCheckpoint(id) {
 		showToast('That checkpoint is gone from this device');
 		return 'missing';
 	}
+	const hadContent = (get(objectsGroup)?.children.length ?? 0) > 0;
 	/** @type {CheckpointMeta | null} */
-	const kept =
-		(get(objectsGroup)?.children.length ?? 0) > 0
-			? await saveCheckpoint({ name: 'Before restoring “' + row.name + '”', auto: true, quiet: true, backup: true })
-			: null;
+	const kept = hadContent
+		? await saveCheckpoint({ name: 'Before restoring “' + row.name + '”', auto: true, quiet: true, backup: true })
+		: null;
 	checkpointBusy.set(true);
 	try {
 		// the load's name is the SCENE's name (the game identity rides on it), never the row's
 		const load = { ...payload, name: row.scene || payload.name };
-		const applied = await requestLoadPayload(load, { backup: false, quiet: true });
+		// 141.2: a scene with content whose checkpoint was NOT written (over the storage limit,
+		// full of pinned rows) falls back to the load's own "Backup before" session, and that
+		// load stops before the clear when its backup cannot be written either
+		/** @type {{stopped?: string, proposed?: boolean}} */
+		const outcome = {};
+		const applied = await requestLoadPayload(load, { backup: hadContent && kept === null, quiet: true, outcome });
 		if (applied) {
 			showInfoToast(
 				'checkpoint-restored',
@@ -331,7 +339,8 @@ export async function restoreCheckpoint(id) {
 			);
 			return 'applied';
 		}
-		return 'proposed';
+		if (outcome.stopped) return { stopped: outcome.stopped };
+		return outcome.proposed ? 'proposed' : 'cancelled';
 	} finally {
 		checkpointBusy.set(false);
 	}

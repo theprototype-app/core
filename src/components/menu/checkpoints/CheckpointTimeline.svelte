@@ -60,6 +60,8 @@
 	let split = $state(50);
 	/** "now" for a one-row compare: a live picture taken when the compare opens */
 	let nowThumb = $state<string | null>(null);
+	/** 141.2: why the last restore stopped (its backup could not be saved), shown in the panel */
+	let stopped = $state<string | null>(null);
 
 	const sceneName = $derived($currentLevel?.name ?? '');
 	const rows = $derived(
@@ -126,8 +128,12 @@
 			confirmLabel: 'Restore'
 		});
 		if (!ok) return;
+		stopped = null;
 		const result = await restoreCheckpoint(row.id);
 		if (result === 'applied' || result === 'proposed') checkpointsOpen.set(false);
+		// 141.2: a restore that stopped before changing anything says so here, and the panel
+		// stays open: nothing was restored and nobody was asked
+		else if (typeof result === 'object') stopped = 'Not restored: ' + result.stopped + ', so your scene was left as it is.';
 	}
 
 	async function remove(row: any) {
@@ -244,6 +250,10 @@
 					</div>
 				{/if}
 			</section>
+		{/if}
+
+		{#if stopped}
+			<p id="checkpoint-restore-stopped" class="cp-stopped text-xs" role="status">{stopped}</p>
 		{/if}
 
 		{#if rows.length === 0}
@@ -450,6 +460,10 @@
 	}
 	.cp-good {
 		color: var(--ink-good);
+	}
+	.cp-stopped {
+		color: var(--warn-text);
+		margin: 0 0 0.5rem;
 	}
 	.cp-check-label {
 		display: inline-flex;

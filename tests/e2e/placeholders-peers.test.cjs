@@ -69,6 +69,10 @@ h.run(async () => {
 	const browser = await h.launch({ args: h.GPU_ARGS });
 	const A = await h.setupPage(browser, 'A', { storage: { placeholderStuckSeconds: '120' } });
 	const B = await h.setupPage(browser, 'B', { storage: { placeholderStuckSeconds: '120' } });
+	// c1e36834 (load check): pack files load only from pack sources, and an address outside them is never
+	// fetched; this suite's fault server is made a source on both peers through the test seam, as placeholders does
+	for (const p of [A, B])
+		await p.page.evaluate((u) => window.__tp.test.v1.packRefs.allowPackSourceForTest(u), fsrv.url('ok'));
 	await h.connect(B, A);
 
 	// ---- 1. a move while loading replicates, and both models land on it --------------------

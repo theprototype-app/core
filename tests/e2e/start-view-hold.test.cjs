@@ -86,7 +86,15 @@ h.run(async () => {
 	const fsrv = await startFaultServer();
 	const trickle = await startFaultServer({ chunk: 600, tick: 300 });
 	const browser = await h.launch({ args: h.GPU_ARGS });
+	// c1e36834 (load check): pack files load only from pack sources, and an address outside them is never
+	// fetched; this suite's own fault servers are made sources through the test seam, as placeholders does
+	const allowSources = (peer) =>
+		peer.page.evaluate(
+			(urls) => urls.forEach((u) => window.__tp.test.v1.packRefs.allowPackSourceForTest(u)),
+			[fsrv.url('ok'), trickle.url('ok')]
+		);
 	const A = await S.preparePeer(browser, 'held', index, SLUG, { storage: { placeholderStuckSeconds: '20' } });
+	await allowSources(A);
 
 	// ---- 1. held, then released when everything is in ---------------------------------------
 	console.log('-- 1. held until loaded');
@@ -210,6 +218,8 @@ h.run(async () => {
 	{
 		const P = await S.preparePeer(browser, 'P', index, SLUG, { storage: { placeholderStuckSeconds: '20' } });
 		const Q = await S.preparePeer(browser, 'Q', index, SLUG);
+		await allowSources(P);
+		await allowSources(Q);
 		await h.connect(P, Q);
 		await P.page.evaluate(() => window.__tp.test.v1.openSceneSection('Camera:Start view'));
 		await P.page.locator('#hold-camera-until-loaded').waitFor({ state: 'visible', timeout: 10000 });

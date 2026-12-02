@@ -458,6 +458,8 @@ h.run(async () => {
 
 	// and it comes back that way — a persisted size nobody re-applies is not persisted
 	await h.freshReload(A);
+	// 71efb07e (41 G16): "Restore previous session?" is a true modal; answer it before clicking through it
+	await h.answerRestore(A);
 	await A.page.locator('#explorer-slot').click();
 	await A.page.waitForTimeout(900);
 	const reloaded = await A.page.evaluate(() => {

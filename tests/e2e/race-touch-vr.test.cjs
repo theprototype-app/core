@@ -114,7 +114,9 @@ h.run(async () => {
 	const page = P.page;
 	const cdp = await page.context().newCDPSession(page);
 	await loadScene(page, TPSCENE);
-	await page.locator('#play-button').click();
+	// 02c99a5e (38-mobile R9): under 640px the phone shell hides the desktop toolbar (#controls-pill, phone.css)
+	// and its bottom bar carries Play (#ps-play, the same requestPlay); this page is the folded N6, so it taps that
+	await page.locator('#ps-play').tap();
 	await h.eventually(() => page.evaluate(() => { let v; window.__tp.test.v1.physics.simulating.subscribe((x) => (v = x))(); return !!v; }), (v) => v, 'Play starts the simulation (simOnPlay)', 15000);
 	let spec = await specOf(page);
 	h.check(!spec.ids.includes('gas'), `premise: on foot there are no pedals (${JSON.stringify(spec)})`);

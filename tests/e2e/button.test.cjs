@@ -76,6 +76,9 @@ h.run(async () => {
 			),
 		buttonUuid
 	));
+	// 4b1e7edb (30 P1): an SDK click handler that names no modes runs in Interact and Play, not Edit
+	// (registries.js DEFAULT_CLICK_MODES); the button module names none, so the click is made in Interact
+	await A.page.evaluate(() => window.__tp.test.v1.objectActions.setEditorMode('interact'));
 	await A.page.mouse.click(pixel.x, pixel.y);
 	await untilY(doorUuid, 2, 'door slides up on both peers after clicking the button');
 

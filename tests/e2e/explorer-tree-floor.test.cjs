@@ -315,6 +315,8 @@ h.run(async () => {
 		localStorage.setItem('flowDockHeight', '300');
 	});
 	await h.freshReload(A);
+	// 71efb07e (41 G16): "Restore previous session?" is a true modal; answer it before clicking through it
+	await h.answerRestore(A);
 	await page.waitForTimeout(1500);
 	await page.locator('#explorer-slot').click();
 	await page.waitForTimeout(1200);
@@ -371,6 +373,8 @@ h.run(async () => {
 		localStorage.removeItem('explorerExpanded');
 	});
 	await h.freshReload(A);
+	// 71efb07e (41 G16): "Restore previous session?" is a true modal; answer it before clicking through it
+	await h.answerRestore(A);
 	await page.waitForTimeout(1500);
 	await page.locator('#explorer-slot').click();
 	await page.waitForTimeout(1200);

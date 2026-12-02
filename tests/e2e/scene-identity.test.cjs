@@ -503,6 +503,9 @@ h.run(async () => {
 	await A.page.waitForTimeout(500); // the fire-and-forget idb write
 	await h.freshReload(A);
 	await A.page.waitForFunction(() => !!window.__tp?.test.v1?.projectManifest, { timeout: 30000 });
+	// 71efb07e (41 G16): "Restore previous session?" became a true modal that blocks every later click
+	// (#explorer-save-scene below). Dismiss = what the old non-blocking toast did when nobody answered it.
+	await h.answerRestore(A);
 	await h.eventually(
 		() => A.page.evaluate(() => window.__tp.test.v1.projectManifest.projectName()),
 		(v) => v === 'Keep Renamed',

@@ -285,8 +285,9 @@ h.run(async () => {
 	});
 	await page.waitForTimeout(700);
 	const binCols = await headBoxes(A);
+	// 901b0681 (R22 round 36): the bin gained a Location column (explorerView.js DELETED_COLUMNS)
 	h.check(
-		binCols.map((c) => c.key).join(',') === 'name,kind,deletedBy,deletedAt',
+		binCols.map((c) => c.key).join(',') === 'name,kind,location,deletedBy,deletedAt',
 		`premise: the bin has its own columns (${binCols.map((c) => c.key).join(',')})`
 	);
 	h.check(

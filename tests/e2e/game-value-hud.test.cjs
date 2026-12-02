@@ -188,7 +188,20 @@ h.run(async () => {
 	// a reload is a new Peer: answer the restore offer, read the new id, join again
 	await h.answerRestore(B).catch(() => {});
 	B.id = await B.page.evaluate(() => new Promise((r) => window.__tp.test.v1.peers.subscribe((p) => r(p?.peer?.id))()));
-	await h.connect(A, B);
+	// the joiner (A) links back to the reloaded host by itself (slot-save 7c); once it has, A is in a session
+	// and has no dial field, so dialling then fails at "fill the peer id" (deps run 46935397810, the runner:
+	// A had re-linked before the dial). Wait for the re-link first; dial only when it never comes.
+	const linked = () =>
+		A.page.evaluate((id) => {
+			/** @type {any} */ let pr;
+			window.__tp.test.v1.peers.subscribe((/** @type {any} */ v) => (pr = v))();
+			return [...(pr?.openedPeers ?? [])].includes(id);
+		}, B.id);
+	const t0 = Date.now();
+	let back = false;
+	while (!(back = await linked().catch(() => false)) && Date.now() - t0 < h.ciTimeout(60000)) await A.page.waitForTimeout(500);
+	console.log(`[game-value-hud] after B's reload A ${back ? `linked back by itself in ${((Date.now() - t0) / 1000).toFixed(1)} s` : 'did not link back: dialling'}`);
+	if (!back) await h.connect(A, B);
 	await h.eventually(
 		() => B.page.evaluate(() => { let n; window.__tp.test.v1.flowNodes.subscribe((v) => (n = v))(); return n.some((x) => x.id === 'gvCoins'); }),
 		(v) => v === true,

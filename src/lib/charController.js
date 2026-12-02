@@ -789,10 +789,12 @@ export function playFloorAt(x, z, feet) {
 	return y != null && Number.isFinite(y) ? y : null;
 }
 
-/** how far above y 0 the built-in walk's pin stands the player at (x, z): 0 with no round, with a world, or on the
- * plane; re-probed only when the player has moved @param {number} x @param {number} z @returns {number} */
+/** how far above y 0 the built-in walk's pin stands the player at (x, z): 0 with no round or on the plane; re-probed
+ * only when the player has moved. Also WITH a world: the built-in walk's collision body is only FLY_BODY (1 m) under
+ * the eye, so a pin at y 0 sank the eye to ~1 m over a slab once the entry hold let go (play-here 1c slab, simulation
+ * already running: 3.70 -> 3.02) @param {number} x @param {number} z @returns {number} */
 export function pinFloorAt(x, z) {
-	if (!playFloorProbe || physicsRuntime()) return 0;
+	if (!playFloorProbe) return 0;
 	if (pinFloorAt_ && Math.abs(pinFloorAt_[0] - x) + Math.abs(pinFloorAt_[1] - z) < 1e-3) return pinFloor;
 	pinFloorAt_ = [x, z];
 	pinFloor = Math.max(0, playFloorAt(x, z, pinFloor) ?? 0);

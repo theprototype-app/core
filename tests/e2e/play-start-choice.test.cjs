@@ -85,12 +85,17 @@ h.run(async () => {
 	// Play here = the non-pawn pick: Where I look via Settings, then back to the start point; Play here follows it
 	// Settings > Scene > Play: the real control writes the same store
 	await P.evaluate(() => { const s = window.__tp.test.v1; s.settingsOpen.set(false); s.settingsSection.set('scene'); s.settingsOpen.set(true); });
-	const sel = P.locator('#play-start-from-settings');
-	await sel.waitFor({ state: 'visible', timeout: 15000 }).catch(() => {});
+	await P.waitForSelector('dialog.settings-dialog .ss-page', { timeout: 15000 }).catch(() => {});
+	const sel = P.locator('dialog.settings-dialog #play-start-from-settings');
+	const seen = { select: false, listbox: false, option: false };
+	seen.select = await sel.waitFor({ state: 'visible', timeout: 15000 }).then(() => true, () => false);
 	await sel.scrollIntoViewIfNeeded().catch(() => {});
 	await sel.click().catch(() => {});
-	await P.locator('[role="option"]', { hasText: 'Where I look' }).first().click({ timeout: 5000 }).catch(() => {});
-	h.check((await pref()) === 'look', `Settings > Scene > Play sets Where I look (${await pref()})`);
+	const opt = P.locator('[role="listbox"] [role="option"]', { hasText: 'Where I look' }).last();
+	seen.listbox = await opt.waitFor({ state: 'visible', timeout: 5000 }).then(() => true, () => false);
+	seen.option = await opt.click({ timeout: 5000 }).then(() => true, () => false);
+	await P.waitForTimeout(200);
+	h.check((await pref()) === 'look', `Settings > Scene > Play sets Where I look (${await pref()} ${JSON.stringify(seen)})`);
 	await P.evaluate(() => window.__tp.test.v1.settingsOpen.set(false));
 	await P.evaluate(() => window.__tp.test.v1.playStart.setPlayStartFrom('start'));
 	h.check((await P.evaluate(store('playStart.playHereFrom'))) === 'look', 'Play here keeps the last non-pawn pick (look) after going back to the start point');
@@ -129,7 +134,7 @@ h.run(async () => {
 	h.check(near(at[0], -6, 0.3) && near(at[2], 9, 0.3), `a level's spawn wins over the Start at pick (${at.map((v) => v.toFixed(2))})`);
 	await P.evaluate(() => window.__tp.test.v1.playSettings.setRuntimeSpawn(null));
 	// the picked start point deleted: Auto again
-	await P.evaluate((u) => { const s = window.__tp.test.v1; s.objectActions.applySelectionSet([u]); s.commandsHandler.sceneCommand('/delete'); }, marks[1]);
+	await P.evaluate((u) => { const s = window.__tp.test.v1; s.objectActions.deleteObjectsByUuid([u]); }, marks[1]);
 	await P.waitForTimeout(300);
 	const gone = await P.evaluate((u) => { let g; window.__tp.test.v1.objectsGroup.subscribe((x) => (g = x))(); return !g.getObjectByProperty('uuid', u); }, marks[1]);
 	h.check(gone, 'premise: the picked start point is deleted');

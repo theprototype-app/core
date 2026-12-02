@@ -845,6 +845,9 @@
 		use:dragWindow={{
 			key: first ? 'imagePreviewWin' : 'imagePreviewWin:' + index,
 			defaultRect: { left: 300 + index * 28, top: 130 + index * 28 },
+			// mac-ui-leads-1: the y cascade survives the clear-the-toolbar move (window n stays n x 28 px below
+			// the cleared top), so no header covers another window's cog
+			clearStep: index * 28,
 			resizable: true
 		}}
 		use:focusStack

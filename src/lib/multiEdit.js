@@ -1,5 +1,5 @@
 import { get } from 'svelte/store';
-import { objectsGroup, pokeScene } from '../stores/sceneStore';
+import { objectsGroup, pokeScene, noteVisibility } from '../stores/sceneStore';
 import { peers, showToast } from '../stores/appStore';
 import { registerHistoryKind, registerHistoryMerge, recordEntry, sameJson } from './history';
 import { setShadowMapSize } from './lightParams';
@@ -50,7 +50,10 @@ export function setObjectFlag(object, parameter, value, opts = {}) {
 function writeFlag(object, parameter, value) {
 	object[parameter] = value;
 	// 107b-props: an object a flow effect drives keeps a hand-set visibility (its base is restored every tick)
-	if (parameter === 'visible') setBaseVisible(object.uuid, value);
+	if (parameter === 'visible') {
+		setBaseVisible(object.uuid, value);
+		noteVisibility(); // mac-ui-leads-1: the object list's hidden marker
+	}
 	if (parameter === 'castShadow') {
 		if (value) delete object.userData.shadow;
 		else object.userData.shadow = false;

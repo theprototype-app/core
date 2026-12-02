@@ -2840,6 +2840,7 @@
 	// short dock (18-B).
 	const ROOTS_MIN = 56;
 	let treeColH = $state(0);
+	let mountsH = $state(0); // the mounts section as rendered, rounded UP (measureChrome)
 	let rootsResizing = $state(false);
 	let rootsH = $state(
 		(typeof localStorage !== 'undefined' && parseInt(safeStorage.getItem('explorerRootsH') ?? '')) ||
@@ -2867,12 +2868,45 @@
 	 * second grip would be one more thing to find when the thing you wanted was never to
 	 * have to look for it.
 	 *
-	 * The two constants are chrome, not policy — MEASURED at 37 and 49 and rounded UP, so
-	 * the reserve errs toward the Library, which is what the rule is for.
+	 * The two chromes are not policy, and since mac-ui-leads-1 they are not constants either:
+	 * they were MEASURED once at 37 and 49 and rounded up to 40/50, then the chrome grew and
+	 * ate the margin (the Library floor measured 94 < 96, explorer-tree-floor). Each is now
+	 * DERIVED from the chrome itself (measureChrome): the section's padding and border, its
+	 * fixed children and the gaps between them, rounded UP. Never "section minus list": the
+	 * list is what these ceilings size, and a value read off it fed transient frames back in
+	 * (probed: the mount cap swung 140 -> 132 and the Library dropped to 91 meanwhile). The old
+	 * numbers are only the guess before the first layout.
 	 */
 	const LIBRARY_MIN = 96; // the Library row plus ~3 folder rows: visible AND usable
-	const MOUNTS_CHROME = 40; // the pinned "＋ Mount project…" row and the section padding
-	const ROOTS_CHROME = 50; // "＋ New folder", the grip and the section padding
+	let MOUNTS_CHROME = $state(40); // the pinned "＋ Mount project…" row and the section padding (guess until measured)
+	let ROOTS_CHROME = $state(50); // "＋ New folder", the grip and the section padding (guess until measured)
+
+	/**
+	 * mac-ui-leads-1: measure a pinned section's CHROME (everything in it but its scrolling list) and its
+	 * own height, both in fractional px rounded UP, so the reserve errs toward the Library as the rule
+	 * wants (offsetHeight floored 38.33 and 242.33 and left the Library at 95.34 < 96). One observer on the
+	 * section: a chrome row that grows (font, UI scale) grows the section, which re-measures.
+	 */
+	function measureChrome(section: HTMLElement, opts: { list: string; chrome: (px: number) => void; height?: (px: number) => void }) {
+		const run = () => {
+			const cs = getComputedStyle(section);
+			const px = (v: string) => parseFloat(v) || 0;
+			let sum = px(cs.paddingTop) + px(cs.paddingBottom) + px(cs.borderTopWidth) + px(cs.borderBottomWidth);
+			const kids = [...section.children] as HTMLElement[];
+			for (const kid of kids) {
+				if (kid.matches(opts.list)) continue;
+				const ks = getComputedStyle(kid);
+				sum += kid.getBoundingClientRect().height + px(ks.marginTop) + px(ks.marginBottom);
+			}
+			sum += px(cs.rowGap) * Math.max(0, kids.length - 1);
+			opts.chrome(Math.ceil(sum));
+			opts.height?.(Math.ceil(section.getBoundingClientRect().height));
+		};
+		const ro = new ResizeObserver(run);
+		ro.observe(section);
+		run();
+		return { destroy: () => ro.disconnect() };
+	}
 	const MOUNT_LIST_CAP = 140; // round 13's ceiling, now the UPPER bound rather than the only one
 	const MOUNT_LIST_MIN = 28; // one row: a column too short for the rule still reaches its mounts
 
@@ -2891,8 +2925,7 @@
 		)
 	);
 	/** the mounts section as RENDERED. One way only: it feeds the roots ceiling below and
-	 *  nothing feeds back into it, so there is no loop to unwind. */
-	let mountsH = $state(0);
+	 *  nothing feeds back into it, so there is no loop to unwind. (`mountsH`, declared above, set by measureChrome) */
 	/**
 	 * The roots ceiling, and the reason the grip works now: it is what the column has left
 	 * once the mounts have taken their share and the Library has been given its floor. So a
@@ -7761,7 +7794,7 @@
 			<div
 				id="explorer-mounts"
 				class="flex shrink-0 flex-col gap-0.5 border-b border-border p-1"
-				bind:clientHeight={mountsH}
+				use:measureChrome={{ list: '#explorer-mount-list', chrome: (px) => (MOUNTS_CHROME = px), height: (px) => (mountsH = px) }}
 			>
 				<!--
 					R22 round 13 (user): "'mount project...' button should be always on top of
@@ -7960,7 +7993,7 @@
 			{/each}
 			<!-- New folder + the read-only roots are pinned to the bottom together -->
 			</div>
-			<div class="flex shrink-0 flex-col gap-0.5 border-t border-border p-1">
+			<div class="flex shrink-0 flex-col gap-0.5 border-t border-border p-1" use:measureChrome={{ list: '#explorer-roots', chrome: (px) => (ROOTS_CHROME = px) }}>
 				<button
 					id="new-folder"
 					class="whitespace-nowrap ex-side-btn"

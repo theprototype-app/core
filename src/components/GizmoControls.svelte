@@ -26,6 +26,10 @@
 	}) as any;
 
 	const tc: any = new TransformControls(camera.current, dom);
+	// HONOR r1900-06: a touch Grab held at Stop is released by a SYNTHETIC pointerup (touchActions, an id no
+	// real pointer has); three's onPointerUp releases capture on any id and threw NotFoundError — release only a held one
+	const releaseCapture = dom.releasePointerCapture.bind(dom);
+	dom.releasePointerCapture = (id: number) => void (dom.hasPointerCapture(id) && releaseCapture(id));
 	// 103 H7: three's own gizmo; the faces chunk makes it face-capable when a style B / C / D loads
 	tc.isGizmoControls = true;
 	// the face driver's own redraw event (styles / show only / attach), never three's 'change'

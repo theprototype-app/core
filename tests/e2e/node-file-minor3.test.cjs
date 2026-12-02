@@ -219,11 +219,16 @@ h.run(async () => {
 			} catch (e) {
 				threw = String(e?.message ?? e);
 			}
-			await new Promise((r) => setTimeout(r, 3000));
+			// poll, never a fixed wait: a BUILT page's first evaluation lands 1-4 s after the load (191-int probe5, 2 Dec:
+			// production 1.90.0 m=12 at 3.1-3.6 s, so a single read at 3 s raced it)
+			let vals;
+			const t0 = performance.now();
+			do {
+				await new Promise((r) => setTimeout(r, 250));
+				t.flowValues.subscribe((x) => (vals = x))();
+			} while (vals?.m === undefined && performance.now() - t0 < 20000);
 			let ns;
 			t.flowNodes.subscribe((v) => (ns = v))();
-			let vals;
-			t.flowValues.subscribe((x) => (vals = x))();
 			const m = vals?.m;
 			return {
 				app: document.querySelector('meta[name="app-version"]')?.getAttribute('content') ?? null,

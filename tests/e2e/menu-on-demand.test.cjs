@@ -125,7 +125,7 @@ h.run(async () => {
 	/** @type {string | null} */
 	let coreChunk = built ? D.coreChunk : '/src/lib/vector/vectorCore.js';
 
-	if (!built) h.sectionNotRun('0-2 and 4: bundle shape', 'the built app via scripts/serve-build.cjs');
+	if (!built) h.sectionNotRun('0-2 and 4: bundle shape', 'built', 'not a built app: npm run build, then serve it with scripts/serve-build.cjs');
 	else {
 		// ---- 0. the build ---------------------------------------------------------------------------------
 		check(!!menuChunk && D.menuBody.length > 0, `0a the lazy object-menu chunk is found in the served bundle by its markers (${menuChunk})`);
@@ -136,7 +136,7 @@ h.run(async () => {
 		const served = await discover.get(new globalThis.URL('build/export-manifest.json', h.URL).href);
 		if (served.status === 200) exp = JSON.parse(served.body);
 		else if (fs.existsSync(path.join(ROOT, 'build/export-manifest.json'))) exp = JSON.parse(fs.readFileSync(path.join(ROOT, 'build/export-manifest.json'), 'utf8'));
-		if (!exp) h.sectionNotRun('0c the export manifest', 'a build served by scripts/serve-build.cjs (build/export-manifest.json)');
+		if (!exp) h.sectionNotRun('0c the export manifest', 'built', 'no build/export-manifest.json: a build served by scripts/serve-build.cjs has it');
 		else {
 			const files = (exp.files ?? []).map((f) => (typeof f === 'string' ? f : f.path));
 			check(files.some((f) => menuChunk && f.endsWith(menuChunk.slice(1))), '0c the export manifest lists the chunk (an exported game carries it)');
@@ -286,7 +286,7 @@ h.run(async () => {
 		await X.page.evaluate((uuid) => window.__tp.test.v1.objectContextMenu.set({ x: 300, y: 200, uuid }), xb.uuid);
 		await h.eventually(() => menuRows(X), (rows) => !!rows?.some((r) => r.startsWith('Duplicate')), '4c back online the next right-click opens it (nothing latched)', 20000);
 		await h.closePeer(X);
-	} else console.log('SKIP 4: offline needs the built app');
+	} else h.sectionNotRun('4 offline: the menu chunk fails while offline', 'built', 'a dev server serves modules, not the built chunk');
 
 	// ---- 5. two peers: the first vector messages arrive before the check has loaded -------------------------
 	/**
@@ -348,7 +348,7 @@ h.run(async () => {
 		}
 		if (opts.abort && !coreChunk) {
 			// a dev server serves modules, not chunks: there is no chunk to abort, so the check loads
-			console.log(`SKIP 5${label} (abort): a dev server has no check chunk to fail; the built app runs it`);
+			h.sectionNotRun(`5${label} (abort)`, 'built', 'a dev server has no check chunk to fail');
 		} else if (opts.abort) {
 			await R.page.waitForTimeout(6000);
 			const after = await theirs();
@@ -373,7 +373,7 @@ h.run(async () => {
 	await holdRow('a', S);
 	await holdRow('c', S, { abort: true });
 	await h.closePeer(S);
-	if (!OLD_URL) h.sectionNotRun('5b the 1.84 peer', 'a slot with OLD_APP_URL = a built v1.84.0 tree', 'OLD_APP_URL not set');
+	if (!OLD_URL) h.sectionNotRun('5b the 1.84 peer', 'compat', 'OLD_APP_URL not set (desk.compat serves a built v1.84.0)');
 	else {
 		const hOld = helpersFor(OLD_URL);
 		const O = await hOld.setupPage(browser, 'O');

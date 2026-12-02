@@ -1628,6 +1628,10 @@
 					// 64-vector-edit: a tool (or module) that owns the press keeps it — a slow pen handle
 					// drag that starts with a still finger is not a long-press
 					if (modulePressOwned) return;
+					// gizmo-handle-long-press (1.89.1 HONOR): a finger held still on a gizmo handle is the
+					// HANDLE's press (the gizmo is already dragging, or names the handle under it) — a long
+					// press there must not open the menu over it; empty viewport still does
+					if ($TControls?.dragging || $TControls?.axis) return;
 					openViewportMenuAt(holdX, holdY);
 				}, 500);
 			},

@@ -248,8 +248,9 @@ h.run(async () => {
 	h.check((await doorOf(A.page)).colliders === 1, '7.1 one kinematic leaf collider follows the Leaf node');
 	// charController primes its physics import LAZILY on the first call, so the very first
 	// walk resolves on the plane tier — prime it, then measure
-	await walk();
-	await A.page.waitForTimeout(300);
+	// The import is a dynamic one: measured ~0.5 s on the Mac dev server, so a fixed 300 ms wait measured the
+	// plane tier (no colliders: "z -5.90, plane", through a shut door too). Wait for the tier itself, bounded.
+	await h.eventually(walk, (r) => r.source === 'rapier', '7.2 premise: the walker resolves on the rapier tier once its physics import lands', 10000);
 	let w = await walk();
 	h.check(w.source === 'rapier' && w.z < -4, '7.2 OPEN: the capsule walks through the doorway (z ' + w.z.toFixed(2) + ', ' + w.source + ')');
 	await A.page.mouse.click(framePt.x, framePt.y); // shut it — a click on the frame toggles the same root

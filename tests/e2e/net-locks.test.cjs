@@ -56,16 +56,16 @@ h.run(async () => {
 	h.check(shape.open, 'A holds an OPEN outgoing connection to B');
 	h.check(shape.raw <= 1, 'a live peer really does have <= 1 raw conn entry (the old liveness test)');
 
-	// C drops FOR REAL: announcement neutered (an announced leave would be the
-	// graceful path) + peer destroyed, then A's conn closed deterministically (a
+	// C drops FOR REAL: its tab crashes, so nothing is announced (an announced leave
+	// would be the graceful path), then A's conn is closed deterministically (a
 	// hard remote destroy waits on an unbounded ICE timeout headless). A's
 	// reconnect window redials a dead registration and exhausts before teardown.
-	await C.page.evaluate(() => {
-		let pc;
-		window.__tp.test.v1.peers.subscribe((p) => (pc = p))();
-		pc.broadcast = () => {};
-		pc.peer.destroy();
-	});
+	// C's TAB DIES (renderer crash: no pagehide goodbye, nothing left to rebuild). It used to be
+	// `pc.peer.destroy()`, but since 27-F (2a63b9f0) a closed Peer is rebuilt on the SAME id: C was
+	// back on A's link ~6 s later and A rightly kept it in the roster (measured on the Mac, v1.88.1).
+	const cdp = await C.page.context().newCDPSession(C.page);
+	void cdp.send('Page.crash').catch(() => {}); // never answers: the page dies under it
+	await A.page.waitForTimeout(1000);
 	await A.page.evaluate((cid) => {
 		let pc;
 		window.__tp.test.v1.peers.subscribe((p) => (pc = p))();

@@ -116,7 +116,7 @@
 	import { cameraPreview, activeOrbit, setOrbitEnabled, handOrbitPointers } from '$lib/cameraPreview';
 	import CameraPreview from './CameraPreview.svelte';
 	import { startEditorNavigation, updateEditorNavigation } from '$lib/editorNavigation';
-	import { flyWithWasd, flewThisHold } from '$lib/flyPrefs'; // 103 H5
+	import { flewThisHold } from '$lib/flyPrefs'; // 103 H5
 	import { notePointer } from '$lib/pointerAt'; // 103 H4
 	import { vrMenuOpen } from '../stores/sceneStore';
 	import VRMenu from './play/VRMenu.svelte';
@@ -1628,10 +1628,11 @@
 			// only a short stationary tap opens menus — right-DRAG keeps panning
 			const moved = Math.hypot(event.clientX - down[0], event.clientY - down[1]);
 			if (moved > 5 || Date.now() - down[2] > 400) return;
-			// 103 H5: 'Fly with WASD: only while holding the right mouse button'. Where contextmenu
-			// fires on the PRESS (Linux), the menu would open before the hold could fly — wait for the
-			// release, and open nothing if a fly key moved the camera meanwhile.
-			if (get(flyWithWasd) === 'rmb' && event.buttons & 2) {
+			// Where contextmenu fires on the PRESS (Linux, macOS) nothing is known yet: the press may
+			// become a right-DRAG (orbit), or (103 H5, fly 'rmb') a hold that flies. Wait for the
+			// release, which re-checks travel and time, and open nothing if a fly key moved the camera.
+			// (It used to defer only in 'rmb' mode, so every right-drag opened the menu as it began.)
+			if (event.buttons & 2) {
 				pendingRightMenu = [event.clientX, event.clientY, down[2]];
 				return;
 			}

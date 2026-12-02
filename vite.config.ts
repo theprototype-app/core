@@ -97,6 +97,15 @@ function importRetry(): Plugin {
 	};
 }
 
+// 1.89.1 (owner report, 1 Dec 2026): "Cannot set properties of undefined (setting 'scroll')". SvelteKit's router
+// can arrive, by a Back, on a history entry it has no note of (a tab restored without its session storage, with one
+// of our shallow marker entries on top) and then throws at every later Back and every tab hide. One line of the
+// router makes the note on demand. The why, the anchor and when to remove it: scripts/kit-history-entry.cjs.
+function healKitHistoryEntry(): Plugin {
+	// a build stops when the router no longer has the line (a kit bump must not drop the fix silently); dev warns
+	return createRequire(import.meta.url)('./scripts/kit-history-entry.cjs').kitHistoryEntryPlugin();
+}
+
 // SH0 COSTING PROBE — @shaderfrog/core 3.2.0 drops the ARRAY DIMENSION when it
 // re-emits a varying. `dedupeQualifiedStatements` (graph/shader-sections.js) rebuilds
 // every in/out statement from a TEMPLATE STRING using only the type token and bare
@@ -228,7 +237,7 @@ function thirdPartyNotices(): Plugin {
 		configResolved(config) {
 			isBuild = config.command === 'build';
 			// a dev run's copy in static/ would collide with the emitted one
-			if (isBuild) for (const f of ['html', 'json']) rmSync('static/third-party-notices.' + f, { force: true });
+			if (isBuild) for (const f of ['html', 'json', 'txt']) rmSync('static/third-party-notices.' + f, { force: true });
 		},
 		buildStart() {
 			if (isBuild) return;
@@ -251,6 +260,8 @@ function thirdPartyNotices(): Plugin {
 			}
 			const list = notices.collectNotices({ extra });
 			this.emitFile({ type: 'asset', fileName: 'third-party-notices.html', source: notices.renderHtml(list, { version: pkg.version }) });
+			// 109 row 3: the plain-text copy an export's LICENSES.txt carries (export-manifest leaves the file itself out)
+			this.emitFile({ type: 'asset', fileName: 'third-party-notices.txt', source: notices.renderText(list, { version: pkg.version }) });
 			this.emitFile({ type: 'asset', fileName: 'third-party-notices.json', source: JSON.stringify(list.map(({ text, ...rest }: any) => ({ ...rest, hasText: !!text }))) });
 		}
 	};
@@ -293,6 +304,7 @@ export default defineConfig({
 			guardThrelteXr(), // 54i: null XR frame guard (see the function)
 			usdzUsesAppFflate(), // 102 M2: keeps the USDZ export's zip out of the boot (see the function)
 			importRetry(), // 54i aa: one retry for a failed lazy chunk (see the function)
+			healKitHistoryEntry(), // 1.89.1: the router's missing history note (see the function)
 			tailwindcss(),
 			a11yCss(), // 53 A1/A5: after tailwindcss() — see the function
 			devAssetProxy(),
@@ -375,6 +387,13 @@ export default defineConfig({
 		// output.codeSplitting itself (its manifest group), which silently drops an advancedChunks group;
 		// Vite's config merge concatenates both group lists.
 		rolldownOptions: {
+			// 102-boot-diet-2: @threlte/extras declares no `sideEffects`, so its barrel kept the UNUSED `useKtx2` hook
+			// and, through it, KTX2Loader + zstddec (~21 KB gz) on the boot of both pages. The app never calls useKtx2;
+			// gltfLoader.js imports KTX2Loader on demand. Only this module is marked side-effect free: `undefined`
+			// leaves every other module to the default (package.json) rule.
+			treeshake: {
+				moduleSideEffects: (id: string) => (/[\\/]@threlte[\\/]extras[\\/]dist[\\/]hooks[\\/]useKtx2\.js$/.test(id) ? false : undefined)
+			},
 			output: {
 				codeSplitting: {
 					groups: [
@@ -382,7 +401,11 @@ export default defineConfig({
 						// fix-export-files: boot code regrouped by WHEN it runs on each page (scripts/boot-chunk-groups.cjs)
 						// — ~1050 -> ~590 build files (an export copies them all and itch.io caps a zip at 1,000),
 						// no page's boot changes; three keeps its own group above all of them
-						...(bootChunks ? bootChunks() : [])
+						...(bootChunks ? bootChunks() : []),
+						// 107b-int-2 (export 901 -> 900, claude:9's 26 Nov ruling: a codeSplitting group first): the Node editor's
+						// Tidy layout and Convert to code, both lazy and both reached by the Node editor and update_flow_nodes
+						// (107b-nodes made graphLayout a file of its own), ride ONE lazy file. Below every boot group.
+						{ name: 'node-editor-tools', priority: 50, includeDependenciesRecursively: true, test: /[\\/]src[\\/]lib[\\/](graphLayout|convertToCode)\.js$/ }
 					]
 				}
 			}

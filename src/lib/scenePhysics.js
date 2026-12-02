@@ -326,6 +326,7 @@ const NESTED = ['ground', 'bounds', 'material', 'damping', 'play', 'knock'];
  * @param {any} partial
  */
 export function setScenePhysics(partial) {
+	localWrite?.();
 	const current = get(scenePhysicsState_);
 	/** @type {any} */
 	const merged = { ...current, ...(partial ?? {}) };
@@ -346,6 +347,15 @@ export function setScenePhysics(partial) {
 	if (peer) peer.send({ type: 'scenephysics', ...state });
 	return state;
 }
+
+/** 107b H1: told BEFORE every local write (hand edits get an undo step: ai/sceneSetupHistory.js registers it, so nothing
+ * here reaches history) @type {(() => void) | null} */
+let localWrite = null;
+/** @param {(() => void) | null} fn */
+export function watchScenePhysicsWrites(fn) {
+	localWrite = fn;
+}
+
 
 /** Scene gravity (Inspector scene ▸ Physics slider). @param {number} g */
 export function setSceneGravity(g) {
@@ -412,5 +422,3 @@ export function scenePhysicsRestore(payload, replicate = false) {
 export function scenePhysicsDebug() {
 	return JSON.parse(JSON.stringify(get(scenePhysicsState_)));
 }
-
-

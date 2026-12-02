@@ -2,6 +2,7 @@ import { basedOnOf } from './envPresetCore.js'; // 78-int PL16
 import * as THREE from 'three';
 // 101 F3: tone curve + exposure go through the renderer seam's hooks
 import { setToneMapping, setExposure } from './render/mainRenderer.js';
+import { markShadowsDirty } from './render/shadowUpdates.js';
 import { sessionNow } from './sessionClock'; // 25-E: stamps another peer compares
 import { writable, get } from 'svelte/store';
 import { globalScene, globalRenderer, objectsGroup, backgroundColor, TControls, passthroughActive, roomLook, skyOverRoom, pokeScene } from '../stores/sceneStore';
@@ -23,7 +24,7 @@ function ensureHeightFogShader(scene) {
 }
 import { registerSystemGroup } from './moduleSDK';
 import { createLight } from './geometries.svelte';
-import { cappedShadowSize, shadowsDisabled } from './lightParams';
+import { cappedShadowSize, shadowsDisabled, sceneShadowsOff, contactShadowsMode } from './lightParams';
 import { wireframeActive } from './viewMode';
 import { idbGet, idbPut, idbDelete, idbKeys } from './idb';
 import { safeStorage } from './safeStorage';
@@ -31,6 +32,12 @@ import { sceneLodBias } from './lod';
 // 37-hdri: the PURE half only (normalize/merge/rotate) — the loader is a registered layer below
 import { mergeHdriPatch, rotateAboutY } from './hdri/hdriCore.js';
 import { ENV_RIG_SUN } from './shadowFitCore.js';
+// 106 S1: the scene's shadow quality (pure half; Soft / Far load lazily in ./shadows/shadowLevels.js). Only THIS
+// module imports shadowLevelCore in the app, so it bundles into environment's chunk (a second importer, lazy or a
+// debug row, splits it into its own boot chunk: +370 B measured); the row reads it through the re-export below.
+import { shadowLevelOf, drawnShadowLevel, shadowTierOf } from './shadows/shadowLevelCore.js';
+import { isHeadsetUA } from './hdri/hdriCore.js';
+export { shadowLevelOf, drawnShadowLevel };
 
 // Environment v2 (phase 70). Everything environmental lives under ONE group at
 // the scene root: `environment-root` — the preset rig (hemi+sun) plus any
@@ -580,10 +587,20 @@ export function applyEnvironment() {
 	}
 
 	reconcileExtraLights(scene, state.lights ?? []);
+	applySceneShadowLevel(scene, renderer, sun);
+}
+
+/** 107b H1: told BEFORE every local, replicated write (hand edits get an undo step: ai/sceneSetupHistory.js registers
+ * it, so nothing here reaches history) @type {(() => void) | null} */
+let localWrite = null;
+/** @param {(() => void) | null} fn */
+export function watchEnvironmentWrites(fn) {
+	localWrite = fn;
 }
 
 /** Apply a state change locally, persist and replicate @param {any} partial @param {boolean} [replicate] */
 function commit(partial, replicate = true) {
+	if (replicate) localWrite?.();
 	const state = { ...get(environment), ...partial, changedAt: sessionNow() };
 	environment.set(state);
 	applyEnvironment();
@@ -596,7 +613,7 @@ function commit(partial, replicate = true) {
 /**
  * 85 H4 / H5 / H7: a whole environment state through the one write path — the agent's set_sky / set_light
  * and their undo (the `environment` history kind, ai/sceneSetupHistory.js). Persists, applies, replicates.
- * @param {{preset?: string, exposure?: number, customPreset?: any, lights?: any[], lodBias?: number}} state
+ * @param {{preset?: string, exposure?: number, customPreset?: any, lights?: any[], lodBias?: number, shadowLevel?: string}} state
  */
 export function commitEnvironment(state) {
 	commit({
@@ -604,7 +621,8 @@ export function commitEnvironment(state) {
 		exposure: state.exposure ?? 1,
 		customPreset: state.customPreset ?? null,
 		lights: Array.isArray(state.lights) ? state.lights : [],
-		lodBias: lodBiasOf(state) === 1 ? undefined : lodBiasOf(state)
+		lodBias: lodBiasOf(state) === 1 ? undefined : lodBiasOf(state),
+		shadowLevel: shadowLevelOf(state.shadowLevel) === 'basic' ? undefined : shadowLevelOf(state.shadowLevel)
 	});
 }
 
@@ -897,6 +915,7 @@ export function applyRemoteEnvironment(data) {
 		customPreset: data.customPreset ?? null,
 		lights: data.lights ?? [],
 		...(lodBiasOf(data) !== 1 ? { lodBias: lodBiasOf(data) } : {}),
+		...(shadowLevelOf(data.shadowLevel) !== 'basic' ? { shadowLevel: shadowLevelOf(data.shadowLevel) } : {}),
 		changedAt: data.changedAt
 	});
 	applyEnvironment();
@@ -923,6 +942,85 @@ export function setSceneLodBias(value) {
 }
 
 environment.subscribe((state) => sceneLodBias.set(lodBiasOf(state)));
+environment.subscribe((state) => sceneShadowsOff.set(shadowLevelOf(state.shadowLevel) === 'off'));
+// 106: the Cinematic view (Far drawn as Soft) and an XR session (the headset tier) re-apply through hooks the lazy
+// chunk wires the first time it loads: both only change what a Soft / Far scene draws, and such a scene has
+// loaded the chunk already (a capped device that draws Basic stays Basic when it presents).
+
+/** 106 S1: Configure Scene ▸ Lights ▸ Shadow quality (replicated, saved; absent = Basic).
+ * @param {any} level 'off' | 'basic' | 'soft' | 'far' */
+export function setSceneShadowLevel(level) {
+	const v = shadowLevelOf(level);
+	if (v === shadowLevelOf(get(environment).shadowLevel)) return;
+	commit({ shadowLevel: v === 'basic' ? undefined : v });
+}
+
+/** S0 measurement only (debug hook): draw as another tier would, to price Soft / Far on a capped device. */
+let shadowTierOverride = /** @type {null | 'pc' | 'phone' | 'quest'} */ (null);
+/** @param {null | 'pc' | 'phone' | 'quest'} tier */
+export function setShadowTierOverride(tier) {
+	shadowTierOverride = tier;
+	applyEnvironment();
+}
+
+/** This device's shadow tier (the 98 finish tier facts; read per apply). @param {any} [renderer] */
+export function shadowTier(renderer) {
+	if (shadowTierOverride) return shadowTierOverride;
+	const nav = typeof navigator !== 'undefined' ? navigator : null;
+	return shadowTierOf({
+		presenting: !!renderer?.xr?.isPresenting,
+		headset: !!nav && isHeadsetUA(nav.userAgent),
+		phone: typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches
+	});
+}
+
+/** What this device draws for the scene's ask right now (the Cinematic view draws Far as Soft on top: shadowLevels).
+ * @param {any} [renderer] */
+export function drawnSceneShadowLevel(renderer) {
+	return drawnShadowLevel(get(environment).shadowLevel, shadowTier(renderer ?? get(globalRenderer)));
+}
+
+// 106 S1: Soft / Far are a lazy chunk; Basic and Off never load it. Once loaded it stays (it restores
+// Basic itself when the level goes back), so a scene that never asks pays one comparison per apply.
+/** @type {any} */
+let shadowLevelsMod = null;
+let shadowLevelsLoading = false;
+/** For the suites: has THIS module loaded the Soft / Far chunk (a scene that never asks never does). The debug hook
+ * row loads the chunk for the console, which does not count: only environment's own import arms it. */
+export function shadowLevelsLoadedForTest() {
+	return !!shadowLevelsMod;
+}
+/** the drawn level the last apply saw (mac-shadow-cubes: a level change redraws every shadow map once) */
+let lastDrawnLevel = /** @type {string | null} */ (null);
+/** @param {any} scene @param {any} renderer @param {any} sun */
+function applySceneShadowLevel(scene, renderer, sun) {
+	const drawn = drawnSceneShadowLevel(renderer);
+	if (drawn !== lastDrawnLevel) {
+		lastDrawnLevel = drawn;
+		markShadowsDirty('shadow quality');
+	}
+	if (shadowLevelsMod)
+		return shadowLevelsMod.applyShadowLevel({ scene, renderer, sun, drawn, tier: shadowTier(renderer), radius: sceneRadius(), asked: shadowLevelOf(get(environment).shadowLevel), reapply: applyEnvironment });
+	// 106 S2b: the device's Contact shadows switch set to On draws the pass at Basic too (pc tier; the rule is
+	// shadowLevelParams.contactShadowsOn, in the chunk)
+	if (drawn !== 'soft' && drawn !== 'far' && !(drawn === 'basic' && get(contactShadowsMode) === 'on' && shadowTier(renderer) === 'pc')) return;
+	if (shadowLevelsLoading) return;
+	shadowLevelsLoading = true;
+	import('./shadows/shadowLevels.js')
+		.then((m) => {
+			shadowLevelsMod = m;
+			applyEnvironment();
+		})
+		.catch((err) => console.warn('[shadows] Soft / Far unavailable', err))
+		.finally(() => (shadowLevelsLoading = false));
+}
+
+// 106 S2b: the switch re-applies (its first call is the stored value: nothing to do yet)
+let contactModeSeen = false;
+contactShadowsMode.subscribe(() => {
+	if (contactModeSeen) applyEnvironment();
+	contactModeSeen = true;
+});
 
 /** A6: the authored sky/fog/lighting as SAVE data, or NULL when it is the stock
  * studio look — so a default scene saves byte-identical and an older reader sees
@@ -935,7 +1033,8 @@ export function environmentSnapshot() {
 		(state.exposure ?? 1) === 1 &&
 		!state.customPreset &&
 		!(state.lights ?? []).length &&
-		lodBiasOf(state) === 1;
+		lodBiasOf(state) === 1 &&
+		shadowLevelOf(state.shadowLevel) === 'basic';
 	if (stock) return null;
 	return {
 		preset: state.preset,
@@ -943,6 +1042,7 @@ export function environmentSnapshot() {
 		customPreset: state.customPreset ?? null,
 		lights: state.lights ?? [],
 		...(lodBiasOf(state) !== 1 ? { lodBias: lodBiasOf(state) } : {}),
+		...(shadowLevelOf(state.shadowLevel) !== 'basic' ? { shadowLevel: shadowLevelOf(state.shadowLevel) } : {}),
 		changedAt: state.changedAt ?? 0
 	};
 }
@@ -963,6 +1063,7 @@ export function environmentRestore(payload, replicate = false) {
 				customPreset: payload.customPreset ?? null,
 				lights: payload.lights ?? [],
 				...(lodBiasOf(payload) !== 1 ? { lodBias: lodBiasOf(payload) } : {}),
+				...(shadowLevelOf(payload.shadowLevel) !== 'basic' ? { shadowLevel: shadowLevelOf(payload.shadowLevel) } : {}),
 				changedAt: sessionNow()
 			}
 		: { ...DEFAULT_STATE, changedAt: sessionNow() };

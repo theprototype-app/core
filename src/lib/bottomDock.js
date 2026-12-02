@@ -85,6 +85,8 @@ function clampH(h) {
 	const max = Math.max(scaledPx(160), Math.round(Math.min(vh * 0.8, vh - scaledPx(200))));
 	return Math.min(Math.max(h || scaledPx(320), scaledPx(160)), max);
 }
+/** 107b L1: the dock height the grip would allow (show arrange {size: {dock}}) @param {number} h */
+export const clampDockHeight = (h) => clampH(h);
 /** shared height of the dock — ONE value for every tab, Explorer included */
 export const dockHeight = writable(clampH(parseInt(ls?.getItem('flowDockHeight') ?? '')));
 dockHeight.subscribe((value) => {

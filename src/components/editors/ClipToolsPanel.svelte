@@ -8,8 +8,10 @@
 	//  · Extract clips: the model's own clips become .tpanim files (optionally used instead).
 	// The playhead here is a LOCAL preview (a held pose driver): scrubbing is never sent.
 	import { onDestroy, untrack } from 'svelte';
+	import { roving, SEG_ROW, escapeReverts } from '$lib/keyboardNav'; // mac-keyboard-path-2: a tp-seg pill row is one tab stop; Escape in a field
 	import { clipRefsOf, embeddedClipsOf, setPoseDriver, clearPoseDriver } from '$lib/animatedImports';
 	import { objectsGroup } from '../../stores/sceneStore';
+	import Icon from '../ui/Icon.svelte';
 
 	/** @type {{uuid: string, clips: {name: string, duration: number, asset?: string}[], clipState: any}} */
 	let { uuid, clips, clipState } = $props();
@@ -105,13 +107,45 @@
 		}
 	}
 	let useFiles = $state(true);
+
+	// ---- 108 clip-keys: EDIT AS KEYS (the chosen clip becomes keys in this window) ---------------
+	/** the refusal of the last try, said under the button (with the retarget ask when it applies) */
+	let keysWhy = $state(/** @type {{text: string, retarget?: boolean, clip: string} | null} */ (null));
+	/** what the last Edit as keys made (how many keys came out), kept under the button until the clip changes */
+	let keysSaid = $state('');
+	/** 107b-int-3 (#698): the line for a session with people on an older version, or '' */
+	let keysOlder = $state('');
+	$effect(() => {
+		active;
+		untrack(() => {
+			keysWhy = null;
+			keysSaid = '';
+			keysOlder = '';
+		});
+	});
+	/** @param {boolean} [retarget] */
+	function editAsKeys(retarget = false) {
+		const name = active;
+		if (!name) return;
+		return run(async () => {
+			const m = await loadEdit();
+			const r = retarget ? await m.retargetAndEditAsKeys(uuid, name) : await m.editClipAsKeys(uuid, name);
+			keysWhy = r?.error ? { text: r.error, retarget: !!r.retarget, clip: name } : null;
+			keysSaid = r?.ok ? 'Opened "' + name + '" as keys: ' + r.summary + '. They are the clip "' + r.name + '" below; the file stays as it is.' : '';
+			keysOlder = r?.ok && r.olderLine ? r.olderLine : '';
+		});
+	}
+	const modelName = $derived.by(() => {
+		clips;
+		return $objectsGroup?.getObjectByProperty('uuid', uuid)?.name || 'this model';
+	});
 	let statesOpen = $state(false);
 	const fmt = (/** @type {number} */ t) => t.toFixed(2) + ' s';
 </script>
 
 <!-- natural height: the Animation window's clip pane scrolls as a whole (squeezed into its own
      scroll box, the tools shrank to one line on a short dock) -->
-<div id="clip-tools" class="flex shrink-0 flex-col gap-1.5 border-b border-border px-2 py-1.5 text-xs">
+<div id="clip-tools" class="flex shrink-0 flex-col gap-1.5 border-b border-border px-2 py-1.5 text-xs" use:escapeReverts>
 	{#if embedded.names.length && !embedded.off}
 		<div class="flex flex-wrap items-center gap-2">
 			<button
@@ -127,6 +161,36 @@
 				<input type="checkbox" class="tp-check" bind:checked={useFiles} /> use the files instead
 			</label>
 		</div>
+	{/if}
+
+	{#if active}
+		<!-- 108 clip-keys: the chosen clip as keys in this window (the file stays) -->
+		<div class="flex flex-wrap items-center gap-2" id="clip-keys-row">
+			<button
+				id="clip-edit-keys"
+				class="ui-button-quiet inline-flex items-center gap-1 text-accent-text"
+				disabled={busy}
+				title={'Open "' + active + '" as keys you can move one by one, as a clip of this model in the window below. The clip file stays as it is.'}
+				onclick={() => editAsKeys()}><Icon name="spline" size={16} aria-hidden="true" /> Edit as keys</button
+			>
+		</div>
+		{#if keysSaid}
+			<p id="clip-keys-said" class="text-[10px] leading-snug text-text-muted" role="status">{keysSaid}</p>
+		{/if}
+		{#if keysOlder}
+			<p id="clip-keys-older" class="text-[10px] leading-snug text-ink-warn" role="status">{keysOlder}</p>
+		{/if}
+		{#if keysWhy}
+			<p id="clip-keys-why" class="text-[10px] leading-snug text-ink-warn" role="status">
+				{keysWhy.text}
+				{#if keysWhy.retarget}
+					<button id="clip-keys-retarget" class="ui-button-quiet text-accent-text" disabled={busy} onclick={() => editAsKeys(true)}
+						>Retarget onto {modelName}</button
+					>
+					<span class="text-text-muted">(a humanoid copy of the file; the original stays)</span>
+				{/if}
+			</p>
+		{/if}
 	{/if}
 
 	{#if activeRef}
@@ -149,7 +213,7 @@
 
 		<!-- per-clip settings: ref fields, no new file -->
 		<div class="flex flex-wrap items-center gap-2">
-			<span class="tp-seg" role="group" aria-label="Root motion">
+			<span class="tp-seg" role="group" aria-label="Root motion" use:roving={SEG_ROW}>
 				<button
 					id="clip-mode-inplace"
 					class="tp-seg-btn"

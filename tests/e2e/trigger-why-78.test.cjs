@@ -171,5 +171,5 @@ h.run(async () => {
 	await h.eventually(() => why(p, 'enterObjects'), (w) => w?.standing === null, '§4 on A (the physics peer) nothing stands in the way');
 	await S(p, () => window.__tp.test.v1.physics.toggleSimulation());
 
-	await browser.close();
+	await h.finish(browser);
 });

@@ -9,6 +9,23 @@
   // frames' blocking shader links. A dynamic import here queued it behind them (a third e2e page
   // took 34 s instead of 8 s to publish __stores).
   import { installDebugHooks } from '$lib/debugHooks'
+  import { prefetchFaceEdit } from '$lib/faceEditLazy'
+  // 102-boot-diet-2: the file preview window (+ the Image editor face it hosts) is a lazy chunk, loaded once
+  /** @type {any} */
+  let FilePreviewWin = null
+  /** @type {Promise<any> | null} */
+  let previewWinLoading = null
+  function loadPreviewWin() {
+    previewWinLoading ??= import('./components/editors/FilePreviewWindow.svelte').then(
+      (m) => (FilePreviewWin = m.default),
+      (e) => {
+        previewWinLoading = null
+        console.warn('[preview] could not load the preview window', e)
+      }
+    )
+    return previewWinLoading
+  }
+  $: if ($previewWindows.length && !FilePreviewWin) loadPreviewWin()
   // 55 A2: `window.tpAgent` — only `&agent` / safeStorage.agentApi turn it on. A LEAF statically
   // (it must read the hash before the dial consumes it); the API itself is a dynamic import.
   import { agentRequested } from '$lib/agent/agentMode'
@@ -35,19 +52,19 @@
   // panel, so it sits with ConfirmModal where every entry point can reach it.
   import StorageModal from './components/menu/StorageModal.svelte'
   import ReplaceModelModal from './components/menu/ReplaceModelModal.svelte'
-  import EditInBlenderCard from './components/menu/EditInBlenderCard.svelte' // 59 T2
+  // 59 T2; 102-boot-diet-3: the Edit-in-Blender card loads when something opens it (the store stays in the boot)
+  import { editInBlenderCard } from '$lib/editInBlenderState'
   // 57: Apply clip… / Download… / the Skeleton view — a tiny host, the dialogs load on open
   import CharacterDialogs from './components/characters/CharacterDialogs.svelte'
   import PlaceholderTooltip from './components/menu/PlaceholderTooltip.svelte'
   import Flow from './components/Flow.svelte'
   import { startFlowCodeRedirect } from '$lib/flowCodeRedirect.js'
-  import AnimationWindow from './components/editors/AnimationWindow.svelte'
-  import UvEditor from './components/editors/UvEditor.svelte'
-  import ShaderEditor from './components/editors/ShaderEditor.svelte'
-  import { SvelteFlowProvider } from '@xyflow/svelte'
   import Explorer from './components/editors/Explorer.svelte'
+  // 102-boot-diet-3: the five bottom-dock editors (Animation, UV, Shader, HUD, Timeline) load on first open and then
+  // stay mounted ($lib/lazyPanels.js); LazyDockWindow is their light placeholder
+  import LazyDockWindow from './components/editors/LazyDockWindow.svelte'
+  import { animationClose, uvEditorClose, shaderEditorClose, hudEditorClose, timelineClose } from './stores/appStore'
   import TextEditorWindow from './components/editors/TextEditorWindow.svelte'
-  import FilePreviewWindow from './components/editors/FilePreviewWindow.svelte'
   import { previewWindows } from './lib/fileWindows'
   import ModelPreviewWindow from './components/editors/ModelPreviewWindow.svelte'
   import DungeonMinimap from './components/play/DungeonMinimap.svelte'
@@ -66,15 +83,19 @@
   import { startLodGroups } from './lib/lodGroup'
   import { startKitInstancing } from './lib/kitInstancing'
   import PlayReticle from './components/play/PlayReticle.svelte'
+  import PlayNotices from './components/play/PlayNotices.svelte' // mac-play-notices (was mac-play-stop-walls' WorldHeldNotice)
   import PlayBanner from './components/play/PlayBanner.svelte'
   import MomentHost from './components/moment/MomentHost.svelte' // 95 SM1/SM2: Share a moment (buffer + preview load lazily)
   import CommandPalette from './components/menu/CommandPalette.svelte'
   import TouchPlayControls from './components/play/TouchPlayControls.svelte'
   import DrawToolbar from './components/menu/DrawToolbar.svelte'
+  import { vectorTool, vectorEditObject } from '$lib/vector/vectorGate.js' // 64-vector (boot leaf)
+  import '$lib/vector/vectorKeys.js' // 64-vector / 102-boot-diet-4: Alt+V + the order keys + the extrude watch; vectorBoot.js (VR rows, pen / point keys) loads on first use
   import SculptToolbar from './components/menu/SculptToolbar.svelte'
   import SplineToolbar from './components/menu/SplineToolbar.svelte'
   import MeasureToolbar from './components/menu/MeasureToolbar.svelte' // 47 M1
   import PathCaptureToolbar from './components/menu/PathCaptureToolbar.svelte' // fix-batch-2
+  import { view2d } from './lib/sprite2d/view2d.js' // 64-2d D6
   import CaptureBanner from './components/menu/CaptureBanner.svelte' // 78 F5
   import { startCaptureModes } from '$lib/captureModes' // 78 F5: the viewport capture stack
   import UnderlayWindow from './components/menu/UnderlayWindow.svelte' // 60 Q5
@@ -192,8 +213,6 @@ import { startMusicToolbox } from './lib/musicToolbox'
   import { startGameShell } from '$lib/gameShellWire'
   // 33 (L2-L4): keep/unload modules on a scene switch, and the scope a kept module lives in
   import { startSceneSwitch } from '$lib/sceneSwitch'
-  import HudEditor from './components/editors/HudEditor.svelte'
-  import TimelineEditor from './components/editors/TimelineEditor.svelte' // 48 S1
   import { importFile, load } from '$lib/fileHandler.svelte'
   import { showToast, showInfoToast } from './stores/appStore'
   // 34 PF: the Profiler dock tab, loaded the first time it opens (it is closed by default)
@@ -206,7 +225,8 @@ import { startMusicToolbox } from './lib/musicToolbox'
   import { startPanelHost } from '$lib/windows/panelHost.js'
   import WindowsOverlay from './components/windows/WindowsOverlay.svelte'
   import { peers, userdata } from './stores/appStore'
-  import { get } from 'svelte/store'
+  import { get, derived } from 'svelte/store'
+  import { keepActiveSequence } from '$lib/sequences'
   import { deviceClass, browserSaysMobile } from '$lib/deviceClass.js'
   import { worthProbing } from '$lib/cinematic/cinematicOffer.js'
   import { initModules, disabledModules } from '$lib/moduleSDK'
@@ -400,6 +420,7 @@ import { startMusicToolbox } from './lib/musicToolbox'
     startHudSync()
     startSequenceSync()
     startSequencePlayer()
+    keepActiveSequence(derived([isLocked, embedMode], ([l, e]) => !l && !e)) // 102-boot-diet-3: was the Timeline's rule
     startHudImages()
     startGameSync()
     // 21-F3: publish our play mode when it changes, and watch for an abandoned round
@@ -431,6 +452,13 @@ import { startMusicToolbox } from './lib/musicToolbox'
     // state — all windows closed — and the layout is restored only by an explicit
     // Restore, by the auto-restore setting, or by loading a file, because it rides the
     // saved payload rather than localStorage.
+    // 102-boot-diet-2: the mesh editor's face / edge half is a lazy chunk; fetch it once the editor is idle so
+    // the first double-click into Edit Mesh is not a download
+    prefetchFaceEdit()
+    // ...and the preview window, so the first double-click on a file opens at once
+    const idle = /** @type {any} */ (window).requestIdleCallback
+    if (typeof idle === 'function') idle(() => loadPreviewWin(), { timeout: 6000 })
+    else setTimeout(loadPreviewWin, 3000)
     // store access for automated tests, opt-in via localStorage
     if (safeStorage.getItem('debugStores')) {
       // 34 R4 (A2): one row per hook in $lib/debugHooks.js (no positional tails here any more)
@@ -485,10 +513,12 @@ import { startMusicToolbox } from './lib/musicToolbox'
       if (modelExt.test(name) && models.length === 1) import('./lib/modelDrop').then((m) => m.dropModelFile(file, { companions, clientX, clientY }))
       else if (modelExt.test(name)) importFile(file, file.name.replace(modelExt, ''), undefined, undefined, companions)
       else if (name.endsWith('.json')) load(file)
+      // 64-vector: an SVG becomes vector shapes on the surface under the drop (a lazy chunk; the file is untrusted)
+      else if (name.endsWith('.svg')) import('./lib/vector/vectorSvgActions.js').then((m) => m.importSvgFile(file, clientX, clientY))
       else if (!companions.includes(file)) skipped.push(file.name)
     })
     if (skipped.length > 0)
-      showToast('Unsupported: ' + skipped.join(', ') + '. Supported formats: .glb, .gltf, .obj, .stl, .fbx (models), .ply, .spz, .splat (Gaussian splats), .json (scene)')
+      showToast('Unsupported: ' + skipped.join(', ') + '. Supported formats: .glb, .gltf, .obj, .stl, .fbx (models), .ply, .spz, .splat (Gaussian splats), .svg (vector shapes), .json (scene)')
   }
 </script>
 
@@ -500,11 +530,11 @@ import { startMusicToolbox } from './lib/musicToolbox'
 <!-- 70 W2: a panel in a pop-out window is unmounted here (one panel, one place); it remounts in its
      own last dock / float mode when it comes back -->
 {#if !$panelAway.flow}<Flow />{/if}
-{#if !$panelAway.animation}<AnimationWindow />{/if}
-{#if !$panelAway.uv}<UvEditor />{/if}
-{#if !$panelAway.shader}<SvelteFlowProvider><ShaderEditor /></SvelteFlowProvider>{/if}
-{#if !$panelAway.hud}<HudEditor />{/if}
-{#if !$panelAway.timeline}<TimelineEditor />{/if}
+{#if !$panelAway.animation}<LazyDockWindow key="animation" closed={$animationClose} defaultSize={{ w: 660, h: 460 }} defaultRect={{ left: 200, top: 120 }} />{/if}
+{#if !$panelAway.uv}<LazyDockWindow key="uv" closed={$uvEditorClose} defaultSize={{ w: 640, h: 460 }} defaultRect={{ left: 220, top: 140 }} />{/if}
+{#if !$panelAway.shader}<LazyDockWindow key="shader" flow closed={$shaderEditorClose} defaultSize={{ w: 720, h: 480 }} defaultRect={{ left: 240, top: 150 }} />{/if}
+{#if !$panelAway.hud}<LazyDockWindow key="hud" closed={$hudEditorClose} defaultSize={{ w: 680, h: 480 }} defaultRect={{ left: 240, top: 150 }} />{/if}
+{#if !$panelAway.timeline}<LazyDockWindow key="timeline" closed={$timelineClose} defaultSize={{ w: 760, h: 380 }} defaultRect={{ left: 220, top: 170 }} />{/if}
 {#if !$panelAway.explorer}<Explorer />{/if}
 {#if !$profilerClose && !$panelAway.profiler}
 {#await import('./components/editors/Profiler.svelte') then m}<m.default />{/await}
@@ -516,9 +546,13 @@ import { startMusicToolbox } from './lib/musicToolbox'
 <!-- 40-image (F13): the Image editor; renders nothing until an image is opened in it -->
 <!-- R22 round 12: ONE INSTANCE PER OPEN PREVIEW. With the multi-window pref off the list
      never holds more than one, so this renders exactly what it always did. -->
+<!-- 102-boot-diet-2: the component loads ONCE (idle prefetch, or the first preview) and every window then mounts
+     synchronously, as with the static import — ~15 KB gz the editor no longer boots with -->
+{#if FilePreviewWin}
 {#each $previewWindows as w, i (w.id)}
-  <FilePreviewWindow winId={w.id} index={i} />
+  <svelte:component this={FilePreviewWin} winId={w.id} index={i} />
 {/each}
+{/if}
 <ModelPreviewWindow />
 {/if}
 <Menu />
@@ -540,14 +574,18 @@ import { startMusicToolbox } from './lib/musicToolbox'
 <StorageModal />
 <!-- 36 U9: Replace model… for a loading/failed placeholder, and the hover tooltip over one -->
 <ReplaceModelModal />
-<EditInBlenderCard />
+{#if $editInBlenderCard}{#await import('./components/menu/EditInBlenderCard.svelte') then m}<m.default />{/await}{/if}
 <PlaceholderTooltip />
 <CharacterDialogs />
 <DrawToolbar />
+<!-- 64-vector: the shapes toolbar, a lazy chunk mounted only while the draw tool or Edit points is on -->
+{#if $vectorTool || $vectorEditObject}{#await import('./components/menu/VectorToolbar.svelte') then m}<m.default />{/await}{/if}
 <SculptToolbar />
 <SplineToolbar />
 <MeasureToolbar />
 <PathCaptureToolbar />
+<!-- 64-2d D6: the 2D toolbar, while the flat 2D view is on (a lazy chunk; nothing at boot but the store) -->
+{#if $view2d.on && !$isLocked && !$embedMode}{#await import('./components/sprite2d/Toolbar2d.svelte') then m}<m.default />{/await}{/if}
 <CaptureBanner />
 <!-- 60 Q5: Reference images (+ the image-drop "Use as reference" menu) -->
 <UnderlayWindow />
@@ -605,6 +643,9 @@ import { startMusicToolbox } from './lib/musicToolbox'
      above (a game HUD that dies when you press play is no HUD at all). --z-hud, no
      new tier: it beats the camera PiP and loses to modal/toast/menu. -->
 <HudLayer />
+<!-- mac-play-notices: what a PLAYER must read (toasts hide in Play): one notice at a time, top centre under the
+     banner — after HudLayer, so at the same --z-hud it draws over a game's HUD text, never over its buttons -->
+<PlayNotices />
 <!-- 93: the level-change cover, the game's loading screen, the checkpoint flash (LOCAL) -->
 <LevelTransition />
 <!-- 50 R1: the AR table's dom-overlay root (rendered always, hidden until a phone asks for AR) -->

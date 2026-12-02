@@ -16,6 +16,8 @@
 //
 // faceEdit / splineTool are loaded on first use: both sit deep in the history import family, and
 // this module is part of the assistant's static graph (and of the catalog generator's SSR load).
+import { LOFT_GTYPE, loadVectorCore } from '$lib/vector/vectorGate.js'; // 108 M3
+import { checksFor } from './loftTools.js'; // 108 M3: the result in words
 import { parentTarget } from './parentTarget.js';
 import { get } from 'svelte/store';
 import * as THREE from 'three';
@@ -24,7 +26,7 @@ import { peers } from '../../stores/appStore.js';
 import { applyGeometry, geometryParamsOf } from '$lib/geometryEdit';
 import { GEOMETRY_PARAMS, geometrySpec } from '$lib/geometryParams';
 import { PROFILE_MAX_POINTS, OUTLINE_MAX_POINTS, OUTLINE_MAX_HOLES } from '$lib/customGeometries';
-import { recordObjectPresence, recordTransform } from '$lib/history';
+import { recordObjectPresence, recordTransform, historyMark, rollbackTo } from '$lib/history';
 import { moveObjectToGroup } from '$lib/objectActions';
 import { toHexColor } from '$lib/materialParamRules.js';
 import { setPhysicsFor, physicsShapeChanged } from '$lib/physics';
@@ -37,6 +39,8 @@ import { applyShadowFlags } from './shadowFlags.js';
 import { catmullClark, subdivisionSize } from './worldToolsCore.js';
 import {
 	parseSelect,
+	bindSlot,
+	DIRECTION_WORDS,
 	vertexKey,
 	facesOf,
 	verticesOf,
@@ -48,9 +52,10 @@ import {
 	MESH_MAX_FACES,
 	MESH_MAX_MATERIALS
 } from './meshSelectCore.js';
+import { slotIndexOf } from '$lib/materialSlotsCore.js';
 
 /** the tool names this module answers */
-export const GEOMETRY_TOOL_NAMES = ['set_geometry', 'create_lathe', 'create_tube', 'extrude_shape', 'edit_mesh', 'create_mesh', 'create_shapes', 'update_mesh', 'duplicate'];
+export const GEOMETRY_TOOL_NAMES = ['set_geometry', 'create_lathe', 'create_tube', 'extrude_shape', 'edit_mesh', 'create_mesh', 'create_shapes', 'update_mesh', 'duplicate', 'align_objects', 'boolean_objects', 'convert_to_mesh'];
 
 /** how many objects one set_geometry call reshapes, and ops one edit_mesh call runs */
 const MAX_UPDATES = 100;
@@ -62,7 +67,8 @@ const TUBE_MAX_RADIUS = 50;
 /** diorama2: the smallest size (metres) any primitive takes from an agent — create_objects params and set_geometry alike */
 export const MIN_SIZE = 0.001;
 
-const TYPE_TARGETS = Object.keys(GEOMETRY_PARAMS).filter((t) => t !== 'Terrain');
+// (64-vector: a Vector shape is drawn or made by create_shape's vector kinds, never converted into)
+const TYPE_TARGETS = Object.keys(GEOMETRY_PARAMS).filter((t) => t !== 'Terrain' && t !== 'Vector' && t !== 'Loft'); // 108 M3: a loft is made, not converted
 
 /** @param {number} n */
 const r3 = (n) => Math.round(n * 1000) / 1000;
@@ -193,6 +199,9 @@ async function setGeometryOne(u) {
 	const current = geometryParamsOf(object);
 	if (!current) return { uuid, error: 'this mesh has no editable params (an import or a hand-built mesh) — use edit_mesh' };
 	if (handEdited(object) && u.force !== true) return { uuid, error: 'not changed: ' + HAND_EDITED, handEdited: true };
+	// 108 M3: a sweep / loft's rows come from the vector core chunk; the edit is refused when an older peer in the
+	// session would get a mesh too big to send, and the answer carries the result in words
+	if (current.gtype === LOFT_GTYPE) return await setLoftOne(uuid, object, current, u);
 	let gtype = current.gtype;
 	if (u.type !== undefined) {
 		const want = TYPE_TARGETS.find((t) => t.toLowerCase() === String(u.type).toLowerCase());
@@ -208,6 +217,21 @@ async function setGeometryOne(u) {
 	if (wasEdited) warnings.push('force: the hand edits were replaced by the rebuilt ' + gtype);
 	const after = objectOf(uuid);
 	return { uuid, ok: true, geometry: shapeOf(after), ...(gtype !== current.gtype ? { from: current.gtype } : {}), ...(warnings.length ? { warnings } : {}) };
+}
+
+/** 108 M3: set_geometry on a sweep / loft @param {string} uuid @param {any} object @param {any} current @param {any} u */
+async function setLoftOne(uuid, object, current, u) {
+	if (u.type !== undefined) return { uuid, error: 'type: a sweep or loft keeps its kind (make a new one with create_shape {action: "loft"})' };
+	const core = await loadVectorCore();
+	const { patch, errors, warnings } = cleanParamPatch(LOFT_GTYPE, u.params);
+	if (errors.length) return { uuid, ok: false, errors };
+	if (!Object.keys(patch).length) return { uuid, ok: false, errors: ['nothing to change: give params (twist, scaleStart, scaleEnd, segments, samples, smooth, caps, closed)'] };
+	const refusal = (await import('$lib/vector/vectorActions.js')).oldPeerRefusal(core.cleanLoft({ ...current.params, ...patch }));
+	if (refusal) return { uuid, ok: false, errors: [refusal] };
+	if (!applyGeometry(uuid, patch)) return { uuid, ok: false, errors: ['the loft could not be built from those params'] };
+	const after = objectOf(uuid);
+	const p = after?.userData?.geometryParams?.params ?? {};
+	return { uuid, ok: true, triangles: core.loftBudget(p).triangles, params: { twist: p.twist, scaleStart: p.scaleStart, scaleEnd: p.scaleEnd, segments: p.segments, samples: p.samples, smooth: p.smooth, caps: p.caps, closed: p.closed }, checks: checksFor(after), ...(warnings.length ? { warnings } : {}) };
 }
 
 /** @param {any} args */
@@ -573,18 +597,24 @@ async function createMeshTool(args) {
 
 // ---- G5 edit_mesh ----------------------------------------------------------------------------------
 
-const FACE_OPS = ['extrude', 'inset', 'move', 'bevel', 'subdivide', 'delete', 'flip'];
+// 99 K8: subdivide_smooth = Catmull-Clark (the kernel's, as create_shape's subdivide)
+// 107b-small (S1): the toolbox's Loop cut, Bridge, Solidify (on the picked faces) and its Symmetry / Cleanup rows (WHOLE
+// mesh: no select needed), through faceEdit.meshOpOnObject
+const REGION_MESH_OPS = ['loop_cut', 'bridge', 'solidify'];
+const WHOLE_OPS = ['symmetrize', 'merge', 'recalc_normals', 'triangulate', 'quads'];
+const FACE_OPS = ['extrude', 'inset', 'move', 'bevel', 'subdivide', 'subdivide_smooth', 'bisect', 'delete', 'flip', ...REGION_MESH_OPS, ...WHOLE_OPS];
 const VERTEX_OPS = ['weld', 'smooth', 'dissolve', 'bevel', 'delete', 'connect', 'create_face', 'move'];
 
 /**
  * The selection as the op needs it, read off the object's CURRENT geometry (indices are always
  * against the mesh as it is when that op runs).
  * @param {any} fe faceEdit @param {any} object @param {'faces'|'vertices'} mode @param {any} sel parsed
+ * @param {number} [slots] (107b-faces) the object's material slot count: each face's slot, for a slot filter
  */
-function resolveSelection(fe, object, mode, sel) {
+function resolveSelection(fe, object, mode, sel, slots) {
 	const { tris, partition } = fe.facePartitionOf(object.geometry);
 	if (mode === 'faces') {
-		const { picked, outOfRange } = applySelect(facesOf(tris, partition), sel, (f) => f.centroid);
+		const { picked, outOfRange } = applySelect(facesOf(tris, partition, slots), sel, (f) => f.centroid);
 		return { tris, picked, outOfRange, count: partition.length };
 	}
 	const { picked, outOfRange } = applySelect(verticesOf(tris), sel, (v) => v.position);
@@ -601,9 +631,23 @@ function carriedSelection(fe, object, carry) {
 
 /** null or {kept} when it ran, else the error
  * @param {any} fe @param {string} uuid @param {any} object @param {'faces'|'vertices'} mode @param {any} op @param {any[]} picked @param {any[]} tris
- * @returns {string | null | {kept: number[] | null}} */
+ * @returns {string | null | {kept: number[] | null, note?: string}} */
 function runOp(fe, uuid, object, mode, op, picked, tris) {
 	const name = String(op.op);
+	if (mode === 'faces' && (REGION_MESH_OPS.includes(name) || WHOLE_OPS.includes(name))) {
+		const r = fe.meshOpOnObject(uuid, name, WHOLE_OPS.includes(name) ? [] : picked.flatMap((f) => f.tris), {
+			cuts: op.cuts,
+			position: op.amount,
+			across: op.across,
+			twist: op.twist,
+			invert: op.invert,
+			thickness: op.distance,
+			axis: op.axis,
+			keep: op.keep,
+			distance: op.distance
+		});
+		return r.ok ? { kept: r.kept, ...(r.note ? { note: r.note } : {}) } : r.error;
+	}
 	if (mode === 'faces') {
 		const triIndices = picked.flatMap((f) => f.tris);
 		const r = fe.faceOpOnObject(uuid, name, triIndices, {
@@ -611,7 +655,12 @@ function runOp(fe, uuid, object, mode, op, picked, tris) {
 			width: op.width,
 			segments: op.segments,
 			profile: op.profile,
-			direction: op.direction
+			direction: op.direction,
+			levels: op.levels,
+			point: op.point,
+			normal: op.normal,
+			clear: op.clear,
+			fill: op.fill
 		});
 		return r.ok ? { kept: r.kept } : r.error;
 	}
@@ -678,6 +727,12 @@ async function editMeshTool(args) {
 	await fe.loadKernelOps(); // 99 K4: the face operators run on the lazy kernel chunk
 	const topSel = args.select === undefined ? null : parseSelect(args.select);
 	if (topSel && 'error' in topSel) return { error: topSel.error };
+	// 107b-faces: select {slot} = the faces a material slot draws (an id or a name is this object's own)
+	const { materialsOf } = await import('$lib/materialsHandler');
+	const slots = materialsOf(object).length;
+	const bind = (/** @type {any} */ sel) => bindSlot(sel, slots, (ref) => slotIndexOf(materialsOf(object), ref));
+	const topSlotError = bind(topSel);
+	if (topSlotError) return { error: topSlotError };
 	const modeOf = (/** @type {any} */ s, /** @type {any} */ op) => {
 		const m = s?.mode ?? args.select?.mode;
 		if (m === 'faces' || m === 'vertices') return m;
@@ -687,47 +742,173 @@ async function editMeshTool(args) {
 	// no ops = a preview: what the selection picks (or the whole mesh), so the next call can aim
 	if (!ops.length) {
 		const { tris, partition } = fe.facePartitionOf(object.geometry);
-		const faces = facesOf(tris, partition);
+		const faces = facesOf(tris, partition, slots);
 		const vertices = verticesOf(tris);
-		if (!topSel) return { object: uuid, ...previewOf(faces, vertices), note: 'nothing changed — pass ops to edit' };
+		if (!topSel) return { object: uuid, ...previewOf(faces, vertices, slots > 1), note: 'nothing changed — pass ops to edit' };
 		const pf = applySelect(faces, topSel, (f) => f.centroid).picked;
-		const pv = applySelect(vertices, topSel, (v) => v.position).picked;
-		return { object: uuid, selected: previewOf(pf, pv), faceCount: faces.length, vertexCount: vertices.length, note: 'nothing changed — pass ops to edit' };
+		// a slot is a face's: the vertices it picks are those of the picked faces
+		const corners = new Set(pf.flatMap((f) => f.tris.flatMap((/** @type {number} */ t) => tris[t].map((/** @type {any} */ v) => vertexKey(v)))));
+		const pv = topSel.slotIndex !== null ? vertices.filter((v) => corners.has(v.key)) : applySelect(vertices, topSel, (v) => v.position).picked;
+		return { object: uuid, selected: previewOf(pf, pv, slots > 1), faceCount: faces.length, vertexCount: vertices.length, note: 'nothing changed — pass ops to edit' };
+	}
+	// 107: every op is checked BEFORE any runs (shape, select, the op's mode), so a typo changes nothing
+	/** @type {any[]} each op's parsed select (107b-faces: bound to this object's slots once) */
+	const sels = [];
+	for (let i = 0; i < ops.length; i++) {
+		const op = ops[i];
+		if (!op || typeof op.op !== 'string') return { error: 'ops[' + i + ']: {op: "extrude", distance: 0.5} …' };
+		const sel = op.select !== undefined ? parseSelect(op.select) : topSel;
+		if (sel && 'error' in sel) return { error: 'ops[' + i + '].' + sel.error };
+		const slotError = op.select !== undefined ? bind(sel) : null;
+		if (slotError) return { error: 'ops[' + i + '].' + slotError };
+		sels.push(sel);
+		const mode = modeOf(op.select ?? null, op);
+		if (mode === 'vertices' && sel && /** @type {any} */ (sel).slotIndex !== null && /** @type {any} */ (sel).slotIndex !== undefined)
+			return { error: 'ops[' + i + ']: select.slot picks faces; a vertex op takes indices, normal or box' };
+		const allowed = mode === 'faces' ? FACE_OPS : VERTEX_OPS;
+		if (!allowed.includes(op.op)) return { error: 'ops[' + i + ']: "' + op.op + '" is not a ' + mode + ' op — ' + mode + ': ' + allowed.join(', ') };
+		// the first op has nothing to go on with; a later one may continue on the previous op's selection
+		if (!sel && i === 0 && !WHOLE_OPS.includes(op.op)) return { error: 'ops[0]: no selection — give select (top level or on the op)' };
 	}
 	const trianglesBefore = fe.facePartitionOf(object.geometry).tris.length;
+	const mark = historyMark();
 	/** @type {any[]} */
 	const done = [];
 	/** @type {number[] | null} the triangles the last face op left selected */
 	let carry = null;
+	/** a failed op takes the WHOLE call back (107): never ok:false with a changed mesh @param {string} error */
+	const fail = (error) => failed(uuid, done, error, done.length ? rollbackTo(mark) : true);
 	for (let i = 0; i < ops.length; i++) {
 		const op = ops[i];
-		if (!op || typeof op.op !== 'string') return { error: 'ops[' + i + ']: {op: "extrude", distance: 0.5} …', updated: done.length ? [{ uuid, ok: false, ops: done }] : undefined };
-		const sel = op.select !== undefined ? parseSelect(op.select) : topSel;
-		if (!sel) return partial(uuid, done, 'ops[' + i + ']: no selection — give select (top level or on the op)');
-		if ('error' in sel) return partial(uuid, done, 'ops[' + i + '].' + sel.error);
+		const sel = sels[i];
 		const mode = modeOf(op.select ?? null, op);
-		const allowed = mode === 'faces' ? FACE_OPS : VERTEX_OPS;
-		if (!allowed.includes(op.op)) return partial(uuid, done, 'ops[' + i + ']: "' + op.op + '" is not a ' + mode + ' op — ' + mode + ': ' + allowed.join(', '));
+		// an op with no select of its own goes on with what the last face op left selected (the extruded cap, the
+		// inset's inner face), like Edit Mesh — with or without a top-level select; otherwise the select is read again
 		const live = objectOf(uuid) ?? object;
-		// an op with no select of its own goes on with what the last face op left selected (the
-		// extruded cap, the inset's inner face), like Edit Mesh; otherwise the select is read again
-		const { tris, picked, outOfRange } =
-			op.select === undefined && carry && mode === 'faces' ? carriedSelection(fe, live, carry) : resolveSelection(fe, live, mode, sel);
-		if (outOfRange.length) return partial(uuid, done, 'ops[' + i + ']: ' + mode + ' ' + outOfRange.slice(0, 5).join(', ') + ' do not exist (preview with ops: [])');
-		if (!picked.length) return partial(uuid, done, 'ops[' + i + ']: the selection picks no ' + mode);
+		// 107b-small: a whole-mesh op needs no selection (and leaves none to go on with)
+		if (WHOLE_OPS.includes(op.op)) {
+			const res = runOp(fe, uuid, live, 'faces', op, [], []);
+			if (typeof res === 'string') return fail('ops[' + i + '] ' + res);
+			carry = null;
+			done.push({ op: op.op, ...(res?.note ? { note: res.note } : {}) });
+			continue;
+		}
+		const carried = op.select === undefined && carry && mode === 'faces';
+		if (!carried && !sel)
+			return fail('ops[' + i + ']: no selection to go on with — the previous op (' + ops[i - 1].op + ') leaves none selected; give this op a select');
+		const { tris, picked, outOfRange } = carried ? carriedSelection(fe, live, /** @type {number[]} */ (carry)) : resolveSelection(fe, live, mode, sel, slots);
+		if (outOfRange.length) return fail('ops[' + i + ']: ' + mode + ' ' + outOfRange.slice(0, 5).join(', ') + ' do not exist (preview with ops: [])');
+		if (!picked.length) return fail('ops[' + i + ']: the selection picks no ' + mode);
 		const res = runOp(fe, uuid, live, mode, op, picked, tris);
-		if (typeof res === 'string') return partial(uuid, done, 'ops[' + i + '] ' + res);
+		if (typeof res === 'string') return fail('ops[' + i + '] ' + res);
 		carry = res?.kept ?? null;
-		done.push({ op: op.op, [mode]: picked.length });
+		done.push({ op: op.op, [mode]: picked.length, ...(carried ? { on: 'previous' } : {}), ...(res?.note ? { note: res.note } : {}) });
 	}
 	const after = fe.facePartitionOf(objectOf(uuid).geometry);
 	return { updated: [{ uuid, ok: true, ops: done, triangles: after.tris.length, trianglesBefore, faces: after.partition.length }] };
 }
 
-/** an edit that stopped part-way: what ran stays (still one undo step), the rest is the error
- * @param {string} uuid @param {any[]} done @param {string} error */
-function partial(uuid, done, error) {
-	return done.length ? { updated: [{ uuid, ok: false, ops: done, errors: [error] }], warning: 'stopped at: ' + error } : { error };
+/**
+ * 107: an edit that stopped part-way. The ops that ran are taken back (one call is all or nothing); only when the
+ * history could not be rewound are they kept, and then the answer lists them.
+ * @param {string} uuid @param {any[]} done @param {string} error @param {boolean} rolledBack
+ */
+function failed(uuid, done, error, rolledBack) {
+	if (!done.length) return { error };
+	if (rolledBack) return { error, rolledBack: true, note: 'nothing changed: the ' + done.length + ' op(s) before it were taken back (' + done.map((d) => d.op).join(', ') + ')' };
+	return { updated: [{ uuid, ok: false, ops: done, errors: [error] }], warning: 'stopped at: ' + error + '. These ops could not be taken back and were KEPT: ' + done.map((d) => d.op).join(', ') + ' (undo_last takes them back).', kept: done.map((d) => d.op) };
+}
+
+// ---- 107b-small (S1): align / distribute, boolean, convert to mesh --------------------------------------------
+// The Inspector's Arrange rows and the object menu's Mesh ▸ Boolean / Convert to mesh, through their own functions
+// (align.js, meshBoolean.js, objectActions.convertToMesh): the same `move` / `meshgeo` / `object` + delete messages a
+// hand edit sends and ONE undo step (inside the call's batch). Objects another person holds are left out and named.
+
+/** the objects of `uuids` that exist and are not held by someone else, and the rest in words
+ * @param {any} list @returns {{ok: string[], skipped: {uuid: string, why: string}[], missing: string[]}} */
+function editableOf(list) {
+	const ids = [...new Set((Array.isArray(list) ? list : []).map(String))];
+	/** @type {string[]} */
+	const ok = [];
+	/** @type {{uuid: string, why: string}[]} */
+	const skipped = [];
+	/** @type {string[]} */
+	const missing = [];
+	for (const uuid of ids) {
+		const o = objectOf(uuid);
+		if (!o) missing.push(uuid);
+		else {
+			const why = lockSkip(uuid, o);
+			if (why) skipped.push({ uuid, why });
+			else ok.push(uuid);
+		}
+	}
+	return { ok, skipped, missing };
+}
+
+
+/** @param {any} args */
+async function alignObjectsTool(args) {
+	const axis = String(args.axis ?? '').toLowerCase();
+	if (!['x', 'y', 'z'].includes(axis)) return { error: 'axis: x, y or z (world: x right, y up, z towards the front)' };
+	const distribute = args.distribute;
+	if (distribute !== undefined && distribute !== 'centers' && distribute !== 'gaps') return { error: 'distribute: "centers" or "gaps"' };
+	const edge = args.edge ?? 'center';
+	if (!['min', 'center', 'max'].includes(edge)) return { error: 'edge: min, center or max' };
+	if (distribute !== undefined && args.to !== undefined) return { error: 'to: only with align (distribute keeps the two outermost where they are)' };
+	const to = args.to === undefined ? null : String(args.to);
+	const { ok, skipped, missing } = editableOf(to ? [...(args.objects ?? []).filter((/** @type {any} */ u) => String(u) !== to)] : args.objects);
+	if (missing.length) return { error: 'objects: no object with uuid ' + missing.slice(0, 3).join(', ') };
+	// the object lined up WITH stays where it is (alignSelection's "to active": the last of the list)
+	if (to && !objectOf(to)) return { error: 'to: no object with that uuid' };
+	const uuids = to ? [...ok, to] : ok;
+	const need = distribute ? 3 : 2;
+	if (uuids.length < need) return { error: (distribute ? 'distribute needs three or more objects' : 'align needs two or more objects (or one and to)') + (skipped.length ? ' that nobody else is holding' : ''), ...(skipped.length ? { skipped } : {}) };
+	const { alignSelection, distributeSelection } = await import('$lib/align.js');
+	const moved = distribute ? distributeSelection(/** @type {any} */ (axis), distribute, { uuids }) : alignSelection(/** @type {any} */ (axis), edge, { uuids, ...(to ? { to: 'active' } : {}) });
+	const where = (/** @type {string} */ uuid) => {
+		const o = objectOf(uuid);
+		return { uuid, name: o?.name ?? '', position: o ? o.position.toArray().map((/** @type {number} */ n) => Math.round(n * 1000) / 1000) : null };
+	};
+	return {
+		moved,
+		...(moved ? { objects: uuids.map(where) } : { note: 'already in place: nothing moved' }),
+		...(skipped.length ? { skipped } : {})
+	};
+}
+
+/** @param {any} args */
+async function booleanObjectsTool(args) {
+	const op = args.op ?? 'subtract';
+	if (!['union', 'subtract', 'intersect'].includes(op)) return { error: 'op: union, subtract or intersect' };
+	const target = String(args.object ?? '');
+	const cutter = String(args.cutter ?? '');
+	if (!objectOf(target)) return { error: 'object: no object with that uuid' };
+	if (!objectOf(cutter)) return { error: 'cutter: no object with that uuid' };
+	const { booleanObjectsResult } = await import('$lib/meshBoolean.js');
+	const r = await booleanObjectsResult(target, cutter, op, { keepCutter: !!args.keepCutter });
+	if (!r.ok) return { error: r.error };
+	return {
+		updated: [{ uuid: target, ok: true, op, triangles: r.triangles, ...(r.openEdges ? { openEdges: r.openEdges } : {}) }],
+		...(args.keepCutter ? {} : { deleted: [cutter] }),
+		...(r.oneSlot ? { note: 'the result wears the first material slot only' } : {})
+	};
+}
+
+/** @param {any} args */
+async function convertToMeshTool(args) {
+	const { ok, skipped, missing } = editableOf(args.objects);
+	if (missing.length) return { error: 'objects: no object with uuid ' + missing.slice(0, 3).join(', ') };
+	if (skipped.length) return { error: 'someone else is holding ' + skipped.map((s) => s.uuid).join(', ') + ': nothing was converted', skipped };
+	if (!ok.length) return { error: 'objects: one group, or two or more objects' };
+	const { convertToMesh } = await import('$lib/objectActions');
+	/** @type {string | null} */
+	let refused = null;
+	/** @type {any} */
+	let made = null;
+	const uuid = await convertToMesh(ok, { select: false, refuse: (why) => (refused = why), report: (r) => (made = r) });
+	if (!uuid || !made) return { error: refused ?? 'nothing was converted' };
+	return { created: [{ uuid, name: made.name, meshes: made.merged, ...(made.slots > 1 ? { materials: made.slots } : {}) }], deleted: ok };
 }
 
 // ---- mcp-shapes: create_shapes, many shapes in one call -------------------------------------------
@@ -1061,6 +1242,12 @@ export async function geometryTool(name, args, createBase) {
 			return updateMeshTool(args ?? {});
 		case 'duplicate':
 			return duplicateTool(args ?? {});
+		case 'align_objects':
+			return alignObjectsTool(args ?? {});
+		case 'boolean_objects':
+			return booleanObjectsTool(args ?? {});
+		case 'convert_to_mesh':
+			return convertToMeshTool(args ?? {});
 		default:
 			return { error: 'unknown geometry tool ' + name };
 	}
@@ -1092,13 +1279,14 @@ const PLACE = {
 const SELECT = {
 	type: 'object',
 	description:
-		'which part of the mesh, in its OWN (local) space; filters AND together. mode "faces" (default) or "vertices". indices = face / vertex numbers from a preview (edit_mesh with ops: []); normal = a direction ([x,y,z] or up/down/+x/-x/+z/-z) within angle degrees (default 30); box = {min, max}; all: true',
+		'which part of the mesh, in its OWN (local) space; filters AND together. mode "faces" (default) or "vertices". indices = face / vertex numbers from a preview (edit_mesh with ops: []; on a slot list each face says its slot); normal = a direction ([x,y,z] or a word: ' + DIRECTION_WORDS + ') within angle degrees (default 30); box = {min, max}; slot = the faces one material slot draws (index, id or name); all: true',
 	properties: {
 		mode: { type: 'string', enum: ['faces', 'vertices'] },
 		indices: { type: 'array', items: { type: 'integer' } },
-		normal: { description: '[x, y, z] or up | down | +x | -x | +z | -z' },
+		normal: { description: '[x, y, z] or top | bottom | front | back | right | left (local +y -y +z -z +x -x)' },
 		angle: { type: 'number', description: 'degrees, default 30' },
 		box: { type: 'object', properties: { min: V3, max: V3 } },
+		slot: { type: ['integer', 'string'], description: 'faces of this material slot (index, id or name)' },
 		all: { type: 'boolean' }
 	}
 };
@@ -1211,7 +1399,7 @@ export const GEOMETRY_AI_TOOLS = [
 		function: {
 			name: 'edit_mesh',
 			description:
-				'Model an existing mesh like Edit Mesh does: run ops on a selection of its faces or vertices. Face ops: extrude {distance}, inset {amount 0-1}, move {distance} along the normal, bevel {width, segments, profile}, subdivide, delete, flip. Vertex ops: weld (to their centre), move {offset [x,y,z]}, smooth {factor, iterations}, dissolve, bevel {width}, delete, connect (2 vertices), create_face (3-4 vertices). An op without its own select goes on with what the previous face op left selected (after extrude / inset / move / flip: the cap, the inset\'s inner face), like Edit Mesh; otherwise the select is read again on the mesh as it is at that op (indices too). Call with ops: [] first to preview faces / vertices (index, normal, centre). Afterwards the object counts as hand-edited (set_geometry then needs force). One undo step per call.',
+				'Model an existing mesh like Edit Mesh does: run ops on a selection of its faces or vertices. Face ops: extrude {distance}, inset {amount 0-1}, move {distance} along the normal, bevel {width, segments, profile}, subdivide (each quad into four, flat), subdivide_smooth {levels 1-3} (Catmull-Clark: rounds the picked faces off, an open border keeps its line; select all to smooth the whole mesh), bisect {point, normal, clear: inner|outer, fill} (cut the picked faces, or all of them, with a plane in the object\'s local coordinates (as the preview reports them); clear removes the side behind the normal (inner) or in front (outer), fill closes the cut), delete, flip, loop_cut {cuts 1-20, amount = where one cut sits 0-1, across} (a loop through the picked quad; across = the other way; the new loop stays selected), bridge {cuts 0-20, twist, invert} (two separate picked pieces joined by a tunnel), solidify {distance} (the picked surface gets a back that far in, - = out). Whole mesh, no select needed: symmetrize {axis x|y|z, keep + | -} (mirror one half onto the other), merge {distance} (vertices closer than that, default 0.001 m), recalc_normals (point every shell outward), triangulate, quads (pair triangles into quads). Vertex ops: weld (to their centre), move {offset [x,y,z]}, smooth {factor, iterations}, dissolve, bevel {width}, delete, connect (2 vertices), create_face (3-4 vertices). An op without its own select goes on with what the previous face op left selected (after extrude / inset / move / flip: the cap, the inset\'s inner face), like Edit Mesh; otherwise the select is read again on the mesh as it is at that op (indices too). Call with ops: [] first to preview faces / vertices (index, normal, centre). Afterwards the object counts as hand-edited (set_geometry then needs force). One undo step per call, all or nothing: when an op fails, the ops before it are taken back and the mesh is as it was.',
 			parameters: {
 				type: 'object',
 				properties: {
@@ -1233,13 +1421,74 @@ export const GEOMETRY_AI_TOOLS = [
 								direction: { type: 'string', enum: ['out', 'in'] },
 								offset: V3,
 								factor: { type: 'number' },
-								iterations: { type: 'integer' }
+								iterations: { type: 'integer' },
+								levels: { type: 'integer', minimum: 1, maximum: 3, description: 'subdivide_smooth: Catmull-Clark levels' },
+								point: { ...V3, description: 'bisect: a point on the plane (object-local)' },
+								normal: { ...V3, description: 'bisect: the plane normal (object-local)' },
+								clear: { type: 'string', enum: ['inner', 'outer'], description: 'bisect: remove the side behind (inner) or in front of (outer) the normal' },
+								fill: { type: 'boolean', description: 'bisect: close the cut with a face (with clear)' },
+								cuts: { type: 'integer' },
+								across: { type: 'boolean' },
+								twist: { type: 'integer' },
+								invert: { type: 'boolean' },
+								axis: { enum: ['x', 'y', 'z'] },
+								keep: { enum: ['+', '-'] }
 							},
 							required: ['op']
 						}
 					}
 				},
 				required: ['object']
+			}
+		}
+	},
+	{
+		type: 'function',
+		function: {
+			name: 'align_objects',
+			description:
+				'Line objects up or space them evenly on one WORLD axis (x right, y up, z towards the front), by their bounds, like the Inspector\'s Arrange: align = every object\'s min / center / max edge to the same line (default the group\'s own bounds; to = an object they line up WITH, which stays); distribute = 3+ objects evenly by centers or by equal gaps, the two outermost staying. Rotated and nested objects are measured by their world bounds. One undo step.',
+			parameters: {
+				type: 'object',
+				properties: {
+					objects: { type: 'array', items: { type: 'string' }, description: 'the uuids' },
+					axis: { type: 'string', enum: ['x', 'y', 'z'] },
+					edge: { type: 'string', enum: ['min', 'center', 'max'], description: 'align: default center' },
+					to: { type: 'string', description: 'align: line up with this object (it stays)' },
+					distribute: { type: 'string', enum: ['centers', 'gaps'] }
+				},
+				required: ['objects', 'axis']
+			}
+		}
+	},
+	{
+		type: 'function',
+		function: {
+			name: 'boolean_objects',
+			description:
+				'Combine two MESH objects like Mesh ▸ Boolean: subtract = cut the cutter out of the object (a window out of a wall), union = one solid, intersect = only where they overlap. The object keeps its uuid and first material; the cutter is deleted unless keepCutter. Closed meshes give clean results (the answer counts open edges). One undo step brings both back.',
+			parameters: {
+				type: 'object',
+				properties: {
+					object: { type: 'string', description: 'the mesh that keeps the result' },
+					cutter: { type: 'string' },
+					op: { type: 'string', enum: ['union', 'subtract', 'intersect'] },
+					keepCutter: { type: 'boolean' }
+				},
+				required: ['object', 'cutter', 'op']
+			}
+		}
+	},
+	{
+		type: 'function',
+		function: {
+			name: 'convert_to_mesh',
+			description:
+				'Merge a group, or two or more objects, into ONE new mesh like Convert to mesh: shapes baked where they stand, every material kept as a slot, the originals deleted (a new uuid; rigged models are refused). Needed before edit_mesh or a boolean on a group. One undo step.',
+			parameters: {
+				type: 'object',
+				properties: { objects: { type: 'array', items: { type: 'string' }, description: 'one group, or the objects to merge' } },
+				required: ['objects']
 			}
 		}
 	},
@@ -1378,6 +1627,8 @@ export const GEOMETRY_PROMPT = [
 	'vertices/faces, subdivide: 1-2 to smooth it; update_mesh sends it new vertices); create_shapes makes many in one call. With parentUuid every coordinate is the',
 	'group\'s own (local) space. edit_mesh models a mesh: extrude/inset/bevel/subdivide faces picked by normal',
 	'("up"), box or index; weld/smooth/dissolve vertices. Preview a selection with ops: [].',
-	'duplicate copies an object (count + offset for a row, mirror: "x" for the other side of a group).'
+	'duplicate copies an object (count + offset for a row, mirror: "x" for the other side of a group).',
+	'align_objects lines objects up / spaces them evenly; boolean_objects cuts one mesh out of another; convert_to_mesh',
+	'merges a group into one mesh.'
 ].join('\n');
 

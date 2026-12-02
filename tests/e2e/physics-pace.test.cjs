@@ -77,6 +77,40 @@ h.run(async () => {
 	const fA = await pace(A.page);
 	const fB = await pace(B.page);
 	console.log('  frame ms: A', fA?.frameMs, 'B', fB?.frameMs);
+	// 107b-int-2 (card 141.7960): a handoff needs B's frame time <= HANDOFF_MARGIN (0.6) x A's, i.e. A/B >= 1.67. On a
+	// loaded slot the 8x throttle reached only A/B 1.42-1.65 (no handoff BY DESIGN). Premise the ratio, raising the
+	// throttle (16x, 24x) while it falls short, so a red below is a handoff fault and not a machine that cannot slow A.
+	// mac-test-health-3: the premise is the ratio HELD for the product's sustain window (simPace HANDOFF_SUSTAIN_MS,
+	// 3 s), not touched once. A fast desktop at 8x drew A at vsync (16.4-16.9 ms, B the same) with one 2.61 spike
+	// after the run started: the old best-sample premise passed, and no handoff was due by design.
+	const NEED = 1 / 0.6;
+	const SUSTAIN_MS = 3000;
+	let rate = 8;
+	let seen = { ratio: 0, held: 0, handed: false, last: '' };
+	for (;;) {
+		const until = Date.now() + 6000 + SUSTAIN_MS;
+		let since = 0;
+		seen = { ratio: 0, held: 0, handed: seen.handed, last: '' };
+		while (Date.now() < until) {
+			const [a, b] = [await pace(A.page), await pace(B.page)];
+			if (a && b && !a.running && b.running) seen.handed = true;
+			const r = a?.frameMs > 0 && b?.frameMs > 0 ? a.frameMs / b.frameMs : 0;
+			seen.ratio = Math.max(seen.ratio, r);
+			seen.last = `${a?.frameMs} / ${b?.frameMs} ms`;
+			if (r >= NEED) {
+				since ||= Date.now();
+				seen.held = Math.max(seen.held, Date.now() - since);
+			} else since = 0;
+			if (seen.handed || seen.held >= SUSTAIN_MS) break;
+			await A.page.waitForTimeout(400);
+		}
+		if (seen.handed || seen.held >= SUSTAIN_MS || rate >= 48) break;
+		rate = rate < 24 ? rate + 8 : rate * 2;
+		await cdp.send('Emulation.setCPUThrottlingRate', { rate });
+	}
+	const sustained = seen.handed || seen.held >= SUSTAIN_MS;
+	console.log(`  throttle ${rate}x: A/B >= ${NEED.toFixed(2)} held ${seen.held} ms (need ${SUSTAIN_MS}), best ${seen.ratio.toFixed(2)}, last A/B ${seen.last}${seen.handed ? ', handed off already' : ''}`);
+	h.check(sustained, `premise: the throttle slows A enough for a handoff (A/B >= ${NEED.toFixed(2)} for ${SUSTAIN_MS / 1000} s at ${rate}x; held ${seen.held} ms, best ${seen.ratio.toFixed(2)})`);
 
 	await h.eventually(
 		async () => ({ a: await pace(A.page), b: await pace(B.page) }),
@@ -103,6 +137,7 @@ h.run(async () => {
 	h.check(undoBefore === undoAfter, `1.7 the handoff and the reset left no undo entry on A (${undoBefore} -> ${undoAfter})`);
 
 	console.log('\n=== 2. alone and slow: the adaptive caps keep the pace ===');
+	if (rate !== 8) await cdp.send('Emulation.setCPUThrottlingRate', { rate: 8 }); // section 2's premise stays 8x
 	await phys(A.page, 'return p.setSimHandoffEnabled(false)');
 	await phys(A.page, 'return p.toggleSimulation()');
 	await h.eventually(() => pace(A.page), (p) => !!p && p.running, 'premise: A steps the world again', 20000);

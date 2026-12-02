@@ -126,6 +126,38 @@ const GPU_ARGS = [
 	'--ignore-gpu-blocklist'
 ];
 
+// WEBGPU_ARGS: what a WebGPU suite asks for so that its adapter is THIS machine's GPU, also on a slot that hands it
+// no GPU_ARGS (a desk.local worker). On Linux that is the Vulkan feature (what the cinematic suites always passed).
+// On macOS headless Chromium has the GPU switched off: without --enable-gpu, WebGPU answers with the SwiftShader
+// fallback adapter (vendor google, architecture swiftshader, isFallbackAdapter true), which the app does not offer
+// the Cinematic view on; a suite that forces it through there (debugCinematicSoftware) draws on a software adapter
+// no Mac user has. MEASURED 2026-11-30 on a Mac Studio (M5 Ultra), headless, the suites' flags: alone -> swiftshader;
+// + --enable-gpu -> apple metal-3; + --ignore-gpu-blocklist alone -> swiftshader (mac-cinematic-metal).
+const WEBGPU_ARGS = ['--enable-unsafe-webgpu', '--enable-features=Vulkan', ...(process.platform === 'darwin' ? ['--enable-gpu'] : [])];
+
+/**
+ * The premise of a WebGPU suite: the adapter it draws on is a HARDWARE one. Prints the adapter and checks
+ * isFallbackAdapter is false and neither vendor nor architecture is SwiftShader, so a run can never fall back to the
+ * software adapter silently (the Mac did, v1.86.0..v1.88.0: no --enable-gpu, see WEBGPU_ARGS). Not checked, only
+ * printed, where software is the known environment: the GitHub runner (BATTERY_CI=1, these suites are optional there)
+ * or a run that asks for it (E2E_SOFTWARE_WEBGPU=1, e.g. a GPU-less Linux box with debugCinematicSoftware).
+ * @param {any} page @returns {Promise<boolean>} true = hardware
+ */
+async function webgpuPremise(page) {
+	const a = await page.evaluate(async () => {
+		const ad = await navigator.gpu?.requestAdapter();
+		if (!ad) return null;
+		const i = /** @type {any} */ (ad).info || {};
+		return { vendor: String(i.vendor || ''), architecture: String(i.architecture || ''), fallback: !!(i.isFallbackAdapter ?? /** @type {any} */ (ad).isFallbackAdapter) };
+	});
+	const name = a ? `${a.vendor || '?'} ${a.architecture}`.trim() : 'none';
+	const hw = !!a && !a.fallback && !/swiftshader/i.test(`${a.vendor} ${a.architecture}`);
+	const allowed = BATTERY_CI ? 'BATTERY_CI, the GitHub runner' : process.env.E2E_SOFTWARE_WEBGPU === '1' ? 'E2E_SOFTWARE_WEBGPU=1' : '';
+	if (!hw && allowed) console.log(`  adapter: ${name} (software fallback, allowed: ${allowed})`);
+	else check(hw, `premise: WebGPU draws on a hardware adapter, not a software one (adapter: ${name}, isFallbackAdapter ${a ? a.fallback : 'n/a'})`);
+	return hw;
+}
+
 // Headless Chromium HAS no audio device, but WebAudio still runs against a null
 // sink and an AnalyserNode still sees the samples — measured: a 0.5-amplitude
 // 440Hz sine reads peak RMS 0.355 against a theoretical 0.5/sqrt(2) = 0.3536, and
@@ -211,7 +243,20 @@ function launch(options = {}) {
 		'--disable-backgrounding-occluded-windows'
 	];
 	const { args = [], ...rest } = options;
-	return chromium.launch({ headless: true, args: [...noThrottle, ...args], ...rest });
+	return chromium.launch({ headless: true, args: launchArgs([...noThrottle, ...args], process.env.E2E_CHROMIUM_EXTRA_ARGS), ...rest });
+}
+
+/** 107b-int-1: E2E_CHROMIUM_EXTRA_ARGS = space-separated switches a HOST adds to every launch (the Mac's
+ * --disable-features=WebRtcHideLocalIpsWithMdns: two headless pages there only meet over host candidates). It is a
+ * host setting, set in that machine's lane env: never in app code, never in a suite. Chromium keeps only the LAST
+ * --disable-features, so every one (the suite's and the host's) is folded into one switch.
+ * @param {string[]} args @param {string=} extra @returns {string[]} */
+function launchArgs(args, extra) {
+	const all = [...args, ...String(extra ?? '').split(/\s+/).filter(Boolean)];
+	const KEY = '--disable-features=';
+	const off = [...new Set(all.filter((a) => a.startsWith(KEY)).flatMap((a) => a.slice(KEY.length).split(',')).filter(Boolean))];
+	const rest = all.filter((a) => !a.startsWith(KEY));
+	return off.length ? [...rest, KEY + off.join(',')] : rest;
 }
 
 /**
@@ -237,6 +282,10 @@ async function setupPage(browser, name, options = {}) {
 		// silently — so no update badge/toast appears either.)
 		localStorage.setItem('hasSeenWelcome', 'true');
 		if (peerConfig) localStorage.setItem('peerServerConfig', peerConfig);
+		// 103 H7: the suites written before the gizmo styles drag three's own handles (style A); the
+		// app's default is Auto (B with a mouse, C on touch), so a suite that wants it seeds its own
+		// `gizmoStyle` through options.storage (which runs after this and wins)
+		if (localStorage.getItem('gizmoStyle') === null) localStorage.setItem('gizmoStyle', 'A');
 	}, PEER_CONFIG);
 	// E2E_NO_PERF_OFFER=1: a deployed PREVIEW build offers perf reports in a sticky toast that covers clicks and
 	// lands in golden frames — answer it up front for proofs against a preview (36-int-125)
@@ -269,6 +318,9 @@ async function setupPage(browser, name, options = {}) {
 	if (options.storage) {
 		await ctx.addInitScript((extra) => {
 			for (const [k, v] of Object.entries(extra)) localStorage.setItem(k, String(v));
+			// an agent page as the agent package makes it (tools/agent browserEngine agentStorage): its own profile
+			// shares what it adds. A suite's own value wins, and it is set once so a later change in the page stays.
+			if (extra.agentApi === '1' && !('shared:shareNewFiles' in extra) && localStorage.getItem('shared:shareNewFiles') === null) localStorage.setItem('shared:shareNewFiles', 'always');
 		}, options.storage);
 	}
 	// options.route = [url, handler]: a ctx.route installed before the first navigation (56-union: a fake agent page
@@ -337,7 +389,7 @@ async function setupPage(browser, name, options = {}) {
 	// on the initial navigation, not set afterwards: safe mode is read once during
 	// onMount, so a hash assigned to a live page arrives long after the decision.
 	// Absent means an unchanged URL, so every existing caller is untouched.
-	// options.url (fix-late-joiners): a page of ANOTHER build (a release next to the branch: the wire both ways)
+	// options.url (fix-late-joiners): a page of ANOTHER build (a release next to the branch: the wire both ways) (105-slots: the release before this one, for a two-tree run)
 	await page.goto((options.url ?? URL) + (options.hash ?? ''), { waitUntil: 'domcontentloaded', timeout: 60000 });
 	await page.waitForTimeout(4000);
 	// 43-tests: a THIRD page in one browser boots in ~50 s on a loaded e2e box (two pages already
@@ -529,6 +581,7 @@ const PATIENT_CLICK_MS = Number(process.env.E2E_CLICK_MS || 90000);
  * The numbers live here and nowhere else.
  */
 const BATTERY_CI = process.env.BATTERY_CI === '1';
+
 // ci-speed (claude:9's rule): BATTERY_CI must never reach a local / desk / pc / release run — the battery runners refuse
 // it (scripts/ci/battery.cjs ciEnvError) and so does every suite loading this file, so a single suite run by hand with
 // it set cannot gate on the CI-only allowance and lean draw either
@@ -1145,6 +1198,19 @@ async function closePeer(peer) {
 	await peer.ctx.close();
 }
 
+/**
+ * SECTION NOT RUN (test-health-sprite-pace-2, claude:9 ruling 1 Dec): a section whose premise this host
+ * cannot be brought to meet, after the suite tried to bring it there (a bounded, deterministic attempt),
+ * proved nothing, so it is RED like a failed check, never a green SKIP: battery readers that read only
+ * `^FAIL` lines and rc see `FAIL SECTION NOT RUN ...` and rc 1. The suite carries on with its other
+ * sections. `tier` names where the section does run, so a reader knows where to look.
+ * @param {string} section what was not run @param {string} tier the tier (slot, host) that runs it
+ * @param {string} [why] the measurement that says why not */
+function sectionNotRun(section, tier, why = '') {
+	console.log(`FAIL SECTION NOT RUN ${section}${why ? ' (' + why + ')' : ''}; runs in: ${tier}`);
+	failures++;
+}
+
 /** Close up and exit with the right code. */
 async function finish(browser) {
 	// collect before the browser goes away
@@ -1164,7 +1230,19 @@ async function finish(browser) {
 	process.exit(failures === 0 ? 0 : 1);
 }
 
-/** Wrap a test body so crashes exit non-zero. */
+// fix-e2e-exit-codes (claude:9 ruling 29 Nov 2026 (d)): ~50 suites ended with a bare browser.close(), so a
+// failed check exited 0 and a runner that trusted the exit code counted the suite green. BACKSTOP: whatever
+// way the process leaves (the event loop draining after the body returns, or a process.exit(0)), a failed
+// check turns exit code 0 into 1. finish() stays THE way to end a suite (it also asserts the pages' render
+// errors); scripts/check-e2e-exit.cjs refuses a suite that skips it.
+process.on('exit', (code) => {
+	if (failures > 0 && code === 0) {
+		console.log(failures + ' FAILURES (the suite left without h.finish: exit code 1)');
+		process.exitCode = 1;
+	}
+});
+
+/** Wrap a test body so crashes exit non-zero (and a failed check, by the exit backstop above). */
 // 17-A: modules that moved OUT of core (dungeon, piano, car, ...) install from
 // the sibling theprototype.app-modules checkout's packed zip. Returns false when
 // that checkout has no zips, so a suite can SKIP instead of failing on a fresh
@@ -1709,4 +1787,4 @@ async function paneHandleClick(page, sel, opts = {}) {
 	await page.locator('[role=menu] [role=menuitem]', { hasText: /^\s*Hide\b/ }).first().click();
 }
 
-module.exports = { t, URL, paneHandleClick, coverageKey, openDial, GPU_ARGS, N6_UA, PATIENT_CLICK_MS, BATTERY_CI, LEAN_DRAW, SLOW_RUNNER_FPS, ciTimeout, ciWait, APPROVE_LABEL, approveButton, watchPress, check, launch, setupPage, setupPageQuiet, connect, leavePlay, eventually, caughtUp, eventuallyAfter, projectPoint, freshReload, answerRestore, closePeer, finish, run, installModule, moduleZipPath, makeCollectibleChains, pageErrors, externalErrors, grabFrame, centeredClip, frameDelta, framePixelsOffColor, AUDIO_ARGS, audioMetrics, renderOffline, envelopeDelta, routeSkies, SKIES_DIR, openWsMode };
+module.exports = { t, URL, paneHandleClick, coverageKey, openDial, GPU_ARGS, WEBGPU_ARGS, webgpuPremise, N6_UA, PATIENT_CLICK_MS, BATTERY_CI, LEAN_DRAW, SLOW_RUNNER_FPS, ciTimeout, ciWait, APPROVE_LABEL, approveButton, watchPress, check, launch, setupPage, setupPageQuiet, connect, leavePlay, eventually, caughtUp, eventuallyAfter, projectPoint, freshReload, answerRestore, closePeer, finish, sectionNotRun, run, installModule, moduleZipPath, makeCollectibleChains, pageErrors, externalErrors, grabFrame, centeredClip, frameDelta, framePixelsOffColor, AUDIO_ARGS, audioMetrics, renderOffline, envelopeDelta, routeSkies, SKIES_DIR, openWsMode };

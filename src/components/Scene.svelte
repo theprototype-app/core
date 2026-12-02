@@ -5,7 +5,8 @@
 	import { onMount, onDestroy } from 'svelte';
 	import { qualityOverrides } from '$lib/qualityGovernor';
 	import { T, useTask, useThrelte } from '@threlte/core';
-	import { Environment, interactivity, OrbitControls, TransformControls } from '@threlte/extras';
+	import { Environment, interactivity, OrbitControls } from '@threlte/extras';
+	import GizmoControls from './GizmoControls.svelte';
 	import { XR, Controller, Hand, useHand } from '@threlte/xr'
 	import { spring } from 'svelte/motion';
 	import { peers, username, userdata, specatorMode, avatarConfig, viewportMenu, objectContextMenu, viewportMenuOpener, addMenu, addMenuOpener, showToast, multiSelectMode } from '../stores/appStore';
@@ -24,7 +25,8 @@
 		isolateObjects,
 		clearIsolation,
 		isIsolated,
-		flyTo
+		flyTo,
+		reseatGizmo
 	} from '$lib/objectActions';
 	// 78 PL32: a joiner whose camera opens inside the host's avatar steps to the side once
 	import { watchJoinSideStep } from '$lib/joinSideStep';
@@ -49,12 +51,14 @@
 	import { startClap, tickClap, stopClap } from '$lib/clap'; // 31: two hands together make something
 	import { tickMoveSmoothing } from '$lib/moveSmoothing';
 	import { moduleInteractiveGroups, fireClickMiss, runClickHandlers } from '$lib/moduleSDK';
-	import { modulePointerDown, modulePointerMove, modulePointerUp, modulePointerWanted } from '$lib/modulePointer';
+	import { modulePointerDown, modulePointerMove, modulePointerUp, modulePointerWanted, modulePointerCancel } from '$lib/modulePointer';
 	import { updateSpatialAudio } from '$lib/voiceChat';
 	import { tickAnimatedMixers } from '$lib/animatedImports';
 	import { tickSim } from '$lib/sim/runtime.js'; // 36-sim: jiggle, splashes, fluid tanks
 	import { tickTextPathsLazy } from '$lib/textPathTick.js'; // 64 D2: text on a path
 	import { tickDecalsLazy } from '$lib/decalTick.js'; // 102 M3: decals
+	import { tickSprites2dLazy } from '$lib/sprite2d/sprite2dTick.js'; // 64-2d: sprite frames, flipbooks, parallax (lazy)
+	import { view2d } from '$lib/sprite2d/view2d.js'; // 64-2d: the flat 2D view stands the perspective controls down
 	import { tickSplatsLazy } from '$lib/splat/splatTick.js'; // 102: Gaussian splats (Spark loads with the first one)
 	import { tickArraysLazy } from '$lib/arrayTick.js'; // 102b-arrange: array copies (lazy runtime)
 	import { startPackBehaviors, tickPackBehaviors } from '$lib/packBehavior';
@@ -74,7 +78,8 @@
 	import { startSnapEngine, setSnapPointer, beginSnapDrag, endSnapDrag, maybeSnapGizmo, snapAnchorPicking, snapAnchorClick, updateSnapAnchor } from '$lib/snapEngine';
 	import { meshPivotPicking, meshPivotClick, tickMeshPivotMarker } from '$lib/meshPivot';
 	import { editingObject, enterEditMode, exitEditMode, raycastHandles, clearVertexSelection, onProxyMoved, onProxyDragChanged, tickMeshEdit, selectVerticesInRect } from '$lib/meshEdit';
-	import { faceEditObject, enterFaceEdit, faceEditOp, commitArmedFaceOp, exitFaceEdit, highlightFaceByTriangle, attachFaceGizmo, detachFaceGizmo, onFaceGizmoMoved, onFaceGizmoDragChanged, autoApplyFaceOp, faceEditMulti, toggleFaceSelection, clearFaceSelection, pickFaceUnit, lookupEditable, faceEditSubmode, faceEditSelectedTris, setFaceSubmode, selectElementsInRect, pickEdge, pickEdgeAt, clearEdgeSelection, knifeClick, knifeHover, knifePreview, tickEditWireframe } from '$lib/faceEdit';
+	import { faceEditObject, faceEditOp, faceEditMulti, lookupEditable, faceEditSubmode, faceEditSelectedTris, knifePreview, bisectPreview, pathGesture } from '$lib/faceEditState';
+	import { faceEditNow, withFaceEdit, loadFaceEdit } from '$lib/faceEditLazy';
 	import { fireObjectClick } from '$lib/flowRuntime';
 	import { peerScenes } from '$lib/peerScenes';
 	// 37 R23/R22: presence extras on the camera stream (a walker's feet, the knocked-off idle)
@@ -102,9 +107,11 @@
 	import { startCables, updateCables } from '$lib/audioPatch';
 	import { updateTinyMarkers } from '$lib/tinyMarkers';
 	import { tickAgentMarkers } from '$lib/agentPresence'; // 74 VH3
-	import { cameraPreview, activeOrbit, setOrbitEnabled } from '$lib/cameraPreview';
+	import { cameraPreview, activeOrbit, setOrbitEnabled, handOrbitPointers } from '$lib/cameraPreview';
 	import CameraPreview from './CameraPreview.svelte';
 	import { startEditorNavigation, updateEditorNavigation } from '$lib/editorNavigation';
+	import { flyWithWasd, flewThisHold } from '$lib/flyPrefs'; // 103 H5
+	import { notePointer } from '$lib/pointerAt'; // 103 H4
 	import { vrMenuOpen } from '../stores/sceneStore';
 	import VRMenu from './play/VRMenu.svelte';
 	import VRStats from './play/VRStats.svelte';
@@ -158,7 +165,13 @@
 		el.__captureGuarded = true;
 		el.setPointerCapture = function (this: any, pointerId: number) {
 			if (this.ownerDocument?.pointerLockElement) return; // the lock already owns the pointer
-			return Element.prototype.setPointerCapture.call(this, pointerId);
+			// 63 PG1: a framed export's first click requests the lock and presses in the same moment;
+			// the lock is not granted yet and Chromium still refuses the capture (a page error there)
+			try {
+				return Element.prototype.setPointerCapture.call(this, pointerId);
+			} catch (e: any) {
+				if (e?.name !== 'InvalidStateError') throw e;
+			}
 		};
 		return () => {
 			delete el.setPointerCapture;
@@ -466,6 +479,7 @@
 		tickPackBehaviors(); // 33 P2: doors/lids/levers pose from their shared state (rest in Edit)
 		tickSim($objectsGroup, camera.current, renderer, performance.now()); // 36-sim (after mixers: jiggle rides the posed bones)
 		tickTextPathsLazy($objectsGroup, performance.now()); // 64 D2: letters follow their carriers (and linked paths)
+		tickSprites2dLazy($objectsGroup, camera.current, renderer, performance.now()); // 64-2d (frames + the parallax view camera)
 		tickAnimationPreview(); // Animation window: local transform preview (not synced)
 		tickSequences(); // 48 S2: shots / clips / audio / events of running sequences
 		// 102 M7: constraints + IK, after every animation runtime above (mixers, clips, the sequencer's
@@ -475,7 +489,7 @@
 		tickSplatsLazy($objectsGroup, performance.now()); // 102: splat meshes follow their carriers (after anything that poses them)
 		tickArraysLazy($objectsGroup, performance.now()); // 102b-arrange: every peer draws its arrays' copies (102-int-2: after constraints, decals and splats pose the originals)
 		tickMeshEdit(); // vertex handles follow the object if it moves (119)
-		tickEditWireframe(); // ...and the edit wireframe stays parented to it (faceEdit)
+		faceEditNow()?.tickEditWireframe(); // ...and the edit wireframe stays parented to it (faceEdit)
 		tickMeshPivotMarker(); // ...and the placed transform pivot's marker (meshPivot)
 		tickSplineEdit(); // 57.3: spline handles do the same (scene-root, world space)
 		tickPathObjects(scene, $objectsGroup, { playing: $isLocked === true, selected: $selectedObjects ?? [] }); // 78 F4: hide in Play, numbers, scrub ghost
@@ -514,7 +528,7 @@
 			// multi-select pivot excludes EVERY member (P3: its drags snap too).
 			if (!event.value) endSnapDrag();
 			else if (object.userData?.isMultiPivot) beginSnapDrag([...$selectedObjects]);
-			else if (!object.userData?.isVertexProxy && !object.userData?.isFaceProxy && !object.userData?.isLodLevelProxy)
+			else if (!object.userData?.isVertexProxy && !object.userData?.isFaceProxy && !object.userData?.isLodLevelProxy && !object.userData?.isBisectProxy)
 				beginSnapDrag([object.uuid]);
 			// vertex handles record their own history entries
 			if (object.userData?.isVertexProxy) {
@@ -523,9 +537,11 @@
 			}
 			// face gizmo (163): begin the rigid grab on drag, commit on release
 			if (object.userData?.isFaceProxy) {
-				onFaceGizmoDragChanged(event.value);
+				faceEditNow()?.onFaceGizmoDragChanged(event.value);
 				return;
 			}
+			// 99 K8: the bisect plane is a helper: a drag records and sends nothing
+			if (object.userData?.isBisectProxy) return;
 			// 57.3: a spline control point — ONE spline undo entry per drag
 			if (object.userData?.isSplineProxy) {
 				onSplineProxyDragChanged(event.value);
@@ -720,7 +736,7 @@
 				}
 				const action = $doubleClickAction;
 				selectObject(target.uuid, isDouble && action === 'properties', additive);
-				if (isDouble && action === 'meshedit') enterFaceEdit(target.uuid);
+				if (isDouble && action === 'meshedit') void withFaceEdit((fe) => fe.enterFaceEdit(target.uuid));
 				else if (isDouble && action === 'sametype') selectSameType(target.uuid);
 				else if (isDouble && action === 'isolate') {
 					focusObject(target.uuid);
@@ -776,17 +792,25 @@
 			},
 			applySelection: (uuids) => applySelectionSet(uuids),
 			enterFace: (uuid, submode, tris) => {
-				enterFaceEdit(uuid);
-				// enterFaceEdit can REFUSE (the triangle cap) — a legitimate outcome on a
-				// machine that is not the author's; the scene stays loaded and unedited
-				if (!get(faceEditObject)) return null;
-				// the submode switch refreshes BOTH overlays and re-seats the gizmo, so it
-				// has to run BEFORE the picks or it wipes them
-				// only 'edges' can reach here: 'vertices' returned above and 'faces' is the
-				// session's own entry submode (lang="ts", so the literal has to be narrowed)
-				if (submode === 'edges') setFaceSubmode('edges');
-				else if (tris.length) faceEditSelectedTris.set(tris);
-				return submode;
+				const resume = (fe: typeof import('$lib/faceEdit')) => {
+					fe.enterFaceEdit(uuid);
+					// enterFaceEdit can REFUSE (the triangle cap) — a legitimate outcome on a
+					// machine that is not the author's; the scene stays loaded and unedited
+					if (!get(faceEditObject)) return null;
+					// the submode switch refreshes BOTH overlays and re-seats the gizmo, so it
+					// has to run BEFORE the picks or it wipes them
+					// only 'edges' can reach here: 'vertices' returned above and 'faces' is the
+					// session's own entry submode (lang="ts", so the literal has to be narrowed)
+					if (submode === 'edges') fe.setFaceSubmode('edges');
+					else if (tris.length) faceEditSelectedTris.set(tris);
+					return submode;
+				};
+				const fe = faceEditNow();
+				if (fe) return resume(fe);
+				// 102-boot-diet-2: the face editor is a lazy chunk; a restore that comes before it
+				// lands resumes the session once it does (applyEditResume's callers ignore the verdict)
+				void loadFaceEdit().then(resume, () => {});
+				return null;
 			},
 			enterVertex: (uuid) => {
 				enterEditMode(uuid);
@@ -802,7 +826,7 @@
 			if (xrAutoClearWas !== null) renderer.autoClear = xrAutoClearWas; // fix-film
 			xrAutoClearWas = null;
 			exitEditMode(); // leave vertex edit mode cleanly (113)
-			exitFaceEdit(); // and face edit mode (118)
+			faceEditNow()?.exitFaceEdit(); // and face edit mode (118)
 			exitSplineEdit(); // and any spline session (57.4)
 			$isVRMode = false; // back to the editor whichever way the session ended
 			resetWorldRig(); // the grabbed world snaps back to 1:1 (least surprise)
@@ -892,6 +916,8 @@
 		// 37 (DEVX #29): a module may OWN a press — Interact, or Edit when no editor tool or
 		// session holds it (a handler that asked for 'edit'); Play's presses are playInteract's
 		let modulePressOwned = false;
+		// 64-vector-edit: the press that claimed it (a second finger hands both to the camera)
+		let modulePress: PointerEvent | null = null;
 		const modulePressMode = () => {
 			if ($isLocked === true || $isVRMode || $specatorMode) return null;
 			if (interactPress()) return 'interact';
@@ -900,12 +926,24 @@
 		};
 
 		const onPointerDown = (event) => {
+			// 64-vector-edit: a SECOND finger while a tool holds the first — the tool lets go (and undoes
+			// what the first finger began) and the camera takes the pinch / two-finger pan
+			if (modulePressOwned && event.pointerType === 'touch' && modulePress && event.pointerId !== modulePress.pointerId) {
+				setRayFromEvent(event);
+				modulePointerCancel(selectionRaycaster, event);
+				modulePressOwned = false;
+				handOrbitPointers([modulePress, event]);
+				modulePress = null;
+				downPosition = null;
+				return;
+			}
 			if (event.button === 0) {
 				const pm = modulePressMode();
 				if (pm && modulePointerWanted(pm)) {
 					setRayFromEvent(event);
 					if (modulePointerDown(pm, selectionRaycaster, event)) {
 						modulePressOwned = true;
+						modulePress = event;
 						setOrbitEnabled(false);
 						return;
 					}
@@ -1054,6 +1092,7 @@
 		const onPointerMove = (event) => {
 			// 37: a module-owned press hears the drag, and nothing else does
 			if (modulePressOwned) {
+				if (modulePress && event.pointerId !== modulePress.pointerId) return; // only the owning finger
 				setRayFromEvent(event);
 				modulePointerMove(selectionRaycaster, event);
 				return;
@@ -1074,11 +1113,13 @@
 			// remember where the cursor is so keyboard commands (Shift+A) can anchor to
 			// it and spawn under it — null until the pointer has moved at least once
 			lastPointerXY = [event.clientX, event.clientY];
+			notePointer(event.clientX, event.clientY); // 103 H4: Move now starts from here
 			// 19-B: the element-snap search is cursor-based — track the pointer while a
 			// gizmo drag runs (this listener is on window, so mid-gesture moves arrive)
 			if ($TControls?.dragging) setSnapPointer(event.clientX, event.clientY);
 			// M9b: the knife's rubber band follows the pointer while a cut is pending
-			if ($knifePreview) knifeHover([event.clientX, event.clientY]);
+			if ($knifePreview) faceEditNow()?.knifeHover([event.clientX, event.clientY]);
+			if ($bisectPreview) faceEditNow()?.bisectHover([event.clientX, event.clientY]);
 			// 47 M1: where the next measure click would land (the snap marker + rubber band) — a
 			// mouse that is not pressing; a finger has no hover
 			if ($measureMode && captureOwns('measure') && !event.buttons && event.pointerType !== 'touch')
@@ -1147,7 +1188,9 @@
 
 		const onPointerUp = (event) => {
 			if (modulePressOwned && event.button === 0) {
+				if (modulePress && event.pointerId !== modulePress.pointerId) return;
 				modulePressOwned = false;
+				modulePress = null;
 				setRayFromEvent(event);
 				modulePointerUp(selectionRaycaster, event);
 				setOrbitEnabled(true);
@@ -1191,15 +1234,15 @@
 						// vertices seat their own gizmo through setAnchor
 						selectVerticesInRect(local, camera.current, size, true);
 					} else {
-						selectElementsInRect(local, camera.current, size, true);
+						faceEditNow()?.selectElementsInRect(local, camera.current, size, true);
 						// FACES need the gizmo seated explicitly, exactly as the click path
 						// does it — an edge selection re-seats itself through
 						// withSelectionHistory, and attachFaceGizmo refuses in edge mode
 						// anyway. Without this a boxed face selection had no gizmo, which is
 						// what the user hit: it worked in vertices and not in faces.
 						if ($faceEditSubmode !== 'edges') {
-							if ($faceEditOp === 'move') attachFaceGizmo();
-							else detachFaceGizmo();
+							if ($faceEditOp === 'move') faceEditNow()?.attachFaceGizmo();
+							else faceEditNow()?.detachFaceGizmo();
 						}
 					}
 					downPosition = null;
@@ -1327,7 +1370,8 @@
 			if ($editingObject) {
 				// D2: a miss deselects all vertices (parking the gizmo, D5) — the
 				// session and the object selection stay (deliberate)
-				if (!raycastHandles(selectionRaycaster, event.ctrlKey || event.shiftKey || event.metaKey || $multiSelectMode))
+				// 99 K8: Ctrl alone (or the Path toggle) adds the shortest path from the anchor
+				if (!raycastHandles(selectionRaycaster, event.ctrlKey || event.shiftKey || event.metaKey || $multiSelectMode, pathGesture(event)))
 					clearVertexSelection();
 				return;
 			}
@@ -1339,7 +1383,12 @@
 				// only records; 37 R11: an ADDITIVE click (the selection's add gesture) places a
 				// polyline corner, a plain one ends the cut, cuts and disarms.
 				if ($faceEditOp === 'knife') {
-					knifeClick([event.clientX, event.clientY], event.ctrlKey || event.shiftKey || event.metaKey || $multiSelectMode);
+					faceEditNow()?.knifeClick([event.clientX, event.clientY], event.ctrlKey || event.shiftKey || event.metaKey || $multiSelectMode);
+					return;
+				}
+				// 99 K8 BISECT: two clicks draw the cut line (a screen line, like the knife's)
+				if ($faceEditOp === 'bisect') {
+					faceEditNow()?.bisectClick([event.clientX, event.clientY]); // armed = in a session = loaded (102-boot-diet-3)
 					return;
 				}
 				// A8: lookupEditable also finds the scene-root collider-edit proxy
@@ -1350,11 +1399,15 @@
 				// instead of a face unit (every click picks one, so no threshold)
 				if ($faceEditSubmode === 'edges') {
 					if (tri < 0 || !hit || !edited) {
-						if (!(event.ctrlKey || event.shiftKey || event.metaKey || $multiSelectMode)) clearEdgeSelection();
+						if (!(event.ctrlKey || event.shiftKey || event.metaKey || $multiSelectMode)) faceEditNow()?.clearEdgeSelection();
 						return;
 					}
 					const local = edited.worldToLocal(hit.point.clone());
-					pickEdge(pickEdgeAt(tri, local), event.ctrlKey || event.shiftKey || event.metaKey || $multiSelectMode);
+					const fe = faceEditNow();
+					const edgeKey = fe?.pickEdgeAt(tri, local) ?? '';
+					// 99 K8: Ctrl alone (or the Path toggle) adds the shortest edge chain from the active edge
+					if (pathGesture(event) && fe?.pathSelectEdges(edgeKey)) return;
+					fe?.pickEdge(edgeKey, event.ctrlKey || event.shiftKey || event.metaKey || $multiSelectMode);
 					return;
 				}
 				// E10: ctrl/shift-click ADDS to the selection (never auto-applies); a
@@ -1362,27 +1415,35 @@
 				// flag is off for additive clicks — the heal would wipe the very
 				// selection they are adding to.
 				const additive = event.ctrlKey || event.shiftKey || event.metaKey || $multiSelectMode || $faceEditMulti;
-				highlightFaceByTriangle(tri, !additive);
+				// 99 K8: Ctrl alone (or the Path toggle) adds the shortest path of faces from the active one
+				const fePath = faceEditNow();
+				if (tri >= 0 && fePath && pathGesture(event) && fePath.pathSelectFaces(tri)) {
+					fePath.highlightFaceByTriangle(tri, false);
+					if ($faceEditOp === 'move') fePath.attachFaceGizmo();
+					else fePath.detachFaceGizmo();
+					return;
+				}
+				faceEditNow()?.highlightFaceByTriangle(tri, !additive);
 				if (tri >= 0) {
 					if (additive) {
-						toggleFaceSelection(tri);
+						faceEditNow()?.toggleFaceSelection(tri);
 						// B1: only the armed Move op keeps a gizmo on a non-commit click
-						if ($faceEditOp === 'move') attachFaceGizmo();
-						else detachFaceGizmo();
+						if ($faceEditOp === 'move') faceEditNow()?.attachFaceGizmo();
+						else faceEditNow()?.detachFaceGizmo();
 					} else {
-						pickFaceUnit(tri);
-						const committed = autoApplyFaceOp();
+						faceEditNow()?.pickFaceUnit(tri);
+						const committed = faceEditNow()?.autoApplyFaceOp();
 						// E7: a commit re-seats the gizmo itself (on the new cap);
 						// otherwise the B1 rule holds — a seated gizmo intercepts the
 						// NEXT click, so only Move keeps one armed
 						if (!committed) {
-							if ($faceEditOp === 'move') attachFaceGizmo();
-							else detachFaceGizmo();
+							if ($faceEditOp === 'move') faceEditNow()?.attachFaceGizmo();
+							else faceEditNow()?.detachFaceGizmo();
 						}
 					}
 				} else {
-					clearFaceSelection(); // D2: a miss drops the accumulated multi-pick
-					attachFaceGizmo(); // no target left -> detaches
+					faceEditNow()?.clearFaceSelection(); // D2: a miss drops the accumulated multi-pick
+					faceEditNow()?.attachFaceGizmo(); // no target left -> detaches
 				}
 				return;
 			}
@@ -1524,8 +1585,25 @@
 			// only a short stationary tap opens menus — right-DRAG keeps panning
 			const moved = Math.hypot(event.clientX - down[0], event.clientY - down[1]);
 			if (moved > 5 || Date.now() - down[2] > 400) return;
+			// 103 H5: 'Fly with WASD: only while holding the right mouse button'. Where contextmenu
+			// fires on the PRESS (Linux), the menu would open before the hold could fly — wait for the
+			// release, and open nothing if a fly key moved the camera meanwhile.
+			if (get(flyWithWasd) === 'rmb' && event.buttons & 2) {
+				pendingRightMenu = [event.clientX, event.clientY, down[2]];
+				return;
+			}
+			if (flewThisHold()) return;
 			openViewportMenuAt(event.clientX, event.clientY);
 		};
+		let pendingRightMenu: [number, number, number] | null = null;
+		const onRightRelease = (event: PointerEvent) => {
+			if (event.button !== 2 || !pendingRightMenu) return;
+			const [x, y, at] = pendingRightMenu;
+			pendingRightMenu = null;
+			if (flewThisHold() || Math.hypot(event.clientX - x, event.clientY - y) > 5 || Date.now() - at > 400) return;
+			openViewportMenuAt(x, y);
+		};
+		window.addEventListener('pointerup', onRightRelease);
 		dom.addEventListener('contextmenu', onContextMenu);
 
 		// touch long-press = right-click (touch has no contextmenu). A stationary
@@ -1546,8 +1624,11 @@
 				holdX = e.touches[0].clientX;
 				holdY = e.touches[0].clientY;
 				holdTimer = setTimeout(() => {
-					openViewportMenuAt(holdX, holdY);
 					holdTimer = 0;
+					// 64-vector-edit: a tool (or module) that owns the press keeps it — a slow pen handle
+					// drag that starts with a still finger is not a long-press
+					if (modulePressOwned) return;
+					openViewportMenuAt(holdX, holdY);
 				}, 500);
 			},
 			{ passive: true }
@@ -1762,6 +1843,7 @@
 			stopVrGameInput(); // 30b
 			element.removeEventListener('pointerdown', onPointerDown);
 			dom.removeEventListener('contextmenu', onContextMenu);
+			window.removeEventListener('pointerup', onRightRelease);
 			offContextLoss();
 			window.removeEventListener('pointerup', onPointerUp);
 			window.removeEventListener('pointercancel', onPointerCancel);
@@ -1784,6 +1866,13 @@
 	});
 
 	function oncreate() { $TControls.visible = false; }
+	// 1.89.1 (owner, 1 Dec): the gizmo is unmounted for Play / VR and MADE AGAIN afterwards; a new one sits on its
+	// own empty group at the origin. Each new one takes the selection that still stands, or shows none.
+	let seatedGizmo: any = null;
+	$: if ($TControls && $TControls !== seatedGizmo) {
+		seatedGizmo = $TControls;
+		reseatGizmo();
+	}
 	// 80a K15: the gizmo fires `change` on attach, hover and axis changes too; only a pose that moved
 	// is an edit (a `move` sent on select would take the object in "Lock only while editing")
 	let gizmoPose = { uuid: '', key: '' };
@@ -1805,7 +1894,13 @@
 		// face gizmo proxy (163): apply the rigid face transform live
 		if ($TControls.object?.userData?.isFaceProxy) {
 			$TControls.visible = true;
-			onFaceGizmoMoved();
+			faceEditNow()?.onFaceGizmoMoved();
+			return;
+		}
+		// 99 K8: the bisect plane follows the gizmo; nothing is cut until Apply
+		if ($TControls.object?.userData?.isBisectProxy) {
+			$TControls.visible = true;
+			faceEditNow()?.onBisectPlaneMoved();
 			return;
 		}
 		// 57.3: spline control-point proxy — the move rebuilds the tube from the
@@ -1908,7 +2003,7 @@
 	     changes, so a `false` from here is stomped within the tick (traced: our write,
 	     then a `true` from execute_effect_teardown). It never touches `enableZoom`.
 	     isLocked is three-state: null editor / true playing / false just exited. -->
-	{#if !$specatorMode && !$cameraPreview}
+	{#if !$specatorMode && !$cameraPreview && !($view2d.on && $isLocked !== true)}
 		<OrbitControls bind:ref={$orbitControls} enableZoom={$isLocked !== true} enableDamping autoRotateSpeed={0.5} target.y={1.5} />
 	{/if}
 </T.PerspectiveCamera>
@@ -1942,6 +2037,7 @@
 	<UnderlayLayer />
 
 	<CameraPreview />
+	{#if $view2d.on}{#await import('./sprite2d/Editor2dView.svelte') then m}<m.default />{/await}{/if}<!-- 64-2d: the local flat 2D view (lazy) -->
 
 	<!-- CO4: no virtual ground in AR — the grid stands down over passthrough
 	     (LOCAL: showGrid itself is untouched, so it returns on session end) -->
@@ -1970,7 +2066,7 @@
 </T.Group>
 
 {#if !$isLocked && !$isVRMode}
-<TransformControls bind:controls={$TControls} {onchange} {oncreate} />
+<GizmoControls bind:controls={$TControls} {onchange} {oncreate} />
 {/if}
 
 <!-- 21-A A8: the composer renders in PLAY mode too. A game's authored look is

@@ -9,6 +9,7 @@
 //   writes the set several times in one gesture is ONE sentence.
 import { get } from 'svelte/store';
 import { toastStore, pendingApprovals } from '../../stores/appStore';
+import { apiSourceLine } from '../play/playNotices.js';
 import { selectedObjects, objectsGroup } from '../../stores/sceneStore';
 import { announce, isErrorText, selectionPhrase } from './announce';
 
@@ -18,7 +19,9 @@ export const SELECTION_SETTLE_MS = 120;
 /** @param {any} entry */
 function toastText(entry) {
 	if (typeof entry === 'string') return entry;
-	return String(entry?.text ?? '');
+	const text = String(entry?.text ?? '');
+	// mac-play-notices-3: a module's / plugin's / scene script's toast is read with its source, as it is shown
+	return entry?.source && text ? apiSourceLine(entry.source) + ': ' + text : text;
 }
 
 /** @param {string[]} uuids */

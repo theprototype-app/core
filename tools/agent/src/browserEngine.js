@@ -84,12 +84,19 @@ function compatShim() {
 }
 
 /** Runs IN THE PAGE: prefs a fresh agent profile needs before the app boots. */
-function agentStorage(/** @type {{name: string, compat: boolean}} */ o) {
+export function agentStorage(/** @type {{name: string, compat: boolean}} */ o) {
 	const set = (/** @type {string} */ k, /** @type {string} */ v) => {
 		try {
 			localStorage.setItem(k, v);
 		} catch {}
 	};
+	// A profile THIS PACKAGE made (empty storage at its first load, marked from then on) holds only what the
+	// agent brings, so its own files setting is "share what I add". A profile with anything in it that we did
+	// not mark is somebody's browser: its setting is left as it is (start() says so in the log).
+	try {
+		if (localStorage.length === 0) localStorage.setItem('tpAgent:profile', '1');
+		if (localStorage.getItem('tpAgent:profile') === '1' && localStorage.getItem('shared:shareNewFiles') === null) localStorage.setItem('shared:shareNewFiles', 'always');
+	} catch {}
 	set('agentApi', '1'); // 55 A2: the in-page agent API (the `&agent` hash says the same)
 	set('hasSeenDisclaimer', 'true');
 	set('hasSeenWelcome', 'true');
@@ -98,6 +105,27 @@ function agentStorage(/** @type {{name: string, compat: boolean}} */ o) {
 		set('usernameCustom', '1');
 	}
 	if (o.compat) set('debugStores', 'true');
+}
+
+/** Runs IN THE PAGE: whether this profile is one the package made, and its files setting. */
+function agentFilesSetting() {
+	try {
+		return { ours: localStorage.getItem('tpAgent:profile') === '1', setting: localStorage.getItem('shared:shareNewFiles') };
+	} catch {
+		return null;
+	}
+}
+
+/**
+ * What to tell the operator about the agent page's files setting: nothing when files the agent brings are
+ * shared, a plain sentence when they are not (a browser profile the package did not make keeps its own
+ * setting; the package never changes it there).
+ * @param {{ours?: boolean, setting?: string | null} | null} f @returns {string}
+ */
+export function filesSettingNote(f) {
+	if (!f || f.setting === 'always') return '';
+	if (!f.ours) return 'this browser profile was not made by the agent package, so its files setting is left as it is: files the agent imports stay on this device unless that setting shares them';
+	return 'files the agent imports stay on this device: this profile\'s files setting is "' + (f.setting ?? 'ask') + '"';
 }
 
 /** The `window.tpAgent` contract major this bridge speaks (plans review #34: a breaking change to the
@@ -268,6 +296,9 @@ export class BrowserEngine extends EventEmitter {
 			this.apiVersion = await this.page.evaluate(() => String(/** @type {any} */ (window).tpAgent.version ?? ''));
 			this.contractNote = contractNote(this.apiVersion);
 			if (this.contractNote) this.log(this.contractNote);
+			const files = await this.page.evaluate(agentFilesSetting).catch(() => null);
+			const filesNote = filesSettingNote(files);
+			if (filesNote) console.error('[agent] ' + filesNote);
 			this.state = 'ready';
 			this.log('agent API ' + this.apiVersion + ' ready');
 			this.emit('ready');
@@ -374,6 +405,8 @@ export class BrowserEngine extends EventEmitter {
 			const m = /^data:([^;,]+)(;base64)?,/.exec(viaApi.data);
 			return m ? { data: viaApi.data.slice(m[0].length), mimeType: m[1], camera: viaApi.camera } : viaApi;
 		}
+		// 108 V1: the UV view is one object's UV map or nothing: never a picture of the page instead
+		if (String(opts?.view ?? '') === 'uv') return { error: viaApi?.error ?? 'view uv: this app build cannot draw the UV view' };
 		const canvas = await this.page.evaluateHandle(() => {
 			const all = [...document.querySelectorAll('canvas')].filter((c) => c.width > 0 && c.height > 0 && c.offsetParent !== null);
 			all.sort((a, b) => b.clientWidth * b.clientHeight - a.clientWidth * a.clientHeight);

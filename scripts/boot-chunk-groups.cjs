@@ -25,6 +25,11 @@
 // editor or the play entry: /play is PROTECTED (a merge must leave its lazy triggers identical),
 // because a player must fetch no editor surface (e2e play-entry §2 — a first version merged the
 // runtime primes addObjects/waterActions/hdriPrefs/catalog with editor modules and it went red).
+// mac-export-file-diet: then a SECOND pass merges the small groups that the first pass kept apart only
+// for /play lazy loads NO PLAYER CAN START (playerTrig: the walk that stops at editor surfaces), and only
+// where every other lazy load, on every page, fetches exactly what it did (the growth cap, 0). The pages
+// a person uses fetch the same code at the same moments; the editor boot is the same module set in fewer
+// files. Measured on v1.88.0: 172 -> 133 groups, the build 900 -> 852 files (play boot 33 chunks, as before).
 // Never grouped: SvelteKit's own runtime + generated files (kit keeps its own chunk group and finds
 // its runtime chunk by its own rules), and so nothing that imports them. Lazy-only code (B empty)
 // keeps rolldown's default split.
@@ -38,13 +43,49 @@
 // fetched in a played scene), and a cost in bytes only; grouping can never break an import.
 //
 //   bootChunkGroups() -> rolldown `codeSplitting.groups[]` entries (vite.config.ts)
-//   classifyBootModules(graph, {mergeBelow}) -> {names: Map<id, group>, order, sigs} (unit-tested)
+//   classifyBootModules(graph, {mergeBelow, relax}) -> {names: Map<id, group>, order, sigs} (unit-tested)
 //   TP_BOOT_CHUNKS=0 (vite.config.ts) builds the old split for an A/B; TP_BOOT_CHUNKS_MERGE=<bytes>
-//   sets the merge threshold (0 = exact signatures only); TP_BOOT_CHUNKS_DUMP=<file> writes the
+//   sets the merge threshold (0 = exact signatures only); TP_BOOT_CHUNKS_RELAX=0 keeps /play's exact
+//   rule (every trigger, a player's or not); TP_BOOT_CHUNKS_DUMP=<file> writes the
 //   classification (+ the module graph with TP_BOOT_CHUNKS_GRAPH=1) for a post-build check.
 
+/** 64-vector: barrel members the app never renders, whose static imports must not count as boot. Rolldown's
+ * graph still lists them (see KNOWN AND LEFT); when a LAZY module uses the same dependency, the dependency
+ * survives tree-shaking and the grouping put it on the boot path. Measured: @threlte/extras' unused <Svg>
+ * imports SVGLoader, and once the vector importer used SVGLoader the boot grew 8.4 KB gzip on BOTH pages.
+ * Skipping an edge only ever changes which chunk a module rides, never whether an import resolves.
+ * @type {RegExp} */
+const UNRENDERED_BARREL_MEMBER = /[\\/]@threlte[\\/]extras[\\/]dist[\\/]components[\\/]Svg[\\/]/;
 /** the play entry's page component — its page is protected from merges */
 const PROTECTED_ROUTE = /[\\/]routes[\\/]play[\\/]\+page\.svelte$/;
+/**
+ * mac-export-file-diet — THE EDITOR BOOT MODULES A PLAYER LEGITIMATELY FETCHES on the protected page, by path: the
+ * modules behind e2e play-entry's RUNTIME_PRIMES chunk names (addObjects, waterActions, vrSleeve, vrSleeveMath,
+ * catalog, hdriPrefs). Every OTHER module that boots on another page but not on this one is an editor (or kit)
+ * surface: /play fetching it is already play-entry's red, so a lazy load that only code past such a module can
+ * start is not a player's (playerTrig in classifyBootModules). One list for both (PLAYER_PRIME_MODULES below, which
+ * play-entry imports): a prime missing would only make the rule stricter for nothing (the walk stops at it), and a
+ * real player fetch missing from it is play-entry's red.
+ */
+const PLAYER_PRIME_MODULES = Object.freeze(['addObjects', 'water/waterActions', 'vrSleeve', 'vrSleeveMath', 'hdri/catalog', 'hdri/hdriPrefs']);
+/** export-primes-check: the ONE list. PLAYER_PRIMES (paths) and e2e play-entry's RUNTIME_PRIMES (chunk names, via
+ * runtimePrimesPattern) are both built from PLAYER_PRIME_MODULES; tests/unit/bootChunkGroups.test.js is red when
+ * play-entry stops deriving its list from here or either pattern names anything else. A new editor module a player
+ * fetches on /play goes in this list only. @param {string} s */
+const reEscape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const PLAYER_PRIMES = new RegExp(`[\\\\/]src[\\\\/]lib[\\\\/](?:${PLAYER_PRIME_MODULES.map((m) => m.split('/').map(reEscape).join('[\\\\/]')).join('|')})\\.js$`);
+/** the chunk names a built /play fetches for the primes: rolldown names a module's chunk after its file's basename */
+const PLAYER_PRIME_CHUNKS = Object.freeze(PLAYER_PRIME_MODULES.map((m) => m.slice(m.lastIndexOf('/') + 1)));
+/** e2e play-entry's RUNTIME_PRIMES: a whole chunk name, one of PLAYER_PRIME_CHUNKS @returns {RegExp} */
+function runtimePrimesPattern() {
+	return new RegExp(`^(?:${PLAYER_PRIME_CHUNKS.map(reEscape).join('|')})$`);
+}
+/** pass 2's growth cap: how much more module source (a fraction of what it fetched after pass 1) a lazy load a
+ * user can start may fetch. 0 = not a byte: measured on v1.88.0, 0.2 buys 3 more groups and lets the kit page's
+ * units / rowFit loads grow 23 % gz, so the number stays 0 */
+const GROWTH_CAP = 0;
+/** the debug hook table: a test page installs it (`debugStores`), a player's page never loads it */
+const DEBUG_ONLY = /[\\/]src[\\/]lib[\\/]debugHooks\.js$/;
 
 const NODE_RE = /[\\/]\.svelte-kit[\\/]generated[\\/](?:build[\\/])?client-optimized[\\/]nodes[\\/](\d+)\.js$/;
 
@@ -62,8 +103,33 @@ function kitOwned(id) {
  * @returns {{names: Map<string, string>, order: string[], sigs?: Map<string, string>}} names = module ->
  *   group; order = the groups, dependencies first; sigs = module -> exact signature (before merging)
  */
-function classifyBootModules(graph, { mergeBelow = 0, protect = PROTECTED_ROUTE } = {}) {
-	const mods = graph.modules;
+/**
+ * 102-boot-diet-2: PHANTOM static edges — an import rolldown's module graph lists but the bundle tree-shakes away,
+ * whose target is ALSO an import() target the app uses. Counted, the target reads as boot code and rides a boot group
+ * chunk (the KNOWN AND LEFT note above). @threlte/extras' barrel re-exports `useKtx2`, which statically imports
+ * KTX2Loader (+ zstddec, ~21 KB gz); src never calls useKtx2, and gltfLoader.js imports KTX2Loader on demand, so
+ * both boots carried it for nothing. Ignoring an edge only changes which chunk a module lands in, never whether an
+ * import resolves: if the importer were used after all, the target falls back to rolldown's default split.
+ * Keep this list to measured cases (pairs of [importer, target] path tests).
+ */
+const PHANTOM_EDGES = [[/[\\/]@threlte[\\/]extras[\\/]dist[\\/]hooks[\\/]useKtx2\.js$/, /[\\/]three[\\/]examples[\\/]jsm[\\/]loaders[\\/]KTX2Loader\.js$/]];
+
+/** the graph without the phantom edges (records copied only where an edge is dropped) @param {Map<string, any>} modules */
+function withoutPhantomEdges(modules) {
+	let out = modules;
+	for (const [id, m] of modules) {
+		const drop = PHANTOM_EDGES.filter(([from]) => from.test(id));
+		if (!drop.length) continue;
+		const imports = m.imports.filter((/** @type {string} */ d) => !drop.some(([, to]) => to.test(d)));
+		if (imports.length === m.imports.length) continue;
+		if (out === modules) out = new Map(modules);
+		out.set(id, { ...m, imports });
+	}
+	return out;
+}
+
+function classifyBootModules(graph, { mergeBelow = 0, protect = PROTECTED_ROUTE, primes = PLAYER_PRIMES, relax = true, growth = GROWTH_CAP } = {}) {
+	const mods = withoutPhantomEdges(graph.modules);
 	const entries = [...mods.keys()].filter((id) => mods.get(id).isEntry);
 	const nodeOf = new Map();
 	for (const id of entries) {
@@ -92,6 +158,7 @@ function classifyBootModules(graph, { mergeBelow = 0, protect = PROTECTED_ROUTE 
 			for (const d of dynamic ? [...m.imports, ...m.dynamicImports] : m.imports) {
 				// another page's node is another page: app.js's `() => import('./nodes/N.js')` is the router
 				if (nodeOf.has(d) && !roots.includes(d)) continue;
+				if (UNRENDERED_BARREL_MEMBER.test(d)) continue;
 				if (!seen.has(d)) stack.push(d);
 			}
 		}
@@ -168,7 +235,52 @@ function classifyBootModules(graph, { mergeBelow = 0, protect = PROTECTED_ROUTE 
 		g.size += mods.get(id).size || 0;
 		g.members.push(id);
 	}
-	if (mergeBelow > 0) mergeSmallGroups(groups, mods, sig, mergeBelow, protectedPages);
+	// mac-export-file-diet — WHICH OF A PROTECTED PAGE'S LAZY LOADS A PLAYER CAN START. Walk from the page's roots
+	// over static AND dynamic imports, but never THROUGH a module that boots on another page and not on this one
+	// (an editor or kit surface; the primes excepted) or the debug hook table. A lazy entry the walk reaches is a
+	// player trigger, including such a module itself when player code imports it directly (counted, so the rule
+	// stays on the safe side). A lazy entry it never reaches can only be started by code inside an editor chunk,
+	// and /play fetching an editor chunk is already e2e play-entry's red. So two small groups that NO player
+	// trigger fetches on the page may merge there too: nothing a player fetches changes. On v1.88.0, 750 of
+	// /play's 941 lazy entries are player triggers, and 39 editor-only groups were kept apart for the rest.
+	// relax: false (TP_BOOT_CHUNKS_RELAX=0) is the exact rule, the build byte-identical to v1.88.0's.
+	/** @type {Set<string>} page + ':' + lazy-entry index, as in a group's triggers */
+	const playerTrig = new Set();
+	if (relax) {
+		for (const [nodeId, page] of pageNodes) {
+			if (!protectedPages.has(String(page))) continue;
+			const roots = [...shared, layout, nodeId];
+			const stop = (id) => !roots.includes(id) && (DEBUG_ONLY.test(id) || (B.has(id) && !B.get(id).has(page) && !primes.test(id)));
+			const seen = new Set();
+			const stack = [...roots];
+			while (stack.length) {
+				const id = stack.pop();
+				if (seen.has(id)) continue;
+				seen.add(id);
+				const m = mods.get(id);
+				if (!m || stop(id)) continue;
+				for (const d of [...m.imports, ...m.dynamicImports]) {
+					if (nodeOf.has(d) && !roots.includes(d)) continue;
+					if (UNRENDERED_BARREL_MEMBER.test(d)) continue;
+					if (!seen.has(d)) stack.push(d);
+				}
+			}
+			for (const L of lazyOnPage.get(page)) if (seen.has(L)) playerTrig.add(page + ':' + indexOf.get(L));
+		}
+	}
+	if (mergeBelow > 0) {
+		// pass 1 is the rule as it was (every /play trigger protected): v1.88.0's groups, byte-identical
+		mergeSmallGroups(groups, mods, sig, mergeBelow, protectedPages);
+		if (relax) {
+			// pass 2 merges what no player trigger fetches on /play, under the GROWTH CAP: a lazy load a user can
+			// start (any trigger but a non-player one on /play — the editor's, the kit page's, a player's) fetches
+			// no more module source than after pass 1 (GROWTH_CAP 0). One pass with the relaxed rule instead
+			// (measured: 128 groups) let the kit page's first units / rowFit load grow 26-34 % gz.
+			const base = new Map();
+			for (const g of groups.values()) for (const t of g.trig) base.set(t, (base.get(t) || 0) + g.size);
+			mergeSmallGroups(groups, mods, sig, mergeBelow, protectedPages, { playerTrig, base, growth });
+		}
+	}
 	// GROUP NAMES follow rolldown's own convention — the chunk is named after its largest module —
 	// because suites name chunks (play-entry's runtime allowlist: addObjects, waterActions, …); a name
 	// two groups would share gets the group's hash. Names are labels only: files are content-hashed.
@@ -213,7 +325,12 @@ function classifyBootModules(graph, { mergeBelow = 0, protect = PROTECTED_ROUTE 
  * then the more similar, then the name. Never a merge that closes a cycle in the group graph.
  * Mutates `groups`.
  */
-function mergeSmallGroups(groups, mods, sig, below, protectedPages = new Set()) {
+function mergeSmallGroups(groups, mods, sig, below, protectedPages = new Set(), relaxed = null) {
+	const playerTrig = relaxed?.playerTrig ?? null;
+	// the growth cap's ledger: module source each trigger fetches now (pass 2 only)
+	const fetched = relaxed ? new Map(relaxed.base) : null;
+	const capped = (/** @type {string} */ t) => !(protectedPages.has(t.slice(0, t.indexOf(':'))) && !playerTrig?.has(t));
+	const fits = (t, more) => !fetched || !capped(t) || fetched.get(t) + more <= relaxed.base.get(t) * (1 + relaxed.growth);
 	const keyOf = new Map(); // module -> current group key
 	for (const [k, g] of groups) for (const id of g.members) keyOf.set(id, k);
 	const depsOf = (k) => {
@@ -249,9 +366,12 @@ function mergeSmallGroups(groups, mods, sig, below, protectedPages = new Set()) 
 				.map(([bk, b]) => {
 					const aOnly = [...a.trig].filter((t) => !b.trig.has(t)).length;
 					const bOnly = [...b.trig].filter((t) => !a.trig.has(t)).length;
-					// a protected page's lazy loads stay exactly as they were: same triggers there, or no merge
-					const same = [...protectedPages].every((p) => sameOnPage(a.trig, b.trig, p));
-					return { bk, b, ok: same && (aOnly === 0 || b.size < below), cost: aOnly * b.size + bOnly * a.size, sim: jaccard(a.trig, b.trig) };
+					// a protected page's lazy loads stay exactly as they were: same triggers there, or no merge —
+					// unless no player trigger fetches either group there (mac-export-file-diet, playerTrig)
+					const same = [...protectedPages].every((p) => sameOnPage(a.trig, b.trig, p) || (!!playerTrig && !touchesPage(a.trig, p, playerTrig) && !touchesPage(b.trig, p, playerTrig)));
+					// pass 2: no trigger a user can start fetches more than the cap allows
+					const grows = [...a.trig].every((t) => b.trig.has(t) || fits(t, b.size)) && [...b.trig].every((t) => a.trig.has(t) || fits(t, a.size));
+					return { bk, b, ok: same && grows && (aOnly === 0 || b.size < below), cost: aOnly * b.size + bOnly * a.size, sim: jaccard(a.trig, b.trig) };
 				})
 				.filter((o) => o.ok)
 				.sort((x, y) => x.cost - y.cost || y.sim - x.sim || (x.bk < y.bk ? -1 : 1));
@@ -269,6 +389,10 @@ function mergeSmallGroups(groups, mods, sig, below, protectedPages = new Set()) 
 					return true;
 				};
 				if (![...deps.get(ak), ...deps.get(bk)].every((dk) => dk === ak || dk === bk || covered(dk))) continue;
+				if (fetched) {
+					for (const t of a.trig) if (!b.trig.has(t)) fetched.set(t, fetched.get(t) + b.size);
+					for (const t of b.trig) if (!a.trig.has(t)) fetched.set(t, fetched.get(t) + a.size);
+				}
 				for (const id of a.members) keyOf.set(id, bk);
 				b.members.push(...a.members);
 				b.size += a.size;
@@ -286,6 +410,12 @@ function mergeSmallGroups(groups, mods, sig, below, protectedPages = new Set()) 
 		}
 		if (!merged) return;
 	}
+}
+
+/** does any trigger of `trig` on `page` belong to `set` @param {Set<string>} trig @param {string} page @param {Set<string>} set */
+function touchesPage(trig, page, set) {
+	for (const t of trig) if (t.slice(0, t.indexOf(':')) === page && set.has(t)) return true;
+	return false;
 }
 
 /** do two trigger sets agree on one page @param {Set<string>} a @param {Set<string>} b @param {string} page */
@@ -331,7 +461,7 @@ function graphFrom(startId, ctx) {
  * chunking `ctx` to every call of one pass, so the classification is keyed by it. A build with more
  * groups than slots leaves the rest to the default split (the build log says so).
  */
-function bootChunkGroups({ slots = 640, base = 100, mergeBelow = Number(process.env.TP_BOOT_CHUNKS_MERGE ?? 16384) } = {}) {
+function bootChunkGroups({ slots = 640, base = 100, mergeBelow = Number(process.env.TP_BOOT_CHUNKS_MERGE ?? 16384), relax = process.env.TP_BOOT_CHUNKS_RELAX !== '0' } = {}) {
 	/** @type {{names: Map<string, string>, order: string[], slotOf: Map<string, number>} | null} */
 	let plan = null;
 	let forCtx = null;
@@ -339,7 +469,7 @@ function bootChunkGroups({ slots = 640, base = 100, mergeBelow = Number(process.
 	const planFor = (/** @type {string} */ id, /** @type {any} */ ctx) => {
 		if (!plan || forCtx !== ctx) {
 			lastGraph = graphFrom(id, ctx);
-			const { names, order, sigs } = classifyBootModules(lastGraph, { mergeBelow });
+			const { names, order, sigs } = classifyBootModules(lastGraph, { mergeBelow, relax });
 			plan = { names, order, slotOf: new Map(order.map((n, i) => [n, i])) };
 			forCtx = ctx;
 			if (process.env.TP_BOOT_CHUNKS_DUMP && names.size) require('fs').writeFileSync(process.env.TP_BOOT_CHUNKS_DUMP, JSON.stringify({ names: [...names], sigs: [...(sigs || [])], graph: process.env.TP_BOOT_CHUNKS_GRAPH ? [...lastGraph.modules] : undefined }));
@@ -360,4 +490,4 @@ function bootChunkGroups({ slots = 640, base = 100, mergeBelow = Number(process.
 	}));
 }
 
-module.exports = { bootChunkGroups, classifyBootModules, kitOwned };
+module.exports = { bootChunkGroups, classifyBootModules, kitOwned, PLAYER_PRIME_MODULES, PLAYER_PRIME_CHUNKS, PLAYER_PRIMES, runtimePrimesPattern };

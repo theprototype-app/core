@@ -22,8 +22,21 @@ export const sessionHost = writable(null);
 /** @type {import('svelte/store').Writable<Record<string, number>>} peerId -> joined-at ms */
 export const peerJoinedAt = writable({});
 
+/** every peer id this tab has had an open link to (a departed one too, the newest 256): a reply to a look-only
+ * connection names none of them, and the tab's own log lines still carry the ids of people who have left */
+const met = new Set();
+/** @returns {string[]} */
+export function metPeerIds() {
+	return [...met];
+}
+
 /** Record when a peer's connection actually OPENED (first time only). @param {string} peerId */
 export function markPeerJoined(peerId) {
+	if (peerId) {
+		met.delete(peerId);
+		met.add(peerId);
+		if (met.size > 256) met.delete(met.values().next().value);
+	}
 	const map = get(peerJoinedAt);
 	if (map[peerId]) return;
 	peerJoinedAt.set({ ...map, [peerId]: Date.now() });

@@ -6,6 +6,7 @@
 // and QUIET MODE (T7) — an agent page is nobody's screen, so the prompts a person would answer are
 // either answered "not now" (nudges) or kept as offers the agent can read and press (questions).
 
+import { loadBehaviours } from '../behaviours/load.js'; // 102-boot-diet (a leaf)
 import { get } from 'svelte/store';
 import { createAgentCore, missingModulesFrom, viewerRefusal } from './agentCore.js';
 import { getAiTools, executeAiTool, buildSystemPrompt, summarizeScene, repairToolCall, MESH_TOOL } from '$lib/ai/tools.js';
@@ -13,15 +14,21 @@ import { IMPORT_MODEL_TOOL } from '$lib/ai/importModel.js'; // 56 C9
 import { IMPORT_SHAPE_TOOL } from '$lib/ai/importShape.js'; // diorama2 item 9
 import { UPLOAD_ASSET_TOOL } from '$lib/ai/uploadAsset.js'; // diorama2 items 16 + 24
 import { IMPORT_FILE_TOOL } from '$lib/ai/importFile.js'; // 66 S4b
+import { PERSON_AI_TOOLS, runPersonTool, personToolEdits } from '$lib/ai/personTools.js'; // 104 C1-C3; 107b F1: personToolEdits
 import { physicsToolsEnabled, forcePhysicsTools } from '$lib/ai/flowTools.js';
 import { meshGenReady } from '$lib/ai/meshProviders.js';
 import { behaviourHost } from '$lib/ai/aiExtensions.js';
 import { missingToolsFor } from './toolPolicy.js';
 import { whatCanYouDo, WHAT_CAN_YOU_DO_SCHEMA } from './voiceHelp.js';
+import { toolHelp, helpTools } from './toolHelp.js'; // 107 T0
+import { CONNECTOR_BLOCKED_TOOLS } from '$lib/connector/protocol.js'; // 107 T0: no help for a tool the connector never runs
 import { peerMeshReady, askMeshState, requestHostMesh } from './meshRelay.js';
 import { takeScreenshot, lastShot } from './screenshot.js';
+import { uvPicture } from '$lib/ai/lookTools.js'; // 108 V1: screenshot view uv (already in this graph through tools.js)
 import { agentInbox } from './agentInbox.js';
-import { beginHistoryBatch, endHistoryBatch } from '$lib/history';
+import { beginHistoryBatch, endHistoryBatch, undoStack } from '$lib/history';
+import { changesSince as changesSinceCore } from '$lib/historyWords.js'; // 107b H1 (pure)
+import { peerEditLog } from '$lib/peerFacts.js';
 import { peers, userdata, waitingForApproval, toastStore, dismissToastById, loading, loadingcount } from '../../stores/appStore.js';
 import { sceneLoad } from '$lib/sceneLoader.js';
 import { globalRenderer, objectsGroup } from '../../stores/sceneStore.js';
@@ -346,7 +353,18 @@ async function saveSceneTool(args, role, by) {
 	// the gap counts from the END of a save: a big scene's own save can take longer than the gap
 	const hold = setInterval(() => (lastAgentSaveAt = Date.now()), 1000);
 	try {
-		return await runSaveScene(args, by);
+		const r = await runSaveScene(args, by);
+		// 63-publish: the publish check rides a successful save as data (the same rows as the Publish
+		// tab), so an agent can tell the person what a visitor would hit; it never publishes itself
+		if (r?.saved) {
+			try {
+				const { publishCheckData } = await import('../export/publishCheckData.js');
+				return { ...r, publishCheck: await publishCheckData() };
+			} catch {
+				/* a check that cannot run leaves the save's answer as it was */
+			}
+		}
+		return r;
 	} finally {
 		clearInterval(hold);
 		lastAgentSaveAt = Date.now();
@@ -387,7 +405,9 @@ function agentTools(opts) {
 }
 
 /** A6: generate_mesh goes to the host's provider when this page has none
- * @param {string} name @param {any} args @param {{physics?: boolean, localSim?: boolean, by?: string}} [opts] */
+ * @param {string} name @param {any} args @param {{physics?: boolean, localSim?: boolean, by?: string, owner?: string}} [opts]
+ *   `owner`: who the call is (a connector call's "connector:<grant>"): it goes on with the call, or the call's gates and
+ *   questions would take it for this tab's own assistant */
 async function agentRun(name, args, opts) {
 	const real = repairToolCall(name, args).name;
 	if (real === 'generate_mesh' && !meshGenReady()) {
@@ -413,24 +433,71 @@ async function agentRun(name, args, opts) {
 		const { requestHostSim } = await import('./simRelay.js');
 		return requestHostSim(host, String(repairToolCall(name, args).args?.action ?? ''));
 	}
-	return executeAiTool(name, args, { physics: opts?.physics, by: opts?.by });
+	return executeAiTool(name, args, { physics: opts?.physics, by: opts?.by, ...(opts?.owner ? { owner: opts.owner } : {}) });
 }
 
 /**
  * Build the wired agent.
  * @param {{screenshot?: (opts: any) => Promise<string|null>, missingTools?: () => {name: string, reason: string}[],
- *   deps?: Partial<import('./agentCore.js').AgentDeps>, physics?: boolean, localSim?: boolean, connector?: boolean, saveLabel?: string}} [extra] `deps` override
+ *   deps?: Partial<import('./agentCore.js').AgentDeps>, physics?: boolean, localSim?: boolean, connector?: boolean, saveLabel?: string | (() => string),
+ *   who?: () => string, holdsBatch?: () => boolean, handOver?: boolean}} [extra] `deps` override
  *   the agent-page wiring (86: the connector); `physics` offers + runs the physics tools for THIS agent only (86-fix B1:
  *   never the page-wide forcePhysicsTools, which would flip the person's own assistant); `localSim` runs
  *   control_simulation on this page instead of relaying it to the host (86-fix B2); `connector` = a person's own tab:
  *   no agent-page tools (the person keeps those buttons), and it counts its own session as one
  */
 export function createTpAgent(extra = {}) {
-	const toolOpts = { physics: !!extra.physics, localSim: !!extra.localSim, ...(extra.connector ? { by: 'Claude' } : {}) };
+	// 102-boot-diet: behaviours load on demand; an agent may create one on an empty scene, and its tool
+	// list offers the behaviour tools once their host has registered, so start loading them with the agent
+	loadBehaviours();
+	/** @type {{physics: boolean, localSim: boolean, by?: string}} */
+	const toolOpts = { physics: !!extra.physics, localSim: !!extra.localSim };
+	// 89 x 104: the connector names the AI app at work ("ChatGPT moved your view · Back"), read per call; 'Claude' before 89's Worker
+	const by = () => (typeof extra.who === 'function' && extra.who()) || 'Claude';
+	if (extra.connector) Object.defineProperty(toolOpts, 'by', { get: by, enumerable: true });
+	/** the app a call acts for: the call's OWN (its context, handed in with it), else this agent's default
+	 * @param {import('./agentCore.js').AgentCall} [call] */
+	const byOf = (call) => (typeof call?.who === 'string' && call.who) || by();
+	/** @param {import('./agentCore.js').AgentCall} [call] the label of this call's lines and steps */
+	const labelOf = (call) => (typeof call?.label === 'string' && call.label) || (typeof extra.saveLabel === 'function' ? String(extra.saveLabel()) : extra.saveLabel);
+	/** whose the questions of a call are: the call's own identity; a connector call without one is the link's (never this
+	 * tab's own assistant's) @param {import('./agentCore.js').AgentCall} [call] */
+	const ownerOfCall = (call) => (typeof call?.owner === 'string' && call.owner) || (extra.connector ? 'connector:' : undefined);
+	/** the tool options for one call: its own `by` and owner @param {import('./agentCore.js').AgentCall} [call] */
+	const optsFor = (call) => (extra.connector ? { physics: toolOpts.physics, localSim: toolOpts.localSim, by: byOf(call), owner: ownerOfCall(call) } : toolOpts);
 	/** @type {ReturnType<typeof createAgentCore>} */
 	let core;
 	const inbox = agentInbox();
 	let unsettledSince = 0;
+	/** 104 C1-C3: the person's own tools (their Explorer, interface, scenes) — a person's tab only, so a
+	 * headless agent page never lists them. They gate themselves (a viewer may list and read files)
+	 * @returns {Record<string, any>} */
+	const personTools = () =>
+		Object.fromEntries(
+			PERSON_AI_TOOLS.map((t) => [
+				t.function.name,
+				{
+					schema: { description: t.function.description, parameters: t.function.parameters },
+					run: (/** @type {any} */ args, /** @type {import('./agentCore.js').AgentCall | undefined} */ call) =>
+						personToolEdits(t.function.name, args) ? personSceneEdit(t.function.name, args, call) : runPersonTool(t.function.name, args, { by: byOf(call), owner: ownerOfCall(call) })
+				}
+			])
+		);
+	/** 107b F1: a person-tool call that makes a SCENE undo step (files {replace}) runs as every other connector edit does:
+	 * inside one history batch and under the action log's observer, so undo_last takes it back and sees it as the agent's
+	 * own step (an unobserved entry read as "the person at this tab changed it" and blocked undoing the call before it)
+	 * @param {string} name @param {any} args @param {import('./agentCore.js').AgentCall} [call] the call's own app (1.88.1: by + owner per call) */
+	const personSceneEdit = async (name, args, /** @type {import('./agentCore.js').AgentCall | undefined} */ call) => {
+		const opts = { person: true, by: byOf(call), ...(ownerOfCall(call) ? { owner: ownerOfCall(call) } : {}) };
+		// 108 A1: inside a hand-over the run's own batch holds this edit (a second batch would flush it)
+		if (extra.holdsBatch?.()) return executeAiTool(name, args, opts);
+		beginHistoryBatch();
+		try {
+			return await executeAiTool(name, args, opts);
+		} finally {
+			endHistoryBatch(String(labelOf(call) ?? 'Agent') + ': ' + name);
+		}
+	};
 	/** the tools only an agent page has @returns {Record<string, any>} */
 	const agentPageTools = () => ({
 			install_modules: {
@@ -461,7 +528,7 @@ export function createTpAgent(extra = {}) {
 		appVersion: APP_VERSION,
 		gate: (name, isEdit) => inbox.gate(name, isEdit),
 		getTools: () => agentTools(toolOpts),
-		runTool: (name, args) => agentRun(name, args, toolOpts),
+		runTool: (name, args, call) => agentRun(name, args, optsFor(call)),
 		resolveName: (name, args) => repairToolCall(name, args),
 		systemPrompt: () => buildSystemPrompt(toolOpts),
 		summarize: (cap) => summarizeScene(cap),
@@ -523,6 +590,20 @@ export function createTpAgent(extra = {}) {
 			}),
 		missingModules: () => missingModulesFrom(get(peerModuleVersions), openPeerIds(), moduleVersions()),
 		onSceneChange: (cb) => dirtyPulse.subscribe(() => cb()),
+		// 107b H1: wait_for_edit says who changed what — other people (what reached this tab) and the person here;
+		// this agent's own steps are left out (its batches carry its label: "Claude (connector)" / "an agent")
+		changesSince: (since, call) => {
+			const own = new Set(['an agent', String(labelOf(call) ?? '')]);
+			/** @param {string} uuid */
+			const nameOf = (uuid) => String(/** @type {any} */ (get(objectsGroup))?.getObjectByProperty?.('uuid', uuid)?.name ?? '');
+			/** @param {string} id */
+			const peerName = (id) => {
+				const row = (/** @type {any[]} */ (get(userdata)) ?? []).find((r) => Array.isArray(r) && r[0] === id);
+				return (row && row[1]) || 'someone (' + String(id).slice(0, 5).toUpperCase() + ')';
+			};
+			const mine = get(undoStack).filter((e) => !own.has(String(e?.by ?? '')));
+			return changesSinceCore(since, peerEditLog(), mine, { nameOf, peerName });
+		},
 		// mcp-diorama2 (19): a person's new ping wakes wait_for_edit, said the way where_are_users says it
 		onPing: (cb) => {
 			const seen = new Set((/** @type {any[]} */ (get(pingLog)) ?? []).map((p) => p.id));
@@ -537,7 +618,7 @@ export function createTpAgent(extra = {}) {
 				}
 			});
 		},
-		screenshot: (opts) => (extra.screenshot ?? takeScreenshot)(opts),
+		screenshot: (opts) => (extra.screenshot ?? ((/** @type {any} */ o) => takeScreenshot(o, { uvPicture })))(opts),
 		lastShot: () => lastShot,
 		leave: async () => {
 			// a goodbye of our own is not the host leaving us
@@ -548,20 +629,24 @@ export function createTpAgent(extra = {}) {
 			} catch {}
 		},
 		extraTools: {
-			...(extra.connector ? {} : agentPageTools()),
+			...(extra.connector ? personTools() : agentPageTools()),
 			// 86 T3: "what can you do here?" for a voice conversation (the connector, serve)
 			what_can_you_do: {
 				schema: WHAT_CAN_YOU_DO_SCHEMA,
-				run: () =>
-					whatCanYouDo({
+				run: (args) =>
+					// 107 T0: {tool, action} = that tool's full text (the connector lists a short form of every tool)
+					typeof args?.tool === 'string' && args.tool.trim()
+						? toolHelp(extra.connector ? [...core.agent.tools().filter((/** @type {any} */ t) => !CONNECTOR_BLOCKED_TOOLS.has(t?.function?.name ?? t?.name)), ...helpTools()] : core.agent.tools(), args, undefined, ['status', 'screenshot', 'wait_for_edit', ...(extra.connector ? ['where_are_users', 'join_session'] : [])])
+						: whatCanYouDo({
 						status: core.agent.status(),
-						tools: [...core.agent.tools().map((/** @type {any} */ t) => t?.function?.name ?? t?.name), 'screenshot', ...(extra.connector ? ['where_are_users'] : [])]
+						// 108 A1: the dispatcher's own hand-over, so the answer says when to hand over and when to act directly
+						tools: [...core.agent.tools().map((/** @type {any} */ t) => t?.function?.name ?? t?.name), 'screenshot', ...(extra.connector ? ['where_are_users'] : []), ...(extra.handOver ? ['assistant_task'] : [])]
 					})
 			},
 			// 56 C12: keep this scene (the person's Library; a guest's goes to the host's)
 			save_scene: {
 				schema: SAVE_SCENE_SCHEMA,
-				run: (args) => saveSceneTool(args, /** @type {any} */ (core.agent.status()).role, extra.saveLabel ?? 'An agent')
+				run: (args, call) => saveSceneTool(args, /** @type {any} */ (core.agent.status()).role, labelOf(call) ?? 'An agent')
 			}
 		},
 		...(extra.deps ?? {})
@@ -582,14 +667,23 @@ export const CONNECTOR_LABEL = 'Claude (connector)';
  *   · no agent-page tools (install_modules, pending/accept offers): the person keeps those buttons.
  * Never installed on `window`: the connector (src/lib/connector/) holds it.
  */
-export function createConnectorAgent() {
+/** 89: `label` names the app on the other end per call ("ChatGPT (connector)"); it defaults to the fixed words.
+ * `who` is the bare name ("ChatGPT") the person's own lines use (104 files / show / scene, the scene panel's edit mark).
+ * 108 A1: `opts.holdsBatch` = a hand-over run holds ONE history batch for its whole run, so while it is true a call opens
+ * no batch of its own (beginHistoryBatch would flush the run's); `opts.handOver` = this tab answers run {assistant}.
+ * @param {() => string} [label] @param {() => string} [who] @param {{holdsBatch?: () => boolean, handOver?: boolean}} [opts] */
+export function createConnectorAgent(label = () => CONNECTOR_LABEL, who = () => 'Claude', opts = {}) {
+	const held = () => !!opts.holdsBatch?.();
 	return createTpAgent({
+		who,
+		holdsBatch: held,
+		handOver: !!opts.handOver,
 		// 86-fix B1/B2: physics tools on for the connector's own list (the person's "Physics tools" checkbox is
 		// for their assistant), and the simulation runs in this full-speed tab
 		physics: true,
 		localSim: true,
 		connector: true,
-		saveLabel: CONNECTOR_LABEL,
+		saveLabel: label,
 		deps: {
 			inSession: () => {
 				const host = get(sessionHost);
@@ -597,7 +691,13 @@ export function createConnectorAgent() {
 			},
 			hostAway: () => null,
 			room: () => null,
-			endBatch: (label) => endHistoryBatch(String(label).replace(/^Agent:/, CONNECTOR_LABEL + ':'))
+			beginBatch: () => {
+				if (!held()) beginHistoryBatch();
+			},
+			// the step carries the app of the call it belongs to (its own context), not whichever app called last
+			endBatch: (batch, call) => {
+				if (!held()) endHistoryBatch(String(batch).replace(/^Agent:/, ((typeof call?.label === 'string' && call.label) || label()) + ':'));
+			}
 		}
 	});
 }

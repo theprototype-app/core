@@ -21,6 +21,7 @@ import { physicsShapeChanged } from '$lib/physics';
 import { lockSkip } from './lockNote.js';
 import { entryUuids, undoCount, conflictWords, personEntriesAbove, undoConflicts, UNDO_LAST_MAX, checkpointName, CHECKPOINT_MAX } from '$lib/undoLastCore.js';
 import { IMAGE_CANVAS_SCHEMA, IMAGE_LIMITS_TEXT } from './imageToolCore.js';
+import * as historyTool from './historyTool.js'; // 107b-int-1: static (one lazy file fewer for the export limit)
 
 /** the tool names this module answers */
 export const ASSIST_TOOL_NAMES = ['undo_last', 'set_pivot', 'create_pivot', 'add_image'];
@@ -170,10 +171,10 @@ const assistantStep = (e) => e?.kind === 'aibatch' && /^AI: /.test(String(e.labe
  * that" takes back its newest steps, under the same rule: a person's later edit of those objects refuses.
  * @param {number} count
  */
-function undoAssistantSteps(count) {
+async function undoAssistantSteps(count, preview = false) {
 	const stack = get(undoStack);
 	const steps = stack.filter(assistantStep).slice(-count).reverse();
-	if (!steps.length) return { undone: [], note: 'There is nothing of yours left to undo.' };
+	if (!steps.length) return preview ? { preview: true, wouldUndo: [], count: 0, note: 'There is nothing of yours left to undo.' } : { undone: [], note: 'There is nothing of yours left to undo.' };
 	const rows = steps.map((step) => ({
 		line: { peer: 'me', at: Infinity },
 		uuids: entryUuids(step),
@@ -182,6 +183,10 @@ function undoAssistantSteps(count) {
 	const conflicts = undoConflicts(rows, {}, {
 		nameOf: (u) => String(objectOf(u)?.name ?? '')
 	}).map((c) => ({ ...c, by: 'you' }));
+	if (preview) {
+		const { previewAnswer } = await import('$lib/agentLogRecorder.js');
+		return previewAnswer(steps.map((s) => ({ tool: 'prompt', text: String(s.label).replace(/^AI: /, '') })), conflicts);
+	}
 	if (conflicts.length) return { error: conflictWords(conflicts), refused: true, conflicts, undone: [] };
 	const undone = [];
 	for (const step of steps) {
@@ -203,53 +208,60 @@ async function otherPeople() {
  * 85b R6b: named checkpoints on the undo family. `checkpoint` saves the moment, `restore` takes back every one of
  * YOUR calls since it (refused, nothing changed, when someone has edited those objects since), `checkpoints` lists
  * them. With other people in the session a restore asks the host first (Allow / Deny, the scene-wide look rule).
- * @param {any} args @param {any} recorder
+ * @param {any} args @param {any} recorder @param {{by?: string, owner?: string}} [opts] the call's own options (who it is)
  */
-async function checkpointTool(args, recorder) {
-	if (!recorder.recordingThisCall())
+async function checkpointTool(args, recorder, opts) {
+	const caller = (await import('$lib/agent/confirmCore.js')).callerOf(opts);
+	if (!recorder.recordingThisCall(opts?.owner))
 		return { error: 'checkpoints are for an agent\'s own calls (an agent page or the Claude connector); the in-app assistant has none' };
-	if (args.checkpoints === true) return { checkpoints: recorder.listCheckpoints() };
+	if (args.checkpoints === true) return { checkpoints: recorder.listCheckpoints(opts?.owner) };
 	if (args.checkpoint !== undefined) {
 		const name = checkpointName(args.checkpoint);
 		if (!name) return { error: 'checkpoint: a name, 1-40 characters' };
-		return recorder.saveCheckpoint(name);
+		return recorder.saveCheckpoint(name, opts?.owner);
 	}
 	const name = checkpointName(args.restore);
 	if (!name) return { error: 'restore: the name of a checkpoint you saved' };
 	// answer a waiting question (confirmId) or check first, so a refusal never becomes a prompt
 	if (args.confirmId === undefined) {
-		const plan = await recorder.planRestore(name);
+		const plan = await recorder.planRestore(name, opts?.owner);
 		if ('error' in plan) return { ...plan, undone: [] };
 		if (!plan.lines.length) return { restored: name, undone: [], note: 'Nothing of yours changed since that checkpoint.' };
-		if (!(await otherPeople()).length) return recorder.restoreCheckpoint(name);
+		if (!(await otherPeople()).length) return recorder.restoreCheckpoint(name, opts?.owner);
 		const { gateScenewide } = await import('$lib/agent/confirmGate.js');
 		return gateScenewide('undo_last', args, {
 			summary: 'go back to a checkpoint "' + name + '" (undo its last ' + plan.lines.length + ' change' + (plan.lines.length === 1 ? '' : 's') + ')',
-			apply: () => recorder.restoreCheckpoint(name)
-		});
+			apply: () => recorder.restoreCheckpoint(name, opts?.owner)
+		}, caller);
 	}
 	const { gateScenewide } = await import('$lib/agent/confirmGate.js');
-	return gateScenewide('undo_last', args, { summary: '', apply: () => recorder.restoreCheckpoint(name) });
+	return gateScenewide('undo_last', args, { summary: '', apply: () => recorder.restoreCheckpoint(name, opts?.owner) }, caller);
 }
 
-/** @param {any} args */
-async function undoLastTool(args) {
+/** @param {any} args @param {{by?: string, owner?: string}} [opts] */
+async function undoLastTool(args, opts) {
+	// 107b H1: the list in words, and the person's own Undo / Redo (their own first-use question)
+	if (args?.history === true || args?.press !== undefined) {
+		const h = historyTool;
+		return args.press !== undefined ? h.pressTool(args, { by: opts?.by, owner: opts?.owner }) : h.historyList(args);
+	}
 	const recorder = await import('$lib/agentLogRecorder.js');
-	if (args?.checkpoint !== undefined || args?.restore !== undefined || args?.checkpoints === true) return checkpointTool(args, recorder);
+	if (args?.checkpoint !== undefined || args?.restore !== undefined || args?.checkpoints === true) return checkpointTool(args, recorder, opts);
 	const count = undoCount(args?.count);
-	return recorder.recordingThisCall() ? recorder.undoLastCalls(count) : undoAssistantSteps(count);
+	const preview = args?.preview === true;
+	return recorder.recordingThisCall(opts?.owner) ? recorder.undoLastCalls(count, { preview, owner: opts?.owner }) : undoAssistantSteps(count, preview);
 }
 
 // ---------------------------------------------------------------- the dispatch
 
 /**
- * @param {string} name @param {any} args
+ * @param {string} name @param {any} args @param {{by?: string}} [opts] the app at work (107b H1: the person's Undo asks per app)
  * @returns {Promise<any>}
  */
-export async function assistTool(name, args) {
+export async function assistTool(name, args, opts) {
 	switch (name) {
 		case 'undo_last':
-			return undoLastTool(args);
+			return undoLastTool(args, opts);
 		case 'set_pivot':
 			return setPivotTool(args);
 		case 'create_pivot':
@@ -272,11 +284,16 @@ export const ASSIST_AI_TOOLS = [
 				'Only ever undoes YOUR calls. If someone has since changed the same objects it refuses and lists them, and nothing changes: tell the person who changed what. ' +
 				'Before a big change, save a checkpoint ({checkpoint: "before the roof"}); {restore: "before the roof"} goes back to it (up to ' +
 				CHECKPOINT_MAX +
-				' names).',
+				' names). preview: true says what it would take back, changing nothing. ' +
+				'history: true lists this tab\'s undo steps in words (what, who, when, id). press "undo" / "redo" presses the PERSON\'s own Undo / Redo, for "undo what I did" (count, or to: a step id = undo back to here; in order only, refused over someone else\'s newer change); the first time the person is asked (needsConfirm, then call again with confirmId).',
 			parameters: {
 				type: 'object',
 				properties: {
-					count: { type: 'integer', minimum: 1, maximum: UNDO_LAST_MAX, description: 'how many of your calls to take back (default 1)' },
+					count: { type: 'integer', minimum: 1, maximum: UNDO_LAST_MAX, description: 'how many of your calls to take back (default 1); with press, how many steps; with history, how many rows' },
+					preview: { type: 'boolean', description: 'true = say what this undo would take back (or why it would refuse); nothing changes' },
+					history: { type: 'boolean', description: 'true = the undo list in words, newest first: {id, what, by, ago}, and what Redo would bring back' },
+					press: { type: 'string', enum: ['undo', 'redo'], description: 'press the person\'s own Undo or Redo (their Ctrl+Z / Ctrl+Y), top of the list first' },
+					to: { type: 'string', description: 'with press: a step id from history; every step down to and including it' },
 					checkpoint: { type: 'string', maxLength: 40, description: 'save this moment under a name ("before the roof") to come back to; nothing is undone' },
 					restore: {
 						type: 'string',
@@ -284,7 +301,7 @@ export const ASSIST_AI_TOOLS = [
 						description: 'go back to a checkpoint you saved: takes back every one of your calls since it, in one call. With other people here the host is asked first (needsConfirm, then call again with confirmId)'
 					},
 					checkpoints: { type: 'boolean', description: 'true = list your checkpoints' },
-					confirmId: { type: 'string', description: 'with restore: the confirmId a needsConfirm answer gave' },
+					confirmId: { type: 'string', description: 'with restore or press: the confirmId a needsConfirm answer gave' },
 					wait: { type: 'number', description: 'with confirmId: seconds to wait for the host\'s answer (at most 60)' }
 				}
 			}

@@ -4,7 +4,8 @@ import { describe, it, expect } from 'vitest';
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
-const { normalise, fingerprints, classify, coverage, e2eFiles, half } = require('../../scripts/ci/battery-desk.cjs');
+const { attemptOk, normalise, fingerprints, classify, coverage, e2eFiles, half } = require('../../scripts/ci/battery-desk.cjs');
+const { counts } = require('../../scripts/ci/battery.cjs');
 const battery = require('../../tests/e2e/battery.json');
 
 /** @param {string} name @param {'pass'|'flaky'|'red'|'gone'} status @param {string[]} fps */
@@ -23,7 +24,9 @@ describe('battery-desk: a failed check is the same check on another run', () => 
 	it('fingerprints FAIL lines, SCRIPT FAILED and timeouts; a green log has none', () => {
 		const log = 'PASS a\nFAIL b took 1200 ms\nSCRIPT FAILED: locator.click: Timeout 30000ms exceeded.\n1 FAILURES\n';
 		expect(fingerprints('s', log, 1)).toEqual(['s :: SCRIPT FAILED: locator.click: Timeout #ms exceeded.', 's :: b took # ms']);
-		expect(fingerprints('s', log, 0)).toEqual([]);
+		// 107b-int-2: rc 0 with FAIL lines is NOT green (a bare browser.close() exits 0 after a failed check)
+		expect(fingerprints('s', log, 0)).toEqual(['s :: SCRIPT FAILED: locator.click: Timeout #ms exceeded.', 's :: b took # ms']);
+		expect(fingerprints('s', 'PASS a\nPASS b\nALL PASS\n', 0)).toEqual([]);
 		expect(fingerprints('s', '✓ a\n✗ b is red\n', 1)).toEqual(['s :: b is red']);
 		expect(fingerprints('s', 'PASS a\n[battery] TIMEOUT after 1500s\n', null)).toContain('s :: TIMEOUT');
 		expect(fingerprints('s', 'booting\nError: listen EADDRINUSE :5480\n', 1)).toEqual(['s :: rc=1 Error: listen EADDRINUSE :#']);
@@ -96,5 +99,19 @@ describe('battery-desk import: an old battery.sh run', () => {
 		expect(by.red.fps).toEqual(['red :: the toast hides after # ms']);
 		expect(by.wobbly.status).toBe('flaky');
 		fs.rmSync(dir, { recursive: true, force: true });
+	});
+});
+
+describe('battery-desk: green means rc 0 AND no FAIL line (claude:9 test-trust ruling, 29 Nov)', () => {
+	it('counts only the suite\'s own FAIL lines, never a word inside a PASS label or a summary', () => {
+		expect(counts('PASS no FAIL lines left after the fix\nPASS FAILED rows are retried\n1 FAILURES\nSCRIPT FAILED: x\n').fail).toBe(0);
+		expect(counts('PASS a\nFAIL b is red\n  FAIL c\n✗ d\nnot ok e\nFAILED to load\n').fail).toBe(4);
+	});
+	it('an rc 0 attempt that printed a FAIL is red; an rc 0 attempt with none is green', () => {
+		const log = 'PASS a\nFAIL b did not happen\n';
+		expect(attemptOk({ rc: 0, ...counts(log) })).toBe(false);
+		expect(attemptOk({ rc: 0, ...counts('PASS a\nPASS b\n') })).toBe(true);
+		expect(attemptOk({ rc: 1, ...counts('PASS a\n') })).toBe(false);
+		expect(attemptOk({ rc: null, ...counts('PASS a\n') })).toBe(false);
 	});
 });

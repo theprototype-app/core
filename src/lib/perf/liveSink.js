@@ -11,7 +11,7 @@
 // documents themselves live in a Map beside it (`liveDoc(peerId)`), because a store holding a
 // growing array of 10 000 frames would hand every subscriber the whole thing twice a second.
 import { writable, get } from 'svelte/store';
-import { peers, userdata, profilerClose } from '../../stores/appStore';
+import { peers, userdata, profilerClose, showToast } from '../../stores/appStore';
 import { peerHands } from '../../stores/sceneStore';
 import { sameRoomOrUnknown } from '../peerScenes';
 import { TPPROF_VERSION } from './tpprof.js';
@@ -30,7 +30,8 @@ const LATEST_FRAMES = 30;
  *   frames: number, events: number, captures: number, dropped: number, lastAt: number,
  *   bytesPerSec: number, latest: null | {fps: number, ms: number, calls: number | null, tris: number | null, quality: number | null},
  *   lastCapture: null | {t: number, objects: number, top: {name: string, path: string, calls: number, tris: number}[]},
- *   cpu: null | Record<string, number>, ended: boolean, waiting: boolean
+ *   cpu: null | Record<string, number>, ended: boolean, waiting: boolean,
+ *   asking?: boolean, declined?: boolean
  * }} LiveSession
  */
 
@@ -122,7 +123,9 @@ export function watchPeer(peerId, mode = 'light') {
 			lastCapture: prev?.lastCapture ?? null,
 			cpu: prev?.cpu ?? null,
 			ended: false,
-			waiting: !prev
+			waiting: !prev,
+			asking: false,
+			declined: false
 		};
 		return { ...st, sessions: { ...st.sessions, [peerId]: s } };
 	});
@@ -221,6 +224,12 @@ function onHello(peerId, data) {
 		s.device = String(meta.device ?? '');
 		s.rec = data.rec ?? null;
 		s.waiting = false;
+		if (data.detail === true) {
+			// the watched person said yes: the stream is detailed from here
+			s.asking = false;
+			s.declined = false;
+			s.mode = 'detailed';
+		}
 	});
 }
 
@@ -315,6 +324,26 @@ export function sinkMessage(peerId, data) {
 	if (data.op === 'hello') onHello(peerId, data);
 	else if (data.op === 'frames') onFrames(peerId, data);
 	else if (data.op === 'capture') onCapture(peerId, data);
+	// the watched person decides about detail, and may stop us (a target older than these ops never sends them)
+	else if (data.op === 'asked')
+		patch(peerId, (x) => {
+			x.asking = true;
+			x.declined = false;
+		});
+	else if (data.op === 'declined') {
+		patch(peerId, (x) => {
+			x.asking = false;
+			x.declined = true;
+			x.mode = 'light';
+		});
+		showToast(s.name + ' declined a detailed recording.');
+	} else if (data.op === 'stopped') {
+		patch(peerId, (x) => {
+			x.watching = false;
+			x.asking = false;
+		});
+		showToast(s.name + ' stopped you watching their performance.');
+	}
 }
 
 /** @param {string} peerId */

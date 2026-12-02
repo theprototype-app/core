@@ -245,7 +245,10 @@ h.run(async () => {
 		return z ? { tab: z.dataset.tab, side: z.dataset.side, text: z.querySelector('.sb-drop-label')?.textContent ?? z.textContent, hint: z.querySelector('.sb-drop-hint')?.textContent ?? '' } : null;
 	});
 	h.check(tabZone?.tab === 'true' && tabZone.side === 'left' && tabZone.text === 'Add as tab', `over the left column the drop target says it adds a tab (${JSON.stringify(tabZone)})`);
-	h.check(/Ctrl/.test(tabZone?.hint ?? ''), `...with the hint that Ctrl places the window without docking (${JSON.stringify(tabZone?.hint)})`);
+	// 107b-mac-desk: the hint names the PLATFORM's key, "Cmd" on macOS and "Ctrl" elsewhere (placeFree.placeFreeKey reads the
+	// page's own platform, so the suite asks the page the same question rather than assuming the Deck's answer)
+	const placeKey = await page.evaluate(() => (/mac|iphone|ipad/i.test(/** @type {any} */ (navigator).userAgentData?.platform ?? navigator.platform ?? '') ? 'Cmd' : 'Ctrl'));
+	h.check(new RegExp(`\\b${placeKey}\\b`).test(tabZone?.hint ?? ''), `...with the hint that ${placeKey} places the window without docking (${JSON.stringify(tabZone?.hint)})`);
 	await page.mouse.up();
 	await page.waitForTimeout(500);
 	const left3 = await strip(page, 'left');

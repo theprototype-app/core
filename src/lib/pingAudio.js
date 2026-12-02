@@ -1,6 +1,6 @@
 import { get } from 'svelte/store';
 import { spatialVoice } from './voiceChat';
-import { ensureAudioContext, bus } from './audioEngine';
+import { ensureAudioContext, bus, resumeAudio } from './audioEngine';
 
 // Ping chimes (phase 87): a bundled set of synthesized sounds — no audio
 // assets, deterministic on every client. With spatial voice on, the chime
@@ -38,7 +38,7 @@ export function playPing(sound = 'ding', pos = null) {
 	} catch {
 		return;
 	}
-	if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+	resumeAudio(); // suspended or (WebKit) interrupted
 	// AudioNode, not GainNode: a spatialised ping reassigns this to the PannerNode
 	/** @type {AudioNode} */
 	let dest = bus('sfx');

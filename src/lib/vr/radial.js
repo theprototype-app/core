@@ -52,26 +52,11 @@ import {
 	vertexSelectionSize
 } from '../meshEdit';
 import { sealEditHistorySession } from '../editSession';
-import {
-	faceEditObject,
-	faceEditAmount,
-	enterFaceEdit,
-	exitFaceEdit,
-	vrFaceEditable,
-	vrFaceCap,
-	triangleCount,
-	editCapToast,
-	setFaceOp,
-	commitFaceOp,
-	cancelFaceAdjust,
-	faceGesturePending,
-	faceEditMulti,
-	faceEditSelectedTris,
-	toggleFaceGranularity,
-	toggleFaceMulti
-} from '../faceEdit';
+import { faceEditObject, faceEditAmount, vrFaceEditable, vrFaceCap, triangleCount, editCapToast, faceEditMulti, faceEditSelectedTris } from '../faceEditState';
+import { faceEditNow, withFaceEdit } from '../faceEditLazy';
 import { peers, showToast, pendingApprovals } from '../../stores/appStore';
 import { approvePeer, denyPeer } from '../peerApproval';
+import { perfWatch, answerPerfAsk } from '../perfWatchStore.js'; // a leaf: the detailed-recording ask
 import { undo, redo, recordTransform } from '../history';
 import { snapSettings } from '../snapping';
 import {
@@ -90,6 +75,7 @@ import { drawMode, toggleDrawMode } from '../drawMode';
 import { cycleMicMode } from '../voiceChat';
 import { safeStorage } from '../safeStorage';
 import { resetWindowPoses } from '../vrWindowPoses';
+import { meshPathSelect } from '../meshToolParams'; // 99 K8
 import { S } from './state.js';
 import { renderer, tempVector } from './core.js';
 import { transformStateOf, broadcastMove, resetWorldRig } from './grip.js';
@@ -188,12 +174,12 @@ export function executeVRMenuAction(name) {
 	}
 	if (name === 'back') {
 		// a pending extrude/inset adjust reverts on Back before leaving (122)
-		if (faceGesturePending()) {
-			cancelFaceAdjust();
+		if (faceEditNow()?.faceGesturePending()) {
+			faceEditNow()?.cancelFaceAdjust();
 			return;
 		}
 		// leaving the Faces ring exits face-edit mode (118)
-		if (get(activeRing) === 'faces') exitFaceEdit();
+		if (get(activeRing) === 'faces') faceEditNow()?.exitFaceEdit();
 		popRing();
 		return;
 	}
@@ -208,7 +194,7 @@ export function executeVRMenuAction(name) {
 		if (get(vrEditMenuOpen)) {
 			commitStretch(); // 161: bake a pending stretch on close
 			exitEditMode();
-			exitFaceEdit();
+			faceEditNow()?.exitFaceEdit();
 			sealEditHistorySession(); // 15-F: the VR done path seals synchronously
 			vrEditMenuOpen.set(false);
 			return;
@@ -216,7 +202,7 @@ export function executeVRMenuAction(name) {
 		const object = /** @type {any} */ (get(selectedObject));
 		if (!object?.uuid) return;
 		// default to Faces when the mesh qualifies, else Vertices, else refuse
-		if (vrFaceEditable(object)) enterFaceEdit(object.uuid);
+		if (vrFaceEditable(object)) void withFaceEdit((fe) => fe.enterFaceEdit(object.uuid));
 		else if (vrVertexEditable(object)) enterEditMode(object.uuid);
 		else {
 			// D7: say WHICH limit blocks + deep-link the setting
@@ -294,7 +280,7 @@ export function executeVRMenuAction(name) {
 		commitStretch();
 		vrFaceCreateMode.set(false);
 		exitEditMode();
-		exitFaceEdit();
+		faceEditNow()?.exitFaceEdit();
 		sealEditHistorySession(); // 15-F: the VR done path seals synchronously
 		vrEditMenuOpen.set(false);
 		return;
@@ -308,11 +294,11 @@ export function executeVRMenuAction(name) {
 		if (proxyUuid) {
 			vrFaceCreateMode.set(false);
 			if (mode === 'vertices') {
-				exitFaceEdit();
+				faceEditNow()?.exitFaceEdit();
 				enterEditMode(proxyUuid);
 			} else if (mode === 'faces') {
 				exitEditMode();
-				enterFaceEdit(proxyUuid);
+				void withFaceEdit((fe) => fe.enterFaceEdit(proxyUuid));
 			}
 			return;
 		}
@@ -321,7 +307,7 @@ export function executeVRMenuAction(name) {
 		vrFaceCreateMode.set(false); // leaving/re-entering a mode exits create-face
 		commitStretch(); // leaving stretch bakes it (no-op otherwise)
 		if (mode === 'vertices') {
-			exitFaceEdit();
+			faceEditNow()?.exitFaceEdit();
 			if (vrVertexEditable(object)) enterEditMode(object.uuid);
 			else
 				editCapToast(
@@ -333,12 +319,12 @@ export function executeVRMenuAction(name) {
 				);
 		} else if (mode === 'stretch') {
 			exitEditMode();
-			exitFaceEdit();
+			faceEditNow()?.exitFaceEdit();
 			beginStretch(object.uuid);
 		} else {
 			exitEditMode();
 			// enterFaceEdit guards the cap itself and shows the D7 toast
-			enterFaceEdit(object.uuid);
+			void withFaceEdit((fe) => fe.enterFaceEdit(object.uuid));
 		}
 		return;
 	}
@@ -372,19 +358,23 @@ export function executeVRMenuAction(name) {
 		return;
 	}
 	if (name === 'edit:granularity') {
-		toggleFaceGranularity(); // B3/15-G: cycles QUAD -> FACE -> TRIANGLE -> SHELL -> OBJECT
+		faceEditNow()?.toggleFaceGranularity(); // B3/15-G: cycles QUAD -> FACE -> TRIANGLE -> SHELL -> OBJECT
 		return;
 	}
 	if (name === 'edit:multi') {
-		toggleFaceMulti(); // 212: accumulate picks on/off
+		faceEditNow()?.toggleFaceMulti(); // 212: accumulate picks on/off
+		return;
+	}
+	if (name === 'edit:path') {
+		meshPathSelect.update((on) => !on); // 99 K8: the trigger adds the shortest path from the last pick
 		return;
 	}
 	if (name.startsWith('face:')) {
 		// arm a face op (side-menu, 137); the pointer trigger picks + commits (118/122)
 		const op = /** @type {any} */ (name.slice('face:'.length));
-		setFaceOp(op);
+		faceEditNow()?.setFaceOp(op);
 		// 212: in Multi mode the button APPLIES the op to the accumulated selection
-		if (get(faceEditMulti) && get(faceEditSelectedTris).length) commitFaceOp(op, get(faceEditAmount));
+		if (get(faceEditMulti) && get(faceEditSelectedTris).length) faceEditNow()?.commitFaceOp(op, get(faceEditAmount));
 		return;
 	}
 	if (name.startsWith('settings:')) {
@@ -491,6 +481,10 @@ export function executeVRMenuAction(name) {
 		if (first) {
 			if (action === 'yes') approvePeer(first.peerId);
 			else if (action === 'no') denyPeer(first.peerId);
+		} else {
+			// the same card asks about a detailed performance recording when no join waits
+			const askFrom = get(perfWatch).asks[0];
+			if (askFrom && (action === 'yes' || action === 'no')) answerPerfAsk(askFrom.peerId, action === 'yes');
 		}
 		return;
 	}

@@ -27,4 +27,5 @@ if [ -f "$dir/tools/agent/package-lock.json" ] && [ -z "${BATTERY_SNAPSHOT_NO_AG
 fi
 if git -C "$here" diff --quiet "$tag" HEAD -- package-lock.json; then lock=same; else lock=differs; fi
 echo "$tag $(git -C "$here" rev-parse --short "$tag^{commit}") (package-lock vs this tree: $lock)" > "$dir/.snap"
-echo "battery-snapshot: $dir = $tag + .env + certs + the desk tool + tools/agent deps; run it with BATTERY_COMMIT=$tag"
+# no .git in a snapshot: BATTERY_SHA is the full sha a run records, what `diff` and `baseline save` merge runs by
+echo "battery-snapshot: $dir = $tag + .env + certs + the desk tool + tools/agent deps; run it with BATTERY_COMMIT=$tag BATTERY_SHA=$(git -C "$here" rev-parse "$tag^{commit}")"

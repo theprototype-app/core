@@ -1,12 +1,16 @@
 <script lang="ts">
+	import { httpsUrl } from '$lib/safeUrl.js';
+	import { roving, SEG_ROW } from '$lib/keyboardNav'; // mac-keyboard-path-2: a tp-seg pill row is one tab stop
+	import { explorerTouchDrop, explorerTouchHover, explorerTouchEnd } from '$lib/explorerDropTarget.js';
 	import { parseCheckedObject } from '$lib/loadGuard.js';
+	import { uiHaptic } from '$lib/uiHaptics';
 	import { onLayoutRestore, storedPanelLayout } from '$lib/uiLayoutsCore';
 	import { showChoice, showConfirm } from '$lib/confirmDialog.js';
 	import { safeHtml } from '$lib/sandbox/sanitize.js';
 	import Icon from '../ui/Icon.svelte';
 	import HeadDockPop from '../ui/HeadDockPop.svelte'; // uir-polish G2/G3
 	import EmptyState from '../ui/EmptyState.svelte';
-	import { FILE_TEMPLATES } from '$lib/codeFilesCore.js';
+	import { FILE_TEMPLATES, nameTakenBy } from '$lib/codeFilesCore.js';
 	import { isViewer } from '$lib/objectPermissions';
 	// Explorer (95, tree v2 in 106): dockable asset browser — real file-manager
 	// tree on the left (inline create/rename, expand/collapse, drag re-parent,
@@ -44,6 +48,7 @@
 		moveItem,
 		importFiles,
 		revealItemId,
+		explorerExpandTo,
 		deleteItem,
 		renameItem,
 		isValidName,
@@ -956,7 +961,8 @@
 	// reuse their manifest homepage). Labelled with the repo slug for GitHub URLs,
 	// the bare hostname otherwise.
 	function packSourceUrl(pack: any): string {
-		return pack?.sourceUrl || pack?.homepage || '';
+		// a pack's own words (a zip's manifest, the pack index): a link only when it is plain https
+		return httpsUrl(pack?.sourceUrl) || httpsUrl(pack?.homepage);
 	}
 	function packSourceLabel(url: string): string {
 		const gh = /github\.com\/([^/]+\/[^/#?]+)/.exec(url);
@@ -1099,7 +1105,8 @@
 		scene: 'map', // 21-F4: a level (.tpscene)
 		anim: 'person-standing', // 57 M1: an animation clip (.tpanim)
 		splat: 'scan-box', // 102: a Gaussian splat (.ply / .spz / .splat)
-		tpchat: 'message-square' // 56 C10: a chat of the scene (Scene ▸ chats)
+		tpchat: 'message-square', // 56 C10: a chat of the scene (Scene ▸ chats)
+		perf: 'gauge' // 107b R1: a kept Profiler recording (.tpprof)
 	};
 	// semantic icon colors (ui.css classes over the --icon-* theme tokens)
 	/** R22-R7: what a kind is CALLED in the filter. The store values are internal
@@ -1113,11 +1120,12 @@
 		prefab: 'Prefabs',
 		scene: 'Scenes',
 		anim: 'Animation clips',
-		splat: 'Gaussian splats'
+		splat: 'Gaussian splats',
+		perf: 'Performance recordings'
 	};
 	/** R22-R7: the filter's fixed order. Every kind the Explorer can hold, so the menu is
 	 * a statement about the app rather than about this library's current contents. */
-	const FILTER_KINDS = ['image', 'object', 'splat', 'anim', 'audio', 'video', 'text', 'scene', 'prefab'];
+	const FILTER_KINDS = ['image', 'object', 'splat', 'anim', 'audio', 'video', 'text', 'scene', 'prefab', 'perf'];
 	const KIND_COLORS: Record<string, string> = {
 		image: 'ico-image',
 		audio: 'ico-audio',
@@ -1643,10 +1651,52 @@
 		untrack(() => {
 			revealItemId.set(null);
 			const item = [...$explorerItems].find((i) => i.id === id);
+			const folder = item ? null : $explorerFolders.find((f: any) => f.id === id);
 			if (item) void revealItem(item);
+			else if (folder) void revealFolder(folder);
 			else showToast('That file is no longer in your library');
 		});
 	});
+
+	// 107: expandExplorerTo (the assistant's show {reveal}, beside Reveal above): open the tree down to a
+	// folder — its ancestors and itself — and scroll its row into view. Cleared on the way through.
+	$effect(() => {
+		const id = $explorerExpandTo;
+		if (!id) return;
+		untrack(() => {
+			explorerExpandTo.set(null);
+			expandAll(ancestorsOf(id));
+			void tick().then(() => document.querySelector(`[data-tree-folder="${id}"]`)?.scrollIntoView({ block: 'nearest', inline: 'nearest' }));
+		});
+	});
+	/** the folder ids from `id` up to the root @param {string | null} id */
+	function ancestorsOf(id: string | null): string[] {
+		const out: string[] = [];
+		for (let at = id, i = 0; at && i < 64; i++) {
+			const f = $explorerFolders.find((x: any) => x.id === at);
+			if (!f) break;
+			out.push(f.id);
+			at = f.parentId ?? null;
+		}
+		return out;
+	}
+	function expandAll(ids: string[]) {
+		if (ids.every((id) => expanded.has(id))) return;
+		const next = new Set(expanded);
+		for (const id of ids) next.add(id);
+		expanded = next;
+		safeStorage.setItem('explorerExpanded', JSON.stringify([...next]));
+	}
+	/** 107: Reveal for a FOLDER — its card selected in its parent, the same walk as a file's @param {any} folder */
+	async function revealFolder(folder: any) {
+		if (search) search = '';
+		activeFolder.set(folder.parentId ?? null);
+		await tick();
+		await tick();
+		setSel([folder.id]);
+		await tick();
+		document.querySelector(`[data-card-id="${folder.id}"]`)?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+	}
 
 	/**
 	 * 21-G9: the active folder AS A REAL LIBRARY FOLDER, or null. `activeFolder` also
@@ -2575,6 +2625,12 @@
 	function duplicateNameTaken(edit: any) {
 		return edit?.mode === 'duplicate-scene' && sceneNameTaken(edit.value);
 	}
+	// 107 (scout): two TEXT files never share a name — an open text file's shared typing is matched by its name,
+	// so the Code tab's rename refuses it (codeFilesCore.nameTakenBy) and this Rename now does too
+	function textNameHolder(edit: any): any {
+		if (edit?.mode !== 'rename-item' || edit.volumeId) return null;
+		return nameTakenBy(String(edit.value ?? '').trim(), $explorerItems, edit.itemId);
+	}
 	/**
 	 * R22 round 11 (user): "for packs add right click create pack, so I can set name and
 	 * create items there". The name is typed INLINE, in the grid, like every other thing
@@ -2611,6 +2667,12 @@
 			editing = null;
 			return;
 		}
+		const holder = textNameHolder(editing);
+		if (holder) {
+			showToast('Rename cancelled — a file called "' + holder.name + '" already exists');
+			editing = null;
+			return;
+		}
 		void commitEdit();
 	}
 	async function commitEdit() {
@@ -2619,6 +2681,11 @@
 		// still inside, so nothing is stranded — blur has its own exit above)
 		if (duplicateNameTaken(editing)) {
 			showToast('A scene called "' + editing.value.trim() + '" already exists — choose another name');
+			return;
+		}
+		const holder = textNameHolder(editing);
+		if (holder) {
+			showToast('A file called "' + holder.name + '" already exists — two text files with one name would share one editor');
 			return;
 		}
 		// snapshot and CLOSE first: the scene modes await, and an input still mounted over
@@ -3385,6 +3452,14 @@
 	/** focus the answer, so Enter confirms and Esc has a handler inside the strip to reach */
 	function focusConfirmBtn(node: HTMLElement) {
 		node.focus();
+	}
+	/** mac-keyboard-path-2: the SHARE ASK is not something you pressed — it arrives with a connect or a batch of new files,
+	 * and an Explorer a tool opens shows it at once — so it takes the keyboard only when the keyboard is already in the
+	 * Explorer (you are working here); anywhere else it waits to be reached (it stole the focus from a toolbar) */
+	function focusIfInExplorer(node: HTMLElement) {
+		const box = node.closest('#explorer-window, .tp-dock-panel, .tp-window');
+		const now = document.activeElement;
+		if (box && now && now !== document.body && box.contains(now)) node.focus();
 	}
 
 	/** the bin move a FILE takes — shared by the menu, the strip and the Deleted drop */
@@ -6308,9 +6383,7 @@
 				try {
 					target.setPointerCapture?.(pid);
 				} catch {}
-				try {
-					navigator.vibrate?.(15);
-				} catch {}
+				uiHaptic('select', { kind: 'gestures', touch: true });
 				beginPlaceDrag({ payload, x: tStartX, y: tStartY, pointerType: e.pointerType || 'touch', pointerId: pid, collapse: true });
 				return;
 			}
@@ -6321,17 +6394,13 @@
 			try {
 				target.setPointerCapture?.(pid);
 			} catch {}
-			try {
-				navigator.vibrate?.(15);
-			} catch {}
+			uiHaptic('select', { kind: 'gestures', touch: true });
 		};
 		// 40 F3: a still HOLD opens the card's menu (long-press-explorer-file); the drag is the
 		// hold that then MOVES (onCardPointerMove) — hold-and-lift keeps the menu
 		tPressTimer = window.setTimeout(() => {
 			tHeld = { pickUp };
-			try {
-				navigator.vibrate?.(12);
-			} catch {}
+			uiHaptic('select', { kind: 'gestures', touch: true });
 			itemMenu(holdEvent(tStartX, tStartY), item);
 		}, HOLD_MS);
 	}
@@ -6355,6 +6424,7 @@
 		e.preventDefault();
 		tGhostX = e.clientX;
 		tGhostY = e.clientY;
+		explorerTouchHover(e.clientX, e.clientY); // 105 T1: arm the drop target under the finger
 	}
 	function onCardPointerUp(e: PointerEvent) {
 		clearTimeout(tPressTimer);
@@ -6378,8 +6448,9 @@
 				const payload = tDrag.payload;
 				const x = e.clientX;
 				const y = e.clientY;
-				import('$lib/explorerDrop').then((m) => m.dropExplorerItem(payload, x, y));
-			}
+				// 105 T1: a drop target under the finger (a map slot, the UV editor) takes it first
+				if (!explorerTouchDrop(x, y, payload)) import('$lib/explorerDrop').then((m) => m.dropExplorerItem(payload, x, y));
+			} else explorerTouchEnd();
 			tSuppressClick = true; // the drag must not also fire the tap-select
 		}
 		tDragging = false;
@@ -6956,23 +7027,18 @@
 					onClose: () => gridEl?.focus()
 				});
 		} else if (item.kind === 'anim') {
-			// 57 M1: a clip PLAYS on the selected character (the drop's assign, without the drag)
+			// 57 M1: a clip PLAYS on the selected character (the drop's assign, without the drag); 108 clip-keys: and opens
 			const pick = selectedSet()[0];
 			if (!pick) {
-				showToast('Select a character, then double-click the clip — or drag it onto one');
+				// 107b-timeline (owner 29 Nov): with nothing selected the clip OPENS — the Preview window plays it on
+				// its own skeleton, with trim / split / loop and "Play on the selection" (it used to only toast)
+				openFilePreview({ title: item.name, kind: 'anim', itemId: item.id, name: item.name, onClose: () => gridEl?.focus() });
 				return;
 			}
-			const { assignClipAsset } = await import('$lib/tpanim/clipAssets.js');
-			const { objectsGroup } = await import('../../stores/sceneStore.js');
-			const { hasAnimatedImport } = await import('$lib/animatedImports');
-			const group: any = get(objectsGroup);
-			let root = group?.getObjectByProperty('uuid', pick);
-			// the rig the selection belongs to; else (a parts model) its top-level object
-			let rig = root;
-			while (rig && !hasAnimatedImport(rig.uuid)) rig = rig.parent;
-			while (!rig && root && root.parent && root.parent !== group) root = root.parent;
-			const target = rig ?? root;
-			if (target) assignClipAsset(target.uuid, { hash: item.hash, name: item.name }, { play: true });
+			// 108 clip-keys: it OPENS on the selection — the rig the selection belongs to, else (a parts model) its
+			// top-level object — in the Animation window with that clip chosen (Edit as keys is one press away)
+			const { openClipOn, CLIP_NEEDS_TARGET } = await import('$lib/tpanim/clipAssets.js');
+			if (!(await openClipOn(pick, { hash: item.hash, name: item.name }))) showToast(CLIP_NEEDS_TARGET);
 		} else if (item.kind === 'object' && !item.packEntry) {
 			// R22 round 12 (user): "double click on 3d objects should open same preview as
 			// when opening image". ONE window for every kind, so the arrows walk from a
@@ -6990,6 +7056,18 @@
 				name: item.name,
 				onClose: () => gridEl?.focus()
 			});
+		} else if (item.kind === 'perf') {
+			// 107b R1: a kept Profiler recording (.tpprof) opens in the Profiler ("Showing … (not saved)", with Save)
+			const blob = await itemBlob(item.id);
+			if (!blob) return showToast(item.name + ' has no bytes on this device yet');
+			try {
+				const { decodeTpprof } = await import('$lib/perf/tpprof.js');
+				const doc = decodeTpprof(new Uint8Array(await blob.arrayBuffer()));
+				const { openProfiler } = await import('$lib/perf/profilerView.js');
+				await openProfiler({ doc, label: String(doc.meta?.name || item.name) });
+			} catch (e: any) {
+				showToast(item.name + ': ' + String(e?.message ?? e).slice(0, 120));
+			}
 		}
 	}
 </script>
@@ -7075,7 +7153,7 @@
 	clicks costs more than the 52px it takes. Icon-only, so it survives the narrow header.
 -->
 {#snippet viewChip()}
-	<div class="tp-seg shrink-0" role="group" aria-label="View mode">
+	<div class="tp-seg shrink-0" role="group" aria-label="View mode" use:roving={SEG_ROW}>
 		<button
 			id="explorer-view-thumbnails"
 			class="tp-seg-btn"
@@ -7175,7 +7253,7 @@
 		onpointerdown={(e) => !isFolder && onCardPointerDown(e, item)}
 		onpointermove={(e) => !isFolder && onCardPointerMove(e)}
 		onpointerup={(e) => !isFolder && onCardPointerUp(e)}
-		onpointercancel={() => clearTimeout(tPressTimer)}
+		onpointercancel={() => (clearTimeout(tPressTimer), explorerTouchEnd())}
 		use:touchHold={{ onhold: isFolder ? (x, y) => folderMenu(holdEvent(x, y), folder, false) : undefined }}
 		oncontextmenu={(e) => (isFolder ? folderMenu(e, folder, false) : itemMenu(e, item))}
 		onclick={(e) => (isFolder ? onFolderCardClick(e, folder) : onCardClick(e, item))}
@@ -7764,6 +7842,7 @@
 						style="padding-left: {2 + row.depth * 14}px"
 						role="treeitem"
 						aria-selected={$activeFolder === row.folder.id}
+						data-tree-folder={row.folder.id}
 						tabindex="-1"
 						ondragover={(e) => dragOverInto(e, row.folder.id)}
 						ondragleave={() => (dropFolder = null)}
@@ -7962,6 +8041,7 @@
 		<div
 			bind:this={gridEl}
 			id="explorer-grid"
+			data-list-focus
 			class="relative h-full min-w-0 select-none overflow-y-auto p-1 outline-hidden"
 			style="scrollbar-gutter: stable"
 			use:minimalScroll
@@ -8083,7 +8163,7 @@
 					<button
 						id="explorer-share-yes"
 						class="ex-confirm-yes ex-ask-yes"
-						use:focusConfirmBtn
+						use:focusIfInExplorer
 						onclick={() => answerShareAsk('share')}
 						>{shareAsk.items.length === 1 ? 'Share' : 'Share all'}</button
 					>
@@ -8338,7 +8418,7 @@
 							onpointerdown={(e) => onCardPointerDown(e, item)}
 							onpointermove={onCardPointerMove}
 							onpointerup={onCardPointerUp}
-							onpointercancel={() => clearTimeout(tPressTimer)}
+							onpointercancel={() => (clearTimeout(tPressTimer), explorerTouchEnd())}
 							use:touchHold
 							data-cut={!!$explorerClipboard && isCutPending(item.id) ? '1' : undefined}
 							class:opacity-50={!!$explorerClipboard && isCutPending(item.id)}

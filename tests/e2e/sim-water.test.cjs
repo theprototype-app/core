@@ -120,5 +120,5 @@ h.run(async () => {
 		(await h.pageErrors(A)).length === 0,
 		`no page errors (${JSON.stringify(h.pageErrors(A).slice(0, 2))})`
 	);
-	await browser.close();
+	await h.finish(browser);
 });

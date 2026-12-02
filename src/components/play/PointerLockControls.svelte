@@ -40,10 +40,10 @@
       setPlayMoveSpeed,
       effectiveSpeed,
       setJumpRequested,
-      tickWalker,
-      walkStep,
+      walkFrame,
       collideRigStep
     } from '$lib/charController'
+    import { noteWalk } from '$lib/walkPath'
     import { setLocalFeet } from '$lib/avatars/avatarState'
     // 92-input GC4: third person / side-scroller / top-down. The rig stays the player; these only steer
     // (side + top: keys are world directions), stop the look (side + top) and take the wheel (zoom)
@@ -52,6 +52,9 @@
     const { renderer, camera, invalidate } = useThrelte()
     // 37 R23: a walking player's feet travel on the camera stream (avatarState.setLocalFeet)
     const feetProbe = new Vector3()
+    /** mac-walk-sweep: where this frame's walk started and ended (world), for walkPath */
+    const walkFrom = new Vector3()
+    const walkTo = new Vector3()
     /** Player.svelte seats this camera in a group at y = 0.9 */
     const PLAYER_BASE_Y = 0.9
   
@@ -297,9 +300,11 @@
           })
           // 92-correct row 4: a long frame (a throttled tab, a busy phone) is cut into <= 0.1 s parts, each the
           // step the walker always took, so the distance is per second at any frame rate and a wall still stops it
-          const parts = Math.max(1, Math.ceil(realDt / 0.1 - 1e-6))
-          for (let i = 0; i < parts; i++) tickWalker(walker, ctrl, realDt / parts, walkStep(walker, padWalkInput, speed, realDt / parts))
+          walker.getWorldPosition(walkFrom)
+          walkFrame(walker, ctrl, padWalkInput, speed, realDt)
           lockPlayPlane(walker)
+          // mac-walk-sweep: the touch tests measure the body along this move, not only where it ended
+          noteWalk(walkFrom, walker.getWorldPosition(walkTo))
           // 37 R23: the walker's floor, for the body peers draw (eyeHeight is world metres here)
           setLocalFeet(walker.getWorldPosition(feetProbe).y - Math.max(0.1, Number(ctrl.eyeHeight ?? 1.7) || 1.7))
           const lX = prefs.swapSticks ? pad.lx : pad.rx
@@ -432,8 +437,10 @@
 
       // 30b P3: ...and against the physics world's colliders while a simulation runs, so
       // desktop Play stops at a game's walls as the VR walker does (no world, no change)
-      if ($isLocked === true && rig && beforeWorld) collideRigStep(rig, beforeWorld)
+      if ($isLocked === true && rig && beforeWorld) collideRigStep(rig, beforeWorld, { grounded: play.grounded === true })
       if ($isLocked === true && rig) lockPlayPlane(rig)
+      // mac-walk-sweep: this frame's own move (after its collision), for the touch tests
+      if ($isLocked === true && rig && beforeWorld) noteWalk(beforeWorld, rig.getWorldPosition(walkTo))
 
     },
     {

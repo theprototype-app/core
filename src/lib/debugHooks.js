@@ -15,6 +15,7 @@
 // `registerDebugHook(name, obj)` (before or after the install) instead of adding a row.
 
 // 94 SP1: the runtime registry lives in a leaf (the play entry imports it without this table)
+import { safeStorage } from './safeStorage';
 import { registeredDebugHooks as registered, registerDebugHook } from './debugHookRegistry.js';
 export { registerDebugHook };
 
@@ -33,7 +34,9 @@ export const DEBUG_HOOKS = [
 	// 34 R2 (kit-entities): entities drawn / world / api (kitEntitiesDebug, kitEntitiesApi, entityOfObject)
 	['kitEntities', () => import('./kit/entityApp.js')],
 	// 34 R3 (D1/D2): behaviours (runtime, behaviourStatus, behavioursDebug)
-	['behaviours', () => import('./behaviours/app.js')],
+	// 102-boot-diet: app.js's exports, and a test page's behaviours START as they did at boot before the
+	// lane (app.js now loads on demand: behaviours/load.js)
+	['behaviours', () => import('./behaviours/debugHook.js')],
 	// 69: the sandbox engine (sandboxReady / loadSandbox / sandboxLoadError) — probes on built apps
 	['sandbox', () => import('./sandbox/engine.js')],
 	['meshEdit', () => import('./meshEdit')],
@@ -51,6 +54,8 @@ export const DEBUG_HOOKS = [
 	// `momentBuffer` through registerDebugHook when the first Play loads it
 	['momentStores', () => import('./moment/momentStores.js')],
 	['problemReport', () => import('./problemReport')],
+	// 104 D1: Scan my room (scanMyRoom, readRoom, applyRoom, roomScanDebug.last())
+	['roomScan', () => import('./vr/roomScan.js')],
 	['profilerView', () => import('./perf/profilerView')],
 	['profilerModel', () => import('./perf/profilerModel.js')],
 	['vrRecIndicator', () => import('./vrRecIndicator')],
@@ -124,6 +129,10 @@ export const DEBUG_HOOKS = [
 	['historyGesture', () => import('./historyGesture')],
 	['materialsHandler', () => import('./materialsHandler')],
 	['materialMaps', () => import('./materialMaps')],
+	// 105-slots: slotsOf, removeSlot / moveSlot / renameSlot / duplicateSlot / setSlotOff / replaceSlotMaterial
+	['materialSlots', () => import('./materialSlots.js')],
+	['slotDraw', () => import('./slotDraw.js')],
+	['slotDrawLayer', () => import('./slotDrawLayer.js')],
 	['materialMapTextures', () => import('./materialMapTextures.js')],
 	// 37 R5: material presets (materialPresets, peerMaterialPresets, applyMaterialPreset, materialPresetsDebug…)
 	['materialPresets', () => import('./materialPresets')],
@@ -218,12 +227,20 @@ export const DEBUG_HOOKS = [
 	['imageEditor', () => import('./image/imageEditor')],
 	['imageOps', () => import('./image/imageOps')],
 	['imageVersions', () => import('./image/imageVersions')],
+	// 105-noise: the noise generator, its worker pool and the slot fill (image-noise suite)
+	['noiseCore', () => import('./image/noiseCore.js')],
+	['noiseRun', () => import('./image/noiseRun')],
+	['noiseFill', () => import('./image/noiseFill')],
 	['sceneBounds', () => import('./sceneBounds')],
 	['cameraClip', () => import('./cameraClip')],
 	['ping', () => import('./ping')],
 	['sessions', () => import('./sessions')],
 	['geometryEdit', () => import('./geometryEdit')],
 	['lightParams', () => import('./lightParams')],
+	// mac-shadow-cubes: the shadow-map scheduler's counters and its A/B switch (shadow-updates suite, perf-shadows.cjs)
+	['shadowUpdates', () => import('./render/shadowUpdates.js')],
+	// 107b-int-3: the connector dispatcher's read-scope call list + its look-only scrub (connector-read-ids-107b)
+	['connectorDispatcher', () => import('./connector/dispatcher.js')],
 	// 46-media R1: the budgeted shadow (claims, fit state) — the perf gate reads shadowsKeptInXR
 	['shadowClaims', () => import('./shadowClaims')],
 	['shadowBudget', () => import('./shadowBudget')],
@@ -234,6 +251,13 @@ export const DEBUG_HOOKS = [
 	['viewModeCtl', () => import('./viewMode')],
 	['inputRuntime', () => import('./inputRuntime')],
 	['shortcutsRegistry', () => import('./shortcuts')],
+	// 103 H4/H5/H10: the fly prefs and the start-at-once engine (modalTransformState)
+	['flyPrefs', () => import('./flyPrefs')],
+	['modalTransform', () => import('./modalTransform')],
+	// 103 H7: the gizmo styles (prefs, the row 8 cycle) and the faces' test seam (describeFace)
+	['gizmoPrefs', () => import('./gizmo/gizmoPrefs')],
+	['gizmoFaces', () => import('./gizmo/faces')],
+	['gizmoHide', () => import('./gizmo/gizmoHide')],
 	['keyScope', () => import('./keyScope')],
 	// 36 F3/F4: the window-chrome rules (isHeaderDrag, windowDragActive)
 	['windowGrip', () => import('./windowGrip')],
@@ -292,8 +316,13 @@ export const DEBUG_HOOKS = [
 	['dockHost', () => import('./dockHost')],
 	['focusMode', () => import('./focusMode')],
 	['explorerDrop', () => import('./explorerDrop')],
+	// 105 T1: the Explorer drop target (desktop drag + touch long-press drop) and the shared Explorer picker
+	['explorerDropTarget', () => import('./explorerDropTarget.js')],
+	['explorerPick', () => import('./explorerPick.js')],
 	['assetShare', () => import('./assetShare')],
 	['soundRuntime', () => import('./soundRuntime')],
+	// 102b-sound: a scene's sound trims / fades (soundEdits, setSoundEdit, editedBuffer)
+	['soundEdits', () => import('./soundEdits')],
 	['dungeonPlay', () => import('./dungeonPlay')],
 	['modelLoader', () => import('./modelLoader')],
 	['sceneAssets', () => import('./sceneAssets')],
@@ -399,6 +428,8 @@ export const DEBUG_HOOKS = [
 	// 102 M6: paint on meshes (the lazy painter + its prefs leaf)
 	['meshPaint', () => import('./meshPaint')],
 	['meshPaintPrefs', () => import('./meshPaintPrefs')],
+	// 103 H2: pen / finger rule
+	['penInput', () => import('./penInput')],
 	['uvUnwrap', () => import('./uvUnwrap')],
 	['meshTopology', () => import('./meshTopology')],
 	['meshBoolean', () => import('./meshBoolean')],
@@ -424,6 +455,12 @@ export const DEBUG_HOOKS = [
 	['proPresets', () => import('./post/proPresets.js')],
 	['finishCore', () => import('./post/finishCore.js')],
 	['finishEffects', () => import('./post/finishEffects.js')],
+	// 106: shadow quality (the pure table + the lazy Soft / Far half)
+	['shadowLevelParams', () => import('./shadows/shadowLevelParams.js')],
+	['shadowLevels', () => import('./shadows/shadowLevels.js')],
+	// 106 S2b: the Contact shadows cost meter
+	['contactCost', () => import('./shadows/contactCost.js')],
+	['contactShadows', () => import('./shadows/contactShadows.js')],
 	['traaPass', () => import('./post/traaPass.js')],
 	['xrLook', () => import('./xrLook.js')],
 	['xrLookCore', () => import('./xrLookCore.js')],
@@ -490,6 +527,26 @@ export const DEBUG_HOOKS = [
 	['hudActions', () => import('./hudActions')],
 	['moduleNodeIO', () => import('./moduleNodeIO')],
 	['moduleToolboxes', () => import('./moduleToolboxes')],
+	// 64 D1/D3: vector shapes (gate, record, path math, mesh, actions, tools, booleans, SVG)
+	['vectorGate', () => import('./vector/vectorGate.js')],
+	['vectorRecord', () => import('./vector/vectorRecord.js')],
+	['vectorPath', () => import('./vector/vectorPath.js')],
+	['vectorActions', () => import('./vector/vectorActions.js')],
+	['vectorTool', () => import('./vector/vectorTool.js')],
+	['vectorEdit', () => import('./vector/vectorEdit.js')],
+	['vectorBoolean', () => import('./vector/vectorBoolean.js')],
+	['vectorSvg', () => import('./vector/vectorSvg.js')],
+	['vectorOps', () => import('./vector/vectorOps.js')],
+	['vectorSvgActions', () => import('./vector/vectorSvgActions.js')],
+	['vectorVR', () => import('./vector/vectorVR.js')],
+	['vectorCurveActions', () => import('./vector/vectorCurveActions.js')],
+	// 64-vector-edit (D5): snapping, arranging / layer order
+	['vectorSnap', () => import('./vector/vectorSnap.js')],
+	['vectorArrange', () => import('./vector/vectorArrange.js')],
+	// 64-extrude: the extrude arrow (extrudeDebug / setDepth) + the mesh builder's debug (vectorMeshDebug)
+	['vectorExtrude', () => import('./vector/vectorExtrude.js')],
+	['vectorMesh', () => import('./vector/vectorMesh.js')],
+	['vectorOldPeers', () => import('./vector/vectorOldPeers.js')],
 	['splineTube', () => import('./splineTube')],
 	['splineTool', () => import('./splineTool')],
 	['splineEdit', () => import('./splineEdit')],
@@ -513,6 +570,8 @@ export const DEBUG_HOOKS = [
 	['levelsTravel', () => import('./gameLevels/travel.js')],
 	['levelsCheckpoints', () => import('./gameLevels/checkpoints.js')],
 	['levelsLoading', () => import('./gameLevels/loading.js')],
+	// 63 PG3: the level-change cover the portal adapter reads
+	['levelTransition', () => import('./gameLevels/transition.js')],
 	['levelsSave', () => import('./gameLevels/save.js')],
 	['peerVars', () => import('./peerVars')],
 	['projectManifest', () => import('./projectManifest')],
@@ -525,6 +584,18 @@ export const DEBUG_HOOKS = [
 	['importDuplicates', () => import('./importDuplicates')],
 	['peerScenes', () => import('./peerScenes')],
 	['sharedLibrary', () => import('./sharedLibrary')],
+	// 104 C1-C3: the person's tools (files counters, the in-tab questions)
+	['filesTool', () => import('./ai/filesTool.js')],
+	['personAsk', () => import('./ai/personAsk.js')],
+	// 107b L1: the Inspector's sections by name (show panel {section})
+	['inspectorSections', () => import('./inspectorSections.js')],
+	['showTool', () => import('./ai/showTool.js')],
+	// 107-ui-state: ui_state / scene_stats and the first-use grants list
+	['uiStateTool', () => import('./ai/uiStateTool.js')],
+	['showGrants', () => import('./ai/showGrants.js')],
+	// 102-boot-diet-3: the lazy editor panels (dock-on-demand)
+	['lazyPanels', () => import('./lazyPanels.js')],
+	['sceneTool', () => import('./ai/sceneTool.js')],
 	['transferLedger', () => import('./transferLedger')],
 	['explorerView', () => import('./explorerView')],
 	['filePreview', () => import('./filePreview')],
@@ -548,6 +619,8 @@ export const DEBUG_HOOKS = [
 	// 102b-play: wakeLock, infoPoints
 	['wakeLock', () => import('./wakeLock.js')],
 	['infoPoints', () => import('./infoPoints.js')],
+	// 103 (H13): the editor's touch feedback (uiHapticsDebug, prefs, the fake-clock / fake-input seams)
+	['uiHaptics', () => import('./uiHaptics')],
 	['touchSpec', () => import('./touchSpec')],
 	['playMode', () => import('./playMode')],
 	// phone-polish: Android Back closes the top surface
@@ -566,6 +639,13 @@ export const DEBUG_HOOKS = [
 	// 36-export: the export builder, its stores, the export boot + runtime state
 	['exportBuilder', () => import('./export/exportBuilder.js')],
 	['exportStores', () => import('./export/exportStores.js')],
+	// 63-publish: the publish check's data door (save_scene, cloudApi.publishCheck)
+	['publishCheckData', () => import('./export/publishCheckData.js')],
+	// 63: the pure export core (EXPORT_ALLOWED_HOSTS, the preset limits) + the export check rules
+	['exportCore', () => import('./export/exportCore.js')],
+	['exportChecks', () => import('./export/exportChecks.js')],
+	// 63 PG3: the CrazyGames adapter's state (status, environment, the SDK calls in order)
+	['portalCrazyGames', () => import('./export/portals/crazygames.js')],
 	// 41b: the burger's Project actions setting + Save options (H14), the settings-row fit (H12)
 	['projectActions', () => import('./projectActions.js')],
 	['saveOptions', () => import('./saveOptions.js')],
@@ -594,6 +674,11 @@ export const DEBUG_HOOKS = [
 	// 46 B1/B2: the budget chip + Statistics ▸ Budget (budgetTarget, sceneCost, sampleBudget, openBudget, TARGETS)
 	['budgetMeter', () => import('./budgetMeter')],
 	['budgetMeterCore', () => import('./budgetMeterCore')],
+	// 103 H11: the Preview pill — Draw as (+ its lazy renderer's drawAsDebug), Judge for, the drawer store
+	['drawAs', () => import('./drawAs.js')],
+	['drawAsRender', () => import('./drawAsRender.js')],
+	['judgeFor', () => import('./judgeFor.js')],
+	['previewPill', () => import('./previewPill.js')],
 	['overloadGuard', () => import('./overloadGuard')],
 	['qualityGovernor', () => import('./qualityGovernor')],
 	['importBudget', () => import('./importBudget')],
@@ -640,6 +725,12 @@ export const DEBUG_HOOKS = [
 	// 40 F14: the substitutes a fallback group draws
 	['lodTrees', () => import('./lodTrees.js')],
 	['lodGroupActions', () => import('./lodGroupActions')],
+	// 64-2d: sprites, flipbooks, 2D layers (spriteStatus / sprite2dDebug / setSpriteFor / the pure core / the lazy tick)
+	['sprite2d', () => import('./sprite2d/spriteRuntime.js')],
+	['sprite2dActions', () => import('./sprite2d/spriteActions.js')],
+	['sprite2dCore', () => import('./sprite2d/spriteCore.js')],
+	['sprite2dTick', () => import('./sprite2d/sprite2dTick.js')],
+	['view2d', () => import('./sprite2d/view2d.js')],
 	['lodLevelEdit', () => import('./lodLevelEdit')],
 	['packBehavior', () => import('./packBehavior')],
 	// 37 R3: parametric architecture parts (archPartsDebug, reconcileArchParts)
@@ -717,14 +808,31 @@ export const DEBUG_HOOKS = [
 
 /** Load every row and publish `window.__stores` + the 101 F5 facade `window.__tp.test.v1` over it
  * (the facade forwards to this same live object, so a later registerDebugHook shows on both).
+ * @param {{play?: boolean}} [opts] play = the player page (PlayApp): it has no dock editors to preload
  * @returns {Promise<Record<string, any>>} */
-export function installDebugHooks() {
+export function installDebugHooks(opts = {}) {
 	// 101 F5: the facade module loads WITH the rows (lazy: the boot graph never carries it)
 	// 99 K4: + the kernel operators' lazy chunk, so a test's synchronous operator call finds them loaded
+	// 102-boot-diet-3: + the lazy editor panels (lazyPanels.js)
+	// 102-boot-diet-4: `debugFirstUse` = 'cold' leaves the object menu and the lazy vector modules unloaded (a row answers
+	// null), so a suite drives their REAL first use on a test page with peers connected (tests/e2e/menu-on-demand)
+	const cold = safeStorage.getItem('debugFirstUse') === 'cold';
+	/** @param {string} name */
+	const skipCold = (name) => cold && (name === 'objectMenu' || (/^vector/.test(name) && name !== 'vectorGate'));
 	return Promise.all([
-		Promise.all(DEBUG_HOOKS.map(([, load]) => load())),
+		Promise.all(DEBUG_HOOKS.map(([name, load]) => (skipCold(name) ? null : load()))),
 		import('./testFacade.js'),
-		import('./editSession').then((m) => m.loadKernelOps())
+		import('./editSession').then((m) => m.loadKernelOps()),
+		// 102-boot-diet-3: the lazy editor panels (dock windows, mesh toolbox), so a suite that opens one and acts at once finds it
+		// mounted -- unless the page asked for the real cold path (`debugLazyPanels` = 'cold': tests/e2e/dock-on-demand)
+		// 107-int-2: never on /play (play-entry: "a dev /play fetches no editor module" holds on test pages too)
+		opts.play || safeStorage.getItem('debugLazyPanels') === 'cold'
+			? null
+			: import('./lazyPanels.js').then((m) => m.loadAllPanels()),
+		// 102-boot-diet-4: the object menu (+ the vector rows riding its chunk) through its loader, so a suite that sets
+		// objectContextMenu and reads the menu at once finds it rendered (`debugFirstUse` = 'cold': the real first use)
+		// (through the registry: an import() of a boot module from here gives it a boot group of its own, a new file)
+		opts.play || cold ? null : registered.objectMenuLazy?.loadObjectMenu?.()
 	]).then(([mods, facade]) => {
 		/** @type {Record<string, any>} */
 		const stores = {};

@@ -357,7 +357,9 @@ async function screenPart(browser) {
 	h.check((await T.page.locator('#tour-card').getAttribute('data-tour-id')) === 'first-win', 'FW1: a phone gets the first-win quest after the Welcome');
 	await T.page.evaluate(() => window.__tp.test.v1.toursBuiltin.startEditorTour());
 	await h.eventually(() => T.page.locator('#tour-card').getAttribute('data-tour-id'), (id) => id === 'editor-touch', 'I5: a touch screen gets the touch tour');
-	h.check(/sheet/.test(await T.page.locator('#tour-card').getAttribute('data-side')), 'I5: on a phone the card is a sheet');
+	// mac-test-health-3: polled, not one read the moment the tour id flips (the card places itself after layout; red at
+	// N=6 on the Mac, green solo)
+	await h.eventually(() => T.page.locator('#tour-card').getAttribute('data-side'), (side) => /sheet/.test(side ?? ''), 'I5: on a phone the card is a sheet', 5000);
 	const tcard = await rectOf(T.page, '#tour-card');
 	h.check(tcard.x >= 0 && tcard.x + tcard.w <= 412 && tcard.y + tcard.h <= 915, 'I5: the sheet fits the phone');
 	await shotPage(T.page, '19-touch-add');

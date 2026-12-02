@@ -417,5 +417,5 @@ h.run(async () => {
 	console.log('\n=== 10. the Oppo N6 ===');
 	await phone(browser, 'n6-folded', { width: 390, height: 896 }, true);
 	await phone(browser, 'n6-unfolded', { width: 770, height: 850 }, false);
-	await browser.close();
+	await h.finish(browser);
 });

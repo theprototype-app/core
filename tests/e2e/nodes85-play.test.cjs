@@ -233,18 +233,38 @@ h.run(async () => {
 	// (a document event bubbles on to window, where inputRuntime listens)
 	// W stands A up; it is let go on the first frame A is standing. The built-in walk moves 0.1 m PER FRAME
 	// (PointerLockControls, unchanged), so a 300 ms hold walked 1.8 m at 60 fps and only passed on a slow runner
+	// mac-test-health-3: the walk is per SECOND since 92-correct row 4, and the frame that stands A up walks too (the sit
+	// tick runs before the walk task in the same frame), so that frame moves A forward by speed x its length. At 60 fps
+	// that is 0.1 m; the headless page here drew at ~7 fps (149 ms a frame) and A stood up 0.9 m ahead. The check is
+	// "back at the stand point, plus at most the walk the held W allows, along the facing": the seat is 15 m away.
 	const stood = await A.page.evaluate(async () => {
 		const sit = window.__tp.test.v1.sitSpot;
+		const frame = () => new Promise((r) => requestAnimationFrame(r));
+		let last = await frame();
+		let longest = 0;
 		document.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyW', key: 'w', bubbles: true }));
 		const t0 = performance.now();
-		while (sit.sitDebug() !== null && performance.now() - t0 < 3000) await new Promise((r) => requestAnimationFrame(r));
+		while (sit.sitDebug() !== null && performance.now() - t0 < 3000) {
+			const t = await frame();
+			longest = Math.max(longest, t - last);
+			last = t;
+		}
 		document.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyW', key: 'w', bubbles: true }));
-		return { ms: Math.round(performance.now() - t0) };
+		const read = (st) => {
+			let v;
+			st?.subscribe((x) => (v = x))();
+			return v;
+		};
+		const cc = window.__tp.test.v1.charController;
+		const perFrame = read(cc?.playMoveSpeed) ?? read(cc?.charControl)?.speed ?? 0.1;
+		return { ms: Math.round(performance.now() - t0), longest: Math.round(longest), mps: perFrame * 60 };
 	});
 	await A.page.waitForTimeout(300);
 	h.check((await A.page.evaluate(() => window.__tp.test.v1.sitSpot.sitDebug())) === null, `I3: W stands A up (${JSON.stringify(stood)})`);
 	const after = await eyeOf();
-	h.check(near(after, before, 0.6), `I3: back where A sat down from (${before?.map((v) => v.toFixed(2))} -> ${after?.map((v) => v.toFixed(2))}; walker ${JSON.stringify(await A.page.evaluate(() => window.__tp.test.v1.charController?.charControllerDebug?.()?.walker ?? null))})`);
+	const walked = (stood.mps * (stood.ms + stood.longest)) / 1000;
+	const back = !!after && !!before && Math.abs(after[0] - before[0]) < 0.05 && Math.abs(after[1] - before[1]) < 0.05 && Math.abs(after[2] - before[2]) <= 0.6 + walked;
+	h.check(back, `I3: back where A sat down from, plus the held W's walk along the facing (${before?.map((v) => v.toFixed(2))} -> ${after?.map((v) => v.toFixed(2))}; allowed 0.6 + ${walked.toFixed(2)} m; walker ${JSON.stringify(await A.page.evaluate(() => window.__tp.test.v1.charController?.charControllerDebug?.()?.walker ?? null))})`);
 	await A.page.evaluate(() => window.__tp.test.v1.isLocked.set(false));
 
 	for (const p of peers) {

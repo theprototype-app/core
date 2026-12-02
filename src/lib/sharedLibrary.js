@@ -132,6 +132,7 @@ import { transfers, removeTransfer } from './transferLedger';
 // its own scene. A store-only leaf, so this edge closes nothing.
 import { pendingConnectDecision } from './connectionState';
 import { safeStorage } from './safeStorage';
+import { broughtVerdict } from './broughtFilesCore.js';
 
 /**
  * Hashes we have ASKED the mesh for and not yet received. A remote card with nothing to
@@ -1011,6 +1012,54 @@ export function resolveShareAsk(choice, remember = false) {
 	}
 	if (choice !== 'share') return 0;
 	return shareItems(ask.items.map((i) => i.id));
+}
+
+/**
+ * Library sharing hardening: the files an app (an AI tool, Photo mode) just put in the library. Each
+ * follows the rule a file the person adds follows — `broughtVerdict` — and nothing else in the library
+ * is touched: no folder is shared, no other record is marked, and a "not shared" mark is never lifted.
+ * `ask` joins the person's own standing question (the Explorer strip); the caller does not wait.
+ * @param {string[]} ids @returns {{id: string, hash: string, verdict: string}[]}
+ */
+export function shareBroughtItems(ids) {
+	const setting = get(shareNewFiles);
+	const sharedFolders = new Set(
+		get(explorerFolders)
+			.filter((f) => f.share === 'mine')
+			.map((f) => f.id)
+	);
+	const rows = new Set((get(projectManifest).items ?? []).map((/** @type {any} */ r) => r.hash));
+	const pend = get(pendingPulls);
+	const standing = new Set((get(pendingShareAsk)?.items ?? []).map((r) => r.id));
+	/** @type {{id: string, hash: string, verdict: string}[]} */
+	const out = [];
+	/** @type {any[]} */
+	const toAsk = [];
+	let shared = 0;
+	for (const id of ids ?? []) {
+		const item = get(explorerItems).find((i) => i.id === id);
+		if (!item) continue;
+		let verdict = broughtVerdict({
+			share: item.share,
+			folderShared: sharedFolders.has(item.folderId ?? ''),
+			setting,
+			inSession: !!connectedSince
+		});
+		if (verdict === 'ask') {
+			// the cases the person's question never covers (askCandidates): a scene, bytes the session already holds
+			if (item.kind === 'scene' || rows.has(item.hash) || pend.has(item.hash)) verdict = 'local';
+			// asked once this session and answered: the answer stands
+			else if (askedHashes.has(item.hash) && !standing.has(item.id)) verdict = 'local';
+			else toAsk.push(item);
+		} else if (verdict === 'share') {
+			if (shareItem(item.id)) shared++;
+			else verdict = 'local';
+		}
+		out.push({ id: item.id, hash: item.hash, verdict });
+	}
+	if (toAsk.length) armShareAsk('new', toAsk);
+	if (shared) publishMine(true);
+	return out;
 }
 
 /**

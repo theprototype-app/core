@@ -1,4 +1,5 @@
 import { get } from 'svelte/store';
+import { loadBehaviours } from '../behaviours/load.js'; // 102-boot-diet (a leaf)
 import { showToast } from '../../stores/appStore.js';
 import { activeAiConfig } from './providers.js';
 import { explainMissing } from '../tools/toolLinks.js';
@@ -172,7 +173,7 @@ function pictureFailure(error, config) {
 	if (isVisionRefusal(error.status, error.body)) {
 		// 73 AI4: say so, and offer a model that has it
 		const suggest = visionSupport(config).suggest;
-		const offer = suggest && suggest !== config?.model ? ' (for example ' + suggest + ' in Settings ▸ Tools & connections)' : '';
+		const offer = suggest && suggest !== config?.model ? ' (for example ' + suggest + ' in Settings ▸ AI)' : '';
 		return (config?.model || 'This model') + ' can’t read pictures — pick a vision model' + offer + ', or ask without the picture. The picture is left out of the rest of this chat.';
 	}
 	return describeAiError(error, config) + ' — pictures are left out of the rest of this chat.';
@@ -200,6 +201,9 @@ export async function runPrompt(text, images = []) {
 		...(images.length ? { images: images.map((i) => ({ url: 'data:' + i.mimeType + ';base64,' + i.data, name: i.name ?? 'picture' })) } : {})
 	});
 	aiBusy.set(true);
+	// 102-boot-diet: behaviours load on demand; this turn's tool list and system prompt offer
+	// create_behaviour only once their host has registered, so load them before either is built
+	await loadBehaviours();
 
 	// 73 AI2: JPEG on the wire, the one format every vision provider reads
 	/** @type {any[]} */
@@ -235,8 +239,9 @@ export async function runPrompt(text, images = []) {
 		const result = await runChat({
 			config,
 			messages: apiHistory,
-			tools: getAiTools(),
-			executeTool: executeAiTool,
+			// 104: the person's own assistant also works their Explorer, interface and scenes
+			tools: getAiTools({ person: true }),
+			executeTool: (name, args) => executeAiTool(name, args, { person: true }),
 			onDelta: (t) => {
 				aiStatus.set('');
 				streamInto(t);

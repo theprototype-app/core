@@ -19,6 +19,7 @@ import { resolvePlaySettings, playPublishers } from '../playSettings';
 import { mySpawn } from '../playSpawn';
 import { locomotionPolicy, vrSpawnOffsets, yawForward } from '../locomotionPolicy';
 import { resolveWalk, charControl } from '../charController';
+import { noteWalk } from '../walkPath.js';
 import { kitPlayRules } from '../kit/runtime.js';
 import { gameFeelActive } from '../gameFeel';
 import { resolveTurning, gameSettingValues } from '../gameSettings';
@@ -762,7 +763,12 @@ export function tickVRInteractLocomotion(dt, session) {
 			offsetSpace({ x: viewer.head.x, y: viewer.head.y - viewer.headHeight, z: viewer.head.z });
 		return true;
 	}
-	if (step.dx || step.dy || step.dz) offsetSpace({ x: -step.dx, y: -step.dy, z: -step.dz });
+	if (step.dx || step.dy || step.dz) {
+		offsetSpace({ x: -step.dx, y: -step.dy, z: -step.dz });
+		// mac-walk-sweep: the stick walk's move, for the touch tests (pickups, checkpoints, sensors)
+		const h = viewer.head;
+		noteWalk(h, { x: h.x + step.dx, y: h.y + step.dy, z: h.z + step.dz });
+	}
 	// 37 R23: a walking (not flying) VR player's feet ride the camera stream, so peers stand the
 	// body on the floor the walker found rather than a body-height under a seated or tall head
 	if (!policy.fly) setLocalFeet(step.feet);

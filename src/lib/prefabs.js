@@ -14,6 +14,7 @@ import { stampElementKeys, linkNode, linkRoot, elementKey } from './prefabSync';
 import { graphOf } from '../stores/flowStore';
 import { serializeNode, serializeEdge } from './nodesHandler';
 import { objectToJSON } from './slotGroups.js'; // 105: one serializer for slot groups
+import { hasAnimatedImport, animatedImportPayload, animatedImportKind, animatedImportEntry, applyObjectFile, recordAnimatedImport, sendAnimatedImport } from './animatedImports';
 
 // Personal prefab library: save any object/group as a reusable asset
 // (ObjectLoader snapshot + rendered thumbnail) in IndexedDB. The library is
@@ -286,18 +287,110 @@ export async function savePrefab(uuid, name) {
 	if (!snap) return null;
 	const id = crypto.randomUUID();
 	const graphs = finishElement(snap, id);
+	const rig = await rigOf(uuid, snap.name);
 	const entry = {
 		id,
 		name: snap.name,
 		createdAt: Date.now(),
 		thumbnail: renderThumbnail(snap.element),
 		element: snap.element,
-		...(graphs ? { graphs } : {})
+		...(graphs ? { graphs } : {}),
+		...(rig ? { rig } : {})
 	};
 	prefabs.update((list) => [...list, entry]);
 	await persist();
 	showToast('Prefab saved to your library');
 	return entry;
+}
+
+/**
+ * 108 C1 — A CHARACTER PREFAB KEEPS ITS RIG. The snapshot (`element`) of a rigged import is a still mesh: ObjectLoader
+ * cannot carry an AnimationClip, and a placed snapshot used to be a plain object with no bytes, so no clip, pose or
+ * states graph ever played on it. A prefab of ONE rigged character now also keeps the model's ORIGINAL FILE in the
+ * Library by content hash (as an import does) and the save entry of its root without the bytes (clip refs, humanoid
+ * config, states graph, constraints, the clip it plays); placing it parses that file as an ordinary animated import,
+ * so every peer, a 1.84 one included, receives the ordinary `objectfile`. The snapshot stays beside it (thumbnail,
+ * preview, drop-at-the-cursor) and is the fallback: no file = a still copy, said in a toast, never an error.
+ * @param {string[]} uuids @param {string} name @returns {Promise<{hash: string, kind: string, data: any} | null>}
+ */
+export async function prefabRigFor(uuids, name) {
+	return uuids?.length === 1 ? rigOf(uuids[0], name) : null;
+}
+
+/** @param {string} uuid @param {string} name */
+async function rigOf(uuid, name) {
+	if (!uuid || !hasAnimatedImport(uuid)) return null;
+	const root = get(objectsGroup)?.getObjectByProperty('uuid', uuid);
+	const bytes = /** @type {any} */ (animatedImportPayload(uuid));
+	const entry = root ? animatedImportEntry(root) : null;
+	if (!root || !bytes || !entry) return null;
+	const kind = animatedImportKind(uuid);
+	const ext = kind === 'fbx' ? '.fbx' : kind === 'vrm' ? '.vrm' : '.glb';
+	try {
+		const { addItemFromBytes } = await import('./explorer');
+		const item = await addItemFromBytes(bytes, String(name || root.name || 'Character').replace(/\.(glb|gltf|fbx|vrm)$/i, '') + ext);
+		if (!item?.hash) return null;
+		const { uuid: _u, name: _n, pos: _p, rot: _r, scale: _s, parent: _pa, bytes: _b, ...data } = entry;
+		return { hash: item.hash, kind, data };
+	} catch (error) {
+		console.log('prefab rig file failed', error);
+		return null;
+	}
+}
+
+/** 108 C1: the rigs still being put back on placed character prefabs @type {Set<Promise<any>>} */
+const rigJobs = new Set();
+
+/** 108 C1: wait for every placed character prefab to hold its rig (a tool answers after, inside its own undo step) */
+export async function prefabRigsSettled() {
+	await Promise.all([...rigJobs]);
+}
+
+/**
+ * Put the rig back on a placed character prefab: the still copy `twin` (added locally only, never sent) is replaced at
+ * its own uuid and pose by the parsed file, recorded as ONE animimport undo step and sent as `objectfile`.
+ * @param {any} prefab @param {any} twin
+ */
+async function placeRig(prefab, twin) {
+	/** @type {any} */
+	const peer = get(peers);
+	const still = (/** @type {string} */ why) => {
+		if (!twin.parent) return null;
+		recordObjectPresence('create', twin);
+		if (peer) peer.send({ type: 'object', element: twin.toJSON() });
+		showToast('"' + (prefab.name || 'Prefab') + '" was placed as a still copy: ' + why);
+		return twin;
+	};
+	try {
+		const { itemByHash, itemBlob } = await import('./explorer');
+		const item = itemByHash(prefab.rig.hash);
+		const blob = item ? await itemBlob(item.id) : null;
+		if (!blob) return still('its rig file is no longer in your Library');
+		const buffer = await blob.arrayBuffer();
+		const parent = twin.parent;
+		if (!parent) return null; // gone meanwhile (a scene switch)
+		const { uuid, name } = twin;
+		/** @type {Record<string, any>} the prefab link the instance keeps (37 R4) */
+		const link = {};
+		for (const [k, v] of Object.entries(twin.userData ?? {})) if (k.startsWith('prefab')) link[k] = v;
+		const data = prefab.rig.data ?? {};
+		const pose = { pos: twin.position.toArray(), rot: [twin.rotation.x, twin.rotation.y, twin.rotation.z], scale: twin.scale.toArray() };
+		parent.remove(twin);
+		await applyObjectFile({ ...data, uuid, name, kind: prefab.rig.kind, buffer, ...pose, userData: { ...(data.userData ?? {}), ...link }, ...(parent !== get(objectsGroup) ? { parent: parent.uuid } : {}) });
+		const root = get(objectsGroup)?.getObjectByProperty('uuid', uuid);
+		if (!root) {
+			parent.add(twin);
+			return still('its rig file could not be read');
+		}
+		pokeScene();
+		recordAnimatedImport(root);
+		if (peer) sendAnimatedImport(peer, root);
+		selectObject(uuid, !get(inspectorClose));
+		return root;
+	} catch (error) {
+		console.log('prefab rig failed', error);
+		return still('its rig file could not be read');
+	}
 }
 
 /** Save a MULTI-selection as ONE prefab: clone every member (baking world
@@ -348,6 +441,10 @@ export async function updatePrefab(id, uuids, opts = {}) {
 		rev: (entry.rev ?? 0) + 1
 	};
 	if (!graphs) delete next.graphs;
+	// 108 C1: the rig follows the update (one rigged character), and leaves with it
+	const rig = uuids?.length === 1 ? await rigOf(uuids[0], entry.name) : null;
+	if (rig) next.rig = rig;
+	else delete next.rig;
 	prefabs.update((list) => list.map((p) => (p.id === id ? next : p)));
 	await persist();
 	if (opts.toast !== false) showToast(`Updated "${entry.name}" from the selection`);
@@ -538,7 +635,7 @@ export function prefabThumbnail(element) {
 /**
  * Store a prefab record built elsewhere (see $lib/saveAs). One write path, so the size
  * refusal, the persist and the toast cannot drift between the formats.
- * @param {{name: string, element: any, id?: string, graphs?: any, thumbnail?: string|null, format?: string, bytes?: any}} spec
+ * @param {{name: string, element: any, id?: string, graphs?: any, thumbnail?: string|null, format?: string, bytes?: any, rig?: any}} spec
  */
 export async function addPrefabRecord(spec) {
 	if (!spec?.element) return null;
@@ -552,6 +649,7 @@ export async function addPrefabRecord(spec) {
 		thumbnail: spec.thumbnail ?? renderThumbnail(spec.element),
 		element: spec.element,
 		...(spec.graphs ? { graphs: spec.graphs } : {}),
+		...(spec.rig ? { rig: spec.rig } : {}), // 108 C1
 		...(spec.format && spec.format !== 'snapshot' ? { format: spec.format, bytes: spec.bytes } : {})
 	};
 	prefabs.update((list) => [...list, entry]);
@@ -607,6 +705,18 @@ export function instantiatePrefab(prefab, position) {
 	}
 	object.name = prefab.name;
 	if (position) object.position.copy(position);
+	// 108 C1: a character prefab lands as the still copy HERE only, at once (the drop is at the cursor, VR gets its
+	// object back); placeRig swaps in the parsed rig at the same uuid, records and sends it
+	if (prefab.rig?.hash) {
+		object.userData = { ...object.userData };
+		for (const k of ['clipRefs', 'animGraph', 'clipsOff', 'character']) delete object.userData[k]; // the rig brings its own
+		group.add(object);
+		pokeScene();
+		const job = placeRig(prefab, object).finally(() => rigJobs.delete(job));
+		rigJobs.add(job);
+		if (prefab.graphs) void carryPrefabGraphs(prefab.graphs, freshByKey);
+		return object;
+	}
 	// the objects and their cables are ONE act, so one undo takes the whole rig back
 	if (cables.length) beginHistoryBatch();
 	try {
@@ -657,14 +767,14 @@ async function carryPrefabDocuments(prefab, uuidMap) {
 	try {
 		const { readSessionZip } = await import('./sessions');
 		const { copyGraphFrom } = await import('./flowGraphs');
-		const { copyShaderGraphFrom } = await import('./shaderGraph');
+		const { copyShaderGraphsOf } = await import('./shaderGraph');
 		const { copyAnimationsFrom } = await import('./animationPreview');
 		const payload = await readSessionZip(prefab.bytes);
 		if (!payload) return;
 		let carried = 0;
 		for (const [from, to] of uuidMap) {
 			if (payload.graphs?.[from]) (copyGraphFrom(payload.graphs[from], to), carried++);
-			if (payload.shaderGraphs?.[from]) (copyShaderGraphFrom(payload.shaderGraphs[from], to), carried++);
+			carried += copyShaderGraphsOf(payload.shaderGraphs, from, to); // 105-slot-shaders: + its slot documents
 			if (payload.animations?.[from]) (copyAnimationsFrom(payload.animations[from], to), carried++);
 		}
 		if (carried) showToast('Restored ' + carried + ' saved document' + (carried === 1 ? '' : 's') + ' with the prefab');

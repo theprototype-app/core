@@ -79,7 +79,7 @@ export const playMoveSpeed = writable(null);
 /** The walker's own state, published for the suite (and anything that wants to draw
  * it): vertical velocity, whether we stand on something, the resolved floor and WHICH
  * tier answered.
- * @type {import('svelte/store').Writable<{vy: number, grounded: boolean, ground: number, source: 'rapier'|'dungeon'|'plane'|'wait'|'none'}>} */
+ * @type {import('svelte/store').Writable<{vy: number, grounded: boolean, ground: number, source: 'rapier'|'dungeon'|'plane'|'wait'|'held'|'none'}>} */
 export const walkerState = writable({ vy: 0, grounded: false, ground: 0, source: 'none' });
 
 let vy = 0;
@@ -107,16 +107,51 @@ let carryZ = 0;
 /** @type {'none'|'unknown'|'coming'} */
 let worldPlan = 'none';
 let worldPlanAt = 0;
-// sim-on-play ALWAYS answers (none / coming, its catch says none); the cap is only for a Play entry it never sees.
-// Not shorter: on a slow device its imports took 0.5-1.4 s, and an early release fell straight into the platform
-const WORLD_UNKNOWN_MS = 3000;
-const WORLD_COMING_MS = 3000;
+// sim-on-play ALWAYS answers (none / coming, its catch says none), and a start that is refused or fails answers
+// none when it settles, so the caps are only a net for a promise that never settles. Not shorter: on a slow device
+// its imports took 0.5-1.4 s, and an early release fell straight into the platform. mac-walls-load-hold: under load
+// the world itself took 5-20 s to build (a busy dev box; the Deck: over 10 s), and a 3 s cap let the player walk
+// out of the level through walls that did not exist yet.
+const WORLD_UNKNOWN_MS = 30000;
+const WORLD_COMING_MS = 30000;
+/**
+ * mac-play-stop-walls: THE WORLD STOPPED UNDER THE PLAYER. A level's walls exist only while a simulation runs on
+ * this peer, so when the APP stops it during Play (too slow, a step that threw), the walker, the built-in flier and
+ * the VR walker would walk through every wall. Instead they are HELD: no step at all (look still works, and a VR
+ * view does not snap), and physics' Resume toast says why. Resume (the world restarting) or leaving Play frees
+ * them. A stop the person chose is never a hold. LOCAL: each peer holds only its own player.
+ * @type {import('svelte/store').Writable<{reason: string, at: number} | null>}
+ */
+export const worldHold = writable(null);
 isLocked.subscribe((v) => {
 	if (v === true) {
 		worldPlan = 'unknown';
 		worldPlanAt = Date.now();
+	} else if (get(worldHold)) {
+		worldHold.set(null); // leaving Play frees a held player
 	}
 });
+
+/** Hold the player for a world the app stopped by itself. Only while Play runs. @param {string} reason
+ * @returns {boolean} whether a hold began */
+export function holdWalker(reason) {
+	if (get(isLocked) !== true) return false;
+	worldHold.set({ reason: String(reason || 'stopped'), at: Date.now() });
+	vy = 0;
+	carryX = 0;
+	carryZ = 0;
+	return true;
+}
+/** Free a held player. `worldComing` = a new world is starting (Resume): wait for its first step before walking
+ * into it, as at Play entry (WORLD_COMING_MS cap). @param {boolean=} worldComing */
+export function releaseWalker(worldComing) {
+	if (!get(worldHold)) return;
+	worldHold.set(null);
+	if (worldComing) {
+		worldPlan = 'coming';
+		worldPlanAt = Date.now();
+	}
+}
 /** sim-on-play's verdict at Play entry (playMode.maybeSimOnPlay). @param {'coming'|'none'} plan */
 export function expectWorld(plan) {
 	worldPlan = plan === 'coming' ? 'coming' : 'none';
@@ -312,7 +347,9 @@ function physicsRuntime() {
 			.catch(() => {});
 	}
 	try {
-		return physicsRef?.physicsRuntime?.() ?? null;
+		// mac-play-walls-guest: the world THIS player collides with — the stepping world, or on a peer that does not
+		// step (a guest while the host simulates) its own query world of the level's colliders
+		return (physicsRef?.playerWorldRuntime ?? physicsRef?.physicsRuntime)?.() ?? null;
 	} catch {
 		return null;
 	}
@@ -368,7 +405,7 @@ function ensureCapsule(rt, eyeHeight) {
 			);
 			controller = world.createCharacterController(0.02);
 			controller.enableAutostep?.(0.3, 0.2, true);
-			controller.enableSnapToGround?.(0.3);
+			controller.enableSnapToGround?.(SNAP_TO_GROUND);
 			controller.setMaxSlopeClimbAngle?.((50 * Math.PI) / 180);
 			controller.setMinSlopeSlideAngle?.((40 * Math.PI) / 180);
 			capsuleWorld = world;
@@ -381,6 +418,60 @@ function ensureCapsule(rt, eyeHeight) {
 		}
 	}
 	return { world, half };
+}
+
+/** rapier's step-down snap (m): a walker going down a slope or a stair stays on it */
+const SNAP_TO_GROUND = 0.3;
+/** how far below a surface a snapped move may end before it counts as gone through it (the controller rests 2 cm above one) */
+const SNAP_SLOP = 0.002;
+/** the gap the character controller keeps to a surface (createCharacterController(0.02)) */
+const SKIN = 0.02;
+/**
+ * mac-walk-sweep: the height of the surface straight under (x, z), searched from just above `feet` down `drop` m, or
+ * null. Rapier's capsule shape cast misreads the 1000 m ground slab (GROUND_HALF 500): measured with the app's own
+ * slab, a 0.3 m downward capsule cast from 2.4 cm above it lands on its top 42 of 51 times. A RAY is exact against a
+ * cuboid of any size, so it is the judge of where a move may end.
+ * @param {any} world @param {any} RAPIER @param {number} x @param {number} feet @param {number} z @param {number} drop
+ * @returns {number | null}
+ */
+function surfaceUnder(world, RAPIER, x, feet, z, drop) {
+	try {
+		const up = 0.05;
+		const hit = world.castRay(new RAPIER.Ray({ x, y: feet + up, z }, { x: 0, y: -1, z: 0 }), up + drop + SKIN, true, sensorsExcluded, playerInteractionGroups(), capsule);
+		return hit ? feet + up - hit.timeOfImpact : null;
+	} catch {
+		return null;
+	}
+}
+
+/** mac-sun-creep: the most a walker that STARTS inside something is lifted out of it at once (the autostep height:
+ * anything taller is a wall, left to the controller) */
+export const START_LIFT = 0.3;
+/** how far the capsule must be from where it was left for a frame to count as a START (a spawn, a respawn, a new capsule) */
+const START_JUMP = 0.25;
+const _noTurn = { x: 0, y: 0, z: 0, w: 1 };
+/** debug view (charControllerDebug): starts checked, starts lifted, the last lift (m) */
+const startLifts = { checks: 0, lifted: 0, last: 0 };
+const _down = { x: 0, y: -1, z: 0 };
+
+/**
+ * mac-sun-creep — A WALKER THAT STARTS INSIDE A FLOOR STANDS ON IT AT ONCE. rapier's character controller does climb
+ * out of a collider it starts inside, but only by its normal nudge (1e-4 m) per sweep: the Tavern spawn has the feet at
+ * 0.30 m on a curb whose collider top is 0.35 m, so the walker (and the Play camera) rose 0.1 mm a frame for 11 s.
+ * Here a capsule that overlaps something solid is cast DOWN from START_LIFT above itself; when that start is clear,
+ * the lift is where the cast lands (`offset` short of contact, as the controller keeps it). Exported for the unit test.
+ * @param {any} world @param {any} collider the walker's capsule (excluded from its own query)
+ * @param {{x: number, y: number, z: number}} centre where the capsule's centre starts
+ * @param {number} offset the controller's skin @param {number} [flags] @param {number} [groups]
+ * @returns {number} how far to lift the feet (0 = nothing to climb out of, or a wall)
+ */
+export function startLift(world, collider, centre, offset, flags, groups) {
+	const shape = collider.shape;
+	if (!world.intersectionWithShape(centre, _noTurn, shape, flags, groups, collider)) return 0;
+	const from = { x: centre.x, y: centre.y + START_LIFT, z: centre.z };
+	if (world.intersectionWithShape(from, _noTurn, shape, flags, groups, collider)) return 0;
+	const hit = world.castShape(from, _noTurn, _down, shape, offset, START_LIFT, false, flags, groups, collider);
+	return hit ? Math.max(0, START_LIFT - hit.time_of_impact) : 0;
 }
 
 // ---- tiers 2 and 3: the floor without a world -------------------------------
@@ -425,6 +516,22 @@ export function tickWalker(rig, settings, dt, desired) {
 }
 
 /**
+ * One FRAME of the desktop walk (PointerLockControls' walk mode): 92-correct row 4's rule — a long frame (a
+ * throttled tab, a busy phone) is cut into <= 0.1 s parts, each the step the walker always took, so the distance
+ * is per second at any frame rate, and each part's move is swept by the tier that answers it (the rapier capsule
+ * in KCC_MAX_DT sweeps, the dungeon raster in slideMove's sub-steps). A 60 Hz frame is one part, as before.
+ * @param {any} rig @param {CharControl} ctrl
+ * @param {{forward: number, backward: number, left: number, right: number}} input
+ * @param {number} speed per-frame units @param {number} realDt seconds (already capped, realStep.js)
+ * @returns {number} the parts the frame was cut into
+ */
+export function walkFrame(rig, ctrl, input, speed, realDt) {
+	const parts = Math.max(1, Math.ceil(realDt / 0.1 - 1e-6));
+	for (let i = 0; i < parts; i++) tickWalker(rig, ctrl, realDt / parts, walkStep(rig, input, speed, realDt / parts));
+	return parts;
+}
+
+/**
  * 30b P3: THE WALKER'S RESOLUTION, without a rig — so the VR walker (which moves the
  * XR reference space, not a camera parent) resolves against exactly the same tiers.
  * `feetPos` is the feet in WORLD space; the capsule spans feet -> feet + `height`.
@@ -440,7 +547,7 @@ export function tickWalker(rig, settings, dt, desired) {
  * @param {{dx: number, dz: number, dy?: number}} desired the wanted step, world units
  *   (`dy` only without gravity — a flier's vertical intent)
  * @param {{gravity?: boolean, jumpHeight?: number}} [opts]
- * @returns {{dx: number, dy: number, dz: number, feet: number, grounded: boolean, vy: number, source: 'rapier'|'dungeon'|'plane'|'wait'}}
+ * @returns {{dx: number, dy: number, dz: number, feet: number, grounded: boolean, vy: number, source: 'rapier'|'dungeon'|'plane'|'wait'|'held'}}
  */
 export function resolveWalk(feetPos, height, dt, desired, opts = {}) {
 	const step = Math.max(0, Math.min(dt, 0.1)); // a tab that was backgrounded
@@ -449,6 +556,17 @@ export function resolveWalk(feetPos, height, dt, desired, opts = {}) {
 	const g = Math.abs(Number(get(sceneGravity)) || 9.81);
 	_worldPos.set(feetPos.x, feetPos.y + eyeHeight, feetPos.z);
 	let feet = feetPos.y;
+
+	// mac-play-stop-walls: a world the app stopped holds the player — no step, nothing integrated
+	if (get(worldHold)) {
+		vy = 0;
+		carryX = 0;
+		carryZ = 0;
+		const previous = get(walkerState);
+		if (previous.source !== 'held' || Math.abs(previous.ground - feet) > 1e-4)
+			walkerState.set({ vy: 0, grounded: previous.grounded, ground: feet, source: 'held' });
+		return { dx: 0, dy: 0, dz: 0, feet, grounded: previous.grounded, vy: 0, source: 'held' };
+	}
 
 	if (waitingForWorld(physicsRuntime())) {
 		// hold still: no gravity, no walk, nothing integrated (the world it would fall or walk into is not built yet)
@@ -521,6 +639,18 @@ export function resolveWalk(feetPos, height, dt, desired, opts = {}) {
 			let x = _worldPos.x;
 			let z = _worldPos.z;
 			let fell = 0;
+			// mac-sun-creep: a START (the capsule is not where it was left) inside a floor stands on it now
+			const was = capsule.translation();
+			if (Math.hypot(was.x - x, was.y - (feet + eyeHeight / 2), was.z - z) > START_JUMP) {
+				const up = startLift(built.world, capsule, { x, y: feet + eyeHeight / 2, z }, controller.offset(), sensorsExcluded, playerInteractionGroups());
+				feet += up;
+				lift += up;
+				startLifts.checks++;
+				if (up > 0) {
+					startLifts.lifted++;
+					startLifts.last = up;
+				}
+			}
 			for (let i = 0; i < parts; i++) {
 				let pdy;
 				if (useGravity) {
@@ -532,8 +662,29 @@ export function resolveWalk(feetPos, height, dt, desired, opts = {}) {
 				// 33-scenes: SENSORS are pass-through — a trigger volume, grass, flowers, a rug, a trim
 				// a level marks so. Without the flag the sweep treated every one as a wall (measured: the
 				// open front door of the Tavern held the walker at its threshold, a sensor trim there)
-				controller.computeColliderMovement(capsule, { x: dx / parts, y: pdy, z: dz / parts }, sensorsExcluded, playerInteractionGroups());
-				const moved = controller.computedMovement();
+				const want = { x: dx / parts, y: pdy, z: dz / parts };
+				controller.computeColliderMovement(capsule, want, sensorsExcluded, playerInteractionGroups());
+				let moved = controller.computedMovement();
+				// mac-walk-sweep: A MOVE MUST NOT END WITH THE FEET UNDER THE SURFACE BELOW THEM. Rapier's capsule cast
+				// misreads the app's 1000 m ground slab (surfaceUnder), and the controller never resolves what it starts
+				// inside: (1) stepping off a platform's edge, the capsule hangs on the corner a few cm over the plane and the
+				// step-down SNAP took it the whole 0.3 m down into the 0.2 m slab (walker-step-off 2.2 / 5.2: -14 cm, at
+				// every frame rate); a snapped move (down further than asked) that ends under the surface is taken again
+				// without the snap. (2) the plain move sank the same way walking on the plane (4.2: 6-8 cm; 14 cm headless):
+				// what is left under the surface is stood back on it, at the controller's own skin.
+				let below = surfaceUnder(built.world, rtNow.RAPIER, x + moved.x, feet, z + moved.z, Math.max(0, -moved.y));
+				if (moved.y < want.y - 1e-4 && below !== null && feet + moved.y < below - SNAP_SLOP) {
+					controller.disableSnapToGround?.();
+					try {
+						controller.computeColliderMovement(capsule, want, sensorsExcluded, playerInteractionGroups());
+						moved = controller.computedMovement();
+					} finally {
+						controller.enableSnapToGround?.(SNAP_TO_GROUND);
+					}
+					below = surfaceUnder(built.world, rtNow.RAPIER, x + moved.x, feet, z + moved.z, Math.max(0, -moved.y));
+				}
+				const stoodBack = below !== null && feet + moved.y < below - SNAP_SLOP;
+				if (below !== null && stoodBack) moved = { x: moved.x, y: below + SKIN - feet, z: moved.z };
 				let mx = moved.x;
 				let mz = moved.z;
 				// 30b: a dungeon raster clamps the capsule's step too (see resolveWalk)
@@ -546,7 +697,7 @@ export function resolveWalk(feetPos, height, dt, desired, opts = {}) {
 				z += mz;
 				feet += moved.y;
 				fell += moved.y;
-				grounded = !!controller.computedGrounded();
+				grounded = stoodBack || !!controller.computedGrounded();
 				if (grounded && vyPart < 0) vyPart = 0;
 			}
 			if (useGravity) vy = vyPart;
@@ -622,11 +773,23 @@ const FLY_BODY = 1.0;
  * byte-for-byte the old one (the 21-E6 parity contract: an empty scene flies as before).
  * @param {any} rig the camera object PointerLockControls drives
  * @param {{x: number, y: number, z: number}} before the rig's WORLD position before the step
+ * @param {{grounded?: boolean}} [opts] `grounded`: the scene is a walk level (sim-on-play starts its world)
  * @returns {boolean} whether a collision pass ran
  */
-export function collideRigStep(rig, before) {
+export function collideRigStep(rig, before, opts = {}) {
 	if (!rig) return false;
 	const rt = physicsRuntime();
+	// mac-play-stop-walls: held (the app stopped the world) or just resumed into a world that has not stepped: the
+	// frame's fly step is taken back, so no wall is passable while there is nothing to sweep it against.
+	// mac-walls-load-hold: and at PLAY ENTRY, as the walker does: while sim-on-play builds the world ('coming'), and in a
+	// walk level (grounded) until it says whether one is coming. A fly scene with no world coming flies at once.
+	const waiting = (worldPlan === 'coming' || (opts.grounded === true && worldPlan === 'unknown')) && waitingForWorld(rt);
+	if (get(worldHold) || waiting) {
+		_target.set(before.x, before.y, before.z);
+		if (rig.parent) rig.parent.worldToLocal(_target);
+		rig.position.copy(_target);
+		return true;
+	}
 	if (!rt) return false;
 	if (!ensureCapsule(rt, FLY_BODY) || !capsule || !controller) return false;
 	rig.getWorldPosition(_worldPos);
@@ -669,7 +832,8 @@ export function charControllerDebug() {
 		walker: get(walkerState),
 		capsule: !!capsule,
 		jumpHeld,
-		jumpRequested
+		jumpRequested,
+		startLifts: { ...startLifts }
 	};
 }
 

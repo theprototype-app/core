@@ -75,14 +75,16 @@ function clampNum(v, lo, hi, d) {
 /**
  * The budget for one render, clamped. `peer` = a request from someone else (tighter limits).
  * @param {{samples?: any, seconds?: any, width?: any, height?: any, denoise?: any}} req
- * @param {{peer?: boolean, canvas?: {width: number, height: number}}} [opts]
+ * @param {{peer?: boolean, canvas?: {width: number, height: number}, ownMaxSide?: number}} [opts] `ownMaxSide`: the
+ *   longest side this device's own Photo mode offers (twice its view), a peer's request is held to it too
  * @returns {{samples: number, seconds: number, width: number, height: number, denoise: boolean}}
  */
 export function photoPlan(req, opts = {}) {
 	const peer = !!opts.peer;
 	const samples = Math.round(clampNum(req?.samples, PHOTO_SAMPLES.min, peer ? PEER_LIMITS.samples : PHOTO_SAMPLES.max, PHOTO_SAMPLES.default));
 	const seconds = clampNum(req?.seconds, PHOTO_SECONDS.min, peer ? PEER_LIMITS.seconds : PHOTO_SECONDS.max, PHOTO_SECONDS.default);
-	const cap = peer ? PEER_LIMITS.maxSide : MAX_SIDE;
+	const own = Number(opts.ownMaxSide);
+	const cap = peer ? Math.min(PEER_LIMITS.maxSide, own > 0 ? Math.max(16, Math.round(own)) : PEER_LIMITS.maxSide) : MAX_SIDE;
 	let w = Math.round(clampNum(req?.width, 16, 16384, opts.canvas?.width ?? 1280));
 	let h = Math.round(clampNum(req?.height, 16, 16384, opts.canvas?.height ?? 720));
 	const big = Math.max(w, h);

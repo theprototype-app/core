@@ -33,6 +33,7 @@ import { KIT_PIECES } from './index.js';
 import { kitNodeType } from './spec.js';
 import { entitiesOfKit } from './entityHub.js';
 import { log } from '../diagnostics';
+import { walkReader } from '../walkPath.js';
 
 export { KIT_DOC, KIT_REQ };
 
@@ -199,12 +200,15 @@ export function onKitTick(fn) {
 let lastTouch = 0;
 const _eye = new THREE.Vector3();
 const _at = new THREE.Vector3();
+/** mac-walk-sweep: the walk's moves since this check last looked (a long frame steps over a gem otherwise) */
+const touchPath = walkReader();
 function touchPickups() {
 	const pickups = kit.impls.pickups?.extra;
-	if (!pickups || !pickups.ids().length) return;
+	if (!pickups || !pickups.ids().length) return void touchPath();
 	const now = sessionNow();
 	if (now - lastTouch < 100) return;
 	lastTouch = now;
+	const path = touchPath();
 	if (!gameFeelActive()) return;
 	/** @type {any} */
 	const camera = get(globalCamera);
@@ -215,7 +219,7 @@ function touchPickups() {
 	pickups.touchCheck([_eye.x, _eye.y, _eye.z], (/** @type {string} */ id) => {
 		const object = group.getObjectByProperty('uuid', id);
 		return object ? object.getWorldPosition(_at).toArray() : null;
-	});
+	}, undefined, path);
 }
 
 /** a scene clear / load: the next game starts from nothing.

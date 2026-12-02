@@ -237,6 +237,5 @@ h.run(async () => {
 	const restored = await inPage(A, `let sc; s.globalScene.subscribe((v) => (sc = v))(); const r = sc?.getObjectByName(arg); const mats = []; r?.traverse((o) => { if (o.isMesh && o.material && !o.isTroikaText) for (const m of [].concat(o.material)) mats.push(!!m.userData.__fadeBase); }); return { fadedLeft: mats.filter(Boolean).length, mats: mats.length };`, B.id);
 	h.check(restored.fadedLeft === 0, `every material is back as it was (${restored.fadedLeft} of ${restored.mats} still faded)`);
 
-	await h.finish?.(browser);
-	await browser.close();
+	await h.finish(browser);
 });

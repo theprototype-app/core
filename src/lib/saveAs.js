@@ -42,7 +42,7 @@
 import { get } from 'svelte/store';
 import { objectsGroup } from '../stores/sceneStore';
 import { showToast } from '../stores/appStore';
-import { addPrefabRecord, prefabElementFor, prefabThumbnail, finishPrefabElement } from './prefabs';
+import { addPrefabRecord, prefabElementFor, prefabThumbnail, finishPrefabElement, prefabRigFor } from './prefabs';
 import { gltfBytesFor } from './fileHandler.svelte.js';
 import { draftsInSelection, isDraftUuid, liftLocalObjects, noteLocalObjectsExcluded } from './objectPermissions';
 
@@ -185,7 +185,9 @@ async function saveSelectionAsInner(formatId, uuids, name) {
 		// 37 R4: keyed for its own id, and carrying the objects' graphs
 		const id = crypto.randomUUID();
 		const graphs = finishPrefabElement(element, id);
-		const entry = await addPrefabRecord({ id, name: element.name, element: element.element, graphs });
+		// 108 C1: one rigged character keeps its rig (its file in the Library by hash)
+		const rig = await prefabRigFor(list, element.name);
+		const entry = await addPrefabRecord({ id, name: element.name, element: element.element, graphs, ...(rig ? { rig } : {}) });
 		if (entry) showToast('Prefab saved to your library');
 		return entry;
 	}

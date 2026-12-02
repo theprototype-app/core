@@ -10,7 +10,6 @@ import { OBJLoader } from 'three/addons/loaders/OBJLoader.js';
 // @ts-ignore - see above
 import { STLLoader } from 'three/addons/loaders/STLLoader.js';
 // @ts-ignore - see above
-import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
 import { idbGet, idbPut, idbDelete } from './idb';
 import { showToast } from '../stores/appStore';
 import { heicToJpegFile } from './heic.js';
@@ -92,7 +91,9 @@ const EXTENSIONS = {
 	font: ['ttf', 'otf', 'woff', 'woff2'],
 	// 102: a Gaussian SPLAT (a captured scene drawn as soft points). A .ply that is a mesh is refused
 	// at the gate (splat/splatImport.js); one over the 25 MB cap is offered a smaller .spz copy
-	splat: ['ply', 'spz', 'splat']
+	splat: ['ply', 'spz', 'splat'],
+	// 107b R1: a Profiler recording kept in the Library (gzip JSON); double-click opens it in the Profiler
+	perf: ['tpprof']
 };
 
 /** 57 M1: extensions whose files MAY be animation clips — the converter decides (lazy chunk) */
@@ -449,6 +450,8 @@ export async function parseObjectFile(buffer, ext) {
 	}
 	if (ext === 'fbx') {
 		if (!checkFbx(buffer, 'library', 'model')) throw refusal('model');
+		// 102-boot-diet-2: the FBX parser (~13 KB gz) loads with the first .fbx, not with every page
+		const { FBXLoader } = await import('three/addons/loaders/FBXLoader.js');
 		return new FBXLoader(embeddedOnlyManager('library', 'model')).parse(buffer, '');
 	}
 	// glb/gltf
@@ -997,9 +1000,22 @@ export const inspectedFile = writable(null);
  * @type {import('svelte/store').Writable<string | null>}
  */
 export const revealItemId = writable(null);
-/** @param {string} id */
+/** 107: a FOLDER id reveals the folder too (its card selected in its parent) @param {string} id */
 export function revealItem(id) {
 	revealItemId.set(String(id ?? '') || null);
+}
+
+/**
+ * 107 — EXPAND THE TREE DOWN TO A FOLDER (the assistant's show {reveal}, beside revealItem): a request the
+ * Explorer consumes and clears, because the tree's expansion is the component's own (`explorerExpanded`) and the
+ * Explorer may not be mounted yet. It opens every ancestor of `folderId` and the folder itself, then scrolls the
+ * folder's tree row into view. null = the Library root (nothing to expand).
+ * @type {import('svelte/store').Writable<string | null>}
+ */
+export const explorerExpandTo = writable(null);
+/** @param {string | null} folderId */
+export function expandExplorerTo(folderId) {
+	explorerExpandTo.set(String(folderId ?? '') || null);
 }
 
 /** Save edited text back into an item — hash + size recompute (107)

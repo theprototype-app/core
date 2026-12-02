@@ -13,6 +13,7 @@
 	// Listeners are DIRECT and on the window for the same reasons as the overlay (delegated
 	// handlers die in panel chrome; a drag must survive leaving its element).
 	import { onMount, untrack } from 'svelte';
+	import { roving, SEG_ROW, rememberFocus, trapTab } from '$lib/keyboardNav'; // mac-keyboard-path-2: a tp-seg pill row is one tab stop; the dialog takes the keyboard
 	import { get } from 'svelte/store';
 	import Icon from '../ui/Icon.svelte';
 	import { gameId } from '$lib/gameSettings';
@@ -159,6 +160,8 @@
 
 	/** @param {KeyboardEvent} e */
 	function onKey(e) {
+		// mac-keyboard-path-2: a full-screen dialog keeps Tab inside it (the app behind is covered)
+		if (rootEl && trapTab(rootEl, e)) return;
 		if (e.key === 'Escape') {
 			e.preventDefault();
 			e.stopImmediatePropagation();
@@ -171,7 +174,13 @@
 		viewH = window.innerHeight;
 	}
 
+	/** @type {HTMLElement | undefined} */
+	let rootEl = $state();
 	onMount(() => {
+		// mac-keyboard-path-2: the person opened this dialog (Settings' Edit layout, the pause menu), so the keyboard goes
+		// INTO it — it was left on <body> under a full-screen overlay, out of reach — and back where it came from on close
+		const back = rememberFocus(() => rootEl);
+		queueMicrotask(() => /** @type {HTMLElement | null | undefined} */ (rootEl?.querySelector('.tle-panel [tabindex="0"], .tle-panel button'))?.focus({ preventScroll: true }));
 		window.addEventListener('pointerdown', onDown, true);
 		window.addEventListener('pointermove', onMove);
 		window.addEventListener('pointerup', onUp, true);
@@ -179,6 +188,7 @@
 		window.addEventListener('keydown', onKey, true);
 		window.addEventListener('resize', onResize);
 		return () => {
+			back();
 			window.removeEventListener('pointerdown', onDown, true);
 			window.removeEventListener('pointermove', onMove);
 			window.removeEventListener('pointerup', onUp, true);
@@ -220,7 +230,7 @@
 	}
 </script>
 
-<div id="touch-layout-editor" class="tle" role="dialog" aria-label="Touch controls layout">
+<div id="touch-layout-editor" class="tle" role="dialog" aria-label="Touch controls layout" bind:this={rootEl}>
 	<div class="tle-grid" aria-hidden="true"></div>
 	{#each keys as key (key)}
 		{@const it = items[key]}
@@ -250,7 +260,7 @@
 	<div class="tle-panel" data-tour="touch-layout-panel">
 		<div class="tle-row tle-head">
 			<strong>Touch controls layout</strong>
-			<span class="tle-seg tp-seg" role="group" aria-label="Save for">
+			<span class="tle-seg tp-seg" role="group" aria-label="Save for" use:roving={SEG_ROW}>
 				<button type="button" id="touch-layout-scope-game" class="tp-seg-btn" aria-pressed={scope === 'game'} onclick={() => pickScope('game')}>This game</button>
 				<button type="button" id="touch-layout-scope-global" class="tp-seg-btn" aria-pressed={scope === 'global'} onclick={() => pickScope('global')}>All games</button>
 				{#if canAuthor}

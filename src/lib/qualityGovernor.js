@@ -6,14 +6,16 @@ import {
 	drawGapFor,
 	FULL_QUALITY,
 	MAX_LEVEL,
-	GOVERNOR_STEPS
+	GOVERNOR_STEPS,
+	CONTACT_STEP_LABEL
 } from './qualityGovernorCore';
 import {
 	registerFrameObserver,
 	registerLongTaskObserver,
 	sceneMetrics,
 	isHeavy,
-	qualityBaseline
+	qualityBaseline,
+	setPhoneDevice
 } from './sceneBudget';
 import { renderPaused } from './overloadGuard';
 import { sceneBatchOpen } from '../stores/sceneStore';
@@ -125,7 +127,9 @@ function publish(level, reason) {
 		});
 	}
 	if (level === 0) qualityBaseline.set(null);
-	qualityOverrides.set(overridesAt(level));
+	// 106 S2b: the contact pre-step rides beside the level (it is not one)
+	const contactOff = governor.contactOff();
+	qualityOverrides.set(contactOff ? { ...overridesAt(level), contactOff } : overridesAt(level));
 	// 31-perf P2/P3: every step also pulls the LOD switch distances in (a struggling device
 	// struggles with triangles too); lod.js reads the bias, never this module
 	lodBias.set(lodBiasFor(level));
@@ -135,7 +139,7 @@ function publish(level, reason) {
 		level,
 		max: MAX_LEVEL,
 		pinned,
-		labels: stepLabelsAt(level),
+		labels: contactOff ? [CONTACT_STEP_LABEL, ...stepLabelsAt(level)] : stepLabelsAt(level),
 		reason,
 		at,
 		snoozedUntil,
@@ -228,7 +232,7 @@ export function decideNow(t = now()) {
 	// "Restore full quality" snoozes CLIMBING for a minute; it never blocks a walk back down
 	const snoozed = Date.now() < snoozedUntil;
 	const d = enabled
-		? governor.decide(t, { profile: ctx.profile, heavy: ctx.heavy && !snoozed, pinned, calls: /** @type {any} */ (ctx).calls })
+		? governor.decide(t, { profile: ctx.profile, heavy: ctx.heavy && !snoozed, pinned, calls: /** @type {any} */ (ctx).calls, contact: contactLive, snoozed })
 		: { level: governor.level(), moved: null, reason: 'off', p95: null };
 	if (d.moved) publish(d.level, d.reason);
 
@@ -244,6 +248,14 @@ export function decideNow(t = now()) {
 	drawGapMsEngaged = gap;
 	if (get(ingestDrawGap) !== gap) ingestDrawGap.set(gap);
 	return d;
+}
+
+/** 106 S2b: is this device drawing contact shadows but for the governor's own pre-step (Outline.svelte says, each
+ * time its post stack is planned; a plain variable, read at the next decision) */
+let contactLive = false;
+/** @param {boolean} on */
+export function setContactLive(on) {
+	contactLive = !!on;
 }
 
 /**
@@ -280,6 +292,25 @@ export function keepFullQuality() {
 	releaseQuality();
 	snoozedUntil = Infinity;
 	publish(0, 'kept full quality');
+}
+
+/** 107b R1 (107b-perf): undo a hold — the governor may walk again from the level it holds now (no level change). */
+export function unpinQuality() {
+	if (!pinned) return;
+	pinned = false;
+	publish(governor.level(), 'hold released');
+}
+
+/** 107b R1: undo "Keep full quality" — automatic steps may come back (the level is not changed here). */
+export function endKeepFullQuality() {
+	if (snoozedUntil !== Infinity) return;
+	snoozedUntil = 0;
+	publish(governor.level(), 'automatic again');
+}
+
+/** 107b R1: is "Keep full quality" holding for this page session? */
+export function keepingFullQuality() {
+	return snoozedUntil === Infinity;
 }
 
 /** 40 F12: the level recovery is held at because it flapped there (-1 = none). For the suite. */
@@ -583,6 +614,8 @@ function detectPhone() {
 	}
 }
 phone = detectPhone();
+// 107: status judges this device the way the Statistics window does
+setPhoneDevice(phone);
 /** 68 V9: the export dialog's phone cap reads the same verdict the governor started from */
 export function isPhoneDevice() {
 	return phone;

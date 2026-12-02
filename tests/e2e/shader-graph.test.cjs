@@ -200,9 +200,12 @@ h.run(async () => {
 		occ.castShadow = true;
 		const measure = () => {
 			const open = window.__g.sample().px;
+			// 1.89 #718: casters are checked once per task, so a caster added and sampled in one task says so
 			scene.add(occ);
+			window.__tp.test.v1.shadowUpdates.markShadowsDirty('shader-graph occluder');
 			const shut = window.__g.sample().px;
 			scene.remove(occ);
+			window.__tp.test.v1.shadowUpdates.markShadowsDirty('shader-graph occluder');
 			return { open, shut };
 		};
 		const shaderResponse = measure();
@@ -343,7 +346,9 @@ h.run(async () => {
 		'the scene default stops claiming it as a target: ' + JSON.stringify(resolution.sceneTargets)
 	);
 
-	// ---- 6. a multi-slot object is REFUSED, not half-supported ---------------
+	// ---- 6. a multi-slot object is SUPPORTED (105-slot-shaders: a shader per slot, or one for all) ----
+	// Before 105-slot-shaders this section asserted the refusal; the only refusal left is "no material"
+	// (the per-slot behaviour itself is the shader-slots suite's).
 	const refusal = await page.evaluate(async () => {
 		const S = window.__tp.test.v1.shaderGraph;
 		const { mesh, THREE } = window.__g;
@@ -355,8 +360,8 @@ h.run(async () => {
 		mesh.material = was;
 		return { single, multi, reason };
 	});
-	h.check(refusal.single && !refusal.multi, 'a single-material object is supported, a multi-slot one is not');
-	h.check(/material slots/i.test(refusal.reason), 'and the refusal explains itself: "' + refusal.reason + '"');
+	h.check(refusal.single && refusal.multi, 'a single-material object is supported, and so is a multi-slot one');
+	h.check(refusal.reason === '', 'and nothing refuses it: "' + refusal.reason + '"');
 
 
 	// ---- 7. a Texture node resolves an EXPLORER ASSET and renders it ---------

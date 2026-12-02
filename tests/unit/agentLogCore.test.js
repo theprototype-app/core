@@ -1,12 +1,10 @@
 // 55 A8 — the agent action log's pure half: the line a tool call becomes, what it touched,
 // and how lines from the wire merge (by id, capped, an `undone` copy updating the old one).
 import { describe, it, expect } from 'vitest';
+import { summarizeToolCall, touchedUuids, nameList } from '../../src/lib/agentLogSummary.js';
 import {
-	summarizeToolCall,
-	touchedUuids,
 	mergeEntries,
 	groupEntries,
-	nameList,
 	isEntry,
 	entryId,
 	AGENT_LOG_CAP,

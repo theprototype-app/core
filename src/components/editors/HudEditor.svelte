@@ -1,5 +1,6 @@
 <script>
 	import { onLayoutRestore, storedPanelLayout } from '$lib/uiLayoutsCore';
+	import { escapeReverts } from '$lib/keyboardNav'; // mac-keyboard-path-2: Escape in a field leaves it without committing
 	// A4 — the HUD dock tab: a 2D layout editor and the SIXTH FLOW_FAMILY member.
 	//
 	// ONE DELIBERATE DIVERGENCE FROM UvEditor: the artboard is REAL DOM reusing
@@ -33,7 +34,7 @@
 		hudPickArm, deliverHudPick, rectInFrame, offsetsInFrame
 	} from '$lib/hudDocs';
 	import { beginHudGesture, endHudGesture } from '$lib/hudSync';
-	import { hudPreviewInViewport } from '$lib/hudDocs';
+	import { hudPreviewInViewport, hudEditorFocus } from '$lib/hudDocs';
 	import { GAME_STATES } from '$lib/gameState';
 	import { listCameraObjects, cameraSpec, aspectRatio } from '$lib/cameraObjects';
 	import { objectsGroup } from '../../stores/sceneStore';
@@ -95,6 +96,20 @@
 	$effect(() => {
 		if (!screens.length) return;
 		if (!screens.some((s) => s.id === screenId)) screenId = doc?.active ?? screens[0].id;
+	});
+	// 107: a screen asked for from outside (the connector's hud create): its document and the screen, once
+	$effect(() => {
+		const want = $hudEditorFocus;
+		if (!want) return;
+		if (want.key !== docKey) docKey = want.key;
+		if (!screens.some((s) => s.id === want.screen)) return; // the document lands on the next pass
+		screenId = want.screen;
+		// 107b-nodes (N1): select_hud picks elements too (the screen's own ids; an id gone since is dropped)
+		if (Array.isArray(want.elements)) {
+			const here = screens.find((s) => s.id === want.screen)?.elements ?? [];
+			setPicks(want.elements.filter((/** @type {string} */ id) => here.some((el) => el.id === id)));
+		}
+		hudEditorFocus.set(null);
 	});
 	const screen = $derived(screens.find((s) => s.id === screenId) ?? null);
 	const elements = $derived(screen?.elements ?? []);
@@ -1093,8 +1108,10 @@
 			     camera-attached HUD shows only while that camera is being looked through. -->
 			<label class="hud-doc-pick" title="A camera HUD shows only while you look through that camera">
 				<Icon name="camera" size={16} aria-hidden="true" />
+				<!-- mac-keyboard-path-2: the select had no name (axe select-name, critical): the label holds only an icon -->
 				<select
 					id="hud-doc-key"
+					aria-label="Which HUD to edit"
 					class="hud-input"
 					value={docKey}
 					onchange={(/** @type {any} */ e) => {
@@ -1319,7 +1336,8 @@
 		{/snippet}
 
 		{#snippet secondary(mode)}
-			<div class="flex flex-col gap-1.5 p-2 text-xs">
+			<!-- mac-keyboard-path-2: Escape in a field leaves it without committing (it blurred, and so committed) -->
+			<div class="flex flex-col gap-1.5 p-2 text-xs" use:escapeReverts>
 				{#if $hudPickArm}
 					<p class="hud-arm">Click an element on the artboard to bind it. Esc cancels.</p>
 				{/if}

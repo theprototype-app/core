@@ -19,7 +19,7 @@ const core = await import('../../src/lib/ai/lookToolsCore.js');
 const confirmCore = await import('../../src/lib/agent/confirmCore.js');
 const confirmGate = await import('../../src/lib/agent/confirmGate.js');
 const { lookTool, fetchTextureUrl, LOOK_AI_TOOLS, LOOK_TOOL_NAMES, LOOK_READ_TOOLS } = await import('../../src/lib/ai/lookTools.js');
-const { summarizeToolCall } = await import('../../src/lib/agentLogCore.js');
+const { summarizeToolCall } = await import('../../src/lib/agentLogSummary.js');
 const sg = await import('../../src/lib/shaderGraph.js');
 const shaderSync = await import('../../src/lib/shaderSync.js');
 const scenePost = await import('../../src/lib/scenePost.js');
@@ -235,7 +235,7 @@ describe('shader graphs', () => {
 		const edited = await call('edit_shader', { shader: o.uuid, params: [{ node: 'glow', param: 'value', value: 5 }] });
 		expect(edited.updated[0].uniforms[0].value).toBe(5);
 		const wrong = await call('edit_shader', { shader: o.uuid, params: [{ node: 'glow', param: 'nope', value: 1 }] });
-		expect(wrong.errors[0]).toMatch(/no param "nope" \(value\)/);
+		expect(wrong.errors[0]).toMatch(/no param "nope" \(value, label\)/);
 		const broke = await call('edit_shader', { shader: o.uuid, removeNodes: ['glow'] });
 		expect(broke.errors[0]).toMatch(/Nothing is connected/);
 		expect(sg.shaderGraphOf(o.uuid).nodes.length).toBe(2);
@@ -484,7 +484,8 @@ describe('set_post', () => {
 		confirmGate.handleConfirmRelay('bot', { type: 'agentconfirmreq', id: 'c1', tool: 'set_post', summary: 'post effects: add bloom' });
 		const toast = get(toastStore)[0];
 		expect(toast.text).toMatch(/add bloom/);
-		expect(toast.actions.map((a) => a.label)).toEqual(['Allow', 'Deny']);
+		// 107b G1: a look kind (post) also offers the host's "This session" for this guest
+		expect(toast.actions.map((a) => a.label)).toEqual(['Allow', 'This session', 'Deny']);
 		toast.actions[0].action();
 		toast.actions[1].action();
 		expect(out).toEqual([{ type: 'agentconfirmans', id: 'c1', allow: true }]);
@@ -630,5 +631,22 @@ describe('85b first-use tip', () => {
 			return names(file, p + '_TOOL_NAMES').filter((n) => !read.includes(n));
 		});
 		expect([...AGENT_GAMES_TIP_TOOLS].sort()).toEqual([...want].sort());
+	});
+});
+
+describe('107: the Quality card names who asks', () => {
+	const textOf = (/** @type {any} */ t) => (typeof t === 'string' ? t : t?.text ?? '');
+	it.each([
+		[{ by: 'ChatGPT' }, /^ChatGPT wants /],
+		[{ by: 'Claude' }, /^Claude wants /],
+		[undefined, /^The assistant wants /],
+		[{ by: 'AI app' }, /^An AI app wants /]
+	])('%j', async (opts, want) => {
+		agentPage.on = false;
+		toastStore.set([]);
+		const { lookTool } = await import('../../src/lib/ai/lookTools.js');
+		const r = await lookTool('set_quality', { level: 'high' }, opts);
+		expect(r.needsConfirm).toBe(true);
+		expect(get(toastStore).map(textOf).some((t) => want.test(t))).toBe(true);
 	});
 });

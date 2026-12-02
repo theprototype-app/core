@@ -7,7 +7,9 @@
 // the bridge tools a tab answers itself. Nobody hand-writes a tool. The instructions (86 T3) are built
 // from the same list, so a line about a tool appears only while that tool exists.
 
-import { mapHostTools, bridgeTools, connectorOnlyTools } from './mcpTools.js';
+import { mapHostTools, bridgeTools, connectorOnlyTools, BRIDGE_TOOL_NAMES } from './mcpTools.js';
+import { DIET, CONSENT, askFirstSchema, brief, dietSchema, leanSchema, sentences, shareFields } from './listingDiet.js';
+import { CONNECTOR_BRIEF, ACTION_BRIEF, DESCRIBED_ACTIONS, FIELDS_KEPT, WHOLE_FIELDS } from './listingBriefs.js';
 
 /** Bump when the catalog's SHAPE changes (not when tools change). 2 = titles + annotations. */
 export const CATALOG_FORMAT = 2;
@@ -49,6 +51,9 @@ export const TOOL_ANNOTATIONS = /** @type {Record<string, {title: string, read?:
 	create_text: { title: 'Add 3D text', destructive: false, openWorld: true },
 	list_fonts: { title: 'List fonts for 3D text', read: true },
 	create_path: { title: 'Add a path to walk along', destructive: false }, // 78 F4
+	create_vector: { title: 'Draw a flat vector shape', destructive: false }, // 64-vector
+	create_loft: { title: 'Sweep a profile along a path, or loft through sections', destructive: false }, // 108 M3
+	check_shapes: { title: 'Check a build in words', read: true }, // 108 M3
 	create_tube: { title: 'Make a tube along a path', destructive: false },
 	extrude_shape: { title: 'Extrude an outline', destructive: false },
 	create_mesh: { title: 'Make a mesh from data', destructive: false },
@@ -62,11 +67,16 @@ export const TOOL_ANNOTATIONS = /** @type {Record<string, {title: string, read?:
 	edit_shader: { title: 'Edit a shader', destructive: true },
 	assign_shader: { title: 'Copy or remove a shader', destructive: true },
 	describe_shader_nodes: { title: 'Look up shader node types', read: true },
+	preview_shader: { title: 'See a shader on a sample sphere', destructive: false }, // 108 M2
+	shader_code: { title: 'Write your own GLSL for a shader', destructive: true },
+	shader_glsl: { title: 'Read the GLSL a shader compiles to', read: true },
 	set_post: { title: 'Change the post effects', destructive: true },
 	get_post: { title: 'Read the post effects', read: true },
 	create_post_graph: { title: 'Add a custom post effect', destructive: false },
 	uv_unwrap: { title: 'Unwrap UVs', destructive: true },
 	set_uv: { title: 'Set texture tiling or face mapping', destructive: true },
+	uv_islands: { title: 'Read UV islands and overlap', read: true }, // 108 V1
+	transform_uv: { title: 'Move, turn, scale or flip a texture mapping', destructive: true }, // 108 V1
 	undo_last: { title: 'Undo your last change', destructive: true },
 	set_pivot: { title: 'Set the point an object turns about', destructive: true },
 	create_pivot: { title: 'Make a pivot group', destructive: false },
@@ -111,7 +121,40 @@ export const TOOL_ANNOTATIONS = /** @type {Record<string, {title: string, read?:
 	logs: { title: 'Read the recent log', read: true },
 	playtest: { title: 'Play the game as a test player', destructive: false },
 	// 98 P2
-	take_photo: { title: 'Take a path-traced photo of the view', destructive: false }
+	take_photo: { title: 'Take a path-traced photo of the view', destructive: false },
+	// 104 B1
+	probe: { title: 'Read the ground and water under a point', read: true },
+	// 104 C1-C3: the person's own Explorer, interface and scenes (a person's tab only)
+	files: { title: "Work with the person's files", destructive: true },
+	show: { title: "Show the person something on their screen", destructive: false },
+	scene: { title: "Open the person's scenes", destructive: true },
+	// 107-ui-state: what the person sees, and the Statistics / Profiler numbers (connector: run {ui, stats})
+	ui_state: { title: "Read what the person's screen shows", read: true },
+	scene_stats: { title: 'Read the Statistics and Profiler numbers', destructive: false },
+	// 108 U1 (108-grants-read): the controls in the person's open panels, and a ring round one (connector: run {tree, point})
+	ui_tree: { title: "Read the controls in the person's open panels", read: true },
+	point_at: { title: "Ring one control on the person's screen", destructive: false },
+	// 107b K1: constraints (rig {list}) is a read the dispatcher allows under a read scope
+	rig: { title: 'Rig parts: aim, follow, limit and IK', destructive: true },
+	// 107b-timeline (roadmap 107 T1): the connector's timeline {action}
+	list_sequences: { title: 'Read the sequences', read: true },
+	create_sequence: { title: 'Make a sequence (cutscene)', destructive: false },
+	edit_sequence: { title: 'Change or delete a sequence', destructive: true },
+	list_clips: { title: "Read an object's clips or a clip file", read: true },
+	play_clip: { title: 'Play or stop a clip', destructive: true },
+	key_object: { title: 'Animate an object with keys', destructive: true },
+	edit_clip: { title: 'Put on, trim, join or re-key clip files', destructive: true },
+	show_timeline: { title: "Show a sequence or clip on the person's screen", destructive: false },
+	// 107b-nodes (N1): the connector's run {debug} and hud {select}, both on the person's own screen
+	flow_debug: { title: "Use the person's node Debugger", destructive: false },
+	select_hud: { title: "Select HUD elements in the person's HUD Editor", destructive: false },
+	// 107b-play (roadmap 107 P1): the connector's run {play, press}
+	play_mode: { title: "Start or stop Play on the person's screen", destructive: false },
+	press_game: { title: 'Press a game button as a player', destructive: true },
+	// 107b-perf (roadmap 107 R1): the connector's run {record}
+	perf_recording: { title: "Record and read this device's performance", destructive: false },
+	// 108 A1: the connector's run {assistant} (it runs on the person's own AI provider: open world)
+	assistant_task: { title: "Give a task to the person's Assistant", destructive: true, openWorld: true }
 });
 
 /** a title from a tool name: `create_objects` → `Create objects` @param {string} name */
@@ -140,27 +183,32 @@ const EDITS = 'EDITS';
  * clients that do read them. `when` = the tool that must exist for the line to appear at all (default: the
  * first of `on`). `guidanceGaps` (catalog:agent --check, the unit test) fails on an instruction line no
  * description carries.
- * @type {{line: string, on: (string|'EDITS')[], when?: string}[]}
+ * 107 T0: `standing` = a line that holds for the whole conversation; the connector's instructions are those lines only.
+ * @type {{line: string, on: (string|'EDITS')[], when?: string, standing?: true}[]}
  */
 export const GUIDANCE = [
 	{
 		line: 'You are building in the person\'s own open theprototype.app tab: a live, shared 3D scene. Every change shows for everyone in the session and can be undone.',
-		on: ['status', 'what_can_you_do']
+		on: ['status', 'what_can_you_do'],
+		standing: true
 	},
 	{
 		line: 'This may be a VOICE conversation: answer in one or two short spoken sentences and say what changed in plain words ("Added three trees by the fire"). Never read out uuids, lists of numbers or JSON.',
-		on: ['status', 'what_can_you_do', 'create_objects']
+		on: ['status', 'what_can_you_do', 'create_objects'],
+		standing: true
 	},
 	{
 		line: 'If a tool says the tab is closed or not connected, tell the person to open theprototype.app and press Connect Claude, then wait; do not retry in a loop.',
-		on: ['status', 'list_scene']
+		on: ['status', 'list_scene'],
+		standing: true
 	},
-	{ line: 'Call status first: it says whether you may edit (a viewer can only look).', on: ['status'] },
-	{ line: 'When the person says "undo that" or "take that back", call undo_last; if it refuses, say who changed what.', on: ['undo_last'] },
+	{ line: 'Call status first: it says whether you may edit (a viewer can only look).', on: ['status'], standing: true },
+	{ line: 'When the person says "undo that" or "take that back", call undo_last; if it refuses, say who changed what.', on: ['undo_last'], standing: true },
 	{
 		line: 'You act as this person in their own tab: status "you" is them (their peer id, name and role); the other users are everyone else.',
 		on: ['status', 'where_are_users'],
-		when: 'join_session'
+		when: 'join_session',
+		standing: true
 	},
 	{ line: 'Call list_scene before editing so you use real uuids; batch many objects into one call.', on: ['list_scene', 'create_objects', 'update_objects'] },
 	{
@@ -178,7 +226,7 @@ export const GUIDANCE = [
 	{ line: 'When asked what you can do here, call what_can_you_do and say its "say" line.', on: ['what_can_you_do'] }
 ];
 
-/** @param {{line: string, on: string[], when?: string}} g @param {Set<string>} has */
+/** @param {{line: string, on: string[], when?: string, standing?: true}} g @param {Set<string>} has */
 function applies(g, has) {
 	const when = g.when ?? g.on.find((n) => n !== EDITS) ?? '';
 	return when.startsWith('!') ? has.has(g.on[0]) && !has.has(when.slice(1)) : has.has(when);
@@ -188,11 +236,13 @@ function applies(g, has) {
  * The server instructions for a voice-first client (claude.ai chat, phone and voice mode). Short,
  * spoken-style, and only about tools in `names` — the GUIDANCE lines, verbatim.
  * @param {string[]} names the tool names the client will see
+ * @param {boolean} [standing] 107 T0: only the lines that hold for the whole conversation (whose tab this is, voice,
+ *   status first, undo, who "you" is); a line about how to use ONE tool is in that tool's description already
  * @returns {string}
  */
-export function connectorInstructions(names) {
+export function connectorInstructions(names, standing = false) {
 	const has = new Set(names);
-	return GUIDANCE.filter((g) => applies(g, has))
+	return GUIDANCE.filter((g) => applies(g, has) && (!standing || g.standing))
 		.map((g) => g.line)
 		.join('\n');
 }
@@ -269,20 +319,21 @@ export const CONNECTOR_FAMILIES = Object.freeze({
 	create_shape: {
 		title: 'Make a shape',
 		summary:
-			'Make shapes the basic objects cannot: a lathe (a vase, a bowl, a lamp from a profile turned around an axis), a tube along a path (a rail, a pipe, a cable), an extruded outline (a sign, a star, a wall with a hole), a mesh from your own vertices (anything else), or text = 3D words (a sign, a title: flat, or solid with depth and a bevel; any bundled or Google Fonts font); path = a Path object guards patrol along (points with waits, speeds, jumps and events; walkers walk it at once); import = a glTF / GLB / OBJ model file (base64, chunks or an https url) whose named parts come back as children animate_parts can move.',
-		actions: { lathe: 'create_lathe', tube: 'create_tube', extrude: 'extrude_shape', mesh: 'create_mesh', text: 'create_text', import: 'import_shape', path: 'create_path' }, // 78 F4: a new ACTION, no new connector tool name
+			'Make shapes the basic objects cannot: a lathe (a vase, a bowl), a tube along a path (a rail, a pipe), an extruded outline (a sign, a star), a mesh from your own vertices, 3D text, a Path to patrol, a flat vector shape or SVG, a sweep (a profile along a path) or loft (a surface through sections), an imported glTF / GLB / OBJ model.',
+		actions: { lathe: 'create_lathe', tube: 'create_tube', extrude: 'extrude_shape', mesh: 'create_mesh', text: 'create_text', import: 'import_shape', path: 'create_path', vector: 'create_vector', loft: 'create_loft' }, // 78 F4 / 64-vector / 108 M3: a new ACTION, no new connector tool name
 		batch: { key: 'shapes', tool: 'create_shapes' }
 	},
 	edit_shape: {
 		title: 'Reshape or model objects',
 		summary:
-			'Change the shape of objects that exist: params = new size / segments / type in place (on a 3D text: its words, font, size, depth, bevel, align, wrap width, anchor, colours), mesh = model faces and vertices (extrude, inset, bevel, subdivide, weld, smooth, dissolve, make a face), update = new vertices / faces for a mesh made from data (replace it, or patch a range), duplicate = copies of an object in a row, or its mirror image (a left arm → the right one), pivot = the point an object turns about, pivot_group = a group at a joint so several parts swing together, simplify = fewer triangles on a mesh or model (a percentage or a count; UVs, colours, skin weights and material slots kept; one undo step).',
-		actions: { params: 'set_geometry', mesh: 'edit_mesh', update: 'update_mesh', duplicate: 'duplicate', pivot: 'set_pivot', pivot_group: 'create_pivot', simplify: 'simplify_mesh' } // 102 M1: simplify
+			'Change the shape of objects that exist: resize or retype in place, model faces and vertices, replace mesh data, copy or mirror, set the point an object turns about, lower the triangle count, align, boolean, merge into one mesh; check = a build in words (floating, buried, open, out of scale).',
+		// 102 M1: simplify; 107b-small (S1): align / distribute, boolean, convert to mesh
+		actions: { params: 'set_geometry', mesh: 'edit_mesh', update: 'update_mesh', duplicate: 'duplicate', pivot: 'set_pivot', pivot_group: 'create_pivot', simplify: 'simplify_mesh', align: 'align_objects', boolean: 'boolean_objects', convert: 'convert_to_mesh', check: 'check_shapes' } // 108 M3: check (a read)
 	},
 	set_look: {
 		title: 'Materials, shaders, sky, light and post effects',
 		summary:
-			'How things look: material = colour, roughness, metal, glow, see-through and textures (a library image, a CC0 material by name or an https image); list_materials / get_material read them; shader / edit_shader / assign_shader / shader_nodes = node shaders on objects; sky = the sky image, background, fog and exposure; light = the sun, ambient and environment lights; environment reads both; post / get_post / post_graph = the scene\'s post effects (bloom, colour grade, vignette); sky, light and post change the whole scene, so the host is asked first; unwrap / uv = texture mapping and tiling; quality = ask the person to raise THIS device\'s quality (a card on their screen, Allow / Keep) when a phone hides the post effects to stay smooth.',
+			'How things look: materials and textures, node shaders (a picture on a sphere, your own GLSL, the GLSL they make), the sky, fog and lights, the scene\'s post effects, texture mapping and tiling, a pro look in one step, baked light; sky, light and post change the whole scene, so the host is asked first; quality = ask the person to raise THIS device\'s quality (a card on their screen, Allow / Keep) when a phone hides the post effects to stay smooth.',
 		actions: {
 			material: 'set_material',
 			list_materials: 'list_materials',
@@ -291,11 +342,17 @@ export const CONNECTOR_FAMILIES = Object.freeze({
 			edit_shader: 'edit_shader',
 			assign_shader: 'assign_shader',
 			shader_nodes: 'describe_shader_nodes',
+			shader_preview: 'preview_shader', // 108 M2
+			shader_code: 'shader_code',
+			shader_glsl: 'shader_glsl',
 			post: 'set_post',
 			get_post: 'get_post',
 			post_graph: 'create_post_graph',
 			unwrap: 'uv_unwrap',
 			uv: 'set_uv',
+			// 108 V1 (lane 108-uv): UV islands in counts and bounds; move / rotate / scale / flip faces or islands
+			uv_islands: 'uv_islands',
+			uv_transform: 'transform_uv',
 			sky: 'set_sky',
 			light: 'set_light',
 			environment: 'get_environment',
@@ -310,35 +367,47 @@ export const CONNECTOR_FAMILIES = Object.freeze({
 	run: {
 		title: 'See and check what the game does',
 		summary:
-			"What the game does when it runs: inspect = when each event and action last fired, the game state and variables, errors, and why a node did not fire (pass node or object); validate = what would not work when someone presses Play, each with its fix; logs = the tab's recent errors, warnings and toasts; photo = a path-traced still of the person's view (a PC peer renders it for a Quest), optionally saved to the Library.",
-		actions: { inspect: 'inspect_runtime', validate: 'validate_scene', logs: 'logs', photo: 'take_photo' }
+			"What the game does when it runs (inspect, validate, logs), a path-traced photo of the person's view, and what the person's own screen shows: ui = their selection, panels, camera, device and Quality (read-only), stats = the Statistics and Profiler numbers, debug = their node Debugger (breakpoints, step, watches); play = start / stop Play on their screen, press = press a HUD control or click an object as a player, with the nodes that fired; record = Profiler recordings of their device (start, read in words, compare, keep); assistant = hand a task to the person's own Assistant (their AI provider), the reply as data.",
+		// 107-ui-state: ui / stats are new ACTIONS on run, no new connector tool name
+		// 107b-nodes: debug = the person's node Debugger (breakpoints, step, watches); 107b-play: play / press; 107b-perf: record; 108 U1: tree / point
+		// 108 A1: assistant = the dispatcher's own assistant_task (a connector tab answers it)
+		actions: { inspect: 'inspect_runtime', validate: 'validate_scene', logs: 'logs', photo: 'take_photo', ui: 'ui_state', stats: 'scene_stats', debug: 'flow_debug', play: 'play_mode', press: 'press_game', record: 'perf_recording', tree: 'ui_tree', point: 'point_at', assistant: 'assistant_task' }
 	},
 	assets: {
 		title: 'Images and assets',
 		summary:
-			'Assets to build with: search = find models, prefabs, sounds, images, CC0 materials and HDRIs by words (library, packs, Poly Haven); place = put a found model or prefab into the scene; prefab = keep objects as a reusable prefab, or place copies of one; image = put an image into the library (an https URL, base64 data, or a canvas you describe) and get its hash for textures; upload = put a SOUND or an HDR SKY you hold as base64 bytes (your own music, a file you fetched) into the library and get its hash for effects sound / music or set_look sky; fonts = the fonts 3D text can use (bundled, the library\'s, the scene\'s).',
+			'Assets to build with: search models, prefabs, sounds, images, CC0 materials and HDRIs by words, place one, keep objects as a prefab, put an image, a sound or an HDR sky into the library, list the fonts.',
 		actions: { search: 'search_assets', place: 'place_asset', prefab: 'prefab', image: 'add_image', upload: 'upload_asset', fonts: 'list_fonts' }
 	},
 	// 85b (1.60, the tool budget's effects row)
 	effects: {
 		title: 'Terrain, scatter, water, particles and sound',
 		summary:
-			'The world around the build: terrain = make or shape ground (noise hills, sculpt, paint layers); scatter = many trees, rocks or flowers over a terrain or mesh, with slope / height rules; water = a pool, lake or ocean, or make an object water; particles = fire, smoke, sparkles, fireflies, rain, snow … by preset; sound = a positional sound (looping, or on click / enter); music = the scene\'s background track.',
+			'The world around the build: terrain, scatter (many trees, rocks or flowers over a terrain or mesh), water, particles (fire, smoke, rain … by preset), a positional sound, the scene\'s background music.',
 		actions: { terrain: 'terrain', scatter: 'scatter', water: 'water', particles: 'create_particles', sound: 'place_sound', music: 'set_music' }
 	},
 	// 85-scene (85b): 85 H1 / H2 + the panel shape 67's scene panels reuse
 	hud: {
 		title: 'Game HUD',
 		summary:
-			'The game\'s 2D screen overlay: create = screens of elements (timer, score text, bars, buttons, images) and their ids; list = what is there and what each element is bound to; update = change, move or remove elements and screens; panel = a backdrop with rows (a menu, a scoreboard). Bind live values with hudtext / hudbar / hudtimer flow nodes whose element is an id.',
-		actions: { create: 'create_hud', list: 'list_hud', update: 'edit_hud', panel: 'hud_panel' }
+			'The game\'s 2D screen overlay: screens of elements (timer, score text, bars, buttons, images) and panels (a menu, a scoreboard). Bind live values with hudtext / hudbar / hudtimer flow nodes whose element is an id. select = the person\'s HUD Editor on a screen.',
+		// 107b-nodes: select = the person's HUD Editor on a screen with elements picked
+		actions: { create: 'create_hud', list: 'list_hud', update: 'edit_hud', panel: 'hud_panel', select: 'select_hud' }
 	},
 	// 85-scene (85b): 85 H3 + H6; levels / portal / loading / checkpoint join with 91 / 93
 	game_setup: {
 		title: 'Game setup: spawn, play camera, levels, portals, checkpoints, loading, enemies, title screen, pause, saves, dialogue',
 		summary:
-			'How the game starts: spawn = where Play starts and which way the player faces; play_camera = first person walking or flying (speed, jump, eye height) and openingView = where the editor camera starts when the scene opens; levels = the game\'s one Levels table (order, scene or spawn point, goals) and what carries from level to level (score, inventory, health, named variables); portal = a doorway to a level, scene or spot (one player at a time, with a fade / iris / card); checkpoint = a pad that saves the player\'s progress; loading = the loading screen a level change shows; npc = make an object an enemy that patrols a Path, sees and hears the player, chases, attacks, gives up and returns (the object menu\'s "Make this an enemy" sheet); dialogue = give an object a talk: lines in a box for the player who walks up or clicks it, choices that set a variable or jump; title = the game\'s title screen (Continue / Play / Load game / Settings; exports open on it); pause = whether the pause menu pauses (only when nobody else plays) and auto-admit while playing; saves = three save slots.',
+			'How the game starts and runs: where Play starts, the play camera and the editor\'s opening view, the Levels table, portals, checkpoints, the loading screen, enemies, dialogue, the title screen, the pause menu, save slots.',
 		actions: { spawn: 'place_spawn', play_camera: 'set_play_camera', levels: 'set_levels', portal: 'set_portal', checkpoint: 'set_checkpoint', loading: 'set_loading', npc: 'set_npc', title: 'set_title_screen', pause: 'set_pause_menu', saves: 'set_save_slots', dialogue: 'set_dialogue' }
+	},
+	// 107b-timeline (roadmap 107 part 2 T1, owner-approved name; + owner 29 Nov: .tpanim viewing and editing, custom
+	// animations by tool). One new connector name; every action is the editor's own setter, one undo step a call.
+	timeline: {
+		title: 'Timeline, clips and keys',
+		summary:
+			"Cutscenes, keys with easing on a whole object, its clips, .tpanim files; open = the person's screen.",
+		actions: { list: 'list_sequences', create: 'create_sequence', edit: 'edit_sequence', keys: 'key_object', clips: 'list_clips', play: 'play_clip', clip_file: 'edit_clip', open: 'show_timeline' }
 	}
 });
 
@@ -368,6 +437,14 @@ export const CONNECTOR_STANDALONE = Object.freeze([
 	'join_session',
 	'where_are_users',
 	'undo_last',
+	// 104 B1 (roadmap 104 row B1, owner-approved name): the ground / water / ray read
+	'probe',
+	// 104 C1-C3 (roadmap 104, owner rows C1-C3; the 85 budget table's slots for files / show and scene)
+	'files',
+	'show',
+	'scene',
+	// 107b K1 (roadmap 107 part 2 row K1, owner 29 Nov: rig motion by tool): constraints on objects, parts and bones
+	'rig',
 	// left out by the Worker's own policy (generate_mesh), kept listed so the Worker's EXCLUDED_TOOLS stays the scope call
 	'generate_mesh'
 ]);
@@ -429,7 +506,7 @@ export function connectorView(plain, excluded) {
 	let placed = false;
 	for (const t of plain) {
 		if (!familyOf.has(t.name)) {
-			list.push(t);
+			list.push(listedTool(t));
 			continue;
 		}
 		if (placed) continue;
@@ -451,7 +528,69 @@ export function connectorView(plain, excluded) {
 		}
 	}
 	const tools = withGuidance(list);
-	return { instructions: connectorInstructions(tools.map((t) => t.name)), families, tools };
+	return { instructions: connectorInstructions(tools.map((t) => t.name), true), families, tools };
+}
+
+/** the call that answers a tool's full text (107 T0) @param {string} tool @param {string} [action] */
+export const helpCall = (tool, action) => 'what_can_you_do {"tool": "' + tool + '"' + (action ? ', "action": "' + action + '"' : '') + '}';
+
+/**
+ * 107 T0 — consent sentences are never shortened: every sentence of a tool's own description that tells the agent
+ * how a question to a person is answered (needsConfirm / confirmId) is in its listing word for word.
+ * @param {string} full the tool's own description @param {string} listed its short form @returns {string}
+ */
+export function withConsent(full, listed) {
+	const keep = sentences(String(full ?? '')).filter((s) => CONSENT.test(s) && !listed.includes(s));
+	return keep.length ? [listed, ...keep].join(' ') : listed;
+}
+
+/** tools whose whole description is about what the person is asked and decides (opening a scene over unsaved
+ * changes): consent text is not shortened, so they are listed as they are */
+export const CONSENT_TOOLS = Object.freeze(['scene']);
+
+/** the dispatcher's own tools whose long text the app keeps a copy of (src/lib/connector/bridgeHelp.js), so they may be listed short */
+export const HELPED = Object.freeze(['status', 'screenshot', 'where_are_users']);
+
+/** the other tools the tab's dispatcher answers itself (wait_for_edit, join_session …): the tab has no other text of
+ * them to hand back, so their listing stays whole */
+const WHOLE = new Set([...BRIDGE_TOOL_NAMES, ...connectorOnlyTools().map((t) => t.name), 'what_can_you_do'].filter((n) => !HELPED.includes(n)));
+
+/**
+ * 107 T0 — a standalone tool as the connector lists it: its written brief (listingBriefs.js), or its own text when
+ * that is short, else its first sentences; field descriptions shortened; and where anything was shortened, the call
+ * that answers the full text.
+ * @template {{name: string, description: string, inputSchema: any}} T @param {T} t @returns {T}
+ */
+export function listedTool(t) {
+	if (WHOLE.has(t.name) || CONSENT_TOOLS.includes(t.name)) return t;
+	const own = String(t.description ?? '').trim();
+	const size = new TextEncoder().encode(own).length;
+	const written = /** @type {Record<string, string>} */ (CONNECTOR_BRIEF)[t.name];
+	const short = withConsent(own, written ?? (size <= DIET.tool ? own : brief(own, DIET.tool - 80)));
+	const whole = new Set([...WHOLE_FIELDS].filter((f) => f.startsWith(t.name + '.')).map((f) => f.slice(t.name.length + 1)));
+	const inputSchema = dietSchema(t.inputSchema, DIET.ownField, '', DIET.inner, whole);
+	const cut = short !== own || JSON.stringify(inputSchema) !== JSON.stringify(t.inputSchema);
+	const pointer = 'All of it: ' + helpCall(t.name) + '.';
+	return { ...t, description: cut && !short.includes(helpCall(t.name)) ? short + ' ' + pointer : short, inputSchema };
+}
+
+/**
+ * The tier of a family action in the connector listing: 1 = its fields with short text (DESCRIBED_ACTIONS), 2 = field
+ * names, structure, enums only (leanSchema), 3 = no fields (askFirstSchema) when the names alone would cost
+ * DIET.askFirst bytes or more and FIELDS_KEPT does not hold it in tier 2 (107b-tier3).
+ * @param {{name: string, inputSchema: any}} t the fine tool @returns {1 | 2 | 3}
+ */
+export function actionTier(t) {
+	if (DESCRIBED_ACTIONS.has(t.name)) return 1;
+	if (FIELDS_KEPT.has(t.name)) return 2;
+	const cost = (/** @type {any} */ x) => new TextEncoder().encode(JSON.stringify(x)).length;
+	return cost(leanSchema(t.inputSchema)) - cost(askFirstSchema(t.inputSchema)) >= DIET.askFirst ? 3 : 2;
+}
+
+/** a family action's schema in the listing, by its tier @param {{name: string, inputSchema: any}} t */
+function listedActionSchema(t) {
+	const tier = actionTier(t);
+	return tier === 1 ? dietSchema(t.inputSchema, DIET.field, '', DIET.inner) : tier === 2 ? leanSchema(t.inputSchema) : askFirstSchema(t.inputSchema);
 }
 
 /**
@@ -465,13 +604,28 @@ function familyTool(family, f, actions, batch = null) {
 	const properties = {
 		action: { type: 'string', enum: actions.map(([a]) => a), description: 'What to do. Put its fields in the object named after the action.' }
 	};
-	for (const [action, t] of actions) properties[action] = { ...t.inputSchema, description: sayFamilyNames(t.description) };
+	// 107 T0: each action's object carries ONE line and its fields with short descriptions; a field that means the
+	// same in several actions is written once, in the family's own text; the rest is what_can_you_do {tool, action}
+	/** @param {any} t */
+	const line = (t) => sayFamilyNames(withConsent(t.description, /** @type {Record<string, string>} */ (ACTION_BRIEF)[t.name] ?? brief(String(t.description ?? '').split('\n')[0], DIET.action)));
+	const dieted = shareFields(actions.map(([action, t]) => [action, listedActionSchema(t)]));
+	const lineOf = new Map(actions.map(([action, t]) => [action, line(t)]));
+	const tierOf = new Map(actions.map(([action, t]) => [action, actionTier(t)]));
+	for (const [action, schema] of dieted.actions) {
+		// a third-tier action with no consent field lists no `properties` at all (shareFields hands back an empty one)
+		const { properties: own, ...rest } = schema;
+		const keep = tierOf.get(action) !== 3 || Object.keys(own ?? {}).length;
+		properties[action] = { ...(keep ? schema : rest), description: lineOf.get(action) };
+	}
 	const example = actions[0][0];
+	// 107b-tier3: one sentence for the three tiers (fields with text / names only / none) and the help call
 	let description =
-		f.summary + '\nCall it as {"action": "' + example + '", "' + example + '": {…its fields…}}; each action\'s fields and limits are in its object below.';
+		f.summary +
+		'\nCall it as {"action": "' + example + '", "' + example + '": {…its fields…}}. An action listed with field names only, or with no fields, wants ' + helpCall(family, example).replace('"' + example + '"}', '"<action>"}') + ' first: all its fields, types, limits and examples.';
+	if (dieted.shared.length) description += '\nThe same in every action that has it: ' + dieted.shared.map(([name, text]) => name + ' = ' + text).join('; ') + '.';
 	if (batch) {
-		const list = batch.tool.inputSchema?.properties?.[batch.key];
-		properties[batch.key] = { ...(list ?? { type: 'array' }), description: sayFamilyNames(batch.tool.description) };
+		const list = dietSchema(batch.tool.inputSchema?.properties?.[batch.key], DIET.field);
+		properties[batch.key] = { ...(list ?? { type: 'array' }), description: line(batch.tool) };
 		description += '\nMany at once: {"' + batch.key + '": [{"action": "' + example + '", "' + example + '": {…}}, …]} with no action — one call, one undo step.';
 	}
 	const all = batch ? [...actions, [batch.key, batch.tool]] : actions;
@@ -511,7 +665,8 @@ export function resolveFamilyCall(families, name, args) {
 	if (batchKey) return { tool: actions[batchKey], args: { [batchKey]: args[batchKey] } };
 	const action = typeof args?.action === 'string' ? args.action : '';
 	const tool = actions[action];
-	if (!tool) return { error: name + ' needs an action: one of ' + Object.keys(actions).join(', ') + '.' };
+	// 107-int-2 (claude:9 Q5): the refusal names the help call; the Worker's resolveCall says the same, word for word
+	if (!tool) return { error: name + ' needs an action: one of ' + Object.keys(actions).join(', ') + '. Its actions in full: ' + helpCall(name) + '.' };
 	const inner = args[action];
 	if (inner && typeof inner === 'object' && !Array.isArray(inner)) return { tool, args: withAnswerFields(inner, args) };
 	const { action: _a, ...rest } = args;

@@ -110,7 +110,7 @@
 <div id="profiler-live" class="live-surface min-h-0 flex-1 overflow-y-auto px-2 py-1.5 text-xs" use:minimalScroll>
 	<p class="live-muted mb-1.5 text-[11px]">
 		Watch a peer in your room — a headset, usually — and see its frame time and draw calls here as it plays.
-		<strong>Detailed</strong> also asks for CPU phases and per-object captures; it costs that device frame time.
+		They see that you are watching. <strong>Detailed</strong> also asks for CPU phases and per-object captures: they are asked first, and it costs that device frame time.
 	</p>
 
 	{#if roomPeers.length === 0}
@@ -128,7 +128,7 @@
 					<button class="live-btn" data-act="stop" onclick={() => unwatchPeer(p.id)}>Stop</button>
 				{:else}
 					<button class="live-btn" data-act="watch" onclick={() => watchPeer(p.id, 'light')}>Watch</button>
-					<button class="live-btn" data-act="detailed" title="CPU phases + captures (costs that device frame time)" onclick={() => watchPeer(p.id, 'detailed')}
+					<button class="live-btn" data-act="detailed" title="CPU phases + captures (they are asked first; it costs that device frame time)" onclick={() => watchPeer(p.id, 'detailed')}
 						>Detailed</button
 					>
 				{/if}
@@ -141,6 +141,7 @@
 			<header class="flex items-center gap-2">
 				<span class="flex-1 font-semibold">{s.name}{s.ended ? ' (left)' : ''}</span>
 				<span class="live-muted" title="Measured on this device">{s.watching ? (s.waiting ? 'waiting…' : 'live') : 'stopped'}</span>
+				{#if s.watching && s.asking}<span class="live-muted live-asking">asked {s.name} for detail…</span>{:else if s.declined}<span class="live-muted live-declined">detail declined</span>{/if}
 			</header>
 			<div class="live-nums font-mono tabular-nums">
 				<span>{num(s.latest?.fps)} fps</span>

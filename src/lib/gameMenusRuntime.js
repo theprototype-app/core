@@ -91,7 +91,7 @@ export async function restartCurrentLevel() {
 		const travel = await import('./gameLevels/travel.js');
 		return await travel.goToLevel(current);
 	} catch {
-		showToast('The level could not be restarted.');
+		showToast('The level could not be restarted.', undefined, { play: 'triangle-alert' });
 		return { ok: false };
 	}
 }

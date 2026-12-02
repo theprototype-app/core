@@ -122,6 +122,17 @@ export function deleteLayout(id) {
 	if (get(activeLayoutId) === id) setActive(null);
 }
 
+/** 107b L1: put a deleted layout back (show's Back): the same record at its old place in the list
+ * @param {any} record @param {number} index @returns {boolean} */
+export function restoreLayout(record, index) {
+	const list = get(uiLayouts);
+	if (!record?.id || list.some((l) => l.id === record.id) || list.length >= MAX_LAYOUTS) return false;
+	const next = [...list];
+	next.splice(Math.max(0, Math.min(next.length, index)), 0, record);
+	persist(next);
+	return true;
+}
+
 /** @param {string} id @param {string} name @returns {boolean} */
 export function renameLayoutTo(id, name) {
 	const next = renameLayout(get(uiLayouts), id, name);

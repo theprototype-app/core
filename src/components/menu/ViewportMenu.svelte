@@ -3,6 +3,7 @@
 	import ContextMenu from '../ContextMenu.svelte';
 	import { undo, redo, canUndo, canRedo } from '$lib/history';
 	import { drawMode, toggleDrawMode } from '$lib/drawMode';
+	import { vectorTool, toggleVectorTool } from '$lib/vector/vectorGate.js'; // 64 D1 (a boot leaf)
 	import { simulating, simPaused, remoteSimulating, toggleSimulation, pauseSimulation, resetSimulation } from '$lib/physics';
 	import { nameOf } from '$lib/lockControl';
 	import { snapEnabled, snapSettings, surfaceSnap, snapTargets } from '$lib/snapping';
@@ -13,13 +14,15 @@
 	import { showGrid, globalScene, globalCamera, globalRenderer, selectedObject, selectedObjects, lockedObjects, sceneRevision } from '../../stores/sceneStore';
 	import { viewportMenu, objectSearch, objectSearchEnabled, openSceneSection } from '../../stores/appStore';
 	import { buildAddChildren } from '$lib/addObjects';
-	import { buildObjectMenuItems } from '$lib/objectMenu';
+	import { loadObjectMenu, objectMenuNow, objectMenuReady } from '$lib/objectMenuLazy.js'; // 102-boot-diet-4 (a lazy chunk)
 	import { sendPing } from '$lib/ping';
 	import { moduleToolboxes, openToolboxes, buildToolboxItems } from '$lib/moduleToolboxes';
 	import { moduleViewToggles } from '$lib/moduleWorldItems.js'; // 61-nav: module overlays (navmesh, NPC debug)
 	import { togglePanel } from '$lib/panelToggles';
 	import { trackpadMode } from '$lib/trackpadNav';
+	import { flyWithWasd, flyDirection } from '$lib/flyPrefs'; // 103 H5 / H10
 	import { helpersInPlay } from '$lib/helperLayer';
+	import { view2d, toggle2dView } from '$lib/sprite2d/view2d.js'; // 64-2d
 	// 42 I14: View ▸ Focus mode (the key's label follows a rebind)
 	import { focusMode, toggleViewportFocus } from '$lib/focusMode';
 	import { bindingOf } from '$lib/shortcuts';
@@ -109,6 +112,12 @@
 	const countMeasurements = (_rev: number) => measurementItems().length;
 	$: measureCount = countMeasurements($sceneRevision);
 
+	// 102-boot-diet-4: the Selected submenu is the object menu's chunk; opening this menu loads it, and the row's
+	// children fill in when it lands (`ready` is the reactive dependency that re-reads them)
+	$: if (menu && !$objectMenuReady) loadObjectMenu().catch(() => {});
+	const selectedChildren = (uuid: string, ready: boolean) =>
+		(ready && objectMenuNow()?.buildObjectMenuItems(uuid)) || [{ label: 'Loading…', icon: 'loader-circle', disabled: true }];
+
 	$: hasSelection =
 		$selectedObjects.length > 0 ||
 		(!!$selectedObject?.uuid && $lockedObjects.some((lock: any) => lock[1] === $selectedObject.uuid));
@@ -157,7 +166,7 @@
 					{
 						label: 'Selected',
 						icon: 'box',
-						children: buildObjectMenuItems($selectedObject.uuid)
+						children: selectedChildren($selectedObject.uuid, $objectMenuReady)
 					}
 				]
 			: []),
@@ -184,6 +193,15 @@
 					checked: $drawMode,
 					tooltip: 'Drag on surfaces to draw 3D strokes (Esc exits)',
 					action: toggleDrawMode
+				},
+				{
+					// 64 D1: vector shapes — drag a rectangle / ellipse / star / polygon, or the pen
+					label: 'Draw shapes',
+					icon: 'square',
+					hint: bindingOf('tools.draw-shapes') || 'Alt+V',
+					checked: !!$vectorTool,
+					tooltip: 'Drag out rectangles, ellipses, stars and polygons, or place bezier points with the pen (Esc exits)',
+					action: () => void toggleVectorTool()
 				},
 				{
 					// 36-share (B13): a turntable or flythrough of the viewport, as a webm
@@ -324,6 +342,13 @@
 					}
 				},
 				{
+					// 64-2d: the local flat 2D view (orthographic, pan + zoom, no rotate) — 2D layers show parallax
+					label: '2D view',
+					checked: !!$view2d.on,
+					tooltip: 'A flat orthographic view: drag pans, the wheel zooms. Only your view changes.',
+					action: () => toggle2dView()
+				},
+				{
 					label: 'Grid & axes settings…',
 					icon: 'sliders-horizontal',
 					tooltip: 'Cell size, colours, fade and the origin axes (Configure Scene ▸ Grid)',
@@ -358,6 +383,26 @@
 						{ label: 'Zoom (mouse wheel)', checked: $trackpadMode === 'off', action: () => trackpadMode.set('off') },
 						{ label: 'Pan (trackpad swipe)', checked: $trackpadMode === 'on', action: () => trackpadMode.set('on') },
 						{ label: 'Auto-detect', checked: $trackpadMode === 'auto', action: () => trackpadMode.set('auto') }
+					]
+				},
+				{
+					// 103 H10: switch the fly direction without opening Settings
+					label: 'Fly direction',
+					hint: $flyDirection === 'look' ? 'Where I look' : 'Level',
+					tooltip: 'W / S along the ground (Level) or along the view, so looking up and pressing W climbs (Where I look); Q / E always go straight down / up',
+					children: [
+						{ label: 'Level', checked: $flyDirection !== 'look', action: () => flyDirection.set('level') },
+						{ label: 'Where I look', checked: $flyDirection === 'look', action: () => flyDirection.set('look') }
+					]
+				},
+				{
+					// 103 H5: WASD keeps flying by default; the right-button mode frees the letters
+					label: 'Fly with WASD',
+					hint: $flyWithWasd === 'rmb' ? 'Right mouse held' : 'Always',
+					tooltip: 'Always, or only while the right mouse button is held over the viewport (frees W A S D Q E for commands)',
+					children: [
+						{ label: 'Always', checked: $flyWithWasd !== 'rmb', action: () => flyWithWasd.set('always') },
+						{ label: 'Only while holding the right mouse button', checked: $flyWithWasd === 'rmb', action: () => flyWithWasd.set('rmb') }
 					]
 				},
 				{

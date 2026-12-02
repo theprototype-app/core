@@ -21,7 +21,30 @@
 // answer; behaviour input handlers get {by}; validate_scene issue codes value-into-event, fires-on-every-change,
 // missing-handle, action-as-event, not-a-sensor, sensor-is-target, sensor-any, pickup-stays, toggle-per-person;
 // kit-pickups-collect param `hide` (additive: an optional argument, optional fields, new codes, no tool renamed)
-export const TP_AGENT_VERSION = '1.11.0';
+// 1.12.0 (104): files / show / scene, the person's own tools: only the connector tab and the in-app assistant list them,
+// headless agent pages do not (additive: three new tool names, nothing renamed); probe tool; where_are_users you.through;
+// set_physics float / density / buoyancy / waterDrag + the water answer (waterline) (104-world, additive: one new tool name)
+// 1.13.0 (64-vector): a new tool create_vector (the connector's create_shape {action: 'vector'}: rect / ellipse / star /
+// polygon / path / svg); set_geometry params reach a vector shape's record (additive: a new tool behind an existing family)
+// 1.14.0 (107 connector round 3): new tools ui_state and scene_stats (the connector's run {action: 'ui' | 'stats'}); show
+// actions panels / layout, panel states (focus, toggle, move, maximize / restore, collapse / expand) and reveal / select /
+// flow; show code highlights without focus; files rename / move every kind; set_uv shared + per-slot answers; edit_shader
+// confirmId / wait; error answers carry errors / skipped / note (additive: two new tool names, nothing renamed)
+// 1.15.0 (107 T0 tool diet, 1.86.0): what_can_you_do {tool, action} answers one tool's full description and fields (the
+// connector lists a short form of every tool); a family refusal names that call (additive: two optional arguments)
+// 1.16.0 (107b wave 1, 1.87.0): list_scene {describe} + update_objects {set} by Inspector path; tools rig and the
+// timeline family; create_objects {kind: 'camera'}; delete_objects of 'joint:<id>'; undo_last {preview, history, press,
+// to}; wait_for_edit {since} with by / what / changes; status {access, openQuestions} (additive: two new tools and new
+// optional arguments and answer fields, nothing renamed)
+// 1.17.0 (107b wave 2, 1.88.0): person tools flow_debug / select_hud (run {debug}, hud {select}) and play_mode /
+// press_game (run {play, press}), in the person's own tab only; update_flow_nodes disconnect / move / tidy / group /
+// ungroup, list_scene {flow, positions}, edit_shader disconnect / move / tidy, get_material {positions}, edit_hud
+// duplicate / arrange, list_hud styles; set_material {from} and faces {slot} / direction words, set_uv {tileSize} and
+// tileMetres in material answers; show arrange / layout list + delete + fullscreen / popout / Inspector sections
+// (additive: four new tool names and new optional arguments and answer fields, nothing renamed)
+// 1.18.0 (107b-int-3, 1.89.0): 108 U1: person tools ui_tree / point_at (the connector's run {tree, point}), in the
+// person's own tab only; ui_tree asks the new first-use kind `read` (additive: two new tool names, nothing renamed)
+export const TP_AGENT_VERSION = '1.18.0';
 
 /** Every method of the contract, in the order the docs list them. */
 export const TP_AGENT_METHODS = /** @type {const} */ ([
@@ -103,7 +126,7 @@ export const SCREENSHOT_DEFAULT_SIZE = 768;
  * @property {{node: string, message: string}[]} [scriptErrors] mcp-fix: Script nodes failing now (their code threw, or it was paused for being slow)
  * @property {{name: string, where: string, message: string}[]} [behaviourErrors] 1.2: the latest errors thrown by
  *   the scene's code behaviours (on whichever peer runs them); absent when none — fix with edit_behaviour
- * @property {{tier: string, profile: 'desktop'|'vr', objects?: number, meshes?: number, triangles?: number, calls?: number, textures?: number, lights?: number, frameP95?: number, over?: string[], top?: {byTriangles: {uuid: string, name: string, triangles: number, calls: number}[], byCalls: {uuid: string, name: string, triangles: number, calls: number}[]}, vsync?: {onVsync: boolean, hz: number, say: string}, callsBySource?: {objects: number, otherInView: number, shadows: number, post: number, otherViews: number}}} [sceneBudget]
+ * @property {{tier: string, profile: 'desktop'|'vr'|'phone', objects?: number, meshes?: number, triangles?: number, calls?: number, textures?: number, lights?: number, frameP95?: number, fps?: number, memory?: {jsHeapMB?: number, geometries?: number}, stalls?: {slowFrames?: number, of?: number, overMs?: number, longTasksPerMin?: number, longestTaskMs?: number}, over?: string[], top?: {byTriangles: {uuid: string, name: string, triangles: number, calls: number}[], byCalls: {uuid: string, name: string, triangles: number, calls: number}[]}, vsync?: {onVsync: boolean, hz: number, say: string}, callsBySource?: {objects: number, otherInView: number, shadows: number, post: number, otherViews: number}}} [sceneBudget]
  *   1.6.0 (mcp-shapes): how heavy the scene is — the Statistics overlay's numbers, the worst tier (green | amber | red |
  *   unknown) on the profile it is judged by, and `over` = each budget past green; a frame time ON the display refresh
  *   (vsync.onVsync) is never judged (mcp-diorama2 27), and `callsBySource` splits the draw calls by where they come from
@@ -121,14 +144,20 @@ export const SCREENSHOT_DEFAULT_SIZE = 768;
 
 /**
  * `waitForEdit` result.
- * @typedef {{changed: true, at: number, ping?: any} | {changed: false, timedOut: true}} TpAgentEditWait  (`ping`: 1.8.0, a new ping woke it)
+ * @typedef {{changed: true, at: number, ping?: any, by?: string, what?: string, changes?: TpAgentChange[]} | {changed: false, timedOut: true, changes?: TpAgentChange[]}} TpAgentEditWait
+ *   (`ping`: 1.8.0, a new ping woke it; 107b H1: `by` / `what` = the newest change in words, `changes` = who changed what since
+ *   `since` or since the wait began, newest first)
+ * @typedef {{by: string, what: string, object?: string, uuid?: string, at: number}} TpAgentChange
  */
 
 /**
  * `screenshot` options.
  * @typedef {object} TpAgentScreenshotOptions
- * @property {'current'|'top'|'front'|'iso'|'focus'|'camera'} [view] default 'iso'; 'camera' looks through the scene camera `uuid`
- *   (its pose, lens and framing aspect — mcp-diorama2)
+ * @property {'current'|'top'|'front'|'iso'|'focus'|'camera'|'uv'} [view] default 'iso'; 'camera' looks through the scene camera `uuid`
+ *   (its pose, lens and framing aspect — mcp-diorama2); 'uv' (108 V1) = the UV view of the object `uuid`, square, on a
+ *   canvas of its own (lastShot().uv says what is in it)
+ * @property {{slot?: number|string, show?: 'texture'|'grid'}} [uv] with view 'uv': the material slot (default 0) and the
+ *   backdrop (the slot's texture, default, or the labelled test grid)
  * @property {string} [uuid] the object to frame (`focus` needs this or `uuids`), or the camera for view 'camera'
  * @property {string[]} [uuids] objects to frame together
  * @property {string|{yaw: number, pitch: number}} [from] the angle around the subject, instead of `view`: front, back, left, right, top, below, iso, or degrees
@@ -158,7 +187,8 @@ export const SCREENSHOT_DEFAULT_SIZE = 768;
  *   a viewer gets `{error, refused: true}`; never throws
  * @property {(cap?: number) => any} snapshot the scene as the assistant sees it (objects, flows, behaviours, joints)
  * @property {() => TpAgentStatus} status
- * @property {(timeoutMs?: number) => Promise<TpAgentEditWait>} waitForEdit resolves on the next scene change
+ * @property {(timeoutMs?: number, opts?: {since?: number}) => Promise<TpAgentEditWait>} waitForEdit resolves on the next scene change
+ *   (107b H1: with `since` (ms) it answers at once when anything changed since then)
  * @property {() => any} lastShot what the last screenshot used: position, target, fov, zoom, width, height, view, subject; or {error}
  * @property {(opts?: TpAgentScreenshotOptions) => Promise<string|null>} screenshot a `data:image/png;base64,…`
  *   frame from a temporary camera (no gizmos, selection or helpers); null in VR or with no renderer

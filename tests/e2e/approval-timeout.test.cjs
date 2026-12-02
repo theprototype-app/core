@@ -141,10 +141,19 @@ h.run(async () => {
 		let pc = null;
 		window.__tp.test.v1.peers.subscribe((v) => (pc = v))();
 		const handlers = {};
-		const conn = { peer: 'newcomer', open: true, on: (e, f) => (handlers[e] = f), close() {}, send() {} };
+		// 107-int-2: close() ends the link the way PeerJS's DataConnection.close() does (open = false, synchronously).
+		// The no-op close() of before left this fake open after the host refused it, and 1.78.1 (f076783b: an inbound
+		// conn that is ALREADY open is adopted at once) then counted it, which turned section 8 red on CI since 24 Nov.
+		const conn = { peer: 'newcomer', open: true, on: (e, f) => (handlers[e] = f), close() { this.open = false; window.__newcomerClosed = true; }, send() {} };
 		pc.peer.emit('connection', conn);
 	});
 	await page.waitForTimeout(500);
+	const gate = await page.evaluate(() => {
+		let pc = null;
+		window.__tp.test.v1.peers.subscribe((v) => (pc = v))();
+		return { closed: window.__newcomerClosed === true, open: pc.openedPeers.has('newcomer'), joined: !!pc.connections?.newcomer };
+	});
+	h.check(gate.closed && !gate.open && !gate.joined, `a dial the host has not answered is closed and never counted or adopted (${JSON.stringify(gate)})`);
 	const after = await approvals(page);
 	h.check(
 		after.length <= bounded.max,
@@ -197,13 +206,14 @@ h.run(async () => {
 		const HARD = s.connectionState.HARD_PEER_CAP;
 		let pc = null;
 		s.peers.subscribe((v) => (pc = v))();
+		const before = [...pc.openedPeers];
 		for (let i = 0; i < HARD - 1; i++) pc.openedPeers.add('full' + i);
 		s.peers.update((v) => v); // the store ticks on every open/close
-		return { HARD, size: s.connectionState.sessionSize(pc), roster: 0 };
+		return { HARD, size: s.connectionState.sessionSize(pc), roster: 0, before };
 	});
 	h.check(
 		capped.size === capped.HARD,
-		`the session counts ${capped.HARD} people from the OPEN connections, self included`
+		`the session counts ${capped.HARD} people from the OPEN connections, self included (size ${capped.size}, open before the seed: ${JSON.stringify(capped.before)})`
 	);
 	await page.waitForTimeout(400);
 	const cardCount = await page.locator('.cxreq-btn.cxreq-editor').count();

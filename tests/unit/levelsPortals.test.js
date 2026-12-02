@@ -8,6 +8,7 @@ import { normalizePortal, normalizeCheckpoint, insideTrigger, portalGeometry, ch
 import { portalTarget } from '../../src/lib/gameLevels/play.js';
 import { normalizeLoading, loadingProgress, packTracker, withLoadingScreen, levelLoading, MIN_MS } from '../../src/lib/gameLevels/loading.js';
 import { noteSceneLoaded, resetPreloads, packPathsOf } from '../../src/lib/gameLevels/preload.js';
+import { beginLoad, progress, endLoad } from '../../src/lib/sceneLoader.js';
 import { upgradeSave, encodeSave, saveKey, SAVE_VERSION, SAVE_CAP } from '../../src/lib/gameLevels/save.js';
 import { normalizeLevelsTable } from '../../src/lib/gameLevels/table.js';
 import { setScenePhysics, scenePhysicsRestore } from '../../src/lib/scenePhysics.js';
@@ -100,6 +101,33 @@ describe('93 LP2 — the loading screen', () => {
 		await withLoadingScreen('Slow', () => new Promise((r) => setTimeout(() => r(true), 220)));
 		expect(seen.includes(true)).toBe(false);
 		off();
+	});
+	it('a build that starves timers still brings the screen up WHILE it runs, with the build\'s progress', async () => {
+		// the object loop yields with scheduler.yield(), whose continuations run ahead of timers: a microtask
+		// yield is the same for a setTimeout, which cannot fire until the loop ends (mac-test-health-3)
+		/** @type {{active: boolean, progress: number, building: boolean}[]} */
+		const seen = [];
+		let building = false;
+		const off = levelLoading.subscribe((s) => seen.push({ active: s.active, progress: s.progress, building }));
+		const hop = async () => {
+			await Promise.resolve();
+			building = true;
+			const job = beginLoad('Cave', 40);
+			for (let i = 0; i < 40; i++) {
+				const until = Date.now() + 10;
+				while (Date.now() < until);
+				progress(job);
+				await Promise.resolve();
+			}
+			building = false;
+			endLoad(job);
+			return true;
+		};
+		expect(await withLoadingScreen('Starved', hop)).toBe(true);
+		off();
+		const during = seen.filter((s) => s.active && s.building);
+		expect(during.length).toBeGreaterThan(0);
+		expect(new Set(during.map((s) => s.progress).filter((p) => p > 0 && p < 1)).size).toBeGreaterThanOrEqual(2);
 	});
 });
 

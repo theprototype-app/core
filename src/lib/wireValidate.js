@@ -172,6 +172,9 @@ export function isKitEntityRow(row) {
 /** a row's id, hash or folder reference @param {unknown} v */
 const shortStr = (v) => typeof v === 'string' && v.length > 0 && v.length <= 128;
 
+/** the longest chat line (the saved history keeps no longer one) */
+export const CHAT_TEXT_MAX = 4000;
+
 /**
  * Per-type shape tests. ABSENT MEANS ALLOW — see the header. Deliberately shallow: this
  * is the difference between "will this throw inside an applier" and "is this message
@@ -179,6 +182,10 @@ const shortStr = (v) => typeof v === 'string' && v.length > 0 && v.length <= 128
  * @type {Record<string, (data: any) => boolean>}
  */
 export const VALIDATORS = {
+	// 64-vector: a parametric geometry edit (a vector shape's record rides it). The applier cleans the
+	// params through the type's own boundary (cleanVector for 'Vector'); this is only the shape
+	geometry: (d) =>
+		isUuid(d.uuid) && typeof d.gtype === 'string' && d.gtype.length > 0 && d.gtype.length <= 32 && (d.params === undefined || (!!d.params && typeof d.params === 'object' && !Array.isArray(d.params))),
 	// 102 M6: a live mesh-paint stroke (a preview; the committed map / meshgeo is the truth)
 	meshpaint: (d) => validMeshPaint(d),
 	meshpaintend: (d) => typeof d.id === 'string' && d.id.length <= 64,
@@ -191,6 +198,12 @@ export const VALIDATORS = {
 	ping: (d) => isPingMessage(d),
 	// 37 R15: a chat history reply — a bounded list (each entry is checked again on merge)
 	chathistory: (d) => isArray(d.messages) && d.messages.length <= 500,
+	// a chat line: text, at most the saved history's own cap (anything else is dropped and counted)
+	sent: (d) =>
+		typeof d.message === 'string' &&
+		d.message.length <= CHAT_TEXT_MAX &&
+		(d.id === undefined || (typeof d.id === 'string' && d.id.length <= 128)) &&
+		(d.at === undefined || Number.isFinite(d.at)),
 	// 48 S2: a sequence document (normalized again on apply) / its delete / the full map
 	seq: (d) => typeof d.id === 'string' && d.id.length <= 64 && !!d.doc && typeof d.doc === 'object' && !Array.isArray(d.doc),
 	// 102 M3: a stamped mark (applyDecalStamp re-checks and clamps every field)
@@ -262,7 +275,12 @@ export const VALIDATORS = {
 	object: (d) => d.element !== undefined && (d.uuids != null || objectJsonVerdict(d.element)),
 	group: (d) => d.uuid !== undefined,
 	duplicate: (d) => isUuid(d.sourceUuid) && isArray(d.uuids),
-	nodes: (d) => isArray(d.nodes) && isArray(d.edges),
+	// 102-int-3: `replaceGraphs` (optional) = object graph ids this message REPLACES whole instead of merging
+	nodes: (d) =>
+		isArray(d.nodes) &&
+		isArray(d.edges) &&
+		(d.replaceGraphs === undefined ||
+			(isArray(d.replaceGraphs) && d.replaceGraphs.length <= 64 && d.replaceGraphs.every((/** @type {any} */ g) => typeof g === 'string' && g.length <= 64))),
 	// 36-sim (found proving B2): graphHash() returns a NUMBER (djb2 >>> 0). Requiring a string
 	// rejected EVERY nodesync since 27-A, so graph drift between peers was never noticed.
 	nodesync: (d) => (typeof d.hash === 'string' || Number.isFinite(d.hash)) && typeof d.count === 'number',
@@ -279,7 +297,9 @@ export const VALIDATORS = {
 		// 36 X6: a contact's OTHER body (a uuid, '' = the ground); older peers ignore it
 		(d.other === undefined || d.other === null || d.other === '' || isUuid(d.other)) &&
 		// 2.0-int: a held-key re-stamp is marked; older peers ignore the field
-		(d.held === undefined || d.held === 1),
+		(d.held === undefined || d.held === 1) &&
+		// 102b-flows: WHICH watched object fired (a many-target selector's member); older peers ignore it
+		(d.obj === undefined || d.obj === null || isUuid(d.obj)),
 	nodedefs: (d) => isArray(d.defs),
 	verts: (d) => isUuid(d.uuid) && isArray(d.indices),
 	meshgeo: (d) => isUuid(d.uuid) && (Array.isArray(d.positions) || d.positions instanceof ArrayBuffer || ArrayBuffer.isView(d.positions)),
@@ -476,6 +496,11 @@ export const VALIDATORS = {
 	// 36-water: `water` / `bubbles` are a plain object or null (the appliers spread nothing
 	// else onto userData)
 	objectParameters: (d) => {
+		// 102b-flows: an object's tags — a short list of short strings, or null (cleaned again on apply)
+		if (d.parameter === 'tags')
+			return isUuid(d.uuid) && (d.tags === null || (isArray(d.tags) && d.tags.length <= 64 && d.tags.every((/** @type {any} */ t) => typeof t === 'string' && t.length <= 200)));
+		// 102b-flows: the object a flow copy came from (a uuid), or null
+		if (d.parameter === 'flowFrom') return isUuid(d.uuid) && (d.flowFrom === null || isUuid(d.flowFrom));
 		if (d.parameter === 'lod') return isUuid(d.uuid) && (d.lod === null || (!!d.lod && typeof d.lod === 'object' && isArray(d.lod.levels)));
 		// 47 T1/T2: splat bytes are raw (ArrayBuffer / typed view) of exactly res² × 4, or null
 		if (d.parameter === 'terrainSplat') {
@@ -524,6 +549,8 @@ export const VALIDATORS = {
 		// null on the wire — images travel as `map`)
 		// 101 F2: a slot list + groups — the schema's verdict here, the field-by-field cleaning in applyMaterials
 		if (d.parameter === 'materials') return isUuid(d.uuid) && materialSetVerdict(d.payload);
+		// 105-slots: `slot` (absent = 0) is a small index on every per-slot message
+		if (d.slot !== undefined && !(Number.isInteger(d.slot) && d.slot >= 0 && d.slot < 256)) return false;
 		if (d.parameter === 'materialParam') return isUuid(d.uuid) && checkMaterialParam(null, d.key, d.value).ok;
 		// 102 M6: "this object only" on a shared material — the peer clones it too
 		if (d.parameter === 'materialUnlink') return isUuid(d.uuid);

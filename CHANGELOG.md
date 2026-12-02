@@ -6,6 +6,394 @@
      rendering, so maintainer notes stay out of the user-facing window. No emoji from
      1.64 on (owner rule: no emoji in the UI); the app strips them from older entries. -->
 
+## 1.89.2 — Library sharing hardening
+
+- Library sharing hardening: files an AI app adds follow your sharing setting.
+- If you use the agent package (@theprototype/agent), update the agent package to 1.89.2.
+
+### Compatibility
+- **Sessions**: a peer on 1.89.1 still joins and works with 1.89.2. **Scene files**: no format change.
+
+## 1.89.1 — Fixes after Play and on phones
+
+- After you leave Play, the object you had selected is selected again with its gizmo on it, ready to move. With nothing selected no gizmo shows; it used to appear at the centre of the scene and could not be moved. <!-- mac-owner-bugs-1dec row 1 (#789) -->
+- A problem report sent from a phone now judges the scene by phone limits. It used to say profile vr and red at a steady 60 frames per second. <!-- row 3 -->
+- Fixed an error ("Cannot set properties of undefined (setting 'scroll')") that could repeat at every switch to another app after a phone brought the tab back with a window open. <!-- row 2 -->
+- Fixed a "ResizeObserver loop completed with undelivered notifications" error the first time the Chat (or another window that starts hidden) opened on a short screen, such as a phone on its side. <!-- row 4 -->
+- Fixed: typing in the AI Assistant chat no longer stops when the Assistant starts working on the scene. You can write your next message while it runs; Enter waits until it is done. <!-- fix-ai-chat-focus (#793) -->
+- dependency update (cross-spawn 7.1.2)
+
+### Compatibility
+- **Sessions**: a peer on 1.89.0 still joins and works with 1.89.1. **Scene files**: no format change.
+
+## 1.89.0 — Walls for every player
+
+### Playing together
+- Fixed: in a shared game, players other than the one whose device runs the level's physics now collide with walls, gates and steps. This had been so since walls in Play were introduced (1.7 / 1.9) and was most visible from 1.64. <!-- mac-play-walls-guest (#719), headline per claude:9 -->
+- Each player now collides with the level on their own device, and moving objects that another player's device simulates block you where you see them. If the player whose device runs the physics leaves, everyone else keeps the level's walls until they leave Play. <!-- mac-play-walls-guest -->
+- **Changed:** a device that is playing now keeps running its own physics even when it is slow; the physics no longer moves to a faster player's device in the middle of Play (it waits until that player leaves Play). Before, a busy phone or a tab left in the background for a few seconds could hand the world away and leave its player walking out of the level. <!-- mac-play-stop-walls (#716), Q1 cost per claude:9 -->
+- If the app has to stop the physics during Play (too slow for this device, or a step that failed), you are held in place instead of walking through every wall, and a card says why, with Resume (or P). Looking around still works. Stopping the simulation yourself in the editor is unchanged. <!-- mac-play-stop-walls -->
+- What a player must know now reaches Play: a guest leaving, the host reloading or coming back, being removed, a game save or load that failed, an error that stopped the game, a paused game with Resume, and a peer's question (control of an object, loading a session). Each shows as one card at a time under the Playing banner, with the same words and buttons as in the editor, on embeds, play links and the play page too. The card never covers the game's own HUD buttons. <!-- mac-play-notices (#717) -->
+- Notices from modules, plugins and scene scripts name their source. <!-- mac-play-notices-2 + mac-play-notices-3 on #717 -->
+- On a slow frame (a busy phone, a throttled tab) a walking player no longer steps over a pickup, checkpoint, portal or sensor without touching it. A dungeon wall also stops a long frame. <!-- mac-walk-sweep (#713) -->
+- **Changed:** a sensor that a player crosses in a single long frame now fires On Enter and then On Exit. Before, a checkpoint or trigger that a slow phone skipped over did not fire at all. <!-- mac-walk-sweep, Q1 = A per claude:9 -->
+- **Changed:** a player who starts inside a floor (by a few centimetres, as on the Tavern's curb) now stands on it at once, instead of rising slowly for about 11 seconds. This applies to walking on a screen and in VR. <!-- mac-sun-creep-2 on mac-shadow-cubes (#718) -->
+- A level hop's loading screen comes up while the level builds and shows its real progress. <!-- mac-test-health-3 (#709) -->
+
+### Characters, legs and machines
+- **Walk on legs**: a body with legs walks. Inspector > Constraints > Add > Walk on legs finds the legs (two-legged characters, and bodies with four, six or eight legs; a rigged model's bones or parts you built) and gives each foot an IK. As a path, a player or physics moves the body, its feet step onto the ground, up slopes and steps and onto moving platforms, and the body rides its feet. A person-sized walker climbs stairs up to about 18 cm (60 % of knee height). Tune stride, step height, step time and tilt; "Same feet for everyone" plants the feet in the same spots on every computer. A Walk on Legs flow node switches it on and off, and Claude can set it up too. <!-- 65-walk (#702) + mac-biped-steps; bipeds named, no Inspector hint, per claude:9 -->
+- **Servos and stroke stops**: a joint can move to an angle. Give it a Servo (Inspector > Constraints) and it turns or slides to the target at its speed and with an ease, and every computer plays the same move. A Stroke stop keeps a piston between its shortest and longest length, so the rod never leaves the barrel. Two new flow nodes, Set Joint Target and Joint Reached Target, and Claude can build both (an excavator arm, for example). <!-- 65-servo (#701) -->
+- Claude can pose a character by joint name: "raise her right arm", "turn his head left", "crouch". Each is one pose, saved with the scene, seen by everyone and undone in one step; a second request changes only the joints it names. It can also put one character's clip on another ("use the knight's walk on the robot") and set up the Locomotion preset (idle, walk and run by speed, jump, fall). <!-- 108-characters -->
+- A prefab of a rigged character keeps its rig, clips, pose and animation states; its copies are the living character. <!-- 108-characters -->
+- **A clip file opens as keys**: Animation window > clip tools > Edit as keys turns a clip (a .tpanim, a pose Claude made, a VRMA or glTF clip, a model's own clip) into keys on that character; the file stays as it was. Move any key and it plays changed for everyone and after a reload. Save as clip file writes the keys to a new "(edited)" .tpanim beside the original. A clip made for another skeleton is refused with the reason, or offers Retarget. <!-- 108-clip-keys -->
+- Edit as keys tells you when people on older versions are in the session: "People on older versions will not see this motion until you save it as a clip file". <!-- 108-clip-keys, int-3 row per claude:9 -->
+- Opening a .tpanim lands in the Animation window with that clip chosen and its clip tools showing, on phones too: double-click it with a character selected, or drop it on a character. <!-- 108-clip-keys -->
+
+### Shapes, textures and shaders
+- **Sweep and loft**: Shape > Sweep along path (a shape along another shape or a Path, with twist and taper) and Shape > Loft through sections (a vase through rings), editable afterwards in the Inspector. Claude can make them and check a build in words: what floats, what is buried, open edges, size against the scene. <!-- 108-loft -->
+- Edit Mesh by voice: loop cut, bridge, solidify, symmetrize, merge by distance, recalculate normals, triangulate and tris to quads. Claude can also line objects up or space them evenly, cut one mesh out of another and merge a group into one mesh; each is one undo step and reaches everyone. <!-- 107b-small -->
+- Claude can see and fix how a texture sits on a model: ask for an object's UV map and you get a picture of it (its texture or a test grid, each piece numbered). "The label on the front is sideways", "flip the picture on this side": it turns, moves, scales or mirrors the mapping of just those faces or pieces, in one undo step. It can also tell you whether parts of a mapping overlap before you paint. <!-- 108-uv -->
+- Claude can show you a shader before it puts it on anything, as a picture on a test sphere; the Shader editor has the same preview in its new Preview tab. It can write your own GLSL for an object and tell you the GLSL any shader graph compiles to. <!-- 108-shaders -->
+- Every shader Claude writes is test-compiled in your tab first. One your graphics driver refuses is never applied, so nobody in the session sees a broken material or a black screen. Whole-scene shaders and post effects still ask the host first. <!-- 108-shaders -->
+
+### Claude in your editor
+- Claude can point at things on your screen instead of sending pictures: an arrow at the lamp, a circle round the table, numbered steps with short notes. Only you see them, they never get in the way of a click, and Clear or Esc takes them away. Each app has a Guide marks switch in Settings > Privacy. <!-- 108-marks + 108-grants-read -->
+- Claude can read the controls in your open panels (their names, states and values) to tell you what to press and where, and ring one control for two seconds to show you. It asks first with a new permission an older "Allow everything" does not cover, and Settings > Privacy lists it with Revoke. Secret fields always read as hidden, and sign-in, account, Settings, consent, publishing, connected apps and payment are never read. It never presses anything. <!-- 108-tree + 108-grants-read -->
+- AI apps connected through the Claude connector can hand a task to your own Assistant (it runs on your AI provider and asks first). A line shows the app, the task and Stop, and the whole task is one undo step. It is never covered by Allow everything. <!-- 108-assistant -->
+- Claude can say who is in the session: person or AI, host, editor, viewer or guest, on a desktop, phone or headset, in which scene, playing or editing, and what they are holding. It only reads; roles, invites and approvals stay yours. <!-- 108-people -->
+- Ask Claude to show a file in the Preview and say "next" or "back" to walk the folder hands-free. It can find where a name is used across your scripts and nodes, and save the code tabs you have open. Find in files stops a search pattern that runs too long ("search stopped, try a plainer pattern") and searches each file's first 256 KB. <!-- 107b-files, int-3 regex ruling -->
+- Scene versions by voice: list them, name one, pin it, go back to one. Claude always asks on your screen before a restore, and with others in the scene everyone accepts it first. It can also rename or copy a scene, replace an object's model while keeping its flows, physics and name, and manage prefabs (tags, folders, rename, updating a prefab together with its copies). <!-- 107b-files -->
+- Scene notes, layers and your view: Claude reads, leaves and answers notes (signed "Claude for <you>") and keeps one "Open tasks" note; lists, makes, renames, recolours, locks and removes layers (hiding one is your screen only); and moves your view ("a bit closer", "turn left", a saved view, wireframe or shaded, grid and snapping) on this device only, where one Back undoes it. <!-- 107b-small -->
+- Claude can record this device's performance for you: start, stop, read what was slow in words, compare two recordings and keep one as a file in your Library (.tpprof files open in the Profiler). While it records, a line names the app, with Stop. The recording stays on this device. Claude's performance recordings are at most 30 s each, at most 6 in 10 minutes, and never while the tab is in the background. <!-- 107b-perf, int-3 rows per claude:9 -->
+- Claude can ask to set quality to low, hold the current level or keep full quality on this device; each asks you first and has Undo. <!-- 107b-perf -->
+
+### Keyboard and number fields
+- Number fields do maths: type `2*(3+1)`, `10-2.5` or `(1+2)/4` in any number box (Inspector, Configure Scene, tool windows, node cards) and press Enter. `+=2`, `-=1`, `*=1.5` and `/=2` change the value that is there, and with several objects selected they change each object's own value. A comma works as the decimal point; maths that does not add up keeps the old value and says "Not a number". <!-- mac-number-maths (#714) -->
+- Configure Scene and the Inspector work by keyboard alone: a row of pills is one Tab stop, the arrow keys move along it and Enter or Space picks; Escape leaves a text field without keeping what you typed; every control shows the focus ring when you move by keyboard. <!-- mac-keyboard-path (#715) -->
+- The rest of the app works the same way: pill rows are one Tab stop in the Shader editor, Explorer view, Profiler, File preview, Export 3D, Recording, People, Touch controls layout and Clip tools; Escape reverts a text field in the node, HUD and Shader editors, the Timeline, Clip tools, Animation states and Settings; every text field shows the focus ring; the colour picker's colour area is one stop (Left / Right saturation, Up / Down brightness); and screen readers hear the Inspector's pill rows as named groups. <!-- mac-keyboard-path-2 (#721) -->
+
+### Performance
+- Shadows cost nothing while nothing moves: a light's shadow is redrawn only when the light, or something near it, changes. On the Tavern starter a still frame drops from 426 to 67 draw calls. While things move, shadowed point lights catch up a few per frame on lower Shadow detail settings. Statistics shows the shadow maps drawn each frame. <!-- mac-shadow-cubes (#718) -->
+- In Play, the sun's shadow is no longer redrawn every frame because of resting physics objects or a slowly moving camera. <!-- mac-sun-creep-2 on #718 -->
+- Faster start in the editor: the object right-click menu and the shape key rows load in the background once the editor is up. The first right-click still opens the menu. <!-- 102-boot-diet-4 (#703) -->
+
+### Changed
+- A read-only connection sees less: its status names only you and how many others are here, and no reply, logs and error messages included, names anyone else. <!-- 107b-int-3 read scope -->
+
+### Fixes
+- The bundled skies now load from our own CDN (cdn.theprototype.app) instead of jsDelivr, so a third-party package size limit can no longer break them. <!-- sky-cdn-own (deploy env VITE_HDRI_BASE) -->
+- On a slow or busy device, a player who started walking the moment Play opened could walk out of the level through walls that had not been built yet. Players now wait until the level's walls exist (usually a second or two; never more than 30 s). <!-- mac-walls-load-hold on #716 / #719 -->
+- A guest joining a shared game could load the physics engine several times at once; on a busy device that could corrupt the guest's walls or crash the tab. It now loads once. <!-- mac-walls-load-hold -->
+- A guest whose host stops the game right as they press Play is no longer left standing. <!-- mac-walls-load-hold -->
+- Test with players: a viewer bot can now enter Play, as a real view-only guest can. <!-- fix/roles-mirror-playmode (#723) -->
+- A page stall is no longer taken for a slow device: the "Physics stopped - too slow" guard counts only the physics' own work. <!-- mac-play-stop-walls -->
+- A walker stepping off a ledge no longer lands inside the ground, and no longer sinks a few centimetres walking on a raised floor. <!-- mac-walk-sweep -->
+- Enter or Space on a focused button over a game HUD pressed the HUD's menu ring instead of the button. <!-- mac-play-notices -->
+- Enter on a button in Export 3D (a format, Cancel) started the export; the arrow keys on the File preview's View / Edit switch jumped to the next file; the Touch controls layout editor could not be reached by keyboard; opening the Explorer could move your keyboard focus to its share question. <!-- mac-keyboard-path-2 -->
+- The Music track menu in Configure Scene, the HUD editor's HUD menu and the Timeline event name had no name for screen readers. <!-- mac-keyboard-path + mac-keyboard-path-2 -->
+- Configure Scene: Lights starts collapsed like the other sections. <!-- mac-test-health-2 (#711) -->
+- Generate 3D model: the window no longer runs off the bottom of a short landscape screen. <!-- mac-test-health-2 -->
+- In Safari, sound could stay silent after the page had been in the background; it now resumes as soon as the page is visible again or on your next click or key press. Copy diagnostics (Settings > About, and the error toast) and Copy picture in the Moment dialog now work in Safari. <!-- mac-safari-fixes-1 (#708) -->
+- The Transfers button shows its offline icon again. <!-- mac-safari (#706) -->
+- After a reload, a character playing a clip file could come back playing one of its applied clips instead. <!-- 108-characters -->
+- The Locomotion preset in the Animation states window is now one undo step. <!-- 108-characters -->
+- A large drawn shape or loft (tens of thousands of triangles) can now be undone after it is made or deleted. <!-- 108-loft -->
+- Inspector > Constraints > Add can add the same kind twice in a row. <!-- 65-walk -->
+- An object moved only by constraint flow nodes (Set Constraint Weight / Target, Set Joint Target) no longer saves or exports its moved pose as its resting one. <!-- 65-servo -->
+- Undoing a model replace that Claude made works, and no longer blocks undoing Claude's step before it. Restoring a saved version while someone else is in the scene used to come undone when the scene re-synced; it is now a load everyone accepts. <!-- 107b-files -->
+
+### For AI agents and developers
+- **Agent contract 1.18.0** (additive, nothing renamed): `edit_shape` mesh operations, align / boolean / convert and `check`; `create_shape` loft; scene notes, layers and view actions; `show {preview}` and `show guide_marks` / `clear_guide_marks`; `files {find, save, replace}`; `scene {versions, label, pin, restore, rename, duplicate}`; `assets {prefab}` modes; `run {record}`, `run {tree, point}` and `run {assistant}`; `set_quality` low / hold / full / restore; `status.sceneBudget` fps, memory and stalls; `where_are_users` people fields (kind, role, device, scene, mode, holding); `screenshot {view: "uv"}` and `set_look` uv_islands / uv_transform; `set_look` shader_preview / shader_code / shader_glsl (app-written shaders compile before they are kept); `animate_parts` pose / joints / apply / locomotion / clip; `rig` kinds walk, servo and stroke. The connector lists its rarer actions with no fields (ask what_can_you_do first), which made the tool list about 8.6 KB (4.5k tokens) smaller with the agent eval no lower; the new actions above add part of that back. The connector lists 37 tools (about 127 KB). <!-- 107b-small 107b-files 107b-perf 107b-tier3 108-tree 108-grants-read 108-marks 108-people 108-uv 108-shaders 108-characters 108-clip-keys 108-loft 108-assistant 65-walk 65-servo; int-3: fill the listing size measured on the union (real Worker catalog) -->
+- status and where_are_users now give the same people list in look-only connections. <!-- int-3 ruling (108-people Q3) -->
+- Modules and plugins: `api.toast(message, actions, { play: true })` shows a notice to a player in Play too; use it for anything a player must read. OPEN-CORE.md updated. <!-- mac-play-notices -->
+- `$lib/numberMaths` is the one parser for number fields (digits, `.` / `,`, `+ - * /` and brackets, 64 characters, no eval); DragRow / PropRow / SliderRow take an optional `onrelative(apply)` for per-object relative edits. <!-- mac-number-maths -->
+- `audioEngine.resumable(state)` is the one rule for a context a resume can lift (suspended, or WebKit's interrupted); `copyDiagnostics()` must be called from the click with nothing awaited before it. <!-- mac-safari-fixes-1 -->
+- Build: 48 fewer build files (the full build lists 853 of its 900-file ceiling, a slim export carries 781 of 850); the build prints its file headroom and warns from 890. <!-- mac-export-file-diet (#720) -->
+- Tests: an e2e suite now always exits non-zero after a failed check (44 suites end with `h.finish(browser)`, and `npm run check:e2e-exit` refuses a bare `browser.close()`); the runner prints a FAIL line when it stops a suite at its 8-minute limit; a desk battery can skip suites that are red on its kind of host for a stated reason, never a silent skip; a skip is never green, and a skip inside the built-app pass is red; the Mac desk runs the built-app pass, real Safari (macOS only) and the Cinematic view suites on its own GPU; three long-red suites are green again. <!-- fix-e2e-exit-codes fix-test-health-1 mac-test-health-2 mac-test-health-2b mac-test-health-3 107b-mac-desk mac-built-app mac-built-app-2 mac-built-app-3 mac-safari mac-cinematic-metal -->
+
+### Compatibility
+- **Scene files**: no format change. Walk on legs, servos and stroke stops are kept as they are by older versions, which show the legs and parts at rest; a sweep or loft travels as a plain mesh an older version shows and keeps. <!-- 65-walk 65-servo 108-loft -->
+- **Sessions**: no new message type. Peers on 1.84 to 1.88 see every UV and shader edit made by Claude. They keep keys made with Edit as keys but do not move bones from them until you save them as a clip file. If an older peer edits a loft's mesh, it becomes a plain mesh for everyone; with an older peer in the session, a loft over about 166,000 triangles is refused with the reason. <!-- 108-uv 108-shaders 108-clip-keys 108-loft -->
+- **Older peers**: a peer on 1.88 joins and plays with 1.89. The wall fix works on each player's own device, so a guest still on 1.88 gets it once they update. <!-- int-3: confirm with a built 1.88 guest on the device lab line -->
+
+## 1.88.1 — Steadier sessions
+
+- Connector calls keep their app's name when several apps are connected.
+
+### Compatibility
+- **Sessions**: a peer on 1.88.0 still joins and works with 1.88.1. **Scene files**: no format change.
+
+## 1.88.0 — Claude works the editors like you do
+
+### Node editors and the HUD
+- **Claude works the node editors like you do**: an AI app (Claude) can unplug a wire, move and tidy the cards, mute, collapse and group nodes and add notes in the Node editor and the Shader editor; put breakpoints on nodes and step through your game in your own Debugger (only on your screen, only while you play); and in the HUD it reads each element's style, lines elements up, duplicates them and shows you the ones it means in your HUD Editor. Everyone in the session sees each change, and one Undo takes a whole step back. <!-- 107b-nodes -->
+
+### Materials and faces
+- Claude can copy a whole material from one object to another in one step: every slot, the textures and their tiling. When the material is shared with copies, the answer says how many objects changed. <!-- 107b-faces + 107b-int-2 -->
+- Ask for texture sizes in metres: "bricks 30 cm tall", "floor tiles half a metre". Claude works out the tiling, and every answer says how big one repeat is. <!-- 107b-faces -->
+- "Put the front of the table on the same wood as its top" moves those faces onto the existing wood slot, and Claude can tell you which faces each material slot covers. Top, bottom, front, back, left and right are the object's own sides. <!-- 107b-faces -->
+
+### Testing your game
+- **Claude can test your game**: it starts and stops Play on your own screen (Play here too, never in VR) and puts your editor view back after; while you play it presses a HUD button, sets a slider, toggle, dropdown or tabs, or clicks an object as a player, and tells you which nodes fired. A press counts for everyone in the session, like your own. <!-- 107b-play -->
+- If you pressed Play yourself, Claude stops it only when you ask. <!-- 107b-int-2, Q7 ruling -->
+
+### Layouts and windows
+- Claude can arrange your whole layout in one step (dock, sidebars, splits, tabs, sizes) and put it back with one Back, manage your saved layouts, maximize floating windows, open the Inspector at a section or filter it, and offers you a button for pop-out windows and full screen (the browser needs your click). <!-- 107b-layout -->
+- Applying a layout while the Code editor has unsaved tabs now asks you first. <!-- 107b-layout, claude:9 -->
+
+### Permissions
+- Two new permissions, each asked on its own the first time: **Start and stop Play for me** and **Press game buttons for me**. Both are listed in **Settings ▸ Privacy** with Revoke; an "Allow everything" answer from an earlier version does not cover them. <!-- 107b-play -->
+
+### Licences
+- Every exported game now carries LICENSES.txt (the engine's MIT licence and the third-party notices) beside CREDITS.txt, and its README says: your game belongs to you; the engine inside is MIT. A new TRADEMARKS.md says the code is MIT and the name, logo and app icons are not; CONTRIBUTING says how contributions (AI-assisted too) are licensed. The copyright line is now 2024-2026 AlexZ005 and contributors. <!-- 109-licence -->
+
+### Fixes
+- Moving every face of a multi-material object back onto its first material (in the UV editor, or by Claude) now actually happens, on your screen and everyone else's; before, nothing changed. <!-- 107b-faces -->
+
+### For AI agents and developers
+- **Agent contract 1.17.0** (additive, nothing renamed): person tools `flow_debug`, `select_hud`, `play_mode` and `press_game` (the connector's `run {debug, play, press}` and `hud {select}`); `update_flow_nodes` disconnect / move / tidy / group / ungroup / muted / collapsed and note nodes; `list_scene {flow, positions}`; `edit_shader` disconnect / move / tidy; `get_material {positions}` and each slot's faces; `edit_hud` duplicate / arrange and `list_hud` styles; `set_material {from}`, faces by `slot` and by direction; `set_uv {tileSize}` and `tileMetres` in every material answer; `show` arrange, layout list / delete, floating maximize, pop-out, full screen and Inspector sections. The connector lists 37 tools (122 KB). <!-- 107b-int-2: 122,144 B / 49,529 tok (sonnet, real Worker catalog) -->
+
+### Compatibility
+- **Scene files**: no format change. **Sessions**: no new message. <!-- 107b-int-2 -->
+
+## 1.87.0 — Claude changes anything by name
+
+### Every setting, by its Inspector name
+- **Objects**: an AI app (Claude) can read every setting of an object the way the Inspector shows it and change any of them by name: a light's cone and shadow softness, locking a crate's rotation, a decal's opacity, one tag added or removed, click-through for a wall. Out of range is refused with the range, never clamped. <!-- 107b-props -->
+- **The scene, cameras and joints**: it can read and change the scene's physics and Play settings (gravity, ground, knock, reach, flying, the playing banner) and asks first, like the sky; add a camera and set its lens and framing, or move it to your view; change a joint after it is made (limits, motor, spring, rope, axis) or remove one joint. <!-- 107b-scene -->
+- Nothing here reaches Settings, your account or anything on the never-touch list. Each call is one undo step. <!-- 107b-int-1 path-table walk -->
+
+### Motion and the Timeline
+- **Rig motion**: a new connector tool, `rig`, sets, reads and removes the constraints of Inspector ▸ Constraints (look at, copy, parent, limit rotation, two-bone IK, chain IK) on a whole object, a child part or a bone: a piston stays aimed at its rod end, a joint turns only between two angles, a leg reaches a point. Every peer solves them itself. <!-- 107b-rig -->
+- **Cutscenes and animation**: it can make and edit cutscenes on the Timeline (shots, clips, sound with captions, events, property keys), animate any whole object with keys and easing, play, stop or loop an object's clips, and read and edit .tpanim clip files (put on, trim, split, join, loop, re-key). <!-- 107b-timeline -->
+- **A .tpanim opens in the Preview**: double-click it with nothing selected (or select it with the Preview pinned). It plays on its own skeleton with its facts; Trim, Split here and Loop it make new clip files. <!-- 107b-timeline -->
+
+### History and permissions
+- **Undo, in words**: Claude can tell you what your undo steps were, who made them and when, and press your own Undo and Redo after asking you once (never over someone else's newer change). While it waits, it can say who changed what. <!-- 107b-history -->
+- **Hand edits you can undo**: changing the environment, the scene physics or an object's name by hand is now one undo step (a slider drag is one step). <!-- 107b-history -->
+- **Allow a look change for the whole session**: when Claude asks to change the sky, the lights, the post effects, the baked light or a look preset, you can answer **This session** or **Always**, and it stops asking for that kind. **Settings ▸ Privacy** lists what you allowed, with Revoke. A guest's assistant still asks the host, who can allow it for the session too. <!-- 107b-grants -->
+- A new kind of permission is always asked on its own: an "Allow everything" answer from an earlier version covers only what it named then. <!-- 107b-int-1 -->
+
+### Fixes
+- Hiding or showing an object that has a behaviour on it (a Script node, for example) no longer turns it back on by itself a moment later, on your screen or anyone else's. <!-- 107b-props -->
+
+### For AI agents and developers
+- **Agent contract 1.16.0** (additive, nothing renamed): `list_scene {describe}` and `update_objects {set}` by path; new tools `rig` and the `timeline` family; `create_objects {kind: "camera"}`, `delete_objects` of `joint:<id>`; `undo_last {preview, history, press, to}`; `wait_for_edit {since}` with `by` / `what` / `changes`; `status {access, openQuestions}`. The connector lists 37 tools (117 KB). <!-- 107b-int-1 -->
+
+### Compatibility
+- **Scene files**: no format change. **Sessions**: no new message. <!-- 107b-int-1 -->
+
+## 1.86.0 — A lighter start
+
+### Faster to start
+- **AI apps start faster and cost less per chat**: the tool list an AI app (Claude) receives at the start of every chat is 40 % smaller. It says what each tool is for; the details of a tool are one call away, read only when needed. <!-- 107-tool-diet #670: 178.6 -> 107.3 KB, 69.7k -> 43.4k measured tokens -->
+- **Faster start in the editor**: the Animation, UV, Shader, HUD and Timeline editors, the mesh toolbox and the AI settings page now load in the background once the editor is up instead of before it: about 120 KB less to download before the editor appears. On Save-Data or a 2G link they load the first time you open them. <!-- 102-boot-diet-3 #664 -->
+
+### For AI agents and developers
+- **Agent contract 1.15.0** (additive, nothing renamed): `what_can_you_do {tool, action}` answers one tool's full description, fields, limits and examples. The connector lists a short form of every tool, and an argument refusal names the field, its type or limit, and that call. <!-- 107-int-2 Q1 -->
+
+### Compatibility
+- **Scene files**: no format change. **Sessions**: no message changed. <!-- 107-int-2 -->
+
+## 1.85.1 — Steadier sessions
+
+- When someone watches your performance live, a notice says so, with **Stop**.
+- A detailed performance recording that someone else asks for starts only after you allow it.
+- Photo requests from other people have a short cooldown.
+- Chat lines have a length limit, and link handling is tighter.
+- The AI assistant's log says whose tab a connected AI app works in.
+
+### Compatibility
+- **Sessions**: a peer on 1.85.0 still joins and works with 1.85.1. **Scene files**: no format change.
+
+## 1.85.0 — AI apps that know your screen
+
+### What an AI app sees and changes in your tab
+- **Every panel by its own name**: an AI app opens, closes, focuses and moves your panels by the names you see (Animation, UV editor, Shader editor, HUD editor, Statistics and Profiler join the list); "Animation" no longer opens the Timeline. It can list every panel with what it holds and whether it is open, visible and in front; open, close and toggle the Dock and the sidebars; move a panel to the dock, a sidebar or a floating window; maximize a docked panel; fold a panel's own sidebars; and apply or save your named layouts. An unknown name opens nothing and lists the real names. <!-- 107-panels #665 -->
+- **What your screen shows and your numbers**: an AI app can read your selection, the object in the Inspector, the graph in the Flow editor, the Shader editor's target, the open Timeline sequence, your view, your device and Quality (and what it lowered by itself), and your Statistics and Profiler figures by their own names. It can compare the scene for Quest, phone and desktop in one table, and take two readings and compare them. <!-- 107-ui-state -->
+- **One question the first time**: the first time an app wants to change your screen it asks once for everything it has not asked yet (panels, view, code): **Always / This time / Only this / No**. Permissions are kept per app. **Settings ▸ Privacy** lists what you allowed, with **Revoke** on each and **Revoke all**. <!-- 107-ui-state -->
+- **Files and selection**: an AI app can rename and move every kind of file in your Explorer (scenes, animations, sounds, videos, pictures, models) without breaking what uses them, show you a file or folder in the Explorer, select objects without moving your view, open the Flow editor on a flow or a node, and highlight code without putting the cursor (or a phone keyboard) up. <!-- 107-select-files #667 -->
+- **Connector fixes**: tiling one material slot no longer moves another, and a slot made for some faces copies their tiling; modelling steps chain (extrude, inset, extrude) and a failed step changes nothing; starting the simulation says which objects became physics bodies; shader answers name the node with a problem and nodes that do nothing; a new HUD screen says where it shows; tool errors reach the AI app with their reasons, never with another person's name, their peer id or a file path. <!-- 107-look-fixes #666; 107-int error scrub -->
+
+### Also
+- The Explorer's **Rename** no longer lets two text files share a name, and deleting some selected objects keeps the rest selected. <!-- 107-select-files scout one-liners -->
+- On a phone, the connector's status judges frame time by the phone's limits, like Statistics. <!-- 107-ui-state P4b -->
+
+### For AI agents and developers
+- **Agent contract 1.14.0** (additive, nothing renamed): `ui_state` and `scene_stats` (connector `run {action: "ui" | "stats"}`), `show` actions `panels` / `layout` and panel states, `show` `reveal` / `select` / `flow`, `files` rename / move for every kind, `set_uv` `shared` and per-slot answers, `edit_shader` `confirmId` / `wait`. No tool is added to the connector's list (two new `run` actions). A look-only connection may use `run` `ui`; `run` `stats` needs one that may make changes, since its `target` switches the person's Statistics. <!-- 107-int -->
+
+### Compatibility
+- **Scene files**: no format change. A scene saved by 1.84 with a texture rotation or slots sharing one image opens looking the same. **Sessions**: no message changed; a peer on 1.84.0 is unaffected. <!-- 107-int uv-rotation-184-compat -->
+
+## 1.84.0 — Vector shapes and 2D scenes
+
+### Vector shapes
+- **Draw vector shapes**: Tools ▸ Draw shapes (Alt+V) draws rectangles, ellipses, stars and polygons with a live corner radius, and pen paths. Fill them with a colour or a gradient, give them a stroke with its own width, join, cap and dash. <!-- 64-vector D1, #652 -->
+- **Combine shapes**: Union, Subtract, Intersect and Exclude, Outline stroke, Inset and Outset, each one undo step. <!-- 64-vector D3 -->
+- **SVG in and out**: drop an .svg on the viewport to import it (scripts, embedded pages and outside links are taken out first), and export shapes as SVG. A path longer than a shape holds (4,000 points) is simplified to fit, and the app says so. <!-- 64-vector row 5; 64-int Q1 -->
+- **Shapes and Paths**: Make Path object turns a shape's outline into a Path, and a Path's Make vector shape draws it as a pen path. <!-- 64-vector one curve -->
+- **Edit shapes after drawing**: pick several points and move them together, nudge with the arrow keys, close or split a path, add and delete points, switch corner and smooth. <!-- 64-vector-edit D5 #655 -->
+- **Snapping, smart guides and align in plane**: points and shapes snap to the grid and to other shapes, guide lines show when points line up, and Align in plane lines shapes up on any wall or floor. <!-- 64-vector-edit -->
+- **Layer order** for flat shapes on one plane: bring forward, send backward, to front, to back (Ctrl+] / Ctrl+[). <!-- 64-vector-edit -->
+- **The pen by finger and in VR**: on a phone, tap for a corner and drag for a curve (two fingers move the camera); in VR, Add ▸ Shapes ▸ Pen puts a drawing sheet in front of you. <!-- 64-vector-edit rows 4-5 -->
+- **Extrude with one drag**: select a shape or a text and drag the arrow on its corner to make it a 3D solid, live for everyone. The solid has clean faces, so Edit Mesh works on it; Bake to mesh turns a shape into a plain mesh. <!-- 64-extrude D7 #657 -->
+
+### 2D scenes
+- **A 2D scene template** that opens in a flat 2D view with its own toolbar: select, pen, shapes, text, extrude and layers. Play starts the game and looks through its 2D camera. <!-- 64-2d D6 #653; 64-int template fix -->
+- **Sprites and flipbooks**: pixel-sharp sprites from your images, sprite-sheet animations that loop, play once or ping-pong, and Play Animation plays them. <!-- 64-2d D4 -->
+- **2D layers with parallax**, and a **Camera Follow 2D** node that follows the player. <!-- 64-2d -->
+- New docs page **Vector shapes and SVG**; the 2D scenes page links its toolbar rows to it. <!-- docs #106 -->
+
+### Also
+- **Solid text** is built the same way as extruded shapes: its sides are smooth instead of faceted. <!-- 64-extrude; 64-int Q2 corner + counter fixes -->
+- Fixed: an orthographic camera preview drew the scene at 1 metre per pixel. <!-- 64-2d -->
+- Fixed: a module's drag in Edit / Interact is aimed at the pointer (it could be aimed at the middle of the screen). <!-- 64-vector-edit playInteract; module-drag A/B vs v1.78.1 + v1.79.0 identical: no module relied on the old ray -->
+
+### For AI agents and developers
+- Agents can draw shapes: `create_shape` gains action `'vector'` (rectangle, ellipse, star, polygon, path, SVG); the in-page tool is `create_vector`. Agent contract 1.13.0 (additive). <!-- 64-vector -->
+- CI: an optional GPU battery on a self-hosted runner. Each job runs in a fresh WSL2 distro that is deleted afterwards, as a single-use just-in-time runner; only the maintainers' own runs, never a fork. Triggered by workflow_dispatch or the gpu-smoke / gpu-battery label. <!-- pc-ci-runner #647; optional, never a required check -->
+
+### Compatibility
+- **Scene files**: vector shapes, solids and sprites are new records; an older version opens them as plain meshes and textured planes, never an error. **Sessions**: a peer on an older version sees vector shapes and solids as plain meshes and sprites as textured planes; it cannot edit a shape's points. <!-- 64 old peers (vector-old-peer, sprite2d-compat, text-extrude-compat vs the v1.83.0 build) -->
+
+## 1.83.0 — Publish your game
+
+### Before you publish
+- **Publish check**: the Publish tab opens with **Before you publish**, a short list of what a visitor would trip over, each with a fix where one exists: the scene is over the 25 MB publish limit (its biggest parts listed), textures over 2048 px (**Shrink to 2048 px**, one undo), a game with no spawn point or one outside the play area (**Start players here**), a key phone players cannot press (**Edit touch controls**), a module visitors cannot get (**Open Modules**), files that are not on this device (**Ask connected people for them**), Script nodes that read random numbers, the clock or storage (**Show the node**), and objects that will not show for players. Warnings never block publishing; **Check again** runs it again. <!-- 63-publish #614 -->
+- **Unpublish and Republish** (hosted app): take a published scene or game down from Your games, the Publish dialog or its own scene page (it asks twice). Its links show a plain "No longer published" page; remixes made earlier keep their credit. **Republish** puts it back on the same link. <!-- 63-publish cloud #494 -->
+
+### Export a game that needs no internet
+- **Exported games play offline**: the zip boots the slim player (not the editor) and carries every pack piece with its LOD files, every module and every sky size the game uses; it sends no reports. A small game's zip is about 13 MB. <!-- 63-export #616 PG1 -->
+- **CrazyGames preset**: their SDK, told when the game loads, plays and pauses; their size limits (50 MB before the game starts, 250 MB, 1,500 files) checked before anything downloads. <!-- 63-export PG3 -->
+- **Checks before the download**: the Export tab shows the same rows as Publish plus the preset's limits (itch.io limits re-checked on 23 Nov). A red row stops the download and says why. **Made for phones too** makes the checks look for touch controls. <!-- 63-export PG2 -->
+- **What weighs what**: after a build the result lists the 15 biggest files and what uses them; press one to select it. <!-- 63-export PG2 -->
+- **Updating an upload**: exporting a game again keeps its zip name and export id, so an upload replaces the old build. <!-- 63-export row 7 -->
+- **Starter Dash**: a new starter game, the smallest complete one, made to try the export presets end to end. <!-- 63-export row 5, scenes #40 -->
+- New docs page **Publish your game**: itch.io and CrazyGames step by step, what the check rows mean, updating an upload, taking a game down. The Publish / Export window points to it the first time it opens. <!-- 63-int -->
+
+### For AI agents and developers
+- `save_scene` answers with `publishCheck` (the same rows, with fix names); publishing and every fix stay the person's press. cloudApi `publishCheck({target?, bundle?, phone?})` (additive). <!-- 63-publish -->
+
+### Compatibility
+- **Scene files**: no format change. **Sessions**: nothing new on the wire.
+
+## 1.82.0 — Curves, sound and many objects
+
+### Animation
+- **Property tracks open as curves on the Timeline**: drag keys and handles, type exact values, copy and paste keys, pick a key mode or an ease preset (overshoot, anticipate, bounce and more). **Add track** gains **Animate a property** for the selected object. Imported cubic animation clips keep their curves in .tpanim. <!-- 102-curves #599 -->
+
+### Sound
+- **Videos and moments carry the scene's own sound**: music, sound effects and instrument sounds, never voices or a microphone ("Scene sound", on by default). A GIF has no sound. <!-- 102b-sound #610 -->
+- **Trim, fade and normalise a sound** in its player window (E, or the scissors button) without changing the file: the setting belongs to the sound in this scene, is shared with the room, saved with the scene and used by sound nodes, timeline clips, the scene music and exports. <!-- 102b-sound #610 -->
+
+### One flow, many objects
+- **Tag objects** in the Inspector, and point one **Object Selector** at every object with a tag, in a group or matching a name (`Star*`). A new **Fired Object** node says which one was clicked or touched. **Give this flow to the selection**, and **update all the copies** from any one of them. <!-- 102b-flows #593 -->
+
+### Look
+- **Water in the Cinematic view**: water surfaces and tank bodies draw with the editor view's look (waves, refraction, depth colour, foam, caustics, reflections), and under the surface the view shows the water's fog, tint and caustics. "Water" no longer appears under "Not shown". In water-heavy scenes the Cinematic view may step its quality down on integrated GPUs. Fluid tanks still draw as their stand-in. <!-- 100-cover-water #642 -->
+- **Contact shadows, this device**: the Preview menu has a new Look group with a Contact shadows switch (Auto / On / Off) and what it costs here. On is for computers: on a phone or a headset On is disabled and says why. When frames run late, contact shadows are the first thing the automatic quality turns off. <!-- 106-contact-switch #660; Quest On stays disabled until a Quest row is measured -->
+
+### Faster start
+- **The editor and the play page load less before they start** (about 265 KB less for the editor and 140 KB less for play, compressed): the face editor, ambient occlusion, What's new, the file preview, and the KTX2 and FBX readers now load the first time you use them. <!-- 102-boot-diet-2 #654: play 1851.4 -> 1709.6 KB, editor 2993.9 -> 2726.9 KB gz on v1.81.0 -->
+
+### For AI agents and developers
+- Agent tools: `update_objects` takes `tags`; `place_sound` and `set_music` take `trim` {start, end, fadeIn, fadeOut, normalize}. Additive: nothing renamed or removed. <!-- 102b-flows, 102b-sound -->
+- Agent eval: load-proof waits, 8 new multiplayer and game tasks, new baseline 18.65 / 23 (v1.72.0, 10 runs). <!-- 2.0-eval2 #601 -->
+- Dependencies: SvelteKit 3.4, @lucide/svelte 1.63. <!-- deps-2026-11 19de5dba -->
+- CI: a page that a multi-page e2e step is not driving now pauses on GitHub runners, and suites that need a real GPU no longer gate the GitHub battery (the desktop and integrator batteries still run them). <!-- #649 -->
+
+### Compatibility
+- **Scene files**: no format change. **Everyone in a session should be on 1.82.0**: an older version ignores tags, so an Object Selector by tag finds nothing on its screen, and it reads curve keys without their handles.
+
+## 1.81.0 — AI apps in your scene, and your room in VR
+
+### Use theprototype from ChatGPT and other AI apps
+- **ChatGPT and other AI apps**: the connector now accepts ChatGPT (developer mode) and any MCP app that signs in with OAuth. The approval page names where it returns, and shows a badge only for Claude's and ChatGPT's own addresses. <!-- 89-apps -->
+- **The tab names the AI app at work**: "ChatGPT connected · this tab", "ChatGPT (connector)" in the log, "ChatGPT opened Explorer". An app the server cannot name reads "An AI app". <!-- 89-apps 104-int -->
+- **Settings ▸ AI** (it was Tools & connections) has two cards: AI inside the app (your key) and AI apps that work in your scene, with **Connected apps** moved there from Account: each app named, **Revoke** per app. <!-- 89-apps -->
+- New docs page: **Use any AI** (which one you need, the steps per app, what works where). <!-- 89-apps -->
+
+### What an AI app can do in your tab
+- **Your files, your screen, your scenes**: with your say-so, an AI app can work with the files in your Explorer (delete goes to Deleted), open a panel, move your view, open code at a line, select things, and open or make another scene. It asks the first time (**Always / This time / No**, switches in **Settings ▸ Privacy ▸ Assistant on your screen**), every change has **Back** or **Undo**, and unsaved changes are saved or kept in Sessions before a scene switch, never dropped. Text it reads from your files is treated as data, not instructions. <!-- 104-show 104-int -->
+- **What is under a point**: the new **probe** tool reads the ground height, slope and surface, and any water's surface and depth (up to 64 points, or a ray). Viewers may use it; it only reads. <!-- 104-world -->
+- **The camera you look through**: "where am I" knows when you look through Preview, a game camera, a sequence shot, Film on your phone or a recording, and a screenshot of what you see uses that camera's framing. An AI app does not move your view while you record or film. <!-- 104-world 104-int -->
+- **Things that float**: an AI app can make things float or sink (material, density, from mass, buoyancy, water drag) and says where the waterline will sit. The Inspector's **Floats** hint reads in metres, with a new **Water drag** slider. <!-- 104-world -->
+- **35 connector tools** (31 before): probe, files, show and scene are new; nothing was renamed or removed. <!-- 104-int -->
+
+### Scan my room (Quest)
+- **Scan my room**: your headset's room setup becomes named, see-through boxes at real size under **My room** (VR menu **Add ▸ Scan my room**, or the Play button menu). No camera image is used or stored. The first time, Quest Browser asks to allow the site. <!-- 104-room-scan -->
+- **Scan again and each wall keeps its name**, and your edits on it, on the same real wall. A wall that is no longer in your room setup keeps its name, and the scan says so ("Wall 3 not found in this scan."). <!-- 104-wall-names -->
+
+### For AI agents and developers
+- **Agent contract 1.12.0**: `files`, `show`, `scene` (a person's own tab and the in-app assistant only; headless agent pages do not list them), `probe`, `where_are_users` `you.through`, `set_physics` `float` / `density` / `buoyancy` / `waterDrag` and its `water` answer. Additive: nothing renamed. <!-- 104-show 104-world -->
+- **Eval** (40 spoken requests, sonnet): 37.5 / 40 with this release's tools, 33 / 40 with 1.75's; no request scored worse. <!-- 104-int -->
+
+### Compatibility
+- **Scene files**: no format change. **In a session with someone on an older version**: a floating setting from this release floats on their screen with the older defaults; My room boxes are ordinary boxes there.
+
+## 1.80.0 — Bisect, smooth subdivide and path select
+
+### Mesh editing
+- **Bisect**: cut a mesh with a flat plane. Two clicks draw it, the gizmo moves and turns it, Apply (or Enter) cuts the picked faces or the whole mesh. Clear the inner or outer side, and fill the opening so a closed model stays closed. Settings ▸ Shortcuts can give it a key. <!-- 99-newops K8 #635 -->
+- **Smooth subdivide**: tick **smooth** under Subdivide, or press Shift+S, to round a shape off as it splits (Catmull-Clark, levels 1 to 3). The picked faces smooth while their border stays put; with nothing picked the whole mesh smooths. Open edges keep their line and textures stay in place. In the Blender style keymap Shift+S is Subdivide, so Smooth subdivide has no key there (give it one in Settings ▸ Shortcuts). <!-- 99-newops K8 #635 -->
+- **Path select**: Ctrl+click picks the shortest path of faces, edges or vertices from your last pick; tick **steps** to count steps instead of length. On touch and in VR, the **Path** toggle does the same. Shift+click still adds a single element. <!-- 99-newops K8 #635 -->
+- **Loop cut**: dragging Position or Cuts shows a yellow line where the cut will land; the cut happens when you let go. While you drag, the previous cut stays visible under the line. Others in the session see the result, not the drag. Typing a value still cuts straight away. <!-- 99-scrub #656 -->
+- **Moving faces on a big mesh** finishes about 3x faster, and the first move on a mesh no longer stalls. <!-- 99-scrub #656: 67k grab commit median 215 -> 70 ms, p95 400 -> 240 ms (PC); Deck row in 99-int-2 STATUS -->
+
+### For AI agents
+- `edit_mesh` gains `subdivide_smooth` (levels) and `bisect` (a point, a direction, clear and fill). `create_shape`'s subdivide now runs the same Catmull-Clark as the editor; its output is unchanged. <!-- 99-newops K8, parity 12/12 -->
+
+### Compatibility
+- **Scene files**: format unchanged; a scene saved here opens in 1.79.0. <!-- 99-int-2 s2: late-joiner-compat vs built 1.79.0 -->
+- **With someone on 1.79.0**: mesh edits reach each other the same way as before; the new tools travel as ordinary mesh edits. <!-- 99-int-2 s2: mesh-commit-two-tree with a 1.79.0 peer -->
+
+## 1.79.0 — Hands-on editing
+
+### Keyboard and gizmo
+- **Keymap presets**: Settings ▸ Shortcuts ▸ Keymap offers ThePrototype (the default), Blender style and Unity / Maya style. Your own key changes always win. <!-- 103-keys -->
+- **Move now, Rotate now, Resize now**: the selection follows the pointer at once; X / Y / Z lock an axis, type a number for an exact amount, Enter keeps it, Esc cancels. In the 3D view, the UV editor and Edit Mesh. No key by default; G / R / Alt+S in the Blender preset. <!-- 103-keys -->
+- **Fly with WASD** always or only while holding the right mouse button, level or where you look (Settings and the viewport menu ▸ View). The Object list and the Explorer take the arrow keys when you bring them forward. <!-- 103-keys -->
+- **New gizmo styles**: All in one, Touch puck (slide, lift, turn and resize with a thumb) and Box. A mouse now gets All in one and a touch screen the Touch puck; Settings ▸ Scene ▸ Gizmo picks another (Separate is the classic), the handle size and which handles show. <!-- 103-gizmo -->
+- **Press a tool again** (1 / 2 / 3 or its button) to step from its handles to all in one, then hidden. Press a tool button and drag to transform at once. <!-- 103-gizmo -->
+
+### Painting and the UV editor
+- **Pen pressure**: a light touch tints instead of painting full colour, and a stroke crossing itself no longer darkens. New Size + opacity mode, brush **Spacing** and **Smoothing** (also when painting on the model). <!-- 103-uv-touch -->
+- **Fingers in the UV editor**: two fingers pinch and pan, **Pen only draws** lets fingers pan after you use a pen, and the wheel or a pinch zooms toward the pointer. <!-- 103-uv-touch -->
+- **UV editor keys**: Select / Box / Lasso / Paint tool keys (W / B / C / P in the Blender preset), Space-drag pans with any tool, and **Shift-drag on empty space now box-selects** (middle-drag still pans). <!-- 103-keys -->
+
+### Touch feedback and vibration
+- **Touch feedback on phones**: a tick as a slider moves, a firmer one at defaults and whole numbers, a pulse when something snaps. Settings ▸ Touch controls ▸ Touch feedback: Off, Light, Medium or Strong, per kind. It replaces Haptic tick and stays quiet in Play. <!-- 103-ui-haptics -->
+- **Games vibrate gamepads and Android phones**, not only Quest controllers: the new **Vibrate** node, a little vibration on Camera Shake, Screen Flash and Hit Pause (switchable), and Vibration settings for players. <!-- 103-haptics -->
+
+### Around the 3D view
+- **One Preview pill** at the top right replaces the Cinematic switch and the budget chip: Preview turns the Cinematic view on, and its menu holds Draw as, Quality, Judge for (several devices at once) and Statistics. <!-- 103-viewbar -->
+- **New Draw as modes**: Wireframe over shaded, Ambient occlusion only, Normals, UV checker and Weights. <!-- 103-viewbar -->
+- **The controls around the 3D view line up** on one grid: one top row, the same distance from the edge everywhere, and the toolbar fills the space between the corner buttons. <!-- 103-hud-align -->
+
+### Materials and textures
+- **Material slots**: Inspector ▸ Material lists an object's slots to rename, reorder, duplicate, remove, switch off or select faces by; every setting edits the slot you tap. Also in the UV editor. <!-- 105-slots -->
+- **Switch material…** copies a preset or CC0 material into a slot, or links it to one already in the scene; Make unique copies it again. <!-- 105-slots -->
+- **A shader per slot** from the Shader editor's slot chip, for one slot or all of them. <!-- 105-slot-shaders -->
+- **Textures from the Explorer**: a folder button on every map row and UV slot opens one picker, or drag an Explorer image onto a map row, the UV canvas or an object (long-press on touch). <!-- 105-textures -->
+- **Noise** in the Image editor (Edit ▸ Noise…, N), and **Fill with noise** on every map row. <!-- 105-noise -->
+
+### Shadows and the Cinematic view
+- **Shadow quality per scene** (Configure Scene ▸ Lights): Off, Basic, Soft or Far, saved with the scene. A computer draws up to Far, a phone Soft, a headset Basic. Older scenes stay Basic. <!-- 106-shadows -->
+- **Reflections and Global light** switches (Auto / On / Off) in Preview ▸ Cinematic view, with their cost on this device; never saved or shared. Baked objects no longer get extra bounce light. <!-- 106-cine-toggles -->
+
+### Faster start
+- About **52 KB less to download** before the first frame: the code-behaviour runtime loads only when a scene or an agent needs it. <!-- 102-boot-diet -->
+
+### For AI agents
+- `set_material` takes `slot`, `slotName`, `slotOff`, `removeSlot` and `noise`; `create_shader`, `assign_shader` and `edit_shader` take `slot`; `set_light` takes `shadowQuality`. <!-- 105, 106-shadows -->
+
+### Compatibility
+- **Scene files**: older scenes open unchanged. A file saved here opens in 1.78.0 with every slot; there an off slot or a slot shader draws the slot's own material, and shadow quality reads Basic. <!-- 103-int-1 vs 1.78.0: material-slots-manage 7a-c, shader-slots 11a/11c, shadow-sync-106 4/6 -->
+- **With someone on 1.78.0**: they see slots but draw off slots and slot shaders as normal materials, a Vibrate node does nothing for them, and they read the shadow quality as Basic: their next sky or light change sets it to Basic for everyone, so set it again once everyone has updated. <!-- 105-slots, 105-slot-shaders, 103-haptics, 106-shadows Q4 -->
+## 1.78.1 — Steadier sessions
+
+- Sessions reconnect by themselves after the host reloads.
+
 ## 1.78.0 — Faster mesh editing
 
 ### Mesh editing on a new core

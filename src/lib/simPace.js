@@ -99,6 +99,33 @@ export function handoffBlocked(holding, lastHeldAt, now) {
 
 // ---- this device's frame time (EMA of rAF deltas) ------------------------------------------
 
+/** mac-play-stop-walls: a frame delta past this, after a normal one, is the page not running (a stall, a hidden
+ * tab coming back), not this device being slow */
+export const FRAME_GAP_MS = 500;
+
+/**
+ * One frame into the EMA. PURE. mac-play-stop-walls: a LONE gap (a delta over FRAME_GAP_MS after one that was
+ * not) is skipped — measured, a 7 s main-thread stall lifted the EMA 137 -> 339 ms and the handoff moved the world
+ * to a peer that was not faster, only not stalled. A device whose every frame is long is still measured: the
+ * second long frame in a row counts.
+ * @param {number} ema the EMA so far (0 = none) @param {number} dt this frame's delta, ms @param {number} prevDt
+ * the previous raw delta (0 = none) @returns {number}
+ */
+export function nextFrameEma(ema, dt, prevDt) {
+	if (ema && dt > FRAME_GAP_MS && !(prevDt > FRAME_GAP_MS)) return ema;
+	const d = Math.min(2000, dt);
+	return ema ? ema * 0.9 + d * 0.1 : d;
+}
+
+/**
+ * Sim seconds one frame feeds the accumulator: the wall gap since the last step, clamped to one feed — after a
+ * 7 s stall the world catches up a quarter second, never seven. PURE. @param {number} gapS @param {number} feed
+ * @returns {number}
+ */
+export function catchUpFeed(gapS, feed) {
+	return Math.min(Math.max(0, gapS), feed);
+}
+
 /** ms per frame on this device, smoothed (0 until measured) */
 export const frameMs = writable(0);
 let ema = 0;
@@ -108,11 +135,13 @@ export function startFrameMeter() {
 	if (meterOn || typeof requestAnimationFrame !== 'function') return;
 	meterOn = true;
 	let last = performance.now();
+	let prevDt = 0;
 	const tick = () => {
 		const now = performance.now();
-		const dt = Math.min(2000, now - last);
+		const dt = now - last;
 		last = now;
-		ema = ema ? ema * 0.9 + dt * 0.1 : dt;
+		ema = nextFrameEma(ema, dt, prevDt);
+		prevDt = dt;
 		frameMs.set(Math.round(ema * 10) / 10);
 		requestAnimationFrame(tick);
 	};

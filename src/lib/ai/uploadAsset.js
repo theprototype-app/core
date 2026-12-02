@@ -74,6 +74,7 @@ export async function uploadAssetTool(args) {
 			kind: type.kind,
 			bytes: bytes.length,
 			folder: filed.folder,
+			sharing: filed.sharing,
 			...(filed.created ? {} : { note: 'the library already had this file' }),
 			...(converted ? { converted: 'cube map (' + converted + ') -> equirectangular .hdr' } : {}),
 			use: uploadUse(type.kind)

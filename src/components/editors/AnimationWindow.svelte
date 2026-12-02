@@ -1,5 +1,6 @@
 <script>
 	import { onLayoutRestore, storedPanelLayout } from '$lib/uiLayoutsCore';
+	import { feelSnap } from '$lib/uiHaptics'; // 103 (H13): snapping touch feedback
 	// Animation window: a keyframe animator for the selected object. DOCKED mode is a
 	// Flow-family tab in the bottom dock; UNDOCKED mode is a floating, resizable
 	// window. Left = the object's clips (the ones it was imported with, then the
@@ -27,7 +28,7 @@
 		bakeAnimations,
 		addMarker, updateMarker, removeMarker
 	} from '$lib/animationPreview';
-	import { showToast, openSceneSection } from '../../stores/appStore.js';
+	import { showToast, openSceneSection, animationRevealClips } from '../../stores/appStore.js';
 	import { showOnionSkin, setOnionSkin } from '$lib/onionSkin';
 	// the clips a model was IMPORTED with are a different system (replicated,
 	// posed from the synced clock) — the window used to ignore them entirely, so
@@ -35,6 +36,7 @@
 	// reachable only from the Inspector.
 	import { animatedObjects, setAnimationState, clipInfo, behaviorOf, restRowsOf } from '$lib/animatedImports';
 	import { openApplyClip } from '$lib/characterUi.js';
+	import { parseNodeChannel } from '$lib/nodeChannel.js'; // 108 clip-keys
 	import ClipToolsPanel from './ClipToolsPanel.svelte'; // 57 M3/M8
 	import Icon from '../ui/Icon.svelte';
 	import HeadDockPop from '../ui/HeadDockPop.svelte'; // uir-polish G2/G3
@@ -79,6 +81,9 @@
 		return target ? activeClip(target.uuid) : null;
 	});
 	const tracks = $derived(anim?.tracks ?? []);
+	// 108 clip-keys: the active clip holds keys on the model's joints / parts (Edit as keys made it, or it will)
+	const nodeKeyed = $derived(tracks.some((t) => !!parseNodeChannel(t.channel)));
+	let savingKeys = $state(false);
 	const authoredClips = $derived.by(() => {
 		$animations;
 		return target ? clipList(target.uuid) : [];
@@ -845,6 +850,8 @@
 				...((scaling || dv !== null) && !s.stepped ? { v: value } : {})
 			};
 		});
+		// 103 (H13): a key dragged on the snap grid feels each grid step it lands on
+		if (!scaling && snapMode !== 'off' && moves.length) feelSnap(move, moves[0].t);
 		// keys re-sort as they pass one another; moveKeys reports where each one
 		// LANDED, which is the only reliable identity once two of them share a time
 		const landed = moveKeys(target.uuid, moves);
@@ -964,12 +971,17 @@
 	// swallows pointermove/up mid-gesture, so these live on `window` like every
 	// other drag in the app.
 	let scrubbing = false;
+	/** the current scrub, for its touch feedback (a new object per scrub) */
+	let scrubFelt = {};
 	function scrubAt(/** @type {number} */ clientX) {
 		if (!target || !plotEl) return;
 		const r = plotEl.getBoundingClientRect();
 		// the playhead lands on the snap grid too: a frame grid you can scrub off is
 		// not a frame grid, and it showed times no key could ever sit on
-		scrub(target.uuid, snapT(Math.max(0, Math.min(duration, xt(clientX - r.left)))));
+		const t = snapT(Math.max(0, Math.min(duration, xt(clientX - r.left))));
+		// 103 (H13): a scrub on the snap grid feels each step (scrubFelt is one per scrub)
+		if (snapMode !== 'off') feelSnap(scrubFelt, t);
+		scrub(target.uuid, t);
 	}
 	/**
 	 * Starts a scrub when the press lands in the ruler BAND. It listens on the whole
@@ -1000,6 +1012,7 @@
 		if (y <= RULER_H) {
 			e.preventDefault();
 			scrubbing = true;
+			scrubFelt = {};
 			scrubAt(e.clientX);
 			window.addEventListener('pointermove', rulerMove);
 			window.addEventListener('pointerup', rulerUp);
@@ -1073,6 +1086,16 @@
 	// showhide-v8 (owner 2026-11-09): on a wider body the two side panes hide behind ARROW handles like every other
 	// tabbed window (per device; a phone-narrow body keeps its pane switch, the header model)
 	let listOpen = $state(readPanelOpen('animationListOpen', true));
+	// 108 clip-keys: a clip just opened on a model shows the clip pane (where Edit as keys is), on a phone too —
+	// this session only; the person's own open / closed choice is not rewritten
+	$effect(() => {
+		const at = $animationRevealClips;
+		if (!at || Date.now() - at > 5000) return;
+		untrack(() => {
+			listOpen = true;
+			phonePane = 'list';
+		});
+	});
 	let keyOpen = $state(readPanelOpen('animationKeyOpen', true));
 	// a coarse pointer (a finger) gets invisible hit areas around keys and easing handles: an
 	// 8px diamond is a mouse target. Rendered only for touch, so the desktop DOM is unchanged.
@@ -2184,6 +2207,28 @@
 							onpointermove={doClipsResize}
 							onpointerup={endClipsResize}
 						></div>
+						<!-- 108 clip-keys: keys on the model's joints / parts back into a NEW clip file beside the one they came from -->
+						{#if nodeKeyed && target}
+							<button
+								id="keys-to-clip"
+								class="ui-button-quiet mx-2 mb-1 inline-flex items-center gap-1 text-accent-text"
+								disabled={savingKeys}
+								title={anim?.source
+									? 'Write these keys to a new .tpanim beside "' + anim.source.name + '" (that file is not changed) and add it to the clips of "' + (target.name || 'the model') + '"'
+									: 'Write these keys to a new .tpanim clip file and add it to the clips of "' + (target.name || 'the model') + '"'}
+								onclick={async () => {
+									if (!target || savingKeys) return;
+									savingKeys = true;
+									try {
+										const m = await import('$lib/tpanim/clipEdit.js');
+										const r = await m.saveKeysAsClip(target.uuid);
+										if (r && 'error' in r) showToast(r.error);
+									} finally {
+										savingKeys = false;
+									}
+								}}><Icon name="save" size={16} aria-hidden="true" /> Save as clip file</button
+							>
+						{/if}
 						<!-- 57 M12: keys on a PART of a model become one clip FILE on the model (node-name .tpanim) -->
 						{#if partOf}
 							<button

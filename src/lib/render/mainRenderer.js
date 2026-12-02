@@ -1,4 +1,4 @@
-// 101 F3 — THE MAIN RENDERER, MADE IN ONE PLACE (a leaf: three + the WebGL 2 probe only).
+// 101 F3 — THE MAIN RENDERER, MADE IN ONE PLACE (a leaf: three, the WebGL 2 probe and ./shadowUpdates.js only).
 //
 // Before this file the main view's renderer was threlte's DEFAULT (a `new WebGLRenderer` inside
 // @threlte/core's renderer context) and its settings were spread over ~8 files: the shadow map type
@@ -18,6 +18,7 @@
 // Everything else a renderer needs (render targets, readbacks, the thumbnail renderer) lives in
 // ./renderTargets.js and ./offscreen.js; `disposeRenderer()` in ./index.js releases all of it.
 import * as THREE from 'three';
+import { installShadowUpdates } from './shadowUpdates.js';
 
 export { probeWebGL2 } from './webgl2Probe.js';
 
@@ -39,6 +40,8 @@ let main = null;
  */
 export function createMainRenderer(canvas, opts = {}) {
 	const renderer = new THREE.WebGLRenderer({ canvas, ...MAIN_RENDERER_OPTIONS, ...opts });
+	// mac-shadow-cubes: a shadow map redraws only when something it shows changed (./shadowUpdates.js)
+	installShadowUpdates(renderer);
 	main = renderer;
 	return renderer;
 }

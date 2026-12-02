@@ -654,6 +654,39 @@ export default {
 			card: 'TimelineSeqNode',
 			// no pulled value: consumers read this node's trigger log (a stamp-edge source)
 			eval: null
+		},
+		{
+			// 65-servo: command one of the object's SERVO constraints (Inspector > Constraints): a joint
+			// turns to `value` degrees (a slide to `value` m) at the servo's speed, or this node's. LOCAL
+			// on every peer from the replicated graph: a wired trigger starts the move at its shared
+			// stamp (peers agree to the frame); unwired, a changed value starts it when the peer sees it
+			// (they agree once it settles: the Tween `open` rule). Nothing is sent, nothing is saved.
+			type: 'jointtarget',
+			label: 'Set Joint Target',
+			defaults: { constraint: '', value: 45, speed: 0 },
+			inputs: ['trigger'],
+			inputLabels: { trigger: 'trigger — move now (unwired: follows the value)' },
+			params: [
+				{ key: 'constraint', kind: 'text', label: 'servo', doc: 'which servo: its number in Inspector > Constraints, or empty = the first servo' },
+				{ key: 'value', kind: 'range', min: -180, max: 180, step: 1, label: 'target', doc: 'degrees from the rest pose (a slide: metres)' },
+				{ key: 'speed', kind: 'range', min: 0, max: 360, step: 1, doc: 'degrees (or metres) a second; 0 = the servo\'s own' }
+			],
+			note: 'An excavator boom: On Key Press into trigger, target 40.',
+			sockets: { out: 'effect', in: { trigger: 'event', value: 'number', speed: 'number' } },
+			card: 'AnimationNode'
+		},
+		{
+			// 65-servo: pulses when a servo's move ENDS (it reached its target, or sits at a stroke stop
+			// while the move runs out). Fired LOCALLY on every peer, the animfinished reasoning: each
+			// derives the same arrival time from the same command and the shared clock, and the pulse
+			// is stamped with that time, so peers agree on it.
+			type: 'jointreached',
+			label: 'Joint Reached Target',
+			defaults: { constraint: '', pulse: 0.3 },
+			params: [{ key: 'constraint', kind: 'text', label: 'servo', doc: 'which servo: its number in Inspector > Constraints, or empty = any servo on the object' }],
+			sockets: { out: 'event' },
+			card: 'AnimationNode',
+			eval: shared.evalPulseWindow
 		}
 	]
 };

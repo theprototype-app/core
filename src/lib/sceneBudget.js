@@ -1,6 +1,7 @@
 import { writable, get } from 'svelte/store';
 import { objectsGroup, globalRenderer, globalScene, globalCamera } from '../stores/sceneStore';
 import { coarsePointer } from './inputDevice';
+import { shadowUpdateStats } from './render/shadowUpdates.js';
 
 // 26-A (roadmap 26 sections 2 and 3) — WHAT THE SCENE COSTS, AND WHETHER THAT IS A LOT.
 //
@@ -342,6 +343,16 @@ function percentile(sorted, q) {
 	if (!sorted.length) return null;
 	const index = Math.min(sorted.length - 1, Math.max(0, Math.ceil(q * sorted.length) - 1));
 	return sorted[index];
+}
+
+/** 107b R1: a frame this long is a stall (the Profiler's STALL_MS, perf/tpprof.js) */
+const STALL_FRAME_MS = 100;
+
+/** 107b R1: how many frames of the ring were stalls @returns {{slow: number, of: number}} */
+export function slowFrameCount() {
+	let slow = 0;
+	for (const ms of frames) if (ms > STALL_FRAME_MS) slow++;
+	return { slow, of: frames.length };
 }
 
 /** p50 / p95 / p99 over the ring. PURE given the ring. */
@@ -807,6 +818,8 @@ function sample() {
 		longestTask: Math.round(tasks.longest),
 		longTasksAvailable: !!longTaskObserver,
 		heap,
+		// mac-shadow-cubes: shadow maps three drew in the last finished frame (0 in a scene nobody is changing)
+		shadowMapsDrawn: shadowUpdateStats().drawnLastFrame,
 		...extra
 	};
 	sceneMetrics.set(metrics);
@@ -913,6 +926,14 @@ export function sampleSceneMetrics() {
 	return get(sceneMetrics);
 }
 
+/** 107: is this device judged as a phone (qualityGovernor's verdict, which it hands over at load: it imports this
+ * module, so this one cannot import it). The Statistics window and the footer dot judge a phone by its own limits. */
+let phoneDevice = false;
+/** @param {boolean} on */
+export function setPhoneDevice(on) {
+	phoneDevice = !!on;
+}
+
 /**
  * mcp-shapes: the scene budget an agent's status carries — the numbers the Statistics overlay reads, compact: the
  * worst tier (green | amber | red, or unknown before a frame was measured), the profile it is judged on (desktop | vr)
@@ -931,7 +952,8 @@ export function agentBudgetReport(given, frames) {
 		metrics = { ...metrics, triangles: metrics.sceneTriangles };
 		if (!(metrics.calls > 0)) metrics.calls = null;
 	}
-	const profile = metrics.profile === 'vr' ? 'vr' : 'desktop';
+	// 107: the profile the person's Statistics window uses (a phone by its own limits, not the headset's)
+	const profile = phoneDevice ? 'phone' : metrics.profile === 'vr' ? 'vr' : 'desktop';
 	// mcp-diorama2 (27): a frame time that IS the display's refresh is the display's cap, not the scene: it never makes
 	// the scene amber or red (a 60 Hz panel draws a steady 16.7 ms whatever the scene)
 	const v = idle ? null : vsyncVerdict(frames ?? (given ? null : frameStats()));
@@ -942,6 +964,19 @@ export function agentBudgetReport(given, frames) {
 		const v = metrics[key];
 		if (typeof v === 'number' && Number.isFinite(v)) out[key] = key === 'frameP95' ? Math.round(v * 10) / 10 : v;
 	}
+	// 107b R1 (107b-perf): fps, memory and stalls, the Statistics window's own lines (fps = the median frame)
+	if (!idle && typeof metrics.fps === 'number' && metrics.fps > 0) out.fps = metrics.fps;
+	const memory = {
+		...(typeof metrics.heap === 'number' && metrics.heap > 0 ? { jsHeapMB: Math.round(metrics.heap / 1048576) } : {}),
+		...(typeof metrics.geometries === 'number' ? { geometries: metrics.geometries } : {})
+	};
+	if (Object.keys(memory).length) out.memory = memory;
+	const ring = given ? null : slowFrameCount();
+	const stalls = {
+		...(ring && ring.of ? { slowFrames: ring.slow, of: ring.of, overMs: STALL_FRAME_MS } : {}),
+		...(metrics.longTasksAvailable !== false && typeof metrics.longTasks === 'number' ? { longTasksPerMin: metrics.longTasks, longestTaskMs: metrics.longestTask ?? 0 } : {})
+	};
+	if (Object.keys(stalls).length) out.stalls = stalls;
 	const over = budgetRows(judged, profile)
 		.filter((r) => r.tier === 'amber' || r.tier === 'red')
 		.map((r) => r.key + ' ' + r.tier + ' (' + r.value + ', green up to ' + r.green + ')');
@@ -977,15 +1012,25 @@ export function agentBudgetReport(given, frames) {
 	return out;
 }
 
-/** One line per budget, for the diagnostics bundle (audit H4). */
+/**
+ * One line per budget, for the diagnostics bundle (audit H4) and the problem report.
+ * 1.89.1 (owner report, 1 Dec 2026): it judges the device the way the Statistics window and the footer dot do. It
+ * used to skip the phone verdict, so a phone (a coarse pointer = the sample's 'vr') was held to a headset's 11-14 ms
+ * and a steady 60 fps read "profile vr, tier red". And a frame time that IS the display's refresh is the display's
+ * cap, never the scene's amber or red (agentBudgetReport's rule): the row keeps its value, unjudged, and `display`
+ * says why.
+ */
 export function budgetSummary() {
 	const metrics = get(sceneMetrics);
-	const profile = metrics.profile === 'vr' ? 'vr' : 'desktop';
+	const profile = phoneDevice ? 'phone' : metrics.profile === 'vr' ? 'vr' : 'desktop';
+	const v = vsyncVerdict(frameStats());
+	const judged = v?.onVsync ? { ...metrics, frameP95: null } : metrics;
 	return {
 		profile,
-		tier: worstTier(metrics, profile),
+		tier: worstTier(judged, profile),
 		metrics,
-		budgets: budgetRows(metrics, profile).map((r) => ({ key: r.key, value: r.value, tier: r.tier })),
+		budgets: budgetRows(judged, profile).map((r) => ({ key: r.key, value: metrics?.[r.key] ?? null, tier: r.tier })),
+		...(v?.onVsync ? { display: v.say } : {}),
 		wire: wireStats().rows.slice(0, 12)
 	};
 }

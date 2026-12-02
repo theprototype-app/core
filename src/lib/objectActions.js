@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { handleSet, noteHiddenByTool } from './gizmo/gizmoPrefs';
 import { showConfirm } from './confirmDialog.js';
 import { get } from 'svelte/store';
 import { motionMs } from './motion'; // 53 A5
@@ -8,7 +9,7 @@ import { offerUndo } from './undoToast'; // 37 R25 (a leaf)
 import { cascadeJointDeletes, copyJointsWithin } from './joints';
 import { createGroup } from './geometries.svelte';
 import { withWireBatch } from './wireBatch'; // 37 R1: a set's edit = ONE replicated batch
-import { suspendAnimation, resumeAnimation, parkAnimatedAtBase } from './flowRuntime';
+import { suspendAnimation, resumeAnimation, parkAnimatedAtBase, setBaseVisible } from './flowRuntime';
 import {
 	objectsGroup,
 	TControls,
@@ -24,7 +25,8 @@ import {
 	isLocked,
 	cameraClaim, pokeScene } from '../stores/sceneStore';
 import { attachMultiPivot, releaseMultiPivot, hasCustomOrigin, pivotPose, setPivotOrigin } from './multiTransform';
-import { focusTargetFace, faceEditObject, hideElementSelection, restoreElementSelection } from './faceEdit';
+import { faceEditObject } from './faceEditState';
+import { faceEditNow } from './faceEditLazy';
 import { focusTargetVertex, editingObject, hideVertexSelection, restoreVertexSelection } from './meshEdit';
 import {
 	peers,
@@ -50,6 +52,7 @@ import { phoneShell } from './ui/phoneShell.js';
 import { desktopSpawn, spawnEyePose } from './playSpawn'; // 30b P4 (+ vrOnly: core-games)
 // D2: a LEAF (svelte stores + THREE), so a static import here closes no cycle
 import { shareDuplicatedMaterials, linkMaterials } from './materialSharing';
+import { slotIdsOf, ownOf } from './slotDraw.js'; // 105-slot-shaders: a copy keeps its slot ids (a leaf)
 import { applyFlowPathTo } from './sim/flowPathObject.js'; // 36-fb F24 (a three leaf)
 import { applyTextPathTo, bumpTextTurn } from './textPathObject.js'; // 64 D2 (a three leaf)
 import { markConstraintsDirty } from './rig/constraintHub.js'; // 102 M7 (the solver loads on first use)
@@ -193,6 +196,69 @@ export function lastSelectionMemory() {
 	return lastSelection;
 }
 
+/**
+ * THE ONE ATTACH DECISION: where the gizmo sits for a selection that is already in the stores (Interact, sculpt
+ * and a viewer's shared objects stand with none; one plain object takes it directly; an object with its own
+ * origin, or a set, takes the pivot). Shared by a selection being made and by a gizmo being made again.
+ * @param {any} controls @param {any} group @param {string[]} clean @param {any} primary @param {boolean} [quiet]
+ */
+function seatGizmo(controls, group, clean, primary, quiet = false) {
+	// viewer perms: selecting/inspecting a shared object is fine, but deny the
+	// move gizmo unless every object in the set is editable by the local user
+	// (their own local-only objects, or anything for editors/admins).
+	const editable = clean.every((/** @type {any} */ uuid) => canEditObject(group.getObjectByProperty('uuid', uuid)));
+	if (get(editorMode) === 'interact') {
+		// 30 P1: INTERACT hands the scene to the player-style input, so a selection
+		// made from the object list (or kept from Edit) stands with no gizmo — a
+		// seated gizmo would take the next press on the object and move it instead
+		releaseMultiPivot();
+		controls.detach();
+	} else if (get(gizmoSuppressed)) {
+		// sculpt mode: selection (and its lock) stand, but no gizmo — the
+		// SculptToolbar toggle re-attaches explicitly when the user opts in
+		releaseMultiPivot();
+		controls.detach();
+	} else if (!editable) {
+		releaseMultiPivot();
+		controls.detach();
+		if (!quiet) warnViewerReadOnly();
+	} else if (clean.length === 1) {
+		// 17-D: an object carrying its own ORIGIN gets the pivot, so rotate and
+		// scale happen about the point the user placed. attachMultiPivot declines
+		// for a plain object, which then attaches directly exactly as before.
+		if (!attachMultiPivot(clean)) {
+			releaseMultiPivot();
+			controls.attach(primary);
+		}
+	} else {
+		attachMultiPivot(clean);
+	}
+}
+
+/**
+ * 1.89.1 (owner, 1 Dec 2026): the gizmo is UNMOUNTED for Play and for VR and made again afterwards, and a new
+ * TransformControls sits on its own empty group at the origin with nothing under it ("a dummy I cannot move").
+ * Scene calls this for every new one: it takes the selection that still stands (Play never changes it), where
+ * the objects are now and without the ones that are gone; nothing selected = no gizmo at all. An element pick of
+ * Edit Mesh seats its own proxy on the next pick, so there the gizmo only stands down.
+ */
+export function reseatGizmo() {
+	/** @type {any} */
+	const controls = get(TControls);
+	if (!controls || get(isVRMode)) return;
+	// a new one starts on Move whatever the toolbar says
+	const mode = get(transformMode);
+	if (mode && controls.mode !== mode) controls.setMode?.(mode);
+	const group = get(objectsGroup);
+	const clean = get(selectedObjects).filter((/** @type {any} */ uuid) => group?.getObjectByProperty('uuid', uuid) && !heldByOther(uuid));
+	if (!clean.length || get(editingObject) || get(faceEditObject)) {
+		releaseMultiPivot();
+		controls.detach();
+		return;
+	}
+	seatGizmo(controls, group, clean, group.getObjectByProperty('uuid', clean[clean.length - 1]), true);
+}
+
 /** Make a uuid set the current selection. Primary = last entry.
  * @param {string[]} uuids @param {boolean=} openProperties */
 export function applySelectionSet(uuids, openProperties = false) {
@@ -219,38 +285,7 @@ export function applySelectionSet(uuids, openProperties = false) {
 	}
 	const primary = group.getObjectByProperty('uuid', clean[clean.length - 1]);
 	selectedObject.set(primary);
-	if (controls && !get(isVRMode)) {
-		// viewer perms: selecting/inspecting a shared object is fine, but deny the
-		// move gizmo unless every object in the set is editable by the local user
-		// (their own local-only objects, or anything for editors/admins).
-		const editable = clean.every((/** @type {any} */ uuid) => canEditObject(group.getObjectByProperty('uuid', uuid)));
-		if (get(editorMode) === 'interact') {
-			// 30 P1: INTERACT hands the scene to the player-style input, so a selection
-			// made from the object list (or kept from Edit) stands with no gizmo — a
-			// seated gizmo would take the next press on the object and move it instead
-			releaseMultiPivot();
-			controls.detach();
-		} else if (get(gizmoSuppressed)) {
-			// sculpt mode: selection (and its lock) stand, but no gizmo — the
-			// SculptToolbar toggle re-attaches explicitly when the user opts in
-			releaseMultiPivot();
-			controls.detach();
-		} else if (!editable) {
-			releaseMultiPivot();
-			controls.detach();
-			warnViewerReadOnly();
-		} else if (clean.length === 1) {
-			// 17-D: an object carrying its own ORIGIN gets the pivot, so rotate and
-			// scale happen about the point the user placed. attachMultiPivot declines
-			// for a plain object, which then attaches directly exactly as before.
-			if (!attachMultiPivot(clean)) {
-				releaseMultiPivot();
-				controls.attach(primary);
-			}
-		} else {
-			attachMultiPivot(clean);
-		}
-	}
+	if (controls && !get(isVRMode)) seatGizmo(controls, group, clean, primary);
 	// one lock message covers the whole set (receivers replace this peer's set)
 	// 80a K3: each uuid carries the moment we took it (`ats`), which is what settles two peers selecting at once
 	if (peer) {
@@ -454,10 +489,21 @@ export function setTransformMode(mode) {
 	}
 	const same = get(transformMode) === mode;
 	const isEditProxy = !!(object?.userData?.isFaceProxy || object?.userData?.isVertexProxy);
+	// 103 H7 row 8 — THE TRIPLE SWITCH: a repeat press on the active tool steps that tool's handles ->
+	// all in one -> hidden (the hide below, as before) -> that tool's handles. A different tool always
+	// lands on its own handles. Targets whose tools restrict the gizmo (scatter, spline, LOD) have no
+	// all-in-one and keep the old two-step.
+	const allInOne = !!object && !object.userData?.isScatterProxy && !object.userData?.isSplineProxy && !object.userData?.isLodLevelProxy;
+	if (!same) handleSet.set('tool');
+	else if (object && !vr && allInOne && get(handleSet) === 'tool') {
+		handleSet.set('all');
+		return;
+	}
 	if (same && object && !vr) {
+		noteHiddenByTool();
 		if (isEditProxy) {
 			// the element selection goes with the gizmo, remembered in the session
-			if (get(faceEditObject) && object.userData.isFaceProxy && hideElementSelection()) return;
+			if (get(faceEditObject) && object.userData.isFaceProxy && faceEditNow()?.hideElementSelection()) return;
 			if (get(editingObject) && object.userData.isVertexProxy && hideVertexSelection()) return;
 			// a proxy with nothing to hide just keeps its mode (163)
 		} else {
@@ -469,8 +515,9 @@ export function setTransformMode(mode) {
 		}
 	}
 	if (!object && !vr) {
+		noteHiddenByTool(); // row 8: what a tool press brings back shows that tool's handles
 		// restore: an edit session's hidden elements first, then the object memory
-		if (get(faceEditObject) && restoreElementSelection()) {
+		if (get(faceEditObject) && faceEditNow()?.restoreElementSelection()) {
 			controls?.setMode(mode);
 			transformMode.set(mode);
 			return;
@@ -520,6 +567,10 @@ export function selectionUuids() {
 /** Delete a specific set of objects by uuid (replicated + undoable). @param {string[]} uuids */
 export function deleteObjectsByUuid(uuids) {
 	if (!uuids.length) return 0;
+	// 107 (scout): deleting SOME objects keeps the rest of the selection (it used to clear all of it). The gizmo
+	// lets go first (it may hold a doomed object); what is still in the scene afterwards is selected again.
+	const gone = new Set(uuids);
+	const keep = get(selectedObjects).filter((/** @type {string} */ u) => !gone.has(u));
 	deselectObject();
 	/** @type {any} */
 	const peer = get(peers);
@@ -536,6 +587,8 @@ export function deleteObjectsByUuid(uuids) {
 			if (peer) peer.send({ type: 'delete', uuid, peerId: peer.peer.id });
 		}
 	});
+	// a kept member that was INSIDE a deleted object left with it: applySelectionSet drops what is not in the scene
+	if (keep.length) applySelectionSet(keep, false);
 	pokeScene();
 	return uuids.length;
 }
@@ -640,10 +693,28 @@ function collectTree(object, list = []) {
  */
 function detachMaterials(clone) {
 	collectTree(clone).forEach((node) => {
+		// 105-slot-shaders: a slot list's copy keeps its slot IDS (a clone mints a new material uuid, which IS a
+		// slot's id unless one is written): each peer clones on its own, so only a written id agrees across the
+		// session — and the copy's slot shaders (`<uuid>/<slotId>`) need that
+		const ids = Array.isArray(node.material) && node.material.length > 1 ? slotIdsOf(node.material.map(ownOf)) : null;
 		if (node.material)
 			node.material = Array.isArray(node.material)
 				? node.material.map((/** @type {any} */ m) => m.clone())
 				: node.material.clone();
+		if (ids)
+			node.material.forEach((/** @type {any} */ m, /** @type {number} */ i) => {
+				m.userData.slot = { ...(m.userData.slot ?? {}), id: ids[i] };
+			});
+		// 105-slots LINK: a copy is a working copy — its slots leave any shared-material link (both sides of a duplicate
+		// run this, so every peer agrees)
+		for (const m of Array.isArray(node.material) ? node.material : node.material ? [node.material] : []) {
+			if (m?.userData?.slot?.link) {
+				const slot = { ...m.userData.slot };
+				delete slot.link;
+				if (Object.keys(slot).length) m.userData.slot = slot;
+				else delete m.userData.slot;
+			}
+		}
 		// own geometry so vertex edits on the copy don't deform the original
 		if (node.geometry) node.geometry = node.geometry.clone();
 	});
@@ -949,6 +1020,13 @@ registerHistoryKind('props', (entry, state) => {
 		else delete object.userData.fluid;
 		if (peer) peer.send({ type: 'objectParameters', parameter: 'fluid', uuid: entry.uuid, fluid: state.fluid ?? null });
 	}
+	for (const key of ['sprite', 'layer2d']) {
+		// 64-2d: a sprite's settings / a group's 2D layer block (sprite2d/spriteActions is the write path)
+		if (!(key in state)) continue;
+		if (state[key]) object.userData[key] = state[key];
+		else delete object.userData[key];
+		if (peer) peer.send({ type: 'objectParameters', parameter: key, uuid: entry.uuid, [key]: state[key] ?? null });
+	}
 	if ('fluidEmitter' in state) {
 		// 36-fb F23: a Fluid emitter's settings (fluidEmitterActions.setFluidEmitterFor is the write path)
 		if (state.fluidEmitter) object.userData.fluidEmitter = state.fluidEmitter;
@@ -1097,6 +1175,7 @@ export function toggleObjectVisibility(uuid) {
 		after: { visible: !object.visible }
 	});
 	object.visible = !object.visible;
+	setBaseVisible(uuid, object.visible); // 107b-props: a flow-driven object keeps it
 	pokeScene();
 	/** @type {any} */
 	const peer = get(peers);
@@ -1371,9 +1450,13 @@ function mergePieces(mesh) {
  * so undo/redo and the live convert stay byte-identical for peers.
  *
  * @param {string[]=} uuids - defaults to the current selection
+ * @param {{select?: boolean, report?: (r: {uuid: string, name: string, merged: number, slots: number}) => void, refuse?: (why: string) => void}} [options]
+ *   107b-small: select false = leave the selection alone; report / refuse = the answer in words instead of a toast
  * @returns {Promise<string|null>} the merged mesh's uuid, or null when refused
  */
-export async function convertToMesh(uuids) {
+export async function convertToMesh(uuids, options = {}) {
+	// 107b-small: the agent's convert hears a refusal in words (options.refuse) instead of a toast
+	const say = (/** @type {string} */ text) => (options.refuse ? options.refuse(text) : showToast(text));
 	const group = get(objectsGroup);
 	const requested = uuids?.length ? uuids : selectionUuids();
 	/** @type {any[]} */
@@ -1384,19 +1467,20 @@ export async function convertToMesh(uuids) {
 		(object) => !targets.some((other) => other !== object && isAncestorOf(other, object))
 	);
 	if (!targets.length) {
-		showToast('Nothing selected to convert');
+		say('Nothing selected to convert');
 		return null;
 	}
 
 	const locks = get(lockedObjects);
 	const lockedTarget = targets.find((object) => locks.find((lock) => lock[1] === object.uuid));
 	if (lockedTarget) {
-		showToast('Cannot convert: an object is locked by another peer');
+		say('Cannot convert: an object is locked by another peer');
 		return null;
 	}
 	// viewer perms: converting DELETES the sources, so it needs edit rights on all
 	if (!targets.every((object) => canEditObject(object))) {
-		warnViewerReadOnly();
+		if (options.refuse) options.refuse('You can look but not edit here (a viewer)');
+		else warnViewerReadOnly();
 		return null;
 	}
 
@@ -1410,11 +1494,11 @@ export async function convertToMesh(uuids) {
 				sources.push({ mesh: node, rootUuid: target.uuid });
 		});
 	if (skinned) {
-		showToast('Cannot convert: rigged models keep their skeleton and cannot be merged');
+		say('Cannot convert: rigged models keep their skeleton and cannot be merged');
 		return null;
 	}
 	if (sources.length < 2) {
-		showToast('Convert to mesh needs at least 2 meshes');
+		say('Convert to mesh needs at least 2 meshes');
 		return null;
 	}
 
@@ -1462,7 +1546,7 @@ export async function convertToMesh(uuids) {
 	const merged = mergeGeometries(geometries, true);
 	geometries.forEach((geometry) => geometry.dispose());
 	if (!merged) {
-		showToast('Cannot convert: these geometries could not be merged');
+		say('Cannot convert: these geometries could not be merged');
 		return null;
 	}
 	// mergeGeometries numbers its groups by INPUT order; re-point them at the
@@ -1485,7 +1569,9 @@ export async function convertToMesh(uuids) {
 
 	/** @type {any} */
 	const peer = get(peers);
-	beginHistoryBatch();
+	// 107b-small: inside an open batch (an agent call) that batch is the one step; beginHistoryBatch would flush it
+	const own = !historyBatchOpen();
+	if (own) beginHistoryBatch();
 	// delete FIRST so the batch replays as "restore the originals, then drop the
 	// merge" on undo, and so deselectObject's gizmo detach cannot fight the
 	// selection we set at the end
@@ -1501,11 +1587,13 @@ export async function convertToMesh(uuids) {
 			element: mesh.toJSON(),
 			groupuuid: parentUuid ?? undefined
 		});
-	endHistoryBatch('Convert to mesh');
+	if (own) endHistoryBatch('Convert to mesh');
 
 	pokeScene();
-	applySelectionSet([mesh.uuid]);
-	showToast(`Merged ${sources.length} meshes into "${mesh.name}"`);
+	// 107b-small: the agent's convert leaves the person's selection alone (selecting is show's, under its own question)
+	if (options.select !== false) applySelectionSet([mesh.uuid]);
+	if (options.report) options.report({ uuid: mesh.uuid, name: mesh.name, merged: sources.length, slots: materials.length });
+	else showToast(`Merged ${sources.length} meshes into "${mesh.name}"`);
 	return mesh.uuid;
 }
 
@@ -1597,7 +1685,7 @@ export function focusObject(uuid) {
 	if (get(specatorMode) || get(isVRMode)) return;
 	// 173: in mesh-edit, F frames the selected face/vertex; fall back to the object
 	if (!uuid) {
-		const editFocus = focusTargetFace() || focusTargetVertex();
+		const editFocus = faceEditNow()?.focusTargetFace() || focusTargetVertex();
 		if (editFocus) {
 			/** @type {any} */
 			const camera = get(globalCamera);

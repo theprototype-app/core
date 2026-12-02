@@ -9,15 +9,17 @@
 // the clock, and leaving the view puts every source material back.
 //
 // GPU: real WebGPU wants the Deck (desk "local") or the PC through a remote slot; SwiftShader passes with
-// debugCinematicSoftware=1 (slow, same code). Evidence: test-results/100-cover-fx/ (sheet + numbers).
+// debugCinematicSoftware=1 (slow, same code) on Linux. On a Mac the suite asks for the machine's GPU itself
+// (h.WEBGPU_ARGS: --enable-gpu): macOS SwiftShader's canvas texture is invalid from the first view frame. Evidence: test-results/100-cover-fx/ (sheet + numbers).
 //
 //   APP_URL=https://theprototype.app:7040/ E2E_PC= e2e-slot --local --dev $PWD 7040 -- env E2E_GPU=1 node tests/e2e/cinematic-fx.test.cjs
 const fs = require('fs');
 const path = require('path');
 const h = require('./helpers.cjs');
 
-const ARGS = [...(process.env.E2E_GPU === '1' ? h.GPU_ARGS : []), '--enable-unsafe-webgpu', '--enable-features=Vulkan'];
-const STORAGE = { debugCinematicSoftware: '1' };
+// WEBGPU_ARGS: this machine's GPU on a slot that hands no GPU_ARGS (on a Mac: --enable-gpu, or WebGPU is SwiftShader)
+const ARGS = [...(process.env.E2E_GPU === '1' ? h.GPU_ARGS : []), ...h.WEBGPU_ARGS];
+const STORAGE = { debugCinematicSoftware: '1', ...(process.env.FX_NO_WATER ? { debugCinematicNoWater: '1' } : {}) };
 const OUT = process.env.FX_OUT || path.join(__dirname, '..', '..', 'test-results', '100-cover-fx');
 const W = 480;
 const H = 270;
@@ -44,6 +46,8 @@ h.run(async () => {
 		return h.finish(browser);
 	}
 	await page.evaluate(() => window.__tp.test.v1.cinematicState.setCinematicQuality('basic'));
+	// the premise: a hardware adapter (helpers webgpuPremise; a Mac without --enable-gpu got SwiftShader)
+	await h.webgpuPremise(page);
 
 	// ---- 0. the scene ----------------------------------------------------------------------------------------------
 	const ids = await page.evaluate(() => {

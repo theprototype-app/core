@@ -75,11 +75,33 @@ export function releaseConstraints(uuid) {
 
 /**
  * A flow node's override (re-sent every frame while it runs, so a call before the load is simply
- * the first frame that does nothing). @param {string} uuid @param {string} id @param {{weight?: number, target?: {uuid: string, bone?: string} | null}} patch
+ * the first frame that does nothing). @param {string} uuid @param {string} id
+ * @param {{weight?: number, target?: {uuid: string, bone?: string} | null, walk?: {pace?: number, mode?: string} | null}} patch 65: `walk` = the
+ *   Walk on Legs node's pace and stepping, for a walk entry
  */
 export function setConstraintOverride(uuid, id, patch) {
 	if (runtime) runtime.setConstraintOverride(uuid, id, patch);
 	else void loadConstraintRuntime();
+}
+
+/**
+ * 65-servo: a flow command for one servo (Set Joint Target), re-asserted every frame while the node
+ * runs, so a call before the load is the first frame that does nothing.
+ * @param {string} uuid @param {string} id @param {{value: number, at: number, speed?: number}} cmd
+ */
+export function setServoCommand(uuid, id, cmd) {
+	if (runtime) runtime.setServoCommand(uuid, id, cmd);
+	else void loadConstraintRuntime();
+}
+
+/** 65-servo: where a servo stands (null before the runtime loads) @param {string} uuid @param {string} id @param {number} [at] */
+export function servoStatus(uuid, id, at) {
+	return runtime ? runtime.servoStatus(uuid, id, at) : null;
+}
+
+/** 65-servo: every servo in the scene (empty before the runtime loads) */
+export function servoOwners() {
+	return runtime ? runtime.servoOwners() : [];
 }
 
 /** GLTF "Bake constraints": parks inside `fn` keep constrained poses. @template T @param {() => T} fn @returns {T} */

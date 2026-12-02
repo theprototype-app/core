@@ -60,7 +60,7 @@ export function applyLockRequest(data, from) {
 			label: 'Deny',
 			action: () => peer.send({ type: 'lockdenied', uuid: data.uuid, to: from })
 		}
-	]);
+	], { play: 'hand' });
 }
 
 /** Give up our own lock on an object and tell everyone @param {string} uuid */

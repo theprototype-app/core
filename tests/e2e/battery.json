@@ -1290,7 +1290,7 @@
 		"gpu": ["MOD:fx-car-blocks","MOD:untangle","cinematic-view","cinematic-fx","cinematic-water","cinematic-light-106","contact-switch-106"],
 		"local": ["cinematic-fx","cinematic-light-106","cinematic-view","cinematic-water","fb-water-phone","fluid-gpu","net-stress","quality-phone","throw-peer"],
 		"peer-self": ["arch-primitives","game-race"],
-		"prod-host": ["error-reports"],
+		"prod-host": ["agent-mcp","error-reports"],
 		"software": ["behaviours","community-seams","files-format-row","inspector","save-project-libraries"]
 	},
 	"exclude": {

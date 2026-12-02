@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { keyLabel } from '$lib/keyLabel.js'; // mac-shortcut-labels: Cmd / Option on a Mac
+	import { ownMenu } from '$lib/ui/ownMenu.js';
 	import { httpsUrl } from '$lib/safeUrl.js';
 	import { roving, SEG_ROW } from '$lib/keyboardNav'; // mac-keyboard-path-2: a tp-seg pill row is one tab stop
 	import { explorerTouchDrop, explorerTouchHover, explorerTouchEnd } from '$lib/explorerDropTarget.js';
@@ -374,7 +375,7 @@
 	import { focusStack } from '$lib/windowFocus';
 	import ScrollStrip from '../ui/ScrollStrip.svelte';
 	import { phoneShellActive } from '$lib/ui/phoneShell.js';
-	import { touchHold, holdEvent, HOLD_MS } from '$lib/ui/touchHold.js';
+	import { holdEvent, HOLD_MS } from '$lib/ui/touchHold.js';
 	import { tabbable, resizeGroup, tabGroups } from '$lib/windowTabs';
 	import { dockable } from '$lib/docking';
 	import ContextMenu from '../ContextMenu.svelte';
@@ -7321,8 +7322,10 @@
 		onpointermove={(e) => !isFolder && onCardPointerMove(e)}
 		onpointerup={(e) => !isFolder && onCardPointerUp(e)}
 		onpointercancel={() => (clearTimeout(tPressTimer), explorerTouchEnd())}
-		use:touchHold={{ onhold: isFolder ? (x, y) => folderMenu(holdEvent(x, y), folder, false) : undefined }}
-		oncontextmenu={(e) => (isFolder ? folderMenu(e, folder, false) : itemMenu(e, item))}
+		use:ownMenu={{
+			menu: (e) => (isFolder ? folderMenu(e, folder, false) : itemMenu(e, item)),
+			hold: isFolder ? (x, y) => folderMenu(holdEvent(x, y), folder, false) : null
+		}}
 		onclick={(e) => (isFolder ? onFolderCardClick(e, folder) : onCardClick(e, item))}
 		ondblclick={() => (isFolder ? openFolder(folder.id) : openItem(item))}
 	>
@@ -7456,7 +7459,7 @@
 <!-- R22 round 9: the column header. Click sorts, right-click chooses columns. -->
 {#snippet listHead()}
 	<thead>
-		<tr id="explorer-list-head" class="ex-head" oncontextmenu={(e) => columnMenu(e)}>
+		<tr id="explorer-list-head" class="ex-head" use:ownMenu={(e) => columnMenu(e)}>
 			{#each shownColumns as col, i (col.key)}
 				<th
 					class="ex-th {col.numeric ? 'text-right' : ''} {colDrag?.moved && colDrag.over === i
@@ -7558,7 +7561,7 @@
 						' — click to find its file, double-click to rename it'}
 					onclick={revealOpenScene}
 					ondblclick={startSceneEdit}
-					oncontextmenu={sceneChipMenu}>{$currentLevel.name}</button
+					use:ownMenu={sceneChipMenu}>{$currentLevel.name}</button
 				>
 				{#if openSceneFile}
 					<!-- R5: the FILE half — the scene is the identity, this is where it is loaded
@@ -7732,7 +7735,7 @@
 										class="flex-1 truncate rounded px-1.5 py-1 text-left {$activeFolder === row.folder.id
 											? 'ex-tree-on'
 											: 'text-text-2 hover:bg-surface-hover'}"
-										oncontextmenu={(e) => folderMenu(e, row.folder)}
+										use:ownMenu={(e) => folderMenu(e, row.folder)}
 										onclick={() => openFolder(row.folder.id)}
 									>
 										<Icon name="folder" size={16} class="ico-folder mr-1.5" aria-hidden="true" />{row.folder.name}
@@ -7807,7 +7810,7 @@
 								? 'The saved project behind this mount is gone — these rows are what was read before it went'
 								: 'A saved project, browsed from here. Your open project is not affected.') +
 								(vol.dirty ? ' — unsaved changes' : '')}
-							oncontextmenu={(e) => mountMenu(e, vol)}
+							use:ownMenu={(e) => mountMenu(e, vol)}
 							ondragover={(e) => dragOverInto(e, volumeKey(vol.id))}
 							ondragleave={() => (dropFolder = null)}
 							ondrop={(e) => dropInto(e, volumeKey(vol.id))}
@@ -7873,7 +7876,7 @@
 											: ''}"
 										draggable="true"
 										ondragstart={(e) => onFolderDragStart(e, row.folder)}
-										oncontextmenu={(e) => folderMenu(e, row.folder)}
+										use:ownMenu={(e) => folderMenu(e, row.folder)}
 										onclick={() => openFolder(row.folder.id)}
 									>
 										<Icon name="folder" size={16} class="ico-folder mr-1.5" aria-hidden="true" />{row
@@ -7943,7 +7946,7 @@
 							draggable="true"
 							ondragstart={(e) =>
 								onFolderDragStart(e, row.folder)}
-							oncontextmenu={(e) => folderMenu(e, row.folder)}
+							use:ownMenu={(e) => folderMenu(e, row.folder)}
 							onclick={() => openFolder(row.folder.id)}
 							ondblclick={() => toggleExpand(row.folder.id)}
 						>
@@ -8024,7 +8027,7 @@
 									? (pack.license ? pack.title + ' · ' + pack.license : pack.title) + ' — built in'
 									: (pack.license ? pack.title + ' · ' + pack.license : pack.title) +
 										' — drop library files or folders here to add them'}
-								oncontextmenu={(e) => packRowMenu(e, pack)}
+								use:ownMenu={(e) => packRowMenu(e, pack)}
 								ondragover={(e) => {
 									if (!canAccept(e) || pack.source === 'default') return;
 									e.preventDefault();
@@ -8092,7 +8095,7 @@
 								: '') +
 								'Files removed from the project — restore them, or free the disk. Drop files or folders here to delete them.'}
 							onclick={() => openFolder('deleted')}
-							oncontextmenu={deletedRowMenu}
+							use:ownMenu={deletedRowMenu}
 							ondragover={(e) => {
 								// R22 round 36: not for something already in here — see `binDragging`
 								if (binDragging || !canAccept(e)) return;
@@ -8127,7 +8130,7 @@
 			style="scrollbar-gutter: stable"
 			use:minimalScroll
 			tabindex="-1"
-			oncontextmenu={gridMenu}
+			use:ownMenu={gridMenu}
 			onclick={gridBackgroundClick}
 			onpointerdown={onGridPointerDown}
 			onkeydown={gridKeydown}
@@ -8444,8 +8447,7 @@
 								ondragover={(e) => dragOverInto(e, folder.id)}
 								ondragleave={() => (dropFolder = null)}
 								ondrop={(e) => dropInto(e, folder.id)}
-								use:touchHold={{ onhold: (x, y) => folderMenu(holdEvent(x, y), folder, false) }}
-								oncontextmenu={(e) => folderMenu(e, folder, false)}
+								use:ownMenu={{ menu: (e) => folderMenu(e, folder, false), hold: (x, y) => folderMenu(holdEvent(x, y), folder, false) }}
 								onclick={(e) => onFolderCardClick(e, folder)}
 								ondblclick={() => openFolder(folder.id)}
 								onkeydown={(e) => e.key === 'Enter' && openFolder(folder.id)}
@@ -8500,10 +8502,9 @@
 							onpointermove={onCardPointerMove}
 							onpointerup={onCardPointerUp}
 							onpointercancel={() => (clearTimeout(tPressTimer), explorerTouchEnd())}
-							use:touchHold
 							data-cut={!!$explorerClipboard && isCutPending(item.id) ? '1' : undefined}
 							class:opacity-50={!!$explorerClipboard && isCutPending(item.id)}
-							oncontextmenu={(e) => itemMenu(e, item)}
+							use:ownMenu={{ menu: (e) => itemMenu(e, item), hold: null }}
 							onclick={(e) => onCardClick(e, item)}
 							ondblclick={() => openItem(item)}
 							ondragover={(e) => {

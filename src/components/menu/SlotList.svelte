@@ -10,7 +10,7 @@
 	import { showToast } from '../../stores/appStore';
 	import { fieldMenu } from '$lib/fieldMenu.js';
 	import { get } from 'svelte/store';
-	import { touchHold } from '$lib/ui/touchHold.js';
+	import { ownMenu } from '$lib/ui/ownMenu.js';
 	import { mapPreviewUrl } from '$lib/loadGuard.js';
 	import {
 		slotsOf,
@@ -259,12 +259,14 @@
 						row.index
 					)} — {row.faces} face triangles. Right-click or long-press for more."
 					onclick={() => choose(row.index)}
-					oncontextmenu={(e) => {
-						e.preventDefault();
-						openMenu(row.index, e.clientX, e.clientY);
+					use:ownMenu={{
+						menu: (e) => {
+							e.preventDefault();
+							openMenu(row.index, e.clientX, e.clientY);
+						},
+						hold: (x, y) => openMenu(row.index, x, y)
 					}}
 					onkeydown={(e) => onRowKey(e, row.index)}
-					use:touchHold={{ onhold: (x, y) => openMenu(row.index, x, y) }}
 				>
 					<span
 						class="slot-swatch"

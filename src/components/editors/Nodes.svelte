@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { ownMenu } from '$lib/ui/ownMenu.js';
 	import { untrack, tick, onMount } from 'svelte';
 	import { escapeReverts } from '$lib/keyboardNav'; // mac-keyboard-path-2: Escape in a field leaves it without committing
 	import PaneHandle from '../ui/PaneHandle.svelte'; // showhide-v8: the one pane-handle pattern
@@ -2271,7 +2272,7 @@
 			<div
 				id="flow-empty-state"
 				class="absolute inset-0 z-5 flex flex-col items-center justify-center gap-3 bg-app/60 backdrop-blur-[2px]"
-				oncontextmenu={(event) => onPaneContextMenu({ event })}
+				use:ownMenu={(event) => onPaneContextMenu({ event })}
 			>
 				<p class="text-sm text-text-2">
 					<span class="font-semibold text-text">{activeOwnerName}</span> has no flow yet

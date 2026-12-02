@@ -1,5 +1,6 @@
 <script>
 	import { keyText } from '$lib/keyLabel.js'; // mac-shortcut-labels: Cmd / Option on a Mac
+	import { ownMenu } from '$lib/ui/ownMenu.js';
 	// 36-fb-code (F6): the code workspace's LEFT sidebar. Top: OPEN EDITORS — the open tabs in
 	// the tab strip's own order (drag to reorder: one order, both places). A draggable separator.
 	// Below: PROJECT — every source the scene has (codeProject.js builds the tree), searchable,
@@ -695,7 +696,7 @@
 			tabindex="-1"
 			aria-label="Project scripts"
 			use:arrowNav={{ item: 'button[data-tree-key]', onMove: (el) => (treeFocus = el.dataset.treeKey ?? ''), onKey: treeKeys }}
-			oncontextmenu={treeMenu}
+			use:ownMenu={treeMenu}
 			onfocusin={(/** @type {FocusEvent} */ e) => {
 				const k = /** @type {HTMLElement} */ (e.target).closest?.('[data-tree-key]')?.getAttribute('data-tree-key');
 				if (k) treeFocus = k;

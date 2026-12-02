@@ -3766,6 +3766,33 @@ sub-entry with its line: grep the index for a word, then read this file from tha
 
 ## Hard-won gotchas (do not rediscover)
 
+- **A NEW GIZMO INSTANCE IS RE-SEATED (mac-owner-bugs-1dec #789 row 1, 1.89.1).** The transform gizmo is unmounted
+  for Play and for VR and made again afterwards; a new TransformControls sits on an empty group at the origin until
+  something attaches it. `objectActions.reseatGizmo()` (the attach decision of `applySelectionSet`, one function:
+  `seatGizmo`) seats it on the selection that still stands (tool and pivot too) or detaches it; Scene calls it once per
+  new instance. The agent's play/stop goes through the same `playMode.exitPlay()`. Suite: play-gizmo-restore.
+- **THE ROUTER'S MISSING HISTORY NOTE IS A BUILD-TIME SPLICE (#789 row 2 + fix-up, 1.89.1).** SvelteKit's client router
+  `capture_scroll(index)` writes `history_info[index].scroll` with no note on an entry the browser holds and the
+  notes do not (a tab restored without its session storage, one Back from our shallow marker entries): "Cannot set
+  properties of undefined (setting 'scroll')" at every hide. `scripts/kit-history-entry.cjs` (vite plugin
+  `healKitHistoryEntry`) splices the line to `(history_info[index] ??= {}).scroll`. A `vite build` STOPS when the
+  installed router moved or lost the anchor (the dev server only warns): on a kit bump move the anchor or, once
+  upstream fixes it, remove the splice. Unit kitHistoryEntry, e2e history-restore.
+- **A WINDOW THAT MOUNTS HIDDEN IS PLACED ONE FRAME AFTER IT FIRST HAS A BOX (#789 row 4, 1.89.1).** dragWindow used to
+  resolve the default place inside the ResizeObserver delivery of the first visible frame; on a short screen the
+  placing also capped the height = a callback resizing its own target = "ResizeObserver loop completed with
+  undelivered notifications". House rule: an observed box is never written inside its own callback. The window is
+  transparent for that frame (inline opacity + `data-placing`, both gone once placed): a suite that reads such a
+  window's box in the frame it opens waits for `data-placing` to go. Suite: ro-loop-guard "owner" group.
+- **THE PROBLEM REPORT JUDGES THE DEVICE LIKE THE STATISTICS WINDOW (#789 row 3, 1.89.1).** `sceneBudget.budgetSummary()`
+  (the report's `scene-budget` section and the diagnostics bundle): profile `phone` on a phone (it used to say `vr`
+  for any coarse pointer), and a frame time that IS the display's refresh is unjudged: the row keeps its value and a
+  `display` line says why (`agentBudgetReport`'s rule). Unit sceneBudgetPhone, e2e quality-phone.
+- **THE ASSISTANT'S TEXT FIELD STAYS ENABLED WHILE IT WORKS (fix-ai-chat-focus #793, 1.89.1).** A focused input that
+  becomes disabled drops focus to `<body>`, so typed keys went to the viewport for a whole run (and a connector
+  `assistant_task` handover, which also sets aiBusy). ChatAssistant: `disabled` only for an agent chat; `submit()` and
+  `runPrompt` refuse a second send while busy (Enter keeps the text, the button still shows busy). Consent and
+  permission focus rules are unchanged. Suite: ai-chat-focus.
 - **NUMBER FIELDS DO MATHS (mac-number-maths, 1.89).** DragRow: a plain number still applies LIVE; text that
   `classifyNumberText` calls maths waits for Enter/blur and is evaluated by `$lib/numberMaths` (never eval). A relative
   edit (`+=`) on a multi-selection needs the owner's `onrelative`; without it a mixed field refuses it.

@@ -196,6 +196,69 @@ export function lastSelectionMemory() {
 	return lastSelection;
 }
 
+/**
+ * THE ONE ATTACH DECISION: where the gizmo sits for a selection that is already in the stores (Interact, sculpt
+ * and a viewer's shared objects stand with none; one plain object takes it directly; an object with its own
+ * origin, or a set, takes the pivot). Shared by a selection being made and by a gizmo being made again.
+ * @param {any} controls @param {any} group @param {string[]} clean @param {any} primary @param {boolean} [quiet]
+ */
+function seatGizmo(controls, group, clean, primary, quiet = false) {
+	// viewer perms: selecting/inspecting a shared object is fine, but deny the
+	// move gizmo unless every object in the set is editable by the local user
+	// (their own local-only objects, or anything for editors/admins).
+	const editable = clean.every((/** @type {any} */ uuid) => canEditObject(group.getObjectByProperty('uuid', uuid)));
+	if (get(editorMode) === 'interact') {
+		// 30 P1: INTERACT hands the scene to the player-style input, so a selection
+		// made from the object list (or kept from Edit) stands with no gizmo — a
+		// seated gizmo would take the next press on the object and move it instead
+		releaseMultiPivot();
+		controls.detach();
+	} else if (get(gizmoSuppressed)) {
+		// sculpt mode: selection (and its lock) stand, but no gizmo — the
+		// SculptToolbar toggle re-attaches explicitly when the user opts in
+		releaseMultiPivot();
+		controls.detach();
+	} else if (!editable) {
+		releaseMultiPivot();
+		controls.detach();
+		if (!quiet) warnViewerReadOnly();
+	} else if (clean.length === 1) {
+		// 17-D: an object carrying its own ORIGIN gets the pivot, so rotate and
+		// scale happen about the point the user placed. attachMultiPivot declines
+		// for a plain object, which then attaches directly exactly as before.
+		if (!attachMultiPivot(clean)) {
+			releaseMultiPivot();
+			controls.attach(primary);
+		}
+	} else {
+		attachMultiPivot(clean);
+	}
+}
+
+/**
+ * 1.89.1 (owner, 1 Dec 2026): the gizmo is UNMOUNTED for Play and for VR and made again afterwards, and a new
+ * TransformControls sits on its own empty group at the origin with nothing under it ("a dummy I cannot move").
+ * Scene calls this for every new one: it takes the selection that still stands (Play never changes it), where
+ * the objects are now and without the ones that are gone; nothing selected = no gizmo at all. An element pick of
+ * Edit Mesh seats its own proxy on the next pick, so there the gizmo only stands down.
+ */
+export function reseatGizmo() {
+	/** @type {any} */
+	const controls = get(TControls);
+	if (!controls || get(isVRMode)) return;
+	// a new one starts on Move whatever the toolbar says
+	const mode = get(transformMode);
+	if (mode && controls.mode !== mode) controls.setMode?.(mode);
+	const group = get(objectsGroup);
+	const clean = get(selectedObjects).filter((/** @type {any} */ uuid) => group?.getObjectByProperty('uuid', uuid) && !heldByOther(uuid));
+	if (!clean.length || get(editingObject) || get(faceEditObject)) {
+		releaseMultiPivot();
+		controls.detach();
+		return;
+	}
+	seatGizmo(controls, group, clean, group.getObjectByProperty('uuid', clean[clean.length - 1]), true);
+}
+
 /** Make a uuid set the current selection. Primary = last entry.
  * @param {string[]} uuids @param {boolean=} openProperties */
 export function applySelectionSet(uuids, openProperties = false) {
@@ -222,38 +285,7 @@ export function applySelectionSet(uuids, openProperties = false) {
 	}
 	const primary = group.getObjectByProperty('uuid', clean[clean.length - 1]);
 	selectedObject.set(primary);
-	if (controls && !get(isVRMode)) {
-		// viewer perms: selecting/inspecting a shared object is fine, but deny the
-		// move gizmo unless every object in the set is editable by the local user
-		// (their own local-only objects, or anything for editors/admins).
-		const editable = clean.every((/** @type {any} */ uuid) => canEditObject(group.getObjectByProperty('uuid', uuid)));
-		if (get(editorMode) === 'interact') {
-			// 30 P1: INTERACT hands the scene to the player-style input, so a selection
-			// made from the object list (or kept from Edit) stands with no gizmo — a
-			// seated gizmo would take the next press on the object and move it instead
-			releaseMultiPivot();
-			controls.detach();
-		} else if (get(gizmoSuppressed)) {
-			// sculpt mode: selection (and its lock) stand, but no gizmo — the
-			// SculptToolbar toggle re-attaches explicitly when the user opts in
-			releaseMultiPivot();
-			controls.detach();
-		} else if (!editable) {
-			releaseMultiPivot();
-			controls.detach();
-			warnViewerReadOnly();
-		} else if (clean.length === 1) {
-			// 17-D: an object carrying its own ORIGIN gets the pivot, so rotate and
-			// scale happen about the point the user placed. attachMultiPivot declines
-			// for a plain object, which then attaches directly exactly as before.
-			if (!attachMultiPivot(clean)) {
-				releaseMultiPivot();
-				controls.attach(primary);
-			}
-		} else {
-			attachMultiPivot(clean);
-		}
-	}
+	if (controls && !get(isVRMode)) seatGizmo(controls, group, clean, primary);
 	// one lock message covers the whole set (receivers replace this peer's set)
 	// 80a K3: each uuid carries the moment we took it (`ats`), which is what settles two peers selecting at once
 	if (peer) {

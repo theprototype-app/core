@@ -136,7 +136,7 @@ h.run(async () => {
 	}
 	const reached = seen.handed || seen.held;
 	if (reached) await handoff();
-	else h.sectionNotRun('1.1-1.7 the handoff under a slow initiator', 'a pc slot (E2E_PC=pc) or any host where A/B reaches 1.67', `A/B never held ${NEED.toFixed(2)} for ${HOLD_MS / 1000} s (best ${seen.ratio.toFixed(2)}) after throttle ${stage.rate}x + hold ${stage.hold} ms/frame`);
+	else h.sectionNotRun('1.1-1.7 the handoff under a slow initiator', 'deck-local', `A/B never held ${NEED.toFixed(2)} for ${HOLD_MS / 1000} s (best ${seen.ratio.toFixed(2)}) after throttle ${stage.rate}x + hold ${stage.hold} ms/frame`);
 	async function handoff() {
 	await h.eventually(
 		async () => ({ a: await pace(A.page), b: await pace(B.page) }),

@@ -216,6 +216,9 @@
 		}
 		return 'Ask the assistant…';
 	});
+	// fix-ai-chat-focus: the TEXT field stays enabled while the Assistant works — disabling a focused input drops the
+	// focus to <body>, so the person's next words went to the viewport mid-word. submit() and runPrompt already refuse a
+	// second send while busy; the attach/mic buttons keep this rule
 	const inputDisabled = $derived(agentId ? !agentRow || agentMuted : $aiBusy);
 </script>
 
@@ -331,7 +334,7 @@
 				{placeholder}
 				aria-label={agentId ? 'Message ' + (agentInfo?.name ?? 'the agent') : 'Ask the assistant'}
 				bind:value={prompt}
-				disabled={inputDisabled}
+				disabled={agentId ? inputDisabled : false}
 				onkeydown={(e) => {
 					if (e.key === 'Enter') submit();
 				}}

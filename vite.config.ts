@@ -4,6 +4,7 @@ import { vitePreprocess } from '@sveltejs/vite-plugin-svelte';
 import tailwindcss from '@tailwindcss/vite';
 import { defineConfig, loadEnv, runnerImport, type Plugin } from 'vite';
 import { cspDirectives } from './csp.config.js';
+import { BUILD_TARGET } from './browser-floor.config.js';
 import pkg from './package.json';
 // @ts-ignore -- no @types/node in this project (adding them shifts the svelte-check baseline)
 import { execSync } from 'node:child_process';
@@ -377,6 +378,10 @@ export default defineConfig({
 	// 94 SP3: `TP_SOURCEMAP=1 npm run build` maps every chunk back to its sources, so
 	// `node scripts/boot-size.cjs --sources <page>` can say WHICH modules a page's boot carries
 	build: {
+		// mac-browser-floor: the floor is written down once (browser-floor.config.js). These are vite 8's own
+		// `baseline-widely-available` values, pinned so a vite upgrade cannot move the floor silently;
+		// postbuild's check-browser-floor.cjs fails the build when a shipped file needs newer syntax.
+		target: BUILD_TARGET,
 		// @ts-ignore -- no @types/node in this project (see the top of this file)
 		sourcemap: typeof process !== 'undefined' && process.env.TP_SOURCEMAP === '1',
 		// 100 C1: `three` and `three/webgpu` (the Cinematic view's lazy chunk) both import three.core.js;

@@ -57,6 +57,8 @@
 		dirtyTabs,
 		saveAllCodeTabs,
 		discardAllCodeTabs,
+		codeCloseAsk,
+		hostCodeCloseAsk,
 		currentProjectTree,
 		sharedKeyOfTab
 	} from '$lib/codeWorkspace';
@@ -471,6 +473,21 @@
 	// 40 F8: a docked workspace closes from its TAB's ✕ — which takes this same path, so the
 	// unsaved-tabs question still comes first
 	onMount(() => (popped ? undefined : registerDockCloser('code', requestCloseWorkspace)));
+	// card 141.9904: the same question when something else is about to close this window (Windows > Layouts);
+	// the asker closes it on a yes, Cancel leaves everything as it was
+	onMount(hostCodeCloseAsk);
+	$effect(() => {
+		if (!$codeCloseAsk) return;
+		closeFailed = 0;
+		confirmCloseAll = true;
+	});
+	/** the dialog's answer: to the outside asker when there is one, else the ✕'s own close @param {boolean} ok */
+	function answerClose(ok) {
+		confirmCloseAll = false;
+		const ask = $codeCloseAsk;
+		if (ask) ask.resolve(ok);
+		else if (ok) codeWorkspaceClose.set(true);
+	}
 	async function closeSavingAll() {
 		const failed = await saveAllCodeTabs();
 		if (failed.length) {
@@ -479,13 +496,11 @@
 			activeCodeTab.set(failed[0]);
 			return;
 		}
-		confirmCloseAll = false;
-		codeWorkspaceClose.set(true);
+		answerClose(true);
 	}
 	function closeDiscarding() {
 		discardAllCodeTabs();
-		confirmCloseAll = false;
-		codeWorkspaceClose.set(true);
+		answerClose(true);
 	}
 
 	// ------------------------------------------------------------- the tab strip (36-fb-code F8)
@@ -774,7 +789,7 @@
 					</ul>
 					{#if closeFailed}<p class="code-bad mb-3 text-xs">{closeFailed} could not be saved — their code has an error (shown in the editor). Fix it, or close without saving.</p>{/if}
 					<div class="flex justify-end gap-2">
-						<button id="code-ws-confirm-all-cancel" class="ui-button-quiet" onclick={() => (confirmCloseAll = false)}>Cancel</button>
+						<button id="code-ws-confirm-all-cancel" class="ui-button-quiet" onclick={() => answerClose(false)}>Cancel</button>
 						<button id="code-ws-confirm-all-discard" class="ui-button-quiet code-bad" onclick={closeDiscarding}>Don't save</button>
 						<button id="code-ws-confirm-all-save" class="ui-button-quiet code-save-armed" onclick={closeSavingAll}>Save all</button>
 					</div>

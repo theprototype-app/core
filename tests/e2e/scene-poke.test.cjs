@@ -115,14 +115,41 @@ h.run(async () => {
 	const sliced = await A.page.evaluate(async (N) => {
 		const { THREE, objectsGroup, pokeScene, commandsHandler } = window.__tp?.test.v1;
 		let group; { const s = objectsGroup.subscribe((/** @type {any} */ g) => (group = g)); s(); }
-		const payloads = [];
-		const names = [];
-		for (let i = 0; i < N; i++) {
-			const mesh = new THREE.Mesh(new THREE.SphereGeometry(1, 24, 18), new THREE.MeshStandardMaterial());
-			mesh.name = 'ingest-' + String(i).padStart(3, '0');
-			names.push(mesh.name);
-			payloads.push({ element: mesh.toJSON() });
+		const loader = new THREE.ObjectLoader();
+		/** N payloads of spheres with `m` times the 24x18 segments in each direction */
+		const makePayloads = (m, count) => {
+			const out = { payloads: [], names: [] };
+			for (let i = 0; i < count; i++) {
+				const geo = new THREE.SphereGeometry(1, Math.round(24 * m), Math.round(18 * m));
+				const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial());
+				mesh.name = 'ingest-' + String(i).padStart(3, '0');
+				out.names.push(mesh.name);
+				out.payloads.push({ element: mesh.toJSON() });
+			}
+			return out;
+		};
+		// CALIBRATION (mac-triage-repair-c): the counterfactual needs the old shape to really BE a freeze here, and
+		// the 24x18 spheres parse in 67 ms on an Apple-silicon Mac (150+ on the Deck/CI), where neither shape
+		// separates from frame cost. N stays 400 (just under the virtualisation threshold, see above), so the
+		// per-object WORK scales instead: a 40-object probe of the old loop projects the 400-object freeze, and the
+		// sphere detail grows until that projection is ~300 ms (2x the premise). Never lighter than 24x18, so a
+		// slow runner keeps the old payload; capped at 8x. The premise check below still measures the real run.
+		let detail = 1;
+		for (let tries = 0; tries < 8; tries++) {
+			const probe = makePayloads(detail, 40);
+			group.clear();
+			pokeScene();
+			await new Promise((r) => setTimeout(r, 100));
+			const t0 = performance.now();
+			for (const p of probe.payloads) {
+				group.add(loader.parse(p.element));
+				objectsGroup.update((v) => v);
+			}
+			const projected = (performance.now() - t0) * (N / 40);
+			if (projected >= 300 || detail >= 8) break;
+			detail = Math.min(8, detail * Math.max(1.25, Math.sqrt(300 / Math.max(projected, 1)) * 1.1));
 		}
+		const { payloads, names } = makePayloads(detail, N);
 		/** longest gap between two consecutive rAF callbacks = the worst hitch */
 		const watch = () => {
 			const state = { max: 0, frames: 0, done: false, last: performance.now() };
@@ -145,7 +172,6 @@ h.run(async () => {
 
 		// a) THE OLD SHAPE: everything in one task, one bare poke per object
 		await reset();
-		const loader = new THREE.ObjectLoader();
 		let w = watch();
 		await frame();
 		const rawStart = performance.now();
@@ -174,7 +200,7 @@ h.run(async () => {
 		await reset();
 
 		return {
-			ms, rawMs, backlogSeen,
+			ms, rawMs, backlogSeen, detail,
 			maxGap: queued.max, frames: queued.frames,
 			rawMaxGap: inline.max, rawFrames: inline.frames,
 			ordered: landed.join(',') === names.join(','),
@@ -186,7 +212,7 @@ h.run(async () => {
 	h.check(sliced.ordered, 'they landed in the order they were received — the queue preserves it');
 	h.check(
 		sliced.rawMaxGap > 150,
-		`the old shape holds the thread for ${Math.round(sliced.rawMaxGap)}ms on ${N} objects (premise: this is the freeze)`
+		`the old shape holds the thread for ${Math.round(sliced.rawMaxGap)}ms on ${N} objects at ${sliced.detail.toFixed(2)}x sphere detail (premise: this is the freeze)`
 	);
 	h.check(
 		sliced.maxGap < sliced.rawMaxGap * 0.6,

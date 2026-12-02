@@ -19,6 +19,26 @@ const meshesOf = (page, groupKey, prefix) =>
 		{ groupKey, prefix }
 	);
 
+// The VR menus are lazy chunks ({#await import()} in Scene.svelte): a dev server under load compiles one in
+// seconds, so a fixed sleep raced the mount. Wait for the menu's OWN signal (its group published with meshes),
+// bounded; the checks below still decide.
+const waitMounted = (page, groupKey, prefix) =>
+	page
+		.waitForFunction(
+			({ groupKey, prefix }) => {
+				let g;
+				window.__tp.test.v1.vrControls[groupKey].subscribe((v) => (g = v))();
+				let n = 0;
+				g?.traverse((o) => {
+					if (o.name?.startsWith(prefix)) n++;
+				});
+				return n > 0;
+			},
+			{ groupKey, prefix },
+			{ timeout: 20000, polling: 100 }
+		)
+		.catch(() => {});
+
 h.run(async () => {
 	const browser = await h.launch();
 	const A = await h.setupPage(browser, 'A');
@@ -34,7 +54,7 @@ h.run(async () => {
 		s.meshEdit.enterEditMode(box.uuid);
 		s.vrEditMenuOpen.set(true);
 	});
-	await A.page.waitForTimeout(500);
+	await waitMounted(A.page, 'vrEditGroup', 'vredit-');
 
 	const edit = await meshesOf(A.page, 'vrEditGroup', 'vredit-');
 	h.check(!!edit, 'the VR edit menu group mounts headlessly');
@@ -47,7 +67,7 @@ h.run(async () => {
 
 	// open the Snap menu
 	await A.page.evaluate(() => window.__tp.test.v1.vrSnapMenuOpen.set(true));
-	await A.page.waitForTimeout(400);
+	await waitMounted(A.page, 'vrSnapGroup', 'vrsnap-');
 	const snap = await meshesOf(A.page, 'vrSnapGroup', 'vrsnap-');
 	h.check(!!snap, 'the VR snap menu group mounts');
 	const st = ['vrsnap-snap:mode:off', 'vrsnap-snap:mode:grid', 'vrsnap-snap:mode:surface', 'vrsnap-snap:mode:rotation'].map((n) => snap && snap[n]);

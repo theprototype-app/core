@@ -34,12 +34,17 @@ h.run(async () => {
 	// contextmenu in page context (custom-chrome tree rows fail Playwright actionability).
 	const rightClick = (pack) =>
 		A.page.evaluate((p) => {
-			document
-				.querySelector(`#explorer-list [data-pack="${p}"]`)
-				.dispatchEvent(new MouseEvent('contextmenu', { clientX: 60, clientY: 320, bubbles: true }));
+			// at the ROW'S OWN position, as a real right-click would be: the old fixed (60, 320) fell inside the open
+			// pane's top band, whose own contextmenu listener (PaneHandle O2) opened the sidebar menu instead
+			const row = document.querySelector(`#explorer-list [data-pack="${p}"]`);
+			const r = row.getBoundingClientRect();
+			row.dispatchEvent(
+				new MouseEvent('contextmenu', { clientX: r.left + r.width / 2, clientY: r.top + r.height / 2, bubbles: true })
+			);
 		}, pack);
 	await rightClick(firstPack);
-	await A.page.waitForTimeout(150);
+	// wait for the menu's row (bounded), not a fixed 150 ms a loaded page can miss; the count below decides
+	await A.page.getByRole('menuitem', { name: /Hide pack/ }).first().waitFor({ state: 'visible', timeout: 10000 }).catch(() => {});
 	h.check(await A.page.getByRole('menuitem', { name: /Hide pack/ }).count() === 1, 'built-in pack menu offers Hide (not Delete)');
 
 	// import a .zip pack (box glb) via the store
@@ -67,7 +72,7 @@ h.run(async () => {
 
 	// P5: right-click the imported pack -> Delete (opening a new menu replaces the old)
 	await rightClick('testpack');
-	await A.page.waitForTimeout(150);
+	await A.page.getByRole('menuitem', { name: /Delete pack/ }).first().waitFor({ state: 'visible', timeout: 10000 }).catch(() => {});
 	h.check(await A.page.getByRole('menuitem', { name: /Delete pack/ }).count() === 1, 'imported pack menu offers Delete');
 	await A.page.mouse.click(5, 5); // dismiss the menu before the next interaction
 	await A.page.waitForTimeout(150);

@@ -12,11 +12,29 @@ h.run(async () => {
 
 	// image preview: opens, focuses itself, Esc closes it
 	await A.page.evaluate(() => window.__tp.test.v1.fileWindows.openImagePreview({ title: 'pic', url: 'data:image/gif;base64,R0lGODlhAQABAAAAACwAAAAAAQABAAA=' }));
-	await A.page.waitForTimeout(300);
 	h.check(await imgOpen(A), 'image preview opens');
-	await A.page.waitForTimeout(200);
+	// the window is a lazy chunk (App.svelte) that focuses itself in a setTimeout once mounted, and Esc reaches it
+	// only through that focus: a fixed 500 ms raced the mount on a loaded dev server. Wait for the focus itself
+	// (bounded), then for the close.
+	const focused = await A.page
+		.waitForFunction(() => !!document.activeElement?.closest?.('#image-preview-window'), null, { timeout: 20000, polling: 100 })
+		.then(
+			() => true,
+			() => false
+		);
+	h.check(focused, 'the image preview takes focus');
 	await A.page.keyboard.press('Escape');
-	await A.page.waitForTimeout(200);
+	await A.page
+		.waitForFunction(
+			() => {
+				let v;
+				window.__tp.test.v1.fileWindows.imagePreviewTarget.subscribe((x) => (v = x))();
+				return !v;
+			},
+			null,
+			{ timeout: 5000, polling: 100 }
+		)
+		.catch(() => {});
 	h.check(!(await imgOpen(A)), 'Esc closes the image preview');
 
 	// code editor with NO edits: Esc closes cleanly (no prompt)

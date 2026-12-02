@@ -94,6 +94,15 @@ h.run(async () => {
 	const before = await keysOf(A.page, uuid);
 	const point = await arrowPoint(A.page, 'Y');
 	h.check(Array.isArray(point), `the gizmo's Y arrow is on screen (${JSON.stringify(point)})`);
+	// ...and UNCOVERED: the check above passed while the point sat under the dock's tab row, so the press below
+	// went to the DOM and the drag silently never happened
+	const hitsCanvas = (p) =>
+		A.page.evaluate(([x, y]) => {
+			let r = null;
+			window.__tp.test.v1.globalRenderer.subscribe((/** @type {any} */ v) => (r = v))();
+			return !!r && document.elementFromPoint(x, y) === r.domElement;
+		}, p);
+	if (Array.isArray(point)) h.check(await hitsCanvas(point), 'nothing covers the arrow: the press reaches the viewport canvas');
 	if (Array.isArray(point)) {
 		await A.page.mouse.move(point[0], point[1]);
 		await A.page.mouse.down();

@@ -242,6 +242,12 @@ check('catalog.json: 78 adds create_shape {path}, no new connector name', (() =>
 	const words = JSON.stringify(committed);
 	check('ai-window-wording: the instructions say turn on AI building, never press Connect AI', words.includes('turn on AI building') && !/press Connect AI/i.test(words));
 	check('diet: the connector listing fits the budget (107 T0 110 KB, raised once to 125 KB in 107b-int-1, to 135 KB in 107b-int-3, the 108 union ratchets it to 128,000, 110 listing-diet to 110,000)', total <= LISTING_BUDGET);
+	// 96 R6 (claude:9, 1 Dec): a spring field is listed by name only (110 listing-diet slimSchema); its type and limits stay in the fine schema what_can_you_do answers
+	{
+		const listedRig = list.find((/** @type {any} */ t) => t.name === 'rig')?.inputSchema?.properties?.constraints?.items?.properties ?? {};
+		const fineRig = fineBy.get('rig')?.inputSchema?.properties?.constraints?.items?.properties ?? {};
+		check('diet: rig spring fields are listed lean (name only) and the fine schema keeps their limits', ['damp', 'stiffness', 'damping', 'gravity', 'max_offset'].every((n) => JSON.stringify(listedRig[n]) === '{}' && typeof fineRig[n]?.maximum === 'number') && fineRig.weight?.maximum === 1); // 191-int: under #782's slimSchema no listed field keeps a limit, so weight's 0-1 is checked in the fine schema
+	}
 	/** every field path of a schema, with its enum @param {any} s @param {string} at @param {Map<string, string>} into */
 	const paths = (s, at, into) => {
 		if (!s || typeof s !== 'object') return into;

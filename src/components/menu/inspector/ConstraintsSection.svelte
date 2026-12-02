@@ -38,7 +38,9 @@
 		ikchain: 'Chain IK',
 		walk: 'Walk on legs',
 		servo: 'Servo', // 65-servo
-		stroke: 'Stroke stop'
+		stroke: 'Stroke stop',
+		follow: 'Damped follow', // 96 R6
+		spring: 'Spring chain'
 	});
 	// 65: the walk's stepping modes, in words
 	const WALK_MODES = [
@@ -54,7 +56,9 @@
 		{ value: 'ik2', name: 'Two-bone IK (arm, leg)' },
 		{ value: 'ikchain', name: 'Chain IK (tail, tentacle)' },
 		{ value: 'servo', name: 'Servo (turn or slide to a target)' },
-		{ value: 'stroke', name: 'Stroke stop (a piston between two parts)' }
+		{ value: 'stroke', name: 'Stroke stop (a piston between two parts)' },
+		{ value: 'follow', name: 'Damped follow (ears after a head)' },
+		{ value: 'spring', name: 'Spring chain (a tail that swings)' }
 	];
 	const AXIS_ITEMS = AXES.map((a) => ({ value: a, name: a.toUpperCase() }));
 	// 65-servo
@@ -213,7 +217,7 @@
 		}
 		if (c.kind === 'stroke') return (r.stopped ? 'Holding at the stop: ' : 'Piston ') + (r.length ?? 0).toFixed(2) + ' m';
 		if (r.miss !== undefined && r.miss > 0.005) return 'Out of reach by ' + r.miss.toFixed(2) + ' m';
-		return c.kind === 'limit' ? 'Active' : 'On target';
+		return c.kind === 'limit' ? 'Active' : c.kind === 'spring' ? 'Swinging on springs' : c.kind === 'follow' ? 'Following' : 'On target';
 	}
 </script>
 
@@ -248,7 +252,7 @@
 	<p class="text-text-faint">The walk moves the legs and the body's lift. What moves the body (a path, a player, physics) sets its speed and keeps it near the ground: a body under a surface stays under it.</p>
 {/snippet}
 
-<Section variant="panel" label="Constraints" aliases={['IK', 'Inverse kinematics', 'Look at', 'Constraint', 'Parent', 'Walk', 'Legs', 'Gait', 'Speed feel']}>
+<Section variant="panel" label="Constraints" aliases={['IK', 'Inverse kinematics', 'Look at', 'Constraint', 'Parent', 'Walk', 'Legs', 'Gait', 'Speed feel', 'Damped follow', 'Spring chain', 'Tail', 'Jiggle']}>
 	<div id="constraints-section" class="flex flex-col gap-2 text-xs">
 		{#if !list.length}
 			<p class="text-text-muted">Make this object (or one of its bones) look at, follow or reach for another object, or walk on its legs. Every peer runs the same constraints.</p>
@@ -270,12 +274,12 @@
 					{#if c.kind === 'walk'}
 						{@render walkRows(c)}
 					{:else if ownerBones.length > 1}
-						<label class="flex items-center gap-2" title={c.kind.startsWith('ik') ? 'The tip of the chain (a hand, a foot, the end of a tail)' : 'The bone or part this constraint moves'}>
-							<span class="w-20 shrink-0 text-text-muted">{c.kind.startsWith('ik') ? 'Tip' : 'Moves'}</span>
+						<label class="flex items-center gap-2" title={c.kind.startsWith('ik') || c.kind === 'spring' ? 'The tip of the chain (a hand, a foot, the end of a tail)' : 'The bone or part this constraint moves'}>
+							<span class="w-20 shrink-0 text-text-muted">{c.kind.startsWith('ik') || c.kind === 'spring' ? 'Tip' : 'Moves'}</span>
 							<ThemedSelect class="min-w-0 flex-1" items={ownerBones} value={c.bone} clip={false} title="Pick a bone or part" onchange={(v) => updateConstraint(object.uuid, c.id, { bone: v })} />
 						</label>
 					{/if}
-					{#if c.kind !== 'limit' && c.kind !== 'walk' && c.kind !== 'servo' && !(walkFoot(c) && !c.target)}
+					{#if c.kind !== 'limit' && c.kind !== 'walk' && c.kind !== 'servo' && c.kind !== 'spring' && !(walkFoot(c) && !c.target)}
 						{@const tObj = objectByUuid(c.target?.uuid ?? '')}
 						<div class="flex items-center gap-2">
 							<span class="w-20 shrink-0 text-text-muted">{c.kind === 'stroke' ? 'Barrel end' : 'Target'}</span>
@@ -360,6 +364,24 @@
 							<UiButton variant="outline" size="sm" disabled={now === null} title="The piston's length now becomes the longest it may get" onclick={() => now !== null && updateConstraint(object.uuid, c.id, { max: Math.round(now * 1000) / 1000 })}>Longest = now</UiButton>
 						</div>
 						<p class="text-text-faint">This object is the joint that drives the piston: it stops where the piston would get shorter or longer than this.</p>
+					{:else if c.kind === 'follow'}
+						<div class="flex flex-wrap items-center gap-2" title="Which parts of the target's transform it trails">
+							<span class="w-20 shrink-0 text-text-muted">Follow</span>
+							{#each ['X', 'Y', 'Z'] as ax, k (ax)}
+								{@render check('Pos ' + ax, c.position[k], (v) => updateConstraint(object.uuid, c.id, { position: c.position.map((/** @type {boolean} */ p, /** @type {number} */ j) => (j === k ? v : p)) }), false, 'Position ' + ax)}
+							{/each}
+							{@render check('Rotation', c.rotation, (v) => updateConstraint(object.uuid, c.id, { rotation: v }))}
+						</div>
+						<span title="Follow from where it is now">{@render check('Keep offset', !!c.offset, (v) => setParentOffset(object.uuid, c.id, v), !c.target)}</span>
+						<SliderRow label="Lag (s)" value={c.damp} min={0.01} max={2} step={0.01} decimals={2} id={'constraint-follow-damp-' + c.id} onchange={(v) => scrub(c.id, { damp: v })} />
+						<p class="text-text-faint">It trails the target by about this long. Each screen works the lag out itself: nothing extra is sent.</p>
+					{:else if c.kind === 'spring'}
+						<SliderRow label="Joints" value={c.count} min={0} max={15} step={1} decimals={0} id={'constraint-spring-count-' + c.id} onchange={(v) => updateConstraint(object.uuid, c.id, { count: v })} />
+						<SliderRow label="Stiffness" value={c.stiffness} min={1} max={600} step={1} decimals={0} onchange={(v) => scrub(c.id, { stiffness: v })} />
+						<SliderRow label="Damping" value={c.damping} min={0} max={2} step={0.01} decimals={2} id={'constraint-spring-damping-' + c.id} onchange={(v) => scrub(c.id, { damping: v })} />
+						<SliderRow label="Gravity" value={c.gravity} min={0} max={5} step={0.05} decimals={2} onchange={(v) => scrub(c.id, { gravity: v })} />
+						<SliderRow label="Max swing (m)" value={c.maxOffset} min={0} max={2} step={0.01} decimals={2} onchange={(v) => scrub(c.id, { maxOffset: v })} />
+						<p class="text-text-faint">The tip and the joints above it swing from how the object moves, on the Jiggle node's spring. Higher damping settles sooner.</p>
 					{:else if c.kind === 'ikchain'}
 						<SliderRow label="Joints" value={c.count} min={2} max={16} step={1} decimals={0} onchange={(v) => updateConstraint(object.uuid, c.id, { count: v })} />
 						<SliderRow label="Iterations" value={c.iterations} min={1} max={32} step={1} decimals={0} onchange={(v) => updateConstraint(object.uuid, c.id, { iterations: v })} />

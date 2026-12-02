@@ -481,6 +481,7 @@
 		"agent-proof": 600,
 		"agent-rig": 60,
 		"agent-rig-eyes": 150,
+		"agent-rig-springs": 150,
 		"agent-room": 240,
 		"agent-runtime": 59,
 		"agent-scene": 240,

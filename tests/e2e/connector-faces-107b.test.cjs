@@ -101,7 +101,7 @@ h.run(async () => {
 	const slotFaces = (read?.slots ?? []).map((s) => s.faces?.length);
 	h.check(slotFaces[0] === 4 && slotFaces[1] === 2, `get_material lists each slot's faces (${short(slotFaces)})`);
 	const prev = await call('edit_mesh', { object: chair, select: { slot: 'Seat' }, ops: [] });
-	const picked = prev?.selected?.faces ?? [];
+	const picked = prev?.selected?.faces?.items ?? [];
 	h.check(picked.length === 2 && picked.every((f) => f.slot === 1) && JSON.stringify(picked.map((f) => f.index).sort()) === JSON.stringify([...(read?.slots?.[1]?.faces ?? [])].sort()), `edit_mesh's preview filters by slot, the same faces (${short(picked)})`);
 	const word = row(await look('material', { objects: [crate], faces: { normal: 'sideways' } }));
 	h.check(/top \/ up \(\+y\).*front \(\+z\).*right \(\+x/.test(JSON.stringify(word)), `an unknown direction word lists the words and their axes (${short(word)})`);

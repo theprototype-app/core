@@ -78,8 +78,8 @@ describe('the face grammar (pure)', () => {
 		const s = sel.parseSelect({ slot: 1 });
 		expect(sel.applySelect(faces, s, (f) => f.centroid).picked.map((f) => f.index)).toEqual([1, 2]);
 		expect(sel.applySelect([{ index: 0, normal: [0, 1, 0], position: [0, 0, 0] }], s, (v) => v.position).picked).toEqual([]);
-		expect(sel.previewOf(faces, [], true).faces.map((f) => f.slot)).toEqual([0, 1, 1]);
-		expect(sel.previewOf(faces, []).faces[0].slot).toBeUndefined();
+		expect(sel.previewOf(faces, [], true).faces.items.map((f) => f.slot)).toEqual([0, 1, 1]);
+		expect(sel.previewOf(faces, []).faces.items[0].slot).toBeUndefined();
 	});
 });
 
@@ -101,9 +101,9 @@ describe('faces into a slot that exists', () => {
 		expect(read.slots[1].faces.length).toBe(2);
 		expect(read.slots[0].faces.length).toBe(4);
 		const preview = await geometryTool('edit_mesh', { object: o.uuid, select: { slot: 1 }, ops: [] });
-		expect(preview.selected.faces.map((f) => f.index).sort()).toEqual([...read.slots[1].faces].sort());
-		expect(preview.selected.faces.every((f) => f.slot === 1)).toBe(true);
-		expect(preview.selected.vertices.length).toBe(8);
+		expect(preview.selected.faces.items.map((f) => f.index).sort()).toEqual([...read.slots[1].faces].sort());
+		expect(preview.selected.faces.items.every((f) => f.slot === 1)).toBe(true);
+		expect(preview.selected.vertices.count).toBe(8);
 		// undo takes back the move only
 		history.undo();
 		const after = await lookTool('get_material', { object: o.uuid });

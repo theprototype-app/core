@@ -1,4 +1,4 @@
-// Roadmap 85 G5/G6 — the PURE half of edit_mesh and create_mesh (imports nothing; the unit layer runs it).
+// Roadmap 85 G5/G6 — the PURE half of edit_mesh and create_mesh (imports only the pure narrow answer; the unit layer runs it).
 //
 // edit_mesh addresses parts of a mesh the way a person picks them, without a session: FACES are the units
 // the face tools see (faceEdit's partition — a quad, a triangle, an authored n-gon), VERTICES are welded
@@ -6,11 +6,12 @@
 // box, or all; filters AND together. create_mesh turns vertex / face data into triangles with every index
 // checked and the caps applied.
 
+import { narrowAnswer } from '../agent/narrowAnswer.js';
+
 /** welded position key — faceEdit's keyOf (1e-4 grid) @param {{x: number, y: number, z: number}} v */
 export const vertexKey = (v) => `${Math.round(v.x * 1e4)},${Math.round(v.y * 1e4)},${Math.round(v.z * 1e4)}`;
 
 /** how many faces / vertices a selection preview lists */
-export const PREVIEW_MAX = 200;
 /** create_mesh caps */
 export const MESH_MAX_VERTICES = 20000;
 export const MESH_MAX_FACES = 20000;
@@ -221,19 +222,56 @@ export function applySelect(rows, sel, pointOf) {
 	return { picked, outOfRange };
 }
 
+/** the six directions a face can face, as previews and summaries name them */
+const FACING = /** @type {const} */ (['+x', '-x', '+y', '-y', '+z', '-z']);
+
+/** the axis direction a normal leans to most @param {number[]} n */
+function facingOf(n) {
+	const a = n.map(Math.abs);
+	const i = a[0] >= a[1] && a[0] >= a[2] ? 0 : a[1] >= a[2] ? 1 : 2;
+	return FACING[i * 2 + (n[i] < 0 ? 1 : 0)];
+}
+
+/** the box around some points, rounded, or null @param {number[][]} points */
+function boxAround(points) {
+	if (!points.length) return null;
+	const min = [Infinity, Infinity, Infinity];
+	const max = [-Infinity, -Infinity, -Infinity];
+	for (const p of points) for (let k = 0; k < 3; k++) {
+		min[k] = Math.min(min[k], p[k]);
+		max[k] = Math.max(max[k], p[k]);
+	}
+	return { min: min.map(r3), max: max.map(r3) };
+}
+
 /**
- * What edit_mesh with no ops answers: the faces and vertices (selected ones when a selection is
- * given), capped at PREVIEW_MAX each, rounded.
+ * What edit_mesh with no ops answers: the faces and vertices (selected ones when a selection is given), each as ONE
+ * narrow answer (110-data-eyes-2, the shape of src/lib/agent/narrowAnswer.js): count, summary, a page of rows (20 by
+ * default, limit up to 100, from = the first row; next says where the next page starts), rounded. Face summary:
+ * triangles, how many face each axis direction, the box of their centres, per slot on a slot list; vertex summary:
+ * the box. Local coordinates, as the rows.
  * @param {any[]} faces facesOf rows @param {any[]} vertices verticesOf rows @param {boolean} [slotted] each face's slot too
+ * @param {{from?: any, limit?: any}} [page]
  */
-export function previewOf(faces, vertices, slotted = false) {
+export function previewOf(faces, vertices, slotted = false, page = {}) {
 	// 107b-faces: slotted = the object has a slot list: each face says its slot (a single material has nothing to tell)
+	/** @type {Record<string, number>} */
+	const facing = {};
+	/** @type {Record<string, number>} */
+	const slots = {};
+	let triangles = 0;
+	for (const f of faces) {
+		const d = facingOf(f.normal);
+		facing[d] = (facing[d] ?? 0) + 1;
+		triangles += f.tris.length;
+		if (slotted) slots[String(f.slot)] = (slots[String(f.slot)] ?? 0) + 1;
+	}
+	const faceSummary = { triangles, facing, box: boxAround(faces.map((f) => f.centroid)), ...(slotted ? { slots } : {}) };
 	return {
 		faceCount: faces.length,
 		vertexCount: vertices.length,
-		faces: faces.slice(0, PREVIEW_MAX).map((f) => ({ index: f.index, normal: f.normal.map(r3), centroid: f.centroid.map(r3), triangles: f.tris.length, ...(slotted ? { slot: /** @type {any} */ (f).slot } : {}) })),
-		vertices: vertices.slice(0, PREVIEW_MAX).map((v) => ({ index: v.index, position: v.position.map(r3) })),
-		...(faces.length > PREVIEW_MAX || vertices.length > PREVIEW_MAX ? { truncated: 'lists show the first ' + PREVIEW_MAX + '; narrow with select' } : {})
+		faces: narrowAnswer(faces, { from: page.from, limit: page.limit, summary: faceSummary, item: (f) => ({ index: f.index, normal: f.normal.map(r3), centroid: f.centroid.map(r3), triangles: f.tris.length, ...(slotted ? { slot: /** @type {any} */ (f).slot } : {}) }) }),
+		vertices: narrowAnswer(vertices, { from: page.from, limit: page.limit, summary: { box: boxAround(vertices.map((v) => v.position)) }, item: (v) => ({ index: v.index, position: v.position.map(r3) }) })
 	};
 }
 

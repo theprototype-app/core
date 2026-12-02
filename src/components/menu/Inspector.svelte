@@ -33,6 +33,8 @@
 	import { fogKindOf } from '$lib/fogModes.js';
 	import SceneLodSection from './SceneLodSection.svelte'; // 46 P2
 	import PropRow from '../ui/PropRow.svelte';
+	import Badge from '../ui/Badge.svelte';
+	import PlayStartFrom from '../play/PlayStartFrom.svelte';
 	import Chips from '../ui/Chips.svelte';
 	import UiButton from '../ui/Button.svelte';
 	import MenuButton from './inspector/MenuButton.svelte';
@@ -2609,6 +2611,15 @@
 				<PropRow label="Spawn point" valueBox={false}>
 					{#snippet control()}
 					<span id="physics-spawn-readout" class="text-[length:var(--fs-desc)] text-text-muted">{spawnText($scenePlay.spawn)}</span>
+					{/snippet}
+				</PropRow>
+				<!-- play-start-choice: THIS DEVICE'S start choice beside the scene's (one store with the Play menu and Settings) -->
+				<PropRow label="Play starts from" valueBox={false}>
+					{#snippet control()}
+					<span class="flex items-center gap-2">
+						<PlayStartFrom id="play-start-from-scene" />
+						<Badge tone="scope" text="Only you" />
+					</span>
 					{/snippet}
 				</PropRow>
 				<div class="flex flex-wrap gap-2">

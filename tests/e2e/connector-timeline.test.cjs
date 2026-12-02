@@ -106,11 +106,27 @@ h.run(async () => {
 	const hello = relay.frames.find((x) => x.f.type === 'hello')?.f;
 	for (const t of ['list_sequences', 'create_sequence', 'edit_sequence', 'list_clips', 'play_clip', 'key_object', 'edit_clip', 'show_timeline'])
 		h.check(hello?.tools?.includes(t), `the connector offers ${t}`);
+	// An answer is an EVENT, so a row waits for the tab's answer frame, not for a wall-clock number. Measured (190-int):
+	// a Deck local slot draws ~1.7 frames a second (software GL: 5 frames in 3 s on both pages) and every answer is paced
+	// by frames there: a read 11 s, edit_clip 38 s, show_timeline {play: true} 70 s. The 60 s this helper used to allow
+	// measured the slot, not the app (v1.89.0 was red on a local slot too; a pc slot answers well inside it). The wait
+	// ends early only when the connector is no longer connected (then no answer can come). HANG_MS is no expectation:
+	// it turns a dead tab into a FAIL row instead of the runner's kill.
+	const HANG_MS = 600000;
+	const answered = async (id) => {
+		const t0 = Date.now();
+		for (;;) {
+			const a = relay.frames.find((x) => x.f.id === id && (x.f.type === 'result' || x.f.type === 'error'));
+			if (a) return a.f;
+			if (Date.now() - t0 > HANG_MS || (await connectorPhase(A).catch(() => null)) !== 'connected') return null;
+			await new Promise((r) => setTimeout(r, 150));
+		}
+	};
 	let seq = 0;
 	const ex = async (tool, args = {}, scope = 'edit') => {
 		const id = 't' + ++seq;
 		relay.call(id, tool, args, scope);
-		const a = await relay.answer(id, 60000);
+		const a = await answered(id);
 		return a ? (a.type === 'result' ? a.result : { error: a.error?.message ?? a.error }) : { error: 'no answer' };
 	};
 	const short = (x) => String(JSON.stringify(x)).slice(0, 320);
@@ -224,6 +240,7 @@ h.run(async () => {
 	const factsText = await pa.locator('#clip-file-facts').innerText();
 	h.check(/1\.00 s/.test(factsText) && /30 fps/.test(factsText) && /skeleton, 3 bones/.test(factsText), `the clip viewer shows its facts (${factsText.replace(/\s+/g, ' ')})`);
 	await pa.locator('#clip-file-loop').click();
-	await h.eventually(names, (n) => n.includes('Wave (loop).tpanim'), 'Loop it writes a new file', 10000);
+	// the same rule by hand: the row waits for the file to be in the Explorer (the write's own event), not for 10 s of a slot's clock
+	await h.eventually(names, (n) => n.includes('Wave (loop).tpanim'), 'Loop it writes a new file', HANG_MS);
 	await h.finish?.(browser);
 });

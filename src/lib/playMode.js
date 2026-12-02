@@ -385,7 +385,16 @@ export function xrSessionFailed() {
  * It must stay SYNCHRONOUS on the XR path: `requestSession` is only granted inside
  * the user gesture that asked for it, so nothing here may await.
  */
-export function requestPlay(/** @type {{flat?: boolean}} */ opts = {}) {
+// play-start-choice: the EDITOR's start rule (playHere.editorStart: this device's "Play starts from", the "Start at"
+// pick, no start point = where I am) is asked by an ordinary press; registered, so this module does not import playHere
+/** @type {((opts: {flat?: boolean}) => boolean) | null} */
+let editorStart = null;
+/** @param {((opts: {flat?: boolean}) => boolean) | null} fn */
+export function registerEditorStart(fn) {
+	editorStart = fn;
+}
+
+export function requestPlay(/** @type {{flat?: boolean, asIs?: boolean}} */ opts = {}) {
 	// 36-export: `flat` = play on the screen even where a headset session is available — what
 	// an AUTOPLAY does (no gesture, so an XR request would be refused anyway); the player's own
 	// ▶ / Enter VR presses go through the XR branch as before
@@ -425,6 +434,9 @@ export function requestPlay(/** @type {{flat?: boolean}} */ opts = {}) {
 		playQueued = true;
 		return;
 	}
+	// play-start-choice: an ordinary press in the editor may start a round from the view or a picked start instead (it
+	// comes back through here with `asIs`); published, play links, guests, VR and fly scenes say no inside
+	if (!opts.asIs && get(isLocked) === null && editorStart?.({ flat: opts.flat })) return;
 	// NOTE for whoever tidies this: `isLocked` is `writable(null)`, so TS infers
 	// Writable<null> and every `.set(true)` in the app reads as an error — twelve of
 	// them sit in PointerLockControls alone. This one MOVED here with the code and is

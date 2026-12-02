@@ -226,6 +226,26 @@ export function setCapabilityProvider(fn) {
 	capabilityProvider = typeof fn === 'function' ? fn : null;
 }
 
+/** play-viewer-plays: which peers may PLAY as a guest (a roles plugin names its viewers) @type {((peerId: string) => boolean) | null} */
+let playGuestPolicyFn = null;
+/**
+ * Install (or clear) the play-guest policy. It never widens `canApply`: a guest's messages stay refused
+ * there, and while THIS peer is in Play the refused play messages get one second look (playGuestGate.js).
+ * @param {((peerId: string) => boolean) | null} fn
+ */
+export function setPlayGuestPolicy(fn) {
+	playGuestPolicyFn = typeof fn === 'function' ? fn : null;
+}
+/** Is this peer a play guest? No policy, or one that throws, means no. @param {string} peerId @returns {boolean} */
+export function playGuestPolicy(peerId) {
+	if (!playGuestPolicyFn) return false;
+	try {
+		return playGuestPolicyFn(peerId) === true;
+	} catch {
+		return false;
+	}
+}
+
 /** 61 G3: the test-players role gate, checked AFTER the plugin's (it can only refuse more) @type {((peerId: string, msgType: string) => boolean) | null} */
 let testGate = null;
 /** 61 G3: install (or clear) the gate "Test with players" uses for its bots' roles. @param {((peerId: string, msgType: string) => boolean) | null} fn */

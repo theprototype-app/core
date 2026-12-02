@@ -121,7 +121,7 @@ async function playStatus() {
 			? started
 				? 'Stop: run {action: "play", do: "stop"}.'
 				: 'The person started this Play themselves: stop it only when they ask (run {action: "play", do: "stop"}).'
-			: 'Start: run {action: "play", do: "start"} (here: true = where their view is).'
+			: 'Start: run {action: "play", do: "start"} (here: true = where their view is; from: "start" | "here" | "look" for this run only).'
 	};
 }
 
@@ -134,6 +134,8 @@ export async function playModeTool(args = {}, ctx = {}) {
 	if (!what) return fail('do: "start", "stop" or "status"');
 	if (what === 'status') return playStatus();
 	if (args.here !== undefined && typeof args.here !== 'boolean') return fail('here: true or false');
+	// play-start-choice: where THIS run starts (FREE tier, per run); the person's own "Play starts from" is never written
+	if (args.from !== undefined && !['start', 'here', 'look'].includes(args.from)) return fail('from: "start", "here" or "look"');
 	if (what === 'start' && playing()) return { playing: true, changed: false, note: 'Already in Play.' };
 	if (what === 'stop' && !playing()) return { playing: false, changed: false, note: 'Not in Play.' };
 	if (sessionAnswers.get(answerKey(PLAY_KIND, by)) === 'no')
@@ -145,34 +147,48 @@ export async function playModeTool(args = {}, ctx = {}) {
 		const wait = playPace.check();
 		if (wait) return fail('too many Play starts and stops: wait ' + wait + ' s', { refused: true, retryAfter: wait });
 	}
-	const here = args.here === true;
-	const summary = what === 'start' ? (here ? 'start Play here (where your view is)' : 'start Play') : 'stop Play';
+	/** @type {'start' | 'here' | 'look' | null} */
+	const from = args.from ?? null;
+	const here = args.here === true || from === 'here' || from === 'look';
+	const summary = what === 'start' ? (from === 'look' ? 'start Play where your view looks' : here ? 'start Play here (where your view is)' : from === 'start' ? "start Play at the scene's start point" : 'start Play') : 'stop Play';
 	return gated(PLAY_KIND, 'play_mode', args, by, { owner: ctx.owner, summary, prompt: 'Let ' + by.replace(/^An /, 'an ') + ' start and stop Play for you? Now it would ' + summary + '. Only on this screen, never in VR.' }, () =>
-		what === 'start' ? startPlay(here, by) : stopPlay(by)
+		what === 'start' ? startPlay(here, by, from) : stopPlay(by)
 	);
 }
 
-/** @param {boolean} here @param {string} by */
-async function startPlay(here, by) {
+/** @param {boolean} here @param {string} by @param {'start' | 'here' | 'look' | null} [from] */
+async function startPlay(here, by, from = null) {
 	if (playing()) return { playing: true, changed: false, note: 'Already in Play.' };
 	if (headset()) return fail('the person put on a headset: not started', { refused: true, vr: true });
 	playPace.note();
 	const [playMode, ph] = await Promise.all([import('../playMode'), import('../playHere.js')]);
 	const view = editorView();
 	const selection = selectionNow();
-	if (here) {
-		if (!ph.playHere({ flat: true })) return fail('Play here could not start (the 3D view is not ready, or the person is in a headset)');
-	} else playMode.requestPlay({ flat: true });
+	// from: 'here' / 'look' = that start for this run; 'start' = the scene's start point (no start point: where they are);
+	// here: true = Play here (the person's own last pick); neither = an ordinary press (their own preference applies)
+	const started_ =
+		from === 'here' || from === 'look'
+			? ph.playFrom(from, { flat: true })
+			: here
+				? ph.playHere({ flat: true })
+				: from === 'start'
+					? ph.editorStartApplies() && !ph.hasStartPoint()
+						? ph.playFrom('here', { flat: true })
+						: (playMode.requestPlay({ flat: true, asIs: true }), true)
+					: (playMode.requestPlay({ flat: true }), true);
+	if (!started_) return fail('Play here could not start (the 3D view is not ready, or the person is in a headset)');
 	for (let i = 0; i < 30 && !playing(); i++) await sleep(50);
 	if (!playing()) return fail('Play did not start (the person may have pressed something at the same time): run {action: "play", do: "status"}');
 	started = { view, selection, by, here };
 	debug.starts++;
-	debug.last = { did: 'start', here };
+	debug.last = { did: 'start', here, from };
 	line('play-line', by + ' started Play' + (here ? ' here' : '') + '. Esc stops it.', [{ label: 'Stop', action: () => playMode.exitPlay() }]);
 	return {
 		playing: true,
 		changed: true,
 		here,
+		// where this run started: start (the scene's start point), here, look (a start point picked on this device = start)
+		from: ph.playHereDebug().round ? (ph.playHereDebug().last?.from ?? 'here') : 'start',
 		say: 'Play started' + (here ? ' where your view was' : '') + ' on your screen only.',
 		note: 'Nobody else entered Play. A press counts for everyone in the session: run {action: "press", hud | click}. Stop puts your editor view back.'
 	};

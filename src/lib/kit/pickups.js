@@ -122,6 +122,11 @@ export default {
 			taken: () => Object.values(s().taken).filter((e) => !availableAt(e, ctx.now())).length,
 			left: () => [...registry.keys()].filter((id) => availableAt(s().taken[id], ctx.now())).length,
 			on: ctx.on,
+			/** play-viewer-plays (app only, not on `api.kit`): a REGISTERED pickup's touch radius, or null @param {string} id */
+			touchFacts: (id) => {
+				const reg = registry.get(String(id ?? ''));
+				return reg ? { radius: reg.radius } : null;
+			},
 			tracked: { register: 1 },
 			extra: {
 				/**

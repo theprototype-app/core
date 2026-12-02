@@ -34,6 +34,21 @@ vi.mock('../../src/lib/playHere.js', async () => {
 			playingHere.set(true);
 			isLocked.set(true);
 			return true;
+		},
+		// play-start-choice: a per-run start (from: here | look) and the round's view
+		playFrom: (from, opts = {}) => {
+			P.here.push({ ...opts, from });
+			P.lastFrom = from;
+			playingHere.set(true);
+			isLocked.set(true);
+			return true;
+		},
+		editorStartApplies: () => true,
+		hasStartPoint: () => true,
+		playHereDebug: () => {
+			let on = false;
+			playingHere.subscribe((v) => (on = v))();
+			return { round: on, last: on ? { from: P.lastFrom ?? 'here' } : null };
 		}
 	};
 });
@@ -198,6 +213,15 @@ describe('play_mode: the person\'s own Play, its own question', () => {
 		const stop = await play({ do: 'stop' });
 		expect(stop.viewBack).toBe(true);
 		expect(cam.position.toArray()).toEqual([1, 2, 3]);
+	});
+	it('play-start-choice: from is a per-run start (FREE): look starts there, flat, and nothing else is written', async () => {
+		grants.setAlways('play', true, 'Claude');
+		const r = await play({ do: 'start', from: 'look' });
+		expect(r).toMatchObject({ playing: true, here: true, from: 'look' });
+		expect(P.here).toEqual([{ flat: true, from: 'look' }]);
+		await play({ do: 'stop' });
+		const bad = await play({ do: 'start', from: 'roof' });
+		expect(String(bad.error)).toMatch(/from: "start", "here" or "look"/);
 	});
 	it('107b-int-2 (Q7 ruling): a Play the person started by hand says startedBy person, and the play grant may stop it', async () => {
 		grants.setAlways('play', true, 'Claude');

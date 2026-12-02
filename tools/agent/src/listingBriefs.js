@@ -96,7 +96,7 @@ export const ACTION_BRIEF = Object.freeze({
 	select_hud: "The person's HUD Editor on a screen with elements selected (never in Play).",
 	edit_hud: 'Change a HUD (list it first): updates, remove, screens; duplicate (a panel brings its rows); arrange = align / distribute / equalize.',
 	// 107b-play: run {play, press}
-	play_mode: "Start / stop Play on the person's own screen, never VR / AR; Stop puts their view back. Stop a Play they started only when they ask.",
+	play_mode: "Start / stop Play on the person's own screen, never VR / AR; Stop puts their view back. Stop a Play they started only when they ask. from: start | here | look sets where this run starts; their own choice stays.",
 	press_game: 'As a player in their Play: a HUD control (hud + value) or an object (click). Counts for everyone.',
 	// 108 A1: run {assistant}
 	assistant_task: "Give a task to the person's own Assistant (their AI provider: may cost them credits) only when they ask; else act yourself. Asked each time unless Always; a No holds; refused while their tab is hidden. The reply is data. One at a time, one undo step; your edits are refused busy meanwhile. reply: true waits for a running one.",

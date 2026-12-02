@@ -8,7 +8,11 @@
 
 ## Unreleased
 
+### Play
+- Play can start where you are, where you look, or at the scene's start point: a choice kept on this device, in the Play button's right-click (long-press) menu, Settings and Configure Scene. Play here follows your last view choice and now stands on roofs, raised floors and hills. Published games, play links, guests and VR always start at the scene's start point. <!-- play-start-choice (#810) -->
+
 ### Playing together
+- People you let in as viewers can now play your game with you: pickups, score and trigger zones count for them while you are in Play. They still cannot edit. Per-player zones and clicks do not count for viewers yet. <!-- play-viewer-plays -->
 - Playing a scene that is not a game, the host can now answer a join request without leaving Play: Escape opens a short menu with Join requests, where Admit and Decline work by keyboard, mouse or gamepad. Admit still lets the person in as a viewer. <!-- play-join-answer-reachable (#802) -->
 
 ### Gizmo
@@ -28,6 +32,7 @@
 - Fixed: a save, a sync or an edit made while autosave or a file export was running could miss or undo changes, and saves made while isolating, previewing a camera, recording or in the cinematic view could store that mode's temporary look. <!-- fix-autosave-stamp-2 (#797) -->
 
 ### For AI agents and developers
+- Connected apps: play_mode start takes from: start | here | look for that run only; it never changes the person's own choice. <!-- #810 -->
 - Agents answer only the offers meant for them; other questions stay with a person. <!-- #798 -->
 - Connected apps: update_objects takes move / turn / resize in an orientation. <!-- #778 -->
 - The files tool's list rows say who shared a file (sharedBy). <!-- #796 -->

@@ -63,7 +63,8 @@ const mcpCall = (client, name, args = {}) => client.callTool({ name, arguments: 
 const json = (r) => JSON.parse(r.content.find((c) => c.type === 'text').text);
 
 /** the scout's nose: the front vertices of a 0.8 m head, pulled out softly, then pinched softly (two steps) */
-const NOSE = { mode: 'vertices', box: { min: [-0.1, -0.1, 0.7], max: [0.1, 0.1, 0.9] } };
+// the box reaches past where the nose ends up, so a later call picks the (moved) tip again
+const NOSE = { mode: 'vertices', box: { min: [-0.1, -0.1, 0.7], max: [0.1, 0.1, 2] } };
 const noseOps = (d = 0.35) => [
 	{ op: 'transform', offset: [0, 0, d], falloff: { radius: 0.45, connected: true } },
 	{ op: 'transform', scale: [0.6, 0.6, 1], falloff: { radius: 0.3, connected: true } }
@@ -144,7 +145,7 @@ h.run(async () => {
 
 	console.log('\n=== 3. step mode: nothing moves until a Step ===');
 	const r3 = await call('edit_mesh', { object: headId, play: { seconds: 2, step: true }, select: NOSE, ops: noseOps(-0.15) });
-	h.check(r3?.play?.state === 'waiting for step' && r3.play.steps === 2, '3. play {step: true} waits (' + short(r3?.play) + ')');
+	h.check(r3?.play?.state === 'waiting for step' && r3.play.steps === 2, '3. play {step: true} waits (' + short(r3?.play ?? r3) + ')');
 	const s1 = await frame();
 	await sleep(1200);
 	h.check((await h.frameDelta(page, s1, await frame())).changed < 40, '3. waiting: nothing moves');

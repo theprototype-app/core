@@ -315,9 +315,14 @@ h.run(async () => {
 		const P = await h.setupPageQuiet(browser, 'P', [A], { url: BASE, context: { viewport: { width: 900, height: 640 } } });
 		await h.answerRestore(P);
 		await h.connect(P, A);
-		// 11a/11b (the older peer keeps the slot documents but draws the slots' own materials, and its save drops them)
-		// are deleted: they need a peer older than slot shaders; the compat peer is the previous release, which draws
-		// the slot shaders itself (red 35/2 on v1.89.1, sweep-2). 11c (a file saved here opens there) holds and stays.
+		// LANE EVIDENCE (sweep-2, claude:9): 11a/11b need a peer older than slot shaders (v1.84.0); the compat peer is the
+		// previous release, which draws them itself. They run only with EVIDENCE_PREFEATURE=1 and E2E_BASE_URL = v1.84.0
+		// (battery.json desk.evidence, by hand at a minor int). 11c below holds against the previous release and stays in compat.
+		if (process.env.EVIDENCE_PREFEATURE === '1') {
+			await h.eventually(() => call(P, `if (!o) return null; const all = await new Promise((r) => w.shaderGraph.shaderGraphs.subscribe(r)()); return { keys: Object.keys(all).filter((k) => k.startsWith(uuid + '/')).length, drawsOwn: !(Array.isArray(o.material) ? o.material : [o.material]).some((m) => m?.userData?.shaderUniforms && m.userData.shaderUniforms.u_cB2_value) };`), (x) => x?.keys === 2 && x?.drawsOwn === true, '11a the older peer keeps both slot documents and draws the slots\' own materials', 40000);
+			const theirs = await call(P, `const p = w.sessions.buildSessionPayload('older', { thumbnail: false }); return Object.keys(p.shaderGraphs ?? {}).filter((k) => k.includes('/')).length;`);
+			h.check(theirs === 0, '11b ... and its own save drops it (its prune reads the key as an object id): ' + theirs);
+		}
 		const opened = await P.page.evaluate(async (payload) => {
 			const w = window.__tp.test.v1;
 			await w.sessions.applySession(payload, { backup: false, replicate: false, quiet: true });

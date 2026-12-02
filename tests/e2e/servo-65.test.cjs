@@ -328,7 +328,14 @@ async function old(browser) {
 	await h.eventually(() => pose(O), (p) => p && p.n === 2, `the ${version} peer keeps both new kinds`, 15000);
 	// was 'the older peer shows the arm at rest': that needs a peer older than servos (pre-feature); the compat peer is
 	// the previous release, which has servos, so it must stand where this build stands (sweep-2)
-	await h.eventually(() => pose(O), (p) => p && Math.abs(p.ez - 15) < 1e-3, `the ${version} peer stands where this build stands (15 deg)`, 10000);
+	// LANE EVIDENCE (sweep-2, claude:9): against a peer older than servos (v1.84.0, EVIDENCE_PREFEATURE=1 by hand, battery.json
+	// desk.evidence) the old row holds: it keeps both kinds and shows the arm AT REST. The gate's peer has servos.
+	if (process.env.EVIDENCE_PREFEATURE === '1') {
+		await O.page.waitForTimeout(1500);
+		const seen = await pose(O);
+		h.check(Math.abs(seen.ez) < 1e-6 && Math.abs(seen.len - 1) < 1e-3, `the ${version} peer shows the arm at rest (${seen.ez.toFixed(4)} deg, piston ${seen.len.toFixed(4)} m)`);
+	} else
+		await h.eventually(() => pose(O), (p) => p && Math.abs(p.ez - 15) < 1e-3, `the ${version} peer stands where this build stands (15 deg)`, 10000);
 	await A.page.evaluate((u) => window.__sv.t.constraintEdit.updateConstraint(u, 'sv', { value: 10 }), ids.shoulder);
 	await h.eventually(() => O.page.evaluate(async () => (await window.__sv.byName('Shoulder Group')).userData.constraints[0]?.value), (v) => v === 10, `the ${version} peer takes a later goal edit (kept verbatim)`, 10000);
 	await O.page.waitForTimeout(1000);

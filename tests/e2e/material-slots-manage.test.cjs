@@ -671,9 +671,17 @@ h.run(async () => {
 			'7a the older peer has the slot list (names, colours, groups)',
 			30000
 		);
-		// "7a off is ignored there" is deleted: it needs a peer older than "off"; the compat peer is the previous
-		// release, which honours off itself (red 54/1 on v1.89.1, sweep-2). The slot list, heal, remove, undo and the
-		// file rows below hold against it and stay.
+		// LANE EVIDENCE (sweep-2, claude:9): "7a off is ignored there" needs a peer older than "off" (v1.84.0). The compat
+		// peer is the previous release, which honours off itself, so the row runs only when EVIDENCE_PREFEATURE=1 is set
+		// with E2E_BASE_URL = v1.84.0 (battery.json desk.evidence, run by hand at a minor int).
+		if (process.env.EVIDENCE_PREFEATURE === '1') {
+			const oDrawn = await snap(O);
+			h.check(
+				!!oDrawn && oDrawn.drawnNames[1] !== 'slot-off' && oDrawn.off[1] === true,
+				"7a off is ignored there: it draws the slot's own material and keeps the flag: " +
+					JSON.stringify(oDrawn?.drawnNames)
+			);
+		}
 		await call(A, `w.materialsHandler.setMaterialParam(uuid, 'roughness', 0.81, true, 2);`);
 		await h.eventually(
 			() => snap(O),

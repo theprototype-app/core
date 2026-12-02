@@ -157,7 +157,7 @@ h.run(async () => {
 	await closeSettings();
 
 	// ---- 5. the command palette's card row -------------------------------------------------------------------------------
-	await P.keyboard.press('Control+k');
+	await P.keyboard.press('ControlOrMeta+k');
 	const input = P.locator('#command-palette-input');
 	// the palette's code loads on its first open (boot-diet-190): wait for it, isVisible() does not wait
 	if (await input.waitFor({ state: 'visible', timeout: 15000 }).then(() => true, () => false)) {

@@ -433,7 +433,7 @@ h.run(async () => {
 		},
 		palette: async (w) => {
 			await focusViewport(A.page);
-			await A.page.keyboard.press('Control+K');
+			await A.page.keyboard.press('ControlOrMeta+K');
 			await A.page.waitForSelector('#command-palette-input', { timeout: 10000 });
 			await A.page.keyboard.type(w.title);
 			await A.page.waitForTimeout(300);

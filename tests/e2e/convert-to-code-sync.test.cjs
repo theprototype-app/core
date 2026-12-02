@@ -61,12 +61,12 @@ h.run(async () => {
 	await h.eventually(() => state(A, B), (s) => s.a === 'script' && s.b === 'script' && s.ha === s.hb, 'A sees B\'s script, equal hashes');
 	await h.eventually(() => value(A.page, 'm'), (v) => v === 12, 'and evaluates it (12)', 15000);
 	await focusNodes(B.page);
-	await B.page.keyboard.press('Control+z');
+	await B.page.keyboard.press('ControlOrMeta+z');
 	await h.eventually(() => state(A, B), (s) => s.a === 'math' && s.b === 'math' && s.ha === s.hb, 'B\'s ONE undo puts the built-in back on both peers, equal hashes');
-	await B.page.keyboard.press('Control+Shift+z');
+	await B.page.keyboard.press('ControlOrMeta+Shift+z');
 	await h.eventually(() => state(A, B), (s) => s.a === 'script' && s.b === 'script' && s.ha === s.hb, 'B\'s redo converts it again on both peers');
 	await focusNodes(A.page);
-	await A.page.keyboard.press('Control+z');
+	await A.page.keyboard.press('ControlOrMeta+z');
 	await A.page.waitForTimeout(1200);
 	const afterA = await state(A, B);
 	h.check(afterA.a === 'script' && afterA.b === 'script' && afterA.ha === afterA.hb, `A's undo does not take back B's convert (${afterA.a}/${afterA.b})`);

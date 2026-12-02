@@ -126,7 +126,7 @@ async function saveViaMenu(peer, trigger, name) {
 	if (how !== 'nothing') return how;
 	// the G10 shape: an inline input, already focused, Enter confirms
 	if (!(await peer.page.evaluate(() => document.activeElement?.tagName === 'INPUT'))) return how;
-	await peer.page.keyboard.press('Control+a');
+	await peer.page.keyboard.press('ControlOrMeta+a');
 	await peer.page.keyboard.type(name);
 	await peer.page.keyboard.press('Enter');
 	return 'inline';
@@ -601,7 +601,7 @@ h.run(async () => {
 	const sessionsBefore = await sessionCount(A);
 	const versionsBefore = await versionsOf(A, 'Keep');
 	await A.page.locator('canvas').first().click({ position: { x: 5, y: 5 } }).catch(() => {});
-	await A.page.keyboard.press('Control+s');
+	await A.page.keyboard.press('ControlOrMeta+s');
 	await h.eventually(() => dirtyOf(A), (d) => d === false, 'Ctrl+S saves the open SCENE', 20000);
 	h.check(
 		(await versionsOf(A, 'Keep')) === versionsBefore + 1,

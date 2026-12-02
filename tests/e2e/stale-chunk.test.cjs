@@ -63,7 +63,7 @@ h.run(async () => {
 	/** @param {any} page */
 	const openProfiler = async (page) => {
 		await page.locator('body').click({ position: { x: 5, y: 5 } }).catch(() => {});
-		await page.keyboard.press('Control+k');
+		await page.keyboard.press('ControlOrMeta+k');
 		await page.waitForSelector('#command-palette-input', { timeout: 10000 });
 		await page.fill('#command-palette-input', 'Profiler');
 		await page.waitForTimeout(400);
@@ -114,7 +114,7 @@ h.run(async () => {
 		const onToast = page.locator('.tp-toast', { hasText: 'A new version is ready' }).getByRole('button', { name: 'Reload' }).first();
 		if (await onToast.isVisible().catch(() => false)) await onToast.click({ timeout: 5000 }).catch(() => {});
 		else {
-			await page.keyboard.press('Control+k');
+			await page.keyboard.press('ControlOrMeta+k');
 			await page.fill('#command-palette-input', 'Notifications');
 			await page.waitForTimeout(400);
 			await page.keyboard.press('Enter');

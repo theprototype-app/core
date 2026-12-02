@@ -593,7 +593,7 @@ h.run(async () => {
 		'B has the identical carved terrain (the meshgeo channel, nothing new)'
 	);
 
-	await A.page.keyboard.press('Control+z');
+	await A.page.keyboard.press('ControlOrMeta+z');
 	await A.page.waitForTimeout(900);
 	const undone = await surfaceOf(A.page, built.terrain);
 	h.check(undone.hash !== carvedA.hash, 'ONE undo puts the hills back');
@@ -602,7 +602,7 @@ h.run(async () => {
 		(t) => t?.hash === undone.hash,
 		'and the undo reaches B as well'
 	);
-	await A.page.keyboard.press('Control+y');
+	await A.page.keyboard.press('ControlOrMeta+y');
 	await A.page.waitForTimeout(900);
 
 	// ---- the PICK mode, driven by real viewport clicks --------------------
@@ -730,7 +730,7 @@ h.run(async () => {
 		(hs) => !!hs && hs.some((y, i) => Math.abs(y - heightsBefore[i]) > 0.01),
 		'B receives the draped spline (the existing splineedit message, nothing new)'
 	);
-	await A.page.keyboard.press('Control+z');
+	await A.page.keyboard.press('ControlOrMeta+z');
 	await h.eventually(
 		roadHeights,
 		(hs) => !!hs && hs.every((y, i) => Math.abs(y - heightsBefore[i]) < 1e-6),

@@ -161,7 +161,7 @@ h.run(async () => {
 
 	// ---- 5. hidden in Play ---------------------------------------------------------------------------
 	await P.mouse.move(700, 450);
-	await P.keyboard.press('Control+Enter');
+	await P.keyboard.press('ControlOrMeta+Enter');
 	for (let i = 0; i < 40 && (await P.evaluate(store('isLocked'))) !== true; i++) await P.waitForTimeout(100);
 	h.check((await P.evaluate(store('isLocked'))) === true, 'Ctrl+Enter enters Play');
 	await P.waitForTimeout(300);

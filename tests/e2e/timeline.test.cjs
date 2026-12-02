@@ -268,13 +268,13 @@ h.run(async () => {
 		Math.abs(dragged - 2.1) < 1e-9,
 		`a drag near the shot's end snaps exactly onto it (t=${dragged})`
 	);
-	await pa.keyboard.press('Control+z');
+	await pa.keyboard.press('ControlOrMeta+z');
 	st = await seqs(pa);
 	h.check(
 		Math.abs(itemsOf(st.all[id], 'event')[0].t - 2.4) < 0.05,
 		`one Ctrl+Z puts the whole drag back (t=${itemsOf(st.all[id], 'event')[0].t.toFixed(3)})`
 	);
-	await pa.keyboard.press('Control+Shift+z');
+	await pa.keyboard.press('ControlOrMeta+Shift+z');
 	st = await seqs(pa);
 	h.check(Math.abs(itemsOf(st.all[id], 'event')[0].t - 2.1) < 1e-9, 'redo replays it');
 
@@ -555,7 +555,7 @@ h.run(async () => {
 		(s) => s.all[id].tracks.reduce((n, t) => n + t.items.length, 0) === countA + 1,
 		'K adds an item and B sees it'
 	);
-	await pa.keyboard.press('Control+z');
+	await pa.keyboard.press('ControlOrMeta+z');
 	await h.eventually(
 		() => seqs(B.page),
 		(s) => s.all[id].tracks.reduce((n, t) => n + t.items.length, 0) === countA,

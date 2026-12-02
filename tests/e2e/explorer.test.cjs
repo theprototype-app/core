@@ -155,7 +155,7 @@ h.run(async () => {
 
 	// validation: special characters refuse with a tip
 	await A.page.locator('#new-folder').click();
-	await A.page.keyboard.press('Control+a');
+	await A.page.keyboard.press('ControlOrMeta+a');
 	await A.page.keyboard.type('bad/name');
 	await A.page.waitForTimeout(200);
 	const tip = await A.page.getByText("names can't contain", { exact: false }).isVisible();

@@ -120,9 +120,9 @@ h.run(async () => {
 	// type a real change and save it
 	const content = page.locator(`[data-pane="${playerTab.id}"] .cm-content`);
 	await content.click();
-	await page.keyboard.press('Control+A');
+	await page.keyboard.press('ControlOrMeta+A');
 	await page.keyboard.insertText('// run three times as fast\nreturn { speed: settings.speed * 3 };\n');
-	await page.keyboard.press('Control+S');
+	await page.keyboard.press('ControlOrMeta+S');
 	const saved = await waitFor(() => nodeData(page, 'body'), (d) => /settings\.speed \* 3/.test(d?.code ?? ''));
 	h.check(!!saved, 'F5: Ctrl+S writes the code onto the node');
 	h.check(!!(await waitFor(() => nodeData(B.page, 'body'), (d) => /settings\.speed \* 3/.test(d?.code ?? ''))), 'F5: the code reaches the other peer');
@@ -301,7 +301,7 @@ h.run(async () => {
 	h.check((await project.locator(`[data-tree-key="f:${copy.itemId}"]`).count()) === 1, 'F6: …and listed under Files');
 	// collapse + width persistence
 	await page.locator('#code-ws-tabs').click({ position: { x: 4, y: 4 } }).catch(() => {});
-	await page.keyboard.press('Control+b');
+	await page.keyboard.press('ControlOrMeta+b');
 	await page.waitForTimeout(200);
 	h.check((await page.locator('#code-ws-left').count()) === 0 && (await read(page, 'codeSidebars.codeLeftOpen')) === false, 'F6: Ctrl+B collapses the left sidebar');
 	await page.locator('#code-ws-toggle-left').click();
@@ -378,7 +378,7 @@ h.run(async () => {
 	await page.waitForTimeout(500);
 	// Find in files: Ctrl+Shift+F, a word from the behaviour, a hit opens at its line
 	await page.locator(`[data-pane="${playerTab.id}"] .cm-content`).click();
-	await page.keyboard.press('Control+Shift+F');
+	await page.keyboard.press('ControlOrMeta+Shift+F');
 	await page.waitForTimeout(300);
 	h.check((await read(page, 'codeSidebars.codeRightPanel')) === 'find' && (await page.evaluate(() => document.activeElement?.id)) === 'code-ws-find', 'F7: Ctrl+Shift+F opens Find with its box focused');
 	await page.keyboard.insertText('shots');
@@ -399,11 +399,11 @@ h.run(async () => {
 	await shot(page, '14-after-find-dark.png');
 	// focus stays in the Find box (inside the sidebar being closed) — the hard case
 	await page.locator('#code-ws-find').focus();
-	await page.keyboard.press('Control+Alt+b');
+	await page.keyboard.press('ControlOrMeta+Alt+b');
 	await page.waitForTimeout(200);
 	h.check((await page.locator('#code-ws-right').count()) === 0, 'F7: Ctrl+Alt+B collapses the right sidebar');
 	const focusAfter = await page.evaluate(() => (document.activeElement?.closest('#code-ws-dock') ? 'in workspace' : document.activeElement?.tagName));
-	await page.keyboard.press('Control+Alt+b');
+	await page.keyboard.press('ControlOrMeta+Alt+b');
 	await page.waitForTimeout(300);
 	h.check(await page.locator('#code-ws-right').isVisible().catch(() => false), 'F7: …and Ctrl+Alt+B again brings it back (focus: ' + focusAfter + ')');
 	if (!(await page.locator('#code-ws-right').count())) await page.locator('#code-ws-toggle-right').click();
@@ -421,14 +421,14 @@ h.run(async () => {
 	await page.waitForTimeout(500);
 	const typeInto = async (tabId, text) => {
 		await page.locator(`[data-pane="${tabId}"] .cm-content`).click();
-		await page.keyboard.press('Control+A');
+		await page.keyboard.press('ControlOrMeta+A');
 		await page.keyboard.insertText(text);
 	};
 	await typeInto(uTab, 'object.position.y = 2;');
-	await page.keyboard.press('Control+S');
+	await page.keyboard.press('ControlOrMeta+S');
 	h.check(!!(await waitFor(() => nodeData(B.page, 'cs-undo'), (d) => /= 2;/.test(d?.code ?? ''))), 'S8: a typed + saved edit reaches the peer');
 	await typeInto(uTab, 'object.position.y = 3;');
-	await page.keyboard.press('Control+S');
+	await page.keyboard.press('ControlOrMeta+S');
 	h.check(!!(await waitFor(() => nodeData(B.page, 'cs-undo'), (d) => /= 3;/.test(d?.code ?? ''))), 'S8: a second save reaches the peer');
 	await S(page, () => window.__tp.test.v1.history.undo());
 	h.check(!!(await waitFor(() => nodeData(B.page, 'cs-undo'), (d) => /= 2;/.test(d?.code ?? ''))), 'S8: undo steps back ONE save, on the peer too (= 2)');
@@ -485,7 +485,7 @@ h.run(async () => {
 
 	// S7: Ctrl+P quick open, Ctrl+Shift+O go to symbol
 	await page.locator(`[data-pane="${uTab}"] .cm-content`).click();
-	await page.keyboard.press('Control+p');
+	await page.keyboard.press('ControlOrMeta+p');
 	await page.waitForTimeout(300);
 	h.check(await page.locator('#code-ws-quick-open').isVisible(), 'S7: Ctrl+P opens quick open');
 	await page.keyboard.insertText('playwalk');
@@ -499,7 +499,7 @@ h.run(async () => {
 	const rulesTab = await S(page, () => window.__tp.test.v1.codeWorkspace.openCode({ source: 'behaviour', ref: { nodeId: 'rules', graphId: 'scene' } }));
 	await page.waitForTimeout(400);
 	await page.locator(`[data-pane="${rulesTab}"] .cm-content`).click();
-	await page.keyboard.press('Control+Shift+O');
+	await page.keyboard.press('ControlOrMeta+Shift+O');
 	await page.waitForTimeout(300);
 	h.check(await page.locator('#code-ws-quick-symbol').isVisible(), 'S7: Ctrl+Shift+O lists the file\'s symbols');
 	await page.keyboard.press('ArrowDown');

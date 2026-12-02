@@ -194,13 +194,13 @@ h.run(async () => {
 		await h.eventually(() => readings(B.page), (r) => Object.keys(baseline).every((k) => same(r[k], baseline[k])), `${t.type}: the peer evaluates the same readings`, 15000);
 
 		await focusNodes(p);
-		await p.keyboard.press('Control+z');
+		await p.keyboard.press('ControlOrMeta+z');
 		await p.waitForTimeout(700);
 		g = await graph(p);
 		const undone = t.type === 'hudtext' ? !scriptFor(g, 'ht') && touching(g, 'ht') === edgesBefore : g.nodes.find((n) => n.id === t.id)?.type === t.type && touching(g, t.id) === edgesBefore;
 		h.check(undone, `ONE undo puts ${t.type} back with its wires`);
 		await h.eventually(() => hashes(p, B.page), agree, `${t.type}: the peer follows the undo`);
-		await p.keyboard.press('Control+Shift+z');
+		await p.keyboard.press('ControlOrMeta+Shift+z');
 		await p.waitForTimeout(700);
 		g = await graph(p);
 		const redone = t.type === 'hudtext' ? !!scriptFor(g, 'ht') : g.nodes.find((n) => n.id === t.id)?.type === 'script';
@@ -266,10 +266,10 @@ h.run(async () => {
 	h.check(JSON.stringify(back.edges.map((e) => e.id).sort()) === JSON.stringify(before.edges.map((e) => e.id).sort()), 'the graph is the one we started from (edge ids)');
 	await h.eventually(() => hashes(p, B.page), agree, 'the peer agrees after Convert back');
 	await focusNodes(p);
-	await p.keyboard.press('Control+z');
+	await p.keyboard.press('ControlOrMeta+z');
 	await p.waitForTimeout(700);
 	h.check(scriptFor(await graph(p), 'ht'), 'undo of Convert back brings the HUD Text script back');
-	await p.keyboard.press('Control+Shift+z');
+	await p.keyboard.press('ControlOrMeta+Shift+z');
 	await p.waitForTimeout(700);
 
 	// --- 6. an edited script cannot go back -----------------------------------------------------

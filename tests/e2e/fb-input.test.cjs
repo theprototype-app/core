@@ -230,7 +230,7 @@ async function undoRedo(page, uuid) {
 		s.history.recordTransformSet([{ uuid: u, before, after }]);
 	}, uuid);
 	const steps = [];
-	for (const [combo, want] of /** @type {const} */ ([['Control+z', 0], ['Control+y', 1], ['Control+z', 0], ['Control+Shift+Z', 1]])) {
+	for (const [combo, want] of /** @type {const} */ ([['ControlOrMeta+z', 0], ['ControlOrMeta+y', 1], ['ControlOrMeta+z', 0], ['ControlOrMeta+Shift+Z', 1]])) {
 		await page.keyboard.press(combo);
 		await page.waitForTimeout(160);
 		const now = await x();

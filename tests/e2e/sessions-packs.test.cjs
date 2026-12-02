@@ -663,7 +663,7 @@ h.run(async () => {
 		(await page.locator('#session-list .session-picked').count()) === 1,
 		'a click SELECTS an entry and highlights it'
 	);
-	await rows2.nth(1).locator('img, span').first().click({ modifiers: ['Control'] });
+	await rows2.nth(1).locator('img, span').first().click({ modifiers: ['ControlOrMeta'] });
 	await page.waitForTimeout(300);
 	h.check(
 		(await page.locator('#session-list .session-picked').count()) === 2,

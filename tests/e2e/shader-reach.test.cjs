@@ -115,7 +115,7 @@ h.run(async () => {
 	h.check(await page.evaluate((hh) => (JSON.parse(localStorage.getItem('shaderCodeMine') ?? '[]')).includes(hh), ranHash), 'AI9: the choice is remembered on this device');
 	// counterfactual: YOUR code (applied in the pane) with the same untestable verdict runs
 	await page.click('#shader-own-editor .cm-content');
-	await page.keyboard.press('Control+A');
+	await page.keyboard.press('ControlOrMeta+A');
 	await page.keyboard.insertText('varying vec2 vUv;\nvoid main() { gl_FragColor = vec4(0.1, vUv.y, 0.4, 1.0); }\n');
 	await page.click('#shader-own-apply');
 	await until(page, async () => (await statusOf(page)) === 'running', 'AI9 counterfactual: your own pair runs on an untestable verdict');

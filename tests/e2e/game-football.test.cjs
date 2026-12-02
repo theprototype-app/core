@@ -662,9 +662,9 @@ h.run(async () => {
 		await h.eventually(() => A.page.locator('[data-pane] .cm-content').count(), (n) => n >= 1, '8.4 the rules open in the code workspace', 15000);
 		const pane = await A.page.evaluate(() => { let v; window.__tp.test.v1.codeWorkspace.activeCodeTab.subscribe((x) => (v = x))(); return v; });
 		await A.page.locator(`[data-pane="${pane}"] .cm-content`).click();
-		await A.page.keyboard.press('Control+A');
+		await A.page.keyboard.press('ControlOrMeta+A');
 		await A.page.keyboard.insertText(fr.code.replace('const GOAL_POINTS = 1;', 'const GOAL_POINTS = 2;'));
-		await A.page.keyboard.press('Control+S');
+		await A.page.keyboard.press('ControlOrMeta+S');
 		await h.eventually(() => rulesNode(), (n) => /const GOAL_POINTS = 2;/.test(n?.code ?? ''), '8.5 Ctrl+S put the edited code on the node', 6000);
 		await A.page.locator('#code-ws-close:visible, [data-dock-tab-close="code"]:visible').first().click().catch(() => {});
 		await h.eventually(() => low.page.evaluate((id) => window.__tp.test.v1.behaviours.behavioursDebug().status[id]?.status, fr.id), (st) => st === 'running', '8.6 the authority reloaded the edited rules', 10000);

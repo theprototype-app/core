@@ -92,13 +92,13 @@ h.run(async () => {
 	const paneB = await pane(B.page, 'u50');
 	if (!paneB) throw new Error("B's tab vanished");
 	await paneB.locator('.cm-content').click();
-	await B.page.keyboard.press('Control+End');
+	await B.page.keyboard.press('ControlOrMeta+End');
 	await B.page.keyboard.insertText('\n// from B');
 	await h.eventually(() => pop.locator('#code-ws-popped .cm-content').innerText(), (t) => /\/\/ from B/.test(t), "U1: B's typing shows up in A's popped-out editor", 12000);
 	await h.eventually(() => pop.locator('#code-ws-popped .cm-ySelectionCaret').count(), (n) => n >= 1, "U1: B's caret is drawn INSIDE the popup (y-codemirror's DOM adopted into the popup document)", 10000);
 	const tabA = (/** @type {any[]} */ (await tabsOf(A.page))).find((t) => t.nodeId === 'u50');
 	await pop.locator(`#code-ws-popped [data-pane="${tabA?.id}"] .cm-content`).click(); // the popup has no __stores: A's tab id
-	await pop.keyboard.press('Control+Home');
+	await pop.keyboard.press('ControlOrMeta+Home');
 	await pop.keyboard.insertText('// from A\n');
 	await h.eventually(() => tabCode(B.page, 'u50'), (c) => typeof c === 'string' && c.startsWith('// from A\n') && c.includes('// from B'), "U1: A's typing in the popup reaches B, merged with B's", 12000);
 
@@ -139,7 +139,7 @@ h.run(async () => {
 	await h.eventually(() => mainWorkspaceShown(A.page), (n) => n === 1, 'U1: the workspace is back in the app', 15000);
 	h.check(await shared(A.page, A.page, 'u50', 15000), 'U1: the docked editor is bound again');
 	await paneB.locator('.cm-content').click();
-	await B.page.keyboard.press('Control+End');
+	await B.page.keyboard.press('ControlOrMeta+End');
 	await B.page.keyboard.insertText('\n// after dock');
 	await h.eventually(() => tabCode(A.page, 'u50'), (c) => typeof c === 'string' && c.includes('// after dock') && c.startsWith('// from A\n'), "U1: after Dock back A still receives B's typing, nothing lost", 12000);
 	h.check(h.pageErrors(A).length === 0 && h.pageErrors(B).length === 0, `no page errors (${[...h.pageErrors(A), ...h.pageErrors(B)].slice(0, 2).join(' | ')})`);

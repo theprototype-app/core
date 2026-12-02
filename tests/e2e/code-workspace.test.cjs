@@ -75,7 +75,7 @@ async function typeInActive(page, text) {
 	const id = await read(page, 'codeWorkspace.activeCodeTab');
 	const content = page.locator(`[data-pane="${id}"] .cm-content`);
 	await content.click();
-	await page.keyboard.press('Control+A');
+	await page.keyboard.press('ControlOrMeta+A');
 	await page.keyboard.insertText(text);
 	return id;
 }
@@ -111,7 +111,7 @@ h.run(async () => {
 	await typeInActive(A.page, '// edited\nreturn { out: inputs.a + 2 };\n');
 	await A.page.waitForTimeout(300);
 	h.check(await A.page.locator('.code-tab[data-dirty="true"] .code-tab-dirty').count() === 1, 'typing marks the tab dirty (the ● marker)');
-	await A.page.keyboard.press('Control+S');
+	await A.page.keyboard.press('ControlOrMeta+S');
 	await A.page.waitForTimeout(1200);
 	tabs = await waitTabs(A.page, (t) => t[0] && t[0].code === t[0].saved, 15000);
 	const item1 = await S(A.page, async (id) => {
@@ -171,7 +171,7 @@ h.run(async () => {
 	await typeInActive(A.page, 'object.position.x = 2.5;');
 	await A.page.waitForTimeout(500);
 	h.check((await nodeData(B.page, 'cw1')).code === 'object.position.x = 1;', 'nothing applies before Ctrl+S (live apply is off by default)');
-	await A.page.keyboard.press('Control+S');
+	await A.page.keyboard.press('ControlOrMeta+S');
 	await A.page.waitForTimeout(2500);
 	h.check((await nodeData(B.page, 'cw1')).code === 'object.position.x = 2.5;', 'Ctrl+S replicates the node code to B');
 	h.check(Math.abs((await objX(B.page, uuid)) - 2.5) < 0.01, 'and B runs it (x = 2.5)');
@@ -201,7 +201,7 @@ h.run(async () => {
 	await A.page.waitForTimeout(1500);
 	h.check((await nodeData(B.page, 'cw2')).code === 'object.position.x = 2.5;', 'binding a second node gives it the file text (on B too)');
 	await typeInActive(A.page, 'object.position.x = 4;');
-	await A.page.keyboard.press('Control+S');
+	await A.page.keyboard.press('ControlOrMeta+S');
 	await A.page.waitForTimeout(2500);
 	await h.eventually(
 		() => Promise.all([nodeData(A.page, 'cw1'), nodeData(A.page, 'cw2')]),
@@ -235,7 +235,7 @@ h.run(async () => {
 
 	// ---------------------------------------------------------------- 5 parse error never applies
 	await typeInActive(A.page, 'object.position.x = ;');
-	await A.page.keyboard.press('Control+S');
+	await A.page.keyboard.press('ControlOrMeta+S');
 	await A.page.waitForTimeout(1200);
 	h.check(await A.page.locator('.code-tab[data-error="true"] .code-tab-bad').count() >= 1, 'a parse error badges the TAB');
 	h.check(await A.page.locator('#code-ws-error').isVisible(), 'and says why (the error banner)');
@@ -253,7 +253,7 @@ h.run(async () => {
 	h.check(await A.page.locator('.code-tab[data-dirty="true"]').count() === 1, 'the buffer stays dirty — nothing is lost');
 	h.check(await A.page.locator('[data-pane] .cm-lint-marker-error, [data-pane] .cm-lintRange-error').count() >= 1, 'the editor marks the error line');
 	await typeInActive(A.page, 'object.position.x = 3;');
-	await A.page.keyboard.press('Control+S');
+	await A.page.keyboard.press('ControlOrMeta+S');
 	await A.page.waitForTimeout(1500);
 	// (cw2 has no target object, so the RUNTIME may badge it — that badge is right; the pending one must go)
 	await h.eventually(
@@ -337,9 +337,9 @@ h.run(async () => {
 	await shot(A.page, '04-graph-json.png');
 	// invalid first
 	await S(A.page, (id) => window.__tp.test.v1.codeWorkspace.setTabCode(id, '{"nodes": ['), active);
-	await A.page.keyboard.press('Control+S');
+	await A.page.keyboard.press('ControlOrMeta+S');
 	await A.page.locator(`[data-pane="${active}"] .cm-content`).click();
-	await A.page.keyboard.press('Control+S');
+	await A.page.keyboard.press('ControlOrMeta+S');
 	await A.page.waitForTimeout(800);
 	h.check(await A.page.locator('#code-ws-error').isVisible(), 'invalid JSON is refused with an error');
 	h.check(!!(await nodeData(A.page, 'cw2')), 'and applies nothing');
@@ -349,7 +349,7 @@ h.run(async () => {
 	doc.nodes.find((n) => n.id === 'cwsel').position = { x: 512, y: 64 };
 	await S(A.page, ([id, text]) => window.__tp.test.v1.codeWorkspace.setTabCode(id, text), [active, JSON.stringify(doc, null, 2)]);
 	await A.page.locator(`[data-pane="${active}"] .cm-content`).click();
-	await A.page.keyboard.press('Control+S');
+	await A.page.keyboard.press('ControlOrMeta+S');
 	await A.page.waitForTimeout(1500);
 	await h.eventually(
 		async () => [await nodeData(A.page, 'cw2'), await nodeData(B.page, 'cw2')],

@@ -357,7 +357,7 @@ h.run(async () => {
 
 	// select all three the way a user would, then press the real toolbar button
 	await page.mouse.click(from.x, from.y);
-	await page.keyboard.press('Control+a');
+	await page.keyboard.press('ControlOrMeta+a');
 	await page.waitForTimeout(400);
 	const allPicked = await picked();
 	h.check(allPicked.length === 3, `premise: Ctrl+A picks all three (${JSON.stringify(allPicked)})`);
@@ -427,7 +427,7 @@ h.run(async () => {
 	// the board has to have the keyboard back — the last click was on a toolbar BUTTON,
 	// and an unswallowed Ctrl+A selects every 3D OBJECT instead
 	await page.mouse.click(from.x, from.y);
-	await page.keyboard.press('Control+a');
+	await page.keyboard.press('ControlOrMeta+a');
 	await page.waitForTimeout(300);
 	await page.locator('#hud-arrange-align-bottom').click();
 	await page.waitForTimeout(700);
@@ -452,7 +452,7 @@ h.run(async () => {
 		{ id: 'd3', anchor: 'bottom-right', x: 930, y: 430, w: 100, h: 30 }
 	]);
 	await page.mouse.click(from.x, from.y);
-	await page.keyboard.press('Control+a');
+	await page.keyboard.press('ControlOrMeta+a');
 	await page.waitForTimeout(400);
 	const distDepthBefore = await undoDepth(page);
 	await page.locator('#hud-arrange-distribute-v').click();

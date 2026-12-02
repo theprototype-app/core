@@ -159,6 +159,7 @@ h.run(async () => {
 		await h.eventually(async () => (await seqsOnHost(A.page)).find((d) => d.name === 'The brave mouse'), (d) => !!d && !d.style && d.tracks.every((t) => !t.style), '6. the host sequence is back to the keys as written', 20000);
 	} finally {
 		await bounded(B.client.close().catch(() => {}), 5000);
-		await bounded(browser.close().catch(() => {}), 10000);
 	}
+	await bounded(h.finish(browser), 30000);
+	process.exit(2);
 });

@@ -95,7 +95,7 @@ h.run(async () => {
 	await A.page.evaluate(() => window.__tp.test.v1.aiAssistantHidden.set(''));
 	const relay = await fakeRelay(A.page);
 	await installProvider(A.page);
-	await A.page.locator('#connect-claude-button').click();
+	await A.page.locator('#connect-claude-switch').click();
 	await h.eventually(() => connectorPhase(A), (p) => p === 'connected', 'connected', 30000);
 	let seq = 0;
 	/** @returns {Promise<any>} the result, or {error} */

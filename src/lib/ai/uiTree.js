@@ -95,6 +95,17 @@ const LIST =
 const CONTROLS =
 	'button,input,select,textarea,a[href],[role="button"],[role="tab"],[role="checkbox"],[role="menuitem"],[role="treeitem"],[role="option"]';
 
+/**
+ * M2 (claude:9 read, ai-window-wording): refused by ANCESTOR too, as the walk refuses a container's subtree: an element
+ * inside a refused container (#connect-claude, the switch's label) or a skipped one is never resolved for the AI,
+ * whatever its own id or text. @param {Element} el @param {Element | null} [root]
+ */
+function refusedHere(el, root = null) {
+	if (el.closest(SKIP) || refusedEl(factsOf(el, false))) return true;
+	for (let p = el.parentElement; p && p !== root; p = p.parentElement) if (p.id && refusedEl({ id: p.id })) return true;
+	return false;
+}
+
 /** the most elements one panel's walk looks at (a runaway list never stalls the tab) */
 const WALK_MAX = 4000;
 
@@ -634,7 +645,7 @@ export async function pointAt(args, ctx = {}) {
 	if (!root || !el || !el.isConnected || !root.contains(el))
 		return fail('that control is gone from ' + title + ': read it again', { gone: true });
 	// checked again now: the element must still be one the tree may name
-	if (el.closest(SKIP) || refusedEl(factsOf(el, false)))
+	if (refusedHere(el, root))
 		return fail('no control "' + id + '": read the panel again', { refused: true });
 	const rect = el.getBoundingClientRect();
 	if (!shownIn(rect, clipBoxOf(el, root)))
@@ -688,7 +699,7 @@ export const controlResolver = {
 		const el = controlResolver.element(key);
 		const root = rootOf(panel);
 		if (!el || !el.isConnected || !root || !root.contains(el)) return 'that control is gone from ' + PANEL_BY_ID[panel].title + ': read it again';
-		if (el.closest(SKIP) || refusedEl(factsOf(el, false))) return 'no control "' + key + '": read the panel again';
+		if (refusedHere(el, root)) return 'no control "' + key + '": read the panel again';
 		return true;
 	}
 };

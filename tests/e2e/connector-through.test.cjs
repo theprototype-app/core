@@ -34,7 +34,7 @@ h.run(async () => {
 	});
 	const relay = await fakeRelay(page);
 	await installProvider(page);
-	await page.locator('#connect-claude-button').click();
+	await page.locator('#connect-claude-switch').click();
 	await h.eventually(() => connectorPhase(A), (p) => p === 'connected', 'connected', 30000);
 	let seq = 0;
 	const ex = async (tool, args = {}, scope = 'read') => {

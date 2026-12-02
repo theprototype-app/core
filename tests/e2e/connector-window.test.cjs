@@ -19,7 +19,7 @@ const OUT = process.env.E2E_OUT || 'test-results/86-fix';
 async function axe(page, include, label) {
 	const res = await new AxeBuilder({ page }).include(include).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'best-practice']).analyze();
 	const gated = res.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical');
-	for (const v of res.violations) console.log(`  [${label}] ${v.impact} ${v.id} (${v.nodes.length}) — ${v.help}`);
+	for (const v of res.violations) console.log(`  [${label}] ${v.impact} ${v.id} (${v.nodes.length}) — ${v.help} — ${v.nodes.map((x) => x.target.join(' ')).join(' | ').slice(0, 200)}`);
 	h.check(gated.length === 0, `${label}: no serious/critical axe violations (${gated.map((v) => v.id).join(', ') || 'none'})`);
 }
 
@@ -89,13 +89,13 @@ h.run(async () => {
 	const signIn = A.page.locator('#ai-welcome #connect-claude #connect-claude-signin');
 	await signIn.waitFor({ state: 'visible', timeout: 10000 });
 	h.check(true, 'signed out: the first choice offers Sign in to connect');
-	// mac-connect-any-ai: the card names no single app — any AI app connects here
+	// ai-window-wording (owner, Option A): title AI building, one exact line
 	const ccDesc = (await A.page.locator('#connect-claude .cc-desc').textContent()) ?? '';
-	h.check(/Connect an AI app/.test((await A.page.locator('#connect-claude-title').textContent()) ?? '') && /no API key/.test(ccDesc) && /Claude/.test(ccDesc) && /ChatGPT/.test(ccDesc), 'the choice says what it is: Connect an AI app (Claude, ChatGPT or another), no API key');
+	h.check(((await A.page.locator('#connect-claude-title').textContent()) ?? '').trim() === 'AI building' && ccDesc.trim() === 'Let an AI app you already use build in this tab. Your account, no API key.', `ai-window-wording: the title is AI building, the one line is exact (${ccDesc.trim()})`);
 	h.check(/profile, top right/.test((await A.page.locator('#connect-claude .cc-text').textContent()) ?? ''), 'the window says to sign in from the profile, top right');
-	// 78 PL10: one wording: signed out, step 2 names the button the user sees (Sign in to connect), not Connect Claude
+	// ai-window-wording: one wording, signed in or out (the switch slot carries Sign in to connect)
 	const step2Out = (await A.page.locator('#connect-claude-step-2').textContent()) ?? '';
-	h.check(/press Sign in to connect/.test(step2Out) && !/press Connect AI here/.test(step2Out), `signed out: step 2 names the Sign in to connect button (${step2Out.trim().slice(0, 90)})`);
+	h.check(step2Out.trim() === 'Approve the sign-in page your AI app opens.', `signed out: step 2 is exact (${step2Out.trim().slice(0, 90)})`);
 	h.check((await A.page.locator('#ai-header-signin').count()) === 0, 'the welcome carries the button: none in the header too');
 	await pressOpensProfile(A.page, '#connect-claude-signin', 'welcome');
 	h.check((await read(A.page, 'aiAssistantHidden')) === '', 'on a desktop the AI window stays open behind the pop-up');
@@ -106,11 +106,11 @@ h.run(async () => {
 	const relay = await fakeRelay(A.page);
 	await A.page.evaluate(() => window.__tp.test.v1.cloudHooks.connectorSignInSlot.set(null));
 	await installProvider(A.page);
-	const button = A.page.locator('#ai-welcome #connect-claude-button');
+	const button = A.page.locator('#ai-welcome #connect-claude-switch');
 	await button.waitFor({ state: 'visible', timeout: 10000 });
-	h.check((await read(A.page, 'aiAssistantHidden')) === '' && (await A.page.locator('#connect-claude-signin').count()) === 0, 'after sign-in the same window shows the Connect button');
+	h.check((await read(A.page, 'aiAssistantHidden')) === '' && (await A.page.locator('#connect-claude-signin').count()) === 0, 'after sign-in the same window shows the AI building switch');
 	h.check((await A.page.locator('#connect-claude').count()) === 1, 'one connector control (the top row stands down while the welcome shows)');
-	h.check(((await button.textContent()) ?? '').trim() === 'Connect AI', 'the button reads Connect AI (one name everywhere)');
+	h.check((await button.getAttribute('aria-pressed')) === 'false' && ((await A.page.locator('#connect-claude .cc-sw-label').textContent()) ?? '').trim() === 'Off' && ((await A.page.locator('#connect-claude-status').textContent()) ?? '').trim() === 'First time? Set up once, below.', 'the switch is Off (word and state), the status says set up once below');
 	// the AI app's half: two short steps, Claude picked first, the link one press away
 	const step1 = (await A.page.locator('#connect-claude-step-1').textContent()) ?? '';
 	h.check((await A.page.locator('#connect-claude-app-claude').getAttribute('aria-pressed')) === 'true' && /Add theprototype to your AI app/.test(step1) && /Add custom connector/.test(step1) && step1.includes('https://theprototype.app/mcp'), `step 1 shows both ways (${step1.trim().slice(0, 90)})`);
@@ -119,8 +119,8 @@ h.run(async () => {
 	const addBox = await add.boundingBox();
 	const manualBox = await A.page.locator('#connect-claude-step-1 .cc-address').boundingBox();
 	h.check(!!addBox && !!manualBox && addBox.y + addBox.height <= manualBox.y, 'the button comes first, the manual way under it');
-	const how = A.page.locator('#connect-claude-how');
-	h.check((await how.getAttribute('href')) === 'https://docs.theprototype.app/ai/use-any-ai/' && /Steps for each app/.test((await how.textContent()) ?? ''), 'step 1 links the steps for each app (docs: Use any AI)');
+	h.check((await A.page.locator('#connect-claude-how, #connect-claude-other').count()) === 0, 'ai-window-wording: the docs link moved into Other (Apps we have tested)');
+	h.check(((await A.page.locator('#connect-claude-app-claude').textContent()) ?? '').trim() === 'Claude' && ((await A.page.locator('#connect-claude-app-other').textContent()) ?? '').trim() === 'Other', 'the picks read Claude / ChatGPT / Other');
 	// mac-connect-any-ai: one set of steps; only adding theprototype differs per app, and the address shows for every app
 	const way = A.page.locator('#connect-claude-app-way');
 	await A.page.locator('#connect-claude-app-chatgpt').click();
@@ -128,7 +128,9 @@ h.run(async () => {
 	h.check((await A.page.locator('#connect-claude-app-chatgpt').getAttribute('aria-pressed')) === 'true' && (await A.page.locator('#connect-claude-add').count()) === 0 && /Developer mode/.test(wayGpt) && /OAuth/.test(wayGpt) && (await A.page.locator('#connect-claude-step-1 .cc-url').isVisible()), `ChatGPT: developer mode + OAuth, no Add to Claude, the address stays (${wayGpt.trim().slice(0, 90)})`);
 	await A.page.locator('#connect-claude-app-other').click();
 	const wayOther = (await way.textContent()) ?? '';
-	h.check(/Gemini CLI/.test(wayOther) && /VS Code/.test(wayOther) && /Cursor/.test(wayOther) && /not supported yet/.test(wayOther) && (await A.page.locator('#connect-claude-step-1 .cc-url').isVisible()), `Other apps: Gemini CLI, VS Code, Cursor, and what is not supported yet (${wayOther.trim().slice(0, 90)})`);
+	h.check(wayOther.replace(/\s+/g, ' ').trim() === 'Works with any app that supports remote MCP servers with OAuth sign-in. Add the address as a remote (HTTP) MCP server. Apps we have tested' && !/Gemini|Cursor|LM Studio|Open WebUI/.test(wayOther) && (await A.page.locator('#connect-claude-step-1 .cc-url').isVisible()), `Other: the requirement, no product list (${wayOther.trim()})`);
+	const tested = A.page.locator('#connect-claude-tested');
+	h.check((await tested.getAttribute('href')) === 'https://docs.theprototype.app/ai/use-any-ai/#apps-we-have-tested' && (await tested.getAttribute('target')) === '_blank', 'Apps we have tested opens the docs list');
 	h.check(!/Connect Claude/.test((await A.page.locator('#connect-claude').textContent()) ?? ''), 'no "Connect Claude" anywhere in the card');
 	await A.page.screenshot({ path: path.join(OUT, 'any-ai-other.png') }).catch(() => {});
 	await A.page.locator('#connect-claude-app-claude').click();
@@ -160,7 +162,7 @@ h.run(async () => {
 	h.check(copySeen.status.includes('Copied'), `a polite live region says Copied (${[...new Set(copySeen.status)].join(' / ')})`);
 	await A.page.waitForFunction((b) => document.querySelector('#connect-claude-copy svg')?.getAttribute('class') === b, iconBefore, { timeout: 4000 }).catch(() => {});
 	h.check((await copyIcon()) === iconBefore && !(await A.page.locator('#connect-claude-step-1 [role="status"]').textContent()), 'after 2 s it turns back');
-	h.check(/press Connect AI here/.test((await A.page.locator('#connect-claude-step-2').textContent()) ?? ''), 'step 2 says to approve in the app, then press Connect AI here');
+	h.check(((await A.page.locator('#connect-claude-step-2').textContent()) ?? '').trim() === 'Approve the sign-in page your AI app opens.' && ((await A.page.locator('#connect-claude-step-3').textContent()) ?? '').trim() === 'Turn on AI building in this window.' && ((await A.page.locator('#connect-claude-note').textContent()) ?? '').trim() === 'Keep this page open while the AI builds.', 'steps 2 and 3 and the one note are exact');
 	await axe(A.page, '#ai-welcome', 'AI welcome (signed in)');
 	await A.page.screenshot({ path: path.join(OUT, 'n1-welcome.png') }).catch(() => {});
 
@@ -168,13 +170,13 @@ h.run(async () => {
 	await button.click();
 	await h.eventually(() => connectorPhase(A), (p) => p === 'connected', 'connected', 15000);
 	h.check(relay.frames.some((x) => x.f.type === 'hello'), 'the tab paired with the relay');
-	const text = (await A.page.locator('#ai-welcome #connect-claude .cc-text').textContent()) ?? '';
-	h.check(/Claude connected/.test(text) && (await A.page.locator('#ai-welcome #connect-claude-disconnect').isVisible()), `the window shows the connected state + Disconnect (${text.trim()})`);
+	const text = (await A.page.locator('#ai-welcome #connect-claude-status').textContent()) ?? '';
+	h.check(text.trim() === 'On in this tab · Claude is connected' && (await button.getAttribute('aria-pressed')) === 'true', `the window shows On in this tab with the switch on (${text.trim()})`);
 	await axe(A.page, '#ai-welcome', 'AI welcome (connected)');
 	await A.page.screenshot({ path: path.join(OUT, 'n1-connected.png') }).catch(() => {});
-	await A.page.locator('#connect-claude-disconnect').click();
+	await button.click();
 	await h.eventually(() => connectorPhase(A), (p) => p === 'idle', 'idle again', 10000);
-	h.check((await connectorPhase(A)) === 'idle' && (await button.isVisible()), 'Disconnect → Connect again');
+	h.check((await connectorPhase(A)) === 'idle' && (await button.getAttribute('aria-pressed')) === 'false', 'the switch off → off (the kill switch)');
 
 	// ---- a provider set up: the welcome stands down, the old row returns ------------------------------
 	await A.page.evaluate(() => {
@@ -182,7 +184,7 @@ h.run(async () => {
 		window.__tp.test.v1.aiProviders.setAiEnabled(true);
 	});
 	await A.page.locator('#ai-welcome').waitFor({ state: 'detached', timeout: 10000 }).catch(() => {});
-	h.check((await A.page.locator('#ai-welcome').count()) === 0 && (await A.page.locator('#ai-assistant-window #connect-claude-button').isVisible()), 'with a provider: no welcome, Connect in its top row');
+	h.check((await A.page.locator('#ai-welcome').count()) === 0 && (await A.page.locator('#ai-assistant-window #connect-claude-switch').isVisible()), 'with a provider: no welcome, the AI building switch in its top row');
 	h.check(h.pageErrors(A).length === 0, `no page errors (${h.pageErrors(A).slice(0, 2).join(' | ')})`);
 
 	// ---- FW-AI: a local model, signed out: the assistant works, "Sign in to connect" sits in the header ---
@@ -204,7 +206,7 @@ h.run(async () => {
 	await A.page.evaluate(() => window.__tp.test.v1.cloudHooks.connectorSignInSlot.set(null));
 	await installProvider(A.page);
 	await headerBtn.waitFor({ state: 'detached', timeout: 10000 });
-	h.check((await A.page.locator('#ai-assistant-window #connect-claude-button').isVisible()), 'signed in: no sign-in button, Connect in its top row');
+	h.check((await A.page.locator('#ai-assistant-window #connect-claude-switch').isVisible()), 'signed in: no sign-in button, the switch in its top row');
 	h.check(h.pageErrors(A).length === 0, `no page errors after FW-AI (${h.pageErrors(A).slice(0, 2).join(' | ')})`);
 	await h.closePeer(A);
 
@@ -220,7 +222,7 @@ h.run(async () => {
 			window.__tp.test.v1.toastsInDrawerOnly.set(true);
 			window.__tp.test.v1.aiAssistantHidden.set('');
 		});
-		const b = P.page.locator('#ai-welcome #connect-claude-button');
+		const b = P.page.locator('#ai-welcome #connect-claude-switch');
 		await b.waitFor({ state: 'visible', timeout: 15000 }).catch(() => {});
 		const fits = async (sel) => {
 			await P.page.locator(sel).scrollIntoViewIfNeeded().catch(() => {});
@@ -262,7 +264,7 @@ h.run(async () => {
 		});
 		h.check(under.length === 0, `N6 ${name}: no window header under the top chrome (${under.join('; ') || 'none'})`);
 		await P.page.evaluate(() => window.__tp.test.v1.flowDebug.setDebugOpen(false));
-		const c = await fits('#connect-claude-button');
+		const c = await fits('#connect-claude .cc-switch');
 		const o = await fits('#ai-welcome-settings');
 		h.check(c.ok && o.ok, `N6 ${name}: both choices are on screen and pressable (${JSON.stringify(c.box)} ${JSON.stringify(o.box)}, hit ${c.hit}/${o.hit})`);
 		if (name === 'unfolded-light') await axe(P.page, '#ai-welcome', 'AI welcome (light)');

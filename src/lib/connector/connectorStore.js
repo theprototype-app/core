@@ -9,7 +9,7 @@ import { connectorProvider } from '../cloudHooks.js';
 /**
  * @typedef {{phase: 'idle'|'pairing'|'connecting'|'connected'|'reconnecting'|'closed'|'error', reason: string, message: string,
  *   connections: {id: string, client: string, app?: string, scopes: string[], lastUsed: number}[], retryAt: number, who: string,
- *   hidden: boolean, throttled: boolean, busy: number, lastCall: {tool: string, at: number, ok: boolean} | null}} ConnectorView
+ *   hidden: boolean, throttled: boolean, busy: number, elsewhere?: boolean, lastCall: {tool: string, at: number, ok: boolean} | null}} ConnectorView
  */
 
 /** @type {ConnectorView} */
@@ -23,6 +23,7 @@ export const CONNECTOR_IDLE = {
 	hidden: false,
 	throttled: false,
 	busy: 0,
+	elsewhere: false,
 	lastCall: null
 };
 
@@ -55,10 +56,37 @@ export function connectorLine(s) {
 	}
 }
 
-/** the Connect Claude press */
-export async function connectClaude() {
+/** ai-window-wording S1 (claude:9 read): the rest of 'On in this tab · …': the app only when a grant names it, never the
+ *  default 'Claude' before one (exact words) @param {ConnectorView} s */
+export function onRest(s) {
+	return appKnown(s) ? s.who + ' is connected' : 'waiting for your AI app';
+}
+
+/** ai-window-wording: the AI builds in another tab of this account: it was on there when this tab tried (`elsewhere`),
+ *  or it moved there from here (the relay's 'replaced' close). Either way [Use this tab] brings it here.
+ *  @param {ConnectorView} s @returns {'' | 'other' | 'moved'} */
+export function awayOf(s) {
+	if (s.phase === 'closed' && s.reason === 'replaced') return 'moved';
+	if (s.elsewhere && (s.phase === 'idle' || s.phase === 'closed')) return 'other';
+	return '';
+}
+
+/** the words for awayOf, lead + rest (exact, owner ruling 2 Dec) */
+export const AWAY_WORDS = Object.freeze({
+	moved: ['Moved to another tab.', 'This tab is off now.'],
+	other: ['On in another tab.', 'The AI builds there.']
+});
+
+/** awayOf as one sentence ('' when the AI is not in another tab) @param {ConnectorView} s */
+export function awayWords(s) {
+	const a = awayOf(s);
+	return a ? AWAY_WORDS[a].join(' ') : '';
+}
+
+/** the AI building switch turned on; `take` = [Use this tab]: move it here from the tab that holds it @param {boolean} [take] */
+export async function connectClaude(take = false) {
 	const m = await import('./connector.js');
-	m.connect();
+	m.connect(take === true);
 }
 
 /** the kill switch: stops every in-flight call and forgets the link */

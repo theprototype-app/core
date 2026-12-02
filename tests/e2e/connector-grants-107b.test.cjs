@@ -28,7 +28,7 @@ h.run(async () => {
 		]
 	});
 	await installProvider(page);
-	await page.locator('#connect-claude-button').click();
+	await page.locator('#connect-claude-switch').click();
 	await h.eventually(() => connectorPhase(A), (p) => p === 'connected', 'connected', 15000);
 	let seq = 0;
 	const call = async (tool, args = {}, scope = 'edit', timeout = 60000, grant = 'g_1') => {

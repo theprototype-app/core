@@ -23,7 +23,7 @@
   // 101 F3: the main renderer comes from the renderer seam (see App.svelte)
   import { createMainRenderer, MAIN_SHADOW_MAP } from '$lib/render/mainRenderer.js';
   import Scene from './components/Scene.svelte';
-  import ConfirmModal from './components/menu/ConfirmModal.svelte';
+  import ConfirmModal from './components/menu/ConfirmModalLazy.svelte'; // boot-diet-190: loaded on the first confirm
   import ContextLostOverlay from './components/ContextLostOverlay.svelte';
   import NoWebGLScreen from './components/NoWebGLScreen.svelte';
   import RenderPausedOverlay from './components/RenderPausedOverlay.svelte';

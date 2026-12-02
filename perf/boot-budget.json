@@ -9,7 +9,7 @@
 		},
 		"editor": {
 			"html": "index.html",
-			"maxJsGzBytes": 2693120,
+			"maxJsGzBytes": 2688000,
 			"maxFirstFrameMs": 32000
 		}
 	},
@@ -349,6 +349,13 @@
 			"play": "v1.89.1 1729.4 KB -> 1729.5 KB (+0.1), line 1730.0 KB unchanged",
 			"editor": "v1.89.1 2624.4 KB -> 2625.1 KB (+0.7, one new chunk: 167 -> 168) -> line 2630.0 KB (the int boot rule, #703: the measured build, next 5 KB up)",
 			"note": "v1.89.1 from its ci.yml run on main, 1.89.2 measured on the Deck. The growth is the library sharing hardening: sharedLibrary and one small new module, both on the boot path."
+		},
+		{
+			"date": "2026-12-02",
+			"lane": "boot-diet-190 (on lane/190-int de8219dd2, claude:9 condition 1)",
+			"play": "190-int union 1736.5 KB -> 1725.2 KB (-11.3), line 1730.0 KB unchanged",
+			"editor": "190-int union 2633.6 KB -> 2621.9 KB (-11.7) -> line 2630.0 -> 2625.0 KB (back to v1.89.2's line)",
+			"note": "Load order only. Lazy at first use: the gizmo orientation chip + its actions (first selection), the command palette (first open), the touch layout editor (first open), the confirm dialog (first question); /play loads GizmoControls when something is selected unlocked (the editor keeps it static); sharerStamp a leaf of its own; broughtFilesCore's tool sentences moved byte-equal to ai/broughtSentence.js. Build files 854 -> 876 (lazy chunks)."
 		}
 	],
 	"throttle": {

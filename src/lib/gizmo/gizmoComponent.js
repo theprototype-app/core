@@ -1,7 +1,7 @@
 // WHICH TRANSFORM GIZMO SCENE MOUNTS (boot-diet-190). The editor (App.svelte) hands Scene the component
 // at boot, statically, so a press on the gizmo right after boot never waits on a fetch. /play mounts the
-// same Scene but shows a gizmo only when a scene is unlocked there, so it loads the component (and
-// three's TransformControls under it) at that moment instead of at boot.
+// same Scene but has a gizmo to show only when something is selected while unlocked, so it loads the
+// component at that moment instead of at boot (Scene reseats a new gizmo on the standing selection).
 import { writable, get } from 'svelte/store';
 
 /** @type {import('svelte/store').Writable<any>} the GizmoControls component, once known */

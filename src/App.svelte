@@ -42,7 +42,7 @@
   import Menu from './components/Menu.svelte'
   // 53 A3: the skip link, Esc out of the viewport, F6 between regions
   import KeyboardNav from './components/KeyboardNav.svelte'
-  import ConfirmModal from './components/menu/ConfirmModal.svelte'
+  import ConfirmModal from './components/menu/ConfirmModalLazy.svelte' // boot-diet-190: loaded on the first confirm
   // loose-scenes fix (bug 2a): importing something you already have. Importing this
   // module is ALSO what registers explorer.js's duplicate-resolver seam, which is why
   // the whole feature turns on here rather than inside the leaf.

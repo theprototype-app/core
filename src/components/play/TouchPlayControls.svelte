@@ -64,7 +64,8 @@
 	} from '$lib/touchActions';
 	import { touchSpec } from '$lib/touchSpec';
 	import TouchActionButton from './TouchActionButton.svelte';
-	import TouchLayoutEditor from './TouchLayoutEditor.svelte';
+	// the layout editor loads when it opens, not with the touch controls (boot-diet-190)
+	const loadLayoutEditor = () => import('./TouchLayoutEditor.svelte');
 
 	// matchMedia is read ONCE on mount rather than at module scope: the module evaluates
 	// during the SSR prerender, where there is no window at all.
@@ -423,7 +424,7 @@
 {/if}
 
 {#if editing}
-	<TouchLayoutEditor />
+	{#await loadLayoutEditor() then m}<m.default />{/await}
 {/if}
 
 <style>

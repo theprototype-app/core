@@ -762,8 +762,9 @@
 
 	// 72 LK3: the scene's look in a headset (Outline is not mounted there)
 	onMount(() => installXrLook(renderer, scene));
-	// /play: the gizmo component loads the first time it would show (the editor has it from boot)
-	$: if (!$gizmoComponent && !$isLocked && !$isVRMode) loadGizmoComponent();
+	// /play: the gizmo component loads the first time it would show, unlocked with something selected (the
+	// editor has it from boot); a gizmo made then takes the standing selection (reseatGizmo below)
+	$: if (!$gizmoComponent && !$isLocked && !$isVRMode && $selectedObjects.length) loadGizmoComponent();
 	onMount(() => {
 		startLightHelpers();
 		startColliderHelpers();

@@ -140,6 +140,8 @@ h.run(async () => {
 	// Row 5 with no name on either side. The person is being asked to merge without being
 	// told the fact that decides it (an unsaved scene is not a room), and without being
 	// told that the ask is now what is holding both directions.
+	// a6f3cd77 (rooms, v1.8.0) corrected the first sentence: an unsaved scene is no longer
+	// "one shared room" but the SESSION'S own world, which you are standing in with them.
 	const ask = (await askOn(B)) ?? { text: '', labels: [] };
 	h.check(
 		// R22 round 36 corrected the first sentence (sessions.js: an unsaved scene is the SESSION'S world, not "one

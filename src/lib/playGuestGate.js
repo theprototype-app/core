@@ -163,7 +163,7 @@ export function createPlayGuestGate(world) {
 	/** null = this peer is not in Play: nothing is ever admitted @type {{at: number} | null} */
 	let session = null;
 	/** per peer, per sensor: is its body inside, and which nodes already heard this visit
-	 * @type {Map<string, Map<string, {inside: boolean, enters: Set<string>, exits: Set<string>, last: Map<string, number>, at: number}>>} */
+	 * @type {Map<string, Map<string, {inside: boolean, enters: Set<string>, exits: Set<string>, last: Map<string, number>, at: number, box: {min: number[], max: number[]} | null}>>} */
 	const contacts = new Map();
 	/** request ids admitted, per peer. Kept across Stop (a replay in the next Play is still a replay) @type {Map<string, string[]>} */
 	const rids = new Map();
@@ -173,7 +173,7 @@ export function createPlayGuestGate(world) {
 	const second = new WeakSet();
 	/** @type {Record<string, number>} */
 	const refusals = Object.create(null);
-	const stats = { asked: 0, admitted: 0, refused: 0, queued: 0, retried: 0, last: /** @type {string} */ ('') };
+	const stats = { asked: 0, admitted: 0, refused: 0, queued: 0, retried: 0, left: 0, last: /** @type {string} */ ('') };
 
 	const refuse = (/** @type {string} */ why) => {
 		stats.refused++;
@@ -249,7 +249,7 @@ export function createPlayGuestGate(world) {
 			let v = mine.get(uuid);
 			if (!v) {
 				if (mine.size >= SENSOR_CAP) mine.delete(/** @type {string} */ (mine.keys().next().value));
-				v = { inside: false, enters: new Set(), exits: new Set(), last: new Map(), at: -Infinity };
+				v = { inside: false, enters: new Set(), exits: new Set(), last: new Map(), at: -Infinity, box: null };
 				mine.set(uuid, v);
 			}
 			return v;
@@ -284,6 +284,7 @@ export function createPlayGuestGate(world) {
 				v.enters = new Set();
 				v.exits = new Set();
 			}
+			v.box = { min: [s.min[0], s.min[1], s.min[2]], max: [s.max[0], s.max[1], s.max[2]] };
 			v.enters.add(id);
 			v.last.set(id, t);
 			return out();
@@ -354,6 +355,25 @@ export function createPlayGuestGate(world) {
 		},
 		/** a pose of this peer landed: the contacts that waited for it get their second look */
 		poseArrived(/** @type {string} */ peerId) {
+			// The receiver's own look at who LEFT. A graph with no On Exit node never says so, and the visit would
+			// stay open until Stop: the second honest walk into a zone would not count. A visit ends when the pose
+			// this peer holds for the sender is clearly away from the box it entered (past the same slack an enter
+			// must be within, so no pose is both). An unreadable pose ends nothing. The nodes that heard the visit
+			// stay recorded: a late On Exit for it is still admitted, and stamps still only move forward.
+			const mine = session ? contacts.get(peerId) : undefined;
+			if (mine) {
+				/** @type {{eye: number[], feetY: number} | string | undefined} */
+				let body;
+				for (const v of mine.values()) {
+					if (!v.inside || !v.box) continue;
+					body ??= bodyOf(peerId);
+					if (typeof body === 'string') break;
+					if (bodyBoxDistance(body.eye, body.feetY, v.box.min, v.box.max) > TOUCH_SLACK_M) {
+						v.inside = false;
+						stats.left++;
+					}
+				}
+			}
 			const list = waiting.get(peerId);
 			if (!list) return;
 			waiting.delete(peerId);

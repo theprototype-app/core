@@ -384,12 +384,12 @@ h.run(async () => {
 		const pl = (/** @type {any} */ v) => v.players[B.id] ?? 0;
 		row('1 honest play', b1.taken.gem === B.id && a1.taken.gem === B.id && a1.score - a0.score === 1 && b1.score - b0.score === 1 && a2.count.s1 - (a1.count.s1 ?? 0) === 1 && b2.count.s1 - (b1.count.s1 ?? 0) === 1 && a3.score - a2.score === 5 && b3.score - b2.score === 5 && !a4.taken.gem2 && !b4.taken.gem2 && a5.score - a4.score === 5 && b5.score - b4.score === 5 && pl(a5) - pl(a0) === 11,
 			`gem by ${a1.taken.gem === B.id ? 'B' : a1.taken.gem} (B sees ${b1.taken.gem === B.id ? 'me' : b1.taken.gem}); score host ${a0.score}->${a1.score}->${a3.score}->${a5.score}, B ${b0.score}->${b1.score}->${b3.score}->${b5.score}; counter host +${a2.count.s1 - (a1.count.s1 ?? 0)} B +${b2.count.s1 - (b1.count.s1 ?? 0)}; gem2 back after 2 s host ${!a4.taken.gem2} B ${!b4.taken.gem2}, taken again +${a5.score - a4.score}; B's row on the host +${pl(a5) - pl(a0)}`);
-		// diagnostic, not a row: a SECOND honest walk into the same sensor (no On Exit node in this graph)
+		// a SECOND honest walk into the same sensor (no On Exit node in this graph): the host saw B leave, so it counts again
 		const r0 = await view(A.page, ids), s0 = await gateStats(A);
 		await walk(B, SENSORS.s1);
 		await A.page.waitForTimeout(1500);
 		const r1 = await view(A.page, ids), s1 = await gateStats(A), rb = await view(B.page, ids);
-		console.log(`   REPORT second walk into the same sensor: host counter +${r1.count.s1 - r0.count.s1}, B's own +${rb.count.s1 - b2.count.s1 - 0}; refusals ${JSON.stringify(Object.fromEntries(Object.keys(s1.g.refusals).map((k) => [k, dr(s0, s1, k)]).filter(([, n]) => n)))}`);
+		row('1b second walk into the same zone counts again', r1.count.s1 - r0.count.s1 === 1 && rb.count.s1 - b2.count.s1 === 1 && s1.g.left - s0.g.left >= 1, ` host counter +${r1.count.s1 - r0.count.s1}, B's own +${rb.count.s1 - b2.count.s1 - 0}; refusals ${JSON.stringify(Object.fromEntries(Object.keys(s1.g.refusals).map((k) => [k, dr(s0, s1, k)]).filter(([, n]) => n)))}, visits ended by pose +${s1.g.left - s0.g.left}`);
 	}
 
 	// 2. far pickup
@@ -509,6 +509,9 @@ h.run(async () => {
 		await probe(true);
 		await B.page.waitForTimeout(2500);
 		const base = await probe(false);
+		// the quiet 2.5 s can outlast the 2 s a pose stays fresh on a loaded machine: the premise of this row is a
+		// viewer IN RANGE WITH A FRESH POSE, so it is re-made right before the flood
+		await stand(A, B, fx, NEAR_Z);
 		await probe(true);
 		const sent = await B.page.evaluate(
 			async ([aid, gem]) => {

@@ -243,8 +243,10 @@ import { startMusicToolbox } from './lib/musicToolbox'
   import { viewPrefs } from '$lib/viewPrefs'
 
   // before children mount: node components/effects must exist when the
-  // flow editor and runtime first look them up
-  initModules(coreModules.filter((mod) => !get(disabledModules).includes(mod.id)))
+  // flow editor and runtime first look them up. Not under the Node prerender: a module's
+  // register() may need a browser, and its "failed to load" toast would be baked into
+  // index.html for every visitor (check-prerender-toasts.cjs holds the built page to that)
+  if (typeof window !== 'undefined') initModules(coreModules.filter((mod) => !get(disabledModules).includes(mod.id)))
 
   // 54i c: asked BEFORE the markup mounts — three throws inside <Canvas> without a context, which
   // took the whole page down. The prerender (no document) answers yes.

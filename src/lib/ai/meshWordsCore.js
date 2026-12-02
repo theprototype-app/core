@@ -708,7 +708,8 @@ export function describePick(topo, mode, picked, options = {}) {
  * offset [x, y, z], along: "normals" with distance (each vertex along its own normal), pivot "center" (the middle of
  * the picked vertices, the default), "origin" (the object's own) or [x, y, z] (local).
  * @param {any} op
- * @returns {{scale: number[] | null, axis: number[] | null, angle: number, offset: number[] | null, normals: number, pivot: 'center' | 'origin' | number[]} | {error: string}}
+ * falloff (110-live-edits): a radius, or {radius, curve, connected}: the soft move (parseFalloff).
+ * @returns {{scale: number[] | null, axis: number[] | null, angle: number, offset: number[] | null, normals: number, pivot: 'center' | 'origin' | number[], falloff: {radius: number, curve: string, connected: boolean} | null} | {error: string}}
  */
 export function parseTransform(op) {
 	const v3 = (/** @type {any} */ a) => (Array.isArray(a) && a.length === 3 && a.every((n) => typeof n === 'number' && Number.isFinite(n)) ? a.slice() : null);
@@ -744,7 +745,10 @@ export function parseTransform(op) {
 		pivot = /** @type {any} */ (p);
 	}
 	if (!scale && !axis && !offset && !normals) return { error: 'transform: give scale, rotate {axis, angle}, offset [x, y, z] or along: "normals" with distance' };
-	return { scale, axis, angle, offset, normals, pivot };
+	// 110-live-edits: a soft move takes the vertices around the pick along, less with distance
+	const falloff = parseFalloff(op.falloff);
+	if (falloff && 'error' in falloff) return { error: falloff.error };
+	return { scale, axis, angle, offset, normals, pivot, falloff };
 }
 
 /**
@@ -776,4 +780,138 @@ export function transformPoints(verts, t) {
 		return p;
 	});
 	return { moved, pivot };
+}
+
+// ---- 110-live-edits: the soft move (a falloff around the pick) --------------------------------------------------
+
+/** the falloff curves, as Edit Mesh's proportional editing names them (weight at distance d of radius r) */
+export const FALLOFF_CURVES = ['smooth', 'linear', 'sharp', 'root', 'sphere', 'constant'];
+
+/**
+ * Check a transform's `falloff`: a radius in object-local metres (a bare number), or {radius, curve, connected}.
+ * `connected` measures along the mesh's edges (a lip next to the nose stays put); otherwise straight-line distance.
+ * @param {any} f @returns {{radius: number, curve: string, connected: boolean} | {error: string} | null}
+ */
+export function parseFalloff(f) {
+	if (f === undefined || f === null) return null;
+	const o = typeof f === 'number' ? { radius: f } : f && typeof f === 'object' && !Array.isArray(f) ? f : null;
+	const radius = Number(o?.radius);
+	if (!o || !Number.isFinite(radius) || radius <= 0 || radius > 1000)
+		return { error: 'transform: falloff is a radius in metres (object-local), or {radius, curve: ' + FALLOFF_CURVES.join(' | ') + ', connected: true = along the edges}' };
+	const curve = o.curve === undefined ? 'smooth' : String(o.curve);
+	if (!FALLOFF_CURVES.includes(curve)) return { error: 'transform: falloff.curve is ' + FALLOFF_CURVES.join(', ') + ', got ' + JSON.stringify(o.curve).slice(0, 30) };
+	return { radius, curve, connected: o.connected === true };
+}
+
+/** the weight of a vertex at t = distance / radius (1 at the pick, 0 at the radius and beyond) @param {string} curve @param {number} t */
+export function falloffWeight(curve, t) {
+	if (!(t < 1)) return 0;
+	const u = Math.max(0, t);
+	switch (curve) {
+		case 'linear':
+			return 1 - u;
+		case 'sharp':
+			return (1 - u) * (1 - u);
+		case 'root':
+			return Math.sqrt(1 - u);
+		case 'sphere':
+			return Math.sqrt(1 - u * u);
+		case 'constant':
+			return 1;
+		default:
+			return 1 - u * u * (3 - 2 * u);
+	}
+}
+
+/**
+ * The vertices around a pick that a soft move takes along, each with its weight (0 < w <= 1; the pick itself is not
+ * in the map). Straight-line distance uses a grid of the picked vertices (cell = radius), so a big mesh with a big
+ * pick stays fast; `connected` walks the edges (Dijkstra, stopped at the radius).
+ * @param {Topo} topo @param {Set<number>} mine the picked welded vertices
+ * @param {{radius: number, curve: string, connected: boolean}} f @returns {Map<number, number>}
+ */
+export function softWeights(topo, mine, f) {
+	/** @type {Map<number, number>} */
+	const out = new Map();
+	const r = f.radius;
+	const P = topo.vertices;
+	if (f.connected) {
+		/** @type {Map<number, number>} */
+		const dist = new Map();
+		/** a small binary heap of [distance, vertex] */
+		/** @type {number[][]} */
+		const heap = [];
+		const push = (/** @type {number} */ d, /** @type {number} */ v) => {
+			heap.push([d, v]);
+			for (let i = heap.length - 1; i > 0; ) {
+				const p = (i - 1) >> 1;
+				if (heap[p][0] <= heap[i][0]) break;
+				[heap[p], heap[i]] = [heap[i], heap[p]];
+				i = p;
+			}
+		};
+		const pop = () => {
+			const top = heap[0];
+			const last = /** @type {number[]} */ (heap.pop());
+			if (heap.length) {
+				heap[0] = last;
+				for (let i = 0; ; ) {
+					const a = 2 * i + 1;
+					const b = a + 1;
+					let m = i;
+					if (a < heap.length && heap[a][0] < heap[m][0]) m = a;
+					if (b < heap.length && heap[b][0] < heap[m][0]) m = b;
+					if (m === i) break;
+					[heap[m], heap[i]] = [heap[i], heap[m]];
+					i = m;
+				}
+			}
+			return top;
+		};
+		for (const v of mine) (dist.set(v, 0), push(0, v));
+		while (heap.length) {
+			const [d, v] = pop();
+			if (d > (dist.get(v) ?? Infinity)) continue;
+			for (const e of topo.vertexEdges[v] ?? []) {
+				const [a, b] = topo.edges[e].v;
+				const w = a === v ? b : a;
+				const nd = d + len(sub(P[w].position, P[v].position));
+				if (nd < r && nd < (dist.get(w) ?? Infinity)) (dist.set(w, nd), push(nd, w));
+			}
+		}
+		for (const [v, d] of dist) if (!mine.has(v)) {
+			const w = falloffWeight(f.curve, d / r);
+			if (w > 0) out.set(v, w);
+		}
+		return out;
+	}
+	/** @type {Map<string, number[][]>} */
+	const grid = new Map();
+	const cell = (/** @type {number} */ n) => Math.floor(n / r);
+	for (const v of mine) {
+		const p = P[v].position;
+		const k = cell(p[0]) + ',' + cell(p[1]) + ',' + cell(p[2]);
+		const list = grid.get(k);
+		if (list) list.push(p);
+		else grid.set(k, [p]);
+	}
+	for (let v = 0; v < P.length; v++) {
+		if (mine.has(v)) continue;
+		const p = P[v].position;
+		const cx = cell(p[0]);
+		const cy = cell(p[1]);
+		const cz = cell(p[2]);
+		let best = Infinity;
+		for (let dx = -1; dx <= 1; dx++)
+			for (let dy = -1; dy <= 1; dy++)
+				for (let dz = -1; dz <= 1; dz++) {
+					const list = grid.get(cx + dx + ',' + (cy + dy) + ',' + (cz + dz));
+					if (list) for (const q of list) best = Math.min(best, len(sub(p, q)));
+				}
+		if (best < r) {
+			const w = falloffWeight(f.curve, best / r);
+			if (w > 0) out.set(v, w);
+		}
+	}
+	return out;
 }

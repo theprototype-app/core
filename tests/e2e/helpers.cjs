@@ -1220,7 +1220,7 @@ async function closePeer(peer) {
 const SECTION_TIERS = {
 	built: 'the built-app pass: battery-desk run --built-only (desk.built), APP_URL = npm run build served by serve-build',
 	compat: 'the compat pass: battery-desk run --compat (desk.compat), cached old builds under COMPAT_BUILDS_DIR on OLD_APP_URL',
-	production: 'the post-deploy checks: E2E_TIER=production against the live site',
+	production: 'the post-deploy checks: BATTERY_TIER=production against the live site, the suites battery.json desk.production lists',
 	gpu: "desk.gpu: a slot that renders on the machine's own GPU",
 	'deck-local': "desk.local on a Deck: the Deck's own local slot (E2E_PC and E2E_REMOTE empty)",
 };

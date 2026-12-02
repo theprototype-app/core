@@ -29,7 +29,7 @@ const { gaitLab } = require('./gaitLab.cjs');
 const PARTS = (process.env.GAIT_PART || 'smoke').split(',');
 const COST_N = (process.env.GAIT_COST_N || '1,10,50').split(',').map(Number);
 const FILMS = process.env.GAIT_FILMS || path.join(__dirname, '../../test-results/gait-films');
-const OLD_URL = process.env.GAIT_OLD_URL || process.env.OLD_APP_URL || ''; // OLD_APP_URL: the compat pass's previous release
+const OLD_URL = process.env.GAIT_OLD_URL || process.env.OLD_APP_URL || ''; // lane evidence: an older tree served by hand (no tier runs this suite)
 const STAIRS_RISE = Number(process.env.GAIT_STAIRS_RISE || 0.18);
 const BIPED_MORE = (process.env.GAIT_BIPED_SCENES ?? 'slope,stairs,platform').split(',').filter(Boolean);
 const out = {};
@@ -461,7 +461,8 @@ async function sync(browser) {
 }
 
 async function old(browser) {
-	if (!OLD_URL) return h.sectionNotRun('old: an older peer', 'compat', 'GAIT_OLD_URL / OLD_APP_URL is not set (the previous release, served by the compat pass)');
+	// LANE EVIDENCE (battery.json exclude, not a battery suite): no tier runs it, so a part asked for without its old tree is FIXTURE MISSING
+	if (!OLD_URL) h.fixtureMissing('GAIT_OLD_URL / OLD_APP_URL (GAIT_PART=old asks for an older tree, served by hand: this suite is lane evidence)');
 	const A = await h.setupPage(browser, 'A');
 	const O = await h.setupPage(browser, 'O', { url: OLD_URL });
 	const version = await O.page.evaluate(() => window.__tp?.test?.v1?.appVersion ?? document.querySelector('meta[name="version"]')?.content ?? null).catch(() => null);
@@ -799,7 +800,7 @@ async function biped(browser) {
 		h.check(errors.length === 0, `no page error on the older peer since the Knight arrived (${errors.slice(0, 2).join(' | ') || 'none'})`);
 		h.check(consoleErrors.length === 0, `no console error on the older peer since the Knight arrived (${consoleErrors.slice(0, 2).map((m) => m.split('\n')[0]).join(' | ') || 'none'}; at boot, before it: ${oBase.seen.length})`);
 		await O.ctx.close();
-	} else h.sectionNotRun('biped: the older peer', 'compat', 'GAIT_OLD_URL / OLD_APP_URL is not set (the previous release, served by the compat pass)');
+	} else h.fixtureMissing('GAIT_OLD_URL / OLD_APP_URL for the biped part\'s older peer (lane evidence: serve an older tree by hand)');
 	await B.ctx.close();
 	for (const name of BIPED_MORE) await bipedScene(A, name);
 	await A.ctx.close();

@@ -92,3 +92,36 @@ describe('sectionsRan: the int gate line', () => {
 		}
 	});
 });
+
+// sweep-2 r3: a section skip is legal ONLY when its tier RUNS that suite (quality-phone named 'gpu' while desk.gpu did
+// not list it). Every h.sectionNotRun in tests/e2e names a literal tier, and that tier's list in battery.json holds the
+// suite: built = desk.built / desk.built-also, compat = desk.compat, gpu = desk.gpu, deck-local = desk.local,
+// production = desk.production (the post-deploy checks against the live site).
+describe('every section skip names a tier that runs its suite', () => {
+	const dir = path.resolve('tests/e2e');
+	const b = JSON.parse(fs.readFileSync(path.join(dir, 'battery.json'), 'utf8'));
+	const list = (/** @type {any} */ x) => (Array.isArray(x) ? x : x && typeof x === 'object' ? Object.keys(x).filter((k) => k !== 'comment') : []);
+	/** @type {Record<string, string[]>} */
+	const runs = {
+		built: [...list(b.desk?.built), ...list(b.desk?.['built-also'])],
+		compat: list(b.desk?.compat),
+		gpu: list(b.desk?.gpu),
+		'deck-local': list(b.desk?.local),
+		production: list(b.desk?.production)
+	};
+	/** @type {string[]} */
+	const bad = [];
+	for (const f of fs.readdirSync(dir).filter((x) => x.endsWith('.cjs') && x !== 'helpers.cjs')) {
+		const src = fs.readFileSync(path.join(dir, f), 'utf8').replace(/^\s*(\/\/|\*).*$/gm, '');
+		const name = f.replace(/(\.test)?\.cjs$/, '');
+		for (const m of src.matchAll(/h\.sectionNotRun\(\s*(?:'[^']*'|"[^"]*"|`[^`]*`)\s*,\s*([^,)]+)/g)) {
+			const lit = /^\s*'([a-z-]+)'\s*$/.exec(m[1]);
+			if (!lit) bad.push(`${f}: tier is not a literal (${m[1].trim()})`);
+			else if (!runs[lit[1]]) bad.push(`${f}: '${lit[1]}' is not a tier`);
+			else if (!runs[lit[1]].includes(name)) bad.push(`${f}: '${lit[1]}' does not run ${name} (battery.json desk list for ${lit[1]})`);
+		}
+	}
+	it('each call: a literal tier whose desk list holds the suite', () => {
+		expect(bad).toEqual([]);
+	});
+});

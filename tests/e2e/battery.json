@@ -1284,11 +1284,16 @@
 			"shader-slots": {"E2E_BASE_URL": "previous", "also": true},
 			"papercuts-102b": {"OLD_URL": "previous", "also": true},
 			"slot-save": {"STOCK_URL": "previous", "also": true},
-			"sprite2d-compat": {"SPRITE_OTHER_URL": "previous", "SPRITE_OTHER_DIR": "previous:dir"}
+			"sprite2d-compat": {"SPRITE_OTHER_URL": "previous", "SPRITE_OTHER_DIR": "previous:dir"},
+			"connector-characters-108": {"OLD_APP_URL": "previous", "also": true},
+			"connector-loft-108": {"OLD_APP_URL": "previous", "also": true},
+			"connector-uv-108": {"OLD_APP_URL": "previous", "also": true},
+			"servo-65": {"OLD_APP_URL": "previous", "also": true}
 		},
+		"production": ["constraints"],
 		"built": ["behaviours-on-demand","csp-build","export-crazygames","export-licences","export-offline","export-zip","game-menus-92-export","late-joiner-compat","levels-export","stale-chunk","text-export","timeline-export","vector-2d-export"],
 		"built-serve": ["stale-deploy-swap"],
-		"gpu": ["MOD:fx-car-blocks","MOD:untangle","cinematic-fx","cinematic-light-106","cinematic-view","cinematic-water","contact-switch-106","servo-65"],
+		"gpu": ["MOD:fx-car-blocks","MOD:untangle","cinematic-fx","cinematic-light-106","cinematic-view","cinematic-water","contact-switch-106","light-aim","quality-phone","servo-65"],
 		"local": ["cinematic-fx","cinematic-light-106","cinematic-view","cinematic-water","fb-water-phone","fluid-gpu","net-stress","physics-pace","quality-phone","throw-peer","walker-step-off"],
 		"peer-self": ["arch-primitives","game-race"],
 		"prod-host": ["error-reports"],

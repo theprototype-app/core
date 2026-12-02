@@ -399,12 +399,11 @@ class Face {
 		/** the puck's axis line: a long line through the object along the picked axis (V1 + V2's line) */
 		this.lockLine = null;
 		if (style === 'C') {
-			const g = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute([-500, 0, 0, 500, 0, 0], 3));
-			const line = new THREE.Line(g, new THREE.LineBasicMaterial({ color: 0xffffff, depthTest: false, transparent: true, opacity: 0.85, toneMapped: false, fog: false }));
+			// a thin MESH, like every handle (a THREE.Line is not drawn by this gizmo's render path: measured blank)
+			const line = mesh(geo('axisline', () => new THREE.CylinderGeometry(0.009, 0.009, 1000, 6, 1, true).rotateZ(Math.PI / 2)), 0.85);
 			line.name = 'puck-axis-line';
 			line.renderOrder = 1e6 - 1;
 			line.frustumCulled = false;
-			line.raycast = () => {};
 			line.visible = false;
 			this.space.add(line);
 			this.lockLine = line;
@@ -488,7 +487,9 @@ class Face {
 			this.lockLine.visible = on;
 			if (on) {
 				this.lockLine.quaternion.copy(LINE_TURN[/** @type {'X'} */ (lock)]);
-				/** @type {THREE.LineBasicMaterial} */ (this.lockLine.material).color.set(colorOf(tc, lock.toLowerCase()));
+				const m = /** @type {THREE.MeshBasicMaterial} */ (this.lockLine.material);
+				m.color.set(colorOf(tc, lock.toLowerCase()));
+				m.opacity = tc.dragging ? 0.95 : 0.8;
 			}
 		}
 		const spaceQuat = tc.space === 'local' ? tc.worldQuaternion : _ident;

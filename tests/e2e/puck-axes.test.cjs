@@ -96,6 +96,61 @@ const discAt = (page) =>
 			}
 		return null;
 	});
+/** is the axis line DRAWN? Screen points on the projected axis past the puck's reach, and how many of them are
+ * the axis colour in a screenshot (a 7x7 window each; the visible flag alone once passed with a blank line)
+ * @param {any} page @param {string} axis */
+async function linePixels(page, axis) {
+	const pts = await page.evaluate(async (ax) => {
+		let tc, at;
+		window.__tp.test.v1.TControls.subscribe((v) => (tc = v))();
+		(await window.__tp.test.v1.gizmoOrientation).gizmoChipAt.subscribe((v) => (at = v))();
+		const r = tc.domElement.getBoundingClientRect();
+		const proj = (v) => {
+			const p = v.project(tc.camera);
+			return { x: r.left + ((p.x + 1) / 2) * r.width, y: r.top + ((1 - p.y) / 2) * r.height };
+		};
+		const c = proj(tc.worldPosition.clone());
+		const dir = new tc.worldPosition.constructor(ax === 'X' ? 1 : 0, ax === 'Y' ? 1 : 0, ax === 'Z' ? 1 : 0);
+		if (tc.space === 'local') dir.applyQuaternion(tc.worldQuaternion);
+		const e = proj(tc.worldPosition.clone().add(dir.multiplyScalar(0.5)));
+		const len = Math.hypot(e.x - c.x, e.y - c.y) || 1;
+		const ux = (e.x - c.x) / len, uy = (e.y - c.y) / len;
+		const out = [];
+		for (const sgn of [1, -1])
+			for (const k of [1.4, 1.8]) {
+				const x = Math.round(c.x + sgn * ux * (at?.reach ?? 100) * k), y = Math.round(c.y + sgn * uy * (at?.reach ?? 100) * k);
+				if (x > 4 && y > 4 && x < innerWidth - 4 && y < innerHeight - 4 && tc.domElement.contains(document.elementFromPoint(x, y))) out.push({ x, y });
+			}
+		return out;
+	}, axis);
+	const png = (await page.screenshot()).toString('base64');
+	const hits = await page.evaluate(
+		async ([b64, list, ax]) => {
+			const img = new Image();
+			img.src = 'data:image/png;base64,' + b64;
+			await img.decode();
+			const cv = document.createElement('canvas');
+			cv.width = img.width;
+			cv.height = img.height;
+			const g = cv.getContext('2d');
+			g.drawImage(img, 0, 0);
+			const k = img.width / innerWidth;
+			let n = 0;
+			for (const p of list) {
+				const d = g.getImageData(Math.round(p.x * k) - 3, Math.round(p.y * k) - 3, 7, 7).data;
+				let hit = false;
+				for (let i = 0; i < d.length; i += 4) {
+					const [r, gg, bb] = [d[i], d[i + 1], d[i + 2]];
+					if (ax === 'X' ? r > gg + 60 && r > bb + 60 : ax === 'Y' ? gg > r + 40 && gg > bb + 40 : bb > r + 60 && bb > gg + 20) hit = true;
+				}
+				if (hit) n++;
+			}
+			return n;
+		},
+		[png, pts, axis]
+	);
+	return { points: pts.length, hits };
+}
 /** the chips' boxes and what is on top at each centre @param {any} page */
 const chipBoxes = (page) =>
 	page.evaluate(() =>
@@ -221,6 +276,10 @@ h.run(async () => {
 		await chip('X');
 		let st = await lockState(page);
 		h.check(st.lock === 'X' && st.pressed.join() === 'X' && st.line && !!st.dir && Math.abs(st.dir[0]) > 0.999, `${L}.2 X picked: store, aria-pressed, the axis line along world X (${JSON.stringify(st)})`);
+		{
+			const px = await linePixels(page, 'X');
+			h.check(px.points >= 2 && px.hits >= 2, `${L}.2b the X line is DRAWN: axis-coloured pixels on screen along X past the puck (${JSON.stringify(px)})`);
+		}
 
 		const discDrag = async () => {
 			const d = await discAt(page);
@@ -301,6 +360,8 @@ h.run(async () => {
 		await chip('Y');
 		st = await lockState(page);
 		dv = await discDrag();
+		const pxFree = await linePixels(page, 'X');
+		h.check(pxFree.hits === 0, `${L}.9b free: no X line on screen (${JSON.stringify(pxFree)})`);
 		h.check(st.lock === null && !st.line && st.pressed.length === 0 && !!dv && Math.abs(dv[1]) < 1e-3 && Math.hypot(dv[0], dv[2]) > 0.05, `${L}.9 the same chip again = free: no line, the disc slides on the ground (${JSON.stringify(st)} ${dv && fmt(dv)})`);
 		await page.context().close();
 	}

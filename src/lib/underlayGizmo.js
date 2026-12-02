@@ -27,10 +27,9 @@ import { underlays, updateUnderlay, isMine } from './underlays';
 import { planeHit, calibratePatch, editSnapshot } from './underlayEdit';
 import { applySelectionSet } from './objectActions';
 
-/** the id of the row carrying the gizmo, or null. LOCAL. */
-export const underlayGizmo = writable(/** @type {string | null} */ (null));
-/** the two-point calibration in progress: the row and the points picked so far (root frame). LOCAL. */
-export const underlayCalibrate = writable(/** @type {{id: string, points: number[][]} | null} */ (null));
+// boot-diet-191: the two stores live in a leaf on the boot path; this module loads with the window
+import { underlayGizmo, underlayCalibrate, registerUnderlayGizmo } from './underlayGizmoState';
+export { underlayGizmo, underlayCalibrate };
 
 /** @type {any} */ let proxy = null;
 /** @type {string | null} */ let target = null;
@@ -383,3 +382,7 @@ export function underlayGizmoDebug() {
 		calibrate: get(underlayCalibrate)
 	};
 }
+
+// boot-diet-191: the scene and the capture modes reach this module through the leaf, once it exists
+import * as self from './underlayGizmo';
+registerUnderlayGizmo(self);

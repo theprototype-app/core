@@ -10,8 +10,8 @@
 	import * as THREE from 'three';
 	import { onDestroy } from 'svelte';
 	import { underlays, setUnderlayScene, loadUnderlays, underlayHeight } from '$lib/underlays';
-	import { textureWindow } from '$lib/underlayEdit';
-	import { underlayCalibrate } from '$lib/underlayGizmo';
+	import { textureWindow } from '$lib/underlays';
+	import { underlayCalibrate } from '$lib/underlayGizmoState';
 	import { markHelper } from '$lib/helperLayer';
 	import { currentLevel } from '$lib/levels';
 	import { isLocked, editorMode, pokeScene } from '../stores/sceneStore';

@@ -354,3 +354,22 @@ export function underlaysDebug() {
 		loaded
 	};
 }
+
+// boot-diet-191: moved unchanged from underlayEdit.js (UnderlayLayer draws with it; the edit maths loads with the window)
+/**
+ * What part of the texture the plane shows, as three's `offset` / `repeat` (uv' = offset + uv *
+ * repeat). A flip is a NEGATIVE repeat starting from the far edge of the same window, so crop and
+ * flip compose. Textures load with flipY, so v = 0 is the image's BOTTOM: the top inset `t` ends
+ * the window at 1 - t and the bottom inset `b` starts it at b.
+ * @param {{crop?: number[], flipX?: boolean, flipY?: boolean}} u
+ * @returns {{offset: [number, number], repeat: [number, number]}}
+ */
+export function textureWindow(u) {
+	const [l, t, r, b] = cropOf(u);
+	const w = 1 - l - r;
+	const h = 1 - t - b;
+	return {
+		offset: [u.flipX ? 1 - r : l, u.flipY ? 1 - t : b],
+		repeat: [u.flipX ? -w : w, u.flipY ? -h : h]
+	};
+}

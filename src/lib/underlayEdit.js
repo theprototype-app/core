@@ -11,23 +11,8 @@ const _v = new THREE.Vector3();
 const _e = new THREE.Euler();
 const r6 = (/** @type {number} */ v) => Math.round(v * 1e6) / 1e6;
 
-/**
- * What part of the texture the plane shows, as three's `offset` / `repeat` (uv' = offset + uv *
- * repeat). A flip is a NEGATIVE repeat starting from the far edge of the same window, so crop and
- * flip compose. Textures load with flipY, so v = 0 is the image's BOTTOM: the top inset `t` ends
- * the window at 1 - t and the bottom inset `b` starts it at b.
- * @param {{crop?: number[], flipX?: boolean, flipY?: boolean}} u
- * @returns {{offset: [number, number], repeat: [number, number]}}
- */
-export function textureWindow(u) {
-	const [l, t, r, b] = cropOf(u);
-	const w = 1 - l - r;
-	const h = 1 - t - b;
-	return {
-		offset: [u.flipX ? 1 - r : l, u.flipY ? 1 - t : b],
-		repeat: [u.flipX ? -w : w, u.flipY ? -h : h]
-	};
-}
+// boot-diet-191: textureWindow moved unchanged to underlays.js (the layer draws with it at boot)
+export { textureWindow } from './underlays';
 
 /**
  * A new crop that leaves the picture where it lies in the world: the full image keeps its size

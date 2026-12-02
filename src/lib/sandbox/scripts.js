@@ -14,10 +14,8 @@
 
 // @ts-ignore - no bundled three type declarations (project-wide)
 import * as THREE from 'three';
-import { newGuest } from './engine.js';
-import { GUEST_MATH } from './guestMath.js';
+import { newGuest, guestSources, sandboxNow } from './engine.js';
 import { isDroppedKey } from '../userDataKeys.js'; // fix-autosave-stamp: a leaf
-import { GUEST_RIG } from './guestRig.js';
 import { registerParkHook } from '../parkHooks.js';
 
 /** userData keys a script may not write (prototype keys; everything else is the scene author's) */
@@ -346,7 +344,9 @@ function scriptGuest() {
 		syncElapsed(guest);
 		return guest;
 	}
-	guest = newGuest(ops, [GUEST_MATH, GUEST_RIG, SCRIPT_PRELUDE]);
+	// boot-diet-191: the guest sources load with the engine (engine.js); null = still loading, as before
+	const src = guestSources();
+	guest = src ? newGuest(ops, [src.GUEST_MATH, src.GUEST_RIG, SCRIPT_PRELUDE]) : (sandboxNow(), null);
 	sent.clear();
 	elapsedSent = NaN;
 	if (guest) syncElapsed(guest);

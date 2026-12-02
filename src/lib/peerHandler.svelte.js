@@ -152,7 +152,7 @@ import { kitEntityPayloads } from '$lib/kit/entityApp.js'; // 34 R2 (kit-entitie
 // app.js and the analyzer load when a scene has a behaviour or a `bhv` message arrives, not at boot)
 import { receiveBehaviourMessage, behaviourPayloads } from '$lib/behaviours/load.js';
 import { applyRemoteTriggers, sendTriggers } from '$lib/triggerSync';
-import { applySessionProposal, applySessionAnswer, deferUntilShareChoice, localSceneCount, gateHolds, registerWorldStatePush, connectDecisionApplies, noteHandshakeDeferred } from '$lib/sessions';
+import { applySessionProposal, applySessionAnswer, noteSceneClearedBy, deferUntilShareChoice, localSceneCount, gateHolds, registerWorldStatePush, connectDecisionApplies, noteHandshakeDeferred } from '$lib/sessions';
 import { applyRemoteGeometry } from '$lib/geometryEdit';
 import { applyLightTarget } from '$lib/lightParams';
 import { applyObjectFile, dropAnimatedImport } from '$lib/animatedImports';
@@ -1900,9 +1900,9 @@ export class PeerConnection {
 				} else if(data.type == 'lighttarget') {
 					applyLightTarget(data);
 				} else if(data.type == 'sessionproposal') {
-					applySessionProposal(data);
+					applySessionProposal(data, conn.peer); // 141.186: the link, never the payload's own `from`
 				} else if(data.type == 'sessionanswer') {
-					applySessionAnswer(data);
+					applySessionAnswer(data, conn.peer);
 				} else if(data.type == 'drawlive') {
 					applyDrawLive(data);
 				} else if(data.type == 'drawend') {
@@ -2021,6 +2021,7 @@ export class PeerConnection {
 					applyRemoteDuplicate(data.sourceUuid, data.uuids, data.name, data.pos, data.transient, data.shareMaterial);
 				} else if(data.type == 'clearscene') {
 					applyClearScene(conn.peer);
+					noteSceneClearedBy(conn.peer); // 141.186: a proposal's load arrived, its accept is settled
 				} else if(data.type == 'delete') {
 					deleteObject(data.uuid);
 					// 59 T1: a model REPLACED in place — the add that follows reuses this uuid, so the

@@ -129,8 +129,8 @@ export const TIMELINE_AI_TOOLS = [
 export const TIMELINE_PROMPT =
 	'\nCutscenes: create_sequence builds camera shots, clips, sound with captions and events in one call; list_sequences / edit_sequence read and change them. Animate a whole object with easing (move, fade, colour, light, lens): key_object. An object\'s clips: list_clips, play_clip; .tpanim clip files: list_clips {file}, edit_clip.';
 
-/** the tool as the registry runs it @param {string} name @param {any} args */
-export async function timelineTool(name, args) {
+/** the tool as the registry runs it @param {string} name @param {any} args @param {{create?: (spec: any) => any}} [helpers] */
+export async function timelineTool(name, args, helpers = {}) {
 	const { runTimelineTool } = await import('./timelineRun.js');
-	return runTimelineTool(name, args);
+	return runTimelineTool(name, args, helpers);
 }

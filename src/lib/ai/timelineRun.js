@@ -26,6 +26,7 @@ import {
 } from './timelineCore.js';
 
 import { measureStyle } from './animStyleCore.js';
+import { restyleDoc, readShots, planShots, findWords, bestByWords } from './storyCore.js';
 
 const r3 = (/** @type {number} */ v) => Math.round(v * 1000) / 1000 + 0;
 
@@ -127,8 +128,16 @@ async function listSequences(a) {
 
 /** @param {any} a */
 async function createSequence(a) {
-	const ctx = await sceneCtx();
-	const { id, doc } = buildSequence(a, get(sequences), ctx);
+	const base = await sceneCtx();
+	const story = a.shots === undefined ? null : await storyPlan(a.shots, null);
+	if (story && 'error' in story) return { error: story.error };
+	const worn = await styleArg(a.style !== undefined ? a.style : story?.list.style);
+	if (worn && 'error' in worn) return { error: worn.error };
+	const ctx = { ...base, keepPlain: !!worn };
+	const args = story ? { ...a, tracks: [...(Array.isArray(a.tracks) ? a.tracks : []), ...story.plan.tracks], ...(a.duration === undefined ? { duration: Math.max(1, story.plan.duration) } : {}), ...(a.name === undefined && story.list.title ? { name: story.list.title } : {}) } : a;
+	const { id, doc } = buildSequence(args, get(sequences), ctx);
+	if (story) Object.assign(doc, { shots: story.raw, story: { camera: story.camera, standins: story.standins } });
+	const report = worn ? restyleDoc(doc, worn, styleCtx()) : null;
 	// THE Timeline's setter, not createSequence(): one message + one undo step, and the person's Timeline stays
 	// on the sequence they were looking at
 	setSequence(id, doc);
@@ -136,8 +145,124 @@ async function createSequence(a) {
 	return {
 		created: { id, name: doc.name, duration: doc.duration },
 		tracks: doc.tracks.map((/** @type {any} */ t) => ({ id: t.id, kind: t.kind === 'anim' ? 'clip' : t.kind === 'prop' ? 'property' : t.kind, name: t.name })),
+		...(story ? { shots: storyAnswer(story) } : {}),
+		...(worn ? { style: styleAnswer(worn, report, doc.style) } : {}),
 		note: playNote(doc)
 	};
+}
+
+/** 110: what restyleDoc reads the scene through */
+function styleCtx() {
+	return {
+		nameOf,
+		value: (/** @type {string} */ uuid, /** @type {string} */ path) => getProp(findObject(uuid), path),
+		tagsOf: (/** @type {string} */ uuid) => {
+			const t = findObject(uuid)?.userData?.tags;
+			return Array.isArray(t) ? t.map(String) : [];
+		}
+	};
+}
+
+/** the shot-list block of an answer: per beat what was made, and what could not be found @param {any} story */
+function storyAnswer(story) {
+	return { camera: story.camera, beats: story.plan.beats, unresolved: story.unresolved, notes: [...story.notes, ...story.plan.notes] };
+}
+
+/** helpers the registry hands in (createOne: a shot list's camera and stand-ins) */
+let helpers = /** @type {{create?: (spec: any) => any}} */ ({});
+
+/**
+ * 110: a shot list read (inline or a Library path), its cast and places found in the scene, the missing ones made
+ * as labelled stand-ins, ONE story camera, and the tracks it plays. @param {any} v @param {any} prev the sequence's story
+ */
+async function storyPlan(v, prev) {
+	let raw = v;
+	let from = '';
+	if (typeof v === 'string' && !v.trim().startsWith('{')) {
+		const { readLibraryText } = await import('./filesTool.js');
+		const f = await readLibraryText(v);
+		if ('error' in f) return { error: 'shots: ' + f.error };
+		raw = f.text;
+		from = f.path;
+	}
+	const r = readShots(raw);
+	if ('error' in r) return r;
+	const { Box3, Vector3 } = await import('three');
+	const tops = /** @type {any[]} */ ([...(/** @type {any} */ (get(objectsGroup))?.children ?? [])]).filter((o) => o.name);
+	/** @type {string[]} */
+	const unresolved = [];
+	/** @type {string[]} */
+	const notes = [...r.notes];
+	/** @type {string[]} */
+	const standins = [];
+	const make = (/** @type {any} */ spec) => {
+		if (!helpers.create) return null;
+		const out = helpers.create(spec);
+		return out?.uuid ? findObject(out.uuid) : null;
+	};
+	/** @param {any} o */
+	const info = (o) => {
+		const box = new Box3().setFromObject(o);
+		const c = box.isEmpty() ? o.getWorldPosition(new Vector3()) : box.getCenter(new Vector3());
+		const size = box.isEmpty() ? 0.5 : box.getSize(new Vector3()).length() / 2;
+		return { uuid: o.uuid, center: c.toArray().map(r3), radius: r3(Math.max(0.2, size)), base: o.position.toArray().map(r3) };
+	};
+	/** @type {Record<string, any[]>} */
+	const cast = {};
+	r.list.cast.forEach((/** @type {any} */ c, /** @type {number} */ ci) => {
+		const words = findWords(c.from);
+		const prefab = /^\s*prefab\s*:\s*(.+)$/i.exec(c.from)?.[1]?.trim();
+		/** @type {any[]} */
+		let hits = [];
+		if (words) hits = bestByWords(tops, words);
+		else if (prefab) hits = tops.filter((o) => o.name === prefab || o.name.toLowerCase().startsWith(prefab.toLowerCase()));
+		else {
+			const one = findObject(c.from || c.id);
+			if (one) hits = [one];
+		}
+		hits = hits.slice(0, c.count);
+		const found = hits.length;
+		for (let i = found; i < c.count; i++) {
+			const label = 'Stand-in ' + c.id + (c.count > 1 ? ' ' + (i + 1) : '');
+			const again = tops.find((o) => o.name === label);
+			const o = again ?? make({ kind: 'primitive', primitive: 'Box', name: label, position: [ci * 1.6 + i * 0.8, 0.5, 0], scale: [0.5, 1, 0.5], color: '#e0a040' });
+			if (!o) continue;
+			hits.push(o);
+			standins.push(o.uuid);
+		}
+		if (found < c.count) unresolved.push(c.id + ': "' + (c.from || c.id) + '" ' + (found ? 'found ' + found + ' of ' + c.count : 'not found') + (prefab ? ' (place the prefab, then name it here)' : '') + ': labelled stand-ins ("Stand-in ' + c.id + '") play the rest');
+		cast[c.id] = hits.map(info);
+	});
+	/** @type {Record<string, number[]>} */
+	const places = {};
+	for (const p of r.list.places) {
+		if (Array.isArray(p.at)) {
+			places[p.id] = p.at.map(Number);
+			continue;
+		}
+		const name = String(p.at).replace(/^\s*object\s*:\s*/i, '').trim();
+		const words = findWords(p.at);
+		const o = words ? bestByWords(tops, words)[0] : findObject(name);
+		if (o) places[p.id] = info(o).center;
+		else {
+			places[p.id] = [0, 0, 0];
+			unresolved.push('place ' + p.id + ': "' + p.at + '" not found, used the middle [0, 0, 0]');
+		}
+	}
+	/** @type {Record<string, string | null>} */
+	const sounds = {};
+	const lib = await libraryOf('audio');
+	for (const b of r.list.beats) {
+		if (!b.sound || b.sound in sounds) continue;
+		const words = findWords(b.sound);
+		const hit = words ? bestByWords(lib, words)[0] : libraryRef(lib, b.sound, '[a-z0-9]+');
+		sounds[b.sound] = hit?.hash ?? null;
+	}
+	let cam = prev?.camera ? findObject(prev.camera) : null;
+	if (!cam?.userData?.camera) cam = tops.find((o) => o.name === 'Story camera' && o.userData?.camera) ?? make({ kind: 'camera', name: 'Story camera' });
+	if (!cam) return { error: 'shots: no story camera could be made here' };
+	const plan = planShots(r.list, { camera: cam.uuid, cast, places, sounds });
+	return { list: r.list, raw: r.raw, from, plan, camera: cam.uuid, standins, unresolved, notes };
 }
 
 /** how this sequence plays, in one line @param {any} doc */
@@ -154,10 +279,29 @@ async function editSequence(a) {
 		setSequence(seq.id, null);
 		return { deleted: { id: seq.id, name: seq.name }, note: 'One undo step brings it back.' };
 	}
-	const r = editSequenceDoc(seq, a, all, await sceneCtx());
+	const story = a.shots === undefined ? null : await storyPlan(a.shots, seq.story);
+	if (story && 'error' in story) return { error: story.error };
+	const worn = a.style !== undefined ? await styleArg(a.style) : story?.list.style !== undefined ? await styleArg(story.list.style) : seq.style?.sheet ? { sheet: seq.style.sheet, notes: [], name: seq.style.name, from: seq.style.from } : null;
+	if (worn && 'error' in worn) return { error: worn.error };
+	let args = a;
+	if (story) {
+		// a shot list applied again replaces exactly what the last one made
+		const old = seq.tracks.filter((/** @type {any} */ t) => t.story).map((/** @type {any} */ t) => t.id);
+		args = { ...a, remove: [...(Array.isArray(a.remove) ? a.remove : []), ...old], add: [...(Array.isArray(a.add) ? a.add : []), ...story.plan.tracks], ...(a.fit === undefined ? { fit: true } : {}) };
+	}
+	const r = editSequenceDoc(seq, args, all, { ...(await sceneCtx()), keepPlain: !!worn });
+	if (story) Object.assign(r.doc, { shots: story.raw, story: { camera: story.camera, standins: [...new Set([...(seq.story?.standins ?? []), ...story.standins])] } });
+	const report = worn || seq.style ? restyleDoc(r.doc, worn, styleCtx()) : null;
 	setSequence(seq.id, r.doc);
 	await shareSounds(r.doc);
-	return { edited: { id: seq.id, name: r.doc.name, duration: r.doc.duration, autoplay: r.doc.autoplay, loop: r.doc.loop }, added: r.added, changed: r.changed, removed: r.removed };
+	return {
+		edited: { id: seq.id, name: r.doc.name, duration: r.doc.duration, autoplay: r.doc.autoplay, loop: r.doc.loop },
+		added: r.added,
+		changed: r.changed,
+		removed: r.removed,
+		...(story ? { shots: storyAnswer(story) } : {}),
+		...(a.style !== undefined || story ? { style: worn ? styleAnswer(worn, report, r.doc.style) : { off: true, note: 'the style is off: the keys play as written' } } : {})
+	};
 }
 
 // ---------------------------------------------------------------- an object's clips
@@ -516,8 +660,9 @@ async function editClipFile(a, op) {
 // ---------------------------------------------------------------- the dispatcher
 
 /** @param {string} name @param {any} args @returns {Promise<any>} */
-export async function runTimelineTool(name, args) {
+export async function runTimelineTool(name, args, h = {}) {
 	const a = args && typeof args === 'object' ? args : {};
+	helpers = h;
 	if (!get(objectsGroup)) return { error: 'The 3D view is not ready yet.' };
 	const run = async () => {
 		if (name === 'list_sequences') return listSequences(a);

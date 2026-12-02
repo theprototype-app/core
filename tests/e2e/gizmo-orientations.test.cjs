@@ -223,6 +223,59 @@ const makeBox = (page) =>
 h.run(async () => {
 	const browser = await h.launch();
 	const A = await h.setupPage(browser, 'A');
+
+	// ---------------------------------------------------------------- B0: the chip loads at first need
+	// boot-diet-190 (claude:9's row): the chip and the orientation actions are not in the editor boot; they
+	// load with the first selection. A press on the chip right after it shows works, in this order:
+	// selected -> chip shown -> the press's choice lands. No timing is asserted, only the order.
+	const b0 = await A.page.evaluate(() => {
+		const s = window.__tp.test.v1;
+		const chipAtBoot = !!document.querySelector('#gizmo-orient-chip');
+		window.__b0 = [];
+		new MutationObserver((_, obs) => {
+			if (!document.querySelector('#gizmo-orient-chip')) return;
+			window.__b0.push('chip');
+			obs.disconnect();
+		}).observe(document.body, { childList: true, subtree: true });
+		s.commandsHandler.sceneCommand('/create Box 1 1 1');
+		let g;
+		s.objectsGroup.subscribe((v) => (g = v))();
+		const b = g.children[g.children.length - 1];
+		// in view (the chip sits beside the gizmo on screen); deleted again before section A
+		window.__b0box = b.uuid;
+		s.objectActions.selectObject(b.uuid, true);
+		window.__b0.push('selected');
+		return { chipAtBoot };
+	});
+	h.check(!b0.chipAtBoot, 'B0 premise: no orientation chip in the page before anything is selected (it is not in the boot)');
+	const b0chip = A.page.locator('#gizmo-orient-chip');
+	await b0chip.click(); // waits only for the chip to be there: the first press, right after it shows
+	await A.page.evaluate(async () => {
+		const go = await window.__tp.test.v1.gizmoOrientation;
+		go.gizmoOrientation.subscribe((m) => m === 'local' && !window.__b0.includes('local') && window.__b0.push('local'));
+	});
+	await A.page.getByRole('menuitemcheckbox', { name: /^Local/ }).or(A.page.getByRole('menuitem', { name: /^Local/ })).first().click();
+	await A.page.waitForFunction(() => window.__b0.includes('local'), null, { timeout: 10000 }).catch(() => {});
+	const b0order = await A.page.evaluate(() => window.__b0.join(' > '));
+	h.check(b0order === 'selected > chip > local', `B0 the first press on the chip right after the first selection chooses the frame, in order (${b0order})`);
+	// Escape leaves a face pick armed through the lazily loaded actions
+	await A.page.evaluate(async () => (await window.__tp.test.v1.orientationActions).startGizmoFacePick());
+	await A.page.keyboard.press('Escape');
+	const b0esc = await A.page.evaluate(async () => {
+		const go = await window.__tp.test.v1.gizmoOrientation;
+		let v;
+		go.gizmoFacePicking.subscribe((x) => (v = x))();
+		return v;
+	});
+	h.check(b0esc === false, `B0 Escape leaves a face pick armed through the lazily loaded actions (picking ${b0esc})`);
+	await A.page.evaluate(async () => {
+		const s = window.__tp.test.v1;
+		(await s.orientationActions).chooseOrientation('world');
+		s.objectActions.deleteObjectsByUuid([window.__b0box]);
+		s.objectActions.deselectObject();
+	});
+	await A.page.waitForTimeout(250);
+
 	await makeBox(A.page);
 
 	// ---------------------------------------------------------------- A1: faces

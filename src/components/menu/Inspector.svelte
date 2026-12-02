@@ -121,7 +121,14 @@
 		pivotPose, pivotMode, pivotParentAvailable } from '$lib/multiTransform';
 	// the gizmo's orientation: per person, for the session (never saved, never sent)
 	import { gizmoOrientation, gizmoFace, gizmoCustom, gizmoFacePicking, gizmoFrameTurning, gizmoScaleNote, customEuler } from '$lib/gizmo/gizmoOrientation.js';
-	import { chooseOrientation, startGizmoFacePick, cancelGizmoFacePick, toggleFrameTurning, resetCustomFrame, setCustomEuler } from '$lib/gizmo/orientationActions.js';
+	// the orientation row's actions load with the gizmo (orientationLazy), not at boot (boot-diet-190)
+	import { orientationAction } from '$lib/gizmo/orientationLazy.js';
+	const chooseOrientation = (/** @type {any} */ m) => orientationAction('chooseOrientation', m);
+	const startGizmoFacePick = () => orientationAction('startGizmoFacePick');
+	const cancelGizmoFacePick = () => orientationAction('cancelGizmoFacePick');
+	const toggleFrameTurning = () => orientationAction('toggleFrameTurning');
+	const resetCustomFrame = () => orientationAction('resetCustomFrame');
+	const setCustomEuler = (/** @type {number[]} */ e) => orientationAction('setCustomEuler', e);
 	// 17-D: per-object transform ORIGIN (userData.origin, a local pivot offset)
 	import { originOf, originWorld, setOriginFromWorld, resetOrigin, originPreset } from '$lib/objectOrigin';
 	// the HINGE point: snap the origin to the vertices picked in Edit Mesh

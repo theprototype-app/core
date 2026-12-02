@@ -42,6 +42,7 @@ export function chooseOrientation(mode) {
 
 /** Arm the face pick: the next click on any object's face gives the gizmo that face's frame. */
 export function startGizmoFacePick() {
+	startGizmoOrientation(); // Escape leaves it: wired by the first arm (this module loads lazily, boot-diet-190)
 	if (get(gizmoFrameTurning)) gizmoFrameTurning.set(false);
 	gizmoFacePicking.set(true);
 	// sticky while the mode is armed (the snap-origin pick's rule); its own close leaves the mode too
@@ -93,6 +94,7 @@ export function toggleFrameTurning() {
 	}
 	if (get(gizmoFacePicking)) cancelGizmoFacePick();
 	if (get(gizmoOrientation) !== 'custom') setGizmoOrientation('custom', lookup, primary());
+	startGizmoOrientation(); // Escape leaves it (see startGizmoFacePick)
 	gizmoFrameTurning.set(true);
 	return true;
 }

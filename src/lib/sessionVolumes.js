@@ -32,7 +32,7 @@ import { rolesInfo, knownRoleOf } from './cloudHooks';
 import { shareScope, setShareScope } from './shareScope';
 import { sessionVolumes, sessionVolumeById, isSessionVolumeId } from './sessionVolumeState';
 import { explorerItems, explorerFolders, addItemFromBytes, createFolder, itemByHash } from './explorer';
-import { sharerStamp } from './shareDownload';
+import { sharerStamp } from './sharerStamp.js';
 import { projectManifest, itemRowLive } from './projectManifest';
 import { sceneAssets } from './sceneAssets';
 import { currentLevel, levelItems } from './levels';

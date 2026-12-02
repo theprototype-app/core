@@ -104,17 +104,8 @@ export function sharerName(item, roster, myId) {
 	return cleanLabel(row?.[1]) || cleanLabel(who.name) || (id ? 'peer ' + id.slice(0, 4) : '');
 }
 
-/**
- * The stamp a landing record keeps: the participant the bytes came from and the roster name it had
- * then, whatever a shared row claims.
- * @param {any} senderId the participant the bytes came from @param {any} [senderName] its roster name
- * @returns {{id: string, name: string} | null}
- */
-export function sharerStamp(senderId, senderName) {
-	const id = String(senderId ?? '').slice(0, 128);
-	if (!id) return null;
-	return { id, name: String(senderName ?? '').slice(0, 80) };
-}
+// the stamp lives in a leaf of its own: the boot's share paths need only it (boot-diet-190)
+export { sharerStamp } from './sharerStamp.js';
 
 /**
  * A row from another participant that is stored as text although its name says another kind: the

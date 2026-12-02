@@ -235,7 +235,10 @@ let playGuestPolicyFn = null;
  */
 export function setPlayGuestPolicy(fn) {
 	playGuestPolicyFn = typeof fn === 'function' ? fn : null;
+	playGuestPolicyInstalled.set(!!playGuestPolicyFn);
 }
+/** is a play-guest policy installed? playGuest.js loads the gate when one is and THIS peer is in Play */
+export const playGuestPolicyInstalled = writable(false);
 /** Is this peer a play guest? No policy, or one that throws, means no. @param {string} peerId @returns {boolean} */
 export function playGuestPolicy(peerId) {
 	if (!playGuestPolicyFn) return false;

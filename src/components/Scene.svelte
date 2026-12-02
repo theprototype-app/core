@@ -6,7 +6,8 @@
 	import { qualityOverrides } from '$lib/qualityGovernor';
 	import { T, useTask, useThrelte } from '@threlte/core';
 	import { Environment, interactivity, OrbitControls } from '@threlte/extras';
-	import GizmoControls from './GizmoControls.svelte';
+	// the transform gizmo: the editor hands it over at boot (App.svelte); /play loads it on first need (boot-diet-190)
+	import { gizmoComponent, loadGizmoComponent } from '$lib/gizmo/gizmoComponent.js';
 	import { XR, Controller, Hand, useHand } from '@threlte/xr'
 	import { spring } from 'svelte/motion';
 	import { peers, username, userdata, specatorMode, avatarConfig, viewportMenu, objectContextMenu, viewportMenuOpener, addMenu, addMenuOpener, showToast, multiSelectMode } from '../stores/appStore';
@@ -79,7 +80,8 @@
 	import { meshPivotPicking, meshPivotClick, tickMeshPivotMarker } from '$lib/meshPivot';
 	import { tickGizmoOrientation, registerStandInHooks } from '$lib/multiTransform'; // gizmo orientation
 	import { gizmoFacePicking } from '$lib/gizmo/gizmoOrientation.js';
-	import { gizmoFaceClick, startGizmoOrientation } from '$lib/gizmo/orientationActions.js';
+	// the orientation's actions (face click, Escape) load with the first selection, not at boot (boot-diet-190)
+	import { orientationNow, warmOrientation } from '$lib/gizmo/orientationLazy.js';
 	import { editingObject, enterEditMode, exitEditMode, raycastHandles, clearVertexSelection, onProxyMoved, onProxyDragChanged, tickMeshEdit, selectVerticesInRect } from '$lib/meshEdit';
 	import { faceEditObject, faceEditOp, faceEditMulti, lookupEditable, faceEditSubmode, faceEditSelectedTris, knifePreview, bisectPreview, pathGesture } from '$lib/faceEditState';
 	import { faceEditNow, withFaceEdit, loadFaceEdit } from '$lib/faceEditLazy';
@@ -760,6 +762,9 @@
 
 	// 72 LK3: the scene's look in a headset (Outline is not mounted there)
 	onMount(() => installXrLook(renderer, scene));
+	// /play: the gizmo component loads the first time it would show, unlocked with something selected (the
+	// editor has it from boot); a gizmo made then takes the standing selection (reseatGizmo below)
+	$: if (!$gizmoComponent && !$isLocked && !$isVRMode && $selectedObjects.length) loadGizmoComponent();
 	onMount(() => {
 		startLightHelpers();
 		startColliderHelpers();
@@ -767,7 +772,6 @@
 		startCables(); // 23-A4
 		startEditorNavigation();
 		startSnapEngine(); // 19-B: wires the element-snap candidate marker
-		startGizmoOrientation(); // Escape leaves a face pick / the turn-only mode
 		// ONE plain object dragged through a Face / Custom frame rides the selection pivot: it keeps what a
 		// direct drag does for it below (its constraints held for the drag, a key written when auto-key is armed)
 		registerStandInHooks({
@@ -1321,7 +1325,10 @@
 			// guard and of the selection path (which would select the object the face is on)
 			if ($gizmoFacePicking) {
 				setRayFromEvent(event);
-				gizmoFaceClick(selectionRaycaster);
+				// armed through the actions, so they are in; the fallback re-aims once they are
+				const orient = orientationNow();
+				if (orient) orient.gizmoFaceClick(selectionRaycaster);
+				else warmOrientation().then((m) => { setRayFromEvent(event); m.gizmoFaceClick(selectionRaycaster); });
 				return;
 			}
 			// mesh PIVOT pick mode captures ONE click the same way — and for the same
@@ -2093,7 +2100,10 @@
 </T.Group>
 
 {#if !$isLocked && !$isVRMode}
+{#if $gizmoComponent}
+{@const GizmoControls = $gizmoComponent}
 <GizmoControls bind:controls={$TControls} {onchange} {oncreate} />
+{/if}
 {/if}
 
 <!-- 21-A A8: the composer renders in PLAY mode too. A game's authored look is

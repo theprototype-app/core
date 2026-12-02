@@ -20,7 +20,8 @@
 import { bodyDistance } from './playReach.js';
 
 /** the only message types that ever get the second look */
-export const PLAY_GUEST_TYPES = new Set(['kitreq', 'nodetrigger']);
+import { PLAY_GUEST_TYPES } from './playGuestTypes.js';
+export { PLAY_GUEST_TYPES };
 
 /** EVERY kit op, `piece.op` -> verdict. `touch` = a registered pickup the sender stands at. */
 export const KIT_VERDICTS = /** @type {Record<string, 'touch' | 'deny'>} */ ({

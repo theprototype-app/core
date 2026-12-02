@@ -28,6 +28,7 @@
 		"check:browser-floor": "node scripts/check-browser-floor.cjs",
 		"check:e2e": "node scripts/check-e2e.cjs",
 		"check:prerender-toasts": "node scripts/check-prerender-toasts.cjs",
+		"gen:settings-index": "node scripts/gen-settings-index.cjs",
 		"check:loaders": "node scripts/check-loaders.cjs",
 		"check:storage": "node scripts/check-storage.cjs",
 		"check:tokens": "node scripts/check-tokens.cjs",

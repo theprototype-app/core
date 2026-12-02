@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { keyLabel, keyHint } from '$lib/keyLabel.js'; // mac-shortcut-labels: Cmd / Option on a Mac
 	import { backClose } from '$lib/backStack.js'; // phone-polish: Android Back closes it
 	import { edgeFade } from '$lib/ui/edgeFade.js'; // 98-int UI-6: the edge with more rows fades (the scroll cue)
 	import Icon from '../ui/Icon.svelte';
@@ -251,6 +252,11 @@
 	}
 </script>
 
+<!-- mac-shortcut-labels-3: a menu-row hint; its glyphs are drawn by the shared keyHint attachment (-4) -->
+{#snippet hint(combo: string)}
+	<span class="side-hint" {@attach keyHint(keyLabel(combo))}></span>
+{/snippet}
+
 <!-- 94: the logo IS the menu button. Open state = accent ring. -->
 <button
 	id="logo-menu"
@@ -296,7 +302,7 @@
 		     words move ("Load" -> "Open…", "Clear scene…" last in Scene behind a divider). No Undo / Redo row (owner). -->
 		<button id="open-command-palette" class="side-row side-search" onclick={() => { closeMenu.set(true); commandPaletteOpen.set(true); }}>
 			<span class="side-ico"><Icon name="search" size={16} aria-hidden="true" /></span><span class="flex-1 whitespace-nowrap">Search commands…</span>
-			<span class="side-hint">Ctrl+K</span>
+			{@render hint('Ctrl+K')}
 		</button>
 		<div class="side-label">File</div>
 		{#if $projectActionsLayout === 'compact'}
@@ -423,7 +429,7 @@
 				>
 					<span class="side-ico"><Icon name="wrench" size={16} aria-hidden="true" /></span>
 					<span class="flex-1 whitespace-nowrap">{box.label}</span>
-					{#if box.shortcut}<span class="side-hint">{box.shortcut}</span>{/if}
+					{#if box.shortcut}{@render hint(box.shortcut)}{/if}
 				</button>
 			{/each}
 		{:else}
@@ -441,7 +447,7 @@
 		<!-- 36 B14: named checkpoints + the timeline they live in -->
 		<button id="save-checkpoint" class="side-row" onclick={() => { checkpointSaveOpen.set(true); closeMenu.set(true); }}>
 			<span class="side-ico"><Icon name="bookmark" size={16} aria-hidden="true" /></span><span class="flex-1 whitespace-nowrap">Save checkpoint…</span>
-			<span class="side-hint">Ctrl+Shift+S</span>
+			{@render hint('Ctrl+Shift+S')}
 		</button>
 		<button id="open-checkpoints" class="side-row" onclick={() => { checkpointsOpen.set(true); closeMenu.set(true); }}>
 			<span class="side-ico"><Icon name="history" size={16} aria-hidden="true" /></span><span class="flex-1 whitespace-nowrap">Checkpoints</span>

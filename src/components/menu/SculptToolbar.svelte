@@ -1,4 +1,5 @@
 <script>
+	import { keyText } from '$lib/keyLabel.js'; // mac-shortcut-labels: Cmd / Option on a Mac
 	import { viewportHasKeys } from '$lib/keyScope'; // 36 U11
 	// T-2: sculpt toolbar — CL-B B5 floating strip -> M0 TOOLBOX: rebuilt on the
 	// shared ToolboxWindow shell so both edit toolboxes look and behave the same
@@ -307,7 +308,7 @@
 				<div id="sculpt-scatter-selection" class="tbx-row text-xs" aria-live="polite">
 					{$scatterSelectionCount
 						? `${$scatterSelectionCount} selected`
-						: 'Click an instance, drag a box, Ctrl+A for all'}
+						: keyText('Click an instance, drag a box, Ctrl+A for all')}
 				</div>
 				{#if $scatterSelectionCount}
 					<div class="tbx-row text-xs" role="group" aria-label="Gizmo">

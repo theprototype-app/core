@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { keyLabel } from '$lib/keyLabel.js'; // mac-shortcut-labels: Cmd / Option on a Mac
 	import { httpsUrl } from '$lib/safeUrl.js';
 	import { roving, SEG_ROW } from '$lib/keyboardNav'; // mac-keyboard-path-2: a tp-seg pill row is one tab stop
 	import { explorerTouchDrop, explorerTouchHover, explorerTouchEnd } from '$lib/explorerDropTarget.js';
@@ -7587,7 +7588,7 @@
 				class="shrink-0 rounded-sm p-0.5 {$sceneDirty ? 'text-ink-warn hover:bg-surface-hover' : 'text-text-faint'}"
 				disabled={!$sceneDirty}
 				title={$sceneDirty
-					? 'Save "' + $currentLevel.name + '" (Ctrl+S)'
+					? 'Save "' + $currentLevel.name + keyLabel('" (Ctrl+S)')
 					: 'Nothing to save - this scene matches the version its name points at'}
 				aria-label={$sceneDirty ? 'Save scene' : 'Nothing to save'}
 				onclick={saveOpenScene}><Icon name="save" size={16} aria-hidden="true" /></button

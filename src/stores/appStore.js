@@ -5,6 +5,7 @@ import { mentionsIn, mergeChat } from '../lib/chatTokens'; // 37 R15 (a zero-imp
 import { migrateChatKeys } from '../lib/chat/chatKeys.js'; // uir-chat (a zero-import leaf)
 import { queuePlayNotice, dropPlayNotice, apiSource, apiSourceLine } from '../lib/play/playNotices.js'; // mac-play-notices (a svelte/store leaf)
 import { apiOfferKind } from '../lib/agent/offerKinds.js'; // a zero-import leaf
+import { keyText } from '../lib/keyLabel.js'; // mac-shortcut-labels (a zero-import leaf): "Ctrl+Z" reads "Cmd+Z" on a Mac
 
 /** @type {import('svelte/store').Writable<any>} */
 export const settingsOpen = writable(null);
@@ -862,6 +863,7 @@ const withOffer = (row, opts) => {
  * @returns {string} the history entry id
  */
 export function showLastingToast(message, actions, opts) {
+  message = keyText(message);
   /** @type {string} */
   let id = '';
   const answer = () => notificationActions.update((m) => {
@@ -896,6 +898,7 @@ export function showLastingToast(message, actions, opts) {
  * @param {{keep?: boolean, play?: boolean | string, offer?: string}=} opts
  */
 export function showToast(message, actions, opts) {
+  message = keyText(message);
   if (actions?.length && opts?.keep) {
     showLastingToast(message, actions, opts);
     return;
@@ -982,6 +985,7 @@ export function apiToastLine(source) {
  * @param {{play?: boolean | string, offer?: string}=} opts mac-play-notices: `play` = also a Play notice (see showToast); `offer` see showToast
  */
 export function showToastById(id, message, actions, opts) {
+  message = keyText(message);
   const row = withOffer({ id, text: message, actions: actions ?? [] }, opts);
   if (opts?.play) queuePlayNotice({ key: id, text: message, actions: actions ?? [], row, icon: playIcon(opts) });
   toastStore.update((list) => {

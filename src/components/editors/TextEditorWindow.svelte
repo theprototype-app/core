@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { keyLabel } from '$lib/keyLabel.js'; // mac-shortcut-labels: Cmd / Option on a Mac
 	import Icon from '../ui/Icon.svelte';
 	// Floating professional code editor (107): Explorer text files and the
 	// custom-node definition editor share this window. Ctrl+S saves; the title
@@ -73,7 +74,7 @@
 			<button
 				id="text-editor-save"
 				class="ui-button-quiet {dirty ? 'tp-dirty' : ''}"
-				title="Save (Ctrl+S)"
+				title={keyLabel('Save (Ctrl+S)')}
 				onclick={save}><Icon name="save" size={16} class="mr-1" aria-hidden="true" />Save</button
 			>{/if}
 			<button class="ui-button-quiet" title="Close" aria-label="Close" onclick={requestClose}><Icon name="x" size={16} /></button>

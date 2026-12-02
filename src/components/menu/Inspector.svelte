@@ -1,4 +1,5 @@
 <script module>
+	import { keyText } from '$lib/keyLabel.js'; // mac-shortcut-labels: Cmd / Option on a Mac
 	// 105-slots: the slot list (SlotList.svelte, shared with the UV editor) is lazy — not in the boot's static closure,
 	// no modulepreload — and WARMED right after this module loads, so the Materials pane has it the moment it opens
 	// (measured: an idle-time warm still lost the race on a loaded box, and the UV suites read the rows at once).
@@ -4084,7 +4085,7 @@
 						</div>
 						{#if editingThis}
 							<p class="mt-1 text-[length:var(--fs-badge)] ins-accent-text">
-								Click a vertex — ctrl-click both ends of an edge to hinge on it — then press Set
+								Click a vertex — {keyText('ctrl')}-click both ends of an edge to hinge on it — then press Set
 								origin here.
 							</p>
 						{/if}
@@ -4107,7 +4108,7 @@
 						Rotation and scale are per-gesture handles: they turn the whole set around the origin,
 						then reset for the next move.
 					{:else}
-						Drag to scrub — Shift fine, Ctrl snap, click to type.
+						Drag to scrub — Shift fine, {keyText('Ctrl')} snap, click to type.
 					{/if}
 				</p>
 			</Section>

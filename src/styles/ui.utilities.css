@@ -262,3 +262,8 @@
 [data-fade-y='both'] {
 	mask-image: linear-gradient(to bottom, transparent, #000 36px, #000 calc(100% - 36px), transparent); /* tokens-ok: mask alpha, not a colour */
 }
+/* mac-shortcut-labels-4: the glyph run of a shortcut hint (keyHint in lib/keyLabel.js), drawn in the UI sans stack because the
+   mono stack's fallback glyphs sit smaller than the letter. Global: every hint shares it */
+.key-glyphs {
+	font-family: var(--font-ui);
+}

@@ -1,4 +1,5 @@
 <script>
+	import { keyText } from '$lib/keyLabel.js'; // mac-shortcut-labels: Cmd / Option on a Mac
 	// 64 D2: Inspector ▸ Text — every setting of `userData.textPath`: the words, the font, the
 	// path they follow (the object's own line / arc / circle / wave, or a spline / flow path /
 	// shape it is linked to), where along it they sit, and per-letter colour, size, offset and
@@ -462,7 +463,7 @@
 				{/each}
 			</div>
 			<p class="text-[length:var(--fs-badge)] text-text-faint">
-				Click a letter to style it, Shift for a run, Ctrl to add one. <button class="underline" id="text-path-pick-all" onclick={pickAll}>All letters</button>
+				Click a letter to style it, Shift for a run, {keyText('Ctrl')} to add one. <button class="underline" id="text-path-pick-all" onclick={pickAll}>All letters</button>
 			</p>
 			{#if picked.length}
 				<div id="text-path-letter-style" class="contents">

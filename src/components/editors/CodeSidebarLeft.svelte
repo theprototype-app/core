@@ -1,4 +1,5 @@
 <script>
+	import { keyText } from '$lib/keyLabel.js'; // mac-shortcut-labels: Cmd / Option on a Mac
 	// 36-fb-code (F6): the code workspace's LEFT sidebar. Top: OPEN EDITORS — the open tabs in
 	// the tab strip's own order (drag to reorder: one order, both places). A draggable separator.
 	// Below: PROJECT — every source the scene has (codeProject.js builds the tree), searchable,
@@ -704,7 +705,7 @@
 			{#if filtering && !shown.length}<p class="cs-empty">No script matches "{query}".</p>{/if}
 		</div>
 		{#if cut}
-			<p id="code-ws-cut" class="cs-note" role="status">Moving "{cut.name}" — Ctrl+V on a folder (or Files) puts it there, Esc cancels.</p>
+			<p id="code-ws-cut" class="cs-note" role="status">Moving "{cut.name}" — {keyText('Ctrl+V')} on a folder (or Files) puts it there, Esc cancels.</p>
 		{/if}
 		{#if confirmDel}
 			<div id="code-ws-delete-confirm" class="cs-confirm" role="alertdialog" aria-labelledby="code-ws-delete-text" tabindex="-1" onkeydown={(e) => e.key === 'Escape' && (e.stopPropagation(), cancelDelete())}>

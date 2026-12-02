@@ -1,4 +1,5 @@
 <script>
+	import { keyLabel, keyText } from '$lib/keyLabel.js'; // mac-shortcut-labels: Cmd / Option on a Mac
 	import { behavioursModule } from '$lib/behaviours/load.js'; // 102-boot-diet
 	import { onLayoutRestore, storedPanelLayout } from '$lib/uiLayoutsCore';
 	// 36-code (plan 75.2) — THE CODE WORKSPACE: a notebook of sources, docked as the bottom
@@ -591,7 +592,7 @@
 				data-kind={tab.kind}
 				data-dirty={dirty}
 				data-error={bad}
-				title={tab.title + ' — ' + kindLabel(tab) + (tab.readOnly ? '' : ' · Ctrl+S saves') + ' · drag to reorder'}
+				title={tab.title + ' — ' + kindLabel(tab) + (tab.readOnly ? '' : keyLabel(' · Ctrl+S saves')) + ' · drag to reorder'}
 				onclick={() => activeCodeTab.set(tab.id)}
 				onkeydown={(e) => e.key === 'Enter' && activeCodeTab.set(tab.id)}
 				onauxclick={(e) => e.button === 1 && requestClose(tab.id)}
@@ -643,12 +644,12 @@
 					{/if}
 				{/if}
 				{#if active.kind === 'node' || active.kind === 'behaviour'}
-					<label class="code-live" title="Apply inline node edits as you type (otherwise Ctrl+S)"><input id="code-ws-live" type="checkbox" class="tp-check" bind:checked={$codeApplyLive} />Live</label>
+					<label class="code-live" title={keyLabel('Apply inline node edits as you type (otherwise Ctrl+S)')}><input id="code-ws-live" type="checkbox" class="tp-check" bind:checked={$codeApplyLive} />Live</label>
 				{/if}
 				{#if active.stale || isDirty(active)}
 					<button id="code-ws-reload" class="ui-button-quiet" title={activeShared ? 'Throw away the unsaved edits — everyone\'s in this shared file — and show the source as it is now' : 'Throw away your edits and show the source as it is now'} onclick={() => reloadCodeTab(active.id)}><Icon name="rotate-ccw" size={16} aria-hidden="true" />Revert</button>
 				{/if}
-				<button id="code-ws-save" class="ui-button-quiet" class:code-save-armed={isDirty(active)} title={active.kind === 'graph' ? (active.format === 'text' ? 'Apply the flow code to the graph (Ctrl+S)' : 'Apply the JSON to the graph (Ctrl+S)') : 'Save and reload what runs it (Ctrl+S)'} onclick={save}><Icon name="save" size={16} aria-hidden="true" />{active.kind === 'graph' ? 'Apply' : 'Save'}</button>
+				<button id="code-ws-save" class="ui-button-quiet" class:code-save-armed={isDirty(active)} title={active.kind === 'graph' ? (active.format === 'text' ? keyLabel('Apply the flow code to the graph (Ctrl+S)') : keyLabel('Apply the JSON to the graph (Ctrl+S)')) : keyLabel('Save and reload what runs it (Ctrl+S)')} onclick={save}><Icon name="save" size={16} aria-hidden="true" />{active.kind === 'graph' ? 'Apply' : 'Save'}</button>
 			{/if}
 		</div>
 	{/if}
@@ -738,7 +739,7 @@
 			</div>
 		{/each}
 		{#if !tabs.length}
-			<p class="code-muted p-4">No open sources. Pick one in Project (Ctrl+B), "Edit code" or double-click a code node, double-click a .js file in the Explorer, or open the graph as JSON with "Graph JSON".</p>
+			<p class="code-muted p-4">No open sources. Pick one in Project ({keyText('Ctrl+B')}), "Edit code" or double-click a code node, double-click a .js file in the Explorer, or open the graph as JSON with "Graph JSON".</p>
 		{/if}
 		{#if confirmClose}
 			<div id="code-ws-confirm" class="absolute inset-0 z-10 flex items-center justify-center bg-scrim">
@@ -774,7 +775,7 @@
 		{#if quick}
 			<CodeQuickPick
 				id={quick.mode === 'files' ? 'code-ws-quick-open' : 'code-ws-quick-symbol'}
-				placeholder={quick.mode === 'files' ? 'Open a script by name (Ctrl+P)…' : 'Go to a symbol in ' + (active?.title ?? 'this file') + ' (Ctrl+Shift+O)…'}
+				placeholder={quick.mode === 'files' ? keyLabel('Open a script by name (Ctrl+P)…') : 'Go to a symbol in ' + (active?.title ?? 'this file') + keyLabel(' (Ctrl+Shift+O)…')}
 				items={quick.items}
 				onPick={pickQuick}
 				onClose={() => (quick = null)}

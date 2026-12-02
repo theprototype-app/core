@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { keyLabel } from '$lib/keyLabel.js'; // mac-shortcut-labels: Cmd / Option on a Mac
 	import Icon from '../ui/Icon.svelte';
 	import { roving, SEG_ROW } from '$lib/keyboardNav'; // mac-keyboard-path-2: a tp-seg pill row is one tab stop
 	import { untrack } from 'svelte';
@@ -868,7 +869,7 @@
 			<button
 				id="preview-prev"
 				class="ui-button-quiet"
-				title={editing ? 'Previous image in this folder ([ or Ctrl+←)' : 'Previous file in this folder (←)'}
+				title={editing ? keyLabel('Previous image in this folder ([ or Ctrl+←)') : 'Previous file in this folder (←)'}
 				aria-label="Previous file"
 				disabled={!canPrev}
 				onclick={() => step(-1)}><Icon name="chevron-left" size={16} aria-hidden="true" /></button
@@ -901,7 +902,7 @@
 			<button
 				id="preview-next"
 				class="ui-button-quiet"
-				title={editing ? 'Next image in this folder (] or Ctrl+→)' : 'Next file in this folder (→)'}
+				title={editing ? keyLabel('Next image in this folder (] or Ctrl+→)') : 'Next file in this folder (→)'}
 				aria-label="Next file"
 				disabled={!canNext}
 				onclick={() => step(1)}><Icon name="chevron-right" size={16} aria-hidden="true" /></button

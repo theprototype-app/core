@@ -1,4 +1,5 @@
 <script>
+	import { keyLabel, keyText } from '$lib/keyLabel.js'; // mac-shortcut-labels: Cmd / Option on a Mac
 	import { feelSnap } from '$lib/uiHaptics'; // 103 (H13): snapping touch feedback
 	import { mapPreviewUrl } from '$lib/loadGuard.js';
 	import { onLayoutRestore, storedPanelLayout } from '$lib/uiLayoutsCore';
@@ -2129,7 +2130,7 @@
 				<button
 					class="uv-tool {navMode ? 'uv-tool-active' : ''}"
 					id="uv-nav"
-					title="Pick vertices with the keyboard (Ctrl+Space): the arrows walk a cursor from vertex to vertex, Ctrl+Space takes the one under it into the selection, Esc leaves"
+					title={keyLabel('Pick vertices with the keyboard (Ctrl+Space): the arrows walk a cursor from vertex to vertex, Ctrl+Space takes the one under it into the selection, Esc leaves')}
 					aria-label="Keyboard vertex navigation"
 					aria-pressed={navMode}
 					onclick={() => (navMode ? leaveNav() : navSelect())}
@@ -2140,7 +2141,7 @@
 					class="uv-tool {pivotPlaced ? 'uv-tool-active' : ''}"
 					id="uv-origin"
 					title={pivotPlaced
-						? 'Rotating and scaling about the origin you placed — drag it on the canvas to adjust it (Alt while dragging places it freely). Click to go back to the selection centre.'
+						? keyLabel('Rotating and scaling about the origin you placed — drag it on the canvas to adjust it (Alt while dragging places it freely). Click to go back to the selection centre.')
 						: 'Rotate and scale turn about the selection centre. Click to place an origin you can drag instead.'}
 					aria-label="Transform origin"
 					aria-pressed={!!pivotPlaced}
@@ -2312,7 +2313,7 @@
 					{#if navMode && !grabbing}
 					<!-- a mode the arrows belong to has to announce itself -->
 					<div id="uv-nav-badge" class="pointer-events-none absolute left-1/2 top-2 -translate-x-1/2 rounded-sm bg-app/85 px-2 py-0.5 text-[11px] text-ink-warn">
-						Picking with the keyboard — arrows move the cursor, Ctrl+Space selects, Esc leaves
+						Picking with the keyboard — arrows move the cursor, {keyText('Ctrl+Space')} selects, Esc leaves
 					</div>
 				{/if}
 				{#if grabbing}
@@ -2365,13 +2366,13 @@
 				{/if}
 				<div class="p-2 text-[11px] leading-relaxed text-text-muted">
 					<p class="mb-2">Drag a vertex to move its UV corner. Corners that share a point move together, and dragging any selected vertex moves the whole selection.</p>
-					<p class="mb-2"><span class="text-text-2">Shift</span> (or Ctrl) adds to the selection — clicking a vertex, or with box and lasso.</p>
+					<p class="mb-2"><span class="text-text-2">Shift</span> (or {keyText('Ctrl')}) adds to the selection — clicking a vertex, or with box and lasso.</p>
 					<p class="mb-2"><span class="text-text-2">Box</span> and <span class="text-text-2">Lasso</span> select everything they enclose. Middle-drag, or <span class="text-text-2">Space</span> held + drag, pans in any tool; in Select, dragging the background pans, Shift-dragging it box-selects, and clicking it deselects.</p>
 					<p class="mb-2"><span class="text-text-2">1 / 2 / 3</span> arm Move, Rotate and Scale.</p>
-					<p class="mb-2">Rotate and scale turn about the selection's centre. The <span class="text-text-2">origin</span> button places one you can <span class="text-text-2">drag</span> instead — it snaps onto a point when you come near one, Alt places it freely — and right-click ▸ Origin puts it under the pointer. <span class="text-text-2">Alt</span> while STARTING a gesture uses the cursor for that gesture alone.</p>
+					<p class="mb-2">Rotate and scale turn about the selection's centre. The <span class="text-text-2">origin</span> button places one you can <span class="text-text-2">drag</span> instead — it snaps onto a point when you come near one, {keyText('Alt')} places it freely — and right-click ▸ Origin puts it under the pointer. <span class="text-text-2">{keyText('Alt')}</span> while STARTING a gesture uses the cursor for that gesture alone.</p>
 					<p class="mb-2"><span class="text-text-2">Middle-press a selected point</span> to grab the selection: it follows the pointer with no button held until a click or <span class="text-text-2">Enter</span> places it, and <span class="text-text-2">Esc</span> puts it back.</p>
-					<p class="mb-2"><span class="text-text-2">Arrows</span> apply the armed transform about the origin: one texture pixel, one degree, or 1% — <span class="text-text-2">Ctrl</span> ×10 and <span class="text-text-2">Shift</span> ×100. Scaling works per axis (left/right in U, up/down in V); Alt scales both.</p>
-					<p class="mb-2"><span class="text-text-2">Ctrl+Space</span> picks with the keyboard: a cursor appears, the arrows walk it vertex to vertex, each Ctrl+Space takes the one under it into the selection (or out again), Esc leaves. <span class="text-text-2">Ctrl+Shift+arrow</span> grows the selection in a direction, <span class="text-text-2">Ctrl+A</span> / <span class="text-text-2">Ctrl+I</span> select all and invert, <span class="text-text-2">L</span> takes the whole island.</p>
+					<p class="mb-2"><span class="text-text-2">Arrows</span> apply the armed transform about the origin: one texture pixel, one degree, or 1% — <span class="text-text-2">{keyText('Ctrl')}</span> ×10 and <span class="text-text-2">Shift</span> ×100. Scaling works per axis (left/right in U, up/down in V); {keyText('Alt')} scales both.</p>
+					<p class="mb-2"><span class="text-text-2">{keyText('Ctrl+Space')}</span> picks with the keyboard: a cursor appears, the arrows walk it vertex to vertex, each {keyText('Ctrl+Space')} takes the one under it into the selection (or out again), Esc leaves. <span class="text-text-2">{keyText('Ctrl+Shift+arrow')}</span> grows the selection in a direction, <span class="text-text-2">{keyText('Ctrl+A')}</span> / <span class="text-text-2">{keyText('Ctrl+I')}</span> select all and invert, <span class="text-text-2">L</span> takes the whole island.</p>
 					<p class="mb-2"><span class="text-text-2">Right-click</span> for everything above on the point under the pointer.</p>
 					<p class="text-text-faint">Each drag, nudge and menu action is one undo step and is shared with connected peers.</p>
 				</div>

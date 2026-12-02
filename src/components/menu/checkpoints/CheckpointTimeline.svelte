@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { keyText } from '$lib/keyLabel.js'; // mac-shortcut-labels: Cmd / Option on a Mac
 	// 36 B14 — THE CHECKPOINT TIMELINE. Every checkpoint on this device, newest first, grouped by
 	// day: restore, rename (double-click the name), edit the note, pin, delete, and COMPARE — tick
 	// two rows (or one, against the scene as it is now) and the pictures sit side by side with a
@@ -261,7 +262,7 @@
 				<Icon name="history" size={32} aria-hidden="true" />
 				<p>No checkpoints yet.</p>
 				<p class="cp-muted text-xs">
-					Save one with <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd>, or let autosave add one every few minutes
+					Save one with <kbd>{keyText('Ctrl')}</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd>, or let autosave add one every few minutes
 					while you work (Settings ▸ Scene).
 				</p>
 			</div>

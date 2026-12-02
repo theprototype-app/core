@@ -1,4 +1,5 @@
 <script module>
+	import { keyText } from '$lib/keyLabel.js'; // mac-shortcut-labels: Cmd / Option on a Mac
 	import { registerSettingsKeywords } from '$lib/settingsSearch';
 	// the old labels of the rows this redesign renamed (Decision C) + the words people search with
 	const ROW_WORDS = {
@@ -211,7 +212,7 @@
 	</Section>
 
 	<Section variant="card" label="Editing">
-		<SettingRow id="row-double-click" label="Double-click action" description="What a double-click on an object does. A single click always selects; Ctrl+A selects all." wide>
+		<SettingRow id="row-double-click" label="Double-click action" description={keyText('What a double-click on an object does. A single click always selects; Ctrl+A selects all.')} wide>
 			<Segmented id="double-click-action" label="Double-click action" options={DOUBLE_CLICK} value={$doubleClickAction} onchange={(v) => doubleClickAction.set(/** @type {any} */ (v))} />
 		</SettingRow>
 	</Section>

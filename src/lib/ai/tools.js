@@ -1680,8 +1680,9 @@ async function dispatchAiTool(name, args, opts, rawName, physics) {
 			case 'validate_scene':
 			case 'logs':
 			case 'playtest':
+			case 'take_photo': // 110-tour: listed with the runtime tools but never routed here ("unknown tool")
 				// 85b R1-R4: see what the game does (runtimeTools.js)
-				return await runtimeTool(name, args);
+				return await runtimeTool(name, args, opts);
 
 			case 'probe':
 				// 104 B1: the ground and the water under a point (probeTools.js)

@@ -406,7 +406,7 @@ async function playtest(args) {
 // ---------------------------------------------------------------- the dispatch
 
 /** @param {string} name @param {any} args @returns {Promise<any>} */
-export async function runtimeTool(name, args) {
+export async function runtimeTool(name, args, opts) {
 	switch (name) {
 		case 'inspect_runtime':
 			return inspectRuntime(args ?? {});
@@ -419,6 +419,8 @@ export async function runtimeTool(name, args) {
 		case 'playtest':
 			return playtest(args ?? {});
 		case 'take_photo':
+			// 110-tour: video = a sequence filmed frame by frame into the Library
+			if (args?.video !== undefined) return takeVideoTool(args ?? {}, opts);
 			return takePhotoTool(args ?? {});
 		default:
 			return { error: 'unknown tool ' + name };
@@ -458,6 +460,86 @@ async function takePhotoTool(args) {
 		...(saved ? { saved } : {}),
 		image_url
 	};
+}
+
+/** 110-tour: how long a video may take to render, per second of film, and at least */
+const VIDEO_MS_PER_SECOND = 20000;
+const VIDEO_MIN_MS = 90000;
+
+/**
+ * 110-tour: take_photo {video: {sequence, format?, resolution?, fps?}} — the sequence filmed FRAME BY FRAME (the
+ * Recording dialog's Timeline mode: offlineRender.js) into Library ▸ Recordings, shared with the session. The
+ * download stays the person's own press. On an agent page it films there (nobody's view moves); in the person's
+ * tab the film takes over their view while it renders, so it asks first (show's camera question).
+ * @param {any} args @param {{person?: boolean, by?: string, owner?: string}} [opts]
+ */
+async function takeVideoTool(args, opts) {
+	const v = args.video && typeof args.video === 'object' ? args.video : {};
+	const ref = typeof v.sequence === 'string' ? v.sequence.trim() : '';
+	if (!ref) return { error: 'video: {sequence (id or name), format?: mp4 | webm | gif | webp, resolution?, fps?}' };
+	const { get } = await import('svelte/store');
+	const { sequences } = await import('../sequences');
+	const all = /** @type {Record<string, any>} */ (get(sequences));
+	const seq = all[ref] ?? Object.values(all).find((s) => String(s.name).toLowerCase() === ref.toLowerCase());
+	if (!seq) return { error: 'video: no sequence "' + ref + '" (list_sequences names them)' };
+	const core = await import('$lib/recording/recordingCore.js');
+	const format = v.format === undefined ? 'mp4' : String(v.format).toLowerCase();
+	if (!['mp4', 'webm', 'gif', 'webp'].includes(format)) return { error: 'video.format: mp4 (default), webm, gif or webp' };
+	if (v.resolution !== undefined && !core.RESOLUTIONS.some((r) => r.id === v.resolution)) return { error: 'video.resolution: ' + core.RESOLUTIONS.map((r) => r.id).join(', ') };
+	if (v.fps !== undefined && !core.FPS_CHOICES.includes(Number(v.fps))) return { error: 'video.fps: ' + core.FPS_CHOICES.join(', ') };
+	const film = async () => {
+		const rec = await import('$lib/recording/offlineRender.js');
+		const { recordingState } = await import('$lib/recording/recordingStores.js');
+		const override = { mode: /** @type {'timeline'} */ ('timeline'), sequence: seq.id, format, ...(v.resolution !== undefined ? { resolution: v.resolution } : {}), ...(v.fps !== undefined ? { fps: Number(v.fps) } : {}) };
+		const started = await rec.startExport(override);
+		if (!started) return { error: 'video: ' + (/** @type {any} */ (get(recordingState)).error || 'the export did not start') };
+		const limit = Math.max(VIDEO_MIN_MS, (Number(seq.duration) || 10) * VIDEO_MS_PER_SECOND);
+		/** @type {any} */
+		const end = await new Promise((resolve) => {
+			/** @type {() => void} */
+			let stop = () => {};
+			const timer = setTimeout(() => {
+				stop();
+				resolve({ status: 'timeout' });
+			}, limit);
+			stop = recordingState.subscribe((st) => {
+				if (st.status !== 'done' && st.status !== 'error' && st.status !== 'idle') return;
+				clearTimeout(timer);
+				queueMicrotask(() => stop());
+				resolve(st);
+			});
+		});
+		if (end.status === 'timeout') {
+			const dbg = /** @type {any} */ (rec.exportDebug?.() ?? {});
+			rec.cancelExport();
+			const st = /** @type {any} */ (get(recordingState));
+			return { error: 'video: it did not finish in ' + Math.round(limit / 1000) + ' s (stalled at ' + Math.round((Number(st.progress) || 0) * 100) + ' %, status ' + st.status + '; a hidden tab pauses it)', ...(dbg && typeof dbg === 'object' ? { debug: dbg } : {}) };
+		}
+		if (end.status !== 'done' || !end.result) return { error: 'video: ' + (end.error || 'the export stopped') };
+		const r = end.result;
+		/** @type {any} */
+		let library = null;
+		if (r.itemId) {
+			const ex = await import('../explorer');
+			const item = /** @type {any[]} */ (get(ex.explorerItems)).find((it) => it.id === r.itemId);
+			if (item?.hash) {
+				const { sendAsset } = await import('../assetShare');
+				void sendAsset(item.hash);
+			}
+			library = { folder: 'Recordings', name: r.name, ...(item?.hash ? { hash: item.hash } : {}) };
+		}
+		return {
+			say: 'Filmed "' + seq.name + '": ' + r.width + ' x ' + r.height + ', ' + Math.round(r.durationMs / 100) / 10 + ' s' + (library ? ', in the Library under Recordings.' : '.'),
+			video: { name: r.name, format: r.format, seconds: Math.round(r.durationMs / 100) / 10, width: r.width, height: r.height, fps: r.fps, frames: r.frames, bytes: r.bytes, exact: !!r.exact },
+			...(library ? { library } : {}),
+			...(r.savedNote ? { note: r.savedNote } : {}),
+			download: 'the person downloads it from the Library (Recordings) or the Recording panel: the last press is theirs'
+		};
+	};
+	if (!opts?.person) return film();
+	// the person's tab: the film looks through the sequence's shots on THEIR screen while it renders
+	const { gateShowKind } = await import('./showTool.js');
+	return gateShowKind('camera', args, String(opts.by || 'The assistant'), film, opts.owner);
 }
 
 /** the assistant's OpenAI-format schemas */
@@ -554,7 +636,8 @@ export const RUNTIME_AI_TOOLS = [
 					samples: { type: 'integer', minimum: 1, maximum: 2048, description: 'path-tracing samples (more = cleaner, slower; default 256)' },
 					seconds: { type: 'number', minimum: 2, maximum: 600, description: 'time limit in seconds (default 60)' },
 					denoise: { type: 'boolean', description: 'smooth the remaining noise (default true)' },
-					save: { type: 'boolean', description: 'also save the PNG to the Library under Scene shots/<scene> (default false)' }
+					save: { type: 'boolean', description: 'also save the PNG to the Library under Scene shots/<scene> (default false)' },
+					video: { type: 'object', description: 'instead of a photo: film a sequence {sequence, format?, resolution?, fps?} into the Library' }
 				}
 			}
 		}

@@ -6561,6 +6561,10 @@
 					"save": {
 						"type": "boolean",
 						"description": "also save the PNG to the Library under Scene shots/<scene> (default false)"
+					},
+					"video": {
+						"type": "object",
+						"description": "instead of a photo: film a sequence {sequence, format?, resolution?, fps?} into the Library"
 					}
 				}
 			},
@@ -12685,7 +12689,10 @@
 								"samples": {},
 								"seconds": {},
 								"denoise": {},
-								"save": {}
+								"save": {},
+								"video": {
+									"type": "object"
+								}
 							},
 							"description": "A PHOTO of the person's current view: a path-traced still, rendered in their tab in seconds to a minute; their view never moves. For a photo or render they ask for; to check your work use screenshot."
 						},

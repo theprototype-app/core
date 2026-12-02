@@ -226,6 +226,11 @@ function rendererFrame() {
 function after() {
 	const s = session;
 	if (!s || s.phase === 'finishing') return;
+	// 110-tour: ask for the next frame AFTER this one ends. threlte clears its invalidation once the frame's tasks
+	// have run, so before()'s invalidate is wiped; a page with nothing else animating (an idle agent page) then
+	// drew a frame only every few seconds
+	const next = recordingDriver()?.invalidate;
+	if (next) queueMicrotask(next);
 	if (s.phase === 'preparing') {
 		if (++s.prep >= PREP_FRAMES) s.phase = 'rendering';
 		return;

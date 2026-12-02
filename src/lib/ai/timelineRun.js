@@ -132,7 +132,8 @@ async function createSequence(a) {
 	// 110-tour: tour = stops turned into ordinary tracks (held shots, glides, text beats, stop-n events)
 	const tour = a.tour === undefined ? null : tourTracks(a.tour);
 	if (tour && tour.problem !== null) return { error: tour.problem };
-	if (tour) a = { ...a, tracks: [...(Array.isArray(a.tracks) ? a.tracks : []), ...tour.tracks] };
+	// a tour ends at its last stop unless a duration was given
+	if (tour) a = { ...a, tracks: [...(Array.isArray(a.tracks) ? a.tracks : []), ...tour.tracks], ...(a.duration === undefined ? { duration: tour.duration } : {}) };
 	const { id, doc } = buildSequence(a, get(sequences), ctx);
 	// THE Timeline's setter, not createSequence(): one message + one undo step, and the person's Timeline stays
 	// on the sequence they were looking at

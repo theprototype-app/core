@@ -137,7 +137,7 @@ h.run(async () => {
 			console.log('   still filming: ' + short(v.filming));
 			v = json(await call(B.client, 'take_photo', vArgs));
 		}
-		h.check(!v.error && v.video?.frames > 0 && v.library?.folder === 'Recordings' && v.video.width === 854, '4. the teaser is filmed into the Library (480p by default on the agent page): ' + short(v.video ?? v));
+		h.check(!v.error && v.video?.frames > 0 && v.library?.folder === 'Recordings' && v.video.width === 854 && v.video.frames === 18, '4. the teaser is filmed into the Library (480p by default on the agent page; the tour ends at its last stop: 1.5 s = 18 frames): ' + short(v.video ?? v));
 		if (v.error) console.log('   video answer: ' + short(v));
 	} finally {
 		await bounded(B.client.close().catch(() => {}), 5000);

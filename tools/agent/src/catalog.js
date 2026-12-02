@@ -222,7 +222,7 @@ export const GUIDANCE = [
 		when: 'describe_node_types'
 	},
 	{ line: 'Motion and interaction are flow nodes (create_flow_nodes).', on: ['create_flow_nodes'], when: '!describe_node_types' },
-	{ line: 'Take a screenshot after each change to check your work.', on: [EDITS], when: 'screenshot' },
+	{ line: 'Check the answer\'s numbers; take a picture for looks.', on: [EDITS], when: 'screenshot' }, // 110-arrange (row 13f): the answer says what changed
 	{ line: 'When asked what you can do here, call what_can_you_do and say its "say" line.', on: ['what_can_you_do'] }
 ];
 

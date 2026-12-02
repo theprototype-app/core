@@ -57,8 +57,10 @@ check('the instructions stay short (< 1500 chars)', full.length < 1500);
 // 86-fix B4: claude.ai drops server instructions — every instruction line lives in a tool description too
 check('every instruction line is in some tool description (built catalog)', guidanceGaps(c).length === 0);
 const edits = c.tools.filter((t) => !t.annotations.readOnlyHint);
-check('every edit tool says to take a screenshot after the change', edits.length > 0 && edits.every((t) => /Take a screenshot after each change to check your work\./.test(t.description)));
-check('read tools do not carry the screenshot line', c.tools.filter((t) => t.annotations.readOnlyHint).every((t) => !/Take a screenshot after each change/.test(t.description)));
+// 110-arrange (row 13f): the line says read the answer's numbers, a picture for looks (no longer "a screenshot after each change")
+check('every edit tool says to check the answer\'s numbers', edits.length > 0 && edits.every((t) => /Check the answer's numbers; take a picture for looks\./.test(t.description)));
+check('no tool says to take a screenshot after each change', c.tools.every((t) => !/screenshot after each change/i.test(t.description)));
+check('read tools do not carry the numbers line', c.tools.filter((t) => t.annotations.readOnlyHint).every((t) => !/Check the answer's numbers/.test(t.description)));
 check('status says to call it first and carries the voice rules', /Call status first/.test(c.tools.find((t) => t.name === 'status').description) && /VOICE/.test(c.tools.find((t) => t.name === 'status').description));
 check('a tool keeps its own text first', c.tools.find((t) => t.name === 'create_objects').description.startsWith('make'));
 check('a line only the instructions carry is a gap (the check catalog:agent --check runs)', guidanceGaps({ instructions: 'Say hello.\n' + c.instructions, tools: c.tools }).join() === 'Say hello.');

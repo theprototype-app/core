@@ -60,9 +60,26 @@ h.run(async () => {
 		await h.eventually(() => A.page.evaluate(() => window.__tp.test.v1.sim.jiggleDebug().length), (n) => n === 5, 'Jelly room: five jellies jiggle', 8000);
 		await look(A.page, [0, 3.4, 7.5], [0, 1, 0]);
 		await sim(A.page);
-		await A.page.waitForTimeout(1200);
-		const wob = await A.page.evaluate(() => Math.max(...window.__tp.test.v1.sim.jiggleDebug().map((d) => Math.abs(d.wobble))));
-		h.check(wob > 0.01, `the jellies wobble after landing (${wob.toFixed(3)})`);
+		// wobble = amplitude * excite * sin(phase): ONE sample is one instant of a 3 Hz ring, so a read near a zero
+		// crossing (or before a slow runner's landing) said 0.003 while the jellies rang (2 of 10 red on the Mac at
+		// v1.88.0, 0.003..0.017). Read the PEAK over 1.2..4 s after the start, same 0.01 bar.
+		const wob = await A.page.evaluate(async () => {
+			const t0 = performance.now();
+			let peak = 0;
+			let excite = 0;
+			let samples = 0;
+			while (performance.now() - t0 < 4000 && peak <= 0.01) {
+				// only from 1200 ms on, where the old single read was: the fall's own start must not count
+				if (performance.now() - t0 >= 1200) for (const d of window.__tp.test.v1.sim.jiggleDebug()) {
+					peak = Math.max(peak, Math.abs(d.wobble));
+					excite = Math.max(excite, d.excite);
+				}
+				samples++;
+				await new Promise((r) => requestAnimationFrame(() => r(0)));
+			}
+			return { peak, excite, samples, ms: Math.round(performance.now() - t0) };
+		});
+		h.check(wob.peak > 0.01, `the jellies wobble after landing (peak ${wob.peak.toFixed(3)}, excite ${wob.excite.toFixed(2)}, ${wob.samples} frames in ${wob.ms} ms)`);
 		if (SHOTS) await A.page.screenshot({ path: path.join(SHOTS, '09-demo-jelly-room.png') });
 		await sim(A.page);
 	} else h.check(false, 'FIXTURE MISSING jelly-room: no scene file');

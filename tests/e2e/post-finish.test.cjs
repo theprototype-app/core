@@ -37,6 +37,26 @@ const builtKinds = (page) =>
 
 const settle = (page, ms = 1500) => page.evaluate((ms) => new Promise((r) => setTimeout(r, ms)), ms);
 
+/**
+ * Wait until TRAA has filtered `n` more frames (its own counter), at least `minMs`, at most `maxMs`.
+ * TRAA converges per FRAME (history blend 0.1, an 8-frame jitter cycle), not per millisecond: on a loaded
+ * runner a wall-clock settle of 800 ms was a handful of frames, and 8.4 / 8.6 then measured an unconverged
+ * history (8.4) or a velocity buffer no bending frame had been drawn into yet (8.6).
+ * @returns {Promise<{frames: number, ms: number}>}
+ */
+const settleFrames = (page, n, minMs = 0, maxMs = 60000) =>
+	page.evaluate(
+		async ({ n, minMs, maxMs }) => {
+			const frame = () => window.__tp.test.v1.traaPass.traaDebug.last?.frame ?? 0;
+			const f0 = frame();
+			const t0 = performance.now();
+			while (performance.now() - t0 < maxMs && (frame() - f0 < n || performance.now() - t0 < minMs))
+				await new Promise((r) => setTimeout(r, 50));
+			return { frames: frame() - f0, ms: Math.round(performance.now() - t0) };
+		},
+		{ n, minMs, maxMs }
+	);
+
 h.run(async () => {
 	const browser = await h.launch();
 	const A = await h.setupPage(browser, 'A');
@@ -208,10 +228,23 @@ h.run(async () => {
 	const t1 = await h.grabFrame(A, clip);
 	const aaDelta = await h.frameDelta(page, noAa, t1);
 	h.check(aaDelta.changed >= 50 && aaDelta.max >= 5, '8.3 TRAA changes the edges: ' + aaDelta.changed + ' px, max ' + aaDelta.max);
-	await settle(page, 800);
+	// 8.4 compares two frames of a CONVERGED history: 0.9^64 < 0.2 % of the pre-TRAA image is left after 64
+	// filtered frames, and t2 is >= 24 frames (three jitter cycles) later. t1 above stays where it was, because
+	// 8.3 wants the first TRAA frame against the un-antialiased one.
+	const conv = await settleFrames(page, 64, 800);
+	const c1 = await h.grabFrame(A, clip);
+	const gap = await settleFrames(page, 24, 800);
 	const t2 = await h.grabFrame(A, clip);
-	const still = await h.frameDelta(page, t1, t2);
-	h.check(still.changed < 360 * 360 * 0.01, '8.4 a still scene converges (no shimmer): ' + still.changed + ' px moved between two settled frames');
+	// A converged TRAA still ripples a little on edges (history blend 0.1 over an 8-frame jitter): measured on the Mac,
+	// 255..4137 px differ by > 6 (sum of RGB) between two still frames, max delta 28..50, so the old "< 1 % of pixels
+	// over 6" bar sat INSIDE that spread (4 of 10 red at v1.88.0). The shimmer this check exists to catch is the raw
+	// jitter (history ignored, blend 1): 8222..19386 px over 6, 659..15233 px over 24, max 330..343. So count pixels
+	// that change by > 24: converged 2..27 px, raw >= 659 px; the bar is 0.1 % of the clip (130 px), ~5x from both.
+	// (A pair can land on the same jitter phase and read 0 even for raw jitter; the old bar had that blind spot too.)
+	const still = await h.frameDelta(page, c1, t2, 24);
+	const faint = await h.frameDelta(page, c1, t2);
+	console.log('8.4 settle: ' + conv.frames + ' TRAA frames in ' + conv.ms + ' ms, then ' + gap.frames + ' in ' + gap.ms + ' ms; ' + faint.changed + ' px over 6, max ' + faint.max);
+	h.check(still.changed < Math.round(360 * 360 * 0.001), '8.4 a still scene converges (no shimmer): ' + still.changed + ' px changed by more than 24 between two settled frames (max ' + still.max + ')');
 
 	const skinned = await page.evaluate(async () => {
 		const THREE = window.__tp.test.v1.THREE;
@@ -241,21 +274,15 @@ h.run(async () => {
 		mesh.position.set(0, 1.2, 0);
 		scene.add(mesh);
 		const pass = window.__tp.test.v1.traaPass.traaDebug.last;
-		// mac-test-health-3: a reading is taken after the pass has DRAWN frames (>= 3, and >= 400 ms), not after a bare
-		// 400 ms: on a loaded host a frame can take longer than that, and the velocity target then still held a frame
-		// drawn before the bones moved (0 -> 0)
-		let drawn = 0;
-		const render = pass.render;
-		pass.render = function (...a) {
-			drawn++;
-			return render.apply(this, a);
-		};
-		const frames = [];
+		// wait on FRAMES, not a clock: the velocity target is what the LAST drawn frame wrote, so a fixed 400 ms
+		// on a loaded runner could hold no new frame at all (8.6 read 0 -> 0, 5 of 10 runs on the Mac at v1.88.0)
+		const waits = [];
 		const count = async () => {
-			const from = drawn;
+			const f0 = pass.frame;
 			const t0 = performance.now();
-			while ((drawn - from < 3 || performance.now() - t0 < 400) && performance.now() - t0 < 15000) await new Promise((r) => setTimeout(r, 50));
-			frames.push(drawn - from);
+			while (performance.now() - t0 < 30000 && (pass.frame - f0 < 4 || performance.now() - t0 < 400))
+				await new Promise((r) => setTimeout(r, 30));
+			waits.push(pass.frame - f0 + ' frames/' + Math.round(performance.now() - t0) + ' ms');
 			const rt = pass.velocity;
 			const w = rt.width;
 			const hgt = rt.height;
@@ -283,23 +310,45 @@ h.run(async () => {
 					if (Math.hypot(v[0], v[1]) > 1e-5) moving++;
 				}
 			window.__pfGeometry = geometry;
+			// the two poses the LAST drawn frame compared (this frame's, the stored previous one): if they are equal,
+			// 0 moving samples is the CORRECT reading and a red here is the check's fault, not the product's
+			const slot = pass.prevBones.get(mesh);
+			let poseDiff = 0;
+			if (slot) {
+				const cur = slot.tex[slot.read].image.data;
+				const prev = slot.tex[1 - slot.read].image.data;
+				for (let i = 0; i < cur.length; i++) poseDiff = Math.max(poseDiff, Math.abs(cur[i] - prev[i]));
+			}
+			poses.push(+poseDiff.toFixed(4));
 			return moving;
 		};
+		const poses = [];
 		const before = await count();
-		let a = 0;
-		const timer = setInterval(() => {
-			a += 0.35;
-			tip.rotation.z = Math.sin(a) * 1.2;
-		}, 16);
+		// bend on EVERY FRAME, by a step that never repeats a pose two frames running (a sawtooth: +0.25 rad per
+		// frame, wrapping at +-0.75). The old 16 ms setInterval + sin() left frames where the pose had not changed
+		// since the last one (no tick in between, or the flat crest of the sine), and the velocity buffer then
+		// correctly read 0: measured per frame 76, 6, 0, 31, 81 moving samples. Measured again on v1.88.0 (lane
+		// mac-flaky-thresholds-2), every frame logged: a pose that moved ALWAYS wrote velocity over the whole buffer
+		// (>= 2241 texels, 133 of 133 frames), an unchanged pose never did (75 of 75). The 9x9 window below also loses
+		// the tip once the bend passes ~1.1 rad (sweep: 0.7 rad 36/81, 1.0 rad 8/81, >= 1.2 rad 0/81) and the old sine
+		// reached 1.2; the sawtooth stays within +-0.75 (>= 28/81 seen).
+		let k = 0;
+		let bending = true;
+		const bend = () => {
+			if (!bending) return;
+			k++;
+			tip.rotation.z = ((k * 0.25) % 1.5) - 0.75;
+			requestAnimationFrame(bend);
+		};
+		requestAnimationFrame(bend);
 		const during = await count();
-		clearInterval(timer);
+		bending = false;
 		const slot = pass.prevBones.get(mesh);
 		scene.remove(mesh);
-		pass.render = render;
-		return { before, during, frames, geometry: window.__pfGeometry, prevBound: !!slot && slot.fresh === false, half: pass.velocity.texture.type === THREE.HalfFloatType };
+		return { before, during, poseMoved: poses[1] > 0, poses: poses.join(' -> '), waits: waits.join(', '), geometry: window.__pfGeometry, prevBound: !!slot && slot.fresh === false, half: pass.velocity.texture.type === THREE.HalfFloatType };
 	});
 	h.check(skinned.prevBound, '8.5 a SkinnedMesh gets its previous pose bound in the velocity pass');
-	h.check(skinned.before === 0 && skinned.during > 0, '8.6 bending bones (mesh itself still) write motion vectors: ' + skinned.before + ' -> ' + skinned.during + ' moving samples (' + skinned.geometry + ' samples on the mesh, half float ' + skinned.half + ', frames drawn ' + skinned.frames.join(' / ') + ')');
+	h.check(skinned.before === 0 && skinned.poseMoved && skinned.during > 0, '8.6 bending bones (mesh itself still) write motion vectors: ' + skinned.before + ' -> ' + skinned.during + ' moving samples (' + skinned.geometry + ' samples on the mesh, half float ' + skinned.half + '; pose change between the two frames compared ' + skinned.poses + '; waited ' + skinned.waits + ')');
 
 	await page.evaluate(() => window.__tp.test.v1.isLocked.set(true));
 	await settle(page, 600);

@@ -10,13 +10,15 @@
 //      Reached Target pulses on both with the same stamp;
 //   5. save carries the record, a GLTF export the rest pose (the turned pose only with Bake constraints), B reloads
 //      and stands where A stands, and the servo still moves in Play;
-//   old (SERVO_OLD_URL = a built older tree): the older peer keeps the unknown kinds, shows the arm at rest, and
-//      takes a later goal edit with no page error.
-// SERVO_PART = main | old (comma list; default main).
+//   old (SERVO_OLD_URL / OLD_APP_URL = the previous release, the compat tier): that peer keeps both kinds, stands
+//      where this build stands, and takes a later goal edit with no page error.
+// SERVO_PART = main | old (comma list; default main, plus old when OLD_APP_URL / SERVO_OLD_URL is set).
 const h = require('./helpers.cjs');
 
-const PARTS = (process.env.SERVO_PART || 'main').split(',').map((s) => s.trim());
-const OLD_URL = process.env.SERVO_OLD_URL || '';
+const OLD_URL = process.env.SERVO_OLD_URL || process.env.OLD_APP_URL || ''; // OLD_APP_URL: the compat pass's previous release
+// default: main, plus old when the compat pass serves the previous release (sweep-2: with 'main' only, the compat tier
+// set OLD_APP_URL and never ran the old part)
+const PARTS = (process.env.SERVO_PART || (OLD_URL ? 'main,old' : 'main')).split(',').map((s) => s.trim());
 
 /** in-page helpers (installed after every reload) */
 async function install(page) {
@@ -169,7 +171,13 @@ async function main(browser) {
 		for (const [tab, p] of [['A', pa], ['B', pb]]) {
 			const u = Math.max(0, Math.min(1, (p.now - rec.at) / 1500));
 			const expected = 15 * u;
-			const dt = p.dt || 1000;
+			// no frame measured yet (the rAF probe was installed one frame ago): not a 1000 ms frame, no verdict from it
+			// (sweep-2: every run's first sample read dt 0 -> 'slowest frame 1000 ms', a NO VERDICT on any GPU)
+			if (!p.dt) {
+				console.log(`  SAMPLE ${tab} t=${Math.round(p.now - rec.at)} ms (no frame measured yet: this sample is dropped, the next one counts)`);
+				continue;
+			}
+			const dt = p.dt;
 			console.log(`  SAMPLE ${tab} t=${Math.round(p.now - rec.at)} ms u=${u.toFixed(3)} drawn=${p.ez.toFixed(3)} expected=${expected.toFixed(3)} dt=${Math.round(dt)} ms`);
 			if (u > 0 && u < 1) {
 				liveSamples++;
@@ -184,7 +192,7 @@ async function main(browser) {
 	// (i) worst = how far past its own two-frame slack a mid-move sample was (<= 0.2 deg rounding allowed)
 	if (liveSamples >= 2 && slowest <= 100)
 		h.check(worstLive < 0.2, `mid-move the drawn angle follows the shared clock on both tabs (${liveSamples} samples mid-move, worst ${worstLive.toFixed(3)} deg past two of the tab's frames, slowest frame ${Math.round(slowest)} ms)`);
-	else console.log(`  NO VERDICT mid-move (claude:9: >= 10 fps only): ${liveSamples} samples mid-move, slowest frame ${Math.round(slowest)} ms`);
+	else h.sectionNotRun('mid-move angle', 'gpu', `>= 10 fps only (claude:9): ${liveSamples} samples mid-move, slowest frame ${Math.round(slowest)} ms`);
 	// (ii) at any fps: two of its own frames after the end it has landed (and before the start it had not moved)
 	const unlanded = landing.filter((x) => x.off > 1e-3);
 	h.check(landing.length >= 2 && unlanded.length === 0, `past the end the servo has landed on both tabs at any fps (${landing.length} samples more than two frames past an end, ${unlanded.length} off: ${JSON.stringify(unlanded.slice(0, 3))})`);
@@ -304,7 +312,7 @@ async function main(browser) {
 }
 
 async function old(browser) {
-	if (!OLD_URL) return console.log('  old: SERVO_OLD_URL not set, skipped');
+	if (!OLD_URL) return h.sectionNotRun('old: an older peer', 'compat', 'SERVO_OLD_URL / OLD_APP_URL is not set (the previous release, served by the compat pass)');
 	const A = await h.setupPage(browser, 'A');
 	await reload(A);
 	await h.answerRestore(A).catch(() => {});
@@ -318,9 +326,18 @@ async function old(browser) {
 	await rigArm(A, ids, { value: 15, from: 15, at: 1 }); // standing at 15 deg here (inside the stroke)
 	await h.eventually(() => pose(A), (p) => p && Math.abs(p.ez - 15) < 1e-3, 'this build: the servo stands at 15 deg', 10000);
 	await h.eventually(() => pose(O), (p) => p && p.n === 2, `the ${version} peer keeps both new kinds`, 15000);
-	await O.page.waitForTimeout(1500);
-	const seen = await pose(O);
-	h.check(Math.abs(seen.ez) < 1e-6 && Math.abs(seen.len - 1) < 1e-3, `the ${version} peer shows the arm at rest (${seen.ez.toFixed(4)} deg, piston ${seen.len.toFixed(4)} m)`);
+	// was 'the older peer shows the arm at rest': that needs a peer older than servos (pre-feature); the compat peer is
+	// the previous release, which has servos, so it must stand where this build stands (sweep-2)
+	// LANE EVIDENCE (sweep-2, claude:9): against a peer older than servos (v1.84.0, EVIDENCE_PREFEATURE=1 by hand, battery.json
+	// desk.evidence) the old row holds: it keeps both kinds and shows the arm AT REST. The gate's peer has servos.
+	if (process.env.EVIDENCE_PREFEATURE === '1') {
+		await O.page.waitForTimeout(1500);
+		const seen = await pose(O);
+		h.check(Math.abs(seen.ez) < 1e-6 && Math.abs(seen.len - 1) < 1e-3, `the ${version} peer shows the arm at rest (${seen.ez.toFixed(4)} deg, piston ${seen.len.toFixed(4)} m)`);
+	} else {
+		h.evidenceOnly('a pre-servo peer shows the arm at rest (v1.84.0, EVIDENCE_PREFEATURE=1)');
+		await h.eventually(() => pose(O), (p) => p && Math.abs(p.ez - 15) < 1e-3, `the ${version} peer stands where this build stands (15 deg)`, 10000);
+	}
 	await A.page.evaluate((u) => window.__sv.t.constraintEdit.updateConstraint(u, 'sv', { value: 10 }), ids.shoulder);
 	await h.eventually(() => O.page.evaluate(async () => (await window.__sv.byName('Shoulder Group')).userData.constraints[0]?.value), (v) => v === 10, `the ${version} peer takes a later goal edit (kept verbatim)`, 10000);
 	await O.page.waitForTimeout(1000);
@@ -332,7 +349,8 @@ async function old(browser) {
 
 h.run(async () => {
 	// on the Mac host, E2E_CHROMIUM_EXTRA_ARGS (its lane env) carries the mDNS switch two headless pages need there
-	const browser = await h.launch();
+	// GPU_ARGS: the mid-move verdict wants >= 10 fps on two tabs; without them the Mac draws on SwiftShader (~8 fps)
+	const browser = await h.launch({ args: h.GPU_ARGS });
 	if (PARTS.includes('main')) await main(browser);
 	if (PARTS.includes('old')) await old(browser);
 	await h.finish(browser);

@@ -126,12 +126,12 @@ h.run(async () => {
 	// the toast a person sees: the words are also in the screen-reader live region (.sr-only), and a bare
 	// getByText matched both, so isVisible() threw (strict mode) and the row read false while the ask was up
 	await h.eventually(
-		() => A.page.locator('.tp-toast-text', { hasText: /Share your 2 objects/ }).first().isVisible().catch(() => false),
+		() => h.toastShown(A.page, /Share your 2 objects/),
 		(v) => v === true,
 		'A is asked about its 2 objects'
 	);
 	await h.eventually(
-		() => B.page.locator('.tp-toast-text', { hasText: /Share your 1 object\b/ }).first().isVisible().catch(() => false),
+		() => h.toastShown(B.page, /Share your 1 object\b/),
 		(v) => v === true,
 		'B is asked about its 1 object'
 	);

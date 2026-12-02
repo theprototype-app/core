@@ -53,7 +53,7 @@ h.run(async () => {
 	/** the n8ao request test: the chunk's path on a build, the module path on a dev server */
 	let isN8ao = (/** @type {string} */ p) => /n8ao/i.test(p);
 
-	if (!built) console.log('SKIP 0-2: not a built app (npm run build, then serve it with scripts/serve-build.cjs)');
+	if (!built) h.sectionNotRun('0-2 the built chunk loads on demand', 'built', 'not a built app: npm run build, then serve it with scripts/serve-build.cjs');
 	else {
 		const bs = require('../../scripts/boot-size.cjs');
 		const m = bs.loadManifest();

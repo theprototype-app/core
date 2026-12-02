@@ -153,9 +153,7 @@ h.run(async () => {
 	const browser = await h.launch();
 
 	if (!built)
-		console.log(
-			'SKIP 0-2: not a built app (npm run build, then serve it with scripts/serve-build.cjs)'
-		);
+		h.sectionNotRun('0-2 the built chunk loads on demand', 'built', 'not a built app: npm run build, then serve it with scripts/serve-build.cjs');
 	else {
 		// ---- 0. the build -------------------------------------------------------------------------------------
 		const bs = require('../../scripts/boot-size.cjs');
@@ -587,8 +585,8 @@ h.run(async () => {
 		await new Promise((res) => setTimeout(res, 100));
 		return { before, id, active: r(sq.activeSequence) };
 	});
-	if (seq.skip) console.log('SKIP 4c: no sequences hook on this page');
-	else
+	check(!seq.skip, '4c premise: the sequences test hook is on this page');
+	if (!seq.skip)
 		check(
 			!seq.before && seq.active === seq.id,
 			`4c before the Timeline ever loaded, a vanished active sequence falls back to the first (${JSON.stringify(seq)})`

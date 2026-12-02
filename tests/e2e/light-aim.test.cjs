@@ -93,7 +93,7 @@ h.run(async () => {
 	const shadowMoved = await A.page.evaluate(() => { let r; window.__tp.test.v1.globalRenderer.subscribe((x) => (r = x))(); return !!r?.shadowMap?.enabled; });
 	if (shadowMoved && shadowBefore && a.shadowCam)
 		h.check(shadowBefore.some((n, i) => Math.abs(n - a.shadowCam[i]) > 1e-4), 'the shadow camera followed the aim');
-	else console.log('  (shadow map disabled in this renderer — shadow camera check skipped)');
+	else h.sectionNotRun('the shadow camera follows the aim', 'gpu', 'the shadow map is off in this renderer (software GL)');
 	await h.eventually(
 		() => lightInfo(B.page, 'Directional'),
 		(b) => !!b && Math.abs(dot(b.forward, norm(sub([3, 0, 0], b.pos))) - 1) < 1e-3,

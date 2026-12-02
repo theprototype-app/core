@@ -23,3 +23,6 @@ See CONTRIBUTING.md for the longer version.
 - [ ] Anything replicated follows the golden rules in `CLAUDE.md` — applied locally *and*
       sent to peers, a `get<domain>` reply for late joiners, cleanup on disconnect
 - [ ] Docs updated if this changes user-facing behaviour or the module SDK
+- [ ] Battery: `sections not run: N` from the run's summary (N = 0, or each section with its tier), and the
+      `sections:` gate line of the int / release pass that paid them. A suite's `ALL PASS; sections not run: N`
+      is never green on its own

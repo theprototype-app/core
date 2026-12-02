@@ -21,8 +21,8 @@
 //   6. Games: the Interact/Play click target and the VR laser end on the fish, not the water.
 //   7. Ctrl+Alt+click still pings (the gesture plain Alt+click used to be).
 //
-// Scenes: SCENES_DIR (an `examples/` tree of the scenes repo at origin/main or later); SKIPS
-// (never fails) when the Aquarium is not there.
+// Scenes: SCENES_DIR (an `examples/` tree of the scenes repo at origin/main or later); RED
+// (FIXTURE MISSING, rc 2) when the Aquarium is not there.
 const fs = require('fs');
 const path = require('path');
 const h = require('./helpers.cjs');
@@ -119,8 +119,7 @@ async function aimThrough(page, name, front) {
 
 h.run(async () => {
 	if (!fs.existsSync(AQUARIUM)) {
-		console.log('SKIP: no ' + AQUARIUM + ' (set SCENES_DIR to a scenes checkout at origin/main)');
-		process.exit(0);
+		h.fixtureMissing(AQUARIUM + ' (set SCENES_DIR to a scenes checkout at origin/main)');
 	}
 	const browser = await h.launch({ args: h.GPU_ARGS });
 	// THEME=light for the light-theme screenshots (the default is dark)
@@ -300,7 +299,7 @@ h.run(async () => {
 			h.check(first === 'Water tank' && second === 'Duck 1', 'Alt+click cycles tank → duck (' + first + ' → ' + second + ')');
 		}
 		await page.evaluate(() => window.__tp.test.v1.physics.toggleSimulation());
-	} else console.log('SKIP 5: no ' + FLUID);
+	} else h.check(false, 'FIXTURE MISSING 5: ' + FLUID);
 
 	h.check(h.pageErrors(A).length === 0, 'no page errors (' + h.pageErrors(A).join(' | ') + ')');
 	await h.finish(browser);

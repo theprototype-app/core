@@ -134,7 +134,7 @@ h.run(async () => {
 		);
 		return { skip: '', zip: b64(new Uint8Array(await out.blob.arrayBuffer())), cdn: b64(cdn) };
 	});
-	if (exp.skip) console.log('SKIP export check (not a built app): ' + exp.skip);
+	if (exp.skip) h.sectionNotRun('the export check', 'built', 'not a built app: ' + exp.skip);
 	else {
 		const { unzipSync } = require('fflate');
 		const files = unzipSync(new Uint8Array(Buffer.from(exp.zip, 'base64')));

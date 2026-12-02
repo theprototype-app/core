@@ -142,7 +142,7 @@ h.run(async () => {
 	h.check((await rows(page)).length === before, 'a very large scene cuts NO automatic checkpoint');
 	const verdict = await storeVal(page, 'checkpoints.largeSceneSkip');
 	h.check(verdict?.metric === 'triangles' && verdict.limit === 2, 'the verdict names the metric over the budget meter line (' + JSON.stringify(verdict) + ')');
-	await h.eventually(() => page.locator('text=Automatic checkpoints are paused').count(), (n) => n >= 1, 'a notice says automatic checkpoints are paused', 5000);
+	await h.eventually(() => h.toast(page, 'Automatic checkpoints are paused').count(), (n) => n >= 1, 'a notice says automatic checkpoints are paused', 5000);
 	h.check(await page.locator('.tp-toast', { hasText: 'Automatic checkpoints are paused' }).locator('button', { hasText: 'Settings' }).first().isVisible(), 'with a way to the setting');
 	if (SHOTS) await page.screenshot({ path: SHOTS + '/04-large-scene-notice.png' });
 	// the setting, through the notice's own button

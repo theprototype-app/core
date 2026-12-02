@@ -158,13 +158,11 @@ const setNodeData = (page, id, graphId, patch) => page.evaluate(({ id, graphId, 
 h.run(async () => {
 	const scene = await sceneBytes();
 	if (!scene) {
-		console.log('SKIP: games/untangle/scene.tpscene unreachable (feed ' + SCENES_BASE + ', no UNTANGLE_TPSCENE, no sibling scenes checkout)');
-		return;
+		h.fixtureMissing('games/untangle/scene.tpscene unreachable (feed ' + SCENES_BASE + ', no UNTANGLE_TPSCENE, no sibling scenes checkout)');
 	}
 	const zip = await zipBytes();
 	if (!zip) {
-		console.log('SKIP: untangle.zip unreachable (no UNTANGLE_ZIP, no MODULES_REPO, no packed sibling checkout, CDN ' + MODULES_BASE + ')');
-		return;
+		h.fixtureMissing('untangle.zip unreachable (no UNTANGLE_ZIP, no MODULES_REPO, no packed sibling checkout, CDN ' + MODULES_BASE + ')');
 	}
 	console.log('  scene from ' + scene.from + ' (' + scene.bytes.length + ' bytes)');
 	console.log('  module from ' + zip.from + ' (' + zip.bytes.length + ' bytes)');

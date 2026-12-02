@@ -209,14 +209,12 @@ const collect = (page, count) =>
 h.run(async () => {
 	const scene = await sceneBytes();
 	if (!scene) {
-		console.log('SKIP: games/dungeon-realms/scene.tpscene unreachable (feed ' + SCENES_BASE + ', no DUNGEON_REALMS_TPSCENE, no sibling scenes checkout)');
-		return;
+		h.fixtureMissing('games/dungeon-realms/scene.tpscene unreachable (feed ' + SCENES_BASE + ', no DUNGEON_REALMS_TPSCENE, no sibling scenes checkout)');
 	}
 	const kitZip = await zipBytes('dungeon', 'DUNGEON_KIT_ZIP');
 	const realmsZip = await zipBytes('dungeon-realms', 'DUNGEON_REALMS_ZIP');
 	if (!kitZip || !realmsZip) {
-		console.log('SKIP: dungeon.zip / dungeon-realms.zip unreachable (no env override, no MODULES_REPO, no packed sibling checkout, CDN ' + MODULES_BASE + ')');
-		return;
+		h.fixtureMissing('dungeon.zip / dungeon-realms.zip unreachable (no env override, no MODULES_REPO, no packed sibling checkout, CDN ' + MODULES_BASE + ')');
 	}
 	console.log('  scene from ' + scene.from + ' (' + scene.bytes.length + ' bytes)');
 	console.log('  kit from ' + kitZip.from + ' (' + kitZip.bytes.length + ' bytes), realms from ' + realmsZip.from + ' (' + realmsZip.bytes.length + ' bytes)');
@@ -451,7 +449,7 @@ h.run(async () => {
 		await h.eventually(() => snap(E.page), (s) => s.floorIndex === 1 && s.need === want, `7.12 after the reload floor 1 still asks for ${want}`, 15000);
 		await collect(E.page, want);
 		await h.eventually(() => snap(E.page), (s) => s.sealedUp === false, '7.13 ...and opens on the same gem', 6000);
-	} else console.log('SKIP 7: this scene has no "Dungeon Realms rules" behaviour (an older scene)');
+	} else h.check(false, '7 the scene has the "Dungeon Realms rules" behaviour (the scenes checkout has it: an older scene is a stale fixture)');
 
 	await h.finish(browser);
 });

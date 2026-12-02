@@ -141,7 +141,7 @@ h.run(async () => {
 	await h.leavePlay(A);
 
 	// ---- 2. Sky Run: stick + Jump at once ------------------------------------------------
-	if (!SKY_RUN) console.log('SKIP Sky Run: no games/sky-run/scene.tpscene (set SKY_RUN_TPSCENE)');
+	if (!SKY_RUN) h.check(false, 'FIXTURE MISSING 2 Sky Run: no games/sky-run/scene.tpscene (set SKY_RUN_TPSCENE)');
 	else {
 		await loadScene(page, SKY_RUN);
 		await page.evaluate(() => window.__tp.test.v1.isLocked.set(true));
@@ -216,7 +216,7 @@ h.run(async () => {
 	}
 
 	// ---- 3. Target Toss: Throw ------------------------------------------------------------
-	if (!TARGET_TOSS) console.log('SKIP Target Toss: no games/target-toss/scene.tpscene (set TARGET_TOSS_TPSCENE)');
+	if (!TARGET_TOSS) h.check(false, 'FIXTURE MISSING 3 Target Toss: no games/target-toss/scene.tpscene (set TARGET_TOSS_TPSCENE)');
 	else {
 		await loadScene(page, TARGET_TOSS);
 		await page.evaluate(() => window.__tp.test.v1.isLocked.set(true));

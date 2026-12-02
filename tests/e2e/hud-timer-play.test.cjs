@@ -28,6 +28,18 @@ const clock = (/** @type {any} */ p) =>
 		const n = Number(String(v?.clock?.text ?? '').replace(/[^0-9.]/g, ''));
 		return Number.isFinite(n) && v?.clock ? n : null;
 	});
+/** the timer's number AND the page's own clock at that read (sweep-2: a loaded slot reads seconds late, so every
+ * timing claim is measured against the page's elapsed time, never the test's sleep) @returns {Promise<{v: number|null, t: number}>} */
+const read = (/** @type {any} */ p) =>
+	p.page.evaluate(() => {
+		/** @type {any} */
+		let v;
+		/** @type {any} */ (window).__tp.test.v1.hudDocs.hudRuntime.subscribe((/** @type {any} */ x) => (v = x))();
+		const n = Number(String(v?.clock?.text ?? '').replace(/[^0-9.]/g, ''));
+		return { v: Number.isFinite(n) && v?.clock ? n : null, t: Date.now() };
+	});
+/** the slack a reading may lag the page clock by: the store is written at ~10 Hz and the text is whole seconds */
+const SLACK = 1.5;
 const E = (/** @type {any} */ p, /** @type {Function} */ fn, /** @type {any} */ arg) => p.page.evaluate(fn, arg);
 const sleep = (/** @type {number} */ ms) => new Promise((r) => setTimeout(r, ms));
 const playing = (/** @type {any} */ p) =>
@@ -52,20 +64,33 @@ h.run(async () => {
 	h.check(ed0 === 120 && ed1 === 120, `in the editor the timer shows its full time and waits (${ed0} then ${ed1} after 6 s; red on v1.74.0: ~114)`);
 
 	// ---- 2. plain Play (no round): counts from the Play press ----------------------------------
-	await E(A, () => /** @type {any} */ (window).__tp.test.v1.playMode.requestPlay({ flat: true }));
+	const press = await E(A, () => {
+		const at = Date.now();
+		/** @type {any} */ (window).__tp.test.v1.playMode.requestPlay({ flat: true });
+		return at;
+	});
 	await h.eventually(() => playing(A), (v) => v === true, 'Play started', 15000);
 	await sleep(400);
-	const p0 = await clock(A);
+	const P0 = await read(A);
 	await sleep(4000);
-	const p1 = await clock(A);
-	h.check(p0 !== null && p0 >= 117 && p0 <= 120, `the timer starts near 2:00 when Play starts (${p0})`);
-	h.check(p0 !== null && p1 !== null && p0 - p1 >= 2.5 && p0 - p1 <= 6, `and counts down in Play (${p0} -> ${p1} over 4 s)`);
+	const P1 = await read(A);
+	const sincePress = (P0.t - press) / 1000;
+	h.check(P0.v !== null && P0.v <= 120 && P0.v >= 120 - sincePress - SLACK, `the timer starts at 2:00 when Play starts (${P0.v}, ${sincePress.toFixed(1)} s of page time after the press)`);
+	const span = (P1.t - P0.t) / 1000;
+	// both bounds in page time (claude:9 S4 on #814: without the lower one a half-speed timer passed)
+	h.check(P0.v !== null && P1.v !== null && P0.v - P1.v >= span - SLACK && P0.v - P1.v <= span + SLACK, `and counts down in Play at the page's clock, at least span - ${SLACK} s and at most span + ${SLACK} s (${P0.v} -> ${P1.v} over ${span.toFixed(1)} s of page time)`);
 
 	// ---- 3. a round: counts from the round's start, a pause stops it ----------------------------
-	await E(A, () => /** @type {any} */ (window).__tp.test.v1.gameState.setGameState('playing'));
+	const round = await E(A, () => {
+		const at = Date.now();
+		/** @type {any} */ (window).__tp.test.v1.gameState.setGameState('playing');
+		return at;
+	});
 	await sleep(600);
-	const r0 = await clock(A);
-	h.check(r0 !== null && r0 >= 118.5, `a new round starts the clock at its full time (${r0})`);
+	const R0 = await read(A);
+	const r0 = R0.v;
+	const sinceRound = (R0.t - round) / 1000;
+	h.check(r0 !== null && r0 <= 120 && r0 >= 120 - sinceRound - SLACK, `a new round starts the clock at its full time (${r0}, ${sinceRound.toFixed(1)} s of page time after the round began)`);
 	await sleep(3000);
 	await E(A, () => /** @type {any} */ (window).__tp.test.v1.gameState.setGameState('paused'));
 	await sleep(500);
@@ -73,10 +98,26 @@ h.run(async () => {
 	await sleep(4000);
 	const z1 = await clock(A);
 	h.check(z0 !== null && z0 === z1, `a pause stops it (${z0} -> ${z1} over 4 s paused)`);
-	await E(A, () => /** @type {any} */ (window).__tp.test.v1.gameState.setGameState('playing'));
-	await sleep(2000);
-	const z2 = await clock(A);
-	h.check(z0 !== null && z2 !== null && z0 - z2 >= 1 && z0 - z2 <= 3.5, `and resume carries on from where it held (${z0} -> ${z2} 2 s after resume)`);
+	const resume = await E(A, () => {
+		const at = Date.now();
+		/** @type {any} */ (window).__tp.test.v1.gameState.setGameState('playing');
+		return at;
+	});
+	// order, not milliseconds: after the resume it moves on from where it held, and never faster than the page's clock
+	// (h.eventually returns its check, not the value: poll by hand)
+	let Z2 = await read(A);
+	for (const until = Date.now() + 20000; Date.now() < until && !(Z2.v !== null && z0 !== null && Z2.v < z0); ) {
+		await sleep(250);
+		Z2 = await read(A);
+	}
+	const z2 = Z2.v;
+	const sinceResume = (Z2.t - resume) / 1000;
+	h.check(z0 !== null && z2 !== null && z2 < z0 && z0 - z2 <= sinceResume + SLACK, `and resume carries on from where it held (${z0} -> ${z2}, ${sinceResume.toFixed(1)} s of page time after resume)`);
+	// and keeps the page's pace after it (S4): a further span of page time, counted down at least span - SLACK
+	await sleep(3000);
+	const Z3 = await read(A);
+	const after = (Z3.t - resume) / 1000;
+	h.check(z0 !== null && Z3.v !== null && z0 - Z3.v >= after - SLACK && z0 - Z3.v <= after + SLACK, `after resume it counts at the page's clock: ${z0} -> ${Z3.v} over ${after.toFixed(1)} s of page time since resume (at least ${(after - SLACK).toFixed(1)}, at most ${(after + SLACK).toFixed(1)})`);
 
 	// ---- 4. a late joiner reads the host's time --------------------------------------------------
 	// the joiner dials; the host stays IN PLAY and approves through the same store the card calls
@@ -99,17 +140,18 @@ h.run(async () => {
 	await E(A, (id) => /** @type {any} */ (window).__tp.test.v1.peerApproval.approvePeer(id), B.id);
 	h.check(await playing(A), 'the host is still in Play while the joiner arrives');
 	await h.eventually(() => clock(B), (v) => v !== null, 'the joiner has the timer', 30000);
+	// the two reads are seconds apart on a loaded slot: the host's reading is carried to the joiner's read time
+	// by the page clock (one machine, Date.now on both tabs) before they are compared
+	const gap = (/** @type {{v: number|null, t: number}} */ a, /** @type {{v: number|null, t: number}} */ b) =>
+		a.v !== null && b.v !== null ? Math.abs(a.v - (b.t - a.t) / 1000 - b.v) : 99;
 	await h.eventually(
-		async () => {
-			const [a, b] = [await clock(A), await clock(B)];
-			return a !== null && b !== null ? Math.abs(a - b) : 99;
-		},
-		(d) => d <= 1,
-		'the late joiner reads the host clock (within 1 s)',
+		async () => gap(await read(A), await read(B)),
+		(d) => d <= SLACK,
+		'the late joiner reads the host clock (within 1.5 s, page time)',
 		20000
 	);
-	const [la, lb] = [await clock(A), await clock(B)];
-	h.check(la !== null && lb !== null && Math.abs(la - lb) <= 1 && lb < 117, `late joiner ${lb} vs host ${la}`);
+	const [LA, LB] = [await read(A), await read(B)];
+	h.check(gap(LA, LB) <= SLACK && LB.v !== null && LB.v < 120, `late joiner ${LB.v} vs host ${LA.v} ${((LB.t - LA.t) / 1000).toFixed(1)} s earlier (page time)`);
 
 	await h.finish(browser);
 });

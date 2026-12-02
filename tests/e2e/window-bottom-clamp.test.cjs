@@ -146,8 +146,7 @@ h.run(async () => {
 	await installToolbox(B.page, true);
 	g = await geometry(B.page);
 	if (!g.coarse) {
-		console.log('  hasTouch did not make (pointer: coarse) match here — the band is covered by section C');
-		h.check(true, 'B: coarse-pointer emulation unavailable (skipped, not failed)');
+		h.check(false, 'B: premise: hasTouch makes (pointer: coarse) match (claude:9 S5: a real check; section C covers the band, not this row)');
 	} else {
 		h.check(g.controlsInset === 76, `B: coarse pointer reserves the 76px controls band (${g.controlsInset})`);
 		await dragHeaderTo(B.page, g.innerHeight + 200, 60);

@@ -77,10 +77,10 @@ h.run(async () => {
 	await h.connect(B, A);
 	const O = OLD_URL ? await h.setupPage(browser, 'O', { url: OLD_URL }) : null;
 	if (O) await h.connect(O, A);
-	else console.log('(OLD_APP_URL is not set: the 1.84 rows are skipped)');
+	else h.sectionNotRun('the older-peer rows (OLD_APP_URL)', 'compat', 'OLD_APP_URL is not set');
 	const N = BASE_URL ? await h.setupPage(browser, 'N', { url: BASE_URL }) : null;
 	if (N) await h.connect(N, A);
-	else console.log('(BASE_APP_URL is not set: the 1.88-candidate rows are skipped)');
+	else h.sectionNotRun('the base-peer rows (BASE_APP_URL)', 'compat', 'BASE_APP_URL is not set');
 	const olds = [...(O ? [['1.84', O]] : []), ...(N ? [['1.88 candidate', N]] : [])];
 	const all = [['A', A], ['B', B], ...olds];
 	/** console errors per page, from here on */

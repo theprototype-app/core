@@ -204,7 +204,7 @@ h.run(async () => {
 		return { skipped: false, ids, text: JSON.stringify(payload) };
 	});
 	if (roundTrip.skipped) {
-		console.log('SKIP: no session payload builder on this build');
+		h.check(false, '5 premise: sessions.buildSessionPayload returns a payload');
 	} else {
 		const pair = roundTrip.ids.filter(([uuid]) => uuid === boxU || uuid === pairU);
 		h.check(

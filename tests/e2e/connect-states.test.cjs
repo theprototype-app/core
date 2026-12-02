@@ -298,7 +298,7 @@ h.run(async () => {
 			'CN: the approver self-heals back to idle'
 		);
 	} else {
-		console.log('  (two-peer connected/Disconnect block skipped — set TWO_PEER=1 with the hosts mapping enabled)');
+		h.fixtureMissing('TWO_PEER (the two-peer connected/Disconnect block: TWO_PEER=1 with the theprototype.app hosts mapping; the battery snapshot sets it)');
 	}
 
 	await h.finish(browser);

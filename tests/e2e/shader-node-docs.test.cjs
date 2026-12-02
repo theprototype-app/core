@@ -54,7 +54,7 @@ const DOCS = path.join(__dirname, '..', '..', '..', 'theprototype-docs', 'docs')
 
 	// ---- 3. the docs page covers every node --------------------------------
 	if (!fs.existsSync(DOCS)) {
-		console.log('SKIP: ../theprototype-docs checkout not present');
+		check(false, 'FIXTURE MISSING 3: the sibling theprototype-docs checkout at ' + DOCS);
 	} else {
 		const page = fs.readFileSync(path.join(DOCS, 'shader-nodes.md'), 'utf8');
 		const missing = defs.filter((d) => !page.includes('**' + d.label + '**'));

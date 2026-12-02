@@ -90,13 +90,11 @@ const debug = (page) => page.evaluate(() => window.__tp.test.v1.moduleSDK.module
 h.run(async () => {
 	const scene = await sceneBytes();
 	if (!scene) {
-		console.log('SKIP: games/untangle/scene.tpscene unreachable');
-		return;
+		h.fixtureMissing('games/untangle/scene.tpscene unreachable');
 	}
 	const zip = await zipBytes();
 	if (!zip) {
-		console.log('SKIP: untangle.zip unreachable');
-		return;
+		h.fixtureMissing('untangle.zip unreachable');
 	}
 	console.log('  scene from ' + scene.from + ' / module from ' + zip.from);
 	const browser = await h.launch({ args: h.GPU_ARGS });

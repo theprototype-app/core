@@ -457,7 +457,7 @@ h.run(async () => {
 			`a built-in pack renames as well (${builtin.name})`
 		);
 	} else {
-		h.check(true, 'no default pack in this environment — the built-in rename is untested here');
+		h.check(false, 'premise: a default (built-in) pack is listed to rename (claude:9 S5: a real check, not a skip)');
 	}
 
 	await h.freshReload(A);

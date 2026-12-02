@@ -73,8 +73,7 @@ const shot = async (page, name) => {
 
 h.run(async () => {
 	if (!TPSCENE) {
-		console.log('SKIP: no authored games/race/scene.tpscene (set RACE_TPSCENE)');
-		return;
+		h.fixtureMissing('authored games/race/scene.tpscene (set RACE_TPSCENE)');
 	}
 	const browser = await h.launch({ args: h.GPU_ARGS });
 	{

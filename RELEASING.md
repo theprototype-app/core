@@ -26,6 +26,21 @@ publishes a GitHub Release with generated notes.
 MAJOR = a breaking file-format or wire-protocol change (`SESSION_FORMAT` /
 `MODULE_FORMAT` bumps, incompatible peer messages).
 
+**No section that ran nowhere (claude:9 S1 on #814).** A suite that leaves a section to another tier prints
+`SECTION NOT RUN <what> (runs in <tier>)` and ends `ALL PASS; sections not run: N` rc 0: that line is never quoted
+as green alone. Every `battery-desk.cjs run` / `queue` summary carries the closing gate over the release's runs
+(every record of the same commit in its `--out`): `sections: all ran in a tier` (green), `sections: OPEN ...`
+(owed to a built / compat / production pass that has not run into that `--out` yet) or `sections: RED ...`
+(rc 1: a section ran in no tier). Run every pass of the int (halves or queue, `--built-only`, `--compat`) into ONE
+`--out`; the last one must print `sections: all ran in a tier`, or `OPEN` owed only to the production pass. The
+production proof after deploy is `BATTERY_TIER=production` via `battery-desk.cjs run --production --out <same dir>`
+(desk.production, the live site), at every release; it closes the gate. By hand:
+`node scripts/ci/battery-desk.cjs sections <out>` (rc 1 on RED or OPEN). A lane's PR body states its N.
+The lane-evidence rows (battery.json `desk.evidence`: rows that hold only against a fixed pre-feature tag) have no
+gate; they print `EVIDENCE ONLY <row>` in every run and run by hand at each MINOR int:
+`node scripts/ci/battery-desk.cjs evidence --out <own dir>` (serves each entry's tag like the compat pass, sets its
+`EVIDENCE_*` flag; its own `--out`, not the int's).
+
 **No unproved skip (mac-built-app-3).** Before the tag, every suite whose status is `skip` in the gate battery
 (it exited clean, passed no check and printed a SKIP line: see the desk battery below) must be green in a built-app
 pass (`battery-desk.cjs run --built-only`, on a Mac `scripts/ci/mac-desk/built.sh --pass`) of the SAME union, on

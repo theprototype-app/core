@@ -268,7 +268,7 @@ h.run(async () => {
 			await A.page.waitForTimeout(600);
 			await A.page.screenshot({ path: path.join(SHOTS, '23-mini-golf-main-migrated.png') });
 		}
-	} else console.log('SKIP 6: no mini-golf scene (set MINIGOLF_TPSCENE)');
+	} else h.fixtureMissing('6: the mini-golf scene (MINIGOLF_TPSCENE or a sibling scenes checkout)');
 
 	await h.finish(browser);
 });

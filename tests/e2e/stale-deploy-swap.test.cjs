@@ -109,8 +109,7 @@ function goLive(target) {
 
 h.run(async () => {
 	if (!fs.existsSync(path.join(BUILD, 'index.html')) || !fs.existsSync(path.join(BUILD, 'version.json'))) {
-		console.log('SKIP: no build (npm run build first)');
-		return;
+		h.fixtureMissing('build (npm run build first)');
 	}
 	fs.mkdirSync(WORK, { recursive: true });
 	const made = makeDeploymentB();
@@ -178,14 +177,14 @@ h.run(async () => {
 		goLive(B_DIR);
 		const firstNav = navigated.length;
 		await openProfiler();
-		await page.locator('text=A new version is ready').first().waitFor({ state: 'visible', timeout: 20000 }).catch(() => {});
+		await h.toast(page, 'A new version is ready').first().waitFor({ state: 'visible', timeout: 20000 }).catch(() => {});
 		const dbg = await page.evaluate(() => ({ .../** @type {any} */ (window).__tp.test.v1.chunkReload?.chunkReloadDebug }));
 		const lost = missing.filter((m) => /\/_app\/immutable\//.test(m.url));
 		console.log(`  after the swap: 404s ${JSON.stringify(lost.map((m) => m.url.split('/').pop()))}, chunkReload ${JSON.stringify(dbg)}`);
 		h.check(lost.length >= 1, `2 premise: the old tab's lazy chunk is gone after the deploy (${lost.length} immutable 404s)`);
 		h.check(lost.some((m) => /\.js$/.test(m.url)), '2 premise: the lazy chunk\'s JS is gone too, not only its CSS');
 		h.check(dbg.notices === 1, `2 ONE notice (${JSON.stringify(dbg)}; retries counts JS imports that reached the retry)`);
-		h.check(await page.locator('text=A new version is ready').first().isVisible().catch(() => false), '2 "A new version is ready – Reload" shows');
+		h.check(await h.toastShown(page, 'A new version is ready'), '2 "A new version is ready – Reload" shows');
 		h.check(await sameWindow(), `2 the page did not reload by itself (same window; URL changes meanwhile: ${JSON.stringify(navigated.slice(firstNav))})`);
 		const crashes = uncaught.filter((m) => !/dynamically imported module|Importing a module script failed|error loading dynamically|unable to preload/i.test(m));
 		h.check(crashes.length === 0, `2 no crash: no uncaught error besides the chunk's own (${JSON.stringify(uncaught).slice(0, 300)})`);

@@ -20,8 +20,7 @@ const TPSCENE = [
 
 h.run(async () => {
 	if (!TPSCENE) {
-		console.log('SKIP: no staged games/mini-golf/scene.tpscene (set MINIGOLF_TPSCENE)');
-		return;
+		h.fixtureMissing('staged games/mini-golf/scene.tpscene (set MINIGOLF_TPSCENE)');
 	}
 	const browser = await h.launch({ args: h.GPU_ARGS });
 	const ctx = { context: { viewport: { width: 1280, height: 720 } } };
@@ -119,7 +118,7 @@ h.run(async () => {
 	h.check((await rules(auth))?.hole === 1, 'the hole in play carried on through the reload');
 
 	// ---- The Alchemist's Escape: a use on the NON-authority runs the authority's rules -----------
-	const ESC = [process.env.ESCAPE_TPSCENE, path.resolve(__dirname, '../../../cloud-lane-30-staging/36-games-graphs/games/escape-room/scene.tpscene')]
+	const ESC = [process.env.ESCAPE_TPSCENE, path.resolve(__dirname, '../../../cloud-lane-30-staging/36-games-graphs/games/escape-room/scene.tpscene'), path.resolve(__dirname, '../../../scenes/games/escape-room/scene.tpscene')]
 		.filter(Boolean)
 		.find((p) => fs.existsSync(p));
 	if (ESC) {
@@ -164,7 +163,7 @@ h.run(async () => {
 		await h.eventually(() => flags(eOther), (f) => (f & 1) !== 0, 'and the puzzle state replicated back', 6000);
 		await use(eOther, 'Brass key');
 		await h.eventually(() => hud(eAuth), (t) => /Carrying: Key/.test(t), "Escape: the authority's HUD shows the key the other player took", 6000);
-	} else console.log('SKIP escape: no staged games/escape-room/scene.tpscene (set ESCAPE_TPSCENE)');
+	} else h.fixtureMissing('games/escape-room/scene.tpscene (ESCAPE_TPSCENE or a sibling scenes checkout)');
 
 	await h.finish(browser);
 });

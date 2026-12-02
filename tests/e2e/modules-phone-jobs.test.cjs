@@ -177,7 +177,7 @@ export default {
 	// the same rule in the primitive, on any scroller: content that shrinks under a scrolled
 	// view clamps at once (no 2 px-per-frame drain through the overlay thumb)
 	// a source import exists on a dev server only — on a built deploy (the preview proof) the
-	// primitive is covered by the Core-frame checks above, and this probe is skipped, not failed
+	// primitive is covered by the Core-frame checks above, and this probe is not made (a dev server fails it)
 	const drain = await p.evaluate(async () => {
 		let minimalScroll;
 		try {
@@ -202,7 +202,7 @@ export default {
 		return out;
 	});
 	if (drain) h.check(drain.sh === 300 && drain.top === 100, `H10: minimalScroll clamps a shrunk scroller at once (scrollHeight ${drain.sh}, top ${drain.top})`);
-	else console.log('SKIP H10: minimalScroll primitive probe (no /src on a built app)');
+	else h.sectionNotRun('H10 minimalScroll clamps a shrunk scroller (the /src import)', 'dev', 'a built app serves no /src');
 
 	// ---- H8: the Core row layout on a folded phone ---------------------------------------------
 	const geo = (sel) =>

@@ -78,7 +78,7 @@ h.run(async () => {
 	for (const game of GAMES) {
 		const file = path.join(SCENES, game, 'scene.tpscene');
 		if (!fs.existsSync(file)) {
-			console.log('SKIP ' + game + ': no ' + file);
+			h.check(false, 'FIXTURE MISSING ' + game + ': no ' + file);
 			continue;
 		}
 		console.log('\n=== ' + game + ' ===');

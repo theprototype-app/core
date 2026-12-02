@@ -164,8 +164,8 @@ h.run(async () => {
 			return { error: String(e) };
 		}
 	});
-	if (!pack?.source) console.log(`SKIP U2: no pack items reachable (${JSON.stringify(pack)})`);
-	else {
+	h.check(!!pack?.source, `U2 premise: a pack item is reachable (none = the packs CDN / VITE_PACKS_BASE is unreachable) (${JSON.stringify(pack)})`);
+	if (pack?.source) {
 		await A.page.evaluate(([u, src]) => /** @type {any} */ (window).__tp.test.v1.terrainPaint.addScatterSet(u, { id: 'kit', source: src, seed: 9, gen: { count: 4, scaleMin: 1, scaleMax: 1 } }), [terrain, pack.source]);
 		await h.eventually(() => rowsOf(A.page, terrain, 'kit'), (v) => v.length === 4, 'premise: A lays out 4 pack items', 30000);
 		const before = await objectCount(A.page);

@@ -73,8 +73,7 @@ async function leavePlay(p) {
 
 h.run(async () => {
 	if (!TPSCENE || !fs.existsSync(TPSCENE)) {
-		console.log('SKIP: no sibling scenes checkout with games/towers/scene.tpscene (or TOWERS_TPSCENE)');
-		return;
+		h.fixtureMissing('sibling scenes checkout with games/towers/scene.tpscene (or TOWERS_TPSCENE)');
 	}
 	const browser = await h.launch({ args: h.GPU_ARGS });
 	const A = await h.setupPage(browser, 'A', {
@@ -83,8 +82,7 @@ h.run(async () => {
 	});
 	const page = A.page;
 	if (!(await h.installModule(A, 'collectible'))) {
-		console.log('SKIP: no collectible.zip in the sibling modules checkout (npm run pack -- collectible)');
-		await h.finish(browser);
+		h.fixtureMissing('collectible.zip in the sibling modules checkout (npm run pack -- collectible)');
 		return;
 	}
 	await loadTowers(page);
@@ -188,9 +186,7 @@ h.run(async () => {
 	// =====================================================================
 	const B = await h.setupPage(browser, 'B', { context: { viewport: { width: 1280, height: 720 } } });
 	if (!(await h.installModule(B, 'collectible'))) {
-		console.log('SKIP (section 4): no collectible.zip for the second peer');
-		await h.finish(browser);
-		return;
+		h.fixtureMissing('4: collectible.zip for the second peer (' + h.moduleZipPath('collectible') + ')');
 	}
 	await h.connect(B, A);
 	await h.eventually(() => snap(B.page), (v) => v.isGame === true, 'B received the game (its HUD document)', 20000);

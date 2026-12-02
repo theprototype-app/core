@@ -195,7 +195,7 @@ h.run(async () => {
 		await A.page.click('#cinematic-toggle').catch(() => {});
 		await A.page.waitForTimeout(1500);
 		h.check((await state(A.page)).view?.active, '5.2 ...and the flat view is still there after it');
-	} else console.log('  5 (the Preview pill is not offered on this machine: no row)');
+	} else h.sectionNotRun('5 the Preview pill', 'gpu', 'the Preview pill is not offered on this machine (no hardware WebGPU)');
 
 	// ---- 6 Back to 3D ---------------------------------------------------------------------------
 	await A.page.click('#tool2d-back3d');

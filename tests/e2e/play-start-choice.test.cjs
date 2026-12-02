@@ -82,16 +82,24 @@ h.run(async () => {
 	h.check(!/startFrom|start-from|startAt/i.test(inScene), 'never in the scene data');
 	at = await ordinaryPlay(A, 'pawn overridden');
 	h.check(near(at[0], 40) && near(at[2], -35) && near(at[1], box.top + 1.7, 0.15), `pawn overridden by Where I am: on the roof under the camera, not the spawn (${at.map((v) => v.toFixed(2))}, top ${box.top.toFixed(2)})`);
-	// Play here = the non-pawn pick, then Where I look via Settings-equivalent store write; Play here follows it
-	await P.evaluate(() => window.__tp.test.v1.playStart.setPlayStartFrom('look'));
+	// Play here = the non-pawn pick: Where I look via Settings, then back to the start point; Play here follows it
+	// Settings > Scene > Play: the real control writes the same store
+	await P.evaluate(() => { const s = window.__tp.test.v1; s.settingsOpen.set(false); s.settingsSection.set('scene'); s.settingsOpen.set(true); });
+	const sel = P.locator('#play-start-from-settings');
+	await sel.waitFor({ state: 'visible', timeout: 15000 }).catch(() => {});
+	await sel.scrollIntoViewIfNeeded().catch(() => {});
+	await sel.click().catch(() => {});
+	await P.locator('[role="option"]', { hasText: 'Where I look' }).first().click({ timeout: 5000 }).catch(() => {});
+	h.check((await pref()) === 'look', `Settings > Scene > Play sets Where I look (${await pref()})`);
+	await P.evaluate(() => window.__tp.test.v1.settingsOpen.set(false));
 	await P.evaluate(() => window.__tp.test.v1.playStart.setPlayStartFrom('start'));
 	h.check((await P.evaluate(store('playStart.playHereFrom'))) === 'look', 'Play here keeps the last non-pawn pick (look) after going back to the start point');
 	// the Configure Scene control: the same store, badged Only you
-	await P.evaluate(() => window.__tp.test.v1.openSceneSettings?.());
-	await P.waitForTimeout(600);
+	await P.evaluate(() => window.__tp.test.v1.openSceneSection('Play'));
+	await P.locator('#play-start-from-scene').waitFor({ state: 'visible', timeout: 10000 }).catch(() => {});
 	const sceneCtl = await P.evaluate(() => { const el = document.querySelector('#play-start-from-scene'); const row = el?.closest('div')?.parentElement?.parentElement; return el ? { text: el.textContent.trim(), badge: /Only you/.test(row?.textContent ?? '') } : null; });
-	if (sceneCtl) h.check(/Start point/.test(sceneCtl.text) && sceneCtl.badge, `Configure Scene shows the same control, badged Only you (${JSON.stringify(sceneCtl)})`);
-	else console.log('   note: Configure Scene panel not opened by the hook; covered by Settings below');
+	h.check(!!sceneCtl && /Start point/.test(sceneCtl.text) && sceneCtl.badge, `Configure Scene > Play shows the same control, badged Only you (${JSON.stringify(sceneCtl)})`);
+	await P.evaluate(() => window.__tp.test.v1.sceneInspectorOpen?.set?.(false));
 	await P.keyboard.press('Escape');
 
 	// ---- 3. Start at: two start points; Auto keeps the pick rule; a pick starts there; deleted = Auto; a level wins ----

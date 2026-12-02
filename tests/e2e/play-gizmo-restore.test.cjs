@@ -160,6 +160,34 @@ async function rows(tag, page, dev) {
 	h.check(s.selected.length === 0, `${tag} empty: still nothing selected (${JSON.stringify(s.selected)})`);
 	h.check(!s.shown, `${tag} empty: no gizmo shows, not even at the origin (shown ${s.shown}, attached ${s.attached}, on a scene object ${s.onSceneObject}, at ${JSON.stringify(s.at)})`);
 
+	// ---- 2b. the same both ways for every "Play starts from" (1.90 play-start-choice: an ordinary Play is a round
+	// with a snapshot of the editor; the snapshot took a leftover primary object for "the selection" when nothing
+	// was selected, and Stop selected it: 190-int, red on the union, green on v1.89.2) ----
+	const prefWas = await page.evaluate(() => { let v; window.__tp.test.v1.playStart.playStartFrom.subscribe((x) => (v = x))(); return v; });
+	for (const from of ['here', 'look', 'start']) {
+		await page.evaluate((f) => window.__tp.test.v1.playStart.setPlayStartFrom(f), from);
+		await select(page, [box, other]); // leaves a primary behind...
+		await select(page, []); // ...with nothing selected
+		await dev.enter();
+		h.check(await waitLocked(page, true), `${tag} from ${from}, nothing selected: Play starts`);
+		await page.waitForTimeout(400);
+		await Object.values(dev.exits)[0]();
+		h.check(await waitLocked(page, false), `${tag} from ${from}, nothing selected: Play ends`);
+		await page.waitForTimeout(900);
+		s = await state(page);
+		h.check(s.selected.length === 0 && !s.shown, `${tag} from ${from}: nothing selected stays nothing, no gizmo (${JSON.stringify(s.selected)}, shown ${s.shown})`);
+		await select(page, [box]);
+		await dev.enter();
+		h.check(await waitLocked(page, true), `${tag} from ${from}, one selected: Play starts`);
+		await page.waitForTimeout(400);
+		await Object.values(dev.exits)[0]();
+		h.check(await waitLocked(page, false), `${tag} from ${from}, one selected: Play ends`);
+		await page.waitForTimeout(900);
+		s = await state(page);
+		h.check(s.selected.length === 1 && s.selected[0] === box && s.shown && s.attached === box, `${tag} from ${from}: the selected object stays selected with its gizmo (${JSON.stringify(s.selected)}, attached ${s.attached})`);
+	}
+	await page.evaluate((f) => window.__tp.test.v1.playStart.setPlayStartFrom(f), prefWas);
+
 	// ---- 3. Play moved the selected object: the gizmo is where the object stands now ----
 	await select(page, [other]);
 	await dev.enter();

@@ -22,7 +22,7 @@
 // reaches objectActions by DYNAMIC import for that reason.
 import * as THREE from 'three';
 import { get, writable } from 'svelte/store';
-import { editorCam, orbitControls, isLocked, isVRMode, objectsGroup, selectedObjects, selectedObject, globalScene } from '../stores/sceneStore';
+import { editorCam, orbitControls, isLocked, isVRMode, objectsGroup, selectedObjects, globalScene } from '../stores/sceneStore';
 import { requestPlay, embedMode, registerEditorStart } from './playMode';
 import { desktopSpawn, setPlayHereSpawn, playHereSpawn, SPAWN_EYE } from './playSpawn';
 import { playHereSpawnFrom, viewSurfaceStart, headingOf, surfaceBelowIn, surfaceAtViewIn, meshFloorBelow } from './playHereCore';
@@ -158,14 +158,15 @@ function snapshotEditor() {
 	const cam = get(editorCam);
 	/** @type {any} */
 	const controls = get(orbitControls);
+	// the selection is `selectedObjects` and nothing else: with nothing selected, a `selectedObject` (the primary)
+	// left over from an earlier set must not come back selected at Stop (1.90: an ordinary Play is a round with
+	// this snapshot now, and the 1.89.1 owner rule holds: nothing selected before Play = nothing after)
 	const set = get(selectedObjects);
-	/** @type {any} */
-	const primary = get(selectedObject);
 	return {
 		position: cam.position.toArray(),
 		quaternion: cam.quaternion.toArray(),
 		target: controls?.target ? controls.target.toArray() : null,
-		selection: set.length ? set.map((/** @type {any} */ o) => o?.uuid ?? o).filter(Boolean) : primary?.uuid ? [primary.uuid] : []
+		selection: set.map((/** @type {any} */ o) => o?.uuid ?? o).filter(Boolean)
 	};
 }
 

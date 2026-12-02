@@ -32,12 +32,20 @@ export const connectorState = writable(CONNECTOR_IDLE);
 /** a signed-in cloud build installed the connector's account half — the OSS build never shows the button */
 export const connectorAvailable = derived(connectorProvider, (p) => !!p);
 
+/** is `s.who` a name the Worker gave (a grant exists), not the idle default or the unnamed 'AI app'? @param {ConnectorView} s */
+function appKnown(s) {
+	if (!s.who || s.who === 'AI app') return false;
+	return s.who !== 'Claude' || (Array.isArray(s.connections) && s.connections.length > 0);
+}
+
 /** the words for one phase, for the chip and the window (one place, so the two never disagree) @param {ConnectorView} s */
 export function connectorLine(s) {
 	switch (s.phase) {
 		case 'pairing':
 		case 'connecting':
-			return 'Connecting ' + (s.who || 'Claude') + '…';
+			// the app's name only when a grant names it: the idle view's 'Claude' is a default, not a fact, and the
+			// unnamed 'AI app' says nothing, so both read as this tab
+			return appKnown(s) ? 'Connecting ' + s.who + '…' : 'Connecting this tab…';
 		case 'connected':
 			return (s.who || 'Claude') + ' connected · this tab';
 		case 'reconnecting':

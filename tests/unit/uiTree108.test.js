@@ -128,10 +128,15 @@ describe('108 U1 tree: the refused set never appears (rule 2)', () => {
 			'Buy credits',
 			'Publish your game',
 			'Connect Claude',
+			'Connect AI',
 			'Report a bug'
 		])
 			expect(one({ tag: 'button', text }), text).toBe(null);
 		expect(one({ tag: 'button', id: 'ai-header-signin', text: 'Go' })).toBe(null);
+		// mac-connect-any-ai: the connector's button reads a bare "Connect" now, so its refusal rests on the id, which stays
+		expect(one({ tag: 'button', id: 'connect-claude-button', text: 'Connect AI' })).toBe(null);
+		expect(one({ tag: 'button', id: 'connected-apps-connect', text: 'Connect AI' })).toBe(null);
+		expect(one({ tag: 'button', id: 'connect-claude-app-chatgpt', text: 'ChatGPT' })).toBe(null);
 		expect(one({ tag: 'button', id: 'settings-done', text: 'Done' })).toBe(null);
 		expect(one({ tag: 'option', text: 'Publishing' })).toBe(null);
 	});

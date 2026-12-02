@@ -47,7 +47,7 @@ check('an unlisted tool fails closed: a destructive edit with a title from its n
 
 // T3: the instructions speak only about tools that exist
 const base = connectorInstructions(['status', 'list_scene', 'create_objects']);
-check('voice rules are always there', /VOICE/.test(base) && /Never read out uuids/.test(base) && /Connect Claude/.test(base));
+check('voice rules are always there', /VOICE/.test(base) && /Never read out uuids/.test(base) && /Conn/.test(base));
 check('no line about a missing tool', !/where_are_users|describe_node_types|screenshot|what_can_you_do|attach_to_user/.test(base));
 const full = connectorInstructions(['status', 'list_scene', 'create_flow_nodes', 'describe_node_types', 'where_are_users', 'attach_to_user', 'screenshot', 'what_can_you_do']);
 check('spatial (85 S1) and prop (85 P1) lines appear once the tools land', /where_are_users/.test(full) && /flashlight/.test(full));

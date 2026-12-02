@@ -16,6 +16,7 @@
 //   are cancelled by the dispatcher on that edge).
 
 import { whoOf } from './appName.js';
+import { CONNECT_LABEL } from './connectorLinks.js';
 import {
 	parseFrame,
 	helloFrame,
@@ -44,21 +45,22 @@ import {
 
 /** the words the tab shows for a final close @type {Record<string, string>} */
 export const CLOSE_WORDS = {
-	revoked: 'Claude’s access was revoked (Settings ▸ AI ▸ Connected apps). Press Connect Claude to connect again.',
-	replaced: 'Claude is now connected in another tab. Press Connect Claude here to bring it back to this tab.',
-	refused: 'The connection was refused — the pairing expired. Press Connect Claude to try again.'
+	revoked: 'Claude’s access was revoked (Settings ▸ AI ▸ Connected apps). Press ' + CONNECT_LABEL + ' in the AI window to connect again.',
+	replaced: 'Claude is now connected in another tab. Press ' + CONNECT_LABEL + ' in this tab’s AI window to bring it back here.',
+	refused: 'The connection was refused — the pairing expired. Press ' + CONNECT_LABEL + ' in the AI window to try again.'
 };
 
 /**
  * 89: the close words for the app that was connected — "Claude" stays the words above exactly; another app's name
  * (the Worker's trusted one, appName.js) takes Claude's place where the sentence is about the app, not the button.
+ * mac-connect-any-ai: the button is CONNECT_LABEL, named with where it is (the AI window), so a toast beside the
+ * session's own Connect pill does not send the person to the wrong button.
  * @param {string} reason @param {string} who @returns {string | undefined}
  */
 export function closeWords(reason, who) {
 	const w = CLOSE_WORDS[reason];
 	if (w === undefined || !who || who === 'Claude') return w;
-	if (reason === 'revoked') return who + '’s access was revoked (Settings ▸ AI ▸ Connected apps). Press Connect Claude to connect again.';
-	if (reason === 'replaced') return who + ' is now connected in another tab. Press Connect Claude here to bring it back to this tab.';
+	if (reason === 'revoked' || reason === 'replaced') return who + w.slice('Claude'.length);
 	return w;
 }
 

@@ -1,5 +1,5 @@
 {
-	"recordedAt": "2026-11-29T17:03:32.805Z",
+	"recordedAt": "2026-12-02T09:26:09.730Z",
 	"settings": {
 		"Theme": {
 			"rows": [
@@ -2075,6 +2075,7 @@
 				"Placeholder grid texture",
 				"Placeholder style",
 				"Placement preview",
+				"Play starts from",
 				"Preview triangle budget",
 				"Quality",
 				"Quality preset",
@@ -2796,6 +2797,7 @@
 				"Placeholder grid texture",
 				"Placeholder style",
 				"Placement preview",
+				"Play starts from",
 				"Preview triangle budget",
 				"Quality preset",
 				"Reduce quality when the scene is heavy",
@@ -3802,6 +3804,7 @@
 				"Placeholder grid texture",
 				"Placeholder style",
 				"Placement preview",
+				"Play starts from",
 				"Preview triangle budget",
 				"Project actions",
 				"Quality preset",
@@ -5054,6 +5057,7 @@
 				"Pivot point",
 				"Play / Enter VR·AR (right-click the play button for modes)",
 				"Play on the screen, even in a headset",
+				"Play starts from",
 				"Quality",
 				"Refresh rate",
 				"Reset panel positions",
@@ -5080,6 +5084,7 @@
 			"sections": [
 				"Interface",
 				"Shortcuts",
+				"Scene",
 				"Export",
 				"VR",
 				"AI",

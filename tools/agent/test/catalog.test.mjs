@@ -241,7 +241,7 @@ check('catalog.json: 78 adds create_shape {path}, no new connector name', (() =>
 	// ai-window-wording (claude:9, 2 Dec): the AI window has an AI building switch now, no Connect AI button: the AI says so
 	const words = JSON.stringify(committed);
 	check('ai-window-wording: the instructions say turn on AI building, never press Connect AI', words.includes('turn on AI building') && !/press Connect AI/i.test(words));
-	check('diet: the connector listing fits the budget (107 T0 110 KB, raised once to 125 KB in 107b-int-1, to 135 KB in 107b-int-3, the 108 union ratchets it to 128,000, 110 listing-diet to 110,000)', total <= LISTING_BUDGET);
+	check('diet: the connector listing fits the budget (107 T0 110 KB, raised once to 125 KB in 107b-int-1, to 135 KB in 107b-int-3, the 108 union ratchets it to 128,000, 110 listing-diet to 110,000, the 1.91 union to 112,000)', total <= LISTING_BUDGET);
 	// 96 R6 (claude:9, 1 Dec): a spring field is listed by name only (110 listing-diet slimSchema); its type and limits stay in the fine schema what_can_you_do answers
 	{
 		const listedRig = list.find((/** @type {any} */ t) => t.name === 'rig')?.inputSchema?.properties?.constraints?.items?.properties ?? {};

@@ -28,6 +28,7 @@ import { canEditObject } from './objectPermissions';
 import { captureAutoKey, playheadOf } from './animationPreview';
 import { reseatPivot } from './multiTransform';
 import { framesAligned, SCALE_NEEDS_DEFORM, gizmoAxisLock } from './gizmo/gizmoOrientation.js';
+import { getItem as safeGet, setItem as safeSet } from './safeStorage.js';
 import { bindingOf, comboOf } from './shortcuts';
 import { pointerAt } from './pointerAt';
 import { cancelFaceGrab, faceEditObject } from './faceEdit';
@@ -59,6 +60,7 @@ const st = {
 	local: false,
 	/** the resize rule's note was shown for this gesture */ scaleNoted: false,
 	/** the locks came from the axis chips (a bar / strip press-drag), not from keys */ chipSeed: false,
+	/** 'Let go to keep' on this press-drag (the first three per device, 1.92 C4) */ letGoHint: false,
 	pivot: new THREE.Vector3(),
 	/** @type {HTMLElement|null} */ line: null,
 	/** 103 H4 row 5: a MESH session — the gesture drives the session's own gizmo proxy */
@@ -255,6 +257,7 @@ export function startModalTransform(mode) {
 	st.mode = mode;
 	st.locks = new Set();
 	st.chipSeed = false;
+	st.letGoHint = false;
 	st.typed = '';
 	st.shift = false;
 	st.ctrl = false;
@@ -282,6 +285,7 @@ export function startMeshModal(mode) {
 	st.mode = mode;
 	st.locks = new Set();
 	st.chipSeed = false;
+	st.letGoHint = false;
 	st.typed = '';
 	st.shift = false;
 	st.ctrl = false;
@@ -329,6 +333,7 @@ export function startDragTransform(mode, press) {
 	// hears no keys (modalGrab listens only in a modal gesture), so the keyboard path keeps its own empty start
 	st.locks = mesh ? new Set() : chipLocks();
 	st.chipSeed = st.locks.size > 0;
+	st.letGoHint = letGoHintDue();
 	st.typed = '';
 	st.shift = false;
 	st.ctrl = false;
@@ -704,6 +709,15 @@ function showLine() {
 	updateLine();
 }
 
+/** 1.92 C4: 'Let go to keep' on a press-drag's line for the first three press-drags on this device only (a local count;
+ * nothing saved elsewhere or sent) @returns {boolean} */
+function letGoHintDue() {
+	const n = Number(safeGet('tp:letGoHints') ?? 0) || 0;
+	if (n >= 3) return false;
+	safeSet('tp:letGoHints', String(n + 1));
+	return true;
+}
+
 /** the touch bars the line must never cover (row 6): the touch tools row wherever its cluster sits,
  * and the phone shell's top chips and edit strip */
 const TOUCH_BARS = '#touch-tools, #ps-strip, #ps-connect-chip, #ps-mic';
@@ -715,6 +729,12 @@ function placeLine() {
 	const el = st.line;
 	if (!el) return;
 	el.style.top = '64px';
+	// 1.92 C4 (owner picture 2: the line sat under the header pill): just above the gizmo's chips row when it is on
+	// screen, else at the bottom on a touch screen (then stepped clear of the bars below); the top stays a mouse's
+	const chips = document.getElementById('gizmo-axis-chips')?.getBoundingClientRect();
+	const h0 = el.getBoundingClientRect().height || 24;
+	if (chips && chips.height > 0) el.style.top = Math.max(8, Math.round(chips.top - h0 - 8)) + 'px';
+	else if (typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches) el.style.top = Math.round(innerHeight - h0 - 8) + 'px';
 	/** @param {DOMRect} a @param {DOMRect} b */
 	const hits = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
 	const bars = [...document.querySelectorAll(TOUCH_BARS)]
@@ -738,7 +758,7 @@ function updateLine() {
 	st.line.dataset.mode = st.mode;
 	st.line.dataset.locks = [...st.locks].sort().join('');
 	st.line.textContent =
-		MODE_WORD[st.mode] + ' · ' + locks + ' · ' + shown + (extras ? ' · ' + extras : '') + (gesture.isModal() ? '   Enter / click keeps · Esc / right-click cancels' : '   Let go to keep'); // 103 H7: a bar press-and-drag commits on release
+		MODE_WORD[st.mode] + ' · ' + locks + ' · ' + shown + (extras ? ' · ' + extras : '') + (gesture.isModal() ? '   Enter / click keeps · Esc / right-click cancels' : st.letGoHint ? '   Let go to keep' : ''); // 103 H7: a bar press-and-drag commits on release
 	// the width moves with the mode, the locks and a typed number: place again only then (not per move)
 	const shape = st.mode + st.line.dataset.locks + (st.typed ? 't' : '') + extras;
 	if (shape !== placedFor) {

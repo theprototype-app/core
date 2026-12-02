@@ -115,6 +115,7 @@ h.run(async () => {
 			const c = all.find((x) => x.axis === axis);
 			if (c) await tap(c);
 			if ((await lockOf(page)) === want) return true;
+			console.log('DIAG pick ' + axis + '->' + want + ' try ' + tries + ' lock ' + (await lockOf(page)) + ' chips ' + JSON.stringify(all.map((b) => b.axis + '@' + Math.round(b.x) + ',' + Math.round(b.y))));
 		}
 		return false;
 	};

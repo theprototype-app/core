@@ -71,7 +71,10 @@ const buttonOf = (page, mode) =>
 const readout = (page) =>
 	page.evaluate(() => {
 		const el = document.querySelector('#modal-transform-line');
-		return el && el.isConnected ? { text: el.textContent, locks: el.dataset.locks ?? '' } : null;
+		if (!el || !el.isConnected) return null;
+		const r = el.getBoundingClientRect();
+		const c = document.getElementById('gizmo-axis-chips')?.getBoundingClientRect();
+		return { text: el.textContent, locks: el.dataset.locks ?? '', top: Math.round(r.top), bottom: Math.round(r.bottom), chipsTop: c ? Math.round(c.top) : null };
 	});
 const sub = (a, b) => a.map((v, i) => v - b[i]);
 const fmt = (v) => '[' + v.map((n) => n.toFixed(3)).join(', ') + ']';
@@ -98,6 +101,8 @@ h.run(async () => {
 		const L = `1.${name}`;
 		/** press on the mode's button, travel (dx, dy), read the readout mid-drag, optionally type a key, let go
 		 * @param {string} mode @param {number} dx @param {number} dy @param {string} [key] */
+		/** every press-drag's readout, in order (1.92 C4) @type {any[]} */
+		const seen = [];
 		const barDrag = async (mode, dx, dy, key) => {
 			const b = await buttonOf(page, mode);
 			if (!b) return { b: null, line: null };
@@ -117,6 +122,7 @@ h.run(async () => {
 			}
 			await page.waitForTimeout(200);
 			let line = await readout(page);
+			seen.push(line);
 			if (key) {
 				await page.keyboard.press(key);
 				await page.waitForTimeout(150);
@@ -231,6 +237,13 @@ h.run(async () => {
 		await page.waitForTimeout(600);
 		const back = await chipState(page);
 		h.check(back.row && back.lock === null && back.pressed.length === 0, `${L}.6b back on the puck: no chip lit (${JSON.stringify(back)})`);
+		// 1.92 C4 (owner picture 2): the readout is one line just above the chips row (it sat under the header pill), and
+		// 'Let go to keep' shows on the first three press-drags of this device only
+		const placed = seen.filter((l) => l && l.chipsTop != null);
+		const above = placed.length > 0 && placed.every((l) => l.bottom <= l.chipsTop && l.chipsTop - l.bottom <= 24);
+		h.check(above, `${L}.7 C4 the readout sits just above the chips row (${JSON.stringify(placed.map((l) => [l.top, l.bottom, l.chipsTop]))})`);
+		const hint = seen.map((l) => !!l && /Let go to keep/.test(l.text));
+		h.check(seen.length >= 5 && hint.slice(0, 3).every(Boolean) && hint.slice(3).every((x) => !x), `${L}.8 C4 'Let go to keep' on the first three press-drags only (${JSON.stringify(hint)})`);
 
 		await page.context().close();
 	}

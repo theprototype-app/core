@@ -309,8 +309,8 @@ h.run(async () => {
 		console.log('\n=== 24a. pack sounds in search_assets ===');
 		const found = json(await call(B.client, 'search_assets', { kinds: ['sound'], sources: ['packs'] }));
 		const packRow = (found.results ?? []).find((r) => String(r.id).startsWith('pack:'));
-		if (!packRow) console.log('  SKIP 24a: no pack sound listed (CDN unreachable?) ' + short(found.error || found.note));
-		else {
+		h.check(!!packRow, '24a. search_assets lists a pack sound (none = the packs CDN / PACKS_DIR is unreachable) ' + short(found.error || found.note));
+		if (packRow) {
 			h.check(packRow.kind === 'sound' && /music/.test(packRow.use ?? ''), '24a. a pack sound row with its use line: ' + short(packRow));
 			const ps = json(await call(B.client, 'place_sound', { asset: packRow.id, position: [2, 1, 2] }));
 			h.check(!ps.error, '24a. place_sound takes the pack id (copied into the library): ' + short(ps.error || ps.created));

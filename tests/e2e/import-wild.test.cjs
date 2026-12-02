@@ -374,7 +374,7 @@ async function oneFixture(page, f) {
 
 	// ---- 5. export round trip keeps the look -----------------------------------------------------
 	const tripMax = Number(process.env.WILD_ROUNDTRIP_MAX_MB ?? 40) * 1e6;
-	if (process.env.WILD_NO_ROUNDTRIP !== '1' && !r.animated && e.bytes > tripMax) console.log(`  (round trip skipped: ${(e.bytes / 1e6).toFixed(0)} MB > WILD_ROUNDTRIP_MAX_MB)`);
+	if (process.env.WILD_NO_ROUNDTRIP !== '1' && !r.animated && e.bytes > tripMax) console.log(`  (round trip skipped: ${(e.bytes / 1e6).toFixed(0)} MB > WILD_ROUNDTRIP_MAX_MB)`); // skip-ok: a per-model size budget by design (WILD_ROUNDTRIP_MAX_MB raises it), not a missing tier
 	if (process.env.WILD_NO_ROUNDTRIP !== '1' && !r.animated && e.bytes <= tripMax) {
 		await frameObject(page, r.uuid);
 		const before = await shot(page);

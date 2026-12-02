@@ -131,7 +131,7 @@ h.run(async () => {
 		const file = sceneOf(game.slug);
 		const missing = game.modules.filter((m) => !installed.has(m));
 		if (!file || missing.length) {
-			console.log('SKIP ' + game.slug + ': ' + (file ? 'no ' + missing.join(', ') + '.zip' : 'no scene.tpscene'));
+			h.check(false, 'FIXTURE MISSING ' + game.slug + ': ' + (file ? 'no ' + missing.join(', ') + '.zip' : 'no scene.tpscene'));
 			continue;
 		}
 		console.log('\n=== ' + game.slug + ' ===');

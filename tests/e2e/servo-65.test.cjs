@@ -16,7 +16,7 @@
 const h = require('./helpers.cjs');
 
 const PARTS = (process.env.SERVO_PART || 'main').split(',').map((s) => s.trim());
-const OLD_URL = process.env.SERVO_OLD_URL || '';
+const OLD_URL = process.env.SERVO_OLD_URL || process.env.OLD_APP_URL || ''; // OLD_APP_URL: the compat pass's previous release
 
 /** in-page helpers (installed after every reload) */
 async function install(page) {
@@ -304,7 +304,7 @@ async function main(browser) {
 }
 
 async function old(browser) {
-	if (!OLD_URL) return console.log('  old: SERVO_OLD_URL not set, skipped');
+	if (!OLD_URL) return h.sectionNotRun('old: an older peer', 'compat', 'SERVO_OLD_URL / OLD_APP_URL is not set (the previous release, served by the compat pass)');
 	const A = await h.setupPage(browser, 'A');
 	await reload(A);
 	await h.answerRestore(A).catch(() => {});

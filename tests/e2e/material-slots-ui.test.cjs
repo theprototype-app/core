@@ -410,10 +410,7 @@ h.run(async () => {
 		assign: !!document.getElementById('uv-slot-assign-1'),
 		more: !!document.getElementById('uv-slot-more-1')
 	}));
-	if (!uv.rows)
-		console.log('SKIP U6: the UV editor did not open from this suite (' + JSON.stringify(uv) + ')');
-	else
-		h.check(
+	h.check(
 			uv.rows === 3 && uv.image && uv.assign && uv.more,
 			"U6 the UV editor's Materials pane is the same list, with its image / assign buttons: " +
 				JSON.stringify(uv)

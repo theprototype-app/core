@@ -162,7 +162,7 @@ h.run(async () => {
 		await A.page.waitForTimeout(1500);
 		await A.page.screenshot({ path: path.join(EVIDENCE, '04-contact-filter-nodes.png') });
 	} catch (e) {
-		console.log('screenshot skipped: ' + e.message);
+		console.log('screenshot skipped: ' + e.message); // skip-ok: an evidence picture only, no check behind it
 	}
 
 	await A.page.evaluate(() => window.__tp.test.v1.physics.toggleSimulation());

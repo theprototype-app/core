@@ -59,7 +59,7 @@ h.run(async () => {
 		{ key: 'packs', file: PACKS, title: 'Tavern' },
 		{ key: 'sink', file: SINK, title: 'Kitchen Sink' }
 	];
-	for (const s of scenes) if (!s.file) console.log(`SKIP row ${s.key}: no scene file`);
+	for (const s of scenes) if (!s.file) h.fixtureMissing(`the ${s.key} row's scene file (SCENES_DIR or a sibling scenes checkout)`);
 	if (!STARTER) console.log('NOTE: no starter-dash scene yet — Mini Golf stands in for the starter row');
 	if (EVIDENCE) fs.mkdirSync(EVIDENCE, { recursive: true });
 

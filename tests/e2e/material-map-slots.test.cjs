@@ -162,7 +162,7 @@ h.run(async () => {
 		h.check((await undoDepth(page)) === depth3 + 1, '4.7 three writes in one gesture = one undo step');
 		await undo(page);
 		h.check((await state(page, box)).normal.repeat[0] === 4, '4.8 ...and undo goes back past all three');
-	} else console.log('SKIP 4.7: historyGesture is not on the debug hook');
+	} else h.check(false, '4.7 premise: historyGesture is on the debug hook');
 
 	// the real row, typed
 	await page.evaluate((id) => window.__tp.test.v1.objectActions.selectObject(id), box);
@@ -316,7 +316,8 @@ h.run(async () => {
 		return { rough: !!look?.roughnessMap };
 	}, box3).catch(() => null);
 	if (look) h.check(look.rough, '13.3 a saved look keeps the roughness map');
-	else console.log('SKIP 13.3: no module import on this build');
+	else if (h.RUN_TIERS.includes('built') || h.RUN_TIERS.includes('production')) console.log('13.3 not made: a built app serves no /src module'); // skip-ok: a built app has no /src; the dev-server run makes 13.3
+	else h.check(false, '13.3 the /src/lib/materialPresets.js import works on this dev server');
 
 	console.log('\n=== 14. N6, folded and unfolded ===');
 	await page.evaluate((id) => window.__tp.test.v1.objectActions.selectObject(id), box);

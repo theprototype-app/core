@@ -328,8 +328,8 @@ h.run(async () => {
 	await page.waitForTimeout(2500);
 	const world = await page.evaluate(() => window.__tp.test.v1.physics.physicsWorldDebug?.());
 	const y1 = await page.evaluate((id) => { let g; window.__tp.test.v1.objectsGroup.subscribe((x) => (g = x))(); return g.getObjectByProperty('uuid', id)?.position.y; }, ids[2]);
-	if (!world?.running) h.check(true, '   SKIPPED physics: the wasm world did not start in this browser');
-	else h.check(y1 < y0 - 0.5, `   physics runs: the sphere fell (${y0?.toFixed?.(2)} -> ${y1?.toFixed?.(2)})`);
+	h.check(!!world?.running, '   the wasm physics world started');
+	if (world?.running) h.check(y1 < y0 - 0.5, `   physics runs: the sphere fell (${y0?.toFixed?.(2)} -> ${y1?.toFixed?.(2)})`);
 	await page.evaluate(() => window.__tp.test.v1.physics.stopSimulation());
 	h.check((await mode(page)) === 'on', '   the view stayed on through the simulation');
 
@@ -504,7 +504,7 @@ async function forcedDrop(browser, A) {
 	try {
 		const offeredD = await D.page.evaluate(() => window.__tp.test.v1.cinematicState.probeCinematic());
 		if (!offeredD) {
-			h.check(true, `SKIPPED 9: not offered on the fresh page (${(await state(D.page)).why})`);
+			h.sectionNotRun('9 instance dropped mid-start', 'gpu', `the view is not offered on the fresh page (${(await state(D.page)).why})`);
 			return;
 		}
 		await D.page.waitForSelector('#cinematic-toggle', { timeout: 30000 });

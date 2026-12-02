@@ -60,8 +60,7 @@ h.run(async () => {
 	await h.connect(B, A);
 	// 4. the older peer joins now, before anything is made, so every write below reaches it as it reaches B
 	const O = OLD_URL ? await h.setupPage(browser, 'O', { url: OLD_URL }) : null;
-	if (O) await h.connect(O, A);
-	else console.log('(OLD_APP_URL is not set: section 4, a peer on an older release, is skipped)');
+	if (O) await h.connect(O, A); // no O: section 4 says SECTION NOT RUN (compat) below
 
 	let seq = 0;
 	const call = async (tool, args = {}, scope = 'edit') => {

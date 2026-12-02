@@ -299,7 +299,7 @@ h.run(async () => {
 			h.check(first === 'Water tank' && second === 'Duck 1', 'Alt+click cycles tank → duck (' + first + ' → ' + second + ')');
 		}
 		await page.evaluate(() => window.__tp.test.v1.physics.toggleSimulation());
-	} else console.log('SKIP 5: no ' + FLUID);
+	} else h.check(false, 'FIXTURE MISSING 5: ' + FLUID);
 
 	h.check(h.pageErrors(A).length === 0, 'no page errors (' + h.pageErrors(A).join(' | ') + ')');
 	await h.finish(browser);

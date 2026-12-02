@@ -109,9 +109,7 @@ const locked = (page) => page.evaluate((r) => eval(r)(window.__tp.test.v1.isLock
 h.run(async () => {
 	const browser = await h.launch();
 	if (!sceneOf(SLUG)) {
-		console.log(`SKIP: no ${SLUG} scene (SHELL_SCENES_DIR or a sibling scenes checkout)`);
-		check(false, `the ${SLUG} scene is available to the suite`);
-		return h.finish(browser);
+		h.fixtureMissing(`the ${SLUG} scene (SHELL_SCENES_DIR or a sibling scenes checkout)`);
 	}
 	const plainQ = `play?scene=${encodeURIComponent(`/e2e-scenes/${SLUG}.tpscene`)}`;
 	const modQ = `play?scene=${encodeURIComponent(`/e2e-scenes/${SLUG}-mod.tpscene`)}`;

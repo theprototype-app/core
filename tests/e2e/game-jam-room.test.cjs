@@ -270,7 +270,7 @@ h.run(async () => {
 		};
 	});
 	if (k1) h.check(k1.inside && !k1.outside, `31 J1: bounded teleport — the studio floor lands, past the right wall is refused (${JSON.stringify(k1)})`);
-	else console.log('SKIP 31 J1 verdict: no vrControls.teleportVerdict (31-vr-core not merged)');
+	else h.check(false, '31 J1: vrControls.teleportVerdict is there (31-vr-core is merged)');
 	const scaled = await page.evaluate(async () => {
 		const s = window.__tp?.test.v1;
 		const THREE = s.THREE;

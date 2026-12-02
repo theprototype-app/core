@@ -65,7 +65,7 @@ h.run(async () => {
 		h.check(wob > 0.01, `the jellies wobble after landing (${wob.toFixed(3)})`);
 		if (SHOTS) await A.page.screenshot({ path: path.join(SHOTS, '09-demo-jelly-room.png') });
 		await sim(A.page);
-	} else console.log('SKIP jelly-room (no file)');
+	} else h.check(false, 'FIXTURE MISSING jelly-room: no scene file');
 
 	if (TANK) {
 		await load(A.page, TANK);
@@ -78,7 +78,7 @@ h.run(async () => {
 		h.check(duck !== null && duck > 0.75 && duck < 1.6, `a duck floats on the poured water (y ${duck?.toFixed(2)})`);
 		if (SHOTS) await A.page.screenshot({ path: path.join(SHOTS, '10-demo-fluid-tank-toy.png') });
 		await sim(A.page);
-	} else console.log('SKIP fluid-tank-toy (no file)');
+	} else h.check(false, 'FIXTURE MISSING fluid-tank-toy: no scene file');
 
 	if (POOL) {
 		await load(A.page, POOL);
@@ -113,7 +113,7 @@ h.run(async () => {
 		if (SHOTS) await A.page.screenshot({ path: path.join(SHOTS, '11-demo-pool-party-toys.png') });
 		console.log('pool toy heights', JSON.stringify(ys), 'surface', toys.surface);
 		await sim(A.page);
-	} else console.log('SKIP pool-party (no file)');
+	} else h.check(false, 'FIXTURE MISSING pool-party: no scene file');
 
 	h.check(h.pageErrors(A).length === 0, `no page errors (${JSON.stringify(h.pageErrors(A).slice(0, 2))})`);
 	await h.finish(browser);

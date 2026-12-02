@@ -585,8 +585,8 @@ h.run(async () => {
 		await new Promise((res) => setTimeout(res, 100));
 		return { before, id, active: r(sq.activeSequence) };
 	});
-	if (seq.skip) console.log('SKIP 4c: no sequences hook on this page');
-	else
+	check(!seq.skip, '4c premise: the sequences test hook is on this page');
+	if (!seq.skip)
 		check(
 			!seq.before && seq.active === seq.id,
 			`4c before the Timeline ever loaded, a vanished active sequence falls back to the first (${JSON.stringify(seq)})`

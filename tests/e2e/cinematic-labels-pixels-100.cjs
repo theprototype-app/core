@@ -191,8 +191,8 @@ h.run(async () => {
 		const e = list.find((x) => x.slug === 'text-sign');
 		return e ? !!(await st.sceneTemplates.loadRemoteScene(e)) : null;
 	});
-	if (loaded === null) h.check(true, 'SKIPPED text-sign: not in this deployment\'s templates index');
-	else {
+	h.check(loaded !== null, '1. templates/text-sign is in the templates index (the scenes CDN: a missing template is a missing fixture)');
+	if (loaded !== null) {
 		await page.waitForTimeout(8000);
 		all.push(await compare(page, 'text-sign'));
 	}

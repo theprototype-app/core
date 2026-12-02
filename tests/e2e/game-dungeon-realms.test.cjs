@@ -449,7 +449,7 @@ h.run(async () => {
 		await h.eventually(() => snap(E.page), (s) => s.floorIndex === 1 && s.need === want, `7.12 after the reload floor 1 still asks for ${want}`, 15000);
 		await collect(E.page, want);
 		await h.eventually(() => snap(E.page), (s) => s.sealedUp === false, '7.13 ...and opens on the same gem', 6000);
-	} else console.log('SKIP 7: this scene has no "Dungeon Realms rules" behaviour (an older scene)');
+	} else h.check(false, '7 the scene has the "Dungeon Realms rules" behaviour (the scenes checkout has it: an older scene is a stale fixture)');
 
 	await h.finish(browser);
 });

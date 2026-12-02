@@ -85,7 +85,7 @@ h.run(async () => {
 	await h.connect(B, A);
 	const O = OLD_URL ? await h.setupPage(browser, 'O', { url: OLD_URL }) : null;
 	if (O) await h.connect(O, A);
-	else console.log('(OLD_APP_URL is not set: the older-peer rows are skipped)');
+	else h.sectionNotRun('the older-peer rows of 1-4', 'compat', 'OLD_APP_URL is not set (the previous release, served by the compat pass)');
 	for (const p of [A, B, ...(O ? [O] : [])]) await pause(p);
 	const oErrors0 = O ? h.pageErrors(O).length : 0;
 
@@ -185,7 +185,7 @@ h.run(async () => {
 
 	// ---- 6. the older peer edits a sweep's mesh ----------------------------------------------------------
 	console.log('\n=== 6. an older peer edits the mesh ===');
-	if (!O) console.log('SKIP 6: OLD_APP_URL is not set');
+	if (!O) h.sectionNotRun('6 an older peer edits the mesh', 'compat', 'OLD_APP_URL is not set (the previous release, served by the compat pass)');
 	else {
 		const moved = await O.page.evaluate((uuid) => {
 			const T = window.__tp.test.v1;

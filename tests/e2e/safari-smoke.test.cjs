@@ -256,7 +256,7 @@ h.run(async () => {
 					`[safari] ${row}: the native action threw (${String(/** @type {any} */ (e).message).slice(0, 140)}); the store path runs instead`
 				);
 			}
-		} else console.log(`SKIP ${row} (native input): premise P2`);
+		} else console.log(`SKIP ${row} (native input): premise P2`); // skip-ok: names the store path the row takes; the P2 premise check above is the red
 		await byStore();
 		return 'store path';
 	};
@@ -271,7 +271,7 @@ h.run(async () => {
 			pic.std > 4 && pic.colours > 12,
 			`B2. the starter scene draws: the canvas is not blank (luminance spread ${pic.std}, ${pic.colours} colours, mean ${pic.mean})`
 		);
-	} else console.log('SKIP B2. the starter scene draws: no frame is drawn (premise P1)');
+	} else console.log('SKIP B2. the starter scene draws: no frame is drawn (premise P1)'); // skip-ok: B2 needs frames; the P1 premise check above is already red
 
 	// ---- C. add a box, undo it
 	const box = await create(s, '/create box');

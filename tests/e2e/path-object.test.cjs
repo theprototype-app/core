@@ -214,7 +214,7 @@ h.run(async () => {
 		await A.page.screenshot({ path: path.join(OUT, 'path-inspector.png') });
 		console.log('picture: ' + path.join(OUT, 'path-inspector.png'));
 	} catch (e) {
-		console.log('picture skipped: ' + String(e).slice(0, 120));
+		console.log('picture skipped: ' + String(e).slice(0, 120)); // skip-ok: an evidence picture only, no check behind it
 	}
 
 	// §5 ------------------------------------------------------------------------------------

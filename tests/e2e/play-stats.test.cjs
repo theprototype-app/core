@@ -98,9 +98,7 @@ const tracker = (/** @type {any} */ page) => page.evaluate(() => /** @type {any}
 h.run(async () => {
 	const browser = await h.launch();
 	if (!sceneOf(SLUG)) {
-		console.log(`SKIP: no ${SLUG} scene (SHELL_SCENES_DIR or a sibling scenes checkout)`);
-		check(false, `the ${SLUG} scene is available to the suite`);
-		return h.finish(browser);
+		h.fixtureMissing(`the ${SLUG} scene (SHELL_SCENES_DIR or a sibling scenes checkout)`);
 	}
 	const q = `play?scene=${encodeURIComponent(SCENE_URL)}&s=abc123`;
 

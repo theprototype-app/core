@@ -153,6 +153,6 @@ h.run(async () => {
 		});
 		h.check(stars.level >= 4 && stars.shadowMap === false, `Stars Room on the phone: level ${stars.level}, shadows off (${stars.shadowMap})`);
 		h.check(Array.isArray(stars.kinds) && !stars.kinds.includes('ao'), `Stars Room on the phone: the authored AO is off, the rest of the look stays (${JSON.stringify(stars.kinds)})`);
-	} else console.log('SKIP the Stars Room section: no scene at ' + SCENES);
+	} else h.fixtureMissing('the Stars Room scene under ' + SCENES + ' (SHELL_SCENES_DIR or a sibling scenes checkout)');
 	await h.finish(browser);
 });

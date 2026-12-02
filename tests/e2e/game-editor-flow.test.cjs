@@ -186,9 +186,7 @@ h.run(async () => {
 	// =====================================================================
 	const B = await h.setupPage(browser, 'B', { context: { viewport: { width: 1280, height: 720 } } });
 	if (!(await h.installModule(B, 'collectible'))) {
-		console.log('SKIP (section 4): no collectible.zip for the second peer');
-		await h.finish(browser);
-		return;
+		h.fixtureMissing('4: collectible.zip for the second peer (' + h.moduleZipPath('collectible') + ')');
 	}
 	await h.connect(B, A);
 	await h.eventually(() => snap(B.page), (v) => v.isGame === true, 'B received the game (its HUD document)', 20000);

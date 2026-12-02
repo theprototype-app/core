@@ -79,7 +79,7 @@ h.run(async () => {
 	await h.connect(B, A);
 	const O = OLD_URL ? await h.setupPage(browser, 'O', { url: OLD_URL }) : null;
 	if (O) await h.connect(O, A);
-	else console.log('(OLD_APP_URL is not set: the older peer rows in section 2 are skipped)');
+	else h.sectionNotRun('the older-peer rows of 2', 'compat', 'OLD_APP_URL is not set (the previous release, served by the compat pass)');
 
 	let seq = 0;
 	const raw = async (tool, args = {}, scope = 'edit') => {
@@ -137,8 +137,7 @@ h.run(async () => {
 	await h.eventually(() => uvsOn(B, slab), (u) => u === turnedUvs, '2. B has exactly the turned coordinates', 15000);
 	const onB = await islandsOn(B, slab);
 	h.check(JSON.stringify(onB?.list?.[k]?.bounds) === JSON.stringify(after), `2. B reads island ${k} turned (${short(onB?.list?.[k])})`);
-	if (!O) console.log('SKIP 2 (1.84 peer): OLD_APP_URL is not set (a built v1.84.0, e.g. https://localhost:7436/)');
-	else await h.eventually(() => uvsOn(O, slab), (u) => u === turnedUvs, '2. the built 1.84 peer applies the turn (the meshgeo message it knows)', 15000);
+	if (O) await h.eventually(() => uvsOn(O, slab), (u) => u === turnedUvs, '2. the built 1.84 peer applies the turn (the meshgeo message it knows)', 15000);
 	await call('undo_last', {});
 	await h.eventually(() => uvsOn(B, slab), (u) => u === unwrappedUvs, '2. undo_last takes it back on B', 15000);
 	h.check((await uvsOn(A, slab)) === unwrappedUvs, '2. ... and on A');

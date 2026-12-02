@@ -704,7 +704,7 @@ h.run(async () => {
 		await teleport(D.page, dBall, dRed);
 		await h.eventually(() => snap(D.page), (s) => s?.score.blue === 2, '8.11 after the reload: one goal is still worth 2', 15000);
 		await h.eventually(() => snap(D.page), (s) => s?.started === false && s.outcome?.reason === 'goals', `8.12 ...and first-to-${target} still ends the match`, 15000);
-	} else console.log('SKIP 8: this scene has no "Football rules" behaviour (an older scene)');
+	} else h.check(false, '8 the scene has the "Football rules" behaviour (the scenes checkout has it: an older scene is a stale fixture)');
 
 	for (const p of [A, B, C]) await p.page.evaluate(() => window.__tp.test.v1.isLocked.set(false)).catch(() => {});
 	await A.page.waitForTimeout(400);

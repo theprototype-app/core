@@ -1123,6 +1123,7 @@
 		scene: 'map', // 21-F4: a level (.tpscene)
 		anim: 'person-standing', // 57 M1: an animation clip (.tpanim)
 		splat: 'scan-box', // 102: a Gaussian splat (.ply / .spz / .splat)
+		svg: 'pen-tool', // 81 X2: a vector drawing (.svg)
 		tpchat: 'message-square', // 56 C10: a chat of the scene (Scene ▸ chats)
 		perf: 'gauge' // 107b R1: a kept Profiler recording (.tpprof)
 	};
@@ -1139,11 +1140,12 @@
 		scene: 'Scenes',
 		anim: 'Animation clips',
 		splat: 'Gaussian splats',
-		perf: 'Performance recordings'
+		perf: 'Performance recordings',
+		svg: 'SVG drawings'
 	};
 	/** R22-R7: the filter's fixed order. Every kind the Explorer can hold, so the menu is
 	 * a statement about the app rather than about this library's current contents. */
-	const FILTER_KINDS = ['image', 'object', 'splat', 'anim', 'audio', 'video', 'text', 'scene', 'prefab', 'perf'];
+	const FILTER_KINDS = ['image', 'svg', 'object', 'splat', 'anim', 'audio', 'video', 'text', 'scene', 'prefab', 'perf'];
 	const KIND_COLORS: Record<string, string> = {
 		image: 'ico-image',
 		audio: 'ico-audio',
@@ -1155,6 +1157,7 @@
 		scene: 'ico-prefab', // 21-F4: levels share the prefab tint
 		anim: 'ico-object', // 57 M1: a clip belongs with the models it moves
 		splat: 'ico-object', // 102: a scan is placed like a model
+		svg: 'ico-image', // 81 X2: a drawing takes the picture tint
 		tpchat: 'ico-doc' // 56 C10
 	};
 
@@ -6025,7 +6028,16 @@
 				skipped++;
 				continue;
 			}
-			const buffer = await file.arrayBuffer();
+			let buffer = await file.arrayBuffer();
+			if (kind === 'svg') {
+				// 81 X2: the library's rule holds in a mount too: an SVG enters as the sanitiser's output
+				const clean = (await import('$lib/svg/svgItem.js')).cleanSvgFile(buffer);
+				if (!clean.ok) {
+					skipped++;
+					continue;
+				}
+				buffer = clean.buffer;
+			}
 			volumeAddBytes(scope.volumeId, {
 				name: file.name,
 				kind,
@@ -7100,6 +7112,21 @@
 					itemId: item.id,
 					name: item.name,
 					url: URL.createObjectURL(blob),
+					onClose: () => gridEl?.focus()
+				});
+		} else if (item.kind === 'svg') {
+			// 81 X2: a drawing is LOOKED AT through an <img> of its sanitised text and nothing else: never
+			// as a document, never inline. No itemId on the window, so it is a picture to look at (the
+			// image editor and the folder walk are for raster files)
+			const svg = await import('$lib/svg/svgItem.js');
+			const clean = await svg.safeSvgOfItem(item.id);
+			if (!clean) showToast(item.name + ' could not be read as an SVG');
+			else
+				openFilePreview({
+					title: item.name,
+					kind: 'image',
+					name: item.name,
+					url: svg.svgImageUrl(clean.text),
 					onClose: () => gridEl?.focus()
 				});
 		} else if (item.kind === 'audio') {

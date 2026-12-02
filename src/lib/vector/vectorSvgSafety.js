@@ -19,52 +19,224 @@ export const MAX_SVG_SHAPES = 500;
 export const MAX_SVG_NODES = 40000;
 
 /** elements removed with everything inside them (an optional namespace prefix, any case) */
-const STRIP_ELEMENTS = ['script', 'foreignObject', 'image', 'iframe', 'object', 'embed', 'audio', 'video', 'animate', 'set', 'animateMotion', 'animateTransform', 'handler', 'listener'];
+const STRIP_ELEMENTS = [
+	'script',
+	'foreignObject',
+	'image',
+	'iframe',
+	'object',
+	'embed',
+	'audio',
+	'video',
+	'animate',
+	'set',
+	'animateMotion',
+	'animateTransform',
+	'handler',
+	'listener'
+];
 /** after the strip, any of these left means the text is not what it looks like: refuse */
-const BANNED = /<\s*(?:[\w.-]+:)?(?:script|foreignobject|iframe|object|embed|image|handler|listener)\b/i;
-const DRAWABLE = /<\s*(?:[\w.-]+:)?(?:path|rect|circle|ellipse|line|polyline|polygon|use|text|g)\b/gi;
+const BANNED =
+	/<\s*(?:[\w.-]+:)?(?:script|foreignobject|iframe|object|embed|image|handler|listener)\b/i;
+const DRAWABLE =
+	/<\s*(?:[\w.-]+:)?(?:path|rect|circle|ellipse|line|polyline|polygon|use|text|g)\b/gi;
 
 /** @param {string} name */
 const tag = (name) => `(?:[\\w.-]+:)?${name}`;
+
+/**
+ * Drop each whole run of white space that is followed by `tail` (a sticky regex), together with that tail.
+ * The same result as `/(?<!\s)\s+<tail>/gi` without a lookbehind (a parse error on Safari before 16.4, which
+ * would take this whole chunk down): one sticky try at the end of each run, so it stays linear.
+ * @param {string} s @param {RegExp} tail sticky (y) and case-insensitive
+ */
+function stripAfterSpace(s, tail) {
+	const runs = /\s+/g;
+	let out = '';
+	let from = 0;
+	for (let m = runs.exec(s); m; m = runs.exec(s)) {
+		tail.lastIndex = runs.lastIndex;
+		const t = tail.exec(s);
+		if (!t) continue;
+		out += s.slice(from, m.index);
+		from = runs.lastIndex = tail.lastIndex;
+	}
+	return from ? out + s.slice(from) : s;
+}
 
 /**
  * @param {unknown} text
  * @returns {{ok: true, text: string, stripped: string[]} | {ok: false, reason: string}}
  */
 export function checkSvgText(text) {
-	if (typeof text !== 'string') return { ok: false, reason: 'That file is not text, so it is not an SVG' };
+	if (typeof text !== 'string')
+		return { ok: false, reason: 'That file is not text, so it is not an SVG' };
 	// bytes, not characters: a multi-byte file is measured as what it weighs
-	const bytes = typeof TextEncoder !== 'undefined' ? new TextEncoder().encode(text).length : text.length;
-	if (bytes > MAX_SVG_BYTES) return { ok: false, reason: `That SVG is ${(bytes / 1048576).toFixed(1)} MB; the limit is ${MAX_SVG_BYTES / 1048576} MB` };
-	if (/<!ENTITY/i.test(text)) return { ok: false, reason: 'That SVG declares XML entities, which are not read' };
-	if (!/<\s*(?:[\w.-]+:)?svg\b/i.test(text)) return { ok: false, reason: 'No <svg> element in that file' };
+	const bytes =
+		typeof TextEncoder !== 'undefined' ? new TextEncoder().encode(text).length : text.length;
+	if (bytes > MAX_SVG_BYTES)
+		return {
+			ok: false,
+			reason: `That SVG is ${(bytes / 1048576).toFixed(1)} MB; the limit is ${MAX_SVG_BYTES / 1048576} MB`
+		};
+	if (/<!ENTITY/i.test(text))
+		return { ok: false, reason: 'That SVG declares XML entities, which are not read' };
+	if (!/<\s*(?:[\w.-]+:)?svg\b/i.test(text))
+		return { ok: false, reason: 'No <svg> element in that file' };
 	/** @type {string[]} */
 	const stripped = [];
 	let out = text;
-	/** @param {RegExp} re @param {string} what @param {string} [by] */
+	/** @param {RegExp | ((s: string) => string)} re @param {string} what @param {string} [by] */
 	const strip = (re, what, by = '') => {
-		const next = out.replace(re, by);
+		const next = typeof re === 'function' ? re(out) : out.replace(re, by);
 		if (next !== out) stripped.push(what);
 		out = next;
 	};
+	// mac-81-svg-3 (claude:9 on #765): every strip below is linear in the text. The lazy-span regexes they
+	// replace were retried at every opening, each scanning to the end (a 2 MB `<script>` flood took minutes);
+	// the scans find exactly what those regexes found, and stop once no later opening can match.
 	// a DOCTYPE without entities is harmless, but nothing here needs it
-	strip(/<!DOCTYPE[^>[]*(\[[\s\S]*?\])?\s*>/gi, 'doctype');
-	strip(/<\?xml-stylesheet[\s\S]*?\?>/gi, 'stylesheet');
+	strip(stripDoctype, 'doctype');
+	strip(
+		(s) => stripSpans(s, /<\?xml-stylesheet/gi, (from) => s.indexOf('?>', from), 2),
+		'stylesheet'
+	);
 	for (const name of STRIP_ELEMENTS) {
-		strip(new RegExp(`<\\s*${tag(name)}\\b[^>]*\\/\\s*>`, 'gi'), name);
-		strip(new RegExp(`<\\s*${tag(name)}\\b[^>]*>[\\s\\S]*?<\\s*\\/\\s*${tag(name)}\\s*>`, 'gi'), name);
+		strip((s) => stripSelfClosed(s, name), name);
+		strip((s) => stripPaired(s, name), name);
 	}
-	// event handlers, quoted or not
-	strip(/\s+on[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, 'handler');
+	// event handlers, quoted or not: tried once per run of white space, not at each space in it
+	strip((s) => stripAfterSpace(s, /on[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/iy), 'handler');
 	// an href that leaves the document (anything but #id) is dropped; #id stays (SVGLoader's <use>)
-	strip(/\s+(?:[\w.-]+:)?href\s*=\s*(?:"(?!\s*#)[^"]*"|'(?!\s*#)[^']*'|(?![#"'])[^\s>]+)/gi, 'external link');
+	strip(
+		(s) => stripAfterSpace(s, /(?:[\w.-]+:)?href\s*=\s*(?:"(?!\s*#)[^"]*"|'(?!\s*#)[^']*'|(?![#"'])[^\s>]+)/iy),
+		'external link'
+	);
 	// url(...) that is not url(#id): a fill / filter / mask pointing off the document
-	strip(/url\(\s*(?!['"]?\s*#)[^)]*\)/gi, 'external url', 'none');
+	strip(stripUrls, 'external url');
 	strip(/@import[^;]*;?/gi, 'css import');
-	if (BANNED.test(out)) return { ok: false, reason: 'That SVG has scripted or embedded content that could not be taken out, so it was not imported' };
+	if (BANNED.test(out))
+		return {
+			ok: false,
+			reason:
+				'That SVG has scripted or embedded content that could not be taken out, so it was not imported'
+		};
 	const elements = out.match(DRAWABLE)?.length ?? 0;
-	if (elements > MAX_SVG_ELEMENTS) return { ok: false, reason: `That SVG has ${elements} elements; the limit is ${MAX_SVG_ELEMENTS}` };
+	if (elements > MAX_SVG_ELEMENTS)
+		return {
+			ok: false,
+			reason: `That SVG has ${elements} elements; the limit is ${MAX_SVG_ELEMENTS}`
+		};
 	return { ok: true, text: out, stripped: [...new Set(stripped)] };
+}
+
+const WS = /\s/;
+
+/**
+ * Cut every `open ... close` span, left to right: the span ends at `closeAt(from) + closeLen`, where `from` is
+ * the opening's end (closeAt -1: no close). No close after one opening means none after any later one: stop.
+ * @param {string} s @param {RegExp} open (global) @param {(from: number) => number} closeAt @param {number} closeLen
+ */
+function stripSpans(s, open, closeAt, closeLen) {
+	let res = '';
+	let last = 0;
+	open.lastIndex = 0;
+	for (let m = open.exec(s); m; m = open.exec(s)) {
+		const c = closeAt(open.lastIndex);
+		if (c < 0) break;
+		res += s.slice(last, m.index);
+		last = open.lastIndex = c + closeLen;
+	}
+	return last ? res + s.slice(last) : s;
+}
+
+/** `<!DOCTYPE[^>[]*(\[[\s\S]*?\])?\s*>`, linear @param {string} s */
+function stripDoctype(s) {
+	const open = /<!DOCTYPE/gi;
+	const stop = /[>[]/g;
+	const end = /\]\s*>/g;
+	let res = '';
+	let last = 0;
+	let noEndFrom = Infinity; // no `]\s*>` at or after this
+	for (let m = open.exec(s); m; m = open.exec(s)) {
+		stop.lastIndex = open.lastIndex;
+		const k = stop.exec(s);
+		if (!k) break;
+		let to = -1;
+		if (k[0] === '>') to = k.index + 1;
+		else if (k.index + 1 < noEndFrom) {
+			end.lastIndex = k.index + 1;
+			if (end.exec(s)) to = end.lastIndex;
+			else noEndFrom = k.index + 1;
+		}
+		// an opening before k reaches the same k: none of them matches either
+		if (to < 0) {
+			open.lastIndex = k.index + 1;
+			continue;
+		}
+		res += s.slice(last, m.index);
+		last = open.lastIndex = to;
+	}
+	return last ? res + s.slice(last) : s;
+}
+
+/** `<tag\b[^>]*\/\s*>`, linear @param {string} s @param {string} name */
+function stripSelfClosed(s, name) {
+	const open = new RegExp(`<\\s*${tag(name)}\\b`, 'gi');
+	let res = '';
+	let last = 0;
+	for (let m = open.exec(s); m; m = open.exec(s)) {
+		const from = open.lastIndex;
+		const gt = s.indexOf('>', from);
+		if (gt < 0) break;
+		let k = gt - 1;
+		while (k >= from && WS.test(s[k])) k--;
+		if (k >= from && s[k] === '/') {
+			res += s.slice(last, m.index);
+			last = gt + 1;
+		}
+		// an opening before gt ends at the same '>': it matches only if this one did
+		open.lastIndex = gt + 1;
+	}
+	return last ? res + s.slice(last) : s;
+}
+
+/** `<tag\b[^>]*>[\s\S]*?<\/tag\s*>`, linear @param {string} s @param {string} name */
+function stripPaired(s, name) {
+	const close = new RegExp(`<\\s*\\/\\s*${tag(name)}\\s*>`, 'gi');
+	return stripSpans(
+		s,
+		new RegExp(`<\\s*${tag(name)}\\b`, 'gi'),
+		(from) => {
+			const gt = s.indexOf('>', from);
+			if (gt < 0) return -1;
+			close.lastIndex = gt + 1;
+			const c = close.exec(s);
+			// the span ends where the close ends (closeLen 0)
+			return c ? close.lastIndex : -1;
+		},
+		0
+	);
+}
+
+/** `url\(\s*(?!['"]?\s*#)[^)]*\)` -> `none`, linear @param {string} s */
+function stripUrls(s) {
+	const open = /url\(/gi;
+	let res = '';
+	let last = 0;
+	let close = -1; // the first ')' at or after the last opening
+	for (let m = open.exec(s); m; m = open.exec(s)) {
+		let i = open.lastIndex;
+		if (close < i) close = s.indexOf(')', i);
+		if (close < 0) break;
+		while (i < close && WS.test(s[i])) i++;
+		if (s[i] === '"' || s[i] === "'") i++;
+		while (i < close && WS.test(s[i])) i++;
+		if (i < close && s[i] === '#') continue; // url(#id) stays; an opening inside it is still tried
+		res += s.slice(last, m.index) + 'none';
+		last = open.lastIndex = close + 1;
+	}
+	return last ? res + s.slice(last) : s;
 }
 
 /**
@@ -72,7 +244,8 @@ export function checkSvgText(text) {
  * @returns {string | null} the refusal, or null
  */
 export function svgItemsVerdict(items) {
-	if (items.length > MAX_SVG_SHAPES) return `That SVG has ${items.length} shapes; the limit is ${MAX_SVG_SHAPES}`;
+	if (items.length > MAX_SVG_SHAPES)
+		return `That SVG has ${items.length} shapes; the limit is ${MAX_SVG_SHAPES}`;
 	let nodes = 0;
 	for (const it of items) {
 		// a path the importer simplified to fit counts the points the FILE had (64-int Q1)
@@ -102,7 +275,9 @@ export function fitSvgItems(items, max) {
 		const sizes = paths.map((s) => (Array.isArray(s?.nodes) ? s.nodes.length : 0));
 		const total = sizes.reduce((a, b) => a + b, 0);
 		if (total <= max) return it;
-		const budgets = paths.map((s, i) => Math.min(sizes[i], Math.max(s?.closed ? 3 : 2, Math.floor((sizes[i] * max) / total))));
+		const budgets = paths.map((s, i) =>
+			Math.min(sizes[i], Math.max(s?.closed ? 3 : 2, Math.floor((sizes[i] * max) / total)))
+		);
 		let sum = budgets.reduce((a, b) => a + b, 0);
 		while (sum > max) {
 			let k = 0;
@@ -111,7 +286,9 @@ export function fitSvgItems(items, max) {
 			budgets[k]--;
 			sum--;
 		}
-		const next = paths.map((s, i) => (sizes[i] > budgets[i] ? { ...s, nodes: thinNodes(s.nodes, budgets[i], !!s.closed) } : s));
+		const next = paths.map((s, i) =>
+			sizes[i] > budgets[i] ? { ...s, nodes: thinNodes(s.nodes, budgets[i], !!s.closed) } : s
+		);
 		const after = next.reduce((n, s) => n + (Array.isArray(s?.nodes) ? s.nodes.length : 0), 0);
 		simplified.push({ name: it.name ?? '', before: total, after });
 		return { ...it, params: { ...it.params, paths: next } };

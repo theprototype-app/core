@@ -109,12 +109,12 @@ describe('play-join-answer-reachable: a join waits while I play a scene that is 
 		isVRMode.set(false);
 	});
 	it('nobody waiting: no menu (Escape leaves Play, as in 1.89)', () => {
-		isLocked.set(true);
+		isLocked.set(/** @type {any} */ (true));
 		expect(shellMenuAvailable()).toBe(false);
-		isLocked.set(false);
+		isLocked.set(/** @type {any} */ (false));
 	});
 	it('a card waits: the short menu is offered (Resume, Join requests, Back to editor) and stays while open', () => {
-		isLocked.set(true);
+		isLocked.set(/** @type {any} */ (true));
 		pendingApprovals.set(/** @type {any} */ ([{ peerId: 'abcdef123' }]));
 		expect(shellJoinsOnly()).toBe(true);
 		expect(openShellMenu('main')).toBe(true);
@@ -125,12 +125,12 @@ describe('play-join-answer-reachable: a join waits while I play a scene that is 
 		expect(shellMenuItems().map((i) => i.id)).toEqual(['resume', 'editor']);
 		closeShellMenu();
 		expect(shellMenuAvailable()).toBe(false);
-		isLocked.set(false);
+		isLocked.set(/** @type {any} */ (false));
 	});
 	it('never in a headset (its own approve card), never outside Play, never as a joiner', () => {
 		pendingApprovals.set(/** @type {any} */ ([{ peerId: 'abcdef123' }]));
 		expect(shellJoinsOnly()).toBe(false);
-		isLocked.set(true);
+		isLocked.set(/** @type {any} */ (true));
 		isVRMode.set(true);
 		expect(shellJoinsOnly()).toBe(false);
 		isVRMode.set(false);
@@ -138,7 +138,7 @@ describe('play-join-answer-reachable: a join waits while I play a scene that is 
 		sessionHost.set(/** @type {any} */ ('host-peer'));
 		expect(shellJoinsOnly()).toBe(false);
 		sessionHost.set(null);
-		isLocked.set(false);
+		isLocked.set(/** @type {any} */ (false));
 	});
 });
 

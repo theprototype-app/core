@@ -25,6 +25,10 @@
 - A long press on a gizmo handle stays the handle's: the viewport menu no longer opens over it. <!-- gizmo-handle-long-press (#803) -->
 - Settings: the Gizmo card moved from Scene to Controls.
 
+### Your AI app
+- The AI window's card works for any AI app: Claude, ChatGPT, Gemini CLI, VS Code and Cursor share one set of steps, with a pick for how each app adds theprototype. <!-- mac-connect-any-ai (#777) -->
+- The card is now an AI building switch for this tab. With two tabs, the one you switch on says the AI builds elsewhere and offers Use this tab, and the tab you left says so (no more dialog). Settings > AI has the same switch. <!-- ai-window-wording (#816) -->
+
 ### Files and sharing
 - Explorer says who shared a file, and asks before downloading file types that can run code. <!-- #796 -->
 

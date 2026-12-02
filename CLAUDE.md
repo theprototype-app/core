@@ -825,6 +825,21 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   in battery.json); at about 2 fps a pose trailing a contact by over 400 ms is not counted (use a pc slot). AI: no tool
   change. Suites: vitest `playGuestGate`, `playGuestSeam`, `peerRateGate`; e2e `play-viewer-plays` (host, viewer, a
   third editor).
+- `components/menu/ConnectClaude.svelte` + `src/lib/connector/connector.js` / `connectorStore.js` (mac-connect-any-ai
+  #777, ai-window-wording #816) — THE AI WINDOW'S CARD IS AN "AI BUILDING" SWITCH FOR THIS TAB, FOR ANY AI APP. One set
+  of steps with an app pick (the public links live in `connectorLinks.js`); the same kit Toggle sits in Settings > AI
+  (`ConnectedAppsSettings.svelte`, `#connected-apps-switch`). ONE TAB PER ACCOUNT: a second tab switched on stays off and
+  says 'On in another tab. The AI builds there.' + [Use this tab]; that press is the person's confirm and the tab left
+  says 'Moved to another tab' (no dialog). THE PRESS IS ONE-SHOT (`takeOverAt`): it answers ONE replace question of its
+  own attempt, is cleared when the attempt ends (connected / idle / closed / error) and on Disconnect, and is never older
+  than `TAKE_OVER_MS` (30 s); the plain switch never takes over. Before a grant the line reads 'On in this tab · waiting
+  for your AI app' (`onRest`). TIER NEVER: the switch, its `<label data-tree-skip>` and the whole card are no ui_tree
+  node, and `uiTree.refusedHere(el, root)` (skipped / own facts / an ANCESTOR with a refused id) is asked by `point_at`
+  and the guide-mark resolver, so a node moved INTO the card is refused too. THE AI'S INSTRUCTIONS
+  (`tools/agent/src/catalog.js`) say 'turn on AI building'; `catalog.test` asserts the phrase and the Worker's own words
+  (cloud worker-mcp) must equal it. The `connector-*` suites connect through `tests/e2e/connectorFake.cjs`. Suites:
+  vitest `connectorTakeOver`, `connectorAppName`, `uiTree108`; e2e `connector-ai-building` (two tabs, the N6 sizes),
+  `connector-window`, `connector-relay`, `connector-ui-tree-108` (2c).
 - `src/lib/inviteLimits.js` (71 AS4, PURE: imports only inviteCore) + `peerModeration.blockToast` /
   `requireApproval` (71 AS3) — ROOMS YOU CAN TRUST. INVITES: <= 20 live per host device and <= 10 minted per 10 min
   (`mintVerdict`; the window counts MINTS in `tp:inviteMints`, never records, or mint-forget-mint walks past it);

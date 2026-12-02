@@ -119,6 +119,8 @@ describe('a returning link', () => {
 		guest.rj.opened(guest.conn, () => seen.push('open'));
 		other.rj.opened(other.conn, () => {});
 		ends['b0b0b'].deliver({ type: 'objects' });
+		// 190-int: the refusal is async too (a fixed 20 ms missed it once in a loaded gates run)
+		await settleUntil(() => seen.length > 0);
 		await settle();
 		expect(seen).toEqual(['fail proof']);
 		expect(guest.applied).toEqual([]);

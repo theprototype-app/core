@@ -210,12 +210,12 @@ h.run(async () => {
 			window.__tp.test.v1.toastsInDrawerOnly.set(true);
 			window.__tp.test.v1.aiAssistantHidden.set('');
 		});
-		const b = P.page.locator('#connect-claude-switch');
+		const b = P.page.locator('#connect-claude .cc-switch');
 		await b.waitFor({ state: 'visible', timeout: 15000 }).catch(() => {});
 		const box = await b.boundingBox();
 		// pressable = the button itself is what a tap at its centre reaches (nothing parked over it)
 		const hit = box
-			? await P.page.evaluate(([x, y]) => !!document.elementFromPoint(x, y)?.closest('#connect-claude-switch'), [box.x + box.width / 2, box.y + box.height / 2])
+			? await P.page.evaluate(([x, y]) => !!document.elementFromPoint(x, y)?.closest('#connect-claude .cc-switch'), [box.x + box.width / 2, box.y + box.height / 2])
 			: false;
 		h.check(!!box && box.x >= 0 && box.x + box.width <= viewport.width && box.height >= 32 && hit, `N6 ${name}: Connect Claude is on screen and pressable (${JSON.stringify(box)}, hit ${hit})`);
 		await P.page.screenshot({ path: require('path').join(process.env.E2E_OUT || 'test-results/86-b', `n6-${name}.png`) }).catch(() => {});

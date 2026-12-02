@@ -624,7 +624,9 @@ async function createMeshTool(args) {
 // 107b-small (S1): the toolbox's Loop cut, Bridge, Solidify (on the picked faces) and its Symmetry / Cleanup rows (WHOLE
 // mesh: no select needed), through faceEdit.meshOpOnObject
 const REGION_MESH_OPS = ['loop_cut', 'bridge', 'solidify'];
-const WHOLE_OPS = ['symmetrize', 'merge', 'recalc_normals', 'triangulate', 'quads'];
+const WHOLE_OPS = ['symmetrize', 'merge', 'recalc_normals', 'triangulate', 'quads', 'shading']; // 110-defects (10): shading
+/** 110-defects (10): primitives drawn with smooth normals that an edit leaves faceted */
+const ROUND_TYPES = ['Sphere', 'Cylinder', 'Cone', 'Torus', 'TorusKnot', 'Capsule', 'Lathe', 'Tube'];
 const FACE_OPS = ['extrude', 'inset', 'move', 'bevel', 'subdivide', 'subdivide_smooth', 'bisect', 'delete', 'flip', ...REGION_MESH_OPS, ...WHOLE_OPS];
 const VERTEX_OPS = ['weld', 'smooth', 'dissolve', 'bevel', 'delete', 'connect', 'create_face', 'move'];
 
@@ -799,6 +801,8 @@ async function editMeshTool(args) {
 	const done = [];
 	/** @type {number[] | null} the triangles the last face op left selected */
 	let carry = null;
+	/** @type {boolean | null} 110-defects (10): the shading a `shading` op asked for */
+	let shade = null;
 	/** a failed op takes the WHOLE call back (107): never ok:false with a changed mesh @param {string} error */
 	const fail = (error) => failed(uuid, done, error, done.length ? rollbackTo(mark) : true);
 	for (let i = 0; i < ops.length; i++) {
@@ -809,6 +813,13 @@ async function editMeshTool(args) {
 		// inset's inner face), like Edit Mesh — with or without a top-level select; otherwise the select is read again
 		const live = objectOf(uuid) ?? object;
 		// 107b-small: a whole-mesh op needs no selection (and leaves none to go on with)
+		// 110-defects (10): the person's Smooth shading button, applied once the whole call has gone through
+		if (op.op === 'shading') {
+			if (typeof op.smooth !== 'boolean') return fail('ops[' + i + '] shading: smooth true (rounded) or false (flat facets)');
+			shade = op.smooth;
+			done.push({ op: 'shading', smooth: op.smooth });
+			continue;
+		}
 		if (WHOLE_OPS.includes(op.op)) {
 			const res = runOp(fe, uuid, live, 'faces', op, [], []);
 			if (typeof res === 'string') return fail('ops[' + i + '] ' + res);
@@ -827,8 +838,31 @@ async function editMeshTool(args) {
 		carry = res?.kept ?? null;
 		done.push({ op: op.op, [mode]: picked.length, ...(carried ? { on: 'previous' } : {}), ...(res?.note ? { note: res.note } : {}) });
 	}
-	const after = fe.facePartitionOf(objectOf(uuid).geometry);
-	return { updated: [{ uuid, ok: true, ops: done, triangles: after.tris.length, trianglesBefore, faces: after.partition.length }] };
+	const edited = objectOf(uuid);
+	if (shade !== null) setShading(fe, edited, shade);
+	const after = fe.facePartitionOf(edited.geometry);
+	// 110-defects (10): a round primitive draws faceted after an edit unless its shading is smooth: say how to round it
+	const faceted = shade === null && edited.userData?.shading !== 'smooth' && ROUND_TYPES.includes(edited.userData?.geometryParams?.gtype);
+	return {
+		updated: [{ uuid, ok: true, ops: done, triangles: after.tris.length, trianglesBefore, faces: after.partition.length }],
+		...(faceted ? { note: 'it draws with flat facets now; ops [{op: "shading", smooth: true}] rounds it again' } : {})
+	};
+}
+
+/**
+ * 110-defects (10): smooth or flat shading on a mesh, as Edit Mesh's Smooth shading button does it (faceEdit
+ * setShadingSmooth): userData.shading (kept through every geometry swap, saved), the normals, one peer message.
+ * @param {any} fe the faceEdit module @param {any} object @param {boolean} smooth
+ */
+function setShading(fe, object, smooth) {
+	object.userData.shading = smooth ? 'smooth' : 'flat';
+	object.geometry.computeVertexNormals();
+	if (smooth) fe.smoothWeldedNormals(object.geometry);
+	object.geometry.attributes.normal.needsUpdate = true;
+	/** @type {any} */
+	const peer = get(peers);
+	if (peer) peer.send({ type: 'objectParameters', parameter: 'shading', uuid: object.uuid, shading: object.userData.shading });
+	pokeScene();
 }
 
 /**
@@ -1445,7 +1479,7 @@ export const GEOMETRY_AI_TOOLS = [
 		function: {
 			name: 'edit_mesh',
 			description:
-				'Model an existing mesh like Edit Mesh does: run ops on a selection of its faces or vertices. Face ops: extrude {distance}, inset {amount 0-1}, move {distance} along the normal, bevel {width, segments, profile}, subdivide (each quad into four, flat), subdivide_smooth {levels 1-3} (Catmull-Clark: rounds the picked faces off, an open border keeps its line; select all to smooth the whole mesh), bisect {point, normal, clear: inner|outer, fill} (cut the picked faces, or all of them, with a plane in the object\'s local coordinates (as the preview reports them); clear removes the side behind the normal (inner) or in front (outer), fill closes the cut), delete, flip, loop_cut {cuts 1-20, amount = where one cut sits 0-1, across} (a loop through the picked quad; across = the other way; the new loop stays selected), bridge {cuts 0-20, twist, invert} (two separate picked pieces joined by a tunnel), solidify {distance} (the picked surface gets a back that far in, - = out). Whole mesh, no select needed: symmetrize {axis x|y|z, keep + | -} (mirror one half onto the other), merge {distance} (vertices closer than that, default 0.001 m), recalc_normals (point every shell outward), triangulate, quads (pair triangles into quads). Vertex ops: weld (to their centre), move {offset [x,y,z]}, smooth {factor, iterations}, dissolve, bevel {width}, delete, connect (2 vertices), create_face (3-4 vertices). An op without its own select goes on with what the previous face op left selected (after extrude / inset / move / flip: the cap, the inset\'s inner face), like Edit Mesh; otherwise the select is read again on the mesh as it is at that op (indices too). Call with ops: [] first to preview faces / vertices (index, normal, centre). Afterwards the object counts as hand-edited (set_geometry then needs force). One undo step per call, all or nothing: when an op fails, the ops before it are taken back and the mesh is as it was.',
+				'Model an existing mesh like Edit Mesh does: run ops on a selection of its faces or vertices. Face ops: extrude {distance}, inset {amount 0-1}, move {distance} along the normal, bevel {width, segments, profile}, subdivide (each quad into four, flat), subdivide_smooth {levels 1-3} (Catmull-Clark: rounds the picked faces off, an open border keeps its line; select all to smooth the whole mesh), bisect {point, normal, clear: inner|outer, fill} (cut the picked faces, or all of them, with a plane in the object\'s local coordinates (as the preview reports them); clear removes the side behind the normal (inner) or in front (outer), fill closes the cut), delete, flip, loop_cut {cuts 1-20, amount = where one cut sits 0-1, across} (a loop through the picked quad; across = the other way; the new loop stays selected), bridge {cuts 0-20, twist, invert} (two separate picked pieces joined by a tunnel), solidify {distance} (the picked surface gets a back that far in, - = out). Whole mesh, no select needed: symmetrize {axis x|y|z, keep + | -} (mirror one half onto the other), merge {distance} (vertices closer than that, default 0.001 m), recalc_normals (point every shell outward), triangulate, quads (pair triangles into quads), shading {smooth} (true = rounded, false = flat facets). Vertex ops: weld (to their centre), move {offset [x,y,z]}, smooth {factor, iterations}, dissolve, bevel {width}, delete, connect (2 vertices), create_face (3-4 vertices). An op without its own select goes on with what the previous face op left selected (after extrude / inset / move / flip: the cap, the inset\'s inner face), like Edit Mesh; otherwise the select is read again on the mesh as it is at that op (indices too). Call with ops: [] first to preview faces / vertices (index, normal, centre). Afterwards the object counts as hand-edited (set_geometry then needs force). One undo step per call, all or nothing: when an op fails, the ops before it are taken back and the mesh is as it was.',
 			parameters: {
 				type: 'object',
 				properties: {

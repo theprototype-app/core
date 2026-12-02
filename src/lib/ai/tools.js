@@ -589,6 +589,17 @@ async function applyAiMaterialParams(uuid, params) {
 }
 
 /**
+ * 110-defects (5): create_* and update_objects take radians, key_object / edit_clip / show take degrees; a value past a
+ * full turn here is almost always degrees sent to a radians field. It still applies (a turn may be meant): it says so.
+ * @param {any} rotation @returns {string | null}
+ */
+export function degreesWarning(rotation) {
+	if (!Array.isArray(rotation) || !rotation.some((v) => typeof v === 'number' && Math.abs(v) > 2 * Math.PI + 1e-3)) return null;
+	const v = rotation.find((n) => typeof n === 'number' && Math.abs(n) > 2 * Math.PI + 1e-3);
+	return 'rotation is in RADIANS here (' + v + ' is more than a full turn; if you meant ' + v + ' degrees, send ' + Math.round(((v * Math.PI) / 180) * 10000) / 10000 + '). key_object, edit_clip and show take degrees';
+}
+
+/**
  * mcp-shapes: turn an object so its local +Z axis (its front) points at a world point or at another object, +Y kept
  * up — three's lookAt, through the transform path (one move, one undo entry; an object with a pivot turns about it).
  * @param {any} object @param {any} target [x, y, z] world, or a uuid @param {any} [front] the local front axis (default +z)
@@ -751,6 +762,8 @@ function createOne(spec, extraTypes = /** @type {string[]} */ ([])) {
 	// 85b S2-S4: at a ping / backed onto its surface / standing on the floor / facing a person
 	const place = placeObject(created, spec, applyAiTransform);
 	warnings.push(...place.warnings);
+	const degWarn = degreesWarning(spec.rotation); // 110-defects (5)
+	if (degWarn) warnings.push(degWarn);
 	// 85b S5: never inside a headset wearer — the object goes again and the call says why
 	const clash = comfortRefusal(created);
 	if (clash) {
@@ -958,6 +971,8 @@ async function updateOne(spec) {
 		return { uuid, ok: false, errors: [...errors, clash + ' (it was put back)'] };
 	}
 	const extra = { ...(place.placed ? { placed: place.placed } : {}), ...(unitsOf.units ? { units: unitsOf.units } : {}), ...(made ? { made } : {}), ...(setNow && Object.keys(setNow).length ? { set: setNow } : {}), ...setExtra };
+	const degWarn = degreesWarning(spec.rotation); // 110-defects (5): applied, and said
+	if (degWarn) Object.assign(extra, { warning: degWarn });
 	return errors.length ? { uuid, ok: false, errors, ...extra } : { uuid, ok: true, ...extra };
 }
 

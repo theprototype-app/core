@@ -19,6 +19,8 @@ export const READ_ONLY_TOOLS = new Set(['list_scene', 'describe_node_types', 'wh
 
 /** Longest waitForEdit (ms). */
 export const MAX_WAIT_MS = 10 * 60 * 1000;
+/** 110-defects (9): how long after our own edit a change naming nobody else counts as that edit (ms) */
+const SELF_SETTLE_MS = 2000;
 /** Default waitForEdit (ms). */
 export const DEFAULT_WAIT_MS = 30 * 1000;
 /** An offer nobody answered is dropped after this long (ms). */
@@ -224,6 +226,8 @@ export function createAgentCore(deps) {
 	let queue = Promise.resolve();
 	/** > 0 while our own exec runs: its edits must not wake our own waitForEdit */
 	let selfEditing = 0;
+	/** 110-defects (9): when our own last edit ended; a scene change a beat later is most likely its echo */
+	let selfEndedAt = -Infinity;
 
 	/** @param {any} name @param {any} args */
 	function resolved(name, args) {
@@ -299,7 +303,10 @@ export function createAgentCore(deps) {
 				}
 				// the scene-change signal can land a beat after the call (a store poke, a debounced
 				// subscriber); hold the self-edit window open one more turn of the loop
-				setTimer(() => selfEditing--, 0);
+				setTimer(() => {
+					selfEditing--;
+					selfEndedAt = now();
+				}, 0);
 			}
 		}
 	}
@@ -431,7 +438,7 @@ export function createAgentCore(deps) {
 			let done = false;
 			/** @type {() => void} */
 			let off = () => {};
-			const timer = setTimer(() => finish({ changed: false, timedOut: true }), ms);
+			let timer = setTimer(() => finish({ changed: false, timedOut: true }), ms);
 			/** @param {any} result */
 			function finish(result) {
 				if (done) return;
@@ -444,22 +451,34 @@ export function createAgentCore(deps) {
 				// 107b H1: say who changed what — a beat later, so the edit that woke us is in the log
 				setTimer(() => {
 					const list = changesSince(startedAt - 1, call);
+					// 110-defects (9): a scene change right after our OWN edit that names nobody else is that edit landing
+					// (a store poke, a peer's echo): keep waiting instead of answering at once with our own change
+					if (!list.length && !result.ping && now() - selfEndedAt < SELF_SETTLE_MS && now() - startedAt < ms) return rearm();
 					resolve(list.length ? { ...result, by: list[0].by, what: list[0].what, changes: list } : result);
 				}, 30);
 			}
-			let primed = false;
-			const offScene = deps.onSceneChange(() => {
-				// a store subscription calls back once on subscribe — that is not a change
-				if (!primed) return;
-				if (selfEditing > 0) return;
-				finish({ changed: true, at: now() });
-			});
-			const offPing = deps.onPing?.((ping) => finish({ changed: true, at: now(), ping })) ?? (() => {});
-			off = () => {
-				offScene();
-				offPing();
-			};
-			primed = true;
+			function listen() {
+				let primed = false;
+				const offScene = deps.onSceneChange(() => {
+					// a store subscription calls back once on subscribe — that is not a change
+					if (!primed) return;
+					if (selfEditing > 0) return;
+					finish({ changed: true, at: now() });
+				});
+				const offPing = deps.onPing?.((ping) => finish({ changed: true, at: now(), ping })) ?? (() => {});
+				off = () => {
+					offScene();
+					offPing();
+				};
+				primed = true;
+			}
+			/** 110-defects (9): listen again for the rest of the wait */
+			function rearm() {
+				done = false;
+				timer = setTimer(() => finish({ changed: false, timedOut: true }), Math.max(0, ms - (now() - startedAt)));
+				listen();
+			}
+			listen();
 		});
 	}
 

@@ -443,6 +443,7 @@
 		"agent-runtime": "agent",
 		"agent-scene": "agent",
 		"agent-shapes": "agent",
+		"agent-defects-110": "agent",
 		"agent-world": "agent",
 		"import-file": "agent"
 	},
@@ -473,6 +474,7 @@
 		"agent-runtime": 59,
 		"agent-scene": 240,
 		"agent-shapes": 25,
+		"agent-defects-110": 25,
 		"agent-travel": 240,
 		"agent-world": 57,
 		"walk-65": 90,
@@ -1318,6 +1320,7 @@
 		"agent-runtime": false,
 		"agent-scene": false,
 		"agent-shapes": false,
+		"agent-defects-110": false,
 		"agent-travel": false,
 		"agent-world": false,
 		"ai-connection": false,

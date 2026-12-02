@@ -64,9 +64,19 @@ h.run(async () => {
 		window.__tp.test.v1.settingsSection.set('ai');
 		window.__tp.test.v1.settingsOpen.set(true);
 	});
-	await A.page.waitForTimeout(400);
-	// 59 T4: the 'ai' deep link lands on Tools & connections, the provider is a Chat providers row
-	h.check(await A.page.locator('#settings-main [data-tool-section="chat"]').first().isVisible(), 'Settings -> Tools & connections renders the Chat providers section');
+	// 59 T4: the 'ai' deep link lands on Tools & connections, the provider is a Chat providers row. Settings loads
+	// ToolsHub in a lazy chunk on its first open (Settings.svelte), so WAIT for the section; a fixed 400 ms read it
+	// before the chunk landed on a loaded slot (red 11/1 on v1.89.0 untouched: the test, sweep-2). A red says what was there.
+	const chat = A.page.locator('#settings-main [data-tool-section="chat"]').first();
+	const shown = await chat.waitFor({ state: 'visible', timeout: 20000 }).then(() => true, () => false);
+	const there = shown
+		? ''
+		: await A.page.evaluate(() => ({
+				main: !!document.querySelector('#settings-main'),
+				sections: [...document.querySelectorAll('#settings-main [data-tool-section]')].map((e) => e.getAttribute('data-tool-section')),
+				heading: document.querySelector('#settings-main h2, #settings-main h3')?.textContent?.trim() ?? null
+			}));
+	h.check(shown, `Settings -> Tools & connections renders the Chat providers section${shown ? '' : ' (after 20 s: ' + JSON.stringify(there) + ')'}`);
 	await A.page.evaluate(() => window.__tp.test.v1.settingsOpen.set(false));
 	await A.page.waitForTimeout(200);
 	// The pill is rendered by AiAssistant.svelte from its OWN static import of the

@@ -230,8 +230,10 @@ h.run(async () => {
 		},
 		drag: async (p) => {
 			await touch('touchStart', p[0], p[1]);
-			for (let i = 1; i <= 10; i++) {
-				await touch('touchMove', p[0] + i * 6, p[1] + i * 0.4);
+			// the FIRST move goes 12 px: under 10 px the app reads the touch as a tap (claude:9, 1891-int), and a
+			// loaded slot can drop the later moves, so the drag must be a drag from its first step
+			for (let i = 1; i <= 9; i++) {
+				await touch('touchMove', p[0] + 12 + (i - 1) * 6, p[1] + i * 0.4);
 				await Q.waitForTimeout(30);
 			}
 			await touch('touchEnd');

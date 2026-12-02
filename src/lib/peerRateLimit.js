@@ -52,7 +52,16 @@ export function createRateLimiter(now = Date.now) {
 		take(peerId, type, preset, msg) {
 			const limits = RATE_PRESETS[preset];
 			const kind = limits ? rateKind(type, msg) : null;
-			if (!limits || !kind) return 'ok';
+			return this.takeKind(peerId, kind, preset);
+		},
+		/**
+		 * Spend one token of a NAMED bucket (a caller that counts something the type table does not).
+		 * @param {string} peerId @param {'edit'|'chat'|null} kind @param {string} preset
+		 * @returns {'ok'|'edit'|'chat'}
+		 */
+		takeKind(peerId, kind, preset) {
+			const limits = RATE_PRESETS[preset];
+			if (!limits || !kind || !limits[kind]) return 'ok';
 			const { burst, perSec } = limits[kind];
 			let row = peers.get(peerId);
 			if (!row) {

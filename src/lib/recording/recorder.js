@@ -165,6 +165,7 @@ export function planPose(prefs) {
  * @returns {() => void}
  */
 export function takeOverScene(prefs, out) {
+	const driver = recordingDriver(); // boot-diet-191: the driver lives in recordingStores.js
 	const camera = /** @type {any} */ (get(globalCamera));
 	const controls = /** @type {any} */ (get(orbitControls));
 	const dom = /** @type {HTMLCanvasElement} */ (/** @type {any} */ (get(globalRenderer)).domElement);
@@ -174,18 +175,18 @@ export function takeOverScene(prefs, out) {
 		target: controls.target.clone(),
 		fov: camera.fov,
 		enabled: controls.enabled,
-		dpr: recordingDriver() ? recordingDriver().getDpr() : 0,
+		dpr: driver ? driver.getDpr() : 0,
 		markers: markersAreHidden()
 	};
 	controls.enabled = false;
 	cameraClaim.update((n) => n + 1);
 	/** @type {number | null} */
 	let boostedDpr = null;
-	if (recordingDriver()) {
+	if (driver) {
 		const boost = dprBoost({ w: dom.clientWidth, h: dom.clientHeight }, saved.dpr || window.devicePixelRatio || 1, out);
 		if (boost > 1.001) {
 			boostedDpr = (saved.dpr || window.devicePixelRatio || 1) * boost;
-			recordingDriver().setDpr(boostedDpr);
+			driver.setDpr(boostedDpr);
 		}
 	}
 	if (prefs.hideHelpers) {
@@ -216,7 +217,8 @@ export function takeOverScene(prefs, out) {
 			ctl.update?.();
 		}
 		// put the pixel ratio back only if nothing else (the quality governor) moved it meanwhile
-		if (recordingDriver() && boostedDpr !== null && Math.abs(recordingDriver().getDpr() - boostedDpr) < 1e-6) recordingDriver().setDpr(saved.dpr);
+		const drvNow = recordingDriver(); // the driver at restore time, as before
+		if (drvNow && boostedDpr !== null && Math.abs(drvNow.getDpr() - boostedDpr) < 1e-6) drvNow.setDpr(saved.dpr);
 		if (prefs.hideHelpers) {
 			recordingClean.set(false);
 			setMarkersHidden(saved.markers);
@@ -591,7 +593,8 @@ function abort(reason) {
 
 /** Cancel the running recording; nothing is saved. */
 export function cancelRecording() {
-	if (frameHooksNow()) return frameHooksNow().cancel();
+	const hooks = frameHooksNow();
+	if (hooks) return hooks.cancel();
 	// 65: an export still loading its encoder has no session yet — going idle is what tells it to stop
 	if (!session) return recordingState.set({ ...IDLE_RECORDING });
 	abort('');

@@ -817,6 +817,9 @@ export const DEBUG_HOOKS = [
 	['dialogueTools', () => import('./ai/dialogueTools.js')]
 ];
 
+/** boot-diet-191: rows `debugFirstUse` = 'cold' leaves unloaded, so their real first use runs (tests/e2e/first-use-191) */
+const COLD_191 = new Set(['underlayGizmo', 'underlayEdit', 'underlayPose', 'uvEditor', 'recording', 'videoExport']);
+
 /** Load every row and publish `window.__stores` + the 101 F5 facade `window.__tp.test.v1` over it
  * (the facade forwards to this same live object, so a later registerDebugHook shows on both).
  * @param {{play?: boolean}} [opts] play = the player page (PlayApp): it has no dock editors to preload
@@ -829,7 +832,8 @@ export function installDebugHooks(opts = {}) {
 	// null), so a suite drives their REAL first use on a test page with peers connected (tests/e2e/menu-on-demand)
 	const cold = safeStorage.getItem('debugFirstUse') === 'cold';
 	/** @param {string} name */
-	const skipCold = (name) => cold && (name === 'objectMenu' || (/^vector/.test(name) && name !== 'vectorGate'));
+	// boot-diet-191: + the modules that load on first use since 1.91 (tests/e2e/first-use-191)
+	const skipCold = (name) => cold && (name === 'objectMenu' || COLD_191.has(name) || (/^vector/.test(name) && name !== 'vectorGate'));
 	return Promise.all([
 		Promise.all(DEBUG_HOOKS.map(([name, load]) => (skipCold(name) ? null : load()))),
 		import('./testFacade.js'),

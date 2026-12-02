@@ -212,7 +212,11 @@ describe('the .txt rule', () => {
 
 describe('when a download asks', () => {
 	it('a file from somebody else with an ACTIVE name asks', () => {
-		for (const ext of ACTIVE) expect(downloadAsks(theirs('x.' + ext), kindOf('x.' + ext)), ext).toBe(true);
+		// a peer's record of the kind its name claims (81 X2 made .svg a kind of its own, `svg`; the rest are text)
+		for (const ext of ACTIVE) expect(downloadAsks(theirs('x.' + ext, { kind: kindOf('x.' + ext) ?? 'text' }), kindOf('x.' + ext)), ext).toBe(true);
+		// 191-int: a peer's TEXT record named .svg (not the sanitiser's bytes) is written as .svg.txt, so it runs nothing and does not ask
+		expect(downloadName(theirs('x.svg'), kindOf('x.svg'))).toBe('x.svg.txt');
+		expect(downloadAsks(theirs('x.svg'), kindOf('x.svg'))).toBe(false);
 		expect(downloadAsks(mine('x.html', { sharedBy: bob }), null)).toBe(true);
 		expect(downloadAsks({ remoteItem: true, name: 'x.exe', owner: bob }, null)).toBe(true);
 	});

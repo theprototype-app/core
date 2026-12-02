@@ -1,4 +1,5 @@
 import { get } from 'svelte/store';
+import { isStartPointObject } from './playStart';
 import { objectsGroup, lockedObjects } from '../stores/sceneStore';
 import { mutedFlowObjects, graphOf } from '../stores/flowStore';
 import { renamingObject } from '../stores/appStore';
@@ -345,7 +346,7 @@ export function buildObjectMenuItems(uuid, opts = {}) {
 			action: () => (multi ? applySelectionSet(targets, true) : selectObject(uuid, true))
 		},
 		// play-start-choice: a start point (an object marked as one) plays one round from itself, on this device only
-		...(!multi && object?.userData?.spawnPoint === true
+		...(!multi && isStartPointObject(object)
 			? [
 					{
 						label: 'Play from this start',

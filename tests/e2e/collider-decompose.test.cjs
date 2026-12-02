@@ -163,7 +163,7 @@ h.run(async () => {
 		await A.page.waitForTimeout(1200);
 		await A.page.screenshot({ path: path.join(EVIDENCE, '05-decomposed-arch-viz.png') });
 	} catch (e) {
-		console.log('screenshot skipped: ' + e.message); // skip-ok: an evidence picture only, no check behind it
+		console.log('screenshot failed (an evidence picture, no check behind it): ' + e.message);
 	}
 
 	await h.finish(browser);

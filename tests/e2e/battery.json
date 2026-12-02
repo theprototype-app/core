@@ -1282,6 +1282,8 @@
 		"built-also": ["ao-on-demand","dock-on-demand","face-edit-on-demand","sky-cdn"],
 		"compat": {
 			"old-peer-rejoin": {"OLD_APP_URL": "previous"},
+			"node-file-minor3": {"OLD_APP_URL": "previous", "also": true},
+			"shadow-sync-106": {"OLD_APP_URL": "previous", "also": true},
 			"connector-faces-107b": {"OLD_APP_URL": "previous", "also": true},
 			"connector-props-scene": {"OLD_APP_URL": "previous", "also": true},
 			"connector-shaders-108": {"OLD_APP_URL": "previous", "BASE_APP_URL": "previous", "also": true},

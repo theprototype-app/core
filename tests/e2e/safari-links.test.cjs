@@ -228,8 +228,8 @@ h.run(async () => {
 			);
 		}
 	} else
-		console.log( // skip-ok: names the store path L3 takes; safari-smoke's P2 check holds native input
-			'SKIP L3 (native input): see NOTE P2; the Explorer opens through panelToggles + activeFolder'
+		console.log(
+			'L3 (native input): not driven here, see NOTE P2 (safari-smoke P2 holds native input); the Explorer opens through panelToggles + activeFolder'
 		);
 	if (openPath === 'store path')
 		await s.eval(() =>

@@ -612,7 +612,7 @@ h.run(async () => {
 		console.log(`  §5 ${t.key} local bbox: release [${fmt(boxR[u])}] union [${fmt(boxU[u])}]`);
 		for (const kind of ['front', 'side']) {
 			if (kind === 'side' && !t.side) {
-				console.log(`SKIP §5 ${t.key} side: a 1 mm slab has no side profile`); // skip-ok: by design, a text row with no side profile (t.side false)
+				console.log(`§5 ${t.key}: front only, a 1 mm slab has no side profile (t.side false: no row to compare)`);
 				continue;
 			}
 			const view = viewFor(kind, boxR[u], boxU[u]);

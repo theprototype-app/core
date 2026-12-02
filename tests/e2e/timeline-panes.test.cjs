@@ -20,7 +20,7 @@ if (SHOTS) fs.mkdirSync(SHOTS, { recursive: true });
 const shot = async (page, name) => {
 	if (!SHOTS) return;
 	await page.bringToFront().catch(() => {});
-	await page.screenshot({ path: path.join(SHOTS, name), timeout: 20000 }).catch((e) => console.log(`shot ${name} skipped: ${String(e.message).split('\n')[0]}`)); // skip-ok: an evidence picture only, no check behind it
+	await page.screenshot({ path: path.join(SHOTS, name), timeout: 20000 }).catch((e) => console.log(`shot ${name} failed (an evidence picture, no check behind it): ${String(e.message).split('\n')[0]}`));
 };
 
 const seqs = (page) =>

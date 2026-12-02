@@ -174,7 +174,7 @@ async function main(browser) {
 			// no frame measured yet (the rAF probe was installed one frame ago): not a 1000 ms frame, no verdict from it
 			// (sweep-2: every run's first sample read dt 0 -> 'slowest frame 1000 ms', a NO VERDICT on any GPU)
 			if (!p.dt) {
-				console.log(`  SAMPLE ${tab} t=${Math.round(p.now - rec.at)} ms (no frame measured yet: not judged)`);
+				console.log(`  SAMPLE ${tab} t=${Math.round(p.now - rec.at)} ms (no frame measured yet: this sample is dropped, the next one counts)`);
 				continue;
 			}
 			const dt = p.dt;

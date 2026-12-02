@@ -1,11 +1,14 @@
 // 2.0-n3c step 4/5 (roadmap 2.0 N4a, formatMinor 3): what the scene file now carries — custom node
 // definitions, a per-node `v`, the Convert to code marker — through a REAL reload (autosave), a .tpscene load
-// into a live room, the phone node sheet.
+// into a live room, the phone node sheet, and (OLD_APP_URL = the previous release, the compat pass) an older build
+// opening the newer file.
 //
 // The bug this reproduces first: customNodeDefs had no save path, so a scene reloaded alone kept its custom
 // node instances and lost what they run (no sockets, nothing evaluated).
 //
-// (§5, the v1.67.1 older-build read, was deleted in mac-skip-is-red-sweep-2: no tier runs a fixed old tag.)
+// §5 runs in the compat pass (desk.compat OLD_APP_URL = previous; claude:9 S3 on #814): the release before the tree
+// opens what this build saves. Before mac-skip-is-red-sweep-2 it pointed at v1.67.1 (N3C_OLD_URL, the release before
+// minor 3); that proof stands in the 1.71 lane's STATUS.
 //
 // Counterfactual (run 2026-11-20, evidence e2e-cf2-autosave-no-defs.log): autosave.js restoring no definitions ->
 // "the custom node's definition comes back after a real reload" and "its instance draws its two sockets again" red
@@ -16,6 +19,7 @@ const fs = require('fs');
 
 const OUT = '/home/deck/.code/lanes-30/after-2.0/2.0-n3c/';
 fs.mkdirSync(OUT, { recursive: true });
+const OLD = process.env.OLD_APP_URL || '';
 
 const DEF = {
 	id: 'wobble-def',
@@ -190,9 +194,50 @@ h.run(async () => {
 	h.check(back === 'math', `tapping it on the phone converts back (${back})`);
 	await h.closePeer(P);
 
-	// §5 (an older build opens the newer file) was DELETED in mac-skip-is-red-sweep-2 (claude:9 ruling 1 Dec): it needed
-	// v1.67.1, the release before minor 3, and every release since 1.71 reads minor 3 itself, so no tier runs it
-	// against the previous release; the v1.67.1 proof stands in the 1.71 lane's STATUS.
+	// --- 5. the previous release opens the file this build saves ---------------------------------
+	console.log('\n=== 5. previous release ===');
+	if (!OLD) h.sectionNotRun('5 the previous release opens the newer file', 'compat', 'OLD_APP_URL is not set (the previous release, served by the compat pass)');
+	else {
+		const ctx = await browser.newContext({ ignoreHTTPSErrors: true });
+		await ctx.addInitScript(() => {
+			localStorage.setItem('debugStores', 'true');
+			localStorage.setItem('hasSeenDisclaimer', 'true');
+			localStorage.setItem('hasSeenWelcome', 'true');
+		});
+		const o = await ctx.newPage();
+		const errors = [];
+		o.on('pageerror', (e) => errors.push(String(e?.message ?? e)));
+		await o.goto(OLD, { waitUntil: 'domcontentloaded', timeout: 120000 });
+		await o.waitForFunction(() => !!(window.__tp?.test?.v1 || window.__stores)?.sessions, null, { timeout: 120000 });
+		const res = await o.evaluate(async (payload) => {
+			const t = window.__tp?.test?.v1 ?? window.__stores;
+			let threw = null;
+			try {
+				await t.sessions.applySession(payload, { backup: false });
+			} catch (e) {
+				threw = String(e?.message ?? e);
+			}
+			await new Promise((r) => setTimeout(r, 3000));
+			let ns;
+			t.flowNodes.subscribe((v) => (ns = v))();
+			let vals;
+			t.flowValues.subscribe((x) => (vals = x))();
+			const m = vals?.m;
+			return {
+				app: document.querySelector('meta[name="app-version"]')?.getAttribute('content') ?? null,
+				threw,
+				nodes: ns.map((n) => n.id + ':' + n.type).sort(),
+				m: m && typeof m === 'object' && m.__handles ? m.__default : m
+			};
+		}, payload);
+		console.log('previous release:', JSON.stringify(res));
+		fs.writeFileSync(OUT + 'minor3-previous-release.json', JSON.stringify({ url: OLD, ...res, errors }, null, 1));
+		h.check(res.threw === null, `the previous release (${res.app}) opens the file this build saves without an error (${res.threw})`);
+		h.check(JSON.stringify(res.nodes) === JSON.stringify(payload.graphs.scene.nodes.map((n) => n.id + ':' + n.type).sort()), 'with every node');
+		h.check(res.m === 12, `and runs the converted Math (${res.m})`);
+		h.check(errors.length === 0, `no page errors there (${JSON.stringify(errors).slice(0, 200)})`);
+		await ctx.close();
+	}
 
 	await h.finish(browser);
 });

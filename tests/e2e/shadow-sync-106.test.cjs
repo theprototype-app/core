@@ -6,11 +6,13 @@
 //   3. a save carries the level (only when it is not Basic), a reload of the joiner rejoins at the same level
 //   4. an old scene (a payload with no level) loads as Basic on both peers
 //   5. view-off: a scene that never asks loads no Soft / Far code and runs no contact pass
-//   (6, the release-before-106 read, was deleted in mac-skip-is-red-sweep-2: no tier runs a pre-1.79 build)
+//   6. (OLD_APP_URL = the PREVIOUS release, served by the compat pass, desk.compat) a file saved here at Far opens
+//      there with no error, the same sky and the same level: the additive-save promise (claude:9 S3 on #814)
 //
 //   APP_URL=https://theprototype.app:7201/ e2e-slot --dev $PWD 7201 -- node tests/e2e/shadow-sync-106.test.cjs
 const h = require('./helpers.cjs');
 
+const OLD_URL = process.env.OLD_APP_URL || '';
 
 /** what a page holds and draws for the shadow level */
 const state = (page) =>
@@ -187,9 +189,32 @@ h.run(async () => {
 			20000
 		);
 
-	// 6 (the release before 106 reads a Far file as Basic) was DELETED in mac-skip-is-red-sweep-2 (claude:9 ruling
-	// 1 Dec): it needed a release before 1.79; the previous release reads Far itself, so no tier runs it.
-
+	// 6: the previous release opens a file saved here (claude:9 S3 on #814: "an older build opens what this build
+	// saves" is the additive-save promise; it runs in the compat pass against the release before the tree)
+	if (!OLD_URL) h.sectionNotRun('6 the previous release opens a Far file saved here', 'compat', 'OLD_APP_URL is not set (the previous release, served by the compat pass)');
+	else {
+		const C = await h.setupPage(browser, 'C');
+		await C.page.goto(OLD_URL, { waitUntil: 'domcontentloaded', timeout: 120000 });
+		await C.page.waitForFunction(() => !!(window.__tp?.test?.v1 ?? window.__stores)?.sessions?.applySession, null, { timeout: 240000 });
+		const res = await C.page.evaluate(async (p) => {
+			const s = window.__tp?.test?.v1 ?? window.__stores;
+			let err = null;
+			try {
+				await s.sessions.applySession(p);
+			} catch (e) {
+				err = String(e && e.message);
+			}
+			let env;
+			s.environment.environment.subscribe((v) => (env = v))();
+			return { err, preset: env.preset, level: env.shadowLevel ?? null, app: document.querySelector('meta[name="app-version"]')?.getAttribute('content') ?? null };
+		}, payload);
+		console.log('previous release:', JSON.stringify(res));
+		h.check(res.err === null, `6. the previous release (${res.app}) opens a file saved here at Far (${res.err ?? 'no error'})`);
+		h.check(res.preset === payload.environment.preset, `6. with the same sky (${res.preset})`);
+		h.check(res.level === 'far', `6. at the same level, Far (${res.level})`);
+		h.check(h.pageErrors(C).length === 0, `6. no page errors there (${JSON.stringify(h.pageErrors(C)).slice(0, 200)})`);
+		await C.ctx.close();
+	}
 
 	h.check(
 		h.pageErrors(A).length === 0 && h.pageErrors(B).length === 0,

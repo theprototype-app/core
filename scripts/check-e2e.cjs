@@ -205,8 +205,11 @@ function scanSkips(text) {
 
 // ---- section-skip -----------------------------------------------------------------------------------------
 const SECTION_SKIP = /(?:console\.(?:log|warn|error|info)|\bcheck)\(\s*(?:true\s*,\s*)?(['"`])[\s(]*(?:SKIP(?:PED)?\b|NO VERDICT\b)/g;
-// the same thing said in lower case inside the line: `console.log('   (3b skipped: set OLD_URL ...)')`
-const SKIPPED_WORDS = /console\.(?:log|warn|error|info)\(\s*(['"`])[^'"`\n]*\bskipped\b/gi;
+// the same thing said anywhere in the line, any case (claude:9 S6 on #814): `console.log('   (3b skipped: set OLD_URL ...)')`,
+// `console.log(\`5 not made: ...\`)`, 'skipping', 'not judged', 'untested', and a fake check `h.check(true, '... untested')`
+const SKIPPED_WORDS = /(?:console\.(?:log|warn|error|info)\(|\bcheck\(\s*true\s*,)[^\n]*?\b(?:skip(?:ped|ping)?|not judged|untested|not made)\b/gi;
+// skip-ok keeps a line only where its comment names who ruled it (claude:9 S5 on #814): `// skip-ok: <why> (claude:9 ruling ...)`
+const RULED = /skip-ok\b[^\n]*(?:claude:\d+|owner|rul(?:ed|ing))/i;
 const SECTION_CALL = /\bsectionNotRun\(\s*(['"`])(?:(?!\1)[^\\]|\\.)*\1\s*,\s*(['"`])([^'"`]*)\2/g;
 /** the tiers h.sectionNotRun knows (read from helpers.cjs, so the two cannot drift) @returns {string[]} */
 function sectionTiers() {
@@ -218,7 +221,8 @@ function scanSections(text, tiers = sectionTiers()) {
 	const s = uncomment(text);
 	const lines = text.split('\n');
 	const lineOf = (/** @type {number} */ i) => s.slice(0, i).split('\n').length;
-	const pragma = (/** @type {number} */ n) => /skip-ok/.test(lines[n - 1] ?? '');
+	// the pragma may sit on the line of the call or (a call split over lines) on the line after it
+	const pragma = (/** @type {number} */ n) => RULED.test(lines[n - 1] ?? '') || (!/\)\s*;?\s*(?:\/\/.*)?$/.test(lines[n - 1] ?? '') && RULED.test(lines[n] ?? ''));
 	for (const m of s.matchAll(SECTION_SKIP)) {
 		const line = lineOf(m.index);
 		if (!pragma(line)) hits.push({ line, what: "a section skip in its own words: use h.sectionNotRun('<what>', '<tier>', why) (a tier that runs it) or h.fixtureMissing('<what>')" });
@@ -268,15 +272,21 @@ function skipSelfTest() {
 		"h.check(true, 'a');\nif (!gpu) h.check(true, `SKIPPED 2-8: the view did not start (${why})`);\n",
 		"else console.log(`  NO VERDICT mid-move: ${n} samples`);\n",
 		"h.sectionNotRun('1.1 the handoff', 'a pc slot', 'slow');\n",
-		"} else console.log('   (3b skipped: set OLD_URL to the newest release)');\n"
+		"} else console.log('   (3b skipped: set OLD_URL to the newest release)');\n",
+		"else console.log(`5 not made: a built app serves no /node_modules`);\n",
+		"if (!gpu) console.log('  row 4: not judged on this host');\n",
+		"console.log(`  ${row} untested (no WebGPU), skipping`);\n",
+		"h.check(true, `row 7 untested: no old build`);\n",
+		"console.log('SKIP: by design'); // skip-ok: a reason, no name\n"
 	];
 	const sGood = [
 		"if (!OLD) h.sectionNotRun('5 an older peer', 'compat', 'OLD_APP_URL is not set');\n",
 		"if (!built) h.sectionNotRun(`0-2 the ${kind} chunk`, 'built');\nif (!t) h.fixtureMissing('TWO_PEER');\n",
-		"console.log('SKIP: by design'); // skip-ok\n"
+		"console.log('SKIP: by design'); // skip-ok: evidence only (claude:9 ruling 2 Dec)\n",
+		"h.check(skipped === 0, 'no frame skipped');\n"
 	];
 	const sb = sBad.map((t) => scanSections(t, tiers).length), sg = sGood.map((t) => scanSections(t, tiers).length);
-	console.log(`check:e2e self-test (section-skip): own-words skips flagged ${sb.join('+')} (want 1+1+1+1+1), helper forms flagged ${sg.join('+')} (want 0+0+0)`);
+	console.log(`check:e2e self-test (section-skip): own-words skips flagged ${sb.join('+')} (want ${sBad.map(() => 1).join('+')}), helper forms flagged ${sg.join('+')} (want ${sGood.map(() => 0).join('+')})`);
 	return b.every((n, i) => n === want[i]) && g.every((n) => n === 0) && sb.every((n) => n === 1) && sg.every((n) => n === 0);
 }
 
@@ -301,7 +311,9 @@ function main() {
 	let n = 0, k = 0, q = 0;
 	/** section-skip lines another lane owns (claude:9 ruling, 2 Dec): reported by name, not failed; drop the entry
 	 * when that lane lands (a clean file prints a notice saying so) */
-	const OWNED = { 'menu-on-demand.test.cjs': 'lane menu-on-demand-190 (Deck) redoes its served-bundle detector and these skips' };
+	// (menu-on-demand's entry dropped: #815 lands its detector + skips, claude:9 S6 on #814)
+	/** @type {Record<string, string>} */
+	const OWNED = {};
 	/** @type {Record<string, number>} */
 	const owned = {};
 	const tiers = sectionTiers();

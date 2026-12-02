@@ -7,6 +7,17 @@ import { hasOrigin, originWorld, setOriginFromWorld } from './objectOrigin';
 import { suspendAnimation, resumeAnimation } from './flowRuntime';
 import { safeStorage } from './safeStorage';
 import { withWireBatch } from './wireBatch';
+import {
+	gizmoOrientation,
+	gizmoFrameTurning,
+	gizmoScaleNote,
+	gizmoChipAt,
+	turnedFrame,
+	framesAligned,
+	setGizmoCustomQuaternion,
+	onOrientationChange,
+	SCALE_NEEDS_DEFORM
+} from './gizmo/gizmoOrientation.js';
 // physics is reached DYNAMICALLY: a static import would close the cycle
 // multiTransform -> physics -> lockControl -> objectActions -> multiTransform
 // (the vite-dev TDZ trap; Rollup tolerates it, the dev server 500s)
@@ -46,6 +57,93 @@ let lastLiveSend = 0;
 // -> terrainSculpt -> objectActions -> multiTransform), and a dynamic import
 // risks the documented HMR dual-instance trap — so the engine registers.
 /** @type {any} */ let pivotSnapAdjuster = null;
+
+// ---- THE GIZMO'S ORIENTATION (gizmo/gizmoOrientation.js states the rules) -------------------
+// The pivot is seated TURNED to the frame in force (Local = the active object's axes; Face / Custom = that
+// frame), and three drags it in its "local" space, so the handles draw and drag on the frame's axes while
+// every member still moves by the pivot's WORLD delta. `pivotFrame` is the frame it was seated in: the
+// panel's rows and typed values are measured against it, so they keep meaning what they meant (a turn
+// typed into Rotation Y is about world Y, whatever frame the handles are in).
+const pivotFrame = new THREE.Quaternion();
+/** a typed (panel) edit moved the pivot since it was seated: the per-frame follow stands down until the re-seat */
+let pivotTyped = false;
+/** the pivot stands in for ONE plain object (no origin): it exists only to carry a Face / Custom frame */
+let standIn = false;
+/** per-axis resize is not offered for this seat (the frame is not on every member's own axes) */
+let uniformOnly = false;
+/** Custom's "turn the gizmo only": where the pivot stood when the turn began @type {any} */
+let turnStart = null;
+/** what Scene does around a drag of ONE plain object (hold its constraints, key it): the stand-in pivot
+ * must not lose that @type {{begin?: (uuid: string) => void, end?: (uuid: string) => void}} */
+let standInHooks = {};
+/** @param {{begin?: (uuid: string) => void, end?: (uuid: string) => void}} hooks */
+export function registerStandInHooks(hooks) {
+	standInHooks = hooks ?? {};
+}
+
+const _frameQ = new THREE.Quaternion();
+const _memberQ = new THREE.Quaternion();
+const _chipV = new THREE.Vector3();
+
+/** @param {string} uuid */
+const sceneObject = (uuid) => /** @type {any} */ (get(objectsGroup))?.getObjectByProperty('uuid', uuid) ?? null;
+
+/** the frame the pivot seats in for these members: a world quaternion (the identity = the world axes)
+ * @param {any[]} objects @param {any} out */
+function seatFrame(objects, out) {
+	const mode = get(gizmoOrientation);
+	if (mode === 'local' && objects.length) return objects[objects.length - 1].getWorldQuaternion(out);
+	const turned = mode === 'face' || mode === 'custom' ? turnedFrame(sceneObject) : null;
+	return turned ? out.copy(turned) : out.identity();
+}
+
+/** does the orientation in force need a pivot for ONE plain object? (World and Local are three's own) */
+function standInWanted() {
+	const mode = get(gizmoOrientation);
+	return (mode === 'face' || mode === 'custom') && !!turnedFrame(sceneObject);
+}
+
+/** the resize rule for the seated pivot: per-axis handles only on every member's own axes */
+function refreshScaleRule() {
+	/** @type {any} */
+	const controls = get(TControls);
+	let only = false;
+	if (pivot && !get(pivotOnly)) {
+		for (const uuid of get(selectedObjects)) {
+			const member = sceneObject(uuid);
+			if (member && !framesAligned(pivotFrame, member.getWorldQuaternion(_memberQ))) {
+				only = true;
+				break;
+			}
+		}
+	}
+	uniformOnly = only;
+	if (controls) controls.uniformScaleOnly = only && controls.object === pivot;
+	const note = only ? SCALE_NEEDS_DEFORM : '';
+	if (get(gizmoScaleNote) !== note) gizmoScaleNote.set(note);
+}
+
+/** put a pivot that is seated in a frame (or should be) back on that frame, where it stands; a pivot on
+ * the world axes under World is left exactly as it is */
+function reframePivot() {
+	if (!pivot) return;
+	const objects = get(selectedObjects).map(sceneObject).filter(Boolean);
+	seatFrame(objects, _frameQ);
+	const wasWorld = Math.abs(pivotFrame.w) > 1 - 1e-12;
+	const isWorld = Math.abs(_frameQ.w) > 1 - 1e-12;
+	if (wasWorld && isWorld) return;
+	pivot.quaternion.copy(_frameQ);
+	pivot.scale.setScalar(1);
+	pivotFrame.copy(_frameQ);
+	pivotTyped = false;
+	/** @type {any} */ (get(TControls))?.setSpace?.(isWorld ? 'world' : 'local');
+	publishPivotPose();
+}
+
+/** the pivot's turn since it was seated, as a WORLD rotation (the identity until something turns it) */
+function pivotTurn(/** @type {any} */ out) {
+	return out.copy(pivot.quaternion).multiply(_frameQ.copy(pivotFrame).invert());
+}
 
 // ---- 24-E3: PIVOT-POINT MODES for a selection of two or more --------------------
 // Blender's list minus the 3D cursor (the transient snap anchor already plays that
@@ -126,11 +224,20 @@ function publishPivotPose() {
 		pivot
 			? {
 					pos: pivot.position.toArray(),
-					rot: [pivot.rotation.x, pivot.rotation.y, pivot.rotation.z],
+					rot: pivotRot(),
 					scale: pivot.scale.toArray()
 				}
 			: null
 	);
+}
+
+const _poseQ = new THREE.Quaternion();
+const _poseE = new THREE.Euler();
+/** the rotation the panel shows for the pivot: its turn SINCE IT WAS SEATED (0 at a seat in any frame) */
+function pivotRot() {
+	if (Math.abs(pivotFrame.w) > 1 - 1e-12) return [pivot.rotation.x, pivot.rotation.y, pivot.rotation.z];
+	_poseE.setFromQuaternion(pivotTurn(_poseQ), pivot.rotation.order);
+	return [_poseE.x, _poseE.y, _poseE.z];
 }
 
 /** Place the origin by hand (panel rows / gizmo in origin mode) @param {number[]} pos */
@@ -229,9 +336,31 @@ export function applyPivotTransform(mutate) {
 		member.updateMatrixWorld(true);
 		return { object: member, startWorld: member.matrixWorld.clone(), origin: individual ? originWorld(member) : null };
 	});
-	mutate(pivot);
-	pivot.updateMatrixWorld(true);
-	const delta = new THREE.Matrix4().multiplyMatrices(pivot.matrixWorld, startInverse);
+	const delta = new THREE.Matrix4();
+	if (Math.abs(pivotFrame.w) > 1 - 1e-12) {
+		mutate(pivot);
+		pivot.updateMatrixWorld(true);
+		delta.multiplyMatrices(pivot.matrixWorld, startInverse);
+	} else {
+		// a TURNED seat: the caller writes the pose the panel shows (position, the turn since the seat, the
+		// scale) on an unturned stand-in, so a typed value means what it means on the world axes; the
+		// members take the stand-in's world delta and the real pivot follows it, keeping its frame
+		const plain = new THREE.Object3D();
+		plain.rotation.order = pivot.rotation.order;
+		plain.position.copy(pivot.position);
+		pivotTurn(plain.quaternion);
+		plain.scale.copy(pivot.scale);
+		plain.updateMatrix();
+		const plainInverse = plain.matrix.clone().invert();
+		mutate(plain);
+		plain.updateMatrix();
+		delta.multiplyMatrices(plain.matrix, plainInverse);
+		pivot.position.copy(plain.position);
+		pivot.quaternion.copy(plain.quaternion).multiply(pivotFrame);
+		pivot.scale.copy(plain.scale);
+		pivot.updateMatrixWorld(true);
+	}
+	pivotTyped = true;
 	/** @type {any} */
 	const peer = get(peers);
 	const world = new THREE.Matrix4();
@@ -292,8 +421,15 @@ export function attachMultiPivot(uuids, keepOrigin = false) {
 	// the user placed rather than the object's local zero.
 	if (objects.length < 1) return null;
 	// 19-B: a transient snap anchor also warrants a pivot on a plain single object
-	if (objects.length === 1 && !hasOrigin(objects[0]) && !get(pivotOnly) && !transientPivot)
+	// gizmo orientation: a Face / Custom frame also warrants one (World and Local on a plain object are
+	// three's own `space`, so that object keeps the gizmo itself, exactly as before)
+	const plainSingle = objects.length === 1 && !hasOrigin(objects[0]) && !get(pivotOnly) && !transientPivot;
+	if (plainSingle && !standInWanted()) {
+		standIn = false;
+		refreshScaleRule();
 		return null;
+	}
+	standIn = plainSingle;
 	pivot = new THREE.Group();
 	pivot.name = PIVOT_NAME;
 	pivot.userData.isMultiPivot = true;
@@ -321,8 +457,14 @@ export function attachMultiPivot(uuids, keepOrigin = false) {
 	pivot.position.copy(
 		transientPivot ?? (keepOrigin && customOrigin && objects.length > 1 ? customOrigin : centroid)
 	);
+	seatFrame(objects, pivot.quaternion);
+	pivotFrame.copy(pivot.quaternion);
+	pivotTyped = false;
 	scene.add(pivot);
+	// three draws and drags a turned pivot on its own axes in "local" space
+	controls.setSpace?.(Math.abs(pivotFrame.w) > 1 - 1e-12 ? 'world' : 'local');
 	controls.attach(pivot);
+	refreshScaleRule();
 	publishPivotPose();
 	return pivot;
 }
@@ -337,7 +479,10 @@ export function releaseMultiPivot() {
 	pivot = null;
 	dragMembers = [];
 	pivotStartInverse = null;
+	standIn = false;
+	turnStart = null;
 	pivotPose.set(null);
+	refreshScaleRule();
 }
 
 function onDraggingChanged(/** @type {any} */ event) {
@@ -350,6 +495,22 @@ function onDraggingChanged(/** @type {any} */ event) {
 	// origin; for a selection it stays an ephemeral local aid.
 	if (get(pivotOnly)) {
 		if (!event.value) commitOriginDrag();
+		return;
+	}
+	// Custom's "turn the gizmo only": the drag turns the FRAME, nothing moves and nothing is recorded or
+	// sent (the frame is this person's, for the session). A move or resize handle dragged meanwhile is put back.
+	if (get(gizmoFrameTurning)) {
+		if (event.value) turnStart = { position: pivot.position.clone() };
+		else if (turnStart) {
+			pivot.position.copy(turnStart.position);
+			pivot.scale.setScalar(1);
+			turnStart = null;
+			setGizmoCustomQuaternion(pivot.quaternion);
+			pivotFrame.copy(pivot.quaternion);
+			refreshScaleRule();
+			publishPivotPose();
+			pokeScene();
+		}
 		return;
 	}
 	const group = get(objectsGroup);
@@ -366,6 +527,7 @@ function onDraggingChanged(/** @type {any} */ event) {
 		dragMembers = members
 			.map((member) => {
 				suspendAnimation(member.uuid);
+				if (standIn) standInHooks.begin?.(member.uuid);
 				// P-A: mid-sim, grabbed dynamic bodies follow the pivot kinematically
 				import('./physics').then((m) => m.holdBody(member.uuid));
 				member.updateMatrixWorld(true);
@@ -389,6 +551,7 @@ function onDraggingChanged(/** @type {any} */ event) {
 		withWireBatch(() => {
 			for (const entry of dragMembers) {
 				resumeAnimation(entry.object.uuid);
+				if (standIn) standInHooks.end?.(entry.object.uuid);
 				import('./physics').then((m) => m.releaseBody(entry.object.uuid));
 				const after = {
 					pos: entry.object.position.toArray(),
@@ -413,6 +576,11 @@ function onDraggingChanged(/** @type {any} */ event) {
 		pivotStartInverse = null;
 		// the transient snap anchor rides where the drag left the pivot (19-B)
 		if (transientPivot) transientPivot.copy(pivot.position);
+		// a pivot seated in a frame goes back to that frame for the next drag (its turn and scale are
+		// per-gesture handles, as the panel says): the handles would otherwise stay turned by the drag. On
+		// the world axes nothing is reset, as before. The members turned or grew, so the resize rule is read again.
+		reframePivot();
+		refreshScaleRule();
 		pokeScene();
 	}
 }
@@ -433,7 +601,14 @@ function onObjectChange() {
 		publishPivotPose();
 		return;
 	}
+	if (get(gizmoFrameTurning)) return; // Custom: the frame turns, nothing moves
 	if (!pivotStartInverse || !dragMembers.length) return;
+	// the resize rule's backstop: no handle offers a per-axis resize here, and nothing else may write one
+	// (it would be decomposed into a scale the frame does not describe)
+	if (uniformOnly && (Math.abs(pivot.scale.x - pivot.scale.y) > 1e-9 || Math.abs(pivot.scale.y - pivot.scale.z) > 1e-9)) {
+		const even = Math.cbrt(Math.abs(pivot.scale.x * pivot.scale.y * pivot.scale.z)) || 1;
+		pivot.scale.setScalar(even);
+	}
 	// 19-B: element snap adjusts the PIVOT here, BEFORE the delta is computed,
 	// so every member re-derives from the snapped pose the same frame. (Scene's
 	// onchange early-returns for the pivot, so this is the only hook point.)
@@ -471,6 +646,81 @@ function onObjectChange() {
 	}
 }
 
+const _followP = new THREE.Vector3();
+let chipX = NaN;
+let chipY = NaN;
+
+/**
+ * Once per frame (Scene's task): keep the gizmo on the orientation in force.
+ *  - ONE plain object under World / Local: three's own `space` (every attach path lands here, so the
+ *    choice is enforced where the gizmo is, not at each call that attaches it)
+ *  - a pivot seated in a frame: Local and Face follow the object the frame comes from, and a stand-in
+ *    follows its one object (an undo, a typed position, a peer's move), never mid-drag or mid-typing
+ *  - where the chip on the gizmo sits (written only when it moved)
+ * Mesh, spline, scatter and LOD proxies own their space themselves and are left alone.
+ */
+export function tickGizmoOrientation() {
+	/** @type {any} */
+	const controls = get(TControls);
+	const target = controls?.object;
+	const selection = get(selectedObjects);
+	const onPivot = !!target && target === pivot;
+	const onObject = !!target && !onPivot && selection.includes(target.uuid);
+	// the resize rule belongs to the PIVOT's frame: the flag on the shared gizmo follows the gizmo's target, so
+	// an Edit Mesh proxy (no such limit: vertices move) or a plain object never inherits it from the pivot
+	if (controls && !!controls.uniformScaleOnly !== (onPivot && uniformOnly)) controls.uniformScaleOnly = onPivot && uniformOnly;
+	if (!onPivot && !onObject) {
+		if (get(gizmoChipAt)) gizmoChipAt.set(null);
+		chipX = NaN;
+		return;
+	}
+	if (onObject) {
+		const want = get(gizmoOrientation) === 'local' ? 'local' : 'world';
+		if (controls.space !== want) controls.setSpace(want);
+	} else if (!controls.dragging && !pivotStartInverse && !pivotTyped && !get(pivotOnly) && !get(gizmoFrameTurning)) {
+		const objects = selection.map(sceneObject).filter(Boolean);
+		if (objects.length) {
+			seatFrame(objects, _frameQ);
+			if (Math.abs(_frameQ.dot(pivotFrame)) < 1 - 1e-10) {
+				reframePivot();
+				refreshScaleRule();
+			}
+			if (standIn && objects.length === 1) {
+				objects[0].getWorldPosition(_followP);
+				if (_followP.distanceToSquared(pivot.position) > 1e-12) {
+					pivot.position.copy(_followP);
+					publishPivotPose();
+				}
+			}
+		}
+	}
+	// the chip on the gizmo: where the gizmo's centre is on screen and how far its handles reach from it
+	// (the chip itself picks a side that is free of chrome); nothing while a handle is dragged
+	const el = controls.domElement;
+	const camera = controls.camera;
+	if (!el || !camera || controls.dragging || !controls.visible || get(isVRMode)) {
+		if (get(gizmoChipAt)) gizmoChipAt.set(null);
+		chipX = NaN;
+		return;
+	}
+	target.getWorldPosition(_chipV).project(camera);
+	const rect = el.getBoundingClientRect();
+	const x = rect.left + ((_chipV.x + 1) / 2) * rect.width;
+	const y = rect.top + ((1 - _chipV.y) / 2) * rect.height;
+	if (_chipV.z > 1 || _chipV.z < -1 || x < rect.left || x > rect.right || y < rect.top || y > rect.bottom) {
+		if (get(gizmoChipAt)) gizmoChipAt.set(null);
+		chipX = NaN;
+		return;
+	}
+	if (Math.abs(x - chipX) > 0.5 || Math.abs(y - chipY) > 0.5 || !get(gizmoChipAt)) {
+		chipX = x;
+		chipY = y;
+		// a gizmo unit is 0.2375 of the viewport's height at size M; the drawn handles end 0.67 units out
+		const reach = Math.round(0.2375 * rect.height * (controls.sizeFactor ?? 1) * 0.72);
+		gizmoChipAt.set({ x: Math.round(x), y: Math.round(y), reach });
+	}
+}
+
 /** @type {any} */
 let hooked = null;
 let started = false;
@@ -480,6 +730,14 @@ export function startMultiTransform() {
 	if (!started && typeof window !== 'undefined') pivotMode.subscribe(() => { if (pivot) reseatPivot(); });
 	if (started || typeof window === 'undefined') return;
 	started = true;
+	// a new orientation (or a new Face / Custom frame) re-seats the gizmo for the selection in hand
+	onOrientationChange(() => {
+		if (get(selectedObjects).length && !get(isVRMode)) reseatPivot();
+	});
+	// leaving "turn the gizmo only" mid-way hands the pivot back in its frame
+	gizmoFrameTurning.subscribe((on) => {
+		if (!on && pivot) reframePivot();
+	});
 	TControls.subscribe((controls) => {
 		if (!controls || controls === hooked) return;
 		hooked = controls;

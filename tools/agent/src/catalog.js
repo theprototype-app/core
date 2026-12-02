@@ -198,7 +198,7 @@ export const GUIDANCE = [
 		standing: true
 	},
 	{
-		line: 'If a tool says the tab is closed or not connected, tell the person to open theprototype.app and press Connect Claude, then wait; do not retry in a loop.',
+		line: 'If a tool says the tab is closed or not connected, tell the person to open theprototype.app, open the AI window and turn on AI building, then wait; do not retry in a loop.',
 		on: ['status', 'list_scene'],
 		standing: true
 	},

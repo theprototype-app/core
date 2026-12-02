@@ -276,7 +276,7 @@ export const PERSON_AI_TOOLS = [
 		function: {
 			name: 'play_mode',
 			description:
-				"Start or stop Play on the person's OWN screen, never anyone else's: do start (here: true = Play here, from where their editor view is), stop, status. " +
+				"Start or stop Play on the person's OWN screen, never anyone else's: do start (here: true = Play here, from where their editor view is; from: start | here | look for this run only), stop, status. " +
 				'Always on the screen, never VR or AR. Stop puts their editor view back where it was (viewBack). The first time the person is asked on their screen (Always / This time / No, per app): call again with the confirmId. ' +
 				'Not in a headset, not while they type or drag, not during a recording. Start Play only when the person asks for it or to test with press_game. ' +
 				"A Play the person started themselves (status startedBy: 'person') is stopped only when they ask.",
@@ -285,6 +285,7 @@ export const PERSON_AI_TOOLS = [
 				properties: {
 					do: { type: 'string', enum: ['start', 'stop', 'status'], description: 'default status' },
 					here: { type: 'boolean', description: 'start: Play here (where their view is) instead of at the spawn' },
+					from: { type: 'string', enum: ['start', 'here', 'look'], description: "start, this run only: start = the scene's start point, here = where their view is (the surface under it), look = the surface at the centre of their view. Omitted = their own 'Play starts from' choice. Never changes that choice." },
 					confirmId: { type: 'string', description: 'from a needsConfirm answer' },
 					wait: { type: 'number', description: 'with confirmId: seconds to wait (at most 60)' }
 				}

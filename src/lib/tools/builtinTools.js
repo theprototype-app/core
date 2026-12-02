@@ -36,7 +36,7 @@ import { EDIT_IN_BLENDER_DOCS } from '../editInBlenderState.js';
 import { agentTargets } from '../agentChat.js';
 import { inviteSheet } from '../inviteStore.js';
 import { connectorAvailable, connectorState, connectorLine, CONNECTOR_IDLE } from '../connector/connectorStore.js';
-import { CONNECTOR_DOCS_URL } from '../connector/connectorLinks.js';
+import { USE_ANY_AI_DOCS_URL, CONNECT_ENTRY_LABEL } from '../connector/connectorLinks.js';
 import { settingsOpen, aiAssistantHidden } from '../../stores/appStore.js';
 
 /** 'https://api.x.ai/v1' → 'api.x.ai' @param {string} url */
@@ -253,7 +253,7 @@ const agentRows = derived(agentTargets, (list) => [
 ]);
 registerToolRows('agents', agentRows);
 
-/** the Claude connector: a signed-in cloud build only, so the row exists only where it can work */
+/** the connector (any AI app: Claude, ChatGPT, …): a signed-in cloud build only, so the row exists only where it can work */
 const connectorRows = derived([connectorAvailable, connectorState], ([available, s]) =>
 	!available
 		? []
@@ -261,18 +261,18 @@ const connectorRows = derived([connectorAvailable, connectorState], ([available,
 				{
 					id: 'agents:connector',
 					section: 'agents',
-					label: 'Connect Claude',
-					detail: 'claude.ai, voice included, builds in this tab',
+					label: CONNECT_ENTRY_LABEL,
+					detail: 'Claude, ChatGPT or another AI app builds in this tab',
 					state: /** @type {import('./toolStatus.js').ToolState} */ (
 						s.phase === 'connected' ? 'ready' : s.phase === 'error' || s.phase === 'closed' ? 'setup' : 'off'
 					),
 					stateText: s.phase === CONNECTOR_IDLE.phase ? 'Not connected' : connectorLine(s) || s.phase,
-					features: ['Claude builds in your tab', 'Voice'],
+					features: ['An AI app builds in your tab', 'Claude voice'],
 					configure: () => {
 						settingsOpen.set(false);
 						aiAssistantHidden.set('');
 					},
-					docs: CONNECTOR_DOCS_URL
+					docs: USE_ANY_AI_DOCS_URL
 				}
 			]
 );

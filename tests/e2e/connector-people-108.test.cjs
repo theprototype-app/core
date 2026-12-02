@@ -39,7 +39,7 @@ h.run(async () => {
 	});
 	const relay = await fakeRelay(B.page);
 	await installProvider(B.page);
-	await B.page.locator('#connect-claude-button').click();
+	await B.page.locator('#connect-claude-switch').click();
 	await h.eventually(() => connectorPhase(B), (p) => p === 'connected', 'B connected to Claude', 15000);
 
 	await h.connect(A, B);

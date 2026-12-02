@@ -99,6 +99,7 @@ import {
 	commitMeshPivotDrag,
 	setMeshPivotPreview
 } from './meshPivot';
+import { frameFromNormal, frameAlongEdge, objectAxesWorld, normalToWorld, directionToWorld } from './gizmo/gizmoFrames.js';
 import { viewportHasKeys } from './keyScope'; // 36 U11
 import {
 	VR_FACE_CAP,
@@ -3499,13 +3500,29 @@ export function edgeGrabTarget() {
 	}
 	if (!keys.size || !counted) return null;
 	centroid.multiplyScalar(1 / counted);
-	// the average normal of every triangle touching a selected vertex — the surface the
-	// edge lies in, which is what "pull the edge outward" has to mean
+	// the mean normal of the triangles that SHARE a picked edge — the surface the edge lies in, which is
+	// what "pull the edge outward" has to mean. (It used to take every triangle touching a picked VERTEX:
+	// on a box the end faces happen to cancel, on any other mesh the faces that only meet the edge's ends
+	// tilt it.) A pick no triangle shares falls back to that ring.
 	const normal = new THREE.Vector3();
 	const f = FS.frame;
 	const tn = new THREE.Vector3();
-	for (let t = 0; t < f.count; t++)
-		if (keys.has(keyAt(f, t, 0)) || keys.has(keyAt(f, t, 1)) || keys.has(keyAt(f, t, 2))) normal.add(normalOf(f, t, tn));
+	const picked = new Set(selected);
+	for (let t = 0; t < f.count; t++) {
+		const k = [keyAt(f, t, 0), keyAt(f, t, 1), keyAt(f, t, 2)];
+		if (!keys.has(k[0]) && !keys.has(k[1]) && !keys.has(k[2])) continue;
+		for (let c = 0; c < 3; c++) {
+			const a = k[c];
+			const b = k[(c + 1) % 3];
+			if (picked.has(a + '|' + b) || picked.has(b + '|' + a)) {
+				normal.add(normalOf(f, t, tn));
+				break;
+			}
+		}
+	}
+	if (normal.lengthSq() < 1e-9)
+		for (let t = 0; t < f.count; t++)
+			if (keys.has(keyAt(f, t, 0)) || keys.has(keyAt(f, t, 1)) || keys.has(keyAt(f, t, 2))) normal.add(normalOf(f, t, tn));
 	if (normal.lengthSq() < 1e-9) normal.set(0, 1, 0);
 	normal.normalize();
 	if (direction.lengthSq() < 1e-12) direction.copy(axisLeastAlignedWith(normal));
@@ -6728,8 +6745,12 @@ registerMeshPivotListener(() => {
 prefHooks.gizmoSpace = (value) => {
 	/** @type {any} */
 	const controls = get(TControls);
-	// live flip while the face gizmo is seated
-	if (FS.proxy && controls && controls.object === FS.proxy) controls.setSpace?.(value);
+	// live flip while the face gizmo is seated. World seats the proxy UNTURNED (three draws Resize in the
+	// proxy's own frame whatever `space` says), so the flip is a re-seat, never mid-drag
+	if (FS.proxy && controls && controls.object === FS.proxy) {
+		if (controls.dragging) controls.setSpace?.(value);
+		else attachFaceGizmo();
+	}
 };
 prefHooks.gizmoEnabled = (value) => {
 	// live: seat or drop the gizmo the moment the switch flips, in whichever mode is open.
@@ -6775,6 +6796,50 @@ export function focusTargetFace() {
 }
 
 /**
+ * The longest BORDER edge of a set of triangles (an edge only one of them uses, by welded key), as an
+ * object-local direction: what the face frame's X / Y line up with. Equal lengths take the smaller key, so
+ * the answer depends on the geometry alone, never on the order of the pick. Null for a set with no border
+ * (a closed shell).
+ * @param {number[]} tris @returns {any}
+ */
+function longestBorderEdge(tris) {
+	const f = FS.frame;
+	if (!f) return null;
+	/** @type {Map<string, {count: number, ti: number, c: number}>} */
+	const edges = new Map();
+	for (const ti of tris) {
+		if (!hasTri(f, ti)) continue;
+		for (let c = 0; c < 3; c++) {
+			const ka = keyAt(f, ti, c);
+			const kb = keyAt(f, ti, (c + 1) % 3);
+			const key = ka < kb ? ka + '|' + kb : kb + '|' + ka;
+			const hit = edges.get(key);
+			if (hit) hit.count++;
+			else edges.set(key, { count: 1, ti, c });
+		}
+	}
+	const a = new THREE.Vector3();
+	const b = new THREE.Vector3();
+	let best = null;
+	let bestLength = -1;
+	let bestKey = '';
+	for (const [key, edge] of edges) {
+		if (edge.count !== 1) continue;
+		cornerOf(f, edge.ti, edge.c, a);
+		cornerOf(f, edge.ti, (edge.c + 1) % 3, b);
+		const length = a.distanceToSquared(b);
+		if (length < 1e-16) continue;
+		const longer = length > bestLength * (1 + 1e-6);
+		const same = !longer && length > bestLength * (1 - 1e-6);
+		if (!longer && !(same && key < bestKey)) continue;
+		bestLength = Math.max(length, bestLength);
+		bestKey = key;
+		best = b.clone().sub(a);
+	}
+	return best;
+}
+
+/**
  * Attach the transform gizmo to the current op TARGET (desktop) — the same
  * granularity/multi-aware set every other op uses, not just the coplanar face
  * under the cursor. The target is STASHED here because by the time the user
@@ -6809,13 +6874,12 @@ export function attachFaceGizmo() {
 		edgeProxy.position.copy(
 			FS.object.localToWorld(meshPivotLocal(FS.object.uuid) ?? edgeTarget.centroid.clone())
 		);
-		// X along the edge, Z out of the surface (see edgeGrabTarget)
-		const along = edgeTarget.direction.clone().transformDirection(FS.object.matrixWorld).normalize();
-		const out = edgeTarget.normal.clone().transformDirection(FS.object.matrixWorld).normalize();
-		const side = new THREE.Vector3().crossVectors(out, along).normalize();
-		if (side.lengthSq() < 1e-9) side.copy(axisLeastAlignedWith(out));
-		const zAxis = new THREE.Vector3().crossVectors(along, side).normalize();
-		edgeProxy.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(along, side, zAxis));
+		// Local: X along the edge, Z out of the surface (see edgeGrabTarget). World: the proxy unturned.
+		if (get(faceGizmoSpace) === 'world') edgeProxy.quaternion.identity();
+		else
+			edgeProxy.quaternion.copy(
+				frameAlongEdge(directionToWorld(edgeTarget.direction, FS.object), normalToWorld(edgeTarget.normal, FS.object), objectAxesWorld(FS.object))
+			);
 		edgeProxy.scale.setScalar(1);
 		controls.setSpace?.(get(faceGizmoSpace));
 		controls.attach(edgeProxy);
@@ -6836,14 +6900,18 @@ export function attachFaceGizmo() {
 	proxy.position.copy(
 		FS.object.localToWorld(meshPivotLocal(FS.object.uuid) ?? target.centroid.clone())
 	);
-	// E9: FACE basis — gizmo Z = the face WORLD normal (push/pull), X/Y = its
-	// tangents (deterministic seed: the world axis least aligned with n). The
-	// old object-quaternion copy gave every face of an axis-aligned box the
-	// same handles.
-	const n = target.normal.clone().transformDirection(FS.object.matrixWorld).normalize();
-	const t = new THREE.Vector3().crossVectors(axisLeastAlignedWith(n), n).normalize();
-	const bit = new THREE.Vector3().crossVectors(n, t);
-	proxy.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(t, bit, n));
+	// THE FACE FRAME (gizmo/gizmoFrames.js states the rule): Local = Z along the pick's normal (push / pull),
+	// X / Y in the face, seeded from the OBJECT's axes and turned to the pick's longest border edge, so the
+	// frame follows the object and the face. E9 seeded the tangents from the WORLD axis least aligned with
+	// the normal: right on an unturned box, 35 degrees off the face's edges on a turned one. World = the
+	// proxy unturned (three draws Resize handles in the proxy's own frame whatever `space` says).
+	if (get(faceGizmoSpace) === 'world') proxy.quaternion.identity();
+	else {
+		const along = longestBorderEdge(target.triIndices);
+		proxy.quaternion.copy(
+			frameFromNormal(normalToWorld(target.normal, FS.object), objectAxesWorld(FS.object), along ? directionToWorld(along, FS.object) : null)
+		);
+	}
 	proxy.scale.setScalar(1);
 	controls.setSpace?.(get(faceGizmoSpace));
 	controls.attach(proxy);

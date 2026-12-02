@@ -6,7 +6,8 @@
 	import { qualityOverrides } from '$lib/qualityGovernor';
 	import { T, useTask, useThrelte } from '@threlte/core';
 	import { Environment, interactivity, OrbitControls } from '@threlte/extras';
-	import GizmoControls from './GizmoControls.svelte';
+	// the transform gizmo: the editor hands it over at boot (App.svelte); /play loads it on first need (boot-diet-190)
+	import { gizmoComponent, loadGizmoComponent } from '$lib/gizmo/gizmoComponent.js';
 	import { XR, Controller, Hand, useHand } from '@threlte/xr'
 	import { spring } from 'svelte/motion';
 	import { peers, username, userdata, specatorMode, avatarConfig, viewportMenu, objectContextMenu, viewportMenuOpener, addMenu, addMenuOpener, showToast, multiSelectMode } from '../stores/appStore';
@@ -77,6 +78,10 @@
 	import { surfaceSnap, dropToSurface } from '$lib/snapping';
 	import { startSnapEngine, setSnapPointer, beginSnapDrag, endSnapDrag, maybeSnapGizmo, snapAnchorPicking, snapAnchorClick, updateSnapAnchor } from '$lib/snapEngine';
 	import { meshPivotPicking, meshPivotClick, tickMeshPivotMarker } from '$lib/meshPivot';
+	import { tickGizmoOrientation, registerStandInHooks } from '$lib/multiTransform'; // gizmo orientation
+	import { gizmoFacePicking } from '$lib/gizmo/gizmoOrientation.js';
+	// the orientation's actions (face click, Escape) load with the first selection, not at boot (boot-diet-190)
+	import { orientationNow, warmOrientation } from '$lib/gizmo/orientationLazy.js';
 	import { editingObject, enterEditMode, exitEditMode, raycastHandles, clearVertexSelection, onProxyMoved, onProxyDragChanged, tickMeshEdit, selectVerticesInRect } from '$lib/meshEdit';
 	import { faceEditObject, faceEditOp, faceEditMulti, lookupEditable, faceEditSubmode, faceEditSelectedTris, knifePreview, bisectPreview, pathGesture } from '$lib/faceEditState';
 	import { faceEditNow, withFaceEdit, loadFaceEdit } from '$lib/faceEditLazy';
@@ -491,6 +496,7 @@
 		tickMeshEdit(); // vertex handles follow the object if it moves (119)
 		faceEditNow()?.tickEditWireframe(); // ...and the edit wireframe stays parented to it (faceEdit)
 		tickMeshPivotMarker(); // ...and the placed transform pivot's marker (meshPivot)
+		tickGizmoOrientation(); // the gizmo's frame (World / Local / Face / Custom) and the chip under it
 		tickSplineEdit(); // 57.3: spline handles do the same (scene-root, world space)
 		tickPathObjects(scene, $objectsGroup, { playing: $isLocked === true, selected: $selectedObjects ?? [] }); // 78 F4: hide in Play, numbers, scrub ghost
 		updateLightHelpers();
@@ -756,6 +762,9 @@
 
 	// 72 LK3: the scene's look in a headset (Outline is not mounted there)
 	onMount(() => installXrLook(renderer, scene));
+	// /play: the gizmo component loads the first time it would show, unlocked with something selected (the
+	// editor has it from boot); a gizmo made then takes the standing selection (reseatGizmo below)
+	$: if (!$gizmoComponent && !$isLocked && !$isVRMode && $selectedObjects.length) loadGizmoComponent();
 	onMount(() => {
 		startLightHelpers();
 		startColliderHelpers();
@@ -763,6 +772,15 @@
 		startCables(); // 23-A4
 		startEditorNavigation();
 		startSnapEngine(); // 19-B: wires the element-snap candidate marker
+		// ONE plain object dragged through a Face / Custom frame rides the selection pivot: it keeps what a
+		// direct drag does for it below (its constraints held for the drag, a key written when auto-key is armed)
+		registerStandInHooks({
+			begin: (uuid) => holdConstraints(uuid),
+			end: (uuid) => {
+				releaseConstraints(uuid);
+				captureAutoKey(uuid, playheadOf(uuid));
+			}
+		});
 		// #20 P5: hand editResume the LIVE session modules. It imports nothing itself
 		// (a static import would close a cycle through history; a dynamic one binds a
 		// SECOND instance once vite HMR-stamps the app's copy, which is exactly how the
@@ -1303,6 +1321,16 @@
 				snapAnchorClick(selectionRaycaster, [event.clientX, event.clientY]);
 				return;
 			}
+			// the gizmo orientation's FACE pick captures one click too, on ANY object, ahead of the gizmo
+			// guard and of the selection path (which would select the object the face is on)
+			if ($gizmoFacePicking) {
+				setRayFromEvent(event);
+				// armed through the actions, so they are in; the fallback re-aims once they are
+				const orient = orientationNow();
+				if (orient) orient.gizmoFaceClick(selectionRaycaster);
+				else warmOrientation().then((m) => { setRayFromEvent(event); m.gizmoFaceClick(selectionRaycaster); });
+				return;
+			}
 			// mesh PIVOT pick mode captures ONE click the same way — and for the same
 			// reason it sits ahead of the gizmo guard: the seated mesh gizmo's hover
 			// would swallow a click anywhere near the point you are aiming at
@@ -1325,6 +1353,8 @@
 				!!$TControls && !$TControls.dragging && !!$TControls.axis && !event.altKey &&
 				!$editingObject && !$faceEditObject && !$splineEditObject && !$measureMode && !splineToolActive();
 			if ($TControls && ($TControls.dragging || ($TControls.axis && !event.altKey)) && !(touchTap && onGizmo)) return;
+			// #778 follow-up: a tap the gizmo itself answered (the touch layout's knob switching the tool) is not a select
+			if ($TControls && performance.now() - ($TControls.tapTakenAt ?? -1e9) < 600) return;
 			if (!$objectsGroup) return;
 
 			const rect = element.getBoundingClientRect();
@@ -1628,6 +1658,10 @@
 					// 64-vector-edit: a tool (or module) that owns the press keeps it — a slow pen handle
 					// drag that starts with a still finger is not a long-press
 					if (modulePressOwned) return;
+					// gizmo-handle-long-press (1.89.1 HONOR): a finger held still on a gizmo handle is the
+					// HANDLE's press (the gizmo is already dragging, or names the handle under it) — a long
+					// press there must not open the menu over it; empty viewport still does
+					if ($TControls?.dragging || $TControls?.axis) return;
 					openViewportMenuAt(holdX, holdY);
 				}, 500);
 			},
@@ -2066,7 +2100,10 @@
 </T.Group>
 
 {#if !$isLocked && !$isVRMode}
+{#if $gizmoComponent}
+{@const GizmoControls = $gizmoComponent}
 <GizmoControls bind:controls={$TControls} {onchange} {oncreate} />
+{/if}
 {/if}
 
 <!-- 21-A A8: the composer renders in PLAY mode too. A game's authored look is

@@ -1,5 +1,5 @@
 {
-	"recordedAt": "2026-11-29T17:03:32.805Z",
+	"recordedAt": "2026-12-02T09:26:09.730Z",
 	"settings": {
 		"Theme": {
 			"rows": [
@@ -382,6 +382,7 @@
 		},
 		"Show touch controls": {
 			"rows": [
+				"Gizmo style",
 				"Show helpers in Play",
 				"Show in edit",
 				"Show touch controls",
@@ -564,8 +565,8 @@
 			],
 			"sections": [
 				"Interface",
+				"Controls",
 				"Shortcuts",
-				"Scene",
 				"VR"
 			]
 		},
@@ -1764,9 +1765,7 @@
 		},
 		"Grid size": {
 			"rows": [
-				"Gizmo style",
 				"Grid size",
-				"Handle size",
 				"Placement preview",
 				"Preview triangle budget",
 				"Shadow quality",
@@ -2063,11 +2062,9 @@
 				"Draw repeated kit pieces together",
 				"Edit mesh wireframe colour",
 				"GPU fluid",
-				"Gizmo style",
 				"Grid colour",
 				"Grid opacity",
 				"Grid size",
-				"Handle size",
 				"Include VR button",
 				"Keep automatic checkpoints",
 				"Length",
@@ -2078,6 +2075,7 @@
 				"Placeholder grid texture",
 				"Placeholder style",
 				"Placement preview",
+				"Play starts from",
 				"Preview triangle budget",
 				"Quality",
 				"Quality preset",
@@ -2781,11 +2779,9 @@
 				"Draw repeated kit pieces together",
 				"Edit mesh wireframe colour",
 				"GPU fluid",
-				"Gizmo style",
 				"Grid colour",
 				"Grid opacity",
 				"Grid size",
-				"Handle size",
 				"Import defaults",
 				"Keep automatic checkpoints",
 				"LOD 1 keeps",
@@ -2801,6 +2797,7 @@
 				"Placeholder grid texture",
 				"Placeholder style",
 				"Placement preview",
+				"Play starts from",
 				"Preview triangle budget",
 				"Quality preset",
 				"Reduce quality when the scene is heavy",
@@ -2858,6 +2855,8 @@
 			"rows": [
 				"Allow browser pinch zoom",
 				"Double-click to open notes",
+				"Gizmo style",
+				"Handle size",
 				"Pen only draws",
 				"Pinch zoom",
 				"Reverse trackpad pan",
@@ -2875,6 +2874,8 @@
 			"rows": [
 				"Allow browser pinch zoom",
 				"Double-click to open notes",
+				"Gizmo style",
+				"Handle size",
 				"Pen only draws",
 				"Pinch zoom",
 				"Reverse trackpad pan",
@@ -3121,8 +3122,8 @@
 			],
 			"sections": [
 				"Interface",
+				"Controls",
 				"Shortcuts",
-				"Scene",
 				"VR"
 			]
 		},
@@ -3474,8 +3475,8 @@
 			"sections": [
 				"Interface",
 				"Accessibility",
-				"Shortcuts",
-				"Scene"
+				"Controls",
+				"Shortcuts"
 			]
 		},
 		"menu": {
@@ -3558,6 +3559,7 @@
 				"Editor tour",
 				"Fly with WASD",
 				"Gizmo style",
+				"Handle size",
 				"Look sensitivity",
 				"Node editor mouse",
 				"Pen only draws",
@@ -3574,8 +3576,7 @@
 				"Interface",
 				"Controls",
 				"Input",
-				"Shortcuts",
-				"Scene"
+				"Shortcuts"
 			]
 		},
 		"keyboard": {
@@ -3646,9 +3647,11 @@
 				"Frame all nodes (Home)",
 				"Frame the selected nodes (all when none are selected)",
 				"Frame the selection with the PiP's camera",
+				"Gizmo style",
 				"Group the selection",
 				"Grow the selection (faces)",
 				"HUD editor: show / bring to front / hide",
+				"Handle size",
 				"Hold and drag to pan, whatever the tool (no middle button needed)",
 				"Hold while moving: snap the nearest corner onto a corner or edge middle",
 				"Invert the selection (any mode)",
@@ -3790,11 +3793,9 @@
 				"Draw repeated kit pieces together",
 				"Edit mesh wireframe colour",
 				"GPU fluid",
-				"Gizmo style",
 				"Grid colour",
 				"Grid opacity",
 				"Grid size",
-				"Handle size",
 				"Keep automatic checkpoints",
 				"Length",
 				"Light helper length",
@@ -3803,6 +3804,7 @@
 				"Placeholder grid texture",
 				"Placeholder style",
 				"Placement preview",
+				"Play starts from",
 				"Preview triangle budget",
 				"Project actions",
 				"Quality preset",
@@ -5005,7 +5007,7 @@
 			"sections": [
 				"Interface",
 				"Accessibility",
-				"Scene",
+				"Controls",
 				"VR"
 			]
 		},
@@ -5055,6 +5057,7 @@
 				"Pivot point",
 				"Play / Enter VR·AR (right-click the play button for modes)",
 				"Play on the screen, even in a headset",
+				"Play starts from",
 				"Quality",
 				"Refresh rate",
 				"Reset panel positions",
@@ -5081,6 +5084,7 @@
 			"sections": [
 				"Interface",
 				"Shortcuts",
+				"Scene",
 				"Export",
 				"VR",
 				"AI",

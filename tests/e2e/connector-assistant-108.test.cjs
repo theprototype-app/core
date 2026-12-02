@@ -94,7 +94,7 @@ h.run(async () => {
 		]
 	});
 	await installProvider(page);
-	await page.locator('#connect-claude-button').click();
+	await page.locator('#connect-claude-switch').click();
 	await h.eventually(() => connectorPhase(A), (p) => p === 'connected', 'connected', 15000);
 	// the provider AFTER the connect: an enabled provider turns the AI window into the chat, which hides Connect Claude
 	await page.evaluate((base) => {

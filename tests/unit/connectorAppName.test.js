@@ -4,7 +4,7 @@ import { describe, it, expect } from 'vitest';
 import { appNameOf, whoOf, connectorLabelFor, FALLBACK_APP, UNKNOWN_APP } from '../../src/lib/connector/appName.js';
 import { closeWords, CLOSE_WORDS } from '../../src/lib/connector/relayClient.js';
 import { parseFrame } from '../../src/lib/connector/protocol.js';
-import { connectorLine, CONNECTOR_IDLE } from '../../src/lib/connector/connectorStore.js';
+import { connectorLine, CONNECTOR_IDLE, awayOf, awayWords, AWAY_WORDS, onRest } from '../../src/lib/connector/connectorStore.js';
 const CONNECTOR_LABEL = 'Claude (connector)'; // tpAgent.js's fixed words (importing it pulls the scene runes in)
 
 describe('89 appName', () => {
@@ -34,9 +34,12 @@ describe('89 appName', () => {
 		expect(connectorLabelFor('Claude')).toBe(CONNECTOR_LABEL);
 		expect(connectorLabelFor('')).toBe(CONNECTOR_LABEL);
 	});
-	it('close words: Claude reads exactly as before, another app is named, the button stays "Connect Claude"', () => {
+	it('close words: Claude reads as CLOSE_WORDS, another app is named, the control is the AI building switch', () => {
 		for (const r of Object.keys(CLOSE_WORDS)) expect(closeWords(r, 'Claude')).toBe(CLOSE_WORDS[r]);
-		expect(closeWords('revoked', 'ChatGPT')).toBe('ChatGPT’s access was revoked (Settings ▸ AI ▸ Connected apps). Press Connect Claude to connect again.');
+		expect(closeWords('revoked', 'ChatGPT')).toBe('ChatGPT’s access was revoked (Settings ▸ AI ▸ Connected apps). Turn on AI building in the AI window to connect again.');
+		// mac-connect-any-ai: no close words name a "Connect Claude" button any more (the button names no app)
+		for (const r of Object.keys(CLOSE_WORDS)) expect(CLOSE_WORDS[r]).not.toMatch(/Connect Claude/);
+		expect(closeWords('replaced', 'ChatGPT')).toBe('ChatGPT is now connected in another tab. Turn on AI building in this tab’s AI window to bring it back here.');
 		expect(closeWords('replaced', 'AI app')).toMatch(/^AI app is now connected in another tab/);
 		expect(closeWords('refused', 'ChatGPT')).toBe(CLOSE_WORDS.refused);
 		expect(closeWords('nope', 'ChatGPT')).toBeUndefined();
@@ -55,7 +58,44 @@ describe('89 appName', () => {
 		expect(CONNECTOR_IDLE.who).toBe('Claude');
 		expect(connectorLine({ ...CONNECTOR_IDLE, phase: 'connected' })).toBe('Claude connected · this tab');
 		expect(connectorLine({ ...CONNECTOR_IDLE, phase: 'connected', who: 'ChatGPT' })).toBe('ChatGPT connected · this tab');
-		expect(connectorLine({ ...CONNECTOR_IDLE, phase: 'pairing', who: 'AI app' })).toBe('Connecting AI app…');
+		// the pairing line: the app when a grant names it, else this tab; never Claude as a fallback
+		expect(connectorLine({ ...CONNECTOR_IDLE, phase: 'pairing', who: 'ChatGPT' })).toBe('Connecting ChatGPT…');
+		expect(connectorLine({ ...CONNECTOR_IDLE, phase: 'pairing' })).toBe('Connecting this tab…');
+		expect(connectorLine({ ...CONNECTOR_IDLE, phase: 'connecting', who: '' })).toBe('Connecting this tab…');
+		expect(connectorLine({ ...CONNECTOR_IDLE, phase: 'pairing', who: 'AI app' })).toBe('Connecting this tab…');
+		expect(connectorLine({ ...CONNECTOR_IDLE, phase: 'pairing', who: 'Claude', connections: [{ id: 'g', client: 'Claude', app: 'Claude', scopes: [], lastUsed: 1 }] })).toBe('Connecting Claude…');
 		expect(connectorLine({ ...CONNECTOR_IDLE, phase: 'reconnecting', who: '' })).toBe('Claude reconnecting…');
+	});
+});
+
+// ai-window-wording (owner Option A + claude:9 STEP 0 ruling, 2 Dec): the two-tab states are the card's own words
+describe('ai-window-wording two-tab states', () => {
+	it('the exact words', () => {
+		expect(AWAY_WORDS.other.join(' ')).toBe('On in another tab. The AI builds there.');
+		expect(AWAY_WORDS.moved.join(' ')).toBe('Moved to another tab. This tab is off now.');
+		for (const r of Object.keys(CLOSE_WORDS)) expect(CLOSE_WORDS[r]).not.toMatch(/Connect AI/);
+	});
+	it('another tab holds it when this tab tried (elsewhere) → other; the relay replaced this tab → moved', () => {
+		expect(awayOf({ ...CONNECTOR_IDLE, elsewhere: true })).toBe('other');
+		expect(awayWords({ ...CONNECTOR_IDLE, elsewhere: true })).toBe('On in another tab. The AI builds there.');
+		expect(awayOf({ ...CONNECTOR_IDLE, phase: 'closed', reason: 'replaced' })).toBe('moved');
+		expect(awayWords({ ...CONNECTOR_IDLE, phase: 'closed', reason: 'replaced' })).toBe('Moved to another tab. This tab is off now.');
+	});
+	it('nothing is "away" while this tab is live, idle, revoked or refused', () => {
+		for (const phase of /** @type {const} */ (['pairing', 'connecting', 'connected', 'reconnecting'])) expect(awayOf({ ...CONNECTOR_IDLE, phase, elsewhere: true })).toBe('');
+		expect(awayOf(CONNECTOR_IDLE)).toBe('');
+		expect(awayOf({ ...CONNECTOR_IDLE, phase: 'closed', reason: 'revoked' })).toBe('');
+		expect(awayOf({ ...CONNECTOR_IDLE, phase: 'closed', reason: 'refused' })).toBe('');
+	});
+});
+
+describe('ai-window-wording S1: On in this tab', () => {
+	it('names the app only when a grant names it: never a default Claude before a grant', () => {
+		/** @type {any} */ const on = { ...CONNECTOR_IDLE, phase: 'connected' };
+		/** @type {any} */ const grant = { id: 'g_1', client: 'Claude', app: 'Claude', scopes: [], lastUsed: 1 };
+		expect('On in this tab · ' + onRest(on)).toBe('On in this tab · waiting for your AI app');
+		expect(onRest({ ...on, who: 'AI app', connections: [grant] })).toBe('waiting for your AI app');
+		expect(onRest({ ...on, who: 'Claude', connections: [grant] })).toBe('Claude is connected');
+		expect(onRest({ ...on, who: 'ChatGPT' })).toBe('ChatGPT is connected');
 	});
 });

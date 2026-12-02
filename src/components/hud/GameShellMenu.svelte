@@ -62,12 +62,12 @@
 	// the dependencies are passed as unused arguments: shellMenuAvailable reads its stores
 	// through get(), which a $derived cannot see
 	const offeredNow = (/** @type {any[]} */ ..._deps) => shellMenuAvailable();
-	const offered = $derived(!$isVRMode && offeredNow($isLocked, $editorMode, $hudDocs, $gameLevels));
+	const offered = $derived(!$isVRMode && offeredNow($isLocked, $editorMode, $hudDocs, $gameLevels, $pendingApprovals, $sessionHost, $shellMenu.open));
 	// 53 (A6): the start card's standalone Accessibility page opens with no game menu around it
 	const open = $derived($shellMenu.open && (offered || (!!$shellMenu.standalone && !$isVRMode)));
 	const page = $derived($shellMenu.page);
 	const itemsFor = (/** @type {any[]} */ ..._deps) => shellMenuItems({ vr: false });
-	const items = $derived(itemsFor($gameLevels, $touchControlsVisible, $gameMenus, $pendingApprovals, $sessionHost));
+	const items = $derived(itemsFor($gameLevels, $touchControlsVisible, $gameMenus, $pendingApprovals, $sessionHost, $isLocked, $hudDocs, $shellMenu.open));
 	// 92 (GC8): a join card waiting while I play (and host): the small in-game card says how to answer
 	const joinWaiting = $derived(playing && !$isVRMode && $sessionHost === null && /** @type {any[]} */ ($pendingApprovals).length > 0);
 	const viewsFor = (/** @type {any[]} */ ..._deps) => shellSettingViews({ vr: false });

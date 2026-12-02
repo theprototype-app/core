@@ -15,8 +15,38 @@ export function registerParkHook(fn) {
 	return () => hooks.delete(fn);
 }
 
+/**
+ * fix-autosave-stamp-2: NESTED PARKS. Wrap a park so only the OUTERMOST holder parks and only the
+ * LAST one out restores. Autosave and the file exports hold a park across an async GLTF export; a
+ * synchronous serialiser (a session save, an undo snapshot) that parked and restored inside that
+ * window re-applied the live state while the export was still reading — a layer-hidden object went
+ * back to hidden and the export dropped it. A second ASYNC holder is covered the same way: the first
+ * export finishing no longer restores under the second one. A nested holder sees the parked state the
+ * outer one made (what was parked when it began); what changes meanwhile is parked by the next save.
+ * @param {() => (() => void) | null | void} park @returns {() => () => void} the shared park
+ */
+export function outermostPark(park) {
+	let depth = 0;
+	/** @type {(() => void) | null | void} */
+	let undo = null;
+	return () => {
+		if (depth === 0) undo = park(); // a throw leaves nothing held
+		depth++;
+		let done = false;
+		return () => {
+			if (done) return;
+			done = true;
+			depth--;
+			if (depth > 0) return;
+			const u = undo;
+			undo = null;
+			if (typeof u === 'function') u();
+		};
+	};
+}
+
 /** Park every registered runtime; the returned function restores them (idempotent). */
-export function runParkHooks() {
+export const runParkHooks = outermostPark(() => {
 	/** @type {(() => void)[]} */
 	const undo = [];
 	for (const fn of hooks) {
@@ -27,10 +57,7 @@ export function runParkHooks() {
 			console.warn('park hook:', error);
 		}
 	}
-	let done = false;
 	return () => {
-		if (done) return;
-		done = true;
 		for (const u of undo.reverse()) u();
 	};
-}
+});

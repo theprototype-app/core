@@ -37,6 +37,12 @@ export function register(api) {
 
   // Receive-side capability gate (roles enforcement)
   api.setCapabilityProvider(fn)    // fn(peerId, msgType) => boolean; false = DROP
+  api.setPlayGuestPolicy?.(fn)     // fn(peerId) => boolean; true = this peer may PLAY as a guest. Additive, probe
+                                   // with typeof / ?. (absent on an older core = guests are dropped as before).
+                                   // It never widens the capability gate: keep answering false there. While the
+                                   // RECEIVING peer is in Play, core gives a guest's refused kitreq / nodetrigger a
+                                   // second look against its own world (pickup touch, zone enter / leave) and
+                                   // applies a rebuilt message or nothing.
   api.setAuthProvider(provider)    // { authorize(peerId): boolean }
   api.getAuthProvider()
 

@@ -9,6 +9,7 @@ import { sessionHost } from './connectionState';
 import { inviteGrantFor, onInvitesChange, isAgentPeer, joinedVia } from './inviteStore';
 import {
 	setCapabilityProvider,
+	setPlayGuestPolicy,
 	setAuthProvider,
 	getAuthProvider,
 	setMessageHandler,
@@ -306,6 +307,8 @@ export function makeCloudApi() {
 		// --- peer hooks ---
 		/** install the receive-side capability gate (roles enforcement) */
 		setCapabilityProvider,
+		/** name the peers that may play as guests while this peer is in Play (probe: typeof) */
+		setPlayGuestPolicy,
 		/** install the identity/auth provider (pre-approve known peers) */
 		setAuthProvider,
 		getAuthProvider,
@@ -446,6 +449,9 @@ export function makeCloudApi() {
 				const ctx = c.getContext('2d');
 				if (!ctx) return null;
 				ctx.drawImage(src, 0, 0, w, h);
+				// fix-autosave-stamp-2: the editor camera gets its helper layer back BEFORE the encode
+				// await (the picture is already in `c`), so no frame drawn meanwhile loses the helpers
+				if (/** @type {any} */ (cam).layers && mask != null) /** @type {any} */ (cam).layers.mask = mask;
 				return await new Promise((res) => c.toBlob(res, 'image/jpeg', 0.6));
 			} catch (e) {
 				console.warn('thumbnail capture failed', e);

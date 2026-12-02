@@ -424,7 +424,10 @@ function guardGeometry(g, attr) {
 	};
 }
 
-// every serializer parks first (GLTF export, session snapshot, autosave): strip, then put back
+// every serializer parks first (GLTF export, session snapshot, autosave): strip, then put back.
+// fix-autosave-stamp: autosave puts back in the exporter's callback, AFTER its async export, so a bake
+// applied or cleared in between must not be undone: each piece goes back only while the bake still
+// holds the same record and the live value is still the parked one
 registerParkHook(() => {
 	if (!materials.size && !meshes.size) return null;
 	/** @type {(() => void)[]} */
@@ -434,18 +437,21 @@ registerParkHook(() => {
 		m.lightMap = was.lightMap;
 		if (!was.ownAo) m.aoMap = was.aoMap;
 		undo.push(() => {
-			m.lightMap = light;
-			if (!was.ownAo) m.aoMap = ao;
+			if (materials.get(m) !== was) return;
+			if (m.lightMap === was.lightMap) m.lightMap = light;
+			if (!was.ownAo && m.aoMap === was.aoMap) m.aoMap = ao;
 		});
 	}
-	for (const { geometry, attr } of meshes.values()) {
+	for (const [key, entry] of meshes) {
+		const { geometry, attr } = entry;
 		const a = geometry.attributes[attr];
 		const ch = geometry.userData.__bakeCh;
 		if (a) geometry.deleteAttribute(attr);
 		delete geometry.userData.__bakeCh;
 		undo.push(() => {
-			if (a) geometry.setAttribute(attr, a);
-			if (ch) geometry.userData.__bakeCh = ch;
+			if (meshes.get(key) !== entry) return;
+			if (a && !geometry.attributes[attr]) geometry.setAttribute(attr, a);
+			if (ch && geometry.userData.__bakeCh === undefined) geometry.userData.__bakeCh = ch;
 		});
 	}
 	return () => {

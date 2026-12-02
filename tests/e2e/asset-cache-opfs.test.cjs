@@ -49,6 +49,12 @@ h.run(async () => {
 			body: fs.readFileSync(path.join(STATIC, 'default/Duck/glTF-Binary/Duck.glb'))
 		})
 	);
+	// The five bundled skies left the app in roadmap 59 (59-hub T3), so the app origin answers 404 for this file
+	// (the suite died there, "HTTP 404", from then on). The cache is what is under test, not the picture: the
+	// same-origin URL is answered here with 200 KB of bytes, like the Duck above.
+	await A.ctx.route(new RegExp('/' + SKY.replace(/[.]/g, '\\.') + '$'), (route) =>
+		route.fulfill({ contentType: 'application/octet-stream', body: Buffer.alloc(200000, 7) })
+	);
 
 	const facts = () =>
 		A.page.evaluate(async () => {

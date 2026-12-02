@@ -24,7 +24,7 @@ describe('show: panels', () => {
 		expect(panelOf('Animation')).toBe('animation');
 	});
 	it('rule 2: sign-in, account, consent, publish, connected apps, payment and settings are denied', () => {
-		for (const n of ['Sign in', 'login', 'Account', 'Consent', 'Publish', 'Connected apps', 'Connect Claude', 'payment', 'Billing', 'Settings', 'Roles', 'Privacy settings', 'Export']) expect(deniedPanel(n)).toBe(true);
+		for (const n of ['Sign in', 'login', 'Account', 'Consent', 'Publish', 'Connected apps', 'Connect Claude', 'Connect AI', 'payment', 'Billing', 'Settings', 'Roles', 'Privacy settings', 'Export']) expect(deniedPanel(n)).toBe(true);
 		for (const n of ['Explorer', 'Objects', 'Inspector', 'Flow editor', 'Code', 'Timeline', 'Assets', 'Preview', 'Chat', 'Profiler', 'Statistics']) expect(deniedPanel(n)).toBe(false);
 	});
 	it('rule 7: 6 a minute, one camera move per 2 s', () => {

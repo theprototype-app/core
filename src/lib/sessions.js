@@ -2003,7 +2003,7 @@ export function applySessionProposal(data) {
 			{ label: 'Accept', action: () => answer(true) },
 			{ label: 'Decline', action: () => answer(false) }
 		],
-		{ play: 'hand' }
+		{ play: 'hand', offer: 'session-load' }
 	);
 }
 
@@ -2486,7 +2486,7 @@ export function deferUntilShareChoice(kind, sender, opts = {}) {
 	// decide it implicitly — the 14s auto-share could silently publish a scene they meant
 	// to stash, and a dismiss-that-shares would be the same trap smaller.
 	const ask = (/** @type {string} */ text, /** @type {any[]} */ actions) =>
-		showInfoToast('share-or-stash', text, actions, undefined, true);
+		showInfoToast('share-or-stash', text, actions, undefined, true, { offer: 'scene-share' });
 	const bring = {
 		label: 'Bring into ' + roomLabel,
 		action: () => {

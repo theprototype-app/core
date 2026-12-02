@@ -4,7 +4,9 @@
 // plane), the heading of the view, and the fallbacks: the scene's spawn, then the camera's own eye.
 import { describe, it, expect } from 'vitest';
 import * as THREE from 'three';
-import { playHereSpawnFrom, headingOf, surfaceBelowIn, notGround, groundedStartFloor } from '../../src/lib/playHereCore.js';
+import { playHereSpawnFrom, headingOf, surfaceBelowIn, notGround, viewSurfaceStart, surfaceAtViewIn, meshFloorBelow } from '../../src/lib/playHereCore.js';
+import { ordinaryStart, setPlayStartFrom, playStartFrom, playHereFrom, setStartAt, startAtPick } from '../../src/lib/playStart.js';
+import { get } from 'svelte/store';
 
 const EYE = 1.7;
 const GROUND_ON = { enabled: true, height: 0 };
@@ -109,38 +111,103 @@ describe('playHereSpawnFrom', () => {
 		const s = playHereSpawnFrom({ eye: [0, 5, 0], yaw: NaN }, () => 0, null, EYE);
 		expect(s.yaw).toBe(0);
 	});
-	// 107b-int-3: a grounded scene starts under the camera at its own height (v1.88.1's start, play-here row 1b):
-	// with walls for every player the roof would otherwise hold the player up where the pin used to bring them down
-	it('a grounded scene: x, z and facing from the view, the feet on the scene floor, under the roof', () => {
+	// play-start-choice (owner design, 2 Dec 2026): WHERE I AM is the surface straight under the camera in every scene:
+	// above a roof = the roof (until 1.89.1 a grounded scene's built-in walk started on the scene floor under it)
+	it('where I am: above a roof = the roof, grounded or not', () => {
 		const root = scene(box(30, -40, 5));
-		const s = playHereSpawnFrom({ eye: [30, 12, -40], yaw: 0.5 }, below(root, GROUND_ON), spawn, EYE, 0);
-		expect(s).toEqual({ position: [30, 0, -40], yaw: 0.5, source: 'ground' });
-		// the ground plane's own height is the floor
-		expect(playHereSpawnFrom({ eye: [30, 12, -40], yaw: 0 }, below(root, { enabled: true, height: 2 }), spawn, EYE, 2).position[1]).toBe(2);
+		expect(playHereSpawnFrom({ eye: [30, 12, -40], yaw: 0.5 }, below(root, GROUND_ON), spawn, EYE)).toEqual({ position: [30, 5, -40], yaw: 0.5, source: 'surface' });
 	});
-	it('a grounded scene with nothing under the camera still starts on the scene spawn', () => {
-		const s = playHereSpawnFrom({ eye: [30, 12, -40], yaw: 0.5 }, below(scene(), GROUND_OFF), spawn, EYE, 0);
+	it('where I am with nothing under the camera still starts on the scene spawn', () => {
+		const s = playHereSpawnFrom({ eye: [30, 12, -40], yaw: 0.5 }, below(scene(), GROUND_OFF), spawn, EYE);
 		expect(s).toEqual({ position: [5, 0, -5], yaw: 1.2, source: 'spawn' });
-	});
-	it('a scene that lets the player fly keeps the surface rule (no floor given, or null)', () => {
-		const root = scene(box(30, -40, 5));
-		expect(playHereSpawnFrom({ eye: [30, 12, -40], yaw: 0 }, below(root, GROUND_ON), spawn, EYE, null).position[1]).toBeCloseTo(5);
-		expect(playHereSpawnFrom({ eye: [30, 12, -40], yaw: 0 }, below(root, GROUND_ON), spawn, EYE).source).toBe('surface');
 	});
 });
 
-describe('groundedStartFloor (who gets the ground start)', () => {
-	it('the built-in walk of a grounded scene: the ground plane height, else 0', () => {
-		expect(groundedStartFloor({ grounded: true, walker: false, ground: { enabled: true, height: 2 } })).toBe(2);
-		expect(groundedStartFloor({ grounded: true, walker: false, ground: { enabled: false, height: 2 } })).toBe(0);
-		expect(groundedStartFloor({ grounded: true, ground: null })).toBe(0);
+describe('viewSurfaceStart (where I look)', () => {
+	const spawn = { position: [5, 0, -5], yaw: 1.2 };
+	const look = (root, eye, at, ground = GROUND_ON) => {
+		const dir = new THREE.Vector3(...at).sub(new THREE.Vector3(...eye)).normalize().toArray();
+		return viewSurfaceStart({ eye, dir, yaw: 0.3 }, (e, d) => surfaceAtViewIn(root, e, d, ground), below(root, ground), spawn, EYE);
+	};
+	it('the roof you look at', () => {
+		const s = look(scene(box(0, -10, 6, 6)), [0, 14, 4], [0, 6, -10]);
+		expect(s.source).toBe('view');
+		expect(s.position[1]).toBeCloseTo(6);
+		expect(s.position[2]).toBeCloseTo(-10, 0);
 	});
-	it('a walk Character Controller owns its height: the surface rule (null)', () => {
-		expect(groundedStartFloor({ grounded: true, walker: true, ground: { enabled: true, height: 0 } })).toBeNull();
+	it('a floor seen through a gap, not the roof over it', () => {
+		const roof = box(0, -10, 4, 6);
+		roof.position.y = 4.5; // a thin-ish roof block 4..5, the view passes under it
+		const s = look(scene(box(0, -10, 0.5, 6), roof), [0, 2.2, 4], [0, 0.5, -10]);
+		expect(s.source).toBe('view');
+		expect(s.position[1]).toBeCloseTo(0.5);
 	});
-	it('a scene that lets the player fly: the surface rule (null)', () => {
-		expect(groundedStartFloor({ grounded: false, walker: false, ground: { enabled: true, height: 0 } })).toBeNull();
-		expect(groundedStartFloor()).toBeNull();
+	it('a steep wall: its foot on the camera side, never inside it', () => {
+		const wall = new THREE.Mesh(new THREE.BoxGeometry(0.5, 6, 8), new THREE.MeshBasicMaterial());
+		wall.position.set(10, 3, 0);
+		const s = look(scene(wall), [0, 2, 0], [10, 2, 0]);
+		expect(s.source).toBe('view');
+		expect(s.position[0]).toBeLessThan(9.75);
+		expect(s.position[0]).toBeGreaterThan(8.75);
+		expect(s.position[1]).toBeCloseTo(0);
+	});
+	it('a ceiling is never stood on: the floor under it', () => {
+		const ceiling = box(0, -6, 3.4, 10);
+		const s = look(scene(box(0, -6, 0.5, 10), ceiling), [0, 2.5, -4], [0, 3, -8]);
+		expect(s.position[1]).toBeCloseTo(0.5);
+	});
+	it('no hit = where I am (straight down)', () => {
+		const s = look(scene(box(0, 0, 2, 4)), [0, 10, 0], [0, 20, -10], GROUND_OFF);
+		expect(s.source).toBe('below');
+		expect(s.position[1]).toBeCloseTo(2);
+	});
+	it('meshFloorBelow reads the top of the first mesh under a point (the round floor)', () => {
+		const root = scene(box(0, 0, 3, 4));
+		root.updateMatrixWorld(true);
+		expect(meshFloorBelow(root, 0, 3.4, 0)).toBeCloseTo(3);
+		expect(meshFloorBelow(root, 10, 3.4, 0)).toBeNull();
+	});
+});
+
+describe('ordinaryStart (what an ordinary editor Play starts from)', () => {
+	it('start point is the default whenever the scene has one', () => {
+		expect(ordinaryStart({ pref: 'start', hasSpawn: true })).toBe('spawn');
+		expect(ordinaryStart({ pref: undefined, hasSpawn: true })).toBe('spawn');
+	});
+	it('no start point in the scene = where I am', () => {
+		expect(ordinaryStart({ pref: 'start', hasSpawn: false })).toBe('here');
+	});
+	it('the preference overrides the pawn', () => {
+		expect(ordinaryStart({ pref: 'here', hasSpawn: true })).toBe('here');
+		expect(ordinaryStart({ pref: 'look', hasSpawn: true })).toBe('look');
+	});
+	it('a "Start at" pick starts there, and a level\'s spawn wins over it', () => {
+		expect(ordinaryStart({ pref: 'start', hasSpawn: true, pick: 'u1' })).toBe('pick');
+		expect(ordinaryStart({ pref: 'start', hasSpawn: true, pick: 'u1', levelSpawn: true })).toBe('spawn');
+	});
+});
+
+describe('playStart (the device preference)', () => {
+	it('a non-pawn choice becomes what Play here does; start point leaves it', () => {
+		expect(setPlayStartFrom('look')).toBe(true);
+		expect(get(playStartFrom)).toBe('look');
+		expect(get(playHereFrom)).toBe('look');
+		setPlayStartFrom('start');
+		expect(get(playHereFrom)).toBe('look');
+		setPlayStartFrom('here');
+		expect(get(playHereFrom)).toBe('here');
+		expect(setPlayStartFrom('roof')).toBe(false);
+		setPlayStartFrom('start');
+	});
+	it('"Start at" is per scene and falls back to Auto when the pick is gone', () => {
+		setStartAt('a2', ['a1', 'a2']);
+		setStartAt('b1', ['b1']);
+		expect(startAtPick(['a1', 'a2'])).toBe('a2');
+		expect(startAtPick(['b1'])).toBe('b1');
+		expect(startAtPick(['a1'])).toBeNull(); // a2 deleted
+		setStartAt(null, ['a1', 'a2']);
+		expect(startAtPick(['a1', 'a2'])).toBeNull();
+		expect(startAtPick(['b1'])).toBe('b1');
 	});
 });
 

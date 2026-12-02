@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { handleSet, noteHiddenByTool } from './gizmo/gizmoPrefs';
 import { showConfirm } from './confirmDialog.js';
 import { get } from 'svelte/store';
+import { registerParkHook } from './parkHooks.js'; // fix-autosave-stamp-2: isolation parks for saves
 import { motionMs } from './motion'; // 53 A5
 import { dropToSurface } from './snapping';
 import { recordTransform, recordEntry, recordObjectPresence, registerHistoryKind, registerHistoryMerge, sameJson, beginHistoryBatch, endHistoryBatch, historyBatchOpen, undoEntry, undoStack } from './history';
@@ -1775,6 +1776,22 @@ export function selectSameType(uuid) {
 // something the user had deliberately hidden.
 /** @type {Map<string, boolean>|null} */
 let isolationSnapshot = null;
+/** the objects THIS isolation hid (fix-autosave-stamp-2: what the park hook shows for a save)
+ * @type {Set<any>} */
+const isolationHidden = new Set();
+
+// fix-autosave-stamp-2: ISOLATION NEVER REACHES A SAVE. It is a view of this screen, but `visible`
+// is saved: a session save during it wrote the other objects hidden, and autosave's GLTF (which
+// exports visible objects only) left them out of the recovery snapshot altogether. A park hook
+// (golden rule 10's ritual) shows them for the moment a serialiser reads the scene.
+registerParkHook(() => {
+	const shown = [...isolationHidden].filter((o) => o.visible === false);
+	if (!shown.length) return null;
+	for (const o of shown) o.visible = true;
+	return () => {
+		for (const o of shown) if (isolationHidden.has(o)) o.visible = false;
+	};
+});
 
 /** Is something isolated right now? */
 export function isIsolated() {
@@ -1795,6 +1812,7 @@ export function isolateObjects(uuids) {
 		snapshot.set(child.uuid, child.visible !== false);
 		if (!keep.has(child.uuid) && child.visible !== false) {
 			child.visible = false;
+			isolationHidden.add(child);
 			hidden++;
 		}
 	}
@@ -1815,6 +1833,7 @@ export function clearIsolation() {
 		if (object && visible && object.visible === false) object.visible = true;
 	}
 	isolationSnapshot = null;
+	isolationHidden.clear();
 	pokeScene();
 	return true;
 }

@@ -44,7 +44,9 @@ import { admitModel, verdictFor } from './importGate';
 import { reductionPlan, modelCost } from './importBudget';
 import { reduceModel, plannedTriangles, retainOriginal, originalOf, textureCapFor } from './decimate';
 import { shortCount } from './importBudget';
-import { liftLocalObjects, withoutLocalObjects, noteLocalObjectsExcluded } from './objectPermissions'; // fix-batch-2
+import { localOnlyRoots, withoutLocalObjects, noteLocalObjectsExcluded } from './objectPermissions'; // fix-batch-2
+import { exportView } from './exportView.js'; // fix-autosave-stamp-2
+import { withoutScratchUserData } from './userDataKeys.js'; // fix-autosave-stamp: exports carry no scratch `__` keys
 
 //Access objects Store
 let sceneObjects = $state();
@@ -165,6 +167,19 @@ function bakedForExporter(roots) {
 	return roots.length === 1 ? perRoot[0] : perRoot;
 }
 
+/**
+ * fix-autosave-stamp-2: the roots as a file export sees them — local objects (drafts) left out of an
+ * EXPORT VIEW (exportView.js). They used to be spliced out of the LIVE tree until the async parse
+ * finished, so an autosave in that window lost them from the recovery snapshot and a delete in it was
+ * undone by the put-back. `excluded` counts every draft in the scene, as the lift did.
+ * @param {any[]} roots @returns {{roots: any[], excluded: number}}
+ */
+function draftsLeftOut(roots) {
+	const skip = localOnlyRoots();
+	if (!skip.length) return { roots, excluded: 0 };
+	return { roots: roots.map((root) => exportView(root, { skip })), excluded: skip.length };
+}
+
 /** Run the GLTFExporter over a root (or array of roots) and download it.
  * @param {string} format @param {any} input
  * @param {{filename?: string, onlyVisible?: boolean, shaderNote?: boolean, excludeLocal?: boolean}=} opts (`excludeLocal`, fix-batch-2: a whole-scene export leaves local objects out)
@@ -181,22 +196,17 @@ function exportGltf(format, input, opts = {}) {
 	// tree, so the prefab path opts out rather than warning about somebody else's object.
 	const shaderDriven = opts.shaderNote === false ? 0 : shaderDrivenCount();
 	const shaderSlots = opts.shaderNote === false ? 0 : shaderDrivenSlotCount(); // 105-slot-shaders
-	// fix-batch-2 (1.45.1): a WHOLE-SCENE export leaves local objects (drafts) out, lifted
-	// until the parse finishes like the animation park below
-	const lift = opts.excludeLocal ? liftLocalObjects() : null;
-	noteLocalObjectsExcluded(lift?.excluded ?? 0);
+	// fix-batch-2 (1.45.1): a WHOLE-SCENE export leaves local objects (drafts) out
+	const drafts = opts.excludeLocal ? draftsLeftOut(Array.isArray(input) ? input : [input]) : null;
+	noteLocalObjectsExcluded(drafts?.excluded ?? 0);
 	// saves store animation BASE poses, not the current swing (88)
 	// 102 M7: "Bake constraints" keeps the constrained pose (everything else still parks)
-	const unpark = get(saveOptions).bakeConstraints ? withConstraintsPosed(parkAnimatedAtBase) : parkAnimatedAtBase();
-	const restore = () => {
-		unpark();
-		lift?.restore();
-	};
+	const restore = get(saveOptions).bakeConstraints ? withConstraintsPosed(parkAnimatedAtBase) : parkAnimatedAtBase();
 	// 17-D: glTF nodes carry only TRS, so a per-object ORIGIN has to become real
 	// geometry on the way out or the exported model pivots where it originally
 	// did. Bake on CLONES — never the live objects, which would cost them their
 	// parametric Geometry rows (meshgeo stamps faceEdited).
-	const roots = Array.isArray(input) ? input : [input];
+	const roots = drafts ? drafts.roots : Array.isArray(input) ? input : [input];
 	let carriesOrigin = false;
 	for (const root of roots)
 		root?.traverse?.((/** @type {any} */ object) => {
@@ -204,7 +214,7 @@ function exportGltf(format, input, opts = {}) {
 		});
 	const payload = carriesOrigin
 		? roots.map((root) => bakeOriginForExport(root.clone(true)))
-		: input;
+		: drafts ? (Array.isArray(input) ? roots : roots[0]) : input;
 	// 17-E A7: authored keyframes are OUR channels, which nothing downstream
 	// understands — sample them into real KeyframeTracks so the movement leaves
 	// with the model. Baked from the LIVE roots (the origin clones have the pivot
@@ -215,7 +225,7 @@ function exportGltf(format, input, opts = {}) {
 	if (animations) parseOptions.animations = animations;
 	if (opts.onlyVisible === false) parseOptions.onlyVisible = false;
 	// 72 LK4: look animation + camera markers (KHR_animation_pointer)
-	const exporter = withLookAnimation(new GLTFExporter(), roots, carriesOrigin ? /** @type {any[]} */ (payload) : roots);
+	const exporter = withLookAnimation(withoutScratchUserData(new GLTFExporter()), roots, carriesOrigin ? /** @type {any[]} */ (payload) : roots);
 	exporter.parse(
 		payload,
 		function (result) {
@@ -277,23 +287,23 @@ function exportGltf(format, input, opts = {}) {
  * it, and dropping it silently is the documented GLTFExporter trap (options are parse()'s
  * FOURTH argument, and onlyVisible defaults to TRUE).
  * @param {any} roots one root or an array of them
- * @param {{binary?: boolean, excludeLocal?: boolean, lookAnimation?: boolean, bakeConstraints?: boolean}} [opts] `excludeLocal` (fix-batch-2) = a
+ * @param {{binary?: boolean, excludeLocal?: boolean, dropLocal?: boolean, lookAnimation?: boolean, bakeConstraints?: boolean}} [opts] `excludeLocal` (fix-batch-2) = a
  *   whole-scene export: local objects stay out; `lookAnimation: false` (72 LK4) = no pointer channels or cameras
  * @returns {Promise<ArrayBuffer|null>}
  */
 export function gltfBytesFor(roots, opts = {}) {
-	const list = (Array.isArray(roots) ? roots : [roots]).filter(Boolean);
+	let list = (Array.isArray(roots) ? roots : [roots]).filter(Boolean);
 	if (!list.length) return Promise.resolve(null);
-	// fix-batch-2 (1.45.1): the whole-scene export leaves local objects out (see exportGltf)
-	const lift = opts.excludeLocal ? liftLocalObjects() : null;
-	noteLocalObjectsExcluded(lift?.excluded ?? 0);
+	// fix-batch-2 (1.45.1): the whole-scene export leaves local objects out (see exportGltf);
+	// `dropLocal` leaves them out without the note (saveAs says it once for the whole save)
+	if (opts.excludeLocal || opts.dropLocal) {
+		const drafts = draftsLeftOut(list);
+		if (opts.excludeLocal) noteLocalObjectsExcluded(drafts.excluded);
+		list = drafts.roots;
+	}
 	// 102 M7: "Bake constraints" (opts.bakeConstraints, else the save option) keeps the constrained pose
 	const bake = opts.bakeConstraints ?? get(saveOptions).bakeConstraints;
-	const unpark = bake ? withConstraintsPosed(parkAnimatedAtBase) : parkAnimatedAtBase();
-	const restore = () => {
-		unpark();
-		lift?.restore();
-	};
+	const restore = bake ? withConstraintsPosed(parkAnimatedAtBase) : parkAnimatedAtBase();
 	let carriesOrigin = false;
 	for (const root of list)
 		root?.traverse?.((/** @type {any} */ object) => {
@@ -307,7 +317,7 @@ export function gltfBytesFor(roots, opts = {}) {
 	return new Promise((resolve) => {
 		try {
 			// 46: KTX2 twins ride along (KHR_texture_basisu beside the plain image)
-			const exporter = withTwins(new GLTFExporter());
+			const exporter = withoutScratchUserData(withTwins(new GLTFExporter()));
 			// 72 LK4: look animation + camera markers. The Quest preset's optimizer rewrites the file and
 			// cannot keep pointer channels, so it opts out and says so.
 			if (opts.lookAnimation !== false) withLookAnimation(exporter, list, /** @type {any[]} */ (payload));

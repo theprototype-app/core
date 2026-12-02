@@ -28,9 +28,7 @@
 		'wireframe colour': ['wireframe color', 'wireframe'],
 		'selection outline colour': ['selection outline color', 'outline', 'selection'],
 		'edit mesh wireframe colour': ['edit mesh wireframe', 'mesh', 'edges'],
-		'reset line colours': ['reset line colors', 'colors', 'colours'],
-		'gizmo style': ['gizmo', 'transform', 'handles', 'move', 'rotate', 'resize', 'puck', 'box', 'all in one'],
-		'handle size': ['gizmo', 'handles', 'size']
+		'reset line colours': ['reset line colors', 'colors', 'colours']
 	};
 	for (const [row, words] of Object.entries(ROW_WORDS)) registerSettingsKeywords(row, words);
 </script>
@@ -47,6 +45,7 @@
 	import Segmented from '../../ui/Segmented.svelte';
 	import Button from '../../ui/Button.svelte';
 	import ThemedSelect from '../../ui/ThemedSelect.svelte';
+	import PlayStartFrom from '../../play/PlayStartFrom.svelte';
 	import Icon from '../../ui/Icon.svelte';
 	import CheckpointSettings from './CheckpointSettings.svelte';
 	import LoadingSettings from './LoadingSettings.svelte';
@@ -141,11 +140,6 @@
 		</SettingRow>
 	</Section>
 
-	<!-- 103 H7: the Gizmo card loads with this page, not with the app (boot rule) -->
-	{#await import('./GizmoSettings.svelte') then m}
-		<m.default />
-	{/await}
-
 	<Section variant="card" label="Performance" badge="This device">
 		<SettingRow id="row-quality-preset" label="Quality preset" description="Auto lowers quality on its own when the scene is heavy; High, Medium and Low hold one level. A game’s own Quality setting wins while you play it." wide>
 			<Segmented id="quality-preset" label="Quality preset" options={PRESETS} value={$qualityPreset} onchange={(v) => qualityPreset.set(/** @type {any} */ (v))} />
@@ -193,6 +187,13 @@
 		<SettingRow id="row-ping-sound" label="Ping sound" badge="Shared" description="What others hear when you ping.">
 			<ThemedSelect id="ping-sound" items={PING_SOUNDS.map((s) => ({ value: s.id, name: s.name }))} bind:value={$pingSound} />
 			<Button id="ping-preview" variant="icon" size="sm" icon="play" label="Preview the ping" title="Preview the ping" onclick={() => playPing($pingSound)} />
+		</SettingRow>
+	</Section>
+
+	<!-- play-start-choice: where Play starts on this device (the Play menu and Configure Scene show the same control) -->
+	<Section variant="card" label="Play" badge="This device">
+		<SettingRow id="row-play-start-from" label="Play starts from" description="Start point = where the game puts a player (a scene without one starts where you are). Where I am = the surface under your view. Where I look = the surface at its centre. Published games, play links, guests and VR always use the scene's start point.">
+			<PlayStartFrom id="play-start-from-settings" />
 		</SettingRow>
 	</Section>
 

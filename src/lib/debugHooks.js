@@ -48,6 +48,7 @@ export const DEBUG_HOOKS = [
 	['chunkReload', () => import('./chunkReload.js')],
 	['hideMyIp', () => import('./hideMyIp')],
 	['peerRateGate', () => import('./peerRateGate')],
+	['playGuest', () => import('./playGuest')],
 	['staleModules', () => import('./staleModules')],
 	['perfMoment', () => import('./perf/moment')],
 	// 95 SM1-SM3: Share a moment — the stores (setting, status, open); the buffer itself publishes
@@ -258,6 +259,9 @@ export const DEBUG_HOOKS = [
 	['gizmoPrefs', () => import('./gizmo/gizmoPrefs')],
 	['gizmoFaces', () => import('./gizmo/faces')],
 	['gizmoHide', () => import('./gizmo/gizmoHide')],
+	// gizmo orientation (World / Local / Face / Custom): the stores and the actions the Inspector and the chip call
+	['gizmoOrientation', () => import('./gizmo/gizmoOrientation.js')],
+	['orientationActions', () => import('./gizmo/orientationActions.js')],
 	['keyScope', () => import('./keyScope')],
 	// 36 F3/F4: the window-chrome rules (isHeaderDrag, windowDragActive)
 	['windowGrip', () => import('./windowGrip')],
@@ -630,6 +634,8 @@ export const DEBUG_HOOKS = [
 	['arTable', () => import('./arTable')],
 	// 60 Q1: Play here
 	['playHere', () => import('./playHere')],
+	// play-start-choice: this device's "Play starts from" + the Start at picks
+	['playStart', () => import('./playStart')],
 	// 61 G3: Test with players — the runner (startTest / stopTest / testPlayersDebug) and the leaf (startTestPlayers)
 	['testPlayers', () => import('./testPlayers/host.js')],
 	['testPlayersUi', () => import('./testPlayers/testPlayers.js')],

@@ -105,7 +105,23 @@ h.run(async () => {
 	// ---------------------------------------------------------------- browser engine
 	let changed = 0;
 	const t0 = Date.now();
+	// Agents answer only the offers meant for them; other questions stay with a person. The agent's own page asks
+	// one question with a button and no offer kind (through the bridge's TP_AGENT_INIT_SCRIPT seam); its button
+	// would ask a second one, so a press would show up in the list.
+	const initDir = fs.mkdtempSync(path.join(require('os').tmpdir(), 'tp-agent-mcp-'));
+	const initScript = path.join(initDir, 'question.js');
+	fs.writeFileSync(
+		initScript,
+		`localStorage.setItem('debugStores', 'true');
+		 (function poll() {
+		   const v = window.__tp && window.__tp.test && window.__tp.test.v1;
+		   if (!v || !v.showToast || !window.tpAgent) return setTimeout(poll, 200);
+		   v.showToast('E2E-QUESTION may this device be used?', [{ label: 'Allow', action: () => v.showToast('E2E-PRESSED', [{ label: 'Ok', action: () => {} }]) }]);
+		 })();`
+	);
+	process.env.TP_AGENT_INIT_SCRIPT = initScript;
 	const B = await startBridge([link, ...(COMPAT ? ['--compat'] : [])], () => changed++);
+	delete process.env.TP_AGENT_INIT_SCRIPT;
 	try {
 		const listed0 = (await B.client.listTools()).tools.map((t) => t.name);
 		h.check(listed0.includes('connect') && listed0.includes('screenshot') && listed0.includes('wait_for_edit'), 'the bridge tools are listed at once');
@@ -175,6 +191,18 @@ h.run(async () => {
 
 		const scene = JSON.stringify(json(await call(B.client, 'list_scene')));
 		h.check(scene.includes(preUuid) && scene.includes('HostBall'), 'list_scene reads the whole scene (the host\'s own object included)');
+
+		if (!COMPAT) {
+			const listOffers = async () => json(await call(B.client, 'pending_offers')).offers ?? [];
+			await h.eventually(listOffers, (l) => l.some((o) => /E2E-QUESTION/.test(o.text)), 'the question the agent page asked is listed', 30000);
+			const q = (await listOffers()).find((o) => /E2E-QUESTION/.test(o.text));
+			h.check(!!q && q.answerable === false && (q.actions ?? []).length === 0, `a question that is not an offer for the agent is listed with no button (${JSON.stringify(q)})`);
+			const press = await call(B.client, 'accept_offer', { id: q?.id, action: 'Allow' });
+			const said = press.content?.find((c) => c.type === 'text')?.text ?? '';
+			h.check(/This question is for a person\. An agent cannot answer it/.test(said), `accept_offer refuses it with a plain sentence (${said.slice(0, 160)})`);
+			const after = await listOffers();
+			h.check(after.some((o) => o.id === q?.id) && !after.some((o) => /E2E-PRESSED/.test(o.text)), 'and its button was not pressed: the question stays for a person');
+		}
 
 		const bad = await call(B.client, 'create_objects', { objects: [] });
 		h.check(bad.isError === true, 'a tool-level error comes back as isError');

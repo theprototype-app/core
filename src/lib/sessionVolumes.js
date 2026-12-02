@@ -32,6 +32,7 @@ import { rolesInfo, knownRoleOf } from './cloudHooks';
 import { shareScope, setShareScope } from './shareScope';
 import { sessionVolumes, sessionVolumeById, isSessionVolumeId } from './sessionVolumeState';
 import { explorerItems, explorerFolders, addItemFromBytes, createFolder, itemByHash } from './explorer';
+import { sharerStamp } from './sharerStamp.js';
 import { projectManifest, itemRowLive } from './projectManifest';
 import { sceneAssets } from './sceneAssets';
 import { currentLevel, levelItems } from './levels';
@@ -604,7 +605,9 @@ export async function copySessionItems(volumeId, itemIds, into = null) {
 			missing++;
 			continue;
 		}
-		await addItemFromBytes(await blob.arrayBuffer(), row.name, libraryFolderFor(vol, row.folderId, into), { imported: true });
+		// the bytes are the host's: the copy keeps who they came from (shareDownload.js)
+		const sharedBy = sharerStamp(vol.peerId, vol.host);
+		await addItemFromBytes(await blob.arrayBuffer(), row.name, libraryFolderFor(vol, row.folderId, into), { imported: true, ...(sharedBy ? { sharedBy } : {}) });
 		copied++;
 	}
 	if (copied)

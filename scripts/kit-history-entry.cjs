@@ -21,9 +21,9 @@
 // Every other reader of the note is already optional (`history_info[index]?.scroll`,
 // `source_info?.resetIndex ?? current_reset_index`); capture_scroll is the one write that assumes it. The fix is
 // that one line: the note is made when it is missing, which is also the right behaviour (the scroll position of
-// that entry IS recorded from then on). No upstream issue was found on 1 Dec 2026 (searched for the message and
-// capture_scroll); the text to file is in the 1.89.1 PR body. Remove this splice when the installed kit no longer
-// has the anchor AND tests/unit/kitHistoryEntry.test.js says the new shape cannot throw.
+// that entry IS recorded from then on). Upstream: https://github.com/sveltejs/kit/issues/17500 (open since
+// 20 Oct 2026, the same capture_scroll cause). Remove this splice when #17500 is fixed in the installed kit and
+// the unit test (tests/unit/kitHistoryEntry.test.js) says so.
 //
 // Dev and build (the router is served from node_modules in both). An anchor that stops matching (a kit upgrade)
 // STOPS A BUILD (claude:9's condition, 1 Dec 2026): a dependency bump must not drop the fix silently, so every

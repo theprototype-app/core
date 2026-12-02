@@ -181,7 +181,7 @@ export const SETTINGS_ROWS = [
 	["AI", "Mesh providers", "Text → 3D models from the Add menu or the assistant (ComfyUI or Meshy), with your key."],
 	["AI", "Add mesh provider", "A self-hosted ComfyUI with TRELLIS, or Meshy."],
 	["AI", "AI apps that work in your scene", "Claude, ChatGPT and other AI apps build in this tab through the connector — no key; connected apps and revoke.", "ai-card-in-scene"],
-	["AI", "Connect Claude", "Let claude.ai, ChatGPT or another AI app you added build in this tab (the connector)."],
+	["AI", "Connect AI", "Let Claude, ChatGPT or another AI app you added build in this tab (the connector)."],
 	["AI", "Coding agents", "Claude Code or any MCP client in this session, through an invite link."],
 	["AI", "Connected apps", "Every AI app you allowed (Claude, ChatGPT…) with its access and Revoke — remove an app here."],
 	["AI", "Desktop tools", "Blender and other 3D tools: edit a model there and drop it back."],

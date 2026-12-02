@@ -122,7 +122,7 @@ async function runSetting(browser, pref) {
 	await A.page.evaluate(() => window.__tp.test.v1.aiAssistantHidden.set(''));
 	const relay = await fakeRelay(A.page);
 	await installProvider(A.page);
-	await A.page.locator('#connect-claude-button').click();
+	await A.page.locator('#connect-claude-switch').click();
 	await h.eventually(() => connectorPhase(A), (p) => p === 'connected', 'the app is connected to the person\'s tab', 20000);
 	const hello = relay.frames.find((x) => x.f.type === 'hello')?.f;
 	h.check(['upload_asset', 'add_image'].every((n) => hello?.tools?.includes(n)), `premise: the app is offered upload_asset and add_image (${hello?.tools?.length} tools)`);

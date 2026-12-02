@@ -142,7 +142,7 @@ import {
 // 37 (R6): variadic math/gate + the Switcher multiplexer (a leaf, no imports)
 import { rigGoal, rigStep, validVec } from './cameraRig.js'; // 37 (R8): a three leaf
 import { sprite2dRuntime, loadSprite2dRuntime, onSprite2dRuntime } from './sprite2d/sprite2dTick.js'; // 64-2d: a boot leaf (the runtime chunk stays lazy)
-import { runParkHooks } from './parkHooks.js'; // 68: extra parks (prop tracks), a leaf
+import { runParkHooks, outermostPark } from './parkHooks.js'; // 68: extra parks (prop tracks), a leaf
 import { INPUT_LETTERS, socketCount, opFolds, foldMath, foldGate, switcherItems, switcherHandle, switcherIndexOf, switcherRadioIndex } from './variadicNodes.js';
 import { blendSpeedWeights, smoothWeights, clipForSlot } from './tpanim/blendSpeed.js'; // 57 M3 (a leaf)
 import { newTracker, trackPose } from './avatars/locomotion.js'; // 57 M3: a stream-safe speed (a leaf)
@@ -3302,6 +3302,11 @@ export function resumeAnimation(uuid) {
  * suspended are left alone.
  */
 export function parkAnimatedAtBase() {
+	return sharedPark();
+}
+
+// fix-autosave-stamp-2: outermost-only (parkHooks.outermostPark) — see there for why
+const sharedPark = outermostPark(() => {
 	const parked = [...baseState.keys()].filter((uuid) => !suspended.has(uuid));
 	parked.forEach(suspendAnimation);
 	// 17-E: AUTHORED clips are a second animation runtime with its own base poses,
@@ -3323,10 +3328,7 @@ export function parkAnimatedAtBase() {
 	const unpark4 = parkJiggle();
 	// 68: the sequencer's property tracks (and any later runtime) through one registry
 	const unpark5 = runParkHooks();
-	let restored = false;
 	return () => {
-		if (restored) return;
-		restored = true;
 		parked.forEach(resumeAnimation);
 		unpark?.();
 		unpark2();
@@ -3334,7 +3336,7 @@ export function parkAnimatedAtBase() {
 		unpark4();
 		unpark5();
 	};
-}
+});
 
 /**
  * An external move (remote peer, undo, align-to-ground) just wrote the intended
@@ -4860,6 +4862,62 @@ export function fireObjectEnter(uuid, otherUuid) {
 /** A sensor overlap ended. @param {string} uuid @param {string} otherUuid */
 export function fireObjectExit(uuid, otherUuid) {
 	fireSensorEdge('onexit', uuid, otherUuid);
+}
+
+/**
+ * play-viewer-plays: what THIS peer's graph says about a PLAYER touching node `nodeId` — its type, whether
+ * its pulse is per player, and the sensors it hears a player on (fireSensorEdge's own rules: scoped by a
+ * selector or its owner, or unscoped in the scene graph; then `who` and the filter), each with its world
+ * box. `obj` named = that sensor or none. Null = no such node. Reads only; fires nothing.
+ * @param {string} nodeId @param {string | null} obj
+ * @returns {{type: string, perPlayer: boolean, sensors: {uuid: string, min: number[], max: number[]}[]} | null}
+ */
+export function playerContactFacts(nodeId, obj) {
+	const node = nodeById(nodes, nodeId);
+	if (!node) return null;
+	const type = String(node.type);
+	const facts = { type, perPlayer: !replicatesPulse(node), sensors: /** @type {{uuid: string, min: number[], max: number[]}[]} */ ([]) };
+	if ((type !== 'onenter' && type !== 'onexit') || !sceneObjects) return facts;
+	/** @type {any[]} */
+	const candidates = [];
+	if (obj) {
+		const object = sceneObjects.getObjectByProperty('uuid', obj);
+		if (object?.userData?.physics?.sensor) candidates.push(object);
+	} else {
+		// traverse() cannot stop: walk by hand (same pre-order) and stop at the 64 cap (claude:9 SHOULD)
+		/** @type {any[]} */
+		const stack = [sceneObjects];
+		while (stack.length && candidates.length < 64) {
+			const object = stack.pop();
+			if (object.userData?.physics?.sensor) candidates.push(object);
+			const kids = object.children;
+			for (let i = kids.length - 1; i >= 0; i--) stack.push(kids[i]);
+		}
+	}
+	if (!candidates.length) return facts;
+	const data = resolveInputs(node, nodes, edges, syncedNow(), runtimeCtx());
+	const box = new THREE.Box3();
+	for (const object of candidates) {
+		const uuid = String(object.uuid);
+		const scoped = reachesObjectSelector(node.id, uuid) || implicitOwnerOf(node) === uuid;
+		const free = !scoped && sensorUnscoped(node, uuid, 'player');
+		if (!scoped && !free) continue;
+		if (!(free ? contactPassesEither(data, uuid, 'player') : contactPasses(data, 'player'))) continue;
+		box.setFromObject(object);
+		if (box.isEmpty()) continue;
+		facts.sensors.push({ uuid, min: box.min.toArray(), max: box.max.toArray() });
+	}
+	return facts;
+}
+
+/** play-viewer-plays: seconds since a trigger stamp on THIS peer's clock (the day wrap corrected); null while
+ * the clock is not the session's (two peers' stamps are then not comparable) @param {number} t */
+export function triggerStampAge(t) {
+	if (!synced || !Number.isFinite(t)) return null;
+	let age = syncedNow() - t;
+	if (age > 43200) age -= 86400;
+	else if (age < -43200) age += 86400;
+	return age;
 }
 
 /**

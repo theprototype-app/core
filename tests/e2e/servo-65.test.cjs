@@ -10,13 +10,15 @@
 //      Reached Target pulses on both with the same stamp;
 //   5. save carries the record, a GLTF export the rest pose (the turned pose only with Bake constraints), B reloads
 //      and stands where A stands, and the servo still moves in Play;
-//   old (SERVO_OLD_URL = a built older tree): the older peer keeps the unknown kinds, shows the arm at rest, and
-//      takes a later goal edit with no page error.
-// SERVO_PART = main | old (comma list; default main).
+//   old (SERVO_OLD_URL / OLD_APP_URL = the previous release, the compat tier): that peer keeps both kinds, stands
+//      where this build stands, and takes a later goal edit with no page error.
+// SERVO_PART = main | old (comma list; default main, plus old when OLD_APP_URL / SERVO_OLD_URL is set).
 const h = require('./helpers.cjs');
 
-const PARTS = (process.env.SERVO_PART || 'main').split(',').map((s) => s.trim());
 const OLD_URL = process.env.SERVO_OLD_URL || process.env.OLD_APP_URL || ''; // OLD_APP_URL: the compat pass's previous release
+// default: main, plus old when the compat pass serves the previous release (sweep-2: with 'main' only, the compat tier
+// set OLD_APP_URL and never ran the old part)
+const PARTS = (process.env.SERVO_PART || (OLD_URL ? 'main,old' : 'main')).split(',').map((s) => s.trim());
 
 /** in-page helpers (installed after every reload) */
 async function install(page) {
@@ -324,9 +326,9 @@ async function old(browser) {
 	await rigArm(A, ids, { value: 15, from: 15, at: 1 }); // standing at 15 deg here (inside the stroke)
 	await h.eventually(() => pose(A), (p) => p && Math.abs(p.ez - 15) < 1e-3, 'this build: the servo stands at 15 deg', 10000);
 	await h.eventually(() => pose(O), (p) => p && p.n === 2, `the ${version} peer keeps both new kinds`, 15000);
-	await O.page.waitForTimeout(1500);
-	const seen = await pose(O);
-	h.check(Math.abs(seen.ez) < 1e-6 && Math.abs(seen.len - 1) < 1e-3, `the ${version} peer shows the arm at rest (${seen.ez.toFixed(4)} deg, piston ${seen.len.toFixed(4)} m)`);
+	// was 'the older peer shows the arm at rest': that needs a peer older than servos (pre-feature); the compat peer is
+	// the previous release, which has servos, so it must stand where this build stands (sweep-2)
+	await h.eventually(() => pose(O), (p) => p && Math.abs(p.ez - 15) < 1e-3, `the ${version} peer stands where this build stands (15 deg)`, 10000);
 	await A.page.evaluate((u) => window.__sv.t.constraintEdit.updateConstraint(u, 'sv', { value: 10 }), ids.shoulder);
 	await h.eventually(() => O.page.evaluate(async () => (await window.__sv.byName('Shoulder Group')).userData.constraints[0]?.value), (v) => v === 10, `the ${version} peer takes a later goal edit (kept verbatim)`, 10000);
 	await O.page.waitForTimeout(1000);

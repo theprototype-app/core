@@ -90,7 +90,7 @@
 		"connect-decision": "red on the GitHub runner (SwiftShader, no retry) with unchanged code: deps-auto run 5, 2026-10-24",
 		"connector-join": "red on the GitHub runner (SwiftShader) with unchanged code, 2026-11-23 (deps runs 45088358423 + 45071918356; green on the desk at v1.72.0 unless noted): timing — tests/e2e/battery-optional-2026-11.md",
 		"connector-relay": "red on the GitHub runner (SwiftShader) with unchanged code, 2026-11-23 (deps runs 45088358423 + 45071918356; green on the desk at v1.72.0 unless noted): timing — tests/e2e/battery-optional-2026-11.md",
-		"servo-65": "joined from 65-servo (joints that move to an angle, stroke stops, 2026-11-29): not yet measured on a GitHub runner, so it reports and does not gate; SERVO_PART=old with SERVO_OLD_URL (a built older tree) is a lane proof, not run by the battery",
+		"servo-65": "joined from 65-servo (joints that move to an angle, stroke stops, 2026-11-29): not yet measured on a GitHub runner, so it reports and does not gate; its old part runs in the compat pass (OLD_APP_URL = the previous release)",
 		"constraints": "joined from 102-ik (roadmap 102 M7 constraints + IK, 2026-11-21): not yet measured on a GitHub runner, so it reports and does not gate; section 5 opens a file in production (CONSTRAINTS_PROD_URL=off skips it)",
 		"context-menu-redesign": "fixed on the desk or quarantined per check by test-health-1 (2026-10-24, tests/e2e/quarantine.json); not yet seen green on a GitHub runner, so it reports and does not gate until a deps run has",
 		"convert-to-code": "joined from 2.0-n3c (roadmap 2.0 N3c/N4a, 2026-11-20): not yet measured on a GitHub runner, so it reports and does not gate",

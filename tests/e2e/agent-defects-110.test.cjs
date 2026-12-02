@@ -160,6 +160,7 @@ h.run(async () => {
 			// 7: the same camera tilted to look at the sky (+70 deg up): nothing of the scene is in it
 			json(await call(B.client, 'update_objects', { updates: [{ uuid: cam, rotation: [1.2, 0, 0] }] }));
 			const sky = texts(await call(B.client, 'screenshot', { view: 'camera', uuid: cam }));
+			console.log('   7. the camera answer: ' + (sky.match(/\{"camera".*/)?.[0] ?? '').slice(0, 900));
 			h.check(!/Ground \(|Shot \(/.test(sky), '7. a camera looking at the sky over the ground: the frame words name neither Ground nor the camera itself (was "Ground (100 %)"): ' + (sky.match(/In the picture[^.]*\.|Nothing of the scene[^.]*\./)?.[0] ?? sky.slice(0, 120)));
 		});
 

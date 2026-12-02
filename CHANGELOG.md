@@ -6,7 +6,7 @@
      rendering, so maintainer notes stay out of the user-facing window. No emoji from
      1.64 on (owner rule: no emoji in the UI); the app strips them from older entries. -->
 
-## Unreleased
+## 1.90.0 — Play your way
 
 ### Play
 - Play can start where you are, where you look, or at the scene's start point: a choice kept on this device, in the Play button's right-click (long-press) menu, Settings and Configure Scene. Play here follows your last view choice and now stands on roofs, raised floors and hills. Published games, play links, guests and VR always start at the scene's start point. <!-- play-start-choice (#810) -->
@@ -41,6 +41,12 @@
 - Connected apps: update_objects takes move / turn / resize in an orientation. <!-- #778 -->
 - The files tool's list rows say who shared a file (sharedBy). <!-- #796 -->
 - Agent: now requires ws 8.23.1 or newer (upstream advisory GHSA-37g9-w4hg-h9qr). If you run the agent with --engine=wire on Node 20, update it.
+
+### Compatibility
+- **Scene files**: no format change. Where Play starts is kept on each device, not in the scene. <!-- play-start-choice -->
+- **Sessions**: no new message type and no new field. A viewer still on 1.89 plays with a host on 1.90: their pickups, score and trigger zones count. With a host still on 1.89, a viewer's pickups and zones do not count until the host updates. <!-- play-viewer-plays: A/B in #807 -->
+- **Gizmo**: orientation and the puck's axis chips are yours for the session; nothing is saved or sent, so older peers see the same edits as before. <!-- #778 #804 -->
+- **Agent package**: @theprototype/agent 1.90.0 needs ws 8.23.1 or newer.
 
 ## 1.89.2 — Library sharing hardening
 

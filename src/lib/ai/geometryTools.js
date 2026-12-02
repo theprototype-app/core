@@ -1060,6 +1060,44 @@ async function convertToMeshTool(args) {
 	return { created: [{ uuid, name: made.name, meshes: made.merged, ...(made.slots > 1 ? { materials: made.slots } : {}) }], deleted: ok };
 }
 
+/**
+ * 110-arrange: `duplicate {array}` = a LIVE array on the object, the Inspector's Array section: drawn copies whose
+ * count, spacing and shape stay editable (update_objects {array} / {makeReal: true} edit it and turn it into objects).
+ * `shape` is taken for `mode`; null removes the array. One undo step; the ordinary objectParameters message.
+ * @param {any} source @param {any} args
+ */
+async function liveArrayTool(source, args) {
+	const extra = ['count', 'offset', 'mirror', 'parentUuid', 'name'].filter((k) => args[k] !== undefined);
+	if (extra.length) return { error: extra.join(', ') + ': not with array (a live array keeps ONE object and draws the copies; count goes inside array)' };
+	const arr = await import('$lib/arrayActions.js');
+	const core = await import('$lib/arrayCore.js');
+	const uuid = source.uuid;
+	if (args.array === null) {
+		const had = !!arr.arrayOf(uuid);
+		arr.setArray(uuid, null);
+		return { uuid, array: null, ...(had ? { changed: { objects: 1, array: 'removed' } } : { note: 'it had no array: nothing changed' }) };
+	}
+	const raw = args.array;
+	if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { error: 'array: {mode: "line" | "grid" | "circle" | "path", count, ...} or null to remove' };
+	const { shape, ...rest } = raw;
+	const record = shape !== undefined && rest.mode === undefined ? { ...rest, mode: shape } : rest;
+	if (record.mode !== undefined && !core.ARRAY_MODES.includes(record.mode)) return { error: 'array.mode: one of ' + core.ARRAY_MODES.join(', ') };
+	if (record.mode === 'path' && !(typeof record.path === 'string' && objectOf(record.path))) return { error: 'array.path: the uuid of a Path (or any object text can follow) for mode path' };
+	const before = arr.arrayOf(uuid);
+	const set = arr.setArray(uuid, record);
+	const now = arr.arrayOf(uuid);
+	if (!now) return { error: 'this object cannot carry an array (a decal or splat has no mesh of its own to repeat)' };
+	return {
+		uuid,
+		array: now,
+		summary: core.arraySummary(now),
+		...(set
+			? { changed: { objects: 1, array: before ? core.arraySummary(before) + ' -> ' + core.arraySummary(now) : 'added', copiesDrawn: core.arrayTotal(now) - 1 } }
+			: { note: 'already so: nothing changed' }),
+		next: 'update_objects {uuid, array: {...}} changes it; {makeReal: true} turns the copies into objects'
+	};
+}
+
 // ---- mcp-shapes: create_shapes, many shapes in one call -------------------------------------------
 
 /**
@@ -1292,6 +1330,8 @@ async function duplicateTool(args) {
 	const source = uuid && objectOf(uuid);
 	if (!source) return { error: 'uuid: no object with that uuid (list_scene lists them)' };
 	if (source.isLight || source.isCamera) return { error: 'duplicate copies shapes and models; for a light or a camera, create a new one' };
+	// 110-arrange: a LIVE array instead of real copies (the Inspector's Array section)
+	if (args.array !== undefined) return liveArrayTool(source, args);
 	const count = args.count ?? 1;
 	if (!Number.isInteger(count) || count < 1 || count > DUPLICATE_MAX) return { error: 'count: 1-' + DUPLICATE_MAX + ' copies (for hundreds over a surface, use scatter with source)' };
 	const a = args.mirror === undefined ? -1 : AXES.indexOf(/** @type {any} */ (String(args.mirror).toLowerCase()));
@@ -1708,7 +1748,8 @@ export const GEOMETRY_AI_TOOLS = [
 					offset: { ...V3, description: '[x, y, z] metres between copies in the parent\'s space; with mirror it moves the mirror image (default [0, 0, 0])' },
 					mirror: { type: 'string', enum: ['x', 'y', 'z'], description: 'the axis the mirror flips: x makes a left part the right one' },
 					parentUuid: { type: 'string', description: 'a group (or any object) to put the copies in' },
-					name: { type: 'string', description: 'the copies\' name (numbered when several)' }
+					name: { type: 'string', description: 'the copies\' name (numbered when several)' },
+					array: { type: 'object', description: 'a LIVE array instead: {mode line/grid/circle/path, count, step, ...}; null removes' }
 				},
 				required: ['uuid']
 			}

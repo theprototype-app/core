@@ -1954,6 +1954,10 @@
 					"name": {
 						"type": "string",
 						"description": "the copies' name (numbered when several)"
+					},
+					"array": {
+						"type": "object",
+						"description": "a LIVE array instead: {mode line/grid/circle/path, count, step, ...}; null removes"
 					}
 				},
 				"required": [
@@ -11567,6 +11571,10 @@
 								"name": {
 									"type": "string",
 									"description": "the copies' name (numbered when several)"
+								},
+								"array": {
+									"type": "object",
+									"description": "a LIVE array instead: {mode line/grid/circle/path, count…"
 								}
 							},
 							"required": [

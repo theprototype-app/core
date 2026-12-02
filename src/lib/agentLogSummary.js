@@ -146,6 +146,11 @@ export function summarizeToolCall(tool, args, result, nameOf = () => '') {
 			const on = nameOf(String(row?.uuid ?? args?.object ?? ''));
 			return 'edited the mesh' + (on ? ' of ' + on : '') + (ops ? ' (' + ops + ')' : '');
 		}
+		// 110-arrange: a live array set or removed through duplicate {array}
+		case 'duplicate':
+			if (args?.array === null) return 'removed an array';
+			if (args?.array !== undefined) return 'made an array' + (result?.summary ? ' (' + result.summary + ')' : '');
+			return tool;
 		// 107b-small (S1)
 		case 'align_objects':
 			// 110-arrange: along a wall or a line; drop alone rests them on the ground

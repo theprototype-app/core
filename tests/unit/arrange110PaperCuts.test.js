@@ -161,3 +161,36 @@ describe('110 row 13b rotation in radians, or rotationDeg', () => {
 		expect(live(ok.created[0].uuid).rotation.y).toBeCloseTo(Math.PI / 4, 6);
 	});
 });
+
+describe('110 live array: duplicate {array}', () => {
+	it('sets a live array on the object in one undo step, edits it, removes it', async () => {
+		const box = prim(new THREE.BoxGeometry(1, 1, 1), 'Post');
+		const n = group.children.length;
+		const r = await call('duplicate', { uuid: box.uuid, array: { shape: 'circle', count: 8, radius: 4 } });
+		expect(r.error).toBeUndefined();
+		expect(r.array.mode).toBe('circle');
+		expect(r.array.count).toBe(8);
+		expect(r.summary).toBe('8 in a circle');
+		expect(r.changed.copiesDrawn).toBe(7);
+		expect(group.children.length).toBe(n); // drawn copies, no new objects
+		expect(sent.some((m) => m.type === 'objectParameters' && m.parameter === 'array' && m.array.count === 8)).toBe(true);
+		expect(live(box.uuid).userData.array.radius).toBe(4);
+		const again = await call('duplicate', { uuid: box.uuid, array: { mode: 'grid', grid: [3, 1, 2] } });
+		expect(again.summary).toBe('3 x 1 x 2 grid (6)');
+		expect(again.changed.array).toBe('8 in a circle -> 3 x 1 x 2 grid (6)');
+		expect((await call('duplicate', { uuid: box.uuid, array: { mode: 'grid', grid: [3, 1, 2] } })).note).toMatch(/already so/);
+		const off = await call('duplicate', { uuid: box.uuid, array: null });
+		expect(off.changed.array).toBe('removed');
+		expect(live(box.uuid).userData.array).toBeUndefined();
+		// one entry per call (the props kind's undo is objectActions', mocked here: the e2e undoes it on a real page)
+		expect(get(history.undoStack).length).toBe(3);
+		expect(summarizeToolCall('duplicate', { array: { mode: 'line' } }, { summary: '5 in a line' })).toBe('made an array (5 in a line)');
+	});
+	it('refuses what does not fit', async () => {
+		const box = prim(new THREE.BoxGeometry(1, 1, 1));
+		expect((await call('duplicate', { uuid: box.uuid, count: 3, array: { count: 3 } })).error).toMatch(/not with array/);
+		expect((await call('duplicate', { uuid: box.uuid, array: { mode: 'spiral' } })).error).toMatch(/array\.mode/);
+		expect((await call('duplicate', { uuid: box.uuid, array: { mode: 'path', path: 'nope' } })).error).toMatch(/array\.path/);
+		expect((await call('duplicate', { uuid: box.uuid, array: [1] })).error).toMatch(/array:/);
+	});
+});

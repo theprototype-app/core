@@ -193,7 +193,15 @@ h.run(async () => {
 	// saves" is the additive-save promise; it runs in the compat pass against the release before the tree)
 	if (!OLD_URL) h.sectionNotRun('6 the previous release opens a Far file saved here', 'compat', 'OLD_APP_URL is not set (the previous release, served by the compat pass)');
 	else {
-		const C = await h.setupPage(browser, 'C');
+		// a plain context straight on the old build (setupPage boots this tree first: a third dev page timed out at 90 s)
+		const ctx = await browser.newContext({ ignoreHTTPSErrors: true });
+		await ctx.addInitScript(() => {
+			localStorage.setItem('debugStores', 'true');
+			localStorage.setItem('hasSeenDisclaimer', 'true');
+			localStorage.setItem('hasSeenWelcome', 'true');
+		});
+		const C = { ctx, page: await ctx.newPage(), errors: /** @type {string[]} */ ([]) };
+		C.page.on('pageerror', (e) => C.errors.push(String(e?.message ?? e)));
 		await C.page.goto(OLD_URL, { waitUntil: 'domcontentloaded', timeout: 120000 });
 		await C.page.waitForFunction(() => !!(window.__tp?.test?.v1 ?? window.__stores)?.sessions?.applySession, null, { timeout: 240000 });
 		const res = await C.page.evaluate(async (p) => {
@@ -212,7 +220,7 @@ h.run(async () => {
 		h.check(res.err === null, `6. the previous release (${res.app}) opens a file saved here at Far (${res.err ?? 'no error'})`);
 		h.check(res.preset === payload.environment.preset, `6. with the same sky (${res.preset})`);
 		h.check(res.level === 'far', `6. at the same level, Far (${res.level})`);
-		h.check(h.pageErrors(C).length === 0, `6. no page errors there (${JSON.stringify(h.pageErrors(C)).slice(0, 200)})`);
+		h.check(C.errors.length === 0, `6. no page errors there (${JSON.stringify(C.errors).slice(0, 200)})`);
 		await C.ctx.close();
 	}
 

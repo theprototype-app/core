@@ -15,7 +15,7 @@ h.run(async () => {
 	await page.evaluate(() => window.__tp.test.v1.aiAssistantHidden.set(''));
 	const relay = await fakeRelay(page);
 	await installProvider(page);
-	await page.evaluate(() => document.getElementById('connect-claude-button')?.click());
+	await page.evaluate(() => document.getElementById('connect-claude-switch')?.click());
 	await h.eventually(() => connectorPhase(P), (p) => p === 'connected', 'connected', 20000);
 	let seq = 0;
 	const call = async (tool, args = {}, scope = 'edit', timeout = 60000) => {

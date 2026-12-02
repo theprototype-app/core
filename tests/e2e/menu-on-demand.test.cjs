@@ -331,7 +331,14 @@ h.run(async () => {
 				return out;
 			}, [made.rect.uuid, made.heavy.uuid, made.star.uuid]);
 		// while held (well inside the 4 s throttle): the shapes exist, the ones the check must pass are NOT built
-		await h.eventually(theirs, (s) => !!s[made.heavy.uuid] && !!s[made.star.uuid], `5${label} the shapes arrive on the receiver`, 3000);
+		// the hold starts when the FIRST vector message asks for the check, so the arrival itself may take long (a loaded
+		// slot, a deployed origin's real signalling: 190-int preview, 3 s was not enough once)
+		await h.eventually(theirs, (s) => !!s[made.heavy.uuid] && !!s[made.star.uuid], `5${label} the shapes arrive on the receiver`, 10000);
+		// ...and the light shapes arrive as the sender's own mesh (rect 6, star 24 verts); what must be HELD is what the
+		// receiver would build itself: the two rect edits and the hostile star record, which are LATER messages. Wait
+		// for them (well inside the 4 s throttle) instead of reading at once: read too early, the rows below see the
+		// sender's light meshes and call them built (190-int preview: star 24, rect 6, and 0 once the messages landed).
+		if (coreChunk) await h.eventually(theirs, (s) => (s[made.star.uuid]?.verts === 0 && s[made.rect.uuid]?.verts === 0) || !!s[made.heavy.uuid]?.core, `5${label} the edits and the hostile record land`, 2500);
 		const held = await theirs();
 		if (coreChunk) {
 			check(!held[made.heavy.uuid].core, `5${label} premise: the check's chunk has not landed yet (throttled)`);

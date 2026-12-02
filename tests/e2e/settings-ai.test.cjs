@@ -159,7 +159,8 @@ h.run(async () => {
 	// ---- 5. the command palette's card row -------------------------------------------------------------------------------
 	await P.keyboard.press('Control+k');
 	const input = P.locator('#command-palette-input');
-	if (await input.isVisible({ timeout: 4000 }).catch(() => false)) {
+	// the palette's code loads on its first open (boot-diet-190): wait for it, isVisible() does not wait
+	if (await input.waitFor({ state: 'visible', timeout: 15000 }).then(() => true, () => false)) {
 		await input.fill('AI apps that work in your scene');
 		await P.waitForTimeout(300);
 		await P.locator('#command-palette-list .cp-item[data-command="setting:AI:AI apps that work in your scene"]').first().click();
@@ -173,14 +174,8 @@ h.run(async () => {
 	// 6a ZERO CHANGE: a Worker before 89 (no `app` anywhere) — the words are Claude's, exactly as before
 	const old = await fakeRelay(P);
 	await S('S.aiAssistantHidden.set("");');
-	await P.waitForSelector('#connect-claude-switch', { state: 'visible', timeout: 20000 });
-	// the AI window's Connect card points other AI apps at card 2 (find-it: the window said only "Claude")
-	await P.locator('#connect-claude-other').click();
-	await P.waitForSelector('#ai-card-in-scene', { timeout: 15000 });
-	await P.waitForTimeout(700);
-	h.check((await pageTitle()) === 'AI' && (await inView('#ai-card-in-scene')), 'the Connect card\'s "Settings ▸ AI" link lands on card 2');
-	await closeSettings();
-	await S('S.aiAssistantHidden.set("");');
+	// 1.90 (ai-window-wording #816): the card's own "other AI apps" link is gone (its steps name every app;
+	// connector-window holds that it is absent), so nothing here leaves the window before the switch
 	await P.waitForSelector('#connect-claude-switch', { state: 'visible', timeout: 20000 });
 	await P.locator('#connect-claude-switch').click();
 	await h.eventually(() => connectorPhase(A), (p) => p === 'connected', 'connected', 20000);

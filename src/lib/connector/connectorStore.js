@@ -1,4 +1,5 @@
 // Roadmap 86 B1/B2 — what the UI knows about the Claude connector, as a LEAF (svelte/store + cloudHooks):
+// 89: `who` = the AI app on the other end (appName.js: the Worker's trusted name, "Claude" until a Worker says otherwise).
 // the AI window's button, the top-bar chip and Settings ▸ Account ▸ Connected apps read it without loading the
 // connector itself, which is a dynamic import (connector.js) pulled in only by a Connect Claude press.
 
@@ -7,7 +8,7 @@ import { connectorProvider } from '../cloudHooks.js';
 
 /**
  * @typedef {{phase: 'idle'|'pairing'|'connecting'|'connected'|'reconnecting'|'closed'|'error', reason: string, message: string,
- *   connections: {id: string, client: string, scopes: string[], lastUsed: number}[], retryAt: number,
+ *   connections: {id: string, client: string, app?: string, scopes: string[], lastUsed: number}[], retryAt: number, who: string,
  *   hidden: boolean, throttled: boolean, busy: number, lastCall: {tool: string, at: number, ok: boolean} | null}} ConnectorView
  */
 
@@ -18,6 +19,7 @@ export const CONNECTOR_IDLE = {
 	message: '',
 	connections: [],
 	retryAt: 0,
+	who: 'Claude',
 	hidden: false,
 	throttled: false,
 	busy: 0,
@@ -35,11 +37,11 @@ export function connectorLine(s) {
 	switch (s.phase) {
 		case 'pairing':
 		case 'connecting':
-			return 'Connecting Claude…';
+			return 'Connecting ' + (s.who || 'Claude') + '…';
 		case 'connected':
-			return 'Claude connected · this tab';
+			return (s.who || 'Claude') + ' connected · this tab';
 		case 'reconnecting':
-			return 'Claude reconnecting…';
+			return (s.who || 'Claude') + ' reconnecting…';
 		default:
 			return '';
 	}
@@ -56,3 +58,18 @@ export async function disconnectClaude() {
 	const m = await import('./connector.js');
 	m.disconnect();
 }
+
+/**
+ * 108 A1: the person's Assistant state, REGISTERED here by ai/aiState.js at boot. The connector chunk must not import
+ * aiState (statically or by import()): either edge changes aiState's boot-chunk signature and splits it into a file
+ * of its own, and the export WATCH sits at 900/900. This leaf is already shared by both, so the bridge costs no file.
+ * @typedef {{aiBusy: import('svelte/store').Writable<boolean>, aiStatus: import('svelte/store').Writable<string>, setHandedRun: (stop: (() => void) | null) => void}} AssistantState
+ */
+/** @type {AssistantState | null} */
+let assistantState = null;
+/** @param {AssistantState} s */
+export function registerAssistantState(s) {
+	assistantState = s;
+}
+/** the registered Assistant state, or null on a page without the Assistant @returns {AssistantState | null} */
+export const assistantStateOf = () => assistantState;

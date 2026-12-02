@@ -17,8 +17,18 @@
 // watcher that left the room is skipped (not dropped — it may come back), one whose connection
 // closed is dropped. Starting or stopping a recording tells the whole mesh once (`state`) so a
 // desktop can offer "Watch" without polling.
+//
+// WHAT THE WATCHED PERSON SEES AND DECIDES: while anyone watches, a notice with Stop (a card on a
+// desktop or phone, the pill plus Profile ▸ Stop watching in a headset). A detailed watch starts
+// only after this person's own yes on a card (this session, per watcher); until then the watcher
+// gets the light stream and a short hello (version + a device class word, no browser, graphics or
+// module names). No = `declined`; one ask per watcher per ASK_GAP_MS. Stop = `stopped`, the yes is
+// forgotten and that watcher is turned away for STOP_HOLD_MS. Every new op is additive: an older
+// watcher ignores what it does not know.
 import { get } from 'svelte/store';
-import { peers } from '../../stores/appStore';
+import { peers, userdata, showInfoToast, dismissToastById } from '../../stores/appStore';
+import { perfWatch, registerPerfWatchActions } from '../perfWatchStore.js';
+import { deviceClassOf } from '../errorReportCore.js';
 import { sameRoomOrUnknown } from '../peerScenes';
 import { registerPerfContext } from './perfMarks.js';
 import { setLiveTap, onPerfEvent, onPerfCapture, currentMeta, ringClock, ringNow, lightWindow, recordingInfo, perfState, startRecording, captureOnce } from './recorder.js';
@@ -27,8 +37,126 @@ import { LIVE_BATCH_MS, LIVE_BACKFILL_MS, MAX_BATCH_FRAMES, MAX_BATCH_EVENTS, CP
 /** frames held between two batches (a hidden tab's backlog past this is dropped and counted) */
 const CAP = 2048;
 
-/** @type {Map<string, {mode: 'light' | 'detailed', since: number}>} peerId -> what it asked for */
+/** @type {Map<string, {mode: 'light' | 'detailed', since: number}>} peerId -> what it gets */
 const watchers = new Map();
+
+/** one ask per watcher per this long */
+export const ASK_GAP_MS = 60000;
+/** a watcher this person stopped is turned away this long */
+export const STOP_HOLD_MS = 60000;
+/** watchers this person allowed a detailed view (this session) @type {Set<string>} */
+const granted = new Set();
+/** @type {Map<string, {at: number, pending: boolean}>} the last detailed ask per watcher */
+const asks = new Map();
+/** @type {Map<string, number>} peerId -> turned away until */
+const stoppedUntil = new Map();
+
+/** @param {string} peerId */
+function nameOf(peerId) {
+	const row = (/** @type {any[]} */ (get(userdata)) ?? []).find((r) => Array.isArray(r) && r[0] === peerId);
+	return String((row && row[1]) || 'Someone').slice(0, 40);
+}
+
+/** desktop / phone / headset: all a watcher learns before a yes */
+function deviceWord() {
+	if (typeof navigator === 'undefined') return 'desktop';
+	const coarse = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
+	const minSide = typeof screen !== 'undefined' ? Math.min(screen.width, screen.height) : 0;
+	const c = deviceClassOf({ ua: navigator.userAgent, coarse, minSide });
+	return c === 'tablet' ? 'phone' : c;
+}
+
+/** the hello's meta: the whole T1 meta after a yes, else the short one (still a valid T1 meta) @param {string} peerId @param {number} epoch0 */
+function helloMeta(peerId, epoch0) {
+	const full = currentMeta('light', epoch0);
+	if (granted.has(peerId)) return full;
+	const device = full.xr ? 'headset' : deviceWord();
+	return { build: '', version: full.version, modules: {}, device, gpu: null, xr: full.xr, refreshRate: null, framebufferScale: null, scene: null, game: null, startedAt: full.startedAt, mode: full.mode };
+}
+
+/** the notices follow the watcher list */
+function publishNotice() {
+	const list = [...watchers].map(([peerId, w]) => ({ peerId, name: nameOf(peerId), mode: w.mode }));
+	const askList = [...asks].filter(([, a]) => a.pending).map(([peerId]) => ({ peerId, name: nameOf(peerId) }));
+	perfWatch.set({ watchers: list, asks: askList });
+	if (!list.length) {
+		dismissToastById('perf-watch');
+		return;
+	}
+	const names = list.map((w) => w.name);
+	const who = names.length > 2 ? names.slice(0, 2).join(', ') + ' and ' + (names.length - 2) + ' more' : names.join(' and ');
+	const detailed = list.some((w) => w.mode === 'detailed');
+	showInfoToast(
+		'perf-watch',
+		who + (list.length === 1 ? ' is' : ' are') + " watching this device's performance" + (detailed ? ' in detail' : '') + '.',
+		[{ label: 'Stop', action: stopAll }],
+		undefined,
+		true
+	);
+}
+
+/** a watcher asked for detail: the card, at most once per ASK_GAP_MS @param {string} peerId */
+function ask(peerId) {
+	const now = Date.now();
+	const a = asks.get(peerId);
+	if (a?.pending) return;
+	if (a && now - a.at < ASK_GAP_MS) {
+		sendTo(peerId, { type: 'perflive', op: 'declined' });
+		return;
+	}
+	asks.set(peerId, { at: now, pending: true });
+	sendTo(peerId, { type: 'perflive', op: 'asked' });
+	showInfoToast(
+		'perf-ask:' + peerId,
+		nameOf(peerId) + " asks for a detailed recording of this device's performance. It shares this device's browser and graphics card names and slows it a little while it runs.",
+		[
+			{ label: 'Allow', action: () => answer(peerId, true) },
+			{ label: 'Decline', action: () => answer(peerId, false) }
+		],
+		undefined,
+		true
+	);
+	publishNotice();
+}
+
+/** this person's answer @param {string} peerId @param {boolean} yes */
+function answer(peerId, yes) {
+	const a = asks.get(peerId);
+	if (!a?.pending) return;
+	a.pending = false;
+	dismissToastById('perf-ask:' + peerId);
+	const w = watchers.get(peerId);
+	if (yes && w) {
+		granted.add(peerId);
+		w.mode = 'detailed';
+		const { epoch0 } = ringClock();
+		sendTo(peerId, { type: 'perflive', op: 'hello', base: epoch0, meta: helloMeta(peerId, epoch0), rec: recState(), detail: true });
+		if (!recordingInfo()) startRecording({ mode: 'detailed', name: 'Detailed (requested by a peer)' });
+	} else sendTo(peerId, { type: 'perflive', op: 'declined' });
+	publishNotice();
+}
+
+/** this person pressed Stop @param {string} peerId */
+function stopWatcher(peerId) {
+	sendTo(peerId, { type: 'perflive', op: 'stopped' });
+	granted.delete(peerId);
+	stoppedUntil.set(peerId, Date.now() + STOP_HOLD_MS);
+	unwatch(peerId);
+}
+
+function stopAll() {
+	for (const peerId of [...watchers.keys()]) stopWatcher(peerId);
+	publishNotice();
+}
+
+/** a pending card goes when its watcher does @param {string} peerId */
+function dropAsk(peerId) {
+	const a = asks.get(peerId);
+	if (a?.pending) {
+		a.pending = false;
+		dismissToastById('perf-ask:' + peerId);
+	}
+}
 
 // ---- the tap's columns (preallocated; the tap allocates nothing)
 const colT = new Float64Array(CAP);
@@ -125,6 +253,8 @@ function flush() {
 		if (lost) msg.drop = lost;
 		if (!sendTo(peerId, msg)) {
 			watchers.delete(peerId);
+			dropAsk(peerId);
+			publishNotice();
 			continue;
 		}
 		stats.batches++;
@@ -164,13 +294,20 @@ function stop() {
 /** @param {string} peerId @param {'light' | 'detailed'} mode */
 function watch(peerId, mode) {
 	if (!sameRoomOrUnknown(peerId)) return; // the stream is for the room you are in
+	if ((stoppedUntil.get(peerId) ?? 0) > Date.now()) {
+		sendTo(peerId, { type: 'perflive', op: 'declined' });
+		return;
+	}
 	const fresh = !watchers.has(peerId);
-	watchers.set(peerId, { mode, since: Date.now() });
+	const detailed = mode === 'detailed' && granted.has(peerId);
+	const before = watchers.get(peerId)?.mode;
+	const next = detailed || before === 'detailed' ? 'detailed' : 'light';
+	watchers.set(peerId, { mode: next, since: Date.now() });
 	start();
+	if (fresh || before !== next) publishNotice();
 	if (fresh) {
 		const { epoch0 } = ringClock();
-		const meta = currentMeta('light', epoch0);
-		sendTo(peerId, { type: 'perflive', op: 'hello', base: epoch0, meta, rec: recState() });
+		sendTo(peerId, { type: 'perflive', op: 'hello', base: epoch0, meta: helloMeta(peerId, epoch0), rec: recState(), ...(next === 'detailed' ? { detail: true } : {}) });
 		// the backfill: the light ring's last seconds, in RING time (t + base = wall time)
 		const win = lightWindow(LIVE_BACKFILL_MS);
 		const shift = win.meta.startedAt - epoch0;
@@ -180,13 +317,16 @@ function watch(peerId, mode) {
 			sendTo(peerId, { type: 'perflive', op: 'frames', seq: 0, base: epoch0, backfill: true, ...packFrames(frames), ev, rec: recState() });
 		}
 	}
-	// detailed on request: a detailed recording here (unless one of any kind already runs)
-	if (mode === 'detailed' && !recordingInfo()) startRecording({ mode: 'detailed', name: 'Detailed (requested by a peer)' });
+	// detailed: only after this person's yes (the card), then a detailed recording here (unless one of any kind runs)
+	if (mode === 'detailed' && !granted.has(peerId)) ask(peerId);
+	else if (detailed && !recordingInfo()) startRecording({ mode: 'detailed', name: 'Detailed (requested by a peer)' });
 }
 
 /** @param {string} peerId */
 function unwatch(peerId) {
-	watchers.delete(peerId);
+	const had = watchers.delete(peerId);
+	dropAsk(peerId);
+	if (had) publishNotice();
 	if (!watchers.size) stop();
 }
 
@@ -222,12 +362,22 @@ let booted = false;
 export function startLiveSource() {
 	if (booted) return;
 	booted = true;
-	registerPerfContext('perfLive', () => (watchers.size ? { watchers: watchers.size } : null));
+	registerPerfWatchActions({ stopAll, answer });
+	registerPerfContext('perfLive', () => {
+		const pending = [...asks.values()].filter((a) => a.pending).length;
+		return watchers.size || pending ? { watchers: watchers.size, asks: pending } : null;
+	});
 	let lastRec = /** @type {string | null} */ (null);
+	let lastQuiet = false;
 	perfState.subscribe((s) => {
 		const id = s.recording?.id ?? null;
 		if (id === lastRec) return;
 		lastRec = id;
+		// 107b-int-3 (claude:9 #687 row 4): an app's recording by tool (perf_recording) stays in the tab: neither its
+		// start nor its stop is announced (a watcher the person let in still gets its own stream, as before)
+		const quiet = id ? !!recordingInfo()?.quiet : lastQuiet;
+		lastQuiet = id ? quiet : false;
+		if (quiet) return;
 		/** @type {any} */
 		const peer = get(peers);
 		try {
@@ -240,5 +390,11 @@ export function startLiveSource() {
 
 /** suites: who is watching, and what went out */
 export function liveSourceDebug() {
-	return { watchers: [...watchers].map(([id, w]) => ({ id, mode: w.mode })), running: !!timer, ...stats };
+	return {
+		watchers: [...watchers].map(([id, w]) => ({ id, mode: w.mode })),
+		running: !!timer,
+		granted: [...granted],
+		asks: [...asks].filter(([, a]) => a.pending).map(([id]) => id),
+		...stats
+	};
 }

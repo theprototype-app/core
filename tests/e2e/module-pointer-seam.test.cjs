@@ -168,5 +168,5 @@ h.run(async () => {
 	h.check((await seam(page)).misses === m0, 'onClickMiss is gone');
 	const seamDbg = await page.evaluate(() => window.__tp.test.v1.modulePointer?.modulePointerDebug?.() ?? null);
 	if (seamDbg) h.check(seamDbg.handlers === 0, `the pointer registry is empty (${JSON.stringify(seamDbg)})`);
-	await browser.close();
+	await h.finish(browser);
 });

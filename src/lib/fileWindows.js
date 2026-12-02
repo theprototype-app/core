@@ -31,7 +31,7 @@ export function openTextEditor(target) {
  * a reader looking for the audio player can find it.
  *
  * ADDITIVE: a target with no kind is an image, which is what every pre-round-11 caller passes.
- * @type {import('svelte/store').Writable<{title: string, url: string, kind?: 'image'|'audio'|'video'|'object'|'folder', itemId?: string, prefabId?: string, name?: string, folderId?: string, onClose?: () => void} | null>}
+ * @type {import('svelte/store').Writable<{title: string, url: string, kind?: 'image'|'audio'|'video'|'object'|'folder'|'anim', itemId?: string, prefabId?: string, name?: string, folderId?: string, onClose?: () => void} | null>}
  */
 /**
  * R22 round 12 — EVERY OPEN PREVIEW WINDOW, oldest first. `{id, ...target}`.
@@ -122,7 +122,7 @@ export function openImagePreview(target) {
 /**
  * The general opener: a file of any previewable kind. 'openImagePreview' stays as the
  * image-shaped front door so nothing that already calls it has to change.
- * @param {{title: string, url?: string, kind?: 'image'|'audio'|'video'|'object'|'folder', itemId?: string, prefabId?: string, name?: string, folderId?: string, onClose?: () => void}} target
+ * @param {{title: string, url?: string, kind?: 'image'|'audio'|'video'|'object'|'folder'|'anim', itemId?: string, prefabId?: string, name?: string, folderId?: string, onClose?: () => void}} target
  */
 export function openFilePreview(target) {
 	const spec = { url: '', ...target };
@@ -165,6 +165,21 @@ export function openFilePreview(target) {
  * @type {import('svelte/store').Writable<number>}
  */
 export const previewRaise = writable(0);
+
+/**
+ * 107b F1 — "SHOW ME THE BRICK TEXTURE … NEXT … BACK". The assistant's `show {action: "preview"}` asks ONE
+ * window to do what its own arrows and an Explorer open do, through the window's own `show(entry)` / `step(delta)`
+ * (the unsaved-Edit ask, the URL release, the walk of `previewSiblings` in the Explorer's order, the clamp at the
+ * ends), so there is no second opener to drift. A request names its window; a window mounting AFTER the request
+ * (the tool opened it) still takes it, and each window answers a request once (`n`).
+ * @type {import('svelte/store').Writable<{n: number, winId: number, entry?: any, delta?: number} | null>}
+ */
+export const previewRequest = writable(null);
+let previewRequestSeq = 0;
+/** @param {number} winId @param {{entry?: any, delta?: number}} what */
+export function requestPreview(winId, what) {
+	previewRequest.set({ n: ++previewRequestSeq, winId, ...what });
+}
 
 // N4: 3D model preview window (rotatable canvas + poly stats).
 // 21-H2: `prefabId` is the SECOND source — a prefab is not an Explorer item, so it has

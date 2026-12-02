@@ -1,0 +1,137 @@
+<script module>
+	/** 104 C2: what the settings search matches beyond the row names */
+	export const keywords = ['claude', 'assistant', 'ai', 'show', 'move my view', 'camera', 'panels', 'select', 'open code', 'connector', 'privacy', 'permission', 'revoke', 'granted', 'undo', 'redo', 'sky', 'light', 'post effects', 'bake', 'look preset', 'this session', 'play', 'press', 'game buttons', 'read', 'controls', 'values', 'guide marks', 'point', 'ring', 'arrows', 'give tasks'];
+</script>
+
+<script>
+	// 104 C2 + 107 — Settings ▸ Privacy ▸ Assistant on your screen: what `show` may do here without asking. Permissions
+	// are kept per app (showGrants.js). The three switches are Claude's "Always" on THIS DEVICE (off asks again next
+	// time); every other grant, any app's and any "This time", is a row of its own with Revoke. All off by default.
+	import Section from '../../ui/Section.svelte';
+	import SettingRow from '../../ui/SettingRow.svelte';
+	import Toggle from '../../ui/Toggle.svelte';
+	import Button from '../../ui/Button.svelte';
+	// the grants module loads when this page is shown, not with the editor (this component is in a boot chunk)
+	/** @type {typeof import('$lib/ai/showGrants.js') | null} */
+	let G = $state(null);
+	let version = $state(0);
+	$effect(() => {
+		let off = () => {};
+		let gone = false;
+		import('$lib/ai/showGrants.js').then((m) => {
+			if (gone) return;
+			G = m;
+			off = m.grantsVersion.subscribe((v) => (version = v));
+		});
+		return () => {
+			gone = true;
+			off();
+		};
+	});
+
+	/** the app the three switches stand for (showGrants.OLD_GRANTS_APP) */
+	const APP = 'Claude';
+	const ROWS = [
+		{ kind: 'panel', label: 'Open and close my panels', desc: 'The Explorer, Objects, Inspector, Flow editor, Code, Timeline, Assets, Preview and Chat; show a file in the Explorer or a node in the Flow editor, and select objects (the view does not move).' },
+		{ kind: 'camera', label: 'Move my view', desc: 'Frame objects, go to a spot or look through a scene camera. Never in a VR headset, never while you drag or type.' },
+		{ kind: 'code', label: 'Open code for me', desc: 'Open a file or a node’s code at a line and select it. It never changes the text.' },
+		// 107b H1
+		{ kind: 'undo', label: 'Press my Undo and Redo', desc: 'Undo or redo your own steps for you, in order, as Ctrl+Z and Ctrl+Y do. Never a step out of order, and never over a change someone else made since.' },
+		// 107b P1
+		{ kind: 'play', label: 'Start and stop Play for me', desc: 'Play on this screen only, never in VR or AR; stopping puts your editor view back. Never in a headset, never while you drag or type.' },
+		{ kind: 'press', label: 'Press game buttons for me', desc: 'Press a HUD button, set a slider or toggle, or click an object as a player while you play. A press counts for everyone in the session, as if you pressed it.' },
+		// 108 U1
+		{ kind: 'read', label: 'See the controls in my open panels', desc: 'Their names, states and values, to tell you what you can press and where. Secret fields stay hidden; sign-in, account, Settings, consent, publishing, connected apps and payment are never read.' },
+		// 108 A1
+		{ kind: 'assistant', label: 'Give tasks to my Assistant', desc: 'Give tasks to your Assistant. It uses your own AI provider and may cost you credits. It may use only what the app itself may do here, and while a task runs a line on your screen names the app and the task, with Stop.' }
+	];
+	// 107b G1: the scene-wide look changes that ask on every call until you allow them (This session / Always)
+	const LOOK_ROWS = [
+		{ kind: 'sky', label: 'Change the sky', desc: 'The sky, background, fog and exposure of the whole scene.' },
+		{ kind: 'light', label: 'Change the scene lights', desc: 'The sun, the ambient light and the environment lights.' },
+		{ kind: 'post', label: 'Change the post effects', desc: 'The look stack of the whole scene (bloom, grading, and the rest).' },
+		{ kind: 'bake', label: 'Bake the lighting', desc: 'Bake light into the scene, and clear a bake.' },
+		{ kind: 'preset', label: 'Apply a look preset', desc: 'Sky, light and post effects together, as one step.' }
+	];
+	/** every grant, re-read whenever one changes (the version is the dependency) */
+	const grants = $derived.by(() => {
+		void version;
+		const g = G;
+		if (!g) return { claude: /** @type {Record<string, boolean>} */ ({}), list: /** @type {any[]} */ ([]) };
+		return { claude: Object.fromEntries([...ROWS, ...LOOK_ROWS].map((r) => [r.kind, g.alwaysAllowed(r.kind, APP)])), list: g.showGrants() };
+	});
+	const allow = $derived(grants.claude);
+	/** 108: the Guide marks switches, one per app (on by default; not a grant, so Revoke all leaves them) */
+	const marks = $derived.by(() => {
+		void version;
+		return G ? G.marksApps() : [{ app: APP, on: true }];
+	});
+	/** @param {string} app @param {boolean} on */
+	async function setMarks(app, on) {
+		const g = G ?? (await import('$lib/ai/showGrants.js'));
+		g.setMarksEnabled(app, on);
+	}
+	/** every grant the switches do not show: another app's, and any "This time" */
+	const others = $derived(grants.list.filter((g) => g.answer !== 'no' && !(g.answer === 'always' && g.app === APP)));
+	const anyGranted = $derived(grants.list.some((g) => g.answer !== 'no'));
+	/** an app name as an id part @param {string} app */
+	const slug = (app) => String(app || 'assistant').toLowerCase().replace(/[^a-z0-9]+/g, '-');
+	/** @param {string} kind @param {boolean} on */
+	async function set(kind, on) {
+		const g = G ?? (await import('$lib/ai/showGrants.js'));
+		if (on) g.setAlways(kind, true, APP);
+		else g.revokeGrant(kind, APP);
+	}
+</script>
+
+<div class="contents" data-keywords={keywords.join(' ')}>
+	<Section variant="card" label="Assistant on your screen" badge="This device">
+		{#each ROWS as row (row.kind)}
+			<SettingRow id={'row-show-allow-' + row.kind} label={row.label} keywords="assistant claude show permission">
+				{#snippet desc()}{row.desc} On: Claude does this without asking. Off: it asks first (Always / This time / No). Each app is asked for itself.{/snippet}
+				<Toggle id={'show-allow-' + row.kind} label={row.label} checked={!!allow[row.kind]} onchange={(/** @type {boolean} */ next) => set(row.kind, next)} />
+			</SettingRow>
+		{/each}
+	</Section>
+	<Section variant="card" label="Assistant and the scene's look" badge="This device">
+		{#each LOOK_ROWS as row (row.kind)}
+			<SettingRow id={'row-look-allow-' + row.kind} label={row.label} keywords="assistant claude look permission sky light post bake preset">
+				{#snippet desc()}{row.desc} On: Claude does this without asking. Off: it asks on your screen each time (Allow / This session / Always / Deny). Guests' assistants always ask the host.{/snippet}
+				<Toggle id={'look-allow-' + row.kind} label={row.label} checked={!!allow[row.kind]} onchange={(/** @type {boolean} */ next) => set(row.kind, next)} />
+			</SettingRow>
+		{/each}
+	</Section>
+	<Section variant="card" label="Guide marks" badge="This device">
+		{#each marks as m (m.app)}
+			<SettingRow id={'row-guide-marks-' + slug(m.app)} label={'Guide marks from ' + m.app} keywords="assistant claude guide marks point ring arrows numbers labels">
+				{#snippet desc()}Arrows, rings, numbers and short labels {m.app} draws on your screen to show you where things are. Only you see them, they take no clicks, and Clear or Esc takes them away. Off: {m.app} cannot draw them.{/snippet}
+				<Toggle id={'guide-marks-' + slug(m.app)} label={'Guide marks from ' + m.app} checked={m.on} onchange={(/** @type {boolean} */ next) => setMarks(m.app, next)} />
+			</SettingRow>
+		{/each}
+	</Section>
+	<Section variant="card" label="What you allowed" badge="Revoke">
+		{#if !others.length && !anyGranted}
+			<SettingRow id="row-grants-none" label="Nothing yet" keywords="assistant claude permission granted">
+				{#snippet desc()}When you answer Always, This time or This session on a question, it is listed here with Revoke.{/snippet}
+			</SettingRow>
+		{/if}
+		{#each others as g (g.kind + '\n' + g.app + '\n' + g.answer)}
+			<SettingRow id={'row-show-grant-' + g.kind + '-' + slug(g.app)} label={(g.app || 'The assistant') + ' may ' + g.what} keywords="assistant claude permission granted revoke">
+				{#snippet desc()}{g.answer === 'always' ? 'Always, on this device.' : g.guest ? 'For this session (you allowed it on their question). Ends when they leave or this page reloads.' : 'Until this page reloads (you answered This time or This session).'}{/snippet}
+				<Button id={'show-grant-revoke-' + g.kind + '-' + slug(g.app)} size="sm" variant="outline" onclick={() => G?.revokeGrant(g.kind, g.app)}>Revoke</Button>
+			</SettingRow>
+		{/each}
+		{#if anyGranted}
+			<SettingRow id="row-show-revoke-all" label="Take back everything" keywords="assistant claude permission revoke all">
+				{#snippet desc()}Every app asks again the next time it wants to change your screen.{/snippet}
+				<Button id="show-grant-revoke-all" size="sm" variant="outline" onclick={() => G?.revokeAllGrants()}>Revoke all</Button>
+			</SettingRow>
+		{/if}
+	</Section>
+</div>
+
+<style>
+	.contents {
+		display: contents;
+	}
+</style>

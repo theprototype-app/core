@@ -191,5 +191,5 @@ h.run(async () => {
 			if (B.transport.pid) process.kill(B.transport.pid);
 		} catch {}
 	}
-	await browser.close();
+	await h.finish(browser);
 });

@@ -1,5 +1,6 @@
 <script>
 	import { withHistoryGesture } from '$lib/historyGesture';
+	import { feelValue } from '$lib/uiHaptics'; // 103 (H13): touch feedback on the range
 	// 38 R3 — the Inspector / panel property row (SPEC §2 PropRow):
 	//     label | slider or control | value box
 	// with a FIXED label column (--prop-label-w); long labels WRAP, never ellipsis.
@@ -34,7 +35,7 @@
 	import DragRow from './DragRow.svelte';
 	import { claimFieldScope, fieldClip, fieldClipScope } from '$lib/fieldMenu';
 
-	/** @type {{label?: string, labelFor?: string, value?: number, step?: number, snap?: number, decimals?: number, min?: number, max?: number, unit?: 'length'|'angle'|'angleDeg'|'', mixed?: boolean, disabled?: boolean, nodrag?: boolean, id?: string, ariaLabel?: string, title?: string, slider?: boolean, sliderMin?: number, sliderMax?: number, sliderStep?: number, valueBox?: boolean, onchange?: (next: number) => void, onscrubstart?: () => void, onscrubend?: () => void, control?: import('svelte').Snippet, clip?: any, clipKey?: string, resetValue?: number, resetLabel?: string, onreset?: (() => void) | null, changed?: boolean} & Record<string, any>} */
+	/** @type {{label?: string, labelFor?: string, value?: number, step?: number, snap?: number, decimals?: number, min?: number, max?: number, unit?: 'length'|'angle'|'angleDeg'|'', mixed?: boolean, disabled?: boolean, nodrag?: boolean, id?: string, ariaLabel?: string, title?: string, slider?: boolean, sliderMin?: number, sliderMax?: number, sliderStep?: number, valueBox?: boolean, onchange?: (next: number) => void, onrelative?: ((apply: (old: number) => number) => void) | null, onscrubstart?: () => void, onscrubend?: () => void, control?: import('svelte').Snippet, clip?: any, clipKey?: string, resetValue?: number, resetLabel?: string, onreset?: (() => void) | null, changed?: boolean} & Record<string, any>} */
 	let {
 		label = '',
 		labelFor = undefined,
@@ -57,6 +58,7 @@
 		sliderStep = undefined,
 		valueBox = true,
 		onchange = () => {},
+		onrelative = null, // card G4: `+=2` per object on a multi-selection (DragRow's prop)
 		onscrubstart = () => {},
 		onscrubend = () => {},
 		control = undefined,
@@ -127,8 +129,13 @@
 	/** @param {Event & {currentTarget: HTMLInputElement}} e */
 	function onRange(e) {
 		const next = parseFloat(e.currentTarget.value);
-		if (!Number.isNaN(next) && !disabled) withHistoryGesture(rangeGesture, () => onchange(next));
+		if (Number.isNaN(next) || disabled) return;
+		feelValue(felt ?? value, next, { min: sMin, max: sMax, detents: resetValue === undefined ? [0] : [0, resetValue] });
+		felt = next;
+		withHistoryGesture(rangeGesture, () => onchange(next));
 	}
+	/** @type {number | null} */
+	let felt = null;
 </script>
 
 <div class="tp-ui pr" class:pr-no-middle={!hasMiddle} class:pr-no-value={!valueBox} class:pr-disabled={disabled} {...rest} use:fieldClip={clipSpec}>
@@ -150,7 +157,7 @@
 			{value}
 			{disabled}
 			aria-label={fieldLabel}
-			onpointerdown={() => (rangeGesture = {})}
+			onpointerdown={() => ((rangeGesture = {}), (felt = null))}
 			oninput={onRange}
 			onchange={() => (rangeGesture = null)}
 		/>
@@ -174,8 +181,10 @@
 				{title}
 				ariaLabel={fieldLabel}
 				{onchange}
+				{onrelative}
 				{onscrubstart}
 				{onscrubend}
+				detents={resetValue === undefined ? [] : [resetValue]}
 			/>
 		</div>
 	{/if}

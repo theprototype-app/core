@@ -389,8 +389,9 @@ h.run(async () => {
 		};
 	});
 	// auto-LOD draws the 60k mesh lighter, so the exact number is what was DRAWN: assert the size of the drop
+	// 1.89 #718: shadow maps are redrawn only on change, so fewer shadow-pass triangles count (drop ~11-18k, one decimal)
 	h.check(
-		cmp.delta <= -10000 && /-[5-9]\d%|-100%/.test(cmp.text ?? ''),
+		cmp.delta <= -5000 && /-[5-9]\d(\.\d)?%|-100%/.test(cmp.text ?? ''),
 		`compare: Heavy lost ${-cmp.delta} triangles per frame (${cmp.text})`
 	);
 	h.check(/pf-better/.test(cmp.tone ?? ''), 'and the change reads as better');

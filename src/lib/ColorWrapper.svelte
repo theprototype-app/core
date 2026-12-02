@@ -5,14 +5,19 @@
 	export let isOpen;
 	/** if set to true, the wrapper should have a dialog role and be absolute. It should be relative otherwise */
 	export let isDialog;
+	import { colorAreaKeys } from '$lib/keyboardNav';
 </script>
+
+<!-- mac-keyboard-path-2: the 2D area is one tab stop (colorAreaKeys), and the picker is a named group when it is not a
+     dialog (an aria-label on a role-less div names nothing) -->
 
 <div
 	class="wrapper"
 	bind:this={wrapper}
 	class:is-open={isOpen}
-	role={isDialog ? 'dialog' : undefined}
+	role={isDialog ? 'dialog' : 'group'}
 	aria-label="color picker"
+	use:colorAreaKeys
 >
 	<slot />
 </div>

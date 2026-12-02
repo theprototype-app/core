@@ -49,6 +49,24 @@ h.run(async () => {
 	h.check(help?.type === 'result' && /build/.test(help.result?.say ?? ''), `what_can_you_do answers in a real tab (${JSON.stringify(help).slice(0, 220)})`);
 	h.check(help?.result?.can?.includes('save this scene to your library') && !/save/.test(help?.result?.cannot ?? ''), 'it knows about saving');
 	h.check(!help?.result?.can?.some((c) => /in-tab|install/.test(c)), 'and nothing about agent-page tools');
+	// 107 T0: the connector lists a short form of every tool; the full text of one is what_can_you_do {tool, action}
+	const helpMat = await call('what_can_you_do', { tool: 'set_look', action: 'material' }, 'read');
+	h.check(helpMat?.result?.tool === 'set_look' && helpMat.result.action === 'material' && /Make objects look finished/.test(helpMat.result.help ?? '') && /One undo step/.test(helpMat.result.help ?? ''), `what_can_you_do {tool, action} answers the action's full description (${String(helpMat?.result?.help).slice(0, 80)})`);
+	h.check(Array.isArray(helpMat?.result?.fields?.properties?.objects?.items ? [1] : null) && typeof helpMat.result.fields.properties.maps?.description === 'string' && helpMat.result.fields.properties.maps.description.length > 60, 'with its full fields (types and the long descriptions the listing cuts)');
+	const helpFam = await call('what_can_you_do', { tool: 'edit_shape' }, 'read');
+	h.check(Object.keys(helpFam?.result?.actions ?? {}).join() === 'params,mesh,update,duplicate,pivot,pivot_group,simplify,align,boolean,convert,check', `a family with no action lists its actions (${Object.keys(helpFam?.result?.actions ?? {}).join()})`);
+	const helpStatus = await call('what_can_you_do', { tool: 'status' }, 'read');
+	h.check(/callsBySource/.test(helpStatus?.result?.help ?? ''), 'a tool the dispatcher answers itself (status) has its long text too');
+	const helpFine = await call('what_can_you_do', { tool: 'create_behaviour' }, 'read');
+	h.check(/EXAMPLE \(passes the lint/.test(helpFine?.result?.help ?? '') && /kit\.pickups\.register/.test(helpFine.result.help), 'create_behaviour: the whole API and the worked example are one call away');
+	const helpNone = await call('what_can_you_do', { tool: 'import_model' }, 'read');
+	// an unknown name is an ERROR answer (the tab's {error} travels as a failed call), listing what can be asked
+	const noneText = String(helpNone?.error?.message ?? '');
+	h.check(/No tool "import_model" here/.test(noneText) && /set_look/.test(noneText) && !/\bimport_model,|\bplaytest\b|\bset_material\b/.test(noneText.split('one of:')[1] ?? 'import_model,'), `a tool the connector never runs has no help, and is not offered (${noneText.slice(0, 90)})`);
+	const badArgs = await call('set_material', { objects: 'not-a-list' });
+	h.check(badArgs?.error?.code === 'invalid_args' && badArgs.error.message.includes('what_can_you_do {"tool": "set_material"}'), `an argument refusal names the help call (${badArgs?.error?.message?.slice(0, 160)})`);
+	const stillSay = await call('what_can_you_do', { tool: '  ' }, 'read');
+	h.check(/build/.test(stillSay?.result?.say ?? ''), 'an empty tool name is the spoken summary, as before');
 	const imp = await call('import_model', { data: 'AAAA' });
 	h.check(imp?.type === 'error' && imp.error?.code === 'unknown_tool', `import_model is refused (${JSON.stringify(imp).slice(0, 160)})`);
 	const mesh = await call('generate_mesh', { prompt: 'a chair' });

@@ -36,7 +36,7 @@ import {
 	registerPostDomain
 } from './shaderGraph.js';
 import { compilePostGraphToIR } from './shaderCompile.js';
-import { postBackend, ensurePostBackends, DEFAULT_POST_BACKEND } from './postBackends.js';
+import { postBackend, ensurePostBackends, DEFAULT_POST_BACKEND, effectPassMaterialFor } from './postBackends.js';
 import {
 	registerPostEffect,
 	addPostEffect,
@@ -185,7 +185,59 @@ function signature(params) {
 	const doc = shaderGraphOf(key);
 	if (!doc) return 'missing';
 	const result = compilePostGraphToIR(doc);
-	return result.ok ? /** @type {any} */ (result.ir).fragment : 'error';
+	if (!result.ok) return 'error';
+	const fragment = /** @type {any} */ (result.ir).fragment;
+	// the driver's refusal is part of the signature: the verdict lands AFTER the effect was adopted and the chain
+	// rebuilds only on a new signature, so a poke alone left the refused program live on a receiving tab (#695, s9 B)
+	return driverVerdicts.get(fragment)?.length ? 'refused:' + fragment : fragment;
+}
+
+// ---- the driver's verdict (107b-int-3) -----------------------------------------------------------------------------
+// The static check (compilePostGraphToIR) cannot see a TYPE error inside a GLSL expression (`vec2(a) * vec3(a)`), and
+// every post effect merges into ONE EffectPass, so a program the driver refuses would take the whole look with it on
+// every receiving tab. Each new fragment is compiled once, as the EffectPass it would merge into, on the 108 M2 sandbox
+// (the scene's renderer, a scene of its own, time-boxed); it stays adopted meanwhile, as before. A refusal drops the
+// entry from the stack and shows the driver's log as the graph's errors (the editor's place for them); a timeout, a
+// lost context or no renderer keep today's behaviour. Values never change the fragment, so a scrub checks nothing.
+/** fragment text -> the driver's errors ([] = runnable or not decidable here). @type {Map<string, string[]>} */
+const driverVerdicts = new Map();
+/** @type {Set<string>} */
+const driverChecking = new Set();
+const DRIVER_VERDICTS_MAX = 64;
+
+/** @param {any} doc @param {string} fragment */
+function checkDriver(doc, fragment) {
+	if (driverChecking.has(fragment) || driverVerdicts.has(fragment)) return;
+	driverChecking.add(fragment);
+	/** @param {string[]} errors */
+	const settle = (errors) => {
+		if (driverVerdicts.size >= DRIVER_VERDICTS_MAX) driverVerdicts.delete(/** @type {string} */ (driverVerdicts.keys().next().value));
+		driverVerdicts.set(fragment, errors);
+		// a stamp-free poke: `signature` now answers 'refused:…' for this fragment, so the chain rebuilds and `make`
+		// drops the entry (and disposes the adopted effect) on every tab that holds the document
+		if (errors.length) postStacks.update((map) => ({ ...map }));
+	};
+	void (async () => {
+		try {
+			const guard = await import('./shaderCodeGuard.js');
+			if (!guard.sandboxAvailable()) return settle([]);
+			const { PerspectiveCamera } = await import('three');
+			const built = /** @type {any} */ (await postCandidateMaterial(doc, new PerspectiveCamera()));
+			if ('skip' in built) return settle([]);
+			if ('errors' in built) return settle(built.errors);
+			try {
+				const verdict = await guard.sandboxCompile(built.material);
+				settle(verdict.status === 'error' ? verdict.errors : []);
+			} finally {
+				if (built.dispose) built.dispose();
+				else built.material?.dispose?.();
+			}
+		} catch {
+			settle([]);
+		} finally {
+			driverChecking.delete(fragment);
+		}
+	})();
 }
 
 /**
@@ -206,8 +258,16 @@ function make(params, ctx) {
 		setErrors(key, result.errors ?? ['This post graph does not compile.']);
 		return null;
 	}
-	setErrors(key, []);
 	const ir = /** @type {any} */ (result.ir);
+	// 107b-int-3 (claude:9's condition on 108-shaders): a program the DRIVER refuses never stays in the stack, whoever
+	// wrote it (an app's write was checked before it was kept; a peer's or the person's own arrives here unchecked)
+	const refused = driverVerdicts.get(ir.fragment);
+	if (refused?.length) {
+		setErrors(key, refused);
+		return null;
+	}
+	if (!refused) checkDriver(doc, ir.fragment);
+	setErrors(key, []);
 	/** @type {Record<string, any>} */
 	const uniforms = {};
 	for (const uniform of ir.uniforms) uniforms[uniform.name] = { value: uniform.value };
@@ -249,6 +309,31 @@ function make(params, ctx) {
 		return null;
 	}
 	return adopt(key, out, ir);
+}
+
+/**
+ * 108 M2: the material a post document WOULD compile to (its effect merged into an EffectPass), built without installing
+ * anything, so the sandbox can hand it to the driver before the document is kept. A module backend answers `{skip}`.
+ * @param {any} doc @param {any} camera a throwaway camera
+ * @returns {Promise<{material: any, dispose: () => void} | {errors: string[]} | {skip: true}>}
+ */
+export async function postCandidateMaterial(doc, camera) {
+	ensurePostBackends();
+	const result = compilePostGraphToIR(doc);
+	if (!result.ok) return { errors: result.errors ?? ['This post graph does not compile.'] };
+	const ir = /** @type {any} */ (result.ir);
+	const backendKey = doc?.backend && postBackend(doc.backend) ? doc.backend : DEFAULT_POST_BACKEND;
+	if (backendKey !== DEFAULT_POST_BACKEND) return { skip: true };
+	/** @type {Record<string, any>} */
+	const uniforms = {};
+	for (const uniform of ir.uniforms) uniforms[uniform.name] = { value: uniform.value };
+	if (ir.readsNormals) uniforms.normalBuffer = { value: null };
+	try {
+		const effect = await /** @type {any} */ (postBackend(backendKey)).compile({ name: 'PostGraphCheck', fragment: ir.fragment, uniforms, readsDepth: ir.readsDepth, blend: 'SET' }, {});
+		return effectPassMaterialFor(effect, camera);
+	} catch (error) {
+		return { errors: [String(/** @type {any} */ (error)?.message ?? error)] };
+	}
 }
 
 /** @param {string} key @param {any} effect @param {any} ir */

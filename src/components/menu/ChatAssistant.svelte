@@ -216,6 +216,9 @@
 		}
 		return 'Ask the assistant…';
 	});
+	// fix-ai-chat-focus: the TEXT field stays enabled while the Assistant works — disabling a focused input drops the
+	// focus to <body>, so the person's next words went to the viewport mid-word. submit() and runPrompt already refuse a
+	// second send while busy; the attach/mic buttons keep this rule
 	const inputDisabled = $derived(agentId ? !agentRow || agentMuted : $aiBusy);
 </script>
 
@@ -300,7 +303,7 @@
 							{/each}
 						</optgroup>
 					{:else}
-						<option value="" disabled>No assistant set up (Settings ▸ Tools & connections)</option>
+						<option value="" disabled>No assistant set up (Settings ▸ AI)</option>
 					{/if}
 					{#if $agentTargets.length || agentId}
 						<optgroup label="AI agents in this session">
@@ -315,10 +318,10 @@
 				</select>
 			{:else}
 				<!-- 38 NOTES-38 #24 (design page): the hint is the way there — 59 T5: the Chat providers
-				     row in Settings › Tools & connections, the same place the provider toast opens -->
+				     row in Settings › AI, the same place the provider toast opens -->
 				<span class="ai-hint flex-1"
 					>No chat provider yet. <button type="button" id="ai-hint-setup" class="ai-hint-link" onclick={() => openToolRow('chat')}
-						>Set one up in Tools &amp; connections</button
+						>Set one up in Settings ▸ AI</button
 					></span
 				>
 			{/if}
@@ -331,7 +334,7 @@
 				{placeholder}
 				aria-label={agentId ? 'Message ' + (agentInfo?.name ?? 'the agent') : 'Ask the assistant'}
 				bind:value={prompt}
-				disabled={inputDisabled}
+				disabled={agentId ? inputDisabled : false}
 				onkeydown={(e) => {
 					if (e.key === 'Enter') submit();
 				}}
@@ -348,7 +351,7 @@
 					? 'Stop and type what was said'
 					: $voiceReady
 						? 'Voice typing'
-						: 'Voice typing needs a voice typing server — set one up in Settings ▸ Tools & connections'}
+						: 'Voice typing needs a voice typing server — set one up in Settings ▸ AI'}
 				disabled={inputDisabled || $dictation.state === 'transcribing'}
 				onclick={toggleMic}
 			>

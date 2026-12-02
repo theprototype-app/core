@@ -6,6 +6,7 @@ import { notifyExternalMove } from '$lib/flowRuntime';
 import { parkEditOverlays, stripEditOverlays } from '$lib/editOverlays';
 import { HISTORY_BYTES, historyBytes } from '$lib/meshBudget';
 import { withWireBatch } from '$lib/wireBatch';
+import { vectorWireElement, rebuildVectorFromRecord } from '$lib/vector/vectorGate.js'; // 64-vector (a boot leaf); 108 M3: the heavy record shapes' undo
 import { currentHistoryGesture } from '$lib/historyGesture';
 import { objectToJSON } from './slotGroups.js'; // 105: one serializer for slot groups
 
@@ -189,8 +190,52 @@ export function endHistoryBatch(label = 'AI edit') {
 
 /** 37 R25: is a batch collecting entries right now (a caller that wants its own ONE entry
  * must not open a second batch inside somebody else's — beginHistoryBatch flushes) */
+/** 105-slots LINK: is an undo / redo replaying right now? (a replayed linked edit must not fan again: the batch
+ * holds every holder's own entry) */
+export function historyApplying() {
+	return applying;
+}
+
 export function historyBatchOpen() {
 	return batch !== null;
+}
+
+/** 107: where the history stands now, for `rollbackTo` (a multi-step call that fails part-way) */
+export function historyMark() {
+	const stack = get(undoStack);
+	return { batch, at: batch ? batch.length : -1, top: stack[stack.length - 1] ?? null, size: stack.length };
+}
+
+/**
+ * 107: take back every entry recorded since `mark`, newest first, through the same replicated appliers an undo
+ * uses, and drop them (no redo: they never happened). False when the history moved under the mark (another batch
+ * opened, the stack was trimmed): the caller then keeps what ran and says so.
+ * @param {ReturnType<typeof historyMark>} mark
+ */
+export function rollbackTo(mark) {
+	/** @type {any[]} */
+	let entries;
+	if (mark.batch) {
+		if (batch !== mark.batch || batch.length < mark.at) return false;
+		entries = batch.splice(mark.at);
+	} else {
+		if (batch) return false;
+		const stack = get(undoStack);
+		const at = mark.top ? stack.indexOf(mark.top) + 1 : 0;
+		if ((mark.top && at === 0) || (!mark.top && mark.size > 0)) return false;
+		entries = stack.slice(at);
+		undoStack.set(stack.slice(0, at));
+	}
+	applying = true;
+	try {
+		let ok = true;
+		withWireBatch(() => {
+			for (const entry of [...entries].reverse()) if (applyState(entry, entry.before) === false) ok = false;
+		});
+		return ok;
+	} finally {
+		applying = false;
+	}
 }
 
 /**
@@ -218,9 +263,54 @@ export function undoEntry(entry) {
 	}
 }
 
+// --- 107b H1: every step says what, when and who ---------------------------------------------------
+// A top-level step gets `id` (h<n>, for "undo back to here"), `at` (ms) and `by`: 'you' (the person at this
+// tab) or the app an agent's batch names ("Claude (connector): create_objects" -> "Claude (connector)";
+// the in-app assistant's "AI: …" -> "the assistant"). LOCAL: undo stays per tab, nothing new is sent.
+let stepSeq = 0;
+/** who a batch label says made it @param {any} label @returns {string} */
+export function authorOfLabel(label) {
+	const text = typeof label === 'string' ? label : '';
+	if (/^AI(:|\s|$)/.test(text)) return 'the assistant';
+	const m = /^(.{1,60}?):\s/.exec(text);
+	if (!m || m[1] === 'Agent') return m ? 'an agent' : 'you';
+	return m[1];
+}
+/** @param {any} entry */
+function stampStep(entry) {
+	if (!entry || typeof entry !== 'object') return;
+	if (!entry.id) entry.id = 'h' + ++stepSeq;
+	if (!entry.at) entry.at = Date.now();
+	if (!entry.by) entry.by = entry.kind === 'aibatch' ? authorOfLabel(entry.label) : 'you';
+}
+
+/** 107b H1: told about every step that lands on the stack (the hand-edit recorders cancel their own seal) @type {Set<(entry: any) => void>} */
+const recordListeners = new Set();
+/** @param {(entry: any) => void} fn @returns {() => void} */
+export function onHistoryRecord(fn) {
+	recordListeners.add(fn);
+	return () => recordListeners.delete(fn);
+}
+/** @param {any} entry */
+function tellRecorded(entry) {
+	for (const fn of [...recordListeners]) {
+		try {
+			fn(entry);
+		} catch (error) {
+			console.log('history listener failed', error);
+		}
+	}
+}
+
+/** 107b H1: the redo stack, read-only (the list in words) */
+export function redoSteps() {
+	return get(redoStack);
+}
+
 /** @param {any} entry */
 export function recordEntry(entry) {
 	if (applying) return;
+	tellRecorded(entry);
 	const gesture = currentHistoryGesture();
 	if (gesture) {
 		const folded = foldIntoTop(batch ?? get(undoStack), entry, gesture);
@@ -240,6 +330,7 @@ export function recordEntry(entry) {
 		batch.push(entry);
 		return; // deferred — redoStack stays until the batch commits
 	}
+	stampStep(entry);
 	undoStack.update((stack) => {
 		const next = [...stack, entry];
 		while (next.length > LIMIT) {
@@ -417,7 +508,10 @@ export function captureObjectSnapshot(object, quiet = false) {
 	const unpark = parkEditOverlays(object);
 	try {
 		const reference = referenceSnapshot ? referenceSnapshot(object) : null;
-		const element = reference ?? objectToJSON(object); // 105: slot groups survive undo
+		// 108 M3: a HEAVY vector shape or loft is kept as its record (no triangles; undo rebuilds them, as a peer
+		// does), so a loft past the snapshot limit as a mesh still gets its create / delete step
+		const wire = reference ? null : vectorWireElement(object);
+		const element = reference ?? (wire && !wire.geometries?.[0]?.data?.attributes?.position ? wire : objectToJSON(object)); // 105: slot groups survive undo
 		if (JSON.stringify(element).length > SNAPSHOT_LIMIT) {
 			if (!quiet) showToast('Object is too large for undo history — this step will not be undoable');
 			return null;
@@ -466,6 +560,7 @@ function applyPresence(entry, state) {
 		try {
 			object = parseCheckedObject(entry.snapshot.element, 'device', 'history');
 			stripEditOverlays(object); // an entry an older build recorded mid-session
+			rebuildVectorFromRecord(object); // 108 M3: a heavy record shape was kept without its triangles
 		} catch (error) {
 			console.log('history restore failed', error);
 			showToast('Cannot restore the object from history');
@@ -477,8 +572,14 @@ function applyPresence(entry, state) {
 		(parent ?? group).add(object);
 		pokeScene();
 		// receivers take the same ObjectLoader path as light/parent sync
-		if (peer)
-			peer.send({ type: 'object', element: entry.snapshot.element, groupuuid: entry.snapshot.parentUuid ?? undefined });
+		// (64-vector: a heavy vector shape re-sends its record without the triangles — vectorGate.js)
+		const record = peer ? vectorWireElement(object) : null;
+		if (peer) peer.send({ type: 'object', element: record ?? entry.snapshot.element, groupuuid: entry.snapshot.parentUuid ?? undefined });
+		// 108 M3: ...so a build without vector shapes / lofts gets the mesh itself (vectorOldPeers decides who)
+		if (record && !record.geometries?.[0]?.data?.attributes?.position) {
+			const uuid = object.uuid;
+			void import('$lib/vector/vectorOldPeers.js').then((m) => m.scheduleOldPeerSolid(uuid));
+		}
 		return true;
 	}
 
@@ -516,7 +617,7 @@ registerHistoryKind('transformSet', (entry, state) => {
 	/** @type {any} */
 	const peer = get(peers);
 	let any = false;
-	entry.items.forEach((item) => {
+	entry.items.forEach((/** @type {any} */ item) => {
 		const target = item[state]; // state is 'before' | 'after'
 		const object = group?.getObjectByProperty('uuid', item.uuid);
 		if (!object || !target) return;
@@ -617,7 +718,10 @@ export function undo() {
 	applying = true;
 	try {
 		// 37 R1: a multi-object step undoes as ONE replicated batch, the way it was made
-		if (withWireBatch(() => applyState(entry, entry.before))) redoStack.update((s) => [...s, entry]);
+		if (withWireBatch(() => applyState(entry, entry.before))) {
+			entry.undoneAt = Date.now(); // 107b H1: a redo through an agent checks for edits since this
+			redoStack.update((s) => [...s, entry]);
+		}
 	} finally {
 		applying = false;
 	}

@@ -15,6 +15,8 @@
 //
 // A LEAF (imports nothing), unit-tested.
 
+import { httpsUrl } from './safeUrl.js';
+
 /** how many steps a root keeps (an asset re-imported a hundred times keeps the newest) */
 export const MAX_RECORDS = 12;
 
@@ -247,7 +249,7 @@ export function licenceFromVrmMeta(meta) {
 		const modification = meta.modification ? meta.modification !== 'prohibited' : undefined;
 		const lic = normalizeLicence({
 			id: 'VRM',
-			url: meta.licenseUrl,
+			url: httpsUrl(meta.licenseUrl),
 			title,
 			author,
 			credit: meta.creditNotation ? meta.creditNotation === 'required' : undefined,
@@ -272,7 +274,7 @@ export function licenceFromVrmMeta(meta) {
 		ccMap[name] ?? (name === 'Redistribution_Prohibited' ? 'VRM' : name ? 'VRM' : 'unknown');
 	return normalizeLicence({
 		id,
-		url: meta.otherLicenseUrl || meta.otherPermissionUrl,
+		url: httpsUrl(meta.otherLicenseUrl || meta.otherPermissionUrl),
 		title,
 		author,
 		commercial: meta.commercialUssageName ? meta.commercialUssageName === 'Allow' : undefined,

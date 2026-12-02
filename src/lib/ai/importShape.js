@@ -175,7 +175,7 @@ export async function importShapeTool(args = {}) {
 		uuid,
 		format: kind.format,
 		parts,
-		file: { name: file.item.name, hash: file.item.hash, folder: file.folder, ...(file.created ? {} : { existed: true }) },
+		file: { name: file.item.name, hash: file.item.hash, folder: file.folder, sharing: file.sharing, ...(file.created ? {} : { existed: true }) },
 		...(target ? { parent: target.parent.uuid } : {}),
 		...(warnings.length ? { warnings } : {}),
 		note: 'One undo step; everyone sees it. Move named parts with animate_parts or update_objects by the uuids in parts.'

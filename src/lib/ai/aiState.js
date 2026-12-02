@@ -3,6 +3,7 @@
 // whole agent tool set behind it (ai/tools, lookTools, flowTools, ~150 KB gz) load on the first prompt.
 // assistant.js re-exports these same stores, so both import paths see one conversation.
 import { writable } from 'svelte/store';
+import { registerAssistantState } from '../connector/connectorStore.js';
 
 /**
  * @typedef {{role: 'user'|'assistant'|'tool-status'|'error'|'summary', content: string, streaming?: boolean, images?: {url: string, name: string}[]}} UiMessage
@@ -31,7 +32,19 @@ export async function runPrompt(text, images = []) {
 	return m.runPrompt(text, images);
 }
 
-/** Cancel the in-flight run. Nothing to cancel before the assistant has loaded. */
+/** 108 A1: the Stop of a run an outside app handed over (connector/handover.js), while one goes; null otherwise */
+/** @type {(() => void) | null} */
+let handedStop = null;
+/** @param {(() => void) | null} stop */
+export function setHandedRun(stop) {
+	handedStop = stop;
+}
+
+/** Cancel the in-flight run (a handed-over one too). Nothing else to cancel before the assistant has loaded. */
 export function stopAi() {
+	handedStop?.();
 	loaded?.stopAi();
 }
+
+// 108 A1: the connector's hand-over reads these through the connector leaf (see registerAssistantState)
+registerAssistantState({ aiBusy, aiStatus, setHandedRun });

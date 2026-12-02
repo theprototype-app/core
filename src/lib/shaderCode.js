@@ -718,3 +718,98 @@ export function parseGraphJson(text) {
 		if (typeof n?.id !== 'string' || typeof n?.type !== 'string') return { error: 'Every node needs a text `id` and `type`.' };
 	return { nodes: parsed.nodes, edges: parsed.edges };
 }
+
+// ---- 108 M2: code an APP writes ---------------------------------------------------
+//
+// An app (the connector, the in-app assistant, an agent page) may write Your GLSL through
+// set_look {action: "shader_code"}. It gets the person's gate (checkShaderCode: loops, the work
+// budget, plain ASCII, no carriage return or backslash) AND what the one-line GLSL expression node
+// refuses: no preprocessor line at all (so no `#define`, `#include`, `#extension`, `#version`), no
+// `precision` statement, and a length cap far under the person's 64 KB. A `#` anywhere, comments
+// included, is refused: there is no reading of the text in which it is needed. Pure.
+
+/** Per stage, for code an app writes (twice the one-line node's cap; the person's is MAX_CODE_CHARS). */
+export const MAX_APP_CODE_CHARS = 4000;
+
+/**
+ * The app gate: empty means "worth a driver compile", which must still pass before the code is kept.
+ * @param {any} code @returns {string[]}
+ */
+export function appCodeProblems(code) {
+	const { vertex, fragment } = normalizeShaderCode(code);
+	/** @type {string[]} */
+	const problems = [];
+	for (const [stage, text] of [['Vertex', vertex], ['Fragment', fragment]]) {
+		if (text.length > MAX_APP_CODE_CHARS) {
+			problems.push(stage + ' shader is ' + text.length + ' characters; an app may write at most ' + MAX_APP_CODE_CHARS + '.');
+			continue;
+		}
+		const hash = text.indexOf('#');
+		if (hash >= 0) problems.push(stage + ' line ' + lineAt(text, hash) + ': no `#` lines (`#define`, `#include`, `#extension`, `#version`) in code an app writes; write numbers in place of a define.');
+		const precision = /\bprecision\b/.exec(stripGlslComments(text));
+		if (precision) problems.push(stage + ' line ' + lineAt(text, precision.index) + ': no `precision` lines; the app sets precision.');
+	}
+	if (problems.length) return problems;
+	return checkShaderCode(code);
+}
+
+/** at most this many driver compiles per app per minute */
+export const APP_COMPILES_PER_MINUTE = 10;
+
+/**
+ * The pacing: a sliding minute per app. Pure (the clock is passed in).
+ * @param {{limit?: number, windowMs?: number}} [opts]
+ */
+export function makeCompilePacer(opts = {}) {
+	const limit = opts.limit ?? APP_COMPILES_PER_MINUTE;
+	const windowMs = opts.windowMs ?? 60_000;
+	/** @type {Map<string, number[]>} */
+	const seen = new Map();
+	return {
+		/** take one compile for `app` at `now`, or say when the next one is free
+		 * @param {string} app @param {number} now @returns {{ok: true} | {ok: false, retryInS: number}} */
+		take(app, now) {
+			const key = String(app || 'app');
+			const recent = (seen.get(key) ?? []).filter((t) => now - t < windowMs);
+			if (recent.length >= limit) {
+				seen.set(key, recent);
+				return { ok: false, retryInS: Math.max(1, Math.ceil((recent[0] + windowMs - now) / 1000)) };
+			}
+			recent.push(now);
+			seen.set(key, recent);
+			return { ok: true };
+		},
+		/** @param {string} app @param {number} now */
+		used(app, now) {
+			return (seen.get(String(app || 'app')) ?? []).filter((t) => now - t < windowMs).length;
+		},
+		reset() {
+			seen.clear();
+		}
+	};
+}
+
+/**
+ * What a driver would compile from a surface IR, without the uniform VALUES: two graphs with the same
+ * signature are the same program, so an edit that only moves a value needs no new driver compile.
+ * @param {any} ir @returns {string}
+ */
+export function programSignature(ir) {
+	if (!ir) return '';
+	const { uniforms, ...program } = ir;
+	return JSON.stringify({ ...program, uniforms: (uniforms ?? []).map((/** @type {any} */ u) => [u.name, u.type ?? (Array.isArray(u.value) ? 'v' + u.value.length : typeof u.value)]) });
+}
+
+/** the longest generated GLSL one answer carries */
+export const MAX_GLSL_READ_CHARS = 6000;
+
+/**
+ * Cap a GLSL text for an answer, at a line end where one is near.
+ * @param {string} text @param {number} [max] @returns {{glsl: string, chars: number, truncated: boolean}}
+ */
+export function capGlsl(text, max = MAX_GLSL_READ_CHARS) {
+	const all = String(text ?? '');
+	if (all.length <= max) return { glsl: all, chars: all.length, truncated: false };
+	const cut = all.lastIndexOf('\n', max);
+	return { glsl: all.slice(0, cut > max * 0.8 ? cut : max) + '\n// … cut here', chars: all.length, truncated: true };
+}

@@ -14,7 +14,7 @@
 import { get } from 'svelte/store';
 import * as THREE from 'three';
 import { objectsGroup, pokeScene } from '../../stores/sceneStore.js';
-import { peers } from '../../stores/appStore.js';
+import { peers, showToast } from '../../stores/appStore.js';
 import { recordEntry, registerHistoryKind } from '$lib/history';
 import { lockSkip } from './lockNote.js';
 import { sessionNow } from '$lib/sessionClock';
@@ -82,8 +82,8 @@ function makeScenery(object) {
 // ---------------------------------------------------------------- L7 procedural textures
 
 /**
- * A procedural texture by name → a library image (add_image's canvas path: drawn, encoded, hashed, shared with every
- * peer), once per call however many slots name it. @param {any} pattern @param {Map<string, any>} [seen]
+ * A procedural texture by name → a library image (add_image's canvas path: drawn, encoded, hashed, shared as the
+ * person's setting allows), once per call however many slots name it. @param {any} pattern @param {Map<string, any>} [seen]
  * @returns {Promise<{hash: string, name: string} | {error: string}>}
  */
 export async function patternImage(pattern, seen = new Map()) {
@@ -98,20 +98,75 @@ export async function patternImage(pattern, seen = new Map()) {
 	return out;
 }
 
+/** set_material's map names -> the material's map keys (105-noise: the noise defaults are per row) */
+const MAP_ROW_KEYS = { albedo: 'map', normal: 'normalMap', roughness: 'roughnessMap', metalness: 'metalnessMap', emissive: 'emissiveMap', ao: 'aoMap' };
+
+/**
+ * 105-noise: a generated noise texture → a library image (the same add_image path as a pattern: encoded, hashed,
+ * shared as the person's setting allows), once per call per identical spec. `slot` = set_material's map name (albedo, normal, …).
+ * @param {any} spec @param {string} slot @param {Map<string, any>} [seen]
+ * @returns {Promise<{hash: string, name: string, wrote: any} | {error: string}>}
+ */
+export async function noiseImage(spec, slot, seen = new Map()) {
+	const { parseNoiseSpec } = await import('$lib/image/noiseCore.js');
+	const key = /** @type {Record<string, string>} */ (MAP_ROW_KEYS)[slot] ?? 'map';
+	const parsed = parseNoiseSpec(spec, key);
+	if ('error' in parsed) return parsed;
+	const memo = JSON.stringify(parsed);
+	if (seen.has(memo)) return seen.get(memo);
+	const [{ renderNoise }, { encodeImage }, { addImageTool }, { toBase64 }] = await Promise.all([
+		import('$lib/image/noiseRun'),
+		import('$lib/image/imageEditor'),
+		import('./imageTool.js'),
+		import('../chat/attachCore.js')
+	]);
+	const o = parsed.options;
+	const raster = await renderNoise(o, { width: parsed.size, height: parsed.size });
+	const blob = await encodeImage(raster, { type: 'image/png' });
+	const name = 'noise ' + o.kind + (o.output === 'normal' ? ' normal' : '');
+	const done = /** @type {any} */ (await addImageTool({ data: toBase64(new Uint8Array(await blob.arrayBuffer())), name, source: 'procedural noise ' + o.kind }));
+	const wrote = {
+		map: slot,
+		kind: o.kind,
+		output: o.output,
+		scale: o.scale,
+		octaves: o.octaves,
+		roughness: o.roughness,
+		seed: o.seed,
+		tileable: o.tileable,
+		size: parsed.size,
+		...(o.output === 'normal' ? { strength: o.strength } : { colors: o.colors }),
+		...(o.contrast ? { contrast: o.contrast } : {}),
+		...(o.invert ? { invert: true } : {})
+	};
+	const out = done.error ? { error: 'noise: ' + done.error } : { hash: String(done.hash), name: String(done.name), wrote: { ...wrote, hash: String(done.hash) } };
+	seen.set(memo, out);
+	return out;
+}
+
 /**
  * set_material's `pattern` (L7) and `maps.<slot>: {pattern}` → library hashes, before the look tool reads the call.
- * `pattern` alone is the albedo; `patternScale` tiles it (the caller runs set_uv with `tiling`). @param {any} args
- * @returns {Promise<{args: any, patterns?: string[], tiling?: number[]} | {error: string}>}
+ * `pattern` alone is the albedo; `patternScale` tiles it (the caller runs set_uv with `tiling`).
+ * 105-noise: `noise` (the albedo) and `maps.<slot>: {noise}` the same way, generated noise instead of a named
+ * pattern; `noise` lists what was written (kind, scale, octaves, seed, size, hash per map) for the answer.
+ * @param {any} args
+ * @returns {Promise<{args: any, patterns?: string[], noise?: any[], tiling?: number[]} | {error: string}>}
  */
 export async function resolvePatterns(args) {
 	const hasTop = args?.pattern !== undefined;
+	const hasNoise = args?.noise !== undefined;
 	const maps = args?.maps && typeof args.maps === 'object' && !Array.isArray(args.maps) ? args.maps : null;
-	const inMaps = maps ? Object.entries(maps).filter(([, v]) => v && typeof v === 'object' && !Array.isArray(v) && v.pattern !== undefined) : [];
-	if (!hasTop && !inMaps.length) return { args };
+	const isObj = (/** @type {any} */ v) => v && typeof v === 'object' && !Array.isArray(v);
+	const inMaps = maps ? Object.entries(maps).filter(([, v]) => isObj(v) && v.pattern !== undefined) : [];
+	const noiseMaps = maps ? Object.entries(maps).filter(([, v]) => isObj(v) && v.noise !== undefined) : [];
+	if (!hasTop && !hasNoise && !inMaps.length && !noiseMaps.length) return { args };
 	const seen = new Map();
 	const next = { ...args, maps: { ...(maps ?? {}) } };
 	/** @type {string[]} */
 	const patterns = [];
+	/** @type {any[]} */
+	const noise = [];
+	if (hasTop && hasNoise) return { error: 'give pattern or noise, not both' };
 	if (hasTop) {
 		if (maps?.albedo !== undefined) return { error: 'give pattern or maps.albedo, not both' };
 		const got = await patternImage(args.pattern, seen);
@@ -120,19 +175,36 @@ export async function resolvePatterns(args) {
 		patterns.push(typeof args.pattern === 'string' ? args.pattern : String(args.pattern?.name ?? ''));
 		delete next.pattern;
 	}
+	if (hasNoise) {
+		if (maps?.albedo !== undefined) return { error: 'give noise or maps.albedo, not both' };
+		const got = await noiseImage(args.noise, 'albedo', seen);
+		if ('error' in got) return got;
+		next.maps.albedo = got.hash;
+		noise.push(got.wrote);
+		delete next.noise;
+	}
 	for (const [slot, v] of inMaps) {
+		if (/** @type {any} */ (v).noise !== undefined) return { error: 'maps.' + slot + ': pattern or noise, not both' };
 		const got = await patternImage(/** @type {any} */ (v).pattern, seen);
 		if ('error' in got) return { error: 'maps.' + slot + ': ' + got.error };
 		next.maps[slot] = got.hash;
 		patterns.push(String(/** @type {any} */ (v).pattern?.name ?? /** @type {any} */ (v).pattern));
 	}
+	for (const [slot, v] of noiseMaps) {
+		if (!(slot in MAP_ROW_KEYS)) return { error: 'maps.' + slot + ': not a map (' + Object.keys(MAP_ROW_KEYS).join(', ') + ')' };
+		const got = await noiseImage(/** @type {any} */ (v).noise, slot, seen);
+		if ('error' in got) return { error: 'maps.' + slot + '.' + got.error };
+		next.maps[slot] = got.hash;
+		noise.push(got.wrote);
+	}
+	const extra = noise.length ? { noise } : {};
 	if (args.patternScale !== undefined) {
 		const s = args.patternScale;
 		if (typeof s !== 'number' || !(s > 0) || s > 1000) return { error: 'patternScale: how many times the pattern repeats across each face, above 0 (e.g. 4)' };
 		delete next.patternScale;
-		return { args: next, patterns, tiling: [s, s] };
+		return { args: next, patterns, ...extra, tiling: [s, s] };
 	}
-	return { args: next, patterns };
+	return { args: next, patterns, ...extra };
 }
 
 // ---------------------------------------------------------------- W1 search_assets
@@ -388,14 +460,116 @@ async function prefabTool(args) {
 		await pf.loadPrefabs();
 		const entry = /** @type {any} */ (await pf.savePrefabSelection(uuids, typeof args.name === 'string' ? args.name.slice(0, 80) : undefined));
 		if (!entry) return { error: 'the prefab could not be saved (over 5 MB?)' };
-		return { saved: { id: 'prefab:' + entry.id, name: entry.name }, note: 'Kept in this person\'s prefab library (not a scene change). Place copies with mode "place".' };
+		// 108 C1: one rigged character keeps its rig (the file in the Library by hash) and its clips, pose and states
+		const rig = entry.rig ? { rig: 'kept: every copy is the rigged character with its clips, pose and states (its file is in the Library)' } : {};
+		return { saved: { id: 'prefab:' + entry.id, name: entry.name, ...rig }, note: 'Kept in this person\'s prefab library (not a scene change). Place copies with mode "place".' };
 	}
 	if (mode === 'place') {
 		const id = typeof args.prefab === 'string' ? (args.prefab.startsWith('prefab:') ? args.prefab : 'prefab:' + args.prefab) : '';
 		if (!id) return { error: 'prefab: the id (prefab:…) or name of a saved prefab' };
-		return placeAssetTool({ ...args, asset: id });
+		const out = await placeAssetTool({ ...args, asset: id });
+		// 108 C1: a character prefab's rig is parsed after the copy lands; answer once it holds it, inside this call's step
+		await (await import('$lib/prefabs')).prefabRigsSettled();
+		return out;
 	}
-	return { error: 'mode: save (objects → a prefab) or place (copies of one)' };
+	// 107b F1: the prefab library's own writers (prefabLibrary.js / prefabs.js / prefabLinks.js), as the Explorer's
+	// Prefabs view uses them. The library is the person's, local: tags, folders and names never reach the scene or
+	// the session; only an instance update is a scene edit (one undo step, replicated per instance).
+	if (['list', 'tags', 'move', 'rename', 'update'].includes(mode)) return prefabLibraryTool(mode, args);
+	return { error: 'mode: save (objects → a prefab), place (copies of one), list, tags, move, rename or update' };
+}
+
+/** a prefab by id (prefab:… or bare) or name @param {any} pf @param {any} ref */
+function prefabOf(pf, ref) {
+	const s = String(ref ?? '').trim();
+	if (!s) return null;
+	const id = s.startsWith('prefab:') ? s.slice(7) : s;
+	return pf.prefabById(id) ?? /** @type {any[]} */ (get(pf.prefabs)).find((e) => String(e.name).toLowerCase() === s.toLowerCase()) ?? null;
+}
+
+/** a prefab as the answers give it @param {any} p @param {any} links */
+const prefabRow = (p, links) => ({ id: 'prefab:' + p.id, name: String(p.name), folder: p.folder ? String(p.folder) : '', tags: Array.isArray(p.tags) ? p.tags : [], instances: links.prefabInstances(p.id).length });
+
+/** @param {string} mode @param {any} args */
+async function prefabLibraryTool(mode, args) {
+	// prefabLibrary / prefabs / prefabLinks only: importing prefabLibraryCore here too would split it into a chunk file of
+	// its own (the export's file ceiling); the two readings the answers need are written out below
+	const [pf, lib, links] = await Promise.all([import('$lib/prefabs'), import('$lib/prefabLibrary'), import('$lib/prefabLinks')]);
+	const normTag = (/** @type {any} */ t) => String(t ?? '').trim().toLowerCase();
+	await pf.loadPrefabs();
+	await lib.loadPrefabFolders();
+	const all = /** @type {any[]} */ (get(pf.prefabs));
+	if (mode === 'list') {
+		/** @type {Set<string>} */
+		const folders = new Set();
+		for (const f of [...all.map((p) => String(p.folder ?? '')), .../** @type {string[]} */ (get(lib.prefabFolderList))]) {
+			const parts = f.split('/').filter(Boolean);
+			for (let i = 1; i <= parts.length; i++) folders.add(parts.slice(0, i).join('/'));
+		}
+		const tags = [...new Set(all.flatMap((p) => (Array.isArray(p.tags) ? p.tags : [])))].sort();
+		return { prefabs: all.slice(0, 200).map((p) => prefabRow(p, links)), total: all.length, folders: [...folders].sort(), tags, note: 'The person\'s own prefab library (this device). Place with mode "place".' };
+	}
+	const many = mode === 'move' && Array.isArray(args.prefabs) ? args.prefabs : [args.prefab];
+	/** @type {any[]} */
+	const targets = many.map((/** @type {any} */ r) => prefabOf(pf, r));
+	if (!targets.length || targets.some((t) => !t)) return { error: 'prefab: the id (prefab:…) or name of a saved prefab (mode "list" shows them)' + (mode === 'move' ? '; prefabs: several' : '') };
+	const p = targets[0];
+	if (mode === 'rename') {
+		const name = String(args.name ?? '').trim().slice(0, 80);
+		if (!name) return { error: 'name: the new name' };
+		const was = String(p.name);
+		await pf.renamePrefab(p.id, name);
+		return { renamed: { from: was, to: name }, prefab: 'prefab:' + p.id, undo: { mode: 'rename', prefab: 'prefab:' + p.id, name: was } };
+	}
+	if (mode === 'tags') {
+		const was = Array.isArray(p.tags) ? [...p.tags] : [];
+		const list = (/** @type {any} */ v) => (Array.isArray(v) ? v.map(String) : typeof v === 'string' ? [v] : []);
+		if (args.tags === undefined && args.addTags === undefined && args.removeTags === undefined) return { error: 'tags: the whole list, or addTags / removeTags' };
+		let next = args.tags !== undefined ? list(args.tags) : was;
+		next = [...next, ...list(args.addTags)];
+		const drop = new Set(list(args.removeTags).map(normTag));
+		await lib.setPrefabTags(p.id, next.filter((t) => !drop.has(normTag(t))));
+		const now = pf.prefabById(p.id);
+		return { prefab: 'prefab:' + p.id, name: String(p.name), tags: now?.tags ?? [], was, undo: { mode: 'tags', prefab: 'prefab:' + p.id, tags: was } };
+	}
+	if (mode === 'move') {
+		if (typeof args.folder !== 'string') return { error: 'folder: the prefab folder, "Kitchen/Chairs" ("" = the top level)' };
+		const to = String(args.folder).split('/').map((x) => x.trim()).filter(Boolean).join('/');
+		const from = targets.map((t) => ({ prefab: 'prefab:' + t.id, folder: t.folder ? String(t.folder) : '' }));
+		await lib.movePrefabsTo(targets.map((t) => t.id), to);
+		return { moved: targets.map((t) => String(t.name)), folder: to, from, note: 'A prefab folder is made by putting a prefab in it.' };
+	}
+	// update: from objects (the card's "Update from selection"), and / or its instances in the scene ("Update all")
+	const { isViewer } = await import('$lib/objectPermissions');
+	const how = args.instances === undefined || args.instances === null ? null : String(args.instances);
+	if (how !== null && how !== 'update' && how !== 'reset') return { error: 'instances: "update" (keep their overrides) or "reset" (overrides dropped)' };
+	const uuids = Array.isArray(args.objects) ? [...new Set(args.objects.map(String))] : [];
+	if (!uuids.length && !how) return { error: 'update: objects (re-save the prefab from them) and / or instances: "update" | "reset" (bring its copies in the scene up to date)' };
+	if (uuids.length && (uuids.length > 200 || !uuids.every((u) => objectOf(u)))) return { error: 'objects: 1-200 uuids of objects in the scene (list_scene)' };
+	if (how && isViewer()) return { error: 'View only: the host gave the person view access, so the scene\'s copies cannot be updated from here', refused: true };
+	/** @type {any} */
+	const out = { prefab: 'prefab:' + p.id, name: String(p.name) };
+	/** @type {any} */
+	let fallback = null;
+	if (uuids.length) {
+		const before = pf.prefabSnapshot(p.id);
+		const next = await pf.updatePrefab(p.id, uuids, { toast: false });
+		if (!next) return { error: 'the prefab could not be updated from those objects (over 5 MB?)' };
+		fallback = before ? { element: before.element, graphs: before.graphs } : null;
+		// the instances it was made FROM are the new revision: re-linked quietly, as the Explorer does
+		const sources = links.prefabInstances(p.id).filter((o) => uuids.includes(o.uuid)).map((o) => o.uuid);
+		if (sources.length) await links.updateInstances(p.id, { uuids: sources, fallback, quiet: true });
+		showToast('Updated "' + p.name + '" from ' + uuids.length + ' object' + (uuids.length === 1 ? '' : 's'), before ? [{ label: 'Undo', action: () => void pf.restorePrefabBytes(before) }] : undefined);
+		out.updatedFrom = uuids.length;
+		out.undoOnScreen = 'The person has an Undo on their screen for the prefab itself (a library edit, not in undo_last).';
+	}
+	const others = links.prefabInstances(p.id).filter((o) => !uuids.includes(o.uuid)).map((o) => o.uuid);
+	if (how) {
+		const r = others.length ? await links.updateInstances(p.id, { uuids: others, fallback, reset: how === 'reset', quiet: true }) : { updated: 0, overrides: 0, total: 0 };
+		out.instances = { updated: r.updated, ...(r.overrides ? { overridesKept: r.overrides } : {}), reset: how === 'reset' };
+		if (r.updated) out.note = 'The copies in the scene changed for everyone: one undo step (undo_last).';
+	} else if (others.length) out.otherInstances = others.length + ' other cop' + (others.length === 1 ? 'y' : 'ies') + ' in the scene still show the old version: mode "update" with instances: "update" brings them along';
+	return out;
 }
 
 // ---------------------------------------------------------------- W5 particles
@@ -1023,7 +1197,7 @@ export async function soundItem(source) {
  * install (into the pack's own folder, the one installing the pack would make, so a later install dedupes by hash).
  * Only a file the pack's manifest lists is fetched, from the pack's own CDN base; capped, sniffed and decoded like a
  * URL sound. An installed pack answers from the library with no fetch.
- * @param {string} id @returns {Promise<{hash: string, name: string, from: string} | {error: string}>}
+ * @param {string} id @returns {Promise<{hash: string, name: string, from: string, sharing?: string} | {error: string}>}
  */
 export async function packSoundItem(id) {
 	const ref = parsePackSoundId(id);
@@ -1077,16 +1251,33 @@ export async function packSoundItem(id) {
 	try {
 		const folder = String(manifest?.name || pack.title || pack.name).replace(/[*\\/]/g, ' ').trim() || 'Sounds';
 		const filed = await fileIntoLibrary(got.bytes, base, folder);
-		return { hash: String(filed.item.hash), name: String(filed.item.name), from: 'pack', ...(row.licence ? { licence: row.licence } : {}), ...(row.credit ? { credit: row.credit } : {}) };
+		return { hash: String(filed.item.hash), name: String(filed.item.name), from: 'pack', sharing: filed.sharing, ...(row.licence ? { licence: row.licence } : {}), ...(row.credit ? { credit: row.credit } : {}) };
 	} catch (e) {
 		return { error: 'asset: the library refused ' + base + ': ' + String(/** @type {any} */ (e)?.message ?? e).slice(0, 80) };
 	}
+}
+
+/**
+ * 102b-sound: `trim` on place_sound / set_music — how this scene plays the file (non-destructive, the
+ * Trim and fade editor's setting; one undo step of its own). null resets it. '' = fine, else the error.
+ * @param {string} hash @param {any} trim
+ */
+async function applyTrimArg(hash, trim) {
+	if (trim === undefined) return '';
+	if (trim !== null && (typeof trim !== 'object' || Array.isArray(trim))) return 'trim: {start, end, fadeIn, fadeOut} seconds and normalize true/false, or null for the original';
+	for (const k of ['start', 'end', 'fadeIn', 'fadeOut'])
+		if (trim && trim[k] !== undefined && !(typeof trim[k] === 'number' && trim[k] >= 0)) return `trim.${k}: seconds, 0 or more`;
+	const sync = await import('$lib/soundEditSync.js');
+	sync.commitSoundEdit(hash, trim);
+	return '';
 }
 
 /** @param {any} args @param {CreateBase} createBase */
 async function placeSoundTool(args, createBase) {
 	const snd = await soundItem(args.asset ?? args.url ?? args.hash);
 	if ('error' in snd) return snd;
+	const trimError = await applyTrimArg(snd.hash, args.trim);
+	if (trimError) return { error: trimError };
 	const volume = args.volume ?? 0.8;
 	const radius = args.radius ?? 5;
 	if (typeof volume !== 'number' || volume < 0 || volume > 1) return { error: 'volume: 0-1' };
@@ -1129,7 +1320,7 @@ async function placeSoundTool(args, createBase) {
 	} catch {
 		/* peers pull a missing hash themselves */
 	}
-	const row = { uuid: owner.uuid, name: owner.name, sound: snd.hash, file: snd.name, node: done.created?.[0]?.id, ...(on ? { on } : {}), ...(snd.from === 'url' ? { addedToLibrary: true } : {}) };
+	const row = { uuid: owner.uuid, name: owner.name, sound: snd.hash, file: snd.name, node: done.created?.[0]?.id, ...(on ? { on } : {}), ...(snd.from === 'url' ? { addedToLibrary: true } : {}), ...(args.trim !== undefined ? { trim: args.trim } : {}) };
 	return made ? { created: [row] } : { updated: [{ ...row, ok: true }] };
 }
 
@@ -1171,6 +1362,11 @@ async function setMusicTool(args) {
 	}
 	const after = get(sm.music);
 	recordEntry({ kind: 'music', before: pick(before), after: pick(after) });
+	if (args.trim !== undefined) {
+		if (!after.hash) return { error: 'trim: there is no music track to trim' };
+		const trimError = await applyTrimArg(after.hash, args.trim);
+		if (trimError) return { error: trimError };
+	}
 	return { updated: [{ uuid: 'scene', ok: true, music: after.name || after.hash || null, playing: !!after.playing, volume: after.volume }] };
 }
 
@@ -1215,7 +1411,7 @@ const PATTERN_LIST = Object.entries(TEXTURE_PATTERNS)
 /** the `pattern` schema set_material and terrain layers share (L7) */
 export const PATTERN_SCHEMA = {
 	description:
-		'a procedural texture by name — ' + PATTERN_LIST + ' — or {name, colors: [dark, light, …], scale: repeats of the motif (1 = its own), seed, size: 128|256|512|1024}. It becomes a library image, shared with every peer.'
+		'a procedural texture by name — ' + PATTERN_LIST + ' — or {name, colors: [dark, light, …], scale: repeats of the motif (1 = its own), seed, size: 128|256|512|1024}. It becomes a library image, shared as the person\'s setting allows.'
 };
 
 export const WORLD_AI_TOOLS = [
@@ -1262,14 +1458,21 @@ export const WORLD_AI_TOOLS = [
 		function: {
 			name: 'prefab',
 			description:
-				'Prefabs (stamps): mode "save" keeps objects (with their materials, flows and behaviours) as a prefab in this person\'s library and returns its id; mode "place" puts copies of a prefab into the scene with fresh ids (count + spacing for a row), one undo step.',
+				'Prefabs (stamps): mode "save" keeps objects (with their materials, flows and behaviours) as a prefab in this person\'s library and returns its id; one rigged character keeps its rig, clips and pose. mode "place" puts copies of a prefab into the scene with fresh ids (count + spacing for a row), one undo step. ' +
+				'The library (local to this person): list (folders, tags, copies in the scene), tags (tags, or addTags / removeTags), move (prefab or prefabs into folder), rename (name), update (objects = re-save it from them, the person gets an Undo; instances: "update" / "reset" = its copies in the scene follow, one undo step).',
 			parameters: {
 				type: 'object',
 				properties: {
-					mode: { type: 'string', enum: ['save', 'place'] },
-					objects: { type: 'array', items: { type: 'string' }, maxItems: 200, description: 'save: the uuids to keep together' },
-					name: { type: 'string' },
-					prefab: { type: 'string', description: 'place: the prefab id (prefab:…) or its name' },
+					mode: { type: 'string', enum: ['save', 'place', 'list', 'tags', 'move', 'rename', 'update'] },
+					objects: { type: 'array', items: { type: 'string' }, maxItems: 200, description: 'save: the uuids to keep together; update: re-save the prefab from these' },
+					name: { type: 'string', description: 'save / rename: the prefab\'s name' },
+					prefab: { type: 'string', description: 'place / tags / move / rename / update: the prefab id (prefab:…) or its name' },
+					prefabs: { type: 'array', items: { type: 'string' }, description: 'move: several prefabs' },
+					tags: { type: 'array', items: { type: 'string' }, description: 'tags: the whole tag list' },
+					addTags: { type: 'array', items: { type: 'string' } },
+					removeTags: { type: 'array', items: { type: 'string' } },
+					folder: { type: 'string', description: 'move: the prefab folder "Kitchen/Chairs" ("" = top level)' },
+					instances: { type: 'string', enum: ['update', 'reset'], description: 'update: bring its copies in the scene along (reset drops their overrides)' },
 					position: V3,
 					yaw: { type: 'number' },
 					count: { type: 'integer', minimum: 1, maximum: MAX_PLACE },
@@ -1401,7 +1604,13 @@ export const WORLD_AI_TOOLS = [
 					volume: { type: 'number', minimum: 0, maximum: 1 },
 					radius: { type: 'number' },
 					loop: { type: 'boolean' },
-					on: { type: 'string', enum: Object.keys(SOUND_TRIGGERS) }
+					on: { type: 'string', enum: Object.keys(SOUND_TRIGGERS) },
+					trim: {
+						type: ['object', 'null'],
+						description:
+							'how this scene plays the file, without changing it: start / end (seconds into the file; end 0 = its end), fadeIn / fadeOut (seconds), normalize (true = the loudest moment at -1 dB). Every player of this file in the scene uses it (sound nodes, timeline clips, the music, videos). null = the original. Its own undo step.',
+						properties: { start: { type: 'number' }, end: { type: 'number' }, fadeIn: { type: 'number' }, fadeOut: { type: 'number' }, normalize: { type: 'boolean' } }
+					}
 				},
 				required: ['asset']
 			}
@@ -1419,7 +1628,13 @@ export const WORLD_AI_TOOLS = [
 					asset: { type: ['string', 'null'] },
 					volume: { type: 'number', minimum: 0, maximum: 1 },
 					play: { type: 'boolean' },
-					stop: { type: 'boolean' }
+					stop: { type: 'boolean' },
+					trim: {
+						type: ['object', 'null'],
+						description:
+							'how this scene plays the file, without changing it: start / end (seconds into the file; end 0 = its end), fadeIn / fadeOut (seconds), normalize (true = the loudest moment at -1 dB). Every player of this file in the scene uses it (sound nodes, timeline clips, the music, videos). null = the original. Its own undo step.',
+						properties: { start: { type: 'number' }, end: { type: 'number' }, fadeIn: { type: 'number' }, fadeOut: { type: 'number' }, normalize: { type: 'boolean' } }
+					}
 				}
 			}
 		}

@@ -9,7 +9,10 @@
 	} from '$lib/units';
 	import { autoFieldScope, fieldClip, nameNear } from '$lib/fieldMenu';
 	import { withHistoryGesture } from '$lib/historyGesture';
+	import { feelValue, wholeDetents } from '$lib/uiHaptics'; // 103 (H13): touch feedback on a scrub
 	import { leftByKeyboard } from '$lib/keyboardNav'; // 53 A3: a field left by Enter/Esc keeps Tab navigating
+	import { evaluateNumber, parseRelative, applyRelative, classifyNumberText } from '$lib/numberMaths';
+	import { announce } from '$lib/a11y/announce';
 
 	// THE numeric field (phase 64.2, rebuilt in 16-Q3). One control everywhere:
 	// transform rows, the boxes beside sliders, and the loose number inputs that
@@ -17,6 +20,9 @@
 	//
 	//   drag horizontally  scrub the value (Shift = fine, Ctrl = snap to `snap`)
 	//   click              caret, type freely — updates apply LIVE, no Enter needed
+	//   maths (card G4)    `2*(3+1)`, `10-2,5`: applied on Enter / blur, never while typing
+	//                      ($lib/numberMaths, the one parser); `+=2` `*=1.5` relative to the
+	//                      value there (per object when the owner passes `onrelative`)
 	//   ArrowUp / Down     +/- one MINOR unit (0.01 at 2 decimals), Ctrl x10,
 	//                      Shift x100; integer fields (decimals 0) step by 1/10/100
 	//   Esc                back to the value you started with, then blur
@@ -44,7 +50,7 @@
 	// (measured: the card jumped from (60,40) to (125,50) while the value scrubbed).
 	// node-drag-fields section 7 is that case; a suite that only drags a cold field
 	// passes with the class removed.
-	/** @type {{label?: string, value?: number, step?: number, snap?: number, decimals?: number, min?: number, max?: number, accent?: string, id?: string, title?: string, ariaLabel?: string, mixed?: boolean, disabled?: boolean, nodrag?: boolean, unit?: 'length'|'angle'|'angleDeg'|'', onchange?: (next: number) => void, onscrubstart?: () => void, onscrubend?: () => void}} */
+	/** @type {{label?: string, value?: number, step?: number, snap?: number, decimals?: number, min?: number, max?: number, accent?: string, id?: string, title?: string, ariaLabel?: string, mixed?: boolean, disabled?: boolean, nodrag?: boolean, unit?: 'length'|'angle'|'angleDeg'|'', onchange?: (next: number) => void, onrelative?: ((apply: (old: number) => number) => void) | null, onscrubstart?: () => void, onscrubend?: () => void, detents?: number[]}} */
 	let {
 		label = '',
 		value = 0,
@@ -71,8 +77,16 @@
 		// plain number. See $lib/units.js for why the two angle kinds are both needed.
 		unit = '',
 		onchange = () => {},
+		// card G4: a relative edit (`+=2`, `*=1.5`) handed to the owner as a per-value function,
+		// so a multi-selection can apply it to EACH member's own number. Absent = applied to
+		// `value` through onchange — and refused on a `mixed` field, where `value` is only the
+		// primary's and "add 2" would collapse the set onto one number.
+		onrelative = null,
 		onscrubstart = () => {},
-		onscrubend = () => {}
+		onscrubend = () => {},
+		// 103 (H13): values a scrub stops on with a firmer pulse (the row's default); 0 and, on a
+		// fractional field, every whole number (in the DISPLAYED unit) are detents already
+		detents = []
 	} = $props();
 
 	/** @param {number} n */
@@ -127,19 +141,49 @@
 	// (or an em-dash when the selection holds several different values)
 	const display = $derived(focused ? typed : mixed ? '—' : fmt(value));
 
+	/** card G4: this focus session has written a value (a live keystroke, an arrow step) */
+	let sessionWrote = false;
+
 	/** @param {number} next */
 	function commit(next) {
 		if (!Number.isFinite(next)) return;
+		if (focused) sessionWrote = true;
 		withHistoryGesture(gesture, () => onchange(clamp(next)));
 	}
+
+	/** card G4: undo this session's live writes before maths lands (or is refused). Only when
+	 * something WAS written: on a mixed field `entryValue` is just the primary's number, and
+	 * writing it unasked would collapse the set onto it. */
+	function backToEntry() {
+		if (sessionWrote && Number(value) !== entryValue) commit(entryValue);
+	}
+
+	/** card G4: the text holds maths (or a relative edit) waiting for Enter / blur */
+	let pending = false;
+	/** card G4: the refusal shown under the field after invalid maths ('' = none) */
+	let hint = $state('');
+	/** @type {any} */
+	let hintTimer = null;
 
 	/** @param {any} event */
 	function onInput(event) {
 		typed = event.currentTarget.value;
+		// card G4: maths is applied on COMMIT, never while typing. A plain number keeps the live
+		// path below byte-for-byte (the behaviour lock); once the text becomes an expression the
+		// field goes back to the value it had at focus (so a half-typed `2*` never sits applied
+		// as 2) and waits for Enter / blur — `settleTyped` does the maths there.
+		if (classifyNumberText(typed) !== 'plain') {
+			pending = true;
+			backToEntry();
+			liveText = typed;
+			return;
+		}
+		pending = false;
 		// P3: on a unit field the text may carry its OWN suffix — `12cm` in a metres
 		// field is 0.12 — so parsing goes through units.js, which falls back to "the
 		// unit on display" for a bare number. Unitless fields keep parseFloat exactly.
-		const next = uKind ? parseValue(typed, uKind, uName) : parseFloat(typed);
+		const text = decimalComma(typed);
+		const next = uKind ? parseValue(text, uKind, uName) : parseFloat(text);
 		// LIVE: every keystroke that parses applies immediately (16-Q3 — it used to
 		// wait for Enter, so arrow keys inside the box looked like they did nothing)
 		if (Number.isFinite(next)) {
@@ -158,6 +202,61 @@
 	function onChange(event) {
 		if (reverting || event.currentTarget.value === liveText) return;
 		onInput(event);
+	}
+
+	/** card G4: `1,5` is one and a half on the live path too (parseFloat would stop at the comma)
+	 * @param {string} t */
+	const decimalComma = (t) => (t.includes('.') ? t : t.replace(',', '.'));
+
+	/**
+	 * card G4: the commit half of maths — Enter and blur both land here (Enter blurs). The
+	 * result goes through `commit`, i.e. the field's own clamp and the same onchange a typed
+	 * number takes, inside the typing session's history gesture: ONE undo step. Invalid maths
+	 * keeps the value from before the session and shows the refusal.
+	 */
+	function settleTyped() {
+		if (!pending) return;
+		pending = false;
+		const kind = classifyNumberText(typed);
+		if (kind === 'relative') {
+			const rel = parseRelative(typed);
+			if (rel && (onrelative || !mixed)) {
+				// `+=2` is 2 DISPLAYED units; a factor has no unit
+				const inUnits = rel.op === '+' || rel.op === '-' ? { ...rel, operand: rel.operand * uFactor } : rel;
+				if (onrelative) {
+					const fn = (/** @type {number} */ old) => {
+						const n = applyRelative(old, inUnits);
+						return Number.isFinite(n) ? clamp(n) : Number(old);
+					};
+					if (Number.isFinite(applyRelative(entryValue, inUnits))) {
+						withHistoryGesture(gesture, () => onrelative?.(fn));
+						return;
+					}
+				} else {
+					const n = applyRelative(entryValue, inUnits);
+					if (Number.isFinite(n)) {
+						commit(n);
+						return;
+					}
+				}
+			}
+		} else {
+			const n = evaluateNumber(typed);
+			if (Number.isFinite(n)) {
+				commit(n * uFactor);
+				return;
+			}
+		}
+		refuse(kind === 'relative' && parseRelative(typed) && mixed && !onrelative ? 'Not on a mixed selection' : 'Not a number');
+	}
+
+	/** @param {string} why */
+	function refuse(why) {
+		backToEntry();
+		hint = why;
+		announce(why, { assertive: true });
+		clearTimeout(hintTimer);
+		hintTimer = setTimeout(() => (hint = ''), 2500);
 	}
 
 	/**
@@ -206,6 +305,7 @@
 			return;
 		}
 		if (event.key === 'Escape') {
+			pending = false; // card G4: Esc drops typed maths too
 			commit(entryValue);
 			typed = fmt(entryValue);
 			// 37 R26 (Q1): the blur below fires the browser's `change` with the TYPED text still
@@ -232,6 +332,9 @@
 	function onFocus(event) {
 		focused = true;
 		liveText = '';
+		pending = false;
+		sessionWrote = false;
+		hint = '';
 		gesture = {}; // a typing session
 		entryValue = Number(value) || 0;
 		typed = fmt(value);
@@ -241,6 +344,9 @@
 	}
 
 	function onBlur() {
+		// card G4: Enter blurs too, so this is the one commit point for maths. While Esc reverts
+		// the flag is already down; `reverting` covers the blur Esc itself triggers.
+		if (!reverting) settleTyped();
 		focused = false;
 		scrubbing = false;
 		gesture = null;
@@ -252,6 +358,7 @@
 		if (event.button !== 0) return;
 		startValue = Number(value) || 0;
 		startX = event.clientX;
+		felt = null;
 		scrubbing = false;
 		// 16-Q6: block the default so a scrub never places or drags the CARET (you could
 		// watch it skate left and right through the digits). Focus is granted on release
@@ -282,8 +389,21 @@
 		// precision converted back — otherwise a metres field displayed in mm rounds
 		// the scrub to whole millimetres' worth of metres and stutters
 		next = quantize(clamp(next));
+		feelScrub(next);
 		typed = fmt(next);
 		commit(next);
+	}
+
+	/** the value the last scrub feedback measured from @type {number | null} */
+	let felt = null;
+	/** 103 (H13): tick / detent / limit for one scrub step, measured in the displayed unit @param {number} next */
+	function feelScrub(next) {
+		const prev = felt ?? startValue;
+		felt = next;
+		const a = prev / uFactor;
+		const b = next / uFactor;
+		const marks = [0, ...detents.map((d) => d / uFactor), ...(dispDecimals > 0 ? wholeDetents(a, b) : [])];
+		feelValue(a, b, { min: min / uFactor, max: max / uFactor, detents: marks });
 	}
 
 	/** @param {any} event */
@@ -328,7 +448,7 @@
 	$effect(() => clipScope?.section?.add(clipSpec));
 </script>
 
-<div class="dn-wrap" class:nodrag class:nopan={nodrag} class:dn-scrub={scrubbing} class:dn-focus={focused} class:dn-disabled={disabled} use:drag bind:this={wrapEl} use:fieldClip={clipSpec}>
+<div class="dn-wrap" class:nodrag class:nopan={nodrag} class:dn-scrub={scrubbing} class:dn-focus={focused} class:dn-disabled={disabled} class:dn-invalid={!!hint} use:drag bind:this={wrapEl} use:fieldClip={clipSpec}>
 	{#if label}
 		<span class={'dn-label ' + accent}>{label}</span>
 	{/if}
@@ -341,10 +461,11 @@
 		spellcheck="false"
 		class="dn-input tabular-nums"
 		aria-label={ariaLabel || label || 'value'}
+		aria-invalid={hint ? 'true' : undefined}
 		title={title ||
 			(uKind
-				? `Drag to scrub · type to set (a suffix wins: 12cm, 4in, 90deg) · ↑↓ steps (Ctrl ×10, Shift ×100) · Esc reverts`
-				: 'Drag to scrub · type to set · ↑↓ steps (Ctrl ×10, Shift ×100) · Esc reverts')}
+				? `Drag to scrub · type to set (a suffix wins: 12cm, 4in, 90deg; maths: 2*(3+1), +=2) · ↑↓ steps (Ctrl ×10, Shift ×100) · Esc reverts`
+				: 'Drag to scrub · type to set (maths: 2*(3+1), +=2) · ↑↓ steps (Ctrl ×10, Shift ×100) · Esc reverts')}
 		value={display}
 		{disabled}
 		use:keys
@@ -358,10 +479,16 @@
 	{#if uLabel}
 		<span class="dn-unit" aria-hidden="true">{uLabel}</span>
 	{/if}
+	<!-- card G4: invalid maths was refused; the old value stands (read aloud through the
+	     assertive live region, so this copy is aria-hidden) -->
+	{#if hint}
+		<span class="dn-hint" aria-hidden="true">{hint}</span>
+	{/if}
 </div>
 
 <style>
 	.dn-wrap {
+		position: relative; /* card G4: anchors .dn-hint; no offsets, so layout is unchanged */
 		display: flex;
 		align-items: center;
 		gap: 4px;
@@ -426,6 +553,26 @@
 	}
 	.dn-wrap.dn-disabled {
 		opacity: 0.45;
+	}
+	/* card G4: refused maths — the field's border and a small note under it, both from tokens */
+	.dn-wrap.dn-invalid,
+	.dn-wrap.dn-invalid:hover {
+		border-color: var(--danger);
+	}
+	.dn-hint {
+		position: absolute;
+		top: calc(100% + 2px);
+		right: 0;
+		z-index: 2; /* inside the row; under every page tier */
+		padding: 1px 6px;
+		border: 1px solid var(--danger);
+		border-radius: 3px;
+		background: var(--surface-2);
+		color: var(--text);
+		font-size: 0.625rem;
+		line-height: 1.2;
+		white-space: nowrap;
+		pointer-events: none;
 	}
 	.dn-wrap.dn-disabled .dn-input {
 		cursor: default;

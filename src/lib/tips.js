@@ -66,8 +66,8 @@ export const TIP_AGENT_SHAPES = 'agent-shapes-looks';
 /** the tools that retire it: geometryTools + lookTools + assistTools NAMES minus the look tools that only read (a unit
  * test keeps them in step; those modules pull three.js, so the row cannot import them) */
 export const AGENT_TIP_TOOLS = new Set([
-	...['set_geometry', 'create_lathe', 'create_tube', 'extrude_shape', 'edit_mesh', 'create_mesh', 'create_shapes', 'update_mesh', 'duplicate'],
-	...['set_material', 'create_shader', 'edit_shader', 'assign_shader', 'set_post', 'create_post_graph', 'uv_unwrap', 'set_uv', 'set_quality', 'set_look_preset', 'bake_light'],
+	...['set_geometry', 'create_lathe', 'create_tube', 'extrude_shape', 'edit_mesh', 'create_mesh', 'create_shapes', 'update_mesh', 'duplicate', 'align_objects', 'boolean_objects', 'convert_to_mesh'], // 107b-small: align / boolean / convert
+	...['set_material', 'create_shader', 'edit_shader', 'assign_shader', 'preview_shader', 'shader_code', 'set_post', 'create_post_graph', 'uv_unwrap', 'set_uv', 'transform_uv', 'set_quality', 'set_look_preset', 'bake_light'],
 	...['undo_last', 'set_pivot', 'create_pivot', 'add_image']
 ]);
 
@@ -80,3 +80,9 @@ export const AGENT_GAMES_TIP_TOOLS = new Set([
 	...['set_sky', 'set_light', 'place_spawn', 'set_play_camera'],
 	...['place_asset', 'prefab', 'create_particles', 'scatter', 'terrain', 'water', 'place_sound', 'set_music']
 ]);
+
+/** 63: the Publish / Export dialog's first-use how-to (shown on the first open, retires when that dialog closes or
+ * on its close button; in the page flow above the tab, never over the dialog's buttons) */
+export const TIP_PUBLISH = 'publish-export-first-use';
+/** the docs page the hint (and the Export tab) link to */
+export const PUBLISH_GUIDE_URL = 'https://docs.theprototype.app/publish-your-game/';

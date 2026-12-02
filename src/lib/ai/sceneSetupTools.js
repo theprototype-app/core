@@ -12,12 +12,13 @@
 // would place, so it undoes as the flow edit it is. Heavy modules load on first use.
 import { get } from 'svelte/store';
 import * as THREE from 'three';
-import { objectsGroup } from '../../stores/sceneStore.js';
-import { ENVIRONMENT_PRESETS, environment, presetPayload } from '$lib/environment';
+import { objectsGroup, globalCamera, orbitControls } from '../../stores/sceneStore.js';
+import { ENVIRONMENT_PRESETS, environment, presetPayload, drawnSceneShadowLevel } from '$lib/environment';
 import { BUNDLED_HDRIS } from '$lib/hdri/catalog.js';
 import { hdriOf } from '$lib/hdri/hdriCore.js';
 import { scenePhysicsState_ } from '$lib/scenePhysics';
-import { planSky, planLight, planSpawn, planOpeningView, planPlayCamera, SKY_QUALITY_WORDS, ENV_LIGHT_KINDS, MAX_ENV_LIGHTS, PLAY_CAMERA_MODES } from './sceneSetupCore.js';
+import { callerOf } from '$lib/agent/confirmCore.js';
+import { planSky, planLight, planSpawn, planOpeningView, planPlayCamera, SKY_QUALITY_WORDS, ENV_LIGHT_KINDS, MAX_ENV_LIGHTS, PLAY_CAMERA_MODES, SHADOW_QUALITIES } from './sceneSetupCore.js';
 
 export const SCENE_SETUP_TOOL_NAMES = ['set_sky', 'set_light', 'get_environment', 'place_spawn', 'set_play_camera'];
 export const SCENE_SETUP_READ_TOOLS = ['get_environment'];
@@ -39,10 +40,11 @@ function envNow() {
 	return { preset: s.preset ?? 'studio', exposure: s.exposure ?? 1, payload: presetPayload(s), lights: s.lights ?? [] };
 }
 
-/** @param {string} tool @param {any} args @param {string} summary @param {() => any} apply */
-async function gated(tool, args, summary, apply) {
+/** a scene-wide question asked as THIS call (its own options say who it is)
+ * @param {import('./tools.js').ToolOpts | undefined} opts @param {string} tool @param {any} args @param {string} summary @param {() => any} apply */
+async function gated(opts, tool, args, summary, apply) {
 	const { gateScenewide } = await import('$lib/agent/confirmGate');
-	return gateScenewide(tool, args, { summary, apply });
+	return gateScenewide(tool, args, { summary, apply }, callerOf(opts));
 }
 
 /**
@@ -75,8 +77,8 @@ export async function resolveSkyRef(args) {
 	}
 }
 
-/** @param {any} input */
-async function setSkyTool(input) {
+/** @param {any} input @param {import('./tools.js').ToolOpts} [opts] the call's own options */
+async function setSkyTool(input, opts) {
 	// a confirm re-call keeps its question's own apply; only a fresh call resolves (and may fetch) a sky
 	const ref = input?.confirmId === undefined ? await resolveSkyRef(input) : { args: input };
 	if ('error' in ref) return { error: ref.error };
@@ -84,7 +86,7 @@ async function setSkyTool(input) {
 	const plan = planSky(args, { ...envNow(), presets: ENVIRONMENT_PRESETS, hdris: BUNDLED_HDRIS, named });
 	if ('error' in plan && args?.confirmId === undefined) return { error: plan.error };
 	const words = 'error' in plan ? [] : plan.words;
-	return gated('set_sky', args, 'the sky: ' + words.join(', '), async () => {
+	return gated(opts, 'set_sky', args, 'the sky: ' + words.join(', '), async () => {
 		// planned again: the sky may have moved while the host thought about it
 		const now = planSky(args, { ...envNow(), presets: ENVIRONMENT_PRESETS, hdris: BUNDLED_HDRIS, named });
 		if ('error' in now) return { error: now.error };
@@ -97,13 +99,13 @@ async function setSkyTool(input) {
 	});
 }
 
-/** @param {any} args */
-async function setLightTool(args) {
+/** @param {any} args @param {import('./tools.js').ToolOpts} [opts] the call's own options */
+async function setLightTool(args, opts) {
 	const mk = () => ({ ...envNow(), named, newId: () => crypto.randomUUID().slice(0, 8) });
 	const plan = planLight(args, mk());
 	if ('error' in plan && args?.confirmId === undefined) return { error: plan.error };
 	const words = 'error' in plan ? [] : plan.words;
-	return gated('set_light', args, 'the scene light: ' + words.join(', '), async () => {
+	return gated(opts, 'set_light', args, 'the scene light: ' + words.join(', '), async () => {
 		const now = planLight(args, mk());
 		if ('error' in now) return { error: now.error };
 		const h = await import('./sceneSetupHistory.js');
@@ -147,6 +149,9 @@ function describeEnvironment() {
 			: null,
 		sun: p.sun ? { color: p.sun.color, intensity: p.sun.intensity, position: p.sun.position } : null,
 		ambient: p.hemi ? { sky: p.hemi.sky, ground: p.hemi.ground, intensity: p.hemi.intensity } : null,
+		// 106: what the scene asks (everyone) and what this tab draws (its device tier may draw less)
+		shadowQuality: s.shadowLevel ?? 'basic',
+		shadowQualityDrawnHere: drawnSceneShadowLevel(),
 		envLights: (s.lights ?? []).map((/** @type {any} */ l) => ({ id: l.id, kind: l.kind, color: l.color, intensity: l.intensity, position: l.position, ...(l.groundColor ? { groundColor: l.groundColor } : {}) }))
 	};
 }
@@ -228,6 +233,15 @@ async function setPlayCameraTool(args) {
 	const notes = [];
 	if (a.openingView !== undefined) {
 		const phys = get(scenePhysicsState_);
+		// 107b-small (S1): "here" = the person's view right now (Configure Scene's start view from this camera)
+		if (a.openingView === 'here') {
+			/** @type {any} */
+			const cam = get(globalCamera);
+			/** @type {any} */
+			const oc = get(orbitControls);
+			if (!cam || !oc?.target) return { error: 'openingView "here": the 3D view is not ready yet' };
+			a.openingView = { position: cam.position.toArray(), target: oc.target.toArray() };
+		}
 		const plan = planOpeningView(a.openingView, { spawn: phys.play?.spawn ?? null, bounds: a.openingView === 'frame' ? sceneBounds() : null });
 		if ('error' in plan) return { error: plan.error };
 		const h = await import('./sceneSetupHistory.js');
@@ -282,13 +296,13 @@ async function controllerNodes(controller) {
 	return { nodeId: id, note: 'Added a Character Controller node to the scene graph (' + controller.mode + ').' };
 }
 
-/** @param {string} name @param {any} args */
-export async function sceneSetupTool(name, args) {
+/** @param {string} name @param {any} args @param {import('./tools.js').ToolOpts} [opts] the call's own options (who asks) */
+export async function sceneSetupTool(name, args, opts) {
 	switch (name) {
 		case 'set_sky':
-			return setSkyTool(args ?? {});
+			return setSkyTool(args ?? {}, opts);
 		case 'set_light':
-			return setLightTool(args ?? {});
+			return setLightTool(args ?? {}, opts);
 		case 'get_environment':
 			return getEnvironmentTool(args ?? {});
 		case 'place_spawn':
@@ -305,7 +319,7 @@ export async function sceneSetupTool(name, args) {
 const SKY_NAMES = Object.keys(BUNDLED_HDRIS).join(', ');
 const PRESET_NAMES = Object.keys(ENVIRONMENT_PRESETS).join(', ');
 const CONFIRM = {
-	confirmId: { type: 'string', description: 'the id a needsConfirm answer gave: repeat the call with it to get the host\'s answer and apply' },
+	confirmId: { type: 'string', description: 'the id a needsConfirm answer gave: repeat the call with it to get the host\'s answer and apply. If they answer This session or Always, later calls of that kind apply at once (allowedFor)' },
 	wait: { type: 'number', description: 'with confirmId: seconds to wait for the answer (up to 60)' }
 };
 const TRIPLE = { type: 'array', items: { type: 'number' }, minItems: 3, maxItems: 3 };
@@ -365,11 +379,11 @@ export const SCENE_SETUP_AI_TOOLS = [
 		function: {
 			name: 'set_light',
 			description:
-				'The scene\'s own lighting: sun {color, intensity, direction [x,y,z] the light shines (y below 0)} or null for none, ambient {sky, ground, intensity} or null, and environment lights (' +
+				'The scene\'s own lighting: sun {color, intensity, direction [x,y,z] the light shines (y below 0)} or null for none, ambient {sky, ground, intensity} or null, environment lights (' +
 				ENV_LIGHT_KINDS.join(' / ') +
 				', at most ' +
 				MAX_ENV_LIGHTS +
-				'): add [{kind, color, intensity, position}], update [{id, …}], remove [ids] (get_environment lists their ids). Lamps, spots and area lights in the scene are objects: create_objects kind light. Changes the whole scene\'s look, so the host is asked first (needsConfirm, then repeat with confirmId). One undo step.',
+				'): add [{kind, color, intensity, position}], update [{id, …}], remove [ids] (get_environment lists their ids), and shadowQuality (off / basic / soft / far). Lamps, spots and area lights in the scene are objects: create_objects kind light. Changes the whole scene\'s look, so the host is asked first (needsConfirm, then repeat with confirmId). One undo step.',
 			parameters: {
 				type: 'object',
 				properties: {
@@ -378,6 +392,7 @@ export const SCENE_SETUP_AI_TOOLS = [
 					add: { type: 'array', maxItems: MAX_ENV_LIGHTS, items: { type: 'object', properties: { kind: { type: 'string', enum: ENV_LIGHT_KINDS }, groundColor: { type: 'string' }, ...LIGHT_FIELDS } } },
 					update: { type: 'array', items: { type: 'object', properties: { id: { type: 'string' }, groundColor: { type: 'string' }, ...LIGHT_FIELDS } } },
 					remove: { type: 'array', items: { type: 'string' } },
+					shadowQuality: { type: 'string', enum: SHADOW_QUALITIES, description: 'the scene\'s shadows for everyone: off, basic (the default), soft (softer edges), far (soft + the sky sun casts sharp near and far, out to 300 m; none past that); a phone or headset may draw less (get_environment says shadowQualityDrawnHere)' },
 					...CONFIRM
 				}
 			}
@@ -415,7 +430,7 @@ export const SCENE_SETUP_AI_TOOLS = [
 		function: {
 			name: 'set_play_camera',
 			description:
-				'How Play looks and where the editor opens. mode: first = through the player\'s eyes; third = behind the player (distance, height above the head, collide: walls pull the camera in); side = a side-scroller (the player walks a locked plane left / right, the view leads by lookAhead); top = top-down (angle in degrees, distance); the wheel zooms third / side / top between minZoom and maxZoom. Every mode walks (fly: true to fly, first / third only) with speed, jumpHeight, eyeHeight, gravity — one Character Controller node in the scene graph, changed in place on a second call; your own avatar is drawn in third / side / top. none = the default Play camera. orbit / fixed are not Play cameras (the answer says what to use instead). openingView (H6): where the editor camera starts when the scene opens — {position, target}, "spawn" (behind the player), "frame" (the whole scene) or null; saved with the scene, nobody\'s view moves now.',
+				'How Play looks and where the editor opens. mode: first = through the player\'s eyes; third = behind the player (distance, height above the head, collide: walls pull the camera in); side = a side-scroller (the player walks a locked plane left / right, the view leads by lookAhead); top = top-down (angle in degrees, distance); the wheel zooms third / side / top between minZoom and maxZoom. Every mode walks (fly: true to fly, first / third only) with speed, jumpHeight, eyeHeight, gravity — one Character Controller node in the scene graph, changed in place on a second call; your own avatar is drawn in third / side / top. none = the default Play camera. orbit / fixed are not Play cameras (the answer says what to use instead). openingView (H6): where the editor camera starts when the scene opens — {position, target}, "here" (the person\'s view now), "spawn" (behind the player), "frame" (the whole scene) or null; saved with the scene, nobody\'s view moves now.',
 			parameters: {
 				type: 'object',
 				properties: {
@@ -435,7 +450,7 @@ export const SCENE_SETUP_AI_TOOLS = [
 					collide: { type: 'boolean' },
 					openingView: {
 						type: ['object', 'string', 'null'],
-						description: '{position: [x,y,z], target: [x,y,z]}, "spawn", "frame" or null',
+						description: '{position: [x,y,z], target: [x,y,z]}, "here", "spawn", "frame" or null',
 						properties: { position: TRIPLE, target: TRIPLE }
 					}
 				}

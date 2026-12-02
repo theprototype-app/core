@@ -106,6 +106,10 @@ jobs:
       # 101 F2: three's generic loaders only through src/lib/loadGuard.js (the object schema runs first)
       - name: object loaders behind the schema
         run: node scripts/check-loaders.cjs
+      # fix-e2e-exit-codes (claude:9 ruling 29 Nov): an e2e suite that counts failures must exit on them —
+      # end it with h.finish(browser), never a bare browser.close(). `e2e-exit-ok: <reason>` in the file.
+      - name: e2e suites exit on a failed check
+        run: node scripts/check-e2e-exit.cjs
 
   # 34 B3: scene-lint over every scene core ships (the seed) and every scene of the scenes ref
   # the perf budget is about (perf/budgets.json), with the packs checkout for the kit rules.

@@ -159,5 +159,5 @@ h.run(async () => {
 	await drop('BigGrid.obj', big);
 	await h.eventually(() => Promise.resolve(requests.slice(before2).filter(isOptimizer)), (v) => v.length > 0, 'F4 control: a 61k-triangle model (over the 50k threshold) does load the optimizer', 30000);
 
-	await browser.close();
+	await h.finish(browser);
 });

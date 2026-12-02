@@ -22,8 +22,9 @@ import { sessionNow } from '$lib/sessionClock'
 import { environment, editEnvSky } from '$lib/environment'
 import { hasAnimatedImport, sendAnimatedImport, setAnimationState, setClipRefs, setAnimGraph, attachToSocket, dropAllAnimatedImports, setVrmExpression } from '$lib/animatedImports'
 import { dropAllAnimations } from '$lib/animationPreview'
-import { parkAnimatedAtBase } from '$lib/flowRuntime'
+import { parkAnimatedAtBase, setBaseVisible } from '$lib/flowRuntime'
 import { stripEditOverlays } from '$lib/editOverlays'
+import { vectorWireElement, rebuildVectorFromRecord } from '$lib/vector/vectorGate.js' // 64-vector (a boot leaf)
 import { isPristinePackRef, stubElementOf } from '$lib/packRefs'
 import { withTwins, attachTwinsFromGltf } from '$lib/ktx2Twins'
 import { restoreGltfNames } from '$lib/gltfNames'
@@ -36,7 +37,7 @@ import { applyTextPathTo, bumpTextTurn } from '$lib/textPathObject.js'; // 64 D2
 import { runSceneClearHandlers } from '$lib/moduleSDK'
 import { annotations } from '$lib/annotationsHandler'
 import { isViewer, warnViewerReadOnly, clearInboundDraftFlags } from '$lib/objectPermissions'
-import { isHeldOut } from '$lib/peerModeration' // 55 A9
+import { isHeldOut, peerLabel } from '$lib/peerModeration' // 55 A9
 import { get, writable } from 'svelte/store'
 import { addMessage, loading, loadingcount, showToast, fixLight, specatorMode } from '../stores/appStore';
 import { dropWireErrors } from './wireErrors';
@@ -354,6 +355,13 @@ export function lockRestore(lockeditems, from, fromHost, mayLock) {
     lockedObjects.set(locked);
 }
 
+/** peers whose next teardown says nothing (a host that is reloading has its own notice) @type {Set<string>} */
+const quietLeaves = new Set();
+/** The next `handleDisconnected` of `peerId` shows no "disconnected" toast. @param {string} peerId */
+export function quietLeaveOnce(peerId) {
+    quietLeaves.add(peerId);
+}
+
 export function handleDisconnected(peerId) {
     console.log(peerId + ' disconnected');
     // Full per-peer teardown, idempotent so it's safe to run from both the
@@ -361,8 +369,12 @@ export function handleDisconnected(peerId) {
     // peer is still known, so relayed duplicates don't stack toasts (172).
     delete rosterFirstSeen[peerId];
     const known = users.some((/** @type {any} */ u) => u[0] === peerId);
-    if (known && notifyOn('peerLeft')) showToast(peerId + ' disconnected'); // profile-notify: Settings ▸ Interface ▸ Notifications
+    const quiet = quietLeaves.delete(peerId);
+    // the NAME the roster knows them by, not the raw id (78 PL34)
+    if (known && !quiet && notifyOn('peerLeft')) showToast(peerLabel(peerId) + ' disconnected', undefined, { play: 'wifi-off' }); // profile-notify: Settings ▸ Interface ▸ Notifications
     users = users.filter(u => u[0] !== peerId);
+    // 107b G1: what the host let this guest's assistant do for the session goes with them
+    import('$lib/ai/showGrants.js').then((m) => m.dropGuest(peerId)).catch(() => {});
     userdata.set(users);
     userdata.update((value) => value);
     // release every remote lock this peer held, keyed by peer id (the checkLocks
@@ -628,9 +640,11 @@ export async function objectParameters(data, from = 'peer') {
     if (data.parameter == 'visible') {
         let mesh = sceneObjects.getObjectByProperty('uuid', data.uuid);
         if (mesh) mesh.visible = data.visible;
+        setBaseVisible(data.uuid, data.visible); // 107b-props: a flow-driven object keeps it (the effect restores its base each tick)
     } else if (data.parameter == 'material') {
         // carries over color/map/opacity from the previous material
-        switchMaterialType(data.uuid, data.material, false);
+        // 105-slots: `slot` (additive) = one entry of a slot list; absent = slot 0 = as before
+        switchMaterialType(data.uuid, data.material, false, data.slot ?? 0);
     } else if (data.parameter == 'materials') {
         // UV4: the whole slot list + geometry groups. Both halves must arrive
         // together — an array material with no groups renders nothing.
@@ -643,7 +657,7 @@ export async function objectParameters(data, from = 'peer') {
         // 40-image: `source` (additive) = the library image the texture was made from
         if (mesh) applyMap(mesh, data.map, data.slot ?? 0, typeof data.source === 'string' ? data.source : null);
     } else if (data.parameter == 'materialParam') {
-        setMaterialParam(data.uuid, data.key, data.value, false);
+        setMaterialParam(data.uuid, data.key, data.value, false, data.slot ?? 0); // 105-slots: `slot` additive
     } else if (data.parameter == 'materialUnlink') {
         // 102 M6: "this object only" on a shared material — this object gets its own copy here too
         unlinkMaterial(data.uuid);
@@ -695,7 +709,7 @@ export async function objectParameters(data, from = 'peer') {
             if (data.shading === 'smooth') {
                 // DYNAMIC import: a static commandsHandler -> faceEdit edge would
                 // be a new arc into the history.js cycle family (CLAUDE.md)
-                const { smoothWeldedNormals } = await import('$lib/faceEdit');
+                const { smoothWeldedNormals } = await import('$lib/meshGeoApply');
                 smoothWeldedNormals(mesh.geometry);
             } else mesh.geometry.computeVertexNormals();
             mesh.geometry.attributes.normal.needsUpdate = true;
@@ -731,6 +745,18 @@ export async function objectParameters(data, from = 'peer') {
         if (mesh) {
             if (data.fluid) mesh.userData.fluid = normalizeFluid(data.fluid);
             else delete mesh.userData.fluid;
+            pokeScene();
+        }
+    } else if (data.parameter == 'sprite' || data.parameter == 'layer2d') {
+        // 64-2d: a sprite's settings / a 2D layer's parallax. Stored as sent (the sender compacted
+        // it; the lazy runtime normalizes on read and derives frames + parallax per peer) — only
+        // the shape is checked here, so the boot carries no sprite code.
+        let object = sceneObjects.getObjectByProperty('uuid', data.uuid);
+        if (object) {
+            const key = data.parameter;
+            const value = data[key];
+            if (value && typeof value === 'object' && !Array.isArray(value)) object.userData[key] = value;
+            else delete object.userData[key];
             pokeScene();
         }
     } else if (data.parameter == 'fluidEmitter') {
@@ -822,6 +848,25 @@ export async function objectParameters(data, from = 'peer') {
             const v = normalizeInteraction(data.fluidInteraction);
             if (data.fluidInteraction && v !== 'auto') mesh.userData.fluidInteraction = v;
             else delete mesh.userData.fluidInteraction;
+            pokeScene();
+        }
+    } else if (data.parameter == 'tags') {
+        // 102b-flows: an object's tags (what a tag-picking Object Selector finds). null = none.
+        let mesh = sceneObjects.getObjectByProperty('uuid', data.uuid);
+        if (mesh) {
+            // the validator bounded the list; keep its non-empty strings (selectorPick.normalizeTags' rule, inline:
+            // the wire handler stays off the selector chunk)
+            const clean = Array.isArray(data.tags) ? data.tags.map((/** @type {any} */ t) => String(t).trim()).filter(Boolean).slice(0, 16) : [];
+            if (clean.length) mesh.userData.tags = clean;
+            else delete mesh.userData.tags;
+            pokeScene();
+        }
+    } else if (data.parameter == 'flowFrom') {
+        // 102b-flows: which object's flow this one received a copy of (the "update all" family). null = none.
+        let mesh = sceneObjects.getObjectByProperty('uuid', data.uuid);
+        if (mesh) {
+            if (typeof data.flowFrom === 'string' && data.flowFrom) mesh.userData.flowFrom = data.flowFrom;
+            else delete mesh.userData.flowFrom;
             pokeScene();
         }
     } else if (data.parameter == 'pick') {
@@ -1157,6 +1202,8 @@ async function applyCreateObject(object, uuid, override, groupuuid, pos, rot, sc
     // an incoming object can only carry a STALE edit wireframe (a peer on an
     // older build, or a scene saved with a session open) — never a live one
     stripEditOverlays(mesh);
+    // 64-vector: a heavy vector shape travels as its record only; its triangles are rebuilt here
+    rebuildVectorFromRecord(mesh);
     clearInboundDraftFlags(mesh);
     let existing = override ? sceneObjects.getObjectByProperty('uuid', mesh.uuid) : null;
     if (existing) {
@@ -1432,6 +1479,7 @@ export function sendObject(conn, element, groupuuid, opts = {}) {
     }
     // Iterate over all objects in the scene
     objects.forEach(element => {
+        let vectorElement; // 64-vector: a vector shape's wire element (vectorGate.js)
         // viewer perms: never sync a viewer's local-only objects to a peer
         if (element.userData && element.userData.__localOnly) return;
         if (isPristinePackRef(element)) {
@@ -1525,6 +1573,23 @@ export function sendObject(conn, element, groupuuid, opts = {}) {
                 scale: element.scale.toArray(),
                 ...heal
             });
+        } else if ((vectorElement = vectorWireElement(element))) {
+            // 64-vector: a vector shape is its RECORD — toJSON, without its triangles when they are
+            // heavy (the receiver rebuilds them), where the GLTF route ships every vertex as base64
+            conn.send({
+                type: 'object',
+                element: vectorElement,
+                groupuuid: groupuuid,
+                pos: element.position.toArray(),
+                rot: element.rotation.toArray(),
+                scale: element.scale.toArray(),
+                ...heal
+            });
+            // 64-extrude: a build without vector shapes cannot rebuild a heavy one — it gets the mesh itself
+            if (!vectorElement.geometries?.[0]?.data?.attributes?.position) {
+                const uuid = element.uuid;
+                void import('$lib/vector/vectorOldPeers.js').then((m) => m.sendOldPeerSolid(uuid, [conn.peer]));
+            }
         } else if (multiMaterialSyncable(element)) {
             // A MATERIAL ARRAY cannot survive the GLTF round trip: the exporter
             // splits geometry.groups into one primitive per material and the loader

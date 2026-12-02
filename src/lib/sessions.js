@@ -29,7 +29,7 @@ import {
 	animatedImportsRestore
 } from './animatedImports';
 import { animationsSnapshot, animationsRestore, copyAnimationsFrom } from './animationPreview';
-import { shaderGraphsSnapshot, shaderGraphsRestore, copyShaderGraphFrom } from './shaderGraph';
+import { shaderGraphsSnapshot, shaderGraphsRestore, copyShaderGraphsOf } from './shaderGraph';
 import { preloadSandboxFor } from './sandbox/preload.js';
 import {
 	peers,
@@ -70,6 +70,7 @@ import { sceneBakeSnapshot, sceneBakeRestore } from './sceneBake'; // 98 P1
 import { environmentSnapshot, environmentRestore } from './environment';
 import { scenePhysicsSnapshot, scenePhysicsRestore, scenePhysicsState_ } from './scenePhysics';
 import { musicSnapshot, musicRestore } from './sceneMusic';
+import { soundEditsSnapshot, soundEditsRestore } from './soundEdits'; // 102b-sound
 // 23-A2: the musical transport, on the same terms as physics/music — null at the
 // default, omitted rather than written, restart-from-now when it was playing
 import { transportSnapshot, transportRestore } from './musicClock';
@@ -283,6 +284,7 @@ export function buildSessionPayload(name, opts = {}) {
 	const env = environmentSnapshot();
 	const gravity = scenePhysicsSnapshot();
 	const track = musicSnapshot();
+	const cuts = soundEditsSnapshot(); // 102b-sound: null when no sound is trimmed → no field
 	const baked = sceneBakeSnapshot(); // 98 P1: null when unbaked → no field
 	const clock = transportSnapshot();
 	const seqs = sequencesSnapshot(); // 48 S2
@@ -348,6 +350,7 @@ export function buildSessionPayload(name, opts = {}) {
 			...(env ? { environment: env } : {}),
 			...(gravity ? { physics: gravity } : {}),
 			...(track ? { music: track } : {}),
+			...(cuts ? { soundEdits: cuts } : {}),
 			...(baked ? { bake: baked } : {}),
 			...(clock ? { transport: clock } : {}),
 			...(routing ? { patch: routing } : {}),
@@ -1438,8 +1441,8 @@ function carryObjectDocuments(payload, uuidMap) {
 	for (const [from, to] of uuidMap) {
 		const graph = payload.graphs?.[from];
 		if (graph) copyGraphFrom(graph, to);
-		const shader = payload.shaderGraphs?.[from];
-		if (shader) copyShaderGraphFrom(shader, to);
+		// 105-slot-shaders: the object key and every slot key (`<uuid>/<slotId>`, the ids ride the materials)
+		copyShaderGraphsOf(payload.shaderGraphs, from, to);
 		const clips = payload.animations?.[from];
 		if (clips) copyAnimationsFrom(clips, to);
 	}
@@ -1771,6 +1774,7 @@ async function applySessionNow(payload, opts, job) {
 	// (the environment was restored before the objects — see the build loop)
 	scenePhysicsRestore(payload.physics, replicate);
 	musicRestore(payload.music, replicate);
+	soundEditsRestore(payload.soundEdits, replicate); // 102b-sound: absent = no sound is trimmed
 	// 23-A2: and the transport — absent means the default (stopped, 120), and a saved
 	// PLAYING transport restarts from beat 0 now so every peer shares the phase
 	transportRestore(payload.transport, replicate);
@@ -1822,7 +1826,7 @@ async function applySessionNow(payload, opts, job) {
 
 // ---- proposal flow (50.3) --------------------------------------------------
 
-/** @type {{payload: any, opts?: any, accepts: Set<string>, needed: string[], beforeApply?: () => void} | null} */
+/** @type {{payload: any, opts?: any, accepts: Set<string>, needed: string[], beforeApply?: () => void, afterApply?: () => void} | null} */
 let pendingProposal = null;
 
 /** Load a session — solo applies immediately, with peers it becomes a proposal
@@ -1912,17 +1916,19 @@ async function confirmSceneSize(payload) {
 }
 
 /** @param {any} payload @returns {Promise<boolean>} see the block comment above
- * @param {{backup?: boolean, quiet?: boolean, job?: any}} [opts] applySession's, carried through a proposal too
+ * @param {{backup?: boolean, quiet?: boolean, job?: any, afterApply?: () => void}} [opts] applySession's, carried through a proposal too
  * (36 B14: a checkpoint restore cuts its own backup into the timeline, so it asks for none here).
  * 36 F20: `job` = the claim the click opened (absent = claimed here); every await below is
- * followed by `isLive(job)` — a click that a newer load superseded never applies */
+ * followed by `isLive(job)` — a click that a newer load superseded never applies.
+ * 64-2d: `afterApply` runs once the payload REALLY applied here — at once when alone, after
+ * every peer accepted when it went out as a proposal (the return value is false then) */
 export async function requestLoadPayload(payload, opts = {}) {
 	if (!payload) {
 		if (opts.job) endLoad(opts.job);
 		return false;
 	}
 	const job = opts.job ?? claimLoad(payload.name ?? 'scene');
-	const { job: _claim, ...applyOpts } = opts;
+	const { job: _claim, afterApply, ...applyOpts } = opts;
 	/** @param {boolean} go */
 	const stillGo = (go) => {
 		if (go && isLive(job)) return true;
@@ -1967,11 +1973,13 @@ export async function requestLoadPayload(payload, opts = {}) {
 	if (!stillGo(true)) return false;
 	if (!connected.length) {
 		moduleSwitch.run();
-		return await applySession(payload, { ...applyOpts, job });
+		const applied = await applySession(payload, { ...applyOpts, job });
+		if (applied) afterApply?.();
+		return applied;
 	}
 	// a proposal applies later, through its own load (acceptance runs applySession)
 	endLoad(job);
-	pendingProposal = { payload, opts: applyOpts, accepts: new Set(), needed: connected, beforeApply: moduleSwitch.run };
+	pendingProposal = { payload, opts: applyOpts, accepts: new Set(), needed: connected, beforeApply: moduleSwitch.run, afterApply };
 	peer.send({
 		type: 'sessionproposal',
 		name: payload.name,
@@ -1994,7 +2002,8 @@ export function applySessionProposal(data) {
 		[
 			{ label: 'Accept', action: () => answer(true) },
 			{ label: 'Decline', action: () => answer(false) }
-		]
+		],
+		{ play: 'hand' }
 	);
 }
 
@@ -2296,7 +2305,7 @@ async function stashAndJoin(opts = {}) {
  *      both sides non-empty is the classic Share/Stash merge, anything else replies.
  *
  * @param {'objects'|'nodes'} kind @param {string} sender
- * @param {{otherCount?: number, theirScene?: string, theirName?: string, theirHash?: string, fromHost?: boolean, mineScene?: string, mineName?: string, arriving?: boolean}|number} [opts]
+ * @param {{otherCount?: number, theirScene?: string, theirName?: string, theirHash?: string, fromHost?: boolean, mineScene?: string, mineName?: string, arriving?: boolean, back?: boolean}|number} [opts]
  *   a bare number is read as `otherCount` — the pre-A1 shape, kept so no call site can
  *   silently pass a count into a field that ignores it. R22 round 36 (rooms):
  *   `mineScene`/`theirScene` are ROOMS and `mineName`/`theirName` are scene NAMES; a
@@ -2304,9 +2313,9 @@ async function stashAndJoin(opts = {}) {
  *   DEFAULT to the rooms and a build that never sends the token never sees one.
  */
 export function deferUntilShareChoice(kind, sender, opts = {}) {
-	/** @type {{otherCount?: number, theirScene?: string, theirName?: string, theirHash?: string, fromHost?: boolean, mineScene?: string, mineName?: string, arriving?: boolean}} */
+	/** @type {{otherCount?: number, theirScene?: string, theirName?: string, theirHash?: string, fromHost?: boolean, mineScene?: string, mineName?: string, arriving?: boolean, back?: boolean}} */
 	const context = typeof opts === 'number' ? { otherCount: opts } : opts || {};
-	const { otherCount = 0, theirScene = '', theirHash = '', fromHost = false, mineScene = '', arriving = false } = context;
+	const { otherCount = 0, theirScene = '', theirHash = '', fromHost = false, mineScene = '', arriving = false, back = false } = context;
 	// `??`, never `||`: an explicit empty NAME beside a non-empty room is the whole point
 	// of the pair (we are standing in the session's world, which has no name).
 	const theirName = String(context.theirName ?? theirScene ?? '').trim();
@@ -2374,6 +2383,18 @@ export function deferUntilShareChoice(kind, sender, opts = {}) {
 		replyTo(kind, sender);
 		// R22 round 33: no decision is coming (we hold nothing to decide about), so
 		// whatever our own handshake withheld is owed now. A no-op unless it withheld.
+		askDeferredState(sender);
+		return;
+	}
+
+	// ---- BACK: the link came back through the reconnect check ----------------
+	// `back` is OUR record (peerHandler's `cameBack`), never a field off the wire: this peer was in this session,
+	// its page or ours reloaded, and the link proved it with the secret the host gave it. What each side holds is
+	// the session's scene, so there are not two worlds to merge and nothing to ask. The reply is the plain one
+	// (add-only, never `override`): a reloaded host that dismissed its restore gets the session's scene back from
+	// its guests, and a host that restored keeps it (the uuids are the same). No verdict is recorded.
+	if (back && !split) {
+		replyTo(kind, sender);
 		askDeferredState(sender);
 		return;
 	}
@@ -2888,6 +2909,6 @@ export function applySessionAnswer(data) {
 		const proposal = pendingProposal;
 		pendingProposal = null;
 		proposal.beforeApply?.();
-		applySession(proposal.payload, proposal.opts);
+		applySession(proposal.payload, proposal.opts).then((applied) => applied && proposal.afterApply?.());
 	}
 }

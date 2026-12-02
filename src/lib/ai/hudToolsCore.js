@@ -212,10 +212,98 @@ export function describeHudDoc(doc, boundBy = () => []) {
 				out.h = el.h;
 				if (el.panel) out.panel = el.panel;
 				for (const k of ['min', 'max', 'value', 'duration', 'countDown', 'src', 'options', 'shared', 'enabled']) if (el[k] !== undefined && el[k] !== '') out[k] = el[k];
+				// 107b-nodes (N1): the element's own style (colour, size, font …), what edit_hud updates {style} change
+				const style = styleOf(el);
+				if (style) out.style = style;
 				const bound = boundBy(el.id);
 				if (bound.length) out.boundTo = bound;
 				return out;
 			})
 		}))
 	};
+}
+
+// ---- 107b-nodes (N1): styles in the list answer, arrange and duplicate ------------------------------------------
+
+/** an element's set style keys (empty strings and nulls left out), or null @param {any} el */
+export function styleOf(el) {
+	const st = el?.style && typeof el.style === 'object' ? el.style : null;
+	if (!st) return null;
+	/** @type {Record<string, any>} */
+	const out = {};
+	for (const [k, v] of Object.entries(st)) if (v !== undefined && v !== null && v !== '') out[k] = v;
+	return Object.keys(out).length ? out : null;
+}
+
+/** the HUD Editor's reference stage: 1280 wide, the height its aspect gives (16:9, or the HUD's camera) @param {number} [aspect] */
+export function hudFrame(aspect) {
+	const a = Number.isFinite(aspect) && /** @type {number} */ (aspect) > 0 ? /** @type {number} */ (aspect) : 16 / 9;
+	return { w: 1280, h: Math.round(1280 / a) };
+}
+
+/**
+ * @typedef {{rectInFrame: (el: any, w: number, h: number) => {left: number, top: number, w: number, h: number},
+ *   offsetsInFrame: (el: any, left: number, top: number, w: number, h: number) => {x: number, y: number}}} FrameMaths
+ */
+
+/**
+ * duplicate: copies of an element stepped by dx / dy on SCREEN (right / down, whatever its anchor), default just
+ * under itself; a panel's copies take its rows with them. Ids are minted by `newId(kind)`.
+ * @param {any} screen @param {any} spec {id, dx?, dy?, count?} @param {{w: number, h: number}} frame
+ * @param {FrameMaths} m @param {(kind: string) => string} newId
+ * @returns {{copies: any[], ids: string[]} | {error: string}}
+ */
+export function planDuplicate(screen, spec, frame, m, newId) {
+	const el = screen.elements.find((/** @type {any} */ e) => e.id === String(spec?.id ?? ''));
+	if (!el) return { error: 'no element "' + String(spec?.id ?? '').slice(0, 40) + '" on that screen' };
+	if (el.panel) return { error: el.id + ' is a row of panel ' + el.panel + ': duplicate the panel' };
+	const count = Math.min(10, Math.max(1, Math.floor(Number(spec?.count) || 1)));
+	const fin = (/** @type {any} */ v) => typeof v === 'number' && Number.isFinite(v);
+	const dx = fin(spec?.dx) ? spec.dx : 0;
+	const dy = fin(spec?.dy) ? spec.dy : fin(spec?.dx) ? 0 : (Number(el.h) || 28) + 8;
+	const rows = el.kind === 'panel' ? screen.elements.filter((/** @type {any} */ e) => e.panel === el.id) : [];
+	/** @param {any} src @param {number} k */
+	const shifted = (src, k) => {
+		const r = m.rectInFrame(src, frame.w, frame.h);
+		return m.offsetsInFrame(src, r.left + dx * k, r.top + dy * k, frame.w, frame.h);
+	};
+	/** @type {any[]} */
+	const copies = [];
+	/** @type {string[]} */
+	const ids = [];
+	for (let k = 1; k <= count; k++) {
+		const copy = { ...structuredClone(el), id: newId(el.kind), ...shifted(el, k) };
+		copies.push(copy);
+		ids.push(copy.id);
+		for (const row of rows) copies.push({ ...structuredClone(row), id: newId(row.kind), panel: copy.id, ...shifted(row, k) });
+	}
+	return { copies, ids };
+}
+
+/**
+ * arrange: the HUD Editor's align / distribute / equalize on elements of one screen, in absolute stage rects and back
+ * through each element's OWN anchor (the editor's runArrange). `arrangeRects` is hudArrange's.
+ * @param {any} screen @param {any} spec {ids, op} @param {{w: number, h: number}} frame @param {FrameMaths} m
+ * @param {(op: string, members: any[]) => Record<string, any>} arrangeRects @param {{key: string, min: number}[]} ops
+ * @returns {{patches: Record<string, {x: number, y: number, w: number, h: number}>} | {error: string}}
+ */
+export function planArrange(screen, spec, frame, m, arrangeRects, ops) {
+	const op = ops.find((o) => o.key === spec?.op);
+	if (!op) return { error: 'arrange op: one of ' + ops.map((o) => o.key).join(', ') };
+	/** @type {string[]} */
+	const ids = Array.isArray(spec?.ids) ? spec.ids.map(String) : [];
+	/** @type {any[]} */
+	const members = ids.map((id) => screen.elements.find((/** @type {any} */ e) => e.id === id)).filter(Boolean);
+	if (members.length < ids.length) return { error: 'arrange: elements of one screen (list_hud says where each one is)' };
+	if (members.length < op.min) return { error: 'arrange ' + op.key + ' needs ' + op.min + ' elements' };
+	const next = arrangeRects(op.key, members.map((el) => ({ id: el.id, rect: m.rectInFrame(el, frame.w, frame.h) })));
+	/** @type {Record<string, {x: number, y: number, w: number, h: number}>} */
+	const patches = {};
+	for (const el of members) {
+		const r = next[el.id];
+		if (!r) continue;
+		const sized = { ...el, w: r.w, h: r.h };
+		patches[el.id] = { w: r.w, h: r.h, ...m.offsetsInFrame(sized, r.left, r.top, frame.w, frame.h) };
+	}
+	return { patches };
 }

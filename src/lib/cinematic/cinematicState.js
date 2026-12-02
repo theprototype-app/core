@@ -4,15 +4,15 @@
 // the app (the renderer, scene, camera, the toast) is handed over here as `ctx`, which keeps its
 // preload list (its static import closure) a handful of files instead of the whole app.
 import { get } from 'svelte/store';
-import { mount } from 'svelte';
 import { deviceClass, browserSaysMobile } from '../deviceClass.js';
 import { isVRMode, globalRenderer, globalScene, globalCamera } from '../../stores/sceneStore';
 import { showToast } from '../../stores/appStore';
 import { safeStorage } from '../safeStorage';
-import { offerVerdict, asQuality, HEADSET_UA } from './cinematicOffer.js';
+import { waterViewState } from '../water/waterRuntime.js';
+import { offerVerdict, asQuality, asLightMode, HEADSET_UA } from './cinematicOffer.js';
 import { cinematicPrefs, cinematicState, cinematicDisabled } from './cinematicStore.js';
 
-export { cinematicPrefs, cinematicState, disableCinematic } from './cinematicStore.js';
+export { cinematicPrefs, cinematicState, cinematicCosts, disableCinematic } from './cinematicStore.js';
 
 /** @type {Promise<boolean> | null} */
 let probing = null;
@@ -57,20 +57,14 @@ export function probeCinematic() {
 		}
 		const v = offerVerdict(facts);
 		cinematicState.update((s) => ({ ...s, offered: v.offered, why: v.why }));
-		if (v.offered) mountSwitch();
 		return v.offered;
 	})();
 	return probing;
 }
 
-let switchMounted = false;
-
-/** the switch, downloaded and mounted only where the view is offered (it hides itself in VR, embeds, locks) */
-function mountSwitch() {
-	if (switchMounted || typeof document === 'undefined') return;
-	switchMounted = true;
-	void import('../../components/cinematic/CinematicSwitch.svelte').then((m) => mount(m.default, { target: document.body }));
-}
+// 103 H11: no switch to mount any more — the Preview pill (components/preview/PreviewPill.svelte, lazy,
+// mounted by Menu.svelte on every non-phone editor screen) reads `cinematicState.offered` and lights its
+// "Preview" part as the switch wherever the view is offered.
 
 /** what the lazy switch needs from the app */
 function ctx() {
@@ -78,7 +72,10 @@ function ctx() {
 		gl: /** @type {any} */ (get(globalRenderer)),
 		scene: /** @type {any} */ (get(globalScene)),
 		camera: () => /** @type {any} */ (get(globalCamera)),
-		toast: (/** @type {string} */ msg) => showToast(msg)
+		toast: (/** @type {string} */ msg) => showToast(msg),
+		// C2-3: the water runtime's entries + underwater test (boot code already; the view chunk imports no app module)
+		water: waterViewState,
+		noWater: safeStorage.getItem('debugCinematicNoWater') === '1'
 	};
 }
 
@@ -105,6 +102,16 @@ export function toggleCinematic() {
 /** pick the quality step (applies live when the view is on) @param {any} q */
 export async function setCinematicQuality(q) {
 	cinematicPrefs.update((p) => ({ ...p, quality: asQuality(q) }));
+	if (get(cinematicState).mode === 'on') (await cinematicView()).requalify();
+}
+
+/**
+ * 106 S3: Reflections / Global light on this device (On / Off / Auto; applies live while the view is on)
+ * @param {'reflections' | 'globalLight'} which @param {'auto' | 'on' | 'off'} mode
+ */
+export async function setCinematicLight(which, mode) {
+	if (which !== 'reflections' && which !== 'globalLight') return;
+	cinematicPrefs.update((p) => ({ ...p, [which]: asLightMode(mode) }));
 	if (get(cinematicState).mode === 'on') (await cinematicView()).requalify();
 }
 

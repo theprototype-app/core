@@ -129,10 +129,14 @@ describe('bot roles', () => {
 	});
 	it("a viewer sends the roles plugin's viewer set only", () => {
 		for (const t of VIEWER_ALLOWED) expect(botMayApply('viewer', t, false)).toBe(true);
-		for (const t of ['create', 'object', 'move', 'delete', 'clearscene', 'nodetrigger', 'playmode', 'game']) expect(botMayApply('viewer', t, true)).toBe(false);
+		// the plugin's list, pinned here as a literal (the cloud plugin's tests pin the same equality from its side)
+		expect([...VIEWER_ALLOWED].sort()).toEqual(['agentview', 'camera', 'info', 'ping', 'playmode', 'sent', 'specator']);
+		expect(botMayApply('viewer', 'playmode', false)).toBe(true); // being in Play is presence, like the plugin says
+		for (const t of ['create', 'object', 'move', 'delete', 'clearscene', 'nodetrigger', 'trigger', 'game', 'peervars', 'hudvalue']) expect(botMayApply('viewer', t, true)).toBe(false);
 	});
 	it('a player plays: triggers and play state always, moving things only while in Play, never editing', () => {
 		expect(botMayApply('player', 'playmode', false)).toBe(true);
+		for (const t of VIEWER_ALLOWED) expect(botMayApply('player', t, false)).toBe(true); // a player is a viewer plus Play
 		expect(botMayApply('player', 'nodetrigger', false)).toBe(true);
 		expect(botMayApply('player', 'game', false)).toBe(true);
 		expect(botMayApply('player', 'move', false)).toBe(false);

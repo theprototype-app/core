@@ -36,6 +36,7 @@
   import TouchPlayControls from './components/play/TouchPlayControls.svelte';
   import DungeonMinimap from './components/play/DungeonMinimap.svelte';
   import HudLayer from './components/hud/HudLayer.svelte';
+  import PlayNotices from './components/play/PlayNotices.svelte'; // mac-play-notices: what a player must read (no toasts here)
   import LevelTransition from './components/hud/LevelTransition.svelte'; // 93 LP1/LP2
   import GameShellMenu from './components/hud/GameShellMenuLazy.svelte'; // 92-int: loaded on first need
   import CaptionOverlay from './components/play/CaptionOverlay.svelte';
@@ -54,6 +55,8 @@
   import { startWireErrors } from '$lib/wireErrors';
   import { startErrorReports } from '$lib/errorReports';
   import { embedSceneId } from '$lib/playMode';
+  // 63 PG1: an exported game (play.js beside index.html) boots THIS entry, never the editor's
+  import { exportMode } from '$lib/export/exportBoot.js';
   import { startSceneMetrics } from './lib/sceneBudget';
   import { startPerfRecorder } from './lib/perf/recorder';
   import { startPerfBeacon } from './lib/perf/beacon';
@@ -162,12 +165,15 @@
     startGameShell();
     // `?scene=<url>`, `window.tpPlay`, the frame's postMessage events (src/lib/play/playBoot.js)
     startPlayEntry();
+    // 63 PG1: the exported game's own boot (its modules, scene.tpscene, defaults, play) — lazy, so a
+    // shared play link pays nothing for it
+    if (exportMode) void import('$lib/export/exportRuntime.js').then((m) => m.startExportRuntime());
     // 102b-play: the play app pins only notes shown to visitors (a review note is not for players)
     notePinFilter.set((/** @type {any} */ n) => n?.visitors === true);
     // 102b-play: the screen stays awake while playing or watching (lazy, only where Wake Lock exists)
     if ('wakeLock' in navigator) void import('$lib/wakeLockWiring.js').then((m) => m.startAppWakeLock());
     // the hook table is ~300 lazy loaders: a play link pays for it only when a test asks
-    if (safeStorage.getItem('debugStores')) import('$lib/debugHooks').then((m) => m.installDebugHooks());
+    if (safeStorage.getItem('debugStores')) import('$lib/debugHooks').then((m) => m.installDebugHooks({ play: true }));
   });
 </script>
 
@@ -183,6 +189,7 @@
 <MomentHost />
 <TouchPlayControls />
 <HudLayer />
+<PlayNotices />
 <!-- 93: the level-change cover, the game's loading screen, the checkpoint flash (LOCAL) -->
 <LevelTransition />
 <LiveRegions />

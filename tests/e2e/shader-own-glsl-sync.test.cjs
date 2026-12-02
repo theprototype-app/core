@@ -86,7 +86,12 @@ h.run(async () => {
 	await until(Q.page, async () => (await worn(Q.page, shared)).gain === 0.5, 'a field edit reaches the other peer');
 	h.check((await worn(Q.page, shared)).id === qOn.id, 'as a value write there too');
 
-	// a new pair on Q reaches P
+	// a new pair on Q reaches P. mac-test-health-3: P first lets go of the cube. `/create box` selected it on P, so P
+	// held its LOCK, and since 80a (lockTrust: `shadergraph` is lock-gated by its key) a peer's edit of an object the
+	// receiver holds is refused BY DESIGN — Q's document reached P with a newer stamp and P kept its own (red on every
+	// desk since 80a). The check is about the joiner's edit replicating, not about editing through someone's lock.
+	await P.page.evaluate(() => window.__tp.test.v1.objectActions.deselectObject());
+	await h.caughtUp(P, Q);
 	await setCode(Q.page, shared, code('0.9'));
 	await until(P.page, async () => { const a = await worn(P.page, shared), b = await worn(Q.page, shared); return a.hash && a.hash === b.hash && a.hash !== qOn.hash; }, 'an edit on the joiner reaches the host');
 

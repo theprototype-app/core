@@ -1,8 +1,10 @@
 import * as THREE from 'three';
 import { writable, get } from 'svelte/store';
-import { objectsGroup, globalScene, globalRenderer } from '../stores/sceneStore';
+import { objectsGroup, globalScene, globalRenderer, isLocked } from '../stores/sceneStore';
 import { safeStorage } from './safeStorage';
 import { qualityOverrides } from './qualityGovernor';
+import { sceneLoad } from './sceneLoader';
+import { markShadowsDirty, setShadowCubeBudget } from './render/shadowUpdates.js';
 
 // Light parameter registry (phase 79): type-specific settings the Inspector
 // renders (color/intensity/visible are common rows it already has). Values
@@ -42,6 +44,27 @@ export const shadowQuality = writable(
 		: 'high'
 );
 
+/**
+ * mac-shadow-cubes: shadowed POINT lights (six faces each) refreshed per frame while casters move, by Shadow detail.
+ * High, the top level, refreshes every one (the brief's "all on Ultra"); the rest keep their last map a frame or
+ * two and catch up oldest first. Static scenes draw no shadow map at all whatever the level (render/shadowUpdates.js).
+ */
+export const SHADOW_CUBE_BUDGET = Object.freeze({ off: 1, low: 1, medium: 2, high: Infinity });
+
+// the whole-world changes: every shadowed light redraws once (./render/shadowUpdates.js keeps the rest current)
+shadowQuality.subscribe((q) => {
+	setShadowCubeBudget(SHADOW_CUBE_BUDGET[/** @type {'off'|'low'|'medium'|'high'} */ (q)] ?? Infinity);
+	markShadowsDirty('shadow detail');
+});
+qualityOverrides.subscribe(() => markShadowsDirty('quality'));
+isLocked.subscribe(() => markShadowsDirty('play'));
+let loadingScene = false;
+sceneLoad.subscribe((job) => {
+	if (!!job === loadingScene) return;
+	loadingScene = !!job;
+	markShadowsDirty('scene load');
+});
+
 /** the size a light's shadow map actually uses under the global cap
  * @param {number} wanted */
 export function cappedShadowSize(wanted) {
@@ -60,8 +83,30 @@ export function cappedShadowSize(wanted) {
  * re-asserted the saved preference on every apply.
  */
 export function shadowsDisabled() {
-	return get(shadowQuality) === 'off' || get(qualityOverrides).shadowsOff;
+	return get(shadowQuality) === 'off' || get(qualityOverrides).shadowsOff || get(sceneShadowsOff);
 }
+
+/** 106 S1: the SCENE asks for no shadows (Configure Scene ▸ Lights ▸ Shadow quality: Off). environment.js
+ * writes it from the scene's shadowLevel (this module cannot import environment: environment imports it). */
+export const sceneShadowsOff = writable(false);
+
+/** 106 S2: the drawn shadow level wants contact shadows on THIS device (shadowLevels.js writes it once the kind is
+ * registered; Outline.svelte prepends the local entry to the post stack). Never saved, never sent. */
+export const contactShadowsWanted = writable(false);
+
+/** 106 S2b: THIS DEVICE's Contact shadows switch (Preview ▸ Look): 'auto' | 'on' | 'off'. Kept in safeStorage only:
+ * never in the scene, never on the wire. The rule is shadowLevelParams.contactShadowsOn (lazy). */
+export const contactShadowsMode = writable(asContactMode(safeStorage.getItem('contactShadows')));
+contactShadowsMode.subscribe((m) => {
+	if (safeStorage.getItem('contactShadows') !== asContactMode(m)) safeStorage.setItem('contactShadows', asContactMode(m));
+});
+/** @param {any} v @returns {'auto'|'on'|'off'} */
+export function asContactMode(v) {
+	return v === 'on' || v === 'off' ? v : 'auto';
+}
+
+/** 106 S2b: the lazy cost meter's frame seam around the composer's render (Outline.svelte; null = no meter). */
+export const contactFrameProbe = { on: /** @type {null | { begin: (r: any) => void, end: (drawn: boolean) => void }} */ (null) };
 
 export function applyShadowQualityCap() {
 	const off = shadowsDisabled();

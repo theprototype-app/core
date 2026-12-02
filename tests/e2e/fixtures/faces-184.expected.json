@@ -1,0 +1,26 @@
+{
+	"$comment": "get_material on v1.84.0 right before it saved fixtures/faces-184.tpscene (107b-faces, FACES_RECORD=1)",
+	"uuid": "ae3a4c7b-4a94-48c5-bd3a-63891330c801",
+	"slots": [
+		{
+			"color": "#556677",
+			"roughness": 0.85,
+			"metalness": 0,
+			"tiling": [
+				3,
+				3
+			],
+			"triangles": 10
+		},
+		{
+			"color": "#aa3322",
+			"roughness": 0.2,
+			"metalness": 0,
+			"tiling": [
+				3,
+				3
+			],
+			"triangles": 2
+		}
+	]
+}

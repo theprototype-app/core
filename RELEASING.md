@@ -26,6 +26,19 @@ publishes a GitHub Release with generated notes.
 MAJOR = a breaking file-format or wire-protocol change (`SESSION_FORMAT` /
 `MODULE_FORMAT` bumps, incompatible peer messages).
 
+**No unproved skip (mac-built-app-3).** Before the tag, every suite whose status is `skip` in the gate battery
+(it exited clean, passed no check and printed a SKIP line: see the desk battery below) must be green in a built-app
+pass (`battery-desk.cjs run --built-only`, on a Mac `scripts/ci/mac-desk/built.sh --pass`) of the SAME union, on
+some desk. Check it with `battery-desk.cjs diff --baseline <tag> <gate out dirs> <built pass out dir>`: once the
+built pass is merged in, the summary's skip count must be `0 skip`. (A skip that the built pass ran is named on
+`skip proved by another run`, not counted.) Anything still counted is named in the release notes, each suite
+with its reason. A built pass that skips is red on its own (rc 1, a `built-skip:` line): it cannot clear one.
+The runs must be of ONE commit and ONE tree (mac-built-app-4): each records the full `sha`, `dirty` and `tree`, and
+`diff` / `baseline save` refuse (rc 2, a `refused:` line naming both runs) when any differ. A dirty tree, or a run
+with no recorded sha, proves no skip. Run the gate and the built pass on a clean commit. The key is the code only
+(mac-built-app-5): `.env` and `certs/localhost.*` are desk setup, recorded apart as `desk`, and runs that differ only
+there merge with one line, `NOTE desk setup differs: <a> vs <b>`, so a Deck gate run proves a Mac skip of the same sha.
+
 ## Supply chain: the SBOM and the vulnerability gate
 
 Every GitHub Release carries `theprototype-vX.Y.Z.spdx.json` beside the zip: an SPDX
@@ -96,6 +109,18 @@ ship with a tested union and `main` never takes a dependency change on its own. 
 `deps` up to the released `main` (`git push origin main:deps` when it fast-forwards, else merge `main`
 into `deps`).
 
+**The monthly round** (learned 2026-11):
+- Start by merging `main` into `deps` (a `deps-fix/sync-main` PR). A `deps` branch that lags `main` turns the lag into
+  new reds that are not the bumps' fault.
+- A GPU-only suite (`desk.gpu`) that is new in a release goes to the GitHub battery's `optional` set by default: the
+  SwiftShader runners cannot draw it, and the desk / PC / integrator batteries still gate it.
+- fetch-metadata adds the target branch to `directory` (`/deps`); `deps-policy.cjs` (`manifestDir`) strips it.
+- Dependabot sometimes ignores `@dependabot recreate` / `rebase` on an old PR. Rebasing it yourself is fine, but
+  fetch-metadata then refuses the commit (the `scope` job is red): dispatch deps.yml on that branch by hand
+  (`class=manual`) and merge with a comment that names the run.
+- After a recreate, fetch-metadata's update type can be stale (it once called 3.1.1 -> 3.4.0 a major): when its new
+  version is lower than the old one, trust the commit title instead.
+
 **Security updates** are GitHub's exception: they always target `main`, whatever `target-branch` says.
 deps.yml runs the same battery and labels on them there; nothing auto-merges into `main`, a person does.
 
@@ -157,13 +182,15 @@ released version instead of drifting (it carried a stale 1.8.0 before 1.11.0).
   battery once ON THE TAG — two halves, each on a pc slot where the e2e-slot setup has them — and save it:
   ```sh
   bash scripts/ci/battery-snapshot.sh vX.Y.Z <dir>     # git archive + .env + certs + the desk tool (NOT archive alone)
-  cd <dir> && BATTERY_COMMIT=vX.Y.Z node scripts/ci/battery-desk.cjs run --half A --out test-results/bl --name blA   # and --half B
+  cd <dir> && BATTERY_COMMIT=vX.Y.Z BATTERY_SHA=$(git rev-parse vX.Y.Z^{commit}) node scripts/ci/battery-desk.cjs run --half A --out test-results/bl --name blA   # and --half B
   node scripts/ci/battery-desk.cjs baseline save vX.Y.Z <dir>
   ```
   The next integrator runs the same halves on its union and calls `battery-desk.cjs diff --baseline vX.Y.Z <dir>`:
   a red whose every twice-red check is red on the tag too is PRE-EXISTING (no A/B run), a red that went green on
   the end-of-half retry is FLAKY (logged; `battery-desk.cjs flakes` prints the rates), and only NEW reds need a look.
   Queue run (`battery-desk.cjs queue`): N workers, each on its own slot, tree and dev server, pull the next suite, longest first; `--resume` skips what is already green for the same tree, and the outputs read the same in `diff` and `baseline save`. Pc and remote slots render on the machine's GPU there. `desk.software` in `tests/e2e/battery.json` keeps a suite on software GL (it races at a real frame rate); `desk.local` sends a suite to a worker on this machine's own slot (it needs this machine's GPU).
+  Host skip (107b-mac-desk): `tests/e2e/battery-host-skip.json` lists, per `process.platform`, suites red on that kind of host for the host's reason (6 for `darwin`: GPU kind, the modules flights on macOS; the five that need a built app or a release build left it in mac-built-app, the built-app pass runs them), each with its why. `run` and `queue` there do not run them and print `host-skip (darwin): N suites: …` (also in `diff`; state `host-skip` in `<name>.json`); `--no-host-skip` runs everything, `--dry-run` shows what would run. Linux desks have no key and pick what they always did. A host skip never changes a gate by itself: a Mac int diffs against the Mac baseline of the last tag (`mac-vX.Y.Z`), and every skipped suite must be green on a Deck or PC cover run of the same union. A new entry needs three red runs on two tags with a host cause named. Host only (mac-safari): the same file's `hostOnly` list names suites that run only on the platforms given (`safari-smoke`, `safari-links`: darwin, real Safari); every other host leaves them out and prints `host-only (<platform>): N suites: …` beside the host-skip line; each is owed a green on a Mac.
+  Built-app pass (mac-built-app): `desk.built` in battery.json names the suites that need the BUILT app (the export manifest, the build's chunks, a release build of the last tag beside it): on a dev server they are red or only SKIP. `queue --no-built` leaves them out and prints `built: N suites left to the built-app pass`; `run --built-only` runs only them, with APP_URL on `scripts/serve-build.cjs`. `diff` says when a run left them over and no run in its dirs ran them. `desk.built-serve` (stale-deploy-swap) needs the build too but serves it itself, so the pass gives it APP_URL on `BATTERY_SERVE_PORT` (built.sh: its port + 2). A suite that exits clean having passed no check and printed a SKIP line is a **skip**, never a green: the desk summary prints `SKIP (needs a built app)` (or the suite's own reason) and `diff` prints the skip count, so a built-only suite that ran on a dev server can no longer read as proved. Inside `--built-only` a skip is RED (rc 1; the line `built-skip: N suites SKIPPED inside the built-app pass -- RED ...` with the suite's own SKIP words; fingerprint `<suite> :: SKIP inside the built-app pass (...)`, so `diff` calls it NEW): the pass exists to prove those suites. `diff` over a dev run and its built pass counts a suite as skip only if no run of the set ran it, and `baseline save` never lets a skip overwrite a run that proved the suite. The release rule above reads that merged count. Both merge only runs of one commit and tree (mac-built-app-4): each `<name>.json` carries the full `sha`, `dirty` and `tree` (treeId) beside `commit`, a mismatch refuses with a line naming both runs, and a dirty or unkeyed set proves no skip (a snapshot has no .git: pass `BATTERY_SHA`). `.env` and `certs/localhost.*` are not in `tree`: they are the run's `desk`, and a desk-only difference merges with a `NOTE desk setup differs:` line (mac-built-app-5). mac-built-app-3 added export-crazygames, export-licences, export-offline and game-menus-92-export to `desk.built` (13 suites, plus stale-deploy-swap in `desk.built-serve`). On a Mac the whole battery is `scripts/ci/mac-desk/queue.sh <tree> <N> <port> <out> <name> <tag>` (the dev queue, then `built.sh`: the tree built once in an APFS clone, the last tag built once into a cache, both served by serve-build; README beside it). Without either flag a desk picks what it always did.
   No pc slot for the tag run? Save the releasing union's OWN last battery as the tag's baseline instead (it is the
   released code, run the way the next integrator will run it): `battery-desk.cjs import <u1A.txt> --logs <dir>
   [--retry <rerun.txt>]` per half, then `baseline save vX.Y.Z <dirs>`. Measured on 1.43 (51-int) against 50-int's 1.42

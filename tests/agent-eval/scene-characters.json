@@ -1,0 +1,22 @@
+{
+	"$comment": "108 C1: three rigged humanoid characters for the character requests (Ana a VRM, the Knight with its own clips, the Robot with none) and a crate. characters is what animate_parts {action: \"joints\"} answers.",
+	"list_scene": {
+		"objects": [
+			{ "uuid": "floor-c", "name": "Floor", "type": "Mesh", "position": [0, -0.05, 0], "geometry": { "type": "Box", "width": 10, "height": 0.1, "depth": 10 }, "color": "#9aa0a6" },
+			{ "uuid": "ana-1", "name": "Ana", "type": "Group", "position": [-1.5, 0, 0], "animatedImport": { "kind": "vrm", "humanoid": true, "clips": ["Idle"], "playing": "Idle" }, "note": "a rigged humanoid character" },
+			{ "uuid": "knight-1", "name": "Knight", "type": "Group", "position": [0, 0, 0], "animatedImport": { "kind": "gltf", "humanoid": true, "clips": ["Idle", "Walk", "Run", "Attack"], "playing": "Idle" }, "note": "a rigged humanoid character" },
+			{ "uuid": "robot-1", "name": "Robot", "type": "Group", "position": [1.5, 0, 0], "animatedImport": { "kind": "gltf", "humanoid": true, "clips": [], "playing": null }, "note": "a rigged humanoid character" },
+			{ "uuid": "crate-c", "name": "Crate", "type": "Mesh", "position": [3, 0.25, 1], "geometry": { "type": "Box", "width": 0.5, "height": 0.5, "depth": 0.5 }, "color": "#a0522d" }
+		],
+		"count": 5
+	},
+	"status": { "connected": true, "role": "editor", "version": "1.88.0" },
+	"characters": {
+		"default": {
+			"rig": "mixamo",
+			"joints": ["hips", "spine", "chest", "upperChest", "neck", "head", "leftShoulder", "leftUpperArm", "leftLowerArm", "leftHand", "rightShoulder", "rightUpperArm", "rightLowerArm", "rightHand", "leftUpperLeg", "leftLowerLeg", "leftFoot", "leftToes", "rightUpperLeg", "rightLowerLeg", "rightFoot", "rightToes"],
+			"restPose": "A-pose (arms 45 degrees from the sides at rest)",
+			"frame": "x = the character's left, y = up, z = forward"
+		}
+	}
+}

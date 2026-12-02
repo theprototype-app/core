@@ -112,7 +112,7 @@ export function patrolTarget(data, time) {
 // 78 F26: these say why they did not fire (blocked / won't fire), else when they last fired
 const WHY_TRIGGERS = ['onclick', 'onenter', 'onexit', 'onhover', 'kit-pickups-collect', 'timer'];
 for (const type of WHY_TRIGGERS) registerLiveState(type, (_node, api) => api.why?.() ?? firedText(api.pulseAge()));
-const TRIGGERS = ['ongrab', 'onhit', 'onimpact', 'onrest', 'keypress', 'gamepadbutton', 'hudbutton', 'ongamestate', 'animfinished', 'animmarker', 'onanimstate', 'onclap', 'onseqevent', 'allplayers'];
+const TRIGGERS = ['ongrab', 'onhit', 'onimpact', 'onrest', 'keypress', 'gamepadbutton', 'hudbutton', 'ongamestate', 'animfinished', 'animmarker', 'onanimstate', 'onclap', 'onseqevent', 'allplayers', 'jointreached'];
 for (const type of TRIGGERS) registerLiveState(type, (_node, api) => firedText(api.pulseAge()));
 registerLiveState('counter', (_node, api) => {
 	const v = api.value();

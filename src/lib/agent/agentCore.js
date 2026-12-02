@@ -15,7 +15,7 @@
 import { TP_AGENT_VERSION } from './contract.js';
 
 /** Tools that change nothing in the shared scene, so a viewer may run them. */
-export const READ_ONLY_TOOLS = new Set(['list_scene', 'describe_node_types', 'what_can_you_do', 'list_materials', 'get_material', 'describe_shader_nodes', 'get_post', 'list_hud', 'get_environment', 'search_assets', 'inspect_runtime', 'validate_scene', 'logs']);
+export const READ_ONLY_TOOLS = new Set(['list_scene', 'describe_node_types', 'what_can_you_do', 'list_materials', 'get_material', 'describe_shader_nodes', 'get_post', 'list_hud', 'get_environment', 'search_assets', 'inspect_runtime', 'validate_scene', 'logs', 'probe', 'list_sequences', 'list_clips', 'uv_islands', 'check_shapes', 'shader_glsl']);
 
 /** Longest waitForEdit (ms). */
 export const MAX_WAIT_MS = 10 * 60 * 1000;
@@ -85,15 +85,25 @@ export function toolName(tool) {
 }
 
 /**
+ * @typedef {object} AgentCall one call's own context, handed in with it and passed to every dep that acts for it: a
+ * connector tab serves several AI apps, and a call keeps the app it came from (`who` "ChatGPT", `label`
+ * "ChatGPT (connector)") for its whole run — never read from shared state when it runs
+ * @property {string} [who]
+ * @property {string} [owner] the call's identity ("connector:<grant id>"): the person's questions it asks are its own,
+ *   and only its own answers are read for it
+ * @property {string} [label]
+ */
+
+/**
  * @typedef {object} AgentDeps
  * @property {string} [appVersion]
  * @property {() => any[]} getTools the assistant's tool list (getAiTools)
- * @property {(name: string, args: any) => Promise<any>|any} runTool executeAiTool
+ * @property {(name: string, args: any, call?: AgentCall) => Promise<any>|any} runTool executeAiTool
  * @property {(name: string, args: any) => {name: string}} [resolveName] repairToolCall
  * @property {() => string} systemPrompt
  * @property {(cap: number) => any} summarize summarizeScene
  * @property {() => void} beginBatch
- * @property {(label: string) => void} endBatch
+ * @property {(label: string, call?: AgentCall) => void} endBatch
  * @property {() => string|null} peerId
  * @property {() => string|null} role 'admin'|'editor'|'viewer' or null (no roles in this build)
  * @property {() => boolean} [rolesSettled] false while a roles plugin still waits for the host's map (absent = settled)
@@ -115,12 +125,14 @@ export function toolName(tool) {
  * @property {() => {name: string, reason: string}[]} missingTools
  * @property {() => any[]} missingModules
  * @property {(cb: () => void) => () => void} onSceneChange
+ * @property {(since: number, call?: AgentCall) => Array<{by: string, what: string, object?: string, uuid?: string, at: number}>} [changesSince] (107b H1)
+ *   who changed what since a moment (other people, and the person at this tab), newest first, this agent's own left out
  * @property {(cb: (ping: any) => void) => () => void} [onPing] mcp-diorama2 (19): a person's NEW ping (as where_are_users
  *   reads one) — wait_for_edit wakes on it, because "build here" starts with a ping and changes nothing
  * @property {(opts: any) => Promise<string|null>} screenshot
  * @property {() => any} [lastShot] what the last screenshot used
  * @property {() => Promise<void>} leave
- * @property {Record<string, {schema: any, run: (args: any) => Promise<any>|any}>} [extraTools]
+ * @property {Record<string, {schema: any, run: (args: any, call?: AgentCall) => Promise<any>|any}>} [extraTools]
  *   agent-only tools (run locally, never batched — they change no shared scene state)
  * @property {(name: string, isEdit: boolean) => any} [gate] 56: the chat inbox's say on a call — null runs
  *   it, anything else is the answer (a Stopped request → `cancelled`; a viewer's request → refused edits)
@@ -245,14 +257,14 @@ export function createAgentCore(deps) {
 		});
 	}
 
-	/** @param {string} name @param {any} args */
-	async function run(name, args) {
+	/** @param {string} name @param {any} args @param {AgentCall} [call] */
+	async function run(name, args, call) {
 		const real = resolved(name, args);
 		const held = deps.gate?.(real, !extra[real] && !READ_ONLY_TOOLS.has(real));
 		if (held) return held;
 		if (extra[real]) {
 			try {
-				return await extra[real].run(args ?? {});
+				return await extra[real].run(args ?? {}, call);
 			} catch (e) {
 				return { error: e instanceof Error ? e.message : String(e) };
 			}
@@ -275,14 +287,14 @@ export function createAgentCore(deps) {
 		if (!readOnly) selfEditing++;
 		if (batched) deps.beginBatch();
 		try {
-			return await deps.runTool(String(name ?? ''), args ?? {});
+			return await deps.runTool(String(name ?? ''), args ?? {}, call);
 		} catch (e) {
 			return { error: e instanceof Error ? e.message : String(e) };
 		} finally {
 			if (!readOnly) {
 				if (batched) {
 					try {
-						deps.endBatch('Agent: ' + real);
+						deps.endBatch('Agent: ' + real, call);
 					} catch {}
 				}
 				// the scene-change signal can land a beat after the call (a store poke, a debounced
@@ -394,9 +406,27 @@ export function createAgentCore(deps) {
 		};
 	}
 
-	/** @param {number} [timeoutMs] @returns {Promise<import('./contract.js').TpAgentEditWait>} */
-	function waitForEdit(timeoutMs = DEFAULT_WAIT_MS) {
+	/** 107b H1: the changes since a moment, never throwing @param {number} since @param {AgentCall} [call] */
+	function changesSince(since, call) {
+		try {
+			return deps.changesSince?.(since, call) ?? [];
+		} catch {
+			return [];
+		}
+	}
+
+	/** @param {number} [timeoutMs] @param {{since?: any, call?: AgentCall}} [opts] `call` = whose wait it is (its own steps are left out)
+	 * @returns {Promise<import('./contract.js').TpAgentEditWait>} */
+	function waitForEdit(timeoutMs = DEFAULT_WAIT_MS, opts = {}) {
+		const call = opts?.call;
 		const ms = Math.max(0, Math.min(MAX_WAIT_MS, Number.isFinite(Number(timeoutMs)) ? Number(timeoutMs) : DEFAULT_WAIT_MS));
+		const since = Number(opts?.since);
+		const startedAt = now();
+		// 107b H1: "what changed since" — answered at once when something did
+		if (Number.isFinite(since) && since > 0 && deps.changesSince) {
+			const earlier = changesSince(since, call);
+			if (earlier.length) return Promise.resolve({ changed: /** @type {const} */ (true), at: earlier[0].at, by: earlier[0].by, what: earlier[0].what, changes: earlier });
+		}
 		return new Promise((resolve) => {
 			let done = false;
 			/** @type {() => void} */
@@ -410,7 +440,12 @@ export function createAgentCore(deps) {
 				try {
 					off();
 				} catch {}
-				resolve(result);
+				if (!result.changed || !deps.changesSince) return resolve(result);
+				// 107b H1: say who changed what — a beat later, so the edit that woke us is in the log
+				setTimer(() => {
+					const list = changesSince(startedAt - 1, call);
+					resolve(list.length ? { ...result, by: list[0].by, what: list[0].what, changes: list } : result);
+				}, 30);
 			}
 			let primed = false;
 			const offScene = deps.onSceneChange(() => {
@@ -432,9 +467,9 @@ export function createAgentCore(deps) {
 		version: TP_AGENT_VERSION,
 		tools,
 		systemPrompt: () => deps.systemPrompt(),
-		/** @param {string} name @param {any} [args] */
-		exec(name, args) {
-			const job = queue.then(() => run(name, args));
+		/** @param {string} name @param {any} [args] @param {AgentCall} [call] this call's own context (its app), kept for its whole run */
+		exec(name, args, call) {
+			const job = queue.then(() => run(name, args, call));
 			queue = job.catch(() => {});
 			return job;
 		},

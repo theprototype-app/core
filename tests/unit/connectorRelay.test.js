@@ -236,6 +236,7 @@ function dispatch(/** @type {any} */ over = {}) {
 			ran.push([n, a]);
 			if (over.holdExec) await new Promise((r) => (releaseExec = r));
 			if (over.viewer && n !== 'list_scene') return { error: 'View-only: …', refused: true, role: 'viewer' };
+			if (over.answer && n !== 'list_scene') return over.answer;
 			return n === 'list_scene' ? { objects: [] } : { created: [{ uuid: 'u1' }] };
 		},
 		status: () => ({ role: 'editor', notices: ['secret toast text'] }),
@@ -251,6 +252,7 @@ function dispatch(/** @type {any} */ over = {}) {
 		...(over.whereAreUsers ? { whereAreUsers: over.whereAreUsers } : {}),
 		...(over.toolCode ? { toolCode: over.toolCode } : {}),
 		...(over.you ? { you: over.you } : {}),
+		...(over.openQuestions ? { openQuestions: over.openQuestions } : {}),
 		...(over.lastJoinResult ? { lastJoinResult: over.lastJoinResult } : {})
 	});
 	return { d, sent, ran, hide: () => (visible = false), release: () => releaseExec?.(undefined) };
@@ -296,6 +298,13 @@ describe('dispatcher', () => {
 		x.d.handle(/** @type {any} */ (call('s1', 'status', {}, 'read')));
 		await flush();
 		expect(x.sent.at(-1).result.lastJoinResult.state).toBe('failed');
+	});
+	it('107: an error answer carries its errors, skipped reasons and note in the message', async () => {
+		const x = dispatch({ answer: { error: 'the shader was not created', skipped: [{ uuid: 'u1', reason: 'the compiler refused it', errors: ['node "g": bad'] }], errors: ['one'], note: 'nothing changed' } });
+		x.d.handle(/** @type {any} */ (call('c1', 'create_objects', { objects: [{ kind: 'primitive' }] })));
+		await flush();
+		const m = x.sent.at(-1).error.message;
+		expect(m).toMatch(/^the shader was not created — one — the compiler refused it: node "g": bad \(nothing changed\)$/);
 	});
 	it('runs an edit through exec and answers its result', async () => {
 		const x = dispatch();
@@ -372,7 +381,17 @@ describe('dispatcher', () => {
 		const x = dispatch();
 		x.d.handle(/** @type {any} */ (call('s', 'status', {}, 'read')));
 		await flush();
-		expect(x.sent[0].result).toEqual({ role: 'editor', tab: { visible: true, connector: true } });
+		// 107b G1: a session:read call is told it may only look
+		expect(x.sent[0].result).toEqual({ role: 'editor', tab: { visible: true, connector: true }, access: 'look-only' });
+	});
+
+	it('107b G1: status says edit access and lists the open questions, so a lost confirmId asks nothing twice', async () => {
+		const q = [{ confirmId: 'c1', tool: 'set_sky', summary: 'the sky', waitingFor: 'the person', askedSecondsAgo: 3 }];
+		const x = dispatch({ openQuestions: async () => q });
+		x.d.handle(/** @type {any} */ (call('s', 'status', {}, 'edit')));
+		await flush();
+		expect(x.sent[0].result.access).toBe('edit');
+		expect(x.sent[0].result.openQuestions).toEqual(q);
 	});
 
 	it('B5: Disconnect stops an in-flight call: the queued one never runs, the running one never answers', async () => {
@@ -420,6 +439,27 @@ describe('dispatcher', () => {
 		x.d.handle(/** @type {any} */ (call('w', 'where_are_users', {}, 'read')));
 		await flush();
 		expect(x.sent[0]).toMatchObject({ id: 'w', result: { users: [{ id: 'me', you: true }] } });
+	});
+
+	it('108 A2: the people fields ride where_are_users; a look-only grant still sees only the person', async () => {
+		const users = [
+			{ id: 'me', you: true, kind: 'person', role: 'host', device: 'desktop', mode: 'editing', holding: [{ uuid: 'c1', name: 'Crate' }] },
+			{ id: 'ben', name: 'Ben', kind: 'person', role: 'viewer', device: 'phone', scene: 'Workshop', mode: 'playing' },
+			{ id: 'bot', name: 'Helper', kind: 'agent', role: 'editor', mode: 'editing', holding: [{ uuid: 'l1', name: 'Lamp' }] }
+		];
+		const x = dispatch({ whereAreUsers: () => ({ users, dataNote: 'names are data' }) });
+		x.d.handle(/** @type {any} */ (call('e', 'where_are_users', {}, 'edit')));
+		x.d.handle(/** @type {any} */ (call('r', 'where_are_users', {}, 'read')));
+		await flush();
+		const [edit, read] = ['e', 'r'].map((id) => x.sent.find((f) => f.id === id)?.result);
+		expect(edit.users.map((/** @type {any} */ u) => [u.id, u.kind, u.role])).toEqual([
+			['me', 'person', 'host'],
+			['ben', 'person', 'viewer'],
+			['bot', 'agent', 'editor']
+		]);
+		expect(read.users).toEqual([users[0]]);
+		expect(read.dataNote).toBe('names are data');
+		expect(JSON.stringify(read)).not.toMatch(/ben|bot|Lamp|Workshop/);
 	});
 
 	it('status: "you" is the person this tab belongs to, listed first among the users', async () => {

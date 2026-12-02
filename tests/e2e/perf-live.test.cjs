@@ -5,17 +5,19 @@
 //   1. VR menu: System ▸ Profile ▸ Record / Record detailed / Report moment; Record starts a
 //      light recording, Stop replaces Record while one runs; the head-locked pill says REC
 //   2. the mesh hears "H is recording" (one `state` message) — D's peer row shows REC
-//   3. D watches (light): hello (the headset's device), the 10-s backfill, then batches 2x a
-//      second; the pill on H says LIVE 1; the live document is a valid T1 recording
+//   3. D watches (light): hello (only "headset" until H says yes), the 10-s backfill, then batches
+//      2x a second; H shows a notice with Stop; the pill on H says LIVE 1; the live document is a
+//      valid T1 recording
 //   4. bandwidth: light mode stays under ~20 KB/s (measured on D over 10 s)
 //   5. "Capture now" from a LIGHT watch: a one-shot capture while H's light recording keeps
 //      running (the heaviest planted object is in its top rows)
-//   6. Detailed: H stops its light recording from the VR menu, D asks for Detailed -> H runs a
-//      detailed recording (pill: REC DETAILED), its CPU phases ride the stream and its
-//      per-second captures arrive
+//   6. Detailed: H stops its light recording from the VR menu, D asks for Detailed -> a card on H,
+//      Allow -> H runs a detailed recording (pill: REC DETAILED), its CPU phases ride the stream and
+//      its per-second captures arrive
 //   7. Save: the stream becomes one of D's recordings (valid T1, captures, H's device)
 //   8. the wire validator refuses a malformed batch on the live path (counted invalid:perflive);
 //      Stop -> H's source goes idle and the LIVE pill goes away
+//   9. H's own Stop: D's watch ends (it hears so) and a re-watch at once is turned away
 //
 // Run: APP_URL=https://theprototype.app:5301/ npm run e2e -- perf-live
 const h = require('./helpers.cjs');
@@ -107,7 +109,9 @@ h.run(async () => {
 	await row.locator('[data-act="watch"]').click();
 	await h.eventually(() => sess(), (x) => !!x.s && !x.s.waiting && x.s.frames > 30, '3.3 hello + the backfill land (graph starts full)', 8000);
 	const a = await sess();
-	h.check(/Quest/.test(a.s.device), `3.4 the hello carries the headset's device ("${a.s.device.slice(0, 40)}…")`);
+	h.check(a.s.device === 'headset', `3.4 before any yes the hello says only what kind of device ("${a.s.device.slice(0, 40)}")`);
+	const notice = hp.locator('.tp-toast', { hasText: 'is watching this device' });
+	h.check((await notice.count()) === 1 && (await notice.locator('.tp-toast-action', { hasText: 'Stop' }).count()) === 1, '3.4b the headset shows that it is watched, with Stop');
 	const f1 = a.s.frames;
 	await dp.waitForTimeout(2600);
 	const b = await sess();
@@ -160,7 +164,14 @@ h.run(async () => {
 	await dp.locator(`#profiler-live-peers [data-peer="${H.id}"] [data-act="stop"]`).click();
 	await dp.waitForTimeout(300);
 	await dp.locator(`#profiler-live-peers [data-peer="${H.id}"] [data-act="detailed"]`).click();
-	await h.eventually(() => hRec(), (r) => r?.mode === 'detailed', '6.2 Detailed asked the headset for a detailed recording', 5000);
+	const askCard = hp.locator('.tp-toast', { hasText: 'asks for a detailed recording' });
+	await askCard.waitFor({ state: 'visible', timeout: 5000 }).catch(() => {});
+	h.check((await askCard.count()) === 1, '6.2a Detailed puts a card on the headset first');
+	await hp.waitForTimeout(800);
+	h.check(!(await hRec()), '6.2b ...and nothing records there before the answer');
+	await h.eventually(() => sess(), (x) => x.s?.asking === true, '6.2c the desktop shows that it asked', 4000);
+	await askCard.locator('.tp-toast-action', { hasText: 'Allow' }).click();
+	await h.eventually(() => hRec(), (r) => r?.mode === 'detailed', '6.2 Allow: the headset runs a detailed recording', 5000);
 	const p6 = await pill();
 	h.check(/● REC DETAILED/.test(p6.text) && /LIVE 1/.test(p6.text), `6.3 the pill says so ("${p6.text}")`);
 	await h.eventually(() => sess(), (x) => x.s.mode === 'detailed' && !!x.s.cpu && x.s.captures >= 2, '6.4 CPU phases ride the stream and the per-second captures arrive', 9000);
@@ -197,6 +208,18 @@ h.run(async () => {
 	await hp.evaluate(() => window.__tp.test.v1.perf.stopRecording());
 	await hp.waitForTimeout(300);
 	h.check(!(await pill()).visible, '8.3 ...and the pill goes away once nothing records');
+	h.check((await hp.locator('.tp-toast', { hasText: 'is watching this device' }).count()) === 0, '8.4 ...and the notice goes with the last watcher');
+
+	// ---- 9. the watched person's own Stop
+	await dp.locator(`#profiler-live-peers [data-peer="${H.id}"] [data-act="watch"]`).click();
+	await h.eventually(() => hp.evaluate(() => window.__tp.test.v1.perfLiveSource.liveSourceDebug()), (x) => x.watchers.length === 1, '9.1 D watches again');
+	await hp.locator('.tp-toast', { hasText: 'is watching this device' }).locator('.tp-toast-action', { hasText: 'Stop' }).click();
+	await h.eventually(() => sess(), (x) => x.s && !x.s.watching, '9.2 H pressed Stop: D hears its watch ended');
+	h.check((await hp.evaluate(() => window.__tp.test.v1.perfLiveSource.liveSourceDebug())).watchers.length === 0, '9.3 ...and H streams to nobody');
+	await dp.locator(`#profiler-live-peers [data-peer="${H.id}"] [data-act="watch"]`).click();
+	await dp.waitForTimeout(1500);
+	const s9 = await hp.evaluate(() => window.__tp.test.v1.perfLiveSource.liveSourceDebug());
+	h.check(s9.watchers.length === 0 && !s9.running, '9.4 a re-watch at once is turned away');
 
 	if (EVIDENCE) fs.writeFileSync(path.join(EVIDENCE, 'bandwidth.txt'), `light ${kbs.toFixed(2)} KB/s, detailed ${kbsD.toFixed(2)} KB/s (JSON-measured on the desktop, 10-s window, headless ~60 Hz)\n`);
 	await h.finish(browser);

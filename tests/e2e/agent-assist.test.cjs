@@ -178,7 +178,7 @@ h.run(async () => {
 			res.writeHead(200, { 'content-type': 'image/jpeg' });
 			res.end(Buffer.from(jpeg, 'base64'));
 		});
-		await new Promise((r) => noCors.listen(0, r));
+		await new Promise((r) => noCors.listen(0, process.env.E2E_BIND_HOST || '127.0.0.1', r));
 		const blockedUrl = 'https://' + new URL(BASE).hostname + ':' + noCors.address().port + '/a.jpg';
 		// a run served from localhost (the battery's slots) cannot reach the CORS case: the private-host rule refuses the
 		// name first, which section 4's 'this machine' row already covers; a run on a public name (theprototype.app:<port>) does
@@ -266,7 +266,18 @@ h.run(async () => {
 	console.log('\n=== 6. the connector\'s shape: the agent in a person\'s own tab ===');
 	// the page's own modules, wired the way connector.js wires them (the relay itself is connector-relay's subject)
 	const tab = await h.setupPage(browser, 'tab');
-	const tabResult = await tab.page.evaluate(async () => {
+	// 107b-int-2 (card 141.7961): the page's own modules sit at /src only on a dev server; a built app (preview,
+	// production, serve-build) hashes them into chunks, so this section SKIPs there (connector-relay covers the built tab)
+	const devModules = await tab.page.evaluate(async () => {
+		try {
+			const r = await fetch('/src/lib/agent/tpAgent.js', { cache: 'no-store' });
+			return r.ok && /javascript/.test(r.headers.get('content-type') || '');
+		} catch {
+			return false;
+		}
+	});
+	if (!devModules) console.log('SKIP 6: a built app serves no /src modules (dev-server section)');
+	const tabResult = !devModules ? null : await tab.page.evaluate(async () => {
 		const { createConnectorAgent } = await import('/src/lib/agent/tpAgent.js');
 		const { startAgentRecorder } = await import('/src/lib/agentLogRecorder.js');
 		let relaying = 0;
@@ -295,9 +306,9 @@ h.run(async () => {
 		window.__tp.test.v1.agentLog.agentLog.subscribe((l) => (log = l))();
 		return { refused, undone, gone: !group.getObjectByProperty('uuid', uuid), names: log.map((l) => l.name + ': ' + l.text) };
 	});
-	h.check(tabResult.refused.refused === true && /this tab/.test(tabResult.refused.error), '6. the person\'s own edit at the tab refuses it: ' + String(tabResult.refused.error).slice(0, 100));
-	h.check(tabResult.undone.undone?.length === 1 && tabResult.gone, '6. once they took it back, "undo that" removes the object: ' + JSON.stringify(tabResult.undone).slice(0, 100));
-	h.check(tabResult.names.some((n) => n.startsWith('Claude (connector): undid')), '6. the A8 line is the connector\'s: ' + tabResult.names.join(' | ').slice(0, 160));
+	if (tabResult) h.check(tabResult.refused.refused === true && /this tab/.test(tabResult.refused.error), '6. the person\'s own edit at the tab refuses it: ' + String(tabResult.refused.error).slice(0, 100));
+	if (tabResult) h.check(tabResult.undone.undone?.length === 1 && tabResult.gone, '6. once they took it back, "undo that" removes the object: ' + JSON.stringify(tabResult.undone).slice(0, 100));
+	if (tabResult) h.check(tabResult.names.some((n) => n.startsWith('Claude (connector): undid')), '6. the A8 line is the connector\'s: ' + tabResult.names.join(' | ').slice(0, 160));
 
 	console.log('\n=== 7. a viewer is refused ===');
 	const V = await h.setupPage(browser, 'V', { storage: { agentApi: '1' } });

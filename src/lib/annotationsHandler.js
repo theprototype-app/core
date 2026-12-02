@@ -304,6 +304,13 @@ function broadcast(data) {
 let noteHistory = null;
 if (typeof window !== 'undefined') import('./noteHistory').then((m) => (noteHistory = m)).catch(() => {});
 
+/** 107b-small (S1): the note-undo module, loaded NOW — a tool's note write right after boot (or outside a browser) is
+ * one undo step too, not only once the primed import above has settled */
+export async function loadNoteHistory() {
+	noteHistory ??= await import('./noteHistory');
+	return noteHistory;
+}
+
 /** Create/update locally and replicate @param {any} annotation */
 export function setAnnotation(annotation) {
 	const normalized = normalizeAnnotation(annotation);

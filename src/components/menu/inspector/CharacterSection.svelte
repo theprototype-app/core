@@ -4,6 +4,7 @@
 	// ways in — Apply clip… (M2), Skeleton… (M6, the map editor lives there) and Download… (M9).
 	// The VRM's own licence / permissions (M4) and the provenance line (M7) sit at the bottom.
 	// Shown only for a model with bones; the humanoid code loads when it is first shown.
+	import { httpsUrl } from '$lib/safeUrl.js';
 	import Section from '../../ui/Section.svelte';
 	import UiButton from '../../ui/Button.svelte';
 	import { sceneRevision } from '../../../stores/sceneStore';
@@ -53,6 +54,12 @@
 		void $sceneRevision;
 		return object?.userData?.vrmMeta ?? null;
 	});
+	// the link is drawn only for a plain https URL (checked here too: the meta can come from an older save);
+	// anything else the file gave stays words
+	const licenceHref = $derived(httpsUrl(meta?.licenseUrl));
+	const licenceWords = $derived(
+		licenceHref ? '' : String(meta?.licenseText || meta?.licenseUrl || '').slice(0, 200)
+	);
 	const expressions = $derived.by(() => {
 		void $sceneRevision;
 		void rig;
@@ -148,12 +155,13 @@
 							? ' · Modification: ' + meta.modification
 							: ''}{meta.creditNotation ? ' · Credit: ' + meta.creditNotation : ''}
 					</span>
-					{#if meta.licenseUrl}<a
+					{#if licenceHref}<a
+							id="character-licence-link"
 							class="text-accent-text"
-							href={meta.licenseUrl}
+							href={licenceHref}
 							target="_blank"
-							rel="noopener">Licence terms</a
-						>{/if}
+							rel="noopener noreferrer">Licence terms</a
+						>{:else if licenceWords}<span id="character-licence-text" class="text-text-faint break-all">Licence: {licenceWords}</span>{/if}
 				</div>
 			{/if}
 			{#if expressions.length}

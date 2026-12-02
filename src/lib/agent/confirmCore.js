@@ -63,3 +63,102 @@ export function cleanSummary(text) {
 		.trim();
 	return line.length > CONFIRM_SUMMARY_MAX ? line.slice(0, CONFIRM_SUMMARY_MAX - 1) + '…' : line;
 }
+
+// ---------------------------------------------------------------- 107b G1: a session-long Allow for the look kinds
+//
+// The scene-wide look calls that ask on every call (sky, light, post, bake, preset) may be allowed for the rest of the
+// page ("This session") or, for a named app, Always on this device. The kind comes from the TOOL, never from a field a
+// caller or a peer sends, and it is never one of the refused surfaces (sign-in, account, settings, consent, publishing,
+// connected apps, payment): those are not kinds at all, so no answer can grant them.
+
+/** the look kinds one answer can cover, in the order Settings lists them */
+export const LOOK_GRANT_KINDS = /** @type {const} */ (['sky', 'light', 'post', 'bake', 'preset']);
+
+/** tool -> its look kind (tools not here keep asking on every call) */
+export const LOOK_KIND_OF_TOOL = /** @type {Record<string, string>} */ ({
+	set_sky: 'sky',
+	set_light: 'light',
+	set_post: 'post',
+	create_post_graph: 'post',
+	bake_light: 'bake',
+	set_look_preset: 'preset'
+});
+
+/** what each kind lets an app do, as the card and Settings ▸ Privacy say it */
+export const LOOK_KIND_WORDS = /** @type {Record<string, string>} */ ({
+	sky: 'change the sky, fog and exposure',
+	light: 'change the scene lights',
+	post: 'change the post effects',
+	bake: 'bake the lighting',
+	preset: 'apply a look preset'
+});
+
+/** the look kind of one tool, or null @param {unknown} tool */
+export function lookKindOf(tool) {
+	const k = typeof tool === 'string' && Object.prototype.hasOwnProperty.call(LOOK_KIND_OF_TOOL, tool) ? LOOK_KIND_OF_TOOL[tool] : null;
+	return k && LOOK_GRANT_KINDS.includes(/** @type {any} */ (k)) ? k : null;
+}
+
+/** the owner of the questions asked by this tab's own assistant and agent pages (their fixed identity); a connector
+ * call's questions are owned by its connection ("connector:<grant id>", connector.js) */
+export const SELF_OWNER = 'self';
+/** who owns a question: the asking call's own identity, never a value read later @param {unknown} owner */
+export const ownerOf = (owner) => (typeof owner === 'string' && owner ? owner : SELF_OWNER);
+
+/**
+ * Who a tool call is, from ITS OWN options (never from what else is running): a connector call carries its owner
+ * ("connector:<grant id>") and its app (`by`); the person's own assistant says so (`person: true`). Options that say
+ * neither (a path that rebuilt or dropped them) are undefined, so the gate falls back to what it did before (the
+ * running connector call) — never taken for the person's own assistant, whose changes may apply without a question.
+ * @param {{owner?: unknown, by?: unknown, person?: unknown} | null | undefined} opts
+ * @returns {{connector: boolean, owner: string, who?: string} | undefined}
+ */
+export function callerOf(opts) {
+	if (!opts || typeof opts !== 'object') return undefined;
+	if (!(typeof opts.owner === 'string' && opts.owner) && opts.person !== true) return undefined;
+	const owner = ownerOf(opts?.owner);
+	const connector = owner.startsWith('connector:');
+	return { connector, owner, ...(connector && typeof opts?.by === 'string' && opts.by ? { who: opts.by } : {}) };
+}
+
+/**
+ * A question id nobody can guess: the prefix (its kind: c / d / p) and 128 random bits.
+ * @param {string} prefix
+ */
+export function questionId(prefix) {
+	const b = new Uint8Array(16);
+	globalThis.crypto.getRandomValues(b);
+	return prefix + Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('');
+}
+
+/** the args that make two calls "the same call": everything but the answer plumbing, keys sorted @param {string} tool @param {any} args */
+export function askKey(tool, args) {
+	/** @param {any} v @returns {any} */
+	const norm = (v) =>
+		Array.isArray(v)
+			? v.map(norm)
+			: v && typeof v === 'object'
+				? Object.fromEntries(
+						Object.keys(v)
+							.sort()
+							.map((k) => [k, norm(v[k])])
+					)
+				: v;
+	const { confirmId: _c, wait: _w, ...rest } = args && typeof args === 'object' ? args : {};
+	let text = '';
+	try {
+		text = JSON.stringify(norm(rest));
+	} catch {
+		text = String(Math.random()); // unserialisable: never equal to anything
+	}
+	return String(tool) + '\n' + text;
+}
+
+/** a peer's app name for a card, one short line @param {unknown} who */
+export function cleanWho(who) {
+	const s = String(who ?? '')
+		.replace(/[\u0000-\u001f\u007f]+/g, ' ')
+		.trim()
+		.slice(0, 40);
+	return s || 'their assistant';
+}

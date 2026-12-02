@@ -1,5 +1,6 @@
 <script lang="ts">
 	import ModalDialog from '../ui/ModalDialog.svelte';
+	import { escapeReverts } from '$lib/keyboardNav'; // mac-keyboard-path-2
 	// 36 B14: the sections REGISTER into the sidebar (settingsNav); the two components keep
 	// flowbite's names, so every `<AccordionItem>` block below is untouched and a section another
 	// lane adds appears in the sidebar with no second edit.
@@ -56,24 +57,42 @@
 	import ImportSettingsSection from './ImportSettingsSection.svelte'; // 46 P2
 	import PrivacySettings from './settings/PrivacySettings.svelte'; // 48 O1
 	import MomentSettings from './settings/MomentSettings.svelte'; // 95 SM3
-	import ConnectedAppsSettings from './settings/ConnectedAppsSettings.svelte'; // 86 B5
+	import AssistantViewSettings from './settings/AssistantViewSettings.svelte'; // 104 C2
 	import { connectorProvider, settingsSlots } from '$lib/cloudHooks';
 	import CloudSlot from '../CloudSlot.svelte';
 	import VRSettingsSection from './VRSettingsSection.svelte'; // the whole VR page
-	import AiSettings from './settings/AiSettings.svelte'; // 59 T4: the Tools & connections page (+ its provider forms)
+	// 89 I2: the AI page (+ its provider forms; was Tools & connections). 102-boot-diet-3: a lazy chunk (AiSettings,
+	// ToolsHub, Connected apps, speech input; ~6 KB gz), loaded ONCE when Settings first opens or the page / a search
+	// mounts it. The filter's MutationObserver and the anchor reveal's wait already take bodies that arrive late.
+	// ...with Account's link row to it (ConnectedAppsLink, 89 I2), which loads beside it
+	let AiSettings: any = null;
+	let ConnectedAppsLink: any = null;
+	let aiSettingsLoading: Promise<unknown> | null = null;
+	function loadAiSettings() {
+		aiSettingsLoading ??= Promise.all([import('./settings/AiSettings.svelte'), import('./settings/ConnectedAppsLink.svelte')]).then(
+			([m, link]) => ((AiSettings = m.default), (ConnectedAppsLink = link.default)),
+			(err) => {
+				aiSettingsLoading = null; // the next open retries (a failure must not latch)
+				console.warn('[settings] could not load the AI page', err);
+			}
+		);
+	}
 	import ConnectionSettings from './settings/ConnectionSettings.svelte';
 	import { settingsOpen, settingsSection, settingsSearchSeed, settingsAnchor, hidePanels, restorePanels, showToast } from '../../stores/appStore.js';
 	import { cloudPluginInfo } from '$lib/cloudHooks';
 	import { phoneShellActive } from '$lib/ui/phoneShell.js';
 	import { versionString } from '$lib/version.js';
 	// 27-B: the diagnostics bundle — clipboard only, nothing leaves the browser
-	import { copyDiagnostics } from '$lib/diagnostics';
+	import { copyDiagnostics, primeDiagnostics } from '$lib/diagnostics';
 	import { clearSavedSession } from '$lib/autosave';
 	import { autofocusOk, typeToFocus } from '$lib/inputDevice';
 	const appVersionString = versionString();
 
 	let shortcutsExpanded = false;
 	let aiExpanded = false;
+	$: if ($settingsOpen || aiExpanded) loadAiSettings();
+	// Copy diagnostics writes the clipboard inside the click, so its one slow figure (storage) is read now
+	$: if ($settingsOpen) void primeDiagnostics();
 	// 36-export: Settings ▸ Export — opened by a search (the filter needs mounted rows) or a deep link
 	let exportExpanded = false;
 	let saveOptionsExpanded = false; // 56 C13
@@ -89,10 +108,18 @@
 	let privacyExpanded = false;
 	$: if ((settingsQuery || '').trim() || ($settingsOpen && $settingsSection === 'privacy')) privacyExpanded = true;
 	// profile-notify: Settings ▸ Account — only while the cloud plugin has mounted into it (cloudApi.mountSettingsSection)
-	// uir-account: + Connected apps (86 B5, its own page before: 'connectedapps' is now an alias of this page), so the
-	// page also exists while only a connector provider is installed
+	// uir-account: + a Connected apps row, so the page also exists while only a connector provider is installed.
+	// 89 I2: Connected apps itself lives on Settings ▸ AI now ('connectedapps' opens it there); Account keeps a link row
 	let accountExpanded = false;
-	$: if ((settingsQuery || '').trim() || ($settingsOpen && ($settingsSection === 'account' || $settingsSection === 'connectedapps'))) accountExpanded = true;
+	$: if ((settingsQuery || '').trim() || ($settingsOpen && $settingsSection === 'account')) accountExpanded = true;
+	// 89 I2: the old 'connectedapps' deep link (set straight on the store, not through openSettingsAt) still lands ON the
+	// Connected apps card of the AI page — once per arrival, not again after revealAnchor clears the anchor
+	let connectedAppsLanded = false;
+	$: if (!$settingsOpen || $settingsSection !== 'connectedapps') connectedAppsLanded = false;
+	$: if ($settingsOpen && $settingsSection === 'connectedapps' && !connectedAppsLanded) {
+		connectedAppsLanded = true;
+		if (!$settingsAnchor) settingsAnchor.set('connected-apps-settings');
+	}
 	let accessibilityExpanded = false; // 53: Settings ▸ Accessibility (AccessibilitySettings.svelte)
 	$: if ((settingsQuery || '').trim() || ($settingsOpen && $settingsSection === 'accessibility')) accessibilityExpanded = true;
 	let sceneExpanded = false;
@@ -130,8 +157,8 @@
 	$: if ($settingsOpen) {
 		stepPanelsAside();
 		shortcutsExpanded = $settingsSection === 'shortcuts';
-		// 59 T4: Settings ▸ AI became Tools & connections ('ai' stays a deep-link alias)
-		aiExpanded = $settingsSection === 'ai' || String($settingsSection ?? '').startsWith('tools');
+		// 89 I2: Settings ▸ AI again (59 T4 had made it Tools & connections): 'tools…' and 'connectedapps' open it too
+		aiExpanded = $settingsSection === 'ai' || $settingsSection === 'connectedapps' || String($settingsSection ?? '').startsWith('tools');
 		sceneExpanded = $settingsSection === 'scene';
 		connectionExpanded = $settingsSection === 'connection';
 		vrExpanded = $settingsSection === 'vr';
@@ -285,6 +312,11 @@
 				page.querySelectorAll<HTMLElement>('.sec-card-wrap').forEach((card) => {
 					const any = [...card.querySelectorAll<HTMLElement>('.setting-row, .tp-ui.nr')].some((r) => r.style.display !== 'none');
 					card.style.display = needle && !any ? 'none' : '';
+				});
+				// 89 I2: a page's own group of cards (Settings ▸ AI's two) goes with its last card, heading and all
+				page.querySelectorAll<HTMLElement>('[data-settings-group]').forEach((grp) => {
+					const any = [...grp.querySelectorAll<HTMLElement>('.setting-row, .tp-ui.nr')].some((r) => r.style.display !== 'none');
+					grp.style.display = needle && !any ? 'none' : '';
 				});
 				// hide a page only when we KNOW it has rows and none of them matched;
 				// an unmounted body (0 rows) is unknown, and the observer will revisit it
@@ -520,7 +552,8 @@
 	bodyClass="tp-modal-body settings-dialog-body"
 	aria-label="Settings"
 >
-	<div class="settings-shell" class:settings-narrow={narrowSettings} class:settings-searching={searching}>
+	<!-- mac-keyboard-path-2: Escape in a text field (the AI provider forms) leaves it without committing; the search keeps its own Escape (clear, stay) -->
+	<div class="settings-shell" class:settings-narrow={narrowSettings} class:settings-searching={searching} use:escapeReverts={{ skip: '.sf-input' }}>
 		<WindowChrome
 			size="modal"
 			body={false}
@@ -613,8 +646,8 @@
 					<VRSettingsSection />
 				</AccordionItem>
 				<AccordionItem bind:open={aiExpanded}>
-					{#snippet header()}Tools & connections{/snippet}
-					<AiSettings />
+					{#snippet header()}AI{/snippet}
+					{#if AiSettings}<svelte:component this={AiSettings} />{/if}
 				</AccordionItem>
 				<AccordionItem bind:open={importExpanded}>
 					{#snippet header()}Import{/snippet}
@@ -632,6 +665,7 @@
 					{#snippet header()}Privacy{/snippet}
 					<PrivacySettings />
 					<MomentSettings />
+					<AssistantViewSettings />
 				</AccordionItem>
 				{#if $settingsSlots.account || $connectorProvider}
 					<!-- profile-notify: the cloud plugin draws its groups (Email, and since uir-account Sign-in methods + Devices);
@@ -640,7 +674,7 @@
 						{#snippet header()}Account{/snippet}
 						<div id="settings-account" class="settings-account" data-keywords="account">
 							{#if $settingsSlots.account}<CloudSlot mount={$settingsSlots.account} />{/if}
-							<ConnectedAppsSettings />
+							{#if ConnectedAppsLink}<svelte:component this={ConnectedAppsLink} />{/if}
 						</div>
 					</AccordionItem>
 				{/if}

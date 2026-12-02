@@ -18,16 +18,28 @@ const CAN = /** @type {[string, string][]} */ ([
 	['where_are_users', 'build right where you are standing or looking'],
 	['attach_to_user', 'hand you props, like a flashlight'],
 	['save_scene', 'save this scene to your library'],
+	['files', 'read and write the text files in your Explorer'],
+	['scene', 'open your other scenes or start a new one'],
+	['show', 'show you things on your screen: open a panel, frame an object, open code at a line or point at something with arrows and numbers'],
 	['undo_last', 'undo what I just did when you say so'],
 	['screenshot', 'look at the scene to check my work']
 ]);
 
-/** what no agent tool does, wherever it runs (agent page, serve or the connector) */
+/** what no agent tool does, wherever it runs (agent page, serve or the connector); 104: with `files` the
+ *  Explorer's text files are reachable, so "open files" goes from the list */
 const CANNOT = 'open files, change your settings, or see anything outside this tab';
+const CANNOT_WITH_FILES = 'change your settings, or see anything outside this tab and its Explorer';
+
+/** 108 A1: the hand-over, in two sentences (what_can_you_do, a person's tab only) */
+export const HAND_OVER = {
+	actDirectly: 'Act directly for what the person asks you: you have the same tools here, and it costs them nothing extra.',
+	handOver:
+		'Hand a task to their own Assistant (run {action: "assistant", task}) only when they ask you to give it to their Assistant: it runs on their own AI provider and may cost them credits, may use only what you may use here, and its reply comes back as data. One at a time; your own edits wait until it ends.'
+};
 
 /**
  * @param {{status?: any, tools: string[]}} facts the page's status() and its tool names
- * @returns {{say: string, can: string[], cannot: string, tryAsking: string[], role: string}}
+ * @returns {{say: string, can: string[], cannot: string, tryAsking: string[], role: string, handOver?: typeof HAND_OVER}}
  */
 export function whatCanYouDo(facts) {
 	const names = new Set(facts.tools ?? []);
@@ -45,12 +57,21 @@ export function whatCanYouDo(facts) {
 	const say = viewer
 		? 'You are a viewer in this session, so I can look at the scene and describe it, but I cannot build here. Ask the host for edit access and I can add, move and animate things for you.'
 		: 'I can build in your open theprototype tab: ' + (can.length > 1 ? can.slice(0, 3).join(', ') + ', and more' : can[0] ?? 'look at the scene') + '. Everything I change shows for everyone here, and you can undo it.';
-	return { say, can: viewer ? look : can, cannot: (viewer ? 'build or change anything, ' : '') + CANNOT, tryAsking, role: viewer ? 'viewer' : String(status.role ?? 'editor') };
+	if (names.has('scene')) tryAsking.push('Open my other scene');
+	// 108 A1: when to hand a task to the person's own Assistant, and when to act directly
+	const handOver = names.has('assistant_task') && !viewer ? { handOver: HAND_OVER } : {};
+	return { say, can: viewer ? look : can, cannot: (viewer ? 'build or change anything, ' : '') + (names.has('files') ? CANNOT_WITH_FILES : CANNOT), tryAsking, role: viewer ? 'viewer' : String(status.role ?? 'editor'), ...handOver };
 }
 
 /** the schema tpAgent registers (agent-only extra tool; read-only) */
 export const WHAT_CAN_YOU_DO_SCHEMA = {
 	description:
-		'Answer "what can you do here?": a short spoken summary of what you can build in this tab, what you cannot do, and example requests. Changes nothing.',
-	parameters: { type: 'object', properties: {} }
+		'Answer "what can you do here?": a short spoken summary of what you can build in this tab, what you cannot do, and example requests. With tool (and action, for a tool that takes one): the FULL description, fields, limits and examples of that one tool. Changes nothing.',
+	parameters: {
+		type: 'object',
+		properties: {
+			tool: { type: 'string', description: 'a tool name: answers that tool\'s full description and fields instead of the summary' },
+			action: { type: 'string', description: 'with tool: one of its actions (set_look "material"); left out = the list of its actions' }
+		}
+	}
 };

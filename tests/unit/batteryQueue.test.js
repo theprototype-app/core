@@ -14,6 +14,26 @@ const { makeQueue, longestFirst, treeId, linkTree, resumeFrom } = require(TOOL);
 /** @param {number|null} rc @param {string[]} [fps] */
 const att = (rc, fps = []) => ({ rc, secs: 1, pass: 1, fail: rc === 0 ? 0 : 1, last: '', fps });
 
+describe('battery queue: an rc 0 run that printed FAIL lines (107b-int-2 test-trust ruling)', () => {
+	it('is red on its first run and gets a retry; a retry with FAIL lines is not flaky', () => {
+		const q = makeQueue(['masked']);
+		q.hello('b');
+		q.claim('a');
+		q.report('a', 'masked', 'first', { rc: 0, secs: 1, pass: 3, fail: 1, last: '', fps: ['masked :: b'] });
+		expect(q.results.get('masked').status).toBe('red');
+		expect(q.claim('b')).toEqual({ name: 'masked', kind: 'retry' });
+		q.report('b', 'masked', 'retry', { rc: 0, secs: 1, pass: 3, fail: 1, last: '', fps: ['masked :: b'] });
+		expect(q.results.get('masked').status).toBe('red');
+		expect(q.results.get('masked').fps).toEqual(['masked :: b']);
+	});
+	it('an rc 0 run with no FAIL line stays green', () => {
+		const q = makeQueue(['ok']);
+		q.claim('a');
+		q.report('a', 'ok', 'first', { rc: 0, secs: 1, pass: 3, fail: 0, last: '', fps: [] });
+		expect(q.results.get('ok').status).toBe('pass');
+	});
+});
+
 describe('battery queue: the list', () => {
 	it('hands out suites in order, one per worker, then says wait until the last one is back', () => {
 		const q = makeQueue(['long', 'short']);

@@ -1,10 +1,11 @@
 import * as THREE from 'three';
 // 26-G: the streak watch is a pure leaf (stores + sceneBudget) — no edge into history.
-import { createStreakWatch, PHYSICS_SLOW_MS, PHYSICS_SLOW_STEPS } from './overloadGuard';
+import { createSlowStepWatch, PHYSICS_SLOW_MS, PHYSICS_SLOW_STEPS, PHYSICS_GAP_MS } from './overloadGuard';
 import { registerMetricSource } from './sceneBudget';
 import { writable, get } from 'svelte/store';
 import { flowGraphs, allNodes, allEdges, SCENE_GRAPH, runtimeGraph } from '../stores/flowStore';
 import { objectsGroup, lockedObjects, selectedObject, selectedObjects, pokeScene, editorMode, isLocked, sceneRevision } from '../stores/sceneStore';
+import { resolveTargets } from './selectorPick.js'; // 102b-flows: a selector may name a set
 import { peers, showToast, openSceneSection } from '../stores/appStore';
 import { recordTransformSet, recordEntry } from './history';
 import {
@@ -20,9 +21,10 @@ import {
 	noteObjectPose
 } from './flowRuntime';
 import { colliderSpecOf } from './colliderSpec';
-import { charControl } from './charController'; // 78 F11: a leaf (stores + THREE)
+import { charControl, holdWalker, releaseWalker } from './charController'; // 78 F11: a leaf (stores + THREE)
 import { colliderDescsFor } from './colliderDescs';
 import { groupOf, interactionGroups, isGroupId, playerInteractionGroups, groupsInteract } from './collisionGroups';
+import { walkReader, sweptShapeHit } from './walkPath.js'; // mac-walk-sweep: the walk's moves, for the swept player sensors (a leaf)
 import {
 	sceneGravity,
 	scenePhysicsGround,
@@ -38,7 +40,7 @@ import { velocityFromSamples, clampThrow, MAX_LINVEL, MAX_ANGVEL } from './throw
 import { simulateVerdict } from './simAuthority';
 import { myKind } from './inviteStore'; // 55: an agent page never simulates
 // 78 F25: the pace caps + the handoff vote rules (a leaf: pure functions + the frame meter)
-import { paceLimits, handoffCandidate, handoffDue, handoffBlocked, currentFrameMs, startFrameMeter, VOTE_EVERY_MS, VOTE_STALE_MS } from './simPace';
+import { paceLimits, catchUpFeed, handoffCandidate, handoffDue, handoffBlocked, currentFrameMs, startFrameMeter, VOTE_EVERY_MS, VOTE_STALE_MS } from './simPace';
 import { isViewer } from './objectPermissions'; // 78 F25: a viewer never takes the world
 // fix-batch-1 #14: the impact rule (closing speed along the contact normal, the legacy
 // downward channel beside it) as a leaf of pure functions
@@ -59,6 +61,10 @@ import { bodySamples, applyBuoyancy, buoyancyOut, normalizeFloats } from './sim/
 import { beginWaterFrame, ensureWaterRoot, queryWater, currentWaterVolumes } from './sim/waterQuery.js';
 // 36-fb-water F12: the ground gets holes where water goes below it (a leaf, imports nothing)
 import { waterHoles, groundSlabs, holesKey, GROUND_THICK } from './sim/groundHoles.js';
+// mac-play-walls-guest: the player's query world on a peer that does not step (a leaf: THREE + colliderDescs, both
+// already here — static, so it costs no chunk; the build's file ceiling is exact)
+import * as queryLib from './sim/queryWorld.js';
+import { singleFlight } from './sim/singleFlight.js'; // mac-walls-load-hold: one rapier warmup at a time
 
 // Physics preview (P-A rework): the INITIATOR runs rapier and broadcasts plain
 // `move` messages (~10/s per awake body) — peers just watch standard moves.
@@ -211,12 +217,17 @@ export const PHYSICS_MATERIALS = {
 const EXTERNAL_HOLD_MS = 250; // peer-move silence before a held body drops
 const IMPACT_COOLDOWN_MS = 300; // per-body: a roll/settle can't machine-gun impacts
 
-/** Pre-load the wasm module (also lets tests warm the vite dep cache) */
-export async function warmup() {
-	if (RAPIER) return;
+/** mac-walls-load-hold: rapier's init() is not re-entrant (sim/singleFlight.js says what broke): every caller shares
+ * the one warmup in flight. */
+const warmupOnce = singleFlight(async () => {
 	const module = await import('@dimforge/rapier3d-compat');
 	await initQuietly(module);
 	RAPIER = module;
+});
+/** Pre-load the wasm module (also lets tests warm the vite dep cache) */
+export async function warmup() {
+	if (RAPIER) return;
+	return warmupOnce();
 }
 
 /** 37-fx: the loaded rapier module, for a module that runs a world of its OWN (the Blocks
@@ -374,9 +385,8 @@ function collectParams(group) {
 		if (!source || !PHYSICS_TYPES.includes(source.type)) return;
 		const target = byId.get(edge.target);
 		if (target?.type !== 'objectselector') return;
-		const uuid = target.data?.selected;
-		if (!uuid || uuid === '-None-') return;
-		applyPhysicsNode(source, uuid);
+		// 102b-flows: every member of a tag / group / name set (a plain selector: its one object)
+		for (const uuid of (resolveTargets(target.data, get(objectsGroup)) ?? [])) applyPhysicsNode(source, uuid);
 	});
 	// H1: a physics node inside an OBJECT graph with no explicit selector wiring
 	// applies to the graph's owner object (matches the runtime's implicit rule)
@@ -1155,10 +1165,18 @@ export function physicsAddBody(uuid) {
 	return true;
 }
 
+/** 107: what the last start did on its own — the selection fallback body (mass 1) — and which flow-animated
+ * objects physics moves instead of their flow motion (Spin, Orbit …) for this run @type {string|null} */
+let startFallback = null;
+export function simStartReport() {
+	return { fallback: startFallback, overridden: [...suspendedForRun] };
+}
+
 /** 78 F25: `handoff` = this peer takes over a run a slower initiator handed it (the bodies'
  * velocities and the run's original start poses ride along).
  * @param {{play?: boolean, handoff?: {from: string, velocities: Record<string, number[]>, before: Record<string, any>}}} [opts] */
 async function startSimulation(opts = {}) {
+	startFallback = null;
 	const group = get(objectsGroup);
 	/** @type {any} */
 	const peer = get(peers);
@@ -1188,6 +1206,7 @@ async function startSimulation(opts = {}) {
 			params[selected.uuid] = { ...(params[selected.uuid] ?? {}), mass: 1 };
 			delete params[selected.uuid].forceStatic;
 			dynamicUuids = [selected.uuid];
+			startFallback = selected.uuid; // 107: control_simulation says so (the toast is all a person gets)
 			showToast(
 				'No objects have physics yet — simulating the selected object with mass 1. Make it permanent in Inspector ▸ Physics.'
 			);
@@ -1327,8 +1346,10 @@ async function startSimulation(opts = {}) {
 
 	simulating.set(true);
 	simPaused.set(false);
+	releaseWalker(true); // mac-play-stop-walls: the world is back — a held player walks again once it has stepped
 	if (peer) peer.send({ type: 'simulate', running: true, peerId: peer.peer.id, ...(opts.handoff ? { handoff: true } : {}) });
 	lastStep = performance.now();
+	lastStepEnd = 0;
 	accumulator = 0;
 	resetPace();
 	setPostTick(step); // steps at the end of every flowRuntime tick
@@ -1852,15 +1873,21 @@ const buoyOut = buoyancyOut(); // 36-sim I1: one scratch result for every body
 function step(now) {
 	try {
 		const started = performance.now();
+		// mac-play-stop-walls: how long the page was NOT stepping since the last step ended (a stall, a hidden tab)
+		const idle = lastStepEnd ? started - lastStepEnd : 0;
 		stepInner(now);
-		noteStepMs(performance.now() - started);
+		const ended = performance.now();
+		lastStepEnd = ended;
+		noteStepMs(ended - started);
 		// 26-G (roadmap 26 Stage 3): A SIMULATION THAT CANNOT KEEP UP. 27-C catches a step
 		// that THROWS; nothing caught one that simply takes longer than the frame it runs
 		// in, which turns every frame late before rendering starts and reads as the app
 		// freezing. Streak-based and ONCE per streak (a single slow step while a big body
 		// is built is not a scene too heavy to simulate), and the toast carries Resume so
 		// the stop is never a dead end.
-		if (slowStepWatch.note(performance.now() - started)) stopForSlowSteps();
+		// mac-play-stop-walls: the step's OWN compute only, and a step after an idle gap over PHYSICS_GAP_MS resets the
+		// streak (a stalled page is not a scene too heavy to simulate)
+		if (slowStepWatch.note(ended - started, idle)) stopForSlowSteps();
 	} catch (error) {
 		console.warn('physics step failed, stopping the simulation', error);
 		// stopSimulation clears the post-tick hook itself, so this cannot re-enter.
@@ -1870,11 +1897,25 @@ function step(now) {
 			// a teardown that also throws must not take the frame loop with it
 			console.warn('stopping after a physics failure also failed', stopError);
 		}
-		showToast('Physics stopped after an error - the scene is intact. Press play to run it again.');
+		announceSelfStop('error', 'Physics stopped after an error - the scene is intact.', 'Press play to run it again.');
 	}
 }
 
-const slowStepWatch = createStreakWatch({ overMs: PHYSICS_SLOW_MS, count: PHYSICS_SLOW_STEPS });
+// mac-play-stop-walls: A STOP THE APP MADE DURING PLAY HOLDS THE PLAYER. The level's walls were this world's
+// colliders, so without it the walker, the built-in flier and the VR walker walk through every one of them.
+// The toast is the one it always was; it lives in #editor-chrome, which Play hides, so the Play half of it is
+// PlayNotices' world-held card (up for as long as the hold, Resume / P). Resume restarts the world, which frees the player
+// (startSimulation), and so does leaving Play. Outside Play nothing is held.
+/** @param {string} reason @param {string} what what happened @param {string} editorHint the error toast's tail */
+function announceSelfStop(reason, what, editorHint) {
+	holdWalker(reason);
+	if (reason === 'error') showToast(what + ' ' + editorHint);
+	else showToast(what, [{ label: 'Resume', action: () => void toggleSimulation() }]);
+}
+
+const slowStepWatch = createSlowStepWatch({ overMs: PHYSICS_SLOW_MS, count: PHYSICS_SLOW_STEPS, gapMs: PHYSICS_GAP_MS });
+/** when the last step ended (performance.now), 0 = none this run */
+let lastStepEnd = 0;
 
 // 26-E: what a simulation COSTS, for the budget sampler and the stress rig. Roadmap 26
 // section 2 budgets dynamic bodies (<200 desktop) and section 3 names the step time;
@@ -1908,9 +1949,7 @@ registerMetricSource('physicsStepMs', () => {
 function stopForSlowSteps() {
 	slowStepWatch.reset();
 	stopSimulation({ reason: 'too slow' });
-	showToast('Physics stopped — the simulation was too slow for this device (over ' + PHYSICS_SLOW_MS + 'ms a step). The scene is intact.', [
-		{ label: 'Resume', action: () => { void toggleSimulation(); } }
-	]);
+	announceSelfStop('too slow', 'Physics stopped — the simulation was too slow for this device (over ' + PHYSICS_SLOW_MS + 'ms a step). The scene is intact.', '');
 }
 
 /** TEST-ONLY: feed `n` step durations of `ms` through the SAME watch the real step uses,
@@ -1918,7 +1957,7 @@ function stopForSlowSteps() {
 export function noteSlowStepsForTest(/** @type {number} */ n, /** @type {number} */ ms) {
 	let fired = false;
 	for (let i = 0; i < n; i++) {
-		if (slowStepWatch.note(ms)) {
+		if (slowStepWatch.note(ms, 0)) {
 			fired = true;
 			stopForSlowSteps();
 		}
@@ -1959,7 +1998,7 @@ function stepInner(now) {
 	const limits = paceLimits(substepEma, FIXED_DT);
 	pace.maxSub = limits.maxSub;
 	pace.feed = limits.feed;
-	accumulator += Math.min((now - lastStep) / 1000, limits.feed) * timeScale;
+	accumulator += catchUpFeed((now - lastStep) / 1000, limits.feed) * timeScale; // a gap catches up one feed at most
 	lastStep = now;
 	const substeps = Math.min(Math.floor(accumulator / FIXED_DT), limits.maxSub);
 	if (substeps === 0) return; // sub-frame remainder — step next frame
@@ -2408,8 +2447,14 @@ export function tickPlayerSensors(body) {
 	const capPos = { x: body.eye.x, y: (top + bottom) / 2, z: body.eye.z };
 	const capRot = { x: 0, y: 0, z: 0, w: 1 };
 	const playerGroups = playerInteractionGroups();
+	// mac-walk-sweep: the walk's moves since the last probe; a sensor the end pose misses is swept along them
+	// (the capsule cast exactly, rapier's shape cast), so a long frame cannot step through a finish line
+	const moves = sensorPath();
+	const centreBelowEye = top - capPos.y;
 	/** @type {Set<string>} */
 	const inside = new Set();
+	/** walked through in one move, inside at neither end @type {Set<string>} */
+	const crossed = new Set();
 	/** @type {Set<string>} */
 	const seen = new Set();
 	for (const [uuid, p] of sensorParams(group)) {
@@ -2428,6 +2473,7 @@ export function tickPlayerSensors(body) {
 				inside.add(uuid);
 				break;
 			}
+			if (moves.length && !crossed.has(uuid) && sweptShapeHit(playerCapsuleShape, capRot, centreBelowEye, moves, part)) crossed.add(uuid);
 		}
 	}
 	// forget the shapes of sensors that left the scene (or stopped being sensors)
@@ -2435,14 +2481,23 @@ export function tickPlayerSensors(body) {
 	const before = playerInside;
 	playerInside = inside;
 	for (const uuid of inside) if (!before.has(uuid)) fireObjectEnter(uuid, PLAYER_OTHER);
+	// a sensor walked THROUGH in one long frame: it was entered and left
+	for (const uuid of crossed)
+		if (!inside.has(uuid) && !before.has(uuid)) {
+			fireObjectEnter(uuid, PLAYER_OTHER);
+			fireObjectExit(uuid, PLAYER_OTHER);
+		}
 	// a sensor deleted while we stood in it ends SILENTLY: there is nothing left to leave
 	for (const uuid of before) if (!inside.has(uuid) && seen.has(uuid)) fireObjectExit(uuid, PLAYER_OTHER);
 	return [...inside];
 }
 
+/** mac-walk-sweep: the walk's moves (walkPath.js) the player probe has not yet read */
+const sensorPath = walkReader();
 /** The player left play (or the scene went): forget what it stood in WITHOUT pulsing — leaving
  * the game is not walking out of a door. */
 export function resetPlayerSensors() {
+	sensorPath();
 	playerInside = new Set();
 	if (playerSensorShapes.size) playerSensorShapes = new Map();
 }
@@ -2697,6 +2752,7 @@ export function applySimulate(data) {
 	}
 	if (verdict === 'clear') releaseExternalHoldsBy(theirs);
 	remoteSimulating.set(data?.running ? theirs : null);
+	queryOwnerLeft = false; // mac-play-walls-guest: a run started or stopped — the query world follows it again
 	remoteSimPaused.set(!!(data?.running && data?.paused));
 	// a finished run must not leave an interpolation half-applied
 	if (!data?.running) import('./moveSmoothing').then((m) => m.clearMoveSmoothing()).catch(() => {});
@@ -2717,7 +2773,7 @@ export function applySimulate(data) {
 // time, for 3 s running, at most once per 10 s) with every body's velocity and the run's start
 // poses (`simhandoff`), then stops quietly. The target starts on the stop. Never handed to or by:
 // an AI agent's page (1.48.0: an agent never steps), a viewer (its moves would be refused), and
-// never away from an initiator that is WALKING on its world in Play (its walls exist only there).
+// never away from an initiator that is IN PLAY on its world, walking or flying (its walls exist only there).
 
 function resetPace() {
 	pace = { simTime: 0, startedAt: performance.now(), maxSub: pace.maxSub, feed: pace.feed, substeps: 0, dropped: 0 };
@@ -2755,8 +2811,11 @@ function paceRound() {
 /** @param {any} peer @param {string | undefined} mine */
 function maybeHandOff(peer, mine) {
 	if (!peer || !mine || !handoffEnabled || get(simPaused)) return;
-	// walking on our own world in Play: the walls stop our player only here (fork 4)
-	if (get(isLocked) === true && get(charControl) !== null) return;
+	// IN PLAY ON OUR OWN WORLD: the walls stop our player only here (fork 4). mac-play-stop-walls: any Play, not
+	// only a Character Controller walker — the built-in flier (the grounded eye-height pin of a walk level too)
+	// collides on this world since 30b P3, and a handoff left it walking through every wall (measured: gem-arena,
+	// a 7 s stall lifted A's frame time over the line, the world went to B, A walked to z -11.6)
+	if (get(isLocked) === true) return;
 	const now = Date.now();
 	// 78-int u1: never mid-carry or mid-throw (simPace.handoffBlocked): the hold lives in this world
 	let holding = false;
@@ -2851,6 +2910,7 @@ export function physicsPeerDisconnected(peerId) {
 	simVotes.delete(peerId); // 78 F25: a peer that left cannot take the world
 	if (pendingHandoff?.from === peerId) pendingHandoff = null;
 	if (get(remoteSimulating) === peerId) {
+		if (queryWorld) queryOwnerLeft = true; // mac-play-walls-guest: our player keeps the level's walls
 		remoteSimulating.set(null);
 		remoteSimPaused.set(false);
 		import('./moveSmoothing').then((m) => m.clearMoveSmoothing()).catch(() => {});
@@ -2877,6 +2937,204 @@ export function physicsPeerDisconnected(peerId) {
  */
 export function physicsRuntime() {
 	return world && RAPIER ? { world, RAPIER, steps: worldSteps } : null;
+}
+
+// ---- mac-play-walls-guest: THE PLAYER'S WORLD ON A PEER THAT DOES NOT STEP --------------------------------
+//
+// Only the stepping peer has `world`, so a guest's player had no walls (sim/queryWorld.js says why and what).
+// While ANOTHER peer steps the level's world and this peer's player walks or flies, the walker asks for
+// `playerWorldRuntime()` and gets a QUERY WORLD built here from this peer's own scene: the same collider specs
+// startSimulation builds (every top-level object; sensors and water are pass-through for the player, so they
+// are left out), bodies the other peer simulates and flow-animated platforms as kinematic copies of their
+// replicated poses. Built on the first ask, kept while asked, freed when this peer starts stepping itself,
+// when nobody steps any more, or 2 s after the last ask (Play left). LOCAL: no message, no save, no owner change.
+
+/** @type {import('./sim/queryWorld.js').QueryWorld | null} */
+let queryWorld = null;
+let queryAskedAt = 0;
+/** the peer that stepped the world left the room while our player used its query world */
+let queryOwnerLeft = false;
+let querySyncAt = 0;
+let queryScanAt = 0;
+/** @type {{graphs: any, revision: any, locked: any}} */
+let queryScanFor = { graphs: null, revision: null, locked: null };
+/** @type {ReturnType<typeof setInterval> | null} */
+let queryReaper = null;
+const QUERY_SCAN_MS = 250; // a fixed collider moved in the editor reaches the query world within this
+const QUERY_IDLE_MS = 2000;
+
+function dropQueryWorld() {
+	queryOwnerLeft = false;
+	queryScanMs = 0;
+	queryScanMax = 0;
+	if (queryReaper) clearInterval(queryReaper);
+	queryReaper = null;
+	if (!queryWorld) return;
+	queryLib.freeQueryWorld(queryWorld);
+	queryWorld = null;
+}
+
+/** the rows: every top-level object as startSimulation builds it, minus what the player passes through */
+function queryRows(/** @type {any} */ group) {
+	const params = collectParams(group);
+	const locked = new Set(get(lockedObjects).map((l) => l[1]));
+	/** @type {import('./sim/queryWorld.js').QueryRow[]} */
+	const rows = [];
+	group.children.forEach((/** @type {any} */ object) => {
+		const p = params[object.uuid];
+		if (p?.sensor || p?.group === 'water') return; // the walker sweeps EXCLUDE_SENSORS: nothing to stop it
+		const dynamic = !!p && p.mass != null && !p.forceStatic && !locked.has(object.uuid);
+		const moving = dynamic || isAnimatedTarget(object.uuid);
+		const pose = moving
+			? object.scale.toArray().map((/** @type {number} */ v) => Math.round(v * 1e4)).join(',')
+			: [...object.position.toArray(), ...object.quaternion.toArray(), ...object.scale.toArray()].map((v) => Math.round(v * 1e4)).join(',');
+		const key = shapeKeyOf(p, object) + '|' + (object.geometry?.uuid ?? '') + '|' + (moving ? 'm' : 'f') + '|' + pose;
+		// the spec (an AABB walk over the object's meshes) only when the row is (re)built
+		rows.push({ uuid: object.uuid, object, key, spec: () => specOf(object, p, dynamic), groups: interactionGroups(p?.group ?? 'default', p?.collidesWith), moving });
+	});
+	return rows;
+}
+
+/** rebuild what changed: the rows, the ground, the scatter's rocks */
+function scanQueryWorld(/** @type {any} */ group) {
+	if (!queryWorld) return;
+	queryLib.syncRows(queryWorld, queryRows(group));
+	const cfg = get(scenePhysicsGround);
+	if (cfg?.enabled) {
+		const height = cfg.height ?? 0;
+		ensureWaterRoot(group);
+		beginWaterFrame();
+		const holes = waterHoles(currentWaterVolumes(), height);
+		queryLib.setGround(queryWorld, height + '|' + holesKey(holes), groundSlabs(height, holes), GROUND_THICK);
+	} else queryLib.setGround(queryWorld, 'off', [], GROUND_THICK);
+	// 48 B1: the scatter's rocks (its builders arrive with the first stepping world, or are loaded here)
+	if (!scatterBuild && !queryScatterAsked) {
+		queryScatterAsked = true;
+		Promise.all([import('./terrainSurface'), import('./scatterColliders')])
+			.then(([a, b]) => {
+				scatterRuntime ??= a;
+				scatterBuild ??= b;
+			})
+			.catch(() => {});
+	}
+	if (scatterRuntime && scatterBuild) {
+		/** @type {Set<string>} */
+		const live = new Set();
+		group.traverse((/** @type {any} */ o) => {
+			const block = o.userData?.terrainScatter;
+			if (!block || !queryWorld) return;
+			live.add(o.uuid);
+			if (queryWorld.extra.get(o.uuid)?.key === block) return;
+			const { sets, pending } = scatterRuntime.scatterPhysicsSets(o);
+			o.updateWorldMatrix(true, false);
+			const descs = sets.length ? scatterBuild.terrainScatterDescs(RAPIER, sets, o.matrixWorld) : [];
+			queryLib.setExtra(queryWorld, o.uuid, pending ? null : block, descs, interactionGroups('default'));
+		});
+		queryLib.pruneExtra(queryWorld, live);
+	}
+}
+let queryScatterAsked = false;
+
+/**
+ * THE WORLD THIS PEER'S PLAYER COLLIDES WITH: the stepping world when we step, else (another peer steps the level)
+ * the query world, built and brought up to date here at most once a frame. Null when no world exists anywhere.
+ * The walker and the built-in flier ask through this; `ask: false` (a pack door's leaf) reads it without
+ * creating or keeping it. @param {{ask?: boolean}} [opts]
+ * @returns {{world: any, RAPIER: any, steps: number, query?: boolean} | null}
+ */
+export function playerWorldRuntime(opts = {}) {
+	if (world && RAPIER) {
+		if (queryWorld) dropQueryWorld();
+		return { world, RAPIER, steps: worldSteps };
+	}
+	// the level's walls do not leave with a player: a world whose stepping peer LEFT the room stays up for our
+	// player until Play ends (its bodies hold their last replicated poses). A run that STOPPED takes it away, as
+	// it takes the walls from the stepping peer's own player.
+	if (!get(remoteSimulating) && !(queryWorld && queryOwnerLeft)) {
+		if (queryWorld) dropQueryWorld();
+		return null;
+	}
+	const ask = opts.ask !== false;
+	if (!queryWorld && !ask) return null;
+	if (!RAPIER) {
+		if (ask) warmup().catch(() => {});
+		return null;
+	}
+	const group = get(objectsGroup);
+	if (!group) return null;
+	const now = performance.now();
+	if (ask) queryAskedAt = now;
+	if (!queryWorld) {
+		queryWorld = queryLib.createQueryWorld(RAPIER);
+		queryScanAt = 0;
+		querySyncAt = 0;
+		queryReaper = setInterval(() => {
+			if (performance.now() - queryAskedAt > QUERY_IDLE_MS) dropQueryWorld();
+		}, 1000);
+	}
+	const qw = /** @type {import('./sim/queryWorld.js').QueryWorld} */ (queryWorld);
+	// once a frame (the walker cuts a long frame into parts and asks for each)
+	if (now - querySyncAt > 4) {
+		const t0 = now;
+		const dt = querySyncAt ? (now - querySyncAt) / 1000 : 1 / 60;
+		querySyncAt = now;
+		const graphs = get(flowGraphs);
+		const revision = get(sceneRevision);
+		const locked = get(lockedObjects);
+		const f = queryScanFor;
+		if (!qw.steps || now - queryScanAt > QUERY_SCAN_MS || f.graphs !== graphs || f.revision !== revision || f.locked !== locked) {
+			queryScanAt = now;
+			queryScanFor = { graphs, revision, locked };
+			const s0 = performance.now();
+			scanQueryWorld(group);
+			const sm = performance.now() - s0;
+			queryScanMs = queryScanMs ? queryScanMs * 0.9 + sm * 0.1 : sm;
+			queryScanMax = Math.max(queryScanMax, sm);
+		}
+		queryLib.followMoving(qw);
+		// its colliders reach the scene queries on a step: a fresh world steps before its first answer
+		queryLib.stepQueryWorld(qw, dt);
+		const ms = performance.now() - t0;
+		qw.syncMs = qw.syncMs ? qw.syncMs * 0.9 + ms * 0.1 : ms;
+	}
+	return { world: qw.world, RAPIER, steps: qw.steps, query: true };
+}
+
+let queryScanMs = 0;
+let queryScanMax = 0;
+/** test/debug: the query world's size and cost (null when there is none). `bytes` (asked for) = its rapier snapshot,
+ * the size of the world's state, beside the stepping world's when this peer steps one. @param {{bytes?: boolean}} [opts] */
+export function playerQueryWorldDebug(opts = {}) {
+	const stats = queryLib.queryWorldStats(queryWorld);
+	if (!stats || !queryWorld) return stats;
+	/** @type {any} */
+	const out = { ...stats, scanMs: Math.round(queryScanMs * 1000) / 1000, scanMaxMs: Math.round(queryScanMax * 1000) / 1000, ownerLeft: queryOwnerLeft };
+	if (opts.bytes) {
+		try {
+			out.bytes = queryWorld.world.takeSnapshot().length;
+		} catch {
+			out.bytes = null;
+		}
+	}
+	return out;
+}
+/** test/debug: the STEPPING world's snapshot size (the host's), for the comparison @returns {number | null} */
+export function steppingWorldBytes() {
+	try {
+		return world ? world.takeSnapshot().length : null;
+	} catch {
+		return null;
+	}
+}
+
+/**
+ * 65 walk: which object a collider belongs to (its uuid), or null (the ground, a caller's own collider). The walk's
+ * ground probe casts a rapier ray while a sim runs and must skip a walker's own colliders and ride what it hit.
+ * @param {number} handle @returns {{uuid: string, sensor: boolean} | null}
+ */
+export function colliderOwnerOf(handle) {
+	const o = colliderOwner.get(handle);
+	return o ? { uuid: o.uuid, sensor: o.sensor } : null;
 }
 
 /** B4: test/debug view of the world-level state (ground, bounds, timing) */

@@ -20,7 +20,7 @@ import { nodeEvalOf } from './nodes/index.js'; // 2.0 N1: evalNodeBody dispatche
 import { isIndexValuedKind } from './hudKinds';
 import { moduleEffects, moduleFrameTasks } from './moduleSDK';
 import { moduleValueNodes, moduleNodeInputs, evalModuleValueNode } from './moduleNodeIO';
-import { runScript, runScriptValue, runPlayerScript, reportScriptProblems, clearScriptError } from './scriptRuntime';
+import { runScript, runScriptValue, runPlayerScript, reportScriptProblems, clearScriptError, setScriptSceneName } from './scriptRuntime';
 import { builtinCodeActive, mergePlayerResult } from './builtinCode.js'; // 36-fb-code (F5): a leaf
 import { scriptInputs, scriptOutputs, isScriptValue, coerceInput, SCRIPT_API_VERSION } from './scriptIO'; // 34 D3: a leaf
 import { findNodeDef } from './customNodes';
@@ -99,12 +99,14 @@ import { safeStorage } from './safeStorage';
 // 30 P4: the device-local store Store Value / Stored Value read and write (a leaf)
 import { sceneStorageKey, readStored, writeStored } from './gameStorage';
 // 30b (core-games): the game-feel nodes' runtime half (announce/sound/burst/haptic/music)
-import { GAME_FEEL_ACTIONS, runGameFeelAction, updateGameMusicNodes, primeGameFeelActions } from './gameFeelActions';
+import { GAME_FEEL_ACTIONS, runGameFeelAction, updateGameMusicNodes, primeGameFeelActions, runVibrate, vibrateHere, feelVibration } from './gameFeelActions';
 // 34 R2 (T3): the game kit — its action nodes act on the stamp edge here, its document ticks here
 import { KIT_ACTION_TYPES, runKitNodeAction, installKitNodes } from './kit/nodes.js';
 import { tickKit, primeKitRuntime, kitAuthorityId, kit } from './kit/runtime.js';
-/** 34 R3: behaviours/app.js, primed in startFlowRuntime @type {any} */
+/** 34 R3: behaviours/app.js, set when it loads (behaviours/load.js; 102-boot-diet) @type {any} */
 let behavioursRef = null;
+import { onBehavioursLoad, loadBehaviours, hasBehaviourNode } from './behaviours/load.js'; // 102-boot-diet (a leaf)
+import { reserveEngineNames } from './behaviours/engines.js'; // 102-boot-diet: on the boot already (sdk/kit)
 // 31 (Stars Room): a scene's own settings rows (31-game-shell's leaf), and the pointing switch
 import { registerGameSetting, gameSettingValue } from './gameSettings';
 import { setPointGrabEnabled } from './pointGrab';
@@ -139,11 +141,13 @@ import {
 } from './motion/motionNodes.js';
 // 37 (R6): variadic math/gate + the Switcher multiplexer (a leaf, no imports)
 import { rigGoal, rigStep, validVec } from './cameraRig.js'; // 37 (R8): a three leaf
+import { sprite2dRuntime, loadSprite2dRuntime, onSprite2dRuntime } from './sprite2d/sprite2dTick.js'; // 64-2d: a boot leaf (the runtime chunk stays lazy)
 import { runParkHooks } from './parkHooks.js'; // 68: extra parks (prop tracks), a leaf
 import { INPUT_LETTERS, socketCount, opFolds, foldMath, foldGate, switcherItems, switcherHandle, switcherIndexOf, switcherRadioIndex } from './variadicNodes.js';
 import { blendSpeedWeights, smoothWeights, clipForSlot } from './tpanim/blendSpeed.js'; // 57 M3 (a leaf)
 import { newTracker, trackPose } from './avatars/locomotion.js'; // 57 M3: a stream-safe speed (a leaf)
-import { setConstraintOverride } from './rig/constraintHub.js'; // 102 M7 (the solver loads on first use)
+import { setConstraintOverride, setServoCommand, servoStatus, servoOwners } from './rig/constraintHub.js'; // 102 M7 (the solver loads on first use); 65-servo
+import { isManySelector, resolveTargets, selectorKey, selectorCoreNow, loadSelectorCore } from './selectorPick.js'; // 102b-flows (a leaf; the resolver is lazy)
 
 // H3: inputRuntime is reached via a PRIMED dynamic import (the moduleSDK
 // pattern) — a static edge would close the TDZ cycle history -> flowRuntime ->
@@ -544,6 +548,8 @@ function rebuildRuntimeGraph() {
 		({ nodes, edges } = runtimeGraph(live, allEdges().filter((e) => ids.has(e.source) && ids.has(e.target))));
 	}
 	addCopyInstances();
+	// 102b-flows: a graph with a tag / group / name selector fetches the resolver chunk now, not on first use
+	if (!selectorCoreNow() && nodes.some((n) => n.type === 'objectselector' && isManySelector(n.data))) void loadSelectorCore();
 }
 
 /** 92-correct row 2: the copies that run an instance of their template's flow, and the key of that set */
@@ -635,7 +641,9 @@ animateInEditor.subscribe((on) => (editorMotionOn = on));
  */
 // 36-fb F25: a rotor on a DYNAMIC body during a run drives it with torque (no pose write)
 // 85 N4: the light nodes write intensity / colour only
-const POSE_FREE_EFFECTS = new Set(['setcolor', 'setuniform', 'constraintweight', 'constrainttarget', 'deviceparam', 'notetrigger', 'rotor', 'lightswitch', 'lightintensity', 'lightcycle', 'windsway', 'waterflow', 'highlight']);
+/** 65-servo: effects that only steer the constraint runtime (no pose, no flow base) */
+const CONSTRAINT_EFFECTS = new Set(['constraintweight', 'constrainttarget', 'jointtarget']);
+const POSE_FREE_EFFECTS = new Set(['setcolor', 'setuniform', 'constraintweight', 'constrainttarget', 'walkonlegs', 'deviceparam', 'notetrigger', 'rotor', 'lightswitch', 'lightintensity', 'lightcycle', 'windsway', 'waterflow', 'highlight', 'jointtarget']);
 
 /** @param {any} object */
 function captureBase(object) {
@@ -718,16 +726,18 @@ const playAnimEdge = new Map();
  * branch from the same shared timestamp and derives the same playback. Sending
  * here as well would fire the transport twice and let the two copies disagree
  * about who started it.
- * @param {{node: any, uuid: string}[]} pairs @param {any} ctx
+ * @param {{node: any, uuid: string, key?: string}[]} pairs @param {any} ctx
  */
 function updatePlayAnim(pairs, ctx) {
 	const seen = new Set();
-	for (const { node, uuid } of pairs) {
-		seen.add(node.id);
+	for (const { node, uuid, key } of pairs) {
+		// 102b-flows: a set member's pair carries its own key (node|uuid); a plain pair keys by node
+		const ek = key ?? node.id;
+		seen.add(ek);
 		const data = node.data ?? {};
 		const high = !!data.trigger;
-		const was = playAnimEdge.get(node.id) ?? false;
-		playAnimEdge.set(node.id, high);
+		const was = playAnimEdge.get(ek) ?? false;
+		playAnimEdge.set(ek, high);
 		if (!high || was) continue; // act on the rising edge only
 		const clip = typeof data.clip === 'string' ? data.clip.trim() : '';
 		const action = data.action ?? 'toggle';
@@ -738,6 +748,16 @@ function updatePlayAnim(pairs, ctx) {
 		// latency out of phase.
 		const at = triggerStampFor(node.id, ctx) ?? logicNow();
 
+		// 64-2d: a sprite's FLIPBOOK clip — local on every peer from the same stamp, like the rest
+		// (an empty clip field on a sprite means its autoplay / first clip). The sprite chunk is
+		// loaded whenever the scene holds a sprite (sprite2dTick), so a null ref means no sprite.
+		const spriteRef = sprite2dRuntime();
+		const spriteObject = spriteRef ? sceneObjects?.getObjectByProperty('uuid', uuid) : null;
+		const spriteClip = spriteObject ? clip || spriteRef.defaultSpriteClip(spriteObject) : '';
+		if (spriteClip && spriteRef.hasSpriteClip(spriteObject, spriteClip)) {
+			spriteRef.playSpriteClip(spriteObject, spriteClip, { action, at, speed });
+			continue;
+		}
 		// an imported clip NAME funnels to the mixer path, which is already
 		// replicated — one node drives both animation systems
 		const imported = animImportsRef?.clipInfo?.(uuid) ?? [];
@@ -783,16 +803,17 @@ const setExpressionEdge = new Map();
 /**
  * Set a VRM expression from a flow event. LOCAL on every peer (the trigger stamp replicated),
  * never broadcast — `setVrmExpression(…, false)` — the updatePlayAnim reasoning.
- * @param {{node: any, uuid: string}[]} pairs
+ * @param {{node: any, uuid: string, key?: string}[]} pairs
  */
 function updateSetExpression(pairs) {
 	const seen = new Set();
-	for (const { node, uuid } of pairs) {
-		seen.add(node.id);
+	for (const { node, uuid, key } of pairs) {
+		const ek = key ?? node.id; // 102b-flows: one slot per set member
+		seen.add(ek);
 		const data = node.data ?? {};
 		const high = !!data.trigger;
-		const was = setExpressionEdge.get(node.id) ?? false;
-		setExpressionEdge.set(node.id, high);
+		const was = setExpressionEdge.get(ek) ?? false;
+		setExpressionEdge.set(ek, high);
 		if (!high || was) continue;
 		const name = typeof data.expression === 'string' ? data.expression.trim() : '';
 		const weight = Number(data.weight);
@@ -922,7 +943,7 @@ const attachEdge = new Map();
  * 57 M12: ATTACH TO SOCKET — on the trigger's rising edge, the `item` object follows the model's
  * named node (or lets go). LOCAL on every peer, like Play Animation: the graph and the trigger
  * stamp replicate, so each peer makes the same attach itself (no message, no undo entry).
- * @param {{node: any, uuid: string}[]} pairs
+ * @param {{node: any, uuid: string, key?: string}[]} pairs
  */
 function updateAttachSockets(pairs) {
 	const seen = new Set();
@@ -954,6 +975,7 @@ export function fireAnimState(uuid, id, name) {
 		const wanted = String(node.data?.state ?? '').trim().toLowerCase();
 		if (wanted && wanted !== String(name).toLowerCase() && wanted !== String(id).toLowerCase()) return;
 		if (!reachesObjectSelector(node.id, uuid) && implicitOwnerOf(node) !== uuid) return;
+		noteFired(node, uuid); // 102-int-3: Fired Object says which member of a set changed state (every peer derives it)
 		applyNodeTrigger(node.id, syncedNow(), false);
 	});
 }
@@ -967,12 +989,13 @@ export function fireAnimState(uuid, id, name) {
  * replicates as a shared `nodetrigger` stamp, so every peer runs the same rising
  * edge from the same synced timestamp — and applyImpulse / setBodyVelocity are
  * already initiator-gated. NO new message type for any of these.
- * @param {{node: any, uuid: string}[]} pairs @param {any} ctx @param {number} time
+ * @param {{node: any, uuid: string, key?: string}[]} pairs @param {any} ctx @param {number} time
  */
 function updatePhysicsActions(pairs, ctx, time) {
 	const seen = new Set();
-	for (const { node, uuid } of pairs) {
-		seen.add(node.id);
+	for (const { node, uuid, key } of pairs) {
+		const ek = key ?? node.id; // 102b-flows: one rising edge per set member
+		seen.add(ek);
 		// register the cutoff before ANY `continue` below, so a node that is skipped this
 		// tick (no target yet) still gets one — a node can also appear in `pairs` twice,
 		// and seeActionNode is idempotent
@@ -985,11 +1008,11 @@ function updatePhysicsActions(pairs, ctx, time) {
 		// pair with no target that consumed the rising edge would leave the real one
 		// looking like a repeat — the trigger fires, the edge is spent, nothing moves.
 		if (!target) continue;
-		const was = physicsActionEdge.get(node.id) ?? false;
-		physicsActionEdge.set(node.id, high);
+		const was = physicsActionEdge.get(ek) ?? false;
+		physicsActionEdge.set(ek, high);
 		const stamp = triggerStampFor(node.id, ctx);
-		const lastStamp = physicsActionStamp.get(node.id);
-		physicsActionStamp.set(node.id, stamp);
+		const lastStamp = physicsActionStamp.get(ek);
+		physicsActionStamp.set(ek, stamp);
 		// a NEW stamp is a rising edge even when the pulse it made fell between two ticks; first sight
 		// (no last stamp) is not — that is a pulse from before this node, and staleTrigger has it
 		const freshStamp = typeof stamp === 'number' && lastStamp !== undefined && stamp !== lastStamp;
@@ -1168,15 +1191,18 @@ function contactPassesEither(data, uuid, other) {
 
 /** 36 X6: pulse a contact node and carry the other body with the stamp.
  * @param {any} node @param {string} other */
-function fireContact(node, other) {
+function fireContact(node, other, uuid = '') {
 	const t = syncedNow();
 	contactOthers.set(node.id, other);
 	const share = replicatesPulse(node);
+	noteFired(node, uuid); // 102b-flows: which watched object (a set member) the contact was on
+	const fresh = freshFired;
+	const obj = fresh && fresh.id === node.id ? fresh.uuid : null;
 	applyNodeTrigger(node.id, t, false);
 	if (share) {
 		/** @type {any} */
 		const peer = get(peers);
-		if (peer) peer.send({ type: 'nodetrigger', id: node.id, t, other });
+		if (peer) peer.send(obj ? { type: 'nodetrigger', id: node.id, t, other, obj } : { type: 'nodetrigger', id: node.id, t, other });
 	}
 }
 
@@ -1777,6 +1803,17 @@ function runGameFeelFx(type, data) {
 	if (type === 'camerashake') cameraShake({ strength: num(data.strength), seconds: num(data.seconds), frequency: num(data.frequency) });
 	else if (type === 'screenflash') screenFlash({ color: String(data.color ?? ''), seconds: num(data.seconds), strength: num(data.strength) });
 	else if (type === 'hitpause') hitPause(num(data.ms));
+	// 103 (H6): the default vibration that goes with it, on the same device (off: the node's `vibrate`)
+	const feel = feelVibration(type, data);
+	if (feel) vibrateHere(feel.spec, feel.scale === undefined ? {} : { scale: feel.scale });
+}
+/** 103 (H6): is a pulse AIMED at this device's player? The peer whose event made the stamp when it is
+ * known (2.0-n3b's origins), else whether this peer made the stamp itself.
+ * @param {string} nodeId @param {number} stamp @param {any} ctx */
+function aimedHere(nodeId, stamp, ctx) {
+	const origin = stampOrigin(nodeId, stamp, ctx);
+	if (origin) return origin === String(/** @type {any} */ (get(peers))?.peer?.id ?? '');
+	return localStamps.has(stamp);
 }
 /** 102b-hud: a HUD Button node id -> the element its last press came from (its `value` handle)
  * @type {Map<string, string>} */
@@ -2283,7 +2320,7 @@ function updateGameNodes(time, ctx) {
 	// 1. the ACTIONS, on a fresh trigger stamp only
 	for (const node of nodes) {
 		const type = node.type;
-		if (type !== 'setgamestate' && type !== 'setcamera' && type !== 'setvariable' && type !== 'setlook' && type !== 'travel' && type !== 'storevalue' && type !== 'playseq' && !GAME_FEEL_ACTIONS.includes(type) && !GAME_FEEL_FX.has(type) && !KIT_ACTION_TYPES.has(type))
+		if (type !== 'setgamestate' && type !== 'setcamera' && type !== 'setvariable' && type !== 'setlook' && type !== 'travel' && type !== 'storevalue' && type !== 'playseq' && !GAME_FEEL_ACTIONS.includes(type) && !GAME_FEEL_FX.has(type) && type !== 'vibrate' && !KIT_ACTION_TYPES.has(type))
 			continue;
 		seeActionNode(node, time);
 		const stamp = triggerStampFor(node.id, ctx);
@@ -2342,6 +2379,9 @@ function updateGameNodes(time, ctx) {
 			// saw it — and a perPlayer pulse, seen only by its player, still reaches it
 			// 2.0-n3b: + the peer whose event it was, so "collect" credits the toucher, not the authority
 			runKitNodeAction(type, data, node.id, stamp, node.__graph && node.__graph !== SCENE_GRAPH ? node.__graph : null, stampOrigin(node.id, stamp, ctx));
+		} else if (type === 'vibrate') {
+			// 103 (H6): a buzz is aimed — `who: me` (the default) only on the player whose pulse it was
+			if (data.who === 'everyone' || aimedHere(node.id, stamp, ctx)) runVibrate(data);
 		} else if (GAME_FEEL_FX.has(type)) {
 			// 102b-hud (row 19): shake / flash / hit pause — LOCAL presentation inside the actionSeenAt
 			// family above. `who: me` (the default) acts only where the pulse was MADE (this peer's
@@ -2992,11 +3032,150 @@ function restoreBase(object, base) {
 function targetUuidOf(edge) {
 	const target = nodeById(nodes, edge.target);
 	if (target?.type !== 'objectselector') return null;
+	// 102b-flows: a many-target selector answers a ONE-object question with its first member
+	// (a character action, a single-object consumer); the effect pairs fan out via targetUuidsOf
+	if (isManySelector(target.data)) return selectorTargets(target)[0] ?? null;
 	const selected = target.data?.selected;
 	if (!selected || selected === '-None-') return null;
 	// per-object mute from the object list context menu
 	if (muted.includes(selected)) return null;
 	return selected;
+}
+
+// ---- 102b-flows: ONE FLOW, MANY OBJECTS ---------------------------------------------------------
+// An Object Selector may pick a SET (by tag, group or name pattern — selectorCore.js). An effect
+// wired into it acts on every member (targetUuidsOf, used by every pair collection below); a
+// trigger wired into it fires for any member (selectorHas, inside reachesObjectSelector) and
+// records WHICH member fired (noteFired), for the Fired Object node and the selector's own value.
+// A selector without `pick` takes none of these paths: one test of `data.pick` and the old code.
+
+/** @type {readonly string[]} */
+const NO_TARGETS = Object.freeze([]);
+/** bumped once per runTick: a set is resolved at most once per tick per question */
+let selectorEpoch = 0;
+/** selectorKey -> the resolved set @type {Map<string, {epoch: number, at: number, list: string[], set: Set<string>}>} */
+const selectorMemo = new Map();
+
+/** a many-target selector's set, memoised per tick (and for 250 ms between ticks) @param {any} selector */
+function manyTargetsOf(selector) {
+	const key = selectorKey(selector.data);
+	const at = performance.now();
+	let hit = selectorMemo.get(key);
+	if (!hit || hit.epoch !== selectorEpoch || at - hit.at > 250) {
+		// null = the resolver chunk is still loading: an empty set for now, and not memoised
+		const list = resolveTargets(selector.data, sceneObjects);
+		if (!list) return { list: /** @type {string[]} */ ([]), set: new Set() };
+		if (selectorMemo.size > 256) selectorMemo.clear();
+		hit = { epoch: selectorEpoch, at, list, set: new Set(list) };
+		selectorMemo.set(key, hit);
+	}
+	return hit;
+}
+
+/** every object a selector names (muted ones left out): one for a plain selector @param {any} selector @returns {readonly string[]} */
+function selectorTargets(selector) {
+	if (selector?.type !== 'objectselector') return NO_TARGETS;
+	if (!isManySelector(selector.data)) {
+		const s = selector.data?.selected;
+		return s && s !== '-None-' && !muted.includes(s) ? [s] : NO_TARGETS;
+	}
+	const { list } = manyTargetsOf(selector);
+	return muted.length ? list.filter((u) => !muted.includes(u)) : list;
+}
+
+/** the objects an edge into an Object Selector targets (the fan-out of targetUuidOf) @param {any} edge @returns {readonly string[]} */
+function targetUuidsOf(edge) {
+	const target = nodeById(nodes, edge.target);
+	if (target?.type !== 'objectselector') return NO_TARGETS;
+	if (!isManySelector(target.data)) {
+		const one = targetUuidOf(edge);
+		return one ? [one] : NO_TARGETS;
+	}
+	return selectorTargets(target);
+}
+
+/** does this selector name `uuid`? (a plain one: exactly its `selected`, the old test) @param {any} selector @param {string} uuid */
+function selectorHas(selector, uuid) {
+	if (!isManySelector(selector?.data)) return selector?.data?.selected === uuid;
+	return manyTargetsOf(selector).set.has(uuid);
+}
+
+/** sensor node id -> the watched object that fired it last @type {Map<string, string>} */
+const firedObjects = new Map();
+/** many-target selector id -> the member that fired a trigger into it last @type {Map<string, string>} */
+const selectorFiredBy = new Map();
+/** the fire being made right now, so applyNodeTrigger / fireContact carry it on the wire */
+let freshFired = /** @type {{id: string, uuid: string} | null} */ (null);
+
+/** the many-target selectors a trigger reaches (walking forward, as reachesObjectSelector does) @param {string} startId @returns {string[]} */
+function manySelectorsReached(startId) {
+	/** @type {string[]} */
+	const out = [];
+	const seen = new Set([startId]);
+	const stack = [startId];
+	while (stack.length) {
+		const cur = stack.pop();
+		for (const edge of edges) {
+			if (edge.source !== cur || seen.has(edge.target)) continue;
+			seen.add(edge.target);
+			const target = nodeById(nodes, edge.target);
+			if (target?.type === 'objectselector') {
+				if (isManySelector(target.data)) out.push(target.id);
+				continue;
+			}
+			stack.push(edge.target);
+		}
+	}
+	return out;
+}
+
+/** is anything listening for WHICH object fired this trigger? (else nothing is recorded or sent) @param {string} nodeId */
+function firedWanted(nodeId) {
+	for (const edge of edges) if (edge.source === nodeId && nodeById(nodes, edge.target)?.type === 'firedobject') return true;
+	return manySelectorsReached(nodeId).length > 0;
+}
+
+/** record which watched object fired `nodeId` (a local fire or a received `obj`) @param {string} nodeId @param {string} uuid */
+function recordFired(nodeId, uuid) {
+	firedObjects.set(nodeId, uuid);
+	for (const id of manySelectorsReached(nodeId)) selectorFiredBy.set(id, uuid);
+}
+
+/** a sensor is about to fire for `uuid`: remember it when someone asks, and mark it for the wire @param {any} node @param {string} uuid */
+function noteFired(node, uuid) {
+	freshFired = null;
+	if (typeof uuid !== 'string' || !uuid || !firedWanted(node.id)) return;
+	recordFired(node.id, uuid);
+	freshFired = { id: node.id, uuid };
+}
+
+/** the object that fired a trigger node last (the Fired Object node; debug / tests) @param {string} nodeId */
+export function firedObjectOf(nodeId) {
+	return firedObjects.get(nodeId) ?? null;
+}
+
+/** 102b-flows test / debug view: what a selector resolves to now @param {string} nodeId @returns {string[] | null} */
+export function selectorSetOf(nodeId) {
+	const node = nodeById(nodes, nodeId);
+	return node?.type === 'objectselector' ? [...selectorTargets(node)] : null;
+}
+
+/**
+ * 102b-flows: the action pairs ONE edge into an Object Selector makes. The inputs resolve once per
+ * edge (not once per member), and only when there is a target — exactly as before for a plain
+ * selector, whose pair keeps its old shape. A set's members each carry `key` = node|uuid, so the
+ * rising-edge maps hold one slot per member and every member acts on the same pulse.
+ * @param {any[]} out @param {any} edge @param {any} source @param {() => any} data @param {Record<string, any>} [extra]
+ */
+function pushSelectorPairs(out, edge, source, data, extra) {
+	const uuids = targetUuidsOf(edge);
+	if (!uuids.length) return;
+	const node = { ...source, data: data() };
+	if (!isManySelector(nodeById(nodes, edge.target)?.data)) {
+		out.push(extra ? { node, uuid: uuids[0], ...extra } : { node, uuid: uuids[0] });
+		return;
+	}
+	for (const uuid of uuids) out.push({ node, uuid, key: source.id + '|' + uuid, ...extra });
 }
 
 /** 85b R10: the effect nodes that may name their object directly (`data.target`, an object uuid) — a
@@ -3047,32 +3226,35 @@ function applyColors() {
 	edges.forEach((edge) => {
 		const source = nodeById(nodes, edge.source);
 		if (!source) return;
-		const uuid = targetUuidOf(edge);
-		if (!uuid) return;
-		const object = sceneObjects.getObjectByProperty('uuid', uuid);
-		if (!object) return;
-
-		if (source.type === 'colorpicker' && source.data?.color) {
-			if (object.material?.color) object.material.color.set(source.data.color);
-		} else if (source.type === 'slider') {
-			// slider scales its target (20 = neutral 1.0); animated targets scale via their base
-			const factor = Math.min(Math.max((source.data?.value ?? 20) / 20, 0.05), 5);
-			const base = baseState.get(uuid);
-			if (base) base.scale = [factor, factor, factor];
-			else object.scale.set(factor, factor, factor);
-		} else if (source.type === 'switcher' && object.geometry) {
-			// 4.4: items[index] drives the swap; legacy saved graphs fall back to shape
-			const items = Array.isArray(source.data?.items) && source.data.items.length ? source.data.items : ['cube', 'pyramid'];
-			const rawIdx = source.data?.index ?? Math.max(items.indexOf(source.data?.shape ?? 'cube'), 0);
-			const shape = items[Math.min(Math.max(num(rawIdx), 0), items.length - 1)] ?? 'cube';
-			if (object.userData.switcherShape !== shape) {
-				object.userData.switcherShape = shape;
-				object.geometry.dispose();
-				object.geometry =
-					shape === 'pyramid' ? new THREE.ConeGeometry(1.4, 2, 4) : new THREE.BoxGeometry(2, 2, 2);
-			}
-		}
+		for (const uuid of targetUuidsOf(edge)) applyColorTo(source, uuid); // 102b-flows: every member of a set
 	});
+}
+
+/** @param {any} source @param {string} uuid */
+function applyColorTo(source, uuid) {
+	const object = sceneObjects.getObjectByProperty('uuid', uuid);
+	if (!object) return;
+
+	if (source.type === 'colorpicker' && source.data?.color) {
+		if (object.material?.color) object.material.color.set(source.data.color);
+	} else if (source.type === 'slider') {
+		// slider scales its target (20 = neutral 1.0); animated targets scale via their base
+		const factor = Math.min(Math.max((source.data?.value ?? 20) / 20, 0.05), 5);
+		const base = baseState.get(uuid);
+		if (base) base.scale = [factor, factor, factor];
+		else object.scale.set(factor, factor, factor);
+	} else if (source.type === 'switcher' && object.geometry) {
+		// 4.4: items[index] drives the swap; legacy saved graphs fall back to shape
+		const items = Array.isArray(source.data?.items) && source.data.items.length ? source.data.items : ['cube', 'pyramid'];
+		const rawIdx = source.data?.index ?? Math.max(items.indexOf(source.data?.shape ?? 'cube'), 0);
+		const shape = items[Math.min(Math.max(num(rawIdx), 0), items.length - 1)] ?? 'cube';
+		if (object.userData.switcherShape !== shape) {
+			object.userData.switcherShape = shape;
+			object.geometry.dispose();
+			object.geometry =
+				shape === 'pyramid' ? new THREE.ConeGeometry(1.4, 2, 4) : new THREE.BoxGeometry(2, 2, 2);
+		}
+	}
 }
 
 /** Do the edges currently animate this object? @param {string} uuid */
@@ -3090,6 +3272,17 @@ export function suspendAnimation(uuid) {
 	const object = sceneObjects?.getObjectByProperty('uuid', uuid);
 	if (object) restoreBase(object, baseState.get(uuid));
 	suspended.add(uuid);
+}
+
+/**
+ * 107b-props: a hand-set VISIBILITY of an object a flow effect drives (an Inspector toggle, a set by path, a peer's
+ * objectParameters 'visible'): the base the effect restores every frame takes the new value, so the next tick does not
+ * put it back. Only `visible`: re-capturing the whole base here would bake a frame of the animation into it.
+ * @param {string} uuid @param {boolean} visible
+ */
+export function setBaseVisible(uuid, visible) {
+	const base = baseState.get(uuid);
+	if (base) base.visible = !!visible;
 }
 
 /** Resume after a drag: the object's current transform becomes the new base @param {string} uuid */
@@ -3191,6 +3384,7 @@ export function writingBasePose(uuid, write) {
 // node types that produce an OUTPUT value (not a scene effect)
 export const valueTypes = [
 	'animfinished',
+	'jointreached', // 65-servo: a servo finished its move
 	'number', 'vector3', 'toggle', 'random', 'time', 'math', 'compare', 'gate',
 	'loop', 'timer', 'distance', 'proximity', 'onclick', 'counter', // 134
 	'maprange', 'select', // 4.6
@@ -3687,7 +3881,11 @@ function logicNow() {
  * @param {any} [other] 36 X6: a contact's other body @param {boolean} [received] @param {string|null} [from] the sender
  * @param {boolean} [held] 2.0-int: a held-key re-stamp (never a new press for a behaviour input)
  */
-export function applyNodeTrigger(nodeId, t, replicate = true, sourceHandle = null, at = null, other = undefined, received = false, from = null, held = false) {
+export function applyNodeTrigger(nodeId, t, replicate = true, sourceHandle = null, at = null, other = undefined, received = false, from = null, held = false, obj = undefined) {
+	// 102b-flows: WHICH watched object fired (a received `obj`, or this peer's own fire via noteFired)
+	if (received && typeof obj === 'string' && obj && typeof nodeId === 'string') recordFired(nodeId, obj);
+	const firedObj = !received && freshFired && freshFired.id === nodeId ? freshFired.uuid : null;
+	if (!received) freshFired = null;
 	// 2.0-int: a held-key re-stamp is marked so a behaviour input never reads it as a new press
 	if (held && typeof nodeId === 'string') heldStamps.set(nodeId, t);
 	// 36 X6: a contact's other body, received with the stamp (see contactOthers)
@@ -3720,7 +3918,10 @@ export function applyNodeTrigger(nodeId, t, replicate = true, sourceHandle = nul
 	if (replicate) {
 		/** @type {any} */
 		const peer = get(peers);
-		if (peer) peer.send(held ? { type: 'nodetrigger', id: nodeId, t, held: 1 } : { type: 'nodetrigger', id: nodeId, t });
+		/** @type {any} */
+		const msg = held ? { type: 'nodetrigger', id: nodeId, t, held: 1 } : { type: 'nodetrigger', id: nodeId, t };
+		if (firedObj) msg.obj = firedObj; // 102b-flows: additive, only when something listens for it
+		if (peer) peer.send(msg);
 	}
 }
 
@@ -3838,7 +4039,7 @@ function reachesObjectSelector(startId, uuid) {
 			const target = nodeById(nodes, edge.target);
 			// an Object Selector is a sink — check its target, don't traverse past it
 			if (target?.type === 'objectselector') {
-				if (target.data?.selected === uuid || (from && target.data?.selected === from)) return true;
+				if (selectorHas(target, uuid) || (from && selectorHas(target, from))) return true; // 102b-flows: or a member of its set
 				continue;
 			}
 			seen.add(edge.target);
@@ -3860,6 +4061,7 @@ export function fireAnimFinished(/** @type {string} */ uuid) {
 	nodes.forEach((node) => {
 		if (node.type !== 'animfinished') return;
 		if (!reachesObjectSelector(node.id, uuid) && implicitOwnerOf(node) !== uuid) return;
+		noteFired(node, uuid); // 102b-flows: local on every peer, like the pulse
 		applyNodeTrigger(node.id, syncedNow(), false);
 	});
 }
@@ -3879,6 +4081,7 @@ export function fireAnimMarker(uuid, name) {
 		const wanted = String(node.data?.name ?? '').trim();
 		if (wanted && wanted.toLowerCase() !== String(name).trim().toLowerCase()) return;
 		if (!reachesObjectSelector(node.id, uuid) && implicitOwnerOf(node) !== uuid) return;
+		noteFired(node, uuid); // 102b-flows
 		applyNodeTrigger(node.id, syncedNow(), false);
 	});
 }
@@ -3981,6 +4184,7 @@ export function fireObjectClick(uuid) {
 		// H1: an unwired OnClick inside the clicked object's own graph also fires
 		if (reachesObjectSelector(node.id, uuid) || implicitOwnerOf(node) === uuid) {
 			noteCheck(node.id, { who: objectNameOf(uuid) ?? 'an object', fired: true }); // 78 F26
+			noteFired(node, uuid); // 102b-flows
 			// 21-G4: a perPlayer On Click keeps its pulse LOCAL — that one bit is the
 			// whole per-player collectible (see replicatesPulse)
 			applyNodeTrigger(node.id, syncedNow(), replicatesPulse(node));
@@ -4002,6 +4206,7 @@ export function fireObjectGrab(uuid) {
 	nodes.forEach((node) => {
 		if (node.type !== 'ongrab') return;
 		if (reachesObjectSelector(node.id, uuid) || implicitOwnerOf(node) === uuid) {
+			noteFired(node, uuid); // 102b-flows
 			applyNodeTrigger(node.id, syncedNow(), replicatesPulse(node));
 			fired++;
 		}
@@ -4018,15 +4223,17 @@ export function fireObjectGrab(uuid) {
 
 /** node id -> the last time it fired (its cooldown) @type {Map<string, number>} */
 const hoverFiredAt = new Map();
-/** @type {{nodes: any, edges: any, set: Set<string>}} */
-let hoverTargetCache = { nodes: null, edges: null, set: new Set() };
+/** @type {{nodes: any, edges: any, set: Set<string>, epoch: number}} */
+let hoverTargetCache = { nodes: null, edges: null, set: new Set(), epoch: -1 };
 let hoverInputStarted = false;
 
 /** the objects some On Hover node watches (its owner, or the Object Selectors it reaches) @returns {Set<string>} */
 export function hoverTargetUuids() {
-	if (hoverTargetCache.nodes === nodes && hoverTargetCache.edges === edges) return hoverTargetCache.set;
+	if (hoverTargetCache.nodes === nodes && hoverTargetCache.edges === edges && (hoverTargetCache.epoch === -1 || hoverTargetCache.epoch === selectorEpoch))
+		return hoverTargetCache.set;
 	/** @type {Set<string>} */
 	const set = new Set();
+	let dyn = false;
 	for (const node of nodes) {
 		// 78-int (85 Q2 / Q7): an unwired Highlight glows under THIS person's pointer — the same
 		// sampler watches its object, and publishes what the mouse / tap is over into hoverState
@@ -4044,13 +4251,18 @@ export function hoverTargetUuids() {
 				const target = nodeById(nodes, edge.target);
 				seen.add(edge.target);
 				if (target?.type === 'objectselector') {
+					if (isManySelector(target.data)) {
+						dyn = true; // 102b-flows: a set follows the scene, so this cache lasts one tick
+						for (const u of selectorTargets(target)) set.add(u);
+						continue;
+					}
 					const sel = target.data?.selected;
 					if (sel && sel !== '-None-' && !muted.includes(sel)) set.add(sel);
 				} else stack.push(edge.target);
 			}
 		}
 	}
-	hoverTargetCache = { nodes, edges, set };
+	hoverTargetCache = { nodes, edges, set, epoch: dyn ? selectorEpoch : -1 };
 	if (set.size && !hoverInputStarted) {
 		hoverInputStarted = true;
 		// primed: hoverInput imports this module (the vrGameInput shape)
@@ -4113,6 +4325,7 @@ export function fireObjectHover(uuid, phase) {
 		}
 		if (phase !== 'over' || !lastCheck(node.id)?.fired) noteCheck(node.id, { who, fired: true });
 		hoverFiredAt.set(node.id, now);
+		noteFired(node, uuid); // 102b-flows
 		applyNodeTrigger(node.id, now, (data.who ?? 'anyone') === 'me' ? false : replicatesPulse(node));
 		fired++;
 	}
@@ -4140,8 +4353,11 @@ function watchedObjectsOf(node) {
 			seen.add(edge.target);
 			const target = nodeById(nodes, edge.target);
 			if (target?.type === 'objectselector') {
-				const sel = target.data?.selected;
-				if (sel && sel !== '-None-') set.add(sel);
+				if (isManySelector(target.data)) for (const u of selectorTargets(target)) set.add(u); // 102b-flows
+				else {
+					const sel = target.data?.selected;
+					if (sel && sel !== '-None-') set.add(sel);
+				}
 			} else stack.push(edge.target);
 		}
 	}
@@ -4475,7 +4691,7 @@ export function fireObjectImpact(uuid, down, otherUuid = '', speed = down, conta
 		if (reachesObjectSelector(node.id, uuid) || implicitOwnerOf(node) === uuid) {
 			// 102 M3: where it touched, for a Stamp Decal behind this node (initiator-local)
 			if (contact) contactPlaces.set(node.id, { point: contact.point, normal: contact.normal, other: otherUuid });
-			fireContact(node, otherUuid);
+			fireContact(node, otherUuid, uuid);
 		}
 	});
 }
@@ -4527,6 +4743,7 @@ export function fireObjectHit(hit, local) {
 		if (who === 'me' && !byMe) return;
 		if (who === 'others' && byMe) return;
 		hitInfo.set(node.id, { speed, byMe, at: hit.at });
+		noteFired(node, hit.uuid); // 102b-flows: every peer applies the same hit, so each records it
 		applyNodeTrigger(node.id, stamp, false);
 		fired++;
 	});
@@ -4559,6 +4776,7 @@ export function fireObjectRest(uuid, resting) {
 		const data = resolveInputs(node, nodes, edges, syncedNow(), ctx);
 		if (resting < num(data.seconds ?? 0.5)) return;
 		restFired.set(key, true);
+		noteFired(node, uuid); // 102b-flows
 		applyNodeTrigger(node.id, syncedNow(), replicatesPulse(node));
 	});
 }
@@ -4630,7 +4848,7 @@ function fireSensorEdge(type, uuid, otherUuid) {
 			return;
 		}
 		noteCheck(node.id, { who, fired: true });
-		fireContact(node, other);
+		fireContact(node, other, uuid);
 	});
 }
 
@@ -4721,6 +4939,95 @@ function tweenStamps(node, ctx, restDir = 0) {
 		amountWired: wired('amount'),
 		anyWired: wired('trigger') || wired('back') || wired('toggle') || openWired || onWired
 	};
+}
+
+// --- 65-servo: Set Joint Target / Joint Reached Target -------------------------------------------
+
+/**
+ * The servo a node names: its number in the object's stack (1 = the first constraint), its id, or
+ * empty = the first servo. @param {any} list @param {any} pick
+ */
+function pickServo(list, pick) {
+	if (!Array.isArray(list)) return null;
+	const want = String(pick ?? '').trim();
+	const n = Number(want);
+	const c = !want ? list.find((/** @type {any} */ x) => x?.kind === 'servo') : Number.isInteger(n) && n >= 1 ? list[n - 1] : list.find((/** @type {any} */ x) => x?.id === want);
+	return c && c.kind === 'servo' && typeof c.id === 'string' ? c : null;
+}
+
+/** a trigger stamp (synced seconds of the session day) as session ms, the same number on every peer @param {number} stamp */
+function sessionMsOfStamp(stamp) {
+	const now = sessionNow();
+	if (!synced) return Math.round(now - (syncedNow() - stamp) * 1000);
+	let at = Math.floor(now / 86400000) * 86400000 + stamp * 1000;
+	if (at - now > 43200000) at -= 86400000;
+	else if (now - at > 43200000) at += 86400000;
+	return Math.round(at);
+}
+
+/** (node|object) -> the command a Set Joint Target holds: its goal, speed and start @type {Map<string, {stamp: number | null, value: number, speed: number | undefined, at: number}>} */
+const jointLatches = new Map();
+
+/**
+ * What a Set Joint Target commands this frame. A wired trigger latches the value at its newest stamp
+ * (the move starts AT the stamp, so peers agree to the frame); never pulsed = no command (the servo
+ * keeps its own goal). Unwired, a changed value starts a move when this peer sees it.
+ * @param {any} anim @param {string} uuid @param {any} data @param {any} ctx
+ */
+function jointCommand(anim, uuid, data, ctx) {
+	const value = Number(data.value);
+	if (!Number.isFinite(value)) return null;
+	const speed = Number(data.speed) > 0 ? Number(data.speed) : undefined;
+	const key = anim.id + '|' + uuid;
+	let held = jointLatches.get(key);
+	if (edgesInto(edges, anim.id).some((/** @type {any} */ e) => e.targetHandle === 'trigger')) {
+		const stamp = freshStamp(anim, handleStamp(anim, 'trigger', ctx));
+		if (stamp === null) return null;
+		if (!held || held.stamp !== stamp) jointLatches.set(key, (held = { stamp, value, speed, at: sessionMsOfStamp(stamp) }));
+	} else if (!held || held.stamp !== null || Math.abs(held.value - value) > 1e-9 || held.speed !== speed) {
+		jointLatches.set(key, (held = { stamp: null, value, speed, at: Math.round(sessionNow()) }));
+	}
+	return { value: held.value, at: held.at, ...(held.speed ? { speed: held.speed } : {}) };
+}
+
+/** (node|object|servo) -> the arrival we last saw (fired or seeded) @type {Map<string, number>} */
+const jointArrivals = new Map();
+
+/**
+ * Joint Reached Target: a pulse when a servo's move ends, stamped with its ARRIVAL time (every peer
+ * derives the same one). First sight seeds a move that already ended, so a load or a join fires
+ * nothing for history.
+ */
+function updateJointReached() {
+	const reach = nodes.filter((/** @type {any} */ n) => n.type === 'jointreached');
+	if (!reach.length) {
+		if (jointArrivals.size) jointArrivals.clear();
+		if (jointLatches.size) for (const key of [...jointLatches.keys()]) if (!nodeById(nodes, key.split('|')[0])) jointLatches.delete(key);
+		return;
+	}
+	const servos = servoOwners();
+	if (!servos.length) return;
+	const now = sessionNow();
+	for (const node of reach) {
+		const pick = String(node.data?.constraint ?? '').trim();
+		const owner = implicitOwnerOf(node);
+		for (const { uuid, id, index } of servos) {
+			if (pick && pick !== id && Number(pick) !== index + 1) continue;
+			if (owner !== uuid && !reachesObjectSelector(node.id, uuid)) continue;
+			const st = servoStatus(uuid, id, now);
+			if (!st) continue;
+			const key = node.id + '|' + uuid + '|' + id;
+			const seen = jointArrivals.get(key);
+			if (seen === undefined) {
+				jointArrivals.set(key, st.moving ? -Infinity : st.arrive);
+				continue;
+			}
+			if (st.moving || st.arrive <= seen) continue;
+			jointArrivals.set(key, st.arrive);
+			noteFired(node, uuid);
+			applyNodeTrigger(node.id, stampFromWallClock(st.arrive), false);
+		}
+	}
 }
 
 /** @param {any} object @param {any} base @param {any} anim @param {number} time @param {any} ctx */
@@ -4948,6 +5255,18 @@ function applyAnimation(object, base, anim, time, ctx) {
 		if (target) object.lookAt(target);
 	} else if (anim.type === 'camerarig') {
 		applyCameraRig(object, anim, data);
+	} else if (anim.type === 'follow2d') {
+		// 64-2d: Camera Follow 2D (the maths lives in the lazy sprite chunk)
+		if (!object?.userData?.camera) {
+			if (!cameraRigWarned.has(anim.id)) {
+				cameraRigWarned.add(anim.id);
+				showToast('Camera Follow 2D moves camera objects only — wire it into an Object Selector that picks a camera.');
+			}
+		} else {
+			const runtime = sprite2dRuntime();
+			if (runtime) runtime.applyFollow2d(object, anim.id, data, sceneObjects);
+			else void loadSprite2dRuntime();
+		}
 	} else if (anim.type === 'setcolor') {
 		// drive the material color from a color input, LOCAL per peer (no spam) — 134
 		if (object.material?.color && typeof data.color === 'string') object.material.color.set(data.color);
@@ -5007,6 +5326,24 @@ function applyAnimation(object, base, anim, time, ctx) {
 				} else if (typeof data.target === 'string' && data.target) setConstraintOverride(object.uuid, c.id, { target: { uuid: data.target } });
 			}
 		}
+	} else if (anim.type === 'walkonlegs') {
+		// 65: the object's walk (its first `walk` constraint) on / off, pace and stepping mode, LOCAL per peer and refreshed
+		// every frame like the two above (off = weight 0: the legs rest); no message (the graph replicates)
+		const list = object.userData?.constraints;
+		const c = Array.isArray(list) ? list.find((/** @type {any} */ x) => x?.kind === 'walk') : null;
+		if (c && typeof c.id === 'string') {
+			const pace = Number(data.pace);
+			setConstraintOverride(object.uuid, c.id, {
+				weight: data.on === false || data.on === 0 ? 0 : 1,
+				walk: { ...(Number.isFinite(pace) && pace > 0 ? { pace } : {}), ...(data.mode === 'distance' || data.mode === 'clock' ? { mode: data.mode } : {}) }
+			});
+		}
+	} else if (anim.type === 'jointtarget') {
+		// 65-servo: a servo's FLOW command (rig/servoCore), LOCAL on every peer from the replicated
+		// graph and re-asserted every frame (the same command again changes nothing); no message
+		const c = pickServo(object.userData?.constraints, data.constraint);
+		const cmd = c ? jointCommand(anim, object.uuid, data, ctx) : null;
+		if (c && cmd) setServoCommand(object.uuid, c.id, cmd);
 	} else if (anim.type === 'setuniform') {
 		// SH7: drive a shader-graph uniform from a behaviour graph. LOCAL per peer, exactly
 		// like setcolor above: the VALUE arrives through the flow graph, which is already
@@ -5015,7 +5352,15 @@ function applyAnimation(object, base, anim, time, ctx) {
 		const name = typeof data.uniform === 'string' ? data.uniform.trim() : '';
 		if (name && shaderRef?.shaderUniform) {
 			// 102b-papercuts: a vecN slot now takes a vector or a colour too (uniformWrite.js)
-			writeUniformSlot(shaderRef.shaderUniform(object.uuid, name), data);
+			// 105-slot-shaders: `slot` (index, id or name) = that material slot's shader; empty = every slot of
+			// the object that has the uniform (a single-material object: its one shader, as before)
+			const slot = typeof data.slot === 'string' ? data.slot.trim() : data.slot;
+			if (slot !== undefined && slot !== null && slot !== '' && shaderRef.slotIdFor) {
+				const id = shaderRef.slotIdFor(object, slot);
+				if (id) writeUniformSlot(shaderRef.shaderUniform(object.uuid, name, id), data);
+			} else if (shaderRef.shaderUniformsOf) {
+				for (const record of shaderRef.shaderUniformsOf(object.uuid, name)) writeUniformSlot(record, data);
+			} else writeUniformSlot(shaderRef.shaderUniform(object.uuid, name), data);
 		}
 	}
 }
@@ -5101,6 +5446,8 @@ function pruneCameraRigs(/** @type {Map<string, any>} */ active) {
 		const [id, uuid] = key.split('|');
 		if (!(active.get(uuid) ?? []).some((/** @type {any} */ a) => a.id === id && a.type === 'camerarig')) cameraRigState.delete(key);
 	}
+	// 64-2d: the same for Camera Follow 2D
+	sprite2dRuntime()?.pruneFollow2d((/** @type {string} */ id, /** @type {string} */ uuid) => (active.get(uuid) ?? []).some((/** @type {any} */ a) => a.id === id && a.type === 'follow2d'));
 }
 
 /**
@@ -5411,6 +5758,22 @@ function debugTickBegin(liveTime) {
 	if (!viewTriggers) lastLiveTime = liveTime;
 }
 
+/** 102b-flows: the debugger's line for a set — null for every node that touches no many-target selector @param {any} node */
+function debugSetText(node) {
+	const name = (/** @type {string} */ u) => objectNameOf(u);
+	const core = selectorCoreNow();
+	/** @param {string[]} list */
+	const say = (list) => (core ? core.describeSet(list, name, 6) : list.length + ' objects');
+	if (node.type === 'objectselector') return isManySelector(node.data) ? 'Resolves to ' + say([...selectorTargets(node)]) : null;
+	const sels = manySelectorsReached(node.id);
+	if (!sels.length) return null;
+	/** @type {Set<string>} */
+	const all = new Set();
+	for (const id of sels) for (const u of selectorTargets(nodeById(nodes, id))) all.add(u);
+	const fired = firedObjects.get(node.id);
+	return 'Acts on ' + say([...all]) + (fired ? ' · fired last for ' + (objectNameOf(fired) ?? 'an object') : '');
+}
+
 /** a node's name as the panel shows it @param {any} node */
 function debugLabel(node) {
 	if (!node) return '?';
@@ -5501,7 +5864,9 @@ function publishDebug(time, ctx, now) {
 	const eventless = !!focus && outputType(focus.type) !== 'event' && !SCHEDULED_TYPES.includes(focus.type) && !inputs.some((r) => r.kind === 'event');
 	// 78 F26: a trigger node says when it was last checked and what blocks it
 	const why = focus && WHY_TYPES.has(focus.type) ? whySentence(lastCheck(focus.id), standingWhy(focus, time, ctx)) : null;
-	debugValues.set({ focus: focus ? { id: focus.id, label: debugLabel(focus), type: focus.type, eventless, why } : null, inputs, outputs, watches });
+	// 102b-flows: a many-target selector says what it resolves to; a node wired into one, what it acts on
+	const set = focus ? debugSetText(focus) : null;
+	debugValues.set({ focus: focus ? { id: focus.id, label: debugLabel(focus), type: focus.type, eventless, why, ...(set ? { set } : {}) } : null, inputs, outputs, watches });
 }
 
 /** test/debug view of the runtime half */
@@ -5539,6 +5904,7 @@ function runTick(now) {
 	}
 	if (now - lastRunAt < 3) return;
 	lastRunAt = now;
+	selectorEpoch++; // 102b-flows: many-target selector sets re-resolve once this tick
 	// wall clock (wrapped daily to keep float noise low) -> same phase on every peer
 	// 21-E5: POLL THE GAMEPAD FIRST, ahead of runtimeCtx(). There is no event for a
 	// stick, so a pad must be polled — and doing it HERE rather than from a loop of
@@ -5620,10 +5986,11 @@ function runTick(now) {
 		edges.forEach((edge) => {
 			const source = nodeById(nodes, edge.source);
 			if (!source || !isEffectNode(source)) return;
-			const uuid = targetUuidOf(edge);
-			if (!uuid) return;
-			if (!active.has(uuid)) active.set(uuid, []);
-			active.get(uuid).push(source);
+			// 102b-flows: a many-target selector fans the effect out over its whole set
+			for (const uuid of targetUuidsOf(edge)) {
+				if (!active.has(uuid)) active.set(uuid, []);
+				active.get(uuid).push(source);
+			}
 		});
 		// 2.0-n3b (G27): a Collect with "Hide when collected" hides its pickup while it is taken — a Visibility
 		// effect fed by "Pickup available?", so the restore loop hands the object back outside play and when
@@ -5669,6 +6036,18 @@ function runTick(now) {
 			});
 			return;
 		}
+		// 65-servo: an object driven ONLY by constraint effects (Set Constraint Weight / Target, Set Joint
+		// Target) gets no flow base: those write no pose, and the constraint runtime keeps the authored pose
+		// itself. A flow base captured while the object stood posed would be put back by every park, so a
+		// save or a GLTF export carried the constrained pose as authored.
+		if (anims.every((/** @type {any} */ a) => CONSTRAINT_EFFECTS.has(a.type))) {
+			if (baseState.has(uuid)) {
+				restoreBase(object, /** @type {any} */ (baseState.get(uuid)));
+				baseState.delete(uuid);
+			}
+			anims.forEach((/** @type {any} */ anim) => applyAnimation(object, null, anim, effectTime(time), ctx));
+			return;
+		}
 		if (!baseState.has(uuid)) baseState.set(uuid, captureBase(object));
 		const base = baseState.get(uuid);
 		// reset to base, then let each animation add its offset
@@ -5711,17 +6090,15 @@ function runTick(now) {
 	edges.forEach((edge) => {
 		const source = nodeById(nodes, edge.source);
 		if (source?.type !== 'sound') return;
-		const uuid = targetUuidOf(edge);
 		// resolve input-driven volume/radius (133) without touching soundRuntime
 		// 21-E4: `trigger` rides the pair as the STAMP, not as the pulse's 0/1 value -
 		// soundRuntime plays one shot per NEW stamp, and a pulse is high for ~0.3s, which
 		// at 60fps is eighteen copies of the same sound.
-		if (uuid)
-			soundPairs.push({
-				node: { ...source, data: resolveInputs(source, nodes, edges, time, ctx) },
-				uuid,
-				trigger: triggerStampFor(source.id, ctx)
-			});
+		/** @type {any[]} */
+		const made = [];
+		pushSelectorPairs(made, edge, source, () => resolveInputs(source, nodes, edges, time, ctx), { trigger: triggerStampFor(source.id, ctx) });
+		// 102b-flows: soundRuntime keys a voice by node.id — a set member's copy gets its own voice
+		for (const pair of made) soundPairs.push(pair.key ? { node: { ...pair.node, id: pair.key }, uuid: pair.uuid, trigger: pair.trigger } : pair);
 	});
 	// H1: sound nodes in object graphs attach to their owner when unwired
 	nodes.forEach((node) => {
@@ -5744,8 +6121,11 @@ function runTick(now) {
 	edges.forEach((edge) => {
 		const source = nodeById(nodes, edge.source);
 		if (source?.type !== 'particle') return;
-		const uuid = targetUuidOf(edge);
-		if (uuid) particlePairs.push({ node: { ...source, data: resolveInputs(source, nodes, edges, time, ctx) }, uuid });
+		/** @type {any[]} */
+		const made = [];
+		pushSelectorPairs(made, edge, source, () => resolveInputs(source, nodes, edges, time, ctx));
+		// 102b-flows: particleRuntime keys an emitter by node.id — a member's copy gets its own
+		for (const pair of made) particlePairs.push(pair.key ? { node: { ...pair.node, id: pair.key }, uuid: pair.uuid } : pair);
 	});
 	nodes.forEach((node) => {
 		if (node.type !== 'particle') return;
@@ -5761,8 +6141,7 @@ function runTick(now) {
 	edges.forEach((edge) => {
 		const source = nodeById(nodes, edge.source);
 		if (source?.type !== 'playanim') return;
-		const uuid = targetUuidOf(edge);
-		if (uuid) animPairs.push({ node: { ...source, data: resolveInputs(source, nodes, edges, time, ctx) }, uuid });
+		pushSelectorPairs(animPairs, edge, source, () => resolveInputs(source, nodes, edges, time, ctx));
 	});
 	nodes.forEach((node) => {
 		if (node.type !== 'playanim') return;
@@ -5776,8 +6155,7 @@ function runTick(now) {
 	edges.forEach((edge) => {
 		const source = nodeById(nodes, edge.source);
 		if (source?.type !== 'setexpression') return;
-		const uuid = targetUuidOf(edge);
-		if (uuid) exprPairs.push({ node: { ...source, data: resolveInputs(source, nodes, edges, time, ctx) }, uuid });
+		pushSelectorPairs(exprPairs, edge, source, () => resolveInputs(source, nodes, edges, time, ctx));
 	});
 	nodes.forEach((node) => {
 		if (node.type !== 'setexpression') return;
@@ -5793,8 +6171,7 @@ function runTick(now) {
 	edges.forEach((edge) => {
 		const source = nodeById(nodes, edge.source);
 		if (source?.type !== 'blendspeed') return;
-		const uuid = targetUuidOf(edge);
-		if (uuid) blendPairs.push({ node: { ...source, data: resolveInputs(source, nodes, edges, time, ctx) }, uuid, wired: speedWired(source.id) });
+		pushSelectorPairs(blendPairs, edge, source, () => resolveInputs(source, nodes, edges, time, ctx), { wired: speedWired(source.id) });
 	});
 	nodes.forEach((node) => {
 		if (node.type !== 'blendspeed') return;
@@ -5811,8 +6188,7 @@ function runTick(now) {
 	edges.forEach((edge) => {
 		const source = nodeById(nodes, edge.source);
 		if (source?.type !== 'ambientanimal' || source.data?.clips === false) return;
-		const uuid = targetUuidOf(edge);
-		if (uuid) ambientClips(source, uuid);
+		for (const uuid of targetUuidsOf(edge)) ambientClips(source, uuid);
 	});
 	nodes.forEach((node) => {
 		if (node.type !== 'ambientanimal' || node.data?.clips === false) return;
@@ -5828,8 +6204,7 @@ function runTick(now) {
 	edges.forEach((edge) => {
 		const source = nodeById(nodes, edge.source);
 		if (source?.type !== 'setanimparam') return;
-		const uuid = targetUuidOf(edge);
-		if (uuid) paramPairs.push({ node: { ...source, data: resolveInputs(source, nodes, edges, time, ctx) }, uuid, triggered: triggerWired(source.id) });
+		pushSelectorPairs(paramPairs, edge, source, () => resolveInputs(source, nodes, edges, time, ctx), { triggered: triggerWired(source.id) });
 	});
 	nodes.forEach((node) => {
 		if (node.type === 'onanimstate' && !animGraphRef) primeAnimGraph();
@@ -5845,8 +6220,7 @@ function runTick(now) {
 	edges.forEach((edge) => {
 		const source = nodeById(nodes, edge.source);
 		if (source?.type !== 'attachsocket') return;
-		const uuid = targetUuidOf(edge);
-		if (uuid) attachPairs.push({ node: { ...source, data: resolveInputs(source, nodes, edges, time, ctx) }, uuid });
+		pushSelectorPairs(attachPairs, edge, source, () => resolveInputs(source, nodes, edges, time, ctx));
 	});
 	nodes.forEach((node) => {
 		if (node.type !== 'attachsocket') return;
@@ -5867,9 +6241,7 @@ function runTick(now) {
 	edges.forEach((edge) => {
 		const source = nodeById(nodes, edge.source);
 		if (!source || !PHYSICS_ACTIONS.includes(source.type)) return;
-		const uuid = targetUuidOf(edge);
-		if (uuid)
-			physicsPairs.push({ node: { ...source, data: resolveInputs(source, nodes, edges, ownTime, ownCtx) }, uuid });
+		pushSelectorPairs(physicsPairs, edge, source, () => resolveInputs(source, nodes, edges, ownTime, ownCtx));
 	});
 	nodes.forEach((node) => {
 		if (!PHYSICS_ACTIONS.includes(node.type)) return;
@@ -5899,6 +6271,7 @@ function runTick(now) {
 	// the same replicated trigger stamps, so every peer takes the same decisions.
 	updateGameNodes(time, ctx);
 	updatePlayEdgeNodes(time, ctx); // 78 F13: On Play start / stop
+	if (!paused) updateJointReached(); // 65-servo: a servo finished its move (derived on every peer)
 	updateDialogueNodes(time, ctx); // 92-dialogue GC6 (lazy)
 	hoverTargetUuids(); // 78 F2: cached on the graph; starts the hover input the first time one is watched
 	// 48 D1: the kit and the behaviours keep their own (live) clocks through a debugger pause, and
@@ -6127,7 +6500,10 @@ function safeRunTick(now) {
 			showInfoToast(
 				'flow-paused',
 				'Flow runtime paused after repeated errors. Your scene is intact; fix the node and resume.',
-				[{ label: 'Resume', action: () => resumeFlowRuntime() }]
+				[{ label: 'Resume', action: () => resumeFlowRuntime() }],
+				undefined,
+				undefined,
+				{ play: 'triangle-alert' } // mac-play-notices: a script error that stopped the game, seen in Play
 			);
 		}
 		return false;
@@ -6240,11 +6616,17 @@ export function startFlowRuntime() {
 	import('./scenePost').then((m) => (postRef = m));
 	import('./cameraPreview').then((m) => (previewRef = m));
 	import('./animatedImports').then((m) => (animImportsRef = m));
+	// 64-2d: flipbook events + ends pulse the Animation Marker / Animation Finished nodes (once the
+	// sprite chunk loads — it loads only for a scene that holds a sprite)
+	onSprite2dRuntime((m) => m.setSpriteEventSink({ marker: fireAnimMarker, finished: fireAnimFinished }));
 	// 21-E6: possess, for the Possess Object / Camera Follow nodes (see the TDZ note
 	// beside its ref above)
 	import('./possess').then((m) => (possessRef = m));
 	// 21-F4: the travel node's loader + the allplayers verdict channel
-	import('./levels').then((m) => (levelsRef = m));
+	import('./levels').then((m) => {
+		levelsRef = m;
+		setScriptSceneName(() => String(get(m.currentLevel)?.name ?? '')); // mac-play-notices-2: a script error's source line
+	});
 	// 24-A A2: the knock's hit feed drives On Hit. PRIMED for the same reason as physics:
 	// knock.js imports physics, which imports this module.
 	import('./knock').then((m) => m.registerHitListener((hit, local) => fireObjectHit(hit, local)));
@@ -6255,16 +6637,22 @@ export function startFlowRuntime() {
 	installKitNodes(); // 34 R2: the kit nodes' outputs and named inputs, declared once
 	// 34 R2 (kit-entities): draw the kit's entities, give the movers the scene (primed: three + stores)
 	import('./kit/entityApp.js').then((m) => m.startKitEntities()).catch(() => {});
-	// 34 R3 (D1): behaviour nodes load + tick (primed: the module loader reaches the SDK)
-	import('./behaviours/app.js')
-		.then((m) => {
-			behavioursRef = m;
-			// 36 (U10): `this.emit(name)` = a replicated pulse on the node's output `name`
-			m.setBehaviourEmitter?.((/** @type {string} */ id, /** @type {string} */ name) => applyNodeTrigger(id + '#' + name, syncedNow(), true));
-			m.startBehaviours();
-		})
-		.catch((error) => console.warn('behaviours failed to start', error));
+	// 34 R3 (D1): behaviour nodes load + tick (primed: the module loader reaches the SDK).
+	// 102-boot-diet: app.js (and its analyzer, acorn) loads when a graph first holds a behaviour node,
+	// a `bhv` message arrives or the AI layer loads (behaviours/load.js); this is what runs once it is in
+	// a module's engine piece may not shadow a kit piece: reserved at start, as startBehaviours did when it
+	// ran at every boot (it still re-reserves the same names when behaviours load)
+	reserveEngineNames(kit.specs().map((/** @type {any} */ s) => s.piece));
+	onBehavioursLoad((m) => {
+		behavioursRef = m;
+		// 36 (U10): `this.emit(name)` = a replicated pulse on the node's output `name`
+		m.setBehaviourEmitter?.((/** @type {string} */ id, /** @type {string} */ name) => applyNodeTrigger(id + '#' + name, syncedNow(), true));
+		m.startBehaviours();
+	});
 	flowGraphs.subscribe(() => {
+		// 102-boot-diet: the graph watch is the scene loader's moment (a load, a joiner's node sync, a node
+		// added by hand), so the behaviours chunk is fetched while the rest of the scene is still arriving
+		if (!behavioursRef && hasBehaviourNode(allNodes())) loadBehaviours();
 		// 36 U11: muted nodes and the editor-only kinds (group, note) are not evaluated; 55 Q1: nor dormant graphs
 		rebuildRuntimeGraph();
 		applyColors();
@@ -6330,6 +6718,10 @@ const RT = {
 	handleStamp,
 	hashString,
 	hitInfo,
+	firedObjectOf, // 102b-flows
+	selectorFiredBy, // 102b-flows
+	selectorTargets, // 102b-flows
+	isManySelector, // 102b-flows
 	hudOptionsOf,
 	hudTimerRemaining,
 	hudValueOf,

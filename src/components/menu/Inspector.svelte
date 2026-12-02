@@ -1,7 +1,16 @@
+<script module>
+	// 105-slots: the slot list (SlotList.svelte, shared with the UV editor) is lazy — not in the boot's static closure,
+	// no modulepreload — and WARMED right after this module loads, so the Materials pane has it the moment it opens
+	// (measured: an idle-time warm still lost the race on a loaded box, and the UV suites read the rows at once).
+	// 102-boot-diet-3: moved here from UvEditor.svelte, which is lazy now (this module is still in the boot).
+	if (typeof window !== 'undefined') setTimeout(() => import('./SlotList.svelte').catch(() => {}), 0);
+</script>
+
 <script>
 	import { mapPreviewUrl } from '$lib/loadGuard.js';
 	import Icon from '../ui/Icon.svelte';
 	import { showConfirm } from '$lib/confirmDialog.js';
+	import { roving, escapeReverts } from '$lib/keyboardNav'; // mac-keyboard-path (G5): pill rows, Escape in a field
 	// Unified inspector (phase 64): one drawer serves every target — mesh, group,
 	// light (from the selection) and the scene itself ($inspectorKind = 'scene').
 	// Replication messages are byte-identical to the old three panels.
@@ -49,6 +58,7 @@
 	import FlowPathSection from '../sim/FlowPathSection.svelte'; // 36-fb F24
 	import LevelObjectSection from './inspector/LevelObjectSection.svelte'; // 93 LP1/LP3
 	import TextPathSection from './TextPathSection.svelte'; // 64 D2
+	import { offers2dLayer } from '$lib/sprite2d/sprite2dTick.js'; // 64-2d (the sections themselves are lazy)
 	import TextOnPathButton from './TextOnPathButton.svelte'; // 64 D2
 	import PathSection from './inspector/PathSection.svelte'; // 78 F4
 	import FluidTankSection from '../sim/FluidTankSection.svelte'; // 36-sim U2b
@@ -58,7 +68,9 @@
 	import { provideFieldClip, fieldClip, nativeFieldSpec } from '$lib/fieldMenu'; // 43 J3
 	import SheetGrip from '../ui/SheetGrip.svelte';
 	import { saveSheetH } from '$lib/ui/sheetDrag.js';
-	import { phoneSheetMaxH, phoneShellActive } from '$lib/ui/phoneShell.js';
+	import { phoneSheetMaxH, phoneShellActive, phoneShell } from '$lib/ui/phoneShell.js';
+	import { unfoldedPhone } from '$lib/deviceClass.js'; // 103 H11 (Q6): where the Preview pill shows, View links to it
+	import { openPreviewMenu } from '$lib/previewPill.js';
 	import { inspectorSide, sidebarShown, sidebarTabs, memberPlacement, sceneSide, inspectorElementSide, inspectorDual } from '$lib/sidebars'; // 42 I2/I3 + uir-polish E5
 	import Segmented from '../ui/Segmented.svelte';
 	import ParticleMotionRows from '../fx/ParticleMotionRows.svelte';
@@ -67,6 +79,7 @@
 	import { sineIn } from 'svelte/easing';
 	import { applyExplorerImage } from '$lib/explorerDrop';
 	import MaterialMapSlots from './MaterialMapSlots.svelte';
+	import { explorerDropTarget } from '$lib/explorerDropTarget.js';
 	import { explorerItems, explorerFolders, inspectedFile, itemBlob, renameItem, deleteItem, updateItemBytes } from '$lib/explorer';
 	import { decodeMeta } from '$lib/audioEngine';
 	import { openTextEditor, openImagePreview } from '$lib/fileWindows';
@@ -76,8 +89,16 @@
 		switchMaterialType,
 		recordMaterialChange,
 		setObjectColor,
-		setObjectsTexture
+		setObjectsTexture,
+		isMultiMaterial,
+		materialAt,
+		addMaterialSlot
 	} from '$lib/materialsHandler';
+	// 105-slots: the ONE active material slot (shared with the UV editor); the slot list itself is lazy (SlotList.svelte)
+	import { activeMaterialSlot, slotIdsOf, ownMaterialsOf } from '$lib/slotDraw.js';
+	import { linkedOthers, sharedCount } from '$lib/slotDraw.js'; // 105-slots LINK (the boot gate): the colour drag reaches every holder
+	// 105-slots: "Select its faces" / "Assign selected faces" read the Edit Mesh face session (already in the boot)
+	import { faceEditObject, faceEditSelectedTris } from '$lib/faceEditState'; // 102-int-3: the boot half (faceEdit.js is lazy, 102-boot-diet-2)
 	import { recordEntry, beginHistoryBatch, endHistoryBatch, recordTransformSet, registerPendingSeal } from '$lib/history';
 	import { withWireBatch, withWireBatchAsync } from '$lib/wireBatch';
 	import { setObjectFlag, lightStateOf, recordLightChange, sendLight, allMembers } from '$lib/multiEdit';
@@ -114,7 +135,7 @@
 	import { animatedObjects, setAnimationState, restRowsOf } from '$lib/animatedImports';
 	import CharacterSection from './inspector/CharacterSection.svelte';
 	import { captureAutoKey, playheadOf } from '$lib/animationPreview';
-	import { moveObjectToGroup, selectObject, flyTo, setPickThrough } from '$lib/objectActions';
+	import { moveObjectToGroup, selectObject, flyTo, setPickThrough, renameObject } from '$lib/objectActions';
 	import { listPhysicsObjects, enablePhysicsOnSelection, setPhysicsFor, PHYSICS_MATERIALS } from '$lib/physics';
 	import {
 		sceneGravity,
@@ -238,7 +259,7 @@
 		globalCamera,
 		orbitControls,
 		viewMode,
-		showGrid, pokeScene, lockedObjects } from '../../stores/sceneStore';
+		showGrid, pokeScene, lockedObjects, sceneRevision } from '../../stores/sceneStore';
 	// 80a K1: an object another peer holds shows read-only, with who and Request control
 	import { myLocks, holderNow } from '$lib/lockHeld';
 	import { heldReadOnly } from '$lib/ui/heldReadOnly';
@@ -290,8 +311,13 @@
 		// P6: the look's THIRD layer, summarised where the other two live
 		shaderGraphs,
 		SCENE_GRAPH_KEY,
-		shaderDrivenCount
+		shaderDrivenCount,
+		graphKeyForSlot,
+		shaderKeyParts
 	} from '$lib/shaderGraph';
+	// 105 T1: the picker and its leaf are lazy (boot rule) — loaded on the first press
+	/** @param {any} opts */
+	const pickFromExplorer = (opts) => import('$lib/explorerPick.js').then((m) => m.pickFromExplorer(opts));
 
 	/**
 	 * P6 — the material layer's COST, in the same voice as the post stack's
@@ -325,6 +351,15 @@
 	// ($lib/fieldMenu): value-box rows, toggles and choices on their own, the rows this file
 	// draws by hand through the clip specs below, and each Section as a whole.
 	provideFieldClip();
+
+	// mac-keyboard-path (G5): a PILL ROW (a set of ui-chips: presets, steps, modes) is ONE tab stop — the pill
+	// that is on, else the first — and the arrows walk it in visual order (it wraps; Home / End reach the ends).
+	// Enter / Space press the pill, as a click does. A row of distinct COMMANDS (Frame scene · Reset view …) stays
+	// one stop per button. The same shape as Chips.svelte's own rows.
+	const PILLS = { item: '.ui-chip', axis: /** @type {'both'} */ ('both'), wrap: true, selected: '.ins-chip-on' };
+	// mac-keyboard-path-2: each such row is a named `role="group"` (its visible label) and a pill that is ON says so with
+	// `aria-pressed` (the `ins-chip-on` class alone was invisible to a screen reader). A row of presets that APPLY
+	// (a peer's environment presets) has no pressed state, so its pills carry none.
 
 	// B3 (roadmap #13): camera lens presets. Labels use the familiar full-frame
 	// focal-length vocabulary; the value set is three's VERTICAL fov in degrees
@@ -506,10 +541,85 @@
 	});
 	/** 0 when a single object is being edited, else the number of targets */
 	const multiCount = $derived(insTargets.length > 1 ? insTargets.length : 0);
-	/** targets that actually carry a single (non-array) material */
+	/** 105-slots: the primary object wears a SLOT LIST (2+ materials). Then the Material section edits that object
+	 * only, at its ACTIVE slot (every fan below is then exactly one slot), and says so when more is selected. */
+	const primaryMulti = $derived.by(() => {
+		$objectsGroup; // a slot added / removed in place
+		return !isLight && !isGroup && isMultiMaterial($selectedObject) && canEditObject($selectedObject);
+	});
+	/** 105-slots: how many slots the primary has, and the active one clamped into them */
+	const slotTotal = $derived.by(() => {
+		$objectsGroup;
+		return primaryMulti ? $selectedObject.material.length : 1;
+	});
+	const activeSlot = $derived(Math.min(Math.max(0, $activeMaterialSlot), Math.max(slotTotal - 1, 0)));
+	/** targets that actually carry a single (non-array) material — or, 105-slots, the slot-list primary alone */
 	const matTargets = $derived(
-		insTargets.filter((/** @type {any} */ o) => o?.material && !Array.isArray(o.material))
+		primaryMulti
+			? insTargets.filter((/** @type {any} */ o) => o?.uuid === $selectedObject?.uuid)
+			: insTargets.filter((/** @type {any} */ o) => o?.material && !Array.isArray(o.material))
 	);
+	/** 105-slots: the slot a write to `object` goes to (the active slot of a slot list, else 0) @param {any} object */
+	const slotFor = (object) => (isMultiMaterial(object) && object?.uuid === $selectedObject?.uuid ? activeSlot : 0);
+	/** 105-slots: the material a row reads for `object` @param {any} object */
+	const matOf = (object) => materialAt(object, slotFor(object)) ?? {};
+	/** 105-slots: other selected objects the slot-list edits do not reach */
+	const slotOthers = $derived(primaryMulti ? insTargets.length - 1 : 0);
+	/** 105-slots LINK: a ONE-material object whose material is linked to other slots (a slot list shows it per row) */
+	const singleShared = $derived.by(() => {
+		$objectsGroup;
+		const m = !primaryMulti && $selectedObject?.material && !Array.isArray($selectedObject.material) ? $selectedObject.material : null;
+		return m ? sharedCount(m) - 1 : 0;
+	});
+	async function makeSingleUnique() {
+		const uuid = $selectedObject?.uuid;
+		if (!uuid) return;
+		const { makeSlotUnique } = await import('$lib/materialSlots.js');
+		if (makeSlotUnique(uuid, 0)) showToast('This object has its own copy of the material now');
+	}
+	/** 105-slots: faces picked in Edit Mesh on THIS object (what "Assign selected faces" would move) */
+	const pickedFaces = $derived($faceEditObject && $faceEditObject === $selectedObject?.uuid ? $faceEditSelectedTris.length : 0);
+
+	/** 105-slots: the Material section's own ⋯ menu — "Add material slot" on any mesh with a material */
+	function materialSectionMenu() {
+		const object = $selectedObject;
+		if (!object?.isMesh || !object.material || !canEditObject(object)) return [];
+		return [
+			{
+				label: 'Add material slot',
+				testid: 'material-add-slot',
+				action: () => {
+					const index = addMaterialSlot(object.uuid);
+					if (index >= 0) activeMaterialSlot.set(index);
+				}
+			}
+		];
+	}
+	/** 105-slots: open Edit Mesh on the object and select the triangles of slot `index` @param {number} index */
+	async function selectSlotFaces(index) {
+		const uuid = $selectedObject?.uuid;
+		if (!uuid) return;
+		const faceEdit = await import('$lib/faceEdit');
+		if (getStore(faceEdit.faceEditObject) !== uuid) faceEdit.enterFaceEdit(uuid);
+		faceEdit.selectFacesOfSlot(index);
+	}
+	/** 105-slots: the faces picked in Edit Mesh go to slot `index` (the UV editor's assign, 99's commit path) @param {number} index */
+	async function assignFacesToSlot(index) {
+		const uuid = $selectedObject?.uuid;
+		if (!uuid || !pickedFaces) return;
+		const { assignTrisToSlot } = await import('$lib/uvEditor');
+		if (assignTrisToSlot(uuid, getStore(faceEditSelectedTris), index)) {
+			activeMaterialSlot.set(index);
+			showToast(pickedFaces + ' face triangles now use slot ' + (index + 1));
+		}
+	}
+	/** 105-slots: Switch material… — the popover is lazy (SlotSwitch.svelte) @type {{index: number, x: number, y: number} | null} */
+	let slotSwitch = $state(null);
+	/** @param {number} index @param {HTMLElement} anchor */
+	function openSlotSwitch(index, anchor) {
+		const r = anchor?.getBoundingClientRect?.();
+		slotSwitch = { index, x: r ? r.left : 40, y: r ? r.bottom : 120 };
+	}
 	const matCount = $derived(matTargets.length > 1 ? matTargets.length : 0);
 
 	// ---- 23-B4: a device's declared params, fanned over the selection ----------------
@@ -649,15 +759,35 @@
 		);
 	}
 
+	/** 105-slot-shaders: the ACTIVE slot's id on a slot-list primary (the notice and the skip are per slot) */
+	const activeSlotId = $derived.by(() => {
+		$objectsGroup;
+		return primaryMulti ? (slotIdsOf(ownMaterialsOf($selectedObject))[activeSlot] ?? null) : null;
+	});
+	/** is the part of `o` the Material rows edit drawn by a shader? (a slot list: its active slot) @param {any} o */
+	const drivenHere = (o) => (activeSlotId && o?.uuid === $selectedObject?.uuid ? isShaderDriven(o.uuid, activeSlotId) : isShaderDriven(o.uuid));
+	/** the document Detach removes for `o`: the active slot's driver (its own key or the object's), else the
+	 * object's own; null = inherited from the scene default @param {any} o @returns {string | null} */
+	const ownShaderKeyOf = (o) => {
+		if (activeSlotId && o?.uuid === $selectedObject?.uuid) {
+			const key = graphKeyForSlot(o.uuid, activeSlotId);
+			return key && key !== SCENE_GRAPH_KEY ? key : null;
+		}
+		return shaderGraphOf(o.uuid) ? o.uuid : null;
+	};
 	const shaderDriven = $derived.by(() => {
 		$objectsGroup;
-		return matTargets.filter((/** @type {any} */ o) => isShaderDriven(o.uuid));
+		$shaderGraphs;
+		return matTargets.filter((/** @type {any} */ o) => drivenHere(o));
 	});
 	/** the members a material write may still touch */
 	const shaderFree = $derived.by(() => {
 		$objectsGroup;
-		return matTargets.filter((/** @type {any} */ o) => !isShaderDriven(o.uuid));
+		$shaderGraphs;
+		return matTargets.filter((/** @type {any} */ o) => !drivenHere(o));
 	});
+	/** 105-slot-shaders: the active slot is driven by the shader of ALL its slots (Detach then removes that one) */
+	const drivenByAllSlots = $derived(!!activeSlotId && shaderDriven.length === 1 && ownShaderKeyOf(shaderDriven[0]) === $selectedObject?.uuid);
 	const allShaderDriven = $derived(matTargets.length > 0 && shaderFree.length === 0);
 	/**
 	 * Driven members that own their graph — the only ones Detach can honestly act on.
@@ -668,7 +798,7 @@
 	 */
 	const shaderOwn = $derived.by(() => {
 		$objectsGroup;
-		return shaderDriven.filter((/** @type {any} */ o) => !!shaderGraphOf(o.uuid));
+		return shaderDriven.filter((/** @type {any} */ o) => !!ownShaderKeyOf(o));
 	});
 
 	/** Remove the graph these objects own, which is what actually detaches them. */
@@ -679,8 +809,12 @@
 			// deleting the document IS the detach: compileAndApply's no-doc path restores
 			// each target's own material. If a SCENE graph exists it then takes over, which
 			// is the documented own -> scene -> material resolution order.
-			setShaderGraphFor(object.uuid, null);
-			detachFrom(object);
+			// 105-slot-shaders: on a slot list, the ACTIVE slot's driver (its own key, or the all-slots one)
+			const key = ownShaderKeyOf(object) ?? object.uuid;
+			setShaderGraphFor(key, null);
+			const { slot } = shaderKeyParts(key);
+			if (slot) detachFrom(object, slot);
+			else if (!Array.isArray(object.material)) detachFrom(object);
 		}
 		pokeScene();
 		showToast(own.length === 1 ? 'Shader removed from this object' : 'Shader removed from ' + own.length + ' objects');
@@ -1039,8 +1173,10 @@
 	 */
 	const material = $derived.by(() => {
 		$objectsGroup; // in-place material edits poke this store
-		const m =
-			!isLight && !isGroup && $selectedObject?.material && !Array.isArray($selectedObject.material)
+		// 105-slots: a slot list shows its ACTIVE slot's material (it used to be null, so the section was missing)
+		const m = primaryMulti
+			? materialAt($selectedObject, activeSlot)
+			: !isLight && !isGroup && $selectedObject?.material && !Array.isArray($selectedObject.material)
 				? $selectedObject.material
 				: null;
 		if (!m) return null;
@@ -1173,31 +1309,49 @@
 	// record 600ms after the last input. 17-D1: with a multi-selection the
 	// gesture remembers EVERY target's own starting colour (they may differ) and
 	// seals them into one batch, so undo restores each object's original.
-	/** @type {Map<string,string>|null} */
+	/** 105-slots: keyed `uuid:slot`, with the slot and whether the object is a slot list
+	 * @type {Map<string, {uuid: string, slot: number, multi: boolean, before: string}>|null} */
 	let colorGestureStart = null;
 	/** @type {any} */
 	let colorGestureTimer;
+	/** 105-slots: every (object, slot) one colour drag writes — the targets at their slot, plus every other holder of a
+	 * linked slot among them (a shared material changes everywhere it is used, live) */
+	function colorTargets() {
+		/** @type {{object: any, slot: number}[]} */
+		const out = matTargets.map((/** @type {any} */ object) => ({ object, slot: slotFor(object) }));
+		const seen = new Set(out.map((t) => t.object.uuid + ':' + t.slot));
+		for (const t of [...out])
+			for (const h of linkedOthers(t.object, t.slot)) {
+				const key = h.object.uuid + ':' + h.index;
+				if (!seen.has(key)) seen.add(key), out.push({ object: h.object, slot: h.index });
+			}
+		return out;
+	}
+
 	/** @param {any} hex */
 	function trackColorGesture(hex) {
 		if (colorGestureStart == null) {
 			colorGestureStart = new Map();
-			for (const object of matTargets)
-				colorGestureStart.set(object.uuid, '#' + object.material.color.getHexString());
+			for (const t of colorTargets()) {
+				const m = materialAt(t.object, t.slot);
+				if (m?.color) colorGestureStart.set(t.object.uuid + ':' + t.slot, { uuid: t.object.uuid, slot: t.slot, multi: isMultiMaterial(t.object), before: '#' + m.color.getHexString() });
+			}
 		}
 		clearTimeout(colorGestureTimer);
 		colorGestureTimer = setTimeout(() => {
 			const befores = colorGestureStart;
 			colorGestureStart = null;
 			if (!befores?.size) return;
+			// 105-slots: a slot list's colour is a per-slot materialParam (never the one-material `color` entry)
+			const record = (/** @type {any} */ b) =>
+				b.multi ? recordMaterialChange(b.uuid, 'materialParam', 'color', b.before, hex, b.slot) : recordMaterialChange(b.uuid, 'color', null, b.before, hex);
 			if (befores.size === 1) {
-				const [uuid, before] = [...befores][0];
-				recordMaterialChange(uuid, 'color', null, before, hex);
+				record([...befores.values()][0]);
 				return;
 			}
 			beginHistoryBatch();
 			try {
-				for (const [uuid, before] of befores)
-					recordMaterialChange(uuid, 'color', null, before, hex);
+				for (const b of befores.values()) record(b);
 			} finally {
 				endHistoryBatch(`Colour (${befores.size})`);
 			}
@@ -1206,6 +1360,7 @@
 		// recordMaterialChange, and materialsHandler keys off that single funnel — so
 		// every material edit, present or future, behaves the same way.)
 	}
+
 
 	// ---- replication (identical messages to the retired panels) -------------
 	/** @param {any} object */
@@ -1537,16 +1692,21 @@
 	/** @param {any} patch */
 	function setPhysics(patch) {
 		// shared write path — replicates, records props undo, pokes the collider
-		// viz and live-rebuilds mid-sim colliders (CL-A A2) for EVERY caller
-		fan('Physics', (object) => setPhysicsFor(object.uuid, patch));
+		// viz and live-rebuilds mid-sim colliders (CL-A A2) for EVERY caller.
+		// card G4: a FUNCTION patch is per object (a typed `+=2` on a multi-selection)
+		fan('Physics', (object) => setPhysicsFor(object.uuid, typeof patch === 'function' ? patch(object) : patch));
 		selectedObject.update((v) => v);
 	}
 
-	/** Material parameter → the whole selection (17-D1)
+	/** Material parameter → the whole selection (17-D1); card G4: a FUNCTION value is per
+	 * object (a typed `+=0.1` on a multi-selection reads each member's own number)
 	 * @param {string} key @param {any} value */
 	function setMat(key, value) {
-		fanMat(key, (object) => setMaterialParam(object.uuid, key, value));
+		fanMat(key, (object) => setMaterialParam(object.uuid, key, typeof value === 'function' ? value(object) : value, true, slotFor(object)));
 	}
+	/** card G4: the `onrelative` of a material row — the per-object form of setMat
+	 * @param {string} key @returns {(apply: (old: number) => number) => void} */
+	const matRelative = (key) => (apply) => setMat(key, (/** @type {any} */ o) => apply(Number(matOf(o)[key]) || 0));
 
 	/**
 	 * Textures fan too. The writers are async (read the file, downscale, then
@@ -1580,7 +1740,8 @@
 		if (!uuids.length) return;
 		if (uuids.length > 1) beginHistoryBatch();
 		try {
-			await withWireBatchAsync(() => setObjectsTexture(uuids, file));
+			// 105-slots: a slot-list primary is the only target, at its active slot
+			await withWireBatchAsync(() => setObjectsTexture(uuids, file, primaryMulti ? activeSlot : 0));
 		} finally {
 			if (uuids.length > 1) endHistoryBatch(`Texture (${uuids.length})`);
 		}
@@ -1613,11 +1774,6 @@
 			setPhysicsFor(object.uuid, { freeze: Object.keys(freeze).length ? freeze : null });
 		});
 		selectedObject.update((v) => v);
-	}
-
-	function sendName() {
-		pokeScene(); // refresh the object list
-		$peers.send({ type: 'name', name: $selectedObject.name, uuid: $selectedObject.uuid });
 	}
 
 	/** 37 R1: the render-order SCRUB — previews unrecorded while it runs, then ONE sealed
@@ -1933,6 +2089,7 @@
 	class={'tp-ui ins-shell fixed inset-e-0 top-16 z-(--z-side-panel) w-80 overflow-y-auto overflow-x-hidden touch-pan-y p-4 pt-0' + (bottomRounded ? ' ins-rounded-bl' : '')}
 	use:minimalScroll={{ stickyTop: ':scope > #drawer-label' }}
 	use:fieldClip={nativeFieldSpec}
+	use:escapeReverts
 	id={pane === 'scene' ? 'inspector-scene' : 'inspector'}
 	data-inspector-pane={pane}
 	data-key-scope="panel"
@@ -2097,7 +2254,7 @@
 						{/if}
 						{#each envPeerLists as [peerId, list] (peerId)}
 							<p class="ui-section-label">From {nameOf(peerId)}</p>
-							<div class="flex flex-wrap gap-1">
+							<div class="flex flex-wrap gap-1" role="group" aria-label={`${nameOf(peerId)}'s environment presets`} use:roving={PILLS}>
 								{#each list as saved (saved.name)}
 									<button
 										class="ui-chip"
@@ -2299,6 +2456,10 @@
 					onclick={() => editEnvSky({ fog: null })}>Remove Fog</UiButton
 				>
 			</Section>
+
+			<!-- 106 S1: Lights ▸ Shadow quality (scene data, lazy row); collapsed at first like every section but Environment
+				 and Scene look (78-int PL17, owner-approved) -->
+			<Section variant="panel" label="Lights" closed aliases={['Shadow quality', 'Shadows', 'Soft shadows', 'Far shadows']}>{#await import('./inspector/SceneShadowSection.svelte') then m}<m.default />{/await}</Section>
 
 			<!-- P6 — ONE STORY, not three. The post stack, the scene default material and
 				 per-object shaders are three LAYERS of one authored look (the look plan's own
@@ -2714,7 +2875,10 @@
 				<p class="ui-section-label">Scene track (shared)</p>
 				<!-- 38 NOTES-38 #24 (design page): the track and its Play/Stop on one row -->
 				<div class="flex items-center gap-2">
+				<!-- mac-keyboard-path (G5): the select had no name (axe select-name, critical): its label is the line above -->
 				<select
+					id="scene-music-track"
+					aria-label="Scene track (shared)"
 					class="ui-input min-w-0 flex-1"
 					value={$music.hash ?? ''}
 					onchange={(e) => {
@@ -2762,11 +2926,20 @@
 			<SceneQualitySection closed />
 			<Section variant="panel" label="View" closed>
 				<p class="ui-section-label">Viewport — this device</p>
-				<div id="view-mode-switch" class="flex flex-wrap gap-1">
+				{#if !$phoneShell && !$unfoldedPhone}
+				<!-- 103 H11 (claude:9, Q6): one home per setting. Where the Preview pill shows, how this device
+					 draws the scene lives in its menu, and this row points there; phones keep the chips. -->
+				<button type="button" id="view-open-preview" class="mb-1 flex w-full items-center gap-2 rounded-[var(--radius-control,6px)] px-2 py-1.5 text-left hover:bg-surface-hover" title="Shaded, Shaded + AO, Wireframe and the Draw as modes live in the Preview menu (top right of the 3D view)" onclick={openPreviewMenu}>
+					<Icon name="eye" size={16} aria-hidden="true" />
+					<span class="flex-1">How this device draws the scene: <span class="text-accent underline">open Preview</span></span>
+				</button>
+				{:else}
+				<div id="view-mode-switch" class="flex flex-wrap gap-1" role="group" aria-label="View mode" use:roving={PILLS}>
 					{#each [['shaded', 'Shaded'], ['shaded-ao', 'Shaded + AO'], ['wireframe', 'Wireframe']] as [mode, label] (mode)}
 						{@const aoTaken = mode === 'shaded-ao' && sceneProvidesAo($scenePost)}
 						<button
 							id={'view-mode-' + mode}
+							aria-pressed={$viewMode === mode}
 							class={'ui-chip ' +
 								($viewMode === mode ? 'ins-chip-on' : '') +
 								(aoTaken ? ' cursor-not-allowed opacity-40' : '')}
@@ -2780,6 +2953,7 @@
 						</button>
 					{/each}
 				</div>
+				{/if}
 				<p class="mb-1 text-xs text-text-muted">
 					How YOUR viewport shades the scene — not shown to peers. The scene's own look
 					(post-processing) renders for everyone regardless; switch it off below if you need to.
@@ -2813,13 +2987,14 @@
 			     framing shortcuts and the saved views. All LOCAL, never replicated —
 			     except 36 L2's start-view hold, which is scene data (CameraHoldSetting). -->
 			<Section variant="panel" label="Camera" closed>
-				<div id="lens-presets" class="flex flex-wrap gap-1">
+				<div id="lens-presets" class="flex flex-wrap gap-1" role="group" aria-label="Lens" use:roving={PILLS}>
 					{#each LENS_PRESETS as p (p.label)}
 						<button
 							class={'ui-chip ' +
 								(Math.round($globalCamera?.fov ?? 0) === p.fov
 									? 'ins-chip-on'
 									: '')}
+							aria-pressed={Math.round($globalCamera?.fov ?? 0) === p.fov}
 							title={p.mm + 'mm equivalent · ' + p.fov + '° vertical FOV'}
 							onclick={() => {
 								if ($globalCamera) {
@@ -3027,7 +3202,7 @@
 					/>
 					<span class="text-[length:var(--fs-badge)] text-text-faint">cell · major</span>
 				</div>
-				<div class="ui-row items-center gap-1">
+				<div class="ui-row items-center gap-1" role="group" aria-label="Grid fade" use:roving={PILLS}>
 					<span class="w-20 shrink-0 text-xs text-text-muted">Fade</span>
 					{#each [['auto', 'Auto'], ['fixed', 'Fixed']] as [mode, label]}
 						<button
@@ -3035,6 +3210,7 @@
 								($gridSettings.fadeMode === mode
 									? 'ins-chip-on'
 									: '')}
+							aria-pressed={$gridSettings.fadeMode === mode}
 							title={mode === 'auto' ? 'Fade scales with the camera distance' : 'A fixed fade radius'}
 							onclick={() => setGrid({ fadeMode: mode })}>{label}</button
 						>
@@ -3080,7 +3256,7 @@
 				<!-- 16-Q2: three-way follow. The old checkbox tracked your POSITION, which
 				     is not what "follow the camera" should mean while you're looking
 				     somewhere else; Look-at centres the grid under your gaze. -->
-				<div id="grid-follow" class="ui-row items-center gap-1">
+				<div id="grid-follow" class="ui-row items-center gap-1" role="group" aria-label="Grid follows" use:roving={PILLS}>
 					<span class="w-20 shrink-0 text-xs text-text-muted">Follow</span>
 					{#each [['off', 'Off'], ['lookat', 'Look-at'], ['camera', 'Camera']] as [mode, label]}
 						<button
@@ -3088,6 +3264,7 @@
 								($gridSettings.follow === mode
 									? 'ins-chip-on'
 									: '')}
+							aria-pressed={$gridSettings.follow === mode}
 							title={mode === 'lookat'
 								? 'Centre the grid under what you are looking at (horizontal only)'
 								: mode === 'camera'
@@ -3120,13 +3297,14 @@
 				>
 				<div class="snap-row">
 					<span class="text-xs text-text-muted">Position</span>
-					<div class="snap-chips">
+					<div class="snap-chips" role="group" aria-label="Position snap step" use:roving={PILLS}>
 					{#each [0.1, 0.25, 0.5, 1] as step}
 						<button
 							class={'ui-chip ' +
 								($snapSettings.translate === step
 									? 'ins-chip-on'
 									: '')}
+							aria-pressed={$snapSettings.translate === step}
 							onclick={() => snapSettings.update((s) => ({ ...s, translate: step }))}>{step}</button
 						>
 					{/each}
@@ -3147,13 +3325,14 @@
 				</div>
 				<div class="snap-row">
 					<span class="text-xs text-text-muted">Rotation</span>
-					<div class="snap-chips">
+					<div class="snap-chips" role="group" aria-label="Rotation snap step" use:roving={PILLS}>
 					{#each [5, 15, 45, 90] as step}
 						<button
 							class={'ui-chip ' +
 								($snapSettings.rotateDeg === step
 									? 'ins-chip-on'
 									: '')}
+							aria-pressed={$snapSettings.rotateDeg === step}
 							onclick={() => snapSettings.update((s) => ({ ...s, rotateDeg: step }))}>{step}°</button
 						>
 					{/each}
@@ -3174,13 +3353,14 @@
 				</div>
 				<div class="snap-row">
 					<span class="text-xs text-text-muted">Scale</span>
-					<div class="snap-chips">
+					<div class="snap-chips" role="group" aria-label="Scale snap step" use:roving={PILLS}>
 					{#each [0.05, 0.1, 0.25] as step}
 						<button
 							class={'ui-chip ' +
 								($snapSettings.scale === step
 									? 'ins-chip-on'
 									: '')}
+							aria-pressed={$snapSettings.scale === step}
 							onclick={() => snapSettings.update((s) => ({ ...s, scale: step }))}>{step}</button
 						>
 					{/each}
@@ -3220,7 +3400,7 @@
 						{activeTargetCount === 0 ? 'none — element snap is idle' : `${activeTargetCount} on`}
 					</span>
 				</div>
-				<div class="snap-cloud">
+				<div class="snap-cloud" role="group" aria-label="Snap to" use:roving={PILLS}>
 					{#each elementTargets as target}
 						<button
 							id={'snap-target-' + target[0]}
@@ -3236,13 +3416,14 @@
 				</div>
 				<div class="snap-row">
 					<span class="text-xs text-text-muted">Radius</span>
-					<div class="snap-chips">
+					<div class="snap-chips" role="group" aria-label="Snap radius" use:roving={PILLS}>
 						{#each [15, 25, 40] as preset}
 							<button
 								class={'ui-chip ' +
 									($snapTargets.radiusPx === preset
 										? 'ins-chip-on'
 										: '')}
+								aria-pressed={$snapTargets.radiusPx === preset}
 								onclick={() => snapTargets.update((t) => ({ ...t, radiusPx: preset }))}
 								>{preset}</button
 							>
@@ -3278,13 +3459,14 @@
 				     full-width button of its own rather than a third, much wider chip -->
 				<div class="snap-row">
 					<span class="text-xs text-text-muted">Snap origin</span>
-					<div class="snap-chips">
+					<div class="snap-chips" role="group" aria-label="Snap origin" use:roving={PILLS}>
 						<button
 							id="snap-anchor-auto"
 							class={'ui-chip ' +
 								($snapTargets.anchorMode === 'auto' && $snapAnchor.mode !== 'picked'
 									? 'ins-chip-on'
 									: '')}
+							aria-pressed={$snapTargets.anchorMode === 'auto' && $snapAnchor.mode !== 'picked'}
 							title="Snap from the nearest point on the object's bounding box"
 							onclick={() => {
 								clearSnapAnchor();
@@ -3297,6 +3479,7 @@
 								($snapTargets.anchorMode === 'pivot' && $snapAnchor.mode !== 'picked'
 									? 'ins-chip-on'
 									: '')}
+							aria-pressed={$snapTargets.anchorMode === 'pivot' && $snapAnchor.mode !== 'picked'}
 							title="Snap from the object's own origin"
 							onclick={() => {
 								clearSnapAnchor();
@@ -3407,8 +3590,17 @@
 					class="ui-input w-full"
 					value={$selectedObject.name}
 					onchange={(e) => {
-						$selectedObject.name = e.currentTarget.value;
-						sendName();
+						// 107b H1: one undo step, replicated (renameObject records it; an empty name keeps the old one)
+						const name = e.currentTarget.value;
+						if (!name) e.currentTarget.value = $selectedObject.name;
+						else if ($objectsGroup?.getObjectByProperty('uuid', $selectedObject.uuid)) renameObject($selectedObject.uuid, name);
+						else {
+							// not a scene object (no undo step for it): the old direct write
+							$selectedObject.name = name;
+							pokeScene();
+							$peers?.send({ type: 'name', name, uuid: $selectedObject.uuid });
+						}
+						selectedObject.update((v) => v);
 					}}
 				/>
 				<!-- 38 R11: the flowbite hover Tooltip "Name" is the input's own title now -->
@@ -3500,11 +3692,12 @@
 			{#if isCameraObject($selectedObject)}
 				{@const cam = cameraSpec($selectedObject)}
 				<Section variant="panel" label="Camera">
-					<div class="ui-row items-center gap-1">
+					<div class="ui-row items-center gap-1" role="group" aria-label="Camera kind" use:roving={PILLS}>
 						<span class="w-20 shrink-0 text-xs text-text-muted">Kind</span>
 						{#each [['perspective', 'Perspective'], ['orthographic', 'Orthographic']] as [kind, label]}
 							<button
 								class={'ui-chip ' + (cam.kind === kind ? 'ins-chip-on' : '')}
+								aria-pressed={cam.kind === kind}
 								onclick={() => setCameraFor($selectedObject.uuid, { kind })}>{label}</button
 							>
 						{/each}
@@ -3554,11 +3747,12 @@
 							/>
 						</div>
 					</div>
-					<div class="ui-row items-center gap-1">
+					<div class="ui-row items-center gap-1" role="group" aria-label="Framing" use:roving={PILLS}>
 						<span class="w-20 shrink-0 text-xs text-text-muted">Framing</span>
 						{#each ASPECTS as aspect}
 							<button
 								class={'ui-chip ' + (cam.aspect === aspect ? 'ins-chip-on' : '')}
+								aria-pressed={cam.aspect === aspect}
 								onclick={() => setCameraFor($selectedObject.uuid, { aspect })}>{aspect}</button
 							>
 						{/each}
@@ -4034,7 +4228,7 @@
 									     a select cannot shrink below its longest option. -->
 									<div class="ui-row items-center gap-2">
 										<span class="w-20 shrink-0 text-xs text-text-muted">{spec.label}</span>
-										<div class="flex flex-wrap gap-1">
+										<div class="flex flex-wrap gap-1" role="group" aria-label={spec.label} use:roving={PILLS}>
 											{#each spec.options ?? [] as option (option)}
 												<button
 													id={`geo-choice-${spec.key}-${option}`}
@@ -4042,6 +4236,7 @@
 														(String(geoParams.params[spec.key] ?? spec.def) === option
 															? 'ins-chip-on'
 															: '')}
+													aria-pressed={String(geoParams.params[spec.key] ?? spec.def) === option}
 													onclick={() => editGeometry(spec.key, option)}>{option}</button
 												>
 											{/each}
@@ -4054,6 +4249,15 @@
 									{@render geoSlider(spec, undefined)}
 								{/if}
 							{/each}
+							{#if geoParams.gtype === 'Vector' && !multiCount}
+								<!-- 64-extrude: the text object's Bake, for a shape (the menu's Shape ▸ Bake to mesh… too) -->
+								<UiButton
+									id="vector-bake"
+									size="sm"
+									variant="outline"
+									onclick={() => import('$lib/vector/vectorActions.js').then((m) => m.confirmBakeVector($selectedObject.uuid))}>Bake to mesh…</UiButton
+								>
+							{/if}
 						</div>
 					{/if}
 				</Section>
@@ -4064,6 +4268,11 @@
 				{#await import('./RoundedBoxOffer.svelte') then m}<m.default offer={roundOffer} uuid={$selectedObject.uuid} onconverted={() => geoTick++} />{/await}
 			{/if}
 
+			{#if geoParams?.gtype === 'Vector' && !meshEditedLock && !multiCount}
+				<!-- 64-vector: a vector shape's colours and Edit points (its numeric rows are the Geometry section's); a lazy chunk -->
+				{#await import('./inspector/VectorSection.svelte') then m}<m.default object={$selectedObject} />{/await}
+			{/if}
+
 			{#if $selectedObject?.userData?.terrain && !multiCount}
 				<!-- 47 T1/T2: terrain paint layers + scatter sets -->
 				<TerrainPaintSection object={$selectedObject} />
@@ -4072,6 +4281,11 @@
 			{#if $selectedObject?.userData?.measure?.points && !multiCount}
 				<!-- 48 B2: a measurement item's numbers + Edit points -->
 				<MeasureSection object={$selectedObject} />
+			{/if}
+
+			{#if insTargets.length}
+				<!-- 102b-flows: the tags an Object Selector set to By tag finds (union over a multi-select) -->
+				{#await import('./inspector/TagsSection.svelte') then m}<m.default objects={insTargets} />{/await}
 			{/if}
 
 			{#if isGroup}
@@ -4149,7 +4363,8 @@
 							<DragRow step={0.02} min={0} snap={0.5} ariaLabel="Intensity"
 								value={$selectedObject.intensity}
 								mixed={lightMixed((l) => l.intensity)}
-								onchange={(v) => setLights((light) => (light.intensity = v))} />
+								onchange={(v) => setLights((light) => (light.intensity = v))}
+								onrelative={(f) => setLights((light) => (light.intensity = f(light.intensity)))} />
 						</div>
 					{/snippet}
 					</PropRow>
@@ -4161,7 +4376,8 @@
 							step={spec.step ?? 0.05}
 							value={Number($selectedObject[spec.key] ?? 0)}
 							mixed={mixed((l) => l[spec.key], lightTargets.filter((l) => typeof l[spec.key] === 'number'))}
-							onchange={(v) => setLights((light) => (light[spec.key] = v), (light) => typeof light[spec.key] === 'number')} />
+							onchange={(v) => setLights((light) => (light[spec.key] = v), (light) => typeof light[spec.key] === 'number')}
+							onrelative={(f) => setLights((light) => (light[spec.key] = f(light[spec.key])), (light) => typeof light[spec.key] === 'number')} />
 					{/each}
 
 					{#if aimsByRotation}
@@ -4257,7 +4473,37 @@
 			<!-- 102 M3: nor does a decal's — its look is the Decal section's -->
 			<!-- 102: a splat's material is its invisible hit box -->
 			{#if material && !$selectedObject.userData?.textPath && !$selectedObject.userData?.decal && !$selectedObject.userData?.splat}
-				<Section variant="panel" label="Material" clip={{ count: () => matTargets.length, fans: true }}>
+				<Section variant="panel" label="Material" clip={{ count: () => matTargets.length, fans: true }} menu={materialSectionMenu}>
+					<!-- 105-slots: a SLOT LIST on top when the object has 2+ slots; every row below edits the ACTIVE slot -->
+					{#if primaryMulti}
+						{#if slotOthers}
+							<p id="material-slot-note" class="text-[length:var(--fs-badge)] italic text-text-muted">
+								Edits the active slot of this object only — the other {slotOthers} selected
+								{slotOthers === 1 ? 'object is' : 'objects are'} not changed.
+							</p>
+						{/if}
+						{#await import('./SlotList.svelte') then SlotListModule}
+							<SlotListModule.default
+								object={$selectedObject}
+								idPrefix="ins-slot"
+								onswitch={openSlotSwitch}
+								onselectfaces={selectSlotFaces}
+								onassign={assignFacesToSlot}
+								canAssign={pickedFaces > 0}
+							/>
+						{/await}
+						{#if slotSwitch}
+							{#await import('./SlotSwitch.svelte') then SlotSwitchModule}
+								<SlotSwitchModule.default
+									object={$selectedObject}
+									index={slotSwitch.index}
+									x={slotSwitch.x}
+									y={slotSwitch.y}
+									onclose={() => (slotSwitch = null)}
+								/>
+							{/await}
+						{/if}
+					{/if}
 					{#if matCount}
 						<p id="material-multi-note" class="text-[length:var(--fs-badge)] italic text-text-muted">
 							Applies to {matCount} selected objects.
@@ -4282,7 +4528,11 @@
 								{allShaderDriven
 									? shaderDriven.length > 1
 										? `A shader graph drives all ${shaderDriven.length} selected materials.`
-										: 'A shader graph drives this material.'
+										: activeSlotId
+											? drivenByAllSlots
+												? 'The shader of all slots drives this slot.'
+												: 'A shader graph drives this slot.'
+											: 'A shader graph drives this material.'
 									: `A shader graph drives ${shaderDriven.length} of ${matTargets.length} selected materials — edits below skip those.`}
 							</p>
 							<div class="shader-driven-actions">
@@ -4297,10 +4547,14 @@
 									<button
 										id="material-detach-shader"
 										class="ui-button-quiet"
-										title="Remove the graph and put these objects back on their own material"
+										title={activeSlotId
+											? drivenByAllSlots
+												? 'Remove the shader of all slots and put every slot back on its own material'
+												: 'Remove this slot’s shader and put it back on its own material'
+											: 'Remove the graph and put these objects back on their own material'}
 										onclick={detachShader}
 									>
-										Detach
+										{drivenByAllSlots ? 'Detach all slots' : 'Detach'}
 									</button>
 								{:else}
 									<!-- driven by the SCENE default: there is no per-object graph to
@@ -4315,6 +4569,19 @@
 					     changes all of them — for everyone. Said here rather than left to be
 					     discovered, and with the way out beside it (the `shader-driven` notice's
 					     shape, one concern over). -->
+					{#if singleShared}
+						<div id="material-slot-shared-note" class="shader-driven">
+							<p class="shader-driven-text">
+								This material is shared with {singleShared} other slot{singleShared === 1 ? '' : 's'} — editing it here
+								changes {singleShared === 1 ? 'that one' : 'them'} too, for everyone.
+							</p>
+							<div class="shader-driven-actions">
+								<button id="material-make-unique" class="ui-button-quiet" title="Give this object its own copy of the material" onclick={makeSingleUnique}>
+									Make unique
+								</button>
+							</div>
+						</div>
+					{/if}
 					{#if sharedWith.length}
 						<div id="material-shared-note" class="shader-driven">
 							<p class="shader-driven-text">
@@ -4336,28 +4603,28 @@
 					{/if}
 
 					{#if !allShaderDriven}
-					<MaterialPresetsRow {material} count={matCount} fan={fanMat} primaryUuid={$selectedObject?.uuid ?? ''} />
+					<MaterialPresetsRow {material} count={matCount} fan={fanMat} primaryUuid={$selectedObject?.uuid ?? ''} slot={primaryMulti ? activeSlot : 0} />
 					<Cc0Credit id="inspector-cc0-material" source={material?.userData?.cc0Source} />
 					<ThemedSelect
 						id="select-material"
 						items={materials}
 						value={material.type}
-						mixed={matMixed((o) => o.material.type)}
+						mixed={matMixed((o) => matOf(o).type)}
 						onchange={(/** @type {any} */ val) => {
 							// switches type but keeps color/texture/opacity, locally and on peers
-							fanMat('Material type', (object) => switchMaterialType(object.uuid, val));
+							fanMat('Material type', (object) => switchMaterialType(object.uuid, val, true, slotFor(object)));
 							selectedObject.update((s) => s);
 						}}
 					/>
 
 					{#if material.color && material.type !== 'MeshNormalMaterial'}
-						{#if matMixed((o) => o.material.color?.getHex?.())}
+						{#if matMixed((o) => matOf(o).color?.getHex?.())}
 							<!-- 37 R1: the picker can only show ONE colour; say the set differs -->
 							<p id="material-color-mixed" class="text-[10px] italic text-text-muted">
 								Colour — (mixed): picking one sets all {matCount}.
 							</p>
 						{/if}
-						<FieldClip clip={colorClip('Color', () => color, (hex) => { color = hex; fanMat('Colour', (object) => setObjectColor(object.uuid, hex)); })}>
+						<FieldClip clip={colorClip('Color', () => color, (hex) => { color = hex; fanMat('Colour', (object) => setObjectColor(object.uuid, hex, true, slotFor(object))); })}>
 						<ColorPicker
 							isAlpha={false}
 							isTextInput={true}
@@ -4385,10 +4652,16 @@
 								trackColorGesture(c.hex);
 								// 37 R1: the whole set's colour leaves as ONE replicated batch
 								withWireBatch(() => {
-									for (const object of matTargets) {
-										object.material.color.set(c.hex);
-										object.material.needsUpdate = true;
-										$peers.send({ type: 'color', uuid: object.uuid, color: c.hex });
+									// 105-slots: the targets at their slot + every holder of a linked slot (colorTargets)
+									for (const { object, slot } of colorTargets()) {
+										const m = materialAt(object, slot);
+										if (!m?.color) continue;
+										m.color.set(c.hex);
+										m.needsUpdate = true;
+										// a slot's colour is a per-slot materialParam (the `color` receiver assumes one material)
+										if (isMultiMaterial(object)) {
+											$peers.send({ type: 'objectParameters', parameter: 'materialParam', uuid: object.uuid, key: 'color', value: c.hex, ...(slot ? { slot } : {}) });
+										} else $peers.send({ type: 'color', uuid: object.uuid, color: c.hex });
 									}
 								});
 								pokeScene();
@@ -4406,21 +4679,9 @@
 						<div
 							id="texture-drop"
 							class="rounded-sm border border-dashed {textureDropActive ? 'ins-drop-on' : 'border-transparent'}"
-							ondragover={(e) => {
-								if (e.dataTransfer?.types.includes('application/x-explorer-item')) {
-									e.preventDefault();
-									textureDropActive = true;
-								}
-							}}
-							ondragleave={() => (textureDropActive = false)}
-							ondrop={async (e) => {
-								const raw = e.dataTransfer?.getData('application/x-explorer-item');
-								textureDropActive = false;
-								if (!raw) return;
-								e.preventDefault();
-								e.stopPropagation();
-								const payload = JSON.parse(raw);
-								await fanTexture((uuid) => applyExplorerImage(uuid, payload), 'Texture');
+							use:explorerDropTarget={{
+								ondrop: (payload) => fanTexture((uuid) => applyExplorerImage(uuid, payload, primaryMulti ? activeSlot : 0), 'Texture'),
+								onhover: (on) => (textureDropActive = on)
 							}}
 						>
 						<input
@@ -4434,7 +4695,7 @@
 								e.currentTarget.value = '';
 							}}
 						/>
-						<div class="flex items-center gap-3">
+						<div class="flex flex-wrap items-center gap-x-3 gap-y-1">
 							{#if mapPreviewUrl(material)}
 								<img
 									src={mapPreviewUrl(material)}
@@ -4453,14 +4714,14 @@
 									title="Edit this texture in the Image editor — crop, rotate, resize, adjust"
 									onclick={() => {
 										const uuid = matTargets[0]?.uuid;
-										if (uuid) import('$lib/image/imageEditor').then((m) => m.editMaterialTexture(uuid, 0));
+										if (uuid) import('$lib/image/imageEditor').then((m) => m.editMaterialTexture(uuid, primaryMulti ? activeSlot : 0));
 									}}>Edit</UiButton
 								>
 								<UiButton
 									size="sm"
 									variant="outline"
 									onclick={() =>
-										fanTexture(async (uuid) => removeObjectTexture(uuid), 'Remove texture')}
+										fanTexture(async (uuid) => removeObjectTexture(uuid, primaryMulti ? activeSlot : 0), 'Remove texture')}
 										>Remove</UiButton
 								>
 							{:else}
@@ -4471,41 +4732,57 @@
 								>
 									Set texture...
 								</UiButton>
-								<span class="text-[length:var(--fs-badge)] text-text-faint">or drop an Explorer image</span>
 							{/if}
+							<!-- 105 T1: the shared Explorer picker beside upload, stored like an upload -->
+							<UiButton
+								id="texture-explorer"
+								size="sm"
+								variant="icon"
+								icon="folder-open"
+								title="Pick the colour map from the Explorer (or drop an Explorer image here)"
+								label="Pick the colour map from the Explorer"
+								onclick={async () => {
+									const item = await pickFromExplorer({ title: 'Pick the colour map' });
+									if (item) await fanTexture((uuid) => applyExplorerImage(uuid, { id: item.id }, primaryMulti ? activeSlot : 0), 'Texture');
+								}}
+							/>
+							<!-- 105-noise: fill / modulate the colour texture with generated noise (lazy) -->
+							<UiButton id="texture-noise" variant="icon" size="sm" icon="wand-sparkles" label="Fill the texture with noise"
+								title="Fill or blend the texture with noise (Perlin, Simplex, cells, value) in the Image editor"
+								onclick={() => import('$lib/image/noiseFill').then((m) => m.fillSlotWithNoise({ uuids: matTargets.map((o) => o.uuid), key: 'map', slot: primaryMulti ? activeSlot : 0 }))} />
 						</div>
 						</div>
 					{/if}
 
 					<!-- 72 LK1: normal, roughness, metalness, emissive, AO + tiling / offset / rotation -->
-					<MaterialMapSlots {material} targets={shaderFree} {matMixed} refresh={() => selectedObject.update((s) => s)} />
+					<MaterialMapSlots {material} targets={shaderFree} {matMixed} materialSlot={primaryMulti ? activeSlot : 0} refresh={() => selectedObject.update((s) => s)} />
 
 					{#if material.type === 'MeshStandardMaterial' || material.type === 'MeshPhysicalMaterial'}
 						<SliderRow label="Roughness" resetValue={1} min={0} max={1} step={0.05} value={material.roughness}
-							mixed={matMixed((o) => o.material.roughness)}
-							onchange={(v) => setMat('roughness', v)} />
+							mixed={matMixed((o) => matOf(o).roughness)}
+							onchange={(v) => setMat('roughness', v)} onrelative={matRelative('roughness')} />
 						<SliderRow label="Metalness" resetValue={0} min={0} max={1} step={0.05} value={material.metalness}
-							mixed={matMixed((o) => o.material.metalness)}
-							onchange={(v) => setMat('metalness', v)} />
+							mixed={matMixed((o) => matOf(o).metalness)}
+							onchange={(v) => setMat('metalness', v)} onrelative={matRelative('metalness')} />
 					{/if}
 					{#if material.type === 'MeshPhysicalMaterial'}
 						<SliderRow label="Clearcoat" resetValue={0} min={0} max={1} step={0.05} value={material.clearcoat}
-							mixed={matMixed((o) => o.material.clearcoat)}
-							onchange={(v) => setMat('clearcoat', v)} />
+							mixed={matMixed((o) => matOf(o).clearcoat)}
+							onchange={(v) => setMat('clearcoat', v)} onrelative={matRelative('clearcoat')} />
 						<SliderRow label="Clearcoat rough" resetValue={0} min={0} max={1} step={0.05} value={material.clearcoatRoughness}
-							mixed={matMixed((o) => o.material.clearcoatRoughness)}
-							onchange={(v) => setMat('clearcoatRoughness', v)} />
+							mixed={matMixed((o) => matOf(o).clearcoatRoughness)}
+							onchange={(v) => setMat('clearcoatRoughness', v)} onrelative={matRelative('clearcoatRoughness')} />
 						<SliderRow label="Transmission" resetValue={0} min={0} max={1} step={0.05} value={material.transmission}
-							mixed={matMixed((o) => o.material.transmission)}
-							onchange={(v) => setMat('transmission', v)} />
+							mixed={matMixed((o) => matOf(o).transmission)}
+							onchange={(v) => setMat('transmission', v)} onrelative={matRelative('transmission')} />
 						<SliderRow label="IOR" resetValue={1.5} min={1} max={2.333} step={0.01} decimals={2} value={material.ior}
-							mixed={matMixed((o) => o.material.ior)}
-							onchange={(v) => setMat('ior', v)} />
+							mixed={matMixed((o) => matOf(o).ior)}
+							onchange={(v) => setMat('ior', v)} onrelative={matRelative('ior')} />
 					{/if}
 					{#if material.type === 'MeshPhongMaterial'}
 						<SliderRow label="Shininess" resetValue={30} min={0} max={100} step={1} decimals={0} value={material.shininess}
-							mixed={matMixed((o) => o.material.shininess)}
-							onchange={(v) => setMat('shininess', v)} />
+							mixed={matMixed((o) => matOf(o).shininess)}
+							onchange={(v) => setMat('shininess', v)} onrelative={matRelative('shininess')} />
 					{/if}
 					{#if material.type === 'MeshNormalMaterial' || material.type === 'MeshDepthMaterial'}
 						<p class="text-[length:var(--fs-badge)] italic text-text-muted">
@@ -4514,18 +4791,18 @@
 					{/if}
 					{#if typeof material.opacity !== 'undefined' && material.type !== 'ShadowMaterial'}
 						<SliderRow label="Opacity" resetValue={1} min={0} max={1} step={0.05} value={material.opacity}
-							mixed={matMixed((o) => o.material.opacity)}
+							mixed={matMixed((o) => matOf(o).opacity)}
 							onchange={(v) =>
 								fanMat('Opacity', (object) => {
-									setMaterialParam(object.uuid, 'transparent', v < 1);
-									setMaterialParam(object.uuid, 'opacity', v);
+									setMaterialParam(object.uuid, 'transparent', v < 1, true, slotFor(object));
+									setMaterialParam(object.uuid, 'opacity', v, true, slotFor(object));
 								})} />
 					{/if}
 					{#if typeof material.wireframe !== 'undefined'}
 						<InsToggle
 							id="inspector-wireframe"
-							checked={allOf((o) => o.material.wireframe, matTargets)}
-							indeterminate={matMixed((o) => !!o.material.wireframe)}
+							checked={allOf((o) => matOf(o).wireframe, matTargets)}
+							indeterminate={matMixed((o) => !!matOf(o).wireframe)}
 							onchange={(/** @type {any} */ e) => setMat('wireframe', e.target.checked)}
 						>
 							Wireframe
@@ -4534,8 +4811,8 @@
 					{#if 'flatShading' in material}
 						<InsToggle
 							id="inspector-flat-shading"
-							checked={allOf((o) => o.material.flatShading, matTargets)}
-							indeterminate={matMixed((o) => !!o.material.flatShading)}
+							checked={allOf((o) => matOf(o).flatShading, matTargets)}
+							indeterminate={matMixed((o) => !!matOf(o).flatShading)}
 							onchange={(/** @type {any} */ e) => setMat('flatShading', e.target.checked)}
 						>
 							Flat shading
@@ -4552,7 +4829,7 @@
 									{ value: 2, name: 'Double' }
 								]}
 								value={material.side}
-								mixed={matMixed((o) => o.material.side)}
+								mixed={matMixed((o) => matOf(o).side)}
 								onchange={(/** @type {any} */ v) => setMat('side', +v)}
 							/>
 						</div>
@@ -4566,7 +4843,7 @@
 					{#if material.emissive}
 						<p class="ui-section-label">Emission</p>
 						<SliderRow label="Strength" resetValue={1} min={0} max={5} step={0.05} value={material.emissiveIntensity ?? 1}
-							mixed={matMixed((o) => o.material.emissiveIntensity)}
+							mixed={matMixed((o) => matOf(o).emissiveIntensity)}
 							onchange={(v) => setMat('emissiveIntensity', v)} />
 						<FieldClip clip={colorClip('Emission color', () => '#' + material.emissive.getHexString(), (hex) => setMat('emissive', hex), NO_EMISSION)}>
 												<div id="inspector-emissive" class="ui-row items-center gap-2">
@@ -4579,7 +4856,7 @@
 								value={'#' + material.emissive.getHexString()}
 								oninput={(/** @type {any} */ e) => setMat('emissive', e.currentTarget.value)}
 							/>
-							<span class="text-[length:var(--fs-badge)] italic text-text-muted">{matMixed((o) => o.material.emissive?.getHex?.()) ? '— (mixed) · ' : ''}black = no glow</span>
+							<span class="text-[length:var(--fs-badge)] italic text-text-muted">{matMixed((o) => matOf(o).emissive?.getHex?.()) ? '— (mixed) · ' : ''}black = no glow</span>
 						</div>
 						</FieldClip>
 					{/if}
@@ -4615,6 +4892,8 @@
 			{#if $selectedObject.userData?.flowPath}<FlowPathSection object={$selectedObject} />{/if}<!-- 36-fb F24 -->
 			{#if $selectedObject.userData?.portal || $selectedObject.userData?.checkpoint}<LevelObjectSection object={$selectedObject} />{/if}<!-- 93 LP1/LP3 -->
 			{#if $selectedObject.userData?.textPath}<TextPathSection object={$selectedObject} />{/if}<!-- 64 D2 -->
+			{#if $selectedObject.isMesh && $selectedObject.userData?.sprite}{#await import('../sprite2d/SpriteSection.svelte') then m}<m.default object={$selectedObject} />{/await}{/if}<!-- 64-2d: lazy -->
+			{#if $sceneRevision >= 0 && offers2dLayer($selectedObject)}{#await import('../sprite2d/Layer2dSection.svelte') then m}<m.default object={$selectedObject} />{/await}{/if}<!-- 64-2d: lazy -->
 			{#if $selectedObject.userData?.splat}{#await import('./SplatSection.svelte') then m}<m.default object={$selectedObject} />{/await}{/if}<!-- 102: a lazy chunk (off the boot path) -->
 			{#if !$selectedObject.isLight && !$selectedObject.userData?.splat}
 				<Section variant="panel" label="Physics" clip={{ count: () => insTargets.length, fans: true }}>
@@ -4640,7 +4919,8 @@
 					{#if ($selectedObject.userData.physics?.mode ?? 'auto') === 'dynamic'}
 						<SliderRow label="Mass" resetValue={1} min={0.1} max={100} step={0.1} value={$selectedObject.userData.physics?.mass ?? 1}
 							mixed={mixed((o) => o.userData.physics?.mass ?? 1)}
-							onchange={(v) => setPhysics({ mass: v })} />
+							onchange={(v) => setPhysics({ mass: v })}
+							onrelative={(f) => setPhysics((/** @type {any} */ o) => ({ mass: f(o.userData.physics?.mass ?? 1) }))} />
 					{/if}
 					<div class="ui-row items-center gap-2">
 						<span class="w-20 shrink-0 text-xs text-text-muted">Material</span>

@@ -9,7 +9,7 @@
 // carries no message of its own: a Play Sequence node acts on the already-replicated
 // trigger stamp on every peer, and autoplay / the editor preview are local views.
 
-import { writable, get } from 'svelte/store';
+import { writable, derived, get } from 'svelte/store';
 import { sessionNow } from './sessionClock';
 import {
 	normalizeSequence,
@@ -37,6 +37,29 @@ export const sequenceSelection = writable([]);
 /** @param {string} id */
 export function sequenceOf(id) {
 	return get(sequences)[id] ?? null;
+}
+
+/**
+ * 102-boot-diet-3: keep `activeSequence` pointing at a real sequence (a peer deleted ours, a load replaced them; the
+ * first by name, else null). The TimelineEditor did this while mounted -- which, statically imported, was always in the
+ * editor -- and Film mode and the constraint keyer read it; the editor is lazy now, so the rule lives here and holds
+ * before it first opens. `when`: the editor UI is up (the Timeline sat inside App's `!$isLocked && !$embedMode`
+ * block, so the rule never ran in play and still does not).
+ * @param {import('svelte/store').Readable<boolean>} when @returns {() => void} unsubscribe
+ */
+export function keepActiveSequence(when) {
+	return derived([sequences, activeSequence, when], (x) => x).subscribe(([all, active, on]) => {
+		if (!on) return;
+		const map = /** @type {Record<string, any>} */ (all);
+		let want = active && map[/** @type {string} */ (active)] ? active : null;
+		if (!want) {
+			const first = Object.values(map).sort(
+				(a, b) => String(a.name).localeCompare(String(b.name)) || String(a.id).localeCompare(String(b.id))
+			)[0];
+			want = first?.id ?? null;
+		}
+		if ((active ?? null) !== want) activeSequence.set(want);
+	});
 }
 
 /** Sorted for menus: by name, then id. */
@@ -171,6 +194,20 @@ export function updateSequence(id, patch) {
 export function addTrack(id, kind, name) {
 	if (!isTrackKind(kind)) return null;
 	const track = normalizeTrack({ kind, name: name || TRACK_LABELS[kind] });
+	const done = editSequence(id, (s) => ({ ...s, tracks: [...s.tracks, track] }));
+	return done ? track.id : null;
+}
+
+/**
+ * 102 M8: "Animate a property" — a prop track on `target` for an allowlisted `path`, its first
+ * key = `value` at `t` (the object's value now). `type` is the path's curve type (the caller
+ * reads it from propTracks, which this leaf does not import). @returns {string|null} the track id
+ * @param {string} id @param {{target: string, path: string, type: string, name?: string, t?: number, value?: any}} spec
+ */
+export function addPropTrack(id, spec) {
+	if (!spec?.target || !spec.path || !spec.type) return null;
+	const keys = spec.value === undefined || spec.value === null ? [] : [{ t: Math.max(0, Number(spec.t) || 0), v: spec.value, src: 'user' }];
+	const track = normalizeTrack({ kind: 'prop', name: spec.name || '', target: spec.target, path: spec.path, type: spec.type, keys });
 	const done = editSequence(id, (s) => ({ ...s, tracks: [...s.tracks, track] }));
 	return done ? track.id : null;
 }

@@ -229,5 +229,5 @@ h.run(async () => {
 	h.check(seenA.join() === 'jump,fall,move', `a hop goes Jump → Fall → Move on A (${seenA.join(' → ')})`);
 	h.check(seenB.join() === 'jump,fall,move', `...and on B (${seenB.join(' → ')})`);
 
-	await browser.close();
+	await h.finish(browser);
 });

@@ -1,0 +1,428 @@
+// @ts-nocheck — scene fixtures built ad hoc (the checkJs rule for test fixtures)
+// Roadmap 107b H1 — history and changes: step stamps, the list in words, undo_last preview / history / press (the
+// person's own Undo with its own first-use question), changes since, and undo steps for hand edits of the environment
+// and scene physics. Real history, real peerFacts, a recording peer; the environment module is a stand-in (it reaches
+// the renderer) that keeps the real seam's shape: told BEFORE each local write.
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import * as THREE from 'three';
+import { get, writable } from 'svelte/store';
+
+let observer = null;
+vi.mock('$lib/physics', () => ({ physicsShapeChanged: () => {}, remoteSimulating: writable(null) }));
+vi.mock('../../src/lib/physics.js', () => ({ physicsShapeChanged: () => {}, remoteSimulating: writable(null) }));
+vi.mock('../../src/lib/ai/tools.js', () => ({ setAiToolObserver: (fn) => (observer = fn) }));
+vi.mock('../../src/lib/agent/agentInbox.js', () => ({ agentInbox: () => ({ state: () => ({}) }) }));
+vi.mock('$lib/geometries.svelte.js', () => ({ createGroup: () => '' }));
+vi.mock('$lib/objectActions', () => ({ renameObject: () => {}, moveObjectToGroup: () => {} }));
+const E = vi.hoisted(() => ({
+	watch: null,
+	env: null,
+	mock: async () => {
+		const { writable: w } = await import('svelte/store');
+		E.env ??= w({ preset: 'studio', exposure: 1, customPreset: null, lights: [] });
+		return {
+			environment: E.env,
+			commitEnvironment: (s) => {
+				E.watch?.();
+				E.env.set({ ...s });
+			},
+			watchEnvironmentWrites: (fn) => (E.watch = fn)
+		};
+	}
+}));
+vi.mock('../../src/lib/environment', () => E.mock());
+vi.mock('../../src/lib/environment.js', () => E.mock());
+
+const { objectsGroup } = await import('../../src/stores/sceneStore');
+const { peers, userdata } = await import('../../src/stores/appStore');
+const history = await import('../../src/lib/history.js');
+const words = await import('../../src/lib/historyWords.js');
+const { agentLog } = await import('../../src/lib/agentLog.js');
+const { notePeerActivity, dropPeerFacts } = await import('../../src/lib/peerFacts.js');
+const recorder = await import('../../src/lib/agentLogRecorder.js');
+const { assistTool, ASSIST_AI_TOOLS } = await import('../../src/lib/ai/assistTools.js');
+const { answerNewestAsk } = await import('../../src/lib/ai/personAsk.js');
+const grants = await import('../../src/lib/ai/showGrants.js');
+const physics = await import('../../src/lib/scenePhysics.js');
+const setup = await import('../../src/lib/ai/sceneSetupHistory.js');
+const { createAgentCore } = await import('../../src/lib/agent/agentCore.js');
+
+let sent = [];
+let group;
+beforeEach(() => {
+	group = new THREE.Group();
+	objectsGroup.set(group);
+	sent = [];
+	peers.set({ peer: { id: 'me' }, send: (m) => sent.push(m) });
+	userdata.set([['ana', 'Ana']]);
+	history.undoStack.set([]);
+	agentLog.set([]);
+	recorder.resetAgentRecorder();
+	dropPeerFacts('ana');
+	grants.sessionAnswers.clear();
+	grants.revokeAllGrants();
+});
+
+const box = (name) => {
+	const m = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial());
+	m.name = name;
+	group.add(m);
+	return m;
+};
+/** a hand move on this tab (a transform step) */
+const move = (m, x) => {
+	const before = { pos: m.position.toArray(), rot: [0, 0, 0], scale: [1, 1, 1] };
+	m.position.x = x;
+	history.recordTransform({ uuid: m.uuid, before, after: { pos: m.position.toArray(), rot: [0, 0, 0], scale: [1, 1, 1] } });
+};
+const undoLast = (args, by = 'Claude') => assistTool('undo_last', args, { by });
+
+describe('every step says what, when and who', () => {
+	it('a step on the stack gets an id, a time and an author; a batch names its app', () => {
+		const a = box('Crate');
+		move(a, 1);
+		history.beginHistoryBatch();
+		move(a, 2);
+		history.endHistoryBatch('Claude (connector): update_objects');
+		history.beginHistoryBatch();
+		move(a, 3);
+		history.endHistoryBatch('AI: move it');
+		const [s1, s2, s3] = get(history.undoStack);
+		expect(s1.id).toMatch(/^h\d+$/);
+		expect(s1.at).toBeGreaterThan(0);
+		expect([s1.by, s2.by, s3.by]).toEqual(['you', 'Claude (connector)', 'the assistant']);
+		expect(new Set([s1.id, s2.id, s3.id]).size).toBe(3);
+		// nothing new on the wire: the stamps stay in this tab
+		expect(sent.length).toBe(0);
+	});
+	it('authorOfLabel', () => {
+		expect(history.authorOfLabel('Agent: create_objects')).toBe('an agent');
+		expect(history.authorOfLabel('ChatGPT (connector): x')).toBe('ChatGPT (connector)');
+		expect(history.authorOfLabel('Batch')).toBe('you');
+		expect(history.authorOfLabel(undefined)).toBe('you');
+	});
+});
+
+describe('the list in words (pure)', () => {
+	const name = (u) => ({ a: 'Crate', b: 'Door' })[u] ?? '';
+	it('describes the common kinds', () => {
+		expect(words.describeStep({ uuid: 'a', before: {}, after: {} }, name)).toBe('moved Crate');
+		expect(words.describeStep({ kind: 'props', uuid: 'b', before: { name: 'Box' }, after: { name: 'Door' } }, name)).toBe('renamed Box to Door');
+		expect(words.describeStep({ kind: 'create', uuid: 'a' }, name)).toBe('added Crate');
+		expect(words.describeStep({ kind: 'environment' })).toBe('changed the sky and light');
+		expect(words.describeStep({ kind: 'scenephysics', before: { gravity: -9.81 }, after: { gravity: -3 } })).toBe('changed the scene physics (gravity)');
+		expect(words.describeStep({ kind: 'aibatch', label: 'Claude (connector): create_objects', entries: [{ kind: 'create', uuid: 'a' }] })).toBe('ran create_objects (1 object)');
+		expect(words.describeStep({ kind: 'transformSet', items: [{ uuid: 'a' }, { uuid: 'b' }] })).toBe('moved 2 objects');
+		expect(words.describeStep({ kind: 'nosuchkind' })).toBe('made a change');
+		// an agent call's own words win
+		expect(words.describeStep({ kind: 'aibatch' }, name, () => 'added 3 boxes')).toBe('added 3 boxes');
+	});
+	it('rows: newest first, redo listed apart, capped', () => {
+		const st = [1, 2, 3].map((i) => ({ id: 'h' + i, uuid: 'a', by: 'you', at: 1000 * i }));
+		const r = words.historyRows(st, [{ id: 'h9', kind: 'environment', by: 'Claude', at: 500 }], { nameOf: name, now: 63_000, limit: 2 });
+		expect(r.undo.map((x) => x.id)).toEqual(['h3', 'h2']);
+		expect(r.undo[0]).toMatchObject({ what: 'moved Crate', by: 'you', ago: '1 min ago' });
+		expect(r.redo).toEqual([{ id: 'h9', what: 'changed the sky and light', by: 'Claude', at: 500, ago: '1 min ago' }]);
+	});
+	it('pressPlan: always the top, in order; to = down to and including that step; an unknown id is an error', () => {
+		const st = [{ id: 'h1' }, { id: 'h2' }, { id: 'h3' }];
+		expect(words.pressPlan(st, {}).steps.map((s) => s.id)).toEqual(['h3']);
+		expect(words.pressPlan(st, { count: 2 }).steps.map((s) => s.id)).toEqual(['h3', 'h2']);
+		expect(words.pressPlan(st, { to: 'h1' }).steps.map((s) => s.id)).toEqual(['h3', 'h2', 'h1']);
+		expect(words.pressPlan(st, { to: 'h7' }).error).toMatch(/no step "h7"/);
+		expect(words.pressPlan([], {}).error).toMatch(/empty/);
+	});
+	it('stepConflicts: an edit of the same object after the step counts; before it, or another object, does not', () => {
+		const step = { id: 'h1', uuid: 'a', at: 100 };
+		const edits = { ana: [{ verb: 'moved', uuid: 'a', at: 150 }, { verb: 'moved', uuid: 'b', at: 160 }], bob: [{ verb: 'recoloured', uuid: 'a', at: 50 }] };
+		expect(words.stepConflicts([step], edits, { nameOf: name, peerName: (id) => id.toUpperCase() })).toEqual([{ step: 'h1', uuid: 'a', name: 'Crate', by: 'ANA', what: 'moved' }]);
+		// a redo counts from when the step was undone
+		expect(words.stepConflicts([{ ...step, undoneAt: 200 }], edits, { sinceOf: (s) => Math.max(s.at, s.undoneAt) })).toEqual([]);
+		// a running simulation's moves are nobody's hand
+		expect(words.stepConflicts([step], edits, { ignoreMovesUntil: 1000 })).toEqual([]);
+	});
+	it('changesSince: other people and this tab, newest first', () => {
+		const out = words.changesSince(120, { ana: [{ verb: 'moved', uuid: 'a', at: 150, n: 3 }] }, [{ uuid: 'b', by: 'you', at: 130 }, { uuid: 'a', by: 'you', at: 90 }], { nameOf: name, peerName: () => 'Ana' });
+		expect(out).toEqual([
+			{ by: 'Ana', what: 'moved (3x)', object: 'Crate', uuid: 'a', at: 150 },
+			{ by: 'you', what: 'moved Door', at: 130 }
+		]);
+	});
+});
+
+describe('undo_last: preview, history and the person\'s own Undo / Redo', () => {
+	beforeEach(() => {
+		recorder.stopAgentRecorder();
+		recorder.startAgentRecorder();
+	});
+	/** one connector call: the batch + the observer, what agentCore + executeAiTool do */
+	async function agentMove(m, x) {
+		const done = observer?.('update_objects', { updates: [{ uuid: m.uuid, position: [x, 0, 0] }] });
+		history.beginHistoryBatch();
+		move(m, x);
+		history.endHistoryBatch('Claude (connector): update_objects');
+		await done?.({ updated: [{ uuid: m.uuid, ok: true }] });
+	}
+
+	it('preview says what it would take back and changes nothing', async () => {
+		const a = box('Crate');
+		await agentMove(a, 4);
+		const r = await undoLast({ preview: true });
+		expect(r.preview).toBe(true);
+		expect(r.wouldUndo.length).toBe(1);
+		expect(a.position.x).toBe(4);
+		expect(get(history.undoStack).length).toBe(1);
+		// a preview over someone's newer edit says it would refuse, still changing nothing
+		notePeerActivity('ana', { type: 'move', uuid: a.uuid }, Date.now() + 5);
+		const r2 = await undoLast({ preview: true });
+		expect(r2.wouldRefuse).toBe(true);
+		expect(r2.conflicts[0]).toMatchObject({ name: 'Crate', by: 'Ana' });
+		expect(a.position.x).toBe(4);
+	});
+
+	it('history lists the steps with who and when', async () => {
+		const a = box('Crate');
+		move(a, 1);
+		await agentMove(a, 2);
+		const r = await undoLast({ history: true });
+		expect(r.undo.map((x) => x.by)).toEqual(['Claude (connector)', 'you']);
+		expect(r.undo[1].what).toBe('moved Crate');
+		expect(r.undoCount).toBe(2);
+		expect(r.redo).toEqual([]);
+	});
+
+	it('press asks the person first; This time lets it run; the next press does not ask', async () => {
+		const a = box('Crate');
+		move(a, 1);
+		move(a, 2);
+		const ask = await undoLast({ press: 'undo' });
+		expect(ask.needsConfirm).toBe(true);
+		expect(a.position.x).toBe(2); // nothing before the press
+		expect(answerNewestAsk('This time')).toBe(true);
+		const r = await undoLast({ press: 'undo', confirmId: ask.confirmId });
+		expect(r.undone.map((s) => s.what)).toEqual(['moved Crate']);
+		expect(a.position.x).toBe(1);
+		const again = await undoLast({ press: 'redo' });
+		expect(again.needsConfirm).toBeUndefined();
+		expect(again.redone.length).toBe(1);
+		expect(a.position.x).toBe(2);
+		// the Privacy list shows it, with the question's words
+		expect(grants.showGrants()).toContainEqual({ kind: 'undo', what: 'press your Undo and Redo', answer: 'this time', app: 'Claude' });
+		// another app is asked for itself
+		expect((await undoLast({ press: 'undo' }, 'ChatGPT')).needsConfirm).toBe(true);
+	});
+
+	it('No stays a No for the session; Revoke asks again', async () => {
+		const a = box('Crate');
+		move(a, 1);
+		const ask = await undoLast({ press: 'undo' });
+		answerNewestAsk('No');
+		expect((await undoLast({ press: 'undo', confirmId: ask.confirmId })).cancelled).toBe(true);
+		expect((await undoLast({ press: 'undo' })).denied).toBe(true);
+		expect(a.position.x).toBe(1);
+		grants.sessionAnswers.clear();
+		grants.setAlways('undo', true, 'Claude');
+		expect((await undoLast({ press: 'undo' })).undone.length).toBe(1);
+		grants.revokeGrant('undo', 'Claude');
+		move(a, 5);
+		expect((await undoLast({ press: 'undo' })).needsConfirm).toBe(true);
+	});
+
+	it('107b-int-1 ROW: an "Allow everything" Always saved on 1.86.0 does not cover pressing the Undo; it is asked once', async () => {
+		// the bytes v1.86.0 stores when the person answers Always to show's combined question (captured by running that
+		// release's own combinedKinds + setAlways, the question's apply body): an earlier grant names the kinds of its time
+		const { safeStorage } = await import('../../src/lib/safeStorage');
+		grants.sessionAnswers.clear();
+		safeStorage.setItem('show:grants', '{"Claude":["panel","camera","code"]}');
+		for (const k of ['panel', 'camera', 'code']) expect(grants.alwaysAllowed(k, 'Claude')).toBe(true);
+		expect(grants.alwaysAllowed('undo', 'Claude')).toBe(false);
+		const a = box('Crate');
+		move(a, 1);
+		move(a, 2);
+		const ask = await undoLast({ press: 'undo' });
+		expect(ask.needsConfirm).toBe(true);
+		expect(a.position.x).toBe(2);
+		expect(answerNewestAsk('Always')).toBe(true);
+		expect((await undoLast({ press: 'undo', confirmId: ask.confirmId })).undone.length).toBe(1);
+		// the new kind joins the old grant; nothing of 1.86's is lost, and Settings ▸ Privacy lists all four with Revoke
+		expect(JSON.parse(safeStorage.getItem('show:grants'))).toEqual({ Claude: ['panel', 'camera', 'code', 'undo'] });
+		expect(grants.showGrants().filter((g) => g.app === 'Claude' && g.answer === 'always').map((g) => g.kind).sort()).toEqual(['camera', 'code', 'panel', 'undo']);
+		// asked once: the next press runs
+		expect((await undoLast({ press: 'redo' })).needsConfirm).toBeUndefined();
+		grants.revokeGrant('undo', 'Claude');
+		expect(JSON.parse(safeStorage.getItem('show:grants'))).toEqual({ Claude: ['panel', 'camera', 'code'] });
+		safeStorage.removeItem('show:grants');
+	});
+
+	it('undo back to here: every step down to that id, in order', async () => {
+		grants.setAlways('undo', true, 'Claude');
+		const a = box('Crate');
+		move(a, 1);
+		move(a, 2);
+		move(a, 3);
+		const h = (await undoLast({ history: true })).undo;
+		const r = await undoLast({ press: 'undo', to: h[1].id });
+		expect(r.undone.map((s) => s.id)).toEqual([h[0].id, h[1].id]);
+		expect(a.position.x).toBe(1);
+		expect((await undoLast({ press: 'undo', to: 'h99999' })).error).toMatch(/no step/);
+	});
+
+	it('THE PROOF ROW: an undo of your step after Ana changed the same object says so and does not overwrite her', async () => {
+		grants.setAlways('undo', true, 'Claude');
+		const a = box('Crate');
+		move(a, 1);
+		// Ana moves it on her tab: her move arrives here (applied + logged by peerFacts)
+		await new Promise((r) => setTimeout(r, 2));
+		a.position.x = 7;
+		notePeerActivity('ana', { type: 'move', uuid: a.uuid });
+		const r = await undoLast({ press: 'undo' });
+		expect(r.refused).toBe(true);
+		expect(r.error).toMatch(/Crate \(Ana moved it\)/);
+		expect(r.error).toMatch(/Nothing was changed/);
+		expect(a.position.x).toBe(7);
+		expect(get(history.undoStack).length).toBe(1);
+		expect(sent.length).toBe(0);
+	});
+});
+
+describe('wait_for_edit says who changed what', () => {
+	const baseDeps = (over = {}) => {
+		let pulse = null;
+		return {
+			deps: {
+				role: () => 'editor',
+				peerId: () => 'me',
+				host: () => null,
+				waiting: () => false,
+				openPeers: () => [],
+				inVR: () => false,
+				missingTools: () => [],
+				missingModules: () => [],
+				getTools: () => [],
+				runTool: async () => ({}),
+				systemPrompt: () => '',
+				summarize: () => ({}),
+				beginBatch: () => {},
+				endBatch: () => {},
+				screenshot: async () => null,
+				leave: async () => {},
+				onSceneChange: (cb) => {
+					pulse = cb;
+					cb();
+					return () => (pulse = null);
+				},
+				...over
+			},
+			fire: () => pulse?.()
+		};
+	};
+	it('since: answers at once with the changes since then', async () => {
+		const list = [{ by: 'Ana', what: 'moved', object: 'Crate', at: 200 }];
+		const { deps } = baseDeps({ changesSince: (t) => (t < 200 ? list : []) });
+		const { agent } = createAgentCore(deps);
+		const r = await agent.waitForEdit(5000, { since: 100 });
+		expect(r).toEqual({ changed: true, at: 200, by: 'Ana', what: 'moved', changes: list });
+	});
+	it('a change that wakes it carries by / what', async () => {
+		const { deps, fire } = baseDeps({ changesSince: () => [{ by: 'Ana', what: 'deleted', object: 'Door', at: 1 }] });
+		const { agent } = createAgentCore(deps);
+		const p = agent.waitForEdit(5000);
+		fire();
+		const r = await p;
+		expect(r.changed).toBe(true);
+		expect(r.by).toBe('Ana');
+		expect(r.what).toBe('deleted');
+	});
+});
+
+describe('hand edits of the scene physics and the environment get an undo step', () => {
+	beforeEach(() => {
+		physics.scenePhysicsRestore(null);
+		history.undoStack.set([]);
+	});
+	it('a burst of physics writes is ONE step; undo puts back only its keys', () => {
+		physics.setSceneGravity(-5);
+		physics.setSceneGravity(-3);
+		expect(setup.sealHandEditsForTest().physics).toBe(true);
+		const st = get(history.undoStack);
+		expect(st.length).toBe(1);
+		expect(st[0]).toMatchObject({ kind: 'scenephysics', by: 'you', before: { gravity: -9.81 }, after: { gravity: -3 } });
+		expect(words.describeStep(st[0])).toBe('changed the scene physics (gravity)');
+		// a later change to another key survives the undo of this one
+		setup.setScenePhysicsKeys({ timeScale: 0.5 });
+		history.undo();
+		expect(get(physics.scenePhysicsState_).gravity).toBe(-9.81);
+		expect(get(physics.scenePhysicsState_).timeScale).toBe(0.5);
+		history.redo();
+		expect(get(physics.scenePhysicsState_).gravity).toBe(-3);
+	});
+	it('107b-int-1: an agent path write (107b-scene) is its own kind; its undo keeps the rest of the block, beside hand steps', async () => {
+		// one history kind name had two handlers (whole keys replaced vs inner keys merged): whichever loaded last won
+		const paths = await import('../../src/lib/ai/propPaths/areas/scenePhysicsHistory.js');
+		history.beginHistoryBatch();
+		physics.setScenePhysics({ ground: { enabled: true, height: 0, friction: 0.3, restitution: 0.2 } });
+		history.endHistoryBatch('reset');
+		history.undoStack.set([]);
+		history.beginHistoryBatch();
+		paths.writeScenePhysics({ ground: { height: 0.5 } });
+		history.endHistoryBatch('Claude (connector): update_objects');
+		const top = get(history.undoStack).at(-1);
+		expect([top.kind, ...(top.entries ?? []).map((e) => e.kind)]).toContain('scenepaths');
+		expect(JSON.stringify(top)).not.toContain('"kind":"scenephysics"');
+		expect(words.describeStep(top.entries?.[0] ?? top)).toMatch(/scene physics/);
+		history.undo();
+		const g = get(physics.scenePhysicsState_).ground;
+		expect([g.height, g.friction, g.restitution, g.enabled]).toEqual([0, 0.3, 0.2, true]);
+		// a hand edit of the same block is still history's own step, and undoes as one
+		physics.setScenePhysics({ ground: { height: 2 } });
+		setup.sealHandEdits?.();
+		history.undo();
+		expect(get(physics.scenePhysicsState_).ground.height).toBe(0);
+		expect(get(physics.scenePhysicsState_).ground.friction).toBe(0.3);
+	});
+
+	it('a tool call (a batch is open) and a replay are not hand edits', () => {
+		history.beginHistoryBatch();
+		physics.setSceneGravity(-2);
+		history.endHistoryBatch('Claude (connector): set_physics');
+		expect(setup.sealHandEditsForTest().physics).toBe(false);
+		expect(get(history.undoStack).length).toBe(0); // the tool's own step is the tool's job
+	});
+	it('a caller that records its own step keeps the hand step before it apart', () => {
+		physics.setSceneGravity(-4);
+		const before = get(physics.scenePhysicsState_).simOnLoad === true;
+		physics.setScenePhysics({ simOnLoad: true });
+		history.recordEntry({ kind: 'simonload', before: { on: before }, after: { on: true } });
+		expect(setup.sealHandEditsForTest().physics).toBe(false);
+		expect(get(history.undoStack).map((e) => e.kind)).toEqual(['scenephysics', 'simonload']);
+		expect(get(history.undoStack)[0].after).toEqual({ gravity: -4 });
+	});
+	it('undo seals a burst still open first (registerPendingSeal)', () => {
+		physics.setSceneGravity(-1);
+		history.undo();
+		expect(get(physics.scenePhysicsState_).gravity).toBe(-9.81);
+		expect(get(history.undoStack).length).toBe(0);
+	});
+	it('environment: a burst is one step; undo restores it', () => {
+		const c = (patch) => {
+			E.watch?.();
+			E.env.update((s) => ({ ...s, ...patch }));
+		};
+		c({ exposure: 1.2 });
+		c({ exposure: 1.5 });
+		expect(setup.sealHandEditsForTest().environment).toBe(true);
+		const st = get(history.undoStack);
+		expect(st.length).toBe(1);
+		expect(st[0].kind).toBe('environment');
+		history.undo();
+		expect(get(E.env).exposure).toBe(1);
+	});
+});
+
+describe('the listing', () => {
+	it('undo_last lists the new fields', () => {
+		const p = ASSIST_AI_TOOLS.find((t) => t.function.name === 'undo_last').function.parameters.properties;
+		expect(Object.keys(p)).toEqual(expect.arrayContaining(['preview', 'history', 'press', 'to']));
+		expect(p.press.enum).toEqual(['undo', 'redo']);
+	});
+});

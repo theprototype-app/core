@@ -1,6 +1,6 @@
 import { get } from 'svelte/store';
 import { HELPER_LAYER } from './helperLayer'; // 60 Q5
-import { showToast, appNotice, peers, cloudIdentity, userdata, waitingForApproval } from '../stores/appStore';
+import { showToast, apiToast, appNotice, peers, cloudIdentity, userdata, waitingForApproval } from '../stores/appStore';
 import { globalScene, globalCamera, globalRenderer, orbitControls, cameraClaim, isLocked, isVRMode } from '../stores/sceneStore';
 import { requestConnect } from './peerApproval';
 import { removePeer } from './peerModeration'; // 71 TR7
@@ -632,6 +632,11 @@ export function makeCloudApi() {
 		 *  `{ok: true, blob, fileName, slug, entry, row, rowText, uploadUrl, …} | {ok: false, errors}`.
 		 *  It sends nothing; `uploadUrl` is GitHub's upload page for the person to open. */
 		buildGallerySubmission: async (/** @type {any} */ meta) => (await import('./export/gallerySubmit.js')).buildGallerySubmission(meta),
+		/** 63-publish (row 13) — ADDITIVE, typeof-probed: the publish check as DATA, the same rows the
+		 *  Publish tab lists (`{target, summary, problems: [{id, severity, title, detail?, items?, fix?,
+		 *  fixLabel?}], fixes, note}`). Warnings never block: `summary.blocking` is 0 for 'publish'.
+		 *  `{bundle: true}` also measures the bundle against the publish limit (slower). Reads only. */
+		publishCheck: async (/** @type {any} */ opts) => (await import('./export/publishCheckData.js')).publishCheckData({ ...(opts && typeof opts === 'object' ? opts : {}) }),
 		/** What the plugin just published from this scene — `{id, title, playUrl, pageUrl}` — so
 		 *  the Export tab's Embed preset can point its iframe at the play link. Null clears. */
 		setPublishedLink: (/** @type {any} */ info) =>
@@ -781,9 +786,12 @@ export function makeCloudApi() {
 		},
 
 		// --- utilities ---
-		/** toast(message, actions?, {keep?}) — fix-live F-2: `keep: true` leaves the buttons on the
-		 *  notification-history entry until one is pressed (e.g. a role offer) */
-		toast: showToast
+		/** toast(message, actions?, {keep?, play?}) — fix-live F-2: `keep: true` leaves the buttons on the
+		 *  notification-history entry until one is pressed (e.g. a role offer). mac-play-notices: `play: true`
+		 *  = a PLAYER must see it too — toasts are hidden in Play — e.g. "your role changed". mac-play-notices-2: in Play
+		 *  it is drawn as the plugin's (setPluginInfo's name as a source line, plain, at most one plain button).
+		 *  mac-play-notices-3: in the editor too it names the plugin, every button shown plain */
+		toast: apiToast(() => ({ kind: 'plugin', name: get(cloudPluginInfo)?.name || 'cloud' }))
 	};
 }
 

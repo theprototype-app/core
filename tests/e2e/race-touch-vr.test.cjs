@@ -273,5 +273,5 @@ h.run(async () => {
 	h.check((await wp.evaluate(() => window.__tp.test.v1.vrControls.seatDebug())) === null, 'no seat left behind');
 	await xr.uninstall(wp);
 	await W.ctx.close();
-	await browser.close();
+	await h.finish(browser);
 });

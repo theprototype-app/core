@@ -52,6 +52,29 @@ describe('classifyBootModules', () => {
 		for (const id of [START, APP, N(0), N(2)]) expect(names.has(id)).toBe(false);
 	});
 
+	it('102-boot-diet-2: a PHANTOM edge (useKtx2 -> KTX2Loader) does not make its target boot code', () => {
+		const KTX = '/r/node_modules/three/examples/jsm/loaders/KTX2Loader.js';
+		const ZSTD = '/r/node_modules/three/examples/jsm/libs/zstddec.module.js';
+		const HOOK = '/r/node_modules/@threlte/extras/dist/hooks/useKtx2.js';
+		const spec = {
+			[N(2)]: [['/r/src/scene.js']],
+			'/r/src/scene.js': [[HOOK], ['/r/src/gltfLoader.js']],
+			[HOOK]: [[KTX]],
+			[KTX]: [[ZSTD]],
+			[ZSTD]: [],
+			'/r/src/gltfLoader.js': [[], [KTX]]
+		};
+		const { names } = classifyBootModules(graph(spec));
+		expect(names.has('/r/src/scene.js')).toBe(true);
+		expect(names.has(HOOK)).toBe(true);
+		expect(names.has(KTX)).toBe(false); // left to the default split: the lazy gltfLoader path fetches it
+		expect(names.has(ZSTD)).toBe(false);
+		// the counterfactual: the same graph with any OTHER importer keeps the edge, and the loader groups as boot code
+		const other = { ...spec, '/r/src/scene.js': [['/r/src/ktxUser.js'], ['/r/src/gltfLoader.js']], '/r/src/ktxUser.js': [[KTX]] };
+		delete other[HOOK];
+		expect(classifyBootModules(graph(other)).names.has(KTX)).toBe(true);
+	});
+
 	it('splits boot code by the lazy entries that fetch it on the OTHER pages (the exact signature)', () => {
 		const g = graph({
 			[N(2)]: [['/r/src/a.js', '/r/src/b.js']],
@@ -172,6 +195,59 @@ describe('classifyBootModules', () => {
 		});
 	});
 
+	describe('mac-export-file-diet: /play loads no player can start', () => {
+		// a and b are small editor boot modules; on the play page (node 3) la fetches a and lb fetches b. What
+		// starts la / lb there decides whether a player can — the play route itself, or only code past `via`
+		const PLAY = '/r/src/routes/play/+page.svelte';
+		const PANEL = '/r/src/components/Panel.svelte'; // an editor surface: boots on the editor, not on /play
+		const mk = (via, { kit = false } = {}) =>
+			graph(
+				{
+					[N(2)]: [['/r/src/a.js', '/r/src/b.js', PANEL]],
+					[N(3)]: [[PLAY]],
+					[PLAY]: [[], [via]],
+					[PANEL]: [[], ['/r/src/la.js', '/r/src/lb.js'], 10],
+					[via]: [[], ['/r/src/la.js', '/r/src/lb.js'], 10],
+					'/r/src/a.js': [[], [], 10],
+					'/r/src/b.js': [[], [], 10],
+					'/r/src/la.js': [['/r/src/a.js']],
+					'/r/src/lb.js': [['/r/src/b.js']],
+					// a page nobody protects (the kit page's role) that ALSO fetches a and b apart
+					...(kit ? { [N(4)]: [[], ['/r/src/lc.js', '/r/src/ld.js']], '/r/src/lc.js': [['/r/src/a.js']], '/r/src/ld.js': [['/r/src/b.js']] } : {})
+				},
+				kit ? [0, 1, 2, 3, 4] : [0, 1, 2, 3]
+			);
+		const same = (g, opts) => {
+			const { names } = classifyBootModules(g, { mergeBelow: 1000, ...opts });
+			return names.get('/r/src/a.js') === names.get('/r/src/b.js');
+		};
+		it('merges groups that /play fetches only for loads started inside an editor surface', () => {
+			expect(same(mk(PANEL))).toBe(true);
+			// the exact rule (TP_BOOT_CHUNKS_RELAX=0, v1.88.0's split) keeps them apart
+			expect(same(mk(PANEL), { relax: false })).toBe(false);
+		});
+		it('the debug hook table is not a player path either', () => {
+			expect(same(mk('/r/src/lib/debugHooks.js'))).toBe(true);
+		});
+		it('a load a player can start keeps them apart: lazy player code, or a runtime prime the walk goes through', () => {
+			expect(same(mk('/r/src/lib/gameRuntime.js'))).toBe(false); // lazy-only code a player runs
+			// addObjects is editor boot code too, but a player fetches it (play-entry's RUNTIME_PRIMES)
+			const prime = '/r/src/lib/addObjects.js';
+			const g = mk(prime);
+			g.modules.get(N(2)).imports.push(prime);
+			expect(same(g)).toBe(false);
+			// the same module under a name that is not a prime is an editor surface, and the walk stops there
+			const other = '/r/src/lib/addThings.js';
+			const h = mk(other);
+			h.modules.get(N(2)).imports.push(other);
+			expect(same(h)).toBe(true);
+		});
+		it('the growth cap: no merge that changes what another page fetches lazily', () => {
+			expect(same(mk(PANEL, { kit: true }))).toBe(false);
+			expect(same(mk(PANEL, { kit: true }), { growth: Infinity })).toBe(true);
+		});
+	});
+
 	it('names a group after its largest module, the way rolldown names a chunk', () => {
 		const g = graph({
 			[N(2)]: [['/r/src/addObjects.js', '/r/src/tiny.js']],
@@ -186,5 +262,54 @@ describe('classifyBootModules', () => {
 		expect([a, b]).toContain('addObjects');
 		expect(a).not.toBe(b); // a clash takes the group's hash
 		expect(b.startsWith('addObjects')).toBe(true);
+	});
+});
+
+// export-primes-check (#720 merge condition): the build's PLAYER_PRIMES and e2e play-entry's RUNTIME_PRIMES are ONE
+// list (PLAYER_PRIME_MODULES). Red when either pattern names anything else, or play-entry keeps a list of its own.
+describe('player primes: one list for the build and play-entry', () => {
+	const fs = require('node:fs');
+	const path = require('node:path');
+	const { PLAYER_PRIME_MODULES, PLAYER_PRIME_CHUNKS, PLAYER_PRIMES, runtimePrimesPattern } = require('../../scripts/boot-chunk-groups.cjs');
+	/** the names an alternation pattern `(?:a|b|c)` lists, separators normalised to '/' */
+	const alternation = (re) => {
+		const m = /\(\?:([^()]*)\)/.exec(re.source);
+		return m ? m[1].split('|').map((s) => s.replace(/\[\\\\\/\]/g, '/').replace(/\\(.)/g, '$1')).sort() : null;
+	};
+
+	it('PLAYER_PRIMES names exactly PLAYER_PRIME_MODULES', () => {
+		expect(alternation(PLAYER_PRIMES)).toEqual([...PLAYER_PRIME_MODULES].sort());
+	});
+
+	it('PLAYER_PRIMES matches each prime module by path (both separators) and nothing next to it', () => {
+		for (const m of PLAYER_PRIME_MODULES) {
+			expect(PLAYER_PRIMES.test(`/r/src/lib/${m}.js`)).toBe(true);
+			expect(PLAYER_PRIMES.test(`C:\\r\\src\\lib\\${m.replace(/\//g, '\\')}.js`)).toBe(true);
+			expect(PLAYER_PRIMES.test(`/r/src/lib/${m}X.js`)).toBe(false);
+			expect(PLAYER_PRIMES.test(`/r/src/lib/${m}.svelte`)).toBe(false);
+			expect(PLAYER_PRIMES.test(`/r/src/modules/${m}.js`)).toBe(false);
+		}
+		// a nested prime is matched in its folder only (hdri/catalog, not a top-level catalog.js)
+		expect(PLAYER_PRIMES.test('/r/src/lib/catalog.js')).toBe(false);
+		expect(PLAYER_PRIMES.test('/r/src/lib/waterActions.js')).toBe(false);
+	});
+
+	it('runtimePrimesPattern (play-entry) matches exactly the prime chunk names', () => {
+		const re = runtimePrimesPattern();
+		expect(alternation(re)).toEqual([...PLAYER_PRIME_CHUNKS].sort());
+		expect(PLAYER_PRIME_CHUNKS).toEqual(PLAYER_PRIME_MODULES.map((m) => path.basename(m)));
+		for (const c of PLAYER_PRIME_CHUNKS) {
+			expect(re.test(c)).toBe(true);
+			expect(re.test(`${c}2`)).toBe(false);
+			expect(re.test(`x${c}`)).toBe(false);
+		}
+		expect(re.test('addObjects|waterActions')).toBe(false);
+	});
+
+	it('e2e play-entry takes its RUNTIME_PRIMES from boot-chunk-groups.cjs (no list of its own)', () => {
+		const src = fs.readFileSync(path.resolve(__dirname, '../e2e/play-entry.test.cjs'), 'utf8');
+		const decls = src.split('\n').filter((l) => /\bRUNTIME_PRIMES\s*=/.test(l));
+		expect(decls).toHaveLength(1);
+		expect(decls[0]).toMatch(/require\(['"]\.\.\/\.\.\/scripts\/boot-chunk-groups\.cjs['"]\)\.runtimePrimesPattern\(\)/);
 	});
 });

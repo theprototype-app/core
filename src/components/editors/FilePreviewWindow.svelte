@@ -1,5 +1,6 @@
 <script lang="ts">
 	import Icon from '../ui/Icon.svelte';
+	import { roving, SEG_ROW } from '$lib/keyboardNav'; // mac-keyboard-path-2: a tp-seg pill row is one tab stop
 	import { untrack } from 'svelte';
 	// R22 round 11 — WAS ImagePreviewWindow, and it is the FILE preview now: image, audio
 	// or 3D, with arrows that walk the folder you are looking at.
@@ -18,7 +19,8 @@
 		openPreviewCog,
 		setPreviewWindow,
 		setPreviewMode,
-		closePreviewGuarded
+		closePreviewGuarded,
+		previewRequest
 	} from '$lib/fileWindows';
 	// uir-preview: Pin to dock + View | Edit (owner 2026-11-09)
 	import { confirmLeaveEditor, imageEditorDirty as previewEditDirty } from '$lib/image/imageEditorState';
@@ -52,6 +54,10 @@
 	import ModelPreview from './ModelPreview.svelte';
 	import { get } from 'svelte/store';
 	import AudioPlayer from './AudioPlayer.svelte';
+	// 107b-timeline: the .tpanim face (static, as the audio player: this window is itself a lazy chunk and the
+	// export-manifest file ceiling counts every chunk)
+	import ClipFilePlayer from './ClipFilePlayer.svelte';
+	import { soundEdits } from '$lib/soundEdits';
 	import AnimationPlayer from './AnimationPlayer.svelte';
 	import { keyOf } from '$lib/keyOf';
 	import { minimalScroll } from '$lib/ui/minimalScroll.js';
@@ -78,6 +84,10 @@
 	 */
 	const cogOpen = $derived($openPreviewCog === winId);
 	let player: any = $state(null);
+	// 102b-sound: trim / fade / normalise a library sound (SoundEditPanel, lazy); the player plays the edit
+	let soundEdit: any = $state(null);
+	let soundEditOpen = $state(false);
+	let soundEditUrl = $state('');
 	let stats: any = $state(null);
 	/**
 	 * R22 round 13 (user): "cog auto rotate is a default setting for all objects which
@@ -123,6 +133,8 @@
 	let model: any = $state(null);
 	/** the transport itself, for the keys — see its note on why the arithmetic lives there */
 	let animPlayer: any = $state(null);
+	/** 107b-timeline: the clip file face (Space plays it) */
+	let clipPlayer: any = $state(null);
 
 	/**
 	 * R22 ROUND 23 (user): "if window size is small (or resized) without space to show all
@@ -236,6 +248,13 @@
 	/** 40-image (F13): an image in YOUR library can be edited — a pack card or a mounted
 	 * project's file has no record to save into */
 	const libItem = $derived(target?.itemId ? ($explorerItems.find((i: any) => i.id === target?.itemId) ?? null) : null);
+	// a library sound can be trimmed (a mounted volume's or a pack's file is not this scene's library)
+	const editHash = $derived(face === 'audio' && libItem?.hash ? String(libItem.hash) : '');
+	$effect(() => {
+		// a sound that already has an edit opens with its editor showing
+		if (editHash && $soundEdits.edits[editHash]) untrack(() => (soundEditOpen = true));
+		if (!editHash) untrack(() => ((soundEditOpen = false), (soundEditUrl = '')));
+	});
 	const editable = $derived(face === 'image' && !!libItem);
 	/** what the header says: the target's title, else (a bridged open) the library name */
 	const title = $derived(target?.title || libItem?.name || '');
@@ -372,6 +391,7 @@
 				stop();
 				if (face === 'audio') player?.toggle?.();
 				else if (face === 'object') animPlayer?.toggle?.();
+				else if (face === 'anim') clipPlayer?.toggle?.();
 				return;
 			}
 			if (typing) return;
@@ -408,6 +428,8 @@
 			 * nothing: Home/End, 0-9 for a percentage jump, M for mute and L for loop are
 			 * exactly what every player binds them to.
 			 */
+			// 102b-sound: E opens the trim editor; it needs the sound, not the loaded player
+			if (face === 'audio' && k === 'E' && editHash) return stop(), void (soundEditOpen = !soundEditOpen);
 			if (face === 'audio' && player?.hasAudio?.()) {
 				if (e.key === ',' || e.key === '.') {
 					stop();
@@ -424,8 +446,13 @@
 				if (k === 'M') return stop(), player.toggleMute();
 				if (k === 'L') return stop(), player.toggleLoop();
 				if (/^[0-9]$/.test(k)) return stop(), player.toFraction(Number(k) / 10);
+				// 102b-sound: I / O set the trim editor's start / end at the playhead
+				if (k === 'I' && soundEditOpen && soundEdit?.ready?.()) return stop(), soundEdit.markStart();
+				if (k === 'O' && soundEditOpen && soundEdit?.ready?.()) return stop(), soundEdit.markEnd();
 			}
-			if (onRange) return;
+			// mac-keyboard-path-2: a focused PILL ROW (View | Edit) owns its arrows too, as the range does: they move
+			// along the row (roving), they do not walk the folder
+			if (onRange || el?.closest?.('.tp-seg')) return;
 			if (e.key === 'ArrowLeft') return stop(), step(-1);
 			if (e.key === 'ArrowRight') return stop(), step(1);
 			if (e.key === 'Enter') {
@@ -463,7 +490,91 @@
 	function onWheel(e: WheelEvent) {
 		if (face !== 'image' || editing) return;
 		e.preventDefault();
-		zoom = clamp(zoom * (e.deltaY > 0 ? 0.9 : 1.1));
+		// 103 H2: toward the pointer — the image point under it stays put (it zoomed about the centre)
+		zoomAbout(e.currentTarget as HTMLElement, zoom * (e.deltaY > 0 ? 0.9 : 1.1), e.clientX, e.clientY);
+	}
+	/** zoom to `next` keeping the image point under (clientX, clientY) where it is. The image is drawn centred in
+	 * the body, then panned, then scaled about its centre: screen = centre + pan + p * zoom. */
+	function zoomAbout(body: HTMLElement, next: number, clientX: number, clientY: number) {
+		const r = body.getBoundingClientRect();
+		const z = clamp(next);
+		const k = z / zoom;
+		const dx = clientX - (r.left + r.width / 2);
+		const dy = clientY - (r.top + r.height / 2);
+		panX = dx - (dx - panX) * k;
+		panY = dy - (dy - panY) * k;
+		zoom = z;
+	}
+	// 103 H2: two fingers pinch-zoom about their centre and pan as it moves; one finger pans (when there is
+	// something to pan), by client deltas because a touch's movementX is not reliable everywhere
+	const fingers = new Map<number, { x: number; y: number }>();
+	let pinch: { d: number; zoom: number; px: number; py: number } | null = null;
+	let last: { x: number; y: number } | null = null;
+	function pinchState(body: HTMLElement) {
+		const [a, b] = [...fingers.values()];
+		const r = body.getBoundingClientRect();
+		return { d: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)), cx: (a.x + b.x) / 2 - (r.left + r.width / 2), cy: (a.y + b.y) / 2 - (r.top + r.height / 2) };
+	}
+	function bodyDown(e: PointerEvent) {
+		const body = e.currentTarget as HTMLElement;
+		if (e.pointerType === 'touch' && face === 'image' && !editing) {
+			fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+			capture(body, e.pointerId);
+			if (fingers.size === 2) {
+				const st = pinchState(body);
+				// the image point under the fingers' centre, in unscaled image px
+				pinch = { d: st.d, zoom, px: (st.cx - panX) / zoom, py: (st.cy - panY) / zoom };
+				panning = false;
+				return;
+			}
+		}
+		if (!canPan || pinch) return;
+		panning = true;
+		last = { x: e.clientX, y: e.clientY };
+		capture(body, e.pointerId);
+	}
+	/** capture the pointer; a pointer the browser no longer tracks throws, and that must not cost the gesture */
+	function capture(body: HTMLElement, id: number) {
+		try {
+			body.setPointerCapture(id);
+		} catch {
+			/* not an active pointer */
+		}
+	}
+	function bodyMove(e: PointerEvent) {
+		if (fingers.has(e.pointerId)) fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+		if (pinch && fingers.size >= 2) {
+			const st = pinchState(e.currentTarget as HTMLElement);
+			zoom = clamp((pinch.zoom * st.d) / pinch.d);
+			panX = st.cx - pinch.px * zoom;
+			panY = st.cy - pinch.py * zoom;
+			return;
+		}
+		if (!panning || !last) return;
+		panX += e.clientX - last.x;
+		panY += e.clientY - last.y;
+		last = { x: e.clientX, y: e.clientY };
+	}
+	/**
+	 * 103 H2 (found on the HONOR, unfolded): fingers on an image belong to the IMAGE. A floating window moves by its
+	 * body (44 M1, windowBodyDrag): a touch held 150 ms and moved is handed to the header, so the first finger of
+	 * a pinch started dragging the window and the zoom followed only the second (x1.55 for x2). The body says so
+	 * the way that module asks, `preventDefault` on the press — NATIVELY, because Svelte delegates `onpointerdown`
+	 * to the root, after the window's own listener. A mouse still moves the window by an empty body; a finger moves
+	 * it by its header. Folded (a bottom sheet) body drag is off anyway.
+	 */
+	function claimFingers(node: HTMLElement) {
+		const claim = (e: PointerEvent) => {
+			if (e.pointerType === 'touch' && face === 'image' && !editing) e.preventDefault();
+		};
+		node.addEventListener('pointerdown', claim);
+		return { destroy: () => node.removeEventListener('pointerdown', claim) };
+	}
+	function bodyUp(e: PointerEvent) {
+		fingers.delete(e.pointerId);
+		if (fingers.size < 2) pinch = null;
+		panning = false;
+		last = null;
 	}
 
 	/** show one Explorer grid entry in this window, without touching the grid */
@@ -525,6 +636,19 @@
 		const next = stepFn($previewSiblings.entries, walkId, delta);
 		if (next) void show(next);
 	}
+
+	// 107b F1: the assistant's show {action: "preview"} goes through this window's own show / step (fileWindows
+	// previewRequest): once per request, and only the request that names this window
+	let requestDone = 0;
+	$effect(() => {
+		const r = $previewRequest;
+		if (!r || r.winId !== winId || r.n <= requestDone) return;
+		untrack(() => {
+			requestDone = r.n;
+			if (r.entry) void show(r.entry);
+			else if (r.delta) step(r.delta);
+		});
+	});
 
 	/** View | Edit. Edit needs a library image; leaving Edit asks when there are unsaved edits. */
 	async function setMode(next: 'view' | 'edit') {
@@ -692,7 +816,7 @@
 		if (await closePreviewGuarded(winId)) openedFor = null;
 	}
 
-	const ICONS: any = { image: 'image', audio: 'audio-lines', object: 'box', folder: 'folder', text: 'file-text', empty: 'eye', video: 'video' };
+	const ICONS: any = { image: 'image', audio: 'audio-lines', object: 'box', folder: 'folder', text: 'file-text', empty: 'eye', video: 'video', anim: 'person-standing' };
 </script>
 
 {#if target}
@@ -813,7 +937,7 @@
 				The Edit half keeps the id `#preview-edit` of the button it replaces.
 			-->
 			{#if face === 'image'}
-				<span class="tp-seg pv-mode" class:pv-gone={hideExtras && !editing} role="group" aria-label="View or edit">
+				<span class="tp-seg pv-mode" class:pv-gone={hideExtras && !editing} role="group" aria-label="View or edit" use:roving={SEG_ROW}>
 					<button
 						id="preview-view"
 						class="tp-seg-btn"
@@ -996,18 +1120,13 @@
 			class="pv-body relative min-h-0 flex-1 overflow-hidden"
 			style="cursor: {canPan ? (panning ? 'grabbing' : 'grab') : 'default'}"
 			style:--pv-reading={readingInset}
+			style:touch-action={face === 'image' && !editing ? 'none' : null}
 			onwheel={onWheel}
-			onpointerdown={(e) => {
-				if (!canPan) return;
-				panning = true;
-				(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
-			}}
-			onpointermove={(e) => {
-				if (!panning) return;
-				panX += e.movementX;
-				panY += e.movementY;
-			}}
-			onpointerup={() => (panning = false)}
+			onpointerdown={bodyDown}
+			onpointermove={bodyMove}
+			onpointerup={bodyUp}
+			onpointercancel={bodyUp}
+			use:claimFingers
 		>
 			{#if editing}
 				<!-- uir-preview: the Edit face — the image editor, with the images filmstrip on its left -->
@@ -1036,14 +1155,39 @@
 				{#key target.url}
 					<video id="preview-video" class="pv-video" src={target.url} controls autoplay muted loop playsinline></video>
 				{/key}
+			{:else if face === 'anim'}
+				<!-- 107b-timeline: a .tpanim plays on its own skeleton; trim / split / loop write new files -->
+				{#key target.itemId}
+					<ClipFilePlayer bind:this={clipPlayer} itemId={target.itemId ?? ''} name={target.name ?? target.title} />
+				{/key}
 			{:else if face === 'audio'}
 				<!-- SLIM AND WIDE, whatever the window's height: the strip sits at the bottom and
 				     the space above it is left empty rather than stretched (the user's words). -->
 				<div class="pv-audio">
-					<div class="pv-audio-art">
-						<Icon name="audio-lines" size={48} aria-hidden="true" />
-					</div>
-					<AudioPlayer bind:this={player} itemId={target.itemId} name={target.name ?? target.title} />
+					{#if soundEditOpen && editHash}
+						<div class="pv-audio-edit" use:minimalScroll>
+							{#await import('./SoundEditPanel.svelte') then m}
+								<m.default bind:this={soundEdit} itemId={target.itemId} hash={editHash} playhead={() => player?.currentTime?.() ?? 0} onpreview={(url: string) => (soundEditUrl = url)} />
+							{/await}
+						</div>
+					{:else}
+						<div class="pv-audio-art">
+							<Icon name="audio-lines" size={48} aria-hidden="true" />
+						</div>
+					{/if}
+					<AudioPlayer bind:this={player} itemId={target.itemId} src={soundEditOpen ? soundEditUrl : ''} name={target.name ?? target.title} />
+					{#if editHash}
+						<button
+							id="sound-edit-toggle"
+							type="button"
+							class="pv-audio-editbtn"
+							aria-pressed={soundEditOpen}
+							title={soundEditOpen ? 'Close the trim editor (E)' : 'Trim, fade or normalise this sound for the scene (E). The file stays as it is.'}
+							onclick={() => (soundEditOpen = !soundEditOpen)}
+						>
+							<Icon name="scissors" size={16} aria-hidden="true" /> Trim and fade{$soundEdits.edits[editHash] ? ' (edited)' : ''}
+						</button>
+					{/if}
 				</div>
 			{:else if face === 'object'}
 				{#key target.itemId + '|' + (target.prefabId ?? '')}
@@ -1354,6 +1498,28 @@
 		flex-direction: column;
 		gap: 8px;
 		padding: 8px;
+	}
+	.pv-audio-edit {
+		min-height: 0;
+		flex: 1;
+		overflow: auto;
+	}
+	.pv-audio-editbtn {
+		display: inline-flex;
+		align-self: flex-start;
+		align-items: center;
+		gap: 4px;
+		padding: 2px 8px;
+		border: 1px solid var(--border);
+		border-radius: 4px;
+		background: transparent;
+		color: var(--text-muted);
+		font-size: 11px;
+		cursor: pointer;
+	}
+	.pv-audio-editbtn[aria-pressed='true'] {
+		border-color: var(--accent);
+		color: var(--text);
 	}
 	/* the empty space the transport refuses to grow into */
 	.pv-audio-art {

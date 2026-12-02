@@ -1039,6 +1039,76 @@ export function dismissToastById(id) {
   toastStore.update((list) => list.filter((entry) => !(entry && entry.id === id)));
 }
 
+// decision-toasts-sweep: A DECISION SOMEBODY ELSE WAITS ON (another device, an agent, the connector). A plain action
+// toast closes itself after 15 s (Toasts.svelte autoDismiss), which left the waiting side with nobody able to answer
+// (#768-3, the session proposal). An ask is one STICKY card per ask id (a second ask under the same id replaces it in
+// place) whose buttons also stay on its notification-history entry; only the answer (a press in either place) or the
+// asking side's withdrawal (withdrawAskToast) takes it away. The row carries `ask: true`: it is never an agent offer
+// (agents do not answer it; tpAgent passes it on as a notice). tests/unit/decisionToasts.test.js keeps every ask on it.
+/** @type {Map<string, string>} ask id -> its notification-history entry id */
+const askEntries = new Map();
+/** @param {string} id */
+function dropAskButtons(id) {
+  const entry = askEntries.get(id);
+  if (!entry) return;
+  askEntries.delete(id);
+  notificationActions.update((m) => {
+    if (!(entry in m)) return m;
+    const next = { ...m };
+    delete next[entry];
+    return next;
+  });
+}
+/**
+ * @param {string} id the ask's own id (one card per ask)
+ * @param {string} text @param {{label: string, action: () => void}[]} actions
+ * @param {(() => void)=} onDismiss the card's close (also runs on a press); the history buttons stay after a bare close
+ * @param {{play?: boolean | string}=} opts mac-play-notices: `play` = mirrored into Play while the card is up (never an offer: an ask is a person's)
+ */
+export function showAskToast(id, text, actions, onDismiss, opts) {
+  dropAskButtons(id);
+  const wrapped = actions.map((a) => ({
+    ...a,
+    action: () => {
+      dropAskButtons(id);
+      dismissToastById(id);
+      a.action();
+    }
+  }));
+  // ONE write, with the `ask` mark already on the row: tpAgent's toast subscriber turns an action card into an agent
+  // offer on the first write it sees, and an ask is the person's to answer, never an agent's (claude:9)
+  const row = { id, text, actions: wrapped, kind: 'info', sticky: true, ask: true, onDismiss, noClose: false };
+  if (opts?.play) queuePlayNotice({ key: id, text, actions: wrapped, sticky: true, noClose: false, onDismiss, row, icon: playIcon(opts) });
+  toastStore.update((list) => {
+    const at = list.findIndex((e) => e && e.id === id);
+    if (at === -1) return [...list, row];
+    const next = [...list];
+    next[at] = row;
+    return next;
+  });
+  const entry = pushNotification(text, 'action');
+  if (entry) {
+    askEntries.set(id, entry);
+    notificationActions.update((m) => ({ ...m, [entry]: wrapped }));
+  }
+}
+/** The asking side withdrew the ask (it stopped, left, expired, or the subject is gone): the card and its history
+ * buttons go, and `notice` (when given) says why as an ordinary toast. @param {string} id @param {string=} notice */
+export function withdrawAskToast(id, notice) {
+  dropAskButtons(id);
+  dismissToastById(id);
+  if (notice) showToast(notice);
+}
+/** May an agent page answer this toast row as an offer (tpAgent's pending_offers / accept_offer)? A sticky ask never:
+ * it is the person's (claude:9). @param {any} entry a toastStore row */
+export function agentMayAnswer(entry) {
+  return !(entry && typeof entry === 'object' && entry.ask === true);
+}
+/** is the ask `id` still on screen @param {string} id */
+export function askToastOpen(id) {
+  return get(toastStore).some((entry) => entry && typeof entry === 'object' && entry.id === id);
+}
+
 /** 26-B: the uuids of an inbound object batch still outstanding. Typed, because it is
  * now WRITTEN as an array (the old code spliced in place and re-assigned), and
  * `writable([])` alone infers `never[]`. */

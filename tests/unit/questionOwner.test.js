@@ -11,6 +11,9 @@ vi.mock('../../src/stores/appStore.js', () => ({
 	peers: writable(null),
 	userdata: writable([]),
 	showToast: (/** @type {string} */ text, /** @type {any[]} */ actions) => cards.push({ text, actions: actions ?? [] }),
+	// decision-toasts-sweep: askPerson's card is a sticky ask now (same text and buttons)
+	showAskToast: (/** @type {string} */ _id, /** @type {string} */ text, /** @type {any[]} */ actions) => cards.push({ text, actions: actions ?? [] }),
+	withdrawAskToast: () => {},
 	dismissToastById: () => {}
 }));
 vi.mock('$lib/cloudHooks', () => ({ rolesInfo: writable(null) }));

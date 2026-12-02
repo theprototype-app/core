@@ -17,7 +17,9 @@ const CALLS = /** @type {Record<string, {actions: number, opts: number}>} */ ({
 	showToast: { actions: 1, opts: 2 },
 	showLastingToast: { actions: 1, opts: 2 },
 	showToastById: { actions: 2, opts: 3 },
-	showInfoToast: { actions: 2, opts: 5 }
+	showInfoToast: { actions: 2, opts: 5 },
+	// #776 (191-int): a person's ask card (never an agent offer); its opts carry only `play`
+	showAskToast: { actions: 2, opts: 4 }
 });
 
 /**

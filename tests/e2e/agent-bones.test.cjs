@@ -208,7 +208,7 @@ h.run(async () => {
 		{ id: 'g_1', client: 'Claude', app: 'Claude', scopes: ['session:read', 'session:edit'], lastUsed: Date.now() },
 		{ id: 'g_2', client: 'ChatGPT', app: 'ChatGPT', scopes: ['session:read', 'session:edit'], lastUsed: Date.now() }
 	]);
-	await page.locator('#connect-claude-button').click();
+	await page.locator('#connect-claude-switch').click();
 	await h.eventually(() => connectorPhase(A), (p) => p === 'connected', 'connected', 30000);
 	let seq = 0;
 	/** one connector call as `grant` (g_1 = Claude, g_2 = ChatGPT) */

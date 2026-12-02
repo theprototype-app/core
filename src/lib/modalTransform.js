@@ -702,7 +702,7 @@ function showLine() {
 			'position:fixed;left:50%;top:64px;transform:translateX(-50%);z-index:var(--z-hud);pointer-events:none;' +
 			'padding:4px 10px;border-radius:6px;font:12px/1.4 var(--font-mono, ui-monospace, monospace);white-space:nowrap;' +
 			'max-width:calc(100vw - 32px);overflow:hidden;text-overflow:ellipsis;' +
-			'background:var(--surface-deep);color:var(--text);border:1px solid var(--border-strong)';
+			'background:var(--surface-deep, var(--bg-app));color:var(--text);border:1px solid var(--border-strong)'; // 1.92 C4: the default dark theme has no --surface-deep (the line drew with no backing)
 		st.line = el;
 	}
 	// 1.92 C4: where the chips row stands as the gesture starts (measured before it stands down): the line goes just above

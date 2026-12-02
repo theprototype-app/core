@@ -25,8 +25,10 @@ export const DIET = Object.freeze({
  * 125 KB for part 2 (claude:9, 29 Nov). The ceiling for all of part 2 is 135 KB / 55k measured tokens: past it, a third
  * tier as its own lane, never another raise. 107b-int-3 (wave 3 union) took the one raise to 135 KB (claude:9 ruling 29 Nov);
  * after the 108 union it is the measured listing rounded UP to the next 2 KB, a ratchet and not headroom: 127,171 B on the
- * 107b-int-3 union (30 Nov) -> 128,000. */
-export const LISTING_BUDGET = 128_000;
+ * 107b-int-3 union (30 Nov) -> 128,000. 110 listing-diet (1 Dec, claude:9: target <= 110,000 before the 110 lanes add
+ * their text): measured on the same union and rounded UP to the next 1,000 -> 110,000. Each 110 lane has 600 bytes of
+ * listing; the rest of its text is on demand (what_can_you_do). */
+export const LISTING_BUDGET = 110_000;
 
 /** @type {Set<string>} */
 const NONE = new Set();
@@ -58,6 +60,34 @@ export function sentences(text) {
 	}
 	const rest = t.slice(from).trim();
 	if (rest) out.push(rest);
+	return out;
+}
+
+/**
+ * 110 (listing-diet) — THE CONSENT SENTENCES of a text: each sentence that tells the agent how a question to a person is
+ * answered (needsConfirm / confirmId), word for word. `sentences` ends a sentence only before a capital letter (so "e.g."
+ * and "0.5 m" stay whole), and tool texts go on in lower case ("… not green). top = the objects …; access says …"), so
+ * one "sentence" could be a whole description: status was listed with its full text a second time (1,544 bytes for one
+ * 212-byte sentence about openQuestions). Such a run is split again at every full stop that is followed by a space, and
+ * only the pieces that name needsConfirm / confirmId are consent. Abbreviations stay whole.
+ * @param {string} text @returns {string[]}
+ */
+export function consentSentences(text) {
+	/** @type {string[]} */
+	const out = [];
+	for (const run of sentences(text)) {
+		if (!CONSENT.test(run)) continue;
+		let from = 0;
+		const re = /[.!?](?=\s+\S)/g;
+		for (let m = re.exec(run); m; m = re.exec(run)) {
+			const piece = run.slice(from, m.index + 1);
+			if (/\b(e\.g|i\.e|vs|approx)\.$/.test(piece)) continue;
+			if (CONSENT.test(piece)) out.push(piece.trim());
+			from = m.index + 1;
+		}
+		const rest = run.slice(from).trim();
+		if (rest && CONSENT.test(rest)) out.push(rest);
+	}
 	return out;
 }
 
@@ -137,6 +167,36 @@ export function dietSchema(schema, max, key = '', inner = max, whole = NONE) {
 /** keywords a lean schema drops: a scalar's type and every numeric limit (the tab still enforces them) */
 const LIMITS = new Set(['minimum', 'maximum', 'exclusiveMinimum', 'exclusiveMaximum', 'minLength', 'maxLength', 'minItems', 'maxItems', 'multipleOf', 'default']);
 const SCALARS = new Set(['string', 'number', 'integer', 'boolean']);
+
+/**
+ * 110 (listing-diet) — A DESCRIBED schema as the listing carries it: dietSchema's short texts on a lean frame. For a
+ * tier-1 action and a standalone tool, after dietSchema: no numeric limit (minimum, maxItems …), no scalar `type`
+ * (string, number, integer, boolean: the name and the text say it, "hex like #ff8800", "0-1", "[x,y,z]"), no `items`
+ * that says nothing but a scalar type. What stays: every field name at every depth, every description, enum,
+ * `required` and `default`, what is an array or an object, and a union type (`["integer", "string"]`, or the scalar
+ * alternatives of an anyOf / oneOf). So a tier-1 action is a tier-2 one plus its texts. The tab checks every call against the full schema and its refusal names the
+ * help call; types and limits in full are what_can_you_do {tool, action}.
+ * @param {any} schema @param {boolean} [union] this schema is an alternative of an anyOf / oneOf @returns {any}
+ */
+export function slimSchema(schema, union = false) {
+	if (Array.isArray(schema)) return schema.map((s) => slimSchema(s));
+	if (!schema || typeof schema !== 'object') return schema;
+	/** @type {Record<string, any>} */
+	const out = {};
+	for (const [k, v] of Object.entries(schema)) {
+		if (k !== 'default' && LIMITS.has(k)) continue;
+		// an alternative of anyOf / oneOf keeps its scalar type: there the type IS the union ("a number or [x, y, z]")
+		if (k === 'type' && typeof v === 'string' && SCALARS.has(v) && !union) continue;
+		if (k === 'properties' && v && typeof v === 'object') out[k] = Object.fromEntries(Object.entries(v).map(([name, s]) => [name, slimSchema(s)]));
+		else if ((k === 'anyOf' || k === 'oneOf') && Array.isArray(v)) out[k] = v.map((s) => slimSchema(s, true));
+		else if (k === 'items') {
+			const items = slimSchema(v);
+			if (items && typeof items === 'object' && Object.keys(items).length) out[k] = items;
+		} else if (k === 'enum' || k === 'required' || k === 'const' || k === 'default' || k === 'description') out[k] = v;
+		else out[k] = slimSchema(v);
+	}
+	return out;
+}
 
 /**
  * A RARER action's schema as the listing carries it: every field NAME at every depth, what is an array or an object,

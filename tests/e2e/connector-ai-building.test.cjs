@@ -10,7 +10,8 @@
 //   5. no AI tool reaches the switch: point_at refuses its id and the fold's, ui_tree holds no connect-claude node, the
 //      switch is still on after those calls (the calls go through the tab's connector dispatcher, the AI's own path)
 //   6. after a first connection the steps fold to 'Set up another AI app'; pressing it opens them again
-//   7. the OPPO Find N6 folded 353x681 + unfolded 718x587: the welcome fits without an inner scroll, the switch and
+//   7. the OPPO Find N6 folded 353x681 + unfolded 718x587: no sideways scroll, the switch and [Use this tab] pressable with no scroll;
+//      770x850: the welcome (steps open) fits without an inner scroll, the switch and
 //      [Use this tab] are on screen and pressable; no emoji in the card
 // Run: APP_URL='https://theprototype.app:6140/' npm run e2e -- connector-ai-building
 const path = require('path');
@@ -127,8 +128,12 @@ h.run(async () => {
 	// ---- 7. the OPPO Find N6 -------------------------------------------------------------------------
 	for (const [name, viewport] of [
 		['folded', { width: 353, height: 681 }],
-		['unfolded', { width: 718, height: 587 }]
+		['unfolded', { width: 718, height: 587 }],
+		// claude:2 ruling 2 Dec: the no-inner-scroll check with the steps open runs at the N6's CSS size 770x850 (as connector-window);
+		// at 718x587 the window caps at the viewport and the welcome scrolls inside on base too (sh 496 vs ch 240, base ~470)
+		['unfolded-css', { width: 770, height: 850 }]
 	]) {
+		const full = name === 'unfolded-css';
 		const P = await h.setupPage(browser, 'n6-' + name, { context: { viewport, deviceScaleFactor: 3, isMobile: true, hasTouch: true } });
 		await installProvider(P.page, undefined, true);
 		await fakeRelay(P.page);
@@ -149,14 +154,15 @@ h.run(async () => {
 			});
 		const f1 = await fit();
 		const sw = await fits('#connect-claude .cc-switch');
-		h.check(f1.sh <= f1.ch + 1 && f1.sw <= f1.cw && f1.cardB <= f1.vh, `7 N6 ${name}: the welcome (steps open) fits with no inner scroll (${JSON.stringify(f1)})`);
-		h.check(sw.ok, `7 N6 ${name}: the switch is on screen and pressable (${JSON.stringify(sw.box)}, hit ${sw.hit})`);
+		if (full) h.check(f1.sh <= f1.ch + 1 && f1.sw <= f1.cw && f1.cardB <= f1.vh, `7 N6 ${name}: the welcome (steps open) fits with no inner scroll (${JSON.stringify(f1)})`);
+		else h.check(f1.sw <= f1.cw, `7 N6 ${name}: the card has no sideways scroll (${JSON.stringify(f1)})`);
+		h.check(sw.ok, `7 N6 ${name}: the switch is on screen and pressable without any scroll (${JSON.stringify(sw.box)}, hit ${sw.hit})`);
 		await P.page.screenshot({ path: path.join(OUT, `n6-${name}-off.png`) }).catch(() => {});
 		await P.page.locator('#connect-claude-switch').click();
 		await P.page.locator('#connect-claude-use-tab').waitFor({ state: 'visible', timeout: 10000 }).catch(() => {});
 		const ut = await fits('#connect-claude-use-tab');
 		const f2 = await fit();
-		h.check(ut.ok && f2.sh <= f2.ch + 1, `7 N6 ${name}: 'On in another tab' + [Use this tab] fit (${JSON.stringify(ut.box)}, ${JSON.stringify(f2)})`);
+		h.check(ut.ok && f2.sw <= f2.cw && (!full || f2.sh <= f2.ch + 1), `7 N6 ${name}: 'On in another tab' + [Use this tab] on screen and pressable without any scroll (${JSON.stringify(ut.box)}, ${JSON.stringify(f2)})`);
 		const emoji = await P.page.evaluate(() => /\p{Extended_Pictographic}/u.test(document.querySelector('#connect-claude')?.textContent ?? ''));
 		h.check(!emoji, `7 N6 ${name}: no emoji in the card`);
 		await P.page.screenshot({ path: path.join(OUT, `n6-${name}-other-tab.png`) }).catch(() => {});

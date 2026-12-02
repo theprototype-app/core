@@ -30,7 +30,8 @@ export const PKG_VERSION = (() => {
 const INSTRUCTIONS = [
 	'theprototype.app session bridge: you are a peer in a live, shared 3D scene. Everything you change replicates to everyone in the session, with undo.',
 	'Start with status (or connect with the session link the host gave you). The scene tools are the host app\'s own and appear once you are in;',
-	'call list_scene first so you use real uuids, batch many objects into one call, and use screenshot to look at the result. wait_for_edit waits for the humans.',
+	'call list_scene first so you use real uuids and batch many objects into one call. Check an edit by its answer: the changed block says what moved, from where to where, sizes and counts;',
+	'take a screenshot when the look matters (screenshot {words: true} reads the frame without a picture). wait_for_edit waits for the humans.',
 	'People can also TYPE TO YOU in the app\'s AI assistant window: when the user asks you to listen (e.g. "listen to my theprototype session"), loop',
 	'wait_for_message → act → reply({text, final: true}) → wait_for_message (null = nobody wrote yet: wait again). Respect each message\'s role (viewers may not edit).',
 	'When the user talks to you in this terminal while you are in a session, echo it: reply({prompt: <their words>, text: <your answer>, final: true}), so the app\'s thread is complete.'
@@ -226,9 +227,14 @@ export function createBridgeServer(opts) {
 				const postEffects = a.postEffects === true ? true : undefined;
 				// 108 V1: view uv takes uv {slot, show}
 				// 110: the picture fallbacks ride as they are (the page checks them and says what is wrong)
-				const extra = { ...(a.hud === true ? { hud: true } : {}), ...(typeof a.avatars === 'boolean' ? { avatars: a.avatars } : {}), ...(a.uv && typeof a.uv === 'object' ? { uv: a.uv } : {}), ...(a.shading !== undefined ? { shading: a.shading } : {}), ...(a.projection !== undefined ? { projection: a.projection } : {}), ...(a.dims === true ? { dims: true } : {}), ...(a.selection === true ? { selection: true } : {}), ...(a.only !== undefined ? { only: a.only } : {}) };
+				const extra = { ...(a.hud === true ? { hud: true } : {}), ...(typeof a.avatars === 'boolean' ? { avatars: a.avatars } : {}), ...(a.uv && typeof a.uv === 'object' ? { uv: a.uv } : {}), ...(a.shading !== undefined ? { shading: a.shading } : {}), ...(a.projection !== undefined ? { projection: a.projection } : {}), ...(a.dims === true ? { dims: true } : {}), ...(a.selection === true ? { selection: true } : {}), ...(a.only !== undefined ? { only: a.only } : {}), ...(a.compare !== undefined ? { compare: a.compare } : {}), ...(a.words !== undefined ? { words: a.words } : {}) };
 				const shot = await engine.screenshot({ view, uuid, uuids, from, camera, aspect, zoom, margin, size, subject, ...(postEffects ? { postEffects } : {}), ...extra });
 				if ('error' in shot) return textResult({ error: shot.error }, true);
+				// 110 (110-data-eyes-2): words = the frame as rows, and no picture
+				if (a.words === true && shot.camera?.words) {
+					const { words, frame, compare, dims, selection, position, target, view, subject } = shot.camera;
+					return textResult({ words, camera: { position, target, view, subject }, ...(frame ? { frame } : {}), ...(compare ? { compare } : {}), ...(dims ? { dims } : {}), ...(selection ? { selection } : {}) });
+				}
 				/** @type {any[]} */
 				const content = [{ type: 'image', data: shot.data, mimeType: shot.mimeType || 'image/png' }];
 				if (shot.note) content.push({ type: 'text', text: shot.note });

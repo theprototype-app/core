@@ -416,13 +416,58 @@ h.run(async () => {
 	// persistence: a reload keeps both switches and the measured costs
 	await closeMenu(page);
 	const kept = await page.evaluate(() => ({ v: localStorage.getItem('cinematicView'), c: localStorage.getItem('cinematicCosts') }));
+	// card cinematic-off-after-reload (claude:9, 1.89.1): the row below was red 2 of 15 on v1.89.0 with the stored
+	// switch already off when the reload was answered, cause not found. Every write of the switch is noted from here
+	// on, in the leaving document and in the new one (session storage outlives the reload), so a red row can say
+	// what was stored before and after and what turned it off (a lost device, the governor, the memory gate).
+	const watchSwitch = () => {
+		const w = /** @type {any} */ (window);
+		if (w.__cv106) return;
+		w.__cv106 = true;
+		const note = (/** @type {any} */ o) => {
+			try {
+				const log = JSON.parse(sessionStorage.getItem('__cv106') || '[]');
+				log.push({ doc: Math.round(performance.timeOrigin) % 100000, at: Math.round(performance.now()), leaving: !!w.__cv106leaving, ...o });
+				sessionStorage.setItem('__cv106', JSON.stringify(log.slice(-24)));
+			} catch {}
+		};
+		for (const ev of ['beforeunload', 'pagehide']) addEventListener(ev, () => ((w.__cv106leaving = true), note({ ev })), true);
+		addEventListener('webglcontextlost', () => note({ ev: 'webglcontextlost' }), true);
+		const set = Storage.prototype.setItem;
+		Storage.prototype.setItem = function (/** @type {string} */ k, /** @type {string} */ v) {
+			if (this === localStorage && k === 'cinematicView') {
+				let st = null;
+				try { w.__tp?.test.v1.cinematicState?.cinematicState.subscribe((/** @type {any} */ x) => (st = { mode: x.mode, why: x.why, disabled: x.disabled, error: x.error, dropped: x.dropped, stepped: x.stepped }))(); } catch {}
+				const stack = String(new Error().stack).split('\n').slice(2, 8).map((l) => l.trim().replace(/https?:\/\/[^/]+\//, '').slice(0, 110));
+				note({ ev: 'write', value: String(v).slice(0, 200), state: st, stack });
+			}
+			return set.call(this, k, v);
+		};
+	};
+	await page.evaluate(() => sessionStorage.removeItem('__cv106'));
+	await page.evaluate(watchSwitch);
+	await page.addInitScript(watchSwitch);
 	await h.freshReload(A);
 	await h.answerRestore(A);
 	const p1 = await prefs(page);
 	h.check(p1.globalLight === 'off' && p1.reflections === 'on' && p1.quality === 'high', `   a reload keeps them on this device (${JSON.stringify(p1)})`);
 	const c1 = await page.evaluate(() => localStorage.getItem('cinematicCosts'));
 	h.check(!!c1 && c1 === kept.c, `   and the measured costs (${c1})`);
-	await until(() => state(page), (v) => v.mode === 'on', '   the view comes back on by itself (it was on)', 90000);
+	const back = await until(() => state(page), (v) => v.mode === 'on', '   the view comes back on by itself (it was on)', 90000);
+	if (back?.mode !== 'on') {
+		const now = await page.evaluate(() => {
+			const w = /** @type {any} */ (window);
+			let gov = null;
+			try { w.__tp.test.v1.qualityGovernor?.qualityState?.subscribe((/** @type {any} */ g) => (gov = { level: g.level, reason: g.reason }))(); } catch {}
+			let lost = null;
+			try { w.__tp.test.v1.contextLost?.subscribe((/** @type {any} */ l) => (lost = l))(); } catch {}
+			return { stored: localStorage.getItem('cinematicView'), writes: JSON.parse(sessionStorage.getItem('__cv106') || '[]'), governor: gov, contextLost: lost, memory: w.performance?.memory ? Math.round(w.performance.memory.usedJSHeapSize / 1048576) + ' MB' : null };
+		});
+		console.log('  CINEMATIC OFF AFTER RELOAD: stored before the reload ' + kept.v + ' | stored after ' + now.stored);
+		console.log('  state now ' + JSON.stringify({ mode: back?.mode, offered: back?.offered, why: back?.why, disabled: back?.disabled, error: back?.error, dropped: back?.dropped, stepped: back?.stepped }) + ' | governor ' + JSON.stringify(now.governor) + ' | context lost ' + JSON.stringify(now.contextLost) + ' | heap ' + now.memory);
+		console.log('  the switch, every write and leave since before the reload (' + now.writes.length + '):');
+		for (const wr of now.writes) console.log('    ' + JSON.stringify(wr).slice(0, 1200));
+	}
 	await settled(page, '   with the kept switches', (x) => !x.lighting.gi && x.lighting.ssr);
 	await openMenu(page);
 	const marks = await page.evaluate(() => ['reflections', 'globalLight'].map((k) => document.querySelector(`#preview-light-${k}-mode [aria-checked="true"]`)?.id ?? ''));

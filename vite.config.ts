@@ -97,6 +97,15 @@ function importRetry(): Plugin {
 	};
 }
 
+// 1.89.1 (owner report, 1 Dec 2026): "Cannot set properties of undefined (setting 'scroll')". SvelteKit's router
+// can arrive, by a Back, on a history entry it has no note of (a tab restored without its session storage, with one
+// of our shallow marker entries on top) and then throws at every later Back and every tab hide. One line of the
+// router makes the note on demand. The why, the anchor and when to remove it: scripts/kit-history-entry.cjs.
+function healKitHistoryEntry(): Plugin {
+	// a build stops when the router no longer has the line (a kit bump must not drop the fix silently); dev warns
+	return createRequire(import.meta.url)('./scripts/kit-history-entry.cjs').kitHistoryEntryPlugin();
+}
+
 // SH0 COSTING PROBE — @shaderfrog/core 3.2.0 drops the ARRAY DIMENSION when it
 // re-emits a varying. `dedupeQualifiedStatements` (graph/shader-sections.js) rebuilds
 // every in/out statement from a TEMPLATE STRING using only the type token and bare
@@ -295,6 +304,7 @@ export default defineConfig({
 			guardThrelteXr(), // 54i: null XR frame guard (see the function)
 			usdzUsesAppFflate(), // 102 M2: keeps the USDZ export's zip out of the boot (see the function)
 			importRetry(), // 54i aa: one retry for a failed lazy chunk (see the function)
+			healKitHistoryEntry(), // 1.89.1: the router's missing history note (see the function)
 			tailwindcss(),
 			a11yCss(), // 53 A1/A5: after tailwindcss() — see the function
 			devAssetProxy(),

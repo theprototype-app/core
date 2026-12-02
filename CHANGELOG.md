@@ -6,6 +6,18 @@
      rendering, so maintainer notes stay out of the user-facing window. No emoji from
      1.64 on (owner rule: no emoji in the UI); the app strips them from older entries. -->
 
+## 1.89.1 — Fixes after Play and on phones
+
+- After you leave Play, the object you had selected is selected again with its gizmo on it, ready to move. With nothing selected no gizmo shows; it used to appear at the centre of the scene and could not be moved. <!-- mac-owner-bugs-1dec row 1 (#789) -->
+- A problem report sent from a phone now judges the scene by phone limits. It used to say profile vr and red at a steady 60 frames per second. <!-- row 3 -->
+- Fixed an error ("Cannot set properties of undefined (setting 'scroll')") that could repeat at every switch to another app after a phone brought the tab back with a window open. <!-- row 2 -->
+- Fixed a "ResizeObserver loop completed with undelivered notifications" error the first time the Chat (or another window that starts hidden) opened on a short screen, such as a phone on its side. <!-- row 4 -->
+- Fixed: typing in the AI Assistant chat no longer stops when the Assistant starts working on the scene. You can write your next message while it runs; Enter waits until it is done. <!-- fix-ai-chat-focus (#793) -->
+- dependency update (cross-spawn 7.1.2)
+
+### Compatibility
+- **Sessions**: a peer on 1.89.0 still joins and works with 1.89.1. **Scene files**: no format change.
+
 ## 1.89.0 — Walls for every player
 
 ### Playing together

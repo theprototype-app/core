@@ -347,7 +347,10 @@ export function dragWindow(node, { key, defaultRect = {}, resizable = false, axi
 	// right/bottom-anchored defaults need the rendered size — resolve on the
 	// first frame the window is actually visible (it may mount display:none)
 	function resolveDefaults() {
-		if (typeof rect.left === 'number' && typeof rect.top === 'number') return true;
+		if (typeof rect.left === 'number' && typeof rect.top === 'number') {
+			if (awaiting) stopAwaiting();
+			return true;
+		}
 		if (!node.offsetWidth) return false;
 		rect.left =
 			typeof rect.right === 'number' ? window.innerWidth - node.offsetWidth - rect.right : rect.left ?? 60;
@@ -358,14 +361,51 @@ export function dragWindow(node, { key, defaultRect = {}, resizable = false, axi
 		fitFree();
 		clamp(true);
 		apply();
+		stopAwaiting();
 		return true;
 	}
-	if (!resolveDefaults()) {
-		const observer = new ResizeObserver(() => {
-			if (resolveDefaults()) observer.disconnect();
+	// 1.89.1 (owner report, 1 Dec 2026: "ResizeObserver loop completed with undelivered notifications" x3). A window
+	// that mounts hidden (the Chat) has its box on the first frame it shows, and the defaults used to be resolved
+	// right there, inside the ResizeObserver delivery of that frame: resolveDefaults() -> apply() caps the window's
+	// own height where the screen is short (a 634 px high phone: 458 -> 442 px). The callback resized the box it
+	// was called for, the size watch below (the same box) could not be told in that delivery, and Chromium raised
+	// the error, once per window's first opening. The house rule (ContextMenu 54i, TouchTools 44-int): an observed
+	// box is never written inside its own callback, so the defaults are resolved on the NEXT frame. The window
+	// would be painted once where the page flow leaves it before that, so it is transparent until it is placed;
+	// only an opacity this module set is lifted again.
+	let awaitFrame = 0;
+	/** @type {ResizeObserver | null} */
+	let awaiting = null;
+	function stopAwaiting() {
+		if (awaitFrame) cancelAnimationFrame(awaitFrame);
+		awaitFrame = 0;
+		awaiting?.disconnect();
+		awaiting = null;
+		if (node.dataset.placing) {
+			node.style.opacity = '';
+			delete node.dataset.placing;
+		}
+	}
+	/** the defaults now, or on the frame after the window first has a box */
+	function resolveWhenShown() {
+		if (resolveDefaults()) return true;
+		if (awaiting || typeof ResizeObserver === 'undefined') return false;
+		if (!node.style.opacity) {
+			node.style.opacity = '0';
+			node.dataset.placing = '1';
+		}
+		awaiting = new ResizeObserver(() => {
+			if (awaitFrame || !node.offsetWidth) return;
+			awaitFrame = requestAnimationFrame(() => {
+				awaitFrame = 0;
+				resolveDefaults(); // a window hidden again within the frame keeps waiting
+			});
 		});
-		observer.observe(node);
-	} else {
+		awaiting.observe(node);
+		return false;
+	}
+	// hidden at mount = resolveWhenShown waits for the first visible frame
+	if (resolveWhenShown()) {
 		fitFree();
 		clamp(true);
 		apply();
@@ -469,12 +509,9 @@ export function dragWindow(node, { key, defaultRect = {}, resizable = false, axi
 		if (typeof rect.left === 'number' && typeof rect.top === 'number') {
 			clamp(true);
 			apply();
-		} else if (!resolveDefaults() && typeof ResizeObserver !== 'undefined') {
-			// hidden right now (a class-hidden window): resolve on the first visible frame
-			const once = new ResizeObserver(() => {
-				if (resolveDefaults()) once.disconnect();
-			});
-			once.observe(node);
+		} else {
+			// hidden right now (a class-hidden window): resolved on the frame after it first shows
+			resolveWhenShown();
 		}
 	});
 
@@ -735,6 +772,7 @@ export function dragWindow(node, { key, defaultRect = {}, resizable = false, axi
 			// one tears down, and deleting blindly would strand the live window
 			if (revealers.get(key) === reveal) revealers.delete(key);
 			io?.disconnect();
+			stopAwaiting();
 			sizeWatch?.disconnect();
 			window.removeEventListener('resize', onWindowResize);
 			vv?.removeEventListener?.('resize', onWindowResize);

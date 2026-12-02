@@ -74,18 +74,29 @@ function sharesInView(group, camera) {
 		if (!o.visible) continue;
 		const b = boxOf(o);
 		if (!b) continue;
-		let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity, front = 0;
+		// 110-defects (7): the box is clipped at the camera's near plane (its corners in front, plus where its edges
+		// cross that plane) and only that part is projected; a box the camera stood beside counted as the whole frame,
+		// so a ground under a camera tilted up read "Ground (100 %)" for an empty picture
+		const corners = [];
 		for (let k = 0; k < 8; k++) {
 			v.set(k & 1 ? b.max[0] : b.min[0], k & 2 ? b.max[1] : b.min[1], k & 4 ? b.max[2] : b.min[2]);
-			view.copy(v).applyMatrix4(camera.matrixWorldInverse);
-			if (view.z > -camera.near) continue; // behind the camera
-			front++;
-			v.project(camera);
+			corners.push(view.copy(v).applyMatrix4(camera.matrixWorldInverse).clone());
+		}
+		const near = -(camera.near ?? 0.01);
+		const pts = corners.filter((c) => c.z <= near);
+		for (let a = 0; a < 8; a++)
+			for (const bit of [1, 2, 4]) {
+				if (a & bit) continue;
+				const p = corners[a];
+				const q = corners[a | bit];
+				if ((p.z <= near) !== (q.z <= near)) pts.push(p.clone().lerp(q, (near - p.z) / (q.z - p.z)));
+			}
+		if (!pts.length) continue;
+		let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+		for (const c of pts) {
+			v.copy(c).applyMatrix4(camera.projectionMatrix);
 			x0 = Math.min(x0, v.x); x1 = Math.max(x1, v.x); y0 = Math.min(y0, v.y); y1 = Math.max(y1, v.y);
 		}
-		// a box the camera stands inside or beside fills what it can see of it: count the whole frame
-		if (front < 8 && front > 0) { x0 = Math.min(x0, -1); x1 = Math.max(x1, 1); y0 = Math.min(y0, -1); y1 = Math.max(y1, 1); }
-		if (!front) continue;
 		const w = Math.max(0, Math.min(1, x1) - Math.max(-1, x0));
 		const h = Math.max(0, Math.min(1, y1) - Math.max(-1, y0));
 		const share = (w * h) / 4;

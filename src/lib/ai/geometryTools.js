@@ -16,7 +16,7 @@
 //
 // faceEdit / splineTool are loaded on first use: both sit deep in the history import family, and
 // this module is part of the assistant's static graph (and of the catalog generator's SSR load).
-import { LOFT_GTYPE, loadVectorCore } from '$lib/vector/vectorGate.js'; // 108 M3
+import { LOFT_GTYPE, loadVectorCore, isVectorObject } from '$lib/vector/vectorGate.js'; // 108 M3; 110-defects (2)
 import { checksFor } from './loftTools.js'; // 108 M3: the result in words
 import { parentTarget } from './parentTarget.js';
 import { get } from 'svelte/store';
@@ -908,6 +908,11 @@ async function booleanObjectsTool(args) {
 	const cutter = String(args.cutter ?? '');
 	if (!objectOf(target)) return { error: 'object: no object with that uuid' };
 	if (!objectOf(cutter)) return { error: 'cutter: no object with that uuid' };
+	// 110-defects (2): two flat vector shapes are combined as a Shape op (fill and stroke kept, still a vector shape);
+	// a mesh boolean on one gave open edges, lost its colours and left it typed Vector
+	const vecT = isVectorObject(objectOf(target));
+	const vecC = isVectorObject(objectOf(cutter));
+	if (vecT || vecC) return await vectorBoolean(target, cutter, op, vecT && vecC, !!args.keepCutter);
 	const { booleanObjectsResult } = await import('$lib/meshBoolean.js');
 	const r = await booleanObjectsResult(target, cutter, op, { keepCutter: !!args.keepCutter });
 	if (!r.ok) return { error: r.error };
@@ -916,6 +921,24 @@ async function booleanObjectsTool(args) {
 		...(args.keepCutter ? {} : { deleted: [cutter] }),
 		...(r.oneSlot ? { note: 'the result wears the first material slot only' } : {})
 	};
+}
+
+/** 110-defects (2): boolean_objects on vector shapes @param {string} target @param {string} cutter @param {string} op @param {boolean} both @param {boolean} keepCutter */
+async function vectorBoolean(target, cutter, op, both, keepCutter) {
+	if (!both)
+		return {
+			error:
+				'a vector shape is flat: it combines with another vector shape only (union, subtract, intersect, as Shape ops in the object menu). To cut a mesh with an outline, make the outline a solid with extrude_shape'
+		};
+	if (target === cutter) return { error: 'cutter: a different shape from object' };
+	if (keepCutter) return { error: 'keepCutter: a vector boolean merges the cutter in; duplicate it first to keep a copy' };
+	if (lockSkip(target, objectOf(target)) || lockSkip(cutter, objectOf(cutter))) return { error: 'one of those shapes is locked by another peer' };
+	const ops = await import('$lib/vector/vectorOps.js');
+	if (!ops.affineInto(objectOf(target), objectOf(cutter))) return { error: 'cutter: not in the same plane as object (vector shapes combine when they lie in one plane)' };
+	const uuid = ops.combineShapes(op, [target, cutter]);
+	if (!uuid) return { error: op === 'intersect' ? 'nothing left: the two shapes do not overlap' : 'that combination could not be computed (nothing left, or an outline the boolean cannot read)' };
+	const after = objectOf(uuid);
+	return { updated: [{ uuid, ok: true, op, geometry: shapeOf(after) }], deleted: [cutter], note: 'combined as vector shapes (a Shape op): still a vector shape with its fill and stroke' };
 }
 
 /** @param {any} args */
@@ -1489,7 +1512,7 @@ export const GEOMETRY_AI_TOOLS = [
 		function: {
 			name: 'boolean_objects',
 			description:
-				'Combine two MESH objects like Mesh ▸ Boolean: subtract = cut the cutter out of the object (a window out of a wall), union = one solid, intersect = only where they overlap. The object keeps its uuid and first material; the cutter is deleted unless keepCutter. Closed meshes give clean results (the answer counts open edges). One undo step brings both back.',
+				'Combine two MESH objects like Mesh ▸ Boolean (two vector shapes combine as a Shape op and stay vector shapes): subtract = cut the cutter out of the object (a window out of a wall), union = one solid, intersect = only where they overlap. The object keeps its uuid and first material; the cutter is deleted unless keepCutter. Closed meshes give clean results (the answer counts open edges). One undo step brings both back.',
 			parameters: {
 				type: 'object',
 				properties: {

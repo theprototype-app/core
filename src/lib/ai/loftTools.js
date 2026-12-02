@@ -5,7 +5,7 @@
 // the vector actions chunk (no chunk of its own).
 import * as THREE from 'three';
 import { get } from 'svelte/store';
-import { objectsGroup, selectedObjects } from '../../stores/sceneStore';
+import { objectsGroup } from '../../stores/sceneStore';
 import { loadVectorCore, vectorCore, LOFT_GTYPE } from '../vector/vectorGate.js';
 import { checkBuild } from '../loft/shapeChecks.js';
 
@@ -61,10 +61,10 @@ export const LOFT_AI_TOOLS = [
 		function: {
 			name: 'check_shapes',
 			description:
-				'Check a build in words before you say it is done: which parts float (and how far above what), which are inside another object or under the floor, which have open edges or loose pieces, and each part\'s size against the scene\'s typical object and a person. uuids = the parts (default the selection, else the whole scene, at most 50). Names and counts only, capped at 10 per finding. Changes nothing.',
+				'Check a build in words before you say it is done: which parts float (and how far above what), which are inside another object or under the floor, which have open edges or loose pieces, and each part\'s size against the scene\'s typical object and a person. uuids = the parts (default the whole scene, at most 50). Names and counts only, capped at 10 per finding. Changes nothing.',
 			parameters: {
 				type: 'object',
-				properties: { uuids: { type: 'array', items: { type: 'string' }, description: 'the parts to check (default the selection)' } }
+				properties: { uuids: { type: 'array', items: { type: 'string' }, description: 'the parts to check (default the whole scene)' } }
 			}
 		}
 	}
@@ -231,11 +231,8 @@ function checkBuildTool(args) {
 	if (!group) return { error: 'the scene is not ready' };
 	/** @type {string[]} */
 	let uuids = Array.isArray(args?.uuids) ? args.uuids.filter((/** @type {any} */ u) => typeof u === 'string').slice(0, 50) : [];
+	// 110-defects (8): no uuids = the whole scene; the selection was the AGENT page's own (what it had just made)
 	let scope = 'given';
-	if (!uuids.length) {
-		uuids = (get(selectedObjects) ?? []).map((/** @type {any} */ s) => (typeof s === 'string' ? s : s?.uuid)).filter(Boolean).slice(0, 50);
-		scope = 'selection';
-	}
 	/** @type {any[]} */
 	let parts = uuids.map((u) => group.getObjectByProperty('uuid', u)).filter(Boolean);
 	if (!parts.length) {

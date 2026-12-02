@@ -597,7 +597,9 @@ async function applyAiMaterialParams(uuid, params) {
 function lookAtTarget(object, target, front) {
 	if (object.isLight) return 'lookAt: a light turns with aim: [x, y, z]';
 	// mcp-diorama2 (25): which local axis is the front (default +Z); the turn lands that axis on the target
-	const axis = frontVector(front);
+	// 110-defects (6): a camera object looks down its local -Z (the view screenshot {view: "camera"} draws), so its
+	// front is -Z unless the call says otherwise; aiming +Z turned its back to the target
+	const axis = frontVector(front ?? (object.userData?.camera ? '-z' : undefined));
 	if (!axis) return 'front: one of ' + FRONT_AXES.join(', ') + ' (the local axis the model faces along)';
 	const root = get(objectsGroup);
 	root?.updateMatrixWorld(true);
@@ -1725,7 +1727,7 @@ export const AI_TOOLS = [
 		function: {
 			name: 'create_objects',
 			description:
-				'Create one or more primitives, lights, empty groups, decals or cameras in a single call. A camera (kind camera, orthographic: true for a flat one) is a viewpoint object: set its lens with update_objects set camera.*, look through it with screenshot {view: "camera"}. A decal (kind decal) is an image projected onto the surface of the object `on`: give point + normal (world) or just normal (aimed at that object\'s middle from that side; default from above). Ground is the y=0 plane; place objects so they rest ON it (a box of height h sits at y=h/2). Returns the new uuids. To copy an existing object instead (a row of fence posts, a ring of chairs), pass from: its uuid, count, offset [x,y,z] between one copy and the next, and optionally randomRot / randomScale with a seed: deep copies (children, materials, flows), one undo step, uuids in order, in the source\'s own group. lookAt turns an object so its local +Z axis (its front) faces a point or another object, +Y kept up.',
+				'Create one or more primitives, lights, empty groups, decals or cameras in a single call. A camera (kind camera, orthographic: true for a flat one) is a viewpoint object: set its lens with update_objects set camera.*, look through it with screenshot {view: "camera"}. A decal (kind decal) is an image projected onto the surface of the object `on`: give point + normal (world) or just normal (aimed at that object\'s middle from that side; default from above). Ground is the y=0 plane; place objects so they rest ON it (a box of height h sits at y=h/2). Returns the new uuids. To copy an existing object instead (a row of fence posts, a ring of chairs), pass from: its uuid, count, offset [x,y,z] between one copy and the next, and optionally randomRot / randomScale with a seed: deep copies (children, materials, flows), one undo step, uuids in order, in the source\'s own group. lookAt turns an object so its local +Z axis (its front; a camera: the way it looks) faces a point or another object, +Y kept up.',
 			parameters: {
 				type: 'object',
 				properties: {

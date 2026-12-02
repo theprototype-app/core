@@ -59,6 +59,31 @@ async function placeInFront(page, uuid, distance) {
 	);
 }
 
+// 1.90 owed (190-int, claude:9 ruling on row 4.8): two races, both the test's. placeInFront reads globalCamera,
+// which the app writes once per frame, so a placement in the same frame as isLocked.set(true) used the EDITOR
+// camera; and the crate falls out of the crosshair after its short hold, so a fixed 400-500 + 300 ms wait grabbed
+// air from about 900 ms. Wait two frames for the Play camera, place, wait for 'aiming' ON the crate (placing again
+// if it fell), then grab at once and wait for the carry.
+async function aimAt(page, uuid, distance) {
+	await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+	for (let i = 0; i < 6; i++) {
+		await placeInFront(page, uuid, distance);
+		const on = await page.evaluate(async (uuid) => {
+			const until = performance.now() + 700;
+			while (performance.now() < until) {
+				let s = null;
+				window.__tp.test.v1.playInteract.playInteractState.subscribe((v) => (s = v))();
+				if (s?.mode === 'aiming' && (s.uuid ?? s.target ?? null) === uuid) return true;
+				await new Promise((r) => requestAnimationFrame(r));
+			}
+			return false;
+		}, uuid);
+		if (on) return true;
+	}
+	return false;
+}
+const carryingNow = async (page) => (await play(page, 'return pi.playInteractDebug()')).carrying;
+
 /** how far is the object from the camera doing the aiming? */
 const rangeOf = (page, uuid) =>
 	page.evaluate((uuid) => {
@@ -162,21 +187,11 @@ h.run(async () => {
 		(n) => n > 0,
 		'2.1 (premise) the simulation is running with a dynamic crate'
 	);
-	await placeInFront(page, ids.crate, 4);
-	await page.waitForTimeout(400);
-
-	const aiming = await page.evaluate(() => {
-		let s = null;
-		window.__tp.test.v1.playInteract.playInteractState.subscribe((v) => (s = v))();
-		return s;
-	});
-	h.check(aiming.mode === 'aiming', '2.2 the crosshair reports a grabbable target (' + aiming.mode + ')');
+	h.check(await aimAt(page, ids.crate, 4), '2.2 the crosshair reports a grabbable target: aiming on the crate');
 
 	await pointer(page, 'pointerdown');
-	await page.waitForTimeout(300);
+	await h.eventually(() => carryingNow(page), (c) => c === ids.crate, '2.3 pointerdown grabs the crate', 3000);
 	const held = await bodyOf(page, ids.crate);
-	const carrying = await play(page, 'return pi.playInteractDebug()');
-	h.check(carrying.carrying === ids.crate, '2.3 pointerdown grabs the crate');
 	h.check(held?.hold === 'user', '2.4 ...as a user hold (physicsDebug: ' + held?.hold + ')');
 	h.check(held?.bodyType === 2, '2.5 ...and the rapier body is kinematic (type ' + held?.bodyType + ')');
 
@@ -271,14 +286,9 @@ h.run(async () => {
 	h.check(speed > 1, '4.3 the flick became a throw (|v| = ' + speed.toFixed(2) + ' m/s)');
 
 	// cancel: leaving play mode mid-carry
-	await placeInFront(page, ids.crate, 3);
-	await page.waitForTimeout(400);
+	h.check(await aimAt(page, ids.crate, 3), '4.4a (premise) the crosshair is on the crate');
 	await pointer(page, 'pointerdown');
-	await page.waitForTimeout(300);
-	h.check(
-		(await play(page, 'return pi.playInteractDebug()')).carrying === ids.crate,
-		'4.4 (premise) carrying again'
-	);
+	await h.eventually(() => carryingNow(page), (c) => c === ids.crate, '4.4 (premise) carrying again', 3000);
 	await page.evaluate(() => window.__tp.test.v1.isLocked.set(false));
 	await page.waitForTimeout(400);
 	const cancelled = await bodyOf(page, ids.crate);
@@ -295,15 +305,12 @@ h.run(async () => {
 
 	// cancel: the simulation stopping under a live carry
 	await page.evaluate(() => window.__tp.test.v1.isLocked.set(true));
-	await placeInFront(page, ids.crate, 3);
-	await page.waitForTimeout(500);
+	h.check(await aimAt(page, ids.crate, 3), '4.8a (premise) the Play camera aims at the crate');
 	await pointer(page, 'pointerdown');
-	await page.waitForTimeout(300);
-	const grabbedAgain = (await play(page, 'return pi.playInteractDebug()')).carrying;
+	await h.eventually(() => carryingNow(page), (c) => c === ids.crate, '4.8 (premise) carrying when the sim stops', 3000);
 	await page.evaluate(() => window.__tp.test.v1.physics.stopSimulation());
 	await page.waitForTimeout(400);
 	const afterStop = await play(page, 'return pi.playInteractDebug()');
-	h.check(grabbedAgain === ids.crate, '4.8 (premise) carrying when the sim stops');
 	h.check(afterStop.carrying === null, '4.9 stopping the simulation cancels the carry');
 
 	// ---------------------------------------------------------------- section 5

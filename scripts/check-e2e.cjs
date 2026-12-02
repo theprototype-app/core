@@ -21,6 +21,12 @@
 // missing fixture, build or env is `h.fixtureMissing('<what>')`: `FIXTURE MISSING <what>`, rc 2. Also
 // flagged: a suite printing `ALL PASS` by hand (only h.finish may say it). A SKIP of one SECTION that
 // carries on, or one after a check, is not this shape. A line that really means it: pragma `skip-ok`.
+//
+// Rule section-skip (mac-skip-is-red-sweep-2, claude:9 ruling 1 Dec): a SECTION a run does not make takes ONE form,
+// h.sectionNotRun('<what>', '<tier>', why), which prints `SECTION NOT RUN <what> (runs in <tier>)` and is legal only
+// for a tier that runs it (helpers.cjs SECTION_TIERS); a missing fixture is h.fixtureMissing. So every other skip
+// line is flagged wherever it sits: `console.log('SKIP ...')`, a skip dressed as a check (`h.check(true, 'SKIPPED
+// ...')`), a `NO VERDICT` line; and a sectionNotRun whose tier literal is not a tier. Pragma `skip-ok` as above.
 //   node scripts/check-e2e.cjs [file.cjs ...]   (default: tests/e2e/**/*.cjs)
 //   node scripts/check-e2e.cjs --self-test      (the counterfactuals: an unscoped line / a green skip is flagged)
 const fs = require('fs');
@@ -197,6 +203,38 @@ function scanSkips(text) {
 	return hits;
 }
 
+// ---- section-skip -----------------------------------------------------------------------------------------
+const SECTION_SKIP = /(?:console\.(?:log|warn|error|info)|\bcheck)\(\s*(?:true\s*,\s*)?(['"`])[\s(]*(?:SKIP(?:PED)?\b|NO VERDICT\b)/g;
+// the same thing said in lower case inside the line: `console.log('   (3b skipped: set OLD_URL ...)')`
+const SKIPPED_WORDS = /console\.(?:log|warn|error|info)\(\s*(['"`])[^'"`\n]*\bskipped\b/gi;
+const SECTION_CALL = /\bsectionNotRun\(\s*(['"`])(?:(?!\1)[^\\]|\\.)*\1\s*,\s*(['"`])([^'"`]*)\2/g;
+/** the tiers h.sectionNotRun knows (read from helpers.cjs, so the two cannot drift) @returns {string[]} */
+function sectionTiers() {
+	return Object.keys(require(path.join(ROOT, 'tests', 'e2e', 'helpers.cjs')).SECTION_TIERS);
+}
+/** @param {string} text @param {string[]} [tiers] @returns {{line:number, what:string}[]} */
+function scanSections(text, tiers = sectionTiers()) {
+	const hits = [];
+	const s = uncomment(text);
+	const lines = text.split('\n');
+	const lineOf = (/** @type {number} */ i) => s.slice(0, i).split('\n').length;
+	const pragma = (/** @type {number} */ n) => /skip-ok/.test(lines[n - 1] ?? '');
+	for (const m of s.matchAll(SECTION_SKIP)) {
+		const line = lineOf(m.index);
+		if (!pragma(line)) hits.push({ line, what: "a section skip in its own words: use h.sectionNotRun('<what>', '<tier>', why) (a tier that runs it) or h.fixtureMissing('<what>')" });
+	}
+	const seen = new Set(hits.map((x) => x.line));
+	for (const m of s.matchAll(SKIPPED_WORDS)) {
+		const line = lineOf(m.index);
+		if (!seen.has(line) && !pragma(line)) hits.push({ line, what: "a section skip in its own words: use h.sectionNotRun('<what>', '<tier>', why) (a tier that runs it) or h.fixtureMissing('<what>')" });
+	}
+	for (const m of s.matchAll(SECTION_CALL)) {
+		const line = lineOf(m.index);
+		if (!tiers.includes(m[3]) && !pragma(line)) hits.push({ line, what: `h.sectionNotRun names '${m[3]}', not a tier (${tiers.join(' ')})` });
+	}
+	return hits;
+}
+
 /** the counterfactual: each old shape is flagged, each right shape is not @returns {boolean} */
 function skipSelfTest() {
 	const bad = [
@@ -223,7 +261,23 @@ function skipSelfTest() {
 	const want = [2, 1, 2, 2, 3];
 	const b = bad.map((t) => scanSkips(t).length), g = good.map((t) => scanSkips(t).length);
 	console.log(`check:e2e self-test (skip-is-green): old shapes flagged ${b.join('+')} (want ${want.join('+')}), right shapes flagged ${g.join("+")} (want 0+0+0+0)`);
-	return b.every((n, i) => n === want[i]) && g.every((n) => n === 0);
+	// section-skip: every own-words skip, wherever it sits, and a tier that is not one; the helper forms pass
+	const tiers = sectionTiers();
+	const sBad = [
+		"h.check(true, 'a');\nif (!OLD) console.log('SKIP 5: OLD_APP_URL not set');\n",
+		"h.check(true, 'a');\nif (!gpu) h.check(true, `SKIPPED 2-8: the view did not start (${why})`);\n",
+		"else console.log(`  NO VERDICT mid-move: ${n} samples`);\n",
+		"h.sectionNotRun('1.1 the handoff', 'a pc slot', 'slow');\n",
+		"} else console.log('   (3b skipped: set OLD_URL to the newest release)');\n"
+	];
+	const sGood = [
+		"if (!OLD) h.sectionNotRun('5 an older peer', 'compat', 'OLD_APP_URL is not set');\n",
+		"if (!built) h.sectionNotRun(`0-2 the ${kind} chunk`, 'built');\nif (!t) h.fixtureMissing('TWO_PEER');\n",
+		"console.log('SKIP: by design'); // skip-ok\n"
+	];
+	const sb = sBad.map((t) => scanSections(t, tiers).length), sg = sGood.map((t) => scanSections(t, tiers).length);
+	console.log(`check:e2e self-test (section-skip): own-words skips flagged ${sb.join('+')} (want 1+1+1+1+1), helper forms flagged ${sg.join('+')} (want 0+0+0)`);
+	return b.every((n, i) => n === want[i]) && g.every((n) => n === 0) && sb.every((n) => n === 1) && sg.every((n) => n === 0);
 }
 
 function main() {
@@ -244,7 +298,8 @@ function main() {
 		process.exit(b.length === 3 && g.length === 0 && skipsOk ? 0 : 1);
 	}
 	const files = args.length ? args.map((a) => path.resolve(a)) : walk(path.join(ROOT, 'tests', 'e2e'), /\.cjs$/);
-	let n = 0, k = 0;
+	let n = 0, k = 0, q = 0;
+	const tiers = sectionTiers();
 	for (const f of files) {
 		const text = fs.readFileSync(f, 'utf8');
 		for (const x of scan(text, copy)) {
@@ -253,16 +308,24 @@ function main() {
 		}
 		// helpers.cjs owns the one legitimate 'ALL PASS' (h.finish)
 		if (path.basename(f) === 'helpers.cjs') continue;
+		const green = new Set();
 		for (const x of scanSkips(text)) {
 			k++;
+			green.add(x.line);
 			console.log(`${path.relative(ROOT, f)}:${x.line}: skip-is-green: ${x.what}`);
+		}
+		for (const x of scanSections(text, tiers)) {
+			if (green.has(x.line)) continue;
+			q++;
+			console.log(`${path.relative(ROOT, f)}:${x.line}: section-skip: ${x.what}`);
 		}
 	}
 	if (n) console.log(`\ncheck:e2e: ${n} unscoped toast locator(s) — the words are also in the sr-only live region; use h.toast(page, text) / h.toastShown(page, text), or \`toast-scope-ok\` on the line when the page is meant`);
 	if (k) console.log(`\ncheck:e2e: ${k} green skip(s) — a missing fixture, build or env proved nothing: h.fixtureMissing('<what>') (FIXTURE MISSING, rc 2), or \`skip-ok\` on the line when it is meant`);
-	if (n || k) process.exit(1);
-	console.log(`check:e2e: clean (${files.length} files, ${copy.length} toast strings, no green skip)`);
+	if (q) console.log(`\ncheck:e2e: ${q} section skip(s) not in the helper form — one rule for all (claude:9 1 Dec): h.sectionNotRun('<what>', '<tier>', why) for a section another tier runs, h.fixtureMissing('<what>') for a missing fixture, or \`skip-ok\` on the line when it is meant`);
+	if (n || k || q) process.exit(1);
+	console.log(`check:e2e: clean (${files.length} files, ${copy.length} toast strings, no green skip, no section skip outside h.sectionNotRun)`);
 }
 
 if (require.main === module) main();
-module.exports = { toastCopy, scan, scanSkips };
+module.exports = { toastCopy, scan, scanSkips, scanSections };

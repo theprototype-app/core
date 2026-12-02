@@ -31,7 +31,7 @@ describe('the play-guest policy (cloudHooks)', () => {
 });
 
 describe('a play guest spends the edit bucket (peerRateLimit.takeKind)', () => {
-	it('shares the one bucket with edits, at the preset numbers, and is free with limits off', () => {
+	it('shares the one bucket with edits, at the preset numbers (the limiter itself is free with limits off; the floor is chargePlayGuest)', () => {
 		let t = 0;
 		const limiter = createRateLimiter(() => t);
 		const { burst } = RATE_PRESETS.strict.edit;

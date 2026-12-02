@@ -20,7 +20,7 @@
 //
 // THE PLUGIN: the lane's roles plugin build (cloud client-plugin, `npm run build` -> dist/cloud-plugin.js), served to
 // the pages on a made-up same-origin URL through ctx.route. E2E_LANE_PLUGIN=<file> names the build; without it the
-// suite looks for a sibling cloud checkout (CLOUD_DIR, else <core>/../cloud) and SKIPs when there is none. With
+// suite looks for a sibling cloud checkout (CLOUD_DIR, else <core>/../cloud); with none it is a red SECTION NOT RUN. With
 // E2E_LANE_PLUGIN set, a missing file is a FAIL.
 //
 //   E2E_LANE_PLUGIN=<cloud checkout>/client-plugin/dist/cloud-plugin.js \
@@ -34,8 +34,9 @@ const SIBLING = path.join(process.env.CLOUD_DIR || path.resolve(ROOT, '..', 'clo
 const PLUGIN_FILE = LANE_ENV || SIBLING;
 if (!fs.existsSync(PLUGIN_FILE)) {
 	if (!LANE_ENV) {
-		console.log(`SKIP: no roles plugin build (E2E_LANE_PLUGIN unset, no ${SIBLING}); build cloud client-plugin and set E2E_LANE_PLUGIN`);
-		process.exit(0);
+		// claude:9 FIX 2: a run that never reached the gate proved nothing, so it is RED, never a green SKIP
+		require('./helpers.cjs').sectionNotRun('play-viewer-plays (every row)', 'a run with the roles plugin built: E2E_LANE_PLUGIN=<cloud>/client-plugin/dist/cloud-plugin.js, on a GPU or pc slot', `E2E_LANE_PLUGIN unset, no ${SIBLING}`);
+		process.exit(1);
 	}
 	console.log(`FAIL premise: E2E_LANE_PLUGIN names a file that does not exist: ${LANE_ENV}`);
 	process.exit(1);

@@ -4881,10 +4881,17 @@ export function playerContactFacts(nodeId, obj) {
 	if (obj) {
 		const object = sceneObjects.getObjectByProperty('uuid', obj);
 		if (object?.userData?.physics?.sensor) candidates.push(object);
-	} else
-		sceneObjects.traverse((/** @type {any} */ object) => {
-			if (object.userData?.physics?.sensor && candidates.length < 64) candidates.push(object);
-		});
+	} else {
+		// traverse() cannot stop: walk by hand (same pre-order) and stop at the 64 cap (claude:9 SHOULD)
+		/** @type {any[]} */
+		const stack = [sceneObjects];
+		while (stack.length && candidates.length < 64) {
+			const object = stack.pop();
+			if (object.userData?.physics?.sensor) candidates.push(object);
+			const kids = object.children;
+			for (let i = kids.length - 1; i >= 0; i--) stack.push(kids[i]);
+		}
+	}
 	if (!candidates.length) return facts;
 	const data = resolveInputs(node, nodes, edges, syncedNow(), runtimeCtx());
 	const box = new THREE.Box3();

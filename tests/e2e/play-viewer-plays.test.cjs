@@ -23,7 +23,7 @@
 // suite looks for a sibling cloud checkout (CLOUD_DIR, else <core>/../cloud) and SKIPs when there is none. With
 // E2E_LANE_PLUGIN set, a missing file is a FAIL.
 //
-//   E2E_LANE_PLUGIN=~/.code/theprototype-app/cloud-lane-play-viewer-plays/client-plugin/dist/cloud-plugin.js \
+//   E2E_LANE_PLUGIN=<cloud checkout>/client-plugin/dist/cloud-plugin.js \
 //   APP_URL=https://theprototype.app:6070/ node tests/e2e/play-viewer-plays.test.cjs
 const fs = require('fs');
 const path = require('path');

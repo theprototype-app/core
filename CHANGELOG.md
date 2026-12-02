@@ -6,6 +6,12 @@
      rendering, so maintainer notes stay out of the user-facing window. No emoji from
      1.64 on (owner rule: no emoji in the UI); the app strips them from older entries. -->
 
+## Unreleased
+
+### Changed
+
+- People you let in as viewers can now play your game with you: pickups, score and trigger zones count for them while you are in Play. They still cannot edit. Per-player zones and clicks do not count for viewers yet. <!-- play-viewer-plays -->
+
 ## 1.89.1 — Fixes after Play and on phones
 
 - After you leave Play, the object you had selected is selected again with its gizmo on it, ready to move. With nothing selected no gizmo shows; it used to appear at the centre of the scene and could not be moved. <!-- mac-owner-bugs-1dec row 1 (#789) -->

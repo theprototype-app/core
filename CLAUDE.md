@@ -2861,6 +2861,30 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   key, a threshold drag = ONE entry + ONE message. The level preview, "Show LOD level" overlay and current level are
   LOCAL. `api.lod` handles gain `force(n)`/`levels()`; VR props panel has a LOD row. Suites lod-group, lod-panel (two
   peers), lod-real-packs (LOD_PACKS_DIR), vr-props-panel.
+- **81 X4 — EDITING A REFERENCE IMAGE** (60 Q5's underlays: `underlays.js` store/wire leaf, `UnderlayLayer.svelte`,
+  `menu/UnderlayWindow.svelte`; X4 adds `underlayEdit.js` pure maths + vitest and `underlayGizmo.js`). The plane stays
+  unpickable, so every edit starts in the Reference images window. NEW ROW FIELDS ARE ABSENT AT THEIR DEFAULT
+  (`locked`, `flipX`, `flipY`, `gray`, `crop: [l, t, r, b]` insets, each side < 1 with a 5 % window kept per axis), so an
+  untouched row is byte-identical on the wire and in IndexedDB and an older peer's normalizer drops them. `width` is the
+  VISIBLE width: `underlayHeight` folds the crop in, and `cropPatch` keeps the full image's size and moves the centre so
+  a crop leaves the picture where it lies (mirrored on a flipped row). Crop + flip are ONE texture window
+  (`textureWindow`: a flip is a negative repeat from the window's far edge); grayscale is one uniform on the plane's own
+  program (no recompile). THE GIZMO is the app's one TransformControls on a scene-root proxy (`isUnderlayProxy`, the
+  lodLevelEdit shape): Scene routes it FIRST in both hooks and sends no `move`; the row is written through
+  `updateUnderlay` (local, or the shared row reaching the room as itself). Starting it puts the object selection down;
+  any selection, Play, VR, the window closing, Lock or removal takes it off, and Scene's "no selection, no gizmo" detach
+  waits while it is up. Scale keeps the aspect (the dragged axis sets the factor; the proxy resets to scale 1 after each
+  drag). Lay flat / Stand up keep the heading (`headingOfPlane`). CALIBRATE: two viewport clicks hit the picture's PLANE
+  (Scene asks `underlayCalibrateClick` ahead of its gizmo guard, the snapAnchorPicking shape), the window asks the real
+  length, and the picture scales by real / measured about the FIRST point. Lock pins the pose only (gizmo, numeric fields,
+  Lay flat / Stand up, size, height, calibrate); flip, crop, grayscale and opacity stay. No undo by design: a reference
+  image is a working aid outside the scene's history (no step recorded, Undo leaves it). Instead (follow-up): Esc DURING
+  a gizmo drag ends it via three's `pointerUp(null)` and writes the drag's start pose (a capture keydown listener lives
+  only while dragging); calibrating is a capture-stack entry `ref-calibrate` (captureModes.js), so Esc / the banner
+  cancel it, and Esc in the length field too; the row's RESET writes `editSnapshot` (place, size, opacity, flip, crop,
+  gray) taken when the window opened (`markUnderlayBaselines`; rows added later from when they came). While calibrating
+  the layer draws the points, the line and its length (group `underlay-calibrate` inside `reference-underlays`: find the
+  image planes by name `underlay:<id>`, not `children[0]`). Suites `underlay` + `underlay-edit`.
 - **ROADMAP 33 — FUNCTIONAL PACK ITEMS (33-anim-core, contract P2)** (`behaviorCore.js` pure + vitest, `packBehavior.js`).
   **NOTHING AUTOPLAYS**: an animated import registers with its clip selected and NOT playing (the first play schedules
   the action). A pack row (or a GLB's `scene.extras.behavior`; the row wins) may carry `behavior {type: door|toggle|

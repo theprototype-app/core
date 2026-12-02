@@ -16,6 +16,12 @@
 //                                     may not have it yet: the first share and a full-state reply)
 //   underlaydelete  {id}             unshared or removed — peers drop it
 //   getunderlays    {sender}         a joiner asks; the reply is every row we share
+// 81 X4 (additive, every field ABSENT at its default so an untouched row is byte-identical on the
+// wire and in IndexedDB, and an older peer's normalizer simply drops what it does not know):
+//   locked  true   the pose is pinned (gizmo, numeric fields, Lay flat / Stand up, calibrate refuse)
+//   flipX / flipY  the image mirrored left-right / upside down
+//   crop    [l, t, r, b] insets as fractions of the image (each side < 1, a 5 % window at least)
+//   gray    true   drawn in grayscale
 // A LEAF: svelte/store, the app stores and idb. Scene identity is pushed in by the layer
 // (`setUnderlayScene`), so this module never reaches levels.js.
 import { get, writable, derived } from 'svelte/store';
@@ -27,7 +33,8 @@ import { idbGet, idbPut } from './idb';
  *   id: string, name: string, src: string, px: [number, number],
  *   mode: 'ground' | 'view', position: [number, number, number], quaternion: [number, number, number, number],
  *   width: number, opacity: number, visible: boolean, shared: boolean, scene: string,
- *   owner?: string, at: number
+ *   owner?: string, at: number,
+ *   locked?: boolean, flipX?: boolean, flipY?: boolean, crop?: [number, number, number, number], gray?: boolean
  * }} Underlay
  */
 
@@ -85,13 +92,44 @@ export function normalizeUnderlay(raw) {
 		visible: raw.visible !== false,
 		shared: raw.shared === true,
 		scene: String(raw.scene ?? ''),
-		at: Number(raw.at) || 0
+		at: Number(raw.at) || 0,
+		...(raw.locked === true ? { locked: true } : {}),
+		...(raw.flipX === true ? { flipX: true } : {}),
+		...(raw.flipY === true ? { flipY: true } : {}),
+		...(raw.gray === true ? { gray: true } : {}),
+		...cropField(raw.crop)
 	};
 }
 
-/** the plane's height in metres (the image keeps its aspect) @param {{width: number, px: number[]}} u */
+/** the smallest window a crop may leave, per axis (a fraction of the image) */
+export const CROP_MIN_WINDOW = 0.05;
+
+/** `{crop}` when the insets crop anything, else nothing (absent = the whole image) @param {any} c */
+function cropField(c) {
+	if (!finite(c, 4)) return {};
+	const v = c.map((/** @type {number} */ x) => clamp(x, 0, 1 - CROP_MIN_WINDOW));
+	// a pair that leaves less than the minimum window gives the rest back from both sides alike
+	for (const [a, b] of [[0, 2], [1, 3]]) {
+		const over = v[a] + v[b] - (1 - CROP_MIN_WINDOW);
+		if (over > 0) {
+			v[a] = Math.max(0, v[a] - over / 2);
+			v[b] = Math.max(0, 1 - CROP_MIN_WINDOW - v[a]);
+		}
+	}
+	const r = v.map((/** @type {number} */ x) => Math.round(x * 1e4) / 1e4);
+	return r.some((/** @type {number} */ x) => x > 0) ? { crop: /** @type {[number, number, number, number]} */ (r) } : {};
+}
+
+/** the crop insets of a row, [0, 0, 0, 0] when it has none @param {{crop?: number[]}} u */
+export function cropOf(u) {
+	return /** @type {[number, number, number, number]} */ (Array.isArray(u?.crop) && u.crop.length === 4 ? u.crop : [0, 0, 0, 0]);
+}
+
+/** the plane's height in metres (the image keeps its aspect; `width` is the VISIBLE width, so a
+ * crop's window keeps the picture's proportions too) @param {{width: number, px: number[], crop?: number[]}} u */
 export function underlayHeight(u) {
-	return (u.width * u.px[1]) / Math.max(1, u.px[0]);
+	const [l, t, r, b] = cropOf(u);
+	return (u.width * u.px[1] * (1 - t - b)) / (Math.max(1, u.px[0]) * (1 - l - r));
 }
 
 // ---- persistence (mine only) ------------------------------------------------------------------

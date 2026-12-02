@@ -383,12 +383,17 @@ h.run(async () => {
 	// On/Off word are no node, and nothing inside .cc-switch resolves for the AI, refused by ANCESTOR: a probe button
 	// the tree issued an id for is moved into the label, then point_at and the guide-mark resolver must refuse it.
 	await reset();
-	await page.evaluate(() => {
+	// the switch shows only where the cloud's connector half is installed: the fake provider (no relay, nothing pairs)
+	await require('./connectorFake.cjs').installProvider(page);
+	const m2Was = await page.evaluate(() => {
 		const s = window.__tp.test.v1;
-		s.chatHidden.set('');
-		s.chatTab?.set?.('assistant');
+		let was;
+		s.aiAssistantHidden.subscribe((v) => (was = v))();
+		s.toastsInDrawerOnly?.set?.(true);
+		s.aiAssistantHidden.set(''); // the AI window, as connector-ai-building opens it
+		return was;
 	});
-	await page.locator('#chat-window[data-tab="assistant"] .cc-switch').waitFor({ state: 'attached', timeout: 15000 }).catch(() => {});
+	await page.locator('#chat-window[data-tab="assistant"] .cc-switch').waitFor({ state: 'visible', timeout: 15000 }).catch(() => {});
 	await page.waitForTimeout(500);
 	const m2 = await page.evaluate(() => {
 		const root = document.querySelector('#chat-window[data-tab="assistant"]');
@@ -418,10 +423,10 @@ h.run(async () => {
 	const m2t2 = await tree({ panel: 'assistant' });
 	h.check(!(m2t2.nodes ?? []).some((n) => n.id === 'assistant#aw-m2-probe') && swNodes(m2t2).length === 0, `2c a read with the probe inside the label holds neither (${(m2t2.nodes ?? []).length} nodes)`);
 	h.check(!(await page.evaluate(() => !!document.querySelector('.tp-point-ring'))), '2c and no ring was drawn');
-	await page.evaluate(() => {
+	await page.evaluate((was) => {
 		document.getElementById('aw-m2-probe')?.remove();
-		window.__tp.test.v1.chatTab?.set?.('session');
-	});
+		window.__tp.test.v1.aiAssistantHidden.set(was);
+	}, m2Was);
 
 	lap('section 3');
 	// ---- 3. secret fields ------------------------------------------------------------------------------------------

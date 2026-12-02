@@ -341,3 +341,162 @@ export const STYLE_TEMPLATES = {
 	'heavy and slow': { format: STYLE_FORMAT, version: 1, name: 'heavy and slow', timing: { scale: 1.4 }, phases: { action: { ease: 'ease-in-out' }, settle: { share: 0.3, bounces: 1, ease: 'ease-out' } }, squash: { amount: 0.05 } },
 	'stop motion': { format: STYLE_FORMAT, version: 1, name: 'stop motion', timing: { fps: 12, holdFrames: 2 }, phases: { action: { ease: 'linear' } } }
 };
+
+/**
+ * key_object's channels played in a sheet: pos.x/y/z (and scale.x/y/z) travel as ONE vector when their keys share
+ * times (so the arc and the squash know the travel); every other channel alone. Keys carry `made: 'style'` when the
+ * sheet added them.
+ * @param {Map<string, {t: number, v: number, ease: any}[]>} per the plain keys per channel (sorted)
+ * @param {any} sheet from readStyle @param {{name?: string, uuid?: string, tags?: string[], scale?: number[] | null, index?: number}} obj
+ * @returns {{per: Map<string, {t: number, v: number, ease: any, made?: string}[]>, report: {moves: number, keysAdded: number, notes: string[], override: number}, holdFrames: number, fps: number | null}}
+ */
+export function styleChannels(per, sheet, obj) {
+	const { eff, override } = styleFor(sheet, obj);
+	const s = styleValues(eff);
+	/** @type {string[]} */
+	const notes = [];
+	const out = new Map();
+	let moves = 0;
+	let added = 0;
+	const offset = (obj.index ?? 0) * s.stagger;
+	const done = new Set();
+	/** @param {string} pre */
+	const vector = (pre) => {
+		const chs = ['x', 'y', 'z'].map((a) => pre + '.' + a);
+		if (!chs.every((c) => per.has(c))) return null;
+		const lists = chs.map((c) => /** @type {any[]} */ (per.get(c)));
+		const same = lists.every((l) => l.length === lists[0].length && l.every((k, i) => Math.abs(k.t - lists[0][i].t) < 1e-4));
+		return same ? { chs, lists } : null;
+	};
+	/** @param {string[]} chs @param {VKey[]} keys */
+	const split = (chs, keys) => chs.forEach((c, i) => out.set(c, keys.map((k) => ({ t: k.t, v: k.v[i], ease: k.ease, ...(k.made ? { made: k.made } : {}) }))));
+	let posMoves = /** @type {{t0: number, t1: number, dv: number[]}[]} */ ([]);
+	for (const pre of ['pos', 'scale']) {
+		const g = vector(pre);
+		if (!g) {
+			if (pre === 'pos' && ['x', 'y', 'z'].some((a) => per.has('pos.' + a)) && (s.lift > 0 || s.squash > 0)) notes.push('arc and squash need position keys on x, y and z at the same times: skipped');
+			continue;
+		}
+		const keys = g.lists[0].map((k, i) => ({ t: k.t, v: g.lists.map((l) => l[i].v), ease: k.ease }));
+		const r = styleTrack(keys, s, { offset, position: pre === 'pos' });
+		if (pre === 'pos') posMoves = r.moves;
+		moves += r.moves.length;
+		added += r.keys.filter((k) => k.made).length * 3;
+		split(g.chs, r.keys);
+		g.chs.forEach((c) => done.add(c));
+	}
+	for (const [ch, list] of per) {
+		if (done.has(ch)) continue;
+		const r = styleTrack(list.map((k) => ({ t: k.t, v: [k.v], ease: k.ease })), s, { offset });
+		moves += r.moves.length;
+		added += r.keys.filter((k) => k.made).length;
+		split([ch], r.keys);
+	}
+	if (s.squash > 0) {
+		if (['x', 'y', 'z'].some((a) => per.has('scale.' + a))) notes.push('squash: this call keys scale itself, so no squash was added');
+		else if (!obj.scale) notes.push('squash: this object has no scale to squash');
+		else if (posMoves.length) {
+			const sq = squashKeys(posMoves, obj.scale, s);
+			added += sq.filter((k) => k.made).length * 3;
+			split(['scale.x', 'scale.y', 'scale.z'], sq);
+		}
+	}
+	if (s.stagger > 0 && obj.index === undefined) notes.push('timing.stagger delays each next object of a sequence: one object here, so none');
+	return { per: out, report: { moves, keysAdded: added, notes, override }, holdFrames: s.holdFrames, fps: s.fps };
+}
+
+/**
+ * STYLE FROM AN EXAMPLE (scout 11.3 step 2): a style sheet MEASURED from a keys clip the person made. From the biggest
+ * move of the clip's position (else its busiest channel): a move against the travel first = anticipation, past the
+ * target = overshoot, the decaying swings after it = settle; the eases are the keys' own; squash from the scale keys.
+ * Every field says how sure it is and which keys it was read from; the model stays the judge and may correct it.
+ * @param {{channel: string, keys: {t: number, v: number, ease: any}[]}[]} tracks the clip's own keys (no made keys)
+ * @param {{scale?: number[] | null, step?: number, fps?: number}} [info]
+ * @returns {{sheet: any, measured: {field: string, value: any, confidence: string, from: string}[], notes: string[]}}
+ */
+export function measureStyle(tracks, info = {}) {
+	/** @type {any} */
+	const sheet = { format: STYLE_FORMAT, version: 1, name: 'measured' };
+	/** @type {{field: string, value: any, confidence: string, from: string}[]} */
+	const measured = [];
+	/** @type {string[]} */
+	const notes = [];
+	const note = (/** @type {string} */ field, /** @type {any} */ value, /** @type {string} */ confidence, /** @type {string} */ from) => {
+		put(sheet, field, value);
+		measured.push({ field, value, confidence, from });
+	};
+	const by = new Map(tracks.map((t) => [t.channel, t.keys]));
+	const pos = ['pos.x', 'pos.y', 'pos.z'].map((c) => by.get(c));
+	/** @type {VKey[] | null} */
+	let keys = null;
+	let what = '';
+	if (pos.every((l) => l && l.length === pos[0]?.length && l.every((k, i) => Math.abs(k.t - (pos[0]?.[i].t ?? 0)) < 1e-4))) {
+		keys = /** @type {any[]} */ (pos[0]).map((k, i) => ({ t: k.t, v: pos.map((l) => /** @type {any[]} */ (l)[i].v), ease: k.ease }));
+		what = 'position';
+	} else {
+		const busiest = [...tracks].sort((a, b) => b.keys.length - a.keys.length)[0];
+		if (busiest) {
+			keys = busiest.keys.map((k) => ({ t: k.t, v: [k.v], ease: k.ease }));
+			what = busiest.channel;
+			if (pos.some(Boolean)) notes.push('the position channels are keyed at different times: measured ' + what + ' alone');
+		}
+	}
+	if (!keys || keys.length < 2) return { sheet, measured, notes: [...notes, 'fewer than two keys: nothing to measure'] };
+	const seg = keys.slice(1).map((k, i) => ({ i, t0: keys[i].t, t1: k.t, d: sub(k.v, keys[i].v), ease: keys[i].ease }));
+	const m = seg.reduce((best, s) => (len(s.d) > len(best.d) ? s : best), seg[0]);
+	if (len(m.d) < 1e-6) return { sheet, measured, notes: [...notes, 'the keys do not move: nothing to measure'] };
+	const u = m.d.map((x) => x / len(m.d));
+	const dot = (/** @type {number[]} */ a) => a.reduce((n, x, i) => n + x * u[i], 0);
+	const at = (/** @type {number} */ t) => r3(t) + ' s';
+	const pre = seg[m.i - 1];
+	const anti = pre && dot(pre.d) < 0 ? pre : null;
+	// the target: where it comes to rest after the swings past it
+	let j = m.i + 1;
+	const swings = [];
+	while (seg[j] && (swings.length % 2 === 0 ? dot(seg[j].d) < 0 : dot(seg[j].d) > 0)) swings.push(seg[j++]);
+	const start = anti ? keys[anti.i].v : keys[m.i].v;
+	const restKey = keys[m.i + 1 + swings.length];
+	const dv = sub(restKey.v, start);
+	const travel = Math.max(1e-6, dot(dv));
+	const t0 = anti ? anti.t0 : m.t0;
+	const tEnd = restKey.t;
+	const dt = Math.max(1e-6, tEnd - t0);
+	notes.push('measured from the biggest move of ' + what + ' (' + at(t0) + ' to ' + at(tEnd) + ')' + (seg.length > 1 + swings.length + (anti ? 1 : 0) ? '; the clip has other moves too' : ''));
+	if (anti) {
+		note('phases.anticipation.amount', r3(-dot(anti.d) / travel), 'medium', what + ' keys ' + at(anti.t0) + '-' + at(anti.t1) + ' move against the travel');
+		note('phases.anticipation.share', r3(Math.min(0.4, (anti.t1 - anti.t0) / dt)), 'medium', 'its part of the move\'s time');
+		if (anti.ease !== undefined) note('phases.anticipation.ease', anti.ease, 'high', 'the ease of the key at ' + at(anti.t0));
+	} else measured.push({ field: 'phases.anticipation', value: 'none', confidence: 'high', from: 'no key moves against the travel before ' + at(m.t0) });
+	if (m.ease !== undefined) note('phases.action.ease', m.ease, 'high', 'the ease of the key at ' + at(m.t0));
+	if (swings.length) {
+		const over = dot(sub(keys[m.i + 1].v, restKey.v));
+		note('phases.overshoot.amount', r3(Math.min(1, Math.abs(over) / travel)), 'medium', 'the key at ' + at(m.t1) + ' is past where it comes to rest (' + at(tEnd) + ')');
+		const s0 = swings[0];
+		note('phases.overshoot.share', r3(Math.min(0.4, (s0.t1 - s0.t0) / dt)), 'low', 'the swing back ' + at(s0.t0) + '-' + at(s0.t1));
+		if (swings.length > 1) {
+			note('phases.settle.bounces', Math.min(4, swings.length - 1), 'medium', swings.length - 1 + ' smaller swings after it');
+			note('phases.settle.share', r3(Math.min(0.4, (tEnd - swings[1].t0) / dt)), 'low', at(swings[1].t0) + '-' + at(tEnd));
+			if (swings[1].ease !== undefined) note('phases.settle.ease', swings[1].ease, 'high', 'the ease of the key at ' + at(swings[1].t0));
+		}
+	} else if (m.ease === 'bounce') note('phases.settle.bounces', 3, 'medium', 'the main move uses the bounce ease');
+	else measured.push({ field: 'phases.overshoot', value: 'none', confidence: 'high', from: 'nothing passes the target after ' + at(m.t1) });
+	if (what === 'position') {
+		const upLift = Math.max(0, ...keys.filter((k) => k.t > t0 && k.t < tEnd).map((k) => k.v[1] - (start[1] + ((k.t - t0) / dt) * dv[1])));
+		const horiz = Math.hypot(dv[0], dv[2]);
+		if (horiz > 1e-3 && upLift > 1e-3) note('arc.lift', r3(Math.min(2, upLift / horiz)), 'low', 'the keys rise above the straight line between ' + at(t0) + ' and ' + at(tEnd));
+	}
+	const sc = ['scale.x', 'scale.y', 'scale.z'].map((c) => by.get(c));
+	if (sc.some(Boolean) && info.scale) {
+		let low = 1;
+		let axis = -1;
+		sc.forEach((l, i) => l?.forEach((k) => {
+			const f = k.v / (/** @type {number[]} */ (info.scale)[i] || 1);
+			if (f < low) [low, axis] = [f, i];
+		}));
+		if (axis >= 0 && low < 0.99) note('squash.amount', r3(Math.min(0.6, 1 - low)), 'medium', 'scale.' + 'xyz'[axis] + ' keys go down to ' + r3(low) + ' of its scale');
+	}
+	if (info.step && info.step > 0) note('timing.holdFrames', Math.min(12, Math.max(1, Math.round((info.fps ?? 24) / info.step))), 'high', 'the clip plays stepped, ' + info.step + ' poses a second');
+	else if (keys.some((k) => k.ease === 'stepped')) note('timing.holdFrames', 2, 'low', 'its keys are stepped');
+	notes.push('timing.scale is relative: it cannot be read from one clip (this move takes ' + r3(dt) + ' s). Correct anything before using the sheet.');
+	return { sheet, measured, notes };
+}

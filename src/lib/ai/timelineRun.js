@@ -21,8 +21,11 @@ import {
 	buildAuthoredClip,
 	describeAuthoredClip,
 	describeClipFile,
+	easeOfKey,
 	withTrackKeys
 } from './timelineCore.js';
+
+import { measureStyle } from './animStyleCore.js';
 
 const r3 = (/** @type {number} */ v) => Math.round(v * 1000) / 1000 + 0;
 
@@ -175,7 +178,8 @@ async function listClips(a) {
 					const d = describeAuthoredClip(id, c, id === set.active);
 					if (a.clip !== undefined && a.clip !== d.clip && a.clip !== id) return null;
 					// the key values only for the clip asked about: a list stays short
-					return a.clip !== undefined ? d : { ...d, channels: Object.keys(d.channels) };
+					if (a.clip === undefined) return { ...d, channels: Object.keys(d.channels), ...(d.style ? { style: d.style.name || d.style.from || 'a style sheet' } : {}) };
+					return a.style === true ? { ...d, styleRead: styleRead(c, o, ap) } : d;
 				})
 				.filter(Boolean)
 		: [];
@@ -305,6 +309,45 @@ function writeClip(ap, uuid, clipId, clip) {
 	return id;
 }
 
+/**
+ * 110: a `style` argument checked: a sheet inline (object or JSON text), or the path of a .json in the Library
+ * ("Styles/snappy.style.json"); null / false = take the style off (returns null). @param {any} v
+ * @returns {Promise<any>} {sheet, notes, name, from?} | {error} | null
+ */
+export async function styleArg(v) {
+	if (v === undefined || v === null || v === false) return null;
+	const { readStyle } = await import('./animStyleCore.js');
+	if (typeof v === 'string' && !v.trim().startsWith('{')) {
+		const { readLibraryText } = await import('./filesTool.js');
+		const f = await readLibraryText(v);
+		if ('error' in f) return { error: 'style: ' + f.error };
+		const r = readStyle(f.text);
+		return 'error' in r ? { error: r.error + ' ("' + f.path + '")' } : { ...r, from: f.path };
+	}
+	return readStyle(v);
+}
+
+/** the `style` block of an answer: what the app made of the sheet @param {any} read @param {any} report @param {any} worn */
+export function styleAnswer(read, report, worn) {
+	const notes = [...(read?.notes ?? []), ...(report?.notes ?? [])];
+	return {
+		...(worn?.name ? { name: worn.name } : {}),
+		...(worn?.from ? { from: worn.from } : {}),
+		applied: worn?.sheet ?? read?.sheet ?? {},
+		...(report?.override >= 0 ? { override: report.override } : {}),
+		notes,
+		moves: report?.moves ?? 0,
+		keysAdded: report?.keysAdded ?? 0
+	};
+}
+
+/** list_clips {object, clip, style: true}: the sheet this clip wears, else one measured from its keys @param {any} c @param {any} o @param {any} ap */
+function styleRead(c, o, ap) {
+	if (c.style?.sheet) return { sheet: c.style.sheet, measured: 'worn', notes: ['this clip wears this sheet' + (c.style.from ? ' ("' + c.style.from + '")' : '') + ': key_object {style} puts it on another object'] };
+	const own = (c.tracks ?? []).map((/** @type {any} */ tr) => ({ channel: tr.channel, keys: tr.keys.filter((/** @type {any} */ k) => !k.made).map((/** @type {any} */ k) => ({ t: k.t, v: k.v, ease: easeOfKey(k) })) }));
+	return measureStyle(own, { scale: ap.channelApplies(o, 'scale.x') ? ['scale.x', 'scale.y', 'scale.z'].map((ch) => ap.channelValue(o, ch)) : null, step: c.step, fps: c.fps });
+}
+
 /** @param {any} a */
 async function keyObject(a) {
 	const o = findObject(a.object);
@@ -315,8 +358,13 @@ async function keyObject(a) {
 	const want = a.clip === undefined ? '' : String(a.clip).trim();
 	const id = want ? ap.clipIdByName(o.uuid, want) : set && set.clips[set.active]?.tracks.length ? set.active : null;
 	const existing = id ? (set?.clips[id] ?? null) : null;
-	const built = buildAuthoredClip(existing, { ...a, ...(want && !existing ? { name: want } : {}) }, {
+	const sheet = await styleArg(a.style);
+	if (sheet && 'error' in sheet) return { error: sheet.error };
+	if (a.keys === undefined && a.style !== undefined && !existing) return { error: 'keys: this object has no keys clip yet to put a style on (key it first, or pass keys with the style)' };
+	const built = buildAuthoredClip(existing, { ...a, ...(want && !existing ? { name: want } : {}), ...(a.style === undefined ? {} : { style: sheet }) }, {
 		name: o.name || 'this object',
+		uuid: o.uuid,
+		tags: Array.isArray(o.userData?.tags) ? o.userData.tags : [],
 		applies: (ch) => ap.channelApplies(o, ch),
 		value: (ch) => ap.channelValue(o, ch)
 	});
@@ -328,6 +376,7 @@ async function keyObject(a) {
 		duration: r3(built.clip.duration),
 		loop: built.clip.loop,
 		keyed: built.fields,
+		...(built.style || sheet ? { style: styleAnswer(sheet, built.style, built.clip.style) } : a.style === null ? { style: { off: true, note: 'the style is off: the keys play as they were keyed' } } : {}),
 		playing: a.play !== false,
 		note: 'saved with the scene and shown in the Animation panel; position replays from where the object stands when it plays. One undo step.'
 	};

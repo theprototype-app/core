@@ -75,3 +75,59 @@ describe('110 style sheet: expand', () => {
 		expect(styleTrack(hop, s).keys.length).toBe(2);
 	});
 });
+
+import { buildAuthoredClip, describeAuthoredClip, easeOfKey } from '../../src/lib/ai/timelineCore.js';
+import { measureStyle } from '../../src/lib/ai/animStyleCore.js';
+
+const obj = { name: 'Crate', uuid: 'u1', tags: [], applies: () => true, value: (/** @type {string} */ ch) => (ch.startsWith('scale') ? 1 : 0) };
+const hop = { keys: [{ t: 0, position: [0, 0, 0], ease: 'anticipate' }, { t: 0.6, position: [0, 1, 0], ease: 'ease-in' }, { t: 1.2, position: [0, 0, 0], ease: 'bounce' }, { t: 1.6, position: [0, 0, 0] }] };
+
+describe('110 eases in the clip read-back (scout 11.3 step 1)', () => {
+	it('keys come back as [t, v, ease]; bounce keys counted, not listed', () => {
+		const { clip } = buildAuthoredClip(null, hop, obj);
+		const d = /** @type {any} */ (describeAuthoredClip('c', clip, true));
+		const y = d.channels.position.find((/** @type {any} */ c) => c.channel === 'pos.y');
+		expect(y.keys.map((/** @type {any} */ k) => k[2])).toEqual(['anticipate', 'ease-in', 'bounce', 'ease-in-out']);
+		expect(y.madeKeys).toBe(6);
+	});
+	it('a four-number curve is taken and read back', () => {
+		const { clip } = buildAuthoredClip(null, { keys: [{ t: 0, opacity: 1, ease: [0.3, 0, 0.1, 1] }, { t: 1, opacity: 0 }] }, obj);
+		expect(easeOfKey(clip.tracks[0].keys[0])).toEqual([0.3, 0, 0.1, 1]);
+	});
+	it('an old key with only a bezier reads as its name', () => {
+		expect(easeOfKey({ t: 0, v: 0, ease: [0.42, 0, 1, 1] })).toBe('ease-in');
+	});
+});
+
+describe('110 key_object {style}', () => {
+	const move = { keys: [{ t: 0, position: [0, 0, 0] }, { t: 1, position: [4, 0, 0] }] };
+	const sheet = /** @type {any} */ (readStyle(STYLE_TEMPLATES['snappy cartoon']));
+	it('applies, adds marked keys and squash, stores the sheet and the plain keys', () => {
+		const r = /** @type {any} */ (buildAuthoredClip(null, { ...move, style: sheet }, obj));
+		expect(r.style.moves).toBeGreaterThan(0);
+		expect(r.style.keysAdded).toBeGreaterThan(0);
+		expect(r.clip.style.plain['pos.x'].length).toBe(2);
+		expect(r.clip.tracks.some((/** @type {any} */ t) => t.channel === 'scale.x')).toBe(true);
+		expect(r.clip.tracks[0].keys.some((/** @type {any} */ k) => k.made === 'style')).toBe(true);
+		expect(r.clip.duration).toBeCloseTo(0.95, 2); // 0.8 s of move + the squash recovery
+		// taking it off restores exactly what was keyed
+		const off = /** @type {any} */ (buildAuthoredClip(r.clip, { style: null }, obj));
+		expect(off.clip.style).toBeUndefined();
+		expect(off.clip.tracks.some((/** @type {any} */ t) => t.channel === 'scale.x')).toBe(false);
+		const x = off.clip.tracks.find((/** @type {any} */ t) => t.channel === 'pos.x');
+		expect(x.keys.map((/** @type {any} */ k) => [k.t, k.v])).toEqual([[0, 0], [1, 4]]);
+	});
+	it('stop motion: the clip steps', () => {
+		const r = /** @type {any} */ (buildAuthoredClip(null, { ...move, style: readStyle(STYLE_TEMPLATES['stop motion']) }, obj));
+		expect(r.clip.step).toBe(6);
+	});
+	it('style read from an example: anticipation and overshoot found', () => {
+		const tr = (/** @type {number[]} */ xs, /** @type {number[]} */ ts) => xs.map((v, i) => ({ t: ts[i], v, ease: 'ease-out' }));
+		const ts = [0, 0.2, 0.7, 0.85, 1];
+		const m = measureStyle([{ channel: 'pos.x', keys: tr([0, -0.4, 4.4, 3.9, 4], ts) }, { channel: 'pos.y', keys: tr([0, 0, 0, 0, 0], ts) }, { channel: 'pos.z', keys: tr([0, 0, 0, 0, 0], ts) }]);
+		expect(m.sheet.phases.anticipation.amount).toBeCloseTo(0.1, 2);
+		expect(m.sheet.phases.overshoot.amount).toBeCloseTo(0.1, 2);
+		expect(m.sheet.phases.settle.bounces).toBe(1);
+		expect(/** @type {any} */ (readStyle(m.sheet)).notes).toEqual([]);
+	});
+});

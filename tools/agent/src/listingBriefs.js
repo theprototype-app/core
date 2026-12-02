@@ -51,7 +51,7 @@ export const ACTION_BRIEF = Object.freeze({
 	create_path: 'A Path object guards patrol along, animals wander or a camera rides: points are WORLD positions (each may wait, set a speed, jump or fire an event); walkers = object uuids that walk it at once.',
 	create_vector: 'A flat VECTOR SHAPE standing in the scene (a logo, a sign, a star): kind rect / ellipse / star / polygon, path = your own outline, or svg = an SVG file as text; fill, stroke, depth.',
 	set_geometry: 'Reshape objects in place (uuid, transform, material and flows kept): a primitive\'s params (the keys list_scene shows under geometry) or its TYPE (box → Cylinder). A hand-edited mesh needs force: true.',
-	edit_mesh: 'Model a mesh like Edit Mesh: ops on selected faces or vertices; the whole-mesh ops (symmetrize, merge, recalc_normals, triangulate, quads) need none. An op without its own select goes on with what the previous face op left selected (the cap of an extrude). ops: [] previews faces / vertices.',
+	edit_mesh: 'Model a mesh like Edit Mesh: ops on selected faces or vertices; the whole-mesh ops (symmetrize, merge, recalc_normals, triangulate, quads) need none. An op without its own select goes on with what the previous face op left selected (the cap of an extrude). ops: [] previews faces / vertices. Distances are metres.',
 	// 107b-small (S1)
 	align_objects: 'Line objects up on a world axis or along a wall or line at any angle; space evenly; drop to ground.',
 	boolean_objects: 'Cut one mesh out of another, join two, or keep their overlap.',

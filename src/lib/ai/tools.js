@@ -65,7 +65,7 @@ import { PATH_TOOL_NAMES, PATH_AI_TOOLS, PATH_PROMPT, pathTool } from './pathToo
 import { VECTOR_TOOL_NAMES, VECTOR_AI_TOOLS, VECTOR_PROMPT, vectorTool } from './vectorTools.js'; // 64-vector
 import { LOFT_TOOL_NAMES, LOFT_AI_TOOLS, LOFT_PROMPT, loftTool } from './loftTools.js'; // 108 M3
 import { SIMPLIFY_TOOL_NAMES, SIMPLIFY_AI_TOOLS, SIMPLIFY_PROMPT, simplifyTool } from './simplifyTools.js'; // 102 M1
-import { shapePose } from './shapeBatchCore.js';
+import { shapePose, radiansOf } from './shapeBatchCore.js';
 import { meshStats } from './meshStats.js';
 import { applyShadowFlags, SHADOW_SCHEMA } from './shadowFlags.js';
 import { duplicatePlan, DUPLICATE_MAX } from './duplicateCore.js';
@@ -657,6 +657,10 @@ function createOne(spec, extraTypes = /** @type {string[]} */ ([])) {
 	// 85b S6: "hip", "0.5 reach" … are metres from here on
 	const unitsOf = withBodyUnits(spec);
 	spec = unitsOf.spec;
+	// 110-arrange (row 13b): radians, or rotationDeg; degrees in the radians field are refused before anything is made
+	const rad = radiansOf(spec);
+	if ('error' in rad) return { error: rad.error };
+	spec = rad.spec;
 	// mcp-diorama2: a parent that is not there is an error, never a silent part at the scene root
 	const parentCheck = parentTarget(spec.parentUuid);
 	if (parentCheck && 'error' in parentCheck) return { error: parentCheck.error };
@@ -855,6 +859,9 @@ async function updateOne(spec) {
 	}
 	const unitsOf = withBodyUnits(spec); // 85b S6
 	spec = unitsOf.spec;
+	const rad = radiansOf(spec); // 110-arrange (row 13b)
+	if ('error' in rad) return { uuid: spec.uuid, error: rad.error };
+	spec = rad.spec;
 	const uuid = spec.uuid;
 	const object = objectOf(uuid);
 	if (!object) return { uuid, error: 'no object with that uuid' };
@@ -1787,6 +1794,7 @@ export const AI_TOOLS = [
 									items: { type: 'number' },
 									description: 'Euler radians [x,y,z]'
 								},
+								rotationDeg: { type: 'array', items: { type: 'number' }, description: 'or degrees' },
 								scale: { type: 'array', items: { type: 'number' }, description: '[x,y,z]' },
 								color: { type: 'string', description: 'hex like #ff8800 (a mesh, or a light\'s colour)' },
 								...LIGHT_SCHEMA,
@@ -1840,6 +1848,7 @@ export const AI_TOOLS = [
 								uuid: { type: 'string' },
 								name: { type: 'string' },
 								position: { type: 'array', items: { type: 'number' } },
+								rotationDeg: { type: 'array', items: { type: 'number' }, description: 'or degrees' }, // 110-arrange (row 13b)
 								rotation: { type: 'array', items: { type: 'number' } }, // 85: an object with a pivot turns about it (set_pivot says so; the connector's live schema stays byte-identical)
 								scale: { type: 'array', items: { type: 'number' } },
 								color: { type: 'string', description: 'hex #rrggbb' },

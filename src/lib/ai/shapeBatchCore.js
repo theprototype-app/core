@@ -21,12 +21,34 @@ const FINE = new Set(Object.values(SHAPE_ACTIONS));
 const vec3 = (v) => Array.isArray(v) && v.length === 3 && v.every((n) => typeof n === 'number' && Number.isFinite(n));
 
 /**
+ * 110-arrange (row 13b): `rotation` is Euler RADIANS; a number past a full turn is almost always degrees, which
+ * used to spin the object somewhere unexpected. Refused with the way out: `rotationDeg` [x, y, z] in degrees,
+ * turned into `rotation` here (the one place every create and update reads it through).
+ * @param {any} spec @returns {{spec: any} | {error: string}} spec: a copy with rotation in radians, no rotationDeg
+ */
+export function radiansOf(spec) {
+	if (!spec || typeof spec !== 'object' || (spec.rotationDeg === undefined && !Array.isArray(spec.rotation))) return { spec };
+	if (spec.rotationDeg !== undefined) {
+		if (spec.rotation !== undefined) return { error: 'rotation or rotationDeg, not both' };
+		if (!vec3(spec.rotationDeg)) return { error: 'rotationDeg: [x, y, z] degrees' };
+		const { rotationDeg, ...rest } = spec;
+		return { spec: { ...rest, rotation: rotationDeg.map((/** @type {number} */ d) => (d * Math.PI) / 180) } };
+	}
+	const big = spec.rotation.find((/** @type {any} */ v) => typeof v === 'number' && Math.abs(v) > 2 * Math.PI + 1e-6);
+	if (big !== undefined) return { error: 'rotation: radians, and ' + big + ' is more than a full turn (2 pi = 6.283): degrees? use rotationDeg: [x, y, z] instead' };
+	return { spec };
+}
+
+/**
  * The pose a created shape takes. `nested` = it goes into a group, so a missing field is the group's own
  * frame (0 / 0 / 1); at the scene root a missing field stays missing (the object keeps where it was built).
  * @param {any} args @param {boolean} nested
  * @returns {{position?: number[], rotation?: number[], scale?: number[]} | {error: string}}
  */
 export function shapePose(args, nested) {
+	const rad = radiansOf(args);
+	if ('error' in rad) return rad;
+	args = rad.spec;
 	/** @type {Record<string, number[]>} */
 	const out = {};
 	for (const key of /** @type {const} */ (['position', 'rotation', 'scale'])) {

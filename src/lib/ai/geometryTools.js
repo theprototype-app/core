@@ -629,6 +629,52 @@ function carriedSelection(fe, object, carry) {
 	return { tris, picked, outOfRange: [] };
 }
 
+/**
+ * 110-arrange (row 13e): the inset fraction that moves the border `distance` metres IN, measured square to the
+ * picked region's edges (the mean distance from its middle to each boundary edge, by edge length). Exact on a
+ * square or any regular face; faceEdit's insetDistanceToFraction reads the corners and comes up short on a square.
+ * Clamped to 0.95, like every inset.
+ * @param {any[]} tris @param {number[]} triIndices @param {number} distance
+ */
+function insetFraction(tris, triIndices, distance) {
+	/** @type {Map<string, {a: any, b: any, n: number}>} */
+	const edges = new Map();
+	for (const t of triIndices) {
+		const tri = tris[t];
+		for (let k = 0; k < 3; k++) {
+			const a = tri[k];
+			const b = tri[(k + 1) % 3];
+			const ka = vertexKey(a);
+			const kb = vertexKey(b);
+			const key = ka < kb ? ka + '|' + kb : kb + '|' + ka;
+			const e = edges.get(key);
+			if (e) e.n++;
+			else edges.set(key, { a, b, n: 1 });
+		}
+	}
+	const border = [...edges.values()].filter((e) => e.n === 1);
+	if (!border.length) return 0.95;
+	const c = new THREE.Vector3();
+	let total = 0;
+	for (const e of border) {
+		const len = e.a.distanceTo(e.b);
+		c.addScaledVector(e.a, len / 2).addScaledVector(e.b, len / 2);
+		total += len;
+	}
+	if (total < 1e-9) return 0.95;
+	c.divideScalar(total);
+	let sum = 0;
+	const line = new THREE.Line3();
+	const foot = new THREE.Vector3();
+	for (const e of border) {
+		const len = e.a.distanceTo(e.b);
+		line.set(e.a, e.b).closestPointToPoint(c, false, foot);
+		sum += c.distanceTo(foot) * len;
+	}
+	const mean = sum / total;
+	return mean < 1e-9 ? 0.95 : Math.min(Math.max(distance / mean, 0), 0.95);
+}
+
 /** null or {kept} when it ran, else the error
  * @param {any} fe @param {string} uuid @param {any} object @param {'faces'|'vertices'} mode @param {any} op @param {any[]} picked @param {any[]} tris
  * @returns {string | null | {kept: number[] | null, note?: string}} */
@@ -650,8 +696,15 @@ function runOp(fe, uuid, object, mode, op, picked, tris) {
 	}
 	if (mode === 'faces') {
 		const triIndices = picked.flatMap((f) => f.tris);
+		// 110-arrange (row 13e): inset {distance} is metres (the border travels that far), like bevel's width;
+		// amount stays the 0-1 fraction
+		let amount = op.distance ?? op.amount;
+		if (name === 'inset' && op.distance !== undefined) {
+			if (typeof op.distance !== 'number' || !Number.isFinite(op.distance) || op.distance <= 0) return 'inset: distance is metres > 0 (or amount, a fraction 0-1)';
+			amount = insetFraction(tris, triIndices, op.distance);
+		}
 		const r = fe.faceOpOnObject(uuid, name, triIndices, {
-			amount: op.distance ?? op.amount,
+			amount,
 			width: op.width,
 			segments: op.segments,
 			profile: op.profile,
@@ -1495,7 +1548,7 @@ export const GEOMETRY_AI_TOOLS = [
 		function: {
 			name: 'edit_mesh',
 			description:
-				'Model an existing mesh like Edit Mesh does: run ops on a selection of its faces or vertices. Face ops: extrude {distance}, inset {amount 0-1}, move {distance} along the normal, bevel {width, segments, profile}, subdivide (each quad into four, flat), subdivide_smooth {levels 1-3} (Catmull-Clark: rounds the picked faces off, an open border keeps its line; select all to smooth the whole mesh), bisect {point, normal, clear: inner|outer, fill} (cut the picked faces, or all of them, with a plane in the object\'s local coordinates (as the preview reports them); clear removes the side behind the normal (inner) or in front (outer), fill closes the cut), delete, flip, loop_cut {cuts 1-20, amount = where one cut sits 0-1, across} (a loop through the picked quad; across = the other way; the new loop stays selected), bridge {cuts 0-20, twist, invert} (two separate picked pieces joined by a tunnel), solidify {distance} (the picked surface gets a back that far in, - = out). Whole mesh, no select needed: symmetrize {axis x|y|z, keep + | -} (mirror one half onto the other), merge {distance} (vertices closer than that, default 0.001 m), recalc_normals (point every shell outward), triangulate, quads (pair triangles into quads). Vertex ops: weld (to their centre), move {offset [x,y,z]}, smooth {factor, iterations}, dissolve, bevel {width}, delete, connect (2 vertices), create_face (3-4 vertices). An op without its own select goes on with what the previous face op left selected (after extrude / inset / move / flip: the cap, the inset\'s inner face), like Edit Mesh; otherwise the select is read again on the mesh as it is at that op (indices too). Call with ops: [] first to preview faces / vertices (index, normal, centre). Afterwards the object counts as hand-edited (set_geometry then needs force). One undo step per call, all or nothing: when an op fails, the ops before it are taken back and the mesh is as it was.',
+				'Model an existing mesh like Edit Mesh does: run ops on a selection of its faces or vertices. Face ops: extrude {distance}, inset {distance m, or amount 0-1}, move {distance} along the normal, bevel {width, segments, profile}, subdivide (each quad into four, flat), subdivide_smooth {levels 1-3} (Catmull-Clark: rounds the picked faces off, an open border keeps its line; select all to smooth the whole mesh), bisect {point, normal, clear: inner|outer, fill} (cut the picked faces, or all of them, with a plane in the object\'s local coordinates (as the preview reports them); clear removes the side behind the normal (inner) or in front (outer), fill closes the cut), delete, flip, loop_cut {cuts 1-20, amount = where one cut sits 0-1, across} (a loop through the picked quad; across = the other way; the new loop stays selected), bridge {cuts 0-20, twist, invert} (two separate picked pieces joined by a tunnel), solidify {distance} (the picked surface gets a back that far in, - = out). Whole mesh, no select needed: symmetrize {axis x|y|z, keep + | -} (mirror one half onto the other), merge {distance} (vertices closer than that, default 0.001 m), recalc_normals (point every shell outward), triangulate, quads (pair triangles into quads). Vertex ops: weld (to their centre), move {offset [x,y,z]}, smooth {factor, iterations}, dissolve, bevel {width}, delete, connect (2 vertices), create_face (3-4 vertices). An op without its own select goes on with what the previous face op left selected (after extrude / inset / move / flip: the cap, the inset\'s inner face), like Edit Mesh; otherwise the select is read again on the mesh as it is at that op (indices too). Call with ops: [] first to preview faces / vertices (index, normal, centre). Afterwards the object counts as hand-edited (set_geometry then needs force). One undo step per call, all or nothing: when an op fails, the ops before it are taken back and the mesh is as it was.',
 			parameters: {
 				type: 'object',
 				properties: {

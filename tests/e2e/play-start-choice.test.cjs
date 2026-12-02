@@ -176,5 +176,5 @@ h.run(async () => {
 	at = await player(Q);
 	h.check(near(at[0], 3) && near(at[2], -4), `a published link ignores the preference: the scene's start point (${at.map((v) => v.toFixed(2))})`);
 	await E.ctx.close().catch(() => {});
-	await browser.close();
+	await h.finish(browser);
 });

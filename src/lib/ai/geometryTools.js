@@ -960,7 +960,7 @@ async function alignObjectsTool(args) {
 			return { error: 'spread: "even" (the whole length, an equal share each), "keep" (where each stands now) or metres from centre to centre' };
 		const at = alongOf(args, al);
 		if ('error' in at) return { error: at.error };
-		const ids = (Array.isArray(args.objects) ? args.objects : []).map(String).filter((u) => u !== at.ref);
+		const ids = (Array.isArray(args.objects) ? args.objects : []).map(String).filter((/** @type {string} */ u) => u !== at.ref);
 		const { ok, skipped, missing } = editableOf(ids);
 		if (missing.length) return { error: 'objects: no object with uuid ' + missing.slice(0, 3).join(', ') };
 		if (!ok.length) return { error: 'objects: one or more uuids to line up (not the line object itself)' + (skipped.length ? ' that nobody else is holding' : ''), ...(skipped.length ? { skipped } : {}) };

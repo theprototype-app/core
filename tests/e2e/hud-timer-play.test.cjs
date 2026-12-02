@@ -77,7 +77,8 @@ h.run(async () => {
 	const sincePress = (P0.t - press) / 1000;
 	h.check(P0.v !== null && P0.v <= 120 && P0.v >= 120 - sincePress - SLACK, `the timer starts at 2:00 when Play starts (${P0.v}, ${sincePress.toFixed(1)} s of page time after the press)`);
 	const span = (P1.t - P0.t) / 1000;
-	h.check(P0.v !== null && P1.v !== null && P1.v < P0.v && P0.v - P1.v <= span + SLACK, `and counts down in Play, never faster than the page's clock (${P0.v} -> ${P1.v} over ${span.toFixed(1)} s of page time)`);
+	// both bounds in page time (claude:9 S4 on #814: without the lower one a half-speed timer passed)
+	h.check(P0.v !== null && P1.v !== null && P0.v - P1.v >= span - SLACK && P0.v - P1.v <= span + SLACK, `and counts down in Play at the page's clock, at least span - ${SLACK} s and at most span + ${SLACK} s (${P0.v} -> ${P1.v} over ${span.toFixed(1)} s of page time)`);
 
 	// ---- 3. a round: counts from the round's start, a pause stops it ----------------------------
 	const round = await E(A, () => {
@@ -112,6 +113,11 @@ h.run(async () => {
 	const z2 = Z2.v;
 	const sinceResume = (Z2.t - resume) / 1000;
 	h.check(z0 !== null && z2 !== null && z2 < z0 && z0 - z2 <= sinceResume + SLACK, `and resume carries on from where it held (${z0} -> ${z2}, ${sinceResume.toFixed(1)} s of page time after resume)`);
+	// and keeps the page's pace after it (S4): a further span of page time, counted down at least span - SLACK
+	await sleep(3000);
+	const Z3 = await read(A);
+	const after = (Z3.t - resume) / 1000;
+	h.check(z0 !== null && Z3.v !== null && z0 - Z3.v >= after - SLACK && z0 - Z3.v <= after + SLACK, `after resume it counts at the page's clock: ${z0} -> ${Z3.v} over ${after.toFixed(1)} s of page time since resume (at least ${(after - SLACK).toFixed(1)}, at most ${(after + SLACK).toFixed(1)})`);
 
 	// ---- 4. a late joiner reads the host's time --------------------------------------------------
 	// the joiner dials; the host stays IN PLAY and approves through the same store the card calls

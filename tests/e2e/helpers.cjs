@@ -318,6 +318,9 @@ async function setupPage(browser, name, options = {}) {
 	if (options.storage) {
 		await ctx.addInitScript((extra) => {
 			for (const [k, v] of Object.entries(extra)) localStorage.setItem(k, String(v));
+			// an agent page as the agent package makes it (tools/agent browserEngine agentStorage): its own profile
+			// shares what it adds. A suite's own value wins, and it is set once so a later change in the page stays.
+			if (extra.agentApi === '1' && !('shared:shareNewFiles' in extra) && localStorage.getItem('shared:shareNewFiles') === null) localStorage.setItem('shared:shareNewFiles', 'always');
 		}, options.storage);
 	}
 	// options.route = [url, handler]: a ctx.route installed before the first navigation (56-union: a fake agent page

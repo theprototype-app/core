@@ -216,9 +216,10 @@ export async function addImageTool(args) {
 		pixels: done.pixels,
 		bytes: done.file.bytes,
 		folder: done.file.folder,
+		sharing: done.sharing,
 		...(done.file.existed ? { existed: true } : {}),
 		...(done.uuid ? { uuid: done.uuid } : {}),
 		...(made.scaled || done.warnings ? { warnings: [...(made.scaled ? ['scaled down to fit the size limit'] : []), ...(done.warnings ?? [])] } : {}),
-		note: 'In the library, shared with every peer. Use `hash` for a texture: update_objects materialParams {map: hash}. One undo step.'
+		note: 'In the library (see `sharing`). Use `hash` for a texture: update_objects materialParams {map: hash}. One undo step.'
 	};
 }

@@ -5851,7 +5851,7 @@
 									"type": "string"
 								},
 								"pattern": {
-									"description": "a procedural texture by name — wood (wood grain), planks (wooden planks with seams), brick (red brick in running bond), tiles (square tiles with grout), marble (white marble with veins), stone (cobbles / round stones), concrete (grey concrete), metal (brushed metal), grass (grass), sand (sand), fabric (woven fabric), checker (a checkerboard), stripes (stripes), noise (soft noise) — or {name, colors: [dark, light, …], scale: repeats of the motif (1 = its own), seed, size: 128|256|512|1024}. It becomes a library image, shared with every peer."
+									"description": "a procedural texture by name — wood (wood grain), planks (wooden planks with seams), brick (red brick in running bond), tiles (square tiles with grout), marble (white marble with veins), stone (cobbles / round stones), concrete (grey concrete), metal (brushed metal), grass (grass), sand (sand), fabric (woven fabric), checker (a checkerboard), stripes (stripes), noise (soft noise) — or {name, colors: [dark, light, …], scale: repeats of the motif (1 = its own), seed, size: 128|256|512|1024}. It becomes a library image, shared as the person's setting allows."
 								},
 								"tiling": {
 									"type": "number"
@@ -7851,7 +7851,7 @@
 		{
 			"name": "import_file",
 			"title": "Import a file",
-			"description": "Bring a file made on your machine into the session: PNG / WebP images (≤ 16 MB, metadata stripped), JSON (≤ 2 MB), a .tpanim clip, or a font (TTF / OTF / WOFF / WOFF2 — it becomes a Library font for 3D text). The type is read from the bytes. It lands in the Explorer (folder \"Generated\" unless `folder`), shared with every peer. Pass the generator's input as `spec` and it is saved beside the file as <name>.<generator>.json (e.g. knight.png + knight.pixling.json) so it can be regenerated. An image is also placed in the scene as a card (a plane; `place: false` to skip): `filter: \"nearest\"` keeps pixel art crisp (default when a spec is given), `frame: {w, h, col, row}` shows one frame of a sprite sheet, `facing: \"camera-y\"` turns it to face each viewer. One undo step; editors and admins only. Large files: send base64 parts with `chunk: {id, index, total}` (the bridge does this for you with `path`).\nTake a screenshot after each change to check your work.",
+			"description": "Bring a file made on your machine into the session: PNG / WebP images (≤ 16 MB, metadata stripped), JSON (≤ 2 MB), a .tpanim clip, or a font (TTF / OTF / WOFF / WOFF2 — it becomes a Library font for 3D text). The type is read from the bytes. It lands in the Explorer (folder \"Generated\" unless `folder`), shared as the person's setting allows. Pass the generator's input as `spec` and it is saved beside the file as <name>.<generator>.json (e.g. knight.png + knight.pixling.json) so it can be regenerated. An image is also placed in the scene as a card (a plane; `place: false` to skip): `filter: \"nearest\"` keeps pixel art crisp (default when a spec is given), `frame: {w, h, col, row}` shows one frame of a sprite sheet, `facing: \"camera-y\"` turns it to face each viewer. One undo step; editors and admins only. Large files: send base64 parts with `chunk: {id, index, total}` (the bridge does this for you with `path`).\nTake a screenshot after each change to check your work.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -14805,7 +14805,7 @@
 			{
 				"name": "import_file",
 				"title": "Import a file",
-				"description": "Bring a file made on your machine into the session: PNG / WebP images (≤ 16 MB, metadata stripped), JSON (≤ 2 MB), a .tpanim clip, or a font (TTF / OTF / WOFF / WOFF2 — it becomes a Library font for 3D text). The type is read from the bytes. It lands in the Explorer (folder \"Generated\" unless `folder`), shared with every peer. … All of it: what_can_you_do {\"tool\": \"import_file\"}.\nTake a screenshot after each change to check your work.",
+				"description": "Bring a file made on your machine into the session: PNG / WebP images (≤ 16 MB, metadata stripped), JSON (≤ 2 MB), a .tpanim clip, or a font (TTF / OTF / WOFF / WOFF2 — it becomes a Library font for 3D text). The type is read from the bytes. It lands in the Explorer (folder \"Generated\" unless `folder`), shared as the person's setting allows. … All of it: what_can_you_do {\"tool\": \"import_file\"}.\nTake a screenshot after each change to check your work.",
 				"inputSchema": {
 					"type": "object",
 					"properties": {

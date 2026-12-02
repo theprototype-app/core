@@ -7,7 +7,7 @@ const filed = vi.hoisted(() => []);
 vi.mock('../../src/lib/ai/importFile.js', () => ({
 	fileIntoLibrary: async (bytes, name, folder) => {
 		filed.push({ bytes, name, folder });
-		return { item: { hash: 'h' + filed.length, name }, created: true, folder: String(folder) };
+		return { item: { hash: 'h' + filed.length, name }, created: true, folder: String(folder), sharing: 'It stays on this device: peers do not see it in the library.' };
 	}
 }));
 
@@ -48,6 +48,10 @@ describe('upload_asset (the tool)', () => {
 		const r = await uploadAssetTool({ data: b64(hdr()), name: 'dusk' });
 		expect(r).toMatchObject({ hash: 'h1', kind: 'hdri', folder: 'Skies', name: 'dusk.hdr' });
 		expect(r.use).toMatch(/set_look .*sky/);
+	});
+	it('library sharing hardening: the answer says whether peers see the file', async () => {
+		const r = await uploadAssetTool({ data: b64(hdr()), name: 'noon' });
+		expect(r.sharing).toMatch(/stays on this device/);
 	});
 	it('chunked: a sound arrives in two parts, then lands in Sounds', async () => {
 		globalThis.OfflineAudioContext = class {

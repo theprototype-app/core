@@ -1505,7 +1505,7 @@ async function runAiTool(rawName, rawArgs, opts) {
 
 			case 'import_file':
 				// 66 S4b: a PNG / WebP / JSON / .tpanim made on the agent's machine (Explorer + a scene card)
-				return await (await import('./importFile.js')).importFileTool(args);
+				return await (async (m) => m.withAgentUpdateHint(await m.importFileTool(args)))(await import('./importFile.js'));
 			case 'set_geometry':
 			case 'create_lathe':
 			case 'create_tube':

@@ -4,8 +4,9 @@
 // app can hold as a file. The rules (type by bytes, caps, metadata strip, roles) are importFileCore.js.
 //
 // WHERE IT LANDS
-//   · the EXPLORER, in `folder` (default "Generated"), SHARED — so every peer files it in the same
-//     folder and the bytes ride assetShare (the 56 Keep-in-Explorer path)
+//   · the EXPLORER, in `folder` (default "Generated"). Whether peers see it follows the rule a file the
+//     person adds follows (shareAll below); a shared file is filed by every peer in the same folder and
+//     its bytes ride assetShare (the 56 Keep-in-Explorer path)
 //   · with a `spec`, the generator's input is stored BESIDE the sheet as `<stem>.<generator>.json`
 //     (`knight.png` + `knight.pixling.json`, roadmap 66 F2), so a later browser path — or the next agent
 //     — regenerates or varies it from the exact input
@@ -23,6 +24,7 @@
 // line with per-line Undo in the AI assistant window.
 
 import { get } from 'svelte/store';
+import { broughtIsShared, broughtSentence } from '$lib/broughtFilesCore.js';
 import { sniffFont } from '$lib/text3dCore.js';
 import { objectsGroup, pokeScene } from '../../stores/sceneStore.js';
 import { peers, userdata } from '../../stores/appStore.js';
@@ -112,37 +114,53 @@ async function addFile(bytes, name, folderId, opts = {}) {
 	return { item, created: !had };
 }
 
-/** share the folder chain + the items (peers file them the same way; the bytes ride assetShare) @param {string | null} folderId @param {any[]} items */
-async function shareAll(folderId, items) {
+/**
+ * Library sharing hardening: the files a call brought follow the rule a file the person adds follows
+ * ("When you add files during a session", the folder they land in, a "not shared" mark): sharedLibrary's
+ * `shareBroughtItems`. No folder is shared here and no other file is touched. Bytes are pushed only for a
+ * file that is shared. Returns the `sharing` sentence for the tool's answer.
+ * @param {any[]} items @returns {Promise<{sharing: string, shared: boolean}>}
+ */
+async function shareAll(items) {
 	try {
 		const lib = await import('$lib/sharedLibrary');
-		if (folderId) lib.shareFolder?.(folderId);
-		for (const it of items) lib.shareItem?.(it.id);
-		// the row BEFORE the bytes (the conn is ordered): shareItem's publish is debounced, and bytes
-		// that land with no row become a stray local copy at a peer's library root (assetShare.landBytes)
-		lib.publishMine?.(true);
+		// the row BEFORE the bytes (the conn is ordered; shareBroughtItems publishes at once): bytes that
+		// land with no row become a stray local copy at a peer's library root (assetShare.landBytes)
+		const done = lib.shareBroughtItems(items.map((it) => it.id));
 		const assets = await import('$lib/assetShare');
-		for (const it of items) void assets.sendAsset(it.hash);
+		for (const d of done) if (broughtIsShared(d.verdict)) void assets.sendAsset(d.hash);
+		const verdicts = done.map((d) => d.verdict);
+		return { sharing: broughtSentence(verdicts), shared: verdicts.length > 0 && verdicts.every(broughtIsShared) };
 	} catch {
-		/* sharing is best-effort: the card names the hashes, so a peer can still pull them */
+		return { sharing: broughtSentence([]), shared: false };
 	}
+}
+
+/** import_file's own addition to a `sharing` sentence that is not "shared" (the tool's dispatch adds it, so
+ * add_image's answer stays plain): an agent page made by an older agent package has no sharing rule of its
+ * own, so its files stay local until the package is updated.
+ * @param {any} res an importFileTool answer @returns {any} */
+export function withAgentUpdateHint(res) {
+	if (!res || typeof res.sharing !== 'string' || res.sharing.startsWith('Shared')) return res;
+	return { ...res, sharing: res.sharing + " If this is an agent's own page, the agent package needs an update: a current one shares what the agent brings." };
 }
 
 /**
  * mcp-diorama2 (create_shape import): one file into the library the way import_file files it — the folder
- * chain made, deduped by hash, shared with every peer, and a `libraryfile` entry in the caller's history batch
+ * chain made, deduped by hash, shared as the person's rule says, and a `libraryfile` entry in the caller's history batch
  * so the same undo that removes the placed model bins a file this call created.
+ * `sharing` says in one sentence whether peers see the file (the person's own rule decides, never this call).
  * @param {Uint8Array} bytes @param {string} name @param {unknown} folder an Explorer folder path ("A/B")
- * @returns {Promise<{item: any, created: boolean, folder: string}>}
+ * @returns {Promise<{item: any, created: boolean, folder: string, sharing: string}>}
  */
 export async function fileIntoLibrary(bytes, name, folder) {
 	const path = folderPath(folder);
 	const made = await ensureFolder(path);
 	const main = await addFile(bytes, name, made.id);
 	if (!main.item) throw new Error('the Explorer refused the file');
-	await shareAll(made.id, [main.item]);
+	const { sharing } = await shareAll([main.item]);
 	if (main.created) recordEntry({ kind: 'libraryfile', hashes: [main.item.hash], before: { present: false }, after: { present: true } });
-	return { item: main.item, created: main.created, folder: path.join('/') };
+	return { item: main.item, created: main.created, folder: path.join('/'), sharing };
 }
 
 // the undo half of "the files this import created": bin them / bring them back, both shared
@@ -234,7 +252,7 @@ async function placeCard(o) {
 
 /**
  * 64-text TX7: a font file → a Library font (WOFF2 decoded to TTF; its licence read from the
- * name table), shared with the session, and the {asset} 3D text takes.
+ * name table), shared as the person's setting allows, and the {asset} 3D text takes.
  * @param {Uint8Array} raw @param {any} args
  */
 async function importFont(raw, args) {
@@ -243,9 +261,10 @@ async function importFont(raw, args) {
 	const got = await tf.addFontBytes(raw, String(args.name ?? ''), { folderId: folder.id });
 	if (!got.ok) return { error: got.error };
 	const f = got.font;
-	await shareAll(folder.id, [{ id: f.id, hash: f.hash }]);
+	const shared = await shareAll([{ id: f.id, hash: f.hash }]);
 	return {
 		font: { asset: f.hash },
+		sharing: shared.sharing,
 		name: f.family,
 		file: f.name,
 		...(f.licence ? { licence: f.licence } : {}),
@@ -330,7 +349,7 @@ export async function importFileTool(args = {}) {
 			specFile = await addFile(spec.bytes, stemOf(main.item.name) + '.' + generatorTag(args.generator) + '.json', folder.id);
 			if (specFile.item) files.push(specFile);
 		}
-		await shareAll(folder.id, files.map((f) => f.item));
+		const shared = await shareAll(files.map((f) => f.item));
 		const createdHashes = files.filter((f) => f.created).map((f) => f.item.hash);
 		if (createdHashes.length) recordEntry({ kind: 'libraryfile', hashes: createdHashes, before: { present: false }, after: { present: true } });
 
@@ -375,12 +394,13 @@ export async function importFileTool(args = {}) {
 			...(size ? { pixels: size } : {}),
 			...(mesh ? { uuid: mesh.uuid, name: mesh.name, filter, size: { width: +cardSizeRound(mesh, 'width'), height: +cardSizeRound(mesh, 'height') } } : {}),
 			provenance,
+			sharing: shared.sharing,
 			...(warnings.length ? { warnings } : {}),
 			note:
 				'In the Explorer ▸ ' +
 				folderName +
 				(specFile?.item ? ' with its spec beside it' : '') +
-				', shared with every peer' +
+				' (see `sharing`)' +
 				(mesh ? '; placed as a card (update_objects moves it, frame / facing are import options)' : '') +
 				'. One undo step.'
 		};
@@ -402,7 +422,7 @@ export const IMPORT_FILE_TOOL = {
 		name: 'import_file',
 		description:
 			'Bring a file made on your machine into the session: PNG / WebP images (≤ 16 MB, metadata stripped), JSON (≤ 2 MB), a .tpanim clip, or a font (TTF / OTF / WOFF / WOFF2 — it becomes a Library font for 3D text). The type is read from the bytes. ' +
-			'It lands in the Explorer (folder "Generated" unless `folder`), shared with every peer. Pass the generator\'s input as `spec` and it is saved beside the file as <name>.<generator>.json ' +
+			'It lands in the Explorer (folder "Generated" unless `folder`), shared as the person\'s setting allows. Pass the generator\'s input as `spec` and it is saved beside the file as <name>.<generator>.json ' +
 			'(e.g. knight.png + knight.pixling.json) so it can be regenerated. An image is also placed in the scene as a card (a plane; `place: false` to skip): `filter: "nearest"` keeps pixel art crisp ' +
 			'(default when a spec is given), `frame: {w, h, col, row}` shows one frame of a sprite sheet, `facing: "camera-y"` turns it to face each viewer. One undo step; editors and admins only. ' +
 			'Large files: send base64 parts with `chunk: {id, index, total}` (the bridge does this for you with `path`).',

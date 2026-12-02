@@ -82,8 +82,8 @@ function makeScenery(object) {
 // ---------------------------------------------------------------- L7 procedural textures
 
 /**
- * A procedural texture by name → a library image (add_image's canvas path: drawn, encoded, hashed, shared with every
- * peer), once per call however many slots name it. @param {any} pattern @param {Map<string, any>} [seen]
+ * A procedural texture by name → a library image (add_image's canvas path: drawn, encoded, hashed, shared as the
+ * person's setting allows), once per call however many slots name it. @param {any} pattern @param {Map<string, any>} [seen]
  * @returns {Promise<{hash: string, name: string} | {error: string}>}
  */
 export async function patternImage(pattern, seen = new Map()) {
@@ -103,7 +103,7 @@ const MAP_ROW_KEYS = { albedo: 'map', normal: 'normalMap', roughness: 'roughness
 
 /**
  * 105-noise: a generated noise texture → a library image (the same add_image path as a pattern: encoded, hashed,
- * shared with every peer), once per call per identical spec. `slot` = set_material's map name (albedo, normal, …).
+ * shared as the person's setting allows), once per call per identical spec. `slot` = set_material's map name (albedo, normal, …).
  * @param {any} spec @param {string} slot @param {Map<string, any>} [seen]
  * @returns {Promise<{hash: string, name: string, wrote: any} | {error: string}>}
  */
@@ -1197,7 +1197,7 @@ export async function soundItem(source) {
  * install (into the pack's own folder, the one installing the pack would make, so a later install dedupes by hash).
  * Only a file the pack's manifest lists is fetched, from the pack's own CDN base; capped, sniffed and decoded like a
  * URL sound. An installed pack answers from the library with no fetch.
- * @param {string} id @returns {Promise<{hash: string, name: string, from: string} | {error: string}>}
+ * @param {string} id @returns {Promise<{hash: string, name: string, from: string, sharing?: string} | {error: string}>}
  */
 export async function packSoundItem(id) {
 	const ref = parsePackSoundId(id);
@@ -1251,7 +1251,7 @@ export async function packSoundItem(id) {
 	try {
 		const folder = String(manifest?.name || pack.title || pack.name).replace(/[*\\/]/g, ' ').trim() || 'Sounds';
 		const filed = await fileIntoLibrary(got.bytes, base, folder);
-		return { hash: String(filed.item.hash), name: String(filed.item.name), from: 'pack', ...(row.licence ? { licence: row.licence } : {}), ...(row.credit ? { credit: row.credit } : {}) };
+		return { hash: String(filed.item.hash), name: String(filed.item.name), from: 'pack', sharing: filed.sharing, ...(row.licence ? { licence: row.licence } : {}), ...(row.credit ? { credit: row.credit } : {}) };
 	} catch (e) {
 		return { error: 'asset: the library refused ' + base + ': ' + String(/** @type {any} */ (e)?.message ?? e).slice(0, 80) };
 	}
@@ -1411,7 +1411,7 @@ const PATTERN_LIST = Object.entries(TEXTURE_PATTERNS)
 /** the `pattern` schema set_material and terrain layers share (L7) */
 export const PATTERN_SCHEMA = {
 	description:
-		'a procedural texture by name — ' + PATTERN_LIST + ' — or {name, colors: [dark, light, …], scale: repeats of the motif (1 = its own), seed, size: 128|256|512|1024}. It becomes a library image, shared with every peer.'
+		'a procedural texture by name — ' + PATTERN_LIST + ' — or {name, colors: [dark, light, …], scale: repeats of the motif (1 = its own), seed, size: 128|256|512|1024}. It becomes a library image, shared as the person\'s setting allows.'
 };
 
 export const WORLD_AI_TOOLS = [

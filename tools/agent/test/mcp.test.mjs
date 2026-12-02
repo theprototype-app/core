@@ -8,7 +8,7 @@ import { ToolListChangedNotificationSchema } from '@modelcontextprotocol/sdk/typ
 import { createBridgeServer, nameFromClient } from '../src/mcpServer.js';
 import { toMcpTool, mapHostTools } from '../src/mcpTools.js';
 import { parseLink } from '../src/link.js';
-import { joinedOf, contractNote, CONTRACT_MAJOR } from '../src/browserEngine.js';
+import { joinedOf, contractNote, CONTRACT_MAJOR, agentStorage, filesSettingNote } from '../src/browserEngine.js';
 
 let pass = 0;
 let fail = 0;
@@ -134,6 +134,38 @@ check('contractNote: same major is silent', contractNote(CONTRACT_MAJOR + '.0.0'
 check('contractNote: no version (compat page) is silent', contractNote('') === '' && contractNote(null) === '');
 check('contractNote: a newer major says update', /npx -y @theprototype\/agent@latest/.test(contractNote(CONTRACT_MAJOR + 1 + '.0.0')));
 check('contractNote: an older major says so', /older/.test(contractNote('0.9.0')));
+
+// library sharing hardening: the agent page's own files setting is set in the profile the package makes
+{
+	const fakeStorage = (/** @type {Record<string, string>} */ init) => {
+		const m = new Map(Object.entries(init));
+		return { get length() { return m.size; }, getItem: (/** @type {string} */ k) => (m.has(k) ? m.get(k) : null), setItem: (/** @type {string} */ k, /** @type {string} */ v) => void m.set(k, String(v)), map: m };
+	};
+	const run = (/** @type {Record<string, string>} */ init) => {
+		const ls = fakeStorage(init);
+		const had = /** @type {any} */ (globalThis).localStorage;
+		/** @type {any} */ (globalThis).localStorage = ls;
+		try {
+			agentStorage({ name: 'Bot', compat: false });
+		} finally {
+			/** @type {any} */ (globalThis).localStorage = had;
+		}
+		return ls.map;
+	};
+	const fresh = run({});
+	check('files setting: a profile the package made shares what the agent adds', fresh.get('shared:shareNewFiles') === 'always' && fresh.get('tpAgent:profile') === '1');
+	const again = run(Object.fromEntries(fresh));
+	check('files setting: a reload of that profile keeps it', again.get('shared:shareNewFiles') === 'always');
+	const changed = run({ ...Object.fromEntries(fresh), 'shared:shareNewFiles': 'never' });
+	check('files setting: a value already in the profile is never overwritten', changed.get('shared:shareNewFiles') === 'never');
+	const theirs = run({ username: 'Somebody', theme: 'dark' });
+	check('files setting: a profile the package did not make is left as it is', !theirs.has('shared:shareNewFiles') && !theirs.has('tpAgent:profile') && theirs.get('agentApi') === '1');
+	const theirsAsk = run({ username: 'Somebody', 'shared:shareNewFiles': 'ask' });
+	check('files setting: and its own value stays', theirsAsk.get('shared:shareNewFiles') === 'ask');
+	check('files setting: shared = nothing to say', filesSettingNote({ ours: true, setting: 'always' }) === '' && filesSettingNote(null) === '');
+	check('files setting: a profile that is not ours says it is left as it is', /not made by the agent package/.test(filesSettingNote({ ours: false, setting: null })) && /stay on this device/.test(filesSettingNote({ ours: false, setting: 'ask' })));
+	check('files setting: our profile with another value says files stay local', /stay on this device/.test(filesSettingNote({ ours: true, setting: 'never' })));
+}
 check('joinedOf: nobody', !joinedOf({ peers: [] }, 'f0fd3') && !joinedOf(null, 'f0fd3'));
 
 // --- the server over a real client ---

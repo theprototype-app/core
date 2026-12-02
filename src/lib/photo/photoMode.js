@@ -165,7 +165,8 @@ export function downloadPhoto() {
 	return true;
 }
 
-/** "Save to scene shots": the PNG into the Library under Scene shots/<scene>, shared like any file, undoable */
+/** "Save to scene shots": the PNG into the Library under Scene shots/<scene>; whether peers see it follows the
+ * person's rule for new files (fileIntoLibrary), undoable */
 export async function savePhotoToScene() {
 	const s = get(photoState);
 	if (!s.blob) return null;

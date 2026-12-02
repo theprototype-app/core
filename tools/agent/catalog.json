@@ -6901,7 +6901,7 @@
 		{
 			"name": "create_sequence",
 			"title": "Make a sequence (cutscene)",
-			"description": "Make a sequence (a cutscene on the Timeline) in ONE call: camera shots, clips of objects, audio with captions, events for the flow graph, and property keys, with its length, autoplay (it starts by itself when a player enters Play) and loop. One undo step; every peer gets it. The person's Timeline is not switched to it (show_timeline opens it). A shot needs a camera object that exists. Left out, duration fits what it holds (at least 10 s). Playing it in the game: autoplay, or a Play Sequence node (create_flow_nodes playseq). Objects by uuid or exact name, times in seconds. tracks = [{kind: camera | clip | audio | event, name?, items: [...]}, or a property track]. An item, by its track's kind: camera {t, dur, camera, to?, ease: smooth|linear} (a shot looks through a camera object; to = glide to another camera over the shot) · clip {t, dur, object, clip?, speed?} (clip = one of the object's clips, none = its default) · audio {t, dur, sound, gain?, caption?} (sound = a Library sound by name; caption = one line players with Captions see) · event {t, name} (an On Sequence Event node hears it). t / dur in seconds; objects by uuid or exact name. A property track {kind: \"property\", object, path, keys: [{t, v, ease}]}: path = position, position.x|y|z, rotation ([x, y, z] degrees), rotation.x|y|z (degrees), scale, visible, camera.fov, camera.focus, camera.aperture, camera.roll, camera.exposure or constraint.<id>.weight; v = a number, [x, y, z] or true / false; ease = the curve to the next key: linear, smooth, ease-in, ease-out, ease-in-out, overshoot, anticipate, stepped, bounce (default smooth).\nTake a screenshot after each change to check your work.",
+			"description": "Make a sequence (a cutscene on the Timeline) in ONE call: camera shots, clips of objects, audio with captions, events for the flow graph, and property keys, with its length, autoplay (it starts by itself when a player enters Play) and loop. One undo step; every peer gets it. The person's Timeline is not switched to it (show_timeline opens it). A shot needs a camera object that exists. Left out, duration fits what it holds (at least 10 s). Playing it in the game: autoplay, or a Play Sequence node (create_flow_nodes playseq). Objects by uuid or exact name, times in seconds. tracks = [{kind: camera | clip | audio | event, name?, items: [...]}, or a property track]. An item, by its track's kind: camera {t, dur, camera, to?, ease: smooth|linear} (a shot looks through a camera object; to = glide to another camera over the shot) · clip {t, dur, object, clip?, speed?} (clip = one of the object's clips, none = its default) · audio {t, dur, sound, gain?, caption?} (sound = a Library sound by name; caption = one line players with Captions see; a caption alone needs no sound) · event {t, name} (an On Sequence Event node hears it). t / dur in seconds; objects by uuid or exact name. A property track {kind: \"property\", object, path, keys: [{t, v, ease}]}: path = position, position.x|y|z, rotation ([x, y, z] degrees), rotation.x|y|z (degrees), scale, visible, camera.fov, camera.focus, camera.aperture, camera.roll, camera.exposure or constraint.<id>.weight; v = a number, [x, y, z] or true / false; ease = the curve to the next key: linear, smooth, ease-in, ease-out, ease-in-out, overshoot, anticipate, stepped, bounce (default smooth). The sequence style = how every move between two keys plays (a sheet {\"format\": \"tp-anim-style\"}, all fields optional, wrong values clamped and reported in the answer's style.notes): timing {scale 0.1-10, holdFrames 0-12, fps, stagger s, minMove s}, phases {anticipation {amount 0-1, share 0-0.4, ease}, action {ease}, overshoot {amount, share, ease}, settle {share, bounces 0-4, ease}}, squash {amount 0-0.6, along travel|up|x|y|z, keepVolume}, arc {lift 0-2}, overrides [{match {name glob | tag | uuid}, ...fields}] (first match wins). An ease = a name or four numbers [x1, y1, x2, y2]. Or the path of a .json in the Library (\"Styles/snappy.style.json\"); style: null takes it off (the keys as keyed come back). Examples to copy, not a list: snappy cartoon {\"timing\": {\"scale\": 0.8}, \"phases\": {\"anticipation\": {\"amount\": 0.2}, \"overshoot\": {\"amount\": 0.12}, \"settle\": {\"share\": 0.2, \"bounces\": 1}}, \"squash\": {\"amount\": 0.25}, \"arc\": {\"lift\": 0.1}} · heavy and slow {\"timing\": {\"scale\": 1.4}, \"phases\": {\"settle\": {\"share\": 0.3, \"bounces\": 1}}, \"squash\": {\"amount\": 0.05}} · stop motion {\"timing\": {\"fps\": 12, \"holdFrames\": 2}, \"phases\": {\"action\": {\"ease\": \"linear\"}}}. list_clips {object, clip, style: true} reads one back (worn, or measured from the keys with confidence). shots = a shot list {\"format\": \"tp-shot-list\"} (or its Library path, \"Stories/brave-mouse.shots.json\"), all fields optional and checked like a style: title, style (a sheet or its path, worn by the moves), cast [{id, from: uuid | name | \"find: words\" | \"prefab: Name\", count, note}] (not found = a labelled stand-in, listed as unresolved), places [{id, at: [x, y, z] | \"object: Name\"}], beats [{id, duration (default 3 s), place, what (kept as the shot's note), camera {shot: wide | medium | close | low | top | over the shoulder, on: a cast id, move: push in | pull out | pan left | pan right | orbit | still}, action [{who, do: move | drop | jump, to, from, pace: slow | fast, stagger}], caption, sound (\"find: words\" or a Library name)}]. It makes ONE story camera, one shot per beat, the moves, the captions and sounds; the answer says per beat what was made. edit_sequence {shots} again replaces what the last list made; list_sequences {sequence} returns the list. Example: {\"beats\": [{\"duration\": 4, \"what\": \"The mouse creeps to the gate.\", \"camera\": {\"shot\": \"wide\", \"on\": \"mouse\", \"move\": \"push in\"}, \"action\": [{\"who\": \"mouse\", \"do\": \"move\", \"to\": \"gate\", \"pace\": \"slow\"}], \"caption\": \"Nobody had crossed the gate in years.\"}], \"cast\": [{\"id\": \"mouse\", \"from\": \"find: mouse\"}], \"places\": [{\"id\": \"gate\", \"at\": \"object: Wall\"}]}.\nTake a screenshot after each change to check your work.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -6924,6 +6924,12 @@
 							"type": "object"
 						},
 						"description": "tracks: {kind: camera | clip | audio | event, name?, items} or a property track"
+					},
+					"style": {
+						"description": "a style sheet its property keys play in, or its Library path"
+					},
+					"shots": {
+						"description": "a shot list (or its Library path): beats -> shots, moves, captions"
 					}
 				}
 			},
@@ -6937,7 +6943,7 @@
 		{
 			"name": "edit_sequence",
 			"title": "Change or delete a sequence",
-			"description": "Change one sequence in ONE undo step: set its name, duration, fps, autoplay or loop; remove tracks or items by id; change an item or track by id (any of its fields, e.g. {id, t, dur}, a caption, a shot's camera; a property track's keys, replace: true for all of them); add whole tracks, or items / keys onto an existing track ({track: id or name, items | keys}); fit: true grows it to its content; delete: true deletes the sequence. list_sequences {sequence} shows the ids. When two people edit one sequence at once, the later edit wins. An item, by its track's kind: camera {t, dur, camera, to?, ease: smooth|linear} (a shot looks through a camera object; to = glide to another camera over the shot) · clip {t, dur, object, clip?, speed?} (clip = one of the object's clips, none = its default) · audio {t, dur, sound, gain?, caption?} (sound = a Library sound by name; caption = one line players with Captions see) · event {t, name} (an On Sequence Event node hears it). t / dur in seconds; objects by uuid or exact name. A property track {kind: \"property\", object, path, keys: [{t, v, ease}]}: path = position, position.x|y|z, rotation ([x, y, z] degrees), rotation.x|y|z (degrees), scale, visible, camera.fov, camera.focus, camera.aperture, camera.roll, camera.exposure or constraint.<id>.weight; v = a number, [x, y, z] or true / false; ease = the curve to the next key: linear, smooth, ease-in, ease-out, ease-in-out, overshoot, anticipate, stepped, bounce (default smooth).\nTake a screenshot after each change to check your work.",
+			"description": "Change one sequence in ONE undo step: set its name, duration, fps, autoplay or loop; remove tracks or items by id; change an item or track by id (any of its fields, e.g. {id, t, dur}, a caption, a shot's camera; a property track's keys, replace: true for all of them); add whole tracks, or items / keys onto an existing track ({track: id or name, items | keys}); fit: true grows it to its content; delete: true deletes the sequence. list_sequences {sequence} shows the ids. When two people edit one sequence at once, the later edit wins. style = a sheet (or its path) every property track plays in, null = off; shots = a shot list applied (again). An item, by its track's kind: camera {t, dur, camera, to?, ease: smooth|linear} (a shot looks through a camera object; to = glide to another camera over the shot) · clip {t, dur, object, clip?, speed?} (clip = one of the object's clips, none = its default) · audio {t, dur, sound, gain?, caption?} (sound = a Library sound by name; caption = one line players with Captions see; a caption alone needs no sound) · event {t, name} (an On Sequence Event node hears it). t / dur in seconds; objects by uuid or exact name. A property track {kind: \"property\", object, path, keys: [{t, v, ease}]}: path = position, position.x|y|z, rotation ([x, y, z] degrees), rotation.x|y|z (degrees), scale, visible, camera.fov, camera.focus, camera.aperture, camera.roll, camera.exposure or constraint.<id>.weight; v = a number, [x, y, z] or true / false; ease = the curve to the next key: linear, smooth, ease-in, ease-out, ease-in-out, overshoot, anticipate, stepped, bounce (default smooth).\nTake a screenshot after each change to check your work.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -6985,6 +6991,12 @@
 					},
 					"fit": {
 						"type": "boolean"
+					},
+					"style": {
+						"description": "a style sheet or its Library path; null = off"
+					},
+					"shots": {
+						"description": "a shot list or its Library path"
 					},
 					"delete": {
 						"type": "boolean"
@@ -13576,9 +13588,11 @@
 									"items": {
 										"type": "object"
 									}
-								}
+								},
+								"style": {},
+								"shots": {}
 							},
-							"description": "A whole cutscene in one call."
+							"description": "A whole cutscene in one call; shots = a shot list it plays, style = a sheet."
 						},
 						"edit": {
 							"type": "object",
@@ -13609,12 +13623,14 @@
 									"type": "array"
 								},
 								"fit": {},
+								"style": {},
+								"shots": {},
 								"delete": {}
 							},
 							"required": [
 								"sequence"
 							],
-							"description": "Change or delete a sequence."
+							"description": "Change or delete a sequence; shots and style apply again."
 						},
 						"keys": {
 							"type": "object",
@@ -13637,7 +13653,7 @@
 								"object",
 								"keys"
 							],
-							"description": "Keys with easing on a whole object."
+							"description": "Keys with easing on a whole object; style = a sheet for how every move plays."
 						},
 						"clips": {
 							"type": "object",

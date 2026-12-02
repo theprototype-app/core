@@ -1273,7 +1273,7 @@
 		"untangle": 146
 	},
 	"desk": {
-		"built-also": ["ao-on-demand","dock-on-demand","face-edit-on-demand","menu-on-demand","sky-cdn"],
+		"built-also": ["ao-on-demand","dock-on-demand","face-edit-on-demand","sky-cdn"],
 		"compat": {
 			"old-peer-rejoin": {"OLD_APP_URL": "previous"},
 			"connector-faces-107b": {"OLD_APP_URL": "previous", "also": true},

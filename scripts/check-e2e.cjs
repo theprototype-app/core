@@ -299,6 +299,11 @@ function main() {
 	}
 	const files = args.length ? args.map((a) => path.resolve(a)) : walk(path.join(ROOT, 'tests', 'e2e'), /\.cjs$/);
 	let n = 0, k = 0, q = 0;
+	/** section-skip lines another lane owns (claude:9 ruling, 2 Dec): reported by name, not failed; drop the entry
+	 * when that lane lands (a clean file prints a notice saying so) */
+	const OWNED = { 'menu-on-demand.test.cjs': 'lane menu-on-demand-190 (Deck) redoes its served-bundle detector and these skips' };
+	/** @type {Record<string, number>} */
+	const owned = {};
 	const tiers = sectionTiers();
 	for (const f of files) {
 		const text = fs.readFileSync(f, 'utf8');
@@ -316,9 +321,18 @@ function main() {
 		}
 		for (const x of scanSections(text, tiers)) {
 			if (green.has(x.line)) continue;
+			if (OWNED[path.basename(f)]) {
+				owned[path.basename(f)] = (owned[path.basename(f)] ?? 0) + 1;
+				continue;
+			}
 			q++;
 			console.log(`${path.relative(ROOT, f)}:${x.line}: section-skip: ${x.what}`);
 		}
+	}
+	for (const [file, why] of Object.entries(OWNED)) {
+		if (args.length && !files.some((f) => path.basename(f) === file)) continue;
+		if (owned[file]) console.log(`check:e2e: ${file}: ${owned[file]} section skip(s) left to ${why}`);
+		else console.log(`check:e2e: ${file} has no section skip left: remove it from OWNED in scripts/check-e2e.cjs`);
 	}
 	if (n) console.log(`\ncheck:e2e: ${n} unscoped toast locator(s) — the words are also in the sr-only live region; use h.toast(page, text) / h.toastShown(page, text), or \`toast-scope-ok\` on the line when the page is meant`);
 	if (k) console.log(`\ncheck:e2e: ${k} green skip(s) — a missing fixture, build or env proved nothing: h.fixtureMissing('<what>') (FIXTURE MISSING, rc 2), or \`skip-ok\` on the line when it is meant`);

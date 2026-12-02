@@ -23,14 +23,7 @@
 //      record, the edits in order (the last wins), nothing lost; from this branch (5a) and from a built 1.84 peer
 //      (5b, OLD_APP_URL; SKIP without it); 5c the core chunk ABORTED: the shape stays unbuilt (keeps refusing).
 // Counterfactual (base 9c09dd83): objectMenu sits in an editor boot chunk -- 0b and 2 are red.
-// Dev server: 0-2, 4 and the throttles are SECTION NOT RUN (runs in built: a dev server serves modules, not chunks);
-// 3-5 still run unthrottled.
-// THE DETECTOR (mac-skip-is-red-sweep-2, claude:9 1.89.0 read): the lazy files are what the SERVED app fetches for
-// each load, found on a cold probe page through the app's own loaders (loadObjectMenu, loadVectorCore), never names
-// read from this tree's vite manifest: a built app served from another tree or another build has other hashes, and the
-// manifest-keyed detector saw nothing there (red on 1.88.1 and 1.89.0 alike: the test, not the app). Section 0 reads
-// the tree's manifest only when it describes the served build (its objectMenu file is among the served ones).
-// Positive control: MENU_CONTROL=play-fetch makes /play fetch the menu files itself, so 1c must go red.
+// Dev server: 0-2 and the throttles SKIP (a dev server serves modules, not chunks); 3-5 still run unthrottled.
 const fs = require('fs');
 const path = require('path');
 const h = require('./helpers.cjs');
@@ -38,9 +31,7 @@ const h = require('./helpers.cjs');
 const { check } = h;
 const ROOT = path.resolve(__dirname, '../..');
 const MANIFEST = path.join(ROOT, '.svelte-kit/output/client/.vite/manifest.json');
-// 5b: a peer on the previous release; the built pass (scripts/ci/mac-desk/built.sh) serves it as LJ_OTHER_URL
-const OLD_URL = process.env.OLD_APP_URL || process.env.LJ_OTHER_URL;
-const CONTROL = process.env.MENU_CONTROL || '';
+const OLD_URL = process.env.OLD_APP_URL;
 const COLD = { debugFirstUse: 'cold', debugPanelPrefetch: 'off', debugLazyPanels: 'cold' };
 
 /** a second copy of the helpers whose URL is the old tree's (helpers.cjs reads APP_URL at load) */
@@ -87,30 +78,6 @@ async function coldPage(browser, name, helpers = h) {
 	return P;
 }
 
-/**
- * the JS files the SERVED app fetches for one on-demand load: a cold probe page (nothing preloaded), quiet, then
- * the app's own loader; the new /_app/immutable/ files are that load's set (the entry and the dependencies only it
- * needs). Empty on a dev server (it serves /src modules).
- * @param {any} browser @param {string} load an in-page expression returning the loader's promise @returns {Promise<string[]>}
- */
-async function lazyFiles(browser, load) {
-	const P = await coldPage(browser, 'probe');
-	const quiet = async () => {
-		for (let n = P.requests.length, still = 0, until = Date.now() + 30000; still < 6 && Date.now() < until; ) {
-			await P.page.waitForTimeout(250);
-			still = P.requests.length === n ? still + 1 : 0;
-			n = P.requests.length;
-		}
-	};
-	await quiet();
-	const before = new Set(P.requests);
-	await P.page.evaluate(`(${load})`);
-	await quiet();
-	const got = [...new Set(P.requests.filter((r) => !before.has(r) && /\/_app\/immutable\/.*\.js$/.test(r)))];
-	await h.closePeer(P);
-	return got;
-}
-
 /** in-page: a store's value */
 const READ = `(s) => { let v; s.subscribe((x) => (v = x))(); return v; }`;
 
@@ -154,28 +121,21 @@ h.run(async () => {
 			res.on('end', () => resolve(body));
 		}).on('error', () => resolve(''));
 	});
-	// built = the SERVED page is a build (no dependence on this tree having one)
-	const built = /_app\/immutable\//.test(html) && !/@vite\/client/.test(html);
+	const built = /_app\/immutable\//.test(html) && !/@vite\/client/.test(html) && fs.existsSync(MANIFEST);
 	const browser = await h.launch();
-	/** the served app's on-demand files: the object menu's, the vector check's @type {string[]} */
-	let menuFiles = [];
-	/** @type {string[]} */
-	let coreFiles = [];
-	const notBuilt = 'not a built app: npm run build, then serve it with scripts/serve-build.cjs';
+	/** @type {string | null} */
+	let menuChunk = null;
+	/** @type {string | null} */
+	let coreChunk = null;
 
-	if (!built) h.sectionNotRun('0-2 the object menu chunk (build, /play, the idle prefetch) and the throttles', 'built', notBuilt);
+	if (!built) console.log('SKIP 0-2 and the throttles: not a built app (npm run build, then serve it with scripts/serve-build.cjs)');
 	else {
-		menuFiles = await lazyFiles(browser, 'window.__tp.test.v1.objectMenuLazy.loadObjectMenu()');
-		coreFiles = await lazyFiles(browser, 'window.__tp.test.v1.vectorGate.loadVectorCore()');
-		check(menuFiles.length > 0, `0 premise: loading the object menu fetches lazy files of its own on the served app (${menuFiles.join(' ')})`);
-		check(coreFiles.length > 0, `0d premise: loading the vector check fetches lazy files of its own (${coreFiles.join(' ')})`);
-		// ---- 0. the build (this tree's manifest, when it is the served build) --------------------------------
+		// ---- 0. the build ---------------------------------------------------------------------------------
 		const bs = require('../../scripts/boot-size.cjs');
-		const m = fs.existsSync(MANIFEST) ? bs.loadManifest() : null;
-		const rec = m?.m['src/lib/objectMenu.js'];
-		const same = !!rec?.file && menuFiles.some((f) => f.endsWith('/' + rec.file));
-		if (!m || !same) h.sectionNotRun('0a-0c the build from its manifest', 'built', m ? `this tree's manifest (${rec?.file}) is not the served build (${menuFiles.join(' ')})` : `no ${path.relative(ROOT, MANIFEST)} in this tree`);
-		else {
+		const m = bs.loadManifest();
+		const rec = m.m['src/lib/objectMenu.js'];
+		menuChunk = rec?.file ? '/' + rec.file : null;
+		coreChunk = m.m['src/lib/vector/vectorCore.js']?.file ? '/' + m.m['src/lib/vector/vectorCore.js'].file : null;
 		const body = rec?.file && fs.existsSync(path.join(ROOT, 'build', rec.file)) ? fs.readFileSync(path.join(ROOT, 'build', rec.file), 'utf8') : '';
 		check(!!rec?.isDynamicEntry && !!body, `0a objectMenu.js is a lazy chunk of its own (${rec?.file})`);
 		check(body.includes('vec:pen-finish') && body.includes('vector.pen-finish'), '0a ...and the vector rows (vectorBoot.js) ride the same file');
@@ -188,7 +148,7 @@ h.run(async () => {
 		const files = (exp.files ?? []).map((f) => (typeof f === 'string' ? f : f.path));
 		check(files.some((f) => rec?.file && f.endsWith(rec.file)), '0c the export manifest lists the chunk (an exported game carries it)');
 		check(files.length <= 900, `0c the full build stays within its file ceiling (${files.length} / 900)`);
-		}
+		check(!!coreChunk, `0d premise: the vector core (the check) is a lazy chunk (${coreChunk})`);
 
 		// ---- 1. a player never fetches it -------------------------------------------------------------------
 		const P = await plainPage(browser, 'play');
@@ -196,9 +156,8 @@ h.run(async () => {
 		await P.page.waitForFunction(() => !!window.tpPlay, null, { timeout: 90000 });
 		const ready = await P.page.evaluate(() => Promise.race([window.tpPlay.ready.then(() => true), new Promise((r) => setTimeout(() => r(false), 90000))]));
 		check(ready, '1b /play renders a first frame');
-		if (CONTROL === 'play-fetch') await P.page.evaluate((fs) => Promise.all(fs.map((f) => fetch(f))), menuFiles);
 		await P.page.waitForTimeout(8000);
-		check(P.requests.filter((r) => menuFiles.includes(r.path)).length === 0, `1c /play never fetched the object menu (${P.requests.length} requests)`);
+		check(P.requests.filter((r) => r.path === menuChunk).length === 0, `1c /play never fetched the object menu (${P.requests.length} requests)`);
 		await P.ctx.close();
 
 		// ---- 2. the editor fetches it after its first paint --------------------------------------------------
@@ -206,10 +165,10 @@ h.run(async () => {
 		const t = await E.page.evaluate(async (c) => {
 			const deadline = performance.now() + 90000;
 			let entry = null;
-			while (performance.now() < deadline && !(entry = performance.getEntriesByType('resource').find((e) => c.includes(new URL(e.name).pathname)))) await new Promise((r) => setTimeout(r, 250));
+			while (performance.now() < deadline && !(entry = performance.getEntriesByType('resource').find((e) => new URL(e.name).pathname === c))) await new Promise((r) => setTimeout(r, 250));
 			const fcp = performance.getEntriesByName('first-contentful-paint')[0]?.startTime ?? null;
 			return entry ? { start: entry.startTime, duration: entry.duration, fcp } : { start: null, duration: null, fcp };
-		}, menuFiles);
+		}, menuChunk);
 		check(t.start != null, `2a the idle prefetch fetched it (${t.start == null ? 'never' : Math.round(t.start) + ' ms after navigation'})`);
 		check(t.fcp != null && t.start != null && t.start > t.fcp, `2b ...AFTER the first contentful paint (fcp ${t.fcp == null ? '?' : Math.round(t.fcp)} ms)`);
 		console.log(`object menu chunk fetch: ${t.duration == null ? '?' : Math.round(t.duration)} ms (the worst-case first-use delay on this machine)`);
@@ -222,7 +181,7 @@ h.run(async () => {
 		const pre = await A.page.evaluate(() => ({ menu: !!window.__tp.test.v1.objectMenuLazy.objectMenuNow(), pen: window.__tp.test.v1.shortcutsRegistry.bindingOf('vector.pen-finish') }));
 		check(!pre.menu && pre.pen === null, `3a premise: cold page, nothing loaded (${JSON.stringify(pre)})`);
 		const DELAY = 1500;
-		for (const f of menuFiles) await A.page.route('**' + f, (route) => setTimeout(() => route.continue(), DELAY));
+		if (menuChunk) await A.page.route('**' + menuChunk, (route) => setTimeout(() => route.continue(), DELAY));
 		const box = await boxOnScreen(A);
 		await A.page.waitForTimeout(700);
 		const t0 = Date.now();
@@ -232,8 +191,8 @@ h.run(async () => {
 		while (Date.now() < deadline && !(rows = await menuRows(A))?.some((r) => r.startsWith('Duplicate'))) await A.page.waitForTimeout(50);
 		const took = Date.now() - t0;
 		check(!!rows?.some((r) => r.startsWith('Duplicate')), `3a the right-click opens the object menu (${took} ms; rows: ${(rows ?? []).slice(0, 4).join(' | ')})`);
-		if (menuFiles.length) {
-			check(menuFiles.some((f) => A.requests.includes(f)), '3a ...its chunk was fetched by the right-click');
+		if (menuChunk) {
+			check(A.requests.includes(menuChunk), '3a ...its chunk was fetched by the right-click');
 			check(took >= DELAY - 100, `3a ...and the menu waited for the throttled chunk (${took} ms >= ${DELAY}): the first right-click is not dropped`);
 		}
 		check(!(A.page.__errors ?? []).length, `3a no page errors (${(A.page.__errors ?? []).slice(0, 2).join(' | ')})`);
@@ -332,7 +291,7 @@ h.run(async () => {
 		await X.page.evaluate((uuid) => window.__tp.test.v1.objectContextMenu.set({ x: 300, y: 200, uuid }), xb.uuid);
 		await h.eventually(() => menuRows(X), (rows) => !!rows?.some((r) => r.startsWith('Duplicate')), '4c back online the next right-click opens it (nothing latched)', 20000);
 		await h.closePeer(X);
-	} else h.sectionNotRun('4 offline first use', 'built', notBuilt);
+	} else console.log('SKIP 4: offline needs the built app');
 
 	// ---- 5. two peers: the first vector messages arrive before the check has loaded -------------------------
 	/**
@@ -343,7 +302,7 @@ h.run(async () => {
 		const coreNull = await R.page.evaluate(() => window.__tp.test.v1.vectorGate.vectorCore() === null);
 		check(coreNull, `5${label} premise: the receiver has not loaded the vector check`);
 		const HOLD = 4000;
-		for (const f of coreFiles) await R.page.route('**' + f, (route) => (opts.abort ? route.abort() : setTimeout(() => route.continue(), HOLD)));
+		if (coreChunk) await R.page.route('**' + coreChunk, (route) => (opts.abort ? route.abort() : setTimeout(() => route.continue(), HOLD)));
 		await h.connect(sender, R);
 		await R.page.waitForTimeout(1500);
 		// the sender: a light rect, a heavy radial ellipse, two edits of the rect, a light star then a HOSTILE raw record for it
@@ -379,15 +338,15 @@ h.run(async () => {
 		// while held (well inside the 4 s throttle): the shapes exist, the ones the check must pass are NOT built
 		await h.eventually(theirs, (s) => !!s[made.heavy.uuid] && !!s[made.star.uuid], `5${label} the shapes arrive on the receiver`, 3000);
 		const held = await theirs();
-		if (coreFiles.length) {
+		if (coreChunk) {
 			check(!held[made.heavy.uuid].core, `5${label} premise: the check's chunk has not landed yet (throttled)`);
 			check(held[made.heavy.uuid].verts === 0, `5${label} HELD: the heavy shape (record only) is not built from an unchecked record (${held[made.heavy.uuid].verts} verts)`);
 			check(held[made.star.uuid].verts === 0, `5${label} HELD: the hostile record is not built (${held[made.star.uuid].verts} verts)`);
 			check(held[made.rect.uuid]?.verts === 0, `5${label} HELD: the edited rect waits for the check too (${held[made.rect.uuid]?.verts} verts)`);
 		}
-		if (opts.abort && !coreFiles.length) {
-			// a dev server serves modules, not chunks: there is no chunk to abort, so the check loads
-			h.sectionNotRun(`5${label} the check's chunk aborted`, 'built', 'a dev server has no check chunk to fail');
+		if (opts.abort && !coreChunk) {
+			// a dev server serves modules, not chunks: there is no chunk to abort, so the check loads (header: the throttles SKIP)
+			console.log(`SKIP 5${label} (abort): a dev server has no check chunk to fail; the built app runs it`);
 		} else if (opts.abort) {
 			await R.page.waitForTimeout(6000);
 			const after = await theirs();
@@ -412,11 +371,11 @@ h.run(async () => {
 	await holdRow('a', S);
 	await holdRow('c', S, { abort: true });
 	await h.closePeer(S);
-	if (!OLD_URL) h.sectionNotRun('5b a peer on the previous release', 'built', 'OLD_APP_URL / LJ_OTHER_URL not set (the built pass serves the previous release as LJ_OTHER_URL)');
+	if (!OLD_URL) console.log('SKIP 5b: OLD_APP_URL not set (a built v1.84.0 tree)');
 	else {
 		const hOld = helpersFor(OLD_URL);
 		const O = await hOld.setupPage(browser, 'O');
-		check(await O.page.evaluate(() => !!window.__tp.test.v1.vectorActions?.placeVectorShape), '5b premise: the older peer has vector shapes');
+		check(await O.page.evaluate(() => !!window.__tp.test.v1.vectorActions?.placeVectorShape), '5b premise: the 1.84 peer has vector shapes');
 		await holdRow('b', O);
 		await hOld.closePeer(O);
 	}

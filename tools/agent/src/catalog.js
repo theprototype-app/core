@@ -333,7 +333,7 @@ export const CONNECTOR_FAMILIES = Object.freeze({
 	set_look: {
 		title: 'Materials, shaders, sky, light and post effects',
 		summary:
-			'How things look: materials and textures, node shaders (a picture on a sphere, your own GLSL, the GLSL they make), the sky, fog and lights, the scene\'s post effects, texture mapping and tiling, a pro look in one step, baked light; sky, light and post change the whole scene, so the host is asked first; quality = ask the person to raise THIS device\'s quality (a card on their screen, Allow / Keep) when a phone hides the post effects to stay smooth.',
+			'How things look: materials and textures, node shaders (a picture on a sphere, your own GLSL, the GLSL they make), the sky, fog and lights, the scene\'s post effects, texture mapping and tiling, a pro look in one step, baked light; sky, light and post change the whole scene, so the host is asked first; quality = ask the person to raise THIS device\'s quality (they are asked on their screen) when a phone hides the post effects to stay smooth.',
 		actions: {
 			material: 'set_material',
 			list_materials: 'list_materials',

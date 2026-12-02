@@ -2010,9 +2010,9 @@ const askerOf = (opts) => {
 
 /**
  * mcp-diorama2 (item 7, owner) — set_look {action: "quality"}: ask the person to raise THIS device's quality preset
- * (Settings ▸ Scene ▸ Performance), e.g. so the post effects show on a phone that turned them off. A card on their own
- * screen (Allow / Keep); never another person's device, never in the scene file, never sent. After Allow the card
- * offers Undo, and level "restore" puts back what it was without asking (it is undoing the agent's own change).
+ * (Settings ▸ Scene ▸ Performance), e.g. so the post effects show on a phone that turned them off. 110: asked on their
+ * own screen once per app (the preferences question, gateQuality); never another person's device, never in the scene file, never sent.
+ * Each applied change shows a notice with Undo, and level "restore" puts back what it was without asking (it is undoing the agent's own change).
  * @param {any} args @param {any} [opts] 107: who asks (the card names them)
  */
 async function setQualityTool(args, opts) {
@@ -2828,7 +2828,7 @@ export const LOOK_AI_TOOLS = [
 		function: {
 			name: 'set_quality',
 			description:
-				'Ask the person to change THIS device\'s quality (their Settings ▸ Scene ▸ Performance ▸ Quality preset, the quality chip\'s hold and the notice\'s Keep full quality). Use it when set_post / get_post / screenshot say shownHere false or postEffects "unavailable" with reason "quality tier": a phone turns post effects off to keep its frame rate. The person gets a card on their own screen (Allow / Keep) and answers; nothing changes until they allow, nothing changes on anyone else\'s device, nothing goes into the scene. The first call returns needsConfirm; call again with confirmId (and wait) for the answer. level: high (full quality, post effects on), medium, low (lightest, for a struggling device), auto (the device decides), hold (keep the level it is at now), full (keep full quality, no automatic lowering, until the page reloads), restore (put back what it was before you asked; no question). Suggest it out loud first: "Your phone hides the glow to stay smooth; shall I ask it for high quality?"',
+				'Ask the person to change THIS device\'s quality (their Settings ▸ Scene ▸ Performance ▸ Quality preset, the quality chip\'s hold and the notice\'s Keep full quality). Use it when set_post / get_post / screenshot say shownHere false or postEffects "unavailable" with reason "quality tier": a phone turns post effects off to keep its frame rate. The person is asked on their own screen, once per app (Always / This time / No: the same question as show {preference}); nothing changes until they allow, nothing changes on anyone else\'s device, nothing goes into the scene. The first call returns needsConfirm; call again with confirmId (and wait) for the answer. After their yes later calls just apply, each shown on their screen with Undo. level: high (full quality, post effects on), medium, low (lightest, for a struggling device), auto (the device decides), hold (keep the level it is at now), full (keep full quality, no automatic lowering, until the page reloads), restore (put back what it was before you asked; no question). Suggest it out loud first: "Your phone hides the glow to stay smooth; shall I ask it for high quality?"',
 			parameters: {
 				type: 'object',
 				properties: {

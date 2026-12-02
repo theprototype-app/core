@@ -9,6 +9,7 @@
 ## Unreleased
 
 ### Playing together
+- People you let in as viewers can now play your game with you: pickups, score and trigger zones count for them while you are in Play. They still cannot edit. Per-player zones and clicks do not count for viewers yet. <!-- play-viewer-plays -->
 - Playing a scene that is not a game, the host can now answer a join request without leaving Play: Escape opens a short menu with Join requests, where Admit and Decline work by keyboard, mouse or gamepad. Admit still lets the person in as a viewer. <!-- play-join-answer-reachable (#802) -->
 
 ### Gizmo

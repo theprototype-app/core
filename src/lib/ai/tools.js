@@ -40,6 +40,7 @@ import { graphOf, SCENE_GRAPH } from '../../stores/flowStore';
 import { sceneJoints, deleteJoint } from '$lib/joints';
 import { graphToText } from '$lib/graphText';
 import { findNodeSpec } from '$lib/nodeCatalog';
+import { ARCH_KINDS, archCommand, archKindOf } from './archKinds.js'; // 110-arrange (row 14)
 // 2.0 N2: the graph as read-only code, behind the codeView flag (contract 1.10.0)
 import { codeViewOn } from '$lib/nodes/codeViewFlag.js';
 import { aiReferences, behaviourHost } from './aiExtensions.js';
@@ -688,9 +689,21 @@ function createOne(spec, extraTypes = /** @type {string[]} */ ([])) {
 		broadcast({ type: 'group', command, uuid });
 	} else {
 		// primitive (default)
+		// 110-arrange: a wall, door, window or staircase by name, through the Add menu's own command
+		const arch = extraTypes.includes(spec.primitive) ? null : archKindOf(spec.primitive);
+		if (arch) {
+			const made = archCommand(arch, spec.params);
+			if ('error' in made) return { error: made.error };
+			createGeometry(made.command, uuid);
+			created = objectOf(uuid);
+			if (!created) return { error: 'primitive creation failed' };
+			broadcast({ type: 'create', command: made.command, uuid });
+		}
+	}
+	if (!created) {
 		// 85 G2/G4: the geometry tools make a Lathe / an Extrude base through this same path
 		const primitive = extraTypes.find((t) => t === spec.primitive) ?? normalizePrimitive(spec.primitive);
-		if (!primitive) return { error: 'unknown primitive "' + spec.primitive + '"; allowed: ' + PRIMITIVE_TYPES.join(', ') };
+		if (!primitive) return { error: 'unknown primitive "' + spec.primitive + '"; allowed: ' + [...PRIMITIVE_TYPES, ...Object.keys(ARCH_KINDS)].join(', ') };
 		if (spec.params !== undefined && !Array.isArray(spec.params)) return { error: 'params: takes an array of numbers, e.g. Box [w, h, d]' };
 		// 55 (41's research): sizes are positive numbers ([-1, 0, 'a'] for a Box used to be accepted);
 		// a cylinder's radii may be 0 (a cone). Clamped to 1 km.
@@ -1753,7 +1766,7 @@ export const AI_TOOLS = [
 								tint: { type: 'string', description: 'kind=decal: #rrggbb multiplying the image' },
 								primitive: {
 									type: 'string',
-									enum: PRIMITIVE_TYPES,
+									enum: [...PRIMITIVE_TYPES, ...Object.keys(ARCH_KINDS)],
 									description: 'required when kind=primitive'
 								},
 								light: {
@@ -1765,7 +1778,7 @@ export const AI_TOOLS = [
 									type: 'array',
 									items: { type: 'number' },
 									description:
-										'up to 4 constructor args. Box=[w,h,d], Sphere=[radius], Cylinder=[rTop,rBottom,height], Cone=[radius,height], Plane=[w,h], Torus=[radius,tube]. Omit for sensible defaults. For a rounded box, create a Box and then set_geometry {radius}. Sizes go down to 0.001 m.'
+										'up to 4 constructor args. Box=[w,h,d], Sphere=[radius], Cylinder=[rTop,rBottom,height], Cone=[radius,height], Plane=[w,h], Torus=[radius,tube]; Wall*=[length,h,thickness], Door*=[w,h], Window*=[w,h,sill], Stairs*=[w,steps,rise]. Omit for sensible defaults. For a rounded box, create a Box and then set_geometry {radius}. Sizes go down to 0.001 m.'
 								},
 								name: { type: 'string' },
 								position: { type: 'array', items: { type: 'number' }, description: '[x,y,z]' },
@@ -2389,7 +2402,7 @@ export function buildSystemPrompt(opts) {
 		'Colors are hex strings like #cc4422. Distances are in meters; keep scenes human-scaled',
 		'(a chair ~1m, a house ~5-8m).',
 		'',
-		'Primitives: ' + PRIMITIVE_TYPES.join(', ') + '.',
+		'Primitives: ' + PRIMITIVE_TYPES.join(', ') + '. Architecture: ' + Object.keys(ARCH_KINDS).join(', ') + '.',
 		'Lights: ' + LIGHT_TYPES.join(', ') + '.',
 		'',
 		'Workflow: the "Current scene" block in the user message already lists every object with',

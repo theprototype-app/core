@@ -410,7 +410,13 @@ export default defineConfig({
 						// 107b-int-2 (export 901 -> 900, claude:9's 26 Nov ruling: a codeSplitting group first): the Node editor's
 						// Tidy layout and Convert to code, both lazy and both reached by the Node editor and update_flow_nodes
 						// (107b-nodes made graphLayout a file of its own), ride ONE lazy file. Below every boot group.
-						{ name: 'node-editor-tools', priority: 50, includeDependenciesRecursively: true, test: /[\\/]src[\\/]lib[\\/](graphLayout|convertToCode)\.js$/ }
+						{ name: 'node-editor-tools', priority: 50, includeDependenciesRecursively: true, test: /[\\/]src[\\/]lib[\\/](graphLayout|convertToCode)\.js$/ },
+						// boot-diet-191 (files: group, never add): what only the Reference images window loads (the gizmo, the edit
+						// maths, the view pose) rides ONE lazy file, fetched on the window's first open or drop menu (plain JS only:
+						// a .svelte file's recursion takes the Svelte runtime, which no boot group holds, and the group lands on boot);
+						// the scripts guest's sources ride the QuickJS core's file, which engine.js loads at the same moment
+						{ name: 'underlay-edit', priority: 50, includeDependenciesRecursively: true, test: /[\\/]src[\\/]lib[\\/](underlayGizmo|underlayEdit|underlayPose)\.js$/ },
+						{ name: 'sandbox-engine', priority: 50, includeDependenciesRecursively: true, test: /([\\/]node_modules[\\/]quickjs-emscripten-core[\\/]|[\\/]src[\\/]lib[\\/]sandbox[\\/]guest(Sources|Math|Rig)\.js$)/ }
 					]
 				}
 			}

@@ -171,6 +171,23 @@ export function cleanParamPatch(gtype, raw) {
 	return { patch, errors, warnings };
 }
 
+/** 110-defects (b): split a Vector's colour keys out of a set_geometry params object @param {any} raw */
+function vectorColours(raw) {
+	if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+	/** @type {Record<string, any>} */
+	const rest = {};
+	/** @type {Record<string, string>} */
+	const patch = {};
+	/** @type {string[]} */
+	const errors = [];
+	for (const [key, value] of Object.entries(raw)) {
+		if (key !== 'fill' && key !== 'fill2' && key !== 'stroke') rest[key] = value;
+		else if (typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value.trim())) patch[key] = value.trim().toLowerCase();
+		else errors.push('params.' + key + ': a hex colour #rrggbb');
+	}
+	return { rest, patch, errors };
+}
+
 /** the editable shape list_scene shows, for a result @param {any} object */
 function shapeOf(object) {
 	const gp = object?.userData?.geometryParams;
@@ -209,7 +226,13 @@ async function setGeometryOne(u) {
 		if (current.gtype === 'Terrain') return { uuid, error: 'type: a terrain stays a terrain (its sculpting lives in the mesh)' };
 		gtype = want;
 	}
-	const { patch, errors, warnings } = cleanParamPatch(gtype, u.params);
+	// 110-defects (b): a Vector shape's colours (fill, fill2, stroke) are params too, as create_vector's hint says
+	const colours = gtype === 'Vector' ? vectorColours(u.params) : null;
+	const { patch, errors, warnings } = cleanParamPatch(gtype, colours ? colours.rest : u.params);
+	if (colours) {
+		errors.push(...colours.errors);
+		Object.assign(patch, colours.patch);
+	}
 	if (errors.length) return { uuid, ok: false, errors };
 	if (gtype === current.gtype && !Object.keys(patch).length) return { uuid, ok: false, errors: ['nothing to change: give params or type'] };
 	const wasEdited = handEdited(object);

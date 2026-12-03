@@ -169,7 +169,8 @@ h.run(async () => {
 		// C7.4 the pill's place does not move with the selection. A toast at the foot lifts the line while it stands
 		// (C7.2, re-asked every 700 ms): the row compares places with no toast up
 		const noToast = async () => {
-			await page.waitForFunction(() => !document.querySelector('.tp-toast-text'), null, { timeout: 15000 }).catch(() => {});
+			const gone = await page.waitForFunction(() => !document.querySelector('.tp-toast-text'), null, { timeout: 15000 }).then(() => true, () => false);
+			if (!gone) console.log('DIAG C7.4 a toast stays up: ' + JSON.stringify(await page.evaluate(() => [...document.querySelectorAll('.tp-toast-text')].map((t) => t.textContent?.trim().slice(0, 80) + ' @' + Math.round(t.getBoundingClientRect().top)))));
 			await page.waitForTimeout(900);
 		};
 		await noToast();
@@ -443,6 +444,7 @@ h.run(async () => {
 				w.__holdLog = [];
 				if (!w.__holdOn) {
 					w.__holdOn = 1;
+					w.__tp.test.v1.gizmoMenu.then((m) => m.gizmoMenuAt.subscribe((v) => w.__holdLog?.push('M:' + JSON.stringify(v) + ':' + Math.round(performance.now() % 100000))));
 					for (const t of ['pointerdown', 'pointerup', 'pointercancel', 'contextmenu'])
 						document.addEventListener(t, (e) => {
 							let tc;
@@ -463,6 +465,13 @@ h.run(async () => {
 			h.check(!!m && WANT.every((w) => m.labels.includes(w)) && m.fits && !moved && s1.depth === s0.depth, `${L}.1.${style} a hold on the gizmo's centre opens the gizmo menu, fits 353x681, moves nothing, no undo step (${JSON.stringify({ g, labels: m?.labels, fits: m?.fits, diag: m?.diag, moved, depth: [s0.depth, s1.depth] })})`);
 			await closeMenu();
 		}
+		const direct = await page.evaluate(async () => {
+			(await window.__tp.test.v1.gizmoMenu).openGizmoMenuBesideGizmo();
+			await new Promise((r) => setTimeout(r, 400));
+			return document.querySelectorAll('[role="menuitem"]').length;
+		});
+		console.log('DIAG C5 menu opened from the module: ' + direct + ' rows');
+		await closeMenu();
 		// a hold on a handle further out stays the handle's (#803): All in one's X arrow, out from the centre
 		await setStyle(page, 'B');
 		await page.waitForTimeout(700);
@@ -472,9 +481,21 @@ h.run(async () => {
 			window.__tp.test.v1.TControls.subscribe((v) => (tc = v))();
 			const hx = tc._face?.handles.find((x) => x.kind === 'arrows' && x.axis === 'X' && x.obj?.visible !== false && !x.hidden);
 			if (!hx) return null;
-			const v = hx.meshes[0].getWorldPosition(hx.meshes[0].position.clone()).project(tc.camera);
+			// the arrow's tip: the farthest corner of its meshes' boxes from the centre, 85 % of the way out
 			const r = tc.domElement.getBoundingClientRect();
-			return { x: r.left + ((v.x + 1) / 2) * r.width, y: r.top + ((1 - v.y) / 2) * r.height };
+			let best = null;
+			for (const m of hx.meshes) {
+				if (!m.geometry) continue;
+				m.geometry.computeBoundingBox();
+				const b = m.geometry.boundingBox;
+				for (const cx of [b.min.x, b.max.x]) for (const cy of [b.min.y, b.max.y]) for (const cz of [b.min.z, b.max.z]) {
+					const v = m.localToWorld(b.min.clone().set(cx, cy, cz)).project(tc.camera);
+					const p = { x: r.left + ((v.x + 1) / 2) * r.width, y: r.top + ((1 - v.y) / 2) * r.height };
+					const d = Math.hypot(p.x - g.x, p.y - g.y);
+					if (!best || d > best.d) best = { ...p, d };
+				}
+			}
+			return best && { x: g.x + (best.x - g.x) * 0.85, y: g.y + (best.y - g.y) * 0.85 };
 		}, gB));
 		const far = tip && gB && Math.hypot(tip.x - gB.x, tip.y - gB.y) > 30;
 		if (tip) await hold(tip);

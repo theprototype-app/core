@@ -86,14 +86,19 @@ export function chipDock(w, h, avoid = null, opts = {}) {
 	/** is the bw x h box centred at (cx, cy) free of chrome? @param {number} cx @param {number} cy @param {number} bw */
 	const free = (cx, cy, bw) =>
 		[cx - bw / 2 + 6, cx, cx + bw / 2 - 6].every((x) => at(x, cy - h / 2 + 2) && at(x, cy) && at(x, cy + h / 2 - 2));
-	const mid = innerWidth / 2;
+	// the screen's centre first; a panel open on one side (the Inspector over the right half) moves the box to the
+	// other side's edge, on the same line
+	const xs = [...new Set([innerWidth / 2, w / 2 + 4, innerWidth - w / 2 - 4].map(Math.round))];
+	let mid = innerWidth / 2;
 	let y = null;
-	for (let bottom = innerHeight - 4; bottom - h > innerHeight * 0.4; bottom -= 8) {
+	line: for (let bottom = innerHeight - 4; bottom - h > innerHeight * 0.4; bottom -= 8) {
 		const cy = Math.round(bottom - 4 - h / 2);
-		if (free(mid, cy, w)) {
-			y = cy;
-			break;
-		}
+		for (const cx of xs)
+			if (free(cx, cy, w)) {
+				y = cy;
+				mid = cx;
+				break line;
+			}
 	}
 	if (y == null) return null;
 	const g = avoid;
@@ -117,9 +122,11 @@ export function chipDock(w, h, avoid = null, opts = {}) {
 		return { x: Math.round(roomy), y, aside: 'tight' };
 	}
 	const over = g.y - g.reach - 6 - h / 2;
-	if (over - h / 2 > 56 && free(x, over, w)) return { x, y: Math.round(over), aside: 'over' };
 	const under = g.y + g.reach + 6 + h / 2;
-	if (under + h / 2 <= innerHeight - 4 && free(x, under, w)) return { x, y: Math.round(under), aside: 'over' };
+	for (const ox of [...new Set([x, ...xs])]) {
+		if (over - h / 2 > 56 && free(ox, over, w)) return { x: ox, y: Math.round(over), aside: 'over' };
+		if (under + h / 2 <= innerHeight - 4 && free(ox, under, w)) return { x: ox, y: Math.round(under), aside: 'over' };
+	}
 	return null;
 }
 

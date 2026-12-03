@@ -74,7 +74,9 @@ h.run(async () => {
 	await page.evaluate(() => window.__tp.test.v1.playMode.requestPlay());
 	await page.waitForTimeout(300);
 	h.check((await store(page, 'isLocked')) === true, 'premise: playing');
-	h.check(await page.locator('#game-shell-menu-button').isVisible(), '1.1 the corner Menu button shows in a game');
+	// waited for, not read once after a fixed 300 ms: at 2.8 fps (Deck SwiftShader, CI emulation) it was not drawn yet
+	const menuShown = await page.locator('#game-shell-menu-button').waitFor({ state: 'visible', timeout: h.ciTimeout(5000) }).then(() => true, () => false);
+	h.check(menuShown, '1.1 the corner Menu button shows in a game');
 	await page.keyboard.press('Escape');
 	await page.waitForTimeout(300);
 	h.check(await page.locator('#game-shell-menu').isVisible(), '1.2 Escape opened the pause menu');

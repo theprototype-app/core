@@ -332,6 +332,8 @@ h.run(async () => {
 	// ---- U5 Switch material… ----------------------------------------------------------------------------------------
 	const beforeSwitch = await slots(page);
 	await menu(page, 1, 'switch');
+	// the popover renders after the menu pick; on a slow runner an immediate count read 0 (probe run 46967626882)
+	await page.locator('#slot-switch').first().waitFor({ state: 'attached', timeout: h.ciTimeout(10000) }).catch(() => {});
 	h.check(
 		(await page.locator('#slot-switch').count()) === 1,
 		'U5.1 Switch material… opens its popover (exactly one)'
@@ -353,6 +355,7 @@ h.run(async () => {
 	await undo(page);
 	await menu(page, 1, 'switch');
 	const sceneItem = page.locator('#slot-switch [data-switch-scene="' + uuid + ':2"]');
+	await sceneItem.first().waitFor({ state: 'attached', timeout: h.ciTimeout(10000) }).catch(() => {});
 	h.check(
 		(await sceneItem.count()) === 1,
 		'U5.3 "In this scene" lists the other slots by object and slot name'

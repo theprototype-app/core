@@ -116,6 +116,10 @@
 						"type": "string",
 						"description": "optional: the nextCursor of the previous page"
 					},
+					"since": {
+						"type": "string",
+						"description": "optional: the since of your last plain read: only what changed after it"
+					},
 					"describe": {
 						"type": "string",
 						"description": "one object (uuid or exact name), \"scene\" or \"joint:<id>\": every Inspector field by path, with value, range and choices; nothing else is listed"
@@ -10372,6 +10376,9 @@
 						},
 						"cursor": {
 							"description": "optional: the nextCursor of the previous page"
+						},
+						"since": {
+							"description": "optional: the since of your last plain read: only what changed after it"
 						},
 						"describe": {
 							"description": "one object (uuid or exact name), \"scene\" or \"joint:<id>\": every Inspector field by path…"

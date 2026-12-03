@@ -89,6 +89,7 @@ import { beginAiEdit, endAiEdit } from '../sceneEditBy.js'; // 78-int PL13: "cha
 import { PERSON_TOOL_NAMES, PERSON_AI_TOOLS, runPersonTool } from './personTools.js'; // 104 C1-C3: files, show, scene
 import { resolveThing } from './relateCore.js'; // 110: named points for a measurement
 import { beginChanged, endChanged } from './changedProbe.js'; // 110: the `changed` block on every editing tool's answer
+import { keepRead, sinceAnswer, countCall, noteRepeat } from './sceneSince.js'; // list-scene-repeat: since + repeat
 
 // AI tool layer (roadmap #10, A4). Maps OpenAI-style function calls onto the
 // existing REPLICATED mutation surface — every tool applies locally AND broadcasts
@@ -1378,6 +1379,11 @@ async function observedAiTool(rawName, rawArgs, opts) {
 	return result;
 }
 
+/** list-scene-repeat: rows a `since` diff reads at most */
+const SINCE_CAP = 2000;
+/** who a call is for (`since` tokens and repeat notes are kept per caller) @param {ToolOpts | undefined} opts */
+const callerKey = (opts) => String(opts?.owner ?? opts?.by ?? '');
+
 /** @param {string} rawName @param {any} rawArgs @param {ToolOpts} [opts] @returns {Promise<any>} */
 async function runAiTool(rawName, rawArgs, opts) {
 	const { name, args } = repairToolCall(rawName, rawArgs);
@@ -1404,7 +1410,10 @@ async function runAiTool(rawName, rawArgs, opts) {
 	} catch {
 		probe = null;
 	}
+	countCall(callerKey(opts));
 	const result = await dispatchAiTool(name, args, opts, rawName, physics);
+	// list-scene-repeat: an identical read with an identical answer says so (never refused)
+	if (name === 'list_scene') return noteRepeat(callerKey(opts), name, args, result);
 	if (!probe) return result;
 	try {
 		return endChanged(probe, args, result, animatedBaseOf);
@@ -1437,9 +1446,15 @@ async function dispatchAiTool(name, args, opts, rawName, physics) {
 					if ('error' in near) return near;
 					args = { ...args, near };
 				}
+				// list-scene-repeat: {since} = only what changed after that read (the plain read's whole rows, no cap)
+				if (args?.since !== undefined) {
+					if (args.brief || args.name || args.type || args.near || args.bounds || args.limit !== undefined || args.cursor !== undefined)
+						return { error: 'since goes with the plain list_scene only (no filter or page)' };
+					return sinceAnswer(callerKey(opts), String(args.since), summarizeScene(SINCE_CAP));
+				}
 				if (args && (args.brief || args.name || args.type || args.near || args.bounds || args.limit !== undefined || args.cursor !== undefined))
 					return summarizeScene(200, { brief: args.brief === true, name: args.name, type: args.type, near: args.near, bounds: args.bounds, limit: args.limit, cursor: args.cursor });
-				return summarizeScene();
+				return keepRead(callerKey(opts), summarizeScene(), () => summarizeScene(SINCE_CAP));
 
 			case 'animate_parts': {
 				// 57 M12: one clip on a model's named parts, assigned + played through the replicated,
@@ -1852,6 +1867,7 @@ export const AI_TOOLS = [
 					},
 					limit: { type: 'number', description: 'optional: objects per page (1-500); the reply has nextCursor when more match' },
 					cursor: { type: 'string', description: 'optional: the nextCursor of the previous page' },
+					since: { type: 'string', description: 'optional: the since of your last plain read: only what changed after it' },
 					// 107b-props (I1)
 					describe: { type: 'string', description: 'one object (uuid or exact name), "scene" or "joint:<id>": every Inspector field by path, with value, range and choices; nothing else is listed' },
 					paths: { type: 'array', items: { type: 'string' }, description: 'with describe: only these areas or paths, e.g. ["light", "physics.lock"]' },

@@ -3576,6 +3576,16 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   carried verbatim) and the one data-first line on `screenshot` names `changed`. Suites: vitest `narrowAnswer110`,
   `changedProbe110`, `probeRelate110`, `meshFacts110`, `shotFallbacks110`; e2e `agent-data-eyes-110` (the scout's
   requests 3, 4, 7 and "10 cm taller" through the agent package, each question one data call).
+- **110 (list-scene-repeat, GAP 5) — A RE-READ OF THE SCENE COSTS WHAT CHANGED** (`ai/sceneSince.js`, a leaf; tools.js
+  `list_scene` + `runAiTool`). Local agents re-call list_scene after every step, after a context compaction and
+  sometimes in a loop. The plain answer carries `since` (a token per caller =
+  `opts.owner ?? opts.by`, the last 3 reads kept; an unchanged scene keeps its token); `list_scene {since}` answers
+  `{added, changed, removed [{uuid, name}], count, since}` (added / changed rows whole, as the plain read writes them,
+  read uncapped up to `SINCE_CAP` 2000) or `{unchanged: 'nothing changed since that read', since, count}`. A forgotten or
+  another caller's token answers the WHOLE scene with a `note`, never an error; since + a filter or a page is an error.
+  The dispatcher notes an identical list_scene whose answer is identical (`repeat: 'same answer as your identical read N
+  calls ago: ...'`, N counts this caller's tool calls); it never refuses one. AI: existing tool, new field (tier free).
+  Listing +98 B. Suites: vitest `sceneSince`; e2e `agent-list-since` (through the agent package).
 - **110 (110-settings-ask) — THIS DEVICE'S PREFERENCES, ASK ONCE PER APP** (owner's AI tiers, 1 Dec; claude:9 reads
   the diff). `show {action: "preference", name, value}` (existing tool, new action + field `value`; the connector, the
   in-app assistant the same): no name (or a group: quality | controls | gizmo | layout) LISTS the rows as a narrow answer

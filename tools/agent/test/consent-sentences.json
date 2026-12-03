@@ -61,5 +61,8 @@
 	],
 	"status": [
 		"openQuestions lists the questions still waiting for an answer, each with its confirmId: use that id (call again with confirmId and wait) rather than asking again; repeating an open call returns the same question."
+	],
+	"screenshot": [
+		"Its holder is asked once per app: needsConfirm, then confirmId."
 	]
 }

@@ -28,8 +28,10 @@ export const DIET = Object.freeze({
  * 107b-int-3 union (30 Nov) -> 128,000. 110 listing-diet (1 Dec, claude:9: target <= 110,000 before the 110 lanes add
  * their text): measured on the same union and rounded UP to the next 1,000 -> 110,000. Each 110 lane has 600 bytes of
  * listing; the rest of its text is on demand (what_can_you_do). 191-int (2 Dec, claude:9 on #782: set ONCE to the measured
- * 1.91 union rounded up, <= 118,000): 111,851 B on the union (96 bones + constraints, show publish) -> 112,000. */
-export const LISTING_BUDGET = 112_000;
+ * 1.91 union rounded up, <= 118,000): 111,851 B on the union (96 bones + constraints, show publish) -> 112,000.
+ * 110-int (1.92, the ONE raise claude:9 allowed for the 110 lanes, <= 118,000; after 1.92 it only goes down): 115,394 B
+ * on the 1.92 union (18 PRs + mesh-session-2 + scene-check-2) rounded UP to the next 1,000 -> 116,000. */
+export const LISTING_BUDGET = 116_000;
 
 /** @type {Set<string>} */
 const NONE = new Set();

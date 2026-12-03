@@ -187,6 +187,13 @@ export const SCREENSHOT_DEFAULT_SIZE = 768;
  * @property {string} [weights] a bone's name: paint every mesh skinned to it by how much it follows it (blue 0 -> red 1),
  *   in this shot only (96 R4); lastShot().rig.weights names the meshes and how many vertices follow it. An unknown
  *   name refuses with the bones the shot holds
+ * @property {'shaded'|'wireframe'} [shading] 110 picture fallbacks: 'wireframe' = the edges, not the surfaces
+ * @property {'perspective'|'ortho'} [projection] 'ortho' = no perspective, as wide at the target as the lens was
+ *   (lastShot().projection, .orthoHeight); not with view 'camera'
+ * @property {boolean} [dims] draw the subject's width / height / depth on its box (lastShot().dims has the numbers)
+ * @property {boolean} [selection] outline what is selected: this tab's selection, what other people hold, an Edit Mesh
+ *   pick (lastShot().selection lists it)
+ * @property {boolean|string[]} [only] true = nothing but the subject (`uuid` / `uuids`) in the frame; an array = just those
  */
 
 /**

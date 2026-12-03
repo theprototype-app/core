@@ -18,10 +18,10 @@
 
 import * as THREE from 'three';
 import { get } from 'svelte/store';
-import { globalRenderer, globalScene, globalCamera, objectsGroup, TControls } from '../../stores/sceneStore';
-import { peers } from '../../stores/appStore';
+import { globalRenderer, globalScene, globalCamera, objectsGroup, TControls, selectedObjects, lockedObjects } from '../../stores/sceneStore';
+import { peers, userdata } from '../../stores/appStore';
 import { isEditorHelper } from '$lib/water/waterRuntime.js';
-import { planShot, viewPose, boundsOf, linearFrameToSrgb, contentSplit, CONTENT_VIEWS, frameText } from './screenshotCore.js';
+import { planShot, viewPose, boundsOf, linearFrameToSrgb, contentSplit, CONTENT_VIEWS, frameText, planExtras, boxEdges, dimLines, dimLabel } from './screenshotCore.js';
 import { postState, renderWithPost } from './postShot.js';
 // 55 A7 (union): every peer draws the "AI" camera marker where this shot looked (agentLog is store-only)
 import { noteAgentView } from '$lib/agentLog';
@@ -162,7 +162,8 @@ function isPerson(/** @type {any} */ n, self) {
 }
 
 /** 98-photo reuses it (Photo mode hides the same helpers while the tracer reads the scene)
- * @param {any} scene @param {any} renderer @param {boolean} [keepGrid] @param {{people?: boolean, also?: any[]}} [more] */
+ * @param {any} scene @param {any} renderer @param {boolean} [keepGrid] @param {{people?: boolean, also?: any[], keep?: (n: any) => boolean}} [more]
+ * `keep` (110): helpers that stay in the frame (an Edit Mesh pick, for screenshot {selection: true}) */
 export function hideHelpers(scene, renderer, keepGrid = false, more = {}) {
 	/** @type {any[]} */
 	const hidden = [];
@@ -188,6 +189,7 @@ export function hideHelpers(scene, renderer, keepGrid = false, more = {}) {
 			hidden.push(n);
 			return;
 		}
+		if (more.keep?.(n)) return;
 		if (isEditorHelper(n) || n.isTransformControlsRoot || n.isTransformControlsGizmo || n.isTransformControlsPlane) {
 			n.visible = false;
 			hidden.push(n);
@@ -196,6 +198,101 @@ export function hideHelpers(scene, renderer, keepGrid = false, more = {}) {
 	void renderer;
 	return () => {
 		for (const n of hidden) n.visible = true;
+	};
+}
+
+/** 110: the Edit Mesh pick overlays a selection shot keeps (faceEdit.js, meshEdit.js) */
+const PICK_OVERLAYS = ['edit-overlay', 'face-edit-overlay', 'edge-edit-overlay', 'vertex-handles'];
+
+/**
+ * 110 only: hide every scene object that is not one of `keep`, in one of them or around one of them.
+ * @param {any} group @param {string[]} keep @returns {() => void} put them back
+ */
+function isolate(group, keep) {
+	const want = new Set(keep);
+	/** the ancestors of the kept objects stay (their children are judged one by one) @type {Set<any>} */
+	const around = new Set();
+	for (const uuid of want) for (let p = group.getObjectByProperty('uuid', uuid)?.parent; p && p !== group; p = p.parent) around.add(p);
+	/** @type {any[]} */
+	const hidden = [];
+	const walk = (/** @type {any} */ node) => {
+		for (const child of node.children) {
+			if (want.has(child.uuid)) continue;
+			if (around.has(child)) walk(child);
+			else if (child.visible) {
+				child.visible = false;
+				hidden.push(child);
+			}
+		}
+	};
+	walk(group);
+	return () => {
+		for (const n of hidden) n.visible = true;
+	};
+}
+
+/**
+ * 110 selection: what is selected in this tab and what other people hold (a selected object is locked for the rest).
+ * @param {any} group @returns {{uuid: string, name: string, by: string}[]}
+ */
+function selectionRows(group) {
+	/** @type {{uuid: string, name: string, by: string}[]} */
+	const rows = [];
+	const nameOf = (/** @type {string} */ uuid) => String(group?.getObjectByProperty?.('uuid', uuid)?.name || '');
+	const me = String(/** @type {any} */ (get(peers))?.peer?.id ?? '');
+	for (const uuid of /** @type {string[]} */ (get(selectedObjects) ?? [])) if (group?.getObjectByProperty?.('uuid', uuid)) rows.push({ uuid, name: nameOf(uuid), by: 'this tab' });
+	for (const row of /** @type {any[]} */ (get(lockedObjects) ?? [])) {
+		const [peerId, uuid] = row ?? [];
+		if (typeof uuid !== 'string' || String(peerId) === me || rows.some((r) => r.uuid === uuid) || !group?.getObjectByProperty?.('uuid', uuid)) continue;
+		const user = /** @type {any[]} */ (get(userdata) ?? []).find((u) => u?.[0] === peerId);
+		rows.push({ uuid, name: nameOf(uuid), by: String(user?.[1] || peerId) });
+	}
+	return rows;
+}
+
+/**
+ * 110: lines and labels drawn on the finished picture at world points.
+ * @param {CanvasRenderingContext2D} ctx @param {any} camera @param {number} w @param {number} h
+ */
+function overlayPen(ctx, camera, w, h) {
+	const v = new THREE.Vector3();
+	/** a world point in pixels, or null behind the camera @param {number[]} p */
+	const px = (p) => {
+		v.fromArray(p).project(camera);
+		return v.z < -1 || v.z > 1 ? null : [((v.x + 1) / 2) * w, ((1 - v.y) / 2) * h];
+	};
+	const size = Math.max(11, Math.round(h / 38));
+	/** @param {number} x @param {number} y @param {string} text @param {string} colour */
+	const label = (x, y, text, colour) => {
+		ctx.font = '600 ' + size + 'px sans-serif';
+		const tw = ctx.measureText(text).width;
+		const bx = Math.max(2, Math.min(w - tw - 10, x - tw / 2 - 4));
+		const by = Math.max(2, Math.min(h - size - 8, y - size / 2 - 3));
+		ctx.fillStyle = 'rgba(12, 14, 18, 0.82)';
+		ctx.fillRect(bx, by, tw + 8, size + 6);
+		ctx.fillStyle = colour;
+		ctx.textBaseline = 'top';
+		ctx.fillText(text, bx + 4, by + 3);
+	};
+	return {
+		/** @param {number[]} from @param {number[]} to @param {string} colour @param {number} width @param {string} [text] */
+		line(from, to, colour, width, text) {
+			const a = px(from);
+			const b = px(to);
+			if (!a || !b) return;
+			ctx.strokeStyle = colour;
+			ctx.lineWidth = width;
+			ctx.beginPath();
+			ctx.moveTo(a[0], a[1]);
+			ctx.lineTo(b[0], b[1]);
+			ctx.stroke();
+			if (text) label((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, text, colour);
+		},
+		/** @param {number[]} at @param {string} text @param {string} colour */
+		tag(at, text, colour) {
+			const a = px(at);
+			if (a && text) label(a[0], a[1] - size, text, colour);
+		}
 	};
 }
 
@@ -267,6 +364,15 @@ export async function takeScreenshot(opts = {}, deps = {}) {
 		}
 	}
 	const { w, h, view } = plan;
+	// 110: the picture fallbacks (shading, projection, dims, selection, only)
+	const extras = planExtras(opts, plan);
+	if (extras.problem !== null) return refuse(extras.problem);
+	if (extras.only) {
+		const gone = extras.only.filter((uuid) => !group?.getObjectByProperty?.('uuid', uuid));
+		if (gone.length) return refuse('only: not in the scene: ' + gone.join(', '));
+	}
+	/** what the frame is about: the objects asked for, else the ones drawn alone @type {string[]} */
+	const subjectUuids = plan.uuids.length ? plan.uuids : (extras.only ?? []);
 
 	const spec = through ? (await import('$lib/cameraObjects')).cameraSpec(through) : null;
 	const fov = spec ? Number(spec.fov) || 50 : Number(userCamera?.fov) || 50;
@@ -310,11 +416,11 @@ export async function takeScreenshot(opts = {}, deps = {}) {
 	} else {
 		let objects = group ? [group] : [];
 		subject = { kind: 'scene' };
-		if (plan.uuids.length) {
-			objects = plan.uuids.map((uuid) => group?.getObjectByProperty?.('uuid', uuid));
-			const gone = plan.uuids.filter((_, i) => !objects[i]);
+		if (subjectUuids.length) {
+			objects = subjectUuids.map((uuid) => group?.getObjectByProperty?.('uuid', uuid));
+			const gone = subjectUuids.filter((_, i) => !objects[i]);
 			if (gone.length) return refuse('not in the scene: ' + gone.join(', '));
-			subject = { kind: 'objects', uuids: plan.uuids, names: objects.map((o) => String(o.name ?? '')) };
+			subject = { kind: 'objects', uuids: subjectUuids, names: objects.map((o) => String(o.name ?? '')) };
 		} else if (group && (plan.subject === 'content' || (plan.subject === null && CONTENT_VIEWS.includes(view)))) {
 			// 104 A4: the content, not the 80 m ocean round it — the answer names what it left out
 			const split = contentSplit(topLevelItems(group));
@@ -334,6 +440,20 @@ export async function takeScreenshot(opts = {}, deps = {}) {
 	camera.updateProjectionMatrix();
 	camera.updateMatrixWorld();
 	// layer 0 only: the helper layer is never in this camera's frame
+	// 110 projection "ortho": the same place and aim, no perspective; as wide at the target as the lens was
+	/** the camera the frame is drawn with @type {any} */
+	let eye = camera;
+	let orthoHeight = 0;
+	if (extras.ortho) {
+		const distance = aimedAt ? camera.position.distanceTo(new THREE.Vector3().fromArray(aimedAt)) : 5;
+		const half = Math.max(1e-3, (distance * Math.tan((fov * Math.PI) / 360)) / (camera.zoom || 1));
+		orthoHeight = half * 2;
+		eye = new THREE.OrthographicCamera((-half * w) / h, (half * w) / h, half, -half, camera.near, camera.far);
+		eye.position.copy(camera.position);
+		eye.quaternion.copy(camera.quaternion);
+		eye.updateProjectionMatrix();
+		eye.updateMatrixWorld();
+	}
 
 	const scale = Math.min(SUPERSAMPLE, TARGET_CAP / Math.max(w, h));
 	const rw = Math.max(1, Math.round(w * scale));
@@ -346,10 +466,44 @@ export async function takeScreenshot(opts = {}, deps = {}) {
 	// mcp-diorama2 (26): a clean frame leaves the people out (avatars: true keeps them; 'current' keeps them unless
 	// avatars: false — it is what the person sees); looking through a camera, its own body is out of the frame too
 	const people = /** @type {any} */ (opts).avatars === true ? false : /** @type {any} */ (opts).avatars === false ? true : !plan.current;
+	const wire = extras.shading === 'wireframe';
+	// an Edit Mesh pick stays in a selection shot; the ground's shadow disc is no wire
+	const catcher = wire ? scene.getObjectByName?.('env-shadow-catcher') : null;
 	// fix-autosave-stamp: the helpers (and the camera marker we look through, which IS scene content) are
 	// hidden only around the SYNCHRONOUS render + read, never across an await — an autosave or a peer sync
-	// that serialised the scene in an await here used to save the marker `visible: false`
-	const hideNow = () => hideHelpers(scene, renderer, !!opts.grid, { people, also: through ? [through] : [] });
+	// that serialised the scene in an await here used to save the marker `visible: false`.
+	// 110 (int union): the picture fallbacks' staging (the wires, `only`'s emptied scene) follows the same rule,
+	// so the person's own next frame never shows them either
+	const hideNow = () => {
+		const restoreHelpers = hideHelpers(scene, renderer, !!opts.grid, {
+			people,
+			also: [...(through ? [through] : []), ...(catcher ? [catcher] : [])],
+			...(extras.selection ? { keep: (/** @type {any} */ n) => PICK_OVERLAYS.includes(n.name) } : {})
+		});
+		const unisolate = extras.only && group ? isolate(group, extras.only) : null;
+		const overrideBefore = scene.overrideMaterial;
+		const backgroundBefore = scene.background;
+		/** @type {any} */
+		let wireMaterial = null;
+		if (wire) {
+			wireMaterial = new THREE.MeshBasicMaterial({ wireframe: true, color: 0xffffff });
+			scene.overrideMaterial = wireMaterial;
+			scene.background = new THREE.Color(0x15171c);
+		}
+		return () => {
+			try {
+				if (wireMaterial) {
+					scene.overrideMaterial = overrideBefore;
+					scene.background = backgroundBefore;
+					wireMaterial.dispose();
+					wireMaterial = null;
+				}
+				unisolate?.();
+			} finally {
+				restoreHelpers();
+			}
+		};
+	};
 	// 96 R4: the skeleton / one bone's weights, in this frame only. The overlay is scene content too, so it follows
 	// the same rule: it is added inside hide() (around the synchronous render + read) and taken out with the helpers;
 	// a dry run here refuses a bad ask before anything renders
@@ -391,10 +545,10 @@ export async function takeScreenshot(opts = {}, deps = {}) {
 	/** @type {{postEffects: 'applied' | 'unavailable', reason?: string, detail?: string, how?: string | null} | null} */
 	let post = null;
 	try {
-		const wanted = /** @type {any} */ (opts).postEffects === true ? postState() : null;
+		const wanted = /** @type {any} */ (opts).postEffects === true && !wire ? postState() : null;
 		if (wanted && !wanted.live) post = { postEffects: 'unavailable', reason: /** @type {string} */ (wanted.reason), detail: wanted.detail ?? undefined, how: wanted.how };
 		if (wanted?.live) {
-			const shot = await renderWithPost(renderer, scene, camera, rw, rh, wanted.entries, hide);
+			const shot = await renderWithPost(renderer, scene, eye, rw, rh, wanted.entries, hide);
 			if ('error' in shot) post = { postEffects: 'unavailable', reason: 'render failed', detail: shot.error, how: null };
 			else {
 				pixels = shot.pixels;
@@ -408,7 +562,7 @@ export async function takeScreenshot(opts = {}, deps = {}) {
 				renderer.autoClear = true;
 				renderer.setRenderTarget(target);
 				renderer.clear();
-				renderer.render(scene, camera);
+				renderer.render(scene, eye);
 				readPixelsSync(renderer, target, 0, 0, rw, rh, pixels);
 			} finally {
 				restore();
@@ -451,6 +605,38 @@ export async function takeScreenshot(opts = {}, deps = {}) {
 			hud = { error: String(/** @type {any} */ (e)?.message ?? e).slice(0, 80) };
 		}
 	}
+	// 110: the subject's size drawn on its box, and what is selected, outlined: each also answered as data
+	/** @type {any} */
+	let dims = null;
+	/** @type {any} */
+	let selection = null;
+	try {
+		const draw = overlayPen(ctx, eye, w, h);
+		if (extras.dims) {
+			const of = subjectUuids.map((uuid) => group?.getObjectByProperty?.('uuid', uuid)).filter(Boolean);
+			const box = boxOfAll(of.length ? of : group ? [group] : []);
+			if (!box) dims = { note: 'nothing to measure' };
+			else {
+				const lines = dimLines(box.min, box.max, eye.position.toArray());
+				for (const edge of boxEdges(box.min, box.max)) draw.line(edge[0], edge[1], 'rgba(255, 196, 0, 0.45)', 1);
+				for (const l of lines) draw.line(l.from, l.to, '#ffc400', 2, dimLabel(l.value));
+				dims = { width: lines[0].value, height: lines[1].value, depth: lines[2].value, of: of.length ? of.map((/** @type {any} */ o) => String(o.name || o.type)) : 'the scene' };
+			}
+		}
+		if (extras.selection) {
+			selection = selectionRows(group);
+			for (const row of selection) {
+				const o = group?.getObjectByProperty?.('uuid', row.uuid);
+				const box = o ? boxOfAll([o]) : null;
+				if (!box) continue;
+				const colour = row.by === 'this tab' ? '#ff7a1a' : '#3aa0ff';
+				for (const edge of boxEdges(box.min, box.max)) draw.line(edge[0], edge[1], colour, 2);
+				draw.tag([(box.min[0] + box.max[0]) / 2, box.max[1], (box.min[2] + box.max[2]) / 2], row.name + (row.by === 'this tab' ? '' : ' (' + row.by + ')'), colour);
+			}
+		}
+	} catch {
+		/* an overlay never costs the picture */
+	}
 	// 104 A5: the frame in words, for a client that cannot see the picture (voice)
 	/** @type {string | null} */
 	let frame = null;
@@ -458,7 +644,7 @@ export async function takeScreenshot(opts = {}, deps = {}) {
 		frame = frameText({
 			from: camera.position.toArray(),
 			target: aimedAt ?? camera.getWorldDirection(new THREE.Vector3()).multiplyScalar(5).add(camera.position).toArray(),
-			inView: group ? sharesInView(group, camera) : [],
+			inView: group ? sharesInView(group, eye) : [],
 			sky: skyOf(scene),
 			under: group ? underCamera(group, camera.position) : null,
 			left: /** @type {any} */ (subject).leftOut,
@@ -478,6 +664,11 @@ export async function takeScreenshot(opts = {}, deps = {}) {
 		subject,
 		...(post ?? {}),
 		avatars: !people,
+		...(wire ? { shading: 'wireframe' } : {}),
+		...(extras.ortho ? { projection: 'ortho', orthoHeight: Math.round(orthoHeight * 1000) / 1000 } : {}),
+		...(extras.only ? { only: extras.only } : {}),
+		...(dims ? { dims } : {}),
+		...(selection ? { selection: selection.length ? selection : 'nothing is selected' } : {}),
 		...(hud ? { hud } : {}),
 		...(frame ? { frame } : {}),
 		...(rig?.report && Object.keys(rig.report).length ? { rig: rig.report } : {}),

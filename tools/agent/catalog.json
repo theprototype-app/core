@@ -6,7 +6,7 @@
 		"hostTools": 123,
 		"dropped": []
 	},
-	"instructions": "You are building in the person's own open theprototype.app tab: a live, shared 3D scene. Every change shows for everyone in the session and can be undone.\nThis may be a VOICE conversation: answer in one or two short spoken sentences and say what changed in plain words (\"Added three trees by the fire\"). Never read out uuids, lists of numbers or JSON.\nIf a tool says the tab is closed or not connected, tell the person to open theprototype.app, open the AI window and turn on AI building, then wait; do not retry in a loop.\nCall status first: it says whether you may edit (a viewer can only look).\nWhen the person says \"undo that\" or \"take that back\", call undo_last; if it refuses, say who changed what.\nYou act as this person in their own tab: status \"you\" is them (their peer id, name and role); the other users are everyone else.\nCall list_scene before editing so you use real uuids; batch many objects into one call.\nFor \"in front of me\", call where_are_users and build at the spots it gives, facing the person (face_user: true). For \"here\" or \"this\", build at the person's latest ping: at: {ping: \"latest\"}; ask them to ping (Ctrl+Alt+click, or Ping in the menu) if they have none.\nMotion and interaction are flow nodes (create_flow_nodes); call describe_node_types before wiring edges.\nCheck an edit by its answer (what changed, the numbers): take a screenshot when the look matters, not after every change.\nWhen asked what you can do here, call what_can_you_do and say its \"say\" line.",
+	"instructions": "You are building in the person's own open theprototype.app tab: a live, shared 3D scene. Every change shows for everyone in the session and can be undone.\nThis may be a VOICE conversation: answer in one or two short spoken sentences and say what changed in plain words (\"Added three trees by the fire\"). Never read out uuids, lists of numbers or JSON.\nIf a tool says the tab is closed or not connected, tell the person to open theprototype.app, open the AI window and turn on AI building, then wait; do not retry in a loop.\nCall status first: it says whether you may edit (a viewer can only look).\nWhen the person says \"undo that\" or \"take that back\", call undo_last; if it refuses, say who changed what.\nYou act as this person in their own tab: status \"you\" is them (their peer id, name and role); the other users are everyone else.\nCall list_scene before editing so you use real uuids; batch many objects into one call.\nFor \"in front of me\", call where_are_users and build at the spots it gives, facing the person (face_user: true). For \"here\" or \"this\", build at the person's latest ping: at: {ping: \"latest\"}; ask them to ping (Ctrl+Alt+click, or Ping in the menu) if they have none.\nMotion and interaction are flow nodes (create_flow_nodes); call describe_node_types before wiring edges.\nCheck an edit by its answer's `changed` (the numbers): take a screenshot when the look matters, not after every change.\nWhen asked what you can do here, call what_can_you_do and say its \"say\" line.",
 	"connectorExcluded": [
 		"accept_offer",
 		"connect",
@@ -146,7 +146,7 @@
 		{
 			"name": "create_objects",
 			"title": "Add objects",
-			"description": "Create one or more primitives, lights, empty groups, decals or cameras in a single call. A camera (kind camera, orthographic: true for a flat one) is a viewpoint object: set its lens with update_objects set camera.*, look through it with screenshot {view: \"camera\"}. A decal (kind decal) is an image projected onto the surface of the object `on`: give point + normal (world) or just normal (aimed at that object's middle from that side; default from above). Ground is the y=0 plane; place objects so they rest ON it (a box of height h sits at y=h/2). Returns the new uuids. To copy an existing object instead (a row of fence posts, a ring of chairs), pass from: its uuid, count, offset [x,y,z] between one copy and the next, and optionally randomRot / randomScale with a seed: deep copies (children, materials, flows), one undo step, uuids in order, in the source's own group. lookAt turns an object so its local +Z axis (its front) faces a point or another object, +Y kept up.\nThis may be a VOICE conversation: answer in one or two short spoken sentences and say what changed in plain words (\"Added three trees by the fire\"). Never read out uuids, lists of numbers or JSON.\nCall list_scene before editing so you use real uuids; batch many objects into one call.\nFor \"in front of me\", call where_are_users and build at the spots it gives, facing the person (face_user: true). For \"here\" or \"this\", build at the person's latest ping: at: {ping: \"latest\"}; ask them to ping (Ctrl+Alt+click, or Ping in the menu) if they have none.",
+			"description": "Create one or more primitives, lights, empty groups, decals or cameras in a single call. A camera (kind camera, orthographic: true for a flat one) is a viewpoint object: set its lens with update_objects set camera.*, look through it with screenshot {view: \"camera\"}. A decal (kind decal) is an image projected onto the surface of the object `on`: give point + normal (world) or just normal (aimed at that object's middle from that side; default from above). Ground is the y=0 plane; place objects so they rest ON it (a box of height h sits at y=h/2). Returns the new uuids. To copy an existing object instead (a row of fence posts, a ring of chairs), pass from: its uuid, count, offset [x,y,z] between one copy and the next, and optionally randomRot / randomScale with a seed: deep copies (children, materials, flows), one undo step, uuids in order, in the source's own group. lookAt turns an object so its local +Z axis (its front) faces a point or another object, +Y kept up. kind measurement leaves a MEASUREMENT for the person (the Measure tool's own item: dimension lines with their lengths, seen by everyone, in the object list): points = 2 to 64 places in a chain, each [x, y, z] or a named point \"uuid:top\" / \"uuid:bottom-front-left\" (probe {measure} names them); for the number alone use probe {measure}.\nThis may be a VOICE conversation: answer in one or two short spoken sentences and say what changed in plain words (\"Added three trees by the fire\"). Never read out uuids, lists of numbers or JSON.\nCall list_scene before editing so you use real uuids; batch many objects into one call.\nFor \"in front of me\", call where_are_users and build at the spots it gives, facing the person (face_user: true). For \"here\" or \"this\", build at the person's latest ping: at: {ping: \"latest\"}; ask them to ping (Ctrl+Alt+click, or Ping in the menu) if they have none.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -191,8 +191,12 @@
 										"light",
 										"group",
 										"decal",
-										"camera"
+										"camera",
+										"measurement"
 									]
+								},
+								"points": {
+									"type": "array"
 								},
 								"orthographic": {
 									"type": "boolean",
@@ -1313,13 +1317,16 @@
 		{
 			"name": "edit_mesh",
 			"title": "Edit a mesh",
-			"description": "Model an existing mesh like Edit Mesh does: run ops on a selection of its faces, edges or vertices. Face ops: extrude {distance}, inset {amount 0-1}, move {distance} along the normal, bevel {width, segments, profile}, subdivide (each quad into four, flat), subdivide_smooth {levels 1-3} (Catmull-Clark: rounds the picked faces off, an open border keeps its line; select all to smooth the whole mesh), bisect {point, normal, clear: inner|outer, fill} (cut the picked faces, or all of them, with a plane in the object's local coordinates (as the preview reports them); clear removes the side behind the normal (inner) or in front (outer), fill closes the cut), delete, flip, loop_cut {cuts 1-20, amount = where one cut sits 0-1} three ways: around: \"x\" | \"y\" | \"z\" = edge loops that go AROUND that axis of the object, through every picked quad whose edges run along it (no select = the whole mesh; \"three loop cuts around the arm\" = {op: \"loop_cut\", around: \"x\", cuts: 3} on an arm long in x), through: n = loops that cross edge number n and its ring, or neither = Edit Mesh's own Loop cut, which slices each quad of the loop through the picked quad across the way the loop runs (across = the other loop). The new band stays selected, and select {mode: \"edges\", newLoop: n} picks the n-th new loop (0 first, from the low end of the axis) for the next op, bridge {cuts 0-20, twist, invert} (two separate picked pieces joined by a tunnel), solidify {distance} (the picked surface gets a back that far in, - = out). Whole mesh, no select needed: symmetrize {axis x|y|z, keep + | -} (mirror one half onto the other), merge {distance} (vertices closer than that, default 0.001 m), recalc_normals (point every shell outward), triangulate, quads (pair triangles into quads). Vertex ops: weld (to their centre), move {offset [x,y,z]}, smooth {factor, iterations}, dissolve, bevel {width}, delete, connect (2 vertices), create_face (3-4 vertices). Edge ops (select mode \"edges\"): bevel {width in metres, segments 1-8, profile: 0 flat, about 0.3 round, - hollow} (a real edge bevel: the edge becomes a strip and the mesh keeps its size; edges that share vertices are bevelled as ONE run with mitered corners: \"bevel the top edges\" = select {mode: \"edges\", normal: \"top\"}; a cylinder's top rim = select {mode: \"edges\", border: \"top\"}), dissolve (remove an edge between two flat faces), slide {factor -1..1} (a loop along the edges either side), extrude {distance} (a border edge grows a strip), subdivide (a vertex at the middle), fill (close the hole the picked border edges ring), delete (the faces along them). Every mode: transform {scale: n or [x,y,z], rotate: {axis, angle in degrees}, offset [x,y,z], along: \"normals\" with distance, pivot: \"center\" (of the picked vertices, the default) | \"origin\" | [x,y,z]} moves the picked elements' vertices: scale, then rotate, then the shifts (\"pull the ring out\" = scale [1, 1.5, 1.5] on a loop around x). An op without its own select goes on with what the previous op left selected (after extrude / inset / move / flip / transform: the same faces; after a loop cut: the new band; after an edge extrude / slide / subdivide: the new edges), like Edit Mesh; otherwise the select is read again on the mesh as it is at that op (indices too). Call with ops: [] first to preview faces / vertices (index, normal, centre); with a select it answers picked: what the select picks as data ({count, summary, items (20; limit up to 100, from = the next page), more, next}, its bounds (local and world), area or length, and the closed loops and open chains its edges or rim form). An edit answers changed: the faces / vertices / triangles and the world bounds before and after; read that to check the result, and take a picture only when looks matter. Afterwards the object counts as hand-edited (set_geometry then needs force). One undo step per call, all or nothing: when an op fails, the ops before it are taken back and the mesh is as it was.",
+			"description": "Model an existing mesh like Edit Mesh does: run ops on a selection of its faces, edges or vertices. Face ops: extrude {distance}, inset {amount 0-1}, move {distance} along the normal, bevel {width, segments, profile}, subdivide (each quad into four, flat), subdivide_smooth {levels 1-3} (Catmull-Clark: rounds the picked faces off, an open border keeps its line; select all to smooth the whole mesh), bisect {point, normal, clear: inner|outer, fill} (cut the picked faces, or all of them, with a plane in the object's local coordinates (as the preview reports them); clear removes the side behind the normal (inner) or in front (outer), fill closes the cut), delete, flip, loop_cut {cuts 1-20, amount = where one cut sits 0-1} three ways: around: \"x\" | \"y\" | \"z\" = edge loops that go AROUND that axis of the object, through every picked quad whose edges run along it (no select = the whole mesh; \"three loop cuts around the arm\" = {op: \"loop_cut\", around: \"x\", cuts: 3} on an arm long in x), through: n = loops that cross edge number n and its ring, or neither = Edit Mesh's own Loop cut, which slices each quad of the loop through the picked quad across the way the loop runs (across = the other loop). The new band stays selected, and select {mode: \"edges\", newLoop: n} picks the n-th new loop (0 first, from the low end of the axis) for the next op, bridge {cuts 0-20, twist, invert} (two separate picked pieces joined by a tunnel), solidify {distance} (the picked surface gets a back that far in, - = out). Whole mesh, no select needed: symmetrize {axis x|y|z, keep + | -} (mirror one half onto the other), merge {distance} (vertices closer than that, default 0.001 m), recalc_normals (point every shell outward), triangulate, quads (pair triangles into quads). Vertex ops: weld (to their centre), move {offset [x,y,z]}, smooth {factor, iterations}, dissolve, bevel {width}, delete, connect (2 vertices), create_face (3-4 vertices). Edge ops (select mode \"edges\"): bevel {width in metres, segments 1-8, profile: 0 flat, about 0.3 round, - hollow} (a real edge bevel: the edge becomes a strip and the mesh keeps its size; edges that share vertices are bevelled as ONE run with mitered corners: \"bevel the top edges\" = select {mode: \"edges\", normal: \"top\"}; a cylinder's top rim = select {mode: \"edges\", border: \"top\"}), dissolve (remove an edge between two flat faces), slide {factor -1..1} (a loop along the edges either side), extrude {distance} (a border edge grows a strip), subdivide (a vertex at the middle), fill (close the hole the picked border edges ring), delete (the faces along them). Every mode: transform {scale: n or [x,y,z], rotate: {axis, angle in degrees}, offset [x,y,z], along: \"normals\" with distance, pivot: \"center\" (of the picked vertices, the default) | \"origin\" | [x,y,z]} moves the picked elements' vertices: scale, then rotate, then the shifts (\"pull the ring out\" = scale [1, 1.5, 1.5] on a loop around x). An op without its own select goes on with what the previous op left selected (after extrude / inset / move / flip / transform: the same faces; after a loop cut: the new band; after an edge extrude / slide / subdivide: the new edges), like Edit Mesh; otherwise the select is read again on the mesh as it is at that op (indices too). Call with ops: [] first to preview faces / vertices (index, normal, centre); with a select it answers picked: what the select picks as data ({count, summary, items (20; limit up to 100, from = the next page), more, next}, its bounds (local and world), area or length, and the closed loops and open chains its edges or rim form). An edit answers changed: the faces / vertices / triangles and the world bounds before and after; read that to check the result, and take a picture only when looks matter. Afterwards the object counts as hand-edited (set_geometry then needs force). One undo step per call, all or nothing: when an op fails, the ops before it are taken back and the mesh is as it was. summary: true (no ops) answers what the mesh is MADE OF as facts, no lists: counts, quads / triangles / n-gons, size, area, faces by direction with their area, closed edge loops and face rings (where each lies), open borders, loose vertices (on a neighbouring face's edge: that face was not cut), sharp edges, pieces, symmetry, parts by name, shading. Read it before and after a cut in place of the full preview or a picture; every edit's answer also carries changed (size, box and counts before and after).",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
 					"object": {
 						"type": "string",
 						"description": "the mesh uuid"
+					},
+					"summary": {
+						"type": "boolean"
 					},
 					"select": {
 						"type": "object",
@@ -2693,7 +2700,7 @@
 		{
 			"name": "check_shapes",
 			"title": "Check a build in words",
-			"description": "Check a build in words before you say it is done: which parts float (and how far above what), which are inside another object or under the floor, which have open edges or loose pieces, and each part's size against the scene's typical object and a person. uuids = the parts (default the selection, else the whole scene, at most 50). Names and counts only, capped at 10 per finding. Changes nothing.",
+			"description": "Check a build in words before you say it is done: which parts float (and how far above what), which are inside another object or under the floor, which have open edges or loose pieces, and each part's size against the scene's typical object and a person. uuids = the parts (default the selection, else the whole scene, at most 50). Names and counts only, capped at 10 per finding. rank: true = what looks wrong in the whole scene, worst first, each with its repair (apply fix with update_objects). Changes nothing.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -2702,7 +2709,19 @@
 						"items": {
 							"type": "string"
 						},
-						"description": "the parts to check (default the selection)"
+						"description": "the parts to check (default the selection); with rank: the things to judge (a part = its top-level thing), default the whole scene"
+					},
+					"rank": {
+						"type": "boolean",
+						"description": "the whole scene as ONE list ranked by severity (high, medium, low): floating, sunk into a floor, intersecting side by side, off-scale against a named real size or the scene; each finding with its repair, and fix = one update_objects for the page. Cameras, lights, text, measurements, paths and sensors are skipped; a group is one thing"
+					},
+					"limit": {
+						"type": "number",
+						"description": "rank: findings a page (20, at most 100)"
+					},
+					"from": {
+						"type": "number",
+						"description": "rank: the first finding of the page (an answer's next)"
 					}
 				}
 			},
@@ -6659,7 +6678,7 @@
 		{
 			"name": "probe",
 			"title": "Read the ground and water under a point",
-			"description": "Read what is UNDER a point, without changing anything: the height of the ground (a terrain, a floor, a table top, the ground plane) straight under an x/z, its surface normal and which object it is, and the water there (its still surface level and how deep it is). Use it before placing things \"on the ground\", \"on the beach\", \"on the water\" or along a slope: put an object's base at y, or a floating thing at water.surface. at: [x, z] for one point, points: [[x, z], …] (up to 64) for many (a row of posts, a path), ray: {from, dir, max} for the first thing a ray meets (what is in front of a door, under a lamp). Water bodies and trigger volumes are looked through unless include is \"all\". probe answers \"what is under this point\"; list_scene {near} answers \"which objects are around here\".",
+			"description": "Read what is UNDER a point, without changing anything: the height of the ground (a terrain, a floor, a table top, the ground plane) straight under an x/z, its surface normal and which object it is, and the water there (its still surface level and how deep it is). Use it before placing things \"on the ground\", \"on the beach\", \"on the water\" or along a slope: put an object's base at y, or a floating thing at water.surface. at: [x, z] for one point, points: [[x, z], …] (up to 64) for many (a row of posts, a path), ray: {from, dir, max} for the first thing a ray meets (what is in front of a door, under a lamp). Water bodies and trigger volumes are looked through unless include is \"all\". probe answers \"what is under this point\"; list_scene {near} answers \"which objects are around here\". RELATE and MEASURE, as numbers (no picture needed): relate: [a, b] = how a stands to b: relation (on, above, under, in front of, behind, left of, right of, against, overlapping, inside, around, sunk into, apart), distance, gap [x, y, z] between their boxes (below 0 = they overlap on that axis), clearance, a in b's own frame (inB {along, across, up} from b's centre, gapInB = the gap to b's faces), each one's size, up axis, tiltDeg and lies (flat / upright / tilted), and say = the sentence. b may be \"ground\" (is it flat on the ground, floating, sunk). relate: [a1, a2, …, b] (up to 16) = each against the LAST plus the row they make: straight, even, spacing, angleToB, sameGap. measure: [a, b] = distance, delta [x, y, z], level distance, pitchDeg / yawDeg of the line (two objects: also gap, clearance, turnDeg); a third thing = angleDeg at b; one object alone = its width / height / depth and its named points. A thing is an object uuid (or name), a point [x, y, z] or a NAMED POINT \"uuid:top\" (center, top, bottom, front, back, left, right, origin, or joined: \"uuid:top-front-left\"). Front is the object's own +Z, right its +X (your right as you face its front), top its side that is up; an object stands for its box.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -6716,6 +6735,12 @@
 							"from",
 							"dir"
 						]
+					},
+					"relate": {
+						"type": "array"
+					},
+					"measure": {
+						"type": "array"
 					},
 					"include": {
 						"type": "string",
@@ -9498,7 +9523,7 @@
 		{
 			"name": "screenshot",
 			"title": "Take a picture of the scene",
-			"description": "See the scene: a PNG of a clean frame (no gizmos, no people) from a temporary camera, never moving anyone's view. view: current | top | front | iso | focus | camera (focus needs uuid or uuids; camera looks through the scene camera uuid, its lens and framing); from = an angle or {yaw, pitch}; camera = a free {position, target}. 4:3 unless aspect says otherwise (current follows the person's window, or the framing of the scene camera they look through: where_are_users through). Answers with the camera it used and frame: the picture in words (what is in it by share, the background, what is under the camera, what was left out) for a client that cannot see images. A scene-wide iso / top / front shot frames the content, leaving out a sea or ground plane far bigger than the rest (subject: \"scene\" frames everything). postEffects: true draws the scene's post effects too; hud: true the game HUD on top; avatars: true keeps the people in (current keeps them unless false); bones: true draws the rigged models' skeletons, weights: \"<bone>\" paints how much each vertex follows that bone (both in that picture only). view uv + uuid = that one object's UV map instead, square: the slot's texture (or uv show grid: a labelled test grid) with its islands numbered as uv_islands numbers them, drawn on a canvas of its own, never the screen; the answer's uv says what is in it.\nCheck an edit by its answer (what changed, the numbers): take a screenshot when the look matters, not after every change.",
+			"description": "See the scene: a PNG of a clean frame (no gizmos, no people) from a temporary camera, never moving anyone's view. view: current | top | front | iso | focus | camera (focus needs uuid or uuids; camera looks through the scene camera uuid, its lens and framing); from = an angle or {yaw, pitch}; camera = a free {position, target}. 4:3 unless aspect says otherwise (current follows the person's window, or the framing of the scene camera they look through: where_are_users through). Answers with the camera it used and frame: the picture in words (what is in it by share, the background, what is under the camera, what was left out) for a client that cannot see images. A scene-wide iso / top / front shot frames the content, leaving out a sea or ground plane far bigger than the rest (subject: \"scene\" frames everything). postEffects: true draws the scene's post effects too; hud: true the game HUD on top; avatars: true keeps the people in (current keeps them unless false); bones: true draws the rigged models' skeletons, weights: \"<bone>\" paints how much each vertex follows that bone (both in that picture only). view uv + uuid = that one object's UV map instead, square: the slot's texture (or uv show grid: a labelled test grid) with its islands numbered as uv_islands numbers them, drawn on a canvas of its own, never the screen; the answer's uv says what is in it. Picture fallbacks, for when the numbers leave a doubt (an edit's changed, probe relate / measure and edit_mesh summary come first): shading: \"wireframe\" = the edges, not the surfaces; projection: \"ortho\" = no perspective (a row reads as straight); dims: true = the subject's width / height / depth drawn on its box and answered as dims; selection: true = what is selected outlined (this tab's selection, what other people hold, an Edit Mesh pick) and answered as selection; only: true = just the subject in the frame, or only: [uuids].\nCheck an edit by its answer's `changed` (the numbers): take a screenshot when the look matters, not after every change.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -9634,6 +9659,24 @@
 								]
 							}
 						}
+					},
+					"shading": {
+						"type": "string"
+					},
+					"projection": {
+						"type": "string"
+					},
+					"dims": {
+						"type": "boolean"
+					},
+					"selection": {
+						"type": "boolean"
+					},
+					"only": {
+						"type": [
+							"boolean",
+							"array"
+						]
 					},
 					"hud": {
 						"type": "boolean",
@@ -9981,7 +10024,7 @@
 			{
 				"name": "create_objects",
 				"title": "Add objects",
-				"description": "Create one or more primitives, lights, empty groups, decals or cameras (kind camera) in a single call; returns the new uuids. Ground is the y=0 plane; place objects so they rest ON it (a box of height h sits at y=h/2). To copy an existing object instead (a row of fence posts), pass from: its uuid, count, offset [x,y,z]. lookAt turns an object so its front (local +Z) faces a point or another object. A decal (kind decal) is an image projected onto the object `on`. All of it: what_can_you_do {\"tool\": \"create_objects\"}.\nThis may be a VOICE conversation: answer in one or two short spoken sentences and say what changed in plain words (\"Added three trees by the fire\"). Never read out uuids, lists of numbers or JSON.\nCall list_scene before editing so you use real uuids; batch many objects into one call.\nFor \"in front of me\", call where_are_users and build at the spots it gives, facing the person (face_user: true). For \"here\" or \"this\", build at the person's latest ping: at: {ping: \"latest\"}; ask them to ping (Ctrl+Alt+click, or Ping in the menu) if they have none.",
+				"description": "Create one or more primitives, lights, empty groups, decals or cameras (kind camera) in a single call; returns the new uuids. Ground is the y=0 plane; place objects so they rest ON it (a box of height h sits at y=h/2). To copy an existing object instead (a row of fence posts), pass from: its uuid, count, offset [x,y,z]. lookAt turns an object so its front (local +Z) faces a point or another object. A decal (kind decal) is an image projected onto the object `on`. kind measurement: points ([x,y,z] or \"uuid:top\") = a dimension line for the person. All of it: what_can_you_do {\"tool\": \"create_objects\"}.\nThis may be a VOICE conversation: answer in one or two short spoken sentences and say what changed in plain words (\"Added three trees by the fire\"). Never read out uuids, lists of numbers or JSON.\nCall list_scene before editing so you use real uuids; batch many objects into one call.\nFor \"in front of me\", call where_are_users and build at the spots it gives, facing the person (face_user: true). For \"here\" or \"this\", build at the person's latest ping: at: {ping: \"latest\"}; ask them to ping (Ctrl+Alt+click, or Ping in the menu) if they have none.",
 				"inputSchema": {
 					"type": "object",
 					"properties": {
@@ -10018,8 +10061,12 @@
 											"light",
 											"group",
 											"decal",
-											"camera"
+											"camera",
+											"measurement"
 										]
+									},
+									"points": {
+										"type": "array"
 									},
 									"orthographic": {
 										"description": "kind=camera: an orthographic camera (default perspective)…"
@@ -11135,6 +11182,7 @@
 								"object": {
 									"description": "the mesh uuid"
 								},
+								"summary": {},
 								"select": {
 									"type": "object",
 									"description": "which part of the mesh, in its OWN (local) space…",
@@ -11340,7 +11388,7 @@
 							"required": [
 								"object"
 							],
-							"description": "Model a mesh like Edit Mesh: ops on selected faces, edges or vertices; the whole-mesh ops (symmetrize, merge, recalc_normals, triangulate, quads) need none. select takes words too: loop, ring, border (\"top\" = the rim of the top faces), grow, shrink, invert, linked, island, world {box}, like. Edges: bevel {width}, dissolve, slide, extrude, fill. transform {scale, rotate {axis, angle}, offset, along, pivot} moves the pick. loop_cut {around: \"x\", cuts} = loops around that axis. An op without its own select goes on with what the previous op left selected. ops: [] previews; a select answers picked, an edit changed."
+							"description": "Model a mesh like Edit Mesh: ops on selected faces, edges or vertices; the whole-mesh ops (symmetrize, merge, recalc_normals, triangulate, quads) need none. select takes words too: loop, ring, border (\"top\" = the rim of the top faces), grow, shrink, invert, linked, island, world {box}, like. Edges: bevel {width}, dissolve, slide, extrude, fill. transform {scale, rotate {axis, angle}, offset, along, pivot} moves the pick. loop_cut {around: \"x\", cuts} = loops around that axis. An op without its own select goes on with what the previous op left selected. ops: [] previews; a select answers picked, an edit changed; summary: true = the mesh as facts."
 						},
 						"update": {
 							"type": "object",
@@ -11496,9 +11544,12 @@
 							"properties": {
 								"uuids": {
 									"type": "array"
-								}
+								},
+								"rank": {},
+								"limit": {},
+								"from": {}
 							},
-							"description": "A build in words: what floats (above what), what is inside another object, open edges, size against the scene. Names and counts only."
+							"description": "A build in words: what floats (above what), what is inside another object, open edges, size against the scene. rank: true = the whole scene ranked worst first (floating, sunk, intersecting, off-scale), a repair each and one update_objects for all."
 						},
 						"bones": {
 							"type": "object",
@@ -13376,7 +13427,7 @@
 			{
 				"name": "probe",
 				"title": "Read the ground and water under a point",
-				"description": "Read what is UNDER a point, without changing anything: the height of the ground straight under an x/z (a terrain, a floor, a table top), its surface normal and which object it is, and the water there (surface level, depth). Use it before placing things \"on the ground\", \"on the water\" or along a slope. at: [x, z] for one point, points: [[x, z], …] (up to 64) for many, ray: {from, dir, max} for the first thing a ray meets. list_scene {near} answers \"which objects are around here\". All of it: what_can_you_do {\"tool\": \"probe\"}.",
+				"description": "Read what is UNDER a point, without changing anything: the height of the ground straight under an x/z (a terrain, a floor, a table top), its surface normal and which object it is, and the water there (surface level, depth). Use it before placing things \"on the ground\", \"on the water\" or along a slope. at: [x, z] for one point, points: [[x, z], …] (up to 64) for many, ray: {from, dir, max} for the first thing a ray meets. relate: [a, b] = how a stands to b (or \"ground\"), measure: [a, b] = distance; each a uuid, [x, y, z] or \"uuid:top\". list_scene {near} answers \"which objects are around here\". All of it: what_can_you_do {\"tool\": \"probe\"}.",
 				"inputSchema": {
 					"type": "object",
 					"properties": {
@@ -13411,6 +13462,12 @@
 								"from",
 								"dir"
 							]
+						},
+						"relate": {
+							"type": "array"
+						},
+						"measure": {
+							"type": "array"
 						},
 						"include": {
 							"enum": [
@@ -14837,7 +14894,7 @@
 			{
 				"name": "screenshot",
 				"title": "Take a picture of the scene",
-				"description": "See the scene: a PNG of a clean frame (no gizmos, no people) from a temporary camera, never moving anyone's view. view: current | top | front | iso | focus | camera (focus needs uuid or uuids; camera looks through the scene camera uuid); from = an angle or {yaw, pitch}; camera = a free {position, target}. Answers with the camera it used and frame: the picture in words, for a client that cannot see images. postEffects: true draws the scene's post effects too; hud: true the game HUD on top; avatars: true keeps the people in. view uv + uuid = one object's UV map instead (uv {slot, show: texture | grid}), islands numbered as set_look uv_islands numbers them; never the screen. All of it: what_can_you_do {\"tool\": \"screenshot\"}.\nCheck an edit by its answer (what changed, the numbers): take a screenshot when the look matters, not after every change.",
+				"description": "See the scene: a PNG of a clean frame (no gizmos, no people) from a temporary camera, never moving anyone's view. view: current | top | front | iso | focus | camera (focus needs uuid or uuids; camera looks through the scene camera uuid); from = an angle or {yaw, pitch}; camera = a free {position, target}. Answers with the camera it used and frame: the picture in words, for a client that cannot see images. postEffects: true draws the scene's post effects too; hud: true the game HUD on top; avatars: true keeps the people in. view uv + uuid = one object's UV map instead (uv {slot, show: texture | grid}), islands numbered as set_look uv_islands numbers them; never the screen. If in doubt: shading \"wireframe\", projection \"ortho\", dims, selection, only. All of it: what_can_you_do {\"tool\": \"screenshot\"}.\nCheck an edit by its answer's `changed` (the numbers): take a screenshot when the look matters, not after every change.",
 				"inputSchema": {
 					"type": "object",
 					"properties": {
@@ -14949,6 +15006,16 @@
 									]
 								}
 							}
+						},
+						"shading": {},
+						"projection": {},
+						"dims": {},
+						"selection": {},
+						"only": {
+							"type": [
+								"boolean",
+								"array"
+							]
 						},
 						"hud": {
 							"description": "true = draw the game HUD this screen shows on top (score, timer, menus), laid out as on screen"

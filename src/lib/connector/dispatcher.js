@@ -71,6 +71,13 @@ export const BRIDGE_SCHEMAS = /** @type {Record<string, any>} */ ({
 			bones: { type: 'boolean', description: 'Rig skeletons on top. True = draw the skeletons of the rigged models in the frame on top of them, in this picture only (left side cyan, right orange, the middle yellow); the answer\'s rig.bones counts them' },
 			weights: { type: 'string', description: 'A bone: paint its skin weights. Give a bone name (rig list names them): every mesh skinned to that bone is painted by how much it follows it, blue 0 to red 1, in this picture only; the answer\'s rig.weights names the meshes and how many vertices follow it. Frame the model: view focus with its uuid' },
 			avatars: { type: 'boolean', description: 'true = keep the people (avatars, an agent\'s camera marker) in the frame; default leaves them out, except view current' },
+			// 110 (110-data-eyes): picture fallbacks, for when the numbers (changed, probe relate / measure, edit_mesh summary) leave a doubt
+			// (no field text: the listing's 600 bytes; bridgeHelp.js says each)
+			shading: { type: 'string' },
+			projection: { type: 'string' },
+			dims: { type: 'boolean' },
+			selection: { type: 'boolean' },
+			only: { type: ['boolean', 'array'] },
 			postEffects: {
 				type: 'boolean',
 				description:
@@ -366,7 +373,7 @@ export function createDispatcher(deps) {
 		const { view, uuid, uuids, from, camera, aspect, zoom, margin, subject } = args;
 		const postEffects = args.postEffects === true ? true : undefined;
 		// mcp-diorama2 (26): the HUD on top, and whether the people stay in the frame
-		const extra = { ...(args.hud === true ? { hud: true } : {}), ...(typeof args.avatars === 'boolean' ? { avatars: args.avatars } : {}), ...(args.uv && typeof args.uv === 'object' ? { uv: args.uv } : {}), ...(args.bones === true ? { bones: true } : {}), ...(typeof args.weights === 'string' && args.weights.trim() ? { weights: args.weights.trim().slice(0, 120) } : {}) };
+		const extra = { ...(args.hud === true ? { hud: true } : {}), ...(typeof args.avatars === 'boolean' ? { avatars: args.avatars } : {}), ...(args.uv && typeof args.uv === 'object' ? { uv: args.uv } : {}), ...(args.bones === true ? { bones: true } : {}), ...(typeof args.weights === 'string' && args.weights.trim() ? { weights: args.weights.trim().slice(0, 120) } : {}), ...(args.shading !== undefined ? { shading: args.shading } : {}), ...(args.projection !== undefined ? { projection: args.projection } : {}), ...(args.dims === true ? { dims: true } : {}), ...(args.selection === true ? { selection: true } : {}), ...(args.only !== undefined ? { only: args.only } : {}) };
 		const url = await deps.agent.screenshot({ view, uuid, uuids, from, camera, aspect, zoom, margin, subject, size, ...(postEffects ? { postEffects } : {}), ...extra });
 		const used = deps.agent.lastShot?.();
 		const fresh = used && used.at >= asked ? used : null;
@@ -380,7 +387,7 @@ export function createDispatcher(deps) {
 		const post = postEffects && fresh?.postEffects ? { postEffects: fresh.postEffects, ...(fresh.reason ? { reason: fresh.reason } : {}), ...(fresh.detail ? { detail: fresh.detail } : {}), ...(fresh.how ? { how: fresh.how } : {}) } : {};
 		// 108 V1: the UV view answers what is in it (no camera: nothing was looked at in 3D)
 		if (fresh?.uv) return { result: { ...shot, uv: fresh.uv } };
-		return { result: fresh ? { ...shot, ...post, camera: { position: fresh.position, target: fresh.target, fov: fresh.fov, zoom: fresh.zoom, view: fresh.view, subject: fresh.subject }, ...(fresh.frame ? { frame: fresh.frame } : {}), ...(fresh.hud ? { hud: fresh.hud } : {}), ...(fresh.rig ? { rig: fresh.rig } : {}) } : shot };
+		return { result: fresh ? { ...shot, ...post, camera: { position: fresh.position, target: fresh.target, fov: fresh.fov, zoom: fresh.zoom, view: fresh.view, subject: fresh.subject, ...(fresh.projection ? { projection: fresh.projection, orthoHeight: fresh.orthoHeight } : {}), ...(fresh.shading ? { shading: fresh.shading } : {}), ...(fresh.only ? { only: fresh.only } : {}) }, ...(fresh.dims ? { dims: fresh.dims } : {}), ...(fresh.selection ? { selection: fresh.selection } : {}), ...(fresh.frame ? { frame: fresh.frame } : {}), ...(fresh.hud ? { hud: fresh.hud } : {}), ...(fresh.rig ? { rig: fresh.rig } : {}) } : shot };
 	}
 
 	/** @param {string} id @param {any} args @param {string | null} connection the call's own app (its grant id) */

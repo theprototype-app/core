@@ -59,7 +59,7 @@ check('every instruction line is in some tool description (built catalog)', guid
 // 110 (listing-diet): data first. Before, these two checks held "Take a screenshot after each change to check your work."
 // on every edit tool and off every read tool; now they hold that NO tool says it, and that the one data-first line sits on
 // the screenshot tool only (it is about when to take a picture).
-const SHOT_LINE = 'Check an edit by its answer (what changed, the numbers): take a screenshot when the look matters, not after every change.';
+const SHOT_LINE = 'Check an edit by its answer\'s `changed` (the numbers): take a screenshot when the look matters, not after every change.';
 check('no tool says to take a screenshot after each change', c.tools.length > 0 && c.tools.every((t) => !/screenshot after each change/i.test(t.description)));
 check('the data-first line is on the screenshot tool and on no other', c.tools.filter((t) => t.description.includes(SHOT_LINE)).map((t) => t.name).join() === 'screenshot' && c.instructions.includes(SHOT_LINE));
 check('status says to call it first and carries the voice rules', /Call status first/.test(c.tools.find((t) => t.name === 'status').description) && /VOICE/.test(c.tools.find((t) => t.name === 'status').description));

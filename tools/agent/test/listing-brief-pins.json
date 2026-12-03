@@ -4,8 +4,8 @@
 		"brief": "04b5909d4945"
 	},
 	"screenshot": {
-		"description": "486466faef6c",
-		"brief": "09f38ee873de"
+		"description": "07683d537ad3",
+		"brief": "ebe39d71be66"
 	},
 	"where_are_users": {
 		"description": "c9ed12f1e01b",
@@ -16,16 +16,16 @@
 		"brief": "38f6c07c366b"
 	},
 	"create_objects": {
-		"description": "6ad1ab2716ba",
-		"brief": "527af861dce8"
+		"description": "79a5d43d26b3",
+		"brief": "d235243e3997"
 	},
 	"update_objects": {
 		"description": "9c7009db3268",
 		"brief": "2fea0b11a2c7"
 	},
 	"probe": {
-		"description": "28e8046d664a",
-		"brief": "41e6c37ef442"
+		"description": "a77f159c71ba",
+		"brief": "a236e864587a"
 	},
 	"rig": {
 		"description": "e355d10881d9",
@@ -88,8 +88,8 @@
 		"brief": "ab14c67b4e66"
 	},
 	"edit_mesh": {
-		"description": "df637aaa73ff",
-		"brief": "bc138f81fe2d"
+		"description": "3682001e1dc9",
+		"brief": "b14c5f439996"
 	},
 	"align_objects": {
 		"description": "7ea22a99fd2e",
@@ -104,8 +104,8 @@
 		"brief": "c23969c87244"
 	},
 	"check_shapes": {
-		"description": "30502b0f30ec",
-		"brief": "d368abd800a4"
+		"description": "33a05653229c",
+		"brief": "56eb62644686"
 	},
 	"create_bones": {
 		"description": "4706cdc1ae6d",

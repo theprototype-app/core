@@ -11,7 +11,7 @@ const { cards, peersStore, hostStore, writable } = await vi.hoisted(async () => 
 	return {
 		writable,
 		/** the cards shown, with their buttons */
-		cards: /** @type {{text: string, actions: {label: string, action: () => void}[]}[]} */ ([]),
+		cards: /** @type {{id?: string, withdrawn?: boolean, text: string, actions: {label: string, action: () => void}[]}[]} */ ([]),
 		peersStore: writable(/** @type {any} */ (null)),
 		hostStore: writable(/** @type {string | null} */ (null))
 	};
@@ -19,7 +19,9 @@ const { cards, peersStore, hostStore, writable } = await vi.hoisted(async () => 
 vi.mock('../../src/stores/appStore.js', () => ({
 	peers: peersStore,
 	userdata: writable([['GUEST', 'Ana']]),
-	showToast: (/** @type {string} */ text, /** @type {any[]} */ actions) => cards.push({ text, actions: actions ?? [] })
+	// decision-toasts-sweep-2: the gate's prompt is a sticky ask now (same card capture)
+	showAskToast: (/** @type {string} */ id, /** @type {string} */ text, /** @type {any[]} */ actions) => cards.push({ id, text, actions: actions ?? [] }),
+	withdrawAskToast: (/** @type {string} */ id) => cards.forEach((c) => c.id === id && (c.withdrawn = true))
 }));
 vi.mock('$lib/cloudHooks', () => ({ rolesInfo: writable(null) }));
 vi.mock('$lib/connectionState', () => ({ sessionHost: hostStore }));
@@ -32,6 +34,7 @@ import { lookKindOf, askKey, LOOK_GRANT_KINDS, LOOK_KIND_WORDS, LOOK_KIND_OF_TOO
 import * as grants from '../../src/lib/ai/showGrants.js';
 import { safeStorage } from '../../src/lib/safeStorage';
 import { gateScenewide, handleConfirmRelay, setConnectorCallProbe, openQuestions } from '../../src/lib/agent/confirmGate.js';
+import { CONFIRM_TTL_MS } from '../../src/lib/agent/confirmCore.js';
 
 const press = (/** @type {string} */ label) => {
 	const card = cards[cards.length - 1];
@@ -111,6 +114,32 @@ describe('the gate, in the person’s own tab (the connector)', () => {
 		t++;
 		hostStore.set(null);
 		setConnectorCallProbe(() => true);
+	});
+	it('decision-toasts-sweep-2 (claude:9 row 1): a sticky ask, withdrawn a second before the wait ends; a late press allows nothing', async () => {
+		vi.useFakeTimers();
+		try {
+			const asked = await gateScenewide('set_sky', A({ preset: 'dawn' }), change());
+			const card = cards[cards.length - 1];
+			expect(card.id).toMatch(/^agent-confirm:/);
+			vi.advanceTimersByTime(CONFIRM_TTL_MS - 1001);
+			expect(card.withdrawn).toBeUndefined(); // still up: it waits as long as the asker does
+			vi.advanceTimersByTime(1);
+			expect(card.withdrawn).toBe(true);
+			// a stale press (the bell, a card still painted) after the withdrawal answers nothing
+			card.actions.find((a) => a.label === 'Allow')?.action();
+			vi.advanceTimersByTime(2000);
+			const r = await gateScenewide('set_sky', { confirmId: asked.confirmId }, change());
+			expect(r.expired).toBe(true);
+			expect(applied).toBe(0);
+			// and a press inside the wait still counts once, the second press nothing
+			const b = await gateScenewide('set_sky', A({ preset: 'noon' }), change());
+			const two = cards[cards.length - 1];
+			two.actions.find((a) => a.label === 'Deny')?.action();
+			two.actions.find((a) => a.label === 'Allow')?.action();
+			expect((await gateScenewide('set_sky', { confirmId: b.confirmId }, change())).denied).toBe(true);
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 	it('a call asks with four buttons; no argument the app sends answers it', async () => {
 		const asked = await gateScenewide('set_sky', A({ preset: 'sunset' }), change());

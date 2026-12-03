@@ -162,8 +162,27 @@ h.run(async () => {
 		const pill2 = await rectOf(page, '#gizmo-chip-pill');
 		await select(page, box1);
 		const pill3 = await rectOf(page, '#gizmo-chip-pill');
-		const same = (a, b) => !!a && !!b && Math.abs(a.x - b.x) < 1.5 && Math.abs(a.y - b.y) < 1.5;
-		h.check(same(pill, pill2) && same(pill, pill3), `${L}.4 the pill stays put across selections (${JSON.stringify([pill, pill2, pill3].map((r) => r && [Math.round(r.x), Math.round(r.y)]))})`);
+		const gizmoOf = () =>
+			page.evaluate(async () => {
+				let at;
+				(await window.__tp.test.v1.gizmoOrientation).gizmoChipAt.subscribe((v) => (at = v))();
+				return at ?? null;
+			});
+		const g3 = await gizmoOf();
+		// claude:9 ruling r5: a selection LOW on screen (its gizmo on the dock line): the pill keeps its height and slides
+		// sideways; the gizmo is never covered
+		const box3 = await newBox(page, [0, 0.5, 3.2]);
+		await select(page, box3);
+		await page.waitForTimeout(800);
+		const pill4 = await rectOf(page, '#gizmo-chip-pill');
+		const g4 = await gizmoOf();
+		/** does the pill cross the gizmo's handles? */
+		const covers = (r, g) => !!r && !!g && r.right > g.x - g.reach && r.left < g.x + g.reach && r.bottom > g.y - g.reach && r.top < g.y + g.reach;
+		const sameY = (a, b) => !!a && !!b && Math.abs(a.y - b.y) < 1.5;
+		const same = (a, b) => sameY(a, b) && Math.abs(a.x - b.x) < 1.5;
+		const onLine = !!g4 && !!pill && g4.y + g4.reach > pill.top && g4.y - g4.reach < pill.bottom;
+		h.check(same(pill, pill2) && same(pill, pill3) && sameY(pill, pill4) && !covers(pill3, g3) && !covers(pill4, g4), `${L}.4 the pill keeps its height across selections (one low on screen) and never covers the gizmo (${JSON.stringify({ at: [pill, pill2, pill3, pill4].map((r) => r && [Math.round(r.x), Math.round(r.y)]), low: g4 && [g4.x, g4.y, g4.reach], onLine })})`);
+		await select(page, box1);
 		// C7.5 Always open: one tap locks from the row, and it stays open
 		await setChips(page, 'open', 'C');
 		await page.waitForTimeout(500);
@@ -191,8 +210,14 @@ h.run(async () => {
 		const underLine = seen.filter((s) => hits(s.line, s.box)).length;
 		const hidden = seen.length > 0 && seen.every((s) => !s.cs.pill && !s.cs.row);
 		const atDock = seen.length > 0 && seen.every((s) => s.line && hits(s.line, { left: 0, right: vp.width, top: pill.top - 30, bottom: pill.bottom + 30 }));
-		const back = (await chipsState(page)).pill;
-		h.check(!!mv && hidden && back, `${L}.6 the pill stands down for the drag and comes back at release (${JSON.stringify({ hidden, back, n: seen.length })})`);
+		// the pill is re-seated on the next frames after the release (the gizmo's chip spot is re-measured per frame)
+		let back = false;
+		for (let i = 0; i < 20 && !back; i++) {
+			back = (await chipsState(page)).pill;
+			if (!back) await page.waitForTimeout(100);
+		}
+		const endBox = await boxOnScreen(page, box1);
+		h.check(!!mv && hidden && back, `${L}.6 the pill stands down for the drag and comes back at release (${JSON.stringify({ hidden, back, n: seen.length, endBox: endBox && [Math.round(endBox.left), Math.round(endBox.top)] })})`);
 		h.check(!!mv && atDock, `${L}.7 (a) the readout takes the pill's dock for the drag (${JSON.stringify(seen.map((s) => s.line && Math.round(s.line.top)))} vs pill top ${Math.round(pill?.top ?? -1)})`);
 		h.check(!!mv && Math.abs(after.p[0] - before.p[0]) < 1e-3 && Math.abs(after.p[2] - before.p[2]) < 1e-3 && (part !== 'phone' || dy >= 3.5) && underLine === 0, `${L}.8 (a) a Y climb of ${dy.toFixed(2)} m never puts the box under the readout (${underLine} of ${seen.length} samples; d ${fmt(after.p.map((v, i) => v - before.p[i]))})`);
 
@@ -207,8 +232,11 @@ h.run(async () => {
 			await page.waitForTimeout(500);
 			const lp2 = await rectOf(page, '#gizmo-lock-pill');
 			if (lp2) await tap(lp2);
+			await page.waitForTimeout(150);
 			const z2 = await rectOf(page, '#gizmo-axis-chips [data-axis="Z"]');
 			if (z2) await tap(z2);
+			await page.waitForTimeout(150);
+			const tapDiag = { lp2: lp2 && [Math.round(lp2.left), Math.round(lp2.top)], z2: z2 && [Math.round(z2.left), Math.round(z2.top)], cs: await chipsState(page), lock: await lockOf(page) };
 			const dimmed = await page.evaluate(() => {
 				let tc;
 				window.__tp.test.v1.TControls.subscribe((v) => (tc = v))();
@@ -216,7 +244,7 @@ h.run(async () => {
 				const op = (axis) => tc._face.handles.find((x) => x.kind === 'arrows' && x.axis === axis)?.meshes[0].material.opacity ?? null;
 				return { X: op('X'), Z: op('Z'), lock: tc.axisLock };
 			});
-			h.check(dimmed.lock === 'Z' && dimmed.X != null && dimmed.Z != null && dimmed.X < dimmed.Z * 0.5, `${L2}.1 Z locked: the X arrow is dimmed, the Z arrow is not (${JSON.stringify(dimmed)})`);
+			h.check(dimmed.lock === 'Z' && dimmed.X != null && dimmed.Z != null && dimmed.X < dimmed.Z * 0.5, `${L2}.1 Z locked: the X arrow is dimmed, the Z arrow is not (${JSON.stringify({ ...dimmed, tapDiag })})`);
 			const xA = await page.evaluate(async () => {
 				let tc;
 				window.__tp.test.v1.TControls.subscribe((v) => (tc = v))();

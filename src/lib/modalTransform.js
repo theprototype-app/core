@@ -27,7 +27,7 @@ import { hasOrigin, originWorld } from './objectOrigin';
 import { canEditObject } from './objectPermissions';
 import { captureAutoKey, playheadOf } from './animationPreview';
 import { reseatPivot } from './multiTransform';
-import { framesAligned, SCALE_NEEDS_DEFORM, gizmoAxisLock, gizmoReadoutOn, axisChipsOnScreen, chipDockY } from './gizmo/gizmoOrientation.js';
+import { framesAligned, SCALE_NEEDS_DEFORM, gizmoAxisLock, gizmoReadoutOn, axisChipsOnScreen, chipDock } from './gizmo/gizmoOrientation.js';
 import { getItem as safeGet, setItem as safeSet } from './safeStorage.js';
 import { bindingOf, comboOf } from './shortcuts';
 import { pointerAt } from './pointerAt';
@@ -60,7 +60,7 @@ const st = {
 	local: false,
 	/** the resize rule's note was shown for this gesture */ scaleNoted: false,
 	/** the locks came from the axis chips (a bar / strip press-drag), not from keys */ chipSeed: false,
-	/** ruling (a): the chips' fixed spot on a coarse pointer, asked once per gesture (the readout takes it) @type {number|null} */ dockY: null,
+	/** ruling (a): the chips' fixed line on a coarse pointer, asked once per gesture (the readout takes it) @type {{x: number, y: number, aside: string}|null} */ dock: null,
 	/** 'Let go to keep' on this press-drag (the first three per device, 1.92 C4) */ letGoHint: false,
 	pivot: new THREE.Vector3(),
 	/** @type {HTMLElement|null} */ line: null,
@@ -707,7 +707,7 @@ function showLine() {
 	}
 	// 1.92 C4: where the chips row stands as the gesture starts (measured before it stands down): the line goes just above
 	if (!get(gizmoReadoutOn)) {
-		st.dockY = null; // asked once per gesture, as the line first places (ruling (a))
+		st.dock = null; // asked once per gesture, as the line first places (ruling (a))
 		gizmoReadoutOn.set(true);
 	}
 	document.body.appendChild(st.line);
@@ -739,7 +739,8 @@ function placeLine() {
 	// 1.92 C4 (owner picture 2: the line sat under the header pill): just above the gizmo's chips row when it is on
 	// screen as the gesture began (it stands down meanwhile), else at the bottom on a touch screen (then stepped clear of the bars below); the top stays a mouse's
 	// 1.92 ruling (a), claude:9 3 Dec: the readout never stands on or beside the object. On a coarse pointer it takes the
-	// chips' fixed spot above the bottom bar (chipDockY; the pill is hidden for the drag); a mouse: under the gizmo (r4)
+	// chips' fixed line above the bottom bar (chipDock, slid off the gizmo as the pill is; the pill is hidden for the
+	// drag); a mouse: under the gizmo (r4)
 	el.style.left = '50%';
 	const h0 = el.getBoundingClientRect().height || 24;
 	if (!coarsePointer()) {
@@ -749,8 +750,9 @@ function placeLine() {
 		el.style.top = Math.round(innerHeight - h0 - 8) + 'px'; // the gizmo off screen: the bottom centre, never the top
 	} else {
 		const w0 = el.getBoundingClientRect().width || 200;
-		const dock = st.dockY ?? (st.dockY = chipDockY(w0, Math.max(h0, 44), gizmoScreen()));
-		el.style.top = Math.round(dock != null ? dock - h0 / 2 : innerHeight - h0 - 8) + 'px';
+		const dock = st.dock ?? (st.dock = chipDock(w0, Math.max(h0, 44), gizmoScreen()));
+		el.style.top = Math.round(dock != null ? dock.y - h0 / 2 : innerHeight - h0 - 8) + 'px';
+		if (dock?.aside) el.style.left = dock.x + 'px';
 	}
 	/** @param {DOMRect} a @param {DOMRect} b */
 	const hits = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;

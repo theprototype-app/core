@@ -15,7 +15,7 @@
 	// plane in the orientation in force (faces.js lockHit) and draws a long line through the object for an
 	// axis; the same chip again = free, which is the default. Seated like the chip: next to it, on a spot
 	// that shows the viewport, else not drawn.
-	import { gizmoOrientation, gizmoChipAt, gizmoFace, gizmoFacePicking, gizmoFrameTurning, gizmoAxisLock, AXIS_LOCKS, ORIENTATION_LABEL, gizmoReadoutOn, chipDockY } from '$lib/gizmo/gizmoOrientation.js';
+	import { gizmoOrientation, gizmoChipAt, gizmoFace, gizmoFacePicking, gizmoFrameTurning, gizmoAxisLock, AXIS_LOCKS, ORIENTATION_LABEL, gizmoReadoutOn, chipDock } from '$lib/gizmo/gizmoOrientation.js';
 	import { activeGizmoStyle, gizmoChips } from '$lib/gizmo/gizmoPrefs.js';
 	import { coarsePointer } from '$lib/inputDevice.js';
 	import { get } from 'svelte/store';
@@ -73,10 +73,11 @@
 	const chipsMode = $derived($gizmoChips);
 	let unfolded = $state(false);
 	const rowWanted = $derived(chipsMode === 'open' || (chipsMode === 'compact' && unfolded));
-	/** on a coarse pointer the chips sit at ONE fixed spot above the bottom bar (chipDockY), never on the object */
+	/** on a coarse pointer the chips sit on ONE fixed line above the bottom bar (chipDock), never on the object */
 	const coarse = coarsePointer();
-	/** the dock's centre y (coarse pointer), asked again with the layout @type {number | null} */
-	let dockY = null;
+	/** the dock's centre (coarse pointer): one fixed line, slid sideways off the gizmo; asked again with the layout
+	 * @type {{x: number, y: number} | null} */
+	let dock = null;
 	/** where the row sits from the chip (px down; 0 = no row). A plain mirror: the effect that seats the chip
 	 * writes `rowSpot` and must not also read it */
 	let rowDy = 0;
@@ -162,15 +163,17 @@
 		if (coarse) {
 			// the dock: the pill alone (44 px), or the orientation chip over the row (2 x 44 px)
 			const open = rowWanted;
-			if (ask || dockY == null || !seated) dockY = chipDockY(open ? ROW.w : 200, open ? 92 : 44, at);
-			if (dockY != null) {
-				const x = Math.round(window.innerWidth / 2);
+			// the pill's own width (it reads 'Local · Axis' or longer), else a budget
+			const pillW = Math.ceil(document.getElementById('gizmo-chip-pill')?.getBoundingClientRect().width || 200);
+			if (ask || dock == null || !seated) dock = chipDock(open ? ROW.w : pillW, open ? 92 : 44, at);
+			if (dock != null) {
+				const { x, y: dockY } = dock;
 				seated = true;
 				spot = { x, y: open ? dockY - 23 : dockY };
 				rowSpot = open ? { x, y: dockY + 23 } : null;
 				return;
 			}
-			// no free band off the gizmo (a panel over the screen's foot): beside the gizmo, as with a mouse, so a lock
+			// no free line, nor a spot beside or over the gizmo (a panel over the screen's foot): beside the gizmo, as with a mouse, so a lock
 			// stays on screen (a lock not on screen is cleared)
 		}
 		rowAsk = ask || !seated;

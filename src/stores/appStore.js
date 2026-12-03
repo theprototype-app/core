@@ -4,7 +4,7 @@ import { notifyOn } from '../lib/notifyPrefs';
 import { mentionsIn, mergeChat } from '../lib/chatTokens'; // 37 R15 (a zero-import leaf)
 import { migrateChatKeys } from '../lib/chat/chatKeys.js'; // uir-chat (a zero-import leaf)
 import { queuePlayNotice, dropPlayNotice, apiSource, apiSourceLine } from '../lib/play/playNotices.js'; // mac-play-notices (a svelte/store leaf)
-import { apiOfferKind } from '../lib/agent/offerKinds.js'; // a zero-import leaf
+import { apiOfferKind, answerableOfferKind } from '../lib/agent/offerKinds.js'; // a zero-import leaf
 import { keyText } from '../lib/keyLabel.js'; // mac-shortcut-labels (a zero-import leaf): "Ctrl+Z" reads "Cmd+Z" on a Mac
 
 /** @type {import('svelte/store').Writable<any>} */
@@ -1047,8 +1047,9 @@ export function dismissToastById(id) {
 // toast closes itself after 15 s (Toasts.svelte autoDismiss), which left the waiting side with nobody able to answer
 // (#768-3, the session proposal). An ask is one STICKY card per ask id (a second ask under the same id replaces it in
 // place) whose buttons also stay on its notification-history entry; only the answer (a press in either place) or the
-// asking side's withdrawal (withdrawAskToast) takes it away. The row carries `ask: true`: it is never an agent offer
-// (agents do not answer it; tpAgent passes it on as a notice). tests/unit/decisionToasts.test.js keeps every ask on it.
+// asking side's withdrawal (withdrawAskToast) takes it away. The row carries `ask: true`: it is a person's, never an
+// agent offer (tpAgent passes it on as a notice), unless the call names an explicit kind (`offer`) that offerKinds.js
+// lists and tests/unit/decisionToasts.test.js allows (claude:9, #776 follow-up). That test keeps every ask on it.
 /** @type {Map<string, string>} ask id -> its notification-history entry id */
 const askEntries = new Map();
 /** @param {string} id */
@@ -1067,7 +1068,8 @@ function dropAskButtons(id) {
  * @param {string} id the ask's own id (one card per ask)
  * @param {string} text @param {{label: string, action: () => void}[]} actions
  * @param {(() => void)=} onDismiss the card's close (also runs on a press); the history buttons stay after a bare close
- * @param {{play?: boolean | string}=} opts mac-play-notices: `play` = mirrored into Play while the card is up (never an offer: an ask is a person's)
+ * @param {{play?: boolean | string, offer?: string}=} opts mac-play-notices: `play` = mirrored into Play while the card is up;
+ *   `offer` = the explicit kind an agent page may answer (offerKinds.js); without it the ask is a person's
  */
 export function showAskToast(id, text, actions, onDismiss, opts) {
   dropAskButtons(id);
@@ -1079,9 +1081,9 @@ export function showAskToast(id, text, actions, onDismiss, opts) {
       a.action();
     }
   }));
-  // ONE write, with the `ask` mark already on the row: tpAgent's toast subscriber turns an action card into an agent
-  // offer on the first write it sees, and an ask is the person's to answer, never an agent's (claude:9)
-  const row = { id, text, actions: wrapped, kind: 'info', sticky: true, ask: true, onDismiss, noClose: false };
+  // ONE write, with the `ask` mark (and an explicit `offer` kind, if any) already on the row: tpAgent's toast subscriber
+  // reads an action card on the first write it sees, and an unmarked ask is the person's, never an agent's (claude:9)
+  const row = withOffer({ id, text, actions: wrapped, kind: 'info', sticky: true, ask: true, onDismiss, noClose: false }, opts);
   if (opts?.play) queuePlayNotice({ key: id, text, actions: wrapped, sticky: true, noClose: false, onDismiss, row, icon: playIcon(opts) });
   toastStore.update((list) => {
     const at = list.findIndex((e) => e && e.id === id);
@@ -1103,10 +1105,11 @@ export function withdrawAskToast(id, notice) {
   dismissToastById(id);
   if (notice) showToast(notice);
 }
-/** May an agent page answer this toast row as an offer (tpAgent's pending_offers / accept_offer)? A sticky ask never:
- * it is the person's (claude:9). @param {any} entry a toastStore row */
+/** May an agent page answer this toast row as an offer (tpAgent's pending_offers / accept_offer)? A sticky ask only
+ * when it names an explicit kind from offerKinds.js; an unmarked ask is the person's (claude:9). @param {any} entry a toastStore row */
 export function agentMayAnswer(entry) {
-  return !(entry && typeof entry === 'object' && entry.ask === true);
+  if (!(entry && typeof entry === 'object' && entry.ask === true)) return true;
+  return answerableOfferKind(entry) !== null;
 }
 /** is the ask `id` still on screen @param {string} id */
 export function askToastOpen(id) {

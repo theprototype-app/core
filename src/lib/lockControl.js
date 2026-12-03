@@ -7,6 +7,9 @@ import { sessionHost } from './connectionState';
 import { createRequestLimiter, holdsLock, isHeld, holderOf, gatedUuid, lockGateVerdict } from './lockTrust';
 import { myLocks, myClaim, dropMyLocks, heldByMe, holderNow, nameOf, lockedView, noteLinkHealed, forgetLink } from './lockHeld';
 import { lockGeometry } from './geometries.svelte';
+import { agentRequested } from './agent/agentMode.js'; // a leaf (safeStorage only)
+import { isAgentPeer } from './inviteStore';
+import { rolesInfo } from './cloudHooks';
 
 // Lock visibility + polite takeover: request control of a locked object, the
 // holder gets an Approve/Deny toast; approving releases (new `unlock` message)
@@ -64,8 +67,33 @@ export function applyLockRequest(data, from) {
 			label: 'Deny',
 			action: () => (lockAsks.delete(id), peer.send({ type: 'lockdenied', uuid: data.uuid, to: from }))
 		}
-	], () => lockAsks.delete(id), { play: 'hand' }); // 1.90 mac-play-notices: a player in Play sees the ask
+	], () => lockAsks.delete(id), { play: 'hand', offer: 'take-control' }); // 1.90 mac-play-notices: a player in Play sees the ask
+	// decision-toasts-sweep-2 (claude:9): on an agent page the agent answers for its own lock (offer kind take-control,
+	// read only by an agent page's tpAgent); a person who may edit is never stranded behind it: unanswered for
+	// AGENT_LOCK_ASK_MS, the lock is released to them (a person outranks an agent's lock)
+	if (agentRequested() && personMayEdit(from)) {
+		setTimeout(() => {
+			if (!lockAsks.has(id) || !heldByMe(data.uuid)) return;
+			lockAsks.delete(id);
+			withdrawAskToast(id);
+			releaseLock(data.uuid);
+		}, AGENT_LOCK_ASK_MS);
+	}
 	watchLockAsks();
+}
+
+/** how long an agent page has to answer a person's take-control ask before the lock goes to them */
+export const AGENT_LOCK_ASK_MS = 60_000;
+/** the asker is a person (not an agent page) whose role may edit (no roles plugin = everyone edits) @param {string} from */
+function personMayEdit(from) {
+	if (isAgentPeer(from)) return false;
+	/** @type {any} */
+	const roles = get(rolesInfo);
+	let role = null;
+	try {
+		role = typeof roles?.roleOf === 'function' ? (roles.roleOf(from) ?? null) : null;
+	} catch {}
+	return role !== 'viewer';
 }
 
 /** the take-control asks open here: card id -> what it asks @type {Map<string, {uuid: string, from: string}>} */

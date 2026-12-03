@@ -8394,7 +8394,7 @@
 		{
 			"name": "pending_offers",
 			"title": "List questions the app is asking",
-			"description": "List the questions the app is asking this page. The ones meant for you (a role offered to you, \"share or stash your scene\", a proposal to load a session) are answerable: true and list their buttons: answer one with accept_offer. Any other question is answerable: false: it is for a person and stays in the app.",
+			"description": "List the questions the app is asking this page. The ones meant for you (a role offered to you, \"share or stash your scene\", a proposal to load a session, a request to take control of an object you hold) are answerable: true and list their buttons: answer one with accept_offer. Any other question is answerable: false: it is for a person and stays in the app.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {}
@@ -14202,7 +14202,7 @@
 			{
 				"name": "pending_offers",
 				"title": "List questions the app is asking",
-				"description": "List the questions the app is asking this page. The ones meant for you (a role offered to you, \"share or stash your scene\", a proposal to load a session) are answerable: true and list their buttons: answer one with accept_offer. Any other question is answerable: false: it is for a person and stays in the app.",
+				"description": "List the questions the app is asking this page. The ones meant for you (a role offered to you, \"share or stash your scene\", a proposal to load a session, a request to take control of an object you hold) are answerable: true and list their buttons: answer one with accept_offer. Any other question is answerable: false: it is for a person and stays in the app.",
 				"inputSchema": {
 					"type": "object",
 					"properties": {}

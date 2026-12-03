@@ -512,7 +512,7 @@ export function createTpAgent(extra = {}) {
 			pending_offers: {
 				schema: {
 					description:
-						'List the questions the app is asking this page. The ones meant for you (a role offered to you, "share or stash your scene", a proposal to load a session) are answerable: true and list their buttons: answer one with accept_offer. Any other question is answerable: false: it is for a person and stays in the app.',
+						'List the questions the app is asking this page. The ones meant for you (a role offered to you, "share or stash your scene", a proposal to load a session, a request to take control of an object you hold) are answerable: true and list their buttons: answer one with accept_offer. Any other question is answerable: false: it is for a person and stays in the app.',
 					parameters: { type: 'object', properties: {} }
 				},
 				run: () => ({ offers: core.agent.pendingOffers() })
@@ -758,8 +758,8 @@ export function startQuiet(core) {
 				// a version/module mismatch card whose only button opens the Modules window is a
 				// notice for an agent (status().missingModules + install_modules answer it)
 				const onlyOpensModules = actions.length > 0 && actions.every((/** @type {any} */ a) => a.label === 'Modules');
-				// decision-toasts-sweep (claude:9): a sticky ask (appStore.showAskToast) is the person's to answer; it is
-				// never an offer an agent can press, only a notice
+				// decision-toasts-sweep (claude:9): a sticky ask (appStore.showAskToast) is the person's to answer, only a
+				// notice, unless it names an explicit offer kind (agentMayAnswer: session-load, take-control)
 				if (!actions.length || onlyOpensModules || !agentMayAnswer(entry)) {
 					if (fresh) core.notice(text);
 					continue;

@@ -17,7 +17,13 @@ vi.mock('../../src/stores/appStore', () => ({
 	showToast: (/** @type {string} */ text) => h.toasts.push(text),
 	showToastById: (/** @type {string} */ id, /** @type {string} */ text, /** @type {any[]} */ actions) => h.byId.push({ id, text, actions }),
 	dismissToastById: (/** @type {string} */ id) => h.dismissed.push(id),
-	pushNotification: (/** @type {string} */ text) => h.history.push(text)
+	pushNotification: (/** @type {string} */ text) => h.history.push(text),
+	// decision-toasts-sweep-2: the proposal is an ask (sticky, its buttons on the bell: the history line is the store's)
+	showAskToast: (/** @type {string} */ id, /** @type {string} */ text, /** @type {any[]} */ actions, /** @type {any} */ onDismiss, /** @type {any} */ opts) => {
+		h.cards.push({ id, text, actions, onDismiss, opts });
+		h.history.push(text);
+	},
+	withdrawAskToast: (/** @type {string} */ id, /** @type {string=} */ notice) => (h.dismissed.push(id), notice && h.byId.push({ id, text: notice, actions: [] }))
 }));
 
 import {
@@ -347,6 +353,8 @@ describe('#768-3: the proposal prompt waits for the person', () => {
 		expect(card.actions.map((/** @type {any} */ a) => a.label)).toEqual(['Accept', 'Decline']);
 		expect(h.toasts).not.toContain('A wants to load session "Arena"');
 		expect(h.history).toEqual(['A wants to load session "Arena"']);
+		// an ask an agent page may answer: the explicit kind session-load (claude:9), still mirrored into Play
+		expect(card.opts).toEqual({ play: 'hand', offer: 'session-load' });
 	});
 	it('a stop from a third peer, or naming another proposal, leaves the card alone', () => {
 		ask(L('A'), 'p7');
@@ -356,9 +364,10 @@ describe('#768-3: the proposal prompt waits for the person', () => {
 		expect(h.byId).toEqual([]);
 		expect(h.dismissed).toEqual([]);
 	});
-	it('the proposer\'s own stop for that pid replaces the card in place with the notice, once', () => {
+	it('the proposer\'s own stop for that pid withdraws the card with the notice, once', () => {
 		ask(L('A'), 'p8');
 		expect(proposalAskStopped({ pid: 'p8' }, L('A'))).toBe(true);
+		expect(h.dismissed).toEqual([askIdFor(L('A'), 'p8')]);
 		expect(h.byId).toEqual([{ id: askIdFor(L('A'), 'p8'), text: peerStoppedText('Arena'), actions: [] }]);
 		expect(proposalAskStopped({ pid: 'p8' }, L('A'))).toBe(false);
 		expect(h.byId.length).toBe(1);

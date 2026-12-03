@@ -11,7 +11,7 @@
 //   agentconfirmans  host/admin -> asker   {id, allow, error?}   the first answer from someone asked wins
 
 import { get } from 'svelte/store';
-import { peers, userdata, showToast } from '../../stores/appStore.js';
+import { peers, userdata, showAskToast, withdrawAskToast } from '../../stores/appStore.js';
 import { rolesInfo } from '$lib/cloudHooks';
 import { sessionHost } from '$lib/connectionState';
 import { isAgentPeer } from '$lib/inviteStore';
@@ -189,16 +189,23 @@ function waitFor(ask, seconds) {
 /** a prompt in THIS tab @param {string} text @param {(allow: boolean) => void} answer @param {string} [no] the refusing button
  * @param {{label: string, action: () => void}[]} [more] buttons between Allow and the refusing one (107b G1) */
 function promptHere(text, answer, no = 'Deny', more = []) {
-	showToast(
-		text,
-		[
-			{ label: 'Allow', action: () => answer(true) },
-			...more,
-			{ label: no, action: () => answer(false) }
-		],
-		{ keep: true }
-	);
+	// decision-toasts-sweep-2 (claude:9): a sticky ask (appStore.showAskToast, one card per question, buttons on the bell,
+	// never an agent offer). It stays until answered or until the asking side's own wait (CONFIRM_TTL_MS) ends: then it
+	// is withdrawn, a second early so no press lands after that wait, and the question counts as NOT allowed (it expires
+	// there). No button is focused and Enter answers nothing (Toasts / the bell focus no button and bind no key).
+	const id = 'agent-confirm:' + ++promptSeq;
+	let open = true;
+	/** @param {() => void} fn */
+	const once = (fn) => () => {
+		if (!open) return;
+		open = false;
+		clearTimeout(timer);
+		fn();
+	};
+	const timer = setTimeout(once(() => withdrawAskToast(id)), CONFIRM_TTL_MS - 1000);
+	showAskToast(id, text, [{ label: 'Allow', action: once(() => answer(true)) }, ...more.map((m) => ({ ...m, action: once(m.action) })), { label: no, action: once(() => answer(false)) }]);
 }
+let promptSeq = 0;
 
 /**
  * mcp-diorama2 (item 7, owner) — a change to THIS DEVICE's own settings (its quality preset), asked of the person at

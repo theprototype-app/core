@@ -162,16 +162,16 @@
 		if (coarse) {
 			// the dock: the pill alone (44 px), or the orientation chip over the row (2 x 44 px)
 			const open = rowWanted;
-			if (ask || dockY == null || !seated) dockY = chipDockY(open ? ROW.w : 200, open ? 92 : 44);
-			if (dockY == null) {
-				if (seated) put(null);
+			if (ask || dockY == null || !seated) dockY = chipDockY(open ? ROW.w : 200, open ? 92 : 44, at);
+			if (dockY != null) {
+				const x = Math.round(window.innerWidth / 2);
+				seated = true;
+				spot = { x, y: open ? dockY - 23 : dockY };
+				rowSpot = open ? { x, y: dockY + 23 } : null;
 				return;
 			}
-			const x = Math.round(window.innerWidth / 2);
-			seated = true;
-			spot = { x, y: open ? dockY - 23 : dockY };
-			rowSpot = open ? { x, y: dockY + 23 } : null;
-			return;
+			// no free band off the gizmo (a panel over the screen's foot): beside the gizmo, as with a mouse, so a lock
+			// stays on screen (a lock not on screen is cleared)
 		}
 		rowAsk = ask || !seated;
 		if (ask || !seated) {

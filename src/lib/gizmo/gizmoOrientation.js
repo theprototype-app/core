@@ -66,9 +66,11 @@ export const gizmoReadoutOn = writable(false);
  * (a)) sit at ONE fixed spot, centred just above the bottom bar: the same place for every selection, never on the
  * object. Found by walking up from the bottom edge until a band of `w` x `h` px at the screen's centre shows only
  * the viewport (no bar, Play button or toast over it; the chips' own elements do not count). @returns the band's
- * centre y, or null when no band is free @param {number} w @param {number} h
+ * centre y, or null when no band is free. `avoid` (the gizmo: its centre and its handles' reach, client px) is never
+ * covered: a band that crosses it is not free (a panel over the screen's foot can push the first free band up onto
+ * the object). @param {number} w @param {number} h @param {{x: number, y: number, reach: number} | null} [avoid]
  */
-export function chipDockY(w, h) {
+export function chipDockY(w, h, avoid = null) {
 	if (typeof document === 'undefined') return null;
 	const cx = innerWidth / 2;
 	const xs = [cx - w / 2 + 6, cx, cx + w / 2 - 6];
@@ -79,7 +81,8 @@ export function chipDockY(w, h) {
 		return !top || top.tagName === 'CANVAS' || !!top.closest(own);
 	});
 	for (let bottom = innerHeight - 4; bottom - h > innerHeight * 0.4; bottom -= 8) {
-		if (free(bottom - 2) && free(bottom - h / 2) && free(bottom - h + 2)) return Math.round(bottom - 4 - h / 2);
+		const onGizmo = !!avoid && bottom > avoid.y - avoid.reach && bottom - h < avoid.y + avoid.reach && cx + w / 2 > avoid.x - avoid.reach && cx - w / 2 < avoid.x + avoid.reach;
+		if (!onGizmo && free(bottom - 2) && free(bottom - h / 2) && free(bottom - h + 2)) return Math.round(bottom - 4 - h / 2);
 	}
 	return null;
 }

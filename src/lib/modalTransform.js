@@ -749,7 +749,7 @@ function placeLine() {
 		el.style.top = Math.round(innerHeight - h0 - 8) + 'px'; // the gizmo off screen: the bottom centre, never the top
 	} else {
 		const w0 = el.getBoundingClientRect().width || 200;
-		const dock = st.dockY ?? (st.dockY = chipDockY(w0, Math.max(h0, 44)));
+		const dock = st.dockY ?? (st.dockY = chipDockY(w0, Math.max(h0, 44), gizmoScreen()));
 		el.style.top = Math.round(dock != null ? dock - h0 / 2 : innerHeight - h0 - 8) + 'px';
 	}
 	/** @param {DOMRect} a @param {DOMRect} b */
@@ -770,19 +770,26 @@ const coarsePointer = () => typeof matchMedia === 'function' && matchMedia('(poi
 const _lineV = new THREE.Vector3();
 /** 1.92 ruling r4: put the line under the gizmo's handles (as multiTransform measures them for the chips), above
  * them when under would leave the window, kept inside it sideways @returns {boolean} false = no gizmo on screen */
-function followGizmo() {
-	const el = st.line;
+/** the gizmo on screen: its centre and its handles' reach in client px (as multiTransform measures them for the chips)
+ * @returns {{x: number, y: number, reach: number} | null} */
+function gizmoScreen() {
 	const controls = get(TControls);
 	const target = controls?.object;
 	const dom = controls?.domElement;
-	if (!el || !target || !controls.camera || !dom) return false;
+	if (!target || !controls.camera || !dom) return null;
 	target.getWorldPosition(_lineV).project(controls.camera);
-	if (_lineV.z > 1 || _lineV.z < -1) return false;
+	if (_lineV.z > 1 || _lineV.z < -1) return null;
 	const rect = dom.getBoundingClientRect();
 	const x = rect.left + ((_lineV.x + 1) / 2) * rect.width;
 	const y = rect.top + ((1 - _lineV.y) / 2) * rect.height;
-	if (x < rect.left || x > rect.right || y < rect.top || y > rect.bottom) return false;
-	const reach = 0.2375 * rect.height * (controls.sizeFactor ?? 1) * 0.72;
+	if (x < rect.left || x > rect.right || y < rect.top || y > rect.bottom) return null;
+	return { x, y, reach: 0.2375 * rect.height * (controls.sizeFactor ?? 1) * 0.72 };
+}
+function followGizmo() {
+	const el = st.line;
+	const g = el ? gizmoScreen() : null;
+	if (!el || !g) return false;
+	const { x, y, reach } = g;
 	const me = el.getBoundingClientRect();
 	const h = me.height || 24;
 	const w = me.width || 200;

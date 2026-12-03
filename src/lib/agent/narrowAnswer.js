@@ -351,7 +351,14 @@ export function changedBlock(c) {
  * @param {any} own the tool's block (or nothing) @param {any} measured the dispatcher's block (or nothing)
  */
 export function mergeChanged(own, measured) {
-	if (!own || typeof own !== 'object' || !Array.isArray(own.objects)) return measured ?? null;
+	if (!own || typeof own !== 'object') return measured ?? null;
+	if (!Array.isArray(own.objects)) {
+		// a tool's own record that is not an object list (duplicate {array}: objects: 1, array, copiesDrawn) keeps its
+		// fields beside the measured block, whose list and words stay (1.92 int: data-eyes x #806)
+		if (!measured || typeof measured !== 'object') return own;
+		const { objects: _n, ...rest } = own;
+		return { ...measured, ...rest };
+	}
 	if (!measured || typeof measured !== 'object' || !Array.isArray(measured.objects)) return own;
 	const mine = new Map(own.objects.map((/** @type {any} */ o) => [o.uuid, o]));
 	const seen = new Set();

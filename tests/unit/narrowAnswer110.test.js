@@ -179,6 +179,17 @@ describe('changedBlock and mergeChanged', () => {
 		expect(mergeChanged(o, null)).toBe(o);
 		expect(mergeChanged(undefined, undefined)).toBe(null);
 	});
+
+	it('a tool record that is not an object list keeps its own fields beside the measured block (duplicate {array})', () => {
+		const measured = changedFrom([snap('a')], [snap('a')]);
+		const c = mergeChanged({ objects: 1, array: 'added', copiesDrawn: 5 }, measured);
+		expect(c.copiesDrawn).toBe(5);
+		expect(c.array).toBe('added');
+		expect(c.objects).toEqual(measured.objects);
+		expect(c.say).toBe(measured.say);
+		const o = { objects: 1, array: 'added', copiesDrawn: 5 };
+		expect(mergeChanged(o, null)).toBe(o);
+	});
 });
 
 describe('boxes', () => {

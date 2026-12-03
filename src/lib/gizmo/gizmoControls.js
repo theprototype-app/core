@@ -76,7 +76,14 @@ const driver = {
 
 	/** @param {any} pointer */
 	pointerHover(pointer) {
-		if (!this.faceActive()) return base.pointerHover.call(this, pointer);
+		if (!this.faceActive()) {
+			base.pointerHover.call(this, pointer);
+			// 1.92 C8 ruling (b): with a lock on screen, a handle it rules out is inert (no highlight; a press is taken and does nothing)
+			this._inert = !this.dragging && !!this.axis && !!this.axisLock && axisChipsOnScreen() && lockRulesOut(this.mode, this.axis, this.axisLock);
+			if (this._inert) this.axis = null;
+			return;
+		}
+		this._inert = false;
 		if (this.object === undefined || this.dragging === true) return;
 		const ray = this.getRaycaster();
 		if (pointer !== null) ray.setFromCamera(pointer, this.camera);
@@ -84,11 +91,20 @@ const driver = {
 		const hit = this._face.pick(ray.ray, this);
 		this._hit = hit;
 		// the plane three drags on is chosen from (mode, axis): hover alone keeps the tool's mode
-		this.axis = hit ? hit.dragAxis ?? hit.axis : null;
+		this.axis = hit && !hit.inert ? hit.dragAxis ?? hit.axis : null;
 	},
 
 	/** @param {any} pointer */
 	pointerDown(pointer) {
+		// 1.92 C8 ruling (b), 'lock means lock': a press on a handle the lock rules out is the gizmo's (the view does not
+		// orbit) and does nothing: no move, no undo step; to use that handle the person changes the lock
+		const inert = this.faceActive() ? !!this._hit?.inert : !!this._inert;
+		if (inert && this.object !== undefined && this.dragging !== true && (pointer == null || pointer.button === 0)) {
+			this._down = null;
+			this._own = { inert: true };
+			this.dragging = true;
+			return;
+		}
 		if (!this.faceActive() || this.object === undefined || this.dragging === true) return base.pointerDown.call(this, pointer);
 		if (pointer != null && pointer.button !== 0) return;
 		const hit = this._hit;
@@ -125,6 +141,7 @@ const driver = {
 	/** @param {any} pointer */
 	pointerMove(pointer) {
 		if (this._own) {
+			if (this._own.inert) return;
 			if (pointer !== null && pointer.button !== -1) return;
 			if (pointer !== null) this._ptr = pointer;
 			const ray = this.getRaycaster();
@@ -151,9 +168,10 @@ const driver = {
 		if (tap && !this._own) this.reset();
 		if (tap && this._own) this._face.cancel?.(this);
 		if (this._own) {
-			this._face.end?.(this);
+			const inert = !!this._own.inert;
+			if (!inert) this._face.end?.(this);
 			this._own = null;
-			if (this.dragging) this.dispatchEvent({ type: 'mouseUp', mode: this.mode });
+			if (this.dragging && !inert) this.dispatchEvent({ type: 'mouseUp', mode: this.mode });
 			this.dragging = false;
 			this.axis = null;
 		} else base.pointerUp.call(this, pointer);

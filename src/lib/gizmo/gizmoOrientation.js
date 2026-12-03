@@ -70,7 +70,8 @@ export function axisChipsOnScreen() {
  * 1.92 C8 (owner picture 5: 'Z locked, every handle still lit'): does a chip lock rule this handle out? A move / resize
  * handle is ruled out when it acts on an axis the lock does not hold (X arrow under Z; the XY square under X); a turn
  * handle when it turns about another axis than the lock's (a plane lock turns about its normal). Free handles (the
- * centre, the view ring, the free turn) never are. The handle still works: it is dimmed so the picture agrees.
+ * centre, the view ring, the free turn) never are. Ruled out = dimmed AND inert (claude:9, 3 Dec, lock means lock: a
+ * press on it is the gizmo's and does nothing; the person changes the lock to use it).
  * @param {string} mode 'translate' | 'rotate' | 'scale' @param {string|null|undefined} axis @param {string|null|undefined} lock
  */
 export function lockRulesOut(mode, axis, lock) {

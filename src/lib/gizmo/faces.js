@@ -618,6 +618,8 @@ class Face {
 			if (tool === 'rotate') return { handle: best, mode: 'rotate', axis: best.axis, dragAxis: 'XYZE', tap: true, kind: best.kind };
 		}
 		const hit = { handle: best, mode: best.mode, axis: best.axis, tap: best.tap, own: best.own, shiftMode: best.shiftMode, shiftAxis: best.shiftAxis, kind: best.kind };
+		// 1.92 C8 ruling (b): the handle a lock on screen rules out (drawn dimmed) is inert: the press is the gizmo's, it does nothing
+		if (this.style !== 'C' && tc.axisLock && chipsShown() && lockRulesOut(best.mode, best.axis, tc.axisLock)) return { handle: best, mode: best.mode, axis: best.axis, kind: best.kind, inert: true };
 		// the chip lock acts only while its row is on screen (1.91 B2: a lock the person cannot see never acts)
 		if (this.style === 'C' && tc.axisLock && LOCKABLE.has(best.kind) && chipsShown()) return lockHit(hit, best, tc.axisLock, tc);
 		return hit;

@@ -435,7 +435,10 @@ h.run(async () => {
 				return {
 					labels: rows.map((r) => (r.querySelector('.flex-1')?.textContent ?? r.textContent ?? '').trim()),
 					fits: top >= 0 && bottom <= innerHeight && box.every((b) => b.left >= 0 && b.right <= innerWidth),
-					noteFont: note ? getComputedStyle(note).fontFamily : null
+					noteFont: note ? getComputedStyle(note).fontFamily : null,
+					box: [Math.round(Math.min(...box.map((b) => b.left))), Math.round(top), Math.round(Math.max(...box.map((b) => b.right))), Math.round(bottom)],
+					rowsH: box.map((b) => Math.round(b.height)).join(','),
+					scroll: (() => { const m = rows[0].closest('[role="menu"]'); return m ? [m.scrollHeight, m.clientHeight, Math.round(m.getBoundingClientRect().top), m.getAttribute('style'), getComputedStyle(m).maxHeight, m.className.split(' ').slice(0, 3).join('.'), innerHeight, visualViewport?.height ?? null] : null; })()
 				};
 			});
 		// a finger closes a menu by a tap outside it (the backdrop); Escape alone left it open
@@ -476,7 +479,7 @@ h.run(async () => {
 			}) };
 			const s1 = await state(page, box);
 			const moved = s1.p.some((v, i) => Math.abs(v - s0.p[i]) > 1e-4);
-			h.check(!!m && WANT.every((w) => m.labels.includes(w)) && m.fits && !moved && s1.depth === s0.depth, `${L}.1.${style} a hold on the gizmo's centre opens the gizmo menu, fits 353x681, moves nothing, no undo step (${JSON.stringify({ g, labels: m?.labels, fits: m?.fits, diag: m?.diag, moved, depth: [s0.depth, s1.depth] })})`);
+			h.check(!!m && WANT.every((w) => m.labels.includes(w)) && m.fits && !moved && s1.depth === s0.depth, `${L}.1.${style} a hold on the gizmo's centre opens the gizmo menu, fits 353x681, moves nothing, no undo step (${JSON.stringify({ g, labels: m?.labels, fits: m?.fits, box: m?.box, rowsH: m?.rowsH, scroll: m?.scroll, moved, depth: [s0.depth, s1.depth] })})`);
 			await closeMenu();
 		}
 		const direct = await page.evaluate(async () => {

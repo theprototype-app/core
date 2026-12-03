@@ -95,7 +95,6 @@ export function gizmoMenuRows() {
 		gizmoAxisLock.set(/** @type {any} */ (l));
 	};
 	return [
-		{ section: 'Gizmo' },
 		{ label: 'Show chips', note: CHIPS_NAMES[/** @type {'off'} */ (chips)], children: ['off', 'compact', 'open'].map((m) => ({ label: CHIPS_NAMES[/** @type {'off'} */ (m)], checked: chips === m, action: () => setGizmoChips(m, style) })) },
 		{ label: 'Orientation', children: orientationRows({ resizeLocal }) },
 		{ label: 'Lock', note: lock ?? 'None', children: [...AXIS_LOCKS.map((l) => ({ label: l, checked: lock === l, action: () => setLock(l) })), { label: 'None', checked: !lock, action: () => setLock(null) }] },

@@ -300,7 +300,7 @@
 	<span id="gizmo-frame-tag" class="gizmo-frame-tag" style:left={$gizmoChipAt.x + 'px'} style:top={$gizmoChipAt.y + 18 + 'px'}>{label}</span>
 {/if}
 {#if menu}
-	<ContextMenu x={menu.x} y={menu.y} items={menu.items} onclose={() => ((menu = null), gizmoMenuAt.set(null))} />
+	<ContextMenu x={menu.x} y={menu.y} items={menu.items} fitSheet onclose={() => ((menu = null), gizmoMenuAt.set(null))} />
 {/if}
 
 <style>

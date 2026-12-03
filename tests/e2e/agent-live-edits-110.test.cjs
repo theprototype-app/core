@@ -9,6 +9,10 @@
 //   3  step mode: nothing moves until a Step (the AI's word, then the person's button)
 //   4  undo_last in the middle of a play: the play ends and the mesh is back (one undo step for the whole call)
 //   5  the agent package: edit_mesh lists play + falloff; the scout's request is one call; the host has the end shape
+//   4b 1.92 int (#820 L3, device-lab-192): a capture taken MID-PLAY in the person's tab (the scene thumbnail
+//      sessions.viewportThumbnail, and the AI screenshot through the connector) draws the END shape, never the tween:
+//      it equals the same capture after the play is skipped to its end and differs from the start shape's
+//   5b the same for the agent package's screenshot (the play runs in the agent's page, the picture is taken there)
 // Run: e2e-slot --dev <tree> <port> -- node tests/e2e/agent-live-edits-110.test.cjs
 const path = require('path');
 const { pathToFileURL } = require('url');
@@ -22,7 +26,7 @@ const BASE = h.URL.replace(/\/+$/, '');
 const short = (v) => JSON.stringify(v ?? null).slice(0, 260);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-const CAP_MS = 12 * 60 * 1000;
+const CAP_MS = 15 * 60 * 1000;
 setTimeout(() => {
 	console.error('SCRIPT FAILED: agent-live-edits-110 passed its ' + CAP_MS / 60000 + ' min cap');
 	process.exit(2);
@@ -48,6 +52,52 @@ const bar = (page) =>
 		if (!b) return null;
 		return { words: b.querySelector('.ep-words')?.textContent ?? '', speed: b.querySelector('.ep-speed')?.textContent ?? '', toggle: document.querySelector('#edit-play-toggle')?.textContent ?? '' };
 	});
+
+/** the image of a tool answer (connector result or MCP content), as a data URL @param {any} r */
+const shotUrl = (r) => {
+	let img = null;
+	const walk = (/** @type {any} */ o) => {
+		if (img || !o) return;
+		if (typeof o === 'object' && typeof o.data === 'string' && /^image\//.test(o.mimeType ?? '')) img = 'data:' + o.mimeType + ';base64,' + o.data;
+		else if (typeof o === 'object') for (const v of Object.values(o)) walk(v);
+	};
+	walk(r);
+	return img;
+};
+/** how many pixels of two pictures (data URLs) differ by more than a codec's noise @param {any} page @param {string|null} a @param {string|null} b */
+const shotDelta = (page, a, b) =>
+	page.evaluate(
+		async ({ a, b }) => {
+			if (!a || !b) return { error: 'no picture', changed: -1, total: 0 };
+			const read = async (u) => {
+				const img = new Image();
+				await new Promise((res, rej) => {
+					img.onload = res;
+					img.onerror = rej;
+					img.src = u;
+				});
+				const c = document.createElement('canvas');
+				c.width = img.naturalWidth;
+				c.height = img.naturalHeight;
+				const x = c.getContext('2d', { willReadFrequently: true });
+				x.drawImage(img, 0, 0);
+				return x.getImageData(0, 0, c.width, c.height);
+			};
+			const A = await read(a);
+			const B = await read(b);
+			if (A.width !== B.width || A.height !== B.height) return { error: 'size ' + A.width + 'x' + A.height + ' vs ' + B.width + 'x' + B.height, changed: -1, total: 0 };
+			let changed = 0;
+			for (let i = 0; i < A.data.length; i += 4) if (Math.abs(A.data[i] - B.data[i]) + Math.abs(A.data[i + 1] - B.data[i + 1]) + Math.abs(A.data[i + 2] - B.data[i + 2]) > 24) changed++;
+			return { changed, total: A.data.length / 4 };
+		},
+		{ a, b }
+	);
+/** the live-edit player's own counters in a page (frames drawn with a tween, the plays) @param {any} page */
+const playDebug = (page) => page.evaluate(async () => (await import('/src/lib/ai/editPlayer.js')).editPlayDebug());
+/** the scene thumbnail a save takes (sessions.viewportThumbnail), at the canvas's own size so the head is not a few pixels @param {any} page */
+const thumbnail = (page) => page.evaluate(async () => (await import('/src/lib/sessions.js')).viewportThumbnail(4096));
+/** a fixed free camera on the head, so the start, mid-play and end pictures share one framing */
+const SHOT_CAM = { position: [1.4, 1.5, 2.6], target: [0, 1, 0.5] };
 
 async function startBridge(args, onChanged) {
 	const { Client } = await sdk('client/index.js');
@@ -167,6 +217,42 @@ h.run(async () => {
 	const back = await mesh(page, headId);
 	h.check(JSON.stringify(back) === JSON.stringify(mid0), '4. ONE undo step took the whole played call back (' + short(back) + ' = ' + short(mid0) + ')');
 
+	console.log('\n=== 4b. a capture mid-play draws the end shape, not the tween (#820 L3: thumbnail + the AI screenshot) ===');
+	await h.eventually(() => playDebug(page), (d) => d.plays.length === 0, 'premise: no play is running', 8000);
+	const aiShot = async () => {
+		const r = await call('screenshot', { camera: SHOT_CAM, aspect: '1:1', size: 512 });
+		return { url: shotUrl(r), note: String(r?.note ?? '') };
+	};
+	const startThumb = await thumbnail(page);
+	const startPic = await aiShot();
+	h.check(!!startThumb && !!startPic.url, 'premise: a start-shape thumbnail and AI screenshot (' + !!startThumb + ', ' + !!startPic.url + ')');
+	const r6 = await call('edit_mesh', { object: headId, play: { seconds: 30 }, select: NOSE, ops: noseOps(0.3) });
+	h.check(r6?.play?.state === 'playing', '4b. a 30 s play starts (' + short(r6?.play) + ')');
+	await sleep(3500);
+	const d0 = await playDebug(page);
+	await sleep(1000);
+	const d1 = await playDebug(page);
+	h.check(d1.plays[0]?.state === 'playing' && d1.drawn > d0.drawn, '4b. mid-play: playing, and the live view draws the tween (' + d0.drawn + ' -> ' + d1.drawn + ' frames, t ' + d1.plays[0]?.t + ')');
+	const midThumb = await thumbnail(page);
+	const midPic = await aiShot();
+	const d2 = await playDebug(page);
+	h.check(d2.plays[0]?.state === 'playing' && !d2.plays[0]?.done, '4b. both captures were taken mid-play (still playing after them: ' + short(d2.plays[0]) + ')');
+	const rSkip = await call('edit_mesh', { object: headId, play: 'skip' });
+	h.check(/done|none/.test(String(rSkip?.play?.state)), '4b. play: "skip" ends it (' + short(rSkip?.play) + ')');
+	await h.eventually(() => bar(page), (b) => b === null, '4b. the bar leaves after the skip', 8000);
+	await sleep(500);
+	const endThumb = await thumbnail(page);
+	const endPic = await aiShot();
+	const tMid = await shotDelta(page, midThumb, endThumb);
+	const tStart = await shotDelta(page, startThumb, endThumb);
+	h.check(tStart.changed > 120, '4b. counterfactual: the start shape\'s thumbnail differs from the end shape\'s (' + tStart.changed + ' of ' + tStart.total + ' pixels)');
+	h.check(tMid.changed >= 0 && tMid.changed < 40, '4b. the thumbnail taken MID-PLAY is the end shape (' + tMid.changed + ' pixels differ from the end shape\'s, ' + short(tMid) + ')');
+	const sMid = await shotDelta(page, midPic.url, endPic.url);
+	const sStart = await shotDelta(page, startPic.url, endPic.url);
+	h.check(!/live canvas/.test(midPic.note), '4b. premise: the AI screenshot is the clean frame, not the live canvas (' + midPic.note.slice(0, 80) + ')');
+	h.check(sStart.changed > 300, '4b. counterfactual: the start shape\'s AI screenshot differs from the end shape\'s (' + sStart.changed + ' of ' + sStart.total + ' pixels)');
+	h.check(sMid.changed >= 0 && sMid.changed < 60, '4b. the AI screenshot taken MID-PLAY is the end shape (' + sMid.changed + ' pixels differ, ' + short(sMid) + ')');
+
 	console.log('\n=== 5. the agent package: the scout\'s request in one call ===');
 	const C = await h.setupPage(browser, 'host');
 	let changed = 0;
@@ -191,6 +277,32 @@ h.run(async () => {
 		await h.eventually(() => mesh(C.page, cId), (m) => m?.max?.[2] > 1.0, '5. the end shape landed on the host', 20000);
 		const r5b = json(await mcpCall(B.client, 'edit_mesh', { object: cId, play: 'slower' }));
 		h.check(r5b?.play?.speed === 0.25 || r5b?.play?.state === 'done' || r5b?.play?.state === 'none', '5. a steering word answers through the package (' + short(r5b?.play) + ')');
+
+		console.log('\n=== 5b. the agent package: its screenshot mid-play draws the end shape (#820 L3) ===');
+		const r6s = json(await mcpCall(B.client, 'edit_mesh', { object: cId, play: 'skip' }));
+		h.check(!/playing|paused|waiting/.test(String(r6s?.play?.state)), 'premise: the earlier play is skipped to its end (' + short(r6s?.play ?? r6s) + ')');
+		await sleep(800);
+		const agentShot = async () => {
+			const r = await mcpCall(B.client, 'screenshot', { camera: SHOT_CAM, aspect: '1:1', size: 512 });
+			const note = (r?.content ?? []).filter((c) => c.type === 'text').map((c) => c.text).join(' ');
+			return { url: shotUrl(r), note };
+		};
+		const aStart = await agentShot();
+		const r7 = json(await mcpCall(B.client, 'edit_mesh', { object: cId, play: { seconds: 30 }, select: NOSE, ops: noseOps(0.3) }));
+		h.check(r7?.play?.state === 'playing' && /agent page/.test(String(r7.play.where)), '5b. a 30 s play starts in the agent\'s page (' + short(r7?.play) + ')');
+		await sleep(4500);
+		const aMid = await agentShot();
+		const r7p = json(await mcpCall(B.client, 'edit_mesh', { object: cId, play: 'pause' }));
+		h.check(r7p?.play?.state === 'paused', '5b. the screenshot was taken mid-play (a pause after it answers paused: ' + short(r7p?.play) + ')');
+		const r7s = json(await mcpCall(B.client, 'edit_mesh', { object: cId, play: 'skip' }));
+		h.check(/done|none/.test(String(r7s?.play?.state)), '5b. play: "skip" ends it (' + short(r7s?.play) + ')');
+		await sleep(800);
+		const aEnd = await agentShot();
+		h.check(!!aStart.url && !!aMid.url && !!aEnd.url && !/live canvas/.test(aMid.note), '5b. premise: three clean pictures from the package (' + aMid.note.slice(0, 80) + ')');
+		const aS = await shotDelta(C.page, aStart.url, aEnd.url);
+		const aM = await shotDelta(C.page, aMid.url, aEnd.url);
+		h.check(aS.changed > 300, '5b. counterfactual: the start shape\'s picture differs from the end shape\'s (' + aS.changed + ' of ' + aS.total + ' pixels)');
+		h.check(aM.changed >= 0 && aM.changed < 60, '5b. the package\'s screenshot taken MID-PLAY is the end shape (' + aM.changed + ' pixels differ, ' + short(aM) + ')');
 	} finally {
 		await bounded(B.client.close().catch(() => {}), 10000);
 	}

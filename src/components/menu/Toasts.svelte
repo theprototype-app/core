@@ -846,6 +846,12 @@ style="z-index: var(--z-toast-low); pointer-events: none;"
     .tp-toast--api .tp-toast-body :global(.tp-toast-icon) { color: var(--text-muted); }
     .tp-toast-action--plain { color: var(--text-2); font-weight: 400; padding: 1px 8px; border: 1px solid var(--border); border-radius: var(--radius-input); }
     .tp-toast-action--plain:hover { text-decoration: none; background: var(--surface-hover); }
+    /* 1.92 int (device-lab-192 r1920-02): on touch every toast action (ask cards: reference, lock, photo) is a 44x44 target,
+       like the join-request buttons; layout only (words, order and what a press does unchanged) */
+    @media (pointer: coarse) {
+        .tp-toast-actions { gap: 8px; }
+        .tp-toast-action { min-height: 44px; min-width: 44px; padding: 0 10px; display: inline-flex; align-items: center; justify-content: center; }
+    }
     .tp-toast--api .tp-toast-actions { gap: 6px 8px; }
     .tp-toast-action:focus-visible, .tp-toast-x:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
     .tp-toast-x {

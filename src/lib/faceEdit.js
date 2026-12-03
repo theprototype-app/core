@@ -141,6 +141,7 @@ import {
 	pathGesture
 } from './faceEditState';
 import { applyMeshGeo, smoothWeldedNormals, preserveMaterialGroups, preserveUVs } from './meshGeoApply';
+import { carryParts, applyPartsState, foldedGroupsOf, unfoldWith, partWireFields, partsStateOf, unfoldState, foldActive, readParts, lostPartsOf, partTris, withPart, withoutPart, renamedPart } from './meshParts'; // 110-named-parts
 import { adoptFaceEdit } from './faceEditLazy';
 // 102-boot-diet-3: Bisect's first half (stores in faceEditState; click / hover / Esc / Enter / cancel) rides this
 // chunk; the boot calls it through faceEditNow() like the knife's
@@ -1833,6 +1834,69 @@ export function selectFacesOfSlot(slot) {
 		return true;
 	});
 }
+/** 110-named-parts: select the faces of a named part (Edit Mesh's Parts list). @param {string} name */
+export function selectFacesOfPart(name) {
+	return withSelectionHistory('faces', () => {
+		if (!FS.object) return false;
+		faceEditSelectedTris.set(partTris(readParts(FS.object.geometry), name));
+		refreshFaceOverlay();
+		return true;
+	});
+}
+
+/** 110-named-parts: the parts of the mesh open in Edit Mesh, for its Parts list: name + triangle count; `lost` = names
+ * an edit that does not carry parts took away @returns {{ parts: { name: string, tris: number }[], lost: string[] }} */
+export function facePartsList() {
+	const geometry = FS.object?.geometry;
+	const parts = readParts(geometry);
+	return { parts: parts ? parts.names.map((name) => ({ name, tris: partTris(parts, name).length })) : [], lost: lostPartsOf(geometry) };
+}
+
+/**
+ * 110-named-parts: commit a new parts list on a mesh as ONE meshgeo step (positions, groups and uvs unchanged): it
+ * replicates (partNames / partBits), saves and undoes like any mesh edit. edit_mesh {name / forget / rename} and the
+ * Parts list both land here. @param {string} uuid @param {{ names: string[], bits: ArrayLike<number> }} next
+ * @returns {boolean}
+ */
+export function commitParts(uuid, next) {
+	const geometry = lookupEditable(uuid)?.geometry;
+	if (!geometry) return false;
+	const { tris, partition } = facePartitionOf(geometry);
+	const state = { positions: trisToPositions(tris), groups: trisToGroups(tris), uvs: trisToUVs(tris), faces: readStoredFaces(geometry) ?? partition };
+	const before = { ...state, parts: partsStateOf(geometry) ?? { names: [], bits: new Int32Array(0) } };
+	return commitMeshGeoTriple(uuid, before, { ...state, parts: { names: next.names.slice(), bits: Int32Array.from(next.bits) } });
+}
+
+/**
+ * 110-named-parts: the Parts list's edits on the open face session: 'new' / 'add' / 'remove' = the picked faces
+ * into a part (new replaces one of that name), 'rename' (to), 'forget'. @param {'new' | 'add' | 'remove' | 'rename' | 'forget'} action
+ * @param {string} name @param {string} [to] @returns {string | null} an error to show, or null
+ */
+export function editFacePart(action, name, to) {
+	const object = FS.object;
+	if (!object) return 'Open a mesh in Edit Mesh first';
+	const parts = readParts(object.geometry);
+	const count = facePartitionOf(object.geometry).tris.length;
+	const picked = get(faceEditSelectedTris);
+	if ((action === 'new' || action === 'add' || action === 'remove') && !picked.length) return 'Pick faces first';
+	/** @type {any} */
+	const next =
+		action === 'forget'
+			? withoutPart(/** @type {any} */ (parts), name)
+			: action === 'rename'
+				? renamedPart(/** @type {any} */ (parts), name, to ?? '')
+				: withPart(parts, count, name, picked, action === 'new' ? 'replace' : action);
+	if ('error' in next) return next.error;
+	const keep = picked.slice();
+	if (!commitParts(object.uuid, next)) return 'The mesh is too large to sync';
+	// the commit swapped the geometry (same triangles): the pick still means the same faces
+	if (FS.object === object && keep.length) {
+		faceEditSelectedTris.set(keep);
+		refreshFaceOverlay();
+	}
+	return null;
+}
+
 /** M6: invert the selection (by pick UNIT, so quads stay whole). @returns {boolean} */
 export function invertFaceSelection() {
 	return withSelectionHistory('faces', () => invertFaceSelectionInner());
@@ -5316,16 +5380,23 @@ const OBJECT_PARTNER = Object.freeze({});
 function heldOpMesh(ops, geometry, partition, partner) {
 	const held = editSession.opMesh;
 	const topo = geometry.userData?.__topo;
+	const parts = geometry.userData?.__parts; // 110-named-parts-2: a rename / forget changes what the folded tags mean
 	if (
 		held &&
 		held.geometry === geometry &&
 		!geometryChanged(held.stamp, geometry) &&
 		held.topo === topo &&
+		held.parts === parts &&
 		(!!topo || held.partner === partner)
 	)
 		return ops.beginOp(held.om);
-	const om = ops.opMeshFromGeometry(geometry, partition(), knownIds(geometry));
-	editSession.opMesh = { geometry, stamp: captureEntry(geometry), topo, partner, om };
+	// 110-named-parts-2: the part bits ride the material tag (fMat) through every kernel operator, so a face made from
+	// a part's face (a wall, a ring, a grid cell, a survivor) is in its parts; commitMesh takes them out again
+	const source = parts
+		? { attributes: geometry.attributes, index: geometry.index, groups: foldedGroupsOf(geometry) }
+		: geometry;
+	const om = ops.opMeshFromGeometry(source, partition(), knownIds(geometry));
+	editSession.opMesh = { geometry, stamp: captureEntry(geometry), topo, parts, partner, om };
 	return ops.beginOp(om);
 }
 
@@ -5366,7 +5437,7 @@ function keepOpMesh(uuid, om, out, partner) {
 		return;
 	}
 	const stamp = captureEntry(geometry);
-	editSession.opMesh = { geometry, stamp, topo: geometry.userData?.__topo, partner, om };
+	editSession.opMesh = { geometry, stamp, topo: geometry.userData?.__topo, parts: geometry.userData?.__parts, partner, om };
 	if (uuid !== editSession.uuid) return;
 	editSession.kernelMaps = { triFace: out.ids.triFace, cornerVertex: out.ids.cornerVertex, ms: 0, geometry };
 	editSession.kernelStamp = stamp;
@@ -5713,8 +5784,9 @@ export function duplicateSelectedFaces() {
  * @param {number[]} positions @param {any[] | null} [groups] material groups (15-G)
  * @param {number[] | null} [uvs] texture coordinates (M1)
  * @param {number[][] | null} [faces] P9: the partition the operator AUTHORED. Omitted
- *   means "derive it here", which this function then STORES — see storeDerivedFaces. */
-function applyGeometrySnapshot(positions, groups, uvs, faces) {
+ *   means "derive it here", which this function then STORES — see storeDerivedFaces.
+ * @param {any} [parts] 110-named-parts-2: the parts the state carries (absent = carry them) */
+function applyGeometrySnapshot(positions, groups, uvs, faces, parts) {
 	const geometry = new THREE.BufferGeometry();
 	geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(positions), 3));
 	geometry.computeVertexNormals();
@@ -5726,6 +5798,9 @@ function applyGeometrySnapshot(positions, groups, uvs, faces) {
 	FS.object.geometry = geometry;
 	FS.object.userData.faceEdited = true;
 	if (!faces || !storeFaces(geometry, faces)) carryOrDeriveFaces(geometry, previous);
+	// 110-named-parts: the parts the state says (an operator's unfolded output, an undo side), else kept when the
+	// triangle count is, else said lost
+	if (!(parts != null && applyPartsState(geometry, parts))) carryParts(geometry, previous);
 	rebuildFaces();
 	refreshFaceOverlay();
 	refreshEdgeHighlight(); // M4: baked in world space, same as the face overlay
@@ -5758,7 +5833,8 @@ function broadcastMeshGeo(uuid, positions, groups, uvs, colors) {
 		groups,
 		uvs,
 		colors,
-		faceFields: facesWireFields(readStoredFaces(lookupEditable(uuid)?.geometry))
+		// 110-named-parts: the parts ride the same way (partNames + partBits), read off the object
+		faceFields: { ...(facesWireFields(readStoredFaces(lookupEditable(uuid)?.geometry)) ?? {}), ...partWireFields(lookupEditable(uuid)?.geometry) }
 	});
 }
 
@@ -5846,17 +5922,30 @@ export function commitMesh(c) {
 	const uuid = c.uuid ?? FS.object?.uuid;
 	if (!uuid) return null;
 	let after = c.after;
+	let before = c.before;
+	// 110-named-parts: an edit_mesh op ran with the part bits folded into the slot tag: take them out before
+	// anything is applied, sent or recorded (and put the live geometry's own groups back)
+	if (foldActive(uuid)) {
+		after = unfoldState(uuid, after);
+		before = unfoldState(uuid, before);
+	}
+	// 110-named-parts-2: a kernel operator ran on the folded op mesh (heldOpMesh): its output says each triangle's parts
+	const liveParts = readParts(lookupEditable(uuid)?.geometry);
+	if (liveParts) after = unfoldWith(after, liveParts.names);
+	// both sides of the entry say the parts when this mesh has or had any, so an undo brings them back
+	const partsBefore = partsStateOf(lookupEditable(uuid)?.geometry);
+	if (partsBefore && before && typeof before === 'object' && !Array.isArray(before) && !ArrayBuffer.isView(before) && !('parts' in before))
+		before = { ...before, parts: partsBefore };
 	const bare = Array.isArray(after) || ArrayBuffer.isView(after);
 	const positions = bare ? after : after.positions;
 	if (c.cap !== false && positions.length > MAX_SNAPSHOT) {
 		showToast(tooLargeMessage(positions.length, c.cap || 'edit'));
 		return null;
 	}
-	let before = c.before;
 	const groups = bare ? undefined : after.groups;
 	const uvs = bare ? undefined : after.uvs;
 	if (c.apply === 'session') {
-		applyGeometrySnapshot(positions, groups, uvs, c.faces);
+		applyGeometrySnapshot(positions, groups, uvs, c.faces, bare ? undefined : after.parts);
 	} else if (c.apply === 'inplace') {
 		// 99 K5: the session geometry already holds `after` (a live edit wrote it in place).
 		// 99-int: a mesh's FIRST edit stores its partition, exactly as the swap path does (applyGeometrySnapshot ->
@@ -5879,7 +5968,7 @@ export function commitMesh(c) {
 		const had = c.carryColors ? lookupEditable(uuid)?.geometry?.attributes?.color : null;
 		if (had && before && typeof before === 'object' && before.colors == null && before.positions?.length === had.count * 3) before = { ...before, colors: Array.from(had.array) };
 		const packed = c.faces?.length ? packFaces(c.faces) : null;
-		applyMeshGeo(uuid, positions, groups, uvs, packed?.faceCounts, packed?.faceTris, after.colors);
+		applyMeshGeo(uuid, positions, groups, uvs, packed?.faceCounts, packed?.faceTris, after.colors, after.parts);
 		const now = c.carryColors ? lookupEditable(uuid)?.geometry?.attributes?.color : null;
 		if (now && after.colors == null) after = { ...after, colors: Array.from(now.array) };
 	}
@@ -5898,6 +5987,8 @@ export function commitMesh(c) {
 		});
 	// 99 K4: the IDs this geometry now has, for the next operator's rebuild
 	if (!bare && c.after.ids) noteGeometryIds(uuid, c.after.ids);
+	const partsAfter = partsStateOf((c.apply === 'session' ? FS.object : lookupEditable(uuid))?.geometry);
+	if ((partsAfter || partsBefore) && !bare && !('parts' in after)) after = { ...after, parts: partsAfter ?? { names: [], bits: new Int32Array(0) } };
 	const entry = meshGeoEntry(uuid, before, after);
 	if (c.selectionBefore) /** @type {any} */ (entry).selection = { before: c.selectionBefore, after: null };
 	if (c.record === 'op') recordOp(entry);
@@ -6036,12 +6127,13 @@ let lastFaceBroadcast = 0;
  * faces (indices stay stable through a gesture); broadcasts a preview ~5/s. 99 K5: when the state has the live
  * geometry's layout (same corner count, slots and uv presence — every scrub after the first), it is written INTO
  * the existing attributes (`writeLive`) instead of swapping a new geometry per frame.
- * @param {{ positions: ArrayLike<number>, groups: any[] | null, uvs: ArrayLike<number> | null }} state
+ * @param {{ positions: ArrayLike<number>, groups: any[] | null, uvs: ArrayLike<number> | null, parts?: any }} state
  */
 function liveGeometryUpdate(state) {
 	const { positions, groups, uvs } = state;
 	const current = FS.object.geometry;
 	if (sameLayout(current, positions, groups, uvs) && ownGeometry.has(current) && current !== editSession.entry?.geometry) {
+		if (state.parts) applyPartsState(current, state.parts); // 110-named-parts-2: same layout, the op's parts
 		const P = current.attributes.position.array;
 		const moved = changedCorners(P, positions);
 		if (uvs) current.attributes.uv.array.set(uvs);
@@ -6061,6 +6153,7 @@ function liveGeometryUpdate(state) {
 	// P10: the preview swaps geometry, so topology has to survive HERE or there is nothing left for the commit
 	// to carry (this is why a rotated band still lost its quads after the commit path already carried them)
 	carryOrDeriveFaces(geometry, previous);
+	if (!(state.parts && applyPartsState(geometry, state.parts))) carryParts(geometry, previous); // 110-named-parts(-2)
 	if (previous !== editSession.entry?.geometry) previous?.dispose?.();
 	ownGeometry.add(geometry);
 	FS.object.geometry = geometry;
@@ -7721,8 +7814,10 @@ export function beginOpAdjust(op, params, opts = {}) {
 	mergeAdjustParams(a, params ?? {});
 	// the before-triple + stored topology + the selection ✕ restores
 	const liveGeometry = liveObjectOf(a)?.geometry;
+	const partsBefore = partsStateOf(liveGeometry); // 110-named-parts-2: the ✕ and the undo bring them back
 	a.before = {
 		...a.baseState,
+		...(partsBefore ? { parts: partsBefore } : {}),
 		faces: readStoredFaces(liveGeometry),
 		...(a.opBase ? { ids: editSession.ops.idChannels(a.opBase) } : {})
 	};
@@ -7946,7 +8041,9 @@ export function reapplyOpAdjust(patch = {}) {
 	}
 	const result = mirrorAdjustResult(a, runAdjustCore(a));
 	if (result.error) return false; // keep the last good geometry on a refusal
-	const state = resultState(result);
+	// 110-named-parts-2: the preview shows (and carries) the parts the kernel's tags say, never the folded slots
+	const liveParts = readParts(liveObjectOf(a)?.geometry);
+	const state = liveParts ? unfoldWith(resultState(result), liveParts.names) : resultState(result);
 	const positions = state.positions;
 	if (positions.length > MAX_SNAPSHOT) {
 		if (!a.capWarned) {
@@ -7962,7 +8059,7 @@ export function reapplyOpAdjust(patch = {}) {
 		liveGeometryUpdate(state); // topology carry + the ~5/s broadcast throttle built in (99 K5: in place)
 	} else {
 		const { groups, uvs } = state;
-		applyMeshGeo(a.uuid, positions, groups, uvs);
+		applyMeshGeo(a.uuid, positions, groups, uvs, undefined, undefined, undefined, state.parts);
 		const now = Date.now();
 		if (now - lastFaceBroadcast > 200) {
 			lastFaceBroadcast = now;
@@ -8018,12 +8115,12 @@ function restoreAdjustBefore() {
 	if (!a) return false;
 	const object = liveObjectOf(a);
 	if (!object || object.geometry !== a.installedGeometry) return false;
-	const { positions, groups, uvs, faces: beforeFaces } = a.before;
+	const { positions, groups, uvs, faces: beforeFaces, parts } = a.before;
 	if (a.session) {
-		applyGeometrySnapshot(positions, groups, uvs, beforeFaces ?? null);
+		applyGeometrySnapshot(positions, groups, uvs, beforeFaces ?? null, parts);
 	} else {
 		const packed = beforeFaces?.length ? packFaces(beforeFaces) : null;
-		applyMeshGeo(a.uuid, positions, groups, uvs, packed?.faceCounts, packed?.faceTris);
+		applyMeshGeo(a.uuid, positions, groups, uvs, packed?.faceCounts, packed?.faceTris, undefined, parts);
 	}
 	// the op's own broadcasts already replicated the edit — the restore has to
 	// replicate too, or peers keep the last preview
@@ -8146,12 +8243,13 @@ registerHistoryKind('meshgeo', (entry, state) => {
 	const sel = entry.selection;
 	const undoing = state === entry.before;
 	if (sel && undoing) sel.after = captureSelection(entry.uuid);
-	applyMeshGeo(entry.uuid, positions, groups, uvs, packed?.faceCounts, packed?.faceTris, colors);
+	applyMeshGeo(entry.uuid, positions, groups, uvs, packed?.faceCounts, packed?.faceTris, colors, state?.positions ? state.parts : undefined);
 	// 99 K4: an undo / redo of a kernel op's step brings its element IDs back with it
 	if (state?.ids) noteGeometryIds(entry.uuid, state.ids);
 	if (sel) restoreCapturedSelection(undoing ? sel.before : sel.after, entry.uuid);
 	// the one meshgeo sender; the topology is the STATE's, never the object's carry-over
-	sendMeshGeo(entry.uuid, positions, { groups, uvs, colors, faceFields: packed });
+	// 110-named-parts: the replay sends the parts it applied (read off the object), or the peer would mark them lost
+	sendMeshGeo(entry.uuid, positions, { groups, uvs, colors, faceFields: { ...(packed ?? {}), ...partWireFields(lookupEditable(entry.uuid)?.geometry) } });
 	return true;
 });
 

@@ -368,13 +368,13 @@ export function parseSelectWords(select, as) {
 		if (by !== undefined && !['area', 'normal', 'sides', 'slot', 'length', 'direction', 'edges'].includes(by)) return { error: 'select.like.by: area, normal, sides or slot (faces); length or direction (edges); edges (vertices: how many meet there)' };
 		words.like = { index, by: by ?? null };
 	}
-	const filtered = select.all === true || select.indices !== undefined || select.normal !== undefined || localBox !== undefined || select.slot !== undefined;
+	const filtered = select.all === true || select.indices !== undefined || select.normal !== undefined || localBox !== undefined || select.slot !== undefined || select.part !== undefined;
 	const started = words.newLoop !== null || isIndex(words.loop) || isIndex(words.ring) || words.borderNormal || words.island || words.worldBox || words.like || (words.border && !words.borderNormal);
-	if (!filtered && !started) return { error: 'select: give indices, normal, box, slot or all: true; or a word: ' + WORDS_HELP };
+	if (!filtered && !started) return { error: 'select: give indices, normal, box, slot, part or all: true; or a word: ' + WORDS_HELP };
 	/** @type {any} */
 	let base = null;
 	if (filtered) {
-		base = parseSelect({ all: select.all, indices: select.indices, normal: select.normal, angle: select.angle, box: localBox, slot: select.slot });
+		base = parseSelect({ all: select.all, indices: select.indices, normal: select.normal, angle: select.angle, box: localBox, slot: select.slot, part: select.part });
 		if ('error' in base) return base;
 	} else if (select.angle !== undefined && (!Number.isFinite(Number(select.angle)) || Number(select.angle) < 0 || Number(select.angle) > 180)) return { error: 'select.angle: degrees, 0-180 (default 30)' };
 	const wordy = !!(words.newLoop !== null || words.loop !== null || words.ring !== null || words.border || words.grow || words.shrink || words.invert || words.linked || words.island || words.worldBox || words.like);
@@ -450,7 +450,7 @@ export function pickByWords(topo, mode, parsed, ctx = {}) {
 		} else {
 			outOfRange = base.indices ? base.indices.filter((/** @type {number} */ i) => i >= total) : [];
 			const wanted = base.indices ? new Set(base.indices) : null;
-			const facing = base.normal || (base.slotIndex !== null && base.slotIndex !== undefined)
+			const facing = base.normal || base.partTris || (base.slotIndex !== null && base.slotIndex !== undefined)
 				? new Set(applySelect(topo.faces, { ...base, indices: null, box: null }, (f) => f.centroid).picked.map((f) => f.index))
 				: null;
 			pick = new Set(

@@ -10,6 +10,7 @@ import { session as editSession } from './editSessionState';
 import { lookupEditable, editHooks } from './faceEditState';
 import { frameOfGeometry, normalPlan, applyNormalPlan, changedCorners } from './triFrame';
 import { clearStoredFaces, applyFacesWire, carryFaces } from './meshTopology';
+import { applyPartsState, carryParts } from './meshParts';
 
 /**
  * Keep a MULTI-MATERIAL mesh renderable across a geometry swap (15-G). three
@@ -133,8 +134,10 @@ function toFloats(data) {
  * @param {any} [faceTris] P9 stored topology, CSR half two — the flat triangle run
  * @param {any} [colors] mcp-shapes: per-vertex colours (3 per vertex), same wire shapes as positions;
  *   omitted = carry the previous colours when the vertex count is unchanged (else white)
+ * @param {any} [parts] 110-named-parts: `{names, bits}` (meshParts' state); omitted = carry when the triangle
+ *   count is unchanged, else the parts are marked lost
  */
-export function applyMeshGeo(uuid, positions, groups, uvs, faceCounts, faceTris, colors) {
+export function applyMeshGeo(uuid, positions, groups, uvs, faceCounts, faceTris, colors, parts) {
 	const object = lookupEditable(uuid); // A8: also finds the collider-edit proxy
 	if (!object) return;
 	const floats = toFloats(positions);
@@ -160,6 +163,7 @@ export function applyMeshGeo(uuid, positions, groups, uvs, faceCounts, faceTris,
 	preserveColors(geometry, previous, colors == null ? null : toFloats(colors));
 	if (faceCounts != null && faceTris != null) applyFacesWire(geometry, faceCounts, faceTris);
 	else if (!carryFaces(geometry, previous)) clearStoredFaces(geometry);
+	if (!(parts != null && applyPartsState(geometry, parts))) carryParts(geometry, previous);
 	previous?.dispose?.();
 	object.geometry = geometry;
 	object.userData.faceEdited = true; // parametric Geometry rows disable (like vertexEdited)

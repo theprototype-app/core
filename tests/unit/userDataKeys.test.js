@@ -171,3 +171,12 @@ describe('named parts survive the scrubber', () => {
 		expect(out.geometries[0].userData).not.toHaveProperty('__fadeBase');
 	});
 });
+describe('named parts stay off the object-JSON wire', () => {
+	it('scrubOutbound drops geometry __parts (peers get parts through meshgeo only)', async () => {
+		const { scrubOutbound } = await import('../../src/lib/userDataKeys.js');
+		const msg = { type: 'object', element: { object: { userData: {} }, geometries: [{ userData: { __parts: { names: ['a'], bits: [1] }, __topo: { f: 1 } } }] } };
+		const out = scrubOutbound(msg);
+		expect(out.element.geometries[0].userData).not.toHaveProperty('__parts');
+		expect(out.element.geometries[0].userData.__topo).toEqual({ f: 1 });
+	});
+});

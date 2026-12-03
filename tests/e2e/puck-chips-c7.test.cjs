@@ -558,5 +558,5 @@ h.run(async () => {
 		h.check(r1.every((v) => v === 0) && d1 === d0 + 1 && Math.abs(r2[0] - 0.4) < 1e-3, `${L}.3 Reset rotation: one undo step, undo turns it back (${JSON.stringify({ r1, r2, depth: [d0, d1] })})`);
 		await A.close?.();
 	}
-	await browser.close();
+	await h.finish(browser);
 });

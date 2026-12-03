@@ -2,9 +2,6 @@
 	"update_objects": [
 		"uuid \"scene\" sets the scene's Physics (world.gravity, world.ground.friction / restitution, world.knock …) and Play (play.flying, play.banner.text, play.reach …) for everyone, so it asks first: that row answers needsConfirm with a confirmId; repeat it as {uuid: \"scene\", confirmId, wait: 30} to apply."
 	],
-	"edit_shape.mesh": [
-		"The first \"open\" asks the person (Always / This time / No): call again with the confirmId; after a No the edit is made without Edit Mesh."
-	],
 	"set_look": [
 		"The same in every action that has it: objects = object uuids (list_scene); faces = which faces: {\"normal\": a word or [x,y,z], \"angle\": 30}…; confirmId = the id a needsConfirm answer gave: repeat the call with it to get the host's answer and apply.",
 		"If they answer This session or Always, later calls of that kind apply at once (allowedFor); wait = with confirmId: seconds to wait for the answer (up to 60)."

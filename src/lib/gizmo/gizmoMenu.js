@@ -123,7 +123,7 @@ const HOLD_MS = 500;
 const HOLD_SLOP = 8;
 
 /**
- * Listen for the centre hold on the viewport's canvas (any pointer). The press stays the gizmo's until the hold
+ * Listen for the centre hold on the viewport (any pointer; the canvas or the controls' element). The press stays the gizmo's until the hold
  * fires: then a free-centre drag that has not moved is let go (no move, no undo step) and the menu opens.
  * @param {HTMLElement} element @returns {() => void}
  */
@@ -140,6 +140,9 @@ export function installGizmoHold(element) {
 	const down = (e) => {
 		stop();
 		if (e.button !== 0 || !e.isPrimary) return;
+		// the press lands on the viewport's canvas (a finger) or on the controls' own element; never on the app's chrome
+		const t = /** @type {Element | null} */ (e.target);
+		if (!t || !(t === element || element.contains(t) || t.tagName === 'CANVAS')) return;
 		const at = get(gizmoChipAt);
 		if (!at || Math.hypot(e.clientX - at.x, e.clientY - at.y) > Math.max(24, at.reach * 0.16)) return;
 		sx = e.clientX;
@@ -159,15 +162,17 @@ export function installGizmoHold(element) {
 	const move = (e) => {
 		if (timer && Math.hypot(e.clientX - sx, e.clientY - sy) > HOLD_SLOP) stop();
 	};
-	element.addEventListener('pointerdown', down, true);
-	element.addEventListener('pointermove', move, true);
-	element.addEventListener('pointerup', stop, true);
-	element.addEventListener('pointercancel', stop, true);
+	// on the document: a finger's press lands on the viewport's canvas, which is not inside the controls' element
+	// (pointerdown reaches the canvas, the captured pointerup the element)
+	const on = /** @type {const} */ ([
+		['pointerdown', down],
+		['pointermove', move],
+		['pointerup', stop],
+		['pointercancel', stop]
+	]);
+	for (const [type, fn] of on) document.addEventListener(type, /** @type {any} */ (fn), true);
 	return () => {
 		stop();
-		element.removeEventListener('pointerdown', down, true);
-		element.removeEventListener('pointermove', move, true);
-		element.removeEventListener('pointerup', stop, true);
-		element.removeEventListener('pointercancel', stop, true);
+		for (const [type, fn] of on) document.removeEventListener(type, /** @type {any} */ (fn), true);
 	};
 }

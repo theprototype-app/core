@@ -323,7 +323,20 @@ h.run(async () => {
 		pill: document.getElementById('gizmo-chip-pill')?.dataset.chips ?? null,
 		sel: await new Promise((r) => window.__tp.test.v1.selectedObjects.subscribe(r)()).then((v) => v?.length ?? null),
 		row: !!document.getElementById('gizmo-axis-chips'),
-		pressed: [...document.querySelectorAll('#gizmo-axis-chips [data-axis]')].filter((b) => b.getAttribute('aria-pressed') === 'true').map((b) => b.dataset.axis)
+		pressed: [...document.querySelectorAll('#gizmo-axis-chips [data-axis]')].filter((b) => b.getAttribute('aria-pressed') === 'true').map((b) => b.dataset.axis),
+		dg: await (async () => {
+			const go = await window.__tp.test.v1.gizmoOrientation;
+			let at;
+			go.gizmoChipAt.subscribe((v) => (at = v))();
+			if (!at) return null;
+			const el = (x, y) => {
+				const t = document.elementFromPoint(x, y);
+				return t ? Math.round(x) + ',' + Math.round(y) + ':' + t.tagName + (t.id ? '#' + t.id : '') + '.' + String(t.className?.baseVal ?? t.className ?? '').split(' ')[0] : null;
+			};
+			const over = at.y - at.reach - 52;
+			const under = at.y + at.reach + 52;
+			return { dock: go.chipDock(274, 92, at), wh: [innerWidth, innerHeight], o: [el(254, over), el(385, over), el(516, over)], u: [el(254, under), el(385, under), el(516, under)] };
+		})()
 	}));
 	const lock2 = await lockOf(page);
 	const lag2 = await drawnLag(page);

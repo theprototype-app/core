@@ -2956,6 +2956,20 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   nothing goes on the wire. The AI may lock, never unlock.
   Suites: vitest `referenceAsk110`, `referenceCore110`; e2e `agent-reference-110` (the scout's Request 3 through the MCP
   bridge), `connector-reference-110`, `connector-reference-peer-110`; shared helper `tests/e2e/lib/reference110.cjs`.
+  · THE APP FOLLOWS THE EDGE (110-trace-button, row 3): `create_vector {kind: "trace", on, trace: {at, select: colour |
+  figure, tolerance, simplify, minWidth, all, fillHoles}}` (kind is inferred when only `trace` is given; the connector's
+  `create_shape {action: "from_image"}` is a SECOND action of create_vector, so `familyNames` is first-wins and the
+  family brief keys its line `create_shape.from_image`). `vector/traceCore.js` is PURE and its own lazy chunk (+1 build
+  file): flood select from one pixel by colour distance to the seed or to the backdrop, rings with holes (64 a shape),
+  `minWidth` opens away thin lines touching the thing (door swings, dimension lines), simplify in picture pixels. It reads
+  the picture at FULL detail in this tab (`fullPixels`, shared with snap) and answers points only: tier Free. LIMIT, said
+  in the UI and the tool text: flat art and plans; a shaded, low-contrast or clear subject in a photo comes back partial
+  or refused (the spike's bottle: IoU 0.38), so photos are drawn by hand or by the AI's eye. THE PERSON'S BUTTON:
+  Reference images window, `Trace…` on any shown row (mine or shared; a trace changes no picture) -> `underlayTrace`
+  store + capture `ref-trace` (Esc) -> Scene's click -> `underlayTraceClick` (ray -> plane -> `traceForPerson`, the same
+  create_vector call at the AI's 1024 picture, named "Trace of <image>", one undo); "Leave out thin lines" = minWidth 8;
+  a refusal is a toast in the person's words (`personWords`) and the trace keeps waiting. Suites: vitest `traceCore110`;
+  e2e `agent-trace-110`, `connector-trace-110`, `reference-trace-button-110` (plan fixture `addPlan` in reference110.cjs).
 - **ROADMAP 33 — FUNCTIONAL PACK ITEMS (33-anim-core, contract P2)** (`behaviorCore.js` pure + vitest, `packBehavior.js`).
   **NOTHING AUTOPLAYS**: an animated import registers with its clip selected and NOT playing (the first play schedules
   the action). A pack row (or a GLB's `scene.extras.behavior`; the row wins) may carry `behavior {type: door|toggle|

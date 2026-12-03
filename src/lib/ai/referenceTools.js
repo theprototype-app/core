@@ -415,6 +415,111 @@ export function onReference(on, outline, holes, o = {}) {
 }
 
 /**
+ * The picture's own pixels for the app-side helpers (snap, trace): the visible window at its own detail (up to the largest
+ * hand-over side), so they work finer than the picture the AI saw. k = full pixels per `size` pixel. Nothing leaves.
+ * @param {any} u @param {number[]} size
+ * @returns {Promise<{rgba: Uint8ClampedArray, full: number[], k: number} | {error: string}>}
+ */
+async function fullPixels(u, size) {
+	const win = sourceWindow(u);
+	const full = pictureSize(u, Math.min(REFERENCE_PICTURE_MAX, Math.round(Math.max(win.sw, win.sh, size[0], size[1]))));
+	let canvas;
+	try {
+		canvas = await drawWindow(u, full);
+	} catch (e) {
+		return { error: /** @type {any} */ (e)?.message ?? 'the picture could not be read' };
+	}
+	const g = /** @type {CanvasRenderingContext2D} */ (canvas.getContext('2d', { willReadFrequently: true }));
+	return { rgba: g.getImageData(0, 0, full[0], full[1]).data, full, k: full[0] / size[0] };
+}
+
+/**
+ * 110 row 3: create_vector {kind: 'trace', on, trace}. THE APP FOLLOWS THE EDGE from one picture pixel inside the thing
+ * (traceCore): its outline and holes come back in the call's picture pixels, ready for onReference. Flat art, logos and
+ * plans; a shaded, low-contrast or clear subject in a photo comes back partial or is refused (say so: draw it by hand).
+ * Only points come back: no pixel leaves (Free).
+ * @param {any} on {reference, size} @param {any} trace {at, select, tolerance, simplify, minWidth, all, fillHoles}
+ * @returns {Promise<{vertices: number[][], holes: number[][][], facts: any} | {error: string}>}
+ */
+export async function traceOnReference(on, trace) {
+	if (typeof on?.reference !== 'string' || !on.reference) return { error: 'on: {reference: id, size} (the id from list_scene {references: true}; size as the screenshot answered it)' };
+	const t = trace && typeof trace === 'object' ? trace : {};
+	if (!Array.isArray(t.at) || t.at.length < 2 || !Number.isFinite(Number(t.at[0])) || !Number.isFinite(Number(t.at[1])))
+		return { error: 'trace: {at: [x, y]}, one picture pixel INSIDE the thing to trace (x right, y down, as screenshot {reference} shows it)' };
+	if (t.select !== undefined && t.select !== 'colour' && t.select !== 'figure') return { error: 'trace.select: colour (the patch of the colour under at) or figure (everything unlike the backdrop)' };
+	const found = rowOf(on.reference);
+	if ('error' in found) return { error: 'on.reference: ' + found.error };
+	const u = found.u;
+	const size = sizeFor(u, on.size);
+	const px = await fullPixels(u, size);
+	if ('error' in px) return { error: 'trace: ' + px.error };
+	const { rgba, full, k } = px;
+	const num = (/** @type {any} */ v) => (v === undefined || v === null || !Number.isFinite(Number(v)) ? undefined : Number(v));
+	const simplify = num(t.simplify);
+	const minWidth = num(t.minWidth);
+	const { traceRegion } = await import('../vector/traceCore.js');
+	const r = traceRegion(rgba, full[0], full[1], {
+		at: [Number(t.at[0]) * k, Number(t.at[1]) * k],
+		select: t.select === 'figure' ? 'figure' : 'colour',
+		tolerance: num(t.tolerance),
+		contiguous: t.all !== true,
+		simplify: simplify !== undefined ? Math.max(0.1, simplify) * k : undefined,
+		minWidth: minWidth !== undefined ? minWidth * k : undefined,
+		fillHoles: t.fillHoles === true
+	});
+	if ('error' in r) return { error: r.error.startsWith('at:') ? 'trace.' + r.error : 'trace: ' + r.error };
+	const back = (/** @type {number[][]} */ ring) => ring.map((p) => [Math.round((p[0] / k) * 100) / 100, Math.round((p[1] / k) * 100) / 100]);
+	const rings = r.rings.map(back);
+	return {
+		vertices: rings[0],
+		holes: rings.slice(1),
+		facts: {
+			outlines: r.outer,
+			holes: r.holes,
+			points: r.nodes,
+			...(r.dropped ? { leftOut: r.dropped + ' smaller outline(s) or hole(s): one shape holds 64' } : {}),
+			areaPixels: Math.round(r.area / (k * k)),
+			colour: '#' + r.seed.map((c) => c.toString(16).padStart(2, '0')).join(''),
+			backdrop: '#' + r.background.map((c) => c.toString(16).padStart(2, '0')).join(''),
+			simplify: Math.round((r.simplify / k) * 100) / 100
+		}
+	};
+}
+
+/**
+ * 110 row 3: the Trace button of the Reference images window. The person clicked `plane` (metres in the picture's own
+ * frame, x right, y up) on reference `id`: the same create_vector {kind: 'trace'} the AI calls, at the AI's picture size,
+ * named after the picture. Answers the shape and one line in the person's words (or the reason it did not trace).
+ * @param {string} id @param {number[]} plane @param {{minWidth?: number}} [o]
+ * @returns {Promise<{uuid: string, summary: string} | {error: string}>}
+ */
+export async function traceForPerson(id, plane, o = {}) {
+	const found = rowOf(id);
+	if ('error' in found) return { error: 'That reference image is gone' };
+	const u = found.u;
+	const size = sizeFor(u, REFERENCE_PICTURE_SIDE);
+	const at = planeToPixel(u, size, plane).map((v) => Math.round(v * 100) / 100);
+	const { vectorTool } = await import('./vectorTools.js');
+	const label = String(u.name || 'reference image').replace(/\.[a-z0-9]{2,5}$/i, '').slice(0, 60);
+	const name = 'Trace of ' + label;
+	/** @type {any} */
+	const r = await vectorTool('create_vector', { kind: 'trace', on: { reference: id, size: Math.max(size[0], size[1]) }, trace: { at, ...(o.minWidth ? { minWidth: o.minWidth } : {}) }, name });
+	if (r?.error) return { error: personWords(String(r.error)) };
+	const t = r.on?.traced ?? {};
+	const holes = t.holes ? ' with ' + t.holes + (t.holes === 1 ? ' hole' : ' holes') : '';
+	return { uuid: r.uuid, summary: 'Traced "' + label + '"' + holes + ' (' + t.points + ' points). Undo takes it away.' };
+}
+
+/** a tracer refusal, said to the person who clicked (the AI's wording names fields and pixels) @param {string} e */
+function personWords(e) {
+	if (/backdrop/.test(e)) return 'That spot is the background colour: click inside the shape you want to trace';
+	if (/not selected at this tolerance/.test(e)) return 'That spot is too thin or too mixed to trace: click a wider, plainer part of the shape';
+	if (/nothing to trace/.test(e)) return 'That shape is too small to trace';
+	if (/inside the picture/.test(e)) return 'Click on the picture itself, inside the shape you want to trace';
+	return 'The trace did not work: ' + e.replace(/^trace[.:]\s*/, '');
+}
+
+/**
  * 110 row 5: on.snap. Points placed BY EYE in the picture's pixels each move onto the nearest strong edge (referenceCore
  * snapToEdge), read from the picture at full detail in this tab. Only points come back: no pixel leaves (Free).
  * @param {any} on the call's `on` ({reference, size, snap}) @param {any[]} rings outlines in picture pixels (each [[x, y], ...])
@@ -430,18 +535,9 @@ export async function snapOnReference(on, rings, o = {}) {
 	const size = sizeFor(u, on.size);
 	const ok = rings.every((r) => Array.isArray(r) && r.every((p) => Array.isArray(p) && Number.isFinite(p[0]) && Number.isFinite(p[1])));
 	if (!ok) return { rings, snapped: null }; // onReference says what is wrong with them
-	// read at the picture's own detail (up to the largest hand-over side), so a snap is finer than the pixels the AI saw
-	const win = sourceWindow(u);
-	const full = pictureSize(u, Math.min(REFERENCE_PICTURE_MAX, Math.round(Math.max(win.sw, win.sh, size[0], size[1]))));
-	let canvas;
-	try {
-		canvas = await drawWindow(u, full);
-	} catch (e) {
-		return { error: 'on.snap: ' + (/** @type {any} */ (e)?.message ?? 'the picture could not be read') };
-	}
-	const g = /** @type {CanvasRenderingContext2D} */ (canvas.getContext('2d', { willReadFrequently: true }));
-	const rgba = g.getImageData(0, 0, full[0], full[1]).data;
-	const k = full[0] / size[0];
+	const px = await fullPixels(u, size);
+	if ('error' in px) return { error: 'on.snap: ' + px.error };
+	const { rgba, full, k } = px;
 	let moved = 0;
 	let of = 0;
 	let sum = 0;

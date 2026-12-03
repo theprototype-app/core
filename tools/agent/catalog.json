@@ -2550,7 +2550,7 @@
 		{
 			"name": "create_vector",
 			"title": "Draw a flat vector shape",
-			"description": "Add a flat VECTOR SHAPE (a 2D drawing standing in the scene: a logo, a sign, a decal-like panel, a star, a speech bubble): kind rect / ellipse (width, height), star (count points, radius, innerRatio), polygon (sides, radius); rect / star / polygon take a live corner radius. path = your own outline: vertices [[x, y], …] in metres in the shape's own plane around its position, closed (fills) or open (a line), smooth for a curve through them. svg = an SVG file as text (scripts, embedded HTML and external links are refused or taken out; up to 2 MB, 500 shapes). Colours: fill, stroke + strokeWidth, fill2 for a gradient (fillType linear or radial). depth > 0 extrudes it into a solid. It faces the camera unless rotation is given. TRACING A REFERENCE IMAGE: look at it (screenshot {reference: id}), then kind path with `on` as that answer gave it and vertices (and holes) in the picture's PIXELS: the shape lands on the picture, in its frame and scale. Returns the uuid(s); change it later with set_geometry params (the same keys), combine shapes from the object menu (union, subtract).",
+			"description": "Add a flat VECTOR SHAPE (a 2D drawing standing in the scene: a logo, a sign, a decal-like panel, a star, a speech bubble): kind rect / ellipse (width, height), star (count points, radius, innerRatio), polygon (sides, radius); rect / star / polygon take a live corner radius. path = your own outline: vertices [[x, y], …] in metres in the shape's own plane around its position, closed (fills) or open (a line), smooth for a curve through them. svg = an SVG file as text (scripts, embedded HTML and external links are refused or taken out; up to 2 MB, 500 shapes). Colours: fill, stroke + strokeWidth, fill2 for a gradient (fillType linear or radial). depth > 0 extrudes it into a solid. It faces the camera unless rotation is given. TRACING A REFERENCE IMAGE: look at it (screenshot {reference: id}), then kind path with `on` as that answer gave it and vertices (and holes) in the picture's PIXELS: the shape lands on the picture, in its frame and scale. Or kind trace with `on` and trace {at}: one pixel inside the thing and the app follows its edge, holes included (flat art, logos, plans; a photo comes back partial: draw that as a path with on.snap). Returns the uuid(s); change it later with set_geometry params (the same keys), combine shapes from the object menu (union, subtract).",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -2562,7 +2562,8 @@
 							"star",
 							"polygon",
 							"path",
-							"svg"
+							"svg",
+							"trace"
 						]
 					},
 					"on": {
@@ -2580,6 +2581,48 @@
 								"description": "true or a radius in picture pixels (default 10): each point placed by eye moves onto the nearest strong edge of the picture, in the app"
 							}
 						}
+					},
+					"trace": {
+						"type": "object",
+						"description": "kind trace: at = a picture pixel inside the thing",
+						"properties": {
+							"at": {
+								"type": "array",
+								"items": {
+									"type": "number"
+								}
+							},
+							"select": {
+								"type": "string",
+								"enum": [
+									"colour",
+									"figure"
+								],
+								"description": "colour (default) = the patch of the colour under at; figure = all unlike the backdrop"
+							},
+							"tolerance": {
+								"type": "number",
+								"description": "0.05-0.95 (default 0.5)"
+							},
+							"simplify": {
+								"type": "number",
+								"description": "pixels (default 1.5; more = fewer points)"
+							},
+							"minWidth": {
+								"type": "number",
+								"description": "pixels: drop thinner lines that touch it (door swings)"
+							},
+							"all": {
+								"type": "boolean",
+								"description": "every patch of that colour"
+							},
+							"fillHoles": {
+								"type": "boolean"
+							}
+						},
+						"required": [
+							"at"
+						]
 					},
 					"holes": {
 						"type": "array",
@@ -2690,10 +2733,7 @@
 						"maxItems": 3,
 						"description": "Euler radians (default: facing the camera, upright)"
 					}
-				},
-				"required": [
-					"kind"
-				]
+				}
 			},
 			"annotations": {
 				"title": "Draw a flat vector shape",
@@ -10152,6 +10192,7 @@
 				"path": "create_path",
 				"vector": "create_vector",
 				"loft": "create_loft",
+				"from_image": "create_vector",
 				"shapes": "create_shapes"
 			},
 			"edit_shape": {
@@ -11011,7 +11052,8 @@
 								"import",
 								"path",
 								"vector",
-								"loft"
+								"loft",
+								"from_image"
 							]
 						},
 						"lathe": {
@@ -11380,9 +11422,6 @@
 						},
 						"vector": {
 							"type": "object",
-							"required": [
-								"kind"
-							],
 							"description": "A flat VECTOR SHAPE standing in the scene (a logo, a sign, a star): kind rect / ellipse / star / polygon, path = your own outline, or svg = an SVG file as text; fill, stroke, depth."
 						},
 						"loft": {
@@ -11391,6 +11430,10 @@
 								"mode"
 							],
 							"description": "mode sweep = a profile along a path (a bent pipe, a rail, a twisted column), loft = a surface through sections (a vase through rings); shapes in the scene by uuid or numbers; params editable later. Answers with checks in words."
+						},
+						"from_image": {
+							"type": "object",
+							"description": "Trace a reference image: kind trace, on, trace {at}."
 						},
 						"shapes": {
 							"type": "array",

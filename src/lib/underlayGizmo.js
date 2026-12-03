@@ -28,8 +28,8 @@ import { planeHit, calibratePatch, editSnapshot } from './underlayEdit';
 import { applySelectionSet } from './objectActions';
 
 // boot-diet-191: the two stores live in a leaf on the boot path; this module loads with the window
-import { underlayGizmo, underlayCalibrate, registerUnderlayGizmo } from './underlayGizmoState';
-export { underlayGizmo, underlayCalibrate };
+import { underlayGizmo, underlayCalibrate, underlayTrace, registerUnderlayGizmo } from './underlayGizmoState';
+export { underlayGizmo, underlayCalibrate, underlayTrace };
 
 /** @type {any} */ let proxy = null;
 /** @type {string | null} */ let target = null;
@@ -95,6 +95,7 @@ export function startUnderlayGizmo(id, mode) {
 	const scene = get(globalScene);
 	if (!editable(u) || !controls || !scene || get(isVRMode) || get(isLocked) === true) return false;
 	cancelUnderlayCalibrate();
+	cancelUnderlayTrace();
 	stopUnderlayGizmo();
 	// ONE gizmo in the app: an object selection would re-seat it on the object
 	if (get(selectedObjects).length) applySelectionSet([]);
@@ -268,6 +269,7 @@ export function startUnderlayCalibrate(id) {
 	const u = rowOf(id);
 	if (!editable(u)) return false;
 	stopUnderlayGizmo();
+	cancelUnderlayTrace();
 	underlayCalibrate.set({ id, points: [] });
 	return true;
 }
@@ -329,7 +331,85 @@ export function applyUnderlayCalibrate(metres) {
 	return true;
 }
 
-// ---- what takes the gizmo (and a calibration) away --------------------------------------------
+// ---- 110 row 3: trace (the app follows the edge from one click inside a shape on the picture) ---------
+
+/**
+ * Start a trace on ANY reference image shown here (mine or one shared with me, locked or not: a trace changes the
+ * picture in no way, it makes a new flat shape on it). Works on flat art and plans; a photo needs drawing by hand.
+ * @param {string} id @returns {boolean}
+ */
+export function startUnderlayTrace(id) {
+	const u = rowOf(id);
+	if (!u || u.visible === false || get(isVRMode)) return false;
+	stopUnderlayGizmo();
+	cancelUnderlayCalibrate();
+	underlayTrace.set({ id, thin: get(underlayTrace)?.thin ?? false, busy: false });
+	return true;
+}
+
+/** @returns {boolean} true when a trace was waiting for its click */
+export function cancelUnderlayTrace() {
+	if (!get(underlayTrace)) return false;
+	underlayTrace.set(null);
+	return true;
+}
+
+/** "Leave out thin lines" (door swings, dimension lines touching the thing) @param {boolean} on */
+export function setUnderlayTraceThin(on) {
+	const c = get(underlayTrace);
+	if (c) underlayTrace.set({ ...c, thin: on === true });
+}
+
+/** the picture pixels of the AI's view (1024 px longest side) a thin line is narrower than, with "Leave out thin lines" */
+export const TRACE_THIN_PIXELS = 8;
+
+/**
+ * Scene's click while tracing: the ray meets the picture's plane, and the app follows the edge of what is under that
+ * point (create_vector {kind: 'trace'}, the AI's own path, run here for the person). One undo step; the new shape is
+ * the trace. A miss or a refusal says why and keeps the trace waiting for another click.
+ * @param {{origin: any, direction: any}} worldRay @returns {boolean} true = the click is ours
+ */
+export function underlayTraceClick(worldRay) {
+	const c = get(underlayTrace);
+	if (!c) return false;
+	if (c.busy) return true;
+	const u = rowOf(c.id);
+	const root = layerRoot();
+	if (!u || !root) {
+		cancelUnderlayTrace();
+		return false;
+	}
+	root.updateWorldMatrix(true, false);
+	const ray = new THREE.Ray(worldRay.origin.clone(), worldRay.direction.clone()).applyMatrix4(_m.copy(root.matrixWorld).invert());
+	ray.direction.normalize();
+	const hit = planeHit(/** @type {any} */ (u), ray);
+	if (!hit) {
+		showToast('Click inside a shape on the reference image');
+		return true;
+	}
+	// root frame -> the plane's own frame (metres from its centre, x right, y up)
+	const local = _p.fromArray(hit).sub(new THREE.Vector3().fromArray(u.position)).applyQuaternion(_q.fromArray(u.quaternion).invert());
+	underlayTrace.set({ ...c, busy: true });
+	void import('./ai/tools')
+		.then((m) => m.traceForPerson(c.id, [local.x, local.y], { minWidth: c.thin ? TRACE_THIN_PIXELS : 0 }))
+		.then((/** @type {any} */ r) => {
+			if (get(underlayTrace)?.id !== c.id) return;
+			if (r?.error) {
+				underlayTrace.set({ ...c, busy: false });
+				showToast(r.error);
+				return;
+			}
+			underlayTrace.set(null);
+			showToast(r.summary);
+		})
+		.catch(() => {
+			if (get(underlayTrace)?.id === c.id) underlayTrace.set({ ...c, busy: false });
+			showToast('The trace did not work: the picture could not be read');
+		});
+	return true;
+}
+
+// ---- what takes the gizmo (and a calibration, and a trace) away --------------------------------
 
 // a real selection takes the gizmo; a click on nothing (applySelectionSet([]) detaches right after
 // setting the store) leaves it detached — so look once the selection code has finished
@@ -346,12 +426,14 @@ isLocked.subscribe((v) => {
 	if (v === true) {
 		stopUnderlayGizmo();
 		cancelUnderlayCalibrate();
+		cancelUnderlayTrace();
 	}
 });
 isVRMode.subscribe((v) => {
 	if (v) {
 		stopUnderlayGizmo();
 		cancelUnderlayCalibrate();
+		cancelUnderlayTrace();
 	}
 });
 // the row was locked, removed or changed from elsewhere (the numeric fields): follow or let go
@@ -363,6 +445,10 @@ underlays.subscribe((list) => {
 	}
 	const c = get(underlayCalibrate);
 	if (c && !editable(list.find((r) => r.id === c.id))) underlayCalibrate.set(null);
+	// a trace waits on a row that is still here and shown
+	const t = get(underlayTrace);
+	const tr = t ? list.find((r) => r.id === t.id) : null;
+	if (t && (!tr || tr.visible === false)) underlayTrace.set(null);
 	// an image added (or arrived) since the window opened: its Reset goes back to how it came
 	const base = get(underlayBaselines);
 	const added = list.filter((u) => !base[u.id] && isMine(u.id));
@@ -379,7 +465,8 @@ export function underlayGizmoDebug() {
 		mode: controls?.mode ?? null,
 		dragStart,
 		proxy: proxy ? { position: proxy.position.toArray(), quaternion: proxy.quaternion.toArray(), scale: proxy.scale.toArray() } : null,
-		calibrate: get(underlayCalibrate)
+		calibrate: get(underlayCalibrate),
+		trace: get(underlayTrace)
 	};
 }
 

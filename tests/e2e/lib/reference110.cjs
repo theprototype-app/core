@@ -286,4 +286,57 @@ async function addBottle(page, o = {}) {
 	);
 }
 
-module.exports = { ARROW, HOLE, FLAT, outline, holeRing, addArrow, rowOf, pixelsOf, iou, diff, worldBox, ownSize, toasts, press, askState, near, BOTTLE_AXIS, BOTTLE_BOTTOM, BOTTLE_TOP, BOTTLE_SIDE, bottleSide, bottleToLibrary, addBottle };
+// 110-trace-button: a floor plan, flat art the tracer is for. 800 x 600, black walls 18 px on white: an outer ring
+// (100,100)-(700,500) and an inner wall at x 400 with a door gap (y 280..340); the door's swing is a 2 px arc that
+// touches the wall (the spike's "thin lines that touch the thing get traced with it"; trace.minWidth leaves it out).
+const PLAN = { outer: [100, 100, 700, 500], wall: 18, inner: 400, gap: [280, 340] };
+/** a wall pixel to trace from (source pixels) */
+const PLAN_AT = [109, 300];
+/** the PERSON adds the plan as a reference (flat, shared or not); also answers the walls-only picture (truth for IoU)
+ * @param {any} page @param {{share?: boolean, name?: string, position?: number[], width?: number}} [o] */
+function addPlan(page, o = {}) {
+	return page.evaluate(
+		async (o) => {
+			const P = o.plan;
+			const draw = (/** @type {boolean} */ swing) => {
+				const c = document.createElement('canvas');
+				c.width = 800;
+				c.height = 600;
+				const g = /** @type {CanvasRenderingContext2D} */ (c.getContext('2d'));
+				g.fillStyle = '#ffffff';
+				g.fillRect(0, 0, 800, 600);
+				g.fillStyle = '#000000';
+				const [x0, y0, x1, y1] = P.outer;
+				const w = P.wall;
+				g.fillRect(x0, y0, x1 - x0, w);
+				g.fillRect(x0, y1 - w, x1 - x0, w);
+				g.fillRect(x0, y0, w, y1 - y0);
+				g.fillRect(x1 - w, y0, w, y1 - y0);
+				const xi = P.inner - w / 2;
+				g.fillRect(xi, y0, w, P.gap[0] - y0);
+				g.fillRect(xi, P.gap[1], w, y1 - P.gap[1]);
+				if (swing) {
+					// the door leaf drawn open and its swing: 2 px lines touching the wall at the hinge
+					g.strokeStyle = '#000000';
+					g.lineWidth = 2;
+					g.beginPath();
+					g.moveTo(P.inner + w / 2, P.gap[1]);
+					g.lineTo(P.inner + w / 2 + (P.gap[1] - P.gap[0]), P.gap[1]);
+					g.arc(P.inner + w / 2, P.gap[1], P.gap[1] - P.gap[0], 0, -Math.PI / 2, true);
+					g.stroke();
+				}
+				return c;
+			};
+			const pic = draw(true);
+			const truth = draw(false).toDataURL('image/png');
+			const blob = await new Promise((r) => pic.toBlob(r, 'image/png'));
+			const U = window.__tp.test.v1.underlays;
+			const u = await U.addUnderlay(new File([blob], o.name, { type: 'image/png' }), { mode: 'ground', position: o.position, quaternion: o.quaternion, width: o.width });
+			if (u && o.share) U.setUnderlayShared(u.id, true);
+			return u ? { id: u.id, name: u.name, px: u.px, truth } : null;
+		},
+		{ plan: PLAN, name: o.name ?? 'plan.png', position: o.position ?? [4, 0.004, 0], width: o.width ?? 8, quaternion: FLAT, share: o.share === true }
+	);
+}
+
+module.exports = { PLAN, PLAN_AT, addPlan, ARROW, HOLE, FLAT, outline, holeRing, addArrow, rowOf, pixelsOf, iou, diff, worldBox, ownSize, toasts, press, askState, near, BOTTLE_AXIS, BOTTLE_BOTTOM, BOTTLE_TOP, BOTTLE_SIDE, bottleSide, bottleToLibrary, addBottle };

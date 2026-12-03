@@ -214,8 +214,8 @@ h.run(async () => {
 	};
 	await openLayoutsMenu();
 	await page.click('#layouts-menu-list li:nth-child(2) .wl-apply');
-	await page.waitForTimeout(700);
-	const asked = await page.locator('#code-ws-confirm-all').isVisible().catch(() => false);
+	// 1.92 test-health: the question arrives after a lazy load on slow hosts: wait for it (5 s), never a fixed sleep
+	const asked = await page.locator('#code-ws-confirm-all').waitFor({ state: 'visible', timeout: 5000 }).then(() => true, () => false);
 	h.check(asked, 'a layout over an unsaved Code tab asks Save all / Don\'t save / Cancel first');
 	h.check((await codeOpen()) === true && !!(await rectOf('#flow-window'))?.shown === flowBeforeAsk, 'nothing is applied while it asks (Code still open, the node editor where it was)');
 	if (asked) {
@@ -228,8 +228,7 @@ h.run(async () => {
 	// Save all: the layout applies and the text is saved, not lost
 	if (!(await page.$('#layouts-menu'))) await openLayoutsMenu();
 	await page.click('#layouts-menu-list li:nth-child(2) .wl-apply');
-	await page.waitForTimeout(700);
-	if (await page.locator('#code-ws-confirm-all').isVisible().catch(() => false)) {
+	if (await page.locator('#code-ws-confirm-all').waitFor({ state: 'visible', timeout: 5000 }).then(() => true, () => false)) {
 		await page.locator('#code-ws-confirm-all-save').click();
 		await page.waitForTimeout(900);
 	}

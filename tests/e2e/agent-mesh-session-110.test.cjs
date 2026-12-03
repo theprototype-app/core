@@ -90,7 +90,7 @@ h.run(async () => {
 		connections: [{ id: 'g_1', client: 'Claude', app: 'Claude', scopes: ['session:read', 'session:edit'] }]
 	});
 	await installProvider(page);
-	await page.locator('#connect-claude-button').click();
+	await page.locator('#connect-claude-switch').click();
 	await h.eventually(() => connectorPhase(A), (p) => p === 'connected', 'premise: the connector is connected', 15000);
 	let seq = 0;
 	const send = (tool, args = {}) => {

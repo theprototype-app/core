@@ -38,7 +38,7 @@ h.run(async () => {
 		]
 	});
 	await installProvider(page);
-	await page.locator('#connect-claude-button').click();
+	await page.locator('#connect-claude-switch').click();
 	await h.eventually(() => connectorPhase(A), (p) => p === 'connected', 'connected', 15000);
 	let seq = 0;
 	const tabTools = () => relay.frames.find((x) => x.f.type === 'hello')?.f?.tools ?? [];

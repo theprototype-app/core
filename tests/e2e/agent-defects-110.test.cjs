@@ -131,7 +131,9 @@ h.run(async () => {
 		await section('1. edit_mesh select.mode "edges"', async () => {
 			const box = idOf(json(await call(B.client, 'create_objects', { objects: [{ kind: 'primitive', primitive: 'Box', name: 'Bar', position: [-6, 0.1, 0], params: [1, 0.2, 0.2] }] })));
 			const r = json(await call(B.client, 'edit_mesh', { object: box, select: { mode: 'edges', normal: 'up' }, ops: [{ op: 'extrude', distance: 0.1 }] }));
-			h.check(/select\.mode: faces or vertices/.test(String(r.error ?? '')), '1. refused, naming the modes (ran as faces): ' + short(r));
+			// 110-int: #783 (mesh words) made edges a real mode, so the defect (edges silently ran as FACES) is gone either way: the
+			// answer names the modes (before #783) or answers as an EDGE op (after: a box edge has faces on both sides)
+			h.check(/select\.mode: faces or vertices|an edge extrudes from a BORDER/.test(String(r.error ?? '')), '1. refused, naming the modes or answering as edges (never ran as faces): ' + short(r));
 		});
 
 		await section('3. create_flow_nodes: wire two existing nodes', async () => {
@@ -144,7 +146,8 @@ h.run(async () => {
 
 		await section('5. a degree-sized value in a radians field', async () => {
 			const r = json(await call(B.client, 'update_objects', { updates: [{ uuid: target, rotation: [0, -90, 0] }] }));
-			h.check(/RADIANS/.test(JSON.stringify(r)), '5. the answer says it is radians and what -90 degrees is: ' + short(r));
+			// 110-int: #806 row 13b answers a past-a-full-turn rotation with a refusal that offers rotationDeg (shapeBatchCore)
+			h.check(/RADIANS|radians[^"]*rotationDeg/.test(JSON.stringify(r)), '5. the answer says it is radians and how to send degrees: ' + short(r));
 			json(await call(B.client, 'update_objects', { updates: [{ uuid: target, rotation: [0, 0, 0] }] }));
 		});
 

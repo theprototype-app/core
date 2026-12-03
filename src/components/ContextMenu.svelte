@@ -85,7 +85,11 @@
 	// `menuSheetH`), swipe down to the end to close. The height is ONE root CSS var, so a
 	// submenu laid over its parent (drill in place) takes the same height.
 	let menuSheetH = readSheetH('menuSheetH', 0);
-	$: menuShownH = Math.min(menuSheetH || Math.round((typeof window === 'undefined' ? 800 : window.innerHeight) * 0.6), $phoneSheetMaxH || 9999);
+	/** 1.92 C5: a short menu that must show whole (the gizmo menu: 'fits 353 x 681 without scrolling'): its sheet
+	 * grows to its content when that is taller than the usual sheet, up to the shell's sheet room. Off = as before. */
+	export let fitSheet = false;
+	let fitH = 0;
+	$: menuShownH = Math.min(Math.max(menuSheetH || Math.round((typeof window === 'undefined' ? 800 : window.innerHeight) * 0.6), fitSheet ? fitH : 0), $phoneSheetMaxH || 9999);
 	$: if ($phoneShellActive && typeof document !== 'undefined') document.documentElement.style.setProperty('--ctx-sheet-h', menuShownH + 'px');
 	function menuSheetResize(h: number, done: boolean) {
 		menuSheetH = Math.round(h);
@@ -384,6 +388,11 @@
 			node.style.maxHeight = 'none';
 			const w = node.offsetWidth;
 			const natural = node.offsetHeight;
+			// fitSheet: the content's whole height, borders included (a sheet's CSS height is fixed, so read the scroll box)
+			if (fitSheet) {
+				const whole = node.scrollHeight + node.offsetHeight - node.clientHeight;
+				if (whole > fitH) fitH = whole;
+			}
 			lastW = w;
 			node.style.right = 'auto';
 			node.style.bottom = 'auto';

@@ -3,10 +3,13 @@
 // (Y = along Y only, XZ = on that plane, Rotate about the locked axis) and the readout names it. No chip lit =
 // exactly the old start (the view plane). A lock that is not on screen never acts: another gizmo style clears
 // it at once, so a press-drag there is the view plane and the puck comes back with no chip lit. Resize with a
-// lock in World on a turned box keeps the existing scale rule (even + the Deform note), never a skew.
+// lock in World on a turned box resizes along the object's own axis (1.92 C3), never a skew, never a note.
 // Viewports: HONOR unfolded emulation 770x850 (hasTouch, coarse, real CDP touch) and desktop 1280x800 (mouse).
 // Red on v1.90.0 (the drag started with no locks: 'Move · view plane' while the Y chip was lit).
 // Run: APP_URL=https://theprototype.app:<port>/ node tests/e2e/puck-bar-drag.test.cjs   (VPS=unfolded,desktop)
+// the governor's 'Lowered … to keep it smooth' toasts sit at the foot and move the chips' line (by rule) while they stand:
+// these rows test the line, not the governor, so the page starts on the Quality preset Low (nothing left to lower)
+const CALM = { 'quality:preset': 'low', shadowQuality: 'off', viewMode: 'shaded' };
 const h = require('./helpers.cjs');
 
 const VIEWPORTS = (process.env.VPS || 'unfolded,desktop').split(',').filter(Boolean);
@@ -69,9 +72,12 @@ const buttonOf = (page, mode) =>
 		return null;
 	}, mode);
 const readout = (page) =>
-	page.evaluate(() => {
+	page.evaluate(async () => {
 		const el = document.querySelector('#modal-transform-line');
-		return el && el.isConnected ? { text: el.textContent, locks: el.dataset.locks ?? '' } : null;
+		if (!el || !el.isConnected) return null;
+		const r = el.getBoundingClientRect();
+		const c = document.getElementById('gizmo-axis-chips')?.getBoundingClientRect();
+		return { text: el.textContent, locks: el.dataset.locks ?? '', top: Math.round(r.top), bottom: Math.round(r.bottom), chipsTop: c ? Math.round(c.top) : null, toast: document.querySelector('.tp-toast-text')?.textContent?.trim().slice(0, 60) ?? null, line: (await window.__tp.test.v1.gizmoOrientation).chipDock(Math.round(r.width), 44, null)?.y ?? null };
 	});
 const sub = (a, b) => a.map((v, i) => v - b[i]);
 const fmt = (v) => '[' + v.map((n) => n.toFixed(3)).join(', ') + ']';
@@ -83,7 +89,7 @@ h.run(async () => {
 		const ctx = vp.touch
 			? { viewport: { width: vp.width, height: vp.height }, hasTouch: true, isMobile: true, userAgent: h.N6_UA }
 			: { viewport: { width: vp.width, height: vp.height } };
-		const A = await h.setupPage(browser, name, { context: ctx });
+		const A = await h.setupPage(browser, name, { storage: CALM, context: ctx });
 		const page = A.page;
 		const cdp = vp.touch ? await page.context().newCDPSession(page) : null;
 		const touch = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x: Math.round(x), y: Math.round(y), id: 1 }] });
@@ -98,9 +104,15 @@ h.run(async () => {
 		const L = `1.${name}`;
 		/** press on the mode's button, travel (dx, dy), read the readout mid-drag, optionally type a key, let go
 		 * @param {string} mode @param {number} dx @param {number} dy @param {string} [key] */
+		/** every press-drag's readout, in order (1.92 C4) @type {any[]} */
+		const seen = [];
 		const barDrag = async (mode, dx, dy, key) => {
 			const b = await buttonOf(page, mode);
 			if (!b) return { b: null, line: null };
+			const rowBefore = await page.evaluate(() => {
+				const r = document.getElementById('gizmo-axis-chips')?.getBoundingClientRect();
+				return r && r.height > 0 ? Math.round(r.top) : null;
+			});
 			if (vp.touch) {
 				await touch('touchStart', b.x, b.y);
 				await page.waitForTimeout(80);
@@ -117,6 +129,7 @@ h.run(async () => {
 			}
 			await page.waitForTimeout(200);
 			let line = await readout(page);
+			seen.push(line && { ...line, rowDuring: line.chipsTop, chipsTop: rowBefore });
 			if (key) {
 				await page.keyboard.press(key);
 				await page.waitForTimeout(150);
@@ -157,6 +170,7 @@ h.run(async () => {
 		});
 		h.check(!!boxId, `${L}.0 premise: a box in the scene`);
 		await page.evaluate(async () => (await window.__tp.test.v1.gizmoPrefs).gizmoStyle.set('C'));
+		await page.evaluate(async () => (await window.__tp.test.v1.gizmoPrefs).setGizmoChips('open', 'C')); // 1.92 C7: the puck's default is the compact pill; these rows drive the open row
 		await page.evaluate((u) => window.__tp.test.v1.objectActions.selectObject(u), boxId);
 		await page.waitForSelector('#gizmo-axis-chips', { timeout: 15000 }).catch(() => {});
 		await page.waitForTimeout(800);
@@ -193,15 +207,18 @@ h.run(async () => {
 		h.check(st.lock === 'Y' && turned && Math.abs(q[0]) < 1e-4 && Math.abs(q[2]) < 1e-4 && r.line?.locks === 'y', `${L}.3 Y chip lit, press-drag from Rotate: turns about Y only (q ${fmt(q)}, ${JSON.stringify(r.line)})`);
 		await setPose(page, boxId, home);
 
-		// 4 Resize with a lock in World on a TURNED box: the existing scale rule (even, with the Deform note), never a skew
+		// 4 (1.92 C3, owner picture 1) Resize with a lock in World on a TURNED box: Resize goes along the object's OWN axes
+		// (the chips mean the object's X / Y / Z with Resize), never refused, no Deform note, no skew
 		await setPose(page, boxId, { ...home, q: [0, 0, Math.sin(Math.PI / 12), Math.cos(Math.PI / 12)] }); // 30 deg about Z
 		await page.waitForTimeout(500);
 		a = await pose(page, boxId);
 		r = await barDrag('scale', 40, -220);
-		const sAfter = (await pose(page, boxId)).s;
-		const even = Math.abs(sAfter[0] - sAfter[1]) < 1e-4 && Math.abs(sAfter[1] - sAfter[2]) < 1e-4;
+		const after4 = await pose(page, boxId);
+		const sAfter = after4.s;
+		const ownY = Math.abs(sAfter[1] - a.s[1]) > 0.02 && Math.abs(sAfter[0] - a.s[0]) < 1e-4 && Math.abs(sAfter[2] - a.s[2]) < 1e-4;
+		const sameTurn = after4.q.every((v, i) => Math.abs(v - a.q[i]) < 1e-4);
 		const note = await page.evaluate(() => /needs Deform or Edit Mesh/.test(document.body.innerText));
-		h.check((await chipState(page)).lock === 'Y' && Math.abs(sAfter[1] - a.s[1]) > 0.02 && even && note && r.line?.locks === 'y', `${L}.4 Y lit in World, box turned 30 deg, press-drag from Resize: an even resize with the Deform note, no skew (s ${fmt(sAfter)}, note ${note}, ${JSON.stringify(r.line)})`);
+		h.check((await chipState(page)).lock === 'Y' && ownY && sameTurn && !note && r.line?.locks === 'y', `${L}.4 C3 Y lit in World, box turned 30 deg, press-drag from Resize: the object's own Y only, no note, no skew (s ${fmt(sAfter)}, note ${note}, ${JSON.stringify(r.line)})`);
 		await setPose(page, boxId, home);
 		await page.waitForTimeout(300);
 
@@ -224,10 +241,25 @@ h.run(async () => {
 		h.check(before.lock === 'Y' && !onA.row && onA.lock === null && r.line?.locks === '' && /view plane/.test(r.line?.text ?? ''), `${L}.6 Y lit, then the all-in-one gizmo: no row, lock cleared, press-drag = view plane (${JSON.stringify({ before, onA, line: r.line })})`);
 		await setPose(page, boxId, home);
 		await page.evaluate(async () => (await window.__tp.test.v1.gizmoPrefs).gizmoStyle.set('C'));
+		await page.evaluate(async () => (await window.__tp.test.v1.gizmoPrefs).setGizmoChips('open', 'C')); // 1.92 C7: the puck's default is the compact pill; these rows drive the open row
 		await page.waitForSelector('#gizmo-axis-chips', { timeout: 8000 }).catch(() => {});
 		await page.waitForTimeout(600);
 		const back = await chipState(page);
 		h.check(back.row && back.lock === null && back.pressed.length === 0, `${L}.6b back on the puck: no chip lit (${JSON.stringify(back)})`);
+		// 1.92 C4 (owner picture 2) + ruling (a) (claude:9 3 Dec): the readout leaves the top (it sat under the header pill).
+		// On a coarse pointer it takes the chips' fixed dock for the drag (the row stands down); with a mouse it sits under
+		// the gizmo (puck-chips-c7 R4 rows), never at the top. 'Let go to keep' shows on the first three press-drags only
+		// claude:9 ruling r5: the dock is one LINE above the bottom bar (found without the gizmo); the readout keeps it even
+		// when the open row had to sit over the gizmo's reach (the one case the ruling allows the row off the line)
+		// a governor toast at the foot lifts the line while it stands (the chips' rule too): each readout against the line of its moment
+		const placed = seen.filter((l) => l && l.chipsTop != null);
+		await page.waitForFunction(() => !document.querySelector('.tp-toast-text'), null, { timeout: 15000 }).catch(() => {});
+		const lineY = await page.evaluate(async () => (await window.__tp.test.v1.gizmoOrientation).chipDock(200, 44, null)?.y ?? null);
+		const above = placed.length > 0 && placed.every((l) => l.rowDuring == null && (vp.touch ? l.line != null && Math.abs((l.top + l.bottom) / 2 - l.line) <= 8 : l.top > 70));
+		const rowBack = (await chipState(page)).row;
+		h.check(above && rowBack, `${L}.7 C4 (a) the readout takes the chips' dock (touch) or leaves the top (mouse); the row stands down during the drag and is back after (${JSON.stringify({ at: placed.map((l) => [l.top, l.bottom, l.line, l.rowDuring]), toasted: [...new Set(seen.filter((l) => l?.toast).map((l) => l.toast))], lineY, rowBack })})`);
+		const hint = seen.map((l) => !!l && /Let go to keep/.test(l.text));
+		h.check(seen.length >= 5 && hint.slice(0, 3).every(Boolean) && hint.slice(3).every((x) => !x), `${L}.8 C4 'Let go to keep' on the first three press-drags only (${JSON.stringify(hint)})`);
 
 		await page.context().close();
 	}

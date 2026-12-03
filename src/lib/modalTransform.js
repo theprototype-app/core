@@ -27,7 +27,8 @@ import { hasOrigin, originWorld } from './objectOrigin';
 import { canEditObject } from './objectPermissions';
 import { captureAutoKey, playheadOf } from './animationPreview';
 import { reseatPivot } from './multiTransform';
-import { framesAligned, SCALE_NEEDS_DEFORM, gizmoAxisLock } from './gizmo/gizmoOrientation.js';
+import { framesAligned, SCALE_NEEDS_DEFORM, gizmoAxisLock, gizmoReadoutOn, axisChipsOnScreen, chipDock } from './gizmo/gizmoOrientation.js';
+import { getItem as safeGet, setItem as safeSet } from './safeStorage.js';
 import { bindingOf, comboOf } from './shortcuts';
 import { pointerAt } from './pointerAt';
 import { cancelFaceGrab, faceEditObject } from './faceEdit';
@@ -58,6 +59,9 @@ const st = {
 	/** @type {THREE.Quaternion} */ basis: new THREE.Quaternion(),
 	local: false,
 	/** the resize rule's note was shown for this gesture */ scaleNoted: false,
+	/** the locks came from the axis chips (a bar / strip press-drag), not from keys */ chipSeed: false,
+	/** ruling (a): the chips' fixed line on a coarse pointer, asked once per gesture (the readout takes it) @type {{x: number, y: number, aside: string}|null} */ dock: null,
+	/** 'Let go to keep' on this press-drag (the first three per device, 1.92 C4) */ letGoHint: false,
 	pivot: new THREE.Vector3(),
 	/** @type {HTMLElement|null} */ line: null,
 	/** 103 H4 row 5: a MESH session — the gesture drives the session's own gizmo proxy */
@@ -148,6 +152,13 @@ const gesture = createGesture({
 		if (!st.proxy && controls?.object?.userData?.isMultiPivot && controls.space === 'local') {
 			st.local = true;
 			controls.object.getWorldQuaternion(st.basis);
+		}
+		// 1.92 C3 (owner report 2 Dec, picture 1): Resize never refuses on ONE plain object. With Resize the chips mean the
+		// object's own X / Y / Z (Unity's scale tool), whatever the orientation: the locked resize goes along them, no
+		// shear and no note. A pivot seated in a Face / Custom frame keeps the rule below (the Inspector row says why).
+		if (st.mode === 'scale' && st.chipSeed && !st.proxy && members.length === 1 && !controls?.object?.userData?.isMultiPivot) {
+			st.local = true;
+			members[0].object.getWorldQuaternion(st.basis);
 		}
 		st.scaleNoted = false;
 		if (st.proxy) {
@@ -246,6 +257,8 @@ export function startModalTransform(mode) {
 	}
 	st.mode = mode;
 	st.locks = new Set();
+	st.chipSeed = false;
+	st.letGoHint = false;
 	st.typed = '';
 	st.shift = false;
 	st.ctrl = false;
@@ -272,6 +285,8 @@ export function startMeshModal(mode) {
 	}
 	st.mode = mode;
 	st.locks = new Set();
+	st.chipSeed = false;
+	st.letGoHint = false;
 	st.typed = '';
 	st.shift = false;
 	st.ctrl = false;
@@ -290,7 +305,7 @@ export function startMeshModal(mode) {
  * person cannot see never acts; GizmoOrientChip clears a hidden one) @returns {Set<string>} */
 function chipLocks() {
 	const lock = get(gizmoAxisLock);
-	if (!lock || typeof document === 'undefined' || !document.getElementById('gizmo-axis-chips')) return new Set();
+	if (!lock || typeof document === 'undefined' || !axisChipsOnScreen()) return new Set();
 	return new Set(String(lock).toLowerCase().split(''));
 }
 
@@ -318,6 +333,8 @@ export function startDragTransform(mode, press) {
 	// below follows the gizmo's space), not the view plane; no chip lit = exactly the old start. A press-drag
 	// hears no keys (modalGrab listens only in a modal gesture), so the keyboard path keeps its own empty start
 	st.locks = mesh ? new Set() : chipLocks();
+	st.chipSeed = st.locks.size > 0;
+	st.letGoHint = letGoHintDue();
 	st.typed = '';
 	st.shift = false;
 	st.ctrl = false;
@@ -685,12 +702,26 @@ function showLine() {
 			'position:fixed;left:50%;top:64px;transform:translateX(-50%);z-index:var(--z-hud);pointer-events:none;' +
 			'padding:4px 10px;border-radius:6px;font:12px/1.4 var(--font-mono, ui-monospace, monospace);white-space:nowrap;' +
 			'max-width:calc(100vw - 32px);overflow:hidden;text-overflow:ellipsis;' +
-			'background:var(--surface-deep);color:var(--text);border:1px solid var(--border-strong)';
+			'background:var(--surface-deep, var(--bg-app));color:var(--text);border:1px solid var(--border-strong)'; // 1.92 C4: the default dark theme has no --surface-deep (the line drew with no backing)
 		st.line = el;
+	}
+	// 1.92 C4: where the chips row stands as the gesture starts (measured before it stands down): the line goes just above
+	if (!get(gizmoReadoutOn)) {
+		st.dock = null; // asked once per gesture, as the line first places (ruling (a))
+		gizmoReadoutOn.set(true);
 	}
 	document.body.appendChild(st.line);
 	placedFor = '';
 	updateLine();
+}
+
+/** 1.92 C4: 'Let go to keep' on a press-drag's line for the first three press-drags on this device only (a local count;
+ * nothing saved elsewhere or sent) @returns {boolean} */
+function letGoHintDue() {
+	const n = Number(safeGet('tp:letGoHints') ?? 0) || 0;
+	if (n >= 3) return false;
+	safeSet('tp:letGoHints', String(n + 1));
+	return true;
 }
 
 /** the touch bars the line must never cover (row 6): the touch tools row wherever its cluster sits,
@@ -698,12 +729,31 @@ function showLine() {
 const TOUCH_BARS = '#touch-tools, #ps-strip, #ps-connect-chip, #ps-mic';
 let placedFor = '';
 
-/** Put the line at the top centre, then step it clear of any touch bar it would cover: below a bar
- * in the top half of the screen, above one in the bottom half. Re-run when the text changes shape. */
+/** Put the line where it never stands on the object (1.92): a mouse = under the gizmo (above it near the window's
+ * foot), a coarse pointer = the chips' dock above the bottom bar; then step it clear of any touch bar it would cover:
+ * below a bar in the top half of the screen, above one in the bottom half. Re-run when the text changes shape. */
 function placeLine() {
 	const el = st.line;
 	if (!el) return;
 	el.style.top = '64px';
+	// 1.92 C4 (owner picture 2: the line sat under the header pill): just above the gizmo's chips row when it is on
+	// screen as the gesture began (it stands down meanwhile), else at the bottom on a touch screen (then stepped clear of the bars below); the top stays a mouse's
+	// 1.92 ruling (a), claude:9 3 Dec: the readout never stands on or beside the object. On a coarse pointer it takes the
+	// chips' fixed line above the bottom bar (chipDock, slid off the gizmo as the pill is; the pill is hidden for the
+	// drag); a mouse: under the gizmo (r4)
+	el.style.left = '50%';
+	const h0 = el.getBoundingClientRect().height || 24;
+	if (!coarsePointer()) {
+		// 1.92 ruling r4 (claude:9 3 Dec): with a mouse the line sits UNDER the gizmo (flipped above when under would
+		// leave the window); nothing of it stays at the top. Followed per move in updateLine
+		if (followGizmo()) return;
+		el.style.top = Math.round(innerHeight - h0 - 8) + 'px'; // the gizmo off screen: the bottom centre, never the top
+	} else {
+		const w0 = el.getBoundingClientRect().width || 200;
+		const dock = st.dock ?? (st.dock = chipDock(w0, Math.max(h0, 44), gizmoScreen(), { keepLine: true }));
+		el.style.top = Math.round(dock != null ? dock.y - h0 / 2 : innerHeight - h0 - 8) + 'px';
+		if (dock?.aside) el.style.left = dock.x + 'px';
+	}
 	/** @param {DOMRect} a @param {DOMRect} b */
 	const hits = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
 	const bars = [...document.querySelectorAll(TOUCH_BARS)]
@@ -718,6 +768,42 @@ function placeLine() {
 	}
 }
 
+const coarsePointer = () => typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
+const _lineV = new THREE.Vector3();
+/** 1.92 ruling r4: put the line under the gizmo's handles (as multiTransform measures them for the chips), above
+ * them when under would leave the window, kept inside it sideways @returns {boolean} false = no gizmo on screen */
+/** the gizmo on screen: its centre and its handles' reach in client px (as multiTransform measures them for the chips)
+ * @returns {{x: number, y: number, reach: number} | null} */
+function gizmoScreen() {
+	const controls = get(TControls);
+	const target = controls?.object;
+	const dom = controls?.domElement;
+	if (!target || !controls.camera || !dom) return null;
+	target.getWorldPosition(_lineV).project(controls.camera);
+	if (_lineV.z > 1 || _lineV.z < -1) return null;
+	const rect = dom.getBoundingClientRect();
+	const x = rect.left + ((_lineV.x + 1) / 2) * rect.width;
+	const y = rect.top + ((1 - _lineV.y) / 2) * rect.height;
+	if (x < rect.left || x > rect.right || y < rect.top || y > rect.bottom) return null;
+	return { x, y, reach: 0.2375 * rect.height * (controls.sizeFactor ?? 1) * 0.72 };
+}
+function followGizmo() {
+	const el = st.line;
+	const g = el ? gizmoScreen() : null;
+	if (!el || !g) return false;
+	const { x, y, reach } = g;
+	const me = el.getBoundingClientRect();
+	const h = me.height || 24;
+	const w = me.width || 200;
+	let top = y + reach + 8;
+	if (top + h > innerHeight - 8) top = y - reach - 8 - h;
+	top = Math.max(8, Math.min(innerHeight - h - 8, top));
+	el.style.top = Math.round(top) + 'px';
+	el.style.left = Math.round(Math.max(8 + w / 2, Math.min(innerWidth - 8 - w / 2, x))) + 'px';
+	el.dataset.side = top < y ? 'above' : 'below';
+	return true;
+}
+
 function updateLine() {
 	if (!st.line) return;
 	const locks = st.locks.size && st.locks.size < 3 ? [...st.locks].sort().join('').toUpperCase() : st.mode === 'rotate' ? 'view axis' : st.mode === 'scale' ? 'uniform' : 'view plane';
@@ -727,15 +813,20 @@ function updateLine() {
 	st.line.dataset.mode = st.mode;
 	st.line.dataset.locks = [...st.locks].sort().join('');
 	st.line.textContent =
-		MODE_WORD[st.mode] + ' · ' + locks + ' · ' + shown + (extras ? ' · ' + extras : '') + (gesture.isModal() ? '   Enter / click keeps · Esc / right-click cancels' : '   Let go to keep'); // 103 H7: a bar press-and-drag commits on release
+		MODE_WORD[st.mode] + ' · ' + locks + ' · ' + shown + (extras ? ' · ' + extras : '') + (gesture.isModal() ? '   Enter / click keeps · Esc / right-click cancels' : st.letGoHint ? '   Let go to keep' : ''); // 103 H7: a bar press-and-drag commits on release
 	// the width moves with the mode, the locks and a typed number: place again only then (not per move)
 	const shape = st.mode + st.line.dataset.locks + (st.typed ? 't' : '') + extras;
 	if (shape !== placedFor) {
 		placedFor = shape;
 		placeLine();
-	}
+	} else if (!coarsePointer()) followGizmo(); // the gizmo moves with the drag: the line keeps under it
 }
 
 function hideLine() {
 	st.line?.remove();
+	// the chip and its row re-seat on the next frame (the gizmo tick): ask for one, the render is on demand
+	if (get(gizmoReadoutOn)) {
+		gizmoReadoutOn.set(false);
+		pokeScene();
+	}
 }

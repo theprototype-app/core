@@ -316,7 +316,16 @@ h.run(async () => {
 	// a centre tap may select / deselect and a quick pair zooms the view: put the box back before the chip pick
 	await page.evaluate((u) => window.__tp.test.v1.objectActions.selectObject(u), boxId);
 	await page.waitForSelector('#gizmo-axis-chips', { timeout: 8000 }).catch(() => {});
-	await pick('Y', 'Y');
+	const picked = await pick('Y', 'Y');
+	// ruling (e): the row looks at what it names: the lock and the chips as they stand after the 40 taps
+	const chips2 = await page.evaluate(async () => ({
+		at: await new Promise(async (r) => (await window.__tp.test.v1.gizmoOrientation).gizmoChipAt.subscribe(r)()),
+		pill: document.getElementById('gizmo-chip-pill')?.dataset.chips ?? null,
+		sel: await new Promise((r) => window.__tp.test.v1.selectedObjects.subscribe(r)()).then((v) => v?.length ?? null),
+		row: !!document.getElementById('gizmo-axis-chips'),
+		pressed: [...document.querySelectorAll('#gizmo-axis-chips [data-axis]')].filter((b) => b.getAttribute('aria-pressed') === 'true').map((b) => b.dataset.axis)
+	}));
+	const lock2 = await lockOf(page);
 	const lag2 = await drawnLag(page);
 	e = await extras(page);
 	const kinds = await page.evaluate(() => {
@@ -324,6 +333,7 @@ h.run(async () => {
 		window.__tp.test.v1.TControls.subscribe((v) => (tc = v))();
 		return [...new Set((tc?._face?.handles ?? []).filter((x) => x.obj.visible).map((x) => x.kind))].sort();
 	});
+	h.check(picked && lock2 === 'Y' && chips2.row && chips2.pressed.join() === 'Y', `${L}.2e (e) after the 40 taps: Y picked, the lock is Y and the row shows Y alone lit (${JSON.stringify({ picked, lock2, ...chips2 })})`);
 	h.check(tapped === 40 && seen === 0 && e.style === 'C' && e.extra.length === 0 && !lag2.none && lag2.lag.length === 0 && kinds.every((k) => ['disc', 'lift', 'ring', 'knob'].includes(k)), `${L}.2 B1 20 disc taps + 20 centre taps, then Y: only the puck's own parts drawn (${JSON.stringify({ tapped, seen, extra: e.extra, lag: lag2.lag, kinds })})`);
 
 	// B1, the class of it: any Face state change is on screen at once. All in one on touch: a tap on the centre knob

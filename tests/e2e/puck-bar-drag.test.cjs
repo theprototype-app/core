@@ -243,12 +243,13 @@ h.run(async () => {
 		await page.waitForTimeout(600);
 		const back = await chipState(page);
 		h.check(back.row && back.lock === null && back.pressed.length === 0, `${L}.6b back on the puck: no chip lit (${JSON.stringify(back)})`);
-		// 1.92 C4 (owner picture 2): the readout is one line just above the chips row (it sat under the header pill), and
-		// 'Let go to keep' shows on the first three press-drags of this device only
+		// 1.92 C4 (owner picture 2) + ruling (a) (claude:9 3 Dec): the readout leaves the top (it sat under the header pill).
+		// On a coarse pointer it takes the chips' fixed dock for the drag (the row stands down); with a mouse it sits under
+		// the gizmo (puck-chips-c7 R4 rows), never at the top. 'Let go to keep' shows on the first three press-drags only
 		const placed = seen.filter((l) => l && l.chipsTop != null);
-		const above = placed.length > 0 && placed.every((l) => l.bottom <= l.chipsTop && l.chipsTop - l.bottom <= 24 && l.rowDuring == null);
+		const above = placed.length > 0 && placed.every((l) => l.rowDuring == null && (vp.touch ? (l.top + l.bottom) / 2 >= l.chipsTop && (l.top + l.bottom) / 2 <= l.chipsTop + 44 : l.top > 70));
 		const rowBack = (await chipState(page)).row;
-		h.check(above && rowBack, `${L}.7 C4 the readout sits just above where the chips row stood; the row stands down during the drag and is back after (${JSON.stringify({ at: placed.map((l) => [l.top, l.bottom, l.chipsTop, l.rowDuring]), rowBack })})`);
+		h.check(above && rowBack, `${L}.7 C4 (a) the readout takes the chips' dock (touch) or leaves the top (mouse); the row stands down during the drag and is back after (${JSON.stringify({ at: placed.map((l) => [l.top, l.bottom, l.chipsTop, l.rowDuring]), rowBack })})`);
 		const hint = seen.map((l) => !!l && /Let go to keep/.test(l.text));
 		h.check(seen.length >= 5 && hint.slice(0, 3).every(Boolean) && hint.slice(3).every((x) => !x), `${L}.8 C4 'Let go to keep' on the first three press-drags only (${JSON.stringify(hint)})`);
 

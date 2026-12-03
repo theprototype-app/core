@@ -1,0 +1,304 @@
+// puck-chips-c7 (1.92, owner report 2 Dec 2026 + claude:9 rulings 3 Dec): the chips under the gizmo and what a lock does.
+//  C7  one compact pill (puck default), a fixed dock above the bottom bar on a coarse pointer: never over the bar,
+//      Play or a toast; one tap to lock from the open row, two from the pill; the same place for every selection;
+//      hidden while a drag runs, back at release
+//  (a) on a coarse pointer the readout takes the dock: a Y drag of 4 m never puts the box under it (353 x 681)
+//  C8 + (b) a handle the lock rules out is dimmed AND inert (All in one): a drag on it moves nothing, no undo step
+//  r4 (4) the free centre is held to the lock too (All in one's touch knob; the separate tools' centre with a mouse)
+//  r4 (3) with a mouse the readout sits UNDER the gizmo (above it near the window's foot), never at the top
+// Run: APP_URL=https://theprototype.app:<port>/ node tests/e2e/puck-chips-c7.test.cjs   (PARTS=phone,fold,mouse)
+const h = require('./helpers.cjs');
+
+const PARTS = (process.env.PARTS || 'phone,fold,mouse').split(',').filter(Boolean);
+const TOUCH_VP = { phone: { width: 353, height: 681 }, fold: { width: 770, height: 850 } };
+
+const tcEval = (page, fn, arg) => page.evaluate(fn, arg);
+/** the box's world position, scale and the undo depth */
+const state = (page, id) =>
+	page.evaluate(async (u) => {
+		const g = await new Promise((r) => window.__tp.test.v1.objectsGroup.subscribe(r)());
+		const o = g.getObjectByProperty('uuid', u);
+		const hist = await window.__tp.test.v1.history;
+		let depth = 0;
+		hist.undoStack.subscribe((s) => (depth = s.length))();
+		return { p: o.position.toArray().map((n) => +n.toFixed(4)), s: o.scale.toArray().map((n) => +n.toFixed(4)), depth };
+	}, id);
+/** the box's bounding box on screen */
+const boxOnScreen = (page, id) =>
+	page.evaluate(async (u) => {
+		let tc;
+		window.__tp.test.v1.TControls.subscribe((v) => (tc = v))();
+		const g = await new Promise((r) => window.__tp.test.v1.objectsGroup.subscribe(r)());
+		const o = g.getObjectByProperty('uuid', u);
+		// an unturned 1 m box: its corners are the centre +- half its scale
+		const c = o.getWorldPosition(o.position.clone());
+		const half = o.scale.clone().multiplyScalar(0.5);
+		const r = tc.domElement.getBoundingClientRect();
+		let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+		for (let i = 0; i < 8; i++) {
+			const v = c.clone().add(half.clone().multiply(o.position.clone().set(i & 1 ? 1 : -1, i & 2 ? 1 : -1, i & 4 ? 1 : -1))).project(tc.camera);
+			const x = r.left + ((v.x + 1) / 2) * r.width, y = r.top + ((1 - v.y) / 2) * r.height;
+			x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y);
+		}
+		return { left: x0, top: y0, right: x1, bottom: y1 };
+	}, id);
+const rectOf = (page, sel) =>
+	page.evaluate((s) => {
+		const el = document.querySelector(s);
+		const r = el?.getBoundingClientRect();
+		return r && r.width > 0 && r.height > 0 ? { left: r.left, top: r.top, right: r.right, bottom: r.bottom, x: r.left + r.width / 2, y: r.top + r.height / 2 } : null;
+	}, sel);
+const hits = (a, b) => !!a && !!b && a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+const lockOf = (page) =>
+	page.evaluate(async () => {
+		let lock;
+		(await window.__tp.test.v1.gizmoOrientation).gizmoAxisLock.subscribe((v) => (lock = v))();
+		return lock ?? null;
+	});
+const chipsState = (page) =>
+	page.evaluate(() => ({
+		pill: !!document.querySelector('#gizmo-chip-pill'),
+		row: !!document.querySelector('#gizmo-axis-chips'),
+		lockLabel: document.querySelector('#gizmo-lock-pill')?.getAttribute('aria-label') ?? null,
+		mode: document.querySelector('#gizmo-chip-pill')?.getAttribute('data-chips') ?? null
+	}));
+const newBox = async (page, at) => {
+	const id = await page.evaluate(async (p) => {
+		const s = window.__tp.test.v1;
+		s.commandsHandler.sceneCommand('/create Box 1 1 1');
+		const g = await new Promise((r) => s.objectsGroup.subscribe(r)());
+		const b = g.children[g.children.length - 1];
+		b.position.set(p[0], p[1], p[2]);
+		return b.uuid;
+	}, at);
+	await page.waitForTimeout(600);
+	return id;
+};
+const select = async (page, id) => {
+	await page.evaluate((u) => window.__tp.test.v1.objectActions.selectObject(u), id);
+	await page.waitForTimeout(900);
+};
+const setStyle = (page, style) => page.evaluate(async (v) => (await window.__tp.test.v1.gizmoPrefs).gizmoStyle.set(v), style);
+const setChips = (page, mode, style) => page.evaluate(async ([m, s]) => (await window.__tp.test.v1.gizmoPrefs).setGizmoChips(m, s), [mode, style]);
+const buttonOf = (page, mode) =>
+	page.evaluate((m) => {
+		const id = { translate: '#ps-move', rotate: '#ps-rotate', scale: '#ps-scale' }[m];
+		for (const el of [document.querySelector(id), ...document.querySelectorAll(`[data-tool="${m}"]`)]) {
+			if (!el) continue;
+			const r = el.getBoundingClientRect();
+			if (r.width < 4 || r.height < 4) continue;
+			const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+			if (top && (top === el || el.contains(top))) return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+		}
+		return null;
+	}, mode);
+const fmt = (v) => '[' + v.map((n) => n.toFixed(3)).join(', ') + ']';
+
+h.run(async () => {
+	const browser = await h.launch();
+
+	for (const part of PARTS.filter((p) => TOUCH_VP[p])) {
+		const vp = TOUCH_VP[part];
+		const L = `C7.${part}`;
+		const A = await h.setupPage(browser, part, { context: { viewport: vp, hasTouch: true, isMobile: true, userAgent: h.N6_UA } });
+		const page = A.page;
+		const cdp = await page.context().newCDPSession(page);
+		const touch = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x: Math.round(x), y: Math.round(y), id: 1 }] });
+		let taps = 0;
+		const tap = async (p) => {
+			taps++;
+			await touch('touchStart', p.x, p.y);
+			await page.waitForTimeout(60);
+			await touch('touchEnd');
+			await page.waitForTimeout(450);
+		};
+		/** press, travel, sample mid-drag, let go @param {{x:number,y:number}} from */
+		const drag = async (from, dx, dy, sample) => {
+			const out = [];
+			await touch('touchStart', from.x, from.y);
+			await page.waitForTimeout(80);
+			for (let i = 1; i <= 16; i++) {
+				await touch('touchMove', from.x + (dx * i) / 16, from.y + (dy * i) / 16);
+				await page.waitForTimeout(40);
+				if (sample && i % 4 === 0) out.push(await sample());
+			}
+			await touch('touchEnd');
+			await page.waitForTimeout(600);
+			return out;
+		};
+
+		await setStyle(page, 'C');
+		const box1 = await newBox(page, [0, 0.5, 0]);
+		await select(page, box1);
+		// C7.1 the puck's default: the compact pill, no row
+		let cs = await chipsState(page);
+		h.check(cs.pill && !cs.row && cs.mode === 'compact', `${L}.1 the puck shows one compact pill by default, no row (${JSON.stringify(cs)})`);
+		// C7.2 the pill sits clear of the bar, Play and a toast
+		const pill = await rectOf(page, '#gizmo-chip-pill');
+		const chrome = await page.evaluate(() =>
+			[...document.querySelectorAll('#touch-tools, #ps-strip, [data-tool], #play-button, .toast')]
+				.map((n) => {
+					const r = n.getBoundingClientRect();
+					return { id: n.id || n.className.toString().slice(0, 20), left: r.left, top: r.top, right: r.right, bottom: r.bottom, w: r.width };
+				})
+				.filter((r) => r.w > 0)
+		);
+		const over = chrome.filter((r) => hits(pill, r)).map((r) => r.id);
+		const inside = !!pill && pill.left >= 0 && pill.right <= vp.width && pill.top >= 0 && pill.bottom <= vp.height;
+		h.check(!!pill && inside && over.length === 0, `${L}.2 the pill lies over no bar, Play or toast, inside the window (${JSON.stringify({ pill: pill && [pill.left, pill.top, pill.right, pill.bottom].map(Math.round), over })})`);
+		// C7.3 two taps from the pill: unfold, pick Y; the pick folds it back and the pill names the lock
+		taps = 0;
+		const lp = await rectOf(page, '#gizmo-lock-pill');
+		if (lp) await tap(lp);
+		const unfolded = (await chipsState(page)).row;
+		const yChip = await rectOf(page, '#gizmo-axis-chips [data-axis="Y"]');
+		if (yChip) await tap(yChip);
+		cs = await chipsState(page);
+		const lock = await lockOf(page);
+		h.check(unfolded && lock === 'Y' && taps === 2 && !cs.row && /Y/.test(cs.lockLabel ?? ''), `${L}.3 two taps from the pill lock Y; the row folds back, the pill names Y (${JSON.stringify({ unfolded, lock, taps, ...cs })})`);
+		// C7.4 the pill's place does not move with the selection
+		const box2 = await newBox(page, [2.2, 0.5, -1.5]);
+		await select(page, box2);
+		const pill2 = await rectOf(page, '#gizmo-chip-pill');
+		await select(page, box1);
+		const pill3 = await rectOf(page, '#gizmo-chip-pill');
+		const same = (a, b) => !!a && !!b && Math.abs(a.x - b.x) < 1.5 && Math.abs(a.y - b.y) < 1.5;
+		h.check(same(pill, pill2) && same(pill, pill3), `${L}.4 the pill stays put across selections (${JSON.stringify([pill, pill2, pill3].map((r) => r && [Math.round(r.x), Math.round(r.y)]))})`);
+		// C7.5 Always open: one tap locks from the row, and it stays open
+		await setChips(page, 'open', 'C');
+		await page.waitForTimeout(500);
+		taps = 0;
+		const zChip = await rectOf(page, '#gizmo-axis-chips [data-axis="Z"]');
+		if (zChip) await tap(zChip);
+		cs = await chipsState(page);
+		h.check((await lockOf(page)) === 'Z' && taps === 1 && cs.row, `${L}.5 Always open: one tap locks Z, the row stays (${JSON.stringify({ taps, ...cs })})`);
+		await setChips(page, 'compact', 'C');
+		await page.waitForTimeout(400);
+		const yAgain = await rectOf(page, '#gizmo-lock-pill');
+		if (yAgain) await tap(yAgain);
+		const yC = await rectOf(page, '#gizmo-axis-chips [data-axis="Y"]');
+		if (yC) await tap(yC);
+		// C7.6 + (a): a press-drag from Move with Y locked: no pill or row during it, the readout takes the dock and the
+		// box never goes under it over a 4 m climb; the pill is back at release
+		const before = await state(page, box1);
+		const mv = await buttonOf(page, 'translate');
+		const climb = part === 'phone' ? -330 : -420;
+		const seen = mv
+			? await drag(mv, 0, climb, async () => ({ line: await rectOf(page, '#modal-transform-line'), box: await boxOnScreen(page, box1), cs: await chipsState(page) }))
+			: [];
+		const after = await state(page, box1);
+		const dy = after.p[1] - before.p[1];
+		const underLine = seen.filter((s) => hits(s.line, s.box)).length;
+		const hidden = seen.length > 0 && seen.every((s) => !s.cs.pill && !s.cs.row);
+		const atDock = seen.length > 0 && seen.every((s) => s.line && hits(s.line, { left: 0, right: vp.width, top: pill.top - 30, bottom: pill.bottom + 30 }));
+		const back = (await chipsState(page)).pill;
+		h.check(!!mv && hidden && back, `${L}.6 the pill stands down for the drag and comes back at release (${JSON.stringify({ hidden, back, n: seen.length })})`);
+		h.check(!!mv && atDock, `${L}.7 (a) the readout takes the pill's dock for the drag (${JSON.stringify(seen.map((s) => s.line && Math.round(s.line.top)))} vs pill top ${Math.round(pill?.top ?? -1)})`);
+		h.check(!!mv && Math.abs(after.p[0] - before.p[0]) < 1e-3 && Math.abs(after.p[2] - before.p[2]) < 1e-3 && (part !== 'phone' || dy >= 3.5) && underLine === 0, `${L}.8 (a) a Y climb of ${dy.toFixed(2)} m never puts the box under the readout (${underLine} of ${seen.length} samples; d ${fmt(after.p.map((v, i) => v - before.p[i]))})`);
+
+		if (part === 'fold') {
+			// ---- All in one: C8 + (b), and r4 (4) the free knob held to the lock
+			const L2 = 'C8.fold';
+			await setStyle(page, 'B');
+			await page.waitForTimeout(700);
+			cs = await chipsState(page);
+			h.check(!cs.pill && !cs.row && (await lockOf(page)) === null, `${L2}.0 All in one: no chips by default (DCC), the puck's lock cleared by the style change (${JSON.stringify(cs)})`);
+			await setChips(page, 'compact', 'B');
+			await page.waitForTimeout(500);
+			const lp2 = await rectOf(page, '#gizmo-lock-pill');
+			if (lp2) await tap(lp2);
+			const z2 = await rectOf(page, '#gizmo-axis-chips [data-axis="Z"]');
+			if (z2) await tap(z2);
+			const dimmed = await page.evaluate(() => {
+				let tc;
+				window.__tp.test.v1.TControls.subscribe((v) => (tc = v))();
+				tc._face.update?.(tc);
+				const op = (axis) => tc._face.handles.find((x) => x.kind === 'arrows' && x.axis === axis)?.meshes[0].material.opacity ?? null;
+				return { X: op('X'), Z: op('Z'), lock: tc.axisLock };
+			});
+			h.check(dimmed.lock === 'Z' && dimmed.X != null && dimmed.Z != null && dimmed.X < dimmed.Z * 0.5, `${L2}.1 Z locked: the X arrow is dimmed, the Z arrow is not (${JSON.stringify(dimmed)})`);
+			const xA = await page.evaluate(async () => {
+				let tc;
+				window.__tp.test.v1.TControls.subscribe((v) => (tc = v))();
+				return (await window.__tp.test.v1.gizmoFaces).handlePoint(tc, 'arrows', 'X');
+			});
+			const s0 = await state(page, box1);
+			if (xA) await drag(xA, 90, 0);
+			const s1 = await state(page, box1);
+			h.check(!!xA && s1.p.every((v, i) => Math.abs(v - s0.p[i]) < 1e-4) && s1.depth === s0.depth, `${L2}.2 (b) a drag on the ruled-out X arrow moves nothing and adds no undo step (${JSON.stringify({ xA, d: fmt(s1.p.map((v, i) => v - s0.p[i])), depth: [s0.depth, s1.depth] })})`);
+			const knob = await page.evaluate(async () => {
+				let tc;
+				window.__tp.test.v1.TControls.subscribe((v) => (tc = v))();
+				return (await window.__tp.test.v1.gizmoFaces).handlePoint(tc, 'knob');
+			});
+			const k0 = await state(page, box1);
+			if (knob) await drag(knob, 70, -60);
+			const k1 = await state(page, box1);
+			const dk = k1.p.map((v, i) => v - k0.p[i]);
+			const ds = k1.s.map((v, i) => v - k0.s[i]);
+			const moved = Math.abs(dk[2]) > 0.05 || Math.abs(ds[2]) > 0.02;
+			h.check(!!knob && moved && Math.abs(dk[0]) < 1e-3 && Math.abs(dk[1]) < 1e-3 && Math.abs(ds[0]) < 1e-3 && Math.abs(ds[1]) < 1e-3, `${L2}.3 r4 (4) the centre knob is held to the Z lock: only Z changes (d ${fmt(dk)}, ds ${fmt(ds)})`);
+		}
+		await A.close?.();
+	}
+
+	if (PARTS.includes('mouse')) {
+		const L = 'R4.mouse';
+		const A = await h.setupPage(browser, 'mouse', { context: { viewport: { width: 1280, height: 800 } } });
+		const page = A.page;
+		await setStyle(page, 'A');
+		await setChips(page, 'compact', 'A');
+		const box = await newBox(page, [0, 0.5, 0]);
+		await select(page, box);
+		const gizmoAt = () =>
+			page.evaluate(() => {
+				let tc;
+				window.__tp.test.v1.TControls.subscribe((v) => (tc = v))();
+				const r = tc.domElement.getBoundingClientRect();
+				const p = tc.worldPosition.clone().project(tc.camera);
+				return { x: r.left + ((p.x + 1) / 2) * r.width, y: r.top + ((1 - p.y) / 2) * r.height, reach: 0.2375 * r.height * (tc.sizeFactor ?? 1) * 0.72 };
+			});
+		// readout under the gizmo during a bar press-drag (no lock)
+		const mv = await buttonOf(page, 'translate');
+		const samples = [];
+		if (mv) {
+			await page.mouse.move(mv.x, mv.y);
+			await page.mouse.down();
+			await page.mouse.move(mv.x + 6, mv.y - 6, { steps: 3 });
+			await page.waitForTimeout(250);
+			for (const [dx, dy] of [[60, -40], [120, -80], [40, 180], [0, 330]]) {
+				await page.mouse.move(mv.x + dx, mv.y + dy, { steps: 6 });
+				await page.waitForTimeout(150);
+				const line = await rectOf(page, '#modal-transform-line');
+				const g = await gizmoAt();
+				const side = await page.evaluate(() => document.querySelector('#modal-transform-line')?.dataset.side ?? null);
+				samples.push({ line, g, side });
+			}
+			await page.mouse.up();
+			await page.waitForTimeout(500);
+		}
+		const ok = samples.length === 4 && samples.every((s) => s.line && s.line.top > 70 && (s.side === 'below' ? s.line.top >= s.g.y + s.g.reach : s.line.bottom <= s.g.y - s.g.reach) && Math.abs(s.line.x - Math.max(s.line.x - s.line.left + 8, Math.min(1280 - 8 - (s.line.right - s.line.x), s.g.x))) < 2);
+		h.check(!!mv && ok, `${L}.1 with a mouse the readout follows the gizmo, under it (above near the foot), never at the top (${JSON.stringify(samples.map((s) => ({ top: s.line && Math.round(s.line.top), gy: Math.round(s.g.y), reach: Math.round(s.g.reach), side: s.side })))})`);
+		// r4 (4): Y locked on the separate tools, a drag on the free centre moves along Y only
+		await page.keyboard.press('Escape').catch(() => {});
+		const lp = await rectOf(page, '#gizmo-lock-pill');
+		if (lp) await page.mouse.click(lp.x, lp.y);
+		await page.waitForTimeout(400);
+		const y = await rectOf(page, '#gizmo-axis-chips [data-axis="Y"]');
+		if (y) await page.mouse.click(y.x, y.y);
+		await page.waitForTimeout(400);
+		const g = await gizmoAt();
+		const s0 = await state(page, box);
+		await page.mouse.move(g.x, g.y, { steps: 2 });
+		await page.waitForTimeout(150);
+		await page.mouse.down();
+		await page.mouse.move(g.x + 80, g.y - 70, { steps: 10 });
+		await page.mouse.up();
+		await page.waitForTimeout(400);
+		const s1 = await state(page, box);
+		const d = s1.p.map((v, i) => v - s0.p[i]);
+		h.check((await lockOf(page)) === 'Y' && Math.abs(d[1]) > 0.05 && Math.abs(d[0]) < 1e-3 && Math.abs(d[2]) < 1e-3, `${L}.2 r4 (4) Y locked: a drag on the separate tools' free centre moves along Y only (d ${fmt(d)})`);
+		await A.close?.();
+	}
+	await browser.close();
+});

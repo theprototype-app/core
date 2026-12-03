@@ -63,6 +63,7 @@ import { TEXT_TOOL_NAMES, TEXT_AI_TOOLS, TEXT_PROMPT, textTool } from './textToo
 import { PATH_TOOL_NAMES, PATH_AI_TOOLS, PATH_PROMPT, pathTool } from './pathTools.js'; // 78 F4
 import { VECTOR_TOOL_NAMES, VECTOR_AI_TOOLS, VECTOR_PROMPT, vectorTool } from './vectorTools.js'; // 64-vector
 import { REFERENCE_TOOL_NAMES, REFERENCE_AI_TOOLS, referenceTool, listReferences } from './referenceTools.js'; // 110 reference-trace: the reference images
+export { traceForPerson } from './referenceTools.js'; // 110 row 3: the Trace button (Reference images window) runs the AI's trace
 import { LOFT_TOOL_NAMES, LOFT_AI_TOOLS, LOFT_PROMPT, loftTool } from './loftTools.js'; // 108 M3
 import { SIMPLIFY_TOOL_NAMES, SIMPLIFY_AI_TOOLS, SIMPLIFY_PROMPT, simplifyTool } from './simplifyTools.js'; // 102 M1
 import { shapePose } from './shapeBatchCore.js';

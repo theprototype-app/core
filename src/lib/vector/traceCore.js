@@ -11,7 +11,7 @@
 // low-contrast or clear subject in a photo is refused or comes back partial (spike mac-ai-trace, "Where it fails").
 // From the spike mac-ai-trace (441842c8f); snap to edge lives in ai/referenceCore.js (row 5).
 
-/** @param {Uint8ClampedArray | Uint8Array | number[]} rgba @param {number} i pixel index */
+/** @param {Uint8ClampedArray | Uint8Array | number[]} rgba @param {number} i pixel index @param {number} r @param {number} g @param {number} b */
 const dist2 = (rgba, i, r, g, b) => {
 	const o = i * 4;
 	const dr = rgba[o] - r;

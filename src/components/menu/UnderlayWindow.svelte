@@ -30,7 +30,11 @@
 		applyUnderlayCalibrate,
 		underlayBaselines,
 		markUnderlayBaselines,
-		resetUnderlay
+		resetUnderlay,
+		underlayTrace,
+		startUnderlayTrace,
+		cancelUnderlayTrace,
+		setUnderlayTraceThin
 	} from '$lib/underlayGizmo';
 	import { transformMode } from '../../stores/sceneStore';
 	import { underlayPoseFromView, GROUND_LIFT } from '$lib/underlayPose';
@@ -113,6 +117,7 @@
 		if (!open) {
 			stopUnderlayGizmo();
 			cancelUnderlayCalibrate();
+			cancelUnderlayTrace();
 		} else markUnderlayBaselines(); // 81 X4 follow-up: what each row's Reset goes back to
 	});
 	const metres = (/** @type {number} */ v) => Math.round(v * 1000) / 1000;
@@ -347,6 +352,29 @@
 					</div>
 				{:else}
 					<div class="tbx-row text-xs text-text-muted" data-ul="from">Shared by {nameOf(u.owner ?? '') || 'a peer'} · read-only</div>
+				{/if}
+				<!-- 110 row 3: TRACE, for any image shown here: one click inside a shape, the app follows its edge -->
+				{#if $underlayTrace?.id === u.id}
+					<div class="tbx-row text-xs" data-ul="trace-status" role="status">
+						{$underlayTrace.busy ? 'Tracing…' : 'Click inside a shape on the image. Works on flat art and plans; photos need drawing by hand or by the AI.'}
+					</div>
+					<div class="tbx-row text-xs">
+						<label class="flex items-center gap-1" title="Door swings, dimension lines and hatching that touch the shape are left out">
+							<input class="tbx-check" type="checkbox" data-ul="trace-thin" checked={$underlayTrace.thin} onchange={(e) => setUnderlayTraceThin(e.currentTarget.checked)} />
+							Leave out thin lines
+						</label>
+						<button class="tbx-cmd" data-ul="trace-cancel" onclick={() => cancelUnderlayTrace()}>Cancel</button>
+					</div>
+				{:else}
+					<div class="tbx-row text-xs">
+						<button
+							class="tbx-cmd"
+							data-ul="trace"
+							disabled={!u.visible}
+							title={u.visible ? 'Click inside a shape on the image: the app follows its edge and makes a flat shape on it. Works on flat art and plans; photos need drawing by hand or by the AI.' : 'Show the image to trace it'}
+							onclick={() => startUnderlayTrace(u.id)}><Icon name="lasso" size={16} aria-hidden="true" /> Trace…</button
+						>
+					</div>
 				{/if}
 			</div>
 		{/each}

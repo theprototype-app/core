@@ -69,7 +69,7 @@
 	import { splinePlaceFromRay, splineToolActive, finishSpline } from '$lib/splineTool';
 	import { flattenPicking, flattenPickClick } from '$lib/flattenActions';
 	import { onLodProxyMoved, onLodProxyDragChanged } from '$lib/lodLevelEdit';
-	import { onUnderlayProxyMoved, onUnderlayProxyDragChanged, underlayGizmo, underlayCalibrate, underlayCalibrateClick } from '$lib/underlayGizmo'; // 81 X4
+	import { onUnderlayProxyMoved, onUnderlayProxyDragChanged, underlayGizmo, underlayCalibrate, underlayCalibrateClick, underlayTrace, underlayTraceClick } from '$lib/underlayGizmo'; // 81 X4; 110 row 3 trace
 	import { splineEditObject, splineEditClick, splineEditRightClick, exitSplineEdit, beginRadiusDrag, radiusDragMove, endRadiusDrag, radiusDragActive, onSplineProxyMoved, onSplineProxyDragChanged, tickSplineEdit } from '$lib/splineEdit';
 	import { capturePathClick } from '$lib/pathCapture';
 	import { captureOwns } from '$lib/captureStack'; // 78 F5: the top capture owns viewport clicks
@@ -1312,6 +1312,11 @@
 			if ($underlayCalibrate && captureOwns('ref-calibrate')) {
 				setRayFromEvent(event);
 				if (underlayCalibrateClick(selectionRaycaster.ray)) return;
+			}
+			// 110 row 3: a reference image's Trace takes ONE click inside a shape on the picture
+			if ($underlayTrace && captureOwns('ref-trace')) {
+				setRayFromEvent(event);
+				if (underlayTraceClick(selectionRaycaster.ray)) return;
 			}
 			// mesh PIVOT pick mode captures ONE click the same way — and for the same
 			// reason it sits ahead of the gizmo guard: the seated mesh gizmo's hover

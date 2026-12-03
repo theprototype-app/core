@@ -487,6 +487,39 @@ export async function traceOnReference(on, trace) {
 }
 
 /**
+ * 110 row 3: the Trace button of the Reference images window. The person clicked `plane` (metres in the picture's own
+ * frame, x right, y up) on reference `id`: the same create_vector {kind: 'trace'} the AI calls, at the AI's picture size,
+ * named after the picture. Answers the shape and one line in the person's words (or the reason it did not trace).
+ * @param {string} id @param {number[]} plane @param {{minWidth?: number}} [o]
+ * @returns {Promise<{uuid: string, summary: string} | {error: string}>}
+ */
+export async function traceForPerson(id, plane, o = {}) {
+	const found = rowOf(id);
+	if ('error' in found) return { error: 'That reference image is gone' };
+	const u = found.u;
+	const size = sizeFor(u, REFERENCE_PICTURE_SIDE);
+	const at = planeToPixel(u, size, plane).map((v) => Math.round(v * 100) / 100);
+	const { vectorTool } = await import('./vectorTools.js');
+	const label = String(u.name || 'reference image').replace(/\.[a-z0-9]{2,5}$/i, '').slice(0, 60);
+	const name = 'Trace of ' + label;
+	/** @type {any} */
+	const r = await vectorTool('create_vector', { kind: 'trace', on: { reference: id, size: Math.max(size[0], size[1]) }, trace: { at, ...(o.minWidth ? { minWidth: o.minWidth } : {}) }, name });
+	if (r?.error) return { error: personWords(String(r.error)) };
+	const t = r.on?.traced ?? {};
+	const holes = t.holes ? ' with ' + t.holes + (t.holes === 1 ? ' hole' : ' holes') : '';
+	return { uuid: r.uuid, summary: 'Traced "' + label + '"' + holes + ' (' + t.points + ' points). Undo takes it away.' };
+}
+
+/** a tracer refusal, said to the person who clicked (the AI's wording names fields and pixels) @param {string} e */
+function personWords(e) {
+	if (/backdrop/.test(e)) return 'That spot is the background colour: click inside the shape you want to trace';
+	if (/not selected at this tolerance/.test(e)) return 'That spot is too thin or too mixed to trace: click a wider, plainer part of the shape';
+	if (/nothing to trace/.test(e)) return 'That shape is too small to trace';
+	if (/inside the picture/.test(e)) return 'Click on the picture itself, inside the shape you want to trace';
+	return 'The trace did not work: ' + e.replace(/^trace[.:]\s*/, '');
+}
+
+/**
  * 110 row 5: on.snap. Points placed BY EYE in the picture's pixels each move onto the nearest strong edge (referenceCore
  * snapToEdge), read from the picture at full detail in this tab. Only points come back: no pixel leaves (Free).
  * @param {any} on the call's `on` ({reference, size, snap}) @param {any[]} rings outlines in picture pixels (each [[x, y], ...])

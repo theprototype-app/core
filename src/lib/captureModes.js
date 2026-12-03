@@ -9,7 +9,7 @@ import { pathCaptureNode, endPathCapture } from './pathCapture';
 import { measureMode, measureEditing, measureEscape, stopMeasure } from './measure';
 import { drawMode, drawTool, toggleDrawMode } from './drawMode';
 import { flattenPicking, cancelFlattenPick } from './flattenActions';
-import { underlayCalibrate, cancelUnderlayCalibrate } from './underlayGizmo';
+import { underlayCalibrate, cancelUnderlayCalibrate, underlayTrace, cancelUnderlayTrace } from './underlayGizmo';
 import { scopeOfEvent, viewportHasKeys } from './keyScope';
 import { showToast } from '../stores/appStore';
 
@@ -98,6 +98,21 @@ export function startCaptureModes() {
 					keyOk: notTyping
 				});
 			else popCapture('ref-calibrate');
+		}),
+		// 110 row 3: tracing a reference image: one click inside a shape; Esc stops, nothing is made
+		underlayTrace.subscribe((t) => {
+			if (t)
+				pushCapture({
+					id: 'ref-trace',
+					label: 'Tracing a reference image',
+					hint: 'Click inside a shape on the image',
+					icon: 'lasso',
+					escape: () => {
+						if (cancelUnderlayTrace()) showToast('Trace cancelled');
+					},
+					keyOk: notTyping
+				});
+			else popCapture('ref-trace');
 		})
 	];
 	return () => {

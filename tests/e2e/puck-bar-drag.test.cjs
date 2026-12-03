@@ -7,6 +7,9 @@
 // Viewports: HONOR unfolded emulation 770x850 (hasTouch, coarse, real CDP touch) and desktop 1280x800 (mouse).
 // Red on v1.90.0 (the drag started with no locks: 'Move · view plane' while the Y chip was lit).
 // Run: APP_URL=https://theprototype.app:<port>/ node tests/e2e/puck-bar-drag.test.cjs   (VPS=unfolded,desktop)
+// the governor's 'Lowered … to keep it smooth' toasts sit at the foot and move the chips' line (by rule) while they stand:
+// these rows test the line, not the governor, so the page starts on the Quality preset Low (nothing left to lower)
+const CALM = { 'quality:preset': 'low', shadowQuality: 'off', viewMode: 'shaded' };
 const h = require('./helpers.cjs');
 
 const VIEWPORTS = (process.env.VPS || 'unfolded,desktop').split(',').filter(Boolean);
@@ -86,7 +89,7 @@ h.run(async () => {
 		const ctx = vp.touch
 			? { viewport: { width: vp.width, height: vp.height }, hasTouch: true, isMobile: true, userAgent: h.N6_UA }
 			: { viewport: { width: vp.width, height: vp.height } };
-		const A = await h.setupPage(browser, name, { context: ctx });
+		const A = await h.setupPage(browser, name, { storage: CALM, context: ctx });
 		const page = A.page;
 		const cdp = vp.touch ? await page.context().newCDPSession(page) : null;
 		const touch = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x: Math.round(x), y: Math.round(y), id: 1 }] });

@@ -10,6 +10,9 @@
 //      stays the handle's (#803); the menu fits 353 x 681; Reset rotation is one undo step
 //  C6  the chip's orientation menu and the gizmo menu's Orientation section are the same rows; notes in the UI font
 // Run: APP_URL=https://theprototype.app:<port>/ node tests/e2e/puck-chips-c7.test.cjs   (PARTS=phone,fold,mouse,menu)
+// the governor's 'Lowered … to keep it smooth' toasts sit at the foot and move the chips' line (by rule) while they stand:
+// these rows test the line, not the governor, so the page starts on the Quality preset Low (nothing left to lower)
+const CALM = { 'quality:preset': 'low', shadowQuality: 'off', viewMode: 'shaded' };
 const h = require('./helpers.cjs');
 
 const PARTS = (process.env.PARTS || 'phone,fold,mouse,menu').split(',').filter(Boolean);
@@ -110,7 +113,7 @@ h.run(async () => {
 	for (const part of PARTS.filter((p) => TOUCH_VP[p])) {
 		const vp = TOUCH_VP[part];
 		const L = `C7.${part}`;
-		const A = await h.setupPage(browser, part, { context: { viewport: vp, hasTouch: true, isMobile: true, userAgent: h.N6_UA } });
+		const A = await h.setupPage(browser, part, { storage: CALM, context: { viewport: vp, hasTouch: true, isMobile: true, userAgent: h.N6_UA } });
 		const page = A.page;
 		const cdp = await page.context().newCDPSession(page);
 		const touch = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x: Math.round(x), y: Math.round(y), id: 1 }] });
@@ -329,7 +332,7 @@ h.run(async () => {
 
 	if (PARTS.includes('mouse')) {
 		const L = 'R4.mouse';
-		const A = await h.setupPage(browser, 'mouse', { context: { viewport: { width: 1280, height: 800 } } });
+		const A = await h.setupPage(browser, 'mouse', { storage: CALM, context: { viewport: { width: 1280, height: 800 } } });
 		const page = A.page;
 		await setStyle(page, 'A');
 		await setChips(page, 'compact', 'A');
@@ -395,7 +398,7 @@ h.run(async () => {
 		// ---- C5 the gizmo menu + C6 the orientation menu (353 x 681, a finger)
 		const L = 'C5';
 		const vp = { width: 353, height: 681 };
-		const A = await h.setupPage(browser, 'menu', { context: { viewport: vp, hasTouch: true, isMobile: true, userAgent: h.N6_UA } });
+		const A = await h.setupPage(browser, 'menu', { storage: CALM, context: { viewport: vp, hasTouch: true, isMobile: true, userAgent: h.N6_UA } });
 		const page = A.page;
 		const cdp = await page.context().newCDPSession(page);
 		const touch = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x: Math.round(x), y: Math.round(y), id: 1 }] });
@@ -435,9 +438,12 @@ h.run(async () => {
 					noteFont: note ? getComputedStyle(note).fontFamily : null
 				};
 			});
+		// a finger closes a menu by a tap outside it (the backdrop); Escape alone left it open
 		const closeMenu = async () => {
 			await page.keyboard.press('Escape').catch(() => {});
 			await page.waitForTimeout(300);
+			const open = await page.evaluate(() => [...document.querySelectorAll('[role="menuitem"]')].some((r) => r.getBoundingClientRect().width > 0));
+			if (open) await tap({ x: 6, y: 200 });
 		};
 		const box = await newBox(page, [0, 0.5, 0]);
 		await select(page, box);

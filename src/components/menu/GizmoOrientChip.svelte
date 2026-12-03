@@ -225,8 +225,10 @@
 		const at = $gizmoMenuAt;
 		if (at) menu = { x: at.x, y: at.y, items: gizmoMenuRows() };
 	});
+	// keyed on the element alone: the controls' store notifies on every press, and a re-run's cleanup would stop the hold
+	const holdDom = $derived(/** @type {any} */ ($TControls)?.domElement ?? null);
 	$effect(() => {
-		const dom = /** @type {any} */ ($TControls)?.domElement;
+		const dom = holdDom;
 		if (dom) return installGizmoHold(dom);
 	});
 

@@ -732,6 +732,52 @@ function carriedSelection(fe, object, carry) {
 	return { tris, topo, picked: rows.filter((r) => keys.has(r.key)), outOfRange: [] };
 }
 
+/**
+ * 110-arrange (row 13e): the inset fraction that moves the border `distance` metres IN, measured square to the
+ * picked region's edges (the mean distance from its middle to each boundary edge, by edge length). Exact on a
+ * square or any regular face; faceEdit's insetDistanceToFraction reads the corners and comes up short on a square.
+ * Clamped to 0.95, like every inset.
+ * @param {any[]} tris @param {number[]} triIndices @param {number} distance
+ */
+function insetFraction(tris, triIndices, distance) {
+	/** @type {Map<string, {a: any, b: any, n: number}>} */
+	const edges = new Map();
+	for (const t of triIndices) {
+		const tri = tris[t];
+		for (let k = 0; k < 3; k++) {
+			const a = tri[k];
+			const b = tri[(k + 1) % 3];
+			const ka = vertexKey(a);
+			const kb = vertexKey(b);
+			const key = ka < kb ? ka + '|' + kb : kb + '|' + ka;
+			const e = edges.get(key);
+			if (e) e.n++;
+			else edges.set(key, { a, b, n: 1 });
+		}
+	}
+	const border = [...edges.values()].filter((e) => e.n === 1);
+	if (!border.length) return 0.95;
+	const c = new THREE.Vector3();
+	let total = 0;
+	for (const e of border) {
+		const len = e.a.distanceTo(e.b);
+		c.addScaledVector(e.a, len / 2).addScaledVector(e.b, len / 2);
+		total += len;
+	}
+	if (total < 1e-9) return 0.95;
+	c.divideScalar(total);
+	let sum = 0;
+	const line = new THREE.Line3();
+	const foot = new THREE.Vector3();
+	for (const e of border) {
+		const len = e.a.distanceTo(e.b);
+		line.set(e.a, e.b).closestPointToPoint(c, false, foot);
+		sum += c.distanceTo(foot) * len;
+	}
+	const mean = sum / total;
+	return mean < 1e-9 ? 0.95 : Math.min(Math.max(distance / mean, 0), 0.95);
+}
+
 /** null or what it left selected when it ran, else the error
  * @param {any} fe @param {string} uuid @param {any} object @param {MeshMode} mode @param {any} op @param {any[]} picked @param {any[]} tris
  * @param {import('./meshWordsCore.js').Topo} topo
@@ -800,8 +846,15 @@ function runOp(fe, uuid, object, mode, op, picked, tris, topo) {
 	}
 	if (mode === 'faces') {
 		const triIndices = picked.flatMap((f) => f.tris);
+		// 110-arrange (row 13e): inset {distance} is metres (the border travels that far), like bevel's width;
+		// amount stays the 0-1 fraction
+		let amount = op.distance ?? op.amount;
+		if (name === 'inset' && op.distance !== undefined) {
+			if (typeof op.distance !== 'number' || !Number.isFinite(op.distance) || op.distance <= 0) return 'inset: distance is metres > 0 (or amount, a fraction 0-1)';
+			amount = insetFraction(tris, triIndices, op.distance);
+		}
 		const r = fe.faceOpOnObject(uuid, name, triIndices, {
-			amount: op.distance ?? op.amount,
+			amount,
 			width: op.width,
 			segments: op.segments,
 			profile: op.profile,
@@ -1416,10 +1469,101 @@ function editableOf(list) {
 }
 
 
+/** the union world box of some objects, rounded to the millimetre (null for none) @param {string[]} uuids */
+function boundsOf(uuids) {
+	const box = new THREE.Box3();
+	for (const uuid of uuids) {
+		const o = objectOf(uuid);
+		if (o) box.union(new THREE.Box3().setFromObject(o));
+	}
+	return box.isEmpty() ? null : { min: box.min.toArray().map(r3), max: box.max.toArray().map(r3) };
+}
+
+/** @param {any} v */
+const point2 = (v) => Array.isArray(v) && (v.length === 2 || v.length === 3) && v.every((n) => typeof n === 'number' && Number.isFinite(n) && Math.abs(n) <= 100000);
+
+/**
+ * 110-arrange: `along` (a uuid, or {from, to}) as a line on the ground, and the side to stand on.
+ * @param {any} args @param {any} al align.js
+ * @returns {{line: any, side: number | 'auto', ref: string | null} | {error: string}}
+ */
+function alongOf(args, al) {
+	const along = args.along;
+	let line = null;
+	let ref = null;
+	if (typeof along === 'string') {
+		const o = objectOf(along);
+		if (!o) return { error: 'along: no object with that uuid (list_scene lists them)' };
+		line = al.lineOfObject(o);
+		if (!line) return { error: 'along: that object has no length on the ground (it stands straight up, or is empty)' };
+		ref = along;
+	} else if (along && typeof along === 'object' && point2(along.from) && point2(along.to)) {
+		line = al.lineOfPoints(along.from, along.to);
+		if (!line) return { error: 'along: from and to are the same point' };
+	} else return { error: 'along: an object\'s uuid (a wall), or {"from": [x, z], "to": [x, z]} in world metres' };
+	const side = args.side;
+	if (side === undefined) return { line, side: 'auto', ref };
+	if (side === 'front') return { line, side: 1, ref };
+	if (side === 'back') return { line, side: -1, ref };
+	if (side === 'on') return { line, side: 0, ref };
+	if (point2(side)) {
+		const p = side.length === 3 ? [side[0], side[2]] : side;
+		return { line, side: al.sideOf(line, p) || 1, ref };
+	}
+	return { error: 'side: "front", "back", "on" (centred on the line), or toward a point [x, z]' };
+}
+
 /** @param {any} args */
 async function alignObjectsTool(args) {
+	const al = await import('$lib/align.js');
+	const drop = args.drop === true;
+	if (args.drop !== undefined && typeof args.drop !== 'boolean') return { error: 'drop: true rests each object on the surface below it (or the ground)' };
+	// 110-arrange: along a wall or a line, on a side of it, spaced
+	if (args.along !== undefined) {
+		const mixed = ['axis', 'edge', 'to', 'distribute'].filter((k) => args[k] !== undefined);
+		if (mixed.length) return { error: mixed.join(', ') + ': not with along (along lines them up on the line itself)' };
+		const gap = args.gap ?? 0.02;
+		if (typeof gap !== 'number' || !Number.isFinite(gap) || gap < 0 || gap > 100) return { error: 'gap: metres between the line\'s face and each object (default 0.02)' };
+		const spread = args.spread ?? 'even';
+		if (spread !== 'even' && spread !== 'keep' && !(typeof spread === 'number' && Number.isFinite(spread) && spread >= 0 && spread <= 1000))
+			return { error: 'spread: "even" (the whole length, an equal share each), "keep" (where each stands now) or metres from centre to centre' };
+		const at = alongOf(args, al);
+		if ('error' in at) return { error: at.error };
+		const ids = (Array.isArray(args.objects) ? args.objects : []).map(String).filter((/** @type {string} */ u) => u !== at.ref);
+		const { ok, skipped, missing } = editableOf(ids);
+		if (missing.length) return { error: 'objects: no object with uuid ' + missing.slice(0, 3).join(', ') };
+		if (!ok.length) return { error: 'objects: one or more uuids to line up (not the line object itself)' + (skipped.length ? ' that nobody else is holding' : ''), ...(skipped.length ? { skipped } : {}) };
+		const before = boundsOf(ok);
+		const r = al.alongSelection({ line: at.line, side: at.side, gap, spread, drop, uuids: ok });
+		const order = r.uuids.map((u, i) => ({ u, t: r.ts[i] })).sort((p, q) => p.t - q.t);
+		const steps = order.slice(1).map((o, i) => r3(o.t - order[i].t));
+		const { c, d, half } = at.line;
+		return {
+			moved: r.moved,
+			line: { from: [r3(c[0] - d[0] * half), r3(c[1] - d[1] * half)], to: [r3(c[0] + d[0] * half), r3(c[1] + d[1] * half)], length: r3(half * 2) },
+			side: r.side === 1 ? 'front' : r.side === -1 ? 'back' : 'on',
+			// the row as numbers: the same distance out from the line for each, and the steps between neighbours
+			row: { out: [...new Set(r.us.map(r3))], steps, order: order.map((o) => o.u) },
+			objects: r.uuids.map(where),
+			changed: { objects: r.moved, bounds: { before, after: boundsOf(ok) } },
+			...(r.moved ? {} : { note: 'already in place: nothing moved' }),
+			...(skipped.length ? { skipped } : {})
+		};
+	}
 	const axis = String(args.axis ?? '').toLowerCase();
-	if (!['x', 'y', 'z'].includes(axis)) return { error: 'axis: x, y or z (world: x right, y up, z towards the front)' };
+	// drop alone: rest each one on what is below it
+	if (args.axis === undefined && drop) {
+		if (['edge', 'to', 'distribute', 'side', 'gap', 'spread'].some((k) => args[k] !== undefined)) return { error: 'drop alone takes objects only (side, gap, spread go with along; edge, to, distribute with axis)' };
+		const { ok, skipped, missing } = editableOf(args.objects);
+		if (missing.length) return { error: 'objects: no object with uuid ' + missing.slice(0, 3).join(', ') };
+		if (!ok.length) return { error: 'objects: one or more uuids' };
+		const before = boundsOf(ok);
+		const moved = al.dropSelection({ uuids: ok });
+		return { moved, objects: ok.map(where), changed: { objects: moved, bounds: { before, after: boundsOf(ok) } }, ...(moved ? {} : { note: 'already resting: nothing moved' }), ...(skipped.length ? { skipped } : {}) };
+	}
+	if (!['x', 'y', 'z'].includes(axis)) return { error: 'axis: x, y or z (world: x right, y up, z towards the front) — or along: a wall\'s uuid / {from, to} for a line at any angle' };
+	const sideOnly = ['side', 'gap', 'spread'].filter((k) => args[k] !== undefined);
+	if (sideOnly.length) return { error: sideOnly.join(', ') + ': with along only' };
 	const distribute = args.distribute;
 	if (distribute !== undefined && distribute !== 'centers' && distribute !== 'gaps') return { error: 'distribute: "centers" or "gaps"' };
 	const edge = args.edge ?? 'center';
@@ -1433,17 +1577,22 @@ async function alignObjectsTool(args) {
 	const uuids = to ? [...ok, to] : ok;
 	const need = distribute ? 3 : 2;
 	if (uuids.length < need) return { error: (distribute ? 'distribute needs three or more objects' : 'align needs two or more objects (or one and to)') + (skipped.length ? ' that nobody else is holding' : ''), ...(skipped.length ? { skipped } : {}) };
-	const { alignSelection, distributeSelection } = await import('$lib/align.js');
-	const moved = distribute ? distributeSelection(/** @type {any} */ (axis), distribute, { uuids }) : alignSelection(/** @type {any} */ (axis), edge, { uuids, ...(to ? { to: 'active' } : {}) });
-	const where = (/** @type {string} */ uuid) => {
-		const o = objectOf(uuid);
-		return { uuid, name: o?.name ?? '', position: o ? o.position.toArray().map((/** @type {number} */ n) => Math.round(n * 1000) / 1000) : null };
-	};
+	const before = boundsOf(uuids);
+	const moved = distribute
+		? al.distributeSelection(/** @type {any} */ (axis), distribute, { uuids, drop })
+		: al.alignSelection(/** @type {any} */ (axis), edge, { uuids, drop, ...(to ? { to: 'active' } : {}) });
 	return {
 		moved,
 		...(moved ? { objects: uuids.map(where) } : { note: 'already in place: nothing moved' }),
+		changed: { objects: moved, bounds: { before, after: boundsOf(uuids) } },
 		...(skipped.length ? { skipped } : {})
 	};
+}
+
+/** where an object stands now (rounded) @param {string} uuid */
+function where(uuid) {
+	const o = objectOf(uuid);
+	return { uuid, name: o?.name ?? '', position: o ? o.position.toArray().map((/** @type {number} */ n) => Math.round(n * 1000) / 1000) : null };
 }
 
 /** @param {any} args */
@@ -1478,6 +1627,44 @@ async function convertToMeshTool(args) {
 	const uuid = await convertToMesh(ok, { select: false, refuse: (why) => (refused = why), report: (r) => (made = r) });
 	if (!uuid || !made) return { error: refused ?? 'nothing was converted' };
 	return { created: [{ uuid, name: made.name, meshes: made.merged, ...(made.slots > 1 ? { materials: made.slots } : {}) }], deleted: ok };
+}
+
+/**
+ * 110-arrange: `duplicate {array}` = a LIVE array on the object, the Inspector's Array section: drawn copies whose
+ * count, spacing and shape stay editable (update_objects {array} / {makeReal: true} edit it and turn it into objects).
+ * `shape` is taken for `mode`; null removes the array. One undo step; the ordinary objectParameters message.
+ * @param {any} source @param {any} args
+ */
+async function liveArrayTool(source, args) {
+	const extra = ['count', 'offset', 'mirror', 'parentUuid', 'name'].filter((k) => args[k] !== undefined);
+	if (extra.length) return { error: extra.join(', ') + ': not with array (a live array keeps ONE object and draws the copies; count goes inside array)' };
+	const arr = await import('$lib/arrayActions.js');
+	const core = await import('$lib/arrayCore.js');
+	const uuid = source.uuid;
+	if (args.array === null) {
+		const had = !!arr.arrayOf(uuid);
+		arr.setArray(uuid, null);
+		return { uuid, array: null, ...(had ? { changed: { objects: 1, array: 'removed' } } : { note: 'it had no array: nothing changed' }) };
+	}
+	const raw = args.array;
+	if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { error: 'array: {mode: "line" | "grid" | "circle" | "path", count, ...} or null to remove' };
+	const { shape, ...rest } = raw;
+	const record = shape !== undefined && rest.mode === undefined ? { ...rest, mode: shape } : rest;
+	if (record.mode !== undefined && !core.ARRAY_MODES.includes(record.mode)) return { error: 'array.mode: one of ' + core.ARRAY_MODES.join(', ') };
+	if (record.mode === 'path' && !(typeof record.path === 'string' && objectOf(record.path))) return { error: 'array.path: the uuid of a Path (or any object text can follow) for mode path' };
+	const before = arr.arrayOf(uuid);
+	const set = arr.setArray(uuid, record);
+	const now = arr.arrayOf(uuid);
+	if (!now) return { error: 'this object cannot carry an array (a decal or splat has no mesh of its own to repeat)' };
+	return {
+		uuid,
+		array: now,
+		summary: core.arraySummary(now),
+		...(set
+			? { changed: { objects: 1, array: before ? core.arraySummary(before) + ' -> ' + core.arraySummary(now) : 'added', copiesDrawn: core.arrayTotal(now) - 1 } }
+			: { note: 'already so: nothing changed' }),
+		next: 'update_objects {uuid, array: {...}} changes it; {makeReal: true} turns the copies into objects'
+	};
 }
 
 // ---- mcp-shapes: create_shapes, many shapes in one call -------------------------------------------
@@ -1712,6 +1899,8 @@ async function duplicateTool(args) {
 	const source = uuid && objectOf(uuid);
 	if (!source) return { error: 'uuid: no object with that uuid (list_scene lists them)' };
 	if (source.isLight || source.isCamera) return { error: 'duplicate copies shapes and models; for a light or a camera, create a new one' };
+	// 110-arrange: a LIVE array instead of real copies (the Inspector's Array section)
+	if (args.array !== undefined) return liveArrayTool(source, args);
 	const count = args.count ?? 1;
 	if (!Number.isInteger(count) || count < 1 || count > DUPLICATE_MAX) return { error: 'count: 1-' + DUPLICATE_MAX + ' copies (for hundreds over a surface, use scatter with source)' };
 	const a = args.mirror === undefined ? -1 : AXES.indexOf(/** @type {any} */ (String(args.mirror).toLowerCase()));
@@ -1973,7 +2162,7 @@ export const GEOMETRY_AI_TOOLS = [
 		function: {
 			name: 'edit_mesh',
 			description:
-				'Model an existing mesh like Edit Mesh does: run ops on a selection of its faces, edges or vertices. Face ops: extrude {distance}, inset {amount 0-1}, move {distance} along the normal, bevel {width, segments, profile}, subdivide (each quad into four, flat), subdivide_smooth {levels 1-3} (Catmull-Clark: rounds the picked faces off, an open border keeps its line; select all to smooth the whole mesh), bisect {point, normal, clear: inner|outer, fill} (cut the picked faces, or all of them, with a plane in the object\'s local coordinates (as the preview reports them); clear removes the side behind the normal (inner) or in front (outer), fill closes the cut), delete, flip, loop_cut {cuts 1-20, amount = where one cut sits 0-1} three ways: around: "x" | "y" | "z" = edge loops that go AROUND that axis of the object, through every picked quad whose edges run along it (no select = the whole mesh; "three loop cuts around the arm" = {op: "loop_cut", around: "x", cuts: 3} on an arm long in x), through: n = loops that cross edge number n and its ring, or neither = Edit Mesh\'s own Loop cut, which slices each quad of the loop through the picked quad across the way the loop runs (across = the other loop). The new band stays selected, and select {mode: "edges", newLoop: n} picks the n-th new loop (0 first, from the low end of the axis) for the next op, bridge {cuts 0-20, twist, invert} (two separate picked pieces joined by a tunnel), solidify {distance} (the picked surface gets a back that far in, - = out). Whole mesh, no select needed: symmetrize {axis x|y|z, keep + | -} (mirror one half onto the other), merge {distance} (vertices closer than that, default 0.001 m), recalc_normals (point every shell outward), triangulate, quads (pair triangles into quads). Vertex ops: weld (to their centre), move {offset [x,y,z]}, smooth {factor, iterations}, dissolve, bevel {width}, delete, connect (2 vertices), create_face (3-4 vertices). Edge ops (select mode "edges"): bevel {width in metres, segments 1-8, profile: 0 flat, about 0.3 round, - hollow} (a real edge bevel: the edge becomes a strip and the mesh keeps its size; edges that share vertices are bevelled as ONE run with mitered corners: "bevel the top edges" = select {mode: "edges", normal: "top"}; a cylinder\'s top rim = select {mode: "edges", border: "top"}), dissolve (remove an edge between two flat faces), slide {factor -1..1} (a loop along the edges either side), extrude {distance} (a border edge grows a strip), subdivide (a vertex at the middle), fill (close the hole the picked border edges ring), delete (the faces along them). Every mode: transform {scale: n or [x,y,z], rotate: {axis, angle in degrees}, offset [x,y,z], along: "normals" with distance, pivot: "center" (of the picked vertices, the default) | "origin" | [x,y,z]} moves the picked elements\' vertices: scale, then rotate, then the shifts ("pull the ring out" = scale [1, 1.5, 1.5] on a loop around x). An op without its own select goes on with what the previous op left selected (after extrude / inset / move / flip / transform: the same faces; after a loop cut: the new band; after an edge extrude / slide / subdivide: the new edges), like Edit Mesh; otherwise the select is read again on the mesh as it is at that op (indices too). Call with ops: [] first to preview faces / vertices (index, normal, centre); with a select it answers picked: what the select picks as data ({count, summary, items (20; limit up to 100, from = the next page), more, next}, its bounds (local and world), area or length, and the closed loops and open chains its edges or rim form). An edit answers changed: the faces / vertices / triangles and the world bounds before and after; read that to check the result, and take a picture only when looks matter. Afterwards the object counts as hand-edited (set_geometry then needs force). One undo step per call, all or nothing: when an op fails, the ops before it are taken back and the mesh is as it was. NAMED PARTS (a selection saved on the mesh under a name, not a material: a face can be in several; vertices and edges of a part are those of its faces): {name, select} saves the faces the select picks (how: "replace" (default) | "add" | "remove"), {name, rename} renames, {forget: name} drops one, {parts: "suggest"} = the app\'s own guess (shells, else the regions creases bound, left / right by the mirror; nothing saved). select {part: name} works in every select (edit_mesh, set_material faces). Faces an op makes from a part\'s faces join it (inset, extrude, subdivide, bevel, loop cut), deleted ones leave it, an undo brings it back; an edit that does not carry parts (Edit Mesh\'s own tools, simplify, an older app) leaves partsLost, said in the preview. The preview (no select) lists parts {name, faces, triangles, area, bounds} and a slot list\'s slotNames. A named material slot is a part too (select {slot}). In the person\'s own tab (the connector), session works in THEIR Edit Mesh so they watch it: "open" opens Edit Mesh on the object in the select\'s mode (faces, edges or vertices), lights each op\'s pick as their own pick is lit, runs the op, leaves what it made selected and stays open (ops: [] = open it and show the pick); "keep" is the same, and with no select the ops start from what the PERSON has picked; "close" does the same and then presses Done (the session = one undo step; close alone = Done). select {picked: true, ...} = their pick (ui_state.editing shows it) as the start of the other words, e.g. {picked: true, grow: 1}. The answer carries session {open, object, mode, picked, counts}. Refused, with nothing changed, while they play, wear a headset, drag or have Edit Mesh open on another object. Without session (and for the local agent) the edit is made without opening Edit Mesh. ' +
+				'Model an existing mesh like Edit Mesh does: run ops on a selection of its faces, edges or vertices. Face ops: extrude {distance}, inset {distance m, or amount 0-1}, move {distance} along the normal, bevel {width, segments, profile}, subdivide (each quad into four, flat), subdivide_smooth {levels 1-3} (Catmull-Clark: rounds the picked faces off, an open border keeps its line; select all to smooth the whole mesh), bisect {point, normal, clear: inner|outer, fill} (cut the picked faces, or all of them, with a plane in the object\'s local coordinates (as the preview reports them); clear removes the side behind the normal (inner) or in front (outer), fill closes the cut), delete, flip, loop_cut {cuts 1-20, amount = where one cut sits 0-1} three ways: around: "x" | "y" | "z" = edge loops that go AROUND that axis of the object, through every picked quad whose edges run along it (no select = the whole mesh; "three loop cuts around the arm" = {op: "loop_cut", around: "x", cuts: 3} on an arm long in x), through: n = loops that cross edge number n and its ring, or neither = Edit Mesh\'s own Loop cut, which slices each quad of the loop through the picked quad across the way the loop runs (across = the other loop). The new band stays selected, and select {mode: "edges", newLoop: n} picks the n-th new loop (0 first, from the low end of the axis) for the next op, bridge {cuts 0-20, twist, invert} (two separate picked pieces joined by a tunnel), solidify {distance} (the picked surface gets a back that far in, - = out). Whole mesh, no select needed: symmetrize {axis x|y|z, keep + | -} (mirror one half onto the other), merge {distance} (vertices closer than that, default 0.001 m), recalc_normals (point every shell outward), triangulate, quads (pair triangles into quads). Vertex ops: weld (to their centre), move {offset [x,y,z]}, smooth {factor, iterations}, dissolve, bevel {width}, delete, connect (2 vertices), create_face (3-4 vertices). Edge ops (select mode "edges"): bevel {width in metres, segments 1-8, profile: 0 flat, about 0.3 round, - hollow} (a real edge bevel: the edge becomes a strip and the mesh keeps its size; edges that share vertices are bevelled as ONE run with mitered corners: "bevel the top edges" = select {mode: "edges", normal: "top"}; a cylinder\'s top rim = select {mode: "edges", border: "top"}), dissolve (remove an edge between two flat faces), slide {factor -1..1} (a loop along the edges either side), extrude {distance} (a border edge grows a strip), subdivide (a vertex at the middle), fill (close the hole the picked border edges ring), delete (the faces along them). Every mode: transform {scale: n or [x,y,z], rotate: {axis, angle in degrees}, offset [x,y,z], along: "normals" with distance, pivot: "center" (of the picked vertices, the default) | "origin" | [x,y,z]} moves the picked elements\' vertices: scale, then rotate, then the shifts ("pull the ring out" = scale [1, 1.5, 1.5] on a loop around x). An op without its own select goes on with what the previous op left selected (after extrude / inset / move / flip / transform: the same faces; after a loop cut: the new band; after an edge extrude / slide / subdivide: the new edges), like Edit Mesh; otherwise the select is read again on the mesh as it is at that op (indices too). Call with ops: [] first to preview faces / vertices (index, normal, centre); with a select it answers picked: what the select picks as data ({count, summary, items (20; limit up to 100, from = the next page), more, next}, its bounds (local and world), area or length, and the closed loops and open chains its edges or rim form). An edit answers changed: the faces / vertices / triangles and the world bounds before and after; read that to check the result, and take a picture only when looks matter. Afterwards the object counts as hand-edited (set_geometry then needs force). One undo step per call, all or nothing: when an op fails, the ops before it are taken back and the mesh is as it was. NAMED PARTS (a selection saved on the mesh under a name, not a material: a face can be in several; vertices and edges of a part are those of its faces): {name, select} saves the faces the select picks (how: "replace" (default) | "add" | "remove"), {name, rename} renames, {forget: name} drops one, {parts: "suggest"} = the app\'s own guess (shells, else the regions creases bound, left / right by the mirror; nothing saved). select {part: name} works in every select (edit_mesh, set_material faces). Faces an op makes from a part\'s faces join it (inset, extrude, subdivide, bevel, loop cut), deleted ones leave it, an undo brings it back; an edit that does not carry parts (Edit Mesh\'s own tools, simplify, an older app) leaves partsLost, said in the preview. The preview (no select) lists parts {name, faces, triangles, area, bounds} and a slot list\'s slotNames. A named material slot is a part too (select {slot}). In the person\'s own tab (the connector), session works in THEIR Edit Mesh so they watch it: "open" opens Edit Mesh on the object in the select\'s mode (faces, edges or vertices), lights each op\'s pick as their own pick is lit, runs the op, leaves what it made selected and stays open (ops: [] = open it and show the pick); "keep" is the same, and with no select the ops start from what the PERSON has picked; "close" does the same and then presses Done (the session = one undo step; close alone = Done). select {picked: true, ...} = their pick (ui_state.editing shows it) as the start of the other words, e.g. {picked: true, grow: 1}. The answer carries session {open, object, mode, picked, counts}. Refused, with nothing changed, while they play, wear a headset, drag or have Edit Mesh open on another object. Without session (and for the local agent) the edit is made without opening Edit Mesh. ' +
 				'summary: true (no ops) answers what the mesh is MADE OF as facts, no lists: counts, quads / triangles / n-gons, size, area, faces by direction with their area, closed edge loops and face rings (where each lies), open borders, loose vertices (on a neighbouring face\'s edge: that face was not cut), sharp edges, pieces, symmetry, parts by name, shading. Read it before and after a cut in place of the full preview or a picture; every edit\'s answer also carries changed (size, box and counts before and after).',
 			parameters: {
 				type: 'object',
@@ -2042,7 +2231,7 @@ export const GEOMETRY_AI_TOOLS = [
 		function: {
 			name: 'align_objects',
 			description:
-				'Line objects up or space them evenly on one WORLD axis (x right, y up, z towards the front), by their bounds, like the Inspector\'s Arrange: align = every object\'s min / center / max edge to the same line (default the group\'s own bounds; to = an object they line up WITH, which stays); distribute = 3+ objects evenly by centers or by equal gaps, the two outermost staying. Rotated and nested objects are measured by their world bounds. One undo step.',
+				'Line objects up or space them evenly on one WORLD axis (x right, y up, z towards the front), by their bounds, like the Inspector\'s Arrange: align = every object\'s min / center / max edge to the same line (default the group\'s own bounds; to = an object they line up WITH, which stays); distribute = 3+ objects evenly by centers or by equal gaps, the two outermost staying. along = a line at ANY angle instead of an axis: a wall\'s uuid (its length, turned with it) or {from, to}; the objects stand in a row on one side (side: front = the wall\'s own +Z face, back, on, or toward [x, z]; default the side they are on now), gap metres off its face, spread even over its length (or metres centre to centre, or keep), keeping their order; the answer gives the line, the distance out and the steps between neighbours, so check those numbers. drop: true then rests each on the surface below it (alone: drop only). Rotated and nested objects are measured by their world bounds. One undo step.',
 			parameters: {
 				type: 'object',
 				properties: {
@@ -2050,9 +2239,14 @@ export const GEOMETRY_AI_TOOLS = [
 					axis: { type: 'string', enum: ['x', 'y', 'z'] },
 					edge: { type: 'string', enum: ['min', 'center', 'max'], description: 'align: default center' },
 					to: { type: 'string', description: 'align: line up with this object (it stays)' },
-					distribute: { type: 'string', enum: ['centers', 'gaps'] }
+					distribute: { type: 'string', enum: ['centers', 'gaps'] },
+					along: { description: 'a wall uuid, or {from: [x, z], to: [x, z]}' },
+					side: { description: '"front" / "back" / "on", or toward [x, z]' },
+					gap: { type: 'number', description: 'metres off the face (0.02)' },
+					spread: { description: '"even" / "keep" / metres' },
+					drop: { type: 'boolean' }
 				},
-				required: ['objects', 'axis']
+				required: ['objects']
 			}
 		}
 	},
@@ -2149,7 +2343,8 @@ export const GEOMETRY_AI_TOOLS = [
 					offset: { ...V3, description: '[x, y, z] metres between copies in the parent\'s space; with mirror it moves the mirror image (default [0, 0, 0])' },
 					mirror: { type: 'string', enum: ['x', 'y', 'z'], description: 'the axis the mirror flips: x makes a left part the right one' },
 					parentUuid: { type: 'string', description: 'a group (or any object) to put the copies in' },
-					name: { type: 'string', description: 'the copies\' name (numbered when several)' }
+					name: { type: 'string', description: 'the copies\' name (numbered when several)' },
+					array: { type: 'object', description: 'a LIVE array instead: {mode line/grid/circle/path, count, step, ...}; null removes' }
 				},
 				required: ['uuid']
 			}

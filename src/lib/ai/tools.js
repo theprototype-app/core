@@ -40,6 +40,7 @@ import { graphOf, SCENE_GRAPH } from '../../stores/flowStore';
 import { sceneJoints, deleteJoint } from '$lib/joints';
 import { graphToText } from '$lib/graphText';
 import { findNodeSpec } from '$lib/nodeCatalog';
+import { ARCH_KINDS, archCommand, archKindOf } from './archKinds.js'; // 110-arrange (row 14)
 // 2.0 N2: the graph as read-only code, behind the codeView flag (contract 1.10.0)
 import { codeViewOn } from '$lib/nodes/codeViewFlag.js';
 import { aiReferences, behaviourHost } from './aiExtensions.js';
@@ -65,7 +66,7 @@ import { VECTOR_TOOL_NAMES, VECTOR_AI_TOOLS, VECTOR_PROMPT, vectorTool } from '.
 import { REFERENCE_TOOL_NAMES, REFERENCE_AI_TOOLS, referenceTool, listReferences } from './referenceTools.js'; // 110 reference-trace: the reference images
 import { LOFT_TOOL_NAMES, LOFT_AI_TOOLS, LOFT_PROMPT, loftTool } from './loftTools.js'; // 108 M3
 import { SIMPLIFY_TOOL_NAMES, SIMPLIFY_AI_TOOLS, SIMPLIFY_PROMPT, simplifyTool } from './simplifyTools.js'; // 102 M1
-import { shapePose } from './shapeBatchCore.js';
+import { shapePose, radiansOf } from './shapeBatchCore.js';
 import { meshStats } from './meshStats.js';
 import { applyShadowFlags, SHADOW_SCHEMA } from './shadowFlags.js';
 import { applyOriented, hasOriented } from './orientTransform.js';
@@ -695,6 +696,10 @@ function createOne(spec, extraTypes = /** @type {string[]} */ ([])) {
 	// 85b S6: "hip", "0.5 reach" … are metres from here on
 	const unitsOf = withBodyUnits(spec);
 	spec = unitsOf.spec;
+	// 110-arrange (row 13b): radians, or rotationDeg; degrees in the radians field are refused before anything is made
+	const rad = radiansOf(spec);
+	if ('error' in rad) return { error: rad.error };
+	spec = rad.spec;
 	// mcp-diorama2: a parent that is not there is an error, never a silent part at the scene root
 	const parentCheck = parentTarget(spec.parentUuid);
 	if (parentCheck && 'error' in parentCheck) return { error: parentCheck.error };
@@ -728,9 +733,21 @@ function createOne(spec, extraTypes = /** @type {string[]} */ ([])) {
 		broadcast({ type: 'group', command, uuid });
 	} else {
 		// primitive (default)
+		// 110-arrange: a wall, door, window or staircase by name, through the Add menu's own command
+		const arch = extraTypes.includes(spec.primitive) ? null : archKindOf(spec.primitive);
+		if (arch) {
+			const made = archCommand(arch, spec.params);
+			if ('error' in made) return { error: made.error };
+			createGeometry(made.command, uuid);
+			created = objectOf(uuid);
+			if (!created) return { error: 'primitive creation failed' };
+			broadcast({ type: 'create', command: made.command, uuid });
+		}
+	}
+	if (!created) {
 		// 85 G2/G4: the geometry tools make a Lathe / an Extrude base through this same path
 		const primitive = extraTypes.find((t) => t === spec.primitive) ?? normalizePrimitive(spec.primitive);
-		if (!primitive) return { error: 'unknown primitive "' + spec.primitive + '"; allowed: ' + PRIMITIVE_TYPES.join(', ') };
+		if (!primitive) return { error: 'unknown primitive "' + spec.primitive + '"; allowed: ' + [...PRIMITIVE_TYPES, ...Object.keys(ARCH_KINDS)].join(', ') };
 		if (spec.params !== undefined && !Array.isArray(spec.params)) return { error: 'params: takes an array of numbers, e.g. Box [w, h, d]' };
 		// 55 (41's research): sizes are positive numbers ([-1, 0, 'a'] for a Box used to be accepted);
 		// a cylinder's radii may be 0 (a cone). Clamped to 1 km.
@@ -882,6 +899,9 @@ async function updateOne(spec) {
 	}
 	const unitsOf = withBodyUnits(spec); // 85b S6
 	spec = unitsOf.spec;
+	const rad = radiansOf(spec); // 110-arrange (row 13b)
+	if ('error' in rad) return { uuid: spec.uuid, error: rad.error };
+	spec = rad.spec;
 	const uuid = spec.uuid;
 	const object = objectOf(uuid);
 	if (!object) return { uuid, error: 'no object with that uuid' };
@@ -1833,7 +1853,7 @@ export const AI_TOOLS = [
 								tint: { type: 'string', description: 'kind=decal: #rrggbb multiplying the image' },
 								primitive: {
 									type: 'string',
-									enum: PRIMITIVE_TYPES,
+									enum: [...PRIMITIVE_TYPES, ...Object.keys(ARCH_KINDS)],
 									description: 'required when kind=primitive'
 								},
 								light: {
@@ -1845,7 +1865,7 @@ export const AI_TOOLS = [
 									type: 'array',
 									items: { type: 'number' },
 									description:
-										'up to 4 constructor args. Box=[w,h,d], Sphere=[radius], Cylinder=[rTop,rBottom,height], Cone=[radius,height], Plane=[w,h], Torus=[radius,tube]. Omit for sensible defaults. For a rounded box, create a Box and then set_geometry {radius}. Sizes go down to 0.001 m.'
+										'up to 4 constructor args. Box=[w,h,d], Sphere=[radius], Cylinder=[rTop,rBottom,height], Cone=[radius,height], Plane=[w,h], Torus=[radius,tube]; Wall*=[length,h,thickness], Door*=[w,h], Window*=[w,h,sill], Stairs*=[w,steps,rise]. Omit for sensible defaults. For a rounded box, create a Box and then set_geometry {radius}. Sizes go down to 0.001 m.'
 								},
 								name: { type: 'string' },
 								position: { type: 'array', items: { type: 'number' }, description: '[x,y,z]' },
@@ -1854,6 +1874,7 @@ export const AI_TOOLS = [
 									items: { type: 'number' },
 									description: 'Euler radians [x,y,z]'
 								},
+								rotationDeg: { type: 'array', items: { type: 'number' }, description: 'or degrees' },
 								scale: { type: 'array', items: { type: 'number' }, description: '[x,y,z]' },
 								color: { type: 'string', description: 'hex like #ff8800 (a mesh, or a light\'s colour)' },
 								...LIGHT_SCHEMA,
@@ -1907,6 +1928,7 @@ export const AI_TOOLS = [
 								uuid: { type: 'string' },
 								name: { type: 'string' },
 								position: { type: 'array', items: { type: 'number' } },
+								rotationDeg: { type: 'array', items: { type: 'number' }, description: 'or degrees' }, // 110-arrange (row 13b)
 								rotation: { type: 'array', items: { type: 'number' } }, // 85: an object with a pivot turns about it (set_pivot says so; the connector's live schema stays byte-identical)
 								scale: { type: 'array', items: { type: 'number' } },
 								// gizmo orientations: a relative move / turn / resize in a frame (orientTransform.js)
@@ -2477,7 +2499,7 @@ export function buildSystemPrompt(opts) {
 		'Colors are hex strings like #cc4422. Distances are in meters; keep scenes human-scaled',
 		'(a chair ~1m, a house ~5-8m).',
 		'',
-		'Primitives: ' + PRIMITIVE_TYPES.join(', ') + '.',
+		'Primitives: ' + PRIMITIVE_TYPES.join(', ') + '. Architecture: ' + Object.keys(ARCH_KINDS).join(', ') + '.',
 		'Lights: ' + LIGHT_TYPES.join(', ') + '.',
 		'',
 		'Workflow: the "Current scene" block in the user message already lists every object with',

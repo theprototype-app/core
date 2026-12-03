@@ -84,6 +84,9 @@ const inBox = (p, b) => p.every((v, i) => v >= b.min[i] - 1e-6 && v <= b.max[i] 
 export function parseSelect(select) {
 	if (!select || typeof select !== 'object' || Array.isArray(select))
 		return { error: 'select: an object like {"normal": "up"}, {"indices": [0, 3]}, {"box": {"min": [..], "max": [..]}} or {"all": true}' };
+	// 110-arrange (row 13a): an unknown mode used to fall through to faces, so "edges" edited the wrong thing
+	if (select.mode !== undefined && select.mode !== 'faces' && select.mode !== 'vertices')
+		return { error: 'select.mode: "faces" or "vertices" (not ' + JSON.stringify(select.mode).slice(0, 40) + '); nothing was changed' };
 	const all = select.all === true;
 	let indices = null;
 	if (select.indices !== undefined) {

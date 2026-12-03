@@ -153,8 +153,19 @@ export function summarizeToolCall(tool, args, result, nameOf = () => '') {
 			const on = nameOf(String(row?.uuid ?? args?.object ?? ''));
 			return 'edited the mesh' + (on ? ' of ' + on : '') + (ops ? ' (' + ops + ')' : '');
 		}
+		// 110-arrange: a live array set or removed through duplicate {array}
+		case 'duplicate':
+			if (args?.array === null) return 'removed an array';
+			if (args?.array !== undefined) return 'made an array' + (result?.summary ? ' (' + result.summary + ')' : '');
+			return tool;
 		// 107b-small (S1)
 		case 'align_objects':
+			// 110-arrange: along a wall or a line; drop alone rests them on the ground
+			if (args?.along !== undefined) {
+				const on = typeof args.along === 'string' ? nameOf(args.along) : '';
+				return 'lined up ' + count(Number(result.moved) || 0, 'object') + ' along ' + (on || 'a line');
+			}
+			if (args?.drop === true && args?.axis === undefined) return 'dropped ' + count(Number(result.moved) || 0, 'object') + ' to the ground';
 			return (args?.distribute ? 'spaced out ' : 'lined up ') + count(Number(result.moved) || 0, 'object');
 		case 'boolean_objects': {
 			const on = nameOf(String(args?.object ?? ''));

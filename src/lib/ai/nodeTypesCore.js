@@ -64,7 +64,12 @@ export function paramsOf(spec) {
 	}
 	for (const [key, value] of Object.entries(defaults)) {
 		if (out.has(key) || key === 'label') continue;
-		out.set(key, { key, type: paramType(null, value), default: value });
+		/** @type {any} */
+		const row = { key, type: paramType(null, value), default: value };
+		// 110-arrange (row 13d): what an undrawn field holds (Toggle Animation's poses was only "array, default []")
+		const doc = spec?.dataDocs?.[key];
+		if (typeof doc === 'string') row.doc = doc;
+		out.set(key, row);
 	}
 	return [...out.values()];
 }

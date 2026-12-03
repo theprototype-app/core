@@ -173,7 +173,9 @@ const runCase = (page, kind) =>
 		if (kind === 'fill' || kind === 'dissolve' || kind === 'edelete' || kind === 'esub') fe.setFaceSubmode('faces');
 		fe.setFaceGranularity('quad');
 		const faces = fe.currentFaces();
-		const k = faces.findIndex((f) => f.normal.x > 0.9);
+		let k = faces.findIndex((f) => f.normal.x > 0.9);
+		// 110: edge Delete removes the +x quad WHOLE now (it used to leave half of it), so move the -x face instead
+		if (k < 0) k = faces.findIndex((f) => f.normal.x < -0.9);
 		if (k >= 0) {
 			fe.highlightFaceByTriangle(faces[k].triIndices[0]);
 			const moved = fe.commitFaceOp('move', 0.1);

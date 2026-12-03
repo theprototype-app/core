@@ -40,7 +40,10 @@ export {
 	deleteTriangles,
 	mergeByDistance,
 	dissolveEdges,
-	dissolveVertices
+	dissolveVertices,
+	// 110-mesh-kernel-fixes: edge delete and dissolve on whole faces
+	facesOnSides,
+	dissolveEdgeRegions
 } from './dissolve.js';
 // 99-ops-b family 6
 export { subdivideUnits, subdivideLevels, subdivideEdges, symmetrize } from './subdivide.js';

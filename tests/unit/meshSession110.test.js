@@ -21,6 +21,8 @@ const { geometryTool, GEOMETRY_AI_TOOLS } = await import('../../src/lib/ai/geome
 const fe = await import('../../src/lib/faceEdit.js');
 const me = await import('../../src/lib/meshEdit.js');
 const words = await import('../../src/lib/ai/meshWordsCore.js');
+// 110-mesh-session-2: "open" asks show's panel question first; these cases run with This time given (meshSession110b covers the asking)
+const grants = await import('../../src/lib/ai/showGrants.js');
 
 let group;
 
@@ -34,6 +36,8 @@ beforeEach(async () => {
 	TControls.set(new Proxy({ dragging: false }, { get: (t, k) => (k in t ? t[k] : () => {}) }));
 	peers.set({ send: () => {}, peer: { id: 'me' } });
 	history.undoStack.set([]);
+	(await import('../../src/lib/ai/showTool.js')).showToolResetForTest(); // show's pacing (6 opens a minute) is per page
+	grants.allowForSession('panel', 'The assistant');
 	await fe.loadKernelOps();
 });
 afterEach(() => {

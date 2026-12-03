@@ -26,6 +26,7 @@ import { peerMeshReady, askMeshState, requestHostMesh } from './meshRelay.js';
 import { takeScreenshot, lastShot, shotAnswer } from './screenshot.js';
 import { referencePicture, referenceShotGate, wantsReferencePicture } from '$lib/ai/referenceTools.js'; // 110 row 1: a reference image's picture, behind its gate
 import { uvPicture } from '$lib/ai/lookTools.js'; // 108 V1: screenshot view uv (already in this graph through tools.js)
+import { lastChange } from '$lib/ai/changedProbe.js'; // 110: screenshot compare "undo" (already in this graph through tools.js)
 import { agentInbox } from './agentInbox.js';
 import { beginHistoryBatch, endHistoryBatch, undoStack } from '$lib/history';
 import { changesSince as changesSinceCore } from '$lib/historyWords.js'; // 107b H1 (pure)
@@ -632,13 +633,13 @@ export function createTpAgent(extra = {}) {
 		screenshot: (opts, call) =>
 			(extra.screenshot ??
 				(async (/** @type {any} */ o) => {
-					if (!wantsReferencePicture(o)) return takeScreenshot(o, { uvPicture });
+					if (!wantsReferencePicture(o)) return takeScreenshot(o, { uvPicture, lastChange });
 					const gate = await referenceShotGate(o, optsFor(call));
 					if ('answer' in gate) {
 						shotAnswer(gate.answer);
 						return null;
 					}
-					return takeScreenshot(o, 'one' in gate ? { uvPicture, referencePicture } : { uvPicture, references: gate.references });
+					return takeScreenshot(o, 'one' in gate ? { uvPicture, referencePicture, lastChange } : { uvPicture, references: gate.references, lastChange });
 				}))(opts),
 		lastShot: () => lastShot,
 		leave: async () => {

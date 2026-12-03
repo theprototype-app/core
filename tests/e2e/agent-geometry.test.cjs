@@ -146,7 +146,7 @@ h.run(async () => {
 		const tower = json(await call(B.client, 'create_objects', { objects: [{ kind: 'primitive', primitive: 'Box', params: [1, 1, 1], name: 'Tower', position: [-4, 0.5, 0] }] }));
 		const towerId = tower.created?.[0]?.uuid;
 		const preview = json(await call(B.client, 'edit_mesh', { object: towerId, select: { normal: 'up' }, ops: [] }));
-		h.check(preview.selected?.faces?.length === 1 && preview.faceCount === 6, 'edit_mesh ops: [] previews the top face of 6: ' + short(preview.selected?.faces));
+		h.check(preview.selected?.faces?.count === 1 && preview.faceCount === 6, 'edit_mesh ops: [] previews the top face of 6: ' + short(preview.selected?.faces?.items));
 		const ext = json(await call(B.client, 'edit_mesh', { object: towerId, select: { normal: 'up' }, ops: [{ op: 'extrude', distance: 1 }, { op: 'inset', amount: 0.3 }, { op: 'extrude', distance: 0.5 }] }));
 		h.check(ext.updated?.[0]?.ok === true && ext.updated[0].ops?.[2]?.faces === 1, 'edit_mesh ran 3 ops, the last on the inset\'s inner face only: ' + short(ext.updated?.[0]?.ops));
 		await h.eventually(() => onHost(A.page, towerId), (o) => o && Math.abs(o.maxY - 2) < 0.001 && o.faceEdited, '4. the host\'s Tower is 1.5 m taller (top at local y = 2)', 20000);

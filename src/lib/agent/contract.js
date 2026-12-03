@@ -203,6 +203,10 @@ export const SCREENSHOT_DEFAULT_SIZE = 768;
  * @property {boolean} [selection] outline what is selected: this tab's selection, what other people hold, an Edit Mesh
  *   pick (lastShot().selection lists it)
  * @property {boolean|string[]} [only] true = nothing but the subject (`uuid` / `uuids`) in the frame; an array = just those
+ * @property {'undo'} [compare] 110: the last AI edit undo_last would take back, each changed object's box before (dashed
+ *   amber) and now (green); framed on them unless a subject is given (lastShot().compare)
+ * @property {boolean} [words] 110: the frame as rows in lastShot().words (name, uuid, share %, where, distance); the
+ *   caller sends no picture
  */
 
 /**

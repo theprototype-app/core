@@ -297,8 +297,8 @@ describe('G5 edit_mesh', () => {
 		expect(p.faceCount).toBe(6);
 		expect(p.vertexCount).toBe(8);
 		const s = await call('edit_mesh', { object: box.uuid, select: { normal: 'up', angle: 60 } });
-		expect(s.selected.faces.map((f) => f.normal)).toEqual([[0, 1, 0]]);
-		expect(s.selected.vertices.length).toBe(4); // a corner's averaged normal is 54.7° off up
+		expect(s.selected.faces.items.map((f) => f.normal)).toEqual([[0, 1, 0]]);
+		expect(s.selected.vertices.count).toBe(4); // a corner's averaged normal is 54.7° off up
 		expect(sent.length).toBe(0);
 		expect(get(history.undoStack).length).toBe(0);
 	});

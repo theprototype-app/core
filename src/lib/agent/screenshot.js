@@ -21,7 +21,7 @@ import { get } from 'svelte/store';
 import { globalRenderer, globalScene, globalCamera, objectsGroup, TControls, selectedObjects, lockedObjects } from '../../stores/sceneStore';
 import { peers, userdata } from '../../stores/appStore';
 import { isEditorHelper } from '$lib/water/waterRuntime.js';
-import { planShot, viewPose, boundsOf, linearFrameToSrgb, contentSplit, CONTENT_VIEWS, frameText, planExtras, boxEdges, dimLines, dimLabel } from './screenshotCore.js';
+import { planShot, viewPose, boundsOf, linearFrameToSrgb, contentSplit, CONTENT_VIEWS, frameText, planExtras, boxEdges, dimLines, dimLabel, wordsRows } from './screenshotCore.js';
 import { postState, renderWithPost } from './postShot.js';
 import { planSuggest, candidateViews, scoreView, rankViews, suggestAnswer, clippedRect, SUGGEST_GRID, SUGGEST_GRID_SMALL } from './viewpointCore.js';
 // 55 A7 (union): every peer draws the "AI" camera marker where this shot looked (agentLog is store-only)
@@ -93,7 +93,10 @@ function sharesInView(group, camera, skip) {
 		const w = rect[1] - rect[0];
 		const h = rect[3] - rect[2];
 		const share = (w * h) / 4;
-		if (share > 0) out.push({ name: String(o.name || o.type), share });
+		// 110 (words): where its visible part sits in the frame, and how far its middle is from the camera
+		const at = [(Math.max(-1, x0) + Math.min(1, x1)) / 2, (Math.max(-1, y0) + Math.min(1, y1)) / 2];
+		const distance = v.set((b.min[0] + b.max[0]) / 2, (b.min[1] + b.max[1]) / 2, (b.min[2] + b.max[2]) / 2).distanceTo(camera.position);
+		if (share > 0) out.push({ name: String(o.name || o.type), uuid: o.uuid, share, at, distance });
 	}
 	return out.sort((a, b) => b.share - a.share);
 }
@@ -432,7 +435,7 @@ function isInside(n, root) {
  * @param {import('./contract.js').TpAgentScreenshotOptions} [opts]
  * @param {{uvPicture?: (o: any) => Promise<{url: string, facts: any} | {error: string}>,
  *   referencePicture?: (o: any) => Promise<{url: string, facts: any} | {error: string}>,
- *   references?: {ids: string[], notShown?: {id: string, name: string, why: string}[]}}} [deps] 108 V1: view 'uv' is drawn
+ *   references?: {ids: string[], notShown?: {id: string, name: string, why: string}[]}, lastChange?: () => any}} [deps] 108 V1: view 'uv' is drawn
  *   by lookTools.uvPicture, handed in by tpAgent (which already holds it): an import here would split the tool chunk,
  *   since chat attachments load this module without the tools. 110 reference-trace: a reference image's PICTURE comes in
  *   through `deps` only, never through `opts`: tpAgent hands `referencePicture` (screenshot {reference}) and `references`
@@ -487,6 +490,18 @@ export async function takeScreenshot(opts = {}, deps = {}) {
 		through = co.findCameraObject(opts.uuid);
 		if (!through) return refuse('view camera: ' + opts.uuid + ' is not a camera in the scene (list_scene shows the cameras)');
 		if (opts.aspect === undefined || opts.aspect === null) opts = { ...opts, aspect: co.aspectRatio(co.cameraSpec(through).aspect) || canvasAspect };
+	}
+	// 110 (110-data-eyes-2): compare "undo" = the last AI edit undo_last would take back, framed on what it changed
+	/** @type {any} */
+	let compare = null;
+	if (/** @type {any} */ (opts).compare === 'undo') {
+		// handed in by tpAgent like uvPicture (changedProbe is in the tool chunk; an import here would split it)
+		if (!deps.lastChange) return refuse('compare "undo" is answered by an agent or a connector tab only');
+		compare = deps.lastChange();
+		if (!compare) return refuse('compare "undo": no AI edit in this tab to compare yet (undo_last has nothing to take back)');
+		const there = compare.objects.filter((/** @type {any} */ o) => o.after && group?.getObjectByProperty?.('uuid', o.uuid)).map((/** @type {any} */ o) => o.uuid);
+		const aimed = opts.uuid || (Array.isArray(opts.uuids) && opts.uuids.length) || opts.camera || opts.view;
+		if (!aimed && there.length) opts = { ...opts, view: 'focus', uuids: there, margin: opts.margin ?? 1.6 };
 	}
 	let plan = planShot(opts, canvasAspect);
 	if (plan.problem !== null) return refuse(plan.problem);
@@ -798,8 +813,23 @@ export async function takeScreenshot(opts = {}, deps = {}) {
 				draw.tag([(box.min[0] + box.max[0]) / 2, box.max[1], (box.min[2] + box.max[2]) / 2], row.name + (row.by === 'this tab' ? '' : ' (' + row.by + ')'), colour);
 			}
 		}
+		if (compare) {
+			for (const o of compare.objects) {
+				if (o.before) {
+					ctx.setLineDash([6, 4]);
+					for (const edge of boxEdges(o.before.min, o.before.max)) draw.line(edge[0], edge[1], '#ffb020', 2);
+					ctx.setLineDash([]);
+				}
+				if (o.after) for (const edge of boxEdges(o.after.min, o.after.max)) draw.line(edge[0], edge[1], '#3ddc84', 2);
+				const top = o.after ?? o.before;
+				const what = !o.before ? ' (new)' : !o.after ? ' (gone)' : '';
+				draw.tag([(top.min[0] + top.max[0]) / 2, top.max[1], (top.min[2] + top.max[2]) / 2], o.name + what, o.after ? '#3ddc84' : '#ffb020');
+			}
+		}
 	} catch {
 		/* an overlay never costs the picture */
+	} finally {
+		ctx.setLineDash([]);
 	}
 	// 104 A5: the frame in words, for a client that cannot see the picture (voice)
 	/** @type {string | null} */
@@ -817,6 +847,16 @@ export async function takeScreenshot(opts = {}, deps = {}) {
 	} catch {
 		frame = null;
 	}
+	// 110 (110-data-eyes-2): words = the frame as rows (the caller sends no picture); compare = what was drawn
+	/** @type {any} */
+	let words = null;
+	if (extras.words) {
+		try {
+			words = wordsRows(group ? sharesInView(group, eye) : []);
+		} catch {
+			words = { rows: [] };
+		}
+	}
 	lastShot = {
 		position: camera.position.toArray(),
 		target: aimedAt ?? camera.getWorldDirection(new THREE.Vector3()).multiplyScalar(5).add(camera.position).toArray(),
@@ -833,6 +873,8 @@ export async function takeScreenshot(opts = {}, deps = {}) {
 		...(extras.only ? { only: extras.only } : {}),
 		...(dims ? { dims } : {}),
 		...(selection ? { selection: selection.length ? selection : 'nothing is selected' } : {}),
+		...(compare ? { compare: { tool: compare.tool, objects: compare.objects, ...(compare.more ? { more: compare.more } : {}), drawn: 'before = dashed amber box, now = green box' } } : {}),
+		...(words ? { words } : {}),
 		...(hud ? { hud } : {}),
 		...(frame ? { frame } : {}),
 		...(rig?.report && Object.keys(rig.report).length ? { rig: rig.report } : {}),

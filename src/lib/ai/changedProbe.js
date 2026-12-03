@@ -178,7 +178,7 @@ function vertexTotal(object) {
 	return n;
 }
 
-/** @typedef {{tool: string, before: Map<string, any>, after: Map<string, any>}} KeptCall */
+/** @typedef {{tool: string, before: Map<string, any>, after: Map<string, any>, at?: number}} KeptCall */
 /** the last editing calls of each caller, newest last @type {Map<string, KeptCall[]>} */
 const kept = new Map();
 
@@ -312,9 +312,39 @@ function keep(caller, tool, before, after, block) {
 	const uuids = new Set(block.objects.map((/** @type {any} */ o) => o.uuid));
 	const pick = (/** @type {Map<string, any>} */ m) => new Map([...m].filter(([uuid]) => uuids.has(uuid)));
 	const list = kept.get(caller) ?? [];
-	list.push({ tool, before: pick(before), after: pick(after) });
+	list.push({ tool, before: pick(before), after: pick(after), at: Date.now() });
 	if (list.length > KEEP_CALLS) list.shift();
 	kept.set(caller, list);
+}
+
+/** objects a compare shot draws (the rest are counted) */
+const COMPARE_MAX = 12;
+
+/**
+ * 110 (110-data-eyes-2): screenshot {compare: "undo"} — the newest editing call any AI made in this tab that undo_last
+ * would take back: its tool and, per object it changed, the world box before and after (null = not there).
+ * @returns {{tool: string, at: number, objects: {uuid: string, name: string, before: any, after: any}[], more: number} | null}
+ */
+export function lastChange() {
+	/** @type {KeptCall | null} */
+	let best = null;
+	for (const list of kept.values()) {
+		const call = list[list.length - 1];
+		if (call && (!best || (call.at ?? 0) >= (best.at ?? 0))) best = call;
+	}
+	if (!best) return null;
+	const call = best;
+	const uuids = [...new Set([...call.before.keys(), ...call.after.keys()])];
+	return {
+		tool: call.tool,
+		at: call.at ?? 0,
+		objects: uuids.slice(0, COMPARE_MAX).map((uuid) => {
+			const b = call.before.get(uuid);
+			const a = call.after.get(uuid);
+			return { uuid, name: String((a ?? b)?.name ?? uuid), before: b?.bounds ?? null, after: a?.bounds ?? null };
+		}),
+		more: Math.max(0, uuids.length - COMPARE_MAX)
+	};
 }
 
 /** an undo took the newest `count` calls back @param {string} caller @param {number} count */

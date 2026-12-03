@@ -102,8 +102,9 @@ h.run(async () => {
 	h.check(made?.paths === 2 && made.stroke === 0, '3. its outline and the hole, no stroke (' + short(made) + ')');
 	const box = made ? await R.worldBox(P, made.uuid) : null;
 	h.check(box && R.near(box.min[0], -5.5, 0.03) && R.near(box.max[0], -2.5, 0.03) && R.near(box.min[2], -0.75, 0.03) && R.near(box.max[2], 0.75, 0.03), '3. it lies on the arrow: x -5.5..-2.5, z -0.75..0.75 (' + short(box) + ')');
-	h.check((await gz(P)).trace === null, '3. the trace is done');
-	h.check((await R.toasts(P)).some((t) => /Traced "arrow" with 1 hole/.test(t)), '3. one toast says what was traced');
+	// the shape exists a moment before the click's answer clears the trace and says so
+	await h.eventually(() => gz(P), (d) => d.trace === null, '3. the trace is done', 10000);
+	await h.eventually(async () => (await R.toasts(P)).some((t) => /Traced "arrow" with 1 hole/.test(t)), (x) => x, '3. one toast says what was traced', 10000);
 	await P.evaluate(() => window.__tp.test.v1.history.undo());
 	await h.eventually(async () => (await shapes(P)).some((s) => s.uuid === made?.uuid), (x) => !x, '3. one Undo takes it away', 10000);
 

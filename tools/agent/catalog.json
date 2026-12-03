@@ -2969,7 +2969,7 @@
 		{
 			"name": "check_shapes",
 			"title": "Check a build in words",
-			"description": "Check a build in words before you say it is done: which parts float (and how far above what), which are inside another object or under the floor, which have open edges or loose pieces, and each part's size against the scene's typical object and a person. uuids = the parts (default the whole scene, at most 50). Names and counts only, capped at 10 per finding. rank: true = what looks wrong in the whole scene, worst first, each with its repair (apply fix with update_objects). Changes nothing.",
+			"description": "Check a build in words before you say it is done: which parts float (and how far above what), which are inside another object or under the floor, which have open edges or loose pieces, and each part's size against the scene's typical object and a person. uuids = the parts (default the whole scene, at most 50). Names and counts only, capped at 10 per finding. rank: true = what looks wrong in the whole scene, worst first, each with its own fix (one update_objects); fixAll = all on the page. Prefer single fixes when the person asked about one thing, fixAll when they said fix everything. Changes nothing.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -2982,7 +2982,7 @@
 					},
 					"rank": {
 						"type": "boolean",
-						"description": "the whole scene as ONE list ranked by severity (high, medium, low): floating, sunk into a floor, intersecting side by side, off-scale against a named real size or the scene; each finding with its repair, and fix = one update_objects for the page. Cameras, lights, text, measurements, paths and sensors are skipped; a group is one thing"
+						"description": "the whole scene as ONE list ranked by severity (high, medium, low): floating, sunk into a floor, intersecting side by side, off-scale against a named real size or the scene; each finding with its own fix (one update_objects), and fixAll = one update_objects for the page. Cameras, lights, text, measurements, paths and sensors are skipped; a group is one thing"
 					},
 					"limit": {
 						"type": "number",
@@ -11949,7 +11949,7 @@
 								"limit": {},
 								"from": {}
 							},
-							"description": "A build in words (default the whole scene): what floats (above what), what is inside another object, open edges, size against the scene. rank: true = the whole scene ranked worst first (floating, sunk, intersecting, off-scale), a repair each and one update_objects for all."
+							"description": "A build in words (default the whole scene): what floats (above what), what is inside another object, open edges, size against the scene. rank: true = the whole scene ranked worst first (floating, sunk, intersecting, off-scale): each finding's fix is one update_objects, fixAll does the page (use it only for fix everything)."
 						},
 						"bones": {
 							"type": "object",

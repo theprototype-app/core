@@ -63,12 +63,12 @@ export const LOFT_AI_TOOLS = [
 		function: {
 			name: 'check_shapes',
 			description:
-				'Check a build in words before you say it is done: which parts float (and how far above what), which are inside another object or under the floor, which have open edges or loose pieces, and each part\'s size against the scene\'s typical object and a person. uuids = the parts (default the whole scene, at most 50). Names and counts only, capped at 10 per finding. rank: true = what looks wrong in the whole scene, worst first, each with its repair (apply fix with update_objects). Changes nothing.',
+				'Check a build in words before you say it is done: which parts float (and how far above what), which are inside another object or under the floor, which have open edges or loose pieces, and each part\'s size against the scene\'s typical object and a person. uuids = the parts (default the whole scene, at most 50). Names and counts only, capped at 10 per finding. rank: true = what looks wrong in the whole scene, worst first, each with its own fix (one update_objects); fixAll = all on the page. Prefer single fixes when the person asked about one thing, fixAll when they said fix everything. Changes nothing.',
 			parameters: {
 				type: 'object',
 				properties: {
 					uuids: { type: 'array', items: { type: 'string' }, description: 'the parts to check (default the whole scene); with rank: the things to judge (a part = its top-level thing), default the whole scene' },
-					rank: { type: 'boolean', description: 'the whole scene as ONE list ranked by severity (high, medium, low): floating, sunk into a floor, intersecting side by side, off-scale against a named real size or the scene; each finding with its repair, and fix = one update_objects for the page. Cameras, lights, text, measurements, paths and sensors are skipped; a group is one thing' },
+					rank: { type: 'boolean', description: 'the whole scene as ONE list ranked by severity (high, medium, low): floating, sunk into a floor, intersecting side by side, off-scale against a named real size or the scene; each finding with its own fix (one update_objects), and fixAll = one update_objects for the page. Cameras, lights, text, measurements, paths and sensors are skipped; a group is one thing' },
 					limit: { type: 'number', description: 'rank: findings a page (20, at most 100)' },
 					from: { type: 'number', description: 'rank: the first finding of the page (an answer\'s next)' }
 				}
@@ -269,16 +269,14 @@ function rankTool(args, group) {
 		limit: narrowLimit(args?.limit),
 		summary
 	});
-	// the repair rows: world moves into each thing's parent frame, a scale on its own scale; one row a thing
-	/** @type {any[]} */
-	const updates = [];
-	const seen = new Set();
+	// the repair rows: world moves into each thing's parent frame, a scale on its own scale. EACH finding carries
+	// its OWN update_objects (fix.tool + fix.args: one row, that object only, one undo step); fixAll = the page's
+	// bundle, one row a thing (its first finding), also one undo step (110-scene-check-2, claude:9 ruling)
 	const v = new THREE.Vector3();
-	for (const f of answer.items) {
-		if (seen.has(f.uuid)) continue;
-		seen.add(f.uuid);
+	/** @param {any} f @returns {any} */
+	const rowOf = (f) => {
 		const o = byUuid.get(f.uuid)?.object;
-		if (!o) continue;
+		if (!o) return null;
 		/** @type {any} */
 		const row = { uuid: f.uuid };
 		if (f.fix.move) {
@@ -287,12 +285,23 @@ function rankTool(args, group) {
 			row.position = v.toArray().map(mm);
 		}
 		if (f.fix.scaleBy) row.scale = o.scale.toArray().map((/** @type {number} */ s) => Math.round(s * f.fix.scaleBy * 10000) / 10000);
+		return row;
+	};
+	/** @type {any[]} */
+	const updates = [];
+	const seen = new Set();
+	for (const f of answer.items) {
+		const row = rowOf(f);
+		if (!row) continue;
+		f.fix = { ...f.fix, tool: 'update_objects', args: { updates: [row] } };
+		if (seen.has(f.uuid)) continue;
+		seen.add(f.uuid);
 		updates.push(row);
 	}
 	return {
 		scope: only ? 'given' : 'scene',
 		...answer,
-		...(updates.length ? { fix: { tool: 'update_objects', args: { updates }, say: `applies the first repair of each of ${updates.length} things on this page as one undo step; check again after` } } : {}),
+		...(updates.length ? { fixAll: { tool: 'update_objects', args: { updates }, say: `the bundle: the first repair of each of ${updates.length} things on this page as one undo step; check again after. Asked about one thing? Use that finding\'s own fix instead` } } : {}),
 		...(typical ? { sceneTypical: typical } : {}),
 		...(missing ? { missing } : {}),
 		how: 'World bounding boxes (a turned object reads bigger); touching within 1 cm holds a thing up from the ground (y 0) or a terrain; sunk = more than 3 cm and a tenth of its height into a wide flat thing under it; intersecting = over 3 cm and 8 % of its own depth side by side (up and down is resting), confirmed by a point inside both meshes; off-scale = 2.5 times a named real size either way, else under a quarter or over 8 times the scene\'s median thing.',

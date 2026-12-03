@@ -614,12 +614,17 @@ class Face {
 		if (best.cycle) {
 			// the touch layout's knob: a drag is the tool's own free gesture, a tap switches the tool
 			const tool = tc._toolMode ?? tc.mode;
-			if (tool === 'translate') return { handle: best, mode: 'translate', axis: best.axis, dragAxis: 'XYZ', tap: true, kind: best.kind };
-			if (tool === 'rotate') return { handle: best, mode: 'rotate', axis: best.axis, dragAxis: 'XYZE', tap: true, kind: best.kind };
+			// 1.92 ruling r4 (claude:9 3 Dec): with a lock on screen its free drag is held to the lock (lock means lock)
+			const lock = this.style !== 'C' && tc.axisLock && chipsShown() ? tc.axisLock : null;
+			if (tool === 'translate') return { handle: best, mode: 'translate', axis: best.axis, dragAxis: lock ?? 'XYZ', tap: true, kind: best.kind, locked: lock ?? undefined };
+			if (tool === 'rotate') return { handle: best, mode: 'rotate', axis: best.axis, dragAxis: lock ? (lock.length === 1 ? lock : PLANE_NORMAL[/** @type {'XY'} */ (lock)]) : 'XYZE', tap: true, kind: best.kind, locked: lock ?? undefined };
 		}
 		const hit = { handle: best, mode: best.mode, axis: best.axis, tap: best.tap, own: best.own, shiftMode: best.shiftMode, shiftAxis: best.shiftAxis, kind: best.kind };
 		// 1.92 C8 ruling (b): the handle a lock on screen rules out (drawn dimmed) is inert: the press is the gizmo's, it does nothing
 		if (this.style !== 'C' && tc.axisLock && chipsShown() && lockRulesOut(best.mode, best.axis, tc.axisLock)) return { handle: best, mode: best.mode, axis: best.axis, kind: best.kind, inert: true };
+		// 1.92 ruling r4 (claude:9 3 Dec): the free centre knob of the other styles is held to a lock on screen too
+		// (resize along the locked axes, Shift's free move along the lock); lock means lock
+		if (this.style !== 'C' && tc.axisLock && best.kind === 'knob' && chipsShown()) return { ...lockHit(hit, best, tc.axisLock, tc), shiftAxis: tc.axisLock };
 		// the chip lock acts only while its row is on screen (1.91 B2: a lock the person cannot see never acts)
 		if (this.style === 'C' && tc.axisLock && LOCKABLE.has(best.kind) && chipsShown()) return lockHit(hit, best, tc.axisLock, tc);
 		return hit;

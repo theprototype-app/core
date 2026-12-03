@@ -247,6 +247,7 @@ h.run(async () => {
 		});
 		h.check(!!boxId, `${L}.0 premise: a box in the scene`);
 		await page.evaluate(async () => (await window.__tp.test.v1.gizmoPrefs).gizmoStyle.set('C'));
+		await page.evaluate(async () => (await window.__tp.test.v1.gizmoPrefs).setGizmoChips('open', 'C')); // 1.92 C7: the puck's default is the compact pill; these rows drive the open row
 		await page.evaluate((u) => window.__tp.test.v1.objectActions.selectObject(u), boxId);
 		await page
 			.waitForFunction(() => {

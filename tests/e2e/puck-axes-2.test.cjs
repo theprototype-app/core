@@ -144,6 +144,7 @@ h.run(async () => {
 		return (g.children.find((o) => o.name === 'Box') ?? g.children[0])?.uuid ?? null;
 	});
 	await page.evaluate(async () => (await window.__tp.test.v1.gizmoPrefs).gizmoStyle.set('C'));
+	await page.evaluate(async () => (await window.__tp.test.v1.gizmoPrefs).setGizmoChips('open', 'C')); // 1.92 C7: the puck's default is the compact pill; these rows drive the open row
 	await page.evaluate((u) => window.__tp.test.v1.objectActions.selectObject(u), boxId);
 	await page.waitForSelector('#gizmo-axis-chips', { timeout: 15000 }).catch(() => {});
 	await page.waitForTimeout(800);
@@ -352,6 +353,7 @@ h.run(async () => {
 	}
 	h.check(modes.length === 3 && new Set(modes).size === 3 && lagB.length === 0, `${L}.7 B1 class: all in one on touch, three knob taps switch the tool and each is drawn within two frames (${JSON.stringify({ modes, lag: lagB })})`);
 	await page.evaluate(async () => (await window.__tp.test.v1.gizmoPrefs).gizmoStyle.set('C'));
+	await page.evaluate(async () => (await window.__tp.test.v1.gizmoPrefs).setGizmoChips('open', 'C')); // 1.92 C7: the puck's default is the compact pill; these rows drive the open row
 
 	await page.context().close();
 	await h.finish(browser);

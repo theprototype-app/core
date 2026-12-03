@@ -729,8 +729,9 @@ function letGoHintDue() {
 const TOUCH_BARS = '#touch-tools, #ps-strip, #ps-connect-chip, #ps-mic';
 let placedFor = '';
 
-/** Put the line at the top centre, then step it clear of any touch bar it would cover: below a bar
- * in the top half of the screen, above one in the bottom half. Re-run when the text changes shape. */
+/** Put the line where it never stands on the object (1.92): a mouse = under the gizmo (above it near the window's
+ * foot), a coarse pointer = the chips' dock above the bottom bar; then step it clear of any touch bar it would cover:
+ * below a bar in the top half of the screen, above one in the bottom half. Re-run when the text changes shape. */
 function placeLine() {
 	const el = st.line;
 	if (!el) return;
@@ -738,9 +739,15 @@ function placeLine() {
 	// 1.92 C4 (owner picture 2: the line sat under the header pill): just above the gizmo's chips row when it is on
 	// screen as the gesture began (it stands down meanwhile), else at the bottom on a touch screen (then stepped clear of the bars below); the top stays a mouse's
 	// 1.92 ruling (a), claude:9 3 Dec: the readout never stands on or beside the object. On a coarse pointer it takes the
-	// chips' fixed spot above the bottom bar (chipDockY; the pill is hidden for the drag); a mouse keeps the top centre
+	// chips' fixed spot above the bottom bar (chipDockY; the pill is hidden for the drag); a mouse: under the gizmo (r4)
+	el.style.left = '50%';
 	const h0 = el.getBoundingClientRect().height || 24;
-	if (typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches) {
+	if (!coarsePointer()) {
+		// 1.92 ruling r4 (claude:9 3 Dec): with a mouse the line sits UNDER the gizmo (flipped above when under would
+		// leave the window); nothing of it stays at the top. Followed per move in updateLine
+		if (followGizmo()) return;
+		el.style.top = Math.round(innerHeight - h0 - 8) + 'px'; // the gizmo off screen: the bottom centre, never the top
+	} else {
 		const w0 = el.getBoundingClientRect().width || 200;
 		const dock = st.dockY ?? (st.dockY = chipDockY(w0, Math.max(h0, 44)));
 		el.style.top = Math.round(dock != null ? dock - h0 / 2 : innerHeight - h0 - 8) + 'px';
@@ -759,6 +766,35 @@ function placeLine() {
 	}
 }
 
+const coarsePointer = () => typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
+const _lineV = new THREE.Vector3();
+/** 1.92 ruling r4: put the line under the gizmo's handles (as multiTransform measures them for the chips), above
+ * them when under would leave the window, kept inside it sideways @returns {boolean} false = no gizmo on screen */
+function followGizmo() {
+	const el = st.line;
+	const controls = get(TControls);
+	const target = controls?.object;
+	const dom = controls?.domElement;
+	if (!el || !target || !controls.camera || !dom) return false;
+	target.getWorldPosition(_lineV).project(controls.camera);
+	if (_lineV.z > 1 || _lineV.z < -1) return false;
+	const rect = dom.getBoundingClientRect();
+	const x = rect.left + ((_lineV.x + 1) / 2) * rect.width;
+	const y = rect.top + ((1 - _lineV.y) / 2) * rect.height;
+	if (x < rect.left || x > rect.right || y < rect.top || y > rect.bottom) return false;
+	const reach = 0.2375 * rect.height * (controls.sizeFactor ?? 1) * 0.72;
+	const me = el.getBoundingClientRect();
+	const h = me.height || 24;
+	const w = me.width || 200;
+	let top = y + reach + 8;
+	if (top + h > innerHeight - 8) top = y - reach - 8 - h;
+	top = Math.max(8, Math.min(innerHeight - h - 8, top));
+	el.style.top = Math.round(top) + 'px';
+	el.style.left = Math.round(Math.max(8 + w / 2, Math.min(innerWidth - 8 - w / 2, x))) + 'px';
+	el.dataset.side = top < y ? 'above' : 'below';
+	return true;
+}
+
 function updateLine() {
 	if (!st.line) return;
 	const locks = st.locks.size && st.locks.size < 3 ? [...st.locks].sort().join('').toUpperCase() : st.mode === 'rotate' ? 'view axis' : st.mode === 'scale' ? 'uniform' : 'view plane';
@@ -774,7 +810,7 @@ function updateLine() {
 	if (shape !== placedFor) {
 		placedFor = shape;
 		placeLine();
-	}
+	} else if (!coarsePointer()) followGizmo(); // the gizmo moves with the drag: the line keeps under it
 }
 
 function hideLine() {

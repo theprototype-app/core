@@ -167,6 +167,7 @@ h.run(async () => {
 		});
 		h.check(!!boxId, `${L}.0 premise: a box in the scene`);
 		await page.evaluate(async () => (await window.__tp.test.v1.gizmoPrefs).gizmoStyle.set('C'));
+		await page.evaluate(async () => (await window.__tp.test.v1.gizmoPrefs).setGizmoChips('open', 'C')); // 1.92 C7: the puck's default is the compact pill; these rows drive the open row
 		await page.evaluate((u) => window.__tp.test.v1.objectActions.selectObject(u), boxId);
 		await page.waitForSelector('#gizmo-axis-chips', { timeout: 15000 }).catch(() => {});
 		await page.waitForTimeout(800);
@@ -237,6 +238,7 @@ h.run(async () => {
 		h.check(before.lock === 'Y' && !onA.row && onA.lock === null && r.line?.locks === '' && /view plane/.test(r.line?.text ?? ''), `${L}.6 Y lit, then the all-in-one gizmo: no row, lock cleared, press-drag = view plane (${JSON.stringify({ before, onA, line: r.line })})`);
 		await setPose(page, boxId, home);
 		await page.evaluate(async () => (await window.__tp.test.v1.gizmoPrefs).gizmoStyle.set('C'));
+		await page.evaluate(async () => (await window.__tp.test.v1.gizmoPrefs).setGizmoChips('open', 'C')); // 1.92 C7: the puck's default is the compact pill; these rows drive the open row
 		await page.waitForSelector('#gizmo-axis-chips', { timeout: 8000 }).catch(() => {});
 		await page.waitForTimeout(600);
 		const back = await chipState(page);

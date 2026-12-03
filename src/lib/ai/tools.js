@@ -1724,7 +1724,8 @@ async function dispatchAiTool(name, args, opts, rawName, physics) {
 			case 'key_object':
 			case 'edit_clip':
 				// 107b T1: the Timeline and clips (timelineTools.js; the work is the lazy timelineRun.js)
-				return await timelineTool(name, args);
+				// 110: a shot list makes its camera and stand-ins the way create_objects does
+				return await timelineTool(name, args, { create: (/** @type {any} */ spec) => createOne(spec) });
 
 			default:
 				return {

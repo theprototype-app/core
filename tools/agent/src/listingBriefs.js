@@ -92,9 +92,9 @@ export const ACTION_BRIEF = Object.freeze({
 	point_at: "A 2 s ring round one control on the person's screen (an id from tree); presses nothing.",
 	// 107b-timeline: timeline {action}
 	list_sequences: 'Read sequences.',
-	create_sequence: 'A whole cutscene in one call.',
-	edit_sequence: 'Change or delete a sequence.',
-	key_object: 'Keys with easing on a whole object.',
+	create_sequence: 'A whole cutscene in one call; shots = a shot list it plays, style = a sheet.',
+	edit_sequence: 'Change or delete a sequence; shots and style apply again.',
+	key_object: 'Keys with easing on a whole object; style = a sheet for how every move plays.',
 	list_clips: "An object's clips, or a .tpanim's.",
 	play_clip: "Play or stop a clip for everyone.",
 	edit_clip: 'Put on, trim, split, join, loop or re-key a .tpanim.',

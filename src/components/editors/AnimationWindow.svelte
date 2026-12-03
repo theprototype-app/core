@@ -30,6 +30,16 @@
 		addMarker, updateMarker, removeMarker
 	} from '$lib/animationPreview';
 	import { showToast, openSceneSection, animationRevealClips } from '../../stores/appStore.js';
+	import { explorerItems as styleLibrary } from '$lib/explorer';
+	// 110: the Library's .json files a clip can wear as its style sheet
+	const styleFiles = $derived(/** @type {any[]} */ ($styleLibrary).filter((it) => /\.json$/i.test(String(it?.name ?? ''))).map((it) => String(it.name)).sort());
+	/** wear a style sheet (a Library .json by name) or take it off (null): the AI's own key_object path, one undo step @param {string} uuid @param {string | undefined} clip @param {string | null} name */
+	async function wearClipStyle(uuid, clip, name) {
+		const { runTimelineTool } = await import('$lib/ai/timelineRun.js');
+		const r = /** @type {any} */ (await runTimelineTool('key_object', { object: uuid, ...(clip ? { clip } : {}), keys: [], style: name }));
+		if (r?.error) showToast(r.error);
+		else if (r?.style?.notes?.length) showToast('Style: ' + r.style.notes.slice(0, 2).join('; '));
+	}
 	import { showOnionSkin, setOnionSkin } from '$lib/onionSkin';
 	// the clips a model was IMPORTED with are a different system (replicated,
 	// posed from the synced clock) — the window used to ignore them entirely, so
@@ -1944,6 +1954,18 @@
 			<option value="loop">Loop</option>
 			<option value="once">Once</option>
 			<option value="pingpong">Ping-pong</option>
+		</select>
+		<!-- 110: the style sheet this clip wears (a Library .json; key_object {style} is the same path) -->
+		<select
+			id="anim-clip-style"
+			class="rounded-sm border border-border bg-surface-inset px-1 py-0.5 text-xs"
+			aria-label="Style sheet"
+			title="A style sheet: how every move between two keys plays. A .json file in the Library; None brings the keys back as keyed"
+			value={anim?.style?.from ?? ''}
+			onchange={(e) => target && wearClipStyle(target.uuid, anim?.name, e.currentTarget.value || null)}
+		>
+			<option value="">{anim?.style?.sheet && !anim.style.from ? 'Style: ' + (anim.style.name || 'inline') : 'Style: none'}</option>
+			{#each styleFiles as n (n)}<option value={n}>{n}</option>{/each}
 		</select>
 	</div>
 

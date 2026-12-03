@@ -17,7 +17,7 @@
 - A Script written for a newer version of the app shows "This script needs a newer version of the app. Update to run it." instead of an error, and stops until it is changed. <!-- #775 -->
 
 ### Explorer and reference images
-- The Explorer takes SVG drawings. An .svg you add is cleaned first: only plain shapes, gradients, clips, masks and text are kept; scripts, embedded pages, event handlers, links that leave the file and styles are left out, and a message says what was left out. Drag the drawing onto empty space to get editable vector shapes, or onto an object to use it as its texture. A drawing a peer shares arrives the same way. <!-- #765 -->
+- The Explorer takes SVG drawings. An .svg you add is cleaned first: only plain shapes, gradients, clips, masks and text are kept; scripts, embedded pages, event handlers, links that leave the file and styles are left out, and a message says what was left out. Drag the drawing onto empty space to get editable vector shapes, or onto an object to use it as its texture. A drawing a peer shares arrives the same way. The connected AI sees SVG files in the file list; it does not read their text. <!-- #765 -->
 - An SVG can no longer slow the app down, however it is built: more than 256 KB of style sheet, a style sheet that sets too much on too many elements, or a drawing over 2 MB once cleaned is refused with a message. <!-- #765 follow-up -->
 - Reference images get real tools: move, rotate and scale with a gizmo, numeric pose fields, Lay flat and Stand up, a Lock, calibrate scale by two points, flip, crop and grayscale. References stay on your device unless Share with session is on. <!-- #767 -->
 
@@ -35,7 +35,7 @@
 - Undo puts things back as they were: undoing a material type switch restores every value of the old material (on every peer), and undoing a delete brings a selected object back selected. <!-- #740 -->
 - Saving a session of a scene too large to write out now shows the "too large to save" message instead of failing silently. When joining a session, a backup that cannot be written no longer clears your scene. When a session you proposed could not load because your scene was too large to back up, a notice stays until you close it and offers Download scene. <!-- #738 -->
 - Opening a scene with a remembered layout no longer closes the Code window over unsaved tabs; Code stays open and a notice tells you why. <!-- #733 -->
-- Toggle Animation reads tag, group and name selectors, so one node can open every door in a set. <!-- #731 -->
+- Toggle Animation reads tag, group and name selectors, so one node can open every door in a set. The connected AI can set the same selectors through the flow tools. <!-- #731 -->
 - Node editor: right-clicking a wire into an Object Selector that matches no objects no longer offers Reverse wire. It offers Pick the selector, which selects that card so you can change its tag, group or name. <!-- #734 -->
 - On a Mac, shortcut labels read as macOS writes them (the Command, Shift, Option and Control symbols in menus, tooltips, the shortcut sheet, Settings > Shortcuts and the command palette) and sentences say Cmd and Option. Windows and Linux labels are unchanged. <!-- #744 -->
 - A row's own right-click or long-press menu near the top of a side pane (a mounted project in the Explorer, a Timeline sequence) is no longer replaced by the pane menu. <!-- #749 -->
@@ -43,6 +43,8 @@
 - A right-drag on the viewport no longer opens the Add/object menu as it starts (macOS, Linux); a short right-tap opens it on release. Open here on a project scene you do not have yet downloads it again. A node setting changed while a graph resync is in flight is no longer put back. <!-- #769 -->
 - Kit node groups have their own card colour; the object list shows an object as hidden however it was hidden; preview windows keep their cascade above the toolbar; the Explorer Library keeps its minimum height. <!-- #750 -->
 - The start page no longer flashes "Module ... failed to load" toasts while it loads. <!-- #774 -->
+- Pressing Stop while carrying an object with the touch Grab no longer raises an error. <!-- #823 -->
+- A browser older than the app needs now shows one plain sentence naming what it needs (Chrome or Edge 111, Firefox 114, Safari 16.4 or iOS 16.4, or newer, with WebGL 2) instead of an error page or dead buttons. On older supported browsers (Chrome or Edge before 119, Firefox before 121, Safari before 17.4), fitting the node editor's view no longer fails. <!-- #772 -->
 - With an axis picked on the puck, dragging from the Move, Rotate or Resize button now keeps to that axis. <!-- #827 -->
 
 ### For AI agents and developers

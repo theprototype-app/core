@@ -69,6 +69,18 @@ describe('take-control ask to an agent page (claude:9 row 2)', () => {
 		expect(get(myLocks).has(uuid)).toBe(true);
 	});
 
+	it('an answered ask\'s wait does not release a later ask from the same person early', () => {
+		lc.applyLockRequest({ uuid }, 'ana');
+		card(lc.lockAskId('ana', uuid)).actions.find((a) => a.label === 'Deny').action();
+		vi.advanceTimersByTime(4000); // past the request limiter's 3 s
+		lc.applyLockRequest({ uuid }, 'ana');
+		vi.advanceTimersByTime(lc.AGENT_LOCK_ASK_MS - 4000); // the FIRST ask's 60 s are up
+		expect(unlocks()).toEqual([]);
+		expect(card(lc.lockAskId('ana', uuid))).toBeTruthy();
+		vi.advanceTimersByTime(4000); // the second ask's 60 s
+		expect(unlocks().length).toBe(1);
+	});
+
 	it('an agent asker or a viewer is not released to: the ask stays for the agent to answer', () => {
 		h.agents.add('bot');
 		rolesInfo.set({ roleOf: (id) => (id === 'vic' ? 'viewer' : 'editor') });

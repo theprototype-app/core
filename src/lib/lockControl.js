@@ -60,7 +60,8 @@ export function applyLockRequest(data, from) {
 	// decision-toasts-sweep: the asker waits (controlAsked) until this answer comes, so the card is sticky, one per
 	// asker and object; it used to close after 15 s and leave the asker waiting with nobody able to answer
 	const id = lockAskId(from, data.uuid);
-	lockAsks.set(id, { uuid: data.uuid, from });
+	const ask = { uuid: data.uuid, from };
+	lockAsks.set(id, ask);
 	showAskToast(id, nameOf(from) + ' asks to control "' + objectName + '"', [
 		{ label: 'Approve', action: () => (lockAsks.delete(id), releaseLock(data.uuid)) },
 		{
@@ -73,7 +74,8 @@ export function applyLockRequest(data, from) {
 	// AGENT_LOCK_ASK_MS, the lock is released to them (a person outranks an agent's lock)
 	if (agentRequested() && personMayEdit(from)) {
 		setTimeout(() => {
-			if (!lockAsks.has(id) || !heldByMe(data.uuid)) return;
+			// this ask's own timer: a later ask from the same asker reuses the card id, not this wait
+			if (lockAsks.get(id) !== ask || !heldByMe(data.uuid)) return;
 			lockAsks.delete(id);
 			withdrawAskToast(id);
 			releaseLock(data.uuid);

@@ -470,6 +470,7 @@
 		"a11y-scale": 37,
 		"add-flow-scene": 31,
 		"agent-api": 48,
+		"agent-lock-ask": 150,
 		"agent-assist": 75,
 		"agent-bones": 300,
 		"agent-bridge": 48,

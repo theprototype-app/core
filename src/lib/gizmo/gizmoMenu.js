@@ -127,6 +127,9 @@ export function openGizmoMenuBesideGizmo(seen = null) {
 const HOLD_MS = 500;
 const HOLD_SLOP = 8;
 
+/** the object's pose, as a key to compare @param {any} o */
+const poseKey = (o) => (o ? [...o.position.toArray(), ...o.quaternion.toArray(), ...o.scale.toArray()].join() : '');
+
 /**
  * Listen for the centre hold on the viewport (any pointer; the canvas or the controls' element). The press stays the gizmo's until the hold
  * fires: then a free-centre drag that has not moved is let go (no move, no undo step) and the menu opens.
@@ -153,10 +156,16 @@ export function installGizmoHold(element) {
 		sx = e.clientX;
 		sy = e.clientY;
 		const seen = at;
+		/** @type {any} */
+		const tc0 = get(TControls);
+		const posed = poseKey(tc0?.object);
 		timer = setTimeout(() => {
 			timer = 0;
 			/** @type {any} */
 			const tc = get(TControls);
+			// a drag that has already moved the object is a drag, whatever the pointer events said so far (a busy page
+			// hands pointermove over once per frame: the timer can run before the first move arrives)
+			if (poseKey(tc?.object) !== posed) return;
 			// the centre is the menu's whatever handle lies there (the puck's disc, the free knob); a press further out
 			// stays its handle's (#803). The drag it began has not moved (under the slop): let go, no move, no undo step
 			gizmoHold.until = performance.now() + 800; // the viewport's own long press stands down (Scene.svelte)
@@ -173,6 +182,7 @@ export function installGizmoHold(element) {
 	const on = /** @type {const} */ ([
 		['pointerdown', down],
 		['pointermove', move],
+		['pointerrawupdate', move], // not held to the frame: the slop sees a move as soon as it happens
 		['pointerup', stop],
 		['pointercancel', stop]
 	]);

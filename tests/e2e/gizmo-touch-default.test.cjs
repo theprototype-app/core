@@ -289,8 +289,10 @@ h.run(async () => {
 		// ---- 5a, 1.92 C7 (addendum 3, the DCC convention): a style with axis handles shows no chips by default
 		const off = await page.evaluate(() => ({ chip: !!document.querySelector('#gizmo-orient-chip'), pill: !!document.querySelector('#gizmo-chip-pill'), row: !!document.querySelector('#gizmo-axis-chips') }));
 		h.check(!off.chip && !off.pill && !off.row, `${tag} 5a C7 the default style shows no chips under the gizmo (${JSON.stringify(off)})`);
-		await page.evaluate(async () => (await window.__tp.test.v1.gizmoPrefs).setGizmoChips('compact'));
-		// ---- 5: the orientation chip (opted in: the compact pill)
+		// opted in, Always open: on a folded phone the compact pill shows its lock half alone while the gizmo sits on its
+		// line (r5 'narrow'), and this row is about the orientation chip itself
+		await page.evaluate(async () => (await window.__tp.test.v1.gizmoPrefs).setGizmoChips('open'));
+		// ---- 5: the orientation chip (opted in: the open row)
 		await page.waitForTimeout(900); // the chip re-reads which side of the gizmo is free of chrome on a slow timer
 		const chip = await page.evaluate(() => {
 			const el = document.querySelector('#gizmo-orient-chip');

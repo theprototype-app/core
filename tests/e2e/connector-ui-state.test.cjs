@@ -136,6 +136,39 @@ h.run(async () => {
 		`flow: the Scene flow (${short(ui2?.result?.flow)})`
 	);
 
+	// ---- 2b (110-mesh-words): the mesh open in Edit Mesh and the person's OWN pick, as data ---------------------
+	h.check(u.editing === undefined, 'editing: absent while no mesh is open in Edit Mesh');
+	await page.evaluate((id) => {
+		const s = window.__tp.test.v1;
+		s.faceEdit.enterFaceEdit(id);
+		s.faceEdit.toggleFaceMulti(); // ON
+		s.faceEdit.toggleFaceSelection(0); // the person picks the quad triangle 0 belongs to
+	}, boxId);
+	const ed = (await call('ui_state', {}, 'read'))?.result?.editing;
+	h.check(ed?.object?.uuid === boxId && ed.object.name === 'Lamp post' && ed.mode === 'faces' && typeof ed.tool === 'string', `editing: the open mesh, its mode and the armed tool (${short(ed && { object: ed.object, mode: ed.mode, tool: ed.tool })})`);
+	// (the app's default box is 2 m: a side is 4 m2 and an edge 2 m)
+	h.check(ed?.picked?.count === 1 && ed.picked.items?.length === 1 && ed.picked.area === 4 && ed.picked.loops?.[0]?.closed === true && ed.picked.loops[0].edges === 4 && ed.picked.loops[0].length === 8, `editing.picked: their one face as data, 4 m2, its rim one closed loop of 4 edges, 8 m (${short(ed?.picked?.summary)})`);
+	h.check(JSON.stringify(ed?.counts) === JSON.stringify({ faces: 6, edges: 12, vertices: 8 }), `editing.counts: 6 faces, 12 edges, 8 vertices (${short(ed?.counts)})`);
+	// the numbers are edit_mesh's: the face the person picked, named by its number, is the same pick
+	const byNumber = await call('edit_mesh', { object: boxId, select: { indices: [ed?.picked?.items?.[0]?.index ?? 99] }, limit: 5, ops: [] });
+	h.check(byNumber?.result?.picked?.count === 1 && byNumber.result.picked.area === ed?.picked?.area && JSON.stringify(byNumber.result.picked.bounds) === JSON.stringify(ed?.picked?.bounds), `edit_mesh reads the same face by that number (${short(byNumber?.result?.picked?.summary ?? byNumber)})`);
+	// edges mode: the person's edge pick
+	await page.evaluate(() => {
+		const s = window.__tp.test.v1;
+		s.faceEdit.setFaceSubmode('edges');
+		s.faceEdit.selectAllEdges();
+	});
+	const edE = (await call('ui_state', {}, 'read'))?.result?.editing;
+	h.check(edE?.mode === 'edges' && edE.tool === undefined && edE.picked?.count === 12 && edE.picked.length === 24, `editing in edges mode: all 12 edges picked, 24 m (${short(edE?.picked?.summary)})`);
+	await page.evaluate(() => {
+		const s = window.__tp.test.v1;
+		s.faceEdit.setFaceSubmode('faces');
+		s.faceEdit.toggleFaceMulti(); // OFF again
+		s.faceEdit.exitFaceEdit();
+	});
+	const edGone = (await call('ui_state', {}, 'read'))?.result;
+	h.check(!!edGone && edGone.editing === undefined, 'editing: gone again once they leave Edit Mesh (counterfactual)');
+
 	// ---- 3 ----------------------------------------------------------------------------------------------------
 	await page.waitForTimeout(1500); // a few frames for the Profiler's ring
 	const st = await call('scene_stats', {}, 'read');

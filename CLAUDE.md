@@ -3484,6 +3484,53 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   vitest `uv108`; e2e `connector-uv-108` (A connector, B, OLD_APP_URL = a BUILT v1.84.0 peer; THE PROOF ROWS: a turned
   island has the same coordinates on B and on 1.84 and after A's reload; a 180k-triangle mesh is refused and unchanged;
   the picture is square at the asked size with none of a magenta sheet laid over the tab).
+- **110 mesh-words (110-mesh-words) — EDGES, SELECTION BY WORDS, TRANSFORM, LOOPS AROUND.** No new tool name, message,
+  history kind or build file: `edit_mesh` (`edit_shape {mesh}`) only. `select.mode: "edges"` is a third mode (a wrong
+  mode is an ERROR now; "edges" used to be read as faces and a face bevel ran). An edge is its welded key pair
+  (faceEdit `edgeKey`), numbered in order of first use over the partition's faces; a face's inner diagonals are not edges.
+  PURE CORE `ai/meshWordsCore.js` (imports meshSelectCore + the narrow answer): `meshTopo` (faces / welded vertices /
+  real edges and who touches whom, `faceEdges` in ring order), `parseSelectWords` + `pickByWords`, `describePick`,
+  `parseTransform` / `transformPoints`. ONE ORDER, always: the filters AND together (indices, normal, box, slot, all,
+  `world {box}`, `island`, `like`, `newLoop`), then `linked`, `loop` / `ring`, `border`, `grow`, `shrink`, `invert`.
+  In edges mode `normal` / `slot` / `island` mean "the edges of those faces" and a box wants BOTH ends. `border` = the
+  rim of the faces the pick covers (every edge picked); a pick that covers no face, or no pick at all, = the mesh's own
+  open border; a direction word (`border: "top"`, and `loop` / `ring: "top"` in edges mode, the call the scout's AI
+  made) = the rim of the faces facing that way. A face `loop` on a lone quad is ambiguous (two loops): one is taken and
+  the answer says so; `loop: "x"` names the axis it goes around. An edge loop STOPS at a pole exactly like the
+  session's (a 16-sided cylinder's rim breaks at every other vertex because the cap is kites): the rim is `border`.
+  THE FINDING THE LANE RESTS ON: the kernel edge bevel (`bevelEdges`, one edge at a time, endpoints removed) does every
+  OTHER edge of a connected run: 2 of a box top's 4, 8 of a rim's 16. `meshOps/chainBevel.js` `bevelEdgeChains` (lazy
+  chunk, a soup + partition in and out, every face authored) plans each chain vertex once from its fan of faces: a
+  side with one face gets the mitered corner inside it, a side with more slides along each unpicked edge, a chain end
+  slides along the first and last unpicked edge (one face between takes the strip's whole end; more keep the vertex and
+  a triangle closes it; none = the strip tapers). Lone edges still go to the kernel bevel FIRST (its commit derives the
+  partition), then the chains. Branches (3+ picked edges at a vertex) and borders are counted and said. The profile is
+  bevel.js's amount (profile x width at the middle) drawn as a quadratic that stays inside the corner: the sine bulge
+  leaves it (profile 1, 8 segments stood 5 mm outside a 1 m box). THE PERSON'S edge Bevel still has the every-other
+  fault (not wired: a follow-up). `faceEdit.edgeOpOnObject` = bevel / dissolve / slide / extrude / subdivide / fill with
+  no session (kernel ops through `objectKernelCommit`; the two soup cores through `commitMeshGeoTriple` with the before
+  partition EXPLICIT). Edge `delete` in edit_mesh removes the WHOLE faces along the edges (the toolbox's drops only the
+  triangles that use the edge and leaves half quads). LOOP CUT, scout defect 4 read: the toolbox's Loop cut slices each
+  ring quad ACROSS the walk, so it never closes a loop around a box; left as it is. `loop_cut {around: x|y|z}` /
+  `{through: edge}` (`loopCutAlong`) cut ALONG the ring with the SAME kernel operator, handed each quad's SIDE edges,
+  every quad counted from the same side (low end of the axis) so a placed cut meets itself; no select = the whole mesh.
+  The new loops are kept for the call: `select {mode: "edges", newLoop: n}`. `transform` (every mode): scale, then
+  rotate {axis, angle in DEGREES} about the pivot (centre of the picked vertices | origin | a point), then offset, then
+  along the normals; positions only (`commitMeshGeoSnapshot`). CARRY is `{mode, tris | keys}` now: an op with no select
+  goes on with the previous op's faces, edges or vertices when it fits that mode. ANSWERS: a preview with a wordy or
+  edges select answers `picked` alone ({count, summary, items 20..100, more, next}, bounds local + world, area / length,
+  `loops` with `closed`); an old-style select keeps its lists and gains `picked` without rows; every edit answers
+  `changed` (objects, counts and WORLD bounds before / after). `agent/narrowAnswer.js` is 110-data-eyes' file (a stub
+  until the rebase). THE PERSON'S OWN PICK: `ui_state.editing {object, mode, tool (faces mode), picked, counts}` while
+  a mesh is open in Edit Mesh (`geometryTools.meshEditingView`: the session's triangles / edge keys / vertex points
+  turned into edit_mesh's own numbers, so the pick can be named in the next call; half a quad is not a face). It reads
+  the stores through faceEdit's re-exports and the vertex session through the hooks meshEdit already registers
+  (`faceEdit.vertexSessionPick`), and reaches ui_state by REGISTRATION (`uiStateCore.uiStateViews.editing`), not by
+  import: a dynamic import of geometryTools or meshWordsCore from the lazy uiStateTool split chunks (+1 / +2 build
+  files, measured), and a static import of geometryTools from personTools broke every unit suite that loads personTools
+  without the scene mocks. Listing +587 B (allowance 600): the new fields carry no descriptions, the words live in the fine
+  tool's text. Suites: vitest `meshChainBevel110` (8), `meshWords110` (22); e2e `agent-mesh-words-110` (the scout's
+  requests 1, 6, 7 through the MCP bridge, one call each, read back on the host), `connector-ui-state` 2b (editing).
 - **107b-int-1 (1.87.0) — THE WAVE'S UNION RULES.** (1) `tests/e2e/helpers.cjs` `launch()` appends
   `E2E_CHROMIUM_EXTRA_ARGS` (space-separated): a HOST's own Chromium switches, set in that machine's lane env (the Mac's
   `--disable-features=WebRtcHideLocalIpsWithMdns`: two headless pages there meet only over host candidates); never in app

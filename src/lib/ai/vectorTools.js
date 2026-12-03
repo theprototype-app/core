@@ -70,8 +70,9 @@ export const VECTOR_AI_TOOLS = [
 					name: { type: 'string' },
 					position: { ...V3, description: 'world point, metres (default 2 m in front of the camera)' },
 					rotation: { ...V3, description: 'Euler radians (default: facing the camera, upright)' }
-				},
-				required: ['kind']
+				}
+				// 110 row 3: no `required`: create_shape {action: 'from_image'} may leave kind out (trace {at} says it); a call
+				// with neither is refused by vectorArgs ("kind: one of ...")
 			}
 		}
 	}

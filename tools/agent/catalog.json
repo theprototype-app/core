@@ -2570,10 +2570,7 @@
 						"maxItems": 3,
 						"description": "Euler radians (default: facing the camera, upright)"
 					}
-				},
-				"required": [
-					"kind"
-				]
+				}
 			},
 			"annotations": {
 				"title": "Draw a flat vector shape",
@@ -11262,9 +11259,6 @@
 						},
 						"vector": {
 							"type": "object",
-							"required": [
-								"kind"
-							],
 							"description": "A flat VECTOR SHAPE standing in the scene (a logo, a sign, a star): kind rect / ellipse / star / polygon, path = your own outline, or svg = an SVG file as text; fill, stroke, depth."
 						},
 						"loft": {
@@ -11276,9 +11270,6 @@
 						},
 						"from_image": {
 							"type": "object",
-							"required": [
-								"kind"
-							],
 							"description": "Trace a reference image: kind trace, on, trace {at}."
 						},
 						"shapes": {

@@ -6,7 +6,8 @@ const SENTENCE = 'Agents answer only the offers meant for them; other questions 
 
 describe(SENTENCE, () => {
 	it(SENTENCE + ' (the kinds)', () => {
-		expect(AGENT_OFFER_KINDS).toEqual({ 'role-offer': 'plugin', 'scene-share': 'core', 'session-load': 'core' });
+		// decision-toasts-sweep-2 (claude:9 row 2): take-control, the agent page answering for its own lock
+		expect(AGENT_OFFER_KINDS).toEqual({ 'role-offer': 'plugin', 'scene-share': 'core', 'session-load': 'core', 'take-control': 'core' });
 		expect(Object.isFrozen(AGENT_OFFER_KINDS)).toBe(true);
 		const act = [{ label: 'Yes', action: () => {} }];
 		const plugin = { kind: 'plugin', name: 'cloud' };

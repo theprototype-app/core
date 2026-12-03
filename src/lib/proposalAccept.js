@@ -11,7 +11,7 @@
 // again and everyone is asked). If the proposer then stops (its own backup failed, sweep 3), it tells every peer
 // that accepted; this device clears its accept state and the same card says so. A leaf: appStore only, the
 // session functions come in as arguments (sessions.js is too heavy to import in a unit test).
-import { dismissToastById, pushNotification, showInfoToast, showToast, showToastById } from '../stores/appStore';
+import { showAskToast, showInfoToast, showToast, withdrawAskToast } from '../stores/appStore';
 
 export const PROPOSAL_ACCEPTED_ID = 'proposal-accepted-backup';
 
@@ -166,13 +166,16 @@ export function askIdFor(link, pid) {
  */
 export function askProposal({ link, pid, name, text, accept, decline }) {
 	const prev = asks.get(link);
-	if (prev) dismissToastById(prev.id);
+	if (prev) withdrawAskToast(prev.id);
 	const id = askIdFor(link, pid);
 	asks.set(link, { id, pid, name });
 	const settle = () => {
 		if (asks.get(link)?.id === id) asks.delete(link);
 	};
-	showInfoToast(
+	// decision-toasts-sweep-2 (claude:9): an ask (appStore.showAskToast: sticky, its buttons on the bell, gone on the
+	// answer or the withdrawal) that an agent page may answer: kind session-load, as before (it replaces only that
+	// page's own scene, with its backup). 1.90 mac-play-notices: mirrored into Play (a player sees it)
+	showAskToast(
 		id,
 		text,
 		[
@@ -180,22 +183,18 @@ export function askProposal({ link, pid, name, text, accept, decline }) {
 			{ label: 'Decline', action: () => (settle(), decline()) }
 		],
 		settle,
-		undefined,
-		// 1.90 (mac-play-notices + #798 offers): the session-load ask is mirrored into Play (a player sees it) and is the
-		// agent offer kind session-load, as the toast it replaces was; askProposal's one caller is that ask (sessions.js)
 		{ play: 'hand', offer: 'session-load' }
 	);
-	pushNotification(text, 'action');
 }
 
 /** The proposer stopped a proposal this device has not answered yet (another peer declined). Honoured only from the
- * proposer's link and for the pid on the card; the card turns into the stop notice in place.
+ * proposer's link and for the pid on the card; the card is withdrawn and the stop notice says why.
  * @param {{pid?: unknown}} data @param {string} link @returns {boolean} true = the prompt was closed */
 export function proposalAskStopped(data, link) {
 	const open = asks.get(link);
 	if (!open || !open.pid || data?.pid !== open.pid) return false;
 	asks.delete(link);
-	showToastById(open.id, peerStoppedText(open.name), []);
+	withdrawAskToast(open.id, peerStoppedText(open.name));
 	return true;
 }
 

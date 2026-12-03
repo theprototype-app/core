@@ -1313,7 +1313,7 @@
 		{
 			"name": "edit_mesh",
 			"title": "Edit a mesh",
-			"description": "Model an existing mesh like Edit Mesh does: run ops on a selection of its faces or vertices. Face ops: extrude {distance}, inset {amount 0-1}, move {distance} along the normal, bevel {width, segments, profile}, subdivide (each quad into four, flat), subdivide_smooth {levels 1-3} (Catmull-Clark: rounds the picked faces off, an open border keeps its line; select all to smooth the whole mesh), bisect {point, normal, clear: inner|outer, fill} (cut the picked faces, or all of them, with a plane in the object's local coordinates (as the preview reports them); clear removes the side behind the normal (inner) or in front (outer), fill closes the cut), delete, flip, loop_cut {cuts 1-20, amount = where one cut sits 0-1, across} (a loop through the picked quad; across = the other way; the new loop stays selected), bridge {cuts 0-20, twist, invert} (two separate picked pieces joined by a tunnel), solidify {distance} (the picked surface gets a back that far in, - = out). Whole mesh, no select needed: symmetrize {axis x|y|z, keep + | -} (mirror one half onto the other), merge {distance} (vertices closer than that, default 0.001 m), recalc_normals (point every shell outward), triangulate, quads (pair triangles into quads). Vertex ops: weld (to their centre), move {offset [x,y,z]}, smooth {factor, iterations}, dissolve, bevel {width}, delete, connect (2 vertices), create_face (3-4 vertices). An op without its own select goes on with what the previous face op left selected (after extrude / inset / move / flip: the cap, the inset's inner face), like Edit Mesh; otherwise the select is read again on the mesh as it is at that op (indices too). Call with ops: [] first to preview faces / vertices (index, normal, centre). Afterwards the object counts as hand-edited (set_geometry then needs force). One undo step per call, all or nothing: when an op fails, the ops before it are taken back and the mesh is as it was.",
+			"description": "Model an existing mesh like Edit Mesh does: run ops on a selection of its faces or vertices. Face ops: extrude {distance}, inset {amount 0-1}, move {distance} along the normal, bevel {width, segments, profile}, subdivide (each quad into four, flat), subdivide_smooth {levels 1-3} (Catmull-Clark: rounds the picked faces off, an open border keeps its line; select all to smooth the whole mesh), bisect {point, normal, clear: inner|outer, fill} (cut the picked faces, or all of them, with a plane in the object's local coordinates (as the preview reports them); clear removes the side behind the normal (inner) or in front (outer), fill closes the cut), delete, flip, loop_cut {cuts 1-20, amount = where one cut sits 0-1, across} (a loop through the picked quad; across = the other way; the new loop stays selected), bridge {cuts 0-20, twist, invert} (two separate picked pieces joined by a tunnel), solidify {distance} (the picked surface gets a back that far in, - = out). Whole mesh, no select needed: symmetrize {axis x|y|z, keep + | -} (mirror one half onto the other), merge {distance} (vertices closer than that, default 0.001 m), recalc_normals (point every shell outward), triangulate, quads (pair triangles into quads). Vertex ops: weld (to their centre), move {offset [x,y,z]}, shear {axis, along, amount, pivot} (also on faces: x += amount * (y - pivot.y) for axis x along y, in orientation), smooth {factor, iterations}, dissolve, bevel {width}, delete, connect (2 vertices), create_face (3-4 vertices). An op without its own select goes on with what the previous face op left selected (after extrude / inset / move / flip: the cap, the inset's inner face), like Edit Mesh; otherwise the select is read again on the mesh as it is at that op (indices too). Call with ops: [] first to preview faces / vertices (index, normal, centre). Afterwards the object counts as hand-edited (set_geometry then needs force). One undo step per call, all or nothing: when an op fails, the ops before it are taken back and the mesh is as it was.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -1396,6 +1396,7 @@
 										"bisect",
 										"delete",
 										"flip",
+										"shear",
 										"loop_cut",
 										"bridge",
 										"solidify",
@@ -1500,7 +1501,7 @@
 									"maxItems": 3
 								},
 								"orientation": {
-									"description": "\"local\" | \"world\" | \"normal\" | {face}. The frame of a vertex move's offset: normal = Z along the pick's normal; a face as in update_objects."
+									"description": "\"local\" | \"world\" | \"normal\" | {face}. The frame of a vertex move's offset or a shear: normal = Z along the pick's normal; a face as in update_objects."
 								},
 								"factor": {
 									"type": "number"
@@ -1562,6 +1563,16 @@
 										"y",
 										"z"
 									]
+								},
+								"along": {
+									"enum": [
+										"x",
+										"y",
+										"z"
+									]
+								},
+								"pivot": {
+									"description": "shear: \"center\" or [x,y,z] object-local"
 								},
 								"keep": {
 									"enum": [
@@ -11160,6 +11171,7 @@
 													"bisect",
 													"delete",
 													"flip",
+													"shear",
 													"loop_cut",
 													"bridge",
 													"solidify",
@@ -11268,6 +11280,16 @@
 													"z"
 												]
 											},
+											"along": {
+												"enum": [
+													"x",
+													"y",
+													"z"
+												]
+											},
+											"pivot": {
+												"description": "shear: \"center\" or [x,y,z] object-local"
+											},
 											"keep": {
 												"enum": [
 													"+",
@@ -11284,7 +11306,7 @@
 							"required": [
 								"object"
 							],
-							"description": "Model a mesh like Edit Mesh: ops on selected faces or vertices; the whole-mesh ops (symmetrize, merge, recalc_normals, triangulate, quads) need none. An op without its own select goes on with what the previous face op left selected (the cap of an extrude). ops: [] previews faces / vertices."
+							"description": "Model a mesh like Edit Mesh: ops on selected faces or vertices (shear {axis, along, amount}); the whole-mesh ops (symmetrize, merge, recalc_normals, triangulate, quads) need none. An op without its own select goes on with what the previous face op left selected (the cap of an extrude). ops: [] previews faces / vertices."
 						},
 						"update": {
 							"type": "object",

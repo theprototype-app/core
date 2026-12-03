@@ -11,7 +11,8 @@
 //   5  the agent package: edit_mesh lists play + falloff; the scout's request is one call; the host has the end shape
 //   4b 1.92 int (#820 L3, device-lab-192): a capture taken MID-PLAY in the person's tab (the scene thumbnail
 //      sessions.viewportThumbnail, and the AI screenshot through the connector) draws the END shape, never the tween:
-//      it equals the same capture after the play is skipped to its end and differs from the start shape's
+//      it equals the same capture after the play is skipped to its end and differs from the start shape's; the ROOM
+//      thumbnail (cloudApi.captureThumbnail, room heartbeats + publish) too (device-lab-192 r1920-01 r2)
 //   5b the same for the agent package's screenshot (the play runs in the agent's page, the picture is taken there)
 // Run: e2e-slot --dev <tree> <port> -- node tests/e2e/agent-live-edits-110.test.cjs
 const path = require('path');
@@ -96,6 +97,17 @@ const shotDelta = (page, a, b) =>
 const playDebug = (page) => page.evaluate(async () => (await import('/src/lib/ai/editPlayer.js')).editPlayDebug());
 /** the scene thumbnail a save takes (sessions.viewportThumbnail), at the canvas's own size so the head is not a few pixels @param {any} page */
 const thumbnail = (page) => page.evaluate(async () => (await import('/src/lib/sessions.js')).viewportThumbnail(4096));
+/** the ROOM thumbnail (cloudApi.captureThumbnail: room heartbeats + publish) as a data URL, at the canvas's own size @param {any} page */
+const roomThumb = (page) =>
+	page.evaluate(async () => {
+		const blob = await (await import('/src/lib/cloudPlugin.js')).makeCloudApi().captureThumbnail(4096);
+		if (!blob) return null;
+		return await new Promise((res) => {
+			const fr = new FileReader();
+			fr.onload = () => res(fr.result);
+			fr.readAsDataURL(blob);
+		});
+	});
 /** a fixed free camera on the head, so the start, mid-play and end pictures share one framing */
 const SHOT_CAM = { position: [1.4, 1.5, 2.6], target: [0, 1, 0.5] };
 
@@ -224,6 +236,7 @@ h.run(async () => {
 		return { url: shotUrl(r), note: String(r?.note ?? '') };
 	};
 	const startThumb = await thumbnail(page);
+	const startRoom = await roomThumb(page);
 	const startPic = await aiShot();
 	h.check(!!startThumb && !!startPic.url, 'premise: a start-shape thumbnail and AI screenshot (' + !!startThumb + ', ' + !!startPic.url + ')');
 	const r6 = await call('edit_mesh', { object: headId, play: { seconds: 30 }, select: NOSE, ops: noseOps(0.3) });
@@ -234,6 +247,7 @@ h.run(async () => {
 	const d1 = await playDebug(page);
 	h.check(d1.plays[0]?.state === 'playing' && d1.drawn > d0.drawn, '4b. mid-play: playing, and the live view draws the tween (' + d0.drawn + ' -> ' + d1.drawn + ' frames, t ' + d1.plays[0]?.t + ')');
 	const midThumb = await thumbnail(page);
+	const midRoom = await roomThumb(page);
 	const midPic = await aiShot();
 	const d2 = await playDebug(page);
 	h.check(d2.plays[0]?.state === 'playing' && !d2.plays[0]?.done, '4b. both captures were taken mid-play (still playing after them: ' + short(d2.plays[0]) + ')');
@@ -242,11 +256,17 @@ h.run(async () => {
 	await h.eventually(() => bar(page), (b) => b === null, '4b. the bar leaves after the skip', 8000);
 	await sleep(500);
 	const endThumb = await thumbnail(page);
+	const endRoom = await roomThumb(page);
 	const endPic = await aiShot();
 	const tMid = await shotDelta(page, midThumb, endThumb);
 	const tStart = await shotDelta(page, startThumb, endThumb);
 	h.check(tStart.changed > 120, '4b. counterfactual: the start shape\'s thumbnail differs from the end shape\'s (' + tStart.changed + ' of ' + tStart.total + ' pixels)');
 	h.check(tMid.changed >= 0 && tMid.changed < 40, '4b. the thumbnail taken MID-PLAY is the end shape (' + tMid.changed + ' pixels differ from the end shape\'s, ' + short(tMid) + ')');
+	// device-lab-192 r1920-01 r2: the room thumbnail (room heartbeats, publish) is a capture too (a JPEG: codec noise)
+	const rMid = await shotDelta(page, midRoom, endRoom);
+	const rStart = await shotDelta(page, startRoom, endRoom);
+	h.check(rStart.changed > 120, '4b. counterfactual: the start shape\'s room thumbnail differs from the end shape\'s (' + rStart.changed + ' of ' + rStart.total + ' pixels)');
+	h.check(rMid.changed >= 0 && rMid.changed < 40, '4b. the ROOM thumbnail taken MID-PLAY is the end shape (' + rMid.changed + ' pixels differ, ' + short(rMid) + ')');
 	const sMid = await shotDelta(page, midPic.url, endPic.url);
 	const sStart = await shotDelta(page, startPic.url, endPic.url);
 	h.check(!/live canvas/.test(midPic.note), '4b. premise: the AI screenshot is the clean frame, not the live canvas (' + midPic.note.slice(0, 80) + ')');

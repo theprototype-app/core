@@ -48,6 +48,7 @@ import { playEntry } from './play/playEntry.js';
 import { publishSlot, publishedLink, openPublishExport, publishDraft } from './export/exportStores.js';
 // CL-5 (37-continuity): a zero-import leaf — the scene-change feed over autosave's dirtyPulse
 import { sceneChangeFeed } from './sceneChangeFeed.js';
+import { holdCapture } from './captureHold.js'; // 1.92 int: room thumbnails draw the saved shape mid-play
 
 // 28-A (roadmap #28, publish · play · remix): the seams below reach cycle-sensitive
 // modules — sessions is history-family, cameraBookmarks imports objectActions, playMode is
@@ -435,6 +436,8 @@ export function makeCloudApi() {
 			if (!r || !scene || !cam || r.xr?.isPresenting) return null;
 			// 60 Q5: no editor scaffolding (light helpers, reference images) in a room/publish picture
 			const mask = /** @type {any} */ (cam).layers?.mask;
+			// 1.92 int (device-lab-192 r1920-01 r2): a room/publish picture taken mid-play draws the saved shape, not the tween
+			const releaseCapture = holdCapture();
 			try {
 				/** @type {any} */ (cam).layers?.disable(HELPER_LAYER);
 				r.render(scene, cam);
@@ -449,6 +452,7 @@ export function makeCloudApi() {
 				const ctx = c.getContext('2d');
 				if (!ctx) return null;
 				ctx.drawImage(src, 0, 0, w, h);
+				releaseCapture();
 				// fix-autosave-stamp-2: the editor camera gets its helper layer back BEFORE the encode
 				// await (the picture is already in `c`), so no frame drawn meanwhile loses the helpers
 				if (/** @type {any} */ (cam).layers && mask != null) /** @type {any} */ (cam).layers.mask = mask;
@@ -457,6 +461,7 @@ export function makeCloudApi() {
 				console.warn('thumbnail capture failed', e);
 				return null;
 			} finally {
+				releaseCapture();
 				if (/** @type {any} */ (cam).layers && mask != null) /** @type {any} */ (cam).layers.mask = mask;
 			}
 		},

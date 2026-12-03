@@ -53,7 +53,7 @@
 		"delete moves it to the Explorer's Deleted bin, exactly as the person's own delete (a folder with files in it, or a delete with the bin switched off, asks the person on their screen first: call again with the confirmId); restore brings it back (list {deleted: true} shows what can come back)."
 	],
 	"show": [
-		"The first time, the person is asked ONE question on their screen for every kind this app has not been answered yet, panel (also layout, reveal, select, flow, preview) / camera / code (Always / This time / Only this / No; permissions are kept per app): call again with the confirmId; after No, do not ask again, tell them where to look instead."
+		"The first time, the person is asked ONE question on their screen for every kind this app has not been answered yet, panel (also layout, reveal, select, flow, preview, the publish fill) / camera / code (Always / This time / Only this / No; permissions are kept per app): call again with the confirmId; after No, do not ask again, tell them where to look instead."
 	],
 	"scene": [
 		"When they said nothing, leave unsaved out: they are asked on their screen (Save and open / Open without saving / Cancel) and you call again with the confirmId.",

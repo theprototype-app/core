@@ -1,5 +1,5 @@
 {
-	"recordedAt": "2026-12-02T09:26:09.730Z",
+	"recordedAt": "2026-12-03T22:25:59.907Z",
 	"settings": {
 		"Theme": {
 			"rows": [
@@ -193,10 +193,12 @@
 		},
 		"Touch tools": {
 			"rows": [
+				"Show axis and orientation chips (Separate tools)",
 				"Touch tools"
 			],
 			"sections": [
-				"Interface"
+				"Interface",
+				"Controls"
 			]
 		},
 		"Allow undocking on touch screens": {
@@ -383,6 +385,7 @@
 		"Show touch controls": {
 			"rows": [
 				"Gizmo style",
+				"Show axis and orientation chips (Separate tools)",
 				"Show helpers in Play",
 				"Show in edit",
 				"Show touch controls",
@@ -429,6 +432,7 @@
 			"rows": [
 				"Button looks",
 				"Buttons and switches",
+				"Change this device’s preferences",
 				"Fix overlaps and crossings, keeping the layout",
 				"Gestures",
 				"Layout",
@@ -448,7 +452,8 @@
 				"Interface",
 				"Accessibility",
 				"Touch controls",
-				"Shortcuts"
+				"Shortcuts",
+				"Privacy"
 			]
 		},
 		"Touch feedback": {
@@ -895,6 +900,7 @@
 				"Change the post effects",
 				"Change the scene lights",
 				"Change the sky",
+				"Change this device’s preferences",
 				"Customize buttons",
 				"Give tasks to my Assistant",
 				"Guide marks from Claude",
@@ -924,6 +930,7 @@
 				"Change the post effects",
 				"Change the scene lights",
 				"Change the sky",
+				"Change this device’s preferences",
 				"Give tasks to my Assistant",
 				"Guide marks from Claude",
 				"Move my view",
@@ -2056,6 +2063,7 @@
 				"Carry animation clips",
 				"Carry object flow",
 				"Carry shader graph",
+				"Change this device’s preferences",
 				"Checkpoint storage",
 				"Distant scatter",
 				"Double-click action",
@@ -2104,7 +2112,8 @@
 			"sections": [
 				"Interface",
 				"Scene",
-				"Export"
+				"Export",
+				"Privacy"
 			]
 		},
 		"Include VR button": {
@@ -2482,10 +2491,12 @@
 		},
 		"Session size": {
 			"rows": [
+				"Change this device’s preferences",
 				"Session size"
 			],
 			"sections": [
-				"Connection"
+				"Connection",
+				"Privacy"
 			]
 		},
 		"Signaling server": {
@@ -2578,6 +2589,7 @@
 				"Change the post effects",
 				"Change the scene lights",
 				"Change the sky",
+				"Change this device’s preferences",
 				"Cinematic view on / off (bounced light and reflections)",
 				"Edit mesh wireframe colour",
 				"Give tasks to my Assistant",
@@ -2861,6 +2873,7 @@
 				"Pinch zoom",
 				"Reverse trackpad pan",
 				"Shift+A opens the Add menu",
+				"Show axis and orientation chips (Separate tools)",
 				"Show helpers in Play",
 				"Trackpad gestures",
 				"Two-finger pan",
@@ -2880,6 +2893,7 @@
 				"Pinch zoom",
 				"Reverse trackpad pan",
 				"Shift+A opens the Add menu",
+				"Show axis and orientation chips (Separate tools)",
 				"Show helpers in Play",
 				"Trackpad gestures",
 				"Two-finger pan",
@@ -3326,6 +3340,7 @@
 				"Change the post effects",
 				"Change the scene lights",
 				"Change the sky",
+				"Change this device’s preferences",
 				"Coding agents",
 				"Give tasks to my Assistant",
 				"Guide marks from Claude",
@@ -3566,6 +3581,7 @@
 				"Pinch zoom",
 				"Reverse trackpad pan",
 				"Shift+A opens the Add menu",
+				"Show axis and orientation chips (Separate tools)",
 				"Show helpers in Play",
 				"Show viewport sidebar handles",
 				"Trackpad gestures",
@@ -3734,6 +3750,7 @@
 				"Shapes: send backward on their plane",
 				"Shapes: send to back on their plane",
 				"Shift+A opens the Add menu",
+				"Show axis and orientation chips (Separate tools)",
 				"Show helpers in Play",
 				"Show this shortcut list",
 				"Shrink the selection (faces)",
@@ -3978,6 +3995,7 @@
 				"Change the post effects",
 				"Change the scene lights",
 				"Change the sky",
+				"Change this device’s preferences",
 				"Coding agents",
 				"Give tasks to my Assistant",
 				"Guide marks from Claude",
@@ -4097,6 +4115,7 @@
 				"Change the post effects",
 				"Change the scene lights",
 				"Change the sky",
+				"Change this device’s preferences",
 				"Clear saved session",
 				"Diagnostics",
 				"Give tasks to my Assistant",
@@ -4150,6 +4169,7 @@
 				"Back to the scene's start view",
 				"Box select tool (in the UV editor)",
 				"Bridge (faces)",
+				"Change this device’s preferences",
 				"Cinematic view on / off (bounced light and reflections)",
 				"Collapse / expand the selected nodes",
 				"Command palette — search every command and setting",
@@ -4296,7 +4316,8 @@
 				"Weld the selected vertices (vertices)"
 			],
 			"sections": [
-				"Shortcuts"
+				"Shortcuts",
+				"Privacy"
 			]
 		},
 		"hotkey": {
@@ -4666,6 +4687,7 @@
 				"Change the post effects",
 				"Change the scene lights",
 				"Change the sky",
+				"Change this device’s preferences",
 				"Error reports",
 				"Give tasks to my Assistant",
 				"Guide marks from Claude",
@@ -4917,6 +4939,7 @@
 				"Change the post effects",
 				"Change the scene lights",
 				"Change the sky",
+				"Change this device’s preferences",
 				"Collapse / expand the selected nodes",
 				"Customize buttons",
 				"Dock resizes the viewport",
@@ -5000,6 +5023,7 @@
 				"Panels button",
 				"Peer hands",
 				"Phone grab handle",
+				"Show axis and orientation chips (Separate tools)",
 				"Show viewport sidebar handles",
 				"Statistics card",
 				"Theme"
@@ -5102,6 +5126,7 @@
 				"Change the post effects",
 				"Change the scene lights",
 				"Change the sky",
+				"Change this device’s preferences",
 				"Coding agents",
 				"Colocation probe",
 				"Compress textures (KTX2)",

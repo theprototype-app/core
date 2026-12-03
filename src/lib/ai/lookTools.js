@@ -2017,14 +2017,14 @@ const askerOf = (opts) => {
 
 /**
  * mcp-diorama2 (item 7, owner) — set_look {action: "quality"}: ask the person to raise THIS device's quality preset
- * (Settings ▸ Scene ▸ Performance), e.g. so the post effects show on a phone that turned them off. A card on their own
- * screen (Allow / Keep); never another person's device, never in the scene file, never sent. After Allow the card
- * offers Undo, and level "restore" puts back what it was without asking (it is undoing the agent's own change).
+ * (Settings ▸ Scene ▸ Performance), e.g. so the post effects show on a phone that turned them off. 110: asked on their
+ * own screen once per app (the preferences question, gateQuality); never another person's device, never in the scene file, never sent.
+ * Each applied change shows a notice with Undo, and level "restore" puts back what it was without asking (it is undoing the agent's own change).
  * @param {any} args @param {any} [opts] 107: who asks (the card names them)
  */
 async function setQualityTool(args, opts) {
 	// a confirm re-call ({confirmId, wait}) carries no level: the stored ask runs its own apply
-	if (args.confirmId !== undefined) return (await import('$lib/agent/confirmGate')).gateDevice('set_quality', args, { summary: '', prompt: '', apply: async () => ({}) }, callerOf(opts));
+	if (args.confirmId !== undefined) return gateQuality(args, opts, '', async () => ({}));
 	const level = String(args.level ?? args.quality ?? '');
 	if (!QUALITY_LEVELS.includes(level)) return { error: 'level: ' + QUALITY_LEVELS.join(', ') + ' (high = full quality, post effects on; restore = what it was before you asked)' };
 	const q = await import('$lib/qualityGovernor');
@@ -2044,21 +2044,27 @@ async function setQualityTool(args, opts) {
 	if (level === was) return { unchanged: true, ...(await after()) };
 	const label = level === 'auto' ? 'Auto' : level.charAt(0).toUpperCase() + level.slice(1);
 	const why = typeof args.reason === 'string' && args.reason.trim() ? ' — ' + args.reason.trim().slice(0, 120) : level === 'high' ? ' so the post effects show' : '';
-	const { gateDevice } = await import('$lib/agent/confirmGate');
-	return gateDevice('set_quality', args, {
-		summary: 'quality preset on this device: ' + label,
-		prompt: askerOf(opts) + ' wants ' + label + ' quality on this device' + why + '. It may run slower; only this screen changes.',
-		apply: async () => {
-			const before = String(get(q.qualityPreset));
-			q.qualityPreset.set(/** @type {any} */ (level));
-			qualityChange = { was: qualityChange?.was ?? before, now: level };
-			showToast('Quality preset: ' + label + ' on this device.', [{ label: 'Undo', action: () => {
-				q.qualityPreset.set(/** @type {any} */ (before));
-				qualityChange = null;
-			} }]);
-			return { updated: [{ quality: level, ok: true }], ...(await after()), was: before, undo: 'set_quality {"level": "restore"}, or the Undo on the person\'s card' };
-		}
-	}, callerOf(opts));
+	return gateQuality(args, opts, label + ' quality' + why, async () => {
+		const before = String(get(q.qualityPreset));
+		q.qualityPreset.set(/** @type {any} */ (level));
+		qualityChange = { was: qualityChange?.was ?? before, now: level };
+		showToast('Quality preset: ' + label + ' on this device.', [{ label: 'Undo', action: () => {
+			q.qualityPreset.set(/** @type {any} */ (before));
+			qualityChange = null;
+		} }]);
+		return { updated: [{ quality: level, ok: true }], ...(await after()), was: before, undo: 'set_quality {"level": "restore"}, or the Undo on the person\'s card' };
+	});
+}
+
+/**
+ * 110 (110-settings-ask): this device's quality is one of its own preferences, so set_quality asks THE ONE preferences
+ * question (showTool.gatePrefsKind, the `prefs` kind: once per app, Always / This time / No) and no card of its own. An
+ * agent's own page is its own device with nobody to ask: it applies there, as it always did.
+ * @param {any} args @param {any} opts @param {string} what the change, in words @param {() => Promise<any>} apply
+ */
+async function gateQuality(args, opts, what, apply) {
+	if ((await import('$lib/agent/agentMode.js')).agentRequested()) return args?.confirmId !== undefined ? { error: 'no question "' + String(args.confirmId).slice(0, 40) + '" is open for set_quality' } : apply();
+	return (await import('./showTool.js')).gatePrefsKind('set_quality', args, askerOf(opts), apply, opts?.owner, what);
 }
 
 /**
@@ -2077,30 +2083,25 @@ async function holdQualityTool(level, args, opts, q, after) {
 			: 'keep full quality on this device until the page reloads (no automatic lowering)';
 	const why = typeof args.reason === 'string' && args.reason.trim() ? ' — ' + args.reason.trim().slice(0, 120) : '';
 	const { showToast } = await import('../../stores/appStore.js');
-	const { gateDevice } = await import('$lib/agent/confirmGate');
-	return gateDevice('set_quality', args, {
-		summary: level === 'hold' ? 'hold the quality level on this device' : 'keep full quality on this device',
-		prompt: askerOf(opts) + ' wants to ' + what + why + '. ' + (level === 'full' ? 'It may run slower; only this screen changes.' : 'Only this screen changes.'),
-		apply: async () => {
-			if (level === 'hold') q.pinQuality();
-			else q.keepFullQuality();
-			qualityChange = { was: qualityChange?.was ?? String(get(q.qualityPreset)), now: level };
-			const undo = () => {
-				if (level === 'hold') q.unpinQuality();
-				else q.endKeepFullQuality();
-				qualityChange = null;
-			};
-			showToast(level === 'hold' ? 'Quality held at this level on this device.' : 'Full quality kept on this device until the page reloads.', [{ label: 'Undo', action: undo }]);
-			const now = /** @type {any} */ (get(q.qualityState));
-			return {
-				updated: [{ quality: level, ok: true }],
-				level: Number(now?.level) || 0,
-				...(level === 'hold' ? { held: true } : { keptFull: true }),
-				...(await after()),
-				undo: 'set_quality {"level": "restore"}, or the Undo on the person\'s card'
-			};
-		}
-	}, callerOf(opts));
+	return gateQuality(args, opts, what + why, async () => {
+		if (level === 'hold') q.pinQuality();
+		else q.keepFullQuality();
+		qualityChange = { was: qualityChange?.was ?? String(get(q.qualityPreset)), now: level };
+		const undo = () => {
+			if (level === 'hold') q.unpinQuality();
+			else q.endKeepFullQuality();
+			qualityChange = null;
+		};
+		showToast(level === 'hold' ? 'Quality held at this level on this device.' : 'Full quality kept on this device until the page reloads.', [{ label: 'Undo', action: undo }]);
+		const now = /** @type {any} */ (get(q.qualityState));
+		return {
+			updated: [{ quality: level, ok: true }],
+			level: Number(now?.level) || 0,
+			...(level === 'hold' ? { held: true } : { keptFull: true }),
+			...(await after()),
+			undo: 'set_quality {"level": "restore"}, or the Undo on the person\'s card'
+		};
+	});
 }
 
 /** @param {any} args */
@@ -2834,7 +2835,7 @@ export const LOOK_AI_TOOLS = [
 		function: {
 			name: 'set_quality',
 			description:
-				'Ask the person to change THIS device\'s quality (their Settings ▸ Scene ▸ Performance ▸ Quality preset, the quality chip\'s hold and the notice\'s Keep full quality). Use it when set_post / get_post / screenshot say shownHere false or postEffects "unavailable" with reason "quality tier": a phone turns post effects off to keep its frame rate. The person gets a card on their own screen (Allow / Keep) and answers; nothing changes until they allow, nothing changes on anyone else\'s device, nothing goes into the scene. The first call returns needsConfirm; call again with confirmId (and wait) for the answer. level: high (full quality, post effects on), medium, low (lightest, for a struggling device), auto (the device decides), hold (keep the level it is at now), full (keep full quality, no automatic lowering, until the page reloads), restore (put back what it was before you asked; no question). Suggest it out loud first: "Your phone hides the glow to stay smooth; shall I ask it for high quality?"',
+				'Ask the person to change THIS device\'s quality (their Settings ▸ Scene ▸ Performance ▸ Quality preset, the quality chip\'s hold and the notice\'s Keep full quality). Use it when set_post / get_post / screenshot say shownHere false or postEffects "unavailable" with reason "quality tier": a phone turns post effects off to keep its frame rate. The person is asked on their own screen, once per app (Always / This time / No: the same question as show {preference}); nothing changes until they allow, nothing changes on anyone else\'s device, nothing goes into the scene. The first call returns needsConfirm; call again with confirmId (and wait) for the answer. After their yes later calls just apply, each shown on their screen with Undo. level: high (full quality, post effects on), medium, low (lightest, for a struggling device), auto (the device decides), hold (keep the level it is at now), full (keep full quality, no automatic lowering, until the page reloads), restore (put back what it was before you asked; no question). Suggest it out loud first: "Your phone hides the glow to stay smooth; shall I ask it for high quality?"',
 			parameters: {
 				type: 'object',
 				properties: {

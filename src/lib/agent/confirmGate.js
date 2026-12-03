@@ -204,31 +204,6 @@ function promptHere(text, answer, no = 'Deny', more = []) {
 }
 
 /**
- * mcp-diorama2 (item 7, owner) — a change to THIS DEVICE's own settings (its quality preset), asked of the person at
- * this screen and nobody else: never relayed to the host or a peer, never applied without the answer (an agent's
- * own page has nobody to ask and is its own device, so it applies there). Same confirmId protocol as gateScenewide.
- * @param {string} tool @param {any} args @param {{summary: string, prompt: string, apply: () => Promise<any> | any}} change
- * @param {Caller} [caller] who asks (the call's own identity; absent = the running connector call, as before)
- */
-export async function gateDevice(tool, args, change, caller) {
-	if (args?.confirmId !== undefined) return gateScenewide(tool, args, change, caller);
-	if (agentRequested()) return change.apply();
-	// 107b G1: the same call while its question is open gets that question back, not a second card
-	const owner = (caller ?? probeCaller()).owner;
-	const key = askKey(tool, args) + '\ndevice\n' + String(change.prompt ?? '');
-	const already = openAskFor(key, owner);
-	if (already) return { ...pendingResult(already), reused: true };
-	/** @type {Ask} */
-	const ask = { id: questionId('d'), owner, tool, summary: cleanSummary(change.summary), status: 'pending', targets: new Set(), apply: change.apply, at: Date.now(), waiters: [], key };
-	asks.set(ask.id, ask);
-	promptHere(change.prompt, (allow) => settle(ask, allow ? 'allowed' : 'denied', allow ? undefined : 'they chose to keep this device as it is'), 'Keep');
-	return {
-		...pendingResult(ask),
-		note: 'Nothing has changed yet: this is the person\'s own device, so they were asked on their screen (Allow / Keep). Call this tool again with {"confirmId": "' + ask.id + '", "wait": 30} to get the answer.'
-	};
-}
-
-/**
  * Run a scene-wide change through the question.
  * @param {string} tool @param {any} args the call's args (`confirmId`, `wait` are read here)
  * @param {{summary: string, apply: () => Promise<any> | any}} change `apply` runs at most once

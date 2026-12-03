@@ -13,7 +13,7 @@
 //  part 2: 27 callsBySource, 24 sound upload + pack sounds, 22 terrain peak + paintBy, 23 scatter circles + id,
 //      25 front axis, 28 list_scene by touches, 26 screenshot view camera / hud / avatars, 21 confirm status
 //  10  the Oppo N6, folded 390x896 and unfolded 770x850 @2.9: post drawn or the reason named; set_quality's card
-//      on the person's own screen (Allow), then restore
+//      on the person's own screen (110: the one preferences question, This time), then restore
 // Run: e2e-slot --dev <tree> 5971 -- node tests/e2e/agent-diorama2.test.cjs
 const path = require('path');
 const fs = require('fs');
@@ -147,10 +147,11 @@ async function phone(browser, name, viewport, askQuality) {
 	);
 	if (askQuality) {
 		const asked = await P.page.evaluate(async () => (await import('/src/lib/ai/lookTools.js')).lookTool('set_quality', { level: 'high' }));
-		h.check(asked.needsConfirm === true && /^d/.test(String(asked.confirmId)), '10. ' + name + ': set_quality asks on the person\'s own screen: ' + short(asked));
-		await answer(P.page, /quality on this device/, 'Allow');
+		// 110 (110-settings-ask): quality asks the one preferences question (a person's question, id p…), answered This time
+		h.check(asked.needsConfirm === true && /^p/.test(String(asked.confirmId)), '10. ' + name + ': set_quality asks on the person\'s own screen: ' + short(asked));
+		await answer(P.page, /change this device's preferences/, 'This time');
 		const done = await P.page.evaluate(async (id) => (await import('/src/lib/ai/lookTools.js')).lookTool('set_quality', { confirmId: id, wait: 15 }), asked.confirmId);
-		h.check(done.quality === 'high' && done.updated?.[0]?.ok === true, '10. ' + name + ': Allow applied High on this device: ' + short(done));
+		h.check(done.quality === 'high' && done.updated?.[0]?.ok === true, '10. ' + name + ': This time applied High on this device: ' + short(done));
 		const back = await P.page.evaluate(async () => (await import('/src/lib/ai/lookTools.js')).lookTool('set_quality', { level: 'restore' }));
 		h.check(back.restored === true && back.quality === done.was, '10. ' + name + ': restore puts the preset back (' + back.quality + ')');
 	}

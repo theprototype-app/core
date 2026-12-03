@@ -3,7 +3,7 @@
 // The agent acts for the person whose tab this is (the connector, the in-app assistant). Some of
 // what it may do for them needs their say first: a folder with files in it going to Deleted, a
 // delete with the bin switched off (gone for good), opening another scene over unsaved work. The
-// shape is the confirm gate's (agent/confirmGate.js gateDevice), with the buttons the question
+// shape is the confirm gate's (agent/confirmGate.js gateScenewide), with the buttons the question
 // needs rather than Allow / Deny:
 //
 //   first call           nothing changes; a card in THIS tab asks; the tool answers

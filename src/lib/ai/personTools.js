@@ -55,6 +55,7 @@ const SHOW_DESCRIPTION =
 	'publish = the Publish form, prepared, never sent: state "check" reads the publish check (what a visitor would trip over, each problem with the fix the person can press; bundle: true also measures the size; reads only, asks nothing); ' +
 	'default = type title, summary and tags (up to 6) into the Publish form and open Publish / Export on the Publish tab (asked as a panel change the first time; its Publish button waits 1.5 s after your fill); a field the person typed in is kept; visibility, licence and contest entry stay theirs. ' +
 	'You cannot publish, update or unpublish anything, and no tool can: those are the person\'s presses in the tab (Unpublish too). Refused in the app with no publishing, while playing, spectating, in VR or view-only. ' +
+	'preference = one of this device\'s own preferences, by name: quality, controls (trackpad, gamepad, pen, node editor mouse), gizmo_style, gizmo_size and layout rows. No name (or a group: controls, gizmo, layout) lists them with their values; name + value changes one (its own question, once per app; a line with Back each time; the answer carries changed). Only the listed rows: privacy, safety, sign-in, account, AI keys, connection, sharing and payment are never changed, and the Settings dialog is never opened or read. ' +
 	'back = undo what the last show changed. ' +
 	'guide_marks = point at things on their screen the way the docs do, instead of a screenshot: marks [{kind: arrow | ring | number | label, one anchor: object (uuid) | at ([x, y, z]) | screen ([x, y], 0..1 of the view) | control (an id from a ui_tree read on this page), n (badge number), text}], at most 12, text plain words of at most 80 characters; numbered steps show all at once, current = the step drawn stronger (call again to move on). ' +
 	'They follow their object as the view moves, an edge arrow points at one off screen; gone after clear_after_s (default 20, at most 120), when the person presses Clear or Esc, or on clear_guide_marks; a new call replaces them. Also in Play. ' +
@@ -118,7 +119,7 @@ export const PERSON_AI_TOOLS = [
 			parameters: {
 				type: 'object',
 				properties: {
-					action: { type: 'string', enum: ['panels', 'panel', 'layout', 'arrange', 'camera', 'code', 'reveal', 'select', 'flow', 'preview', 'publish', 'guide_marks', 'clear_guide_marks', 'back', 'view'], description: 'what to show (panels = the list, reads only; publish = the Publish form prepared, the person presses Publish)' },
+					action: { type: 'string', enum: ['panels', 'panel', 'layout', 'arrange', 'camera', 'code', 'reveal', 'select', 'flow', 'preview', 'publish', 'guide_marks', 'clear_guide_marks', 'back', 'view', 'preference'], description: 'what to show (panels = the list, reads only; publish = the Publish form prepared, the person presses Publish)' },
 					name: { type: 'string', description: 'panel: a panel title from panels (Animation, UV editor, Profiler, ...) or Dock / Left sidebar / Right sidebar; layout: the layout name; view: a saved view\'s name' },
 					state: {
 						type: 'string',
@@ -133,6 +134,7 @@ export const PERSON_AI_TOOLS = [
 					summary: { type: 'string', description: 'publish: one or two sentences, at most 300 characters' },
 					tags: { type: 'array', items: { type: 'string' }, maxItems: 6, description: 'publish: up to 6 tags' },
 					bundle: { type: 'boolean', description: 'publish: true also measures the bundle against the publish size limit (slower)' },
+					value: { description: 'preference: the new value' },
 					pane: { type: 'string', description: 'panel collapse / expand: one of the panel\'s own sidebars (panels lists paneNames: tree, files, tools, ...)' },
 					moves: { type: 'array', items: { type: 'object' }, description: 'arrange: the steps, in order (at most 12)' },
 					section: { type: 'string', description: 'Inspector / Configure Scene: a section name ("Fog", "Physics") or "Section:row"' },

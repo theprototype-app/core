@@ -1,0 +1,117 @@
+// Roadmap 110 (lane 110-settings-ask) — `show {action: "preference"}`: THIS DEVICE'S OWN PREFERENCES, changed for the
+// person in THEIR tab. The live half of prefsCore.js (the allow-list): each row is bound here to its own store, by
+// hand, so no call can reach a store that is not written in this file. Rides showTool's lazy chunk (showTool.js
+// imports it statically: no new build file). The question is asked in ONE place, showTool.gatePrefsKind, handed in
+// as `ctx.gate`.
+//
+//   show {action: "preference"}                        the list: {count, summary, items, more}; name = a group filters
+//   show {action: "preference", name}                  one row (its value once the person has allowed changes)
+//   show {action: "preference", name, value}           change it: asked once per app, then a line with Undo each time
+//
+// Never the Settings dialog (it stays unopened and unread), never another person's device, never a row that is not in
+// PREFS: privacy, safety, consent, sign-in, account, AI keys, connection, sharing and payment are refused by name.
+
+import { get } from 'svelte/store';
+import { enableShiftAdd, noteDoubleClickToOpen } from '../../stores/appStore';
+import { trackpadMode, panEnabled, reversePan, pinchZoomEnabled } from '../trackpadNav';
+import { penOnlyDraws } from '../penInput';
+import { gamepadPrefs, setGamepadPrefs } from '../gamepadPrefs';
+import { flowMouseBindings } from '../flowPrefs';
+import { gizmoStyle, gizmoSize } from '../gizmo/gizmoPrefs';
+import { sidebarHandlesMode, sidebarHandlesDim } from '../sidebarHandles';
+import { panelsButtonMode } from '../panelsButton';
+import { undockButtonMode } from '../bottomDock';
+import { qualityPreset } from '../qualityGovernor';
+import { PREFS, findPref, prefGroup, neverSurface, prefValue, saidValue, prefItem, prefsList, prefChanged, PREFS_NEVER_NOTE } from './prefsCore.js';
+
+/** @param {import('svelte/store').Writable<any>} store */
+const ofStore = (store) => ({ read: () => get(store), write: (/** @type {any} */ v) => store.set(v) });
+/** @param {'enabled' | 'swapSticks' | 'invertY' | 'deadzone' | 'lookSensitivity'} key */
+const ofGamepad = (key) => ({ read: () => /** @type {any} */ (get(gamepadPrefs))[key], write: (/** @type {any} */ v) => setGamepadPrefs({ [key]: v }) });
+
+/** every row's own store (a unit test keeps these names equal to PREFS) @type {Record<string, {read: () => any, write: (v: any) => void}>} */
+export const PREF_BINDINGS = {
+	quality: ofStore(qualityPreset),
+	shift_add_menu: ofStore(enableShiftAdd),
+	note_double_click: ofStore(noteDoubleClickToOpen),
+	trackpad_gestures: ofStore(trackpadMode),
+	two_finger_pan: ofStore(panEnabled),
+	reverse_trackpad_pan: ofStore(reversePan),
+	pinch_zoom: ofStore(pinchZoomEnabled),
+	pen_only_draws: ofStore(penOnlyDraws),
+	gamepad: ofGamepad('enabled'),
+	swap_sticks: ofGamepad('swapSticks'),
+	invert_look_y: ofGamepad('invertY'),
+	stick_deadzone: ofGamepad('deadzone'),
+	look_sensitivity: ofGamepad('lookSensitivity'),
+	node_editor_mouse: ofStore(flowMouseBindings),
+	gizmo_style: ofStore(gizmoStyle),
+	gizmo_size: ofStore(gizmoSize),
+	sidebar_handles: ofStore(sidebarHandlesMode),
+	sidebar_handles_dim: ofStore(sidebarHandlesDim),
+	panels_button: ofStore(panelsButtonMode),
+	undock_button: ofStore(undockButtonMode)
+};
+
+/** the stored value of one row now @param {import('./prefsCore.js').Pref} row */
+const readRow = (row) => PREF_BINDINGS[row.name].read();
+const same = (/** @type {any} */ a, /** @type {any} */ b) => (typeof a === 'number' && typeof b === 'number' ? Math.abs(a - b) < 0.005 : a === b);
+const names = () => PREFS.map((p) => p.name).join(', ');
+
+/**
+ * @typedef {object} PrefsCtx what showTool hands over (its own helpers: this file imports nothing of show's)
+ * @property {string} by who asks, as the person's lines name it
+ * @property {string} [owner] the call's own identity (its question's owner)
+ * @property {(msg: string, extra?: any) => any} fail
+ * @property {(text: string) => void} line the line the person sees, with Back
+ * @property {(label: string, undo: () => string) => void} push show's Back stack
+ * @property {() => string | null} busy why the person's hands are busy, or null
+ * @property {boolean} mayRead this app holds the person's answer for preferences (values are shown only then)
+ * @property {(tool: string, args: any, by: string, run: () => Promise<any>, owner?: string, what?: string) => Promise<any>} gate the ONE question
+ */
+
+/** @param {any} a the call's arguments @param {PrefsCtx} ctx @returns {Promise<any>} */
+export async function preferenceAction(a, ctx) {
+	const asked = String(a?.name ?? '').trim();
+	const confirming = a?.confirmId !== undefined && a?.confirmId !== null && a?.confirmId !== '';
+	// a confirm re-call reads its own question's answer: the stored change runs (at most once), whatever else the call carries
+	if (confirming) return ctx.gate('show', a, ctx.by, async () => ({}), ctx.owner);
+	const group = prefGroup(asked);
+	// the list reads: no question, no pacing. Values only once the person has allowed this app to change them
+	if (!asked || group) return { ...prefsList(group, ctx.mayRead ? readRow : undefined), note: 'Change one: show {"action": "preference", "name": "<name>", "value": <value>}. The person is asked once.' };
+	const row = findPref(asked);
+	if (!row) {
+		const surface = neverSurface(asked);
+		if (surface) return ctx.fail('"' + asked.slice(0, 60) + '" belongs to ' + surface + ': an app never changes it, not even with a question. The person changes it themselves in Settings.', { refused: true, never: true, surface });
+		return ctx.fail('no preference "' + asked.slice(0, 60) + '" that an app can change: nothing changed. Names: ' + names() + '. ' + PREFS_NEVER_NOTE, { refused: true, preferences: PREFS.map((p) => p.name) });
+	}
+	if (a.value === undefined) return { preference: prefItem(row, ctx.mayRead ? saidValue(row, readRow(row)) : undefined), where: row.where };
+	const parsed = prefValue(row, a.value);
+	if (!parsed.ok) return ctx.fail(row.name + ' ' + parsed.error, { preference: prefItem(row) });
+	if (ctx.mayRead && same(readRow(row), parsed.value)) return { unchanged: true, preference: row.name, value: parsed.said, where: row.where };
+	const busy = ctx.busy();
+	if (busy) return ctx.fail(busy + ': a preference waits until they stop (try again in a moment)', { busy: true, retryAfter: 3 });
+	const run = async () => {
+		const before = readRow(row);
+		const was = saidValue(row, before);
+		if (same(before, parsed.value)) return { unchanged: true, preference: row.name, value: parsed.said, where: row.where };
+		PREF_BINDINGS[row.name].write(parsed.value);
+		const now = readRow(row);
+		if (!same(now, parsed.value)) return ctx.fail(row.label + ' did not take the value: nothing changed', { preference: row.name, value: saidValue(row, now) });
+		ctx.push('set ' + row.label + ' to ' + String(parsed.said), () => {
+			PREF_BINDINGS[row.name].write(before);
+			return 'put ' + row.label + ' back to ' + String(was);
+		});
+		ctx.line(ctx.by + ' set ' + row.label + ' to ' + String(parsed.said) + ' on this device');
+		return {
+			preference: row.name,
+			value: parsed.said,
+			was,
+			where: row.where,
+			changed: prefChanged(row, was, parsed.said),
+			undo: 'show {"action": "back"}, or the Back on the person\'s line',
+			note: 'Only this device: nothing in the scene changed and nothing was sent.'
+		};
+	};
+	return ctx.gate('show', a, ctx.by, run, ctx.owner, row.label + ': ' + String(parsed.said));
+}

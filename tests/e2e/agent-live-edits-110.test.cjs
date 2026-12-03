@@ -122,7 +122,7 @@ h.run(async () => {
 	const fromStart = await h.frameDelta(page, before, t1);
 	h.check(fromStart.changed > 0, '1. and it is already off the start shape (' + fromStart.changed + ')');
 
-	console.log('\n=== 2. pause (the AI), Slower / Play / Skip (the person) ===');
+	console.log('\n=== 2. pause (the AI), Slower / Play / jump to the end (the person) ===');
 	const r2 = await call('edit_mesh', { object: headId, play: 'pause' });
 	h.check(r2?.play?.state === 'paused', '2. play: "pause" answers paused (' + short(r2?.play) + ')');
 	await sleep(300);

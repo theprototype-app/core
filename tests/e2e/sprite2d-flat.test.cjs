@@ -186,16 +186,24 @@ h.run(async () => {
 	h.check(v2.ortho && v2.rotate === false && Math.abs(v2.pos[2] - v0.pos[2]) < 1e-6, '4.3 nothing rotated or tilted');
 
 	// ---- 5 the Preview pill ---------------------------------------------------------------------
-	const pill = await A.page.evaluate(() => !!document.querySelector('#cinematic-toggle'));
+	// 1.92 test-health (claude:9 ruling 3 Dec): the Preview pill is a DESKTOP offer, and A is a touch page
+	// (= a tablet), so on A the section could never run on any slot. It runs on its own NON-touch page P
+	// with the same template; it still needs hardware WebGPU (no pill = SECTION NOT RUN, named).
+	const P = await h.setupPage(browser, 'P');
+	await P.page.evaluate(() => import('/src/lib/sprite2d/template2d.js').then((m) => m.open2dTemplate()));
+	await h.eventually(() => state(P.page), (r) => r.on && !!r.view?.active, '5.0 premise: a non-touch page opened the flat view', 90000);
+	const pill = await P.page.evaluate(() => !!document.querySelector('#cinematic-toggle'));
 	if (pill) {
-		await A.page.click('#cinematic-toggle');
-		await A.page.waitForTimeout(2500);
-		const mode = await A.page.evaluate(() => document.querySelector('#cinematic-switch')?.getAttribute('data-mode'));
+		await P.page.click('#cinematic-toggle');
+		await P.page.waitForTimeout(2500);
+		const mode = await P.page.evaluate(() => document.querySelector('#cinematic-switch')?.getAttribute('data-mode'));
 		h.check(mode === 'on' || mode === 'entering' || mode === 'fallback', `5.1 the Preview pill answers in the flat view (${mode})`);
-		await A.page.click('#cinematic-toggle').catch(() => {});
-		await A.page.waitForTimeout(1500);
-		h.check((await state(A.page)).view?.active, '5.2 ...and the flat view is still there after it');
-	} else h.sectionNotRun('5 the Preview pill', 'gpu', 'the Preview pill is not offered on this machine (no hardware WebGPU)');
+		await P.page.click('#cinematic-toggle').catch(() => {});
+		await P.page.waitForTimeout(1500);
+		h.check((await state(P.page)).view?.active, '5.2 ...and the flat view is still there after it');
+	} else h.sectionNotRun('5 the Preview pill', 'gpu', 'the Preview pill is not offered on this machine (no hardware WebGPU; the page is non-touch)');
+	await P.page.close().catch(() => {});
+
 
 	// ---- 6 Back to 3D ---------------------------------------------------------------------------
 	await A.page.click('#tool2d-back3d');

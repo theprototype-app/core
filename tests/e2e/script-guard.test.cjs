@@ -71,12 +71,29 @@ h.run(async () => {
 	// ---- 1. a runaway loop reports instead of hanging ----------------------------------
 	const uuid = await makeBox(A);
 	h.check(!!uuid, `premise: an object for the script to target (${uuid})`);
+	// 1.92 test-health: the script engine (and, since boot-diet-191, its guest sources) loads lazily on the
+	// first script; on a starved CI runner's dev server that load alone ate the row's 15 s (badge null, 4
+	// frames in 3 s). Load it first as a timed premise, so the 15 s below measure the loop guard only.
+	const engineMs = await A.page
+		.waitForFunction(() => !!window.__stores?.sandbox, null, { timeout: 60000 })
+		.then(() =>
+			A.page.evaluate(async () => {
+				const t0 = performance.now();
+				await window.__stores.sandbox.loadSandbox();
+				return window.__stores.sandbox.sandboxReady() ? Math.round(performance.now() - t0) : -1;
+			})
+		)
+		.catch((e) => String(e).slice(0, 120));
+	h.check(typeof engineMs === 'number' && engineMs >= 0, `premise: the script engine is loaded before the runaway is added (${engineMs} ms)`);
 	await addScript(A, 'runaway', 'while (true) { object.position.x += 0.001; }', uuid);
 
 	await h.eventually(
 		() => badge(A, 'runaway'),
-		(b) => !!b && /loop limit/i.test(String(b)),
-		'a while(true) node reports the loop limit instead of freezing',
+		// 1.92 test-health: two guards stop a runaway: the 1e6-iteration loop limit, or (first, on a slow CPU) the
+		// engine's 250 ms entry deadline, which pauses the node with 'paused: too slow' (scriptRuntime 69 T1). Both are
+		// "stopped and told"; which one fires depends on the machine (8x throttle on the Deck = the deadline).
+		(b) => !!b && /loop limit|paused: too slow/i.test(String(b)),
+		'a while(true) node is stopped with a badge (loop limit, or the 250 ms deadline on a slow CPU) instead of freezing',
 		15000
 	);
 

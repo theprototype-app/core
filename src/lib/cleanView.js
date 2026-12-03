@@ -28,6 +28,7 @@ import { HELPER_LAYER, withMarkersHidden } from './helperLayer';
 import { ENV_ROOT } from './environment';
 import { moduleGroupList } from './moduleContent';
 import { MODULE_WORLD_ROOT } from './moduleWorld';
+import { asCapture } from './captureHold.js'; // 1.92 int (#820 L3): a thumbnail draws the saved shape, not a play's tween
 
 /** scene-root content that is not the objects group: names a game draws */
 // ('kit-entities' = kit/entityApp's KIT_ENTITY_GROUP, spelled out: that module is the kit runtime, not a leaf)
@@ -94,7 +95,7 @@ export function withCleanView(scene, camera, fn) {
 	const helperLayerOn = !!layers?.isEnabled?.(HELPER_LAYER);
 	if (helperLayerOn) layers.disable(HELPER_LAYER);
 	try {
-		return withMarkersHidden(fn);
+		return asCapture(() => withMarkersHidden(fn));
 	} finally {
 		if (helperLayerOn) layers.enable(HELPER_LAYER);
 		for (const { node, visible } of hidden) node.visible = visible;

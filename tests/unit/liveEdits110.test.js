@@ -391,4 +391,45 @@ describe('110-live-edits-fix: the limits on a play', () => {
 		expect(player.idleEnds(player.controlPlayState(s, 'resume'), 1, 1e12)).toBe(false);
 		vi.unstubAllGlobals();
 	});
+
+	it('L3 (1.92 int): a capture (thumbnail, AI screenshot) draws the saved shape; an ordinary render draws the tween', async () => {
+		const { globalScene } = await import('../../src/stores/sceneStore');
+		const { asCapture, holdCapture, captureHeld } = await import('../../src/lib/captureHold.js');
+		const scene = new THREE.Scene();
+		scene.add(group);
+		globalScene.set(scene);
+		try {
+			const m = fakeMesh('Capture');
+			const real = m.geometry;
+			expect(player.startEditPlay(m, sheetFrames(4), o({ seconds: 60 })).state).toBe('playing');
+			// an ordinary render: the tween is drawn, the real mesh comes back after it
+			scene.onBeforeRender();
+			expect(m.geometry).not.toBe(real);
+			scene.onAfterRender();
+			expect(m.geometry).toBe(real);
+			// a capture: the real mesh (= the end shape) is what renders
+			const seen = asCapture(() => {
+				scene.onBeforeRender();
+				const g = m.geometry;
+				scene.onAfterRender();
+				return g;
+			});
+			expect(seen).toBe(real);
+			expect(captureHeld()).toBe(false);
+			// a release runs once: a double release cannot free another capture's hold
+			const a = holdCapture();
+			const b = holdCapture();
+			a();
+			a();
+			expect(captureHeld()).toBe(true);
+			b();
+			expect(captureHeld()).toBe(false);
+			// the hold ends with an error inside the render too
+			expect(() => asCapture(() => { throw new Error('render failed'); })).toThrow('render failed');
+			expect(captureHeld()).toBe(false);
+		} finally {
+			stopAll();
+			globalScene.set(null);
+		}
+	});
 });

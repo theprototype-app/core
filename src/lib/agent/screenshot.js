@@ -28,6 +28,7 @@ import { planSuggest, candidateViews, scoreView, rankViews, suggestAnswer, clipp
 import { noteAgentView } from '$lib/agentLog';
 import { createRenderTarget, readPixelsSync } from '../render/renderTargets.js'; // 101 F3: the one factory
 import { addRigOverlay } from './screenshotRig.js'; // 96 R4: bones / weights, drawn into this one shot
+import { holdCapture } from '../captureHold.js'; // 1.92 int (#820 L3)
 
 /** supersampling factor (the target is not multisampled: an MSAA target reads back as zeros) */
 const SUPERSAMPLE = 2;
@@ -654,6 +655,8 @@ export async function takeScreenshot(opts = {}, deps = {}) {
 		}
 	}
 	const hideNow = () => {
+		// 1.92 int (#820 L3): the picture is the saved shape, never a live edit's tween (released with the helpers)
+		const releaseCapture = holdCapture();
 		const restoreHelpers = hideHelpers(scene, renderer, !!opts.grid, {
 			people,
 			also: [...(through ? [through] : []), ...(catcher ? [catcher] : [])],
@@ -682,6 +685,7 @@ export async function takeScreenshot(opts = {}, deps = {}) {
 				for (const mesh of drawn) mesh.layers.disable(0);
 			} finally {
 				restoreHelpers();
+				releaseCapture();
 			}
 		};
 	};

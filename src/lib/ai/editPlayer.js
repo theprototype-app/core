@@ -16,6 +16,7 @@ import { get } from 'svelte/store';
 import { globalScene } from '../../stores/sceneStore.js';
 import { renderPaused } from '../overloadGuard.js';
 import { qualityState } from '../qualityGovernor.js';
+import { captureHeld } from '../captureHold.js';
 
 /** the words that steer a play (edit_mesh {play: word}) */
 export const PLAY_WORDS = ['pause', 'resume', 'slower', 'faster', 'step', 'skip', 'replay', 'stop'];
@@ -198,6 +199,8 @@ export function geometryFrame(g) {
 
 function beforeRender(/** @type {any[]} */ ...args) {
 	prevBefore?.(...args);
+	// 1.92 int (#820 L3): a capture (thumbnail, AI screenshot) draws the real mesh = the end shape
+	if (captureHeld()) return;
 	for (const p of plays.values()) {
 		if (p.object.geometry !== p.real) continue;
 		p.object.geometry = p.show;

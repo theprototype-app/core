@@ -15,8 +15,9 @@
 	// plane in the orientation in force (faces.js lockHit) and draws a long line through the object for an
 	// axis; the same chip again = free, which is the default. Seated like the chip: next to it, on a spot
 	// that shows the viewport, else not drawn.
-	import { gizmoOrientation, gizmoChipAt, gizmoFace, gizmoFacePicking, gizmoFrameTurning, gizmoAxisLock, AXIS_LOCKS, ORIENTATION_LABEL, gizmoReadoutOn } from '$lib/gizmo/gizmoOrientation.js';
-	import { activeGizmoStyle } from '$lib/gizmo/gizmoPrefs.js';
+	import { gizmoOrientation, gizmoChipAt, gizmoFace, gizmoFacePicking, gizmoFrameTurning, gizmoAxisLock, AXIS_LOCKS, ORIENTATION_LABEL, gizmoReadoutOn, chipDockY } from '$lib/gizmo/gizmoOrientation.js';
+	import { activeGizmoStyle, gizmoChips } from '$lib/gizmo/gizmoPrefs.js';
+	import { coarsePointer } from '$lib/inputDevice.js';
 	import { get } from 'svelte/store';
 	import { TControls, transformMode } from '../../stores/sceneStore';
 	import { chooseOrientation, startGizmoFacePick, cancelGizmoFacePick, toggleFrameTurning, resetCustomFrame } from '$lib/gizmo/orientationActions.js';
@@ -66,13 +67,23 @@
 		}
 		return true;
 	}
+	// 1.92 C7 (owner pictures 5 + addendum 3): the chips mode of the style in force. 'off' = no chip (a non-World frame
+	// keeps a tiny tag by the gizmo's centre); 'compact' = one pill that reads the state, a tap on its lock half opens the
+	// full row in place, a pick or a tap outside folds it; 'open' = the full row always
+	const chipsMode = $derived($gizmoChips);
+	let unfolded = $state(false);
+	const rowWanted = $derived(chipsMode === 'open' || (chipsMode === 'compact' && unfolded));
+	/** on a coarse pointer the chips sit at ONE fixed spot above the bottom bar (chipDockY), never on the object */
+	const coarse = coarsePointer();
+	/** the dock's centre y (coarse pointer), asked again with the layout @type {number | null} */
+	let dockY = null;
 	/** where the row sits from the chip (px down; 0 = no row). A plain mirror: the effect that seats the chip
 	 * writes `rowSpot` and must not also read it */
 	let rowDy = 0;
 	/** next to the chip: further out on its own side (below / above), else under or over it
 	 * @param {{x: number, y: number} | null} chip @param {boolean} ask read the layout for a free spot now */
 	function seatRow(chip, ask) {
-		if (!chip || $activeGizmoStyle !== 'C') {
+		if (!chip || !rowWanted) {
 			rowDy = 0;
 			rowSpot = null;
 			return;
@@ -89,18 +100,28 @@
 		}
 		rowSpot = rowDy ? { x, y: chip.y + rowDy } : null;
 	}
-	// 1.91 (owner report 2 Dec, B2; claude:9): a lock the person cannot SEE never acts. Another gizmo style
-	// clears it at once; a row that stays hidden (no free side, the gizmo off screen, Play, no selection) clears
-	// it after a short grace, so the hide during a handle drag and a one-frame reseat keep it
+	// 1.91 (owner report 2 Dec, B2; claude:9): a lock the person cannot SEE never acts. A style change clears it at once
+	// (1.92: whatever the style; each style has its own chips mode), and so does 'off'; a lock that stays unseen (no
+	// free side, the gizmo off screen, Play, no selection) clears after a short grace, so the hide during a handle
+	// drag and a one-frame reseat keep it. Seen = the open row, or the compact pill (it reads 'Local · Z')
+	const lockShown = $derived(!!rowSpot || (!!spot && chipsMode === 'compact'));
+	let lastStyle = get(activeGizmoStyle);
 	$effect(() => {
-		if ($activeGizmoStyle !== 'C' && $gizmoAxisLock) gizmoAxisLock.set(null);
+		const style = $activeGizmoStyle;
+		if (style === lastStyle) return;
+		lastStyle = style;
+		unfolded = false;
+		if (get(gizmoAxisLock)) gizmoAxisLock.set(null);
 	});
 	$effect(() => {
-		if (rowSpot || !$gizmoAxisLock) return;
+		if (chipsMode === 'off' && $gizmoAxisLock) gizmoAxisLock.set(null);
+	});
+	$effect(() => {
+		if (lockShown || !$gizmoAxisLock) return;
 		/** @type {any} */
 		let timer;
 		const check = () => {
-			if (rowSpot || !get(gizmoAxisLock)) return;
+			if (lockShown || !get(gizmoAxisLock)) return;
 			if (/** @type {any} */ (get(TControls))?.dragging || get(gizmoReadoutOn)) timer = setTimeout(check, 300);
 			else gizmoAxisLock.set(null);
 		};
@@ -110,7 +131,19 @@
 	/** @param {string} axis */
 	function pickAxis(axis) {
 		gizmoAxisLock.set($gizmoAxisLock === axis ? null : /** @type {any} */ (axis));
+		unfolded = false; // compact: a pick folds the row back into the pill
 	}
+	// compact: a tap anywhere outside the open row and the pill folds it back
+	$effect(() => {
+		if (!unfolded) return;
+		/** @param {PointerEvent} e */
+		const away = (e) => {
+			const t = /** @type {Element | null} */ (e.target);
+			if (!t?.closest?.('#gizmo-axis-chips, #gizmo-chip-pill')) unfolded = false;
+		};
+		document.addEventListener('pointerdown', away, true);
+		return () => document.removeEventListener('pointerdown', away, true);
+	});
 	/** is the chip seated? A plain mirror of `spot`: the effect below writes `spot` and must not also read it */
 	let seated = false;
 	/** @param {{x: number, y: number} | null} next */
@@ -122,8 +155,22 @@
 	let rowAsk = false;
 	/** @param {{x: number, y: number, reach: number} | null} at @param {boolean} ask read the layout for a free side now */
 	function seat(at, ask) {
-		if (!at) {
+		if (!at || chipsMode === 'off') {
 			if (seated) put(null);
+			return;
+		}
+		if (coarse) {
+			// the dock: the pill alone (44 px), or the orientation chip over the row (2 x 44 px)
+			const open = rowWanted;
+			if (ask || dockY == null || !seated) dockY = chipDockY(open ? ROW.w : 200, open ? 92 : 44);
+			if (dockY == null) {
+				if (seated) put(null);
+				return;
+			}
+			const x = Math.round(window.innerWidth / 2);
+			seated = true;
+			spot = { x, y: open ? dockY - 23 : dockY };
+			rowSpot = open ? { x, y: dockY + 23 } : null;
 			return;
 		}
 		rowAsk = ask || !seated;
@@ -141,12 +188,15 @@
 	// the chip follows the gizmo every frame it moves; which side is free is asked a few times a second (it
 	// reads layout), and again on a slow timer for chrome that arrives while the gizmo stands still (a toast)
 	$effect(() => {
+		void rowWanted;
 		seat($gizmoChipAt, performance.now() - pickedAt > 250);
 	});
 	$effect(() => {
 		const timer = setInterval(() => seat($gizmoChipAt, true), 700);
 		return () => clearInterval(timer);
 	});
+	/** the lock as the pill shows it @param {string | null} lock */
+	const lockTint = (lock) => (lock && lock.length === 1 ? lock.toLowerCase() : '');
 
 	// 1.92 C3: on the puck, Resize goes along the object's own axes whatever the orientation, and the chip says so
 	const resizeLocal = $derived($activeGizmoStyle === 'C' && $transformMode === 'scale' && $gizmoOrientation === 'world');
@@ -186,28 +236,44 @@
 </script>
 
 {#if spot}
-	<button
-		type="button"
-		id="gizmo-orient-chip"
-		class="gizmo-orient-chip"
-		class:gizmo-orient-armed={armed}
-		style:left={spot.x + 'px'}
-		style:top={spot.y + 'px'}
-		aria-haspopup="menu"
-		aria-expanded={!!menu}
-		aria-label={'Gizmo orientation: ' + label}
-		title={'Gizmo orientation: ' + label}
-		data-orientation={$gizmoOrientation}
-		onclick={open}
-	>
-		<span class="gizmo-orient-face">
-			<Icon name="move-3d" size={16} aria-hidden="true" />
-			<span>{$gizmoFacePicking ? 'Pick a face' : $gizmoFrameTurning ? 'Turning' : label}</span>
-		</span>
-	</button>
+	<div id="gizmo-chip-pill" class="gizmo-chip-pill" style:left={spot.x + 'px'} style:top={spot.y + 'px'} data-chips={chipsMode}>
+		<button
+			type="button"
+			id="gizmo-orient-chip"
+			class="gizmo-orient-chip"
+			class:gizmo-orient-armed={armed}
+			aria-haspopup="menu"
+			aria-expanded={!!menu}
+			aria-label={'Gizmo orientation: ' + label}
+			title={'Gizmo orientation: ' + label}
+			data-orientation={$gizmoOrientation}
+			onclick={open}
+		>
+			<span class="gizmo-orient-face">
+				<Icon name="move-3d" size={16} aria-hidden="true" />
+				<span>{$gizmoFacePicking ? 'Pick a face' : $gizmoFrameTurning ? 'Turning' : label}</span>
+			</span>
+		</button>
+		{#if chipsMode === 'compact' && !rowSpot}
+			<button
+				type="button"
+				id="gizmo-lock-pill"
+				class="gizmo-orient-chip"
+				aria-expanded="false"
+				aria-label={$gizmoAxisLock ? 'Axis lock ' + $gizmoAxisLock + ': show the axis chips' : 'No axis lock: show the axis chips'}
+				title={$gizmoAxisLock ? 'Held to ' + $gizmoAxisLock + ' (tap for the axis chips)' : 'Hold to an axis'}
+				data-lock={$gizmoAxisLock ?? ''}
+				onclick={() => (unfolded = true)}
+			>
+				<span class="gizmo-orient-face gizmo-lock-face">
+					{#if $gizmoAxisLock}<span class="gizmo-axis-letter" data-tint={lockTint($gizmoAxisLock)}>{$gizmoAxisLock}</span>{:else}Axis{/if}
+				</span>
+			</button>
+		{/if}
+	</div>
 {/if}
 {#if spot && rowSpot}
-	<div id="gizmo-axis-chips" class="gizmo-axis-row" role="toolbar" aria-label="Hold the puck to an axis" style:left={rowSpot.x + 'px'} style:top={rowSpot.y + 'px'}>
+	<div id="gizmo-axis-chips" class="gizmo-axis-row" role="toolbar" aria-label="Hold the gizmo to an axis" style:left={rowSpot.x + 'px'} style:top={rowSpot.y + 'px'}>
 		{#each AXIS_LOCKS as axis (axis)}
 			<button
 				type="button"
@@ -215,7 +281,7 @@
 				class:gizmo-axis-plane={axis.length === 2}
 				data-axis={axis}
 				aria-pressed={$gizmoAxisLock === axis}
-				title={$gizmoAxisLock === axis ? 'Free drag again' : axis.length === 1 ? 'Hold the puck to the ' + axis + ' axis' : 'Hold the puck to the ' + axis + ' plane'}
+				title={$gizmoAxisLock === axis ? 'Free drag again' : axis.length === 1 ? 'Hold to the ' + axis + ' axis' : 'Hold to the ' + axis + ' plane'}
 				onclick={() => pickAxis(axis)}
 			>
 				<span class="gizmo-axis-face" data-tint={axis.toLowerCase()}>{axis}</span>
@@ -223,16 +289,50 @@
 		{/each}
 	</div>
 {/if}
+{#if chipsMode === 'off' && $gizmoChipAt && $gizmoOrientation !== 'world'}
+	<!-- 1.92 C7: chips off, a frame that is not World is never invisible: a tiny muted tag by the gizmo's centre -->
+	<span id="gizmo-frame-tag" class="gizmo-frame-tag" style:left={$gizmoChipAt.x + 'px'} style:top={$gizmoChipAt.y + 18 + 'px'}>{label}</span>
+{/if}
 {#if menu}
 	<ContextMenu x={menu.x} y={menu.y} items={menu.items} onclose={() => (menu = null)} />
 {/if}
 
 <style>
 	/* the BUTTON is the hit target (44 px on a coarse pointer); the pill inside is what is drawn */
-	.gizmo-orient-chip {
+	/* 1.92 C7: the pill (orientation half + lock half) is the positioned box; its buttons are the targets */
+	.gizmo-chip-pill {
 		position: fixed;
 		z-index: var(--z-canvas-overlay);
 		transform: translate(-50%, -50%);
+		display: inline-flex;
+		align-items: center;
+	}
+	.gizmo-lock-face {
+		font-weight: 600;
+	}
+	.gizmo-axis-letter[data-tint='x'] {
+		color: var(--axis-x);
+	}
+	.gizmo-axis-letter[data-tint='y'] {
+		color: var(--axis-y);
+	}
+	.gizmo-axis-letter[data-tint='z'] {
+		color: var(--axis-z);
+	}
+	.gizmo-frame-tag {
+		position: fixed;
+		z-index: var(--z-canvas-overlay);
+		transform: translate(-50%, 0);
+		pointer-events: none;
+		padding: 0 6px;
+		border-radius: var(--radius-pill, 999px);
+		background: var(--surface-2);
+		color: var(--text-2);
+		font-size: var(--fs-badge, 11px);
+		opacity: 0.8;
+		white-space: nowrap;
+	}
+	.gizmo-orient-chip {
 		display: inline-flex;
 		align-items: center;
 		justify-content: center;

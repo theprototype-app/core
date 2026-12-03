@@ -71,6 +71,25 @@ export const gizmoSize = pref('gizmoSize', 'M', GIZMO_SIZES);
  * gets its 44 px hit area: the faces read the pointer kind off each press (gizmoControls.js). */
 export const activeGizmoStyle = derived(gizmoStyle, (s) => s);
 
+/** 1.92 C7 (owner 2-3 Dec, the DCC convention): the helper chips under the gizmo, per device AND per style:
+ *  'off'      none (the handles are the axis locks; the orientation is in the gizmo menu and the tool's popover)
+ *  'compact'  one pill that reads the state ('Local', 'Local · Z'); a tap opens the full row, a pick folds it
+ *  'open'     the full row (orientation + X Y Z | XY YZ XZ) always
+ * Styles WITH axis handles (B, A, D) default to off; the puck (C) to compact, its only way to an axis. A person's
+ * own choice wins and is kept. Migration: 1.90 kept no trace of a chip being used (the orientation and the lock
+ * were session-only), so nothing can be carried; the puck, the one style with axis chips on 1.90, stays compact. */
+export const CHIPS_MODES = ['off', 'compact', 'open'];
+/** @param {string} style */
+export const chipsDefault = (style) => (style === 'C' ? 'compact' : 'off');
+/** @type {Record<string, import('svelte/store').Writable<string>>} */
+export const gizmoChipsByStyle = Object.fromEntries(GIZMO_STYLES.map((s) => [s, pref('gizmoChips' + s, chipsDefault(s), CHIPS_MODES)]));
+/** the chips mode of the style in force @type {import('svelte/store').Readable<string>} */
+export const gizmoChips = derived([activeGizmoStyle, ...GIZMO_STYLES.map((s) => gizmoChipsByStyle[s])], ([style, ...modes]) => modes[GIZMO_STYLES.indexOf(style)] ?? chipsDefault(style));
+/** @param {string} mode 'off' | 'compact' | 'open' @param {string} [style] the style in force when left out */
+export function setGizmoChips(mode, style = get(activeGizmoStyle)) {
+	if (CHIPS_MODES.includes(mode)) gizmoChipsByStyle[style]?.set(mode);
+}
+
 /** where a style's cycle starts: A and (on a coarse pointer) B on the tool's handles, the rest on all
  * @param {string} style */
 function startFor(style) {

@@ -27,7 +27,7 @@ import { hasOrigin, originWorld } from './objectOrigin';
 import { canEditObject } from './objectPermissions';
 import { captureAutoKey, playheadOf } from './animationPreview';
 import { reseatPivot } from './multiTransform';
-import { framesAligned, SCALE_NEEDS_DEFORM, gizmoAxisLock, gizmoReadoutOn } from './gizmo/gizmoOrientation.js';
+import { framesAligned, SCALE_NEEDS_DEFORM, gizmoAxisLock, gizmoReadoutOn, axisChipsOnScreen, chipDockY } from './gizmo/gizmoOrientation.js';
 import { getItem as safeGet, setItem as safeSet } from './safeStorage.js';
 import { bindingOf, comboOf } from './shortcuts';
 import { pointerAt } from './pointerAt';
@@ -60,7 +60,7 @@ const st = {
 	local: false,
 	/** the resize rule's note was shown for this gesture */ scaleNoted: false,
 	/** the locks came from the axis chips (a bar / strip press-drag), not from keys */ chipSeed: false,
-	/** the chips row's top as the gesture began (1.92 C4: the line sits just above it) @type {number|null} */ rowTop: null,
+	/** ruling (a): the chips' fixed spot on a coarse pointer, asked once per gesture (the readout takes it) @type {number|null} */ dockY: null,
 	/** 'Let go to keep' on this press-drag (the first three per device, 1.92 C4) */ letGoHint: false,
 	pivot: new THREE.Vector3(),
 	/** @type {HTMLElement|null} */ line: null,
@@ -305,7 +305,7 @@ export function startMeshModal(mode) {
  * person cannot see never acts; GizmoOrientChip clears a hidden one) @returns {Set<string>} */
 function chipLocks() {
 	const lock = get(gizmoAxisLock);
-	if (!lock || typeof document === 'undefined' || !document.getElementById('gizmo-axis-chips')) return new Set();
+	if (!lock || typeof document === 'undefined' || !axisChipsOnScreen()) return new Set();
 	return new Set(String(lock).toLowerCase().split(''));
 }
 
@@ -707,8 +707,7 @@ function showLine() {
 	}
 	// 1.92 C4: where the chips row stands as the gesture starts (measured before it stands down): the line goes just above
 	if (!get(gizmoReadoutOn)) {
-		const row = document.getElementById('gizmo-axis-chips')?.getBoundingClientRect();
-		st.rowTop = row && row.height > 0 ? row.top : null;
+		st.dockY = null; // asked once per gesture, as the line first places (ruling (a))
 		gizmoReadoutOn.set(true);
 	}
 	document.body.appendChild(st.line);
@@ -738,9 +737,14 @@ function placeLine() {
 	el.style.top = '64px';
 	// 1.92 C4 (owner picture 2: the line sat under the header pill): just above the gizmo's chips row when it is on
 	// screen as the gesture began (it stands down meanwhile), else at the bottom on a touch screen (then stepped clear of the bars below); the top stays a mouse's
+	// 1.92 ruling (a), claude:9 3 Dec: the readout never stands on or beside the object. On a coarse pointer it takes the
+	// chips' fixed spot above the bottom bar (chipDockY; the pill is hidden for the drag); a mouse keeps the top centre
 	const h0 = el.getBoundingClientRect().height || 24;
-	if (st.rowTop != null) el.style.top = Math.max(8, Math.round(st.rowTop - h0 - 8)) + 'px';
-	else if (typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches) el.style.top = Math.round(innerHeight - h0 - 8) + 'px';
+	if (typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches) {
+		const w0 = el.getBoundingClientRect().width || 200;
+		const dock = st.dockY ?? (st.dockY = chipDockY(w0, Math.max(h0, 44)));
+		el.style.top = Math.round(dock != null ? dock - h0 / 2 : innerHeight - h0 - 8) + 'px';
+	}
 	/** @param {DOMRect} a @param {DOMRect} b */
 	const hits = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
 	const bars = [...document.querySelectorAll(TOUCH_BARS)]

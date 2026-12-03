@@ -61,9 +61,33 @@ export const AXIS_LOCKS = /** @type {const} */ (['X', 'Y', 'Z', 'XY', 'YZ', 'XZ'
  * handle drag, and the lock they show is kept; the readout takes the row's place. @type {import('svelte/store').Writable<boolean>} */
 export const gizmoReadoutOn = writable(false);
 
+/**
+ * 1.92 C7 (owner picture 5, 'how crowded under gizmo'): on a coarse pointer the chips (and a press-drag's readout, ruling
+ * (a)) sit at ONE fixed spot, centred just above the bottom bar: the same place for every selection, never on the
+ * object. Found by walking up from the bottom edge until a band of `w` x `h` px at the screen's centre shows only
+ * the viewport (no bar, Play button or toast over it; the chips' own elements do not count). @returns the band's
+ * centre y, or null when no band is free @param {number} w @param {number} h
+ */
+export function chipDockY(w, h) {
+	if (typeof document === 'undefined') return null;
+	const cx = innerWidth / 2;
+	const xs = [cx - w / 2 + 6, cx, cx + w / 2 - 6];
+	const own = '#gizmo-axis-chips, #gizmo-orient-chip, #gizmo-lock-pill, #gizmo-chip-pill, #modal-transform-line';
+	/** @param {number} y */
+	const free = (y) => xs.every((x) => {
+		const top = document.elementFromPoint(x, y);
+		return !top || top.tagName === 'CANVAS' || !!top.closest(own);
+	});
+	for (let bottom = innerHeight - 4; bottom - h > innerHeight * 0.4; bottom -= 8) {
+		if (free(bottom - 2) && free(bottom - h / 2) && free(bottom - h + 2)) return Math.round(bottom - 4 - h / 2);
+	}
+	return null;
+}
+
 /** is the axis-chip row on screen? (no DOM = a unit test: the lock is the store's) A lock that is not on screen never acts. */
 export function axisChipsOnScreen() {
-	return typeof document === 'undefined' || !!document.getElementById('gizmo-axis-chips');
+	// 1.92 C7: the open row, or the compact pill's lock half (it shows the lock: 'Local · Z')
+	return typeof document === 'undefined' || !!(document.getElementById('gizmo-axis-chips') || document.getElementById('gizmo-lock-pill'));
 }
 
 /**

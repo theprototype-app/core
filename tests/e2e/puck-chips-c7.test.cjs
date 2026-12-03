@@ -461,7 +461,6 @@ h.run(async () => {
 				w.__holdLog = [];
 				if (!w.__holdOn) {
 					w.__holdOn = 1;
-					Promise.resolve(w.__tp.test.v1.gizmoMenu).then((m) => m.gizmoMenuAt.subscribe((v) => w.__holdLog?.push('M:' + JSON.stringify(v) + ':' + Math.round(performance.now() % 100000))));
 					for (const t of ['pointerdown', 'pointerup', 'pointercancel', 'contextmenu'])
 						document.addEventListener(t, (e) => {
 							let tc;
@@ -472,11 +471,7 @@ h.run(async () => {
 			});
 			if (g) await hold(g);
 			const m = await menuOf();
-			if (m) m.diag = { ...(m.diag ?? {}), log: await page.evaluate(async () => {
-				let at;
-				(await window.__tp.test.v1.gizmoMenu).gizmoMenuAt.subscribe((v) => (at = v))();
-				return [...window.__holdLog, 'at=' + JSON.stringify(at ?? null)];
-			}) };
+			if (m) m.diag = { ...(m.diag ?? {}), log: await page.evaluate(() => window.__holdLog) };
 			const s1 = await state(page, box);
 			const moved = s1.p.some((v, i) => Math.abs(v - s0.p[i]) > 1e-4);
 			h.check(!!m && WANT.every((w) => m.labels.includes(w)) && m.fits && !moved && s1.depth === s0.depth, `${L}.1.${style} a hold on the gizmo's centre opens the gizmo menu, fits 353x681, moves nothing, no undo step (${JSON.stringify({ g, labels: m?.labels, fits: m?.fits, box: m?.box, rowsH: m?.rowsH, scroll: m?.scroll, moved, depth: [s0.depth, s1.depth] })})`);

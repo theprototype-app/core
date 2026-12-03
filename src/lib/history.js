@@ -530,7 +530,7 @@ export function captureObjectSnapshot(object, quiet = false) {
 	}
 }
 
-/** @type {((uuid: string, on: boolean) => void) | null} */
+/** @type {((uuid: string, on: boolean) => boolean | void) | null} */
 let presenceSelection = null;
 
 /**
@@ -538,7 +538,8 @@ let presenceSelection = null;
  * layer), so an object deleted while SELECTED came back unselected and the picture moved (~9-10 %, its outline).
  * objectActions registers how to put a uuid into the selection (`on`) or take it out; registered, never imported
  * (objectActions imports this module).
- * @param {((uuid: string, on: boolean) => void) | null} fn
+ * objectActions answers, for `on` false, whether the uuid WAS in the selection.
+ * @param {((uuid: string, on: boolean) => boolean | void) | null} fn
  */
 export function registerPresenceSelection(fn) {
 	presenceSelection = fn;
@@ -625,7 +626,11 @@ function applyPresence(entry, state) {
 		closeSelectionInspector();
 	}
 	existing.parent?.remove(existing);
-	presenceSelection?.(entry.uuid, false); // 141.18: a removed object leaves the selection set too
+	// 141.18: a removed object leaves the selection set too. 191-int: and the entry notes whether it was IN it, so the
+	// step back (redo of a create, undo of a redone delete) restores it as it went, selected or not
+	const wasSelected = presenceSelection?.(entry.uuid, false) === true;
+	if (wasSelected) entry.selected = true;
+	else delete entry.selected;
 	pokeScene();
 	if (peer) peer.send({ type: 'delete', uuid: entry.uuid, peerId: peer.peer.id });
 	return true;

@@ -570,7 +570,11 @@ export function selectionUuids() {
 registerPresenceSelection((uuid, on) => {
 	const set = get(selectedObjects);
 	if (on && !set.includes(uuid)) applySelectionSet([...set, uuid], false);
-	else if (!on && set.includes(uuid)) applySelectionSet(set.filter((u) => u !== uuid), false);
+	else if (!on && set.includes(uuid)) {
+		applySelectionSet(set.filter((u) => u !== uuid), false);
+		return true; // 191-int: it was selected (history keeps that for the step back)
+	}
+	return false;
 });
 
 /** Delete the whole selection (context menu / Delete key) */

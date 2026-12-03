@@ -6,6 +6,13 @@
 // Counterfactual: without keepLocalWrites the first case reads `true`.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 
+// 191-int (claude:9 lock rule): a write is ours only if this peer was ALLOWED to make it. `held` = object graphs
+// another peer holds; `viewer` = the local role. Counterfactual: without mayWriteGraph the two new rows keep 'Turn rate'.
+const held = new Set();
+let viewer = false;
+vi.mock('../../src/lib/lockHeld.js', async (orig) => ({ ...(await orig()), heldByOther: (uuid) => held.has(uuid) }));
+vi.mock('../../src/lib/objectPermissions.js', async (orig) => ({ ...(await orig()), isViewer: () => viewer }));
+
 const { flowGraphs } = await import('../../src/stores/flowStore.js');
 const N = await import('../../src/lib/nodesHandler.js');
 
@@ -21,8 +28,16 @@ const reply = (data) => ({ scene: { nodes: [node('t4', data)], edges: [] } });
 beforeEach(() => {
 	vi.useFakeTimers();
 	vi.setSystemTime(5_000_000);
-	flowGraphs.set({ scene: { nodes: [node('t4', { on: true, label: 't4' })], edges: [] } });
+	flowGraphs.set({ scene: { nodes: [node('t4', { on: true, label: 't4' })], edges: [] }, box: { nodes: [node('s', { label: 'Spin' })], edges: [] } });
+	held.clear();
+	viewer = false;
 });
+const boxLabel = () => {
+	let all;
+	flowGraphs.subscribe((v) => (all = v))();
+	return all.box.nodes.find((n) => n.id === 's')?.data?.label;
+};
+const boxReply = (label) => ({ box: { nodes: [node('s', { label })], edges: [] } });
 afterEach(() => vi.useRealTimers());
 
 describe('a snapshot we asked for and a local write that crosses it', () => {
@@ -57,5 +72,40 @@ describe('a snapshot we asked for and a local write that crosses it', () => {
 		N.setNodeData('t4', { on: false }, 'scene');
 		N.applyNodesSnapshot(undefined, undefined, reply({ on: true }), undefined, 'never-asked');
 		expect(dataOf('t4').on).toBe(true);
+	});
+
+	it('a write against another peer\'s hold is not ours: the holder\'s snapshot puts its value back', () => {
+		held.add('box');
+		N.noteNodesAsked('peerE');
+		vi.setSystemTime(5_000_200);
+		N.setNodeData('s', { label: 'Turn rate' }, 'box');
+		N.applyNodesSnapshot(undefined, undefined, boxReply('Spin'), undefined, 'peerE');
+		expect(boxLabel()).toBe('Spin');
+	});
+
+	it('a permitted write that the object is held against by the time the reply lands takes the holder\'s value', () => {
+		N.noteNodesAsked('peerF');
+		vi.setSystemTime(5_000_200);
+		N.setNodeData('s', { label: 'Turn rate' }, 'box');
+		held.add('box');
+		N.applyNodesSnapshot(undefined, undefined, boxReply('Spin'), undefined, 'peerF');
+		expect(boxLabel()).toBe('Spin');
+	});
+
+	it('a viewer\'s write is never ours', () => {
+		viewer = true;
+		N.noteNodesAsked('peerG');
+		vi.setSystemTime(5_000_200);
+		N.setNodeData('t4', { on: false }, 'scene');
+		N.applyNodesSnapshot(undefined, undefined, reply({ on: true }), undefined, 'peerG');
+		expect(dataOf('t4').on).toBe(true);
+	});
+
+	it('a permitted write on an object graph nobody holds is still kept (#769 own row)', () => {
+		N.noteNodesAsked('peerH');
+		vi.setSystemTime(5_000_200);
+		N.setNodeData('s', { label: 'Turn rate' }, 'box');
+		N.applyNodesSnapshot(undefined, undefined, boxReply('Spin'), undefined, 'peerH');
+		expect(boxLabel()).toBe('Turn rate');
 	});
 });

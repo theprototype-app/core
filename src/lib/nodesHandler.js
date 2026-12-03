@@ -13,6 +13,8 @@ import {
 	graphTombstoned
 } from '../stores/flowStore';
 import { peers } from '../stores/appStore';
+import { heldByOther } from './lockHeld';
+import { isViewer } from './objectPermissions';
 import { cleanFlowNode, cleanFlowEdge } from './flowClean.js';
 
 // Strip runtime-only fields (computed, selected, dragging, __graph) so the node
@@ -143,9 +145,17 @@ export function noteNodesAsked(peerId) {
 /** @param {string} graphId @param {string} id @param {any} update @param {number | undefined} askedAt */
 function keepLocalWrites(graphId, id, update, askedAt) {
 	if (askedAt === undefined || !update) return update;
+	// 191-int (claude:9 lock rule): only a write this peer was ALLOWED to make is ours. Against another's hold, or as a
+	// viewer, the snapshot (the holder's heal) puts the holder's value back.
+	if (!mayWriteGraph(graphId)) return update;
 	const out = { ...update };
 	for (const k of Object.keys(out)) if ((localDataAt.get(graphId + '\n' + id + '\n' + k) ?? -1) >= askedAt) delete out[k];
 	return out;
+}
+
+/** may this peer write graph `graphId` now (not a viewer; its object not held by another)? @param {string} graphId */
+function mayWriteGraph(graphId) {
+	return !isViewer() && (graphId === SCENE_GRAPH || !heldByOther(graphId));
 }
 
 /** Merge one graph's snapshot: known nodes update in place, unknown append. */
@@ -369,7 +379,7 @@ export function startNodeSync() {
 export function setNodeData(id, data, graphId) {
 	const target = graphId ?? get(activeGraphId);
 	const now = Date.now();
-	for (const k of Object.keys(data ?? {})) localDataAt.set(target + '\n' + id + '\n' + k, now);
+	if (mayWriteGraph(target)) for (const k of Object.keys(data ?? {})) localDataAt.set(target + '\n' + id + '\n' + k, now);
 	updateFlowNodeData(id, data, target);
 	/** @type {any} */
 	const peer = get(peers);

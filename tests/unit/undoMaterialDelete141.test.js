@@ -246,6 +246,36 @@ describe('141.18 delete -> undo gives a selected object back selected', () => {
 		expect(group.getObjectByProperty('uuid', mesh.uuid)).toBeTruthy();
 		expect(calls).toEqual([]);
 	});
+
+	// 191-int (mobile-map 21-23 on the union): the removal takes the uuid out of the selection, so the step back must
+	// know it WAS selected. A create made selected, undone, redone comes back selected; an unselected one does not.
+	// Counterfactual: without the removal noting it, the redo below reports no [uuid, true].
+	it('create -> undo -> redo gives a selected object back selected (the removal notes it)', () => {
+		const set = new Set();
+		const calls = [];
+		history.registerPresenceSelection((uuid, on) => {
+			calls.push([uuid, on]);
+			if (on) return void set.add(uuid);
+			return set.delete(uuid);
+		});
+		const mesh = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial());
+		group.add(mesh);
+		history.recordObjectPresence('create', mesh);
+		set.add(mesh.uuid);
+		history.undo();
+		expect(group.getObjectByProperty('uuid', mesh.uuid)).toBeFalsy();
+		expect(set.has(mesh.uuid)).toBe(false);
+		history.redo();
+		expect(group.getObjectByProperty('uuid', mesh.uuid)).toBeTruthy();
+		expect(set.has(mesh.uuid)).toBe(true);
+		// and one not selected when it went stays unselected on the way back
+		set.clear();
+		calls.length = 0;
+		history.undo();
+		history.redo();
+		expect(set.has(mesh.uuid)).toBe(false);
+		expect(calls).toEqual([[mesh.uuid, false]]);
+	});
 });
 
 // 141.17 follow-up 2 (claude:9 on #740): HISTORY_BYTES counted geometry entries only, so the material entries #740 makes

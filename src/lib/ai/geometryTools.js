@@ -36,7 +36,9 @@ import { lockSkip } from './lockNote.js';
 import { aiCreatePhysics } from './aiPhysicsDefault.js';
 import { shapePose, checkShapes, SHAPES_MAX, SHAPE_ACTIONS } from './shapeBatchCore.js';
 import { applyShadowFlags } from './shadowFlags.js';
-import { meshOffsetLocal } from './orientTransform.js';
+import { meshOffsetLocal, orientationOf } from './orientTransform.js';
+import { frameFromNormal } from '../gizmo/gizmoFrames.js';
+import { shearProblem, shearMatrix, shearLocalMatrix, shearCentre } from '../meshShear.js';
 import { catmullClark, subdivisionSize } from './worldToolsCore.js';
 import {
 	parseSelect,
@@ -603,8 +605,60 @@ async function createMeshTool(args) {
 // mesh: no select needed), through faceEdit.meshOpOnObject
 const REGION_MESH_OPS = ['loop_cut', 'bridge', 'solidify'];
 const WHOLE_OPS = ['symmetrize', 'merge', 'recalc_normals', 'triangulate', 'quads'];
-const FACE_OPS = ['extrude', 'inset', 'move', 'bevel', 'subdivide', 'subdivide_smooth', 'bisect', 'delete', 'flip', ...REGION_MESH_OPS, ...WHOLE_OPS];
-const VERTEX_OPS = ['weld', 'smooth', 'dissolve', 'bevel', 'delete', 'connect', 'create_face', 'move'];
+const FACE_OPS = ['extrude', 'inset', 'move', 'bevel', 'subdivide', 'subdivide_smooth', 'bisect', 'delete', 'flip', 'shear', ...REGION_MESH_OPS, ...WHOLE_OPS];
+const VERTEX_OPS = ['weld', 'smooth', 'dissolve', 'bevel', 'delete', 'connect', 'create_face', 'move', 'shear'];
+
+/** the mean normal around the picked corners (angle-weighted), object-local, or null when they cancel
+ * @param {any[]} tris @param {Set<string>} set */
+function pickNormalOf(tris, set) {
+	const sum = new THREE.Vector3();
+	const tn = new THREE.Vector3();
+	for (const t of tris) {
+		tn.crossVectors(t[1].clone().sub(t[0]), t[2].clone().sub(t[0]));
+		if (tn.lengthSq() < 1e-20) continue;
+		tn.normalize();
+		for (let c = 0; c < 3; c++)
+			if (set.has(vertexKey(t[c]))) sum.addScaledVector(tn, t[(c + 1) % 3].clone().sub(t[c]).angleTo(t[(c + 2) % 3].clone().sub(t[c])));
+	}
+	return sum.length() > 1e-6 ? sum.normalize() : null;
+}
+
+/**
+ * Lane mac-edit-mesh-shear: edit_mesh `shear` {axis, along, amount, pivot, orientation} on the picked vertices (faces
+ * = their corners), as Edit Mesh's Shear does (meshShear.js states the rule). The frame: "local" (default, the
+ * object's own axes and units), "world", "normal" (the pick's own frame: Edit Mesh's Local) or a face; the pivot:
+ * "center" (default, the middle of the pick) or [x,y,z] in the object's own space. One meshgeo commit.
+ * @returns {string | null} the error, or null
+ */
+function shearOp(/** @type {any} */ fe, /** @type {string} */ uuid, /** @type {any} */ object, /** @type {any} */ op, /** @type {Set<string>} */ set, /** @type {any[]} */ tris) {
+	const axis = typeof op.axis === 'string' ? op.axis.toLowerCase() : op.axis;
+	const along = typeof op.along === 'string' ? op.along.toLowerCase() : op.along;
+	const problem = shearProblem(axis, along, op.amount);
+	if (problem) return 'shear: ' + problem;
+	/** @type {any} */
+	let pivot = null;
+	if (op.pivot === undefined || op.pivot === 'center' || op.pivot === 'centre') {
+		pivot = shearCentre(tris.flatMap((/** @type {any[]} */ t) => t.filter((v) => set.has(vertexKey(v)))));
+	} else if (Array.isArray(op.pivot) && op.pivot.length === 3 && op.pivot.every((/** @type {any} */ n) => typeof n === 'number' && Number.isFinite(n))) {
+		pivot = new THREE.Vector3(op.pivot[0], op.pivot[1], op.pivot[2]);
+	} else return 'shear: pivot "center" (the middle of the pick, the default) or [x, y, z] in the object\'s own space';
+	if (!pivot) return 'shear: the selection picks no vertices';
+	const o = op.orientation;
+	let matrix;
+	if (o === undefined || o === null || o === 'local') matrix = shearMatrix({ axis, along, amount: op.amount, pivot });
+	else if (o === 'normal') {
+		const n = pickNormalOf(tris, set);
+		if (!n) return 'shear: orientation "normal" needs a pick whose normals do not cancel (pick fewer vertices, or use "local")';
+		const axes = [new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, 1, 0), new THREE.Vector3(0, 0, 1)];
+		matrix = shearMatrix({ axis, along, amount: op.amount, pivot, quat: frameFromNormal(n, axes) });
+	} else {
+		const frame = orientationOf(o, object, objectOf);
+		if ('error' in frame) return 'shear: ' + frame.error.replace(/^orientation: /, 'orientation ') + ' (or "local" / "normal")';
+		object.updateWorldMatrix(true, false);
+		matrix = shearLocalMatrix({ axis, along, amount: op.amount, quat: frame.quat, pivot: object.localToWorld(pivot.clone()) }, object.matrixWorld);
+	}
+	return fe.shearVertices(uuid, [...set], matrix) ? null : 'shear: nothing moved (every picked vertex sits on the pivot along "along")';
+}
 
 /**
  * The selection as the op needs it, read off the object's CURRENT geometry (indices are always
@@ -635,6 +689,12 @@ function carriedSelection(fe, object, carry) {
  * @returns {string | null | {kept: number[] | null, note?: string}} */
 function runOp(fe, uuid, object, mode, op, picked, tris) {
 	const name = String(op.op);
+	if (name === 'shear') {
+		const set = mode === 'faces' ? new Set(picked.flatMap((f) => f.tris.flatMap((/** @type {number} */ t) => tris[t].map((/** @type {any} */ v) => vertexKey(v))))) : new Set(picked.map((v) => v.key));
+		const err = shearOp(fe, uuid, object, op, set, tris);
+		// positions only: the triangles keep their indices, so a face pick carries to the next op
+		return err ?? (mode === 'faces' ? { kept: picked.flatMap((f) => f.tris) } : null);
+	}
 	if (mode === 'faces' && (REGION_MESH_OPS.includes(name) || WHOLE_OPS.includes(name))) {
 		const r = fe.meshOpOnObject(uuid, name, WHOLE_OPS.includes(name) ? [] : picked.flatMap((f) => f.tris), {
 			cuts: op.cuts,
@@ -683,16 +743,7 @@ function runOp(fe, uuid, object, mode, op, picked, tris) {
 				return 'move: offset [x, y, z] (metres; object-local unless orientation says world, normal or a face)';
 			if (name === 'move' && op.orientation !== undefined) {
 				// gizmo orientations: the offset in a frame (orientTransform.js). "normal" = the pick's own frame
-				const sum = new THREE.Vector3();
-				const tn = new THREE.Vector3();
-				for (const t of tris) {
-					tn.crossVectors(t[1].clone().sub(t[0]), t[2].clone().sub(t[0]));
-					if (tn.lengthSq() < 1e-20) continue;
-					tn.normalize();
-					for (let c = 0; c < 3; c++)
-						if (set.has(vertexKey(t[c]))) sum.addScaledVector(tn, t[(c + 1) % 3].clone().sub(t[c]).angleTo(t[(c + 2) % 3].clone().sub(t[c])));
-				}
-				const turned = meshOffsetLocal(off, op.orientation, object, objectOf, sum.length() > 1e-6 ? sum.normalize() : null);
+				const turned = meshOffsetLocal(off, op.orientation, object, objectOf, pickNormalOf(tris, set));
 				if ('error' in turned) return turned.error;
 				off = turned.offset;
 			}
@@ -1415,7 +1466,7 @@ export const GEOMETRY_AI_TOOLS = [
 		function: {
 			name: 'edit_mesh',
 			description:
-				'Model an existing mesh like Edit Mesh does: run ops on a selection of its faces or vertices. Face ops: extrude {distance}, inset {amount 0-1}, move {distance} along the normal, bevel {width, segments, profile}, subdivide (each quad into four, flat), subdivide_smooth {levels 1-3} (Catmull-Clark: rounds the picked faces off, an open border keeps its line; select all to smooth the whole mesh), bisect {point, normal, clear: inner|outer, fill} (cut the picked faces, or all of them, with a plane in the object\'s local coordinates (as the preview reports them); clear removes the side behind the normal (inner) or in front (outer), fill closes the cut), delete, flip, loop_cut {cuts 1-20, amount = where one cut sits 0-1, across} (a loop through the picked quad; across = the other way; the new loop stays selected), bridge {cuts 0-20, twist, invert} (two separate picked pieces joined by a tunnel), solidify {distance} (the picked surface gets a back that far in, - = out). Whole mesh, no select needed: symmetrize {axis x|y|z, keep + | -} (mirror one half onto the other), merge {distance} (vertices closer than that, default 0.001 m), recalc_normals (point every shell outward), triangulate, quads (pair triangles into quads). Vertex ops: weld (to their centre), move {offset [x,y,z]}, smooth {factor, iterations}, dissolve, bevel {width}, delete, connect (2 vertices), create_face (3-4 vertices). An op without its own select goes on with what the previous face op left selected (after extrude / inset / move / flip: the cap, the inset\'s inner face), like Edit Mesh; otherwise the select is read again on the mesh as it is at that op (indices too). Call with ops: [] first to preview faces / vertices (index, normal, centre). Afterwards the object counts as hand-edited (set_geometry then needs force). One undo step per call, all or nothing: when an op fails, the ops before it are taken back and the mesh is as it was.',
+				'Model an existing mesh like Edit Mesh does: run ops on a selection of its faces or vertices. Face ops: extrude {distance}, inset {amount 0-1}, move {distance} along the normal, bevel {width, segments, profile}, subdivide (each quad into four, flat), subdivide_smooth {levels 1-3} (Catmull-Clark: rounds the picked faces off, an open border keeps its line; select all to smooth the whole mesh), bisect {point, normal, clear: inner|outer, fill} (cut the picked faces, or all of them, with a plane in the object\'s local coordinates (as the preview reports them); clear removes the side behind the normal (inner) or in front (outer), fill closes the cut), delete, flip, loop_cut {cuts 1-20, amount = where one cut sits 0-1, across} (a loop through the picked quad; across = the other way; the new loop stays selected), bridge {cuts 0-20, twist, invert} (two separate picked pieces joined by a tunnel), solidify {distance} (the picked surface gets a back that far in, - = out). Whole mesh, no select needed: symmetrize {axis x|y|z, keep + | -} (mirror one half onto the other), merge {distance} (vertices closer than that, default 0.001 m), recalc_normals (point every shell outward), triangulate, quads (pair triangles into quads). Vertex ops: weld (to their centre), move {offset [x,y,z]}, shear {axis, along, amount, pivot} (also on faces: x += amount * (y - pivot.y) for axis x along y, in orientation), smooth {factor, iterations}, dissolve, bevel {width}, delete, connect (2 vertices), create_face (3-4 vertices). An op without its own select goes on with what the previous face op left selected (after extrude / inset / move / flip: the cap, the inset\'s inner face), like Edit Mesh; otherwise the select is read again on the mesh as it is at that op (indices too). Call with ops: [] first to preview faces / vertices (index, normal, centre). Afterwards the object counts as hand-edited (set_geometry then needs force). One undo step per call, all or nothing: when an op fails, the ops before it are taken back and the mesh is as it was.',
 			parameters: {
 				type: 'object',
 				properties: {
@@ -1436,7 +1487,7 @@ export const GEOMETRY_AI_TOOLS = [
 								profile: { type: 'number', description: '-1..1' },
 								direction: { type: 'string', enum: ['out', 'in'] },
 								offset: V3,
-								orientation: { description: '"local" | "world" | "normal" | {face}. The frame of a vertex move\'s offset: normal = Z along the pick\'s normal; a face as in update_objects.' },
+								orientation: { description: '"local" | "world" | "normal" | {face}. The frame of a vertex move\'s offset or a shear: normal = Z along the pick\'s normal; a face as in update_objects.' },
 								factor: { type: 'number' },
 								iterations: { type: 'integer' },
 								levels: { type: 'integer', minimum: 1, maximum: 3, description: 'subdivide_smooth: Catmull-Clark levels' },
@@ -1449,6 +1500,8 @@ export const GEOMETRY_AI_TOOLS = [
 								twist: { type: 'integer' },
 								invert: { type: 'boolean' },
 								axis: { enum: ['x', 'y', 'z'] },
+								along: { enum: ['x', 'y', 'z'] },
+								pivot: { description: 'shear: "center" or [x,y,z] object-local' },
 								keep: { enum: ['+', '-'] }
 							},
 							required: ['op']

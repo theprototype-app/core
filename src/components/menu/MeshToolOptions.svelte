@@ -48,6 +48,9 @@
 		smoothIterations,
 		edgeSlideFactor,
 		solidifyThickness,
+		shearAxis,
+		shearAlong,
+		shearAmount,
 		slideClamp
 	} from '$lib/meshToolParams';
 	import DragRow from '../ui/DragRow.svelte';
@@ -57,7 +60,7 @@
 	 *   onApplyOp: () => void, onApplyBevel: () => void, onApplyLoopCut: () => void,
 	 *   onApplyBridge: () => void, onApplySubdivide?: () => void,
 	 *   onApplyEdgeExtrude?: () => void, onApplySmooth?: () => void,
-	 *   onApplyEdgeSlide?: () => void, onApplySolidify?: () => void,
+	 *   onApplyEdgeSlide?: () => void, onApplySolidify?: () => void, onApplyShear?: () => void,
 	 *   onAdjust?: (patch: any) => void, onScrubStart?: () => void, onSettle?: () => void, onRevert?: () => void }} */
 	let {
 		mode,
@@ -73,6 +76,7 @@
 		onApplySmooth = () => {},
 		onApplyEdgeSlide = () => {},
 		onApplySolidify = () => {},
+		onApplyShear = () => {},
 		onAdjust = () => {},
 		onScrubStart = () => {},
 		onSettle = () => {},
@@ -675,6 +679,64 @@
 			class="tbx-primary"
 			title="Relax the selected vertices — one undoable commit per click"
 			onclick={onApplySmooth}>Smooth</button
+		>
+	</div>
+{:else if focus === 'shear'}
+	<!-- lane mac-edit-mesh-shear: the axes are the GIZMO's (its X / Y / Z handles in the frame it shows),
+	     and the shear turns about the gizmo's point -->
+	<span class="tbx-label">Shear options</span>
+	{@render hintLine()}
+	<div id="shear-params" class="tbx-row text-xs text-text-2">
+		<span title="The gizmo axis the selection moves along">move</span>
+		<div class="tbx-seg">
+			{#each ['x', 'y', 'z'] as a (a)}
+				<button
+					id={`shear-axis-${a}`}
+					class="px-2 py-0.5 {$shearAxis === a ? 'bg-accent-fill text-on-accent' : 'bg-surface-2 hover:bg-surface-hover'}"
+					aria-pressed={$shearAxis === a}
+					title={`Move along the gizmo's ${a.toUpperCase()} axis`}
+					onclick={() => {
+						const v = /** @type {'x'|'y'|'z'} */ (a);
+						if ($shearAlong === v) shearAlong.set($shearAxis);
+						shearAxis.set(v);
+					}}>{a.toUpperCase()}</button
+				>
+			{/each}
+		</div>
+		<span title="The gizmo axis whose distance from the gizmo's point decides how far">along</span>
+		<div class="tbx-seg">
+			{#each ['x', 'y', 'z'] as a (a)}
+				<button
+					id={`shear-along-${a}`}
+					class="px-2 py-0.5 {$shearAlong === a ? 'bg-accent-fill text-on-accent' : 'bg-surface-2 hover:bg-surface-hover'}"
+					aria-pressed={$shearAlong === a}
+					title={`Lean with the distance along the gizmo's ${a.toUpperCase()} axis`}
+					onclick={() => {
+						const v = /** @type {'x'|'y'|'z'} */ (a);
+						if ($shearAxis === v) shearAxis.set($shearAlong);
+						shearAlong.set(v);
+					}}>{a.toUpperCase()}</button
+				>
+			{/each}
+		</div>
+	</div>
+	<div class="tbx-row text-xs text-text-2">
+		<DragRow
+			id="shear-amount"
+			label="amount"
+			value={$shearAmount}
+			step={0.01}
+			decimals={2}
+			min={-10}
+			max={10}
+			title="How far a point moves per unit of distance along the second axis (1 = a 45 degree lean, negative leans the other way)"
+			onchange={(v) => shearAmount.set(v)}
+		/>
+		<button
+			id="mesh-shear-apply"
+			class="tbx-primary"
+			title="Shear the selection in the gizmo's frame, about the gizmo's point: one undoable commit per click"
+			onclick={onApplyShear}>Shear</button
 		>
 	</div>
 {:else if focus === 'proportional'}

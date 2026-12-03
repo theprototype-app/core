@@ -39,6 +39,9 @@
 		smoothIterations,
 		edgeSlideFactor,
 		solidifyThickness,
+		shearAxis,
+		shearAlong,
+		shearAmount,
 		mergeDistance,
 		symAxis,
 		symKeep,
@@ -64,6 +67,7 @@
 		beginVertexBevelAdjust,
 		deleteSelectedVerts,
 		smoothSelectedVerts,
+		shearSelectedVerts,
 		connectSelectedVerts,
 		dissolveSelectedVerts,
 		proportionalEdit,
@@ -199,6 +203,7 @@
 		{ op: 'bridge', label: 'Bridge', hint: 'B', key: 'mesh.bridge', oneShot: true, param: true, icon: 'bridge', desc: 'tunnel between two selected pieces' },
 		{ op: 'subdivide', label: 'Subdivide', hint: 'S', key: 'mesh.subdivide', oneShot: true, param: true, icon: 'subdivide', desc: 'split each quad into four, once per level' },
 		{ op: 'solidify', label: 'Solidify', hint: '', oneShot: true, param: true, icon: 'solidify', desc: 'give an open surface thickness: a back copy plus a rim joining it' },
+		{ op: 'shear', label: 'Shear', hint: '', oneShot: true, param: true, icon: 'shear', desc: "lean the selection: one of the gizmo's axes moves with the distance along another, about the gizmo's point" },
 		{ op: 'duplicate', label: 'Duplicate', hint: '', oneShot: true, param: false, icon: 'duplicate-face', desc: 'copy the selected faces in place — coincident until you drag the gizmo' },
 		{ op: 'separate', label: 'Separate', hint: '', oneShot: true, param: false, icon: 'separate', desc: 'move the selected faces into a NEW object of their own (same place, own material)' },
 		{ op: 'flip', label: 'Flip normals', hint: 'F', key: 'mesh.flip', oneShot: true, param: false, icon: 'flip-normals', desc: 'reverse the winding' },
@@ -339,6 +344,7 @@
 		if (mode === 'vertices') {
 			if (focus === 'bevel' && !$vertexSelectionSize) return keyText('Pick a vertex first (Ctrl+click adds)');
 			if (focus === 'smooth' && !$vertexSelectionSize) return keyText('Pick a vertex first (Ctrl+click adds)');
+			if (focus === 'shear' && !$vertexSelectionSize) return keyText('Pick vertices first (Ctrl+click adds)');
 			return '';
 		}
 		if (mode === 'edges') {
@@ -346,6 +352,7 @@
 			if (focus === 'edge-extrude' && !$edgeEditSelected.length) return 'Pick a border edge first';
 			if (focus === 'edge-slide' && !$edgeEditSelected.length)
 				return 'Pick an edge first (Loop picks a whole line)';
+			if (focus === 'shear' && !$edgeEditSelected.length) return 'Pick an edge first';
 			return '';
 		}
 		if (focus === 'extrude' || focus === 'inset') {
@@ -453,6 +460,10 @@
 		} else if (op === 'smooth') {
 			// P5b: a plain one-shot — one meshgeo commit per click, never an adjust
 			ok = smoothSelectedVerts($smoothFactor, $smoothIterations);
+		} else if (op === 'shear') {
+			// lane mac-edit-mesh-shear: a plain one-shot in the gizmo's frame, one meshgeo commit per click
+			const params = { axis: $shearAxis, along: $shearAlong, amount: $shearAmount };
+			ok = mode === 'vertices' ? shearSelectedVerts(params) : (faceEditNow()?.shearSelection(params) ?? false);
 		} else if (op === 'edge-slide') {
 			// P6: adjust-engine ops — the engine validates and toasts its refusals
 			ok = beginOpAdjustLazy('edge-slide', { factor: $edgeSlideFactor });
@@ -1048,6 +1059,16 @@
 				onclick={() => runOp('edge-slide')}><Icon name="tool:edge-slide" size={20} /></button
 			>
 			<button
+				id="mesh-op-shear"
+				class="tbx-btn {$optionsFocus === 'shear' ? 'tbx-sel' : ''}"
+				class:tbx-flash={flashOp === 'shear'}
+				onanimationend={() => (flashOp = '')}
+				aria-pressed={$optionsFocus === 'shear'}
+				aria-label="Shear"
+				title="Shear — lean the selected edges: one of the gizmo's axes moves with the distance along another, about the gizmo's point (axes and amount below; with something picked the click applies immediately)."
+				onclick={() => runOp('shear')}><Icon name="tool:shear" size={20} /></button
+			>
+			<button
 				id="edge-subdivide"
 				class="tbx-btn"
 				class:tbx-flash={flashOp === 'esubdivide'}
@@ -1145,6 +1166,16 @@
 				onclick={() => runOp('smooth')}><Icon name="tool:smooth" size={20} /></button
 			>
 			<button
+				id="mesh-op-shear"
+				class="tbx-btn {$optionsFocus === 'shear' ? 'tbx-sel' : ''}"
+				class:tbx-flash={flashOp === 'shear'}
+				onanimationend={() => (flashOp = '')}
+				aria-pressed={$optionsFocus === 'shear'}
+				aria-label="Shear"
+				title="Shear — lean the selected vertices: one of the gizmo's axes moves with the distance along another, about the gizmo's point (axes and amount below; with something picked the click applies immediately)."
+				onclick={() => runOp('shear')}><Icon name="tool:shear" size={20} /></button
+			>
+			<button
 				id="mesh-connect"
 				class="tbx-btn {$vertexSelectionSize === 2 ? '' : 'tbx-disabled'}"
 				class:tbx-flash={flashOp === 'vconnect'}
@@ -1215,6 +1246,7 @@
 			onApplySubdivide={applySubdivide}
 			onApplyEdgeExtrude={() => applyOp('edge-extrude')}
 			onApplySmooth={() => applyOp('smooth')}
+			onApplyShear={() => applyOp('shear')}
 			onApplyEdgeSlide={() => applyOp('edge-slide')}
 			onApplySolidify={() => applyOp('solidify')}
 			onAdjust={(patch) => faceEditNow()?.reapplyOpAdjust(patch)}

@@ -100,6 +100,7 @@ import {
 	setMeshPivotPreview
 } from './meshPivot';
 import { frameFromNormal, frameAlongEdge, objectAxesWorld, normalToWorld, directionToWorld } from './gizmo/gizmoFrames.js';
+import { shearTris, shearLocalMatrix, shearCentre, shearProblem } from './meshShear.js';
 import { viewportHasKeys } from './keyScope'; // 36 U11
 import {
 	VR_FACE_CAP,
@@ -2557,6 +2558,102 @@ export function smoothVertices(uuid, vertexKeys, options = {}) {
 	const after = trisToPositions(out);
 	if (JSON.stringify(before) === JSON.stringify(after)) return false; // factor 0 / already flat
 	return commitMeshGeoSnapshot(uuid, before, after, true);
+}
+
+/**
+ * Lane mac-edit-mesh-shear: SHEAR the picked vertices (meshShear.js states the rule) with a matrix already in
+ * the object's OWN space. Counts never change, so this is a positions-only commit like Smooth: ONE meshgeo
+ * undo entry, one message, the stored topology and uvs carried. `op = true`, so live symmetry mirrors it.
+ * @param {string} uuid @param {string[]} vertexKeys welded position keys @param {any} matrix a THREE.Matrix4
+ * @returns {boolean}
+ */
+export function shearVertices(uuid, vertexKeys, matrix) {
+	interruptOpAdjust(); // a one-shot commit ends any live adjust first
+	const object = lookupEditable(uuid);
+	if (!object?.geometry?.attributes?.position) return false;
+	if (!vertexKeys?.length) {
+		showToast('Select something first, then Shear');
+		return false;
+	}
+	const inputTris = readTriangles(object.geometry);
+	const { tris, moved } = shearTris(inputTris, new Set(vertexKeys), (v) => keyOf(v.x, v.y, v.z), matrix);
+	if (!moved) {
+		showToast('Nothing to shear: those vertices are not on this mesh');
+		return false;
+	}
+	const before = trisToPositions(inputTris);
+	const after = trisToPositions(tris);
+	if (JSON.stringify(before) === JSON.stringify(after)) {
+		showToast('Shear changed nothing: every picked vertex sits on the pivot along that axis');
+		return false;
+	}
+	return commitMeshGeoSnapshot(uuid, before, after, true);
+}
+
+/**
+ * The toolbox's shear, in THE GIZMO'S FRAME about THE GIZMO'S POINT: whatever the seated gizmo shows is what the
+ * shear uses (Local = the pick's own frame, World = unturned, a placed pivot = the pivot). With the gizmo off it
+ * reads the same rule the gizmo would: World unturned / Local the object's frame, about a placed pivot or the
+ * pick's centre. Shared by the three element modes (meshEdit passes its vertex proxy as the seat).
+ * @param {any} object @param {string[]} keys welded keys
+ * @param {{axis: any, along: any, amount: number}} params
+ * @param {{position: any, quaternion: any} | null} seat the seated gizmo's world pose, or null
+ * @returns {boolean}
+ */
+export function shearWithSeat(object, keys, params, seat) {
+	const problem = shearProblem(params.axis, params.along, params.amount);
+	if (problem) {
+		showToast('Shear: ' + problem);
+		return false;
+	}
+	if (!object?.geometry?.attributes?.position || !keys.length) {
+		showToast('Select something first, then Shear');
+		return false;
+	}
+	object.updateMatrixWorld(true);
+	let quat = seat?.quaternion?.clone();
+	let pivot = seat?.position?.clone();
+	if (!quat) quat = get(faceGizmoSpace) === 'world' ? new THREE.Quaternion() : object.getWorldQuaternion(new THREE.Quaternion());
+	if (!pivot) {
+		const placed = meshPivotLocal(object.uuid);
+		if (placed) pivot = object.localToWorld(placed.clone());
+		else {
+			const want = new Set(keys);
+			const pts = [];
+			for (const t of readTriangles(object.geometry)) for (const v of t) if (want.has(keyOf(v.x, v.y, v.z))) pts.push(v);
+			const c = shearCentre(pts);
+			if (!c) return false;
+			pivot = object.localToWorld(c);
+		}
+	}
+	const matrix = shearLocalMatrix({ axis: params.axis, along: params.along, amount: params.amount, quat, pivot }, object.matrixWorld);
+	return shearVertices(object.uuid, keys, matrix);
+}
+
+/**
+ * Faces / edges mode: shear what is picked (the faces' corners, the edges' ends) in the gizmo's frame.
+ * The triangles keep their indices, so the face pick and the edge keys are re-read and stay picked.
+ * @param {{axis: any, along: any, amount: number}} params
+ * @returns {boolean}
+ */
+export function shearSelection(params) {
+	if (!FS.object) return false;
+	/** @type {Set<string>} */
+	let keys = new Set();
+	if (get(faceEditSubmode) === 'edges') {
+		for (const e of get(edgeEditSelected)) for (const k of String(e).split('|')) keys.add(k);
+	} else {
+		const tris = opTargetTris();
+		keys = vertexKeysOf(FS.frame, tris);
+	}
+	if (!keys.size) {
+		showToast(get(faceEditSubmode) === 'edges' ? 'Pick an edge first, then Shear' : 'Click a face first, then Shear');
+		return false;
+	}
+	const proxy = FS.proxy && get(TControls)?.object === FS.proxy ? FS.proxy : null;
+	if (proxy) proxy.updateMatrixWorld(true);
+	const seat = proxy ? { position: proxy.getWorldPosition(new THREE.Vector3()), quaternion: proxy.getWorldQuaternion(new THREE.Quaternion()) } : null;
+	return shearWithSeat(FS.object, [...keys], params, seat);
 }
 
 /**

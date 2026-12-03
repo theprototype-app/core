@@ -1152,6 +1152,28 @@ export function smoothSelectedVerts(factor = 0.5, iterations = 1) {
 }
 
 /**
+ * Lane mac-edit-mesh-shear: SHEAR the selected vertices in the vertex gizmo's frame about its seat (faceEdit
+ * shearWithSeat states the rule). Positions only, so the handles keep their indices: the selection stays and
+ * the session is re-read in place.
+ * @param {{axis: any, along: any, amount: number}} params
+ * @returns {boolean}
+ */
+export function shearSelectedVerts(params) {
+	if (!VS.object || !VS.handles.length) return false;
+	const keys = selectedVertexKeys();
+	if (!keys.length) {
+		showToast('Select a vertex first, then Shear');
+		return false;
+	}
+	/** @type {any} */
+	const controls = get(TControls);
+	const proxy = VS.proxy && controls?.object === VS.proxy ? VS.proxy : null;
+	if (proxy) proxy.updateMatrixWorld(true);
+	const seat = proxy ? { position: proxy.getWorldPosition(new THREE.Vector3()), quaternion: proxy.getWorldQuaternion(new THREE.Quaternion()) } : null;
+	return faceEditNow()?.shearWithSeat(VS.object, keys, params, seat) ?? false;
+}
+
+/**
  * 19-A P6: CONNECT the two selected vertices (J-cut) — split the face they share along
  * the line between them. The shell/work split of the other vertex operators: welded keys
  * cross into faceEdit, which owns the soup and the commit. No vertex is created or

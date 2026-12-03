@@ -13,8 +13,12 @@ const store = (name) => `(() => { let v; window.__tp.test.v1.${name}.subscribe((
 
 h.run(async () => {
 	const browser = await h.launch();
+	// MOBILE_MAP_VP=<w>x<h>@<dpr> walks the same rows on another phone's CSS viewport (191-int: the HONOR folded
+	// 353x681@2.6, the strip by touch after undo/redo); unset = the table's 390x844@2
+	const vp = /^(\d+)x(\d+)@([\d.]+)$/.exec(process.env.MOBILE_MAP_VP || '');
+	if (vp) console.log(`viewport ${vp[1]}x${vp[2]} DPR ${vp[3]} (MOBILE_MAP_VP)`);
 	const A = await h.setupPage(browser, 'phone', {
-		context: { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 },
+		context: { viewport: vp ? { width: +vp[1], height: +vp[2] } : { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: vp ? +vp[3] : 2 },
 		storage: { toursSeen: '{"editor-touch":true,"editor":true}' }
 	});
 	const P = A.page;

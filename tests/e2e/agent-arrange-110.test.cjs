@@ -169,7 +169,8 @@ h.run(async () => {
 		await h.eventually(() => onHost(A.page, cube), (o) => !!o, 'premise: the host has the block', 20000);
 		const tris0 = (await onHost(A.page, cube)).tris;
 		const a = json(await call(B.client, 'edit_mesh', { object: cube, select: { mode: 'edges', normal: 'up' }, ops: [{ op: 'extrude', distance: 0.5 }] }));
-		h.check(/select\.mode/.test(a.error ?? ''), '5a. select.mode "edges" is refused: ' + short(a.error));
+		// 1.92 #783: "edges" is a real select mode now; an edge extrude on a closed cube is refused for its own reason
+		h.check(/select\.mode|an edge extrudes from a BORDER/.test(a.error ?? ''), '5a. an edges extrude on a closed cube is refused: ' + short(a.error));
 		await new Promise((r) => setTimeout(r, 1000));
 		h.check((await onHost(A.page, cube)).tris === tris0, '5a. the host block is unchanged');
 		const b1 = json(await call(B.client, 'update_objects', { updates: [{ uuid: cube, rotation: [0, 90, 0] }] }));

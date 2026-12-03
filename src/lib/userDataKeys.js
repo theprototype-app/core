@@ -14,6 +14,8 @@
 //             __textPathVisual  a tree is still recognised as a visual and never treated as content
 //             __helper          joint lines and the agent avatar: same reason
 //   geometry  __topo            the stored face partition (meshTopology); MUST survive saves and GLTF
+//             __parts           named parts (meshParts, 110): names + a bitmask per triangle; MUST survive saves,
+//                               GLTF and the wire like __topo (1.92 int: the scrubber had stripped them)
 //             __bakeCh          the baked lightmap's UV channel. Its owner strips it before every
 //                               serialiser itself (bakeApply's toJSON guard + park hook); kept here so
 //                               this list never fights that module about its own key
@@ -35,6 +37,7 @@ export const KEPT_DUNDER_KEYS = new Set([
 	'__textPathVisual',
 	'__helper',
 	'__topo',
+	'__parts',
 	'__bakeCh',
 	'__jiggleClone'
 ]);

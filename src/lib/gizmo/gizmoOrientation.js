@@ -86,20 +86,20 @@ export function chipDock(w, h, avoid = null, opts = {}) {
 	/** is the bw x h box centred at (cx, cy) free of chrome? @param {number} cx @param {number} cy @param {number} bw */
 	const free = (cx, cy, bw) =>
 		[cx - bw / 2 + 6, cx, cx + bw / 2 - 6].every((x) => at(x, cy - h / 2 + 2) && at(x, cy) && at(x, cy + h / 2 - 2));
-	// the screen's centre first; a panel open on one side (the Inspector over the right half) moves the box to the
-	// other side's edge, on the same line
+	// the screen's centre; only when no line is free there (a panel over that side) the box goes to an edge
 	const xs = [...new Set([innerWidth / 2, w / 2 + 4, innerWidth - w / 2 - 4].map(Math.round))];
 	let mid = innerWidth / 2;
 	let y = null;
-	line: for (let bottom = innerHeight - 4; bottom - h > innerHeight * 0.4; bottom -= 8) {
-		const cy = Math.round(bottom - 4 - h / 2);
-		for (const cx of xs)
+	// the centre's line first (the edges sit beside the bar, lower: never prefer them)
+	line: for (const cx of xs)
+		for (let bottom = innerHeight - 4; bottom - h > innerHeight * 0.4; bottom -= 8) {
+			const cy = Math.round(bottom - 4 - h / 2);
 			if (free(cx, cy, w)) {
 				y = cy;
 				mid = cx;
 				break line;
 			}
-	}
+		}
 	if (y == null) return null;
 	const g = avoid;
 	if (!g || !(y + h / 2 > g.y - g.reach && y - h / 2 < g.y + g.reach && mid + w / 2 > g.x - g.reach && mid - w / 2 < g.x + g.reach))

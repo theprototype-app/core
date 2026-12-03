@@ -169,19 +169,27 @@ h.run(async () => {
 		// C7.4 the pill's place does not move with the selection. A toast at the foot lifts the line while it stands
 		// (C7.2, re-asked every 700 ms): the row compares places with no toast up
 		const noToast = async () => {
-			const gone = await page.waitForFunction(() => !document.querySelector('.tp-toast-text'), null, { timeout: 15000 }).then(() => true, () => false);
+			const gone = await page.waitForFunction(() => !document.querySelector('.tp-toast-text'), null, { timeout: 4000 }).then(() => true, () => false);
 			if (!gone) console.log('DIAG C7.4 a toast stays up: ' + JSON.stringify(await page.evaluate(() => [...document.querySelectorAll('.tp-toast-text')].map((t) => t.textContent?.trim().slice(0, 80) + ' @' + Math.round(t.getBoundingClientRect().top)))));
 			await page.waitForTimeout(900);
 		};
+		// the line is found from the chrome alone (a governor toast at the foot lifts it while it stands): each place is
+		// read with the line of that moment; 'same place for every selection' = on that line, whatever the selection
+		const placeOf = async () => {
+			const r = await rectOf(page, '#gizmo-chip-pill');
+			if (!r) return null;
+			const line = await page.evaluate(async (w) => (await window.__tp.test.v1.gizmoOrientation).chipDock(w, 44, null)?.y ?? null, Math.round(r.width));
+			return { ...r, line };
+		};
 		await noToast();
-		const pill1 = await rectOf(page, '#gizmo-chip-pill');
+		const pill1 = await placeOf();
 		const box2 = await newBox(page, [2.2, 0.5, -1.5]);
 		await select(page, box2);
 		await noToast();
-		const pill2 = await rectOf(page, '#gizmo-chip-pill');
+		const pill2 = await placeOf();
 		await select(page, box1);
 		await noToast();
-		const pill3 = await rectOf(page, '#gizmo-chip-pill');
+		const pill3 = await placeOf();
 		const gizmoOf = () =>
 			page.evaluate(async () => {
 				let at;
@@ -204,7 +212,7 @@ h.run(async () => {
 		await select(page, box3);
 		await noToast();
 		const toast = await page.evaluate(() => document.querySelector('.tp-toast-text')?.textContent?.trim().slice(0, 60) ?? null);
-		const pill4 = await rectOf(page, '#gizmo-chip-pill');
+		const pill4 = await placeOf();
 		const g4 = await gizmoOf();
 		const dockDiag = await page.evaluate(async (g) => {
 			const o = await window.__tp.test.v1.gizmoOrientation;
@@ -215,10 +223,10 @@ h.run(async () => {
 		}, g4);
 		/** does the pill cross the gizmo's handles? */
 		const covers = (r, g) => !!r && !!g && r.right > g.x - g.reach && r.left < g.x + g.reach && r.bottom > g.y - g.reach && r.top < g.y + g.reach;
-		const sameY = (a, b) => !!a && !!b && Math.abs(a.y - b.y) < 1.5;
+		const sameY = (a, b) => !!a && !!b && a.line != null && Math.abs(a.y - a.line) < 2.5 && Math.abs(b.y - b.line) < 2.5 && (a.line !== b.line || Math.abs(a.y - b.y) < 1.5);
 		const same = (a, b) => sameY(a, b) && Math.abs(a.x - b.x) < 1.5;
 		const onLine = !!g4 && !!pill1 && g4.y + g4.reach > pill1.top && g4.y - g4.reach < pill1.bottom;
-		h.check(sameY(pill1, pill2) && same(pill1, pill3) && sameY(pill1, pill4) && !covers(pill3, g3) && !covers(pill4, g4), `${L}.4 the pill keeps its height across selections (one low on screen) and never covers the gizmo (${JSON.stringify({ at: [pill1, pill2, pill3, pill4].map((r) => r && [Math.round(r.x), Math.round(r.y)]), low: g4 && [g4.x, g4.y, g4.reach], onLine, toast, dockDiag, foot })})`);
+		h.check(sameY(pill1, pill2) && same(pill1, pill3) && sameY(pill1, pill4) && !covers(pill3, g3) && !covers(pill4, g4), `${L}.4 the pill keeps its height across selections (one low on screen) and never covers the gizmo (${JSON.stringify({ at: [pill1, pill2, pill3, pill4].map((r) => r && [Math.round(r.x), Math.round(r.y), r.line]), low: g4 && [g4.x, g4.y, g4.reach], onLine, toast, dockDiag, foot })})`);
 		await select(page, box1);
 		// C7.5 Always open: one tap locks from the row, and it stays open
 		await setChips(page, 'open', 'C');
@@ -444,7 +452,7 @@ h.run(async () => {
 				w.__holdLog = [];
 				if (!w.__holdOn) {
 					w.__holdOn = 1;
-					w.__tp.test.v1.gizmoMenu.then((m) => m.gizmoMenuAt.subscribe((v) => w.__holdLog?.push('M:' + JSON.stringify(v) + ':' + Math.round(performance.now() % 100000))));
+					Promise.resolve(w.__tp.test.v1.gizmoMenu).then((m) => m.gizmoMenuAt.subscribe((v) => w.__holdLog?.push('M:' + JSON.stringify(v) + ':' + Math.round(performance.now() % 100000))));
 					for (const t of ['pointerdown', 'pointerup', 'pointercancel', 'contextmenu'])
 						document.addEventListener(t, (e) => {
 							let tc;

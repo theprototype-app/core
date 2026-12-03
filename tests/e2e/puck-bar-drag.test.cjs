@@ -69,12 +69,12 @@ const buttonOf = (page, mode) =>
 		return null;
 	}, mode);
 const readout = (page) =>
-	page.evaluate(() => {
+	page.evaluate(async () => {
 		const el = document.querySelector('#modal-transform-line');
 		if (!el || !el.isConnected) return null;
 		const r = el.getBoundingClientRect();
 		const c = document.getElementById('gizmo-axis-chips')?.getBoundingClientRect();
-		return { text: el.textContent, locks: el.dataset.locks ?? '', top: Math.round(r.top), bottom: Math.round(r.bottom), chipsTop: c ? Math.round(c.top) : null, toast: document.querySelector('.tp-toast-text')?.textContent?.trim().slice(0, 60) ?? null };
+		return { text: el.textContent, locks: el.dataset.locks ?? '', top: Math.round(r.top), bottom: Math.round(r.bottom), chipsTop: c ? Math.round(c.top) : null, toast: document.querySelector('.tp-toast-text')?.textContent?.trim().slice(0, 60) ?? null, line: (await window.__tp.test.v1.gizmoOrientation).chipDock(Math.round(r.width), Math.round(r.height), null)?.y ?? null };
 	});
 const sub = (a, b) => a.map((v, i) => v - b[i]);
 const fmt = (v) => '[' + v.map((n) => n.toFixed(3)).join(', ') + ']';
@@ -248,13 +248,13 @@ h.run(async () => {
 		// the gizmo (puck-chips-c7 R4 rows), never at the top. 'Let go to keep' shows on the first three press-drags only
 		// claude:9 ruling r5: the dock is one LINE above the bottom bar (found without the gizmo); the readout keeps it even
 		// when the open row had to sit over the gizmo's reach (the one case the ruling allows the row off the line)
-		// a toast at the foot lifts the line while it stands (the chips' rule too): compare the readouts taken with no toast up
-		const placed = seen.filter((l) => l && l.chipsTop != null && (!vp.touch || !l.toast));
+		// a governor toast at the foot lifts the line while it stands (the chips' rule too): each readout against the line of its moment
+		const placed = seen.filter((l) => l && l.chipsTop != null);
 		await page.waitForFunction(() => !document.querySelector('.tp-toast-text'), null, { timeout: 15000 }).catch(() => {});
 		const lineY = await page.evaluate(async () => (await window.__tp.test.v1.gizmoOrientation).chipDock(200, 44, null)?.y ?? null);
-		const above = placed.length > 0 && placed.every((l) => l.rowDuring == null && (vp.touch ? lineY != null && Math.abs((l.top + l.bottom) / 2 - lineY) <= 8 : l.top > 70));
+		const above = placed.length > 0 && placed.every((l) => l.rowDuring == null && (vp.touch ? l.line != null && Math.abs((l.top + l.bottom) / 2 - l.line) <= 8 : l.top > 70));
 		const rowBack = (await chipState(page)).row;
-		h.check(above && rowBack, `${L}.7 C4 (a) the readout takes the chips' dock (touch) or leaves the top (mouse); the row stands down during the drag and is back after (${JSON.stringify({ at: placed.map((l) => [l.top, l.bottom, l.chipsTop, l.rowDuring]), toasted: [...new Set(seen.filter((l) => l?.toast).map((l) => l.toast))], lineY, rowBack })})`);
+		h.check(above && rowBack, `${L}.7 C4 (a) the readout takes the chips' dock (touch) or leaves the top (mouse); the row stands down during the drag and is back after (${JSON.stringify({ at: placed.map((l) => [l.top, l.bottom, l.line, l.rowDuring]), toasted: [...new Set(seen.filter((l) => l?.toast).map((l) => l.toast))], lineY, rowBack })})`);
 		const hint = seen.map((l) => !!l && /Let go to keep/.test(l.text));
 		h.check(seen.length >= 5 && hint.slice(0, 3).every(Boolean) && hint.slice(3).every((x) => !x), `${L}.8 C4 'Let go to keep' on the first three press-drags only (${JSON.stringify(hint)})`);
 

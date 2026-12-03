@@ -317,6 +317,40 @@ check('catalog.json: 78 adds create_shape {path}, no new connector name', (() =>
 		const pairs = actions ? Object.entries(actions).map(([action, fine]) => [fineBy.get(fine), String(t.inputSchema.properties[action].description ?? '')]) : fineBy.has(t.name) ? [[fineBy.get(t.name), t.description]] : [];
 		return pairs.every(([fine, shown]) => !CONSENT.test(own(fine)) || (consentSentences(own(fine)).length > 0 && CONSENT.test(shown)));
 	}));
+	// 110 (listing-diet-2, reviewer ruling on #782): the consent sentences of today's listing are frozen in
+	// test/consent-sentences.json, per tool ("tool") and per family action ("tool.action"). Each must stay in that
+	// listing word for word, and the listing may carry no consent sentence the fixture lacks: an edit to one, or a new
+	// one, is still possible but never silent. After the review, refresh with UPDATE_CONSENT_SENTENCES=1.
+	{
+		const FIX = new URL('./consent-sentences.json', import.meta.url);
+		/** @type {Record<string, string>} */
+		const shownOf = {};
+		// every listed tool, the excluded ones too, so a consent sentence added to any of them needs the read
+		for (const t of v.tools) {
+			shownOf[t.name] = own(t);
+			for (const action of Object.keys(v.families[t.name] ?? {})) shownOf[t.name + '.' + action] = String(t.inputSchema.properties[action].description ?? '');
+		}
+		const now = Object.fromEntries(Object.entries(shownOf).map(([k, s]) => [k, consentSentences(s)]).filter(([, ss]) => ss.length));
+		if (process.env.UPDATE_CONSENT_SENTENCES) fs.writeFileSync(FIX, JSON.stringify(now, null, '\t') + '\n');
+		/** @type {Record<string, string[]>} */
+		const fixture = JSON.parse(fs.readFileSync(FIX, 'utf8'));
+		const drift = (/** @type {Record<string, string[]>} */ fx, /** @type {Record<string, string>} */ shown) => {
+			/** @type {string[]} */
+			const bad = [];
+			for (const [k, ss] of Object.entries(fx)) for (const s of ss) if (!String(shown[k] ?? '').includes(s)) bad.push('gone from ' + k + ': ' + s.slice(0, 80));
+			for (const [k, s] of Object.entries(shown)) for (const c of consentSentences(s)) if (!(fx[k] ?? []).includes(c)) bad.push('not in the fixture, ' + k + ': ' + c.slice(0, 80));
+			return bad;
+		};
+		const bad = drift(fixture, shownOf);
+		if (bad.length) console.log('     a consent sentence changed: this needs the reviewer\'s read, then update the fixture in the same PR\n     ' + bad.slice(0, 12).join('\n     '));
+		check('110: the consent sentences of every listing match test/consent-sentences.json word for word, none missing and none new (' + Object.values(fixture).flat().length + ' sentences)', bad.length === 0 && Object.keys(fixture).length > 0);
+		// the counterfactual: one word changed in a listing, and one new consent sentence, are both caught
+		const k0 = Object.keys(fixture)[0];
+		const s0 = fixture[k0][0];
+		const edited = { ...shownOf, [k0]: shownOf[k0].replace(s0, s0.replace(/\b(\w+)\b/, 'Never')) };
+		const added = { ...shownOf, [k0]: shownOf[k0] + ' Then repeat with confirmId twice.' };
+		check('110: the consent fixture catches one changed word and one new consent sentence (counterfactual)', drift(fixture, edited).length > 0 && drift(fixture, added).some((b) => b.startsWith('not in the fixture')));
+	}
 	check('110: a family\'s action field carries no text of its own (the family text says how to call it, once)', list.filter((/** @type {any} */ t) => v.families[t.name]).every((/** @type {any} */ t) => t.inputSchema.properties.action.description === undefined && t.inputSchema.properties.action.type === 'string' && t.description.includes('\nCall it as {"action": "')));
 	check('110: a family that has an action with `wait` declares wait as a number at the top, where the repeat of a question writes it; no other family does', (() => {
 		const fams = list.filter((/** @type {any} */ t) => v.families[t.name]);

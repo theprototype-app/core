@@ -178,7 +178,7 @@ h.run(async () => {
 		const placeOf = async () => {
 			const r = await rectOf(page, '#gizmo-chip-pill');
 			if (!r) return null;
-			const line = await page.evaluate(async (w) => (await window.__tp.test.v1.gizmoOrientation).chipDock(w, 44, null)?.y ?? null, Math.round(r.width));
+			const line = await page.evaluate(async (w) => (await window.__tp.test.v1.gizmoOrientation).chipDock(w, 44, null)?.y ?? null, Math.round(r.right - r.left));
 			return { ...r, line };
 		};
 		await noToast();

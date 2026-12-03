@@ -74,7 +74,7 @@ const readout = (page) =>
 		if (!el || !el.isConnected) return null;
 		const r = el.getBoundingClientRect();
 		const c = document.getElementById('gizmo-axis-chips')?.getBoundingClientRect();
-		return { text: el.textContent, locks: el.dataset.locks ?? '', top: Math.round(r.top), bottom: Math.round(r.bottom), chipsTop: c ? Math.round(c.top) : null, toast: document.querySelector('.tp-toast-text')?.textContent?.trim().slice(0, 60) ?? null, line: (await window.__tp.test.v1.gizmoOrientation).chipDock(Math.round(r.width), Math.round(r.height), null)?.y ?? null };
+		return { text: el.textContent, locks: el.dataset.locks ?? '', top: Math.round(r.top), bottom: Math.round(r.bottom), chipsTop: c ? Math.round(c.top) : null, toast: document.querySelector('.tp-toast-text')?.textContent?.trim().slice(0, 60) ?? null, line: (await window.__tp.test.v1.gizmoOrientation).chipDock(Math.round(r.width), 44, null)?.y ?? null };
 	});
 const sub = (a, b) => a.map((v, i) => v - b[i]);
 const fmt = (v) => '[' + v.map((n) => n.toFixed(3)).join(', ') + ']';

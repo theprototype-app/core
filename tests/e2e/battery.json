@@ -455,6 +455,7 @@
 		"agent-level-proof": "agent",
 		"agent-look": "agent",
 		"agent-mcp": "agent",
+		"agent-orientations": "agent",
 		"agent-proof": "agent",
 		"agent-room": "agent",
 		"agent-runtime": "agent",

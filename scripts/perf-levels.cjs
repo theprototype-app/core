@@ -19,6 +19,7 @@
 //
 // Viewpoints come from VIEWS below (per slug), else the spawn alone.
 const path = require('path');
+const os = require('os');
 const fs = require('fs');
 const h = require('../tests/e2e/helpers.cjs');
 
@@ -40,7 +41,6 @@ const PI = Math.PI;
 
 /** [label, feet [x, y, z], yaw] — yaw 0 looks -Z (the spawn convention) */
 const VIEWS = require('./level-views.cjs');
-const os = require('os');
 
 function startRecorder() {
 	const s = window.__stores;

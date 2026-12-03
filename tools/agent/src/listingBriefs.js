@@ -61,7 +61,7 @@ export const ACTION_BRIEF = Object.freeze({
 	align_objects: 'Line objects up, or space 3+ evenly, on one world axis.',
 	boolean_objects: 'Cut one mesh out of another, join two, or keep their overlap.',
 	// 108 M3: create_shape {loft}, edit_shape {check}
-	edit_reference: 'Place, scale (calibrate) or level a reference image.',
+	edit_reference: 'Place, scale (calibrate) or level a reference image; add one from a Library picture.',
 	create_loft: 'mode sweep = a profile along a path (a bent pipe, a rail, a twisted column), loft = a surface through sections (a vase through rings); shapes in the scene by uuid or numbers; params editable later. Answers with checks in words.',
 	check_shapes: 'A build in words: what floats (above what), what is inside another object, open edges, size against the scene. rank: true = the whole scene ranked worst first (floating, sunk, intersecting, off-scale), a repair each and one update_objects for all.',
 	// 96 union-2 (listing diet): the automatic line kept a 100-byte first sentence

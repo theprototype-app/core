@@ -128,3 +128,90 @@ export function levelQuaternion(u, size, a, b, vertical = false) {
 	const norm = Math.hypot(out[0], out[1], out[2], out[3]) || 1;
 	return { quaternion: out.map((c) => Math.round((c / norm) * 1e6) / 1e6), degrees: Math.round(((phi * 180) / Math.PI) * 100) / 100 || 0 };
 }
+
+/**
+ * 110 row 4: A LATHE PROFILE read off a side view: points along ONE side of the outline, in picture pixels, and the x
+ * of the axis of symmetry. Radius = the distance from the axis, height = up from the lowest point. Returned bottom to
+ * top, as create_lathe takes it; `base` = the axis's lowest point on the plane (metres, the plane's own frame).
+ * @param {any} u @param {number[]} size @param {number} axisX @param {number[][]} pts
+ * @returns {{profile: [number, number][], base: number[], height: number, radius: number} | {error: string}}
+ */
+export function latheProfile(u, size, axisX, pts) {
+	if (!Array.isArray(pts) || pts.length < 2) return { error: 'profile: at least two [x, y] picture pixels along ONE side of the outline' };
+	if (!pts.every((p) => Array.isArray(p) && Number.isFinite(p[0]) && Number.isFinite(p[1]))) return { error: 'profile: each point [x, y], numbers (picture pixels)' };
+	if (!Number.isFinite(axisX)) return { error: 'on.axis: the x (picture pixels) of the axis the shape turns about' };
+	const left = pts.filter((p) => p[0] < axisX - 0.5).length;
+	const right = pts.filter((p) => p[0] > axisX + 0.5).length;
+	if (left && right) return { error: 'profile: points on BOTH sides of the axis (x ' + axisX + '): give one side only, from the axis out' };
+	const k = metresPerPixel(u, size);
+	const ordered = pts[0][1] >= pts[pts.length - 1][1] ? pts : [...pts].reverse();
+	const bottom = Math.max(...ordered.map((p) => p[1]));
+	const top = Math.min(...ordered.map((p) => p[1]));
+	if (!(bottom - top > 0)) return { error: 'profile: the points have no height (they all lie on one picture row)' };
+	const r6 = (/** @type {number} */ v) => Math.round(v * 1e6) / 1e6;
+	const profile = ordered.map((p) => /** @type {[number, number]} */ ([r6(Math.abs(p[0] - axisX) * k), r6((bottom - p[1]) * k)]));
+	return { profile, base: pixelToPlane(u, size, [axisX, bottom]), height: r6((bottom - top) * k), radius: r6(Math.max(...profile.map((p) => p[0]))) };
+}
+
+/**
+ * 110 row 5: SNAP TO THE EDGE. Points placed by eye each move along the outline's own normal to the strongest colour
+ * step within `radius` pixels (a nearer step wins a tie); a point with no step near it stays, and so do the two ends
+ * of an open run (a lathe profile's ends sit on the axis). App-side: it returns points, never pixels.
+ * @param {Uint8ClampedArray | Uint8Array} rgba @param {number} w @param {number} h @param {number[][]} pts
+ * @param {{radius?: number, closed?: boolean}} [o] @returns {{points: number[][], moved: number, mean: number}}
+ *   mean = how far the moved points went, in pixels
+ */
+export function snapToEdge(rgba, w, h, pts, o = {}) {
+	const radius = Math.max(1, Math.min(64, Number(o.radius) || 8));
+	const closed = o.closed !== false;
+	const at = (/** @type {number} */ x, /** @type {number} */ y) => {
+		const xi = Math.min(w - 1, Math.max(0, Math.round(x - 0.5)));
+		const yi = Math.min(h - 1, Math.max(0, Math.round(y - 0.5)));
+		return (yi * w + xi) * 4;
+	};
+	let moved = 0;
+	let sum = 0;
+	const points = pts.map((p, i) => {
+		const prev = pts[i - 1] ?? (closed ? pts[pts.length - 1] : null);
+		const next = pts[i + 1] ?? (closed ? pts[0] : null);
+		if (!prev || !next) return p;
+		const tx = next[0] - prev[0];
+		const ty = next[1] - prev[1];
+		const len = Math.hypot(tx, ty);
+		if (len < 1e-6) return p;
+		const nx = -ty / len;
+		const ny = tx / len;
+		// the colour step across a 3 px window, at every half pixel along the normal
+		/** @type {number[]} */
+		const steps = [];
+		let peak = 0;
+		let peakScore = 0;
+		for (let s = 0; s <= radius * 4; s++) {
+			const t = -radius + s * 0.5;
+			const a = at(p[0] + nx * (t - 1.5), p[1] + ny * (t - 1.5));
+			const b = at(p[0] + nx * (t + 1.5), p[1] + ny * (t + 1.5));
+			const step = Math.hypot(rgba[a] - rgba[b], rgba[a + 1] - rgba[b + 1], rgba[a + 2] - rgba[b + 2]);
+			steps.push(step);
+			const score = step * (1 - (0.35 * Math.abs(t)) / radius);
+			if (score > peakScore) {
+				peakScore = score;
+				peak = s;
+			}
+		}
+		// a hard edge reads the same step everywhere the window straddles it: the edge is the MIDDLE of that run
+		let lo = peak;
+		let hi = peak;
+		while (lo > 0 && steps[lo - 1] >= steps[peak] * 0.92) lo--;
+		while (hi < steps.length - 1 && steps[hi + 1] >= steps[peak] * 0.92) hi++;
+		const best = -radius + ((lo + hi) / 2) * 0.5;
+		if (peakScore < 14 || Math.abs(best) < 0.25) return p;
+		moved++;
+		sum += Math.abs(best);
+		return [p[0] + nx * best, p[1] + ny * best];
+	});
+	return { points, moved, mean: moved ? Math.round((sum / moved) * 10) / 10 : 0 };
+}
+
+/** the radius a call's `snap` asks for: true = 10 picture pixels, a number = that many (1-64); false/absent = none
+ * @param {any} snap @returns {number} */
+export const snapRadius = (snap) => (snap === true ? 10 : Number.isFinite(Number(snap)) && Number(snap) > 0 ? Math.max(1, Math.min(64, Number(snap))) : 0);

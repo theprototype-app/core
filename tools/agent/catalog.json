@@ -1047,6 +1047,10 @@
 						"type": "number",
 						"description": "radians, default 2π (a full turn)"
 					},
+					"on": {
+						"type": "object",
+						"description": "a SIDE VIEW reference: {reference, axis, size, snap} as screenshot {reference} answered it; profile is then PICTURE PIXELS along one side of the outline and axis the x pixel it turns about. It stands on the picture at its scale; no position or rotation. snap: true moves each point onto the nearest edge"
+					},
 					"name": {
 						"type": "string"
 					},
@@ -1255,7 +1259,7 @@
 					},
 					"on": {
 						"type": "object",
-						"description": "{reference, size} as screenshot {reference} answered it: points and holes are then that picture's PIXELS (x right, y down) and the slab lies on the picture, in its frame and scale; no position or rotation"
+						"description": "{reference, size, snap} as screenshot {reference} answered it: points and holes are then that picture's PIXELS (x right, y down) and the slab lies on the picture, in its frame and scale; no position or rotation. snap: true moves each point onto the nearest edge"
 					},
 					"name": {
 						"type": "string"
@@ -2514,6 +2518,9 @@
 							"size": {
 								"type": "number",
 								"description": "the longest side of the picture the pixels are in"
+							},
+							"snap": {
+								"description": "true or a radius in picture pixels (default 10): each point placed by eye moves onto the nearest strong edge of the picture, in the app"
 							}
 						}
 					},
@@ -2641,7 +2648,7 @@
 		{
 			"name": "edit_reference",
 			"title": "Place, scale or level a reference image",
-			"description": "Change a REFERENCE IMAGE the person laid in the scene (list_scene {references: true} lists them). set = {position [x, y, z], rotation [x, y, z] in DEGREES, width in metres, opacity 0.02-1, visible, locked: true, mode: \"ground\" (lay it flat) or \"view\" (stand it up)}. calibrate {a, b, metres} = two PICTURE PIXELS (as screenshot {reference} shows them) that are `metres` apart in the real thing: the picture is resized about a, and outlines traced afterwards come out at true size. level {a, b} = two picture pixels on a line that should be level (a horizon, a floor line; on a plan lying flat: a wall, along X): the picture turns about its own centre; vertical: true = the line should be upright. Pass size as the screenshot answered it. Only the person who holds the reference changes it, in their own tab: for another person's the answer says the values to tell them. A locked reference keeps its place and size. The answer carries `changed` (before and after).",
+			"description": "Change a REFERENCE IMAGE the person laid in the scene (list_scene {references: true} lists them). set = {position [x, y, z], rotation [x, y, z] in DEGREES, width in metres, opacity 0.02-1, visible, locked: true, mode: \"ground\" (lay it flat) or \"view\" (stand it up)}. calibrate {a, b, metres} = two PICTURE PIXELS (as screenshot {reference} shows them) that are `metres` apart in the real thing: the picture is resized about a, and outlines traced afterwards come out at true size. level {a, b} = two picture pixels on a line that should be level (a horizon, a floor line; on a plan lying flat: a wall, along X): the picture turns about its own centre; vertical: true = the line should be upright. Pass size as the screenshot answered it. Only the person who holds the reference changes it, in their own tab: for another person's the answer says the values to tell them. A locked reference keeps its place and size. add {file, mode} = a NEW reference from a picture already in the Library (its hash, id or name; never a URL), laid in front of the view (ground = flat, view = standing, for a side view); this tab holds it, unshared, and set / calibrate / level in the same call apply to it. The answer carries `changed` (before and after).",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -2752,6 +2759,24 @@
 						"required": [
 							"a",
 							"b"
+						]
+					},
+					"add": {
+						"type": "object",
+						"properties": {
+							"file": {
+								"type": "string"
+							},
+							"mode": {
+								"type": "string",
+								"enum": [
+									"ground",
+									"view"
+								]
+							}
+						},
+						"required": [
+							"file"
 						]
 					}
 				}
@@ -10879,6 +10904,10 @@
 								"phiLength": {
 									"description": "radians, default 2π (a full turn)"
 								},
+								"on": {
+									"type": "object",
+									"description": "a SIDE VIEW reference: {reference, axis, size…"
+								},
 								"name": {},
 								"position": {
 									"type": "array"
@@ -10988,7 +11017,7 @@
 								},
 								"on": {
 									"type": "object",
-									"description": "{reference, size} as screenshot {reference} answered it…"
+									"description": "{reference, size, snap} as screenshot {reference} answered…"
 								},
 								"name": {},
 								"position": {
@@ -12887,7 +12916,7 @@
 						},
 						"reference": {
 							"type": "object",
-							"description": "Place, scale (calibrate) or level a reference image."
+							"description": "Place, scale (calibrate) or level a reference image; add one from a Library picture."
 						}
 					},
 					"required": [

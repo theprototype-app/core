@@ -1,7 +1,7 @@
 <script module>
 	import { keyText } from '$lib/keyLabel.js'; // mac-shortcut-labels: Cmd / Option on a Mac
 	/** 104 C2: what the settings search matches beyond the row names */
-	export const keywords = ['claude', 'assistant', 'ai', 'show', 'move my view', 'camera', 'panels', 'select', 'open code', 'connector', 'privacy', 'permission', 'revoke', 'granted', 'undo', 'redo', 'sky', 'light', 'post effects', 'bake', 'look preset', 'this session', 'play', 'press', 'game buttons', 'read', 'controls', 'values', 'guide marks', 'point', 'ring', 'arrows', 'give tasks'];
+	export const keywords = ['claude', 'assistant', 'ai', 'show', 'move my view', 'camera', 'panels', 'select', 'open code', 'connector', 'privacy', 'permission', 'revoke', 'granted', 'undo', 'redo', 'sky', 'light', 'post effects', 'bake', 'look preset', 'this session', 'play', 'press', 'game buttons', 'read', 'controls', 'values', 'guide marks', 'point', 'ring', 'arrows', 'give tasks', 'reference image', 'picture'];
 </script>
 
 <script>
@@ -16,19 +16,41 @@
 	/** @type {typeof import('$lib/ai/showGrants.js') | null} */
 	let G = $state(null);
 	let version = $state(0);
+	// 110 reference-revoke: the kept picture answers (Yes per reference, Always for my references), per app
+	/** @type {typeof import('$lib/ai/referenceAsk.js') | null} */
+	let R = $state(null);
+	let refVersion = $state(0);
 	$effect(() => {
 		let off = () => {};
+		let offRef = () => {};
 		let gone = false;
 		import('$lib/ai/showGrants.js').then((m) => {
 			if (gone) return;
 			G = m;
 			off = m.grantsVersion.subscribe((v) => (version = v));
 		});
+		import('$lib/ai/referenceAsk.js').then((m) => {
+			if (gone) return;
+			R = m;
+			offRef = m.referenceGrantsVersion.subscribe((v) => (refVersion = v));
+		});
 		return () => {
 			gone = true;
 			off();
+			offRef();
 		};
 	});
+	/** the kept picture answers, one row an app, re-read when they change */
+	const refGrants = $derived.by(() => {
+		void refVersion;
+		return R ? R.referenceGrants() : [];
+	});
+	/** Revoke all: the screen grants AND the picture answers */
+	async function revokeAll() {
+		const [g, r] = await Promise.all([G ?? import('$lib/ai/showGrants.js'), R ?? import('$lib/ai/referenceAsk.js')]);
+		g.revokeAllGrants();
+		r.revokeReferenceGrants();
+	}
 
 	/** the app the three switches stand for (showGrants.OLD_GRANTS_APP) */
 	const APP = 'Claude';
@@ -74,7 +96,7 @@
 	}
 	/** every grant the switches do not show: another app's, and any "This time" */
 	const others = $derived(grants.list.filter((g) => g.answer !== 'no' && !(g.answer === 'always' && g.app === APP)));
-	const anyGranted = $derived(grants.list.some((g) => g.answer !== 'no'));
+	const anyGranted = $derived(grants.list.some((g) => g.answer !== 'no') || refGrants.length > 0);
 	/** an app name as an id part @param {string} app */
 	const slug = (app) => String(app || 'assistant').toLowerCase().replace(/[^a-z0-9]+/g, '-');
 	/** @param {string} kind @param {boolean} on */
@@ -113,7 +135,7 @@
 	<Section variant="card" label="What you allowed" badge="Revoke">
 		{#if !others.length && !anyGranted}
 			<SettingRow id="row-grants-none" label="Nothing yet" keywords="assistant claude permission granted">
-				{#snippet desc()}When you answer Always, This time or This session on a question, it is listed here with Revoke.{/snippet}
+				{#snippet desc()}When you answer Always, This time or This session on a question, or Yes to showing an AI app a reference image, it is listed here with Revoke.{/snippet}
 			</SettingRow>
 		{/if}
 		{#each others as g (g.kind + '\n' + g.app + '\n' + g.answer)}
@@ -122,10 +144,16 @@
 				<Button id={'show-grant-revoke-' + g.kind + '-' + slug(g.app)} size="sm" variant="outline" onclick={() => G?.revokeGrant(g.kind, g.app)}>Revoke</Button>
 			</SettingRow>
 		{/each}
+		{#each refGrants as r (r.app)}
+			<SettingRow id={'privacy-reference-grant-' + slug(R?.grantAppName(r.app) ?? r.app)} label={(R?.grantAppName(r.app) ?? r.app) + ' may see your reference images'} keywords="assistant claude reference image picture underlay permission granted revoke">
+				{#snippet desc()}{r.always ? 'Always for your references, on this device.' : r.references.length + (r.references.length === 1 ? ' reference image' : ' reference images') + ' you said Yes to, on this device.'} Revoke: it asks again next time.{/snippet}
+				<Button id={'privacy-reference-revoke-' + slug(R?.grantAppName(r.app) ?? r.app)} size="sm" variant="outline" onclick={() => R?.revokeReferenceGrants(r.app)}>Revoke</Button>
+			</SettingRow>
+		{/each}
 		{#if anyGranted}
 			<SettingRow id="row-show-revoke-all" label="Take back everything" keywords="assistant claude permission revoke all">
-				{#snippet desc()}Every app asks again the next time it wants to change your screen.{/snippet}
-				<Button id="show-grant-revoke-all" size="sm" variant="outline" onclick={() => G?.revokeAllGrants()}>Revoke all</Button>
+				{#snippet desc()}Every app asks again the next time it wants to change your screen or see a reference image.{/snippet}
+				<Button id="show-grant-revoke-all" size="sm" variant="outline" onclick={revokeAll}>Revoke all</Button>
 			</SettingRow>
 		{/if}
 	</Section>

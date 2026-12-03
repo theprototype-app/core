@@ -110,3 +110,91 @@ describe('referenceCore: level ("this line is horizontal")', () => {
 		expect(Math.abs(lineIn({ ...u, quaternion: r.quaternion }, [50, 300], [600, 250])[1])).toBeLessThan(1e-5);
 	});
 });
+
+// 110-reference-trace-b: rows 4 (lathe from a side view) and 5 (snap to the edge)
+import { latheProfile, snapToEdge, snapRadius } from '../../src/lib/ai/referenceCore.js';
+
+/** a w x h white picture with painted shapes @param {number} w @param {number} h @param {(x: number, y: number) => number[] | null} paint */
+function picture(w, h, paint) {
+	const rgba = new Uint8ClampedArray(w * h * 4).fill(255);
+	for (let y = 0; y < h; y++)
+		for (let x = 0; x < w; x++) {
+			const c = paint(x + 0.5, y + 0.5);
+			if (c) rgba.set([c[0], c[1], c[2], 255], (y * w + x) * 4);
+		}
+	return rgba;
+}
+
+describe('referenceCore: lathe from a side view (row 4)', () => {
+	it('radius from the axis, height from the lowest point, bottom to top', () => {
+		const u = row();
+		const size = pictureSize(u);
+		const r = latheProfile(u, size, 512, [[512, 100], [562, 100], [612, 400], [612, 700], [512, 700]]);
+		if ('error' in r) throw new Error(r.error);
+		const k = 8 / 1024;
+		expect(r.profile[0]).toEqual([0, 0]);
+		expect(r.profile[1][0]).toBeCloseTo(100 * k, 5);
+		expect(r.profile[4]).toEqual([0, Math.round(600 * k * 1e6) / 1e6]);
+		expect(r.height).toBeCloseTo(600 * k, 5);
+		expect(r.radius).toBeCloseTo(100 * k, 5);
+		expect(r.base[0]).toBeCloseTo(0, 9);
+		expect(r.base[1]).toBeCloseTo(3 - 700 * k, 9);
+	});
+	it('the left side works the same as the right', () => {
+		const u = row();
+		const size = pictureSize(u);
+		const r = latheProfile(u, size, 512, [[512, 700], [412, 700], [412, 100], [512, 100]]);
+		if ('error' in r) throw new Error(r.error);
+		expect(r.profile[1][0]).toBeCloseTo(100 * (8 / 1024), 5);
+	});
+	it('says why: no axis, both sides, no height, too few points', () => {
+		const u = row();
+		const size = pictureSize(u);
+		expect('error' in latheProfile(u, size, NaN, [[1, 2], [3, 4]])).toBe(true);
+		const both = latheProfile(u, size, 512, [[400, 700], [600, 100]]);
+		expect('error' in both && both.error).toMatch(/BOTH sides/);
+		expect('error' in latheProfile(u, size, 512, [[520, 100], [600, 100]])).toBe(true);
+		expect('error' in latheProfile(u, size, 512, [[520, 100]])).toBe(true);
+	});
+});
+
+describe('referenceCore: snap to the edge (row 5)', () => {
+	it('points placed 4 px off a disc land on its edge, along the normal; no edge near = no move', () => {
+		const rgba = picture(256, 256, (x, y) => (Math.hypot(x - 128, y - 128) < 80 ? [20, 20, 20] : null));
+		const off = Array.from({ length: 24 }, (_, i) => [128 + 84 * Math.cos((i / 24) * Math.PI * 2), 128 + 84 * Math.sin((i / 24) * Math.PI * 2)]);
+		const s = snapToEdge(rgba, 256, 256, off, { radius: 8 });
+		expect(s.moved).toBe(24);
+		for (const p of s.points) expect(Math.abs(Math.hypot(p[0] - 128, p[1] - 128) - 80)).toBeLessThan(1.3);
+		const far = Array.from({ length: 12 }, (_, i) => [128 + 110 * Math.cos((i / 12) * Math.PI * 2), 128 + 110 * Math.sin((i / 12) * Math.PI * 2)]);
+		expect(snapToEdge(rgba, 256, 256, far, { radius: 8 }).moved).toBe(0);
+	});
+	it('an open run keeps its two ends (a lathe profile ends on the axis)', () => {
+		const rgba = picture(256, 256, (x, y) => (Math.hypot(x - 128, y - 128) < 80 ? [20, 20, 20] : null));
+		const off = Array.from({ length: 6 }, (_, i) => [128 + 84 * Math.cos((i / 24) * Math.PI * 2), 128 + 84 * Math.sin((i / 24) * Math.PI * 2)]);
+		const open = snapToEdge(rgba, 256, 256, off, { radius: 8, closed: false });
+		expect(open.points[0]).toEqual(off[0]);
+		expect(open.points[5]).toEqual(off[5]);
+		expect(open.moved).toBe(4);
+	});
+	it('no bias on a hard straight edge: 3 px off either side lands within half a pixel', () => {
+		const rgba = picture(200, 200, (x) => (x < 100 ? [0, 0, 0] : null));
+		for (const off of [-3, 3]) {
+			const pts = [[100 + off, 40], [100 + off, 100], [100 + off, 160]];
+			const s = snapToEdge(rgba, 200, 200, pts, { radius: 8, closed: false });
+			expect(Math.abs(s.points[1][0] - 100)).toBeLessThan(0.5);
+		}
+	});
+	it('a low-contrast picture moves nothing', () => {
+		const rgba = picture(200, 200, (x) => (x < 100 ? [250, 250, 250] : null));
+		const s = snapToEdge(rgba, 200, 200, [[97, 40], [97, 100], [97, 160]], { radius: 8, closed: false });
+		expect(s.moved).toBe(0);
+	});
+	it('snapRadius: true = 10, a number is clamped, anything else = none', () => {
+		expect(snapRadius(true)).toBe(10);
+		expect(snapRadius(4)).toBe(4);
+		expect(snapRadius(500)).toBe(64);
+		expect(snapRadius(false)).toBe(0);
+		expect(snapRadius(undefined)).toBe(0);
+		expect(snapRadius('x')).toBe(0);
+	});
+});

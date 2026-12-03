@@ -18,11 +18,13 @@
 // Yes = this reference for this app, kept on this device (localStorage) until taken back. Always = every reference
 // I own, for this app. No = kept for this page: the app is not asked again and again. The facts never ask.
 //
-// The answers live HERE and not in showGrants.js: that store's kinds are a closed list other features pin. A Settings
-// row to see and take these back is not in this lane: referenceGrants() / revokeReferenceGrants() are what it calls.
+// The answers live HERE and not in showGrants.js: that store's kinds are a closed list other features pin. Settings ▸
+// Privacy ▸ Assistant on your screen lists them per app with Revoke, and its Revoke all takes them too
+// (AssistantViewSettings: referenceGrants / revokeReferenceGrants / referenceGrantsVersion). Tier NEVER for that
+// list: no tool reads, lists or revokes it (the Settings ids are ui_tree's refused set, and no connector path imports it).
 // Imports nothing of confirmGate (which imports THIS module for the owner's half): who the call is comes in as `who`.
 
-import { get } from 'svelte/store';
+import { get, writable } from 'svelte/store';
 import { safeStorage } from '../safeStorage';
 import { userdata, showToast } from '../../stores/appStore.js';
 import { underlays } from '../underlays';
@@ -37,6 +39,9 @@ const MAX_REFS = 200;
 const CARD_NAMES = 5;
 
 /** @typedef {{always?: true, refs: string[]}} AppGrant */
+
+/** bumped on every change to the kept answers: the Settings list re-reads on it */
+export const referenceGrantsVersion = writable(0);
 
 /** @returns {Record<string, AppGrant>} */
 function readStore() {
@@ -69,6 +74,7 @@ function writeStore(store) {
 		if (Object.keys(kept).length) safeStorage.setItem(REFERENCE_GRANTS_KEY, JSON.stringify(kept));
 		else safeStorage.removeItem(REFERENCE_GRANTS_KEY);
 	} catch {}
+	referenceGrantsVersion.update((v) => v + 1);
 }
 
 /** this page's own memory: a yes that is not kept on the device (an app without a name; another person's reference,
@@ -161,6 +167,9 @@ function allowAlways(app) {
 export function noteOwnerYes(app, u) {
 	allow(app, [rowKey(u)], false);
 }
+
+/** an app's kept key in a person's words: `connector:Claude` -> Claude @param {string} app */
+export const grantAppName = (app) => (app === 'assistant' ? 'The assistant' : app === 'agent' ? 'The AI agent' : app.replace(/^connector:/, '') || 'An AI app');
 
 /** what this device keeps, for a list the person can read and take back: one row an app */
 export function referenceGrants() {

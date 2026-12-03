@@ -7,6 +7,9 @@
 //                      back onto it (the AI's own trace, to check it)
 //   onReference        create_vector {on} / extrude_shape {on}: an outline given in the picture's pixels lands
 //                      on the plane, in the reference's frame and scale. Facts only: no pixel is read (Free)
+//   snapOnReference    on.snap (row 5): points placed by eye move onto the picture's nearest strong edge, app-side
+//                      (the pixels are read HERE and never leave: only points come back, so it is Free)
+//   latheOnReference   create_lathe {on: {reference, axis}} (row 4): a profile read off a side view
 //   edit_reference     the app tool behind the connector's assets {action: "reference"}: set, calibrate, level;
 //                      the owner's own tab only
 // It reads the rows this page HOLDS: its own, and the ones a peer shares with the session. A row that is not
@@ -15,12 +18,13 @@ import * as THREE from 'three';
 import { get } from 'svelte/store';
 import { globalScene, objectsGroup } from '../../stores/sceneStore';
 import { userdata } from '../../stores/appStore.js';
-import { underlays, underlayHeight, updateUnderlay } from '../underlays';
+import { underlays, underlayHeight, updateUnderlay, addUnderlay } from '../underlays';
+import { underlayPoseFromView } from '../underlayPose';
 import { calibratePatch, layFlatQuaternion, standUpQuaternion, rotationDegrees, quaternionFromDegrees } from '../underlayEdit.js';
 import { gateReferencePicture, pictureSummary } from './referenceAsk.js';
 import { callerOf } from '../agent/confirmCore.js';
 import { callerApp, gateOwner } from '../agent/confirmGate.js';
-import { REFERENCE_PICTURE_SIDE, pictureSize, sourceWindow, metresPerPixel, pixelToPlane, planeToPixel, gridStep, levelQuaternion } from './referenceCore.js';
+import { REFERENCE_PICTURE_SIDE, REFERENCE_PICTURE_MAX, pictureSize, sourceWindow, metresPerPixel, pixelToPlane, planeToPixel, gridStep, levelQuaternion, latheProfile, snapToEdge, snapRadius } from './referenceCore.js';
 
 export const REFERENCE_TOOL_NAMES = ['edit_reference'];
 
@@ -360,7 +364,7 @@ export async function referencePicture(opts) {
  *   screenshot answered as `on`; default 1024)
  * @param {any} outline `[[x, y], ...]` picture pixels
  * @param {any} holes `[[[x, y], ...], ...]` closed outlines cut out of it, picture pixels (optional)
- * @param {{min?: number, lift?: number, what?: string}} [o] `min` points of the outline (default 2: an open line);
+ * @param {{min?: number, lift?: number, what?: string, snapped?: any}} [o] `snapped`: snapOnReference's facts; `min` points of the outline (default 2: an open line);
  *   `lift`: how far off the picture the object's origin sits (a slab: half its depth); `what`: the outline's field name
  * @returns {{rings: number[][][], holes: number, position: any, quaternion: any, world: number[], facts: any} | {error: string}}
  *   rings in metres in the shape's own plane around its origin (the outline first, then the holes), x right, y up
@@ -404,7 +408,89 @@ export function onReference(on, outline, holes, o = {}) {
 			reference: u.id,
 			picture: size,
 			metresPerPixel: Number(metresPerPixel(u, size).toPrecision(5)),
+			...(o.snapped ? { snapped: o.snapped } : {}),
 			...(out ? { note: out + ' point(s) lie outside the picture (' + size[0] + ' x ' + size[1] + ' pixels): is on.size the size you were shown?' } : {})
+		}
+	};
+}
+
+/**
+ * 110 row 5: on.snap. Points placed BY EYE in the picture's pixels each move onto the nearest strong edge (referenceCore
+ * snapToEdge), read from the picture at full detail in this tab. Only points come back: no pixel leaves (Free).
+ * @param {any} on the call's `on` ({reference, size, snap}) @param {any[]} rings outlines in picture pixels (each [[x, y], ...])
+ * @param {{closed?: boolean}} [o] closed = outlines (default); false = one open run (its two ends stay)
+ * @returns {Promise<{rings: number[][][], snapped: {moved: number, of: number, meanPixels: number, radius: number} | null} | {error: string}>}
+ */
+export async function snapOnReference(on, rings, o = {}) {
+	const radius = snapRadius(on?.snap);
+	if (!radius) return { rings, snapped: null };
+	const found = rowOf(on?.reference);
+	if ('error' in found) return { error: 'on.reference: ' + found.error };
+	const u = found.u;
+	const size = sizeFor(u, on.size);
+	const ok = rings.every((r) => Array.isArray(r) && r.every((p) => Array.isArray(p) && Number.isFinite(p[0]) && Number.isFinite(p[1])));
+	if (!ok) return { rings, snapped: null }; // onReference says what is wrong with them
+	// read at the picture's own detail (up to the largest hand-over side), so a snap is finer than the pixels the AI saw
+	const win = sourceWindow(u);
+	const full = pictureSize(u, Math.min(REFERENCE_PICTURE_MAX, Math.round(Math.max(win.sw, win.sh, size[0], size[1]))));
+	let canvas;
+	try {
+		canvas = await drawWindow(u, full);
+	} catch (e) {
+		return { error: 'on.snap: ' + (/** @type {any} */ (e)?.message ?? 'the picture could not be read') };
+	}
+	const g = /** @type {CanvasRenderingContext2D} */ (canvas.getContext('2d', { willReadFrequently: true }));
+	const rgba = g.getImageData(0, 0, full[0], full[1]).data;
+	const k = full[0] / size[0];
+	let moved = 0;
+	let of = 0;
+	let sum = 0;
+	const out = rings.map((ring) => {
+		const s = snapToEdge(rgba, full[0], full[1], ring.map((/** @type {number[]} */ p) => [p[0] * k, p[1] * k]), { radius: radius * k, closed: o.closed !== false });
+		moved += s.moved;
+		of += ring.length;
+		sum += s.mean * s.moved;
+		return s.points.map((p) => [Math.round((p[0] / k) * 100) / 100, Math.round((p[1] / k) * 100) / 100]);
+	});
+	return { rings: out, snapped: { moved, of, meanPixels: moved ? Math.round((sum / moved / k) * 10) / 10 : 0, radius } };
+}
+
+/**
+ * 110 row 4: create_lathe {on: {reference, axis, size, snap}}. `profile` is then picture pixels along ONE side of a SIDE
+ * VIEW's outline, and `axis` the x pixel of the axis it turns about. The solid stands on the picture at its scale: its
+ * axis on the picture's axis line, the picture cutting it through the middle. Facts only, unless snap (row 5).
+ * @param {any} on @param {any} profile
+ * @returns {Promise<{profile: number[][], position: any, quaternion: any, facts: any} | {error: string}>}
+ */
+export async function latheOnReference(on, profile) {
+	if (!on || typeof on !== 'object' || typeof on.reference !== 'string' || !on.reference) return { error: 'on: {reference: id, axis: x pixel of the axis, size} (the id from list_scene {references: true}; size as the screenshot answered it)' };
+	const found = rowOf(on.reference);
+	if ('error' in found) return { error: 'on.reference: ' + found.error };
+	const u = found.u;
+	const size = sizeFor(u, on.size);
+	let pts = profile;
+	/** @type {any} */
+	let snapped = null;
+	if (on.snap && Array.isArray(pts)) {
+		const s = await snapOnReference(on, [pts], { closed: false });
+		if ('error' in s) return s;
+		pts = s.rings[0];
+		snapped = s.snapped;
+	}
+	const r = latheProfile(u, size, Number(on.axis), pts);
+	if ('error' in r) return r;
+	const placed = placeOnPlane(u, r.base, 0);
+	return {
+		profile: r.profile,
+		position: placed.position,
+		quaternion: placed.quaternion,
+		facts: {
+			reference: u.id,
+			picture: size,
+			metresPerPixel: Number(metresPerPixel(u, size).toPrecision(5)),
+			heightMetres: r.height,
+			radiusMetres: r.radius,
+			...(snapped ? { snapped } : {})
 		}
 	};
 }
@@ -442,7 +528,7 @@ export const REFERENCE_AI_TOOLS = [
 		function: {
 			name: 'edit_reference',
 			description:
-				'Change a REFERENCE IMAGE the person laid in the scene (list_scene {references: true} lists them). set = {position [x, y, z], rotation [x, y, z] in DEGREES, width in metres, opacity 0.02-1, visible, locked: true, mode: "ground" (lay it flat) or "view" (stand it up)}. calibrate {a, b, metres} = two PICTURE PIXELS (as screenshot {reference} shows them) that are `metres` apart in the real thing: the picture is resized about a, and outlines traced afterwards come out at true size. level {a, b} = two picture pixels on a line that should be level (a horizon, a floor line; on a plan lying flat: a wall, along X): the picture turns about its own centre; vertical: true = the line should be upright. Pass size as the screenshot answered it. Only the person who holds the reference changes it, in their own tab: for another person\'s the answer says the values to tell them. A locked reference keeps its place and size. The answer carries `changed` (before and after).',
+				'Change a REFERENCE IMAGE the person laid in the scene (list_scene {references: true} lists them). set = {position [x, y, z], rotation [x, y, z] in DEGREES, width in metres, opacity 0.02-1, visible, locked: true, mode: "ground" (lay it flat) or "view" (stand it up)}. calibrate {a, b, metres} = two PICTURE PIXELS (as screenshot {reference} shows them) that are `metres` apart in the real thing: the picture is resized about a, and outlines traced afterwards come out at true size. level {a, b} = two picture pixels on a line that should be level (a horizon, a floor line; on a plan lying flat: a wall, along X): the picture turns about its own centre; vertical: true = the line should be upright. Pass size as the screenshot answered it. Only the person who holds the reference changes it, in their own tab: for another person\'s the answer says the values to tell them. A locked reference keeps its place and size. add {file, mode} = a NEW reference from a picture already in the Library (its hash, id or name; never a URL), laid in front of the view (ground = flat, view = standing, for a side view); this tab holds it, unshared, and set / calibrate / level in the same call apply to it. The answer carries `changed` (before and after).',
 			parameters: {
 				type: 'object',
 				properties: {
@@ -460,7 +546,8 @@ export const REFERENCE_AI_TOOLS = [
 						}
 					},
 					calibrate: { type: 'object', properties: { a: XY, b: XY, metres: { type: 'number' }, size: { type: 'number' } }, required: ['a', 'b', 'metres'] },
-					level: { type: 'object', properties: { a: XY, b: XY, vertical: { type: 'boolean' }, size: { type: 'number' } }, required: ['a', 'b'] }
+					level: { type: 'object', properties: { a: XY, b: XY, vertical: { type: 'boolean' }, size: { type: 'number' } }, required: ['a', 'b'] },
+					add: { type: 'object', properties: { file: { type: 'string' }, mode: { type: 'string', enum: ['ground', 'view'] } }, required: ['file'] }
 				}
 			}
 		}
@@ -493,11 +580,19 @@ const isVec3 = (/** @type {any} */ p) => Array.isArray(p) && p.length === 3 && p
 export async function referenceTool(name, args) {
 	if (name !== 'edit_reference') return { error: 'unknown reference tool ' + name };
 	const a = args ?? {};
-	const found = rowOf(a.id);
+	// 110 row 8: add = a new reference from a picture already in the person's Library; this tab then holds it
+	/** @type {any} */
+	let added = null;
+	if (a.add !== undefined) {
+		added = await addFromLibrary(a.add);
+		if ('error' in added) return { error: added.error };
+	}
+	const found = added ? { u: added.u } : rowOf(a.id);
 	if ('error' in found) return { error: found.error };
 	const u = found.u;
 	const set = a.set && typeof a.set === 'object' ? a.set : null;
-	if (!set && !a.calibrate && !a.level) return { error: 'nothing to change: set {position, rotation, width, opacity, visible, locked, mode}, calibrate {a, b, metres} or level {a, b}' };
+	if (added && !set && !a.calibrate && !a.level) return addedAnswer(u, added.file);
+	if (!set && !a.calibrate && !a.level) return { error: 'nothing to change: set {position, rotation, width, opacity, visible, locked, mode}, calibrate {a, b, metres}, level {a, b}, or add {file} (a picture in the Library)' };
 	/** @type {Record<string, any>} */
 	const patch = {};
 	/** @type {string[]} */
@@ -574,6 +669,7 @@ export async function referenceTool(name, args) {
 	const now = get(underlays).find((r) => !(/** @type {any} */ (r).owner) && r.id === u.id) ?? u;
 	const after = stateOf(now);
 	const keys = /** @type {(keyof typeof after)[]} */ (Object.keys(after)).filter((k) => JSON.stringify(after[k]) !== JSON.stringify(before[k]));
+	if (added) return { ...addedAnswer(now, added.file), ...(say.length ? { say: 'The reference image: ' + say.join('; ') + '.' } : {}) };
 	return {
 		ok: true,
 		id: now.id,
@@ -586,5 +682,45 @@ export async function referenceTool(name, args) {
 		},
 		...(keys.length ? {} : { note: 'It already was like that: nothing changed.' }),
 		...(say.length ? { say: 'The reference image: ' + say.join('; ') + '.' } : {})
+	};
+}
+
+/**
+ * 110 row 8: add {file, mode}: a picture ALREADY IN THE PERSON'S LIBRARY (Explorer) becomes a reference image, posed as
+ * "Add image" in the Reference images window poses one (in front of the view; ground = lying flat). Never from a URL: a
+ * picture reaches the Library only by the person or by add_image, and that is where its rules live. The row is this
+ * tab's own (not shared: sharing it with the session stays the person's switch).
+ * @param {any} add @returns {Promise<{u: any, file: {id: string, name: string, hash: string}} | {error: string}>}
+ */
+async function addFromLibrary(add) {
+	if (!add || typeof add !== 'object' || Array.isArray(add)) return { error: 'add: {file, mode} (file = a picture in the Library: its hash, id or name)' };
+	const want = typeof add.file === 'string' ? add.file.trim() : '';
+	if (add.url !== undefined || /^(https?:|data:|blob:)/i.test(want)) return { error: 'add.file: only a picture already in the Library (its hash, id or name). A reference is never added from a URL.' };
+	if (!want) return { error: 'add.file: a picture in the Library: its hash, id or name (search_assets or the Explorer)' };
+	if (add.mode !== undefined && add.mode !== 'ground' && add.mode !== 'view') return { error: 'add.mode: "ground" (lying flat, a plan) or "view" (standing, facing the view: a side view)' };
+	const ex = await import('../explorer.js');
+	const items = get(ex.explorerItems);
+	const item = items.find((i) => i.hash === want) ?? items.find((i) => i.id === want) ?? items.find((i) => i.name === want) ?? items.find((i) => i.name.replace(/\.[a-z0-9]+$/i, '') === want);
+	if (!item) return { error: 'add.file: no "' + want.slice(0, 60) + '" in the Library (search_assets lists it; a picture gets there by the person, or add_image)' };
+	if (item.kind !== 'image') return { error: 'add.file: "' + item.name + '" is ' + (item.kind || 'not an image') + ', not a picture' };
+	const blob = await ex.itemBlob(item.id);
+	if (!blob) return { error: 'add.file: "' + item.name + '" has no bytes on this device yet (it is still downloading)' };
+	const pose = underlayPoseFromView(add.mode ?? 'ground');
+	if (!pose) return { error: 'the 3D view is not ready, so there is nowhere to lay it' };
+	const u = await addUnderlay(new File([blob], item.name, { type: blob.type || 'image/png' }), pose);
+	if (!u) return { error: 'add.file: "' + item.name + '" could not be read as a picture' };
+	return { u, file: { id: item.id, name: item.name, hash: item.hash } };
+}
+
+/** the answer of an add: the new row's facts, and `changed` with nothing before it @param {any} u @param {any} file */
+function addedAnswer(u, file) {
+	const now = get(underlays).find((r) => !(/** @type {any} */ (r).owner) && r.id === u.id) ?? u;
+	return {
+		ok: true,
+		id: now.id,
+		from: file,
+		metresPerPixel: Number(metresPerPixel(now, pictureSize(now)).toPrecision(5)),
+		changed: { objects: [{ id: now.id, name: now.name }], counts: { references: 1, added: 1 }, before: null, after: stateOf(now) },
+		note: 'Yours in this tab, not shared with the session (sharing is the person\'s switch, Reference images window). Calibrate it with calibrate {a, b, metres}.'
 	};
 }

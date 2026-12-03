@@ -574,7 +574,7 @@ export function createFlowNodesTool(args, opts) {
 							.filter(Boolean)
 							.join(' and ') +
 						(failedNodes || failedEdges ? ' were not created' : 'some node data was not applied') +
-						' — fix what errors[] names and send only those again' +
+						' — fix what errors[] names and send only those again (an edge to a node made here: edges [{from, to}] with the ids in created[])' +
 						(scriptNotes.length ? '. ' + scriptNotes.join(' ') : ''),
 					errors
 				}

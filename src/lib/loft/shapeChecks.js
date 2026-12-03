@@ -34,6 +34,7 @@ const cm = (v) => Math.round(v * 100) / 100;
 function solid(o) {
 	if (!o || o.visible === false || o.isLight || o.isCamera) return false;
 	if (o.userData?.spline) return false; // a Path is a sensor in Play, never a support
+	if (o.userData?.camera) return false; // 110-defects (8): a camera marker is a viewpoint, not a part of the build
 	let mesh = false;
 	o.traverse((/** @type {any} */ c) => {
 		if (c.isMesh && c.geometry?.attributes?.position?.count) mesh = true;
@@ -177,7 +178,13 @@ function listNames(names) {
  * @returns {Record<string, any>} {ok, words, floating, inside, open, scale, checked, how, note}
  */
 export function checkBuild(parts, group) {
-	const mine = parts.filter(solid);
+	// 110-defects (8): a part inside another listed part (a group's child) is checked as part of it, not again
+	const listed = new Set(parts);
+	const covered = (/** @type {any} */ o) => {
+		for (let p = o?.parent; p && p !== group; p = p.parent) if (listed.has(p)) return true;
+		return false;
+	};
+	const mine = parts.filter((o) => solid(o) && !covered(o));
 	const mineSet = new Set(mine);
 	const others = (group?.children ?? []).filter((/** @type {any} */ o) => !mineSet.has(o) && solid(o)).slice(0, MAX_OTHERS);
 	const all = [...mine, ...others];
@@ -249,6 +256,7 @@ export function checkBuild(parts, group) {
 	/** @type {string[]} */
 	const tooBig = [];
 	for (const o of mine) {
+		if (o.userData?.textPath) continue; // 110-defects (8): letters are separate pieces by design
 		let openEdges = 0;
 		let holes = 0;
 		let pieces = 0;

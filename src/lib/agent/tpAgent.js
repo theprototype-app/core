@@ -608,7 +608,8 @@ export function createTpAgent(extra = {}) {
 				const row = (/** @type {any[]} */ (get(userdata)) ?? []).find((r) => Array.isArray(r) && r[0] === id);
 				return (row && row[1]) || 'someone (' + String(id).slice(0, 5).toUpperCase() + ')';
 			};
-			const mine = get(undoStack).filter((e) => !own.has(String(e?.by ?? '')));
+			// 110-defects (9): on an agent page (not a person's tab) every local step is the agent's own
+			const mine = extra.connector ? get(undoStack).filter((e) => !own.has(String(e?.by ?? ''))) : [];
 			return changesSinceCore(since, peerEditLog(), mine, { nameOf, peerName });
 		},
 		// mcp-diorama2 (19): a person's new ping wakes wait_for_edit, said the way where_are_users says it

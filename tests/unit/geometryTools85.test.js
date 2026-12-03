@@ -381,6 +381,9 @@ describe('meshSelectCore', () => {
 		expect(core.parseSelect({ angle: 200, all: true }).error).toMatch(/angle/);
 		expect(core.parseSelect({ indices: [-1] }).error).toMatch(/whole numbers/);
 		expect(core.parseSelect({ box: { min: [0, 0] } }).error).toMatch(/box/);
+		// 110-defects (1): an unknown mode is refused, naming the modes (it ran as faces)
+		expect(core.parseSelect({ mode: 'edges', all: true }).error).toMatch(/^select\.mode: faces or vertices/);
+		expect(core.parseSelect({ mode: 'vertices', all: true }).all).toBe(true);
 		const tris = readTriangles(new THREE.BoxGeometry(1, 1, 1));
 		const faces = core.facesOf(tris, tris.map((_, i) => [i]));
 		// 90° takes the top and its four side neighbours' half-planes? no: sides are exactly 90° off, cos 0

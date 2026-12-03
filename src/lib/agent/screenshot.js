@@ -67,13 +67,16 @@ function topLevelItems(group) {
 }
 
 /** 104 A5: each top-level object's share of the picture (its projected box, clipped to the frame), biggest first
- * @param {any} group @param {THREE.PerspectiveCamera} camera @returns {{name: string, share: number}[]} */
-function sharesInView(group, camera) {
+ * @param {any} group @param {THREE.PerspectiveCamera} camera @param {any} [skip] 110-defects (7): the camera object looked through (its own marker is not in its picture)
+ * @returns {{name: string, share: number}[]} */
+function sharesInView(group, camera, skip) {
 	const out = [];
 	const v = new THREE.Vector3();
 	const view = new THREE.Vector3();
 	for (const o of group.children) {
-		if (!o.visible) continue;
+		if (!o.visible || (skip && o === skip)) continue;
+		// 110-defects (7): a camera marker standing where the picture is taken from is the camera itself
+		if (o.userData?.camera && o.getWorldPosition(v).distanceTo(camera.getWorldPosition(view)) < 0.05) continue;
 		const b = boxOf(o);
 		if (!b) continue;
 		// 110-tour (defect 7): cut the box at the near plane; a box partly behind the camera is no longer the whole frame
@@ -805,7 +808,7 @@ export async function takeScreenshot(opts = {}, deps = {}) {
 		frame = frameText({
 			from: camera.position.toArray(),
 			target: aimedAt ?? camera.getWorldDirection(new THREE.Vector3()).multiplyScalar(5).add(camera.position).toArray(),
-			inView: group ? sharesInView(group, eye) : [],
+			inView: group ? sharesInView(group, eye, through) : [],
 			sky: skyOf(scene),
 			under: group ? underCamera(group, camera.position) : null,
 			left: /** @type {any} */ (subject).leftOut,

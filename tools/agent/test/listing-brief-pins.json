@@ -59,6 +59,10 @@
 		"description": "101845acf7d2",
 		"brief": "e4a5d8139b02"
 	},
+	"create_shape.from_image": {
+		"description": "e3b0c44298fc",
+		"brief": "6df8bc01ad07"
+	},
 	"create_mesh": {
 		"description": "a0a2ac2666ff",
 		"brief": "675383625bb1"
@@ -76,7 +80,7 @@
 		"brief": "11e30374a831"
 	},
 	"create_vector": {
-		"description": "bdf66ef85ea0",
+		"description": "1b8f0e5eaef5",
 		"brief": "aec204e202af"
 	},
 	"set_geometry": {

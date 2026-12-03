@@ -23,16 +23,31 @@ export const VECTOR_AI_TOOLS = [
 		function: {
 			name: 'create_vector',
 			description:
-				'Add a flat VECTOR SHAPE (a 2D drawing standing in the scene: a logo, a sign, a decal-like panel, a star, a speech bubble): kind rect / ellipse (width, height), star (count points, radius, innerRatio), polygon (sides, radius); rect / star / polygon take a live corner radius. path = your own outline: vertices [[x, y], …] in metres in the shape\'s own plane around its position, closed (fills) or open (a line), smooth for a curve through them. svg = an SVG file as text (scripts, embedded HTML and external links are refused or taken out; up to 2 MB, 500 shapes). Colours: fill, stroke + strokeWidth, fill2 for a gradient (fillType linear or radial). depth > 0 extrudes it into a solid. It faces the camera unless rotation is given. TRACING A REFERENCE IMAGE: look at it (screenshot {reference: id}), then kind path with `on` as that answer gave it and vertices (and holes) in the picture\'s PIXELS: the shape lands on the picture, in its frame and scale. Returns the uuid(s); change it later with set_geometry params (the same keys), combine shapes from the object menu (union, subtract).',
+				'Add a flat VECTOR SHAPE (a 2D drawing standing in the scene: a logo, a sign, a decal-like panel, a star, a speech bubble): kind rect / ellipse (width, height), star (count points, radius, innerRatio), polygon (sides, radius); rect / star / polygon take a live corner radius. path = your own outline: vertices [[x, y], …] in metres in the shape\'s own plane around its position, closed (fills) or open (a line), smooth for a curve through them. svg = an SVG file as text (scripts, embedded HTML and external links are refused or taken out; up to 2 MB, 500 shapes). Colours: fill, stroke + strokeWidth, fill2 for a gradient (fillType linear or radial). depth > 0 extrudes it into a solid. It faces the camera unless rotation is given. TRACING A REFERENCE IMAGE: look at it (screenshot {reference: id}), then kind path with `on` as that answer gave it and vertices (and holes) in the picture\'s PIXELS: the shape lands on the picture, in its frame and scale. Or kind trace with `on` and trace {at}: one pixel inside the thing and the app follows its edge, holes included (flat art, logos, plans; a photo comes back partial: draw that as a path with on.snap). Returns the uuid(s); change it later with set_geometry params (the same keys), combine shapes from the object menu (union, subtract).',
 			parameters: {
 				type: 'object',
 				properties: {
-					kind: { type: 'string', enum: AGENT_VECTOR_KINDS },
+					kind: { type: 'string', enum: [...AGENT_VECTOR_KINDS, 'trace'] },
 					// 110 row 2: an outline over a reference image, in the picture's own pixels (facts only: nobody is asked)
 					on: {
 						type: 'object',
 						description: 'path in a reference image\'s pixels. vertices and holes are then PICTURE PIXELS (x right, y down) and the shape lands on the picture; pass it as screenshot {reference} answered it. No position or rotation',
 						properties: { reference: { type: 'string' }, size: { type: 'number', description: 'the longest side of the picture the pixels are in' }, snap: SNAP }
+					},
+					// 110 row 3: the app follows the edge (traceCore) from one pixel inside the thing
+					trace: {
+						type: 'object',
+						description: 'kind trace: at = a picture pixel inside the thing',
+						properties: {
+							at: { type: 'array', items: { type: 'number' } },
+							select: { type: 'string', enum: ['colour', 'figure'], description: 'colour (default) = the patch of the colour under at; figure = all unlike the backdrop' },
+							tolerance: { type: 'number', description: '0.05-0.95 (default 0.5)' },
+							simplify: { type: 'number', description: 'pixels (default 1.5; more = fewer points)' },
+							minWidth: { type: 'number', description: 'pixels: drop thinner lines that touch it (door swings)' },
+							all: { type: 'boolean', description: 'every patch of that colour' },
+							fillHoles: { type: 'boolean' }
+						},
+						required: ['at']
 					},
 					holes: { type: 'array', items: { type: 'array' }, description: 'closed path: outlines cut OUT of it (a window, the inside of a letter), in the units of vertices' },
 					width: { type: 'number', description: 'rect / ellipse, metres (default 1)' },
@@ -100,23 +115,37 @@ function placement(a) {
 
 /** @param {any} args */
 async function createVectorTool(args) {
-	const a = args ?? {};
+	let a = args ?? {};
 	if (!get(objectsGroup)) return { error: 'the scene is not ready' };
+	// 110 row 3: create_shape {action: 'from_image'} may leave kind out: a trace {at} says what it is
+	if (a.kind === undefined && a.trace && typeof a.trace === 'object') a = { ...a, kind: 'trace' };
 	// 110 row 2: on {reference} = the outline is given in the reference picture's pixels
 	/** @type {any} */
 	let onRef = null;
 	let call = a;
+	if (a.kind === 'trace' && a.on === undefined) return { error: 'kind trace: needs on: {reference, size} (as screenshot {reference} answered it) and trace: {at: [x, y]}, a picture pixel inside the thing' };
 	if (a.on !== undefined) {
-		if (a.kind !== 'path') return { error: 'on: with kind path (your own outline, in the picture\'s pixels)' };
+		if (a.kind !== 'path' && a.kind !== 'trace') return { error: 'on: with kind path (your own outline, in the picture\'s pixels) or kind trace (the app follows the edge from trace.at)' };
 		const ref = await import('./referenceTools.js');
-		// 110 row 5: on.snap moves the points placed by eye onto the picture's nearest strong edge first (app-side)
-		const hasHoles = Array.isArray(a.holes);
-		const snap = await ref.snapOnReference(a.on, Array.isArray(a.vertices) ? [a.vertices, ...(hasHoles ? a.holes : [])] : [], { closed: a.closed !== false });
-		if ('error' in snap) return { error: snap.error };
-		const vertices = snap.snapped ? snap.rings[0] : a.vertices;
-		const holes = snap.snapped && hasHoles ? snap.rings.slice(1) : a.holes;
-		onRef = ref.onReference(a.on, vertices, holes, { min: a.closed === false ? 2 : 3, snapped: snap.snapped });
-		if ('error' in onRef) return { error: onRef.error };
+		if (a.kind === 'trace') {
+			// 110 row 3: the app follows the edge; the rings come back in the call's picture pixels (no snap: they are on it)
+			const t = await ref.traceOnReference(a.on, a.trace);
+			if ('error' in t) return { error: t.error };
+			onRef = ref.onReference(a.on, t.vertices, t.holes, { min: 3 });
+			if ('error' in onRef) return { error: onRef.error };
+			onRef.holes = t.facts.holes;
+			onRef.facts = { ...onRef.facts, traced: t.facts };
+			a = { ...a, kind: 'path', closed: true, smooth: false };
+		} else {
+			// 110 row 5: on.snap moves the points placed by eye onto the picture's nearest strong edge first (app-side)
+			const hasHoles = Array.isArray(a.holes);
+			const snap = await ref.snapOnReference(a.on, Array.isArray(a.vertices) ? [a.vertices, ...(hasHoles ? a.holes : [])] : [], { closed: a.closed !== false });
+			if ('error' in snap) return { error: snap.error };
+			const vertices = snap.snapped ? snap.rings[0] : a.vertices;
+			const holes = snap.snapped && hasHoles ? snap.rings.slice(1) : a.holes;
+			onRef = ref.onReference(a.on, vertices, holes, { min: a.closed === false ? 2 : 3, snapped: snap.snapped });
+			if ('error' in onRef) return { error: onRef.error };
+		}
 		// a traced FILL has no stroke unless the call asks for one: a stroke is drawn half outside the outline, so the
 		// shape would stand that much proud of the picture's edge all round (measured: IoU 0.99 -> 0.93 with the default)
 		call = { ...a, vertices: onRef.rings[0], closed: a.closed !== false };
@@ -156,7 +185,7 @@ async function createVectorTool(args) {
 		uuid: mesh.uuid,
 		name: mesh.name,
 		kind: r.params.kind,
-		...(onRef ? { on: onRef.facts, changed: (await import('./referenceTools.js')).changedByCreating([mesh.uuid], { points: onRef.rings[0].length, holes: onRef.holes }), check: 'screenshot {reference: {id: "' + onRef.facts.reference + '", overlay: "' + mesh.uuid + '"}} draws it over the picture' } : {}),
+		...(onRef ? { on: onRef.facts, changed: (await import('./referenceTools.js')).changedByCreating([mesh.uuid], { points: onRef.facts.traced?.points ?? onRef.rings[0].length, holes: onRef.holes }), check: 'screenshot {reference: {id: "' + onRef.facts.reference + '", overlay: "' + mesh.uuid + '"}} draws it over the picture' } : {}),
 		hint: 'Edit it with set_geometry params (width, height, radius, points, corner, fill, stroke, strokeWidth, depth, …). Booleans (union, subtract, intersect, exclude) are in the object menu under Shape.'
 	};
 }

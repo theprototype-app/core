@@ -45,6 +45,8 @@ export const CONNECTOR_BRIEF = Object.freeze({
 
 /** family actions, by the app's own tool name: the one line its action object carries in the listing */
 export const ACTION_BRIEF = Object.freeze({
+	// 110 row 3: keyed family.action, a second action of the same fine tool (create_vector)
+	'create_shape.from_image': 'Trace a reference image: kind trace, on, trace {at}.',
 	create_mesh: 'A mesh from raw data: vertices [[x, y, z], …] and faces [[i, j, k] or [i, j, k, l] …] (counter-clockwise seen from outside), up to 20000 of each. materials + faceMaterials colour its parts.',
 	create_shapes: 'Up to 50 shapes in ONE call and ONE undo step: shapes = [{action: "mesh", mesh: {…}}, {action: "lathe", lathe: {…}}, …], action one of lathe, tube, extrude, mesh. One wrong entry makes nothing.',
 	import_shape: 'Bring in a model file: glTF 2.0 (.glb / embedded .gltf) or .obj, as base64 data (chunk for a big file) or a public https url (≤ 25 MB). Named sub-meshes come back in parts for animate_parts.',

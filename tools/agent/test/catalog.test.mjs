@@ -110,10 +110,15 @@ check('join_session (86-fix N2) is listed as an edit that asks the person', c.to
 		check('batch: a family with a batch keeps the other families required:[action]', withBatch.tools.find((t) => t.name === 'set_look').inputSchema.required.join() === 'action');
 	}
 	check('TB: the 22 published tools + undo_last are standalone', ['list_scene', 'create_objects', 'update_objects', 'delete_objects', 'group_objects', 'clear_scene', 'animate_parts', 'create_flow_nodes', 'update_flow_nodes', 'describe_node_types', 'create_behaviour', 'edit_behaviour', 'set_physics', 'create_joints', 'control_simulation', 'what_can_you_do', 'save_scene', 'status', 'screenshot', 'wait_for_edit', 'join_session', 'where_are_users', 'undo_last'].every((n) => CONNECTOR_STANDALONE.includes(n)));
+	// 110 row 3: one family may open the same tool by two actions (create_shape vector and from_image = create_vector);
+	// two FAMILIES never share a tool (a call's family is still one), and a family member is never standalone
 	check('TB: no tool is in two families, and none is also standalone', (() => {
-		const all = Object.values(CONNECTOR_FAMILIES).flatMap((f) => Object.values(f.actions));
+		const per = Object.values(CONNECTOR_FAMILIES).map((f) => [...new Set(Object.values(f.actions))]);
+		const all = per.flat();
 		return new Set(all).size === all.length && !all.some((t) => CONNECTOR_STANDALONE.includes(t));
 	})());
+	check('TB: a tool with two actions is said by its first (create_vector = vector, not from_image)', sayFamilyNames('use create_vector') === "use create_shape {action: 'vector'}");
+	check('TB: from_image runs create_vector with its fields', JSON.stringify(resolveFamilyCall({ create_shape: CONNECTOR_FAMILIES.create_shape.actions }, 'create_shape', { action: 'from_image', from_image: { kind: 'trace', trace: { at: [1, 2] } } })) === '{"tool":"create_vector","args":{"kind":"trace","trace":{"at":[1,2]}}}');
 	check('TB: sayFamilyNames leaves other words alone', sayFamilyNames('use set_material, not set_materials or list_scene') === "use set_look {action: 'material'}, not set_materials or list_scene");
 	// mcp-diorama2 item 4: the 1.60 rewrite replaced English words that are also tool names and JSON keys
 	check('diorama2: a one-word tool name in prose stays a word', sayFamilyNames('Build a campfire with logs and a warm light; scatter rocks on the terrain by the water, keep it as a prefab') === 'Build a campfire with logs and a warm light; scatter rocks on the terrain by the water, keep it as a prefab');
@@ -297,7 +302,9 @@ check('catalog.json: 78 adds create_shape {path}, no new connector name', (() =>
 		const w = list.find((/** @type {any} */ t) => t.name === 'what_can_you_do');
 		return w.inputSchema.properties.tool?.type === 'string' && w.inputSchema.properties.action?.type === 'string' && w.annotations.readOnlyHint === true;
 	})());
-	check('diet: every written brief and described action is a tool that exists', [...Object.keys(CONNECTOR_BRIEF), ...Object.keys(ACTION_BRIEF), ...DESCRIBED_ACTIONS, ...HELPED].every((n) => fineBy.has(n)));
+	// 110 row 3: an ACTION_BRIEF key may also be family.action (its own line for a second action of a tool): that action exists
+	const isAction = (/** @type {string} */ n) => { const [fam, act] = n.split('.'); return !!act && !!(/** @type {any} */ (CONNECTOR_FAMILIES))[fam]?.actions?.[act]; };
+	check('diet: every written brief and described action is a tool that exists', [...Object.keys(CONNECTOR_BRIEF), ...Object.keys(ACTION_BRIEF), ...DESCRIBED_ACTIONS, ...HELPED].every((n) => fineBy.has(n) || isAction(n)));
 	// 107-int-2 (claude:9 Q6): a hand-written brief (listingBriefs.js) is pinned to the description it was written
 	// from. A tool's own description that changed while its brief did not = a stale listing: fix the brief, then
 	// refresh the pins with UPDATE_BRIEF_PINS=1 node test/catalog.test.mjs (it rewrites test/listing-brief-pins.json).

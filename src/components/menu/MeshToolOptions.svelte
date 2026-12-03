@@ -703,6 +703,8 @@
 				>
 			{/each}
 		</div>
+	</div>
+	<div class="tbx-row text-xs text-text-2">
 		<span title="The gizmo axis whose distance from the gizmo's point decides how far">along</span>
 		<div class="tbx-seg">
 			{#each ['x', 'y', 'z'] as a (a)}

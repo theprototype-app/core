@@ -26,7 +26,7 @@
 
 import { get, writable } from 'svelte/store';
 import { safeStorage } from '../safeStorage';
-import { userdata, showToast } from '../../stores/appStore.js';
+import { userdata, showAskToast } from '../../stores/appStore.js';
 import { underlays } from '../underlays';
 import { askPerson } from './personAsk.js';
 import { registerDebugHook } from '../debugHookRegistry.js';
@@ -342,14 +342,15 @@ export function ownerPictureAsk(q, answer) {
 	const mem = g;
 	const asker = q.who === 'agent' ? q.fromName : q.fromName + '\'s ' + q.who;
 	debug.ownerAsked++;
-	showToast(
+	// 1.92 int: an ask goes through showAskToast (#776 sweep): one sticky card per question, its buttons kept on the history entry
+	showAskToast(
+		'reference-ask-' + key + '\n' + ref,
 		asker + ' wants to see your reference image ' + nameOf(u) + '. The picture goes from here to that AI app.',
 		[
 			{ label: 'Yes', action: () => { mem.refs.add(ref); answer(true); } },
 			{ label: 'All my shared references (this session)', action: () => { mem.all = true; answer(true); } },
 			{ label: 'No', action: () => { mem.no.add(ref); answer(false, 'they said no'); } }
-		],
-		{ keep: true }
+		]
 	);
 	return true;
 }

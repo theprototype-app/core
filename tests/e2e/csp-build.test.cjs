@@ -2,7 +2,7 @@
 // in build/_headers). The claim is two-sided, so is the suite: the app's own engines still run under it
 // (the QuickJS script sandbox and rapier are both wasm, which needs 'wasm-unsafe-eval' and nothing
 // more), and the policy is really enforced (an injected inline <script> and eval are refused).
-// Runs against a built app (scripts/serve-build.cjs); a dev server ships no policy, so it SKIPs.
+// Runs against a built app (scripts/serve-build.cjs); a dev server ships no policy, so it is RED (FIXTURE MISSING, rc 2) there.
 const h = require('./helpers.cjs');
 h.run(async () => {
 	const browser = await h.launch();
@@ -14,9 +14,7 @@ h.run(async () => {
 	const page = A.page;
 	const meta = await page.evaluate(() => document.querySelector('meta[http-equiv="content-security-policy"]')?.getAttribute('content') ?? '');
 	if (!meta) {
-		console.log('SKIP: no policy on this page (a dev server — run against scripts/serve-build.cjs)');
-		await browser.close();
-		return;
+		h.fixtureMissing('policy on this page (a dev server — run against scripts/serve-build.cjs)');
 	}
 	h.check(/script-src 'self' 'wasm-unsafe-eval' blob:/.test(meta) && !/unsafe-eval'/.test(meta.replace("'wasm-unsafe-eval'", '')), 'the build carries the policy, no unsafe-eval (' + meta.slice(0, 80) + '…)');
 

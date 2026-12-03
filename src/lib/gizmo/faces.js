@@ -347,6 +347,11 @@ const LINE_TURN = {
 	Z: new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, 0, 1))
 };
 
+/** is the puck's axis-chip row on screen? (no DOM = a unit test: the lock is the store's) */
+function chipsShown() {
+	return typeof document === 'undefined' || !!document.getElementById('gizmo-axis-chips');
+}
+
 /**
  * The puck's axis chips (owner pick 2 Dec 2026, V1): a hit on the disc / lift / ring / knob while a chip is
  * picked is held to that axis or plane, in the gizmo's frame (the space group: World or the frame in force).
@@ -580,7 +585,8 @@ class Face {
 			if (tool === 'rotate') return { handle: best, mode: 'rotate', axis: best.axis, dragAxis: 'XYZE', tap: true, kind: best.kind };
 		}
 		const hit = { handle: best, mode: best.mode, axis: best.axis, tap: best.tap, own: best.own, shiftMode: best.shiftMode, shiftAxis: best.shiftAxis, kind: best.kind };
-		if (this.style === 'C' && tc.axisLock && LOCKABLE.has(best.kind)) return lockHit(hit, best, tc.axisLock, tc);
+		// the chip lock acts only while its row is on screen (1.91 B2: a lock the person cannot see never acts)
+		if (this.style === 'C' && tc.axisLock && LOCKABLE.has(best.kind) && chipsShown()) return lockHit(hit, best, tc.axisLock, tc);
 		return hit;
 	}
 

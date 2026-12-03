@@ -103,7 +103,7 @@ const pasteInto = async (page, folderId) => {
 	await page.waitForTimeout(500);
 	await page.locator('#explorer-grid').click({ position: { x: 5, y: 5 } }).catch(() => {});
 	await page.evaluate(() => document.getElementById('explorer-grid')?.focus());
-	await key(page, 'Control+KeyV');
+	await key(page, 'ControlOrMeta+KeyV');
 };
 
 h.run(async () => {
@@ -150,7 +150,7 @@ h.run(async () => {
 	await page.waitForTimeout(300);
 	await page.locator('.explorer-card', { hasText: 'Arena.tpscene' }).first().click();
 	await page.waitForTimeout(200);
-	await key(page, 'Control+KeyC');
+	await key(page, 'ControlOrMeta+KeyC');
 	await pasteInto(page, target.id);
 	await h.eventually(() => itemsOf(A), (l) => l.some((i) => i.name === 'Arena copy.tpscene'), '§2 THE FIX: a pasted scene lands as "Arena copy.tpscene", never a second Arena.tpscene', 15000);
 	let all = await itemsOf(A);
@@ -169,7 +169,7 @@ h.run(async () => {
 		10000
 	);
 	// paste again: the next copy name, no collision
-	await key(page, 'Control+KeyV');
+	await key(page, 'ControlOrMeta+KeyV');
 	await h.eventually(() => itemsOf(A), (l) => l.some((i) => i.name === 'Arena copy 2.tpscene'), '§2 a second paste takes the next copy name', 15000);
 	all = await itemsOf(A);
 	h.check(all.filter((i) => i.kind === 'scene').length === 3 && new Set(all.filter((i) => i.kind === 'scene').map((i) => i.hash)).size === 3, `§2 three scene cards, three different hashes (${all.filter((i) => i.kind === 'scene').map((i) => i.name).join(', ')})`);
@@ -181,7 +181,7 @@ h.run(async () => {
 	await page.waitForTimeout(300);
 	await page.locator('.explorer-card', { hasText: 'pixel.png' }).first().click();
 	await page.waitForTimeout(200);
-	await key(page, 'Control+KeyC');
+	await key(page, 'ControlOrMeta+KeyC');
 	await pasteInto(page, target.id);
 	await h.eventually(() => itemsOf(A), (l) => l.filter((i) => i.name === 'pixel.png').length === 2, '§3 COUNTERFACTUAL: a pasted texture is a second record…', 8000);
 	all = await itemsOf(A);

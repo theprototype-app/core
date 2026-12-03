@@ -246,7 +246,7 @@ h.run(async () => {
 
 	// --- 5. across releases (production = the newest release) -----------------------------------
 	if (PROD_URL === 'off') {
-		console.log('  SKIP section 5 (CONSTRAINTS_PROD_URL=off)');
+		h.sectionNotRun('5 the live site', 'production', 'CONSTRAINTS_PROD_URL=off');
 		return h.finish(browser);
 	}
 	const ctx = await browser.newContext({ ignoreHTTPSErrors: true });

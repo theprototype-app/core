@@ -12,8 +12,10 @@
 //   · applyCameraRig without the userData.camera refusal -> "a rig wired to a box moves nothing"
 //   · rigStep with alpha = 1 regardless of damping         -> "damping lags behind the target"
 const h = require('./helpers.cjs');
+const os = require('os');
+const path = require('path');
 
-const OUT = '/home/deck/.code/lanes-30/after-37/37-nodes/';
+const OUT = path.join(os.homedir(), '.code/lanes-30/after-37/37-nodes/');
 const pose = (page, uuid) =>
 	page.evaluate((uuid) => {
 		let g;

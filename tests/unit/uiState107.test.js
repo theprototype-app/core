@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, beforeAll } from 'vitest';
 import {
 	compareTargets,
 	snapshotOf,
@@ -27,7 +27,8 @@ import {
 	showTool,
 	showToolResetForTest,
 	allowKey,
-	combinedKinds
+	combinedKinds,
+	busyCamera
 } from '../../src/lib/ai/showTool.js';
 import { answerNewestAsk, personAskDebug } from '../../src/lib/ai/personAsk.js';
 import { PERSON_AI_TOOLS, personToolReads } from '../../src/lib/ai/personTools.js';
@@ -190,6 +191,11 @@ describe('permissions: the grants list', () => {
 });
 
 describe('permissions: one first-use question for every kind', () => {
+	// a camera call first asks busyCamera, whose lazy import is a cold transform (~1 s solo, past vitest's 5 s in a
+	// loaded parallel run, inside "Only this ..."). Warm it here with its own budget; the tests time only the asking.
+	beforeAll(async () => {
+		expect(await busyCamera()).toBe(''); // nothing is filming in a unit run
+	}, 60_000);
 	beforeEach(() => {
 		showToolResetForTest();
 		for (const k of GRANT_KINDS) safeStorage.removeItem(allowKey(k));

@@ -62,8 +62,7 @@ h.run(async () => {
 	const browser = await h.launch({ args: h.GPU_ARGS });
 	const A = await h.setupPage(browser, 'A');
 	if (!(await A.page.evaluate(() => fetch('export-manifest.json', { cache: 'no-cache' }).then((r) => r.ok, () => false)))) {
-		console.log('SKIP: no build/export-manifest.json — run against `npm run build` served by scripts/serve-build.cjs');
-		await h.finish(browser);
+		h.fixtureMissing('build/export-manifest.json — run against `npm run build` served by scripts/serve-build.cjs');
 		return;
 	}
 

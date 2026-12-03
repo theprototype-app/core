@@ -54,7 +54,22 @@ h.run(async () => {
 		};
 	});
 	h.check(openState.open === true && openState.menu === false, 'Add - Prefabs opens the window and closes the ring');
-	await A.page.waitForTimeout(500);
+	// the panel is a lazy chunk ({#await import()} in Scene.svelte) that a dev server under load compiles in seconds: wait for its own signal (the named panel holding its control meshes), bounded; the check decides
+	await A.page
+		.waitForFunction(
+			([root, prefix]) => {
+				let sc;
+				window.__tp.test.v1.globalScene.subscribe((v) => (sc = v))();
+				let n = 0;
+				sc?.getObjectByName(root)?.traverse((o) => {
+					if (o.name?.startsWith(prefix)) n++;
+				});
+				return n > 0;
+			},
+			['vr-prefabs-panel', 'vrprefabs-'],
+			{ timeout: 20000, polling: 100 }
+		)
+		.catch(() => {});
 	const controls = await A.page.evaluate(
 		() =>
 			new Promise((resolve) => {

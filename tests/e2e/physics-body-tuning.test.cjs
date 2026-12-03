@@ -116,7 +116,7 @@ h.run(async () => {
 	h.check(/gravity/i.test(row.title) && row.drag, 'the rows carry a tooltip, and both drag rows render');
 	const field = A.page.locator('#physics-gravity-scale');
 	await field.click();
-	await A.page.keyboard.press('Control+A');
+	await A.page.keyboard.press('ControlOrMeta+A');
 	await A.page.keyboard.type('0');
 	await A.page.keyboard.press('Tab');
 	await h.eventually(() => physicsOf(A.page, 'Float'), (p) => p?.gravityScale === 0, 'typing 0 writes gravityScale 0 on the object', 8000);

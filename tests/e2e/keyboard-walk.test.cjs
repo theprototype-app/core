@@ -151,7 +151,7 @@ h.run(async () => {
 	h.check((await store(page, 'inspectorClose')) === false, 'Enter on the tree opens Properties');
 	const toX = await tabUntil(page, (x) => x.inPosition, 80);
 	h.check(toX > 0, `Tab reaches Inspector ▸ Position X (${toX} presses)`);
-	await page.keyboard.press('Control+a');
+	await page.keyboard.press('ControlOrMeta+a');
 	await page.keyboard.type('2.5');
 	await press(page, 'Enter');
 	await page.waitForTimeout(300);
@@ -166,11 +166,11 @@ h.run(async () => {
 
 	// ---- 6. save with Ctrl+S, named inline
 	await page.keyboard.press('Escape'); // leave the field
-	await page.keyboard.press('Control+s');
+	await page.keyboard.press('ControlOrMeta+s');
 	await h.eventually(() => active(page), (v) => v.tag === 'input' && /ex-edit/.test(v.cls), 'the Explorer naming field takes the keyboard', 15000);
 	a = await active(page);
 	h.check(a.tag === 'input' && /ex-edit/.test(a.cls), 'Ctrl+S on an unnamed scene asks for its name in the Explorer, focused');
-	await page.keyboard.press('Control+a');
+	await page.keyboard.press('ControlOrMeta+a');
 	await page.keyboard.type('Keyboard walk');
 	await press(page, 'Enter');
 	const level = () => page.evaluate(() => new Promise((r) => window.__tp.test.v1.levels.currentLevel.subscribe((v) => r(v?.name ?? null))()));
@@ -210,18 +210,35 @@ h.run(async () => {
 	h.check((await mode()) === 'rotate', `the 2 key still arms Rotate (${await mode()})`);
 	await press(page, '1');
 	// the LAST control in the document (the open Explorer, Inspector and object list add many)
-	await page.evaluate(() => {
-		// a toast's ✕ is not part of the layout (51-int: the "Scene saved" toast's ✕ was picked, then auto-dismissed
-		// before the Tab, which dropped focus on <body> — whose Tab is the Edit Mesh shortcut)
-		const all = /** @type {HTMLElement[]} */ ([...document.querySelectorAll('a[href], button:not([disabled]), input:not([disabled]), select, textarea, [tabindex]:not([tabindex="-1"])')]).filter((e) => e.getClientRects().length && getComputedStyle(e).visibility !== 'hidden' && !e.closest('.tp-toast'));
-		all[all.length - 1]?.focus();
-	});
+	// sweep-2 (flaky since 1.85: "focus lands on <body> and stays"): the last control can be a TRANSIENT (a notice, a
+	// fading row) that leaves the page between the focus and the Tab, which drops focus on <body>, whose Tab is the Edit
+	// Mesh shortcut. The premise is now held: the picked control still has focus a beat later (re-picked, up to 5 tries,
+	// skipping the ones that went), and a red names what it was and where each Tab went.
+	const lastControl = () =>
+		page.evaluate(() => {
+			// a toast's ✕ is not part of the layout (51-int: the "Scene saved" toast's ✕ was picked, then auto-dismissed)
+			const all = /** @type {HTMLElement[]} */ ([...document.querySelectorAll('a[href], button:not([disabled]), input:not([disabled]), select, textarea, [tabindex]:not([tabindex="-1"])')]).filter((e) => e.getClientRects().length && getComputedStyle(e).visibility !== 'hidden' && !e.closest('.tp-toast'));
+			const el = all[all.length - 1];
+			el?.focus();
+			return el ? `${el.tagName.toLowerCase()}#${el.id}.${[...el.classList].slice(0, 2).join('.')} "${(el.getAttribute('aria-label') ?? el.textContent ?? '').trim().slice(0, 30)}"` : null;
+		});
+	let lastSeen = null;
+	let held = false;
+	for (let i = 0; i < 5 && !held; i++) {
+		lastSeen = await lastControl();
+		await page.waitForTimeout(300);
+		held = await page.evaluate(() => document.activeElement !== document.body && document.activeElement !== null);
+	}
+	h.check(held, `premise: the last control holds focus before the Tab (${lastSeen})`);
 	let wrapped = false;
+	const went = [];
 	for (let i = 0; i < 4 && !wrapped; i++) {
 		await press(page, 'Tab');
-		wrapped = (await active(page)).id === 'skip-to-viewport';
+		const now = await active(page);
+		went.push(now.body ? 'body' : `${now.tag}#${now.id}`);
+		wrapped = now.id === 'skip-to-viewport';
 	}
-	h.check(wrapped, 'with an object selected, Tab past the last control wraps round to the skip link');
+	h.check(wrapped, `with an object selected, Tab past the last control wraps round to the skip link (from ${lastSeen}: ${went.join(' -> ')})`);
 	h.check(!(await page.evaluate(() => new Promise((r) => window.__tp.test.v1.meshEdit.editingObject.subscribe(r)()))), '…and never entered Edit Mesh on the way (a keyboard trap on <body>)');
 	const regions = [];
 	for (let i = 0; i < 4; i++) {

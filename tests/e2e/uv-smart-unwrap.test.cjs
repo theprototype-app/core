@@ -68,8 +68,7 @@ h.run(async () => {
 	await h.connect(B, A);
 	const installed = await h.installModule(A, 'smart-unwrap');
 	if (!installed) {
-		console.log('SKIP: no smart-unwrap.zip under MODULES_REPO — pack it in the modules checkout');
-		await h.finish(browser);
+		h.fixtureMissing('smart-unwrap.zip under MODULES_REPO — pack it in the modules checkout');
 		return;
 	}
 	await h.eventually(

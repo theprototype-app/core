@@ -276,6 +276,11 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   AI: `files` list rows carry `sharedBy` (the same name, a read); the question is the person's, in the tab. TRAP for tests: the browser
   cleans a suggested file name itself, so assert the anchor's `download` value too. Suites: vitest `shareDownload`,
   e2e `share-download` (two peers).
+- `src/lib/svg/svgSanitize.js` (81 X2) — the SVG allow-list sanitiser: the output is BUILT from tables, `<style>` / `class` are RESOLVED into attributes
+  and not written, and it is a FIXED POINT (`isSanitisedSvg`). Limits `SVG_MAX_BYTES` (2 MB) and `SVG_MAX_CSS` (256 KB); every loop is LINEAR
+  (no regex lookbehind, Safari < 16.4; the 2 MB timing rows assert 2x size <= 3x time). `svg/svgItem.js` is the one lazy chunk that draws or reads a
+  library SVG, and re-sanitises first. `explorer.js` `svgKindOf` decides: a record is kind `svg` only while its bytes ARE the sanitiser's output, else
+  `text` (nothing draws it), so a peer's bytes are held to the list in `writeItemNow`. Never import svgItem from explorer.js. Suites vitest `svgSanitize`, e2e `svg-explorer`.
 - `src/lib/explorerView.js` (R22 round 9, a LEAF — stores + arithmetic, imports NOTHING
   from the Explorer): THUMBNAILS OR A SORTABLE LIST, plus the bin's grouping. The column
   model is DATA (`LIBRARY_COLUMNS` / `DELETED_COLUMNS`, `columnsFor`) and `sortEntries` is
@@ -744,6 +749,14 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   (not even loading:0 — that would claim a sync completed); unnamed-with-work gets two
   (no Stay — an unnamed scene cannot be isolated, forced by only-on-evidence); same scene
   = classic behavior. The once-per-session latch is a per-ROOM verdict map.
+- · **SIZE GATE + NO SWEEP WITHOUT A BACKUP (141.2)**: `sessionSize.js` (a leaf) owns `MAX_SESSION_BYTES` (50 MB) and `sessionTooLarge(payload)`
+  (a stringify that throws past the string limit counts as too large); `persistSession` returns null + `TOO_LARGE_TOAST` instead of throwing.
+  **Dismiss / Stash never sweep without a written backup**: `stashAndJoin`, `applySessionNow` (`backupBeforeLoad`; `backedUp` skips a second
+  one), `restoreCheckpoint` and `guardSceneReplace` stop BEFORE the clear when the backup came back null. Suite `session-too-large`.
+- · **SESSION PROPOSALS CARRY A `pid`** (141.186, `proposalAccept.js`, a leaf): the proposer's `sessionproposal` has an additive `newPid()`; answers and the
+  stop echo it. A `stopped` answer is honoured only over the link of the peer this device accepted from AND for the open pid (`proposalStoppedByPeer`);
+  a stop without a pid is never honoured; a build without pids simply sends none. A peer-sent name is shown through `cleanName()` (control and bidi
+  characters removed, 80 code points, 'scene' if empty). A stopped load deletes this device's unused accept backup; an applied one keeps it.
   · The peers popup: Connected (N) INCLUDES you (header AND trigger badge); a tp-seg
   All|Rooms switcher (`peers:view`, flat default); ONE `peerRow` snippet for both views;
   grouped view = roomsOfSession's first production caller + "Untitled scene" and
@@ -2393,6 +2406,9 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   capability-gate entry or older-peer story is needed. `materialsHandler`'s material-TYPE
   swap is the one op that replaces the instance rather than writing into it, so it hands the
   new instance to the sharers too.
+- · The type-switch undo entry carries the WHOLE material before and after (`typeSwitchEntry`: rest + images + `mapDataUrls` + userData urls).
+  While the entry is under `history.SNAPSHOT_LIMIT` (5 MB) it is a plain payload; over it the image data is HELD BY REFERENCE
+  (TextureSource + url strings, never dropped), and undo / redo re-serializes it through `typeSwitchPayload`. The `materials` message is the same shape either way.
 - `src/lib/flowPrefs.js` (114) — the node editor's mouse bindings as a LOCAL pref leaf
   (svelte/store + safeStorage): `classic` (left-drag pans, the default and byte-identical to
   every version before it) or `select` (left-drag rectangle-selects, right-drag pans).
@@ -2400,6 +2416,10 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   `{left: string[], right: string[]}`, `dockSplit:<side>` is the share, and a DOCKED window's
   rect belongs to docking.js — so `dragWindow`'s and the object list's reveal clamps stand
   down for it, exactly as they already do for a tab member.
+- **A three.js `visible` flip must call `sceneStore.noteVisibility()`** (mac-ui-leads-1): `visible` is a plain field nothing observes, so the object
+  list's hidden marker reads `visibilityRevision`, which only that call (coalesced to one bump per microtask) and a poke flush advance. A flow effect
+  calls it only when the final visibility differs from the last tick. LOCAL, never on the wire. Preview windows cascade under the clear-the-toolbar
+  move through `dragWindow`'s `clearStep` (R22 round 12's 28 px step holds at 1280x720; suite `preview-animation`).
 - `meshEdit.js` (F1/F3) — a proportional drag ends in ONE whole-geometry `meshgeo` commit
   (`commitFalloffSnapshot`), applied LOCALLY as well as broadcast: `applyMeshGeo` rebuilds the
   receiver index-EXPANDED while a `/create Plane` is indexed, so both sides must swap together
@@ -2422,7 +2442,13 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   the pivot's turn SINCE THE SEAT and `applyPivotTransform` writes a turned seat through an unturned stand-in. THE
   RESIZE RULE: per-axis resize only when the frame is on every member's own axes (`framesAligned`), otherwise the even
   resize and `SCALE_NEEDS_DEFORM`; never the nearest own axis (drawn faces, three's own gizmo, the pivot maths,
-  modalTransform's locked Resize, and `applyOriented` for an app). The default gizmo style is B on every device
+  modalTransform's locked Resize, and `applyOriented` for an app). 1.91 (#827): A LOCK THE PERSON CANNOT SEE NEVER ACTS: a press-and-drag from the
+  Move / Rotate / Resize button (and the phone strip) starts with the puck's chip lock (`modalTransform` `chipLocks()`
+  seeds `st.locks`), the drawn faces honour it only while `#gizmo-axis-chips` is on screen, and GizmoOrientChip clears
+  a lock on another style at once and a hidden row's after a short grace (not mid-drag). 1.91 (#823): GizmoControls
+  guards the canvas's `releasePointerCapture` (Stop while carrying by the touch Grab threw) through
+  `gizmo/pointerCaptureGuard.js`, which wraps an element ONCE (module WeakSet): the component remounts after every
+  Play and selection gap, so a per-mount wrapper would stack. The default gizmo style is B on every device
   (`gizmoPrefs`: no 'auto', no pointer-kind store); no gizmo is drawn in VR. Gotchas: a `$effect` that seats the chip
   must not read the `$state` it writes; the shared ContextMenu's separator is `{section: ' '}`; a Settings card that
   moves pages reds lock-settings, lock-search and settings-shell by design. Since boot-diet-190 the chip and
@@ -2861,6 +2887,30 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   key, a threshold drag = ONE entry + ONE message. The level preview, "Show LOD level" overlay and current level are
   LOCAL. `api.lod` handles gain `force(n)`/`levels()`; VR props panel has a LOD row. Suites lod-group, lod-panel (two
   peers), lod-real-packs (LOD_PACKS_DIR), vr-props-panel.
+- **81 X4 — EDITING A REFERENCE IMAGE** (60 Q5's underlays: `underlays.js` store/wire leaf, `UnderlayLayer.svelte`,
+  `menu/UnderlayWindow.svelte`; X4 adds `underlayEdit.js` pure maths + vitest and `underlayGizmo.js`). The plane stays
+  unpickable, so every edit starts in the Reference images window. NEW ROW FIELDS ARE ABSENT AT THEIR DEFAULT
+  (`locked`, `flipX`, `flipY`, `gray`, `crop: [l, t, r, b]` insets, each side < 1 with a 5 % window kept per axis), so an
+  untouched row is byte-identical on the wire and in IndexedDB and an older peer's normalizer drops them. `width` is the
+  VISIBLE width: `underlayHeight` folds the crop in, and `cropPatch` keeps the full image's size and moves the centre so
+  a crop leaves the picture where it lies (mirrored on a flipped row). Crop + flip are ONE texture window
+  (`textureWindow`: a flip is a negative repeat from the window's far edge); grayscale is one uniform on the plane's own
+  program (no recompile). THE GIZMO is the app's one TransformControls on a scene-root proxy (`isUnderlayProxy`, the
+  lodLevelEdit shape): Scene routes it FIRST in both hooks and sends no `move`; the row is written through
+  `updateUnderlay` (local, or the shared row reaching the room as itself). Starting it puts the object selection down;
+  any selection, Play, VR, the window closing, Lock or removal takes it off, and Scene's "no selection, no gizmo" detach
+  waits while it is up. Scale keeps the aspect (the dragged axis sets the factor; the proxy resets to scale 1 after each
+  drag). Lay flat / Stand up keep the heading (`headingOfPlane`). CALIBRATE: two viewport clicks hit the picture's PLANE
+  (Scene asks `underlayCalibrateClick` ahead of its gizmo guard, the snapAnchorPicking shape), the window asks the real
+  length, and the picture scales by real / measured about the FIRST point. Lock pins the pose only (gizmo, numeric fields,
+  Lay flat / Stand up, size, height, calibrate); flip, crop, grayscale and opacity stay. No undo by design: a reference
+  image is a working aid outside the scene's history (no step recorded, Undo leaves it). Instead (follow-up): Esc DURING
+  a gizmo drag ends it via three's `pointerUp(null)` and writes the drag's start pose (a capture keydown listener lives
+  only while dragging); calibrating is a capture-stack entry `ref-calibrate` (captureModes.js), so Esc / the banner
+  cancel it, and Esc in the length field too; the row's RESET writes `editSnapshot` (place, size, opacity, flip, crop,
+  gray) taken when the window opened (`markUnderlayBaselines`; rows added later from when they came). While calibrating
+  the layer draws the points, the line and its length (group `underlay-calibrate` inside `reference-underlays`: find the
+  image planes by name `underlay:<id>`, not `children[0]`). Suites `underlay` + `underlay-edit`.
 - **ROADMAP 33 — FUNCTIONAL PACK ITEMS (33-anim-core, contract P2)** (`behaviorCore.js` pure + vitest, `packBehavior.js`).
   **NOTHING AUTOPLAYS**: an animated import registers with its clip selected and NOT playing (the first play schedules
   the action). A pack row (or a GLB's `scene.extras.behavior`; the row wins) may carry `behavior {type: door|toggle|
@@ -3036,6 +3086,28 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   needs its names. Rule (1) for a tier-3 action = action in the enum + `required` whole + consent fields whole; the help
   answers the fine schema (`toolHelp.test.js` walks every tier-3 action). Each family's text names the help call once
   for "field names only, or no fields". On the int-3 union (Worker catalog): 127,792 B / 51.8k tok -> 119,178 B / 47.3k, 21 actions in tier 3 (set_pivot and edit_sequence kept in tier 2 by the eval: nod, intro-cutscene).
+  · **110 listing-diet — FIELD DETAIL IS ON DEMAND** (claude:9, 1 Dec 2026: the listing keeps one or two lines per
+  tool action, the rest is `what_can_you_do`; 127,171 B -> 109,987 B on the 107b-int-3 union; `LISTING_BUDGET` 110,000
+  is the ratchet, and each 110 lane has 600 bytes of listing). (a) `listingDiet.slimSchema`, after `dietSchema`, for a
+  tier-1 action and a standalone tool: a LEAN frame plus the short texts. No scalar `type`, no numeric limit, no
+  `items` that says only a scalar type; every field name at every depth, text, enum, `required`, `default`, array /
+  object and union type stays (tier 1 = tier 2 + texts; a batch list keeps its own `maxItems`). A type or range a first
+  call needs goes in the field's TEXT ("0-1", "[x,y,z]", "hex"), never back into the listed schema (rig `pole` said
+  "where the knee / elbow points" and, with its `string` gone, was sent as a vector and refused 3 times of 3: the text
+  now says it is an object). (b)
+  `consentSentences`: consent is word for word PER SENTENCE. `sentences` ends one only before a capital, so a lower-case
+  run ("… green). top = …; access says …") was ONE consent sentence and was listed whole (status carried its full text
+  twice); the run is now split at every ". " and only the pieces naming needsConfirm / confirmId are appended. THE
+  TRAP TURNED ROUND: a line that used to ride into the listing on a consent sentence no longer does; a line a first
+  call needs goes in the tool's written brief (`update_objects` has one for set-by-PATH). (c) GUIDANCE: "Take a
+  screenshot after each change" is off every edit tool; ONE data-first line sits on `screenshot` (check an edit by its
+  answer, a picture when the look matters). No edit tool's text asks for a picture; its answer says what changed. (d) a
+  family's `action` field has no text of its own (the family text says how to call it, once). (e) a family with an
+  action that takes `wait` declares `wait: number` at its TOP level too: the repeat of a question is written {action,
+  <action>: {…}, confirmId, wait}, and an undeclared top-level number arrived as a string (the tab's "args.wait: expected
+  number, got string" was over half of all refused calls in `tests/agent-eval`, before and after the diet). Eval:
+  `tools/agent/eval` 3 runs before / after, `tests/agent-eval` 3 runs before / after (the pr.md has the tables); on the Mac
+  both run with a stand-in for the Worker's policy module (`~/.code/lanes-30/mac/110-listing-diet/policy`).
 - **107 part 2 I1 (107b-props + 107b-scene) — PROPERTY PATHS: DESCRIBE AN OBJECT, SET BY PATH.** `list_scene {describe:
   uuid | name | "scene" | "joint:<id>", paths?}` answers every field of the target's Inspector areas as `{path, label,
   type, value, min, max, step, unit, options, nullable, readOnly, note}`; `update_objects {updates: [{uuid, set:
@@ -3132,6 +3204,17 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   Worker's read scope is per TOOL, so a look-only connection cannot list constraints, like `files` / `scene`).
   `agentLogCore` line 'rigged X, Y +1 (look at, limit)'. Connector: standalone (`CONNECTOR_STANDALONE`,
   `TOOL_ANNOTATIONS`). Suites: vitest `rigTools`, e2e `agent-rig`.
+- **96 R5 — CLIP LAYERS ON AN IMPORTED RIG.** A `.tpanim` ref gains `mask` / `additive` / `layer` / `weight` (absent = a plain ref, byte for byte): mask keeps
+  the named branches' tracks, additive = delta from the first frame, layers play over the transport on the synced clock (`tpanim/clipLayers.js`
+  `poseLayers`). three's PropertyMixer folds normal actions into a weighted MEAN, so an override layer at `w` over a base of 1 needs mixer weight
+  **W = w/(1-w)** (`layerMixWeight`; additive = `w`; w >= 1 = 1e6, never Infinity). ONE POSE ORDER PER FRAME: **mixer -> script -> gait ->
+  constraints** (Scene's frame task; `preparePoseStage` puts staged parts back on base before the mixers, `runPoseStage` after them, `constraintHub`
+  last), so a script's offset always sits on the clip's pose. Suites `clip-layers`, `pose-order-96`.
+- **Script API: a member this build lacks is ONE typed error** (96 union-2 Q2): the guest api's `missing(k)` throws `ScriptApiMissing`, which
+  `scriptRuntime` turns into `API_NEWER` ("needs a newer version of the app") instead of "not a function"; `'name' in api` stays false, so a script can
+  test `api.version` (now 3) or membership. **Pose-stage gotcha (R5.6)**: `PropertyMixer.apply` writes only when the mixed value differs from last
+  frame's, so a staged part put back on base by `preparePoseStage` stayed on base on a repeated clock and the script added its offset to that (one frame of
+  base + offset); `animatedImports.forceMixerWrite(part)` poisons the accumulators so the next apply writes. Staged parts only. Vitest `poseStageWrite`, `scriptApiNewer`.
 - **108 C1 (108-characters) — CHARACTERS BY TOOL: POSE BY JOINT NAME, CLIPS, PREFAB.** Actions on `animate_parts` (absent
   = `parts`, the 57 M12 keys, byte-unchanged) run in its own lazy chunk (`tpanim/characterTools.js`, statically imported by
   animateParts.js only; no new chunk file). NO NEW MESSAGE, NO NEW HISTORY KIND. `pose {object, joints, clip?, reset?}`:
@@ -3737,6 +3820,10 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   · charController (mac-sun-creep-2): a walk START (capsule not where it was left) inside something solid is lifted out
   up to 0.3 m (START_LIFT, the autostep height) by a downward shape cast; taller = a wall, left to the controller; the
   per-frame walk never runs the check.
+- · charController (mac-walker-upkick-2): a move asked level or down (`wantY <= 0`) that ROSE is capped (`capRise`) at where the capsule rests on the
+  ground under its END (a ray, `surfaceUnder`), because rapier's controller kicks the capsule up 3-12 cm on large CUBOID floors (the 1000 m slab, a Box
+  floor from ~50 m; trimesh does not). No cap on a step up, a moving body, water, a push or no ground found; a capped move that ends on the floor is
+  `grounded`. Vitest `walkerUpkick`; e2e `walker-step-off`.
 - **65 (65-walk #702) — WALK ON LEGS.** A constraint kind `walk` on the BODY (`userData.constraints`, normalized by
   gaitCore.normalizeWalkFields: hull, legs [{foot, home}], stride, stepHeight, stepTime, follow, mode distance | clock); an
   older peer keeps it verbatim and its legs rest. gaitRuntime (rides the constraint chunk) plants the feet per tab and hands
@@ -3876,6 +3963,10 @@ sub-entry with its line: grep the index for a word, then read this file from tha
    TIMER lands the exact target because the frame loop that advances the ease can
    stall (a backgrounded tab is throttled to a few frames a second; measured 1.8m
    short). Interpolation may change WHEN a pose is reached, never WHICH.
+- **The ease starts from the RUNNING ease, not the last drawn pose** (remote-bodies-1fps): `before` is the pose of the last FRAME that
+  drew, so on a watcher drawing ~1 fps every move rewound to the same stale pose and the body crawled behind the stepper until the
+  3 m snap. While an ease is in flight and `samePose(before, live.drawn)` (nothing else moved it), `moveSmoothing` starts from
+  `poseAt(live, now)`; a knock prediction or local write that moved it is respected as before. Suite `remote-bodies-1fps` (B held to 1 fps).
 12. **Viewer object permissions** (#14, cloud-roles only) go through
    `objectPermissions.js` — INERT unless a plugin publishes `rolesInfo`. A viewer's
    object-creation is not sent; the object is marked `__localOnly` (rides toJSON/GLTF
@@ -4089,6 +4180,32 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   fly scenes. A round sets the charController floor probe (`setPlayFloorProbe`) so the built-in walk's pin
   (`pinFloorAt`, with or without a world) and a walk Character Controller stand on the probed mesh floor. Start points
   come only through `playHere.startPoints()` / `playStart.isStartPointObject`.
+- **A RUN WHOSE STEPPER LEFT IS TAKEN OVER, NOT ABANDONED** (mac-play-sim-successor). Only the initiator steps, so when
+  it left (tab closed, reload, lost network) every other peer only cleared `remoteSimulating` and the dynamic bodies
+  froze for everyone still playing (measured on #719: close / reload / play link / crash / offline, counter frozen,
+  F25 never fires -- it only hands a run away from a PRESENT initiator). Now `physicsPeerDisconnected` of the stepper
+  (its goodbye, or the reconnect window run out) arms `armSuccession`: every remaining peer runs
+  `simSuccessor.pickSuccessor` on what it already holds -- players IN PLAY (own isLocked + `peerPlayModes`), no agent
+  page, no viewer under a roles map (the cloud gate drops a viewer's `simulate`/`move`), never itself while its own
+  signalling is down; an admin first, else the LOWEST id (29-F's tie-break, so a brief disagreement that starts two
+  ends in the race rule's same winner). NOT `sessionHost`: null on the host, the host's id elsewhere = two picks. The
+  pick starts through the F25 handoff path (`startSimulation({handoff})`) with the poses the move stream left it and a
+  velocity per body from the stream's last two poses (`noteRunPose`, fed from peerHandler's `move` branch; a body the
+  stream had stopped is at rest), announces with the ordinary `simulate` (+ `handoff: true`, no toast) and REPEATS it
+  at 3/8/16/30 s for a peer whose own window on the old stepper ran longer (it `ignore`s a higher-id claim while it
+  still watches the old one). 30 s hold against an automatic F25 handoff away. `takeOverVerdict` refuses while any
+  stepper is known here. Nothing changes who is BELIEVED: receivers keep `simulateVerdict` as it was.
+  **THE RETURNING PEER**: one that kept stepping its own run while ITS signalling was down (it never finalizes anybody
+  while that lasts: `peerDrop.signalingHold` holds its window up to 60 s) gives the run up in `sendHandshake` BEFORE
+  the `simulate` push (`yieldOrphanedRun`, the 29-F quiet yield) when the outage was its own -- it finalized the run's
+  last peer within `ORPHAN_SIGNAL_MS` of a signalling loss, or the heal of a link down >= 10 s -- and adopts the room's
+  run; nobody stepping 5 s later re-runs the pick. Without it the lower id would take the world back. After an outage
+  longer than the window nobody relinks by themselves (by design): the player reconnects, and when both sides hold
+  work the ROOM's side is asked share-or-stash (an editor toast) and withholds the game's moves from the returning
+  player until it is answered (sessions.gateHolds) -- a card: unseen while that player is in Play. The notice ("The game's host
+  left. <name> now runs it.") is `showToast(..., { play: 'users' })`, #717's Play surface, and only after a gap > 3 s
+  (`stepperSeenAt`, refreshed by each pace round while the link is up); a goodbye is seamless and silent. Debug:
+  `physics.successionDebug()`, `physics.maybeTakeOverSimulation()` (the refusal). Suite `play-sim-successor`.
 - **A LEVEL WITH NO DYNAMIC BODY STARTS NO SIMULATION, so its walker collides with nothing** — every kit level ships a
   crate or a barrel for that reason (levelTemplates unit test).
 - **A sliced load changes what "right after" means.** Since 33-scene-load, `applySession` empties the objects before
@@ -4943,6 +5060,9 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   `NODESYNC_HANDSHAKE_MS` held a real change back and the graph reached the peer after ~26 s
   (cloud build, timeline red). `noteNodeSyncHandshake` runs in `sendHandshake` and again at
   the `getnodes` ask; a nodesync that beats both still starts the window.
+- **A `getnodes` reply never reverts a data key written after the ask** (mac-product-leads 6): the reply is the peer's graph as of our ask, so it cannot hold a
+  write we made later. `nodesHandler` remembers when it last sent each peer `getnodes` (`noteNodesAsked`) and, per graph/node/key, when `setNodeData`
+  last wrote it; `mergeGraphSnapshot` drops those keys from an ASKED snapshot (unasked ones and earlier writes merge as before). Local only. Vitest `nodeSnapshotCrossing`.
 - **`setNodeData` is not throttled, but its write chain is heavy enough to look like it
   is**: mirror -> flowGraphs -> autosave markDirty -> serializeGraphs on every call, so
   only ~5 of 50 calls at 40ms intervals landed in 2s. Never use it to drive anything
@@ -5683,6 +5803,10 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   `.tp-toast--req` cards capped at 3 + a fold line; "Watching X" is a MODE BANNER
   pinned as the stack's first child, not a toast. `anyModalOpen` (appStore, derived)
   gates shortcuts.js + editorNavigation + inputRuntime behind the non-modal dialogs.
+- **A decision somebody else waits on uses `showAskToast(id, text, actions, onDismiss, opts)`, never a timed action toast** (decision-toasts-sweep): a plain
+  action toast closes after 15 s from under the finger. The ask is ONE sticky card per ask id (a second call replaces it), marked `ask: true` so
+  `tpAgent` never offers it to an agent, closed only by the answer or `withdrawAskToast(id)`; its buttons also live on the notification BELL entry
+  (`askEntries`) and go when it is answered. `tests/unit/decisionToasts.test.js` scans every timed toast with buttons and fails an ask on one.
 - **PWA (#15-N)**: `static/sw.js` is a deliberate NO-CACHE passthrough (install
   prompt without stale-build risk — `version.json` polling stays the update path).
   Never add caching without wiring skipWaiting to the version poll. Registered in
@@ -5691,6 +5815,10 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   (M0, default 'xy' so every existing consumer is byte-identical) — `'x'` is a
   WIDTH-only grip that persists just `w` and leaves the height `auto`, which is how
   a toolbox reflows its grid instead of growing a scrollbar.
+- **The browser floor is written ONCE in `browser-floor.config.js`** (mac-browser-floor): Chrome/Edge 111, Firefox 114, Safari/iOS 16.4, WebGL 2, measured on the
+  built app (ES2022). `vite.config.ts` pins `build.target` from it; postbuild `scripts/check-browser-floor.cjs` fails the build on shipped syntax newer than the
+  floor's ECMAScript year and keeps the generated block in `static/boot-prefs.js` (the one-sentence refusal page for an older browser) in sync
+  (`--write` after a change). The message names browser VERSIONS only, never devices. Raising the floor is a decision: edit the config, `--write`, update README. Vitest `browserFloor`.
 - **A component's scoped `<style>` is UNLAYERED, so it beats EVERY Tailwind
   utility** — the flip side of the "unlayered global CSS beats utilities" trap, and
   it bites INSIDE a component too. `ToolboxWindow`'s `.tbx-btn { background:
@@ -6393,6 +6521,10 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   width grip only works because half of its 6px is inside.
 - **Chromium fires `contextmenu` on the PRESS**, so a travel check there is always zero.
   Decide click-versus-drag on pointerup (114's pane menu does).
+- **A row with its own context menu under a `PaneHandle` pane must use `use:ownMenu`** (`$lib/ui/ownMenu.js`): the pane's top band opens the pane
+  menu on a right-click or long press unless the target carries the public mark `data-own-menu`, which only this action sets (a DIRECT `contextmenu`
+  listener, so it runs before the pane's; a Svelte `oncontextmenu=` is delegated and runs after). `{menu, hold}` adds a `touchHold` menu.
+  `tests/unit/ownMenuGuard.test.js` fails an `oncontextmenu=` or hold menu written without it in those components.
 - **The node pane's empty bottom-right corner is the MINIMAP** — a drag there pans at the
   minimap's own scale (measured 631px for an 80px gesture).
 - **`.peer-watch` is worn by TWO buttons** — Watch, and the join-a-peer's-camera button
@@ -6479,6 +6611,10 @@ docs/tf EC2 w/ discovery + /stats since #13-J) via `https://theprototype.app:517
 of the page.** A shortcut is pressed as `ControlOrMeta+…` (never `Control+` alone: it is Cmd on a Mac), and a label
 or tooltip that names a key is read from the page (which knows its platform), never hard-coded in the suite; a
 suite that cannot run on a host goes in `tests/e2e/battery-host-skip.json` with its reason, never a silent skip.
+- **Shortcut text goes through `keyLabel.js`** (zero imports; mac-shortcut-labels): `keyLabel(combo)` for LABELS (Mac glyphs `⇧⌘S`), `keyText` for PROSE
+  ("Cmd+S"); both return their argument unchanged off a Mac. A glyph hint is drawn with `{@attach keyHint(keyLabel(combo))}` on an EMPTY element
+  (`keyHint` rewrites its `textContent`; any child you put there is lost). `src/lib/settingsIndex.js` is GENERATED from `scripts/settings-index.json`:
+  edit the JSON, run `npm run gen:settings-index`; `settingsIndexGenerated.test.js` fails a hand edit. Suites `mac-shortcut-labels`, vitest `keyLabel`.
 **Suite notes (1.89, from the lanes):** `h.connect(from, to)`: `to` is the HOST, and a reload of `to` re-links by
 itself (no card). A two-peer edit of an object the other page has selected is refused by the lock gate (default "Lock
 while selected", 80a): let go first (`lockControl.letGoOf`) when a row means the peer's edit to land (fix-test-health-1,
@@ -6498,6 +6634,9 @@ KB, then +6 KB more.
 **A row that looks for a toast's words reads `.tp-toast-text`, never `getByText`**: the same words are in the
 screen-reader live region (`ui/LiveRegions.svelte`, `#a11y-live-polite`), so `getByText` matches two elements and
 `isVisible()` throws in strict mode (share-stash, share-gate-defer).
+- **A physics transient can start and stop inside ONE frame under load** (flow-physics-nodes, 141.7987): a slow frame steps its whole backlog (78 F25), so a
+  spin set by a synchronous re-apply (`setNodeData` -> `applyLiveParams` -> `setAngvel`) is born and killed by ground friction before a 400 ms poll of the live
+  angvel ever sees it (6/20 red at N=6). Read it in the SAME page task as the edit, then wait on the durable effect (the yaw turning the new way).
 **Parallel lanes**: concurrent sessions each use their own `git worktree`
 (`../theprototype-lane-*`) + own dev server port (5174-5177) + `$env:APP_URL`
 override for e2e — never share 5173 (the user's main-checkout server).

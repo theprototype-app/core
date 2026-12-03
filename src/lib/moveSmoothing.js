@@ -31,8 +31,9 @@ import { objectsGroup, pokeScene } from '../stores/sceneStore';
 // A single move — a gizmo nudge, an undo, a module write — has no cadence and
 // snaps exactly as before, so nothing outside a live stream changes.
 
-/** @typedef {{from: {pos: THREE.Vector3, quat: THREE.Quaternion},
- *   to: {pos: THREE.Vector3, quat: THREE.Quaternion}, t0: number, dur: number, object?: any}} Ease */
+/** @typedef {{pos: THREE.Vector3, quat: THREE.Quaternion}} Pose */
+/** @typedef {{from: Pose, to: Pose, t0: number, dur: number, object?: any, drawn?: Pose}} Ease
+ * `drawn` is the pose this module last WROTE onto the object (the rewind, then each frame's step). */
 /** @type {Map<string, Ease>} */
 const eases = new Map();
 /** @type {Map<string, {last: number, interval: number}>} */
@@ -76,20 +77,33 @@ export function noteRemoteMove(uuid, object, before) {
 	// choppy.
 	if (!(gap < STREAM_MS)) return false;
 
-	if (before.pos.distanceTo(object.position) > SNAP_DISTANCE) {
+	// mac-remote-bodies-1fps (card 141.99156): smooth from where the body should be NOW. `before` is the
+	// pose the object carries, which is the last pose a FRAME drew. On a page drawing ~1 frame a second
+	// (a throttled tab, a slow device) no frame runs between two moves, so every move rewound the body to
+	// that same stale pose and restarted the ease from it: the body advanced only one frame's sliver of
+	// the gap per second and crawled further behind the stepper with every packet. While an ease is
+	// still in flight and nothing else has moved the body since this module last wrote it, its true
+	// current pose is the running ease evaluated at this instant, independent of whether a frame ran.
+	// If something else DID move it (a knock prediction ending, a local write), that pose is respected
+	// exactly as before.
+	const live = eases.get(uuid);
+	const from =
+		live?.drawn && samePose(before, live.drawn) ? poseAt(live, now) : { pos: before.pos.clone(), quat: before.quat.clone() };
+	if (from.pos.distanceTo(object.position) > SNAP_DISTANCE) {
 		eases.delete(uuid);
 		return false;
 	}
 	eases.set(uuid, {
-		from: { pos: before.pos.clone(), quat: before.quat.clone() },
+		from,
 		to: { pos: object.position.clone(), quat: object.quaternion.clone() },
 		t0: now,
 		dur: interval,
-		object
+		object,
+		drawn: { pos: from.pos.clone(), quat: from.quat.clone() }
 	});
-	// rewind: the ease starts where the eye last saw it
-	object.position.copy(before.pos);
-	object.quaternion.copy(before.quat);
+	// rewind: the ease starts where the eye should see it now
+	object.position.copy(from.pos);
+	object.quaternion.copy(from.quat);
 	// BELT AND BRACES. The ease is advanced by the frame loop, and a frame loop
 	// can stall — a backgrounded tab is throttled to a few frames a second or
 	// fewer. If the stream then STOPS (the body settled), the object would sit
@@ -110,6 +124,22 @@ export function noteRemoteMove(uuid, object, before) {
 		}, interval + 60)
 	);
 	return true;
+}
+
+const SAME_EPS = 1e-6;
+/** @param {Pose} a @param {Pose} b */
+function samePose(a, b) {
+	return a.pos.distanceToSquared(b.pos) <= SAME_EPS * SAME_EPS && Math.abs(Math.abs(a.quat.dot(b.quat)) - 1) <= SAME_EPS;
+}
+
+/** where an ease puts its body at time `now`, frame or no frame
+ * @param {Ease} ease @param {number} now @returns {Pose} */
+function poseAt(ease, now) {
+	const t = ease.dur > 0 ? Math.min(1, Math.max(0, (now - ease.t0) / ease.dur)) : 1;
+	return {
+		pos: new THREE.Vector3().lerpVectors(ease.from.pos, ease.to.pos, t),
+		quat: new THREE.Quaternion().slerpQuaternions(ease.from.quat, ease.to.quat, t)
+	};
 }
 
 /** Per frame, from Scene's useTask. Writes the exact target pose on the last
@@ -144,6 +174,8 @@ export function tickMoveSmoothing() {
 		}
 		object.position.lerpVectors(ease.from.pos, ease.to.pos, t);
 		object.quaternion.slerpQuaternions(ease.from.quat, ease.to.quat, t);
+		ease.drawn?.pos.copy(object.position);
+		ease.drawn?.quat.copy(object.quaternion);
 	}
 	if (eases.size === 0 || now - lastPokeAt >= POKE_MS) {
 		lastPokeAt = now;

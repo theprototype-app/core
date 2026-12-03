@@ -4,6 +4,7 @@
 // argument at all. Its eight safety rules (scout report row 7c) and where each one lives:
 //   1 own tab only; headless agent pages do not get the tool        (personTools.js / tpAgent)
 //   2 a deny-list: never sign-in, consent, Publish, Connected apps, account, payment surfaces   panelsCore BLOCKED / blockedReason()
+//     102b: show {publish} PREPARES the Publish form (text only); Publish / Unpublish stay the person's presses  showMore.publishAction
 //   3 the first use of each kind asks once (Always / This time / No), stored per device          showTool.js + SHOW_KINDS
 //   4 every action leaves a line the person can act on: "Claude moved your view · Back"          showTool.js
 //   5 no camera move in a headset (this release)                                                 showTool.js

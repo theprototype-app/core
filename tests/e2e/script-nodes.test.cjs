@@ -99,6 +99,25 @@ h.run(async () => {
 	);
 	h.check(!errAfter, 'script error cleared after fix');
 
+	// 96 union-2 (Q2): a v2 Script written for a NEWER app (an api member this build does not have) shows the update
+	// notice on every peer, not "not a function"; it is said once and stays (the script stops until its code changes)
+	const NEWER = 'This script needs a newer version of the app. Update to run it.';
+	const badgeOf = (page) => page.evaluate(() => new Promise((r) => window.__tp.test.v1.scriptErrors.subscribe((m) => r(m['sc1'] ?? null))()));
+	const yBefore = (await objState(A.page, uuid))?.y;
+	await A.page.evaluate(async () => {
+		const { setNodeData } = await import('/src/lib/nodesHandler.js');
+		setNodeData('sc1', { inputs: [], code: 'api.flyToTheMoon(object, [0, 9, 0]);\nobject.position.y = base.pos[1] + 2;' });
+	});
+	await h.eventually(() => badgeOf(A.page), (b) => b === NEWER, 'Q2: a call to a made-up api member shows the update notice on A', 10000);
+	await h.eventually(() => badgeOf(B.page), (b) => b === NEWER, 'Q2: ...and on B', 15000);
+	await A.page.waitForTimeout(1500);
+	h.check((await badgeOf(A.page)) === NEWER && Math.abs((await objState(A.page, uuid))?.y - yBefore) < 0.01, 'Q2: it stays the notice and the script does not run on (no "not a function", no later frame)');
+	await A.page.evaluate(async () => {
+		const { setNodeData } = await import('/src/lib/nodesHandler.js');
+		setNodeData('sc1', { inputs: undefined, code: 'object.position.y = base.pos[1];' });
+	});
+	await h.eventually(() => badgeOf(A.page), (b) => b === null, 'Q2: a changed script runs again, the notice goes', 10000);
+
 	// the editor's scope follows the selection, and /create selects the box (21-E): show the scene graph
 	await A.page.evaluate(() => window.__tp.test.v1.objectActions.deselectObject());
 	await A.page.locator('p[title="Node editor (N)"]').click().catch(async (e) => {

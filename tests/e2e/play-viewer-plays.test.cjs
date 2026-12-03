@@ -35,7 +35,7 @@ const PLUGIN_FILE = LANE_ENV || SIBLING;
 if (!fs.existsSync(PLUGIN_FILE)) {
 	if (!LANE_ENV) {
 		// claude:9 FIX 2: a run that never reached the gate proved nothing, so it is RED, never a green SKIP
-		require('./helpers.cjs').sectionNotRun('play-viewer-plays (every row)', 'a run with the roles plugin built: E2E_LANE_PLUGIN=<cloud>/client-plugin/dist/cloud-plugin.js, on a GPU or pc slot', `E2E_LANE_PLUGIN unset, no ${SIBLING}`);
+		require('./helpers.cjs').sectionNotRun('play-viewer-plays (every row)', 'gpu', `the roles plugin is not built: E2E_LANE_PLUGIN unset, no ${SIBLING} (set E2E_LANE_PLUGIN=<cloud>/client-plugin/dist/cloud-plugin.js)`);
 		process.exit(1);
 	}
 	console.log(`FAIL premise: E2E_LANE_PLUGIN names a file that does not exist: ${LANE_ENV}`);

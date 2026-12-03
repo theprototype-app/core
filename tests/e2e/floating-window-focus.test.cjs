@@ -261,7 +261,7 @@ h.run(async () => {
 			`3.0 clicking a text field inside ${typed.win} still focuses it — the capture-phase raise does not swallow the press (activeElement=${focused.tag})`
 		);
 	} else {
-		h.check(true, '3.0 (no eligible text field on screen to probe — skipped)');
+		h.check(false, '3.0 premise: an eligible text field is on screen to probe (claude:9 S5: a real check, not a skip)');
 	}
 
 	// ---- 3b. THE DOCK KEY (T) MUST NOT DISTURB THE FLOATING STACK ------------------

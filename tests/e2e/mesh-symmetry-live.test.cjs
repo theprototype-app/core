@@ -217,6 +217,14 @@ h.run(async () => {
 		'peer B holds the one-sided edit (premise)',
 		20000
 	);
+	// 80a K3: under the default "Lock while selected" A HOLDS the box it is editing and refuses
+	// B's meshgeo (lockreject + heal, lock-gate section 2), so B could never reach A here. The host
+	// (A) switches the room to "Lock only while editing": A's claim lapses 3 s after its last edit
+	// while its symmetry session stays OPEN, which is the state this block is about.
+	const holder = () => B.page.evaluate((u) => window.__tp.test.v1.lockHeld.holderNow(u) ?? null, uuid);
+	h.check((await holder()) === A.id, 'premise: B sees that A holds the box it is editing');
+	h.check(await A.page.evaluate(() => window.__tp.test.v1.lockMode.setLockMode('edit')), 'the host sets "Lock only while editing"');
+	await h.eventually(holder, (v) => v === null, "A's edit claim lapses: B sees the box free", 15000);
 	await B.page.evaluate((uuid) => {
 		const s = window.__tp?.test.v1;
 		let g;
@@ -236,6 +244,23 @@ h.run(async () => {
 	await settle(A.page);
 	const peerEdit = await facts(A.page, uuid);
 	h.check(peerEdit.maxX === 2.5 && peerEdit.minX === -1.6, `...and does NOT mirror it (a peer's edit is not A's operator: ${peerEdit.minX} .. ${peerEdit.maxX})`);
+	h.check(
+		await A.page.evaluate(() => {
+			let sym;
+			window.__tp.test.v1.meshToolParams.liveSymmetry.subscribe((v) => (sym = v))();
+			return sym === true;
+		}),
+		'(live symmetry was ON on A throughout the peer edit)'
+	);
+	h.check(
+		await A.page.evaluate((u) => {
+			let o;
+			window.__tp.test.v1.faceEdit.faceEditObject.subscribe((v) => (o = v))();
+			return (o?.uuid ?? o) === u;
+		}, uuid),
+		"(and A's edit session on the box was still open)"
+	);
+	await A.page.evaluate(() => window.__tp.test.v1.lockMode.setLockMode('select'));
 
 	// --- the knife: a cut on the -X half is mirrored -----------------------------
 	const knifeBox = await symmetricBox(A.page);

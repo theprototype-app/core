@@ -10,15 +10,20 @@
 // opens and shuts, and it swings about the object's ORIGIN.
 const h = require('./helpers.cjs');
 
-/** screen point on the gizmo's +Y translate arrow (the real picker, not a guess) */
+/** screen point on the gizmo's +Y translate arrow (the real picker, not a guess), projected onto the CANVAS's own
+ * rect: the docked Animation window shrinks the view to the area above it, so the window's size put the point on
+ * the dock (sweep-2: 20/4 on v1.89.0, the drag landed on the dock's tab row and wrote no key) */
 const arrowPoint = (page, axis) =>
 	page.evaluate((name) => {
 		let controls = null;
 		let cam = null;
+		let renderer = null;
 		window.__tp.test.v1.TControls.subscribe((/** @type {any} */ v) => (controls = v))();
 		window.__tp.test.v1.globalCamera.subscribe((/** @type {any} */ v) => (cam = v))();
+		window.__tp.test.v1.globalRenderer.subscribe((/** @type {any} */ v) => (renderer = v))();
 		const helper = controls?.getHelper?.() ?? controls;
-		if (!helper || !cam) return null;
+		const box = renderer?.domElement?.getBoundingClientRect?.();
+		if (!helper || !cam || !box || !(box.width > 0 && box.height > 0)) return null;
 		let pick = null;
 		helper.traverse((/** @type {any} */ n) => {
 			if (!pick && n.isMesh && n.name === name) pick = n;
@@ -27,7 +32,11 @@ const arrowPoint = (page, axis) =>
 		const v = new window.__tp.test.v1.THREE.Vector3();
 		pick.getWorldPosition(v);
 		v.project(cam);
-		return [((v.x + 1) / 2) * window.innerWidth, ((1 - v.y) / 2) * window.innerHeight];
+		const x = box.left + ((v.x + 1) / 2) * box.width;
+		const y = box.top + ((1 - v.y) / 2) * box.height;
+		// the point must be the view's own: a dock or panel over it would take the drag (the old failure, named)
+		const el = document.elementFromPoint(x, y);
+		return el === renderer.domElement ? [x, y] : `covered by ${el ? el.tagName + '.' + String(el.className).slice(0, 40) : 'nothing'} at ${Math.round(x)},${Math.round(y)}`;
 	}, axis);
 
 const keysOf = (page, uuid) =>
@@ -85,6 +94,15 @@ h.run(async () => {
 	const before = await keysOf(A.page, uuid);
 	const point = await arrowPoint(A.page, 'Y');
 	h.check(Array.isArray(point), `the gizmo's Y arrow is on screen (${JSON.stringify(point)})`);
+	// ...and UNCOVERED: the check above passed while the point sat under the dock's tab row, so the press below
+	// went to the DOM and the drag silently never happened
+	const hitsCanvas = (p) =>
+		A.page.evaluate(([x, y]) => {
+			let r = null;
+			window.__tp.test.v1.globalRenderer.subscribe((/** @type {any} */ v) => (r = v))();
+			return !!r && document.elementFromPoint(x, y) === r.domElement;
+		}, p);
+	if (Array.isArray(point)) h.check(await hitsCanvas(point), 'nothing covers the arrow: the press reaches the viewport canvas');
 	if (Array.isArray(point)) {
 		await A.page.mouse.move(point[0], point[1]);
 		await A.page.mouse.down();
@@ -108,6 +126,7 @@ h.run(async () => {
 	await A.page.waitForTimeout(200);
 	const beforeOff = await keysOf(A.page, uuid);
 	const point2 = await arrowPoint(A.page, 'Y');
+	h.check(Array.isArray(point2), `the arrow is on screen for the REC-off drag too (${JSON.stringify(point2)})`);
 	if (Array.isArray(point2)) {
 		await A.page.mouse.move(point2[0], point2[1]);
 		await A.page.mouse.down();

@@ -109,7 +109,7 @@ h.run(async () => {
 	h.check(!!vp, `1.0 premise: an empty viewport point (${JSON.stringify(vp)})`);
 	await page.mouse.move(vp.x, vp.y);
 	await page.mouse.click(vp.x, vp.y);
-	await page.keyboard.press('Control+Space');
+	await page.keyboard.press('ControlOrMeta+Space');
 	await page.waitForTimeout(500);
 	st = await scene(page);
 	await page.screenshot({ path: out + '/i14-viewport-focus-' + THEME + '.png' });
@@ -125,10 +125,10 @@ h.run(async () => {
 
 	// ---- 2. Ctrl+Space toggles back -------------------------------------------------------------
 	await page.mouse.move(vp.x, vp.y);
-	await page.keyboard.press('Control+Space');
+	await page.keyboard.press('ControlOrMeta+Space');
 	await page.waitForTimeout(400);
 	const on = (await scene(page)).focus;
-	await page.keyboard.press('Control+Space');
+	await page.keyboard.press('ControlOrMeta+Space');
 	await page.waitForTimeout(400);
 	st = await scene(page);
 	h.check(on === 'viewport' && !st.focus && st.connect && st.dock, `2.1 Ctrl+Space again restores (${on} -> ${st.focus})`);
@@ -140,7 +140,7 @@ h.run(async () => {
 		return { x: Math.round(r.left + r.width * 0.6), y: Math.round(r.top + r.height * 0.6), id: d.id };
 	});
 	await page.mouse.move(dockPt.x, dockPt.y);
-	await page.keyboard.press('Control+Space');
+	await page.keyboard.press('ControlOrMeta+Space');
 	await page.waitForTimeout(600);
 	st = await scene(page);
 	await page.screenshot({ path: out + '/i14-dock-focus-' + THEME + '.png' });
@@ -162,7 +162,7 @@ h.run(async () => {
 	});
 	h.check(stripOnScreen.strip && !stripOnScreen.overlap, `3.4 ...its tab strip stays on screen, clear of the exit pill (${JSON.stringify(stripOnScreen)})`);
 	await page.mouse.move(dockPt.x, dockPt.y);
-	await page.keyboard.press('Control+Space');
+	await page.keyboard.press('ControlOrMeta+Space');
 	await page.waitForTimeout(500);
 	st = await scene(page);
 	h.check(!st.focus && st.dock && Math.abs(st.dockBox.height - dockedH) <= 2 && st.connect, `3.5 Ctrl+Space restores it to its dock height (${st.dockBox?.height} vs ${dockedH})`);
@@ -210,7 +210,7 @@ h.run(async () => {
 
 	// ---- 6. a modal leaves focus mode ------------------------------------------------------------
 	await page.mouse.move(vp.x, vp.y);
-	await page.keyboard.press('Control+Space');
+	await page.keyboard.press('ControlOrMeta+Space');
 	await page.waitForTimeout(300);
 	await S(page, () => window.__tp.test.v1.settingsOpen.set(true));
 	await page.waitForTimeout(500);
@@ -230,7 +230,7 @@ h.run(async () => {
 	const rb = await S(page, () => window.__tp.test.v1.shortcutsRegistry.rebindShortcut('view.focus', 'Ctrl+Shift+F'));
 	await page.mouse.move(vp.x, vp.y);
 	await page.mouse.click(vp.x, vp.y);
-	await page.keyboard.press('Control+Shift+F');
+	await page.keyboard.press('ControlOrMeta+Shift+F');
 	await page.waitForTimeout(400);
 	const rebound = (await scene(page)).focus;
 	await page.keyboard.press('Escape');

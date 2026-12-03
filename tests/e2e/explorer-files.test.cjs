@@ -62,9 +62,9 @@ h.run(async () => {
 	h.check((await A.page.locator('#text-editor-window').count()) === 0, 'the old floating text window does not open');
 	const pane = A.page.locator(`[data-pane="${(await notesTab())?.id}"]`);
 	await pane.locator('.cm-content').click({ timeout: 30000 });
-	await A.page.keyboard.press('Control+End');
+	await A.page.keyboard.press('ControlOrMeta+End');
 	await A.page.keyboard.type(' added');
-	await A.page.keyboard.press('Control+s');
+	await A.page.keyboard.press('ControlOrMeta+s');
 	await h.eventually(async () => (await itemOf())?.hash, (v) => !!v && v !== hashBefore, 'Ctrl+S saves back (hash recomputed)', 15000);
 	const savedText = await A.page.evaluate(async () => {
 		let items = [];

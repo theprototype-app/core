@@ -77,10 +77,10 @@ h.run(async () => {
 	await h.connect(B, A);
 	const O = OLD_URL ? await h.setupPage(browser, 'O', { url: OLD_URL }) : null;
 	if (O) await h.connect(O, A);
-	else console.log('(OLD_APP_URL is not set: the 1.84 rows are skipped)');
+	else h.sectionNotRun('the older-peer rows (OLD_APP_URL)', 'compat', 'OLD_APP_URL is not set');
 	const N = BASE_URL ? await h.setupPage(browser, 'N', { url: BASE_URL }) : null;
 	if (N) await h.connect(N, A);
-	else console.log('(BASE_APP_URL is not set: the 1.88-candidate rows are skipped)');
+	else h.sectionNotRun('the base-peer rows (BASE_APP_URL)', 'compat', 'BASE_APP_URL is not set');
 	const olds = [...(O ? [['1.84', O]] : []), ...(N ? [['1.88 candidate', N]] : [])];
 	const all = [['A', A], ['B', B], ...olds];
 	/** console errors per page, from here on */
@@ -375,6 +375,59 @@ h.run(async () => {
 			}
 			return w.__shFrames.n;
 		});
+	// 191-int (claude:9, 3 Dec: a GUARD question, not a test premise): with the driver-bad graph on a tab, (1) the
+	// status the driver check really gets there, measured with the app's own guard on the same fragment (ok / refused /
+	// timeout / lost / unavailable), and (2) what the tab SHOWS: the scene still drawn (not black) and a real input
+	// (a wheel on the 3D view) still changing the picture (not frozen). MEASURE lines are the numbers for the proof.
+	const sharp = require('sharp');
+	/** @param {Buffer} png */
+	const small = (png) => sharp(png).removeAlpha().resize(64, 36, { fit: 'fill' }).raw().toBuffer();
+	/** @param {string} name @param {any} p @param {string} key */
+	const measureDriverRow = async (name, p, key) => {
+		const probe = await p.page
+			.evaluate(async (k) => {
+				const v1 = window.__tp.test.v1;
+				let g;
+				v1.shaderGraph.shaderGraphs.subscribe((v) => (g = v))();
+				const t0 = performance.now();
+				const ms = () => Math.round(performance.now() - t0);
+				if (!v1.shaderCodeGuard.sandboxAvailable()) return { status: 'unavailable', why: 'no WebGL renderer with compileAsync', ms: 0 };
+				const built = await v1.postGraphs.postCandidateMaterial(g?.[k], new v1.THREE.PerspectiveCamera());
+				if ('skip' in built) return { status: 'skip', ms: ms() };
+				if ('errors' in built) return { status: 'refused (before the driver)', errors: built.errors.slice(0, 2), ms: ms() };
+				try {
+					const v = await v1.shaderCodeGuard.sandboxCompile(built.material);
+					return { status: v.status === 'error' ? 'refused' : v.status, errors: (v.errors || []).slice(0, 2).map((e) => String(e).slice(0, 120)), ms: ms() };
+				} finally {
+					if (built.dispose) built.dispose();
+					else built.material?.dispose?.();
+				}
+			}, key)
+			.catch((e) => ({ status: 'probe threw', error: String(e).slice(0, 160) }));
+		console.log(`   MEASURE 9. driver on ${name}: sandbox status ${JSON.stringify(probe)}`);
+		const before = await h.grabFrame(p);
+		const stats = await sharp(before).removeAlpha().stats();
+		const mean = stats.channels.reduce((n, c) => n + c.mean, 0) / 3;
+		const sd = stats.channels.reduce((n, c) => n + c.stdev, 0) / 3;
+		const rect = await p.page.evaluate(() => {
+			let r;
+			window.__tp.test.v1.globalRenderer.subscribe((x) => (r = x?.domElement?.getBoundingClientRect()))();
+			return r ? { x: r.x, y: r.y, w: r.width, h: r.height } : null;
+		});
+		if (rect) {
+			await p.page.mouse.move(rect.x + rect.w / 2, rect.y + rect.h / 2);
+			await p.page.mouse.wheel(0, -800);
+		}
+		await p.page.waitForTimeout(1500);
+		const after = await h.grabFrame(p);
+		const [a, b] = await Promise.all([small(before), small(after)]);
+		let change = 0;
+		for (let i = 0; i < a.length; i++) change += Math.abs(a[i] - b[i]);
+		change /= a.length;
+		console.log(`   MEASURE 9. driver on ${name}: screen mean ${mean.toFixed(1)} sd ${sd.toFixed(1)}; a wheel on the 3D view changed ${change.toFixed(2)} per channel`);
+		h.check(mean > 6 && sd > 2, `9. ${name} with the driver-bad graph on: the scene is drawn, not black (mean ${mean.toFixed(1)}, sd ${sd.toFixed(1)})`);
+		h.check(!!rect && change > 0.5, `9. ${name} takes input and is not frozen: a wheel on the 3D view changes the picture (${change.toFixed(2)})`);
+	};
 	const postKey = await A.page.evaluate(() => window.__tp.test.v1.postGraphs.addPostGraphToLook({ name: 'Peer post 107b-int-3' }).key);
 	for (const [label, expression] of [
 		['static', 'a; discard'],
@@ -394,6 +447,7 @@ h.run(async () => {
 			h.check(frames >= 3, `9. ${name} keeps drawing (${frames} frames in 5 s)`);
 			h.check(grew <= 3, `9. ${name}: no error loop (${grew} console errors in 5 s)`);
 			console.log(`   REPORT 9. ${label} on ${name}: live ${st.live}, errors ${short(st.errors).slice(0, 120)}, frames ${frames}, console errors ${grew}`);
+			if (label === 'driver') await measureDriverRow(name, p, postKey);
 		}
 	}
 	await A.page.evaluate((k) => window.__tp.test.v1.postGraphs.deletePostGraph(k), postKey);

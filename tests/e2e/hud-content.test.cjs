@@ -1363,8 +1363,12 @@ h.run(async () => {
 		s.peers.subscribe((v) => (peer = v))();
 		const seen = [];
 		const real = peer.send.bind(peer);
+		const syncKeys = [];
 		peer.send = (msg) => {
 			seen.push(msg?.type);
+			// the 10 s drift heartbeat (nodesHandler startNodeSync, since 1.0) can land inside
+			// this window: record its shape so the check below proves it carries no rows
+			if (msg?.type === 'nodesync') syncKeys.push(Object.keys(msg).sort().join(','));
 			return real(msg);
 		};
 		for (let i = 0; i < 3; i++) {
@@ -1373,11 +1377,15 @@ h.run(async () => {
 		}
 		await new Promise((r) => setTimeout(r, 900));
 		peer.send = real;
-		return { types: [...new Set(seen)], count: seen.length };
+		return { types: [...new Set(seen)], count: seen.length, syncKeys: [...new Set(syncKeys)] };
 	});
 	h.check(
-		sent.types.length > 0 && sent.types.every((t) => t === 'nodetrigger'),
-		`the only thing that went on the wire is the existing nodetrigger (${JSON.stringify(sent.types)})`
+		sent.types.includes('nodetrigger') && sent.types.every((t) => t === 'nodetrigger' || t === 'nodesync'),
+		`the only thing the pulses put on the wire is the existing nodetrigger, beside the periodic graph-hash heartbeat (${JSON.stringify(sent.types)})`
+	);
+	h.check(
+		sent.syncKeys.every((k) => k === 'count,hash,peerId,type'),
+		`and a heartbeat in the window is only the graph hash + count, no rows (${JSON.stringify(sent.syncKeys)})`
 	);
 	h.check(
 		!sent.types.some((t) => String(t).includes('row')),

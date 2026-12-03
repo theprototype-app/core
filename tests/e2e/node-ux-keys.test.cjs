@@ -10,6 +10,8 @@
 //   · 54i: keyboardNav.rememberFocus adopting a closed menu's filter input as the opener → "not in a text
 //     field" + M red at a real frame rate; ContextMenu re-placing INSIDE its observer → "no ResizeObserver loop" red
 const h = require('./helpers.cjs');
+const os = require('os');
+const path = require('path');
 
 /** @param {any} page */
 const graph = (page) =>
@@ -150,12 +152,12 @@ h.run(async () => {
 
 	// --- 3. selection + clipboard -------------------------------------------------------
 	await select(p, []);
-	await p.keyboard.press('Control+a');
+	await p.keyboard.press('ControlOrMeta+a');
 	await p.waitForTimeout(200);
 	h.check((await graph(p)).nodes.every((n) => n.sel), 'Ctrl+A selects every node');
 
 	await select(p, ['n1', 'n2']);
-	await p.keyboard.press('Control+d');
+	await p.keyboard.press('ControlOrMeta+d');
 	await p.waitForTimeout(400);
 	let g = await graph(p);
 	const copies = g.nodes.filter((n) => !['n1', 'n2', 'n3', 'n4'].includes(n.id));
@@ -165,28 +167,28 @@ h.run(async () => {
 		'the wire BETWEEN the duplicated nodes is duplicated too'
 	);
 	h.check(copies.every((c) => c.sel) && !g.nodes.find((n) => n.id === 'n1').sel, 'the copies become the selection');
-	await p.keyboard.press('Control+z');
+	await p.keyboard.press('ControlOrMeta+z');
 	await p.waitForTimeout(400);
 	h.check((await graph(p)).nodes.length === 4, 'Ctrl+Z undoes the duplicate');
-	await p.keyboard.press('Control+y');
+	await p.keyboard.press('ControlOrMeta+y');
 	await p.waitForTimeout(400);
 	h.check((await graph(p)).nodes.length === 6, 'Ctrl+Y redoes it');
-	await p.keyboard.press('Control+z');
+	await p.keyboard.press('ControlOrMeta+z');
 	await p.waitForTimeout(400);
 
 	await select(p, ['n4']);
-	await p.keyboard.press('Control+c');
+	await p.keyboard.press('ControlOrMeta+c');
 	await p.waitForTimeout(150);
 	const paneB = await p.locator('.svelteFlow .svelte-flow__pane').boundingBox();
 	await p.mouse.move(paneB.x + paneB.width - 300, paneB.y + 60);
-	await p.keyboard.press('Control+v');
+	await p.keyboard.press('ControlOrMeta+v');
 	await p.waitForTimeout(400);
 	g = await graph(p);
 	h.check(g.nodes.length === 5, `Ctrl+V pastes (${g.nodes.length} nodes)`);
 	const pasted = g.nodes.find((n) => !['n1', 'n2', 'n3', 'n4'].includes(n.id));
 	h.check(pasted && pasted.data.value === 1, 'the pasted node keeps its data');
 	await select(p, [pasted.id]);
-	await p.keyboard.press('Control+x');
+	await p.keyboard.press('ControlOrMeta+x');
 	await p.waitForTimeout(300);
 	h.check((await graph(p)).nodes.length === 4, 'Ctrl+X cuts');
 
@@ -204,7 +206,7 @@ h.run(async () => {
 	await p.waitForTimeout(300);
 	g = await graph(p);
 	h.check(!g.nodes.some((n) => n.id === 'n2') && !g.edges.some((e) => e.target === 'n2'), 'deleting a node takes its wires');
-	await p.keyboard.press('Control+z');
+	await p.keyboard.press('ControlOrMeta+z');
 	await p.waitForTimeout(400);
 	g = await graph(p);
 	h.check(g.nodes.some((n) => n.id === 'n2') && g.edges.some((e) => e.id === 'e-n1-n2.a'), 'undo brings the node AND its wire back');
@@ -279,8 +281,8 @@ h.run(async () => {
 	g = await graph(p);
 	const ys = ['n1', 'n2', 'n3'].map((id) => g.nodes.find((n) => n.id === id).y);
 	h.check(ys.every((y) => y === ys[0]), `E aligns it into a row (${ys})`);
-	await p.keyboard.press('Control+z');
-	await p.keyboard.press('Control+z');
+	await p.keyboard.press('ControlOrMeta+z');
+	await p.keyboard.press('ControlOrMeta+z');
 	await p.waitForTimeout(400);
 	g = await graph(p);
 	h.check(g.nodes.find((n) => n.id === 'n3').x === 520 && g.nodes.find((n) => n.id === 'n3').y === 120, 'undo puts aligned nodes back');
@@ -341,6 +343,6 @@ h.run(async () => {
 	h.check((await p.evaluate(() => document.querySelector('#shortcut-sheet section')?.getAttribute('data-scope'))) === 'viewport', 'from the viewport the sheet opens on the viewport scope');
 	await p.keyboard.press('Escape');
 
-	await p.screenshot({ path: '/home/deck/.code/lanes-30/after-36/36-node-ux/01-keys-end.png' });
+	await p.screenshot({ path: path.join(os.homedir(), '.code/lanes-30/after-36/36-node-ux/01-keys-end.png') });
 	await h.finish(browser);
 });

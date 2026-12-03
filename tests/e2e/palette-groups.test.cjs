@@ -48,7 +48,9 @@ h.run(async () => {
 				// returns the NAMES — wrapping it in Object.keys made the failure message
 				// read 'counter:0+1' instead of 'counter:pulse+reset', which is the kind of
 				// wrong diagnostic that costs someone an hour later.
-				inputs: s.flowSockets.inputHandles?.(i.type) ?? []
+				inputs: s.flowSockets.inputHandles?.(i.type) ?? [],
+				// each declared input's socket type, so half two can tell a GATE from a data input
+				inputTypes: Object.fromEntries((s.flowSockets.inputHandles?.(i.type) ?? []).map((k) => [k, s.flowSockets.inputType?.(i.type, k)]))
 			}));
 		return out;
 	});
@@ -70,7 +72,15 @@ h.run(async () => {
 	);
 
 	// ---- 2. THE RULE, half two: Triggers holds SOURCES ----
-	const notSources = triggers.filter((n) => n.inputs.length > 0);
+	// One exemption (claude:9 ruling, 1 Dec 2026, for 78 F2's On Hover): a boolean input named
+	// `enabled` is a GATE, not a data source -- it switches the event on or off, it feeds it no
+	// value. Any other input, or an `enabled` of any other type, still makes a node a non-source.
+	const isGate = (n, k) => k === 'enabled' && n.inputTypes?.[k] === 'boolean';
+	const notSources = triggers.filter((n) => n.inputs.some((k) => !isGate(n, k)));
+	h.check(
+		triggers.some((n) => n.type === 'onhover' && n.inputs.includes('enabled') && isGate(n, 'enabled')),
+		'On Hover stays in Triggers with its boolean `enabled` gate (the exemption is used, and only as ruled)'
+	);
 	h.check(
 		notSources.length === 0,
 		`Triggers holds only SOURCES, nothing with inputs of its own (${JSON.stringify(notSources.map((n) => n.type + ':' + n.inputs.join('+')))})`
@@ -104,7 +114,9 @@ h.run(async () => {
 		const res = await fetch('/src/components/editors/nodes/NodeWrapper.svelte');
 		const text = await res.text();
 		const block = text.slice(text.indexOf('ACCENTS'), text.indexOf('};', text.indexOf('ACCENTS')));
-		return [...block.matchAll(/'?([A-Za-z ]+)'?:\s*'#/g)].map((m) => m[1].trim());
+		// a key is a bare word or a quoted name; a quoted name may hold a colon ('Kit: Score'),
+		// which the old bare-name class could not read (it captured just 'Score').
+		return [...block.matchAll(/(?:'([^'\n]+)'|([A-Za-z]+)):\s*'#/g)].map((m) => (m[1] ?? m[2]).trim());
 	});
 	const missing = Object.keys(palette).filter((g) => !accents.includes(g));
 	h.check(

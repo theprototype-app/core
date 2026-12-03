@@ -1,4 +1,5 @@
 <script>
+	import { keyLabel, keyText, keyHint } from '$lib/keyLabel.js'; // mac-shortcut-labels: Cmd / Option on a Mac
 	import { viewportHasKeys } from '$lib/keyScope'; // 36 U11
 	import { tabEditsMesh } from '$lib/keyboardNav'; // 53 A3
 	// Desktop mesh-edit toolbar (135 -> 144 pinned strip -> CL-B B5 floating
@@ -336,8 +337,8 @@
 		void $faceEditGranularity;
 		const focus = $optionsFocus;
 		if (mode === 'vertices') {
-			if (focus === 'bevel' && !$vertexSelectionSize) return 'Pick a vertex first (Ctrl+click adds)';
-			if (focus === 'smooth' && !$vertexSelectionSize) return 'Pick a vertex first (Ctrl+click adds)';
+			if (focus === 'bevel' && !$vertexSelectionSize) return keyText('Pick a vertex first (Ctrl+click adds)');
+			if (focus === 'smooth' && !$vertexSelectionSize) return keyText('Pick a vertex first (Ctrl+click adds)');
 			return '';
 		}
 		if (mode === 'edges') {
@@ -362,7 +363,7 @@
 		if (focus === 'subdivide') return hasTarget() || $subdivideSmooth ? '' : 'Click a face first';
 		if (focus === 'solidify') return hasTarget() ? '' : 'Select the surface to thicken first';
 		if (focus === 'bridge') {
-			if (selInfo.pieces !== 2) return 'Select two separate pieces (Ctrl+click both)';
+			if (selInfo.pieces !== 2) return keyText('Select two separate pieces (Ctrl+click both)');
 			if (!selInfo.loops) return 'Each piece needs one closed boundary';
 			if (selInfo.loops[0] !== selInfo.loops[1])
 				return `${selInfo.loops[0]} ↔ ${selInfo.loops[1]} edges — the counts must match`;
@@ -753,7 +754,7 @@
 	// 36 B8: generated from the keymap registry, so a rebind shows here too (re-read
 	// whenever the sheet opens — the registry is a plain array, not a store)
 	/** @param {string} id @param {string} fallback */
-	const k = (id, fallback) => (bindingOf(id) ?? fallback).replace(/\+/g, ' ');
+	const k = (id, fallback) => keyLabel(bindingOf(id) ?? fallback).replace(/\+/g, ' ');
 	// 48 D2: a button's tooltip names the key it answers to NOW — a rebind used to leave the
 	// default letter here while the sheet and Settings showed the new one
 	/** @param {{hint?: string, key?: string}} o */
@@ -898,7 +899,7 @@
 					class="tbx-hbtn"
 					aria-label="Undo"
 					disabled={!$canUndo}
-					title="Undo (Ctrl+Z) — steps back inside this edit session"
+					title={keyLabel('Undo (Ctrl+Z) — steps back inside this edit session')}
 					onclick={() => undo()}><Icon name="undo-2" size={16} aria-hidden="true" /></button
 				>
 				<button
@@ -906,7 +907,7 @@
 					class="tbx-hbtn"
 					aria-label="Redo"
 					disabled={!$canRedo}
-					title="Redo (Ctrl+Y) — replay the step you just undid"
+					title={keyLabel('Redo (Ctrl+Y) — replay the step you just undid')}
 					onclick={() => redo()}><Icon name="redo-2" size={16} aria-hidden="true" /></button
 				>
 				<!-- The session discard is NOT a bigger undo, and drawing it as one
@@ -1120,7 +1121,7 @@
 					? 'tbx-on bg-accent-fill text-on-accent'
 					: 'tbx-disabled'}"
 				aria-label="Create a face from the selected vertices"
-				title="Create face — select 3-4 vertices (Ctrl+click adds) first"
+				title={keyLabel('Create face — select 3-4 vertices (Ctrl+click adds) first')}
 				onclick={createFace}><Icon name="tool:create-face" size={20} /></button
 			>
 			<button
@@ -1189,7 +1190,7 @@
 				class:tbx-flash={flashOp === 'vdelete'}
 				onanimationend={() => (flashOp = '')}
 				aria-label="Delete the selected vertices"
-				title="Delete — remove every face that uses a selected vertex, leaving a hole (Ctrl+click adds vertices)"
+				title={keyLabel('Delete — remove every face that uses a selected vertex, leaving a hole (Ctrl+click adds vertices)')}
 				onclick={() => {
 					if (deleteSelectedVerts()) flash('vdelete');
 				}}><Icon name="tool:delete-face" size={20} /></button
@@ -1579,7 +1580,7 @@
 				<span id="edge-sel-count">{$edgeEditSelected.length} edge{$edgeEditSelected.length === 1 ? '' : 's'}</span>
 			{:else if mode === 'faces'}
 				<!-- E10: Multi button retired — ctrl-click always adds; live counts here -->
-				<span id="mesh-sel-counts" title="Selected faces · triangles (Ctrl+click adds)">
+				<span id="mesh-sel-counts" title={keyLabel('Selected faces · triangles (Ctrl+click adds)')}>
 					{selInfo.faces} face{selInfo.faces === 1 ? '' : 's'} · {selInfo.tris} tri{selInfo.tris === 1 ? '' : 's'}{#if selInfo.loops}<span
 							class={selInfo.loops[0] === selInfo.loops[1] ? '' : 'text-ink-bad'}
 							title="Boundary edges of the two selected pieces — Bridge needs them EQUAL"
@@ -1637,7 +1638,7 @@
 					</div>
 					{#each section.rows as [keys, what] (keys)}
 						<div class="flex items-baseline justify-between gap-3 py-0.5">
-							<span class="shrink-0 font-mono text-accent-text">{keys}</span>
+							<span class="shrink-0 font-mono text-accent-text" {@attach keyHint(keys)}></span>
 							<span class="text-right text-text-2">{what}</span>
 						</div>
 					{/each}

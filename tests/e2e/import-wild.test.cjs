@@ -5,7 +5,7 @@
 // PartCrafter multi-part, scene builders, Rodin HighPack, a texture whose MIME type lies, FBX),
 // named in tests/fixtures/wild/manifest.json with the numbers the headless bench
 // (tools/bench/wild-assets.mjs) measured. NOTHING IS COMMITTED: `node scripts/fetch-wild-assets.cjs`
-// fills the cache; with an empty cache this suite prints SKIP and passes, so CI stays green.
+// fills the cache; with an empty cache this suite is RED (FIXTURE MISSING, rc 2): run it where the cache is filled.
 //
 // Per fixture (one page, one at a time, the scene cleared between):
 //   1. it imports — placed, no page error, no console error;
@@ -87,14 +87,12 @@ h.run(async () => {
 	try {
 		manifest = readManifest();
 	} catch {
-		console.log('SKIP no tests/fixtures/wild/manifest.json');
-		process.exit(0);
+		h.fixtureMissing('tests/fixtures/wild/manifest.json');
 	}
 	const fixtures = available(manifest.fixtures ?? []);
 	const pairs = (manifest.pairs ?? []).filter((p) => available([p.a]).length && available([p.b]).length);
 	if (!fixtures.length && !pairs.length) {
-		console.log(`SKIP no import-wild fixtures in the cache (${roots.join(', ') || 'none'}) — run: node scripts/fetch-wild-assets.cjs`);
-		process.exit(0);
+		h.fixtureMissing(`import-wild fixtures in the cache (${roots.join(', ') || 'none'}) — run: node scripts/fetch-wild-assets.cjs`);
 	}
 	console.log(`import-wild: ${fixtures.length} of ${manifest.fixtures.length} fixtures, ${pairs.length} of ${(manifest.pairs ?? []).length} pairs (cache ${roots.join(', ')})`);
 
@@ -376,7 +374,7 @@ async function oneFixture(page, f) {
 
 	// ---- 5. export round trip keeps the look -----------------------------------------------------
 	const tripMax = Number(process.env.WILD_ROUNDTRIP_MAX_MB ?? 40) * 1e6;
-	if (process.env.WILD_NO_ROUNDTRIP !== '1' && !r.animated && e.bytes > tripMax) console.log(`  (round trip skipped: ${(e.bytes / 1e6).toFixed(0)} MB > WILD_ROUNDTRIP_MAX_MB)`);
+	if (process.env.WILD_NO_ROUNDTRIP !== '1' && !r.animated && e.bytes > tripMax) console.log(`  (no round trip for this model: ${(e.bytes / 1e6).toFixed(0)} MB is over WILD_ROUNDTRIP_MAX_MB, a per-model size budget; this suite is lane evidence, not in the battery)`);
 	if (process.env.WILD_NO_ROUNDTRIP !== '1' && !r.animated && e.bytes <= tripMax) {
 		await frameObject(page, r.uuid);
 		const before = await shot(page);

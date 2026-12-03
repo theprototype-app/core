@@ -6,6 +6,56 @@
      rendering, so maintainer notes stay out of the user-facing window. No emoji from
      1.64 on (owner rule: no emoji in the UI); the app strips them from older entries. -->
 
+## 1.91.0 — Bones and fixes
+
+### Bones and animation
+- Bones for things you build: the connected AI can give a model made in the app (one mesh, or a group of parts such as body, head, legs and tail) a skeleton with automatic skin weights, so it bends. One step to undo. After that it is a rigged model like any other: the Skeleton window edits it, constraints and IK hold its bones, clips key them. <!-- #764 -->
+- Scripts can move bones: a Script node on a rigged object can turn its bones, put a leg on a point, ask for the ground under a list of points and read how the object is moving. Every screen runs the script itself, so nothing extra is sent. When the script stops, the skeleton goes back to its rest pose. <!-- #764 -->
+- Clip layers: a clip on a model can play over the current one (Layer), on chosen bones only (Bones), added as an offset (Additive) and at a weight. In the Animation window's clip tools; saved, undone and shared like the other clip settings. The connected AI can set the same on a clip with edit_clip, and animate_parts keys an imported rig's bones by name. <!-- #766, #775 -->
+- Constraints: Damped follow (a part trails its target by a set lag, like ears after a turning head) and Spring chain (a tail or an antenna swings from how the object moves). The connected AI can set both with the rig tool. <!-- #780 -->
+- A Script or flow effect on a bone of an animated model now always applies after the model's clip and before walking legs and constraints, every frame; before, it could be lost or land on a stale pose. A bone a Script moves on top of a playing clip no longer flickers to its rest pose for a frame. <!-- #766, #775 -->
+- A Script written for a newer version of the app shows "This script needs a newer version of the app. Update to run it." instead of an error, and stops until it is changed. <!-- #775 -->
+
+### Explorer and reference images
+- The Explorer takes SVG drawings. An .svg you add is cleaned first: only plain shapes, gradients, clips, masks and text are kept; scripts, embedded pages, event handlers, links that leave the file and styles are left out, and a message says what was left out. Drag the drawing onto empty space to get editable vector shapes, or onto an object to use it as its texture. A drawing a peer shares arrives the same way. The connected AI sees SVG files in the file list; it does not read their text. <!-- #765 -->
+- An SVG can no longer slow the app down, however it is built: more than 256 KB of style sheet, a style sheet that sets too much on too many elements, or a drawing over 2 MB once cleaned is refused with a message. <!-- #765 follow-up -->
+- Reference images get real tools: move, rotate and scale with a gizmo, numeric pose fields, Lay flat and Stand up, a Lock, calibrate scale by two points, flip, crop and grayscale. References stay on your device unless Share with session is on. <!-- #767 -->
+
+### Playing together and sessions
+- In a shared game, when the player whose device runs the physics leaves (closes the tab, reloads or loses the connection), another player in the game takes over: moving objects keep moving and the game's counters, sensors and scores keep going. After a lost connection the game resumes after 15-25 s and says "The game's host left. <name> now runs it." Viewers never take it over; a room with only viewers left pauses and says so. <!-- #722 -->
+- Remote physics bodies no longer crawl and jump on a peer whose page is drawing slowly (a background tab, a slow device). <!-- #727 -->
+- Accepting a session load now keeps your own backup first. A card names it ("Backup before ...") and has Restore backup. If your scene is too large to back up, you decline automatically and are told why; if the proposer cannot back up theirs, everyone who accepted is told the session was not loaded and nobody's scene changed. <!-- #768 -->
+- Questions that someone else is waiting on now stay on screen until you answer them: an AI's question (delete these files? open that scene?), a request to take control of an object you are editing, and the Stop button while you render a photo for someone. They used to close by themselves after 15 seconds. <!-- #776 -->
+- Session loads in a room: a stop notice is only accepted from the person who proposed the load, and session names from other people are shown as plain text (80 characters at most). <!-- #776 / #768 follow-up -->
+
+### Publish
+- The connected AI can get your scene ready to publish: it runs the publish check and fills in the title, summary and tags (it asks first, like opening a panel). You read it and press Publish yourself; the button waits a moment after the fill, and Enter never submits. The AI cannot publish, update or unpublish. <!-- #779, cloud #566 -->
+
+### Fixes
+- Undo puts things back as they were: undoing a material type switch restores every value of the old material (on every peer), and undoing a delete brings a selected object back selected. <!-- #740 -->
+- Saving a session of a scene too large to write out now shows the "too large to save" message instead of failing silently. When joining a session, a backup that cannot be written no longer clears your scene. When a session you proposed could not load because your scene was too large to back up, a notice stays until you close it and offers Download scene. <!-- #738 -->
+- Opening a scene with a remembered layout no longer closes the Code window over unsaved tabs; Code stays open and a notice tells you why. <!-- #733 -->
+- Toggle Animation reads tag, group and name selectors, so one node can open every door in a set. The connected AI can set the same selectors through the flow tools. <!-- #731 -->
+- Node editor: right-clicking a wire into an Object Selector that matches no objects no longer offers Reverse wire. It offers Pick the selector, which selects that card so you can change its tag, group or name. <!-- #734 -->
+- On a Mac, shortcut labels read as macOS writes them (the Command, Shift, Option and Control symbols in menus, tooltips, the shortcut sheet, Settings > Shortcuts and the command palette) and sentences say Cmd and Option. Windows and Linux labels are unchanged. <!-- #744 -->
+- A row's own right-click or long-press menu near the top of a side pane (a mounted project in the Explorer, a Timeline sequence) is no longer replaced by the pane menu. <!-- #749 -->
+- The player no longer hops now and then while walking on large floors. <!-- #770 -->
+- A right-drag on the viewport no longer opens the Add/object menu as it starts (macOS, Linux); a short right-tap opens it on release. Open here on a project scene you do not have yet downloads it again. A node setting changed while a graph resync is in flight is no longer put back. <!-- #769 -->
+- Kit node groups have their own card colour; the object list shows an object as hidden however it was hidden; preview windows keep their cascade above the toolbar; the Explorer Library keeps its minimum height. <!-- #750 -->
+- The start page no longer flashes "Module ... failed to load" toasts while it loads. <!-- #774 -->
+- Pressing Stop while carrying an object with the touch Grab no longer raises an error. <!-- #823 -->
+- A browser older than the app needs now shows one plain sentence naming what it needs (Chrome or Edge 111, Firefox 114, Safari 16.4 or iOS 16.4, or newer, with WebGL 2) instead of an error page or dead buttons. On older supported browsers (Chrome or Edge before 119, Firefox before 121, Safari before 17.4), fitting the node editor's view no longer fails. <!-- #772 -->
+- With an axis picked on the puck, dragging from the Move, Rotate or Resize button now keeps to that axis. <!-- #827 -->
+
+### For AI agents and developers
+- Connected apps: the connector's tool list is about 14 % smaller (field types and limits are read on demand with what_can_you_do), and tools no longer tell the AI to take a screenshot after every change. <!-- #782 -->
+- Connected apps: screenshot can draw a rig (bones, or one bone's skin weights) into that picture only, and inspect {motion} measures a character's steps and foot sliding; it now reads the picture as drawn, so planted feet are not reported as sliding. <!-- #763, #775 -->
+- Connected apps: edit_shape {action: bones} makes the skeleton (the create_bones tool), edit_clip sets a clip's layer, bones, additive and weight, and rig sets Damped follow and Spring chain. Agent contract 1.20.0. <!-- #764, #775, #780 -->
+
+### Compatibility
+- **Scene files**: additive. A model rigged in the app carries a builtBones row; an older build (checked on 1.88.1) keeps the skeleton and the row. Reference image fields (locked, flip, crop, gray) are absent at their default and dropped by older peers, who see the plain image. <!-- #764, #767 -->
+- **Sessions**: a peer on 1.90 or older receives a rigged model as a normal rigged import. A Script that uses the new bone calls shows a script error there until that peer updates. For Toggle Animation on a tag selector with poses captured by Set, a peer on 1.90 or older draws every member on the one captured pose until it updates. <!-- #764, #731 -->
+
 ## 1.90.0 — Play your way
 
 ### Play

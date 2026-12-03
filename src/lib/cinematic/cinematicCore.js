@@ -370,3 +370,13 @@ export function createCostMeter(o = {}) {
 		}
 	};
 }
+
+/**
+ * 141.991: a WebGPU validation message that says the view's canvas texture (or its view) is invalid, as a render
+ * pass sees it (SwiftShader on macOS: "[Invalid Texture] ... CreateView", then "[Invalid TextureView] ...
+ * colorAttachments[0]"). Before the first good frame every frame fails this way until the device is lost.
+ * @param {string} msg
+ */
+export function badCanvasError(msg) {
+	return /\[Invalid Texture(View)?\]/.test(msg) && /CreateView|colorAttachments/.test(msg);
+}

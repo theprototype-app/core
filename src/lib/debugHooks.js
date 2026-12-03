@@ -141,6 +141,8 @@ export const DEBUG_HOOKS = [
 	['materialTiers', () => import('./materialTiers.js')],
 	// 40 F15: the motion nodes (motionNodesDebug, resetMotionNodes)
 	['motionNodes', () => import('./motion/motionNodes.js')],
+	// 96 R2: the bones a script holds posed (suite: a stopped script returns them to rest)
+	['scriptBones', () => import('./sandbox/scripts.js')],
 	// 85 N1/N2/N4: the swing / tween / light nodes (tweenNodesDebug, lightNodesDebug) + the pure core
 	['tweenNodes', () => import('./motion/tweenNodes.js')],
 	['lightNodes', () => import('./motion/lightNodes.js')],
@@ -642,6 +644,9 @@ export const DEBUG_HOOKS = [
 	// 60 Q5: reference image underlays
 	['underlays', () => import('./underlays')],
 	['underlayPose', () => import('./underlayPose')],
+	// 81 X4: the reference image's gizmo / calibrate and its maths
+	['underlayGizmo', () => import('./underlayGizmo')],
+	['underlayEdit', () => import('./underlayEdit')],
 	// 36-export: the export builder, its stores, the export boot + runtime state
 	['exportBuilder', () => import('./export/exportBuilder.js')],
 	['exportStores', () => import('./export/exportStores.js')],
@@ -812,6 +817,9 @@ export const DEBUG_HOOKS = [
 	['dialogueTools', () => import('./ai/dialogueTools.js')]
 ];
 
+/** boot-diet-191: rows `debugFirstUse` = 'cold' leaves unloaded, so their real first use runs (tests/e2e/first-use-191) */
+const COLD_191 = new Set(['underlayGizmo', 'underlayEdit', 'underlayPose', 'uvEditor', 'recording', 'videoExport']);
+
 /** Load every row and publish `window.__stores` + the 101 F5 facade `window.__tp.test.v1` over it
  * (the facade forwards to this same live object, so a later registerDebugHook shows on both).
  * @param {{play?: boolean}} [opts] play = the player page (PlayApp): it has no dock editors to preload
@@ -824,7 +832,8 @@ export function installDebugHooks(opts = {}) {
 	// null), so a suite drives their REAL first use on a test page with peers connected (tests/e2e/menu-on-demand)
 	const cold = safeStorage.getItem('debugFirstUse') === 'cold';
 	/** @param {string} name */
-	const skipCold = (name) => cold && (name === 'objectMenu' || (/^vector/.test(name) && name !== 'vectorGate'));
+	// boot-diet-191: + the modules that load on first use since 1.91 (tests/e2e/first-use-191)
+	const skipCold = (name) => cold && (name === 'objectMenu' || COLD_191.has(name) || (/^vector/.test(name) && name !== 'vectorGate'));
 	return Promise.all([
 		Promise.all(DEBUG_HOOKS.map(([name, load]) => (skipCold(name) ? null : load()))),
 		import('./testFacade.js'),

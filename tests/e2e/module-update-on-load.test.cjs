@@ -20,8 +20,7 @@ const SCENE = process.env.WAVES_TPSCENE;
 
 h.run(async () => {
 	if (!REPO || !fs.existsSync(OLD_ZIP) || !SCENE || !fs.existsSync(SCENE) || !fs.existsSync(path.join(REPO, 'modules/waves/manifest.json'))) {
-		console.log('SKIP: needs MODULES_REPO (with waves-before.zip = Waves 2.1.0 and modules/waves) and WAVES_TPSCENE');
-		return;
+		h.fixtureMissing('needs MODULES_REPO (with waves-before.zip = Waves 2.1.0 and modules/waves) and WAVES_TPSCENE');
 	}
 	const wantVersion = JSON.parse(fs.readFileSync(path.join(REPO, 'modules/waves/manifest.json'), 'utf8')).version;
 	const browser = await h.launch();

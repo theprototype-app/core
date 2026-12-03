@@ -47,7 +47,10 @@
 // 1.19.0: agents answer only the offers meant for them; other questions stay with a person. An offer row gains the
 // optional `answerable`, `kind` and `note`; a question for a person is listed with `actions: []` and `answerable: false`
 // and `accept` refuses it (additive: three optional answer fields, the four old ones keep their meaning)
-export const TP_AGENT_VERSION = '1.19.0';
+// 1.20.0 (96 union, 1.91.0): screenshot {bones, weights} + its rig answer; inspect_runtime {motion} (run {inspect,
+// motion}); tool create_bones (edit_shape {bones}); animate_parts keys an imported rig's bones by name and takes layer /
+// additive / weight (additive: one new tool name, new optional arguments and answer fields, nothing renamed)
+export const TP_AGENT_VERSION = '1.20.0';
 
 /** Every method of the contract, in the order the docs list them. */
 export const TP_AGENT_METHODS = /** @type {const} */ ([
@@ -179,6 +182,11 @@ export const SCREENSHOT_DEFAULT_SIZE = 768;
  * @property {boolean} [avatars] draw the people (avatars, an agent's camera marker) — default false: a clean frame
  *   shows the scene; view 'current' keeps them unless this is false (mcp-diorama2)
  * @property {boolean} [hud] draw the game HUD on top, the screens this tab shows (default false; mcp-diorama2)
+ * @property {boolean} [bones] draw the skeletons of the rigged models in the frame on top, in this shot only (96 R4):
+ *   left side cyan, right orange, the middle yellow; lastShot().rig.bones counts them
+ * @property {string} [weights] a bone's name: paint every mesh skinned to it by how much it follows it (blue 0 -> red 1),
+ *   in this shot only (96 R4); lastShot().rig.weights names the meshes and how many vertices follow it. An unknown
+ *   name refuses with the bones the shot holds
  */
 
 /**

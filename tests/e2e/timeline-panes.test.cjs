@@ -20,7 +20,7 @@ if (SHOTS) fs.mkdirSync(SHOTS, { recursive: true });
 const shot = async (page, name) => {
 	if (!SHOTS) return;
 	await page.bringToFront().catch(() => {});
-	await page.screenshot({ path: path.join(SHOTS, name), timeout: 20000 }).catch((e) => console.log(`shot ${name} skipped: ${String(e.message).split('\n')[0]}`));
+	await page.screenshot({ path: path.join(SHOTS, name), timeout: 20000 }).catch((e) => console.log(`shot ${name} failed (an evidence picture, no check behind it): ${String(e.message).split('\n')[0]}`));
 };
 
 const seqs = (page) =>
@@ -124,13 +124,13 @@ h.run(async () => {
 	h.check((await pa.getAttribute('#timeline-seq-props [data-fps="24"]', 'aria-pressed')) === 'true', 'the chip shows the rate in use');
 	const fpsField = pa.locator('#timeline-fps');
 	await fpsField.click();
-	await fpsField.press('Control+a');
+	await fpsField.press('ControlOrMeta+a');
 	await fpsField.type('48');
 	await fpsField.press('Enter');
 	await h.eventually(() => seqs(pa), (s) => s.all?.[ids.intro]?.fps === 48, 'typing 48 in Frame rate sets it');
 	h.check((await pa.locator('#timeline-time').innerText()).includes('/'), 'the readout still counts');
 	await pa.click('.tl-grid', { position: { x: 4, y: 4 } }); // focus leaves the field: Ctrl+Z is the app's
-	await pa.keyboard.press('Control+z');
+	await pa.keyboard.press('ControlOrMeta+z');
 	await h.eventually(() => seqs(pa), (s) => s.all?.[ids.intro]?.fps === 24, 'one Ctrl+Z puts 24 back (one step for the typed edit)');
 	await h.eventually(() => seqs(B.page), (s) => s.all?.[ids.intro]?.fps === 24, 'and the undo replicates');
 	await pa.evaluate(() => window.__tp.test.v1.history.undo());

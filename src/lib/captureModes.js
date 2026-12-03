@@ -1,4 +1,4 @@
-// 78 F5: the five viewport-capturing tools, bridged onto the capture stack (captureStack.js).
+// 78 F5: the viewport-capturing tools (five, and 81 X4's reference calibrate), bridged onto the capture stack (captureStack.js).
 // Each tool keeps its own store and its own exits; this module only WATCHES those stores and
 // pushes / pops the stack entry, so arming order = stack order and the newest tool owns the
 // clicks and the next Esc. Started once from App (`startCaptureModes`).
@@ -9,6 +9,7 @@ import { pathCaptureNode, endPathCapture } from './pathCapture';
 import { measureMode, measureEditing, measureEscape, stopMeasure } from './measure';
 import { drawMode, drawTool, toggleDrawMode } from './drawMode';
 import { flattenPicking, cancelFlattenPick } from './flattenActions';
+import { underlayCalibrate, underlayGizmoNow } from './underlayGizmoState'; // boot-diet-191: a calibration exists only once the gizmo loaded
 import { scopeOfEvent, viewportHasKeys } from './keyScope';
 import { showToast } from '../stores/appStore';
 
@@ -82,6 +83,21 @@ export function startCaptureModes() {
 					}
 				});
 			else popCapture('flatten');
+		}),
+		// 81 X4 follow-up: calibrating a reference image — Esc drops the picked points, nothing changes
+		underlayCalibrate.subscribe((c) => {
+			if (c)
+				pushCapture({
+					id: 'ref-calibrate',
+					label: 'Calibrating a reference image',
+					hint: 'Click two points on the image',
+					icon: 'ruler',
+					escape: () => {
+						if (underlayGizmoNow()?.cancelUnderlayCalibrate()) showToast('Calibration cancelled');
+					},
+					keyOk: notTyping
+				});
+			else popCapture('ref-calibrate');
 		})
 	];
 	return () => {

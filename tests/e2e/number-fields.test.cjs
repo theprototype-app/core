@@ -56,7 +56,7 @@ h.run(async () => {
 	value = await posX(A.page);
 	h.check(Math.abs(value - 2.5) < 0.0005, `ArrowDown subtracts 0.01 (${value})`);
 
-	await input.press('Control+ArrowUp');
+	await input.press('ControlOrMeta+ArrowUp');
 	await A.page.waitForTimeout(150);
 	value = await posX(A.page);
 	h.check(Math.abs(value - 2.6) < 0.0005, `Ctrl+ArrowUp adds 0.10 (${value})`);

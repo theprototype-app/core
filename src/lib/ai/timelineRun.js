@@ -387,7 +387,19 @@ async function editClip(a) {
 			if (!['in place', 'inplace', 'moving'].includes(String(a.mode))) return { error: 'mode: "in place" or "moving"' };
 			patch.mode = String(a.mode) === 'moving' ? 'moving' : 'inplace';
 		}
-		if (!Object.keys(patch).length) return { error: 'set: name, loop, speed or mode' };
+		// 96 R5 clip layers, as the clip tools row sets them (bones = the ref's mask; [] clears it)
+		if (a.layer !== undefined) patch.layer = !!a.layer;
+		if (a.additive !== undefined) patch.additive = !!a.additive;
+		if (a.weight !== undefined) {
+			const w = Number(a.weight);
+			if (!(w >= 0 && w <= 1)) return { error: 'weight: 0 to 1' };
+			patch.weight = w;
+		}
+		if (a.bones !== undefined) {
+			if (!Array.isArray(a.bones)) return { error: 'bones: a list of bone names ([] = all bones)' };
+			patch.mask = a.bones.map((/** @type {any} */ n) => String(n).trim()).filter(Boolean);
+		}
+		if (!Object.keys(patch).length) return { error: 'set: name, loop, speed, mode, layer, additive, weight or bones' };
 		CA.updateClipRef(o.uuid, ref.name, patch);
 		return { object: o.uuid, clip: patch.name ?? ref.name, set: patch, note: 'One undo step.' };
 	}

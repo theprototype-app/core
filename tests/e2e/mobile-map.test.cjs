@@ -13,8 +13,15 @@ const store = (name) => `(() => { let v; window.__tp.test.v1.${name}.subscribe((
 
 h.run(async () => {
 	const browser = await h.launch();
+	// MOBILE_MAP_VP=<w>x<h>@<dpr> walks the same rows on another phone's CSS viewport (191-int: the HONOR folded
+	// 353x681@2.6, the strip by touch after undo/redo); unset = the table's 390x844@2
+	const vp = /^(\d+)x(\d+)@([\d.]+)$/.exec(process.env.MOBILE_MAP_VP || '');
+	if (vp) console.log(`viewport ${vp[1]}x${vp[2]} DPR ${vp[3]} (MOBILE_MAP_VP)`);
+	// the page's CSS size: the sheet rows measure against it (the table's 390x844 by default)
+	const VW = vp ? +vp[1] : 390;
+	const VH = vp ? +vp[2] : 844;
 	const A = await h.setupPage(browser, 'phone', {
-		context: { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 },
+		context: { viewport: vp ? { width: +vp[1], height: +vp[2] } : { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: vp ? +vp[3] : 2 },
 		storage: { toursSeen: '{"editor-touch":true,"editor":true}' }
 	});
 	const P = A.page;
@@ -57,7 +64,7 @@ h.run(async () => {
 		bar: !!document.querySelector('#ps-bar'),
 		oldPill: getComputedStyle(document.querySelector('#controls-pill') ?? document.body).display
 	}));
-	h.check(shell.cls && shell.bar, `the phone shell is mounted at 390x844 (${JSON.stringify(shell)})`);
+	h.check(shell.cls && shell.bar, `the phone shell is mounted at ${VW}x${VH} (${JSON.stringify(shell)})`);
 	h.check(shell.oldPill === 'none', `the desktop toolbar pill stands down on a phone (${shell.oldPill})`);
 	const atRest = await read(() =>
 		['#logo-menu', '#ps-connect-chip', '#notif-bell', '#avatar-trigger', '#ps-add', '#ps-objects', '#ps-play', '#ps-explorer', '#ps-more']
@@ -82,8 +89,8 @@ h.run(async () => {
 	await tap('#logo-menu');
 	row(1, (await visible('#sidebar70')) && (await read(store('closeMenu'))) === false, 'Logo (main menu) opens the main menu');
 	const menuBox = await read(() => document.querySelector('#sidebar70')?.getBoundingClientRect().toJSON());
-	// 40 F1: a bottom sheet that ends at the TOP of the bar (844 - 76), so Play stays uncovered
-	h.check(menuBox && Math.abs(menuBox.bottom - 768) < 2 && menuBox.width > 380, `the main menu is a bottom sheet above the bar (${JSON.stringify(menuBox)})`);
+	// 40 F1: a bottom sheet that ends at the TOP of the bar (VH - 76), so Play stays uncovered
+	h.check(menuBox && Math.abs(menuBox.bottom - (VH - 76)) < 2 && menuBox.width > VW - 10, `the main menu is a bottom sheet above the bar (${JSON.stringify(menuBox)})`);
 	const menuBar = await read(() => {
 		const el = document.querySelector('#sidebar70');
 		if (!el) return -1;
@@ -223,7 +230,7 @@ h.run(async () => {
 	row(16, await visible('#avatar-trigger'), 'Profile and peers: the avatar is in the top bar at rest');
 	await tap('#avatar-trigger');
 	const prof = await read(() => document.querySelector('#avatar-dropdown')?.getBoundingClientRect().toJSON());
-	h.check(prof && prof.height > 0 && Math.abs(prof.bottom - 768) < 2, `the avatar opens the profile menu as a bottom sheet above the bar (${JSON.stringify(prof)})`);
+	h.check(prof && prof.height > 0 && Math.abs(prof.bottom - (VH - 76)) < 2, `the avatar opens the profile menu as a bottom sheet above the bar (${JSON.stringify(prof)})`);
 	await P.keyboard.press('Escape');
 	await P.evaluate(() => document.querySelector('#avatar-trigger')?.click());
 	await rest();
@@ -243,7 +250,7 @@ h.run(async () => {
 	const sheet = await read(() => document.querySelector('[role=menu].ctx-scroll').getBoundingClientRect().toJSON());
 	// NOTES-38 #32 (a): the Add list is a sheet that ends at the top of the bottom bar
 	const barTop = await read(() => document.querySelector('#ps-bar').getBoundingClientRect().top);
-	h.check(Math.abs(sheet.bottom - barTop) < 2 && sheet.left === 0 && Math.abs(sheet.width - 390) < 2, `menus are bottom sheets on the phone shell (${JSON.stringify(sheet)})`);
+	h.check(Math.abs(sheet.bottom - barTop) < 2 && sheet.left === 0 && Math.abs(sheet.width - VW) < 2, `menus are bottom sheets on the phone shell (${JSON.stringify(sheet)})`);
 	await tap('[role=menu] .ctx-row:has-text("Mesh")');
 	await P.waitForTimeout(400);
 	const sub = await read(() => { const n = document.querySelector('.ctx-scroll:not([role])'); return n && { r: n.getBoundingClientRect().toJSON(), back: n.querySelector('.ctx-back')?.textContent.trim(), cube: [...n.querySelectorAll('.ctx-row')].some((r) => r.textContent.trim() === 'Cube') }; });
@@ -267,7 +274,7 @@ h.run(async () => {
 	row(26, (await read(store('objectListClose'))) === false && (await visible('#object-list')), 'Object list: Bottom bar › Objects');
 	const objBox = await read(() => document.querySelector('#object-list')?.getBoundingClientRect().toJSON());
 	const barTop2 = await read(() => document.querySelector('#ps-bar').getBoundingClientRect().top);
-	h.check(objBox && Math.abs(objBox.bottom - barTop2) < 2 && objBox.width >= 388, `the object list is placed into a bottom sheet above the bar (#32) (${JSON.stringify(objBox)})`);
+	h.check(objBox && Math.abs(objBox.bottom - barTop2) < 2 && objBox.width >= VW - 2, `the object list is placed into a bottom sheet above the bar (#32) (${JSON.stringify(objBox)})`);
 	// 41b H1: Objects is the dock's Objects TAB on the phone — dragging the dock's grab bar to the bottom
 	// MINIMIZES the dock (the tab stays open, nothing shows)
 	const hb = await read(() => document.querySelector('#ps-dock-grip [data-sheet-grip]').getBoundingClientRect().toJSON());

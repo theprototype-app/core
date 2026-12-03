@@ -5,7 +5,7 @@
 //   1 the old peer dials this build's host and is let in
 //   2 the old peer reloads: within 90 s it holds an open link to the host again, and the host lists it
 //   3 the host reloads (the 1.78.1 case): within 90 s the old peer is linked again
-// SKIPs without OLD_APP_URL.
+// is RED (FIXTURE MISSING, rc 2) without OLD_APP_URL.
 const h = require('./helpers.cjs');
 
 const OLD_URL = process.env.OLD_APP_URL;
@@ -18,8 +18,7 @@ const linked = (page) =>
 
 h.run(async () => {
 	if (!OLD_URL) {
-		console.log('SKIP old-peer-rejoin: OLD_APP_URL is not set');
-		return;
+		h.fixtureMissing('OLD_APP_URL (the previous release built and served by scripts/serve-build.cjs, e.g. v1.88.1)');
 	}
 	const browser = await h.launch();
 	const H = await h.setupPage(browser, 'H'); // this build hosts

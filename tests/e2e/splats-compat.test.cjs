@@ -101,8 +101,7 @@ async function onServer(peer, url) {
 
 h.run(async () => {
 	if (!COMPAT_URL) {
-		console.log('SKIP: set COMPAT_URL to the newest release (a battery snapshot of the tag)');
-		process.exit(0);
+		h.fixtureMissing('COMPAT_URL (the newest release, a battery snapshot of the tag)');
 	}
 	const browser = await h.launch();
 	const L = await h.setupPage(browser, 'lane');

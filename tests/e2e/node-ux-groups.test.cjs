@@ -13,6 +13,8 @@
 //   · realConnection returning the connection untouched -> "the wire lands on the inner socket"
 //   · commitDelete without {contents:false} in ungroup -> "ungroup keeps every member"
 const h = require('./helpers.cjs');
+const os = require('os');
+const path = require('path');
 
 const graph = (page) =>
 	page.evaluate(() => {
@@ -95,7 +97,7 @@ h.run(async () => {
 	// --- 2. Ctrl+G: the members collapse into one card whose sockets are the crossings ----
 	await focusNodes(p);
 	await select(p, ['m1', 'm2']);
-	await p.keyboard.press('Control+g');
+	await p.keyboard.press('ControlOrMeta+g');
 	await p.waitForTimeout(600);
 	let g = await graph(p);
 	let G = groupOf(g);
@@ -139,10 +141,10 @@ h.run(async () => {
 	h.check(g.edges.some((e) => e.source === 'free' && e.target === 'm1' && e.targetHandle === 'b'), 'a wire dropped on the group socket lands on the inner socket (free -> m1.b)');
 	d = await drawn(p);
 	h.check(d.proxies === 3, `…and is drawn to the group card (${d.proxies} proxies)`);
-	await p.keyboard.press('Control+z');
+	await p.keyboard.press('ControlOrMeta+z');
 	await p.waitForTimeout(500);
 	h.check(!(await graph(p)).edges.some((e) => e.source === 'free'), 'undo removes that wire');
-	await p.keyboard.press('Control+y');
+	await p.keyboard.press('ControlOrMeta+y');
 	await p.waitForTimeout(500);
 	h.check((await graph(p)).edges.some((e) => e.source === 'free' && e.target === 'm1'), 'redo puts it back');
 	// 48 D2 ("fan out a group output" — audited, nothing to build): a group OUTPUT already fans out
@@ -150,7 +152,7 @@ h.run(async () => {
 	await wire(p, handle(G.id, 'o|m2|'), handle('sink', 'b'));
 	g = await graph(p);
 	h.check(g.edges.some((e) => e.source === 'm2' && e.target === 'sink' && e.targetHandle === 'a') && g.edges.some((e) => e.source === 'm2' && e.target === 'sink' && e.targetHandle === 'b'), 'a group output fans out: a second wire from its socket lands on the inner source (m2 -> sink.a + sink.b)');
-	await p.keyboard.press('Control+z');
+	await p.keyboard.press('ControlOrMeta+z');
 	await p.waitForTimeout(500);
 	h.check(!(await graph(p)).edges.some((e) => e.source === 'm2' && e.targetHandle === 'b'), 'undo takes the fan-out wire back');
 
@@ -171,13 +173,13 @@ h.run(async () => {
 	await p.waitForTimeout(300);
 	h.check(groupOf(await graph(p)).data.label === 'Adder', 'the group can be renamed');
 	await focusNodes(p);
-	await p.keyboard.press('Control+z');
-	await p.keyboard.press('Control+z');
+	await p.keyboard.press('ControlOrMeta+z');
+	await p.keyboard.press('ControlOrMeta+z');
 	await p.waitForTimeout(400);
 	G = groupOf(await graph(p));
 	h.check(G.data.inputs[0].name === 'a' && G.data.label === 'Group', 'undo restores both names');
 	// a crossing wire keeps the renamed socket's name across a reconcile
-	await p.keyboard.press('Control+y');
+	await p.keyboard.press('ControlOrMeta+y');
 	await p.waitForTimeout(400);
 
 	// --- 6. Tab enters / leaves; a NESTED group inside ----------------------------------
@@ -186,7 +188,7 @@ h.run(async () => {
 	await p.waitForTimeout(700);
 	h.check((await drawn(p)).nodes.includes('m2'), 'Tab enters the selected group');
 	await select(p, ['m2']);
-	await p.keyboard.press('Control+g');
+	await p.keyboard.press('ControlOrMeta+g');
 	await p.waitForTimeout(600);
 	g = await graph(p);
 	const inner = g.nodes.find((n) => n.type === 'group' && n.id !== G.id);
@@ -211,10 +213,10 @@ h.run(async () => {
 	// --- 7. copy / paste a group (members + inner wires, fresh ids) ---------------------
 	await focusNodes(p);
 	await select(p, [G.id]);
-	await p.keyboard.press('Control+c');
+	await p.keyboard.press('ControlOrMeta+c');
 	const pane = await p.locator('.svelteFlow .svelte-flow__pane').boundingBox();
 	await p.mouse.move(pane.x + pane.width - 260, pane.y + pane.height - 140);
-	await p.keyboard.press('Control+v');
+	await p.keyboard.press('ControlOrMeta+v');
 	await p.waitForTimeout(700);
 	g = await graph(p);
 	const groups = g.nodes.filter((n) => n.type === 'group');
@@ -224,20 +226,20 @@ h.run(async () => {
 	const copyMembers = new Set(copyOuter ? copyOuter.data.children : []);
 	h.check(g.edges.some((e) => copyMembers.has(e.source) || copyMembers.has(e.target)), 'the wire between the copied members came along');
 	h.check(!g.edges.some((e) => e.source === 'src' && copyMembers.has(e.target)), 'wires from OUTSIDE the copied group did not');
-	await p.keyboard.press('Control+z');
+	await p.keyboard.press('ControlOrMeta+z');
 	await p.waitForTimeout(500);
 	h.check((await graph(p)).nodes.filter((n) => n.type === 'group').length === 2, 'undo removes the pasted group in one step');
 
 	// --- 8. ungroup (Ctrl+Shift+G): members stay where they are ---------------------------
 	await select(p, [G.id]);
-	await p.keyboard.press('Control+Shift+G');
+	await p.keyboard.press('ControlOrMeta+Shift+G');
 	await p.waitForTimeout(600);
 	g = await graph(p);
 	h.check(!g.nodes.some((n) => n.id === G.id) && ['m1', 'src', 'sink', 'free'].every((id) => g.nodes.some((n) => n.id === id)), 'ungroup removes the group and keeps every member');
 	h.check(g.nodes.find((n) => n.id === 'm1').x === 260, 'the members did not move');
 	d = await drawn(p);
 	h.check(d.nodes.includes('m1') && d.nodes.includes(inner.id), 'the former members are drawn at the top again (the nested group with them)');
-	await p.keyboard.press('Control+z');
+	await p.keyboard.press('ControlOrMeta+z');
 	await p.waitForTimeout(600);
 	g = await graph(p);
 	h.check(g.nodes.some((n) => n.id === G.id) && !(await drawn(p)).nodes.includes('m1'), 'undo regroups');
@@ -262,6 +264,6 @@ h.run(async () => {
 	});
 	h.check(rt.before === rt.after && rt.groups === 2, `groups survive a save/load round-trip (hash ${rt.before} == ${rt.after})`);
 
-	await p.screenshot({ path: '/home/deck/.code/lanes-30/after-36/36-node-ux/02-groups.png' });
+	await p.screenshot({ path: path.join(os.homedir(), '.code/lanes-30/after-36/36-node-ux/02-groups.png') });
 	await h.finish(browser);
 });

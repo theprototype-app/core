@@ -36,7 +36,7 @@
 	import { retryIfFailed } from '$lib/packRefs';
 	import { noteXRSessionStarted } from '$lib/playMode';
 	import { recordTransform } from '$lib/history';
-	import { suspendAnimation, resumeAnimation, pumpFlowTick } from '$lib/flowRuntime';
+	import { suspendAnimation, resumeAnimation, pumpFlowTick, preparePoseStage, runPoseStage } from '$lib/flowRuntime';
 	import { holdBody, releaseBody, simulating as physicsSimulating, remoteSimulating as physicsRemoteSimulating } from '$lib/physics';
 	import { sculptObject, enterSculpt, beginStroke, strokeMove, endStroke as sculptEndStroke, showCursorAt, hideCursor } from '$lib/terrainSculpt';
 	import { scatterSelectArmed, scatterSelectDown, scatterSelectMove, scatterSelectUp, onScatterProxyMoved, onScatterProxyDragChanged } from '$lib/scatterEdit';
@@ -71,6 +71,7 @@
 	import { splinePlaceFromRay, splineToolActive, finishSpline } from '$lib/splineTool';
 	import { flattenPicking, flattenPickClick } from '$lib/flattenActions';
 	import { onLodProxyMoved, onLodProxyDragChanged } from '$lib/lodLevelEdit';
+	import { underlayGizmo, underlayCalibrate, underlayGizmoNow } from '$lib/underlayGizmoState'; // 81 X4 (boot-diet-191: the gizmo loads with its window)
 	import { splineEditObject, splineEditClick, splineEditRightClick, exitSplineEdit, beginRadiusDrag, radiusDragMove, endRadiusDrag, radiusDragActive, onSplineProxyMoved, onSplineProxyDragChanged, tickSplineEdit } from '$lib/splineEdit';
 	import { capturePathClick } from '$lib/pathCapture';
 	import { captureOwns } from '$lib/captureStack'; // 78 F5: the top capture owns viewport clicks
@@ -115,7 +116,7 @@
 	import { cameraPreview, activeOrbit, setOrbitEnabled, handOrbitPointers } from '$lib/cameraPreview';
 	import CameraPreview from './CameraPreview.svelte';
 	import { startEditorNavigation, updateEditorNavigation } from '$lib/editorNavigation';
-	import { flyWithWasd, flewThisHold } from '$lib/flyPrefs'; // 103 H5
+	import { flewThisHold } from '$lib/flyPrefs'; // 103 H5
 	import { notePointer } from '$lib/pointerAt'; // 103 H4
 	import { vrMenuOpen } from '../stores/sceneStore';
 	import VRMenu from './play/VRMenu.svelte';
@@ -480,6 +481,7 @@
 		if (renderer.xr.isPresenting && !arTableActive()) broadcastVRHands(); // 50 R1: a phone has no hands
 		updateVRControls(); // also manages ray/hover visibility outside sessions
 		updateSpatialAudio(camera.current, scene); // voices follow avatars (throttled)
+		preparePoseStage(); // 96 R5: flow-driven parts of animated models back to base, then...
 		tickAnimatedMixers(); // imported clips run on the synced clock
 		tickPackBehaviors(); // 33 P2: doors/lids/levers pose from their shared state (rest in Edit)
 		tickSim($objectsGroup, camera.current, renderer, performance.now()); // 36-sim (after mixers: jiggle rides the posed bones)
@@ -489,6 +491,7 @@
 		tickSequences(); // 48 S2: shots / clips / audio / events of running sequences
 		// 102 M7: constraints + IK, after every animation runtime above (mixers, clips, the sequencer's
 		// keyed weights) and before physics reads the poses; a no-op when no object has constraints
+		runPoseStage(); // 96 R5: ...MIXER -> SCRIPT -> CONSTRAINTS: flow effects on those parts sit on the clip's pose
 		tickConstraints({ physicsRunning: $physicsSimulating || !!$physicsRemoteSimulating });
 		tickDecalsLazy($objectsGroup, performance.now()); // 102 M3: decal surfaces follow their targets (after constraints pose them)
 		tickSplatsLazy($objectsGroup, performance.now()); // 102: splat meshes follow their carriers (after anything that poses them)
@@ -534,8 +537,13 @@
 			// multi-select pivot excludes EVERY member (P3: its drags snap too).
 			if (!event.value) endSnapDrag();
 			else if (object.userData?.isMultiPivot) beginSnapDrag([...$selectedObjects]);
-			else if (!object.userData?.isVertexProxy && !object.userData?.isFaceProxy && !object.userData?.isLodLevelProxy && !object.userData?.isBisectProxy)
+			else if (!object.userData?.isVertexProxy && !object.userData?.isFaceProxy && !object.userData?.isLodLevelProxy && !object.userData?.isBisectProxy && !object.userData?.isUnderlayProxy)
 				beginSnapDrag([object.uuid]);
+			// 81 X4: a reference image's proxy — the row follows; no move, no undo entry
+			if (object.userData?.isUnderlayProxy) {
+				underlayGizmoNow()?.onUnderlayProxyDragChanged(event.value);
+				return;
+			}
 			// vertex handles record their own history entries
 			if (object.userData?.isVertexProxy) {
 				onProxyDragChanged(event.value);
@@ -601,7 +609,7 @@
 	// reload used to leave it attached/visible at the origin with nothing to edit
 	// 53 A2: the High contrast theme's gizmo — bigger, axis hues from the theme's tokens
 	$: applyGizmoContrast($TControls, $highContrast);
-	$: if ($TControls && !$editingObject && !$faceEditObject && !$splineEditObject && !$selectedObject?.uuid) {
+	$: if ($TControls && !$editingObject && !$faceEditObject && !$splineEditObject && !$selectedObject?.uuid && !$underlayGizmo) {
 		$TControls.visible = false;
 		if ($TControls.object && !$TControls.object.userData?.isMultiPivot) $TControls.detach();
 	}
@@ -1331,6 +1339,11 @@
 				else warmOrientation().then((m) => { setRayFromEvent(event); m.gizmoFaceClick(selectionRaycaster); });
 				return;
 			}
+			// 81 X4: calibrating a reference image's scale captures its two clicks the same way
+			if ($underlayCalibrate && captureOwns('ref-calibrate')) {
+				setRayFromEvent(event);
+				if (underlayGizmoNow()?.underlayCalibrateClick(selectionRaycaster.ray)) return;
+			}
 			// mesh PIVOT pick mode captures ONE click the same way — and for the same
 			// reason it sits ahead of the gizmo guard: the seated mesh gizmo's hover
 			// would swallow a click anywhere near the point you are aiming at
@@ -1615,10 +1628,11 @@
 			// only a short stationary tap opens menus — right-DRAG keeps panning
 			const moved = Math.hypot(event.clientX - down[0], event.clientY - down[1]);
 			if (moved > 5 || Date.now() - down[2] > 400) return;
-			// 103 H5: 'Fly with WASD: only while holding the right mouse button'. Where contextmenu
-			// fires on the PRESS (Linux), the menu would open before the hold could fly — wait for the
-			// release, and open nothing if a fly key moved the camera meanwhile.
-			if (get(flyWithWasd) === 'rmb' && event.buttons & 2) {
+			// Where contextmenu fires on the PRESS (Linux, macOS) nothing is known yet: the press may
+			// become a right-DRAG (orbit), or (103 H5, fly 'rmb') a hold that flies. Wait for the
+			// release, which re-checks travel and time, and open nothing if a fly key moved the camera.
+			// (It used to defer only in 'rmb' mode, so every right-drag opened the menu as it began.)
+			if (event.buttons & 2) {
 				pendingRightMenu = [event.clientX, event.clientY, down[2]];
 				return;
 			}
@@ -1948,6 +1962,12 @@
 		if ($TControls.object?.userData?.isScatterProxy) {
 			$TControls.visible = true;
 			onScatterProxyMoved();
+			return;
+		}
+		// 81 X4: a reference image's proxy — the row follows (a shared row reaches the room as itself)
+		if ($TControls.object?.userData?.isUnderlayProxy) {
+			$TControls.visible = true;
+			underlayGizmoNow()?.onUnderlayProxyMoved();
 			return;
 		}
 		// 33: a LOD level's proxy — the level follows locally; the release commits

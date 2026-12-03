@@ -83,6 +83,9 @@ h.run(async () => {
 		// aimed at a different spot, and the ping must follow SLOT 0's ray).
 		// The right-stick path routes the clicked hand's slot the same way.
 		s.vrControls.vrPingArmed.set(true);
+		// 51951fcf (85b S2): sendPing keeps one ping per PING_MIN_GAP (250 ms, pingCore.js), so a second ping
+		// inside that window of the one that landed above is dropped by design; step past it first
+		await new Promise((r) => setTimeout(r, 300));
 		const leftAim = new THREE.Matrix4().compose(
 			new THREE.Vector3(2, 1.6, 0),
 			new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -Math.PI / 4),

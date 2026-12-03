@@ -417,8 +417,8 @@ h.run(async () => {
 			let r; window.__tp.test.v1.globalRenderer.subscribe((v) => (r = v))();
 			return [...r.xr.getSession().inputSources].some((s) => !!s.hand);
 		});
-		if (!switched) console.log('SKIP H: this IWER build cannot switch to tracked hands');
-		else {
+		h.check(!!switched, 'H premise: IWER (2.7, primaryInputMode) switches to tracked hands');
+		if (switched) {
 			await settle(10);
 			const before = await dbg();
 			await g((hand) => { const d = window.__iwer.device; d.hands[hand].updatePinchValue(1); }, pointer);

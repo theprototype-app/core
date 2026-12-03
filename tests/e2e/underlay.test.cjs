@@ -61,7 +61,8 @@ const layer = (page) =>
 		});
 		return {
 			found: !!root,
-			meshes: (root?.children ?? []).map((m) => ({ id: m.userData.underlay, visible: m.visible, opacity: m.material.opacity, owner: m.userData.owner, layer: m.layers.mask })),
+			// the image planes (underlay:<id>); 81 X4's calibrate markers live in the same layer
+			meshes: (root?.children ?? []).filter((m) => m.name.startsWith('underlay:')).map((m) => ({ id: m.userData.underlay, visible: m.visible, opacity: m.material.opacity, owner: m.userData.owner, layer: m.layers.mask })),
 			inObjects
 		};
 	});
@@ -121,7 +122,7 @@ h.run(async () => {
 	const ray = await P.evaluate(() => {
 		const s = window.__tp?.test.v1;
 		const get = (st) => { let v; st.subscribe((x) => (v = x))(); return v; };
-		const mesh = get(s.globalScene).getObjectByName('reference-underlays').children[0];
+		const mesh = get(s.globalScene).getObjectByName('reference-underlays').children.find((c) => c.name.startsWith('underlay:'));
 		const rc = new s.THREE.Raycaster(new s.THREE.Vector3(0, 5, 0), new s.THREE.Vector3(0, -1, 0));
 		const twin = new s.THREE.Mesh(mesh.geometry, mesh.material);
 		twin.position.copy(mesh.position);
@@ -161,7 +162,7 @@ h.run(async () => {
 
 	// ---- 5. hidden in Play ---------------------------------------------------------------------------
 	await P.mouse.move(700, 450);
-	await P.keyboard.press('Control+Enter');
+	await P.keyboard.press('ControlOrMeta+Enter');
 	for (let i = 0; i < 40 && (await P.evaluate(store('isLocked'))) !== true; i++) await P.waitForTimeout(100);
 	h.check((await P.evaluate(store('isLocked'))) === true, 'Ctrl+Enter enters Play');
 	await P.waitForTimeout(300);
@@ -196,6 +197,7 @@ h.run(async () => {
 	await h.eventually(() => layer(Q), (l) => l.meshes.length === 1 && l.meshes[0].visible && l.meshes[0].owner === A.id, 'B draws the plane, owned by A');
 	h.check(!(await layer(Q)).inObjects, '...outside B\'s sceneObjects too');
 	await Q.evaluate(() => window.__tp.test.v1.underlays.underlayWindowOpen.set(true));
+	await Q.locator('#underlay-window').waitFor({ state: 'visible', timeout: 30000 }); // boot-diet-191: the window loads on its first open
 	await Q.waitForTimeout(400);
 	const bRow = Q.locator(`#underlay-window [data-underlay="${mine.id}"]`);
 	h.check((await bRow.locator('[data-ul="from"]').count()) === 1 && (await bRow.locator('[data-ul="opacity"]').count()) === 0, 'B\'s window lists it read-only (no controls)');
@@ -233,6 +235,7 @@ h.run(async () => {
 	await h.eventually(() => layer(C.page), (l) => l.meshes.length === 1, '...and draws it');
 	// removing it on A takes it away from the joiner
 	await P.evaluate(() => window.__tp.test.v1.underlays.underlayWindowOpen.set(true));
+	await P.locator('#underlay-window').waitFor({ state: 'visible', timeout: 30000 }); // boot-diet-191: the window loads on its first open
 	await P.waitForTimeout(400);
 	await P.locator('#underlay-window [data-ul="remove"]').click();
 	await h.eventually(() => layer(C.page), (l) => l.meshes.length === 0, 'A removes it: gone for the joiner');

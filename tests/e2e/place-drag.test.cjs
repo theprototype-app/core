@@ -213,7 +213,7 @@ h.run(async () => {
 	h.check(bo?.ref?.item === 'Duck', 'B holds it as the same pack reference (it travelled as a stub)');
 	await h.eventually(() => onB(fresh), (o) => (o?.kids ?? 0) > 0, 'and B refills it from the pack itself', 15000);
 
-	await A.page.keyboard.press('Control+z');
+	await A.page.keyboard.press('ControlOrMeta+z');
 	await A.page.waitForTimeout(600);
 	after = await counts(A.page);
 	h.check(after.objects === before.objects, 'one Ctrl+Z removes the placed object');

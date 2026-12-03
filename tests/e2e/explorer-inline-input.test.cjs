@@ -152,7 +152,7 @@ h.run(async () => {
 	);
 
 	// real typing: select-all then the name, then Enter
-	await A.page.keyboard.press('Control+a');
+	await A.page.keyboard.press('ControlOrMeta+a');
 	await A.page.keyboard.type('Typed Scene');
 	await A.page.keyboard.press('Enter');
 	await h.eventually(
@@ -184,7 +184,7 @@ h.run(async () => {
 	await openGridMenu(A);
 	await clickMenuRow(A, 'New scene…');
 	h.check((await cardInputState(A)).present, 'a second card opens (premise for the cancel)');
-	await A.page.keyboard.press('Control+a');
+	await A.page.keyboard.press('ControlOrMeta+a');
 	await A.page.keyboard.type('Never Saved');
 	await A.page.keyboard.press('Escape');
 	await A.page.waitForTimeout(900);
@@ -212,7 +212,7 @@ h.run(async () => {
 	const saveCard = await cardInputState(A);
 	h.check(saveCard.present && saveCard.focused, 'Save scene… opens the same focused inline card');
 	h.check(saveCard.value === 'Scene', `with its own default ("${saveCard.value}")`);
-	await A.page.keyboard.press('Control+a');
+	await A.page.keyboard.press('ControlOrMeta+a');
 	await A.page.keyboard.type('Saved By Hand');
 	await A.page.keyboard.press('Enter');
 	await h.eventually(
@@ -254,7 +254,7 @@ h.run(async () => {
 	await openGridMenu(A);
 	await clickMenuRow(A, 'New folder');
 	h.check((await cardInputState(A)).present, 'the card reopens (premise for the confirm)');
-	await A.page.keyboard.press('Control+a');
+	await A.page.keyboard.press('ControlOrMeta+a');
 	await A.page.keyboard.type('Inline Folder');
 	await A.page.keyboard.press('Enter');
 	await h.eventually(
@@ -289,7 +289,7 @@ h.run(async () => {
 		return !!input && document.activeElement === input;
 	});
 	h.check(renameFocused, 'item rename opens a focused inline input in its own card');
-	await A.page.keyboard.press('Control+a');
+	await A.page.keyboard.press('ControlOrMeta+a');
 	await A.page.keyboard.type('typed-name.png');
 	await A.page.keyboard.press('Enter');
 	await h.eventually(
@@ -310,7 +310,7 @@ h.run(async () => {
 	await openGridMenu(A);
 	await clickMenuRow(A, 'New folder');
 	h.check((await cardInputState(A)).present, 'premise: the folder card is up for the blur');
-	await A.page.keyboard.press('Control+a');
+	await A.page.keyboard.press('ControlOrMeta+a');
 	await A.page.keyboard.type('Blurred Folder');
 	// a REAL click elsewhere, not input.blur() — the bug would live in the handler
 	const away = await gridBlankPoint(A);
@@ -331,7 +331,7 @@ h.run(async () => {
 	h.check(afterBlur === beforeBlur + 1, `premise: exactly one folder came from that (${beforeBlur} -> ${afterBlur})`);
 	await openGridMenu(A);
 	await clickMenuRow(A, 'New folder');
-	await A.page.keyboard.press('Control+a');
+	await A.page.keyboard.press('ControlOrMeta+a');
 	await A.page.keyboard.type('Cancelled By Escape');
 	await A.page.keyboard.press('Escape');
 	await A.page.waitForTimeout(200);
@@ -349,7 +349,7 @@ h.run(async () => {
 	await A.page.waitForTimeout(300);
 	await A.page.getByText('Rename', { exact: true }).click();
 	await A.page.waitForTimeout(300);
-	await A.page.keyboard.press('Control+a');
+	await A.page.keyboard.press('ControlOrMeta+a');
 	await A.page.keyboard.type('blur-renamed.png');
 	const away3 = await gridBlankPoint(A);
 	if (away3.ok) await A.page.mouse.click(away3.x, away3.y);
@@ -366,7 +366,7 @@ h.run(async () => {
 		(await A.page.locator('#explorer-project-input').count()) === 1,
 		'premise: the project-name input opened'
 	);
-	await A.page.keyboard.press('Control+a');
+	await A.page.keyboard.press('ControlOrMeta+a');
 	await A.page.keyboard.type('Named By Blur');
 	const away4 = await gridBlankPoint(A);
 	if (away4.ok) await A.page.mouse.click(away4.x, away4.y);
@@ -458,6 +458,8 @@ h.run(async () => {
 
 	// and it comes back that way — a persisted size nobody re-applies is not persisted
 	await h.freshReload(A);
+	// 71efb07e (41 G16): "Restore previous session?" is a true modal; answer it before clicking through it
+	await h.answerRestore(A);
 	await A.page.locator('#explorer-slot').click();
 	await A.page.waitForTimeout(900);
 	const reloaded = await A.page.evaluate(() => {

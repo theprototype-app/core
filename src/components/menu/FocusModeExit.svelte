@@ -1,4 +1,5 @@
 <script>
+	import { keyLabel } from '$lib/keyLabel.js'; // mac-shortcut-labels: Cmd / Option on a Mac
 	// 42 I14 — the way OUT of focus mode that needs no keyboard (a phone, a pen, a mouse user who
 	// does not know the key): one small pill, top centre, over the maximized area. Esc and Ctrl+Space
 	// do the same. It also wires the focus-mode module (pointer tracking + the auto-exits) once.
@@ -68,7 +69,7 @@
 				onclick={toggleViewportPip}>Viewport</Button
 			>
 		{/if}
-		<Button variant="secondary" size="sm" icon="minimize-2" title="Leave focus mode (Esc or Ctrl+Space)" onclick={exitFocus}>Exit focus</Button>
+		<Button variant="secondary" size="sm" icon="minimize-2" title={keyLabel('Leave focus mode (Esc or Ctrl+Space)')} onclick={exitFocus}>Exit focus</Button>
 	</div>
 {/if}
 

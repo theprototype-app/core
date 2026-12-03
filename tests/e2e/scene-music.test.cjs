@@ -40,18 +40,29 @@ h.run(async () => {
 	const b = await musicOf(B.page);
 	h.check(a.startedAt === b.startedAt && a.startedAt > 0, `both peers share the startedAt phase anchor (${a.startedAt})`);
 
-	// B pulls the bytes by hash into the Shared folder (assetShare) and decodes
-	await B.page.waitForTimeout(2500);
-	const bPulled = await B.page.evaluate(
-		(hash) =>
-			new Promise((r) =>
-				window.__tp.test.v1.explorer.explorerItems.subscribe((list) => r(list.some((i) => i.hash === hash)))()
+	// B pulls the bytes by hash into the Shared folder (assetShare) and decodes. The pull is an on-demand queued
+	// transfer (requestAsset) and the decode follows it: wait for each (bounded), not a fixed 2.5 s a loaded host
+	// can outrun.
+	await h.eventually(
+		() =>
+			B.page.evaluate(
+				(hash) =>
+					new Promise((r) =>
+						window.__tp.test.v1.explorer.explorerItems.subscribe((list) => r(list.some((i) => i.hash === hash)))()
+					),
+				hash
 			),
-		hash
+		(pulled) => pulled === true,
+		'B pulled the shared track by hash',
+		30000
 	);
-	h.check(bPulled === true, 'B pulled the shared track by hash');
+	await h.eventually(
+		() => B.page.evaluate(() => window.__tp.test.v1.sceneMusic.musicDebug().buffered),
+		(buffered) => buffered === true,
+		'B decoded the track (playback graph built)',
+		15000
+	);
 	const bDebug = await B.page.evaluate(() => window.__tp.test.v1.sceneMusic.musicDebug());
-	h.check(bDebug.buffered === true, 'B decoded the track (playback graph built)');
 	h.check(bDebug.offset >= 0 && bDebug.offset < 1.001, `B computes a synced-clock loop offset (${bDebug.offset.toFixed(3)})`);
 
 	// local mute/volume are per-device and don't touch the shared state

@@ -16,7 +16,7 @@
 // 'pin' (gem-arena's built-in grounded walk, the 1.64 eye-height pin).
 // 'tavern' (in WG_CASES): the Tavern template (TAVERN_TPSCENE, else SCENES_DIR's templates/tavern-interior), host and
 // guest in Play: the guest walks at the front wall and climbs the oak stairs to the balcony (level-templates-33's walks).
-// Its kit pieces come from PACKS_DIR (the CDN otherwise). SKIPs that case, never fails, without the scene.
+// Its kit pieces come from PACKS_DIR (a local packs checkout; FIXTURE MISSING without it or without the scene).
 // WG_FILM=<dir>: films B in the first case that runs (Playwright's video of the page).
 //
 //   APP_URL=https://localhost:7680/ node tests/e2e/play-walls-guest.test.cjs
@@ -572,9 +572,12 @@ h.run(async () => {
 	if (CASES.includes('tavern')) {
 		const label = 'tavern';
 		console.log(`\n--- ${label}`);
-		if (!TAVERN)
-			console.log('SKIP tavern: no tavern-interior scene (TAVERN_TPSCENE or SCENES_DIR)');
-		else {
+		// a fixture, not a tier (claude:9 1 Dec): the battery snapshot sets SCENES_DIR and PACKS_DIR and asserts both, so
+		// the kit pieces never wait on the public CDN (6-14 pending from it turned the premise red on a Deck local slot)
+		if (!TAVERN) h.fixtureMissing('tavern: no tavern-interior scene (TAVERN_TPSCENE or SCENES_DIR/templates/tavern-interior)');
+		if (!PACKS_DIR || !fs.existsSync(path.join(PACKS_DIR, 'architecture-kit')))
+			h.fixtureMissing(`tavern: a local packs checkout for the kit pieces (PACKS_DIR=${PACKS_DIR || 'unset'}; the battery snapshot sets it)`);
+		{
 			const A = await h.setupPage(browser, 'A', {
 				context: { viewport: { width: 960, height: 600 } },
 				route: packsRoute

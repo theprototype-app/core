@@ -26,6 +26,7 @@ import { postState, renderWithPost } from './postShot.js';
 // 55 A7 (union): every peer draws the "AI" camera marker where this shot looked (agentLog is store-only)
 import { noteAgentView } from '$lib/agentLog';
 import { createRenderTarget, readPixelsSync } from '../render/renderTargets.js'; // 101 F3: the one factory
+import { addRigOverlay } from './screenshotRig.js'; // 96 R4: bones / weights, drawn into this one shot
 
 /** supersampling factor (the target is not multisampled: an MSAA target reads back as zeros) */
 const SUPERSAMPLE = 2;
@@ -348,7 +349,39 @@ export async function takeScreenshot(opts = {}, deps = {}) {
 	// fix-autosave-stamp: the helpers (and the camera marker we look through, which IS scene content) are
 	// hidden only around the SYNCHRONOUS render + read, never across an await — an autosave or a peer sync
 	// that serialised the scene in an await here used to save the marker `visible: false`
-	const hide = () => hideHelpers(scene, renderer, !!opts.grid, { people, also: through ? [through] : [] });
+	const hideNow = () => hideHelpers(scene, renderer, !!opts.grid, { people, also: through ? [through] : [] });
+	// 96 R4: the skeleton / one bone's weights, in this frame only. The overlay is scene content too, so it follows
+	// the same rule: it is added inside hide() (around the synchronous render + read) and taken out with the helpers;
+	// a dry run here refuses a bad ask before anything renders
+	/** @type {any} */
+	let rig = null;
+	const rigAsk = /** @type {any} */ (opts);
+	const wantsRig = rigAsk.bones === true || (typeof rigAsk.weights === 'string' && !!rigAsk.weights.trim());
+	const framed = wantsRig ? (subject.kind === 'objects' && subject.uuids ? subject.uuids.map((uuid) => group?.getObjectByProperty?.('uuid', uuid)).filter(Boolean) : [...(group?.children ?? [])]) : [];
+	const rigOpts = { bones: rigAsk.bones === true, weights: rigAsk.weights };
+	if (wantsRig) {
+		const dry = addRigOverlay(scene, framed, rigOpts);
+		if ('error' in dry) {
+			target.dispose();
+			return refuse(dry.error);
+		}
+		dry.restore();
+		rig = dry;
+	}
+	const hide = () => {
+		const restoreHelpers = hideNow();
+		if (!wantsRig) return restoreHelpers;
+		const on = addRigOverlay(scene, framed, rigOpts);
+		if ('error' in on) return restoreHelpers;
+		rig = on;
+		return () => {
+			try {
+				on.restore();
+			} finally {
+				restoreHelpers();
+			}
+		};
+	};
 	const previous = renderer.getRenderTarget();
 	const autoClear = renderer.autoClear;
 	/** @type {Float32Array|Uint8Array} */
@@ -447,6 +480,7 @@ export async function takeScreenshot(opts = {}, deps = {}) {
 		avatars: !people,
 		...(hud ? { hud } : {}),
 		...(frame ? { frame } : {}),
+		...(rig?.report && Object.keys(rig.report).length ? { rig: rig.report } : {}),
 		at: Date.now()
 	};
 	// 56 C8: a PERSON's "ask about this selection" picture is not where an agent looked

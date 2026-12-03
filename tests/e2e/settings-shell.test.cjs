@@ -7,8 +7,10 @@
 // a pushed page with "‹ Settings", and a pushed sub-page with "‹ <Category>".
 const fs = require('fs');
 const h = require('./helpers.cjs');
+const os = require('os');
+const path = require('path');
 
-const EVIDENCE = process.env.EVIDENCE_DIR || '/home/deck/.code/lanes-30/after-37/37-settings';
+const EVIDENCE = process.env.EVIDENCE_DIR || path.join(os.homedir(), '.code/lanes-30/after-37/37-settings');
 
 /** @param {any} page */
 const state = (page) =>

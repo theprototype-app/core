@@ -20,9 +20,10 @@ const b = { suites: { a: 10, exp: 30, compat: 20, z: 5 }, modules: { untangle: 6
 const all = deskEntries(b).map((/** @type {[string, number]} */ [n]) => n);
 
 describe('built-app pass: which suites a run picks', () => {
-	it('no flag: everything, as before (whole battery and halves)', () => {
-		expect(builtPick(b, [], all)).toEqual({ names: all, leftBuilt: [] });
-		for (const h of ['A', 'B']) expect(pickSuites(b, [], (/** @type {string[]|undefined} */ s) => half(b, h, 2, s), { list: null, platform: 'linux' }).names).toEqual(half(b, h, 2));
+	it('no flag = --no-built (claude:9 ruling A on #771): whole battery and halves leave desk.built out', () => {
+		// claude:9 ruling A on #771: neither flag = --no-built
+		expect(builtPick(b, [], all)).toEqual(builtPick(b, ['--no-built'], all));
+		for (const h of ['A', 'B']) expect(pickSuites(b, [], (/** @type {string[]|undefined} */ s) => half(b, h, 2, s), { list: null, platform: 'linux' }).names).toEqual(half(b, h, 2).filter((/** @type {string} */ n) => !b.desk.built.includes(n)));
 	});
 	it('--no-built leaves desk.built out and names them; --built-only runs only them', () => {
 		expect(builtPick(b, ['--no-built'], all)).toEqual({ names: all.filter((n) => !['exp', 'compat'].includes(n)), leftBuilt: all.filter((n) => ['exp', 'compat'].includes(n)) });

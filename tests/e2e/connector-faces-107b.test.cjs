@@ -60,8 +60,7 @@ h.run(async () => {
 	await h.connect(B, A);
 	// 4. the older peer joins now, before anything is made, so every write below reaches it as it reaches B
 	const O = OLD_URL ? await h.setupPage(browser, 'O', { url: OLD_URL }) : null;
-	if (O) await h.connect(O, A);
-	else console.log('(OLD_APP_URL is not set: section 4, a peer on an older release, is skipped)');
+	if (O) await h.connect(O, A); // no O: section 4 says SECTION NOT RUN (compat) below
 
 	let seq = 0;
 	const call = async (tool, args = {}, scope = 'edit') => {
@@ -141,7 +140,7 @@ h.run(async () => {
 	h.check(JSON.stringify(listed?.objects?.[0]?.slots?.[0]?.tiling) === JSON.stringify(t), `list_materials gives the tiling (${short(listed?.objects?.[0]?.slots)})`);
 
 	// ---- 4. an older peer ----------------------------------------------------------------------------------------
-	if (!O) console.log('SKIP 4: OLD_APP_URL is not set (an older release tree, e.g. v1.84.0)');
+	if (!O) h.sectionNotRun('4 an older peer', 'compat', 'OLD_APP_URL is not set (the previous release, served by the compat pass)');
 	else {
 		console.log('\n=== 4. a peer on an older release ===');
 		await h.eventually(() => matsOn(O, chair), (m) => m?.n === 2 && m.tris[1] === 4, '4. the old peer drew sections 1-2: the chair with its Seat slot top and bottom', 20000);

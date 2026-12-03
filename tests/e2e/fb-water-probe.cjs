@@ -2,8 +2,9 @@
 const h = require('./helpers.cjs');
 const fs = require('fs');
 const path = require('path');
+const os = require('os');
 const SC = path.resolve(__dirname, '../../../scenes-lane-36-fb-water/examples');
-const OUT = '/home/deck/.code/lanes-30/after-36/36-fb-water/diag';
+const OUT = path.join(os.homedir(), '.code/lanes-30/after-36/36-fb-water/diag');
 fs.mkdirSync(OUT, { recursive: true });
 async function load(page, slug) {
 	const bytes = Array.from(fs.readFileSync(path.join(SC, slug, 'scene.tpscene')));

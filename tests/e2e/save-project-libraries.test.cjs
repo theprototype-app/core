@@ -31,7 +31,7 @@ const ownScenes = (p) =>
 	});
 const ctrlS = async (p) => {
 	await p.page.evaluate(() => /** @type {any} */ (document.activeElement)?.blur?.());
-	await p.page.keyboard.press('Control+s');
+	await p.page.keyboard.press('ControlOrMeta+s');
 };
 
 h.run(async () => {

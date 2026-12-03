@@ -299,7 +299,7 @@ h.run(async () => {
 
 	// ---- 8. a file saved by this build opens in the newest release (stock page, own context, no peers) -----------
 	const stock = process.env.STOCK_URL;
-	if (!stock) console.log('SKIP 8 STOCK_URL not set (a file saved by this build opened in the newest release)');
+	if (!stock) h.sectionNotRun('8 a file saved by this build opened in the previous release', 'compat', 'STOCK_URL is not set');
 	else {
 		const C = await stockPage(browser, stock);
 		const version = await C.page.evaluate(() => window.__tp.test.v1.version?.APP_VERSION ?? '?');

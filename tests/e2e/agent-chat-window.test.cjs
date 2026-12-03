@@ -23,8 +23,9 @@
 //
 // Run: APP_URL=https://theprototype.app:5433/ npm run e2e -- agent-chat-window
 // (56-union: 56-chat shipped this as agent-chat.test.cjs, the same name as 56-bridge's MCP suite — renamed)
-// DEV BUILDS ONLY: the agentInbox stub below routes a dev path and the roles are faked; a built app runs the real inbox
-// and the plugin's roles over this script. Real roles on a cloud build: agent-chat-roles.
+// The roles are faked (real roles on a cloud build: agent-chat-roles). B's REAL inbox is held off at B's peer link
+// (gateAgentLink), not by routing its dev module path: on a built app that route matched nothing, the real inbox
+// published its own away / muted / steps over this script's and one check rotated red 4 of 4 (1891-int, sweep-2).
 const h = require('./helpers.cjs');
 const { AxeBuilder } = require('@axe-core/playwright');
 
@@ -54,7 +55,26 @@ async function until(fn, pred, timeout = 10000) {
 /** every chat message B (the agent page) holds, across chats */
 const agentInbox = (B) => inPage(B, 'let v; s.agentChat.agentChatState.subscribe((x) => (v = x))(); return Object.values(v.chats).flatMap((c) => c.messages);');
 /** the agent speaks: one raw agentchat from B */
-const agentSays = (B, msg) => inPage(B, "pc.send({ type: 'agentchat', from: pc.peer.id, ...arg }); return true;", msg);
+const agentSays = (B, msg) =>
+	inPage(B, "window.__scriptSays = true; try { pc.send({ type: 'agentchat', from: pc.peer.id, ...arg }); } finally { window.__scriptSays = false; } return true;", msg);
+/** B's real inbox (56-bridge, src/lib/agent/agentInbox.js) runs on an agent page and speaks `agentchat` through the
+ * same peer link; the script must stay the only agent, on a dev AND a built app, so B's link drops every agentchat
+ * the script did not send. Returns the gate's state (installed on the live link object, how many it dropped). */
+const gateAgentLink = (B) =>
+	inPage(
+		B,
+		`if (!pc.__gated) {
+			const raw = pc.send.bind(pc);
+			window.__droppedAgentchat = 0;
+			pc.send = (m, ...rest) => {
+				if (m?.type === 'agentchat' && !window.__scriptSays) { window.__droppedAgentchat++; return; }
+				return raw(m, ...rest);
+			};
+			pc.__gated = true;
+		}
+		return { gated: pc.__gated === true, dropped: window.__droppedAgentchat };`
+	);
+const gateHolds = (B) => inPage(B, 'return { gated: pc.__gated === true, dropped: window.__droppedAgentchat ?? 0 };');
 const bubbles = (peer) =>
 	peer.page.$$eval('#ai-assistant-window .ath li', (els) =>
 		els.map((e) => ({ kind: e.getAttribute('data-kind') || (e.classList.contains('ath-log') ? 'log' : ''), text: e.textContent.replace(/\s+/g, ' ').trim(), caret: !!e.querySelector('.ai-caret') }))
@@ -65,17 +85,13 @@ h.run(async () => {
 	// the window parked under the header: at its default spot three peers' avatar stack covers its title-bar icons
 	const parked = { 'win:aiAssistant': JSON.stringify({ left: 380, top: 140 }) };
 	const A = await h.setupPage(browser, 'A', { storage: parked });
-	// 56-union: on an agent page the app now also runs 56-bridge's REAL inbox (src/lib/agent/agentInbox.js), which
-	// publishes its own status (away / muted until the host unmutes) over this script's — so B's inbox is stubbed
-	// and the script stays the only agent. The real inbox is agent-chat.test.cjs's (bridge) to cover.
-	const inboxStub = 'const inbox = { receive() {}, heartbeat() {}, state: () => ({}) };\n' +
-		'export function agentInbox() { return inbox; }\nexport function receiveAgentChat() {}\n';
-	const B = await h.setupPage(browser, 'B', {
-		storage: { agentApi: '1' },
-		route: [/\/src\/lib\/agent\/agentInbox\.js(\?|$)/, (r) => r.fulfill({ contentType: 'application/javascript', body: inboxStub })]
-	});
+	// 56-union: on an agent page the app also runs 56-bridge's REAL inbox, which publishes its own status (away /
+	// muted until the host unmutes) over this script's; its own suite is agent-chat.test.cjs (bridge). Here it is
+	// held off at B's peer link (gateAgentLink), which works on a built bundle as on the dev server.
+	const B = await h.setupPage(browser, 'B', { storage: { agentApi: '1' } });
 	await inPage(B, "s.username?.set?.('Claude')");
 	await h.connect(B, A);
+	h.check((await gateAgentLink(B)).gated, "premise: B's peer link carries only the script's agentchat (the real inbox is held off)");
 	await until(() => read(A, 'userdata'), (rows) => rows?.some((r) => r[0] === B.id && r[6]?.kind === 'agent'), 20000);
 
 	console.log('\n=== 1. the agent is a target ===');
@@ -244,5 +260,7 @@ h.run(async () => {
 	h.check(gated.length === 0, `no serious/critical axe violations in the window (${gated.map((v) => v.id).join(', ') || 'none'})`);
 
 	h.check(h.pageErrors(A).length === 0 && h.pageErrors(C).length === 0, `no page errors (${[...h.pageErrors(A), ...h.pageErrors(C)].slice(0, 2).join(' | ')})`);
+	const gate = await gateHolds(B);
+	h.check(gate.gated, `the gate held on B's live peer link to the end (the real inbox's agentchat dropped: ${gate.dropped})`);
 	await h.finish(browser, [A, B, C]);
 });

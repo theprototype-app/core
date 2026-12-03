@@ -21,8 +21,7 @@ const TPSCENE = CANDIDATES.find((p) => fs.existsSync(p));
 
 h.run(async () => {
 	if (!TPSCENE) {
-		console.log('SKIP: no escape-room scene.tpscene (set ESCAPE_TPSCENE)');
-		return;
+		h.fixtureMissing('escape-room scene.tpscene (set ESCAPE_TPSCENE)');
 	}
 	const browser = await h.launch({ args: h.GPU_ARGS });
 	const A = await h.setupPage(browser, 'A', { context: { viewport: { width: 1280, height: 720 } } });
@@ -213,9 +212,9 @@ h.run(async () => {
 	const edited = (await codeNow()).replace('const CODE = [3, 7, 1];', 'const CODE = [1, 1, 1];');
 	const paneId = await page.evaluate(() => { let v; window.__tp.test.v1.codeWorkspace.activeCodeTab.subscribe((x) => (v = x))(); return v; });
 	await page.locator(`[data-pane="${paneId}"] .cm-content`).click();
-	await page.keyboard.press('Control+A');
+	await page.keyboard.press('ControlOrMeta+A');
 	await page.keyboard.insertText(edited);
-	await page.keyboard.press('Control+S');
+	await page.keyboard.press('ControlOrMeta+S');
 	await h.eventually(codeNow, (c) => /const CODE = \[1, 1, 1\];/.test(c), 'Ctrl+S saved the code onto the node (the dial code is 1 · 1 · 1)', 6000);
 	await page.locator('#code-ws-close:visible, [data-dock-tab-close="code"]:visible').first().click().catch(() => {});
 	await h.eventually(() => page.evaluate((id) => window.__tp.test.v1.behaviours.behavioursDebug().status[id]?.status, rid), (st) => st === 'running', 'the edited rules reloaded and run', 8000);

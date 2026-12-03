@@ -1,4 +1,5 @@
 <script>
+	import { keyLabel, keyText } from '$lib/keyLabel.js'; // mac-shortcut-labels: Cmd / Option on a Mac
 	import { behavioursModule } from '$lib/behaviours/load.js'; // 102-boot-diet
 	import { onLayoutRestore, storedPanelLayout } from '$lib/uiLayoutsCore';
 	// 36-code (plan 75.2) — THE CODE WORKSPACE: a notebook of sources, docked as the bottom
@@ -57,6 +58,8 @@
 		dirtyTabs,
 		saveAllCodeTabs,
 		discardAllCodeTabs,
+		codeCloseAsk,
+		hostCodeCloseAsk,
 		currentProjectTree,
 		sharedKeyOfTab
 	} from '$lib/codeWorkspace';
@@ -471,6 +474,21 @@
 	// 40 F8: a docked workspace closes from its TAB's ✕ — which takes this same path, so the
 	// unsaved-tabs question still comes first
 	onMount(() => (popped ? undefined : registerDockCloser('code', requestCloseWorkspace)));
+	// card 141.9904: the same question when something else is about to close this window (Windows > Layouts);
+	// the asker closes it on a yes, Cancel leaves everything as it was
+	onMount(hostCodeCloseAsk);
+	$effect(() => {
+		if (!$codeCloseAsk) return;
+		closeFailed = 0;
+		confirmCloseAll = true;
+	});
+	/** the dialog's answer: to the outside asker when there is one, else the ✕'s own close @param {boolean} ok */
+	function answerClose(ok) {
+		confirmCloseAll = false;
+		const ask = $codeCloseAsk;
+		if (ask) ask.resolve(ok);
+		else if (ok) codeWorkspaceClose.set(true);
+	}
 	async function closeSavingAll() {
 		const failed = await saveAllCodeTabs();
 		if (failed.length) {
@@ -479,13 +497,11 @@
 			activeCodeTab.set(failed[0]);
 			return;
 		}
-		confirmCloseAll = false;
-		codeWorkspaceClose.set(true);
+		answerClose(true);
 	}
 	function closeDiscarding() {
 		discardAllCodeTabs();
-		confirmCloseAll = false;
-		codeWorkspaceClose.set(true);
+		answerClose(true);
 	}
 
 	// ------------------------------------------------------------- the tab strip (36-fb-code F8)
@@ -576,7 +592,7 @@
 				data-kind={tab.kind}
 				data-dirty={dirty}
 				data-error={bad}
-				title={tab.title + ' — ' + kindLabel(tab) + (tab.readOnly ? '' : ' · Ctrl+S saves') + ' · drag to reorder'}
+				title={tab.title + ' — ' + kindLabel(tab) + (tab.readOnly ? '' : keyLabel(' · Ctrl+S saves')) + ' · drag to reorder'}
 				onclick={() => activeCodeTab.set(tab.id)}
 				onkeydown={(e) => e.key === 'Enter' && activeCodeTab.set(tab.id)}
 				onauxclick={(e) => e.button === 1 && requestClose(tab.id)}
@@ -628,12 +644,12 @@
 					{/if}
 				{/if}
 				{#if active.kind === 'node' || active.kind === 'behaviour'}
-					<label class="code-live" title="Apply inline node edits as you type (otherwise Ctrl+S)"><input id="code-ws-live" type="checkbox" class="tp-check" bind:checked={$codeApplyLive} />Live</label>
+					<label class="code-live" title={keyLabel('Apply inline node edits as you type (otherwise Ctrl+S)')}><input id="code-ws-live" type="checkbox" class="tp-check" bind:checked={$codeApplyLive} />Live</label>
 				{/if}
 				{#if active.stale || isDirty(active)}
 					<button id="code-ws-reload" class="ui-button-quiet" title={activeShared ? 'Throw away the unsaved edits — everyone\'s in this shared file — and show the source as it is now' : 'Throw away your edits and show the source as it is now'} onclick={() => reloadCodeTab(active.id)}><Icon name="rotate-ccw" size={16} aria-hidden="true" />Revert</button>
 				{/if}
-				<button id="code-ws-save" class="ui-button-quiet" class:code-save-armed={isDirty(active)} title={active.kind === 'graph' ? (active.format === 'text' ? 'Apply the flow code to the graph (Ctrl+S)' : 'Apply the JSON to the graph (Ctrl+S)') : 'Save and reload what runs it (Ctrl+S)'} onclick={save}><Icon name="save" size={16} aria-hidden="true" />{active.kind === 'graph' ? 'Apply' : 'Save'}</button>
+				<button id="code-ws-save" class="ui-button-quiet" class:code-save-armed={isDirty(active)} title={active.kind === 'graph' ? (active.format === 'text' ? keyLabel('Apply the flow code to the graph (Ctrl+S)') : keyLabel('Apply the JSON to the graph (Ctrl+S)')) : keyLabel('Save and reload what runs it (Ctrl+S)')} onclick={save}><Icon name="save" size={16} aria-hidden="true" />{active.kind === 'graph' ? 'Apply' : 'Save'}</button>
 			{/if}
 		</div>
 	{/if}
@@ -723,7 +739,7 @@
 			</div>
 		{/each}
 		{#if !tabs.length}
-			<p class="code-muted p-4">No open sources. Pick one in Project (Ctrl+B), "Edit code" or double-click a code node, double-click a .js file in the Explorer, or open the graph as JSON with "Graph JSON".</p>
+			<p class="code-muted p-4">No open sources. Pick one in Project ({keyText('Ctrl+B')}), "Edit code" or double-click a code node, double-click a .js file in the Explorer, or open the graph as JSON with "Graph JSON".</p>
 		{/if}
 		{#if confirmClose}
 			<div id="code-ws-confirm" class="absolute inset-0 z-10 flex items-center justify-center bg-scrim">
@@ -759,7 +775,7 @@
 		{#if quick}
 			<CodeQuickPick
 				id={quick.mode === 'files' ? 'code-ws-quick-open' : 'code-ws-quick-symbol'}
-				placeholder={quick.mode === 'files' ? 'Open a script by name (Ctrl+P)…' : 'Go to a symbol in ' + (active?.title ?? 'this file') + ' (Ctrl+Shift+O)…'}
+				placeholder={quick.mode === 'files' ? keyLabel('Open a script by name (Ctrl+P)…') : 'Go to a symbol in ' + (active?.title ?? 'this file') + keyLabel(' (Ctrl+Shift+O)…')}
 				items={quick.items}
 				onPick={pickQuick}
 				onClose={() => (quick = null)}
@@ -774,7 +790,7 @@
 					</ul>
 					{#if closeFailed}<p class="code-bad mb-3 text-xs">{closeFailed} could not be saved — their code has an error (shown in the editor). Fix it, or close without saving.</p>{/if}
 					<div class="flex justify-end gap-2">
-						<button id="code-ws-confirm-all-cancel" class="ui-button-quiet" onclick={() => (confirmCloseAll = false)}>Cancel</button>
+						<button id="code-ws-confirm-all-cancel" class="ui-button-quiet" onclick={() => answerClose(false)}>Cancel</button>
 						<button id="code-ws-confirm-all-discard" class="ui-button-quiet code-bad" onclick={closeDiscarding}>Don't save</button>
 						<button id="code-ws-confirm-all-save" class="ui-button-quiet code-save-armed" onclick={closeSavingAll}>Save all</button>
 					</div>

@@ -126,12 +126,12 @@ h.run(async () => {
 	// the toast a person sees: the words are also in the screen-reader live region (.sr-only), and a bare
 	// getByText matched both, so isVisible() threw (strict mode) and the row read false while the ask was up
 	await h.eventually(
-		() => A.page.locator('.tp-toast-text', { hasText: /Share your 2 objects/ }).first().isVisible().catch(() => false),
+		() => h.toastShown(A.page, /Share your 2 objects/),
 		(v) => v === true,
 		'A is asked about its 2 objects'
 	);
 	await h.eventually(
-		() => B.page.locator('.tp-toast-text', { hasText: /Share your 1 object\b/ }).first().isVisible().catch(() => false),
+		() => h.toastShown(B.page, /Share your 1 object\b/),
 		(v) => v === true,
 		'B is asked about its 1 object'
 	);
@@ -140,6 +140,8 @@ h.run(async () => {
 	// Row 5 with no name on either side. The person is being asked to merge without being
 	// told the fact that decides it (an unsaved scene is not a room), and without being
 	// told that the ask is now what is holding both directions.
+	// a6f3cd77 (rooms, v1.8.0) corrected the first sentence: an unsaved scene is no longer
+	// "one shared room" but the SESSION'S own world, which you are standing in with them.
 	const ask = (await askOn(B)) ?? { text: '', labels: [] };
 	h.check(
 		// R22 round 36 corrected the first sentence (sessions.js: an unsaved scene is the SESSION'S world, not "one

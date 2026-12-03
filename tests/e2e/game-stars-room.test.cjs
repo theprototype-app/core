@@ -31,8 +31,7 @@ const TPSCENE =
 
 h.run(async () => {
 	if (!TPSCENE || !fs.existsSync(TPSCENE)) {
-		console.log('SKIP: no games/stars-room/scene.tpscene in a sibling scenes checkout and no STARS_ROOM_TPSCENE');
-		return;
+		h.fixtureMissing('games/stars-room/scene.tpscene in a sibling scenes checkout and no STARS_ROOM_TPSCENE');
 	}
 	const browser = await h.launch({ args: h.GPU_ARGS });
 	{
@@ -399,7 +398,7 @@ h.run(async () => {
 		// the floating stars are knockable bodies, not walls: a line through them must not refuse
 		h.check(tv.across === 'ok', `31 S1: ...and across the room, past floating stars, lands too (${tv.across})`);
 	}
-	else console.log('SKIP 31 S1 verdict: no vrControls.teleportVerdict (31-vr-core not merged)');
+	else h.check(false, '31 S1: vrControls.teleportVerdict is there (31-vr-core is merged)');
 	const rowOf = (id) => p31.rows.find((r) => r[0] === id);
 	h.check(JSON.stringify(rowOf('stars-point-grab')) === JSON.stringify(['stars-point-grab', 'Point to move stars', 'toggle', true]), `31 S2: "Point to move stars" is a game setting, on by default (${JSON.stringify(rowOf('stars-point-grab'))})`);
 	h.check(JSON.stringify(rowOf('stars-clap')) === JSON.stringify(['stars-clap', 'Make stars with a clap', 'toggle', true]), `31 S3: "Make stars with a clap" is a game setting, on by default (${JSON.stringify(rowOf('stars-clap'))})`);

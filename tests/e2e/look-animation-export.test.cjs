@@ -256,7 +256,7 @@ h.run(async () => {
 			);
 		});
 	}, file.base64);
-	if (loaded.skipped) console.log('SKIP 5: no direct module import on this build');
+	if (loaded.skipped) h.sectionNotRun('5 the /node_modules GLTFLoader import', 'dev', 'a built app serves no /node_modules');
 	else {
 		h.check(!loaded.error, '5.1 GLTFLoader opens the file: ' + JSON.stringify(loaded));
 		h.check(loaded.clips?.some(([, tracks]) => tracks > 0), '5.2 ...and keeps the movement');

@@ -28,6 +28,9 @@
     // THREE children/userData aren't reactive — re-derive on each objectsGroup poke
     const kids = $derived.by(() => { void $objectsGroup; return (element?.children ?? []).filter((/** @type {any} */ c) => !c.userData?.archPart); }); // 37 R3: a door's leaf is not a row
     const isLocal = $derived.by(() => { void $objectsGroup; return !!element?.userData?.__localOnly; });
+    // mac-ui-leads-1: `visible` is a plain three.js field, so the row keys its hidden state off the one
+    // signal every visibility path bumps (own eye, a peer, a flow effect, undo) -- see visibilityRevision
+    const isHidden = $derived.by(() => { void $visibilityRevision; return element?.visible === false; });
     // 102b-arrange: the layer this row is on (a colour dot; absent = no layer, the row is unchanged)
     const layerRow = $derived.by(() => {
         void $objectsGroup;
@@ -43,7 +46,7 @@
     });
     import { toggleExpand, objectContextMenu, renamingObject, expandedObjects } from '../../stores/appStore';
     import { withExpanded } from '$lib/objectListNav';
-    import { objectsGroup, TControls, selectedObject, selectedObjects, lockedObjects } from '../../stores/sceneStore';
+    import { objectsGroup, TControls, selectedObject, selectedObjects, lockedObjects, visibilityRevision } from '../../stores/sceneStore';
     import { sceneCommand } from '$lib/commandsHandler.svelte';
     import { scenePhysicsState_ } from '$lib/scenePhysics';
     import { selectObject, renameObject, toggleObjectVisibility, dragUuidsFor, moveObjectsToParent } from '$lib/objectActions';
@@ -92,7 +95,7 @@
     const rowLabel = $derived.by(() => {
         void $objectsGroup;
         const parts = [objectName(element), objectTypeLabel(element)];
-        if (element.visible === false) parts.push('hidden');
+        if (isHidden) parts.push('hidden');
         if (isLocal) parts.push('local only');
         if (lockEntry) parts.push('held by ' + nameOf(lockEntry[0]));
         else if (heldMine) parts.push('held by me');
@@ -320,7 +323,7 @@
 
             <!-- 171: a persistent hidden marker so hidden rows read at a glance
                  (the eye toggle only shows on hover) -->
-            {#if element.visible === false}
+            {#if isHidden}
                 <Icon name="eye-off" size={16} class="hidden-marker obj-ico shrink-0 text-center text-[10px]" aria-hidden="true" title="Hidden" />
             {/if}
 
@@ -339,7 +342,7 @@
             {:else}
                 <p
                     class={'row-name min-w-0 flex-1 overflow-hidden text-ellipsis whitespace-nowrap text-left ' +
-                        (element.visible === false ? 'italic opacity-50' : '')}
+                        (isHidden ? 'italic opacity-50' : '')}
                     title="Double-click to rename"
                     ondblclick={() => { if (!lockEntry) $renamingObject = element.uuid; }}
                 >
@@ -367,10 +370,10 @@
                 <span class="row-actions hidden shrink-0 items-center gap-1.5 pr-1 group-hover/row:flex">
                     <button
                         class="obj-act"
-                        title={element.visible === false ? 'Show' : 'Hide'}
+                        title={isHidden ? 'Show' : 'Hide'}
                         onclick={(e) => { e.stopPropagation(); toggleObjectVisibility(element.uuid); }}
                     >
-                        {#if element.visible === false}<Icon name="eye-off" size={16} aria-hidden="true" />{:else}<Icon name="eye" size={16} aria-hidden="true" />{/if}
+                        {#if isHidden}<Icon name="eye-off" size={16} aria-hidden="true" />{:else}<Icon name="eye" size={16} aria-hidden="true" />{/if}
                     </button>
                     <button class="configure obj-act" title="Properties" onclick={(e) => { e.stopPropagation(); configure(element); }}><Icon name="settings" size={16} aria-hidden="true" /></button>
                     {#if isLocal && !isViewer()}

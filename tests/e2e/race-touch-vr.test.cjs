@@ -18,15 +18,16 @@ const h = require('./helpers.cjs');
 const xr = require('./fakeXR.cjs');
 const fs = require('fs');
 const path = require('path');
+const os = require('os');
 
 const CANDIDATES = [
 	process.env.RACE_TPSCENE,
 	path.resolve(__dirname, '../../../scenes/games/race/scene.tpscene'),
 	path.resolve(__dirname, '../../../scenes-lane-36-int-125/games/race/scene.tpscene'),
-	'/home/deck/.code/lanes-30/after-36/36-backlog-21c/scenes/games/race/scene.tpscene'
+	path.join(os.homedir(), '.code/lanes-30/after-36/36-backlog-21c/scenes/games/race/scene.tpscene')
 ].filter(Boolean);
 const TPSCENE = CANDIDATES.find((p) => fs.existsSync(p));
-const SHOTS = process.env.RACE_SHOTS ?? '/home/deck/.code/lanes-30/after-37/37-slipped';
+const SHOTS = process.env.RACE_SHOTS ?? path.join(os.homedir(), '.code/lanes-30/after-37/37-slipped');
 const shoot = async (page, name) => {
 	if (!SHOTS) return;
 	try {
@@ -96,8 +97,7 @@ async function startRace(page) {
 
 h.run(async () => {
 	if (!TPSCENE) {
-		console.log('SKIP: no authored games/race/scene.tpscene (set RACE_TPSCENE)');
-		return;
+		h.fixtureMissing('authored games/race/scene.tpscene (set RACE_TPSCENE)');
 	}
 	console.log('scene:', TPSCENE);
 	const browser = await h.launch({ args: h.GPU_ARGS });
@@ -114,7 +114,9 @@ h.run(async () => {
 	const page = P.page;
 	const cdp = await page.context().newCDPSession(page);
 	await loadScene(page, TPSCENE);
-	await page.locator('#play-button').click();
+	// 02c99a5e (38-mobile R9): under 640px the phone shell hides the desktop toolbar (#controls-pill, phone.css)
+	// and its bottom bar carries Play (#ps-play, the same requestPlay); this page is the folded N6, so it taps that
+	await page.locator('#ps-play').tap();
 	await h.eventually(() => page.evaluate(() => { let v; window.__tp.test.v1.physics.simulating.subscribe((x) => (v = x))(); return !!v; }), (v) => v, 'Play starts the simulation (simOnPlay)', 15000);
 	let spec = await specOf(page);
 	h.check(!spec.ids.includes('gas'), `premise: on foot there are no pedals (${JSON.stringify(spec)})`);

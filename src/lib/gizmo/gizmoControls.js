@@ -24,7 +24,7 @@ const base = /** @type {any} */ (TransformControls.prototype);
 /** targets whose tools restrict the gizmo (one axis set, one mode): they keep three's own face */
 function plainTarget(/** @type {any} */ object) {
 	const ud = object?.userData;
-	return !!object && !ud?.isScatterProxy && !ud?.isSplineProxy && !ud?.isLodLevelProxy;
+	return !!object && !ud?.isScatterProxy && !ud?.isSplineProxy && !ud?.isLodLevelProxy && !ud?.isUnderlayProxy;
 }
 
 /** the face-driving methods, called with the gizmo as `this` @type {Record<string, (this: any, ...args: any[]) => any>} */

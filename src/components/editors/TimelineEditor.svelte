@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { keyLabel } from '$lib/keyLabel.js'; // mac-shortcut-labels: Cmd / Option on a Mac
+	import { ownMenu } from '$lib/ui/ownMenu.js';
 	// 48 S1 — THE TIMELINE: a cutscene sequencer, the 7th FLOW_FAMILY dock tab.
 	//
 	// A sequence is SCENE DATA (sequences.js: saved, replicated, undoable); this editor is
@@ -890,7 +892,7 @@
 		<div class="tl-seq-list" role="listbox" aria-label="Sequences">
 			{#each list as s (s.id)}
 				<!-- svelte-ignore a11y_no_static_element_interactions -->
-				<div class="tl-seq-row" class:tl-seq-active={s.id === seqId} data-seq-row={s.id} oncontextmenu={(e) => seqMenu(e, s.id)}>
+				<div class="tl-seq-row" class:tl-seq-active={s.id === seqId} data-seq-row={s.id} use:ownMenu={(e) => seqMenu(e, s.id)}>
 					{#if renamingSeq === s.id}
 						<!-- svelte-ignore a11y_autofocus -->
 						<input
@@ -965,7 +967,7 @@
 			variant="ghost"
 			icon="magnet"
 			pressed={snapOn}
-			title={snapOn ? 'Snapping on (Alt drags freely)' : 'Snapping off'}
+			title={snapOn ? keyLabel('Snapping on (Alt drags freely)') : 'Snapping off'}
 			id="timeline-snap"
 			onclick={() => setSnap(!snapOn)}
 		/>

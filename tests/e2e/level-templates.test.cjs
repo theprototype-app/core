@@ -13,7 +13,7 @@
 // The staged scenes are served to the Templates modal by page.route (the templates-modal
 // suite's idiom) from LEVELS_DIR (default: the lane's staging folder), and the kits — until
 // the pack PRs are merged and format-1 is retagged — from PACKS_DIR when the build's own
-// PACKS_BASE is the CDN. SKIPS (never fails) when LEVELS_DIR has no index.
+// PACKS_BASE is the CDN. is RED (FIXTURE MISSING, rc 2) when LEVELS_DIR has no index.
 //
 //   APP_URL=https://theprototype.app:5255/ node tests/e2e/level-templates.test.cjs
 //   LEVELS=castle-courtyard  (a subset)
@@ -21,9 +21,10 @@
 const fs = require('fs');
 const path = require('path');
 const h = require('./helpers.cjs');
+const os = require('os');
 
-const LEVELS_DIR = process.env.LEVELS_DIR || '/home/deck/.code/theprototype-app/cloud-lane-30-staging/30c-levels';
-const PACKS_DIR = process.env.PACKS_DIR || '/home/deck/.code/lanes-30/levels-packs';
+const LEVELS_DIR = process.env.LEVELS_DIR || path.join(os.homedir(), '.code/theprototype-app/cloud-lane-30-staging/30c-levels');
+const PACKS_DIR = process.env.PACKS_DIR || path.join(os.homedir(), '.code/lanes-30/levels-packs');
 const ONLY = (process.env.LEVELS || '').split(',').filter(Boolean);
 
 // what each level is walked through: [label, start {x, z, yaw}, key, ms, predicate(end), detail]
@@ -102,9 +103,7 @@ async function frameLight(page) {
 h.run(async () => {
 	const indexFile = path.join(LEVELS_DIR, 'index.json');
 	if (!fs.existsSync(indexFile)) {
-		console.log('SKIP no staged levels at ' + LEVELS_DIR + ' (author them: see the handover)');
-		console.log('ALL PASS');
-		return;
+		h.fixtureMissing('staged levels at ' + LEVELS_DIR + ' (author them: see the handover)');
 	}
 	const index = JSON.parse(fs.readFileSync(indexFile, 'utf8'));
 	const levels = (index.templates ?? []).filter((t) => WALKS[t.slug] && (!ONLY.length || ONLY.includes(t.slug)));
@@ -233,7 +232,7 @@ h.run(async () => {
 		// 3. the frame reads, and no quarter is a void ----------------------------------
 		await page.waitForTimeout(800);
 		const light = await frameLight(page);
-		await page.screenshot({ path: `/home/deck/.code/lanes-30/after-30c/30c-level-design/play-${level.slug}.png` });
+		await page.screenshot({ path: `${os.homedir()}/.code/lanes-30/after-30c/30c-level-design/play-${level.slug}.png` });
 		h.check(light.centre >= 0.25, `${level.title}: the play frame reads — centre luminance ${light.centre.toFixed(3)} >= 0.25`);
 		h.check(light.darkest >= 0.08, `${level.title}: no black quarter (darkest quadrant ${light.darkest.toFixed(3)}; ${light.quads.map((q) => q.toFixed(2))})`);
 

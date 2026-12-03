@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { keyLabel } from '$lib/keyLabel.js'; // mac-shortcut-labels: Cmd / Option on a Mac
 	// showhide-v8 (owner 2026-11-09, "Handle icons") — THE VIEWPORT SIDEBAR HANDLES ($lib/sidebarHandles): one slim
 	// tab per screen edge that opens / closes that side's column. The glyph is the "Notch" (the screen edge with a
 	// bump toward where the column comes from), hugging the screen edge on BOTH sides (the right one mirrored).
@@ -267,7 +268,7 @@
 	}
 
 	function keyOf(side: Side) {
-		return bindingOf(side === 'left' ? 'panels.sidebar-left' : 'panels.sidebar-right') ?? '';
+		return keyLabel(bindingOf(side === 'left' ? 'panels.sidebar-left' : 'panels.sidebar-right') ?? '');
 	}
 	function titleOf(side: Side) {
 		const open = $sidebarVisible[side];

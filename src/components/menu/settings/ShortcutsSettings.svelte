@@ -16,6 +16,7 @@
 	import { shortcuts, comboOf, isRebindable, rebindShortcut, resetShortcut, setOverride, setShortcutCapture, nonLatinLayoutSeen, keymapPreset, presetDefaultOf } from '$lib/shortcuts';
 	import { flyWithWasd } from '$lib/flyPrefs'; // 103 H5: the grid re-keys on it
 	import { scopeLabel } from '$lib/keyScope';
+	import { keyLabel, keyHint } from '$lib/keyLabel.js'; // mac-shortcut-labels: Cmd / Option on a Mac
 	import { settingsResetTick } from '$lib/settings/resetCategory.js';
 
 	/** later phases register shortcuts at runtime: read the groups when the page opens */
@@ -145,7 +146,7 @@
 									<button
 										type="button"
 										class="shortcut-reset sc-reset"
-										title={'Reset to ' + (presetDefaultOf(shortcut.id) || 'no key')}
+										title={'Reset to ' + (keyLabel(presetDefaultOf(shortcut.id)) || 'no key')}
 										aria-label={'Reset ' + shortcut.label + ' to ' + (presetDefaultOf(shortcut.id) || 'no key')}
 										onclick={() => resetOne(shortcut.id)}><Icon name="rotate-ccw" size={16} strokeWidth={1.75} /></button
 									>
@@ -156,18 +157,19 @@
 									class:sc-capturing={capturingId === shortcut.id}
 									title="Click to rebind"
 									aria-label={'Rebind ' + shortcut.label}
-									onclick={() => startCapture(shortcut.id)}>{capturingId === shortcut.id ? 'Press keys… Esc cancels' : shortcut.keys || 'Not set'}</button
+									onclick={() => startCapture(shortcut.id)}
+									{@attach keyHint(capturingId === shortcut.id ? 'Press keys… Esc cancels' : keyLabel(shortcut.keys) || 'Not set')}></button
 								>
 							{:else}
 								<span class="sc-locked" title={shortcut.fixedReason || 'listed for reference'}>
-									<kbd class="sc-keys sc-keys-locked">{shortcut.keys}</kbd>
+									<kbd class="sc-keys sc-keys-locked" {@attach keyHint(keyLabel(shortcut.keys))}></kbd>
 									<Icon name="lock" size={16} strokeWidth={1.75} />
 								</span>
 							{/if}
 							{#snippet extra()}
 								{#if conflict && conflict.id === shortcut.id}
 									<div class="shortcut-conflict sc-conflict" role="alert">
-										<span><kbd>{conflict.keys}</kbd> is bound to {conflict.other.label}.</span>
+										<span><kbd {@attach keyHint(keyLabel(conflict.keys))}></kbd> is bound to {conflict.other.label}.</span>
 										<button type="button" class="shortcut-swap sc-btn" onclick={swapConflict}>Swap</button>
 										<button type="button" class="shortcut-cancel sc-btn" onclick={() => (conflict = null)}>Cancel</button>
 									</div>

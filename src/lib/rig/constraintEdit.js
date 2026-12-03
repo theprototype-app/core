@@ -100,7 +100,7 @@ export function addConstraint(uuid, kind, fields = {}) {
 	const { parent, ...rest } = /** @type {any} */ (fields);
 	let c = normalizeConstraint({ ...base, ...rest, id: base.id, kind });
 	if (!c) return null;
-	if (kind === 'copy' && parent && c.target) c = withOffset(uuid, c) ?? c;
+	if ((kind === 'copy' || kind === 'follow') && parent && c.target) c = withOffset(uuid, c) ?? c;
 	const stored = setConstraintsFor(uuid, [...list, c]);
 	return stored?.find((x) => x.id === c.id) ?? null;
 }
@@ -131,7 +131,7 @@ export function updateConstraint(uuid, id, patch) {
 /** "Parent" with the offset taken now (or cleared: a plain copy). @param {string} uuid @param {string} id @param {boolean} on */
 export function setParentOffset(uuid, id, on) {
 	const c = constraintsOf(uuid).find((x) => x.id === id);
-	if (!c || c.kind !== 'copy') return null;
+	if (!c || (c.kind !== 'copy' && c.kind !== 'follow')) return null; // 96 R6: a damped follow keeps an offset too
 	if (!on) return updateConstraint(uuid, id, { offset: null });
 	const withO = withOffset(uuid, { ...c, offset: null });
 	return withO ? updateConstraint(uuid, id, { offset: withO.offset }) : null;

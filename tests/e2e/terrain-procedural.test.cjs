@@ -510,28 +510,28 @@ h.run(async () => {
 	// undoes to what came before IT), and the sculpt is reached by walking FORWARD
 	// again. Exactly how changing a param on any vertex-edited primitive already
 	// behaves — and why the confirm text promises no one-key rescue.
-	await A.page.keyboard.press('Control+z');
+	await A.page.keyboard.press('ControlOrMeta+z');
 	await A.page.waitForTimeout(800);
 	const undoneOnce = await terrainInfo(A.page);
 	h.check(
 		undoneOnce.hash === regenerated.hash,
 		'the first undo pops the rebuild entry (same params in and out, so the shape does not move)'
 	);
-	await A.page.keyboard.press('Control+z');
+	await A.page.keyboard.press('ControlOrMeta+z');
 	await A.page.waitForTimeout(800);
 	const undoneTwice = await terrainInfo(A.page);
 	h.check(
 		undoneTwice.field === reseeded.field,
 		'the second undo pops the SCULPT, landing on the parametric surface that preceded it'
 	);
-	await A.page.keyboard.press('Control+y');
+	await A.page.keyboard.press('ControlOrMeta+y');
 	await A.page.waitForTimeout(800);
 	const redone = await terrainInfo(A.page);
 	h.check(
 		redone.field === sculpted.field,
 		'and the sculpt is still in the history — redo brings it back, so Regenerate loses nothing permanently'
 	);
-	await A.page.keyboard.press('Control+y');
+	await A.page.keyboard.press('ControlOrMeta+y');
 	await A.page.waitForTimeout(800);
 	const redoneTwice = await terrainInfo(A.page);
 	h.check(redoneTwice.field === regenerated.field, 'redo again returns to the regenerated terrain');

@@ -1,3 +1,4 @@
+import { keyLabel } from './keyLabel.js'; // mac-shortcut-labels: Cmd / Option on a Mac
 import {
 	flowGraphClose,
 	flowCodeClose,
@@ -63,7 +64,7 @@ export const DOCK_VIEWS = [
 	{ key: 'timeline', tooltip: 'Sequence cutscenes: camera shots, clips, audio and events' },
 	{ key: 'explorer', tooltip: 'Browse the asset library' },
 	{ key: 'profiler', tooltip: 'Record frame time and draw calls, and find what draws most' },
-	{ key: 'code', tooltip: 'Scripts, behaviours, flow code and graph JSON in tabs (Ctrl+S saves)' }
+	{ key: 'code', tooltip: keyLabel('Scripts, behaviours, flow code and graph JSON in tabs (Ctrl+S saves)') }
 ];
 
 /**

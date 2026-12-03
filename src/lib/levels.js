@@ -33,6 +33,7 @@ import { sessionNow } from './sessionClock'; // 25-E: stamps another peer compar
 // 36 F20: a hop claims its load before its awaits (a leaf: svelte/store only)
 import { claimLoad, isLive, endLoad } from './sceneLoader';
 import { showToast, showInfoToast, dismissToastById, peers } from '../stores/appStore';
+import { TOO_LARGE_TOAST } from './sessionSize.js'; // 141.2: the size toast, a leaf
 // R22 round 34: the adopt message names the peer who saved. `sessions.js` — which this
 // module already imports — imports lockControl too, so this closes no new edge.
 import { nameOf } from './lockControl';
@@ -583,7 +584,18 @@ export async function saveSceneAsLevel(name, folderId = null, opts = {}) {
 	noteLocalObjectsExcluded(excluded);
 	delete payload.workspace;
 	// 56 C10: the scene's OWN file keeps every chat (a download of it later is a door and filters)
-	const bytes = await exportSessionZip(payload, { assets: true, packs: false, flow: true, chats: 'all' });
+	/** @type {Awaited<ReturnType<typeof exportSessionZip>>} */
+	let bytes;
+	try {
+		bytes = await exportSessionZip(payload, { assets: true, packs: false, flow: true, chats: 'all' });
+	} catch (e) {
+		// 141.2: a scene past V8's string limit (~512 MB of JSON) throws a RangeError while the
+		// zip stringifies it. Too long to write IS too large: the same toast as every session
+		// save, null (not saved), and nothing written or replaced. Any other fault still throws.
+		if (!(e instanceof RangeError)) throw e;
+		showToast(TOO_LARGE_TOAST);
+		return null;
+	}
 	const item = await addItemFromBytes(
 		bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength),
 		levelFileName(payload.name),

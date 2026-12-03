@@ -148,7 +148,7 @@ h.run(async () => {
 
 	// ---- 3. M8 on the sidebar "+": Ctrl / Shift keep the menu up ------------------------------------
 	await clickAt(page, '#sidebar-add-right');
-	await clickRow(page, 'Statistics', 'Control');
+	await clickRow(page, 'Statistics', 'ControlOrMeta');
 	h.check(await menuOpen(page), '3.1 Ctrl-click on Statistics keeps the menu open');
 	rows = await menuRows(page);
 	const st = rows.find((x) => x.title === 'Statistics');
@@ -175,20 +175,20 @@ h.run(async () => {
 		};
 	});
 	h.check(reg.left === 'Ctrl+B' && reg.right === 'Ctrl+Alt+B' && !reg.cl && !reg.cr, `4.0 registry rows Ctrl+B / Ctrl+Alt+B, no conflict for either (${JSON.stringify(reg)})`);
-	await press(page, 'Control+Alt+KeyB');
+	await press(page, 'ControlOrMeta+Alt+KeyB');
 	r = await side(page, 'right');
 	const hiddenState = await S(page, () => ({ stats: document.querySelector('#stats-window')?.hasAttribute('data-sidebar-hidden'), open: (() => { let v; window.__tp.test.v1.sceneBudget.statsOpen.subscribe((x) => (v = x))(); return v; })() }));
 	h.check(!r.strip && hiddenState.stats && hiddenState.open, `4.1 Ctrl+Alt+B hides the right sidebar — no strip, its windows hidden but still open (${JSON.stringify({ strip: r.strip, ...hiddenState })})`);
-	await press(page, 'Control+Alt+KeyB');
+	await press(page, 'ControlOrMeta+Alt+KeyB');
 	r = await side(page, 'right');
 	h.check(r.strip && r.tabs.length >= 4, `4.2 ...again brings it back with its tabs (${r.tabs.join(',')})`);
 	let l = await side(page, 'left');
 	h.check(!l.strip, `4.3 premise: no left sidebar (${JSON.stringify(l)})`);
-	await press(page, 'Control+KeyB');
+	await press(page, 'ControlOrMeta+KeyB');
 	l = await side(page, 'left');
 	h.check(l.strip && l.plus && l.tabs.length === 0 && l.empty === 'Press + or drag a tab here', `4.4 Ctrl+B opens the EMPTY left sidebar with its "+" (${JSON.stringify(l)})`);
 	await page.screenshot({ path: OUT + '/m7-ctrl-b-left.png' });
-	await press(page, 'Control+KeyB');
+	await press(page, 'ControlOrMeta+KeyB');
 	l = await side(page, 'left');
 	h.check(!l.strip, `4.5 Ctrl+B again hides it (${JSON.stringify(l)})`);
 	// Settings ▸ Shortcuts: both rows; rebind left to Ctrl+; through the real capture (Ctrl+[ is the shapes' Send backward
@@ -204,24 +204,24 @@ h.run(async () => {
 	if (rowsSet[0]) {
 		await page.click('[data-shortcut="panels.sidebar-left"] .shortcut-keys');
 		await page.waitForTimeout(250);
-		await page.keyboard.press('Control+Semicolon');
+		await page.keyboard.press('ControlOrMeta+Semicolon');
 		await page.waitForTimeout(400);
 	}
 	const rebound = await S(page, () => window.__tp.test.v1.shortcutsRegistry.shortcuts.find((x) => x.id === 'panels.sidebar-left')?.keys);
 	await S(page, () => window.__tp.test.v1.settingsOpen.set(false));
 	await page.waitForTimeout(500);
 	h.check(rebound === 'Ctrl+;', `4.7 rebound to Ctrl+; through the Settings capture (${rebound})`);
-	await press(page, 'Control+Semicolon');
+	await press(page, 'ControlOrMeta+Semicolon');
 	l = await side(page, 'left');
 	const viaOld = l.strip;
-	await press(page, 'Control+Semicolon');
-	await press(page, 'Control+KeyB');
+	await press(page, 'ControlOrMeta+Semicolon');
+	await press(page, 'ControlOrMeta+KeyB');
 	l = await side(page, 'left');
 	h.check(viaOld && !l.strip, `4.8 ...Ctrl+; now toggles the left sidebar and Ctrl+B no longer does (${viaOld} / ${l.strip})`);
 	await S(page, () => window.__tp.test.v1.shortcutsRegistry.resetShortcut('panels.sidebar-left'));
 
 	// ---- 5. a floating window dragged over the EMPTY left column joins it ----------------------------
-	await press(page, 'Control+KeyB');
+	await press(page, 'ControlOrMeta+KeyB');
 	await S(page, () => window.__tp.test.v1.flowGraphClose.set(false));
 	await page.waitForTimeout(1300);
 	const head = await S(page, () => {
@@ -255,7 +255,7 @@ h.run(async () => {
 	const empty = await read(page, 'bottomDock.dockEmptyShown');
 	h.check(empty === true, '6.0 premise: the empty dock');
 	await clickAt(page, '#phone-dock #dock-add-view');
-	await clickRow(page, 'Timeline', 'Control');
+	await clickRow(page, 'Timeline', 'ControlOrMeta');
 	h.check(await menuOpen(page), '6.1 Ctrl-click on Timeline keeps the dock menu open — even though the empty dock it was opened from has gone');
 	await clickRow(page, 'Animation', 'Shift');
 	h.check(await menuOpen(page), '6.2 Shift-click on Animation keeps it open');
@@ -274,7 +274,7 @@ h.run(async () => {
 	await page.waitForTimeout(400);
 	await page.keyboard.type('shader');
 	await page.waitForTimeout(250);
-	await page.keyboard.press('Control+Enter');
+	await page.keyboard.press('ControlOrMeta+Enter');
 	await page.waitForTimeout(900);
 	const kb = { open: await menuOpen(page), docked: ((await read(page, 'bottomDock.dockTabs')) ?? []).map((t) => t.key) };
 	h.check(kb.open && kb.docked.includes('shader'), `6.5 Ctrl+Enter picks the Shader editor and keeps the menu up (${JSON.stringify(kb)})`);

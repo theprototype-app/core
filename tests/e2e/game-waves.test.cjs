@@ -153,14 +153,12 @@ const hpOf = async (page, uuid) => (await healthSnap(page)).find((s) => s.uuid =
 h.run(async () => {
 	const scene = await sceneBytes();
 	if (!scene) {
-		console.log('SKIP: games/waves/scene.tpscene unreachable (feed ' + SCENES_BASE + ', no WAVES_TPSCENE, no sibling scenes checkout)');
-		return;
+		h.fixtureMissing('games/waves/scene.tpscene unreachable (feed ' + SCENES_BASE + ', no WAVES_TPSCENE, no sibling scenes checkout)');
 	}
 	const healthZip = await zipBytes('health', 'HEALTH_ZIP');
 	const wavesZip = await zipBytes('waves', 'WAVES_ZIP');
 	if (!healthZip || !wavesZip) {
-		console.log('SKIP: health.zip / waves.zip unreachable (no env override, no MODULES_REPO, no packed sibling checkout, CDN ' + MODULES_BASE + ')');
-		return;
+		h.fixtureMissing('health.zip / waves.zip unreachable (no env override, no MODULES_REPO, no packed sibling checkout, CDN ' + MODULES_BASE + ')');
 	}
 	console.log('  scene from ' + scene.from + ' (' + scene.bytes.length + ' bytes)');
 	console.log('  health from ' + healthZip.from + ' (' + healthZip.bytes.length + ' bytes), waves from ' + wavesZip.from + ' (' + wavesZip.bytes.length + ' bytes)');

@@ -232,11 +232,11 @@ h.run(async () => {
 	await A.page.locator('#image-editor-rotate-cw').click();
 	h.check(/48 × 64/.test((await sizeText(A)) ?? ''), 'rotate turns 64×48 into 48×64');
 	await A.page.locator('#image-editor-canvas-wrap').click({ position: { x: 5, y: 5 } });
-	await A.page.keyboard.press('Control+z');
+	await A.page.keyboard.press('ControlOrMeta+z');
 	h.check(/64 × 48/.test((await sizeText(A)) ?? ''), 'Ctrl+Z undoes it inside the editor');
-	await A.page.keyboard.press('Control+Shift+z');
+	await A.page.keyboard.press('ControlOrMeta+Shift+z');
 	h.check(/48 × 64/.test((await sizeText(A)) ?? ''), 'Ctrl+Shift+Z redoes it');
-	await A.page.keyboard.press('Control+z');
+	await A.page.keyboard.press('ControlOrMeta+z');
 	h.check((await sceneUndo()) === undoBefore, `the scene's undo stack is untouched (${undoBefore} → ${await sceneUndo()})`);
 	h.check(!!(await texOf(A, box2)).hasMap, 'and the scene is untouched — no box lost its texture');
 

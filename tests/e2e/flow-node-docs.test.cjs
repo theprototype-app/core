@@ -48,7 +48,7 @@ const catalogItems = () => catalogGroups(ROOT);
 
 	// ---- 2. the docs page covers every node with the SAME text ---------------
 	if (!fs.existsSync(path.join(DOCS, 'docs'))) {
-		console.log('SKIP: docs checkout not present at ' + DOCS);
+		check(false, 'FIXTURE MISSING 2: the docs checkout (DOCS_REPO or a sibling theprototype-docs) at ' + DOCS);
 	} else {
 		const page = fs.readFileSync(path.join(DOCS, 'docs', 'nodes.md'), 'utf8');
 		const missing = items.filter((it) => !page.includes('**' + it.label + '**'));

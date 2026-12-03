@@ -84,7 +84,10 @@ describe('crossSurfaces', () => {
 	});
 });
 
-describe('the solver (CPU worker form of the contract)', () => {
+// These run the real solver a fixed number of steps and assert on what the particles did: nothing here is
+// about time. ~1 s alone, but 4.3-5.4 s in a 6-copy parallel full run on the Mac, past vitest's default 5 s
+// timeout (the vmin test went red 5/30). The budget is for the work to finish, not a claim about its speed.
+describe('the solver (CPU worker form of the contract)', { timeout: 60_000 }, () => {
 	const size = [0.8, 1, 0.6];
 	const G = { gravity: [0, -9.81, 0], viscosity: 0.05, surfaceTension: 0.5 };
 	/** an empty tank with a pour from near the top */

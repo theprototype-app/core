@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { keyLabel } from '$lib/keyLabel.js'; // mac-shortcut-labels: Cmd / Option on a Mac
 	import Icon from '../ui/Icon.svelte';
 	import { roving, SEG_ROW } from '$lib/keyboardNav'; // mac-keyboard-path-2: a tp-seg pill row is one tab stop
 	import { untrack } from 'svelte';
@@ -844,6 +845,9 @@
 		use:dragWindow={{
 			key: first ? 'imagePreviewWin' : 'imagePreviewWin:' + index,
 			defaultRect: { left: 300 + index * 28, top: 130 + index * 28 },
+			// mac-ui-leads-1: the y cascade survives the clear-the-toolbar move (window n stays n x 28 px below
+			// the cleared top), so no header covers another window's cog
+			clearStep: index * 28,
 			resizable: true
 		}}
 		use:focusStack
@@ -868,7 +872,7 @@
 			<button
 				id="preview-prev"
 				class="ui-button-quiet"
-				title={editing ? 'Previous image in this folder ([ or Ctrl+←)' : 'Previous file in this folder (←)'}
+				title={editing ? keyLabel('Previous image in this folder ([ or Ctrl+←)') : 'Previous file in this folder (←)'}
 				aria-label="Previous file"
 				disabled={!canPrev}
 				onclick={() => step(-1)}><Icon name="chevron-left" size={16} aria-hidden="true" /></button
@@ -901,7 +905,7 @@
 			<button
 				id="preview-next"
 				class="ui-button-quiet"
-				title={editing ? 'Next image in this folder (] or Ctrl+→)' : 'Next file in this folder (→)'}
+				title={editing ? keyLabel('Next image in this folder (] or Ctrl+→)') : 'Next file in this folder (→)'}
 				aria-label="Next file"
 				disabled={!canNext}
 				onclick={() => step(1)}><Icon name="chevron-right" size={16} aria-hidden="true" /></button

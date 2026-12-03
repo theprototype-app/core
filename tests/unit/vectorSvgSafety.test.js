@@ -2,9 +2,17 @@
 // 64-vector row 5: an imported SVG is untrusted. One row per rule of vectorSvgSafety.js — refused
 // with a plain sentence, or read with everything that could run or fetch taken out.
 import { describe, test, expect } from 'vitest';
-import { checkSvgText, svgItemsVerdict, MAX_SVG_BYTES, MAX_SVG_ELEMENTS, MAX_SVG_SHAPES, MAX_SVG_NODES } from '../../src/lib/vector/vectorSvgSafety.js';
+import {
+	checkSvgText,
+	svgItemsVerdict,
+	MAX_SVG_BYTES,
+	MAX_SVG_ELEMENTS,
+	MAX_SVG_SHAPES,
+	MAX_SVG_NODES
+} from '../../src/lib/vector/vectorSvgSafety.js';
 
-const svg = (body, attrs = '') => `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 100 100"${attrs}>${body}</svg>`;
+const svg = (body, attrs = '') =>
+	`<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 100 100"${attrs}>${body}</svg>`;
 const square = '<path d="M10 10 H90 V90 H10 Z" fill="#ff0000"/>';
 const ok = (text) => {
 	const r = checkSvgText(text);
@@ -27,7 +35,12 @@ describe('SVG import safety', () => {
 	});
 
 	test('no script: <script> (any case, a namespace prefix, CDATA, self-closing) is taken out', () => {
-		for (const s of ['<script>alert(1)</script>', '<SCRIPT type="text/javascript"><![CDATA[alert(1)]]></SCRIPT>', '<svg:script>x()</svg:script>', '<script href="https://evil.example/x.js"/>']) {
+		for (const s of [
+			'<script>alert(1)</script>',
+			'<SCRIPT type="text/javascript"><![CDATA[alert(1)]]></SCRIPT>',
+			'<svg:script>x()</svg:script>',
+			'<script href="https://evil.example/x.js"/>'
+		]) {
 			const r = ok(svg(s + square));
 			expect(r.text).not.toMatch(/script/i);
 			expect(r.text).toContain('M10 10');
@@ -35,13 +48,23 @@ describe('SVG import safety', () => {
 	});
 
 	test('no event handlers: on*= attributes are taken out, quoted or not', () => {
-		const r = ok(svg(`<path d="M0 0 L1 1" onclick="alert(1)" onload='x()' onmouseover=y() />`, ' onload="alert(1)"'));
+		const r = ok(
+			svg(
+				`<path d="M0 0 L1 1" onclick="alert(1)" onload='x()' onmouseover=y() />`,
+				' onload="alert(1)"'
+			)
+		);
 		expect(r.text).not.toMatch(/\son[a-z]+\s*=/i);
 		expect(r.stripped).toContain('handler');
 	});
 
 	test('no foreignObject: embedded HTML is taken out with everything inside it', () => {
-		const r = ok(svg(`<foreignObject width="10" height="10"><div xmlns="http://www.w3.org/1999/xhtml"><iframe src="https://evil.example"></iframe></div></foreignObject>` + square));
+		const r = ok(
+			svg(
+				`<foreignObject width="10" height="10"><div xmlns="http://www.w3.org/1999/xhtml"><iframe src="https://evil.example"></iframe></div></foreignObject>` +
+					square
+			)
+		);
 		expect(r.text).not.toMatch(/foreignObject|iframe|evil/i);
 	});
 
@@ -64,7 +87,10 @@ describe('SVG import safety', () => {
 	});
 
 	test('no XML entities (billion laughs): refused, not expanded', () => {
-		const reason = refused('<?xml version="1.0"?><!DOCTYPE svg [<!ENTITY a "aaaa"><!ENTITY b "&a;&a;&a;">]>' + svg('<text>&b;</text>'));
+		const reason = refused(
+			'<?xml version="1.0"?><!DOCTYPE svg [<!ENTITY a "aaaa"><!ENTITY b "&a;&a;&a;">]>' +
+				svg('<text>&b;</text>')
+		);
 		expect(reason).toMatch(/entit/i);
 	});
 
@@ -94,7 +120,9 @@ describe('SVG import safety', () => {
 
 	test('a banned element that survives the strip (a malformed nest) refuses the whole file', () => {
 		// the non-greedy strip takes the inner pair; the outer opener is left behind -> refused
-		expect(refused(svg('<script><script>a</script>b</script>' + square.replace('/>', '/><script'))));
+		expect(
+			refused(svg('<script><script>a</script>b</script>' + square.replace('/>', '/><script')))
+		);
 	});
 });
 
@@ -108,7 +136,15 @@ describe('fitSvgItems: a path over the per-shape node cap', () => {
 		for (let i = 0; i < n; i++) {
 			const a = (i / n) * Math.PI * 2;
 			const r = 40 + 6 * Math.sin(a * 60);
-			nodes.push({ x: 50 + r * Math.cos(a), y: 50 + r * Math.sin(a), ix: 0, iy: 0, ox: 0, oy: 0, smooth: false });
+			nodes.push({
+				x: 50 + r * Math.cos(a),
+				y: 50 + r * Math.sin(a),
+				ix: 0,
+				iy: 0,
+				ox: 0,
+				oy: 0,
+				smooth: false
+			});
 		}
 		return { closed, nodes };
 	};
@@ -122,13 +158,19 @@ describe('fitSvgItems: a path over the per-shape node cap', () => {
 		return Math.abs(s) / 2;
 	};
 	test('12 000 points -> at most the cap, the outline kept (area within 1 %), and cleanVector keeps every node', () => {
-		const item = { name: 'Blob', params: { kind: 'path', paths: [wavy(12000)] }, matrix: [1, 0, 0, 1, 0, 0] };
+		const item = {
+			name: 'Blob',
+			params: { kind: 'path', paths: [wavy(12000)] },
+			matrix: [1, 0, 0, 1, 0, 0]
+		};
 		const { items, simplified } = fitSvgItems([item], MAX_NODES);
 		const kept = items[0].params.paths[0].nodes;
 		expect(kept.length).toBeLessThanOrEqual(MAX_NODES);
 		expect(kept.length).toBeGreaterThan(MAX_NODES * 0.9);
 		expect(simplified).toEqual([{ name: 'Blob', before: 12000, after: kept.length }]);
-		expect(Math.abs(area(kept) - area(item.params.paths[0].nodes)) / area(item.params.paths[0].nodes)).toBeLessThan(0.01);
+		expect(
+			Math.abs(area(kept) - area(item.params.paths[0].nodes)) / area(item.params.paths[0].nodes)
+		).toBeLessThan(0.01);
 		// the counterfactual: unfitted, the record cap keeps the first 4 000 nodes = a third of the outline
 		const cut = cleanVector(item.params).paths[0].nodes;
 		expect(cut.length).toBe(MAX_NODES);
@@ -140,7 +182,10 @@ describe('fitSvgItems: a path over the per-shape node cap', () => {
 	});
 	test('an open path keeps both ends; several subpaths share the budget; under the cap nothing changes', () => {
 		const open = wavy(9000, false);
-		const { items } = fitSvgItems([{ params: { kind: 'path', paths: [open, wavy(3000)] } }], MAX_NODES);
+		const { items } = fitSvgItems(
+			[{ params: { kind: 'path', paths: [open, wavy(3000)] } }],
+			MAX_NODES
+		);
 		const [a, b] = items[0].params.paths;
 		expect(a.nodes[0]).toBe(open.nodes[0]);
 		expect(a.nodes[a.nodes.length - 1]).toBe(open.nodes[8999]);
@@ -155,9 +200,143 @@ describe('fitSvgItems: a path over the per-shape node cap', () => {
 
 describe('svgItemsVerdict counts the points the FILE had (64-int Q1)', () => {
 	test('a fitted item counts its `before`, so fitting never walks past the 40 000-point file cap', () => {
-		const item = { params: { paths: [{ closed: true, nodes: new Array(4000).fill({ x: 0, y: 0 }) }] } };
+		const item = {
+			params: { paths: [{ closed: true, nodes: new Array(4000).fill({ x: 0, y: 0 }) }] }
+		};
 		expect(svgItemsVerdict([item])).toBe(null);
-		expect(svgItemsVerdict([{ ...item, fitted: { name: 'x', before: 12000, after: 4000 } }])).toBe(null);
-		expect(svgItemsVerdict([{ ...item, fitted: { name: 'x', before: MAX_SVG_NODES + 1, after: 4000 } }])).toMatch(/points; the limit is/);
+		expect(svgItemsVerdict([{ ...item, fitted: { name: 'x', before: 12000, after: 4000 } }])).toBe(
+			null
+		);
+		expect(
+			svgItemsVerdict([{ ...item, fitted: { name: 'x', before: MAX_SVG_NODES + 1, after: 4000 } }])
+		).toMatch(/points; the limit is/);
+	});
+});
+
+// mac-81-svg-3 (claude:9 on #765): a file downloaded from the web and the AI vector tool's text are not trusted
+// either, so no input under MAX_SVG_BYTES may make checkSvgText slow. Each row is a worst case for one strip,
+// built to the full 2 MB; time at 2 MB must be at most 3x the time at 1 MB (best of 3), under 2 s. Before the linear scans the first six took 20 s to
+// minutes each (a lazy span retried at every opening, each scanning to the end).
+describe('worst-case time (2 MB adversarial inputs)', () => {
+	const CEIL_MS = 2000;
+	const FLOOR_MS = 150;
+	let cap = MAX_SVG_BYTES;
+	const OPEN = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">';
+	const full = (head, unit, tail) =>
+		head + unit.repeat(Math.floor((cap - head.length - tail.length) / unit.length)) + tail;
+	/** one timing of fn(input), in ms */
+	const time = (fn, input) => {
+		const t0 = performance.now();
+		fn(input);
+		return performance.now() - t0;
+	};
+	/** linear, not host speed: 2 MB may take at most 3x what 1 MB takes (a quadratic path takes 4x), under a
+	 * loose 2 s ceiling; below FLOOR_MS (150 ms) at 2 MB the ratio is load noise and only the 2 s ceiling applies (claude:9: a quadratic path at 2 MB takes seconds). A GC pause or a
+	 * load spike can land on every 2 MB run of one attempt, so a ratio miss is measured again (3 attempts);
+	 * a quadratic path misses it on every attempt */
+	const linear = (name, fn, half, whole) => {
+		time(fn, half);
+		time(fn, whole);
+		let a = Infinity;
+		let b = Infinity;
+		for (let attempt = 1; attempt <= 3; attempt++) {
+			// 3 interleaved pairs (best of 3 each), so host load lands on both sizes alike
+			a = Infinity;
+			b = Infinity;
+			for (let k = 0; k < 3; k++) {
+				a = Math.min(a, time(fn, half));
+				b = Math.min(b, time(fn, whole));
+			}
+			console.log(`TIMING ${name}: ${a.toFixed(1)} ms at 1 MB, ${b.toFixed(1)} ms at 2 MB (attempt ${attempt})`);
+			if (b >= CEIL_MS) break;
+			if (b < FLOOR_MS || b <= 3 * a) return;
+		}
+		if (b >= FLOOR_MS) expect(b).toBeLessThanOrEqual(3 * a);
+		expect(b).toBeLessThan(CEIL_MS);
+	};
+
+	const EVERY =
+		'<script/><foreignObject/><image/><iframe/><object/><embed/><audio/><video/><animate/><set/><animateMotion/><animateTransform/><handler/><listener/>';
+	const cases = () => [
+		['doctype: "<!DOCTYPE x [" flood, no "]"', full(OPEN, '<!DOCTYPE x [', '</svg>')],
+		['doctype: "<!DOCTYPE" flood, no ">"', full(OPEN, '<!DOCTYPE ', '</svg>')],
+		['doctype: "<!DOCTYPE<!DOCTYPE..." then one ">"', full(OPEN, '<!DOCTYPE', '></svg>')],
+		['xml-stylesheet: flood, no "?>"', full(OPEN, '<?xml-stylesheet ', '</svg>')],
+		['element: "<script>" flood, never closed', full(OPEN, '<script>', '</svg>')],
+		['element: "<script" flood, no ">"', full(OPEN, '<script ', '</svg>')],
+		['element: "<script" flood, one ">" at the end', full(OPEN, '<script ', '></svg>')],
+		['element: "<animate>" flood, never closed', full(OPEN, '<animate>', '</svg>')],
+		['element: "<x:image " flood', full(OPEN, '<x:image ', '</svg>')],
+		['element: "<" then one long name', full(`${OPEN}<`, 'a', '</svg>')],
+		[
+			'element: "<a" flood, one of every stripped element at the end',
+			full(OPEN, '<a', `${EVERY}</svg>`)
+		],
+		['handler: 2 MB of white space', full(`${OPEN}<g`, ' ', '/></svg>')],
+		['handler: " on" then letters, no "="', full(`${OPEN}<g on`, 'a', '/></svg>')],
+		['handler: " onx=" flood', full(`${OPEN}<g`, ' onx=', '/></svg>')],
+		['href: " a:" flood', full(`${OPEN}<g`, ' a:', '/></svg>')],
+		['href: " href=\\"" flood, never closed', full(`${OPEN}<g`, ' href="', '/></svg>')],
+		['url: "url(" flood, no ")"', full(`${OPEN}<g fill="`, 'url(', '"/></svg>')],
+		['url: "url(#" flood, one ")" at the end', full(`${OPEN}<g fill="`, 'url(#', ')"/></svg>')],
+		['url: "url(" then 2 MB of white space', full(`${OPEN}<g fill="url(`, ' ', '"/></svg>')],
+		['@import flood, no ";"', full(`${OPEN}<style>`, '@import', '</style></svg>')],
+		['"< " flood', full(OPEN, '< ', '</svg>')],
+		['"<" then 2 MB of white space', full(`${OPEN}<`, ' ', '</svg>')],
+		['"<g/>" flood (refused by count)', full(OPEN, '<g/>', '</svg>')],
+		['"<!ENTIT" flood', full(OPEN, '<!ENTIT', '</svg>')]
+	];
+	cap = MAX_SVG_BYTES / 2;
+	const HALF = cases();
+	cap = MAX_SVG_BYTES;
+	const CASES = cases();
+	CASES.forEach(([name, input], k) => {
+		test(`${name}: checkSvgText is linear (2 MB <= 3x 1 MB, under ${CEIL_MS} ms)`, () => {
+			expect(input.length).toBeGreaterThan(MAX_SVG_BYTES - 256);
+			expect(input.length).toBeLessThanOrEqual(MAX_SVG_BYTES);
+			linear(name, checkSvgText, HALF[k][1], input);
+		}, 60000);
+	});
+});
+
+// the linear scans find exactly what the regexes they replace found (a 300 000-input differential fuzz against
+// the regexes gave 0 differences); these rows pin the edges of each one
+describe('the linear strips match the old patterns at their edges', () => {
+	const strippedOf = (body) => ok(svg(body));
+	test('a span with no close is left alone, and an opening after it that does close is still cut', () => {
+		expect(refused(svg('<script>never closed'))).toMatch(/scripted or embedded/);
+		expect(strippedOf('<animate>x<animate>y</animate>z').text).toBe(svg('z'));
+		expect(strippedOf('<?xml-stylesheet a<?xml-stylesheet b?>c').text).toBe(svg('c'));
+	});
+	test('self-closing: only "/" then white space before the first ">"', () => {
+		expect(strippedOf('<set / >k').text).toBe(svg('k'));
+		expect(strippedOf('<set a="/" x>k</set>j').text).toBe(svg('j'));
+		expect(strippedOf('<settings/>').text).toBe(svg('<settings/>'));
+		expect(strippedOf('<X:SET/>k').text).toBe(svg('k'));
+	});
+	test('doctype: up to ">" or to the first "]" followed by ">"', () => {
+		expect(ok('<!DOCTYPE svg [ <!-- ] x --> ] >' + svg(square)).text).toBe(svg(square));
+		expect(ok('<!DOCTYPE svg PUBLIC "x">' + svg(square)).text).toBe(svg(square));
+		const r = ok('<!DOCTYPE a [ <!DOCTYPE b >' + svg(square));
+		expect(r.text).toBe('<!DOCTYPE a [ ' + svg(square));
+	});
+	test('url(): "#" after white space and a quote stays, anything else becomes none, an opening inside a kept one is tried', () => {
+		expect(strippedOf('<path fill="url( \' #g\')" d="M0 0"/>').text).toBe(
+			svg('<path fill="url( \' #g\')" d="M0 0"/>')
+		);
+		expect(strippedOf('<path fill="url(x.svg#g)" d="M0 0"/>').text).toBe(
+			svg('<path fill="none" d="M0 0"/>')
+		);
+		expect(strippedOf('<path style="a:url(#g url(x))" d="M0 0"/>').text).toBe(
+			svg('<path style="a:url(#g none)" d="M0 0"/>')
+		);
+	});
+	test('a handler or href after a long run of white space is still cut', () => {
+		expect(strippedOf(`<path${' '.repeat(5000)}onclick="x()" d="M0 0"/>`).text).toBe(
+			svg('<path d="M0 0"/>')
+		);
+		expect(strippedOf(`<use${'\n'.repeat(5000)}href="https://x.example/a.svg"/>`).text).toBe(
+			svg('<use/>')
+		);
 	});
 });

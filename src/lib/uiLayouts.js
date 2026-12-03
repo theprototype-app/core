@@ -17,7 +17,7 @@ import {
 	chromeWrites
 } from './uiLayoutsCore';
 import { snapshotWorkspace, applyWorkspace, closeWorkspace } from './workspace';
-import { chatTab, settingsOpen, floatingToolbar, toolbarAlwaysOnTop, hudStackLift, showRoomsButton, touchTools } from '../stores/appStore';
+import { chatTab, settingsOpen, floatingToolbar, toolbarAlwaysOnTop, hudStackLift, showRoomsButton, touchTools, codeWorkspaceClose, showToastById } from '../stores/appStore';
 import { phoneShell } from './ui/phoneShell';
 import { layoutPerScene, readSceneLayouts, writeSceneLayouts, upsertSceneLayout, sceneLayoutOf } from './windowPrefs.js';
 
@@ -144,21 +144,27 @@ export function renameLayoutTo(id, name) {
 let applying = false;
 
 /**
- * Put a saved layout back. Resolves false for an unknown id (or one already applying).
- * @param {string} id
+ * Put a saved layout back. Resolves false for an unknown id (or one already applying, or Cancel on the Code ask).
+ * @param {string} id @param {{askCode?: boolean}} [opts]
  */
-export async function applyLayout(id) {
+export async function applyLayout(id, opts = {}) {
 	const layout = get(uiLayouts).find((l) => l.id === id);
 	if (!layout) return false;
-	return applyLayoutRecord(layout, id);
+	return applyLayoutRecord(layout, id, opts);
 }
 
 /**
  * Put a layout RECORD back (a saved one, or a scene's remembered one). `activeId` marks a saved layout as the
  * active one; a remembered scene layout passes null and leaves the Layouts menu's mark alone.
- * @param {any} layout @param {string | null} [activeId]
+ * card 141.9904: `askCode` (the person's own click in Windows > Layouts) — a layout that closes a Code window
+ * holding unsaved tabs asks first in that window, as its ✕ does; Cancel applies nothing and resolves false.
+ * Off by default: the assistant's `show layout` asks the person on its own card before it applies.
+ * card 141.9904b: `keepDirtyCode` (an apply nobody clicked: a scene's remembered layout) — such a layout never
+ * closes a Code window holding unsaved tabs and never asks; it applies the rest and Code stays open with its tabs
+ * (`closesDirtyCode` tells the caller beforehand, so it can say so).
+ * @param {any} layout @param {string | null} [activeId] @param {{askCode?: boolean, keepDirtyCode?: boolean}} [opts]
  */
-export async function applyLayoutRecord(layout, activeId = null) {
+export async function applyLayoutRecord(layout, activeId = null, opts = {}) {
 	if (!layout || applying) return false;
 	applying = true;
 	try {
@@ -168,7 +174,14 @@ export async function applyLayoutRecord(layout, activeId = null) {
 			settingsOpen.set(false);
 			await tick();
 		}
-		closeWorkspace();
+		if (opts.askCode && layout.open?.code !== true && !get(codeWorkspaceClose)) {
+			const { askCloseCode, dirtyTabs } = await import('./codeWorkspace');
+			// the question is IN the Code window: the Layouts popover is modal and would cover it (as Settings would)
+			if (dirtyTabs().length) layoutsMenuOpen.set(false);
+			if (!(await askCloseCode())) return false;
+		}
+		const keep = opts.keepDirtyCode && (await closesDirtyCode(layout)) > 0;
+		closeWorkspace(keep ? { keep: ['code'] } : {});
 		await tick();
 
 		const { set, remove } = layoutWrites(layout.storage, safeStorage.keys());
@@ -193,7 +206,7 @@ export async function applyLayoutRecord(layout, activeId = null) {
 		runLayoutReloaders();
 		await tick();
 
-		applyWorkspace({ open: layout.open, dockTab: layout.dockTab, inspector: layout.inspector });
+		applyWorkspace({ open: keep ? { ...layout.open, code: true } : layout.open, dockTab: layout.dockTab, inspector: layout.inspector });
 		await tick();
 		if (activeId) setActive(activeId);
 		return true;
@@ -203,12 +216,31 @@ export async function applyLayoutRecord(layout, activeId = null) {
 }
 
 /**
+ * card 141.9904b: how many unsaved Code tabs applying `layout` would shut away — the layout does not leave Code open,
+ * the Code window is open now, and it holds unsaved tabs. 0 otherwise. @param {any} layout @returns {Promise<number>}
+ */
+export async function closesDirtyCode(layout) {
+	if (!layout || layout.open?.code === true || get(codeWorkspaceClose)) return 0;
+	const { dirtyTabs } = await import('./codeWorkspace');
+	return dirtyTabs().length;
+}
+
+/**
  * showhide-v8 §6: Windows ▸ "Remember layout per scene". While the switch is on, leaving a NAMED scene stores the
  * window layout it was left with, and opening a scene that has one puts it back. Unnamed scenes are not remembered
  * (there is no name to file them under). The store is passed in, so this module never imports the level machinery.
  * @param {import('svelte/store').Readable<{name?: string} | null>} levelStore @returns {() => void}
  */
 export function startSceneLayouts(levelStore) {
+	// card 141.9904b: opening a scene is not the moment for a question — a remembered layout leaves a Code window
+	// holding unsaved tabs open (tabs and all) and says so once
+	/** @param {any} stored */
+	const applySceneLayout = async (stored) => {
+		const dirty = await closesDirtyCode(stored);
+		const ok = await applyLayoutRecord(stored, null, { keepDirtyCode: true });
+		if (ok && dirty)
+			showToastById('scene-layout-kept-code', "Applied this scene's layout, but Code stayed open: it has " + dirty + ' unsaved tab' + (dirty === 1 ? '' : 's') + '.');
+	};
 	/** @type {string | null} */
 	let current = null;
 	const remember = () => {
@@ -221,7 +253,7 @@ export function startSceneLayouts(levelStore) {
 		current = name;
 		if (!name || !get(layoutPerScene)) return;
 		const stored = sceneLayoutOf(readSceneLayouts(), name);
-		if (stored) void applyLayoutRecord(stored);
+		if (stored) void applySceneLayout(stored);
 	});
 	// a reload or a closed tab keeps what the scene was left with too
 	const onHide = () => remember();

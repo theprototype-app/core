@@ -1,7 +1,7 @@
 import { parseCheckedObject, embeddedOnlyManager, checkGltf, refusal } from './loadGuard.js';
 import * as THREE from 'three';
 import { notifyOn } from './notifyPrefs';
-import { globalScene, objectsGroup, showGrid, TControls, lockedObjects, selectedObject, globalCamera, peerHands, pokeScene, beginSceneBatch, endSceneBatch } from '../stores/sceneStore.js';
+import { globalScene, objectsGroup, showGrid, TControls, lockedObjects, selectedObject, globalCamera, peerHands, pokeScene, noteVisibility, beginSceneBatch, endSceneBatch } from '../stores/sceneStore.js';
 import { receiveMapSlot, receiveTexTransform, receiveNormalStrength } from '$lib/materialMaps';
 import { unlinkMaterial } from '$lib/materialSharing';
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
@@ -642,6 +642,7 @@ export async function objectParameters(data, from = 'peer') {
         let mesh = sceneObjects.getObjectByProperty('uuid', data.uuid);
         if (mesh) mesh.visible = data.visible;
         setBaseVisible(data.uuid, data.visible); // 107b-props: a flow-driven object keeps it (the effect restores its base each tick)
+        noteVisibility(); // mac-ui-leads-1: the object list's hidden marker (no poke on this path)
     } else if (data.parameter == 'material') {
         // carries over color/map/opacity from the previous material
         // 105-slots: `slot` (additive) = one entry of a slot list; absent = slot 0 = as before

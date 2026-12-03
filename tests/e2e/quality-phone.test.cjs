@@ -127,7 +127,7 @@ h.run(async () => {
 	// (a page that misses frames here may honestly be red; the unit suite sceneBudgetPhone covers that side)
 	const p95 = report.frames?.p95;
 	if (p95 != null && p95 <= 17.5) h.check(report.tier !== 'red' && !report.red.includes('frameP95'), `at the display's 60 frames per second the report is not red (tier ${report.tier}, p95 ${p95.toFixed(1)} ms, red rows [${report.red}], display "${report.display}")`);
-	else h.sectionNotRun("the report's tier at a steady 60", 'a slot that holds 60 frames per second (a GPU slot); the judging itself: unit sceneBudgetPhone', `this host missed frames, p95 ${p95}`);
+	else h.sectionNotRun("the report's tier at a steady 60", 'gpu', `this host missed frames, p95 ${p95} (the judging itself: unit sceneBudgetPhone)`);
 	await O.ctx.close();
 
 	// ---- the real Stars Room on the phone: AO is gone from the stack, shadows off
@@ -153,6 +153,6 @@ h.run(async () => {
 		});
 		h.check(stars.level >= 4 && stars.shadowMap === false, `Stars Room on the phone: level ${stars.level}, shadows off (${stars.shadowMap})`);
 		h.check(Array.isArray(stars.kinds) && !stars.kinds.includes('ao'), `Stars Room on the phone: the authored AO is off, the rest of the look stays (${JSON.stringify(stars.kinds)})`);
-	} else console.log('SKIP the Stars Room section: no scene at ' + SCENES);
+	} else h.fixtureMissing('the Stars Room scene under ' + SCENES + ' (SHELL_SCENES_DIR or a sibling scenes checkout)');
 	await h.finish(browser);
 });

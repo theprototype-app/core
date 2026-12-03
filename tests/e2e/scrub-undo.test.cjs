@@ -89,7 +89,7 @@ async function contract(page, f) {
 	h.check(!near(v1, v0, tol), `${t} (premise) the scrub moved the value: ${fmt(v0)} -> ${fmt(v1)}`);
 	const scrubSteps = (await undoEntries(page)) - d0;
 	h.check(scrubSteps === 1, `${t} a whole scrub is ONE undo step (recorded ${scrubSteps})`);
-	await page.keyboard.press('Control+z');
+	await page.keyboard.press('ControlOrMeta+z');
 	await page.waitForTimeout(80);
 	h.check(near(await f.read(), v0, tol), `${t} one Ctrl+Z puts the scrub back: ${fmt(await f.read())} (was ${fmt(v0)})`);
 	// --- Q2: the field shows the restored number now, with nothing poking the selection -----
@@ -97,7 +97,7 @@ async function contract(page, f) {
 		const text = Number(await input.inputValue());
 		h.check(near(text, f.shows(v0), 0.0051), `${t} right after Ctrl+Z the field shows the restored value: ${text} (want ${fmt(f.shows(v0))})`);
 	}
-	await page.keyboard.press('Control+y'); // carry on from the scrubbed value
+	await page.keyboard.press('ControlOrMeta+y'); // carry on from the scrubbed value
 	await page.waitForTimeout(150);
 	h.check(near(await f.read(), v1, tol), `${t} and redo brings the scrub back: ${fmt(await f.read())}`);
 
@@ -111,7 +111,7 @@ async function contract(page, f) {
 	h.check(near(await f.read(), f.typedValue, 1e-3), `${t} (premise) typing "${f.typed}" set ${fmt(await f.read())}`);
 	const typedSteps = (await undoEntries(page)) - d0;
 	h.check(typedSteps === 1, `${t} a typed edit is ONE undo step (recorded ${typedSteps})`);
-	await page.keyboard.press('Control+z');
+	await page.keyboard.press('ControlOrMeta+z');
 	await page.waitForTimeout(80);
 	h.check(near(await f.read(), vT, tol), `${t} one Ctrl+Z undoes the whole typed edit: ${fmt(await f.read())} (was ${fmt(vT)})`);
 	if (f.shows) {
@@ -133,7 +133,7 @@ async function contract(page, f) {
 		h.check(near(await f.read(), want, 1e-3), `${t} (premise) slow typing set ${fmt(await f.read())}`);
 		const slowSteps = (await undoEntries(page)) - d0;
 		h.check(slowSteps === 1, `${t} typing with a pause between keys is still ONE step (recorded ${slowSteps})`);
-		await page.keyboard.press('Control+z');
+		await page.keyboard.press('ControlOrMeta+z');
 		await page.waitForTimeout(80);
 		h.check(near(await f.read(), vS, tol), `${t} and one Ctrl+Z undoes it: ${fmt(await f.read())}`);
 	}
@@ -266,7 +266,7 @@ h.run(async () => {
 	const rangeSteps = (await undoEntries(page)) - dr0;
 	h.check(rangeSteps === 1, `light distance slider: a whole drag of the range is ONE undo step (recorded ${rangeSteps})`);
 	await blurAll(page);
-	await page.keyboard.press('Control+z');
+	await page.keyboard.press('ControlOrMeta+z');
 	await page.waitForTimeout(150);
 	h.check(near(await distance(), dist0), `light distance slider: one Ctrl+Z puts it back: ${fmt(await distance())} (was ${fmt(dist0)})`);
 	// 37-int-127: Ctrl+Z pressed BEFORE that seal fires undoes the drag just made (history runs the

@@ -78,7 +78,7 @@ h.run(async () => {
 	h.check(near(await objVal(B, ids.box, 'position.x'), 2.25, 0.001), 'a typed value replicates');
 	await A.page.waitForTimeout(700);
 	await A.page.evaluate(() => /** @type {any} */ (document.activeElement)?.blur?.());
-	await A.page.keyboard.press('Control+z');
+	await A.page.keyboard.press('ControlOrMeta+z');
 	await h.eventually(() => objVal(B, ids.box, 'position.x'), (v) => near(v, endA, 0.002), `A's Ctrl+Z reaches B (back to ${endA})`, 6000);
 	h.check(near(await objVal(B, ids.box, 'position.x'), endA, 0.002), 'the undo of a typed edit replicates');
 

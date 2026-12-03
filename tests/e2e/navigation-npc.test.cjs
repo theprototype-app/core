@@ -59,13 +59,7 @@ async function setPlayer(page, p) {
 
 h.run(async () => {
 	if (!fs.existsSync(h.moduleZipPath('navigation'))) {
-		console.log(
-			'SKIP: no navigation.zip at ' +
-				h.moduleZipPath('navigation') +
-				' (npm run pack -- navigation in the modules checkout)'
-		);
-		console.log('ALL PASS');
-		process.exit(0);
+		h.fixtureMissing('navigation.zip at ' + h.moduleZipPath('navigation') + ' (npm run pack -- navigation in the modules checkout)');
 	}
 	const browser = await h.launch({});
 	const A = await h.setupPage(browser, 'A');

@@ -105,19 +105,19 @@ h.run(async () => {
 	let f = await feedback(page);
 	h.check(f.zone === 'Add as tab' && /Hold (Ctrl|Cmd) to place without docking/.test(f.hint ?? ''), `1.1 over the column: "Add as tab" and the hint line (${JSON.stringify(f)})`);
 	await page.screenshot({ path: OUT + '/n7-over-column-hint.png' });
-	await page.keyboard.down('Control');
+	await page.keyboard.down('ControlOrMeta');
 	await page.waitForTimeout(250);
 	f = await feedback(page);
 	h.check(f.zone === null && !f.caret && /without docking/i.test(f.chip ?? ''), `1.2 Ctrl pressed with the pointer still: the target goes, the chip says so (${JSON.stringify(f)})`);
 	await page.screenshot({ path: OUT + '/n7-ctrl-held-column.png' });
-	await page.keyboard.up('Control');
+	await page.keyboard.up('ControlOrMeta');
 	await page.waitForTimeout(250);
 	f = await feedback(page);
 	h.check(f.zone === 'Add as tab' && f.chip === null, `1.3 Ctrl released: the target is back (${JSON.stringify(f)})`);
-	await page.keyboard.down('Control');
+	await page.keyboard.down('ControlOrMeta');
 	await page.waitForTimeout(150);
 	await page.mouse.up();
-	await page.keyboard.up('Control');
+	await page.keyboard.up('ControlOrMeta');
 	await page.waitForTimeout(1000);
 	let r = await rectOf(page, '#explorer-window');
 	f = await feedback(page);
@@ -132,13 +132,13 @@ h.run(async () => {
 		return { x: Math.round(b.right + 30), y: Math.round(b.top + b.height / 2) };
 	});
 	head = await headOf(page, '#explorer-window .move-handle');
-	await page.keyboard.down('Control');
+	await page.keyboard.down('ControlOrMeta');
 	await dragTo(page, head, tab);
 	f = await feedback(page);
 	h.check(!f.caret && f.zone === null && /without docking/i.test(f.chip ?? ''), `2.1 Ctrl held over the dock's tab strip: no caret, no target (${JSON.stringify(f)})`);
 	await page.screenshot({ path: OUT + '/n7-ctrl-held-strip.png' });
 	await page.mouse.up();
-	await page.keyboard.up('Control');
+	await page.keyboard.up('ControlOrMeta');
 	await page.waitForTimeout(1000);
 	r = await rectOf(page, '#explorer-window');
 	const dockTop = await S(page, () => {
@@ -191,12 +191,12 @@ h.run(async () => {
 	const statsHead = await headOf(page, '#stats-window .move-handle');
 	const chatHead = await headOf(page, '#chat-window .move-handle');
 	h.check(!!chatHead, '5.0 premise: Chat floats');
-	await page.keyboard.down('Control');
+	await page.keyboard.down('ControlOrMeta');
 	await dragTo(page, chatHead, { x: statsHead.x + 60, y: statsHead.y });
 	f = await feedback(page);
 	h.check(!f.merge, `5.1 Ctrl held over the Statistics header: no merge highlight (${JSON.stringify(f)})`);
 	await page.mouse.up();
-	await page.keyboard.up('Control');
+	await page.keyboard.up('ControlOrMeta');
 	await page.waitForTimeout(800);
 	h.check(((await read(page, 'windowTabs.tabGroups')) ?? []).length === 0, `5.2 dropped with Ctrl: no tab group (${JSON.stringify(await read(page, 'windowTabs.tabGroups'))})`);
 	// (Chat now lies over the Statistics header: move it aside, then aim again)
@@ -227,12 +227,12 @@ h.run(async () => {
 	await dragTo(page, strip, { x: 1440 - 100, y: 520 });
 	f = await feedback(page);
 	h.check(f.zone === 'Add as tab' && /without docking/.test(f.hint ?? ''), `6.1 premise: the group's strip over the column lights it, with the hint (${JSON.stringify(f)})`);
-	await page.keyboard.down('Control');
+	await page.keyboard.down('ControlOrMeta');
 	await page.waitForTimeout(250);
 	f = await feedback(page);
 	h.check(f.zone === null && /without docking/i.test(f.chip ?? ''), `6.2 Ctrl pressed mid-drag: no target, the chip (${JSON.stringify(f)})`);
 	await page.mouse.up();
-	await page.keyboard.up('Control');
+	await page.keyboard.up('ControlOrMeta');
 	await page.waitForTimeout(1000);
 	h.check((await rightTabs(page)).join() === before && ((await read(page, 'windowTabs.tabGroups')) ?? []).length === 1, `6.3 dropped: the group still floats, the column unchanged (${await rightTabs(page)})`);
 

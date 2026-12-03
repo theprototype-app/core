@@ -187,7 +187,7 @@ h.run(async () => {
 		await (await h.openDial(F.page)).fill(G.id);
 		await F.page.getByRole('button', { name: 'Connect', exact: true }).click();
 		await h.eventually(
-			() => F.page.getByText('Could not connect through a relay server').first().isVisible().catch(() => false),
+			() => h.toastShown(F.page, 'Could not connect through a relay server'),
 			(v) => v === true,
 			'5.2 the toast says why, instead of an endless Requesting',
 			15000

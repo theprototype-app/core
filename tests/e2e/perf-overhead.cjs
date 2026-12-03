@@ -10,9 +10,11 @@
 const h = require('./helpers.cjs');
 const fs = require('node:fs');
 const { installProbe } = require('./sceneStressProbe.cjs');
+const os = require('os');
+const path = require('path');
 
 (async () => {
-	const out = process.argv[2] || '/home/deck/.code/lanes-30/after-34/34-perf-data/overhead.md';
+	const out = process.argv[2] || path.join(os.homedir(), '.code/lanes-30/after-34/34-perf-data/overhead.md');
 	const browser = await h.launch({ args: h.GPU_ARGS });
 	const A = await h.setupPage(browser, 'A');
 	const page = A.page;

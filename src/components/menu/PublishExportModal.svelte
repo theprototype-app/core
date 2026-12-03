@@ -11,7 +11,7 @@
 	import { untrack } from 'svelte';
 	import ModalDialog from '../ui/ModalDialog.svelte';
 	import Tabs from '../ui/Tabs.svelte';
-	import { publishExportOpen, publishExportTab, publishSlot } from '$lib/export/exportStores.js';
+	import { publishExportOpen, publishExportTab, publishSlot, publishDraft, publishPressHold, publishGuard } from '$lib/export/exportStores.js';
 	import { hidePanels, restorePanels } from '../../stores/appStore.js';
 	import CloudSlot from '../CloudSlot.svelte';
 	import ExportPanel from './ExportPanel.svelte';
@@ -48,6 +48,45 @@
 	});
 	$effect(() => {
 		if (!$publishExportOpen && tipSeen) untrack(() => dismissTip(TIP_PUBLISH));
+	});
+
+	// 102b-publish-2 (claude:9): NO ACCIDENTAL PRESS around the plugin's Publish tab. After an app's open / fill
+	// (publishPressHold) no button there takes a press or keeps the focus for 1.5 s; while an app's draft is in the
+	// form, Enter in a one-line field never submits. Core's guard holds for any plugin; the cloud plugin also
+	// disables its own Publish / Update button for the same time
+	/** @type {HTMLDivElement | undefined} */
+	let slotEl = $state();
+	/** @param {Event} e */
+	function guard(e) {
+		const t = /** @type {HTMLElement | null} */ (e.target instanceof HTMLElement ? e.target : null);
+		if (!t || !slotEl) return;
+		const btn = t.closest('button, [role="button"], input[type="submit"], input[type="button"]');
+		const verdict = publishGuard(
+			{ type: e.type, key: /** @type {KeyboardEvent} */ (e).key, tag: t.tagName, inputType: /** @type {HTMLInputElement} */ (t).type, isButton: !!btn && slotEl.contains(btn), bubble: e.eventPhase === Event.BUBBLING_PHASE },
+			{ held: Date.now() < $publishPressHold, appDraft: !!$publishDraft }
+		);
+		if (verdict === 'block') {
+			e.preventDefault();
+			e.stopPropagation();
+		} else if (verdict === 'refocus') {
+			/** @type {HTMLElement} */ (btn).blur();
+			slotEl.focus({ preventScroll: true });
+		}
+	}
+	// a hold that starts while a button there already holds the focus moves it off
+	$effect(() => {
+		const until = $publishPressHold;
+		if (!until || !slotEl) return;
+		const off = () => {
+			const a = document.activeElement;
+			if (a instanceof HTMLElement && slotEl?.contains(a) && a.closest('button, [role="button"], input[type="submit"]')) {
+				a.blur();
+				slotEl.focus({ preventScroll: true });
+			}
+		};
+		off();
+		const t = setTimeout(off, 0);
+		return () => clearTimeout(t);
 	});
 </script>
 
@@ -92,7 +131,21 @@
 				{#if $publishSlot}
 					<!-- 63-publish: what a visitor would hit, with a fix each (warns, never blocks) -->
 					<PublishCheck />
-					<CloudSlot mount={$publishSlot} />
+					<!-- svelte-ignore a11y_no_static_element_interactions -->
+					<div
+						id="publish-slot-guard"
+						tabindex="-1"
+						class="pe-guard"
+						bind:this={slotEl}
+						onclickcapture={guard}
+						onpointerdowncapture={guard}
+						onmousedowncapture={guard}
+						onkeydowncapture={guard}
+						onfocusincapture={guard}
+						onkeydown={guard}
+					>
+						<CloudSlot mount={$publishSlot} />
+					</div>
 				{:else}
 					<div id="publish-oss" class="pe-oss">
 						<p>Publishing — a share link that opens straight into Play, likes, comments and contests — lives on the hosted app at <a href="https://theprototype.app" target="_blank" rel="noopener">theprototype.app</a>.</p>
@@ -111,6 +164,9 @@
 </ModalDialog>
 
 <style>
+	.pe-guard:focus {
+		outline: none;
+	}
 	.pe-tip {
 		display: flex;
 		align-items: flex-start;

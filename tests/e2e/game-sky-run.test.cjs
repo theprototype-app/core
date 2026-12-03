@@ -9,6 +9,7 @@
 const h = require('./helpers.cjs');
 const fs = require('fs');
 const path = require('path');
+const os = require('os');
 
 const CANDIDATES = [
 	process.env.SKY_RUN_TPSCENE,
@@ -21,8 +22,7 @@ const TPSCENE = CANDIDATES.find((p) => fs.existsSync(p));
 
 h.run(async () => {
 	if (!TPSCENE) {
-		console.log('SKIP: no authored games/sky-run/scene.tpscene (set SKY_RUN_TPSCENE)');
-		return;
+		h.fixtureMissing('authored games/sky-run/scene.tpscene (set SKY_RUN_TPSCENE)');
 	}
 	const browser = await h.launch({ args: h.GPU_ARGS });
 	const A = await h.setupPage(browser, 'A', { context: { viewport: { width: 1280, height: 720 } } });
@@ -163,7 +163,7 @@ h.run(async () => {
 	const best = await page.evaluate(() => window.__skyrun.info({ read: 'stageBest', level: '1' }));
 	h.check(/best \d+:\d\d\.\d/.test(best), `the best time is saved on this device (${best})`);
 	await page.waitForTimeout(500);
-	await page.screenshot({ path: '/home/deck/.code/lanes-30/after-35/sky-run/results.png' }).catch(() => {});
+	await page.screenshot({ path: path.join(os.homedir(), '.code/lanes-30/after-35/sky-run/results.png') }).catch(() => {});
 	// no editor helper in Play
 	const helpers = await page.evaluate(() => {
 		let sc; window.__tp.test.v1.globalScene.subscribe((v) => (sc = v))();
@@ -179,7 +179,7 @@ h.run(async () => {
 	const fresh = await run();
 	h.check(fresh.coins === 0 && fresh.flag === 0 && !fresh.finished, `a fresh run: coins and checkpoint reset (${fresh.coins}/${fresh.flag})`);
 	await page.waitForTimeout(600);
-	await page.screenshot({ path: '/home/deck/.code/lanes-30/after-35/sky-run/play.png' }).catch(() => {});
+	await page.screenshot({ path: path.join(os.homedir(), '.code/lanes-30/after-35/sky-run/play.png') }).catch(() => {});
 	// finish again, then Next stage: stage 2 starts and the player stands on ITS start pad
 	await page.evaluate(() => window.__skyrun.teleportTo('Sky S1 finish'));
 	await h.eventually(() => snap().then((v) => v.state), (v) => v === 'over', 'the portal ends the round again', 8000);
@@ -283,9 +283,9 @@ h.run(async () => {
 	const edited = (await codeNow()).replace("{ id: '1', name: 'Cloud Steps', par: 45 }", "{ id: '1', name: 'Puff Steps', par: 45 }");
 	const paneId = await page.evaluate(() => { let v; window.__tp.test.v1.codeWorkspace.activeCodeTab.subscribe((x) => (v = x))(); return v; });
 	await page.locator(`[data-pane="${paneId}"] .cm-content`).click();
-	await page.keyboard.press('Control+A');
+	await page.keyboard.press('ControlOrMeta+A');
 	await page.keyboard.insertText(edited);
-	await page.keyboard.press('Control+S');
+	await page.keyboard.press('ControlOrMeta+S');
 	await h.eventually(codeNow, (c) => /name: 'Puff Steps'/.test(c), "Ctrl+S saved the code onto the node (stage 1 is 'Puff Steps')", 6000);
 	await page.locator('#code-ws-close:visible, [data-dock-tab-close="code"]:visible').first().click().catch(() => {});
 	await h.eventually(() => page.evaluate((id) => window.__tp.test.v1.behaviours.behavioursDebug().status[id]?.status, rid), (st) => st === 'running', 'the edited rules reloaded and run', 8000);

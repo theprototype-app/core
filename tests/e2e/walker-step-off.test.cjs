@@ -12,6 +12,9 @@
 //      2 s walk stays on it, grounded every frame (no plunge into the slab).
 //   5. Play entry at 8 fps: the walker waits for the world (charController worldPlan) and starts ON the platform
 //      (5.1 gates); 5.2 prints an 8 fps step-off (the low-frame-rate landing is the walker card's). 4.2 gates at >= 20 fps.
+//   6. mac-ground-slab-fix: the feet never end inside the ground slab: 6.1 a 5 s walk on a raised 0.3 m floor at ~30 and
+//      8 fps stays >= its top - 1 mm; 6.2 a walker spawned 5 cm inside it stands on it from its first frame (8 fps);
+//      6.3 walking into a pool sunk in the ground still falls in through the ground's cut (8 fps).
 //   APP_URL=https://theprototype.app:5802/ node tests/e2e/walker-step-off.test.cjs
 const h = require('./helpers.cjs');
 
@@ -197,7 +200,7 @@ h.run(async () => {
 	// bounds gate a run that walked at >= 20 fps (the 2 s walk + 0.4 s rest sampled every frame), and a slower run prints
 	const fps4 = walk4.length / 2.4;
 	if (fps4 < 20) {
-		console.log(`SKIP 4.2 (walk sampled at ${fps4.toFixed(1)} fps < 20: the low-frame-rate walking sink is the walker card's) feet ${(Math.min(...y4) * 100).toFixed(1)} .. ${(Math.max(...y4) * 100).toFixed(1)} cm, ${air} airborne`);
+		h.sectionNotRun('4.2 the walk bounds at >= 20 fps', 'gpu', `walk sampled at ${fps4.toFixed(1)} fps < 20 (the low-frame-rate walking sink is the walker card's); feet ${(Math.min(...y4) * 100).toFixed(1)} .. ${(Math.max(...y4) * 100).toFixed(1)} cm, ${air} airborne`);
 		h.check(air === 0 && Math.min(...y4) > 0.1, `4.2-low the slow walk still stands on the raised floor, never airborne, no fall through (${walk4.length} frames, min ${(Math.min(...y4) * 100).toFixed(1)} cm)`);
 	} else h.check(
 		walk4.length > 10 && Math.min(...y4) >= 0.27 && Math.max(...y4) <= 0.35 && air === 0,
@@ -258,5 +261,108 @@ h.run(async () => {
 	const after5 = land5 >= 0 ? y5.slice(land5 + 2) : [];
 	console.log(`INFO 5.2 8 fps step-off: ${y5.length} frames, after the landing ${after5.length ? (Math.min(...after5) * 100).toFixed(1) + ' .. ' + (Math.max(...after5) * 100).toFixed(1) + ' cm' : 'no landing'}`);
 	await h.leavePlay(S5);
+	// section 6 pins its own frame rate: the earlier pages (one still at 8 fps) stop drawing first
+	await S5.ctx.close();
+	await A.ctx.close();
+
+	// ---- 6. mac-ground-slab-fix: the feet never end INSIDE the ground slab ---------------------
+	// Rapier's capsule queries misread the 1000 m slab (GROUND_HALF 500): on int-3 a walk still ended up to 2 mm into it at
+	// every frame rate. The rapier tier now stands feet inside the slab (over no water hole) on its analytic top. Frame rate
+	// is pinned by delaying requestAnimationFrame (a 20 ms delay + the next vsync ~ 30 fps, 110 ms ~ 8 fps); each row samples walkerState per frame.
+	const S6 = await h.setupPage(browser, 'slab');
+	const p6 = S6.page;
+	await p6.evaluate(() => window.__tp.test.v1.physics.warmup?.().catch(() => {}));
+	await p6.waitForTimeout(1500);
+	await p6.evaluate(() => {
+		const w = /** @type {any} */ (window);
+		const raf = w.requestAnimationFrame.bind(w);
+		w.__rafDelay = 0;
+		w.requestAnimationFrame = (/** @type {any} */ cb) => (w.__rafDelay ? (setTimeout(() => raf(cb), w.__rafDelay), 0) : raf(cb));
+	});
+	/** a fresh level: ground at `top`, the walker spawned with its feet at `spawnY`, an optional sunk Pool @param {number} top @param {number} spawnY @param {boolean} pool */
+	const level6 = (top, spawnY, pool) =>
+		p6.evaluate(
+			async ([top, spawnY, pool]) => {
+				const s = window.__tp?.test.v1;
+				s.commandsHandler.sceneCommand('/clear all');
+				if (pool) {
+					// Add > Water > Pool (6 x 1.5 x 4), sunk so its top is the ground's: the ground is cut around it
+					s.commandsHandler.sceneCommand('/create Box 6 1.5 4');
+					/** @type {any} */ let g;
+					s.objectsGroup.subscribe((v) => (g = v))();
+					const o = g.children[g.children.length - 1];
+					o.position.set(0, -0.75, -4);
+					o.updateMatrixWorld(true);
+					s.waterActions.makeWater(o, 'pool');
+				}
+				s.scenePhysics.setScenePhysics({ ground: { enabled: true, height: top }, play: { simOnPlay: true, grounded: false, spawn: { position: [0, spawnY, 1], yaw: 0 } } });
+				s.setActiveGraph(s.SCENE_GRAPH);
+				s.flowNodes.set([{ id: 'cc', type: 'charcontroller', position: { x: 0, y: 0 }, data: { type: 'charcontroller', mode: 'walk', speed: 0.05, jumpHeight: 1, eyeHeight: 1.7, gravity: true } }]);
+				s.flowEdges.set([]);
+			},
+			[top, spawnY, pool]
+		);
+	const sample6 = () =>
+		p6.evaluate(() => {
+			const w = /** @type {any} */ (window);
+			w.__f6 = [];
+			w.__f6On = true;
+			const tick = () => {
+				if (!w.__f6On) return;
+				let st;
+				w.__tp.test.v1.charController.walkerState.subscribe((v) => (st = v))();
+				w.__f6.push({ y: st.ground, g: st.grounded, src: st.source });
+				requestAnimationFrame(tick);
+			};
+			requestAnimationFrame(tick);
+		});
+	const stop6 = () =>
+		p6.evaluate(() => {
+			const w = /** @type {any} */ (window);
+			w.__f6On = false;
+			w.__rafDelay = 0;
+			return w.__f6;
+		});
+	/** enter Play on the level, wait for the rapier tier, walk W for `ms` at a frame delay, return the frames
+	 * @param {number} top @param {number} spawnY @param {boolean} pool @param {number} delay @param {number} ms @param {boolean} [fromStart] */
+	const walk6 = async (top, spawnY, pool, delay, ms, fromStart = false) => {
+		await level6(top, spawnY, pool);
+		await p6.waitForTimeout(800);
+		await p6.evaluate((d) => ((/** @type {any} */ (window)).__rafDelay = d), delay);
+		if (fromStart) await sample6();
+		await p6.evaluate(() => window.__tp.test.v1.isLocked.set(true));
+		await h.eventually(() => walker(p6), (st) => st && st.source === 'rapier', `premise: the walker reached the rapier tier (delay ${delay} ms)`, 15000);
+		if (!fromStart) await sample6();
+		await p6.keyboard.down('KeyW');
+		await p6.waitForTimeout(ms);
+		await p6.keyboard.up('KeyW');
+		await p6.waitForTimeout(400);
+		const frames = await stop6();
+		await h.leavePlay(S6);
+		return frames;
+	};
+	const cm = (/** @type {number} */ v) => (v * 100).toFixed(2);
+	for (const [name, delay] of /** @type {[string, number][]} */ ([['~30 fps', 20], ['~8 fps', 110]])) {
+		const f = await walk6(0.3, 0.3, false, delay, 5000);
+		const r = f.filter((/** @type {any} */ x) => x.src === 'rapier').map((/** @type {any} */ x) => x.y);
+		h.check(
+			r.length > 10 && Math.min(...r) >= 0.3 - 0.001 && Math.max(...r) <= 0.35,
+			`6.1 ${name}: a 5 s walk on the raised 0.3 m floor never goes into the slab (feet >= top - 1 mm; ${r.length} rapier frames, ${(f.length / 5.4).toFixed(1)} fps, feet ${cm(Math.min(...r))} .. ${cm(Math.max(...r))} cm)`
+		);
+	}
+	{
+		const f = await walk6(0.3, 0.25, false, 110, 2000, true);
+		const ys = f.map((/** @type {any} */ x) => x.y);
+		const r = f.filter((/** @type {any} */ x) => x.src === 'rapier');
+		h.check(
+			ys.length > 5 && Math.min(...ys) >= 0.3 - 0.001 && r.length > 0 && r[r.length - 1].g,
+			`6.2 ~8 fps: a walker spawned 5 cm inside the raised floor stands on it from its first frame and walks on it (${ys.length} frames, feet ${cm(Math.min(...ys))} .. ${cm(Math.max(...ys))} cm, last grounded ${r[r.length - 1]?.g})`
+		);
+	}
+	{
+		const f = await walk6(0, 0, true, 110, 3000);
+		const lo = Math.min(...f.map((/** @type {any} */ x) => x.y));
+		h.check(lo < -1, `6.3 ~8 fps: walking into a pool sunk in the ground, the walker still falls in through the cut (feet min ${cm(lo)} cm < -100)`);
+	}
 	await h.finish(browser);
 });

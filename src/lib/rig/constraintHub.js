@@ -48,6 +48,42 @@ export function markConstraintsDirty() {
  * @param {{now?: number, physicsRunning?: boolean}} [opts]
  */
 export function tickConstraints(opts = {}) {
+	try {
+		return tickPass(opts);
+	} finally {
+		if (posedReaders.size) donePosing();
+	}
+}
+
+/**
+ * 96 union: THE FRAME'S POSE IS FINAL HERE. Scene's task runs mixer -> script (the pose stage) -> gait ->
+ * constraints and this call is its last step, so what a reader sees now is the frame as it is drawn. Between
+ * frames it is not: the flow tick (its own animation-frame callback, after the render on today's build) has
+ * already moved bodies for the next frame while their bones still hold this one's pose. A reader that measures
+ * poses over frames (ai/motionInspect) asks for the next final pose here; `fn` runs once, with performance.now().
+ * @param {(now: number) => void} fn @returns {() => void} forget it
+ */
+export function oncePosed(fn) {
+	posedReaders.add(fn);
+	return () => void posedReaders.delete(fn);
+}
+/** @type {Set<(now: number) => void>} */
+const posedReaders = new Set();
+function donePosing() {
+	const readers = [...posedReaders];
+	posedReaders.clear();
+	const now = performance.now();
+	for (const fn of readers) {
+		try {
+			fn(now);
+		} catch (error) {
+			console.warn('oncePosed:', error);
+		}
+	}
+}
+
+/** @param {{now?: number, physicsRunning?: boolean}} opts */
+function tickPass(opts) {
 	if (runtime) return runtime.tickConstraints(opts);
 	if (loading) return 0;
 	const now = opts.now ?? performance.now();

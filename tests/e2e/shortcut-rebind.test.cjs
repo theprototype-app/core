@@ -300,7 +300,7 @@ h.run(async () => {
 		return v;
 	});
 	h.check(before !== true, `8.3 premise: not playing yet (isLocked=${before})`);
-	await press(A.page, 'Control+Enter');
+	await press(A.page, 'ControlOrMeta+Enter');
 	await A.page.waitForTimeout(600);
 	const after = await A.page.evaluate(() => {
 		let v;

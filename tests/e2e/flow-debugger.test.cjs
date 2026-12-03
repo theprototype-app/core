@@ -16,6 +16,8 @@
 //
 // Run: APP_URL='https://localhost:5481/' npm run e2e -- flow-debugger
 const h = require('./helpers.cjs');
+const os = require('os');
+const path = require('path');
 
 const store = (peer, name) =>
 	peer.page.evaluate((n) => {
@@ -182,7 +184,7 @@ h.run(async () => {
 	h.check(domWire === '1', `the panel's wire row shows it (${domWire})`);
 	// evidence: the paused panel in dark and light (LANE_SHOTS=0 skips)
 	if (process.env.LANE_SHOTS !== '0') {
-		const dir = '/home/deck/.code/lanes-30/after-48/48-debugger';
+		const dir = path.join(os.homedir(), '.code/lanes-30/after-48/48-debugger');
 		const panel = A.page.locator('#flow-debugger');
 		await panel.screenshot({ path: dir + '/01-debugger-paused-dark.png' }).catch(() => {});
 		await A.page.evaluate(() => window.__tp.test.v1.themes.theme.set('light'));

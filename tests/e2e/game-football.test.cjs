@@ -248,13 +248,11 @@ const hudButton = (page, name) => page.getByRole('button', { name, exact: true }
 h.run(async () => {
 	const scene = await sceneBytes();
 	if (!scene) {
-		console.log('SKIP: games/football/scene.tpscene unreachable (feed ' + SCENES_BASE + ', no FOOTBALL_TPSCENE, no sibling scenes checkout)');
-		return;
+		h.fixtureMissing('games/football/scene.tpscene unreachable (feed ' + SCENES_BASE + ', no FOOTBALL_TPSCENE, no sibling scenes checkout)');
 	}
 	const zip = await zipBytes();
 	if (!zip) {
-		console.log('SKIP: football.zip unreachable (no FOOTBALL_ZIP, no packed sibling modules checkout, modules CDN ' + MODULES_BASE + ')');
-		return;
+		h.fixtureMissing('football.zip unreachable (no FOOTBALL_ZIP, no packed sibling modules checkout, modules CDN ' + MODULES_BASE + ')');
 	}
 	console.log('  scene from ' + scene.from + ' (' + scene.bytes.length + ' bytes)');
 	console.log('  module from ' + zip.from + ' (' + zip.bytes.length + ' bytes)');
@@ -664,9 +662,9 @@ h.run(async () => {
 		await h.eventually(() => A.page.locator('[data-pane] .cm-content').count(), (n) => n >= 1, '8.4 the rules open in the code workspace', 15000);
 		const pane = await A.page.evaluate(() => { let v; window.__tp.test.v1.codeWorkspace.activeCodeTab.subscribe((x) => (v = x))(); return v; });
 		await A.page.locator(`[data-pane="${pane}"] .cm-content`).click();
-		await A.page.keyboard.press('Control+A');
+		await A.page.keyboard.press('ControlOrMeta+A');
 		await A.page.keyboard.insertText(fr.code.replace('const GOAL_POINTS = 1;', 'const GOAL_POINTS = 2;'));
-		await A.page.keyboard.press('Control+S');
+		await A.page.keyboard.press('ControlOrMeta+S');
 		await h.eventually(() => rulesNode(), (n) => /const GOAL_POINTS = 2;/.test(n?.code ?? ''), '8.5 Ctrl+S put the edited code on the node', 6000);
 		await A.page.locator('#code-ws-close:visible, [data-dock-tab-close="code"]:visible').first().click().catch(() => {});
 		await h.eventually(() => low.page.evaluate((id) => window.__tp.test.v1.behaviours.behavioursDebug().status[id]?.status, fr.id), (st) => st === 'running', '8.6 the authority reloaded the edited rules', 10000);
@@ -706,7 +704,7 @@ h.run(async () => {
 		await teleport(D.page, dBall, dRed);
 		await h.eventually(() => snap(D.page), (s) => s?.score.blue === 2, '8.11 after the reload: one goal is still worth 2', 15000);
 		await h.eventually(() => snap(D.page), (s) => s?.started === false && s.outcome?.reason === 'goals', `8.12 ...and first-to-${target} still ends the match`, 15000);
-	} else console.log('SKIP 8: this scene has no "Football rules" behaviour (an older scene)');
+	} else h.check(false, '8 the scene has the "Football rules" behaviour (the scenes checkout has it: an older scene is a stale fixture)');
 
 	for (const p of [A, B, C]) await p.page.evaluate(() => window.__tp.test.v1.isLocked.set(false)).catch(() => {});
 	await A.page.waitForTimeout(400);

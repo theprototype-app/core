@@ -109,29 +109,29 @@ h.run(async () => {
 	await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
 	const main0 = await mainSidebars(page);
 	await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-	await page.keyboard.press('Control+b');
+	await page.keyboard.press('ControlOrMeta+b');
 	await page.waitForTimeout(400);
 	h.check((await leftOpen()) === true, 'B5 mouse over the docked Explorer: Ctrl+B shows ITS left pane');
 	h.check(JSON.stringify(await mainSidebars(page)) === JSON.stringify(main0), "B5 ...and leaves the app's sidebars alone");
-	await page.keyboard.press('Control+Alt+b');
+	await page.keyboard.press('ControlOrMeta+Alt+b');
 	await page.waitForTimeout(400);
 	h.check((await rightOpen()) === true, 'B5 mouse over it: Ctrl+Alt+B shows its right pane');
 	// focus inside the Explorer, mouse over the viewport
 	// (80a-fix4-ui O2: an open pane's handle is hidden and takes no focus — focus a control inside the Explorer)
 	await page.locator('#explorer-list button:visible').first().focus();
 	await page.mouse.move(960, 200);
-	await page.keyboard.press('Control+b');
+	await page.keyboard.press('ControlOrMeta+b');
 	await page.waitForTimeout(400);
 	h.check((await leftOpen()) === false, 'B5 the focus in the Explorer, mouse elsewhere: Ctrl+B hides its left pane');
 	h.check(JSON.stringify(await mainSidebars(page)) === JSON.stringify(main0), "B5 ...the app's sidebars still untouched");
 	// neither: the app's own sidebar
 	await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
 	await page.mouse.move(960, 200);
-	await page.keyboard.press('Control+b');
+	await page.keyboard.press('ControlOrMeta+b');
 	await page.waitForTimeout(500);
 	const main1 = await mainSidebars(page);
 	h.check(main1.left !== main0.left && (await leftOpen()) === false, `B5 no focus and no mouse on a docked window: Ctrl+B toggles the app's left sidebar (${main0.left} -> ${main1.left})`);
-	await page.keyboard.press('Control+b');
+	await page.keyboard.press('ControlOrMeta+b');
 	await page.waitForTimeout(400);
 	await toggle(page, 'explorer');
 	await page.waitForTimeout(600);

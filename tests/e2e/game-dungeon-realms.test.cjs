@@ -209,14 +209,12 @@ const collect = (page, count) =>
 h.run(async () => {
 	const scene = await sceneBytes();
 	if (!scene) {
-		console.log('SKIP: games/dungeon-realms/scene.tpscene unreachable (feed ' + SCENES_BASE + ', no DUNGEON_REALMS_TPSCENE, no sibling scenes checkout)');
-		return;
+		h.fixtureMissing('games/dungeon-realms/scene.tpscene unreachable (feed ' + SCENES_BASE + ', no DUNGEON_REALMS_TPSCENE, no sibling scenes checkout)');
 	}
 	const kitZip = await zipBytes('dungeon', 'DUNGEON_KIT_ZIP');
 	const realmsZip = await zipBytes('dungeon-realms', 'DUNGEON_REALMS_ZIP');
 	if (!kitZip || !realmsZip) {
-		console.log('SKIP: dungeon.zip / dungeon-realms.zip unreachable (no env override, no MODULES_REPO, no packed sibling checkout, CDN ' + MODULES_BASE + ')');
-		return;
+		h.fixtureMissing('dungeon.zip / dungeon-realms.zip unreachable (no env override, no MODULES_REPO, no packed sibling checkout, CDN ' + MODULES_BASE + ')');
 	}
 	console.log('  scene from ' + scene.from + ' (' + scene.bytes.length + ' bytes)');
 	console.log('  kit from ' + kitZip.from + ' (' + kitZip.bytes.length + ' bytes), realms from ' + realmsZip.from + ' (' + realmsZip.bytes.length + ' bytes)');
@@ -411,9 +409,9 @@ h.run(async () => {
 		await h.eventually(() => D.page.locator('[data-pane] .cm-content').count(), (n) => n >= 1, '7.4 the rules open in the code workspace', 15000);
 		const pane = await D.page.evaluate(() => { let v; window.__tp.test.v1.codeWorkspace.activeCodeTab.subscribe((x) => (v = x))(); return v; });
 		await D.page.locator(`[data-pane="${pane}"] .cm-content`).click();
-		await D.page.keyboard.press('Control+A');
+		await D.page.keyboard.press('ControlOrMeta+A');
 		await D.page.keyboard.insertText(code.replace('const EXTRA_GEMS = 0;', 'const EXTRA_GEMS = 1;'));
-		await D.page.keyboard.press('Control+S');
+		await D.page.keyboard.press('ControlOrMeta+S');
 		await h.eventually(() => nodesOf(D.page, 'behaviour').then((n) => n[0].data.code), (c) => /const EXTRA_GEMS = 1;/.test(c), '7.5 Ctrl+S put the edited code on the node', 6000);
 		await D.page.locator('#code-ws-close:visible, [data-dock-tab-close="code"]:visible').first().click().catch(() => {});
 		await h.eventually(() => D.page.evaluate((id) => window.__tp.test.v1.behaviours.behavioursDebug().status[id]?.status, rulesId), (st) => st === 'running', '7.6 the edited rules reloaded', 10000);
@@ -451,7 +449,7 @@ h.run(async () => {
 		await h.eventually(() => snap(E.page), (s) => s.floorIndex === 1 && s.need === want, `7.12 after the reload floor 1 still asks for ${want}`, 15000);
 		await collect(E.page, want);
 		await h.eventually(() => snap(E.page), (s) => s.sealedUp === false, '7.13 ...and opens on the same gem', 6000);
-	} else console.log('SKIP 7: this scene has no "Dungeon Realms rules" behaviour (an older scene)');
+	} else h.check(false, '7 the scene has the "Dungeon Realms rules" behaviour (the scenes checkout has it: an older scene is a stale fixture)');
 
 	await h.finish(browser);
 });

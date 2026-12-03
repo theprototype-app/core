@@ -1,4 +1,5 @@
 <script module lang="ts">
+	import { keyText } from '$lib/keyLabel.js'; // mac-shortcut-labels: Cmd / Option on a Mac
 	// 102 M8 — the curve view of ONE Timeline property track (lazy: TimelineEditor imports it only
 	// when a curve row is open). It renders TWO grid cells — the controls beside the track names and
 	// the graph under the lanes — so it lines up with the Timeline's columns and shares its time axis.
@@ -552,7 +553,7 @@
 		height={H}
 		tabindex="0"
 		role="application"
-		aria-label="{label} curve. Click a key to select, drag to move; drag a handle to shape; double-click to add a key; K keys the object at the playhead; Delete, Ctrl+C, Ctrl+V, F frames all"
+		aria-label={label + keyText(' curve. Click a key to select, drag to move; drag a handle to shape; double-click to add a key; K keys the object at the playhead; Delete, Ctrl+C, Ctrl+V, F frames all')}
 		onpointerdown={bgDown}
 		onpointermove={move}
 		onpointerup={up}

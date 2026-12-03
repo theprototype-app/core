@@ -4,6 +4,7 @@ import { vitePreprocess } from '@sveltejs/vite-plugin-svelte';
 import tailwindcss from '@tailwindcss/vite';
 import { defineConfig, loadEnv, runnerImport, type Plugin } from 'vite';
 import { cspDirectives } from './csp.config.js';
+import { BUILD_TARGET } from './browser-floor.config.js';
 import pkg from './package.json';
 // @ts-ignore -- no @types/node in this project (adding them shifts the svelte-check baseline)
 import { execSync } from 'node:child_process';
@@ -377,6 +378,10 @@ export default defineConfig({
 	// 94 SP3: `TP_SOURCEMAP=1 npm run build` maps every chunk back to its sources, so
 	// `node scripts/boot-size.cjs --sources <page>` can say WHICH modules a page's boot carries
 	build: {
+		// mac-browser-floor: the floor is written down once (browser-floor.config.js). These are vite 8's own
+		// `baseline-widely-available` values, pinned so a vite upgrade cannot move the floor silently;
+		// postbuild's check-browser-floor.cjs fails the build when a shipped file needs newer syntax.
+		target: BUILD_TARGET,
 		// @ts-ignore -- no @types/node in this project (see the top of this file)
 		sourcemap: typeof process !== 'undefined' && process.env.TP_SOURCEMAP === '1',
 		// 100 C1: `three` and `three/webgpu` (the Cinematic view's lazy chunk) both import three.core.js;
@@ -405,7 +410,13 @@ export default defineConfig({
 						// 107b-int-2 (export 901 -> 900, claude:9's 26 Nov ruling: a codeSplitting group first): the Node editor's
 						// Tidy layout and Convert to code, both lazy and both reached by the Node editor and update_flow_nodes
 						// (107b-nodes made graphLayout a file of its own), ride ONE lazy file. Below every boot group.
-						{ name: 'node-editor-tools', priority: 50, includeDependenciesRecursively: true, test: /[\\/]src[\\/]lib[\\/](graphLayout|convertToCode)\.js$/ }
+						{ name: 'node-editor-tools', priority: 50, includeDependenciesRecursively: true, test: /[\\/]src[\\/]lib[\\/](graphLayout|convertToCode)\.js$/ },
+						// boot-diet-191 (files: group, never add): what only the Reference images window loads (the gizmo, the edit
+						// maths, the view pose) rides ONE lazy file, fetched on the window's first open or drop menu (plain JS only:
+						// a .svelte file's recursion takes the Svelte runtime, which no boot group holds, and the group lands on boot);
+						// the scripts guest's sources ride the QuickJS core's file, which engine.js loads at the same moment
+						{ name: 'underlay-edit', priority: 50, includeDependenciesRecursively: true, test: /[\\/]src[\\/]lib[\\/](underlayGizmo|underlayEdit|underlayPose)\.js$/ },
+						{ name: 'sandbox-engine', priority: 50, includeDependenciesRecursively: true, test: /([\\/]node_modules[\\/]quickjs-emscripten-core[\\/]|[\\/]src[\\/]lib[\\/]sandbox[\\/]guest(Sources|Math|Rig)\.js$)/ }
 					]
 				}
 			}

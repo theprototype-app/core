@@ -481,7 +481,17 @@ h.run(async () => {
 		yesBg: getComputedStyle(document.querySelector('#explorer-confirm-yes')).backgroundColor,
 		altBg: document.querySelector('#explorer-confirm-alt')
 			? getComputedStyle(document.querySelector('#explorer-confirm-alt')).backgroundColor
-			: null
+			: null,
+		// 7f5ea5d4 (R11, 38): the confirm strip paints from the tokens; its destructive answer wears
+		// var(--danger) (was a literal #b91c1c). Resolved the same way the button resolves it.
+		danger: (() => {
+			const probe = document.createElement('div');
+			probe.style.background = 'var(--danger)';
+			document.querySelector('#explorer-confirm-alt')?.parentElement?.appendChild(probe);
+			const bg = getComputedStyle(probe).backgroundColor;
+			probe.remove();
+			return bg;
+		})()
 	}));
 	h.check(
 		labels.yes === 'Save and unmount' && labels.alt === 'Discard and unmount' && labels.no === 'Cancel',
@@ -496,8 +506,8 @@ h.run(async () => {
 	// COMPUTED colour, never the class string — the class was never the thing in doubt
 	// (the documented `.tbx-on` lesson: an unlayered rule can beat the class you can see)
 	h.check(
-		labels.altBg === 'rgb(185, 28, 28)' && labels.yesBg !== labels.altBg,
-		`the destructive red is on Discard, not on Save (save=${labels.yesBg}, discard=${labels.altBg})`
+		labels.altBg === labels.danger && labels.yesBg !== labels.altBg,
+		`the destructive red is on Discard, not on Save (save=${labels.yesBg}, discard=${labels.altBg}, --danger=${labels.danger})`
 	);
 
 	// 16b — CANCEL returns you to where the flow found you

@@ -10,6 +10,7 @@
 	import { findNodeSpec } from '$lib/nodeCatalog';
 	import { objectsGroup } from '../../../stores/sceneStore';
 	import { flowEdges, flowNodes, flowValues, activeGraphId, SCENE_GRAPH } from '../../../stores/flowStore';
+	import { resolveTargets, isManySelector, selectorCoreVersion } from '$lib/selectorPick';
 
 	type $$Props = NodeProps;
 	export let id: string;
@@ -26,16 +27,25 @@
 	};
 	const OUTPUTS = ['isOpen', 'moving', 'pose', 'opened', 'closed'];
 
-	/** the object the node moves: the Object Selector it feeds, else the flow's owner */
-	$: target = (() => {
-		const sel = ($flowEdges as any[])
-			.filter((e) => e.source === id)
-			.map((e) => ($flowNodes as any[]).find((n) => n.id === e.target))
-			.find((n) => n?.type === 'objectselector');
-		const uuid = sel?.data?.selected;
-		if (uuid && uuid !== '-None-') return uuid;
+	/** the Object Selector the node feeds */
+	$: sel = ($flowEdges as any[])
+		.filter((e) => e.source === id)
+		.map((e) => ($flowNodes as any[]).find((n) => n.id === e.target))
+		.find((n) => n?.type === 'objectselector');
+	/** the object the poses are captured on: the selector's object (141.9892: a tag / group / name
+	 * set's FIRST member, read through the runtime's own resolveTargets), else the flow's owner.
+	 * A set is resolved at click time (membership follows the scene, not a store). */
+	function targetNow(): string | null {
+		const uuid = (resolveTargets(sel?.data, $objectsGroup) ?? [])[0];
+		if (uuid) return uuid;
+		if (sel && isManySelector(sel.data)) return null;
 		return $activeGraphId && $activeGraphId !== SCENE_GRAPH ? $activeGraphId : null;
-	})();
+	}
+	/** enables Set / Add pose (a set with no member yet stays enabled: it is resolved on the click) */
+	function captureTarget(..._deps: unknown[]): string | null {
+		return targetNow() ?? (sel && isManySelector(sel.data) ? 'set' : null);
+	}
+	$: target = captureTarget(sel, $objectsGroup, $activeGraphId, $selectorCoreVersion);
 
 	$: poses = Array.isArray(data.poses) && data.poses.length >= 2 ? data.poses : null;
 	$: rows = poses ?? [{ name: 'closed' }, { name: 'open' }];
@@ -43,7 +53,8 @@
 
 	/** the object's pose right now (local transform) */
 	function current() {
-		const o: any = target ? ($objectsGroup as any)?.getObjectByProperty?.('uuid', target) : null;
+		const uuid = targetNow();
+		const o: any = uuid ? ($objectsGroup as any)?.getObjectByProperty?.('uuid', uuid) : null;
 		if (!o) return null;
 		const r = (n: number) => +n.toFixed(4);
 		return { p: o.position.toArray().map(r), r: [o.rotation.x, o.rotation.y, o.rotation.z].map(r), s: o.scale.toArray().map(r) };

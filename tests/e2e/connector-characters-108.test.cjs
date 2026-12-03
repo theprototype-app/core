@@ -99,7 +99,7 @@ h.run(async () => {
 	await h.connect(B, A);
 	const O = OLD_URL ? await h.setupPage(browser, 'O', { url: OLD_URL }) : null;
 	if (O) await h.connect(O, A);
-	else console.log('(OLD_APP_URL is not set: the older-release rows are skipped)');
+	else h.sectionNotRun('the older-release peer rows', 'compat', 'OLD_APP_URL is not set (the previous release, served by the compat pass)');
 	const peers = [[A.page, 'A'], [B.page, 'B'], ...(O ? [[O.page, 'O (older release)']] : [])];
 
 	let seq = 0;

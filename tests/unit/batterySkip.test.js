@@ -94,13 +94,12 @@ describe('the real battery.json: the six SKIP-on-dev suites', () => {
 		const known = new Set(deskEntries(battery).map((/** @type {[string, number]} */ [n]) => n));
 		for (const n of serve) expect(known.has(n), n).toBe(true);
 	});
-	it('each one SKIPs on a dev server with a line the summary reads as SKIP (needs a built app)', () => {
-		for (const n of FOUR) expect(fs.readFileSync(path.resolve('tests/e2e', `${n}.test.cjs`), 'utf8'), n).toMatch(/console\.log\('SKIP: no (?:build\/)?export-manifest\.json/);
+	it('each one is FIXTURE MISSING (rc 2) on a dev server, never a green SKIP (#771)', () => {
+		for (const n of FOUR) expect(fs.readFileSync(path.resolve('tests/e2e', `${n}.test.cjs`), 'utf8'), n).toMatch(/h\.fixtureMissing\('(?:build\/)?export-manifest\.json/);
 		for (const n of [...SIX, ...FOUR]) {
 			const src = fs.readFileSync(path.resolve('tests/e2e', `${n}.test.cjs`), 'utf8');
-			const m = /console\.log\('(SKIP[^']*)'\)/.exec(src);
-			expect(m, n).toBeTruthy();
-			expect(skipOf(battery, n, `${m?.[1]}\n`, clean), n).toBe('needs a built app');
+			expect(src, n).toMatch(/h\.fixtureMissing\(/);
+			expect(src, n).not.toMatch(/console\.log\('SKIP/);
 		}
 		// stale-deploy-swap serves build/ itself, on APP_URL's port
 		expect(fs.readFileSync(path.resolve('tests/e2e/stale-deploy-swap.test.cjs'), 'utf8')).toMatch(/new URL\(h\.URL\)\.port/);
@@ -132,9 +131,19 @@ describe('a run with a skip: the desk summary, baseline save and diff', () => {
 	};
 
 	for (const cmd of ['run', 'queue']) {
-		it(`${cmd}: a skip reads SKIP (needs a built app), is no green, and diff counts it`, () => {
+		it(`${cmd}: a skip reads SKIP (needs a built app), is no green, and diff counts it (desk.built only when named: ruling A)`, () => {
 			const { d, env, tool, go } = setup();
 			const out = path.join(d, 'out');
+			// neither flag = --no-built (claude:9 ruling A on #771): exp is left to the built pass and named
+			const nb = go(cmd, path.join(d, 'nb'), 'u0', ['--only', 'a,exp,other']);
+			expect(nb.status, nb.stderr).toBe(0);
+			expect(nb.stdout).toMatch(/^built: 1 suites left to the built-app pass \(run --built-only\): exp$/m);
+			expect(nb.stdout).toMatch(/BATTERY-DONE u0 .*: 2 suites, 1 green, 0 flaky, 0 red, 0 gone, 1 skip \(other\)/);
+			// moved to desk.built-also (runs in the dev pass too), its SKIP on a dev server still reads SKIP (needs a built app)
+			const bj = JSON.parse(fs.readFileSync(path.join(d, 'tree/tests/e2e/battery.json'), 'utf8'));
+			bj.desk.built = [];
+			bj.desk['built-also'] = ['exp'];
+			fs.writeFileSync(path.join(d, 'tree/tests/e2e/battery.json'), JSON.stringify(bj));
 			const r = go(cmd, out, 'u1', ['--only', 'a,exp,other']);
 			expect(r.status, r.stderr).toBe(0);
 			expect(r.stdout).toMatch(/BATTERY-DONE u1 .*: 3 suites, 1 green, 0 flaky, 0 red, 0 gone, 2 skip \(exp other\)|BATTERY-DONE u1 .*: 3 suites, 1 green, 0 flaky, 0 red, 0 gone, 2 skip \(other exp\)/);
@@ -202,6 +211,11 @@ describe('a run with a skip: the desk summary, baseline save and diff', () => {
 			expect(df.stdout).toContain('NEW exp — green on the baseline');
 			expect(df.stdout).toContain('SKIP inside the built-app pass (no build/export-manifest.json)');
 			// the same skip OUTSIDE the built pass stays a skip (a count, rc 0): the rule is the built pass's only
+			// (desk.built-also: the suite runs in the dev pass too; neither flag = --no-built otherwise, ruling A)
+			const bj = JSON.parse(fs.readFileSync(path.join(d, 'tree/tests/e2e/battery.json'), 'utf8'));
+			bj.desk.built = [];
+			bj.desk['built-also'] = ['exp'];
+			fs.writeFileSync(path.join(d, 'tree/tests/e2e/battery.json'), JSON.stringify(bj));
 			const dev = go(cmd, path.join(d, 'dev'), 'd1', ['--only', 'exp'], { EXP_SKIP: '1' });
 			expect(dev.status).toBe(0);
 			expect(dev.stdout).toMatch(/BATTERY-DONE d1 .*0 red, 0 gone, 1 skip \(exp\)/);

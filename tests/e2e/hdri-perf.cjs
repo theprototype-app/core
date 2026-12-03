@@ -8,7 +8,9 @@ const fs = require('fs');
 const h = require('./helpers.cjs');
 const fx = require('./fakeXR.cjs');
 const { startRecorder, readScene } = require('../../scripts/perfProbe.cjs');
-const OUT = process.env.HDRI_OUT || '/home/deck/.code/lanes-30/after-37/37-hdri';
+const os = require('os');
+const path = require('path');
+const OUT = process.env.HDRI_OUT || path.join(os.homedir(), '.code/lanes-30/after-37/37-hdri');
 const TEMPLATE = process.env.HDRI_TEMPLATE || 'level-blockout';
 
 h.run(async () => {

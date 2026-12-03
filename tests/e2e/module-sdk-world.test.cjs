@@ -32,8 +32,7 @@ const objectCount = (page) =>
 
 h.run(async () => {
 	if (!fs.existsSync(REPO + 'car.zip')) {
-		console.log('SKIP: ../theprototype.app-modules zips not built (npm run pack -- --all there)');
-		return;
+		h.fixtureMissing('../theprototype.app-modules zips not built (npm run pack -- --all there)');
 	}
 	const browser = await h.launch();
 	const A = await h.setupPage(browser, 'A');

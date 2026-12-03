@@ -1,4 +1,7 @@
 import { parseCheckedObject } from './loadGuard.js';
+import { sessionTooLarge, TOO_LARGE_TOAST } from './sessionSize.js'; // 141.2: the size gate, a leaf
+import { showProposalStopped } from './proposalStopped.js'; // 141.2 sweep 3: a leaf (appStore only)
+import { acceptProposal, proposalStoppedByPeer, proposalLoadArrived, backupName, cleanName, newPid, closeProposal, closedName, stopMessage, askProposal, proposalAskStopped } from './proposalAccept.js'; // 141.186: a leaf (appStore only)
 import { inflateSharedGeometries } from './sharedGeometry.js';
 import * as THREE from 'three';
 import { renderOffscreen } from './render/offscreen.js';
@@ -116,7 +119,6 @@ import { objectToJSON } from './slotGroups.js'; // 105: one serializer for slot 
 // through the normal clearscene/object messages).
 
 const KEY = 'session:';
-const MAX_SESSION_BYTES = 50 * 1024 * 1024;
 
 /** meta list for the manager: [{id, name, createdAt, count, thumbnail}] */
 export const sessions = writable(/** @type {any[]} */ ([]));
@@ -519,8 +521,8 @@ async function persistSession(payload, opts = {}) {
 		const chat = chatHistory();
 		if (chat.length) payload.chat = chat;
 	}
-	if (JSON.stringify(payload).length > MAX_SESSION_BYTES) {
-		showToast('Scene is too large to save as a session (>50 MB)');
+	if (sessionTooLarge(payload)) {
+		showToast(TOO_LARGE_TOAST);
 		return null;
 	}
 	await idbPut(KEY + payload.id, payload);
@@ -1538,11 +1540,14 @@ function reportOldRulesGame(payload) {
  *              author's mesh-edit session
  *   quiet      true skips the "Session loaded" toast — 33 (L3): a full Clear applies an EMPTY
  *              payload, and "Session loaded: Untitled (0 objects)" is not what happened
+ *   backedUp   (141.2) the caller already wrote the "Backup before" stash (requestLoadPayload,
+ *              before its module switch); with backup false, the Cancel toast still names it
  * @param {any} payload
  *   job        36 F20: the claim a person's click opened (`claimLoad`) — adopted, or nothing
  *              happens when a newer load superseded it meanwhile
- * @param {{backup?: boolean, replicate?: boolean, game?: boolean, workspace?: boolean, quiet?: boolean, job?: any}} [opts]
- * @returns {Promise<boolean>} false when a newer load (or Cancel) took over before it finished
+ * @param {{backup?: boolean, replicate?: boolean, game?: boolean, workspace?: boolean, quiet?: boolean, backedUp?: boolean, job?: any}} [opts]
+ * @returns {Promise<boolean>} false when a newer load (or Cancel) took over before it finished, or
+ *   (141.2) when the "Backup before" stash could not be written, so nothing was replaced
  */
 export async function applySession(payload, opts = {}) {
 	// 33 L1: ONE load at a time, and it says what it is doing. Starting this one supersedes
@@ -1569,10 +1574,40 @@ export async function applySession(payload, opts = {}) {
 	}
 }
 
-/** @param {any} payload @param {{backup?: boolean, replicate?: boolean, game?: boolean, workspace?: boolean, quiet?: boolean}} opts
+/** 141.2: why a load stopped before replacing anything (requestLoadPayload's `outcome.stopped`) */
+export const BACKUP_NOT_SAVED = 'the backup could not be saved';
+
+/**
+ * The "Backup before" stash of the scene a load is about to replace.
+ * fix-batch-4 B1: the backup used to re-read EVERY saved session for the list afterwards
+ * (loadSessions reads each payload whole: ~8 of the ~10 s an Accept waited under load).
+ * It adds its own row instead (the manager re-reads on open anyway), and the bar says so.
+ * 141.2: no backup, no replace. A backup that was not written (too large to save) ends the
+ * load here: the job is cancelled, the scene on screen stays as it is, and the caller
+ * reports false (not applied). A scene with nothing in it (or a half-built one a newer
+ * load interrupted, 33 L1) needs no backup.
+ * @param {any} payload @param {import('./sceneLoader').LoadJob} job
+ * @param {boolean} [quiet] no toast: the caller says it in its own words (the stopped-proposal notice)
+ * @returns {Promise<boolean>} true = written or not needed; false = the load stopped
+ */
+async function backupBeforeLoad(payload, job, quiet = false) {
+	const group = get(objectsGroup);
+	if (!group?.children.length || job.interrupted) return true;
+	const phase = job.phase;
+	updateLoad(job, { phase: 'backup' });
+	const kept = await saveSession('Backup before "' + payload.name + '"', { listOnly: true });
+	updateLoad(job, { phase });
+	if (kept) return true;
+	job.cancelled = true;
+	endLoad(job);
+	if (!quiet) showToast('Your scene was kept: its backup could not be saved, so "' + payload.name + '" was not opened.');
+	return false;
+}
+
+/** @param {any} payload @param {{backup?: boolean, replicate?: boolean, game?: boolean, workspace?: boolean, quiet?: boolean, backedUp?: boolean}} opts
  * @param {import('./sceneLoader').LoadJob} job */
 async function applySessionNow(payload, opts, job) {
-	const { backup = true, replicate = true, game = true, workspace = true, quiet = false } = opts;
+	const { backup = true, replicate = true, game = true, workspace = true, quiet = false, backedUp = false } = opts;
 	// 31 K3: the file's own name is the game's identity for its per-game settings (a
 	// Games-tab load is unnamed afterwards, but its session name is the game's title)
 	noteSceneFileName(payload?.name);
@@ -1580,15 +1615,9 @@ async function applySessionNow(payload, opts, job) {
 	// 33 L1: a load that interrupted another one still building finds HALF of that scene on
 	// screen — nothing anybody made, so no "Backup before" of it
 	const hadContent = !!group?.children.length && !job.interrupted;
-	// fix-batch-4 B1: the backup used to re-read EVERY saved session for the list afterwards
-	// (loadSessions reads each payload whole: ~8 of the ~10 s an Accept waited under load).
-	// It adds its own row instead (the manager re-reads on open anyway), and the bar says so.
-	if (backup && hadContent) {
-		const phase = job.phase;
-		updateLoad(job, { phase: 'backup' });
-		await saveSession('Backup before "' + payload.name + '"', { listOnly: true });
-		updateLoad(job, { phase });
-	}
+	// 141.2: `backedUp` = requestLoadPayload already wrote this load's backup (before its
+	// module switch); the Cancel toast below still names it
+	if (backup && !backedUp && !(await backupBeforeLoad(payload, job))) return;
 	// 36-community (C4): the arriving scene's game identity — AFTER the backup, which saves the
 	// scene being LEFT under its own id
 	noteLoadedGame(payload);
@@ -1660,7 +1689,7 @@ async function applySessionNow(payload, opts, job) {
 		else clearSceneLocal();
 		showToast(
 			'Stopped loading "' + (payload?.name ?? 'scene') + '"' +
-				(backup && hadContent ? ' — your previous scene is in Sessions as "Backup before ' + payload.name + '"' : '')
+				((backup || backedUp) && hadContent ? ' — your previous scene is in Sessions as "Backup before ' + payload.name + '"' : '')
 		);
 	});
 	/** @type {Promise<any>[]} kit pieces still refilling from their pack */
@@ -1826,7 +1855,7 @@ async function applySessionNow(payload, opts, job) {
 
 // ---- proposal flow (50.3) --------------------------------------------------
 
-/** @type {{payload: any, opts?: any, accepts: Set<string>, needed: string[], beforeApply?: () => void, afterApply?: () => void} | null} */
+/** @type {{payload: any, opts?: any, pid: string, accepts: Set<string>, needed: string[], beforeApply?: () => void, afterApply?: () => void} | null} */
 let pendingProposal = null;
 
 /** Load a session — solo applies immediately, with peers it becomes a proposal
@@ -1916,19 +1945,21 @@ async function confirmSceneSize(payload) {
 }
 
 /** @param {any} payload @returns {Promise<boolean>} see the block comment above
- * @param {{backup?: boolean, quiet?: boolean, job?: any, afterApply?: () => void}} [opts] applySession's, carried through a proposal too
+ * @param {{backup?: boolean, quiet?: boolean, job?: any, afterApply?: () => void, outcome?: {stopped?: string, proposed?: boolean}}} [opts] applySession's, carried through a proposal too
  * (36 B14: a checkpoint restore cuts its own backup into the timeline, so it asks for none here).
  * 36 F20: `job` = the claim the click opened (absent = claimed here); every await below is
  * followed by `isLive(job)` — a click that a newer load superseded never applies.
  * 64-2d: `afterApply` runs once the payload REALLY applied here — at once when alone, after
- * every peer accepted when it went out as a proposal (the return value is false then) */
+ * every peer accepted when it went out as a proposal (the return value is false then).
+ * 141.2: `outcome` (filled in) tells the false returns apart: `stopped` = the reason the load
+ * stopped before changing anything (BACKUP_NOT_SAVED), `proposed` = it went out to the room */
 export async function requestLoadPayload(payload, opts = {}) {
 	if (!payload) {
 		if (opts.job) endLoad(opts.job);
 		return false;
 	}
 	const job = opts.job ?? claimLoad(payload.name ?? 'scene');
-	const { job: _claim, afterApply, ...applyOpts } = opts;
+	const { job: _claim, afterApply, outcome, ...applyOpts } = opts;
 	/** @param {boolean} go */
 	const stillGo = (go) => {
 		if (go && isLive(job)) return true;
@@ -1972,39 +2003,69 @@ export async function requestLoadPayload(payload, opts = {}) {
 	} catch {}
 	if (!stillGo(true)) return false;
 	if (!connected.length) {
+		// 141.2: the backup is written (or found impossible) BEFORE the module switch, so a
+		// load it stops changes nothing at all — not the scene, not the loaded modules
+		if ((applyOpts.backup ?? true) && !(await backupBeforeLoad(payload, job))) {
+			if (outcome) outcome.stopped = BACKUP_NOT_SAVED;
+			return false;
+		}
+		if (!stillGo(true)) return false;
 		moduleSwitch.run();
-		const applied = await applySession(payload, { ...applyOpts, job });
+		const applied = await applySession(payload, { ...applyOpts, backup: false, backedUp: applyOpts.backup ?? true, job });
 		if (applied) afterApply?.();
 		return applied;
 	}
 	// a proposal applies later, through its own load (acceptance runs applySession)
 	endLoad(job);
-	pendingProposal = { payload, opts: applyOpts, accepts: new Set(), needed: connected, beforeApply: moduleSwitch.run, afterApply };
+	// 141.186 row 1: `pid` (additive) names this proposal; the answers and a stop echo it
+	const pid = newPid();
+	pendingProposal = { payload, opts: applyOpts, pid, accepts: new Set(), needed: connected, beforeApply: moduleSwitch.run, afterApply };
 	peer.send({
 		type: 'sessionproposal',
 		name: payload.name,
 		objects: payload.count ?? 0,
+		pid,
 		from: peer.peer.id
 	});
 	showToast('Asked ' + connected.length + ' peer' + (connected.length === 1 ? '' : 's') + ' to load "' + payload.name + '"…');
+	if (outcome) outcome.proposed = true;
 	return false;
 }
 
-/** Receiver side: Accept/Decline toast @param {any} data */
-export function applySessionProposal(data) {
+/** Receiver side: Accept/Decline toast.
+ * 141.186: Accept writes THIS device's own "Backup before" first and answers only once it is
+ * written, so it is in place before the proposer's load can arrive; a backup that cannot be
+ * written answers Decline (no backup, no replace). The lasting card names the backup and can
+ * restore it (proposalAccept.js). The name is a peer's text: cleaned (row 2) before it is shown or
+ * used as the backup's name. @param {any} data @param {string} [link] the peer it came from (the connection)
+ */
+export function applySessionProposal(data, link = data?.from) {
 	/** @type {any} */
 	const peer = get(peers);
 	if (!peer) return;
+	const pid = typeof data.pid === 'string' ? data.pid : undefined;
 	const answer = (/** @type {boolean} */ accept) =>
-		peer.send({ type: 'sessionanswer', accept, from: peer.peer.id, to: data.from });
-	showToast(
-		nameOf(data.from) + ' wants to load session "' + data.name + '" (' + data.objects + ' objects). This replaces the current scene.',
-		[
-			{ label: 'Accept', action: () => answer(true) },
-			{ label: 'Decline', action: () => answer(false) }
-		],
-		{ play: 'hand', offer: 'session-load' }
-	);
+		peer.send({ type: 'sessionanswer', accept, pid, from: peer.peer.id, to: data.from });
+	const name = cleanName(data.name);
+	const accept = () =>
+		void acceptProposal({
+			from: link,
+			pid,
+			name,
+			// an empty scene needs no backup (undefined); null = it could not be written
+			save: async () => (get(objectsGroup)?.children.length ? saveSession(backupName(name), { listOnly: true }) : undefined),
+			answer,
+			restore: (id) => requestLoadSession(id)
+		});
+	// #768-3: a sticky card per proposal (proposalAccept.askProposal), never a 15 s toast: it waits for the person
+	askProposal({
+		link,
+		pid,
+		name,
+		text: nameOf(data.from) + ' wants to load session "' + name + '" (' + (Number(data.objects) || 0) + ' objects). This replaces the current scene.',
+		accept,
+		decline: () => answer(false)
+	});
 }
 
 // ---- share-or-stash on connect (50.4) --------------------------------------
@@ -2250,7 +2311,8 @@ function sweepGateWork() {
 async function stashAndJoin(opts = {}) {
 	if (!gate || gate.done) return;
 	const { payload } = gate;
-	await persistSession(payload);
+	// 141.2: no backup, no sweep — the sweep below is only safe because the stash holds the work
+	if (!(await persistSession(payload))) return void showToast('Your scene was kept: it could not be stashed, so nothing was cleared.');
 	// drop OUR pre-connect objects locally WITHOUT broadcasting deletes —
 	// anything that already arrived from the peer stays untouched
 	sweepGateWork();
@@ -2485,8 +2547,13 @@ export function deferUntilShareChoice(kind, sender, opts = {}) {
 	// decides whether the user's work merges into somebody else's scene, so nothing may
 	// decide it implicitly — the 14s auto-share could silently publish a scene they meant
 	// to stash, and a dismiss-that-shares would be the same trap smaller.
+	// mac-play-sim-successor-2: and a question that BLOCKS PLAY reaches a player in Play. Until it is answered the
+	// joiner gets nothing of this room (gateHolds: the game's moves included, so it sees a frozen game), and a host in
+	// Play never saw the toast (Play hides #editor-chrome). #717's Play notice option mirrors the same sticky card,
+	// the same words and buttons, no close, into PlayNotices; a press there answers it here too. The `any` keeps this
+	// line typed on a base without #717 (there showInfoToast takes five arguments and the option is not read).
 	const ask = (/** @type {string} */ text, /** @type {any[]} */ actions) =>
-		showInfoToast('share-or-stash', text, actions, undefined, true, { offer: 'scene-share' });
+		showInfoToast('share-or-stash', text, actions, undefined, true, { play: 'hand', offer: 'scene-share' });
 	const bring = {
 		label: 'Bring into ' + roomLabel,
 		action: () => {
@@ -2691,7 +2758,8 @@ async function askConnectDecision(sender, room, theirHash, count) {
 async function dismissAndJoin(sender, room, theirHash) {
 	if (!gate || gate.done) return finishDecision();
 	const payload = gate.payload;
-	await persistSession(payload);
+	// 141.2: no backup, no sweep — fall back to the dialog's own Disconnect, which leaves the scene as it is
+	if (!(await persistSession(payload))) return disconnectFromDecision(sender);
 	const done = () => {
 		sweepGateWork();
 		showToast('Your changes were dismissed. A backup is in Sessions: ' + payload.name);
@@ -2894,13 +2962,73 @@ function askUnnamedRoomForState(p) {
 	return asked;
 }
 
-/** Proposer side: collect answers, apply when everyone accepted @param {any} data */
-export function applySessionAnswer(data) {
+/**
+ * Proposer side, everyone accepted: as `requestLoadPayload`'s solo path — the backup first
+ * (141.2), then the module switch, then the apply — so a backup that cannot be written
+ * stops the load before any module is kept or unloaded.
+ * @param {{payload: any, opts?: any, pid?: string, accepts?: Set<string>, beforeApply?: () => void, afterApply?: () => void}} proposal
+ */
+async function applyAcceptedProposal(proposal) {
+	const { payload, opts = {} } = proposal;
+	const job = claimLoad(payload?.name ?? 'scene');
+	const backup = opts.backup ?? true;
+	if (backup && !(await backupBeforeLoad(payload, job, true))) {
+		// 141.2 sweep 3: the proposer is the one who replicates the load, so a stop here means NOBODY loads.
+		// The person whose scene now has no backup gets a LASTING notice with the scene download.
+		const name = payload?.name ?? 'the session';
+		showProposalStopped(name, () => import('./fileHandler.svelte').then((f) => f.saveTpScene()));
+		// 141.186: every peer who accepted is told, and clears its accept state. An additive field on
+		// `sessionanswer` with no `to`, so an older build (which reads only answers addressed to it) drops it.
+		/** @type {any} */
+		const peer = get(peers);
+		if (peer && proposal.accepts?.size)
+			peer.send(stopMessage({ from: peer.peer.id, pid: proposal.pid, name, peers: [...proposal.accepts] }));
+		return;
+	}
+	if (!isLive(job)) return;
+	proposal.beforeApply?.();
+	if (await applySession(payload, { ...opts, backup: false, backedUp: backup, job })) proposal.afterApply?.();
+}
+
+/** 141.186 row 3: a peer cleared the scene (the proposer's load is arriving): an accept open for that peer's
+ * proposal is settled, and its backup stays. @param {string} link */
+export function noteSceneClearedBy(link) {
+	proposalLoadArrived(link);
+}
+
+/** Proposer side: collect answers, apply when everyone accepted.
+ * @param {any} data @param {string} [link] the peer it came from (the connection, never the payload's `from`) */
+export function applySessionAnswer(data, link = data?.from) {
 	/** @type {any} */
 	const peer = get(peers);
-	if (!pendingProposal || data.to !== peer?.peer?.id) return;
+	// 141.186: the proposer stopped after this device accepted. Row 1: only the proposer's own link, only the
+	// proposal open here (proposalStoppedByPeer); row 3: the backup that accept took is deleted.
+	if (data.stopped) {
+		// #768-3: a peer that has not answered yet has its prompt closed by the same stop (same proposer, same pid)
+		if (Array.isArray(data.peers) && data.peers.includes(peer?.peer?.id)) {
+			if (!proposalStoppedByPeer(data, link, (id) => deleteSession(id))) proposalAskStopped(data, link);
+		}
+		return;
+	}
+	if (data.to !== peer?.peer?.id) return;
+	// 141.186 row 4: an accept for a proposal that already closed (another peer declined) is told it stopped
+	if (data.accept && typeof data.pid === 'string' && data.pid !== pendingProposal?.pid) {
+		const closedAs = closedName(data.pid);
+		if (closedAs !== undefined) peer.send(stopMessage({ from: peer.peer.id, pid: data.pid, name: closedAs, peers: [link] }));
+		return;
+	}
+	if (!pendingProposal) return;
 	if (!data.accept) {
+		// only a peer this proposal asked can decline it
+		if (!pendingProposal.needed.includes(link)) return;
 		showToast(nameOf(data.from) + ' declined the session load');
+		// 141.186 row 4: a decline stops the load for everyone; the peers that already accepted are told
+		const { pid, payload, needed } = pendingProposal;
+		const name = payload?.name ?? 'the session';
+		closeProposal(pid, name);
+		// #768-3: every other peer it asked: an accepter is told and its backup goes, an open prompt closes
+		const others = needed.filter((id) => id !== link);
+		if (others.length) peer.send(stopMessage({ from: peer.peer.id, pid, name, peers: others }));
 		pendingProposal = null;
 		return;
 	}
@@ -2908,7 +3036,6 @@ export function applySessionAnswer(data) {
 	if (pendingProposal.needed.every((id) => pendingProposal?.accepts.has(id))) {
 		const proposal = pendingProposal;
 		pendingProposal = null;
-		proposal.beforeApply?.();
-		applySession(proposal.payload, proposal.opts).then((applied) => applied && proposal.afterApply?.());
+		void applyAcceptedProposal(proposal);
 	}
 }

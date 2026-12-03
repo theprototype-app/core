@@ -3674,6 +3674,27 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   without the scene mocks. Listing +587 B (allowance 600): the new fields carry no descriptions, the words live in the fine
   tool's text. Suites: vitest `meshChainBevel110` (8), `meshWords110` (22); e2e `agent-mesh-words-110` (the scout's
   requests 1, 6, 7 through the MCP bridge, one call each, read back on the host), `connector-ui-state` 2b (editing).
+- **110 live-edits (110-live-edits) — THE SOFT MOVE AND THE EDIT THAT PLAYS OVER TIME.** No new tool name, message or
+  history kind: `edit_mesh` gains `ops[].falloff` on `transform` and a top-level `play`. SOFT MOVE (`meshWordsCore`
+  `parseFalloff`/`falloffWeight`/`softWeights`, pure): a radius in object-local metres or `{radius, curve, connected}`;
+  the default curve is the person's own proportional edit's smoothstep (`proportional.falloffWeight`); straight-line
+  distance through a grid of the picked vertices (cell = radius), `connected` = Dijkstra along the REAL edges (a quad's
+  diagonal is not one, so a grid's diagonal neighbour is two edges away). The soft vertices turn about the PICK's pivot
+  and go `w` of the way (a lerp of the full transform); the op answers `soft: n`. PLAY (`src/lib/ai/editPlayer.js`):
+  the ops run exactly as before, so the REAL mesh is the end shape at once (saved, synced, undone); a played call opens
+  its own history batch when none is open (label `AI: edit_mesh (played)`; the agent paths already batch per call) and
+  a wire batch (one envelope). The tab then SHOWS the motion: a frame (positions + normals) before the first op and
+  after each op, and a scene `onBeforeRender`/`onAfterRender` pair (chained like lod.js) that swaps a tween geometry in
+  ONLY while the renderer draws, so a save, a raycast, a peer or an undo mid-play see the real mesh. A swap of the real
+  geometry (undo, a peer, another edit) ends the play on the next tick. Frames whose vertex count is not the end
+  shape's cannot tween: the play starts at the last such frame (an extrude shows at once, the moves after it play). An
+  INDEXED primitive's start frame is read through `toNonIndexed` (its first edit turns it into a soup in that order).
+  The timeline is pure (`playTimeline`/`advancePlay`/`controlPlayState`/`frameOf`, eased per step); words `pause resume
+  slower faster step skip replay stop` (speed x0.125..x8). The person's bar `#edit-play-bar` (Pause/Play, Slower,
+  Faster, Step, Skip; `#edit-play-<word>`) is plain DOM on the guideMarks chip tokens. THE PLAY IS THE TAB'S THAT RUNS THE
+  CALL: the connector runs in the person's tab (they see it); the local agent package runs in its own page and the
+  answer says `play.where` (peers get the end shape; peers watching a play = a card, it would need a presentational
+  wire item). Suites: unit `liveEdits110`, e2e `agent-live-edits-110`.
 - **107b-int-1 (1.87.0) — THE WAVE'S UNION RULES.** (1) `tests/e2e/helpers.cjs` `launch()` appends
   `E2E_CHROMIUM_EXTRA_ARGS` (space-separated): a HOST's own Chromium switches, set in that machine's lane env (the Mac's
   `--disable-features=WebRtcHideLocalIpsWithMdns`: two headless pages there meet only over host candidates); never in app

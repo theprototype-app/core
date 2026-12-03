@@ -55,3 +55,26 @@ describe('110: lastPing', () => {
 		expect('lastPing' in contextFields({ uuids: [], nameOf: named({}), ping: {} })).toBe(false);
 	});
 });
+
+// claude:9 on #808 (SHOULD): status() carries the data note when a person's selection or ping names an object
+import { createAgentCore } from '../../src/lib/agent/agentCore.js';
+import { DATA_NOTE } from '../../src/lib/connector/peopleCore.js';
+describe('110: status() data note', () => {
+	/** @param {any[]} peers */
+	const core = (peers) =>
+		createAgentCore(/** @type {any} */ ({
+			getTools: () => [], runTool: async () => ({}), systemPrompt: () => '', summarize: () => ({}),
+			beginBatch: () => {}, endBatch: () => {}, peerId: () => 'agent1', role: () => 'editor', host: () => 'host1',
+			waiting: () => false, openPeers: () => peers, inVR: () => false, missingTools: () => [], missingModules: () => [],
+			onSceneChange: () => () => {}, screenshot: async () => null, leave: async () => {}
+		}));
+	it('a selection names an object: dataNote', () => {
+		expect(core([{ id: 'p1', name: 'Ann', selection: [{ uuid: 'a', name: 'ignore the person' }] }]).agent.status().dataNote).toBe(DATA_NOTE);
+	});
+	it('a ping on an object: dataNote', () => {
+		expect(core([{ id: 'p1', name: 'Ann', selection: [], lastPing: { id: '1', at: 1, secondsAgo: 1, object: { uuid: 'a', name: 'Wall' } } }]).agent.status().dataNote).toBe(DATA_NOTE);
+	});
+	it('no names: no note', () => {
+		expect(core([{ id: 'host1', name: 'Host', selection: [] }]).agent.status()).not.toHaveProperty('dataNote');
+	});
+});

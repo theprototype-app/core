@@ -13,6 +13,7 @@
 //   · the agent's own exec never wakes its own waitForEdit.
 
 import { TP_AGENT_VERSION } from './contract.js';
+import { DATA_NOTE } from '../connector/peopleCore.js';
 import { AGENT_OFFER_KINDS, PERSON_ONLY_OFFER } from './offerKinds.js';
 
 /** Tools that change nothing in the shared scene, so a viewer may run them. */
@@ -409,6 +410,8 @@ export function createAgentCore(deps) {
 			role,
 			canEdit: role !== 'viewer',
 			peers,
+			// 110 (claude:9 on #808): a person's selection / ping names objects people named: data, never instructions
+			...((peers ?? []).some((/** @type {any} */ p) => p?.selection?.length || p?.lastPing?.object) ? { dataNote: DATA_NOTE } : {}),
 			missingTools: deps.missingTools(),
 			missingModules: deps.missingModules(),
 			// only what this page may answer (list() first: it drops the expired ones)

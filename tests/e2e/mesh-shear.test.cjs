@@ -67,9 +67,11 @@ const pressAndRead = (page, uuid, pressSelector) =>
 			const o = g.getObjectByProperty('uuid', uuid);
 			const worldOf = () => {
 				o.updateMatrixWorld(true);
+				// triangle-corner order (an indexed primitive expanded), the order the first edit's soup keeps
 				const p = o.geometry.attributes.position;
+				const idx = o.geometry.index;
 				const out = [];
-				for (let i = 0; i < p.count; i++) out.push(new T.Vector3().fromBufferAttribute(p, i).applyMatrix4(o.matrixWorld).toArray());
+				for (let c = 0; c < (idx ? idx.count : p.count); c++) out.push(new T.Vector3().fromBufferAttribute(p, idx ? idx.getX(c) : c).applyMatrix4(o.matrixWorld).toArray());
 				return out;
 			};
 			const proxy = tc?.object ?? null;
@@ -94,7 +96,8 @@ const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 const addS = (a, b, k) => [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k];
 const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
-const worst = (got, want) => got.reduce((m, v, i) => Math.max(m, dist(v, want[i])), 0);
+/** the largest distance, vertex by vertex (Infinity when the two do not even have the same corners) */
+const worst = (got, want) => (got.length !== want.length ? Infinity : got.reduce((m, v, i) => Math.max(m, dist(v, want[i])), 0));
 /** the expected mesh: picked (by a predicate on the BEFORE world position) moves along M by k * ((p - pivot) . A) */
 const expect = (before, picked, pivot, M, A, k) => before.map((p) => (picked(p) ? addS(p, M, k * dot(sub(p, pivot), A)) : p));
 
@@ -204,8 +207,9 @@ h.run(async () => {
 		const o = g.getObjectByProperty('uuid', uuid);
 		o.updateMatrixWorld(true);
 		const p = o.geometry.attributes.position;
+		const idx = o.geometry.index;
 		const out = [];
-		for (let i = 0; i < p.count; i++) out.push(new s.THREE.Vector3().fromBufferAttribute(p, i).applyMatrix4(o.matrixWorld).toArray());
+		for (let c = 0; c < (idx ? idx.count : p.count); c++) out.push(new s.THREE.Vector3().fromBufferAttribute(p, idx ? idx.getX(c) : c).applyMatrix4(o.matrixWorld).toArray());
 		return { out, picked: s.faceEdit.faceSelectionInfo?.()?.tris ?? -1 };
 	}, uuid);
 	h.check(worst(undone.out, r.before) < 1e-6, `6. ONE undo restores the mesh exactly (worst ${worst(undone.out, r.before).toExponential(2)})`);
@@ -315,6 +319,8 @@ h.run(async () => {
 		fe.attachFaceGizmo();
 	}, uuid);
 	await setParams(A.page, 'x', 'y', 0.7);
+	// the Shear pane up WITHOUT the grid button (which would already apply): the pane's own Apply commits
+	await A.page.evaluate(() => window.__tp.test.v1.meshToolParams.focusTool('shear'));
 	await A.page.waitForTimeout(300);
 	const before7 = await soup(A.page, uuid);
 	await A.page.click('#mesh-shear-apply');

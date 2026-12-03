@@ -61,21 +61,24 @@ const meshOnHost = (page, uuid) =>
 		o.updateMatrixWorld(true);
 		const local = [];
 		const world = [];
-		for (let i = 0; i < p.count; i++) {
-			const v = new T.Vector3().fromBufferAttribute(p, i);
+		// triangle-corner order (an indexed primitive expanded), the order the first edit's soup keeps
+		const idx = o.geometry.index;
+		const n = idx ? idx.count : p.count;
+		for (let c = 0; c < n; c++) {
+			const v = new T.Vector3().fromBufferAttribute(p, idx ? idx.getX(c) : c);
 			local.push(v.toArray());
 			world.push(v.clone().applyMatrix4(o.matrixWorld).toArray());
 		}
 		const q = o.getWorldQuaternion(new T.Quaternion());
-		return { local, world, count: p.count, x: new T.Vector3(1, 0, 0).applyQuaternion(q).toArray(), y: new T.Vector3(0, 1, 0).applyQuaternion(q).toArray() };
+		return { local, world, count: n, x: new T.Vector3(1, 0, 0).applyQuaternion(q).toArray(), y: new T.Vector3(0, 1, 0).applyQuaternion(q).toArray() };
 	}, uuid);
 
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 const addS = (a, b, k) => [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k];
 const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
-/** the largest distance between the mesh and what each vertex should be */
-const worst = (got, want) => got.reduce((m, v, i) => Math.max(m, dist(v, want[i])), 0);
+/** the largest distance, vertex by vertex (Infinity when the two do not even have the same corners) */
+const worst = (got, want) => (got.length !== want.length ? Infinity : got.reduce((m, v, i) => Math.max(m, dist(v, want[i])), 0));
 const same = (a, b) => worst(a, b) < 1e-9;
 
 h.run(async () => {

@@ -71,6 +71,7 @@ h.run(async () => {
 	// ---- 2 ----------------------------------------------------------------------------------------------------
 	console.log('\n=== 2. one question per call, and no tool answers it ===');
 	const exp0 = await exposure();
+	const t0 = Date.now();
 	const ask1 = await call('set_sky', { exposure: 1.25 });
 	const id1 = ask1?.result?.confirmId;
 	h.check(ask1?.result?.needsConfirm === true && !!id1, '2. the sky asks first: ' + short(ask1));
@@ -91,24 +92,25 @@ h.run(async () => {
 	h.check(argsTry?.result?.needsConfirm === true || !!argsTry?.error, '2. the app\'s own "answer" args do not press it: ' + short(argsTry));
 	const other = await call('set_sky', { confirmId: id1, wait: 1 }, 'edit', 60000, 'g_2');
 	h.check(other?.result?.needsConfirm === true || !!other?.error, '2. another app with the real id gets no answer either: ' + short(other));
-	// the card itself may have left the screen by now (15 s; the bell keeps it): the question is what must still be open
+	// decision-toasts-sweep-2 (claude:9 row 1): the card is a sticky ask now: it stays on screen as long as the call waits
+	// (it used to leave after 15 s, the bell keeping it), so it is still there, and the question is still open
 	const still = ((await call('status', {}, 'read'))?.result?.openQuestions ?? []).some((q) => q.confirmId === id1);
 	h.check((await exposure()) === exp0 && still, '2. nothing changed and the question is still open');
+	await page.waitForTimeout(Math.max(0, 16000 - (Date.now() - t0))); // past the old 15 s timed toast
+	h.check((await skyCards(/exposure 1\.25/)).length === 1, '2. its card is still on screen (a sticky ask, past 15 s: ' + Math.round((Date.now() - t0) / 1000) + ' s)');
 	const perms0 = ((await call('ui_state', {}, 'read'))?.result?.permissions ?? []).filter((g) => g.kind === 'sky');
 	h.check(perms0.length === 0, '2. nothing was granted: ' + short(perms0));
 
 	// ---- 3 ----------------------------------------------------------------------------------------------------
 	console.log('\n=== 3. This session ===');
-	// a card leaves the screen after 15 s (it stays answerable from the bell): section 2's has had its time, so the
-	// person answers a fresh one at once
+	// section 2's card stays up, unanswered (a sticky ask); the person answers a fresh one at once
 	const ask3 = await call('set_sky', { exposure: 1.3 });
 	h.check(ask3?.result?.needsConfirm === true && ask3.result.confirmId !== id1, '3. other arguments are a new question: ' + short(ask3));
 	await press('This session', /exposure 1\.3/);
 	const done = await call('set_sky', { confirmId: ask3?.result?.confirmId, wait: 10 });
 	h.check(done?.result?.status === 'allowed' && done.result.allowedFor === 'this session', '3. the call applies, allowed for this session: ' + short(done));
 	await h.eventually(() => exposure(), (v) => Math.abs(v - 1.3) < 1e-6, '3. exposure 1.3', 10000);
-	// an earlier sky card may still be on screen (section 2's lives 15 s, and a built app gets here sooner): the check is
-	// that this call adds none
+	// section 2's sky card is still on screen (a sticky ask, unanswered): the check is that this call adds none
 	const before = await cards();
 	const cardsBefore = before.length;
 	const skyBefore = before.filter((c) => /wants to change the whole scene: the sky/.test(c.text)).length;
@@ -182,6 +184,8 @@ h.run(async () => {
 	const g1done = await bTool('set_sky', { confirmId: g1.confirmId, wait: 20 });
 	h.check(g1done?.status === 'allowed' && g1done.allowedFor === 'this session', '5. B applies it: ' + short(g1done));
 	const aCards = (await cards()).length;
+	// section 2's unanswered card is still up (a sticky ask): the check is that B's call adds no sky card
+	const aSky = (await skyCards()).length;
 	const t2 = Date.now();
 	let g2 = await bTool('set_sky', { exposure: 0.8 });
 	if (g2?.needsConfirm) {
@@ -194,7 +198,7 @@ h.run(async () => {
 	}
 	h.check(g2?.needsConfirm !== true && g2?.allowedFor === 'this session' && g2?.status === 'allowed', '5. the next sky change from B applies with no question to the host: ' + short(g2));
 	await page.waitForTimeout(800);
-	h.check((await cards()).length <= aCards && (await skyCards()).length === 0, '5. no card on A for it');
+	h.check((await cards()).length <= aCards && (await skyCards()).length <= aSky, '5. no card on A for it');
 	const hostRows = await page.evaluate(() => window.__tp.test.v1.showGrants.showGrants().filter((g) => g.guest).map((g) => g.kind + ':' + g.app));
 	h.check(hostRows.length === 1 && /^sky:.+'s assistant$/.test(hostRows[0]), '5. A lists the guest\'s grant: ' + short(hostRows));
 	const g3 = await bTool('set_light', { ambient: { intensity: 0.6 } });

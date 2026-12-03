@@ -23,7 +23,7 @@ let scenesApi = null;
 import('$lib/peerScenes').then((m) => (scenesApi = m), () => {});
 import { myClaim } from '$lib/lockHeld';
 import { holderOf } from '$lib/lockTrust';
-import { personFields, holdersByPeer, DATA_NOTE } from './peopleCore.js';
+import { personFields, holdersByPeer, contextFields, newestPingOf, DATA_NOTE } from './peopleCore.js';
 // 104 B2: which camera the person looks through. Loaded beside this module (it reaches cameraPreview, whose
 // graph a unit test of this file cannot carry); a connector answers long after it has landed.
 /** @type {null | ((find: (uuid: string) => any) => any)} */
@@ -351,4 +351,42 @@ export function personRow(who) {
 	const want = String(who).toLowerCase();
 	const u = r.users.find((x) => (who === 'me' ? x.you : x.id === who || (x.name && String(x.name).toLowerCase() === want)));
 	return u?.position ? u : null;
+}
+
+/**
+ * 110 (agent context): each person's selection and newest ping, for the LOCAL agent's status().peers (it has no
+ * where_are_users): "this", "these five", "that wall" resolve to uuids. Read-only; never throws.
+ * @returns {(peerId: string) => ReturnType<typeof contextFields> | {}}
+ */
+export function peerContext() {
+	try {
+		const group = /** @type {any} */ (get(objectsGroup));
+		if (!group) return () => ({});
+		const table = /** @type {any[]} */ (get(lockedObjects)) ?? [];
+		const held = holdersByPeer(
+			table.filter((r) => Array.isArray(r)).map((r) => String(r[1])),
+			(uuid) => holderOf(table, uuid, myClaim(uuid))
+		);
+		const log = recentPings();
+		const now = Date.now();
+		/** @param {string} uuid */
+		const nameOf = (uuid) => {
+			const o = group.getObjectByProperty('uuid', uuid);
+			return o ? String(o.name || '') : null;
+		};
+		return (peerId) => {
+			const rec = newestPingOf(log, peerId);
+			let ping = null;
+			if (rec) {
+				try {
+					ping = { ...describePing(rec, group, now), at: rec.time };
+				} catch {
+					ping = { id: rec.id, at: rec.time, secondsAgo: Math.round((now - rec.time) / 100) / 10 };
+				}
+			}
+			return contextFields({ uuids: held.get(peerId) ?? [], nameOf, ping });
+		};
+	} catch {
+		return () => ({});
+	}
 }

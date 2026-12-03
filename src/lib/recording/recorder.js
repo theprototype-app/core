@@ -20,7 +20,7 @@ import * as THREE from 'three';
 import { frameCanvas, frameCount } from '../render/view.js'; // 100 C1: the Cinematic view's canvas when it draws
 import { get } from 'svelte/store';
 import { globalCamera, globalRenderer, globalScene, objectsGroup, orbitControls, selectedObjects, isVRMode, isLocked, TControls, cameraClaim } from '../../stores/sceneStore';
-import { recordingState, recordingPrefs, IDLE_RECORDING, recordingDriver, setFrameHooks, setMomentTap, registerRecordingDriver, frameHooksNow, momentTapNow, setLiveTake } from './recordingStores.js';
+import { recordingState, recordingPrefs, IDLE_RECORDING, recordingDriver, setFrameHooks, setMomentTap, registerRecordingDriver, frameHooksNow, momentTapNow, setLiveTake, exportOwnsFrames } from './recordingStores.js';
 import { recordingClean, setMarkersHidden, markersAreHidden } from '../helperLayer';
 import {
 	coerceRecordingPrefs,
@@ -47,7 +47,7 @@ export const RECORDINGS_FOLDER = 'Recordings';
 // boot-diet-191: the driver, the frame hooks and the moment tap live in recordingStores.js (a leaf on the boot
 // path, with the two per-frame stages RecordingDriver.svelte runs); this module loads with the first take and
 // plugs its live session into those stages (setLiveTake, at the end of this file).
-export { recordingDriver, setFrameHooks, setMomentTap, registerRecordingDriver };
+export { recordingDriver, setFrameHooks, setMomentTap, registerRecordingDriver, exportOwnsFrames };
 
 /**
  * The live recording. One at a time.

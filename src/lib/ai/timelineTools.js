@@ -52,7 +52,8 @@ export const TIMELINE_AI_TOOLS = [
 			loop: { type: 'boolean' },
 			tracks: { type: 'array', items: { type: 'object' }, description: 'tracks: {kind: camera | clip | audio | event, name?, items} or a property track' },
 			style: { description: 'a style sheet its property keys play in, or its Library path' },
-			shots: { description: 'a shot list (or its Library path): beats -> shots, moves, captions' }
+			shots: { description: 'a shot list (or its Library path): beats -> shots, moves, captions' },
+			tour: { type: 'array', items: { type: 'object' }, description: 'stops {camera, caption?, hold?, glide?}: held shots, glides, captions' }
 		}
 	),
 	fn(

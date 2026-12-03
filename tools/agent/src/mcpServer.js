@@ -233,10 +233,11 @@ export function createBridgeServer(opts) {
 				if (a.references === true) extra.references = true;
 				if (typeof a.confirmId === 'string') extra.confirmId = a.confirmId;
 				if (a.wait !== undefined) extra.wait = a.wait;
-				const shot = await engine.screenshot({ view, uuid, uuids, from, camera, aspect, zoom, margin, size, subject, ...(postEffects ? { postEffects } : {}), ...extra });
+				const shot = await engine.screenshot({ view, uuid, uuids, from, camera, aspect, zoom, margin, size, subject, ...(postEffects ? { postEffects } : {}), ...extra, ...(a.suggest !== undefined ? { suggest: a.suggest } : {}) });
 				if ('error' in shot) return textResult({ error: shot.error }, true);
 				// 110 row 1: no picture yet, the holder of the reference image is being asked (or said no): the answer, with its confirmId
 				if ('answer' in shot) return textResult(shot.answer, resultIsError(shot.answer));
+				if ('suggest' in shot) return textResult(shot.suggest);
 				/** @type {any[]} */
 				const content = [{ type: 'image', data: shot.data, mimeType: shot.mimeType || 'image/png' }];
 				if (shot.note) content.push({ type: 'text', text: shot.note });

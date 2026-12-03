@@ -172,7 +172,7 @@ export const SCREENSHOT_DEFAULT_SIZE = 768;
  * @property {string|number} [aspect] width to height, default 4:3 ('current' defaults to the person's canvas)
  * @property {number} [zoom] above 1 is closer, 0.1 to 10
  * @property {number} [margin] room around the subject: 1 touches the frame, default 1.15
- * @property {'content'|'scene'} [subject] what a scene-wide shot frames (104 A4): 'content' leaves water bodies and flat ground
+ * @property {'content'|'scene'|string} [subject] what a scene-wide shot frames (104 A4): 'content' leaves water bodies and flat ground
  *   planes far bigger than the rest out (the default for iso / top / front when one exists), 'scene' frames everything;
  *   lastShot().subject.leftOut names what was left out, lastShot().frame is the picture in words (104 A5)
  * @property {number} [size] longest side in px (default 768, max 2048)
@@ -190,6 +190,8 @@ export const SCREENSHOT_DEFAULT_SIZE = 768;
  * @property {'shaded'|'wireframe'} [shading] 110 picture fallbacks: 'wireframe' = the edges, not the surfaces
  * @property {'perspective'|'ortho'} [projection] 'ortho' = no perspective, as wide at the target as the lens was
  *   (lastShot().projection, .orthoHeight); not with view 'camera'
+ * @property {number|boolean} [suggest] 110-tour: ranked viewpoints of `subject` (a uuid, or 'scene') as data, NO picture:
+ *   lastShot().suggest = {count, summary, items [{rank, score, camera {position, target}, from, sees, hides, why}], more, next}
  * @property {boolean} [dims] draw the subject's width / height / depth on its box (lastShot().dims has the numbers)
  * @property {boolean} [selection] outline what is selected: this tab's selection, what other people hold, an Edit Mesh
  *   pick (lastShot().selection lists it)

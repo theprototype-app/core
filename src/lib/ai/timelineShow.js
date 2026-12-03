@@ -6,6 +6,10 @@
 //   file       a .tpanim in the clip viewer (show {reveal} in the Explorer, then show {panel: "Preview"})
 //   play       true = a PREVIEW of the sequence here only (the Timeline's own Play: no graph events, nothing sent);
 //              when it has camera shots it looks through them, which is show's camera kind; false = stop it
+//              (and let go of a paused one)
+//   stop       110-tour: n = jump to a tour's stop n (its "stop-n" event) and play on from there
+//   pause      110-tour: true = hold the preview where it is (or at `stop`), still looking through its shot;
+//              play: true afterwards goes on from there
 //
 // Everything goes through `show`, so show's rules hold unchanged: the first-use question, Always / This time /
 // No per app, 6 calls a minute, a Back line for each change, never in Play, not while they type or drag, not
@@ -15,6 +19,7 @@ import { get } from 'svelte/store';
 import { isLocked, objectsGroup } from '../../stores/sceneStore';
 import { sequences } from '../sequences';
 import { attempt, sequenceRef } from './timelineCore.js';
+import { tourStops } from './tourCore.js';
 
 /** @param {any} r a show answer: stop here when it asked, refused or failed */
 const stopped = (r) => !r || typeof r !== 'object' || r.error || r.needsConfirm || r.cancelled || r.pending;
@@ -61,24 +66,51 @@ export async function showTimeline(args, ctx = {}) {
 	if ('error' in found) return found;
 	const seq = /** @type {any} */ (found);
 	const P = await import('../sequencePlayer');
+	/** @type {any} */
+	const transport = /** @type {any} */ (get(P.seqTransport))[seq.id];
 	if (a.play === false) {
 		const was = P.stopSequence(seq.id, { restore: true });
-		return { sequence: seq.id, name: seq.name, previewing: false, note: was ? 'the preview stopped and the clips went back to rest' : 'it was not previewing here' };
+		// 110-tour: a paused tour is a parked playhead: let go of it too
+		const parked = !was && transport && !transport.playing && transport.t > 0;
+		if (parked) P.releaseScrub();
+		return { sequence: seq.id, name: seq.name, previewing: false, note: was ? 'the preview stopped and the clips went back to rest' : parked ? 'the paused preview was let go' : 'it was not previewing here' };
 	}
+	// 110-tour: stop n = that stop's moment
+	/** @type {number | null} */
+	let stopAt = null;
+	if (a.stop !== undefined) {
+		const stops = tourStops(seq);
+		if (!stops.length) return { error: '"' + seq.name + '" has no tour stops (create_sequence {tour} makes them)' };
+		const hit = stops.find((st) => st.n === Number(a.stop));
+		if (!hit) return { error: 'stop: 1 to ' + stops.length + ' in "' + seq.name + '"' };
+		stopAt = hit.t;
+	}
+	const pause = a.pause === true;
 	const panel = await showTool(answer({ action: 'panel', name: 'Timeline', state: 'open' }), { by, owner: ctx.owner });
 	if (stopped(panel)) return repeat(panel);
 	const { activeSequence } = await import('../sequences');
 	activeSequence.set(seq.id);
 	const out = /** @type {any} */ ({ shown: 'Timeline', sequence: seq.id, name: seq.name, visible: panel.visible });
-	if (a.play !== true) return out;
+	if (a.play !== true && !pause && stopAt === null) return out;
 	// show's rule for a preview, shots or not: never while the person records or films (it would move things in their take)
 	const filming = await busyCamera();
 	if (filming) return { ...out, error: filming, refused: true, busy: true };
-	const from = Math.max(0, Math.min(seq.duration, Number(a.from) || 0));
+	// 110-tour: a stop, else `from`, else where a pause left it (when it was paused), else the start
+	const now = transport && Number(transport.t) > 0 ? Number(transport.t) : 0;
+	const resume = a.from === undefined && stopAt === null && transport && !transport.playing && now > 0 ? now : null;
+	const from = Math.max(0, Math.min(seq.duration, stopAt ?? (a.from !== undefined ? Number(a.from) || 0 : pause ? now : (resume ?? 0))));
 	const shots = seq.tracks.some((/** @type {any} */ t) => t.kind === 'camera' && !t.muted && t.items.some((/** @type {any} */ i) => i.camera)) && get(P.previewShots);
+	const stopNote = (/** @type {number} */ t) => {
+		const st = tourStops(seq).filter((x) => x.t <= t + 1e-3).pop();
+		return st ? { stop: st.n, ...(st.caption ? { caption: st.caption } : {}) } : {};
+	};
 	const start = async () => {
+		if (pause) {
+			P.scrubSequence(seq.id, from);
+			return { ...out, previewing: false, paused: true, at: Math.round(from * 1000) / 1000, ...stopNote(from), lookingThroughShots: shots, note: 'held here; play: true goes on from this moment, play: false lets go' };
+		}
 		P.playSequence(seq.id, { mode: 'preview', from });
-		return { ...out, previewing: true, from, lookingThroughShots: shots, note: 'a preview here only (no events fire, nothing is sent); play: false stops it' };
+		return { ...out, previewing: true, from, ...(stopAt !== null ? stopNote(from) : {}), lookingThroughShots: shots, note: 'a preview here only (no events fire, nothing is sent); play: false stops it' };
 	};
 	if (!shots) return start();
 	// the shots move the person's view: show's camera kind

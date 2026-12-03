@@ -372,7 +372,7 @@
 									"description": "meshes and models: shadows fall on it (on by default)"
 								},
 								"lookAt": {
-									"description": "turn it so its front (local +Z, or the front you give) faces this: a world point [x,y,z] or another object's uuid (+Y stays up; lights use aim)"
+									"description": "turn it so its front (local +Z, or the front you give) faces this: a world point [x,y,z] or another object's uuid (+Y stays up; a camera aims its lens; lights use aim)"
 								},
 								"at": {
 									"type": "object",
@@ -589,7 +589,7 @@
 									"description": "meshes and models: shadows fall on it (on by default)"
 								},
 								"lookAt": {
-									"description": "turn it so its front (local +Z, or the front you give) faces this: a world point [x,y,z] or another object's uuid (+Y stays up; lights use aim)"
+									"description": "turn it so its front (local +Z, or the front you give) faces this: a world point [x,y,z] or another object's uuid (+Y stays up; a camera aims its lens; lights use aim)"
 								},
 								"at": {
 									"type": "object",
@@ -6876,6 +6876,10 @@
 					"save": {
 						"type": "boolean",
 						"description": "also save the PNG to the Library under Scene shots/<scene> (default false)"
+					},
+					"video": {
+						"type": "object",
+						"description": "instead of a photo: film a sequence {sequence, format?, resolution?, fps?} into the Library"
 					}
 				}
 			},
@@ -7427,6 +7431,13 @@
 					},
 					"shots": {
 						"description": "a shot list (or its Library path): beats -> shots, moves, captions"
+					},
+					"tour": {
+						"type": "array",
+						"items": {
+							"type": "object"
+						},
+						"description": "stops {camera, caption?, hold?, glide?}: held shots, glides, captions"
 					}
 				}
 			},
@@ -9367,6 +9378,14 @@
 						"type": "boolean",
 						"description": "with sequence: true = preview here, false = stop the preview"
 					},
+					"stop": {
+						"type": "integer",
+						"description": "with sequence: jump to tour stop n and play on"
+					},
+					"pause": {
+						"type": "boolean",
+						"description": "with sequence: true = hold it there"
+					},
 					"confirmId": {
 						"type": "string",
 						"description": "from a needsConfirm answer"
@@ -9858,6 +9877,13 @@
 					"margin": {
 						"type": "number",
 						"description": "room around the subject: 1 touches the frame, default 1.15"
+					},
+					"suggest": {
+						"type": [
+							"integer",
+							"boolean"
+						],
+						"description": "rank n (1-8) viewpoints of uuid or the scene: data, no picture"
 					},
 					"subject": {
 						"type": "string",
@@ -12678,7 +12704,10 @@
 								"samples": {},
 								"seconds": {},
 								"denoise": {},
-								"save": {}
+								"save": {},
+								"video": {
+									"type": "object"
+								}
 							},
 							"description": "A PHOTO of the person's current view: a path-traced still, rendered in their tab in seconds to a minute; their view never moves. For a photo or render they ask for; to check your work use screenshot."
 						},
@@ -13452,20 +13481,6 @@
 						},
 						"create": {
 							"type": "object",
-							"properties": {
-								"name": {},
-								"duration": {},
-								"autoplay": {},
-								"loop": {},
-								"tracks": {
-									"type": "array",
-									"items": {
-										"type": "object"
-									}
-								},
-								"style": {},
-								"shots": {}
-							},
 							"description": "A whole cutscene in one call; shots = a shot list it plays, style = a sheet."
 						},
 						"edit": {
@@ -13574,6 +13589,8 @@
 								"object": {},
 								"file": {},
 								"play": {},
+								"stop": {},
+								"pause": {},
 								"confirmId": {
 									"description": "from a needsConfirm answer"
 								},
@@ -15265,6 +15282,13 @@
 						},
 						"margin": {
 							"description": "room around the subject: 1 touches the frame, default 1.15"
+						},
+						"suggest": {
+							"type": [
+								"integer",
+								"boolean"
+							],
+							"description": "rank n (1-8) viewpoints of uuid or the scene: data, no picture"
 						},
 						"subject": {
 							"enum": [

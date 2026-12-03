@@ -12,6 +12,7 @@ import { get } from 'svelte/store';
 import { objectsGroup, lockedObjects } from '../../stores/sceneStore';
 import { sequences, setSequence, sequenceList } from '../sequences';
 import { getProp } from '../propTracks.js';
+import { tourTracks, tourStops } from './tourCore.js';
 import {
 	attempt,
 	buildSequence,
@@ -117,7 +118,10 @@ async function listSequences(a) {
 	const all = get(sequences);
 	if (a.sequence !== undefined) {
 		const seq = sequenceRef(all, a.sequence);
-		return describeSequence(seq, nameOf, { full: true, playing: await previewing(seq.id) });
+		const full = describeSequence(seq, nameOf, { full: true, playing: await previewing(seq.id) });
+		// 110-tour: a tour's stops in order
+		const stops = tourStops(seq);
+		return stops.length ? { ...full, stops } : full;
 	}
 	const list = sequenceList();
 	return {
@@ -129,6 +133,11 @@ async function listSequences(a) {
 /** @param {any} a */
 async function createSequence(a) {
 	const base = await sceneCtx();
+	// 110-tour: tour = stops turned into ordinary tracks (held shots, glides, text beats, stop-n events)
+	const tour = a.tour === undefined ? null : tourTracks(a.tour);
+	if (tour && tour.problem !== null) return { error: tour.problem };
+	// a tour ends at its last stop unless a duration was given
+	if (tour) a = { ...a, tracks: [...(Array.isArray(a.tracks) ? a.tracks : []), ...tour.tracks], ...(a.duration === undefined ? { duration: tour.duration } : {}) };
 	const story = a.shots === undefined ? null : await storyPlan(a.shots, null);
 	if (story && 'error' in story) return { error: story.error };
 	const worn = await styleArg(a.style !== undefined ? a.style : story?.list.style);
@@ -147,6 +156,7 @@ async function createSequence(a) {
 		tracks: doc.tracks.map((/** @type {any} */ t) => ({ id: t.id, kind: t.kind === 'anim' ? 'clip' : t.kind === 'prop' ? 'property' : t.kind, name: t.name })),
 		...(story ? { shots: storyAnswer(story) } : {}),
 		...(worn ? { style: styleAnswer(worn, report, doc.style) } : {}),
+		...(tour ? { tour: { stops: tour.stops.map((st) => ({ n: st.n, t: st.t, ...(st.caption ? { caption: st.caption } : {}) })), note: 'show_timeline {sequence, play: true} plays the tour on the person\'s screen; {stop: n} jumps to a stop, {pause: true} holds it, play: false ends it' } } : {}),
 		note: playNote(doc)
 	};
 }

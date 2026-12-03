@@ -112,6 +112,7 @@ export function bridgeTools(engine = 'browser') {
 						aspect: { description: 'width to height: "4:3" (default), "1:1", "16:9" or a number. view current defaults to the person\'s window', anyOf: [{ type: 'string' }, { type: 'number' }] },
 						zoom: { type: 'number', description: 'above 1 is closer, 0.1 to 10' },
 						margin: { type: 'number', description: 'room around the subject: 1 touches the frame, default 1.15' },
+						suggest: { type: ['integer', 'boolean'], description: 'rank n (1-8) viewpoints of uuid or the scene: data, no picture' },
 						subject: {
 							type: 'string',
 							enum: ['content', 'scene'],

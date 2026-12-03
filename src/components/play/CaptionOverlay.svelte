@@ -13,14 +13,16 @@
 	import { embedMode } from '$lib/playMode';
 
 	const playing = $derived($isLocked === true || $editorMode === 'interact' || $embedMode);
-	const shown = $derived($captionsShown && !$isVRMode && (playing || $captionsForced) && $activeCaptions.length > 0);
+	// 110-tour: titles (a sequence's text beats, a tour's stops) show to everyone watching, whatever the Captions setting
+	const lines = $derived($captionsShown && (playing || $captionsForced) ? $activeCaptions : $activeCaptions.filter((c) => c.title));
+	const shown = $derived(!$isVRMode && lines.length > 0);
 	const px = $derived(captionPx($accessValues.captionSize));
 </script>
 
 {#if shown}
 	<div id="game-captions" class="captions" style:--caption-px={px + 'px'} aria-live="polite" data-hud-avoid>
-		{#each $activeCaptions as cap (cap.id)}
-			<p class="caption-line" data-caption-source={cap.source}>{cap.text}</p>
+		{#each lines as cap (cap.id)}
+			<p class="caption-line" data-caption-source={cap.source} data-caption-title={cap.title ? '' : undefined}>{cap.text}</p>
 		{/each}
 	</div>
 {/if}

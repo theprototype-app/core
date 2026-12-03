@@ -307,7 +307,8 @@ function startAudio(run, seq, item) {
 	const moment = itemMoment(run, seq, item);
 	// 53 (A6/A5): the clip's caption for the rest of its window (a caption with no sound yet is
 	// still a subtitle); the player's / 53-scale's Captions switch decides whether it shows
-	if (item.caption) showCaption({ text: item.caption, source: 'timeline', seconds: Math.max(1, Math.min(15, item.dur - Math.max(0, syncedNow() - moment))) });
+	// 110-tour: a caption with no sound is a text beat: a title everyone watching sees
+	if (item.caption) showCaption({ text: item.caption, source: 'timeline', seconds: Math.max(1, Math.min(15, item.dur - Math.max(0, syncedNow() - moment))), ...(item.sound ? {} : { title: true }) });
 	if (!item.sound) return;
 	void Promise.all([import('./soundRuntime'), import('./audioEngine'), import('./soundEdits')])
 		.then(async ([sr, ae, se]) => {

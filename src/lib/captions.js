@@ -51,12 +51,12 @@ function schedulePrune() {
 /**
  * Show a caption line. `source` names the producer ('sound', 'gamesound', 'timeline', a module id).
  * Returns the text shown ('' when there was nothing to say).
- * @param {{text: any, source?: string, seconds?: number}} cap
+ * @param {{text: any, source?: string, seconds?: number, title?: boolean}} cap
  */
 export function showCaption(cap) {
 	const text = cleanCaption(cap?.text);
 	if (!text) return '';
-	const next = pushCaption(get(activeCaptions), { text, source: cap?.source, ms: Number(cap?.seconds) * 1000 || undefined }, Date.now(), nextId++);
+	const next = pushCaption(get(activeCaptions), { text, source: cap?.source, ms: Number(cap?.seconds) * 1000 || undefined, title: !!cap?.title }, Date.now(), nextId++);
 	activeCaptions.set(next);
 	debug.pushed++;
 	debug.last = [...debug.last, text].slice(-10);

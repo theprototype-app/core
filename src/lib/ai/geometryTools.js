@@ -38,7 +38,6 @@ import { shapePose, checkShapes, SHAPES_MAX, SHAPE_ACTIONS } from './shapeBatchC
 import { applyShadowFlags } from './shadowFlags.js';
 import { meshOffsetLocal, orientationOf } from './orientTransform.js';
 import { frameFromNormal } from '../gizmo/gizmoFrames.js';
-import { shearProblem, shearMatrix, shearLocalMatrix, shearCentre } from '../meshShear.js';
 import { catmullClark, subdivisionSize } from './worldToolsCore.js';
 import {
 	parseSelect,
@@ -633,29 +632,29 @@ function pickNormalOf(tris, set) {
 function shearOp(/** @type {any} */ fe, /** @type {string} */ uuid, /** @type {any} */ object, /** @type {any} */ op, /** @type {Set<string>} */ set, /** @type {any[]} */ tris) {
 	const axis = typeof op.axis === 'string' ? op.axis.toLowerCase() : op.axis;
 	const along = typeof op.along === 'string' ? op.along.toLowerCase() : op.along;
-	const problem = shearProblem(axis, along, op.amount);
+	const problem = fe.shearProblem(axis, along, op.amount);
 	if (problem) return 'shear: ' + problem;
 	/** @type {any} */
 	let pivot = null;
 	if (op.pivot === undefined || op.pivot === 'center' || op.pivot === 'centre') {
-		pivot = shearCentre(tris.flatMap((/** @type {any[]} */ t) => t.filter((v) => set.has(vertexKey(v)))));
+		pivot = fe.shearCentre(tris.flatMap((/** @type {any[]} */ t) => t.filter((v) => set.has(vertexKey(v)))));
 	} else if (Array.isArray(op.pivot) && op.pivot.length === 3 && op.pivot.every((/** @type {any} */ n) => typeof n === 'number' && Number.isFinite(n))) {
 		pivot = new THREE.Vector3(op.pivot[0], op.pivot[1], op.pivot[2]);
 	} else return 'shear: pivot "center" (the middle of the pick, the default) or [x, y, z] in the object\'s own space';
 	if (!pivot) return 'shear: the selection picks no vertices';
 	const o = op.orientation;
 	let matrix;
-	if (o === undefined || o === null || o === 'local') matrix = shearMatrix({ axis, along, amount: op.amount, pivot });
+	if (o === undefined || o === null || o === 'local') matrix = fe.shearMatrix({ axis, along, amount: op.amount, pivot });
 	else if (o === 'normal') {
 		const n = pickNormalOf(tris, set);
 		if (!n) return 'shear: orientation "normal" needs a pick whose normals do not cancel (pick fewer vertices, or use "local")';
 		const axes = [new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, 1, 0), new THREE.Vector3(0, 0, 1)];
-		matrix = shearMatrix({ axis, along, amount: op.amount, pivot, quat: frameFromNormal(n, axes) });
+		matrix = fe.shearMatrix({ axis, along, amount: op.amount, pivot, quat: frameFromNormal(n, axes) });
 	} else {
 		const frame = orientationOf(o, object, objectOf);
 		if ('error' in frame) return 'shear: ' + frame.error.replace(/^orientation: /, 'orientation ') + ' (or "local" / "normal")';
 		object.updateWorldMatrix(true, false);
-		matrix = shearLocalMatrix({ axis, along, amount: op.amount, quat: frame.quat, pivot: object.localToWorld(pivot.clone()) }, object.matrixWorld);
+		matrix = fe.shearLocalMatrix({ axis, along, amount: op.amount, quat: frame.quat, pivot: object.localToWorld(pivot.clone()) }, object.matrixWorld);
 	}
 	return fe.shearVertices(uuid, [...set], matrix) ? null : 'shear: nothing moved (every picked vertex sits on the pivot along "along")';
 }

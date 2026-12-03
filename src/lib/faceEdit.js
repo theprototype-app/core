@@ -100,7 +100,9 @@ import {
 	setMeshPivotPreview
 } from './meshPivot';
 import { frameFromNormal, frameAlongEdge, objectAxesWorld, normalToWorld, directionToWorld } from './gizmo/gizmoFrames.js';
-import { shearTris, shearLocalMatrix, shearCentre, shearProblem } from './meshShear.js';
+import { shearTris, shearLocalMatrix, shearCentre, shearProblem, shearMatrix } from './meshShear.js';
+// edit_mesh's shear reaches the operator through this (already loaded) module, so meshShear needs no chunk of its own
+export { shearLocalMatrix, shearCentre, shearProblem, shearMatrix };
 import { viewportHasKeys } from './keyScope'; // 36 U11
 import {
 	VR_FACE_CAP,

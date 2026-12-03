@@ -8,7 +8,9 @@
 //   scripts/serve-build.cjs, and swaps it from A to B while a tab of A is open — the atomic switch a deploy is.
 //
 //   1  the tab of A boots and works; nothing of B was ever fetched
-//   2  swap. The tab opens the Profiler (a lazy chunk A never loaded): the old names 404 (its CSS and its JS — a real
+//   2  swap. Ctrl+K (the palette is a lazy chunk since boot-diet-190) closes again with the notice; a question asked
+//      now is answered Cancel (its dialog chunk is gone: nothing deleted); the tab opens the Profiler by its toggle
+//      (a lazy chunk A never loaded): the old names 404 (its CSS and its JS — a real
 //      deploy loses both, and vite's CSS preload fails BEFORE the JS import reaches the one retry, so retries may be
 //      0), then ONE sticky "A new version is ready – Reload" — no crash (nothing uncaught but the chunk's own failure,
 //      errorReportCore's CHUNK_LOAD_RE), no reload (the window this test marked is still the same one), editor works
@@ -176,8 +178,54 @@ h.run(async () => {
 		await page.evaluate(() => { /** @type {any} */ (window).__deploySwapMark = true; });
 		goLive(B_DIR);
 		const firstNav = navigated.length;
-		await openProfiler();
+		// 2a (191-int, claude:9 option b): since boot-diet-190 the palette is itself a lazy chunk A never loaded, so
+		// Ctrl+K is the first thing the deploy breaks: its load fails after the one retry, the palette CLOSES (not left
+		// half-open holding every key) and the ONE sticky notice shows. Before 1.91 this suite waited for the palette
+		// input here, which a swapped tab can no longer show (the premise went stale with boot-diet-190).
+		const paletteFetchedBefore = fetched.some((u) => /CommandPalette[^/]*\.js/.test(u));
+		h.check(!paletteFetchedBefore, '2a premise: the tab of A never loaded the palette chunk before the deploy');
+		await page.locator('body').click({ position: { x: 5, y: 5 } }).catch(() => {});
+		await page.keyboard.press('ControlOrMeta+k');
 		await h.toast(page, 'A new version is ready').first().waitFor({ state: 'visible', timeout: 20000 }).catch(() => {});
+		await page.waitForFunction(() => !(/** @type {any} */ (window).__tp.test.v1.commandPaletteOpen.get?.() ?? (() => { let o; window.__tp.test.v1.commandPaletteOpen.subscribe((/** @type {any} */ v) => (o = v))(); return o; })()), null, { timeout: 10000 }).catch(() => {});
+		const paletteAfter = await page.evaluate(() => {
+			let o;
+			window.__tp.test.v1.commandPaletteOpen.subscribe((/** @type {any} */ v) => (o = v))();
+			return { open: !!o, input: !!document.querySelector('#command-palette-input') };
+		});
+		const noticeText = await page.evaluate(() => [...document.querySelectorAll('.tp-toast')].map((t) => (t.textContent || '').trim()).filter((t) => /new version/i.test(t)).join(' | '));
+		console.log(`  Ctrl+K after the swap: palette ${JSON.stringify(paletteAfter)}, notice text ${JSON.stringify(noticeText)}`);
+		h.check(!paletteAfter.open && !paletteAfter.input, `2a Ctrl+K after the deploy: the palette does not stay half-open (${JSON.stringify(paletteAfter)})`);
+		h.check(/A new version is ready/.test(noticeText), `2a and the sticky notice is on screen ("${noticeText.slice(0, 120)}")`);
+		// keys reach the editor again once the palette closed (the hold drops every key only while it is open)
+		await page.keyboard.press('Escape').catch(() => {});
+
+		// 2b (NEW, claude:9): an action that ASKS after the deploy. The confirm dialog is a lazy chunk too (1.90
+		// ConfirmModalLazy): its load fails, so the asker must get CANCEL (false) and nothing is deleted, with the same notice
+		const askFetchedBefore = fetched.some((u) => /ConfirmModal[^/]*\.js/.test(u));
+		const nAsk = await objects();
+		const asked = await page.evaluate(async () => {
+			const v1 = /** @type {any} */ (window).__tp.test.v1;
+			const group = (() => { let g; v1.objectsGroup.subscribe((/** @type {any} */ x) => (g = x))(); return g; })();
+			const victim = group.children[group.children.length - 1];
+			const answer = await Promise.race([
+				v1.confirmDialog.showConfirm({ title: 'Delete this object?', message: 'deploy-swap 2b', confirmLabel: 'Delete' }),
+				new Promise((r) => setTimeout(() => r('no answer in 20 s'), 20000))
+			]);
+			if (answer === true) victim.parent?.remove(victim);
+			let pending;
+			v1.confirmDialog.confirmDialog.subscribe((/** @type {any} */ d) => (pending = d))();
+			return { answer, pending: !!pending };
+		});
+		console.log(`  question after the swap: ${JSON.stringify(asked)} (dialog chunk loaded before: ${askFetchedBefore})`);
+		h.check(!askFetchedBefore, '2b premise: the tab of A never loaded the confirm dialog before the deploy');
+		h.check(asked.answer === false && !asked.pending, `2b a question asked after the deploy is answered CANCEL, none left pending (${JSON.stringify(asked)})`);
+		h.check((await objects()) === nAsk, '2b nothing deleted');
+		h.check(await h.toastShown(page, 'A new version is ready'), '2b with the same notice on screen');
+
+		// 2c the Profiler (a lazy dock chunk A never loaded) asked for WITHOUT the palette: the menu's own toggle
+		await page.evaluate(() => /** @type {any} */ (window).__tp.test.v1.panelToggles.togglePanel('profiler')).catch((e) => console.log(`  togglePanel: ${e}`));
+		await page.waitForTimeout(3000);
 		const dbg = await page.evaluate(() => ({ .../** @type {any} */ (window).__tp.test.v1.chunkReload?.chunkReloadDebug }));
 		const lost = missing.filter((m) => /\/_app\/immutable\//.test(m.url));
 		console.log(`  after the swap: 404s ${JSON.stringify(lost.map((m) => m.url.split('/').pop()))}, chunkReload ${JSON.stringify(dbg)}`);

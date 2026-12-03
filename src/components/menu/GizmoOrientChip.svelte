@@ -15,7 +15,8 @@
 	// plane in the orientation in force (faces.js lockHit) and draws a long line through the object for an
 	// axis; the same chip again = free, which is the default. Seated like the chip: next to it, on a spot
 	// that shows the viewport, else not drawn.
-	import { gizmoOrientation, gizmoChipAt, gizmoFacePicking, gizmoFrameTurning, gizmoAxisLock, AXIS_LOCKS, ORIENTATION_LABEL, gizmoReadoutOn, chipDock } from '$lib/gizmo/gizmoOrientation.js';
+	import { gizmoOrientation, gizmoChipAt, gizmoFacePicking, gizmoFrameTurning, gizmoAxisLock, AXIS_LOCKS, ORIENTATION_LABEL, gizmoReadoutOn } from '$lib/gizmo/gizmoOrientation.js';
+	import { chipDock } from '$lib/gizmo/chipDock.js';
 	import { activeGizmoStyle, gizmoChips } from '$lib/gizmo/gizmoPrefs.js';
 	import { coarsePointer } from '$lib/inputDevice.js';
 	import { get } from 'svelte/store';

@@ -262,7 +262,7 @@ export const DEBUG_HOOKS = [
 	['gizmoFaces', () => import('./gizmo/faces')],
 	['gizmoHide', () => import('./gizmo/gizmoHide')],
 	// gizmo orientation (World / Local / Face / Custom): the stores and the actions the Inspector and the chip call
-	['gizmoOrientation', () => import('./gizmo/gizmoOrientation.js')],
+	['gizmoOrientation', () => import('./gizmo/gizmoOrientationHook.js')],
 	['orientationActions', () => import('./gizmo/orientationActions.js')],
 	['keyScope', () => import('./keyScope')],
 	// 36 F3/F4: the window-chrome rules (isHeaderDrag, windowDragActive)

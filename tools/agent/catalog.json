@@ -1661,11 +1661,10 @@
 								"rotate": {
 									"type": "object"
 								},
-								"pivot": {
-									"description": "shear: \"center\" or [x,y,z] object-local"
-								},
+								"pivot": {},
 								"along": {
 									"enum": [
+										"normals",
 										"x",
 										"y",
 										"z"
@@ -11749,11 +11748,10 @@
 											"rotate": {
 												"type": "object"
 											},
-											"pivot": {
-												"description": "shear: \"center\" or [x,y,z] object-local"
-											},
+											"pivot": {},
 											"along": {
 												"enum": [
+													"normals",
 													"x",
 													"y",
 													"z"

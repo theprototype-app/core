@@ -721,3 +721,15 @@ describe('diorama2 duplicate (edit_shape duplicate)', () => {
 		expect(group.children.length).toBe(1);
 	});
 });
+
+// 1.92 int: #830's shear and 110-mesh-words' transform share `along` / `pivot` in ONE op schema (a duplicate key
+// had let shear's along [x, y, z] hide transform's along "normals")
+describe('edit_mesh op schema (1.92 union)', () => {
+	it('along takes "normals" (transform) and x | y | z (shear)', async () => {
+		const { GEOMETRY_AI_TOOLS } = await import('../../src/lib/ai/geometryTools.js');
+		const t = GEOMETRY_AI_TOOLS.find((x) => x.function.name === 'edit_mesh');
+		const op = /** @type {any} */ (t).function.parameters.properties.ops.items.properties;
+		expect(op.along.enum).toEqual(['normals', 'x', 'y', 'z']);
+		expect(op.axis.enum).toEqual(['x', 'y', 'z']);
+	});
+});

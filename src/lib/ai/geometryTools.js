@@ -2425,15 +2425,14 @@ export const GEOMETRY_AI_TOOLS = [
 								through: { type: 'integer' },
 								scale: {},
 								rotate: { type: 'object' },
+								// transform's pivot and along; shear (#830) reads the same two: along x | y | z, pivot "center" or [x,y,z]
 								pivot: {},
-								along: { enum: ['normals'] },
+								along: { enum: ['normals', 'x', 'y', 'z'] },
 								// 110-live-edits: transform's soft move (said in the description)
 								falloff: {},
 								twist: { type: 'integer' },
 								invert: { type: 'boolean' },
 								axis: { enum: ['x', 'y', 'z'] },
-								along: { enum: ['x', 'y', 'z'] },
-								pivot: { description: 'shear: "center" or [x,y,z] object-local' },
 								keep: { enum: ['+', '-'] }
 							},
 							required: ['op']

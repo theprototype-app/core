@@ -90,8 +90,10 @@ function sharesInView(group, camera, skip) {
 			return [v.x, v.y];
 		});
 		if (!rect) continue;
-		const w = rect[1] - rect[0];
-		const h = rect[3] - rect[2];
+		// 1.92 int: #805's near-plane rect feeds #811's position words (the merge left x0..y1 undeclared)
+		const [x0, x1, y0, y1] = rect;
+		const w = x1 - x0;
+		const h = y1 - y0;
 		const share = (w * h) / 4;
 		// 110 (words): where its visible part sits in the frame, and how far its middle is from the camera
 		const at = [(Math.max(-1, x0) + Math.min(1, x1)) / 2, (Math.max(-1, y0) + Math.min(1, y1)) / 2];

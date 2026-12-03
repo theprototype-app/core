@@ -110,12 +110,18 @@ export function gizmoMenuRows() {
 	];
 }
 
-/** open the gizmo menu beside the gizmo: on the side with room, never over its centre */
-export function openGizmoMenuBesideGizmo() {
-	const at = get(gizmoChipAt);
-	if (!at) return gizmoMenuAt.set({ x: innerWidth / 2, y: innerHeight / 3 });
+/** open the gizmo menu beside the gizmo: on the side with room, never over its centre
+ * @param {{x: number, y: number, reach: number} | null} [seen] the gizmo's place at the press */
+export function openGizmoMenuBesideGizmo(seen = null) {
+	// the place the press saw: a hold's press hides the chips (their store reads null) by the time it fires
+	const at = seen ?? get(gizmoChipAt);
+	const W = 224;
+	if (!at) return gizmoMenuAt.set({ x: Math.max(4, (innerWidth - W) / 2), y: innerHeight / 3 });
 	const right = at.x + at.reach + 8;
-	gizmoMenuAt.set({ x: right + 220 < innerWidth ? right : Math.max(4, at.x - at.reach - 228), y: Math.max(56, at.y - at.reach) });
+	const left = at.x - at.reach - 8 - W;
+	// beside the gizmo when there is room (the side away from it), else over the screen's middle, clear of the edges
+	const x = right + W <= innerWidth - 4 ? right : left >= 4 ? left : Math.max(4, Math.min(at.x - W / 2, innerWidth - W - 4));
+	gizmoMenuAt.set({ x, y: Math.max(56, at.y - at.reach) });
 }
 
 /** the gizmo's centre hold (C5): a press within this of the centre, held 500 ms, moving under 8 px */
@@ -147,6 +153,7 @@ export function installGizmoHold(element) {
 		if (!at || Math.hypot(e.clientX - at.x, e.clientY - at.y) > Math.max(24, at.reach * 0.16)) return;
 		sx = e.clientX;
 		sy = e.clientY;
+		const seen = at;
 		timer = setTimeout(() => {
 			timer = 0;
 			/** @type {any} */
@@ -155,7 +162,7 @@ export function installGizmoHold(element) {
 			// stays its handle's (#803). The drag it began has not moved (under the slop): let go, no move, no undo step
 			gizmoHold.until = performance.now() + 800; // the viewport's own long press stands down (Scene.svelte)
 			if (tc?.dragging) tc.pointerUp?.({ button: 0, x: 0, y: 0 });
-			openGizmoMenuBesideGizmo();
+			openGizmoMenuBesideGizmo(seen);
 		}, HOLD_MS);
 	};
 	/** @param {PointerEvent} e */

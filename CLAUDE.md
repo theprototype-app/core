@@ -2442,7 +2442,13 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   the pivot's turn SINCE THE SEAT and `applyPivotTransform` writes a turned seat through an unturned stand-in. THE
   RESIZE RULE: per-axis resize only when the frame is on every member's own axes (`framesAligned`), otherwise the even
   resize and `SCALE_NEEDS_DEFORM`; never the nearest own axis (drawn faces, three's own gizmo, the pivot maths,
-  modalTransform's locked Resize, and `applyOriented` for an app). The default gizmo style is B on every device
+  modalTransform's locked Resize, and `applyOriented` for an app). 1.91 (#827): A LOCK THE PERSON CANNOT SEE NEVER ACTS: a press-and-drag from the
+  Move / Rotate / Resize button (and the phone strip) starts with the puck's chip lock (`modalTransform` `chipLocks()`
+  seeds `st.locks`), the drawn faces honour it only while `#gizmo-axis-chips` is on screen, and GizmoOrientChip clears
+  a lock on another style at once and a hidden row's after a short grace (not mid-drag). 1.91 (#823): GizmoControls
+  guards the canvas's `releasePointerCapture` (Stop while carrying by the touch Grab threw) through
+  `gizmo/pointerCaptureGuard.js`, which wraps an element ONCE (module WeakSet): the component remounts after every
+  Play and selection gap, so a per-mount wrapper would stack. The default gizmo style is B on every device
   (`gizmoPrefs`: no 'auto', no pointer-kind store); no gizmo is drawn in VR. Gotchas: a `$effect` that seats the chip
   must not read the `$state` it writes; the shared ContextMenu's separator is `{section: ' '}`; a Settings card that
   moves pages reds lock-settings, lock-search and settings-shell by design. Since boot-diet-190 the chip and

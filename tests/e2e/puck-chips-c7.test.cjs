@@ -482,13 +482,6 @@ h.run(async () => {
 			h.check(!!m && WANT.every((w) => m.labels.includes(w)) && m.fits && !moved && s1.depth === s0.depth, `${L}.1.${style} a hold on the gizmo's centre opens the gizmo menu, fits 353x681, moves nothing, no undo step (${JSON.stringify({ g, labels: m?.labels, fits: m?.fits, box: m?.box, rowsH: m?.rowsH, scroll: m?.scroll, moved, depth: [s0.depth, s1.depth] })})`);
 			await closeMenu();
 		}
-		const direct = await page.evaluate(async () => {
-			(await window.__tp.test.v1.gizmoMenu).openGizmoMenuBesideGizmo();
-			await new Promise((r) => setTimeout(r, 400));
-			return document.querySelectorAll('[role="menuitem"]').length;
-		});
-		console.log('DIAG C5 menu opened from the module: ' + direct + ' rows');
-		await closeMenu();
 		// a hold on a handle further out stays the handle's (#803): All in one's X arrow, out from the centre
 		await setStyle(page, 'B');
 		await page.waitForTimeout(700);

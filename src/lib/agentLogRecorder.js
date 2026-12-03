@@ -32,6 +32,27 @@ const ownLines = (owner) => {
 };
 /** the undo steps of `owner`'s own calls @param {string} owner */
 const ownSteps = (owner) => new Set([...historyOf].filter(([id]) => lineOwner.get(id) === owner).flatMap(([, steps]) => steps));
+/** 110-mesh-session-2 (claude:9 ruling b): lines whose step is an Edit Mesh session the AI closed (Done) that also holds the
+ * person's own edits: undo_last refuses them (Ctrl+Z takes the whole step back) @type {Set<string>} */
+const personInside = new Set();
+/** the refusal, verbatim from the ruling */
+export const PERSON_IN_STEP = 'This step includes your own edits. Press Ctrl+Z to undo all of it, or tell me which change to reverse.';
+/**
+ * Did the seal this call made swallow entries no agent call recorded (the person's own)? `was` = the stack when the call
+ * began, `now` = after: the seal keeps was[0..base) and folds was[base..] into its one step. PURE but for historyOf.
+ * @param {any[]} was @param {any[]} now
+ */
+function sealHoldsPersonEdits(was, now) {
+	const kept = new Set(now);
+	let base = 0;
+	for (let i = was.length - 1; i >= 0; i--)
+		if (kept.has(was[i])) {
+			base = i + 1;
+			break;
+		}
+	const agent = new Set([...historyOf.values()].flat());
+	return was.slice(base).some((e) => e?.kind !== 'selection' && !agent.has(e));
+}
 let seq = 0;
 let started = false;
 /** 86 B3's `accept`: whether a call is the recorded agent's, from the call's own owner @type {((by?: string, owner?: string) => boolean) | null} */
@@ -97,6 +118,7 @@ export function startAgentRecorder(opts = {}) {
 			const p = get(peers);
 			const me = String(p?.peer?.id || 'me').toLowerCase();
 			const id = entryId(me, ++seq);
+			if (mine.length && tool === 'edit_mesh' && args?.session === 'close' && sealHoldsPersonEdits([...before], get(undoStack))) personInside.add(id);
 			if (mine.length) historyOf.set(id, mine);
 			lineOwner.set(id, callOwner);
 			publishAgentEntry({
@@ -165,6 +187,8 @@ export async function undoLastCalls(count, opts = /** @type {{preview?: boolean,
 	const stepsOf = (/** @type {any} */ line) => historyOf.get(line.id);
 	const lines = pickUndoLines(ownLines(who), me, count, stepsOf, stack);
 	if (!lines.length) return { undone: [], note: 'There is nothing of yours left to undo.' };
+	// 110-mesh-session-2: a session the AI closed with the person's own edits inside is not the AI's alone to take back
+	if (lines.some((l) => personInside.has(l.id))) return opts.preview ? { preview: true, wouldRefuse: true, personEdits: true, note: PERSON_IN_STEP } : { error: PERSON_IN_STEP, refused: true, personEdits: true, undone: [] };
 	// only THIS caller's steps are its own: another app's steps above them are someone else's edit, like the person's
 	const agentSteps = ownSteps(who);
 	const rows = lines.map((line) => {
@@ -275,6 +299,7 @@ export async function planRestore(name, owner) {
 	const stack = get(undoStack);
 	const lines = linesSince(ownLines(owner), me, cp.at, (line) => historyOf.get(line.id), stack);
 	if (!lines.length) return { lines: [] };
+	if (lines.some((l) => personInside.has(l.id))) return { error: PERSON_IN_STEP, refused: true, personEdits: true };
 	const conflicts = conflictsOf(lines, stack, owner);
 	if (conflicts.length) return { error: conflictWords(conflicts), refused: true, conflicts };
 	return { lines };
@@ -324,6 +349,7 @@ function undoLine(line) {
 export function sceneSwitched() {
 	historyOf.clear();
 	lineOwner.clear();
+	personInside.clear();
 	checkpoints.clear();
 }
 
@@ -331,6 +357,7 @@ export function sceneSwitched() {
 export function resetAgentRecorder() {
 	historyOf.clear();
 	lineOwner.clear();
+	personInside.clear();
 	checkpoints.clear();
 	settling.clear();
 	simSeenAt = 0;

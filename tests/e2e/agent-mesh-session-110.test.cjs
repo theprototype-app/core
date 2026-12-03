@@ -104,6 +104,19 @@ h.run(async () => {
 		if (a?.type === 'error') return { error: String(a.error?.message ?? ''), refused: a.error?.code === 'refused', code: a.error?.code };
 		return a?.result ?? a;
 	};
+	// 110-mesh-session-2: the person's answer to a question in their tab (the toast's button, else the debug hook)
+	const press = async (label) => {
+		const btn = page.locator('button', { hasText: new RegExp('^\\s*' + label + '\\s*$') }).last();
+		if (await btn.isVisible().catch(() => false)) {
+			await btn.click();
+			return 'clicked';
+		}
+		return (await page.evaluate((l) => window.__tp.test.v1.personAsk.answerNewestAsk(l), label)) ? 'hook' : 'none';
+	};
+	const asked = () => page.evaluate(() => window.__tp.test.v1.personAsk.personAskDebug().asked);
+	const clearAnswers = () => page.evaluate(() => { const s = window.__tp.test.v1; s.showGrants.revokeAllGrants(); s.showGrants.sessionAnswers.clear(); });
+	await clearAnswers();
+	const asked0 = await asked();
 	// the debug hooks load faceEdit / meshEdit lazily: touch both once
 	await page.evaluate(async () => {
 		const s = window.__tp.test.v1;
@@ -143,6 +156,7 @@ h.run(async () => {
 	h.check(!!r1?.changed?.counts && r1.session?.counts?.faces === r1.changed.counts.after.faces, '1. its counts are the mesh as it is now (session.counts.faces = changed.counts.after.faces = ' + r1?.changed?.counts?.after?.faces + ')');
 	const after1 = await tab(page);
 	h.check(after1.face === canId, '1. Edit Mesh stays open in the tab after the call (keep)');
+	h.check((await asked()) === asked0, '1. "keep" asked the person nothing (only "open" asks)');
 	const ui1 = await call('ui_state', {});
 	h.check(ui1?.editing?.object?.uuid === canId && ui1.editing.mode === 'edges', '1. ui_state.editing reads the same session back: ' + short(ui1?.editing && { mode: ui1.editing.mode, count: ui1.editing.picked?.count }));
 
@@ -173,7 +187,11 @@ h.run(async () => {
 	h.check(g2?.picked?.count === 5 && (await tab(page)).tris === 10, '2. select {picked: true, grow: 1}: the extruded cap and the four walls, lit in the tab (' + short(g2?.picked?.summary ?? g2) + ')');
 
 	console.log('\n=== 3. vertices ===');
-	const r3 = await call('edit_mesh', { object: boxId, session: 'open', select: { mode: 'vertices', box: { min: [-1, 0.9, -1], max: [1, 1.1, 1] } }, ops: [{ op: 'transform', scale: 0.5 }] });
+	const args3 = { object: boxId, session: 'open', select: { mode: 'vertices', box: { min: [-1, 0.9, -1], max: [1, 1.1, 1] } }, ops: [{ op: 'transform', scale: 0.5 }] };
+	const q3 = await call('edit_mesh', args3);
+	h.check(q3?.needsConfirm === true && JSON.stringify(q3.choices) === JSON.stringify(['Always', 'This time', 'No']) && (await tab(page)).vertex === null, '3. the first "open" asks the person (show\'s panel question: Always / This time / No), nothing opened yet (' + short(q3?.choices ?? q3) + ')');
+	h.check((await press('This time')) !== 'none', '3. the person answers This time');
+	const r3 = await call('edit_mesh', { ...args3, confirmId: q3?.confirmId, wait: 10 });
 	const t3 = await tab(page);
 	h.check(t3.vertex === boxId && t3.face === null && t3.tabs.vertices === true, '3. the vertex session is open on the box, the toolbox on its Vertices tab (' + short(t3) + ')');
 	h.check(r3?.updated?.[0]?.ok === true && r3.updated[0].ops?.[0]?.vertices === 4 && r3.session?.mode === 'vertices', '3. the transform ran on the cap\'s 4 corners and the answer says vertices (' + short(r3?.session ? { mode: r3.session.mode, count: r3.session.picked?.count } : r3) + ')');
@@ -183,6 +201,7 @@ h.run(async () => {
 	const t4 = await tab(page);
 	h.check(r4?.session?.open === false && t4.face === null && t4.vertex === null, '4. close: Edit Mesh has left the person\'s tab (' + short(t4) + ')');
 	h.check(!(await page.evaluate(() => !!document.querySelector('#mesh-mode-faces'))), '4. ...and the toolbox with it');
+	h.check((await asked()) === asked0 + 1, '4. "close" asked nothing (the one question so far is section 3\'s open)');
 	const u4 = await call('undo_last', {});
 	const box4 = await mesh(page, boxId);
 	h.check(box4?.triangles === box0.triangles && box4.max[1] === box0.max[1], '4. undo_last takes the session back whole: the box as it was (' + short(box4) + ', ' + short(u4).slice(0, 100) + ')');
@@ -198,6 +217,50 @@ h.run(async () => {
 	const t5 = await tab(page);
 	h.check(r5b?.refused === true && /another object \(Can\)/.test(String(r5b.error)) && t5.face === canId && (await mesh(page, boxId)).max[1] === box0.max[1], '5. their Edit Mesh on another object is left alone, nothing changed (' + short(r5b?.error) + ')');
 	await page.evaluate(() => window.__tp.test.v1.faceEdit.exitFaceEdit());
+
+	console.log('\n=== 7. claude:9 ruling (a): This time holds for the page; No = the edit runs without Edit Mesh; Always is kept ===');
+	const box7 = await mesh(page, boxId);
+	const again7 = await call('edit_mesh', { object: boxId, session: 'open', select: { normal: 'top' }, ops: [] });
+	h.check(again7?.needsConfirm === undefined && again7?.session?.open === true, '7. after This time, the next open on this page does not ask (' + short(again7?.session ?? again7).slice(0, 100) + ')');
+	await call('edit_mesh', { object: boxId, session: 'close' });
+	await clearAnswers();
+	const args7 = { object: boxId, session: 'open', select: { normal: 'top' }, ops: [{ op: 'extrude', distance: 0.25 }] };
+	const q7 = await call('edit_mesh', args7);
+	h.check(q7?.needsConfirm === true, '7. with no answer on the page, open asks again');
+	h.check((await press('No')) !== 'none', '7. the person answers No');
+	const r7 = await call('edit_mesh', { ...args7, confirmId: q7?.confirmId, wait: 10 });
+	const m7 = await mesh(page, boxId);
+	h.check(r7?.updated?.[0]?.ok === true && m7?.max?.[1] === Math.round((box7.max[1] + 0.25) * 1000) / 1000 && (await tab(page)).face === null && r7.session === undefined, '7. No: the extrude is made anyway, without opening their Edit Mesh (' + short(m7) + ')');
+	h.check(/said No to opening their Edit Mesh/.test(String(r7?.note)), '7. ...and the answer says so: ' + short(r7?.note));
+	const n7 = await asked();
+	const r7b = await call('edit_mesh', { ...args7, ops: [] });
+	h.check(r7b?.needsConfirm === undefined && /said No/.test(String(r7b?.note)) && (await tab(page)).face === null && (await asked()) === n7, '7. the No holds for the page: the next open asks nothing and stays headless (' + short(r7b?.note) + ')');
+	await clearAnswers();
+	const q7c = await call('edit_mesh', { object: boxId, session: 'open', ops: [] });
+	h.check(q7c?.needsConfirm === true && (await press('Always')) !== 'none', '7. asked again after the answers were cleared; the person answers Always');
+	const r7c = await call('edit_mesh', { object: boxId, session: 'open', ops: [], confirmId: q7c?.confirmId, wait: 10 });
+	const kept7 = await page.evaluate(() => window.__tp.test.v1.showGrants.showGrants().some((g) => g.kind === 'panel' && g.answer === 'always'));
+	h.check(r7c?.session?.open === true && (await tab(page)).face === boxId && kept7, '7. Always: Edit Mesh opens, and the panel answer is kept on this device (' + short(r7c?.session ?? r7c).slice(0, 100) + ')');
+	await call('edit_mesh', { object: boxId, session: 'close' });
+
+	console.log('\n=== 8. claude:9 ruling (b): undo_last after a session the AI closed ===');
+	const box8 = await mesh(page, boxId);
+	await call('edit_mesh', { object: boxId, session: 'open', select: { normal: 'top' }, ops: [{ op: 'extrude', distance: 0.2 }] });
+	await call('edit_mesh', { object: boxId, session: 'keep', ops: [{ op: 'inset', amount: 0.3 }] });
+	await call('edit_mesh', { object: boxId, session: 'close' });
+	const u8 = await call('undo_last', {});
+	const m8 = await mesh(page, boxId);
+	h.check(!u8?.error && m8?.triangles === box8.triangles && m8.max[1] === box8.max[1], '8. only the AI\'s ops in the session: undo_last takes it back (' + short(u8).slice(0, 120) + ')');
+	await call('edit_mesh', { object: boxId, session: 'open', select: { normal: 'top' }, ops: [{ op: 'extrude', distance: 0.2 }] });
+	await page.evaluate(() => window.__tp.test.v1.faceEdit.commitFaceOp('extrude', 0.1)); // the person's own extrude, in the open session
+	await call('edit_mesh', { object: boxId, session: 'close' });
+	const mid8 = await mesh(page, boxId);
+	const u8b = await call('undo_last', {});
+	const after8 = await mesh(page, boxId);
+	h.check(String(u8b?.error).includes('This step includes your own edits. Press Ctrl+Z to undo all of it, or tell me which change to reverse.'), '8. the person edited inside it: undo_last is refused with the ruling\'s sentence (' + short(u8b?.error) + ')');
+	h.check(after8?.triangles === mid8.triangles && after8.max[1] === mid8.max[1] && mid8.max[1] > box8.max[1], '8. ...and nothing changed (' + short(after8) + ')');
+	await page.evaluate(() => window.__tp.test.v1.history.undo()); // the person's own Ctrl+Z takes the whole step back
+	h.check((await mesh(page, boxId))?.max?.[1] === box8.max[1], '8. the person\'s own Ctrl+Z still takes the whole session back');
 
 	console.log('\n=== 6. the agent package: no person at the agent\'s tab ===');
 	const C = await h.setupPage(browser, 'host');

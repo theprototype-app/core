@@ -7,7 +7,7 @@
 //   3  row 8: the triple switch on 1 / 2 / 3 (B: all -> hidden -> tool -> all; A: tool -> all -> hidden)
 //      and the bar button's three states
 //   4  C touch puck: disc slides on the ground, lift = up, ring = turn, knob = even resize, a tap on
-//      the disc opens the per-axis handles; a finger's hit area is >= 44 px, a mouse's is not
+//      the disc draws no per-axis handles (1.92 #829 B1); a finger's hit area is >= 44 px, a mouse's is not
 //   5  D box: a face cone pushes one side (the other side stays), a corner resizes evenly about the
 //      opposite corner, the size shows while dragging, the arc turns
 //   6  press-and-drag from the bar's Move button moves the selection at once; one undo
@@ -323,7 +323,8 @@ h.run(async () => {
 	await page.waitForTimeout(400);
 	g = await gizmo(page);
 	p1 = await pose(page, boxId);
-	h.check(g.kinds.includes('arrows') && g.kinds.includes('cubes') && JSON.stringify(p1.pos) === JSON.stringify(p0.pos), `4.6 a tap on the disc opens the per-axis handles and moves nothing (${g.kinds})`);
+	// 1.92 #829 (3910b4ca3): the puck's hidden disc-tap all-in-one set is removed (puck-axes-2 B1 asserts it)
+	h.check(!g.kinds.includes('arrows') && !g.kinds.includes('cubes') && JSON.stringify(p1.pos) === JSON.stringify(p0.pos), `4.6 1.92 B1: a tap on the disc draws no per-axis handles and moves nothing (${g.kinds})`);
 	await page.mouse.click(at.x, at.y);
 	await page.waitForTimeout(300);
 	// hit areas, measured from the lift's DRAWN edge (its cone is ~14 px wide each side at this zoom): a finger

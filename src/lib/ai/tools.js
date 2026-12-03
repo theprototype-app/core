@@ -1265,11 +1265,13 @@ export function repairToolCall(rawName, rawArgs) {
 const PHYSICS_DISABLED =
 	'physics tools are disabled — enable "Physics tools" for this provider in Settings → AI';
 
-/** @typedef {{physics?: boolean, by?: string, person?: boolean, owner?: string}} ToolOpts `physics`: offer + run the physics tools for THIS caller whatever the
+/** @typedef {{physics?: boolean, by?: string, person?: boolean, owner?: string, personTab?: boolean}} ToolOpts `physics`: offer + run the physics tools for THIS caller whatever the
  * provider's checkbox says (86-fix B1: the Claude connector; the person's own assistant keeps its setting).
  * `by` (78-int PL13): who the scene panel says made the edit ("Claude" for the connector; absent = "AI assistant").
  * `person` (104): the caller sits in the person's own tab (the in-app assistant), so it gets files / show / scene.
- * `owner`: the call's own identity (a connector call's connection): the person's questions it asks and may read */
+ * `owner`: the call's own identity (a connector call's connection): the person's questions it asks and may read.
+ * `personTab` (110-mesh-session): a connector call's scene tool, run in the person's own tab (person stays the gate of
+ * the person tools; this only lets edit_mesh {session} open their Edit Mesh) */
 
 /** 55 A8: one observer of every tool call — `(name, args) => (result) => void`, set by the agent
  * page's action-log recorder. Null everywhere else (the call path is unchanged). @type {any} */
@@ -1580,7 +1582,7 @@ async function dispatchAiTool(name, args, opts, rawName, physics) {
 			case 'boolean_objects':
 			case 'convert_to_mesh':
 				// 85 G1-G6 (+ mcp-shapes: create_shapes, many in one call): shape and model objects (geometryTools.js)
-				return await geometryTool(name, args, createOne);
+				return await geometryTool(name, args, createOne, opts); // 110-mesh-session: edit_mesh {session} reads opts.person
 			case 'create_text':
 			case 'list_fonts':
 				// 64-text TX7: 3D text objects and their fonts (textTools.js)

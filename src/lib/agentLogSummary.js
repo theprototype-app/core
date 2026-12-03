@@ -142,6 +142,12 @@ export function summarizeToolCall(tool, args, result, nameOf = () => '') {
 		}
 		case 'edit_mesh': {
 			const row = arr(result.updated)[0];
+			// 110-mesh-session: a session closed (Done) is a step: the session's edits sealed into one undo entry, which
+			// this line then owns (undo_last takes it back). A note-only answer (the local agent) closes nothing.
+			if (!row && args?.session === 'close' && result.session?.open === false && /closed/.test(String(result.note ?? ''))) {
+				const on = nameOf(String(result.object ?? args?.object ?? ''));
+				return 'closed Edit Mesh' + (on ? ' on ' + on : '') + ' (Done)';
+			}
 			if (!row) return null; // ops: [] is a preview — a read
 			const ops = nameList(arr(row?.ops).map((o) => String(o?.op ?? '').replace(/_/g, ' ')));
 			const on = nameOf(String(row?.uuid ?? args?.object ?? ''));

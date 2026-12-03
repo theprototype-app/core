@@ -14,7 +14,8 @@
 //      deploy loses both, and vite's CSS preload fails BEFORE the JS import reaches the one retry, so retries may be
 //      0), then ONE sticky "A new version is ready – Reload" — no crash (nothing uncaught but the chunk's own failure,
 //      errorReportCore's CHUNK_LOAD_RE), no reload (the window this test marked is still the same one), editor works
-//   3  the tab comes back to the foreground (the update check polls version.json): still ONE reload prompt in all
+//   3  the tab comes back to the foreground (the update check polls version.json): still ONE reload prompt in all,
+//      20 s after it showed (110: it stays until the person acts), and no "Something went wrong" card beside it
 //   4  Reload: the page is deployment B (its renamed chunks), boots, and the Profiler opens
 //
 // Run (after `npm run build`; the suite starts its own server on APP_URL's port):
@@ -187,6 +188,8 @@ h.run(async () => {
 		await page.locator('body').click({ position: { x: 5, y: 5 } }).catch(() => {});
 		await page.keyboard.press('ControlOrMeta+k');
 		await h.toast(page, 'A new version is ready').first().waitFor({ state: 'visible', timeout: 20000 }).catch(() => {});
+		// 110 (claude:9): when the notice went up — row 3 holds the tab past a transient card's 15 s lifetime
+		const noticeAt = Date.now();
 		await page.waitForFunction(() => !(/** @type {any} */ (window).__tp.test.v1.commandPaletteOpen.get?.() ?? (() => { let o; window.__tp.test.v1.commandPaletteOpen.subscribe((/** @type {any} */ v) => (o = v))(); return o; })()), null, { timeout: 10000 }).catch(() => {});
 		const paletteAfter = await page.evaluate(() => {
 			let o;
@@ -247,13 +250,27 @@ h.run(async () => {
 			document.dispatchEvent(new Event('visibilitychange'));
 		});
 		await page.waitForTimeout(2500);
+		// 110: the notice is the person's to answer. On the cloud build (the deployed bytes, slower to reach here) it was
+		// a 15 s transient card: gone by row 3 in 4 of 5 runs, or leaving under the Reload press (no navigation)
+		const held = Date.now() - noticeAt;
+		if (held < 20000) await page.waitForTimeout(20000 - held);
 		const prompts = await reloadPrompts();
-		h.check(prompts === 1, `3 one deploy, ONE reload prompt on screen (${prompts})`);
+		const cards = await page.evaluate(() => [...document.querySelectorAll('.tp-toast')].map((t) => (t.textContent || '').trim().slice(0, 90)));
+		console.log(`  ${Math.round((Date.now() - noticeAt) / 1000)} s after the notice: cards ${JSON.stringify(cards)}`);
+		h.check(prompts === 1, `3 one deploy, ONE reload prompt on screen, still there ${Math.round((Date.now() - noticeAt) / 1000)} s after it showed (${prompts})`);
+		// 110: a lazy chunk's failed CSS preload IS the stale-deploy case: no generic error card beside the notice
+		const generic = cards.filter((t) => /Something went wrong/i.test(t));
+		h.check(generic.length === 0, `3 the chunk's own failure raises no "Something went wrong" card (${JSON.stringify(generic)})`);
 
 		// ---- 4. Reload is deployment B
 		const reload = page.locator('.tp-toast', { hasText: /new version/i }).getByRole('button', { name: 'Reload' }).first();
-		if (await reload.isVisible().catch(() => false)) await reload.click({ timeout: 5000 }).catch(() => {});
-		else await page.reload();
+		const reloadShown = await reload.isVisible().catch(() => false);
+		/** @type {string | null} */
+		let pressFailed = null;
+		if (reloadShown) await reload.click({ timeout: 5000 }).catch((/** @type {any} */ e) => { pressFailed = String(e?.message ?? e).split('\n')[0]; });
+		// 110: ONE press of the notice's own Reload navigates (a fallback page.reload() only keeps the later rows running)
+		h.check(reloadShown && !pressFailed, `4 the notice's Reload is on screen and takes the press (shown ${reloadShown}${pressFailed ? ', ' + pressFailed : ''})`);
+		if (!reloadShown || pressFailed) await page.reload();
 		const afterReload = missing.length;
 		const errsBefore = uncaught.length;
 		const consoleBefore = (page.__console || []).length;

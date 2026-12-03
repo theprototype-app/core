@@ -29,6 +29,14 @@ describe('the error toast skips what error reports skip', () => {
 	it('a real error still toasts', () => {
 		expect(toastsUncaught("Cannot read properties of undefined (reading 'position')")).toBe(true);
 	});
+	// 110: a lazy chunk that will not load is the stale-deploy notice's to say, not a generic error card's
+	it.each([
+		'Unable to preload CSS for https://theprototype.app/_app/immutable/assets/Profiler.DBcNg3Gr.css',
+		'Failed to fetch dynamically imported module: https://theprototype.app/_app/immutable/chunks/cm70kyiT.js',
+		'Importing a module script failed.'
+	])('no "Something went wrong" toast for a missing chunk: %s', (m) => {
+		expect(toastsUncaught(m)).toBe(false);
+	});
 	it('one list: every message agrees between the two', () => {
 		for (const m of [...noise, 'x is not defined', 'boom', '']) expect(toastsUncaught(m)).toBe(!ignoredMessage(m));
 	});

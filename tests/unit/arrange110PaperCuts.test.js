@@ -95,13 +95,14 @@ describe('110 row 13a edit_mesh select.mode', () => {
 	it('an unknown mode is refused and changes nothing', async () => {
 		const box = prim(new THREE.BoxGeometry(1, 1, 1));
 		const before = readTriangles(box.geometry).length;
-		const r = await call('edit_mesh', { object: box.uuid, select: { mode: 'edges', normal: 'up' }, ops: [{ op: 'extrude', distance: 0.5 }] });
-		expect(r.error).toMatch(/select\.mode: "faces" or "vertices"/);
+		// 110-int: on the union "edges" is a mode too (110-mesh-words), so the unknown one here is "loops"
+		const r = await call('edit_mesh', { object: box.uuid, select: { mode: 'loops', normal: 'up' }, ops: [{ op: 'extrude', distance: 0.5 }] });
+		expect(r.error).toMatch(/select\.mode: "faces" \(the default\), "vertices" or "edges"/);
 		expect(readTriangles(live(box.uuid).geometry).length).toBe(before);
 		expect(sent.length).toBe(0);
 		const op = await call('edit_mesh', { object: box.uuid, ops: [{ op: 'extrude', distance: 0.5, select: { mode: 'polygon', all: true } }] });
 		expect(op.error).toMatch(/select\.mode/);
-		// the two it knows still work
+		// a mode it knows still works
 		const ok = await call('edit_mesh', { object: box.uuid, select: { mode: 'faces', normal: 'up' }, ops: [{ op: 'extrude', distance: 0.5 }] });
 		expect(ok.error).toBeUndefined();
 	});

@@ -20,7 +20,8 @@
 	// W1 adds two more:
 	//   keepOpen: true      the row's action runs and the menu STAYS UP (owned by
 	//                       ContextMenu's `run`, documented there)
-	//   rowActions: [{ icon, label, tooltip?, disabled?, run }]
+	//   rowActions: [{ icon | text, label, tooltip?, disabled?, run }]  (1.92: `text` draws a word instead of an icon)
+	//   note: a plain right-hand note in the UI font, muted (1.92 C6; `hint` is a key)
 	//                       small trailing controls INSIDE the row — the toolbar's
 	//                       Customize list needs a reorder pair beside each button, and
 	//                       a row that both toggles and reorders cannot say that with a
@@ -236,6 +237,10 @@
 				{#if item.hint}
 					<span class="ctx-hint" {@attach keyHint(keyLabel(item.hint))}></span>
 				{/if}
+				{#if item.note}
+					<!-- 1.92: a submenu of settings says what is set ('Lock  Y ▸') -->
+					<span class="ctx-note">{item.note}</span>
+				{/if}
 				<span class="ctx-chev" aria-hidden="true">▸</span>
 			</span>
 			{#if openChild === item.label}
@@ -295,18 +300,23 @@
 				{:else if item.hint}
 					<span class="ctx-hint" {@attach keyHint(keyLabel(item.hint))}></span>
 				{/if}
+				{#if item.note}
+					<!-- 1.92 C6: a plain right-hand note (the UI font, muted), not a key -->
+					<span class="ctx-note">{item.note}</span>
+				{/if}
 				{#if item.rowActions}
 					<span class="ctx-actions">
 						{#each item.rowActions as act}
 							<button
 								type="button"
 								class="ctx-act"
+								class:ctx-act-text={!!act.text}
 								title={keyLabel(act.tooltip ?? act.label)}
 								aria-label={act.label}
 								disabled={act.disabled}
 								on:click|stopPropagation={(e) => runRowAction(act, e.currentTarget)}
 							>
-								<Icon name={act.icon} size={16} />
+								{#if act.text}{act.text}{:else}<Icon name={act.icon} size={16} />{/if}
 							</button>
 						{/each}
 					</span>
@@ -428,6 +438,23 @@
 		border-radius: var(--radius-input);
 		color: var(--text-muted);
 		background: transparent;
+	}
+	/* 1.92 C6: a worded row action ('Pick again', 'Reset'): a small text button, 44 px tall on a finger */
+	.ctx-act.ctx-act-text {
+		width: auto;
+		padding: 0 8px;
+		font-size: var(--fs-badge);
+	}
+	@media (pointer: coarse) {
+		.ctx-act.ctx-act-text {
+			height: 44px;
+		}
+	}
+	.ctx-note {
+		flex: 0 0 auto;
+		margin-left: 16px;
+		font-size: var(--fs-badge);
+		color: var(--text-muted);
 	}
 	.ctx-act:hover:not(:disabled) {
 		color: var(--text);

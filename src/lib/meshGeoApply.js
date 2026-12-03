@@ -10,7 +10,7 @@ import { session as editSession } from './editSessionState';
 import { lookupEditable, editHooks } from './faceEditState';
 import { frameOfGeometry, normalPlan, applyNormalPlan, changedCorners } from './triFrame';
 import { clearStoredFaces, applyFacesWire, carryFaces } from './meshTopology';
-import { applyPartsState, carryParts } from './meshParts';
+import { applyPartsState, carryParts } from './meshPartsBase.js';
 
 /**
  * Keep a MULTI-MATERIAL mesh renderable across a geometry swap (15-G). three

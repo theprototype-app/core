@@ -27,7 +27,7 @@ import { checkMaterialParam, isMapSlotKey, isMapSlotImage, normalizeTexTransform
 import { isPingMessage } from './pingCore.js';
 // 101 F2: the object schema's receive verdicts (a pure leaf; the cleaning runs in the appliers)
 import { objectJsonVerdict, materialSetVerdict } from './sceneSchema.js';
-import { validPhotoRequest, validPhotoResult } from './photo/photoCore.js';
+import { validPhotoRequest, validPhotoResult } from './photo/photoWire.js';
 // 102 M6: the live mesh-paint stroke's shape (a zero-import leaf)
 import { validMeshPaint } from './meshPaintWire.js';
 

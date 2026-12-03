@@ -6,10 +6,13 @@
 //  C8 + (b) a handle the lock rules out is dimmed AND inert (All in one): a drag on it moves nothing, no undo step
 //  r4 (4) the free centre is held to the lock too (All in one's touch knob; the separate tools' centre with a mouse)
 //  r4 (3) with a mouse the readout sits UNDER the gizmo (above it near the window's foot), never at the top
-// Run: APP_URL=https://theprototype.app:<port>/ node tests/e2e/puck-chips-c7.test.cjs   (PARTS=phone,fold,mouse)
+//  C5  a hold (500 ms, still) on the gizmo's CENTRE opens the gizmo menu on every style; a hold on a handle further out
+//      stays the handle's (#803); the menu fits 353 x 681; Reset rotation is one undo step
+//  C6  the chip's orientation menu and the gizmo menu's Orientation section are the same rows; notes in the UI font
+// Run: APP_URL=https://theprototype.app:<port>/ node tests/e2e/puck-chips-c7.test.cjs   (PARTS=phone,fold,mouse,menu)
 const h = require('./helpers.cjs');
 
-const PARTS = (process.env.PARTS || 'phone,fold,mouse').split(',').filter(Boolean);
+const PARTS = (process.env.PARTS || 'phone,fold,mouse,menu').split(',').filter(Boolean);
 const TOUCH_VP = { phone: { width: 353, height: 681 }, fold: { width: 770, height: 850 } };
 
 const tcEval = (page, fn, arg) => page.evaluate(fn, arg);
@@ -48,6 +51,13 @@ const rectOf = (page, sel) =>
 		const r = el?.getBoundingClientRect();
 		return r && r.width > 0 && r.height > 0 ? { left: r.left, top: r.top, right: r.right, bottom: r.bottom, x: r.left + r.width / 2, y: r.top + r.height / 2 } : null;
 	}, sel);
+/** a menu row by its label */
+const rowRect = (page, label) =>
+	page.evaluate((l) => {
+		const el = [...document.querySelectorAll('[role="menuitem"]')].find((r) => (r.querySelector('.flex-1')?.textContent ?? '').trim() === l);
+		const r = el?.getBoundingClientRect();
+		return r && r.width > 0 ? { left: r.left, top: r.top, right: r.right, bottom: r.bottom, x: r.left + Math.min(r.width / 2, 60), y: r.top + r.height / 2 } : null;
+	}, label);
 const hits = (a, b) => !!a && !!b && a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
 const lockOf = (page) =>
 	page.evaluate(async () => {
@@ -169,6 +179,15 @@ h.run(async () => {
 				return at ?? null;
 			});
 		const g3 = await gizmoOf();
+		// what lies under the screen's foot at mid width (the dock line depends on it: a toast there lifts it)
+		const foot = await page.evaluate(() => {
+			const out = [];
+			for (let y = innerHeight - 220; y < innerHeight; y += 12) {
+				const t = document.elementFromPoint(innerWidth / 2, y);
+				out.push(y + ':' + (t ? t.tagName + (t.id ? '#' + t.id : '') + (t.className && typeof t.className === 'string' ? '.' + t.className.split(' ')[0] : '') : '-'));
+			}
+			return out.filter((v) => !/CANVAS/.test(v)).slice(0, 6);
+		});
 		// claude:9 ruling r5: a selection LOW on screen (its gizmo on the dock line): the pill keeps its height and slides
 		// sideways; the gizmo is never covered
 		const box3 = await newBox(page, [0, 0.5, 3.2]);
@@ -176,12 +195,19 @@ h.run(async () => {
 		await page.waitForTimeout(800);
 		const pill4 = await rectOf(page, '#gizmo-chip-pill');
 		const g4 = await gizmoOf();
+		const dockDiag = await page.evaluate(async (g) => {
+			const o = await window.__tp.test.v1.gizmoOrientation;
+			const w = Math.round(document.querySelector('#gizmo-chip-pill')?.getBoundingClientRect().width ?? 0);
+			const el = (x, y) => { const t = document.elementFromPoint(x, y); return t ? t.tagName + (t.id ? '#' + t.id : '') + (t.className && typeof t.className === 'string' ? '.' + t.className.split(' ')[0] : '') : null; };
+			const d = g && o.chipDock(200, 44, g, { narrow: 44 });
+			return { w, d, l: g && el(g.x - g.reach - 30, d?.y ?? 0), r: g && el(g.x + g.reach + 30, d?.y ?? 0) };
+		}, g4);
 		/** does the pill cross the gizmo's handles? */
 		const covers = (r, g) => !!r && !!g && r.right > g.x - g.reach && r.left < g.x + g.reach && r.bottom > g.y - g.reach && r.top < g.y + g.reach;
 		const sameY = (a, b) => !!a && !!b && Math.abs(a.y - b.y) < 1.5;
 		const same = (a, b) => sameY(a, b) && Math.abs(a.x - b.x) < 1.5;
 		const onLine = !!g4 && !!pill && g4.y + g4.reach > pill.top && g4.y - g4.reach < pill.bottom;
-		h.check(same(pill, pill2) && same(pill, pill3) && sameY(pill, pill4) && !covers(pill3, g3) && !covers(pill4, g4), `${L}.4 the pill keeps its height across selections (one low on screen) and never covers the gizmo (${JSON.stringify({ at: [pill, pill2, pill3, pill4].map((r) => r && [Math.round(r.x), Math.round(r.y)]), low: g4 && [g4.x, g4.y, g4.reach], onLine })})`);
+		h.check(sameY(pill, pill2) && same(pill, pill3) && sameY(pill, pill4) && !covers(pill3, g3) && !covers(pill4, g4), `${L}.4 the pill keeps its height across selections (one low on screen) and never covers the gizmo (${JSON.stringify({ at: [pill, pill2, pill3, pill4].map((r) => r && [Math.round(r.x), Math.round(r.y)]), low: g4 && [g4.x, g4.y, g4.reach], onLine, dockDiag, foot })})`);
 		await select(page, box1);
 		// C7.5 Always open: one tap locks from the row, and it stays open
 		await setChips(page, 'open', 'C');
@@ -251,8 +277,10 @@ h.run(async () => {
 				let tc;
 				window.__tp.test.v1.TControls.subscribe((v) => (tc = v))();
 				tc._face.update?.(tc);
-				const op = (axis) => tc._face.handles.find((x) => x.kind === 'arrows' && x.axis === axis)?.meshes[0].material.opacity ?? null;
-				return { X: op('X'), Z: op('Z'), lock: tc.axisLock };
+				// All in one carries a mouse set and a touch set: read the arrow that is drawn
+				const op = (axis) => tc._face.handles.find((x) => x.kind === 'arrows' && x.axis === axis && x.obj?.visible !== false && !x.hidden && x.meshes[0].visible !== false)?.meshes[0].material.opacity ?? null;
+				const hx = tc._face.handles.find((x) => x.kind === 'arrows' && x.axis === 'X');
+				return { X: op('X'), Z: op('Z'), lock: tc.axisLock, why: { face: tc.faceActive?.(), fstyle: tc._face.style, hx: hx && { mode: hx.mode, axis: hx.axis, base: hx.baseOpacity?.[0], hidden: hx.hidden, n: tc._face.handles.filter((x) => x.kind === 'arrows' && x.axis === 'X').length } } };
 			});
 			h.check(dimmed.lock === 'Z' && dimmed.X != null && dimmed.Z != null && dimmed.X < dimmed.Z * 0.5, `${L2}.1 Z locked: the X arrow is dimmed, the Z arrow is not (${JSON.stringify({ ...dimmed, tapDiag })})`);
 			const xA = await page.evaluate(async () => {
@@ -329,13 +357,139 @@ h.run(async () => {
 		const s0 = await state(page, box);
 		await page.mouse.move(g.x, g.y, { steps: 2 });
 		await page.waitForTimeout(150);
+		const hov = await page.evaluate(() => {
+			let tc;
+			window.__tp.test.v1.TControls.subscribe((v) => (tc = v))();
+			return { face: tc.faceActive?.(), axis: tc.axis, mode: tc.mode, lock: tc.axisLock, onScreen: !!(document.getElementById('gizmo-axis-chips') || document.getElementById('gizmo-lock-pill')) };
+		});
 		await page.mouse.down();
 		await page.mouse.move(g.x + 80, g.y - 70, { steps: 10 });
 		await page.mouse.up();
 		await page.waitForTimeout(400);
 		const s1 = await state(page, box);
 		const d = s1.p.map((v, i) => v - s0.p[i]);
-		h.check((await lockOf(page)) === 'Y' && Math.abs(d[1]) > 0.05 && Math.abs(d[0]) < 1e-3 && Math.abs(d[2]) < 1e-3, `${L}.2 r4 (4) Y locked: a drag on the separate tools' free centre moves along Y only (d ${fmt(d)}, ${JSON.stringify({ lp: !!lp, y: !!y, lock: await lockOf(page) })})`);
+		h.check((await lockOf(page)) === 'Y' && Math.abs(d[1]) > 0.05 && Math.abs(d[0]) < 1e-3 && Math.abs(d[2]) < 1e-3, `${L}.2 r4 (4) Y locked: a drag on the separate tools' free centre moves along Y only (d ${fmt(d)}, ${JSON.stringify({ lp: !!lp, y: !!y, lock: await lockOf(page), hov })})`);
+		await A.close?.();
+	}
+
+	if (PARTS.includes('menu')) {
+		// ---- C5 the gizmo menu + C6 the orientation menu (353 x 681, a finger)
+		const L = 'C5';
+		const vp = { width: 353, height: 681 };
+		const A = await h.setupPage(browser, 'menu', { context: { viewport: vp, hasTouch: true, isMobile: true, userAgent: h.N6_UA } });
+		const page = A.page;
+		const cdp = await page.context().newCDPSession(page);
+		const touch = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x: Math.round(x), y: Math.round(y), id: 1 }] });
+		const tap = async (p) => {
+			await touch('touchStart', p.x, p.y);
+			await page.waitForTimeout(60);
+			await touch('touchEnd');
+			await page.waitForTimeout(400);
+		};
+		const hold = async (p) => {
+			await touch('touchStart', p.x, p.y);
+			await page.waitForTimeout(700);
+			await touch('touchEnd');
+			await page.waitForTimeout(400);
+		};
+		const gizmoOf = () =>
+			page.evaluate(async () => {
+				let at;
+				(await window.__tp.test.v1.gizmoOrientation).gizmoChipAt.subscribe((v) => (at = v))();
+				return at ?? null;
+			});
+		/** the open menu: its labels (top level), whether it fits the screen, the font of its notes */
+		const menuOf = () =>
+			page.evaluate(() => {
+				const rows = [...document.querySelectorAll('[role="menuitem"]')].filter((r) => r.getBoundingClientRect().width > 0);
+				if (!rows.length) return null;
+				const box = rows.map((r) => r.getBoundingClientRect());
+				const top = Math.min(...box.map((b) => b.top));
+				const bottom = Math.max(...box.map((b) => b.bottom));
+				const note = document.querySelector('.ctx-note');
+				return {
+					labels: rows.map((r) => (r.querySelector('.flex-1')?.textContent ?? r.textContent ?? '').trim()),
+					fits: top >= 0 && bottom <= innerHeight && box.every((b) => b.left >= 0 && b.right <= innerWidth),
+					noteFont: note ? getComputedStyle(note).fontFamily : null
+				};
+			});
+		const closeMenu = async () => {
+			await page.keyboard.press('Escape').catch(() => {});
+			await page.waitForTimeout(300);
+		};
+		const box = await newBox(page, [0, 0.5, 0]);
+		await select(page, box);
+		const WANT = ['Show chips', 'Orientation', 'Lock', 'Gizmo style', 'Handle size', 'Snap', 'Reset rotation', 'Reset scale', 'Gizmo settings…'];
+		for (const style of ['B', 'C', 'A', 'D']) {
+			await setStyle(page, style);
+			await page.waitForTimeout(700);
+			const g = await gizmoOf();
+			const s0 = await state(page, box);
+			if (g) await hold(g);
+			const m = await menuOf();
+			const s1 = await state(page, box);
+			const moved = s1.p.some((v, i) => Math.abs(v - s0.p[i]) > 1e-4);
+			h.check(!!m && WANT.every((w) => m.labels.includes(w)) && m.fits && !moved && s1.depth === s0.depth, `${L}.1.${style} a hold on the gizmo's centre opens the gizmo menu, fits 353x681, moves nothing, no undo step (${JSON.stringify({ g, labels: m?.labels, fits: m?.fits, moved, depth: [s0.depth, s1.depth] })})`);
+			await closeMenu();
+		}
+		// a hold on a handle further out stays the handle's (#803): All in one's X arrow, out from the centre
+		await setStyle(page, 'B');
+		await page.waitForTimeout(700);
+		const gB = await gizmoOf();
+		const tip = gB && (await page.evaluate((g) => {
+			let tc;
+			window.__tp.test.v1.TControls.subscribe((v) => (tc = v))();
+			const hx = tc._face?.handles.find((x) => x.kind === 'arrows' && x.axis === 'X' && x.obj?.visible !== false && !x.hidden);
+			if (!hx) return null;
+			const v = hx.meshes[0].getWorldPosition(hx.meshes[0].position.clone()).project(tc.camera);
+			const r = tc.domElement.getBoundingClientRect();
+			return { x: r.left + ((v.x + 1) / 2) * r.width, y: r.top + ((1 - v.y) / 2) * r.height };
+		}, gB));
+		const far = tip && gB && Math.hypot(tip.x - gB.x, tip.y - gB.y) > 30;
+		if (tip) await hold(tip);
+		const mTip = await menuOf();
+		h.check(!!far && !(mTip && mTip.labels.includes('Gizmo style')), `${L}.2 a hold on a handle away from the centre does not open the gizmo menu (#803) (${JSON.stringify({ tip, far, labels: mTip?.labels ?? null })})`);
+		await closeMenu();
+		// C6: the chip's orientation menu = the gizmo menu's Orientation section; notes in the UI font
+		await setStyle(page, 'C');
+		await setChips(page, 'compact', 'C');
+		await page.waitForTimeout(700);
+		const oc = await rectOf(page, '#gizmo-orient-chip');
+		if (oc) await tap(oc);
+		const chipMenu = await menuOf();
+		await closeMenu();
+		const g2 = await gizmoOf();
+		if (g2) await hold(g2);
+		const orient = await rowRect(page, 'Orientation');
+		let sub = null;
+		if (orient) {
+			await tap(orient);
+			sub = await menuOf();
+		}
+		const FRAMES = ['World', 'Local', 'Face: pick a face', 'Custom'];
+		const chipRows = (chipMenu?.labels ?? []).filter((l) => FRAMES.includes(l));
+		const subRows = (sub?.labels ?? []).filter((l) => FRAMES.includes(l));
+		h.check(chipRows.join() === FRAMES.join() && subRows.join() === FRAMES.join() && (chipMenu?.labels ?? []).includes('Gizmo menu…'), `C6.1 both entrances show the same frames (Face one row), the chip's ends with 'Gizmo menu…' (${JSON.stringify({ chip: chipMenu?.labels, sub: subRows })})`);
+		h.check(!!chipMenu?.noteFont && !/mono/i.test(chipMenu.noteFont), `C6.2 the right-hand notes use the UI font, not monospace (${chipMenu?.noteFont})`);
+		await closeMenu();
+		await closeMenu();
+		// Reset rotation: one undo step, and undo brings the turn back
+		await page.evaluate(async (u) => {
+			const g = await new Promise((r) => window.__tp.test.v1.objectsGroup.subscribe(r)());
+			g.getObjectByProperty('uuid', u).rotation.set(0.4, 0.3, 0);
+		}, box);
+		const rotOf = () => page.evaluate(async (u) => (await new Promise((r) => window.__tp.test.v1.objectsGroup.subscribe(r)())).getObjectByProperty('uuid', u).rotation.toArray().slice(0, 3).map((n) => +n.toFixed(3)), box);
+		const d0 = (await state(page, box)).depth;
+		const g3 = await gizmoOf();
+		if (g3) await hold(g3);
+		const reset = await rowRect(page, 'Reset rotation');
+		if (reset) await tap(reset);
+		const r1 = await rotOf();
+		const d1 = (await state(page, box)).depth;
+		await page.keyboard.press('Control+z');
+		await page.waitForTimeout(300);
+		const r2 = await rotOf();
+		h.check(r1.every((v) => v === 0) && d1 === d0 + 1 && Math.abs(r2[0] - 0.4) < 1e-3, `${L}.3 Reset rotation: one undo step, undo turns it back (${JSON.stringify({ r1, r2, depth: [d0, d1] })})`);
 		await A.close?.();
 	}
 	await browser.close();

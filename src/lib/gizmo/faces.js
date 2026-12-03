@@ -1052,6 +1052,9 @@ function rayAxisParam(/** @type {THREE.Ray} */ ray, /** @type {THREE.Vector3} */
 	return (e - b * d) / den;
 }
 
+/** 1.92: three's own gizmo (Separate) takes the lock hooks without a face (GizmoControls.svelte) */
+export { installFaceDriver };
+
 /**
  * @param {string} style 'B' | 'C' | 'D' @param {any} tc
  * @returns {Face}

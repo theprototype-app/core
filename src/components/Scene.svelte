@@ -80,7 +80,7 @@
 	import { startSnapEngine, setSnapPointer, beginSnapDrag, endSnapDrag, maybeSnapGizmo, snapAnchorPicking, snapAnchorClick, updateSnapAnchor } from '$lib/snapEngine';
 	import { meshPivotPicking, meshPivotClick, tickMeshPivotMarker } from '$lib/meshPivot';
 	import { tickGizmoOrientation, registerStandInHooks } from '$lib/multiTransform'; // gizmo orientation
-	import { gizmoFacePicking } from '$lib/gizmo/gizmoOrientation.js';
+	import { gizmoFacePicking, gizmoHold } from '$lib/gizmo/gizmoOrientation.js';
 	// the orientation's actions (face click, Escape) load with the first selection, not at boot (boot-diet-190)
 	import { orientationNow, warmOrientation } from '$lib/gizmo/orientationLazy.js';
 	import { editingObject, enterEditMode, exitEditMode, raycastHandles, clearVertexSelection, onProxyMoved, onProxyDragChanged, tickMeshEdit, selectVerticesInRect } from '$lib/meshEdit';
@@ -1676,6 +1676,8 @@
 					// HANDLE's press (the gizmo is already dragging, or names the handle under it) — a long
 					// press there must not open the menu over it; empty viewport still does
 					if ($TControls?.dragging || $TControls?.axis) return;
+					// 1.92 C5: a hold on the gizmo's centre opens the gizmo menu instead
+					if (performance.now() < gizmoHold.until) return;
 					openViewportMenuAt(holdX, holdY);
 				}, 500);
 			},

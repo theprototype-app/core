@@ -70,7 +70,7 @@ export const gizmoReadoutOn = writable(false);
  * box slides SIDEWAYS on it, to the side away from the gizmo first. A box that does not fit beside the gizmo tries
  * `narrow` px (the compact pill's lock half alone: a 353 px phone has ~50 px beside a centred gizmo), `aside: 'narrow'`.
  * Past that, `keepLine` (the drag readout, ruling (a)) stays on the line on the roomier side; otherwise the box (the open
- * row, the one case the ruling allows) sits just above the gizmo's reach (else just below it, above the line).
+ * row, the one case the ruling allows) sits just above the gizmo's reach (else just below it, clear of the chrome).
  * @param {number} w @param {number} h @param {{x: number, y: number, reach: number} | null} [avoid]
  * @param {{narrow?: number, keepLine?: boolean}} [opts]
  * @returns {{x: number, y: number, aside: '' | 'side' | 'narrow' | 'over' | 'tight'} | null} the box's centre, or null
@@ -119,9 +119,13 @@ export function chipDock(w, h, avoid = null, opts = {}) {
 	const over = g.y - g.reach - 6 - h / 2;
 	if (over - h / 2 > 56 && free(x, over, w)) return { x, y: Math.round(over), aside: 'over' };
 	const under = g.y + g.reach + 6 + h / 2;
-	if (under + h / 2 < y + h / 2 && free(x, under, w)) return { x, y: Math.round(under), aside: 'over' };
+	if (under + h / 2 <= innerHeight - 4 && free(x, under, w)) return { x, y: Math.round(under), aside: 'over' };
 	return null;
 }
+
+/** 1.92 C5: a centre hold just opened the gizmo menu (gizmoMenu.js) until this time: the viewport's own touch long press
+ * stands down (Scene.svelte) */
+export const gizmoHold = { until: 0 };
 
 /** is the axis-chip row on screen? (no DOM = a unit test: the lock is the store's) A lock that is not on screen never acts. */
 export function axisChipsOnScreen() {

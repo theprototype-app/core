@@ -246,10 +246,13 @@ h.run(async () => {
 		// 1.92 C4 (owner picture 2) + ruling (a) (claude:9 3 Dec): the readout leaves the top (it sat under the header pill).
 		// On a coarse pointer it takes the chips' fixed dock for the drag (the row stands down); with a mouse it sits under
 		// the gizmo (puck-chips-c7 R4 rows), never at the top. 'Let go to keep' shows on the first three press-drags only
+		// claude:9 ruling r5: the dock is one LINE above the bottom bar (found without the gizmo); the readout keeps it even
+		// when the open row had to sit over the gizmo's reach (the one case the ruling allows the row off the line)
 		const placed = seen.filter((l) => l && l.chipsTop != null);
-		const above = placed.length > 0 && placed.every((l) => l.rowDuring == null && (vp.touch ? (l.top + l.bottom) / 2 >= l.chipsTop && (l.top + l.bottom) / 2 <= l.chipsTop + 44 : l.top > 70));
+		const lineY = await page.evaluate(async () => (await window.__tp.test.v1.gizmoOrientation).chipDock(200, 44, null)?.y ?? null);
+		const above = placed.length > 0 && placed.every((l) => l.rowDuring == null && (vp.touch ? lineY != null && Math.abs((l.top + l.bottom) / 2 - lineY) <= 8 : l.top > 70));
 		const rowBack = (await chipState(page)).row;
-		h.check(above && rowBack, `${L}.7 C4 (a) the readout takes the chips' dock (touch) or leaves the top (mouse); the row stands down during the drag and is back after (${JSON.stringify({ at: placed.map((l) => [l.top, l.bottom, l.chipsTop, l.rowDuring]), rowBack })})`);
+		h.check(above && rowBack, `${L}.7 C4 (a) the readout takes the chips' dock (touch) or leaves the top (mouse); the row stands down during the drag and is back after (${JSON.stringify({ at: placed.map((l) => [l.top, l.bottom, l.chipsTop, l.rowDuring]), lineY, rowBack })})`);
 		const hint = seen.map((l) => !!l && /Let go to keep/.test(l.text));
 		h.check(seen.length >= 5 && hint.slice(0, 3).every(Boolean) && hint.slice(3).every((x) => !x), `${L}.8 C4 'Let go to keep' on the first three press-drags only (${JSON.stringify(hint)})`);
 

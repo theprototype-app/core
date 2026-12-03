@@ -15,12 +15,12 @@
 	// plane in the orientation in force (faces.js lockHit) and draws a long line through the object for an
 	// axis; the same chip again = free, which is the default. Seated like the chip: next to it, on a spot
 	// that shows the viewport, else not drawn.
-	import { gizmoOrientation, gizmoChipAt, gizmoFace, gizmoFacePicking, gizmoFrameTurning, gizmoAxisLock, AXIS_LOCKS, ORIENTATION_LABEL, gizmoReadoutOn, chipDock } from '$lib/gizmo/gizmoOrientation.js';
+	import { gizmoOrientation, gizmoChipAt, gizmoFacePicking, gizmoFrameTurning, gizmoAxisLock, AXIS_LOCKS, ORIENTATION_LABEL, gizmoReadoutOn, chipDock } from '$lib/gizmo/gizmoOrientation.js';
 	import { activeGizmoStyle, gizmoChips } from '$lib/gizmo/gizmoPrefs.js';
 	import { coarsePointer } from '$lib/inputDevice.js';
 	import { get } from 'svelte/store';
 	import { TControls, transformMode } from '../../stores/sceneStore';
-	import { chooseOrientation, startGizmoFacePick, cancelGizmoFacePick, toggleFrameTurning, resetCustomFrame } from '$lib/gizmo/orientationActions.js';
+	import { orientationRows, gizmoMenuRows, gizmoMenuAt, installGizmoHold } from '$lib/gizmo/gizmoMenu.js';
 
 	/** @type {{x: number, y: number, items: any[]} | null} */
 	let menu = $state(null);
@@ -76,7 +76,7 @@
 	/** on a coarse pointer the chips sit on ONE fixed line above the bottom bar (chipDock), never on the object */
 	const coarse = coarsePointer();
 	/** the dock's centre (coarse pointer): one fixed line, slid sideways off the gizmo; asked again with the layout
-	 * @type {{x: number, y: number} | null} */
+	 * @type {{x: number, y: number, aside: string} | null} */
 	let dock = null;
 	/** the compact pill's whole width, as last measured whole @type {number} */
 	let wideW = 200;
@@ -216,30 +216,19 @@
 	const label = $derived(resizeLocal ? 'Local (resize)' : (/** @type {Record<string, string>} */ (ORIENTATION_LABEL)[$gizmoOrientation] ?? 'World'));
 	const armed = $derived($gizmoFacePicking || $gizmoFrameTurning);
 
-	/** the menu's rows: the four frames, then what the frame in force can do */
+	/** C6: the orientation menu's rows: the same rows as the gizmo menu's Orientation section (gizmoMenu.js) */
 	function items() {
-		/** @type {any[]} */
-		const rows = [
-			{ section: 'Gizmo orientation' },
-			{ label: 'World', hint: 'the world axes', checked: $gizmoOrientation === 'world', action: () => chooseOrientation('world') },
-			{ label: 'Local', hint: "the object's own axes", checked: $gizmoOrientation === 'local', action: () => chooseOrientation('local') },
-			{
-				label: $gizmoFace ? 'Face (' + $gizmoFace.name + ')' : 'Face',
-				hint: 'a face you pick',
-				checked: $gizmoOrientation === 'face',
-				action: () => chooseOrientation('face')
-			},
-			{ label: 'Custom', hint: 'a frame you turn', checked: $gizmoOrientation === 'custom', action: () => chooseOrientation('custom') },
-			{ section: ' ' },
-			{ label: $gizmoFacePicking ? 'Cancel the face pick' : 'Pick a face…', icon: 'pipette', action: () => ($gizmoFacePicking ? cancelGizmoFacePick() : startGizmoFacePick()) }
-		];
-		if ($gizmoOrientation === 'custom')
-			rows.push(
-				{ label: $gizmoFrameTurning ? 'Done turning the gizmo' : 'Turn the gizmo only', icon: 'rotate-ccw', checked: $gizmoFrameTurning, action: () => toggleFrameTurning() },
-				{ label: 'Reset the custom frame', icon: 'undo-2', action: () => resetCustomFrame() }
-			);
-		return rows;
+		return [{ section: 'Gizmo orientation' }, ...orientationRows({ link: true, resizeLocal })];
 	}
+	// C5: the gizmo menu (a hold on the gizmo's centre, or 'Gizmo menu…' above) opens here, beside the gizmo
+	$effect(() => {
+		const at = $gizmoMenuAt;
+		if (at) menu = { x: at.x, y: at.y, items: gizmoMenuRows() };
+	});
+	$effect(() => {
+		const dom = /** @type {any} */ ($TControls)?.domElement;
+		if (dom) return installGizmoHold(dom);
+	});
 
 	/** @param {MouseEvent} e */
 	function open(e) {
@@ -309,7 +298,7 @@
 	<span id="gizmo-frame-tag" class="gizmo-frame-tag" style:left={$gizmoChipAt.x + 'px'} style:top={$gizmoChipAt.y + 18 + 'px'}>{label}</span>
 {/if}
 {#if menu}
-	<ContextMenu x={menu.x} y={menu.y} items={menu.items} onclose={() => (menu = null)} />
+	<ContextMenu x={menu.x} y={menu.y} items={menu.items} onclose={() => ((menu = null), gizmoMenuAt.set(null))} />
 {/if}
 
 <style>

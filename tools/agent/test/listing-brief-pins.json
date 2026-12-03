@@ -4,15 +4,15 @@
 		"brief": "04b5909d4945"
 	},
 	"screenshot": {
-		"description": "07683d537ad3",
-		"brief": "ebe39d71be66"
+		"description": "5a656e5ee7eb",
+		"brief": "42ecc0d19077"
 	},
 	"where_are_users": {
 		"description": "c9ed12f1e01b",
 		"brief": "92de0ca5ff87"
 	},
 	"list_scene": {
-		"description": "7617f84a9fde",
+		"description": "4ccdb5497741",
 		"brief": "38f6c07c366b"
 	},
 	"create_objects": {
@@ -80,7 +80,7 @@
 		"brief": "11e30374a831"
 	},
 	"create_vector": {
-		"description": "532470d0eecb",
+		"description": "bdf66ef85ea0",
 		"brief": "aec204e202af"
 	},
 	"set_geometry": {
@@ -98,6 +98,10 @@
 	"boolean_objects": {
 		"description": "5ccd0e08687b",
 		"brief": "bd9da859adcc"
+	},
+	"edit_reference": {
+		"description": "e7e975ca4af7",
+		"brief": "36ae45d01060"
 	},
 	"create_loft": {
 		"description": "865211637282",

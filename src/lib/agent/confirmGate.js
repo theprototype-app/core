@@ -25,6 +25,7 @@ const whoAsks = (caller) => caller.who || get(connectorState).who || 'Claude';
 import { confirmRoute, confirmTargets, askRefusal, cleanSummary, CONFIRM_TTL_MS, CONFIRM_MAX_WAIT_S, lookKindOf, askKey, cleanWho, LOOK_KIND_WORDS, ownerOf, questionId } from './confirmCore.js';
 /** @typedef {{connector: boolean, owner: string, who?: string}} Caller who a gated call is (confirmCore callerOf: its own options) */
 import * as grants from '$lib/ai/showGrants.js';
+import { ownerPictureAsk } from '$lib/ai/referenceAsk.js'; // 110: the owner's half of a reference image's picture question
 
 /** 107b G1: how long a guest's first call waits for the host's tab to answer by itself (a host-side "This session").
  * The wait ends the moment the answer lands, so only a host with no grant (a person must answer) costs the whole of it;
@@ -36,7 +37,8 @@ const namedApp = (who) => !/^(an )?ai app$/i.test(String(who).trim());
 /**
  * @typedef {{id: string, tool: string, summary: string, status: 'pending'|'allowed'|'denied'|'expired'|'applied',
  *   reason?: string, targets: Set<string>, apply: () => Promise<any> | any, result?: any, at: number, waiters: (() => void)[],
- *   key?: string, grant?: string, remote?: boolean, owner: string}} Ask `owner`: the identity of the call that asked (a
+ *   key?: string, grant?: string, remote?: boolean, owner: string, about?: string, note?: string}} Ask `about` (110): the one
+ *   thing an owner question is about (peer + reference), so its confirmId answers nothing else; `note`: its own pending words. `owner`: the identity of the call that asked (a
  *   connector call's own connection, else this tab's assistant / agent page): only a call of the same owner reads it
  */
 /** this page's open questions @type {Map<string, Ask>} */
@@ -105,6 +107,7 @@ function settle(ask, status, reason) {
 
 /** what a call answers while nothing has run @param {Ask} ask */
 function pendingResult(ask) {
+	if (ask.note) return { needsConfirm: true, status: 'pending', confirmId: ask.id, summary: ask.summary, note: ask.note + ' Call this tool again with the same arguments plus {"confirmId": "' + ask.id + '", "wait": 30} to get the answer.' };
 	if (!ask.remote && ask.id.startsWith('c'))
 		return {
 			needsConfirm: true,
@@ -171,7 +174,7 @@ export function openQuestions(owner) {
 	const me = ownerOf(owner);
 	return [...asks.values()]
 		.filter((a) => a.owner === me && statusOf(a) === 'pending')
-		.map((a) => ({ confirmId: a.id, tool: a.tool, summary: a.summary, waitingFor: a.remote ? 'the host' : 'the person', askedSecondsAgo: Math.round((now - a.at) / 1000) }));
+		.map((a) => ({ confirmId: a.id, tool: a.tool, summary: a.summary, waitingFor: a.id.startsWith('r') ? 'the person who holds the reference image' : a.remote ? 'the host' : 'the person', askedSecondsAgo: Math.round((now - a.at) / 1000) }));
 }
 
 /** @param {Ask} ask @param {number} seconds */
@@ -244,7 +247,7 @@ export async function gateScenewide(tool, args, change, caller) {
 		if (Number.isFinite(wait)) await waitFor(ask, Math.min(CONFIRM_MAX_WAIT_S, wait));
 		const status = statusOf(ask);
 		if (status === 'pending') return pendingResult(ask);
-		if (status === 'denied') return { error: (ask.id.startsWith('d') ? 'the person said no' : 'the host said no') + (ask.reason ? ': ' + ask.reason : '') + ' — nothing changed', status: 'denied', denied: true };
+		if (status === 'denied') return { error: (ask.id.startsWith('d') ? 'the person said no' : ask.id.startsWith('r') ? 'the person who holds it did not allow it' : 'the host said no') + (ask.reason ? ': ' + ask.reason : '') + (ask.id.startsWith('r') ? ' — no picture was sent' : ' — nothing changed'), status: 'denied', denied: true };
 		if (status === 'expired') return { error: 'nobody answered in time — nothing changed; call again without confirmId to ask again', status: 'expired', expired: true };
 		if (status === 'applied') return withStatus(ask.result, { alreadyApplied: true });
 		ask.status = 'applied';
@@ -322,6 +325,56 @@ export async function gateScenewide(tool, args, change, caller) {
 }
 
 /**
+ * 110 reference-trace — ask ONE peer: the person who holds a reference image, whether this app may see its picture.
+ * The relay is gateScenewide's own (agentconfirmreq / agentconfirmans, the same confirmId protocol), with one additive
+ * field, `ref` (the reference's id), and one target: its owner, never the host or the admins. The owner's tab looks the
+ * row up among its OWN shared rows and words the card itself (handleConfirmRelay -> referenceAsk.ownerPictureAsk); a
+ * build before 110 reads no `ref` and shows "<name> wants to change the whole scene: <summary>" with Allow / Deny, so
+ * the summary says what is asked in words that read right there too.
+ * @param {string} tool @param {any} args the call's args (`confirmId`, `wait` are read here)
+ * @param {{summary: string, apply: () => Promise<any> | any}} change `apply` runs at most once, after the owner's yes
+ * @param {Caller | undefined} caller who asks (the call's own identity)
+ * @param {{peer: string, ref: string}} to the owner's peer id and the reference's id
+ * @returns {Promise<any>}
+ */
+export async function gateOwner(tool, args, change, caller, to) {
+	const me = caller ?? probeCaller();
+	const about = String(to.peer) + '\n' + String(to.ref);
+	if (args?.confirmId !== undefined && args?.confirmId !== null && args?.confirmId !== '') {
+		// a question about ANOTHER reference (or no owner question at all) answers nothing here
+		const old = asks.get(String(args.confirmId));
+		if (!old || old.about !== about) return { error: 'no question "' + String(args.confirmId).slice(0, 40) + '" is open for ' + tool };
+		return gateScenewide(tool, args, change, me);
+	}
+	const asker = me.connector ? whoAsks(me) : agentRequested() ? 'agent' : 'assistant';
+	const key = String(tool) + '\nowner\n' + about + '\n' + asker;
+	const already = openAskFor(key, me.owner);
+	if (already) return { ...pendingResult(already), reused: true };
+	/** @type {Ask} */
+	const ask = {
+		id: questionId('r'),
+		owner: me.owner,
+		tool,
+		summary: cleanSummary(change.summary),
+		status: 'pending',
+		targets: new Set([to.peer]),
+		apply: change.apply,
+		at: Date.now(),
+		waiters: [],
+		key,
+		about,
+		remote: true,
+		note: 'No picture was sent: the reference image is ' + nameOf(to.peer) + '\'s, so they were asked on their own screen (Yes / All my shared references / No).'
+	};
+	if (!sendTo(to.peer, { type: 'agentconfirmreq', id: ask.id, tool, summary: ask.summary, who: asker, ref: String(to.ref) })) return { error: 'the person who holds this reference image is not connected, so nobody can allow it — no picture was sent' };
+	asks.set(ask.id, ask);
+	// an owner who already said yes to this app answers at once, with no card: read it in this same call
+	await waitFor(ask, QUICK_ANSWER_MS / 1000);
+	if (statusOf(ask) !== 'pending') return gateScenewide(tool, { confirmId: ask.id }, change, me);
+	return pendingResult(ask);
+}
+
+/**
  * Dispatch one message (peerHandler, lazily). Never throws.
  * @param {string} from @param {any} data
  */
@@ -339,6 +392,38 @@ export function handleConfirmRelay(from, data) {
 		/** @type {any} */
 		const roles = get(rolesInfo);
 		const role = typeof roles?.roleOf === 'function' ? (roles.roleOf(from) ?? null) : null;
+		// 110 reference-trace: a question that names a reference image (`ref`) asks to SEE this person's own picture, not
+		// to change the scene. It is answered by the holder alone, whatever the asker's role (a view-only peer may ask to
+		// see), from this tab's own record of the row; the cap on open questions and the summary check stay
+		if (data.ref !== undefined && data.ref !== null) {
+			const no = askRefusal({ role: null, pending: showing.get(from) ?? 0, summary: data.summary });
+			if (no) {
+				sendTo(from, { type: 'agentconfirmans', id, allow: false, error: no });
+				return;
+			}
+			let done = false;
+			let card = false;
+			const release = () => {
+				if (card) showing.set(from, Math.max(0, (showing.get(from) ?? 1) - 1));
+				card = false;
+			};
+			card = ownerPictureAsk({ from, fromName: nameOf(from), who: cleanWho(data.who), ref: data.ref }, (allow, error) => {
+				if (done) return;
+				done = true;
+				release();
+				sendTo(from, { type: 'agentconfirmans', id, allow, ...(error ? { error } : {}) });
+			});
+			if (card && !done) {
+				showing.set(from, (showing.get(from) ?? 0) + 1);
+				// a question nobody answers must not hold the asker's slot for ever (and is no yes)
+				setTimeout(() => {
+					if (done) return;
+					done = true;
+					release();
+				}, CONFIRM_TTL_MS);
+			}
+			return;
+		}
 		const refusal = askRefusal({ role, pending: showing.get(from) ?? 0, summary: data.summary });
 		if (refusal) {
 			sendTo(from, { type: 'agentconfirmans', id, allow: false, error: refusal });

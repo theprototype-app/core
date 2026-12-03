@@ -226,13 +226,22 @@ export function createBridgeServer(opts) {
 				const postEffects = a.postEffects === true ? true : undefined;
 				// 108 V1: view uv takes uv {slot, show}
 				// 110: the picture fallbacks ride as they are (the page checks them and says what is wrong)
+				/** @type {Record<string, any>} */
 				const extra = { ...(a.hud === true ? { hud: true } : {}), ...(typeof a.avatars === 'boolean' ? { avatars: a.avatars } : {}), ...(a.uv && typeof a.uv === 'object' ? { uv: a.uv } : {}), ...(a.bones === true ? { bones: true } : {}), ...(typeof a.weights === 'string' && a.weights.trim() ? { weights: a.weights.trim().slice(0, 120) } : {}), ...(a.shading !== undefined ? { shading: a.shading } : {}), ...(a.projection !== undefined ? { projection: a.projection } : {}), ...(a.dims === true ? { dims: true } : {}), ...(a.selection === true ? { selection: true } : {}), ...(a.only !== undefined ? { only: a.only } : {}) };
+				// 110 row 1: a reference image's picture (alone, or in the frame) and the answer plumbing of its question
+				if (typeof a.reference === 'string' || (a.reference && typeof a.reference === 'object')) extra.reference = a.reference;
+				if (a.references === true) extra.references = true;
+				if (typeof a.confirmId === 'string') extra.confirmId = a.confirmId;
+				if (a.wait !== undefined) extra.wait = a.wait;
 				const shot = await engine.screenshot({ view, uuid, uuids, from, camera, aspect, zoom, margin, size, subject, ...(postEffects ? { postEffects } : {}), ...extra });
 				if ('error' in shot) return textResult({ error: shot.error }, true);
+				// 110 row 1: no picture yet, the holder of the reference image is being asked (or said no): the answer, with its confirmId
+				if ('answer' in shot) return textResult(shot.answer, resultIsError(shot.answer));
 				/** @type {any[]} */
 				const content = [{ type: 'image', data: shot.data, mimeType: shot.mimeType || 'image/png' }];
 				if (shot.note) content.push({ type: 'text', text: shot.note });
 				if (shot.camera?.uv) content.push({ type: 'text', text: JSON.stringify({ uv: shot.camera.uv }) });
+				else if (shot.camera?.reference) content.push({ type: 'text', text: JSON.stringify({ reference: shot.camera.reference }) });
 				else if (shot.camera) {
 					// mcp-diorama2: the post stack's verdict rides beside the camera (lastShot carries both)
 					const { postEffects: pe, reason, detail, how, rig, ...cam } = shot.camera;

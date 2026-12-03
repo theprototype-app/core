@@ -167,7 +167,8 @@ function setup() {
 			},
 			status: () => agent.status(),
 			waitForEdit: (ms, opts) => agent.waitForEdit(ms, { since: opts?.since, call: appOf(opts?.connection) }),
-			screenshot: (opts) => agent.screenshot(opts),
+			// 110: the shot carries its call's app too (a reference image's picture is asked for per app)
+			screenshot: (opts, call) => agent.screenshot(opts, appOf(call?.connection)),
 			lastShot: () => agent.lastShot()
 		},
 		send: (text) => {

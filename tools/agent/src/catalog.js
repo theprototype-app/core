@@ -53,6 +53,7 @@ export const TOOL_ANNOTATIONS = /** @type {Record<string, {title: string, read?:
 	create_path: { title: 'Add a path to walk along', destructive: false }, // 78 F4
 	create_vector: { title: 'Draw a flat vector shape', destructive: false }, // 64-vector
 	create_loft: { title: 'Sweep a profile along a path, or loft through sections', destructive: false }, // 108 M3
+	edit_reference: { title: 'Place, scale or level a reference image', destructive: false }, // 110 reference-trace
 	check_shapes: { title: 'Check a build in words', read: true }, // 108 M3
 	create_tube: { title: 'Make a tube along a path', destructive: false },
 	extrude_shape: { title: 'Extrude an outline', destructive: false },
@@ -381,7 +382,8 @@ export const CONNECTOR_FAMILIES = Object.freeze({
 		title: 'Images and assets',
 		summary:
 			'Assets to build with: search models, prefabs, sounds, images, CC0 materials and HDRIs by words, place one, keep objects as a prefab, put an image, a sound or an HDR sky into the library, list the fonts.',
-		actions: { search: 'search_assets', place: 'place_asset', prefab: 'prefab', image: 'add_image', upload: 'upload_asset', fonts: 'list_fonts' }
+		// 110 reference-trace: reference = edit_reference (a reference image's place, scale and level; no new tool name)
+		actions: { search: 'search_assets', place: 'place_asset', prefab: 'prefab', image: 'add_image', upload: 'upload_asset', fonts: 'list_fonts', reference: 'edit_reference' }
 	},
 	// 85b (1.60, the tool budget's effects row)
 	effects: {

@@ -119,6 +119,16 @@ function underCamera(group, at) {
 	return 'nothing (open air)';
 }
 
+/**
+ * 110 reference-trace: a shot that hands over NO picture because the person has to answer first (or said no) leaves its
+ * answer here, where the callers already read why a shot came back empty: `{answer}` for a question that is open or was
+ * cancelled (the app reads `confirmId` and calls again), `{error}` for a plain refusal.
+ * @param {any} a
+ */
+export function shotAnswer(a) {
+	lastShot = typeof a?.error === 'string' ? { error: a.error, at: Date.now() } : { answer: a, at: Date.now() };
+}
+
 /** @param {string} why @returns {never} */
 function refuse(why) {
 	lastShot = { error: why, at: Date.now() };
@@ -304,9 +314,14 @@ function isInside(n, root) {
 
 /**
  * @param {import('./contract.js').TpAgentScreenshotOptions} [opts]
- * @param {{uvPicture?: (o: any) => Promise<{url: string, facts: any} | {error: string}>}} [deps] 108 V1: view 'uv' is drawn
+ * @param {{uvPicture?: (o: any) => Promise<{url: string, facts: any} | {error: string}>,
+ *   referencePicture?: (o: any) => Promise<{url: string, facts: any} | {error: string}>,
+ *   references?: {ids: string[], notShown?: {id: string, name: string, why: string}[]}}} [deps] 108 V1: view 'uv' is drawn
  *   by lookTools.uvPicture, handed in by tpAgent (which already holds it): an import here would split the tool chunk,
- *   since chat attachments load this module without the tools
+ *   since chat attachments load this module without the tools. 110 reference-trace: a reference image's PICTURE comes in
+ *   through `deps` only, never through `opts`: tpAgent hands `referencePicture` (screenshot {reference}) and `references`
+ *   (the ids the frame may draw, screenshot {references: true}) AFTER the picture gate allowed them (ai/referenceAsk.js),
+ *   so no caller's arguments can put a reference into a frame by themselves
  * @returns {Promise<string|null>} a `data:image/png;base64,…` URL
  */
 export async function takeScreenshot(opts = {}, deps = {}) {
@@ -325,6 +340,16 @@ export async function takeScreenshot(opts = {}, deps = {}) {
 		const pic = await deps.uvPicture({ uuid: opts.uuid, size: opts.size, uv: /** @type {any} */ (opts).uv });
 		if ('error' in pic) return refuse(pic.error);
 		lastShot = { view: 'uv', uv: pic.facts, at: Date.now() };
+		return pic.url;
+	}
+	// 110 reference-trace: {reference: id | {id, size, grid, overlay}} (view 'reference' is the same) = the person's
+	// reference image itself (referenceTools.referencePicture), with an optional pixel grid and an overlay of scene objects
+	// projected onto it; like view uv, its own canvas
+	if (/** @type {any} */ (opts).reference !== undefined || String(opts.view ?? '').toLowerCase() === 'reference') {
+		if (!deps.referencePicture) return refuse('a reference image is shown by an agent or a connector tab only');
+		const pic = await deps.referencePicture({ reference: /** @type {any} */ (opts).reference, size: opts.size });
+		if ('error' in pic) return refuse(pic.error);
+		lastShot = { view: 'reference', reference: pic.facts, at: Date.now() };
 		return pic.url;
 	}
 	if (!renderer || !scene || renderer.xr?.isPresenting) return null;
@@ -474,12 +499,26 @@ export async function takeScreenshot(opts = {}, deps = {}) {
 	// that serialised the scene in an await here used to save the marker `visible: false`.
 	// 110 (int union): the picture fallbacks' staging (the wires, `only`'s emptied scene) follows the same rule,
 	// so the person's own next frame never shows them either
+	// 110 reference-trace: the reference images are drawn on the helper layer only, which this camera never sees. The ones
+	// the gate allowed (deps.references) join layer 0 for this one render and leave it with the helpers: enable / disable,
+	// never set, so the helper layer bit stays theirs. One hidden in Play stays hidden: the frame is what the person sees.
+	// (int union with fix-autosave-stamp: they join inside hideNow, around the synchronous render + read only)
+	/** @type {any[]} */
+	const drawn = [];
+	if (deps.references?.ids?.length) {
+		const allowed = new Set(deps.references.ids.map(String));
+		for (const mesh of scene.getObjectByName?.('reference-underlays')?.children ?? []) {
+			if (!allowed.has(String(mesh?.userData?.underlay)) || !mesh.layers || mesh.layers.isEnabled(0)) continue;
+			drawn.push(mesh);
+		}
+	}
 	const hideNow = () => {
 		const restoreHelpers = hideHelpers(scene, renderer, !!opts.grid, {
 			people,
 			also: [...(through ? [through] : []), ...(catcher ? [catcher] : [])],
 			...(extras.selection ? { keep: (/** @type {any} */ n) => PICK_OVERLAYS.includes(n.name) } : {})
 		});
+		for (const mesh of drawn) mesh.layers.enable(0);
 		const unisolate = extras.only && group ? isolate(group, extras.only) : null;
 		const overrideBefore = scene.overrideMaterial;
 		const backgroundBefore = scene.background;
@@ -499,6 +538,7 @@ export async function takeScreenshot(opts = {}, deps = {}) {
 					wireMaterial = null;
 				}
 				unisolate?.();
+				for (const mesh of drawn) mesh.layers.disable(0);
 			} finally {
 				restoreHelpers();
 			}
@@ -672,6 +712,7 @@ export async function takeScreenshot(opts = {}, deps = {}) {
 		...(hud ? { hud } : {}),
 		...(frame ? { frame } : {}),
 		...(rig?.report && Object.keys(rig.report).length ? { rig: rig.report } : {}),
+		...(deps.references ? { references: { shown: drawn.filter((m) => m.visible).map((m) => String(m.userData.underlay)), ...(deps.references.notShown?.length ? { notShown: deps.references.notShown } : {}) } } : {}),
 		at: Date.now()
 	};
 	// 56 C8: a PERSON's "ask about this selection" picture is not where an agent looked

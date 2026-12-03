@@ -21,6 +21,9 @@ vi.mock('../../src/stores/appStore.js', () => ({
 	peers: peersStore,
 	userdata: people,
 	showToast: (/** @type {string} */ text, /** @type {any[]} */ actions) => cards.push({ text, actions: actions ?? [] }),
+	// 110-int: on 1.91 personAsk's question is a sticky ask card (decision-toasts-sweep, #776)
+	showAskToast: (/** @type {string} */ _id, /** @type {string} */ text, /** @type {any[]} */ actions) => cards.push({ text, actions: actions ?? [] }),
+	withdrawAskToast: () => {},
 	dismissToastById: () => {}
 }));
 vi.mock('../../src/lib/underlays', () => ({ underlays: rows }));

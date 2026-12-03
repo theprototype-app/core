@@ -67,12 +67,15 @@ export const gizmoReadoutOn = writable(false);
  * line is found WITHOUT the gizmo, by walking up from the bottom edge until a band of `w` x `h` px at the screen's centre
  * shows only the viewport (no bar, Play button or toast over it; the chips' own elements do not count).
  * claude:9 ruling r5 (3 Dec): when the gizmo (`avoid`: its centre and its handles' reach, client px) is on that line, the
- * box slides SIDEWAYS on it, to the side away from the gizmo first; only when it cannot fit beside the gizmo (the open
- * row on a phone) does it sit just above the gizmo's reach (else just below it, above the line). `aside` says which.
+ * box slides SIDEWAYS on it, to the side away from the gizmo first. A box that does not fit beside the gizmo tries
+ * `narrow` px (the compact pill's lock half alone: a 353 px phone has ~50 px beside a centred gizmo), `aside: 'narrow'`.
+ * Past that, `keepLine` (the drag readout, ruling (a)) stays on the line on the roomier side; otherwise the box (the open
+ * row, the one case the ruling allows) sits just above the gizmo's reach (else just below it, above the line).
  * @param {number} w @param {number} h @param {{x: number, y: number, reach: number} | null} [avoid]
- * @returns {{x: number, y: number, aside: '' | 'side' | 'over'} | null} the box's centre, or null when no line is free
+ * @param {{narrow?: number, keepLine?: boolean}} [opts]
+ * @returns {{x: number, y: number, aside: '' | 'side' | 'narrow' | 'over' | 'tight'} | null} the box's centre, or null
  */
-export function chipDock(w, h, avoid = null) {
+export function chipDock(w, h, avoid = null, opts = {}) {
 	if (typeof document === 'undefined') return null;
 	const own = '#gizmo-axis-chips, #gizmo-orient-chip, #gizmo-lock-pill, #gizmo-chip-pill, #modal-transform-line';
 	/** @param {number} x @param {number} y */
@@ -80,33 +83,43 @@ export function chipDock(w, h, avoid = null) {
 		const top = document.elementFromPoint(x, y);
 		return !top || top.tagName === 'CANVAS' || !!top.closest(own);
 	};
-	/** is the w x h box centred at (cx, cy) free of chrome? @param {number} cx @param {number} cy */
-	const free = (cx, cy) =>
-		[cx - w / 2 + 6, cx, cx + w / 2 - 6].every((x) => at(x, cy - h / 2 + 2) && at(x, cy) && at(x, cy + h / 2 - 2));
-	/** does the box centred at (cx, cy) cross the gizmo? @param {number} cx @param {number} cy */
-	const onGizmo = (cx, cy) =>
-		!!avoid && cy + h / 2 > avoid.y - avoid.reach && cy - h / 2 < avoid.y + avoid.reach && cx + w / 2 > avoid.x - avoid.reach && cx - w / 2 < avoid.x + avoid.reach;
+	/** is the bw x h box centred at (cx, cy) free of chrome? @param {number} cx @param {number} cy @param {number} bw */
+	const free = (cx, cy, bw) =>
+		[cx - bw / 2 + 6, cx, cx + bw / 2 - 6].every((x) => at(x, cy - h / 2 + 2) && at(x, cy) && at(x, cy + h / 2 - 2));
 	const mid = innerWidth / 2;
 	let y = null;
 	for (let bottom = innerHeight - 4; bottom - h > innerHeight * 0.4; bottom -= 8) {
 		const cy = Math.round(bottom - 4 - h / 2);
-		if (free(mid, cy)) {
+		if (free(mid, cy, w)) {
 			y = cy;
 			break;
 		}
 	}
 	if (y == null) return null;
-	if (!onGizmo(mid, y)) return { x: Math.round(mid), y, aside: '' };
-	const g = /** @type {{x: number, y: number, reach: number}} */ (avoid);
-	const left = g.x - g.reach - 6 - w / 2;
-	const right = g.x + g.reach + 6 + w / 2;
-	for (const x of g.x >= mid ? [left, right] : [right, left])
-		if (x - w / 2 >= 4 && x + w / 2 <= innerWidth - 4 && free(x, y)) return { x: Math.round(x), y, aside: 'side' };
+	const g = avoid;
+	if (!g || !(y + h / 2 > g.y - g.reach && y - h / 2 < g.y + g.reach && mid + w / 2 > g.x - g.reach && mid - w / 2 < g.x + g.reach))
+		return { x: Math.round(mid), y, aside: '' };
+	/** a spot beside the gizmo on the line for a bw-wide box @param {number} bw */
+	const beside = (bw) => {
+		const left = g.x - g.reach - 6 - bw / 2;
+		const right = g.x + g.reach + 6 + bw / 2;
+		for (const x of g.x >= mid ? [left, right] : [right, left])
+			if (x - bw / 2 >= 4 && x + bw / 2 <= innerWidth - 4 && free(x, /** @type {number} */ (y), bw)) return Math.round(x);
+		return null;
+	};
+	const side = beside(w);
+	if (side != null) return { x: side, y, aside: 'side' };
+	const thin = opts.narrow ? beside(opts.narrow) : null;
+	if (thin != null) return { x: thin, y, aside: 'narrow' };
 	const x = Math.round(Math.min(Math.max(mid, w / 2 + 4), innerWidth - w / 2 - 4));
+	if (opts.keepLine) {
+		const roomy = g.x >= mid ? w / 2 + 4 : innerWidth - w / 2 - 4;
+		return { x: Math.round(roomy), y, aside: 'tight' };
+	}
 	const over = g.y - g.reach - 6 - h / 2;
-	if (over - h / 2 > 56 && free(x, over)) return { x, y: Math.round(over), aside: 'over' };
+	if (over - h / 2 > 56 && free(x, over, w)) return { x, y: Math.round(over), aside: 'over' };
 	const under = g.y + g.reach + 6 + h / 2;
-	if (under + h / 2 < y + h / 2 && free(x, under)) return { x, y: Math.round(under), aside: 'over' };
+	if (under + h / 2 < y + h / 2 && free(x, under, w)) return { x, y: Math.round(under), aside: 'over' };
 	return null;
 }
 

@@ -78,6 +78,13 @@
 	/** the dock's centre (coarse pointer): one fixed line, slid sideways off the gizmo; asked again with the layout
 	 * @type {{x: number, y: number} | null} */
 	let dock = null;
+	/** the compact pill's whole width, as last measured whole @type {number} */
+	let wideW = 200;
+	/** r5: the gizmo is on the dock line and only the lock half fits beside it (a phone): the orientation half stands
+	 * down (the open row brings it back, over the gizmo's reach) */
+	let narrow = $state(false);
+	/** the same, read by the seat (the effect that seats must not read `narrow`, it writes it) */
+	let isNarrow = false;
 	/** where the row sits from the chip (px down; 0 = no row). A plain mirror: the effect that seats the chip
 	 * writes `rowSpot` and must not also read it */
 	let rowDy = 0;
@@ -164,8 +171,11 @@
 			// the dock: the pill alone (44 px), or the orientation chip over the row (2 x 44 px)
 			const open = rowWanted;
 			// the pill's own width (it reads 'Local · Axis' or longer), else a budget
-			const pillW = Math.ceil(document.getElementById('gizmo-chip-pill')?.getBoundingClientRect().width || 200);
-			if (ask || dock == null || !seated) dock = chipDock(open ? ROW.w : pillW, open ? 92 : 44, at);
+			// (measured while whole: the narrow pill is the lock half alone)
+			if (!open && !isNarrow) wideW = Math.ceil(document.getElementById('gizmo-chip-pill')?.getBoundingClientRect().width || wideW);
+			if (ask || dock == null || !seated) dock = chipDock(open ? ROW.w : wideW, open ? 92 : 44, at, { narrow: open ? 0 : 44 });
+			isNarrow = !open && dock?.aside === 'narrow';
+			narrow = isNarrow; // a write only (an equal value notifies nothing)
 			if (dock != null) {
 				const { x, y: dockY } = dock;
 				seated = true;
@@ -239,7 +249,8 @@
 </script>
 
 {#if spot}
-	<div id="gizmo-chip-pill" class="gizmo-chip-pill" style:left={spot.x + 'px'} style:top={spot.y + 'px'} data-chips={chipsMode}>
+	<div id="gizmo-chip-pill" class="gizmo-chip-pill" style:left={spot.x + 'px'} style:top={spot.y + 'px'} data-chips={chipsMode} data-narrow={narrow && chipsMode === 'compact' && !rowSpot ? '1' : undefined}>
+		{#if !(narrow && chipsMode === 'compact' && !rowSpot)}
 		<button
 			type="button"
 			id="gizmo-orient-chip"
@@ -257,6 +268,7 @@
 				<span>{$gizmoFacePicking ? 'Pick a face' : $gizmoFrameTurning ? 'Turning' : label}</span>
 			</span>
 		</button>
+		{/if}
 		{#if chipsMode === 'compact' && !rowSpot}
 			<button
 				type="button"

@@ -750,7 +750,7 @@ function placeLine() {
 		el.style.top = Math.round(innerHeight - h0 - 8) + 'px'; // the gizmo off screen: the bottom centre, never the top
 	} else {
 		const w0 = el.getBoundingClientRect().width || 200;
-		const dock = st.dock ?? (st.dock = chipDock(w0, Math.max(h0, 44), gizmoScreen()));
+		const dock = st.dock ?? (st.dock = chipDock(w0, Math.max(h0, 44), gizmoScreen(), { keepLine: true }));
 		el.style.top = Math.round(dock != null ? dock.y - h0 / 2 : innerHeight - h0 - 8) + 'px';
 		if (dock?.aside) el.style.left = dock.x + 'px';
 	}

@@ -207,6 +207,9 @@ h.run(async () => {
 			: [];
 		const after = await state(page, box1);
 		const dy = after.p[1] - before.p[1];
+		// the climb can carry the box off the screen (no gizmo there, no pill): undo it, then look for the pill
+		await page.keyboard.press('Control+z');
+		await page.waitForTimeout(300);
 		const underLine = seen.filter((s) => hits(s.line, s.box)).length;
 		const hidden = seen.length > 0 && seen.every((s) => !s.cs.pill && !s.cs.row);
 		const atDock = seen.length > 0 && seen.every((s) => s.line && hits(s.line, { left: 0, right: vp.width, top: pill.top - 30, bottom: pill.bottom + 30 }));
@@ -236,7 +239,14 @@ h.run(async () => {
 			const z2 = await rectOf(page, '#gizmo-axis-chips [data-axis="Z"]');
 			if (z2) await tap(z2);
 			await page.waitForTimeout(150);
-			const tapDiag = { lp2: lp2 && [Math.round(lp2.left), Math.round(lp2.top)], z2: z2 && [Math.round(z2.left), Math.round(z2.top)], cs: await chipsState(page), lock: await lockOf(page) };
+			const tapDiag = { lp2: lp2 && [Math.round(lp2.left), Math.round(lp2.top)], z2: z2 && [Math.round(z2.left), Math.round(z2.top)], cs: await chipsState(page), lock: await lockOf(page), probe: await page.evaluate(async () => {
+				const o = await window.__tp.test.v1.gizmoOrientation;
+				const pr = await window.__tp.test.v1.gizmoPrefs;
+				const read = (st) => { let v; st.subscribe((x) => (v = x))(); return v; };
+				let tc;
+				window.__tp.test.v1.TControls.subscribe((v) => (tc = v))();
+				return { at: read(o.gizmoChipAt), chips: read(pr.gizmoChips), style: read(pr.activeGizmoStyle), vis: tc?.visible, obj: !!tc?.object };
+			}) };
 			const dimmed = await page.evaluate(() => {
 				let tc;
 				window.__tp.test.v1.TControls.subscribe((v) => (tc = v))();
@@ -325,7 +335,7 @@ h.run(async () => {
 		await page.waitForTimeout(400);
 		const s1 = await state(page, box);
 		const d = s1.p.map((v, i) => v - s0.p[i]);
-		h.check((await lockOf(page)) === 'Y' && Math.abs(d[1]) > 0.05 && Math.abs(d[0]) < 1e-3 && Math.abs(d[2]) < 1e-3, `${L}.2 r4 (4) Y locked: a drag on the separate tools' free centre moves along Y only (d ${fmt(d)})`);
+		h.check((await lockOf(page)) === 'Y' && Math.abs(d[1]) > 0.05 && Math.abs(d[0]) < 1e-3 && Math.abs(d[2]) < 1e-3, `${L}.2 r4 (4) Y locked: a drag on the separate tools' free centre moves along Y only (d ${fmt(d)}, ${JSON.stringify({ lp: !!lp, y: !!y, lock: await lockOf(page) })})`);
 		await A.close?.();
 	}
 	await browser.close();

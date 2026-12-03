@@ -530,6 +530,43 @@ h.run(async () => {
 		h.check(!!chipMenu?.noteFont && !/mono/i.test(chipMenu.noteFont), `C6.2 the right-hand notes use the UI font, not monospace (${chipMenu?.noteFont})`);
 		await closeMenu();
 		await closeMenu();
+		// C5.4 (claude:9, 3 Dec): a menu of settings says what is set: each submenu row shows its current value before the
+		// arrow, and Snap its state (On / Off). 353 x 681, the puck
+		const valuesOf = () =>
+			page.evaluate(() =>
+				Object.fromEntries(
+					[...document.querySelectorAll('[role="menuitem"]')]
+						.filter((r) => r.getBoundingClientRect().width > 0)
+						.map((r) => [(r.querySelector('.flex-1')?.textContent ?? '').trim(), r.querySelector('.ctx-note')?.textContent?.trim() ?? null])
+				)
+			);
+		await setStyle(page, 'C');
+		await setChips(page, 'compact', 'C');
+		await page.evaluate(async () => {
+			const o = await window.__tp.test.v1.gizmoOrientation;
+			(await window.__tp.test.v1.orientationActions).chooseOrientation('local');
+			o.gizmoAxisLock.set('Y');
+		});
+		await page.waitForTimeout(900);
+		const g4 = await gizmoOf();
+		if (g4) await hold(g4);
+		const v1 = await valuesOf();
+		const m4 = await menuOf();
+		await closeMenu();
+		const want = { 'Show chips': 'Compact', Orientation: 'Local', Lock: 'Y', 'Gizmo style': 'Puck', 'Handle size': 'Medium', Snap: 'Off' };
+		h.check(Object.entries(want).every(([k, v]) => v1[k] === v) && !!m4?.fits, `${L}.4 the gizmo menu says what is set: each submenu row's value before its arrow, Snap On / Off; fits 353x681 (${JSON.stringify({ v1, fits: m4?.fits })})`);
+		await page.evaluate(async () => (await window.__tp.test.v1.snapping).snapEnabled.set(true)).catch(() => {});
+		const g5 = await gizmoOf();
+		if (g5) await hold(g5);
+		const v2 = await valuesOf();
+		await closeMenu();
+		h.check(v2.Snap === 'On', `${L}.4b Snap on: the row says On (${JSON.stringify({ snap: v2.Snap ?? null })})`);
+		await page.evaluate(async () => {
+			(await window.__tp.test.v1.snapping)?.snapEnabled.set(false);
+			(await window.__tp.test.v1.orientationActions).chooseOrientation('world');
+			(await window.__tp.test.v1.gizmoOrientation).gizmoAxisLock.set(null);
+		}).catch(() => {});
+		await page.waitForTimeout(500);
 		// Reset rotation: one undo step, and undo brings the turn back
 		const lost = await page.evaluate(async (u) => {
 			const g = await new Promise((r) => window.__tp.test.v1.objectsGroup.subscribe(r)());

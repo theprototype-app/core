@@ -5,7 +5,7 @@
 //     scene or sent, except Reset rotation / Reset scale (an ordinary transform: one undo step each, sent as a move).
 // AI: no, because the menus only reach this device's gizmo view (tier Free elsewhere: update_objects turns and sizes).
 import { get, writable } from 'svelte/store';
-import { gizmoOrientation, gizmoFace, gizmoFacePicking, gizmoFrameTurning, gizmoAxisLock, AXIS_LOCKS, gizmoChipAt, gizmoHold } from './gizmoOrientation.js';
+import { gizmoOrientation, gizmoFace, gizmoFacePicking, gizmoFrameTurning, gizmoAxisLock, AXIS_LOCKS, gizmoChipAt, gizmoHold, ORIENTATION_LABEL } from './gizmoOrientation.js';
 import { gizmoStyle, gizmoSize, activeGizmoStyle, gizmoChips, setGizmoChips } from './gizmoPrefs.js';
 import { chooseOrientation, startGizmoFacePick, cancelGizmoFacePick, toggleFrameTurning, resetCustomFrame } from './orientationActions.js';
 import { snapEnabled } from '../snapping.js';
@@ -96,11 +96,11 @@ export function gizmoMenuRows() {
 	};
 	return [
 		{ label: 'Show chips', note: CHIPS_NAMES[/** @type {'off'} */ (chips)], children: ['off', 'compact', 'open'].map((m) => ({ label: CHIPS_NAMES[/** @type {'off'} */ (m)], checked: chips === m, action: () => setGizmoChips(m, style) })) },
-		{ label: 'Orientation', children: orientationRows({ resizeLocal }) },
+		{ label: 'Orientation', note: resizeLocal ? 'Local (resize)' : (/** @type {Record<string, string>} */ (ORIENTATION_LABEL)[get(gizmoOrientation)] ?? 'World'), children: orientationRows({ resizeLocal }) },
 		{ label: 'Lock', note: lock ?? 'None', children: [...AXIS_LOCKS.map((l) => ({ label: l, checked: lock === l, action: () => setLock(l) })), { label: 'None', checked: !lock, action: () => setLock(null) }] },
 		{ label: 'Gizmo style', note: STYLE_NAMES[/** @type {'B'} */ (style)], children: ['B', 'C', 'A', 'D'].map((s) => ({ label: STYLE_NAMES[/** @type {'B'} */ (s)], checked: style === s, action: () => gizmoStyle.set(s) })) },
 		{ label: 'Handle size', note: SIZE_NAMES[/** @type {'M'} */ (get(gizmoSize))], children: ['S', 'M', 'L'].map((s) => ({ label: SIZE_NAMES[/** @type {'M'} */ (s)], checked: get(gizmoSize) === s, action: () => gizmoSize.set(s) })) },
-		{ label: 'Snap', checked: !!get(snapEnabled), action: () => snapEnabled.update((v) => !v) },
+		{ label: 'Snap', note: get(snapEnabled) ? 'On' : 'Off', checked: !!get(snapEnabled), action: () => snapEnabled.update((v) => !v) },
 		{ section: ' ' },
 		{ label: 'Reset rotation', action: () => resetSelected((o) => (o.rotation.x || o.rotation.y || o.rotation.z ? (o.rotation.set(0, 0, 0), true) : false), 'Reset rotation') },
 		{ label: 'Reset scale', action: () => resetSelected((o) => (o.scale.x !== 1 || o.scale.y !== 1 || o.scale.z !== 1 ? (o.scale.set(1, 1, 1), true) : false), 'Reset scale') },

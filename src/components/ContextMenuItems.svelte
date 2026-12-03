@@ -237,6 +237,10 @@
 				{#if item.hint}
 					<span class="ctx-hint" {@attach keyHint(keyLabel(item.hint))}></span>
 				{/if}
+				{#if item.note}
+					<!-- 1.92: a submenu of settings says what is set ('Lock  Y ▸') -->
+					<span class="ctx-note">{item.note}</span>
+				{/if}
 				<span class="ctx-chev" aria-hidden="true">▸</span>
 			</span>
 			{#if openChild === item.label}

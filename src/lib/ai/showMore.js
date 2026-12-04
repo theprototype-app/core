@@ -53,7 +53,7 @@ async function revealAction(args, ctx) {
 	const root = r.type === 'folder' && r.id === null;
 	/** 113 row 5: one file in the opened folder to select there (a name or a path inside it) */
 	const pick = open && r.type === 'folder' && args.select ? String(args.select).split('/').pop() : '';
-	const inside = pick ? items.find((i) => (i.folderId ?? null) === (root ? null : r.id) && String(i.name).toLowerCase() === pick.toLowerCase()) : null;
+	const inside = pick && r.type === 'folder' ? items.find((i) => (i.folderId ?? null) === (root ? null : r.id) && String(i.name).toLowerCase() === pick.toLowerCase()) : null;
 	if (pick && !inside) return ctx.fail('no file "' + pick + '" in that folder (files {action: "list", path} shows what is there)');
 	const folder = r.type === 'folder' && !root ? folders.find((f) => f.id === r.id) : null;
 	const prevFolder = get(ex.activeFolder);

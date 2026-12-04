@@ -2,6 +2,7 @@ import { writable, get } from 'svelte/store';
 import { objectsGroup, globalRenderer, globalScene, globalCamera } from '../stores/sceneStore';
 import { coarsePointer } from './inputDevice';
 import { shadowUpdateStats } from './render/shadowUpdates.js';
+import { measureRefreshHz, REFRESH_RATES } from './qualityGovernorCore.js';
 
 // 26-A (roadmap 26 sections 2 and 3) — WHAT THE SCENE COSTS, AND WHETHER THAT IS A LOT.
 //
@@ -338,6 +339,28 @@ export function noteFrame(ms) {
 	if (frames.length > FRAME_RING) frames.shift();
 }
 
+/**
+ * 1.92.1 (1) THE DISPLAY'S REFRESH RATE: the one reading every reader uses (status sceneBudget.vsync, the
+ * governor's phone budget, ui state device.refreshHz, the Profiler's meta). Three readers used to measure it
+ * three ways (the 5th percentile of this ring, the 20th of the governor's own, the median of the Profiler's),
+ * and on a 60-90 Hz panel the same frames read 90 in status and 60 in ui state. A headset says its own rate;
+ * otherwise the governor's estimator over this ring. null until enough frames, never a default.
+ * @returns {number | null}
+ */
+export function displayRefreshHz() {
+	const xr = /** @type {any} */ (get(globalRenderer))?.xr;
+	if (xr?.isPresenting) {
+		const hz = Number(xr.getSession?.()?.frameRate);
+		if (hz > 0) return Math.round(hz);
+	}
+	return measureRefreshHz(frames);
+}
+
+/** the suite's seam: an empty frame ring */
+export function resetFramesForTest() {
+	frames.length = 0;
+}
+
 /** @param {number[]} sorted @param {number} q */
 function percentile(sorted, q) {
 	if (!sorted.length) return null;
@@ -364,33 +387,40 @@ export function frameStats() {
 		p95: percentile(sorted, 0.95),
 		p99: percentile(sorted, 0.99),
 		// diorama2: the FAST end says the display's refresh (the frames that were on time), additive
-		p05: percentile(sorted, 0.05)
+		p05: percentile(sorted, 0.05),
+		// 1.92.1 (1): the rate itself, from the one reading (vsyncVerdict uses it, never its own snap)
+		hz: displayRefreshHz()
 	};
 }
 
-/** display refresh rates a vsync-aligned frame interval is matched against */
-const REFRESH_HZ = [30, 48, 50, 60, 72, 75, 90, 100, 120, 144, 165, 240];
 
 /**
  * diorama2 (item 14): does frameP95 sit ON the display's vsync? rAF timestamps are vsync-aligned, so the fastest
  * frames (p05) are one refresh apart — that names the display rate. A p95 within ~6% of that interval is a frame
  * on every refresh: the display caps the rate (a steady 16.7 ms = a 60 Hz panel), and the scene is not what limits
  * it. A p95 of two or more refreshes means frames miss vsync. PURE.
- * @param {{p05?: number | null, p50?: number | null, p95?: number | null, n?: number}} stats
+ * @param {{p05?: number | null, p50?: number | null, p95?: number | null, n?: number, hz?: number | null}} stats
  * @returns {{onVsync: boolean, hz: number, say: string} | null} null when the frames name no refresh rate
  */
 export function vsyncVerdict(stats) {
 	const fast = Number(stats?.p05);
 	const p95 = Number(stats?.p95);
 	if (!(fast > 0) || !(p95 > 0) || (stats?.n ?? 60) < 30) return null;
-	const hz = REFRESH_HZ.find((r) => Math.abs(fast - 1000 / r) <= (1000 / r) * 0.06);
+	// 1.92.1 (1): stats from frameStats() carry the one reading (`hz`, null = not measured); only figures handed in
+	// without it (a suite, a report) are snapped here, against the same list of real rates
+	const hz =
+		stats && 'hz' in stats
+			? Number(stats.hz) > 0
+				? Number(stats.hz)
+				: null
+			: REFRESH_RATES.find((r) => Math.abs(fast - 1000 / r) <= (1000 / r) * 0.06);
 	if (!hz) return null;
 	const interval = 1000 / hz;
 	if (p95 <= interval * 1.06)
 		return {
 			onVsync: true,
 			hz,
-			say: 'frameP95 ' + Math.round(p95 * 10) / 10 + ' ms is one refresh of this ' + hz + ' Hz display: every frame lands on vsync, so the display caps the frame rate, not the scene (a steady 16.7 ms is a 60 Hz cap, not a slow scene)'
+			say: 'frameP95 ' + Math.round(p95 * 10) / 10 + ' ms is one refresh of this ' + hz + ' Hz display: every frame lands on vsync, so the display caps the frame rate, not the scene (a steady ' + Math.round(interval * 10) / 10 + ' ms is a ' + hz + ' Hz cap, not a slow scene)'
 		};
 	const refreshes = Math.round(p95 / interval);
 	return {

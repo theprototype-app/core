@@ -77,12 +77,46 @@ async function deviceView() {
 	const ua = typeof navigator !== 'undefined' ? String(navigator.userAgent || '') : '';
 	const quest = /OculusBrowser|Quest/i.test(ua);
 	const kind = quest ? 'quest' : phone ? 'phone' : 'desktop';
+	const hz = (await import('$lib/sceneBudget.js')).displayRefreshHz();
 	return {
 		kind,
 		name: TARGET_WORDS[kind] ?? kind,
 		inHeadset: headset,
-		...(phone && q.phoneRefreshHz?.() ? { refreshHz: q.phoneRefreshHz() } : {})
+		// 1.92.1 (1): the one refresh reading (status sceneBudget.vsync names the same), on every device
+		...(hz ? { refreshHz: hz } : {})
 	};
+}
+
+/**
+ * 1.92.1 (2): a held level says WHY it is held and HOW it is let go (the answer used to be a bare `held: true`).
+ * Nothing held = nothing added. @param {any} st the governor's state @param {any} game the game's preset
+ * @returns {{heldWhy?: string, release?: string}}
+ */
+function heldAnswer(st, game) {
+	const level = Number(st?.level) || 0;
+	if (!(level > 0)) return {};
+	const reason = String(st?.reason ?? '');
+	if (st?.pinned && game?.level !== null && game?.level !== undefined)
+		return {
+			heldWhy: 'The game\'s own Quality preset (' + String(game.preset) + ') holds level ' + level + ' while it is played.',
+			release: 'It ends when play stops; the game\'s preset is the scene author\'s setting.'
+		};
+	if (st?.pinned && reason.startsWith('quality preset:'))
+		return {
+			heldWhy: 'This device\'s Quality preset (' + reason.slice('quality preset:'.length).trim() + ') holds level ' + level + '.',
+			release: 'set_quality {"level": "auto"} (asks the person once), or Settings ▸ Scene ▸ Performance ▸ Quality preset: Auto.'
+		};
+	if (st?.pinned)
+		return {
+			heldWhy: 'A hold on this device keeps level ' + level + ' (the quality chip\'s hold, or set_quality hold).',
+			release: 'set_quality {"level": "restore"} if you set it, or set_quality {"level": "full"} (asks the person once); the person clicks the quality chip.'
+		};
+	if (st?.held)
+		return {
+			heldWhy: 'Auto quality is held at level ' + level + ': it came back from this level once and the frames dropped again (it stepped back down), so it does not retry in this scene.',
+			release: 'set_quality {"level": "full"} keeps full quality for this page session (asks the person once); the person presses Keep full quality on the notice. A new or emptied scene lets it go by itself.'
+		};
+	return {};
 }
 
 /** Quality: the preset, the level held now and what the app lowered by itself (the chip's own words) */
@@ -101,6 +135,7 @@ async function qualityView() {
 		...(st?.reason ? { reason: String(st.reason).slice(0, 120) } : {}),
 		...(st?.pinned ? { pinned: true } : {}),
 		...(st?.held ? { held: true } : {}),
+		...heldAnswer(st, game),
 		...(game?.level !== null && game?.level !== undefined
 			? { game: { preset: String(game.preset), level: game.level } }
 			: {}),

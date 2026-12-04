@@ -381,7 +381,7 @@ export function createGovernor(opts = {}) {
 		},
 		/**
 		 * @param {number} now
-		 * @param {{profile?: 'desktop'|'vr', heavy: boolean, pinned?: boolean, calls?: number|null, contact?: boolean, snoozed?: boolean}} ctx
+		 * @param {{profile?: 'desktop'|'vr', heavy: boolean, pinned?: boolean, calls?: number|null, contact?: boolean, snoozed?: boolean, empty?: boolean}} ctx
 		 *   contact (106 S2b): this device draws contact shadows unless the pre-step holds them off; snoozed: no climbing
 		 * @returns {{level: number, moved: 'up'|'down'|null, reason: string, p95: number|null, step?: 'contact'}}
 		 */
@@ -415,6 +415,15 @@ export function createGovernor(opts = {}) {
 			if (overloaded && ctx.heavy && level < MAX_LEVEL && since >= timing.stepHoldMs) {
 				change(level + 1, now);
 				return { level, moved: 'up', reason: p95 != null && p95 > t.overMs ? 'frames' : 'long tasks', p95 };
+			}
+			// 1.92.1 (2): an EMPTY scene is new evidence, as a new scene is: whatever flapped is gone, so the flap lock
+			// and the doubled recovery hold go too, and calm frames give the level back (a phone and a headset govern
+			// every scene as heavy, so the light-scene rule below never reached an emptied scene there)
+			if (ctx.empty && (flapLock >= 0 || recoverHoldMs > timing.recoverWindowMs)) {
+				flapLock = -1;
+				lastDownFrom = -1;
+				contactLock = false;
+				recoverHoldMs = timing.recoverWindowMs;
 			}
 			if (level > floor && !ctx.pinned && since >= recoverHoldMs) {
 				// the scene is no longer heavy: a light scene is never governed, so give it back

@@ -265,7 +265,25 @@ async function panelAction(args, by) {
 	if (state === 'close') {
 		if (!was) return { panel: label, ...sameAs, state: 'closed', changed: false };
 		const snap = await chromeSnapshot();
+		const unsaved = await P.unsavedFiles(p);
 		await P.closePanel(p);
+		// 1.92.1 (3): a window with unsaved files asks the person "Save changes?" and stays open: that is not a close.
+		// The question is the person's; nothing is recorded for Back
+		if ((await P.readPanel(id))?.open) {
+			return {
+				panel: label,
+				...sameAs,
+				state: 'open',
+				changed: false,
+				...(unsaved.length
+					? {
+							blocked: 'unsaved',
+							files: unsaved.slice(0, 20),
+							say: label + ' is still open: it has unsaved changes (' + unsaved.slice(0, 5).join(', ') + '), and the person was asked "Save changes?" on their screen. Their answer decides; close it again after they saved or discarded.'
+						}
+					: { blocked: 'refused', say: label + ' did not close.' })
+			};
+		}
 		push('closed ' + label, async () => {
 			await P.openPanel(p);
 			await restoreChrome(snap);

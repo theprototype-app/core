@@ -21,7 +21,7 @@
 // LOCAL. Nothing here replicates; a recording is a fact about this device.
 import { writable, get } from 'svelte/store';
 import { registerMeterFrame } from '../fpsMeter';
-import { takeFrameRender, registerLongTaskObserver } from '../sceneBudget';
+import { takeFrameRender, registerLongTaskObserver, displayRefreshHz } from '../sceneBudget';
 import { qualityState } from '../qualityGovernor';
 import { XR_FRAMEBUFFER_SCALE } from '../qualityGovernorCore';
 import { sceneLoad } from '../sceneLoader';
@@ -338,15 +338,9 @@ function gpuName() {
 	return name;
 }
 
-/** the display rate: an XR session's own, else the median frame of the ring */
+/** the display rate: 1.92.1 (1) sceneBudget's one reading (an XR session's own, else the measured panel) */
 function refreshRate() {
-	const xr = renderer?.xr;
-	if (xr?.isPresenting) {
-		const hz = Number(xr.getSession?.()?.frameRate);
-		if (hz) return hz;
-	}
-	const ms = ring.recentMs(120).sort();
-	return ms.length ? Math.round(1000 / ms[Math.floor(ms.length / 2)]) : null;
+	return displayRefreshHz();
 }
 
 /**

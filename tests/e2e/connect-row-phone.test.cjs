@@ -10,7 +10,7 @@
 //      Agents (1); the toolbar's agents count lands there too; no chip/full-bar switch; Disconnect whole.
 //   3. 5 agents: 3 icons + "+2", every icon its own colour; +N opens the list at Agents (5).
 //   4. no Claude reconnect across layout changes: pin/float x5, the drawer, a resize, icon presses: the connector's
-//      phase never leaves 'connected' and its chip is the same element (not remounted).
+//      phase never leaves 'connected', its connections never change, and its chip is there after every change.
 const h = require('./helpers.cjs');
 
 const SIZES = [
@@ -122,7 +122,7 @@ h.run(async () => {
 	await markAgents([B.id]);
 	const bId = B.id;
 	const icon = A.page.locator(`.connect-pill .cx-agent[data-peer-id="${bId}"]`);
-	h.check(await h.eventually(() => icon.count(), (n) => n === 1, 'one icon for B'), 'A’s bar shows ONE round icon for agent B');
+	await h.eventually(() => icon.count(), (n) => n === 1, 'A’s bar shows ONE round icon for agent B');
 	h.check((await icon.getAttribute('aria-label')) === 'Agent 1 (AI agent)', 'the icon is named for the agent');
 	h.check((await A.page.locator('.connect-pill .cx-collapse, .connect-pill.compact').count()) === 0, 'no chip/full-bar switch on the connected bar');
 	const leave = await A.page.evaluate(() => {
@@ -141,7 +141,7 @@ h.run(async () => {
 	const before = await barRects();
 	await icon.click();
 	const row = A.page.locator(`#peers-popover .peers-row[data-peer-id="${bId}"]`);
-	h.check(await h.eventually(() => row.getAttribute('data-focus').catch(() => null), (v) => v === 'true', 'B row focused'), 'the press opens the peer list with B’s row picked out');
+	await h.eventually(() => row.getAttribute('data-focus').catch(() => null), (v) => v === 'true', 'the press opens the peer list with B’s row picked out');
 	h.check((await barRects()) === before, 'and the bar did not move or change layout');
 	h.check(((await A.page.locator('#peers-agents').textContent().catch(() => '')) || '').replace(/\s+/g, ' ').includes('Agents (1)'), 'the list groups agents under Agents (1)');
 	h.check((await A.page.locator('#peers-agents ~ .peers-row[data-peer-id="' + bId + '"]').count()) === 1, 'B sits in that section');
@@ -157,18 +157,18 @@ h.run(async () => {
 	await A.page.evaluate((ids) => window.__tp.test.v1.peers.update((p) => { ids.forEach((id) => p.openedPeers.add(id)); return p; }), fakes);
 	await markAgents([bId, ...fakes]);
 	const icons = A.page.locator('.connect-pill .cx-agent:not(.cx-agent-more)');
-	h.check(await h.eventually(() => icons.count(), (n) => n === 3, '3 icons'), 'five agents: three icons');
+	await h.eventually(() => icons.count(), (n) => n === 3, 'five agents: three icons');
 	h.check(((await A.page.locator('#connect-agents-more').textContent().catch(() => '')) || '').trim() === '+2', 'then +2');
 	const colors = await icons.evaluateAll((els) => els.map((el) => getComputedStyle(/** @type {HTMLElement} */ (el.querySelector('.pav'))).getPropertyValue('--pav-color').trim()));
 	h.check(new Set(colors).size === 3, `each icon its own colour (${colors.join(' ')})`);
 	await A.page.locator('#connect-agents-more').click();
-	h.check(await h.eventually(() => A.page.locator('#peers-agents').textContent().catch(() => ''), (t) => /Agents\s*\(5\)/.test(t || ''), 'Agents (5)'), '+N opens the peer list at Agents (5)');
+	await h.eventually(() => A.page.locator('#peers-agents').textContent().catch(() => ''), (t) => /Agents\s*\(5\)/.test(t || ''), '+N opens the peer list at Agents (5)');
 	await A.page.evaluate(() => window.__tp.test.v1.peersPanelOpen.set(false));
 	await A.page.waitForTimeout(300);
 	const tb = A.page.locator('#peers-agents-trigger');
 	h.check(((await tb.textContent().catch(() => '')) || '').includes('5'), 'the toolbar’s agents count says 5');
 	await tb.click();
-	h.check(await h.eventually(() => A.page.locator('#peers-agents').isVisible().catch(() => false), (v) => v, 'toolbar -> Agents'), 'and lands on the Agents section');
+	await h.eventually(() => A.page.locator('#peers-agents').isVisible().catch(() => false), (v) => v, 'and lands on the Agents section');
 	await A.page.evaluate(() => window.__tp.test.v1.peersPanelOpen.set(false));
 	await A.page.evaluate((ids) => window.__tp.test.v1.peers.update((p) => { ids.forEach((id) => p.openedPeers.delete(id)); return p; }), fakes);
 
@@ -177,26 +177,38 @@ h.run(async () => {
 	await A.page.evaluate(async () => {
 		const s = await window.__tp.test.v1.connectorStore;
 		window.__phases = [];
-		s.connectorState.subscribe((v) => window.__phases.push(v.phase));
-		const el = document.getElementById('connect-claude-chip');
-		if (el) el.dataset.mark = 'kept';
+		window.__conns = [];
+		s.connectorState.subscribe((v) => (window.__phases.push(v.phase), window.__conns.push(JSON.stringify(v.connections ?? null))));
 	});
+	// the chip is display only (Connect.svelte reads connectorState, never calls the connector): pin/float moves it
+	// between the squeezed and the full bar, so its button may be rebuilt; what must hold is the connection itself
+	// (no new phase, no new connections value) and the chip never missing after a change
+	const missing = [];
+	const chipThere = async (step) => {
+		if (!(await A.page.locator('#connect-claude-chip').count())) missing.push(step);
+	};
 	for (let i = 0; i < 5; i++) {
 		await A.page.evaluate(async (i) => (await import('/src/lib/connectPin.js')).setConnectPinned(i % 2 === 0 ? false : true), i).catch(() => {});
 		await A.page.waitForTimeout(400);
+		await chipThere('pin ' + i);
 	}
 	await A.page.setViewportSize({ width: 1280, height: 800 });
 	await A.page.waitForTimeout(500);
+	await chipThere('wide');
 	await A.page.setViewportSize(vp);
 	await A.page.waitForTimeout(500);
+	await chipThere('back');
 	await A.page.locator('#connect-info-button').click().catch(() => {});
 	await A.page.waitForTimeout(300);
+	await chipThere('drawer');
 	await A.page.locator('#connect-info-button').click().catch(() => {});
 	await A.page.locator(`.cx-agent[data-peer-id="${bId}"]`).click().catch(() => {});
 	await A.page.waitForTimeout(500);
-	const ph = await A.page.evaluate(() => ({ phases: window.__phases, kept: document.getElementById('connect-claude-chip')?.dataset.mark || '' }));
+	await chipThere('agent icon');
+	const ph = await A.page.evaluate(() => ({ phases: window.__phases, conns: window.__conns }));
 	h.check(ph.phases.length > 0 && ph.phases.every((p) => p === 'connected'), `the connector never left 'connected' (${[...new Set(ph.phases)].join(',')})`);
-	h.check(ph.kept === 'kept', 'Claude’s chip is the same element after every change (not remounted)');
+	h.check(new Set(ph.conns).size === 1, `its connections never changed (no reconnect: ${[...new Set(ph.conns)].join(' / ')})`);
+	h.check(missing.length === 0, `Claude’s chip is on the bar after every change (${missing.join(', ') || 'none missing'})`);
 
 	await h.finish(browser);
 });

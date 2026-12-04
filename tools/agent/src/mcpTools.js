@@ -216,3 +216,39 @@ export function textResult(obj, isError) {
 export function resultIsError(r) {
 	return !!(r && typeof r === 'object' && !Array.isArray(r) && r.error);
 }
+
+/**
+ * The screenshot tool's arguments → the engine's screenshot request. Shared by MCP mode and the repl
+ * (agent-repl-eyes-steps): ONE path to pixels, so every gate and refusal tpAgent.screenshot has applies to both.
+ * @param {any} a
+ */
+export function screenshotRequest(a) {
+	const { view, uuid, uuids, from, camera, aspect, zoom, margin, size, subject } = a || {};
+	const postEffects = a?.postEffects === true ? true : undefined;
+	// 108 V1: view uv takes uv {slot, show}
+	const extra = { ...(a?.hud === true ? { hud: true } : {}), ...(typeof a?.avatars === 'boolean' ? { avatars: a.avatars } : {}), ...(a?.uv && typeof a.uv === 'object' ? { uv: a.uv } : {}), ...(a?.bones === true ? { bones: true } : {}), ...(typeof a?.weights === 'string' && a.weights.trim() ? { weights: a.weights.trim().slice(0, 120) } : {}) };
+	return { view, uuid, uuids, from, camera, aspect, zoom, margin, size, subject, ...(postEffects ? { postEffects } : {}), ...extra };
+}
+
+/**
+ * A screenshot (no error) → the MCP answer: the image, then the note, then the camera (or uv) as JSON.
+ * @param {any} shot @param {boolean} postEffects
+ * @returns {any[]}
+ */
+export function screenshotContent(shot, postEffects) {
+	/** @type {any[]} */
+	const content = [{ type: 'image', data: shot.data, mimeType: shot.mimeType || 'image/png' }];
+	if (shot.note) content.push({ type: 'text', text: shot.note });
+	if (shot.camera?.uv) content.push({ type: 'text', text: JSON.stringify({ uv: shot.camera.uv }) });
+	else if (shot.camera) {
+		// mcp-diorama2: the post stack's verdict rides beside the camera (lastShot carries both)
+		const { postEffects: pe, reason, detail, how, rig, ...cam } = shot.camera;
+		content.push({ type: 'text', text: JSON.stringify({ camera: cam, ...(postEffects && pe ? { postEffects: pe, ...(reason ? { reason } : {}), ...(detail ? { detail } : {}), ...(how ? { how } : {}) } : {}), ...(rig ? { rig } : {}) }) });
+	}
+	return content;
+}
+
+/** The bridge's screenshot tool, as MCP mode lists it (the repl offers the same one to a model that takes images). */
+export function screenshotTool() {
+	return bridgeTools('browser').find((t) => t.name === 'screenshot');
+}

@@ -173,6 +173,8 @@ function usage() {
 			'  --turn-url <url> | --no-turn            wire: TURN credentials endpoint (default: from the link)',
 			'  --id <id>               wire: stable peer id   --approval-timeout <s>  (default 120)',
 			'  --static-tools          list the full tool catalog before a join (the default with serve; --no-static-tools = off)',
+			'  --max-steps <n>         repl: model calls per turn (default 12; env AGENT_MAX_STEPS); at the cap, type continue',
+			'  --vision auto|on|off    repl: offer the model the screenshot tool (auto: when the endpoint says it takes images)',
 			'  --verbose               log to stderr'
 		].join('\n')
 	);

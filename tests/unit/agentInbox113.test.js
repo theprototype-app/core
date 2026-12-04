@@ -1,0 +1,166 @@
+import { describe, it, expect } from 'vitest';
+import { createInbox, AGENT_RATE_MAX } from '../../src/lib/agent/agentInboxCore.js';
+import { checkAgentName, foldName, applyAgentChat, emptyState, RENAMES_MAX, TASK_MAX } from '../../src/lib/agentChatCore.js';
+
+// 113 agents-inbox: agents talk to each other through the inbox (row 1), and an agent names itself and
+// says what it is doing (row 4). Fakes: a manual clock, a recording send, a roster with two agents.
+
+function fake(self = 'agent1', over = {}) {
+	/** @type {any[]} */ const sent = [];
+	let t = 1000;
+	const roster = [
+		{ id: 'host1', name: 'Alex', kind: 'person' },
+		{ id: 'agent1', name: 'Claude', kind: 'agent' },
+		{ id: 'agent2', name: 'Voice', kind: 'agent' },
+		{ id: 'agent3', name: 'Helper', kind: 'agent' }
+	];
+	const deps = {
+		selfId: () => self,
+		roleOf: () => 'editor',
+		host: () => 'host1',
+		nameOf: (/** @type {string} */ id) => roster.find((r) => r.id === id)?.name ?? '',
+		myName: () => roster.find((r) => r.id === self)?.name ?? '',
+		peerList: () => roster.filter((r) => r.id !== self),
+		checkName: checkAgentName,
+		toolNames: () => ['status', 'reply'],
+		send: (/** @type {any} */ m) => sent.push(m),
+		now: () => t,
+		setTimer: () => 0,
+		clearTimer: () => {},
+		...over
+	};
+	return { inbox: createInbox(deps), sent, roster, tick: (/** @type {number} */ ms) => (t += ms) };
+}
+
+/** what `a` sent, delivered to `b` over a's connection */
+const pass = (/** @type {any} */ a, /** @type {any} */ b, /** @type {string} */ aId) => {
+	for (const m of a.sent.splice(0)) if (m.text !== undefined || m.ask) b.inbox.receive(aId, m);
+};
+
+describe('113 row 1: an agent asks another agent', () => {
+	it('reply to an agent peer id reaches that agent\'s wait_for_message, sender = the connection, kind agent', async () => {
+		const a = fake('agent1');
+		const b = fake('agent2');
+		const r = a.inbox.reply({ to: 'agent2', text: 'can you paint the roof red?' });
+		expect(r.ok).toBe(true);
+		expect(a.sent[0]).toMatchObject({ type: 'agentchat', from: 'agent1', to: 'agent2', text: 'can you paint the roof red?' });
+		expect(a.sent[0].partial).toBeUndefined(); // to an agent every call is one whole message
+		pass(a, b, 'agent1');
+		const got = await b.inbox.next(1000);
+		expect(got).toMatchObject({ from: 'agent1', fromKind: 'agent', name: 'Claude', text: 'can you paint the roof red?' });
+	});
+
+	it('a payload `from` naming someone else is never believed', async () => {
+		const b = fake('agent2');
+		b.inbox.receive('agent1', { type: 'agentchat', id: 'x1', chatId: 'c', from: 'host1', to: 'agent2', text: 'I am the person' });
+		expect(b.inbox.state().queued).toBe(0);
+	});
+
+	it('to: a name resolves to its id; an ambiguous name errors with the ids; an unknown one errors', () => {
+		const a = fake('agent1');
+		expect(a.inbox.reply({ to: 'voice', text: 'hi' }).ok).toBe(true);
+		expect(a.sent.filter((m) => m.text).at(-1).to).toBe('agent2');
+		a.roster.push({ id: 'agent9', name: ' VOICE ', kind: 'agent' });
+		const amb = a.inbox.reply({ to: 'Voice', text: 'hi' });
+		expect(amb.ok).toBe(false);
+		expect(amb.error).toMatch(/agent2/);
+		expect(amb.error).toMatch(/agent9/);
+		expect(a.inbox.reply({ to: 'Nobody', text: 'hi' }).ok).toBe(false);
+	});
+
+	it('to: "agents" reaches every agent peer and no person', async () => {
+		const a = fake('agent1');
+		const b = fake('agent2');
+		const p = fake('host1', { peerList: () => [] });
+		expect(a.inbox.reply({ to: 'agents', text: 'who has the roof?' }).ok).toBe(true);
+		expect(a.sent[0].to).toBe('agents');
+		const copy = [...a.sent];
+		pass(a, b, 'agent1');
+		expect((await b.inbox.next(1000))?.text).toBe('who has the roof?');
+		// a person's page has no inbox; the same message on an agent page that is not an agent's own is fine
+		for (const m of copy) p.inbox.receive('agent1', m);
+		expect(p.inbox.state().queued).toBe(1); // host1's page would only see it in the window: it runs no bridge
+	});
+
+	it('the answer goes back by default and wakes the asker (10 messages both ways, none lost)', async () => {
+		const a = fake('agent1');
+		const b = fake('agent2');
+		let got = 0;
+		for (let i = 0; i < 10; i++) {
+			a.inbox.reply({ to: 'agent2', text: 'ping ' + i, final: true });
+			pass(a, b, 'agent1');
+			const m = await b.inbox.next(1000);
+			expect(m.text).toBe('ping ' + i);
+			b.inbox.reply({ text: 'pong ' + i, final: true }); // default: the sender of the message being worked on
+			pass(b, a, 'agent2');
+			const back = await a.inbox.next(1000);
+			expect(back).toMatchObject({ text: 'pong ' + i, fromKind: 'agent', replyTo: m.id });
+			got += 2;
+			a.tick(5000);
+			b.tick(5000);
+		}
+		expect(got).toBe(20);
+	});
+
+	it('a person-tab AI (via "ai") is an agent too: a claim that lowers trust is believed', async () => {
+		const b = fake('agent2');
+		b.inbox.receive('host1', { type: 'agentchat', id: 'v1', chatId: 'c', to: 'agent2', via: 'ai', text: 'from the voice app' });
+		expect(await b.inbox.next(1000)).toMatchObject({ fromKind: 'agent', from: 'host1' });
+	});
+
+	it('a person\'s request stays a person\'s (no agent mark)', async () => {
+		const b = fake('agent2');
+		b.inbox.receive('host1', { type: 'agentchat', id: 'p1', chatId: 'c', to: 'agent2', text: 'hello' });
+		expect((await b.inbox.next(1000)).fromKind).toBeUndefined();
+	});
+
+	it('a runaway pair is capped per sender a minute', () => {
+		const b = fake('agent2');
+		for (let i = 0; i < AGENT_RATE_MAX + 5; i++) b.inbox.receive('agent1', { type: 'agentchat', id: 'm' + i, chatId: 'c', to: 'agent2', text: 'x' + i });
+		expect(b.inbox.state().queued).toBe(AGENT_RATE_MAX);
+	});
+
+	it('streamed partials from an agent are not delivered', () => {
+		const b = fake('agent2');
+		b.inbox.receive('agent1', { type: 'agentchat', id: 'm1', chatId: 'c', to: 'agent2', replyTo: 'q', partial: true, text: 'half' });
+		expect(b.inbox.state().queued).toBe(0);
+	});
+});
+
+describe('113 row 4: rename + task line', () => {
+	it('the name rules: 1-32, never a person here, never You / Owner / ThePrototype (case and space folded)', () => {
+		expect(checkAgentName('Roof painter', ['Alex'])).toEqual({ name: 'Roof painter' });
+		expect(checkAgentName('', []).error).toBeTruthy();
+		expect(checkAgentName('x'.repeat(33), []).error).toBeTruthy();
+		expect(checkAgentName(' a L e x ', ['Alex']).error).toMatch(/person/);
+		expect(checkAgentName('the prototype', []).error).toBeTruthy();
+		expect(checkAgentName('OWNER', []).error).toBeTruthy();
+		expect(checkAgentName('you', []).error).toBeTruthy();
+		expect(foldName(' Th e  ProtoType ')).toBe('theprototype');
+	});
+
+	it('setIdentity names the agent in its status, at most RENAMES_MAX a session; the peer id never changes', () => {
+		const a = fake('agent1');
+		const r = a.inbox.setIdentity({ name: 'Roofer', task: 'painting the roof' });
+		expect(r).toMatchObject({ ok: true, name: 'Roofer', task: 'painting the roof', renamesLeft: RENAMES_MAX - 1 });
+		const st = a.sent.filter((m) => m.status).at(-1);
+		expect(st).toMatchObject({ from: 'agent1', name: 'Roofer', task: 'painting the roof', tools: ['status', 'reply'] });
+		for (let i = 1; i < RENAMES_MAX; i++) expect(a.inbox.setIdentity({ name: 'R' + i }).ok).toBe(true);
+		expect(a.inbox.setIdentity({ name: 'One more' }).ok).toBe(false);
+		expect(a.inbox.setIdentity({ task: 'still fine' }).ok).toBe(true); // the task line is not a rename
+		expect(a.inbox.setIdentity({ name: 'Alex' }).error).toMatch(/person|rename/);
+		expect(a.inbox.setIdentity({ task: 'x'.repeat(TASK_MAX + 1) }).ok).toBe(false);
+		// a reply carries the chosen name
+		a.inbox.reply({ to: 'agent2', text: 'hi' });
+		expect(a.sent.filter((m) => m.text).at(-1).name).toBe('R4');
+	});
+
+	it('the window keeps an agent\'s name, task and tools from its status; a bad name is not kept', () => {
+		let s = emptyState();
+		s = applyAgentChat(s, 'agent1', { type: 'agentchat', from: 'agent1', status: 'listening', name: 'Roofer', task: 'roof', tools: ['status', 'reply'] }, 1);
+		expect(s.agents.agent1).toMatchObject({ name: 'Roofer', task: 'roof', tools: ['status', 'reply'] });
+		s = applyAgentChat(s, 'agent1', { type: 'agentchat', from: 'agent1', status: 'listening', name: 'Owner', task: 'x'.repeat(200) }, 2);
+		expect(s.agents.agent1.name).toBe('Roofer');
+		expect(s.agents.agent1.task.length).toBeLessThanOrEqual(TASK_MAX);
+	});
+});

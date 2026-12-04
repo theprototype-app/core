@@ -219,6 +219,13 @@ export function createBridgeServer(opts) {
 				}
 				return textResult(st, st.state === 'failed');
 			}
+			if (name === 'status' && (a.name !== undefined || a.task !== undefined)) {
+				// 113 row 4: status {name, task} — the page owns the rule (own name only, the id fixed)
+				if (!engineReady()) return textResult({ error: 'the agent page is not up yet' }, true);
+				const r = await engine.chat('identity', { name: a.name, task: a.task });
+				if (!r?.ok) return textResult(r, true);
+				return textResult({ ...(await statusInfo()), identity: r });
+			}
 			if (name === 'status' || (name === 'get_status' && opts.kind === 'wire')) return textResult(await statusInfo());
 			if (!engine) return textResult({ error: 'not connected — join first', note: 'call connect with the session link first' }, true);
 			if (name === 'screenshot' && reserved.includes('screenshot')) {

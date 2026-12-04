@@ -9,6 +9,9 @@ import { createInbox, HEARTBEAT_MS } from './agentInboxCore.js';
 import { peers, userdata } from '../../stores/appStore.js';
 import { sessionHost } from '$lib/connectionState';
 import { knownRoleOf, rolesInfo } from '$lib/cloudHooks';
+import { checkAgentName } from '../agentChatCore.js';
+import { agentChatState, agentNameOf } from '../agentChat.js';
+import { isAgentPeer } from '../inviteStore.js';
 
 const chatStores = import.meta.glob('../chat/tpchatStore.js');
 
@@ -37,6 +40,12 @@ function myId() {
 
 /** @type {ReturnType<typeof createInbox> | null} */
 let inbox = null;
+/** 113 row 3: this agent's tool names, for its status row (tpAgent sets it) @type {(() => string[]) | null} */
+let toolNamesHook = null;
+/** @param {() => string[]} fn */
+export function setAgentToolNames(fn) {
+	toolNamesHook = fn;
+}
 
 /** The page's one inbox (made on first use; the heartbeat starts with it). */
 export function agentInbox() {
@@ -49,7 +58,20 @@ export function agentInbox() {
 		nameOf,
 		myName: () => nameOf(myId()),
 		send: (msg) => /** @type {any} */ (get(peers))?.send?.(msg),
-		readChat: async (chatId) => (await chatReader())?.(chatId) ?? null
+		readChat: async (chatId) => (await chatReader())?.(chatId) ?? null,
+		// 113: the other open peers, agents named as they named themselves (to: a name / "agents", the rename rule)
+		peerList: () => {
+			const p = /** @type {any} */ (get(peers));
+			const me = String(myId() ?? '').toLowerCase();
+			const rows = /** @type {any[]} */ (get(userdata)) ?? [];
+			const state = get(agentChatState);
+			return [...(p?.openedPeers ?? [])]
+				.map((id) => String(id))
+				.filter((id) => id.toLowerCase() !== me)
+				.map((id) => (isAgentPeer(id) ? { id, name: agentNameOf(rows, state, id), kind: 'agent' } : { id, name: nameOf(id), kind: 'person' }));
+		},
+		checkName: checkAgentName,
+		toolNames: () => toolNamesHook?.() ?? []
 	});
 	const beat = inbox.heartbeat;
 	setInterval(() => {

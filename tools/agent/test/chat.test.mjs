@@ -39,6 +39,11 @@ check('spool: dir 0700, file 0600', (statSync(join(root)).mode & 0o777) === 0o70
 const content = messageContent({ id: 'm1', chatId: 'c1', from: 'a', role: 'editor', text: 'x', images: [{ mimeType: 'image/png', data: PNG }, { mimeType: 'image/png' }] }, spool);
 check('messageContent: one block per real image, JSON first', content.length === 2 && content[1].type === 'image' && JSON.parse(content[0].text).images.length === 1);
 check('messageContent without a spool: no path, still the block', !JSON.parse(messageContent({ id: 'm', chatId: 'c', images: [{ mimeType: 'image/png', data: PNG }] }, null)[0].text).images[0].path);
+// 113 row 1: another agent's message arrives as from {kind: agent, id, name} with the note
+{
+	const m = JSON.parse(messageContent({ id: 'm2', chatId: 'c', from: 'agent1', name: 'Roofer', fromKind: 'agent', text: 'hi' }, null)[0].text);
+	check('113 messageContent: an agent sender is {kind, id, name} + the note', m.from.kind === 'agent' && m.from.id === 'agent1' && m.from.name === 'Roofer' && /person's words win/.test(m.note) && m.fromKind === undefined);
+}
 spool.cleanup();
 check('spool: cleanup removes everything', !existsSync(root));
 

@@ -617,6 +617,8 @@
 		"connector-loft-108": 120,
 		"connector-small-107b": 60,
 		"connector-files-107b": 90,
+		"connector-files-sync-113": 110,
+		"agent-coerce-113": 60,
 		"connector-files": 120,
 		"connector-fixes": 123,
 		"connector-highlight-phone": 45,

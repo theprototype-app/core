@@ -117,11 +117,11 @@ h.run(async () => {
 		/** @type {number[]} */
 		const ms = [];
 		for (let i = 1; i <= N; i++) {
-			const t0 = Date.now();
+			const t0 = performance.now();
 			const w2 = call(A2.client, 'wait_for_message', { timeoutS: 30 });
 			const r1 = json(await call(A1.client, 'reply', { to: id2, text: 'ping ' + i }));
 			const m2 = json(await w2);
-			ms.push(Date.now() - t0);
+			ms.push(Math.round(performance.now() - t0));
 			if (!r1.ok || !m2 || m2.text !== 'ping ' + i) (m2?.text ? (order = false) : lost++);
 			if (m2?.from?.kind !== 'agent' || String(m2.from.id).toLowerCase() !== id1 || m2.from.label !== 'Builder' || !/person's words win/.test(m2.note ?? '')) fromOk = false;
 			const w1 = call(A1.client, 'wait_for_message', { timeoutS: 30 });
@@ -158,6 +158,6 @@ h.run(async () => {
 	} finally {
 		watcher?.kill();
 		for (const B of [A1, A2]) await B.client.close().catch(() => {});
-		await browser.close();
 	}
+	await h.finish(browser);
 });

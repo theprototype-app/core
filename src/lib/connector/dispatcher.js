@@ -96,8 +96,8 @@ export const BRIDGE_SCHEMAS = /** @type {Record<string, any>} */ ({
 		type: 'object',
 		properties: {
 			timeout_ms: { type: 'number', description: 'default 30000, at most 120000' },
-			since: { type: 'number', description: 'a time (ms, an answer\'s `at`): answers at once with who changed what since then, else waits' },
-			path: { type: 'string', description: 'a Library file instead of the scene: wakes when it changes (answers path, version, by)' }
+			since: { type: 'number', description: 'a time (ms, an answer\'s `at`)' },
+			path: { type: 'string', description: 'a Library file: wait for it to change (answers path, version, by)' }
 		}
 	}
 });

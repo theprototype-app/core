@@ -650,6 +650,13 @@ export const notificationCenterOpen = writable(false);
 /** 41b H15: the connected-peers panel (top bar, beside the bell) — a store, not component state, so the
  * phone shell can frame it as a drawer the way it frames the notification centre */
 export const peersPanelOpen = writable(false);
+/**
+ * 1.92.1 (owner, C): what the peer list should pick out when it opens: one peer's row (`id`, an agent icon on the
+ * Connect bar) or the Agents section (`section: 'agents'`, the bar's +N). `at` makes a second press of the same
+ * icon a new request. The list clears it once shown.
+ * @type {import('svelte/store').Writable<null | { id?: string, section?: 'agents', at: number }>}
+ */
+export const peerListFocus = writable(null);
 /** E2: the scene-notes drawer (lists every annotation) open state */
 export const notesDrawerOpen = writable(false);
 

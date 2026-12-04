@@ -26,7 +26,8 @@
 	import { peerQuality, qColor, qGlyph } from '$lib/networkQuality';
 	import { peerServerStatus, peerServerPingUrl, peerServerPeersUrl } from '$lib/peerServer';
 	import { cancelOutboundRequest } from '$lib/peerApproval';
-	import { failedInviteJoins } from '$lib/inviteStore'; // 71 AS4
+	import { failedInviteJoins, kindOfRow } from '$lib/inviteStore'; // 71 AS4
+	import { connectorState } from '$lib/connector/connectorStore'; // 1.92.1 E: Claude through this tab counts as an agent
 	import { connectionStatus } from '$lib/connectionStatus';
 	import { apiSourceLine } from '$lib/play/playNotices.js'; // mac-play-notices-3
 	import { drawerSlot, rolesInfo } from '$lib/cloudHooks';
@@ -114,17 +115,22 @@
 	// header status (moved out of the Connect pill, per the redesign). 78 PL35 (Connect A): the ONE place the
 	// drawer says the state — the Info body has no State row any more. A fresh page whose peer server answers
 	// is READY, not "Offline": Offline is kept for a server that keeps failing.
-	const people = $derived(remoteOpen.length + 1);
+	// 1.92.1 E (owner, 4 Dec): the header says the state in a word and the session in counts that never cut:
+	// "Hosting · 2 people 1 agent", "Joined · 3 people", "Not in a session". People = you + every person; agents =
+	// every agent peer + Claude through this tab.
+	const agentPeerCount = $derived(remoteOpen.filter((id) => kindOfRow($userdata.find((u) => u[0] === id)) === 'agent').length);
+	const people = $derived(remoteOpen.length - agentPeerCount + 1);
+	const agents = $derived(agentPeerCount + ($connectorState.phase === 'connected' ? 1 : 0));
 	const statusLabel = $derived(
 		connState === 'connected'
-			? ($sessionHost ? 'In a session' : 'Hosting') + ' · ' + people + ' people'
+			? ($sessionHost ? 'Joined' : 'Hosting')
 			: connState === 'pending'
 				? 'Waiting…'
 				: $connectionStatus.tone === 'failed'
 					? 'Offline'
 					: $connectionStatus.tone === 'connecting'
 						? 'Connecting…'
-						: 'Ready · not in a session'
+						: 'Not in a session'
 	);
 	/** @param {any} id */
 	const nameOf = (id) => $userdata.find((u) => u[0] === id)?.[1] || '';
@@ -224,7 +230,13 @@
 		<!-- connection status lives HERE now (moved out of the Connect pill) -->
 		<span class="cxd-status" data-state={connState} title={statusTitle}>
 			<span class="cxd-sdot"></span>
-			<span class="cxd-slabel">{statusLabel}</span>
+			<span class="cxd-slabel"
+				>{statusLabel}{#if connState === 'connected'}{' · '}<span class="cxd-count" title={people + (people === 1 ? ' person' : ' people')}
+						><Icon name="users" size={16} aria-hidden="true" />{people}<span class="sr-only">{people === 1 ? ' person' : ' people'}</span></span
+					>{#if agents}{' '}<span class="cxd-count cxd-count-agents" title={agents + (agents === 1 ? ' agent' : ' agents')}
+							><Icon name="bot" size={16} aria-hidden="true" />{agents}<span class="sr-only">{agents === 1 ? ' agent' : ' agents'}</span></span
+						>{/if}{/if}</span
+			>
 			{#if $pendingApprovals.length}<span class="cxd-req-badge" title="Pending connection request(s)">{$pendingApprovals.length} new request{$pendingApprovals.length > 1 ? 's' : ''}</span>{/if}
 		</span>
 		{#if !$phoneShellActive}
@@ -449,6 +461,7 @@
 	}
 	.cxd-tabs {
 		display: flex;
+		flex-wrap: wrap; /* 1.92.1 E: the status takes a line of its own rather than being cut */
 		align-items: center;
 		gap: var(--space-4);
 		padding: 0 var(--space-2) 0 var(--space-3);
@@ -592,6 +605,7 @@
 		background: var(--surface-hover);
 	}
 	.cxd-status {
+		margin-left: auto;
 		display: inline-flex;
 		align-items: center;
 		gap: 6px;
@@ -622,11 +636,22 @@
 			animation: none;
 		}
 	}
+	/* 1.92.1 E: never cut — short words and counts; a full tab row wraps the status to its own line */
 	.cxd-slabel {
-		overflow: hidden;
-		text-overflow: ellipsis;
+		display: inline-flex;
+		align-items: center;
+		flex-wrap: wrap;
+		gap: 0 4px;
 		white-space: nowrap;
-		max-width: 190px;
+	}
+	.cxd-count {
+		display: inline-flex;
+		align-items: center;
+		gap: 2px;
+		font-variant-numeric: tabular-nums;
+	}
+	.cxd-count-agents {
+		color: var(--ink-good);
 	}
 	/* 78 PL35: the folded Network line — one row, a chevron, the server and its ping */
 	.cxd-network {

@@ -282,10 +282,9 @@ h.run(async () => {
 		));
 		h.check(hosts[0] === B.id, 'CN: dialer sessionHost = approver id');
 		h.check(hosts[1] === null, 'CN: approver sessionHost = null (hosting)');
-		// 38 R8 (NOTES-38 #10): connected collapses to a chip; a click on it is the full bar
-		h.check(await A.page.locator('.connect-pill.compact .cx-chip').first().isVisible(), '38: connected shows the compact chip');
-		await A.page.locator('.cx-chip').first().click();
-		h.check(await A.page.locator('#disconnect-button').first().isVisible(), 'CN: Disconnect visible in the expanded bar');
+		// 1.92.1 (owner): ONE connected bar — no chip to expand, no collapse button; Disconnect is on it
+		h.check((await A.page.locator('.connect-pill .cx-collapse, .connect-pill.compact').count()) === 0, '1.92.1: connected has no chip/full-bar switch');
+		h.check(await A.page.locator('#disconnect-button').first().isVisible(), 'CN: Disconnect visible on the connected bar');
 		await A.page.locator('#disconnect-button').click();
 		await A.page.waitForTimeout(1500);
 		h.check(

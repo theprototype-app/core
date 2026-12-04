@@ -123,8 +123,8 @@ h.run(async () => {
 		'Go to flies A’s camera to B'
 	);
 	h.check(!(await read(A, 'peersPanelOpen')), 'and closes the popover');
-	h.check((await A.page.locator('#connect-session-name').innerText().catch(() => '')) === 'Your session', 'the host’s chip names the session (Your session)');
-	h.check((await B.page.locator('#connect-session-name').innerText().catch(() => '')).includes('Mira'), 'the guest’s chip names it after the host (Mira’s session)');
+	h.check(((await A.page.locator('#connect-session-name').textContent().catch(() => '')) || '').trim() === 'Your session', 'the host’s chip names the session (Your session)');
+	h.check(((await B.page.locator('#connect-session-name').textContent().catch(() => '')) || '').includes('Mira'), 'the guest’s chip names it after the host (Mira’s session)');
 	await shot(B, '06-chip-guest-dark');
 	// back arrow + Esc
 	await openCardOf(A, B.id);

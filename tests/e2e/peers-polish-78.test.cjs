@@ -77,7 +77,8 @@ h.run(async () => {
 	await A.page.waitForTimeout(600);
 	let d = await drawerState(A);
 	h.check(d.open, 'the drawer opens');
-	h.check(/^Ready/.test(d.label), `alone with a live link the drawer says Ready, not Offline (${d.label})`);
+	// 1.92.1 E (owner, 4 Dec): the ready-and-alone words are now "Not in a session" (the dot says ready); never Offline
+	h.check(/^(Ready|Not in a session)/.test(d.label), `alone with a live link the drawer says Not in a session (ready), not Offline (${d.label})`);
 	h.check(d.stateRows === 0, 'the status is said once (no State row under the header)');
 	h.check(d.networkToggle && d.networkHidden === true, `Network is folded behind one row (hidden ${d.networkHidden})`);
 	h.check(d.summary.length > 0, `…with a one-line summary (${d.summary})`);
@@ -163,7 +164,7 @@ h.run(async () => {
 	const dA = await drawerState(A);
 	const dB = await drawerState(B);
 	h.check(/^Hosting · 2 people/.test(dA.label), `the host's drawer: ${dA.label}`);
-	h.check(/^In a session · 2 people/.test(dB.label), `the joiner's drawer: ${dB.label}`);
+	h.check(/^(In a session|Joined) · 2 people/.test(dB.label), `the joiner's drawer: ${dB.label}`);
 	await shots(A, 'pl35-drawer-hosting');
 	await A.page.evaluate(() => window.__tp.test.v1.connectDrawerOpen.set(false));
 	await B.page.evaluate(() => window.__tp.test.v1.connectDrawerOpen.set(false));

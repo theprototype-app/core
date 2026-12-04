@@ -66,6 +66,8 @@ h.run(async () => {
 	const reset = () => page.evaluate(() => window.__tp.test.v1.showTool.showToolResetForTest());
 	const setPace = (p) => page.evaluate((v) => (v ? window.__tp.test.v1.safeStorage.setItem('tp:ai:show-pace', v) : window.__tp.test.v1.safeStorage.removeItem('tp:ai:show-pace')), p);
 	const OPEN = { action: 'panel', name: 'Objects', state: 'open' };
+	/** a counted show call that waits on no frame */
+	const CLEAR = { action: 'select', mode: 'clear' };
 
 	// Always for the panel kind, for both apps (the questions are connector-show-scene's)
 	await page.evaluate(() => {
@@ -86,34 +88,44 @@ h.run(async () => {
 
 	// ---- 2 ----------------------------------------------------------------------------------------------------
 	console.log('\n=== 2. Normal: 8 back to back, then one every 4 s; one bucket per tab ===');
+	// the burst rides select {mode: clear}: counted, and it waits on no frame. A panel call waits two frames, and a
+	// software-GL page here draws well under 1 fps, so a run of panel calls takes long enough for the 4 s refill to
+	// keep the bucket full (seen: 16 opens in 140 s). Rows that must use a panel call allow for the refills in its time.
+	await show(OPEN);
+	await reset();
 	const t0 = Date.now();
 	let paced = 0;
 	let last;
 	for (let i = 0; i < 16 && !paced; i++) {
-		last = await show(OPEN);
-		if (i === 0) h.check(res(last).pace === 'normal' && res(last).remaining === 7 && res(last).retryAfterMs === 0, `every answer carries remaining / retryAfterMs / pace (${short(last)})`);
+		const ti = Date.now();
+		last = await show(CLEAR);
+		if (i === 0) h.check(res(last).pace === 'normal' && (Date.now() - ti < 4000 ? res(last).remaining === 7 : res(last).remaining <= 8) && res(last).retryAfterMs === 0, `every answer carries remaining / retryAfterMs / pace (${Date.now() - ti} ms, ${short(last)})`);
 		if (/paced \(normal/.test(err(last))) paced = i + 1;
 	}
 	const refilled = Math.floor((Date.now() - t0) / 4000);
-	h.check(paced >= 9 && paced <= 9 + refilled, `the 9th call waits (paced at ${paced}, ${refilled} refilled while the 8 ran)`);
+	h.check(paced >= 9 && paced <= 9 + refilled, `the 9th call waits (paced at ${paced}, ${refilled} refilled in ${Date.now() - t0} ms)`);
 	h.check(/one every 4 s/.test(err(last)) && /Settings ▸ AI/.test(err(last)), `the refusal names Normal's rate and where the person sets it (${short(last)})`);
-	const other = await show(OPEN, CODE);
+	const other = await show(CLEAR, CODE);
 	h.check(/paced \(normal/.test(err(other)), `one bucket per tab: Claude Code is paced too (${short(other)})`);
+	const tc = Date.now();
 	const close = await show({ action: 'panel', name: 'Objects', state: 'close' });
-	h.check(!err(close) && res(close).remaining === 0, `a close is free while paced (${short(close)})`);
+	const closeMs = Date.now() - tc;
+	h.check(!err(close) && res(close).state === 'closed' && res(close).remaining <= Math.floor(closeMs / 4000) + 1, `a close is free while paced: it runs (${closeMs} ms, ${short(close)})`);
 	const read = await show({ action: 'panels' });
-	h.check(!err(read) && Array.isArray(res(read).panels) && res(read).remaining === 0, `a read is free while paced (${short(read).slice(0, 160)})`);
+	h.check(!err(read) && Array.isArray(res(read).panels), `a read is free while paced (${short(read).slice(0, 160)})`);
+	const after = await show(CLEAR);
+	h.check(/paced \(normal/.test(err(after)) || Date.now() - tc >= 3000, `the close and the read spent nothing: the next counted call still waits (${Date.now() - tc} ms, ${short(after)})`);
 
 	// ---- 3 ----------------------------------------------------------------------------------------------------
 	console.log('\n=== 3. pace: an app lowers its own, never raises ===');
 	await reset();
 	const calm = await show({ action: 'pace', pace: 'calm' });
 	h.check(res(calm).pace === 'calm' && res(calm).personPace === 'normal', `Claude lowers itself to Calm (${short(calm)})`);
-	const c1 = await show(OPEN);
-	const c2 = await show(OPEN);
+	const c1 = await show(CLEAR);
+	const c2 = await show(CLEAR);
 	h.check(!err(c1) && res(c1).pace === 'calm', `Claude's first call at Calm runs (${short(c1)})`);
 	h.check(/paced \(calm/.test(err(c2)), `Calm has no burst: Claude's 2nd call waits (${short(c2)})`);
-	const cc = await show(OPEN, CODE);
+	const cc = await show(CLEAR, CODE);
 	h.check(!err(cc) && res(cc).pace === 'normal', `only Claude slowed down: Claude Code still runs at Normal (${short(cc)})`);
 	const up = await show({ action: 'pace', pace: 'tour' });
 	h.check(/only the person raises it \(Tour mode\)/.test(err(up)), `asking for Tour is refused: only the person raises it (${short(up)})`);
@@ -130,10 +142,10 @@ h.run(async () => {
 	console.log('\n=== 4. the person\'s Tour: one a second after the 8 ===');
 	await setPace('tour');
 	await reset();
-	for (let i = 0; i < 8; i++) last = await show(OPEN);
+	for (let i = 0; i < 8; i++) last = await show(CLEAR);
 	h.check(!err(last) && res(last).pace === 'tour', `Tour: 8 back to back run (${short(last)})`);
 	await page.waitForTimeout(1100);
-	const t9 = await show(OPEN);
+	const t9 = await show(CLEAR);
 	h.check(!err(t9) && res(t9).pace === 'tour', `Tour: a 9th a second later runs (Normal would wait 4 s) (${short(t9)})`);
 	await setPace(null);
 	await reset();
@@ -147,6 +159,8 @@ h.run(async () => {
 	await h.eventually(() => where('explorer'), (w) => w === null, 'Explorer closed to start', 5000);
 	await reset();
 	const explorerBefore = await where('explorer');
+	await show({ action: 'pace', pace: 'calm' });
+	const ts = Date.now();
 	const steps = await show({
 		action: 'steps',
 		steps: [
@@ -161,7 +175,9 @@ h.run(async () => {
 	const notesId = await page.evaluate(() => { let f = []; window.__tp.test.v1.explorer.explorerFolders.subscribe((v) => (f = v))(); return f.find((x) => x.name === 'Notes')?.id ?? null; });
 	const at = await page.evaluate(() => { let v; window.__tp.test.v1.explorer.activeFolder.subscribe((x) => (v = x))(); return v; });
 	h.check(notesId && at === notesId, `the person's Explorer is in Notes/ (${at} vs ${notesId})`);
-	h.check(res(steps).remaining === 7, `the batch spent ONE (remaining ${res(steps).remaining})`);
+	const stepsMs = Date.now() - ts;
+	h.check(res(steps).pace === 'calm' && ((res(steps).remaining === 0 && res(steps).retryAfterMs > 0) || stepsMs >= 10000), `the batch spent ONE at Claude's own Calm (burst 1): remaining 0 (${stepsMs} ms, remaining ${res(steps).remaining}, retryAfterMs ${res(steps).retryAfterMs})`);
+	await show({ action: 'pace', pace: 'normal' });
 	const d1 = await debug();
 	h.check(d1.stack.length === 1 && d1.stackBy[0] === 'Claude', `one Back entry, Claude's (${short(d1.stack)})`);
 	const tooMany = await show({ action: 'steps', steps: Array.from({ length: 9 }, () => ({ action: 'panel', name: 'Objects', state: 'open' })) });

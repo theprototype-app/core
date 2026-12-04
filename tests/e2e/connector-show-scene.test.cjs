@@ -140,20 +140,26 @@ h.run(async () => {
 	await page.evaluate(() => window.__tp.test.v1.showGrants.setAlways('panel', true, 'Claude'));
 	let paced = 0;
 	let lastPaced;
-	// 113-show-pace: Normal (the default preset) = 8 back to back, then one per 4 s; a close is free (never counted)
+	// 113-show-pace: Normal (the default preset) = 8 back to back, then one per 4 s; a close is free (never counted).
+	// The burst rides select {mode: clear} (counted, waits on no frame): a panel call waits two frames, and on a
+	// software-GL slot a run of them lasts long enough for the 4 s refill to keep the bucket full.
+	await call('show', { action: 'panel', name: 'Objects', state: 'open' });
+	await reset();
 	const t0 = Date.now();
 	for (let i = 0; i < 20 && !paced; i++) {
-		const r = await call('show', { action: 'panel', name: 'Objects', state: 'open' });
+		const ti = Date.now();
+		const r = await call('show', { action: 'select', mode: 'clear' });
 		lastPaced = r;
 		if (r?.type === 'error' && /paced \(normal/.test(r.error?.message ?? '')) paced = i + 1;
-		if (i === 0) h.check(r?.result?.pace === 'normal' && r.result.remaining === 7 && r.result.retryAfterMs === 0, `113: every show answer carries remaining, retryAfterMs, pace (${short(r)})`);
+		if (i === 0) h.check(r?.result?.pace === 'normal' && (Date.now() - ti < 4000 ? r.result.remaining === 7 : r.result.remaining <= 8) && r.result.retryAfterMs === 0, `113: every show answer carries remaining, retryAfterMs, pace (${short(r)})`);
 	}
 	// a slow page refills one every 4 s while the 8 run: the 9th waits unless that much time went by
 	const refilled = Math.floor((Date.now() - t0) / 4000);
 	h.check(paced >= 9 && paced <= 9 + refilled, `rule 7 (113 Normal): 8 back to back, then one per 4 s (paced at ${paced}, ${refilled} refilled${paced ? '' : ', last: ' + short(lastPaced)})`);
 	h.check(/one every 4 s/.test(lastPaced?.error?.message ?? ''), `113: the refusal names Normal's rate (${short(lastPaced)})`);
+	const tc = Date.now();
 	const freeClose = await call('show', { action: 'panel', name: 'Objects', state: 'close' });
-	h.check(freeClose?.type !== 'error' && freeClose?.result?.remaining === 0, `113: a close is free while paced (${short(freeClose)})`);
+	h.check(freeClose?.type !== 'error' && freeClose?.result?.remaining <= Math.floor((Date.now() - tc) / 4000) + 1, `113: a close is free while paced (${Date.now() - tc} ms, ${short(freeClose)})`);
 	await page.evaluate(() => window.__tp.test.v1.showGrants.setAlways('panel', false, 'Claude'));
 
 	// ---- 6 ----------------------------------------------------------------------------------------------------

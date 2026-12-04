@@ -231,6 +231,23 @@ export async function openPanel(p) {
 	HOSTED[p.key]?.open();
 }
 
+/**
+ * 1.92.1 (3): the files a window holds unsaved (what its own "Save changes?" question names): the Code workspace's
+ * dirty tabs, the Preview's image being edited. [] = nothing unsaved. @param {PanelDef} p @returns {Promise<string[]>}
+ */
+export async function unsavedFiles(p) {
+	if (p.key === 'code') {
+		const { dirtyTabs } = await import('../codeWorkspace');
+		return dirtyTabs().map((/** @type {any} */ t) => String(t.title ?? t.id));
+	}
+	if (p.key === 'preview') {
+		const { previewWindows } = await import('../fileWindows');
+		const w = /** @type {any} */ (get(previewWindows))[0];
+		return w?.mode === 'edit' ? [String(w.title ?? 'image')] : [];
+	}
+	return [];
+}
+
 /** close a panel @param {PanelDef} p */
 export async function closePanel(p) {
 	if (p.via === 'inspector') {

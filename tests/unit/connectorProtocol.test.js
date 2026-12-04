@@ -98,14 +98,16 @@ describe('validateArgs', () => {
 		required: ['objects']
 	};
 	it('accepts what the schema allows', () => {
-		expect(validateArgs(createObjects, { objects: [{ kind: 'primitive', position: [0, 1, 2], extra: 'kept' }] })).toEqual({ ok: true });
+		const args = { objects: [{ kind: 'primitive', position: [0, 1, 2], extra: 'kept' }] };
+		// 113: the args the tool runs with (the same object: nothing was read differently) and an empty coerced list
+		expect(validateArgs(createObjects, args)).toEqual({ ok: true, args, coerced: [] });
 	});
 	it('names each problem with its path', () => {
 		const r = validateArgs(createObjects, { objects: [{ kind: 'nuke', position: [0, 'a'] }, {}] });
 		expect(r.ok).toBe(false);
 		expect(/** @type {any} */ (r).problems).toEqual([
 			'args.objects[0].kind: must be one of "primitive", "light"',
-			'args.objects[0].position[1]: expected number, got string',
+			'args.objects[0].position[1]: expected number, got string "a": write the number alone, e.g. 20',
 			'args.objects[1]: missing required "kind"'
 		]);
 		expect(/** @type {any} */ (validateArgs(createObjects, {})).problems).toEqual(['args: missing required "objects"']);

@@ -108,8 +108,8 @@ describe('toolHelp (107 T0)', () => {
 		expect(lean).toContain('simplify_mesh');
 		const schema = fine.simplify_mesh.inputSchema;
 		const typed = refusalFor('simplify_mesh', schema, { uuid: 'ball-1', percent: 'a third' });
-		expect(typed).toBe('Invalid arguments for simplify_mesh — nothing ran. args.percent: expected number, got string' + helpHint('simplify_mesh', false));
-		expect(sayToolNames(typed, familyNames())).toMatch(/^Invalid arguments for edit_shape \{action: 'simplify'\} — nothing ran\. args\.percent: expected number, got string Every field of it: what_can_you_do \{"tool": "simplify_mesh"\}\.$/);
+		expect(typed).toBe('Invalid arguments for simplify_mesh — nothing ran. args.percent: expected number, got string "a third": write the number alone, e.g. 20' + helpHint('simplify_mesh', false));
+		expect(sayToolNames(typed, familyNames())).toMatch(/^Invalid arguments for edit_shape \{action: 'simplify'\} — nothing ran\. args\.percent: expected number, got string "a third": write the number alone, e\.g\. 20 Every field of it: what_can_you_do \{"tool": "simplify_mesh"\}\.$/);
 		// a limit: the first lean action with a numeric minimum / maximum names it
 		const [name, field, lim] = lean.flatMap((n) => Object.entries(fine[n]?.inputSchema?.properties ?? {}).filter(([, v]) => typeof v?.minimum === 'number' || typeof v?.maximum === 'number').map(([k, v]) => [n, k, v]))[0];
 		const bad = typeof lim.minimum === 'number' ? lim.minimum - 1 : lim.maximum + 1;

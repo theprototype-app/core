@@ -169,6 +169,8 @@ export function createInbox(deps) {
 	let chosenName = /** @type {string|null} */ (null);
 	let task = '';
 	let renames = 0;
+	/** owner add (4 Dec): the model this agent says it runs on (status {model}); a label, never a right */
+	let declaredModel = '';
 	/** 113: per agent sender, the times of its messages in the last minute @type {Map<string, number[]>} */
 	const agentTimes = new Map();
 	/** 113: arrivals, for `theprototype watch inbox` (never consumes) @type {Set<(m: any) => void>} */
@@ -208,14 +210,14 @@ export function createInbox(deps) {
 	function publishStatus(force = false) {
 		const s = status();
 		const tools = deps.toolNames?.() ?? [];
-		const key = s + (muted ? ':m' : '') + ':' + (current?.chatId ?? lastChat ?? '') + ':' + (ident.mode ?? '') + ':' + (ident.model ?? '') + ':' + (chosenName ?? '') + ':' + task + ':' + tools.join(',');
+		const key = s + (muted ? ':m' : '') + ':' + (current?.chatId ?? lastChat ?? '') + ':' + (ident.mode ?? '') + ':' + (declaredModel || ident.model || '') + ':' + (chosenName ?? '') + ':' + task + ':' + tools.join(',');
 		if (!force && key === lastSent) return;
 		lastSent = key;
 		/** @type {any} */
 		const msg = { type: 'agentchat', from: self(), status: s };
 		if (muted) msg.muted = true;
 		if (ident.mode) msg.mode = ident.mode;
-		if (ident.model) msg.model = ident.model;
+		if (declaredModel || ident.model) msg.model = declaredModel || ident.model;
 		// 113 rows 3-4: the chosen name, the task line and the tool list (a peer's status.peers reads them)
 		if (chosenName) msg.name = chosenName;
 		if (task) msg.task = task;
@@ -557,7 +559,8 @@ export function createInbox(deps) {
 	/**
 	 * 113 row 4: this agent's own LABEL and task line (status {name, task}). Own label only — the peer id never
 	 * changes and stays the only address and identity (a label routes nothing and grants nothing); at most `max` renames a session; the rule is agentChatCore's checkAgentName (deps.checkName).
-	 * @param {{name?: any, task?: any}} o @param {{max?: number, taskMax?: number}} [lim]
+	 * `model` = the model it says it runs on (a self-reported label for its card, at most 48 characters, never a right).
+	 * @param {{name?: any, task?: any, model?: any}} o @param {{max?: number, taskMax?: number}} [lim]
 	 */
 	function setIdentity(o = {}, lim = {}) {
 		const max = lim.max ?? 5;
@@ -566,6 +569,11 @@ export function createInbox(deps) {
 			const t = String(o.task ?? '').replace(/\s+/g, ' ').trim();
 			if ([...t].length > taskMax) return { ok: false, error: 'a task line is at most ' + taskMax + ' characters' };
 			task = t;
+		}
+		if (o.model !== undefined) {
+			const m = String(o.model ?? '').replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, '').replace(/\s+/g, ' ').trim();
+			if ([...m].length > 48) return { ok: false, error: 'a model name is at most 48 characters' };
+			declaredModel = m;
 		}
 		if (o.name !== undefined) {
 			if (renames >= max) return { ok: false, error: 'no renames left: an agent renames itself at most ' + max + ' times a session' };
@@ -576,7 +584,7 @@ export function createInbox(deps) {
 			renames++;
 		}
 		publishStatus(true);
-		return { ok: true, name: myLabel(), task, renamesLeft: max - renames };
+		return { ok: true, name: myLabel(), task, model: declaredModel || ident.model || '', renamesLeft: max - renames };
 	}
 
 	/**

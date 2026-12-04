@@ -595,6 +595,7 @@ export function createTpAgent(extra = {}) {
 				/** @type {any} */
 				// owner rule (4 Dec): the id is the address and the identity; the label is display only
 				const row = { id, kind: 'agent', label: agentNameOf(rows, chat, id) };
+				if (st?.model) row.model = st.model; // self-reported (owner add 4 Dec): a label, never a right
 				if (st?.task) row.task = st.task;
 				if (st?.status) row.status = st.status;
 				if (st?.tools?.length) row.tools = st.tools;

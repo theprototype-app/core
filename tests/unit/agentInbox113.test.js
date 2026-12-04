@@ -156,6 +156,17 @@ describe('113 row 4: rename + task line', () => {
 		expect(a.sent.filter((m) => m.text).at(-1).name).toBe('R4');
 	});
 
+	it('owner add (4 Dec): status {model} = the model it says it runs on, in its status; a label, kept over a later bridge meta', () => {
+		const a = fake('agent1');
+		expect(a.inbox.setIdentity({ model: '  Claude   Opus 5.5 ' })).toMatchObject({ ok: true, model: 'Claude Opus 5.5', renamesLeft: RENAMES_MAX });
+		expect(a.sent.filter((m) => m.status).at(-1)).toMatchObject({ from: 'agent1', model: 'Claude Opus 5.5' });
+		a.inbox.setStatus(null, { mode: 'mcp' }); // the bridge says how it is driven: the declared model stays
+		expect(a.sent.filter((m) => m.status).at(-1)).toMatchObject({ mode: 'mcp', model: 'Claude Opus 5.5' });
+		expect(a.inbox.setIdentity({ model: 'x'.repeat(49) }).ok).toBe(false);
+		let s = applyAgentChat(emptyState(), 'agent1', a.sent.filter((m) => m.status).at(-1), 1);
+		expect(s.agents.agent1.model).toBe('Claude Opus 5.5');
+	});
+
 	it('the window keeps an agent\'s name, task and tools from its status; a bad name is not kept', () => {
 		let s = emptyState();
 		s = applyAgentChat(s, 'agent1', { type: 'agentchat', from: 'agent1', status: 'listening', name: 'Roofer', task: 'roof', tools: ['status', 'reply'] }, 1);

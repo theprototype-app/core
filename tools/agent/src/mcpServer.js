@@ -219,10 +219,10 @@ export function createBridgeServer(opts) {
 				}
 				return textResult(st, st.state === 'failed');
 			}
-			if (name === 'status' && (a.name !== undefined || a.task !== undefined)) {
-				// 113 row 4: status {name, task} — the page owns the rule (own name only, the id fixed)
+			if (name === 'status' && (a.name !== undefined || a.task !== undefined || a.model !== undefined)) {
+				// 113 row 4: status {name, task, model} — the page owns the rule (own name only, the id fixed)
 				if (!engineReady()) return textResult({ error: 'the agent page is not up yet' }, true);
-				const r = await engine.chat('identity', { name: a.name, task: a.task });
+				const r = await engine.chat('identity', { name: a.name, task: a.task, model: a.model });
 				if (!r?.ok) return textResult(r, true);
 				return textResult({ ...(await statusInfo()), identity: r });
 			}

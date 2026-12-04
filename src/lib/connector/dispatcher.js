@@ -277,6 +277,14 @@ export function createDispatcher(deps) {
 		return Promise.race([probed, new Promise((resolve) => setTimeout(resolve, PROBE_WAIT_MS))]);
 	}
 
+	/** 113 row 1: a successful object answer carries `coerced` (what was read from text) when anything was
+	 * @param {any} a a frame answer ({result} or {error}) @param {string[] | undefined} coerced */
+	function withCoerced(a, coerced) {
+		const r = a?.result;
+		if (!coerced?.length || !r || typeof r !== 'object' || Array.isArray(r)) return a;
+		return { ...a, result: { ...r, coerced } };
+	}
+
 	/** @param {string} id @param {{result: any} | {error: {code: string, message: string}}} answer */
 	function answer(id, answer) {
 		const call = inFlight.get(id);
@@ -484,8 +492,8 @@ export function createDispatcher(deps) {
 		const a = args && typeof args === 'object' && !Array.isArray(args) ? args : {};
 		const check = validateArgs(scene.get(tool), a);
 		if (!check.ok) return plain(fail('invalid_args', 'Invalid arguments for ' + tool + ' — nothing ran. ' + check.problems.join('; ')));
-		if (scope !== 'edit' && !READ_TOOLS.has(tool) && !personToolReads(tool, a)) return plain(fail('refused', 'This connection has read-only access (session:read), so ' + tool + ' was not run.'));
-		const r = plain(await execAnswer(tool, a, connection));
+		if (scope !== 'edit' && !READ_TOOLS.has(tool) && !personToolReads(tool, check.args)) return plain(fail('refused', 'This connection has read-only access (session:read), so ' + tool + ' was not run.'));
+		const r = plain(withCoerced(await execAnswer(tool, check.args, connection), check.coerced));
 		// a photo stays in the tab: the Assistant gets the facts, not the picture
 		if (r && typeof r === 'object' && typeof r.image_url === 'string') {
 			const { image_url: _drop, ...rest } = r;
@@ -559,7 +567,7 @@ export function createDispatcher(deps) {
 		/** @param {{id: string, tool: string, args: any, scope: 'read'|'edit', connection?: unknown, malformed?: 'tool'|'args'}} frame */
 		handle(frame) {
 			const { id, tool } = frame;
-			const args = frame.args ?? {};
+			let args = frame.args ?? {};
 			// 107b-int-3 (claude:9): a refusal before the call runs leaves through the same look-only scrub as answer()
 			const early = (/** @type {any} */ a) => deps.send(answerFrame(id, frame.scope === 'edit' ? a : scrubLookOnly(a, otherIds())));
 			// the app this call belongs to, from its own frame: it travels with the call, never read later from shared state
@@ -599,6 +607,9 @@ export function createDispatcher(deps) {
 				early(fail('invalid_args', 'Invalid arguments for ' + tool + ' — nothing ran. ' + check.problems.join('; ') + helpHint(tool, bridge || own)));
 				return;
 			}
+			// 113 row 1: the call runs with "20" / "true" read as meant, and its answer names what was read
+			args = check.args;
+			const coerced = check.coerced;
 			// 104: files {list, read} only read (a look-only grant may call them)
 			if (frame.scope !== 'edit' && !READ_TOOLS.has(tool) && !personToolReads(tool, args)) {
 				early(fail('refused', 'This connection has read-only access (session:read), so ' + tool + ' was not run.'));
@@ -630,7 +641,7 @@ export function createDispatcher(deps) {
 										: sceneCall(id, tool, args, connection);
 			run.then(
 				// 107b-int-3 (claude:9): a look-only reply names nobody but the person, in any field
-				(a) => answer(id, a),
+				(a) => answer(id, withCoerced(a, coerced)),
 				(e) => answer(id, fail('failed', e instanceof Error ? e.message : String(e)))
 			);
 		},

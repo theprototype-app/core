@@ -98,7 +98,7 @@ export function schemaErrors(schema, value, path = 'args', errors = []) {
 	if (schema.type !== undefined) {
 		const types = Array.isArray(schema.type) ? schema.type : [schema.type];
 		if (!types.some((/** @type {string} */ t) => isType(value, t))) {
-			push('expected ' + types.join(' or ') + ', got ' + typeOf(value));
+			push('expected ' + types.join(' or ') + ', got ' + typeOf(value) + formHint(value, types));
 			return errors;
 		}
 	}
@@ -140,15 +140,134 @@ export function schemaErrors(schema, value, path = 'args', errors = []) {
 	return errors;
 }
 
+// 113 row 1 (owner, 4 Dec) — A CALL BUILT BY VOICE READS A NUMBER OR A SWITCH AS TEXT ("20", "true"): the listing leaves
+// a scalar field's type out (listingDiet), so a client may send what it heard as a string. Read in ONE place, for every
+// tool: an unambiguous number ("20", "20.5", "-3") where only a number fits, "true" / "false" where only a switch fits.
+// Nothing else is guessed: "yes", "1" / "0" for a switch, "20px", "1e3", " 20" stay errors that name the accepted form.
+// A string a field takes (or a field with no type) is never changed. Each reading is named in the answer's `coerced`.
+
+/** an unambiguous number written as text */
+const NUMBER_TEXT = /^-?\d+(?:\.\d+)?$/;
+
+/** the type names a schema accepts (its own type, or every anyOf / oneOf alternative's); null = anything @param {any} schema
+ * @returns {Set<string> | null} */
+function acceptedTypes(schema) {
+	if (!schema || typeof schema !== 'object') return null;
+	const alts = Array.isArray(schema.anyOf) ? schema.anyOf : Array.isArray(schema.oneOf) ? schema.oneOf : null;
+	if (alts && alts.length) {
+		/** @type {Set<string>} */
+		const all = new Set();
+		for (const s of alts) {
+			const t = acceptedTypes(s);
+			if (!t) return null;
+			t.forEach((x) => all.add(x));
+		}
+		return all;
+	}
+	if (schema.type === undefined) return null;
+	return new Set(Array.isArray(schema.type) ? schema.type : [schema.type]);
+}
+
+/** text read as the number or switch a field wants; undefined = left as it is @param {string} text @param {Set<string>} types */
+function readAs(text, types) {
+	if ((types.has('number') || types.has('integer')) && NUMBER_TEXT.test(text)) {
+		const n = Number(text);
+		if (Number.isFinite(n) && (types.has('number') || Number.isInteger(n))) return n;
+	}
+	if (types.has('boolean') && (text === 'true' || text === 'false')) return text === 'true';
+	return undefined;
+}
+
+/** the accepted form, named after a type error on a string @param {any} value @param {string[]} types */
+function formHint(value, types) {
+	if (typeof value !== 'string') return '';
+	const shown = JSON.stringify(value.length > 24 ? value.slice(0, 24) + '…' : value);
+	if (types.includes('number') || types.includes('integer')) return ' ' + shown + ': write the number alone, e.g. 20';
+	if (types.includes('boolean')) return ' ' + shown + ': write true or false, without quotes';
+	return '';
+}
+
+/** does `value` hold a string anywhere (anything coerceArgs could read or textProblems refuse)? PURE.
+ * @param {any} value @returns {boolean} */
+export function hasText(value) {
+	if (typeof value === 'string') return true;
+	if (Array.isArray(value)) return value.some(hasText);
+	if (value && typeof value === 'object') return Object.values(value).some(hasText);
+	return false;
+}
+
+/** only the problems of text where a number or a switch belongs ("yes", "20px"), each naming the accepted form: what an
+ * agent page (no schema check of its own) refuses, in the connector's words. PURE. @param {any} schema @param {any} value
+ * @returns {string[]} */
+export function textProblems(schema, value) {
+	return schemaErrors(schema, value).filter((p) => /: expected [^,]+, got string ".*": write /.test(p));
+}
+
 /**
- * The whole check for one relayed call: shape caps first (cheap, bounded), then the schema.
+ * `value` with every unambiguous number / switch text read as the schema wants it, and what was read (`coerced`, each
+ * `path: "20" -> 20`). The value passed in is never changed in place (a changed object or array is a copy). PURE.
+ * @param {any} schema @param {any} value @param {string} [path] @param {string[]} [coerced]
+ * @returns {{value: any, coerced: string[]}}
+ */
+export function coerceArgs(schema, value, path = '', coerced = []) {
+	return { value: coerceAt(schema, value, path, coerced), coerced };
+}
+
+/** @param {any} schema @param {any} value @param {string} path @param {string[]} coerced @returns {any} */
+function coerceAt(schema, value, path, coerced) {
+	if (!schema || typeof schema !== 'object') return value;
+	if (typeof value === 'string') {
+		const types = acceptedTypes(schema);
+		if (!types) return value;
+		// a field that also takes text keeps a string it takes ("dock"); one it refuses ("12" for [dock, left] or a number) is read
+		if (types.has('string') && !schemaErrors(schema, value).length) return value;
+		const read = readAs(value, types);
+		if (read === undefined || (types.has('string') && schemaErrors(schema, read).length)) return value;
+		coerced.push((path || 'args') + ': ' + JSON.stringify(value) + ' -> ' + JSON.stringify(read));
+		return read;
+	}
+	if (Array.isArray(value)) {
+		if (!schema.items || typeof schema.items !== 'object' || Array.isArray(schema.items)) return value;
+		let out = value;
+		value.forEach((v, i) => {
+			const next = coerceAt(schema.items, v, path + '[' + i + ']', coerced);
+			if (next !== v) {
+				if (out === value) out = value.slice();
+				out[i] = next;
+			}
+		});
+		return out;
+	}
+	if (typeOf(value) === 'object') {
+		const props = schema.properties && typeof schema.properties === 'object' ? schema.properties : {};
+		const extra = schema.additionalProperties && typeof schema.additionalProperties === 'object' ? schema.additionalProperties : null;
+		let out = value;
+		for (const k of Object.keys(value)) {
+			const sub = Object.prototype.hasOwnProperty.call(props, k) ? props[k] : extra;
+			if (!sub) continue;
+			const next = coerceAt(sub, value[k], path ? path + '.' + k : k, coerced);
+			if (next !== value[k]) {
+				if (out === value) out = { ...value };
+				out[k] = next;
+			}
+		}
+		return out;
+	}
+	return value;
+}
+
+/**
+ * The whole check for one relayed call: shape caps first (cheap, bounded), then 113's reading of number / switch text,
+ * then the schema. `args` = what the tool runs with; `coerced` = what was read (empty = nothing).
  * @param {any} schema the tool's `parameters` (absent = an empty object schema)
  * @param {any} args
- * @returns {{ok: true} | {ok: false, problems: string[]}}
+ * @returns {{ok: true, args: any, coerced: string[]} | {ok: false, problems: string[]}}
  */
 export function validateArgs(schema, args) {
 	const shape = shapeProblem(args);
 	if (shape) return { ok: false, problems: ['args: ' + shape] };
-	const problems = schemaErrors(schema && typeof schema === 'object' ? schema : { type: 'object' }, args);
-	return problems.length ? { ok: false, problems } : { ok: true };
+	const s = schema && typeof schema === 'object' ? schema : { type: 'object' };
+	const { value, coerced } = coerceArgs(s, args);
+	const problems = schemaErrors(s, value);
+	return problems.length ? { ok: false, problems } : { ok: true, args: value, coerced };
 }

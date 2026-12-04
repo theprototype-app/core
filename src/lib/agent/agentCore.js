@@ -15,6 +15,7 @@
 import { TP_AGENT_VERSION } from './contract.js';
 import { DATA_NOTE } from '../connector/peopleCore.js';
 import { AGENT_OFFER_KINDS, PERSON_ONLY_OFFER } from './offerKinds.js';
+import { coerceArgs, textProblems, hasText } from '../connector/argsSchema.js'; // 113 row 1: one reading for every tool
 
 /** Tools that change nothing in the shared scene, so a viewer may run them. */
 export const READ_ONLY_TOOLS = new Set(['list_scene', 'describe_node_types', 'what_can_you_do', 'list_materials', 'get_material', 'describe_shader_nodes', 'get_post', 'list_hud', 'get_environment', 'search_assets', 'inspect_runtime', 'validate_scene', 'logs', 'probe', 'list_sequences', 'list_clips', 'uv_islands', 'check_shapes', 'shader_glsl']);
@@ -507,7 +508,18 @@ export function createAgentCore(deps) {
 		systemPrompt: () => deps.systemPrompt(),
 		/** @param {string} name @param {any} [args] @param {AgentCall} [call] this call's own context (its app), kept for its whole run */
 		exec(name, args, call) {
-			const job = queue.then(() => run(name, args, call));
+			// 113 row 1: a call from the agent package reaches the page with no schema check of its own; "20" / "true"
+			// are read here exactly as the connector's check reads them (argsSchema.js), and the answer names them
+			// ("yes" for a switch, "20px" for a number are refused with the accepted form, as the connector refuses them)
+			/** @type {string[]} */
+			let coerced = [];
+			const schema = hasText(args) ? tools().find((t) => toolName(t) === String(name ?? ''))?.function?.parameters : null;
+			if (schema) {
+				({ value: args, coerced } = coerceArgs(schema, args));
+				const wrong = textProblems(schema, args);
+				if (wrong.length) return Promise.resolve({ error: 'Invalid arguments for ' + String(name) + ' — nothing ran. ' + wrong.join('; ') });
+			}
+			const job = queue.then(() => run(name, args, call)).then((r) => (coerced.length && r && typeof r === 'object' && !Array.isArray(r) ? { ...r, coerced } : r));
 			queue = job.catch(() => {});
 			return job;
 		},

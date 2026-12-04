@@ -125,14 +125,19 @@ h.run(async () => {
 			await touch('touchEnd');
 			await page.waitForTimeout(450);
 		};
-		/** press, travel, sample mid-drag, let go @param {{x:number,y:number}} from */
-		const drag = async (from, dx, dy, sample) => {
+		/** press, travel, sample mid-drag, let go @param {{x:number,y:number}} from
+		 * @param {string} [waitLine] deps-2026-12 (#826): sample only once the drag has started, i.e. this selector is
+		 * on the page (up to 3 s), never at a fixed moment after the press (the first sample was early on slow frames);
+		 * `out.started` says whether it came */
+		const drag = async (from, dx, dy, sample, waitLine) => {
+			/** @type {any[] & {started?: boolean}} */
 			const out = [];
 			await touch('touchStart', from.x, from.y);
 			await page.waitForTimeout(80);
 			for (let i = 1; i <= 16; i++) {
 				await touch('touchMove', from.x + (dx * i) / 16, from.y + (dy * i) / 16);
 				await page.waitForTimeout(40);
+				if (waitLine && i === 4) out.started = await page.waitForSelector(waitLine, { timeout: 3000 }).then(() => true, () => false);
 				if (sample && i % 4 === 0) out.push(await sample());
 			}
 			await touch('touchEnd');
@@ -251,8 +256,10 @@ h.run(async () => {
 		const mv = await buttonOf(page, 'translate');
 		const climb = part === 'phone' ? -330 : -420;
 		const seen = mv
-			? await drag(mv, 0, climb, async () => ({ line: await rectOf(page, '#modal-transform-line'), box: await boxOnScreen(page, box1), cs: await chipsState(page) }))
+			? await drag(mv, 0, climb, async () => ({ line: await rectOf(page, '#modal-transform-line'), box: await boxOnScreen(page, box1), cs: await chipsState(page) }), '#modal-transform-line')
 			: [];
+		// the guard: a drag whose readout never came in 3 s fails rows 6 and 7 with that reason (never a vacuous pass)
+		const started = /** @type {any} */ (seen).started === true;
 		const after = await state(page, box1);
 		const dy = after.p[1] - before.p[1];
 		// the climb can carry the box off the screen (no gizmo there, no pill): undo it, then look for the pill
@@ -268,8 +275,9 @@ h.run(async () => {
 			if (!back) await page.waitForTimeout(100);
 		}
 		const endBox = await boxOnScreen(page, box1);
-		h.check(!!mv && hidden && back, `${L}.6 the pill stands down for the drag and comes back at release (${JSON.stringify({ hidden, back, n: seen.length, endBox: endBox && [Math.round(endBox.left), Math.round(endBox.top)] })})`);
-		h.check(!!mv && atDock, `${L}.7 (a) the readout takes the pill's dock for the drag (${JSON.stringify(seen.map((s) => s.line && Math.round(s.line.top)))} vs pill top ${Math.round(pill?.top ?? -1)})`);
+		const noStart = started ? '' : '; the drag readout never appeared within 3 s';
+		h.check(!!mv && started && hidden && back, `${L}.6 the pill stands down for the drag and comes back at release (${JSON.stringify({ started, hidden, back, n: seen.length, endBox: endBox && [Math.round(endBox.left), Math.round(endBox.top)] })}${noStart})`);
+		h.check(!!mv && started && atDock, `${L}.7 (a) the readout takes the pill's dock for the drag (${JSON.stringify(seen.map((s) => s.line && Math.round(s.line.top)))} vs pill top ${Math.round(pill?.top ?? -1)}${noStart})`);
 		h.check(!!mv && Math.abs(after.p[0] - before.p[0]) < 1e-3 && Math.abs(after.p[2] - before.p[2]) < 1e-3 && (part !== 'phone' || dy >= 3.5) && underLine === 0, `${L}.8 (a) a Y climb of ${dy.toFixed(2)} m never puts the box under the readout (${underLine} of ${seen.length} samples; d ${fmt(after.p.map((v, i) => v - before.p[i]))})`);
 
 		if (part === 'fold') {

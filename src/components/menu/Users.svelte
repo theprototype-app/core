@@ -5,7 +5,7 @@
 	import PeerAvatar from '../ui/PeerAvatar.svelte'; // 78 PL33: one avatar everywhere
 	import { roving, SEG_ROW } from '$lib/keyboardNav'; // 53 A3: the top-right group is one tab stop; mac-keyboard-path-2: the Peers view pair too
 	import * as THREE from 'three';
-	import { onMount, untrack } from 'svelte';
+	import { onMount, untrack, tick } from 'svelte';
 	import { fade } from 'svelte/transition';
 	import { motionMs } from '$lib/motion'; // 53 A5: instant under reduced motion
 	import { sineIn } from 'svelte/easing';
@@ -31,6 +31,7 @@
 		connectDocked,
 		connectBarHeight,
 		peersPanelOpen,
+		peerListFocus,
 		showToast
 	} from '../../stores/appStore.js';
 	import WindowChrome from '../ui/WindowChrome.svelte';
@@ -170,6 +171,29 @@
 	$effect(() => {
 		if (!$peersPanelOpen) cardFor = null;
 	});
+	// 1.92.1 C (owner, 4 Dec): an agent icon on the Connect bar opens THIS list with that agent's row picked out (and
+	// scrolled to); its +N opens it at the Agents section. The pick lasts while the list is open.
+	let focusId: string | null = $state(null);
+	$effect(() => {
+		if (!$peersPanelOpen) focusId = null;
+	});
+	$effect(() => {
+		const f = $peerListFocus;
+		if (!f) return;
+		untrack(() => {
+			peerListFocus.set(null);
+			cardFor = null;
+			peersView === 'rooms' && f.section === 'agents' && setPeersView('flat');
+			focusId = f.id ?? null;
+		});
+		tick().then(() => {
+			const sel = f.id ? '#peers-popover .peers-row[data-peer-id="' + CSS.escape(f.id) + '"]' : '#peers-agents';
+			document.querySelector(sel)?.scrollIntoView({ block: 'nearest' });
+		});
+	});
+	/** the flat list: you and the people, then the agents under their own head */
+	const flatPeople = $derived(($userdata as any[]).filter((u, i) => i === 0 || kindOfRow(u) !== 'agent'));
+	const flatAgents = $derived(($userdata as any[]).filter((u, i) => i > 0 && kindOfRow(u) === 'agent'));
 	$effect(() => {
 		if (cardFor && !($userdata as any[]).some((u) => u[0] === cardFor!.peerId)) cardFor = null;
 	});
@@ -1085,6 +1109,8 @@
 			? 'bg-accent-soft'
 			: 'hover:bg-surface-hover'}"
 		class:peers-row-hidden={!self && $hiddenPeers.includes(user[0])}
+		class:peers-row-focus={focusId === user[0]}
+		data-focus={focusId === user[0] ? 'true' : null}
 		data-peer-id={user[0]}
 		role="group"
 		tabindex="0"
@@ -1315,7 +1341,22 @@
 	 "where is everyone" matters, and a popover that only exists once somebody is
 	 already in your mesh could never show you the people who are not. -->
 {#if trShown('peers') && (($userdata && $userdata.length > 1 && $peers && $peers.openedPeers?.size > 0) || crossRooms.length > 0 || inviteRows.length > 0 || $blockedPeers.length > 0 || $olderPeers.length > 0)}
-	<div class="relative" style:order={trOrder('peers')}>
+	<div class="relative flex items-center gap-1" style:order={trOrder('peers')}>
+		{#if flatAgents.length}
+			<!-- 1.92.1 B/C: the agents sign stays on the toolbar whatever the Connect bar does (pinned, floating,
+			     compact); a press opens the list at its Agents section -->
+			<button
+				type="button"
+				id="peers-agents-trigger"
+				class="hud-cell hud-tr-agents"
+				title={'Agents (' + flatAgents.length + ')'}
+				aria-label={'Agents (' + flatAgents.length + ')'}
+				onclick={() => {
+					peerListFocus.set({ section: 'agents', at: Date.now() });
+					peersPanelOpen.set(true);
+				}}><Icon name="bot" size={18} aria-hidden="true" /><span class="hud-tr-count">{flatAgents.length}</span></button
+			>
+		{/if}
 		<!-- compact trigger: a few stacked avatars + the peer count -->
 		<button
 			id="peers-trigger"
@@ -1434,9 +1475,19 @@
 						{/each}
 					{/each}
 				{:else}
-					{#each $userdata as user, i (user[0])}
+					{#each flatPeople as user, i (user[0])}
 						{@render peerRow(user, i === 0, true)}
 					{/each}
+					{#if flatAgents.length}
+						<!-- 1.92.1 C: the agents, grouped (the Connect bar's +N lands here) -->
+						<div class="peers-room-head" id="peers-agents">
+							<span class="truncate">Agents</span>
+							<span class="peers-room-count">({flatAgents.length})</span>
+						</div>
+						{#each flatAgents as user (user[0])}
+							{@render peerRow(user, false, true)}
+						{/each}
+					{/if}
 				{/if}
 				</div>
 				<!-- 55 A4: ACTIVE INVITES — each one revocable, all at once too. A revoke stops new uses at
@@ -1861,6 +1912,9 @@
 	/* uir-people: the Person card takes the list's place — as tall as a short screen allows, then it scrolls */
 	.peers-card-body { padding: 0; max-height: min(70vh, 560px); overflow-y: auto; width: min(380px, calc(100vw - 24px)); }
 	.peers-row { cursor: pointer; }
+	.hud-tr-agents { display: inline-flex; align-items: center; gap: 4px; color: var(--ink-good); }
+	/* 1.92.1 C: the row an agent icon on the Connect bar asked for */
+	.peers-row.peers-row-focus { background: var(--accent-soft); box-shadow: inset 3px 0 0 var(--accent); }
 	.peer-presence { display: inline-flex; flex: 0 0 auto; }
 	.peer-presence[data-presence='available'] { color: var(--ink-good); }
 	.peer-presence[data-presence='busy'] { color: var(--ink-bad); }

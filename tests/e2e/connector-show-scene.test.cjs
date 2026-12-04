@@ -4,7 +4,7 @@
 //        3. camera: Always is stored on this device; frame moves the view; a second move inside 2 s waits;
 //           refused in a headset, while the person types, while they play
 //        4. code: opens a file at a line with lines 2..3 selected; find selects the match
-//        5. No: refused for the rest of the page; rule 7's 6 a minute
+//        5. No: refused for the rest of the page; rule 7's pace (113: Normal, a close is free)
 //   scene 6. list: the scenes + which is open + unsaved
 //         7. unsaved + nothing said -> the person's dialog; Cancel = nothing changed (counterfactual for the guard)
 //         8. unsaved: "save" -> no dialog, saved through the normal save path, opened; the connector still answers,
@@ -140,12 +140,16 @@ h.run(async () => {
 	await page.evaluate(() => window.__tp.test.v1.showGrants.setAlways('panel', true, 'Claude'));
 	let paced = 0;
 	let lastPaced;
-	for (let i = 0; i < 7; i++) {
-		const r = await call('show', { action: 'panel', name: 'Objects', state: i % 2 ? 'close' : 'open' });
+	// 113-show-pace: Normal (the default preset) = 8 back to back, then one per 10 s; a close is free (never counted)
+	for (let i = 0; i < 12 && !paced; i++) {
+		const r = await call('show', { action: 'panel', name: 'Objects', state: 'open' });
 		lastPaced = r;
-		if (r?.type === 'error' && /6 a minute/.test(r.error?.message ?? '')) paced = i + 1;
+		if (r?.type === 'error' && /paced \(normal/.test(r.error?.message ?? '')) paced = i + 1;
+		if (i === 0) h.check(r?.result?.pace === 'normal' && r.result.remaining === 7 && r.result.retryAfterMs === 0, `113: every show answer carries remaining, retryAfterMs, pace (${short(r)})`);
 	}
-	h.check(paced === 7, `rule 7: the 7th call in a minute waits (${paced}${paced ? '' : ', last: ' + short(lastPaced)})`);
+	h.check(paced === 9, `rule 7 (113 Normal): 8 back to back, the 9th waits (${paced}${paced ? '' : ', last: ' + short(lastPaced)})`);
+	const freeClose = await call('show', { action: 'panel', name: 'Objects', state: 'close' });
+	h.check(freeClose?.type !== 'error' && freeClose?.result?.remaining === 0, `113: a close is free while paced (${short(freeClose)})`);
 	await page.evaluate(() => window.__tp.test.v1.showGrants.setAlways('panel', false, 'Claude'));
 
 	// ---- 6 ----------------------------------------------------------------------------------------------------

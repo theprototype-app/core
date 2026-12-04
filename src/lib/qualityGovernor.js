@@ -15,13 +15,14 @@ import {
 	sceneMetrics,
 	isHeavy,
 	qualityBaseline,
-	setPhoneDevice
+	setPhoneDevice,
+	displayRefreshHz
 } from './sceneBudget';
 import { renderPaused } from './overloadGuard';
 import { sceneBatchOpen } from '../stores/sceneStore';
 import { loading as sceneLoading } from './sceneLoader';
 import { safeStorage } from './safeStorage';
-import { xrThresholds, XR_START_LEVEL, XR_FRAMEBUFFER_SCALE, PHONE_START_LEVEL, isPhoneLike, phoneThresholds, measureRefreshHz } from './qualityGovernorCore';
+import { xrThresholds, XR_START_LEVEL, XR_FRAMEBUFFER_SCALE, PHONE_START_LEVEL, isPhoneLike, phoneThresholds } from './qualityGovernorCore';
 import { globalRenderer } from '../stores/sceneStore';
 import { lodBias } from './lod';
 import { lodBiasFor } from './lodCore';
@@ -102,13 +103,11 @@ let lastReason = '';
 let wasLoading = false;
 /** 33 G1: this device is a phone (decided once at load, see the bottom of the file) */
 let phone = false;
-/** 36 G1: the phone's measured refresh rate (null until enough frames) and the recent frame
- * intervals it is measured from (a ring, newest last) */
+/** 36 G1: the refresh rate the phone's thresholds were last set from (null until enough frames).
+ * 1.92.1 (1): read from sceneBudget.displayRefreshHz, the one reading; no ring of its own */
 /** @type {number | null} */
 let phoneHz = null;
-/** @type {number[]} */
-const recentFrameMs = [];
-const REFRESH_SAMPLE = 180;
+let phoneFramesSeen = 0;
 
 function now() {
 	return typeof performance !== 'undefined' ? performance.now() : Date.now();
@@ -203,19 +202,18 @@ export function noteFrameForQuality(ms) {
 		if (get(qualityState).held) qualityState.update((s) => ({ ...s, held: false }));
 	}
 	governor.noteFrame(ms, t);
-	if (phone) notePhoneFrame(ms);
+	if (phone) notePhoneFrame();
 	if (t - lastDecideAt < DECIDE_EVERY_MS) return;
 	lastDecideAt = t;
 	decideNow(t);
 }
 
 /** 36 G1: a phone judges itself against its own refresh rate, re-measured as it runs (an LTPO
- * panel moves between 60, 90 and 120 Hz) @param {number} ms */
-function notePhoneFrame(ms) {
-	recentFrameMs.push(ms);
-	if (recentFrameMs.length > REFRESH_SAMPLE) recentFrameMs.shift();
-	if (xr.active || recentFrameMs.length % 30 !== 0) return;
-	const hz = measureRefreshHz(recentFrameMs);
+ * panel moves between 60, 90 and 120 Hz). 1.92.1 (1): the rate is sceneBudget's one reading, so the
+ * budget, status and ui state name the same number */
+function notePhoneFrame() {
+	if (xr.active || ++phoneFramesSeen % 30 !== 0) return;
+	const hz = displayRefreshHz();
 	if (hz !== null && hz !== phoneHz) {
 		phoneHz = hz;
 		governor.setThresholds(phoneThresholds(hz));

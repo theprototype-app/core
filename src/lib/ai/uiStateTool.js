@@ -77,11 +77,13 @@ async function deviceView() {
 	const ua = typeof navigator !== 'undefined' ? String(navigator.userAgent || '') : '';
 	const quest = /OculusBrowser|Quest/i.test(ua);
 	const kind = quest ? 'quest' : phone ? 'phone' : 'desktop';
+	const hz = (await import('$lib/sceneBudget.js')).displayRefreshHz();
 	return {
 		kind,
 		name: TARGET_WORDS[kind] ?? kind,
 		inHeadset: headset,
-		...(phone && q.phoneRefreshHz?.() ? { refreshHz: q.phoneRefreshHz() } : {})
+		// 1.92.1 (1): the one refresh reading (status sceneBudget.vsync names the same), on every device
+		...(hz ? { refreshHz: hz } : {})
 	};
 }
 

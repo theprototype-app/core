@@ -12,7 +12,7 @@
 //              play: true afterwards goes on from there
 //
 // Everything goes through `show`, so show's rules hold unchanged: the first-use question, Always / This time /
-// No per app, 6 calls a minute, a Back line for each change, never in Play, not while they type or drag, not
+// No per app, show's pace (113: per tab, Settings ▸ AI), a Back line for each change, never in Play, not while they type or drag, not
 // while they record or film. Playing a sequence for EVERYONE stays the game's (autoplay, a Play Sequence node).
 
 import { get } from 'svelte/store';

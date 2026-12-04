@@ -81,7 +81,7 @@ export function bridgeTools(engine = 'browser') {
 			inputSchema: {
 				type: 'object',
 				// 113 row 4: an agent's own name (peer id fixed, <= 5 a session) and its task line
-				properties: { name: { type: 'string', description: 'rename yourself (1-32)' }, task: { type: 'string', description: 'what you do now (<= 80)' } }
+				properties: { name: { type: 'string', description: 'your display label (1-32; never an address)' }, task: { type: 'string', description: 'what you do now (<= 80)' } }
 			}
 		}
 	];

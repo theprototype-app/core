@@ -593,7 +593,8 @@ export function createTpAgent(extra = {}) {
 				if (!isAgentPeer(id)) return { id, name: nameOf(id), ...ctx(id) };
 				const st = /** @type {any} */ (Object.entries(chat.agents).find(([k]) => k.toLowerCase() === id.toLowerCase())?.[1]);
 				/** @type {any} */
-				const row = { id, kind: 'agent', name: agentNameOf(rows, chat, id) };
+				// owner rule (4 Dec): the id is the address and the identity; the label is display only
+				const row = { id, kind: 'agent', label: agentNameOf(rows, chat, id) };
 				if (st?.task) row.task = st.task;
 				if (st?.status) row.status = st.status;
 				if (st?.tools?.length) row.tools = st.tools;

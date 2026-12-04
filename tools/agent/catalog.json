@@ -9863,7 +9863,7 @@
 				"properties": {
 					"name": {
 						"type": "string",
-						"description": "rename yourself (1-32)"
+						"description": "your display label (1-32; never an address)"
 					},
 					"task": {
 						"type": "string",
@@ -15340,7 +15340,7 @@
 					"type": "object",
 					"properties": {
 						"name": {
-							"description": "rename yourself (1-32)"
+							"description": "your display label (1-32; never an address)"
 						},
 						"task": {
 							"description": "what you do now (<= 80)"

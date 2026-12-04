@@ -56,16 +56,17 @@ describe('113 row 1: an agent asks another agent', () => {
 		expect(b.inbox.state().queued).toBe(0);
 	});
 
-	it('to: a name resolves to its id; an ambiguous name errors with the ids; an unknown one errors', () => {
+	it('owner rule (4 Dec): to is a PEER ID or "agents"; a name or label never routes, even a unique one', () => {
 		const a = fake('agent1');
-		expect(a.inbox.reply({ to: 'voice', text: 'hi' }).ok).toBe(true);
+		expect(a.inbox.reply({ to: 'AGENT2', text: 'hi' }).ok).toBe(true);
 		expect(a.sent.filter((m) => m.text).at(-1).to).toBe('agent2');
-		a.roster.push({ id: 'agent9', name: ' VOICE ', kind: 'agent' });
-		const amb = a.inbox.reply({ to: 'Voice', text: 'hi' });
-		expect(amb.ok).toBe(false);
-		expect(amb.error).toMatch(/agent2/);
-		expect(amb.error).toMatch(/agent9/);
-		expect(a.inbox.reply({ to: 'Nobody', text: 'hi' }).ok).toBe(false);
+		const byName = a.inbox.reply({ to: 'Voice', text: 'hi' });
+		expect(byName.ok).toBe(false);
+		expect(byName.error).toMatch(/peer id/);
+		a.inbox.setIdentity({ name: 'agent3' }); // a label that looks like another peer's id stays a label
+		expect(a.inbox.reply({ to: 'Helper', text: 'hi' }).ok).toBe(false);
+		expect(a.inbox.ask({ to: 'Voice', question: 'q?', options: ['a'] }).ok).toBe(false);
+		expect(a.inbox.reply({ to: 'nobody-here', text: 'hi' }).ok).toBe(false);
 	});
 
 	it('to: "agents" reaches every agent peer and no person', async () => {

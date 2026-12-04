@@ -42,7 +42,7 @@ check('messageContent without a spool: no path, still the block', !JSON.parse(me
 // 113 row 1: another agent's message arrives as from {kind: agent, id, name} with the note
 {
 	const m = JSON.parse(messageContent({ id: 'm2', chatId: 'c', from: 'agent1', name: 'Roofer', fromKind: 'agent', text: 'hi' }, null)[0].text);
-	check('113 messageContent: an agent sender is {kind, id, name} + the note', m.from.kind === 'agent' && m.from.id === 'agent1' && m.from.name === 'Roofer' && /person's words win/.test(m.note) && m.fromKind === undefined);
+	check('113 messageContent: an agent sender is {kind, id, label} + the note', m.from.kind === 'agent' && m.from.id === 'agent1' && m.from.label === 'Roofer' && m.from.name === undefined && /person's words win/.test(m.note) && m.fromKind === undefined);
 }
 spool.cleanup();
 check('spool: cleanup removes everything', !existsSync(root));

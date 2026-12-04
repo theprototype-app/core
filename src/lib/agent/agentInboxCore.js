@@ -509,8 +509,9 @@ export function createInbox(deps) {
 	}
 
 	/**
-	 * 113: `to` as the model wrote it → a peer: an id, a name (case and space folded), or "agents".
-	 * Without a peer list (an older wiring) any `to` is an id, as before.
+	 * 113: `to` → a peer: its PEER ID, or "agents". Owner rule (4 Dec): agents are addressed and authorised by
+	 * peer id / key, never by name — a name is a display label, never a routing key. Without a peer list (an
+	 * older wiring) any `to` is an id, as before.
 	 * @param {string} to @returns {{id?: string, agent?: boolean, error?: string}}
 	 */
 	function resolveTo(to) {
@@ -521,11 +522,7 @@ export function createInbox(deps) {
 		const list = deps.peerList();
 		const byId = list.find((p) => String(p.id).toLowerCase() === low);
 		if (byId) return { id: low, agent: byId.kind === 'agent' };
-		const f = low.replace(/\s+/g, '');
-		const named = f ? list.filter((p) => String(p.name ?? '').toLowerCase().replace(/\s+/g, '') === f) : [];
-		if (named.length === 1) return { id: String(named[0].id).toLowerCase(), agent: named[0].kind === 'agent' };
-		if (named.length > 1) return { error: '"' + word + '" names ' + named.length + ' peers (' + named.map((p) => p.id).join(', ') + '): pass the id' };
-		return { error: 'no peer here is called "' + word + '" (status.peers lists them)' };
+		return { error: 'no peer with id "' + word + '" here: pass a peer id from status.peers (a name is only a label), or "agents"' };
 	}
 
 	/**
@@ -558,8 +555,8 @@ export function createInbox(deps) {
 	}
 
 	/**
-	 * 113 row 4: this agent's own name and task line (status {name, task}). Own name only — the peer id never
-	 * changes; at most `max` renames a session; the rule is agentChatCore's checkAgentName (deps.checkName).
+	 * 113 row 4: this agent's own LABEL and task line (status {name, task}). Own label only — the peer id never
+	 * changes and stays the only address and identity (a label routes nothing and grants nothing); at most `max` renames a session; the rule is agentChatCore's checkAgentName (deps.checkName).
 	 * @param {{name?: any, task?: any}} o @param {{max?: number, taskMax?: number}} [lim]
 	 */
 	function setIdentity(o = {}, lim = {}) {

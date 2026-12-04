@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { createInbox, AGENT_RATE_MAX } from '../../src/lib/agent/agentInboxCore.js';
+import { createInbox, AGENT_RATE_MAX, arrivalEvent } from '../../src/lib/agent/agentInboxCore.js';
+import { fileStamp, fileEvent } from '../../src/lib/ai/filesCore.js';
 import { checkAgentName, foldName, applyAgentChat, emptyState, RENAMES_MAX, TASK_MAX } from '../../src/lib/agentChatCore.js';
 
 // 113 agents-inbox: agents talk to each other through the inbox (row 1), and an agent names itself and
@@ -174,5 +175,34 @@ describe('113 row 4: rename + task line', () => {
 		s = applyAgentChat(s, 'agent1', { type: 'agentchat', from: 'agent1', status: 'listening', name: 'Owner', task: 'x'.repeat(200) }, 2);
 		expect(s.agents.agent1.name).toBe('Roofer');
 		expect(s.agents.agent1.task.length).toBeLessThanOrEqual(TASK_MAX);
+	});
+});
+
+describe('113 row 2: watch inbox | file (the page half)', () => {
+	it('an arrival becomes one watch line; it is only a notice: the queue keeps the message', async () => {
+		const b = fake('agent2');
+		/** @type {any[]} */ const lines = [];
+		b.inbox.onArrive((/** @type {any} */ m) => lines.push(arrivalEvent(m)));
+		b.inbox.receive('agent1', { type: 'agentchat', id: 'x1', chatId: 'c1', from: 'agent1', to: 'agent2', text: 'roof is done', name: 'Roofer' });
+		b.inbox.receive('host1', { type: 'agentchat', id: 'x2', chatId: 'c1', from: 'host1', to: 'agent2', text: 'thanks' });
+		expect(lines[0]).toMatchObject({ event: 'message', id: 'x1', from: { kind: 'agent', id: 'agent1', label: 'Roofer' }, text: 'roof is done', take: 'wait_for_message' });
+		expect(lines[1]).toMatchObject({ event: 'message', id: 'x2', from: { kind: 'person', id: 'host1' } });
+		expect(b.inbox.state().queued).toBe(2);
+		expect((await b.inbox.next(10))?.id).toBe('x1');
+	});
+
+	it('a Library file: created, changed (a new hash), deleted; a rename to the same bytes elsewhere is a delete here', () => {
+		const folders = [{ id: 'f1', name: 'Notes', parentId: null }];
+		const v1 = [{ id: 'i1', name: 'plan.md', folderId: 'f1', hash: 'h1', size: 5 }];
+		const v2 = [{ id: 'i1', name: 'plan.md', folderId: 'f1', hash: 'h2', size: 9 }];
+		const none = fileStamp('Notes/plan.md', folders, []);
+		const s1 = fileStamp('Notes/plan.md', folders, v1);
+		const s2 = fileStamp('Notes/plan.md', folders, v2);
+		expect(none).toBeNull();
+		expect(fileEvent('Notes/plan.md', none, s1)).toEqual({ event: 'file', change: 'created', path: 'Notes/plan.md', size: 5 });
+		expect(fileEvent('Notes/plan.md', s1, s1)).toBeNull();
+		expect(fileEvent('Notes/plan.md', s1, s2)).toEqual({ event: 'file', change: 'changed', path: 'Notes/plan.md', size: 9 });
+		expect(fileEvent('Notes/plan.md', s2, null)).toEqual({ event: 'file', change: 'deleted', path: 'Notes/plan.md' });
+		expect(JSON.stringify(fileEvent('Notes/plan.md', s1, s2))).not.toMatch(/text/);
 	});
 });

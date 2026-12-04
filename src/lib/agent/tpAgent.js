@@ -14,7 +14,7 @@ import { IMPORT_MODEL_TOOL } from '$lib/ai/importModel.js'; // 56 C9
 import { IMPORT_SHAPE_TOOL } from '$lib/ai/importShape.js'; // diorama2 item 9
 import { UPLOAD_ASSET_TOOL } from '$lib/ai/uploadAsset.js'; // diorama2 items 16 + 24
 import { IMPORT_FILE_TOOL } from '$lib/ai/importFile.js'; // 66 S4b
-import { PERSON_AI_TOOLS, runPersonTool, personToolEdits } from '$lib/ai/personTools.js'; // 104 C1-C3; 107b F1: personToolEdits
+import { PERSON_AI_TOOLS, runPersonTool, personToolEdits, watchLibraryFile } from '$lib/ai/personTools.js'; // 104 C1-C3; 107b F1: personToolEdits
 import { physicsToolsEnabled, forcePhysicsTools } from '$lib/ai/flowTools.js';
 import { meshGenReady } from '$lib/ai/meshProviders.js';
 import { behaviourHost } from '$lib/ai/aiExtensions.js';
@@ -27,7 +27,7 @@ import { takeScreenshot, lastShot, shotAnswer } from './screenshot.js';
 import { referencePicture, referenceShotGate, wantsReferencePicture } from '$lib/ai/referenceTools.js'; // 110 row 1: a reference image's picture, behind its gate
 import { uvPicture } from '$lib/ai/lookTools.js'; // 108 V1: screenshot view uv (already in this graph through tools.js)
 import { lastChange } from '$lib/ai/changedProbe.js'; // 110: screenshot compare "undo" (already in this graph through tools.js)
-import { agentInbox, setAgentToolNames } from './agentInbox.js';
+import { agentInbox, setAgentToolNames, arrivalEvent } from './agentInbox.js';
 import { agentChatState, agentNameOf } from '../agentChat.js';
 import { RENAMES_MAX, TASK_MAX } from '../agentChatCore.js';
 import { beginHistoryBatch, endHistoryBatch, undoStack } from '$lib/history';
@@ -855,6 +855,8 @@ export function installTpAgent(extra) {
 	startFollow(core);
 	startHostWatch(core);
 	const inbox = agentInbox();
+	/** 113 row 2: the bridge's watches on this page, by id → stop @type {Map<string, () => void>} */
+	const watches = new Map();
 	// 113 row 3: the tools this agent has, in its status row (people and other agents read them)
 	setAgentToolNames(() => core.agent.tools().map((/** @type {any} */ t) => String(t?.function?.name ?? t?.name ?? '')).filter(Boolean));
 	w.tpAgent = Object.freeze({
@@ -869,8 +871,20 @@ export function installTpAgent(extra) {
 		thread: (/** @type {any} */ o) => inbox.thread(o),
 		// 113 row 4: status {name, task} — own name only, the peer id fixed
 		identity: (/** @type {any} */ o) => inbox.setIdentity(o, { max: RENAMES_MAX, taskMax: TASK_MAX }),
-		// 113 row 2: `theprototype watch inbox` — the bridge hears each arrival (never consumes it)
+		// 113 row 2: `theprototype-agent watch inbox | file <path>` — the bridge hears each event; an arrival is never
+		// consumed (wait_for_message takes it), a file event never carries the text (files read has it)
 		onArrive: (/** @type {(m: any) => void} */ fn) => inbox.onArrive(fn),
+		watch: async (/** @type {string} */ id, /** @type {string} */ kind, /** @type {string} */ path, /** @type {(ev: any) => void} */ emit) => {
+			watches.get(id)?.();
+			if (kind === 'inbox') watches.set(id, inbox.onArrive((m) => emit(arrivalEvent(m))));
+			else if (kind === 'file' && typeof path === 'string' && path.trim()) watches.set(id, await watchLibraryFile(path.trim(), emit));
+			else return { error: 'watch inbox, or watch file <a Library path>' };
+			return { ok: true };
+		},
+		unwatch: (/** @type {string} */ id) => {
+			watches.get(id)?.();
+			return watches.delete(id);
+		},
 		status: () => ({ ...core.agent.status(), chat: inbox.state() })
 	});
 	return w.tpAgent;

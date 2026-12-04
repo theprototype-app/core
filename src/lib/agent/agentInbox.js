@@ -6,6 +6,7 @@
 
 import { get } from 'svelte/store';
 import { createInbox, HEARTBEAT_MS } from './agentInboxCore.js';
+export { arrivalEvent } from './agentInboxCore.js';
 import { peers, userdata } from '../../stores/appStore.js';
 import { sessionHost } from '$lib/connectionState';
 import { knownRoleOf, rolesInfo } from '$lib/cloudHooks';

@@ -362,6 +362,12 @@ const byOf = (opts) => (opts?.by && opts.by !== 'AI assistant' ? (opts.by === 'A
  * identity (a connector call's connection; absent = this tab's assistant): the questions it asks are its own
  * @returns {Promise<any>}
  */
+/** 113 row 2: watch a Library file (rides the files chunk) @param {string} path @param {(ev: any) => void} emit */
+export async function watchLibraryFile(path, emit) {
+	const { watchLibraryFile: watch } = await import('./filesTool.js');
+	return watch(path, emit);
+}
+
 export async function runPersonTool(name, args, opts) {
 	const foreign = await (await import('./personAsk.js')).foreignConfirm(name, args, opts);
 	if (foreign) return foreign;

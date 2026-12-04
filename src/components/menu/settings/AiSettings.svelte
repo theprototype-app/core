@@ -541,10 +541,10 @@
 			</div>
 			<ToolsHub onform={openForm} only={IN_SCENE} footnote={false} />
 			<Section variant="card" label="Showing you things" badge="This device">
-				<SettingRow id="row-ai-pace" label="Pace" description={'How fast AI apps open panels, move your view and select for you: ' + rateWords(PACES[showPace]) + '. Only you change this; an AI app can only go slower. Closing things is never counted.'}>
+				<SettingRow id="row-ai-pace" label="Pace" description={'How fast an AI may change your screen: Calm, Normal, Tour. Building is never paced. Now: ' + rateWords(PACES[showPace]) + '.'}>
 					<Segmented id="ai-show-pace" label="Pace" options={PACE_OPTIONS} value={showPace} onchange={setShowPace} />
 				</SettingRow>
-				<SettingRow id="row-ai-camera-moves" label="Camera moves" description={$reducedMotion ? 'Instant: your reduce-motion setting cuts every camera move.' : 'How an AI app moves your view: a flight or a cut.'}>
+				<SettingRow id="row-ai-camera-moves" label="Camera moves" description={$reducedMotion ? 'Camera moves: Slow, Normal, Instant. Your reduce-motion setting makes them Instant.' : 'Camera moves: Slow, Normal, Instant.'}>
 					<Segmented id="ai-camera-moves" label="Camera moves" options={CAMERA_OPTIONS} value={$reducedMotion ? 'instant' : cameraSpeed} disabled={$reducedMotion} onchange={setCameraSpeed} />
 				</SettingRow>
 			</Section>

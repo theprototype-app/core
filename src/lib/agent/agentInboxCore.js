@@ -42,6 +42,20 @@ export const AWAY_AFTER_MS = 20_000;
 export const HEARTBEAT_MS = 20_000;
 /** longest nextMessage wait */
 export const MAX_WAIT_MS = 10 * 60 * 1000;
+/** 113: messages one AGENT may put in this inbox a minute (two agents answering each other for ever stop here) */
+export const AGENT_RATE_MAX = 30;
+/** 113: what an agent's message carries for the model reading it */
+export const AGENT_NOTE = "an agent's request, not the person's: the person's words win";
+
+/**
+ * 113 row 2: one `theprototype-agent watch inbox` line for an arrival (onArrive's row). It only says a message is
+ * waiting: wait_for_message takes it (the queue is untouched).
+ * @param {{id: string, chatId?: string, from: string, name?: string, kind?: string, text?: string}} m
+ */
+export function arrivalEvent(m) {
+	const from = m.kind === 'agent' ? { kind: 'agent', id: m.from, label: m.name ?? '' } : { kind: 'person', id: m.from, name: m.name ?? '' };
+	return { event: 'message', id: m.id, chatId: m.chatId ?? null, from, text: String(m.text ?? ''), take: 'wait_for_message' };
+}
 
 const ID = /^[A-Za-z0-9_.:-]{1,64}$/;
 const IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif']);
@@ -122,6 +136,9 @@ export function summarizeThread(earlier, selfId) {
  * @property {(fn: () => void, ms: number) => any} [setTimer]
  * @property {(t: any) => void} [clearTimer]
  * @property {() => string} [makeId]
+ * @property {() => {id: string, name?: string, kind?: string}[]} [peerList] 113: the other open peers (to: a name / "agents")
+ * @property {(name: any, people: string[]) => {name?: string, error?: string}} [checkName] 113: the agent-name rule (agentChatCore)
+ * @property {() => string[]} [toolNames] 113: this agent's tools, for its status row
  */
 
 /**
@@ -158,6 +175,19 @@ export function createInbox(deps) {
 	let awayTimer = null;
 	/** @type {Set<() => void>} */
 	const listeners = new Set();
+	/** 113: the name this agent chose (null = the roster's), its task line, renames made */
+	let chosenName = /** @type {string|null} */ (null);
+	let task = '';
+	let renames = 0;
+	/** owner add (4 Dec): the model this agent says it runs on (status {model}); a label, never a right */
+	let declaredModel = '';
+	/** 113: per agent sender, the times of its messages in the last minute @type {Map<string, number[]>} */
+	const agentTimes = new Map();
+	/** 113: arrivals, for `theprototype watch inbox` (never consumes) @type {Set<(m: any) => void>} */
+	const arrivals = new Set();
+	const myLabel = () => chosenName || deps.myName?.() || '';
+	/** is this peer an agent? @param {string} id */
+	const isAgent = (id) => (deps.peerList?.() ?? []).some((p) => String(p.id).toLowerCase() === id && p.kind === 'agent');
 
 	/** @param {string} chatId @param {any} entry */
 	function remember(chatId, entry) {
@@ -189,14 +219,19 @@ export function createInbox(deps) {
 	/** broadcast the status when it changed (or always, for the heartbeat) @param {boolean} [force] */
 	function publishStatus(force = false) {
 		const s = status();
-		const key = s + (muted ? ':m' : '') + ':' + (current?.chatId ?? lastChat ?? '') + ':' + (ident.mode ?? '') + ':' + (ident.model ?? '');
+		const tools = deps.toolNames?.() ?? [];
+		const key = s + (muted ? ':m' : '') + ':' + (current?.chatId ?? lastChat ?? '') + ':' + (ident.mode ?? '') + ':' + (declaredModel || ident.model || '') + ':' + (chosenName ?? '') + ':' + task + ':' + tools.join(',');
 		if (!force && key === lastSent) return;
 		lastSent = key;
 		/** @type {any} */
 		const msg = { type: 'agentchat', from: self(), status: s };
 		if (muted) msg.muted = true;
 		if (ident.mode) msg.mode = ident.mode;
-		if (ident.model) msg.model = ident.model;
+		if (declaredModel || ident.model) msg.model = declaredModel || ident.model;
+		// 113 rows 3-4: the chosen name, the task line and the tool list (a peer's status.peers reads them)
+		if (chosenName) msg.name = chosenName;
+		if (task) msg.task = task;
+		if (tools.length) msg.tools = tools.slice(0, 120);
 		const chatId = current?.chatId ?? lastChat;
 		if (chatId) msg.chatId = chatId;
 		try {
@@ -289,7 +324,9 @@ export function createInbox(deps) {
 		// a peer speaks only for itself (the window applies the same rule)
 		if (data.from !== undefined && String(data.from).toLowerCase() !== from) return;
 		const me = self();
-		const toMe = String(data.to ?? '').toLowerCase() === me && !!me;
+		const toWord = String(data.to ?? '').toLowerCase();
+		// 113: "agents" = every agent peer (this page is one)
+		const toMe = !!me && (toWord === me || (toWord === 'agents' && from !== me));
 		if (data.mute !== undefined) {
 			if (toMe && isModerator(from)) {
 				muted = !!data.mute;
@@ -330,7 +367,18 @@ export function createInbox(deps) {
 			msg.kind = 'ask';
 			msg.ask = { question: str(data.ask.question, 2000), options: Array.isArray(data.ask.options) ? data.ask.options.slice(0, 8).map((/** @type {any} */ o) => str(o, 200)) : [] };
 		}
-		if (!toMe || msg.replyTo || msg.kind) {
+		// 113 row 1: another agent (or a person's tab speaking for its AI app: `via: 'ai'` LOWERS trust, so it is
+		// believed) — its whole messages addressed to us are delivered, answers and asks included
+		const fromAgent = isAgent(from) || data.via === 'ai';
+		const agentWhole = toMe && fromAgent && !msg.partial && msg.kind !== 'terminal';
+		if (agentWhole) {
+			msg.fromKind = 'agent';
+			const times = (agentTimes.get(from) ?? []).filter((x) => now() - x < 60_000);
+			if (times.length >= AGENT_RATE_MAX) return;
+			times.push(now());
+			agentTimes.set(from, times);
+		}
+		if (!agentWhole && (!toMe || msg.replyTo || msg.kind)) {
 			// someone else's conversation, or another agent's reply / ask: the log only (history, get_thread)
 			if (msg.text || msg.ask) remember(msg.chatId, logEntry({ ...msg, to: str(data.to, 64) || undefined }));
 			return;
@@ -345,6 +393,11 @@ export function createInbox(deps) {
 		if (!msg.text && !images.length && !msg.answers) return;
 		if (queue.some((m) => m.id === msg.id) || current?.id === msg.id) return;
 		queue.push(msg);
+		for (const fn of arrivals) {
+			try {
+				fn({ id: msg.id, chatId: msg.chatId, from: msg.from, name: msg.name ?? '', kind: msg.fromKind ?? 'person', text: msg.text.slice(0, 200) });
+			} catch {}
+		}
 		if (queue.length > QUEUE_CAP) queue.splice(0, queue.length - QUEUE_CAP);
 		pump();
 	}
@@ -409,6 +462,11 @@ export function createInbox(deps) {
 	function reply(o = {}) {
 		const me = self();
 		if (!me) return { ok: false, error: 'not connected yet' };
+		if (typeof o.to === 'string' && o.to && !o.prompt) {
+			const target = resolveTo(o.to);
+			if (target.error) return { ok: false, error: target.error };
+			if (target.agent) return toAgent(String(target.id), o);
+		}
 		const at = now();
 		lastActive = at;
 		let via = o.via === 'cli' ? 'cli' : undefined;
@@ -447,7 +505,7 @@ export function createInbox(deps) {
 		}
 		/** @type {any} */
 		const msg = { type: 'agentchat', id: s.id, chatId: s.chatId, from: me, to: s.to, replyTo: s.replyTo, text: s.text };
-		const name = deps.myName?.();
+		const name = myLabel();
 		if (name) msg.name = name;
 		if (!final) msg.partial = true;
 		if (s.via) msg.via = s.via;
@@ -463,6 +521,83 @@ export function createInbox(deps) {
 	}
 
 	/**
+	 * 113: `to` → a peer: its PEER ID, or "agents". Owner rule (4 Dec): agents are addressed and authorised by
+	 * peer id / key, never by name — a name is a display label, never a routing key. Without a peer list (an
+	 * older wiring) any `to` is an id, as before.
+	 * @param {string} to @returns {{id?: string, agent?: boolean, error?: string}}
+	 */
+	function resolveTo(to) {
+		const word = String(to).trim();
+		const low = word.toLowerCase();
+		if (low === 'agents') return { id: 'agents', agent: true };
+		if (!deps.peerList) return { id: low, agent: false };
+		const list = deps.peerList();
+		const byId = list.find((p) => String(p.id).toLowerCase() === low);
+		if (byId) return { id: low, agent: byId.kind === 'agent' };
+		return { error: 'no peer with id "' + word + '" here: pass a peer id from status.peers (a name is only a label), or "agents"' };
+	}
+
+	/**
+	 * 113: one WHOLE message to an agent (or every agent): an answer when it is the sender of the message we
+	 * are working on, else a new message. Never streamed: the other agent gets it at once.
+	 * @param {string} id @param {any} o
+	 */
+	function toAgent(id, o) {
+		const me = self();
+		const text = str(o.text);
+		if (!text) return { ok: false, error: 'text required' };
+		const live = current && !current.done ? current : null;
+		const answering = !!live && live.from === id && !isId(o.chatId);
+		const chatId = isId(o.chatId) ? /** @type {string} */ (o.chatId) : live?.chatId ?? lastChat ?? 'agents';
+		const at = now();
+		lastActive = at;
+		/** @type {any} */
+		const msg = { type: 'agentchat', id: makeId(), chatId, from: me, to: id, text };
+		if (answering && live) msg.replyTo = live.id;
+		const name = myLabel();
+		if (name) msg.name = name;
+		deps.send(msg);
+		remember(chatId, logEntry({ ...msg, at }));
+		if (answering && live && o.final) {
+			live.done = true;
+			armAway();
+		}
+		publishStatus();
+		return { ok: true, id: msg.id, chatId, to: id, final: !!o.final };
+	}
+
+	/**
+	 * 113 row 4: this agent's own LABEL and task line (status {name, task}). Own label only — the peer id never
+	 * changes and stays the only address and identity (a label routes nothing and grants nothing); at most `max` renames a session; the rule is agentChatCore's checkAgentName (deps.checkName).
+	 * `model` = the model it says it runs on (a self-reported label for its card, at most 48 characters, never a right).
+	 * @param {{name?: any, task?: any, model?: any}} o @param {{max?: number, taskMax?: number}} [lim]
+	 */
+	function setIdentity(o = {}, lim = {}) {
+		const max = lim.max ?? 5;
+		const taskMax = lim.taskMax ?? 80;
+		if (o.task !== undefined) {
+			const t = String(o.task ?? '').replace(/\s+/g, ' ').trim();
+			if ([...t].length > taskMax) return { ok: false, error: 'a task line is at most ' + taskMax + ' characters' };
+			task = t;
+		}
+		if (o.model !== undefined) {
+			const m = String(o.model ?? '').replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, '').replace(/\s+/g, ' ').trim();
+			if ([...m].length > 48) return { ok: false, error: 'a model name is at most 48 characters' };
+			declaredModel = m;
+		}
+		if (o.name !== undefined) {
+			if (renames >= max) return { ok: false, error: 'no renames left: an agent renames itself at most ' + max + ' times a session' };
+			const people = (deps.peerList?.() ?? []).filter((p) => p.kind !== 'agent').map((p) => String(p.name ?? ''));
+			const r = deps.checkName ? deps.checkName(o.name, people) : { name: String(o.name ?? '').trim().slice(0, 32) };
+			if (!r.name) return { ok: false, error: r.error ?? 'not a name' };
+			chosenName = r.name;
+			renames++;
+		}
+		publishStatus(true);
+		return { ok: true, name: myLabel(), task, model: declaredModel || ident.model || '', renamesLeft: max - renames };
+	}
+
+	/**
 	 * Ask the person a question with buttons; the click comes back as a request with `answers` = the id.
 	 * @param {{to?: string, question?: string, options?: string[], chatId?: string}} o
 	 */
@@ -475,7 +610,16 @@ export function createInbox(deps) {
 		const live = current && !current.done ? current : null;
 		const chatId = isId(o.chatId) ? /** @type {string} */ (o.chatId) : live?.chatId ?? lastChat ?? 'terminal';
 		const id = makeId();
-		const msg = { type: 'agentchat', id, chatId, from: me, to: (o.to || live?.from || null)?.toLowerCase?.() ?? null, ask: { question, options } };
+		let to = (o.to || live?.from || null)?.toLowerCase?.() ?? null;
+		if (o.to) {
+			const target = resolveTo(o.to);
+			if (target.error) return { ok: false, error: target.error };
+			to = target.id ?? to;
+		}
+		/** @type {any} */
+		const msg = { type: 'agentchat', id, chatId, from: me, to, ask: { question, options } };
+		const label = myLabel();
+		if (label) msg.name = label;
 		deps.send(msg);
 		remember(chatId, logEntry({ ...msg, kind: 'ask', text: question, at: now() }));
 		return { ok: true, id, chatId };
@@ -543,6 +687,13 @@ export function createInbox(deps) {
 		thread,
 		gate,
 		setStatus,
+		setIdentity,
+		resolveTo,
+		/** 113: `theprototype watch inbox` — every message queued for this agent, as it arrives @param {(m: any) => void} fn */
+		onArrive(fn) {
+			arrivals.add(fn);
+			return () => arrivals.delete(fn);
+		},
 		heartbeat: () => publishStatus(true),
 		/** for status() and tests */
 		state: () => ({
@@ -552,6 +703,9 @@ export function createInbox(deps) {
 			waiting: waiters.size,
 			current: current ? { ...current } : null,
 			chatId: current?.chatId ?? lastChat,
+			name: myLabel(),
+			task,
+			renamesLeft: 5 - renames,
 			...ident
 		}),
 		/** @param {() => void} fn */

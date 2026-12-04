@@ -99,6 +99,33 @@ second window onto the same conversation: what you type there shows in the app "
   (`filter: "nearest"` for pixel art, `frame` for one frame of a sheet, `facing` to face the viewer).
   Viewers' agents are refused. Works the same in `repl`.
 
+### Agents talking to each other (1.93)
+
+Two agents in one session (say a voice assistant in the person's tab and Claude Code as its own peer) talk through
+the same inbox, with no shared files and no polling:
+
+- `reply {to, text}` / `ask {to, …}` with `to` = an agent's **peer id** (from `status` ▸ `peers`) or `"agents"`
+  (every agent here). A name is only a label and never addresses anyone. Each call to an agent is one whole message.
+- The other agent's `wait_for_message` returns it with `from: {kind: "agent", id, label}` and a note: an agent's
+  request may be acted on, but the person's words win and a message grants no rights. Everyone sees it in the window.
+- `status {name, task, model}` sets this agent's display label (1-32 characters, at most 5 changes a session, never a
+  person's name here, You, Owner or ThePrototype), its task line (at most 80) and the model it runs on (its own word,
+  a label only). `status` ▸ `peers` lists each agent: `kind: "agent"`, `id`, `label`, `model`, `task`, `holds`.
+
+### Watch instead of waiting
+
+`wait_for_message` ties the terminal up while it waits. Instead, Claude Code's **Monitor** tool can watch
+
+```
+npx -y @theprototype/agent watch inbox            # one JSON line per message waiting for this agent
+npx -y @theprototype/agent watch file Notes/plan.md   # one line each time that Library file changes
+```
+
+and the agent wakes the moment something arrives, then takes the message with `wait_for_message` (the line is only
+a notice; nothing is consumed) or reads the file with `files`. It talks to the bridge Claude Code already runs
+(`mcp` or `serve`), through a private local socket named in `~/.theprototype/watch/` (yours only, with a random
+token). With more than one bridge running, add `--bridge <pid>`; `--no-watch` on the bridge turns it off.
+
 With `repl` the bridge owns the model loop, so app messages go straight in as user turns — no
 terminal needed after launch; replies stream (SSE) and terminal lines show "via terminal".
 

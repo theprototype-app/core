@@ -14,7 +14,7 @@ import { IMPORT_MODEL_TOOL } from '$lib/ai/importModel.js'; // 56 C9
 import { IMPORT_SHAPE_TOOL } from '$lib/ai/importShape.js'; // diorama2 item 9
 import { UPLOAD_ASSET_TOOL } from '$lib/ai/uploadAsset.js'; // diorama2 items 16 + 24
 import { IMPORT_FILE_TOOL } from '$lib/ai/importFile.js'; // 66 S4b
-import { PERSON_AI_TOOLS, runPersonTool, personToolEdits } from '$lib/ai/personTools.js'; // 104 C1-C3; 107b F1: personToolEdits
+import { PERSON_AI_TOOLS, runPersonTool, personToolEdits, watchLibraryFile } from '$lib/ai/personTools.js'; // 104 C1-C3; 107b F1: personToolEdits
 import { physicsToolsEnabled, forcePhysicsTools } from '$lib/ai/flowTools.js';
 import { meshGenReady } from '$lib/ai/meshProviders.js';
 import { behaviourHost } from '$lib/ai/aiExtensions.js';
@@ -27,13 +27,15 @@ import { takeScreenshot, lastShot, shotAnswer } from './screenshot.js';
 import { referencePicture, referenceShotGate, wantsReferencePicture } from '$lib/ai/referenceTools.js'; // 110 row 1: a reference image's picture, behind its gate
 import { uvPicture } from '$lib/ai/lookTools.js'; // 108 V1: screenshot view uv (already in this graph through tools.js)
 import { lastChange } from '$lib/ai/changedProbe.js'; // 110: screenshot compare "undo" (already in this graph through tools.js)
-import { agentInbox } from './agentInbox.js';
+import { agentInbox, setAgentToolNames, arrivalEvent } from './agentInbox.js';
+import { agentChatState, agentNameOf } from '../agentChat.js';
+import { RENAMES_MAX, TASK_MAX } from '../agentChatCore.js';
 import { beginHistoryBatch, endHistoryBatch, undoStack } from '$lib/history';
 import { changesSince as changesSinceCore } from '$lib/historyWords.js'; // 107b H1 (pure)
 import { peerEditLog } from '$lib/peerFacts.js';
 import { peers, userdata, waitingForApproval, toastStore, dismissToastById, loading, loadingcount, agentMayAnswer } from '../../stores/appStore.js';
 import { sceneLoad } from '$lib/sceneLoader.js';
-import { globalRenderer, objectsGroup } from '../../stores/sceneStore.js';
+import { globalRenderer, objectsGroup, lockedObjects } from '../../stores/sceneStore.js';
 import { agentBudgetReport } from '$lib/sceneBudget';
 import { recentLogs } from '$lib/ai/runtimeTools.js'; // 85b R3
 import { scriptErrors } from '../../stores/flowStore';
@@ -583,7 +585,24 @@ export function createTpAgent(extra = {}) {
 		// 110: each PERSON's selection and newest ping, so "this", "these five", "that wall" resolve (read-only)
 		openPeers: () => {
 			const ctx = peerContext();
-			return openPeerIds().map((id) => ({ id, name: nameOf(id), ...(isAgentPeer(id) ? {} : ctx(id)) }));
+			// 113 row 3: an agent's row says it is one, its chosen name, task line, tools and what it holds
+			const rows = /** @type {any[]} */ (get(userdata)) ?? [];
+			const chat = get(agentChatState);
+			const locks = /** @type {any[]} */ (get(lockedObjects)) ?? [];
+			return openPeerIds().map((id) => {
+				if (!isAgentPeer(id)) return { id, name: nameOf(id), ...ctx(id) };
+				const st = /** @type {any} */ (Object.entries(chat.agents).find(([k]) => k.toLowerCase() === id.toLowerCase())?.[1]);
+				/** @type {any} */
+				// owner rule (4 Dec): the id is the address and the identity; the label is display only
+				const row = { id, kind: 'agent', label: agentNameOf(rows, chat, id) };
+				if (st?.model) row.model = st.model; // self-reported (owner add 4 Dec): a label, never a right
+				if (st?.task) row.task = st.task;
+				if (st?.status) row.status = st.status;
+				if (st?.tools?.length) row.tools = st.tools;
+				const holds = locks.filter((l) => Array.isArray(l) && l[0] === id).map((l) => String(l[1]));
+				if (holds.length) row.holds = holds.slice(0, 50);
+				return row;
+			});
 		},
 		inVR: () => !!(/** @type {any} */ (get(globalRenderer))?.xr?.isPresenting),
 		missingTools: () =>
@@ -836,6 +855,10 @@ export function installTpAgent(extra) {
 	startFollow(core);
 	startHostWatch(core);
 	const inbox = agentInbox();
+	/** 113 row 2: the bridge's watches on this page, by id → stop @type {Map<string, () => void>} */
+	const watches = new Map();
+	// 113 row 3: the tools this agent has, in its status row (people and other agents read them)
+	setAgentToolNames(() => core.agent.tools().map((/** @type {any} */ t) => String(t?.function?.name ?? t?.name ?? '')).filter(Boolean));
 	w.tpAgent = Object.freeze({
 		...core.agent,
 		// 1.1.0 (roadmap 56): the chat
@@ -846,6 +869,22 @@ export function installTpAgent(extra) {
 		ask: (/** @type {any} */ o) => inbox.ask(o),
 		chatStatus: (/** @type {any} */ s, /** @type {any} */ meta) => inbox.setStatus(s, meta),
 		thread: (/** @type {any} */ o) => inbox.thread(o),
+		// 113 row 4: status {name, task} — own name only, the peer id fixed
+		identity: (/** @type {any} */ o) => inbox.setIdentity(o, { max: RENAMES_MAX, taskMax: TASK_MAX }),
+		// 113 row 2: `theprototype-agent watch inbox | file <path>` — the bridge hears each event; an arrival is never
+		// consumed (wait_for_message takes it), a file event never carries the text (files read has it)
+		onArrive: (/** @type {(m: any) => void} */ fn) => inbox.onArrive(fn),
+		watch: async (/** @type {string} */ id, /** @type {string} */ kind, /** @type {string} */ path, /** @type {(ev: any) => void} */ emit) => {
+			watches.get(id)?.();
+			if (kind === 'inbox') watches.set(id, inbox.onArrive((m) => emit(arrivalEvent(m))));
+			else if (kind === 'file' && typeof path === 'string' && path.trim()) watches.set(id, await watchLibraryFile(path.trim(), emit));
+			else return { error: 'watch inbox, or watch file <a Library path>' };
+			return { ok: true };
+		},
+		unwatch: (/** @type {string} */ id) => {
+			watches.get(id)?.();
+			return watches.delete(id);
+		},
 		status: () => ({ ...core.agent.status(), chat: inbox.state() })
 	});
 	return w.tpAgent;

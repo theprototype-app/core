@@ -4,6 +4,7 @@
 //   theprototype-agent mcp   <link>   stdio MCP server (Claude Code, Claude Desktop, …)
 //   theprototype-agent repl  <link>   your own OpenAI-compatible LLM drives the scene
 //   theprototype-agent smoke <link>   a scripted create/move/colour/delete (no LLM)
+//   theprototype-agent watch inbox | file <path>   one JSON line per event of a running bridge (113 row 2)
 // <link> = https://theprototype.app/#F0FD3[&invite=…] or the bare id F0FD3.
 // --engine=browser (default) drives the real app in headless Chromium; --engine=wire is the
 // light Node peer (objects only). The older --mcp/--repl/--smoke --peer <id> forms still work.
@@ -12,7 +13,7 @@ import { parseLink, redactLink } from './link.js';
 import { BrowserEngine } from './browserEngine.js';
 import { WireEngine } from './wireEngine.js';
 
-const BOOLEAN = new Set(['mcp', 'serve', 'static-tools', 'no-static-tools', 'repl', 'smoke', 'verbose', 'compat', 'headed', 'insecure', 'no-turn', 'no-install', 'help', 'version']);
+const BOOLEAN = new Set(['no-watch', 'mcp', 'serve', 'static-tools', 'no-static-tools', 'repl', 'smoke', 'verbose', 'compat', 'headed', 'insecure', 'no-turn', 'no-install', 'help', 'version']);
 const MODES = ['mcp', 'serve', 'repl', 'smoke'];
 
 /** argv → flags: --flag value | --flag=value | --bool; a known boolean never eats the next word. */
@@ -160,6 +161,9 @@ function usage() {
 			'  theprototype-agent serve --port <n> [link]   MCP over HTTP on 127.0.0.1 (claude mcp add --transport http theprototype http://127.0.0.1:<n>/mcp)',
 			'  theprototype-agent repl  <link>   your own OpenAI-compatible model (--api-url --api-key --model)',
 			'  theprototype-agent smoke <link>   scripted create/move/delete, no model',
+			'  theprototype-agent watch inbox    one JSON line per message waiting for the running bridge (wait_for_message takes it)',
+			'  theprototype-agent watch file <Library path>   one JSON line each time that file changes (files read has the text)',
+			'                                  for Claude Code\'s Monitor; --bridge <pid> when more than one bridge runs',
 			'',
 			'  <link>  https://theprototype.app/#F0FD3 (an &invite=… link joins without an Approve) or the bare id',
 			'',
@@ -173,6 +177,7 @@ function usage() {
 			'  --turn-url <url> | --no-turn            wire: TURN credentials endpoint (default: from the link)',
 			'  --id <id>               wire: stable peer id   --approval-timeout <s>  (default 120)',
 			'  --static-tools          list the full tool catalog before a join (the default with serve; --no-static-tools = off)',
+			'  --no-watch              mcp / serve: do not serve theprototype-agent watch',
 			'  --verbose               log to stderr'
 		].join('\n')
 	);
@@ -184,6 +189,10 @@ async function main() {
 		const { PKG_VERSION } = await import('./mcpServer.js');
 		console.error(PKG_VERSION);
 		return process.exit(0);
+	}
+	if (args._[0] === 'watch') {
+		const { runWatch } = await import('./watch.js');
+		return process.exit(await runWatch(args._.slice(1).map(String), { bridge: args.bridge }));
 	}
 	const { mode, link } = modeAndLink(args);
 	if (!mode || args.help) {

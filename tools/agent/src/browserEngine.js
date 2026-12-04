@@ -360,6 +360,37 @@ export class BrowserEngine extends EventEmitter {
 		return r;
 	}
 
+	/**
+	 * 113 row 2: `theprototype-agent watch inbox | file <path>` — each event of the page's tpAgent.watch, to onEvent.
+	 * @param {string} id @param {'inbox' | 'file'} kind @param {string} path @param {(ev: any) => void} onEvent
+	 * @returns {Promise<{ok: true} | {error: string}>}
+	 */
+	async watch(id, kind, path, onEvent) {
+		if (this.state !== 'ready' || !this.page) return { error: 'the agent page is not ready yet' };
+		const fns = (this._watchFns ??= new Map());
+		this._watchBound ??= this.page.exposeFunction('__tpWatchEvent', (/** @type {string} */ wid, /** @type {any} */ ev) => fns.get(wid)?.(ev));
+		await this._watchBound;
+		fns.set(id, onEvent);
+		const r = await this.page.evaluate(
+			async ([wid, k, p]) => {
+				const w = /** @type {any} */ (window);
+				if (!w.tpAgent || typeof w.tpAgent.watch !== 'function') return { __missing: true };
+				return w.tpAgent.watch(wid, k, p, (/** @type {any} */ ev) => w.__tpWatchEvent(wid, JSON.parse(JSON.stringify(ev))));
+			},
+			[id, kind, path]
+		);
+		if (r?.ok) return { ok: true };
+		fns.delete(id);
+		return { error: r?.__missing ? 'this app build cannot watch (tpAgent.watch: theprototype 1.93+)' : String(r?.error ?? 'watch failed') };
+	}
+
+	/** @param {string} id */
+	async unwatch(id) {
+		this._watchFns?.delete(id);
+		if (this.state === 'ready' && this.page && !this.page.isClosed())
+			await this.page.evaluate((wid) => /** @type {any} */ (window).tpAgent?.unwatch?.(wid), id).catch(() => {});
+	}
+
 	/** @param {number} ms */
 	async waitForEdit(ms) {
 		const r = await this.call('waitForEdit', ms);

@@ -563,6 +563,18 @@ export const HELPED = Object.freeze(['status', 'screenshot', 'where_are_users'])
  * them to hand back, so their listing stays whole */
 const WHOLE = new Set([...BRIDGE_TOOL_NAMES, ...connectorOnlyTools().map((t) => t.name), 'what_can_you_do'].filter((n) => !HELPED.includes(n)));
 
+/** 113: fields only an agent of its own (the bridge) serves: the AI in a person's tab IS that person, so it has no
+ * label, task line or model of its own to set */
+export const BRIDGE_ONLY_FIELDS = Object.freeze({ status: ['name', 'task', 'model'] });
+
+/** @template {{name: string, inputSchema: any}} T @param {T} t @returns {T} */
+function withoutBridgeFields(t) {
+	const drop = /** @type {Record<string, string[]>} */ (BRIDGE_ONLY_FIELDS)[t.name];
+	if (!drop || !t.inputSchema?.properties) return t;
+	const properties = Object.fromEntries(Object.entries(t.inputSchema.properties).filter(([k]) => !drop.includes(k)));
+	return { ...t, inputSchema: { ...t.inputSchema, properties } };
+}
+
 /**
  * 107 T0 — a standalone tool as the connector lists it: its written brief (listingBriefs.js), or its own text when
  * that is short, else its first sentences; field descriptions shortened; and where anything was shortened, the call
@@ -570,6 +582,7 @@ const WHOLE = new Set([...BRIDGE_TOOL_NAMES, ...connectorOnlyTools().map((t) => 
  * @template {{name: string, description: string, inputSchema: any}} T @param {T} t @returns {T}
  */
 export function listedTool(t) {
+	t = withoutBridgeFields(t);
 	if (WHOLE.has(t.name) || CONSENT_TOOLS.includes(t.name)) return t;
 	const own = String(t.description ?? '').trim();
 	const size = new TextEncoder().encode(own).length;

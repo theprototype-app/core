@@ -1022,6 +1022,10 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   folded triangle at all is the only case the swap's carry still says lost. The held op mesh is keyed by the
   `__parts` object too (a rename / forget changes what the tags mean). A soup-only operator still says lost.
   MIXED VERSIONS: an older peer ignores `partNames` / `partBits`, and its own re-broadcast of that mesh drops them.
+  SAVES vs WIRE: `__parts` is in the KEPT userData keys beside `__topo`, so saves and exports keep it (the 30 Nov
+  scrubber stripped it), BUT `scrubOutbound` drops it from the object-JSON wire: peers get parts ONLY through meshgeo
+  `partNames` / `partBits`. No new wire path for parts without a security read. #787's edit_mesh text no longer says
+  Edit Mesh's own tools mark parts lost (named-parts-2 made them carry parts).
   Granularity **Quad**(default)/Face/Triangle/Shell/Object — `pairQuads` pairs coplanar
   co-facing neighbours whose quad is CONVEX, greedy best-first by squareness with
   index tie-breaks (deterministic); legacy 'polygon' migrates to 'triangle', NOT quad.
@@ -2489,6 +2493,17 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   the blank line, so puck-axes row .2b reads screenshot pixels. AI: no tool change (`update_objects` with orientation
   already reaches the transform). Suites: e2e `puck-axes` (folded + unfolded with real CDP touch, desktop),
   `gizmo-handle-long-press`, `gizmo-styles-103`.
+- **1.92 GIZMO CHIPS, LOCK, CENTRE HOLD (#829, puck-chips-c7).** The puck's chip row is ONE compact pill (orientation +
+  axis lock); a tap opens the chips. Setting `gizmoChips` (Settings > Controls > Gizmo "Show axis and orientation
+  chips": Off / Compact / Always open) is kept PER STYLE (styles with axis handles start Off, the Puck Compact). World /
+  Local are also in the Move / Rotate / Resize buttons' menu. An axis lock RULES the puck: the lift arrow and ring
+  follow it, ruled-out handles are dimmed and inert, and the drag readout says what really happens (above the bottom
+  bar on touch, under the gizmo with a mouse). A CENTRE HOLD (500 ms, 8 px slop) opens the gizmo menu
+  (`gizmo/gizmoMenu.js`: Show chips, Orientation, Lock, Gizmo style, Handle size, Snap, Reset rotation / scale, Gizmo
+  settings…); it is installed per element, and a hold further out stays the handle's. TRAP: a store notify on press
+  stopped its timer. The orientation pill's menu ends with "Gizmo menu…"; `ContextMenu` has an opt-in `fitSheet`. NO
+  gizmoMenu test hook: one split gizmoMenu.js into its own chunk (export manifest back to 885 without it). Suite: e2e
+  `puck-chips-c7`.
 
 - **THE VOCABULARY (roadmap 22 R4, locked):** a **session** is the mesh — one per invite link
   — and owns the project: its library, manifest, scenes and who is where. A **scene** is where a
@@ -2970,6 +2985,18 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   create_vector call at the AI's 1024 picture, named "Trace of <image>", one undo); "Leave out thin lines" = minWidth 8;
   a refusal is a toast in the person's words (`personWords`) and the trace keeps waiting. Suites: vitest `traceCore110`;
   e2e `agent-trace-110`, `connector-trace-110`, `reference-trace-button-110` (plan fixture `addPlan` in reference110.cjs).
+  · 1.92 ADDITIONS. The reference ask goes through `showAskToast` like every ask since #776 (one sticky card per
+  question), words and buttons unchanged. reference-revoke: Settings > Privacy (`AssistantViewSettings`) lists the kept
+  picture answers per app (`referenceGrants()` / `revokeReferenceGrants(app?)`); Revoke all clears the screen grants AND
+  the picture answers. #799 b: `create_lathe {on: {reference, axis, size, snap}}` (a side view at its real size);
+  `on.snap` on create_vector / extrude_shape / create_lathe is app-side and moves POINTS only; `assets {reference add}`
+  reads only `explorerItems` and refuses http / data / blob URLs. trace-button: `create_vector {kind: "trace"}` and the
+  connector's `create_shape {action: "from_image"}` are a second action on one tool, so the Worker's family map must
+  accept it; create_vector's schema no longer marks `kind` required.
+  · RELAY TRAP (7e05bb87b): peerHandler loaded confirmGate.js with `import().then` on EVERY agentconfirmreq /
+  agentconfirmans; on a slow page each hop took 5 s, longer than gateOwner's 3 s wait, so a kept answer came back late
+  and a re-ask read it as a No. `src/lib/lazyOnce.js` (a LEAF): the first message loads, later ones dispatch in the
+  same task, order kept. Use it for ANY per-message lazy module.
 - **ROADMAP 33 — FUNCTIONAL PACK ITEMS (33-anim-core, contract P2)** (`behaviorCore.js` pure + vitest, `packBehavior.js`).
   **NOTHING AUTOPLAYS**: an animated import registers with its clip selected and NOT playing (the first play schedules
   the action). A pack row (or a GLB's `scene.extras.behavior`; the row wins) may carry `behavior {type: door|toggle|
@@ -3109,13 +3136,18 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   object-local `on` and are logged 2 min, throttled 250 ms both ways, sender = `conn.peer`; placement params (`at`, `align`,
   `snap`, `face_user`) live in `ai/placement.js`. Undo checkpoints (R6b) are on `undo_last`; a restore with people present
   asks the host. Agent contract 1.7.0 (`status.logs`). Release proof: e2e `agent-level-proof`; eval set `tests/agent-eval`.
+- **110 ARRANGE (#806).** `align_objects {along, side, gap, spread, drop}` (a row along a wall's uuid or {from, to} at
+  any angle); `create_objects` architecture kinds by name (12, `ai/archKinds.js`, a leaf); `duplicate {array}` (a live
+  array); `update_objects rotationDeg` (degrees in the radians field are refused). TRAP: `tools/agent/src/messages.js`
+  (the legacy wire toolset) does not know the architecture names. Suite: e2e `agent-arrange-110`.
 - **107 T0 — THE CONNECTOR'S LISTING IS A SHORT FORM** (`tools/agent/src/listingDiet.js` + `listingBriefs.js`, applied
   ONLY in `catalog.js connectorView`; the tab, `serve` and local agents keep every tool's full text). claude.ai receives
   the whole tool list at the start of every chat (v1.85.0: 178.6 KB, 69.7k tokens measured; after: 107.0 KB, 43.4k), so
   a listed tool says what it is for + the one rule, and the rest is ONE call away: `what_can_you_do {tool, action}`
   (`agent/toolHelp.js`, answered in the tab from its own full tools). Rules a new tool or field must keep: (1) nothing
   leaves the contract — every tool, action, field name, enum and `required` is in the listing (`catalog.test.mjs`
-  compares the listing with the full schemas path by path, and holds the total to `LISTING_BUDGET` = 110 KB); (2) a
+  compares the listing with the full schemas path by path, and holds the total to `LISTING_BUDGET`: 110 KB then, 116,000
+  B since 1.92, see 110 listing-diet); (2) a
   sentence with `needsConfirm` / `confirmId` is CONSENT and is never shortened (`withConsent` appends it word for word,
   `dietSchema` / `leanSchema` leave such a field whole; `scene` is listed as it is; `show` keeps its refused-surface
   list); (3) family actions come in two tiers: `DESCRIBED_ACTIONS` (asked for all the time: short field descriptions)
@@ -3147,7 +3179,8 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   for "field names only, or no fields". On the int-3 union (Worker catalog): 127,792 B / 51.8k tok -> 119,178 B / 47.3k, 21 actions in tier 3 (set_pivot and edit_sequence kept in tier 2 by the eval: nod, intro-cutscene).
   · **110 listing-diet — FIELD DETAIL IS ON DEMAND** (claude:9, 1 Dec 2026: the listing keeps one or two lines per
   tool action, the rest is `what_can_you_do`; 127,171 B -> 109,987 B on the 107b-int-3 union; `LISTING_BUDGET` 110,000
-  is the ratchet, and each 110 lane has 600 bytes of listing). (a) `listingDiet.slimSchema`, after `dietSchema`, for a
+  was the ratchet, and each 110 lane had 600 bytes of listing; 116,000 since 110-int, below). (a)
+  `listingDiet.slimSchema`, after `dietSchema`, for a
   tier-1 action and a standalone tool: a LEAN frame plus the short texts. No scalar `type`, no numeric limit, no
   `items` that says only a scalar type; every field name at every depth, text, enum, `required`, `default`, array /
   object and union type stays (tier 1 = tier 2 + texts; a batch list keeps its own `maxItems`). A type or range a first
@@ -3167,6 +3200,13 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   number, got string" was over half of all refused calls in `tests/agent-eval`, before and after the diet). Eval:
   `tools/agent/eval` 3 runs before / after, `tests/agent-eval` 3 runs before / after (the pr.md has the tables); on the Mac
   both run with a stand-in for the Worker's policy module (`~/.code/lanes-30/mac/110-listing-diet/policy`).
+  · **1.92 (110-int) — ONE RAISE, THEN DOWN.** `LISTING_BUDGET` = 116,000 (`tools/agent/src/listingDiet.js`), set ONCE
+  at 110-int: 115,394 B on the 1.92 union, rounded UP (ceiling 118,000). The per-lane 600 B allowance is no longer added
+  per lane; the next raise is an int decision. NO NEW TOOL NAME in all of 110: every row is a field or an action on an
+  existing tool; agent contract stays 1.20.0. listing-diet-2 (#782 follow-up): consent sentences are FROZEN per tool in
+  `tools/agent/test/consent-sentences.json`. Changing or adding one fails the agent tests until the fixture is updated
+  in the same PR, and a fixture update IS a consent edit (it waits for claude:9 / claude:2). 1.92 recorded #792's
+  screenshot {reference} sentence; mesh-session-2's edit_shape.mesh sentence was reverted with that lane.
 - **107 part 2 I1 (107b-props + 107b-scene) — PROPERTY PATHS: DESCRIBE AN OBJECT, SET BY PATH.** `list_scene {describe:
   uuid | name | "scene" | "joint:<id>", paths?}` answers every field of the target's Inspector areas as `{path, label,
   type, value, min, max, step, unit, options, nullable, readOnly, note}`; `update_objects {updates: [{uuid, set:
@@ -3252,6 +3292,21 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   Loop it write new files beside it; a double-click on a clip with NOTHING selected opens it (with a selection it still
   plays on that character), and "Play on the selection" is that old double-click. Suites: vitest `timelineCore`; e2e
   `connector-timeline` (two tabs).
+- **110 STYLE AND STORY (#801)** (`ai/animStyleCore.js` + `ai/storyCore.js`, both pure). Two formats the model writes
+  and the app checks: `tp-anim-style` (every field optional, clamp-and-tell, unknown kept) and `tp-shot-list`. A worn
+  sheet is DATA on `clip.style` / `doc.style`; the keys it makes are ordinary keys marked `made: 'style'`, and the keys
+  as written stay in `style.plain` (keep `mergePlain` on EVERY key-writing path), so an older peer plays the same
+  motion and taking the style off restores exactly what was keyed. Taking a style off writes `style: null` (setSequence
+  MERGES patches: leaving the key out kept the old style). Shot-list tracks are `story: true`, the camera is
+  `doc.story.camera`, and `edit_sequence {shots}` replaces the story tracks only. Stand-ins and the camera come from
+  `createOne` HANDED IN (`timelineTool(name, args, {create})`): the lazy timelineRun chunk must not import tools.js.
+  Person side: Timeline `#timeline-seq-style`, Animation `#anim-clip-style` (Library .json, None = off), the same tool
+  path. Suite: e2e `agent-style-story`.
+- **110 TOURS (#805), Timeline by tool.** `screenshot {suggest}` ranks viewpoints as DATA (no picture); `create_sequence
+  {tour}` = held shots, glides, text beats, stop-n events; `show_timeline {stop, pause}` (the person's tab, the show's
+  camera gate); `take_photo {video}` films a sequence (agent page direct; the person's tab asks first; 480p default on
+  an agent page; a long film answers progress and the same call resumes). A caption with no sound is a TITLE (a hunk
+  shared with #801). Suite: e2e `agent-tour-110`.
 - **107b K1 (107b-rig) — RIG MOTION BY TOOL.** `rig` = `ai/rigTools.js` (boot-light: names, schema, help + `RIG_RECIPES`)
   + `ai/rigToolsRun.js` (lazy). Every write goes through `rig/constraintEdit` `setConstraintsFor`, once per owner, inside
   one history batch (ONE undo step; no new message or history kind). WHERE IT LIVES: a node inside a rigged import
@@ -3603,12 +3658,15 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   change answers with `changed` (`preferences: [{name, before, after}]`, no objects) and leaves show's line with Back
   (`show {back}` undoes it too). `set_quality` (set_look {quality}) asks the SAME question through `lookTools.gateQuality`
   and has no Allow / Keep card of its own any more (its notice with Undo and `restore` stay; an agent's own page applies
-  as before: it is its own device); `confirmGate.gateDevice` has no caller left. Settings > Privacy: the switch "Change
+  as before: it is its own device); `confirmGate.gateDevice` is REMOVED (settings-ask-fix deleted it). Settings >
+  Privacy: the switch "Change
   this device's preferences" (`#show-allow-prefs`, Claude's Always) and a Revoke row for any other app or a This time.
   Listing: the show brief gained one clause and set_quality's texts got shorter (127,171 -> 127,057 bytes); no new
   build file (prefsCore / prefsTool ride show's chunk). Suites: vitest `prefs110` (+ `perfQuality107b`, `lookTools85`,
   `uiState107`, `showScene`); e2e `connector-prefs-110` (two apps on the fake relay, the calls resolved through the
-  agent package's connector listing), `connector-perf-107b` row 7 and `agent-diorama2` row 10 on the one question.
+  agent package's connector listing), `connector-perf-107b` row 7 and `agent-diorama2` row 10 on the one question. The
+  allow-list `prefsCore.PREFS` is
+  FROZEN at 20 names by `prefs110.test.js`: a new row needs claude:9's read.
 - **110 data-eyes-2 (110-data-eyes-2) — THE FOLLOW-UP ROWS: AROUND AN OBJECT, THE LAST EDIT, THE FRAME IN WORDS.** No
   new tool name, message, history kind or build file; listing -2 B (it may add none).
   · `list_scene {near: {object, radius (default 0.5), by}}`: what is around an OBJECT (uuid or exact name), by the GAP
@@ -3630,6 +3688,20 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   lists them once); its `picked` summary rides beside.
   · The local bridge's INSTRUCTIONS stop saying "use screenshot to look at the result": check an edit by the answer's
   changed block, a picture when the look matters. Suites: vitest `dataEyes2110`; e2e `agent-data-eyes-2-110`.
+  · data-eyes-2 CHANGED AN EXISTING ANSWER: edit_mesh preview `faces` / `vertices` are `{items, count, ...}` objects now
+  (not arrays); a caller that read the arrays breaks. INT MERGE RULE (3c282ae11): `mergeChanged` keeps a tool's own
+  `changed` record that is not an object list (duplicate {array}: `array`, `copiesDrawn`) beside the dispatcher's
+  measured block. #808 + claude:9: `status()` carries `dataNote` when a person's selection or ping names an object, as
+  where_are_users does.
+- **110 scene-check (#786 + scene-check-2) — WHAT LOOKS WRONG, WORST FIRST.** `check_shapes {rank, limit, from}`
+  (connector `edit_shape {action: "check", rank}`): a pure sceneCheck core; findings floating / sunk / intersecting
+  (mesh-confirmed) / off-scale, on WORLD AABBs (a turned object reads bigger; an open plane never confirms an overlap);
+  one repair per thing per pass. scene-check-2: a `fix` per finding + `fixAll` (was `fix`), each ONE update_objects
+  call. #811: no uuids = the whole scene, camera markers left out. Suite: e2e `agent-scene-check-110`.
+- **110 defects (#811, AI tools).** Closed vector paths draw NO stroke by default; set_geometry takes fill / fill2 /
+  stroke; boolean_objects on two vector shapes = a Shape op; create_flow_nodes takes an edges-only call;
+  wait_for_edit ignores the agent's own last edit; a radians field past a full turn warns. Suite: e2e
+  `agent-defects-110`.
 - **108 V1 (108-uv) — UV EDITING BY TOOL.** Two set_look actions and a screenshot view; no new message, no new history
   kind, no save-format change, no new build file. `uv_islands` (read, `set_look {action: "uv_islands"}`) = one object's
   islands on a slot IN COUNTS AND BOUNDS, never the coordinates (pure `ai/uvToolsCore.js`, keyed in UV space at the UV
@@ -3673,12 +3745,12 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   a triangle closes it; none = the strip tapers). Lone edges still go to the kernel bevel FIRST (its commit derives the
   partition), then the chains. Branches (3+ picked edges at a vertex) and borders are counted and said. The profile is
   bevel.js's amount (profile x width at the middle) drawn as a quadratic that stays inside the corner: the sine bulge
-  leaves it (profile 1, 8 segments stood 5 mm outside a 1 m box). THE PERSON'S edge Bevel still has the every-other
-  fault (not wired: a follow-up). `faceEdit.edgeOpOnObject` = bevel / dissolve / slide / extrude / subdivide / fill with
+  leaves it (profile 1, 8 segments stood 5 mm outside a 1 m box). THE PERSON'S edge Bevel had the every-other fault
+  until #791 (1.92, below). `faceEdit.edgeOpOnObject` = bevel / dissolve / slide / extrude / subdivide / fill with
   no session (kernel ops through `objectKernelCommit`; the two soup cores through `commitMeshGeoTriple` with the before
-  partition EXPLICIT). Edge `delete` in edit_mesh removes the WHOLE faces along the edges (the toolbox's drops only the
-  triangles that use the edge and leaves half quads). LOOP CUT, scout defect 4 read: the toolbox's Loop cut slices each
-  ring quad ACROSS the walk, so it never closes a loop around a box; left as it is. `loop_cut {around: x|y|z}` /
+  partition EXPLICIT). Edge `delete` in edit_mesh removes the WHOLE faces along the edges (since #791 the toolbox's
+  Delete does too; before, it left half quads). LOOP CUT, scout defect 4 read: the toolbox's Loop cut slices each
+  ring quad ACROSS the walk, so it never closed a loop around a box (#791 fixed it, below). `loop_cut {around: x|y|z}` /
   `{through: edge}` (`loopCutAlong`) cut ALONG the ring with the SAME kernel operator, handed each quad's SIDE edges,
   every quad counted from the same side (low end of the axis) so a placed cut meets itself; no select = the whole mesh.
   The new loops are kept for the call: `select {mode: "edges", newLoop: n}`. `transform` (every mode): scale, then
@@ -3687,8 +3759,8 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   goes on with the previous op's faces, edges or vertices when it fits that mode. ANSWERS: a preview with a wordy or
   edges select answers `picked` alone ({count, summary, items 20..100, more, next}, bounds local + world, area / length,
   `loops` with `closed`); an old-style select keeps its lists and gains `picked` without rows; every edit answers
-  `changed` (objects, counts and WORLD bounds before / after). `agent/narrowAnswer.js` is 110-data-eyes' file (a stub
-  until the rebase). THE PERSON'S OWN PICK: `ui_state.editing {object, mode, tool (faces mode), picked, counts}` while
+  `changed` (objects, counts and WORLD bounds before / after). `agent/narrowAnswer.js` is data-eyes' file (mesh-words'
+  stub was dropped). THE PERSON'S OWN PICK: `ui_state.editing {object, mode, tool (faces mode), picked, counts}` while
   a mesh is open in Edit Mesh (`geometryTools.meshEditingView`: the session's triangles / edge keys / vertex points
   turned into edit_mesh's own numbers, so the pick can be named in the next call; half a quad is not a face). It reads
   the stores through faceEdit's re-exports and the vertex session through the hooks meshEdit already registers
@@ -3698,6 +3770,25 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   without the scene mocks. Listing +587 B (allowance 600): the new fields carry no descriptions, the words live in the fine
   tool's text. Suites: vitest `meshChainBevel110` (8), `meshWords110` (22); e2e `agent-mesh-words-110` (the scout's
   requests 1, 6, 7 through the MCP bridge, one call each, read back on the host), `connector-ui-state` 2b (editing).
+  · #783 (1.92): a `select.mode` that does not exist is an ERROR (it used to run "edges" on faces); an edge bevel of a
+  connected run = `meshOps/chainBevel.js`.
+  · #791 mesh-kernel-fixes: edit_mesh edge bevel / dissolve run the TOOLBOX'S OWN cores (`faceEdit.bevelEdgeRunsCore`,
+  the kernel's `dissolveEdgeRegions`); the person's edge Delete removes whole faces (tests that asserted the half-quad
+  delete changed: mesh-edge-vertex-ops 12 -> 8, kernel-ops-b edelete); the toolbox's Loop cut slices ALONG the ring and
+  closes, or says why not. RULE: an AI mesh op and the toolbox op must produce the SAME mesh (suite
+  `mesh-kernel-fixes-110` asserts it).
+  · #830 SHEAR: `op: 'shear'` is in FACE_OPS and VERTEX_OPS (geometryTools.js) and in the toolbox (MeshEditPopup /
+  MeshToolOptions: move axis, along axis, amount), in the GIZMO'S frame about the gizmo's point. The int merge declares
+  `along` / `pivot` ONCE in the op schema (shear x transform: `along` = normals | x | y | z).
+  · #811: edit_mesh `shading {smooth}` is NOT its own undo step (like the person's button). #806: edit_mesh inset no
+  longer uses `faceEdit.insetDistanceToFraction` (it under-insets squares); bevel still does (open card).
+- **110 mesh-session (#788) — EDIT_MESH IN THE PERSON'S OWN EDIT MESH.** `edit_mesh {session: open | keep | close}` +
+  `select {picked: true}`. The connector's scene tools carry `personTab: true` (tpAgent optsFor -> agentRun ->
+  executeAiTool); only edit_mesh reads it. `geometryTools.sessionRefusal` refuses, with nothing changed, in Play, in a
+  headset, while watching someone's view, mid-drag, mid box-select, or with Edit Mesh open on another object. A session
+  the AI closes gets its OWN agentLogSummary line, so undo_last owns the sealed Done step. 1.92 ships mesh-session
+  WITHOUT mesh-session-2 (reverted, f254b183e): no ask on open, no undo_last refusal for a step that holds the person's
+  own edits. Document neither as shipped; that lane comes back in a later release. Suite: e2e `agent-mesh-session-110`.
 - **110 live-edits (110-live-edits) — THE SOFT MOVE AND THE EDIT THAT PLAYS OVER TIME.** No new tool name, message or
   history kind: `edit_mesh` gains `ops[].falloff` on `transform` and a top-level `play`. SOFT MOVE (`meshWordsCore`
   `parseFalloff`/`falloffWeight`/`softWeights`, pure): a radius in object-local metres or `{radius, curve, connected}`;
@@ -3719,6 +3810,12 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   CALL: the connector runs in the person's tab (they see it); the local agent package runs in its own page and the
   answer says `play.where` (peers get the end shape; peers watching a play = a card, it would need a presentational
   wire item). Suites: unit `liveEdits110`, e2e `agent-live-edits-110`.
+  · live-edits-fix LIMITS: 4 plays at once, 200,000 vertices, 32 kept frames; it jumps to the end when the tab is
+  hidden or quality sheds; a resting play ends after 5 min; the bar's buttons are 44 px on touch.
+  · `src/lib/captureHold.js` (a LEAF, no imports): `withCleanView` (scene thumbnail), the AI screenshot (plain and
+  post-effects paths) and `cloudApi.captureThumbnail` (room heartbeats + publish) HOLD it around their synchronous
+  render; editPlayer's onBeforeRender skips the tween swap while held, so a capture mid-play draws the real mesh = the
+  end shape. Share-a-moment still records what the person saw. A NEW capture path must take the hold.
 - **107b-int-1 (1.87.0) — THE WAVE'S UNION RULES.** (1) `tests/e2e/helpers.cjs` `launch()` appends
   `E2E_CHROMIUM_EXTRA_ARGS` (space-separated): a HOST's own Chromium switches, set in that machine's lane env (the Mac's
   `--disable-features=WebRtcHideLocalIpsWithMdns`: two headless pages there meet only over host candidates); never in app
@@ -3754,6 +3851,14 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   summaries grep `fail~[1-9]` as well as `rc`. (7) THE EVAL MOCK has ONE `case` per tool: two lanes each adding
   `case 'list_hud'` let the first shadow the second (every play row saw a scene with no HUD). Agent contract 1.17.0;
   listing 37 tools 122,156 B / 49,533 tok; eval 94/98 (v1.87.0 81/98).
+- **110-int (1.92.0) — THE WAVE'S TEST RULES.** (1) New suites in `tests/e2e/battery.json`: agent-mesh-words-110,
+  agent-named-parts-110, agent-mesh-session-110, mesh-kernel-fixes-110, agent-scene-check-110, agent-data-eyes-110,
+  agent-data-eyes-2-110, agent-reference-110(b), connector-reference-110(b), connector-reference-peer-110,
+  agent-style-story, agent-tour-110, agent-arrange-110, agent-context-110, agent-defects-110, agent-live-edits-110,
+  connector-prefs-110, agent-list-since, puck-chips-c7. (2) Since #816 (1.90) the connect switch is
+  `#connect-claude-switch`; seven 110 suites still pressed the old id. (3) The confirm question is LAZY: suites wait for
+  it (5 s) instead of sampling after a fixed 400-900 ms. (4) Port 6000 is a Chrome unsafe port (ERR_UNSAFE_PORT):
+  lanes on 6000-6005 skip it. Listing and contract: see 110 listing-diet (116,000 B, no new tool name, 1.20.0).
 - **108 M3 (108-loft) — SWEEP, LOFT AND A RESULT IN WORDS.** `src/lib/loft/`: `loftCore` (PURE, the 99 kernel, no second
   kernel) = `cleanLoft` (the ONE boundary: caps 128 points a ring, 256 path points, 16 sections, 1024 sweep rings, 32 loft
   rows, and samples LOWERED until `loftBudget` fits MAX_TRIANGLES 200k, so a wire record can never build more) +
@@ -4091,6 +4196,10 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   isLocked === true; holding = the lockedObjects winner by holderOf (the person's own row uses selectedObjects), at most 8,
   then holdingMore; `dataNote` on every answer. peerScenes is loaded beside whereAreUsers (like throughCamera). In a
   look-only (read scope) connection `status` gives the same people list: you only, plus `otherPeople` as a count (int-3).
+- **110 AGENT CONTEXT (#808).** `status().peers[]` per person: `selection` (at most 20 + `selectionMore`) and
+  `lastPing` {id, at, secondsAgo, position, object}; read-only from the lock table + the ping log, NO wire change.
+  LIMIT (open ruling): in "Lock while selected" the person's selection IS their lock, so an agent's edit of "these
+  five" is skipped until they let go. Suite: e2e `agent-context-110`.
 - **108 LOFT (#694)**: a heavy vector shape or loft keeps its RECORD in its create / delete undo step, not its
   triangles (a 36k-triangle loft used to pass the 5 MB snapshot limit and could not be undone).
 - All UI follows the redesign spec kept in the `cloud` repo: `docs/design/redesign/SPEC.md`
@@ -4300,6 +4409,11 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   drag-time frame maths. BOOT LINES (`perf/boot-budget.json`): play 1730.0 KB, editor 2625.0 KB; the union measured play
   1728.7, editor 2619.0. TRAP for tests: hold or fail a chunk with CDP `Fetch`, not `page.route`. Suites: e2e
   `lazy-ui-held`, `gizmo-orientations` B0 (the first press after the first selection); vitest `playGuestLoad`.
+  · STALE DEPLOY (1.92): `chunkReload.noteStaleCode` uses `showInfoToast('stale-code', ...)`, a sticky card outside the
+  3-card cap, once per page, NEVER an automatic reload. `diagnostics.toastsUncaught` gives a chunk-load failure
+  (`CHUNK_LOAD_RE`) no error card; the error report still files it.
+  · 110-boot-diet (1.92): play 1732.5 -> 1728.3 KB, editor 2626.8 -> 2622.8 KB via the meshPartsBase, chipDock and
+  photoWire splits; no line raised.
 - **SVELTEKIT 3 SHALLOW ENTRIES ARE ASYNC, AND THEIR STATE IS A STRING (sk3).** Both history markers
   (play's `tpPlay`, the Back stack's `tpBack`) go through `src/lib/shallowHistory.js` and nowhere else.
   `goto(url, {shallow, state})` (and the deprecated `pushState`) push the entry only after an awaited route
@@ -6042,6 +6156,7 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   action toast closes after 15 s from under the finger. The ask is ONE sticky card per ask id (a second call replaces it), marked `ask: true` so
   `tpAgent` never offers it to an agent, closed only by the answer or `withdrawAskToast(id)`; its buttons also live on the notification BELL entry
   (`askEntries`) and go when it is answered. `tests/unit/decisionToasts.test.js` scans every timed toast with buttons and fails an ask on one.
+- **On a coarse pointer every toast action button is 44x44** (1.92; ask cards included).
 - **PWA (#15-N)**: `static/sw.js` is a deliberate NO-CACHE passthrough (install
   prompt without stale-build risk — `version.json` polling stays the update path).
   Never add caching without wiring skipWaiting to the version poll. Registered in

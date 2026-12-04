@@ -678,7 +678,7 @@
 					class="cx-count"
 					title={connectedText}
 					aria-label={connectedText + '. ' + ($connectDrawerOpen ? 'Close connection drawer' : 'Open connection drawer')}
-					onclick={toggleInfo}><Icon name="users" size={14} aria-hidden="true" /><span>{peopleCount}</span></button
+					onclick={toggleInfo}><Icon name="users" size={16} aria-hidden="true" /><span>{peopleCount}</span></button
 				>
 			{/if}
 			{#if connectorLine($connectorState)}
@@ -700,7 +700,7 @@
 							connectorLine($connectorState) + ' — ' + ($connectorState.who || 'Claude') + ' uses theprototype through this tab — keep it open. Open the AI assistant to disconnect.',
 							() => aiAssistantHidden.set('')
 						)}
-					>{#if pillsCompact}<span class="cx-claude-av" aria-hidden="true"><Icon name="bot" size={14} aria-hidden="true" /></span><span class="sr-only"
+					>{#if pillsCompact}<span class="cx-claude-av" aria-hidden="true"><Icon name="bot" size={16} aria-hidden="true" /></span><span class="sr-only"
 							>{connectorLine($connectorState)}</span
 						>{:else}<span class="cx-claude-dot" aria-hidden="true"></span>{connectorLine($connectorState)}{/if}</button
 				>

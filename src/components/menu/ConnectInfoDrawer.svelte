@@ -232,9 +232,9 @@
 			<span class="cxd-sdot"></span>
 			<span class="cxd-slabel"
 				>{statusLabel}{#if connState === 'connected'}{' · '}<span class="cxd-count" title={people + (people === 1 ? ' person' : ' people')}
-						><Icon name="users" size={13} aria-hidden="true" />{people}<span class="sr-only">{people === 1 ? ' person' : ' people'}</span></span
+						><Icon name="users" size={16} aria-hidden="true" />{people}<span class="sr-only">{people === 1 ? ' person' : ' people'}</span></span
 					>{#if agents}{' '}<span class="cxd-count cxd-count-agents" title={agents + (agents === 1 ? ' agent' : ' agents')}
-							><Icon name="bot" size={13} aria-hidden="true" />{agents}<span class="sr-only">{agents === 1 ? ' agent' : ' agents'}</span></span
+							><Icon name="bot" size={16} aria-hidden="true" />{agents}<span class="sr-only">{agents === 1 ? ' agent' : ' agents'}</span></span
 						>{/if}{/if}</span
 			>
 			{#if $pendingApprovals.length}<span class="cxd-req-badge" title="Pending connection request(s)">{$pendingApprovals.length} new request{$pendingApprovals.length > 1 ? 's' : ''}</span>{/if}

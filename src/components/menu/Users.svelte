@@ -1354,7 +1354,7 @@
 				onclick={() => {
 					peerListFocus.set({ section: 'agents', at: Date.now() });
 					peersPanelOpen.set(true);
-				}}><Icon name="bot" size={18} aria-hidden="true" /><span class="hud-tr-count">{flatAgents.length}</span></button
+				}}><Icon name="bot" size={20} aria-hidden="true" /><span class="hud-tr-count">{flatAgents.length}</span></button
 			>
 		{/if}
 		<!-- compact trigger: a few stacked avatars + the peer count -->

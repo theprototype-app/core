@@ -35,8 +35,7 @@ h.run(async () => {
 	});
 	const manifestPath = path.join(ROOT, '.svelte-kit/output/client/.vite/manifest.json');
 	if (!/_app\/immutable\//.test(html) || /@vite\/client/.test(html) || !fs.existsSync(manifestPath)) {
-		console.log('SKIP: not a built app (run `npm run build`, then serve it with scripts/serve-build.cjs)');
-		return;
+		h.fixtureMissing('not a built app (run `npm run build`, then serve it with scripts/serve-build.cjs)');
 	}
 	const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
 	const file = manifest['src/components/editors/Profiler.svelte']?.file;
@@ -64,7 +63,7 @@ h.run(async () => {
 	/** @param {any} page */
 	const openProfiler = async (page) => {
 		await page.locator('body').click({ position: { x: 5, y: 5 } }).catch(() => {});
-		await page.keyboard.press('Control+k');
+		await page.keyboard.press('ControlOrMeta+k');
 		await page.waitForSelector('#command-palette-input', { timeout: 10000 });
 		await page.fill('#command-palette-input', 'Profiler');
 		await page.waitForTimeout(400);
@@ -72,7 +71,7 @@ h.run(async () => {
 	};
 	/** @param {any} page */
 	const dbg = (page) => page.evaluate(() => ({ ...(window.__tp.test.v1.chunkReload?.chunkReloadDebug ?? {}) }));
-	const toastSel = 'text=A new version is ready';
+	const toastText = 'A new version is ready';
 
 	// ============================================================ A. the chunk is gone
 	fs.renameSync(onDisk, bak);
@@ -90,7 +89,7 @@ h.run(async () => {
 		await page.evaluate(() => { /** @type {any} */ (window).__staleChunkMark = true; });
 		const sameWindow = () => page.evaluate(() => /** @type {any} */ (window).__staleChunkMark === true).catch(() => false);
 		await openProfiler(page);
-		const toast = page.locator(toastSel).first();
+		const toast = h.toast(page, toastText).first();
 		await toast.waitFor({ state: 'visible', timeout: 15000 }).catch(() => {});
 		const d = await dbg(page);
 		// vite also lists the chunk among its own preload links, so "once" is a preload + an import
@@ -115,7 +114,7 @@ h.run(async () => {
 		const onToast = page.locator('.tp-toast', { hasText: 'A new version is ready' }).getByRole('button', { name: 'Reload' }).first();
 		if (await onToast.isVisible().catch(() => false)) await onToast.click({ timeout: 5000 }).catch(() => {});
 		else {
-			await page.keyboard.press('Control+k');
+			await page.keyboard.press('ControlOrMeta+k');
 			await page.fill('#command-palette-input', 'Notifications');
 			await page.waitForTimeout(400);
 			await page.keyboard.press('Enter');

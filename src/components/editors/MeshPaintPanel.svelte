@@ -1,4 +1,5 @@
 <script module>
+	import { keyText } from '$lib/keyLabel.js'; // mac-shortcut-labels: Cmd / Option on a Mac
 	/** the painter (meshPaint.js), imported from THIS lazy chunk so its long preload list stays out of the boot one */
 	export function loadPainter() {
 		return import('$lib/meshPaint');
@@ -131,7 +132,7 @@
 	</p>
 {/if}
 <p class="mt-2 text-[10px] leading-relaxed text-text-faint">
-	Paint on the model in the viewport too: drag over the selected object. <span class="text-text-2">Alt+click</span>
+	Paint on the model in the viewport too: drag over the selected object. <span class="text-text-2">{keyText('Alt+click')}</span>
 	picks the colour (or value) under the cursor, <span class="text-text-2">[</span> and <span class="text-text-2">]</span>
 	size the brush, <span class="text-text-2">Esc</span> cancels a stroke. A shared material asks whether to paint
 	every object that wears it.

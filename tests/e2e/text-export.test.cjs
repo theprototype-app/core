@@ -2,7 +2,7 @@
 // "export (and offline) shows the right font").
 //
 // Against a BUILT app (the exporter reads build/export-manifest.json; a dev server has none, so the
-// suite SKIPs there):
+// suite is RED there: FIXTURE MISSING, rc 2):
 //   §1 the editor builds three texts: a SOLID "OPEN" in bundled Noto Serif with a bevel, a FLAT
 //      "Welcome in" in bundled Nunito, and a SOLID "MONO" in an UPLOADED font (a Library font asset,
 //      the IBM Plex Mono WOFF from static/ added as a user file, so it is a `fontAsset` hash) — and
@@ -81,9 +81,7 @@ h.run(async () => {
 	const A = await h.setupPage(browser, 'A', { context: { viewport: { width: 1280, height: 720 } } });
 	const pa = A.page;
 	if (!(await pa.evaluate(() => fetch('export-manifest.json', { cache: 'no-cache' }).then((r) => r.ok, () => false)))) {
-		console.log('SKIP: no build/export-manifest.json — run against `npm run build` served by scripts/serve-build.cjs');
-		await browser.close();
-		return;
+		h.fixtureMissing('build/export-manifest.json — run against `npm run build` served by scripts/serve-build.cjs');
 	}
 
 	// ---- §1 three texts in the editor ------------------------------------------------------------

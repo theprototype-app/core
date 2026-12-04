@@ -34,6 +34,7 @@ const cm = (v) => Math.round(v * 100) / 100;
 function solid(o) {
 	if (!o || o.visible === false || o.isLight || o.isCamera) return false;
 	if (o.userData?.spline) return false; // a Path is a sensor in Play, never a support
+	if (o.userData?.camera) return false; // 110-defects (8): a camera marker is a viewpoint, not a part of the build
 	let mesh = false;
 	o.traverse((/** @type {any} */ c) => {
 		if (c.isMesh && c.geometry?.attributes?.position?.count) mesh = true;
@@ -177,7 +178,13 @@ function listNames(names) {
  * @returns {Record<string, any>} {ok, words, floating, inside, open, scale, checked, how, note}
  */
 export function checkBuild(parts, group) {
-	const mine = parts.filter(solid);
+	// 110-defects (8): a part inside another listed part (a group's child) is checked as part of it, not again
+	const listed = new Set(parts);
+	const covered = (/** @type {any} */ o) => {
+		for (let p = o?.parent; p && p !== group; p = p.parent) if (listed.has(p)) return true;
+		return false;
+	};
+	const mine = parts.filter((o) => solid(o) && !covered(o));
 	const mineSet = new Set(mine);
 	const others = (group?.children ?? []).filter((/** @type {any} */ o) => !mineSet.has(o) && solid(o)).slice(0, MAX_OTHERS);
 	const all = [...mine, ...others];
@@ -249,6 +256,7 @@ export function checkBuild(parts, group) {
 	/** @type {string[]} */
 	const tooBig = [];
 	for (const o of mine) {
+		if (o.userData?.textPath) continue; // 110-defects (8): letters are separate pieces by design
 		let openEdges = 0;
 		let holes = 0;
 		let pieces = 0;
@@ -316,4 +324,53 @@ export function checkBuild(parts, group) {
 		how: 'Contacts and burial by bounding boxes within 1 cm (the ground is y 0); inside also needs the centre inside the other mesh; open edges on corners welded at 0.1 mm.',
 		note: NAMES_NOTE
 	};
+}
+
+/** 110-scene-check: a top-level object that is not a prop (a camera, a light, text, a measurement, a path, a
+ * sensor or a helper) is never judged and never holds anything up @param {any} o */
+export function notAProp(o) {
+	const u = o?.userData ?? {};
+	if (o?.isLight || o?.isCamera || u.camera || u.textPath || u.measure || u.spline || u.sprite) return true;
+	if (u.helper || u.isHelper || u.agentMarker || u.editOverlay || u.portal || u.checkpoint || u.flowPath) return true;
+	return Boolean(u.physics?.sensor);
+}
+
+/**
+ * The scene's THINGS for the ranked check: each visible top-level object of `group` (a group is one thing) as
+ * plain data for sceneCheckCore.rankScene. @param {any} group objectsGroup
+ * @returns {any[]} {uuid, name, box: {min, max}, prop, terrain, pivot, object}
+ */
+export function sceneUnits(group) {
+	return (group?.children ?? [])
+		.filter((/** @type {any} */ o) => o && o.visible !== false)
+		.slice(0, MAX_OTHERS)
+		.map((/** @type {any} */ o) => {
+			const prop = solid(o) && !notAProp(o);
+			const b = prop ? boxOf(o) : null;
+			const pivot = new THREE.Vector3();
+			o.getWorldPosition(pivot);
+			return {
+				uuid: o.uuid,
+				name: String(o.name || o.type || 'object'),
+				prop: Boolean(prop && b && !b.isEmpty()),
+				terrain: Boolean(o.userData?.terrain),
+				box: b && !b.isEmpty() ? { min: b.min.toArray(), max: b.max.toArray() } : null,
+				pivot: pivot.toArray(),
+				object: o
+			};
+		});
+}
+
+/** 110-scene-check: is some point of the box overlap `region` inside BOTH things' meshes (a 3 x 3 x 3 grid,
+ * rays)? A sphere's box corner is not the sphere. @param {any} a @param {any} b units of sceneUnits
+ * @param {{min: number[], max: number[]}} region */
+export function solidOverlap(a, b, region) {
+	const p = new THREE.Vector3();
+	for (let i = 0; i < 3; i++)
+		for (let j = 0; j < 3; j++)
+			for (let k = 0; k < 3; k++) {
+				p.set(.../** @type {[number, number, number]} */ ([i, j, k].map((t, n) => region.min[n] + ((t + 0.5) / 3) * (region.max[n] - region.min[n]))));
+				if (pointInside(a.object, p) && pointInside(b.object, p)) return true;
+			}
+	return false;
 }

@@ -242,6 +242,9 @@ h.run(async () => {
 		const m = await at('#ps-more');
 		await holdDrag(m, { x: m.x, y: 380 });
 		h.check(!(await bar()).includes('more'), 'More can be dragged off the bar');
+		// deps-2026-12 (1.92 test-health pattern): the notice is a LAZY confirm modal (ConfirmModalLazy since
+		// boot-diet-190): wait for its text, never sample it right away (red on the pc slot and runners)
+		await P.waitForSelector('dialog[open] #confirm-more-hint', { timeout: 5000 }).catch(() => {});
 		const hint = await read(() => document.getElementById('confirm-more-hint')?.textContent?.replace(/\s+/g, ' ') ?? '');
 		h.check(/press and hold any item on the bottom bar/i.test(hint), `a one-time modal says how to get More back ("${hint.slice(0, 80)}")`);
 		await P.locator('#confirm-dialog-cancel').click();

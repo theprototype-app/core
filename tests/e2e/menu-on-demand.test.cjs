@@ -23,14 +23,16 @@
 //      record, the edits in order (the last wins), nothing lost; from this branch (5a) and from a built 1.84 peer
 //      (5b, OLD_APP_URL; SKIP without it); 5c the core chunk ABORTED: the shape stays unbuilt (keeps refusing).
 // Counterfactual (base 9c09dd83): objectMenu sits in an editor boot chunk -- 0b and 2 are red.
-// Dev server: 0-2 and the throttles SKIP (a dev server serves modules, not chunks); 3-5 still run unthrottled.
+// Chunk detection (builtChunks.cjs): the served bundle's import graph + a module marker on a built app, the module path on
+// a dev server -- never a local manifest or a source file name. 0-2 and 4 are build properties (h.sectionNotRun on dev = red; the suite is built-app only); the
+// throttles and 3-5 run on both.
 const fs = require('fs');
 const path = require('path');
 const h = require('./helpers.cjs');
 
 const { check } = h;
+const { discover } = require('./builtChunks.cjs');
 const ROOT = path.resolve(__dirname, '../..');
-const MANIFEST = path.join(ROOT, '.svelte-kit/output/client/.vite/manifest.json');
 const OLD_URL = process.env.OLD_APP_URL;
 const COLD = { debugFirstUse: 'cold', debugPanelPrefetch: 'off', debugLazyPanels: 'cold' };
 
@@ -113,42 +115,43 @@ const menuRows = (P) =>
 	});
 
 h.run(async () => {
-	const html = await new Promise((resolve) => {
-		const mod = h.URL.startsWith('https:') ? require('https') : require('http');
-		mod.get(h.URL, { rejectUnauthorized: false }, (res) => {
-			let body = '';
-			res.on('data', (c) => (body += c));
-			res.on('end', () => resolve(body));
-		}).on('error', () => resolve(''));
-	});
-	const built = /_app\/immutable\//.test(html) && !/@vite\/client/.test(html) && fs.existsSync(MANIFEST);
+	// the lazy chunks come from the SERVED app (its import graph + a module marker), never from a local manifest or a
+	// source file name: a built or deployed app renames every file. A dev server serves one module per source file.
+	const D = await discover(h.URL);
+	const built = D.built;
 	const browser = await h.launch();
 	/** @type {string | null} */
-	let menuChunk = null;
+	let menuChunk = built ? D.menuChunk : '/src/lib/objectMenu.js';
 	/** @type {string | null} */
-	let coreChunk = null;
+	let coreChunk = built ? D.coreChunk : '/src/lib/vector/vectorCore.js';
 
-	if (!built) console.log('SKIP 0-2 and the throttles: not a built app (npm run build, then serve it with scripts/serve-build.cjs)');
+	if (!built) h.sectionNotRun('0-2 and 4: bundle shape', 'built', 'not a built app: npm run build, then serve it with scripts/serve-build.cjs');
 	else {
 		// ---- 0. the build ---------------------------------------------------------------------------------
-		const bs = require('../../scripts/boot-size.cjs');
-		const m = bs.loadManifest();
-		const rec = m.m['src/lib/objectMenu.js'];
-		menuChunk = rec?.file ? '/' + rec.file : null;
-		coreChunk = m.m['src/lib/vector/vectorCore.js']?.file ? '/' + m.m['src/lib/vector/vectorCore.js'].file : null;
-		const body = rec?.file && fs.existsSync(path.join(ROOT, 'build', rec.file)) ? fs.readFileSync(path.join(ROOT, 'build', rec.file), 'utf8') : '';
-		check(!!rec?.isDynamicEntry && !!body, `0a objectMenu.js is a lazy chunk of its own (${rec?.file})`);
-		check(body.includes('vec:pen-finish') && body.includes('vector.pen-finish'), '0a ...and the vector rows (vectorBoot.js) ride the same file');
-		check(!m.m['src/lib/vector/vectorBoot.js'], '0a vectorBoot.js is no chunk or entry of its own');
-		for (const [name, htmlFile] of [['play', 'play.html'], ['editor', 'index.html']]) {
-			const r = bs.measurePage(htmlFile, m);
-			check(!!rec?.file && !(rec.file in r.chunks), `0b the ${name} page's boot does not carry it (${(r.jsGz / 1024).toFixed(1)} KB gz)`);
+		check(!!menuChunk && D.menuBody.length > 0, `0a the lazy object-menu chunk is found in the served bundle by its markers (${menuChunk})`);
+		check(D.menuBody.includes('vec:pen-finish') && D.menuBody.includes('vector.pen-finish'), '0a ...and the vector rows (vectorBoot.js) ride the same file');
+		for (const name of ['editor', 'play']) check(!!menuChunk && !D.menuInBoot[name], `0b the ${name} page's static boot (${D.boot[name].size} files) does not carry it`);
+		check(!!coreChunk && !D.coreInBoot.editor && !D.coreInBoot.play, `0d the vector core (the check) is a lazy chunk of its own (${coreChunk}), in neither boot`);
+		// 191-int (190 owed, claude:9): the manifest the EXPORTER reads is <url>/export-manifest.json (exportBuilder.js;
+		// Pages serves it there, /build/... is a 404); serve-build also serves build/. The local tree's copy is another
+		// build (other chunk hashes), so it is read only when the URL under test is this machine's own server.
+		let exp = null;
+		for (const rel of ['export-manifest.json', 'build/export-manifest.json']) {
+			const served = await discover.get(new globalThis.URL(rel, h.URL).href);
+			if (served.status === 200) {
+				exp = JSON.parse(served.body);
+				break;
+			}
 		}
-		const exp = JSON.parse(fs.readFileSync(path.join(ROOT, 'build/export-manifest.json'), 'utf8'));
-		const files = (exp.files ?? []).map((f) => (typeof f === 'string' ? f : f.path));
-		check(files.some((f) => rec?.file && f.endsWith(rec.file)), '0c the export manifest lists the chunk (an exported game carries it)');
-		check(files.length <= 900, `0c the full build stays within its file ceiling (${files.length} / 900)`);
-		check(!!coreChunk, `0d premise: the vector core (the check) is a lazy chunk (${coreChunk})`);
+		const u = new globalThis.URL(h.URL);
+		const localUrl = ['localhost', '127.0.0.1', '::1', '[::1]'].includes(u.hostname) || u.port !== '';
+		if (!exp && localUrl && fs.existsSync(path.join(ROOT, 'build/export-manifest.json'))) exp = JSON.parse(fs.readFileSync(path.join(ROOT, 'build/export-manifest.json'), 'utf8'));
+		if (!exp) h.sectionNotRun('0c the export manifest', 'built', `no export-manifest.json served at ${u.origin}${localUrl ? ' or in this tree' : ' (a deployed URL: the local tree is never read)'}: a build served by scripts/serve-build.cjs has it`);
+		else {
+			const files = (exp.files ?? []).map((f) => (typeof f === 'string' ? f : f.path));
+			check(files.some((f) => menuChunk && f.endsWith(menuChunk.slice(1))), '0c the export manifest lists the chunk (an exported game carries it)');
+			check(files.length <= 900, `0c the full build stays within its file ceiling (${files.length} / 900)`);
+		}
 
 		// ---- 1. a player never fetches it -------------------------------------------------------------------
 		const P = await plainPage(browser, 'play');
@@ -175,13 +178,15 @@ h.run(async () => {
 		await E.ctx.close();
 	}
 
+	check(!!menuChunk && !!coreChunk, `premise: both lazy chunks located on this ${built ? 'built' : 'dev'} app (${menuChunk}, ${coreChunk}): every throttle below is armed`);
+
 	// ---- 3a. a right-click, the chunk throttled -------------------------------------------------------------
 	{
 		const A = await coldPage(browser, 'A');
 		const pre = await A.page.evaluate(() => ({ menu: !!window.__tp.test.v1.objectMenuLazy.objectMenuNow(), pen: window.__tp.test.v1.shortcutsRegistry.bindingOf('vector.pen-finish') }));
 		check(!pre.menu && pre.pen === null, `3a premise: cold page, nothing loaded (${JSON.stringify(pre)})`);
 		const DELAY = 1500;
-		if (menuChunk) await A.page.route('**' + menuChunk, (route) => setTimeout(() => route.continue(), DELAY));
+		if (menuChunk) await A.page.route('**' + menuChunk + '*', (route) => setTimeout(() => route.continue(), DELAY));
 		const box = await boxOnScreen(A);
 		await A.page.waitForTimeout(700);
 		const t0 = Date.now();
@@ -291,7 +296,7 @@ h.run(async () => {
 		await X.page.evaluate((uuid) => window.__tp.test.v1.objectContextMenu.set({ x: 300, y: 200, uuid }), xb.uuid);
 		await h.eventually(() => menuRows(X), (rows) => !!rows?.some((r) => r.startsWith('Duplicate')), '4c back online the next right-click opens it (nothing latched)', 20000);
 		await h.closePeer(X);
-	} else console.log('SKIP 4: offline needs the built app');
+	} else h.sectionNotRun('4 offline: the menu chunk fails while offline', 'built', 'a dev server serves modules, not the built chunk');
 
 	// ---- 5. two peers: the first vector messages arrive before the check has loaded -------------------------
 	/**
@@ -302,7 +307,7 @@ h.run(async () => {
 		const coreNull = await R.page.evaluate(() => window.__tp.test.v1.vectorGate.vectorCore() === null);
 		check(coreNull, `5${label} premise: the receiver has not loaded the vector check`);
 		const HOLD = 4000;
-		if (coreChunk) await R.page.route('**' + coreChunk, (route) => (opts.abort ? route.abort() : setTimeout(() => route.continue(), HOLD)));
+		if (coreChunk) await R.page.route('**' + coreChunk + '*', (route) => (opts.abort ? route.abort() : setTimeout(() => route.continue(), HOLD)));
 		await h.connect(sender, R);
 		await R.page.waitForTimeout(1500);
 		// the sender: a light rect, a heavy radial ellipse, two edits of the rect, a light star then a HOSTILE raw record for it
@@ -336,7 +341,14 @@ h.run(async () => {
 				return out;
 			}, [made.rect.uuid, made.heavy.uuid, made.star.uuid]);
 		// while held (well inside the 4 s throttle): the shapes exist, the ones the check must pass are NOT built
-		await h.eventually(theirs, (s) => !!s[made.heavy.uuid] && !!s[made.star.uuid], `5${label} the shapes arrive on the receiver`, 3000);
+		// the hold starts when the FIRST vector message asks for the check, so the arrival itself may take long (a loaded
+		// slot, a deployed origin's real signalling: 190-int preview, 3 s was not enough once)
+		await h.eventually(theirs, (s) => !!s[made.heavy.uuid] && !!s[made.star.uuid], `5${label} the shapes arrive on the receiver`, 10000);
+		// ...and the light shapes arrive as the sender's own mesh (rect 6, star 24 verts); what must be HELD is what the
+		// receiver would build itself: the two rect edits and the hostile star record, which are LATER messages. Wait
+		// for them (well inside the 4 s throttle) instead of reading at once: read too early, the rows below see the
+		// sender's light meshes and call them built (190-int preview: star 24, rect 6, and 0 once the messages landed).
+		if (coreChunk) await h.eventually(theirs, (s) => (s[made.star.uuid]?.verts === 0 && s[made.rect.uuid]?.verts === 0) || !!s[made.heavy.uuid]?.core, `5${label} the edits and the hostile record land`, 2500);
 		const held = await theirs();
 		if (coreChunk) {
 			check(!held[made.heavy.uuid].core, `5${label} premise: the check's chunk has not landed yet (throttled)`);
@@ -345,8 +357,8 @@ h.run(async () => {
 			check(held[made.rect.uuid]?.verts === 0, `5${label} HELD: the edited rect waits for the check too (${held[made.rect.uuid]?.verts} verts)`);
 		}
 		if (opts.abort && !coreChunk) {
-			// a dev server serves modules, not chunks: there is no chunk to abort, so the check loads (header: the throttles SKIP)
-			console.log(`SKIP 5${label} (abort): a dev server has no check chunk to fail; the built app runs it`);
+			// a dev server serves modules, not chunks: there is no chunk to abort, so the check loads
+			h.sectionNotRun(`5${label} (abort)`, 'built', 'a dev server has no check chunk to fail');
 		} else if (opts.abort) {
 			await R.page.waitForTimeout(6000);
 			const after = await theirs();
@@ -371,7 +383,7 @@ h.run(async () => {
 	await holdRow('a', S);
 	await holdRow('c', S, { abort: true });
 	await h.closePeer(S);
-	if (!OLD_URL) console.log('SKIP 5b: OLD_APP_URL not set (a built v1.84.0 tree)');
+	if (!OLD_URL) h.sectionNotRun('5b the 1.84 peer', 'compat', 'OLD_APP_URL not set (desk.compat serves a built v1.84.0)');
 	else {
 		const hOld = helpersFor(OLD_URL);
 		const O = await hOld.setupPage(browser, 'O');

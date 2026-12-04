@@ -1,4 +1,5 @@
 <script module>
+	import { ownMenu } from '$lib/ui/ownMenu.js';
 	// 40 F6: one scroll position for every docked strip (see keepScroll)
 	let sharedScroll = 0;
 </script>
@@ -418,7 +419,7 @@
 								class="tab-note tp-dtab select-none {on ? 'dt-on' : 'dt-off'} {dragKey === tab.key ? 'dt-dragging opacity-40' : ''}"
 								title="{tab.title} — split side by side; drag to reorder, onto a pane to swap it in"
 								use:tabDrag={{ key: tab.key }}
-								oncontextmenu={(/** @type {MouseEvent} */ e) => openTabMenu(e, pairFocus(pair))}
+								use:ownMenu={(/** @type {MouseEvent} */ e) => openTabMenu(e, pairFocus(pair))}
 								onclick={(/** @type {MouseEvent} */ e) => pairClick(e, pair)}
 								aria-keyshortcuts="Delete"
 								onkeydown={(/** @type {KeyboardEvent} */ e) => tabKeys(e, () => closePair(pair))}
@@ -452,7 +453,7 @@
 								: ''}"
 							title="{tab.title} — drag to reorder, or out of the strip to undock"
 							use:tabDrag={{ key: tab.key }}
-							oncontextmenu={(/** @type {MouseEvent} */ e) => openTabMenu(e, tab.key)}
+							use:ownMenu={(/** @type {MouseEvent} */ e) => openTabMenu(e, tab.key)}
 							onclick={() => tabClick(tab.key)}
 							aria-keyshortcuts="Delete"
 							onkeydown={(/** @type {KeyboardEvent} */ e) => tabKeys(e, () => closeDockView(tab.key))}

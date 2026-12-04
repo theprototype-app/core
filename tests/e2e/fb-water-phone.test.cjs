@@ -115,7 +115,7 @@ h.run(async () => {
 	console.log(`aquarium hold: levels ${held.join(',')} · window p95 ms ${p95s.join(',')} (steady <= ${stepDownMs.toFixed(1)}: ${nSteady}/12) · reasons ${reasons.join(',')}`);
 	h.check(after.water !== 'quest', `Aquarium keeps the screen-space water tier through the hold (water ${after.water})`);
 	if (nSteady >= 6) h.check(!climbedOnSteady, `Aquarium holds the phone level on steady frames (levels ${held.join(',')}, p95 ${p95s.join(',')})`);
-	else console.log(`  NOTE premise not met: only ${nSteady}/12 windows had steady frames on this box — the hold is not judged (levels ${held.join(',')})`);
+	else h.sectionNotRun('Aquarium holds the phone level on steady frames', 'deck-local', `only ${nSteady}/12 windows had steady frames on this box (levels ${held.join(',')})`);
 	if (OUT) await A.page.screenshot({ path: path.join(OUT, '71-phone-aquarium-auto.png') });
 	void fluidUp;
 

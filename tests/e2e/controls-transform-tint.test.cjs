@@ -1,6 +1,6 @@
 // Phase 151: the 1/2/3 shortcuts drive the toolbar transform tint (via the
-// shared transformMode store), and pressing the active mode again deselects +
-// detaches the gizmo (a repeat press is "done", not a no-op). Toolbar setter
+// shared transformMode store), and pressing the active mode again steps to the
+// all-in-one gizmo, then deselects + detaches it (103 H7 row 8 triple switch). Toolbar setter
 // and keyboard stay in sync.
 const h = require('./helpers.cjs');
 
@@ -48,11 +48,17 @@ h.run(async () => {
 	h.check(s.mode === 'translate' && s.gizmoMode === 'translate' && s.moveOn && !s.rotateOn, 'pressing 1 tints Move via the keyboard');
 	h.check(s.attached, 'the gizmo stays attached when only the mode changes');
 
-	// pressing 1 AGAIN (active mode) deselects + hides the gizmo
+	// pressing 1 AGAIN (active mode): 103 H7 row 8's TRIPLE SWITCH -- the tool's handles -> all in one (still attached,
+	// Move still tinted) -> hidden. The test predated it and read the second press as the hide (red 5/1 on the base;
+	// the test, sweep-2), so the hide is the THIRD press now
 	await A.page.keyboard.press('1');
 	await A.page.waitForTimeout(200);
 	s = await read();
-	h.check(!s.attached && !s.moveOn, 'pressing the active mode again detaches the gizmo + clears the tint (done)');
+	h.check(s.attached && s.moveOn, 'pressing the active mode again shows all handles in one (row 8): still attached, Move still tinted');
+	await A.page.keyboard.press('1');
+	await A.page.waitForTimeout(200);
+	s = await read();
+	h.check(!s.attached && !s.moveOn, 'pressing it a third time detaches the gizmo + clears the tint (done)');
 
 	// toolbar setter + shortcut share the mode
 	await A.page.evaluate(() => {

@@ -62,7 +62,7 @@ h.run(async () => {
 	await page.waitForTimeout(900);
 	const c = await canvasCentre(page);
 	await focusUv(page);
-	await page.keyboard.press('Control+KeyA');
+	await page.keyboard.press('ControlOrMeta+KeyA');
 	await page.waitForTimeout(300);
 	const all = (await dbg(page)).selected;
 	h.check(all > 0, `0.1 premise: Ctrl+A selects the UVs (${all})`);
@@ -129,7 +129,7 @@ h.run(async () => {
 	h.check(d2.selected > 0 && d2.tool === 'select', `2.1 Shift-drag on empty space box-selects with the Select tool (${d2.selected} selected)`);
 	if (!d2.selected) {
 		await focusUv(page);
-		await page.keyboard.press('Control+KeyA');
+		await page.keyboard.press('ControlOrMeta+KeyA');
 	}
 
 	// ---- 3. Blender preset: G X, click keeps -----------------------------------------------------

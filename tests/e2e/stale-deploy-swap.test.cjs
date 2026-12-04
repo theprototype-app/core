@@ -8,11 +8,14 @@
 //   scripts/serve-build.cjs, and swaps it from A to B while a tab of A is open — the atomic switch a deploy is.
 //
 //   1  the tab of A boots and works; nothing of B was ever fetched
-//   2  swap. The tab opens the Profiler (a lazy chunk A never loaded): the old names 404 (its CSS and its JS — a real
+//   2  swap. Ctrl+K (the palette is a lazy chunk since boot-diet-190) closes again with the notice; a question asked
+//      now is answered Cancel (its dialog chunk is gone: nothing deleted); the tab opens the Profiler by its toggle
+//      (a lazy chunk A never loaded): the old names 404 (its CSS and its JS — a real
 //      deploy loses both, and vite's CSS preload fails BEFORE the JS import reaches the one retry, so retries may be
 //      0), then ONE sticky "A new version is ready – Reload" — no crash (nothing uncaught but the chunk's own failure,
 //      errorReportCore's CHUNK_LOAD_RE), no reload (the window this test marked is still the same one), editor works
-//   3  the tab comes back to the foreground (the update check polls version.json): still ONE reload prompt in all
+//   3  the tab comes back to the foreground (the update check polls version.json): still ONE reload prompt in all,
+//      20 s after it showed (110: it stays until the person acts), and no "Something went wrong" card beside it
 //   4  Reload: the page is deployment B (its renamed chunks), boots, and the Profiler opens
 //
 // Run (after `npm run build`; the suite starts its own server on APP_URL's port):
@@ -109,8 +112,7 @@ function goLive(target) {
 
 h.run(async () => {
 	if (!fs.existsSync(path.join(BUILD, 'index.html')) || !fs.existsSync(path.join(BUILD, 'version.json'))) {
-		console.log('SKIP: no build (npm run build first)');
-		return;
+		h.fixtureMissing('build (npm run build first)');
 	}
 	fs.mkdirSync(WORK, { recursive: true });
 	const made = makeDeploymentB();
@@ -152,7 +154,7 @@ h.run(async () => {
 			page.evaluate(() => [...document.querySelectorAll('.tp-toast')].filter((t) => /new version/i.test(t.textContent || '')).length);
 		const openProfiler = async () => {
 			await page.locator('body').click({ position: { x: 5, y: 5 } }).catch(() => {});
-			await page.keyboard.press('Control+k');
+			await page.keyboard.press('ControlOrMeta+k');
 			await page.waitForSelector('#command-palette-input', { timeout: 10000 });
 			await page.fill('#command-palette-input', 'Profiler');
 			await page.waitForTimeout(400);
@@ -177,15 +179,63 @@ h.run(async () => {
 		await page.evaluate(() => { /** @type {any} */ (window).__deploySwapMark = true; });
 		goLive(B_DIR);
 		const firstNav = navigated.length;
-		await openProfiler();
-		await page.locator('text=A new version is ready').first().waitFor({ state: 'visible', timeout: 20000 }).catch(() => {});
+		// 2a (191-int, claude:9 option b): since boot-diet-190 the palette is itself a lazy chunk A never loaded, so
+		// Ctrl+K is the first thing the deploy breaks: its load fails after the one retry, the palette CLOSES (not left
+		// half-open holding every key) and the ONE sticky notice shows. Before 1.91 this suite waited for the palette
+		// input here, which a swapped tab can no longer show (the premise went stale with boot-diet-190).
+		const paletteFetchedBefore = fetched.some((u) => /CommandPalette[^/]*\.js/.test(u));
+		h.check(!paletteFetchedBefore, '2a premise: the tab of A never loaded the palette chunk before the deploy');
+		await page.locator('body').click({ position: { x: 5, y: 5 } }).catch(() => {});
+		await page.keyboard.press('ControlOrMeta+k');
+		await h.toast(page, 'A new version is ready').first().waitFor({ state: 'visible', timeout: 20000 }).catch(() => {});
+		// 110 (claude:9): when the notice went up — row 3 holds the tab past a transient card's 15 s lifetime
+		const noticeAt = Date.now();
+		await page.waitForFunction(() => !(/** @type {any} */ (window).__tp.test.v1.commandPaletteOpen.get?.() ?? (() => { let o; window.__tp.test.v1.commandPaletteOpen.subscribe((/** @type {any} */ v) => (o = v))(); return o; })()), null, { timeout: 10000 }).catch(() => {});
+		const paletteAfter = await page.evaluate(() => {
+			let o;
+			window.__tp.test.v1.commandPaletteOpen.subscribe((/** @type {any} */ v) => (o = v))();
+			return { open: !!o, input: !!document.querySelector('#command-palette-input') };
+		});
+		const noticeText = await page.evaluate(() => [...document.querySelectorAll('.tp-toast')].map((t) => (t.textContent || '').trim()).filter((t) => /new version/i.test(t)).join(' | '));
+		console.log(`  Ctrl+K after the swap: palette ${JSON.stringify(paletteAfter)}, notice text ${JSON.stringify(noticeText)}`);
+		h.check(!paletteAfter.open && !paletteAfter.input, `2a Ctrl+K after the deploy: the palette does not stay half-open (${JSON.stringify(paletteAfter)})`);
+		h.check(/A new version is ready/.test(noticeText), `2a and the sticky notice is on screen ("${noticeText.slice(0, 120)}")`);
+		// keys reach the editor again once the palette closed (the hold drops every key only while it is open)
+		await page.keyboard.press('Escape').catch(() => {});
+
+		// 2b (NEW, claude:9): an action that ASKS after the deploy. The confirm dialog is a lazy chunk too (1.90
+		// ConfirmModalLazy): its load fails, so the asker must get CANCEL (false) and nothing is deleted, with the same notice
+		const askFetchedBefore = fetched.some((u) => /ConfirmModal[^/]*\.js/.test(u));
+		const nAsk = await objects();
+		const asked = await page.evaluate(async () => {
+			const v1 = /** @type {any} */ (window).__tp.test.v1;
+			const group = (() => { let g; v1.objectsGroup.subscribe((/** @type {any} */ x) => (g = x))(); return g; })();
+			const victim = group.children[group.children.length - 1];
+			const answer = await Promise.race([
+				v1.confirmDialog.showConfirm({ title: 'Delete this object?', message: 'deploy-swap 2b', confirmLabel: 'Delete' }),
+				new Promise((r) => setTimeout(() => r('no answer in 20 s'), 20000))
+			]);
+			if (answer === true) victim.parent?.remove(victim);
+			let pending;
+			v1.confirmDialog.confirmDialog.subscribe((/** @type {any} */ d) => (pending = d))();
+			return { answer, pending: !!pending };
+		});
+		console.log(`  question after the swap: ${JSON.stringify(asked)} (dialog chunk loaded before: ${askFetchedBefore})`);
+		h.check(!askFetchedBefore, '2b premise: the tab of A never loaded the confirm dialog before the deploy');
+		h.check(asked.answer === false && !asked.pending, `2b a question asked after the deploy is answered CANCEL, none left pending (${JSON.stringify(asked)})`);
+		h.check((await objects()) === nAsk, '2b nothing deleted');
+		h.check(await h.toastShown(page, 'A new version is ready'), '2b with the same notice on screen');
+
+		// 2c the Profiler (a lazy dock chunk A never loaded) asked for WITHOUT the palette: the menu's own toggle
+		await page.evaluate(() => /** @type {any} */ (window).__tp.test.v1.panelToggles.togglePanel('profiler')).catch((e) => console.log(`  togglePanel: ${e}`));
+		await page.waitForTimeout(3000);
 		const dbg = await page.evaluate(() => ({ .../** @type {any} */ (window).__tp.test.v1.chunkReload?.chunkReloadDebug }));
 		const lost = missing.filter((m) => /\/_app\/immutable\//.test(m.url));
 		console.log(`  after the swap: 404s ${JSON.stringify(lost.map((m) => m.url.split('/').pop()))}, chunkReload ${JSON.stringify(dbg)}`);
 		h.check(lost.length >= 1, `2 premise: the old tab's lazy chunk is gone after the deploy (${lost.length} immutable 404s)`);
 		h.check(lost.some((m) => /\.js$/.test(m.url)), '2 premise: the lazy chunk\'s JS is gone too, not only its CSS');
 		h.check(dbg.notices === 1, `2 ONE notice (${JSON.stringify(dbg)}; retries counts JS imports that reached the retry)`);
-		h.check(await page.locator('text=A new version is ready').first().isVisible().catch(() => false), '2 "A new version is ready – Reload" shows');
+		h.check(await h.toastShown(page, 'A new version is ready'), '2 "A new version is ready – Reload" shows');
 		h.check(await sameWindow(), `2 the page did not reload by itself (same window; URL changes meanwhile: ${JSON.stringify(navigated.slice(firstNav))})`);
 		const crashes = uncaught.filter((m) => !/dynamically imported module|Importing a module script failed|error loading dynamically|unable to preload/i.test(m));
 		h.check(crashes.length === 0, `2 no crash: no uncaught error besides the chunk's own (${JSON.stringify(uncaught).slice(0, 300)})`);
@@ -200,13 +250,27 @@ h.run(async () => {
 			document.dispatchEvent(new Event('visibilitychange'));
 		});
 		await page.waitForTimeout(2500);
+		// 110: the notice is the person's to answer. On the cloud build (the deployed bytes, slower to reach here) it was
+		// a 15 s transient card: gone by row 3 in 4 of 5 runs, or leaving under the Reload press (no navigation)
+		const held = Date.now() - noticeAt;
+		if (held < 20000) await page.waitForTimeout(20000 - held);
 		const prompts = await reloadPrompts();
-		h.check(prompts === 1, `3 one deploy, ONE reload prompt on screen (${prompts})`);
+		const cards = await page.evaluate(() => [...document.querySelectorAll('.tp-toast')].map((t) => (t.textContent || '').trim().slice(0, 90)));
+		console.log(`  ${Math.round((Date.now() - noticeAt) / 1000)} s after the notice: cards ${JSON.stringify(cards)}`);
+		h.check(prompts === 1, `3 one deploy, ONE reload prompt on screen, still there ${Math.round((Date.now() - noticeAt) / 1000)} s after it showed (${prompts})`);
+		// 110: a lazy chunk's failed CSS preload IS the stale-deploy case: no generic error card beside the notice
+		const generic = cards.filter((t) => /Something went wrong/i.test(t));
+		h.check(generic.length === 0, `3 the chunk's own failure raises no "Something went wrong" card (${JSON.stringify(generic)})`);
 
 		// ---- 4. Reload is deployment B
 		const reload = page.locator('.tp-toast', { hasText: /new version/i }).getByRole('button', { name: 'Reload' }).first();
-		if (await reload.isVisible().catch(() => false)) await reload.click({ timeout: 5000 }).catch(() => {});
-		else await page.reload();
+		const reloadShown = await reload.isVisible().catch(() => false);
+		/** @type {string | null} */
+		let pressFailed = null;
+		if (reloadShown) await reload.click({ timeout: 5000 }).catch((/** @type {any} */ e) => { pressFailed = String(e?.message ?? e).split('\n')[0]; });
+		// 110: ONE press of the notice's own Reload navigates (a fallback page.reload() only keeps the later rows running)
+		h.check(reloadShown && !pressFailed, `4 the notice's Reload is on screen and takes the press (shown ${reloadShown}${pressFailed ? ', ' + pressFailed : ''})`);
+		if (!reloadShown || pressFailed) await page.reload();
 		const afterReload = missing.length;
 		const errsBefore = uncaught.length;
 		const consoleBefore = (page.__console || []).length;

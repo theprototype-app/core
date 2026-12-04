@@ -25,3 +25,35 @@ describe('peer rate gate stats', () => {
 		expect(rateGateStats().byType.group.ok).toBe(1);
 	});
 });
+
+// play-viewer-plays-fix (claude:9 FIX 1): with limits OFF a play guest is still charged, at the NORMAL numbers
+// (each admitted look walks the scene); editors stay free with limits off.
+describe('chargePlayGuest floor', () => {
+	it('limits off: a play guest is refused after the normal burst; an editor is not limited', async () => {
+		const { chargePlayGuest, peerRateLimits } = await import('../../src/lib/peerRateGate.js');
+		const { RATE_PRESETS } = await import('../../src/lib/peerRateLimit.js');
+		peerRateLimits.set('off');
+		const { burst } = /** @type {any} */ (RATE_PRESETS.normal).edit;
+		let ok = 0;
+		for (let i = 0; i < burst + 200; i++) if (chargePlayGuest('flood-off')) ok++;
+		// the refill over the loop's own run time may add a token or two, never hundreds
+		expect(ok).toBeGreaterThanOrEqual(burst);
+		expect(ok).toBeLessThan(burst + 20);
+		expect(chargePlayGuest('flood-off')).toBe(false);
+		// another guest has its own bucket
+		expect(chargePlayGuest('other-off')).toBe(true);
+		// an editor's create with limits off is still not counted
+		const conn = { peer: 'editor-off', send: vi.fn() };
+		for (let i = 0; i < burst + 200; i++) expect(admitRate(conn, 'create')).toBe(true);
+	});
+	it('strict stays at the strict numbers', async () => {
+		const { chargePlayGuest, peerRateLimits } = await import('../../src/lib/peerRateGate.js');
+		const { RATE_PRESETS } = await import('../../src/lib/peerRateLimit.js');
+		peerRateLimits.set('strict');
+		const { burst } = /** @type {any} */ (RATE_PRESETS.strict).edit;
+		let ok = 0;
+		for (let i = 0; i < burst + 100; i++) if (chargePlayGuest('flood-strict')) ok++;
+		expect(ok).toBeGreaterThanOrEqual(burst);
+		expect(ok).toBeLessThan(burst + 10);
+	});
+});

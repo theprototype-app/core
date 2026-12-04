@@ -26,6 +26,10 @@ describe('create_vector arguments', () => {
 		const closed = vectorArgs({ kind: 'path', vertices: [[0, 0], [1, 0], [1, 1]], closed: true, smooth: true }).params;
 		expect(closed.paths[0].closed).toBe(true);
 		expect(closed.fillType).toBe('solid');
+		// 110-defects (a): a closed path has no stroke by default (it stood proud of a traced edge); asked for, it keeps it
+		expect(closed.strokeWidth).toBe(0);
+		expect(open.strokeWidth).toBe(0.03);
+		expect(vectorArgs({ kind: 'path', vertices: [[0, 0], [1, 0], [1, 1]], closed: true, strokeWidth: 0.02 }).params.strokeWidth).toBe(0.02);
 		expect(closed.paths[0].nodes.some((n) => n.ox !== 0 || n.oy !== 0)).toBe(true);
 	});
 

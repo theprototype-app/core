@@ -4,7 +4,7 @@
 // NEW calls only: a scene saved by 1.84 must open looking the same, on the host that opens the file AND on a guest
 // that joins it. If it moves, the release STOPS (claude:9).
 //
-// TWO TREES: OLD_APP_URL = a BUILT v1.84.0, APP_URL = the union. Without OLD_APP_URL every section prints SKIP.
+// TWO TREES: OLD_APP_URL = a BUILT v1.84.0, APP_URL = the union. Without OLD_APP_URL the suite is RED (FIXTURE MISSING, rc 2).
 //   §1 on the release: a box with a checker map, set_uv {tiling: 2, rotation: 0.6} through the release's own tool;
 //      premise: the release turned it about the middle (center 0.5, 0.5). A guest joins the release host.
 //      Saved the way a user's file is: buildSessionPayload -> exportSessionZip (.tpscene)
@@ -73,11 +73,8 @@ const matDiff = (a, b) => (a?.matrix && b?.matrix ? Math.max(...a.matrix.map((n,
 const show = (l) => JSON.stringify({ rotation: l?.rotation, center: l?.center, offset: l?.offset, repeat: l?.repeat, texTransform: l?.texTransform, missing: l?.missing, noMap: l?.noMap });
 
 h.run(async () => {
-	if (!OLD_URL) {
-		for (const s of ['§1 release scene', '§2 union opens it', '§3 same look on host and guest'])
-			console.log(`SKIP ${s}: OLD_APP_URL not set (a built v1.84.0, e.g. https://theprototype.app:7265/)`);
-		return;
-	}
+	// compat tier (claude:9, 1 Dec): every section needs the old build, so a missing OLD_APP_URL is red, never 3 SKIPs
+	if (!OLD_URL) h.fixtureMissing('OLD_APP_URL (a built v1.84.0, e.g. https://theprototype.app:7265/): §1-§3 all need it');
 	const browser = await h.launch();
 	const ctxOpts = { context: { serviceWorkers: 'block' } };
 	const tool = (page, name, args) => page.evaluate(([n, a]) => window.__tp.test.v1.aiTools.executeAiTool(n, a), [name, args]);

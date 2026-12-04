@@ -24,7 +24,6 @@ import { BRIDGE_HELP } from './bridgeHelp.js';
 import { BRIDGE_SCHEMAS, CONNECTOR_SCHEMAS } from './dispatcher.js';
 import { callAppOf, connectorLabelFor } from './appName.js';
 import { startAgentRecorder, stopAgentRecorder } from '../agentLogRecorder.js';
-import { showConfirm } from '../confirmDialog.js';
 import { showToast, userdata, username } from '../../stores/appStore.js';
 import { joinSession, lastJoinResult } from './joinSession.js';
 import { metPeerIds } from '../connectionState.js';
@@ -168,7 +167,8 @@ function setup() {
 			},
 			status: () => agent.status(),
 			waitForEdit: (ms, opts) => agent.waitForEdit(ms, { since: opts?.since, call: appOf(opts?.connection) }),
-			screenshot: (opts) => agent.screenshot(opts),
+			// 110: the shot carries its call's app too (a reference image's picture is asked for per app)
+			screenshot: (opts, call) => agent.screenshot(opts, appOf(call?.connection)),
 			lastShot: () => agent.lastShot()
 		},
 		send: (text) => {
@@ -223,16 +223,21 @@ function setup() {
 			dispatcher?.cancelAll();
 			handOver?.stop();
 		},
-		confirmReplace: () =>
-			showConfirm({
-				title: 'Use this tab for ' + who() + '?',
-				message: who() + ' is connected in another theprototype tab. Connecting here moves it to this tab; the other tab stops answering.',
-				confirmLabel: 'Use this tab',
-				cancelLabel: 'Cancel'
-			}).then((ok) => !!ok),
+		// ai-window-wording (claude:9 STEP 0 ruling): no modal. Another tab holds the link → this tab stays off and the card
+		// says 'On in another tab' with [Use this tab]; that press (takeOverAt) is the person's confirm: the newest tab wins.
+		// M1 (claude:9 read): that press answers ONE question, of its own attempt, within TAKE_OVER_MS; a later pairing asks again
+		confirmReplace: async () => {
+			const ok = takeOverAt > 0 && Date.now() - takeOverAt <= TAKE_OVER_MS;
+			takeOverAt = 0;
+			if (ok) return true;
+			view({ elsewhere: true });
+			return false;
+		},
 		visible,
 		onState: (s) => {
 			view({ phase: s.phase, reason: s.reason, message: s.message, connections: s.connections, retryAt: s.retryAt, who: callAppOf(s, shownGrant) });
+			// M1: the attempt [Use this tab] started is over (it connected, stopped or failed): its yes is spent
+			if (s.phase === 'connected' || s.phase === 'idle' || s.phase === 'closed' || s.phase === 'error') takeOverAt = 0;
 			if (s.phase === 'connected') {
 				// a line is named by the app of ITS call (the call's own `by`), read when the call starts
 				// a line is the connector's when ITS call says so (a connector call's options carry its owner), never because a
@@ -254,14 +259,21 @@ function setup() {
 	return client;
 }
 
-/** the Connect Claude press */
-export function connect() {
+/** [Use this tab] pressed (ms, 0 = not): THIS attempt's pairing may move the link here from another tab (the person's
+ * own press). One-shot (M1): spent by the question, cleared when the attempt ends, never older than TAKE_OVER_MS. */
+let takeOverAt = 0;
+export const TAKE_OVER_MS = 30_000;
+
+/** the AI building switch turned on, or [Use this tab] (`take`) @param {boolean} [take] */
+export function connect(take = false) {
+	takeOverAt = take ? Date.now() : 0;
+	view({ hidden: !visible(), throttled: false, elsewhere: false });
 	setup().connect();
-	view({ hidden: !visible(), throttled: false });
 }
 
 /** the kill switch */
 export function disconnect() {
+	takeOverAt = 0;
 	dispatcher?.cancelAll();
 	handOver?.stop(); // 108 A1: the kill switch stops a handed-over run too (what it did stays one undo step)
 	client?.disconnect();

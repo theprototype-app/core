@@ -95,7 +95,7 @@ export function freeArea() {
  * @param {any} node
  * @param {{key: string, defaultRect?: {left?: number, top?: number, right?: number, bottom?: number},
  *   resizable?: boolean, axis?: 'x'|'xy', minW?: number, minH?: number,
- *   inert?: (() => boolean) | null, keyScope?: string | null}} options
+ *   inert?: (() => boolean) | null, keyScope?: string | null, clearStep?: number}} options
  *   `resizable` (15-B7) adds a bottom-right grabber and persists {w,h} in the
  *   SAME `win:<key>` record — opt-in, so windows that own their sizing (Flow,
  *   Explorer, the object list) are untouched.
@@ -111,8 +111,13 @@ export function freeArea() {
  *   'panel' by default — a tool window owns the keys, so W no longer flies the camera
  *   behind it; 'keep' for a toolbar that leaves the keys where they were. A marked editor
  *   pane inside the window keeps its own scope (the nearest mark wins).
+ *   `clearStep` (mac-ui-leads-1, claude:9 ruling 1 Dec 2026) keeps a CASCADE under the clear-the-toolbar move:
+ *   windows of one stack all compute the same cleared top, so they collapsed onto one line and a later
+ *   header covered an earlier window's cog (R22 round 12's 28 px y cascade, preview-animation 14). The
+ *   cleared top applies first; this window then sits `clearStep` px below it (the preview stack passes
+ *   index * 28). The body that now reaches over the toolbar is drawn shorter by clearOfToolbar. Default 0.
  */
-export function dragWindow(node, { key, defaultRect = {}, resizable = false, axis = 'xy', minW = 260, minH = 180, inert = null, keyScope = 'panel' }) {
+export function dragWindow(node, { key, defaultRect = {}, resizable = false, axis = 'xy', minW = 260, minH = 180, inert = null, keyScope = 'panel', clearStep = 0 }) {
 	// 70 W2: a panel in a pop-out window ($lib/windows/panelHost) is laid out by its window, not here
 	if (isForeign(node)) return { destroy() {} };
 	/** @type {any} */
@@ -201,7 +206,8 @@ export function dragWindow(node, { key, defaultRect = {}, resizable = false, axi
 			const r = pill.getBoundingClientRect();
 			if (r.height > 0 && r.top > window.innerHeight / 2 && rect.left < r.right && rect.left + w > r.left) {
 				maxTop = Math.min(maxTop, Math.round(r.top) - 4 - header);
-				if (atRest && !rect.overToolbar) clearTop = Math.round(r.top) - 8 - h;
+				// mac-ui-leads-1: a stacked window keeps its cascade step below the cleared top (`clearStep`)
+				if (atRest && !rect.overToolbar) clearTop = Math.round(r.top) - 8 - h + clearStep;
 			}
 		}
 		// top never above minTop (the drag header stays reachable), never so low that the

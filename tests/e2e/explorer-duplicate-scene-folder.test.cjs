@@ -223,7 +223,7 @@ h.run(async () => {
 	await A.page.waitForTimeout(300);
 	await A.page.getByRole('menuitem', { name: /^Duplicate/ }).click();
 	await h.eventually(() => newCardValue(A.page), (v) => v === 'Arena copy 2', 'a second duplicate prefills the next free copy name');
-	await A.page.keyboard.press('Control+a');
+	await A.page.keyboard.press('ControlOrMeta+a');
 	await A.page.keyboard.type('Arena copy');
 	await A.page.keyboard.press('Enter');
 	await A.page.waitForTimeout(600);
@@ -238,7 +238,7 @@ h.run(async () => {
 	await A.page.locator('.explorer-card', { hasText: 'Arena.tpscene' }).first().click();
 	await A.page.waitForTimeout(200);
 	await focusGrid(A.page);
-	await A.page.keyboard.press('Control+KeyD');
+	await A.page.keyboard.press('ControlOrMeta+KeyD');
 	await h.eventually(() => newCardValue(A.page), (v) => v === 'Arena copy 2', 'Ctrl+D on one selected scene asks for the copy\'s name');
 	await A.page.keyboard.press('Escape');
 	await A.page.waitForTimeout(300);
@@ -269,7 +269,7 @@ h.run(async () => {
 	await A.page.locator('.explorer-folder-card', { hasText: 'Props' }).first().click();
 	await A.page.waitForTimeout(200);
 	await focusGrid(A.page);
-	await A.page.keyboard.press('Control+KeyD');
+	await A.page.keyboard.press('ControlOrMeta+KeyD');
 	await h.eventually(() => foldersOf(A), (fs) => fs.some((f) => f.name === 'Props copy'), 'Ctrl+D on a folder card makes "Props copy"', 10000);
 	const copyFolder = (await foldersOf(A)).find((f) => f.name === 'Props copy');
 	await h.eventually(() => itemsOf(A), (items) => items.some((i) => i.folderId === copyFolder.id && i.hash === notes.hash), 'with its file copied inside — same hash, a new record', 10000);

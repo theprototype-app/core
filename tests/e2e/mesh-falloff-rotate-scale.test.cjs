@@ -37,6 +37,10 @@ const arm = (page) =>
 			let g;
 			s.objectsGroup.subscribe((v) => (g = v))();
 			window.__mesh = g.children[g.children.length - 1];
+			// WORLD axes: the drags below write the proxy's pose on world axes (an absolute quaternion / scale).
+			// Until lane mac-gizmo-orientations the vertex proxy was seated unturned in Local too; Local now
+			// means the pick's own frame (suite gizmo-orientations), so this suite says which frame it means.
+			s.faceEdit.faceGizmoSpace.set('world');
 			me.enterEditMode(window.__mesh.uuid);
 			let controls;
 			s.TControls.subscribe((c) => (controls = c))();

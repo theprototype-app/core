@@ -133,7 +133,7 @@ h.run(async () => {
 		}
 		h.check(code === 0 && out.includes('ALL PASS'), `the community-gallery CI passes the submission (${out.trim().split('\n').pop()})`);
 		fs.rmSync(work, { recursive: true, force: true });
-	} else console.log('SKIP the gallery CI check (no sibling community-gallery checkout)');
+	} else h.check(false, 'FIXTURE MISSING the gallery CI check: no sibling community-gallery checkout');
 
 	// ---------- 5. GitHub only on a click ----------
 	await page.click('#gallery-open-upload');

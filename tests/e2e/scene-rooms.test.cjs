@@ -273,10 +273,22 @@ h.run(async () => {
 	// a JOINER's world arrived over the wire and has no scene identity, so P1's guard
 	// correctly asks before replacing it. Worth asserting rather than working around:
 	// it is the same protection a local unsaved scene gets.
+	// the ask is the unsaved-world guard, NOT 56 C13's "this scene is in your own Library"
+	// leave/stay choice: a remote card has no record here, so that sentence would be false (it
+	// used to come first, and the guard behind it was never answered: nothing was fetched)
+	await B.page.waitForTimeout(700);
+	const firstAsk = await B.page.evaluate(() => {
+		let d;
+		window.__tp.test.v1.confirmDialog.confirmDialog.subscribe((x) => (d = x))();
+		return d ? String(d.message ?? '') : '';
+	});
+	h.check(!/in your own Library/.test(firstAsk), `a remote card is not called a scene in the joiner's own Library (${JSON.stringify(firstAsk)})`);
 	h.check(await answerGuard(B, 'open'), 'a joiner is asked before its synced world is replaced');
+	// a HASH, not just the name: adoption already named B's world "Arena" on connect with
+	// hash '' (adoptSceneIdentity), so the name alone said nothing about a load
 	await h.eventually(
 		() => at(B),
-		(v) => v?.name === 'Arena',
+		(v) => v?.name === 'Arena' && !!v.hash,
 		'opening a not-held project scene pulls it from a peer and loads it',
 		30000
 	);

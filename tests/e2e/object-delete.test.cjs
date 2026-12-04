@@ -72,7 +72,8 @@ h.run(async () => {
 		s.objectActions.requestDeleteSelection();
 	});
 	// 41 G16: a destructive question is a kit MODAL now (it was a Delete/Cancel toast)
-	await A.page.waitForTimeout(400);
+	// 1.92 test-health: the modal is LAZY (ConfirmModalLazy since boot-diet-190): wait for it, never a fixed sleep (red on slow hosts)
+	await A.page.waitForSelector('dialog[open] #confirm-dialog-ok', { timeout: 5000 }).catch(() => {});
 	const asked = await A.page.evaluate(() => {
 		const d = document.querySelector('dialog[open]');
 		return { text: d?.textContent ?? '', ok: !!d?.querySelector('#confirm-dialog-ok'), cancel: !!d?.querySelector('#confirm-dialog-cancel') };

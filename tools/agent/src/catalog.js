@@ -8,7 +8,7 @@
 // from the same list, so a line about a tool appears only while that tool exists.
 
 import { mapHostTools, bridgeTools, connectorOnlyTools, BRIDGE_TOOL_NAMES } from './mcpTools.js';
-import { DIET, CONSENT, askFirstSchema, brief, dietSchema, leanSchema, sentences, shareFields } from './listingDiet.js';
+import { DIET, askFirstSchema, brief, consentSentences, dietSchema, leanSchema, shareFields, slimSchema } from './listingDiet.js';
 import { CONNECTOR_BRIEF, ACTION_BRIEF, DESCRIBED_ACTIONS, FIELDS_KEPT, WHOLE_FIELDS } from './listingBriefs.js';
 
 /** Bump when the catalog's SHAPE changes (not when tools change). 2 = titles + annotations. */
@@ -53,6 +53,7 @@ export const TOOL_ANNOTATIONS = /** @type {Record<string, {title: string, read?:
 	create_path: { title: 'Add a path to walk along', destructive: false }, // 78 F4
 	create_vector: { title: 'Draw a flat vector shape', destructive: false }, // 64-vector
 	create_loft: { title: 'Sweep a profile along a path, or loft through sections', destructive: false }, // 108 M3
+	edit_reference: { title: 'Place, scale or level a reference image', destructive: false }, // 110 reference-trace
 	check_shapes: { title: 'Check a build in words', read: true }, // 108 M3
 	create_tube: { title: 'Make a tube along a path', destructive: false },
 	extrude_shape: { title: 'Extrude an outline', destructive: false },
@@ -60,6 +61,7 @@ export const TOOL_ANNOTATIONS = /** @type {Record<string, {title: string, read?:
 	set_geometry: { title: 'Reshape objects', destructive: true },
 	edit_mesh: { title: 'Edit a mesh', destructive: true },
 	simplify_mesh: { title: 'Simplify a mesh', destructive: true }, // 102 M1
+	create_bones: { title: 'Give a built object bones', destructive: true }, // 96 R1
 	set_material: { title: 'Change materials and textures', destructive: true, openWorld: true },
 	list_materials: { title: 'Read materials', read: true },
 	get_material: { title: 'Read one material', read: true },
@@ -198,7 +200,7 @@ export const GUIDANCE = [
 		standing: true
 	},
 	{
-		line: 'If a tool says the tab is closed or not connected, tell the person to open theprototype.app and press Connect Claude, then wait; do not retry in a loop.',
+		line: 'If a tool says the tab is closed or not connected, tell the person to open theprototype.app, open the AI window and turn on AI building, then wait; do not retry in a loop.',
 		on: ['status', 'list_scene'],
 		standing: true
 	},
@@ -222,7 +224,10 @@ export const GUIDANCE = [
 		when: 'describe_node_types'
 	},
 	{ line: 'Motion and interaction are flow nodes (create_flow_nodes).', on: ['create_flow_nodes'], when: '!describe_node_types' },
-	{ line: 'Take a screenshot after each change to check your work.', on: [EDITS], when: 'screenshot' },
+	// 110 (listing-diet): data first. The line "Take a screenshot after each change to check your work." sat on EVERY edit
+	// tool (102 of 129 descriptions, 36 of the connector's) and taught a picture per edit; the scout's probes took 23 shots
+	// in 133 calls and a data answer covered 19 of them. It is said ONCE now, on the tool it is about.
+	{ line: 'Check an edit by its answer\'s `changed` (the numbers): take a screenshot when the look matters, not after every change.', on: ['screenshot'] },
 	{ line: 'When asked what you can do here, call what_can_you_do and say its "say" line.', on: ['what_can_you_do'] }
 ];
 
@@ -312,7 +317,8 @@ export function buildCatalog(hostTools, opts = {}) {
  * (create_shape {shapes: [{action, mesh: {...}}, ...]}); the families map carries it as action `<key>`.
  * 85b built edit_shape `update` (G6b update_mesh), assets search / place / prefab and the effects family (85-world),
  * set_look sky / light / environment (environment = the read), hud and game_setup (85-scene). Reserved, not built
- * yet: create_shape from_image (73's image-to-3D is generate_mesh, which the connector leaves out).
+ * yet: none (110 row 3 built create_shape from_image = create_vector {trace}: the app follows a reference image's edge; 73's
+ * image-to-3D is generate_mesh, which the connector leaves out).
  * @type {Readonly<Record<string, {title: string, summary: string, actions: Record<string, string>, batch?: {key: string, tool: string}}>>}
  */
 export const CONNECTOR_FAMILIES = Object.freeze({
@@ -320,7 +326,7 @@ export const CONNECTOR_FAMILIES = Object.freeze({
 		title: 'Make a shape',
 		summary:
 			'Make shapes the basic objects cannot: a lathe (a vase, a bowl), a tube along a path (a rail, a pipe), an extruded outline (a sign, a star), a mesh from your own vertices, 3D text, a Path to patrol, a flat vector shape or SVG, a sweep (a profile along a path) or loft (a surface through sections), an imported glTF / GLB / OBJ model.',
-		actions: { lathe: 'create_lathe', tube: 'create_tube', extrude: 'extrude_shape', mesh: 'create_mesh', text: 'create_text', import: 'import_shape', path: 'create_path', vector: 'create_vector', loft: 'create_loft' }, // 78 F4 / 64-vector / 108 M3: a new ACTION, no new connector tool name
+		actions: { lathe: 'create_lathe', tube: 'create_tube', extrude: 'extrude_shape', mesh: 'create_mesh', text: 'create_text', import: 'import_shape', path: 'create_path', vector: 'create_vector', loft: 'create_loft', from_image: 'create_vector' }, // 78 F4 / 64-vector / 108 M3: a new ACTION, no new connector tool name; 110 row 3: from_image = create_vector's trace (the reserved name)
 		batch: { key: 'shapes', tool: 'create_shapes' }
 	},
 	edit_shape: {
@@ -328,12 +334,12 @@ export const CONNECTOR_FAMILIES = Object.freeze({
 		summary:
 			'Change the shape of objects that exist: resize or retype in place, model faces and vertices, replace mesh data, copy or mirror, set the point an object turns about, lower the triangle count, align, boolean, merge into one mesh; check = a build in words (floating, buried, open, out of scale).',
 		// 102 M1: simplify; 107b-small (S1): align / distribute, boolean, convert to mesh
-		actions: { params: 'set_geometry', mesh: 'edit_mesh', update: 'update_mesh', duplicate: 'duplicate', pivot: 'set_pivot', pivot_group: 'create_pivot', simplify: 'simplify_mesh', align: 'align_objects', boolean: 'boolean_objects', convert: 'convert_to_mesh', check: 'check_shapes' } // 108 M3: check (a read)
+		actions: { params: 'set_geometry', mesh: 'edit_mesh', update: 'update_mesh', duplicate: 'duplicate', pivot: 'set_pivot', pivot_group: 'create_pivot', simplify: 'simplify_mesh', align: 'align_objects', boolean: 'boolean_objects', convert: 'convert_to_mesh', check: 'check_shapes', bones: 'create_bones' } // 108 M3: check (a read); 96 R1: bones
 	},
 	set_look: {
 		title: 'Materials, shaders, sky, light and post effects',
 		summary:
-			'How things look: materials and textures, node shaders (a picture on a sphere, your own GLSL, the GLSL they make), the sky, fog and lights, the scene\'s post effects, texture mapping and tiling, a pro look in one step, baked light; sky, light and post change the whole scene, so the host is asked first; quality = ask the person to raise THIS device\'s quality (a card on their screen, Allow / Keep) when a phone hides the post effects to stay smooth.',
+			'How things look: materials and textures, node shaders (a picture on a sphere, your own GLSL, the GLSL they make), the sky, fog and lights, the scene\'s post effects, texture mapping and tiling, a pro look in one step, baked light; sky, light and post change the whole scene, so the host is asked first; quality = ask the person to raise THIS device\'s quality (they are asked on their screen) when a phone hides the post effects to stay smooth.',
 		actions: {
 			material: 'set_material',
 			list_materials: 'list_materials',
@@ -377,7 +383,8 @@ export const CONNECTOR_FAMILIES = Object.freeze({
 		title: 'Images and assets',
 		summary:
 			'Assets to build with: search models, prefabs, sounds, images, CC0 materials and HDRIs by words, place one, keep objects as a prefab, put an image, a sound or an HDR sky into the library, list the fonts.',
-		actions: { search: 'search_assets', place: 'place_asset', prefab: 'prefab', image: 'add_image', upload: 'upload_asset', fonts: 'list_fonts' }
+		// 110 reference-trace: reference = edit_reference (a reference image's place, scale and level; no new tool name)
+		actions: { search: 'search_assets', place: 'place_asset', prefab: 'prefab', image: 'add_image', upload: 'upload_asset', fonts: 'list_fonts', reference: 'edit_reference' }
 	},
 	// 85b (1.60, the tool budget's effects row)
 	effects: {
@@ -453,7 +460,8 @@ export const CONNECTOR_STANDALONE = Object.freeze([
 export function familyNames() {
 	const out = new Map();
 	for (const [family, f] of Object.entries(CONNECTOR_FAMILIES)) {
-		for (const [action, tool] of Object.entries(f.actions)) out.set(tool, family + " {action: '" + action + "'}");
+		// 110 row 3: from_image is a second action of create_vector; a tool's name in a text says its FIRST action (vector)
+		for (const [action, tool] of Object.entries(f.actions)) if (!out.has(tool)) out.set(tool, family + " {action: '" + action + "'}");
 		if (f.batch) out.set(f.batch.tool, family + ' {' + f.batch.key + ': […]}');
 	}
 	return out;
@@ -540,7 +548,7 @@ export const helpCall = (tool, action) => 'what_can_you_do {"tool": "' + tool + 
  * @param {string} full the tool's own description @param {string} listed its short form @returns {string}
  */
 export function withConsent(full, listed) {
-	const keep = sentences(String(full ?? '')).filter((s) => CONSENT.test(s) && !listed.includes(s));
+	const keep = consentSentences(String(full ?? '')).filter((s) => !listed.includes(s));
 	return keep.length ? [listed, ...keep].join(' ') : listed;
 }
 
@@ -568,7 +576,7 @@ export function listedTool(t) {
 	const written = /** @type {Record<string, string>} */ (CONNECTOR_BRIEF)[t.name];
 	const short = withConsent(own, written ?? (size <= DIET.tool ? own : brief(own, DIET.tool - 80)));
 	const whole = new Set([...WHOLE_FIELDS].filter((f) => f.startsWith(t.name + '.')).map((f) => f.slice(t.name.length + 1)));
-	const inputSchema = dietSchema(t.inputSchema, DIET.ownField, '', DIET.inner, whole);
+	const inputSchema = slimSchema(dietSchema(t.inputSchema, DIET.ownField, '', DIET.inner, whole));
 	const cut = short !== own || JSON.stringify(inputSchema) !== JSON.stringify(t.inputSchema);
 	const pointer = 'All of it: ' + helpCall(t.name) + '.';
 	return { ...t, description: cut && !short.includes(helpCall(t.name)) ? short + ' ' + pointer : short, inputSchema };
@@ -590,7 +598,7 @@ export function actionTier(t) {
 /** a family action's schema in the listing, by its tier @param {{name: string, inputSchema: any}} t */
 function listedActionSchema(t) {
 	const tier = actionTier(t);
-	return tier === 1 ? dietSchema(t.inputSchema, DIET.field, '', DIET.inner) : tier === 2 ? leanSchema(t.inputSchema) : askFirstSchema(t.inputSchema);
+	return tier === 1 ? slimSchema(dietSchema(t.inputSchema, DIET.field, '', DIET.inner)) : tier === 2 ? leanSchema(t.inputSchema) : askFirstSchema(t.inputSchema);
 }
 
 /**
@@ -602,14 +610,17 @@ function listedActionSchema(t) {
 function familyTool(family, f, actions, batch = null) {
 	/** @type {Record<string, any>} */
 	const properties = {
-		action: { type: 'string', enum: actions.map(([a]) => a), description: 'What to do. Put its fields in the object named after the action.' }
+		// 110: no description here; the family's own text says it once ("Call it as {"action": …, "<action>": {…}}")
+		action: { type: 'string', enum: actions.map(([a]) => a) }
 	};
 	// 107 T0: each action's object carries ONE line and its fields with short descriptions; a field that means the
 	// same in several actions is written once, in the family's own text; the rest is what_can_you_do {tool, action}
 	/** @param {any} t */
 	const line = (t) => sayFamilyNames(withConsent(t.description, /** @type {Record<string, string>} */ (ACTION_BRIEF)[t.name] ?? brief(String(t.description ?? '').split('\n')[0], DIET.action)));
 	const dieted = shareFields(actions.map(([action, t]) => [action, listedActionSchema(t)]));
-	const lineOf = new Map(actions.map(([action, t]) => [action, line(t)]));
+	// 110 row 3: an action that is a second door into a fine tool (from_image) has its own line, keyed family.action
+	const ownLine = (/** @type {string} */ action) => /** @type {Record<string, string>} */ (ACTION_BRIEF)[family + '.' + action];
+	const lineOf = new Map(actions.map(([action, t]) => [action, ownLine(action) ? sayFamilyNames(ownLine(action)) : line(t)]));
 	const tierOf = new Map(actions.map(([action, t]) => [action, actionTier(t)]));
 	for (const [action, schema] of dieted.actions) {
 		// a third-tier action with no consent field lists no `properties` at all (shareFields hands back an empty one)
@@ -617,6 +628,11 @@ function familyTool(family, f, actions, batch = null) {
 		const keep = tierOf.get(action) !== 3 || Object.keys(own ?? {}).length;
 		properties[action] = { ...(keep ? schema : rest), description: lineOf.get(action) };
 	}
+	// 110 (listing-diet): the answer to a question is repeated as {action, <action>: {…}, confirmId, wait} (the needsConfirm
+	// note; withAnswerFields carries the two into the action). `wait` was declared only inside each action, the agent wrote
+	// it at the top, and an undeclared number arrived as a string: "args.wait: expected number, got string" was 16 of the
+	// 29 refused calls of the tool-choice eval (20 of 34 with the diet). Its type is declared where the agent writes it.
+	if (actions.some(([, t]) => t.inputSchema?.properties?.wait)) properties.wait = { type: 'number' };
 	const example = actions[0][0];
 	// 107b-tier3: one sentence for the three tiers (fields with text / names only / none) and the help call
 	let description =
@@ -624,6 +640,7 @@ function familyTool(family, f, actions, batch = null) {
 		'\nCall it as {"action": "' + example + '", "' + example + '": {…its fields…}}. An action listed with field names only, or with no fields, wants ' + helpCall(family, example).replace('"' + example + '"}', '"<action>"}') + ' first: all its fields, types, limits and examples.';
 	if (dieted.shared.length) description += '\nThe same in every action that has it: ' + dieted.shared.map(([name, text]) => name + ' = ' + text).join('; ') + '.';
 	if (batch) {
+		// the batch list keeps its own size limit (maxItems): "up to 50" is the one number a first call needs
 		const list = dietSchema(batch.tool.inputSchema?.properties?.[batch.key], DIET.field);
 		properties[batch.key] = { ...(list ?? { type: 'array' }), description: line(batch.tool) };
 		description += '\nMany at once: {"' + batch.key + '": [{"action": "' + example + '", "' + example + '": {…}}, …]} with no action — one call, one undo step.';

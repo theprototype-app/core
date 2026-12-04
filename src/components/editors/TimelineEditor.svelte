@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { keyLabel } from '$lib/keyLabel.js'; // mac-shortcut-labels: Cmd / Option on a Mac
+	import { ownMenu } from '$lib/ui/ownMenu.js';
 	// 48 S1 — THE TIMELINE: a cutscene sequencer, the 7th FLOW_FAMILY dock tab.
 	//
 	// A sequence is SCENE DATA (sequences.js: saved, replicated, undoable); this editor is
@@ -115,6 +117,15 @@
 	import { animations, clipList } from '$lib/animationPreview';
 	import { animatedObjects, clipInfo } from '$lib/animatedImports';
 	import { explorerItems } from '$lib/explorer';
+	// 110: the Library's .json files a sequence can wear as its style sheet
+	const styleFiles = $derived(($explorerItems as any[]).filter((it) => /\.json$/i.test(String(it?.name ?? ''))).map((it) => String(it.name)).sort());
+	/** wear a style sheet (a Library .json by name) or take it off (null): the AI's own edit_sequence path, one undo step */
+	async function wearStyle(id: string, name: string | null) {
+		const { runTimelineTool } = await import('$lib/ai/timelineRun.js');
+		const r: any = await runTimelineTool('edit_sequence', { sequence: id, style: name });
+		if (r?.error) showToast(r.error);
+		else if (r?.style?.notes?.length) showToast('Style: ' + r.style.notes.slice(0, 2).join('; '));
+	}
 	import { sendAsset } from '$lib/assetShare';
 	import { handheld } from '$lib/ui/handheldPanels.js';
 	// a touch handheld (folded OR unfolded) opens every side pane put away: keep the sequence picker in the bar
@@ -456,6 +467,8 @@
 	function itemLabel(kind: string, item: any) {
 		if (kind === 'camera') {
 			const a = item.camera ? objectName(item.camera) : 'choose a camera';
+			// 110: a shot list's beat reads as the shot: its id and what happens in words
+			if (item.beat) return `${item.beat}: ${item.note || a}`;
 			return item.to ? `${a} → ${objectName(item.to)}` : a;
 		}
 		if (kind === 'anim')
@@ -890,7 +903,7 @@
 		<div class="tl-seq-list" role="listbox" aria-label="Sequences">
 			{#each list as s (s.id)}
 				<!-- svelte-ignore a11y_no_static_element_interactions -->
-				<div class="tl-seq-row" class:tl-seq-active={s.id === seqId} data-seq-row={s.id} oncontextmenu={(e) => seqMenu(e, s.id)}>
+				<div class="tl-seq-row" class:tl-seq-active={s.id === seqId} data-seq-row={s.id} use:ownMenu={(e) => seqMenu(e, s.id)}>
 					{#if renamingSeq === s.id}
 						<!-- svelte-ignore a11y_autofocus -->
 						<input
@@ -965,7 +978,7 @@
 			variant="ghost"
 			icon="magnet"
 			pressed={snapOn}
-			title={snapOn ? 'Snapping on (Alt drags freely)' : 'Snapping off'}
+			title={snapOn ? keyLabel('Snapping on (Alt drags freely)') : 'Snapping off'}
 			id="timeline-snap"
 			onclick={() => setSnap(!snapOn)}
 		/>
@@ -1432,6 +1445,18 @@
 				<Toggle id="timeline-loop" checked={seq.loop} onchange={(v: boolean) => seqId && updateSequence(seqId, { loop: v })} />
 				<span>Loop</span>
 			</label>
+			<!-- 110: the style sheet this sequence wears (a .json in the Library; edit_sequence {style} is the same path) -->
+			<div class="tl-field" title="A style sheet: how every move between two keys plays (timing, wind-up, overshoot, settle, squash). A .json file in the Library; taking it off brings the keys back as written">
+				<span class="tl-hint">Style</span>
+				<ThemedSelect
+					id="timeline-seq-style"
+					clip={false}
+					placeholder={seq.style?.sheet ? (seq.style.name || seq.style.from || 'A style sheet') : 'None'}
+					items={[...(seq.style?.sheet ? [{ value: '', name: 'None (take it off)' }] : []), ...styleFiles.map((n: string) => ({ value: n, name: n }))]}
+					value={seq.style?.from ?? undefined}
+					onchange={(v: any) => seqId && wearStyle(seqId, v || null)}
+				/>
+			</div>
 			<span class="tl-hint" id="timeline-seq-count">{seq.tracks.length} {seq.tracks.length === 1 ? 'track' : 'tracks'} · {itemCount} {itemCount === 1 ? 'item' : 'items'}</span>
 			{#if contentEnd(seq) > seq.duration}
 				<Button

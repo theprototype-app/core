@@ -159,7 +159,18 @@ h.run(async () => {
 
 	console.log('\n=== 7. the mesh-job status line ===');
 	const line = () => A.page.locator('.mesh-job-plugin-line');
-	const job = (status) => inPage(A, 's.meshJobs.meshJobs.set([{ id: "j1", prompt: "a chair", status: arg, progress: null, error: "" }])', status);
+	// The fixture is a job ANOTHER TAB runs and keeps beating. A "running" job with no owner, no
+	// provider and no task is an orphan: meshJobs' 4 s watch (resumeMeshJobs) rightly turns it into
+	// an error, the line goes with it, and every check below raced that tick (red under load, and
+	// the "renders nothing" checks could pass for that reason instead of their own).
+	const job = (status) =>
+		inPage(
+			A,
+			`s.meshJobs.meshJobs.set([{ id: "j1", prompt: "a chair", status: arg, progress: null, error: "", tab: "e2e-other-tab", beat: Date.now() }]);
+			clearInterval(window.__e2eBeat);
+			window.__e2eBeat = setInterval(() => s.meshJobs.meshJobs.update((l) => l.map((j) => (j.id === "j1" ? { ...j, beat: Date.now() } : j))), 2000);`,
+			status
+		);
 	await job('running');
 	await A.page.waitForTimeout(200);
 	h.check((await A.page.locator('.mesh-job').count()) === 1, 'premise: a running job renders its card');
@@ -187,7 +198,8 @@ h.run(async () => {
 	await inPage(A, 'api.setMeshJobStatus(() => "x"); api.setMeshJobStatus(null)');
 	await A.page.waitForTimeout(200);
 	h.check((await line().count()) === 0 && (await read(A, 'cloudHooks.meshJobStatus')) === null, 'null removes the line');
-	await inPage(A, 's.meshJobs.meshJobs.set([])');
+	h.check((await read(A, 'meshJobs.meshJobs'))[0]?.status === 'running', '(the fixture job was still running at the end: no check above raced the resume watch)');
+	await inPage(A, 'clearInterval(window.__e2eBeat); s.meshJobs.meshJobs.set([])');
 
 	await h.finish(browser);
 });

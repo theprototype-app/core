@@ -315,6 +315,23 @@ export const vrGrabbedHand = writable(null);
  * never replicates, saves or undoes. */
 export const sceneRevision = writable(0);
 
+/** mac-ui-leads-1: THE signal for "an object's `visible` may have flipped". three.js `visible` is a
+ * plain field nothing can observe, and it flips by many paths: the row's own eye (a poke), a peer's
+ * objectParameters, undo/redo, a multi-edit, a flow effect that rewrites it every frame. Every path
+ * calls `noteVisibility()`, every poke flush bumps it too, and the object list's row and footer read
+ * it, so a hidden marker never waits for an unrelated poke. Coalesced to one bump per microtask; a
+ * flow effect only calls it when an object's final visibility differs from the last tick. LOCAL. */
+export const visibilityRevision = writable(0);
+let visibilityPending = false;
+export function noteVisibility() {
+	if (visibilityPending) return;
+	visibilityPending = true;
+	queueMicrotask(() => {
+		visibilityPending = false;
+		visibilityRevision.update((n) => n + 1);
+	});
+}
+
 /** One poke per this many ms while an ingest batch is open (~one frame at 60Hz). */
 const POKE_BATCH_MS = 16;
 /** fix-late-joiners row 1: …but never more often than POKE_BATCH_COST x what the last flush cost, up to
@@ -340,6 +357,7 @@ function flushScenePoke() {
 	}
 	const started = typeof performance !== 'undefined' ? performance.now() : 0;
 	sceneRevision.update((n) => n + 1);
+	visibilityRevision.update((n) => n + 1);
 	objectsGroup.update((value) => value);
 	// the components re-render in the microtask svelte queued during the update: one queued after it lands
 	// after that flush, so this measures the subscribers AND the re-render

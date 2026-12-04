@@ -9,9 +9,10 @@
 const h = require('./helpers.cjs');
 const fs = require('fs');
 const path = require('path');
+const os = require('os');
 
 const ROOT = path.resolve(__dirname, '../../..');
-const STAGED = process.env.SCENE_SWITCH_SCENES || '/home/deck/.code/lanes-30/after-33/33-scene-switch/scenes';
+const STAGED = process.env.SCENE_SWITCH_SCENES || path.join(os.homedir(), '.code/lanes-30/after-33/33-scene-switch/scenes');
 const OPEN_MS = 90000;
 
 /** a game's scene bytes: the staged copy, else a sibling scenes checkout @param {string} slug */
@@ -35,7 +36,7 @@ function zipBytes(id) {
 const ev = (fn, pred, label, timeout = OPEN_MS) => h.eventually(fn, pred, label, timeout);
 
 /**
- * Set up one page with the given scenes routed and modules installed. Exits 0 (SKIP) when a
+ * Set up one page with the given scenes routed and modules installed. Exits 2 (FIXTURE MISSING) when a
  * source is missing. @param {string[]} slugs @param {string[]} moduleIds
  */
 async function setup(slugs, moduleIds) {
@@ -45,8 +46,7 @@ async function setup(slugs, moduleIds) {
 	for (const id of moduleIds) zips[id] = zipBytes(id);
 	const missing = [...Object.entries(scenes), ...Object.entries(zips)].filter(([, b]) => !b).map(([k]) => k);
 	if (missing.length) {
-		console.log('SKIP: missing sources: ' + missing.join(', ') + ' (set SCENE_SWITCH_SCENES / MODULES_REPO)');
-		process.exit(0);
+		h.fixtureMissing('missing sources: ' + missing.join(', ') + ' (set SCENE_SWITCH_SCENES / MODULES_REPO)');
 	}
 	const browser = await h.launch();
 	const A = await h.setupPage(browser, 'A');

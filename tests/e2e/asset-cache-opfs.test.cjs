@@ -16,6 +16,8 @@ const STATIC = path.join(__dirname, '../../static/library');
 const DUCK =
 	'https://cdn.jsdelivr.net/gh/theprototype-app/packs@format-1/default/Duck/glTF-Binary/Duck.glb';
 const DUCK_BYTES = fs.statSync(path.join(STATIC, 'default/Duck/glTF-Binary/Duck.glb')).size;
+// b8a3cddc (59-hub T3): the bundled skies left static/hdri for the packs CDN, so the sky is fetched where the
+// app fetches it now (hdriSky.skyUrl) and h.routeSkies serves it from a local packs checkout when there is one
 const SKY = 'hdri/meadow_2_1k.hdr';
 const LEGACY =
 	'https://cdn.jsdelivr.net/gh/theprototype-app/packs@format-1/default/legacy-probe.glb';
@@ -49,6 +51,14 @@ h.run(async () => {
 			body: fs.readFileSync(path.join(STATIC, 'default/Duck/glTF-Binary/Duck.glb'))
 		})
 	);
+	// The five bundled skies left the app in roadmap 59 (59-hub T3), so the app origin answers 404 for this file
+	// (the suite died there, "HTTP 404", from then on). The cache is what is under test, not the picture: the
+	// same-origin URL is answered here with 200 KB of bytes, like the Duck above.
+	await A.ctx.route(new RegExp('/' + SKY.replace(/[.]/g, '\\.') + '$'), (route) =>
+		route.fulfill({ contentType: 'application/octet-stream', body: Buffer.alloc(200000, 7) })
+	);
+
+	await h.routeSkies(A.page);
 
 	const facts = () =>
 		A.page.evaluate(async () => {
@@ -83,7 +93,7 @@ h.run(async () => {
 		async ({ duck, sky }) => {
 			const s = window.__tp?.test.v1;
 			const a = await s.packCache.fetchPackBuffer(duck);
-			const b = await s.assetCache.fetchCached(new URL(sky, document.baseURI).href, {
+			const b = await s.assetCache.fetchCached(s.hdriSky.skyUrl(sky), {
 				kind: 'sky',
 				version: 'e2e'
 			});
@@ -134,7 +144,7 @@ h.run(async () => {
 		async ({ duck, sky }) => {
 			const s = window.__tp?.test.v1;
 			const a = await s.packCache.fetchPackBuffer(duck);
-			const b = await s.assetCache.fetchCached(new URL(sky, document.baseURI).href, {
+			const b = await s.assetCache.fetchCached(s.hdriSky.skyUrl(sky), {
 				kind: 'sky',
 				version: 'e2e'
 			});

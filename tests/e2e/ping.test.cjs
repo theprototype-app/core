@@ -19,11 +19,11 @@ h.run(async () => {
 	const B = await h.setupPage(browser, 'B');
 	await h.connect(B, A, 8000);
 
-	await A.page.keyboard.down('Control'); // ping = Ctrl+Alt+click since 36 F22 (Alt alone is the orbit modifier)
+	await A.page.keyboard.down('ControlOrMeta'); // ping = Ctrl+Alt+click since 36 F22 (Alt alone is the orbit modifier)
 	await A.page.keyboard.down('Alt');
 	await A.page.mouse.click(400, 550);
 	await A.page.keyboard.up('Alt');
-	await A.page.keyboard.up('Control');
+	await A.page.keyboard.up('ControlOrMeta');
 	await A.page.waitForTimeout(1500);
 
 	const aPings = await readPings(A.page);

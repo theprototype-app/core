@@ -260,7 +260,7 @@ h.run(async () => {
 	console.log('\n=== 5. the music-lab piano: EDIT selects it, INTERACT plays it ===');
 	const installed = await h.installModule(A, 'music-lab');
 	if (!installed) {
-		console.log('SKIP music-lab zip not found at ' + h.moduleZipPath('music-lab'));
+		h.check(false, 'FIXTURE MISSING 5: the music-lab zip at ' + h.moduleZipPath('music-lab'));
 	} else {
 		await page.evaluate(() => {
 			const item = window.__tp.test.v1.moduleSDK.moduleMenuItems;

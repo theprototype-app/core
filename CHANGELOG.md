@@ -6,6 +6,154 @@
      rendering, so maintainer notes stay out of the user-facing window. No emoji from
      1.64 on (owner rule: no emoji in the UI); the app strips them from older entries. -->
 
+## 1.92.0 — AI hands and eyes
+
+### Connected AI: modelling with you
+- Edit a mesh in words: the connected AI can work on edges (bevel, dissolve, slide, extrude, subdivide, fill, delete), pick by words (loop, ring, border, grow, shrink, invert, linked, island, a box in metres, "like this one"), scale, turn or shift a pick about its centre or a pivot, push it along its normals, and cut loops around an axis of the object. <!-- #783 -->
+- In your own Edit Mesh: the AI can open Edit Mesh on an object in your tab, switch to vertices, edges or faces, light what it is about to change, then change it while you watch. It can start from what you picked. Closing presses Done (one undo step). It does not do this while you play, wear a headset, drag, or edit another object in Edit Mesh. <!-- #788 -->
+- Soft moves and edits you can watch: the AI's mesh moves can pull the surrounding surface along, and an edit can play slowly in your view. A small bar has Pause, Slower, Faster, Step and Skip. The mesh already has its end shape for saving, peers and undo (one step); only the drawing plays. <!-- #820 -->
+- Named parts: the faces tab of Edit Mesh has a Parts list. Save the picked faces under a name, then select, rename, add or remove faces, or forget the part. A face can be in several parts. Faces made by an extrude, inset, bevel, loop cut or subdivide join the part they grew from, and undo brings a part back. Parts are saved, exported and seen by peers. The AI can name parts, suggest them and edit by part ("make the nose longer"). <!-- #787 -->
+
+### Edit Mesh and the gizmo
+- Shear: lean the selection along an axis of the gizmo's frame (World or Local), for faces, edges and vertices. One undo step; peers see it. The connected AI can shear too. <!-- #830 -->
+- Puck gizmo: one compact pill instead of the row of chips; tap it for the axis chips. Settings > Controls > Gizmo has "Show axis and orientation chips" (Off, Compact, Always open). World and Local are also in the menu of the Move, Rotate and Resize buttons. <!-- #829 -->
+- With an axis lock, the puck's lift arrow and ring follow the lock, handles it rules out are dimmed and do nothing, and the drag readout says what really happens. <!-- #829 -->
+- Hold the gizmo's centre for half a second for the gizmo menu: chips, orientation, lock, gizmo style, handle size, snap, reset rotation and reset scale. The orientation pill's menu ends with "Gizmo menu...". <!-- #829 -->
+
+### Reference images
+- Trace: in the Reference images window press Trace and click inside a shape on the picture. The app follows its edge, holes included, and makes a flat shape on it. "Leave out thin lines" skips door swings and dimension lines; Esc cancels. Works on flat art and plans; photos need drawing by hand or by the AI. The connected AI can trace the same way. <!-- #799 follow-up -->
+- The connected AI can see your reference images. It reads where each one lies and how big it is; to look at the picture itself it asks first, once for each image and each AI app (Yes / Always for my references / No). A reference another person shares is theirs to allow, on their own screen. <!-- #792 -->
+- The AI can draw on a reference: its outline, holes included, lands on the picture at the right size, flat or as a slab, and it can lay its trace over the picture to check it. It can turn a side view into a lathed object at its real size, snap the points it placed onto the picture's edges, and add a picture from your Library as a reference (never from a web address). <!-- #792, #799 -->
+- The AI can place, size, calibrate and level your own references. It cannot change another person's, and it cannot unlock one you locked. <!-- #792 -->
+- Settings > Privacy lists which AI apps may see your reference images, with Revoke and Revoke all. <!-- #799 -->
+
+### The AI checks its work
+- Every edit by a connected AI now answers what changed (what moved from where to where, size before and after, counts), so it checks in numbers and takes a picture when the look matters. It can ask how two things stand (on, in front of, overlapping, by how much; is a row straight and evenly spaced), measure between points, read what a mesh is made of, and leave a measurement in the scene. Its pictures can be wireframe, without perspective, with sizes drawn on, with the selection outlined, or of one object alone. <!-- #781 -->
+- It can ask what is around an object (each thing with its gap), see its own last edit as before-and-after boxes, read a view as a list of what is in it without taking a picture, and read a big mesh a page at a time. A second look at the scene can answer only what changed since the last one. <!-- #819, #833 -->
+- Scene check: the AI can look over the whole scene and list what looks wrong, worst first: floating, sunk into the floor, intersecting, or the wrong size. Each finding has its own fix, and one fix repairs them all in one undo step. Cameras, lights, text and measurements are left out; a group counts as one thing. <!-- #786 -->
+
+### Arrange, animate, present
+- The AI lines objects up along a wall or any line (side, gap, even spacing, drop to the ground), adds walls, doors, windows and stairs by name, makes live arrays, and takes rotations in degrees. <!-- #806 -->
+- Animation style sheets: a small sheet of timing, wind-up, overshoot, settle, squash and arc that every move between two keys plays in, on one object or a whole sequence. Save one as a .json in the Library and pick it in the Style row of the Timeline or the Animation window; None takes it off. The AI can write a sheet, read the style of an animation you made and put it on something else. <!-- #801 -->
+- Shot lists: the AI can write a story as beats (where, what happens, the camera in words, who does what, a caption, a sound) and turn it into a sequence in one step: a story camera, a shot per beat, the moves and the captions. Anything it cannot find gets a labelled stand-in, so the story still plays. <!-- #801 -->
+- Tours: the AI can rank viewpoints of a scene without taking pictures, build a guided tour (stops with captions) as a sequence and play it on your screen with stops and pause. It can film a sequence to a video file in your Library; in your tab it asks first. <!-- #805 -->
+- A caption on the Timeline no longer needs a sound. Without one it is a title everyone watching sees. <!-- #801, #805 -->
+
+### This device's preferences
+- A connected AI app (and the Assistant) can change this device's preferences when you ask: quality, controls (trackpad, pen, gamepad, node editor mouse), gizmo style and handle size, and a few layout rows. It asks once per app (Always / This time / No), every change shows on your screen and can be put back, and Settings > Privacy has a switch and Revoke for it. <!-- #818 -->
+- Changed: an AI asking to change this device's quality now gets that same question once per app, instead of an Allow / Keep card every time. Privacy, safety, sign-in, account, AI keys, connection and sharing settings stay out of an AI's reach: they are refused by name, with no question. <!-- #818 -->
+
+### Fixes
+- Edit Mesh: Bevel on a run of connected edges (the top of a box, the rim of a cylinder) now bevels all of them with mitred corners, not every other one. Loop cut closes around the ring, and says so when it cannot. Delete on edges removes whole faces instead of half of each; Dissolve merges whole faces and says why when it cannot. <!-- #791 -->
+- Tapping the puck's disc no longer shows a second gizmo over the puck. <!-- #829 -->
+- "A new version is ready – Reload" now stays until you press Reload or close it, and a part of the old version that is gone no longer shows "Something went wrong". <!-- #833 -->
+- Thumbnails (of a scene or a room) and AI screenshots taken while an edit plays show the finished shape. <!-- #833 -->
+- On touch, the buttons of question cards (a reference picture, a lock, a photo) are 44 px. An answer to a reference picture question now reaches the AI in time on a slow device. <!-- #833 -->
+- Connected AI: a closed flat outline is filled with no stroke unless asked, and the AI can set a flat shape's fill and stroke; two flat shapes combined stay flat shapes; it can wire nodes that already exist; a camera told to look at something faces it; a shape check with nothing named checks the whole scene; it can make a mesh's shading smooth or flat; a rotation in radians that looks like degrees is pointed out. <!-- #811 -->
+
+### For AI agents and developers
+- Connected apps: the connector's tool listing budget is now 116,000 bytes (set once for 1.92). <!-- #833 -->
+- Connected apps: no new tool names; new fields on existing tools. edit_mesh: edges mode, select words, transform, loop_cut around / through, session and select.picked, falloff and play, named parts (name, rename, forget, parts: "suggest", select.part), shear and shading. probe: relate and measure. screenshot: shading, projection, dims, selection, only, compare: "undo", words, suggest, reference. check_shapes: rank, with fix per finding and fixAll. list_scene: near, references, since. <!-- #781, #783, #786, #787, #788, #792, #805, #811, #819, #820, #830, #833 -->
+- Connected apps: create_objects gains measurement and architecture kinds; align_objects along / side / gap / spread / drop; duplicate array; rotationDeg; key_object and create_sequence / edit_sequence style and shots; create_sequence tour; show_timeline stop and pause; take_photo video; show action preference; create_vector kind trace (connector: create_shape from_image); create_lathe and extrude_shape on a reference; assets action reference. <!-- #799, #801, #805, #806, #818 -->
+- Changed answer: an edit_mesh preview's faces and vertices are now objects (count, summary, items, from / limit) instead of arrays; truncated is gone. ui_state answers the mesh open in Edit Mesh and the person's own pick. <!-- #783, #819 -->
+- Local agent (agent package): status shows each person's selection (up to 20) and last ping, so "this" and "these five" resolve. In a room set to "Lock while selected", a person's selection is their lock: the agent can see it but not edit it until they let go. <!-- #808 -->
+
+### Compatibility
+- **Scene files**: additive. Named parts are stored on the mesh; a style sheet is stored on a clip or a sequence beside the keys as written, so an older build plays the same motion. <!-- #787, #801 -->
+- **Sessions**: a peer on 1.91 or older ignores named parts; if it edits that mesh, the parts on your copy are marked lost (the mesh summary says so). Peers see a played edit's end shape at once. <!-- #787, #820 -->
+
+## 1.91.0 — Bones and fixes
+
+### Bones and animation
+- Bones for things you build: the connected AI can give a model made in the app (one mesh, or a group of parts such as body, head, legs and tail) a skeleton with automatic skin weights, so it bends. One step to undo. After that it is a rigged model like any other: the Skeleton window edits it, constraints and IK hold its bones, clips key them. <!-- #764 -->
+- Scripts can move bones: a Script node on a rigged object can turn its bones, put a leg on a point, ask for the ground under a list of points and read how the object is moving. Every screen runs the script itself, so nothing extra is sent. When the script stops, the skeleton goes back to its rest pose. <!-- #764 -->
+- Clip layers: a clip on a model can play over the current one (Layer), on chosen bones only (Bones), added as an offset (Additive) and at a weight. In the Animation window's clip tools; saved, undone and shared like the other clip settings. The connected AI can set the same on a clip with edit_clip, and animate_parts keys an imported rig's bones by name. <!-- #766, #775 -->
+- Constraints: Damped follow (a part trails its target by a set lag, like ears after a turning head) and Spring chain (a tail or an antenna swings from how the object moves). The connected AI can set both with the rig tool. <!-- #780 -->
+- A Script or flow effect on a bone of an animated model now always applies after the model's clip and before walking legs and constraints, every frame; before, it could be lost or land on a stale pose. A bone a Script moves on top of a playing clip no longer flickers to its rest pose for a frame. <!-- #766, #775 -->
+- A Script written for a newer version of the app shows "This script needs a newer version of the app. Update to run it." instead of an error, and stops until it is changed. <!-- #775 -->
+
+### Explorer and reference images
+- The Explorer takes SVG drawings. An .svg you add is cleaned first: only plain shapes, gradients, clips, masks and text are kept; scripts, embedded pages, event handlers, links that leave the file and styles are left out, and a message says what was left out. Drag the drawing onto empty space to get editable vector shapes, or onto an object to use it as its texture. A drawing a peer shares arrives the same way. The connected AI sees SVG files in the file list; it does not read their text. <!-- #765 -->
+- An SVG can no longer slow the app down, however it is built: more than 256 KB of style sheet, a style sheet that sets too much on too many elements, or a drawing over 2 MB once cleaned is refused with a message. <!-- #765 follow-up -->
+- Reference images get real tools: move, rotate and scale with a gizmo, numeric pose fields, Lay flat and Stand up, a Lock, calibrate scale by two points, flip, crop and grayscale. References stay on your device unless Share with session is on. <!-- #767 -->
+
+### Playing together and sessions
+- In a shared game, when the player whose device runs the physics leaves (closes the tab, reloads or loses the connection), another player in the game takes over: moving objects keep moving and the game's counters, sensors and scores keep going. After a lost connection the game resumes after 15-25 s and says "The game's host left. <name> now runs it." Viewers never take it over; a room with only viewers left pauses and says so. <!-- #722 -->
+- Remote physics bodies no longer crawl and jump on a peer whose page is drawing slowly (a background tab, a slow device). <!-- #727 -->
+- Accepting a session load now keeps your own backup first. A card names it ("Backup before ...") and has Restore backup. If your scene is too large to back up, you decline automatically and are told why; if the proposer cannot back up theirs, everyone who accepted is told the session was not loaded and nobody's scene changed. <!-- #768 -->
+- Questions that someone else is waiting on now stay on screen until you answer them: an AI's question (delete these files? open that scene?), a request to take control of an object you are editing, and the Stop button while you render a photo for someone. They used to close by themselves after 15 seconds. <!-- #776 -->
+- Session loads in a room: a stop notice is only accepted from the person who proposed the load, and session names from other people are shown as plain text (80 characters at most). <!-- #776 / #768 follow-up -->
+
+### Publish
+- The connected AI can get your scene ready to publish: it runs the publish check and fills in the title, summary and tags (it asks first, like opening a panel). You read it and press Publish yourself; the button waits a moment after the fill, and Enter never submits. The AI cannot publish, update or unpublish. <!-- #779, cloud #566 -->
+
+### Fixes
+- Undo puts things back as they were: undoing a material type switch restores every value of the old material (on every peer), and undoing a delete brings a selected object back selected. <!-- #740 -->
+- Saving a session of a scene too large to write out now shows the "too large to save" message instead of failing silently. When joining a session, a backup that cannot be written no longer clears your scene. When a session you proposed could not load because your scene was too large to back up, a notice stays until you close it and offers Download scene. <!-- #738 -->
+- Opening a scene with a remembered layout no longer closes the Code window over unsaved tabs; Code stays open and a notice tells you why. <!-- #733 -->
+- Toggle Animation reads tag, group and name selectors, so one node can open every door in a set. The connected AI can set the same selectors through the flow tools. <!-- #731 -->
+- Node editor: right-clicking a wire into an Object Selector that matches no objects no longer offers Reverse wire. It offers Pick the selector, which selects that card so you can change its tag, group or name. <!-- #734 -->
+- On a Mac, shortcut labels read as macOS writes them (the Command, Shift, Option and Control symbols in menus, tooltips, the shortcut sheet, Settings > Shortcuts and the command palette) and sentences say Cmd and Option. Windows and Linux labels are unchanged. <!-- #744 -->
+- A row's own right-click or long-press menu near the top of a side pane (a mounted project in the Explorer, a Timeline sequence) is no longer replaced by the pane menu. <!-- #749 -->
+- The player no longer hops now and then while walking on large floors. <!-- #770 -->
+- A right-drag on the viewport no longer opens the Add/object menu as it starts (macOS, Linux); a short right-tap opens it on release. Open here on a project scene you do not have yet downloads it again. A node setting changed while a graph resync is in flight is no longer put back. <!-- #769 -->
+- Kit node groups have their own card colour; the object list shows an object as hidden however it was hidden; preview windows keep their cascade above the toolbar; the Explorer Library keeps its minimum height. <!-- #750 -->
+- The start page no longer flashes "Module ... failed to load" toasts while it loads. <!-- #774 -->
+- Pressing Stop while carrying an object with the touch Grab no longer raises an error. <!-- #823 -->
+- A browser older than the app needs now shows one plain sentence naming what it needs (Chrome or Edge 111, Firefox 114, Safari 16.4 or iOS 16.4, or newer, with WebGL 2) instead of an error page or dead buttons. On older supported browsers (Chrome or Edge before 119, Firefox before 121, Safari before 17.4), fitting the node editor's view no longer fails. <!-- #772 -->
+- With an axis picked on the puck, dragging from the Move, Rotate or Resize button now keeps to that axis. <!-- #827 -->
+
+### For AI agents and developers
+- Connected apps: the connector's tool list is about 14 % smaller (field types and limits are read on demand with what_can_you_do), and tools no longer tell the AI to take a screenshot after every change. <!-- #782 -->
+- Connected apps: screenshot can draw a rig (bones, or one bone's skin weights) into that picture only, and inspect {motion} measures a character's steps and foot sliding; it now reads the picture as drawn, so planted feet are not reported as sliding. <!-- #763, #775 -->
+- Connected apps: edit_shape {action: bones} makes the skeleton (the create_bones tool), edit_clip sets a clip's layer, bones, additive and weight, and rig sets Damped follow and Spring chain. Agent contract 1.20.0. <!-- #764, #775, #780 -->
+
+### Compatibility
+- **Scene files**: additive. A model rigged in the app carries a builtBones row; an older build (checked on 1.88.1) keeps the skeleton and the row. Reference image fields (locked, flip, crop, gray) are absent at their default and dropped by older peers, who see the plain image. <!-- #764, #767 -->
+- **Sessions**: a peer on 1.90 or older receives a rigged model as a normal rigged import. A Script that uses the new bone calls shows a script error there until that peer updates. For Toggle Animation on a tag selector with poses captured by Set, a peer on 1.90 or older draws every member on the one captured pose until it updates. <!-- #764, #731 -->
+
+## 1.90.0 — Play your way
+
+### Play
+- Play can start where you are, where you look, or at the scene's start point: a choice kept on this device, in the Play button's right-click (long-press) menu, Settings and Configure Scene. Play here follows your last view choice and now stands on roofs, raised floors and hills. Published games, play links, guests and VR always start at the scene's start point. <!-- play-start-choice (#810) -->
+
+### Playing together
+- People you let in as viewers can now play your game with you: pickups, score and trigger zones count for them while you are in Play. They still cannot edit. Per-player zones and clicks do not count for viewers yet. <!-- play-viewer-plays -->
+- Playing a scene that is not a game, the host can now answer a join request without leaving Play: Escape opens a short menu with Join requests, where Admit and Decline work by keyboard, mouse or gamepad. Admit still lets the person in as a viewer. <!-- play-join-answer-reachable (#802) -->
+
+### Gizmo
+- Gizmo: all in one is now the default on every device. A phone or tablet that had the touch puck by default now shows the all-in-one gizmo; the puck is in Settings > Controls > Gizmo style, per device. A style you picked yourself is kept. <!-- mac-gizmo-orientations (#778) -->
+- Gizmo on phones and tablets: All in one now starts with the current tool's handles only, each one big enough for a finger. Tap the round knob in the middle to switch between Move, Rotate and Scale; press the tool button again to see every handle at once. With a mouse nothing changes.
+- Gizmo orientation: World, Local, Face (click a face on this or another object), Custom, in the Inspector and on the gizmo; yours for the session, not saved, not sent; typed values keep their meaning.
+- Resize along a direction that is not the object's own is not offered: the even resize, and "Scale along this direction needs Deform or Edit Mesh".
+- Edit Mesh: Local follows what you picked; World is the world axes in every tool.
+- The puck gizmo has axis chips: X, Y, Z and the XY, YZ, XZ planes, next to the orientation chip. Pick one and the puck moves, turns and resizes only along it, with a line through the object for an axis. Pick it again to drag freely. <!-- puck-axes-build (#804) -->
+- A long press on a gizmo handle stays the handle's: the viewport menu no longer opens over it. <!-- gizmo-handle-long-press (#803) -->
+- Settings: the Gizmo card moved from Scene to Controls.
+
+### Your AI app
+- The AI window's card works for any AI app: Claude, ChatGPT, Gemini CLI, VS Code and Cursor share one set of steps, with a pick for how each app adds theprototype. <!-- mac-connect-any-ai (#777) -->
+- The card is now an AI building switch for this tab. With two tabs, the one you switch on says the AI builds elsewhere and offers Use this tab, and the tab you left says so (no more dialog). Settings > AI has the same switch. <!-- ai-window-wording (#816) -->
+
+### Files and sharing
+- Explorer says who shared a file, and asks before downloading file types that can run code. <!-- #796 -->
+
+### Fixes
+- Fixed: a save, a sync or an edit made while autosave or a file export was running could miss or undo changes, and saves made while isolating, previewing a camera, recording or in the cinematic view could store that mode's temporary look. <!-- fix-autosave-stamp-2 (#797) -->
+
+### For AI agents and developers
+- Connected apps: play_mode start takes from: start | here | look for that run only; it never changes the person's own choice. <!-- #810 -->
+- Agents answer only the offers meant for them; other questions stay with a person. <!-- #798 -->
+- Connected apps: update_objects takes move / turn / resize in an orientation. <!-- #778 -->
+- The files tool's list rows say who shared a file (sharedBy). <!-- #796 -->
+- Agent: now requires ws 8.23.1 or newer (upstream advisory GHSA-37g9-w4hg-h9qr). If you run the agent with --engine=wire on Node 20, update it.
+
+### Compatibility
+- **Scene files**: no format change. Where Play starts is kept on each device, not in the scene. <!-- play-start-choice -->
+- **Sessions**: no new message type and no new field. A viewer still on 1.89 plays with a host on 1.90: their pickups, score and trigger zones count. With a host still on 1.89, a viewer's pickups and zones do not count until the host updates. <!-- play-viewer-plays: A/B in #807 -->
+- **Gizmo**: orientation and the puck's axis chips are yours for the session; nothing is saved or sent, so older peers see the same edits as before. <!-- #778 #804 -->
+- **Agent package**: @theprototype/agent 1.90.0 needs ws 8.23.1 or newer.
+
 ## 1.89.2 — Library sharing hardening
 
 - Library sharing hardening: files an AI app adds follow your sharing setting.

@@ -7,8 +7,10 @@
 // a pushed page with "‹ Settings", and a pushed sub-page with "‹ <Category>".
 const fs = require('fs');
 const h = require('./helpers.cjs');
+const os = require('os');
+const path = require('path');
 
-const EVIDENCE = process.env.EVIDENCE_DIR || '/home/deck/.code/lanes-30/after-37/37-settings';
+const EVIDENCE = process.env.EVIDENCE_DIR || path.join(os.homedir(), '.code/lanes-30/after-37/37-settings');
 
 /** @param {any} page */
 const state = (page) =>
@@ -95,12 +97,21 @@ h.run(async () => {
 	for (const id of ['[data-tour="settings-loading"]', '#modules-on-open', '#water-quality']) {
 		h.check((await page.locator('#settings-main ' + id).count()) === 1, `Scene holds ${id}`);
 	}
-	// the Gizmo card is fetched with the page (103 H7: {#await import}), so wait for it before reading the cards
-	await page.locator('#settings-main .ss-page [data-section-label]', { hasText: 'Gizmo' }).first().waitFor({ timeout: 15000 }).catch(() => {});
+	// lane mac-gizmo-orientations: the Gizmo card (1.79.0 put it here, as Scene's tenth section) moved to Controls
+	// (the Controls page is read below); play-start-choice added the Play card after Collaboration in the same
+	// release (1.90.0), so Scene holds ten again
 	const sceneCards = await page.$$eval('#settings-main .ss-page [data-section-label]', (els) => els.map((e) => (e.textContent || '').trim()));
 	h.check(
-		JSON.stringify(sceneCards) === JSON.stringify(['Viewport', 'Gizmo', 'Performance', 'Collaboration', 'Saving & checkpoints', 'Editing', 'Units', 'Duplicates', 'Colours', 'Loading placeholders']),
-		'Scene is split into its ten sections (1.79.0 added Gizmo: ' + sceneCards.join(', ') + ')'
+		JSON.stringify(sceneCards) === JSON.stringify(['Viewport', 'Performance', 'Collaboration', 'Play', 'Saving & checkpoints', 'Editing', 'Units', 'Duplicates', 'Colours', 'Loading placeholders']),
+		'Scene is split into its ten sections (Gizmo moved to Controls, Play joined: ' + sceneCards.join(', ') + ')'
+	);
+	// ...and Controls holds it now (the card is fetched with the page, 103 H7: {#await import}, so wait for it)
+	await page.locator('#settings-nav .sn-row', { hasText: 'Controls' }).first().click();
+	await page.locator('#settings-main .ss-page [data-section-label]', { hasText: 'Gizmo' }).first().waitFor({ timeout: 15000 }).catch(() => {});
+	const controlsCards = await page.$$eval('#settings-main .ss-page [data-section-label]', (els) => els.map((e) => (e.textContent || '').trim()));
+	h.check(
+		JSON.stringify(controlsCards) === JSON.stringify(['Keyboard & mouse', 'Trackpad', 'Pen and touch', 'Gizmo', 'Diagnostics']),
+		'Controls holds the Gizmo card between Pen and touch and Diagnostics (' + controlsCards.join(', ') + ')'
 	);
 
 	// ---- 3. Keyboard, persistence, deep links ---------------------------------------------------

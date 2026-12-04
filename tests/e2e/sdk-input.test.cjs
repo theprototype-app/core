@@ -46,7 +46,18 @@ h.run(async () => {
 	// the 'keys' claim pauses the editor WASD fly: W moves the camera normally,
 	// and stops moving it once claimed
 	const before = await camPos(A.page);
-	await A.page.mouse.click(640, 400); // focus the canvas area
+	// 23419a80 (36 U11): a key acts only in the panel that has the keyboard, and the camera flies only while the
+	// VIEWPORT has it. A fixed (640, 400) now lands on the bottom dock (#phone-dock), which takes the keyboard, so
+	// the press goes to a point of the renderer's own canvas, and the premise says it really is the canvas.
+	const focusAt = await A.page.evaluate(() => {
+		let r;
+		window.__tp.test.v1.globalRenderer.subscribe((v) => (r = v))();
+		const c = r.domElement.getBoundingClientRect();
+		const x = Math.round(c.left + c.width / 2), y = Math.round(c.top + c.height * 0.4);
+		return { x, y, canvas: document.elementFromPoint(x, y) === r.domElement };
+	});
+	h.check(focusAt.canvas, `premise: the focus press lands on the viewport canvas (${focusAt.x}, ${focusAt.y})`);
+	await A.page.mouse.click(focusAt.x, focusAt.y); // focus the viewport
 	await A.page.keyboard.down('W');
 	await A.page.waitForTimeout(500);
 	await A.page.keyboard.up('W');

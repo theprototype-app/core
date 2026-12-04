@@ -175,8 +175,7 @@ h.run(async () => {
 	const A = await h.setupPage(browser, 'A', { context: { viewport: { width: 1280, height: 720 } }, storage: STORAGE });
 	const page = A.page;
 	if (!(await page.evaluate(() => !!navigator.gpu)) || !(await page.evaluate(() => window.__tp.test.v1.cinematicState.probeCinematic()))) {
-		h.check(true, 'SKIPPED: the Cinematic view is not offered in this browser');
-		return h.finish(browser);
+		h.fixtureMissing('the Cinematic view in this browser (no WebGPU, or not offered): run it on a slot with a real GPU');
 	}
 	// the premise: a hardware adapter (helpers webgpuPremise; a Mac without --enable-gpu got SwiftShader)
 	await h.webgpuPremise(page);
@@ -192,8 +191,8 @@ h.run(async () => {
 		const e = list.find((x) => x.slug === 'text-sign');
 		return e ? !!(await st.sceneTemplates.loadRemoteScene(e)) : null;
 	});
-	if (loaded === null) h.check(true, 'SKIPPED text-sign: not in this deployment\'s templates index');
-	else {
+	h.check(loaded !== null, '1. templates/text-sign is in the templates index (the scenes CDN: a missing template is a missing fixture)');
+	if (loaded !== null) {
 		await page.waitForTimeout(8000);
 		all.push(await compare(page, 'text-sign'));
 	}

@@ -1,17 +1,18 @@
 // 103 H7: the custom transform gizmo — four styles, the triple switch, the bar buttons' press-and-drag.
-//   1  style A (the suites' default) is three's own gizmo and loads no face; Auto = B with a mouse
+//   1  style A (the suites' default) is three's own gizmo and loads no face; the app's own default is B (all in
+//      one) on every device, a finger included (lane mac-gizmo-orientations: 'auto' = B with a mouse, C on touch, is gone)
 //   2  B all in one: every handle kind shows; arrow = one axis, plane square = two, ring = rotate,
 //      cube = one-axis resize, centre knob = even resize / Shift = free move; one undo per drag;
 //      the tool's mode is back after a drag in another mode; snapping steps hold
 //   3  row 8: the triple switch on 1 / 2 / 3 (B: all -> hidden -> tool -> all; A: tool -> all -> hidden)
 //      and the bar button's three states
 //   4  C touch puck: disc slides on the ground, lift = up, ring = turn, knob = even resize, a tap on
-//      the disc opens the per-axis handles; a finger's hit area is >= 44 px, a mouse's is not
+//      the disc draws no per-axis handles (1.92 #829 B1); a finger's hit area is >= 44 px, a mouse's is not
 //   5  D box: a face cone pushes one side (the other side stays), a corner resizes evenly about the
 //      opposite corner, the size shows while dragging, the arc turns
 //   6  press-and-drag from the bar's Move button moves the selection at once; one undo
 //   7  a second peer sees the result of a B drag and a D push (the gizmo's own `move`)
-//   8  Settings ▸ Scene ▸ Gizmo: style, size, show only
+//   8  Settings ▸ Controls ▸ Gizmo: style, size, show only (the card sat under Scene until mac-gizmo-orientations)
 const h = require('./helpers.cjs');
 
 const near = (a, b, eps = 1e-3) => Math.abs(a - b) <= eps;
@@ -164,11 +165,18 @@ h.run(async () => {
 	const start = await pose(page, boxId);
 
 	// ---- 2. style B ----------------------------------------------------------------------------
-	await setStyle(page, 'auto');
+	// 2.0 used to prove "Auto with a mouse = B". There is no Auto now: the default style is B on every device and
+	// is stored as NOTHING, so a device that never chose one gets it. A finger's press no longer swaps in the puck.
+	await setStyle(page, 'B');
 	g = await gizmo(page);
 	await handleAt(page, 'arrows', 'X');
 	g = await gizmo(page);
-	h.check(g.style === 'B' && g.face === 'B' && g.faceActive && !g.stockVisible, `2.0 Auto with a mouse = B, three's gizmo stands down (${JSON.stringify(g)})`);
+	const storedStyle = await page.evaluate(() => localStorage.getItem('gizmoStyle'));
+	h.check(g.style === 'B' && g.face === 'B' && g.faceActive && !g.stockVisible && storedStyle === null, `2.0 the default (stored as nothing: ${storedStyle}) is B all in one, three's gizmo stands down (${JSON.stringify(g)})`);
+	await page.evaluate(() => window.dispatchEvent(new PointerEvent('pointerdown', { pointerType: 'touch', bubbles: true, clientX: 2, clientY: 2 })));
+	await page.waitForTimeout(400);
+	g = await gizmo(page);
+	h.check(g.style === 'B' && g.face === 'B', `2.0b a finger's press keeps All in one: the puck is an option, not what touch gets (${g.style} / ${g.face})`);
 	h.check(g.handleSet === 'all' && ['arrows', 'cubes', 'knob', 'planes', 'rings'].every((k) => g.kinds.includes(k)), `2.1 B starts on all in one: every handle kind shows (${g.kinds})`);
 
 	// 2.2 the X arrow moves along X only
@@ -315,7 +323,8 @@ h.run(async () => {
 	await page.waitForTimeout(400);
 	g = await gizmo(page);
 	p1 = await pose(page, boxId);
-	h.check(g.kinds.includes('arrows') && g.kinds.includes('cubes') && JSON.stringify(p1.pos) === JSON.stringify(p0.pos), `4.6 a tap on the disc opens the per-axis handles and moves nothing (${g.kinds})`);
+	// 1.92 #829 (3910b4ca3): the puck's hidden disc-tap all-in-one set is removed (puck-axes-2 B1 asserts it)
+	h.check(!g.kinds.includes('arrows') && !g.kinds.includes('cubes') && JSON.stringify(p1.pos) === JSON.stringify(p0.pos), `4.6 1.92 B1: a tap on the disc draws no per-axis handles and moves nothing (${g.kinds})`);
 	await page.mouse.click(at.x, at.y);
 	await page.waitForTimeout(300);
 	// hit areas, measured from the lift's DRAWN edge (its cone is ~14 px wide each side at this zoom): a finger
@@ -455,17 +464,18 @@ h.run(async () => {
 	await page.evaluate(() => {
 		const s = window.__tp.test.v1;
 		s.settingsOpen.set(false);
-		s.settingsSection.set('scene');
+		s.settingsSection.set('controls');
 		s.settingsOpen.set(true);
 	});
 	await page.waitForSelector('dialog.settings-dialog .ss-page', { timeout: 15000 }).catch(() => {});
+	await page.waitForSelector('#gizmo-style', { timeout: 10000 }).catch(() => {});
 	await page.waitForTimeout(500);
 	const rows = await page.evaluate(() => ({
 		style: !!document.querySelector('#gizmo-style'),
 		size: !!document.querySelector('#gizmo-size'),
 		only: document.querySelectorAll('[data-gizmo-kind]').length
 	}));
-	h.check(rows.style && rows.size && rows.only > 0, `8.1 Settings ▸ Scene ▸ Gizmo: style, size, show only (${JSON.stringify(rows)})`);
+	h.check(rows.style && rows.size && rows.only > 0, `8.1 Settings ▸ Controls ▸ Gizmo: style, size, show only (${JSON.stringify(rows)})`);
 	await page.evaluate(() => window.__tp.test.v1.settingsOpen.set(false));
 	await page.waitForTimeout(300);
 	await setStyle(page, 'B');

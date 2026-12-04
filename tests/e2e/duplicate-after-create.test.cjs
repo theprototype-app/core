@@ -22,7 +22,7 @@ h.run(async () => {
 		});
 	const ctrlD = async () => {
 		await page.evaluate(() => /** @type {HTMLElement} */ (document.activeElement)?.blur?.());
-		await page.keyboard.press('Control+d');
+		await page.keyboard.press('ControlOrMeta+d');
 		await page.waitForTimeout(500);
 	};
 	const toastSaid = (re) => page.evaluate((re) => [...document.querySelectorAll('.tp-toast, [role=status], .toast')].some((t) => new RegExp(re).test(t.textContent || '')), re);
@@ -95,7 +95,7 @@ h.run(async () => {
 	await page.waitForTimeout(600);
 	const c = await state();
 	await page.evaluate(() => /** @type {HTMLElement} */ (document.activeElement)?.blur?.());
-	await page.keyboard.press('Control+z');
+	await page.keyboard.press('ControlOrMeta+z');
 	await page.waitForTimeout(600);
 	const u = await state();
 	h.check(u.count === c.count - 1, `premise: undo removed the cone (${c.count} -> ${u.count})`);

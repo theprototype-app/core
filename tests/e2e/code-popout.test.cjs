@@ -146,7 +146,7 @@ h.run(async () => {
 	// ---------------------------------------------------------------- 3 live both ways
 	const activeId = await read(page, 'codeWorkspace.activeCodeTab');
 	await pop.locator(`[data-pane="${activeId}"] .cm-content`).click();
-	await pop.keyboard.press('Control+A');
+	await pop.keyboard.press('ControlOrMeta+A');
 	await pop.keyboard.insertText('object.position.x = 3;');
 	await pop.waitForTimeout(400);
 	let tabs = await read(page, 'codeWorkspace.codeTabs');
@@ -158,13 +158,13 @@ h.run(async () => {
 
 	// ---------------------------------------------------------------- 4 run + errors
 	await pop.locator(`[data-pane="${activeId}"] .cm-content`).click();
-	await pop.keyboard.press('Control+S');
+	await pop.keyboard.press('ControlOrMeta+S');
 	await page.waitForTimeout(1500);
 	h.check((await nodeCode(page, 'pop1')) === 'object.position.x = 4;', 'Ctrl+S in the popup saves the node');
 	h.check(Math.abs((await objX(page, uuid)) - 4) < 0.01, 'and the scene runs it (x = 4)');
-	await pop.keyboard.press('Control+A');
+	await pop.keyboard.press('ControlOrMeta+A');
 	await pop.keyboard.insertText('object.position.x = ;');
-	await pop.keyboard.press('Control+S');
+	await pop.keyboard.press('ControlOrMeta+S');
 	await pop.waitForTimeout(1200);
 	h.check(await pop.locator('#code-ws-error').isVisible(), 'a parse error shows its banner IN the popup');
 	h.check((await nodeCode(page, 'pop1')) === 'object.position.x = 4;', 'and nothing broken applies (the node keeps x = 4)');
@@ -191,10 +191,10 @@ h.run(async () => {
 	h.check((await pop.locator('[role="menu"]').count()) === 0, 'and closes there');
 	const leftBefore = await read(page, 'codeSidebars.codeLeftOpen');
 	await pop.locator(`.code-tab[data-tab-id="${activeId}"]`).focus();
-	await pop.keyboard.press('Control+b');
+	await pop.keyboard.press('ControlOrMeta+b');
 	await pop.waitForTimeout(300);
 	h.check((await read(page, 'codeSidebars.codeLeftOpen')) === !leftBefore, "the workspace's own keys work in the popup (Ctrl+B toggles the files sidebar)");
-	await pop.keyboard.press('Control+b');
+	await pop.keyboard.press('ControlOrMeta+b');
 
 	// ---------------------------------------------------------------- 6 openCode while popped, dock back
 	await S(page, () => window.__tp.test.v1.codeWorkspace.openCode({ source: 'script', ref: { nodeId: 'pop1', graphId: 'scene' } }));

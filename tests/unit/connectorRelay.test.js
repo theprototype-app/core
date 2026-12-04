@@ -241,7 +241,8 @@ function dispatch(/** @type {any} */ over = {}) {
 		},
 		status: () => ({ role: 'editor', notices: ['secret toast text'] }),
 		waitForEdit: () => new Promise(() => {}),
-		screenshot: async () => 'data:image/png;base64,AAAA'
+		screenshot: async (/** @type {any} */ o) => (over.shots?.push(o), 'data:image/png;base64,AAAA'),
+		...(over.lastShot ? { lastShot: over.lastShot } : {})
 	};
 	const d = createDispatcher({
 		agent,
@@ -377,7 +378,26 @@ describe('dispatcher', () => {
 		expect(y.sent[0].result).toEqual({ image: { mimeType: 'image/jpeg', data: 'BBBB' }, width: 768, height: 432 });
 	});
 
-	it('status leaves the notices (toast text) out and says it is a connector tab', async () => {
+	it('96 R4: screenshot passes bones / weights to the tab and answers its rig report', async () => {
+		/** @type {any[]} */
+		const shots = [];
+		const rig = { bones: { models: 1, bones: 22 }, weights: { bone: 'mixamorigLeftUpLeg', meshes: [] } };
+		const x = dispatch({ shots, lastShot: () => ({ at: Date.now() + 1000, position: [0, 0, 0], target: [0, 0, 0], fov: 50, zoom: 1, view: 'focus', subject: { kind: 'objects' }, rig }) });
+		x.d.handle(/** @type {any} */ (call('s', 'screenshot', { view: 'focus', uuid: 'u1', bones: true, weights: ' LeftUpLeg ', hud: false }, 'read')));
+		await flush();
+		await flush();
+		expect(shots[0]).toMatchObject({ bones: true, weights: 'LeftUpLeg' });
+		expect(shots[0].hud).toBeUndefined();
+		expect(x.sent[0].result.rig).toEqual(rig);
+		const y = dispatch({ shots: [] });
+		y.d.handle(/** @type {any} */ (call('s', 'screenshot', { view: 'iso', bones: false, weights: '' }, 'read')));
+		await flush();
+		await flush();
+		expect(y.sent[0].result.rig).toBeUndefined();
+		expect(y.sent[0].result.image).toBeTruthy();
+	});
+
+		it('status leaves the notices (toast text) out and says it is a connector tab', async () => {
 		const x = dispatch();
 		x.d.handle(/** @type {any} */ (call('s', 'status', {}, 'read')));
 		await flush();

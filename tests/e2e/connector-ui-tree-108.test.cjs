@@ -364,7 +364,8 @@ h.run(async () => {
 	}
 	for (const madeUp of [
 		'settings#settings-done',
-		'assistant#connect-claude-button',
+		'assistant#connect-claude-switch',
+		'assistant#connect-claude-use-tab',
 		'assistant#ai-header-signin',
 		'chat#connect-claude',
 		'inspector#settings-search',
@@ -377,6 +378,55 @@ h.run(async () => {
 		!(await page.evaluate(() => !!document.querySelector('.tp-point-ring'))),
 		'2 and no ring was drawn for any of them'
 	);
+
+	// ---- 2c. ai-window-wording M2 (claude:9 read): the AI building switch's LABEL flips it (tier NEVER). The label and its
+	// On/Off word are no node, and nothing inside .cc-switch resolves for the AI, refused by ANCESTOR: a probe button
+	// the tree issued an id for is moved into the label, then point_at and the guide-mark resolver must refuse it.
+	await reset();
+	// the switch shows only where the cloud's connector half is installed: the fake provider (no relay, nothing pairs)
+	await require('./connectorFake.cjs').installProvider(page);
+	const m2Was = await page.evaluate(() => {
+		const s = window.__tp.test.v1;
+		let was;
+		s.aiAssistantHidden.subscribe((v) => (was = v))();
+		s.toastsInDrawerOnly?.set?.(true);
+		s.aiAssistantHidden.set(''); // the AI window, as connector-ai-building opens it
+		return was;
+	});
+	await page.locator('#chat-window[data-tab="assistant"] .cc-switch').waitFor({ state: 'visible', timeout: 15000 }).catch(() => {});
+	await page.waitForTimeout(500);
+	const m2 = await page.evaluate(() => {
+		const root = document.querySelector('#chat-window[data-tab="assistant"]');
+		const label = root?.querySelector('.cc-switch');
+		if (!root || !label) return { root: !!root, label: !!label };
+		const b = document.createElement('button');
+		b.type = 'button';
+		b.id = 'aw-m2-probe';
+		b.textContent = 'Probe M2';
+		root.prepend(b);
+		return { root: true, label: true, word: String(label.textContent ?? '').trim() };
+	});
+	const m2t1 = await tree({ panel: 'assistant' });
+	const m2Issued = (m2t1.nodes ?? []).some((n) => n.id === 'assistant#aw-m2-probe');
+	const swNodes = (t) => (t.nodes ?? []).filter((n) => /^(On|Off)$/.test(String(n.name ?? '').trim()) || /connect-claude|cc-sw/.test(n.id));
+	h.check(m2.label === true && m2Issued, `2c the switch label is on screen and the probe got an id outside it (${short(m2)}, issued ${m2Issued})`);
+	h.check(swNodes(m2t1).length === 0, `2c the label and its On/Off word ('${m2.word}') are no node (${short(swNodes(m2t1))})`);
+	await page.evaluate(() => {
+		const b = document.getElementById('aw-m2-probe');
+		const label = document.querySelector('#chat-window[data-tab="assistant"] .cc-switch');
+		if (b && label) label.appendChild(b);
+	});
+	const m2p = await point('assistant#aw-m2-probe');
+	const m2c = await page.evaluate(() => window.__tp.test.v1.uiStateTool.controlResolver.check('assistant#aw-m2-probe'));
+	h.check(m2p?.refused === true && m2p?.ringed !== true, `2c point_at refuses an element inside .cc-switch (${short(m2p)})`);
+	h.check(m2c !== true, `2c a guide mark cannot anchor inside .cc-switch (${short(m2c)})`);
+	const m2t2 = await tree({ panel: 'assistant' });
+	h.check(!(m2t2.nodes ?? []).some((n) => n.id === 'assistant#aw-m2-probe') && swNodes(m2t2).length === 0, `2c a read with the probe inside the label holds neither (${(m2t2.nodes ?? []).length} nodes)`);
+	h.check(!(await page.evaluate(() => !!document.querySelector('.tp-point-ring'))), '2c and no ring was drawn');
+	await page.evaluate((was) => {
+		document.getElementById('aw-m2-probe')?.remove();
+		window.__tp.test.v1.aiAssistantHidden.set(was);
+	}, m2Was);
 
 	lap('section 3');
 	// ---- 3. secret fields ------------------------------------------------------------------------------------------

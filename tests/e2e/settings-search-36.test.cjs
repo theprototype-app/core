@@ -4,8 +4,9 @@
 // Run: APP_URL=https://theprototype.app:5321/ npm run e2e -- settings-search-36
 const h = require('./helpers.cjs');
 const path = require('node:path');
+const os = require('os');
 
-const SHOTS = process.env.EVIDENCE_DIR || '/home/deck/.code/lanes-30/after-37/37-settings';
+const SHOTS = process.env.EVIDENCE_DIR || path.join(os.homedir(), '.code/lanes-30/after-37/37-settings');
 
 h.run(async () => {
 	const browser = await h.launch({ args: h.GPU_ARGS });

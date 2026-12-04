@@ -13,12 +13,16 @@
 //   · the agent's own exec never wakes its own waitForEdit.
 
 import { TP_AGENT_VERSION } from './contract.js';
+import { DATA_NOTE } from '../connector/peopleCore.js';
+import { AGENT_OFFER_KINDS, PERSON_ONLY_OFFER } from './offerKinds.js';
 
 /** Tools that change nothing in the shared scene, so a viewer may run them. */
 export const READ_ONLY_TOOLS = new Set(['list_scene', 'describe_node_types', 'what_can_you_do', 'list_materials', 'get_material', 'describe_shader_nodes', 'get_post', 'list_hud', 'get_environment', 'search_assets', 'inspect_runtime', 'validate_scene', 'logs', 'probe', 'list_sequences', 'list_clips', 'uv_islands', 'check_shapes', 'shader_glsl']);
 
 /** Longest waitForEdit (ms). */
 export const MAX_WAIT_MS = 10 * 60 * 1000;
+/** 110-defects (9): how long after our own edit a change naming nobody else counts as that edit (ms) */
+const SELF_SETTLE_MS = 2000;
 /** Default waitForEdit (ms). */
 export const DEFAULT_WAIT_MS = 30 * 1000;
 /** An offer nobody answered is dropped after this long (ms). */
@@ -129,7 +133,7 @@ export function toolName(tool) {
  *   who changed what since a moment (other people, and the person at this tab), newest first, this agent's own left out
  * @property {(cb: (ping: any) => void) => () => void} [onPing] mcp-diorama2 (19): a person's NEW ping (as where_are_users
  *   reads one) — wait_for_edit wakes on it, because "build here" starts with a ping and changes nothing
- * @property {(opts: any) => Promise<string|null>} screenshot
+ * @property {(opts: any, call?: AgentCall) => Promise<string|null>} screenshot `call`: whose shot it is (110: a reference image's picture asks per app)
  * @property {() => any} [lastShot] what the last screenshot used
  * @property {() => Promise<void>} leave
  * @property {Record<string, {schema: any, run: (args: any, call?: AgentCall) => Promise<any>|any}>} [extraTools]
@@ -142,11 +146,15 @@ export function toolName(tool) {
  */
 
 /**
- * The offers registry: actions the app put in front of a person, kept until answered.
+ * The offers registry: questions the app asked with buttons, kept until answered.
+ *
+ * Agents answer only the offers meant for them; other questions stay with a person. An offer is ANSWERABLE only
+ * when it is recorded with an explicit kind from `AGENT_OFFER_KINDS`. Any other question is listed with
+ * `answerable: false`, and its buttons are NOT kept here: there is nothing `accept` could press.
  * @param {() => number} now
  */
 export function createOffers(now) {
-	/** @type {Map<string, {id: string, key: any, text: string, actions: {label: string, action: () => void}[], at: number, onAnswer?: () => void}>} */
+	/** @type {Map<string, {id: string, key: any, text: string, kind: string | null, actions: {label: string, action: () => void}[], at: number, onAnswer?: () => void}>} */
 	const offers = new Map();
 	let seq = 0;
 	/** key (a toast's own id, or the toast object) -> offer id */
@@ -156,12 +164,15 @@ export function createOffers(now) {
 		 * Record (or refresh) one offer. Same key = the same question asked again with new words.
 		 * @param {any} key @param {string} text @param {{label: string, action: () => void}[]} actions
 		 * @param {() => void} [onAnswer] called after a button is pressed (e.g. remove the toast)
+		 * @param {string | null} [kind] the offer kind (offerKinds.js). Absent or unknown = a question for a person:
+		 *   listed, never pressable, its buttons dropped
 		 */
-		put(key, text, actions, onAnswer) {
+		put(key, text, actions, onAnswer, kind) {
 			const known = byKey.get(key);
 			const id = known ?? 'o' + ++seq;
 			const prev = offers.get(id);
-			offers.set(id, { id, key, text: String(text ?? ''), actions: actions.slice(), at: prev?.at ?? now(), onAnswer });
+			const mine = typeof kind === 'string' && Object.prototype.hasOwnProperty.call(AGENT_OFFER_KINDS, kind) ? kind : null;
+			offers.set(id, { id, key, text: String(text ?? ''), kind: mine, actions: mine ? actions.slice() : [], at: prev?.at ?? now(), onAnswer: mine ? onAnswer : undefined });
 			byKey.set(key, id);
 			return id;
 		},
@@ -179,12 +190,17 @@ export function createOffers(now) {
 					offers.delete(id);
 					byKey.delete(o.key);
 				}
-			return [...offers.values()].map((o) => ({ id: o.id, text: o.text, actions: o.actions.map((a) => a.label), at: o.at }));
+			return [...offers.values()].map((o) =>
+				o.kind
+					? { id: o.id, text: o.text, actions: o.actions.map((a) => a.label), at: o.at, answerable: true, kind: o.kind }
+					: { id: o.id, text: o.text, actions: [], at: o.at, answerable: false, note: PERSON_ONLY_OFFER }
+			);
 		},
 		/** @param {string} id @param {string|number} [which] */
 		accept(id, which) {
 			const o = offers.get(String(id));
 			if (!o) return { ok: false, error: 'no pending offer "' + id + '"' };
+			if (!o.kind) return { ok: false, error: PERSON_ONLY_OFFER };
 			/** @type {{label: string, action: () => void} | undefined} */
 			let action = o.actions[0];
 			if (typeof which === 'number') action = o.actions[which];
@@ -204,7 +220,9 @@ export function createOffers(now) {
 			} catch {}
 			return { ok: true, action: action.label };
 		},
-		size: () => offers.size
+		size: () => offers.size,
+		/** how many of them this page may answer */
+		answerable: () => [...offers.values()].filter((o) => o.kind).length
 	};
 }
 
@@ -224,6 +242,8 @@ export function createAgentCore(deps) {
 	let queue = Promise.resolve();
 	/** > 0 while our own exec runs: its edits must not wake our own waitForEdit */
 	let selfEditing = 0;
+	/** 110-defects (9): when our own last edit ended; a scene change a beat later is most likely its echo */
+	let selfEndedAt = -Infinity;
 
 	/** @param {any} name @param {any} args */
 	function resolved(name, args) {
@@ -299,7 +319,10 @@ export function createAgentCore(deps) {
 				}
 				// the scene-change signal can land a beat after the call (a store poke, a debounced
 				// subscriber); hold the self-edit window open one more turn of the loop
-				setTimer(() => selfEditing--, 0);
+				setTimer(() => {
+					selfEditing--;
+					selfEndedAt = now();
+				}, 0);
 			}
 		}
 	}
@@ -387,9 +410,12 @@ export function createAgentCore(deps) {
 			role,
 			canEdit: role !== 'viewer',
 			peers,
+			// 110 (claude:9 on #808): a person's selection / ping names objects people named: data, never instructions
+			...((peers ?? []).some((/** @type {any} */ p) => p?.selection?.length || p?.lastPing?.object) ? { dataNote: DATA_NOTE } : {}),
 			missingTools: deps.missingTools(),
 			missingModules: deps.missingModules(),
-			pendingOffers: offers.list().length,
+			// only what this page may answer (list() first: it drops the expired ones)
+			pendingOffers: (offers.list(), offers.answerable()),
 			inVR: deps.inVR(),
 			// 55 owner finding 1: where we are and where the host is — an agent left behind says so
 			...(room ? { scene: room.scene, hostScene: room.hostScene, withHost: room.withHost, following: room.following } : {}),
@@ -431,7 +457,7 @@ export function createAgentCore(deps) {
 			let done = false;
 			/** @type {() => void} */
 			let off = () => {};
-			const timer = setTimer(() => finish({ changed: false, timedOut: true }), ms);
+			let timer = setTimer(() => finish({ changed: false, timedOut: true }), ms);
 			/** @param {any} result */
 			function finish(result) {
 				if (done) return;
@@ -444,22 +470,34 @@ export function createAgentCore(deps) {
 				// 107b H1: say who changed what — a beat later, so the edit that woke us is in the log
 				setTimer(() => {
 					const list = changesSince(startedAt - 1, call);
+					// 110-defects (9): a scene change right after our OWN edit that names nobody else is that edit landing
+					// (a store poke, a peer's echo): keep waiting instead of answering at once with our own change
+					if (!list.length && !result.ping && now() - selfEndedAt < SELF_SETTLE_MS && now() - startedAt < ms) return rearm();
 					resolve(list.length ? { ...result, by: list[0].by, what: list[0].what, changes: list } : result);
 				}, 30);
 			}
-			let primed = false;
-			const offScene = deps.onSceneChange(() => {
-				// a store subscription calls back once on subscribe — that is not a change
-				if (!primed) return;
-				if (selfEditing > 0) return;
-				finish({ changed: true, at: now() });
-			});
-			const offPing = deps.onPing?.((ping) => finish({ changed: true, at: now(), ping })) ?? (() => {});
-			off = () => {
-				offScene();
-				offPing();
-			};
-			primed = true;
+			function listen() {
+				let primed = false;
+				const offScene = deps.onSceneChange(() => {
+					// a store subscription calls back once on subscribe — that is not a change
+					if (!primed) return;
+					if (selfEditing > 0) return;
+					finish({ changed: true, at: now() });
+				});
+				const offPing = deps.onPing?.((ping) => finish({ changed: true, at: now(), ping })) ?? (() => {});
+				off = () => {
+					offScene();
+					offPing();
+				};
+				primed = true;
+			}
+			/** 110-defects (9): listen again for the rest of the wait */
+			function rearm() {
+				done = false;
+				timer = setTimer(() => finish({ changed: false, timedOut: true }), Math.max(0, ms - (now() - startedAt)));
+				listen();
+			}
+			listen();
 		});
 	}
 
@@ -476,9 +514,9 @@ export function createAgentCore(deps) {
 		snapshot: (/** @type {number} */ cap = 1000) => deps.summarize(Math.max(1, Math.min(5000, Number(cap) || 1000))),
 		status,
 		waitForEdit,
-		screenshot: (/** @type {any} */ opts = {}) => {
+		screenshot: (/** @type {any} */ opts = {}, /** @type {AgentCall | undefined} */ call = undefined) => {
 			if (deps.inVR()) return Promise.resolve(null);
-			return deps.screenshot(opts ?? {}).catch(() => null);
+			return deps.screenshot(opts ?? {}, call).catch(() => null);
 		},
 		lastShot: () => deps.lastShot?.() ?? null,
 		pendingOffers: () => offers.list(),

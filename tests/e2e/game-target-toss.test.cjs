@@ -8,11 +8,12 @@ const h = require('./helpers.cjs');
 const xr = require('./fakeXR.cjs');
 const fs = require('fs');
 const path = require('path');
+const os = require('os');
 
 const CANDIDATES = [
 	process.env.TARGET_TOSS_TPSCENE,
 	path.resolve(__dirname, '../../../cloud-lane-30-staging/36-games-graphs/games/target-toss/scene.tpscene'),
-	'/home/deck/.code/theprototype-app/cloud-lane-30-staging/35-target-toss/games/target-toss/scene.tpscene',
+	path.join(os.homedir(), '.code/theprototype-app/cloud-lane-30-staging/35-target-toss/games/target-toss/scene.tpscene'),
 	path.resolve(__dirname, '../../../scenes/games/target-toss/scene.tpscene'),
 	path.resolve(__dirname, '../../../theprototype.app-scenes/games/target-toss/scene.tpscene')
 ].filter(Boolean);
@@ -21,8 +22,7 @@ const SHOTS = process.env.SHOTS_DIR || '';
 
 h.run(async () => {
 	if (!TPSCENE) {
-		console.log('SKIP: no target-toss scene.tpscene (set TARGET_TOSS_TPSCENE)');
-		return;
+		h.fixtureMissing('target-toss scene.tpscene (set TARGET_TOSS_TPSCENE)');
 	}
 	const browser = await h.launch({ args: h.GPU_ARGS });
 	const A = await h.setupPage(browser, 'A', { context: { viewport: { width: 1280, height: 720 } } });
@@ -246,9 +246,9 @@ h.run(async () => {
 	const edited = (await codeNow()).replace('const POINTS = { can: 100,', 'const POINTS = { can: 150,');
 	const paneId = await page.evaluate(() => { let v; window.__tp.test.v1.codeWorkspace.activeCodeTab.subscribe((x) => (v = x))(); return v; });
 	await page.locator(`[data-pane="${paneId}"] .cm-content`).click();
-	await page.keyboard.press('Control+A');
+	await page.keyboard.press('ControlOrMeta+A');
 	await page.keyboard.insertText(edited);
-	await page.keyboard.press('Control+S');
+	await page.keyboard.press('ControlOrMeta+S');
 	await h.eventually(codeNow, (c) => /const POINTS = \{ can: 150,/.test(c), 'Ctrl+S saved the code onto the node (a can is worth 150)', 6000);
 	await page.locator('#code-ws-close:visible, [data-dock-tab-close="code"]:visible').first().click().catch(() => {});
 	await h.eventually(() => page.evaluate((id) => window.__tp.test.v1.behaviours.behavioursDebug().status[id]?.status, rid), (st) => st === 'running', 'the edited rules reloaded and run', 8000);

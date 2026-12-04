@@ -28,6 +28,7 @@ import { fromDisplay, parseValue, toDisplay, unitStoreFor } from './units.js';
 import { withHistoryGesture } from './historyGesture.js';
 import { uiHaptic } from './uiHaptics.js';
 import { showToastById } from '../stores/appStore.js';
+import { keyLabel, keyText } from './keyLabel.js'; // mac-shortcut-labels: the one shortcut-text formatter
 
 /** @typedef {{kind: 'number'|'vector'|'color'|'enum'|'bool', name: string, key?: string, get: () => any, set: (v: any) => void, reset?: any, unit?: string, options?: {value: any, label?: string, name?: string}[], min?: number, max?: number, disabled?: boolean}} FieldSpec */
 /** @typedef {{section: true, name: string, fields: () => FieldSpec[], pasteAll?: (values: Record<string, any>) => void, count?: () => number, fans?: boolean, prepare?: () => Promise<void> | void}} SectionSpec */
@@ -133,7 +134,7 @@ export async function readClip() {
 		// permission refused
 	}
 	if (lastCopy) return lastCopy.json;
-	throw new Error('The clipboard cannot be read here — hover the field and press Ctrl+V');
+	throw new Error(keyText('The clipboard cannot be read here — hover the field and press Ctrl+V'));
 }
 
 /** The text the clipboard holds -> our exact JSON for it when we wrote it. @param {string} text */
@@ -258,10 +259,9 @@ async function pasteWith(run) {
 }
 
 // ---- menus ---------------------------------------------------------------------------------
-const MOD = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform ?? '') ? '⌘' : 'Ctrl+';
 /** the shortcut beside a row — none on a touch screen, where there is no keyboard to press it on
  *  @param {string} key */
-const keyHint = (key) => (typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches ? undefined : MOD + key);
+const keyHint = (key) => (typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches ? undefined : keyLabel('Ctrl+' + key));
 
 /** Per value: Copy, Paste, Reset to default. @param {FieldSpec} f */
 function valueItems(f) {

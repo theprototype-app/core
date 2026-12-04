@@ -38,10 +38,10 @@ import { parseNodeChannel, nodeChannel } from './nodeChannel.js'; // 108 clip-ke
 // gesture (`beginAnimGesture` / `endAnimGesture` wrap a key drag).
 
 /**
- * @typedef {{ t: number, v: number, ease?: number[] }} Key a value at a clip time; `ease` shapes the NEXT segment
+ * @typedef {{ t: number, v: number, ease?: number[], e?: string | number[], made?: string }} Key a value at a clip time; `ease` shapes the NEXT segment
  * @typedef {{ id: string, channel: string, keys: Key[] }} Track keys sorted by t
  * @typedef {{ t: number, name: string }} Marker a named point in a clip (F5); crossing one pulses an Animation Marker node
- * @typedef {{ name: string, tracks: Track[], duration: number, loop: 'once'|'loop'|'pingpong', fps?: number, step?: number, markers?: Marker[], source?: {hash: string, name: string} }} Clip
+ * @typedef {{ name: string, tracks: Track[], duration: number, loop: 'once'|'loop'|'pingpong', fps?: number, step?: number, markers?: Marker[], source?: {hash: string, name: string}, style?: any }} Clip
  * @typedef {{ clips: Record<string, Clip>, active: string, changedAt: number }} AnimSet
  * @typedef {{ clipId: string, playing: boolean, at: number, pausedAt: number, speed: number, reverse?: boolean, startedFrom?: number, rangeIn?: number, rangeOut?: number, changedAt: number }} Play
  */
@@ -157,6 +157,11 @@ function normalizeKey(raw) {
 	const key = { t: Math.max(0, num(raw.t)), v: num(raw.v) };
 	const ease = normalizeEase(raw.ease);
 	if (ease) key.ease = ease;
+	// 110: the tool's own ease (a name, or four numbers) and what made the key (an ease's inserted keys, a style
+	// sheet's): read back by list_clips. Absent = a key keyed by hand; an older peer drops both, the motion is the same
+	if (typeof raw.e === 'string' && raw.e.length <= 16) key.e = raw.e;
+	else if (Array.isArray(raw.e) && raw.e.length === 4 && raw.e.every((/** @type {any} */ n) => Number.isFinite(n))) key.e = raw.e.map(Number);
+	if (raw.made === 'ease' || raw.made === 'style') key.made = raw.made;
 	return key;
 }
 
@@ -211,6 +216,16 @@ export function normalizeClip(raw) {
 	const src = raw.source;
 	if (src && typeof src.hash === 'string' && src.hash.length <= 128 && typeof src.name === 'string')
 		clip.source = { hash: src.hash, name: src.name.slice(0, 200) };
+	// 110: the style sheet the clip wears (its checked sheet, name, Library path and the plain keys it was applied
+	// to, so taking it off restores exactly what was keyed). Absent = none; an older peer drops it, the keys play the same
+	const st = raw.style;
+	if (st && typeof st === 'object' && st.sheet && typeof st.sheet === 'object' && st.plain && typeof st.plain === 'object') {
+		try {
+			if (JSON.stringify(st).length <= 64 * 1024) clip.style = structuredClone(st);
+		} catch {
+			/* not plain data: dropped */
+		}
+	}
 	return clip;
 }
 

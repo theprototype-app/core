@@ -306,9 +306,14 @@ h.run(async () => {
 		!!scenesFolder && libB.filter((i) => i.folderId === scenesFolder).length === 2,
 		"the scenes landed back in the folder A had them in, rebuilt from the file's own tree"
 	);
-	h.check(
-		JSON.stringify(await childUuids(B)) === '[]',
-		'IMPORTING A PROJECT LOADS NOTHING — the library and the manifest are furnished, the world is untouched'
+	// 3dfa943e (56 C16): the project file remembers the scene that was open (A stood in Arena when it
+	// exported, §2) and opening it reopens that scene, where it used to load nothing. So B is in Arena,
+	// and its world is Arena's content, byte for byte (the same uuids A's Arena holds).
+	await h.eventually(
+		async () => ({ at: (await currentLevelOf(B))?.name ?? null, world: JSON.stringify(await childUuids(B)) }),
+		(v) => v.at === 'Arena' && v.world === JSON.stringify(arenaWorld),
+		'OPENING A PROJECT REOPENS THE SCENE THAT WAS OPEN — B is in Arena, with Arena\'s world',
+		15000
 	);
 
 	// =====================================================================
@@ -477,9 +482,12 @@ h.run(async () => {
 		JSON.stringify(viaLoad) === '["Arena","Pit"]',
 		`a .tp handed to the real open path OPENS the project (${JSON.stringify(viaLoad)})`
 	);
-	h.check(
-		JSON.stringify(await childUuids(C)) === '[]',
-		'…and still loads no scene — the Open path is not a "load this project\'s world" button'
+	// 3dfa943e (56 C16): the same file remembers Arena (open when A exported), and the real Open path reopens it
+	await h.eventually(
+		async () => ({ at: (await currentLevelOf(C))?.name ?? null, world: JSON.stringify(await childUuids(C)) }),
+		(v) => v.at === 'Arena' && v.world === JSON.stringify(arenaWorld),
+		'…and reopens the scene the file remembers (Arena, with Arena\'s world), through the same path',
+		15000
 	);
 
 	await h.finish(browser);

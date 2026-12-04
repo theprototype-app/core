@@ -1,4 +1,4 @@
-// Roadmap 85 G5/G6 — the PURE half of edit_mesh and create_mesh (imports nothing; the unit layer runs it).
+// Roadmap 85 G5/G6 — the PURE half of edit_mesh and create_mesh (imports only the pure narrow answer; the unit layer runs it).
 //
 // edit_mesh addresses parts of a mesh the way a person picks them, without a session: FACES are the units
 // the face tools see (faceEdit's partition — a quad, a triangle, an authored n-gon), VERTICES are welded
@@ -6,11 +6,12 @@
 // box, or all; filters AND together. create_mesh turns vertex / face data into triangles with every index
 // checked and the caps applied.
 
+import { narrowAnswer } from '../agent/narrowAnswer.js';
+
 /** welded position key — faceEdit's keyOf (1e-4 grid) @param {{x: number, y: number, z: number}} v */
 export const vertexKey = (v) => `${Math.round(v.x * 1e4)},${Math.round(v.y * 1e4)},${Math.round(v.z * 1e4)}`;
 
 /** how many faces / vertices a selection preview lists */
-export const PREVIEW_MAX = 200;
 /** create_mesh caps */
 export const MESH_MAX_VERTICES = 20000;
 export const MESH_MAX_FACES = 20000;
@@ -79,11 +80,14 @@ const inBox = (p, b) => p.every((v, i) => v >= b.min[i] - 1e-6 && v <= b.max[i] 
 
 /**
  * Check a `select` object. @param {any} select
- * @returns {{all: boolean, indices: number[] | null, normal: number[] | null, cos: number, box: {min: number[], max: number[]} | null, slot: number | string | null, slotIndex: number | null} | {error: string}}
+ * @returns {{all: boolean, indices: number[] | null, normal: number[] | null, cos: number, box: {min: number[], max: number[]} | null, slot: number | string | null, slotIndex: number | null, part: string | null, partTris: Set<number> | null, partKeys: Set<string> | null} | {error: string}}
  */
 export function parseSelect(select) {
 	if (!select || typeof select !== 'object' || Array.isArray(select))
 		return { error: 'select: an object like {"normal": "up"}, {"indices": [0, 3]}, {"box": {"min": [..], "max": [..]}} or {"all": true}' };
+	// 110-arrange (row 13a): an unknown mode used to fall through to faces, so "edges" edited the wrong thing
+	if (select.mode !== undefined && select.mode !== 'faces' && select.mode !== 'vertices')
+		return { error: 'select.mode: "faces" or "vertices" (not ' + JSON.stringify(select.mode).slice(0, 40) + '); nothing was changed' };
 	const all = select.all === true;
 	let indices = null;
 	if (select.indices !== undefined) {
@@ -110,8 +114,14 @@ export function parseSelect(select) {
 			return { error: 'select.slot: a material slot: its index from 0, or its id or name from list_materials' };
 		slot = typeof select.slot === 'string' ? select.slot.trim() : select.slot;
 	}
-	if (!all && !indices && !normal && !box && slot === null) return { error: 'select: give indices, normal, box, slot or all: true' };
-	return { all, indices, normal, cos: Math.cos((angle * Math.PI) / 180), box, slot, slotIndex: typeof slot === 'number' ? slot : null };
+	// 110-named-parts: the faces of a named part (bindPart resolves it on the object)
+	let part = null;
+	if (select.part !== undefined) {
+		if (typeof select.part !== 'string' || !select.part.trim()) return { error: 'select.part: the name of one of this mesh\'s parts (edit_mesh with no select lists them)' };
+		part = select.part.trim();
+	}
+	if (!all && !indices && !normal && !box && slot === null && part === null) return { error: 'select: give indices, normal, box, slot, part or all: true' };
+	return { all, indices, normal, cos: Math.cos((angle * Math.PI) / 180), box, slot, slotIndex: typeof slot === 'number' ? slot : null, part, partTris: null, partKeys: null };
 }
 
 /**
@@ -127,6 +137,36 @@ export function bindSlot(sel, slots, indexOf) {
 	if (!(at >= 0 && at < Math.max(1, slots)))
 		return 'select.slot: it has no material slot ' + JSON.stringify(sel.slot).slice(0, 40) + ' (' + Math.max(1, slots) + ' slot' + (slots > 1 ? 's' : '') + '; list_materials names them)';
 	sel.slotIndex = at;
+	return null;
+}
+
+/**
+ * 110-named-parts: a parsed selection's `part` against the mesh's own parts. Sets `partTris` (its triangles) and
+ * `partKeys` (the welded keys of their corners: a vertex is in a part when it is a corner of one of its faces).
+ * @param {any} sel parseSelect's result (or null) @param {{names: string[], bits: ArrayLike<number>} | null} parts
+ * @param {any[]} tris readTriangles rows @param {string[]} [lost] the names of parts the mesh lost
+ * @returns {string | null} an error, or null
+ */
+export function bindPart(sel, parts, tris, lost = []) {
+	if (!sel || sel.part === null || sel.part === undefined) return null;
+	const i = parts ? parts.names.indexOf(sel.part) : -1;
+	if (i < 0) {
+		if (lost.includes(sel.part)) return 'select.part: "' + sel.part.slice(0, 40) + '" was lost: an edit that does not carry parts changed the mesh (save it again with edit_mesh {name, select})';
+		return 'select.part: this mesh has no part ' + JSON.stringify(sel.part).slice(0, 44) + (parts?.names.length ? ' (it has ' + parts.names.map((n) => JSON.stringify(n)).join(', ') + ')' : ' (it has none; edit_mesh {name, select} saves one)');
+	}
+	const bit = 1 << i;
+	const bits = /** @type {ArrayLike<number>} */ (parts?.bits);
+	/** @type {Set<number>} */
+	const set = new Set();
+	/** @type {Set<string>} */
+	const keys = new Set();
+	for (let t = 0; t < bits.length; t++)
+		if (bits[t] & bit) {
+			set.add(t);
+			for (const c of tris[t] ?? []) keys.add(vertexKey(c));
+		}
+	sel.partTris = set;
+	sel.partKeys = keys;
 	return null;
 }
 
@@ -216,24 +256,67 @@ export function applySelect(rows, sel, pointOf) {
 		// 107b-faces: a slot filter keeps the faces drawn with that slot (rows read with facesOf's `slots`); a row with no
 		// slot (a vertex) never matches it
 		if (sel.slotIndex !== null && sel.slotIndex !== undefined && /** @type {any} */ (row).slot !== sel.slotIndex) return false;
+		// 110-named-parts: a face is in a part when one of its triangles is; a vertex when it is a corner of one
+		if (sel.part && !sel.partTris) return false; // an unbound part picks nothing, never everything
+		if (sel.partTris) {
+			const r = /** @type {any} */ (row);
+			if (r.tris ? !r.tris.some((/** @type {number} */ t) => sel.partTris.has(t)) : !(r.key && sel.partKeys?.has(r.key))) return false;
+		}
 		return true;
 	});
 	return { picked, outOfRange };
 }
 
+/** the six directions a face can face, as previews and summaries name them */
+const FACING = /** @type {const} */ (['+x', '-x', '+y', '-y', '+z', '-z']);
+
+/** the axis direction a normal leans to most @param {number[]} n */
+function facingOf(n) {
+	const a = n.map(Math.abs);
+	const i = a[0] >= a[1] && a[0] >= a[2] ? 0 : a[1] >= a[2] ? 1 : 2;
+	return FACING[i * 2 + (n[i] < 0 ? 1 : 0)];
+}
+
+/** the box around some points, rounded, or null @param {number[][]} points */
+function boxAround(points) {
+	if (!points.length) return null;
+	const min = [Infinity, Infinity, Infinity];
+	const max = [-Infinity, -Infinity, -Infinity];
+	for (const p of points) for (let k = 0; k < 3; k++) {
+		min[k] = Math.min(min[k], p[k]);
+		max[k] = Math.max(max[k], p[k]);
+	}
+	return { min: min.map(r3), max: max.map(r3) };
+}
+
 /**
- * What edit_mesh with no ops answers: the faces and vertices (selected ones when a selection is
- * given), capped at PREVIEW_MAX each, rounded.
+ * What edit_mesh with no ops answers: the faces and vertices (selected ones when a selection is given), each as ONE
+ * narrow answer (110-data-eyes-2, the shape of src/lib/agent/narrowAnswer.js): count, summary, a page of rows (20 by
+ * default, limit up to 100, from = the first row; next says where the next page starts), rounded. Face summary:
+ * triangles, how many face each axis direction, the box of their centres, per slot on a slot list; vertex summary:
+ * the box. Local coordinates, as the rows.
  * @param {any[]} faces facesOf rows @param {any[]} vertices verticesOf rows @param {boolean} [slotted] each face's slot too
+ * @param {{from?: any, limit?: any}} [page]
  */
-export function previewOf(faces, vertices, slotted = false) {
+export function previewOf(faces, vertices, slotted = false, page = {}) {
 	// 107b-faces: slotted = the object has a slot list: each face says its slot (a single material has nothing to tell)
+	/** @type {Record<string, number>} */
+	const facing = {};
+	/** @type {Record<string, number>} */
+	const slots = {};
+	let triangles = 0;
+	for (const f of faces) {
+		const d = facingOf(f.normal);
+		facing[d] = (facing[d] ?? 0) + 1;
+		triangles += f.tris.length;
+		if (slotted) slots[String(f.slot)] = (slots[String(f.slot)] ?? 0) + 1;
+	}
+	const faceSummary = { triangles, facing, box: boxAround(faces.map((f) => f.centroid)), ...(slotted ? { slots } : {}) };
 	return {
 		faceCount: faces.length,
 		vertexCount: vertices.length,
-		faces: faces.slice(0, PREVIEW_MAX).map((f) => ({ index: f.index, normal: f.normal.map(r3), centroid: f.centroid.map(r3), triangles: f.tris.length, ...(slotted ? { slot: /** @type {any} */ (f).slot } : {}) })),
-		vertices: vertices.slice(0, PREVIEW_MAX).map((v) => ({ index: v.index, position: v.position.map(r3) })),
-		...(faces.length > PREVIEW_MAX || vertices.length > PREVIEW_MAX ? { truncated: 'lists show the first ' + PREVIEW_MAX + '; narrow with select' } : {})
+		faces: narrowAnswer(faces, { from: page.from, limit: page.limit, summary: faceSummary, item: (f) => ({ index: f.index, normal: f.normal.map(r3), centroid: f.centroid.map(r3), triangles: f.tris.length, ...(slotted ? { slot: /** @type {any} */ (f).slot } : {}) }) }),
+		vertices: narrowAnswer(vertices, { from: page.from, limit: page.limit, summary: { box: boxAround(vertices.map((v) => v.position)) }, item: (v) => ({ index: v.index, position: v.position.map(r3) }) })
 	};
 }
 

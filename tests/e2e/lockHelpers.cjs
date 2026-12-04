@@ -311,10 +311,10 @@ async function scrub(page, root, index, dx, opts = {}) {
 	await page.mouse.move(x, y);
 	await page.mouse.down();
 	if (opts.shift) await page.keyboard.down('Shift');
-	if (opts.ctrl) await page.keyboard.down('Control');
+	if (opts.ctrl) await page.keyboard.down('ControlOrMeta');
 	await page.mouse.move(x + dx, y, { steps: opts.steps ?? 12 });
 	if (!opts.hold) await page.mouse.up();
-	if (opts.ctrl) await page.keyboard.up('Control');
+	if (opts.ctrl) await page.keyboard.up('ControlOrMeta');
 	if (opts.shift) await page.keyboard.up('Shift');
 	return { x: x + dx, y };
 }

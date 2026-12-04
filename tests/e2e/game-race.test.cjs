@@ -9,10 +9,11 @@
 const h = require('./helpers.cjs');
 const fs = require('fs');
 const path = require('path');
+const os = require('os');
 
 const CANDIDATES = [
 	process.env.RACE_TPSCENE,
-	'/home/deck/.code/lanes-30/after-36/36-backlog-21c/scenes/games/race/scene.tpscene',
+	path.join(os.homedir(), '.code/lanes-30/after-36/36-backlog-21c/scenes/games/race/scene.tpscene'),
 	path.resolve(__dirname, '../../../scenes/games/race/scene.tpscene'),
 	path.resolve(__dirname, '../../../theprototype.app-scenes/games/race/scene.tpscene')
 ].filter(Boolean);
@@ -73,8 +74,7 @@ const shot = async (page, name) => {
 
 h.run(async () => {
 	if (!TPSCENE) {
-		console.log('SKIP: no authored games/race/scene.tpscene (set RACE_TPSCENE)');
-		return;
+		h.fixtureMissing('authored games/race/scene.tpscene (set RACE_TPSCENE)');
 	}
 	const browser = await h.launch({ args: h.GPU_ARGS });
 	{

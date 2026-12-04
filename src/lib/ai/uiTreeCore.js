@@ -188,7 +188,7 @@ export function isSecret(raw) {
 /** words that only ever lead to a refused surface (show's list is exact names; a tree must also drop "Sign in to
  * connect" or "Set one up in Settings ▸ AI", which a person reads as the way to those surfaces) */
 const REFUSED_PHRASES =
-	/(^|[^a-z])(sign[\s-]?in|sign[\s-]?up|sign[\s-]?out|log[\s-]?in|log[\s-]?out|my account|account|billing|payments?|subscription|buy credits|credits|publish(ing|ed)?|connected apps?|connect claude|connector|cookies?|consent|privacy|invite|invites|join requests?|approve|roles?|password|report a bug|bug report)([^a-z]|$)/i;
+	/(^|[^a-z])(sign[\s-]?in|sign[\s-]?up|sign[\s-]?out|log[\s-]?in|log[\s-]?out|my account|account|billing|payments?|subscription|buy credits|credits|publish(ing|ed)?|connected apps?|connect claude|connect ai|connector|cookies?|consent|privacy|invite|invites|join requests?|approve|roles?|password|report a bug|bug report)([^a-z]|$)/i;
 /** a pointer into the app's Settings (Scene settings is Configure Scene and stays) */
 const SETTINGS_POINTER =
 	/(^|[^a-z])(app settings|settings\s*[▸›>]|open settings|in settings|to settings|settings dialog|preferences)([^a-z]|$)/i;

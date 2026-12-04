@@ -30,14 +30,16 @@
 //
 // Feed + kits are served from local folders (the level-templates idiom):
 //   SCENES_DIR (default: the scenes checkout, any branch carrying templates/castle-courtyard)
-//   PACKS_DIR  (default: /home/deck/.code/lanes-30/levels-packs)
-// SKIPS (never fails) when the castle .tpscene is not there.
+//   PACKS_DIR  (default: ~/.code/lanes-30/levels-packs)
+// RED (rc 2, `FIXTURE MISSING ...`) when the castle .tpscene is not there: it used to SKIP and print ALL PASS,
+// so every battery without the fixture called a suite that opened nothing green (core #732; mac-skip-is-red-sweep).
 const fs = require('fs');
 const path = require('path');
 const h = require('./helpers.cjs');
+const os = require('os');
 
-const SCENES_DIR = process.env.SCENES_DIR || '/home/deck/.code/theprototype-app/scenes';
-const PACKS_DIR = process.env.PACKS_DIR || '/home/deck/.code/lanes-30/levels-packs';
+const SCENES_DIR = process.env.SCENES_DIR || path.join(os.homedir(), '.code/theprototype-app/scenes');
+const PACKS_DIR = process.env.PACKS_DIR || path.join(os.homedir(), '.code/lanes-30/levels-packs');
 const CPU = Number(process.env.CPU || 6);
 const LONG_MS = 200;
 const MOBILE = { viewport: { width: 412, height: 915 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2.6 };
@@ -96,11 +98,7 @@ const sceneState = (page, marker) =>
 const whole = (s) => s.marker && s.hollow === 0 && s.pending === 0 && !s.job && s.meshes > 0;
 
 h.run(async () => {
-	if (!fs.existsSync(path.join(SCENES_DIR, CASTLE))) {
-		console.log('SKIP no castle-courtyard scene at ' + SCENES_DIR);
-		console.log('ALL PASS');
-		return;
-	}
+	if (!fs.existsSync(path.join(SCENES_DIR, CASTLE))) h.fixtureMissing(CASTLE + ' under SCENES_DIR=' + SCENES_DIR + ' (set SCENES_DIR to a scenes tree that carries templates/castle-courtyard)');
 	const browser = await h.launch({ args: h.GPU_ARGS });
 	const A = await h.setupPage(browser, 'A', { context: MOBILE });
 	const page = A.page;

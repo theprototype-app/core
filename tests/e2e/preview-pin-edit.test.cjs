@@ -155,7 +155,7 @@ h.run(async () => {
 	st = await pv(A);
 	h.check(st.itemId === ids.d && st.mode === 'edit' && st.place === '3/3', `§5 ] skips the text file to the next IMAGE, still in Edit (${JSON.stringify(st)})`);
 	await until(async () => /40 × 40/.test((await pv(A)).size));
-	await page.keyboard.press('Control+ArrowLeft');
+	await page.keyboard.press('ControlOrMeta+ArrowLeft');
 	await until(async () => (await pv(A)).itemId === ids.b);
 	h.check((await pv(A)).itemId === ids.b, '§5 Ctrl+← walks back');
 	await page.keyboard.press('[');

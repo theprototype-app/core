@@ -396,6 +396,20 @@ export function dropPeerAvatar(peerId) {
     peerAvatars.delete(peerId);
 }
 
+/**
+ * The pose THIS peer holds for another (what everyone sees as its avatar): eye, feet, and its age in ms.
+ * Null before its first pose. @param {string} peerId
+ * @returns {{eye: number[], feetY: number, age: number} | null}
+ */
+export function peerPoseOf(peerId) {
+    const mesh = peerAvatars.get(peerId);
+    if (!mesh || mesh.parent === null || mesh.name !== peerId) return null;
+    const at = mesh.userData?.poseAt;
+    if (!Number.isFinite(at)) return null;
+    const feet = mesh.userData.feet;
+    return { eye: [mesh.position.x, mesh.position.y, mesh.position.z], feetY: Number.isFinite(feet) ? feet : NaN, age: performance.now() - at };
+}
+
 export function moveCamera(data) {
     let peerMesh = peerAvatars.get(data.peerId);
     // stale (avatar replaced, scene cleared) or never seen: resolve once and remember
@@ -410,6 +424,7 @@ export function moveCamera(data) {
     // 37 R23/R22: optional presence extras — where a walking peer's feet are (its walker's floor)
     // and whether it is "knocked off" idle. Absent = not walking / awake; an older peer sends neither.
     peerMesh.userData.feet = Number.isFinite(data.feet) ? data.feet : null;
+    peerMesh.userData.poseAt = performance.now(); // play-viewer-plays: how old the pose this peer holds is
     peerMesh.userData.knocked = data.knocked === 1;
 }
 

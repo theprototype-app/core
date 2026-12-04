@@ -87,7 +87,7 @@ export const BLOCKED = [
 	{ id: 'publish', title: 'Publish / Export', reason: 'publishing', aliases: ['publish', 'publishing', 'export', 'publish export', 'export for 3d printing', 'export for ar', 'export 3d', 'publish your game'] },
 	{ id: 'moment', title: 'Share a moment', reason: 'publishing', aliases: ['share', 'share moment', 'moment', 'share as video'] },
 	{ id: 'connectedApps', title: 'Connected apps', reason: 'connected apps', aliases: ['connected app'] },
-	{ id: 'connectClaude', title: 'Connect Claude', reason: 'connected apps', aliases: ['connector', 'claude connector', 'connect ai'] },
+	{ id: 'connectClaude', title: 'Connect AI', reason: 'connected apps', aliases: ['connect claude', 'connect ai app', 'connector', 'claude connector', 'ai app connector'] },
 	{ id: 'meshGen', title: 'Generate 3D', reason: 'connected apps', aliases: ['generate 3d model', 'mesh generator', 'meshy'] },
 	{ id: 'payment', title: 'Payment', reason: 'payment', aliases: ['payments', 'billing', 'subscription', 'credits', 'buy credits'] },
 	{ id: 'settings', title: 'Settings', reason: 'settings', aliases: ['app settings', 'preferences', 'options', 'settings dialog'] },

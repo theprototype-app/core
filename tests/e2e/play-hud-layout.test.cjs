@@ -156,7 +156,7 @@ h.run(async () => {
 	for (const slug of GAMES) {
 		const file = sceneOf(slug);
 		if (!file) {
-			console.log(`SKIP ${slug}: no scene.tpscene`);
+			h.check(false, `FIXTURE MISSING ${slug}: no scene.tpscene`);
 			continue;
 		}
 		for (const size of SIZES) {

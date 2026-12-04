@@ -225,14 +225,14 @@ h.run(async () => {
 
 	// ---------- select all, invert, island ----------
 	await focusUv(A.page);
-	await A.page.keyboard.press('Control+a');
+	await A.page.keyboard.press('ControlOrMeta+a');
 	await A.page.waitForTimeout(150);
 	const all = (await dbg(A.page)).selected;
 	h.check(all > 0, `Ctrl+A selects every point in the slot (${all})`);
-	await A.page.keyboard.press('Control+i');
+	await A.page.keyboard.press('ControlOrMeta+i');
 	await A.page.waitForTimeout(150);
 	h.check((await dbg(A.page)).selected === 0, 'Ctrl+I inverts a full selection to nothing');
-	await A.page.keyboard.press('Control+i');
+	await A.page.keyboard.press('ControlOrMeta+i');
 	await A.page.waitForTimeout(150);
 	h.check((await dbg(A.page)).selected === all, `and back again (${all})`);
 
@@ -314,7 +314,7 @@ h.run(async () => {
 	);
 	// the modifiers mean what they do in every numeric field in the app
 	const ctrlBefore = await selectionUvs(A.page, uuid);
-	await A.page.keyboard.press('Control+ArrowRight');
+	await A.page.keyboard.press('ControlOrMeta+ArrowRight');
 	await A.page.waitForTimeout(300);
 	const ctrlAfter = await selectionUvs(A.page, uuid);
 	const du10 = ctrlAfter[0][0] - ctrlBefore[0][0];
@@ -323,7 +323,7 @@ h.run(async () => {
 	// ---------- Ctrl+Shift+arrow grows the selection ----------
 	const growFrom = await dbg(A.page);
 	const growFromUvs = await selectionUvs(A.page, uuid);
-	await A.page.keyboard.press('Control+Shift+ArrowRight');
+	await A.page.keyboard.press('ControlOrMeta+Shift+ArrowRight');
 	await A.page.waitForTimeout(250);
 	const grown = await dbg(A.page);
 	const grownUvs = await selectionUvs(A.page, uuid);
@@ -350,7 +350,7 @@ h.run(async () => {
 	// They used to always nudge, whatever was armed. Rotate and scale by key have to
 	// turn about the same origin a drag does, and the modifiers have to scale the step.
 	await focusUv(A.page);
-	await A.page.keyboard.press('Control+a');
+	await A.page.keyboard.press('ControlOrMeta+a');
 	await A.page.waitForTimeout(150);
 	// put the origin somewhere OFF-CENTRE, so a rotation about it moves the centroid —
 	// about the selection's own centre the centroid cannot move at all, and the check
@@ -392,7 +392,7 @@ h.run(async () => {
 		(await undoDepth(A.page)) === depthBeforeKeyRot + 1,
 		'and it is one undo entry, like a nudge'
 	);
-	await A.page.keyboard.press('Control+ArrowRight');
+	await A.page.keyboard.press('ControlOrMeta+ArrowRight');
 	await A.page.waitForTimeout(300);
 	const rotKeyTen = await selectionUvs(A.page, uuid);
 	const tenDegrees = norm(angleAbout(rotKeyTen, keyOrigin) - angleAbout(rotKeyOnce, keyOrigin));
@@ -413,7 +413,7 @@ h.run(async () => {
 	await A.page.keyboard.press('3');
 	await A.page.waitForTimeout(150);
 	const scaleKeyBefore = boundsOf(await selectionUvs(A.page, uuid));
-	await A.page.keyboard.press('Control+ArrowRight'); // +10% in U
+	await A.page.keyboard.press('ControlOrMeta+ArrowRight'); // +10% in U
 	await A.page.waitForTimeout(300);
 	const scaleKeyAfter = boundsOf(await selectionUvs(A.page, uuid));
 	const uFactor = scaleKeyAfter.w / Math.max(scaleKeyBefore.w, 1e-6);
@@ -426,7 +426,7 @@ h.run(async () => {
 		Math.abs(vFactor - 1) < 0.02,
 		`and leaves V alone — a UV editor stretches one axis far more often than both (${vFactor.toFixed(4)})`
 	);
-	await A.page.keyboard.press('Alt+Control+ArrowUp'); // uniform +10%
+	await A.page.keyboard.press('Alt+ControlOrMeta+ArrowUp'); // uniform +10%
 	await A.page.waitForTimeout(300);
 	const uniformAfter = boundsOf(await selectionUvs(A.page, uuid));
 	h.check(
@@ -455,7 +455,7 @@ h.run(async () => {
 	await A.page.waitForTimeout(150);
 	const navStart = await dbg(A.page);
 	h.check(!navStart.navMode, 'navigation is off to begin with');
-	await A.page.keyboard.press('Control+Space');
+	await A.page.keyboard.press('ControlOrMeta+Space');
 	await A.page.waitForTimeout(200);
 	const navOn = await dbg(A.page);
 	h.check(navOn.navMode && navOn.navCursor >= 0, `Ctrl+Space enters navigation with a cursor (${navOn.navCursor})`);
@@ -503,19 +503,19 @@ h.run(async () => {
 		'walking the cursor edits nothing and records nothing'
 	);
 	// Ctrl+Space takes it, and again gives it back
-	await A.page.keyboard.press('Control+Space');
+	await A.page.keyboard.press('ControlOrMeta+Space');
 	await A.page.waitForTimeout(200);
 	const took = await dbg(A.page);
 	h.check(took.selected > 0, `Ctrl+Space takes the cursor's vertex into the selection (${took.selected})`);
 	await A.page.keyboard.press('ArrowRight');
-	await A.page.keyboard.press('Control+Space');
+	await A.page.keyboard.press('ControlOrMeta+Space');
 	await A.page.waitForTimeout(250);
 	const tookTwo = await dbg(A.page);
 	h.check(
 		tookTwo.selected > took.selected,
 		`walking on and pressing again ADDS to it (${took.selected} -> ${tookTwo.selected})`
 	);
-	await A.page.keyboard.press('Control+Space');
+	await A.page.keyboard.press('ControlOrMeta+Space');
 	await A.page.waitForTimeout(200);
 	h.check(
 		(await dbg(A.page)).selected === took.selected,
@@ -535,7 +535,7 @@ h.run(async () => {
 	// `transformUvCluster` works (reading the CURRENT values per step) COMPOUNDS, so
 	// if the gesture were incremental these two would not agree.
 	await focusUv(A.page);
-	await A.page.keyboard.press('Control+a');
+	await A.page.keyboard.press('ControlOrMeta+a');
 	await A.page.keyboard.press('2'); // rotate
 	await A.page.waitForTimeout(200);
 	const rotBefore = await selectionUvs(A.page, uuid);
@@ -621,7 +621,7 @@ h.run(async () => {
 
 	// ---------- scale ----------
 	await focusUv(A.page);
-	await A.page.keyboard.press('Control+a');
+	await A.page.keyboard.press('ControlOrMeta+a');
 	await A.page.keyboard.press('3');
 	await A.page.waitForTimeout(200);
 	const scalePoints = await selectionUvs(A.page, uuid);
@@ -651,7 +651,7 @@ h.run(async () => {
 	// turn a face about its corner. Placing one has to CHANGE where a rotate turns —
 	// asserting only that the marker moved would pass with the feature disconnected.
 	await focusUv(A.page);
-	await A.page.keyboard.press('Control+a');
+	await A.page.keyboard.press('ControlOrMeta+a');
 	await A.page.keyboard.press('2'); // rotate
 	await A.page.waitForTimeout(200);
 	// the sections above moved and grew the mapping; frame it, or every grip below is
@@ -759,7 +759,7 @@ h.run(async () => {
 	// ---------- the modal grab ----------
 	await focusUv(A.page);
 	await A.page.keyboard.press('1'); // move
-	await A.page.keyboard.press('Control+a');
+	await A.page.keyboard.press('ControlOrMeta+a');
 	await A.page.waitForTimeout(200);
 	// the rotates above pushed the mapping outside the 0..1 square, so frame it first
 	// — a press aimed at a point that is off-canvas lands on whatever IS there
@@ -851,7 +851,7 @@ h.run(async () => {
 	// ---------- the context menu ----------
 	// right-click used to start a drag/marquee/pan AND show the browser's menu on top
 	await focusUv(A.page);
-	await A.page.keyboard.press('Control+a');
+	await A.page.keyboard.press('ControlOrMeta+a');
 	await A.page.waitForTimeout(150);
 	const menuSel = await dbg(A.page);
 	const menuAt = await pointAt(A.page, (await selectionUvs(A.page, uuid))[0][0], (await selectionUvs(A.page, uuid))[0][1]);
@@ -950,7 +950,7 @@ h.run(async () => {
 			};
 		});
 		await focusUv(A.page);
-		await A.page.keyboard.press('Control+a');
+		await A.page.keyboard.press('ControlOrMeta+a');
 		await A.page.keyboard.press('2');
 		await A.page.waitForTimeout(150);
 		g = await farGrip(A.page, await selectionUvs(A.page, uuid));

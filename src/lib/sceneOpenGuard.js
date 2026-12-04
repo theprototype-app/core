@@ -112,7 +112,11 @@ export async function guardSceneReplace(targetLabel) {
 		// effect of the dialog you get for opening something else.
 		const published = await publishCurrentIfChanged({ force: true });
 		if (published) showToast(`Saved a version of "${here}" first`);
-		else await saveSceneAsLevel(here, get(activeFolder) ?? null);
+		// 141.2: "Save and open" whose save did not go through opens nothing
+		else if (!(await saveSceneAsLevel(here, get(activeFolder) ?? null))) {
+			showToast(`"${here}" could not be saved, so nothing was opened (the scene on screen is as it was).`);
+			return false;
+		}
 	}
 	return true;
 }

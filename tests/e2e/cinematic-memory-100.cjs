@@ -24,6 +24,7 @@
 const { chromium } = require('playwright');
 const fs = require('fs');
 const path = require('path');
+const os = require('os');
 
 const URL = process.env.APP_URL || 'https://theprototype.app:7034/';
 const CDP = process.env.CDP || '';
@@ -82,7 +83,7 @@ async function gpuPid(browser) {
 async function gpuBytes(pid) {
 	if (!pid) return null;
 	if (GPU_MEM === 'pc') {
-		const lab = process.env.LAB || '/home/deck/.code/lanes-30/100-light/lab/lib/pc.mjs';
+		const lab = process.env.LAB || path.join(os.homedir(), '.code/lanes-30/100-light/lab/lib/pc.mjs');
 		const { ps } = await import(lab);
 		const out = ps(
 			`$c = Get-Counter -Counter '\\GPU Process Memory(pid_${pid}_*)\\Dedicated Usage','\\GPU Process Memory(pid_${pid}_*)\\Shared Usage' -ErrorAction SilentlyContinue; ` +

@@ -59,19 +59,17 @@ h.run(async () => {
 		{ key: 'packs', file: PACKS, title: 'Tavern' },
 		{ key: 'sink', file: SINK, title: 'Kitchen Sink' }
 	];
-	for (const s of scenes) if (!s.file) console.log(`SKIP row ${s.key}: no scene file`);
+	for (const s of scenes) if (!s.file) h.fixtureMissing(`the ${s.key} row's scene file (SCENES_DIR or a sibling scenes checkout)`);
 	if (!STARTER) console.log('NOTE: no starter-dash scene yet — Mini Golf stands in for the starter row');
 	if (EVIDENCE) fs.mkdirSync(EVIDENCE, { recursive: true });
 
 	const browser = await h.launch({ args: h.GPU_ARGS });
 	const A = await h.setupPage(browser, 'A', { context: { viewport: { width: 1280, height: 720 } } });
 	const page = A.page;
-	// a dev server (the desk battery) has no build: SKIP, never fail (export-zip's rule)
+	// a dev server has no build: RED, FIXTURE MISSING (a skip proved nothing; the battery runs it in the built tier)
 	const built = await page.evaluate(() => fetch(new URL('export-manifest.json', document.baseURI)).then((r) => r.ok).catch(() => false));
 	if (!built) {
-		console.log('SKIP: no export-manifest.json — run against the BUILT app (scripts/serve-build.cjs)');
-		await browser.close();
-		return;
+		h.fixtureMissing('export-manifest.json — run against the BUILT app (scripts/serve-build.cjs)');
 	}
 
 	// the unit allow list the proof is measured against

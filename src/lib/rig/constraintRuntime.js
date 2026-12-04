@@ -38,6 +38,8 @@ import {
 import { tickGait, markGaitDirty, resetGaitForTest, gaitStats, walkPoseFor, governPass } from './gaitRuntime.js'; // 65 walk (rides this chunk)
 export { gaitDebug, gaitStats, resetGaitStats, walkStatusFor, GOVERNOR, resetGovernor } from './gaitRuntime.js';
 export { groundIndexState, groundStats } from './walkGround.js';
+// 96 R6: the spring chain runs the jiggle node's own bone spring (one spring, two ways to ask for it)
+import { springBoneStep, springBoneState } from '../sim/jiggleRuntime.js';
 
 /** @typedef {import('./constraintCore.js').Constraint} Constraint */
 /** @typedef {{p: THREE.Vector3, q: THREE.Quaternion, s: THREE.Vector3}} Pose */
@@ -64,6 +66,10 @@ const overrides = new Map();
 /** the last frame's results, for the Inspector's status line: "uuid|id" -> {ok, miss, reason} */
 /** @type {Map<string, {ok: boolean, miss?: number, reason?: string, value?: number, length?: number, stopped?: boolean, f?: number}>} */
 export const lastResults = new Map();
+/** 96 R6: per-constraint state between frames (follow's trailing pose, spring's tips): "uuid|id" -> memo. LOCAL. */
+/** @type {Map<string, any>} */
+const memos = new Map();
+let lastTick = 0;
 
 /** Something about constraints changed (a write, an apply, a load): rescan next frame. */
 export function markConstraintsDirty() {
@@ -155,6 +161,10 @@ function rescan(group, now) {
 		}
 	for (const n of [...bases.keys()]) if (!live.has(n)) letGo(n);
 	owners = next;
+	for (const key of [...memos.keys()]) {
+		const [uuid, id] = key.split('|');
+		if (!next.get(uuid)?.list.some((/** @type {any} */ c) => c.id === id)) memos.delete(key);
+	}
 	// the order: targets and poles first, then each owner's nearest constrained ancestor
 	const depthOf = (/** @type {THREE.Object3D} */ o) => {
 		let d = 0;
@@ -228,6 +238,11 @@ function liveOverride(uuid, id, now) {
 /** @param {any} group @param {number} now @param {{physicsRunning?: boolean, session?: number}} opts */
 function solvePass(group, now, opts) {
 	let ran = 0;
+	// a long gap (a hidden tab, a parked save) is not a fling: the springs step as if one frame passed
+	const dt = lastTick && now - lastTick < 1000 ? Math.max(0, now - lastTick) / 1000 : 1 / 60;
+	// ... but a damped follow that missed that second is simply where its target is (it snaps, never crawls back)
+	const stale = !!lastTick && now - lastTick >= 1000;
+	lastTick = now;
 	const resolve = (/** @type {any} */ ref) => resolveIn(group, ref);
 	const session = opts.session ?? sessionNow();
 	const baseOf = (/** @type {THREE.Object3D} */ n) => bases.get(n)?.base ?? null;
@@ -296,6 +311,11 @@ function solvePass(group, now, opts) {
 			const ov = overrides.get(key);
 			const live = ov && now - ov.at <= OVERRIDE_TTL_MS ? ov : null;
 			const eff = live?.target ? { ...c, target: live.target } : c;
+			let memo;
+			if (c.kind === 'follow' || c.kind === 'spring') {
+				memo = memos.get(key);
+				if (!memo || memo.owner !== owner) memos.set(key, (memo = { owner }));
+			}
 			const res = applyConstraint(owner, eff, resolve, {
 				weight: live && Number.isFinite(live.weight) ? live.weight : c.weight,
 				stop: group,
@@ -305,7 +325,12 @@ function solvePass(group, now, opts) {
 				tipFrom: live?.tipFrom ?? null,
 				walk: c.kind === 'walk' ? walkPoseFor(uuid, c.id) : null,
 				servo: (/** @type {Constraint} */ sc) => servoState(key, sc, session).value,
-				base: baseOf
+				base: baseOf,
+				memo,
+				dt,
+				stale,
+				springStep: springBoneStep,
+				springState: springBoneState
 			});
 			lastResults.set(key, res);
 			if (res.ok) ran++;
@@ -479,6 +504,8 @@ export function resetConstraintRuntimeForTest() {
 	lastResults.clear();
 	resetGaitForTest();
 	forgetServos();
+	memos.clear();
+	lastTick = 0;
 	unregister();
 	unregister = registerParkHook(park);
 }

@@ -12,8 +12,11 @@
 // each through an allowlist with type checks. Calls stay synchronous, so a script still sees the
 // pose the animations before it in the chain produced, in the same frame.
 
-import { newGuest } from './engine.js';
-import { GUEST_MATH } from './guestMath.js';
+// @ts-ignore - no bundled three type declarations (project-wide)
+import * as THREE from 'three';
+import { newGuest, guestSources, sandboxNow } from './engine.js';
+import { isDroppedKey } from '../userDataKeys.js'; // fix-autosave-stamp: a leaf
+import { registerParkHook } from '../parkHooks.js';
 
 /** userData keys a script may not write (prototype keys; everything else is the scene author's) */
 const BLOCKED_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
@@ -51,7 +54,8 @@ function userDataView(userData) {
 	const out = {};
 	if (!userData || typeof userData !== 'object') return out;
 	for (const key of Object.keys(userData)) {
-		if (BLOCKED_KEYS.has(key)) continue;
+		// fix-autosave-stamp: runtime scratch `__` keys are not the scene author's data
+		if (BLOCKED_KEYS.has(key) || isDroppedKey(key)) continue;
 		try {
 			const json = JSON.stringify(userData[key]);
 			if (json !== undefined && json.length <= USERDATA_VALUE_CAP) out[key] = JSON.parse(json);
@@ -62,7 +66,263 @@ function userDataView(userData) {
 	return out;
 }
 
+// ---- 96 R2: the bones of the object a script runs on -------------------------------------------
+//
+// THE BASE RULE (golden rule 10, the shape constraintRuntime and propPlayback use): a bone pose a
+// script wrote is LOCAL derived state laid over the bone's own pose. What a script wrote this tick
+// is remembered (`posed`); the flow tick puts every such bone back before effects run again
+// (restoreScriptBones), so a script starts each frame from the bones' own pose, exactly as `object`
+// starts from its base, and a script that was stopped, deleted, paused or threw leaves the skeleton
+// at rest. A bone something else moved since (a clip, a constraint, a rig fix) keeps that pose. Every
+// serializer that parks (saves, the peer sync, exports) parks these too, through parkHooks.
+
+/** root -> its rig: bones in traverse order + the static facts the guest caches by id @type {WeakMap<any, any>} */
+const rigs = new WeakMap();
+let rigIds = 0;
+const _m = new THREE.Matrix4(),
+	_p = new THREE.Vector3(),
+	_q = new THREE.Quaternion(),
+	_s = new THREE.Vector3();
+/** @param {any} m @returns {number[]} p3 q4 s (uniform: x) */
+function trsOf(m) {
+	m.decompose(_p, _q, _s);
+	return [_p.x, _p.y, _p.z, _q.x, _q.y, _q.z, _q.w, _s.x];
+}
+/** @param {any} root */
+function rigOf(root) {
+	const held = rigs.get(root);
+	if (held) return held;
+	/** @type {any[]} */
+	const bones = [];
+	root.traverse((/** @type {any} */ o) => o.isBone && bones.push(o));
+	if (!bones.length) return null; // not cached: a model's nodes can land a moment later
+	const index = new Map(bones.map((b, i) => [b, i]));
+	// the REST pose = the skin's bind pose (a bone's bind matrix relative to its parent's), else its pose now
+	/** @type {Map<any, any>} */
+	const bind = new Map();
+	root.traverse((/** @type {any} */ o) => {
+		if (o.isSkinnedMesh && o.skeleton) o.skeleton.bones.forEach((/** @type {any} */ b, /** @type {number} */ i) => bind.has(b) || !o.skeleton.boneInverses[i] || bind.set(b, new THREE.Matrix4().copy(o.skeleton.boneInverses[i]).invert()));
+	});
+	root.updateWorldMatrix(true, true);
+	const inv = new THREE.Matrix4().copy(root.matrixWorld).invert();
+	/** @type {number[]} */
+	const rest = [];
+	const rig = {
+		id: ++rigIds,
+		bones,
+		n: bones.map((b) => String(b.name)),
+		par: bones.map((b) => (index.has(b.parent) ? /** @type {number} */ (index.get(b.parent)) : -1)),
+		// a top bone's parent relative to the object (a model's own scene nodes sit between the two)
+		base: bones.map((b) => (index.has(b.parent) ? null : b.parent && b.parent !== root ? trsOf(_m.multiplyMatrices(inv, b.parent.matrixWorld)) : [0, 0, 0, 0, 0, 0, 1, 1])),
+		rest,
+		/** @type {any} */
+		scratch: null
+	};
+	for (const b of bones) {
+		const w = bind.get(b),
+			pw = bind.get(b.parent);
+		if (w && pw) {
+			const t = trsOf(new THREE.Matrix4().copy(pw).invert().multiply(w));
+			rest.push(t[0], t[1], t[2], t[3], t[4], t[5], t[6]);
+		} else rest.push(b.position.x, b.position.y, b.position.z, b.quaternion.x, b.quaternion.y, b.quaternion.z, b.quaternion.w);
+	}
+	rigs.set(root, rig);
+	return rig;
+}
+
+/** root -> (bone -> {base, written, staged}): the bones a script posed this tick @type {Map<any, Map<any, {base: number[], written: number[], staged: boolean}>>} */
+const posed = new Map();
+/**
+ * 96 union: WHO put a script pose back. A script that runs in the POSE STAGE (flowRuntime.runPoseStage: after the
+ * mixers, before gait and constraints) poses its bones there, and only the stage may take them back
+ * (preparePoseStage, before the next mixer pass). The flow tick is its own requestAnimationFrame loop: were it to
+ * restore them, a tick that ran between the stage and the render would show the frame without the script.
+ */
+let stageWrites = false;
+/** flowRuntime brackets runPoseStage with this @param {boolean} on */
+export function setScriptBoneStage(on) {
+	stageWrites = !!on;
+}
+const pose7 = (/** @type {any} */ b) => [b.position.x, b.position.y, b.position.z, b.quaternion.x, b.quaternion.y, b.quaternion.z, b.quaternion.w];
+const shows7 = (/** @type {any} */ b, /** @type {number[]} */ a) =>
+	b.position.x === a[0] && b.position.y === a[1] && b.position.z === a[2] && b.quaternion.x === a[3] && b.quaternion.y === a[4] && b.quaternion.z === a[5] && b.quaternion.w === a[6];
+const put7 = (/** @type {any} */ b, /** @type {number[]} */ a) => {
+	b.position.set(a[0], a[1], a[2]);
+	b.quaternion.set(a[3], a[4], a[5], a[6]);
+};
+
+/**
+ * 96 R2: every bone a script posed goes back on its own pose (one something else moved since keeps
+ * that). The flow tick calls it before effects run; whatever does not pose a bone again this tick (a
+ * stopped, deleted, paused or failing script) has therefore let go of it. Returns how many went back.
+ * 96 union: `staged` picks one side: false = the bones posed from the flow tick (its own restore), true = the
+ * bones posed in the pose stage (preparePoseStage); absent = all of them (a park, a test).
+ * @param {boolean} [staged]
+ */
+export function restoreScriptBones(staged) {
+	if (!posed.size) return 0;
+	let n = 0;
+	for (const [root, bones] of posed) {
+		for (const [bone, e] of bones) {
+			if (staged !== undefined && e.staged !== staged) continue;
+			if (shows7(bone, e.written)) {
+				put7(bone, e.base);
+				n++;
+			}
+			bones.delete(bone);
+		}
+		if (!bones.size) posed.delete(root);
+	}
+	return n;
+}
+
+/** how many bones scripts hold posed right now (suites, the debug hook) */
+export function scriptBonesPosed() {
+	let n = 0;
+	for (const bones of posed.values()) n += bones.size;
+	return n;
+}
+
+// a save, the peer sync and the exports read base poses: lift the script poses for the read
+registerParkHook(() => {
+	if (!posed.size) return null;
+	/** @type {[any, number[]][]} */
+	const lifted = [];
+	for (const bones of posed.values())
+		for (const [bone, e] of bones)
+			if (shows7(bone, e.written)) {
+				lifted.push([bone, e.written]);
+				put7(bone, e.base);
+			}
+	return () => {
+		for (const [bone, w] of lifted) put7(bone, w);
+	};
+});
+
+// the IK solve is 102 M7's (rig/constraintCore.js), a lazy chunk a page without a rig never fetches
+/** @type {typeof import('../rig/constraintCore.js') | null} */
+let solver = null;
+let solverAsked = false;
+/** start loading the shipped solver (once); resolves when api.ik can answer */
+export function loadScriptIk() {
+	if (solver) return Promise.resolve();
+	solverAsked = true;
+	return import('../rig/constraintCore.js').then(
+		(m) => {
+			solver = m;
+		},
+		() => {
+			solverAsked = false;
+		}
+	);
+}
+
+/** plain nodes shaped like the rig, so the solver (which turns LIVE nodes) never touches the model @param {any} rig */
+function scratchOf(rig) {
+	if (rig.scratch) return rig.scratch;
+	const root = new THREE.Object3D();
+	root.matrixAutoUpdate = false;
+	/** @type {any[]} */
+	const nodes = rig.bones.map(() => new THREE.Object3D());
+	rig.par.forEach((/** @type {number} */ p, /** @type {number} */ i) => {
+		if (p >= 0) return void nodes[p].add(nodes[i]);
+		const hold = new THREE.Object3D();
+		const b = rig.base[i];
+		hold.position.set(b[0], b[1], b[2]);
+		hold.quaternion.set(b[3], b[4], b[5], b[6]);
+		hold.scale.setScalar(b[7]);
+		hold.add(nodes[i]);
+		root.add(hold);
+	});
+	nodes.forEach((/** @type {any} */ n, /** @type {number} */ i) => {
+		const r = rig.rest;
+		n.position.set(r[i * 7], r[i * 7 + 1], r[i * 7 + 2]);
+		n.quaternion.set(r[i * 7 + 3], r[i * 7 + 4], r[i * 7 + 5], r[i * 7 + 6]);
+	});
+	return (rig.scratch = { root, nodes });
+}
+
+const nums = (/** @type {any} */ a, /** @type {number} */ len) => Array.isArray(a) && a.length >= len && a.slice(0, len).every(finite);
+
+/**
+ * One IK chain for the guest: the chain's poses as the script left them go onto the scratch nodes,
+ * constraintCore solves (two-bone with a pole for three bones, CCD for longer chains), the local
+ * rotations come back. Exported for the unit suite.
+ * @param {any} rig @param {any} job
+ * @returns {{q: Record<number, number[]>, miss: number} | {error: string} | {wait: true}}
+ */
+export function solveScriptIk(rig, job) {
+	if (!rig || !job || typeof job !== 'object') return { error: 'ik: this object has no bones' };
+	if (!solver) {
+		if (!solverAsked) void loadScriptIk();
+		return { wait: true };
+	}
+	// what the guest sends is checked as if a script had written it by hand: sizes first, then every index
+	const n = rig.bones.length;
+	if (!Array.isArray(job.chain) || job.chain.length < 2 || job.chain.length > 32) return { error: 'ik: chain = 2 to 32 bones, root first' };
+	/** @type {number[]} */
+	const chain = job.chain;
+	if (!chain.every((/** @type {any} */ i) => Number.isInteger(i) && i >= 0 && i < n)) return { error: 'ik: chain = 2 to 32 bones, root first' };
+	for (let k = 1; k < chain.length; k++) if (rig.par[chain[k]] !== chain[k - 1]) return { error: 'ik: each bone of the chain is the child of the one before it' };
+	if (!nums(job.target, 3) || !nums(job.root, 8)) return { error: 'ik: target = [x, y, z] in world space' };
+	const loc = job.loc && typeof job.loc === 'object' ? job.loc : {};
+	// the bones whose pose matters: the chain and everything it hangs from (bounded by the rig, never by the job)
+	const need = [...chain];
+	for (let i = rig.par[chain[0]], guard = 0; i >= 0 && guard <= n; i = rig.par[i], guard++) need.push(i);
+	for (const i of need) if (!nums(loc[i], 7)) return { error: 'ik: missing the pose of a bone the chain hangs from' };
+	const { root, nodes } = scratchOf(rig);
+	const fromRest = job.fromRest !== false;
+	const tip = chain[chain.length - 1];
+	for (const i of need) {
+		const v = loc[i];
+		nodes[i].position.set(v[0], v[1], v[2]);
+		const rest = fromRest && chain.includes(i) && i !== tip;
+		if (rest) nodes[i].quaternion.set(rig.rest[i * 7 + 3], rig.rest[i * 7 + 4], rig.rest[i * 7 + 5], rig.rest[i * 7 + 6]);
+		else nodes[i].quaternion.set(v[3], v[4], v[5], v[6]).normalize();
+	}
+	const r = job.root;
+	root.matrix.compose(_p.set(r[0], r[1], r[2]), _q.set(r[3], r[4], r[5], r[6]).normalize(), _s.setScalar(r[7] || 1));
+	root.matrixWorld.copy(root.matrix);
+	for (const child of root.children) child.updateMatrixWorld(true);
+	const target = new THREE.Vector3(job.target[0], job.target[1], job.target[2]);
+	let miss;
+	if (chain.length === 3 && job.solver !== 'ccd')
+		miss = solver.solveTwoBone(nodes[chain[0]], nodes[chain[1]], nodes[chain[2]], target, nums(job.pole, 3) ? new THREE.Vector3(job.pole[0], job.pole[1], job.pole[2]) : null);
+	else
+		miss = solver.solveCcd(
+			chain.slice(0, -1).map((/** @type {number} */ i) => nodes[i]),
+			nodes[tip],
+			target,
+			Math.max(1, Math.min(32, Math.round(Number(job.iterations)) || 12))
+		);
+	/** @type {Record<number, number[]>} */
+	const q = {};
+	for (const i of chain.slice(0, -1)) q[i] = nodes[i].quaternion.toArray();
+	return { q, miss };
+}
+
 const ops = {
+	/** 96 R2: the bones of the running script's object @param {number} have the rig id the guest already holds (-1 = none) */
+	bones: (have) => {
+		const rig = current ? rigOf(current) : null;
+		if (!rig) return null;
+		if (!solver && !solverAsked) void loadScriptIk(); // a script that reads bones will likely solve next
+		/** @type {number[]} */
+		const loc = [];
+		for (const b of rig.bones) loc.push(b.position.x, b.position.y, b.position.z, b.quaternion.x, b.quaternion.y, b.quaternion.z, b.quaternion.w);
+		const parent = current.parent;
+		const pw = parent ? (parent.updateWorldMatrix(true, false), trsOf(parent.matrixWorld)) : [0, 0, 0, 0, 0, 0, 1, 1];
+		if (have === rig.id) return { id: rig.id, loc, pw };
+		return { id: rig.id, n: rig.n, par: rig.par, base: rig.base, rest: rig.rest, loc, pw };
+	},
+	/** 96 R2: solve one IK chain with the shipped solver @param {any} job */
+	ik: (job) => {
+		try {
+			return solveScriptIk(current ? rigOf(current) : null, job);
+		} catch (error) {
+			return { error: String(/** @type {any} */ (error)?.message ?? error) };
+		}
+	},
 	ud: () => (current ? userDataView(current.userData) : null),
 	mat: () => (current ? materialView(current.material) : null),
 	/** @param {string} name @param {any[]} args */
@@ -84,7 +344,9 @@ function scriptGuest() {
 		syncElapsed(guest);
 		return guest;
 	}
-	guest = newGuest(ops, [GUEST_MATH, SCRIPT_PRELUDE]);
+	// boot-diet-191: the guest sources load with the engine (engine.js); null = still loading, as before
+	const src = guestSources();
+	guest = src ? newGuest(ops, [src.GUEST_MATH, src.GUEST_RIG, SCRIPT_PRELUDE]) : (sandboxNow(), null);
 	sent.clear();
 	elapsedSent = NaN;
 	if (guest) syncElapsed(guest);
@@ -196,6 +458,28 @@ export function applyObjectPatch(object, p) {
 	}
 	if (Array.isArray(p.udDel) && object.userData) {
 		for (const key of p.udDel) if (typeof key === 'string' && !BLOCKED_KEYS.has(key) && !LOCAL_KEYS.has(key)) delete object.userData[key];
+	}
+	// 96 R2: bone poses, only for THIS object's own bones (an index into its rig), finite numbers only;
+	// the pose a bone had before the first write of this tick is its base (restoreScriptBones)
+	if (Array.isArray(p.bn)) {
+		const rig = rigs.get(object);
+		let bones = posed.get(object);
+		// at most one row per bone: a longer list is not something the guest's own patch writes
+		for (let k = 0, max = rig ? Math.min(p.bn.length, rig.bones.length) : 0; k < max; k++) {
+			const row = p.bn[k];
+			const b = Array.isArray(row) && row.length === 8 && Number.isInteger(row[0]) ? rig.bones[row[0]] : null;
+			if (!b || !row.every(finite)) continue;
+			if (!bones) {
+				if (posed.size > 512) restoreScriptBones();
+				posed.set(object, (bones = new Map()));
+			}
+			let e = bones.get(b);
+			if (!e) bones.set(b, (e = { base: pose7(b), written: [], staged: stageWrites }));
+			e.staged = stageWrites;
+			b.position.set(row[1], row[2], row[3]);
+			b.quaternion.set(row[4], row[5], row[6], row[7]).normalize();
+			e.written = pose7(b);
+		}
 	}
 	const m = p.m;
 	const material = object.material;
@@ -313,16 +597,31 @@ const SCRIPT_PRELUDE = String.raw`
 	};
 	const lerp = (a, b, t) => a + (b - a) * t;
 	const clamp = (v, lo, hi) => Math.min(Math.max(v, lo), hi);
+	// 96 union-2 (Q2, the read half): a member this build does not have is ONE typed error when called, so a script written
+	// for a newer app gets the update notice (scriptRuntime API_NEWER), not "not a function". 'name' in api stays false.
+	const missing = (k) => () => {
+		const e = new Error('api.' + k + ' is not in this version of the app');
+		e.name = 'ScriptApiMissing';
+		throw e;
+	};
 	const api = Object.freeze({
-		version: 2, // = scriptIO SCRIPT_API_VERSION (scriptApiVersion.test.js)
+		version: 3, // = scriptIO SCRIPT_API_VERSION (scriptApiVersion.test.js)
 		object: (ref) => B.call('api', 'object', [ref && typeof ref === 'object' ? { uuid: ref.uuid } : ref]),
 		raycast: (from, dir, max) => B.call('api', 'raycast', max === undefined ? [from, dir] : [from, dir, max]),
 		keys: () => B.call('api', 'keys', []),
 		spawn: (command) => B.call('api', 'spawn', [command]),
 		// 2.0-n3c: reads of replicated state (a converted Random's id + reroll stamp)
 		self: () => B.call('api', 'self', []),
-		stamp: (input) => B.call('api', 'stamp', [input])
+		stamp: (input) => B.call('api', 'stamp', [input]),
+		// 96 R2 (version 3): the bones of the object this effect runs on, and what a walk needs to know
+		bone: (name) => __rig.bone(name),
+		bones: () => __rig.names(),
+		ik: (spec) => __rig.ik(spec),
+		// one point -> one answer; a list of points -> a list, in ONE crossing (a walk asks for a dozen a frame)
+		ground: (point, max) => B.call('api', 'ground', max === undefined ? [point, __rig.uuid()] : [point, __rig.uuid(), max]),
+		motion: () => B.call('api', 'motion', [__rig.uuid()])
 	});
+	const guarded = new Proxy(api, { get: (t, k) => (typeof k === 'symbol' || k in t || k === 'then' || k === 'toJSON' ? t[k] : missing(k)) });
 
 	const fns = new Map();
 	const def = (name, fn) => Object.defineProperty(globalThis, name, { value: (json) => B.encode(fn(...B.decode(json))) });
@@ -527,12 +826,21 @@ const SCRIPT_PRELUDE = String.raw`
 			const shared = cached(dataCache, key, dataJ);
 			// a fresh top level per call, as resolveInputs built one per frame
 			const data = shared && typeof shared === 'object' && !Array.isArray(shared) ? Object.assign({}, shared) : shared;
-			const result = v2
-				? fn(object, base, data, time, data, inputsJ ? JSON.parse(inputsJ) : undefined, dist, lerp, clamp, withApi ? api : undefined)
-				: fn(object, base, data, time, data);
+			// 96 R2: the bones this call may reach are this object's; a script that throws keeps none of its pose
+			__rig.begin(uuid, object);
+			let result, bn;
+			try {
+				result = v2
+					? fn(object, base, data, time, data, inputsJ ? JSON.parse(inputsJ) : undefined, dist, lerp, clamp, withApi ? guarded : undefined)
+					: fn(object, base, data, time, data);
+				bn = __rig.patch();
+			} finally {
+				__rig.drop();
+			}
 			const t = object ? transformPatch(object) : '';
 			const extra = object ? extraPatch(object, {}) : {};
-			if (result === undefined && !extra.ud && !extra.udDel && !extra.m) return t;
+			if (bn) extra.bn = bn;
+			if (result === undefined && !extra.ud && !extra.udDel && !extra.m && !extra.bn) return t;
 			return JSON.stringify({ v: { t, p: extra, r: result } });
 		}
 	});
@@ -541,7 +849,7 @@ const SCRIPT_PRELUDE = String.raw`
 	def('__setElapsed', (seconds) => {
 		globalThis.elapsed = +seconds;
 	});
-	def('__runValue', (key, inputs, time, withApi) => fnOf(key)(inputs, time, dist, lerp, clamp, withApi ? api : undefined));
+	def('__runValue', (key, inputs, time, withApi) => fnOf(key)(inputs, time, dist, lerp, clamp, withApi ? guarded : undefined));
 	def('__runPlayer', (key, settings, input, time) => fnOf(key)(settings, input, time, dist, lerp, clamp));
 })();
 `;

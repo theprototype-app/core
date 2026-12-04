@@ -38,7 +38,7 @@ const BATTERY = path.join(ROOT, 'tests', 'e2e', 'battery.json');
  *   pc?: {games: string[], levels: string[]}, skip: Record<string, string>, optional: Record<string, string>, setup: Record<string, string>,
  *   suites: Record<string, number>, modules?: Record<string, number>, desk?: Record<string, string[]>, exclude?: Record<string, string[]>,
  *   tiers?: string, tier1_always?: string[], tier1_always_files?: string[], tier1_cap?: number, tier1_shared_suites?: number,
- *   ci?: {comment?: string, timeouts?: Record<string, number>, fullDraw?: Record<string, string>, pauseIdle?: Record<string, string>, optionalTags?: Record<string, string>} }} Battery
+ *   ci?: {comment?: string, timeouts?: Record<string, number>, fullDraw?: Record<string, string>, pauseIdle?: Record<string, string>, optionalTags?: Record<string, string>, keepRequired?: Record<string, string>} }} Battery
  * @typedef {{ name: string, status: 'pass'|'flaky'|'quarantined'|'fail'|'timeout'|'gone'|'notrun', required: boolean, rc: number|null, secs: number,
  *   retrySecs?: number, pass: number, fail: number, last: string, shard: number, minFps?: number, slow?: boolean, slowWaits?: number }} SuiteResult
  */
@@ -69,7 +69,7 @@ function ciOptional(b) {
 	/** @type {Record<string, string>} */
 	const out = { ...b.optional };
 	for (const [tag, reason] of Object.entries(b.ci?.optionalTags ?? {}))
-		for (const n of /** @type {Record<string, string[]>} */ (/** @type {any} */ (b).desk ?? {})[tag] ?? []) if (!(n in out)) out[n] = reason;
+		for (const n of /** @type {Record<string, string[]>} */ (/** @type {any} */ (b).desk ?? {})[tag] ?? []) if (!(n in out) && !Object.hasOwn((b.ci?.keepRequired ?? {}), n)) out[n] = reason;
 	return out;
 }
 
@@ -128,7 +128,11 @@ function counts(log) {
 	// the threshold is helpers.cjs SLOW_RUNNER_FPS alone: a page under it prints "(SLOW RUNNER, …)" on its fps line
 	const slow = lines.some((l) => /^\[helpers\] fps .*SLOW RUNNER/.test(l));
 	const slowWaits = lines.filter((l) => /^\[helpers\] slow (wait|click):/.test(l)).length;
-	return { pass, fail, last, minFps, slow, slowWaits };
+	// h.sectionNotRun (mac-skip-is-red-sweep-2): `SECTION NOT RUN <what> (runs in <tier>)`, a section left to another
+	// tier; never a pass, never a fail. The red form (`FAIL SECTION NOT RUN`) is a fail line and is not counted here.
+	const notRun = lines.map((l) => /^SECTION NOT RUN (.*) \(runs in ([\w-]+)\)/.exec(l)).filter(Boolean).map((m) => ({ what: /** @type {RegExpExecArray} */ (m)[1], tier: /** @type {RegExpExecArray} */ (m)[2] }));
+	const notRunRed = lines.map((l) => /^FAIL SECTION NOT RUN (.*) \(runs in ([\w-]+), and this run IS/.exec(l)).filter(Boolean).map((m) => ({ what: /** @type {RegExpExecArray} */ (m)[1], tier: /** @type {RegExpExecArray} */ (m)[2] }));
+	return { pass, fail, last, minFps, slow, slowWaits, ...(notRun.length ? { notRun } : {}), ...(notRunRed.length ? { notRunRed } : {}) };
 }
 
 /** @param {{minFps?: number, slow?: boolean}} r */

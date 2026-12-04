@@ -11,7 +11,7 @@ import { createHash } from 'node:crypto';
 /** what landed in the "Library" @type {{name: string, bytes: number}[]} */
 const landed = [];
 
-vi.mock('../../src/stores/appStore.js', () => ({ peers: writable(null), showToast: () => {} }));
+vi.mock('../../src/stores/appStore.js', () => ({ peers: writable(null), showToast: () => {}, userdata: writable([]) }));
 vi.mock('../../src/lib/explorer.js', () => ({
 	explorerFolders: writable([]),
 	explorerItems: writable([]),

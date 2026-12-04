@@ -59,7 +59,7 @@ h.run(async () => {
 	// ---- B1: the person's checkbox is OFF (no provider at all) ------------------------------------------
 	const before = await ownAssistant(A);
 	h.check(before.physicsTools.length === 0, `the person's assistant has no physics tools before (${before.physicsTools})`);
-	await A.page.locator('#connect-claude-button').click();
+	await A.page.locator('#connect-claude-switch').click();
 	await h.eventually(() => connectorPhase(A), (p) => p === 'connected', 'A connected', 15000);
 	const hello = relayA.frames.find((x) => x.f.type === 'hello')?.f;
 	h.check(['set_physics', 'create_joints', 'control_simulation'].every((n) => hello?.tools?.includes(n)), `the connector offers the physics tools (${hello?.tools?.filter((n) => /phys|joint|simul/.test(n))})`);
@@ -103,7 +103,7 @@ h.run(async () => {
 	await B.page.evaluate(() => window.__tp.test.v1.aiAssistantHidden.set(''));
 	const relayB = await fakeRelay(B.page);
 	await installProvider(B.page);
-	await B.page.locator('#connect-claude-button').click();
+	await B.page.locator('#connect-claude-switch').click();
 	await h.eventually(() => connectorPhase(B), (p) => p === 'connected', 'B connected', 15000);
 	relayB.call('g1', 'control_simulation', { action: 'start' });
 	const g1 = await relayB.answer('g1', 60000);

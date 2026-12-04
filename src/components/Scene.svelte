@@ -6,7 +6,8 @@
 	import { qualityOverrides } from '$lib/qualityGovernor';
 	import { T, useTask, useThrelte } from '@threlte/core';
 	import { Environment, interactivity, OrbitControls } from '@threlte/extras';
-	import GizmoControls from './GizmoControls.svelte';
+	// the transform gizmo: the editor hands it over at boot (App.svelte); /play loads it on first need (boot-diet-190)
+	import { gizmoComponent, loadGizmoComponent } from '$lib/gizmo/gizmoComponent.js';
 	import { XR, Controller, Hand, useHand } from '@threlte/xr'
 	import { spring } from 'svelte/motion';
 	import { peers, username, userdata, specatorMode, avatarConfig, viewportMenu, objectContextMenu, viewportMenuOpener, addMenu, addMenuOpener, showToast, multiSelectMode } from '../stores/appStore';
@@ -35,7 +36,7 @@
 	import { retryIfFailed } from '$lib/packRefs';
 	import { noteXRSessionStarted } from '$lib/playMode';
 	import { recordTransform } from '$lib/history';
-	import { suspendAnimation, resumeAnimation, pumpFlowTick } from '$lib/flowRuntime';
+	import { suspendAnimation, resumeAnimation, pumpFlowTick, preparePoseStage, runPoseStage } from '$lib/flowRuntime';
 	import { holdBody, releaseBody, simulating as physicsSimulating, remoteSimulating as physicsRemoteSimulating } from '$lib/physics';
 	import { sculptObject, enterSculpt, beginStroke, strokeMove, endStroke as sculptEndStroke, showCursorAt, hideCursor } from '$lib/terrainSculpt';
 	import { scatterSelectArmed, scatterSelectDown, scatterSelectMove, scatterSelectUp, onScatterProxyMoved, onScatterProxyDragChanged } from '$lib/scatterEdit';
@@ -70,6 +71,7 @@
 	import { splinePlaceFromRay, splineToolActive, finishSpline } from '$lib/splineTool';
 	import { flattenPicking, flattenPickClick } from '$lib/flattenActions';
 	import { onLodProxyMoved, onLodProxyDragChanged } from '$lib/lodLevelEdit';
+	import { underlayGizmo, underlayCalibrate, underlayTrace, underlayGizmoNow } from '$lib/underlayGizmoState'; // 81 X4; 110 row 3 trace (boot-diet-191: the gizmo loads with its window)
 	import { splineEditObject, splineEditClick, splineEditRightClick, exitSplineEdit, beginRadiusDrag, radiusDragMove, endRadiusDrag, radiusDragActive, onSplineProxyMoved, onSplineProxyDragChanged, tickSplineEdit } from '$lib/splineEdit';
 	import { capturePathClick } from '$lib/pathCapture';
 	import { captureOwns } from '$lib/captureStack'; // 78 F5: the top capture owns viewport clicks
@@ -77,6 +79,10 @@
 	import { surfaceSnap, dropToSurface } from '$lib/snapping';
 	import { startSnapEngine, setSnapPointer, beginSnapDrag, endSnapDrag, maybeSnapGizmo, snapAnchorPicking, snapAnchorClick, updateSnapAnchor } from '$lib/snapEngine';
 	import { meshPivotPicking, meshPivotClick, tickMeshPivotMarker } from '$lib/meshPivot';
+	import { tickGizmoOrientation, registerStandInHooks } from '$lib/multiTransform'; // gizmo orientation
+	import { gizmoFacePicking, gizmoHold } from '$lib/gizmo/gizmoOrientation.js';
+	// the orientation's actions (face click, Escape) load with the first selection, not at boot (boot-diet-190)
+	import { orientationNow, warmOrientation } from '$lib/gizmo/orientationLazy.js';
 	import { editingObject, enterEditMode, exitEditMode, raycastHandles, clearVertexSelection, onProxyMoved, onProxyDragChanged, tickMeshEdit, selectVerticesInRect } from '$lib/meshEdit';
 	import { faceEditObject, faceEditOp, faceEditMulti, lookupEditable, faceEditSubmode, faceEditSelectedTris, knifePreview, bisectPreview, pathGesture } from '$lib/faceEditState';
 	import { faceEditNow, withFaceEdit, loadFaceEdit } from '$lib/faceEditLazy';
@@ -110,7 +116,7 @@
 	import { cameraPreview, activeOrbit, setOrbitEnabled, handOrbitPointers } from '$lib/cameraPreview';
 	import CameraPreview from './CameraPreview.svelte';
 	import { startEditorNavigation, updateEditorNavigation } from '$lib/editorNavigation';
-	import { flyWithWasd, flewThisHold } from '$lib/flyPrefs'; // 103 H5
+	import { flewThisHold } from '$lib/flyPrefs'; // 103 H5
 	import { notePointer } from '$lib/pointerAt'; // 103 H4
 	import { vrMenuOpen } from '../stores/sceneStore';
 	import VRMenu from './play/VRMenu.svelte';
@@ -475,6 +481,7 @@
 		if (renderer.xr.isPresenting && !arTableActive()) broadcastVRHands(); // 50 R1: a phone has no hands
 		updateVRControls(); // also manages ray/hover visibility outside sessions
 		updateSpatialAudio(camera.current, scene); // voices follow avatars (throttled)
+		preparePoseStage(); // 96 R5: flow-driven parts of animated models back to base, then...
 		tickAnimatedMixers(); // imported clips run on the synced clock
 		tickPackBehaviors(); // 33 P2: doors/lids/levers pose from their shared state (rest in Edit)
 		tickSim($objectsGroup, camera.current, renderer, performance.now()); // 36-sim (after mixers: jiggle rides the posed bones)
@@ -484,6 +491,7 @@
 		tickSequences(); // 48 S2: shots / clips / audio / events of running sequences
 		// 102 M7: constraints + IK, after every animation runtime above (mixers, clips, the sequencer's
 		// keyed weights) and before physics reads the poses; a no-op when no object has constraints
+		runPoseStage(); // 96 R5: ...MIXER -> SCRIPT -> CONSTRAINTS: flow effects on those parts sit on the clip's pose
 		tickConstraints({ physicsRunning: $physicsSimulating || !!$physicsRemoteSimulating });
 		tickDecalsLazy($objectsGroup, performance.now()); // 102 M3: decal surfaces follow their targets (after constraints pose them)
 		tickSplatsLazy($objectsGroup, performance.now()); // 102: splat meshes follow their carriers (after anything that poses them)
@@ -491,6 +499,7 @@
 		tickMeshEdit(); // vertex handles follow the object if it moves (119)
 		faceEditNow()?.tickEditWireframe(); // ...and the edit wireframe stays parented to it (faceEdit)
 		tickMeshPivotMarker(); // ...and the placed transform pivot's marker (meshPivot)
+		tickGizmoOrientation(); // the gizmo's frame (World / Local / Face / Custom) and the chip under it
 		tickSplineEdit(); // 57.3: spline handles do the same (scene-root, world space)
 		tickPathObjects(scene, $objectsGroup, { playing: $isLocked === true, selected: $selectedObjects ?? [] }); // 78 F4: hide in Play, numbers, scrub ghost
 		updateLightHelpers();
@@ -528,8 +537,13 @@
 			// multi-select pivot excludes EVERY member (P3: its drags snap too).
 			if (!event.value) endSnapDrag();
 			else if (object.userData?.isMultiPivot) beginSnapDrag([...$selectedObjects]);
-			else if (!object.userData?.isVertexProxy && !object.userData?.isFaceProxy && !object.userData?.isLodLevelProxy && !object.userData?.isBisectProxy)
+			else if (!object.userData?.isVertexProxy && !object.userData?.isFaceProxy && !object.userData?.isLodLevelProxy && !object.userData?.isBisectProxy && !object.userData?.isUnderlayProxy)
 				beginSnapDrag([object.uuid]);
+			// 81 X4: a reference image's proxy — the row follows; no move, no undo entry
+			if (object.userData?.isUnderlayProxy) {
+				underlayGizmoNow()?.onUnderlayProxyDragChanged(event.value);
+				return;
+			}
 			// vertex handles record their own history entries
 			if (object.userData?.isVertexProxy) {
 				onProxyDragChanged(event.value);
@@ -595,7 +609,7 @@
 	// reload used to leave it attached/visible at the origin with nothing to edit
 	// 53 A2: the High contrast theme's gizmo — bigger, axis hues from the theme's tokens
 	$: applyGizmoContrast($TControls, $highContrast);
-	$: if ($TControls && !$editingObject && !$faceEditObject && !$splineEditObject && !$selectedObject?.uuid) {
+	$: if ($TControls && !$editingObject && !$faceEditObject && !$splineEditObject && !$selectedObject?.uuid && !$underlayGizmo) {
 		$TControls.visible = false;
 		if ($TControls.object && !$TControls.object.userData?.isMultiPivot) $TControls.detach();
 	}
@@ -756,6 +770,9 @@
 
 	// 72 LK3: the scene's look in a headset (Outline is not mounted there)
 	onMount(() => installXrLook(renderer, scene));
+	// /play: the gizmo component loads the first time it would show, unlocked with something selected (the
+	// editor has it from boot); a gizmo made then takes the standing selection (reseatGizmo below)
+	$: if (!$gizmoComponent && !$isLocked && !$isVRMode && $selectedObjects.length) loadGizmoComponent();
 	onMount(() => {
 		startLightHelpers();
 		startColliderHelpers();
@@ -763,6 +780,15 @@
 		startCables(); // 23-A4
 		startEditorNavigation();
 		startSnapEngine(); // 19-B: wires the element-snap candidate marker
+		// ONE plain object dragged through a Face / Custom frame rides the selection pivot: it keeps what a
+		// direct drag does for it below (its constraints held for the drag, a key written when auto-key is armed)
+		registerStandInHooks({
+			begin: (uuid) => holdConstraints(uuid),
+			end: (uuid) => {
+				releaseConstraints(uuid);
+				captureAutoKey(uuid, playheadOf(uuid));
+			}
+		});
 		// #20 P5: hand editResume the LIVE session modules. It imports nothing itself
 		// (a static import would close a cycle through history; a dynamic one binds a
 		// SECOND instance once vite HMR-stamps the app's copy, which is exactly how the
@@ -1303,6 +1329,26 @@
 				snapAnchorClick(selectionRaycaster, [event.clientX, event.clientY]);
 				return;
 			}
+			// the gizmo orientation's FACE pick captures one click too, on ANY object, ahead of the gizmo
+			// guard and of the selection path (which would select the object the face is on)
+			if ($gizmoFacePicking) {
+				setRayFromEvent(event);
+				// armed through the actions, so they are in; the fallback re-aims once they are
+				const orient = orientationNow();
+				if (orient) orient.gizmoFaceClick(selectionRaycaster);
+				else warmOrientation().then((m) => { setRayFromEvent(event); m.gizmoFaceClick(selectionRaycaster); });
+				return;
+			}
+			// 81 X4: calibrating a reference image's scale captures its two clicks the same way
+			if ($underlayCalibrate && captureOwns('ref-calibrate')) {
+				setRayFromEvent(event);
+				if (underlayGizmoNow()?.underlayCalibrateClick(selectionRaycaster.ray)) return;
+			}
+			// 110 row 3: a reference image's Trace takes ONE click inside a shape on the picture
+			if ($underlayTrace && captureOwns('ref-trace')) {
+				setRayFromEvent(event);
+				if (underlayGizmoNow()?.underlayTraceClick(selectionRaycaster.ray)) return;
+			}
 			// mesh PIVOT pick mode captures ONE click the same way — and for the same
 			// reason it sits ahead of the gizmo guard: the seated mesh gizmo's hover
 			// would swallow a click anywhere near the point you are aiming at
@@ -1325,6 +1371,8 @@
 				!!$TControls && !$TControls.dragging && !!$TControls.axis && !event.altKey &&
 				!$editingObject && !$faceEditObject && !$splineEditObject && !$measureMode && !splineToolActive();
 			if ($TControls && ($TControls.dragging || ($TControls.axis && !event.altKey)) && !(touchTap && onGizmo)) return;
+			// #778 follow-up: a tap the gizmo itself answered (the touch layout's knob switching the tool) is not a select
+			if ($TControls && performance.now() - ($TControls.tapTakenAt ?? -1e9) < 600) return;
 			if (!$objectsGroup) return;
 
 			const rect = element.getBoundingClientRect();
@@ -1585,10 +1633,11 @@
 			// only a short stationary tap opens menus — right-DRAG keeps panning
 			const moved = Math.hypot(event.clientX - down[0], event.clientY - down[1]);
 			if (moved > 5 || Date.now() - down[2] > 400) return;
-			// 103 H5: 'Fly with WASD: only while holding the right mouse button'. Where contextmenu
-			// fires on the PRESS (Linux), the menu would open before the hold could fly — wait for the
-			// release, and open nothing if a fly key moved the camera meanwhile.
-			if (get(flyWithWasd) === 'rmb' && event.buttons & 2) {
+			// Where contextmenu fires on the PRESS (Linux, macOS) nothing is known yet: the press may
+			// become a right-DRAG (orbit), or (103 H5, fly 'rmb') a hold that flies. Wait for the
+			// release, which re-checks travel and time, and open nothing if a fly key moved the camera.
+			// (It used to defer only in 'rmb' mode, so every right-drag opened the menu as it began.)
+			if (event.buttons & 2) {
 				pendingRightMenu = [event.clientX, event.clientY, down[2]];
 				return;
 			}
@@ -1628,6 +1677,12 @@
 					// 64-vector-edit: a tool (or module) that owns the press keeps it — a slow pen handle
 					// drag that starts with a still finger is not a long-press
 					if (modulePressOwned) return;
+					// gizmo-handle-long-press (1.89.1 HONOR): a finger held still on a gizmo handle is the
+					// HANDLE's press (the gizmo is already dragging, or names the handle under it) — a long
+					// press there must not open the menu over it; empty viewport still does
+					if ($TControls?.dragging || $TControls?.axis) return;
+					// 1.92 C5: a hold on the gizmo's centre opens the gizmo menu instead
+					if (performance.now() < gizmoHold.until) return;
 					openViewportMenuAt(holdX, holdY);
 				}, 500);
 			},
@@ -1916,6 +1971,12 @@
 			onScatterProxyMoved();
 			return;
 		}
+		// 81 X4: a reference image's proxy — the row follows (a shared row reaches the room as itself)
+		if ($TControls.object?.userData?.isUnderlayProxy) {
+			$TControls.visible = true;
+			underlayGizmoNow()?.onUnderlayProxyMoved();
+			return;
+		}
 		// 33: a LOD level's proxy — the level follows locally; the release commits
 		if ($TControls.object?.userData?.isLodLevelProxy) {
 			$TControls.visible = true;
@@ -2066,7 +2127,10 @@
 </T.Group>
 
 {#if !$isLocked && !$isVRMode}
+{#if $gizmoComponent}
+{@const GizmoControls = $gizmoComponent}
 <GizmoControls bind:controls={$TControls} {onchange} {oncreate} />
+{/if}
 {/if}
 
 <!-- 21-A A8: the composer renders in PLAY mode too. A game's authored look is

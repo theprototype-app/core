@@ -31,7 +31,8 @@
 	/** @param {any} layout */
 	async function apply(layout) {
 		if (renaming === layout.id) return;
-		const ok = await applyLayout(layout.id);
+		// card 141.9904: the person's own click asks over unsaved Code tabs first (Cancel applies nothing)
+		const ok = await applyLayout(layout.id, { askCode: true });
 		if (ok) {
 			showToast(`Layout "${layout.name}" applied`);
 			onapplied?.();

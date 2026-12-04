@@ -16,8 +16,7 @@ const FILE = [
 
 h.run(async () => {
 	if (!FILE) {
-		console.log('SKIP pool-toys-waterline (no pool-party scene file)');
-		return;
+		h.fixtureMissing('pool-toys-waterline (no pool-party scene file)');
 	}
 	console.log('scene', FILE);
 	const browser = await h.launch({ args: h.GPU_ARGS });

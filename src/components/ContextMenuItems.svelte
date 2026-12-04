@@ -20,7 +20,8 @@
 	// W1 adds two more:
 	//   keepOpen: true      the row's action runs and the menu STAYS UP (owned by
 	//                       ContextMenu's `run`, documented there)
-	//   rowActions: [{ icon, label, tooltip?, disabled?, run }]
+	//   rowActions: [{ icon | text, label, tooltip?, disabled?, run }]  (1.92: `text` draws a word instead of an icon)
+	//   note: a plain right-hand note in the UI font, muted (1.92 C6; `hint` is a key)
 	//                       small trailing controls INSIDE the row — the toolbar's
 	//                       Customize list needs a reorder pair beside each button, and
 	//                       a row that both toggles and reorders cannot say that with a
@@ -48,6 +49,7 @@
 	// and keyboard. Hover-intent lives here: 120ms to open, 150ms to close.
 	import { tick } from 'svelte';
 	import Icon from './ui/Icon.svelte';
+	import { keyLabel, keyHint } from '$lib/keyLabel.js'; // mac-shortcut-labels: Cmd / Option on a Mac
 	import { rowIcon } from '$lib/ui/menuIcons.js';
 	import { minimalScroll } from '$lib/ui/minimalScroll.js';
 	export let items: any[] = [];
@@ -233,7 +235,11 @@
 				{/if}
 				<span class="flex-1">{item.label}</span>
 				{#if item.hint}
-					<span class="ctx-hint">{item.hint}</span>
+					<span class="ctx-hint" {@attach keyHint(keyLabel(item.hint))}></span>
+				{/if}
+				{#if item.note}
+					<!-- 1.92: a submenu of settings says what is set ('Lock  Y ▸') -->
+					<span class="ctx-note">{item.note}</span>
 				{/if}
 				<span class="ctx-chev" aria-hidden="true">▸</span>
 			</span>
@@ -276,7 +282,7 @@
 			data-testid={item.testid}
 			role="menuitem"
 			aria-disabled={item.disabled ? 'true' : undefined}
-			title={(item.tooltip ?? '') + (item.multiPick ? (item.tooltip ? ' — ' : '') + 'Ctrl- or Shift-click to pick several' : '')}
+			title={keyLabel((item.tooltip ?? '') + (item.multiPick ? (item.tooltip ? ' — ' : '') + 'Ctrl- or Shift-click to pick several' : ''))}
 			aria-label={item.rowActions ? item.label : undefined}
 			on:mouseenter={() => hoverRow(item, indexOf.get(item) ?? -1)}
 			on:mouseleave={leaveRow}
@@ -289,10 +295,14 @@
 				<span class="flex-1">{item.label}</span>
 				{#if item.hint && item.hoverHint}
 					<!-- uir-polish F3: a row that MOVES its window says so while it is hovered / highlighted -->
-					<span class="ctx-hint ctx-hint-rest">{item.hint}</span>
+					<span class="ctx-hint ctx-hint-rest" {@attach keyHint(keyLabel(item.hint))}></span>
 					<span class="ctx-hint ctx-hint-hover" data-ctx-hover-hint>{item.hoverHint}</span>
 				{:else if item.hint}
-					<span class="ctx-hint">{item.hint}</span>
+					<span class="ctx-hint" {@attach keyHint(keyLabel(item.hint))}></span>
+				{/if}
+				{#if item.note}
+					<!-- 1.92 C6: a plain right-hand note (the UI font, muted), not a key -->
+					<span class="ctx-note">{item.note}</span>
 				{/if}
 				{#if item.rowActions}
 					<span class="ctx-actions">
@@ -300,12 +310,13 @@
 							<button
 								type="button"
 								class="ctx-act"
-								title={act.tooltip ?? act.label}
+								class:ctx-act-text={!!act.text}
+								title={keyLabel(act.tooltip ?? act.label)}
 								aria-label={act.label}
 								disabled={act.disabled}
 								on:click|stopPropagation={(e) => runRowAction(act, e.currentTarget)}
 							>
-								<Icon name={act.icon} size={16} />
+								{#if act.text}{act.text}{:else}<Icon name={act.icon} size={16} />{/if}
 							</button>
 						{/each}
 					</span>
@@ -427,6 +438,23 @@
 		border-radius: var(--radius-input);
 		color: var(--text-muted);
 		background: transparent;
+	}
+	/* 1.92 C6: a worded row action ('Pick again', 'Reset'): a small text button, 44 px tall on a finger */
+	.ctx-act.ctx-act-text {
+		width: auto;
+		padding: 0 8px;
+		font-size: var(--fs-badge);
+	}
+	@media (pointer: coarse) {
+		.ctx-act.ctx-act-text {
+			height: 44px;
+		}
+	}
+	.ctx-note {
+		flex: 0 0 auto;
+		margin-left: 16px;
+		font-size: var(--fs-badge);
+		color: var(--text-muted);
 	}
 	.ctx-act:hover:not(:disabled) {
 		color: var(--text);

@@ -56,6 +56,7 @@ export const BRIDGE_SCHEMAS = /** @type {Record<string, any>} */ ({
 			aspect: { description: 'width to height: "4:3" (default), "1:1", "16:9" or a number. view current defaults to the person\'s window', anyOf: [{ type: 'string' }, { type: 'number' }] },
 			zoom: { type: 'number', description: 'above 1 is closer, 0.1 to 10' },
 			margin: { type: 'number', description: 'room around the subject: 1 touches the frame, default 1.15' },
+			suggest: { type: ['integer', 'boolean'], description: 'rank n (1-8) viewpoints of uuid or the scene: data, no picture' },
 			subject: {
 				type: 'string',
 				enum: ['content', 'scene'],
@@ -68,7 +69,22 @@ export const BRIDGE_SCHEMAS = /** @type {Record<string, any>} */ ({
 				properties: { slot: { type: ['integer', 'string'] }, show: { type: 'string', enum: ['texture', 'grid'] } }
 			},
 			hud: { type: 'boolean', description: 'true = draw the game HUD this screen shows on top (score, timer, menus), laid out as on screen' },
+			bones: { type: 'boolean', description: 'Rig skeletons on top. True = draw the skeletons of the rigged models in the frame on top of them, in this picture only (left side cyan, right orange, the middle yellow); the answer\'s rig.bones counts them' },
+			weights: { type: 'string', description: 'A bone: paint its skin weights. Give a bone name (rig list names them): every mesh skinned to that bone is painted by how much it follows it, blue 0 to red 1, in this picture only; the answer\'s rig.weights names the meshes and how many vertices follow it. Frame the model: view focus with its uuid' },
+			reference: { description: 'its id, or {id, size, grid, overlay}' },
+			references: { type: 'boolean' },
+			confirmId: { type: 'string' },
+			wait: { type: 'number' },
 			avatars: { type: 'boolean', description: 'true = keep the people (avatars, an agent\'s camera marker) in the frame; default leaves them out, except view current' },
+			// 110 (110-data-eyes): picture fallbacks, for when the numbers (changed, probe relate / measure, edit_mesh summary) leave a doubt
+			// (no field text: the listing's 600 bytes; bridgeHelp.js says each)
+			shading: { type: 'string' },
+			projection: { type: 'string' },
+			dims: { type: 'boolean' },
+			selection: { type: 'boolean' },
+			only: { type: ['boolean', 'array'] },
+			compare: { type: 'string' },
+			words: { type: 'boolean' },
 			postEffects: {
 				type: 'boolean',
 				description:
@@ -194,7 +210,7 @@ export function scrubErrorText(text, others = []) {
 /**
  * @param {{
  *   agent: {tools: () => any[], exec: (name: string, args: any, call?: {connection: string | null}) => Promise<any>, status: () => any,
- *     waitForEdit: (ms?: number, opts?: {since?: any, connection?: string | null}) => Promise<any>, screenshot: (opts: any) => Promise<string|null>, lastShot?: () => any},
+ *     waitForEdit: (ms?: number, opts?: {since?: any, connection?: string | null}) => Promise<any>, screenshot: (opts: any, call?: {connection?: string | null}) => Promise<string|null>, lastShot?: () => any},
  *   send: (text: string) => void,
  *   visible: () => boolean,
  *   encodeShot: (dataUrl: string) => Promise<{image: {mimeType: string, data: string}, width: number, height: number} | null>,
@@ -356,29 +372,56 @@ export function createDispatcher(deps) {
 		};
 	}
 
-	/** @param {string} id @param {any} args */
-	async function screenshot(id, args) {
+	/** @param {string} id @param {any} args @param {string | null} connection the call's own app (110: a reference image's picture asks per app) */
+	async function screenshot(id, args, connection) {
+		// 110-tour: suggest answers ranked viewpoints as data (rays, no render): no picture, so a hidden tab can answer
+		if (args.suggest !== undefined && args.suggest !== false) {
+			const asked0 = Date.now();
+			await deps.agent.screenshot({ suggest: args.suggest, uuid: args.uuid, subject: args.subject, view: args.view, from: args.from, camera: args.camera });
+			const last = deps.agent.lastShot?.();
+			if (inFlight.get(id)?.cancelled) return fail('cancelled', 'cancelled');
+			if (last && last.at >= asked0 && last.suggest) return { result: last.suggest };
+			return fail('failed', last && last.at >= asked0 && last.error ? last.error : 'No viewpoints: the 3D view is not ready.');
+		}
 		if (!deps.visible()) return fail('hidden', 'Your theprototype tab is in the background, so nothing is rendered. Ask the person to bring the tab to the front, then try again.');
 		const size = Math.max(64, Math.min(SHOT_MAX, Number(args.size) || SHOT_DEFAULT));
 		const asked = Date.now();
 		const { view, uuid, uuids, from, camera, aspect, zoom, margin, subject } = args;
 		const postEffects = args.postEffects === true ? true : undefined;
 		// mcp-diorama2 (26): the HUD on top, and whether the people stay in the frame
-		const extra = { ...(args.hud === true ? { hud: true } : {}), ...(typeof args.avatars === 'boolean' ? { avatars: args.avatars } : {}), ...(args.uv && typeof args.uv === 'object' ? { uv: args.uv } : {}) };
-		const url = await deps.agent.screenshot({ view, uuid, uuids, from, camera, aspect, zoom, margin, subject, size, ...(postEffects ? { postEffects } : {}), ...extra });
+		const extra = { ...(args.hud === true ? { hud: true } : {}), ...(typeof args.avatars === 'boolean' ? { avatars: args.avatars } : {}), ...(args.uv && typeof args.uv === 'object' ? { uv: args.uv } : {}), ...(args.bones === true ? { bones: true } : {}), ...(typeof args.weights === 'string' && args.weights.trim() ? { weights: args.weights.trim().slice(0, 120) } : {}), ...(args.shading !== undefined ? { shading: args.shading } : {}), ...(args.projection !== undefined ? { projection: args.projection } : {}), ...(args.dims === true ? { dims: true } : {}), ...(args.selection === true ? { selection: true } : {}), ...(args.only !== undefined ? { only: args.only } : {}), ...(args.compare !== undefined ? { compare: args.compare } : {}), ...(args.words !== undefined ? { words: args.words } : {}) };
+		// 110 row 1: a reference image's picture (alone, or in the frame) and the answer plumbing of its question
+		const ref = {
+			...(typeof args.reference === 'string' || (args.reference && typeof args.reference === 'object') ? { reference: args.reference } : {}),
+			...(args.references === true ? { references: true } : {}),
+			...(typeof args.confirmId === 'string' ? { confirmId: args.confirmId } : {}),
+			...(args.wait !== undefined ? { wait: args.wait } : {})
+		};
+		const url = await deps.agent.screenshot({ view, uuid, uuids, from, camera, aspect, zoom, margin, subject, size, ...(postEffects ? { postEffects } : {}), ...extra, ...ref }, { connection });
 		const used = deps.agent.lastShot?.();
 		const fresh = used && used.at >= asked ? used : null;
 		if (inFlight.get(id)?.cancelled) return fail('cancelled', 'cancelled');
+		// 110 row 1: no picture because the person is being asked (or said no): the answer itself, with its confirmId
+		if (!url && fresh?.answer) return { result: fresh.answer };
 		if (!url) return fail('failed', fresh?.error ?? 'No frame: the person is in VR, or the 3D view is not ready.');
 		// hidden while it rendered: nothing leaves the tab
 		if (!deps.visible()) return fail('hidden', 'Your theprototype tab went to the background.');
+		const camOf = (/** @type {any} */ f) => ({ position: f.position, target: f.target, fov: f.fov, zoom: f.zoom, view: f.view, subject: f.subject, ...(f.projection ? { projection: f.projection, orthoHeight: f.orthoHeight } : {}), ...(f.shading ? { shading: f.shading } : {}), ...(f.only ? { only: f.only } : {}) });
+		// 110 (110-data-eyes-2): words = the frame as rows, no picture leaves the tab
+		if (fresh?.words) return { result: { words: fresh.words, camera: camOf(fresh), ...(fresh.frame ? { frame: fresh.frame } : {}), ...(fresh.compare ? { compare: fresh.compare } : {}), ...(fresh.dims ? { dims: fresh.dims } : {}), ...(fresh.selection ? { selection: fresh.selection } : {}) } };
 		const shot = await deps.encodeShot(url);
 		if (!shot) return fail('failed', 'The screenshot could not be encoded.');
 		// mcp-diorama2: what the post stack did for this frame, when it was asked for
 		const post = postEffects && fresh?.postEffects ? { postEffects: fresh.postEffects, ...(fresh.reason ? { reason: fresh.reason } : {}), ...(fresh.detail ? { detail: fresh.detail } : {}), ...(fresh.how ? { how: fresh.how } : {}) } : {};
 		// 108 V1: the UV view answers what is in it (no camera: nothing was looked at in 3D)
 		if (fresh?.uv) return { result: { ...shot, uv: fresh.uv } };
-		return { result: fresh ? { ...shot, ...post, camera: { position: fresh.position, target: fresh.target, fov: fresh.fov, zoom: fresh.zoom, view: fresh.view, subject: fresh.subject }, ...(fresh.frame ? { frame: fresh.frame } : {}), ...(fresh.hud ? { hud: fresh.hud } : {}) } : shot };
+		// 110 row 1: the reference image alone. The picture may have been sent SMALLER than it was drawn (the image cap): the
+		// pixels an outline is given in are the pixels that were SENT, so the answer names that size
+		if (fresh?.reference) {
+			const side = Math.max(shot.width, shot.height);
+			return { result: { ...shot, reference: { ...fresh.reference, picture: [shot.width, shot.height], on: { reference: fresh.reference.id, size: side } } } };
+		}
+		return { result: fresh ? { ...shot, ...post, camera: camOf(fresh), ...(fresh.compare ? { compare: fresh.compare } : {}), ...(fresh.dims ? { dims: fresh.dims } : {}), ...(fresh.selection ? { selection: fresh.selection } : {}), ...(fresh.frame ? { frame: fresh.frame } : {}), ...(fresh.hud ? { hud: fresh.hud } : {}), ...(fresh.rig ? { rig: fresh.rig } : {}), ...(fresh.references ? { references: fresh.references } : {}) } : shot };
 	}
 
 	/** @param {string} id @param {any} args @param {string | null} connection the call's own app (its grant id) */
@@ -575,7 +618,7 @@ export function createDispatcher(deps) {
 				tool === 'status'
 					? Promise.all([probeToolCode(), deps.openQuestions?.(connection).catch(() => []) ?? Promise.resolve(undefined)]).then(([, q]) => ({ result: status(frame.scope, q) }))
 					: tool === 'screenshot'
-						? screenshot(id, args)
+						? screenshot(id, args, connection)
 						: tool === 'wait_for_edit'
 							? waitForEdit(id, args, connection)
 							: tool === 'where_are_users'

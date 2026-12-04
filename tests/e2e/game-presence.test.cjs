@@ -153,6 +153,7 @@ const popoverRows = async (peer) => {
 	const rows = await peer.page.evaluate(() =>
 		[...document.querySelectorAll('#peers-popover .peers-row')].map((row) => ({
 			text: row.textContent || '',
+			id: /** @type {HTMLElement} */ (row).dataset.peerId ?? null,
 			chip: row.querySelector('.mode-chip')?.textContent?.trim() ?? null
 		}))
 	);
@@ -168,8 +169,9 @@ const popoverRows = async (peer) => {
 	return { rows, reset };
 };
 
-/** the row describing `peerId` (the app shows the first 6 characters) */
-const rowFor = (rows, peerId) => rows.find((r) => r.text.includes(String(peerId).slice(0, 6)));
+/** the row describing `peerId`. 729ee79b (78 PL31) shows the id prefix UPPERCASED, so the old lowercase text
+ * match found no row; the row's own data-peer-id (Users.svelte) says whose row it is, exactly */
+const rowFor = (rows, peerId) => rows.find((r) => r.id === String(peerId));
 
 h.run(async () => {
 	const browser = await h.launch({ args: h.GPU_ARGS });

@@ -13,6 +13,8 @@ import {
 	graphTombstoned
 } from '../stores/flowStore';
 import { peers } from '../stores/appStore';
+import { heldByOther } from './lockHeld';
+import { isViewer } from './objectPermissions';
 import { cleanFlowNode, cleanFlowEdge } from './flowClean.js';
 
 // Strip runtime-only fields (computed, selected, dragging, __graph) so the node
@@ -129,9 +131,36 @@ export function dropPeerCursor(peerId) {
 	});
 }
 
+// A snapshot we ASKED for is the peer's graph as of our getnodes: on an ordered link it cannot hold a data write we
+// made after asking, so those keys keep our value. The merge used to put the old value back, and the next resync is
+// 30 s gated (variadic-nodes 4: a nodesync pull crossing setNodeData). Local writes only, nothing on the wire.
+/** @type {Map<string, number>} peerId -> when we last sent it getnodes */
+const nodesAskedAt = new Map();
+/** @type {Map<string, number>} graphId \n nodeId \n key -> when we last wrote it here */
+const localDataAt = new Map();
+/** we just sent `peerId` a getnodes @param {string} peerId */
+export function noteNodesAsked(peerId) {
+	if (peerId) nodesAskedAt.set(peerId, Date.now());
+}
+/** @param {string} graphId @param {string} id @param {any} update @param {number | undefined} askedAt */
+function keepLocalWrites(graphId, id, update, askedAt) {
+	if (askedAt === undefined || !update) return update;
+	// 191-int (claude:9 lock rule): only a write this peer was ALLOWED to make is ours. Against another's hold, or as a
+	// viewer, the snapshot (the holder's heal) puts the holder's value back.
+	if (!mayWriteGraph(graphId)) return update;
+	const out = { ...update };
+	for (const k of Object.keys(out)) if ((localDataAt.get(graphId + '\n' + id + '\n' + k) ?? -1) >= askedAt) delete out[k];
+	return out;
+}
+
+/** may this peer write graph `graphId` now (not a viewer; its object not held by another)? @param {string} graphId */
+function mayWriteGraph(graphId) {
+	return !isViewer() && (graphId === SCENE_GRAPH || !heldByOther(graphId));
+}
+
 /** Merge one graph's snapshot: known nodes update in place, unknown append. */
-/** @param {string} graphId @param {any[]} nodes @param {any[]} edges */
-function mergeGraphSnapshot(graphId, nodes, edges) {
+/** @param {string} graphId @param {any[]} nodes @param {any[]} edges @param {number} [askedAt] the reply's ask */
+function mergeGraphSnapshot(graphId, nodes, edges, askedAt) {
 	// the receiver mirrors the sender: nothing is filled in here (a fill on this side only - 2.0-n3c tried data.type -
 	// makes a live node created without it hash differently on every joiner for ever: nodesync-join). A file's nodes
 	// are filled by the SENDER (sessions.applySession sends what restoreGraphs made of them).
@@ -151,7 +180,7 @@ function mergeGraphSnapshot(graphId, nodes, edges) {
 				if (update.type !== undefined && update.type !== n.type) return { ...update, ...(n.selected ? { selected: true } : {}) };
 				// 2.0-n3c: `v` travels with the node (it is in serializeNode, so in the nodesync hash): a node we
 				// already hold takes the snapshot's, or a resync could never heal a v difference
-				return { ...n, position: update.position, data: { ...n.data, ...update.data }, ...(update.v !== undefined ? { v: update.v } : {}) };
+				return { ...n, position: update.position, data: { ...n.data, ...keepLocalWrites(graphId, n.id, update.data, askedAt) }, ...(update.v !== undefined ? { v: update.v } : {}) };
 			});
 			nextNodes = [...nextNodes, ...incoming.values()];
 		}
@@ -171,8 +200,9 @@ function mergeGraphSnapshot(graphId, nodes, edges) {
 // 102-int-3: `replace` lists OBJECT graph ids the sender replaced whole (giving a flow to the selection, updating
 // all copies, undoing either): those take the snapshot exactly — a merge would keep the old nodes running beside
 // the new copies. Never the scene graph.
-/** @param {any[]} nodes @param {any[]} edges @param {Record<string, any>} [graphs] @param {any} [replace] */
-export function applyNodesSnapshot(nodes, edges, graphs, replace) {
+/** @param {any[]} nodes @param {any[]} edges @param {Record<string, any>} [graphs] @param {any} [replace] @param {string} [from] its sender */
+export function applyNodesSnapshot(nodes, edges, graphs, replace, from) {
+	const askedAt = from ? nodesAskedAt.get(from) : undefined;
 	const whole = new Set(Array.isArray(replace) ? replace.filter((g) => typeof g === 'string' && g !== SCENE_GRAPH) : []);
 	if (graphs && typeof graphs === 'object') {
 		for (const [graphId, graph] of Object.entries(graphs)) {
@@ -184,11 +214,11 @@ export function applyNodesSnapshot(nodes, edges, graphs, replace) {
 			}
 			// fix-late-joiners: a graph deleted here moments ago is not brought back by a stale snapshot
 			if (graphId !== SCENE_GRAPH && !graphExists(graphId) && graphTombstoned(graphId)) continue;
-			mergeGraphSnapshot(graphId, graph?.nodes ?? [], graph?.edges ?? []);
+			mergeGraphSnapshot(graphId, graph?.nodes ?? [], graph?.edges ?? [], askedAt);
 		}
 	} else if (Array.isArray(nodes) || Array.isArray(edges)) {
 		// legacy format (pre-H1 peer / old session): scene graph only
-		mergeGraphSnapshot(SCENE_GRAPH, nodes, edges);
+		mergeGraphSnapshot(SCENE_GRAPH, nodes, edges, askedAt);
 	}
 	// B4.5: a stale snapshot must not resurrect edges into removed custom-node
 	// params -- prune deterministically after every snapshot apply
@@ -322,6 +352,7 @@ export function applyNodeSync(data) {
 	lastResyncRequest = now;
 	console.log('Node graph differs from ' + data.peerId + ' -- requesting a snapshot');
 	conn.send({ type: 'getnodes', sender: peer.peer.id });
+	noteNodesAsked(data.peerId);
 }
 
 /** @type {any} */
@@ -347,6 +378,8 @@ export function startNodeSync() {
 /** @param {string} id @param {any} data @param {string} [graphId] */
 export function setNodeData(id, data, graphId) {
 	const target = graphId ?? get(activeGraphId);
+	const now = Date.now();
+	if (mayWriteGraph(target)) for (const k of Object.keys(data ?? {})) localDataAt.set(target + '\n' + id + '\n' + k, now);
 	updateFlowNodeData(id, data, target);
 	/** @type {any} */
 	const peer = get(peers);

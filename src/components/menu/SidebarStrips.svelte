@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { keyLabel } from '$lib/keyLabel.js'; // mac-shortcut-labels: Cmd / Option on a Mac
 	// 42 I2/I3 — the HEADER of each side's sidebar column ($lib/sidebars): one tab per panel docked
 	// to that side (the Inspector, the Objects list, a docked Node editor / Explorer), the Full-height
 	// pin at its far end, and the column's resize grip on its inner edge.
@@ -172,7 +173,7 @@
 	}
 	/** the side's shortcut, as Settings ▸ Shortcuts has it bound (rebindable) */
 	function keyOfSide(side: Side) {
-		return bindingOf(side === 'left' ? 'panels.sidebar-left' : 'panels.sidebar-right') ?? '';
+		return keyLabel(bindingOf(side === 'left' ? 'panels.sidebar-left' : 'panels.sidebar-right') ?? '');
 	}
 	// ---- uir-polish F1: "..." lists every tab of the column when they outgrow it ----
 	/** which strips overflow (their tabs scroll sideways) */
@@ -367,7 +368,7 @@
 					id="sidebar-add-{side}"
 					class="sb-pin sb-add"
 					aria-label="Add a window to the {side} sidebar"
-					title="Add a window to this sidebar — Ctrl-click or Shift-click to pick several"
+					title={keyLabel('Add a window to this sidebar — Ctrl-click or Shift-click to pick several')}
 					onclick={(e) => openAdd(e, side)}
 				>
 					<Icon name="plus" size={16} aria-hidden="true" />

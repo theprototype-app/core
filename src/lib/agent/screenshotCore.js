@@ -319,3 +319,105 @@ export function frameText(f) {
 	if (f.left?.length) parts.push('Left out of the framing: ' + f.left.map((l) => l.name + ' (' + l.kind + ')').join(', ') + '.');
 	return parts.join(' ');
 }
+
+// ---------------------------------------------------------------- 110 (110-data-eyes): picture fallbacks
+// The data comes first (an edit's `changed`, probe {relate / measure}, edit_mesh {summary}); these are for when the
+// numbers leave a doubt. All five are options of the ONE screenshot tool and none moves anybody's view.
+//   shading: "wireframe"     the edges, not the surfaces (a loop cut shows; a shaded shot of it shows nothing)
+//   projection: "ortho"      no perspective: parallel lines stay parallel, a row reads as straight
+//   dims: true               the subject's width / height / depth drawn on its box, and answered as numbers
+//   selection: true          what is selected (this tab's selection, what other people hold, an Edit Mesh pick) outlined
+//   only: true | [uuids]     nothing else in the frame (true = just the subject)
+//   compare: "undo"          (110-data-eyes-2) the last AI edit undo_last would take back: each changed object's box
+//                            before (dashed amber) and now (green), framed on them unless a subject is given
+//   words: true              (110-data-eyes-2) no picture: the frame in words and one row per thing in view
+
+export const SHOT_SHADINGS = Object.freeze(['shaded', 'wireframe']);
+export const SHOT_PROJECTIONS = Object.freeze(['perspective', 'ortho']);
+
+/**
+ * The picture-fallback options of a shot, checked. `plan` is planShot's answer for the same options.
+ * @param {any} opts @param {{view: string, uuids: string[]}} plan
+ * @returns {{problem: string} | {problem: null, shading: string, ortho: boolean, dims: boolean, selection: boolean, only: string[] | null, compare: boolean, words: boolean}}
+ */
+export function planExtras(opts, plan) {
+	const o = opts ?? {};
+	const given = (/** @type {any} */ v) => v !== undefined && v !== null;
+	const shading = given(o.shading) ? String(o.shading).toLowerCase() : 'shaded';
+	if (!SHOT_SHADINGS.includes(shading)) return { problem: 'shading is "shaded" (default) or "wireframe"' };
+	const asked = given(o.projection) ? String(o.projection).toLowerCase() : 'perspective';
+	const projection = asked === 'orthographic' ? 'ortho' : asked;
+	if (!SHOT_PROJECTIONS.includes(projection)) return { problem: 'projection is "perspective" (default) or "ortho"' };
+	if (projection === 'ortho' && plan.view === 'camera') return { problem: 'projection: view camera draws with that camera\'s own lens; leave projection out' };
+	/** @type {string[] | null} */
+	let only = null;
+	if (o.only === true) {
+		if (!plan.uuids.length) return { problem: 'only: true draws just the subject: give uuid or uuids (or only: [uuids])' };
+		only = plan.uuids;
+	} else if (Array.isArray(o.only) && o.only.length && o.only.every((/** @type {any} */ u) => typeof u === 'string' && u)) only = [...new Set(/** @type {string[]} */ (o.only))];
+	else if (given(o.only) && o.only !== false) return { problem: 'only is true (just the subject) or [uuids]' };
+	if (given(o.compare) && o.compare !== false && o.compare !== 'undo') return { problem: 'compare is "undo": the last AI edit, before and now' };
+	if (given(o.words) && typeof o.words !== 'boolean') return { problem: 'words is true (the frame in words, no picture) or false' };
+	return { problem: null, shading, ortho: projection === 'ortho', dims: o.dims === true, selection: o.selection === true, only, compare: o.compare === 'undo', words: o.words === true };
+}
+
+/** where a point of the frame is, in words (x, y in -1..1, NDC) @param {number} x @param {number} y */
+export function frameSpot(x, y) {
+	const col = x < -1 / 3 ? 'left' : x > 1 / 3 ? 'right' : '';
+	const row = y > 1 / 3 ? 'top' : y < -1 / 3 ? 'bottom' : '';
+	return [row, col].filter(Boolean).join(' ') || 'centre';
+}
+
+/**
+ * 110 (110-data-eyes-2) screenshot {words: true}: one row per thing in view, biggest first: name, uuid, share of the
+ * picture (%), where its middle is (top left … bottom right, centre) and how far from the camera (m). At most `max`.
+ * @param {{name: string, uuid?: string, share: number, at?: number[], distance?: number}[]} inView @param {number} [max]
+ */
+export function wordsRows(inView, max = 12) {
+	const shown = inView.filter((o) => o.share >= 0.0005);
+	const rows = shown.slice(0, max).map((o) => ({
+		name: o.name,
+		...(o.uuid ? { uuid: o.uuid } : {}),
+		share: Math.round(o.share * 1000) / 10,
+		...(o.at ? { at: frameSpot(o.at[0], o.at[1]) } : {}),
+		...(Number.isFinite(o.distance) ? { distance: Math.round(Number(o.distance) * 10) / 10 } : {})
+	}));
+	return { rows, ...(shown.length > max ? { more: shown.length - max } : {}) };
+}
+
+/**
+ * The twelve edges of a box, as point pairs.
+ * @param {number[]} min @param {number[]} max @returns {number[][][]}
+ */
+export function boxEdges(min, max) {
+	const c = (/** @type {number} */ i) => [i & 1 ? max[0] : min[0], i & 2 ? max[1] : min[1], i & 4 ? max[2] : min[2]];
+	/** @type {number[][][]} */
+	const out = [];
+	for (let i = 0; i < 8; i++) for (const bit of [1, 2, 4]) if (!(i & bit)) out.push([c(i), c(i | bit)]);
+	return out;
+}
+
+/**
+ * The three dimension lines of a box: from its bottom corner nearest the eye, one edge along each axis.
+ * @param {number[]} min @param {number[]} max @param {number[]} eye
+ * @returns {{axis: 'x' | 'y' | 'z', name: 'width' | 'height' | 'depth', value: number, from: number[], to: number[]}[]}
+ */
+export function dimLines(min, max, eye) {
+	const x = Math.abs(eye[0] - min[0]) <= Math.abs(eye[0] - max[0]) ? [min[0], max[0]] : [max[0], min[0]];
+	const z = Math.abs(eye[2] - min[2]) <= Math.abs(eye[2] - max[2]) ? [min[2], max[2]] : [max[2], min[2]];
+	const at = [x[0], min[1], z[0]];
+	const r = (/** @type {number} */ n) => Math.round(n * 1000) / 1000;
+	return [
+		{ axis: 'x', name: 'width', value: r(max[0] - min[0]), from: at, to: [x[1], min[1], z[0]] },
+		{ axis: 'y', name: 'height', value: r(max[1] - min[1]), from: at, to: [x[0], max[1], z[0]] },
+		{ axis: 'z', name: 'depth', value: r(max[2] - min[2]), from: at, to: [x[0], min[1], z[1]] }
+	];
+}
+
+/** "1.2 m", "35 cm", "4 mm": a length as a person would write it on a drawing @param {number} metres */
+export function dimLabel(metres) {
+	const m = Math.abs(metres);
+	if (m >= 1) return Math.round(m * 100) / 100 + ' m';
+	if (m >= 0.01) return Math.round(m * 1000) / 10 + ' cm';
+	return Math.round(m * 10000) / 10 + ' mm';
+}

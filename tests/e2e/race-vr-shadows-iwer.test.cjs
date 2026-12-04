@@ -71,8 +71,7 @@ const armEntryProbe = (page) =>
 h.run(async () => {
 	const bytes = raceScene();
 	if (!bytes) {
-		console.log('SKIP: no Race scene (set RACE_TPSCENE or check out the scenes repo beside core)');
-		process.exit(0);
+		h.fixtureMissing('Race scene (set RACE_TPSCENE or check out the scenes repo beside core)');
 	}
 	const browser = await h.launch({ args: h.GPU_ARGS });
 	const A = await h.setupPage(browser, 'A', { init: iwer.initScript(), context: { viewport: { width: 1280, height: 720 } } });

@@ -88,8 +88,8 @@ h.run(async () => {
 	h.check(n1 && n2, "both peers' notes.txt tabs bind to one shared document");
 	const nA = await paneOf(A.page, isNotes);
 	const nB = await paneOf(B.page, isNotes);
-	await caretTo(A.page, nA, ['Control+End']);
-	await caretTo(B.page, nB, ['Control+Home', 'End']);
+	await caretTo(A.page, nA, ['ControlOrMeta+End']);
+	await caretTo(B.page, nB, ['ControlOrMeta+Home', 'End']);
 	await Promise.all([A.page.keyboard.insertText('- pears\n'), B.page.keyboard.insertText(' (Saturday)')]);
 	const NOTES2 = 'Shopping list (Saturday)\n- apples\n- pears\n';
 	await h.eventually(
@@ -102,7 +102,7 @@ h.run(async () => {
 
 	// ---------------------------------------------------------------- 3 saving writes the file
 	await nB.locator('.cm-content').click();
-	await B.page.keyboard.press('Control+S');
+	await B.page.keyboard.press('ControlOrMeta+S');
 	await h.eventually(
 		() => B.page.evaluate(async (id) => await (await window.__tp.test.v1.explorer.itemBlob(id)).text(), ids.B),
 		(t) => t === NOTES2,

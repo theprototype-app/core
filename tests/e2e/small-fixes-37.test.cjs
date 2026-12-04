@@ -48,14 +48,18 @@ h.run(async () => {
 	h.check(wireOn, 'landing on Wireframe really applies the override material');
 	const skip = await page.evaluate(() => window.__tp.test.v1.viewModeCtl.nextViewMode('shaded', true));
 	h.check(skip === 'wireframe', 'with the scene providing AO, the cycle skips Shaded + AO (the disabled chip)');
+	// Shift+Z, the chord this check used, became view.cinematic (fafc3db3, 100-view phase 1), so the
+	// rebind now targets a free chord, and the old one is asserted to be refused as a conflict.
 	const rebound = await page.evaluate(() => {
 		const reg = window.__tp.test.v1.shortcutsRegistry;
-		const ok = reg.rebindShortcut('view.cycle', 'Shift+Z');
+		const taken = reg.rebindShortcut('view.cycle', 'Shift+Z');
+		const ok = reg.rebindShortcut('view.cycle', 'Alt+Z');
 		const keys = reg.shortcuts.find((s) => s.id === 'view.cycle').keys;
 		reg.rebindShortcut('view.cycle', 'Z');
-		return { ok: ok.ok === true, keys };
+		return { taken: taken.ok === true, ok: ok.ok === true, keys };
 	});
-	h.check(rebound.ok && /Shift\+Z/.test(String(rebound.keys)), `the key is rebindable (${JSON.stringify(rebound)})`);
+	h.check(rebound.ok && /Alt\+Z/.test(String(rebound.keys)), `the key is rebindable (${JSON.stringify(rebound)})`);
+	h.check(!rebound.taken, `a chord another shortcut holds (Shift+Z, Cinematic view) is refused (${JSON.stringify(rebound)})`);
 
 	// ---- 2. live wireframe re-tint ------------------------------------------------------
 	const tint = await page.evaluate(async () => {

@@ -430,9 +430,8 @@ h.run(async () => {
 	await A.page.evaluate(() => window.__tp.test.v1.physics.toggleSimulation());
 	await A.page.waitForTimeout(2500);
 	const world = await A.page.evaluate(() => window.__tp.test.v1.physics.physicsWorldDebug());
-	if (!world.running) {
-		h.check(true, 'SKIPPED the rapier tier: the wasm world did not start in this browser');
-	} else {
+	h.check(!!world.running, 'the rapier wasm world started (the rapier tier needs it)');
+	if (world.running) {
 		h.check(world.bodies >= 1, `a simulation is running (${world.bodies} bodies)`);
 		// the BASELINE for the "not a scene collider" claim, taken before the walker has
 		// ever built a capsule in this world

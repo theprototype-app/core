@@ -411,8 +411,8 @@ async function oneScene(browser, slug, first) {
 	const P = await h.setupPage(browser, slug, { context: { viewport: { width: 1440, height: 900 } }, storage: STORAGE });
 	const page = P.page;
 	try {
-		if (!(await page.evaluate(() => !!navigator.gpu))) return h.check(true, `${slug}: SKIPPED, this browser has no WebGPU`);
-		if (!(await page.evaluate(() => window.__tp.test.v1.cinematicState.probeCinematic()))) return h.check(true, `${slug}: SKIPPED, the view is not offered here (${(await state(page)).why})`);
+		if (!(await page.evaluate(() => !!navigator.gpu))) return h.sectionNotRun(slug, 'gpu', 'this browser has no WebGPU');
+		if (!(await page.evaluate(() => window.__tp.test.v1.cinematicState.probeCinematic()))) return h.sectionNotRun(slug, 'gpu', `the view is not offered here (${(await state(page)).why})`);
 		await page.evaluate((q) => window.__tp.test.v1.cinematicState.setCinematicQuality(q), QUALITY);
 		// the premise: a hardware adapter (helpers webgpuPremise; a Mac without --enable-gpu got SwiftShader)
 		if (slug === SCENES[0]) await h.webgpuPremise(page);

@@ -22,6 +22,7 @@ const path = require('path');
 const fs = require('fs');
 const h = require('../tests/e2e/helpers.cjs');
 const { startRecorder, readScene } = require('./perfProbe.cjs');
+const os = require('os');
 
 const argv = process.argv.slice(2);
 const arg = (/** @type {string} */ name, /** @type {any} */ fallback) => {
@@ -32,7 +33,7 @@ const DIR = arg('dir', path.resolve(__dirname, '../../scenes-lane-36-fb-water/ex
 const ONLY = String(arg('only', '')).split(',').filter(Boolean);
 const SECONDS = Number(arg('seconds', '6'));
 const SETTLE = Number(arg('settle', '10'));
-const OUT = arg('out', '/home/deck/.code/lanes-30/after-36/36-fb-water/perf');
+const OUT = arg('out', path.join(os.homedir(), '.code/lanes-30/after-36/36-fb-water/perf'));
 const LABEL = arg('label', 'run');
 const SCENES = ['pool-party', 'aquarium', 'island-ocean', 'jelly-room', 'fluid-tank-toy', 'pour', 'spill', 'tankpool'];
 const BUDGET = { calls: 150, triangles: 300000 };

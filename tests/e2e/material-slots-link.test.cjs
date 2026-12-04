@@ -256,8 +256,14 @@ h.run(async () => {
 		'L4.2 the one-material ball shows the shared note'
 	);
 	await A.page.locator('#material-make-unique').click();
-	await A.page.waitForTimeout(400);
-	s = await look(A.page);
+	// polled, not a fixed 400 ms: on the GitHub runner (28 fps) the read came before the split landed (deps run 46935397810)
+	{
+		const t0 = Date.now();
+		do {
+			await A.page.waitForTimeout(100);
+			s = await look(A.page);
+		} while (!(s.ball?.link === '' && !!s.box?.[1]?.link) && Date.now() - t0 < h.ciTimeout(5000));
+	}
 	h.check(
 		s.ball?.link === '' && !!s.box?.[1]?.link,
 		'L4.3 Make unique: the ball leaves the link, the box slot keeps its copy'
@@ -403,7 +409,7 @@ h.run(async () => {
 	h.check(d2?.ok === false, 'L8.3 an object sharing its whole material (D2) refuses a slot link');
 
 	// ---- L9 the release before this one (optional) ------------------------------------------------------------------------
-	if (!BASE) console.log('SKIP L9 E2E_BASE_URL not set (a peer on the release before this one)');
+	if (!BASE) h.sectionNotRun('L9 a peer on the previous release', 'compat', 'E2E_BASE_URL is not set');
 	else {
 		const O = await h.setupPageQuiet(browser, 'O', [A, B], {
 			url: BASE,

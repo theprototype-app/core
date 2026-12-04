@@ -190,9 +190,8 @@ const buttonLabelled = (s, source) =>
 
 const avail = safari.available();
 if (!avail.ok) {
-	console.log(`SKIP ${SUITE}: ${avail.why} (a darwin-only suite)`);
-	console.log('ALL PASS');
-	process.exit(0);
+	// battery-host-skip.json keeps it off every other host (hostOnly darwin); run here anyway, it proved nothing
+	h.fixtureMissing(`Safari for ${SUITE}: ${avail.why} (a darwin-only suite)`);
 }
 
 h.run(async () => {
@@ -257,7 +256,7 @@ h.run(async () => {
 					`[safari] ${row}: the native action threw (${String(/** @type {any} */ (e).message).slice(0, 140)}); the store path runs instead`
 				);
 			}
-		} else console.log(`SKIP ${row} (native input): premise P2`);
+		} else console.log(`${row} (native input) not reached: premise P2 is red above, this run is already red`);
 		await byStore();
 		return 'store path';
 	};
@@ -272,7 +271,7 @@ h.run(async () => {
 			pic.std > 4 && pic.colours > 12,
 			`B2. the starter scene draws: the canvas is not blank (luminance spread ${pic.std}, ${pic.colours} colours, mean ${pic.mean})`
 		);
-	} else console.log('SKIP B2. the starter scene draws: no frame is drawn (premise P1)');
+	} else console.log('B2. the starter scene draws: not reached, premise P1 (no frame is drawn) is red above');
 
 	// ---- C. add a box, undo it
 	const box = await create(s, '/create box');

@@ -46,7 +46,7 @@ h.run(async () => {
 	await A.page.evaluate(() => window.__tp.test.v1.aiAssistantHidden.set(''));
 	const relay = await fakeRelay(A.page);
 	await installProvider(A.page);
-	await A.page.locator('#connect-claude-button').click();
+	await A.page.locator('#connect-claude-switch').click();
 	await h.eventually(() => connectorPhase(A), (p) => p === 'connected', 'connected', 15000);
 	let seq = 0;
 	const call = async (tool, args = {}, scope = 'edit', timeout = 60000) => {
@@ -196,7 +196,7 @@ h.run(async () => {
 	await h.eventually(async () => (await joints(B)).some((j) => j.id === jid), (v) => v === true, '4. ... on B too', 10000);
 
 	// ---- 5: an older release in the session -----------------------------------------------------------------------
-	if (!OLD_URL) console.log('SKIP 5: OLD_APP_URL is not set (an older release tree, e.g. v1.84.0)');
+	if (!OLD_URL) h.sectionNotRun('5 an older peer', 'compat', 'OLD_APP_URL is not set (the previous release, served by the compat pass)');
 	else {
 		console.log('\n=== 5. a 1.84 peer ===');
 		const O = await h.setupPage(browser, 'O', { url: OLD_URL });

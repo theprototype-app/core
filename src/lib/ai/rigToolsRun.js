@@ -26,7 +26,7 @@ import { RIG_KINDS, RIG_MAX_PER_CALL } from './rigTools.js';
 import { planWalk } from '../rig/walkPreset.js';
 
 /** tool kind → stored kind */
-const TO_STORED = /** @type {Record<string, string>} */ ({ look_at: 'lookat', copy: 'copy', parent: 'copy', limit: 'limit', two_bone_ik: 'ik2', ik_chain: 'ikchain', walk: 'walk', servo: 'servo', stroke: 'stroke' });
+const TO_STORED = /** @type {Record<string, string>} */ ({ look_at: 'lookat', copy: 'copy', parent: 'copy', limit: 'limit', two_bone_ik: 'ik2', ik_chain: 'ikchain', walk: 'walk', servo: 'servo', stroke: 'stroke', damped_follow: 'follow', spring_chain: 'spring' });
 /** spellings a model reaches for, read as the listed kind */
 const ALIASES = /** @type {Record<string, string>} */ ({
 	lookat: 'look_at',
@@ -51,10 +51,22 @@ const ALIASES = /** @type {Record<string, string>} */ ({
 	joint_target: 'servo',
 	stroke_stop: 'stroke',
 	piston_stop: 'stroke',
-	stroke_limit: 'stroke'
+	stroke_limit: 'stroke',
+	// 96 R6
+	follow_damped: 'damped_follow',
+	damped: 'damped_follow',
+	lag: 'damped_follow',
+	trail: 'damped_follow',
+	spring: 'spring_chain',
+	springs: 'spring_chain',
+	spring_bones: 'spring_chain',
+	jiggle: 'spring_chain',
+	dangle: 'spring_chain'
 });
 /** 65 walk: the tool's feel fields -> the stored ones */
 const WALK_FEEL = /** @type {Record<string, string>} */ ({ stride: 'stride', step_height: 'stepHeight', step_time: 'stepTime', follow: 'follow', mode: 'mode' });
+/** spring_chain: the tool's words for the stored spring fields */
+const SPRING_FIELDS = /** @type {Record<string, string>} */ ({ stiffness: 'stiffness', damping: 'damping', gravity: 'gravity', max_offset: 'maxOffset' });
 const AXES = ['x', 'y', 'z'];
 const MAX_LIST_OWNERS = 40;
 const MAX_PARTS = 60;
@@ -214,6 +226,7 @@ export function buildConstraint(spec, at, group, rigged, existing, taken) {
 	if (spec.target !== undefined && spec.target !== null) {
 		if (kind === 'limit') return { error: 'limit takes no target: it clamps the part\'s own rotation (x / y / z: [min, max])' };
 		if (kind === 'servo') return { error: 'servo takes no target: it turns the part itself (to = degrees, or metres with mode "length")' };
+		if (kind === 'spring_chain') return { error: 'spring_chain takes no target: the chain swings from how its own object moves (joints, stiffness, damping, gravity)' };
 		const t = targetRef(group, withPart(spec.target, spec.target_part), rigged);
 		if ('error' in t) return { error: 'target: ' + t.error };
 		if (t.node === at.node) return { error: 'target: a part cannot aim at or follow itself' };
@@ -221,7 +234,7 @@ export function buildConstraint(spec, at, group, rigged, existing, taken) {
 		targetNode = t.node;
 	} else if (spec.target === null) c.target = null;
 	if (kind === 'stroke' && !c.target) return { error: 'stroke needs target (the barrel end) and end (the rod end): the two parts the piston runs between' };
-	if (kind !== 'limit' && kind !== 'servo' && !c.target) return { error: kind + ' needs a target: the object (or {object, part}) it ' + (kind === 'look_at' ? 'aims at' : kind.includes('ik') ? 'reaches for' : 'follows') };
+	if (kind !== 'limit' && kind !== 'servo' && kind !== 'spring_chain' && !c.target) return { error: kind + ' needs a target: the object (or {object, part}) it ' + (kind === 'look_at' ? 'aims at' : kind.includes('ik') ? 'reaches for' : 'follows') };
 	if (kind === 'look_at') {
 		if (spec.aim !== undefined) c.aim = String(spec.aim);
 		if (spec.up !== undefined) c.up = String(spec.up);
@@ -309,6 +322,28 @@ export function buildConstraint(spec, at, group, rigged, existing, taken) {
 			[c.min, c.max] = r;
 		} else if (!existing) return { error: 'stroke needs range: [shortest, longest] in metres (rig list gives the piston length now)' };
 	}
+	if (kind === 'damped_follow') {
+		if (spec.position !== undefined) c.position = Array.isArray(spec.position) ? spec.position.map((/** @type {any} */ b) => b === true) : [!!spec.position, !!spec.position, !!spec.position];
+		if (spec.rotation !== undefined) c.rotation = spec.rotation === true;
+		if (spec.damp !== undefined) {
+			const d = Number(spec.damp);
+			if (!Number.isFinite(d) || d <= 0 || d > 5) return { error: 'damp: the lag in seconds, more than 0 and at most 5 (0.25 = ears after a head)' };
+			c.damp = d;
+		}
+	}
+	if (kind === 'spring_chain') {
+		if (spec.joints !== undefined) {
+			const j = Number(spec.joints);
+			if (!Number.isInteger(j) || j < 0 || j > 15) return { error: 'joints: 0-15 parents above the tip that swing too (0 = the tip alone)' };
+			c.count = j;
+		}
+		for (const [k, f] of Object.entries(SPRING_FIELDS))
+			if (spec[k] !== undefined) {
+				const v = Number(spec[k]);
+				if (!Number.isFinite(v) || v < 0) return { error: k + ': a number of 0 or more' };
+				c[f] = v;
+			}
+	}
 	if (spec.weight !== undefined) {
 		const w = Number(spec.weight);
 		if (!Number.isFinite(w) || w < 0 || w > 1) return { error: 'weight: a number 0-1' };
@@ -319,9 +354,9 @@ export function buildConstraint(spec, at, group, rigged, existing, taken) {
 	const out = normalizeConstraint(c);
 	if (!out) return { error: 'that constraint could not be stored' };
 	// IK: the tip needs its joints above it, below the scene's objects group
-	if (stored === 'ik2' || stored === 'ikchain') {
+	if (stored === 'ik2' || stored === 'ikchain' || stored === 'spring') {
 		const need = stored === 'ik2' ? 2 : out.count;
-		const joints = chainAbove(at.node, need, group);
+		const joints = need === 0 ? [] : chainAbove(at.node, need, group);
 		if (!joints) {
 			let have = 0;
 			for (let p = at.node.parent; p && p !== group; p = p.parent) have++;
@@ -351,8 +386,8 @@ export function buildConstraint(spec, at, group, rigged, existing, taken) {
 				'"' + (s.name || s.uuid) + '", which "' + (at.node.name || at.node.uuid) + '" sits inside, is stretched unevenly (scale ' + s.scale.toArray().map(r3).join(', ') + '): a part turned inside it looks skewed. Nest it in a group that is not stretched (create_pivot), or size that object with its own shape rather than scale'
 			);
 	}
-	// parent: keep where the part is now, relative to the target (the Inspector's withOffset)
-	if (kind === 'parent' && targetNode && (!existing || spec.target !== undefined)) {
+	// parent / damped_follow: keep where the part is now, relative to the target (the Inspector's withOffset)
+	if ((kind === 'parent' || kind === 'damped_follow') && targetNode && (!existing || spec.target !== undefined)) {
 		group.updateMatrixWorld(true);
 		out.offset = captureOffset(at.node, targetNode);
 	}
@@ -393,7 +428,7 @@ export function statusWords(c, r, servo = null) {
 	}
 	if (c.kind === 'walk') return 'walking';
 	if (r.miss !== undefined && r.miss > 0.005) return 'out of reach by ' + r.miss.toFixed(2) + ' m';
-	return c.kind === 'limit' ? 'active' : 'on target';
+	return c.kind === 'limit' || c.kind === 'spring' ? 'active' : c.kind === 'follow' ? 'following' : 'on target';
 }
 
 /** a stored ref in the tool's words @param {any} group @param {any} ref */
@@ -426,6 +461,8 @@ export function describe(c, owner, group, result) {
 		Object.assign(out, { legs: c.legs.map((/** @type {any} */ l) => l.foot), ...(c.hull ? { hull: c.hull } : {}), stride: r3(c.stride), step_height: r3(c.stepHeight), step_time: r3(c.stepTime), follow: r3(c.follow), mode: c.mode });
 	if (c.kind === 'servo') Object.assign(out, { mode: c.mode, axis: c.axis, to: c.value, speed: c.speed, ease: c.ease, range: [c.min, c.max] });
 	if (c.kind === 'stroke') Object.assign(out, { end: refWords(group, c.end), range: [c.min, c.max] });
+	if (c.kind === 'follow') Object.assign(out, { position: c.position.every(Boolean) ? true : c.position.some(Boolean) ? c.position : false, rotation: c.rotation, damp: c.damp });
+	if (c.kind === 'spring') Object.assign(out, { joints: c.count, stiffness: c.stiffness, damping: c.damping, gravity: c.gravity, max_offset: c.maxOffset });
 	out.status = statusWords(c, result ?? lastResults.get(owner.uuid + '|' + c.id), c.kind === 'servo' ? servoStatus(owner.uuid, c.id) : null);
 	return out;
 }

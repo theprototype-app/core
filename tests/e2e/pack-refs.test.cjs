@@ -281,8 +281,8 @@ h.run(async () => {
 		const el = payload.objects.find((/** @type {any} */ e) => e.object?.uuid === o.uuid);
 		return { placed: true, path: o.userData.packRef?.path, stub: JSON.stringify(el).length, full: JSON.stringify(o.toJSON()).length };
 	});
-	if (!kit) console.log('SKIP the architecture kit is not served by this build (set VITE_PACKS_BASE)');
-	else {
+	h.check(!!kit, '8. PACKS_BASE serves the architecture kit wall (none = the packs CDN / VITE_PACKS_BASE is unreachable)');
+	if (kit) {
 		h.check(kit.placed && kit.path === 'architecture-kit/WallStone/glTF-Binary/wall-stone.glb', `a kit wall carries a PACKS_BASE-relative path (${kit.path})`);
 		h.check(kit.stub < 4000 && kit.full > 1_000_000, `a kit wall saves as ${kit.stub} B instead of ${kit.full} B`);
 	}

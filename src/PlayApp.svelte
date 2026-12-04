@@ -23,7 +23,7 @@
   // 101 F3: the main renderer comes from the renderer seam (see App.svelte)
   import { createMainRenderer, MAIN_SHADOW_MAP } from '$lib/render/mainRenderer.js';
   import Scene from './components/Scene.svelte';
-  import ConfirmModal from './components/menu/ConfirmModal.svelte';
+  import ConfirmModal from './components/menu/ConfirmModalLazy.svelte'; // boot-diet-190: loaded on the first confirm
   import ContextLostOverlay from './components/ContextLostOverlay.svelte';
   import NoWebGLScreen from './components/NoWebGLScreen.svelte';
   import RenderPausedOverlay from './components/RenderPausedOverlay.svelte';
@@ -104,8 +104,9 @@
   import { createPeer, PeerConnection } from '$lib/peerHandler.svelte';
   import { peers } from './stores/appStore';
 
-  // before children mount: node components / effects must exist when the runtime first looks them up
-  initModules(coreModules.filter((mod) => !get(disabledModules).includes(mod.id)));
+  // before children mount: node components / effects must exist when the runtime first looks them up.
+  // Not under the Node prerender (see App.svelte): no module load is attempted there
+  if (typeof window !== 'undefined') initModules(coreModules.filter((mod) => !get(disabledModules).includes(mod.id)));
 
   if (typeof window !== 'undefined' && !get(peers)) peers.set(new PeerConnection(createPeer(), () => {}));
 

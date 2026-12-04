@@ -65,11 +65,28 @@ export function admitRate(conn, type, msg) {
 	return false;
 }
 
+/**
+ * A play guest's message (playGuestGate.js) spends one token of that peer's `edit` bucket: the bucket a
+ * viewer never uses otherwise, so no limit changes. SILENT on purpose: no toast and no `ratelimited`
+ * notice, because the sender is playing, not editing. False = over the bucket, drop it.
+ * FLOOR: a preset with no edit bucket (`off`) still charges a play guest at the NORMAL numbers: each
+ * admitted look walks the scene, so a viewer's flood is never free. Editors and the presets are unchanged.
+ * @param {string} peerId @returns {boolean}
+ */
+export function chargePlayGuest(peerId) {
+	const preset = get(peerRateLimits);
+	const charged = RATE_PRESETS[preset]?.edit ? preset : DEFAULT_RATE_PRESET;
+	const ok = limiter.takeKind(peerId, 'edit', charged) === 'ok';
+	if (ok) stats.playGuest.ok++;
+	else stats.playGuest.refused++;
+	return ok;
+}
+
 /** what the gate decided since the page loaded — a test seam (the suite reads it to tell "the gate refused"
  * from "the gate was never asked") */
-/** @type {{ok: number, refused: number, exempt: number, last: any, byType: Record<string, {ok: number, refused: number, first: number, last: number}>}} */
-const stats = { ok: 0, refused: 0, exempt: 0, last: null, byType: Object.create(null) };
-export const rateGateStats = () => ({ ...stats, byType: { ...stats.byType } });
+/** @type {{ok: number, refused: number, exempt: number, last: any, playGuest: {ok: number, refused: number}, byType: Record<string, {ok: number, refused: number, first: number, last: number}>}} */
+const stats = { ok: 0, refused: 0, exempt: 0, last: null, playGuest: { ok: 0, refused: 0 }, byType: Object.create(null) };
+export const rateGateStats = () => ({ ...stats, playGuest: { ...stats.playGuest }, byType: { ...stats.byType } });
 
 /** the receiver told us @param {any} data */
 export function applyRateNotice(data) {

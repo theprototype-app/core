@@ -126,7 +126,7 @@ h.run(async () => {
 
 	// ---- 2. Ctrl+Space over the Code window: the WHOLE window ----------------------------------------
 	await page.mouse.move(Math.round((dockBefore.l + dockBefore.r) / 2), Math.round((dockBefore.t + dockBefore.b) / 2));
-	await page.keyboard.press('Control+Space');
+	await page.keyboard.press('ControlOrMeta+Space');
 	await page.waitForTimeout(1200);
 	st = await look(page);
 	await page.screenshot({ path: `${out}/k5-focus-${THEME}.png` });
@@ -311,7 +311,7 @@ h.run(async () => {
 	h.check(!!handle.x && Math.abs(pos1[0] - pos0[0]) > 0.2 && Math.abs(pos1[1] - pos0[1]) < 0.01 && Math.abs(pos1[2] - pos0[2]) < 0.01, `10.7 W then a drag on the gizmo in the PiP moves the selected object along X (${JSON.stringify(pos0)} -> ${JSON.stringify(pos1)})`);
 	const pipCam1 = (await S(page, () => window.__tp.test.v1.viewportPip.viewportPipDebug())).camera.position;
 	h.check(pipCam1.every((v, i) => Math.abs(v - pipCam0[i]) < 1e-3), '10.8 ...and the PiP view did NOT orbit with that drag (the gizmo owns the press)');
-	await page.keyboard.press('Control+z');
+	await page.keyboard.press('ControlOrMeta+z');
 	await page.waitForTimeout(500);
 	const pos2 = await boxPos();
 	h.check(pos2.every((v, i) => Math.abs(v - pos0[i]) < 0.01), `10.9 ...ONE undo step puts it back (${JSON.stringify(pos2)})`);
@@ -378,7 +378,7 @@ h.run(async () => {
 	h.check(back.camera && back.dom, `8.4b ...and the gizmo is handed back to the editor camera and canvas (${JSON.stringify(back)})`);
 	const dockNow = st.dock;
 	await page.mouse.move(Math.round((dockNow.l + dockNow.r) / 2), Math.round((dockNow.t + dockNow.b) / 2));
-	await page.keyboard.press('Control+Space');
+	await page.keyboard.press('ControlOrMeta+Space');
 	await page.waitForTimeout(1000);
 	st = await look(page);
 	h.check(st.focus === 'dock' && !!st.pip, `8.5 the next maximize shows the PiP again (it was reopened in 7; open / closed is remembered since 44 M15) (${st.focus}, ${!!st.pip})`);

@@ -239,13 +239,15 @@ describe('host skip: the committed list (tests/e2e/battery-host-skip.json)', () 
 	// mac-safari: the Deck and the PC still skip nothing, and they now leave out exactly the hostOnly (darwin) suites,
 	// which are the two Safari suites this lane added: every suite they ran before, they still run
 	const SAFARI = ['safari-links', 'safari-smoke'];
-	it('has no linux key: the Deck and the PC pick what they picked before, less the darwin-only Safari suites', () => {
+	// no flag = --no-built (ruling A) and leaves the compat-only suites to run --compat (ruling B)
+	const BUILT = [...(battery.desk?.built ?? []), ...(battery.desk?.['built-serve'] ?? []), ...Object.entries(battery.desk?.compat ?? {}).filter(([, v]) => !(/** @type {any} */ (v)).also).map(([n]) => n)];
+	it('has no linux key: the Deck and the PC pick what they picked before, less the darwin-only Safari suites and desk.built (no flag = --no-built)', () => {
 		expect(platforms).toEqual(['darwin']);
-		const before = deskEntries(battery).map((/** @type {[string, number]} */ [n]) => n).filter((/** @type {string} */ n) => !SAFARI.includes(n));
+		const before = deskEntries(battery).map((/** @type {[string, number]} */ [n]) => n).filter((/** @type {string} */ n) => !SAFARI.includes(n) && !BUILT.includes(n));
 		const p = pickSuites(battery, [], null, { list, platform: 'linux' });
 		expect(p.names).toEqual(before);
 		expect(p.skipped.map((/** @type {{suite: string, only?: string[]}} */ e) => [e.suite, e.only])).toEqual(SAFARI.map((n) => [n, ['darwin']]));
-		for (const h of ['A', 'B']) expect(pickSuites(battery, [], (/** @type {string[]|undefined} */ s) => half(battery, h, 2, s), { list, platform: 'linux' }).names).toEqual(half(battery, h, 2).filter((/** @type {string} */ n) => !SAFARI.includes(n)));
+		for (const h of ['A', 'B']) expect(pickSuites(battery, [], (/** @type {string[]|undefined} */ s) => half(battery, h, 2, s), { list, platform: 'linux' }).names).toEqual(half(battery, h, 2).filter((/** @type {string} */ n) => !SAFARI.includes(n) && !BUILT.includes(n)));
 		// and the default read (no injected list) finds the same file
 		expect(pickSuites(battery, [], null, { platform: 'linux' }).names).toEqual(before);
 		expect(pickSuites(battery, [], null, { platform: 'darwin' }).skipped.length).toBe(6);

@@ -8,7 +8,7 @@
 //   4. PROOF (R1): a reload — both named recordings are still there, and compare answers with the two of them
 //   5. keep "After boxes" = a .tpprof file in the Library root, kind perf, share "no" (never shared by itself)
 //   6. a recording the person started by hand: the tool never starts over it; stop says it was the person's
-//   7. Quality: hold asks on the person's screen (Allow / Keep), Allow holds the level, restore releases it; low the
+//   7. Quality: hold asks on the person's screen (110: the one preferences question), This time holds the level, restore releases it; low the
 //      same; nothing in Settings was opened
 //   8. status.sceneBudget carries fps, memory and stalls
 //   9. 107b-int-3 (claude:9's rows): an app's recording is at most 30 s; at most 6 in 10 minutes; none while the tab is
@@ -31,7 +31,7 @@ h.run(async () => {
 		const t0 = Date.now();
 		while (Date.now() - t0 < 4000 && (await connectorPhase(A)) !== 'connected') await page.waitForTimeout(250);
 		if ((await connectorPhase(A)) !== 'connected') {
-			const btn = page.locator('#connect-claude-button');
+			const btn = page.locator('#connect-claude-switch');
 			await btn.waitFor({ state: 'visible', timeout: 30000 });
 			await btn.click();
 		}
@@ -183,20 +183,22 @@ h.run(async () => {
 	h.check(!(await pinned()), '7. premise: Quality is not held');
 	const ask = await call('set_quality', { level: 'hold' });
 	h.check(ask?.result?.needsConfirm === true && typeof ask.result.confirmId === 'string', '7. hold asks first: ' + short(ask?.result));
-	const card = (await toasts()).find((t) => /^Claude wants to hold this device's quality/.test(t.text));
-	h.check(!!card && card.actions.includes('Allow') && card.actions.includes('Keep'), '7. the card on the person\'s screen: ' + short(card));
+	// 110 (110-settings-ask): quality is one of this device's preferences, so the card is the ONE preferences question
+	// (once per app: This time / No here, plus Always for a trusted app), not set_quality's own Allow / Keep card
+	const card = (await toasts()).find((t) => /^Let Claude change this device's preferences \(quality, controls, gizmo and layout\)\? First: hold this device's quality/.test(t.text));
+	h.check(!!card && card.actions.includes('This time') && card.actions.includes('No') && !card.actions.includes('Allow'), '7. the preferences question on the person\'s screen: ' + short(card));
 	h.check(!(await pinned()), '7. nothing held before the answer');
-	h.check((await answerAsk('Allow')) === 'clicked', '7. the person presses Allow');
+	h.check((await answerAsk('This time')) === 'clicked', '7. the person presses This time');
 	const held = await call('set_quality', { confirmId: ask?.result?.confirmId, wait: 10 });
 	h.check(held?.result?.held === true && (await pinned()), '7. Quality is held: ' + short(held?.result));
 	const back = await call('set_quality', { level: 'restore' });
 	h.check(back?.result?.restored === true && !(await pinned()), '7. restore releases the hold');
+	const presetNow = () => page.evaluate(() => { let v; window.__tp.test.v1.qualityGovernor.qualityPreset.subscribe((x) => (v = x))(); return v; });
+	const presetWas = await presetNow();
 	const low = await call('set_quality', { level: 'low' });
-	h.check(low?.result?.needsConfirm === true, '7. low asks too');
-	await answerAsk('Keep');
-	const kept7 = await call('set_quality', { confirmId: low?.result?.confirmId, wait: 10 });
-	const preset = await page.evaluate(() => { let v; window.__tp.test.v1.qualityGovernor.qualityPreset.subscribe((x) => (v = x))(); return v; });
-	h.check(!kept7?.result?.updated && preset !== 'low', '7. Keep = nothing changed (preset ' + preset + ')');
+	h.check(!low?.result?.needsConfirm && low?.result?.updated?.[0]?.ok === true && (await presetNow()) === 'low', '7. low rides the same answer: no second question, applied (' + short(low?.result) + ')');
+	const back7 = await call('set_quality', { level: 'restore' });
+	h.check(back7?.result?.restored === true && (await presetNow()) === presetWas, '7. restore puts the preset back (' + presetWas + ')');
 	h.check(!(await page.locator('#settings-main').first().isVisible().catch(() => false)), '7. no Settings page opened');
 
 	// ---- 8 ----------------------------------------------------------------------------------------------------

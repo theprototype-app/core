@@ -663,6 +663,8 @@ h.run(async () => {
 	);
 	await h.freshReload(A);
 	await page.waitForFunction(() => !!window.__tp?.test.v1?.mountedVolumes, null, { timeout: 30000 });
+	// 71efb07e (41 G16): "Restore previous session?" is a true modal; unanswered, it eats the §9 clicks below
+	await h.answerRestore(A);
 	await page.evaluate(() => window.__tp.test.v1.mountedVolumes.loadMountedVolumes());
 	await page.waitForTimeout(1200);
 	const afterReload = await vols(A);

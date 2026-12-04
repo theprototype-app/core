@@ -9,6 +9,7 @@ import { sessionHost } from './connectionState';
 import { inviteGrantFor, onInvitesChange, isAgentPeer, joinedVia } from './inviteStore';
 import {
 	setCapabilityProvider,
+	setPlayGuestPolicy,
 	setAuthProvider,
 	getAuthProvider,
 	setMessageHandler,
@@ -44,9 +45,10 @@ import { gameIdentity, ensureGameId, forkGameId } from './gameIdentity.js';
 import { exportMode } from './export/exportBoot.js';
 // 94 SP1: the play entry (`/play`) loads the play-side plugin build and says so (a leaf)
 import { playEntry } from './play/playEntry.js';
-import { publishSlot, publishedLink, openPublishExport } from './export/exportStores.js';
+import { publishSlot, publishedLink, openPublishExport, publishDraft } from './export/exportStores.js';
 // CL-5 (37-continuity): a zero-import leaf — the scene-change feed over autosave's dirtyPulse
 import { sceneChangeFeed } from './sceneChangeFeed.js';
+import { holdCapture } from './captureHold.js'; // 1.92 int: room thumbnails draw the saved shape mid-play
 
 // 28-A (roadmap #28, publish · play · remix): the seams below reach cycle-sensitive
 // modules — sessions is history-family, cameraBookmarks imports objectActions, playMode is
@@ -306,6 +308,8 @@ export function makeCloudApi() {
 		// --- peer hooks ---
 		/** install the receive-side capability gate (roles enforcement) */
 		setCapabilityProvider,
+		/** name the peers that may play as guests while this peer is in Play (probe: typeof) */
+		setPlayGuestPolicy,
 		/** install the identity/auth provider (pre-approve known peers) */
 		setAuthProvider,
 		getAuthProvider,
@@ -432,6 +436,8 @@ export function makeCloudApi() {
 			if (!r || !scene || !cam || r.xr?.isPresenting) return null;
 			// 60 Q5: no editor scaffolding (light helpers, reference images) in a room/publish picture
 			const mask = /** @type {any} */ (cam).layers?.mask;
+			// 1.92 int (device-lab-192 r1920-01 r2): a room/publish picture taken mid-play draws the saved shape, not the tween
+			const releaseCapture = holdCapture();
 			try {
 				/** @type {any} */ (cam).layers?.disable(HELPER_LAYER);
 				r.render(scene, cam);
@@ -446,11 +452,16 @@ export function makeCloudApi() {
 				const ctx = c.getContext('2d');
 				if (!ctx) return null;
 				ctx.drawImage(src, 0, 0, w, h);
+				releaseCapture();
+				// fix-autosave-stamp-2: the editor camera gets its helper layer back BEFORE the encode
+				// await (the picture is already in `c`), so no frame drawn meanwhile loses the helpers
+				if (/** @type {any} */ (cam).layers && mask != null) /** @type {any} */ (cam).layers.mask = mask;
 				return await new Promise((res) => c.toBlob(res, 'image/jpeg', 0.6));
 			} catch (e) {
 				console.warn('thumbnail capture failed', e);
 				return null;
 			} finally {
+				releaseCapture();
 				if (/** @type {any} */ (cam).layers && mask != null) /** @type {any} */ (cam).layers.mask = mask;
 			}
 		},
@@ -637,6 +648,12 @@ export function makeCloudApi() {
 		 *  fixLabel?}], fixes, note}`). Warnings never block: `summary.blocking` is 0 for 'publish'.
 		 *  `{bundle: true}` also measures the bundle against the publish limit (slower). Reads only. */
 		publishCheck: async (/** @type {any} */ opts) => (await import('./export/publishCheckData.js')).publishCheckData({ ...(opts && typeof opts === 'object' ? opts : {}) }),
+		/** 102b-publish — ADDITIVE, typeof-probed: what a connected app typed into the Publish form (`show
+		 *  {action: 'publish'}`), a readable store of `{title?, summary?, tags?, by, at} | null`. Seed the form
+		 *  from it, keep a field the person typed in, say "Filled in by <by>". Publish stays the person's press. */
+		publishDraft: { subscribe: publishDraft.subscribe },
+		/** 102b-publish: forget the draft (after a publish, or the person's Clear). */
+		clearPublishDraft: () => publishDraft.set(null),
 		/** What the plugin just published from this scene — `{id, title, playUrl, pageUrl}` — so
 		 *  the Export tab's Embed preset can point its iframe at the play link. Null clears. */
 		setPublishedLink: (/** @type {any} */ info) =>

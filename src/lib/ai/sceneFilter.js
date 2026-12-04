@@ -8,7 +8,7 @@ import { Vector3, Box3 } from 'three';
 export const SPATIAL_TESTS = Object.freeze(['origin', 'touches', 'inside']);
 
 /** the object's world box (its meshes, precise), or null when it draws nothing (a light, an empty group) @param {any} o */
-function worldBox(o) {
+export function worldBox(o) {
 	if (typeof o?.updateWorldMatrix === 'function') o.updateWorldMatrix(true, true);
 	const box = new Box3();
 	try {
@@ -43,7 +43,21 @@ export function sceneFilter(filter) {
 		tests.push((o) => String(o.type).toLowerCase() === t || String(o.userData?.geometryParams?.gtype ?? '').toLowerCase() === t);
 	}
 	const near = filter.near;
-	if (near && Array.isArray(near.position) && near.position.length === 3 && Number.isFinite(near.radius)) {
+	// 110 (110-data-eyes-2): near {object, radius} = what is around an OBJECT, by the gap between world boxes
+	// (`near.box` / `near.self` are the caller's resolved object: list_scene resolves the uuid or name)
+	if (near && near.box instanceof Box3 && Number.isFinite(near.radius)) {
+		const r = Number(near.radius);
+		const self = near.self;
+		const by = SPATIAL_TESTS.includes(near.by) ? near.by : 'touches';
+		const grown = near.box.clone().expandByScalar(r);
+		const v = new Vector3();
+		tests.push((o) => {
+			if (typeof o.getWorldPosition !== 'function' || related(o, self)) return false;
+			const wb = by === 'origin' ? null : worldBox(o);
+			if (!wb) return near.box.distanceToPoint(o.getWorldPosition(v)) <= r;
+			return by === 'touches' ? boxGap(wb, near.box) <= r : grown.containsBox(wb);
+		});
+	} else if (near && Array.isArray(near.position) && near.position.length === 3 && Number.isFinite(near.radius)) {
 		const [x, y, z] = near.position.map(Number);
 		const r2 = Number(near.radius) ** 2;
 		const v = new Vector3();
@@ -82,6 +96,36 @@ export function sceneFilter(filter) {
 		});
 	}
 	return tests.length ? (o) => tests.every((t) => t(o)) : null;
+}
+
+/** the object itself, one of its parts or one of its parents @param {any} o @param {any} self */
+function related(o, self) {
+	if (!self) return false;
+	for (let p = o; p; p = p.parent) if (p === self) return true;
+	for (let p = self.parent; p; p = p.parent) if (p === o) return true;
+	return false;
+}
+
+/** the shortest distance between two boxes (0 = they touch or overlap) @param {Box3} a @param {Box3} b */
+export function boxGap(a, b) {
+	const d = (/** @type {'x' | 'y' | 'z'} */ k) => Math.max(0, a.min[k] - b.max[k], b.min[k] - a.max[k]);
+	return Math.hypot(d('x'), d('y'), d('z'));
+}
+
+/**
+ * 110 (110-data-eyes-2): with near {object}, each listed row's `gap` = metres between its world box and the
+ * object's (0 = touching or overlapping; a thing that draws nothing is measured from its origin). Null otherwise.
+ * @param {any} filter @returns {((o: any) => number) | null}
+ */
+export function nearGap(filter) {
+	const near = filter?.near;
+	if (!near || !(near.box instanceof Box3)) return null;
+	const v = new Vector3();
+	return (o) => {
+		const wb = worldBox(o);
+		const g = wb ? boxGap(wb, near.box) : near.box.distanceToPoint(o.getWorldPosition(v));
+		return Math.round(g * 1000) / 1000;
+	};
 }
 
 /** 85b R7: list_scene paging — a cursor is where the next page starts, among the matching objects. */

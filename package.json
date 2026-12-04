@@ -1,6 +1,6 @@
 {
 	"name": "theprototype.app",
-	"version": "1.89.2",
+	"version": "1.92.0",
 	"license": "MIT",
 	"repository": {
 		"type": "git",
@@ -11,7 +11,7 @@
 		"dev": "vite dev",
 		"certs": "node scripts/gen-certs.cjs",
 		"build": "vite build",
-		"postbuild": "node scripts/csp-headers.cjs && node scripts/export-manifest.cjs",
+		"postbuild": "node scripts/csp-headers.cjs && node scripts/export-manifest.cjs && node scripts/check-browser-floor.cjs && node scripts/check-prerender-toasts.cjs",
 		"check:export": "node scripts/check-export.cjs",
 		"catalog:agent": "node scripts/agent-tool-catalog.cjs",
 		"preview": "vite preview",
@@ -25,6 +25,10 @@
 		"sync-llms": "node scripts/sync-llms.cjs",
 		"test:unit": "vitest run",
 		"check:emoji": "node scripts/check-emoji.cjs",
+		"check:browser-floor": "node scripts/check-browser-floor.cjs",
+		"check:e2e": "node scripts/check-e2e.cjs",
+		"check:prerender-toasts": "node scripts/check-prerender-toasts.cjs",
+		"gen:settings-index": "node scripts/gen-settings-index.cjs",
 		"check:loaders": "node scripts/check-loaders.cjs",
 		"check:storage": "node scripts/check-storage.cjs",
 		"check:tokens": "node scripts/check-tokens.cjs",

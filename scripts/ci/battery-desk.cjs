@@ -83,12 +83,12 @@ const ROOT = path.resolve(__dirname, '..', '..');
 const STATE = process.env.BATTERY_STATE || path.join(process.env.XDG_STATE_HOME || path.join(os.homedir(), '.local', 'state'), 'theprototype', 'battery');
 
 /**
- * @typedef {import('./battery.cjs').Battery & { modules?: Record<string, number>, desk?: { 'prod-host'?: string[], 'peer-self'?: string[], gpu?: string[], software?: string[], local?: string[], built?: string[], 'built-serve'?: string[] },
+ * @typedef {Omit<import('./battery.cjs').Battery, 'desk'> & { modules?: Record<string, number>, desk?: { 'prod-host'?: string[], 'peer-self'?: string[], gpu?: string[], software?: string[], local?: string[], built?: string[], 'built-serve'?: string[], 'built-also'?: string[], production?: string[], compat?: Record<string, Record<string, string|boolean>>, evidence?: Record<string, Record<string, string>> },
  *   exclude?: Record<string, string[]> }} DeskBattery
- * @typedef {{ rc: number|null, secs: number, pass: number, fail: number, last: string, fps: string[], skip?: string, skipSaid?: string }} Attempt
+ * @typedef {{ rc: number|null, secs: number, pass: number, fail: number, last: string, fps: string[], skip?: string, skipSaid?: string, tiers?: string[], notRun?: { what: string, tier: string }[], notRunRed?: { what: string, tier: string }[] }} Attempt
  * @typedef {{ name: string, status: 'pass'|'flaky'|'red'|'gone'|'host-skip'|'skip', first: Attempt, retry?: Attempt, fps: string[], builtSkip?: string }} DeskResult
  * @typedef {{ suite: string, why: string, only?: string[] }} HostSkip
- * @typedef {{ name: string, root: string, commit: string, sha?: string|null, dirty?: boolean, tree?: string, desk?: string, slot: string, started: string, secs: number, results: DeskResult[], hostSkip?: { platform: string, suites: HostSkip[] }, builtLeft?: string[] }} DeskRun
+ * @typedef {{ name: string, root: string, commit: string, sha?: string|null, dirty?: boolean, tree?: string, desk?: string, slot: string, started: string, secs: number, results: DeskResult[], hostSkip?: { platform: string, suites: HostSkip[] }, builtLeft?: string[], compatLeft?: string[], sectionsNotRun?: number, pass?: string }} DeskRun
  * `commit` is for reading (git describe, or BATTERY_COMMIT); `sha` + `dirty` + `tree` are what runs are merged by (runKey)
  * @typedef {{ tag: string, commit: string, sha?: string|null, dirty?: boolean, tree?: string|null, desks?: string[], made: string, runs: string[], suites: Record<string, { status: string, fps: string[] }> }} Baseline
  */
@@ -295,7 +295,7 @@ function half(b, half, of, subset) {
 	const entries = subset ? deskEntries(b).filter(([n]) => subset.includes(n)) : deskEntries(b);
 	// the desk runs every suite the same way: `optional` is a GitHub-runner property, so it is not a set here — and
 	// neither is `ci.optionalTags` (a desk.gpu suite is GPU-only on GitHub, and gates here where the GPU is real)
-	const shards = assign({ ...b, skip: {}, optional: {}, ci: { ...b.ci, optionalTags: {} }, suites: Object.fromEntries(entries) }, of);
+	const shards = assign(/** @type {any} */ ({ ...b, skip: {}, optional: {}, ci: { ...b.ci, optionalTags: {} }, suites: Object.fromEntries(entries) }), of);
 	if (!(i >= 0 && i < of)) throw new Error(`--half ${half}: there are ${of} halves (A..${String.fromCharCode(64 + of)})`);
 	return shards[i].suites;
 }
@@ -329,6 +329,123 @@ async function reachable(url) {
  */
 let running = null;
 
+/** @type {{ urls: Record<string, string>, dirOf: (tag: string) => string, previous: string } | null} set by run --compat */
+let compatServed = null;
+/** @type {Record<string, Record<string, string>>|null} the EVIDENCE_* flags of a `run --evidence` pass, per suite */
+let evidenceFlags = null;
+
+/**
+ * desk.evidence as a pass (claude:9 S2 on #814): each entry's tag-valued keys become the old builds to serve (the
+ * compat machinery), its EVIDENCE_* keys the flags its rows read; `row` / `tag` are words. Pure.
+ * @param {DeskBattery} b @returns {{ spec: Record<string, Record<string, string>>, flags: Record<string, Record<string, string>> }}
+ */
+function evidencePlan(b) {
+	/** @type {Record<string, Record<string, string>>} */ const spec = {};
+	/** @type {Record<string, Record<string, string>>} */ const flags = {};
+	for (const [n, e] of Object.entries(b.desk?.evidence ?? {})) {
+		spec[n] = Object.fromEntries(Object.entries(e).filter(([k, v]) => k !== 'row' && k !== 'tag' && /^(?:v\d+\.\d+\.\d+|previous)(?::dir)?$/.test(String(v))));
+		flags[n] = Object.fromEntries(Object.entries(e).filter(([k]) => /^EVIDENCE_/.test(k)));
+	}
+	return { spec, flags };
+}
+
+/**
+ * THE COMPAT PASS's env for one suite (claude:9 ruling B on #771): desk.compat maps a suite to { VAR: spec } where spec
+ * is `previous` (the newest tag before the tree: BATTERY_PREVIOUS_RELEASE or `git describe`) or `previous:dir` (that
+ * build's directory instead of its URL). `also: true` = the suite runs in the dev pass too (only a section needs the
+ * old build). Builds live in COMPAT_BUILDS_DIR/<tag>/build (default $MAC_DESK_CACHE/release, the cache
+ * scripts/ci/mac-desk/built.sh --release-only fills; each host sets its own). Pure.
+ * @param {DeskBattery} b @param {string} name @param {Record<string, string>} urls tag -> served URL @param {(tag: string) => string} dirOf @param {string} previous
+ * @returns {Record<string, string>}
+ */
+function compatEnv(b, name, urls, dirOf, previous) {
+	/** @type {Record<string, string>} */
+	const env = {};
+	for (const [k, spec] of Object.entries(b.desk?.compat?.[name] ?? {})) {
+		if (k === 'also') continue;
+		const [ref, form] = String(spec).split(':');
+		const tag = ref === 'previous' ? previous : ref;
+		env[k] = form === 'dir' ? dirOf(tag) : urls[tag];
+	}
+	return env;
+}
+
+/** the tags a compat pass serves for these suites @param {DeskBattery} b @param {string[]} names @param {string} previous */
+function compatTags(b, names, previous) {
+	const tags = names.flatMap((n) => Object.entries(b.desk?.compat?.[n] ?? {}).filter(([k]) => k !== 'also').map(([, spec]) => String(spec).split(':')[0]));
+	return [...new Set(tags.map((t) => (t === 'previous' ? previous : t)))];
+}
+
+/**
+ * run --compat: serve every old build the picked suites name (scripts/serve-build.cjs, one port each from
+ * BATTERY_COMPAT_PORT, default 7680, on BATTERY_COMPAT_HOST, default localhost) and set compatServed + BATTERY_TIER.
+ * A build that is not in COMPAT_BUILDS_DIR refuses the pass (exit 2, it names the tag and how to make it): the pass
+ * never runs a compat suite without its old side. The servers stop with this process.
+ * @param {DeskBattery} b @param {string[]} names @param {string} root
+ */
+async function serveCompat(b, names, root) {
+	process.env.BATTERY_TIER = 'compat';
+	const previous = process.env.BATTERY_PREVIOUS_RELEASE || previousRelease(root);
+	const dirRoot = process.env.COMPAT_BUILDS_DIR || path.join(process.env.MAC_DESK_CACHE || path.join(require('os').homedir(), '.cache', 'theprototype', 'mac-desk'), 'release');
+	const dirOf = (/** @type {string} */ tag) => path.join(dirRoot, tag, 'build');
+	const tags = compatTags(b, names, previous);
+	const gone = tags.filter((t) => !fs.existsSync(path.join(dirOf(t), 'index.html')));
+	if (gone.length)
+		throw new Error(`--compat: FIXTURE MISSING old build(s) ${gone.map((t) => dirOf(t)).join(' ')}: build each with scripts/ci/mac-desk/built.sh <tree> <port> --release-only --release-tag <tag> -- true (or point COMPAT_BUILDS_DIR at this host's cache)`);
+	const host = process.env.BATTERY_COMPAT_HOST || 'localhost';
+	let port = Number(process.env.BATTERY_COMPAT_PORT || 7680);
+	/** @type {Record<string, string>} */
+	const urls = {};
+	for (const tag of tags) {
+		const p = port++;
+		const kid = spawn('node', [path.join(root, 'scripts', 'serve-build.cjs'), '--port', String(p), '--dir', dirOf(tag)], { cwd: root, stdio: 'ignore', detached: true });
+		process.on('exit', () => {
+			try {
+				process.kill(-(kid.pid || 0), 'SIGTERM');
+			} catch {}
+		});
+		urls[tag] = `https://${host}:${p}/`;
+		const until = Date.now() + 30000;
+		while (!(await reachable(`https://localhost:${p}/`)) && Date.now() < until) await new Promise((r) => setTimeout(r, 300));
+		console.log(`[battery] compat: ${tag} from ${dirOf(tag)} on ${urls[tag]}`);
+	}
+	compatServed = { urls, dirOf, previous };
+}
+
+/** the newest release before the tree: its last tag, or the one before when the tree IS a tag @param {string} root */
+function previousRelease(root) {
+	const git = (/** @type {string[]} */ a) => require('child_process').execFileSync('git', ['-C', root, ...a], { encoding: 'utf8' }).trim();
+	try {
+		const exact = (() => {
+			try {
+				return git(['describe', '--tags', '--exact-match', 'HEAD']);
+			} catch {
+				return '';
+			}
+		})();
+		return git(['describe', '--tags', '--abbrev=0', exact ? 'HEAD^' : 'HEAD']);
+	} catch {
+		throw new Error('--compat: no git here to find the previous release; set BATTERY_PREVIOUS_RELEASE=vX.Y.Z');
+	}
+}
+
+/**
+ * The tiers one attempt runs in (mac-skip-is-red-sweep-2, claude:9 ruling 1 Dec): E2E_TIER for h.sectionNotRun, which
+ * prints `SECTION NOT RUN` for a section of ANOTHER tier and goes red (rc 2) for a section of this one. BATTERY_TIER is
+ * the pass (`built` under --built-only, `compat` under --compat, `production` for the post-deploy checks); `gpu` is a
+ * desk.gpu suite on a GPU slot; `deck-local` is a desk.local suite on a Deck's own slot. Pure.
+ * @param {DeskBattery} b @param {string} name @param {NodeJS.ProcessEnv} env @param {string} [home]
+ * @returns {string[]}
+ */
+function runTiersOf(b, name, env, home = require('os').homedir()) {
+	const out = (env.BATTERY_TIER || '').split(',').filter(Boolean);
+	// S5 (claude:9 on #814): no pass tier = the dev-server pass, the tier of a section only a dev server can make
+	if (!out.length) out.push('dev');
+	if (b.desk?.gpu?.includes(name) && env.PW_GPU_ALL !== '0') out.push('gpu');
+	if (b.desk?.local?.includes(name) && !env.E2E_PC && !env.E2E_REMOTE && /^\/home\/deck\b/.test(home)) out.push('deck-local');
+	return [...new Set(out)];
+}
+
 /**
  * One suite, the way battery.sh ran it: node in the tree, the caller's environment, the per-suite
  * cases the list names (desk.prod-host: APP_URL on the production hostname, which /etc/hosts maps
@@ -351,8 +468,15 @@ function attempt(b, name, root, logFile) {
 	} else if (b.desk?.['prod-host']?.includes(name)) env.APP_URL = (env.APP_URL || '').replace('localhost', 'theprototype.app');
 	else if (b.desk?.['peer-self']?.includes(name)) env.PEER_CONFIG = env.PEER_CONFIG_SELF || '';
 	if (b.desk?.software?.includes(name)) env.PW_GPU_ALL = '0';
+	// the compat pass: the old builds it serves (COMPAT_SERVED, set by run --compat) on the env names desk.compat gives
+	if (compatServed) Object.assign(env, compatEnv(evidenceFlags ? { ...b, desk: { ...b.desk, compat: evidencePlan(b).spec } } : b, name, compatServed.urls, compatServed.dirOf, compatServed.previous));
+	if (evidenceFlags?.[name]) Object.assign(env, evidenceFlags[name]);
+	// MOD:x U2 reads fakeXR.cjs from core: the tree under test is core (it was a /home/deck path, #771 table row 17)
+	if (name.startsWith('MOD:')) env.CORE_DIR ||= root;
 	// desk.built-serve: the suite serves build/ itself on APP_URL's port, so it gets a port of its own
 	if (b.desk?.['built-serve']?.includes(name) && process.env.BATTERY_SERVE_PORT) env.APP_URL = servePortUrl(env.APP_URL || 'https://localhost/', process.env.BATTERY_SERVE_PORT);
+	const tiers = runTiersOf(b, name, env);
+	env.E2E_TIER = tiers.join(',');
 	const fd = fs.openSync(logFile, 'w');
 	const t0 = Date.now();
 	return new Promise((resolve) => {
@@ -376,7 +500,7 @@ function attempt(b, name, root, logFile) {
 			const skip = skipOf(b, name, text, { rc, ...c });
 			// the suite's own words beside the reason: inside the built-app pass `needs a built app` says nothing (builtSkipsRed)
 			const said = skip ? skipSaid(text) : undefined;
-			resolve({ rc, secs: Math.round((Date.now() - t0) / 1000), ...c, fps: fingerprints(name, text, rc), ...(skip ? { skip } : {}), ...(said && said !== skip ? { skipSaid: said } : {}) });
+			resolve({ rc, secs: Math.round((Date.now() - t0) / 1000), ...c, ...(tiers.length ? { tiers } : {}), fps: fingerprints(name, text, rc), ...(skip ? { skip } : {}), ...(said && said !== skip ? { skipSaid: said } : {}) });
 		};
 		child.on('exit', done);
 		child.on('error', () => done(127));
@@ -385,7 +509,7 @@ function attempt(b, name, root, logFile) {
 
 /** battery.sh's summary line, so the integrators' greps and `battery.cjs refresh --summary` still read it @param {string} name @param {Attempt} a */
 function line(name, a) {
-	return `${name} rc=${a.rc} pass~${a.pass} fail~${a.fail} ${a.secs}s :: ${a.skip ? `SKIP (${a.skip})` : a.last.slice(0, 140)}`;
+	return `${name} rc=${a.rc} pass~${a.pass} fail~${a.fail}${a.notRun?.length ? ` sections-not-run~${a.notRun.length}` : ''} ${a.secs}s :: ${a.skip ? `SKIP (${a.skip})` : a.last.slice(0, 140)}`;
 }
 
 /** APP_URL with its port replaced (desk.built-serve) @param {string} url @param {string} port */
@@ -488,16 +612,16 @@ function opt(argv, flag) {
  * the selection's order; `names` never holds one of them.
  * @param {DeskBattery} b @param {string[]} argv @param {((subset?: string[]) => string[])|null} split
  * @param {{ list?: Record<string, HostSkip[]>|null, platform?: string }} [host] the skip file and platform (default: read them)
- * @returns {{ names: string[], sel: any, skipped: HostSkip[], platform: string, leftBuilt: string[] }}
+ * @returns {{ names: string[], sel: any, skipped: HostSkip[], platform: string, leftBuilt: string[], leftCompat: string[] }}
  */
 function pickSuites(b, argv, split, host = {}) {
 	const platform = host.platform ?? hostPlatform();
 	const entries = hostSkips(b, host.list !== undefined ? host.list : loadHostSkip(argv), platform);
 	const { names: picked, sel } = pickAll(b, argv, split);
-	const { names: all, leftBuilt } = builtPick(b, argv, picked);
-	if (argv.includes('--no-host-skip') || !entries.length) return { names: all, sel, skipped: [], platform, leftBuilt };
+	const { names: all, leftBuilt, leftCompat = [] } = builtPick(b, argv, picked);
+	if (argv.includes('--no-host-skip') || !entries.length) return { names: all, sel, skipped: [], platform, leftBuilt, leftCompat };
 	const why = new Map(entries.map((e) => [e.suite, e]));
-	return { names: all.filter((n) => !why.has(n)), sel, skipped: /** @type {HostSkip[]} */ (all.filter((n) => why.has(n)).map((n) => why.get(n))), platform, leftBuilt };
+	return { names: all.filter((n) => !why.has(n)), sel, skipped: /** @type {HostSkip[]} */ (all.filter((n) => why.has(n)).map((n) => why.get(n))), platform, leftBuilt, leftCompat };
 }
 
 /**
@@ -506,24 +630,119 @@ function pickSuites(b, argv, split, host = {}) {
  * server they are red or only SKIP. A desk that serves one runs them apart from the dev-server workers:
  * `--no-built` leaves them out of this run (and says so: `built: N suites left to the built pass ...`), and
  * `--built-only` runs only them, with APP_URL on the built server, in a tree that has build/ and .svelte-kit/output
- * (scripts/ci/mac-desk/built.sh does both). Neither flag: the desk runs them where it always did. Pure.
- * @param {DeskBattery} b @param {string[]} argv @param {string[]} names @returns {{ names: string[], leftBuilt: string[] }}
+ * (scripts/ci/mac-desk/built.sh does both). Neither flag = --no-built (claude:9 ruling A on #771, 1 Dec): a desk run
+ * never runs a desk.built suite on a dev server, where it could only skip or go red for the server's sake.
+ * THE COMPAT PASS (mac-skip-is-red-sweep-2, ruling B): `desk.compat` maps a suite to the old builds it needs
+ * ({ OLD_APP_URL: 'previous' | 'vX.Y.Z' }); `--compat` runs only those (compatPlan serves the builds and sets the env),
+ * and every other run leaves them out and says so (`compat: N suites left to the compat pass ...`). Pure.
+ * @param {DeskBattery} b @param {string[]} argv @param {string[]} names @returns {{ names: string[], leftBuilt: string[], leftCompat?: string[] }}
  */
 function builtPick(b, argv, names) {
 	const only = argv.includes('--built-only');
 	const none = argv.includes('--no-built');
-	if (!only && !none) return { names, leftBuilt: [] };
+	const compat = argv.includes('--compat');
 	if (only && none) throw new Error('--built-only and --no-built: one run is either the built-app pass or the rest, not both');
+	if (compat && (only || none)) throw new Error('--compat and --built-only / --no-built: one run is one pass');
+	// S2 (claude:9 on #814): the production proof is a pass of its own: only desk.production, against the live site, E2E_TIER=production
+	const prod = argv.includes('--production');
+	if (prod && (only || none || compat)) throw new Error('--production and --built-only / --no-built / --compat: one run is one pass');
+	if (prod) return { names: names.filter((n) => (b.desk?.production ?? []).includes(n)), leftBuilt: [] };
+	// S2: the evidence rows (desk.evidence), by hand at each minor int: `battery-desk.cjs evidence` = run --evidence
+	const ev = argv.includes('--evidence');
+	if (ev && (only || none || compat || prod)) throw new Error('--evidence and another pass flag: one run is one pass');
+	if (ev) return { names: names.filter((n) => Object.hasOwn(b.desk?.evidence ?? {}, n)), leftBuilt: [] };
 	const known = new Set(deskEntries(b).map(([n]) => n));
 	// desk.built-serve (stale-deploy-swap) needs the build too, and serves it itself on a port of its own
 	const built = new Set([...(b.desk?.built ?? []), ...(b.desk?.['built-serve'] ?? [])]);
-	const stale = [...built].filter((n) => !known.has(n));
-	if (stale.length) throw new Error(`battery.json desk.built / desk.built-serve: not a desk suite, remove: ${stale.join(' ')}`);
+	const old = new Set(Object.keys(b.desk?.compat ?? {}));
+	const stale = [...built, ...old, ...(b.desk?.['built-also'] ?? [])].filter((n) => !known.has(n));
+	if (stale.length) throw new Error(`battery.json desk.built / desk.built-serve / desk.built-also / desk.compat: not a desk suite, remove: ${stale.join(' ')}`);
+	const both = [...built].filter((n) => old.has(n));
+	if (both.length) throw new Error(`battery.json: ${both.join(' ')} in desk.built AND desk.compat: one pass each`);
 	const serves = names.filter((n) => (b.desk?.['built-serve'] ?? []).includes(n));
 	if (only && serves.length && !process.env.BATTERY_SERVE_PORT)
 		throw new Error(`--built-only: ${serves.join(' ')} serves the build itself on APP_URL's port; set BATTERY_SERVE_PORT to a free port of its own (scripts/ci/mac-desk/built.sh sets <port>+2)`);
-	if (only) return { names: names.filter((n) => built.has(n)), leftBuilt: [] };
-	return { names: names.filter((n) => !built.has(n)), leftBuilt: names.filter((n) => built.has(n)) };
+	if (only) return { names: names.filter((n) => built.has(n) || (b.desk?.['built-also'] ?? []).includes(n)), leftBuilt: [] };
+	if (compat) return { names: names.filter((n) => old.has(n)), leftBuilt: [] };
+	// desk['built-also'] / desk.compat[x].also: only a section needs the build or the old build, so the suite runs in the
+	// dev pass too (its section prints SECTION NOT RUN there and runs in the pass of its tier)
+	const builtAlso = new Set(b.desk?.['built-also'] ?? []);
+	const compatOnly = new Set([...old].filter((n) => !b.desk?.compat?.[n]?.also));
+	const leftCompat = names.filter((n) => old.has(n));
+	return { names: names.filter((n) => !built.has(n) && !compatOnly.has(n)), leftBuilt: names.filter((n) => built.has(n) || builtAlso.has(n)), ...(leftCompat.length ? { leftCompat } : {}) };
+}
+
+/**
+ * Every section a run left to another tier (h.sectionNotRun), from the attempt that settled each suite: the battery
+ * record's `sections not run: N` and the input of `sections` (every section ran in at least one tier). Pure.
+ * @param {DeskResult[]} results @returns {{ suite: string, what: string, tier: string }[]}
+ */
+function notRunOf(results) {
+	return results.flatMap((r) => ((r.retry ?? r.first)?.notRun ?? []).map((x) => ({ suite: r.name, ...x })));
+}
+
+/**
+ * THE INT'S GATE LINE (claude:9 ruling 1 Dec): every section a run left to another tier must have RUN in a run of
+ * that tier: an attempt of the same suite whose tiers include it, that neither left the section again nor went red on
+ * it (`FAIL SECTION NOT RUN ... this run IS <tier>`). Pure: `runs` are the <name>.json records of every pass of the int.
+ * @param {DeskRun[]} runs @returns {{ line: string, missing: { suite: string, what: string, tier: string }[] }}
+ */
+function sectionsRan(runs) {
+	const attempts = runs.flatMap((r) => r.results.flatMap((x) => [x.first, x.retry].filter(Boolean).map((a) => ({ suite: x.name, a: /** @type {Attempt} */ (a) }))));
+	const owed = new Map();
+	for (const s of notRunOf(runs.flatMap((r) => r.results))) owed.set(`${s.suite}\t${s.tier}\t${s.what}`, s);
+	const missing = [...owed.values()].filter((s) => !attempts.some(({ suite, a }) =>
+		suite === s.suite && (a.tiers ?? []).includes(s.tier) && a.rc !== null && ![...(a.notRun ?? []), ...(a.notRunRed ?? [])].some((x) => x.what === s.what)));
+	const line = missing.length
+		? `sections: ${missing.length} of ${owed.size} did NOT run in any tier: ${missing.map((s) => `${s.suite}: ${s.what} (runs in ${s.tier})`).join('; ')}`
+		: `sections: every section ran in at least one tier (${owed.size} left to another tier, each ran there)`;
+	return { line, missing };
+}
+
+/** the pass a run is (S1 closing gate): `built` (--built-only), `compat` (--compat), `production` (--production), else `dev` @param {string[]} argv */
+function passOf(argv) {
+	return argv.includes('--built-only') ? 'built' : argv.includes('--compat') ? 'compat' : argv.includes('--production') ? 'production' : argv.includes('--evidence') ? 'evidence' : 'dev';
+}
+
+/**
+ * THE CLOSING GATE (claude:9 S1 on #814, 2 Dec): a not-run section is rc 0 + `sections not run: N` in a pass that is
+ * not its tier, which is only acceptable because THIS gate always runs: every `run` / `queue` summary computes it over
+ * the release's runs (every record of the same commit in its --out dir) and BATTERY-DONE carries its line.
+ *  - every owed section ran in a run of its tier: `sections: all ran in a tier` (green);
+ *  - a section is owed to a pass that has not run into this --out yet (built / compat that a record left to it, or the
+ *    production proof after deploy): `sections: OPEN ...`, not red here; the closing pass (the one that pays it) is;
+ *  - a section owed to a tier no pending pass pays (gpu, deck-local, or a built / compat / production pass that ran
+ *    and did not run it): RED, the pass exits 1. A suite line `ALL PASS; sections not run: N` is never quoted as green
+ *    without this line. Pure.
+ * @param {DeskRun[]} runs @returns {{ line: string, red: boolean, open: boolean }}
+ */
+function sectionsGate(runs) {
+	const { missing } = sectionsRan(runs);
+	const owed = notRunOf(runs.flatMap((r) => r.results)).length;
+	if (!missing.length) return { line: `sections: all ran in a tier (${owed} left to another tier, each ran there; ${runs.length} run(s))`, red: false, open: false };
+	const passes = new Set(runs.map((r) => r.pass ?? 'dev'));
+	const due = new Set(['production']);
+	for (const r of runs) {
+		if (r.builtLeft?.length) due.add('built');
+		if (r.compatLeft?.length) due.add('compat');
+	}
+	const pending = [...due].filter((t) => !passes.has(t));
+	const waits = missing.filter((s) => pending.includes(s.tier));
+	const reds = missing.filter((s) => !pending.includes(s.tier));
+	const list = (/** @type {typeof missing} */ l) => l.map((s) => `${s.suite}: ${s.what} (runs in ${s.tier})`).join('; ');
+	if (reds.length) return { line: `sections: RED, ${reds.length} ran in NO tier: ${list(reds)}${waits.length ? `; ${waits.length} more owed to the ${[...new Set(waits.map((s) => s.tier))].join(' / ')} pass` : ''}`, red: true, open: false };
+	return { line: `sections: OPEN, ${waits.length} owed to the ${[...new Set(waits.map((s) => s.tier))].join(' / ')} pass, not run into this --out yet (the pass that pays them closes the gate): ${list(waits)}`, red: false, open: true };
+}
+
+/** the release's runs a summary's gate reads: every record in `out` of the same commit (and tree sha when both have one) @param {string} out @param {DeskRun} rec */
+function gateRuns(out, rec) {
+	const others = fs.existsSync(out) ? readRuns([out]).filter((r) => r.name !== rec.name && r.commit === rec.commit && (!r.sha || !rec.sha || r.sha === rec.sha)) : [];
+	return [...others, rec];
+}
+
+/** the one line a run prints for the suites it leaves to the compat pass @param {string[]} names */
+function compatLine(names) {
+	return `compat: ${names.length} suites left to the compat pass (run --compat): ${names.join(' ')}`;
 }
 
 /** the one line a --no-built run and its summary print @param {string[]} names */
@@ -571,8 +790,18 @@ async function run(argv) {
 	const of = Number(opt(argv, '--of') || 2);
 	const h = opt(argv, '--half');
 	const tier = opt(argv, '--tier');
-	const { names, sel, skipped, platform, leftBuilt } = pickSuites(b, argv, h ? (subset) => half(b, h, of, subset) : null);
+	const { names, sel, skipped, platform, leftBuilt, leftCompat } = pickSuites(b, argv, h ? (subset) => half(b, h, of, subset) : null);
 	if (argv.includes('--dry-run')) return dryRun('run', names, skipped, platform, leftBuilt);
+	// the pass is the run's tier (h.sectionNotRun): a section of THIS tier that cannot run is red here, rc 2
+	if (argv.includes('--built-only')) process.env.BATTERY_TIER = 'built';
+	if (argv.includes('--production')) process.env.BATTERY_TIER = 'production';
+	if (argv.includes('--compat')) await serveCompat(b, names, root);
+	if (argv.includes('--evidence')) {
+		const { spec, flags } = evidencePlan(b);
+		await serveCompat({ ...b, desk: { ...b.desk, compat: spec } }, names, root);
+		process.env.BATTERY_TIER = 'evidence';
+		evidenceFlags = flags;
+	}
 	const name = opt(argv, '--name') || `${tier ? `t${tier}` : h ? 'half' : 'run'}${h ? h.toUpperCase() : ''}`;
 	const out = path.resolve(opt(argv, '--out') || process.env.BATTERY_OUT || path.join(root, 'test-results', 'battery'));
 	if (sel) {
@@ -600,6 +829,7 @@ async function run(argv) {
 	const results = new Map();
 	for (const l of hostLines(platform, skipped)) say(l);
 	if (leftBuilt.length) say(builtLine(leftBuilt));
+	if (leftCompat.length) say(compatLine(leftCompat));
 	// the dev server's first SSR + client graph is the slow load; one warm-up so the first suite does not pay it
 	if (url) await reachable(url);
 	for (const n of names) {
@@ -640,7 +870,7 @@ async function run(argv) {
 	// a host-skipped suite never ran: a row in <name>.json, none in the outcome log (it is no evidence of flakiness)
 	for (const s of skipped) results.set(s.suite, hostSkipResult(s, platform));
 	/** @type {DeskRun} */
-	const rec = { name, root, commit, sha, dirty, tree, desk, slot, started, secs: Math.round((Date.now() - t0) / 1000), results: [...results.values()], ...(skipped.length ? { hostSkip: { platform, suites: skipped } } : {}), ...(leftBuilt.length ? { builtLeft: leftBuilt } : {}) };
+	const rec = { name, root, commit, sha, dirty, tree, desk, slot, started, secs: Math.round((Date.now() - t0) / 1000), results: [...results.values()], ...(skipped.length ? { hostSkip: { platform, suites: skipped } } : {}), ...(leftBuilt.length ? { builtLeft: leftBuilt } : {}), ...(leftCompat.length ? { compatLeft: leftCompat } : {}), sectionsNotRun: notRunOf([...results.values()]).length, pass: passOf(argv) };
 	fs.writeFileSync(path.join(out, `${name}.json`), JSON.stringify(rec, null, 1));
 	const all = [...results.values()];
 	const n = (/** @type {string} */ s) => all.filter((r) => r.status === s).length;
@@ -653,14 +883,18 @@ async function run(argv) {
 	const hs = `${skipped.length - nOnly ? `, ${skipped.length - nOnly} host-skip` : ''}${nOnly ? `, ${nOnly} host-only` : ''}`;
 	const skips = all.filter((r) => r.status === 'skip');
 	const sk = skips.length ? `, ${skips.length} skip (${skips.map((r) => r.name).join(' ')})` : '';
-	const summary = `BATTERY-DONE ${name} @${commit} ${slot}: ${all.length} suites, ${n('pass')} green, ${n('flaky')} flaky, ${redNames.length} red${redNames.length ? ` (${redNames.join(' ')})` : ''}, ${n('gone')} gone${hs}${sk}, ${Math.round(rec.secs / 60)} min${vs} -> ${path.join(out, name + '.json')}`;
+	const snr = notRunOf(all).length;
+	const gate = sectionsGate(gateRuns(out, rec));
+	const summary = `BATTERY-DONE ${name} @${commit} ${slot}: ${all.length} suites, ${n('pass')} green, ${n('flaky')} flaky, ${redNames.length} red${redNames.length ? ` (${redNames.join(' ')})` : ''}, ${n('gone')} gone${hs}${sk}${snr ? `, sections not run: ${snr}` : ''}, ${Math.round(rec.secs / 60)} min${vs} -> ${path.join(out, name + '.json')} · ${gate.line}`;
 	for (const l of hostLines(platform, skipped)) say(l);
 	if (leftBuilt.length) say(builtLine(leftBuilt));
+	if (leftCompat.length) say(compatLine(leftCompat));
 	if (skips.length) say(skipLine(skips.map((r) => ({ name: r.name, why: skipWhy(r) }))));
 	if (builtSkips.length) say(builtSkipLine(builtSkips.map((r) => ({ name: r.name, why: r.builtSkip || 'skipped' }))));
+	say(gate.line);
 	say(summary);
 	fs.writeFileSync(path.join(out, `${name}.done`), summary + '\n');
-	process.exit(redNames.length ? 1 : 0);
+	process.exit(redNames.length || gate.red ? 1 : 0);
 }
 
 // ---------------------------------------------------------------- the queue
@@ -904,7 +1138,10 @@ async function queueCmd(argv) {
 	const firstPort = Number(opt(argv, '--port') || 5600);
 	const slotCmd = opt(argv, '--slot') ?? process.env.BATTERY_SLOT_CMD ?? DEFAULT_SLOT;
 	const tier = opt(argv, '--tier');
-	const { names: picked, sel, skipped, platform, leftBuilt } = pickSuites(b, argv, null);
+	if (argv.includes('--compat')) throw new Error('--compat is a run, not a queue: the old builds it serves answer on this machine only (run --compat)');
+	if (argv.includes('--built-only')) process.env.BATTERY_TIER = 'built';
+	if (argv.includes('--production')) throw new Error('--production is a run, not a queue: a handful of suites against the live site (run --production)');
+	const { names: picked, sel, skipped, platform, leftBuilt, leftCompat } = pickSuites(b, argv, null);
 	if (argv.includes('--dry-run')) return dryRun('queue', longestFirst(b, picked), skipped, platform, leftBuilt);
 	const name = opt(argv, '--name') || (tier ? `t${tier}` : 'queue');
 	const out = path.resolve(opt(argv, '--out') || process.env.BATTERY_OUT || path.join(root, 'test-results', 'battery'));
@@ -934,6 +1171,7 @@ async function queueCmd(argv) {
 	if (resuming) say(`[battery] resume: ${green.size} suite(s) already green on tree ${tree}`);
 	for (const l of hostLines(platform, skipped)) say(l);
 	if (leftBuilt.length) say(builtLine(leftBuilt));
+	if (leftCompat.length) say(compatLine(leftCompat));
 
 	// suites with no file here settle at once, as `run` does
 	const absent = picked.filter((n) => !n.startsWith('MOD:') && !fs.existsSync(path.join(root, 'tests', 'e2e', `${n}.test.cjs`)));
@@ -1110,7 +1348,7 @@ async function queueCmd(argv) {
 	const all = [...ran, ...skipped.map((s) => hostSkipResult(s, platform))];
 	const slotList = [...new Set(Object.values(slots))].join(',') || '-';
 	/** @type {DeskRun} */
-	const rec = { name, root, commit, sha, dirty, tree, desk, slot: `queue:${slotList}`, started, secs: Math.round((Date.now() - t0) / 1000), results: all, ...(skipped.length ? { hostSkip: { platform, suites: skipped } } : {}), ...(leftBuilt.length ? { builtLeft: leftBuilt } : {}) };
+	const rec = { name, root, commit, sha, dirty, tree, desk, slot: `queue:${slotList}`, started, secs: Math.round((Date.now() - t0) / 1000), results: all, ...(skipped.length ? { hostSkip: { platform, suites: skipped } } : {}), ...(leftBuilt.length ? { builtLeft: leftBuilt } : {}), ...(leftCompat.length ? { compatLeft: leftCompat } : {}), sectionsNotRun: notRunOf(all).length, pass: passOf(argv) };
 	if (!argv.includes('--keep-trees')) for (let i = 1; i <= nWorkers + ownWorkers; i++) fs.rmSync(workerTree(i), { recursive: true, force: true });
 	if (!complete) fs.writeFileSync(path.join(out, `${name}.partial`), JSON.stringify(rec, null, 1));
 	else {
@@ -1127,14 +1365,18 @@ async function queueCmd(argv) {
 	const hs = `${skipped.length - nOnly ? `, ${skipped.length - nOnly} host-skip` : ''}${nOnly ? `, ${nOnly} host-only` : ''}`;
 	const skips = all.filter((r) => r.status === 'skip');
 	const sk = skips.length ? `, ${skips.length} skip (${skips.map((r) => r.name).join(' ')})` : '';
-	const summary = `${head} ${name} @${commit} queue x${nWorkers} (${slotList}): ${all.length} suites, ${n('pass')} green, ${n('flaky')} flaky, ${reds.length} red${reds.length ? ` (${reds.join(' ')})` : ''}, ${n('gone')} gone${hs}${sk}, ${Math.round(rec.secs / 60)} min${vs} -> ${path.join(out, `${name}.${complete ? 'json' : 'partial'}`)}`;
+	const snr = rec.sectionsNotRun ?? 0;
+	const gate = sectionsGate(gateRuns(out, rec));
+	const summary = `${head} ${name} @${commit} queue x${nWorkers} (${slotList}): ${all.length} suites, ${n('pass')} green, ${n('flaky')} flaky, ${reds.length} red${reds.length ? ` (${reds.join(' ')})` : ''}, ${n('gone')} gone${hs}${sk}${snr ? `, sections not run: ${snr}` : ''}, ${Math.round(rec.secs / 60)} min${vs} -> ${path.join(out, `${name}.${complete ? 'json' : 'partial'}`)} · ${gate.line}`;
 	for (const l of hostLines(platform, skipped)) say(l);
 	if (leftBuilt.length) say(builtLine(leftBuilt));
+	if (leftCompat.length) say(compatLine(leftCompat));
 	if (skips.length) say(skipLine(skips.map((r) => ({ name: r.name, why: skipWhy(r) }))));
 	if (builtSkips.length) say(builtSkipLine(builtSkips.map((r) => ({ name: r.name, why: r.builtSkip || 'skipped' }))));
+	say(gate.line);
 	say(summary);
 	fs.writeFileSync(path.join(out, `${name}.done`), summary + '\n');
-	process.exit(!complete ? 2 : reds.length ? 1 : 0);
+	process.exit(!complete ? 2 : reds.length || gate.red ? 1 : 0);
 }
 
 /** One worker, on its slot: asks for a suite, runs it, sends the result and the log back. @param {string[]} argv */
@@ -1938,6 +2180,8 @@ if (require.main === module) {
 			process.exit(2);
 		};
 		if (cmd === 'run') run(argv).catch(refuse);
+		// S2: the desk.evidence rows, by hand at each MINOR int (no gate; the rows print EVIDENCE ONLY in every other run)
+		else if (cmd === 'evidence') run(['--evidence', '--name', 'evidence', ...argv]).catch(refuse);
 		else if (cmd === 'queue') queueCmd(argv).catch(refuse);
 		else if (cmd === 'queue-worker') queueWorker(argv);
 		else if (cmd === 'baseline' && argv[0] === 'save' && argv[1]) baselineSave(argv[1], argv.slice(2));
@@ -1947,6 +2191,15 @@ if (require.main === module) {
 		else if (cmd === 'map') mapCmd(argv);
 		else if (cmd === 'tiers') tiersCmd(argv);
 		else if (cmd === 'record') recordCmd(argv);
+		else if (cmd === 'sections') {
+			// node scripts/ci/battery-desk.cjs sections <out-dir|run.json>... : the int's gate line, exit 1 when a section ran nowhere
+			const files = argv.flatMap((d) => (d.endsWith('.json') ? [d] : fs.readdirSync(d).filter((f) => /^[^.]+\.json$/.test(f) && !f.includes('worker')).map((f) => path.join(d, f))));
+			const runs = files.map((f) => JSON.parse(fs.readFileSync(f, 'utf8'))).filter((r) => Array.isArray(r?.results));
+			// the closing check by hand: OPEN counts as red here (a pass that pays a section has not run)
+			const g = sectionsGate(runs);
+			console.log(g.line);
+			process.exit(g.red || g.open ? 1 : 0);
+		}
 		else if (cmd === 'coverage') {
 			const c = coverage(/** @type {DeskBattery} */ (load()), e2eFiles());
 			for (const n of c.unlisted) console.log(`unlisted: ${n} — add it to tests/e2e/battery.json suites, or to exclude with a reason`);
@@ -1970,4 +2223,4 @@ if (require.main === module) {
 	}
 }
 
-module.exports = { identityOf, ownChanges, runKey, oneTree, deskId, buildId, keyText, skipOf, statusOf, skipLine, builtSkipsRed, builtSkipLine, servePortUrl, builtPick, builtLine, attemptOk, makeQueue, longestFirst, treeId, linkTree, resumeFrom, normalise, fingerprints, classify, coverage, e2eFiles, deskEntries, half, pickSuites, hostSkips, hostSkipLine, hostLines, hostOnlyLine, buildMap, formatMap, parseMap, selectTiers, readCoverage, changeOf, lockChanges, suiteRequires, releaseCheck };
+module.exports = { evidencePlan, compatEnv, compatTags, runTiersOf, notRunOf, sectionsRan, sectionsGate, passOf, compatLine, identityOf, ownChanges, runKey, oneTree, deskId, buildId, keyText, skipOf, statusOf, skipLine, builtSkipsRed, builtSkipLine, servePortUrl, builtPick, builtLine, attemptOk, makeQueue, longestFirst, treeId, linkTree, resumeFrom, normalise, fingerprints, classify, coverage, e2eFiles, deskEntries, half, pickSuites, hostSkips, hostSkipLine, hostLines, hostOnlyLine, buildMap, formatMap, parseMap, selectTiers, readCoverage, changeOf, lockChanges, suiteRequires, releaseCheck };

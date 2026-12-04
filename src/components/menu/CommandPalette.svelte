@@ -7,6 +7,7 @@
 	// ↑/↓ move, Enter runs, Esc (or a click outside) closes. Built fresh on every open, so a
 	// shortcut rebound or a tool that is unavailable right now is always current.
 	import { minimalScroll } from '$lib/ui/minimalScroll.js';
+	import { keyLabel, keyHint } from '$lib/keyLabel.js'; // mac-shortcut-labels: Cmd / Option on a Mac
 	import { tick } from 'svelte';
 	import { autofocusOk } from '$lib/inputDevice';
 	import { commandPaletteOpen } from '../../stores/appStore';
@@ -112,7 +113,7 @@
 						<span class="cp-label">{cmd.label}</span>
 						{#if cmd.detail}<span class="cp-detail">{cmd.detail}</span>{/if}
 					</span>
-					{#if cmd.keys}<span class="cp-keys">{cmd.keys}</span>{/if}
+					{#if cmd.keys}<span class="cp-keys" {@attach keyHint(keyLabel(cmd.keys))}></span>{/if}
 				</button>
 			{:else}
 				<div class="cp-empty">Nothing matches “{query}”.</div>

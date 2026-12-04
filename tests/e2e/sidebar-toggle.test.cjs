@@ -51,8 +51,11 @@ h.run(async () => {
 	await A.page.evaluate(() => window.__tp.test.v1.closeMenu.set(false));
 	await A.page.waitForTimeout(400);
 
-	// Configure Scene: click opens, click again closes
-	await A.page.getByText('Configure Scene', { exact: true }).click();
+	// Configure Scene: click opens, click again closes. The sidebar ROW is the button; since
+	// 42-sidebars (304d27d9) the open inspector also has a 'Configure Scene' tab label, so a bare
+	// getByText is ambiguous.
+	const sceneRow = () => A.page.getByRole('button', { name: 'Configure Scene', exact: true });
+	await sceneRow().click();
 	await A.page.waitForTimeout(300);
 	let state = await inspector(A.page);
 	h.check(state.open && state.kind === 'scene', 'Configure Scene opens the scene inspector');
@@ -61,7 +64,7 @@ h.run(async () => {
 		await A.page.evaluate(() => !!document.querySelector('.side-row.active')),
 		'active row highlight shown'
 	);
-	await A.page.getByText('Configure Scene', { exact: true }).click();
+	await sceneRow().click();
 	await A.page.waitForTimeout(300);
 	state = await inspector(A.page);
 	h.check(!state.open, 'second click closes it');

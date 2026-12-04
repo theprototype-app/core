@@ -53,7 +53,7 @@ const steps = () => get(history.undoStack).length;
 /** a face's index from the preview, by its normal @param {string} uuid @param {number[]} n */
 async function faceIndex(uuid, n) {
 	const p = await call('edit_mesh', { object: uuid, ops: [] });
-	return p.faces.find((f) => f.normal.every((x, i) => Math.abs(x - n[i]) < 1e-6)).index;
+	return p.faces.items.find((f) => f.normal.every((x, i) => Math.abs(x - n[i]) < 1e-6)).index;
 }
 
 describe('107b S1 edit_mesh: loop cut, bridge, solidify', () => {

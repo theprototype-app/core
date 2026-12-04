@@ -1,4 +1,5 @@
 <script module>
+	import { keyText } from '$lib/keyLabel.js'; // mac-shortcut-labels: Cmd / Option on a Mac
 	// what the I4 settings search matches this section by, beyond its row names
 	export const keywords = ['save', 'save project', 'ctrl+s', 'libraries', 'library', 'session', 'host', 'save on host', 'mounted', 'several', 'ask'];
 </script>
@@ -21,7 +22,7 @@
 	<SettingRow
 		id="row-save-many"
 		label="When several libraries are open"
-		description="Save project and Ctrl+S, while your Library and another one (a session you joined, a mounted project with changes) are open. With one library open they always save it straight away."
+		description={keyText('Save project and Ctrl+S, while your Library and another one (a session you joined, a mounted project with changes) are open. With one library open they always save it straight away.')}
 		wide
 	>
 		<Segmented

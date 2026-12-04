@@ -54,14 +54,13 @@ h.run(async () => {
 	await A.page.evaluate(() => window.__tp.test.v1.aiAssistantHidden.set(''));
 	const relay = await fakeRelay(A.page);
 	await installProvider(A.page);
-	await A.page.locator('#connect-claude-button').click();
+	await A.page.locator('#connect-claude-switch').click();
 	await h.eventually(() => connectorPhase(A), (p) => p === 'connected', 'A connected', 15000);
 	const B = await h.setupPage(browser, 'B');
 	await h.connect(B, A);
 	// 4. the older peer joins now, before anything is made, so every write below reaches it as it reaches B
 	const O = OLD_URL ? await h.setupPage(browser, 'O', { url: OLD_URL }) : null;
-	if (O) await h.connect(O, A);
-	else console.log('(OLD_APP_URL is not set: section 4, a peer on an older release, is skipped)');
+	if (O) await h.connect(O, A); // no O: section 4 says SECTION NOT RUN (compat) below
 
 	let seq = 0;
 	const call = async (tool, args = {}, scope = 'edit') => {
@@ -101,7 +100,7 @@ h.run(async () => {
 	const slotFaces = (read?.slots ?? []).map((s) => s.faces?.length);
 	h.check(slotFaces[0] === 4 && slotFaces[1] === 2, `get_material lists each slot's faces (${short(slotFaces)})`);
 	const prev = await call('edit_mesh', { object: chair, select: { slot: 'Seat' }, ops: [] });
-	const picked = prev?.selected?.faces ?? [];
+	const picked = prev?.selected?.faces?.items ?? [];
 	h.check(picked.length === 2 && picked.every((f) => f.slot === 1) && JSON.stringify(picked.map((f) => f.index).sort()) === JSON.stringify([...(read?.slots?.[1]?.faces ?? [])].sort()), `edit_mesh's preview filters by slot, the same faces (${short(picked)})`);
 	const word = row(await look('material', { objects: [crate], faces: { normal: 'sideways' } }));
 	h.check(/top \/ up \(\+y\).*front \(\+z\).*right \(\+x/.test(JSON.stringify(word)), `an unknown direction word lists the words and their axes (${short(word)})`);
@@ -141,7 +140,7 @@ h.run(async () => {
 	h.check(JSON.stringify(listed?.objects?.[0]?.slots?.[0]?.tiling) === JSON.stringify(t), `list_materials gives the tiling (${short(listed?.objects?.[0]?.slots)})`);
 
 	// ---- 4. an older peer ----------------------------------------------------------------------------------------
-	if (!O) console.log('SKIP 4: OLD_APP_URL is not set (an older release tree, e.g. v1.84.0)');
+	if (!O) h.sectionNotRun('4 an older peer', 'compat', 'OLD_APP_URL is not set (the previous release, served by the compat pass)');
 	else {
 		console.log('\n=== 4. a peer on an older release ===');
 		await h.eventually(() => matsOn(O, chair), (m) => m?.n === 2 && m.tris[1] === 4, '4. the old peer drew sections 1-2: the chair with its Seat slot top and bottom', 20000);

@@ -62,3 +62,61 @@ export function openRecording() {
  * @type {import('svelte/store').Writable<ExportJob | null>}
  */
 export const exportJob = writable(null);
+
+// ---- boot-diet-191: the recorder's two per-frame stages, without the recorder ---------------------------------
+// RecordingDriver.svelte runs these inside threlte's scheduler (pose: before the render, capture: after it). They
+// were recorder.js's; the recorder (THREE, the encoders, the Explorer save) now loads with the first take and
+// plugs its live session in through setLiveTake. Order per frame as before: the frame-exact export's hooks first,
+// then the live session, else (capture) the moment buffer's tap. One null check each while nothing records.
+/** what the driver component hands over: threlte's own pixel-ratio knob (Scene's governor rule —
+ * renderer.setPixelRatio directly would be undone by threlte's resize effect) and (65) its invalidate
+ * @typedef {{getDpr: () => number, setDpr: (v: number) => void, invalidate?: () => void}} RecordingDriver
+ * @type {RecordingDriver | null} */
+let driver = null;
+/** 65 M4: the threlte hooks, for the frame-exact export @returns {RecordingDriver | null} */
+export function recordingDriver() {
+	return driver;
+}
+/** @param {RecordingDriver | null} d @returns {() => void} */
+export function registerRecordingDriver(d) {
+	driver = d;
+	return () => {
+		if (driver === d) driver = null;
+	};
+}
+/** 65 M4: the frame-exact export (offlineRender.js) borrows both stages while it runs. One take at a time.
+ * @type {{before: () => void, after: () => void, cancel: () => void} | null} */
+let frameHooks = null;
+/** @param {{before: () => void, after: () => void, cancel: () => void} | null} hooks */
+export function setFrameHooks(hooks) {
+	frameHooks = hooks;
+}
+export const frameHooksNow = () => frameHooks;
+/** 110-tour: is a frame-exact export running? It asks for every frame, so a draw-rate cap stands aside @returns {boolean} */
+export function exportOwnsFrames() {
+	return frameHooks !== null;
+}
+/** 95 SM1: the moment buffer's tap, called from the capture stage while no recording runs @type {(() => void) | null} */
+let momentTap = null;
+/** @param {(() => void) | null} fn */
+export function setMomentTap(fn) {
+	momentTap = fn;
+}
+export const momentTapNow = () => momentTap;
+/** recorder.js's live session stages, once it has loaded @type {{before: () => void, after: () => void} | null} */
+let liveTake = null;
+/** @param {{before: () => void, after: () => void} | null} take */
+export function setLiveTake(take) {
+	liveTake = take;
+}
+/** the driver's pose stage: after OrbitControls' update, before the render */
+export function recordingBeforeRender() {
+	if (frameHooks) return frameHooks.before();
+	return liveTake?.before();
+}
+/** the driver's capture stage: right after the render, while the drawing buffer still holds it */
+export function recordingAfterRender() {
+	if (frameHooks) return frameHooks.after();
+	if (liveTake) return liveTake.after();
+	return momentTap?.();
+}

@@ -32,7 +32,7 @@
 //     meshes, meshes / instanced meshes / meshes with frustumCulled off, shader programs
 //
 // Writes `perf-<label>.md` + `perf-<label>.json` into --out (default
-// /home/deck/.code/lanes-30/after-31/31-perf). Run it under `e2e-slot --exclusive`: the
+// ~/.code/lanes-30/after-31/31-perf). Run it under `e2e-slot --exclusive`: the
 // frame times are the whole point, and a second browser on the machine is noise.
 //
 // Budget column = the planner's Quest target: <= 150 draw calls, <= 300k triangles,
@@ -59,6 +59,7 @@ const flag = (name) => argv.includes('--' + name);
 // A part judges only what it measured (an allow entry for a target it skipped is not "stale").
 const CHECK = flag('check');
 const budgetLib = require('./perfBudget.cjs');
+const os = require('os');
 const BUDGETS = CHECK ? budgetLib.loadBudgets(arg('budgets', budgetLib.BUDGETS_FILE)) : null;
 
 const LABEL = arg('label', CHECK ? 'check' : 'run');
@@ -70,7 +71,7 @@ const THROTTLE = Number(arg('throttle', CHECK ? '1' : PHONE ? '6' : '4'));
 const VR = flag('vr') || CHECK;
 const WALK = VR && !CHECK;
 const PROFILE = flag('profile');
-const OUT = arg('out', CHECK ? path.join(__dirname, '..', 'perf', 'out') : '/home/deck/.code/lanes-30/after-31/31-perf');
+const OUT = arg('out', CHECK ? path.join(__dirname, '..', 'perf', 'out') : path.join(os.homedir(), '.code/lanes-30/after-31/31-perf'));
 const ONLY = (arg('only', '') || '').split(',').filter(Boolean);
 const ROOT = path.resolve(__dirname, '../..');
 const SCENES_REF = process.env.PERF_SCENES_REF || BUDGETS?.scenes?.ref || 'preview-1-17';

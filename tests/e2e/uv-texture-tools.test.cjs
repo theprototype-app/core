@@ -54,10 +54,10 @@ h.run(async () => {
 	const uuid = await texturedBox(A.page);
 	await A.page.waitForTimeout(900);
 	// open the Settings panel where the texture tools live
-	await A.page.evaluate(async () => {
-		document.querySelector('[data-ws-mode="settings"]')?.click();
-		await new Promise((r) => setTimeout(r, 300));
-	});
+	// showhide-v8 (88562d4c): a WindowShell's side tabs exist only while its panel is open, so the
+	// bare [data-ws-mode] click found nothing; open the docked UV editor's panel first (h.openWsMode)
+	await h.openWsMode(A.page, '#uv-dock', 'settings');
+	await A.page.waitForTimeout(300);
 
 	// ---------- size readout ----------
 	const start = await texState(A.page, uuid);

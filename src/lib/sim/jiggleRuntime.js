@@ -188,21 +188,12 @@ function attach(object, params) {
 		const m = attachMesh(o, object, pivotLocal, radius);
 		if (m) meshes.push(m);
 	});
-	const bones = pickBones(object, params.bones).map((bone) => {
-		const child = bone.children.find((/** @type {any} */ c) => c.isBone);
-		// the bone's own direction: toward its child, else continue the parent->bone line
-		const dir = child ? child.position.clone() : bone.position.clone();
-		const len = Math.max(dir.length(), 0.02);
-		return {
-			bone,
-			rest: bone.quaternion.clone(),
-			written: bone.quaternion.clone(),
-			tip: /** @type {THREE.Vector3 | null} */ (null),
-			vel: new THREE.Vector3(),
-			len,
-			dir: dir.lengthSq() > 1e-10 ? dir.normalize() : new THREE.Vector3(0, 1, 0)
-		};
-	});
+	const bones = pickBones(object, params.bones).map((bone) => ({
+		bone,
+		rest: bone.quaternion.clone(),
+		written: bone.quaternion.clone(),
+		...springBoneState(bone)
+	}));
 	return { state: jiggleState(), params, meshes, bones, pivotLocal, radius, object, lastKick: null };
 }
 
@@ -300,47 +291,72 @@ function tickEntry(entry, dt, time) {
 	if (entry.bones.length) tickBones(entry, dt);
 }
 
-/** a spring per bone tip; the bone turns toward its lagging tip @param {JiggleEntry} entry @param {number} dt */
-function tickBones(entry, dt) {
-	const { params } = entry;
+/**
+ * 96 R6: ONE bone's spring state (its tip lags, the bone turns toward it). jiggle keeps one per picked bone;
+ * a `spring` constraint (rig/constraintCore.js) keeps one per bone of its chain (constraintRuntime's memo).
+ * @param {any} bone
+ * @returns {{tip: THREE.Vector3 | null, vel: THREE.Vector3, len: number, dir: THREE.Vector3}}
+ */
+export function springBoneState(bone) {
+	const child = bone.children.find((/** @type {any} */ c) => c.isBone);
+	// the bone's own direction: toward its child, else continue the parent->bone line
+	const dir = child ? child.position.clone() : bone.position.clone();
+	const len = Math.max(dir.length(), 0.02);
+	return { tip: null, vel: new THREE.Vector3(), len, dir: dir.lengthSq() > 1e-10 ? dir.normalize() : new THREE.Vector3(0, 1, 0) };
+}
+
+/**
+ * 96 R6: ONE spring step for one bone that is ALREADY on this frame's base pose (its parents posed, their world
+ * matrices fresh): the tip springs toward where the pose puts it, the bone turns toward the lagging tip. Writes
+ * `bone.quaternion` only (the caller refreshes matrices and owns the base). The jiggle node and the `spring`
+ * constraint both run this, nothing else.
+ * @param {any} bone @param {ReturnType<typeof springBoneState>} b
+ * @param {{stiffness: number, damping: number, gravity: number, maxOffset: number}} params @param {number} dt s
+ */
+export function springBoneStep(bone, b, params, dt) {
 	const k = params.stiffness;
 	const c = 2 * params.damping * Math.sqrt(k);
 	const gy = -9.81 * params.gravity;
+	bone.updateWorldMatrix(true, false);
+	bone.matrixWorld.decompose(bonePos, boneQuat, v1);
+	tipTarget.copy(b.dir).multiplyScalar(b.len * v1.x).applyQuaternion(boneQuat).add(bonePos);
+	if (!b.tip || b.tip.distanceToSquared(tipTarget) > 9) {
+		b.tip = tipTarget.clone();
+		b.vel.set(0, 0, 0);
+	}
+	// spring the tip toward where the pose puts it
+	v2.copy(tipTarget).sub(b.tip).multiplyScalar(k);
+	v2.addScaledVector(b.vel, -c);
+	v2.y += gy;
+	b.vel.addScaledVector(v2, dt);
+	b.tip.addScaledVector(b.vel, dt);
+	// keep the bone's length; limit the swing by maxOffset
+	toDir.copy(b.tip).sub(bonePos);
+	const lenW = b.len * v1.x;
+	if (toDir.lengthSq() < 1e-12) return;
+	toDir.setLength(lenW);
+	const off = v2.copy(bonePos).add(toDir).sub(tipTarget);
+	if (off.length() > params.maxOffset) {
+		off.setLength(params.maxOffset);
+		toDir.copy(tipTarget).add(off).sub(bonePos).setLength(lenW);
+	}
+	b.tip.copy(bonePos).add(toDir);
+	// world rotation from the posed direction to the lagging one, folded into local
+	fromDir.copy(tipTarget).sub(bonePos).normalize();
+	q1.setFromUnitVectors(fromDir, toDir.normalize());
+	bone.parent.getWorldQuaternion(parentQuat);
+	q2.copy(parentQuat).invert().multiply(q1).multiply(parentQuat);
+	bone.quaternion.premultiply(q2);
+}
+
+/** a spring per bone tip; the bone turns toward its lagging tip @param {JiggleEntry} entry @param {number} dt */
+function tickBones(entry, dt) {
 	for (const b of entry.bones) {
 		const bone = b.bone;
 		// whoever posed the bone this frame (a mixer) owns its base; else back to rest
 		if (!bone.quaternion.equals(b.written)) b.rest.copy(bone.quaternion);
 		else bone.quaternion.copy(b.rest);
-		bone.updateWorldMatrix(true, false);
-		bone.matrixWorld.decompose(bonePos, boneQuat, v1);
-		tipTarget.copy(b.dir).multiplyScalar(b.len * v1.x).applyQuaternion(boneQuat).add(bonePos);
-		if (!b.tip || b.tip.distanceToSquared(tipTarget) > 9) {
-			b.tip = tipTarget.clone();
-			b.vel.set(0, 0, 0);
-		}
-		// spring the tip toward where the pose puts it
-		v2.copy(tipTarget).sub(b.tip).multiplyScalar(k);
-		v2.addScaledVector(b.vel, -c);
-		v2.y += gy;
-		b.vel.addScaledVector(v2, dt);
-		b.tip.addScaledVector(b.vel, dt);
-		// keep the bone's length; limit the swing by maxOffset
-		toDir.copy(b.tip).sub(bonePos);
-		const lenW = b.len * v1.x;
-		if (toDir.lengthSq() < 1e-12) continue;
-		toDir.setLength(lenW);
-		const off = v2.copy(bonePos).add(toDir).sub(tipTarget);
-		if (off.length() > params.maxOffset) {
-			off.setLength(params.maxOffset);
-			toDir.copy(tipTarget).add(off).sub(bonePos).setLength(lenW);
-		}
-		b.tip.copy(bonePos).add(toDir);
-		// world rotation from the posed direction to the lagging one, folded into local
-		fromDir.copy(tipTarget).sub(bonePos).normalize();
-		q1.setFromUnitVectors(fromDir, toDir.normalize());
-		bone.parent.getWorldQuaternion(parentQuat);
-		q2.copy(parentQuat).invert().multiply(q1).multiply(parentQuat);
-		bone.quaternion.premultiply(q2);
+		springBoneStep(bone, b, entry.params, dt);
 		b.written.copy(bone.quaternion);
 	}
 }

@@ -24,7 +24,7 @@ import { glGenerationEnding, glGenerationStarting, gpuGenerationStarting, gpuGen
 import { compileAsync } from '../render/compile.js';
 import { captureEnvironment, useCopies, restoreEnvironment } from './envHandover.js';
 import { buildPipeline, bakedMrt } from './pipeline.js';
-import { classifyMaterial, notShownText, effectiveQuality, createDropWatch, quantile, lightingPlan, planKey, stepText, createCostMeter, costKey, LIGHT_SWITCHES } from './cinematicCore.js';
+import { classifyMaterial, notShownText, effectiveQuality, createDropWatch, quantile, lightingPlan, planKey, stepText, createCostMeter, costKey, LIGHT_SWITCHES, badCanvasError } from './cinematicCore.js';
 import { HEIGHT_FOG } from '../fogModes.js';
 
 /** 102b-papercuts: what the chip names — the stand-ins, plus a height fog (WebGL-only shader chunk) @param {any} swap */
@@ -35,6 +35,7 @@ import { deformersOf } from '../vertexDeform.js';
 import { createLabelQuads } from './labelQuads.js';
 import { createFxCover } from './fxCover.js';
 import { createWaterCover } from './waterCover.js';
+import { registerParkHook } from '../parkHooks.js'; // fix-autosave-stamp-2
 
 /** @typedef {{ gl: any, scene: any, camera: () => any, toast: (msg: string) => void, water?: (camera: any, out?: any[]) => any, noWater?: boolean }} ViewCtx */
 /** @type {ViewCtx | null} what the app handed over (cinematicState.js) */
@@ -91,7 +92,7 @@ function padNewSkeletons() {
  * a second, so objects added while the view is on (a load, a peer's edit, a new emitter) get theirs too.
  * @param {any} W @param {any} scene @param {{ covered: (o: any, m: any) => boolean } | null} [fx] what the view draws itself (C2-2 / C2-4)
  */
-function createSwapper(W, scene, fx = null) {
+export function createSwapper(W, scene, fx = null) { // exported for tests (fix-autosave-stamp-2)
 	/** @type {{ o: any, i: number, m: any, stand: any, kind?: any }[]} */
 	const swapped = [];
 	/** @type {{ g: any, twin: any }[]} */
@@ -100,6 +101,24 @@ function createSwapper(W, scene, fx = null) {
 	const stands = new Set();
 	/** @type {Set<any>} */
 	let kinds = new Set();
+	/** @param {any} o @param {number} i @param {any} from @param {any} to */
+	const put = (o, i, from, to) => {
+		if (Array.isArray(o.material)) {
+			if (o.material[i] === from) o.material[i] = to;
+		} else if (o.material === from) o.material = to;
+	};
+	// fix-autosave-stamp-2: the stand-ins never reach a save. They sit on the scene's own objects for
+	// the whole view, so a session save, a joiner's full sync or an autosave taken during it wrote the
+	// stand-in material as the object's own. A park hook (golden rule 10's ritual) puts
+	// each object's real material back while a serialiser reads the scene.
+	const unregisterPark = registerParkHook(() => {
+		if (!swapped.length) return null;
+		const held = [...swapped];
+		for (const { o, i, m, stand } of held) put(o, i, stand, m);
+		return () => {
+			for (const rec of held) if (swapped.includes(rec)) put(rec.o, rec.i, rec.m, rec.stand);
+		};
+	});
 	const deformed = (/** @type {any} */ o) => !!o?.isMesh && deformersOf(o).length > 0;
 
 	/** @param {any} g the editor grid (threlte's Grid: a plane with a ShaderMaterial) */
@@ -175,10 +194,9 @@ function createSwapper(W, scene, fx = null) {
 			return swapped.length;
 		},
 		undo() {
+			unregisterPark();
 			for (const { o, i, m, stand } of swapped) {
-				if (Array.isArray(o.material)) {
-					if (o.material[i] === stand) o.material[i] = m;
-				} else if (o.material === stand) o.material = m;
+				put(o, i, stand, m);
 				stand.dispose();
 			}
 			swapped.length = 0;
@@ -206,6 +224,7 @@ function lostGpuError(msg) {
 
 const LOST = 'the graphics device was lost.';
 const NO_COMPILE = 'its lighting does not compile on this graphics path.';
+const BAD_CANVAS = 'its canvas cannot be drawn to on this graphics path.';
 
 /** the reason fail() shows for a thrown / rejected `e` @param {any} e @param {string} otherwise */
 function reasonOf(e, otherwise) {
@@ -345,7 +364,10 @@ async function enterSteps() {
 	r.backend?.device?.addEventListener?.('uncapturederror', (/** @type {any} */ ev) => {
 		const msg = String(ev?.error?.message ?? ev).slice(0, 600);
 		if (log.errors.length < 200) log.errors.push({ at: Math.round(now()), msg });
-		if (fatalGpuError(msg)) void fail(NO_COMPILE);
+		// 141.991: the canvas texture invalid before the first good frame (SwiftShader under debugCinematicSoftware):
+		// every frame would fail the same way until the device is lost (~2-6 s), so fail now with its own reason
+		if (!t.firstFrame && badCanvasError(msg)) void fail(BAD_CANVAS);
+		else if (fatalGpuError(msg)) void fail(NO_COMPILE);
 	});
 	syncRenderer();
 	const rect = glCanvas.getBoundingClientRect();

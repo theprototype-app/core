@@ -3,6 +3,8 @@
 	"suites": [
 		"lock-settings",
 		"lock-settings-b",
+		"lock-settings-c",
+		"lock-settings-d",
 		"lock-dragrow",
 		"lock-dragrow-sync",
 		"lock-shortcuts",

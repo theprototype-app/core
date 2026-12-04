@@ -13,7 +13,8 @@ import {
 	clearJoinRefusal
 } from './connectionState';
 // 55 A4: how a peer got in + the dial's kind on its roster row (store-only, no cycle)
-import { noteJoinedVia, isAgentPeer, myKind } from './inviteStore';
+import { noteJoinedVia, isAgentPeer, myKind, grantFromReview } from './inviteStore';
+import { rolesInfo } from './cloudHooks';
 import { forgetRemoved } from './peerModeration';
 import { joinWhyText } from './inviteLimits.js';
 // 78 PL34: a join asks for a name (once it is remembered, never again)
@@ -54,6 +55,23 @@ export function approvePeer(peerId) {
 	// 25-F: the dial-back SAYS it is an approval (older peers still read the conn alone)
 	if (typeof peer.approveDialBack === 'function') peer.approveDialBack(peerId);
 	else peer.connectToPeer(peerId, true);
+}
+
+/**
+ * 1.92.1 (owner, 4 Dec): Let in from the failed-invite row's Review. A dial whose link was only
+ * used up comes in with that invite's role (never more; `grantFromReview`), a link that did not
+ * check out as a plain approval. A full room is refused as `approvePeer` refuses it, before any
+ * use is spent. @param {string} peerId
+ */
+export function approveFromReview(peerId) {
+	/** @type {any} */
+	const peer = get(peers);
+	if (peer && !roomIsFull(peer)) {
+		const role = grantFromReview(peerId, peer.peer?.id ?? '');
+		// the dial-back says the role, as a working invite's does (the OSS build has no roles: everyone edits)
+		if (role) peer.invitedRoles?.set(peerId, get(rolesInfo) ? role : 'edit');
+	}
+	approvePeer(peerId);
 }
 
 /** @param {string} peerId */

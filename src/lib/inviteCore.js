@@ -117,7 +117,7 @@ export function dialInvite(token, joinerId, hostId) {
 }
 
 /**
- * @typedef {{ peerId: string, name: string, at: number, kind: string }} InviteUse
+ * @typedef {{ peerId: string, name: string, at: number, kind: string, review?: boolean }} InviteUse
  * @typedef {{ id: string, key: string, kind: 'person'|'agent', role: 'edit'|'view', createdAt: number,
  *   expiresAt: number, maxUses: number, uses: InviteUse[], revoked: boolean, revokedAt?: number }} InviteRecord
  */
@@ -174,7 +174,7 @@ export function checkInvite(records, meta, peerId, hostId, now = Date.now()) {
 
 /**
  * Spend one use (a fresh peer only — `checkInvite` said `again:false`). Returns a NEW record.
- * @param {InviteRecord} r @param {string} peerId @param {{ name?: string, kind?: string }} [who] @param {number} [now]
+ * @param {InviteRecord} r @param {string} peerId @param {{ name?: string, kind?: string, review?: boolean }} [who] @param {number} [now]
  * @returns {InviteRecord}
  */
 export function spendUse(r, peerId, who = {}, now = Date.now()) {
@@ -182,8 +182,32 @@ export function spendUse(r, peerId, who = {}, now = Date.now()) {
 	if (r.uses.some((u) => u.peerId === id)) return r;
 	const name = String(who.name ?? '').replace(/\s+/g, ' ').trim().slice(0, NAME_MAX);
 	const kind = who.kind === 'agent' ? 'agent' : 'person';
-	return { ...r, uses: [...r.uses, { peerId: id, name, at: now, kind }] };
+	// 1.92.1: a use the HOST gave from Review (the link itself was used up) says so; it may pass maxUses
+	return { ...r, uses: [...r.uses, { peerId: id, name, at: now, kind, ...(who.review ? { review: true } : {}) }] };
 }
+
+/**
+ * 1.92.1 (owner, 4 Dec): THE ROLE a failed invite dial is let in with from Review. The host
+ * pressing Let in is the decision to admit; this decides only WHICH role, and it is the
+ * invite's own, never more: only when the dial's proof is the real one for this joiner and
+ * this host (it holds the link), the link was not revoked, and it had not expired when the
+ * dial arrived — so in practice a used-up link. Anything else (a forged or replayed proof, a
+ * revoked or expired link, no record) is null: the plain approval and its default role. The
+ * same facts the cloud roles check re-verifies before it makes anybody an editor.
+ * @param {InviteRecord | undefined | null} record @param {any} meta the dial's `invite` metadata
+ * @param {string} peerId @param {string} hostId @param {number} dialAt when the dial arrived
+ * @returns {'edit' | 'view' | null}
+ */
+export function reviewInviteRole(record, meta, peerId, hostId, dialAt) {
+	const m = meta && typeof meta === 'object' ? meta : null;
+	if (!record || !m || m.v !== 1 || typeof m.p !== 'string' || m.i !== record.id) return null;
+	if (record.revoked || !(dialAt < record.expiresAt)) return null;
+	if (!sameHex(m.p, inviteProof(record.key, peerId, hostId))) return null;
+	return record.role === 'edit' ? 'edit' : 'view';
+}
+
+/** the short id the failed-invite toast and the Users invite list both show @param {any} id */
+export const inviteShortId = (id) => (typeof id === 'string' ? id.slice(0, 4).toUpperCase() : '');
 
 /** @param {InviteRecord} r @param {number} [now] @returns {InviteRecord} */
 export const revokeRecord = (r, now = Date.now()) => (r.revoked ? r : { ...r, revoked: true, revokedAt: now });

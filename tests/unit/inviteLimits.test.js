@@ -8,6 +8,7 @@ import {
 	pruneMints,
 	createJoinGate,
 	failedRowText,
+	failedDialText,
 	pauseToastText,
 	joinWhyText
 } from '../../src/lib/inviteLimits.js';
@@ -180,5 +181,28 @@ describe('71 AS4 copy', () => {
 		expect(joinWhyText('invite-slow', 'AB12CD')).toMatch(/Wait half a minute/);
 		expect(joinWhyText(undefined, 'AB12CD')).toBeNull();
 		expect(joinWhyText('<b>x</b>', 'AB12CD')).toBeNull();
+	});
+});
+
+// 1.92.1 (owner, 4 Dec): the failed-invite toast says WHICH link and WHY, inline
+describe('1.92.1 which link and why', () => {
+	it('the gate keeps the link facts on the row', () => {
+		const g = createJoinGate();
+		g.fail('E6F54', 'used', { kind: 'agent', link: { id: 'abcdef012345', kind: 'agent', uses: 1, max: 1 } }, T0);
+		g.fail('99zz9', 'unknown', {}, T0 + 1);
+		const rows = g.summary().rows;
+		expect(rows[0]).toMatchObject({ peerId: 'e6f54', reason: 'used', kind: 'agent', link: { id: 'abcdef012345', kind: 'agent', uses: 1, max: 1 } });
+		expect(rows[1].link).toBeUndefined();
+	});
+
+	it('names the link and the reason', () => {
+		const link = { id: 'abcdef012345', kind: 'agent', uses: 1, max: 1 };
+		const at = T0;
+		expect(failedDialText({ peerId: 'e6f54', reason: 'used', at, link })).toBe('AI agent link ABCD · already used (1 of 1)');
+		expect(failedDialText({ peerId: 'e6f54', reason: 'used', at, link: { ...link, kind: 'person', uses: 3, max: 3 } })).toBe('Person link ABCD · already used (3 of 3)');
+		expect(failedDialText({ peerId: 'e6f54', reason: 'expired', at, link })).toBe('AI agent link ABCD · expired');
+		expect(failedDialText({ peerId: 'e6f54', reason: 'revoked', at, link })).toBe('AI agent link ABCD · revoked');
+		expect(failedDialText({ peerId: 'e6f54', reason: 'bad-proof', at, link })).toBe('AI agent link ABCD · this device cannot confirm it');
+		expect(failedDialText({ peerId: 'e6f54', reason: 'unknown', at })).toBe('A link this device did not make');
 	});
 });

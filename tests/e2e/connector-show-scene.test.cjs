@@ -141,23 +141,23 @@ h.run(async () => {
 	// 113-show-pace: Normal (the default preset) = 8 back to back, then one per 4 s; a close is free (never counted).
 	// The burst runs in the tab through show's own entry (by = 'Claude'): one fake-relay round trip takes ~6 s on a loaded
 	// PC slot, longer than the refill, so a relay-driven burst never empties the bucket (connector-show-pace-113 does
-	// the rest of the pace rows through the relay).
+	// the rest of the pace rows through the relay). Even in the tab one select took ~4-6.5 s there (chain5, 4 Dec), so the
+	// bucket's clock is FROZEN for the burst (showToolClockForTest): the 9th call is paced whatever the page's speed.
 	await call('show', { action: 'panel', name: 'Objects', state: 'open' });
 	await reset();
 	const burst = await page.evaluate(async () => {
 		const st = window.__tp.test.v1.showTool;
-		const t0 = Date.now();
+		st.showToolClockForTest(Date.now());
 		const out = [];
 		for (let i = 0; i < 12; i++) out.push(await st.showTool({ action: 'select', mode: 'clear' }, { by: 'Claude' }));
-		const ms = Date.now() - t0;
 		const close = await st.showTool({ action: 'panel', name: 'Objects', state: 'close' }, { by: 'Claude' });
-		return { out: out.map((r) => ({ error: r.error ?? null, remaining: r.remaining, retryAfterMs: r.retryAfterMs, pace: r.pace })), ms, close: { error: close.error ?? null, state: close.state } };
+		st.showToolClockForTest(null);
+		return { out: out.map((r) => ({ error: r.error ?? null, remaining: r.remaining, retryAfterMs: r.retryAfterMs, pace: r.pace })), close: { error: close.error ?? null, state: close.state } };
 	});
 	h.check(burst.out[0].pace === 'normal' && burst.out[0].remaining === 7 && burst.out[0].retryAfterMs === 0, `113: every show answer carries remaining, retryAfterMs, pace (${short(burst.out[0])})`);
 	const paced = burst.out.findIndex((r) => /paced \(normal/.test(String(r.error ?? ''))) + 1;
-	const refilled = Math.floor(burst.ms / 4000);
-	h.check(paced >= 9 && paced <= 9 + refilled, `rule 7 (113 Normal): 8 back to back, then one per 4 s (paced at ${paced}, ${burst.ms} ms, ${refilled} refilled)`);
-	h.check(/one every 4 s/.test(String(burst.out[paced - 1]?.error ?? '')), `113: the refusal names Normal's rate (${short(burst.out[paced - 1])})`);
+	h.check(paced === 9, `rule 7 (113 Normal): 8 back to back, then the 9th waits (paced at ${paced}, clock frozen)`);
+	h.check(/one every 4 s/.test(String(burst.out[paced - 1]?.error ?? '')), `113: the refusal names Normal's rate (${short(burst.out[paced - 1] ?? {})})`);
 	h.check(!burst.close.error && burst.close.state === 'closed', `113: a close is free while paced (${short(burst.close)})`);
 	await page.evaluate(() => window.__tp.test.v1.showGrants.setAlways('panel', false, 'Claude'));
 

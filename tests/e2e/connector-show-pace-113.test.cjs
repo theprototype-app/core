@@ -93,30 +93,37 @@ h.run(async () => {
 	// refill, so a relay-driven burst never empties the bucket. Section 1 covers the listing; 3-6 go through the relay.
 	await show(OPEN);
 	await reset();
+	// The bucket's clock is FROZEN for the burst (showToolClockForTest): one in-tab select took ~6.5 s on a loaded PC slot
+	// (chain5, 4 Dec), longer than the 4 s refill, so on real time a burst never empties the bucket there. Frozen, the
+	// 9th call is paced whatever the page's speed; then the clock steps 4 s and exactly one more call runs.
 	const burst = await page.evaluate(async () => {
 		const st = window.__tp.test.v1.showTool;
-		const t0 = Date.now();
+		const T = Date.now();
+		st.showToolClockForTest(T);
 		const out = [];
 		for (let i = 0; i < 12; i++) out.push(await st.showTool({ action: 'select', mode: 'clear' }, { by: 'Claude' }));
-		const ms = Date.now() - t0;
 		const other = await st.showTool({ action: 'select', mode: 'clear' }, { by: 'Claude Code' });
 		const close = await st.showTool({ action: 'panel', name: 'Objects', state: 'close' }, { by: 'Claude' });
 		const read = await st.showTool({ action: 'panels' }, { by: 'Claude' });
 		const after = await st.showTool({ action: 'select', mode: 'clear' }, { by: 'Claude' });
-		return { out: out.map((r) => ({ error: r.error ?? null, remaining: r.remaining, retryAfterMs: r.retryAfterMs, pace: r.pace })), ms, other: { error: other.error ?? null, pace: other.pace }, close: { error: close.error ?? null, state: close.state, remaining: close.remaining }, read: { error: read.error ?? null, panels: Array.isArray(read.panels) }, after: { error: after.error ?? null }, total: Date.now() - t0 };
+		st.showToolClockForTest(T + 4000);
+		const refill1 = await st.showTool({ action: 'select', mode: 'clear' }, { by: 'Claude' });
+		const refill2 = await st.showTool({ action: 'select', mode: 'clear' }, { by: 'Claude' });
+		st.showToolClockForTest(null);
+		const pick = (r) => ({ error: r.error ?? null, remaining: r.remaining, retryAfterMs: r.retryAfterMs, pace: r.pace });
+		return { out: out.map(pick), other: pick(other), close: { error: close.error ?? null, state: close.state, remaining: close.remaining }, read: { error: read.error ?? null, panels: Array.isArray(read.panels) }, after: pick(after), refill1: pick(refill1), refill2: pick(refill2) };
 	});
 	const first = burst.out[0];
 	h.check(first.pace === 'normal' && first.remaining === 7 && first.retryAfterMs === 0, `every answer carries remaining / retryAfterMs / pace (${short(first)})`);
 	const pacedAt = burst.out.findIndex((r) => /paced \(normal/.test(String(r.error ?? ''))) + 1;
-	const refilled = Math.floor(burst.ms / 4000);
-	h.check(pacedAt >= 9 && pacedAt <= 9 + refilled, `the 9th call waits (paced at ${pacedAt}, 12 calls in ${burst.ms} ms, ${refilled} refilled)`);
+	h.check(pacedAt === 9 && burst.out.slice(9).every((r) => /paced \(normal/.test(String(r.error ?? ''))), `the 9th call waits, and the 10th-12th (paced at ${pacedAt})`);
 	const refusal = String(burst.out[pacedAt - 1]?.error ?? '');
-	h.check(/one every 4 s/.test(refusal) && /Settings ▸ AI/.test(refusal) && burst.out[pacedAt - 1].retryAfterMs > 0, `the refusal names Normal's rate and where the person sets it, with retryAfterMs (${refusal.slice(0, 160)})`);
-	const fast = burst.total < 4000;
-	h.check(/paced \(normal/.test(String(burst.other.error ?? '')) || !fast, `one bucket per tab: Claude Code is paced too (${short(burst.other)}, ${burst.total} ms)`);
+	h.check(/one every 4 s/.test(refusal) && /Settings ▸ AI/.test(refusal) && burst.out[pacedAt - 1]?.retryAfterMs === 4000, `the refusal names Normal's rate and where the person sets it, with retryAfterMs 4000 (${refusal.slice(0, 160)}, ${burst.out[pacedAt - 1]?.retryAfterMs})`);
+	h.check(/paced \(normal/.test(String(burst.other.error ?? '')), `one bucket per tab: Claude Code is paced too (${short(burst.other)})`);
 	h.check(!burst.close.error && burst.close.state === 'closed', `a close is free while paced: it runs (${short(burst.close)})`);
 	h.check(!burst.read.error && burst.read.panels, `a read is free while paced (${short(burst.read)})`);
-	h.check(/paced \(normal/.test(String(burst.after.error ?? '')) || !fast, `the close and the read spent nothing: the next counted call still waits (${short(burst.after)}, ${burst.total} ms)`);
+	h.check(/paced \(normal/.test(String(burst.after.error ?? '')), `the close and the read spent nothing: the next counted call still waits (${short(burst.after)})`);
+	h.check(!burst.refill1.error && /paced \(normal/.test(String(burst.refill2.error ?? '')), `4 s later exactly one more runs (${short(burst.refill1)} / ${short(burst.refill2)})`);
 	await reset();
 
 	// ---- 3 ----------------------------------------------------------------------------------------------------

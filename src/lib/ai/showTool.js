@@ -55,7 +55,10 @@ let lastCameraAt = 0;
 // own at that pace is spent too. Free actions (showCore.isFreeShow) spend nothing.
 const storage = () => ({ getItem: SS.getItem });
 const personPace = () => readPace(storage());
-const calls = createPaceBucket(personPace);
+/** the buckets' clock: e2e freezes it (showToolClockForTest) so a slow page's own call time is not counted as a refill */
+let clockAt = /** @type {number | null} */ (null);
+const clock = () => clockAt ?? Date.now();
+const calls = createPaceBucket(personPace, clock);
 /** an agent's own lower pace, by its name, for this page @type {Map<string, string>} */
 const ownPace = new Map();
 /** @type {Map<string, ReturnType<typeof createPaceBucket>>} */
@@ -70,7 +73,7 @@ export function paceOf(by) {
 function bucketsOf(by) {
 	if (paceOf(by) === personPace()) return [calls];
 	let b = ownBuckets.get(by);
-	if (!b) ownBuckets.set(by, (b = createPaceBucket(() => paceOf(by))));
+	if (!b) ownBuckets.set(by, (b = createPaceBucket(() => paceOf(by), clock)));
 	return [calls, b];
 }
 /** row 3: what every show answer carries @param {string} by */
@@ -1155,6 +1158,12 @@ export function showToolResetForTest() {
 	lastCameraAt = 0;
 	stack = [];
 	batch = null;
+	clockAt = null;
+}
+
+/** e2e: freeze the pace buckets' clock at this time (ms), or null for the real clock @param {number | null} at */
+export function showToolClockForTest(at) {
+	clockAt = at;
 }
 
 /** e2e: the marks' pacing only (the answers stay) */

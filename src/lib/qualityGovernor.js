@@ -222,6 +222,12 @@ function notePhoneFrame() {
 
 /** One decision, now. Exported for the suite, which drives time it cannot wait out.
  * @param {number} [t] */
+/** 1.92.1 (2): nothing in the scene (the sampler's own count of the objects group); unknown = not empty
+ * @param {any} metrics */
+function sceneEmpty(metrics) {
+	return metrics?.objects === 0;
+}
+
 export function decideNow(t = now()) {
 	// 31 K3: a game's Quality preset (Low / Medium / High) holds the level while it is played
 	if (gameForcedLevel !== null) return { level: governor.level(), moved: null, reason: 'game preset', p95: null };
@@ -230,9 +236,11 @@ export function decideNow(t = now()) {
 	// "Restore full quality" snoozes CLIMBING for a minute; it never blocks a walk back down
 	const snoozed = Date.now() < snoozedUntil;
 	const d = enabled
-		? governor.decide(t, { profile: ctx.profile, heavy: ctx.heavy && !snoozed, pinned, calls: /** @type {any} */ (ctx).calls, contact: contactLive, snoozed })
+		? governor.decide(t, { profile: ctx.profile, heavy: ctx.heavy && !snoozed, pinned, calls: /** @type {any} */ (ctx).calls, contact: contactLive, snoozed, empty: sceneEmpty(ctx.metrics) })
 		: { level: governor.level(), moved: null, reason: 'off', p95: null };
 	if (d.moved) publish(d.level, d.reason);
+	// 1.92.1 (2): a lock let go without a move (an emptied scene) is no longer a hold
+	else if (get(qualityState).held && governor.flapLock() < governor.level()) qualityState.update((s) => ({ ...s, held: false }));
 
 	// THE INGEST RULE (26-E): while a received batch drains through slow frames, draw at
 	// most four frames a second so the queue gets the main thread back

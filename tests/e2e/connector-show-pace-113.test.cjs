@@ -131,11 +131,14 @@ h.run(async () => {
 	await reset();
 	const calm = await show({ action: 'pace', pace: 'calm' });
 	h.check(res(calm).pace === 'calm' && res(calm).personPace === 'normal', `Claude lowers itself to Calm (${short(calm)})`);
+	// clock frozen (showToolClockForTest): one relay round trip took ~8 s on a loaded PC slot (chain6, 4 Dec), near Calm's 10 s
+	await page.evaluate(() => window.__tp.test.v1.showTool.showToolClockForTest(Date.now()));
 	const c1 = await show(CLEAR);
 	const c2 = await show(CLEAR);
 	h.check(!err(c1) && res(c1).pace === 'calm', `Claude's first call at Calm runs (${short(c1)})`);
 	h.check(/paced \(calm/.test(err(c2)), `Calm has no burst: Claude's 2nd call waits (${short(c2)})`);
 	const cc = await show(CLEAR, CODE);
+	await page.evaluate(() => window.__tp.test.v1.showTool.showToolClockForTest(null));
 	h.check(!err(cc) && res(cc).pace === 'normal', `only Claude slowed down: Claude Code still runs at Normal (${short(cc)})`);
 	const up = await show({ action: 'pace', pace: 'tour' });
 	h.check(/only the person raises it \(Tour mode\)/.test(err(up)), `asking for Tour is refused: only the person raises it (${short(up)})`);

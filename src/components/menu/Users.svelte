@@ -36,6 +36,7 @@
 	import WindowChrome from '../ui/WindowChrome.svelte';
 	// 55 A4/A7: agent rows (robot + "AI") and the active invites with Revoke / Revoke all
 	import { invites, listInvites, revokeInvite, revokeAllInvites, inviteSheet, kindOfRow, myKind } from '$lib/inviteStore';
+	import { inviteShortId } from '$lib/inviteCore';
 	// 78 PL34: nobody is "Peer" — a nameless person is "Guest N" (the host 1, joiners from 2)
 	import { displayName, nextGuestName, guestClash } from '$lib/guestName';
 	import { globalScene, globalCamera, camSave, peerHands, isLocked, objectsGroup } from '../../stores/sceneStore.js';
@@ -484,6 +485,8 @@
 	const inviteRows = $derived(listInvites($invites, inviteNow).filter((r: any) => r.state === 'active' || r.state === 'used'));
 	const inviteText = (r: any) =>
 		(r.kind === 'agent' ? 'AI agent' : 'Person') +
+		// 1.92.1: the same short id the failed-invite toast names
+		' link ' + inviteShortId(r.id) +
 		(r.usedBy.length ? ' · used by ' + r.usedBy.join(', ') : r.maxUses > 1 ? ' · up to ' + r.maxUses : ' · not used yet') +
 		(r.state === 'active' ? ' · ' + Math.max(1, Math.round((r.expiresAt - inviteNow) / 60000)) + ' min left' : '');
 	const crossRooms = $derived(

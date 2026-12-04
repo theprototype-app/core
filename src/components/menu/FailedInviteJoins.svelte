@@ -7,8 +7,8 @@
 	// Lazy (Toasts and the Connect drawer load it only while the row has something to say).
 	import Icon from '../ui/Icon.svelte';
 	import { failedInviteJoins, dismissFailedInviteJoins, resumeInviteJoins, forgetFailedInviteJoin } from '$lib/inviteStore';
-	import { failedRowText } from '$lib/inviteLimits';
-	import { approvePeer } from '$lib/peerApproval';
+	import { failedRowText, failedDialText } from '$lib/inviteLimits';
+	import { approveFromReview } from '$lib/peerApproval';
 	import { APPROVAL_WINDOW_MS } from '$lib/connectionState';
 
 	/** @type {{ inDrawer?: boolean }} */
@@ -26,17 +26,14 @@
 	// a joiner gives up after the approval window: older rows can no longer be let in
 	const rows = $derived(sum.rows.filter((r) => now - r.at <= APPROVAL_WINDOW_MS).slice().reverse());
 
-	/** @param {string} reason */
-	const why = (reason) =>
-		reason === 'expired' ? 'expired link'
-		: reason === 'revoked' ? 'revoked link'
-		: reason === 'used' ? 'link already used'
-		: 'link this device cannot confirm';
+	// 1.92.1 (owner, 4 Dec): WHICH link and WHY, inline — the newest few, no click needed
+	const SHOWN = 3;
 
 	/** @param {string} peerId */
 	function letIn(peerId) {
+		// a used-up link lets in with its own role (approveFromReview); the row goes after
+		approveFromReview(peerId);
 		forgetFailedInviteJoin(peerId);
-		approvePeer(peerId);
 	}
 </script>
 
@@ -46,6 +43,10 @@
 			{#if !inDrawer}<Icon name="triangle-alert" size={16} class="tp-toast-icon" aria-hidden="true" />{/if}
 			<div class="tp-toast-main">
 				<div class="tp-toast-text fij-count">{failedRowText(sum.count)}</div>
+				{#each rows.slice(0, SHOWN) as r (r.peerId)}
+					<div class="cxreq-label fij-which" data-peer={r.peerId} data-reason={r.reason}>{failedDialText(r)}</div>
+				{/each}
+				{#if rows.length > SHOWN}<div class="cxreq-label fij-more">and {rows.length - SHOWN} more</div>{/if}
 				<div class="cxreq-label">Invite links that did not check out. They never take a request slot.</div>
 				{#if pauseLeft > 0}<div class="cxreq-age expired fij-paused">Invite joins paused for {pauseLeft} s. Approval cards still work.</div>{/if}
 				<div class="tp-toast-actions">
@@ -60,7 +61,7 @@
 						{#each rows as r (r.peerId)}
 							<li class="fij-row" data-peer={r.peerId}>
 								<span class="cxreq-id">{r.kind === 'agent' ? 'AI agent ' : ''}{r.peerId.slice(0, 6).toUpperCase()}</span>
-								<span class="fij-why">{why(r.reason)}</span>
+								<span class="fij-why">{failedDialText(r)}</span>
 								<button class="cxreq-btn fij-letin" onclick={() => letIn(r.peerId)} title="Let them in as an approval would">Let in</button>
 							</li>
 						{/each}

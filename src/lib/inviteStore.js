@@ -18,6 +18,7 @@ import {
 	newToken,
 	makeRecord,
 	checkInvite,
+	reviewInviteRole,
 	spendUse,
 	revokeRecord,
 	nameUse,
@@ -252,7 +253,12 @@ export function verifyInviteDial(peerId, meta, hostId, who = {}) {
 	// 71 AS4: a failed proof is COUNTED and goes to the collapsed row (never a card); past the
 	// limit invite joins pause, and every invite dial meanwhile — good or bad — hears 'paused'
 	if (!res.ok) {
-		const f = joinGate.fail(id, res.reason, { kind: who.kind });
+		const rec = /** @type {any} */ (res).record;
+		const f = joinGate.fail(id, res.reason, { kind: who.kind, link: rec ? { id: rec.id, kind: rec.kind, uses: rec.uses.length, max: rec.maxUses } : undefined });
+		// 1.92.1: what Review needs to let this dial in with its invite's role (host memory only, never shown)
+		failedDials.delete(id);
+		failedDials.set(id, { meta, inviteId: rec?.id ?? null, kind: who.kind === 'agent' ? 'agent' : 'person', at: Date.now() });
+		while (failedDials.size > 64) failedDials.delete(failedDials.keys().next().value ?? '');
 		publishFailed();
 		return { ok: false, reason: f.paused && !f.justPaused ? 'paused' : res.reason, failed: true, justPaused: f.justPaused, inWindow: f.inWindow };
 	}
@@ -270,6 +276,32 @@ export function verifyInviteDial(peerId, meta, hostId, who = {}) {
 // ---------------------------------------------------------------- host: 71 AS4 join gate
 
 const joinGate = createJoinGate();
+/** 1.92.1: the last failed invite dials, peer -> the dial's own invite metadata (for Review's Let in)
+ * @type {Map<string, { meta: any, inviteId: string | null, kind: string, at: number }>} */
+const failedDials = new Map();
+
+/**
+ * 1.92.1 (owner, 4 Dec): the host lets a failed invite dial in from Review. When the dial's
+ * proof checks out for a link that was only used up (`reviewInviteRole`), it comes in with THAT
+ * link's role, never more: one more use is spent on the link (marked `review`), and the grant
+ * is the one a working invite gives, so the cloud roles check (which re-verifies the proof and
+ * looks for the peer in `uses`) reads it as an invite join. Otherwise null: a plain approval.
+ * @param {string} peerId @param {string} hostId our own peer id
+ * @returns {'edit' | 'view' | null}
+ */
+export function grantFromReview(peerId, hostId) {
+	const id = String(peerId || '').toLowerCase();
+	const dial = failedDials.get(id);
+	if (!dial || !dial.inviteId) return null;
+	const record = get(invites).find((r) => r.id === dial.inviteId);
+	const role = reviewInviteRole(record, dial.meta, id, hostId, dial.at);
+	if (!role || !record) return null;
+	failedDials.delete(id);
+	updateRecords((list) => list.map((r) => (r.id === record.id ? spendUse(r, id, { kind: dial.kind, review: true }) : r)));
+	grants.set(id, { inviteId: record.id, role, kind: dial.kind, meta: dial.meta, at: dial.at });
+	noteJoinedVia(id, 'invite');
+	return role;
+}
 /** the collapsed "N failed invite joins" row (Toasts, the Connect drawer, the VR panel)
  * @type {import('svelte/store').Writable<import('./inviteLimits.js').FailedSummary>} */
 export const failedInviteJoins = writable(joinGate.summary());
@@ -283,16 +315,19 @@ export function resumeInviteJoins() {
 }
 /** Dismiss on the collapsed row (a running pause stays) */
 export function dismissFailedInviteJoins() {
+	failedDials.clear();
 	joinGate.dismiss();
 	publishFailed();
 }
 /** one row approved or dismissed from Review @param {string} peerId */
 export function forgetFailedInviteJoin(peerId) {
+	failedDials.delete(String(peerId || '').toLowerCase());
 	joinGate.forget(peerId);
 	publishFailed();
 }
 /** leaving the session forgets its counters */
 export function resetInviteJoinGate() {
+	failedDials.clear();
 	joinGate.reset();
 	publishFailed();
 }

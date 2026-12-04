@@ -482,6 +482,7 @@
 		"agent-room": "agent",
 		"agent-runtime": "agent",
 		"agent-scene": "agent",
+		"agent-shear": "agent",
 		"agent-shapes": "agent",
 		"agent-tour-110": "agent",
 		"agent-defects-110": "agent",

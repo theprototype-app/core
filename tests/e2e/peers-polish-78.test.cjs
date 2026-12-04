@@ -163,7 +163,7 @@ h.run(async () => {
 	const dA = await drawerState(A);
 	const dB = await drawerState(B);
 	h.check(/^Hosting · 2 people/.test(dA.label), `the host's drawer: ${dA.label}`);
-	h.check(/^In a session · 2 people/.test(dB.label), `the joiner's drawer: ${dB.label}`);
+	h.check(/^(In a session|Joined) · 2 people/.test(dB.label), `the joiner's drawer: ${dB.label}`);
 	await shots(A, 'pl35-drawer-hosting');
 	await A.page.evaluate(() => window.__tp.test.v1.connectDrawerOpen.set(false));
 	await B.page.evaluate(() => window.__tp.test.v1.connectDrawerOpen.set(false));

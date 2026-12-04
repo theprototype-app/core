@@ -16,7 +16,7 @@
 // size with screen-sized knobs on it.
 import * as THREE from 'three';
 import { installFaceDriver } from './gizmoControls.js';
-import { framesAligned, SCALE_NEEDS_DEFORM } from './gizmoOrientation.js';
+import { axisChipsOnScreen, lockRulesOut } from './gizmoOrientation.js';
 
 const TOUCH_SLACK = 22;
 const MOUSE_SLACK = 7;
@@ -43,6 +43,7 @@ const _sd = new THREE.Vector3();
 const _se = new THREE.Vector3();
 const _m = new THREE.Matrix4();
 const _quat = new THREE.Quaternion();
+const _q2 = new THREE.Quaternion();
 const _ident = new THREE.Quaternion();
 const AXIS = { X: new THREE.Vector3(1, 0, 0), Y: new THREE.Vector3(0, 1, 0), Z: new THREE.Vector3(0, 0, 1) };
 
@@ -82,7 +83,7 @@ function mesh(g, opacity = 1) {
  *   obj: THREE.Object3D, meshes: THREE.Mesh[], baseOpacity: number[],
  *   hit: any, tap?: boolean, own?: string, shiftMode?: string, shiftAxis?: string,
  *   inAll?: boolean, inTool?: boolean, flip?: string, dir?: THREE.Vector3, normal?: THREE.Vector3,
- *   corner?: THREE.Vector3, face?: {i: number, s: number}, extra?: boolean, hidden?: boolean, arcK?: number,
+ *   corner?: THREE.Vector3, face?: {i: number, s: number}, hidden?: boolean, arcK?: number, second?: boolean,
  *   layout?: string, zone?: number, cycle?: boolean
  * }} Handle
  */
@@ -199,7 +200,7 @@ function knob(kind, tool, mode, axis, color, at, r, frame = 'space') {
  * instead of 0.17 and the resize cubes at 0.45 instead of 0.31, so each has 44 px a finger can take. The knob
  * is in every tool there and a tap on it switches the tool; the plane squares and the knob take every press
  * within 22 px of their centre (`zone`). Measured by suite gizmo-touch-default on three phone sizes.
- * @param {{extra?: boolean, scale?: number, touch?: boolean}} [o] @returns {Handle[]} */
+ * @param {{scale?: number, touch?: boolean}} [o] @returns {Handle[]} */
 function bHandles(o = {}) {
 	const k = o.scale ?? 1;
 	const t = !!o.touch;
@@ -244,7 +245,6 @@ function bHandles(o = {}) {
 		centre.tap = true;
 		centre.zone = TOUCH_ZONE;
 	}
-	if (o.extra) for (const h of hs) h.extra = true;
 	return hs;
 }
 
@@ -340,6 +340,12 @@ function colorOf(tc, key) {
 const LOCKABLE = new Set(['disc', 'lift', 'ring', 'knob']);
 /** a plane chip's normal: a turn held to the XY plane is a turn about Z */
 const PLANE_NORMAL = { XY: 'Z', YZ: 'X', XZ: 'Y' };
+/** the puck's lift arrow and turn ring are built about +Y; turned onto a locked axis (1.92 C1 / C2) */
+const FROM_Y = {
+	X: new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(1, 0, 0)),
+	Y: new THREE.Quaternion(),
+	Z: new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(0, 0, 1))
+};
 /** the axis line's direction per axis (the line is drawn along +X and turned) */
 const LINE_TURN = {
 	X: new THREE.Quaternion(),
@@ -349,7 +355,14 @@ const LINE_TURN = {
 
 /** is the puck's axis-chip row on screen? (no DOM = a unit test: the lock is the store's) */
 function chipsShown() {
-	return typeof document === 'undefined' || !!document.getElementById('gizmo-axis-chips');
+	return axisChipsOnScreen();
+}
+
+/** 1.92 C3: is the puck's lock a RESIZE lock right now (the Resize tool, or the knob in a drag)? Then it means the
+ * object's own axes. @param {any} tc */
+export function resizeLock(tc) {
+	const tool = tc._toolMode ?? tc.mode;
+	return tool === 'scale' || (!!tc.dragging && tc._down?.hit?.handle?.kind === 'knob');
 }
 
 /**
@@ -363,18 +376,12 @@ function chipsShown() {
 function lockHit(hit, h, lock, tc) {
 	if (h.kind === 'disc' || h.kind === 'lift') return { ...hit, mode: 'translate', axis: lock, dragAxis: undefined, locked: lock };
 	if (h.kind === 'ring') return { ...hit, mode: 'rotate', axis: lock.length === 1 ? lock : PLANE_NORMAL[/** @type {'XY'} */ (lock)], locked: lock };
-	// the knob: which of the object's own axes the frame's axes are (null = not on them)
-	const frameQ = tc.space === 'local' ? tc.worldQuaternion : _ident;
-	if (tc.uniformScaleOnly || !tc.worldQuaternion || !framesAligned(frameQ, tc.worldQuaternion)) return { ...hit, locked: lock, lockNote: SCALE_NEEDS_DEFORM };
-	_quat.copy(tc.worldQuaternion).invert().multiply(frameQ);
-	/** @type {number[]} */
-	const axes = [];
-	for (const c of lock) {
-		_v1.copy(AXIS[/** @type {'X'} */ (c)]).applyQuaternion(_quat);
-		const a = [Math.abs(_v1.x), Math.abs(_v1.y), Math.abs(_v1.z)];
-		axes.push(a.indexOf(Math.max(...a)));
-	}
-	return { ...hit, mode: 'scale', axis: lock, locked: lock, lockAxes: axes };
+	// 1.92 C3 (owner report 2 Dec, picture 1): the knob never refuses. Resize goes along the OBJECT's own axes whatever
+	// the orientation (Unity's scale tool): with Resize the chips mean the object's X / Y / Z and the axis line follows
+	// the object. A pivot seated in a Face / Custom frame (uniformScaleOnly) keeps the even resize; the Inspector row
+	// says why, never a card in the middle of the view.
+	if (tc.uniformScaleOnly || !tc.worldQuaternion) return { ...hit, locked: lock };
+	return { ...hit, mode: 'scale', axis: lock, locked: lock, lockAxes: [...lock].map((c) => 'XYZ'.indexOf(c)) };
 }
 
 // ============================================================================================
@@ -396,7 +403,6 @@ class Face {
 		for (const h of handles) (h.frame === 'local' ? this.local : h.frame === 'world' ? this.world : this.space).add(h.obj);
 		/** @type {any} */
 		this.tc = null;
-		this.expanded = false;
 		/** the knob tap's tool-name flash @type {any} */
 		this.flashTimer = undefined;
 		/** the drag a handle owns (the even knob; D's face / corner) @type {any} */
@@ -438,7 +444,6 @@ class Face {
 	begin(hit, ray, tc) {
 		if (hit.own !== 'even' || !tc.object) return false;
 		this.drag0 = { kind: 'even', scale: tc.object.scale.clone(), p: { x: tc._ptr?.x ?? 0, y: tc._ptr?.y ?? 0 }, axes: hit.lockAxes ?? null };
-		if (hit.lockNote) this.flashTool(tc, hit.lockNote);
 		return true;
 	}
 
@@ -475,8 +480,9 @@ class Face {
 		// the resize rule (gizmoOrientation.js): a frame that is not on the object's own axes offers the even
 		// resize only; a per-axis resize there would need a shear the transform cannot hold
 		if (tc.uniformScaleOnly && h.mode === 'scale' && h.axis !== 'XYZ') return false;
-		if (h.extra) return this.expanded;
 		if (h.cycle) return true;
+		// the puck's second lift arrow: a plane lock shows its two axes (1.92 C1)
+		if (h.second) return tc.axisLock?.length === 2;
 		const tool = tc._toolMode ?? tc.mode;
 		if (tc.handleSet === 'all') return h.inAll !== false;
 		return h.inTool !== false && h.tool === tool;
@@ -492,11 +498,16 @@ class Face {
 			this.lockLine.visible = on;
 			if (on) {
 				this.lockLine.quaternion.copy(LINE_TURN[/** @type {'X'} */ (lock)]);
+				// 1.92 C3: with Resize the chip means the object's own axis, so the line is drawn on it (the line lives in
+				// the space group: turn it from the space frame onto the object's)
+				if (this.style === 'C' && resizeLock(tc) && tc.worldQuaternion && tc.space !== 'local')
+					this.lockLine.quaternion.premultiply(_q2.copy(tc.worldQuaternion));
 				const m = /** @type {THREE.MeshBasicMaterial} */ (this.lockLine.material);
 				m.color.set(colorOf(tc, lock.toLowerCase()));
 				m.opacity = tc.dragging ? 0.95 : 0.8;
 			}
 		}
+		if (this.style === 'C') this.aimToLock(tc.axisLock);
 		const spaceQuat = tc.space === 'local' ? tc.worldQuaternion : _ident;
 		this.space.position.copy(tc.worldPosition);
 		this.space.quaternion.copy(spaceQuat);
@@ -505,6 +516,7 @@ class Face {
 		this.local.quaternion.copy(tc.worldQuaternion);
 		this.local.scale.setScalar(s);
 		const active = tc.dragging ? tc._down?.hit ?? tc._hit : tc._hit;
+		const lockDim = this.style !== 'C' && !!tc.axisLock && chipsShown();
 		for (const h of this.handles) {
 			const on = this.shown(h, tc);
 			h.obj.visible = on;
@@ -535,13 +547,34 @@ class Face {
 			if (fade > 0 && h.zone && h.kind === 'planes' && this.onAnArrow(h, tc, s, q)) fade = 0;
 			h.hidden = fade === 0;
 			const hot = active?.handle === h;
-			const dim = tc.dragging && !hot ? 0.25 : 1;
+			// 1.92 C8: a lock on screen dims the handles it rules out (the puck's own handles follow the lock instead)
+			const dim = (tc.dragging && !hot ? 0.25 : 1) * (lockDim && lockRulesOut(h.mode, h.axis, tc.axisLock) ? 0.25 : 1);
 			const col = hot ? tc.faceColors.hover : colorOf(tc, h.color);
 			for (let i = 0; i < h.meshes.length; i++) {
 				const m = /** @type {THREE.MeshBasicMaterial} */ (h.meshes[i].material);
 				m.color.set(col);
 				m.opacity = h.baseOpacity[i] * fade * dim;
 			}
+		}
+	}
+
+	/**
+	 * The puck follows its chip (1.92 C1 / C2, owner report 2 Dec: 'the axis line is blue while the arrow is green and
+	 * points up'): the lift arrow points along the locked axis in its colour (a plane lock: two arrows, one per axis),
+	 * the turn ring lies across the axis it turns about (a plane: its normal) in that axis's colour. No lock = +Y, green.
+	 * @param {string|null} lock
+	 */
+	aimToLock(lock) {
+		const one = lock?.length === 1 ? lock : null;
+		const two = lock?.length === 2 ? lock : null;
+		for (const h of this.handles) {
+			/** @type {string|undefined} */
+			let a;
+			if (h.kind === 'lift') a = one ?? (two ? two[h.second ? 1 : 0] : 'Y');
+			else if (h.kind === 'ring') a = one ?? (two ? PLANE_NORMAL[/** @type {'XY'} */ (two)] : 'Y');
+			if (!a) continue;
+			h.obj.quaternion.copy(FROM_Y[/** @type {'X'} */ (a)]);
+			h.color = a.toLowerCase();
 		}
 	}
 
@@ -581,10 +614,17 @@ class Face {
 		if (best.cycle) {
 			// the touch layout's knob: a drag is the tool's own free gesture, a tap switches the tool
 			const tool = tc._toolMode ?? tc.mode;
-			if (tool === 'translate') return { handle: best, mode: 'translate', axis: best.axis, dragAxis: 'XYZ', tap: true, kind: best.kind };
-			if (tool === 'rotate') return { handle: best, mode: 'rotate', axis: best.axis, dragAxis: 'XYZE', tap: true, kind: best.kind };
+			// 1.92 ruling r4 (claude:9 3 Dec): with a lock on screen its free drag is held to the lock (lock means lock)
+			const lock = this.style !== 'C' && tc.axisLock && chipsShown() ? tc.axisLock : null;
+			if (tool === 'translate') return { handle: best, mode: 'translate', axis: best.axis, dragAxis: lock ?? 'XYZ', tap: true, kind: best.kind, locked: lock ?? undefined };
+			if (tool === 'rotate') return { handle: best, mode: 'rotate', axis: best.axis, dragAxis: lock ? (lock.length === 1 ? lock : PLANE_NORMAL[/** @type {'XY'} */ (lock)]) : 'XYZE', tap: true, kind: best.kind, locked: lock ?? undefined };
 		}
 		const hit = { handle: best, mode: best.mode, axis: best.axis, tap: best.tap, own: best.own, shiftMode: best.shiftMode, shiftAxis: best.shiftAxis, kind: best.kind };
+		// 1.92 C8 ruling (b): the handle a lock on screen rules out (drawn dimmed) is inert: the press is the gizmo's, it does nothing
+		if (this.style !== 'C' && tc.axisLock && chipsShown() && lockRulesOut(best.mode, best.axis, tc.axisLock)) return { handle: best, mode: best.mode, axis: best.axis, kind: best.kind, inert: true };
+		// 1.92 ruling r4 (claude:9 3 Dec): the free centre knob of the other styles is held to a lock on screen too
+		// (resize along the locked axes, Shift's free move along the lock); lock means lock
+		if (this.style !== 'C' && tc.axisLock && best.kind === 'knob' && chipsShown()) return { ...lockHit(hit, best, tc.axisLock, tc), shiftAxis: tc.axisLock };
 		// the chip lock acts only while its row is on screen (1.91 B2: a lock the person cannot see never acts)
 		if (this.style === 'C' && tc.axisLock && LOCKABLE.has(best.kind) && chipsShown()) return lockHit(hit, best, tc.axisLock, tc);
 		return hit;
@@ -592,10 +632,9 @@ class Face {
 
 	/** @param {any} hit @param {any} tc */
 	tap(hit, tc) {
-		if (hit.kind === 'disc') {
-			this.expanded = !this.expanded;
-			tc.dispatchEvent({ type: 'change' });
-		}
+		// the puck's disc (1.92 B1 ruling): a still tap does nothing at all, and it is the gizmo's, so Scene's click that
+		// follows does not let go of the object either (1.90 toggled the hidden all-in-one set here and deselected)
+		if (hit.kind === 'disc') tc.tapTakenAt = performance.now();
 		// the touch layout's knob: the wrapper (GizmoControls) switches the tool through the toolbar's own path
 		if (hit.handle?.cycle) {
 			// the tap is the gizmo's: Scene's click that follows must not also let go of the object (41 G14)
@@ -652,7 +691,7 @@ function puckHandles() {
 	const X = AXIS.X, Y = AXIS.Y, Z = AXIS.Z;
 	/** @type {Handle[]} */
 	const hs = [];
-	// the ground disc: slide on the ground (tap = the per-axis handles)
+	// the ground disc: slide on the ground (a still tap does nothing: it is not a drag)
 	{
 		const obj = new THREE.Group();
 		const d = mesh(geo('disc', () => new THREE.CircleGeometry(1, 48)), 0.3);
@@ -669,11 +708,17 @@ function puckHandles() {
 	}
 	const lift = arrow('lift', 'translate', 'Y', Y, 'y', 0.06, 0.6, 0.022);
 	hs.push(lift);
+	// a plane lock's second axis (hidden otherwise; aimToLock turns both)
+	const lift2 = arrow('lift', 'translate', 'Y', Y, 'y', 0.06, 0.6, 0.022);
+	lift2.second = true;
+	hs.push(lift2);
 	hs.push(ring('ring', 'Y', Y, Z, X, 'y', 0.4, 0.018, 0, Math.PI * 2));
 	const k = knob('knob', 'scale', 'scale', 'XYZ', 'n', new THREE.Vector3(0.4 * Math.SQRT1_2, 0, 0.4 * Math.SQRT1_2), 0.055);
 	k.own = 'even';
 	hs.push(k);
-	return hs.concat(bHandles({ extra: true, scale: 1.25 }));
+	// 1.92 (owner report 2 Dec, B1): no hidden all-in-one set under the puck any more (a disc tap drew it one redraw
+	// late = 'two gizmos'); the axis chips, the gizmo menu and the style setting are the ways to the per-axis handles
+	return hs;
 }
 
 // --- D: box handles ---
@@ -1006,6 +1051,9 @@ function rayAxisParam(/** @type {THREE.Ray} */ ray, /** @type {THREE.Vector3} */
 	if (den < 1e-6) return null;
 	return (e - b * d) / den;
 }
+
+/** 1.92: three's own gizmo (Separate) takes the lock hooks without a face (GizmoControls.svelte) */
+export { installFaceDriver };
 
 /**
  * @param {string} style 'B' | 'C' | 'D' @param {any} tc

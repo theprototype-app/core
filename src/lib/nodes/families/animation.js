@@ -51,6 +51,11 @@ export default {
 				{ key: 'closeSound', kind: 'select', options: ['none', ...GAME_SOUND_NAMES] }
 			],
 			note: 'Open/closed is shared and saved: everyone, and anyone who joins later, sees the same door.',
+			// 110-arrange (row 13d): the field the editor captures, said for an agent that writes it
+			dataDocs: {
+				poses:
+					'[{name, p: [x, y, z], r: [x, y, z]}, ...] in order, closed first: p the object\'s own (local) position in metres, r its rotation in RADIANS (optional s: scale); two or more replace the default. Empty = closed is where it stands and open is a quarter turn about Y, which swings a lid sideways like a door: give poses (a lid: r turned about X) or use rotateto {axis: "x", pivot: "back"}.'
+			},
 			// 78 F3: the door's state beside its effect output
 			sockets: { out: 'effect', in: { trigger: 'event', open: 'event', close: 'event', goto: 'event', pose: 'any', enabled: 'boolean' }, outHandles: { isOpen: 'boolean', moving: 'boolean', pose: 'number', opened: 'event', closed: 'event' } },
 			// 78 F3 / F8

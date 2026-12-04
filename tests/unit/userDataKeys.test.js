@@ -159,3 +159,24 @@ describe('the inventory', () => {
 		expect(unknown).toEqual([]);
 	});
 });
+
+// 1.92 int: named parts (110-named-parts) ride the geometry's userData like __topo: a save, an export and a peer send keep them
+describe('named parts survive the scrubber', () => {
+	it('scrubObjectJSON keeps geometry __parts and still drops scratch keys', () => {
+		const parts = { names: ['nose'], bits: [1, 0] };
+		const json = { object: { userData: {} }, geometries: [{ userData: { __parts: parts, __topo: { f: 1 }, __fadeBase: 1 } }] };
+		const out = /** @type {any} */ (scrubObjectJSON(json));
+		expect(out.geometries[0].userData.__parts).toEqual(parts);
+		expect(out.geometries[0].userData.__topo).toEqual({ f: 1 });
+		expect(out.geometries[0].userData).not.toHaveProperty('__fadeBase');
+	});
+});
+describe('named parts stay off the object-JSON wire', () => {
+	it('scrubOutbound drops geometry __parts (peers get parts through meshgeo only)', async () => {
+		const { scrubOutbound } = await import('../../src/lib/userDataKeys.js');
+		const msg = { type: 'object', element: { object: { userData: {} }, geometries: [{ userData: { __parts: { names: ['a'], bits: [1] }, __topo: { f: 1 } } }] } };
+		const out = scrubOutbound(msg);
+		expect(out.element.geometries[0].userData).not.toHaveProperty('__parts');
+		expect(out.element.geometries[0].userData.__topo).toEqual({ f: 1 });
+	});
+});

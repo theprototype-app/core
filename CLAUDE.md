@@ -1006,6 +1006,22 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   SLOT (15-G) and `uv` = per-corner texture coords (M1); every op that clones/maps/
   splits tris must carry them, and `trisToGroups`/`trisToUVs` return NULL for the
   single-material / untextured case so it stays byte-identical.
+  **110 NAMED PARTS** (`meshParts.js`, pure): a third per-triangle tag that is NOT on the tri array —
+  `geometry.userData.__parts = {names, bits}` (a bitmask per triangle, <= 24 parts, beside `__topo`), so a face can be
+  in several parts and a part costs no draw. Carried like `__topo` on every swap (`carryParts`: same triangle count
+  = kept, else `{names, lost: true}`, which the mesh summary SAYS); history sides carry `parts`; the wire carries
+  `partNames` + `partBits` (Int32 raw bytes) read off the object in `broadcastMeshGeo`, an older peer ignores them.
+  THROUGH OPERATORS it rides the slot tag: edit_mesh folds the bits into the groups (`slot + 1024 * (combo + 1)`,
+  `beginPartFold`) for ONE op and `commitMesh` unfolds before apply / send / record — so any operator that keeps
+  `mi` keeps parts for free, and a new commit path that bypasses `commitMesh` while a fold is live would leak folded
+  groups. 110-named-parts-2: Edit Mesh's OWN tools carry them the same way, one level down: `heldOpMesh` builds the
+  op mesh from `foldedGroupsOf(geometry)`, so the bits ride the kernel's `fMat` (a wall / ring / grid cell takes the
+  material of the face it grew from = its ancestor), and `commitMesh` (`unfoldWith`, the live parts' names), the
+  adjust preview, its ✕ and its undo side take them out. The combo table is ONE per page and EVERY triangle folds
+  (bits 0 too), so an output triangle below the stride is one with NO ancestor (no part), and an output with no
+  folded triangle at all is the only case the swap's carry still says lost. The held op mesh is keyed by the
+  `__parts` object too (a rename / forget changes what the tags mean). A soup-only operator still says lost.
+  MIXED VERSIONS: an older peer ignores `partNames` / `partBits`, and its own re-broadcast of that mesh drops them.
   Granularity **Quad**(default)/Face/Triangle/Shell/Object — `pairQuads` pairs coplanar
   co-facing neighbours whose quad is CONVEX, greedy best-first by squareness with
   index tie-breaks (deterministic); legacy 'polygon' migrates to 'triangle', NOT quad.
@@ -2911,6 +2927,49 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   gray) taken when the window opened (`markUnderlayBaselines`; rows added later from when they came). While calibrating
   the layer draws the points, the line and its length (group `underlay-calibrate` inside `reference-underlays`: find the
   image planes by name `underlay:<id>`, not `children[0]`). Suites `underlay` + `underlay-edit`.
+- **110 — THE AI SEES AND DRAWS ON A REFERENCE IMAGE** (lane 110-reference-trace-a; `ai/referenceCore.js` pure pixel
+  frame, `ai/referenceTools.js` facts / picture / overlay / placement / `edit_reference`, `ai/referenceAsk.js` the picture
+  gate; hooks in `agent/tpAgent.js`, `agent/screenshot.js`, `agent/confirmGate.js gateOwner`, `connector/dispatcher.js`,
+  `vectorTools.js`, `geometryTools.js`; agent package `mcpTools.js` / `mcpServer.js` / `browserEngine.js`). FACTS ARE FREE,
+  THE PICTURE ASKS: `list_scene {references: true}` answers the narrow shape with place, size, `pixels` and
+  `metresPerPixel` and never a pixel. `screenshot {reference: id | {id, size, grid, overlay, mask}}` (the picture alone)
+  and `screenshot {references: true}` (in the frame) pass ONE gate, `referenceShotGate` in `tpAgent`'s screenshot, the only
+  place the connector tab and the agent page share; `takeScreenshot` takes the picture through `deps` only
+  (`referencePicture`, `references`), never through `opts`, so no caller's arguments put a reference into a frame.
+  · THE ASK: once per reference per app. My own row in a connector tab: a card Yes / Always for my references / No, kept
+  in localStorage `reference:pictureGrants` AT THE PRESS (a No for the page only); `referenceGrants()` is an array of
+  `{app, always, references}` and `revokeReferenceGrants(app)` takes the `app` FIELD (`connector:Claude`), not an index.
+  My own row on an agent page: allowed. ANOTHER PERSON'S shared row asks its OWNER: `gateOwner` reuses
+  `agentconfirmreq` / `agentconfirmans` with one additive field `ref`, sent to that peer only; the owner's tab
+  (`ownerPictureAsk`) looks the row up among its own shared rows and words the card itself (Yes / All my shared references
+  (this session) / No, memory per asking peer and app for the page). The asker's call answers `{needsConfirm, status:
+  "pending", confirmId, note}` after a 3 s quick wait and reads the answer with `confirmId` + `wait`.
+  · ANSWER SHAPES DIFFER BY PATH: a connector error is an `error` FRAME carrying only the message (`refused` / `denied`
+  flags are gone: tests match the words); the agent package answers an error as text with `isError`. A reference shot
+  answers `reference: {picture: [w, h] AS SENT, on: {reference, size}}` and an outline is given in THOSE pixels (x right,
+  y down); a reference shot never falls back to the live canvas.
+  · DRAWING IS FREE (reads the pose, no pixel): `create_vector {kind: "path", on, vertices, holes}` (a traced fill has no
+  stroke: a stroke stands half outside the outline) and `extrude_shape {on, points, holes, depth}` (back face on the
+  plane); both answer `on`, `changed` and `check` (the overlay call). `holes` also works on a plain closed path, in metres.
+  · ONE WRITER PER ROW: `edit_reference` (the connector lists it as `assets {action: "reference"}`: set in DEGREES,
+  calibrate, level) changes only a row this tab holds; another person's row is refused with the values in words and
+  nothing goes on the wire. The AI may lock, never unlock.
+  Suites: vitest `referenceAsk110`, `referenceCore110`; e2e `agent-reference-110` (the scout's Request 3 through the MCP
+  bridge), `connector-reference-110`, `connector-reference-peer-110`; shared helper `tests/e2e/lib/reference110.cjs`.
+  · THE APP FOLLOWS THE EDGE (110-trace-button, row 3): `create_vector {kind: "trace", on, trace: {at, select: colour |
+  figure, tolerance, simplify, minWidth, all, fillHoles}}` (kind is inferred when only `trace` is given; the connector's
+  `create_shape {action: "from_image"}` is a SECOND action of create_vector, so `familyNames` is first-wins and the
+  family brief keys its line `create_shape.from_image`). `vector/traceCore.js` is PURE and its own lazy chunk (+1 build
+  file): flood select from one pixel by colour distance to the seed or to the backdrop, rings with holes (64 a shape),
+  `minWidth` opens away thin lines touching the thing (door swings, dimension lines), simplify in picture pixels. It reads
+  the picture at FULL detail in this tab (`fullPixels`, shared with snap) and answers points only: tier Free. LIMIT, said
+  in the UI and the tool text: flat art and plans; a shaded, low-contrast or clear subject in a photo comes back partial
+  or refused (the spike's bottle: IoU 0.38), so photos are drawn by hand or by the AI's eye. THE PERSON'S BUTTON:
+  Reference images window, `Trace…` on any shown row (mine or shared; a trace changes no picture) -> `underlayTrace`
+  store + capture `ref-trace` (Esc) -> Scene's click -> `underlayTraceClick` (ray -> plane -> `traceForPerson`, the same
+  create_vector call at the AI's 1024 picture, named "Trace of <image>", one undo); "Leave out thin lines" = minWidth 8;
+  a refusal is a toast in the person's words (`personWords`) and the trace keeps waiting. Suites: vitest `traceCore110`;
+  e2e `agent-trace-110`, `connector-trace-110`, `reference-trace-button-110` (plan fixture `addPlan` in reference110.cjs).
 - **ROADMAP 33 — FUNCTIONAL PACK ITEMS (33-anim-core, contract P2)** (`behaviorCore.js` pure + vitest, `packBehavior.js`).
   **NOTHING AUTOPLAYS**: an animated import registers with its clip selected and NOT playing (the first play schedules
   the action). A pack row (or a GLB's `scene.extras.behavior`; the row wins) may carry `behavior {type: door|toggle|
@@ -3463,6 +3522,114 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   `control` anchor installs `uiTree.controlResolver` (only ids a ui_tree read on this page issued, still in their panel,
   not under a dialog or the refused set) before `normalizeMarks`, and `marksGate(by, 'draw')` spends the toast only once
   every check passed.
+- **110 data-eyes (110-data-eyes) — AI EYES, DATA FIRST.** No new tool name, message, history kind or build file;
+  the AI checks its work in NUMBERS and takes a picture only when the look matters. ONE SHARED FILE,
+  `src/lib/agent/narrowAnswer.js` (pure, imports nothing; every 110 lane imports it): `narrowAnswer(rows, {from | next,
+  limit, summary, item, items})` = `{count, summary, items (20, at most 100), more, next}` (`items: false` = the summary
+  alone, the unfiltered question on a big thing), and the `changed` block: `changedFrom(before, after, {hints,
+  otherwise})` from two snapshots, `changedBlock({objects, counts, bounds})` = a tool's OWN block, `mergeChanged(own,
+  measured)` (the tool's counts and box win: edit_mesh counts faces, a snapshot counts triangles). Shape: `{say, objects
+  [{uuid, name, what, bounds {before, after}, size, position, turnedDeg, counts, color, renamed, parent}] (10, then more),
+  counts, bounds, added, removed, more}`; boxes are WORLD `{min, max}` in metres (list_scene's `[[min], [max]]` is read
+  too); `what` is from `CHANGED_WHAT`.
+  · **THE DISPATCHER MEASURES IT, not each tool** (`ai/changedProbe.js`; tools.js `runAiTool` wraps the switch, now
+  `dispatchAiTool`): `beginChanged` snapshots every object the ARGUMENTS name (any string that is a uuid or an exact
+  name, depth 5) and the scene's uuid set; `endChanged` reads them again plus the new trees (one row per new root), the
+  gone trees (read off the detached object: its last world matrix stands) and the objects the ANSWER names. A snapshot is
+  world pose, world box and a SUM over the vertex positions (+ the index order), so a moved vertex with the same counts
+  and box is still "reshaped"; over 200k vertices or past 64 objects it falls back to the cached box and the geometry's
+  version. `NO_CHANGED` = the read tools (a unit test holds it to agentCore's READ_ONLY_TOOLS). TRAPS: (1) an object
+  under a running flow is read at its AUTHORED pose (`animatedBaseOf`, list_scene's rule), or every call "moved" a
+  spinner; (2) `group.updateMatrixWorld()` first: an object deleted before it was ever drawn has a stale world matrix;
+  (3) `updated: [{uuid, ok}]` with no visible difference is "edited" (`otherwise`), never silence; (4) a failed call gets
+  a block only when something DID change; a question (`needsConfirm`) gets none; (5) the probe is in try / catch on both
+  sides: it never costs a call its answer. `undo_last {preview}` carries `changed {preview: true, say: "if undone: …"}`
+  from the kept sides of that caller's last 32 calls (matched to `wouldUndo` by tool name, newest first; left out when
+  they do not line up); a real undo forgets what it took back.
+  · **`probe {relate}` / `{measure}`** (`ai/relateCore.js`, pure three; probeTools hands it the group and the ground).
+  A thing = a uuid or name, a point, a NAMED POINT `"uuid:top"` / `"uuid:bottom-front-left"` (center, top, bottom, front,
+  back, left, right, origin), or `"ground"` (relate's last only). An object stands for its BOX: its own turned box for
+  the words and `gapInB`, its world box for `gap`; a round primitive (Cylinder, Cone, Capsule, Sphere, Torus, Circle,
+  Ring, still unedited) is read by its true outline, or a lamp beside a turned wall reads as overlapping by its box
+  corner. Overlap is the separating axis test on the turned boxes (world boxes of a turned wall and a lamp beside it DO
+  overlap). Front = own +Z, right = own +X ("your right as you face its front", edit_mesh's DIRECTION_WORDS), top = the
+  own axis nearest to up; `side` names the own axis so a model facing another way can still be read. Up / on / under are
+  the WORLD's. More than two things = each against the LAST plus the row they make (straight, even, spacing, angleToB,
+  sameGap), in the narrow shape. `measure`: two = distance / delta / pitch / yaw (two objects: gap, clearance, turnDeg),
+  three = the angle at the middle one, one object = its size and named points.
+  · **`edit_mesh {summary: true}`** (`ai/meshFactsCore.js`, pure, over faceEdit's `facePartitionOf`): the narrow shape
+  with NO items: counts, quads / triangles / n-gons, size, area, faces by direction, CLOSED edge loops and face rings as
+  named sets (where each lies), open borders, LOOSE vertices (a border vertex inside another border edge: the face beside
+  it was not cut), sharp edges, pieces, symmetry (vertices AND face centres: a box without its top is not symmetric top
+  to bottom), parts by slot name, shading, primitive or hand-edited. An edge is a border of a FACE, never a diagonal.
+  The hook in `editMeshTool` is three lines on purpose (110-mesh-words rewrote that function).
+  · **PICTURE FALLBACKS** `screenshot {shading: "wireframe", projection: "ortho", dims, selection, only}`
+  (`screenshotCore.planExtras` + screenshot.js): wireframe = `scene.overrideMaterial` for the one frame (the viewMode
+  rule; the shadow catcher hidden); ortho = an OrthographicCamera at the same pose, as wide at the target as the lens was;
+  dims / selection are drawn on the finished 2D canvas AND answered (`lastShot.dims`, `.selection`); selection = this
+  tab's `selectedObjects` + what other people hold (`lockedObjects`) + the Edit Mesh pick overlays (`hideHelpers {keep}`);
+  only = `isolate()` hides the rest of objectsGroup for the frame. TWO callers pass the options: the connector's
+  `dispatcher.js` (its own schema) and the agent package's `mcpServer.js`. `create_objects {kind: "measurement",
+  points}` = the Measure tool's own kept item (`measureItems.createMeasurement`, lazy like decals).
+  · **THE LISTING**: +594 B for all of it (allowance 600): the listed fields carry NO text, the full description does
+  (what_can_you_do). The line "Take a screenshot after each change" is off every edit tool (110-listing-diet's change,
+  carried verbatim) and the one data-first line on `screenshot` names `changed`. Suites: vitest `narrowAnswer110`,
+  `changedProbe110`, `probeRelate110`, `meshFacts110`, `shotFallbacks110`; e2e `agent-data-eyes-110` (the scout's
+  requests 3, 4, 7 and "10 cm taller" through the agent package, each question one data call).
+- **110 (list-scene-repeat, GAP 5) — A RE-READ OF THE SCENE COSTS WHAT CHANGED** (`ai/sceneSince.js`, a leaf; tools.js
+  `list_scene` + `runAiTool`). Local agents re-call list_scene after every step, after a context compaction and
+  sometimes in a loop. The plain answer carries `since` (a token per caller =
+  `opts.owner ?? opts.by`, the last 3 reads kept; an unchanged scene keeps its token); `list_scene {since}` answers
+  `{added, changed, removed [{uuid, name}], count, since}` (added / changed rows whole, as the plain read writes them,
+  read uncapped up to `SINCE_CAP` 2000) or `{unchanged: 'nothing changed since that read', since, count}`. A forgotten or
+  another caller's token answers the WHOLE scene with a `note`, never an error; since + a filter or a page is an error.
+  The dispatcher notes an identical list_scene whose answer is identical (`repeat: 'same answer as your identical read N
+  calls ago: ...'`, N counts this caller's tool calls); it never refuses one. AI: existing tool, new field (tier free).
+  Listing +98 B. Suites: vitest `sceneSince`; e2e `agent-list-since` (through the agent package).
+- **110 (110-settings-ask) — THIS DEVICE'S PREFERENCES, ASK ONCE PER APP** (owner's AI tiers, 1 Dec; claude:9 reads
+  the diff). `show {action: "preference", name, value}` (existing tool, new action + field `value`; the connector, the
+  in-app assistant the same): no name (or a group: quality | controls | gizmo | layout) LISTS the rows as a narrow answer
+  (`{count, summary, items, more}`, at most 20 rows; values only once the person has answered for this app), a name
+  reads one, name + value changes one. THE ALLOW-LIST IS DATA: `ai/prefsCore.js` `PREFS` (a pure leaf, 20 rows: quality;
+  13 controls rows of Settings > Controls / Input; gizmo_style, gizmo_size; 4 layout rows of Settings > Interface) and
+  `ai/prefsTool.js` `PREF_BINDINGS` (each row's own store, written by hand; a unit test keeps the two lists equal).
+  Nothing else is reachable: a name outside the list is refused with the names, and `neverSurface` refuses privacy,
+  safety, consent and permission answers, sign-in, account, AI keys, connection and connected apps, sharing, publishing
+  and payment BY NAME with `never: true` and no question. The Settings dialog is never opened or read (ui_tree's refusal
+  stays). THE ASK IS IN ONE PLACE: `showTool.gatePrefsKind` (kind `prefs`, `showCore.KIND_WORDS`, `GRANT_KINDS` last):
+  its OWN question per app (Always / This time / No; Always only for a named app; the card names the first change), never
+  show's combined question, never covered by an older "Allow everything" (same rule as 108's `read`); a No stays a No for
+  the session; 10 applied changes a minute for all rows together (`PREFS_PER_MINUTE`); busy hands refuse. Each applied
+  change answers with `changed` (`preferences: [{name, before, after}]`, no objects) and leaves show's line with Back
+  (`show {back}` undoes it too). `set_quality` (set_look {quality}) asks the SAME question through `lookTools.gateQuality`
+  and has no Allow / Keep card of its own any more (its notice with Undo and `restore` stay; an agent's own page applies
+  as before: it is its own device); `confirmGate.gateDevice` has no caller left. Settings > Privacy: the switch "Change
+  this device's preferences" (`#show-allow-prefs`, Claude's Always) and a Revoke row for any other app or a This time.
+  Listing: the show brief gained one clause and set_quality's texts got shorter (127,171 -> 127,057 bytes); no new
+  build file (prefsCore / prefsTool ride show's chunk). Suites: vitest `prefs110` (+ `perfQuality107b`, `lookTools85`,
+  `uiState107`, `showScene`); e2e `connector-prefs-110` (two apps on the fake relay, the calls resolved through the
+  agent package's connector listing), `connector-perf-107b` row 7 and `agent-diorama2` row 10 on the one question.
+- **110 data-eyes-2 (110-data-eyes-2) — THE FOLLOW-UP ROWS: AROUND AN OBJECT, THE LAST EDIT, THE FRAME IN WORDS.** No
+  new tool name, message, history kind or build file; listing -2 B (it may add none).
+  · `list_scene {near: {object, radius (default 0.5), by}}`: what is around an OBJECT (uuid or exact name), by the GAP
+  between world boxes (`by` defaults to `touches` here; origin / inside keep their meaning); the object itself, its
+  parts and its parents are left out, and every row carries `gap` (m). `sceneFilter` takes the RESOLVED box
+  (`near.box` + `near.self`; tools.js `nearObject` resolves it) so the predicate stays pure. A `near` that is neither
+  form is refused now (it used to be ignored silently).
+  · `screenshot {compare: "undo"}`: the newest call any AI made in this tab that undo_last would take back
+  (`changedProbe.lastChange`, the kept `changed` snapshots, newest by `at`; an undo forgets it), each changed object's
+  world box BEFORE dashed amber and NOW green, framed on them (view focus, margin 1.6) unless a subject is given;
+  `lastShot.compare` answers the boxes. Handed in by tpAgent (the uvPicture way), so screenshot.js imports nothing new (a dynamic import split a chunk: +1 file).
+  · `screenshot {words: true}`: NO PICTURE leaves the tab (connector dispatcher and the bridge's mcpServer return text
+  only): `words.rows` = name, uuid, share %, where (`frameSpot`: top left … centre), distance, biggest first, 12 max.
+  The frame is still rendered (the camera plan is shared); only the bytes stay home.
+  · edit_mesh `ops: []` previews are NARROW (claude:9, one lane owns the shape): `faces` / `vertices` are each a
+  `narrowAnswer` (count, summary, 20 items, limit up to 100, from; next / more) — faces summary = triangles, `facing`
+  per axis direction, the box of the centres, `slots` on a slot list; vertices summary = the box. `PREVIEW_MAX` and
+  `truncated` are gone. `from` / `limit` are the same two fields 110-mesh-words lists (identical lines, so the union
+  lists them once); its `picked` summary rides beside.
+  · The local bridge's INSTRUCTIONS stop saying "use screenshot to look at the result": check an edit by the answer's
+  changed block, a picture when the look matters. Suites: vitest `dataEyes2110`; e2e `agent-data-eyes-2-110`.
 - **108 V1 (108-uv) — UV EDITING BY TOOL.** Two set_look actions and a screenshot view; no new message, no new history
   kind, no save-format change, no new build file. `uv_islands` (read, `set_look {action: "uv_islands"}`) = one object's
   islands on a slot IN COUNTS AND BOUNDS, never the coordinates (pure `ai/uvToolsCore.js`, keyed in UV space at the UV
@@ -3484,6 +3651,74 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   vitest `uv108`; e2e `connector-uv-108` (A connector, B, OLD_APP_URL = a BUILT v1.84.0 peer; THE PROOF ROWS: a turned
   island has the same coordinates on B and on 1.84 and after A's reload; a 180k-triangle mesh is refused and unchanged;
   the picture is square at the asked size with none of a magenta sheet laid over the tab).
+- **110 mesh-words (110-mesh-words) — EDGES, SELECTION BY WORDS, TRANSFORM, LOOPS AROUND.** No new tool name, message,
+  history kind or build file: `edit_mesh` (`edit_shape {mesh}`) only. `select.mode: "edges"` is a third mode (a wrong
+  mode is an ERROR now; "edges" used to be read as faces and a face bevel ran). An edge is its welded key pair
+  (faceEdit `edgeKey`), numbered in order of first use over the partition's faces; a face's inner diagonals are not edges.
+  PURE CORE `ai/meshWordsCore.js` (imports meshSelectCore + the narrow answer): `meshTopo` (faces / welded vertices /
+  real edges and who touches whom, `faceEdges` in ring order), `parseSelectWords` + `pickByWords`, `describePick`,
+  `parseTransform` / `transformPoints`. ONE ORDER, always: the filters AND together (indices, normal, box, slot, all,
+  `world {box}`, `island`, `like`, `newLoop`), then `linked`, `loop` / `ring`, `border`, `grow`, `shrink`, `invert`.
+  In edges mode `normal` / `slot` / `island` mean "the edges of those faces" and a box wants BOTH ends. `border` = the
+  rim of the faces the pick covers (every edge picked); a pick that covers no face, or no pick at all, = the mesh's own
+  open border; a direction word (`border: "top"`, and `loop` / `ring: "top"` in edges mode, the call the scout's AI
+  made) = the rim of the faces facing that way. A face `loop` on a lone quad is ambiguous (two loops): one is taken and
+  the answer says so; `loop: "x"` names the axis it goes around. An edge loop STOPS at a pole exactly like the
+  session's (a 16-sided cylinder's rim breaks at every other vertex because the cap is kites): the rim is `border`.
+  THE FINDING THE LANE RESTS ON: the kernel edge bevel (`bevelEdges`, one edge at a time, endpoints removed) does every
+  OTHER edge of a connected run: 2 of a box top's 4, 8 of a rim's 16. `meshOps/chainBevel.js` `bevelEdgeChains` (lazy
+  chunk, a soup + partition in and out, every face authored) plans each chain vertex once from its fan of faces: a
+  side with one face gets the mitered corner inside it, a side with more slides along each unpicked edge, a chain end
+  slides along the first and last unpicked edge (one face between takes the strip's whole end; more keep the vertex and
+  a triangle closes it; none = the strip tapers). Lone edges still go to the kernel bevel FIRST (its commit derives the
+  partition), then the chains. Branches (3+ picked edges at a vertex) and borders are counted and said. The profile is
+  bevel.js's amount (profile x width at the middle) drawn as a quadratic that stays inside the corner: the sine bulge
+  leaves it (profile 1, 8 segments stood 5 mm outside a 1 m box). THE PERSON'S edge Bevel still has the every-other
+  fault (not wired: a follow-up). `faceEdit.edgeOpOnObject` = bevel / dissolve / slide / extrude / subdivide / fill with
+  no session (kernel ops through `objectKernelCommit`; the two soup cores through `commitMeshGeoTriple` with the before
+  partition EXPLICIT). Edge `delete` in edit_mesh removes the WHOLE faces along the edges (the toolbox's drops only the
+  triangles that use the edge and leaves half quads). LOOP CUT, scout defect 4 read: the toolbox's Loop cut slices each
+  ring quad ACROSS the walk, so it never closes a loop around a box; left as it is. `loop_cut {around: x|y|z}` /
+  `{through: edge}` (`loopCutAlong`) cut ALONG the ring with the SAME kernel operator, handed each quad's SIDE edges,
+  every quad counted from the same side (low end of the axis) so a placed cut meets itself; no select = the whole mesh.
+  The new loops are kept for the call: `select {mode: "edges", newLoop: n}`. `transform` (every mode): scale, then
+  rotate {axis, angle in DEGREES} about the pivot (centre of the picked vertices | origin | a point), then offset, then
+  along the normals; positions only (`commitMeshGeoSnapshot`). CARRY is `{mode, tris | keys}` now: an op with no select
+  goes on with the previous op's faces, edges or vertices when it fits that mode. ANSWERS: a preview with a wordy or
+  edges select answers `picked` alone ({count, summary, items 20..100, more, next}, bounds local + world, area / length,
+  `loops` with `closed`); an old-style select keeps its lists and gains `picked` without rows; every edit answers
+  `changed` (objects, counts and WORLD bounds before / after). `agent/narrowAnswer.js` is 110-data-eyes' file (a stub
+  until the rebase). THE PERSON'S OWN PICK: `ui_state.editing {object, mode, tool (faces mode), picked, counts}` while
+  a mesh is open in Edit Mesh (`geometryTools.meshEditingView`: the session's triangles / edge keys / vertex points
+  turned into edit_mesh's own numbers, so the pick can be named in the next call; half a quad is not a face). It reads
+  the stores through faceEdit's re-exports and the vertex session through the hooks meshEdit already registers
+  (`faceEdit.vertexSessionPick`), and reaches ui_state by REGISTRATION (`uiStateCore.uiStateViews.editing`), not by
+  import: a dynamic import of geometryTools or meshWordsCore from the lazy uiStateTool split chunks (+1 / +2 build
+  files, measured), and a static import of geometryTools from personTools broke every unit suite that loads personTools
+  without the scene mocks. Listing +587 B (allowance 600): the new fields carry no descriptions, the words live in the fine
+  tool's text. Suites: vitest `meshChainBevel110` (8), `meshWords110` (22); e2e `agent-mesh-words-110` (the scout's
+  requests 1, 6, 7 through the MCP bridge, one call each, read back on the host), `connector-ui-state` 2b (editing).
+- **110 live-edits (110-live-edits) — THE SOFT MOVE AND THE EDIT THAT PLAYS OVER TIME.** No new tool name, message or
+  history kind: `edit_mesh` gains `ops[].falloff` on `transform` and a top-level `play`. SOFT MOVE (`meshWordsCore`
+  `parseFalloff`/`falloffWeight`/`softWeights`, pure): a radius in object-local metres or `{radius, curve, connected}`;
+  the default curve is the person's own proportional edit's smoothstep (`proportional.falloffWeight`); straight-line
+  distance through a grid of the picked vertices (cell = radius), `connected` = Dijkstra along the REAL edges (a quad's
+  diagonal is not one, so a grid's diagonal neighbour is two edges away). The soft vertices turn about the PICK's pivot
+  and go `w` of the way (a lerp of the full transform); the op answers `soft: n`. PLAY (`src/lib/ai/editPlayer.js`):
+  the ops run exactly as before, so the REAL mesh is the end shape at once (saved, synced, undone); a played call opens
+  its own history batch when none is open (label `AI: edit_mesh (played)`; the agent paths already batch per call) and
+  a wire batch (one envelope). The tab then SHOWS the motion: a frame (positions + normals) before the first op and
+  after each op, and a scene `onBeforeRender`/`onAfterRender` pair (chained like lod.js) that swaps a tween geometry in
+  ONLY while the renderer draws, so a save, a raycast, a peer or an undo mid-play see the real mesh. A swap of the real
+  geometry (undo, a peer, another edit) ends the play on the next tick. Frames whose vertex count is not the end
+  shape's cannot tween: the play starts at the last such frame (an extrude shows at once, the moves after it play). An
+  INDEXED primitive's start frame is read through `toNonIndexed` (its first edit turns it into a soup in that order).
+  The timeline is pure (`playTimeline`/`advancePlay`/`controlPlayState`/`frameOf`, eased per step); words `pause resume
+  slower faster step skip replay stop` (speed x0.125..x8). The person's bar `#edit-play-bar` (Pause/Play, Slower,
+  Faster, Step, Skip; `#edit-play-<word>`) is plain DOM on the guideMarks chip tokens. THE PLAY IS THE TAB'S THAT RUNS THE
+  CALL: the connector runs in the person's tab (they see it); the local agent package runs in its own page and the
+  answer says `play.where` (peers get the end shape; peers watching a play = a card, it would need a presentational
+  wire item). Suites: unit `liveEdits110`, e2e `agent-live-edits-110`.
 - **107b-int-1 (1.87.0) — THE WAVE'S UNION RULES.** (1) `tests/e2e/helpers.cjs` `launch()` appends
   `E2E_CHROMIUM_EXTRA_ARGS` (space-separated): a HOST's own Chromium switches, set in that machine's lane env (the Mac's
   `--disable-features=WebRtcHideLocalIpsWithMdns`: two headless pages there meet only over host candidates); never in app

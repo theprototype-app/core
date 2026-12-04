@@ -71,7 +71,7 @@
 	import { splinePlaceFromRay, splineToolActive, finishSpline } from '$lib/splineTool';
 	import { flattenPicking, flattenPickClick } from '$lib/flattenActions';
 	import { onLodProxyMoved, onLodProxyDragChanged } from '$lib/lodLevelEdit';
-	import { underlayGizmo, underlayCalibrate, underlayGizmoNow } from '$lib/underlayGizmoState'; // 81 X4 (boot-diet-191: the gizmo loads with its window)
+	import { underlayGizmo, underlayCalibrate, underlayTrace, underlayGizmoNow } from '$lib/underlayGizmoState'; // 81 X4; 110 row 3 trace (boot-diet-191: the gizmo loads with its window)
 	import { splineEditObject, splineEditClick, splineEditRightClick, exitSplineEdit, beginRadiusDrag, radiusDragMove, endRadiusDrag, radiusDragActive, onSplineProxyMoved, onSplineProxyDragChanged, tickSplineEdit } from '$lib/splineEdit';
 	import { capturePathClick } from '$lib/pathCapture';
 	import { captureOwns } from '$lib/captureStack'; // 78 F5: the top capture owns viewport clicks
@@ -80,7 +80,7 @@
 	import { startSnapEngine, setSnapPointer, beginSnapDrag, endSnapDrag, maybeSnapGizmo, snapAnchorPicking, snapAnchorClick, updateSnapAnchor } from '$lib/snapEngine';
 	import { meshPivotPicking, meshPivotClick, tickMeshPivotMarker } from '$lib/meshPivot';
 	import { tickGizmoOrientation, registerStandInHooks } from '$lib/multiTransform'; // gizmo orientation
-	import { gizmoFacePicking } from '$lib/gizmo/gizmoOrientation.js';
+	import { gizmoFacePicking, gizmoHold } from '$lib/gizmo/gizmoOrientation.js';
 	// the orientation's actions (face click, Escape) load with the first selection, not at boot (boot-diet-190)
 	import { orientationNow, warmOrientation } from '$lib/gizmo/orientationLazy.js';
 	import { editingObject, enterEditMode, exitEditMode, raycastHandles, clearVertexSelection, onProxyMoved, onProxyDragChanged, tickMeshEdit, selectVerticesInRect } from '$lib/meshEdit';
@@ -1344,6 +1344,11 @@
 				setRayFromEvent(event);
 				if (underlayGizmoNow()?.underlayCalibrateClick(selectionRaycaster.ray)) return;
 			}
+			// 110 row 3: a reference image's Trace takes ONE click inside a shape on the picture
+			if ($underlayTrace && captureOwns('ref-trace')) {
+				setRayFromEvent(event);
+				if (underlayGizmoNow()?.underlayTraceClick(selectionRaycaster.ray)) return;
+			}
 			// mesh PIVOT pick mode captures ONE click the same way — and for the same
 			// reason it sits ahead of the gizmo guard: the seated mesh gizmo's hover
 			// would swallow a click anywhere near the point you are aiming at
@@ -1676,6 +1681,8 @@
 					// HANDLE's press (the gizmo is already dragging, or names the handle under it) — a long
 					// press there must not open the menu over it; empty viewport still does
 					if ($TControls?.dragging || $TControls?.axis) return;
+					// 1.92 C5: a hold on the gizmo's centre opens the gizmo menu instead
+					if (performance.now() < gizmoHold.until) return;
 					openViewportMenuAt(holdX, holdY);
 				}, 500);
 			},

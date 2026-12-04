@@ -62,7 +62,9 @@ const findHandle = (page) =>
 		const canvas = el;
 		let found = null;
 		const under = document.elementFromPoint(cx, cy);
-		for (let rad = 14; rad <= 220 && !found; rad += 6) {
+		// 1.92 #829 C5: a still hold within max(24, reach*0.16) px of the centre opens the gizmo menu (gizmoMenu.js);
+		// this suite is #803's handle-further-out rule (the centre hold: puck-chips-c7 C5.1), so the search starts past it
+		for (let rad = 32; rad <= 220 && !found; rad += 6) {
 			for (let i = 0; i < 24 && !found; i++) {
 				const a = (i / 24) * Math.PI * 2;
 				const x = cx + Math.cos(a) * rad;

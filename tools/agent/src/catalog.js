@@ -53,6 +53,7 @@ export const TOOL_ANNOTATIONS = /** @type {Record<string, {title: string, read?:
 	create_path: { title: 'Add a path to walk along', destructive: false }, // 78 F4
 	create_vector: { title: 'Draw a flat vector shape', destructive: false }, // 64-vector
 	create_loft: { title: 'Sweep a profile along a path, or loft through sections', destructive: false }, // 108 M3
+	edit_reference: { title: 'Place, scale or level a reference image', destructive: false }, // 110 reference-trace
 	check_shapes: { title: 'Check a build in words', read: true }, // 108 M3
 	create_tube: { title: 'Make a tube along a path', destructive: false },
 	extrude_shape: { title: 'Extrude an outline', destructive: false },
@@ -226,7 +227,7 @@ export const GUIDANCE = [
 	// 110 (listing-diet): data first. The line "Take a screenshot after each change to check your work." sat on EVERY edit
 	// tool (102 of 129 descriptions, 36 of the connector's) and taught a picture per edit; the scout's probes took 23 shots
 	// in 133 calls and a data answer covered 19 of them. It is said ONCE now, on the tool it is about.
-	{ line: 'Check an edit by its answer (what changed, the numbers): take a screenshot when the look matters, not after every change.', on: ['screenshot'] },
+	{ line: 'Check an edit by its answer\'s `changed` (the numbers): take a screenshot when the look matters, not after every change.', on: ['screenshot'] },
 	{ line: 'When asked what you can do here, call what_can_you_do and say its "say" line.', on: ['what_can_you_do'] }
 ];
 
@@ -316,7 +317,8 @@ export function buildCatalog(hostTools, opts = {}) {
  * (create_shape {shapes: [{action, mesh: {...}}, ...]}); the families map carries it as action `<key>`.
  * 85b built edit_shape `update` (G6b update_mesh), assets search / place / prefab and the effects family (85-world),
  * set_look sky / light / environment (environment = the read), hud and game_setup (85-scene). Reserved, not built
- * yet: create_shape from_image (73's image-to-3D is generate_mesh, which the connector leaves out).
+ * yet: none (110 row 3 built create_shape from_image = create_vector {trace}: the app follows a reference image's edge; 73's
+ * image-to-3D is generate_mesh, which the connector leaves out).
  * @type {Readonly<Record<string, {title: string, summary: string, actions: Record<string, string>, batch?: {key: string, tool: string}}>>}
  */
 export const CONNECTOR_FAMILIES = Object.freeze({
@@ -324,7 +326,7 @@ export const CONNECTOR_FAMILIES = Object.freeze({
 		title: 'Make a shape',
 		summary:
 			'Make shapes the basic objects cannot: a lathe (a vase, a bowl), a tube along a path (a rail, a pipe), an extruded outline (a sign, a star), a mesh from your own vertices, 3D text, a Path to patrol, a flat vector shape or SVG, a sweep (a profile along a path) or loft (a surface through sections), an imported glTF / GLB / OBJ model.',
-		actions: { lathe: 'create_lathe', tube: 'create_tube', extrude: 'extrude_shape', mesh: 'create_mesh', text: 'create_text', import: 'import_shape', path: 'create_path', vector: 'create_vector', loft: 'create_loft' }, // 78 F4 / 64-vector / 108 M3: a new ACTION, no new connector tool name
+		actions: { lathe: 'create_lathe', tube: 'create_tube', extrude: 'extrude_shape', mesh: 'create_mesh', text: 'create_text', import: 'import_shape', path: 'create_path', vector: 'create_vector', loft: 'create_loft', from_image: 'create_vector' }, // 78 F4 / 64-vector / 108 M3: a new ACTION, no new connector tool name; 110 row 3: from_image = create_vector's trace (the reserved name)
 		batch: { key: 'shapes', tool: 'create_shapes' }
 	},
 	edit_shape: {
@@ -337,7 +339,7 @@ export const CONNECTOR_FAMILIES = Object.freeze({
 	set_look: {
 		title: 'Materials, shaders, sky, light and post effects',
 		summary:
-			'How things look: materials and textures, node shaders (a picture on a sphere, your own GLSL, the GLSL they make), the sky, fog and lights, the scene\'s post effects, texture mapping and tiling, a pro look in one step, baked light; sky, light and post change the whole scene, so the host is asked first; quality = ask the person to raise THIS device\'s quality (a card on their screen, Allow / Keep) when a phone hides the post effects to stay smooth.',
+			'How things look: materials and textures, node shaders (a picture on a sphere, your own GLSL, the GLSL they make), the sky, fog and lights, the scene\'s post effects, texture mapping and tiling, a pro look in one step, baked light; sky, light and post change the whole scene, so the host is asked first; quality = ask the person to raise THIS device\'s quality (they are asked on their screen) when a phone hides the post effects to stay smooth.',
 		actions: {
 			material: 'set_material',
 			list_materials: 'list_materials',
@@ -381,7 +383,8 @@ export const CONNECTOR_FAMILIES = Object.freeze({
 		title: 'Images and assets',
 		summary:
 			'Assets to build with: search models, prefabs, sounds, images, CC0 materials and HDRIs by words, place one, keep objects as a prefab, put an image, a sound or an HDR sky into the library, list the fonts.',
-		actions: { search: 'search_assets', place: 'place_asset', prefab: 'prefab', image: 'add_image', upload: 'upload_asset', fonts: 'list_fonts' }
+		// 110 reference-trace: reference = edit_reference (a reference image's place, scale and level; no new tool name)
+		actions: { search: 'search_assets', place: 'place_asset', prefab: 'prefab', image: 'add_image', upload: 'upload_asset', fonts: 'list_fonts', reference: 'edit_reference' }
 	},
 	// 85b (1.60, the tool budget's effects row)
 	effects: {
@@ -457,7 +460,8 @@ export const CONNECTOR_STANDALONE = Object.freeze([
 export function familyNames() {
 	const out = new Map();
 	for (const [family, f] of Object.entries(CONNECTOR_FAMILIES)) {
-		for (const [action, tool] of Object.entries(f.actions)) out.set(tool, family + " {action: '" + action + "'}");
+		// 110 row 3: from_image is a second action of create_vector; a tool's name in a text says its FIRST action (vector)
+		for (const [action, tool] of Object.entries(f.actions)) if (!out.has(tool)) out.set(tool, family + " {action: '" + action + "'}");
 		if (f.batch) out.set(f.batch.tool, family + ' {' + f.batch.key + ': […]}');
 	}
 	return out;
@@ -614,7 +618,9 @@ function familyTool(family, f, actions, batch = null) {
 	/** @param {any} t */
 	const line = (t) => sayFamilyNames(withConsent(t.description, /** @type {Record<string, string>} */ (ACTION_BRIEF)[t.name] ?? brief(String(t.description ?? '').split('\n')[0], DIET.action)));
 	const dieted = shareFields(actions.map(([action, t]) => [action, listedActionSchema(t)]));
-	const lineOf = new Map(actions.map(([action, t]) => [action, line(t)]));
+	// 110 row 3: an action that is a second door into a fine tool (from_image) has its own line, keyed family.action
+	const ownLine = (/** @type {string} */ action) => /** @type {Record<string, string>} */ (ACTION_BRIEF)[family + '.' + action];
+	const lineOf = new Map(actions.map(([action, t]) => [action, ownLine(action) ? sayFamilyNames(ownLine(action)) : line(t)]));
 	const tierOf = new Map(actions.map(([action, t]) => [action, actionTier(t)]));
 	for (const [action, schema] of dieted.actions) {
 		// a third-tier action with no consent field lists no `properties` at all (shareFields hands back an empty one)

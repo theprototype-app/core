@@ -370,6 +370,13 @@
 			"play": "v1.90.0 1729.4 KB -> 1727.9 KB (-1.5), line 1730.0 KB unchanged (2.1 KB room)",
 			"editor": "v1.90.0 2620.3 KB -> 2619.9 KB (-0.4), line 2625.0 KB unchanged",
 			"note": "The union of bones for built meshes (#763 #764 #766 #775 #780), the toasts and asks that wait for an answer, SVG in the Explorer, reference image tools, the browser floor and the fixes, after boot-diet-191 (#822: the UV editor on a remote's first UV-paint message, the recorder on the first take, script guest sources with the engine, the reference images window and its gizmo on first open; play 1748.4 -> 1727.9 KB, editor 2644.6 -> 2619.9 KB). Build files 885 by the export manifest (ceiling 900; slim export 805 of 850)."
+		},
+		{
+			"date": "2026-12-04",
+			"lane": "1.92.0 (on v1.91.0, 9ddf58474)",
+			"play": "v1.91.0 1727.9 KB -> 1728.5 KB (+0.6), line 1730.0 KB unchanged (1.5 KB room)",
+			"editor": "v1.91.0 2619.9 KB -> 2623.1 KB (+3.2), line 2625.0 KB unchanged",
+			"note": "The 110 union (AI hands and eyes: edit_mesh words + session, named parts, reference trace, scene check, data eyes, arrange, tour, style sheets, live edits, puck gizmo, Shear); play dieted first by int/110-boot-diet (meshPartsBase, chipDock + gizmoOrientationHook, photoWire leaves). Manifest 895/900."
 		}
 	],
 	"throttle": {

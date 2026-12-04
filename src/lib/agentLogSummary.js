@@ -142,13 +142,30 @@ export function summarizeToolCall(tool, args, result, nameOf = () => '') {
 		}
 		case 'edit_mesh': {
 			const row = arr(result.updated)[0];
+			// 110-mesh-session: a session closed (Done) is a step: the session's edits sealed into one undo entry, which
+			// this line then owns (undo_last takes it back). A note-only answer (the local agent) closes nothing.
+			if (!row && args?.session === 'close' && result.session?.open === false && /closed/.test(String(result.note ?? ''))) {
+				const on = nameOf(String(result.object ?? args?.object ?? ''));
+				return 'closed Edit Mesh' + (on ? ' on ' + on : '') + ' (Done)';
+			}
 			if (!row) return null; // ops: [] is a preview — a read
 			const ops = nameList(arr(row?.ops).map((o) => String(o?.op ?? '').replace(/_/g, ' ')));
 			const on = nameOf(String(row?.uuid ?? args?.object ?? ''));
 			return 'edited the mesh' + (on ? ' of ' + on : '') + (ops ? ' (' + ops + ')' : '');
 		}
+		// 110-arrange: a live array set or removed through duplicate {array}
+		case 'duplicate':
+			if (args?.array === null) return 'removed an array';
+			if (args?.array !== undefined) return 'made an array' + (result?.summary ? ' (' + result.summary + ')' : '');
+			return tool;
 		// 107b-small (S1)
 		case 'align_objects':
+			// 110-arrange: along a wall or a line; drop alone rests them on the ground
+			if (args?.along !== undefined) {
+				const on = typeof args.along === 'string' ? nameOf(args.along) : '';
+				return 'lined up ' + count(Number(result.moved) || 0, 'object') + ' along ' + (on || 'a line');
+			}
+			if (args?.drop === true && args?.axis === undefined) return 'dropped ' + count(Number(result.moved) || 0, 'object') + ' to the ground';
 			return (args?.distribute ? 'spaced out ' : 'lined up ') + count(Number(result.moved) || 0, 'object');
 		case 'boolean_objects': {
 			const on = nameOf(String(args?.object ?? ''));

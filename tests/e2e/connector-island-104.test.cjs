@@ -131,7 +131,7 @@ h.run(async () => {
 	h.check(crateBase !== null && crateBase > 1 && Math.abs(crateBase - placed.y) < 0.02, '2. A1 its base is at the island height the answer says (' + crateBase + ' vs ' + placed.y + '; the sea is at 0.4)');
 	const logs = await call('create_objects', {
 		objects: [
-			{ kind: 'primitive', primitive: 'Cylinder', name: 'log1', position: [0.2, 0.1, 0.41], scale: [0.2, 0.6, 0.2], rotation: [0, 0, 90] },
+			{ kind: 'primitive', primitive: 'Cylinder', name: 'log1', position: [0.2, 0.1, 0.41], scale: [0.2, 0.6, 0.2], rotationDeg: [0, 0, 90] },
 			{ kind: 'primitive', primitive: 'Cone', name: 'flame', position: [0.37, 0.4, 0.41], scale: [0.3, 0.5, 0.3] }
 		]
 	});

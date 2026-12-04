@@ -418,8 +418,10 @@ export function createFlowNodesTool(args, opts) {
 	if ('error' in fromText) return { error: fromText.error };
 	const specs = [...(Array.isArray(args?.nodes) ? args.nodes : []), ...fromText.nodes];
 	const textEdges = fromText.edges;
-	if (!specs.length && !textEdges.length)
-		return { error: 'no nodes provided — pass text: \'id = type {params}\' lines, or nodes: [{ type, data? }] (one graph per call)' };
+	// 110-arrange (row 13c): an edges-only call wires nodes that already exist (it used to be refused as "no nodes")
+	const onlyEdges = Array.isArray(args?.edges) && args.edges.length > 0;
+	if (!specs.length && !textEdges.length && !onlyEdges)
+		return { error: 'no nodes provided — pass text: \'id = type {params}\' lines, or nodes: [{ type, data? }] (one graph per call); edges alone wire existing nodes' };
 
 	const physics = !!opts?.physics || physicsToolsEnabled();
 	// 85-world W6: a tool that made the Explorer asset first may create a node the assistant may not (`sound`)
@@ -428,7 +430,10 @@ export function createFlowNodesTool(args, opts) {
 	const peer = get(peers);
 
 	// missing object graph → create it first (records 'flowgraph' + graphcreate)
-	if (graphId !== SCENE_GRAPH && !graphExists(graphId)) createObjectGraph(graphId);
+	if (graphId !== SCENE_GRAPH && !graphExists(graphId)) {
+		if (!specs.length && !textEdges.length) return { error: 'edges: that object has no flow yet, so there is nothing to wire; add nodes first' };
+		createObjectGraph(graphId);
+	}
 
 	const existing = graphOf(graphId)?.nodes.length ?? 0;
 	/** @type {any[]} */ const created = [];
@@ -569,7 +574,7 @@ export function createFlowNodesTool(args, opts) {
 							.filter(Boolean)
 							.join(' and ') +
 						(failedNodes || failedEdges ? ' were not created' : 'some node data was not applied') +
-						' — fix what errors[] names and send only those again' +
+						' — fix what errors[] names and send only those again (an edge to a node made here: edges [{from, to}] with the ids in created[])' +
 						(scriptNotes.length ? '. ' + scriptNotes.join(' ') : ''),
 					errors
 				}

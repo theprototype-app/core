@@ -40,6 +40,7 @@
 	import { connectPinned, setConnectPinned } from '$lib/connectPin';
 	import { connectDocked, connectBarHeight } from '../../stores/appStore.js';
 	import { writable, get } from 'svelte/store';
+	import { gizmoOrientation, setGizmoOrientation } from '$lib/gizmo/gizmoOrientation.js';
 	import { shareObject } from '$lib/objectPermissions';
 	import Objects from './Objects.svelte';
 	import LocalObjects from './LocalObjects.svelte';
@@ -3019,6 +3020,16 @@
 		// seven identically, and a user who never rotates anything should be able to
 		// trade Rotate for the Animation tab — excluding them would leave a Rotate cell
 		// with a submenu that is always empty, which is worse than a menu that works.
+		if (id === 'translate' || id === 'rotate' || id === 'scale') {
+			// 1.92 C7 (owner 2-3 Dec, the DCC convention): the tool's own menu carries World / Local, so the orientation is
+			// one press away with the chips off; Face and Custom stay on the chip and in the gizmo menu
+			const o = get(gizmoOrientation);
+			head.push(
+				{ section: 'Orientation' },
+				{ label: 'World', checked: o === 'world', tooltip: 'The gizmo follows the scene axes', action: () => setGizmoOrientation('world') },
+				{ label: 'Local', checked: o === 'local', tooltip: id === 'scale' ? 'The gizmo follows the object’s own axes (Resize always does)' : 'The gizmo follows the object’s own axes', action: () => setGizmoOrientation('local') }
+			);
+		}
 		head.push({ section: 'This button' }, { label: 'Swap with', children: swapItems(id) });
 		return [...head, ...toolbarTail(id)];
 	}

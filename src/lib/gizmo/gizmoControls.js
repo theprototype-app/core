@@ -17,7 +17,11 @@
 import { TransformControls } from 'three/examples/jsm/controls/TransformControls.js';
 import { get } from 'svelte/store';
 import { gizmoHide } from './gizmoHide.js';
-import { gizmoAxisLock } from './gizmoOrientation.js';
+import { gizmoAxisLock, axisChipsOnScreen, lockRulesOut } from './gizmoOrientation.js';
+/** three's free handles: move on the view plane, the trackball, the view ring, even resize */
+const FREE_AXES = new Set(['XYZ', 'XYZE', 'E']);
+/** @type {Record<string, string>} the axis a plane lock turns about */
+const PLANE_NORMAL = { XY: 'Z', YZ: 'X', XZ: 'Y' };
 
 const base = /** @type {any} */ (TransformControls.prototype);
 
@@ -76,7 +80,20 @@ const driver = {
 
 	/** @param {any} pointer */
 	pointerHover(pointer) {
-		if (!this.faceActive()) return base.pointerHover.call(this, pointer);
+		if (!this.faceActive()) {
+			base.pointerHover.call(this, pointer);
+			// 1.92 C8 ruling (b): with a lock on screen, a handle it rules out is inert (no highlight; a press is taken and does nothing)
+			this._inert = !this.dragging && !!this.axis && !!this.axisLock && axisChipsOnScreen() && lockRulesOut(this.mode, this.axis, this.axisLock);
+			if (this._inert) this.axis = null;
+			// 1.92 ruling r4 (claude:9 3 Dec): the free centre (move freely, the trackball, the view ring, even resize) is
+			// held to a lock on screen too: the drag runs along the lock and the lit handles say so
+			else if (!this.dragging && this.axisLock && FREE_AXES.has(this.axis) && axisChipsOnScreen()) {
+				const lock = this.axisLock;
+				this.axis = this.mode === 'rotate' ? (lock.length === 1 ? lock : PLANE_NORMAL[lock]) : lock;
+			}
+			return;
+		}
+		this._inert = false;
 		if (this.object === undefined || this.dragging === true) return;
 		const ray = this.getRaycaster();
 		if (pointer !== null) ray.setFromCamera(pointer, this.camera);
@@ -84,11 +101,20 @@ const driver = {
 		const hit = this._face.pick(ray.ray, this);
 		this._hit = hit;
 		// the plane three drags on is chosen from (mode, axis): hover alone keeps the tool's mode
-		this.axis = hit ? hit.dragAxis ?? hit.axis : null;
+		this.axis = hit && !hit.inert ? hit.dragAxis ?? hit.axis : null;
 	},
 
 	/** @param {any} pointer */
 	pointerDown(pointer) {
+		// 1.92 C8 ruling (b), 'lock means lock': a press on a handle the lock rules out is the gizmo's (the view does not
+		// orbit) and does nothing: no move, no undo step; to use that handle the person changes the lock
+		const inert = this.faceActive() ? !!this._hit?.inert : !!this._inert;
+		if (inert && this.object !== undefined && this.dragging !== true && (pointer == null || pointer.button === 0)) {
+			this._down = null;
+			this._own = { inert: true };
+			this.dragging = true;
+			return;
+		}
 		if (!this.faceActive() || this.object === undefined || this.dragging === true) return base.pointerDown.call(this, pointer);
 		if (pointer != null && pointer.button !== 0) return;
 		const hit = this._hit;
@@ -125,6 +151,7 @@ const driver = {
 	/** @param {any} pointer */
 	pointerMove(pointer) {
 		if (this._own) {
+			if (this._own.inert) return;
 			if (pointer !== null && pointer.button !== -1) return;
 			if (pointer !== null) this._ptr = pointer;
 			const ray = this.getRaycaster();
@@ -151,9 +178,10 @@ const driver = {
 		if (tap && !this._own) this.reset();
 		if (tap && this._own) this._face.cancel?.(this);
 		if (this._own) {
-			this._face.end?.(this);
+			const inert = !!this._own.inert;
+			if (!inert) this._face.end?.(this);
 			this._own = null;
-			if (this.dragging) this.dispatchEvent({ type: 'mouseUp', mode: this.mode });
+			if (this.dragging && !inert) this.dispatchEvent({ type: 'mouseUp', mode: this.mode });
 			this.dragging = false;
 			this.axis = null;
 		} else base.pointerUp.call(this, pointer);
@@ -161,7 +189,12 @@ const driver = {
 			this.mode = /** @type {any} */ (this._toolMode);
 			this._toolMode = null;
 		}
-		if (tap) this._face?.tap?.(down.hit, this);
+		if (tap) {
+			this._face?.tap?.(down.hit, this);
+			// 1.92 B1, the class of it: whatever a tap changes in what the face draws is on screen THIS frame. Three's
+			// 'change' is Scene's drag handler and GizmoControls does not redraw on it; 'facechange' is the redraw
+			this.dispatchEvent({ type: 'facechange' });
+		}
 		this._face?.dragEnded?.(this);
 	},
 
@@ -205,6 +238,22 @@ export function installFaceDriver(tc) {
 		tc._hit = null;
 		tc.dispatchEvent({ type: 'facechange' });
 	});
+	// 1.92 C8 for the separate tools (three's own gizmo): a lock on screen dims the handles it rules out. Three paints
+	// every handle from its material each frame and handles of one colour share a material, so a material is dimmed
+	// only when every handle drawing with it is ruled out.
+	const g = tc._gizmo;
+	if (g?.updateMatrixWorld) {
+		const gUpdate = g.updateMatrixWorld;
+		g.updateMatrixWorld = function (/** @type {boolean} */ force) {
+			gUpdate.call(this, force);
+			const lock = tc.axisLock;
+			const set = g.gizmo?.[g.mode];
+			if (!lock || !g.visible || !set || !axisChipsOnScreen()) return;
+			const keep = new Set(), out = new Set();
+			for (const h of set.children) (lockRulesOut(g.mode, h.name, lock) ? out : keep).add(h.material);
+			for (const m of out) if (!keep.has(m)) m.opacity = (m._opacity ?? m.opacity) * 0.25;
+		};
+	}
 	const getPointer = tc._getPointer;
 	tc._getPointer = (/** @type {PointerEvent} */ e) => {
 		tc.shiftKey = !!e?.shiftKey;

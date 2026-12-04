@@ -100,6 +100,9 @@ import {
 	setMeshPivotPreview
 } from './meshPivot';
 import { frameFromNormal, frameAlongEdge, objectAxesWorld, normalToWorld, directionToWorld } from './gizmo/gizmoFrames.js';
+import { shearTris, shearLocalMatrix, shearCentre, shearProblem, shearMatrix } from './meshShear.js';
+// edit_mesh's shear reaches the operator through this (already loaded) module, so meshShear needs no chunk of its own
+export { shearLocalMatrix, shearCentre, shearProblem, shearMatrix };
 import { viewportHasKeys } from './keyScope'; // 36 U11
 import {
 	VR_FACE_CAP,
@@ -141,6 +144,7 @@ import {
 	pathGesture
 } from './faceEditState';
 import { applyMeshGeo, smoothWeldedNormals, preserveMaterialGroups, preserveUVs } from './meshGeoApply';
+import { carryParts, applyPartsState, foldedGroupsOf, unfoldWith, partWireFields, partsStateOf, unfoldState, foldActive, readParts, lostPartsOf, partTris, withPart, withoutPart, renamedPart } from './meshParts'; // 110-named-parts
 import { adoptFaceEdit } from './faceEditLazy';
 // 102-boot-diet-3: Bisect's first half (stores in faceEditState; click / hover / Esc / Enter / cancel) rides this
 // chunk; the boot calls it through faceEditNow() like the knife's
@@ -1233,6 +1237,49 @@ function faceLoopRingIn(f, partner, topo, tri, axis = 0) {
 	return ring;
 }
 
+/**
+ * 110-mesh-kernel-fixes: a face loop (`faceLoopRingIn`'s walk, each quad with the two RUNGS it is crossed by) as the
+ * cut that runs ALONG it: each quad with its two SIDE edges, the side the cut counts from first. `loopCutRegion` cuts
+ * between its cross edges, so a quad handed its rungs is sliced ACROSS the walk (the toolbox's Loop cut did that: a
+ * piece in each quad, never a loop); handed its sides, the cut meets its neighbour's on the rung they share and the
+ * loop closes around a closed ring. The first side follows the neighbour already counted, so every quad counts from
+ * the same rail; `firstOf` picks it for a quad with none (else its first side).
+ * closed = every rung of the walk lies between two quads of the walk (a ring that comes back to its start).
+ * @param {{ quad: number, cross: string[] }[]} ring
+ * @param {{ edges: Map<number, string[]>, byEdge: Map<string, number[]> }} topo
+ * @param {Map<number, string>} [from] quad -> the side it counts from (shared across rings of one call)
+ * @param {((sides: string[]) => string) | null} [firstOf]
+ * @returns {{ cut: { quad: number, cross: string[] }[], closed: boolean }}
+ */
+export function ringAlongSides(ring, topo, from = new Map(), firstOf = null) {
+	const sharesEnd = (/** @type {string} */ a, /** @type {string} */ b) => a.split('|').some((k) => b.split('|').includes(k));
+	/** @type {{ quad: number, cross: string[] }[]} */
+	const cut = [];
+	for (const entry of ring) {
+		const e = topo.edges.get(entry.quad);
+		const i = e ? e.indexOf(entry.cross[0]) : -1;
+		if (!e || i < 0) continue;
+		const sides = [e[(i + 1) % 4], e[(i + 3) % 4]];
+		let first = sides[0];
+		// the neighbour already counted (it shares the rung this quad was entered by) says which side is first
+		const neighbour = (topo.byEdge.get(entry.cross[0]) ?? []).concat(topo.byEdge.get(entry.cross[1]) ?? []).find((q) => q !== entry.quad && from.has(q));
+		if (neighbour !== undefined) first = sharesEnd(sides[0], /** @type {string} */ (from.get(neighbour))) ? sides[0] : sides[1];
+		else if (firstOf) first = firstOf(sides);
+		from.set(entry.quad, first);
+		cut.push({ quad: entry.quad, cross: [first, first === sides[0] ? sides[1] : sides[0]] });
+	}
+	const inRing = new Set(ring.map((r) => r.quad));
+	const closed =
+		ring.length > 2 &&
+		ring.every((r) =>
+			r.cross.every((edge) => {
+				const quads = topo.byEdge.get(edge) ?? [];
+				return quads.length === 2 && quads.every((q) => inRing.has(q));
+			})
+		);
+	return { cut, closed };
+}
+
 /** The face loop through a triangle's quad, as tri indices. @param {number} tri
  * @param {number} [axis] @returns {number[]} */
 export function faceLoopTris(tri, axis = 0) {
@@ -1374,7 +1421,7 @@ function shrinkSelectionInner() {
  */
 /** @param {boolean} [quiet] 19-A P2: the popup's readiness map probes this
  * reactively — it must never toast on a mere selection change
- * @returns {{pick: {quad: number, cross: string[]}[], alt: {quad: number, cross: string[]}[]}}
+ * @returns {{pick: {quad: number, cross: string[]}[], alt: {quad: number, cross: string[]}[], closed?: boolean, altClosed?: boolean}}
  * 19-A P7b: BOTH rings through the anchor — `pick` is the selection-overlap
  * choice (the pre-P7b return value), `alt` the PERPENDICULAR one. The adjust
  * engine captures both at begin so an axis toggle can re-run the cut across
@@ -1395,16 +1442,51 @@ function loopCutRingPair(quiet = false) {
 		if (!quiet) showToast('Loop cut needs a QUAD — this triangle has no pair');
 		return { pick: [], alt: [] };
 	}
-	const rings = [faceLoopRing(anchor, 0), faceLoopRing(anchor, 1)];
-	let axis = 0;
-	if (sel.length) {
-		const selQuads = new Set(sel.map((/** @type {number} */ ti) => quadIdOf(ti)).filter((q) => q >= 0));
-		const overlap = (/** @type {any[]} */ r) => r.filter((e) => selQuads.has(e.quad)).length;
-		if (overlap(rings[1]) > overlap(rings[0])) axis = 1;
-	}
-	const pick = rings[axis];
-	if (!pick.length && !quiet) showToast('No loop runs through that face');
-	return { pick, alt: rings[1 - axis] };
+	const selQuads = new Set(sel.map((/** @type {number} */ ti) => quadIdOf(ti)).filter((/** @type {number} */ q) => q >= 0));
+	const rings = loopCutRingsIn(FS.frame, FS.quadPartner, quadTopology ?? buildQuadTopology(), anchor, selQuads);
+	if (!rings.pick.length && !quiet) showToast('No loop runs through that face');
+	return rings;
+}
+
+/**
+ * The toolbox's Loop cut rings through `anchor`: of the anchor quad's two face loops, the one the selection overlaps
+ * more (`pick`; ties take the first) and the other (`alt`), each as the cut that runs ALONG it (110-mesh-kernel-fixes,
+ * `ringAlongSides`: handed the walk's rungs, the cut sliced each quad across and made a piece per quad, never a loop).
+ * @param {any} frame @param {Int32Array | number[]} partner
+ * @param {{edges: Map<number, string[]>, byEdge: Map<string, number[]>}} topo @param {number} anchor
+ * @param {Set<number>} selQuads the picked quads (their lower triangle index)
+ */
+function loopCutRingsIn(frame, partner, topo, anchor, selQuads) {
+	const rings = [faceLoopRingIn(frame, partner, topo, anchor, 0), faceLoopRingIn(frame, partner, topo, anchor, 1)];
+	const overlap = (/** @type {any[]} */ r) => r.filter((e) => selQuads.has(e.quad)).length;
+	const axis = overlap(rings[1]) > overlap(rings[0]) ? 1 : 0;
+	const along = ringAlongSides(rings[axis], topo);
+	const other = ringAlongSides(rings[1 - axis], topo);
+	return { pick: along.cut, alt: other.cut, closed: along.closed, altClosed: other.closed };
+}
+
+/**
+ * The toolbox's Loop cut ring on any triangles (the session's rule, for tests and tools): the anchor is the lowest
+ * paired triangle of `picked`. @param {any[]} tris @param {number[]} picked
+ * @returns {{pick: {quad: number, cross: string[]}[], alt: {quad: number, cross: string[]}[], closed: boolean, altClosed: boolean, partner: Int32Array | number[]}}
+ */
+export function loopCutRingsOf(tris, picked) {
+	const frame = frameOfTris(tris);
+	const partner = pairQuadsOf(frame, QUAD_COPLANAR, quadScore);
+	const quadOf = (/** @type {number} */ ti) => ((partner[ti] ?? -1) < 0 ? -1 : Math.min(ti, partner[ti]));
+	const anchor = [...picked].sort((a, b) => a - b).find((ti) => quadOf(ti) >= 0);
+	if (anchor === undefined) return { pick: [], alt: [], closed: false, altClosed: false, partner };
+	const selQuads = new Set(picked.map(quadOf).filter((q) => q >= 0));
+	return { ...loopCutRingsIn(frame, partner, quadTopologyOf(frame, partner), anchor, selQuads), partner };
+}
+
+/** the loop cut's answer in words: how many loops, over how many quads, and whether the loop closed
+ * @param {number} cuts @param {number} quads @param {boolean} closed @returns {string} */
+export function loopCutSentence(cuts, quads, closed) {
+	return (
+		'Loop cut: ' + cuts + (cuts === 1 ? ' loop' : ' loops') + ' along ' + quads + (quads === 1 ? ' quad' : ' quads') +
+		(closed ? ', closed all the way round' : ' — the walk stops at a border or a face that is not a quad, so the loop does not close')
+	);
 }
 
 /** the ring a loop cut runs across (the selection-overlap pick) @param {boolean} [quiet] */
@@ -1465,7 +1547,8 @@ export function commitLoopCut(cuts = 1, position = 0.5) {
 	interruptOpAdjust(); // 19-A P2: a one-shot commit ends any live adjust first
 	if (!FS.object) return false;
 	const n = Math.max(1, Math.min(Math.round(cuts) || 1, 20));
-	const ring = loopCutRing();
+	const walk = loopCutRingPair();
+	const ring = walk.pick;
 	if (!ring.length) return false;
 	// 99 K4 family 3: on the session's op mesh, IDs carried
 	const om = sessionOpMesh();
@@ -1517,9 +1600,7 @@ export function commitLoopCut(cuts = 1, position = 0.5) {
 	for (let ti = firstNew; ti < out.positions.length / 9; ti++) band.push(ti);
 	faceEditSelectedTris.set(band);
 	refreshFaceOverlay();
-	showToast(
-		'Loop cut: ' + n + ' loop' + (n === 1 ? '' : 's') + ' across ' + ring.length + ' quads'
-	);
+	showToast(loopCutSentence(n, ring.length, !!walk.closed));
 	return true;
 }
 
@@ -1620,6 +1701,33 @@ export function restoreElementSelection() {
 	if (!restoreHiddenElements()) return false;
 	if (!get(meshGizmoEnabled)) meshGizmoEnabled.set(true); // its subscriber seats the gizmo
 	else attachFaceGizmo();
+	return true;
+}
+
+/**
+ * 110-mesh-session: light up a pick in the OPEN session the way the person's own pick is lit (the AI's edit_mesh
+ * {session}, in the person's tab). Faces = triangle indices, edges = welded edge keys, vertices = local positions
+ * (the vertex session re-finds its handles, meshEdit's `reselect`). No selection-history entry: the call's edit is the
+ * undo step, and a Ctrl+Z must not stop on the AI's pick first.
+ * @param {'faces'|'edges'|'vertices'} mode @param {any[]} picks @returns {boolean} whether a session took it
+ */
+export function showSessionPick(mode, picks) {
+	if (mode === 'vertices') {
+		const hooks = editHooks.vertexSelectionHistory;
+		if (!hooks?.snapshot?.()) return false;
+		hooks.reselect?.({ anchor: null, members: picks.map((p) => new THREE.Vector3(p[0], p[1], p[2])) });
+		return true;
+	}
+	if (!FS.object) return false;
+	interruptOpAdjust();
+	if (mode === 'edges') {
+		edgeEditSelected.set(picks.filter((k) => !!edgeEndpoints(k)));
+		refreshEdgeOverlay();
+	} else {
+		faceEditSelectedTris.set(picks.filter((ti) => hasTri(FS.frame, ti)));
+		refreshFaceOverlay();
+	}
+	if (typeof window !== 'undefined' && get(faceEditOp) === 'move') attachFaceGizmo();
 	return true;
 }
 
@@ -1833,6 +1941,69 @@ export function selectFacesOfSlot(slot) {
 		return true;
 	});
 }
+/** 110-named-parts: select the faces of a named part (Edit Mesh's Parts list). @param {string} name */
+export function selectFacesOfPart(name) {
+	return withSelectionHistory('faces', () => {
+		if (!FS.object) return false;
+		faceEditSelectedTris.set(partTris(readParts(FS.object.geometry), name));
+		refreshFaceOverlay();
+		return true;
+	});
+}
+
+/** 110-named-parts: the parts of the mesh open in Edit Mesh, for its Parts list: name + triangle count; `lost` = names
+ * an edit that does not carry parts took away @returns {{ parts: { name: string, tris: number }[], lost: string[] }} */
+export function facePartsList() {
+	const geometry = FS.object?.geometry;
+	const parts = readParts(geometry);
+	return { parts: parts ? parts.names.map((name) => ({ name, tris: partTris(parts, name).length })) : [], lost: lostPartsOf(geometry) };
+}
+
+/**
+ * 110-named-parts: commit a new parts list on a mesh as ONE meshgeo step (positions, groups and uvs unchanged): it
+ * replicates (partNames / partBits), saves and undoes like any mesh edit. edit_mesh {name / forget / rename} and the
+ * Parts list both land here. @param {string} uuid @param {{ names: string[], bits: ArrayLike<number> }} next
+ * @returns {boolean}
+ */
+export function commitParts(uuid, next) {
+	const geometry = lookupEditable(uuid)?.geometry;
+	if (!geometry) return false;
+	const { tris, partition } = facePartitionOf(geometry);
+	const state = { positions: trisToPositions(tris), groups: trisToGroups(tris), uvs: trisToUVs(tris), faces: readStoredFaces(geometry) ?? partition };
+	const before = { ...state, parts: partsStateOf(geometry) ?? { names: [], bits: new Int32Array(0) } };
+	return commitMeshGeoTriple(uuid, before, { ...state, parts: { names: next.names.slice(), bits: Int32Array.from(next.bits) } });
+}
+
+/**
+ * 110-named-parts: the Parts list's edits on the open face session: 'new' / 'add' / 'remove' = the picked faces
+ * into a part (new replaces one of that name), 'rename' (to), 'forget'. @param {'new' | 'add' | 'remove' | 'rename' | 'forget'} action
+ * @param {string} name @param {string} [to] @returns {string | null} an error to show, or null
+ */
+export function editFacePart(action, name, to) {
+	const object = FS.object;
+	if (!object) return 'Open a mesh in Edit Mesh first';
+	const parts = readParts(object.geometry);
+	const count = facePartitionOf(object.geometry).tris.length;
+	const picked = get(faceEditSelectedTris);
+	if ((action === 'new' || action === 'add' || action === 'remove') && !picked.length) return 'Pick faces first';
+	/** @type {any} */
+	const next =
+		action === 'forget'
+			? withoutPart(/** @type {any} */ (parts), name)
+			: action === 'rename'
+				? renamedPart(/** @type {any} */ (parts), name, to ?? '')
+				: withPart(parts, count, name, picked, action === 'new' ? 'replace' : action);
+	if ('error' in next) return next.error;
+	const keep = picked.slice();
+	if (!commitParts(object.uuid, next)) return 'The mesh is too large to sync';
+	// the commit swapped the geometry (same triangles): the pick still means the same faces
+	if (FS.object === object && keep.length) {
+		faceEditSelectedTris.set(keep);
+		refreshFaceOverlay();
+	}
+	return null;
+}
+
 /** M6: invert the selection (by pick UNIT, so quads stay whole). @returns {boolean} */
 export function invertFaceSelection() {
 	return withSelectionHistory('faces', () => invertFaceSelectionInner());
@@ -2560,6 +2731,102 @@ export function smoothVertices(uuid, vertexKeys, options = {}) {
 }
 
 /**
+ * Lane mac-edit-mesh-shear: SHEAR the picked vertices (meshShear.js states the rule) with a matrix already in
+ * the object's OWN space. Counts never change, so this is a positions-only commit like Smooth: ONE meshgeo
+ * undo entry, one message, the stored topology and uvs carried. `op = true`, so live symmetry mirrors it.
+ * @param {string} uuid @param {string[]} vertexKeys welded position keys @param {any} matrix a THREE.Matrix4
+ * @returns {boolean}
+ */
+export function shearVertices(uuid, vertexKeys, matrix) {
+	interruptOpAdjust(); // a one-shot commit ends any live adjust first
+	const object = lookupEditable(uuid);
+	if (!object?.geometry?.attributes?.position) return false;
+	if (!vertexKeys?.length) {
+		showToast('Select something first, then Shear');
+		return false;
+	}
+	const inputTris = readTriangles(object.geometry);
+	const { tris, moved } = shearTris(inputTris, new Set(vertexKeys), (v) => keyOf(v.x, v.y, v.z), matrix);
+	if (!moved) {
+		showToast('Nothing to shear: those vertices are not on this mesh');
+		return false;
+	}
+	const before = trisToPositions(inputTris);
+	const after = trisToPositions(tris);
+	if (JSON.stringify(before) === JSON.stringify(after)) {
+		showToast('Shear changed nothing: every picked vertex sits on the pivot along that axis');
+		return false;
+	}
+	return commitMeshGeoSnapshot(uuid, before, after, true);
+}
+
+/**
+ * The toolbox's shear, in THE GIZMO'S FRAME about THE GIZMO'S POINT: whatever the seated gizmo shows is what the
+ * shear uses (Local = the pick's own frame, World = unturned, a placed pivot = the pivot). With the gizmo off it
+ * reads the same rule the gizmo would: World unturned / Local the object's frame, about a placed pivot or the
+ * pick's centre. Shared by the three element modes (meshEdit passes its vertex proxy as the seat).
+ * @param {any} object @param {string[]} keys welded keys
+ * @param {{axis: any, along: any, amount: number}} params
+ * @param {{position: any, quaternion: any} | null} seat the seated gizmo's world pose, or null
+ * @returns {boolean}
+ */
+export function shearWithSeat(object, keys, params, seat) {
+	const problem = shearProblem(params.axis, params.along, params.amount);
+	if (problem) {
+		showToast('Shear: ' + problem);
+		return false;
+	}
+	if (!object?.geometry?.attributes?.position || !keys.length) {
+		showToast('Select something first, then Shear');
+		return false;
+	}
+	object.updateMatrixWorld(true);
+	let quat = seat?.quaternion?.clone();
+	let pivot = seat?.position?.clone();
+	if (!quat) quat = get(faceGizmoSpace) === 'world' ? new THREE.Quaternion() : object.getWorldQuaternion(new THREE.Quaternion());
+	if (!pivot) {
+		const placed = meshPivotLocal(object.uuid);
+		if (placed) pivot = object.localToWorld(placed.clone());
+		else {
+			const want = new Set(keys);
+			const pts = [];
+			for (const t of readTriangles(object.geometry)) for (const v of t) if (want.has(keyOf(v.x, v.y, v.z))) pts.push(v);
+			const c = shearCentre(pts);
+			if (!c) return false;
+			pivot = object.localToWorld(c);
+		}
+	}
+	const matrix = shearLocalMatrix({ axis: params.axis, along: params.along, amount: params.amount, quat, pivot }, object.matrixWorld);
+	return shearVertices(object.uuid, keys, matrix);
+}
+
+/**
+ * Faces / edges mode: shear what is picked (the faces' corners, the edges' ends) in the gizmo's frame.
+ * The triangles keep their indices, so the face pick and the edge keys are re-read and stay picked.
+ * @param {{axis: any, along: any, amount: number}} params
+ * @returns {boolean}
+ */
+export function shearSelection(params) {
+	if (!FS.object) return false;
+	/** @type {Set<string>} */
+	let keys = new Set();
+	if (get(faceEditSubmode) === 'edges') {
+		for (const e of get(edgeEditSelected)) for (const k of String(e).split('|')) keys.add(k);
+	} else {
+		const tris = opTargetTris();
+		keys = vertexKeysOf(FS.frame, tris);
+	}
+	if (!keys.size) {
+		showToast(get(faceEditSubmode) === 'edges' ? 'Pick an edge first, then Shear' : 'Click a face first, then Shear');
+		return false;
+	}
+	const proxy = FS.proxy && get(TControls)?.object === FS.proxy ? FS.proxy : null;
+	if (proxy) proxy.updateMatrixWorld(true);
+	const seat = proxy ? { position: proxy.getWorldPosition(new THREE.Vector3()), quaternion: proxy.getWorldQuaternion(new THREE.Quaternion()) } : null;
+	return shearWithSeat(FS.object, [...keys], params, seat);
+}
+
+/**
  * M5c EDGE BEVEL: replace the edge with a chamfer strip, doing the corner surgery properly
  * this time.
  *
@@ -2597,6 +2864,67 @@ export function bevelEdgesCore(tris, edgeKeys, options = {}) {
 	return { tris: opMeshTris(om), done: r.done, refusedValence: r.refusedValence, refusedBorder: r.refusedBorder };
 }
 
+/** do two of the picked edges share a vertex (a RUN the chain bevel takes)? @param {string[]} edgeKeys @returns {boolean} */
+export function edgesFormRun(edgeKeys) {
+	const seen = new Set();
+	for (const k of new Set(edgeKeys))
+		for (const end of k.split('|')) {
+			if (seen.has(end)) return true;
+			seen.add(end);
+		}
+	return false;
+}
+
+/**
+ * 110-mesh-kernel-fixes: the EDGE BEVEL of a pick, the one rule the toolbox and edit_mesh share. Edges that share a
+ * vertex with another picked edge are bevelled as ONE run with mitered corners (meshOps/chainBevel.js); an edge that
+ * stands alone takes the single-edge bevel (`bevelEdgesCore`) first. The single-edge bevel on a run did every other
+ * edge (2 of 4 on a box top): each bevel moved the shared corner the next one needed.
+ * @param {any[]} tris @param {number[][]} partition @param {string[]} edgeKeys canonical welded edge keys
+ * @param {{width?: number, segments?: number, profile?: number}} [options] segments already clamped by the caller
+ * @returns {{tris: any[], faces: number[][] | null, done: number, chains: number, refusedValence: number, refusedBorder: number, refusedBranch: number, width: number}}
+ *   faces = the partition the chain bevel authored (null: no run, the single-edge bevel's partition is derived);
+ *   chains = edges bevelled as part of a run; width = the width the run used (held under its shortest edge)
+ */
+export function bevelEdgeRunsCore(tris, partition, edgeKeys, options = {}) {
+	const ops = kernelOps();
+	const keys = [...new Set(edgeKeys)];
+	const width = options.width ?? 0.1;
+	const opts = { width, segments: options.segments ?? 1, profile: options.profile ?? 0 };
+	const plan = ops.bevelEdgeChains(tris, partition, keys, opts);
+	let cur = tris;
+	let curFaces = partition;
+	let done = 0;
+	let refusedValence = 0;
+	let refusedBorder = plan.refusedBorder;
+	if (plan.isolated.length) {
+		const lone = bevelEdgesCore(tris, plan.isolated, opts);
+		refusedValence += lone.refusedValence;
+		refusedBorder += lone.refusedBorder;
+		if (lone.done) {
+			done += lone.done;
+			cur = lone.tris;
+			curFaces = derivePartition(cur, pairQuads(cur));
+		}
+	}
+	/** @type {number[][] | null} */
+	let faces = null;
+	let chains = 0;
+	let used = width;
+	if (plan.done) {
+		const isolated = new Set(plan.isolated);
+		const chain = done ? ops.bevelEdgeChains(cur, curFaces, keys.filter((k) => !isolated.has(k)), opts) : plan;
+		if (chain.done) {
+			cur = chain.tris;
+			faces = chain.faces;
+			chains = chain.done;
+			done += chain.done;
+			used = chain.width;
+		}
+	}
+	return { tris: cur, faces, done, chains, refusedValence, refusedBorder, refusedBranch: plan.refusedBranch, width: used };
+}
+
 /** @param {number} width @param {number} segments @param {number} profile
  * @returns {boolean} */
 export function bevelEdges(width = 0.1, segments = 1, profile = 0) {
@@ -2610,6 +2938,37 @@ export function bevelEdges(width = 0.1, segments = 1, profile = 0) {
 	const wanted = Math.min(Math.max(Math.round(segments) || 1, 1), 8);
 	// a bulge needs an interior ring to displace; a single flat segment has none
 	const n = Math.abs(profile) > 1e-3 ? Math.max(wanted, 2) : wanted;
+	if (edgesFormRun(selected)) {
+		// 110-mesh-kernel-fixes: a RUN of edges is one mitered bevel (bevelEdgeRunsCore), every edge of it
+		const r = bevelEdgeRunsCore(readTriangles(FS.object.geometry), /** @type {number[][]} */ (currentPartition()), selected, { width, segments: n, profile });
+		if (!r.done) {
+			showToast(r.refusedBranch ? 'Bevel: three or more of the picked edges meet at one vertex — pick a loop or a path (or bevel that vertex)' : 'Bevel needs an edge with a face on BOTH sides — a border edge has nothing to fold into');
+			return false;
+		}
+		const positions = trisToPositions(r.tris);
+		if (positions.length > MAX_SNAPSHOT) {
+			showToast(tooLargeMessage(positions.length, 'bevel'));
+			return false;
+		}
+		const pickBefore = captureSelection(FS.object.uuid);
+		const stateBefore = { ...stateOf(FS.frame), faces: readStoredFaces(FS.object?.geometry) };
+		clearEdgeSelectionInner();
+		faceEditHoverTri.set(-1);
+		faceEditSelectedTris.set([]);
+		faceEditHighlight.set(-1);
+		commitMesh({
+			apply: 'session',
+			before: stateBefore,
+			after: { positions, groups: trisToGroups(r.tris), uvs: trisToUVs(r.tris) },
+			faces: r.faces ?? undefined,
+			stampFaces: true,
+			record: 'op',
+			cap: false,
+			selectionBefore: pickBefore
+		});
+		showToast('Bevelled ' + r.done + (r.done === 1 ? ' edge' : ' edges') + ' in ' + n + (n === 1 ? ' segment' : ' segments') + (r.width < width - 1e-9 ? ', width held to ' + Math.round(r.width * 1e4) / 1e4 + ' m' : ''));
+		return true;
+	}
 	// 99 K4 family 2: on the session's op mesh, IDs carried (the partition is derived by the commit, as before)
 	const om = sessionOpMesh();
 	if (!om) {
@@ -3253,6 +3612,21 @@ function mirrorAdjustResult(a, result) {
 	return { ...result, state: null, tris: mirrored.tris, faces: mirrored.faces, ids: null, select };
 }
 
+/** the dissolve's answer in words (the toolbox toast and the edit_mesh note)
+ * @param {{dissolved: number, faces: number, border: number, corner: number, outline: number}} r @returns {string} */
+export function dissolvedEdgesSentence(r) {
+	const why = [
+		r.corner ? r.corner + ' at a model corner (the faces are not flat together)' : '',
+		r.border ? r.border + ' on a border (a face on one side only)' : '',
+		r.outline ? r.outline + ' would leave a face with a hole in it' : ''
+	].filter(Boolean);
+	return (
+		'Dissolved ' + r.dissolved + (r.dissolved === 1 ? ' edge' : ' edges') +
+		(r.faces < r.dissolved ? ' into ' + r.faces + (r.faces === 1 ? ' face' : ' faces') : '') +
+		(why.length ? ' (skipped: ' + why.join(', ') + ')' : '')
+	);
+}
+
 /**
  * M4: dissolve the selected edges — genuinely REMOVE each one by merging the
  * two faces it joins and re-triangulating the merged polygon WITHOUT it.
@@ -3278,17 +3652,15 @@ export function dissolveEdges() {
 		showToast('Pick an edge to dissolve');
 		return false;
 	}
-	// 99 K4 family 5: on the session's op mesh (the quads either side, by the session's quad pairing)
-	const partner = FS.quadPartner;
+	// 110-mesh-kernel-fixes: on the session's op mesh, the WHOLE stored faces either side (a region of faces joined
+	// through picked edges is one n-gon); the dissolve by quad pairs took two triangles of an n-gon and skipped a
+	// second edge on the same face
 	const r = sessionKernelCommit(
-		(ops, om) => ops.dissolveEdges(om, ops.edgesOfKeys(om, sel), partner),
+		(ops, om) => ops.dissolveEdgeRegions(om, ops.edgesOfKeys(om, sel)),
 		() => clearEdgeSelection()
 	);
 	if (!r) return false;
-	showToast(
-		'Dissolved ' + r.dissolved + ' edge' + (r.dissolved === 1 ? '' : 's') +
-			(r.skipped ? ' (' + r.skipped + ' skipped — not a coplanar pair)' : '')
-	);
+	showToast(dissolvedEdgesSentence(r));
 	return true;
 }
 
@@ -3313,7 +3685,8 @@ export function deleteSelectedEdges() {
 	// 99 K4 family 5: on the session's op mesh — every triangle with a side on a picked edge goes
 	const r = sessionKernelCommit(
 		(ops, om) => {
-			const drop = ops.trianglesOnSides(om, ops.edgesOfKeys(om, sel));
+			// 110-mesh-kernel-fixes: the whole faces (a quad goes as a quad; the triangles on the edge left half of each)
+			const drop = ops.facesOnSides(om, ops.edgesOfKeys(om, sel));
 			if (!drop.length) return { error: 'Nothing to delete — no face uses those edges' };
 			if (drop.length >= om.view.count) return { error: 'That would delete every face of the mesh — pick fewer edges' };
 			return ops.deleteTriangles(om, drop);
@@ -5316,16 +5689,23 @@ const OBJECT_PARTNER = Object.freeze({});
 function heldOpMesh(ops, geometry, partition, partner) {
 	const held = editSession.opMesh;
 	const topo = geometry.userData?.__topo;
+	const parts = geometry.userData?.__parts; // 110-named-parts-2: a rename / forget changes what the folded tags mean
 	if (
 		held &&
 		held.geometry === geometry &&
 		!geometryChanged(held.stamp, geometry) &&
 		held.topo === topo &&
+		held.parts === parts &&
 		(!!topo || held.partner === partner)
 	)
 		return ops.beginOp(held.om);
-	const om = ops.opMeshFromGeometry(geometry, partition(), knownIds(geometry));
-	editSession.opMesh = { geometry, stamp: captureEntry(geometry), topo, partner, om };
+	// 110-named-parts-2: the part bits ride the material tag (fMat) through every kernel operator, so a face made from
+	// a part's face (a wall, a ring, a grid cell, a survivor) is in its parts; commitMesh takes them out again
+	const source = parts
+		? { attributes: geometry.attributes, index: geometry.index, groups: foldedGroupsOf(geometry) }
+		: geometry;
+	const om = ops.opMeshFromGeometry(source, partition(), knownIds(geometry));
+	editSession.opMesh = { geometry, stamp: captureEntry(geometry), topo, parts, partner, om };
 	return ops.beginOp(om);
 }
 
@@ -5366,7 +5746,7 @@ function keepOpMesh(uuid, om, out, partner) {
 		return;
 	}
 	const stamp = captureEntry(geometry);
-	editSession.opMesh = { geometry, stamp, topo: geometry.userData?.__topo, partner, om };
+	editSession.opMesh = { geometry, stamp, topo: geometry.userData?.__topo, parts: geometry.userData?.__parts, partner, om };
 	if (uuid !== editSession.uuid) return;
 	editSession.kernelMaps = { triFace: out.ids.triFace, cornerVertex: out.ids.cornerVertex, ms: 0, geometry };
 	editSession.kernelStamp = stamp;
@@ -5713,8 +6093,9 @@ export function duplicateSelectedFaces() {
  * @param {number[]} positions @param {any[] | null} [groups] material groups (15-G)
  * @param {number[] | null} [uvs] texture coordinates (M1)
  * @param {number[][] | null} [faces] P9: the partition the operator AUTHORED. Omitted
- *   means "derive it here", which this function then STORES — see storeDerivedFaces. */
-function applyGeometrySnapshot(positions, groups, uvs, faces) {
+ *   means "derive it here", which this function then STORES — see storeDerivedFaces.
+ * @param {any} [parts] 110-named-parts-2: the parts the state carries (absent = carry them) */
+function applyGeometrySnapshot(positions, groups, uvs, faces, parts) {
 	const geometry = new THREE.BufferGeometry();
 	geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(positions), 3));
 	geometry.computeVertexNormals();
@@ -5726,6 +6107,9 @@ function applyGeometrySnapshot(positions, groups, uvs, faces) {
 	FS.object.geometry = geometry;
 	FS.object.userData.faceEdited = true;
 	if (!faces || !storeFaces(geometry, faces)) carryOrDeriveFaces(geometry, previous);
+	// 110-named-parts: the parts the state says (an operator's unfolded output, an undo side), else kept when the
+	// triangle count is, else said lost
+	if (!(parts != null && applyPartsState(geometry, parts))) carryParts(geometry, previous);
 	rebuildFaces();
 	refreshFaceOverlay();
 	refreshEdgeHighlight(); // M4: baked in world space, same as the face overlay
@@ -5758,7 +6142,8 @@ function broadcastMeshGeo(uuid, positions, groups, uvs, colors) {
 		groups,
 		uvs,
 		colors,
-		faceFields: facesWireFields(readStoredFaces(lookupEditable(uuid)?.geometry))
+		// 110-named-parts: the parts ride the same way (partNames + partBits), read off the object
+		faceFields: { ...(facesWireFields(readStoredFaces(lookupEditable(uuid)?.geometry)) ?? {}), ...partWireFields(lookupEditable(uuid)?.geometry) }
 	});
 }
 
@@ -5846,17 +6231,30 @@ export function commitMesh(c) {
 	const uuid = c.uuid ?? FS.object?.uuid;
 	if (!uuid) return null;
 	let after = c.after;
+	let before = c.before;
+	// 110-named-parts: an edit_mesh op ran with the part bits folded into the slot tag: take them out before
+	// anything is applied, sent or recorded (and put the live geometry's own groups back)
+	if (foldActive(uuid)) {
+		after = unfoldState(uuid, after);
+		before = unfoldState(uuid, before);
+	}
+	// 110-named-parts-2: a kernel operator ran on the folded op mesh (heldOpMesh): its output says each triangle's parts
+	const liveParts = readParts(lookupEditable(uuid)?.geometry);
+	if (liveParts) after = unfoldWith(after, liveParts.names);
+	// both sides of the entry say the parts when this mesh has or had any, so an undo brings them back
+	const partsBefore = partsStateOf(lookupEditable(uuid)?.geometry);
+	if (partsBefore && before && typeof before === 'object' && !Array.isArray(before) && !ArrayBuffer.isView(before) && !('parts' in before))
+		before = { ...before, parts: partsBefore };
 	const bare = Array.isArray(after) || ArrayBuffer.isView(after);
 	const positions = bare ? after : after.positions;
 	if (c.cap !== false && positions.length > MAX_SNAPSHOT) {
 		showToast(tooLargeMessage(positions.length, c.cap || 'edit'));
 		return null;
 	}
-	let before = c.before;
 	const groups = bare ? undefined : after.groups;
 	const uvs = bare ? undefined : after.uvs;
 	if (c.apply === 'session') {
-		applyGeometrySnapshot(positions, groups, uvs, c.faces);
+		applyGeometrySnapshot(positions, groups, uvs, c.faces, bare ? undefined : after.parts);
 	} else if (c.apply === 'inplace') {
 		// 99 K5: the session geometry already holds `after` (a live edit wrote it in place).
 		// 99-int: a mesh's FIRST edit stores its partition, exactly as the swap path does (applyGeometrySnapshot ->
@@ -5879,7 +6277,7 @@ export function commitMesh(c) {
 		const had = c.carryColors ? lookupEditable(uuid)?.geometry?.attributes?.color : null;
 		if (had && before && typeof before === 'object' && before.colors == null && before.positions?.length === had.count * 3) before = { ...before, colors: Array.from(had.array) };
 		const packed = c.faces?.length ? packFaces(c.faces) : null;
-		applyMeshGeo(uuid, positions, groups, uvs, packed?.faceCounts, packed?.faceTris, after.colors);
+		applyMeshGeo(uuid, positions, groups, uvs, packed?.faceCounts, packed?.faceTris, after.colors, after.parts);
 		const now = c.carryColors ? lookupEditable(uuid)?.geometry?.attributes?.color : null;
 		if (now && after.colors == null) after = { ...after, colors: Array.from(now.array) };
 	}
@@ -5898,6 +6296,8 @@ export function commitMesh(c) {
 		});
 	// 99 K4: the IDs this geometry now has, for the next operator's rebuild
 	if (!bare && c.after.ids) noteGeometryIds(uuid, c.after.ids);
+	const partsAfter = partsStateOf((c.apply === 'session' ? FS.object : lookupEditable(uuid))?.geometry);
+	if ((partsAfter || partsBefore) && !bare && !('parts' in after)) after = { ...after, parts: partsAfter ?? { names: [], bits: new Int32Array(0) } };
 	const entry = meshGeoEntry(uuid, before, after);
 	if (c.selectionBefore) /** @type {any} */ (entry).selection = { before: c.selectionBefore, after: null };
 	if (c.record === 'op') recordOp(entry);
@@ -6036,12 +6436,13 @@ let lastFaceBroadcast = 0;
  * faces (indices stay stable through a gesture); broadcasts a preview ~5/s. 99 K5: when the state has the live
  * geometry's layout (same corner count, slots and uv presence — every scrub after the first), it is written INTO
  * the existing attributes (`writeLive`) instead of swapping a new geometry per frame.
- * @param {{ positions: ArrayLike<number>, groups: any[] | null, uvs: ArrayLike<number> | null }} state
+ * @param {{ positions: ArrayLike<number>, groups: any[] | null, uvs: ArrayLike<number> | null, parts?: any }} state
  */
 function liveGeometryUpdate(state) {
 	const { positions, groups, uvs } = state;
 	const current = FS.object.geometry;
 	if (sameLayout(current, positions, groups, uvs) && ownGeometry.has(current) && current !== editSession.entry?.geometry) {
+		if (state.parts) applyPartsState(current, state.parts); // 110-named-parts-2: same layout, the op's parts
 		const P = current.attributes.position.array;
 		const moved = changedCorners(P, positions);
 		if (uvs) current.attributes.uv.array.set(uvs);
@@ -6061,6 +6462,7 @@ function liveGeometryUpdate(state) {
 	// P10: the preview swaps geometry, so topology has to survive HERE or there is nothing left for the commit
 	// to carry (this is why a rotated band still lost its quads after the commit path already carried them)
 	carryOrDeriveFaces(geometry, previous);
+	if (!(state.parts && applyPartsState(geometry, state.parts))) carryParts(geometry, previous); // 110-named-parts(-2)
 	if (previous !== editSession.entry?.geometry) previous?.dispose?.();
 	ownGeometry.add(geometry);
 	FS.object.geometry = geometry;
@@ -7232,6 +7634,25 @@ function runAdjustCore(a) {
 		const wanted = Math.min(Math.max(Math.round(p.segments) || 1, 1), 8);
 		// a bulge needs an interior ring to displace; a single flat segment has none
 		const n = Math.abs(p.profile) > 1e-3 ? Math.max(wanted, 2) : wanted;
+		// 110-mesh-kernel-fixes: picked edges that share a vertex are ONE run (the box top's four edges, a rim): the
+		// chain bevel does them all, mitered; the single-edge bevel below did every other one
+		if (edgesFormRun(a.target)) {
+			const r = bevelEdgeRunsCore(a.originalTris, a.priorFaces ?? currentPartition(), a.target, { width: p.width, segments: n, profile: p.profile });
+			if (!r.done)
+				return {
+					error: r.refusedBranch
+						? 'Bevel: three or more of the picked edges meet at one vertex — pick a loop or a path (or bevel that vertex)'
+						: r.refusedValence
+							? 'Bevel needs a CORNER at each end of the edge — an end that runs straight on into a flat surface has nothing to fold into (pick the whole line, or a creased edge)'
+							: 'Bevel needs an edge with a face on BOTH sides — a border edge has nothing to fold into'
+				};
+			return {
+				tris: r.tris,
+				faces: r.faces,
+				select: { kind: 'edgesCleared' },
+				info: { done: r.done, refusedValence: r.refusedValence, refusedBorder: r.refusedBorder, refusedBranch: r.refusedBranch, segments: n, width: r.width, asked: p.width }
+			};
+		}
 		// 99 K4 family 2: re-run on a copy of the op mesh captured at begin
 		const ops = kernelOps();
 		const om = ops.beginOp(ops.cloneOpMesh(a.opBase));
@@ -7454,15 +7875,12 @@ function applyAdjustSelection(a, select, seatGizmo) {
  * @param {any} a @param {any} result */
 function adjustBeginToast(a, result) {
 	if (a.op === 'loopcut') {
-		const n = a.params.cuts;
-		showToast(
-			'Loop cut: ' + n + ' loop' + (n === 1 ? '' : 's') + ' across ' + a.target.length + ' quads'
-		);
+		showToast(loopCutSentence(a.params.cuts, a.target.length, !!a.ringClosed));
 	} else if (a.op === 'bevel' && a.kind === 'faces' && result.info) {
 		const n = result.info.segments;
 		showToast('Bevelled the border in ' + n + ' segment' + (n === 1 ? '' : 's'));
 	} else if (a.op === 'bevel' && a.kind === 'edges' && result.info) {
-		const { done, refusedValence, refusedBorder, segments } = result.info;
+		const { done, refusedValence, refusedBorder, refusedBranch, segments, width, asked } = result.info;
 		showToast(
 			'Bevelled ' +
 				done +
@@ -7470,6 +7888,8 @@ function adjustBeginToast(a, result) {
 				' in ' +
 				segments +
 				(segments === 1 ? ' segment' : ' segments') +
+				(width !== undefined && asked !== undefined && width < asked - 1e-9 ? ', width held to ' + Math.round(width * 1e4) / 1e4 + ' m (under the shortest edge there)' : '') +
+				(refusedBranch ? ' (' + refusedBranch + ' skipped: three or more picked edges meet at a vertex)' : '') +
 				(refusedValence ? ' (' + refusedValence + ' skipped: an end runs straight on into a flat surface)' : '') +
 				(refusedBorder ? ' (' + refusedBorder + ' skipped: border edge)' : '')
 		);
@@ -7663,6 +8083,7 @@ export function beginOpAdjust(op, params, opts = {}) {
 		a.opBase = base;
 		a.target = pair.pick;
 		a.altTarget = pair.alt;
+		a.ringClosed = pair.closed;
 		// the pairing that matches originalTris — rebuildFaces REPLACES the module
 		// array after the apply, so holding this reference stays correct
 		a.quadPartner = FS.quadPartner;
@@ -7721,8 +8142,10 @@ export function beginOpAdjust(op, params, opts = {}) {
 	mergeAdjustParams(a, params ?? {});
 	// the before-triple + stored topology + the selection ✕ restores
 	const liveGeometry = liveObjectOf(a)?.geometry;
+	const partsBefore = partsStateOf(liveGeometry); // 110-named-parts-2: the ✕ and the undo bring them back
 	a.before = {
 		...a.baseState,
+		...(partsBefore ? { parts: partsBefore } : {}),
 		faces: readStoredFaces(liveGeometry),
 		...(a.opBase ? { ids: editSession.ops.idChannels(a.opBase) } : {})
 	};
@@ -7946,7 +8369,9 @@ export function reapplyOpAdjust(patch = {}) {
 	}
 	const result = mirrorAdjustResult(a, runAdjustCore(a));
 	if (result.error) return false; // keep the last good geometry on a refusal
-	const state = resultState(result);
+	// 110-named-parts-2: the preview shows (and carries) the parts the kernel's tags say, never the folded slots
+	const liveParts = readParts(liveObjectOf(a)?.geometry);
+	const state = liveParts ? unfoldWith(resultState(result), liveParts.names) : resultState(result);
 	const positions = state.positions;
 	if (positions.length > MAX_SNAPSHOT) {
 		if (!a.capWarned) {
@@ -7962,7 +8387,7 @@ export function reapplyOpAdjust(patch = {}) {
 		liveGeometryUpdate(state); // topology carry + the ~5/s broadcast throttle built in (99 K5: in place)
 	} else {
 		const { groups, uvs } = state;
-		applyMeshGeo(a.uuid, positions, groups, uvs);
+		applyMeshGeo(a.uuid, positions, groups, uvs, undefined, undefined, undefined, state.parts);
 		const now = Date.now();
 		if (now - lastFaceBroadcast > 200) {
 			lastFaceBroadcast = now;
@@ -8018,12 +8443,12 @@ function restoreAdjustBefore() {
 	if (!a) return false;
 	const object = liveObjectOf(a);
 	if (!object || object.geometry !== a.installedGeometry) return false;
-	const { positions, groups, uvs, faces: beforeFaces } = a.before;
+	const { positions, groups, uvs, faces: beforeFaces, parts } = a.before;
 	if (a.session) {
-		applyGeometrySnapshot(positions, groups, uvs, beforeFaces ?? null);
+		applyGeometrySnapshot(positions, groups, uvs, beforeFaces ?? null, parts);
 	} else {
 		const packed = beforeFaces?.length ? packFaces(beforeFaces) : null;
-		applyMeshGeo(a.uuid, positions, groups, uvs, packed?.faceCounts, packed?.faceTris);
+		applyMeshGeo(a.uuid, positions, groups, uvs, packed?.faceCounts, packed?.faceTris, undefined, parts);
 	}
 	// the op's own broadcasts already replicated the edit — the restore has to
 	// replicate too, or peers keep the last preview
@@ -8146,12 +8571,13 @@ registerHistoryKind('meshgeo', (entry, state) => {
 	const sel = entry.selection;
 	const undoing = state === entry.before;
 	if (sel && undoing) sel.after = captureSelection(entry.uuid);
-	applyMeshGeo(entry.uuid, positions, groups, uvs, packed?.faceCounts, packed?.faceTris, colors);
+	applyMeshGeo(entry.uuid, positions, groups, uvs, packed?.faceCounts, packed?.faceTris, colors, state?.positions ? state.parts : undefined);
 	// 99 K4: an undo / redo of a kernel op's step brings its element IDs back with it
 	if (state?.ids) noteGeometryIds(entry.uuid, state.ids);
 	if (sel) restoreCapturedSelection(undoing ? sel.before : sel.after, entry.uuid);
 	// the one meshgeo sender; the topology is the STATE's, never the object's carry-over
-	sendMeshGeo(entry.uuid, positions, { groups, uvs, colors, faceFields: packed });
+	// 110-named-parts: the replay sends the parts it applied (read off the object), or the peer would mark them lost
+	sendMeshGeo(entry.uuid, positions, { groups, uvs, colors, faceFields: { ...(packed ?? {}), ...partWireFields(lookupEditable(entry.uuid)?.geometry) } });
 	return true;
 });
 
@@ -8378,6 +8804,8 @@ export function meshOpOnObject(uuid, op, triIndices, options = {}) {
 		return r;
 	};
 	const count = () => (lookupEditable(uuid)?.geometry?.attributes?.position?.count ?? 0) / 3;
+	// 110-mesh-words: loops that go AROUND an axis, or cross one edge's ring (the cut runs along the ring of quads)
+	if (op === 'loop_cut' && (options.around !== undefined || options.through !== undefined)) return loopCutAlong(uuid, object, tris, partition, picked, options);
 	if (op === 'loop_cut') {
 		const frame = frameOfTris(tris);
 		const partner = storedPartner(geometry, tris.length) ?? pairQuadsOf(frame, QUAD_COPLANAR, quadScore);
@@ -8486,6 +8914,290 @@ export function meshOpOnObject(uuid, op, triIndices, options = {}) {
 		return { ok: true, triangles: tris.length, kept: null, note: next.length + ' faces' };
 	}
 	return { ok: false, error: 'unknown mesh op "' + op + '"' };
+}
+
+// ---- 110-mesh-words (roadmap 110): loops AROUND an axis, and the edge operators WITHOUT a session ----------------
+//
+// The toolbox's Loop cut slices every quad of the ring ACROSS the walk (the cut lies parallel to the edges the walk
+// crosses), so on a plain box neither of its two directions gives a loop that closes around the box: the scout's
+// request 7. A loop that goes around is the other cut: ALONG the ring, through every rung. The kernel operator is the
+// same (loopCutRegion slices a quad parallel to the edge named first), handed each quad's SIDE edges instead of its
+// rungs, every quad counted from the same side so a cut at 0.3 meets itself around the ring.
+
+/**
+ * loop_cut {around: 'x' | 'y' | 'z'} (the loops circle that axis of the object: through every picked quad whose edges
+ * run along it) or {through: edgeKey} (the loops cross that edge and its ring). cuts 1-20; position = where ONE cut
+ * sits, 0-1 from the low end of the axis (through: from one side of the ring).
+ * @param {string} uuid @param {any} object @param {any[]} tris @param {number[][]} partition @param {number[]} picked @param {any} options
+ * @returns {{ok: true, triangles: number, kept: number[] | null, note?: string, loops?: string[][]} | {ok: false, error: string}}
+ */
+function loopCutAlong(uuid, object, tris, partition, picked, options) {
+	const geometry = object.geometry;
+	const frame = frameOfTris(tris);
+	const partner = storedPartner(geometry, tris.length) ?? pairQuadsOf(frame, QUAD_COPLANAR, quadScore);
+	const topo = quadTopologyOf(frame, partner);
+	const axis = options.around === undefined ? -1 : ['x', 'y', 'z'].indexOf(String(options.around).toLowerCase());
+	if (options.around !== undefined && axis < 0) return { ok: false, error: 'loop_cut: around is "x", "y" or "z" (the axis of the object the loops go around)' };
+	/** @type {Map<string, any>} welded key -> its point */
+	const at = new Map();
+	for (const t of tris) for (const v of t) if (!at.has(keyOf(v.x, v.y, v.z))) at.set(keyOf(v.x, v.y, v.z), v);
+	const ends = (/** @type {string} */ ek) => ek.split('|').map((k) => at.get(k));
+	const along = (/** @type {string} */ ek) => {
+		const [a, b] = ends(ek);
+		const d = new THREE.Vector3().subVectors(b, a).normalize();
+		return Math.abs(d.getComponent(axis));
+	};
+	/** @type {{quad: number, pair: number}[]} */
+	const seeds = [];
+	if (options.through !== undefined) {
+		const key = String(options.through);
+		for (const quad of topo.byEdge.get(key) ?? []) seeds.push({ quad, pair: /** @type {string[]} */ (topo.edges.get(quad)).indexOf(key) % 2 });
+		if (!seeds.length) return { ok: false, error: 'loop_cut: no quad has that edge (a loop crosses the edges of quads)' };
+	} else {
+		const quads = [...new Set(picked.map((ti) => ((partner[ti] ?? -1) < 0 ? -1 : Math.min(ti, partner[ti]))).filter((q) => q >= 0))].sort((a, b) => a - b);
+		if (!quads.length) return { ok: false, error: 'loop_cut needs a QUAD in the selection (these faces are triangles with no pair)' };
+		for (const quad of quads) {
+			const e = topo.edges.get(quad);
+			if (!e) continue;
+			const score = [(along(e[0]) + along(e[2])) / 2, (along(e[1]) + along(e[3])) / 2];
+			const pair = score[1] > score[0] ? 1 : 0;
+			if (score[pair] > 0.7 && score[pair] > score[1 - pair] + 0.1) seeds.push({ quad, pair });
+		}
+		if (!seeds.length)
+			return { ok: false, error: 'loop_cut: no picked quad has edges running along ' + 'xyz'[axis] + ', so no loop goes around that axis here (select the faces on its sides, or all: true)' };
+	}
+	/** @type {{quad: number, cross: string[]}[]} every ring quad with its SIDE edges, the counted-from side first */
+	const cut = [];
+	/** @type {Map<number, string>} quad -> the side it counts from */
+	const from = new Map();
+	let rings = 0;
+	let open = 0;
+	for (const seed of seeds) {
+		if (from.has(seed.quad)) continue;
+		const ring = faceLoopRingIn(frame, partner, topo, seed.quad, seed.pair);
+		if (!ring.length || ring.some((r) => from.has(r.quad))) continue;
+		const mid = (/** @type {string} */ ek) => ends(ek).reduce((sum, v) => sum + v.getComponent(axis) / 2, 0);
+		const walked = ringAlongSides(ring, topo, from, axis >= 0 ? (sides) => (mid(sides[0]) <= mid(sides[1]) ? sides[0] : sides[1]) : null);
+		cut.push(...walked.cut);
+		rings++;
+		if (!walked.closed) open++;
+	}
+	if (!cut.length) return { ok: false, error: 'loop_cut: no loop runs through that face that way' };
+	const num = (/** @type {any} */ v, /** @type {number} */ d) => (Number.isFinite(Number(v)) && v !== null && v !== '' ? Number(v) : d);
+	const cuts = Math.max(1, Math.min(Math.round(num(options.cuts, 1)) || 1, 20));
+	const position = Math.min(Math.max(num(options.position, 0.5), 0.01), 0.99);
+	const ops = editSession.ops;
+	if (!ops) return { ok: false, error: KERNEL_LOADING };
+	// the new loops, as edge keys: per stop, each quad's cut from its first side's rail to the other's
+	const stops = /** @type {number[]} */ (ops.loopCutStops(cuts, position));
+	/** @type {string[][]} */
+	const loops = stops.map(() => []);
+	for (const { cross } of cut) {
+		const [a, b] = ends(cross[0]);
+		const [c, d] = ends(cross[1]);
+		// a's rail mate is the end of the far side nearer to it along a rung (the quad is convex)
+		const mateA = a.distanceToSquared(c) + b.distanceToSquared(d) <= a.distanceToSquared(d) + b.distanceToSquared(c) ? c : d;
+		const mateB = mateA === c ? d : c;
+		stops.forEach((t, i) => {
+			const p = new THREE.Vector3().lerpVectors(a, mateA, t);
+			const q = new THREE.Vector3().lerpVectors(b, mateB, t);
+			loops[i].push(edgeKey(keyOf(p.x, p.y, p.z), keyOf(q.x, q.y, q.z)));
+		});
+	}
+	let firstNew = 0;
+	const r = objectKernelCommit(uuid, object, () => partition, tris, (o, om) => {
+		({ firstNew } = o.loopCutRegion(om, cut, partner, { cuts, position }));
+		return { quads: cut.length };
+	});
+	if (!r || 'error' in r) return { ok: false, error: r?.error ?? 'the edit could not be committed' };
+	const total = (lookupEditable(uuid)?.geometry?.attributes?.position?.count ?? 0) / 3;
+	/** @type {number[]} */
+	const band = [];
+	for (let ti = firstNew; ti < total; ti++) band.push(ti);
+	return {
+		ok: true,
+		triangles: total,
+		kept: band,
+		loops,
+		note:
+			cuts + (cuts === 1 ? ' loop' : ' loops') + (axis >= 0 ? ' around ' + 'xyz'[axis] : ' across that edge\'s ring') + ' through ' + cut.length + ' quads' +
+			(rings > 1 ? ' (' + rings + ' rings)' : '') + (open ? '; ' + (open === rings ? 'the ring is' : open + ' rings are') + ' open (it ends at a border, a triangle or a pole)' : '')
+	};
+}
+
+/**
+ * The open VERTEX session's object and picked points (local), read through the hooks meshEdit registers for the
+ * selection history (the multi-selection, else the one anchored handle). Null when no vertex session is open. For
+ * ui_state's `editing`: no import of meshEdit, so nothing new is pulled into a chunk.
+ * @returns {{uuid: string, positions: number[][]} | null}
+ */
+export function vertexSessionPick() {
+	const hooks = editHooks.vertexSelectionHistory;
+	const snap = hooks?.snapshot?.();
+	if (!snap?.uuid) return null;
+	const picks = hooks.positions?.();
+	const points = picks ? (picks.members.length ? picks.members : picks.anchor ? [picks.anchor] : []) : [];
+	return { uuid: String(snap.uuid), positions: points.map((/** @type {any} */ v) => [v.x, v.y, v.z]) };
+}
+
+/** the edge ops edgeOpOnObject runs */
+export const OBJECT_EDGE_OPS = /** @type {const} */ (['bevel', 'dissolve', 'slide', 'extrude', 'subdivide', 'fill']);
+
+/**
+ * Run one EDGE operator on an object's edges `edgeKeys` (welded key pairs, faceEdit `edgeKey`), with no session: the
+ * operators the toolbox runs in edge mode, on the object's own geometry, committed as meshgeo (the message and history
+ * kind a hand edit sends). Options: bevel {width, segments 1-8, profile -1..1}; slide {factor -1..1}; extrude
+ * {distance}. A bevel of edges that share vertices is ONE bevel along the chain (meshOps/chainBevel.js); edges that
+ * stand alone take the toolbox's single-edge bevel.
+ * @param {string} uuid @param {string} op one of OBJECT_EDGE_OPS @param {string[]} edgeKeys @param {any} [options]
+ * @returns {{ok: true, triangles: number, keptEdges: string[] | null, note?: string} | {ok: false, error: string}}
+ *   keptEdges = the edges still selected afterwards (the extruded rim, the slid loop, a subdivided edge's halves)
+ */
+export function edgeOpOnObject(uuid, op, edgeKeys, options = {}) {
+	interruptOpAdjust();
+	const object = lookupEditable(uuid);
+	if (!object?.geometry?.attributes?.position) return { ok: false, error: 'not a mesh' };
+	const ops = editSession.ops;
+	if (!ops) return { ok: false, error: KERNEL_LOADING };
+	const geometry = object.geometry;
+	const { tris, partition } = facePartitionOf(geometry);
+	const keys = [...new Set(edgeKeys)];
+	if (!keys.length) return { ok: false, error: 'no edges selected' };
+	const num = (/** @type {any} */ v, /** @type {number} */ d) => (Number.isFinite(Number(v)) && v !== null && v !== '' ? Number(v) : d);
+	const count = () => (lookupEditable(uuid)?.geometry?.attributes?.position?.count ?? 0) / 3;
+	const kernel = (/** @type {(ops: any, om: any) => any} */ run, /** @type {any} */ extra = {}) => {
+		const r = objectKernelCommit(uuid, object, () => partition, tris, run, extra);
+		if (!r || 'error' in r) return { ok: /** @type {false} */ (false), error: String(r?.error ?? 'the edit could not be committed') };
+		return r;
+	};
+	const stateOfTris = (/** @type {any[]} */ list, /** @type {number[][] | null} */ faces) => ({ positions: trisToPositions(list), groups: trisToGroups(list), uvs: trisToUVs(list), faces });
+	/** a soup core's result, committed with the partition it authored @param {any[]} next @param {number[][]} faces */
+	const commitSoup = (next, faces) => {
+		const after = stateOfTris(next, faces);
+		if (after.positions.length > MAX_SNAPSHOT) return tooLargeMessage(after.positions.length, 'edit');
+		// the before state names the partition the op READ (commitVertexOp's rule: an absent one lets the undo carry the
+		// op's own partition whenever the triangle count matches, which a slide's always does)
+		return commitMeshGeoTriple(uuid, stateOfTris(tris, readStoredFaces(geometry) ?? partition), after) ? null : 'the edit could not be committed';
+	};
+	if (op === 'bevel') {
+		const wanted = Math.max(1, Math.min(Math.round(num(options.segments, 1)) || 1, 8));
+		const profile = Math.min(Math.max(num(options.profile, 0), -1), 1);
+		// a bulge needs an interior ring to displace (bevelEdges' rule)
+		const segments = Math.abs(profile) > 1e-3 ? Math.max(wanted, 2) : wanted;
+		const width = Math.max(num(options.width, 0.1), 0.001);
+		if (edgesFormRun(keys)) {
+			// 110-mesh-kernel-fixes: the toolbox's own rule (bevelEdgeRunsCore), so the two give the same mesh; ONE commit
+			const r = bevelEdgeRunsCore(tris, partition, keys, { width, segments, profile });
+			if (!r.done)
+				return { ok: false, error: 'bevel: ' + (r.refusedBranch ? 'three or more of the picked edges meet at one vertex (' + r.refusedBranch + ' edges): pick a loop or a path, or bevel that vertex' : r.refusedValence ? 'an end of the edge runs straight on into a flat surface, with nothing to fold into (pick the whole line, or a creased edge)' : 'the picked edges have a face on one side only (a border edge has nothing to fold into)') };
+			const failed = commitSoup(r.tris, /** @type {number[][]} */ (r.faces ?? derivePartition(r.tris, pairQuads(r.tris))));
+			if (failed) return { ok: false, error: failed };
+			const skipped = r.refusedBranch + r.refusedValence + r.refusedBorder;
+			return {
+				ok: true,
+				triangles: count(),
+				keptEdges: null,
+				note:
+					'bevelled ' + r.done + (r.done === 1 ? ' edge' : ' edges') + ' in ' + segments + (segments === 1 ? ' segment' : ' segments') +
+					(r.width < width - 1e-9 ? ', width held to ' + Math.round(r.width * 1e4) / 1e4 + ' m (under the shortest edge there)' : '') +
+					(skipped ? '; ' + skipped + ' skipped (' + [r.refusedBranch ? r.refusedBranch + ' at a vertex where three or more picked edges meet' : '', r.refusedValence ? r.refusedValence + ' running on into a flat surface' : '', r.refusedBorder ? r.refusedBorder + ' on a border' : ''].filter(Boolean).join(', ') + ')' : '')
+			};
+		}
+		// which edges run in chains (shared vertices) and which stand alone: the lone ones first, on the kernel (the
+		// partition is derived by that commit), then the chains on the mesh as it then is, their faces authored
+		const plan = ops.bevelEdgeChains(tris, partition, keys, { width, segments, profile });
+		let done = 0;
+		let refusedValence = 0;
+		let refusedBorder = plan.refusedBorder;
+		if (plan.isolated.length) {
+			/** @type {any} */
+			let lone = null;
+			const r = kernel(
+				(/** @type {any} */ o, /** @type {any} */ om) => {
+					lone = o.bevelEdges(om, plan.isolated, { width, segments, profile });
+					return lone.done ? lone : { error: 'none' };
+				},
+				{ faces: () => null }
+			);
+			if (lone) {
+				refusedValence += lone.refusedValence;
+				refusedBorder += lone.refusedBorder;
+			}
+			if (!('error' in r)) done += lone.done;
+			else if (r.error !== 'none') return r;
+		}
+		let used = width;
+		if (plan.done) {
+			const live = lookupEditable(uuid);
+			const now = done ? facePartitionOf(live.geometry) : { tris, partition };
+			const lone = new Set(plan.isolated);
+			const chain = done ? ops.bevelEdgeChains(now.tris, now.partition, keys.filter((k) => !lone.has(k)), { width, segments, profile }) : plan;
+			if (chain.done) {
+				const after = stateOfTris(chain.tris, chain.faces);
+				if (after.positions.length > MAX_SNAPSHOT) return { ok: false, error: tooLargeMessage(after.positions.length, 'bevel') };
+				if (!commitMeshGeoTriple(uuid, stateOfTris(now.tris, readStoredFaces(live.geometry) ?? now.partition), after)) return { ok: false, error: 'the edit could not be committed' };
+				done += chain.done;
+				used = chain.width;
+			}
+		}
+		if (!done)
+			return {
+				ok: false,
+				error:
+					'bevel: ' +
+					(plan.refusedBranch
+						? 'three or more of the picked edges meet at one vertex (' + plan.refusedBranch + ' edges): pick a loop or a path, or bevel that vertex'
+						: refusedValence
+							? 'an end of the edge runs straight on into a flat surface, with nothing to fold into (pick the whole line, or a creased edge)'
+							: 'the picked edges have a face on one side only (a border edge has nothing to fold into)')
+			};
+		const skipped = plan.refusedBranch + refusedValence + refusedBorder;
+		return {
+			ok: true,
+			triangles: count(),
+			keptEdges: null,
+			note:
+				'bevelled ' + done + (done === 1 ? ' edge' : ' edges') + ' in ' + segments + (segments === 1 ? ' segment' : ' segments') +
+				(used < width - 1e-9 ? ', width held to ' + Math.round(used * 1e4) / 1e4 + ' m (under the shortest edge there)' : '') +
+				(skipped ? '; ' + skipped + ' skipped (' + [plan.refusedBranch ? plan.refusedBranch + ' at a vertex where three or more picked edges meet' : '', refusedValence ? refusedValence + ' running on into a flat surface' : '', refusedBorder ? refusedBorder + ' on a border' : ''].filter(Boolean).join(', ') + ')' : '')
+		};
+	}
+	if (op === 'dissolve') {
+		// 110-mesh-kernel-fixes: the toolbox's rule (whole faces, one n-gon per joined region)
+		const r = kernel((/** @type {any} */ o, /** @type {any} */ om) => o.dissolveEdgeRegions(om, o.edgesOfKeys(om, keys)));
+		if ('error' in r) return r;
+		const said = dissolvedEdgesSentence(r);
+		return { ok: true, triangles: count(), keptEdges: null, note: said[0].toLowerCase() + said.slice(1) };
+	}
+	if (op === 'subdivide') {
+		const r = kernel((/** @type {any} */ o, /** @type {any} */ om) => o.subdivideEdges(om, o.edgesOfKeys(om, keys)));
+		if ('error' in r) return r;
+		return { ok: true, triangles: count(), keptEdges: r.midpoints.flatMap((/** @type {any} */ m) => [edgeKey(m.ka, m.km), edgeKey(m.km, m.kb)]), note: 'split ' + r.midpoints.length + (r.midpoints.length === 1 ? ' edge' : ' edges') + ' at the middle' };
+	}
+	if (op === 'fill') {
+		const r = kernel((/** @type {any} */ o, /** @type {any} */ om) => o.fillHole(om, o.edgesOfKeys(om, keys)));
+		if ('error' in r) return r;
+		return { ok: true, triangles: count(), keptEdges: null, note: 'filled a ' + r.loopKeys.length + '-edge hole' + (r.centroid ? ' (fanned from its centre: the outline is not a flat convex polygon)' : '') };
+	}
+	if (op === 'extrude') {
+		const distance = num(options.distance, 0.5);
+		if (!distance || Math.abs(distance) > 100) return { ok: false, error: 'extrude: distance in metres, not 0 (+ = along the face normal there)' };
+		const r = edgeExtrudeCore(tris, keys, { distance });
+		if (!r.done) return { ok: false, error: 'extrude: an edge extrudes from a BORDER; every picked edge has a face on both sides (delete a face first, or extrude the face)' };
+		const failed = commitSoup(r.tris, composeFaces(partition, appendOrigin(tris.length, r.tris.length), appendedQuads(tris.length, r.tris.length)));
+		if (failed) return { ok: false, error: failed };
+		return { ok: true, triangles: r.tris.length, keptEdges: r.newEdgeKeys, note: 'extruded ' + r.done + (r.done === 1 ? ' edge' : ' edges') + (r.refusedInterior ? ' (' + r.refusedInterior + ' skipped: not on a border)' : '') };
+	}
+	if (op === 'slide') {
+		const factor = num(options.factor, NaN);
+		if (!Number.isFinite(factor) || !factor || Math.abs(factor) > 1) return { ok: false, error: 'slide: factor from -1 to 1, not 0 (how far along the edges either side: 1 = all the way to the next loop)' };
+		const r = edgeSlideCore(tris, partition, keys, { factor });
+		if (!r.moved) return { ok: false, error: 'slide: no picked vertex has a single edge to run along on that side (a box corner has none: slide a loop that runs between quads)' };
+		const failed = commitSoup(r.tris, partition);
+		if (failed) return { ok: false, error: failed };
+		return { ok: true, triangles: r.tris.length, keptEdges: r.newEdgeKeys, note: 'slid ' + r.moved + (r.moved === 1 ? ' vertex' : ' vertices') + (r.poles ? ' (' + r.poles + ' stayed: no single edge to run along)' : '') };
+	}
+	return { ok: false, error: 'unknown edge op "' + op + '"' };
 }
 
 // 102-boot-diet-2: tell the boot's loader this module is live, however it was imported (see faceEditLazy.js)

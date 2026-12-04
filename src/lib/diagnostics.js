@@ -1,6 +1,6 @@
 import { writable } from 'svelte/store';
 import { APP_VERSION, COMMIT_SHA, IS_DEV } from './version.js';
-import { describeReason, ignoredMessage } from './errorReportCore.js';
+import { CHUNK_LOAD_RE, describeReason, ignoredMessage } from './errorReportCore.js';
 
 // 27-B (hardening audit H4) — THE ONE PLACE A FAILURE LEAVES A TRACE.
 //
@@ -356,10 +356,12 @@ export function copyDiagnostics() {
  * warnings (ResizeObserver loop, cross-origin "Script error.", an interrupted play()) do not:
  * the SAME list the error reports skip (errorReportCore's IGNORE), so the two never disagree.
  * The line still goes into the ring, so Copy diagnostics keeps it.
+ * 110: nor does a lazy chunk that will not load ("Unable to preload CSS …" after a deploy): that IS the stale-deploy
+ * case, and chunkReload's sticky "A new version is ready – Reload" notice says it (the error report still files it).
  * @param {string} message
  */
 export function toastsUncaught(message) {
-	return !ignoredMessage(message);
+	return !ignoredMessage(message) && !CHUNK_LOAD_RE.test(message);
 }
 
 /**

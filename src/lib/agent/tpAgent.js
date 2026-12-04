@@ -23,8 +23,10 @@ import { whatCanYouDo, WHAT_CAN_YOU_DO_SCHEMA } from './voiceHelp.js';
 import { toolHelp, helpTools } from './toolHelp.js'; // 107 T0
 import { CONNECTOR_BLOCKED_TOOLS } from '$lib/connector/protocol.js'; // 107 T0: no help for a tool the connector never runs
 import { peerMeshReady, askMeshState, requestHostMesh } from './meshRelay.js';
-import { takeScreenshot, lastShot } from './screenshot.js';
+import { takeScreenshot, lastShot, shotAnswer } from './screenshot.js';
+import { referencePicture, referenceShotGate, wantsReferencePicture } from '$lib/ai/referenceTools.js'; // 110 row 1: a reference image's picture, behind its gate
 import { uvPicture } from '$lib/ai/lookTools.js'; // 108 V1: screenshot view uv (already in this graph through tools.js)
+import { lastChange } from '$lib/ai/changedProbe.js'; // 110: screenshot compare "undo" (already in this graph through tools.js)
 import { agentInbox } from './agentInbox.js';
 import { beginHistoryBatch, endHistoryBatch, undoStack } from '$lib/history';
 import { changesSince as changesSinceCore } from '$lib/historyWords.js'; // 107b H1 (pure)
@@ -39,7 +41,7 @@ import { sessionHost, snapshotPending, peerJoinedAt } from '$lib/connectionState
 import { firstArrived } from '$lib/rosterTrust'; // 80a R3
 import { isAgentPeer } from '$lib/inviteStore';
 import { pingLog } from '$lib/pingLog.js';
-import { describePing } from '$lib/connector/whereAreUsers.js';
+import { describePing, peerContext } from '$lib/connector/whereAreUsers.js';
 import { requestConnect } from '$lib/peerApproval';
 import { rolesInfo } from '$lib/cloudHooks';
 import { dirtyPulse, dismissRestore, restoreAvailable } from '$lib/autosave';
@@ -406,8 +408,8 @@ function agentTools(opts) {
 }
 
 /** A6: generate_mesh goes to the host's provider when this page has none
- * @param {string} name @param {any} args @param {{physics?: boolean, localSim?: boolean, by?: string, owner?: string}} [opts]
- *   `owner`: who the call is (a connector call's "connector:<grant>"): it goes on with the call, or the call's gates and
+ * @param {string} name @param {any} args @param {{physics?: boolean, localSim?: boolean, by?: string, owner?: string, personTab?: boolean}} [opts]
+ *   `personTab` (110-mesh-session): a connector call, run in the person's own tab. `owner`: who the call is (a connector call's "connector:<grant>"): it goes on with the call, or the call's gates and
  *   questions would take it for this tab's own assistant */
 async function agentRun(name, args, opts) {
 	const real = repairToolCall(name, args).name;
@@ -434,7 +436,7 @@ async function agentRun(name, args, opts) {
 		const { requestHostSim } = await import('./simRelay.js');
 		return requestHostSim(host, String(repairToolCall(name, args).args?.action ?? ''));
 	}
-	return executeAiTool(name, args, { physics: opts?.physics, by: opts?.by, ...(opts?.owner ? { owner: opts.owner } : {}) });
+	return executeAiTool(name, args, { physics: opts?.physics, by: opts?.by, ...(opts?.owner ? { owner: opts.owner } : {}), ...(opts?.personTab ? { personTab: true } : {}) });
 }
 
 /**
@@ -465,7 +467,8 @@ export function createTpAgent(extra = {}) {
 	 * tab's own assistant's) @param {import('./agentCore.js').AgentCall} [call] */
 	const ownerOfCall = (call) => (typeof call?.owner === 'string' && call.owner) || (extra.connector ? 'connector:' : undefined);
 	/** the tool options for one call: its own `by` and owner @param {import('./agentCore.js').AgentCall} [call] */
-	const optsFor = (call) => (extra.connector ? { physics: toolOpts.physics, localSim: toolOpts.localSim, by: byOf(call), owner: ownerOfCall(call) } : toolOpts);
+	// 110-mesh-session: personTab = the call runs in a person's own tab (edit_mesh {session} opens THEIR Edit Mesh)
+	const optsFor = (call) => (extra.connector ? { physics: toolOpts.physics, localSim: toolOpts.localSim, by: byOf(call), owner: ownerOfCall(call), personTab: true } : toolOpts);
 	/** @type {ReturnType<typeof createAgentCore>} */
 	let core;
 	const inbox = agentInbox();
@@ -577,7 +580,11 @@ export function createTpAgent(extra = {}) {
 			return st ? { scene: st.scene, hostScene: st.hostScene, withHost: st.withHost, following: st.following } : null;
 		},
 		waiting: () => (/** @type {any[]} */ (get(waitingForApproval)) ?? []).some((w) => Array.isArray(w) && w[1] === 'pending'),
-		openPeers: () => openPeerIds().map((id) => ({ id, name: nameOf(id) })),
+		// 110: each PERSON's selection and newest ping, so "this", "these five", "that wall" resolve (read-only)
+		openPeers: () => {
+			const ctx = peerContext();
+			return openPeerIds().map((id) => ({ id, name: nameOf(id), ...(isAgentPeer(id) ? {} : ctx(id)) }));
+		},
 		inVR: () => !!(/** @type {any} */ (get(globalRenderer))?.xr?.isPresenting),
 		missingTools: () =>
 			extra.missingTools?.() ??
@@ -602,7 +609,8 @@ export function createTpAgent(extra = {}) {
 				const row = (/** @type {any[]} */ (get(userdata)) ?? []).find((r) => Array.isArray(r) && r[0] === id);
 				return (row && row[1]) || 'someone (' + String(id).slice(0, 5).toUpperCase() + ')';
 			};
-			const mine = get(undoStack).filter((e) => !own.has(String(e?.by ?? '')));
+			// 110-defects (9): on an agent page (not a person's tab) every local step is the agent's own
+			const mine = extra.connector ? get(undoStack).filter((e) => !own.has(String(e?.by ?? ''))) : [];
 			return changesSinceCore(since, peerEditLog(), mine, { nameOf, peerName });
 		},
 		// mcp-diorama2 (19): a person's new ping wakes wait_for_edit, said the way where_are_users says it
@@ -619,7 +627,20 @@ export function createTpAgent(extra = {}) {
 				}
 			});
 		},
-		screenshot: (opts) => (extra.screenshot ?? ((/** @type {any} */ o) => takeScreenshot(o, { uvPicture })))(opts),
+		// 110 row 1: a reference image's picture passes the picture gate HERE, the one place the connector's tab and the agent
+		// page share, with the call's own identity (which app asks). Refused or still asked = no picture, and the answer is
+		// left where a shot's reason is read (lastShot)
+		screenshot: (opts, call) =>
+			(extra.screenshot ??
+				(async (/** @type {any} */ o) => {
+					if (!wantsReferencePicture(o)) return takeScreenshot(o, { uvPicture, lastChange });
+					const gate = await referenceShotGate(o, optsFor(call));
+					if ('answer' in gate) {
+						shotAnswer(gate.answer);
+						return null;
+					}
+					return takeScreenshot(o, 'one' in gate ? { uvPicture, referencePicture, lastChange } : { uvPicture, references: gate.references, lastChange });
+				}))(opts),
 		lastShot: () => lastShot,
 		leave: async () => {
 			// a goodbye of our own is not the host leaving us

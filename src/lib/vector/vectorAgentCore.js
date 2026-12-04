@@ -52,7 +52,8 @@ export function vectorArgs(a) {
 		rec.paths = [pointsToSubpath2d(pts.map((p) => [p[0], p[1]]), { closed, smooth: a.smooth === true })];
 		// a closed path fills, an open one is a line (unless the call says otherwise)
 		if (a.fillType === undefined) rec.fillType = closed ? 'solid' : 'none';
-		if (a.strokeWidth === undefined && !closed) rec.strokeWidth = 0.03;
+		// 110-defects (a): a closed path is a filled outline: no stroke unless asked (a 0.03 m stroke stood proud of a traced edge)
+		if (a.strokeWidth === undefined) rec.strokeWidth = closed ? 0 : 0.03;
 	}
 	return { params: cleanVector(rec) };
 }

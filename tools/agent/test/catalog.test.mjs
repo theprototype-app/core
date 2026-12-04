@@ -59,7 +59,7 @@ check('every instruction line is in some tool description (built catalog)', guid
 // 110 (listing-diet): data first. Before, these two checks held "Take a screenshot after each change to check your work."
 // on every edit tool and off every read tool; now they hold that NO tool says it, and that the one data-first line sits on
 // the screenshot tool only (it is about when to take a picture).
-const SHOT_LINE = 'Check an edit by its answer (what changed, the numbers): take a screenshot when the look matters, not after every change.';
+const SHOT_LINE = 'Check an edit by its answer\'s `changed` (the numbers): take a screenshot when the look matters, not after every change.';
 check('no tool says to take a screenshot after each change', c.tools.length > 0 && c.tools.every((t) => !/screenshot after each change/i.test(t.description)));
 check('the data-first line is on the screenshot tool and on no other', c.tools.filter((t) => t.description.includes(SHOT_LINE)).map((t) => t.name).join() === 'screenshot' && c.instructions.includes(SHOT_LINE));
 check('status says to call it first and carries the voice rules', /Call status first/.test(c.tools.find((t) => t.name === 'status').description) && /VOICE/.test(c.tools.find((t) => t.name === 'status').description));
@@ -116,10 +116,15 @@ check('join_session (86-fix N2) is listed as an edit that asks the person', c.to
 		check('batch: a family with a batch keeps the other families required:[action]', withBatch.tools.find((t) => t.name === 'set_look').inputSchema.required.join() === 'action');
 	}
 	check('TB: the 22 published tools + undo_last are standalone', ['list_scene', 'create_objects', 'update_objects', 'delete_objects', 'group_objects', 'clear_scene', 'animate_parts', 'create_flow_nodes', 'update_flow_nodes', 'describe_node_types', 'create_behaviour', 'edit_behaviour', 'set_physics', 'create_joints', 'control_simulation', 'what_can_you_do', 'save_scene', 'status', 'screenshot', 'wait_for_edit', 'join_session', 'where_are_users', 'undo_last'].every((n) => CONNECTOR_STANDALONE.includes(n)));
+	// 110 row 3: one family may open the same tool by two actions (create_shape vector and from_image = create_vector);
+	// two FAMILIES never share a tool (a call's family is still one), and a family member is never standalone
 	check('TB: no tool is in two families, and none is also standalone', (() => {
-		const all = Object.values(CONNECTOR_FAMILIES).flatMap((f) => Object.values(f.actions));
+		const per = Object.values(CONNECTOR_FAMILIES).map((f) => [...new Set(Object.values(f.actions))]);
+		const all = per.flat();
 		return new Set(all).size === all.length && !all.some((t) => CONNECTOR_STANDALONE.includes(t));
 	})());
+	check('TB: a tool with two actions is said by its first (create_vector = vector, not from_image)', sayFamilyNames('use create_vector') === "use create_shape {action: 'vector'}");
+	check('TB: from_image runs create_vector with its fields', JSON.stringify(resolveFamilyCall({ create_shape: CONNECTOR_FAMILIES.create_shape.actions }, 'create_shape', { action: 'from_image', from_image: { kind: 'trace', trace: { at: [1, 2] } } })) === '{"tool":"create_vector","args":{"kind":"trace","trace":{"at":[1,2]}}}');
 	check('TB: sayFamilyNames leaves other words alone', sayFamilyNames('use set_material, not set_materials or list_scene') === "use set_look {action: 'material'}, not set_materials or list_scene");
 	// mcp-diorama2 item 4: the 1.60 rewrite replaced English words that are also tool names and JSON keys
 	check('diorama2: a one-word tool name in prose stays a word', sayFamilyNames('Build a campfire with logs and a warm light; scatter rocks on the terrain by the water, keep it as a prefab') === 'Build a campfire with logs and a warm light; scatter rocks on the terrain by the water, keep it as a prefab');
@@ -241,7 +246,7 @@ check('catalog.json: 78 adds create_shape {path}, no new connector name', (() =>
 	// ai-window-wording (claude:9, 2 Dec): the AI window has an AI building switch now, no Connect AI button: the AI says so
 	const words = JSON.stringify(committed);
 	check('ai-window-wording: the instructions say turn on AI building, never press Connect AI', words.includes('turn on AI building') && !/press Connect AI/i.test(words));
-	check('diet: the connector listing fits the budget (107 T0 110 KB, raised once to 125 KB in 107b-int-1, to 135 KB in 107b-int-3, the 108 union ratchets it to 128,000, 110 listing-diet to 110,000, the 1.91 union to 112,000)', total <= LISTING_BUDGET);
+	check('diet: the connector listing fits the budget (107 T0 110 KB, raised once to 125 KB in 107b-int-1, to 135 KB in 107b-int-3, the 108 union ratchets it to 128,000, 110 listing-diet to 110,000, the 1.91 union to 112,000, the 1.92 union to 116,000)', total <= LISTING_BUDGET);
 	// 96 R6 (claude:9, 1 Dec): a spring field is listed by name only (110 listing-diet slimSchema); its type and limits stay in the fine schema what_can_you_do answers
 	{
 		const listedRig = list.find((/** @type {any} */ t) => t.name === 'rig')?.inputSchema?.properties?.constraints?.items?.properties ?? {};
@@ -317,6 +322,40 @@ check('catalog.json: 78 adds create_shape {path}, no new connector name', (() =>
 		const pairs = actions ? Object.entries(actions).map(([action, fine]) => [fineBy.get(fine), String(t.inputSchema.properties[action].description ?? '')]) : fineBy.has(t.name) ? [[fineBy.get(t.name), t.description]] : [];
 		return pairs.every(([fine, shown]) => !CONSENT.test(own(fine)) || (consentSentences(own(fine)).length > 0 && CONSENT.test(shown)));
 	}));
+	// 110 (listing-diet-2, reviewer ruling on #782): the consent sentences of today's listing are frozen in
+	// test/consent-sentences.json, per tool ("tool") and per family action ("tool.action"). Each must stay in that
+	// listing word for word, and the listing may carry no consent sentence the fixture lacks: an edit to one, or a new
+	// one, is still possible but never silent. After the review, refresh with UPDATE_CONSENT_SENTENCES=1.
+	{
+		const FIX = new URL('./consent-sentences.json', import.meta.url);
+		/** @type {Record<string, string>} */
+		const shownOf = {};
+		// every listed tool, the excluded ones too, so a consent sentence added to any of them needs the read
+		for (const t of v.tools) {
+			shownOf[t.name] = own(t);
+			for (const action of Object.keys(v.families[t.name] ?? {})) shownOf[t.name + '.' + action] = String(t.inputSchema.properties[action].description ?? '');
+		}
+		const now = Object.fromEntries(Object.entries(shownOf).map(([k, s]) => [k, consentSentences(s)]).filter(([, ss]) => ss.length));
+		if (process.env.UPDATE_CONSENT_SENTENCES) fs.writeFileSync(FIX, JSON.stringify(now, null, '\t') + '\n');
+		/** @type {Record<string, string[]>} */
+		const fixture = JSON.parse(fs.readFileSync(FIX, 'utf8'));
+		const drift = (/** @type {Record<string, string[]>} */ fx, /** @type {Record<string, string>} */ shown) => {
+			/** @type {string[]} */
+			const bad = [];
+			for (const [k, ss] of Object.entries(fx)) for (const s of ss) if (!String(shown[k] ?? '').includes(s)) bad.push('gone from ' + k + ': ' + s.slice(0, 80));
+			for (const [k, s] of Object.entries(shown)) for (const c of consentSentences(s)) if (!(fx[k] ?? []).includes(c)) bad.push('not in the fixture, ' + k + ': ' + c.slice(0, 80));
+			return bad;
+		};
+		const bad = drift(fixture, shownOf);
+		if (bad.length) console.log('     a consent sentence changed: this needs the reviewer\'s read, then update the fixture in the same PR\n     ' + bad.slice(0, 12).join('\n     '));
+		check('110: the consent sentences of every listing match test/consent-sentences.json word for word, none missing and none new (' + Object.values(fixture).flat().length + ' sentences)', bad.length === 0 && Object.keys(fixture).length > 0);
+		// the counterfactual: one word changed in a listing, and one new consent sentence, are both caught
+		const k0 = Object.keys(fixture)[0];
+		const s0 = fixture[k0][0];
+		const edited = { ...shownOf, [k0]: shownOf[k0].replace(s0, s0.replace(/\b(\w+)\b/, 'Never')) };
+		const added = { ...shownOf, [k0]: shownOf[k0] + ' Then repeat with confirmId twice.' };
+		check('110: the consent fixture catches one changed word and one new consent sentence (counterfactual)', drift(fixture, edited).length > 0 && drift(fixture, added).some((b) => b.startsWith('not in the fixture')));
+	}
 	check('110: a family\'s action field carries no text of its own (the family text says how to call it, once)', list.filter((/** @type {any} */ t) => v.families[t.name]).every((/** @type {any} */ t) => t.inputSchema.properties.action.description === undefined && t.inputSchema.properties.action.type === 'string' && t.description.includes('\nCall it as {"action": "')));
 	check('110: a family that has an action with `wait` declares wait as a number at the top, where the repeat of a question writes it; no other family does', (() => {
 		const fams = list.filter((/** @type {any} */ t) => v.families[t.name]);
@@ -342,7 +381,9 @@ check('catalog.json: 78 adds create_shape {path}, no new connector name', (() =>
 		const w = list.find((/** @type {any} */ t) => t.name === 'what_can_you_do');
 		return w.inputSchema.properties.tool?.type === 'string' && w.inputSchema.properties.action?.type === 'string' && w.annotations.readOnlyHint === true;
 	})());
-	check('diet: every written brief and described action is a tool that exists', [...Object.keys(CONNECTOR_BRIEF), ...Object.keys(ACTION_BRIEF), ...DESCRIBED_ACTIONS, ...HELPED].every((n) => fineBy.has(n)));
+	// 110 row 3: an ACTION_BRIEF key may also be family.action (its own line for a second action of a tool): that action exists
+	const isAction = (/** @type {string} */ n) => { const [fam, act] = n.split('.'); return !!act && !!(/** @type {any} */ (CONNECTOR_FAMILIES))[fam]?.actions?.[act]; };
+	check('diet: every written brief and described action is a tool that exists', [...Object.keys(CONNECTOR_BRIEF), ...Object.keys(ACTION_BRIEF), ...DESCRIBED_ACTIONS, ...HELPED].every((n) => fineBy.has(n) || isAction(n)));
 	// 107-int-2 (claude:9 Q6): a hand-written brief (listingBriefs.js) is pinned to the description it was written
 	// from. A tool's own description that changed while its brief did not = a stale listing: fix the brief, then
 	// refresh the pins with UPDATE_BRIEF_PINS=1 node test/catalog.test.mjs (it rewrites test/listing-brief-pins.json).

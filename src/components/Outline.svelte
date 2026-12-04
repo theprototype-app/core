@@ -69,6 +69,7 @@
 	import { envToneMapping } from '$lib/hdri/skyEnv';
 	import { setComposerHdr, syncEnvTonePass } from '$lib/hdri/composerHdr';
 	import { viewOwnsFrame, drawView, setViewSelection } from '$lib/render/view.js'; // 100 C1
+	import { exportOwnsFrames } from '$lib/recording/recordingStores.js'; // 110-tour (int: the boot-path leaf, never the lazy recorder.js)
 
 	let outlineEffectSelected: OutlineEffect | null = null;
 	let outlineEffectLocked: OutlineEffect | null = null;
@@ -528,7 +529,8 @@
 			if (framesHeld() && !renderer.xr.isPresenting) return;
 			// 102b-hud: a Hit Pause node holds the last frame for a moment (never in a headset)
 			if (frameHeldByHitPause() && !renderer.xr.isPresenting) return;
-			if (drawGapMs > 0 && !renderer.xr.isPresenting) {
+			// 110-tour: a frame-exact export draws every frame it asks for (the agent page's 5 s gap made it 10 s a frame)
+			if (drawGapMs > 0 && !renderer.xr.isPresenting && !exportOwnsFrames()) {
 				const drawNow = performance.now();
 				if (drawNow - lastDrawAt < drawGapMs) return;
 				lastDrawAt = drawNow;

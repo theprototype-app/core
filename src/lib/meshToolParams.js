@@ -106,6 +106,11 @@ export const solidifyThickness = writable(0.1);
  * edge's direction — a landing marker shows where the vertex will go whenever
  * it is off the edge itself. */
 export const slideClamp = writable(true);
+/** Lane mac-edit-mesh-shear: SHEAR moves the pick along `shearAxis` by `shearAmount` times its distance from
+ * the gizmo's point along `shearAlong`, both axes of the gizmo's frame (1 = a 45 degree lean). */
+export const shearAxis = writable(/** @type {'x'|'y'|'z'} */ ('x'));
+export const shearAlong = writable(/** @type {'x'|'y'|'z'} */ ('y'));
+export const shearAmount = writable(0.5);
 /** M6: merge-by-distance threshold */
 export const mergeDistance = writable(0.001);
 /** M7: symmetrize axis + which half to keep @type {import('svelte/store').Writable<'x'|'y'|'z'>} */
@@ -153,7 +158,8 @@ const WITH_OPTIONS = new Set([
 	'edge-extrude',
 	'smooth',
 	'edge-slide',
-	'solidify'
+	'solidify',
+	'shear'
 ]);
 
 /** @param {string} tool */
@@ -198,6 +204,9 @@ export function resetToolParams() {
 	smoothIterations.set(1);
 	edgeSlideFactor.set(0);
 	solidifyThickness.set(0.1);
+	shearAxis.set('x');
+	shearAlong.set('y');
+	shearAmount.set(0.5);
 	slideClamp.set(true);
 	mergeDistance.set(0.001);
 	symAxis.set('x');
@@ -232,6 +241,9 @@ export function toolParams() {
 		smoothIterations: get(smoothIterations),
 		edgeSlideFactor: get(edgeSlideFactor),
 		solidifyThickness: get(solidifyThickness),
+		shearAxis: get(shearAxis),
+		shearAlong: get(shearAlong),
+		shearAmount: get(shearAmount),
 		slideClamp: get(slideClamp),
 		mergeDistance: get(mergeDistance),
 		symAxis: get(symAxis),

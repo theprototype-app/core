@@ -27,7 +27,7 @@ import { checkMaterialParam, isMapSlotKey, isMapSlotImage, normalizeTexTransform
 import { isPingMessage } from './pingCore.js';
 // 101 F2: the object schema's receive verdicts (a pure leaf; the cleaning runs in the appliers)
 import { objectJsonVerdict, materialSetVerdict } from './sceneSchema.js';
-import { validPhotoRequest, validPhotoResult } from './photo/photoCore.js';
+import { validPhotoRequest, validPhotoResult } from './photo/photoWire.js';
 // 102 M6: the live mesh-paint stroke's shape (a zero-import leaf)
 import { validMeshPaint } from './meshPaintWire.js';
 
@@ -329,7 +329,7 @@ export const VALIDATORS = {
 		typeof d.id === 'string' && typeof d.ok === 'boolean' && (d.error == null || (typeof d.error === 'string' && d.error.length <= 300)) &&
 		(d.result == null || (typeof d.result === 'object' && !Array.isArray(d.result))),
 	// 85 rule 7: the Allow / Deny question for a scene-wide look change (agent/confirmGate.js)
-	agentconfirmreq: (d) => typeof d.id === 'string' && d.id.length <= 64 && typeof d.tool === 'string' && d.tool.length <= 40 && typeof d.summary === 'string' && d.summary.length <= 400,
+	agentconfirmreq: (d) => typeof d.id === 'string' && d.id.length <= 64 && typeof d.tool === 'string' && d.tool.length <= 40 && typeof d.summary === 'string' && d.summary.length <= 400 && (d.ref == null || (typeof d.ref === 'string' && d.ref.length <= 80)),
 	agentconfirmans: (d) => typeof d.id === 'string' && d.id.length <= 64 && typeof d.allow === 'boolean' && (d.error == null || (typeof d.error === 'string' && d.error.length <= 300)),
 	// fix-agenttest 4: a page's hidden/visible notice (peerDrop.AWAY_GRACE_MS)
 	linkaway: (d) => typeof d.hidden === 'boolean',

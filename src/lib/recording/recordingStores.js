@@ -92,6 +92,10 @@ export function setFrameHooks(hooks) {
 	frameHooks = hooks;
 }
 export const frameHooksNow = () => frameHooks;
+/** 110-tour: is a frame-exact export running? It asks for every frame, so a draw-rate cap stands aside @returns {boolean} */
+export function exportOwnsFrames() {
+	return frameHooks !== null;
+}
 /** 95 SM1: the moment buffer's tap, called from the capture stage while no recording runs @type {(() => void) | null} */
 let momentTap = null;
 /** @param {(() => void) | null} fn */

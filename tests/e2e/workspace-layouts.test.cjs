@@ -214,8 +214,8 @@ h.run(async () => {
 	};
 	await openLayoutsMenu();
 	await page.click('#layouts-menu-list li:nth-child(2) .wl-apply');
-	await page.waitForTimeout(700);
-	const asked = await page.locator('#code-ws-confirm-all').isVisible().catch(() => false);
+	// 1.92 test-health: the question arrives after a lazy load on slow hosts: wait for it (5 s), never a fixed sleep
+	const asked = await page.locator('#code-ws-confirm-all').waitFor({ state: 'visible', timeout: 5000 }).then(() => true, () => false);
 	h.check(asked, 'a layout over an unsaved Code tab asks Save all / Don\'t save / Cancel first');
 	h.check((await codeOpen()) === true && !!(await rectOf('#flow-window'))?.shown === flowBeforeAsk, 'nothing is applied while it asks (Code still open, the node editor where it was)');
 	if (asked) {
@@ -228,10 +228,11 @@ h.run(async () => {
 	// Save all: the layout applies and the text is saved, not lost
 	if (!(await page.$('#layouts-menu'))) await openLayoutsMenu();
 	await page.click('#layouts-menu-list li:nth-child(2) .wl-apply');
-	await page.waitForTimeout(700);
-	if (await page.locator('#code-ws-confirm-all').isVisible().catch(() => false)) {
+	if (await page.locator('#code-ws-confirm-all').waitFor({ state: 'visible', timeout: 5000 }).then(() => true, () => false)) {
 		await page.locator('#code-ws-confirm-all-save').click();
-		await page.waitForTimeout(900);
+		// 1.92 test-health: the save + the layout land after lazy work on slow hosts: wait for the outcome (5 s), not 900 ms
+		const t0 = Date.now();
+		while (Date.now() - t0 < 5000 && ((await codeOpen()) !== false || !!(await rectOf('#flow-window'))?.shown)) await page.waitForTimeout(150);
 	}
 	h.check((await codeOpen()) === false && !(await rectOf('#flow-window'))?.shown, 'Save all: the layout is applied (Code and the node editor closed)');
 	const savedText = await page.evaluate((id) => window.__tp.test.v1.codeWorkspace.tabById(id)?.saved ?? null, codeTab);
@@ -241,7 +242,8 @@ h.run(async () => {
 	await h.eventually(codeOpen, (o) => o === true, 'premise (9): Code open again, nothing unsaved', 8000);
 	if (!(await page.$('#layouts-menu'))) await openLayoutsMenu();
 	await page.click('#layouts-menu-list li:nth-child(2) .wl-apply');
-	await page.waitForTimeout(700);
+	// 1.92 test-health: wait for the outcome (Code closed, 6 s) instead of sampling after 700 ms; the question's absence is read after it
+	{ const t0 = Date.now(); while (Date.now() - t0 < 6000 && (await codeOpen()) !== false) await page.waitForTimeout(150); }
 	h.check((await page.locator('#code-ws-confirm-all').count()) === 0 && (await codeOpen()) === false, 'counterfactual: with nothing unsaved the layout applies without asking');
 
 
@@ -276,7 +278,8 @@ h.run(async () => {
 	h.check((await dirtyCode()).length === 0, 'premise (10): no unsaved Code tab yet');
 	// counterfactual: nothing unsaved, so scene A's layout closes Code as it always did, no toast
 	await setScene('Layouts 10 A');
-	await page.waitForTimeout(1500);
+	// 1.92 test-health: wait for the outcome (Code closed, 6 s) instead of sampling after 1.5 s; the toast's absence is read after it
+	{ const t0 = Date.now(); while (Date.now() - t0 < 6000 && (await codeOpen()) !== false) await page.waitForTimeout(150); }
 	h.check((await codeOpen()) === false && (await keptToasts()).length === 0, "counterfactual (10): with nothing unsaved a scene's layout closes Code, no toast");
 	await setScene('Layouts 10 B'); // B is remembered with Code open
 	await h.eventually(codeOpen, (o) => o === true, "premise (10): scene B's layout opens Code again", 8000);

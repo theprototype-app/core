@@ -99,6 +99,12 @@
 		if (style === 'A') {
 			tc.setFace?.(null);
 			invalidate();
+			// 1.92 ruling r4 (lock means lock on every style): three's own gizmo takes the chip lock through the face
+			// driver's hooks (inert ruled-out handles, the free centre held to the lock), so Separate installs it too,
+			// from the same faces chunk (no face is made)
+			void import('$lib/gizmo/faces.js').then((m) => {
+				if (token === faceToken) m.installFaceDriver(tc);
+			});
 			return;
 		}
 		void import('$lib/gizmo/faces.js').then((m) => {

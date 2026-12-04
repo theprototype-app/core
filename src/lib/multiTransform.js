@@ -16,7 +16,8 @@ import {
 	framesAligned,
 	setGizmoCustomQuaternion,
 	onOrientationChange,
-	SCALE_NEEDS_DEFORM
+	SCALE_NEEDS_DEFORM,
+	gizmoReadoutOn
 } from './gizmo/gizmoOrientation.js';
 // physics is reached DYNAMICALLY: a static import would close the cycle
 // multiTransform -> physics -> lockControl -> objectActions -> multiTransform
@@ -698,7 +699,7 @@ export function tickGizmoOrientation() {
 	// (the chip itself picks a side that is free of chrome); nothing while a handle is dragged
 	const el = controls.domElement;
 	const camera = controls.camera;
-	if (!el || !camera || controls.dragging || !controls.visible || get(isVRMode)) {
+	if (!el || !camera || controls.dragging || get(gizmoReadoutOn) || !controls.visible || get(isVRMode)) {
 		if (get(gizmoChipAt)) gizmoChipAt.set(null);
 		chipX = NaN;
 		return;

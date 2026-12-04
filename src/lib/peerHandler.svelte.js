@@ -14,6 +14,7 @@ import { applyNodeDef, applyNodeDefDelete, applyNodeDefsSnapshot, sendNodeDefs }
 import { applyRemoteDuplicate } from '$lib/objectActions';
 import { applyVerts } from '$lib/meshEdit';
 import { applyMeshGeo } from '$lib/meshGeoApply';
+import { partsFromWire } from '$lib/meshPartsBase.js'; // 110-named-parts
 // UV3 texture paint: live stroke segments load uvEditor on the first message (boot-diet-191; it registers
 // no history kind at module eval, so loading it late changes nothing else).
 import { applySplineEdit } from '$lib/splineTool';
@@ -54,6 +55,7 @@ import { holdForWireBatch, withWireBatch } from '$lib/wireBatch';
 import { tapAgentEdit } from '$lib/agentPresence';
 import { createFastLinks, createStaleFilter, createKeyframer, stampPose, poseKey, fastChannelEnabled, setPoseTap, tapPose } from '$lib/fastChannel';
 import { registerDebugHook } from '$lib/debugHookRegistry.js';
+import { lazyOnce } from '$lib/lazyOnce.js'; // 1.92: the confirm relay, kept once loaded (a leaf)
 import { routePerfLive, perfLivePeerGone } from '$lib/perf/liveWire.js'; // 34 PF: the live perf stream (an import-free leaf)
 import { noteWireError, noteWireDrop } from '$lib/wireErrors';
 // a frame the data-channel codec refused (peerCodec) is counted like any other failing message
@@ -227,6 +229,8 @@ export function createPeer() {
 // 'open' at DIFFERENT times — the stress run caught a peer killing a conn the
 // remote had already adopted as its send channel. Killing young conns is how
 // mesh formation shredded itself above ~5 peers.
+/** 85 rule 7 / 110: the confirm relay (agentconfirmreq / agentconfirmans), loaded at its first message and kept */
+const confirmRelay = lazyOnce(() => import('$lib/agent/confirmGate.js'));
 const DIAL_GRACE_MS = 10000;
 /** test-health-1: what the reconnect window's FINAL verdict gives a dial still negotiating (either
  * direction). Longer than DIAL_GRACE_MS on purpose: a redial after a 5 s drop starts late (when the
@@ -2179,7 +2183,8 @@ export class PeerConnection {
 				} else if(data.type == 'agentconfirmreq' || data.type == 'agentconfirmans') {
 					// 85 rule 7: Allow / Deny for a scene-wide look change — lazy, like the two above
 					const from = conn.peer;
-					import('$lib/agent/confirmGate.js').then((m) => m.handleConfirmRelay(from, data)).catch(() => {});
+					// 1.92: kept once loaded, so a kept answer goes back in the same task (lazyOnce.js says why)
+					confirmRelay((m) => m.handleConfirmRelay(from, data));
 				} else if(data.type == 'modules') {
 					// 37 R1: `wb` is ADDITIVE — an older peer omits it and keeps getting bare messages
 					if (data.wb === 1) this.wireBatchPeers.add(conn.peer);
@@ -2272,7 +2277,7 @@ export class PeerConnection {
 							delete target.userData.geometryParams;
 							showToast(`${nameOf(conn.peer)} edited "${target.name || 'Loft'}" in an older version of the app: it is a plain mesh now (its sweep or loft settings are gone)`);
 						}
-						applyMeshGeo(data.uuid, data.positions, data.groups, data.uvs, data.faceCounts, data.faceTris, data.colors);
+						applyMeshGeo(data.uuid, data.positions, data.groups, data.uvs, data.faceCounts, data.faceTris, data.colors, partsFromWire(data.partNames, data.partBits) ?? undefined);
 					}
 				} else if(data.type == 'uvpaint' || data.type == 'uvpaintend') {
 					// boot-diet-191: a remote's UV-paint stroke loads the UV editor on its first message (as meshpaint

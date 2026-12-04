@@ -84,3 +84,46 @@ export function distributeDeltas(boxes, axis, mode) {
 export function axisIndex(axis) {
 	return axis === 'y' ? 1 : axis === 'z' ? 2 : 0;
 }
+
+/**
+ * 110-arrange: ALONG a line on the ground (a wall's length, or from -> to). Every number is in the
+ * world's XZ plane; height is the caller's. The objects keep their ORDER along the line (sorted by
+ * where they stand now), so a row never crosses itself.
+ * - `line`: `c` the centre, `d` the unit direction, `n` the unit normal (the line's front),
+ *   `half` half its length, `face` how far its own face stands from the centre (a wall's half
+ *   thickness; 0 for a plain line).
+ * - `items`: each object's box centre `c` and its half extent along the normal `ext`.
+ * - `side`: +1 the front, -1 the back, 0 centres ON the line. `gap`: metres between the line's
+ *   face and each object's (with side +-1).
+ * - `spread`: 'even' = the whole length, an equal share each (half a share free at both ends);
+ *   a number = metres from centre to centre, the row centred on the line; 'keep' = where each stands now.
+ * @param {{c: number[], d: number[], n: number[], half: number, face: number}} line
+ * @param {{c: number[], ext: number}[]} items @param {number} side @param {number} gap
+ * @param {'even'|'keep'|number} spread
+ * @returns {{targets: number[][], ts: number[], us: number[]}} per item (input order): [x, z], and t / u (along / out)
+ */
+export function alongTargets(line, items, side, gap, spread) {
+	const { c, d, n } = line;
+	const along = items.map((it) => (it.c[0] - c[0]) * d[0] + (it.c[1] - c[1]) * d[1]);
+	const order = items.map((_, i) => i).sort((p, q) => along[p] - along[q] || p - q);
+	const count = items.length;
+	/** @type {number[]} */
+	const ts = new Array(count);
+	order.forEach((idx, k) => {
+		if (spread === 'keep') ts[idx] = along[idx];
+		else if (typeof spread === 'number') ts[idx] = (k - (count - 1) / 2) * spread;
+		else ts[idx] = -line.half + (2 * line.half * (k + 0.5)) / count;
+	});
+	const us = items.map((it) => (side ? side * (line.face + gap + it.ext) : 0));
+	const targets = items.map((_, i) => [c[0] + d[0] * ts[i] + n[0] * us[i], c[1] + d[1] * ts[i] + n[1] * us[i]]);
+	return { targets, ts, us };
+}
+
+/**
+ * Which side of a line a point stands on: +1 front, -1 back (0 on it).
+ * @param {{c: number[], n: number[]}} line @param {number[]} p [x, z]
+ */
+export function sideOf(line, p) {
+	const s = (p[0] - line.c[0]) * line.n[0] + (p[1] - line.c[1]) * line.n[1];
+	return Math.abs(s) < 1e-9 ? 0 : Math.sign(s);
+}

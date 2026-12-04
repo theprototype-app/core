@@ -322,7 +322,7 @@ describe('141.17 follow-up: HISTORY_BYTES counts material and presence entries',
 		expect(next).not.toContain(first);
 		expect(next.at(-2)).toBe(last);
 		expect(next.at(-1).after.value).toBe('MeshToonMaterial');
-	});
+	}, 20000); // 50 textured snapshots: 1.8-3 s on the Deck, 3.4-5.3 s on CI runners (red at the default 5 s on main, 1.91.0)
 
 	it('over the budget the OLDEST material steps are evicted, never the newest', () => {
 		const mesh = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), textured(256));

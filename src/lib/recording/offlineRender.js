@@ -368,6 +368,6 @@ export function cancelExport() {
 export function exportDebug() {
 	const s = session;
 	return s
-		? { phase: s.phase, frame: s.i, frames: s.plan.frames, path: s.plan.path, size: s.plan.size, pending: s.sink.pending(), alpha: s.plan.alpha, posed: s.posed }
+		? { phase: s.phase, frame: s.i, frames: s.plan.frames, path: s.plan.path, size: s.plan.size, pending: s.sink.pending(), alpha: s.plan.alpha, posed: s.posed, drawn: rendererFrame(), settle: s.settle, visible: typeof document === 'undefined' ? null : document.visibilityState }
 		: null;
 }

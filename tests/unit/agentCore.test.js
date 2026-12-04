@@ -291,6 +291,34 @@ describe('waitForEdit()', () => {
 		await agent.exec('create_objects', { objects: [1] });
 		expect(await wait).toEqual({ changed: false, timedOut: true });
 	});
+	it("110-defects (9): a change landing just after the agent's own exec that names nobody is not an answer; a person's is", async () => {
+		/** @type {any[]} */
+		let changes = [];
+		const app = fakeApp({ changesSince: () => changes });
+		const { agent } = createAgentCore(app.deps);
+		await agent.exec('create_objects', { objects: [1] });
+		await tick();
+		const wait = agent.waitForEdit(400);
+		await tick();
+		app.poke(); // the agent's own edit, landing late (a store poke, an echo)
+		await new Promise((r) => setTimeout(r, 60));
+		changes = [{ by: 'Ann', what: 'moved', at: Date.now() }];
+		app.poke(); // a person's edit
+		const res = await wait;
+		expect(res).toMatchObject({ changed: true, by: 'Ann', what: 'moved' });
+		expect(app.subs.size).toBe(0);
+	});
+	it('110-defects (9): with nobody else editing, the wait after its own exec times out', async () => {
+		const app = fakeApp({ changesSince: () => [] });
+		const { agent } = createAgentCore(app.deps);
+		await agent.exec('create_objects', { objects: [1] });
+		await tick();
+		const wait = agent.waitForEdit(150);
+		await tick();
+		app.poke();
+		expect(await wait).toEqual({ changed: false, timedOut: true });
+		expect(app.subs.size).toBe(0);
+	});
 });
 
 describe('screenshot() / leave()', () => {

@@ -9,6 +9,9 @@ export const underlayGizmo = writable(/** @type {string | null} */ (null));
 /** the two-point calibration in progress: the row and the points picked so far (root frame). LOCAL. */
 export const underlayCalibrate = writable(/** @type {{id: string, points: number[][]} | null} */ (null));
 
+/** 110 row 3: TRACE in progress: the row, "leave out thin lines", and busy while the app follows the edge. LOCAL. */
+export const underlayTrace = writable(/** @type {{id: string, thin: boolean, busy: boolean} | null} */ (null));
+
 /** @type {any} */
 let loaded = null;
 /** underlayGizmo.js once it has loaded, else null @returns {typeof import('./underlayGizmo.js') | null} */

@@ -6,6 +6,62 @@
      rendering, so maintainer notes stay out of the user-facing window. No emoji from
      1.64 on (owner rule: no emoji in the UI); the app strips them from older entries. -->
 
+## 1.92.0 — AI hands and eyes
+
+### Connected AI: modelling with you
+- Edit a mesh in words: the connected AI can work on edges (bevel, dissolve, slide, extrude, subdivide, fill, delete), pick by words (loop, ring, border, grow, shrink, invert, linked, island, a box in metres, "like this one"), scale, turn or shift a pick about its centre or a pivot, push it along its normals, and cut loops around an axis of the object. <!-- #783 -->
+- In your own Edit Mesh: the AI can open Edit Mesh on an object in your tab, switch to vertices, edges or faces, light what it is about to change, then change it while you watch. It can start from what you picked. Closing presses Done (one undo step). It does not do this while you play, wear a headset, drag, or edit another object in Edit Mesh. <!-- #788 -->
+- Soft moves and edits you can watch: the AI's mesh moves can pull the surrounding surface along, and an edit can play slowly in your view. A small bar has Pause, Slower, Faster, Step and Skip. The mesh already has its end shape for saving, peers and undo (one step); only the drawing plays. <!-- #820 -->
+- Named parts: the faces tab of Edit Mesh has a Parts list. Save the picked faces under a name, then select, rename, add or remove faces, or forget the part. A face can be in several parts. Faces made by an extrude, inset, bevel, loop cut or subdivide join the part they grew from, and undo brings a part back. Parts are saved, exported and seen by peers. The AI can name parts, suggest them and edit by part ("make the nose longer"). <!-- #787 -->
+
+### Edit Mesh and the gizmo
+- Shear: lean the selection along an axis of the gizmo's frame (World or Local), for faces, edges and vertices. One undo step; peers see it. The connected AI can shear too. <!-- #830 -->
+- Puck gizmo: one compact pill instead of the row of chips; tap it for the axis chips. Settings > Controls > Gizmo has "Show axis and orientation chips" (Off, Compact, Always open). World and Local are also in the menu of the Move, Rotate and Resize buttons. <!-- #829 -->
+- With an axis lock, the puck's lift arrow and ring follow the lock, handles it rules out are dimmed and do nothing, and the drag readout says what really happens. <!-- #829 -->
+- Hold the gizmo's centre for half a second for the gizmo menu: chips, orientation, lock, gizmo style, handle size, snap, reset rotation and reset scale. The orientation pill's menu ends with "Gizmo menu...". <!-- #829 -->
+
+### Reference images
+- Trace: in the Reference images window press Trace and click inside a shape on the picture. The app follows its edge, holes included, and makes a flat shape on it. "Leave out thin lines" skips door swings and dimension lines; Esc cancels. Works on flat art and plans; photos need drawing by hand or by the AI. The connected AI can trace the same way. <!-- #799 follow-up -->
+- The connected AI can see your reference images. It reads where each one lies and how big it is; to look at the picture itself it asks first, once for each image and each AI app (Yes / Always for my references / No). A reference another person shares is theirs to allow, on their own screen. <!-- #792 -->
+- The AI can draw on a reference: its outline, holes included, lands on the picture at the right size, flat or as a slab, and it can lay its trace over the picture to check it. It can turn a side view into a lathed object at its real size, snap the points it placed onto the picture's edges, and add a picture from your Library as a reference (never from a web address). <!-- #792, #799 -->
+- The AI can place, size, calibrate and level your own references. It cannot change another person's, and it cannot unlock one you locked. <!-- #792 -->
+- Settings > Privacy lists which AI apps may see your reference images, with Revoke and Revoke all. <!-- #799 -->
+
+### The AI checks its work
+- Every edit by a connected AI now answers what changed (what moved from where to where, size before and after, counts), so it checks in numbers and takes a picture when the look matters. It can ask how two things stand (on, in front of, overlapping, by how much; is a row straight and evenly spaced), measure between points, read what a mesh is made of, and leave a measurement in the scene. Its pictures can be wireframe, without perspective, with sizes drawn on, with the selection outlined, or of one object alone. <!-- #781 -->
+- It can ask what is around an object (each thing with its gap), see its own last edit as before-and-after boxes, read a view as a list of what is in it without taking a picture, and read a big mesh a page at a time. A second look at the scene can answer only what changed since the last one. <!-- #819, #833 -->
+- Scene check: the AI can look over the whole scene and list what looks wrong, worst first: floating, sunk into the floor, intersecting, or the wrong size. Each finding has its own fix, and one fix repairs them all in one undo step. Cameras, lights, text and measurements are left out; a group counts as one thing. <!-- #786 -->
+
+### Arrange, animate, present
+- The AI lines objects up along a wall or any line (side, gap, even spacing, drop to the ground), adds walls, doors, windows and stairs by name, makes live arrays, and takes rotations in degrees. <!-- #806 -->
+- Animation style sheets: a small sheet of timing, wind-up, overshoot, settle, squash and arc that every move between two keys plays in, on one object or a whole sequence. Save one as a .json in the Library and pick it in the Style row of the Timeline or the Animation window; None takes it off. The AI can write a sheet, read the style of an animation you made and put it on something else. <!-- #801 -->
+- Shot lists: the AI can write a story as beats (where, what happens, the camera in words, who does what, a caption, a sound) and turn it into a sequence in one step: a story camera, a shot per beat, the moves and the captions. Anything it cannot find gets a labelled stand-in, so the story still plays. <!-- #801 -->
+- Tours: the AI can rank viewpoints of a scene without taking pictures, build a guided tour (stops with captions) as a sequence and play it on your screen with stops and pause. It can film a sequence to a video file in your Library; in your tab it asks first. <!-- #805 -->
+- A caption on the Timeline no longer needs a sound. Without one it is a title everyone watching sees. <!-- #801, #805 -->
+
+### This device's preferences
+- A connected AI app (and the Assistant) can change this device's preferences when you ask: quality, controls (trackpad, pen, gamepad, node editor mouse), gizmo style and handle size, and a few layout rows. It asks once per app (Always / This time / No), every change shows on your screen and can be put back, and Settings > Privacy has a switch and Revoke for it. <!-- #818 -->
+- Changed: an AI asking to change this device's quality now gets that same question once per app, instead of an Allow / Keep card every time. Privacy, safety, sign-in, account, AI keys, connection and sharing settings stay out of an AI's reach: they are refused by name, with no question. <!-- #818 -->
+
+### Fixes
+- Edit Mesh: Bevel on a run of connected edges (the top of a box, the rim of a cylinder) now bevels all of them with mitred corners, not every other one. Loop cut closes around the ring, and says so when it cannot. Delete on edges removes whole faces instead of half of each; Dissolve merges whole faces and says why when it cannot. <!-- #791 -->
+- Tapping the puck's disc no longer shows a second gizmo over the puck. <!-- #829 -->
+- "A new version is ready – Reload" now stays until you press Reload or close it, and a part of the old version that is gone no longer shows "Something went wrong". <!-- #833 -->
+- Thumbnails (of a scene or a room) and AI screenshots taken while an edit plays show the finished shape. <!-- #833 -->
+- On touch, the buttons of question cards (a reference picture, a lock, a photo) are 44 px. An answer to a reference picture question now reaches the AI in time on a slow device. <!-- #833 -->
+- Connected AI: a closed flat outline is filled with no stroke unless asked, and the AI can set a flat shape's fill and stroke; two flat shapes combined stay flat shapes; it can wire nodes that already exist; a camera told to look at something faces it; a shape check with nothing named checks the whole scene; it can make a mesh's shading smooth or flat; a rotation in radians that looks like degrees is pointed out. <!-- #811 -->
+
+### For AI agents and developers
+- Connected apps: the connector's tool listing budget is now 116,000 bytes (set once for 1.92). <!-- #833 -->
+- Connected apps: no new tool names; new fields on existing tools. edit_mesh: edges mode, select words, transform, loop_cut around / through, session and select.picked, falloff and play, named parts (name, rename, forget, parts: "suggest", select.part), shear and shading. probe: relate and measure. screenshot: shading, projection, dims, selection, only, compare: "undo", words, suggest, reference. check_shapes: rank, with fix per finding and fixAll. list_scene: near, references, since. <!-- #781, #783, #786, #787, #788, #792, #805, #811, #819, #820, #830, #833 -->
+- Connected apps: create_objects gains measurement and architecture kinds; align_objects along / side / gap / spread / drop; duplicate array; rotationDeg; key_object and create_sequence / edit_sequence style and shots; create_sequence tour; show_timeline stop and pause; take_photo video; show action preference; create_vector kind trace (connector: create_shape from_image); create_lathe and extrude_shape on a reference; assets action reference. <!-- #799, #801, #805, #806, #818 -->
+- Changed answer: an edit_mesh preview's faces and vertices are now objects (count, summary, items, from / limit) instead of arrays; truncated is gone. ui_state answers the mesh open in Edit Mesh and the person's own pick. <!-- #783, #819 -->
+- Local agent (agent package): status shows each person's selection (up to 20) and last ping, so "this" and "these five" resolve. In a room set to "Lock while selected", a person's selection is their lock: the agent can see it but not edit it until they let go. <!-- #808 -->
+
+### Compatibility
+- **Scene files**: additive. Named parts are stored on the mesh; a style sheet is stored on a clip or a sequence beside the keys as written, so an older build plays the same motion. <!-- #787, #801 -->
+- **Sessions**: a peer on 1.91 or older ignores named parts; if it edits that mesh, the parts on your copy are marked lost (the mesh summary says so). Peers see a played edit's end shape at once. <!-- #787, #820 -->
+
 ## 1.91.0 — Bones and fixes
 
 ### Bones and animation

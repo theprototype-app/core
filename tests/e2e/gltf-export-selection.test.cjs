@@ -22,8 +22,8 @@ h.run(async () => {
 		window.__tp.test.v1.selectedObjects.set([]);
 		window.__tp.test.v1.fileHandler.save('gltf');
 	});
-	await A.page.waitForTimeout(400);
-	// 41 G16: the question is a modal now (it blocks the export), not a toast
+	// 41 G16: the question is a modal now (it blocks the export), not a toast; 1.92 test-health: the modal is LAZY, wait for it
+	await A.page.waitForSelector('dialog[open] #confirm-dialog-cancel', { timeout: 5000 }).catch(() => {});
 	const asked = await A.page.evaluate(() => document.querySelector('dialog[open]')?.textContent ?? '');
 	h.check(/Nothing selected/.test(asked) && /Export all/.test(asked), 'no selection -> a modal asks (no silent whole-scene export)');
 	await A.page.locator('#confirm-dialog-cancel').click();

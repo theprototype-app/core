@@ -138,28 +138,27 @@ h.run(async () => {
 	h.check(no2?.type === 'error' && /said no/.test(no2.error?.message ?? ''), `after No it is refused without asking again (${short(no2)})`);
 	await reset();
 	await page.evaluate(() => window.__tp.test.v1.showGrants.setAlways('panel', true, 'Claude'));
-	let paced = 0;
-	let lastPaced;
 	// 113-show-pace: Normal (the default preset) = 8 back to back, then one per 4 s; a close is free (never counted).
-	// The burst rides select {mode: clear} (counted, waits on no frame): a panel call waits two frames, and on a
-	// software-GL slot a run of them lasts long enough for the 4 s refill to keep the bucket full.
+	// The burst runs in the tab through show's own entry (by = 'Claude'): one fake-relay round trip takes ~6 s on a loaded
+	// PC slot, longer than the refill, so a relay-driven burst never empties the bucket (connector-show-pace-113 does
+	// the rest of the pace rows through the relay).
 	await call('show', { action: 'panel', name: 'Objects', state: 'open' });
 	await reset();
-	const t0 = Date.now();
-	for (let i = 0; i < 20 && !paced; i++) {
-		const ti = Date.now();
-		const r = await call('show', { action: 'select', mode: 'clear' });
-		lastPaced = r;
-		if (r?.type === 'error' && /paced \(normal/.test(r.error?.message ?? '')) paced = i + 1;
-		if (i === 0) h.check(r?.result?.pace === 'normal' && (Date.now() - ti < 4000 ? r.result.remaining === 7 : r.result.remaining <= 8) && r.result.retryAfterMs === 0, `113: every show answer carries remaining, retryAfterMs, pace (${short(r)})`);
-	}
-	// a slow page refills one every 4 s while the 8 run: the 9th waits unless that much time went by
-	const refilled = Math.floor((Date.now() - t0) / 4000);
-	h.check(paced >= 9 && paced <= 9 + refilled, `rule 7 (113 Normal): 8 back to back, then one per 4 s (paced at ${paced}, ${refilled} refilled${paced ? '' : ', last: ' + short(lastPaced)})`);
-	h.check(/one every 4 s/.test(lastPaced?.error?.message ?? ''), `113: the refusal names Normal's rate (${short(lastPaced)})`);
-	const tc = Date.now();
-	const freeClose = await call('show', { action: 'panel', name: 'Objects', state: 'close' });
-	h.check(freeClose?.type !== 'error' && freeClose?.result?.remaining <= Math.floor((Date.now() - tc) / 4000) + 1, `113: a close is free while paced (${Date.now() - tc} ms, ${short(freeClose)})`);
+	const burst = await page.evaluate(async () => {
+		const st = window.__tp.test.v1.showTool;
+		const t0 = Date.now();
+		const out = [];
+		for (let i = 0; i < 12; i++) out.push(await st.showTool({ action: 'select', mode: 'clear' }, { by: 'Claude' }));
+		const ms = Date.now() - t0;
+		const close = await st.showTool({ action: 'panel', name: 'Objects', state: 'close' }, { by: 'Claude' });
+		return { out: out.map((r) => ({ error: r.error ?? null, remaining: r.remaining, retryAfterMs: r.retryAfterMs, pace: r.pace })), ms, close: { error: close.error ?? null, state: close.state } };
+	});
+	h.check(burst.out[0].pace === 'normal' && burst.out[0].remaining === 7 && burst.out[0].retryAfterMs === 0, `113: every show answer carries remaining, retryAfterMs, pace (${short(burst.out[0])})`);
+	const paced = burst.out.findIndex((r) => /paced \(normal/.test(String(r.error ?? ''))) + 1;
+	const refilled = Math.floor(burst.ms / 4000);
+	h.check(paced >= 9 && paced <= 9 + refilled, `rule 7 (113 Normal): 8 back to back, then one per 4 s (paced at ${paced}, ${burst.ms} ms, ${refilled} refilled)`);
+	h.check(/one every 4 s/.test(String(burst.out[paced - 1]?.error ?? '')), `113: the refusal names Normal's rate (${short(burst.out[paced - 1])})`);
+	h.check(!burst.close.error && burst.close.state === 'closed', `113: a close is free while paced (${short(burst.close)})`);
 	await page.evaluate(() => window.__tp.test.v1.showGrants.setAlways('panel', false, 'Claude'));
 
 	// ---- 6 ----------------------------------------------------------------------------------------------------

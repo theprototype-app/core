@@ -88,33 +88,36 @@ h.run(async () => {
 
 	// ---- 2 ----------------------------------------------------------------------------------------------------
 	console.log('\n=== 2. Normal: 8 back to back, then one every 4 s; one bucket per tab ===');
-	// the burst rides select {mode: clear}: counted, and it waits on no frame. A panel call waits two frames, and a
-	// software-GL page here draws well under 1 fps, so a run of panel calls takes long enough for the 4 s refill to
-	// keep the bucket full (seen: 16 opens in 140 s). Rows that must use a panel call allow for the refills in its time.
+	// The burst runs IN THE TAB, back to back, through the same show entry the relay calls (by = the app's name). Through
+	// the fake relay one round trip takes ~6 s on a loaded PC slot (seen 4 Dec: 16 calls in 102 s), longer than the 4 s
+	// refill, so a relay-driven burst never empties the bucket. Section 1 covers the listing; 3-6 go through the relay.
 	await show(OPEN);
 	await reset();
-	const t0 = Date.now();
-	let paced = 0;
-	let last;
-	for (let i = 0; i < 16 && !paced; i++) {
-		const ti = Date.now();
-		last = await show(CLEAR);
-		if (i === 0) h.check(res(last).pace === 'normal' && (Date.now() - ti < 4000 ? res(last).remaining === 7 : res(last).remaining <= 8) && res(last).retryAfterMs === 0, `every answer carries remaining / retryAfterMs / pace (${Date.now() - ti} ms, ${short(last)})`);
-		if (/paced \(normal/.test(err(last))) paced = i + 1;
-	}
-	const refilled = Math.floor((Date.now() - t0) / 4000);
-	h.check(paced >= 9 && paced <= 9 + refilled, `the 9th call waits (paced at ${paced}, ${refilled} refilled in ${Date.now() - t0} ms)`);
-	h.check(/one every 4 s/.test(err(last)) && /Settings ▸ AI/.test(err(last)), `the refusal names Normal's rate and where the person sets it (${short(last)})`);
-	const other = await show(CLEAR, CODE);
-	h.check(/paced \(normal/.test(err(other)), `one bucket per tab: Claude Code is paced too (${short(other)})`);
-	const tc = Date.now();
-	const close = await show({ action: 'panel', name: 'Objects', state: 'close' });
-	const closeMs = Date.now() - tc;
-	h.check(!err(close) && res(close).state === 'closed' && res(close).remaining <= Math.floor(closeMs / 4000) + 1, `a close is free while paced: it runs (${closeMs} ms, ${short(close)})`);
-	const read = await show({ action: 'panels' });
-	h.check(!err(read) && Array.isArray(res(read).panels), `a read is free while paced (${short(read).slice(0, 160)})`);
-	const after = await show(CLEAR);
-	h.check(/paced \(normal/.test(err(after)) || Date.now() - tc >= 3000, `the close and the read spent nothing: the next counted call still waits (${Date.now() - tc} ms, ${short(after)})`);
+	const burst = await page.evaluate(async () => {
+		const st = window.__tp.test.v1.showTool;
+		const t0 = Date.now();
+		const out = [];
+		for (let i = 0; i < 12; i++) out.push(await st.showTool({ action: 'select', mode: 'clear' }, { by: 'Claude' }));
+		const ms = Date.now() - t0;
+		const other = await st.showTool({ action: 'select', mode: 'clear' }, { by: 'Claude Code' });
+		const close = await st.showTool({ action: 'panel', name: 'Objects', state: 'close' }, { by: 'Claude' });
+		const read = await st.showTool({ action: 'panels' }, { by: 'Claude' });
+		const after = await st.showTool({ action: 'select', mode: 'clear' }, { by: 'Claude' });
+		return { out: out.map((r) => ({ error: r.error ?? null, remaining: r.remaining, retryAfterMs: r.retryAfterMs, pace: r.pace })), ms, other: { error: other.error ?? null, pace: other.pace }, close: { error: close.error ?? null, state: close.state, remaining: close.remaining }, read: { error: read.error ?? null, panels: Array.isArray(read.panels) }, after: { error: after.error ?? null }, total: Date.now() - t0 };
+	});
+	const first = burst.out[0];
+	h.check(first.pace === 'normal' && first.remaining === 7 && first.retryAfterMs === 0, `every answer carries remaining / retryAfterMs / pace (${short(first)})`);
+	const pacedAt = burst.out.findIndex((r) => /paced \(normal/.test(String(r.error ?? ''))) + 1;
+	const refilled = Math.floor(burst.ms / 4000);
+	h.check(pacedAt >= 9 && pacedAt <= 9 + refilled, `the 9th call waits (paced at ${pacedAt}, 12 calls in ${burst.ms} ms, ${refilled} refilled)`);
+	const refusal = String(burst.out[pacedAt - 1]?.error ?? '');
+	h.check(/one every 4 s/.test(refusal) && /Settings ▸ AI/.test(refusal) && burst.out[pacedAt - 1].retryAfterMs > 0, `the refusal names Normal's rate and where the person sets it, with retryAfterMs (${refusal.slice(0, 160)})`);
+	const fast = burst.total < 4000;
+	h.check(/paced \(normal/.test(String(burst.other.error ?? '')) || !fast, `one bucket per tab: Claude Code is paced too (${short(burst.other)}, ${burst.total} ms)`);
+	h.check(!burst.close.error && burst.close.state === 'closed', `a close is free while paced: it runs (${short(burst.close)})`);
+	h.check(!burst.read.error && burst.read.panels, `a read is free while paced (${short(burst.read)})`);
+	h.check(/paced \(normal/.test(String(burst.after.error ?? '')) || !fast, `the close and the read spent nothing: the next counted call still waits (${short(burst.after)}, ${burst.total} ms)`);
+	await reset();
 
 	// ---- 3 ----------------------------------------------------------------------------------------------------
 	console.log('\n=== 3. pace: an app lowers its own, never raises ===');

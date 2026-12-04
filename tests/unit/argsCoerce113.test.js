@@ -11,7 +11,7 @@ const listScene = { type: 'object', properties: { brief: { type: 'boolean' }, li
 
 describe('113 coercion: the owner\'s two calls', () => {
 	it('files read {from: "20"} runs as from: 20, and says so', () => {
-		const r = validateArgs(filesSchema, { action: 'read', path: 'Notes/agent-chat.md', from: '20' });
+		const r = /** @type {any} */ (validateArgs(filesSchema, { action: 'read', path: 'Notes/agent-chat.md', from: '20' }));
 		expect(r.ok).toBe(true);
 		expect(r.args).toEqual({ action: 'read', path: 'Notes/agent-chat.md', from: 20 });
 		expect(r.coerced).toEqual(['from: "20" -> 20']);

@@ -96,7 +96,8 @@ export const BRIDGE_SCHEMAS = /** @type {Record<string, any>} */ ({
 		type: 'object',
 		properties: {
 			timeout_ms: { type: 'number', description: 'default 30000, at most 120000' },
-			since: { type: 'number', description: 'a time (ms, an answer\'s `at`): answers at once with who changed what since then, else waits' }
+			since: { type: 'number', description: 'a time (ms, an answer\'s `at`): answers at once with who changed what since then, else waits' },
+			path: { type: 'string', description: 'a Library file instead of the scene: wakes when it changes (answers path, version, by)' }
 		}
 	}
 });
@@ -216,6 +217,7 @@ export function scrubErrorText(text, others = []) {
  *   encodeShot: (dataUrl: string) => Promise<{image: {mimeType: string, data: string}, width: number, height: number} | null>,
  *   joinSession?: (args: any, ctx: {onCancel: (fn: () => void) => void, connection: string | null}) => Promise<any>,
  *   whereAreUsers?: (args?: any) => any,
+ *   waitForFile?: (path: string, ms: number, onStop: (stop: () => void) => void) => Promise<any>,
  *   toolCode?: Record<string, () => Promise<any>>,
  *   you?: () => {peerId: string|null, name: string, role: 'host'|'guest'|'editor'|'viewer', inVR: boolean},
  *   lastJoinResult?: () => any,
@@ -435,6 +437,23 @@ export function createDispatcher(deps) {
 	/** @param {string} id @param {any} args @param {string | null} connection the call's own app (its grant id) */
 	function waitForEdit(id, args, connection) {
 		const ms = Math.max(0, Math.min(MAX_WAIT_MS, Number(args.timeout_ms) || 30000));
+		// 113 row 4: a Library file instead of the scene (the files tool's own chunk watches it)
+		if (typeof args.path === 'string' && args.path.trim())
+			return new Promise((resolve) => {
+				/** @type {() => void} */
+				let stop = () => {};
+				const call = inFlight.get(id);
+				if (call)
+					call.wake = () => {
+						stop();
+						resolve(fail('cancelled', 'cancelled'));
+					};
+				const watch = deps.waitForFile ?? ((/** @type {string} */ p, /** @type {number} */ m, /** @type {any} */ s) => import('../ai/filesTool.js').then((f) => f.waitForFileEdit(p, m, s)));
+				watch(args.path, ms, (/** @type {() => void} */ fn) => (stop = fn)).then(
+					(/** @type {any} */ r) => resolve(isError(r) ? fail('failed', String(r.error)) : { result: r }),
+					(/** @type {any} */ e) => resolve(fail('failed', e instanceof Error ? e.message : String(e)))
+				);
+			});
 		return new Promise((resolve) => {
 			const call = inFlight.get(id);
 			if (call) call.wake = () => resolve(fail('cancelled', 'cancelled'));

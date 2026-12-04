@@ -155,7 +155,9 @@ export function bridgeTools(engine = 'browser') {
 					type: 'object',
 					properties: {
 						timeout_ms: { type: 'number', description: 'default 30000, at most 120000' },
-						since: { type: 'number', description: "a time (ms, an answer's `at`): answers at once with who changed what since then, else waits" }
+						since: { type: 'number', description: "a time (ms, an answer's `at`): answers at once with who changed what since then, else waits" },
+						// 113 row 4: answered by a person's tab (the connector); an agent page has no Library of theirs
+						path: { type: 'string', description: 'a Library file instead of the scene: wakes when it changes (answers path, version, by)' }
 					}
 				}
 			}

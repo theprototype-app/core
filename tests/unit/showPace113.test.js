@@ -6,11 +6,13 @@ import { PREFS } from '../../src/lib/ai/prefsCore.js';
 // the batch rule and the person-only Settings ▸ AI rows. The numbers are the PROPOSAL in roadmap 113 Q1: one table.
 
 describe('113 row 1: the presets live in ONE table', () => {
-	it('Calm = 6 a minute and no burst, Normal (default) = burst 8 + 1 per 10 s, Tour = burst 8 + 1 per s', () => {
+	it('Calm = 6 a minute and no burst, Normal (default) = burst 8 + 1 per 4 s (owner, 4 Dec: 15 a minute), Tour = burst 8 + 1 per s', () => {
 		expect(PACE_ORDER).toEqual(['calm', 'normal', 'tour']);
 		expect(DEFAULT_PACE).toBe('normal');
 		expect(PACES.calm).toMatchObject({ burst: 1, refillMs: 10_000, cameraGapMs: 2000 });
-		expect(PACES.normal).toMatchObject({ burst: 8, refillMs: 10_000, cameraGapMs: 2000 });
+		expect(PACES.normal).toMatchObject({ burst: 8, refillMs: 4000, cameraGapMs: 2000 });
+		expect(60_000 / PACES.normal.refillMs).toBe(15);
+		expect(60_000 / PACES.calm.refillMs).toBe(6);
 		expect(PACES.tour).toMatchObject({ burst: 8, refillMs: 1000, cameraGapMs: 1000 });
 		expect(Object.isFrozen(PACES) && Object.isFrozen(PACES.normal)).toBe(true);
 	});
@@ -25,18 +27,18 @@ describe('113 row 1: the token bucket', () => {
 		let t = 1_000_000;
 		return { now: () => t, add: (/** @type {number} */ ms) => (t += ms) };
 	};
-	it('Normal: 8 back to back, the 9th waits 10 s, one more every 10 s', () => {
+	it('Normal: 8 back to back, the 9th waits 4 s, one more every 4 s', () => {
 		const c = clock();
 		const b = createPaceBucket(() => 'normal', c.now);
 		expect(b.status()).toEqual({ remaining: 8, retryAfterMs: 0, pace: 'normal' });
 		for (let i = 0; i < 8; i++) expect(b.take()).toBe(0);
 		expect(b.status().remaining).toBe(0);
-		expect(b.take()).toBe(10_000);
-		c.add(4000);
-		expect(b.status().retryAfterMs).toBe(6000);
-		c.add(6000);
+		expect(b.take()).toBe(4000);
+		c.add(1500);
+		expect(b.status().retryAfterMs).toBe(2500);
+		c.add(2500);
 		expect(b.take()).toBe(0);
-		expect(b.take()).toBe(10_000);
+		expect(b.take()).toBe(4000);
 	});
 	it('Calm: one, then one per 10 s (6 a minute, no burst)', () => {
 		const c = clock();

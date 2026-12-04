@@ -23,12 +23,12 @@ export const CAMERA_GAP_MS = 2000;
 export const FLY_MS = 600;
 
 // ---------------------------------------------------------------- 113-show-pace: the pace, ONE table
-// The numbers are the PROPOSAL in roadmap 113 Q1: the owner's answer is a change to this table only.
+// The owner's numbers (113 Q1 approved 4 Dec; Normal's refill changed to 4 s = 15 a minute, owner 4 Dec): change only here.
 // burst = actions back to back, refillMs = one more every that long, cameraGapMs = one camera move per that long.
 /** @type {Readonly<Record<'calm' | 'normal' | 'tour', Readonly<{burst: number, refillMs: number, cameraGapMs: number}>>>} */
 export const PACES = Object.freeze({
 	calm: Object.freeze({ burst: 1, refillMs: 10_000, cameraGapMs: CAMERA_GAP_MS }),
-	normal: Object.freeze({ burst: 8, refillMs: 10_000, cameraGapMs: CAMERA_GAP_MS }),
+	normal: Object.freeze({ burst: 8, refillMs: 4000, cameraGapMs: CAMERA_GAP_MS }),
 	tour: Object.freeze({ burst: 8, refillMs: 1000, cameraGapMs: 1000 })
 });
 /** slowest first */

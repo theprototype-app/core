@@ -48,8 +48,13 @@ async function revealAction(args, ctx) {
 	if (!args.path && !args.id) return ctx.fail('reveal: path (a Library file "Sounds/boom.ogg" or folder "Sounds/") or id');
 	const r = resolveRef({ path: args.path, id: args.id }, folders, items);
 	if (r.type === 'none') return ctx.fail(r.missing?.length ? 'no folder "' + r.missing.join('/') + '" in the Library (files {action: "list"})' : 'no file or folder "' + (r.name ?? args.path ?? args.id) + '" in the Library (files {action: "list"} shows what is there)');
-	const open = String(args.state ?? '') === 'open';
+	// 113 row 5: open: true (the words agents use) = state "open": the Explorer goes INTO the folder
+	const open = String(args.state ?? '') === 'open' || args.open === true || args.open === 'true';
 	const root = r.type === 'folder' && r.id === null;
+	/** 113 row 5: one file in the opened folder to select there (a name or a path inside it) */
+	const pick = open && r.type === 'folder' && args.select ? String(args.select).split('/').pop() : '';
+	const inside = pick ? items.find((i) => (i.folderId ?? null) === (root ? null : r.id) && String(i.name).toLowerCase() === pick.toLowerCase()) : null;
+	if (pick && !inside) return ctx.fail('no file "' + pick + '" in that folder (files {action: "list", path} shows what is there)');
 	const folder = r.type === 'folder' && !root ? folders.find((f) => f.id === r.id) : null;
 	const prevFolder = get(ex.activeFolder);
 	const wasOpen = await ensurePanel('explorer', ctx);
@@ -57,7 +62,17 @@ async function revealAction(args, ctx) {
 	let lands = /** @type {string | null} */ (null);
 	let card = /** @type {string | null} */ (null);
 	if (root) ex.activeFolder.set(null);
-	else if (r.type === 'file') {
+	if (inside) {
+		card = inside.id;
+		if (!root) {
+			lands = folder.id;
+			ex.expandExplorerTo(folder.id);
+			ex.activeFolder.set(folder.id);
+		}
+		ex.revealItem(inside.id);
+	} else if (root) {
+		/* the Library root: nothing to select */
+	} else if (r.type === 'file') {
 		lands = r.item.folderId ?? null;
 		card = r.item.id;
 		ex.expandExplorerTo(lands);
@@ -98,10 +113,19 @@ async function revealAction(args, ctx) {
 		revealed: r.type,
 		path,
 		...(open || root ? { opened: true } : { selected: seen.selected }),
+		...(inside ? { selected: seen.selected, file: inside.name } : {}),
 		inFolder: lands ? pathOfFolder(lands, folders) + '/' : '/',
+		// 113 row 5: what the person sees there now (the first 30 names), so "show me what is in it" is one call
+		...((open || root) && r.type === 'folder' ? { shows: listed(folders, items, lands) } : {}),
 		...(!seen.at ? { note: 'The Explorer is still opening: it lands there as soon as it is up (screenshot to check).' } : {}),
 		...(ctx.inVR() ? { note: 'The person is in a headset: they see it when they take it off.' } : {})
 	};
+}
+
+/** the folder's subfolders and files, by name, at most 30 @param {any[]} folders @param {any[]} items @param {string | null} at */
+function listed(folders, items, at) {
+	const names = [...folders.filter((f) => (f.parentId ?? null) === at).map((f) => f.name + '/'), ...items.filter((i) => (i.folderId ?? null) === at).map((i) => i.name)];
+	return names.length > 30 ? [...names.slice(0, 30), '… ' + (names.length - 30) + ' more'] : names;
 }
 
 // ---------------------------------------------------------------- select

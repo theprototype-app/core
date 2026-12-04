@@ -233,6 +233,19 @@ async function panelState(id) {
 	return r ? { where: r.where, visible: r.visible, front: r.front, ...(r.panes ? { panes: r.panes } : {}) } : {};
 }
 
+/** is this a phone (the bottom-sheet shell) */
+async function onPhone() {
+	const { phoneShell } = await import('../ui/phoneShell.js');
+	return !!get(phoneShell);
+}
+/** the person has a text field focused outside their assistant chat (113 row 7: their keyboard is up) */
+function editingElsewhere() {
+	if (typeof document === 'undefined') return false;
+	const el = /** @type {any} */ (document.activeElement);
+	if (!el || el.closest?.('#chat-window')) return false;
+	return !!(el.isContentEditable || el.tagName === 'TEXTAREA' || (el.tagName === 'INPUT' && /^(text|search|email|url|number|password|)$/i.test(el.type ?? '')));
+}
+
 /** why a panel that is open is still not visible, for the note @param {any} st */
 function hiddenWhy(st) {
 	if (get(isLocked) === true) return 'The person is playing (Play mode hides the editor): it shows when they press Esc.';
@@ -411,6 +424,16 @@ async function panelAction(args, by) {
 		if ('error' in r) return fail(r.error, { opened: !was, panel: label });
 		st = await panelState(id);
 	}
+	// 113 row 7 (owner, on a phone): "open" brings the panel to the front, as focus does (a phone folds an open panel away),
+	// except while the person types in another panel: then it stays behind and the answer says so
+	let behind = '';
+	if (!st.visible && (state === 'open' || state === 'focus') && (await onPhone())) {
+		if (editingElsewhere()) behind = 'The person is typing in another panel: ' + label + ' opened behind it (not brought to the front). Call focus when they are done.';
+		else {
+			await P.bringForward(p);
+			st = await panelState(id);
+		}
+	}
 	const changed = !was || !before?.front || before?.where !== st.where || !!exitedFocus;
 	if (changed)
 		push((was ? 'brought ' + label + ' forward' : 'opened ' + label), async () => {
@@ -421,7 +444,7 @@ async function panelAction(args, by) {
 	if (changed) line(by + (was ? ' brought ' + label + ' forward' : ' opened ' + label));
 	const why = st.visible ? '' : hiddenWhy(st);
 	const ro = readOnlyNote(id);
-	const notes = [ro.note, why, exitedFocus ? 'Focus mode was hiding it: the person\'s layout is back (back re-enters focus mode).' : '', inVR() ? 'The person is in a headset: panels show when they take it off.' : ''].filter(Boolean);
+	const notes = [ro.note, behind || why, exitedFocus ? 'Focus mode was hiding it: the person\'s layout is back (back re-enters focus mode).' : '', inVR() ? 'The person is in a headset: panels show when they take it off.' : ''].filter(Boolean);
 	return {
 		panel: label,
 		...sameAs,

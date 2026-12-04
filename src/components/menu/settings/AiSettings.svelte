@@ -3,7 +3,10 @@
 	import { registerSettingsKeywords } from '$lib/settingsSearch';
 	const ROW_WORDS = {
 		'add chat provider': ['provider', 'api key', 'model', 'ai', 'llm', 'claude', 'openai', 'assistant', 'prompt'],
-		'add mesh provider': ['meshy', 'comfyui', 'provider', 'mesh', 'mesh generation', 'text to 3d', 'trellis']
+		'add mesh provider': ['meshy', 'comfyui', 'provider', 'mesh', 'mesh generation', 'text to 3d', 'trellis'],
+		// 113-show-pace (row 9)
+		pace: ['ai pace', 'show', 'tour', 'calm', 'rate limit', 'guided tour', 'too slow', 'wait'],
+		'camera moves': ['camera speed', 'fly', 'flight', 'instant', 'ai camera', 'view moves']
 	};
 	for (const [row, words] of Object.entries(ROW_WORDS)) registerSettingsKeywords(row, words);
 </script>
@@ -33,6 +36,35 @@
 	import { toolsFocus } from '$lib/tools/toolStatus.js';
 	import ChatPictureSettings from './ChatPictureSettings.svelte'; // 56 C8
 	import ConnectedAppsSettings from './ConnectedAppsSettings.svelte'; // 86 B5, moved here by 89 I2
+	// 113-show-pace (row 9): how fast AI apps show you things. PERSON-ONLY rows: never an agent's (tier Never), not in
+	// prefsCore.PREFS, no grant covers them; an agent may only LOWER its own pace (show {action: "pace"})
+	import { PACE_KEY, CAMERA_SPEED_KEY, PACES, readPace, readCameraSpeed } from '$lib/ai/showCore.js';
+	import { safeStorage } from '$lib/safeStorage';
+	import { reducedMotion } from '$lib/motion';
+	/** @param {{burst: number, refillMs: number}} p */
+	const rateWords = (p) => (p.burst > 1 ? p.burst + ' in a row, then one every ' + p.refillMs / 1000 + ' s' : 'one every ' + p.refillMs / 1000 + ' s');
+	const PACE_OPTIONS = [
+		{ value: 'calm', label: 'Calm', title: rateWords(PACES.calm) },
+		{ value: 'normal', label: 'Normal', title: rateWords(PACES.normal) },
+		{ value: 'tour', label: 'Tour', title: rateWords(PACES.tour) }
+	];
+	const CAMERA_OPTIONS = [
+		{ value: 'slow', label: 'Slow', title: 'A 1 s flight' },
+		{ value: 'normal', label: 'Normal', title: 'A 0.6 s flight' },
+		{ value: 'instant', label: 'Instant', title: 'A cut, no flight' }
+	];
+	let showPace = $state(readPace(safeStorage));
+	let cameraSpeed = $state(readCameraSpeed(safeStorage));
+	/** @param {string} v */
+	const setShowPace = (v) => {
+		showPace = /** @type {any} */ (v);
+		safeStorage.setItem(PACE_KEY, v);
+	};
+	/** @param {string} v */
+	const setCameraSpeed = (v) => {
+		cameraSpeed = /** @type {any} */ (v);
+		safeStorage.setItem(CAMERA_SPEED_KEY, v);
+	};
 	import { USE_ANY_AI_DOCS_URL } from '$lib/connector/connectorLinks.js';
 	/** 89 I2: bring a card to the top of the page and move focus to its heading @param {string} id */
 	function jumpTo(id) {
@@ -508,6 +540,14 @@
 				</p>
 			</div>
 			<ToolsHub onform={openForm} only={IN_SCENE} footnote={false} />
+			<Section variant="card" label="Showing you things" badge="This device">
+				<SettingRow id="row-ai-pace" label="Pace" description={'How fast AI apps open panels, move your view and select for you: ' + rateWords(PACES[showPace]) + '. Only you change this; an AI app can only go slower. Closing things is never counted.'}>
+					<Segmented id="ai-show-pace" label="Pace" options={PACE_OPTIONS} value={showPace} onchange={setShowPace} />
+				</SettingRow>
+				<SettingRow id="row-ai-camera-moves" label="Camera moves" description={$reducedMotion ? 'Instant: your reduce-motion setting cuts every camera move.' : 'How an AI app moves your view: a flight or a cut.'}>
+					<Segmented id="ai-camera-moves" label="Camera moves" options={CAMERA_OPTIONS} value={$reducedMotion ? 'instant' : cameraSpeed} disabled={$reducedMotion} onchange={setCameraSpeed} />
+				</SettingRow>
+			</Section>
 			<ConnectedAppsSettings />
 		</div>
 		<div class="ai-card" id="ai-card-other" data-ai-card="other" data-settings-group role="group" aria-labelledby="ai-card-other-title">

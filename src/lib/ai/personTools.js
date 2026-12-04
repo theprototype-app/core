@@ -63,7 +63,9 @@ const SHOW_DESCRIPTION =
 	'The first time, the person is asked ONE question on their screen for every kind this app has not been answered yet, panel (also layout, reveal, select, flow, preview, the publish fill) / camera / code (Always / This time / Only this / No; permissions are kept per app): ' +
 	'call again with the confirmId; after No, do not ask again, tell them where to look instead. ' +
 	'Each action leaves a line with a Back button for the person. Not in a VR headset (camera moves are refused there), not while they play, drag or type; ' +
-	'6 calls a minute, one camera move per 2 s. Never opens sign-in, account, settings, consent, publishing or export, connected apps or payment (each refused by name, with its reason); Configure Scene (scene settings) is scene content and opens. ' +
+	'Paced per tab, shared by every AI app: the person sets the pace in Settings ▸ AI (Normal: 8 back to back, then one every 10 s; Calm: one every 10 s; Tour: one a second); one camera move per 2 s (1 s in Tour). ' +
+	'Never counted: close, collapse, back (your own step), panels and the other reads, pace. Every answer carries remaining, retryAfterMs and pace: check remaining and plan the tour. pace {pace: calm | normal} slows you; only the person raises it. ' +
+	'steps = up to 8 actions in ONE call and ONE Back, at most one camera move, on every device. reveal {path: "Notes/", open: true, select: "a.md"} opens the folder in their Explorer and lists what it shows. Never opens sign-in, account, settings, consent, publishing or export, connected apps or payment (each refused by name, with its reason); Configure Scene (scene settings) is scene content and opens. ' +
 	'screenshot never moves anyone (use it to look yourself); show moves the person\'s own view. show only opens and selects code: change text with files {action: "write"}, running code with edit_behaviour. ' +
 	'Opening another scene is scene, not show.';
 
@@ -119,7 +121,7 @@ export const PERSON_AI_TOOLS = [
 			parameters: {
 				type: 'object',
 				properties: {
-					action: { type: 'string', enum: ['panels', 'panel', 'layout', 'arrange', 'camera', 'code', 'reveal', 'select', 'flow', 'preview', 'publish', 'guide_marks', 'clear_guide_marks', 'back', 'view', 'preference'], description: 'what to show (panels = the list, reads only; publish = the Publish form prepared, the person presses Publish)' },
+					action: { type: 'string', enum: ['panels', 'panel', 'layout', 'arrange', 'camera', 'code', 'reveal', 'select', 'flow', 'preview', 'publish', 'guide_marks', 'clear_guide_marks', 'back', 'view', 'preference', 'steps', 'pace'], description: 'what to show (panels = the list, reads only; publish = the Publish form prepared, the person presses Publish)' },
 					name: { type: 'string', description: 'panel: a panel title from panels (Animation, UV editor, Profiler, ...) or Dock / Left sidebar / Right sidebar; layout: the layout name; view: a saved view\'s name' },
 					state: {
 						type: 'string',
@@ -142,11 +144,16 @@ export const PERSON_AI_TOOLS = [
 					uuids: { type: 'array', items: { type: 'string' }, description: 'select: the objects' },
 					mode: { type: 'string', enum: ['set', 'add', 'remove', 'clear'], description: 'select: default set' },
 					focus: { type: 'boolean', description: 'code: true = focus their editor with the caret on it (default: highlight only)' },
+					// 113-show-pace
+					steps: { type: 'array', items: { type: 'object' }, description: 'steps: up to 8 show actions, one call, one Back' },
+					pace: { type: 'string', enum: ['calm', 'normal', 'tour'], description: 'pace: go slower (only the person raises it)' },
+					open: { type: 'boolean', description: 'reveal: true = into the folder' },
 					frame: { type: 'array', items: { type: 'string' }, description: 'camera: object uuids to frame together' },
 					select: {
-						description: 'camera: true = also select the framed objects. flow: false = keep the selection. code: a range to highlight, {from: [line, col], to: [line, col]} (lines from 1, columns from 0)',
+						description: 'camera: true = also select the framed objects. flow: false = keep the selection. code: a range to highlight, {from: [line, col], to: [line, col]} (lines from 1, columns from 0). reveal open: a file in the folder',
 						anyOf: [
 							{ type: 'boolean' },
+							{ type: 'string' },
 							{ type: 'object', properties: { from: { type: 'array', items: { type: 'number' } }, to: { type: 'array', items: { type: 'number' } } }, required: ['from'] }
 						]
 					},

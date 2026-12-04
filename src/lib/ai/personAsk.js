@@ -208,7 +208,8 @@ export function openPersonQuestions(owner) {
 	const me = ownerOf(owner);
 	return [...asks.values()]
 		.filter((a) => a.owner === me && statusOf(a) === 'pending')
-		.map((a) => ({ confirmId: a.id, tool: a.tool, summary: a.summary, waitingFor: 'the person', askedSecondsAgo: Math.round((now - a.at) / 1000) }));
+		// 1.92.1 (4): this card has a life of its own (ASK_TTL_MS, then it is withdrawn): the answer says how much is left
+		.map((a) => ({ confirmId: a.id, tool: a.tool, summary: a.summary, waitingFor: 'the person', askedSecondsAgo: Math.round((now - a.at) / 1000), expiresInSeconds: Math.max(0, Math.round((a.at + ASK_TTL_MS - now) / 1000)) }));
 }
 
 /** the suites' view */

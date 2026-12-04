@@ -11,7 +11,7 @@
 //   agentconfirmans  host/admin -> asker   {id, allow, error?}   the first answer from someone asked wins
 
 import { get } from 'svelte/store';
-import { peers, userdata, showToast } from '../../stores/appStore.js';
+import { peers, userdata, showToast, notificationActions } from '../../stores/appStore.js';
 import { rolesInfo } from '$lib/cloudHooks';
 import { sessionHost } from '$lib/connectionState';
 import { isAgentPeer } from '$lib/inviteStore';
@@ -35,7 +35,7 @@ const QUICK_ANSWER_MS = 3000;
 const namedApp = (who) => !/^(an )?ai app$/i.test(String(who).trim());
 
 /**
- * @typedef {{id: string, tool: string, summary: string, status: 'pending'|'allowed'|'denied'|'expired'|'applied',
+ * @typedef {{id: string, tool: string, summary: string, status: 'pending'|'allowed'|'denied'|'expired'|'dismissed'|'applied', entry?: string,
  *   reason?: string, targets: Set<string>, apply: () => Promise<any> | any, result?: any, at: number, waiters: (() => void)[],
  *   key?: string, grant?: string, remote?: boolean, owner: string, about?: string, note?: string}} Ask `about` (110): the one
  *   thing an owner question is about (peer + reference), so its confirmId answers nothing else; `note`: its own pending words. `owner`: the identity of the call that asked (a
@@ -93,9 +93,21 @@ function nameOf(peerId) {
 
 /** the row's status, after expiry @param {Ask} ask */
 function statusOf(ask) {
-	if (ask.status === 'pending' && Date.now() - ask.at > CONFIRM_TTL_MS) settle(ask, 'expired');
+	if (ask.status !== 'pending') return ask.status;
+	// 1.92.1 (4): a question asked in THIS tab waits for the person: its buttons stay in the notification history until
+	// one is pressed, so it is open until then, or until the history is cleared without a press (dismissed). It used to
+	// expire after CONFIRM_TTL_MS while its card could still be answered, and a late Allow did nothing
+	if (ask.entry) {
+		if (!(ask.entry in get(notificationActions))) settle(ask, 'dismissed');
+		return ask.status;
+	}
+	if (Date.now() - ask.at > CONFIRM_TTL_MS) settle(ask, 'expired');
 	return ask.status;
 }
+
+/** 1.92.1 (4): seconds left before a question with a life of its own (a host's or a reference owner's answer)
+ * expires; undefined = it waits until answered or dismissed @param {Ask} ask @param {number} now */
+const expiresIn = (ask, now) => (ask.entry ? undefined : Math.max(0, Math.round((ask.at + CONFIRM_TTL_MS - now) / 1000)));
 
 /** @param {Ask} ask @param {Ask['status']} status @param {string} [reason] */
 function settle(ask, status, reason) {
@@ -167,14 +179,17 @@ function openAskFor(key, owner) {
 /**
  * 107b G1: the questions this tab has open for the caller's own calls (status lists them, so a lost confirmId is found
  * again); another owner's are never listed @param {string} [owner] the asking call's own identity
- * @returns {{confirmId: string, tool: string, summary: string, waitingFor: string, askedSecondsAgo: number}[]}
+ * @returns {{confirmId: string, tool: string, summary: string, waitingFor: string, askedSecondsAgo: number, expiresInSeconds?: number}[]}
  */
 export function openQuestions(owner) {
 	const now = Date.now();
 	const me = ownerOf(owner);
 	return [...asks.values()]
 		.filter((a) => a.owner === me && statusOf(a) === 'pending')
-		.map((a) => ({ confirmId: a.id, tool: a.tool, summary: a.summary, waitingFor: a.id.startsWith('r') ? 'the person who holds the reference image' : a.remote ? 'the host' : 'the person', askedSecondsAgo: Math.round((now - a.at) / 1000) }));
+		.map((a) => {
+			const left = expiresIn(a, now);
+			return { confirmId: a.id, tool: a.tool, summary: a.summary, waitingFor: a.id.startsWith('r') ? 'the person who holds the reference image' : a.remote ? 'the host' : 'the person', askedSecondsAgo: Math.round((now - a.at) / 1000), ...(left !== undefined ? { expiresInSeconds: left } : {}) };
+		});
 }
 
 /** @param {Ask} ask @param {number} seconds */
@@ -192,7 +207,7 @@ function waitFor(ask, seconds) {
 /** a prompt in THIS tab @param {string} text @param {(allow: boolean) => void} answer @param {string} [no] the refusing button
  * @param {{label: string, action: () => void}[]} [more] buttons between Allow and the refusing one (107b G1) */
 function promptHere(text, answer, no = 'Deny', more = []) {
-	showToast(
+	return showToast(
 		text,
 		[
 			{ label: 'Allow', action: () => answer(true) },
@@ -224,6 +239,7 @@ export async function gateScenewide(tool, args, change, caller) {
 		if (status === 'pending') return pendingResult(ask);
 		if (status === 'denied') return { error: (ask.id.startsWith('d') ? 'the person said no' : ask.id.startsWith('r') ? 'the person who holds it did not allow it' : 'the host said no') + (ask.reason ? ': ' + ask.reason : '') + (ask.id.startsWith('r') ? ' — no picture was sent' : ' — nothing changed'), status: 'denied', denied: true };
 		if (status === 'expired') return { error: 'nobody answered in time — nothing changed; call again without confirmId to ask again', status: 'expired', expired: true };
+		if (status === 'dismissed') return { error: 'the person dismissed the question without answering — nothing changed; call again without confirmId to ask again', status: 'dismissed', dismissed: true };
 		if (status === 'applied') return withStatus(ask.result, { alreadyApplied: true });
 		ask.status = 'applied';
 		ask.result = await ask.apply();
@@ -268,7 +284,9 @@ export async function gateScenewide(tool, args, change, caller) {
 					...(namedApp(who) ? [{ label: 'Always', action: () => { grants.setAlways(kind, true, who); ask.grant = 'always'; settle(ask, 'allowed'); } }] : [])
 				]
 			: [];
-		promptHere(who + askLine(tool, ask.summary), (allow) => settle(ask, allow ? 'allowed' : 'denied'), 'Deny', more);
+		const entry = promptHere(who + askLine(tool, ask.summary), (allow) => settle(ask, allow ? 'allowed' : 'denied'), 'Deny', more);
+		// 1.92.1 (4): the history entry holding its buttons is what keeps it open (no entry = the old 10-minute life)
+		if (typeof entry === 'string' && entry) ask.entry = entry;
 		return pendingResult(ask);
 	}
 	/** @type {any} */

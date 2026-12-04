@@ -896,12 +896,12 @@ export function showLastingToast(message, actions, opts) {
  * history are unchanged. Editor hints, offers and update notes never pass it.
  * `opts.offer` = the explicit kind an agent page may answer (lib/agent/offerKinds.js); absent = a question for a person.
  * @param {{keep?: boolean, play?: boolean | string, offer?: string}=} opts
+ * @returns {string | undefined} with `keep`: the history entry that holds the buttons (1.92.1: the confirm gate watches it)
  */
 export function showToast(message, actions, opts) {
   message = keyText(message);
   if (actions?.length && opts?.keep) {
-    showLastingToast(message, actions, opts);
-    return;
+    return showLastingToast(message, actions, opts);
   }
   // mac-play-notices-3: a module's / plugin's / scene script's toast is a row that carries its source (apiToast)
   /** @type {any} */

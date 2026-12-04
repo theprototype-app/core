@@ -216,7 +216,8 @@ export function mergeMessage(list, m) {
 function putMessage(state, m) {
 	const had = state.chats[m.chatId];
 	const agent = agentOf(m);
-	if (had && had.agent && agent && !samePeer(had.agent, agent)) return state; // one chat = one agent
+	// one chat = one agent; 113: another agent may write TO it there (two agents' dialog: the answers both ways)
+	if (had && had.agent && agent && !samePeer(had.agent, agent) && !(m.to && samePeer(had.agent, m.to))) return state;
 	const chat = had ?? { id: m.chatId, agent, messages: [], at: m.at };
 	const messages = mergeMessage(chat.messages, m);
 	if (had && messages === had.messages) return state;

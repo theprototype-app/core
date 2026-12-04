@@ -168,6 +168,17 @@ describe('113 row 4: rename + task line', () => {
 		expect(s.agents.agent1.model).toBe('Claude Opus 5.5');
 	});
 
+	it('the AI window keeps an agent-to-agent dialog whole: answers both ways land in one chat (e2e agents-inbox-113)', () => {
+		let s = emptyState();
+		let t = 0;
+		const put = (/** @type {string} */ from, /** @type {any} */ d) => (s = applyAgentChat(s, from, { type: 'agentchat', from, chatId: 'c1', at: ++t, ...d }, t));
+		put('agent1', { id: 'p1', to: 'agent2', text: 'ping 1' }); // a request: the chat is agent2's
+		put('agent2', { id: 'q1', to: 'agent1', replyTo: 'p1', text: 'pong 1' });
+		put('agent1', { id: 'p2', to: 'agent2', replyTo: 'q1', text: 'ping 2' }); // agent1 answering, TO the chat's agent
+		put('agent3', { id: 'z1', to: 'host1', replyTo: 'p1', text: 'not here' }); // another agent, to someone else
+		expect(s.chats.c1.messages.map((/** @type {any} */ m) => m.text)).toEqual(['ping 1', 'pong 1', 'ping 2']);
+	});
+
 	it('the window keeps an agent\'s name, task and tools from its status; a bad name is not kept', () => {
 		let s = emptyState();
 		s = applyAgentChat(s, 'agent1', { type: 'agentchat', from: 'agent1', status: 'listening', name: 'Roofer', task: 'roof', tools: ['status', 'reply'] }, 1);

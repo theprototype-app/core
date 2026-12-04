@@ -2,7 +2,7 @@ import { describe, it, expect, vi } from 'vitest';
 import { createRelayClient, backoffMs } from '../../src/lib/connector/relayClient.js';
 import { createDispatcher, BRIDGE_SCHEMAS, CONNECTOR_SCHEMAS } from '../../src/lib/connector/dispatcher.js';
 import { PING_MS, HELLO_TIMEOUT_MS, PING_TEXT, parseFrame, CONNECTOR_BLOCKED_TOOLS } from '../../src/lib/connector/protocol.js';
-import { connectorToolGaps } from '../../tools/agent/src/catalog.js';
+import { connectorToolGaps, BRIDGE_ONLY_FIELDS } from '../../tools/agent/src/catalog.js';
 import catalogJson from '../../tools/agent/catalog.json';
 import { bridgeTools, connectorOnlyTools } from '../../tools/agent/src/mcpTools.js';
 import { parseJoinLink } from '../../src/lib/connector/joinLink.js';
@@ -431,7 +431,13 @@ describe('dispatcher', () => {
 	});
 
 	it('the bridge schemas are the 55 bridge’s own', () => {
-		for (const t of bridgeTools('browser').filter((t) => t.name !== 'connect')) expect(BRIDGE_SCHEMAS[t.name]).toEqual(t.inputSchema);
+		// 113: status {name, task, model} is an agent's own (the bridge's); the AI in a person's tab is that person
+		const own = (/** @type {any} */ t) => {
+			const drop = /** @type {Record<string, string[]>} */ (BRIDGE_ONLY_FIELDS)[t.name] ?? [];
+			return { ...t.inputSchema, properties: Object.fromEntries(Object.entries(t.inputSchema.properties ?? {}).filter(([k]) => !drop.includes(k))) };
+		};
+		for (const t of bridgeTools('browser').filter((t) => t.name !== 'connect')) expect(BRIDGE_SCHEMAS[t.name]).toEqual(own(t));
+		expect(Object.keys(bridgeTools('browser').find((t) => t.name === 'status')?.inputSchema.properties ?? {})).toEqual(['name', 'task', 'model']);
 	});
 
 	// 86-fix N2

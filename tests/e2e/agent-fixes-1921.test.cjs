@@ -58,16 +58,32 @@ async function dirtyCode(page, name) {
 		return v.codeWorkspace.openCode({ source: 'script', ref: { itemId: item.id } });
 	}, name);
 	await h.eventually(() => page.evaluate(() => window.__tp.test.v1.dockMenu.windowWhere('code')), (w) => w !== null, 'premise: Code is open', 10000);
-	await page.evaluate((tid) => window.__tp.test.v1.codeWorkspace.setTabCode(tid, '// unsaved 1921\nreturn { out: 9 };\n'), id);
+	// 1921-int: the editor (lazy CodeMirror) mounts seconds after the window and writes its text back through onChange,
+	// which undid a write made before it (remote d3d11 slots, 2 of 2): wait for it, then write until the tab stays unsaved
+	await h.eventually(() => page.locator('.cm-editor').count(), (n) => n > 0, 'premise: the code editor is mounted', 20000);
+	h.check(await settleTab(page, id, true), 'premise: the tab is unsaved before the close');
 	return id;
 }
+/** write the tab (unsaved text, or its saved text back) until it reads so for 0.5 s; false after ~10 s
+ * @param {any} page @param {string} id @param {boolean} dirty */
+async function settleTab(page, id, dirty) {
+	for (let i = 0; i < 20; i++) {
+		await page.evaluate(
+			([tid, d]) => {
+				const v = window.__tp.test.v1.codeWorkspace;
+				const t = v.tabById(tid);
+				if (t) v.setTabCode(tid, d ? '// unsaved 1921\nreturn { out: 9 };\n' : t.saved);
+			},
+			[id, dirty]
+		);
+		await page.waitForTimeout(500);
+		const now = await page.evaluate((tid) => window.__tp.test.v1.codeWorkspace.dirtyTabs().some((t) => t.id === tid), id);
+		if (now === dirty) return true;
+	}
+	return false;
+}
 /** the tab saved again (no question on the next close) @param {any} page @param {string} id */
-const cleanCode = (page, id) =>
-	page.evaluate((tid) => {
-		const v = window.__tp.test.v1.codeWorkspace;
-		const t = v.tabById(tid);
-		if (t) v.setTabCode(tid, t.saved);
-	}, id);
+const cleanCode = async (page, id) => h.check(await settleTab(page, id, false), 'premise: the tab is saved again');
 /** the person's "Save changes?" question answered Cancel, if it is on screen @param {any} page */
 async function cancelSave(page) {
 	const btn = page.locator('button', { hasText: /^\s*Cancel\s*$/ }).last();

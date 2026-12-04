@@ -26,7 +26,7 @@
 // dynamic import or a registered seam, so moduleSDK, vrGamePanel and the Svelte chrome
 // can all import this without closing a cycle into history.
 import { writable, get } from 'svelte/store';
-import { globalScene, isLocked, editorMode } from '../stores/sceneStore';
+import { globalScene, isLocked, editorMode, isVRMode } from '../stores/sceneStore';
 import { hudDocs, isGameHud, hudScreenOverride, hudElementShown } from './hudDocs';
 import { resolvePlaySettings, playPublishers } from './playSettings';
 import { CORE_SETTINGS, gameSettingRows, gameSettingValues, setGameSetting, settingRow, currentGameId } from './gameSettings';
@@ -213,7 +213,21 @@ export function shellPlaying() {
 /** The menu is offered while playing a game (or while a game registered levels/settings
  * through the SDK — a module game with no HUD still counts). */
 export function shellMenuAvailable() {
-	return shellPlaying() && (shellSceneIsGame() || !!get(gameLevels) || forcedGame);
+	return shellPlaying() && (shellGameMenu() || shellJoinsOnly());
+}
+function shellGameMenu() {
+	return shellSceneIsGame() || !!get(gameLevels) || forcedGame;
+}
+/**
+ * play-join-answer-reachable: a scene that is NOT a game, played on the desktop (pointer held), with a join card
+ * waiting for me as host. The in-game card says "Esc to answer", and without a menu Escape (or the lock loss) left
+ * Play and the card's button opened nothing. So the menu is offered here too, as a short one (Resume, Join requests,
+ * Back to editor), while a card waits and while it is open (answering the last card must not strand the pointer).
+ * The answer stays the person's press on the Join requests page; nothing here admits anyone.
+ */
+export function shellJoinsOnly() {
+	if (get(isLocked) !== true || get(isVRMode) || shellGameMenu()) return false;
+	return shellJoinCards().length > 0 || get(shellMenu).open;
 }
 let forcedGame = false;
 /** Test seam / a module that knows it is a game: count this scene as a game. @param {boolean} on */
@@ -435,6 +449,10 @@ export function leaveToEditor() {
  * @param {{vr?: boolean}} [opts] @returns {{id: string, label: string}[]}
  */
 export function shellMenuItems(opts = {}) {
+	if (!opts.vr && shellJoinsOnly()) {
+		const n = shellJoinCards().length;
+		return [{ id: 'resume', label: 'Resume' }, ...(n ? [{ id: 'joins', label: 'Join requests (' + n + ')' }] : []), { id: 'editor', label: 'Back to editor' }];
+	}
 	/** @type {{id: string, label: string}[]} */
 	const items = [
 		{ id: 'resume', label: 'Resume' },

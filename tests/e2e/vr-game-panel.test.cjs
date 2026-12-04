@@ -288,7 +288,7 @@ h.run(async () => {
 	h.check(tog.before === false && tog.after === true, '12.1 the Music toggle flipped through the laser (' + JSON.stringify(tog) + ')');
 
 	console.log('\n=== 13. the REAL Towers template ===');
-	if (!TOWERS || !fs.existsSync(TOWERS)) console.log('SKIP 13: no games/towers/scene.tpscene');
+	if (!TOWERS || !fs.existsSync(TOWERS)) h.check(false, 'FIXTURE MISSING 13: games/towers/scene.tpscene (TOWERS_TPSCENE or SCENES_REPO)');
 	else {
 		const bytes = Array.from(fs.readFileSync(TOWERS));
 		await page.evaluate(async (arr) => {

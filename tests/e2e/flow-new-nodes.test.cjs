@@ -44,7 +44,8 @@ h.run(async () => {
 		selHandles: document.querySelectorAll('[data-id="s1"] .svelte-flow__handle').length
 	}));
 	h.check(dom.mr, 'Map Range card renders');
-	h.check(dom.selHandles === 4, `Select has 3 inputs + 1 output (${dom.selHandles})`);
+	// E4 (5f302e7f) made Select 4-way: index + a/b/c/d in, one out
+	h.check(dom.selHandles === 6, `Select has 5 inputs (index, a-d) + 1 output (${dom.selHandles})`);
 
 	await h.finish(browser);
 });

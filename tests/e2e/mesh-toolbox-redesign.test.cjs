@@ -336,8 +336,8 @@ h.run(async () => {
 	);
 	h.check(
 		JSON.stringify(groups.operations) ===
-			// 19-A P6: Solidify joins the parameterized group, Separate the one-shots
-			JSON.stringify(['bevel', 'loopcut', 'bridge', 'subdivide', 'solidify', 'duplicate', 'separate', 'flip', 'delete']),
+			// 19-A P6: Solidify joins the parameterized group, Separate the one-shots; 1.92 #830: Shear after Solidify
+			JSON.stringify(['bevel', 'loopcut', 'bridge', 'subdivide', 'solidify', 'shear', 'duplicate', 'separate', 'flip', 'delete']),
 		`OPERATIONS holds the selection actions, parameterized first (${(groups.operations ?? []).join(', ')})`
 	);
 

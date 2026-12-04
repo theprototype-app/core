@@ -118,7 +118,7 @@ h.run(async () => {
 			`object list's grip is reachable (corner at ${listBox.right},${listBox.bottom})`
 		);
 	} else {
-		console.log('  (object list not open — skipping its rect checks)');
+		h.check(false, 'premise: the object list is open for its rect checks (claude:9 S5: a real check, not a skip)');
 	}
 
 	// ---- the toolbox (dragWindow's own resizable path) ----------------------

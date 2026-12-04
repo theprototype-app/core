@@ -28,8 +28,7 @@ const SLOW = new Set(['tavern-interior', 'market-square']);
 h.run(async () => {
 	const index = S.readIndex();
 	if (!index) {
-		console.log('SKIP: no scenes feed at ' + S.SCENES_DIR);
-		process.exit(0);
+		h.fixtureMissing('scenes feed at ' + S.SCENES_DIR);
 	}
 	const browser = await h.launch({ args: h.GPU_ARGS });
 	for (const slug of SLUGS) {

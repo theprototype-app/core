@@ -597,6 +597,15 @@ h.run(async () => {
 	await A.page.locator('[role=menu]').getByText('Clear filters', { exact: true }).first().click();
 	await A.page.waitForTimeout(400);
 	h.check((await gridCount()) === before, 'Clear filters puts them all back');
+	// and the menu is GONE: a menu left up puts its full-viewport backdrop over every card,
+	// so section 21's first press would only dismiss it. Asserted, not assumed; Escape after
+	// a red check so one fault does not cascade into a 30 s timeout below.
+	const filterMenusLeft = await A.page.locator('[role=menu]').count();
+	h.check(filterMenusLeft === 0, 'Clear filters closes the filter menu (' + filterMenusLeft + ' left open)');
+	if (filterMenusLeft) {
+		await A.page.keyboard.press('Escape');
+		await A.page.waitForTimeout(300);
+	}
 
 	// ---- 21. the batch menu acts on the SET ---------------------------------------
 	const two = await A.page.evaluate(async () => {
@@ -607,7 +616,13 @@ h.run(async () => {
 	});
 	await A.page.waitForTimeout(500);
 	await A.page.locator('[data-card-id="' + two[0] + '"]').click();
-	await A.page.locator('[data-card-id="' + two[1] + '"]').click({ modifiers: ['Control'] });
+	// ControlOrMeta: Cmd on macOS, where a Ctrl+click is a SECONDARY click and opens the card
+	// menu for that one card under the pointer (measured: "Share with peers", and that menu
+	// then intercepts the right-click below). The app adds to a selection on ctrlKey || metaKey.
+	await A.page.locator('[data-card-id="' + two[1] + '"]').click({ modifiers: ['ControlOrMeta'] });
+	await A.page.waitForTimeout(200);
+	h.check((await A.page.locator('[role=menu]').count()) === 0,
+		'the add-to-selection click opens no menu of its own');
 	await A.page.locator('[data-card-id="' + two[1] + '"]').click({ button: 'right' });
 	await A.page.waitForTimeout(300);
 	const batchShare = A.page.locator('[role=menu]').getByText('Share 2 items', { exact: true }).first();
@@ -1491,16 +1506,40 @@ h.run(async () => {
 	h.check(reclaimed.logKept, 'and leaves the deleted LOG alone — it is project data, not local bytes');
 
 	// ---- 47. Settings: the file rows live in their own Explorer section -----------
-	await A.page.evaluate(() => window.__tp.test.v1.settingsOpen?.set?.(true));
-	await A.page.waitForTimeout(400);
-	const hasExplorerSection = await A.page.evaluate(() =>
-		[...document.querySelectorAll('h2')].some((h) => (h.textContent || '').trim() === 'Explorer')
-	);
-	h.check(hasExplorerSection, 'Settings has an Explorer section of its own');
+	// Since 36 B14 Settings is a window of category PAGES: a section's page, and the <h2> that
+	// titles it, is mounted only while it is the open page, and Settings opens on the page it
+	// remembers. Opening it bare and looking for any <h2> "Explorer" (the accordion era, when
+	// every header was an h2) proved nothing about the section and was red whenever another
+	// page came up. So open it by the app's OWN deep link (the delete strip's "File settings"
+	// button) and check the page is there, is titled Explorer, and holds the file rows.
+	await A.page.evaluate(() => {
+		window.__tp.test.v1.settingsSection.set('explorer');
+		window.__tp.test.v1.settingsOpen.set(true);
+	});
+	let explorerPage = null;
+	for (let i = 0; i < 25; i++) {
+		await A.page.waitForTimeout(200);
+		explorerPage = await A.page.evaluate(() => {
+			const page = document.querySelector('#settings-sections .ss-page[data-section="explorer"]');
+			return {
+				page: !!page,
+				title: (page?.querySelector('h2')?.textContent || '').trim(),
+				recycleBin: !!page?.querySelector('#recycle-bin')
+			};
+		});
+		if (explorerPage.title === 'Explorer' && explorerPage.recycleBin) break;
+	}
+	h.check(explorerPage.title === 'Explorer' && explorerPage.recycleBin,
+		'Settings has an Explorer section of its own, holding the file rows (' + JSON.stringify(explorerPage) + ')');
 	// CLOSE IT. A modal left open is a full-viewport click shield for everything after it
 	// — measured as a 30s timeout on the next press, with an Accordion header reported as
 	// the intercepting element.
-	await A.page.evaluate(() => window.__tp.test.v1.settingsOpen?.set?.(null));
+	// and drop the deep link with it, or section 63 (the strip's "File settings" must LAND on
+	// 'explorer') would find it already set by this section
+	await A.page.evaluate(() => {
+		window.__tp.test.v1.settingsOpen?.set?.(null);
+		window.__tp.test.v1.settingsSection?.set?.(null);
+	});
 	await A.page.waitForTimeout(400);
 
 	// ================================================================================

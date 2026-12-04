@@ -35,7 +35,8 @@ const WAVES = fs.readFileSync(path.join(ROOT, 'static/behaviours/waves-spawner.j
 const MARBLE = [
 	process.env.MARBLE_TPSCENE,
 	process.env.SCENES_REPO && path.join(process.env.SCENES_REPO, 'games/marble-maze/scene.tpscene'),
-	path.resolve(ROOT, '../scenes-lane-36-int-123/games/marble-maze/scene.tpscene')
+	path.resolve(ROOT, '../scenes-lane-36-int-123/games/marble-maze/scene.tpscene'),
+	path.resolve(ROOT, '../scenes/games/marble-maze/scene.tpscene')
 ].find((p) => p && fs.existsSync(p));
 
 /** @type {string[][]} */
@@ -229,7 +230,7 @@ async function undoRedo(page, uuid) {
 		s.history.recordTransformSet([{ uuid: u, before, after }]);
 	}, uuid);
 	const steps = [];
-	for (const [combo, want] of /** @type {const} */ ([['Control+z', 0], ['Control+y', 1], ['Control+z', 0], ['Control+Shift+Z', 1]])) {
+	for (const [combo, want] of /** @type {const} */ ([['ControlOrMeta+z', 0], ['ControlOrMeta+y', 1], ['ControlOrMeta+z', 0], ['ControlOrMeta+Shift+Z', 1]])) {
 		await page.keyboard.press(combo);
 		await page.waitForTimeout(160);
 		const now = await x();
@@ -481,7 +482,7 @@ h.run(async () => {
 			await S(p, () => /** @type {any} */ (window).__tp.test.v1.behaviourViewOpen.set(null));
 		}
 		await S(p, () => /** @type {any} */ (window).__tp.test.v1.flowGraphClose.set(true));
-	} else console.log('SKIP Marble Maze (no authored scene.tpscene; set MARBLE_TPSCENE)');
+	} else h.check(false, 'FIXTURE MISSING F1 (a): the Marble Maze scene.tpscene (MARBLE_TPSCENE or a sibling scenes checkout)');
 
 	// S8's probe box — AFTER the Marble Maze load, which replaces the scene
 	await spawnProbe(p, 'A');

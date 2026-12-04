@@ -267,7 +267,7 @@ export const USERDATA_KINDS = /** @type {Record<'object'|'material'|'geometry'|'
 		origin: 'array', measure: 'object', character: 'object', attachTo: 'object', clipRefs: 'array', animGraph: 'object', __uuid: 'string', __localOnly: 'boolean'
 	},
 	material: { mapDataUrl: 'string', mapSource: 'string', fbLit: 'boolean', fbTeam: 'string', tpEdited: 'boolean', wvCore: 'number', __jiggleClone: 'boolean' },
-	geometry: { flowLength: 'number', __topo: 'object', shading: 'string' },
+	geometry: { flowLength: 'number', __topo: 'object', __parts: 'object', shading: 'string' },
 	texture: {}
 });
 

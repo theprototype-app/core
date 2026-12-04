@@ -332,6 +332,8 @@ h.run(async () => {
 	// ---- U5 Switch material… ----------------------------------------------------------------------------------------
 	const beforeSwitch = await slots(page);
 	await menu(page, 1, 'switch');
+	// the popover renders after the menu pick; on a slow runner an immediate count read 0 (probe run 46967626882)
+	await page.locator('#slot-switch').first().waitFor({ state: 'attached', timeout: h.ciTimeout(10000) }).catch(() => {});
 	h.check(
 		(await page.locator('#slot-switch').count()) === 1,
 		'U5.1 Switch material… opens its popover (exactly one)'
@@ -353,6 +355,7 @@ h.run(async () => {
 	await undo(page);
 	await menu(page, 1, 'switch');
 	const sceneItem = page.locator('#slot-switch [data-switch-scene="' + uuid + ':2"]');
+	await sceneItem.first().waitFor({ state: 'attached', timeout: h.ciTimeout(10000) }).catch(() => {});
 	h.check(
 		(await sceneItem.count()) === 1,
 		'U5.3 "In this scene" lists the other slots by object and slot name'
@@ -410,10 +413,7 @@ h.run(async () => {
 		assign: !!document.getElementById('uv-slot-assign-1'),
 		more: !!document.getElementById('uv-slot-more-1')
 	}));
-	if (!uv.rows)
-		console.log('SKIP U6: the UV editor did not open from this suite (' + JSON.stringify(uv) + ')');
-	else
-		h.check(
+	h.check(
 			uv.rows === 3 && uv.image && uv.assign && uv.more,
 			"U6 the UV editor's Materials pane is the same list, with its image / assign buttons: " +
 				JSON.stringify(uv)

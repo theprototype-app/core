@@ -398,7 +398,7 @@
 		>
 			{#if !narrow}
 			<!-- svelte-ignore a11y_no_static_element_interactions -->
-			<div class="ws-panel-head flex shrink-0 items-center gap-1 px-1 py-1" oncontextmenu={onHeadMenu} data-ws-panel-head>
+			<div class="ws-panel-head flex shrink-0 items-center gap-1 px-1 py-1" oncontextmenu={onHeadMenu} data-ws-panel-head data-pane-strip>
 				<div class="ws-modes tp-noscrollbar flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto" role="tablist" aria-label="Panel">
 					{#each secondaryModes as m (m.key)}
 						<button

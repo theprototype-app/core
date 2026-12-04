@@ -7,10 +7,11 @@
 const fs = require('fs');
 const path = require('path');
 const h = require('./helpers.cjs');
+const os = require('os');
 
-const SCENES_DIR = process.env.SCENES_DIR || '/home/deck/.code/theprototype-app/scenes-lane-36-load-polish';
-const PACKS_DIR = process.env.PACKS_DIR || '/home/deck/.code/lanes-30/levels-packs';
-const SHOTS = process.env.SHOTS || '/home/deck/.code/lanes-30/after-36/36-load-polish';
+const SCENES_DIR = process.env.SCENES_DIR || path.join(os.homedir(), '.code/theprototype-app/scenes-lane-36-load-polish');
+const PACKS_DIR = process.env.PACKS_DIR || path.join(os.homedir(), '.code/lanes-30/levels-packs');
+const SHOTS = process.env.SHOTS || path.join(os.homedir(), '.code/lanes-30/after-36/36-load-polish');
 
 /** the feed's index, or null (the suites SKIP, never fail, without one) */
 function readIndex() {

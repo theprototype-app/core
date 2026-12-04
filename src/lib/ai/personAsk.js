@@ -3,7 +3,7 @@
 // The agent acts for the person whose tab this is (the connector, the in-app assistant). Some of
 // what it may do for them needs their say first: a folder with files in it going to Deleted, a
 // delete with the bin switched off (gone for good), opening another scene over unsaved work. The
-// shape is the confirm gate's (agent/confirmGate.js gateDevice), with the buttons the question
+// shape is the confirm gate's (agent/confirmGate.js gateScenewide), with the buttons the question
 // needs rather than Allow / Deny:
 //
 //   first call           nothing changes; a card in THIS tab asks; the tool answers
@@ -15,7 +15,7 @@
 // Never relayed to a peer, never applied without the press. Only this page's memory holds the
 // questions (a reload forgets them, and the agent then simply asks again).
 
-import { showToast, dismissToastById } from '../../stores/appStore.js';
+import { showAskToast, withdrawAskToast } from '../../stores/appStore.js';
 import { askKey, callerOf, ownerOf, questionId } from '../agent/confirmCore.js';
 
 /** how long a question stays answerable, ms */
@@ -78,7 +78,7 @@ function answer(ask, value) {
 function statusOf(ask) {
 	if (ask.status === 'pending' && Date.now() - ask.at > ASK_TTL_MS) {
 		ask.status = 'expired';
-		dismissToastById(ask.toastId);
+		withdrawAskToast(ask.toastId);
 	}
 	return ask.status;
 }
@@ -168,11 +168,14 @@ export async function askPerson(tool, args, q) {
 	// forget answered questions after their life: the map stays small in a long session
 	for (const [id, old] of asks) if (Date.now() - old.at > ASK_TTL_MS * 2) asks.delete(id);
 	debug.asked++;
-	showToast(
+	// decision-toasts-sweep: the connector waits on this answer for up to ASK_TTL_MS (2 min), so the card is sticky (one
+	// per ask id) and stays until the press or the ask's own end of life; it used to close after 15 s
+	showAskToast(
+		ask.toastId,
 		q.prompt,
-		q.choices.map((c) => ({ label: c.label, action: () => answer(ask, c.value) })),
-		{ keep: true }
+		q.choices.map((c) => ({ label: c.label, action: () => answer(ask, c.value) }))
 	);
+	setTimeout(() => statusOf(ask), ASK_TTL_MS + 50);
 	return pending(ask);
 }
 

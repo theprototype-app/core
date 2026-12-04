@@ -19,6 +19,7 @@
 //
 // Viewpoints come from VIEWS below (per slug), else the spawn alone.
 const path = require('path');
+const os = require('os');
 const fs = require('fs');
 const h = require('../tests/e2e/helpers.cjs');
 
@@ -30,7 +31,7 @@ const arg = (name, fallback) => {
 const DIR = arg('dir', null);
 const ONLY = (arg('only', '') || '').split(',').filter(Boolean);
 const SECONDS = Number(arg('seconds', '2'));
-const OUT = arg('out', '/home/deck/.code/lanes-30/after-33/33-scenes');
+const OUT = arg('out', path.join(os.homedir(), '.code/lanes-30/after-33/33-scenes'));
 const LABEL = arg('label', 'run');
 // the counterfactual: the same views with kit instancing OFF (kitInstancing.js)
 const NO_INSTANCING = argv.includes('--no-instancing');

@@ -4,6 +4,7 @@
 // argument at all. Its eight safety rules (scout report row 7c) and where each one lives:
 //   1 own tab only; headless agent pages do not get the tool        (personTools.js / tpAgent)
 //   2 a deny-list: never sign-in, consent, Publish, Connected apps, account, payment surfaces   panelsCore BLOCKED / blockedReason()
+//     102b: show {publish} PREPARES the Publish form (text only); Publish / Unpublish stay the person's presses  showMore.publishAction
 //   3 the first use of each kind asks once (Always / This time / No), stored per device          showTool.js + SHOW_KINDS
 //   4 every action leaves a line the person can act on: "Claude moved your view · Back"          showTool.js
 //   5 no camera move in a headset (this release)                                                 showTool.js
@@ -36,7 +37,9 @@ export const KIND_WORDS = /** @type {Record<string, string>} */ ({
 	// 108 (108-grants-read): ui_tree asks it, on its own question
 	read: 'see the names and values of controls in your open panels',
 	// 108 A1: run {assistant} asks it, on its own question (it uses the person's own AI provider and may cost credits)
-	assistant: 'give tasks to your Assistant'
+	assistant: 'give tasks to your Assistant',
+	// 110 (110-settings-ask): show {preference} and set_quality ask it, on ONE question of its own (showTool.gatePrefsKind)
+	prefs: 'change this device\'s preferences (quality, controls, gizmo and layout)'
 });
 
 // 107-panels: the panels, their names and the refused surfaces live in ONE registry (panelsCore.js, also a

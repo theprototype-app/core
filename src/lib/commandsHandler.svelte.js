@@ -1,7 +1,7 @@
 import { parseCheckedObject, embeddedOnlyManager, checkGltf, refusal } from './loadGuard.js';
 import * as THREE from 'three';
 import { notifyOn } from './notifyPrefs';
-import { globalScene, objectsGroup, showGrid, TControls, lockedObjects, selectedObject, globalCamera, peerHands, pokeScene, beginSceneBatch, endSceneBatch } from '../stores/sceneStore.js';
+import { globalScene, objectsGroup, showGrid, TControls, lockedObjects, selectedObject, globalCamera, peerHands, pokeScene, noteVisibility, beginSceneBatch, endSceneBatch } from '../stores/sceneStore.js';
 import { receiveMapSlot, receiveTexTransform, receiveNormalStrength } from '$lib/materialMaps';
 import { unlinkMaterial } from '$lib/materialSharing';
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
@@ -54,6 +54,7 @@ import { globalRenderer } from '../stores/sceneStore.js';
 import { yieldToEventLoop } from './sceneLoader';
 // 33 (L4): the scene going away is when its modules may be left behind (a leaf)
 import { noteSceneLeaving } from './sceneScope';
+import { withoutScratchUserData } from './userDataKeys.js'; // fix-autosave-stamp
 import { objectToJSON, slotLayoutOf } from './slotGroups.js'; // 105: one serializer for slot groups (+ row 6: the glTF send)
 import { markConstraintsDirty } from './rig/constraintHub.js'; // 102 M7 (the solver loads on first use)
 
@@ -641,6 +642,7 @@ export async function objectParameters(data, from = 'peer') {
         let mesh = sceneObjects.getObjectByProperty('uuid', data.uuid);
         if (mesh) mesh.visible = data.visible;
         setBaseVisible(data.uuid, data.visible); // 107b-props: a flow-driven object keeps it (the effect restores its base each tick)
+        noteVisibility(); // mac-ui-leads-1: the object list's hidden marker (no poke on this path)
     } else if (data.parameter == 'material') {
         // carries over color/map/opacity from the previous material
         // 105-slots: `slot` (additive) = one entry of a slot list; absent = slot 0 = as before
@@ -1633,7 +1635,7 @@ export function sendObject(conn, element, groupuuid, opts = {}) {
             // fix-late-joiners row 6: a multi-slot mesh too big for toJSON — its slots, for the joiner to rejoin
             const slots = slotLayoutOf(element);
             // 46: KTX2 twins ride the wire beside the plain image (ktx2Twins.js)
-            const exporter = withTwins(new GLTFExporter());
+            const exporter = withoutScratchUserData(withTwins(new GLTFExporter())); // fix-autosave-stamp
             exporter.parse(
                 element,
                 function (result) {

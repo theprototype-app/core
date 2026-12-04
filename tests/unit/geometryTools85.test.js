@@ -297,8 +297,8 @@ describe('G5 edit_mesh', () => {
 		expect(p.faceCount).toBe(6);
 		expect(p.vertexCount).toBe(8);
 		const s = await call('edit_mesh', { object: box.uuid, select: { normal: 'up', angle: 60 } });
-		expect(s.selected.faces.map((f) => f.normal)).toEqual([[0, 1, 0]]);
-		expect(s.selected.vertices.length).toBe(4); // a corner's averaged normal is 54.7° off up
+		expect(s.selected.faces.items.map((f) => f.normal)).toEqual([[0, 1, 0]]);
+		expect(s.selected.vertices.count).toBe(4); // a corner's averaged normal is 54.7° off up
 		expect(sent.length).toBe(0);
 		expect(get(history.undoStack).length).toBe(0);
 	});
@@ -357,7 +357,7 @@ describe('G5 edit_mesh', () => {
 		expect((await call('edit_mesh', { object: box.uuid, select: { mode: 'faces', all: true }, ops: [{ op: 'weld' }] })).error).toMatch(/not a faces op/);
 		expect((await call('edit_mesh', { object: box.uuid, select: { indices: [42] }, ops: [{ op: 'extrude' }] })).error).toMatch(/42 do not exist/);
 		expect((await call('edit_mesh', { object: box.uuid, ops: [{ op: 'extrude' }] })).error).toMatch(/no selection/);
-		expect((await call('edit_mesh', { object: box.uuid, select: {} })).error).toMatch(/give indices, normal, box, slot or all/);
+		expect((await call('edit_mesh', { object: box.uuid, select: {} })).error).toMatch(/give indices, normal, box, slot, part or all/);
 		expect((await call('edit_mesh', { object: 'nope', ops: [] })).error).toMatch(/no object/);
 		// 107: a second op failing takes the first back too (all or nothing) and says where it stopped
 		const trisBefore = readTriangles(live(box.uuid).geometry).length;
@@ -381,6 +381,9 @@ describe('meshSelectCore', () => {
 		expect(core.parseSelect({ angle: 200, all: true }).error).toMatch(/angle/);
 		expect(core.parseSelect({ indices: [-1] }).error).toMatch(/whole numbers/);
 		expect(core.parseSelect({ box: { min: [0, 0] } }).error).toMatch(/box/);
+		// 110-defects (1): an unknown mode is refused, naming the modes (it ran as faces)
+		expect(core.parseSelect({ mode: 'edges', all: true }).error).toMatch(/^select\.mode: "faces" or "vertices"/); // 110-int: the 110-arrange wording (same refusal)
+		expect(core.parseSelect({ mode: 'vertices', all: true }).all).toBe(true);
 		const tris = readTriangles(new THREE.BoxGeometry(1, 1, 1));
 		const faces = core.facesOf(tris, tris.map((_, i) => [i]));
 		// 90° takes the top and its four side neighbours' half-planes? no: sides are exactly 90° off, cos 0
@@ -716,5 +719,17 @@ describe('diorama2 duplicate (edit_shape duplicate)', () => {
 		expect((await call('duplicate', { uuid: box.uuid, mirror: 'w' })).error).toMatch(/mirror/);
 		expect((await call('duplicate', { uuid: box.uuid, parentUuid: 'gone' })).error).toMatch(/nothing was made/);
 		expect(group.children.length).toBe(1);
+	});
+});
+
+// 1.92 int: #830's shear and 110-mesh-words' transform share `along` / `pivot` in ONE op schema (a duplicate key
+// had let shear's along [x, y, z] hide transform's along "normals")
+describe('edit_mesh op schema (1.92 union)', () => {
+	it('along takes "normals" (transform) and x | y | z (shear)', async () => {
+		const { GEOMETRY_AI_TOOLS } = await import('../../src/lib/ai/geometryTools.js');
+		const t = GEOMETRY_AI_TOOLS.find((x) => x.function.name === 'edit_mesh');
+		const op = /** @type {any} */ (t).function.parameters.properties.ops.items.properties;
+		expect(op.along.enum).toEqual(['normals', 'x', 'y', 'z']);
+		expect(op.axis.enum).toEqual(['x', 'y', 'z']);
 	});
 });

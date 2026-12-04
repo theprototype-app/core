@@ -1304,7 +1304,7 @@ h.run(async () => {
 			"H10 two-peer: A's note does NOT read 'Me' on B"
 		);
 	} else {
-		console.log('SKIP two-peer section (set TWO_PEER=1 with the hosts mapping enabled)');
+		h.fixtureMissing('TWO_PEER (the two-peer section: TWO_PEER=1 with the theprototype.app hosts mapping; the battery snapshot sets it)');
 	}
 
 	await h.finish(browser);

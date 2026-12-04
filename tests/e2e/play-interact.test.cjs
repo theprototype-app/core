@@ -59,6 +59,31 @@ async function placeInFront(page, uuid, distance) {
 	);
 }
 
+// 1.90 owed (190-int, claude:9 ruling on row 4.8): two races, both the test's. placeInFront reads globalCamera,
+// which the app writes once per frame, so a placement in the same frame as isLocked.set(true) used the EDITOR
+// camera; and the crate falls out of the crosshair after its short hold, so a fixed 400-500 + 300 ms wait grabbed
+// air from about 900 ms. Wait two frames for the Play camera, place, wait for 'aiming' ON the crate (placing again
+// if it fell), then grab at once and wait for the carry.
+async function aimAt(page, uuid, distance) {
+	await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+	for (let i = 0; i < 6; i++) {
+		await placeInFront(page, uuid, distance);
+		const on = await page.evaluate(async (uuid) => {
+			const until = performance.now() + 700;
+			while (performance.now() < until) {
+				let s = null;
+				window.__tp.test.v1.playInteract.playInteractState.subscribe((v) => (s = v))();
+				if (s?.mode === 'aiming' && (s.uuid ?? s.target ?? null) === uuid) return true;
+				await new Promise((r) => requestAnimationFrame(r));
+			}
+			return false;
+		}, uuid);
+		if (on) return true;
+	}
+	return false;
+}
+const carryingNow = async (page) => (await play(page, 'return pi.playInteractDebug()')).carrying;
+
 /** how far is the object from the camera doing the aiming? */
 const rangeOf = (page, uuid) =>
 	page.evaluate((uuid) => {
@@ -162,21 +187,11 @@ h.run(async () => {
 		(n) => n > 0,
 		'2.1 (premise) the simulation is running with a dynamic crate'
 	);
-	await placeInFront(page, ids.crate, 4);
-	await page.waitForTimeout(400);
-
-	const aiming = await page.evaluate(() => {
-		let s = null;
-		window.__tp.test.v1.playInteract.playInteractState.subscribe((v) => (s = v))();
-		return s;
-	});
-	h.check(aiming.mode === 'aiming', '2.2 the crosshair reports a grabbable target (' + aiming.mode + ')');
+	h.check(await aimAt(page, ids.crate, 4), '2.2 the crosshair reports a grabbable target: aiming on the crate');
 
 	await pointer(page, 'pointerdown');
-	await page.waitForTimeout(300);
+	await h.eventually(() => carryingNow(page), (c) => c === ids.crate, '2.3 pointerdown grabs the crate', 3000);
 	const held = await bodyOf(page, ids.crate);
-	const carrying = await play(page, 'return pi.playInteractDebug()');
-	h.check(carrying.carrying === ids.crate, '2.3 pointerdown grabs the crate');
 	h.check(held?.hold === 'user', '2.4 ...as a user hold (physicsDebug: ' + held?.hold + ')');
 	h.check(held?.bodyType === 2, '2.5 ...and the rapier body is kinematic (type ' + held?.bodyType + ')');
 
@@ -271,14 +286,9 @@ h.run(async () => {
 	h.check(speed > 1, '4.3 the flick became a throw (|v| = ' + speed.toFixed(2) + ' m/s)');
 
 	// cancel: leaving play mode mid-carry
-	await placeInFront(page, ids.crate, 3);
-	await page.waitForTimeout(400);
+	h.check(await aimAt(page, ids.crate, 3), '4.4a (premise) the crosshair is on the crate');
 	await pointer(page, 'pointerdown');
-	await page.waitForTimeout(300);
-	h.check(
-		(await play(page, 'return pi.playInteractDebug()')).carrying === ids.crate,
-		'4.4 (premise) carrying again'
-	);
+	await h.eventually(() => carryingNow(page), (c) => c === ids.crate, '4.4 (premise) carrying again', 3000);
 	await page.evaluate(() => window.__tp.test.v1.isLocked.set(false));
 	await page.waitForTimeout(400);
 	const cancelled = await bodyOf(page, ids.crate);
@@ -295,15 +305,12 @@ h.run(async () => {
 
 	// cancel: the simulation stopping under a live carry
 	await page.evaluate(() => window.__tp.test.v1.isLocked.set(true));
-	await placeInFront(page, ids.crate, 3);
-	await page.waitForTimeout(500);
+	h.check(await aimAt(page, ids.crate, 3), '4.8a (premise) the Play camera aims at the crate');
 	await pointer(page, 'pointerdown');
-	await page.waitForTimeout(300);
-	const grabbedAgain = (await play(page, 'return pi.playInteractDebug()')).carrying;
+	await h.eventually(() => carryingNow(page), (c) => c === ids.crate, '4.8 (premise) carrying when the sim stops', 3000);
 	await page.evaluate(() => window.__tp.test.v1.physics.stopSimulation());
 	await page.waitForTimeout(400);
 	const afterStop = await play(page, 'return pi.playInteractDebug()');
-	h.check(grabbedAgain === ids.crate, '4.8 (premise) carrying when the sim stops');
 	h.check(afterStop.carrying === null, '4.9 stopping the simulation cancels the carry');
 
 	// ---------------------------------------------------------------- section 5
@@ -617,6 +624,132 @@ h.run(async () => {
 	h.check(typeof speedStore === 'number', '8.7 the speed went through `playMoveSpeed`, so a Move Speed node can read it (' + speedStore + ')');
 	await page.evaluate(() => window.__tp.test.v1.playMode?.exitPlay?.());
 	await page.waitForTimeout(600);
+
+	// ---------------------------------------------------------------- section 9
+	console.log('\n=== 9. Stop while CARRYING by the touch Grab button: no page error, the next Play grabs again ===');
+	// HONOR r1900-06 (1.89.2 + 1.90.0, 10/10): Stop with the Grab finger still down threw one uncaught
+	// "releasePointerCapture … No active pointer with the given id" per Stop. The held Grab is released at
+	// Stop by a SYNTHETIC pointerup (pointerId 7301, never a real pointer) and three's TransformControls,
+	// enabled again by then, released capture on that id. A real finger on a phone page, through CDP.
+	{
+		const T = await h.setupPage(browser, 'T', { context: { hasTouch: true, isMobile: true, deviceScaleFactor: 2.7, viewport: { width: 390, height: 844 } } });
+		const tp = T.page;
+		/** @type {string[]} */
+		const errors = [];
+		tp.on('pageerror', (e) => errors.push(String(e.message || e).slice(0, 200)));
+		const [crate, plinthT] = await tp.evaluate(async () => {
+			const s = window.__tp.test.v1;
+			let group = null;
+			s.commandsHandler.sceneCommand('/create box');
+			s.objectsGroup.subscribe((v) => (group = v))();
+			const c = group.children[group.children.length - 1];
+			c.name = 'Carry crate';
+			c.position.set(0, 1, 0);
+			c.userData.physics = { mode: 'dynamic', mass: 1 };
+			s.objectsGroup.update((v) => v);
+			s.scenePhysics.setScenePhysics({ play: { interaction: 'grab', simOnPlay: true, spawn: { position: [0, 0, 0], yaw: 0 } }, ground: { enabled: true, height: 0 } });
+			(await s.touchActions).declareTouchActions('e2e-stop-carry', ['grab'], { preset: 'explore' });
+			s.commandsHandler.sceneCommand('/create box');
+			const pl = group.children[group.children.length - 1];
+			pl.name = 'Carry plinth';
+			pl.position.set(0, -5, 0);
+			pl.userData.physics = { mode: 'static' };
+			s.objectsGroup.update((v) => v);
+			s.objectActions.deselectObject();
+			return [c.uuid, pl.uuid];
+		});
+		const locked = () => tp.evaluate(() => new Promise((r) => window.__tp.test.v1.isLocked.subscribe((v) => r(v))()));
+		const carryingT = () => tp.evaluate(() => window.__tp.test.v1.playInteract.playInteractDebug().carrying);
+		const cdp = await tp.context().newCDPSession(tp);
+		const grabAt = async () => {
+			const b = await tp.locator('[data-touch-btn="grab"]').first().boundingBox();
+			return b ? { x: b.x + b.width / 2, y: b.y + b.height / 2 } : null;
+		};
+		const fingerDown = (p) => cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: p.x, y: p.y, radiusX: 6, radiusY: 6, force: 1, id: 1 }] });
+		const fingerUp = () => cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+		const playAndAim = async (n) => {
+			// placed in the EDITOR where the PLAY camera will look, so the simulation starts with the body
+			// under the crosshair (moving the mesh under a running sim is undone by its body)
+			await tp.evaluate(([uuid, at, plinthT]) => {
+				let group = null;
+				window.__tp.test.v1.objectsGroup.subscribe((v) => (group = v))();
+				const o = group.getObjectByProperty('uuid', uuid);
+				o.position.fromArray(at);
+				o.updateMatrixWorld();
+				window.__tp.test.v1.objectsGroup.update((v) => v);
+				// on a STATIC plinth, or the crate falls out of the crosshair before the finger lands
+				const pl = group.getObjectByProperty('uuid', plinthT);
+				pl.position.set(at[0], at[1] - 1, at[2]);
+				pl.updateMatrixWorld();
+				window.__tp.test.v1.objectsGroup.update((v) => v);
+			}, [crate, aimAt, plinthT]);
+			await tp.evaluate(async () => (await window.__tp.test.v1.playMode).requestPlay({ flat: true }));
+			await h.eventually(locked, (v) => v === true, `9.${n}a (premise) Play is on`, 20000);
+			await h.eventually(() => phys(tp, 'return p.physicsDebug().length'), (k) => k > 0, `9.${n}b (premise) the simulation runs with the crate`, 20000);
+			await h.eventually(() => tp.evaluate(() => { let s = null; window.__tp.test.v1.playInteract.playInteractState.subscribe((v) => (s = v))(); return s ? { mode: s.mode, uuid: s.uuid ?? s.target ?? null } : null; }), (m) => m?.mode === 'aiming', `9.${n}c (premise) the crosshair is on the crate`, 15000);
+			const at = await grabAt();
+			h.check(!!at, `9.${n}d (premise) the phone draws the Grab button`);
+			if (at) await fingerDown(at);
+			await h.eventually(carryingT, (c) => c === crate, `9.${n}e a finger held on Grab carries the crate`, 5000);
+		};
+		// where the play camera stands and looks at the spawn: one Play to measure it
+		await tp.evaluate(async () => (await window.__tp.test.v1.playMode).requestPlay({ flat: true }));
+		await h.eventually(locked, (v) => v === true, '9.0a (premise) a measuring Play is on', 20000);
+		await tp.waitForTimeout(1200);
+		const aimAt = await tp.evaluate(() => {
+			const THREE = window.__tp.test.v1.THREE;
+			let cam = null;
+			window.__tp.test.v1.globalCamera.subscribe((v) => (cam = v))();
+			return cam.getWorldPosition(new THREE.Vector3()).addScaledVector(cam.getWorldDirection(new THREE.Vector3()), 3).toArray();
+		});
+		await tp.evaluate(async () => (await window.__tp.test.v1.playMode).exitPlay());
+		await h.eventually(locked, (v) => v !== true, '9.0b (premise) the measuring Play ended', 10000);
+		await playAndAim(1);
+		const before = errors.length;
+		// Stop with the Grab finger STILL DOWN
+		await tp.evaluate(async () => (await window.__tp.test.v1.playMode).exitPlay());
+		await h.eventually(locked, (v) => v !== true, '9.2 (premise) Stop left Play with the finger still on Grab', 10000);
+		await h.eventually(() => tp.evaluate(async () => (await window.__tp.test.v1.touchActions).touchActionsDebug().held), (held) => held.length === 0, '9.3 Stop released the held Grab', 5000);
+		await h.eventually(() => bodyOf(tp, crate), (b) => !b || b.hold !== 'user', '9.4 the crate is not left held after Stop', 5000);
+		h.check(errors.length === before, '9.5 Stop while carrying raised NO page error (' + JSON.stringify(errors.slice(before)) + ')');
+		await fingerUp();
+		await h.eventually(carryingT, (c) => c === null, '9.6 nothing is carried in the editor', 5000);
+		// the next Play grabs again
+		await playAndAim(7);
+		await fingerUp();
+		await tp.evaluate(async () => (await window.__tp.test.v1.playMode).exitPlay());
+		await h.eventually(locked, (v) => v !== true, '9.8 (premise) Stop', 10000);
+		h.check(errors.length === 0, '9.9 no page error in the whole section (' + JSON.stringify(errors) + ')');
+		// claude:9 on #823: GizmoControls mounts again after every Play and every selection gap; the guard wraps the
+		// element ONCE. Remount it 50 times (the gizmo component store off and on, the dev server's module) and read
+		// the element's own releasePointerCapture: one element, one function, the same before and after.
+		const deep = await tp.evaluate(async () => {
+			const own = () => [...document.querySelectorAll('*')].filter((e) => Object.prototype.hasOwnProperty.call(e, 'releasePointerCapture'));
+			const m = await import('/src/lib/gizmo/gizmoComponent.js');
+			let comp;
+			m.gizmoComponent.subscribe((c) => (comp = c))();
+			const frame = () => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
+			const before = own();
+			const fn = before[0]?.releasePointerCapture;
+			for (let i = 0; i < 50; i++) {
+				m.gizmoComponent.set(null);
+				await frame();
+				m.gizmoComponent.set(comp);
+				await frame();
+			}
+			const after = own();
+			return { before: before.length, after: after.length, same: !!fn && after[0]?.releasePointerCapture === fn, comp: !!comp };
+		});
+		h.check(deep.comp && deep.before === 1 && deep.after === 1 && deep.same, '9.10 50 gizmo remounts leave ONE guard on the element (' + JSON.stringify(deep) + ')');
+		// and Stop while CARRYING after the remounts (the finger still down): still no page error
+		await playAndAim(11);
+		await tp.evaluate(async () => (await window.__tp.test.v1.playMode).exitPlay());
+		await h.eventually(locked, (v) => v !== true, '9.12 (premise) Stop with the finger still on Grab, after the remounts', 10000);
+		await fingerUp();
+		h.check(errors.length === 0, '9.13 Stop while carrying after the remounts: no page error (' + JSON.stringify(errors) + ')');
+		await cdp.detach().catch(() => {});
+		await T.ctx.close();
+	}
 
 	await h.finish(browser);
 });

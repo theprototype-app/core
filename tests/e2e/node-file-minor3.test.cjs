@@ -1,12 +1,14 @@
 // 2.0-n3c step 4/5 (roadmap 2.0 N4a, formatMinor 3): what the scene file now carries — custom node
 // definitions, a per-node `v`, the Convert to code marker — through a REAL reload (autosave), a .tpscene load
-// into a live room, the phone node sheet, and (N3C_OLD_URL set) an OLDER build opening the newer file.
+// into a live room, the phone node sheet, and (OLD_APP_URL = the previous release, the compat pass) an older build
+// opening the newer file.
 //
 // The bug this reproduces first: customNodeDefs had no save path, so a scene reloaded alone kept its custom
 // node instances and lost what they run (no sockets, nothing evaluated).
 //
-// N3C_OLD_URL=https://theprototype.app:<port>/ (a v1.67.1 tree served by the lane, see STATUS) runs §5; without
-// it §5 says SKIP and the rest still runs (the battery has no old build to point at).
+// §5 runs in the compat pass (desk.compat OLD_APP_URL = previous; claude:9 S3 on #814): the release before the tree
+// opens what this build saves. Before mac-skip-is-red-sweep-2 it pointed at v1.67.1 (N3C_OLD_URL, the release before
+// minor 3); that proof stands in the 1.71 lane's STATUS.
 //
 // Counterfactual (run 2026-11-20, evidence e2e-cf2-autosave-no-defs.log): autosave.js restoring no definitions ->
 // "the custom node's definition comes back after a real reload" and "its instance draws its two sockets again" red
@@ -14,10 +16,12 @@
 // (tests/unit/nodeFileMinor3.test.js).
 const h = require('./helpers.cjs');
 const fs = require('fs');
+const os = require('os');
+const path = require('path');
 
-const OUT = '/home/deck/.code/lanes-30/after-2.0/2.0-n3c/';
+const OUT = path.join(os.homedir(), '.code/lanes-30/after-2.0/2.0-n3c/');
 fs.mkdirSync(OUT, { recursive: true });
-const OLD = process.env.N3C_OLD_URL || '';
+const OLD = process.env.OLD_APP_URL || '';
 
 const DEF = {
 	id: 'wobble-def',
@@ -192,9 +196,9 @@ h.run(async () => {
 	h.check(back === 'math', `tapping it on the phone converts back (${back})`);
 	await h.closePeer(P);
 
-	// --- 5. an older build opens the newer file --------------------------------------------------
-	console.log('\n=== 5. older build ===');
-	if (!OLD) console.log('SKIP: N3C_OLD_URL not set (the v1.67.1 proof runs from the lane, see STATUS)');
+	// --- 5. the previous release opens the file this build saves ---------------------------------
+	console.log('\n=== 5. previous release ===');
+	if (!OLD) h.sectionNotRun('5 the previous release opens the newer file', 'compat', 'OLD_APP_URL is not set (the previous release, served by the compat pass)');
 	else {
 		const ctx = await browser.newContext({ ignoreHTTPSErrors: true });
 		await ctx.addInitScript(() => {
@@ -206,7 +210,7 @@ h.run(async () => {
 		const errors = [];
 		o.on('pageerror', (e) => errors.push(String(e?.message ?? e)));
 		await o.goto(OLD, { waitUntil: 'domcontentloaded', timeout: 120000 });
-		await o.waitForFunction(() => !!(window.__tp?.test?.v1?.sessions || window.__stores?.sessions), null, { timeout: 120000 });
+		await o.waitForFunction(() => !!(window.__tp?.test?.v1 || window.__stores)?.sessions, null, { timeout: 120000 });
 		const res = await o.evaluate(async (payload) => {
 			const t = window.__tp?.test?.v1 ?? window.__stores;
 			let threw = null;
@@ -215,27 +219,30 @@ h.run(async () => {
 			} catch (e) {
 				threw = String(e?.message ?? e);
 			}
-			await new Promise((r) => setTimeout(r, 3000));
+			// poll, never a fixed wait: a BUILT page's first evaluation lands 1-4 s after the load (191-int probe5, 2 Dec:
+			// production 1.90.0 m=12 at 3.1-3.6 s, so a single read at 3 s raced it)
+			let vals;
+			const t0 = performance.now();
+			do {
+				await new Promise((r) => setTimeout(r, 250));
+				t.flowValues.subscribe((x) => (vals = x))();
+			} while (vals?.m === undefined && performance.now() - t0 < 20000);
 			let ns;
 			t.flowNodes.subscribe((v) => (ns = v))();
-			let vals;
-			t.flowValues.subscribe((x) => (vals = x))();
 			const m = vals?.m;
 			return {
-				version: t.sessions.SESSION_FORMAT_MINOR ?? null,
 				app: document.querySelector('meta[name="app-version"]')?.getAttribute('content') ?? null,
 				threw,
 				nodes: ns.map((n) => n.id + ':' + n.type).sort(),
 				m: m && typeof m === 'object' && m.__handles ? m.__default : m
 			};
-		}, future);
-		console.log('older build:', JSON.stringify(res));
-		fs.writeFileSync(OUT + 'minor3-older-build.json', JSON.stringify({ url: OLD, ...res, errors }, null, 1));
-		h.check(res.version === 2, `the older build reads formatMinor 2 (${res.version}): this is a newer file to it`);
-		h.check(res.threw === null, `the older build opens the formatMinor 3 file without an error (${res.threw})`);
-		h.check(JSON.stringify(res.nodes) === JSON.stringify(future.graphs.scene.nodes.map((n) => n.id + ':' + n.type).sort()), 'with every node');
-		h.check(res.m === 12, `and runs the converted Math as an ordinary Script node (${res.m})`);
-		await o.screenshot({ path: OUT + 'minor3-03-older-build.png' });
+		}, payload);
+		console.log('previous release:', JSON.stringify(res));
+		fs.writeFileSync(OUT + 'minor3-previous-release.json', JSON.stringify({ url: OLD, ...res, errors }, null, 1));
+		h.check(res.threw === null, `the previous release (${res.app}) opens the file this build saves without an error (${res.threw})`);
+		h.check(JSON.stringify(res.nodes) === JSON.stringify(payload.graphs.scene.nodes.map((n) => n.id + ':' + n.type).sort()), 'with every node');
+		h.check(res.m === 12, `and runs the converted Math (${res.m})`);
+		h.check(errors.length === 0, `no page errors there (${JSON.stringify(errors).slice(0, 200)})`);
 		await ctx.close();
 	}
 

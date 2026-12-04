@@ -11,7 +11,8 @@ const { addImportRetry, HELPER_ID, ANCHOR } = require('../../scripts/import-retr
 
 const toasts = [];
 const dismissed = [];
-vi.mock('../../src/stores/appStore.js', () => ({ showToast: (...a) => toasts.push(a), dismissToastById: (id) => dismissed.push(id) }));
+const history = [];
+vi.mock('../../src/stores/appStore.js', () => ({ showInfoToast: (...a) => toasts.push(a), dismissToastById: (id) => dismissed.push(id), pushNotification: (...a) => history.push(a) }));
 const chunk = await import('../../src/lib/chunkReload.js');
 
 const FAIL = () => new TypeError('Failed to fetch dynamically imported module: https://theprototype.app/_app/immutable/chunks/cm70kyiT.js');
@@ -70,10 +71,12 @@ describe('retryImport', () => {
 		await expect(p2).rejects.toThrow();
 		expect(load).toHaveBeenCalledTimes(2);
 		expect(toasts.length).toBe(1);
-		const [message, actions, opts] = toasts[0];
+		// 110: a STICKY card under its own id (showInfoToast never times out), not a 15 s action toast
+		const [id, message, actions] = toasts[0];
+		expect(id).toBe(chunk.STALE_TOAST_ID);
 		expect(message).toMatch(/^A new version is ready – Reload/);
 		expect(actions.map((a) => a.label)).toEqual(['Reload']);
-		expect(opts).toEqual({ keep: true });
+		expect(history.map((a) => a[0])).toEqual([message]);
 		// 80a-fix4-ui aa: one deploy, ONE reload prompt — the notice takes the update card's place, and a later
 		// update check sees the prompt is up
 		expect(dismissed).toEqual([chunk.UPDATE_TOAST_ID]);

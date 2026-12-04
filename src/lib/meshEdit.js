@@ -68,6 +68,7 @@ import {
 	setMeshPivotPreview
 } from './meshPivot';
 import { viewportHasKeys } from './keyScope'; // 36 U11
+import { frameFromNormal, objectAxesWorld, normalToWorld, vertexSetNormal } from './gizmo/gizmoFrames.js';
 import { session as editSession } from './editSessionState';
 /** 99 K3: the vertex part of the one edit session (declared before every module-eval reader) */
 const VS = editSession.vertex;
@@ -708,8 +709,26 @@ function seatProxy() {
 	if (!seat || !VS.proxy || !VS.object) return;
 	VS.object.updateMatrixWorld();
 	VS.proxy.position.copy(VS.object.localToWorld(seat));
-	VS.proxy.quaternion.identity();
+	VS.proxy.quaternion.copy(vertexGizmoFrame());
 	VS.proxy.scale.setScalar(1);
+}
+
+/**
+ * The frame the vertex gizmo draws in (gizmo/gizmoFrames.js states the rule). World = unturned. Local = Z
+ * along the mean normal around the picked vertices, X / Y the object's own axes laid into that plane; a
+ * pick whose normals cancel (every corner of a box) = the object's own frame. The proxy used to be seated
+ * unturned always, so Local and World were one frame here.
+ * @returns {any} a world quaternion
+ */
+function vertexGizmoFrame() {
+	const frame = new THREE.Quaternion();
+	if (get(faceGizmoSpace) === 'world' || !VS.object) return frame;
+	const picked = VS.selection.size ? [...VS.selection] : VS.selectedHandle >= 0 ? [VS.selectedHandle] : [];
+	const members = new Set();
+	for (const index of picked) VS.handles[index]?.indices.forEach((/** @type {number} */ i) => members.add(i));
+	const normal = vertexSetNormal(VS.object.geometry, members);
+	if (!normal) return VS.object.getWorldQuaternion(frame);
+	return frameFromNormal(normalToWorld(normal, VS.object), objectAxesWorld(VS.object));
 }
 
 /**
@@ -1130,6 +1149,28 @@ export function smoothSelectedVerts(factor = 0.5, iterations = 1) {
 		return false;
 	}
 	return faceEditNow()?.smoothVertices(VS.object.uuid, keys, { factor, iterations }) ?? false;
+}
+
+/**
+ * Lane mac-edit-mesh-shear: SHEAR the selected vertices in the vertex gizmo's frame about its seat (faceEdit
+ * shearWithSeat states the rule). Positions only, so the handles keep their indices: the selection stays and
+ * the session is re-read in place.
+ * @param {{axis: any, along: any, amount: number}} params
+ * @returns {boolean}
+ */
+export function shearSelectedVerts(params) {
+	if (!VS.object || !VS.handles.length) return false;
+	const keys = selectedVertexKeys();
+	if (!keys.length) {
+		showToast('Select a vertex first, then Shear');
+		return false;
+	}
+	/** @type {any} */
+	const controls = get(TControls);
+	const proxy = VS.proxy && controls?.object === VS.proxy ? VS.proxy : null;
+	if (proxy) proxy.updateMatrixWorld(true);
+	const seat = proxy ? { position: proxy.getWorldPosition(new THREE.Vector3()), quaternion: proxy.getWorldQuaternion(new THREE.Quaternion()) } : null;
+	return faceEditNow()?.shearWithSeat(VS.object, keys, params, seat) ?? false;
 }
 
 /**
@@ -1577,8 +1618,8 @@ function applyPivotTransform() {
 	const pivot = g.seat;
 	VS.object.updateMatrixWorld();
 	const objQuat = VS.object.getWorldQuaternion(new THREE.Quaternion());
-	// R maps the PROXY frame into object-local; the proxy is seated with an
-	// identity pose, so this is the object's own inverse world rotation
+	// R maps the PROXY frame into object-local (World seats the proxy unturned, Local on the pick's
+	// own frame: see vertexGizmoFrame)
 	const R = objQuat.clone().invert().multiply(g.quat);
 	const Rinv = R.clone().invert();
 	const dQuatProxy = g.quat.clone().invert().multiply(VS.proxy.quaternion);

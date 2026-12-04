@@ -219,7 +219,7 @@ describe('whole-object keys', () => {
 		const { clip } = buildAuthoredClip(null, { keys: [{ t: 0, rotation: [0, 0, 0] }, { t: 1, rotation: [0, 45, 0] }] }, obj);
 		const read = describeAuthoredClip('c1', clip, true);
 		expect(read.default).toBe(true);
-		expect(read.channels.rotation.find((/** @type {any} */ c) => c.channel === 'rot.y').keys).toEqual([[0, 0], [1, 45]]);
+		expect(read.channels.rotation.find((/** @type {any} */ c) => c.channel === 'rot.y').keys).toEqual([[0, 0, 'ease-in-out'], [1, 45, 'ease-in-out']]); // 110: the ease comes back
 	});
 });
 

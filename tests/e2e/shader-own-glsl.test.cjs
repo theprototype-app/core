@@ -202,12 +202,12 @@ h.run(async () => {
 	await A.page.click('#shader-code-tab-json');
 	await A.page.waitForSelector('#shader-code-json .cm-content', { timeout: 10000 });
 	await A.page.click('#shader-code-json .cm-content');
-	await A.page.keyboard.press('Control+A');
+	await A.page.keyboard.press('ControlOrMeta+A');
 	await A.page.keyboard.insertText('{ nope');
 	await A.page.click('#shader-json-apply');
 	await until(A.page, async () => /Invalid JSON/.test(await A.page.locator('#shader-json-error').innerText().catch(() => '')), 'bad JSON is refused out loud');
 	await A.page.click('#shader-code-json .cm-content');
-	await A.page.keyboard.press('Control+A');
+	await A.page.keyboard.press('ControlOrMeta+A');
 	const good = JSON.stringify({
 		nodes: [{ id: 'surface', type: 'surface', position: { x: 300, y: 100 }, data: {} }, { id: 'c2', type: 'color', position: { x: 50, y: 100 }, data: { value: '#00ff00' } }],
 		edges: [{ id: 'e2', source: 'c2', sourceHandle: 'out', target: 'surface', targetHandle: 'albedo' }]

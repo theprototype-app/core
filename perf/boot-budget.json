@@ -9,7 +9,7 @@
 		},
 		"editor": {
 			"html": "index.html",
-			"maxJsGzBytes": 2693120,
+			"maxJsGzBytes": 2688000,
 			"maxFirstFrameMs": 32000
 		}
 	},
@@ -349,6 +349,34 @@
 			"play": "v1.89.1 1729.4 KB -> 1729.5 KB (+0.1), line 1730.0 KB unchanged",
 			"editor": "v1.89.1 2624.4 KB -> 2625.1 KB (+0.7, one new chunk: 167 -> 168) -> line 2630.0 KB (the int boot rule, #703: the measured build, next 5 KB up)",
 			"note": "v1.89.1 from its ci.yml run on main, 1.89.2 measured on the Deck. The growth is the library sharing hardening: sharedLibrary and one small new module, both on the boot path."
+		},
+		{
+			"date": "2026-12-02",
+			"lane": "boot-diet-190 (on lane/190-int de8219dd2, claude:9 condition 1)",
+			"play": "190-int union 1736.5 KB -> 1725.2 KB (-11.3), line 1730.0 KB unchanged",
+			"editor": "190-int union 2633.6 KB -> 2621.9 KB (-11.7) -> line 2630.0 -> 2625.0 KB (back to v1.89.2's line)",
+			"note": "Load order only. Lazy at first use: the gizmo orientation chip + its actions (first selection), the command palette (first open), the touch layout editor (first open), the confirm dialog (first question); /play loads GizmoControls when something is selected unlocked (the editor keeps it static); sharerStamp a leaf of its own; broughtFilesCore's tool sentences moved byte-equal to ai/broughtSentence.js. Build files 854 -> 876 (lazy chunks)."
+		},
+		{
+			"date": "2026-12-02",
+			"lane": "1.90.0 (on v1.89.2, 57e2973c)",
+			"play": "v1.89.2 1729.5 KB -> 1729.4 KB (-0.1), line 1730.0 KB unchanged (0.6 KB room: the next play-boot byte needs a diet first)",
+			"editor": "v1.89.2 2625.1 KB -> 2620.3 KB (-4.8), line 2625.0 KB (back from 2630.0, set by boot-diet-190)",
+			"note": "The union of Play starts from, play guests, the join answer in Play, gizmo orientations, the puck's axis chips and the AI building switch, after boot-diet-190 and its second pass (#809: menu parts, the confirm dialog and the modules manager load at first use). Build files 879."
+		},
+		{
+			"date": "2026-12-03",
+			"lane": "1.91.0 (on v1.90.0, 8ec8d3a4)",
+			"play": "v1.90.0 1729.4 KB -> 1727.9 KB (-1.5), line 1730.0 KB unchanged (2.1 KB room)",
+			"editor": "v1.90.0 2620.3 KB -> 2619.9 KB (-0.4), line 2625.0 KB unchanged",
+			"note": "The union of bones for built meshes (#763 #764 #766 #775 #780), the toasts and asks that wait for an answer, SVG in the Explorer, reference image tools, the browser floor and the fixes, after boot-diet-191 (#822: the UV editor on a remote's first UV-paint message, the recorder on the first take, script guest sources with the engine, the reference images window and its gizmo on first open; play 1748.4 -> 1727.9 KB, editor 2644.6 -> 2619.9 KB). Build files 885 by the export manifest (ceiling 900; slim export 805 of 850)."
+		},
+		{
+			"date": "2026-12-04",
+			"lane": "1.92.0 (on v1.91.0, 9ddf58474)",
+			"play": "v1.91.0 1727.9 KB -> 1728.5 KB (+0.6), line 1730.0 KB unchanged (1.5 KB room)",
+			"editor": "v1.91.0 2619.9 KB -> 2623.1 KB (+3.2), line 2625.0 KB unchanged",
+			"note": "The 110 union (AI hands and eyes: edit_mesh words + session, named parts, reference trace, scene check, data eyes, arrange, tour, style sheets, live edits, puck gizmo, Shear); play dieted first by int/110-boot-diet (meshPartsBase, chipDock + gizmoOrientationHook, photoWire leaves). Manifest 895/900."
 		}
 	],
 	"throttle": {

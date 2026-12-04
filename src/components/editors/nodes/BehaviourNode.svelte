@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { keyLabel } from '$lib/keyLabel.js'; // mac-shortcut-labels: Cmd / Option on a Mac
 	import Icon from '../../ui/Icon.svelte';
 	// 34 R3 (D1): a Behaviour node's card — its name, whether it runs (and where: the authority
 	// runs the handlers), and the way into its derived live node view (D2).
@@ -96,7 +97,7 @@
 			</button>
 			<button
 				class="nodrag nopan behaviour-code rounded-sm bg-surface-active px-2 py-0.5 text-text hover:bg-border-strong"
-				title="Edit this behaviour's source in the code workspace (Ctrl+S reloads it)"
+				title={keyLabel('Edit this behaviour\'s source in the code workspace (Ctrl+S reloads it)')}
 				on:click={() => import('$lib/codeWorkspace').then((m) => m.openCode({ source: 'behaviour', ref: { nodeId: id, graphId: $activeGraphId } }))}
 			>
 				Code

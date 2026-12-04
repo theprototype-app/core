@@ -100,7 +100,7 @@ h.run(async () => {
 	await page.waitForSelector('#settings-search');
 	await page.fill('#settings-search', 'theme colour');
 	await page.focus('#settings-search');
-	await page.keyboard.press('Control+A');
+	await page.keyboard.press('ControlOrMeta+A');
 	const inField = await page.evaluate(() => {
 		const i = /** @type {HTMLInputElement} */ (document.getElementById('settings-search'));
 		return i.value.slice(i.selectionStart ?? 0, i.selectionEnd ?? 0);

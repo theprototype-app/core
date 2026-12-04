@@ -163,9 +163,11 @@ describe('the inventory: which toasts reach Play is a decision, written down her
 		'src/lib/moduleSDK.js': 1, // a module failed to load
 		'src/lib/peerApproval.js': 1, // you were removed
 		'src/lib/peerHandler.svelte.js': 5, // session id taken, connection error, host reloading / back / gone
+		'src/lib/physics.js': 2, // #722: the game's host left: you / <peer> now run it, or nobody here can
 		'src/lib/peerModeration.js': 1, // you were removed (and blocked)
 		'src/lib/sdk/storage.js': 1, // a module's saved value did not fit
-		'src/lib/sessions.js': 1 // <peer> wants to load a session (Accept / Decline)
+		'src/lib/sessions.js': 1, // #722: share-or-stash (a question that blocks play)
+		'src/lib/proposalAccept.js': 1 // <peer> wants to load a session (Accept / Decline): #768's sticky card, was sessions.js
 		// a script error and an installed module's load failure carry the SCRIPT'S / MODULE'S words: they are API
 		// notices now (apiToast, below), not core lines
 	};
@@ -179,7 +181,7 @@ describe('the inventory: which toasts reach Play is a decision, written down her
 				const p = path.join(dir, e.name);
 				if (e.isDirectory()) walk(p);
 				else if (/\.(js|ts|svelte)$/.test(e.name)) {
-					const n = (fs.readFileSync(p, 'utf8').match(/\{\s*play:\s*'[a-z-]+'\s*\}/g) || []).length;
+					const n = (fs.readFileSync(p, 'utf8').match(/\{\s*play:\s*'[a-z-]+'\s*(?:,\s*offer:\s*'[a-z-]+'\s*)?\}/g) || []).length;
 					if (n) found[path.relative(path.resolve(root, '..'), p).split(path.sep).join('/')] = n;
 				}
 			}

@@ -1,0 +1,68 @@
+{
+	"update_objects": [
+		"uuid \"scene\" sets the scene's Physics (world.gravity, world.ground.friction / restitution, world.knock …) and Play (play.flying, play.banner.text, play.reach …) for everyone, so it asks first: that row answers needsConfirm with a confirmId; repeat it as {uuid: \"scene\", confirmId, wait: 30} to apply."
+	],
+	"set_look": [
+		"The same in every action that has it: objects = object uuids (list_scene); faces = which faces: {\"normal\": a word or [x,y,z], \"angle\": 30}…; confirmId = the id a needsConfirm answer gave: repeat the call with it to get the host's answer and apply.",
+		"If they answer This session or Always, later calls of that kind apply at once (allowedFor); wait = with confirmId: seconds to wait for the answer (up to 60)."
+	],
+	"set_look.edit_shader": [
+		"Change a shader graph: params [{node, param, value}] for values (param \"label\" names the node for the person in the Shader Editor), add… Editing the scene default (\"scene\") or a post graph (\"post:…\") changes the whole scene's look: the host may be asked first (needsConfirm; repeat the call with confirmId)."
+	],
+	"set_look.post": [
+		"This changes the whole scene's look: the first call returns needsConfirm and the host is asked; repeat it with confirmId."
+	],
+	"set_look.sky": [
+		"Changes the whole scene's look, so the host is asked first: it answers needsConfirm, then repeat with confirmId."
+	],
+	"set_look.light": [
+		"Changes the whole scene's look, so the host is asked first (needsConfirm, then repeat with confirmId)."
+	],
+	"set_look.quality": [
+		"The first call returns needsConfirm; call again with confirmId (and wait) for the answer."
+	],
+	"set_look.preset": [
+		"Changes the whole scene's look: the first call returns needsConfirm and the host is asked; repeat it with confirmId."
+	],
+	"run": [
+		"The same in every action that has it: confirmId = from a needsConfirm answer; wait = with confirmId: seconds to wait (at most 60)."
+	],
+	"run.play": [
+		"The first time the person is asked on their screen (Always / This time / No, per app): call again with the confirmId."
+	],
+	"run.press": [
+		"The first time the person is asked (Always / This time / No): call again with the confirmId."
+	],
+	"run.tree": [
+		"The first read asks the person on their screen (\"see the names and values of controls in your open panels\": Always / This time / No): call again with the confirmId."
+	],
+	"run.assistant": [
+		"The person is asked on their screen (Always / This time / No, per app; This time is this one task, and after No you are refused for the session): call again with the confirmId."
+	],
+	"hud.select": [
+		"It rides show's panel answer (the same first-use question; asked: call again with the confirmId)."
+	],
+	"timeline.open": [
+		"Asked: call again with the confirmId."
+	],
+	"undo_last": [
+		"… press \"undo\" / \"redo\" presses the PERSON's own Undo / Redo, for \"undo what I did\" (count, or to: a step id = undo back to here; in order only, refused over someone else's newer change); the first time the person is asked (needsConfirm, then call again with confirmId)."
+	],
+	"files": [
+		"delete moves it to the Explorer's Deleted bin (a folder with files in it, or a delete with the bin switched off, asks the person on their screen first: call again with the confirmId); restore brings it back (list {deleted: true} shows what can come back).",
+		"delete moves it to the Explorer's Deleted bin, exactly as the person's own delete (a folder with files in it, or a delete with the bin switched off, asks the person on their screen first: call again with the confirmId); restore brings it back (list {deleted: true} shows what can come back)."
+	],
+	"show": [
+		"The first time, the person is asked ONE question on their screen for every kind this app has not been answered yet, panel (also layout, reveal, select, flow, preview, the publish fill) / camera / code (Always / This time / Only this / No; permissions are kept per app): call again with the confirmId; after No, do not ask again, tell them where to look instead."
+	],
+	"scene": [
+		"When they said nothing, leave unsaved out: they are asked on their screen (Save and open / Open without saving / Cancel) and you call again with the confirmId.",
+		"versions = a scene's saved versions (labels and pins are shared with the session) and this device's checkpoints, each with an id (name: another scene; default the open one); label {version, label} names one (no version: saves a new version of the open scene under that label); pin {version, on}; restore {version} ALWAYS asks the person on their screen (call again with the confirmId): alone it loads here; with others in the scene it is a proposal everyone accepts."
+	],
+	"status": [
+		"openQuestions lists the questions still waiting for an answer, each with its confirmId: use that id (call again with confirmId and wait) rather than asking again; repeating an open call returns the same question."
+	],
+	"screenshot": [
+		"Its holder is asked once per app: needsConfirm, then confirmId."
+	]
+}

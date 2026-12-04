@@ -113,8 +113,7 @@ allow="autoplay; fullscreen *; xr-spatial-tracking; gamepad" allowfullscreen></i
 
 h.run(async () => {
 	if (!MINIGOLF || !SKYRUN) {
-		console.log('SKIP: no authored mini-golf / sky-run .tpscene (set MINIGOLF_TPSCENE and SKY_RUN_TPSCENE)');
-		return;
+		h.fixtureMissing('authored mini-golf / sky-run .tpscene (set MINIGOLF_TPSCENE and SKY_RUN_TPSCENE)');
 	}
 	const browser = await h.launch({ args: h.GPU_ARGS });
 

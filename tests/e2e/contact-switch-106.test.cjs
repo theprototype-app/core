@@ -87,7 +87,8 @@ const state = (page) =>
 
 async function openMenu(/** @type {any} */ page) {
 	if (!(await page.locator('#preview-menu').count())) await page.locator('#preview-more').click();
-	await page.waitForSelector('#preview-menu', { timeout: 5000 });
+	// 20 s: on a loaded Deck slot the menu is up but the page answers the wait late (resolved visible, then timed out)
+	await page.waitForSelector('#preview-menu', { timeout: 20000 });
 }
 async function closeMenu(/** @type {any} */ page) {
 	if (await page.locator('#preview-menu').count()) await page.keyboard.press('Escape');
@@ -184,6 +185,13 @@ h.run(async () => {
 	for (const [n, x] of /** @type {[string, string][]} */ ([['Off', saveOffAgain], ['On', saveOn]]))
 		if (x !== saveOff) console.log(`  3. INFO the save with the switch ${n} differs from the Auto one (${x.length} vs ${saveOff.length} chars): ${saveDiff(saveOff, x)}`);
 	h.check(saveOn === saveOff && saveOffAgain === saveOff, `3. a save is the same with the switch On, Off and Auto (${saveOn.length} chars)`);
+	// on a miss, say WHERE the saves part (the length alone hid what differed): first differing char, 60 around it
+	for (const [name, other] of /** @type {[string, string][]} */ ([['On', saveOn], ['Off again', saveOffAgain]])) {
+		if (other === saveOff) continue;
+		let i = 0;
+		while (i < saveOff.length && saveOff[i] === other[i]) i++;
+		console.log(`  3. ${name} parts from the first save at char ${i}:\n     first: ...${saveOff.slice(Math.max(0, i - 60), i + 60)}\n     ${name}: ...${other.slice(Math.max(0, i - 60), i + 60)}`);
+	}
 	const named = [...saveOn.matchAll(/.{0,40}contact.{0,40}/gi)].map((m) => m[0]);
 	h.check(!/contactShadows/i.test(saveOn), `3. the save carries no contactShadows key (other "contact" words, unchanged On/Off: ${JSON.stringify(named.slice(0, 2))})`);
 	h.check((await state(page)).envAt === envAt0, '3. the environment was not re-stamped by the switch');

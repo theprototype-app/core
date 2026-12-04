@@ -30,7 +30,7 @@ function pressFor(combo) {
 	if (/\s/.test(combo) || /\(hold\)/.test(combo)) return '';
 	const parts = combo === 'Ctrl++' ? ['Ctrl', '+'] : combo.split('+');
 	const key = parts.pop() || '';
-	const mods = parts.map((m) => (m === 'Ctrl' ? 'Control' : m));
+	const mods = parts.map((m) => (m === 'Ctrl' ? 'ControlOrMeta' : m));
 	/** @type {Record<string, string>} */
 	const named = { '?': 'Shift+Slash', '`': 'Backquote', '=': 'Equal', '-': 'Minus', '/': 'Slash', '+': 'Shift+Equal', _: 'Shift+Minus' };
 	let k;
@@ -138,7 +138,7 @@ h.run(async () => {
 	await page.waitForTimeout(200);
 	h.check(!(await page.locator('#shortcut-sheet').isVisible()), 'Escape closes it');
 	await focusViewport();
-	await page.keyboard.press('Control+Slash');
+	await page.keyboard.press('ControlOrMeta+Slash');
 	await page.waitForTimeout(400);
 	h.check((await L.storeValue(page, 'settingsOpen')) === true && (await L.storeValue(page, 'settingsSection')) === 'shortcuts', 'Ctrl+/ opens Settings › Shortcuts');
 	// 1.26's Settings opens with its search field focused, where ? is typed text; the rule under
@@ -365,7 +365,7 @@ h.run(async () => {
 	const selD = await L.storeValue(page, 'selectedObjects');
 	if (!selD?.length) console.log('  selection lost before Ctrl+D: ' + JSON.stringify(selD));
 	const countIs = (/** @type {number} */ n, /** @type {string} */ what) => h.eventually(objectCount, (c) => c === n, what, 5000).catch(() => null);
-	await page.keyboard.press('Control+KeyD');
+	await page.keyboard.press('ControlOrMeta+KeyD');
 	await countIs(n0 + 1, 'the duplicate lands');
 	h.check((await objectCount()) === n0 + 1, `Ctrl+D duplicates the selection (${n0} -> ${await objectCount()})`);
 	if ((await objectCount()) !== n0 + 1)
@@ -375,22 +375,22 @@ h.run(async () => {
 			return { sel: r(s.selectedObjects), scope: s.keyScope.lastScope(), act: document.activeElement?.id || document.activeElement?.tagName, modal: r(s.anyModalOpen), locked: r(s.isLocked), mode: r(s.editorMode), notes: localStorage.getItem('notifications')?.slice(-300) };
 		})));
 	await page.waitForTimeout(400);
-	await page.keyboard.press('Control+KeyZ');
+	await page.keyboard.press('ControlOrMeta+KeyZ');
 	await countIs(n0, 'the undo lands');
 	h.check((await objectCount()) === n0, `Ctrl+Z undoes it (${await objectCount()})`);
-	await page.keyboard.press('Control+KeyY');
+	await page.keyboard.press('ControlOrMeta+KeyY');
 	await countIs(n0 + 1, 'the redo lands');
 	h.check((await objectCount()) === n0 + 1, `Ctrl+Y redoes it (${await objectCount()})`);
-	await page.keyboard.press('Control+Shift+KeyZ');
+	await page.keyboard.press('ControlOrMeta+Shift+KeyZ');
 	await page.waitForTimeout(300);
-	await page.keyboard.press('Control+KeyZ');
+	await page.keyboard.press('ControlOrMeta+KeyZ');
 	await page.waitForTimeout(500);
 	h.check((await objectCount()) === n0, 'Ctrl+Shift+Z is redo too (nothing left to redo, then undo goes back)');
 	await page.evaluate((u) => window.__tp.test.v1.objectActions.selectObject(u), boxId);
 	await page.keyboard.press('Delete');
 	await page.waitForTimeout(600);
 	h.check((await objectCount()) === n0 - 1, `Delete removes the selection (${await objectCount()})`);
-	await page.keyboard.press('Control+KeyZ');
+	await page.keyboard.press('ControlOrMeta+KeyZ');
 	await page.waitForTimeout(600);
 	h.check((await objectCount()) === n0, 'and Ctrl+Z brings it back');
 	const objOpen = async () => (await L.storeValue(page, 'objectListClose')) === false;

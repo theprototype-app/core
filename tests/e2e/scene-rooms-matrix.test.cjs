@@ -95,12 +95,20 @@ const waitDialog = async (p, re, timeout = 12000) => {
 	return null;
 };
 const answerGuardIfAny = async (p, value) => {
-	await p.page.waitForTimeout(600);
-	const d = await dialog(p);
-	if (!d || !/^Open "/.test(d.title)) return false;
-	await answer(p, value);
-	await p.page.waitForTimeout(500);
-	return true;
+	// 507934d0 (56 C13): a GUEST opening its own Library scene is first asked, under the same 'Open "X"?'
+	// title, whether to leave the session or stay (Explorer.svelte). Staying is the ordinary route these
+	// checks are about (it asks share-or-private), so that question is answered 'stay' and the
+	// unsaved-changes guard, when it comes behind it, gets `value`. Told apart by their choices.
+	let answered = false;
+	for (let i = 0; i < 2; i++) {
+		await p.page.waitForTimeout(600);
+		const d = await dialog(p);
+		if (!d || !/^Open "/.test(d.title)) return answered;
+		await answer(p, d.choices.includes('stay') ? 'stay' : value);
+		answered = true;
+		await p.page.waitForTimeout(500);
+	}
+	return answered;
 };
 
 const popoverOpen = (p) => p.page.evaluate(() => !!document.querySelector('#peers-popover'));

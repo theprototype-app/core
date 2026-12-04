@@ -4,6 +4,8 @@
 //
 //   e2e-slot --exclusive -- env APP_URL=https://theprototype.app:5390/ node tests/e2e/place-drag-perf.test.cjs
 const h = require('./helpers.cjs');
+const os = require('os');
+const path = require('path');
 
 const SAMPLE_MS = 4000;
 
@@ -140,8 +142,8 @@ h.run(async () => {
 	console.log('  drag: ' + JSON.stringify(drag));
 	h.check(drag.mean <= idle.mean * 1.1, `frame time while dragging is within 10% of idle (mean ${drag.mean.toFixed(2)} vs ${idle.mean.toFixed(2)} ms)`);
 	h.check(drag.longTasks === 0 || drag.longest < 50, 'no long task while dragging (' + drag.longTasks + ', longest ' + drag.longest.toFixed(0) + ' ms)');
-	require('fs').mkdirSync('/home/deck/.code/lanes-30/after-39/39-place', { recursive: true });
-	require('fs').writeFileSync('/home/deck/.code/lanes-30/after-39/39-place/perf-drag.json', JSON.stringify({ tris: glb.tris, budget: 50000, tier, idle, drag, at: new Date().toISOString() }, null, 1));
+	require('fs').mkdirSync(path.join(os.homedir(), '.code/lanes-30/after-39/39-place'), { recursive: true });
+	require('fs').writeFileSync(path.join(os.homedir(), '.code/lanes-30/after-39/39-place/perf-drag.json'), JSON.stringify({ tris: glb.tris, budget: 50000, tier, idle, drag, at: new Date().toISOString() }, null, 1));
 
 	await h.finish(browser);
 });

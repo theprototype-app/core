@@ -37,7 +37,7 @@ h.run(async () => {
 	);
 
 	// ---- 1. Ctrl+A through the real keydown --------------------------------
-	await A.page.keyboard.press('Control+a');
+	await A.page.keyboard.press('ControlOrMeta+a');
 	await A.page.waitForTimeout(300);
 	const all = await A.page.evaluate(() => {
 		let set = [];
@@ -55,7 +55,7 @@ h.run(async () => {
 		return !!w.faceEdit.faceEditObject;
 	}, built.uuids[0]);
 	h.check(inSession, 'a mesh session is open (premise)');
-	await A.page.keyboard.press('Control+a');
+	await A.page.keyboard.press('ControlOrMeta+a');
 	await A.page.waitForTimeout(250);
 	const duringSession = await A.page.evaluate(() => {
 		const w = window.__tp?.test.v1;

@@ -41,13 +41,15 @@ h.run(async () => {
 	await h.connect(B, A);
 
 	// each side gets the question about ITS objects
+	// the toast a person sees: the words are also in the screen-reader live region (.sr-only), and a bare
+	// getByText matched both, so isVisible() threw (strict mode) and the row read false while the ask was up
 	await h.eventually(
-		() => A.page.getByText(/Share your 2 objects/).isVisible().catch(() => false),
+		() => h.toastShown(A.page, /Share your 2 objects/),
 		(v) => v === true,
 		'A asked about its 2 objects'
 	);
 	await h.eventually(
-		() => B.page.getByText(/Share your 1 object\b/).isVisible().catch(() => false),
+		() => h.toastShown(B.page, /Share your 1 object\b/),
 		(v) => v === true,
 		'B asked about its 1 object'
 	);

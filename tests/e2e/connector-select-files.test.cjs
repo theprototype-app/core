@@ -25,7 +25,7 @@ h.run(async () => {
 	await page.evaluate(() => window.__tp.test.v1.aiAssistantHidden.set(''));
 	const relay = await fakeRelay(page);
 	await installProvider(page);
-	await page.locator('#connect-claude-button').click();
+	await page.locator('#connect-claude-switch').click();
 	await h.eventually(() => connectorPhase(A), (p) => p === 'connected', 'connected', 15000);
 	let seq = 0;
 	const call = async (tool, args = {}, scope = 'edit', timeout = 60000) => {
@@ -250,7 +250,7 @@ h.run(async () => {
 	await page.waitForTimeout(300);
 	await page.getByText('Rename', { exact: true }).first().click();
 	await page.waitForTimeout(300);
-	await page.keyboard.press('Control+a');
+	await page.keyboard.press('ControlOrMeta+a');
 	await page.keyboard.type('t1.txt');
 	await page.keyboard.press('Enter');
 	await page.waitForTimeout(500);

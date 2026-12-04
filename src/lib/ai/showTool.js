@@ -34,6 +34,8 @@ export { playModeTool, pressGameTool, playToolResetForTest, playToolDebug } from
 import { sessionAnswers, alwaysAllowed, setAlways, GRANT_KINDS, marksOffReason, firstMarks, marksToastText, marksEnabled } from './showGrants.js';
 // 107b L1: layouts and docking, in show's own chunk (a chunk of its own would pass the export's file ceiling)
 import * as L1M from './showLayout.js';
+import { preferenceAction } from './prefsTool.js'; // 110: this device's preferences (rides this chunk)
+import { PREFS_KIND, PREFS_PER_MINUTE } from './prefsCore.js';
 // 107b-small (S1): the view by voice (notes, saved views, relative moves, view mode, grid, snapping), in this chunk too
 import * as V from './showView.js';
 // 108 U1b: guide marks ride this chunk (no lazy chunk of their own); the layer mounts on the first set
@@ -44,6 +46,7 @@ export { guideMarksDebug, setControlResolver };
 /** this page's answers: 'session' (This time) | 'no' — 107: kept in showGrants so Settings lists them with Revoke */
 const answers = sessionAnswers;
 const calls = createRateLimit(SHOW_PER_MINUTE);
+const prefsPace = createRateLimit(PREFS_PER_MINUTE);
 let lastCameraAt = 0;
 /** what `back` undoes, newest last @type {{label: string, undo: () => Promise<string> | string}[]} */
 let stack = [];
@@ -656,8 +659,21 @@ export async function showTool(args, ctx = {}) {
 		return { cleared: had, note: had ? 'The marks are gone from the person\'s screen.' : 'No marks were up.' };
 	}
 	if (raw === 'guide_marks') return guideMarksAction(a, by);
+	// 102b-publish (tier "prepare only"): state 'check' only reads (no question, not paced). Never a grant kind: publishing
+	// is not one (showGrants rule). 102b-publish-2 (claude:9): fill + open rides the panel kind's ask-once (Always / This
+	// time / No), so an app the person never let open panels cannot pop the Publish form on their screen. A fill that
+	// cannot happen now is refused before anyone is asked
+	if (raw === 'publish') {
+		const P = await import('./showMore.js');
+		const pctx = { by, fail, line, push, inVR };
+		if (String(a.state ?? 'open') === 'check') return P.publishAction(a, pctx);
+		const no = await P.publishNotNow(a, pctx);
+		if (no) return no;
+	}
+	// 110: this device's own preferences. Its own kind and its own question (gatePrefsKind), never show's combined one
+	if (raw === 'preference') return preferenceAction(a, { by, owner: ctx.owner, fail, line, push, busy: busyReason, mayRead: allowed(PREFS_KIND, by), gate: gatePrefsKind });
 	// 107-select-files: reveal (Explorer), select (no camera), flow (Flow editor) ride the panel kind's answer (MORE_KIND)
-	if (!['panel', 'camera', 'code', 'layout', 'arrange', 'reveal', 'select', 'flow', 'view', 'preview'].includes(raw)) return fail('action: panel, panels, layout, arrange, camera, code, reveal, select, flow, view, preview, guide_marks, clear_guide_marks or back');
+	if (!['panel', 'camera', 'code', 'layout', 'arrange', 'reveal', 'select', 'flow', 'view', 'preview', 'publish'].includes(raw)) return fail('action: panel, panels, layout, arrange, camera, code, reveal, select, flow, view, preview, publish, preference, guide_marks, clear_guide_marks or back');
 	// rule 2 first: a denied or unknown panel is refused without asking and without spending the minute's calls
 	if (raw === 'panel') {
 		const asked = String(a.name ?? a.panel ?? '');
@@ -670,7 +686,7 @@ export async function showTool(args, ctx = {}) {
 	}
 	// 107-panels: a layout asks as a panel change (the same first-use kind: "open and close your panels and select things in them")
 	// 107b-small (S1, question Q4): view mode, grid, snapping and saved views ride the camera kind ("move your view")
-	const action = raw === 'view' ? 'camera' : raw === 'layout' || raw === 'arrange' ? 'panel' : MORE_KIND[raw] ?? raw;
+	const action = raw === 'view' ? 'camera' : raw === 'layout' || raw === 'arrange' || raw === 'publish' ? 'panel' : MORE_KIND[raw] ?? raw;
 	const busy = busyReason();
 	if (busy) return fail(busy + ': show waits until they stop (try again in a moment)', { busy: true, retryAfter: 3 });
 	// the camera's own pacing first (it is synchronous): the checks below await
@@ -694,6 +710,7 @@ export async function showTool(args, ctx = {}) {
 		if (raw === 'camera') return cameraAction(a, by);
 		if (raw === 'code') return codeAction(a, by);
 		if (raw === 'view') return V.viewAction(a, { by, fail, line, push });
+		if (raw === 'publish') return (await import('./showMore.js')).publishAction(a, { by, fail, line, push, inVR });
 		// 107-select-files (lazy): the registry's own open / read (panels.js), by id
 		const { PANEL_BY_ID } = await import('./panelsCore.js');
 		const P = await import('./panels.js');
@@ -837,6 +854,54 @@ export async function gateShowKind(kind, args, by, run, owner) {
 	});
 }
 
+// ---------------------------------------------------------------- 110 (110-settings-ask): this device's preferences
+
+/** what the preferences question adds to its first line */
+export const PREFS_PROMPT_TAIL = ' Each change shows here and can be put back. Privacy, safety, sign-in, account and connection are never changed.';
+
+/**
+ * THE ONE QUESTION for this device's own preferences (the `prefs` kind): show {preference} and set_quality both ask
+ * here and nowhere else. Asked once per app (Always / This time / No, answered in this tab by the person only; Settings
+ * > Privacy lists it with Revoke), never show's combined question and never covered by an older "Allow everything". What
+ * may change is prefsCore.PREFS plus set_quality's own levels: this gate opens nothing else. Applied changes are paced
+ * for all rows together. A confirmId call reads its own question's answer (the stored change runs, at most once).
+ * @param {string} tool the asking tool (a confirmId only answers the tool that asked) @param {any} args @param {string} by
+ * @param {() => Promise<any>} run the change @param {string} [owner] the call's own identity
+ * @param {string} [what] the first change, in words (the question names it)
+ * @returns {Promise<any>}
+ */
+export async function gatePrefsKind(tool, args, by, run, owner, what) {
+	const who = String(by || 'The assistant');
+	const kind = PREFS_KIND;
+	/** @param {any} r */
+	const heard = (r) => {
+		if (r?.cancelled) answers.set(answerKey(kind, who), 'no');
+		return r;
+	};
+	if (args?.confirmId !== undefined && args?.confirmId !== null && args?.confirmId !== '')
+		return askPerson(tool, args, { owner, summary: '', prompt: '', choices: [], apply: () => ({ error: 'no such question' }) }).then(heard);
+	if (answers.get(answerKey(kind, who)) === 'no')
+		return fail('the person said no to letting you ' + KIND_WORDS[kind] + ' in this session: tell them which row to change instead', { refused: true, denied: true });
+	const wait = prefsPace.check();
+	if (wait) return fail('preference changes are paced (' + PREFS_PER_MINUTE + ' a minute): wait ' + wait + ' s', { retryAfter: wait });
+	const go = async () => {
+		prefsPace.note();
+		return run();
+	};
+	if (allowed(kind, who)) return go();
+	return askPerson(tool, args, {
+		owner,
+		summary: KIND_WORDS[kind] + (what ? ', first: ' + what : ''),
+		prompt: 'Let ' + who.replace(/^An /, 'an ') + ' ' + KIND_WORDS[kind] + '?' + (what ? ' First: ' + String(what).slice(0, 80) + '.' : '') + PREFS_PROMPT_TAIL,
+		choices: [...(trustedApp(who) ? [{ label: 'Always', value: 'always' }] : []), { label: 'This time', value: 'session' }, { label: 'No', value: 'no', cancel: true }],
+		apply: async (value) => {
+			if (value === 'always') setAlways(kind, true, who);
+			else answers.set(answerKey(kind, who), 'session');
+			return go();
+		}
+	}).then(heard);
+}
+
 // ---------------------------------------------------------------- 108 (108-grants-read): ui_tree's `read` and the Guide marks
 // switch. personTools registers both with uiTree's seams (setReadGate / setPointGate) on each call.
 
@@ -894,6 +959,7 @@ export function showToolResetForTest() {
 	markCalls.reset();
 	answers.clear();
 	calls.reset();
+	prefsPace.reset();
 	lastCameraAt = 0;
 	stack = [];
 }

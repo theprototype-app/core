@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { keyLabel } from '$lib/keyLabel.js'; // mac-shortcut-labels: Cmd / Option on a Mac
+	import { ownMenu } from '$lib/ui/ownMenu.js';
 	import { httpsUrl } from '$lib/safeUrl.js';
 	import { roving, SEG_ROW } from '$lib/keyboardNav'; // mac-keyboard-path-2: a tp-seg pill row is one tab stop
 	import { explorerTouchDrop, explorerTouchHover, explorerTouchEnd } from '$lib/explorerDropTarget.js';
@@ -20,7 +22,7 @@
 	// undocks into a floating window.
 	import { get } from 'svelte/store';
 	import { tick, untrack } from 'svelte';
-	import { explorerClose, mobileUndockAllowed, explorerSceneSaveArm, explorerRevealArm, peers } from '../../stores/appStore.js';
+	import { explorerClose, mobileUndockAllowed, explorerSceneSaveArm, explorerRevealArm, peers, userdata } from '../../stores/appStore.js';
 	import { settingsOpen, settingsSection } from '../../stores/appStore.js';
 	import { explainMissing, openToolRow } from '$lib/tools/toolLinks.js'; // 73 AI4
 	import { featureStatus } from '$lib/tools/toolStatus.js';
@@ -234,6 +236,7 @@
 	import { sessionVolumes, isSessionVolumeId } from '$lib/sessionVolumeState';
 	const sessionRuntime = () => import('$lib/sessionVolumes');
 	import { formatBytes, SHARE_SCOPE_LABELS } from '$lib/sessionVolumeCore';
+	import { fromPeer, sharerName, keptAsText, downloadName, downloadAsks, downloadQuestion, downloadQuestionMany, cleanFileName, cleanLabel } from '$lib/shareDownload';
 	// ROADMAP 22 R4 — WHO IS IN THIS SCENE, on the card. The session is the mesh and every
 	// peer in it carries a scene tag (peerScenes); a scene card reads the tags for the scene
 	// it stands for and says who is standing there, you included, and offers to JOIN them.
@@ -372,7 +375,7 @@
 	import { focusStack } from '$lib/windowFocus';
 	import ScrollStrip from '../ui/ScrollStrip.svelte';
 	import { phoneShellActive } from '$lib/ui/phoneShell.js';
-	import { touchHold, holdEvent, HOLD_MS } from '$lib/ui/touchHold.js';
+	import { holdEvent, HOLD_MS } from '$lib/ui/touchHold.js';
 	import { tabbable, resizeGroup, tabGroups } from '$lib/windowTabs';
 	import { dockable } from '$lib/docking';
 	import ContextMenu from '../ContextMenu.svelte';
@@ -751,6 +754,21 @@
 	}
 
 	/**
+	 * Who a Library row came from, '' for our own files and for cards that are views of something else
+	 * (a pack, the Scene manifest, a mounted project, the bin). The rules live in shareDownload.js; this
+	 * is only the wording. The name is the roster name of the participant the bytes came from, never the
+	 * owner a shared row claims; a row with no bytes here yet says only that it came from someone.
+	 */
+	function fromLabel(item: any) {
+		if (!item || item.packEntry || item.sceneEntry || item.volumeItem || item.deletedEntry || !fromPeer(item)) return '';
+		return sharerName(item, $userdata, $peers?.peer?.id ?? null) || 'another participant';
+	}
+	/** a row from somebody else that is stored as text although its name says another kind */
+	const keptText = (item: any) => !!item && !item.remoteItem && !!fromLabel(item) && keptAsText(item, kindOf(String(item.name ?? '')));
+	const fromTitle = (item: any) =>
+		'Shared here by ' + fromLabel(item) + (keptText(item) ? '. Kept as text: it downloads with .txt added.' : '');
+
+	/**
 	 * R22 round 2 (user) — THE MUTED TREATMENT, in one place because it lands on four
 	 * different things: a file's icon, a file's thumbnail, a folder's icon and a name. A
 	 * local file is not broken or absent, so this is a TINT and a fade rather than a
@@ -1105,6 +1123,7 @@
 		scene: 'map', // 21-F4: a level (.tpscene)
 		anim: 'person-standing', // 57 M1: an animation clip (.tpanim)
 		splat: 'scan-box', // 102: a Gaussian splat (.ply / .spz / .splat)
+		svg: 'pen-tool', // 81 X2: a vector drawing (.svg)
 		tpchat: 'message-square', // 56 C10: a chat of the scene (Scene ▸ chats)
 		perf: 'gauge' // 107b R1: a kept Profiler recording (.tpprof)
 	};
@@ -1121,11 +1140,12 @@
 		scene: 'Scenes',
 		anim: 'Animation clips',
 		splat: 'Gaussian splats',
-		perf: 'Performance recordings'
+		perf: 'Performance recordings',
+		svg: 'SVG drawings'
 	};
 	/** R22-R7: the filter's fixed order. Every kind the Explorer can hold, so the menu is
 	 * a statement about the app rather than about this library's current contents. */
-	const FILTER_KINDS = ['image', 'object', 'splat', 'anim', 'audio', 'video', 'text', 'scene', 'prefab', 'perf'];
+	const FILTER_KINDS = ['image', 'svg', 'object', 'splat', 'anim', 'audio', 'video', 'text', 'scene', 'prefab', 'perf'];
 	const KIND_COLORS: Record<string, string> = {
 		image: 'ico-image',
 		audio: 'ico-audio',
@@ -1137,6 +1157,7 @@
 		scene: 'ico-prefab', // 21-F4: levels share the prefab tint
 		anim: 'ico-object', // 57 M1: a clip belongs with the models it moves
 		splat: 'ico-object', // 102: a scan is placed like a model
+		svg: 'ico-image', // 81 X2: a drawing takes the picture tint
 		tpchat: 'ico-doc' // 56 C10
 	};
 
@@ -2822,6 +2843,7 @@
 	// short dock (18-B).
 	const ROOTS_MIN = 56;
 	let treeColH = $state(0);
+	let mountsH = $state(0); // the mounts section as rendered, rounded UP (measureChrome)
 	let rootsResizing = $state(false);
 	let rootsH = $state(
 		(typeof localStorage !== 'undefined' && parseInt(safeStorage.getItem('explorerRootsH') ?? '')) ||
@@ -2849,12 +2871,45 @@
 	 * second grip would be one more thing to find when the thing you wanted was never to
 	 * have to look for it.
 	 *
-	 * The two constants are chrome, not policy — MEASURED at 37 and 49 and rounded UP, so
-	 * the reserve errs toward the Library, which is what the rule is for.
+	 * The two chromes are not policy, and since mac-ui-leads-1 they are not constants either:
+	 * they were MEASURED once at 37 and 49 and rounded up to 40/50, then the chrome grew and
+	 * ate the margin (the Library floor measured 94 < 96, explorer-tree-floor). Each is now
+	 * DERIVED from the chrome itself (measureChrome): the section's padding and border, its
+	 * fixed children and the gaps between them, rounded UP. Never "section minus list": the
+	 * list is what these ceilings size, and a value read off it fed transient frames back in
+	 * (probed: the mount cap swung 140 -> 132 and the Library dropped to 91 meanwhile). The old
+	 * numbers are only the guess before the first layout.
 	 */
 	const LIBRARY_MIN = 96; // the Library row plus ~3 folder rows: visible AND usable
-	const MOUNTS_CHROME = 40; // the pinned "＋ Mount project…" row and the section padding
-	const ROOTS_CHROME = 50; // "＋ New folder", the grip and the section padding
+	let MOUNTS_CHROME = $state(40); // the pinned "＋ Mount project…" row and the section padding (guess until measured)
+	let ROOTS_CHROME = $state(50); // "＋ New folder", the grip and the section padding (guess until measured)
+
+	/**
+	 * mac-ui-leads-1: measure a pinned section's CHROME (everything in it but its scrolling list) and its
+	 * own height, both in fractional px rounded UP, so the reserve errs toward the Library as the rule
+	 * wants (offsetHeight floored 38.33 and 242.33 and left the Library at 95.34 < 96). One observer on the
+	 * section: a chrome row that grows (font, UI scale) grows the section, which re-measures.
+	 */
+	function measureChrome(section: HTMLElement, opts: { list: string; chrome: (px: number) => void; height?: (px: number) => void }) {
+		const run = () => {
+			const cs = getComputedStyle(section);
+			const px = (v: string) => parseFloat(v) || 0;
+			let sum = px(cs.paddingTop) + px(cs.paddingBottom) + px(cs.borderTopWidth) + px(cs.borderBottomWidth);
+			const kids = [...section.children] as HTMLElement[];
+			for (const kid of kids) {
+				if (kid.matches(opts.list)) continue;
+				const ks = getComputedStyle(kid);
+				sum += kid.getBoundingClientRect().height + px(ks.marginTop) + px(ks.marginBottom);
+			}
+			sum += px(cs.rowGap) * Math.max(0, kids.length - 1);
+			opts.chrome(Math.ceil(sum));
+			opts.height?.(Math.ceil(section.getBoundingClientRect().height));
+		};
+		const ro = new ResizeObserver(run);
+		ro.observe(section);
+		run();
+		return { destroy: () => ro.disconnect() };
+	}
 	const MOUNT_LIST_CAP = 140; // round 13's ceiling, now the UPPER bound rather than the only one
 	const MOUNT_LIST_MIN = 28; // one row: a column too short for the rule still reaches its mounts
 
@@ -2873,8 +2928,7 @@
 		)
 	);
 	/** the mounts section as RENDERED. One way only: it feeds the roots ceiling below and
-	 *  nothing feeds back into it, so there is no loop to unwind. */
-	let mountsH = $state(0);
+	 *  nothing feeds back into it, so there is no loop to unwind. (`mountsH`, declared above, set by measureChrome) */
 	/**
 	 * The roots ceiling, and the reason the grip works now: it is what the column has left
 	 * once the mounts have taken their share and the Library has been given its floor. So a
@@ -3368,6 +3422,8 @@
 		/** Cancel is an ANSWER too, once the question has MOVED the user to ask it */
 		cancel?: () => void;
 		noSettings?: boolean;
+		/** the keyboard starts on Cancel: a question where Enter must not be the risky answer */
+		focusNo?: boolean;
 	};
 	let confirmStrip = $state<ConfirmSpec | null>(null);
 	/**
@@ -3450,8 +3506,8 @@
 		if (choice === 'share') showToast(`Sharing ${n} file${n === 1 ? '' : 's'} with the session`);
 	}
 	/** focus the answer, so Enter confirms and Esc has a handler inside the strip to reach */
-	function focusConfirmBtn(node: HTMLElement) {
-		node.focus();
+	function focusConfirmBtn(node: HTMLElement, on: boolean = true) {
+		if (on) node.focus();
 	}
 	/** mac-keyboard-path-2: the SHARE ASK is not something you pressed — it arrives with a connect or a batch of new files,
 	 * and an Explorer a tool opens shows it at once — so it takes the keyboard only when the keyboard is already in the
@@ -3914,7 +3970,25 @@
 	// path verbatim (anchor + object URL + revoke) — there is no other way to start a
 	// download from a page, and copying eight lines beats exporting a helper that would
 	// pull fileHandler's whole export machinery into the Explorer.
-	async function downloadItem(item: any) {
+	async function downloadItem(item: any, answered = false) {
+		// A file somebody else shared, of a type that can run code when opened, asks first: once per
+		// item (and again if its bytes change). Our own files never ask. Rules: shareDownload.js.
+		const claimed = kindOf(String(item?.name ?? ''));
+		if (!answered && downloadAsks(item, claimed) && !downloadAnswered.has(downloadKey(item))) {
+			askInExplorer({
+				title: 'Download ' + cleanLabel(item.name, 48) + '?',
+				detail: downloadQuestion(item, $userdata, $peers?.peer?.id ?? null),
+				confirmLabel: 'Download',
+				icon: 'download',
+				noSettings: true,
+				focusNo: true,
+				run: () => {
+					downloadAnswered.add(downloadKey(item));
+					void downloadItem(item, true);
+				}
+			});
+			return;
+		}
 		const stored = await itemBlob(item.id);
 		if (!stored) return showToast('That file has no stored bytes to download');
 		// 56 C10 (fork F5): a scene file's private AI chats stay on this machine
@@ -3925,11 +3999,15 @@
 		a.style.display = 'none';
 		const url = URL.createObjectURL(blob);
 		a.href = url;
-		a.download = item.name || 'download';
+		a.download = downloadName(item, claimed);
 		a.click();
 		URL.revokeObjectURL(url);
 		a.remove();
 	}
+
+	/** the downloads the person already said yes to, `<id>:<hash>`; this page's memory only */
+	const downloadAnswered = new Set<string>();
+	const downloadKey = (item: any) => String(item?.id ?? '') + ':' + String(item?.hash ?? '');
 
 	/** the anchor + object-URL download, factored out of `downloadItem` for the zip */
 	function saveBlob(blob: Blob, filename: string) {
@@ -3938,7 +4016,8 @@
 		a.style.display = 'none';
 		const url = URL.createObjectURL(blob);
 		a.href = url;
-		a.download = filename;
+		// a folder name can be one somebody else chose
+		a.download = cleanFileName(filename);
 		a.click();
 		URL.revokeObjectURL(url);
 		a.remove();
@@ -4191,10 +4270,29 @@
 	 * outright block in some. fflate is already a dependency (the .tpscene / .tp
 	 * precedent), and the menu LABEL says .zip so nobody wonders where their files went.
 	 */
-	async function downloadSelection() {
+	async function downloadSelection(answered = false) {
 		const files = selectionParts().items.filter((item: any) => item.kind !== 'prefab' && item.id);
 		if (!files.length) return showToast('Nothing in this selection has stored bytes to download');
 		if (files.length === 1) return downloadItem(files[0]);
+		// the .zip asks ONE question for every file in it that would ask on its own
+		const asking = files.filter(
+			(item: any) => downloadAsks(item, kindOf(String(item.name ?? ''))) && !downloadAnswered.has(downloadKey(item))
+		);
+		if (!answered && asking.length) {
+			askInExplorer({
+				title: 'Download ' + plural(files.length, 'file') + '?',
+				detail: downloadQuestionMany(asking, $userdata, $peers?.peer?.id ?? null),
+				confirmLabel: 'Download',
+				icon: 'download',
+				noSettings: true,
+				focusNo: true,
+				run: () => {
+					for (const item of asking) downloadAnswered.add(downloadKey(item));
+					void downloadSelection(true);
+				}
+			});
+			return;
+		}
 		const { zipSync } = await import('fflate');
 		/** @type {Record<string, Uint8Array>} */
 		const entries: Record<string, Uint8Array> = {};
@@ -4206,7 +4304,7 @@
 				continue;
 			}
 			const { blob } = await sceneBlobForDoor(stored, item.name); // 56 C10
-			entries[uniqueZipName(entries, item.name || 'file')] = new Uint8Array(
+			entries[uniqueZipName(entries, downloadName(item, kindOf(String(item.name ?? ''))))] = new Uint8Array(
 				await blob.arrayBuffer()
 			);
 		}
@@ -5167,10 +5265,16 @@
 				...(item.packEntry
 					? []
 					: [
+							// who it came from, right above the way out
+							...(fromLabel(item)
+								? [{ label: 'Shared here by ' + fromLabel(item), icon: 'users', disabled: true, tooltip: fromTitle(item) }]
+								: []),
 							{
 								label: item.kind === 'scene' ? 'Download (.tpscene)' : 'Download',
 								icon: 'download',
-								tooltip: 'Save this file to your computer',
+								tooltip: keptText(item)
+									? 'Save this file to your computer. It is kept as text, so it is saved with .txt added.'
+									: 'Save this file to your computer',
 								action: () => downloadItem(item)
 							}
 						]),
@@ -5924,7 +6028,16 @@
 				skipped++;
 				continue;
 			}
-			const buffer = await file.arrayBuffer();
+			let buffer = await file.arrayBuffer();
+			if (kind === 'svg') {
+				// 81 X2: the library's rule holds in a mount too: an SVG enters as the sanitiser's output
+				const clean = (await import('$lib/svg/svgItem.js')).cleanSvgFile(buffer);
+				if (!clean.ok) {
+					skipped++;
+					continue;
+				}
+				buffer = clean.buffer;
+			}
 			volumeAddBytes(scope.volumeId, {
 				name: file.name,
 				kind,
@@ -6725,7 +6838,9 @@
 		// session's world is the host's, and nothing is ever swapped into it silently. Leaving
 		// opens the scene on this device alone; staying takes the ordinary route (which asks
 		// share-or-private for a scene the session has never seen).
-		if ($sessionHost && !item.volumeItem && $sessionVolumes.length) {
+		// A project scene's REMOTE card is not in our Library (it exists because the bytes are not
+		// here): the question would say it was, and Leave would cut us off from the peers that hold it.
+		if ($sessionHost && !item.volumeItem && !item.remoteScene && $sessionVolumes.length) {
 			const host = ($sessionVolumes[0] as any).host;
 			const answer = await showChoice({
 				title: 'Open "' + levelSceneName(item.name) + '"?',
@@ -7001,6 +7116,21 @@
 					url: URL.createObjectURL(blob),
 					onClose: () => gridEl?.focus()
 				});
+		} else if (item.kind === 'svg') {
+			// 81 X2: a drawing is LOOKED AT through an <img> of its sanitised text and nothing else: never
+			// as a document, never inline. No itemId on the window, so it is a picture to look at (the
+			// image editor and the folder walk are for raster files)
+			const svg = await import('$lib/svg/svgItem.js');
+			const clean = await svg.safeSvgOfItem(item.id);
+			if (!clean) showToast(item.name + ' could not be read as an SVG');
+			else
+				openFilePreview({
+					title: item.name,
+					kind: 'image',
+					name: item.name,
+					url: svg.svgImageUrl(clean.text),
+					onClose: () => gridEl?.focus()
+				});
 		} else if (item.kind === 'audio') {
 			// R22 round 11 (user): "I should be able to double click to open audio preview in a
 			// window". Before this a double-click on a sound merely SELECTED it, which is what
@@ -7254,8 +7384,10 @@
 		onpointermove={(e) => !isFolder && onCardPointerMove(e)}
 		onpointerup={(e) => !isFolder && onCardPointerUp(e)}
 		onpointercancel={() => (clearTimeout(tPressTimer), explorerTouchEnd())}
-		use:touchHold={{ onhold: isFolder ? (x, y) => folderMenu(holdEvent(x, y), folder, false) : undefined }}
-		oncontextmenu={(e) => (isFolder ? folderMenu(e, folder, false) : itemMenu(e, item))}
+		use:ownMenu={{
+			menu: (e) => (isFolder ? folderMenu(e, folder, false) : itemMenu(e, item)),
+			hold: isFolder ? (x, y) => folderMenu(holdEvent(x, y), folder, false) : null
+		}}
 		onclick={(e) => (isFolder ? onFolderCardClick(e, folder) : onCardClick(e, item))}
 		ondblclick={() => (isFolder ? openFolder(folder.id) : openItem(item))}
 	>
@@ -7352,6 +7484,20 @@
 									>
 								{/if}
 							{/if}
+							{#if fromLabel(item)}
+								<span
+									class="explorer-from ml-1 shrink-0 rounded-full bg-surface-active px-1 text-[9px] leading-4 text-text-2"
+									title={fromTitle(item)}
+									data-from={fromLabel(item)}>shared here by {fromLabel(item)}</span
+								>
+							{/if}
+							{#if keptText(item)}
+								<span
+									class="explorer-kept-text ml-1 shrink-0 rounded-full bg-surface-active px-1 text-[9px] leading-4 text-text-2"
+									title="Stored as text although its name says another kind. It downloads with .txt added."
+									>kept as text</span
+								>
+							{/if}
 						{:else if sharingOn && (folder.share === 'mine' || folder.share === 'peer')}
 							<span
 								class="ex-dot {folder.share === 'mine' ? 'bg-icon-audio' : 'bg-icon-accent'}"
@@ -7375,7 +7521,7 @@
 <!-- R22 round 9: the column header. Click sorts, right-click chooses columns. -->
 {#snippet listHead()}
 	<thead>
-		<tr id="explorer-list-head" class="ex-head" oncontextmenu={(e) => columnMenu(e)}>
+		<tr id="explorer-list-head" class="ex-head" use:ownMenu={(e) => columnMenu(e)}>
 			{#each shownColumns as col, i (col.key)}
 				<th
 					class="ex-th {col.numeric ? 'text-right' : ''} {colDrag?.moved && colDrag.over === i
@@ -7477,7 +7623,7 @@
 						' — click to find its file, double-click to rename it'}
 					onclick={revealOpenScene}
 					ondblclick={startSceneEdit}
-					oncontextmenu={sceneChipMenu}>{$currentLevel.name}</button
+					use:ownMenu={sceneChipMenu}>{$currentLevel.name}</button
 				>
 				{#if openSceneFile}
 					<!-- R5: the FILE half — the scene is the identity, this is where it is loaded
@@ -7507,7 +7653,7 @@
 				class="shrink-0 rounded-sm p-0.5 {$sceneDirty ? 'text-ink-warn hover:bg-surface-hover' : 'text-text-faint'}"
 				disabled={!$sceneDirty}
 				title={$sceneDirty
-					? 'Save "' + $currentLevel.name + '" (Ctrl+S)'
+					? 'Save "' + $currentLevel.name + keyLabel('" (Ctrl+S)')
 					: 'Nothing to save - this scene matches the version its name points at'}
 				aria-label={$sceneDirty ? 'Save scene' : 'Nothing to save'}
 				onclick={saveOpenScene}><Icon name="save" size={16} aria-hidden="true" /></button
@@ -7651,7 +7797,7 @@
 										class="flex-1 truncate rounded px-1.5 py-1 text-left {$activeFolder === row.folder.id
 											? 'ex-tree-on'
 											: 'text-text-2 hover:bg-surface-hover'}"
-										oncontextmenu={(e) => folderMenu(e, row.folder)}
+										use:ownMenu={(e) => folderMenu(e, row.folder)}
 										onclick={() => openFolder(row.folder.id)}
 									>
 										<Icon name="folder" size={16} class="ico-folder mr-1.5" aria-hidden="true" />{row.folder.name}
@@ -7677,7 +7823,7 @@
 			<div
 				id="explorer-mounts"
 				class="flex shrink-0 flex-col gap-0.5 border-b border-border p-1"
-				bind:clientHeight={mountsH}
+				use:measureChrome={{ list: '#explorer-mount-list', chrome: (px) => (MOUNTS_CHROME = px), height: (px) => (mountsH = px) }}
 			>
 				<!--
 					R22 round 13 (user): "'mount project...' button should be always on top of
@@ -7726,7 +7872,7 @@
 								? 'The saved project behind this mount is gone — these rows are what was read before it went'
 								: 'A saved project, browsed from here. Your open project is not affected.') +
 								(vol.dirty ? ' — unsaved changes' : '')}
-							oncontextmenu={(e) => mountMenu(e, vol)}
+							use:ownMenu={(e) => mountMenu(e, vol)}
 							ondragover={(e) => dragOverInto(e, volumeKey(vol.id))}
 							ondragleave={() => (dropFolder = null)}
 							ondrop={(e) => dropInto(e, volumeKey(vol.id))}
@@ -7792,7 +7938,7 @@
 											: ''}"
 										draggable="true"
 										ondragstart={(e) => onFolderDragStart(e, row.folder)}
-										oncontextmenu={(e) => folderMenu(e, row.folder)}
+										use:ownMenu={(e) => folderMenu(e, row.folder)}
 										onclick={() => openFolder(row.folder.id)}
 									>
 										<Icon name="folder" size={16} class="ico-folder mr-1.5" aria-hidden="true" />{row
@@ -7862,7 +8008,7 @@
 							draggable="true"
 							ondragstart={(e) =>
 								onFolderDragStart(e, row.folder)}
-							oncontextmenu={(e) => folderMenu(e, row.folder)}
+							use:ownMenu={(e) => folderMenu(e, row.folder)}
 							onclick={() => openFolder(row.folder.id)}
 							ondblclick={() => toggleExpand(row.folder.id)}
 						>
@@ -7876,7 +8022,7 @@
 			{/each}
 			<!-- New folder + the read-only roots are pinned to the bottom together -->
 			</div>
-			<div class="flex shrink-0 flex-col gap-0.5 border-t border-border p-1">
+			<div class="flex shrink-0 flex-col gap-0.5 border-t border-border p-1" use:measureChrome={{ list: '#explorer-roots', chrome: (px) => (ROOTS_CHROME = px) }}>
 				<button
 					id="new-folder"
 					class="whitespace-nowrap ex-side-btn"
@@ -7943,7 +8089,7 @@
 									? (pack.license ? pack.title + ' · ' + pack.license : pack.title) + ' — built in'
 									: (pack.license ? pack.title + ' · ' + pack.license : pack.title) +
 										' — drop library files or folders here to add them'}
-								oncontextmenu={(e) => packRowMenu(e, pack)}
+								use:ownMenu={(e) => packRowMenu(e, pack)}
 								ondragover={(e) => {
 									if (!canAccept(e) || pack.source === 'default') return;
 									e.preventDefault();
@@ -8011,7 +8157,7 @@
 								: '') +
 								'Files removed from the project — restore them, or free the disk. Drop files or folders here to delete them.'}
 							onclick={() => openFolder('deleted')}
-							oncontextmenu={deletedRowMenu}
+							use:ownMenu={deletedRowMenu}
 							ondragover={(e) => {
 								// R22 round 36: not for something already in here — see `binDragging`
 								if (binDragging || !canAccept(e)) return;
@@ -8046,7 +8192,7 @@
 			style="scrollbar-gutter: stable"
 			use:minimalScroll
 			tabindex="-1"
-			oncontextmenu={gridMenu}
+			use:ownMenu={gridMenu}
 			onclick={gridBackgroundClick}
 			onpointerdown={onGridPointerDown}
 			onkeydown={gridKeydown}
@@ -8089,7 +8235,7 @@
 					<button
 						id="explorer-confirm-yes"
 						class="ex-confirm-yes {confirmStrip.safe ? 'ex-confirm-safe' : ''}"
-						use:focusConfirmBtn
+						use:focusConfirmBtn={!confirmStrip.focusNo}
 						onclick={confirmStripYes}>{confirmStrip.confirmLabel}</button
 					>
 					{#if confirmStrip.altLabel}
@@ -8097,7 +8243,7 @@
 							>{confirmStrip.altLabel}</button
 						>
 					{/if}
-					<button id="explorer-confirm-no" class="ex-confirm-no" onclick={confirmStripNo}>Cancel</button>
+					<button id="explorer-confirm-no" class="ex-confirm-no" use:focusConfirmBtn={!!confirmStrip.focusNo} onclick={confirmStripNo}>Cancel</button>
 					{#if !confirmStrip.noSettings}
 						<button
 							id="explorer-confirm-settings"
@@ -8363,8 +8509,7 @@
 								ondragover={(e) => dragOverInto(e, folder.id)}
 								ondragleave={() => (dropFolder = null)}
 								ondrop={(e) => dropInto(e, folder.id)}
-								use:touchHold={{ onhold: (x, y) => folderMenu(holdEvent(x, y), folder, false) }}
-								oncontextmenu={(e) => folderMenu(e, folder, false)}
+								use:ownMenu={{ menu: (e) => folderMenu(e, folder, false), hold: (x, y) => folderMenu(holdEvent(x, y), folder, false) }}
 								onclick={(e) => onFolderCardClick(e, folder)}
 								ondblclick={() => openFolder(folder.id)}
 								onkeydown={(e) => e.key === 'Enter' && openFolder(folder.id)}
@@ -8419,10 +8564,9 @@
 							onpointermove={onCardPointerMove}
 							onpointerup={onCardPointerUp}
 							onpointercancel={() => (clearTimeout(tPressTimer), explorerTouchEnd())}
-							use:touchHold
 							data-cut={!!$explorerClipboard && isCutPending(item.id) ? '1' : undefined}
 							class:opacity-50={!!$explorerClipboard && isCutPending(item.id)}
-							oncontextmenu={(e) => itemMenu(e, item)}
+							use:ownMenu={{ menu: (e) => itemMenu(e, item), hold: null }}
 							onclick={(e) => onCardClick(e, item)}
 							ondblclick={() => openItem(item)}
 							ondragover={(e) => {
@@ -8572,6 +8716,17 @@
 									title={item.name + ' — ' + shareTitle(item)}
 								>
 									{item.name}
+								</span>
+							{/if}
+							{#if fromLabel(item)}
+								<!-- who shared it, in words: the dots say HOW a file is shared, this says whose it is -->
+								<span
+									class="explorer-from w-full overflow-hidden text-ellipsis whitespace-nowrap text-center text-[9px] leading-3 text-text-faint"
+									title={fromTitle(item)}
+									data-from={fromLabel(item)}
+									data-kept-text={keptText(item) ? '1' : undefined}
+								>
+									shared here by {fromLabel(item)}{keptText(item) ? ' · kept as text' : ''}
 								</span>
 							{/if}
 						</div>

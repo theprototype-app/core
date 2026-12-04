@@ -1,0 +1,58 @@
+// fix-autosave-stamp-2: a READ-ONLY VIEW of a three.js tree for a serialiser that walks it.
+//
+// Autosave used to DETACH spawner copies and turn kit roots into stubs on the LIVE scene, and the
+// file exports used to splice drafts out of it, all for the length of an ASYNC GLTF export. Anything
+// that ran in that window saw (and could lose) the temporary state: a sync missed the detached
+// objects, a userData write to a stub was thrown away by the restore, a delete was undone by it.
+//
+// A view node is `Object.create(live)`: every property reads through to the live object (uuid,
+// name, matrix, geometry, material, `instanceof`), and only `children` and `userData` are its own.
+// GLTFExporter, `Object3D.traverse` and `Object3D.clone` read `children` as an array and nothing
+// else, so the exporter writes exactly the bytes it wrote from the parked tree, while the live
+// tree is never touched. Only the nodes on the path to a change are wrapped; the rest are the
+// live objects themselves. Nothing is ever ADDED to a view node's children (no `.add`): its
+// `parent` still points at the live parent, which no exporter reads.
+//
+// Imports nothing.
+
+/**
+ * @param {any} root
+ * @param {{skip?: Iterable<any>, patch?: Map<any, {userData?: any, children?: any[]}>}} [changes]
+ *   `skip`: nodes left out (with their subtree); `patch`: nodes shown with their own userData and/or
+ *   children list (a kit stub: its stub userData, no children)
+ * @returns {any} `root` itself when nothing under it changes, else its view
+ */
+export function exportView(root, changes = {}) {
+	const skip = new Set(changes.skip ?? []);
+	const patch = changes.patch ?? new Map();
+	if (!root || (!skip.size && !patch.size)) return root;
+	// every ancestor (up to root) of a skipped or patched node needs its own children list
+	/** @type {Set<any>} */
+	const onPath = new Set();
+	for (const node of [...skip, ...patch.keys()]) {
+		if (node === root) continue;
+		/** @type {any} */
+		let up = node.parent;
+		/** @type {any[]} */
+		const chain = [];
+		while (up && up !== root) {
+			chain.push(up);
+			up = up.parent;
+		}
+		if (up !== root) continue; // not under this root
+		chain.forEach((n) => onPath.add(n));
+		onPath.add(root);
+	}
+	if (!onPath.size && !patch.has(root)) return root;
+	/** @param {any} node @returns {any} */
+	const viewOf = (node) => {
+		const own = patch.get(node);
+		if (!own && !onPath.has(node)) return node;
+		const view = Object.create(node);
+		if (own?.userData !== undefined) view.userData = own.userData;
+		const kids = own?.children ?? node.children;
+		view.children = onPath.has(node) ? kids.filter((/** @type {any} */ c) => !skip.has(c)).map(viewOf) : [...kids];
+		return view;
+	};
+	return viewOf(root);
+}

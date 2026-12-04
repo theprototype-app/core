@@ -39,7 +39,7 @@ const graphNodes = (page) =>
 /** replace the active tab's text the way a person pasting would */
 async function setEditor(page, id, text) {
 	await page.locator(`[data-pane="${id}"] .cm-content`).click();
-	await page.keyboard.press('Control+A');
+	await page.keyboard.press('ControlOrMeta+A');
 	await page.keyboard.insertText(text);
 	await page.waitForTimeout(300);
 }

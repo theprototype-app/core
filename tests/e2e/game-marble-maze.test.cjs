@@ -10,6 +10,7 @@ const h = require('./helpers.cjs');
 const xr = require('./fakeXR.cjs');
 // the def's solution paths (board-local x/z per cell, start -> goal): the autopilot rolls them
 const PATHS = require('../../scripts/templates/marble-maze.cjs').solutionPaths;
+const os = require('os');
 
 /** roll the marble along `path` by TILTING the board (a PD controller through the module's tilt
  * input — real physics, no teleport); resolves when the maze is won or `limit` ms pass */
@@ -47,15 +48,14 @@ const autopilot = (page, path, limit) =>
 const CANDIDATES = [
 	process.env.MARBLE_TPSCENE,
 	path.resolve(__dirname, '../../../cloud-lane-30-staging/36-games-graphs/games/marble-maze/scene.tpscene'),
-	'/home/deck/.code/theprototype-app/cloud-lane-30-staging/35-marble-maze/games/marble-maze/scene.tpscene',
+	path.join(os.homedir(), '.code/theprototype-app/cloud-lane-30-staging/35-marble-maze/games/marble-maze/scene.tpscene'),
 	process.env.SCENES_REPO && path.join(process.env.SCENES_REPO, 'games/marble-maze/scene.tpscene')
 ].filter(Boolean);
 
 (async () => {
 	const TPSCENE = CANDIDATES.find((p) => fs.existsSync(p));
 	if (!TPSCENE) {
-		console.log('SKIP: no authored marble-maze scene.tpscene (author it: node scripts/author-templates.cjs --only marble-maze --out <dir>)');
-		return;
+		h.fixtureMissing('authored marble-maze scene.tpscene (author it: node scripts/author-templates.cjs --only marble-maze --out <dir>)');
 	}
 	const browser = await h.launch({ args: h.GPU_ARGS });
 	const A = await h.setupPage(browser, 'A', { context: { viewport: { width: 1280, height: 720 } } });
@@ -235,9 +235,9 @@ const CANDIDATES = [
 	const edited = (await codeNow()).replace("{ id: 1, name: 'First roll', par: 25 }", "{ id: 1, name: 'Gentle roll', par: 25 }");
 	const paneId = await page.evaluate(() => { let v; window.__tp.test.v1.codeWorkspace.activeCodeTab.subscribe((x) => (v = x))(); return v; });
 	await page.locator(`[data-pane="${paneId}"] .cm-content`).click();
-	await page.keyboard.press('Control+A');
+	await page.keyboard.press('ControlOrMeta+A');
 	await page.keyboard.insertText(edited);
-	await page.keyboard.press('Control+S');
+	await page.keyboard.press('ControlOrMeta+S');
 	await h.eventually(codeNow, (c) => /name: 'Gentle roll'/.test(c), "Ctrl+S saved the code onto the node (maze 1 is 'Gentle roll')", 6000);
 	await page.locator('#code-ws-close:visible, [data-dock-tab-close="code"]:visible').first().click().catch(() => {});
 	await h.eventually(() => page.evaluate((id) => window.__tp.test.v1.behaviours.behavioursDebug().status[id]?.status, rid), (st) => st === 'running', 'the edited rules reloaded and run', 8000);

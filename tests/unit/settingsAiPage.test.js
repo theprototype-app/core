@@ -43,7 +43,7 @@ describe('89 I2 Settings ▸ AI', () => {
 		expect(Object.keys(SETTINGS_SECTION_IDS)).not.toContain('Tools & connections');
 		const ai = SETTINGS_ROWS.filter((r) => r[0] === 'AI');
 		const names = ai.map((r) => r[1]);
-		for (const n of ['AI inside the app (your key)', 'AI apps that work in your scene', 'Connected apps', 'Connect Claude', 'Chat providers', 'Desktop tools']) expect(names).toContain(n);
+		for (const n of ['AI inside the app (your key)', 'AI apps that work in your scene', 'Connected apps', 'Connect AI', 'Chat providers', 'Desktop tools']) expect(names).toContain(n);
 		const words = (/** @type {string} */ name) => (ai.find((r) => r[1] === name) ?? []).join(' ').toLowerCase();
 		for (const w of ['key', 'gemini', 'grok']) expect(words('AI inside the app (your key)')).toContain(w);
 		for (const w of ['chatgpt', 'connector', 'connected apps']) expect(words('AI apps that work in your scene')).toContain(w);

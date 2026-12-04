@@ -383,8 +383,8 @@ h.run(async () => {
 			return { error: String(e) };
 		}
 	});
-	if (!pack?.source) console.log(`SKIP §10: no pack items reachable (${JSON.stringify(pack)})`);
-	else {
+	h.check(!!pack?.source, `§10 premise: a pack item is reachable (none = the packs CDN / VITE_PACKS_BASE is unreachable) (${JSON.stringify(pack)})`);
+	if (pack?.source) {
 		h.check(pack.source.kind === 'pack' && !!pack.source.path, `a pack item resolves to its path (${pack.source.path})`);
 		await A.page.evaluate(([u, src]) => window.__tp.test.v1.terrainPaint.addScatterSet(u, { id: 'kit', source: src, seed: 9, gen: { count: 30, scaleMin: 1, scaleMax: 1 } }), [terrain, pack.source]);
 		await h.eventuallyAfter(A, B, () => drawnOf(B.page, terrain), (v) => (v.kit?.ids.length ?? 0) > 0, 'B fetches the pack item and draws it', 40000);

@@ -395,6 +395,41 @@ export function discardAllCodeTabs() {
 	for (const tab of dirtyTabs()) patchTab(tab.id, reloadTab);
 }
 
+/** card 141.9904: a question for the open Code window to ask (its own Save all / Don't save / Cancel dialog), set
+ *  by `askCloseCode`; the window answers through `resolve` @type {import('svelte/store').Writable<null | {resolve: (ok: boolean) => void}>} */
+export const codeCloseAsk = writable(null);
+let askHosts = 0;
+/** a mounted Code window can answer `codeCloseAsk`; call on mount, call the result on destroy @returns {() => void} */
+export function hostCodeCloseAsk() {
+	askHosts++;
+	return () => {
+		askHosts--;
+		// the last window went away mid-question (closed some other way): the asker does not wait for ever
+		if (!askHosts) get(codeCloseAsk)?.resolve(false);
+	};
+}
+
+/**
+ * Something other than the window's own ✕ (Windows > Layouts) is about to close the Code window: ask the person
+ * first, the way the ✕ does. Resolves true when it may close (nothing unsaved, no window on screen, Save all saved
+ * everything, Don't save), false on Cancel. The text never depended on the window (codeTabs lives outside it):
+ * the question is so a layout does not shut the person's unsaved work away unasked. @returns {Promise<boolean>}
+ */
+export function askCloseCode() {
+	if (get(codeWorkspaceClose) || !askHosts || !dirtyTabs().length) return Promise.resolve(true);
+	get(codeCloseAsk)?.resolve(false);
+	return new Promise((resolve) => {
+		const ask = {
+			/** @param {boolean} ok */
+			resolve: (ok) => {
+				if (get(codeCloseAsk) === ask) codeCloseAsk.set(null);
+				resolve(ok);
+			}
+		};
+		codeCloseAsk.set(ask);
+	});
+}
+
 // ---------------------------------------------------------------- saving
 
 /** the nodes a tab writes to @param {CodeTab} tab @returns {{node: any, graphId: string}[]} */

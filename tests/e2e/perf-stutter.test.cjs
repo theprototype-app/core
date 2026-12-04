@@ -133,9 +133,18 @@ h.run(async () => {
 		};
 		move(0.1);
 		const easing = move(0.2); // the second inside 400 ms is a STREAM
+		// count the searches the EASE makes, by stack (the flattenPanelRows probe below): the one
+		// poke the window allows wakes subscribers that search the scene for their own reasons
+		// (shadowBudget's rig sun, Module content's group roots), and whether those walks pass
+		// through objectsGroup depends on the scene's child order, which differs per host
 		let lookups = 0;
+		let otherLookups = 0;
 		const inner = group.getObjectByProperty.bind(group);
-		group.getObjectByProperty = (...a) => (lookups++, inner(...a));
+		group.getObjectByProperty = (...a) => {
+			if (/tickMoveSmoothing/.test(new Error().stack || '')) lookups++;
+			else otherLookups++;
+			return inner(...a);
+		};
 		let revisions = 0;
 		const off = s.sceneRevision.subscribe(() => revisions++);
 		revisions = 0;
@@ -149,11 +158,10 @@ h.run(async () => {
 		group.getObjectByProperty = inner;
 		ms.clearMoveSmoothing?.();
 		group.remove(box);
-		return { easing, lookups, revisions };
+		return { easing, lookups, otherLookups, revisions };
 	});
 	h.check(ease.easing === true, '6 (premise) two moves inside 400 ms ease as a stream');
-	// a subscriber reacting to the one allowed poke may search the tree itself: count at most one per poke
-	h.check(ease.revisions <= 1 && ease.lookups <= ease.revisions, '7 COUNTERFACTUAL GUARD: 30 eased frames did ' + ease.lookups + ' tree searches and ' + ease.revisions + ' scene pokes (per frame was 30+ / 30)');
+	h.check(ease.revisions <= 1 && ease.lookups === 0, '7 COUNTERFACTUAL GUARD: 30 eased frames did ' + ease.lookups + ' tree searches and ' + ease.revisions + ' scene pokes (per frame was 30 / 30; the poke\'s subscribers searched ' + ease.otherLookups + ' times)');
 
 
 	const panel = await page.evaluate(async () => {

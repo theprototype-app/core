@@ -70,28 +70,38 @@ h.run(async () => {
 
 	// --- 4. ONE undo puts it all back, one redo re-applies ---------------------------------------
 	await p.locator('.svelteFlow .svelte-flow__pane').click({ position: { x: 20, y: 20 } });
-	await p.keyboard.press('Control+z');
+	await p.keyboard.press('ControlOrMeta+z');
 	await p.waitForTimeout(700);
 	h.check(same(await positions(p), pos0), 'ONE Ctrl+Z puts every card back');
 	await h.eventually(() => positions(B.page), (g) => same(g, pos0), 'the undo reaches the peer too', 8000);
-	await p.keyboard.press('Control+Shift+z');
+	await p.keyboard.press('ControlOrMeta+Shift+z');
 	await p.waitForTimeout(700);
 	const redo = await positions(p);
-	if (!same(redo, pos1)) await p.keyboard.press('Control+y'), await p.waitForTimeout(700);
+	if (!same(redo, pos1)) await p.keyboard.press('ControlOrMeta+y'), await p.waitForTimeout(700);
 	h.check(same(await positions(p), pos1), 'one redo re-applies the tidy');
 
 	// --- 5. the L key and the menu ---------------------------------------------------------------
-	await p.keyboard.press('Control+z');
+	await p.keyboard.press('ControlOrMeta+z');
 	await p.waitForTimeout(600);
 	await p.keyboard.press('l');
 	await p.waitForTimeout(900);
 	h.check(same(await positions(p), pos1), 'L tidies the same way (deterministic)');
-	await p.keyboard.press('Control+z');
+	await p.keyboard.press('ControlOrMeta+z');
 	await p.waitForTimeout(600);
-	const pane = await p.locator('.svelteFlow .svelte-flow__pane').boundingBox();
-	await p.mouse.click(pane.x + 30, pane.y + pane.height - 140, { button: 'right' });
-	await p.waitForTimeout(400);
+	// the PANE menu needs a press on the empty pane: a fixed point (bottom-left, 140 px up) can land on a card, a
+	// wire or the controls, which open their own menus or none. Find a spot where the pane itself is the top
+	// element (scanning from that same corner), then wait for the menu row (bounded) instead of a fixed 400 ms.
+	const spot = await p.evaluate(() => {
+		const pane = document.querySelector('.svelteFlow .svelte-flow__pane');
+		const r = pane.getBoundingClientRect();
+		for (let y = r.bottom - 140; y > r.top + 20; y -= 20)
+			for (let x = r.left + 30; x < r.right - 30; x += 20) if (document.elementFromPoint(x, y) === pane) return { x, y };
+		return null;
+	});
+	h.check(!!spot, 'the node editor shows some empty pane to press on');
+	if (spot) await p.mouse.click(spot.x, spot.y, { button: 'right' });
 	const item = p.locator('[role=menuitem]', { hasText: 'Tidy graph' }).first();
+	await item.waitFor({ state: 'visible', timeout: 10000 }).catch(() => {});
 	h.check(await item.isVisible(), 'the pane menu offers Tidy graph');
 	await p.keyboard.press('Escape');
 

@@ -18,6 +18,7 @@ import { normalizeSequence, normalizeTrack, normalizeItem, newId, uniqueName, cl
 import { insertKey, normalizeCurve, widthOf } from '../curveCore.js';
 import { applyPreset } from '../curveEdit.js';
 import { resolvePath, propType } from '../propTracks.js';
+import { styleChannels } from './animStyleCore.js';
 
 /** the one ease vocabulary of the tools (both keyframe systems) */
 export const EASES = /** @type {const} */ (['linear', 'smooth', 'ease-in', 'ease-out', 'ease-in-out', 'overshoot', 'anticipate', 'stepped', 'bounce']);
@@ -51,6 +52,13 @@ const KIND_OF = /** @type {Record<string, string>} */ ({ camera: 'camera', shot:
 
 /** how many items / keys one call may write (a tool call is a sentence, not a recording) */
 export const MAX_ITEMS = 200;
+
+/** an ease the tools take: a name of the nine, or four numbers (a curve of the model's own: x 0..1, y -2..3) @param {any} v @param {string} where */
+function curveOrName(v, where) {
+	if (typeof v === 'string' && (/** @type {readonly string[]} */ (EASES)).includes(v)) return v;
+	if (Array.isArray(v) && v.length === 4 && v.every(isNum)) return [clamp(v[0], 0, 1), clamp(v[1], -2, 3), clamp(v[2], 0, 1), clamp(v[3], -2, 3)];
+	return refuse(where + ': ' + EASES.join(', ') + ', or four numbers [x1, y1, x2, y2]');
+}
 export const MAX_KEYS = 400;
 
 const r3 = (/** @type {number} */ v) => Math.round(v * 1000) / 1000 + 0;
@@ -174,7 +182,9 @@ export function itemFromSpec(kind, raw, ctx, where) {
 		}
 		const ease = raw.ease === undefined ? 'smooth' : raw.ease;
 		if (ease !== 'smooth' && ease !== 'linear') refuse(where + '.ease: a shot glides smooth or linear');
-		return normalizeItem('camera', { ...base, camera: cam.uuid, to, ease });
+		// 110: a shot list's beat id and its words ride the shot (the Timeline shows them; kept by every edit)
+		const story = raw.beat ? { beat: String(raw.beat).slice(0, 40), ...(raw.note ? { note: String(raw.note).slice(0, 300) } : {}) } : {};
+		return normalizeItem('camera', { ...base, camera: cam.uuid, to, ease, ...story });
 	}
 	if (kind === 'anim') {
 		const o = ctx.object(raw.object ?? raw.target);
@@ -187,9 +197,10 @@ export function itemFromSpec(kind, raw, ctx, where) {
 		return normalizeItem('anim', { ...base, target: o.uuid, clip, ...(raw.speed !== undefined ? { speed: num(raw.speed, where + '.speed') } : {}) });
 	}
 	if (kind === 'audio') {
-		const s = ctx.sound(raw.sound);
-		if (!s) refuse(where + ': no sound "' + raw.sound + '" in the Library (assets upload or effects sound put one there)');
 		const caption = raw.caption === undefined ? undefined : String(raw.caption).slice(0, 200);
+		// 110: a caption with no sound is a subtitle (the player shows it, sequencePlayer startAudio)
+		const s = !raw.sound && caption ? { hash: '', name: '' } : ctx.sound(raw.sound);
+		if (!s) refuse(where + ': no sound "' + raw.sound + '" in the Library (assets upload or effects sound put one there; a caption alone needs no sound)');
 		return normalizeItem('audio', { ...base, sound: s.hash, name: s.name, ...(raw.gain !== undefined ? { gain: num(raw.gain, where + '.gain') } : {}), ...(caption ? { caption } : {}) });
 	}
 	const name = String(raw.name ?? raw.event ?? '').trim();
@@ -238,11 +249,24 @@ export function trackFromSpec(raw, ctx, where) {
 		if (!o) refuse(where + ': no object "' + (raw.object ?? raw.target) + '"');
 		const p = toolPath(raw.path);
 		if (ctx.value(o.uuid, p.path) === null) refuse(where + ': ' + p.path + ' does not apply to "' + o.name + '"' + (p.path.startsWith('camera.') ? ' (it is not a camera)' : ''));
-		return normalizeTrack({ kind: 'prop', name, muted: !!raw.muted, target: o.uuid, path: p.path, type: p.type, keys: propKeys(p, raw.keys, [], where + '.keys') });
+		const keys = propKeys(p, raw.keys, [], where + '.keys');
+		return normalizeTrack({ kind: 'prop', name, muted: !!raw.muted, target: o.uuid, path: p.path, type: p.type, keys, ...(ctx.keepPlain ? { style: { plain: plainKeys(raw.keys) } } : {}), ...(raw.story ? { story: true } : {}) });
 	}
 	const list = raw.items ?? raw.shots ?? raw.clips ?? raw.events ?? [];
 	if (!Array.isArray(list)) refuse(where + '.items: a list');
-	return normalizeTrack({ kind, name, muted: !!raw.muted, items: list.map((it, i) => itemFromSpec(kind, it, ctx, where + '.items[' + i + ']')) });
+	return normalizeTrack({ kind, name, muted: !!raw.muted, items: list.map((it, i) => itemFromSpec(kind, it, ctx, where + '.items[' + i + ']')), ...(raw.story ? { story: true } : {}) });
+}
+
+/** 110: a property track's keys as written (the tool's [{t, v, ease}]), kept so a style can be taken off @param {any[]} keys */
+export function plainKeys(keys) {
+	return keys.map((k) => ({ t: Number(k.t), v: k.v ?? k.value, ...(k.ease !== undefined ? { ease: k.ease } : {}) }));
+}
+
+/** 110: merge newly written keys into a styled track's kept ones (same time = replaced) @param {any[]} plain @param {any[]} keys @param {boolean} replace */
+export function mergePlain(plain, keys, replace) {
+	const add = plainKeys(keys);
+	const kept = replace ? [] : plain.filter((k) => !add.some((a) => Math.abs(a.t - k.t) < 1e-6));
+	return [...kept, ...add].sort((a, b) => a.t - b.t);
 }
 
 /** the sequence-level fields a tool may set @param {any} set @param {string} where */
@@ -342,6 +366,7 @@ export function editSequenceDoc(seq, args, all, ctx) {
 				if (tr.kind !== 'prop') refuse(where + ': keys go on a property track');
 				const p = toolPathForTrack(tr);
 				tr.keys = propKeys(p, c.keys, c.replace === true ? [] : tr.keys, where + '.keys');
+				if (Array.isArray(tr.style?.plain)) tr.style.plain = mergePlain(tr.style.plain, c.keys, c.replace === true);
 			}
 			changed.push(key);
 			return;
@@ -367,6 +392,7 @@ export function editSequenceDoc(seq, args, all, ctx) {
 			if (tr.kind === 'prop') {
 				if (!spec.keys) refuse(where + ': a property track takes keys');
 				tr.keys = propKeys(toolPathForTrack(tr), spec.keys, tr.keys, where + '.keys');
+				if (Array.isArray(tr.style?.plain)) tr.style.plain = mergePlain(tr.style.plain, spec.keys, false);
 				changed.push(tr.id);
 				return;
 			}
@@ -421,12 +447,16 @@ export function describeSequence(seq, nameOf, opts = {}) {
 	if (opts.playing) out.previewing = true;
 	const end = contentEnd(s);
 	if (end > s.duration + 1e-6) out.note = 'items run past the end (' + r3(end) + ' s): edit {fit: true} grows it';
+	// 110: the sheet it wears and the shot list it was made from (whole only in the full view)
+	if (s.style?.sheet) out.style = opts.full ? { ...(s.style.name ? { name: s.style.name } : {}), ...(s.style.from ? { from: s.style.from } : {}), sheet: s.style.sheet } : s.style.name || s.style.from || 'a style sheet';
+	if (s.shots) out.shots = opts.full ? s.shots : (s.shots.beats?.length ?? 0) + ' beats';
+	if (opts.full && s.story) out.story = { camera: s.story.camera, standins: s.story.standins ?? [] };
 	if (!opts.full) {
 		out.tracks = s.tracks.map((/** @type {any} */ tr) => ({ id: tr.id, kind: tr.kind === 'anim' ? 'clip' : tr.kind === 'prop' ? 'property' : tr.kind, name: tr.name, ...(tr.kind === 'prop' ? { keys: tr.keys.length } : { items: tr.items.length }) }));
 		return out;
 	}
 	out.tracks = s.tracks.map((/** @type {any} */ tr) => {
-		const head = { id: tr.id, kind: tr.kind === 'anim' ? 'clip' : tr.kind === 'prop' ? 'property' : tr.kind, name: tr.name, ...(tr.muted ? { muted: true } : {}) };
+		const head = { id: tr.id, kind: tr.kind === 'anim' ? 'clip' : tr.kind === 'prop' ? 'property' : tr.kind, name: tr.name, ...(tr.muted ? { muted: true } : {}), ...(tr.story ? { story: true } : {}), ...(tr.style?.made ? { fromStyle: true } : tr.style?.plain ? { styled: tr.style.plain.length + ' keys as written' } : {}) };
 		if (tr.kind === 'prop') {
 			const p = toolPathForTrack(tr);
 			return { ...head, object: tr.target, objectName: nameOf(tr.target) || '(gone)', path: tr.path === 'quaternion' ? 'rotation' : tr.path, keys: tr.keys.map((/** @type {any} */ k) => ({ t: r3(k.t), v: p.fromCurve(k.v) })) };
@@ -436,7 +466,7 @@ export function describeSequence(seq, nameOf, opts = {}) {
 			...head,
 			items: tr.items.map((/** @type {any} */ it) => {
 				const base = { id: it.id, t: r3(it.t), ...(tr.kind === 'event' ? {} : { dur: r3(it.dur) }) };
-				if (tr.kind === 'camera') return { ...base, camera: it.camera, cameraName: nameOf(it.camera) || '(gone)', ...(it.to ? { to: it.to, toName: nameOf(it.to) || '(gone)' } : {}), ease: it.ease };
+				if (tr.kind === 'camera') return { ...base, camera: it.camera, cameraName: nameOf(it.camera) || '(gone)', ...(it.to ? { to: it.to, toName: nameOf(it.to) || '(gone)' } : {}), ease: it.ease, ...(it.beat ? { beat: it.beat, note: it.note ?? '' } : {}) };
 				if (tr.kind === 'anim') return { ...base, object: it.target, objectName: nameOf(it.target) || '(gone)', clip: it.clip || '(its default clip)', speed: it.speed };
 				if (tr.kind === 'audio') return { ...base, sound: it.name || it.sound, gain: it.gain, ...(it.caption ? { caption: it.caption } : {}) };
 				return { ...base, name: it.name };
@@ -521,31 +551,55 @@ const BOUNCE = [
 /**
  * The keys of one channel with their eases made real: a bezier on the key, a held value for stepped
  * (an extra key just before the next), a bounce as the touch-down keys curveEdit inserts.
- * @param {{t: number, v: number, ease: string}[]} keys sorted @returns {{t: number, v: number, ease?: number[]}[]}
+ * @param {{t: number, v: number, ease: any, made?: string}[]} keys sorted @returns {{t: number, v: number, ease?: number[]}[]}
  */
 export function easedKeys(keys) {
-	/** @type {{t: number, v: number, ease?: number[]}[]} */
+	/** @type {{t: number, v: number, ease?: number[], e?: any, made?: string}[]} */
 	const out = [];
+	// 110: each key keeps the tool's own ease (`e`: a name of the nine or four numbers) and a key an ease or a style
+	// made is marked (`made`), so list_clips reads the curve back and never lists a made key as the person's own
+	const tag = (/** @type {any} */ k, made = /** @type {string | undefined} */ (undefined)) => ({ e: Array.isArray(k.ease) ? [...k.ease] : k.ease, ...(made ? { made } : k.made ? { made: k.made } : {}) });
 	keys.forEach((k, n) => {
 		const next = keys[n + 1];
+		if (Array.isArray(k.ease)) return void out.push({ t: k.t, v: k.v, ease: [...k.ease], ...tag(k) });
 		if (!next || (k.ease !== 'stepped' && k.ease !== 'bounce')) {
-			out.push({ t: k.t, v: k.v, ease: [...(EASE_BEZIER[k.ease] ?? EASE_BEZIER['ease-in-out'])] });
+			out.push({ t: k.t, v: k.v, ease: [...(EASE_BEZIER[k.ease] ?? EASE_BEZIER['ease-in-out'])], ...tag(k) });
 			return;
 		}
 		const dt = next.t - k.t;
 		const dv = next.v - k.v;
 		if (k.ease === 'stepped') {
-			out.push({ t: k.t, v: k.v, ease: [...EASE_BEZIER.linear] });
-			if (dt > 0.002) out.push({ t: next.t - 0.001, v: k.v, ease: [...EASE_BEZIER.linear] });
+			out.push({ t: k.t, v: k.v, ease: [...EASE_BEZIER.linear], ...tag(k) });
+			if (dt > 0.002) out.push({ t: next.t - 0.001, v: k.v, ease: [...EASE_BEZIER.linear], ...tag(k, 'ease') });
 			return;
 		}
 		// bounce: fall in (ease-in) to each touch-down, rise out (ease-out) to each peak
-		out.push({ t: k.t, v: k.v, ease: [...EASE_BEZIER['ease-in']] });
-		for (const [ft, fv, kind] of BOUNCE.slice(0, -1)) out.push({ t: k.t + /** @type {number} */ (ft) * dt, v: k.v + /** @type {number} */ (fv) * dv, ease: [...EASE_BEZIER[kind === 'touch' ? 'ease-out' : 'ease-in']] });
+		out.push({ t: k.t, v: k.v, ease: [...EASE_BEZIER['ease-in']], ...tag(k) });
+		for (const [ft, fv, kind] of BOUNCE.slice(0, -1)) out.push({ t: k.t + /** @type {number} */ (ft) * dt, v: k.v + /** @type {number} */ (fv) * dv, ease: [...EASE_BEZIER[kind === 'touch' ? 'ease-out' : 'ease-in']], ...tag(k, 'ease') });
 		const last = BOUNCE[BOUNCE.length - 1];
-		out.push({ t: k.t + /** @type {number} */ (last[0]) * dt, v: k.v + /** @type {number} */ (last[1]) * dv, ease: [...EASE_BEZIER['ease-in']] });
+		out.push({ t: k.t + /** @type {number} */ (last[0]) * dt, v: k.v + /** @type {number} */ (last[1]) * dv, ease: [...EASE_BEZIER['ease-in']], ...tag(k, 'ease') });
 	});
 	return out;
+}
+
+/** the tool's ease of a stored key: its own `e`, else the name whose curve it is, else the four numbers @param {any} k */
+export function easeOfKey(k) {
+	if (k.e !== undefined) return k.e;
+	if (!Array.isArray(k.ease)) return 'ease-in-out';
+	const hit = Object.entries(EASE_BEZIER).find(([, b]) => b.every((x, i) => Math.abs(x - k.ease[i]) < 1e-6));
+	return hit ? hit[0] : k.ease.map(r3);
+}
+
+/** a clip's plain keys per channel (what was keyed, without what an ease or a style made) @param {any} clip */
+export function plainKeysOf(clip) {
+	/** @type {Map<string, {t: number, v: number, ease: any}[]>} */
+	const per = new Map();
+	if (clip?.style?.plain) {
+		for (const [ch, list] of Object.entries(clip.style.plain)) per.set(ch, /** @type {any[]} */ (list).map(([t, v, ease]) => ({ t, v, ease })));
+		return per;
+	}
+	for (const tr of clip?.tracks ?? []) per.set(tr.channel, tr.keys.filter((/** @type {any} */ k) => !k.made).map((/** @type {any} */ k) => ({ t: k.t, v: k.v, ease: easeOfKey(k) })));
+	return per;
 }
 
 /**
@@ -555,21 +609,21 @@ export function easedKeys(keys) {
  * keys are where it goes; the panel replays a movement from where the object stands when it plays
  * (relative to the first key), so a moved object still runs the same path from its new place.
  * @param {any} clip the clip now (null = a new one) @param {any} spec the tool's args
- * @param {{value: (channel: string) => number, applies: (channel: string) => boolean, name: string}} obj
- * @returns {{clip: any, channels: string[], fields: string[]}}
+ * @param {{value: (channel: string) => number, applies: (channel: string) => boolean, name: string, uuid?: string, tags?: string[]}} obj
+ * @returns {{clip: any, channels: string[], fields: string[], style?: any}}
  */
 export function buildAuthoredClip(clip, spec, obj) {
-	const keys = spec.keys;
-	if (!Array.isArray(keys) || !keys.length) refuse('keys: [{t, position | rotation | scale | opacity | color | visible | light | fov | metalness | roughness | emissive, ease}]');
+	const keys = spec.keys === undefined && spec.style !== undefined && clip ? [] : spec.keys;
+	if (!Array.isArray(keys) || (!keys.length && !(spec.style !== undefined && clip))) refuse('keys: [{t, position | rotation | scale | opacity | color | visible | light | fov | metalness | roughness | emissive, ease}]');
 	if (keys.length > MAX_KEYS) refuse('keys: at most ' + MAX_KEYS + ' in one call');
 	/** @type {Map<string, {t: number, v: number, ease: string}[]>} */
+	/** @type {Map<string, {t: number, v: number, ease: any}[]>} */
 	const per = new Map();
 	keys.forEach((/** @type {any} */ k, /** @type {number} */ i) => {
 		const where = 'keys[' + i + ']';
 		if (!k || typeof k !== 'object') refuse(where + ': {t, ...values, ease}');
 		const t = time(k.t, where + '.t');
-		const ease = k.ease === undefined ? String(spec.ease ?? 'ease-in-out') : String(k.ease);
-		if (!(/** @type {readonly string[]} */ (EASES)).includes(ease)) refuse(where + '.ease: ' + EASES.join(', '));
+		const ease = curveOrName(k.ease === undefined ? (spec.ease ?? 'ease-in-out') : k.ease, where + '.ease');
 		const values = channelsOfKey(k, where);
 		if (!Object.keys(values).length) refuse(where + ': no value to key (' + KEY_FIELDS.join(', ') + ')');
 		for (const [ch, v] of Object.entries(values)) {
@@ -582,10 +636,38 @@ export function buildAuthoredClip(clip, spec, obj) {
 		}
 	});
 	const base = clip && !spec.clear ? structuredClone(clip) : { name: 'Movement', tracks: [], duration: 2, loop: 'loop' };
-	let end = 0;
 	for (const [ch, list] of per) {
 		list.sort((a, b) => a.t - b.t);
 		if (list[0].t > 1e-4) list.unshift({ t: 0, v: obj.value(ch), ease: list[0].ease === 'stepped' ? 'stepped' : 'linear' });
+	}
+	// 110: the style sheet. `spec.style` = a checked sheet (readStyle), null = take it off; left out = a clip that
+	// wears one re-applies it to its new plain keys
+	const wearing = clip && !spec.clear ? clip.style ?? null : null;
+	const sheet = spec.style === undefined ? wearing?.sheet ?? null : spec.style?.sheet ?? null;
+	/** @type {any} */
+	let styled = null;
+	let play = per;
+	if (sheet || (spec.style === null && wearing)) {
+		// the whole clip's plain keys: this call's channels replace theirs, the others stay as they were keyed
+		const all = clip && !spec.clear ? plainKeysOf(clip) : new Map();
+		for (const [ch, list] of per) all.set(ch, list.map(({ t, v, ease }) => ({ t, v, ease })));
+		play = all;
+		if (sheet) {
+			styled = styleChannels(all, sheet, { name: obj.name, uuid: obj.uuid, tags: obj.tags, scale: obj.applies('scale.x') ? ['scale.x', 'scale.y', 'scale.z'].map(obj.value) : null });
+			play = styled.per;
+			base.style = { sheet, ...(spec.style?.name ?? wearing?.name ? { name: spec.style?.name ?? wearing?.name } : {}), ...(spec.style?.from ?? (spec.style === undefined ? wearing?.from : undefined) ? { from: spec.style?.from ?? wearing?.from } : {}), plain: Object.fromEntries([...all].map(([ch, l]) => [ch, l.map((/** @type {any} */ k) => [k.t, k.v, k.ease])])) };
+			// held motion: the pose changes every holdFrames frames of fps (the clip's STEP is that rate, in poses a second)
+			if (styled.holdFrames > 0) base.step = Math.max(1, Math.round((styled.fps ?? base.fps ?? 24) / styled.holdFrames));
+			else delete base.step;
+		} else {
+			delete base.style;
+			delete base.step;
+		}
+		// channels the style made (squash) and no longer makes go
+		base.tracks = base.tracks.filter((/** @type {any} */ tr) => play.has(tr.channel));
+	}
+	let end = 0;
+	for (const [ch, list] of play) {
 		const made = easedKeys(list);
 		end = Math.max(end, made[made.length - 1].t);
 		const track = { id: 'k' + Math.random().toString(36).slice(2, 10), channel: ch, keys: made };
@@ -601,7 +683,7 @@ export function buildAuthoredClip(clip, spec, obj) {
 		if (!['loop', 'once', 'pingpong'].includes(loop)) refuse('loop: loop, once or pingpong');
 		base.loop = loop;
 	}
-	return { clip: base, channels: [...per.keys()], fields: [...new Set([...per.keys()].map(fieldOfChannel))] };
+	return { clip: base, channels: [...per.keys()], fields: [...new Set([...per.keys()].map(fieldOfChannel))], ...(styled ? { style: styled.report } : {}) };
 }
 
 /**
@@ -614,9 +696,14 @@ export function describeAuthoredClip(id, clip, active) {
 	for (const tr of clip.tracks ?? []) {
 		const f = fieldOfChannel(tr.channel);
 		const deg = tr.channel.startsWith('rot.');
-		(fields[f] ??= []).push({ channel: tr.channel, keys: tr.keys.map((/** @type {any} */ k) => [r3(k.t), r3(deg ? k.v / DEG : k.v)]) });
+		// 110: each key as [t, v, ease] (the curve to the next key: a name, or four numbers); keys an ease (bounce,
+		// stepped) or a style sheet made are counted, not listed as the person's own
+		const own = tr.keys.filter((/** @type {any} */ k) => !k.made);
+		const made = tr.keys.length - own.length;
+		(fields[f] ??= []).push({ channel: tr.channel, keys: own.map((/** @type {any} */ k) => [r3(k.t), r3(deg ? k.v / DEG : k.v), easeOfKey(k)]), ...(made ? { madeKeys: made } : {}) });
 	}
-	return { clip: clip.name, id, kind: 'keys', duration: r3(clip.duration), loop: clip.loop, ...(active ? { default: true } : {}), ...(clip.markers?.length ? { markers: clip.markers.map((/** @type {any} */ m) => ({ t: r3(m.t), name: m.name })) } : {}), channels: fields };
+	const st = clip.style ? { style: { ...(clip.style.name ? { name: clip.style.name } : {}), ...(clip.style.from ? { from: clip.style.from } : {}), sheet: clip.style.sheet } } : {};
+	return { clip: clip.name, id, kind: 'keys', duration: r3(clip.duration), loop: clip.loop, ...(clip.step ? { step: clip.step } : {}), ...(active ? { default: true } : {}), ...st, ...(clip.markers?.length ? { markers: clip.markers.map((/** @type {any} */ m) => ({ t: r3(m.t), name: m.name })) } : {}), channels: fields };
 }
 
 /**

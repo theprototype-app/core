@@ -12,6 +12,9 @@
 //   §5 F6   Animate in editor: off rests a spinning object at its authored pose (and its card
 //           says so), on it spins again.
 //   §6 F1   Tab opens the same search from the selected node; a TOUCH drag into space opens it too.
+//   §7      (card 141.9891) a wire into a tag selector that matches nothing: its right-click menu and
+//           its chip offer no Backwards / Reverse wire (Reverse cannot fix it), and "Pick the selector"
+//           selects that selector card.
 //
 // Counterfactuals: §1 "the click never fires before Reverse" is the bug itself (fireObjectClick
 // returns 0 on the reversed wire on 1.63.0 too); §4 "one Esc leaves the waypoints armed" is red
@@ -179,9 +182,9 @@ h.run(async () => {
 	await h.eventually(() => graph(B.page), (gb) => edgeIds(gb).includes('e-click-sel') && !edgeIds(gb).includes('e-sel-click'), '§1 the reversed wire replicates');
 	const pane0 = await p.locator('.svelteFlow .svelte-flow__pane').boundingBox();
 	await p.mouse.click(pane0.x + 12, pane0.y + 12);
-	g = await pressAndSettle(p, 'Control+z');
+	g = await pressAndSettle(p, 'ControlOrMeta+z');
 	h.check(edgeIds(g).includes('e-sel-click') && !edgeIds(g).includes('e-click-sel'), `§1 ONE undo brings the reversed wire back whole (${edgeIds(g).join(',')})`);
-	g = await pressAndSettle(p, 'Control+y');
+	g = await pressAndSettle(p, 'ControlOrMeta+y');
 	h.check(edgeIds(g).includes('e-click-sel') && !edgeIds(g).includes('e-sel-click'), '§1 redo reverses it again');
 
 	// --- §2 F1 drag a wire into space ---------------------------------------------------------
@@ -233,9 +236,9 @@ h.run(async () => {
 	h.check(!!cardBox && Math.abs(cardBox.x - drop.x) < 40 && Math.abs(cardBox.y + 20 - drop.y) < 60, `§2 the node lands at the drop point (${cardBox && Math.round(cardBox.x)},${cardBox && Math.round(cardBox.y)})`);
 	await h.eventually(() => graph(B.page), (gb) => !!added && gb.nodes.some((n) => n.id === added.id) && gb.edges.some((e) => e.target === added.id), '§2 node and wire replicate');
 	await p.mouse.click(pane0.x + 12, pane0.y + 12);
-	g = await pressAndSettle(p, 'Control+z');
+	g = await pressAndSettle(p, 'ControlOrMeta+z');
 	h.check(!g.nodes.some((n) => n.id === added?.id) && !g.edges.some((e) => e.target === added?.id), '§2 ONE undo removes node AND wire');
-	g = await pressAndSettle(p, 'Control+y');
+	g = await pressAndSettle(p, 'ControlOrMeta+y');
 	h.check(g.nodes.some((n) => n.id === added?.id) && g.edges.some((e) => e.target === added?.id), '§2 redo brings both back');
 	// Show all
 	drop = await emptyPaneSpot(p, 0.6, 0.45);
@@ -368,6 +371,53 @@ h.run(async () => {
 	const latch = g.nodes.find((n) => n.type === 'latch');
 	h.check(g.nodes.length === nBefore + 1 && !!latch && g.edges.some((e) => e.source === 'click' && e.target === latch.id && e.targetHandle === 'set'), '§6 the touch pick adds a Latch wired to set');
 	await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: false });
+
+	// --- §7 card 141.9891: a selector that matches nothing -----------------------------------
+	console.log('\n=== §7 selector matches nothing: no wire fixes on offer ===');
+	await closeMenu(p);
+	await S(p, () => window.__tp.test.v1.objectActions.applySelectionSet([]));
+	const DOC7 = {
+		scene: {
+			nodes: [
+				{ id: 'vis7', type: 'visibility', position: { x: 0, y: 0 }, data: { type: 'visibility', on: true }, class: 'w-[150px]' },
+				{ id: 'sel7', type: 'objectselector', position: { x: 420, y: 160 }, data: { type: 'objectselector', pick: 'tag', match: 'no-such-tag-7' }, class: 'w-[150px]' }
+			],
+			edges: [{ id: 'e-vis7-sel7', source: 'vis7', target: 'sel7' }]
+		}
+	};
+	await S(p, (doc) => window.__tp.test.v1.restoreGraphs(JSON.parse(JSON.stringify(doc))), DOC7);
+	const chip7 = p.locator('.flow-lint-chip[data-edge-id="e-vis7-sel7"]');
+	await chip7.waitFor({ timeout: 8000 });
+	h.check(/matches no objects/.test((await chip7.getAttribute('title')) ?? ''), '§7 premise: the wire carries the "matches no objects" finding');
+	// right-click the WIRE itself, a quarter of the way along (the chip sits on its middle)
+	const spot7 = await S(p, () => {
+		const path = document.querySelector('.svelteFlow .svelte-flow__edge[data-id="e-vis7-sel7"] .svelte-flow__edge-path');
+		if (!path) return null;
+		const pt = path.getPointAtLength(path.getTotalLength() * 0.25);
+		const m = path.getScreenCTM();
+		return m ? { x: m.a * pt.x + m.c * pt.y + m.e, y: m.b * pt.x + m.d * pt.y + m.f } : null;
+	});
+	h.check(!!spot7, `§7 found a point on the wire (${JSON.stringify(spot7)})`);
+	const menuText = async () => {
+		await p.locator('[role="menu"]').first().waitFor({ timeout: 5000 });
+		return ((await p.locator('[role="menu"]').first().textContent()) ?? '').replace(/\s+/g, ' ').trim();
+	};
+	await p.mouse.click(spot7.x, spot7.y, { button: 'right' });
+	const edgeMenu = await menuText().catch(() => '');
+	h.check(edgeMenu.length > 0 && !/Backwards|Reverse/.test(edgeMenu), `§7 the wire's right-click menu offers no Backwards / Reverse wire ("${edgeMenu}")`);
+	h.check(/Matches no objects/.test(edgeMenu) && /Pick the selector/.test(edgeMenu) && /Disconnect/.test(edgeMenu), '§7 ...it names the finding, offers Pick the selector, and still Disconnect');
+	await closeMenu(p);
+	await chip7.click();
+	const chipMenu = await menuText().catch(() => '');
+	h.check(chipMenu.length > 0 && !/Backwards|Reverse/.test(chipMenu) && /Pick the selector/.test(chipMenu), `§7 the chip's menu: no Reverse, Pick the selector ("${chipMenu}")`);
+	await p.locator('[role="menu"] [role="menuitem"]', { hasText: 'Pick the selector' }).first().click();
+	await h.eventually(
+		() => S(p, () => new Promise((r) => window.__tp.test.v1.flowNodes.subscribe((ns) => r(ns.filter((n) => n.selected).map((n) => n.id)))())),
+		(sel) => sel.length === 1 && sel[0] === 'sel7',
+		'§7 Pick the selector selects the selector card (and only it)',
+		5000
+	);
+	h.check(edgeIds(await graph(p)).includes('e-vis7-sel7'), '§7 ...and leaves the wire alone');
 
 	const errs = h.pageErrors(A);
 	h.check(errs.length === 0, `no page errors (${errs.slice(0, 3).join(' | ')})`);

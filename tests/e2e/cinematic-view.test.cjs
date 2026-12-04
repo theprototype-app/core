@@ -5,7 +5,7 @@
 //
 // GPU: real WebGPU wants a GPU slot (E2E_GPU=1, desk case "gpu"). On software GL the page gets a SwiftShader
 // adapter, which the offer refuses; `debugCinematicSoftware=1` lets the suite through on it (slow, but the same
-// code). If the browser has no WebGPU at all the suite SKIPs with the reason. On a Mac the suite asks for the
+// code). If the browser has no WebGPU at all the suite is RED (FIXTURE MISSING, rc 2) with the reason. On a Mac the suite asks for the
 // machine's GPU itself (h.WEBGPU_ARGS: --enable-gpu), and h.webgpuPremise checks it is not a software adapter
 // (allowed only on the GitHub runner or with E2E_SOFTWARE_WEBGPU=1).
 //
@@ -172,18 +172,18 @@ const seenFallback = (page) => page.evaluate(() => /** @type {any} */ (window)._
  * G30: the fallback after a dropped instance / lost device, as the user sees it: the view's own note (never
  * "Something went wrong"), the switch still on screen, disabled, with the reason, no unhandled rejection,
  * and the WebGL view drawing again.
- * @param {any} P a peer from setupPage @param {string} label
+ * @param {any} P a peer from setupPage @param {string} label @param {RegExp} [re] the reason (141.991: an invalid canvas has its own)
  */
-async function assertFallback(P, label) {
+async function assertFallback(P, label, re = /lost/) {
 	const page = P.page;
 	// the press starts the view first (mode 'entering'): wait for the failure itself, then for the teardown
 	await h.eventually(() => state(page), (v) => !!v?.disabled, label + ': the start failed and said so', 90000);
 	await waitMode(page, 'off', label + ': the view fell back');
 	const s = await state(page);
-	h.check(s.offered === false && /lost/.test(s.disabled ?? ''), `${label}: off for the session with its reason (${JSON.stringify({ why: s.why, disabled: s.disabled, error: s.error })})`);
+	h.check(s.offered === false && re.test(s.disabled ?? ''), `${label}: off for the session with its reason (${JSON.stringify({ why: s.why, disabled: s.disabled, error: s.error })})`);
 	const seen = await seenFallback(page);
 	const t = [...new Set([...(await toasts(page)), ...seen.toasts])];
-	h.check(t.some((m) => /Cinematic view is off: the graphics device was lost/.test(m)), `   the view's own note says so (${JSON.stringify(t).slice(0, 240)})`);
+	h.check(t.some((m) => /Cinematic view is off: /.test(m) && re.test(m)), `   the view's own note says so (${JSON.stringify(t).slice(0, 240)})`);
 	h.check(!t.some((m) => /Something went wrong/i.test(m)), '   and no "Something went wrong" toast');
 	await page.waitForSelector('#cinematic-toggle', { timeout: 10000 }).catch(() => null);
 	const sw = await page.evaluate(() => {
@@ -191,8 +191,8 @@ async function assertFallback(P, label) {
 		const w = document.getElementById('cinematic-why');
 		return b ? { disabled: b.getAttribute('aria-disabled'), why: b.getAttribute('data-why'), title: b.getAttribute('title'), note: w && !w.hidden ? w.textContent : null } : null;
 	});
-	const note = sw?.note ?? seen.notes.find((n) => /lost/.test(n)) ?? null;
-	h.check(!!sw && sw.disabled === 'true' && /lost/.test(sw.why ?? '') && /lost/.test(sw.title ?? '') && /lost/.test(note ?? ''), `   the switch stays, disabled, and shows the reason (${JSON.stringify({ ...sw, note })})`);
+	const note = sw?.note ?? seen.notes.find((n) => re.test(n)) ?? null;
+	h.check(!!sw && sw.disabled === 'true' && re.test(sw.why ?? '') && re.test(sw.title ?? '') && re.test(note ?? ''), `   the switch stays, disabled, and shows the reason (${JSON.stringify({ ...sw, note })})`);
 	await page.click('#cinematic-toggle', { force: true }); // aria-disabled: Playwright would wait for "enabled"
 	await page.waitForTimeout(400);
 	h.check((await mode(page)) === 'off', '   pressing it does not start the view again');
@@ -210,16 +210,14 @@ h.run(async () => {
 
 	const hasGpu = await page.evaluate(() => !!navigator.gpu);
 	if (!hasGpu) {
-		h.check(true, 'SKIPPED: this browser has no WebGPU (navigator.gpu missing)');
-		return h.finish(browser);
+		h.fixtureMissing('WebGPU in this browser (navigator.gpu missing): a desk.gpu suite, run it on a slot with a real GPU');
 	}
 
 	// ---- 1. offered, and the pill appears (mounted by the probe, not by App) ---------------------------------
 	const offered = await page.evaluate(() => window.__tp.test.v1.cinematicState.probeCinematic());
 	const why = (await state(page)).why;
 	if (!offered) {
-		h.check(true, `SKIPPED: the view is not offered in this browser (${why})`);
-		return h.finish(browser);
+		h.fixtureMissing(`the Cinematic view in this browser (not offered: ${why}): a desk.gpu suite, run it on a slot with a real GPU`);
 	}
 	// the premise: a hardware adapter (helpers webgpuPremise; a Mac without --enable-gpu got SwiftShader)
 	await h.webgpuPremise(page);
@@ -247,9 +245,9 @@ h.run(async () => {
 	// G30: a browser that drops the WebGPU instance while the view starts (a loaded software-GL worker) takes
 	// the fallback path for real: assert it, run the forced-drop check, and skip the sections that need the view
 	const came = await poll(() => state(page), (v) => v.mode === 'on' || (v.mode === 'off' && !!v.disabled), 90000);
-	if (came?.mode === 'off' && /lost/.test(came.disabled)) {
-		h.check(true, `SKIPPED 2-8: this browser dropped the WebGPU instance while the view started (${came.disabled}); the fallback is checked instead`);
-		await assertFallback(A, '2. a real drop');
+	if (came?.mode === 'off' && /lost|canvas cannot be drawn/.test(came.disabled)) {
+		h.sectionNotRun('2-8 the view on', 'gpu', `this browser dropped the WebGPU instance, or its canvas was invalid (141.991), while the view started (${came.disabled}); the fallback is checked instead`);
+		await assertFallback(A, '2. a real drop', /canvas cannot be drawn/.test(came.disabled) ? /canvas cannot be drawn/ : /lost/);
 		await forcedDrop(browser, A);
 		return h.finish(browser);
 	}
@@ -330,8 +328,8 @@ h.run(async () => {
 	await page.waitForTimeout(2500);
 	const world = await page.evaluate(() => window.__tp.test.v1.physics.physicsWorldDebug?.());
 	const y1 = await page.evaluate((id) => { let g; window.__tp.test.v1.objectsGroup.subscribe((x) => (g = x))(); return g.getObjectByProperty('uuid', id)?.position.y; }, ids[2]);
-	if (!world?.running) h.check(true, '   SKIPPED physics: the wasm world did not start in this browser');
-	else h.check(y1 < y0 - 0.5, `   physics runs: the sphere fell (${y0?.toFixed?.(2)} -> ${y1?.toFixed?.(2)})`);
+	h.check(!!world?.running, '   the wasm physics world started');
+	if (world?.running) h.check(y1 < y0 - 0.5, `   physics runs: the sphere fell (${y0?.toFixed?.(2)} -> ${y1?.toFixed?.(2)})`);
 	await page.evaluate(() => window.__tp.test.v1.physics.stopSimulation());
 	h.check((await mode(page)) === 'on', '   the view stayed on through the simulation');
 
@@ -357,8 +355,8 @@ h.run(async () => {
 		// C2-1: a second peer's name label (when the editor shows one for them) is covered like every troika text
 		const bName = await B.page.evaluate(() => { let u; window.__tp.test.v1.username?.subscribe?.((x) => (u = x))(); return u ?? null; });
 		const lb = await poll(() => labelState(page), (st) => st.texts.some((x) => x.text && x.text === bName), 8000);
-		if (!lb) h.check(true, `3b. SKIPPED peer-name label: no 3D name label for B in this layout (${bName})`);
-		else h.check(lb.texts.filter((x) => x.text === bName).every((x) => x.cover?.visible && !x.troikaDraws), `3b. B's name label draws as a quad (${JSON.stringify(lb.texts.filter((x) => x.text === bName))})`);
+		h.check(!!lb, `3b. premise: the editor shows a 3D name label for B (${bName}) (claude:9 S5: a real check, not a skip)`);
+		if (lb) h.check(lb.texts.filter((x) => x.text === bName).every((x) => x.cover?.visible && !x.troikaDraws), `3b. B's name label draws as a quad (${JSON.stringify(lb.texts.filter((x) => x.text === bName))})`);
 		const nA = await objectCount(page);
 		await B.page.evaluate(() => window.__tp.test.v1.commandsHandler.sceneCommand('/create sphere'));
 		await h.eventually(() => objectCount(page), (n) => n === nA + 1, "the peer's sphere reached A", 30000);
@@ -506,7 +504,7 @@ async function forcedDrop(browser, A) {
 	try {
 		const offeredD = await D.page.evaluate(() => window.__tp.test.v1.cinematicState.probeCinematic());
 		if (!offeredD) {
-			h.check(true, `SKIPPED 9: not offered on the fresh page (${(await state(D.page)).why})`);
+			h.sectionNotRun('9 instance dropped mid-start', 'gpu', `the view is not offered on the fresh page (${(await state(D.page)).why})`);
 			return;
 		}
 		await D.page.waitForSelector('#cinematic-toggle', { timeout: 30000 });

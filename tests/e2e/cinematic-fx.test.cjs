@@ -37,13 +37,11 @@ h.run(async () => {
 	const A = await h.setupPage(browser, 'A', { context: { viewport: { width: 1440, height: 900 } }, storage: STORAGE });
 	const page = A.page;
 	if (!(await page.evaluate(() => !!navigator.gpu))) {
-		h.check(true, 'SKIPPED: this browser has no WebGPU');
-		return h.finish(browser);
+		h.fixtureMissing('WebGPU in this browser (navigator.gpu missing): a desk.gpu suite, run it on a slot with a real GPU');
 	}
 	const offered = await page.evaluate(() => window.__tp.test.v1.cinematicState.probeCinematic());
 	if (!offered) {
-		h.check(true, `SKIPPED: the view is not offered here (${(await state(page)).why})`);
-		return h.finish(browser);
+		h.fixtureMissing(`the Cinematic view in this browser (not offered: ${(await state(page)).why}): a desk.gpu suite, run it on a slot with a real GPU`);
 	}
 	await page.evaluate(() => window.__tp.test.v1.cinematicState.setCinematicQuality('basic'));
 	// the premise: a hardware adapter (helpers webgpuPremise; a Mac without --enable-gpu got SwiftShader)

@@ -197,12 +197,12 @@ h.run(async () => {
 	// ---------- 4  hovered Ctrl+C / Ctrl+V ----------
 	await select(P, boxA);
 	await rowOf(P, 'inspector-position').locator('.pr-label').hover();
-	await P.keyboard.press('Control+C');
+	await P.keyboard.press('ControlOrMeta+C');
 	await P.waitForTimeout(300);
 	h.check((await clipText(P)) === 'position: 1.25, 0, -3', `4.0 Ctrl+C over the Position row copies it (${await clipText(P)})`);
 	await select(P, boxB);
 	await rowOf(P, 'inspector-position').locator('.pr-label').hover();
-	await P.keyboard.press('Control+V');
+	await P.keyboard.press('ControlOrMeta+V');
 	await P.waitForTimeout(800);
 	b = await poseOf(P, boxB);
 	h.check(near(b.pos, [1.25, 0, -3]), `4.1 Ctrl+V over B's Position pastes it (${b.pos})`);

@@ -110,6 +110,10 @@ jobs:
       # end it with h.finish(browser), never a bare browser.close(). `e2e-exit-ok: <reason>` in the file.
       - name: e2e suites exit on a failed check
         run: node scripts/check-e2e-exit.cjs
+      # sweep-2 (claude:9 S6 on #814): toast locators scoped, no green skip, every section skip in the
+      # h.sectionNotRun form (SKIP / skipped / skipping / not judged / untested / not made anywhere in a log line)
+      - name: e2e suites skip only through the helpers
+        run: npm run check:e2e
 
   # 34 B3: scene-lint over every scene core ships (the seed) and every scene of the scenes ref
   # the perf budget is about (perf/budgets.json), with the packs checkout for the kit rules.

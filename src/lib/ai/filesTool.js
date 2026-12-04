@@ -39,10 +39,11 @@ import { nodesBoundTo } from '../scriptAssets';
 import { codeTabs, saveCodeTab, findSources } from '../codeWorkspace';
 import { isDirty } from '../codeTabs';
 import { offerUndo } from '../undoToast';
-import { showToast } from '../../stores/appStore';
+import { showToast, userdata, peers } from '../../stores/appStore';
 import { allNodes } from '../../stores/flowStore';
 import { objectsGroup } from '../../stores/sceneStore';
 import { sequences } from '../sequences';
+import { fromPeer, sharerName } from '../shareDownload';
 import { sceneOfHash } from '../projectManifest';
 import { renameScene, levelSceneName } from '../levels';
 import { askPerson, askKnown } from './personAsk.js';
@@ -53,6 +54,7 @@ import {
 	WRITE_ACTIONS,
 	DATA_NOTE,
 	isTextName,
+	MAX_READ_BYTES,
 	extOf,
 	splitPath,
 	findFolder,
@@ -91,6 +93,9 @@ const foreign = (row) => row?.share === 'peer';
 /** it is in the session's shared index (rule 7) @param {any} row */
 const sharedRow = (row) => row?.share === 'mine' || row?.share === 'peer';
 
+/** @param {any} item */
+const sharedByName = (item) => sharerName(item, get(userdata), get(peers)?.peer?.id ?? null);
+
 /** @param {any} item @param {any[]} folders */
 function fileRow(item, folders) {
 	return {
@@ -102,7 +107,10 @@ function fileRow(item, folders) {
 		size: item.size,
 		...(isTextName(item.name) ? {} : { text: false }),
 		...(sharedRow(item) ? { shared: true } : {}),
-		...(foreign(item) ? { readOnly: 'shared by someone else' } : {})
+		...(foreign(item) ? { readOnly: 'shared by someone else' } : {}),
+		// who it came from: the roster name of the participant the bytes came from, never a row's claimed
+		// owner (a cleaned name; it stays after an unshare, like the Explorer's "shared here by" line)
+		...(fromPeer(item) && sharedByName(item) ? { sharedBy: sharedByName(item) } : {})
 	};
 }
 
@@ -216,6 +224,21 @@ function listDeleted(args) {
 		pages,
 		note: 'These are in the Explorer\'s Deleted bin; files {action: "restore", id} puts one back where it was. Emptying Deleted stays the person\'s own choice.'
 	};
+}
+
+/**
+ * 110: a Library text file's whole text for a tool that takes a file by path (a style sheet, a shot list).
+ * @param {string} path @returns {Promise<{text: string, path: string} | {error: string}>}
+ */
+export async function readLibraryText(path) {
+	const { folders, items } = visibleRows();
+	const r = resolveRef({ path }, folders, items);
+	if (r.type !== 'file') return { error: 'no file "' + path + '" in the Library (files {action: "list"} shows them)' };
+	if (!isTextName(r.item.name)) return { error: '"' + r.item.name + '" is not a text file' };
+	const blob = await itemBlob(r.item.id);
+	if (!blob) return { error: 'the bytes of "' + r.item.name + '" are not on this device yet: try again in a moment' };
+	if (blob.size > MAX_READ_BYTES) return { error: '"' + r.item.name + '" is larger than ' + MAX_READ_BYTES / 1024 + ' KB' };
+	return { text: await blob.text(), path: pathOfItem(r.item, folders) };
 }
 
 /** @param {any} args */

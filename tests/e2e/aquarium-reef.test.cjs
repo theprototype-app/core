@@ -17,8 +17,9 @@
 const fs = require('fs');
 const path = require('path');
 const h = require('./helpers.cjs');
+const os = require('os');
 
-const SCENES_DIR = process.env.SCENES_DIR || '/home/deck/.code/theprototype-app/scenes';
+const SCENES_DIR = process.env.SCENES_DIR || path.join(os.homedir(), '.code/theprototype-app/scenes');
 const AQUARIUM = path.join(SCENES_DIR, 'examples/aquarium/scene.tpscene');
 const SHOTS = process.env.SHOTS_DIR || '';
 
@@ -70,8 +71,7 @@ async function sample(page, fn, n, ms) {
 
 h.run(async () => {
 	if (!fs.existsSync(AQUARIUM)) {
-		console.log('SKIP: no ' + AQUARIUM);
-		return;
+		h.fixtureMissing(String(AQUARIUM));
 	}
 	const browser = await h.launch({ args: h.GPU_ARGS });
 	const A = await h.setupPage(browser, 'A', { context: { viewport: { width: 1440, height: 900 } } });

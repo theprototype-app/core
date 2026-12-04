@@ -634,13 +634,16 @@ describe('85b first-use tip', () => {
 	});
 });
 
-describe('107: the Quality card names who asks', () => {
+// 110 (110-settings-ask): quality is one of this device's preferences now, so the card is THE ONE preferences question
+// (showTool.gatePrefsKind) and no card of set_quality's own. Before: "<who> wants High quality on this device" with Allow
+// / Keep on every call. Now: "Let <who> change this device's preferences ...? First: High quality ..." once per app.
+describe('107 + 110: the preferences question names who asks for quality', () => {
 	const textOf = (/** @type {any} */ t) => (typeof t === 'string' ? t : t?.text ?? '');
 	it.each([
-		[{ by: 'ChatGPT' }, /^ChatGPT wants /],
-		[{ by: 'Claude' }, /^Claude wants /],
-		[undefined, /^The assistant wants /],
-		[{ by: 'AI app' }, /^An AI app wants /]
+		[{ by: 'ChatGPT' }, /^Let ChatGPT change this device's preferences .*\? First: High quality/],
+		[{ by: 'Claude' }, /^Let Claude change this device's preferences .*\? First: High quality/],
+		[undefined, /^Let The assistant change this device's preferences .*\? First: High quality/],
+		[{ by: 'AI app' }, /^Let an AI app change this device's preferences .*\? First: High quality/]
 	])('%j', async (opts, want) => {
 		agentPage.on = false;
 		toastStore.set([]);

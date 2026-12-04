@@ -357,7 +357,7 @@ h.run(async () => {
 
 	// select all three the way a user would, then press the real toolbar button
 	await page.mouse.click(from.x, from.y);
-	await page.keyboard.press('Control+a');
+	await page.keyboard.press('ControlOrMeta+a');
 	await page.waitForTimeout(400);
 	const allPicked = await picked();
 	h.check(allPicked.length === 3, `premise: Ctrl+A picks all three (${JSON.stringify(allPicked)})`);
@@ -427,7 +427,7 @@ h.run(async () => {
 	// the board has to have the keyboard back — the last click was on a toolbar BUTTON,
 	// and an unswallowed Ctrl+A selects every 3D OBJECT instead
 	await page.mouse.click(from.x, from.y);
-	await page.keyboard.press('Control+a');
+	await page.keyboard.press('ControlOrMeta+a');
 	await page.waitForTimeout(300);
 	await page.locator('#hud-arrange-align-bottom').click();
 	await page.waitForTimeout(700);
@@ -452,7 +452,7 @@ h.run(async () => {
 		{ id: 'd3', anchor: 'bottom-right', x: 930, y: 430, w: 100, h: 30 }
 	]);
 	await page.mouse.click(from.x, from.y);
-	await page.keyboard.press('Control+a');
+	await page.keyboard.press('ControlOrMeta+a');
 	await page.waitForTimeout(400);
 	const distDepthBefore = await undoDepth(page);
 	await page.locator('#hud-arrange-distribute-v').click();
@@ -641,7 +641,8 @@ h.run(async () => {
 		const panel = parent?.querySelector(':scope > div');
 		return [...(panel?.querySelectorAll(':scope > [role="menuitem"]') ?? [])].map((el) => ({
 			label: (el.querySelector(':scope > span > span.flex-1')?.textContent ?? '').trim(),
-			dim: el.className.includes('text-gray-400')
+			// 38 R6 (1a0ae7e9, one menu style): a disabled row is .ctx-disabled + aria-disabled, no longer text-gray-400
+			dim: el.getAttribute('aria-disabled') === 'true' && el.classList.contains('ctx-disabled')
 		}));
 	});
 	h.check(alignRows.length === 6, `the Align submenu carries the six align ops (${alignRows.length})`);

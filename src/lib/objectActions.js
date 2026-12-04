@@ -1,10 +1,12 @@
+import { keyText } from './keyLabel.js'; // mac-shortcut-labels: Cmd / Option on a Mac
 import * as THREE from 'three';
 import { handleSet, noteHiddenByTool } from './gizmo/gizmoPrefs';
 import { showConfirm } from './confirmDialog.js';
 import { get } from 'svelte/store';
+import { registerParkHook } from './parkHooks.js'; // fix-autosave-stamp-2: isolation parks for saves
 import { motionMs } from './motion'; // 53 A5
 import { dropToSurface } from './snapping';
-import { recordTransform, recordEntry, recordObjectPresence, registerHistoryKind, registerHistoryMerge, sameJson, beginHistoryBatch, endHistoryBatch, historyBatchOpen, undoEntry, undoStack } from './history';
+import { recordTransform, recordEntry, recordObjectPresence, registerHistoryKind, registerHistoryMerge, registerPresenceSelection, sameJson, beginHistoryBatch, endHistoryBatch, historyBatchOpen, undoEntry, undoStack } from './history';
 import { offerUndo } from './undoToast'; // 37 R25 (a leaf)
 import { cascadeJointDeletes, copyJointsWithin } from './joints';
 import { createGroup } from './geometries.svelte';
@@ -23,7 +25,7 @@ import {
 	gizmoSuppressed,
 	editorMode,
 	isLocked,
-	cameraClaim, pokeScene } from '../stores/sceneStore';
+	cameraClaim, pokeScene, noteVisibility } from '../stores/sceneStore';
 import { attachMultiPivot, releaseMultiPivot, hasCustomOrigin, pivotPose, setPivotOrigin } from './multiTransform';
 import { faceEditObject } from './faceEditState';
 import { faceEditNow } from './faceEditLazy';
@@ -493,7 +495,7 @@ export function setTransformMode(mode) {
 	// all in one -> hidden (the hide below, as before) -> that tool's handles. A different tool always
 	// lands on its own handles. Targets whose tools restrict the gizmo (scatter, spline, LOD) have no
 	// all-in-one and keep the old two-step.
-	const allInOne = !!object && !object.userData?.isScatterProxy && !object.userData?.isSplineProxy && !object.userData?.isLodLevelProxy;
+	const allInOne = !!object && !object.userData?.isScatterProxy && !object.userData?.isSplineProxy && !object.userData?.isLodLevelProxy && !object.userData?.isUnderlayProxy;
 	if (!same) handleSet.set('tool');
 	else if (object && !vr && allInOne && get(handleSet) === 'tool') {
 		handleSet.set('all');
@@ -563,6 +565,18 @@ export function selectionUuids() {
 	return primary ? [primary] : [];
 }
 
+// 141.18: a history restore of an object that went while selected puts it back INTO the selection (beside whatever
+// is selected now: one undo can restore several), and a history removal takes it out of the set
+registerPresenceSelection((uuid, on) => {
+	const set = get(selectedObjects);
+	if (on && !set.includes(uuid)) applySelectionSet([...set, uuid], false);
+	else if (!on && set.includes(uuid)) {
+		applySelectionSet(set.filter((u) => u !== uuid), false);
+		return true; // 191-int: it was selected (history keeps that for the step back)
+	}
+	return false;
+});
+
 /** Delete the whole selection (context menu / Delete key) */
 /** Delete a specific set of objects by uuid (replicated + undoable). @param {string[]} uuids */
 export function deleteObjectsByUuid(uuids) {
@@ -571,6 +585,7 @@ export function deleteObjectsByUuid(uuids) {
 	// lets go first (it may hold a doomed object); what is still in the scene afterwards is selected again.
 	const gone = new Set(uuids);
 	const keep = get(selectedObjects).filter((/** @type {string} */ u) => !gone.has(u));
+	const wasSelected = new Set(get(selectedObjects)); // 141.18: undo gives these back selected
 	deselectObject();
 	/** @type {any} */
 	const peer = get(peers);
@@ -582,7 +597,7 @@ export function deleteObjectsByUuid(uuids) {
 		for (const uuid of uuids) {
 			const object = group?.getObjectByProperty('uuid', uuid);
 			if (!object) continue;
-			recordObjectPresence('delete', object);
+			recordObjectPresence('delete', object, { selected: wasSelected.has(uuid) });
 			object.parent?.remove(object);
 			if (peer) peer.send({ type: 'delete', uuid, peerId: peer.peer.id });
 		}
@@ -645,7 +660,7 @@ export function requestDeleteSelection() {
 			// 41 G16: a destructive question is a modal, not a toast
 			void showConfirm({
 				title: 'Delete this group?',
-				message: `"${name}" and the ${count} object${count === 1 ? '' : 's'} inside it will be deleted (Ctrl+Z brings them back).`,
+				message: keyText(`"${name}" and the ${count} object${count === 1 ? '' : 's'} inside it will be deleted (Ctrl+Z brings them back).`),
 				confirmLabel: 'Delete'
 			}).then((ok) => ok && deleteWithUndo([object.uuid]));
 			return;
@@ -944,6 +959,8 @@ registerHistoryKind('props', (entry, state) => {
 	}
 	if ('visible' in state) {
 		object.visible = state.visible;
+		setBaseVisible(entry.uuid, state.visible); // a flow-driven object keeps the undone value too
+		noteVisibility(); // mac-ui-leads-1: the object list's hidden marker
 		if (peer)
 			peer.send({ type: 'objectParameters', parameter: 'visible', uuid: entry.uuid, visible: state.visible });
 	}
@@ -1775,6 +1792,22 @@ export function selectSameType(uuid) {
 // something the user had deliberately hidden.
 /** @type {Map<string, boolean>|null} */
 let isolationSnapshot = null;
+/** the objects THIS isolation hid (fix-autosave-stamp-2: what the park hook shows for a save)
+ * @type {Set<any>} */
+const isolationHidden = new Set();
+
+// fix-autosave-stamp-2: ISOLATION NEVER REACHES A SAVE. It is a view of this screen, but `visible`
+// is saved: a session save during it wrote the other objects hidden, and autosave's GLTF (which
+// exports visible objects only) left them out of the recovery snapshot altogether. A park hook
+// (golden rule 10's ritual) shows them for the moment a serialiser reads the scene.
+registerParkHook(() => {
+	const shown = [...isolationHidden].filter((o) => o.visible === false);
+	if (!shown.length) return null;
+	for (const o of shown) o.visible = true;
+	return () => {
+		for (const o of shown) if (isolationHidden.has(o)) o.visible = false;
+	};
+});
 
 /** Is something isolated right now? */
 export function isIsolated() {
@@ -1795,6 +1828,7 @@ export function isolateObjects(uuids) {
 		snapshot.set(child.uuid, child.visible !== false);
 		if (!keep.has(child.uuid) && child.visible !== false) {
 			child.visible = false;
+			isolationHidden.add(child);
 			hidden++;
 		}
 	}
@@ -1815,6 +1849,7 @@ export function clearIsolation() {
 		if (object && visible && object.visible === false) object.visible = true;
 	}
 	isolationSnapshot = null;
+	isolationHidden.clear();
 	pokeScene();
 	return true;
 }

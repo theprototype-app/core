@@ -5,8 +5,8 @@
 // the `slots2` cap; an old scene loads unchanged.
 //
 // Optional E2E_BASE_URL = a dev server running the release before this one (scripts/ci/battery-snapshot.sh): §7
-// joins a page there to this build (list changes land, off is ignored, the heal brings a per-slot value), and opens a
-// file saved by this build there. Without it §7 prints a SKIP line (the union battery runs without it).
+// joins a page there to this build (list changes land, the heal brings a per-slot value), and opens a file saved by
+// this build there. Without it §7 is SECTION NOT RUN (runs in compat).
 //
 // Counterfactual (the base, v1.74.0 + 103-uv-touch + slot-save-fix): §0 stops at "materialSlots hook" (no module);
 // with only the module removed, §1 goes red (setMaterialParam refuses a slot list: roughness unchanged).
@@ -634,7 +634,7 @@ h.run(async () => {
 
 	// ---- 7. the release before this one (optional second server) ----------------------------------------------------
 	if (!BASE)
-		console.log('SKIP 7 E2E_BASE_URL not set (a peer and a file on the release before this one)');
+		h.sectionNotRun('7 a peer and a file on the previous release', 'compat', 'E2E_BASE_URL is not set');
 	else {
 		await A.page.evaluate(
 			(payload) =>
@@ -671,12 +671,17 @@ h.run(async () => {
 			'7a the older peer has the slot list (names, colours, groups)',
 			30000
 		);
-		const oDrawn = await snap(O);
-		h.check(
-			!!oDrawn && oDrawn.drawnNames[1] !== 'slot-off' && oDrawn.off[1] === true,
-			"7a off is ignored there: it draws the slot's own material and keeps the flag: " +
-				JSON.stringify(oDrawn?.drawnNames)
-		);
+		// LANE EVIDENCE (sweep-2, claude:9): "7a off is ignored there" needs a peer older than "off" (v1.78.1). The compat
+		// peer is the previous release, which honours off itself, so the row runs only when EVIDENCE_PREFEATURE=1 is set
+		// with E2E_BASE_URL = v1.78.1 (battery.json desk.evidence, run by hand at a minor int).
+		if (process.env.EVIDENCE_PREFEATURE === '1') {
+			const oDrawn = await snap(O);
+			h.check(
+				!!oDrawn && oDrawn.drawnNames[1] !== 'slot-off' && oDrawn.off[1] === true,
+				"7a off is ignored there: it draws the slot's own material and keeps the flag: " +
+					JSON.stringify(oDrawn?.drawnNames)
+			);
+		} else h.evidenceOnly('7a off is ignored by a pre-slots peer (v1.78.1, EVIDENCE_PREFEATURE=1)');
 		await call(A, `w.materialsHandler.setMaterialParam(uuid, 'roughness', 0.81, true, 2);`);
 		await h.eventually(
 			() => snap(O),

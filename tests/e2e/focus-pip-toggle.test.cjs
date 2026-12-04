@@ -38,7 +38,7 @@ async function maximize(page) {
 	});
 	if (!d) return false;
 	await page.mouse.move(d.x, d.y);
-	await page.keyboard.press('Control+Space');
+	await page.keyboard.press('ControlOrMeta+Space');
 	await page.waitForTimeout(1100);
 	return true;
 }

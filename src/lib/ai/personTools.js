@@ -51,11 +51,16 @@ const SHOW_DESCRIPTION =
 	// 107b-small (S1): the view by voice, under the camera kind (question Q4)
 	'camera also takes note (fly to a scene note: list_scene {notes}), savedView (a saved view by name; "start" = the scene\'s start view) or move (relative to the view now: closer 0.3 = 30 % nearer, turn / tilt degrees + = left / up, orbit degrees round what they look at, + = right, pan [right, up] m: "a bit closer", "turn left"). ' +
 	'view = this device\'s view, never the scene\'s: state list reads it (saved views, start view, view mode, grid, snapping, layers hidden here); name + state save | delete a saved view (save on a taken name updates it); shading shaded | ao | wireframe; grid {show, cell, major, follow, axes}; snap {on, move m, turn degrees, scale, surface}; layers {"<name>": false} hides a layer on their screen only (true shows it). Camera and view ride the camera question. ' +
+	// 102b-publish (AI tier "prepare only, the person presses")
+	'publish = the Publish form, prepared, never sent: state "check" reads the publish check (what a visitor would trip over, each problem with the fix the person can press; bundle: true also measures the size; reads only, asks nothing); ' +
+	'default = type title, summary and tags (up to 6) into the Publish form and open Publish / Export on the Publish tab (asked as a panel change the first time; its Publish button waits 1.5 s after your fill); a field the person typed in is kept; visibility, licence and contest entry stay theirs. ' +
+	'You cannot publish, update or unpublish anything, and no tool can: those are the person\'s presses in the tab (Unpublish too). Refused in the app with no publishing, while playing, spectating, in VR or view-only. ' +
+	'preference = one of this device\'s own preferences, by name: quality, controls (trackpad, gamepad, pen, node editor mouse), gizmo_style, gizmo_size and layout rows. No name (or a group: controls, gizmo, layout) lists them with their values; name + value changes one (its own question, once per app; a line with Back each time; the answer carries changed). Only the listed rows: privacy, safety, sign-in, account, AI keys, connection, sharing and payment are never changed, and the Settings dialog is never opened or read. ' +
 	'back = undo what the last show changed. ' +
 	'guide_marks = point at things on their screen the way the docs do, instead of a screenshot: marks [{kind: arrow | ring | number | label, one anchor: object (uuid) | at ([x, y, z]) | screen ([x, y], 0..1 of the view) | control (an id from a ui_tree read on this page), n (badge number), text}], at most 12, text plain words of at most 80 characters; numbered steps show all at once, current = the step drawn stronger (call again to move on). ' +
 	'They follow their object as the view moves, an edge arrow points at one off screen; gone after clear_after_s (default 20, at most 120), when the person presses Clear or Esc, or on clear_guide_marks; a new call replaces them. Also in Play. ' +
 	'Only on this person\'s screen: never sent, never in a recording, photo or export, and they take no clicks. They ask nothing; refused when the person turned Guide marks off (Settings ▸ Privacy). ' +
-	'The first time, the person is asked ONE question on their screen for every kind this app has not been answered yet, panel (also layout, reveal, select, flow, preview) / camera / code (Always / This time / Only this / No; permissions are kept per app): ' +
+	'The first time, the person is asked ONE question on their screen for every kind this app has not been answered yet, panel (also layout, reveal, select, flow, preview, the publish fill) / camera / code (Always / This time / Only this / No; permissions are kept per app): ' +
 	'call again with the confirmId; after No, do not ask again, tell them where to look instead. ' +
 	'Each action leaves a line with a Back button for the person. Not in a VR headset (camera moves are refused there), not while they play, drag or type; ' +
 	'6 calls a minute, one camera move per 2 s. Never opens sign-in, account, settings, consent, publishing or export, connected apps or payment (each refused by name, with its reason); Configure Scene (scene settings) is scene content and opens. ' +
@@ -114,17 +119,22 @@ export const PERSON_AI_TOOLS = [
 			parameters: {
 				type: 'object',
 				properties: {
-					action: { type: 'string', enum: ['panels', 'panel', 'layout', 'arrange', 'camera', 'code', 'reveal', 'select', 'flow', 'preview', 'guide_marks', 'clear_guide_marks', 'back', 'view'], description: 'what to show (panels = the list, reads only)' },
+					action: { type: 'string', enum: ['panels', 'panel', 'layout', 'arrange', 'camera', 'code', 'reveal', 'select', 'flow', 'preview', 'publish', 'guide_marks', 'clear_guide_marks', 'back', 'view', 'preference'], description: 'what to show (panels = the list, reads only; publish = the Publish form prepared, the person presses Publish)' },
 					name: { type: 'string', description: 'panel: a panel title from panels (Animation, UV editor, Profiler, ...) or Dock / Left sidebar / Right sidebar; layout: the layout name; view: a saved view\'s name' },
 					state: {
 						type: 'string',
-						enum: ['open', 'close', 'focus', 'toggle', 'move', 'maximize', 'restore', 'collapse', 'expand', 'popout', 'apply', 'save', 'list', 'delete', 'fullscreen', 'next', 'previous'],
-						description: 'panel: default open (with to: opens it there); focus brings an open one to the front; move needs to; collapse / expand need pane or section. layout: apply (default), save, list, delete, fullscreen. reveal: open = open the folder. preview: next / previous'
+						enum: ['open', 'close', 'focus', 'toggle', 'move', 'maximize', 'restore', 'collapse', 'expand', 'popout', 'apply', 'save', 'list', 'delete', 'fullscreen', 'next', 'previous', 'check'],
+						description: 'panel: default open (with to: opens it there); focus brings an open one to the front; move needs to; collapse / expand need pane or section. layout: apply (default), save, list, delete, fullscreen. reveal: open = open the folder. preview: next / previous. publish: check (reads only) or open (default: fill and open the form)'
 					},
 					to: {
 						description: 'panel: where to move it — dock, left, right or floating. code: with line, the last line to select',
 						anyOf: [{ type: 'string', enum: ['dock', 'left', 'right', 'floating'] }, { type: 'number' }]
 					},
+					title: { type: 'string', description: 'publish: the title the form gets (one line, at most 80 characters)' },
+					summary: { type: 'string', description: 'publish: one or two sentences, at most 300 characters' },
+					tags: { type: 'array', items: { type: 'string' }, maxItems: 6, description: 'publish: up to 6 tags' },
+					bundle: { type: 'boolean', description: 'publish: true also measures the bundle against the publish size limit (slower)' },
+					value: { description: 'preference: the new value' },
 					pane: { type: 'string', description: 'panel collapse / expand: one of the panel\'s own sidebars (panels lists paneNames: tree, files, tools, ...)' },
 					moves: { type: 'array', items: { type: 'object' }, description: 'arrange: the steps, in order (at most 12)' },
 					section: { type: 'string', description: 'Inspector / Configure Scene: a section name ("Fog", "Physics") or "Section:row"' },
@@ -227,6 +237,8 @@ export const PERSON_AI_TOOLS = [
 					object: { type: 'string', description: 'an object uuid or exact name' },
 					file: { type: 'string', description: 'a .tpanim in the Library (name or hash)' },
 					play: { type: 'boolean', description: 'with sequence: true = preview here, false = stop the preview' },
+					stop: { type: 'integer', description: 'with sequence: jump to tour stop n and play on' },
+					pause: { type: 'boolean', description: 'with sequence: true = hold it there' },
 					confirmId: { type: 'string', description: 'from a needsConfirm answer' },
 					wait: { type: 'number', description: 'with confirmId: seconds to wait (at most 60)' }
 				}
@@ -276,7 +288,7 @@ export const PERSON_AI_TOOLS = [
 		function: {
 			name: 'play_mode',
 			description:
-				"Start or stop Play on the person's OWN screen, never anyone else's: do start (here: true = Play here, from where their editor view is), stop, status. " +
+				"Start or stop Play on the person's OWN screen, never anyone else's: do start (here: true = Play here, from where their editor view is; from: start | here | look for this run only), stop, status. " +
 				'Always on the screen, never VR or AR. Stop puts their editor view back where it was (viewBack). The first time the person is asked on their screen (Always / This time / No, per app): call again with the confirmId. ' +
 				'Not in a headset, not while they type or drag, not during a recording. Start Play only when the person asks for it or to test with press_game. ' +
 				"A Play the person started themselves (status startedBy: 'person') is stopped only when they ask.",
@@ -285,6 +297,7 @@ export const PERSON_AI_TOOLS = [
 				properties: {
 					do: { type: 'string', enum: ['start', 'stop', 'status'], description: 'default status' },
 					here: { type: 'boolean', description: 'start: Play here (where their view is) instead of at the spawn' },
+					from: { type: 'string', enum: ['start', 'here', 'look'], description: "start, this run only: start = the scene's start point, here = where their view is (the surface under it), look = the surface at the centre of their view. Omitted = their own 'Play starts from' choice. Never changes that choice." },
 					confirmId: { type: 'string', description: 'from a needsConfirm answer' },
 					wait: { type: 'number', description: 'with confirmId: seconds to wait (at most 60)' }
 				}

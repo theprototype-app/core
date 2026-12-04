@@ -1,4 +1,5 @@
 <script>
+	import { ownMenu } from '$lib/ui/ownMenu.js';
 	import { onLayoutRestore, storedPanelLayout } from '$lib/uiLayoutsCore';
 	import { feelSnap } from '$lib/uiHaptics'; // 103 (H13): snapping touch feedback
 	// Animation window: a keyframe animator for the selected object. DOCKED mode is a
@@ -29,6 +30,16 @@
 		addMarker, updateMarker, removeMarker
 	} from '$lib/animationPreview';
 	import { showToast, openSceneSection, animationRevealClips } from '../../stores/appStore.js';
+	import { explorerItems as styleLibrary } from '$lib/explorer';
+	// 110: the Library's .json files a clip can wear as its style sheet
+	const styleFiles = $derived(/** @type {any[]} */ ($styleLibrary).filter((it) => /\.json$/i.test(String(it?.name ?? ''))).map((it) => String(it.name)).sort());
+	/** wear a style sheet (a Library .json by name) or take it off (null): the AI's own key_object path, one undo step @param {string} uuid @param {string | undefined} clip @param {string | null} name */
+	async function wearClipStyle(uuid, clip, name) {
+		const { runTimelineTool } = await import('$lib/ai/timelineRun.js');
+		const r = /** @type {any} */ (await runTimelineTool('key_object', { object: uuid, ...(clip ? { clip } : {}), keys: [], style: name }));
+		if (r?.error) showToast(r.error);
+		else if (r?.style?.notes?.length) showToast('Style: ' + r.style.notes.slice(0, 2).join('; '));
+	}
 	import { showOnionSkin, setOnionSkin } from '$lib/onionSkin';
 	// the clips a model was IMPORTED with are a different system (replicated,
 	// posed from the synced clock) — the window used to ignore them entirely, so
@@ -1944,6 +1955,18 @@
 			<option value="once">Once</option>
 			<option value="pingpong">Ping-pong</option>
 		</select>
+		<!-- 110: the style sheet this clip wears (a Library .json; key_object {style} is the same path) -->
+		<select
+			id="anim-clip-style"
+			class="rounded-sm border border-border bg-surface-inset px-1 py-0.5 text-xs"
+			aria-label="Style sheet"
+			title="A style sheet: how every move between two keys plays. A .json file in the Library; None brings the keys back as keyed"
+			value={anim?.style?.from ?? ''}
+			onchange={(e) => target && wearClipStyle(target.uuid, anim?.name, e.currentTarget.value || null)}
+		>
+			<option value="">{anim?.style?.sheet && !anim.style.from ? 'Style: ' + (anim.style.name || 'inline') : 'Style: none'}</option>
+			{#each styleFiles as n (n)}<option value={n}>{n}</option>{/each}
+		</select>
 	</div>
 
 {/snippet}
@@ -2532,7 +2555,7 @@
 							onpointerdown={plotDown}
 							onwheel={onPlotWheel}
 							onpointerdowncapture={touchDownCapture}
-							oncontextmenu={plotContext}
+							use:ownMenu={plotContext}
 						>
 							<!-- ruler: drag anywhere along it to sweep the playhead -->
 							<rect
@@ -2567,7 +2590,7 @@
 										class="cursor-ew-resize an-marker"
 										class:an-sel={markDrag === index}
 										onpointerdown={(e) => markerDown(index, e)}
-										oncontextmenu={(e) => markerContext(index, e)}
+										use:ownMenu={(e) => markerContext(index, e)}
 									/>
 									<text
 										x={tx(marker.t) + 6} y={RULER_H + MARK_H - 3}
@@ -2605,14 +2628,14 @@
 											class="cursor-ew-resize an-key"
 											class:an-sel={isKeySelected(track.id, index)}
 											onpointerdown={(e) => keyDown(e, track.id, index)}
-											oncontextmenu={(e) => keyContext(e, track.id, index)}
+											use:ownMenu={(e) => keyContext(e, track.id, index)}
 										/>
 										{#if coarse}
 											<circle
 												cx={tx(key.t)} cy={rowY(row)} r="11"
 												class="an-hit"
 												onpointerdown={(e) => keyDown(e, track.id, index)}
-												oncontextmenu={(e) => keyContext(e, track.id, index)}
+												use:ownMenu={(e) => keyContext(e, track.id, index)}
 											/>
 										{/if}
 									{/each}
@@ -2657,14 +2680,14 @@
 										class="cursor-move an-key"
 										class:an-sel={isKeySelected(selTrack.id, index)}
 										onpointerdown={(e) => keyDown(e, selTrack.id, index)}
-										oncontextmenu={(e) => keyContext(e, selTrack.id, index)}
+										use:ownMenu={(e) => keyContext(e, selTrack.id, index)}
 									/>
 									{#if coarse}
 										<circle
 											cx={tx(key.t)} cy={vy(key.v)} r="14"
 											class="an-hit"
 											onpointerdown={(e) => keyDown(e, selTrack.id, index)}
-											oncontextmenu={(e) => keyContext(e, selTrack.id, index)}
+											use:ownMenu={(e) => keyContext(e, selTrack.id, index)}
 										/>
 									{/if}
 								{/each}

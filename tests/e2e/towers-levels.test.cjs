@@ -20,8 +20,7 @@ const TPSCENE = process.env.TOWERS_TPSCENE || (SCENES_REPO && path.join(SCENES_R
 
 h.run(async () => {
 	if (!TPSCENE || !fs.existsSync(TPSCENE)) {
-		console.log('SKIP: no games/towers/scene.tpscene (set TOWERS_TPSCENE to the staged build)');
-		return;
+		h.fixtureMissing('games/towers/scene.tpscene (set TOWERS_TPSCENE to the staged build)');
 	}
 	const browser = await h.launch({ args: h.GPU_ARGS });
 	{
@@ -48,8 +47,7 @@ h.run(async () => {
 		return !!g.getObjectByName('Towers game');
 	});
 	if (!marker) {
-		console.log('SKIP: this Towers scene predates 31 (no "Towers game" marker) — author it or set TOWERS_TPSCENE');
-		await h.finish(browser);
+		h.fixtureMissing('this Towers scene predates 31 (no "Towers game" marker) — author it or set TOWERS_TPSCENE');
 		return;
 	}
 	h.check(await page.evaluate(() => !!window.__towers), 'the core towers module is loaded');
@@ -87,12 +85,13 @@ h.run(async () => {
 	const byShape = (st, shape) => st.pieces.filter((p) => p.shape === shape);
 
 	// ---- 1. the level select: level 1 open, the rest locked ------------------------------------
+	// e054d7c2 (78-int PL42, no emoji in the UI): a locked level reads 'Locked', was '🔒 locked'
 	await page.evaluate(() => window.__tp.test.v1.isLocked.set(true));
 	await h.eventually(() => page.evaluate(() => window.__tp.test.v1.physics.physicsWorldDebug().running), (ok) => ok, 'Play starts the simulation', 12000);
 	await h.eventually(() => snap(), (s) => s.state === 'menu' && s.screen === 'menu', 'the game opens on the level select', 6000);
 	let text = await hud();
 	h.check(/1 · Stack/.test(text) && /12 · Summit/.test(text), 'the level select lists all twelve levels (1 · Stack … 12 · Summit)');
-	await h.eventually(() => page.evaluate(() => [1, 2, 12].map((i) => window.__towers.info({ read: 'levelStars', level: i }))), (v) => v[0] === '☆☆☆' && /locked/.test(v[1]) && /locked/.test(v[2]), 'fresh progress: level 1 open (☆☆☆), levels 2 and 12 locked', 4000);
+	await h.eventually(() => page.evaluate(() => [1, 2, 12].map((i) => window.__towers.info({ read: 'levelStars', level: i }))), (v) => v[0] === '☆☆☆' && /^Locked$/.test(v[1]) && /^Locked$/.test(v[2]), 'fresh progress: level 1 open (☆☆☆), levels 2 and 12 locked', 4000);
 	h.check(/Stars earned: 0 \/ 36/.test(text), `the menu counts the stars (${(text.match(/Stars earned[^A-Z]*/) ?? [''])[0]})`);
 	// a LOCKED level refuses, and says why
 	await clickBtn('2 · Planks');
@@ -148,10 +147,13 @@ h.run(async () => {
 	// ---- 4. the unlock PERSISTS across a reload ---------------------------------------------------
 	await page.reload();
 	await page.waitForFunction(() => window.__tp?.test.v1 && !!window.__tp.test.v1.sessions && !!window.__towers, null, { timeout: 40000 });
+	// 71efb07e (41 G16): the autosave's "Restore previous session?" is a true modal; open, it makes the whole page
+	// inert (the level buttons below hit-test to <html>). The suite loads its own scene, so it is dismissed.
+	await h.answerRestore(A);
 	await load();
 	await page.evaluate(() => window.__tp.test.v1.isLocked.set(true));
 	await h.eventually(() => page.evaluate(() => window.__tp.test.v1.physics.physicsWorldDebug().running), (ok) => ok, 'after a reload, Play starts the simulation again', 12000);
-	await h.eventually(() => page.evaluate(() => [1, 2, 3].map((i) => window.__towers.info({ read: 'levelStars', level: i }))), (v) => /★/.test(v[0]) && v[1] === '☆☆☆' && /locked/.test(v[2]), 'after a reload: level 1 keeps its stars, level 2 is open, level 3 still locked', 6000);
+	await h.eventually(() => page.evaluate(() => [1, 2, 3].map((i) => window.__towers.info({ read: 'levelStars', level: i }))), (v) => /★/.test(v[0]) && v[1] === '☆☆☆' && /^Locked$/.test(v[2]), 'after a reload: level 1 keeps its stars, level 2 is open, level 3 still locked', 6000);
 
 	// ---- 5. level 2 (Planks): Retry and Next through the results, and a second scripted win ---------
 	await clickBtn('2 · Planks');

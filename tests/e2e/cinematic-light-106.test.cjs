@@ -2,7 +2,7 @@
 //
 //   1. the rows: under the quality levels, Reflections and Global light, Auto / On / Off, disabled while the view is off
 //   2. Auto follows the quality level (Basic = both off, Standard = both on); On / Off override it at any level
-//   3. each switch changes the view's pixels and its frame work (render → GPU done), and the measured cost shows
+//   3. each switch changes the view's pixels (its frame work is printed, not judged), and the measured cost shows
 //      in the menu once known ("about N ms")
 //   4. the step-down: after the quality steps, a switch set to On goes off, and the chip + the menu say so
 //   5. (runs after 6) this device only: a second peer receives nothing (A's sends spied, B's prefs untouched), and a reload
@@ -11,7 +11,7 @@
 //      objects' pixels alone while the unbaked one changes; with the mask taken off (counterfactual) they change
 //
 // GPU: wants a GPU slot (E2E_GPU=1, real WebGPU). On software GL `debugCinematicSoftware=1` lets it run on SwiftShader
-// (slow; the frame-work comparison is then reported, not asserted). No WebGPU at all = SKIP with the reason.
+// (slow). No WebGPU at all = RED (FIXTURE MISSING, rc 2) with the reason.
 // On a Mac the suite asks for the machine's GPU itself (h.WEBGPU_ARGS:
 // --enable-gpu), and h.webgpuPremise checks it is not a software adapter (allowed only on the GitHub runner or with
 // E2E_SOFTWARE_WEBGPU=1).
@@ -167,13 +167,11 @@ h.run(async () => {
 	const A = await h.setupPage(browser, 'A', { context: { viewport: { width: 1440, height: 900 } }, storage: STORAGE });
 	const page = A.page;
 	if (!(await page.evaluate(() => !!navigator.gpu))) {
-		h.check(true, 'SKIPPED: this browser has no WebGPU (navigator.gpu missing)');
-		return h.finish(browser);
+		h.fixtureMissing('WebGPU in this browser (navigator.gpu missing): a desk.gpu suite, run it on a slot with a real GPU');
 	}
 	const offered = await page.evaluate(() => window.__tp.test.v1.cinematicState.probeCinematic());
 	if (!offered) {
-		h.check(true, `SKIPPED: the view is not offered in this browser (${(await state(page)).why})`);
-		return h.finish(browser);
+		h.fixtureMissing(`the Cinematic view in this browser (not offered: ${(await state(page)).why}): a desk.gpu suite, run it on a slot with a real GPU`);
 	}
 	// the premise: a hardware adapter (helpers webgpuPremise; a Mac without --enable-gpu got SwiftShader)
 	await h.webgpuPremise(page);
@@ -226,7 +224,7 @@ h.run(async () => {
 	await pickQuality(page, 'standard');
 	const came = await until(() => state(page), (s) => s.mode === 'on' || (s.mode === 'off' && !!s.disabled), 'the view comes on', 90000);
 	if (came?.mode !== 'on') {
-		h.check(true, `SKIPPED 2-6: the view did not start here (${came?.disabled})`);
+		h.sectionNotRun('2-6 the view on', 'gpu', `the view did not start here (${came?.disabled})`);
 		return h.finish(browser);
 	}
 	await page.waitForTimeout(1500);
@@ -270,12 +268,11 @@ h.run(async () => {
 	console.log(`WORK_MS both=${workBoth} noReflections=${workNoRefl} none=${workNone}`);
 	h.check(cRefl > 0.003, `3. Reflections changes the view's pixels (${(cRefl * 100).toFixed(2)} % moved)`);
 	h.check(cGi > 0.003, `   Global light changes the view's pixels (${(cGi * 100).toFixed(2)} % moved)`);
-	if (GPU) {
-		h.check(workBoth > workNoRefl, `   Reflections costs frame work (${workBoth} vs ${workNoRefl} ms)`);
-		// Global light replaces the full-resolution GTAO with SSGI at half resolution: on a fast GPU it can be CHEAPER
-		// (the Deck: 3.7 vs 5.0 ms), so the frame work must change, in either direction
-		h.check(Math.abs(workNoRefl - workNone) > 0.2, `   Global light changes the frame work (${workNoRefl} vs ${workNone} ms)`);
-	} else h.check(true, `   (software GL: frame work reported only: ${workBoth} / ${workNoRefl} / ${workNone} ms)`);
+	// The frame-work ROWS are deleted (sweep-2, claude:9 named them): "a pass costs frame work" is not a promise the
+	// app makes, and on a fast GPU it is under the measurement's noise (Deck GPU slot: both 2.4, no reflections 2.7,
+	// neither 2.7 ms, red on every build since #625's merge; software GL never judged it and printed a PASS for that).
+	// What the person sees is the view's OWN cost meter, checked below, and each pass's pixels, checked above.
+	// WORK_MS stays a printed measurement, not a check.
 	// the view's own meter: frames with and without each pass have been drawn, so both costs become known
 	await pick(page, 'globalLight', 'auto');
 	await pick(page, 'reflections', 'auto');

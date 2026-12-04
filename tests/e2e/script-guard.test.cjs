@@ -71,12 +71,29 @@ h.run(async () => {
 	// ---- 1. a runaway loop reports instead of hanging ----------------------------------
 	const uuid = await makeBox(A);
 	h.check(!!uuid, `premise: an object for the script to target (${uuid})`);
+	// 1.92 test-health: the script engine (and, since boot-diet-191, its guest sources) loads lazily on the
+	// first script; on a starved CI runner's dev server that load alone ate the row's 15 s (badge null, 4
+	// frames in 3 s). Load it first as a timed premise, so the 15 s below measure the loop guard only.
+	const engineMs = await A.page
+		.waitForFunction(() => !!window.__stores?.sandbox, null, { timeout: 60000 })
+		.then(() =>
+			A.page.evaluate(async () => {
+				const t0 = performance.now();
+				await window.__stores.sandbox.loadSandbox();
+				return window.__stores.sandbox.sandboxReady() ? Math.round(performance.now() - t0) : -1;
+			})
+		)
+		.catch((e) => String(e).slice(0, 120));
+	h.check(typeof engineMs === 'number' && engineMs >= 0, `premise: the script engine is loaded before the runaway is added (${engineMs} ms)`);
 	await addScript(A, 'runaway', 'while (true) { object.position.x += 0.001; }', uuid);
 
 	await h.eventually(
 		() => badge(A, 'runaway'),
-		(b) => !!b && /loop limit/i.test(String(b)),
-		'a while(true) node reports the loop limit instead of freezing',
+		// 1.92 test-health: two guards stop a runaway: the 1e6-iteration loop limit, or (first, on a slow CPU) the
+		// engine's 250 ms entry deadline, which pauses the node with 'paused: too slow' (scriptRuntime 69 T1). Both are
+		// "stopped and told"; which one fires depends on the machine (8x throttle on the Deck = the deadline).
+		(b) => !!b && /loop limit|paused: too slow/i.test(String(b)),
+		'a while(true) node is stopped with a badge (loop limit, or the 250 ms deadline on a slow CPU) instead of freezing',
 		15000
 	);
 
@@ -147,14 +164,28 @@ h.run(async () => {
 	// The run counter rides the target box's position.z: since 69 T1 a script runs in the sandbox
 	// guest, whose globalThis is not the page's, while `object` is diffed back onto the real box.
 	// It tells "the node did not run" from "it ran and was never paused" when the badge never comes.
-	const SLOW_SRC =
-		'let s = 0; for (let i = 0; i < 500000; i++) { s += Math.sin(i) * Math.cos(i); } data.s = s; object.position.z += 1;';
-	const bodyMs = await A.page.evaluate((src) => {
-		const fn = new Function('object', 'data', src);
-		const t0 = performance.now();
-		fn({ position: { z: 0 } }, {});
-		return performance.now() - t0;
-	}, SLOW_SRC);
+	// CALIBRATED to the machine (mac-triage-repair-c): one sin*cos term per iteration took 10+ ms on the Deck and
+	// CI but 5.4 ms on an Apple-silicon Mac, under the 8 ms budget, so the premise failed for the fixture's sake.
+	// The loop length cannot grow (the million-iteration guard), so the WORK PER ITERATION scales: a probe times
+	// one term, and the fixture carries enough terms for ~20 ms (2.5x the budget) here. Never fewer than one, so
+	// a slow runner keeps the old fixture verbatim. The premise check below still measures the real fixture.
+	const slowSrcOf = (terms) =>
+		'let s = 0; for (let i = 0; i < 500000; i++) { s += ' +
+		Array.from({ length: terms }, (_, k) => `Math.sin(i + ${k}) * Math.cos(i - ${k})`).join(' + ') +
+		'; } data.s = s; object.position.z += 1;';
+	const timeBody = (src) =>
+		A.page.evaluate((s) => {
+			const fn = new Function('object', 'data', s);
+			fn({ position: { z: 0 } }, {}); // warm the JIT, so the probe times steady state
+			const t0 = performance.now();
+			fn({ position: { z: 0 } }, {});
+			return performance.now() - t0;
+		}, src);
+	const oneTermMs = await timeBody(slowSrcOf(1));
+	const terms = Math.max(1, Math.min(16, Math.ceil(20 / Math.max(oneTermMs, 0.5))));
+	const SLOW_SRC = slowSrcOf(terms);
+	const bodyMs = await timeBody(SLOW_SRC);
+	console.log(`[script-guard] slow fixture: ${terms} term(s) per iteration (one term ${oneTermMs.toFixed(1)} ms)`);
 	h.check(
 		bodyMs > 8,
 		`premise: the slow fixture really is over the 8ms budget on this machine (${bodyMs.toFixed(1)}ms)`

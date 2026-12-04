@@ -111,11 +111,13 @@ h.run(async () => {
 	await A.page.evaluate((id) => window.__tp.test.v1.objectActions.selectObject(id), uuid);
 	await A.page.waitForTimeout(300);
 	await A.page.locator('#flow-scope-delete').click();
-	await A.page.waitForTimeout(300);
-	h.check(await A.page.getByRole('button', { name: 'Delete flow' }).first().isVisible(), 'delete asks for confirmation');
+	// 1.90 owed (190-int, measured on a Deck software slot): the dialog can mount 5 s after the press and its
+	// button show at 8 s; wait for it, never 300 ms. Nothing is deleted before the confirm.
+	const asked = await A.page.getByRole('button', { name: 'Delete flow' }).first().waitFor({ state: 'visible', timeout: 20000 }).then(() => true, () => false);
+	h.check(asked, 'delete asks for confirmation');
+	h.check((await graphsOf(A)).includes(uuid), 'nothing is deleted before the confirm');
 	await A.page.getByRole('button', { name: 'Delete flow' }).click();
-	await A.page.waitForTimeout(400);
-	h.check(!(await graphsOf(A)).includes(uuid), 'confirming removes the object graph');
+	await h.eventually(() => graphsOf(A).then((g) => g.includes(uuid)), (v) => v === false, 'confirming removes the object graph', 10000);
 	await h.eventually(
 		() => graphsOf(B).then((g) => g.includes(uuid)),
 		(v) => v === false,

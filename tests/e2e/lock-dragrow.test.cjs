@@ -122,7 +122,7 @@ async function fieldContract(page, f) {
 	h.check(scrubSteps === 1, `${t} the whole scrub is 1 undo step (recorded ${scrubSteps})`);
 	{
 		const dBefore = await undoDepth(page);
-		await page.keyboard.press('Control+z');
+		await page.keyboard.press('ControlOrMeta+z');
 		await page.waitForTimeout(250);
 		if (process.env.LOCK_DEBUG) console.log(`  ${t} undo: depth ${dBefore} -> ${await undoDepth(page)}, active ${JSON.stringify(await activeId(page))}`);
 		h.check(near(await f.read(), v0, 1e-6), `${t} one Ctrl+Z puts it back exactly: ${fmt(await f.read())} (was ${fmt(v0)})`);
@@ -208,7 +208,7 @@ async function fieldContract(page, f) {
 	const a0 = await readDisp();
 	await page.keyboard.press('ArrowUp');
 	const a1 = await readDisp();
-	await page.keyboard.press('Control+ArrowUp');
+	await page.keyboard.press('ControlOrMeta+ArrowUp');
 	const a2 = await readDisp();
 	await page.keyboard.press('Shift+ArrowUp');
 	const a3 = await readDisp();

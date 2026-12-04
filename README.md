@@ -127,6 +127,25 @@ npm run check     # svelte-check
 npm run e2e       # Playwright suites (npm run e2e -- <name> for one)
 ```
 
+### Browser support
+
+theprototype.app runs in **Chrome or Edge 111, Firefox 114, Safari 16.4 (iPhone and iPad: iOS 16.4)
+or newer, with WebGL 2**. The floor is written down once, in `browser-floor.config.js`, and measured
+on the built app rather than taken from a table:
+
+- the shipped JavaScript is ES2022 (three.js itself uses class static blocks), and regular
+  expressions with lookbehind ship in both pages' boot code: Safari 16.4 is the first Safari that
+  parses them;
+- three.js draws with WebGL 2 only; a browser that cannot give the page a WebGL 2 context sees a
+  page saying so, with what to try;
+- vite's `build.target` is pinned to the same list.
+
+A browser below the floor sees a plain message saying which versions it needs (from
+`static/boot-prefs.js`, a classic script that still runs there). `npm run build` fails when any
+shipped file needs syntax newer than the floor (`scripts/check-browser-floor.cjs`, also
+`npm run check:browser-floor`). Some features need more than the floor (WebGPU, WebXR, Screen
+Wake Lock) and are feature-detected where they are used.
+
 ## Extend it 🧩
 
 Modules are self-contained bundles of play content — nodes, primitives, click handlers,

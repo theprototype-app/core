@@ -93,7 +93,7 @@ h.run(async () => {
 	const shadowMoved = await A.page.evaluate(() => { let r; window.__tp.test.v1.globalRenderer.subscribe((x) => (r = x))(); return !!r?.shadowMap?.enabled; });
 	if (shadowMoved && shadowBefore && a.shadowCam)
 		h.check(shadowBefore.some((n, i) => Math.abs(n - a.shadowCam[i]) > 1e-4), 'the shadow camera followed the aim');
-	else console.log('  (shadow map disabled in this renderer — shadow camera check skipped)');
+	else h.sectionNotRun('the shadow camera follows the aim', 'gpu', 'the shadow map is off in this renderer (software GL)');
 	await h.eventually(
 		() => lightInfo(B.page, 'Directional'),
 		(b) => !!b && Math.abs(dot(b.forward, norm(sub([3, 0, 0], b.pos))) - 1) < 1e-3,
@@ -122,6 +122,10 @@ h.run(async () => {
 	h.check(s.spotTarget === null, 'userData.spotTarget is gone after the migration');
 	h.check(Math.abs(dot(s.forward, norm(sub([2, 0, -2], s.pos))) - 1) < 1e-3, `...and the spot aims where the old point was (${fmt(s.forward)})`);
 	// (b) an OLD peer's `lighttarget` message lands as the same one-shot lookAt
+	// 232a2bb6 (80a K3): `lighttarget` is lock-gated on the receiving side, and A still holds the Spot it
+	// created (selected = locked), so B's edit would be rejected by design. A lets go first.
+	await A.page.evaluate(() => window.__tp.test.v1.objectActions.deselectObject());
+	await A.page.waitForTimeout(300);
 	await B.page.evaluate((uuid) => {
 		let p;
 		window.__tp.test.v1.peers.subscribe((x) => (p = x))();

@@ -7,7 +7,9 @@ import { describe, it, expect, vi } from 'vitest';
 /** @type {any[]} */
 const toasts = [];
 vi.mock('../../src/stores/appStore.js', () => ({
-	showToast: (/** @type {any} */ t) => toasts.push(t),
+	// 110: the stale-code notice is a sticky card (showInfoToast: id, text, actions) plus a history line
+	showInfoToast: (/** @type {any} */ _id, /** @type {any} */ t) => toasts.push(t),
+	pushNotification: () => {},
 	dismissToastById: () => {}
 }));
 vi.mock('../../src/lib/playMode.js', async () => ({ embedMode: (await import('svelte/store')).writable(false) }));

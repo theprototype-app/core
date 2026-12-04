@@ -4,7 +4,7 @@ import { objectsGroup, TControls, selectedObject, pokeScene } from '../stores/sc
 import { peers, showToast, closeSelectionInspector } from '../stores/appStore';
 import { notifyExternalMove } from '$lib/flowRuntime';
 import { parkEditOverlays, stripEditOverlays } from '$lib/editOverlays';
-import { HISTORY_BYTES, historyBytes } from '$lib/meshBudget';
+import { HISTORY_BYTES, historyBytes, registerPayloadBytes, forgetPayloadBytes } from '$lib/meshBudget';
 import { withWireBatch } from '$lib/wireBatch';
 import { vectorWireElement, rebuildVectorFromRecord } from '$lib/vector/vectorGate.js'; // 64-vector (a boot leaf); 108 M3: the heavy record shapes' undo
 import { currentHistoryGesture } from '$lib/historyGesture';
@@ -20,7 +20,7 @@ import { objectToJSON } from './slotGroups.js'; // 105: one serializer for slot 
 //   'material' from materialsHandler)
 
 const LIMIT = 50;
-const SNAPSHOT_LIMIT = 5_000_000; // ~5 MB of serialized object per entry
+export const SNAPSHOT_LIMIT = 5_000_000; // ~5 MB of serialized object per entry (also the material type entry's copy)
 
 /** @type {Record<string, (entry: any, state: any) => boolean>} */
 const kindHandlers = {};
@@ -114,7 +114,7 @@ function foldIntoTop(list, entry, gesture) {
 	// never reach below a mesh-edit session's barrier
 	if (!batch && sessionBase >= 0 && list.length <= sessionBase) return null;
 	foldIntoGesture(top, entry);
-	return { drop: isNoop(top) };
+	return { drop: isNoop(top), top };
 }
 
 /** @param {any} top @param {any} next */
@@ -315,6 +315,7 @@ export function recordEntry(entry) {
 	if (gesture) {
 		const folded = foldIntoTop(batch ?? get(undoStack), entry, gesture);
 		if (folded) {
+			forgetPayloadBytes(folded.top); // its payload changed in place: counted again
 			if (batch) {
 				if (folded.drop) batch.pop();
 				return;
@@ -512,13 +513,15 @@ export function captureObjectSnapshot(object, quiet = false) {
 		// does), so a loft past the snapshot limit as a mesh still gets its create / delete step
 		const wire = reference ? null : vectorWireElement(object);
 		const element = reference ?? (wire && !wire.geometries?.[0]?.data?.attributes?.position ? wire : objectToJSON(object)); // 105: slot groups survive undo
-		if (JSON.stringify(element).length > SNAPSHOT_LIMIT) {
+		const chars = JSON.stringify(element).length;
+		if (chars > SNAPSHOT_LIMIT) {
 			if (!quiet) showToast('Object is too large for undo history — this step will not be undoable');
 			return null;
 		}
 		const group = get(objectsGroup);
 		const parentUuid = object.parent && object.parent !== group ? object.parent.uuid : null;
-		return { element, parentUuid };
+		// chars: what HISTORY_BYTES counts for the entry (the measure the cap already took; never sent)
+		return { element, parentUuid, chars };
 	} catch (error) {
 		console.log('captureObjectSnapshot failed', error);
 		return null;
@@ -527,12 +530,28 @@ export function captureObjectSnapshot(object, quiet = false) {
 	}
 }
 
+/** @type {((uuid: string, on: boolean) => boolean | void) | null} */
+let presenceSelection = null;
+
+/**
+ * 141.18: the selection half of a presence restore. A delete deselects first (the snapshot must not carry the outline
+ * layer), so an object deleted while SELECTED came back unselected and the picture moved (~9-10 %, its outline).
+ * objectActions registers how to put a uuid into the selection (`on`) or take it out; registered, never imported
+ * (objectActions imports this module).
+ * objectActions answers, for `on` false, whether the uuid WAS in the selection.
+ * @param {((uuid: string, on: boolean) => boolean | void) | null} fn
+ */
+export function registerPresenceSelection(fn) {
+	presenceSelection = fn;
+}
+
 /**
  * Record a creation or deletion. Call with the object still in the scene
  * (deletions capture the snapshot before removal).
  * @param {'create' | 'delete'} kind @param {any} object
+ * @param {{selected?: boolean}} [options] 141.18: the object was selected when it went (undo selects it again)
  */
-export function recordObjectPresence(kind, object) {
+export function recordObjectPresence(kind, object, options = {}) {
 	if (applying || !object) return;
 	const snapshot = captureObjectSnapshot(object);
 	if (!snapshot) return;
@@ -540,6 +559,7 @@ export function recordObjectPresence(kind, object) {
 		kind,
 		uuid: object.uuid,
 		snapshot,
+		...(options.selected ? { selected: true } : {}),
 		before: { present: kind === 'delete' },
 		after: { present: kind === 'create' }
 	});
@@ -580,6 +600,7 @@ function applyPresence(entry, state) {
 			const uuid = object.uuid;
 			void import('$lib/vector/vectorOldPeers.js').then((m) => m.scheduleOldPeerSolid(uuid));
 		}
+		if (entry.selected) presenceSelection?.(entry.uuid, true); // 141.18: back as it went, selected
 		return true;
 	}
 
@@ -594,7 +615,10 @@ function applyPresence(entry, state) {
 	// the stored snapshot held the default origin pose, so undo+redo teleported
 	// the object to the world centre, on peers too (they replay this element).
 	const fresh = captureObjectSnapshot(existing, true);
-	if (fresh) entry.snapshot = fresh;
+	if (fresh) {
+		entry.snapshot = fresh;
+		forgetPayloadBytes(entry); // counted again at its new size
+	}
 	if (get(selectedObject)?.uuid === entry.uuid) {
 		// selectedObject keeps its last value on purpose (the inspector binds to
 		// it) — just detach the gizmo and close it, like deselectObject does
@@ -602,6 +626,11 @@ function applyPresence(entry, state) {
 		closeSelectionInspector();
 	}
 	existing.parent?.remove(existing);
+	// 141.18: a removed object leaves the selection set too. 191-int: and the entry notes whether it was IN it, so the
+	// step back (redo of a create, undo of a redone delete) restores it as it went, selected or not
+	const wasSelected = presenceSelection?.(entry.uuid, false) === true;
+	if (wasSelected) entry.selected = true;
+	else delete entry.selected;
 	pokeScene();
 	if (peer) peer.send({ type: 'delete', uuid: entry.uuid, peerId: peer.peer.id });
 	return true;
@@ -609,6 +638,11 @@ function applyPresence(entry, state) {
 
 registerHistoryKind('create', applyPresence);
 registerHistoryKind('delete', applyPresence);
+// 141.17 follow-up: a presence entry holds its object serialized, up to SNAPSHOT_LIMIT: counted in HISTORY_BYTES
+/** @param {any} entry */
+const presenceBytes = (entry) => entry.snapshot?.chars ?? 0;
+registerPayloadBytes('create', presenceBytes);
+registerPayloadBytes('delete', presenceBytes);
 
 // --- transformSet: batch of transforms (physics restore, future multi-select) ---
 

@@ -11,7 +11,7 @@
 // `vite:preloadError` / an unhandled rejection — ONE sticky "A new version is ready – Reload"
 // toast. Never an automatic reload, so there is no reload loop; error reports file every chunk
 // failure under one signature (errorReportCore CHUNK_LOAD_RE).
-import { showToast, dismissToastById } from '../stores/appStore.js';
+import { showInfoToast, dismissToastById, pushNotification } from '../stores/appStore.js';
 import { CHUNK_LOAD_RE } from './errorReportCore.js';
 
 /** how long to wait before the one retry (a dropped fetch on a phone usually recovers this fast) */
@@ -53,6 +53,9 @@ let noticed = false;
  * update check that lands after the notice shows nothing more (`reloadPromptShown`). */
 export const UPDATE_TOAST_ID = 'update-available';
 
+/** 110: the stale-code notice's own card id (a STICKY card: it stays until the person presses Reload or ✕) */
+export const STALE_TOAST_ID = 'stale-code';
+
 /** has this page already asked for a reload (the stale-code notice)? */
 export function reloadPromptShown() {
 	return noticed;
@@ -77,7 +80,12 @@ export function noteStaleCode() {
 	noticed = true;
 	chunkReloadDebug.notices++;
 	dismissToastById(UPDATE_TOAST_ID);
-	showToast('A new version is ready – Reload to keep working.', [{ label: 'Reload', action: () => location.reload() }], { keep: true });
+	// 110: a sticky card, not a 15 s action toast: on the deployed (cloud) build the notice timed out before the person
+	// got to it (gone 4 of 5 runs), or left under the Reload press so the press did nothing. Sticky cards also sit
+	// outside the transient stack's 3-card cap, so later toasts cannot push it out of sight.
+	const text = 'A new version is ready – Reload to keep working.';
+	showInfoToast(STALE_TOAST_ID, text, [{ label: 'Reload', action: () => location.reload() }]);
+	pushNotification(text, 'info');
 }
 
 let installed = false;

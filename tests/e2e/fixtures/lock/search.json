@@ -1,5 +1,5 @@
 {
-	"recordedAt": "2026-11-29T17:03:32.805Z",
+	"recordedAt": "2026-12-03T22:25:59.907Z",
 	"settings": {
 		"Theme": {
 			"rows": [
@@ -193,10 +193,12 @@
 		},
 		"Touch tools": {
 			"rows": [
+				"Show axis and orientation chips (Separate tools)",
 				"Touch tools"
 			],
 			"sections": [
-				"Interface"
+				"Interface",
+				"Controls"
 			]
 		},
 		"Allow undocking on touch screens": {
@@ -382,6 +384,8 @@
 		},
 		"Show touch controls": {
 			"rows": [
+				"Gizmo style",
+				"Show axis and orientation chips (Separate tools)",
 				"Show helpers in Play",
 				"Show in edit",
 				"Show touch controls",
@@ -428,6 +432,7 @@
 			"rows": [
 				"Button looks",
 				"Buttons and switches",
+				"Change this device’s preferences",
 				"Fix overlaps and crossings, keeping the layout",
 				"Gestures",
 				"Layout",
@@ -447,7 +452,8 @@
 				"Interface",
 				"Accessibility",
 				"Touch controls",
-				"Shortcuts"
+				"Shortcuts",
+				"Privacy"
 			]
 		},
 		"Touch feedback": {
@@ -564,8 +570,8 @@
 			],
 			"sections": [
 				"Interface",
+				"Controls",
 				"Shortcuts",
-				"Scene",
 				"VR"
 			]
 		},
@@ -894,6 +900,7 @@
 				"Change the post effects",
 				"Change the scene lights",
 				"Change the sky",
+				"Change this device’s preferences",
 				"Customize buttons",
 				"Give tasks to my Assistant",
 				"Guide marks from Claude",
@@ -923,6 +930,7 @@
 				"Change the post effects",
 				"Change the scene lights",
 				"Change the sky",
+				"Change this device’s preferences",
 				"Give tasks to my Assistant",
 				"Guide marks from Claude",
 				"Move my view",
@@ -1764,9 +1772,7 @@
 		},
 		"Grid size": {
 			"rows": [
-				"Gizmo style",
 				"Grid size",
-				"Handle size",
 				"Placement preview",
 				"Preview triangle budget",
 				"Shadow quality",
@@ -2057,17 +2063,16 @@
 				"Carry animation clips",
 				"Carry object flow",
 				"Carry shader graph",
+				"Change this device’s preferences",
 				"Checkpoint storage",
 				"Distant scatter",
 				"Double-click action",
 				"Draw repeated kit pieces together",
 				"Edit mesh wireframe colour",
 				"GPU fluid",
-				"Gizmo style",
 				"Grid colour",
 				"Grid opacity",
 				"Grid size",
-				"Handle size",
 				"Include VR button",
 				"Keep automatic checkpoints",
 				"Length",
@@ -2078,6 +2083,7 @@
 				"Placeholder grid texture",
 				"Placeholder style",
 				"Placement preview",
+				"Play starts from",
 				"Preview triangle budget",
 				"Quality",
 				"Quality preset",
@@ -2106,7 +2112,8 @@
 			"sections": [
 				"Interface",
 				"Scene",
-				"Export"
+				"Export",
+				"Privacy"
 			]
 		},
 		"Include VR button": {
@@ -2484,10 +2491,12 @@
 		},
 		"Session size": {
 			"rows": [
+				"Change this device’s preferences",
 				"Session size"
 			],
 			"sections": [
-				"Connection"
+				"Connection",
+				"Privacy"
 			]
 		},
 		"Signaling server": {
@@ -2580,6 +2589,7 @@
 				"Change the post effects",
 				"Change the scene lights",
 				"Change the sky",
+				"Change this device’s preferences",
 				"Cinematic view on / off (bounced light and reflections)",
 				"Edit mesh wireframe colour",
 				"Give tasks to my Assistant",
@@ -2781,11 +2791,9 @@
 				"Draw repeated kit pieces together",
 				"Edit mesh wireframe colour",
 				"GPU fluid",
-				"Gizmo style",
 				"Grid colour",
 				"Grid opacity",
 				"Grid size",
-				"Handle size",
 				"Import defaults",
 				"Keep automatic checkpoints",
 				"LOD 1 keeps",
@@ -2801,6 +2809,7 @@
 				"Placeholder grid texture",
 				"Placeholder style",
 				"Placement preview",
+				"Play starts from",
 				"Preview triangle budget",
 				"Quality preset",
 				"Reduce quality when the scene is heavy",
@@ -2858,10 +2867,13 @@
 			"rows": [
 				"Allow browser pinch zoom",
 				"Double-click to open notes",
+				"Gizmo style",
+				"Handle size",
 				"Pen only draws",
 				"Pinch zoom",
 				"Reverse trackpad pan",
 				"Shift+A opens the Add menu",
+				"Show axis and orientation chips (Separate tools)",
 				"Show helpers in Play",
 				"Trackpad gestures",
 				"Two-finger pan",
@@ -2875,10 +2887,13 @@
 			"rows": [
 				"Allow browser pinch zoom",
 				"Double-click to open notes",
+				"Gizmo style",
+				"Handle size",
 				"Pen only draws",
 				"Pinch zoom",
 				"Reverse trackpad pan",
 				"Shift+A opens the Add menu",
+				"Show axis and orientation chips (Separate tools)",
 				"Show helpers in Play",
 				"Trackpad gestures",
 				"Two-finger pan",
@@ -3121,8 +3136,8 @@
 			],
 			"sections": [
 				"Interface",
+				"Controls",
 				"Shortcuts",
-				"Scene",
 				"VR"
 			]
 		},
@@ -3325,6 +3340,7 @@
 				"Change the post effects",
 				"Change the scene lights",
 				"Change the sky",
+				"Change this device’s preferences",
 				"Coding agents",
 				"Give tasks to my Assistant",
 				"Guide marks from Claude",
@@ -3474,8 +3490,8 @@
 			"sections": [
 				"Interface",
 				"Accessibility",
-				"Shortcuts",
-				"Scene"
+				"Controls",
+				"Shortcuts"
 			]
 		},
 		"menu": {
@@ -3558,12 +3574,14 @@
 				"Editor tour",
 				"Fly with WASD",
 				"Gizmo style",
+				"Handle size",
 				"Look sensitivity",
 				"Node editor mouse",
 				"Pen only draws",
 				"Pinch zoom",
 				"Reverse trackpad pan",
 				"Shift+A opens the Add menu",
+				"Show axis and orientation chips (Separate tools)",
 				"Show helpers in Play",
 				"Show viewport sidebar handles",
 				"Trackpad gestures",
@@ -3574,8 +3592,7 @@
 				"Interface",
 				"Controls",
 				"Input",
-				"Shortcuts",
-				"Scene"
+				"Shortcuts"
 			]
 		},
 		"keyboard": {
@@ -3646,9 +3663,11 @@
 				"Frame all nodes (Home)",
 				"Frame the selected nodes (all when none are selected)",
 				"Frame the selection with the PiP's camera",
+				"Gizmo style",
 				"Group the selection",
 				"Grow the selection (faces)",
 				"HUD editor: show / bring to front / hide",
+				"Handle size",
 				"Hold and drag to pan, whatever the tool (no middle button needed)",
 				"Hold while moving: snap the nearest corner onto a corner or edge middle",
 				"Invert the selection (any mode)",
@@ -3731,6 +3750,7 @@
 				"Shapes: send backward on their plane",
 				"Shapes: send to back on their plane",
 				"Shift+A opens the Add menu",
+				"Show axis and orientation chips (Separate tools)",
 				"Show helpers in Play",
 				"Show this shortcut list",
 				"Shrink the selection (faces)",
@@ -3790,11 +3810,9 @@
 				"Draw repeated kit pieces together",
 				"Edit mesh wireframe colour",
 				"GPU fluid",
-				"Gizmo style",
 				"Grid colour",
 				"Grid opacity",
 				"Grid size",
-				"Handle size",
 				"Keep automatic checkpoints",
 				"Length",
 				"Light helper length",
@@ -3803,6 +3821,7 @@
 				"Placeholder grid texture",
 				"Placeholder style",
 				"Placement preview",
+				"Play starts from",
 				"Preview triangle budget",
 				"Project actions",
 				"Quality preset",
@@ -3976,6 +3995,7 @@
 				"Change the post effects",
 				"Change the scene lights",
 				"Change the sky",
+				"Change this device’s preferences",
 				"Coding agents",
 				"Give tasks to my Assistant",
 				"Guide marks from Claude",
@@ -4095,6 +4115,7 @@
 				"Change the post effects",
 				"Change the scene lights",
 				"Change the sky",
+				"Change this device’s preferences",
 				"Clear saved session",
 				"Diagnostics",
 				"Give tasks to my Assistant",
@@ -4148,6 +4169,7 @@
 				"Back to the scene's start view",
 				"Box select tool (in the UV editor)",
 				"Bridge (faces)",
+				"Change this device’s preferences",
 				"Cinematic view on / off (bounced light and reflections)",
 				"Collapse / expand the selected nodes",
 				"Command palette — search every command and setting",
@@ -4294,7 +4316,8 @@
 				"Weld the selected vertices (vertices)"
 			],
 			"sections": [
-				"Shortcuts"
+				"Shortcuts",
+				"Privacy"
 			]
 		},
 		"hotkey": {
@@ -4664,6 +4687,7 @@
 				"Change the post effects",
 				"Change the scene lights",
 				"Change the sky",
+				"Change this device’s preferences",
 				"Error reports",
 				"Give tasks to my Assistant",
 				"Guide marks from Claude",
@@ -4915,6 +4939,7 @@
 				"Change the post effects",
 				"Change the scene lights",
 				"Change the sky",
+				"Change this device’s preferences",
 				"Collapse / expand the selected nodes",
 				"Customize buttons",
 				"Dock resizes the viewport",
@@ -4998,6 +5023,7 @@
 				"Panels button",
 				"Peer hands",
 				"Phone grab handle",
+				"Show axis and orientation chips (Separate tools)",
 				"Show viewport sidebar handles",
 				"Statistics card",
 				"Theme"
@@ -5005,7 +5031,7 @@
 			"sections": [
 				"Interface",
 				"Accessibility",
-				"Scene",
+				"Controls",
 				"VR"
 			]
 		},
@@ -5055,6 +5081,7 @@
 				"Pivot point",
 				"Play / Enter VR·AR (right-click the play button for modes)",
 				"Play on the screen, even in a headset",
+				"Play starts from",
 				"Quality",
 				"Refresh rate",
 				"Reset panel positions",
@@ -5081,6 +5108,7 @@
 			"sections": [
 				"Interface",
 				"Shortcuts",
+				"Scene",
 				"Export",
 				"VR",
 				"AI",
@@ -5098,6 +5126,7 @@
 				"Change the post effects",
 				"Change the scene lights",
 				"Change the sky",
+				"Change this device’s preferences",
 				"Coding agents",
 				"Colocation probe",
 				"Compress textures (KTX2)",

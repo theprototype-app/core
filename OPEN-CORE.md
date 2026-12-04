@@ -37,6 +37,12 @@ export function register(api) {
 
   // Receive-side capability gate (roles enforcement)
   api.setCapabilityProvider(fn)    // fn(peerId, msgType) => boolean; false = DROP
+  api.setPlayGuestPolicy?.(fn)     // fn(peerId) => boolean; true = this peer may PLAY as a guest. Additive, probe
+                                   // with typeof / ?. (absent on an older core = guests are dropped as before).
+                                   // It never widens the capability gate: keep answering false there. While the
+                                   // RECEIVING peer is in Play, core gives a guest's refused kitreq / nodetrigger a
+                                   // second look against its own world (pickup touch, zone enter / leave) and
+                                   // applies a rebuilt message or nothing.
   api.setAuthProvider(provider)    // { authorize(peerId): boolean }
   api.getAuthProvider()
 
@@ -213,6 +219,15 @@ A `CloudSlot` rendered **directly under the Save row's format segment** in the l
 `<button class="side-row"><span class="side-ico">…</span><span>Publish</span></button>` —
 the sidebar republishes its row look under the slot, so a foreign button reads as a native
 row (`#sidebar-cloud-slot` wraps it). Nothing renders without a plugin.
+
+#### `publishDraft` (store) + `clearPublishDraft()` — 102b, additive, typeof-probed
+
+What a connected app typed into the Publish form through `show {action: 'publish'}` (AI tier "prepare only, the
+person presses"): a readable store of `{title?, summary?, tags?, by, at} | null`, already cleaned to the form's
+limits (title 80, summary 300, 6 tags of 24). Seed the form from it, keep any field the person typed in, and say
+"Filled in by <by>". Core never calls into the Publish tab, so no app can press Publish, Update or Unpublish;
+visibility, licence and a contest entry are never in a draft. `at` changes on every fill; `clearPublishDraft()`
+after a publish. The draft lives for the page only.
 
 #### `setCommunityProvider(provider | null)`
 

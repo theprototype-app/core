@@ -1,5 +1,5 @@
 // Roadmap #9 fix: the Flow floating window (undocked) was persisted at 760px wide,
-// so on a narrow (mobile) viewport its header Dock/X buttons ran off the right edge
+// so on a narrow (mobile) viewport its header buttons (Dock/X) ran off the right edge
 // and couldn't be reached. It now clamps to the viewport on load + on resize.
 const h = require('./helpers.cjs');
 
@@ -19,17 +19,28 @@ h.run(async () => {
 	await A.page.evaluate(() => window.__tp.test.v1.flowGraphClose.set(false));
 	await A.page.waitForTimeout(600);
 
+	// uir-polish G (32b1142e): HeadDockPop renders the Dock button only off the phone shell, and a
+	// 420px viewport IS the phone shell, so #flow-dock is legitimately absent here. What this fix is
+	// about is that the header's buttons stay reachable: every header button that IS offered (add
+	// view, Dock when present, the window's own close) must be on-screen.
 	const r = await A.page.evaluate(() => {
 		const win = document.querySelector('#flow-window');
-		const dock = document.querySelector('#flow-dock');
-		if (!win || !dock) return { ok: false };
+		if (!win) return { ok: false };
 		const w = win.getBoundingClientRect();
-		const d = dock.getBoundingClientRect();
-		return { ok: true, winRight: w.right, winW: w.width, dockRight: d.right, dockLeft: d.left, vw: window.innerWidth };
+		const vw = window.innerWidth;
+		const btns = [...win.querySelectorAll('.move-handle button')].map((b) => {
+			const d = b.getBoundingClientRect();
+			return { id: b.id || b.getAttribute('title') || '?', left: Math.round(d.left), right: Math.round(d.right) };
+		});
+		return { ok: true, winW: w.width, vw, btns, hasClose: btns.some((b) => /^Close/.test(b.id)) };
 	});
 	h.check(r.ok, 'the floating flow window is present');
 	h.check(r.winW <= r.vw, `window width clamped to the viewport (${Math.round(r.winW)} <= ${r.vw})`);
-	h.check(r.dockRight <= r.vw + 1 && r.dockLeft >= 0, `the Dock button is on-screen (right=${Math.round(r.dockRight)}, vw=${r.vw})`);
+	h.check(r.hasClose, `the header offers its close button (${JSON.stringify(r.btns)})`);
+	h.check(
+		r.btns.length > 0 && r.btns.every((b) => b.right <= r.vw + 1 && b.left >= 0),
+		`every header button is on-screen (vw=${r.vw}, ${JSON.stringify(r.btns)})`
+	);
 
 	// resizing the viewport smaller re-clamps
 	await A.page.setViewportSize({ width: 340, height: 700 });

@@ -144,7 +144,8 @@ export function applyWorkspace(record) {
 }
 
 /** Close every panel this module knows about — the state a plain reload lands in, and
- *  what a restore of a scene that had nothing open should produce. */
-export function closeWorkspace() {
-	for (const panel of PANELS) setOpen(panel, false);
+ *  what a restore of a scene that had nothing open should produce. `keep` names panels left as they are
+ *  (card 141.9904b: a Code window holding unsaved tabs that nobody was asked about). @param {{keep?: string[]}} [opts] */
+export function closeWorkspace(opts = {}) {
+	for (const panel of PANELS) if (!opts.keep?.includes(panel.name)) setOpen(panel, false);
 }

@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, beforeAll } from 'vitest';
 import {
 	compareTargets,
 	snapshotOf,
@@ -27,7 +27,8 @@ import {
 	showTool,
 	showToolResetForTest,
 	allowKey,
-	combinedKinds
+	combinedKinds,
+	busyCamera
 } from '../../src/lib/ai/showTool.js';
 import { answerNewestAsk, personAskDebug } from '../../src/lib/ai/personAsk.js';
 import { PERSON_AI_TOOLS, personToolReads } from '../../src/lib/ai/personTools.js';
@@ -130,11 +131,11 @@ describe('permissions: the grants list', () => {
 		for (const k of GRANT_KINDS) safeStorage.removeItem(allowKey(k));
 		safeStorage.removeItem(GRANTS_KEY);
 	});
-	it("the grant kinds are show's first-use kinds plus 107b's undo, play and press and 108's read and assistant, and none is a refused surface", () => {
-		expect([...GRANT_KINDS]).toEqual([...SHOW_KINDS, 'undo', 'play', 'press', 'read', 'assistant']);
+	it("the grant kinds are show's first-use kinds plus 107b's undo, play and press, 108's read and assistant and 110's prefs, and none is a refused surface", () => {
+		expect([...GRANT_KINDS]).toEqual([...SHOW_KINDS, 'undo', 'play', 'press', 'read', 'assistant', 'prefs']);
 		// 107b G1: the scene-wide look kinds follow, and none is a refused surface either
-		expect(Object.keys(GRANT_WORDS)).toEqual([...SHOW_KINDS, 'undo', 'play', 'press', 'read', 'assistant', ...LOOK_GRANT_KINDS]);
-		expect([...ALL_GRANT_KINDS]).toEqual([...SHOW_KINDS, 'undo', 'play', 'press', 'read', 'assistant', ...LOOK_GRANT_KINDS]);
+		expect(Object.keys(GRANT_WORDS)).toEqual([...SHOW_KINDS, 'undo', 'play', 'press', 'read', 'assistant', 'prefs', ...LOOK_GRANT_KINDS]);
+		expect([...ALL_GRANT_KINDS]).toEqual([...SHOW_KINDS, 'undo', 'play', 'press', 'read', 'assistant', 'prefs', ...LOOK_GRANT_KINDS]);
 		expect(Object.values(GRANT_WORDS).join(' ')).not.toMatch(/sign|account|setting|consent|publish|connected|payment/i);
 		for (const k of GRANT_KINDS) expect(KIND_WORDS[k]).toBeTruthy();
 		const all = [...GRANT_KINDS, ...Object.values(KIND_WORDS)].join(' ');
@@ -190,6 +191,11 @@ describe('permissions: the grants list', () => {
 });
 
 describe('permissions: one first-use question for every kind', () => {
+	// a camera call first asks busyCamera, whose lazy import is a cold transform (~1 s solo, past vitest's 5 s in a
+	// loaded parallel run, inside "Only this ..."). Warm it here with its own budget; the tests time only the asking.
+	beforeAll(async () => {
+		expect(await busyCamera()).toBe(''); // nothing is filming in a unit run
+	}, 60_000);
 	beforeEach(() => {
 		showToolResetForTest();
 		for (const k of GRANT_KINDS) safeStorage.removeItem(allowKey(k));
@@ -225,8 +231,8 @@ describe('permissions: one first-use question for every kind', () => {
 		);
 		// show's combined question grants show's three kinds, never the person's Undo (107b H1: its own question)
 		// ... nor 107b P1's play / press, nor 108's read (each its own question), nor 108 A1's assistant (a NEW "Allow everything" never covers it)
-		expect(GRANT_KINDS.map((k) => alwaysAllowed(k, 'Claude'))).toEqual([true, true, true, false, false, false, false, false]);
-		expect(GRANT_KINDS.map((k) => alwaysAllowed(k, 'ChatGPT'))).toEqual([false, false, false, false, false, false, false, false]);
+		expect(GRANT_KINDS.map((k) => alwaysAllowed(k, 'Claude'))).toEqual([true, true, true, false, false, false, false, false, false]); // 110: show's combined Always never covers prefs (last)
+		expect(GRANT_KINDS.map((k) => alwaysAllowed(k, 'ChatGPT'))).toEqual([false, false, false, false, false, false, false, false, false]);
 		expect(showGrants().map((g) => g.answer)).toEqual(['always', 'always', 'always']);
 	});
 	it('Always for one app, then a call from another app asks', async () => {

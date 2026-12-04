@@ -6,7 +6,7 @@
 // Every call in src/lib of
 //   askPerson(tool, args, {...})          -> the question object names `owner`
 //   askKnown(tool, confirmId, owner)      -> three arguments
-//   gateScenewide(tool, args, change, caller) / gateDevice(tool, args, change, caller) -> four arguments
+//   gateScenewide(tool, args, change, caller) -> four arguments
 // passes it, unless the call goes through a wrapper that adds it (lookTools' `gateFor(opts)`), or it is on the
 // ALLOWLIST below with the reason it is the person's own assistant by construction.
 import { describe, it, expect } from 'vitest';
@@ -15,7 +15,7 @@ import { join, relative } from 'node:path';
 
 const ROOT = join(__dirname, '..', '..');
 const SRC = join(ROOT, 'src', 'lib');
-const NAMES = ['askPerson', 'askKnown', 'gateScenewide', 'gateDevice'];
+const NAMES = ['askPerson', 'askKnown', 'gateScenewide'];
 
 /**
  * `<file>:<name>:<first 60 chars of the call>` -> why it may pass no owner. Keyed by text, not line, so an edit
@@ -126,7 +126,7 @@ function findOwnerless() {
 				if (!call) continue;
 				seen++;
 				if (hasOwner(name, call.args)) continue;
-				if ((name === 'gateScenewide' || name === 'gateDevice') && !m[0].startsWith('.') && boundToWrapper(s, name, at)) continue;
+				if (name === 'gateScenewide' && !m[0].startsWith('.') && boundToWrapper(s, name, at)) continue;
 				const text = s.slice(at, at + 60).replace(/\s+/g, ' ');
 				const lineNo = s.slice(0, at).split('\n').length;
 				out.push({ key: rel + ':' + name + ':' + text, where: rel + ':' + lineNo });
@@ -139,7 +139,7 @@ function findOwnerless() {
 describe('person questions and gates carry the call\'s own identity (1.88.1)', () => {
 	const found = findOwnerless();
 
-	it('no askPerson / askKnown / gateScenewide / gateDevice call in src/lib passes no owner or caller (outside the allowlist)', () => {
+	it('no askPerson / askKnown / gateScenewide call in src/lib passes no owner or caller (outside the allowlist)', () => {
 		const bad = found.filter((f) => !(f.key in ALLOWLIST)).map((f) => f.where + '  ' + f.key);
 		expect(bad, 'pass the call\'s owner (ctx.owner) or caller (callerOf(opts)), or add an ALLOWLIST entry saying why it is the person\'s own').toEqual([]);
 	});

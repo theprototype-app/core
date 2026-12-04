@@ -135,6 +135,10 @@ h.run(async () => {
 		window.__removeNamed('load-fixture');
 		window.__removeNamed('crossing');
 	});
+	// 7bb72dca (46 P2): auto-optimize (Settings > Import, on by default, textures over 2048px) runs BEFORE the
+	// budget gate, so with it on a 5000px texture is resized and never asks. The gate's texture asks below (this
+	// one and the animated model's) are the path of a user who turned auto-optimize off, as export-presets does.
+	await A.page.evaluate(() => window.__tp.test.v1.importOptimize.setImportSettings({ auto: false }));
 	await A.page.evaluate(() => {
 		const THREE = window.__tp.test.v1.THREE;
 		const canvas = document.createElement('canvas');

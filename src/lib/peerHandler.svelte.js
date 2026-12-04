@@ -3,8 +3,9 @@ import { peerSerializers, setFrameRefusalHandler } from './peerCodec.js';
 import { backoffDelay } from '$lib/netBackoff';
 import { sceneCommand, lockRestore, checkLocks, createObject, sendObjects, healObjectTo, deleteObject, colorObject, createLoader, userData, handleDisconnected, specator, cameraSettings, objectParameters, applyClearScene, ROSTER_GRACE_MS, quietLeaveOnce } from './commandsHandler.svelte';
 import { gateCreationBroadcast, gateDraftsOutbound, gateDraftsInbound } from './objectPermissions';
+import { scrubOutbound } from './userDataKeys.js'; // fix-autosave-stamp: a leaf
 import { createGeometry, createLight, createGroup, changeName, moveGeometry, moveCamera } from '$lib/geometries.svelte';
-import { sendNodes, applyNodesSnapshot, applyNodeSync, noteNodesSnapshot, noteNodeSyncHandshake, forgetNodeSyncPeer, createFlowNode, moveFlowNode, updateFlowNodeData, deleteFlowNodes, createFlowEdge, deleteFlowEdges, applyFlowCursor } from '$lib/nodesHandler';
+import { sendNodes, applyNodesSnapshot, applyNodeSync, noteNodesSnapshot, noteNodesAsked, noteNodeSyncHandshake, forgetNodeSyncPeer, createFlowNode, moveFlowNode, updateFlowNodeData, deleteFlowNodes, createFlowEdge, deleteFlowEdges, applyFlowCursor } from '$lib/nodesHandler';
 import { preloadSandboxFor } from '$lib/sandbox/preload.js';
 import { applyGraphCreate, applyGraphDelete } from '$lib/flowGraphs';
 import { applyNodeTrigger } from '$lib/flowRuntime';
@@ -13,14 +14,14 @@ import { applyNodeDef, applyNodeDefDelete, applyNodeDefsSnapshot, sendNodeDefs }
 import { applyRemoteDuplicate } from '$lib/objectActions';
 import { applyVerts } from '$lib/meshEdit';
 import { applyMeshGeo } from '$lib/meshGeoApply';
-// UV3 texture paint: live stroke segments. Safe as a STATIC import — uvEditor
-// registers no history kind at module eval and its own imports (faceEdit,
-// materialsHandler, history) are already in this file's subtree.
-import { applyUvPaint, applyUvPaintEnd } from '$lib/uvEditor';
+import { partsFromWire } from '$lib/meshPartsBase.js'; // 110-named-parts
+// UV3 texture paint: live stroke segments load uvEditor on the first message (boot-diet-191; it registers
+// no history kind at module eval, so loading it late changes nothing else).
 import { applySplineEdit } from '$lib/splineTool';
 import { initVoiceChat, attachVoiceToPeer, voicePeerConnected, releaseMic } from '$lib/voiceChat';
 import { resolvePeerOptions, describePeerServer, peerServerStatus, parseInviteHash, decodeInviteServer, applyInviteServerOverride, inviteServerOverride } from '$lib/peerServer';
 import { admitRate, applyRateNotice } from '$lib/peerRateGate';
+import { admitPlayGuest, playGuestPose, playGuestLeave } from '$lib/playGuest';
 import { hideMyIp, applyHideMyIp, whenRelayReady, relayDialWait, RELAY_DIAL_FAILED } from '$lib/hideMyIp';
 // 27-B/27-G integration: the RECOVERY story belongs in the copyable bundle, not in a
 // console nobody reads. diagnostics.js is a zero-dependency leaf, so this closes no cycle.
@@ -54,6 +55,7 @@ import { holdForWireBatch, withWireBatch } from '$lib/wireBatch';
 import { tapAgentEdit } from '$lib/agentPresence';
 import { createFastLinks, createStaleFilter, createKeyframer, stampPose, poseKey, fastChannelEnabled, setPoseTap, tapPose } from '$lib/fastChannel';
 import { registerDebugHook } from '$lib/debugHookRegistry.js';
+import { lazyOnce } from '$lib/lazyOnce.js'; // 1.92: the confirm relay, kept once loaded (a leaf)
 import { routePerfLive, perfLivePeerGone } from '$lib/perf/liveWire.js'; // 34 PF: the live perf stream (an import-free leaf)
 import { noteWireError, noteWireDrop } from '$lib/wireErrors';
 // a frame the data-channel codec refused (peerCodec) is counted like any other failing message
@@ -91,7 +93,7 @@ import { myLockRows, touchMyLock, noteHeard, nameOf } from '$lib/lockHeld'; // 8
 import { isLoftObject } from '$lib/vector/vectorGate.js'; // 108 M3 (a boot leaf)
 import { gatedUuid } from '$lib/lockTrust';
 import { applyDrawLive, applyDrawEnd } from '$lib/drawMode';
-import { applySimulate, applySimVote, applySimHandoff, physicsExternalMove, applyThrow, applyHit, simulating, simPaused, remoteSimulating } from '$lib/physics';
+import { applySimulate, applySimVote, applySimHandoff, physicsExternalMove, noteRunPose, yieldOrphanedRun, applyThrow, applyHit, simulating, simPaused, remoteSimulating } from '$lib/physics';
 import { noteRemoteMove } from '$lib/moveSmoothing';
 import { noteRemoteHit, endKnockPrediction } from '$lib/knock';
 import { applyJointCreate, applyJointDelete, applyJointsSnapshot, sendJoints } from '$lib/joints';
@@ -150,7 +152,7 @@ import { kitEntityPayloads } from '$lib/kit/entityApp.js'; // 34 R2 (kit-entitie
 // app.js and the analyzer load when a scene has a behaviour or a `bhv` message arrives, not at boot)
 import { receiveBehaviourMessage, behaviourPayloads } from '$lib/behaviours/load.js';
 import { applyRemoteTriggers, sendTriggers } from '$lib/triggerSync';
-import { applySessionProposal, applySessionAnswer, deferUntilShareChoice, localSceneCount, gateHolds, registerWorldStatePush, connectDecisionApplies, noteHandshakeDeferred } from '$lib/sessions';
+import { applySessionProposal, applySessionAnswer, noteSceneClearedBy, deferUntilShareChoice, localSceneCount, gateHolds, registerWorldStatePush, connectDecisionApplies, noteHandshakeDeferred } from '$lib/sessions';
 import { applyRemoteGeometry } from '$lib/geometryEdit';
 import { applyLightTarget } from '$lib/lightParams';
 import { applyObjectFile, dropAnimatedImport } from '$lib/animatedImports';
@@ -227,6 +229,8 @@ export function createPeer() {
 // 'open' at DIFFERENT times — the stress run caught a peer killing a conn the
 // remote had already adopted as its send channel. Killing young conns is how
 // mesh formation shredded itself above ~5 peers.
+/** 85 rule 7 / 110: the confirm relay (agentconfirmreq / agentconfirmans), loaded at its first message and kept */
+const confirmRelay = lazyOnce(() => import('$lib/agent/confirmGate.js'));
 const DIAL_GRACE_MS = 10000;
 /** test-health-1: what the reconnect window's FINAL verdict gives a dial still negotiating (either
  * direction). Longer than DIAL_GRACE_MS on purpose: a redial after a 5 s drop starts late (when the
@@ -1390,7 +1394,9 @@ export class PeerConnection {
 					if (this.rj.pending(conn.peer) && !PROOF_TYPES.has(data?.type)) return;
 					const out = gateDraftsOutbound(data);
 					if (out === null) return;
-					return rawSend(out, ...rest);
+					// fix-autosave-stamp: an object element never carries runtime scratch `__` keys
+					// (userDataKeys.js) — the belt under every `element: x.toJSON()` send, broadcast or reply
+					return rawSend(scrubOutbound(out), ...rest);
 				};
 			}
 			// F-3: a peer that died without closing its channel (a killed process, a crashed tab)
@@ -1493,7 +1499,16 @@ export class PeerConnection {
 				// M1a (open-core): the ONE receive-side capability gate. Default allows
 				// everything (byte-identical OSS behavior); a cloud plugin's provider
 				// drops disallowed message types from a peer (e.g. a viewer's mutations).
-				if (data && !canApply(conn.peer, data.type)) return;
+				if (data && !canApply(conn.peer, data.type)) {
+					// play-viewer-plays: while WE are in Play, a play guest's refused pickup / zone message gets ONE
+					// second look against our own world (playGuestGate.js). What comes back is a REBUILT message
+					// (allow-listed fields only) and every gate below still runs on it; nothing = dropped, as before.
+					const refused = data;
+					data = admitPlayGuest(conn.peer, refused, () => {
+						if (conn.open !== false) dispatch(refused);
+					});
+					if (!data) return;
+				}
 				// a peer speaks for itself: presence and chat are read as the sender's own (rosterTrust.js)
 				data = asSendersOwn(data, conn.peer);
 				// 71 TR7: per-peer edit and chat limits (peerRateLimit.js)
@@ -1665,6 +1680,7 @@ export class PeerConnection {
 					// B5: the sending peer is the CLAIM, so two carry streams cannot
 					// fight over one crate.
 					physicsExternalMove(data.uuid, conn.peer);
+					noteRunPose(data.uuid, data.pos, data.rot, conn.peer); // mac-play-sim-successor: a take-over's velocities
 				} else if(data.type == 'throw') {
 					// B5: a peer's EXACT release. Initiator-only, never re-broadcast —
 					// the flight itself replicates through the existing move stream.
@@ -1887,9 +1903,9 @@ export class PeerConnection {
 				} else if(data.type == 'lighttarget') {
 					applyLightTarget(data);
 				} else if(data.type == 'sessionproposal') {
-					applySessionProposal(data);
+					applySessionProposal(data, conn.peer); // 141.186: the link, never the payload's own `from`
 				} else if(data.type == 'sessionanswer') {
-					applySessionAnswer(data);
+					applySessionAnswer(data, conn.peer);
 				} else if(data.type == 'drawlive') {
 					applyDrawLive(data);
 				} else if(data.type == 'drawend') {
@@ -1941,6 +1957,7 @@ export class PeerConnection {
 					cameraSettings(data, data.vrmode);
 				} else if(data.type == 'camera') {
 					moveCamera(data);
+					playGuestPose(conn.peer); // play-viewer-plays: a contact that waited for this pose
 				} else if(data.type == 'sceneaccess') {
 					// R22 round 35: "may I see your private scene?" / "yes" / "no". DELIBERATELY
 					// NOT ROOM_SCOPED — see the note in peerScenes' MESH-WIDE list: a private
@@ -2007,6 +2024,7 @@ export class PeerConnection {
 					applyRemoteDuplicate(data.sourceUuid, data.uuids, data.name, data.pos, data.transient, data.shareMaterial);
 				} else if(data.type == 'clearscene') {
 					applyClearScene(conn.peer);
+					noteSceneClearedBy(conn.peer); // 141.186: a proposal's load arrived, its accept is settled
 				} else if(data.type == 'delete') {
 					deleteObject(data.uuid);
 					// 59 T1: a model REPLACED in place — the add that follows reuses this uuid, so the
@@ -2047,6 +2065,7 @@ export class PeerConnection {
 						this.cameBack.delete(data.peerId);
 						handleDisconnected(data.peerId);
 						dropPeerPlayMode(data.peerId); // 21-F3
+						playGuestLeave(data.peerId);
 						dropPeerScene(data.peerId); // P2b
 						dropPeerVars(data.peerId); // 21-G4
 						dropPeerColocation(data.peerId); // CO5
@@ -2068,7 +2087,7 @@ export class PeerConnection {
 					});
 				} else if(data.type == 'nodes') {
 					preloadSandboxFor(data); // 69: a joiner's scene with code starts the engine before its first tick
-					applyNodesSnapshot(data.nodes, data.edges, data.graphs, data.replaceGraphs);
+					applyNodesSnapshot(data.nodes, data.edges, data.graphs, data.replaceGraphs, conn.peer);
 					noteNodesSnapshot(conn.peer); // fix-agenttest 5: the handshake's graphs are here
 				} else if(data.type == 'nodesync') {
 					applyNodeSync(data);
@@ -2164,7 +2183,8 @@ export class PeerConnection {
 				} else if(data.type == 'agentconfirmreq' || data.type == 'agentconfirmans') {
 					// 85 rule 7: Allow / Deny for a scene-wide look change — lazy, like the two above
 					const from = conn.peer;
-					import('$lib/agent/confirmGate.js').then((m) => m.handleConfirmRelay(from, data)).catch(() => {});
+					// 1.92: kept once loaded, so a kept answer goes back in the same task (lazyOnce.js says why)
+					confirmRelay((m) => m.handleConfirmRelay(from, data));
 				} else if(data.type == 'modules') {
 					// 37 R1: `wb` is ADDITIVE — an older peer omits it and keeps getting bare messages
 					if (data.wb === 1) this.wireBatchPeers.add(conn.peer);
@@ -2257,12 +2277,14 @@ export class PeerConnection {
 							delete target.userData.geometryParams;
 							showToast(`${nameOf(conn.peer)} edited "${target.name || 'Loft'}" in an older version of the app: it is a plain mesh now (its sweep or loft settings are gone)`);
 						}
-						applyMeshGeo(data.uuid, data.positions, data.groups, data.uvs, data.faceCounts, data.faceTris, data.colors);
+						applyMeshGeo(data.uuid, data.positions, data.groups, data.uvs, data.faceCounts, data.faceTris, data.colors, partsFromWire(data.partNames, data.partBits) ?? undefined);
 					}
-				} else if(data.type == 'uvpaint') {
-					applyUvPaint(data);
-				} else if(data.type == 'uvpaintend') {
-					applyUvPaintEnd(data);
+				} else if(data.type == 'uvpaint' || data.type == 'uvpaintend') {
+					// boot-diet-191: a remote's UV-paint stroke loads the UV editor on its first message (as meshpaint
+					// below: one import() promise, so the stroke's messages apply in the order they came)
+					const kind = data.type;
+					// a failed load is a wire error (claude:9 on #822): a peer whose strokes never land shows in diagnostics
+					import('$lib/uvEditor').then((m) => (kind == 'uvpaint' ? m.applyUvPaint(data) : m.applyUvPaintEnd(data))).catch((e) => noteWireError(conn.peer, 'lazy:' + kind, e));
 				} else if(data.type == 'meshpaint' || data.type == 'meshpaintend') {
 					// 102 M6: a live mesh-paint stroke (a lazy chunk; import() keeps the messages in order once loaded)
 					const kind = data.type;
@@ -2445,6 +2467,7 @@ export class PeerConnection {
 		noteSnapshotAsked(conn.peer)
 		conn.send({type: 'gettriggers', sender: this.peer.id})
 		conn.send({type: 'getnodes', sender: this.peer.id})
+		noteNodesAsked(conn.peer) // a reply never reverts a data write we make after this ask
 		noteNodeSyncHandshake(conn.peer) // 54i row g: a deferred ask re-arms the nodesync join window
 		conn.send({type: 'getannotations', sender: this.peer.id})
 		conn.send({type: 'getjoints', sender: this.peer.id})
@@ -2609,6 +2632,9 @@ export class PeerConnection {
 		// football's late joiner mid-match is the case). The start message's own shape, so
 		// an older joiner applies it exactly as it applies the live one, and held with the
 		// singletons — a running sim is content about THIS room.
+		// mac-play-sim-successor: a run we kept stepping alone while offline gives way BEFORE it could be pushed here
+		// (the room kept its game running meanwhile; the push from their side makes us adopt it)
+		yieldOrphanedRun({ downMs: opts?.heal ? Date.now() - (this.windowOpenedAt.get(peerId) ?? Date.now()) : 0 })
 		if (!holdContent && get(simulating))
 			conn.send({ type: 'simulate', running: true, paused: get(simPaused), peerId: this.peer.id })
 		// module state is the one PER-PEER payload in the get* family (each peer
@@ -3321,6 +3347,7 @@ export class PeerConnection {
 		dropPeerLook(peerId); // P2
 		dropPeerFilm(peerId); // 68 V7
 		dropPeerPlayMode(peerId); // 21-F3
+		playGuestLeave(peerId);
 		dropPeerScene(peerId); // P2b
 		dropPeerVars(peerId); // 21-G4
 		dropPeerColocation(peerId); // CO5
@@ -3385,6 +3412,7 @@ export class PeerConnection {
 				dropPeerLook(peerId); // P2
 				dropPeerFilm(peerId); // 68 V7
 				dropPeerPlayMode(peerId); // 21-F3
+				playGuestLeave(peerId);
 				dropPeerScene(peerId); // P2b
 				dropPeerVars(peerId); // 21-G4
 				dropPeerColocation(peerId); // CO5
@@ -3893,5 +3921,14 @@ function pushWorldState(peerId) {
 	conn.send(kitPayload());
 	for (const msg of kitEntityPayloads()) conn.send(msg);
 	for (const msg of behaviourPayloads()) conn.send(msg);
+	// mac-play-sim-successor-3: A RUNNING WORLD IS PART OF THE WORLD. The handshake's `simulate` push is ROOM content,
+	// so a peer whose own share-or-stash question (or round 33's connect decision) held us DROPPED it, and nothing else
+	// re-states a run: it got our world and our moves, believed nobody steps, and on Play started a second world (the
+	// 29-F race). Every release ends in an objects reply from us to that peer (our own gate's resolveGate, or our
+	// answer to its refetch / deferred ask), so the peer that really steps re-states it here, to that peer only, in
+	// the handshake's own shape. An ordinary reply repeats the handshake's push a moment later: the verdict adopts the
+	// same stepper again (no successor note, no pose reset) and the identical toast collapses.
+	if (get(simulating) && peer.peer?.id)
+		conn.send({ type: 'simulate', running: true, paused: get(simPaused), peerId: peer.peer.id });
 }
 registerWorldStatePush(pushWorldState);

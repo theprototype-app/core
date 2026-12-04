@@ -19,7 +19,7 @@
 //
 // The staged scenes are served to the Templates modal by page.route from LEVELS_DIR (default:
 // this lane's staging folder); the kits come from the build's own PACKS_BASE (VITE_PACKS_BASE),
-// else PACKS_DIR when the build reads the CDN. SKIPS (never fails) when LEVELS_DIR has no index.
+// else PACKS_DIR when the build reads the CDN. is RED (FIXTURE MISSING, rc 2) when LEVELS_DIR has no index.
 //
 //   APP_URL=https://theprototype.app:5282/ node tests/e2e/level-templates-33.test.cjs
 //   LEVELS=wizards-tower  (a subset) · SHOTS=<dir> (default after-33/33-scenes) · LIVE=1
@@ -27,10 +27,11 @@ const fs = require('fs');
 const path = require('path');
 const h = require('./helpers.cjs');
 const VIEWS = require('../../scripts/level-views.cjs');
+const os = require('os');
 
-const LEVELS_DIR = process.env.LEVELS_DIR || '/home/deck/.code/theprototype-app/cloud-lane-30-staging/33-scenes';
+const LEVELS_DIR = process.env.LEVELS_DIR || path.join(os.homedir(), '.code/theprototype-app/cloud-lane-30-staging/33-scenes');
 const PACKS_DIR = process.env.PACKS_DIR || '';
-const SHOTS = process.env.SHOTS || '/home/deck/.code/lanes-30/after-33/33-scenes';
+const SHOTS = process.env.SHOTS || path.join(os.homedir(), '.code/lanes-30/after-33/33-scenes');
 const ONLY = (process.env.LEVELS || '').split(',').filter(Boolean);
 const PI = Math.PI;
 const BUDGET = 150;
@@ -200,9 +201,7 @@ const leafAngle = (page, uuid) =>
 h.run(async () => {
 	const indexFile = path.join(LEVELS_DIR, 'index.json');
 	if (!fs.existsSync(indexFile)) {
-		console.log('SKIP no staged levels at ' + LEVELS_DIR + ' (author them: see the handover)');
-		console.log('ALL PASS');
-		return;
+		h.fixtureMissing('staged levels at ' + LEVELS_DIR + ' (author them: see the handover)');
 	}
 	fs.mkdirSync(SHOTS, { recursive: true });
 	const index = JSON.parse(fs.readFileSync(indexFile, 'utf8'));

@@ -583,6 +583,20 @@ h.run(async () => {
 	await page.waitForTimeout(1800);
 	const windows = await page.evaluate(() => document.querySelectorAll('[data-preview-id]').length);
 	h.check(windows >= 2, 'premise: two preview windows are open (' + windows + ')');
+	// mac-ui-leads-1 (claude:9 ruling, 1 Dec 2026): the 28 px y cascade is kept UNDER the clear-the-toolbar
+	// move (dock-fixes UI-5). The move collapsed every window onto one top and the second header covered the
+	// first cog; now the first window clears the toolbar and the second keeps its step, drawn shorter if needed.
+	const stack = await page.evaluate(() => {
+		const ws = [...document.querySelectorAll('[data-preview-id]')].slice(0, 2).map((w) => w.getBoundingClientRect());
+		const pill = document.getElementById('controls-pill')?.getBoundingClientRect();
+		const over = (r) => !!pill && pill.height > 0 && r.left < pill.right && r.right > pill.left && r.bottom > pill.top + 1;
+		return { tops: ws.map((r) => Math.round(r.top)), dx: Math.round(ws[1].left - ws[0].left), overToolbar: ws.map(over) };
+	});
+	h.check(
+		stack.tops[1] - stack.tops[0] === 28 && stack.dx === 28,
+		'the second window keeps its 28 px cascade step in x AND y (' + JSON.stringify(stack) + ')'
+	);
+	h.check(!stack.overToolbar.some(Boolean), 'and neither window covers the toolbar (' + JSON.stringify(stack) + ')');
 
 	// REAL MOUSE CLICKS at measured points, with elementFromPoint as the premise. The two
 	// windows overlap by design (a 28px cascade) and playwright's actionability heuristic

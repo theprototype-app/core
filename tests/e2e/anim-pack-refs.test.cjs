@@ -7,7 +7,7 @@
 //      the LOD group rides along, the root keeps its reference (a re-save stays small);
 //   3. two copies fetch the file ONCE;
 //   4. an entry WITH bytes (an ordinary animated import, an older save) restores as before.
-// Needs the interactive kit served by the build (VITE_PACKS_BASE); SKIPS otherwise.
+// Needs the interactive kit served by the build (VITE_PACKS_BASE); is RED (FIXTURE MISSING, rc 2) otherwise.
 //
 //   APP_URL=https://theprototype.app:5282/ node tests/e2e/anim-pack-refs.test.cjs
 const h = require('./helpers.cjs');
@@ -25,8 +25,7 @@ h.run(async () => {
 		return r ? { url: base + '/interactive-kit/DoorWood/glTF-Binary/' + r.variants['glTF-Binary'], behavior: r.behavior, lods: r.lods } : null;
 	});
 	if (!row) {
-		console.log('SKIP the interactive kit is not served by this build (set VITE_PACKS_BASE)');
-		await h.finish(browser);
+		h.fixtureMissing('the interactive kit is not served by this build (set VITE_PACKS_BASE)');
 		return;
 	}
 

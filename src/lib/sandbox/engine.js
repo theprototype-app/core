@@ -31,6 +31,8 @@ const STACK_LIMIT = 1024 * 1024;
 
 /** @type {any} */
 let engine = null;
+/** boot-diet-191: the guest sources (guestSources.js), loaded with the engine and set BEFORE `runtime` @type {any} */
+let sources = null;
 /** @type {Promise<any> | null} */
 let loading = null;
 /** @type {string | null} */
@@ -60,6 +62,7 @@ export function loadSandbox() {
 		rt.setMemoryLimit(MEMORY_LIMIT);
 		rt.setMaxStackSize(STACK_LIMIT);
 		rt.setInterruptHandler(() => deadline > 0 && performance.now() > deadline);
+		sources ??= await import('./guestSources.js'); // boot-diet-191: before runtime, so a runtime always has them
 		runtime = rt;
 		return rt;
 	})().catch((error) => {
@@ -68,6 +71,11 @@ export function loadSandbox() {
 		throw error;
 	});
 	return loading;
+}
+
+/** boot-diet-191: {GUEST_MATH, GUEST_RIG} once the engine is loaded, else null (never starts a load) */
+export function guestSources() {
+	return runtime ? sources : null;
 }
 
 /** the runtime when loaded, else null (and the load is started) */

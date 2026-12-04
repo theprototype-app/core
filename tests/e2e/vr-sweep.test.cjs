@@ -348,8 +348,8 @@ h.run(async () => {
 
 	console.log('\n=== 10. the REAL Jam Room: piano keys and drum steps ===');
 	const zip = (id) => h.installModule(A, id);
-	if (!JAM || !fs.existsSync(JAM)) console.log('SKIP 10: no games/jam-room/scene.tpscene');
-	else if (!(await zip('music-lab')) || !(await zip('music-fx'))) console.log('SKIP 10: no music-lab / music-fx zips');
+	if (!JAM || !fs.existsSync(JAM)) h.check(false, 'FIXTURE MISSING 10: games/jam-room/scene.tpscene (JAM_ROOM_TPSCENE or SCENES_REPO)');
+	else if (!(await zip('music-lab')) || !(await zip('music-fx'))) h.check(false, 'FIXTURE MISSING 10: the music-lab / music-fx zips');
 	else {
 		await page.evaluate(() => window.__tp.test.v1.modulesOpen.set(false));
 		const bytes = Array.from(fs.readFileSync(JAM));

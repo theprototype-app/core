@@ -10,8 +10,7 @@
 //
 // Fixture: the bundled Duck (always served, addressed by an absolute url — the pack-refs
 // suite's fixture), placed TEN times through the real drop path. A last section places a
-// real architecture-kit wall when KIT_URL names one (e.g. a jsDelivr url of the packs repo)
-// and SKIPS without it.
+// real architecture-kit wall: KIT_URL, else the one this page's PACKS_BASE serves.
 //
 //   APP_URL=https://theprototype.app:5239/ [KIT_URL=https://…/WallStone.glb] node tests/e2e/pack-undo.test.cjs
 const h = require('./helpers.cjs');
@@ -118,10 +117,9 @@ h.run(async () => {
 	await h.eventually(() => pieces(A), (p) => p.length === 10 && p.every((x) => !x.stub), 'a second redo x10 still restores them all', 20000);
 
 	// 5. a REAL kit wall (7.9 MB as toJSON): no "too large" toast, and it undoes ----------
-	const kit = process.env.KIT_URL;
-	if (!kit) {
-		console.log('SKIP a real kit wall (set KIT_URL to an architecture-kit GLB)');
-	} else {
+	// KIT_URL, else the wall this page's PACKS_BASE serves (the pack-refs suite's section 8 url)
+	const kit = process.env.KIT_URL || (await A.page.evaluate(() => String(window.__tp.test.v1.packs.PACKS_BASE).replace(/\/+$/, '') + '/architecture-kit/WallStone/glTF-Binary/wall-stone.glb'));
+	{
 		const t0 = await toasts(A);
 		const wall = await place(A, kit, 'WallStone');
 		h.check(!!wall, 'premise: a real architecture-kit wall placed');

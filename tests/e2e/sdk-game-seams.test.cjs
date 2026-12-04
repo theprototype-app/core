@@ -653,7 +653,7 @@ h.run(async () => {
 	);
 	// a REAL Ctrl+Z, the user's gesture — nothing focused that could swallow it
 	await A.page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
-	await A.page.keyboard.press('Control+z');
+	await A.page.keyboard.press('ControlOrMeta+z');
 	await A.page.waitForTimeout(900);
 	const z1 = [await sixtyOf(A), await sixtyOf(B)];
 	h.check(
@@ -674,7 +674,7 @@ h.run(async () => {
 	);
 	// and an undo made AFTER it joined reaches it too (the entry replays per-node nodedata)
 	await A.page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
-	await A.page.keyboard.press('Control+z');
+	await A.page.keyboard.press('ControlOrMeta+z');
 	await h.eventually(
 		() => sixtyOf(C),
 		(r) => r.present === 60 && r.tags.length === 1 && r.tags[0] === 'orig',

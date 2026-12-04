@@ -12,7 +12,7 @@
 // puts the real mesh back. Only a geometry that appears TWICE or more is shared, so a scene without repeats
 // is written byte-for-byte as before.
 
-/** what the repeats of one file may expand to: the 50 MB a whole scene file may weigh (sessions.js MAX_SESSION_BYTES) */
+/** what the repeats of one file may expand to: the 50 MB a whole scene file may weigh (sessionSize.js MAX_SESSION_BYTES) */
 export const SHARED_EXPAND_MAX_BYTES = 50 * 1024 * 1024;
 
 /** a buffer geometry entry worth sharing @param {any} g */

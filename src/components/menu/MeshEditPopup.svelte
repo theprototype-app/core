@@ -1,4 +1,5 @@
 <script>
+	import { keyLabel, keyText, keyHint } from '$lib/keyLabel.js'; // mac-shortcut-labels: Cmd / Option on a Mac
 	import { viewportHasKeys } from '$lib/keyScope'; // 36 U11
 	import { tabEditsMesh } from '$lib/keyboardNav'; // 53 A3
 	// Desktop mesh-edit toolbar (135 -> 144 pinned strip -> CL-B B5 floating
@@ -38,6 +39,9 @@
 		smoothIterations,
 		edgeSlideFactor,
 		solidifyThickness,
+		shearAxis,
+		shearAlong,
+		shearAmount,
 		mergeDistance,
 		symAxis,
 		symKeep,
@@ -63,6 +67,7 @@
 		beginVertexBevelAdjust,
 		deleteSelectedVerts,
 		smoothSelectedVerts,
+		shearSelectedVerts,
 		connectSelectedVerts,
 		dissolveSelectedVerts,
 		proportionalEdit,
@@ -198,6 +203,7 @@
 		{ op: 'bridge', label: 'Bridge', hint: 'B', key: 'mesh.bridge', oneShot: true, param: true, icon: 'bridge', desc: 'tunnel between two selected pieces' },
 		{ op: 'subdivide', label: 'Subdivide', hint: 'S', key: 'mesh.subdivide', oneShot: true, param: true, icon: 'subdivide', desc: 'split each quad into four, once per level' },
 		{ op: 'solidify', label: 'Solidify', hint: '', oneShot: true, param: true, icon: 'solidify', desc: 'give an open surface thickness: a back copy plus a rim joining it' },
+		{ op: 'shear', label: 'Shear', hint: '', oneShot: true, param: true, icon: 'shear', desc: "lean the selection: one of the gizmo's axes moves with the distance along another, about the gizmo's point" },
 		{ op: 'duplicate', label: 'Duplicate', hint: '', oneShot: true, param: false, icon: 'duplicate-face', desc: 'copy the selected faces in place — coincident until you drag the gizmo' },
 		{ op: 'separate', label: 'Separate', hint: '', oneShot: true, param: false, icon: 'separate', desc: 'move the selected faces into a NEW object of their own (same place, own material)' },
 		{ op: 'flip', label: 'Flip normals', hint: 'F', key: 'mesh.flip', oneShot: true, param: false, icon: 'flip-normals', desc: 'reverse the winding' },
@@ -324,6 +330,28 @@
 		return faceEditNow()?.faceSelectionInfo() ?? { tris: 0, faces: 0, pieces: 0, loops: null };
 	});
 
+	// 110-named-parts: the Parts list (re-read on every pick and every geometry swap, like selInfo)
+	const partsInfo = $derived.by(() => {
+		void $faceEditSelectedTris;
+		void $objectsGroup;
+		return faceEditNow()?.facePartsList?.() ?? { parts: [], lost: [] };
+	});
+	let newPartName = $state('');
+	let partError = $state('');
+	/** @param {'new' | 'add' | 'remove' | 'rename' | 'forget'} action @param {string} name @param {string} [to] */
+	function partAct(action, name, to) {
+		partError = faceEditNow()?.editFacePart(action, name, to) ?? '';
+	}
+	function savePart() {
+		const name = newPartName.trim();
+		if (!name) {
+			partError = 'Type a name first';
+			return;
+		}
+		partAct('new', name);
+		if (!partError) newPartName = '';
+	}
+
 	// 19-A P2: the PRECONDITION map — what the focused tool's pane says when its
 	// op cannot apply yet (the selInfo pattern: reactive triggers voided, cheap
 	// exported checkers do the work). '' = ready, so the grid click auto-applies.
@@ -336,8 +364,9 @@
 		void $faceEditGranularity;
 		const focus = $optionsFocus;
 		if (mode === 'vertices') {
-			if (focus === 'bevel' && !$vertexSelectionSize) return 'Pick a vertex first (Ctrl+click adds)';
-			if (focus === 'smooth' && !$vertexSelectionSize) return 'Pick a vertex first (Ctrl+click adds)';
+			if (focus === 'bevel' && !$vertexSelectionSize) return keyText('Pick a vertex first (Ctrl+click adds)');
+			if (focus === 'smooth' && !$vertexSelectionSize) return keyText('Pick a vertex first (Ctrl+click adds)');
+			if (focus === 'shear' && !$vertexSelectionSize) return keyText('Pick vertices first (Ctrl+click adds)');
 			return '';
 		}
 		if (mode === 'edges') {
@@ -345,6 +374,7 @@
 			if (focus === 'edge-extrude' && !$edgeEditSelected.length) return 'Pick a border edge first';
 			if (focus === 'edge-slide' && !$edgeEditSelected.length)
 				return 'Pick an edge first (Loop picks a whole line)';
+			if (focus === 'shear' && !$edgeEditSelected.length) return 'Pick an edge first';
 			return '';
 		}
 		if (focus === 'extrude' || focus === 'inset') {
@@ -362,7 +392,7 @@
 		if (focus === 'subdivide') return hasTarget() || $subdivideSmooth ? '' : 'Click a face first';
 		if (focus === 'solidify') return hasTarget() ? '' : 'Select the surface to thicken first';
 		if (focus === 'bridge') {
-			if (selInfo.pieces !== 2) return 'Select two separate pieces (Ctrl+click both)';
+			if (selInfo.pieces !== 2) return keyText('Select two separate pieces (Ctrl+click both)');
 			if (!selInfo.loops) return 'Each piece needs one closed boundary';
 			if (selInfo.loops[0] !== selInfo.loops[1])
 				return `${selInfo.loops[0]} ↔ ${selInfo.loops[1]} edges — the counts must match`;
@@ -452,6 +482,10 @@
 		} else if (op === 'smooth') {
 			// P5b: a plain one-shot — one meshgeo commit per click, never an adjust
 			ok = smoothSelectedVerts($smoothFactor, $smoothIterations);
+		} else if (op === 'shear') {
+			// lane mac-edit-mesh-shear: a plain one-shot in the gizmo's frame, one meshgeo commit per click
+			const params = { axis: $shearAxis, along: $shearAlong, amount: $shearAmount };
+			ok = mode === 'vertices' ? shearSelectedVerts(params) : (faceEditNow()?.shearSelection(params) ?? false);
 		} else if (op === 'edge-slide') {
 			// P6: adjust-engine ops — the engine validates and toasts its refusals
 			ok = beginOpAdjustLazy('edge-slide', { factor: $edgeSlideFactor });
@@ -753,7 +787,7 @@
 	// 36 B8: generated from the keymap registry, so a rebind shows here too (re-read
 	// whenever the sheet opens — the registry is a plain array, not a store)
 	/** @param {string} id @param {string} fallback */
-	const k = (id, fallback) => (bindingOf(id) ?? fallback).replace(/\+/g, ' ');
+	const k = (id, fallback) => keyLabel(bindingOf(id) ?? fallback).replace(/\+/g, ' ');
 	// 48 D2: a button's tooltip names the key it answers to NOW — a rebind used to leave the
 	// default letter here while the sheet and Settings showed the new one
 	/** @param {{hint?: string, key?: string}} o */
@@ -898,7 +932,7 @@
 					class="tbx-hbtn"
 					aria-label="Undo"
 					disabled={!$canUndo}
-					title="Undo (Ctrl+Z) — steps back inside this edit session"
+					title={keyLabel('Undo (Ctrl+Z) — steps back inside this edit session')}
 					onclick={() => undo()}><Icon name="undo-2" size={16} aria-hidden="true" /></button
 				>
 				<button
@@ -906,7 +940,7 @@
 					class="tbx-hbtn"
 					aria-label="Redo"
 					disabled={!$canRedo}
-					title="Redo (Ctrl+Y) — replay the step you just undid"
+					title={keyLabel('Redo (Ctrl+Y) — replay the step you just undid')}
 					onclick={() => redo()}><Icon name="redo-2" size={16} aria-hidden="true" /></button
 				>
 				<!-- The session discard is NOT a bigger undo, and drawing it as one
@@ -1001,6 +1035,49 @@
 				>
 			{/each}
 		</div>
+		{#if mode === 'faces'}
+			<!-- 110-named-parts: PARTS = selections saved on the mesh under a name (not a material: a face can be in
+			     several). Select brings a part back as the pick; + / - add or take away the pick; the name renames on
+			     Enter. One undo step each, replicated. The AI does the same with edit_mesh {name / forget / rename}. -->
+			<span class="tbx-label">Parts</span>
+			<div id="mesh-parts" class="tbx-row flex-col items-stretch gap-1">
+				{#each partsInfo.parts as p (p.name)}
+					<div class="flex items-center gap-1" data-part={p.name}>
+						<input
+							class="mesh-part-name min-w-0 flex-1 rounded border border-border bg-surface-2 px-1 text-[11px]"
+							value={p.name}
+							aria-label={`Part ${p.name}: rename`}
+							onkeydown={(e) => {
+								if (e.key === 'Enter') partAct('rename', p.name, /** @type {HTMLInputElement} */ (e.currentTarget).value);
+							}}
+						/>
+						<span class="text-[10px] text-text-muted" title="triangles">{p.tris}</span>
+						<button class="tbx-cmd mesh-part-select" title="Select this part's faces" onclick={() => faceEditNow()?.selectFacesOfPart(p.name)}>Select</button>
+						<button class="tbx-cmd mesh-part-add" title="Add the picked faces to this part" onclick={() => partAct('add', p.name)}>+</button>
+						<button class="tbx-cmd mesh-part-remove" title="Take the picked faces out of this part" onclick={() => partAct('remove', p.name)}>-</button>
+						<button class="tbx-cmd mesh-part-forget" title="Forget this part (the faces stay)" aria-label={`Forget ${p.name}`} onclick={() => partAct('forget', p.name)}><Icon name="x" size={16} /></button>
+					</div>
+				{/each}
+				{#if partsInfo.lost.length}
+					<div id="mesh-parts-lost" class="text-[10px] italic text-text-muted">
+						Lost by an edit that does not keep parts: {partsInfo.lost.join(', ')}. Pick the faces and save them again.
+					</div>
+				{/if}
+				<div class="flex items-center gap-1">
+					<input
+						id="mesh-part-new-name"
+						class="min-w-0 flex-1 rounded border border-border bg-surface-2 px-1 text-[11px]"
+						placeholder="Name the pick…"
+						bind:value={newPartName}
+						onkeydown={(e) => {
+							if (e.key === 'Enter') savePart();
+						}}
+					/>
+					<button id="mesh-part-save" class="tbx-cmd" title="Save the picked faces as a part under this name" onclick={savePart}>Save</button>
+				</div>
+				{#if partError}<div id="mesh-part-error" class="text-[10px] italic text-text-muted" role="status">{partError}</div>{/if}
+			</div>
+		{/if}
 
 		{#if mode === 'edges'}
 			<!-- M4: edge tools — the pick is a set of EDGES, not faces.
@@ -1045,6 +1122,16 @@
 				aria-label="Slide edges"
 				title="Slide — move the selected edges along the faces either side of them, keeping the shape (factor below: 0 = where they are, ±1 = onto the neighbouring line). Pick a whole loop with Loop first. A vertex with no single edge to run along stays put."
 				onclick={() => runOp('edge-slide')}><Icon name="tool:edge-slide" size={20} /></button
+			>
+			<button
+				id="mesh-op-shear"
+				class="tbx-btn {$optionsFocus === 'shear' ? 'tbx-sel' : ''}"
+				class:tbx-flash={flashOp === 'shear'}
+				onanimationend={() => (flashOp = '')}
+				aria-pressed={$optionsFocus === 'shear'}
+				aria-label="Shear"
+				title="Shear — lean the selected edges: one of the gizmo's axes moves with the distance along another, about the gizmo's point (axes and amount below; with something picked the click applies immediately)."
+				onclick={() => runOp('shear')}><Icon name="tool:shear" size={20} /></button
 			>
 			<button
 				id="edge-subdivide"
@@ -1120,7 +1207,7 @@
 					? 'tbx-on bg-accent-fill text-on-accent'
 					: 'tbx-disabled'}"
 				aria-label="Create a face from the selected vertices"
-				title="Create face — select 3-4 vertices (Ctrl+click adds) first"
+				title={keyLabel('Create face — select 3-4 vertices (Ctrl+click adds) first')}
 				onclick={createFace}><Icon name="tool:create-face" size={20} /></button
 			>
 			<button
@@ -1142,6 +1229,16 @@
 				aria-label="Smooth the selected vertices"
 				title="Smooth — relax each selected vertex toward the average of its neighbours (factor and passes below; with a vertex picked the click applies immediately). Evens out lumps; unselected vertices never move."
 				onclick={() => runOp('smooth')}><Icon name="tool:smooth" size={20} /></button
+			>
+			<button
+				id="mesh-op-shear"
+				class="tbx-btn {$optionsFocus === 'shear' ? 'tbx-sel' : ''}"
+				class:tbx-flash={flashOp === 'shear'}
+				onanimationend={() => (flashOp = '')}
+				aria-pressed={$optionsFocus === 'shear'}
+				aria-label="Shear"
+				title="Shear — lean the selected vertices: one of the gizmo's axes moves with the distance along another, about the gizmo's point (axes and amount below; with something picked the click applies immediately)."
+				onclick={() => runOp('shear')}><Icon name="tool:shear" size={20} /></button
 			>
 			<button
 				id="mesh-connect"
@@ -1189,7 +1286,7 @@
 				class:tbx-flash={flashOp === 'vdelete'}
 				onanimationend={() => (flashOp = '')}
 				aria-label="Delete the selected vertices"
-				title="Delete — remove every face that uses a selected vertex, leaving a hole (Ctrl+click adds vertices)"
+				title={keyLabel('Delete — remove every face that uses a selected vertex, leaving a hole (Ctrl+click adds vertices)')}
 				onclick={() => {
 					if (deleteSelectedVerts()) flash('vdelete');
 				}}><Icon name="tool:delete-face" size={20} /></button
@@ -1214,6 +1311,7 @@
 			onApplySubdivide={applySubdivide}
 			onApplyEdgeExtrude={() => applyOp('edge-extrude')}
 			onApplySmooth={() => applyOp('smooth')}
+			onApplyShear={() => applyOp('shear')}
 			onApplyEdgeSlide={() => applyOp('edge-slide')}
 			onApplySolidify={() => applyOp('solidify')}
 			onAdjust={(patch) => faceEditNow()?.reapplyOpAdjust(patch)}
@@ -1579,7 +1677,7 @@
 				<span id="edge-sel-count">{$edgeEditSelected.length} edge{$edgeEditSelected.length === 1 ? '' : 's'}</span>
 			{:else if mode === 'faces'}
 				<!-- E10: Multi button retired — ctrl-click always adds; live counts here -->
-				<span id="mesh-sel-counts" title="Selected faces · triangles (Ctrl+click adds)">
+				<span id="mesh-sel-counts" title={keyLabel('Selected faces · triangles (Ctrl+click adds)')}>
 					{selInfo.faces} face{selInfo.faces === 1 ? '' : 's'} · {selInfo.tris} tri{selInfo.tris === 1 ? '' : 's'}{#if selInfo.loops}<span
 							class={selInfo.loops[0] === selInfo.loops[1] ? '' : 'text-ink-bad'}
 							title="Boundary edges of the two selected pieces — Bridge needs them EQUAL"
@@ -1637,7 +1735,7 @@
 					</div>
 					{#each section.rows as [keys, what] (keys)}
 						<div class="flex items-baseline justify-between gap-3 py-0.5">
-							<span class="shrink-0 font-mono text-accent-text">{keys}</span>
+							<span class="shrink-0 font-mono text-accent-text" {@attach keyHint(keys)}></span>
 							<span class="text-right text-text-2">{what}</span>
 						</div>
 					{/each}

@@ -6,6 +6,7 @@ import { sceneGravity, scenePhysicsGround } from './scenePhysics';
 import { dungeonData, slideMove } from './dungeonPlay';
 import { kitPlayRules } from './kit/runtime.js'; // 34 R2: kit.rules' jump height
 import { playerInteractionGroups } from './collisionGroups'; // 36 X5: a leaf
+import { onGroundSlab, GROUND_THICK } from './sim/groundHoles.js'; // a leaf: the live ground's holes
 
 // 21-E6 — THE CHARACTER CONTROLLER, as data a graph can own.
 //
@@ -435,13 +436,90 @@ const SKIN = 0.02;
  * @returns {number | null}
  */
 function surfaceUnder(world, RAPIER, x, feet, z, drop) {
+	under.collider = null;
+	under.ny = 1;
+	under.inside = false;
 	try {
 		const up = 0.05;
-		const hit = world.castRay(new RAPIER.Ray({ x, y: feet + up, z }, { x: 0, y: -1, z: 0 }), up + drop + SKIN, true, sensorsExcluded, playerInteractionGroups(), capsule);
-		return hit ? feet + up - hit.timeOfImpact : null;
+		// mac-walker-upkick-2: the SAME ray, with the hit's normal and collider for the up-kick cap (castRay's cost + a normal)
+		const hit = world.castRayAndGetNormal(new RAPIER.Ray({ x, y: feet + up, z }, { x: 0, y: -1, z: 0 }), up + drop + SKIN, true, sensorsExcluded, playerInteractionGroups(), capsule);
+		if (!hit) return null;
+		under.collider = hit.collider;
+		under.ny = Number(hit.normal?.y ?? 1);
+		under.inside = hit.timeOfImpact <= 1e-6; // the ray started inside it: its top is higher than the ray can see
+		return feet + up - hit.timeOfImpact;
 	} catch {
 		return null;
 	}
+}
+/**
+ * mac-walker-upkick-2: did the controller's last move touch something ABOVE the feet (`feet` + CAP_TOUCH)? That is an
+ * AUTOSTEP: during one the capsule's centre is still over the low floor (its round bottom rests on the step's edge,
+ * up to a radius ahead), so the ray under the end reads the low floor and the cap alone would undo the step (measured:
+ * the walker stopped at a 0.25 m step's face at 60, 30 and 8 fps). A kick touches only the floor under it (measured on
+ * the slab and 50-1000 m box floors: every contact at or below the feet). Reads the move's own contacts: no query.
+ * @param {any} controller @param {number} feet
+ */
+function touchedAbove(controller, feet) {
+	const n = controller.numComputedCollisions?.() ?? 0;
+	for (let i = 0; i < n; i++) if ((controller.computedCollision(i)?.witness1?.y ?? -Infinity) > feet + CAP_TOUCH) return true;
+	return false;
+}
+/** how far above the feet a contact must be to count as an obstacle the move climbed (a step's edge: measured 23 cm) */
+const CAP_TOUCH = 0.005;
+/** what surfaceUnder's last hit was: the collider, its normal's y, whether the ray started inside it */
+const under = { collider: /** @type {any} */ (null), ny: 1, inside: false };
+
+/**
+ * mac-walker-upkick-2 — A MOVE ASKED LEVEL OR DOWN DOES NOT RISE OVER A FLOOR THAT DID NOT RISE. Rapier's character
+ * controller kicks the capsule UP now and then on a large cuboid floor (the 1000 m ground slab, and a user Box floor
+ * from ~50 m: measured 3-12 cm in one move, at every frame rate, standing on a plain flat floor; trimesh floors do
+ * not). Such a move ends at most where the walker rests on the ground under its END: max(the feet before, that
+ * ground + the capsule's gap to it). Walking up a ramp or an autostep onto a step stays legal: the ground under the
+ * end is higher (or the ray starts inside the step). How far under the feet walk-sweep's ray looks for that ground
+ * once a move rose: the controller's own step-down reach.
+ */
+const CAP_REACH = SNAP_TO_GROUND;
+/** a rise smaller than this is not a kick (the controller's 1e-4 m nudges, float noise) */
+const CAP_EPS = 1e-4;
+/** how far over its rest a move may end before the cap acts: the controller's own mm-scale settling (thousands of
+ * moves a minute on any floor, trimesh included) is left alone; a kick is 3-12 cm */
+const CAP_SLACK = 0.005;
+/** a slope steeper than the controller climbs is not ground to rest on (its normal's y floor) */
+const CAP_MIN_NY = Math.cos((50 * Math.PI) / 180);
+/** debug view: moves capped, the most taken off one (m), and each exemption that left a rise alone */
+const upkick = { capped: 0, largest: 0, noGround: 0, stepUp: 0, moving: 0, water: 0, pushed: 0 };
+/** @type {((x: number, y: number, z: number) => boolean) | null} is a point in water? (physics.js answers: the walker
+ * stays a leaf) */
+let inWaterAt = null;
+/** physics.js: how the walker asks whether its feet are in water @param {((x: number, y: number, z: number) => boolean) | null} fn */
+export function setWalkerWaterTest(fn) {
+	inWaterAt = typeof fn === 'function' ? fn : null;
+}
+
+/**
+ * The up-kick cap's rule (pure; exported for the unit test). A move asked level or down (`wantY <= 0`: no jump, no
+ * upward ask) whose result rose ends at most where the capsule rests on the ground under its end: `ground` + the
+ * capsule's gap to a surface of normal y `ny` ((r + skin) / ny - r: SKIN on a flat floor, more on a slope, where
+ * the round bottom touches up-hill of the point under its centre). NO cap: when the ray found nothing (`ground`
+ * null), started inside something or the move touched an edge above the feet (a step up: touchedAbove), hit a body
+ * that moves (dynamic or kinematic: a platform, an
+ * elevator carries the walker up), or the walker is in water or being pushed (`exempt`).
+ * @param {number} feet the feet before the move @param {number} rise the move's result (m, + = up) @param {number} wantY
+ * @param {number | null} ground @param {number} ny @param {string | null | (() => string | null)} exempt why the cap
+ *   stays off, or null; a function is asked only when the cap would act (its lookups cost nothing on an ordinary move)
+ * @returns {{rise: number, why: 'capped'|'noGround'|'stepUp'|'moving'|'water'|'pushed'|null, onGround?: boolean}}
+ */
+export function capRise(feet, rise, wantY, ground, ny, exempt) {
+	if (!(wantY <= 0) || !(rise > CAP_EPS)) return { rise, why: null };
+	if (ground === null) return { rise, why: 'noGround' };
+	const onFloor = ground + (CAPSULE_RADIUS + SKIN) / Math.max(CAP_MIN_NY, Math.min(1, ny)) - CAPSULE_RADIUS;
+	const rest = Math.max(feet, onFloor);
+	if (feet + rise <= rest + CAP_SLACK) return { rise, why: null };
+	const why = typeof exempt === 'function' ? exempt() : exempt;
+	if (why) return { rise, why: /** @type {any} */ (why) };
+	// on the ground when the rest under the end is where it stops (not a walker in the air above it, held at its feet)
+	return { rise: rest - feet, why: 'capped', onGround: rest <= onFloor + CAP_SLACK };
 }
 
 /** mac-sun-creep: the most a walker that STARTS inside something is lifted out of it at once (the autostep height:
@@ -597,6 +675,7 @@ export function resolveWalk(feetPos, height, dt, desired, opts = {}) {
 	let source = 'plane';
 	let dx = (desired?.dx ?? 0) + carryX;
 	let dz = (desired?.dz ?? 0) + carryZ;
+	const carried = carryX !== 0 || carryZ !== 0; // mac-walker-upkick-2: a platform carries (pushes) the walker this frame
 	carryX = 0;
 	carryZ = 0;
 	let dy = useGravity ? vy * step : Number(desired?.dy ?? 0) || 0;
@@ -665,6 +744,7 @@ export function resolveWalk(feetPos, height, dt, desired, opts = {}) {
 				const want = { x: dx / parts, y: pdy, z: dz / parts };
 				controller.computeColliderMovement(capsule, want, sensorsExcluded, playerInteractionGroups());
 				let moved = controller.computedMovement();
+				let capGround = false; // mac-walker-upkick-2: a capped kick that ends resting on the ground under it
 				// mac-walk-sweep: A MOVE MUST NOT END WITH THE FEET UNDER THE SURFACE BELOW THEM. Rapier's capsule cast
 				// misreads the app's 1000 m ground slab (surfaceUnder), and the controller never resolves what it starts
 				// inside: (1) stepping off a platform's edge, the capsule hangs on the corner a few cm over the plane and the
@@ -672,7 +752,10 @@ export function resolveWalk(feetPos, height, dt, desired, opts = {}) {
 				// every frame rate); a snapped move (down further than asked) that ends under the surface is taken again
 				// without the snap. (2) the plain move sank the same way walking on the plane (4.2: 6-8 cm; 14 cm headless):
 				// what is left under the surface is stood back on it, at the controller's own skin.
-				let below = surfaceUnder(built.world, rtNow.RAPIER, x + moved.x, feet, z + moved.z, Math.max(0, -moved.y));
+				// mac-walker-upkick-2: a move asked level or down that ROSE looks further down (CAP_REACH) for the ground
+				// under its end, for the cap below: the same ray, longer (a rise used to look 7 cm, from 5 cm over the feet)
+				const reach = (/** @type {{y: number}} */ m) => Math.max(0, -m.y, want.y <= 0 && m.y > CAP_EPS ? CAP_REACH : 0);
+				let below = surfaceUnder(built.world, rtNow.RAPIER, x + moved.x, feet, z + moved.z, reach(moved));
 				if (moved.y < want.y - 1e-4 && below !== null && feet + moved.y < below - SNAP_SLOP) {
 					controller.disableSnapToGround?.();
 					try {
@@ -681,10 +764,29 @@ export function resolveWalk(feetPos, height, dt, desired, opts = {}) {
 					} finally {
 						controller.enableSnapToGround?.(SNAP_TO_GROUND);
 					}
-					below = surfaceUnder(built.world, rtNow.RAPIER, x + moved.x, feet, z + moved.z, Math.max(0, -moved.y));
+					below = surfaceUnder(built.world, rtNow.RAPIER, x + moved.x, feet, z + moved.z, reach(moved));
 				}
 				const stoodBack = below !== null && feet + moved.y < below - SNAP_SLOP;
 				if (below !== null && stoodBack) moved = { x: moved.x, y: below + SKIN - feet, z: moved.z };
+				else if (want.y <= 0 && moved.y > CAP_EPS) {
+					// mac-walker-upkick-2: THE UP-KICK CAP (capRise). The exemptions are read only for a rise the cap
+					// would take off (rare): no cost on an ordinary move
+					const f0 = feet;
+					const cap = capRise(feet, moved.y, want.y, below, under.ny, () => {
+						if (under.inside || touchedAbove(controller, f0)) return 'stepUp';
+						const body = under.collider?.parent?.();
+						if (body && !body.isFixed()) return 'moving';
+						if (carried) return 'pushed';
+						return inWaterAt?.(x + moved.x, f0 + 0.05, z + moved.z) ? 'water' : null;
+					});
+					if (cap.why) upkick[cap.why]++;
+					if (cap.why === 'capped') {
+						upkick.largest = Math.max(upkick.largest, moved.y - cap.rise);
+						moved = { x: moved.x, y: cap.rise, z: moved.z };
+						// the controller's verdict was about the kicked move (in the air over the floor): this one stands on it
+						capGround = !!cap.onGround;
+					}
+				}
 				let mx = moved.x;
 				let mz = moved.z;
 				// 30b: a dungeon raster clamps the capsule's step too (see resolveWalk)
@@ -697,7 +799,16 @@ export function resolveWalk(feetPos, height, dt, desired, opts = {}) {
 				z += mz;
 				feet += moved.y;
 				fell += moved.y;
-				grounded = stoodBack || !!controller.computedGrounded();
+				// mac-ground-slab-fix: THE FEET NEVER END INSIDE THE GROUND SLAB. Rapier's capsule queries misread the
+				// 1000 m slab, so a sweep can still end a few mm into it (measured on int-3: -2 mm at every frame rate,
+				// walk-sweep's slop). The slab's top is known analytically: feet inside it (over no water hole, not deeper
+				// than its thickness: under it is a pool's own floor) stand on its top, as the plane tier does.
+				const clamped = planeOn && feet < floorNow && feet > floorNow - GROUND_THICK && onGroundSlab(x, z);
+				if (clamped) {
+					fell += floorNow - feet;
+					feet = floorNow;
+				}
+				grounded = clamped || stoodBack || capGround || !!controller.computedGrounded();
 				if (grounded && vyPart < 0) vyPart = 0;
 			}
 			if (useGravity) vy = vyPart;
@@ -725,8 +836,10 @@ export function resolveWalk(feetPos, height, dt, desired, opts = {}) {
 			dz = slid.z - _worldPos.z;
 			source = 'dungeon';
 		}
-		// tiers 2 and 3 share the flat floor — the dungeon raster carries no heights
-		const floor = raster ? 0 : floorHeight();
+		// tiers 2 and 3 share the flat floor — the dungeon raster carries no heights; a Play here round also stands on
+		// the mesh floor under the player (play-here-view-surface: none outside a round)
+		const meshFloor = raster ? null : playFloorAt(_worldPos.x + dx, _worldPos.z + dz, feet);
+		const floor = raster ? 0 : meshFloor != null ? Math.max(floorHeight(), meshFloor) : floorHeight();
 		feet += dy;
 		if (!useGravity) {
 			// a flier (30b: `desired.dy` given) keeps its height above the floor; the walker
@@ -757,6 +870,46 @@ export function resolveWalk(feetPos, height, dt, desired, opts = {}) {
 	)
 		walkerState.set(state);
 	return { dx, dy: dy + lift, dz, feet, grounded, vy, source };
+}
+
+// play-here-view-surface: THE FLOOR A PLAY HERE ROUND WALKS ON WHILE NO WORLD RUNS. A walk that starts on the surface
+// at the view's centre (a slab, a roof, a hill) knew no floor but y 0 until a world ran, so the built-in walk's pin took
+// it straight down (under the slab, inside the hill) and a walk Character Controller fell to the plane. For the round,
+// playHere hands in a probe (the top of the first mesh under a point); the pin stands the eye on it and the walker's
+// plane tier lands on it. A step up of at most FLOOR_STEP is climbed, anything higher is walked through as before. With
+// a world the world holds the player (the pin's sweep, the walker's capsule) and the probe is not read for the pin.
+// No probe (ordinary Play, VR, a fly scene) = every line below is inert.
+/** @type {((x: number, z: number, fromY: number) => number | null) | null} */
+let playFloorProbe = null;
+const FLOOR_STEP = 0.4;
+let pinFloor = 0;
+/** @type {number[] | null} */
+let pinFloorAt_ = null;
+
+/** the round's floor probe (null ends it) and the feet the round starts on @param {((x: number, z: number, fromY: number) => number | null) | null} probe @param {number} [startFeet] */
+export function setPlayFloorProbe(probe, startFeet = 0) {
+	playFloorProbe = probe;
+	pinFloor = probe ? Math.max(0, Number(startFeet) || 0) : 0;
+	pinFloorAt_ = null;
+}
+
+/** the top of the first mesh under (x, z) from a step above `feet`; null = none, or no round @param {number} x @param {number} z @param {number} feet @returns {number | null} */
+export function playFloorAt(x, z, feet) {
+	if (!playFloorProbe) return null;
+	const y = playFloorProbe(x, z, feet + FLOOR_STEP);
+	return y != null && Number.isFinite(y) ? y : null;
+}
+
+/** how far above y 0 the built-in walk's pin stands the player at (x, z): 0 with no round or on the plane; re-probed
+ * only when the player has moved. Also WITH a world: the built-in walk's collision body is only FLY_BODY (1 m) under
+ * the eye, so a pin at y 0 sank the eye to ~1 m over a slab once the entry hold let go (play-here 1c slab, simulation
+ * already running: 3.70 -> 3.02) @param {number} x @param {number} z @returns {number} */
+export function pinFloorAt(x, z) {
+	if (!playFloorProbe) return 0;
+	if (pinFloorAt_ && Math.abs(pinFloorAt_[0] - x) + Math.abs(pinFloorAt_[1] - z) < 1e-3) return pinFloor;
+	pinFloorAt_ = [x, z];
+	pinFloor = Math.max(0, playFloorAt(x, z, pinFloor) ?? 0);
+	return pinFloor;
 }
 
 /** the head-sized capsule the built-in flier collides with: eye .. eye - FLY_BODY */
@@ -833,7 +986,8 @@ export function charControllerDebug() {
 		capsule: !!capsule,
 		jumpHeld,
 		jumpRequested,
-		startLifts: { ...startLifts }
+		startLifts: { ...startLifts },
+		upkick: { ...upkick }
 	};
 }
 

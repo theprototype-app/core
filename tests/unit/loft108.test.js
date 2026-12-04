@@ -225,6 +225,26 @@ describe('108 M3 the result in words', () => {
 		expect(r.open[0]).toMatchObject({ name: 'Pipe', holes: 2, openEdges: 16, pieces: 1 });
 		expect(r.words).toContain('"Pipe" has 2 openings (16 open edges)');
 	});
+	it('110-defects (8): a camera marker, a text and a listed group\'s children stay out of the lists', () => {
+		const group = new THREE.Group();
+		const cam = box('Camera', [0.2, 0.2, 0.3], [0, 2, 3]);
+		cam.userData.camera = { fov: 50 };
+		const text = new THREE.Group();
+		text.name = 'Sign';
+		text.userData.textPath = true;
+		text.add(box('A', [0.1, 0.1, 0.02], [0, 0.05, 0]), box('B', [0.1, 0.1, 0.02], [0.2, 0.05, 0]));
+		const fox = new THREE.Group();
+		fox.name = 'Fox';
+		fox.position.set(2, 1, 0);
+		const ear = box('Ear', [0.1, 0.1, 0.1], [0, 0.5, 0]);
+		fox.add(box('Body', [0.4, 0.3, 0.6], [0, 0, 0]), ear);
+		group.add(cam, text, fox);
+		group.updateMatrixWorld(true);
+		const r = checkBuild([cam, text, fox, ear], group);
+		const named = JSON.stringify([r.floating, r.inside, r.open]);
+		expect(named).not.toMatch(/Camera|Sign|"Ear"/);
+		expect(r.floating.map((/** @type {any} */ f) => f.name)).toEqual(['Fox']);
+	});
 	it('caps every list', () => {
 		const group = new THREE.Group();
 		const parts = Array.from({ length: 30 }, (_, i) => box('Cloud ' + i, [0.1, 0.1, 0.1], [i, 3, 0]));

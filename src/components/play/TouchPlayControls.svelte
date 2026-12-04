@@ -57,6 +57,7 @@
 		touchLayouts,
 		touchTextures,
 		touchLayoutEditorOpen,
+		closeTouchLayoutEditor,
 		savedLayoutFor,
 		effectiveTouchLayout,
 		pressTouchAction,
@@ -64,7 +65,14 @@
 	} from '$lib/touchActions';
 	import { touchSpec } from '$lib/touchSpec';
 	import TouchActionButton from './TouchActionButton.svelte';
-	import TouchLayoutEditor from './TouchLayoutEditor.svelte';
+	// the layout editor loads when it opens, not with the touch controls (boot-diet-190)
+	// boot-diet-190-fix C3: a chunk that does not load leaves editing (no stuck mode with no editor on screen)
+	const loadLayoutEditor = () =>
+		import('./TouchLayoutEditor.svelte').catch((error) => {
+			console.error('touch layout editor: it did not load', error);
+			closeTouchLayoutEditor();
+			return null;
+		});
 
 	// matchMedia is read ONCE on mount rather than at module scope: the module evaluates
 	// during the SSR prerender, where there is no window at all.
@@ -423,7 +431,7 @@
 {/if}
 
 {#if editing}
-	<TouchLayoutEditor />
+	{#await loadLayoutEditor() then m}{#if m}<m.default />{/if}{/await}
 {/if}
 
 <style>

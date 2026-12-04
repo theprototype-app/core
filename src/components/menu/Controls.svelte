@@ -1,8 +1,9 @@
 <script lang="ts">
+	import { keyLabel } from '$lib/keyLabel.js'; // mac-shortcut-labels: Cmd / Option on a Mac
 	import { onLayoutRestore } from '$lib/uiLayoutsCore';
 	import { minimalScroll } from '$lib/ui/minimalScroll.js';
 	import { edgeFade } from '$lib/ui/edgeFade.js';
-	import { objectsGroup, TControls, transformMode, editorMode, isLocked, lockedObjects, globalScene, selectedObject, selectedObjects } from '../../stores/sceneStore';
+	import { objectsGroup, TControls, transformMode, editorMode, isLocked, lockedObjects, globalScene, selectedObject, selectedObjects, visibilityRevision } from '../../stores/sceneStore';
 	import { view2d } from '$lib/sprite2d/view2d.js'; // 64-2d D6
 	import { handleSet } from '$lib/gizmo/gizmoPrefs';
 	import { chatUnread, chatMentioned } from '../../stores/appStore.js'; // 37 R15: the chat button's badge
@@ -39,6 +40,7 @@
 	import { connectPinned, setConnectPinned } from '$lib/connectPin';
 	import { connectDocked, connectBarHeight } from '../../stores/appStore.js';
 	import { writable, get } from 'svelte/store';
+	import { gizmoOrientation, setGizmoOrientation } from '$lib/gizmo/gizmoOrientation.js';
 	import { shareObject } from '$lib/objectPermissions';
 	import Objects from './Objects.svelte';
 	import LocalObjects from './LocalObjects.svelte';
@@ -654,7 +656,8 @@
 	// bottom status line: totals across the whole tree (N objects · M hidden)
 	let objectCount = $state(0);
 	let hiddenCount = $state(0);
-	objectsGroup.subscribe((group) => {
+	// mac-ui-leads-1: recount on the visibility signal too (a peer's or a flow effect's flip pokes nothing)
+	const countObjects = (group: any) => {
 		let total = 0;
 		let hidden = 0;
 		const walk = (o: any) => {
@@ -665,7 +668,16 @@
 		group?.children.forEach(walk);
 		objectCount = total;
 		hiddenCount = hidden;
+	};
+	// every poke flush bumps visibilityRevision as well, so the objectsGroup subscription only counts a NEW
+	// group (a direct set); counting on both would walk the tree twice per poke
+	let countedGroup: any = null;
+	objectsGroup.subscribe((group) => {
+		if (group === countedGroup) return;
+		countedGroup = group;
+		countObjects(group);
 	});
+	visibilityRevision.subscribe(() => countObjects(get(objectsGroup)));
 
 	// --- advanced mode: System filter shows scene-root module/env objects ---
 	let systemRows = $state([]);
@@ -1368,7 +1380,7 @@
 		// the default bar, so a profile that never asks for it is byte-identical; the same act is
 		// Play's right-click row and Ctrl+Shift+Enter.
 		playhere: {
-			title: 'Play here — start from this view (Ctrl+Shift+Enter)',
+			title: keyLabel('Play here — start from this view (Ctrl+Shift+Enter)'),
 			label: 'Play here',
 			slot: 'play-here-button',
 			icon: 'map-pin',
@@ -3008,6 +3020,16 @@
 		// seven identically, and a user who never rotates anything should be able to
 		// trade Rotate for the Animation tab — excluding them would leave a Rotate cell
 		// with a submenu that is always empty, which is worse than a menu that works.
+		if (id === 'translate' || id === 'rotate' || id === 'scale') {
+			// 1.92 C7 (owner 2-3 Dec, the DCC convention): the tool's own menu carries World / Local, so the orientation is
+			// one press away with the chips off; Face and Custom stay on the chip and in the gizmo menu
+			const o = get(gizmoOrientation);
+			head.push(
+				{ section: 'Orientation' },
+				{ label: 'World', checked: o === 'world', tooltip: 'The gizmo follows the scene axes', action: () => setGizmoOrientation('world') },
+				{ label: 'Local', checked: o === 'local', tooltip: id === 'scale' ? 'The gizmo follows the object’s own axes (Resize always does)' : 'The gizmo follows the object’s own axes', action: () => setGizmoOrientation('local') }
+			);
+		}
 		head.push({ section: 'This button' }, { label: 'Swap with', children: swapItems(id) });
 		return [...head, ...toolbarTail(id)];
 	}

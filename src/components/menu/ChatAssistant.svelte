@@ -184,13 +184,11 @@
 		if (len !== lastLen || busy || visible) {
 			lastLen = len;
 			// uir-int (connector-relay, N6 folded): with no messages the pane is the WELCOME, read from the top — its first
-			// card is Connect Claude, and showing the tab scrolled it out of a short dock
-			// …and on a short dock (folded phone) the welcome's primary button sits under the composer, so it is
-			// brought just into view (block: nearest — the card's heading stays above it)
+			// card is Connect Claude, and showing the tab scrolled it out of a short dock (191-int: the old scroll to
+			// #connect-claude-button went with that button in #816; it was a dead lookup since)
 			requestAnimationFrame(() => {
 				if (!scroller) return;
 				scroller.scrollTop = len ? scroller.scrollHeight : 0;
-				if (!len) scroller.querySelector('#connect-claude-button')?.scrollIntoView({ block: 'nearest' });
 			});
 		}
 	});
@@ -244,7 +242,9 @@
 			<!-- 55 A8: what the AI agents in the session did, on every peer -->
 			<AgentLog />
 
-			<div bind:this={scroller} class="min-h-0 flex-1 overflow-y-auto px-2 py-2" use:minimalScroll>
+			<!-- a scroll region keyboard users can reach (axe scrollable-region-focusable): the empty state holds nothing focusable -->
+			<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+			<div bind:this={scroller} class="min-h-0 flex-1 overflow-y-auto px-2 py-2" use:minimalScroll tabindex="0" role="region" aria-label="Assistant messages">
 				{#if welcome}
 					<AiWelcome />
 				{:else if !$aiMessages.length}

@@ -11,8 +11,10 @@ const triCount = (page, uuid) =>
 		return (geo.index ? geo.index.count : geo.attributes.position.count) / 3;
 	}, uuid);
 
-/** distinct Y planes of the +X side's vertices — a loop cut around the vertical
- * ring adds one horizontal plane per cut */
+/** distinct planes of the box's vertices along one axis. 110-mesh-kernel-fixes: the top face's ring is a vertical
+ * belt (top, a side, bottom, the other side), and a loop cut runs ALONG it, so each cut adds one plane across the
+ * belt (x or z, whichever the belt goes around) and none in y. Before the fix the cut sliced each quad ACROSS the
+ * walk (a y = 0 piece on the sides, an x or z piece on top and bottom, never one loop), and these rows read y. */
 const planes = (page, uuid, axisName) =>
 	page.evaluate(
 		({ uuid, axisName }) => {
@@ -60,12 +62,16 @@ h.run(async () => {
 	// and the 4 untouched tris stay: 4 + 4*4 = 20
 	h.check(after === 20, 'one cut across a 4-quad ring: 12 -> 20 triangles (' + after + ')');
 
-	// geometrically it really is a LOOP: a new plane appears midway
-	const p = await planes(A.page, uuid, 'y');
+	// geometrically it really is a LOOP: a new plane appears midway, across the belt (x or z), and nothing in y
+	const px = await planes(A.page, uuid, 'x');
+	const pz = await planes(A.page, uuid, 'z');
+	const CUT = px.length > 2 ? 'x' : 'z';
+	const p = CUT === 'x' ? px : pz;
 	h.check(
-		p.length === 3 && Math.abs(p[1]) < 0.001,
-		'a new vertex plane appears exactly midway (' + JSON.stringify(p) + ')'
+		p.length === 3 && Math.abs(p[1]) < 0.001 && (CUT === 'x' ? pz : px).length === 2,
+		'a new vertex plane appears exactly midway across the belt, on ONE axis (x ' + JSON.stringify(px) + ', z ' + JSON.stringify(pz) + ')'
 	);
+	h.check((await planes(A.page, uuid, 'y')).length === 2, '...and no y plane: the cut runs along the belt, not across each quad');
 
 	// ------------------------------------------------------ 2. N cuts
 	await A.page.evaluate(() => window.__tp.test.v1.faceEdit.exitFaceEdit());
@@ -73,7 +79,7 @@ h.run(async () => {
 	const uuid3 = await setup(A.page);
 	const ok3 = await A.page.evaluate(() => window.__tp.test.v1.faceEdit.commitFaceOp('loopcut', 3));
 	const after3 = await triCount(A.page, uuid3);
-	const p3 = await planes(A.page, uuid3, 'y');
+	const p3 = await planes(A.page, uuid3, CUT);
 	h.check(ok3 === true, '3 cuts commit');
 	h.check(after3 === 4 + 4 * 8, '3 cuts across a 4-quad ring: 12 -> 36 triangles (' + after3 + ')');
 	h.check(p3.length === 5, '...adding 3 evenly spaced planes (' + JSON.stringify(p3) + ')');
@@ -106,23 +112,19 @@ h.run(async () => {
 	);
 
 	// -------------------------------------- 4b. 19-A P3: cut POSITION
-	// One cut at 0.25 lands at the 1/4 parameter along each ring quad, measured
-	// from that quad's ENTRY edge — the walk circulates one way around a closed
-	// ring, so the two SIDE quads of a box enter from opposite edges and their
-	// cuts land at y = +0.25 and y = -0.25 (position 0.5 degenerates to the one
-	// symmetric y=0 plane the sections above pin). Vertex POSITIONS, not counts.
+	// One cut at 0.25 lands at the 1/4 parameter along each ring quad, every quad counted from the SAME rail (the
+	// first quad's side; 110-mesh-kernel-fixes), so it is ONE plane at +-0.25 across the belt: a loop. Before the fix
+	// each quad counted from its own entry edge and the sides' pieces landed at y = +0.25 and y = -0.25.
 	await A.page.evaluate(() => window.__tp.test.v1.faceEdit.exitFaceEdit());
 	await A.page.evaluate(() => window.__tp.test.v1.commandsHandler.sceneCommand('/clear all'));
 	const uuidQ = await setup(A.page);
 	const okQ = await A.page.evaluate(() => window.__tp.test.v1.faceEdit.commitLoopCut(1, 0.25));
 	h.check(okQ === true, 'a single cut at position 0.25 commits');
 	h.check((await triCount(A.page, uuidQ)) === 20, 'it is still one loop: 12 -> 20 triangles');
-	const pQ = await planes(A.page, uuidQ, 'y');
+	const pQ = await planes(A.page, uuidQ, CUT);
 	h.check(
-		pQ.length === 4 &&
-			Math.abs(pQ[1] + 0.25) < 0.001 &&
-			Math.abs(pQ[2] - 0.25) < 0.001,
-		'the cut sits at the 1/4 parameter of each side quad, walk-oriented (' + JSON.stringify(pQ) + ')'
+		pQ.length === 3 && Math.abs(Math.abs(pQ[1]) - 0.25) < 0.001,
+		'the cut sits at the 1/4 parameter, ONE plane on every quad of the belt (' + JSON.stringify(pQ) + ')'
 	);
 
 	// with cuts > 1 the position is IGNORED — the schedule stays even (the
@@ -131,13 +133,13 @@ h.run(async () => {
 	await A.page.evaluate(() => window.__tp.test.v1.commandsHandler.sceneCommand('/clear all'));
 	const uuidE = await setup(A.page);
 	await A.page.evaluate(() => window.__tp.test.v1.faceEdit.commitLoopCut(2, 0.2));
-	const pE = await planes(A.page, uuidE, 'y');
-	// even 2-cut schedule: t = 1/3 and 2/3 across each side quad = y ±1/6
+	const pE = await planes(A.page, uuidE, CUT);
+	// even 2-cut schedule: t = 1/3 and 2/3 along each rung = +-1/6 across the belt
 	h.check(
 		pE.length === 4 &&
 			Math.abs(pE[1] + 1 / 6) < 0.001 &&
 			Math.abs(pE[2] - 1 / 6) < 0.001,
-		'cuts=2 ignores the position and stays evenly spaced at y ±1/6 (' + JSON.stringify(pE) + ')'
+		'cuts=2 ignores the position and stays evenly spaced at ±1/6 (' + JSON.stringify(pE) + ')'
 	);
 	// ...and the pane's position row is DISABLED at cuts > 1, saying why
 	const rowDisabled = await A.page.evaluate(async () => {
@@ -221,9 +223,8 @@ h.run(async () => {
 	// ------------------------------------- 7. 19-A P7b: the AXIS toggle
 	// A quad lies on TWO rings and the begin-time selection pick can be the
 	// wrong one. The adjust captured BOTH rings, so `axis: 1` re-runs the cut
-	// across the perpendicular ring — measured by WHICH vertex plane appears:
-	// the top-face pick cuts around Y (a new y = 0 plane); the perpendicular
-	// ring adds a mid plane on x or z instead, and the y one goes away.
+	// along the perpendicular ring — measured by WHICH vertex plane appears: each of the two belts through the top
+	// face gains its own mid plane (x for one, z for the other) and neither one in y (110-mesh-kernel-fixes).
 	await A.page.evaluate(() => window.__tp.test.v1.faceEdit.exitFaceEdit());
 	await A.page.evaluate(() => window.__tp.test.v1.commandsHandler.sceneCommand('/clear all'));
 	const uuidA = await setup(A.page);
@@ -243,11 +244,10 @@ h.run(async () => {
 	h.check(axisBegin.axis === 0, 'the adjust starts on the picked ring (axis 0)');
 	h.check(axisBegin.axisAlt === true, 'the state mirror reports a PERPENDICULAR ring exists on a box');
 	// The distinguisher: BOTH rings through the top quad are vertical belts (one
-	// walks in x, one in z), and each cut adds a y-mid line on its side quads —
-	// so y = 0 tells them apart not at all. What differs is which HORIZONTAL
-	// axis gains a mid plane from the top/bottom quads: x for one ring, z for
-	// the other, never both.
-	h.check(await midOf('y'), 'axis 0: the cut adds a y = 0 line on the belt sides (premise)');
+	// walks in x, one in z), and the cut along a belt adds ONE mid plane across
+	// it: x for one ring, z for the other, never both, and never y (the old
+	// across-the-walk cut added a y-mid line on the sides; 110-mesh-kernel-fixes).
+	h.check(!(await midOf('y')), 'axis 0: no y = 0 line (the cut runs along the belt, not across its quads)');
 	const x0 = await midOf('x');
 	const z0 = await midOf('z');
 	h.check(x0 !== z0, `axis 0: EXACTLY one horizontal mid plane exists (x: ${x0}, z: ${z0})`);

@@ -35,7 +35,7 @@ h.run(async () => {
 	for (const [gi, slug] of GAMES.entries()) {
 		const file = sceneFile(slug);
 		if (!file) {
-			console.log(`SKIP ${slug}: no scene in ${DIR}`);
+			h.check(false, `FIXTURE MISSING ${slug}: no scene in ${DIR}`);
 			continue;
 		}
 		for (const theme of SHOTS ? ['dark', 'light'] : ['dark']) {

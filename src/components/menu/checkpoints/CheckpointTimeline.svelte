@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { keyText } from '$lib/keyLabel.js'; // mac-shortcut-labels: Cmd / Option on a Mac
 	// 36 B14 — THE CHECKPOINT TIMELINE. Every checkpoint on this device, newest first, grouped by
 	// day: restore, rename (double-click the name), edit the note, pin, delete, and COMPARE — tick
 	// two rows (or one, against the scene as it is now) and the pictures sit side by side with a
@@ -60,6 +61,8 @@
 	let split = $state(50);
 	/** "now" for a one-row compare: a live picture taken when the compare opens */
 	let nowThumb = $state<string | null>(null);
+	/** 141.2: why the last restore stopped (its backup could not be saved), shown in the panel */
+	let stopped = $state<string | null>(null);
 
 	const sceneName = $derived($currentLevel?.name ?? '');
 	const rows = $derived(
@@ -126,8 +129,12 @@
 			confirmLabel: 'Restore'
 		});
 		if (!ok) return;
+		stopped = null;
 		const result = await restoreCheckpoint(row.id);
 		if (result === 'applied' || result === 'proposed') checkpointsOpen.set(false);
+		// 141.2: a restore that stopped before changing anything says so here, and the panel
+		// stays open: nothing was restored and nobody was asked
+		else if (typeof result === 'object') stopped = 'Not restored: ' + result.stopped + ', so your scene was left as it is.';
 	}
 
 	async function remove(row: any) {
@@ -246,12 +253,16 @@
 			</section>
 		{/if}
 
+		{#if stopped}
+			<p id="checkpoint-restore-stopped" class="cp-stopped text-xs" role="status">{stopped}</p>
+		{/if}
+
 		{#if rows.length === 0}
 			<div id="checkpoint-empty" class="cp-empty">
 				<Icon name="history" size={32} aria-hidden="true" />
 				<p>No checkpoints yet.</p>
 				<p class="cp-muted text-xs">
-					Save one with <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd>, or let autosave add one every few minutes
+					Save one with <kbd>{keyText('Ctrl')}</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd>, or let autosave add one every few minutes
 					while you work (Settings ▸ Scene).
 				</p>
 			</div>
@@ -450,6 +461,10 @@
 	}
 	.cp-good {
 		color: var(--ink-good);
+	}
+	.cp-stopped {
+		color: var(--warn-text);
+		margin: 0 0 0.5rem;
 	}
 	.cp-check-label {
 		display: inline-flex;

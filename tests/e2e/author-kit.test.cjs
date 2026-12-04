@@ -385,7 +385,7 @@ h.run(async () => {
 	const wavesDef = [path.resolve(__dirname, '../../../modules'), path.resolve(__dirname, '../../../theprototype.app-modules')]
 		.map((root) => path.join(process.env.MODULES_REPO || root, 'modules/waves/waves.def.json'))
 		.find((f) => fs.existsSync(f));
-	if (!wavesDef) console.log('SKIP waves card: no modules/waves/waves.def.json in the sibling modules checkout');
+	if (!wavesDef) h.fixtureMissing('modules/waves/waves.def.json (the sibling modules checkout, or MODULES_REPO)');
 	else {
 		const wavesEnv = JSON.parse(fs.readFileSync(wavesDef, 'utf8')).env;
 		const waves = author('waves', 'p2');

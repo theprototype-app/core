@@ -161,6 +161,11 @@ describe('GPU-only suites (desk.gpu) are optional on the GitHub runner, required
 		expect(assign(/** @type {any} */ (b), 1)[0].suites).toEqual(['plain', 'budget']);
 		expect(assign(/** @type {any} */ (b), 1, 'optional')[0].suites).toEqual(['webgpu', 'held']);
 	});
+	it('ci.keepRequired keeps a tagged suite gating on GitHub (sweep-2-fix: one GPU section, the rest required)', () => {
+		const opt = ciOptional(/** @type {any} */ ({ ...b, ci: { ...b.ci, keepRequired: { webgpu: 'one section only' } } }));
+		expect('webgpu' in opt).toBe(false);
+		expect(opt.held).toBe('red on the runner, by hand');
+	});
 	it('without the rule nothing changes (a tag alone is not optional)', () => {
 		const plain = { ...b, ci: {} };
 		expect(assign(/** @type {any} */ (plain), 1)[0].suites).toEqual(['plain', 'webgpu', 'budget']);

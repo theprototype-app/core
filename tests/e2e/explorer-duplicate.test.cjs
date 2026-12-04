@@ -74,19 +74,19 @@ h.run(async () => {
 	const target = (await folders(page)).find((f) => f.name === 'Target');
 	await page.locator('.explorer-card', { hasText: 'notes.txt' }).first().click();
 	await page.waitForTimeout(200);
-	await key(page, 'Control+KeyC');
+	await key(page, 'ControlOrMeta+KeyC');
 	await page.evaluate((id) => window.__tp.test.v1.explorer.activeFolder.set(id), target.id);
 	await page.waitForTimeout(500);
 	await page.locator('#explorer-grid').click({ position: { x: 5, y: 5 } }).catch(() => {});
 	await page.evaluate(() => document.getElementById('explorer-grid')?.focus());
-	await key(page, 'Control+KeyV');
+	await key(page, 'ControlOrMeta+KeyV');
 	// a paste writes a blob (idb) — poll rather than sleep
 	await h.eventually(() => items(page), (l) => l.filter((i) => i.name === 'notes.txt').length === 2, 'Ctrl+C / Ctrl+V lands a second notes.txt', 8000);
 	all = await items(page);
 	const pasted = all.filter((i) => i.name === 'notes.txt');
 	h.check(pasted.some((i) => i.folderId === target.id) && pasted.some((i) => i.folderId === null), `...into Target under its own name (${pasted.map((i) => i.folderId ? 'Target' : 'root').join(' / ')})`);
 	// pasting AGAIN into the same folder takes the copy name (no collision)
-	await key(page, 'Control+KeyV');
+	await key(page, 'ControlOrMeta+KeyV');
 	await h.eventually(() => items(page), (l) => l.some((i) => i.folderId === target.id && i.name === 'notes copy.txt'), 'a second paste into the same folder takes the copy name', 8000);
 	all = await items(page);
 
@@ -94,13 +94,13 @@ h.run(async () => {
 	const inTarget = all.find((i) => i.folderId === target.id && i.name === 'notes.txt');
 	await page.locator('.explorer-card', { hasText: 'notes.txt' }).first().click();
 	await page.waitForTimeout(200);
-	await key(page, 'Control+KeyX');
+	await key(page, 'ControlOrMeta+KeyX');
 	const dimmed = await page.evaluate(() => !!document.querySelector('[data-cut="1"]'));
 	h.check(dimmed, 'a cut row renders dimmed until it is pasted');
 	await page.evaluate(() => window.__tp.test.v1.explorer.activeFolder.set(null));
 	await page.waitForTimeout(500);
 	await page.evaluate(() => document.getElementById('explorer-grid')?.focus());
-	await key(page, 'Control+KeyV');
+	await key(page, 'ControlOrMeta+KeyV');
 	await h.eventually(() => items(page), (l) => (l.find((i) => i.id === inTarget.id)?.folderId ?? null) === null, 'Ctrl+X / Ctrl+V moves the record (same id) to the root', 8000);
 	all = await items(page);
 	h.check(all.filter((i) => i.name === 'notes.txt').length === 2, 'a move adds no record');

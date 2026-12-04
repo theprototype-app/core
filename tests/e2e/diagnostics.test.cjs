@@ -102,7 +102,7 @@ h.run(async () => {
 		!!caught.last && String(caught.last.message).includes('boom-diagnostics'),
 		'…and in the lastUncaught store the toast mirrors'
 	);
-	const toast = page.locator('text=Something went wrong').first();
+	const toast = h.toast(page, 'Something went wrong').first();
 	await toast.waitFor({ state: 'visible', timeout: 8000 }).catch(() => {});
 	h.check(await toast.isVisible().catch(() => false), 'one sticky toast says something went wrong');
 

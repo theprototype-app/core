@@ -46,9 +46,9 @@ export const MAX_ITEM_BYTES = 25 * 1024 * 1024;
  *
  * `owner` rides beside them: display provenance for a row somebody else published, in
  * cloudHooks.ownerStamp's three tiers.
- * @type {import('svelte/store').Writable<{id: string, name: string, parentId: string | null, share?: string, owner?: any, wasShared?: boolean}[]>} */
+ * @type {import('svelte/store').Writable<{id: string, name: string, parentId: string | null, share?: string, owner?: any, wasShared?: boolean, sharedBy?: any}[]>} */
 export const explorerFolders = writable([]);
-/** @type {import('svelte/store').Writable<{id: string, name: string, kind: string, folderId: string | null, size: number, hash: string, thumbnail: string | null, createdAt: number, imported?: boolean, share?: string, owner?: any, wasShared?: boolean}[]>} */
+/** @type {import('svelte/store').Writable<{id: string, name: string, kind: string, folderId: string | null, size: number, hash: string, thumbnail: string | null, createdAt: number, imported?: boolean, share?: string, owner?: any, wasShared?: boolean, sharedBy?: any}[]>} */
 export const explorerItems = writable([]);
 /**
  * 21-G7 — THE HIDDEN SHELF. Same record shape as `explorerItems`, same idb index
@@ -62,7 +62,7 @@ export const explorerItems = writable([]);
  * what keeps every existing call site working on a hidden version with no edit at all.
  * The record shape is the one `explorerItems` documents — an item MOVES between
  * the two lists and nothing else about it changes, R22-R1 share flags included.
- * @type {import('svelte/store').Writable<{id: string, name: string, kind: string, folderId: string | null, size: number, hash: string, thumbnail: string | null, createdAt: number, imported?: boolean, share?: string, owner?: any, wasShared?: boolean}[]>}
+ * @type {import('svelte/store').Writable<{id: string, name: string, kind: string, folderId: string | null, size: number, hash: string, thumbnail: string | null, createdAt: number, imported?: boolean, share?: string, owner?: any, wasShared?: boolean, sharedBy?: any}[]>}
  */
 export const hiddenItems = writable([]);
 /** selected folder id, null = library root, 'prefabs' = the virtual prefab folder */
@@ -93,8 +93,37 @@ const EXTENSIONS = {
 	// at the gate (splat/splatImport.js); one over the 25 MB cap is offered a smaller .spz copy
 	splat: ['ply', 'spz', 'splat'],
 	// 107b R1: a Profiler recording kept in the Library (gzip JSON); double-click opens it in the Profiler
-	perf: ['tpprof']
+	perf: ['tpprof'],
+	// 81 X2: a vector drawing. THE RULE (svgKindOf below): a record is kind `svg` only while its bytes
+	// are exactly what the sanitiser writes; a person's file is sanitised on import, and bytes from
+	// anywhere else that are not already that are kept as `text`, which nothing draws
+	svg: ['svg']
 };
+
+const SVG_TYPE = 'image/svg+xml';
+
+/** 81 X2: does this claim to be an SVG, by kind, by name or by type? @param {string} name @param {string} [kind] @param {string} [type] */
+function claimsSvg(name, kind, type) {
+	return kind === 'svg' || /\.svg$/i.test(String(name ?? '')) || /svg/i.test(String(type ?? ''));
+}
+
+/**
+ * 81 X2: the kind of bytes that claim to be an SVG. `svg` when they are byte for byte the sanitiser's
+ * own output (svg/svgSanitize.js is a fixed point, so that is true of every SVG this app stored and
+ * of nothing else), `text` otherwise. This is where bytes a PEER sent are held to the allow-list:
+ * every record is minted in `writeItemNow`, and a transfer, a pack, a project file and a copy all
+ * end there.
+ * @param {ArrayBuffer} buffer @returns {Promise<'svg' | 'text'>}
+ */
+async function svgKindOf(buffer) {
+	try {
+		const { isSanitisedSvg } = await import('./svg/svgItem.js');
+		return isSanitisedSvg(buffer) ? 'svg' : 'text';
+	} catch (error) {
+		console.log('svg check failed', error);
+		return 'text';
+	}
+}
 
 /** 57 M1: extensions whose files MAY be animation clips — the converter decides (lazy chunk) */
 const MAYBE_ANIMATION = /\.(vrma|bvh|glb|fbx)$/i;
@@ -485,6 +514,11 @@ async function thumbnailFor(blob, name, kind) {
 async function itemFacts(blob, name, kind) {
 	try {
 		if (kind === 'image') return { thumbnail: await imageThumbnail(blob), dims: null };
+		// 81 X2: an SVG's picture is drawn through an <img> of its sanitised text (svg/svgItem.js)
+		if (kind === 'svg') {
+			const { svgThumbnail } = await import('./svg/svgItem.js');
+			return { thumbnail: await svgThumbnail(await blob.arrayBuffer()), dims: null };
+		}
 		// 57 M1: a clip draws its own skeleton (lazy; a 2D canvas, no WebGL context per card)
 		if (kind === 'anim') {
 			const { clipThumbnail } = await import('./tpanim/thumb.js');
@@ -561,14 +595,26 @@ export async function importFiles(files, folderId = null, opts = {}) {
 		}
 		const kind = kindOf(file.name);
 		if (!kind) {
-			showToast('Unsupported: ' + file.name + ' (images incl. HEIC photos, audio, text/config, 3D objects, animation clips, Gaussian splats)');
+			showToast('Unsupported: ' + file.name + ' (images incl. HEIC photos, SVG drawings, audio, text/config, 3D objects, animation clips, Gaussian splats)');
 			continue;
 		}
 		if (file.size > MAX_ITEM_BYTES) {
 			showToast(file.name + ' is over the 25 MB Explorer limit');
 			continue;
 		}
-		const buffer = await file.arrayBuffer();
+		let buffer = await file.arrayBuffer();
+		if (kind === 'svg') {
+			// 81 X2: an SVG is UNTRUSTED. What is stored, hashed and later sent is the sanitiser's output
+			// (an allow-list: svg/svgSanitize.js), never the file as it came
+			const { cleanSvgFile } = await import('./svg/svgItem.js');
+			const clean = cleanSvgFile(buffer);
+			if (!clean.ok) {
+				showToast(clean.reason);
+				continue;
+			}
+			if (clean.left) showToast('Left out of ' + file.name + ': ' + clean.left);
+			buffer = clean.buffer;
+		}
 		const hash = await sha256(buffer);
 		const visible = get(explorerItems).find((item) => item.hash === hash);
 		if (visible) {
@@ -588,7 +634,7 @@ export async function importFiles(files, folderId = null, opts = {}) {
 		}
 		const item = await writeItem(buffer, file.name, folderId === 'prefabs' ? null : folderId, {
 			kind,
-			type: file.type,
+			type: kind === 'svg' ? SVG_TYPE : file.type,
 			imported: true
 		});
 		// the in-flight guard can hand back an item an earlier file in this same batch
@@ -624,7 +670,7 @@ const writing = new Map();
  * dedupe, the `imported` stamp and the thumbnail rule cannot drift between them; the
  * caller owns `persistIndex` because a batch import should write the index once.
  * @param {ArrayBuffer} buffer @param {string} name @param {string | null} folderId
- * @param {{kind?: string, type?: string, imported?: boolean, hash?: string, thumbnail?: string | null}} [meta]
+ * @param {{kind?: string, type?: string, imported?: boolean, hash?: string, thumbnail?: string | null, sharedBy?: any}} [meta]
  */
 async function writeItem(buffer, name, folderId, meta = {}) {
 	const hash = meta.hash ?? (await sha256(buffer));
@@ -652,15 +698,23 @@ async function writeItem(buffer, name, folderId, meta = {}) {
 
 /** @param {ArrayBuffer} buffer @param {string} name @param {string | null} folderId
  *  @param {{kind?: string, type?: string, imported?: boolean, hash?: string, thumbnail?: string | null,
- *    id?: string, share?: string, owner?: any}} meta
+ *    id?: string, share?: string, owner?: any, sharedBy?: any}} meta
  *  `thumbnail` (24-C1): a copy carries its source's, so a duplicate costs no decode.
  *  `id` (24-C2): the record is minted under a GIVEN uuid — a shared row's id is network
  *  identity, so a peer materialising the row must hold it under the same one (the
  *  `createFolder(name, parent, {id})` rule). `share`/`owner` stamp the adoption marks at
  *  write, so the record never spends a sweep looking like a local file nobody decided about. */
 async function writeItemNow(buffer, name, folderId, meta) {
-	const kind = meta.kind ?? kindOf(name) ?? 'text';
-	const blob = new Blob([buffer], meta.type ? { type: meta.type } : undefined);
+	let kind = meta.kind ?? kindOf(name) ?? 'text';
+	let type = meta.type;
+	if (claimsSvg(name, kind, type)) {
+		// 81 X2: only the sanitiser's own bytes are an SVG here (see svgKindOf); anything else is text
+		const wasSvg = kind === 'svg';
+		kind = await svgKindOf(buffer);
+		type = kind === 'svg' ? SVG_TYPE : 'text/plain';
+		if (wasSvg && kind !== 'svg') showToast(name + ' is not a cleaned SVG, so it is kept as a text file');
+	}
+	const blob = new Blob([buffer], type ? { type } : undefined);
 	// the thumbnail is DECORATIVE — never let a wedged loader/renderer block
 	// storing the bytes (a hung GLB parse used to silently swallow shared
 	// assets on the receiving peer, R-3); the card falls back to an icon
@@ -694,6 +748,9 @@ async function writeItemNow(buffer, name, folderId, meta) {
 		...(meta.imported ? { imported: true } : {}),
 		...(meta.share ? { share: meta.share } : {}),
 		...(meta.owner ? { owner: meta.owner } : {}),
+		// where the bytes came from, when that was another participant (shareDownload.js); LOCAL, and
+		// unlike `share`/`owner` nothing later clears it
+		...(meta.sharedBy ? { sharedBy: meta.sharedBy } : {}),
 		// 39 P4: a model's size (LOCAL — never published in the shared index, which carries
 		// hash/name/kind/folderId only)
 		...(facts.dims ? { dims: facts.dims } : {})
@@ -711,7 +768,7 @@ async function writeItemNow(buffer, name, folderId, meta) {
  * through `importFiles` / the duplicate resolver instead.
  * @param {ArrayBuffer} buffer @param {string} name
  * @param {string | null} folderId
- * @param {{imported?: boolean, allowDuplicate?: boolean, id?: string, share?: string, owner?: any, thumbnail?: string | null, kind?: string, type?: string}} [opts]
+ * @param {{imported?: boolean, allowDuplicate?: boolean, id?: string, share?: string, owner?: any, sharedBy?: any, thumbnail?: string | null, kind?: string, type?: string}} [opts]
  *   loose-scenes fix: stamp provenance — see `writeItem`. Absent means "this app minted
  *   it", so nothing already stored changes. `allowDuplicate` (24-C1): skip the hash dedupe
  *   and mint a SECOND record for bytes we already hold — a copy is a record, its bytes are
@@ -757,7 +814,7 @@ async function mintOnce(id, fn) {
 
 /** the body of addItemFromBytes, once any id lock is held
  * @param {ArrayBuffer} buffer @param {string} name @param {string | null} folderId
- * @param {{imported?: boolean, allowDuplicate?: boolean, id?: string, share?: string, owner?: any, thumbnail?: string | null, kind?: string, type?: string}} opts
+ * @param {{imported?: boolean, allowDuplicate?: boolean, id?: string, share?: string, owner?: any, sharedBy?: any, thumbnail?: string | null, kind?: string, type?: string}} opts
  * @param {string} wantId */
 async function addItemFromBytesNow(buffer, name, folderId, opts, wantId) {
 	if (wantId) {
@@ -779,6 +836,7 @@ async function addItemFromBytesNow(buffer, name, folderId, opts, wantId) {
 			return shelved;
 		}
 	}
+	const from = opts.sharedBy ? { sharedBy: opts.sharedBy } : {};
 	const thumb = {
 		...(opts.thumbnail !== undefined ? { thumbnail: opts.thumbnail } : {}),
 		...(opts.kind ? { kind: opts.kind } : {}),
@@ -792,9 +850,10 @@ async function addItemFromBytesNow(buffer, name, folderId, opts, wantId) {
 					...thumb,
 					...(wantId ? { id: wantId } : {}),
 					...(opts.share ? { share: opts.share } : {}),
-					...(opts.owner ? { owner: opts.owner } : {})
+					...(opts.owner ? { owner: opts.owner } : {}),
+					...from
 				})
-			: await writeItem(buffer, name, folderId, { hash, imported: !!opts.imported, ...thumb });
+			: await writeItem(buffer, name, folderId, { hash, imported: !!opts.imported, ...thumb, ...from });
 	await persistIndex();
 	return item;
 }
@@ -878,7 +937,12 @@ async function duplicateItemNow(id, opts, wantId) {
 		thumbnail: source.thumbnail ?? null,
 		...(wantId ? { id: wantId } : {}),
 		...(opts.share ? { share: opts.share } : {}),
-		...(opts.owner ? { owner: opts.owner } : {})
+		...(opts.owner ? { owner: opts.owner } : {}),
+		// a copy of somebody else's file is still their bytes; with no stamp (bytes that landed before
+		// stamps existed) it keeps an unnamed one: a row's claimed owner is never copied in as the sender
+		...(/** @type {any} */ (source).sharedBy || source.share === 'peer'
+			? { sharedBy: /** @type {any} */ (source).sharedBy ?? { id: '', name: '' } }
+			: {})
 	});
 	await persistIndex();
 	return item;
@@ -1024,8 +1088,10 @@ export async function updateItemBytes(id, text) {
 	const buffer = new TextEncoder().encode(text).buffer;
 	const hash = await sha256(buffer);
 	await idbPut(BLOB_KEY + id, new Blob([buffer], { type: 'text/plain' }));
+	// 81 X2: typed text is not the sanitiser's output, so a record that was an SVG is one no longer
+	const kindNow = itemById(id)?.kind === 'svg' ? { kind: await svgKindOf(buffer) } : {};
 	explorerItems.update((list) =>
-		list.map((item) => (item.id === id ? { ...item, hash, size: buffer.byteLength } : item))
+		list.map((item) => (item.id === id ? { ...item, hash, size: buffer.byteLength, ...kindNow } : item))
 	);
 	await persistIndex();
 }
@@ -1108,14 +1174,18 @@ export async function replaceItemBytes(id, buffer, opts = {}) {
 	const record = itemById(id);
 	if (!record) return null;
 	const hash = await sha256(buffer);
-	const blob = new Blob([buffer], opts.type ? { type: opts.type } : undefined);
+	// 81 X2: new bytes are held to the SVG rule like new records (a row a peer edited lands here)
+	const svg = claimsSvg(record.name, record.kind, opts.type);
+	const kind = svg ? await svgKindOf(buffer) : record.kind;
+	const type = svg ? (kind === 'svg' ? SVG_TYPE : 'text/plain') : opts.type;
+	const blob = new Blob([buffer], type ? { type } : undefined);
 	const thumbnail = await Promise.race([
-		thumbnailFor(blob, record.name, record.kind),
-		new Promise((resolve) => setTimeout(() => resolve(record.thumbnail ?? null), 4000))
+		thumbnailFor(blob, record.name, kind),
+		new Promise((resolve) => setTimeout(() => resolve(svg ? null : (record.thumbnail ?? null)), 4000))
 	]);
 	await idbPut(BLOB_KEY + record.id, blob);
 	const patch = (/** @type {any[]} */ list) =>
-		list.map((item) => (item.id === record.id ? { ...item, hash, size: buffer.byteLength, thumbnail } : item));
+		list.map((item) => (item.id === record.id ? { ...item, hash, size: buffer.byteLength, thumbnail, kind } : item));
 	explorerItems.update(patch);
 	hiddenItems.update(patch);
 	await persistIndex();

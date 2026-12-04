@@ -119,6 +119,11 @@
 			base: ['M3 4h18v16H3z'],
 			accent: ['M12 4v16', 'M6.5 12H9', 'M15 12h2.5', 'M7.5 10.5L6 12l1.5 1.5', 'M16.5 10.5L18 12l-1.5 1.5']
 		},
+		// a square (dim) and the same square leaning over: the top slides, the bottom stays (shear)
+		shear: {
+			base: ['M4 6h12v14H4z'],
+			accent: ['M8 6h12l-4 14H4', 'M14 3h4', 'M16.5 1.5L18 3l-1.5 1.5']
+		},
 		// the rim of a hole, and the cap closing it
 		'fill-hole': {
 			base: ['M4 7l8-4 8 4v10l-8 4-8-4z'],

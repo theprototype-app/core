@@ -1,6 +1,6 @@
 // 34 R3 (D1) — behaviours on the logic sim: the format, the authority, replicated state,
 // session-clock timers that survive the host leaving, seeded rand, the two proof ports.
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { createBehaviourSim, exampleSource } from './behaviourSim.js';
 
 const WAVES = exampleSource('waves-spawner.js');
@@ -233,12 +233,23 @@ describe('behaviours — the runtime rules', () => {
 		expect(sim.peer('b').bhv.stats.refusedWrites).toBe(1);
 	});
 	it('the loop guard stops a runaway handler without stopping the runtime', async () => {
-		const sim = createBehaviourSim({ peers: ['a'] });
-		await sim.load('loop', 'export default behaviour({ state: {x: 0}, on: { start() { while (true) { this.state.x++; } } } });');
-		sim.advance(100);
-		const live = sim.peer('a').bhv.live('loop');
-		expect(live.errors[0].message).toMatch(/loop limit/i);
-		expect(live.started).toBe(true);
+		// The sandbox also stops any entry after ENTRY_DEADLINE_MS of performance.now(); under a loaded full run the
+		// 1M guarded iterations took longer than that and the deadline won the race ("took longer than 250 ms").
+		// The engine reads the clock from its interrupt handler, so a clock that moves 0.1 ms per read measures the
+		// run in interrupt checks: the guarded loop is ~300 reads (~30 ms). A guard that never fires would still be
+		// stopped by the deadline (~2500 reads) and this fails on the message instead of hanging.
+		let now = performance.now();
+		const clock = vi.spyOn(performance, 'now').mockImplementation(() => (now += 0.1));
+		try {
+			const sim = createBehaviourSim({ peers: ['a'] });
+			await sim.load('loop', 'export default behaviour({ state: {x: 0}, on: { start() { while (true) { this.state.x++; } } } });');
+			sim.advance(100);
+			const live = sim.peer('a').bhv.live('loop');
+			expect(live.errors[0].message).toMatch(/loop limit/i);
+			expect(live.started).toBe(true);
+		} finally {
+			clock.mockRestore();
+		}
 	});
 	it('55: a handler that throws on the authority is visible on EVERY peer (the document carries it)', async () => {
 		// 41's gem test: the error lived only in the authority's instance; another peer's view said nothing

@@ -7,8 +7,10 @@
 // Counterfactual (broken by hand once, the named check went red):
 //   · flowRuntime `switcher` returning the plain index -> "the multiplexer passes item 0's input"
 const h = require('./helpers.cjs');
+const os = require('os');
+const path = require('path');
 
-const OUT = '/home/deck/.code/lanes-30/after-37/37-nodes/';
+const OUT = path.join(os.homedir(), '.code/lanes-30/after-37/37-nodes/');
 const graph = (page) =>
 	page.evaluate(() => {
 		let ns;
@@ -119,7 +121,7 @@ h.run(async () => {
 	h.check(removed === 3 && into(g, 's') === 'ix>index' && !g.edges.some((e) => e.source === 's' && e.sourceHandle === 'value'), `"object" refuses the number wires and the value->math wire (${removed} removed)`);
 	h.check(g.edges.some((e) => e.source === 's' && !e.sourceHandle && e.target === 'idx'), 'the unnamed index wire stays (it is always a number)');
 	await focusNodes(p);
-	await p.keyboard.press('Control+z');
+	await p.keyboard.press('ControlOrMeta+z');
 	await p.waitForTimeout(700);
 	g = await graph(p);
 	h.check(g.nodes.find((n) => n.id === 's').data.vtype !== 'object' && into(g, 's') === 'ix>index v1>in0 v2>in1', 'one undo restores the type and every wire');

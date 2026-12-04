@@ -138,6 +138,10 @@ h.run(async () => {
 		init: [lossShim, { base: BASE_MS, jitter: JITTER_MS, rtx: RTX_MS, seed: 6002 }]
 	});
 	await h.connect(A, B);
+	// 7d3ee257 (71 TR7): the receiver rate-limits chat per peer (Normal = burst 12, 1/s), so the 2/s numbered
+	// edit stream below loses lines at 0 % loss too. What is measured here is delivery on a lossy link, not the
+	// gate (peer-rate-limits proves that), so B uses the device setting's Off, as peer-rate-limits §5 does.
+	await B.page.evaluate(() => window.__tp.test.v1.peerRateGate.peerRateLimits.set('off'));
 
 	// the channel opened both ways (the modules `fc` + `fastchan` hello)
 	await h.eventually(

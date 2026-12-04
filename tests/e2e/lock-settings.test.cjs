@@ -24,13 +24,54 @@ const h = require('./helpers.cjs');
 const L = require('./lockHelpers.cjs');
 
 const VIEWPORT = { width: 1440, height: 900 };
-// The verify run is split in two suites so each stays well under the runner's 8-minute cap:
-// lock-settings = part A (the first five sections), lock-settings-b = part B (the rest + the
-// 390x844 pass). A record always sweeps everything.
-const PART_A = ['Interface', 'Controls', 'Input', 'Touch controls', 'Scene'];
+// The verify run is split in four suites so each stays well under the runner's 8-minute cap
+// (on the Mac the old two-part split took 676-867 s for part B, 436 s of it in Shortcuts:
+// 131 Rebind buttons at ~3 s each):
+//   lock-settings   = part A: the first five sections
+//   lock-settings-b = part B: Accessibility + the first half of Shortcuts
+//   lock-settings-c = part C: the second half of Shortcuts + Explorer
+//   lock-settings-d = part D: every other section (incl. any added later) + the 390x844 pass
+// Sections run in nav order and their effects are diffed against the profile the earlier
+// sections left: Save options' first round trip writes the whole save-settings block, and the
+// Export fixture (Optimize for writes only exportPreset) was recorded after it. So Save options
+// stays in the part that runs Export (first in part D, measured: without it Optimize for writes
+// nine more keys and goes red).
+// Shortcuts is split BY ROW: a row is in the first half when it is among the first half of the
+// recorded fixture's Shortcuts rows; every other row (incl. one added since the record) is in
+// the second. A record always sweeps everything.
+const PARTS = {
+	a: ['Interface', 'Controls', 'Input', 'Touch controls', 'Scene'],
+	b: ['Accessibility', 'Shortcuts'],
+	c: ['Shortcuts', 'Explorer']
+};
+/** sections whose rows are split between two parts: section -> [first-half part, second-half part] */
+const ROW_SPLIT = { Shortcuts: ['b', 'c'] };
 const PART = L.RECORD ? 'all' : process.env.LOCK_SETTINGS_PART || 'a';
+if (!['all', 'a', 'b', 'c', 'd'].includes(PART))
+	throw new Error(`LOCK_SETTINGS_PART=${PART}: expected a, b, c or d`);
 /** @param {string} section */
-const inPart = (section) => PART === 'all' || (PART === 'a') === PART_A.includes(section);
+const partsOf = (section) => {
+	const named = Object.entries(PARTS)
+		.filter(([, secs]) => secs.includes(section))
+		.map(([p]) => p);
+	return named.length ? named : ['d'];
+};
+/** @param {string} section */
+const inPart = (section) => PART === 'all' || partsOf(section).includes(PART);
+/** @type {Record<string, Set<string>>} the first-half row names of each row-split section */
+const FIRST_HALF = {};
+for (const section of Object.keys(ROW_SPLIT)) {
+	const rows = L.readFixture('settings')?.sections?.[section]?.rows ?? [];
+	FIRST_HALF[section] = new Set(
+		rows.slice(0, Math.ceil(rows.length / 2)).map((/** @type {any} */ r) => r.name)
+	);
+}
+/** is row `name` of `section` covered by this part @param {string} section @param {string} name */
+const rowInPart = (section, name) => {
+	if (PART === 'all' || !(section in ROW_SPLIT)) return inPart(section);
+	const [first, second] = ROW_SPLIT[/** @type {'Shortcuts'} */ (section)];
+	return PART === (FIRST_HALF[section].has(name) ? first : second);
+};
 const SETTLE = 450;
 /** buttons whose effect is reloading the page (the probes would not survive it) */
 const RELOADS = new Set(['peer-server-reload']);
@@ -330,11 +371,13 @@ async function sweep(browser, tag) {
 	};
 
 	for (const section of nav) {
+		const t0 = Date.now();
 		await openSettings(page, section);
 		await L.learnNoise(page, noisy, 300);
 		const rows = await page.evaluate(describeRows, { ROW_SEL: L.ROW_SEL, NAME_SEL: L.NAME_SEL, CONTROL_SEL: L.CONTROL_SEL, FIELD_SEL: L.FIELD_SEL });
 		const out = [];
 		for (const row of rows) {
+			if (!rowInPart(section, row.name)) continue;
 			/** @type {any[]} */
 			const controls = [];
 			for (const c of row.controls) {
@@ -459,7 +502,9 @@ async function sweep(browser, tag) {
 			out.push({ name: row.name, controls });
 		}
 		sections[section] = { rows: out };
-		console.log(`[${tag}] ${section}: ${out.length} rows`);
+		console.log(
+			`[${tag}] ${section}: ${out.length} rows (${Math.round((Date.now() - t0) / 1000)} s)`
+		);
 	}
 	await P.ctx.close();
 	return { sections, noisy: [...noisy].sort() };
@@ -616,7 +661,17 @@ h.run(async () => {
 	const allNames = new Map();
 	for (const [section, s] of Object.entries(now.sections)) for (const r of s.rows) allNames.set(r.name, section);
 	let missing = 0;
-	for (const [section, rows] of Object.entries(inventory).filter(([sec]) => inPart(sec))) {
+	/** the inventory rows this part covers */
+	const invRows = Object.entries(inventory)
+		.filter(([sec]) => inPart(sec))
+		.map(
+			([sec, rows]) =>
+				/** @type {[string, any[]]} */ ([
+					sec,
+					rows.filter((/** @type {any} */ r) => rowInPart(sec, r.name))
+				])
+		);
+	for (const [section, rows] of invRows) {
 		for (const row of rows) {
 			if (where.has(section + '\u0000' + row.name)) continue;
 			if (allNames.has(row.name)) {
@@ -627,10 +682,10 @@ h.run(async () => {
 			h.check(false, `settings row "${row.name}" (${section}) still exists`);
 		}
 	}
-	h.check(missing === 0, `all ${Object.entries(inventory).filter(([sec]) => inPart(sec)).flatMap(([, r]) => r).length} inventory rows of this part are present`);
+	h.check(missing === 0, `all ${invRows.flatMap(([, r]) => r).length} inventory rows of this part are present`);
 
 	// 1b. the phone layout keeps every row and every control default
-	if (fixture.mobile && PART !== 'a') {
+	if (fixture.mobile && PART === 'd') {
 		const phone = await presence(browser);
 		for (const [section, rows] of Object.entries(fixture.mobile)) {
 			for (const row of rows) {
@@ -650,6 +705,7 @@ h.run(async () => {
 	// here while a lost storage write, a new default or a missing side effect fails.
 	for (const [section, s] of Object.entries(fixture.sections).filter(([sec]) => inPart(sec))) {
 		for (const row of s.rows) {
+			if (!rowInPart(section, row.name)) continue;
 			const nowSection = where.has(section + '\u0000' + row.name) ? section : allNames.get(row.name);
 			const live = nowSection ? now.sections[nowSection].rows.find((/** @type {any} */ r) => r.name === row.name) : null;
 			if (!live) continue; // reported above

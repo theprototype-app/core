@@ -266,7 +266,7 @@ h.run(async () => {
 		h.check(!there.refused && there.out?.Crate === '2x1x1' && there.out?.Baked === '1.2x0.8x0.6' && there.out?.['Baked twin'] === '1.2x0.8x0.6' && there.out?.Plain === '1x1x1',
 			'3b. the newest release opens the file: every object, each the right size (rounded box and repeats as plain boxes): ' + short(there));
 		await ctx.close();
-	} else console.log('   (3b skipped: set OLD_URL to the newest release)');
+	} else h.sectionNotRun('3b the previous release opens this file', 'compat', 'OLD_URL is not set');
 
 	// remove the local-only twin (B never had it)
 	await A.page.evaluate((u) => {
@@ -276,11 +276,13 @@ h.run(async () => {
 		o?.parent?.remove(o);
 	}, twin);
 
-	// ---- 4. an old scene loads unchanged
-	if (process.env.OLD_SCENE && fs.existsSync(process.env.OLD_SCENE)) {
+	// ---- 4. an old scene loads unchanged (OLD_SCENE, else the battery snapshot's official castle-courtyard)
+	const OLD_SCENE = process.env.OLD_SCENE || (process.env.SCENES_DIR ? process.env.SCENES_DIR + '/templates/castle-courtyard/scene.tpscene' : '');
+	if (!OLD_SCENE || !fs.existsSync(OLD_SCENE)) h.fixtureMissing(`4: an official .tpscene (OLD_SCENE, or SCENES_DIR/templates/castle-courtyard; tried '${OLD_SCENE}')`);
+	{
 		console.log('\n=== 4. an old scene ===');
 		const { unzipSync, strFromU8 } = await import('fflate');
-		const raw = fs.readFileSync(process.env.OLD_SCENE);
+		const raw = fs.readFileSync(OLD_SCENE);
 		const orig = JSON.parse(strFromU8(unzipSync(new Uint8Array(raw))['session.json']));
 		const want = { objects: orig.objects.length, floats: orig.objects.flatMap((e) => e.geometries ?? []).reduce((n, g) => n + (g.data?.attributes?.position?.array?.length ?? 0), 0) };
 		const got = await A.page.evaluate(async (b) => {
@@ -293,8 +295,8 @@ h.run(async () => {
 				minor: payload.formatMinor ?? 0
 			};
 		}, raw.toString('base64'));
-		h.check(got.objects === want.objects && got.floats === want.floats && !got.shared, '4. an old scene (' + process.env.OLD_SCENE.split('/').slice(-2).join('/') + ', minor ' + got.minor + ') reads back unchanged: ' + short(got) + ' vs ' + short(want));
-	} else console.log('   (4 skipped: set OLD_SCENE to an official .tpscene)');
+		h.check(got.objects === want.objects && got.floats === want.floats && !got.shared, '4. an old scene (' + OLD_SCENE.split('/').slice(-2).join('/') + ', minor ' + got.minor + ') reads back unchanged: ' + short(got) + ' vs ' + short(want));
+	}
 
 	// ---- 5. Set Shader Uniform: colour + vector
 	console.log('\n=== 5. Set Shader Uniform ===');

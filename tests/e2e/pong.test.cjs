@@ -51,6 +51,9 @@ h.run(async () => {
 	await h.eventually(() => groupData(B.page, 'pong-module'), (d) => d !== null, 'pong replicated to B');
 
 	const paddlePixel = await h.projectPoint(B.page, await objectPos(B.page, 'pong-paddle-right'));
+	// 4b1e7edb (30 P1): an SDK click handler that names no modes runs in Interact and Play, not Edit
+	// (registries.js DEFAULT_CLICK_MODES); pong's claim handler names none, so B claims in Interact
+	await B.page.evaluate(() => window.__tp.test.v1.objectActions.setEditorMode('interact'));
 	await B.page.mouse.click(paddlePixel.x, paddlePixel.y);
 	await h.eventually(
 		() => groupData(A.page, 'pong-module'),

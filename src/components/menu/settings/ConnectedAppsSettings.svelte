@@ -16,7 +16,8 @@
 	import SettingRow from '../../ui/SettingRow.svelte';
 	import Button from '../../ui/Button.svelte';
 	import { connectorProvider } from '$lib/cloudHooks';
-	import { connectorState, connectorLine, connectClaude, disconnectClaude } from '$lib/connector/connectorStore';
+	import Toggle from '../../ui/Toggle.svelte';
+	import { connectorState, connectorLine, connectClaude, disconnectClaude, awayWords, onRest } from '$lib/connector/connectorStore';
 	import { showConfirm } from '$lib/confirmDialog';
 	import { showToast } from '../../../stores/appStore';
 
@@ -29,6 +30,7 @@
 
 	const s = $derived($connectorState);
 	const live = $derived(s.phase === 'connected' || s.phase === 'reconnecting' || s.phase === 'pairing' || s.phase === 'connecting');
+	const away = $derived(!!awayWords(s));
 
 	async function load() {
 		const p = /** @type {any} */ ($connectorProvider);
@@ -112,17 +114,25 @@
 {#if $connectorProvider}
 	<div class="contents" data-keywords={keywords.join(' ')} id="connected-apps-settings">
 		<Section variant="card" label="This tab" badge="This device">
-			<SettingRow id="row-connector-tab" label="Claude connector" keywords="claude chatgpt connector tab voice ai apps">
+			<!-- S2 (claude:9 read): the AI window's switch words. The switch is a Settings control: never in ui_tree (Settings
+			     is refused whole, and connected-apps-* by id) -->
+			<SettingRow id="row-connector-tab" label="AI building" keywords="connect ai claude chatgpt gemini cursor vs code connector tab voice ai apps switch on off">
 				{#snippet desc()}
-					{live
-						? connectorLine(s)
-						: 'Press Connect Claude to let claude.ai — chat or voice — or another AI app you added build in this tab, with your access. Keep the tab open while it works.'}
+					<span id="connected-apps-status">
+						{s.phase === 'connected'
+							? 'On in this tab · ' + onRest(s)
+							: live
+								? connectorLine(s)
+								: away
+									? awayWords(s)
+									: 'Let an AI app you already use build in this tab. Your account, no API key.'}
+					</span>
 				{/snippet}
-				{#if live}
-					<Button id="connected-apps-disconnect" variant="outline" size="sm" icon="unlink" onclick={disconnectClaude}>Disconnect</Button>
-				{:else}
-					<Button id="connected-apps-connect" variant="secondary" size="sm" icon="link" onclick={connectClaude}>Connect Claude</Button>
+				{#if away && !live}
+					<Button id="connected-apps-use-tab" variant="secondary" size="sm" onclick={() => connectClaude(true)}>Use this tab</Button>
 				{/if}
+				<span class="ca-sw" aria-hidden="true">{live ? 'On' : 'Off'}</span>
+				<Toggle id="connected-apps-switch" checked={live} label="AI building" describedby="connected-apps-status" title={live ? 'AI building: on' : 'AI building: off'} onchange={() => (live ? disconnectClaude() : connectClaude())} />
 			</SettingRow>
 		</Section>
 		<Section variant="card" label="Connected apps" badge="Your account">
@@ -136,7 +146,7 @@
 				<SettingRow
 					id="row-connected-apps-none"
 					label="No connected apps"
-					description="Add theprototype as a connector in claude.ai (Settings ▸ Connectors), ChatGPT or another AI app, sign in, and it appears here."
+					description="Add theprototype in Claude, ChatGPT or another AI app, approve it, and it appears here."
 				/>
 			{:else}
 				{#each apps as app (app.id)}
@@ -154,3 +164,11 @@
 		</Section>
 	</div>
 {/if}
+
+<style>
+	.ca-sw {
+		font-size: var(--fs-section);
+		font-weight: 600;
+		color: var(--text-muted);
+	}
+</style>

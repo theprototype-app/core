@@ -13,8 +13,9 @@ const h = require('./helpers.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 const { contrastRows } = require('./contrast.cjs');
+const os = require('os');
 
-const OUT = process.env.EVIDENCE_DIR || '/home/deck/.code/lanes-30/after-53/53-contrast';
+const OUT = process.env.EVIDENCE_DIR || path.join(os.homedir(), '.code/lanes-30/after-53/53-contrast');
 const BEFORE = !!process.env.BEFORE;
 const reds = [];
 const check = (ok, label) => {

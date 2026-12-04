@@ -2,7 +2,7 @@
 // "Export: a 2D scene and a scene with vector + extruded shapes export and run (built-app suites)").
 //
 // Against a BUILT app (the exporter reads build/export-manifest.json; a dev server has none, so the
-// suite SKIPs there). Each scene is exported through the builder API (static preset), checked by
+// suite is RED there: FIXTURE MISSING, rc 2). Each scene is exported through the builder API (static preset), checked by
 // scripts/check-export.cjs, unzipped and served from a SECOND origin in a sandboxed iframe on a host
 // page (the export-zip §3 / text-export §3 set-up), in a browser that can resolve no other host,
 // every other request aborted and recorded.
@@ -294,9 +294,7 @@ h.run(async () => {
 	const A = await h.setupPage(browser, 'A', { context: { viewport: { width: 1280, height: 720 } } });
 	const manifest = await A.page.evaluate(() => fetch('export-manifest.json', { cache: 'no-cache' }).then((r) => (r.ok ? r.json() : null), () => null));
 	if (!manifest) {
-		console.log('SKIP: no build/export-manifest.json — run against `npm run build` served by scripts/serve-build.cjs');
-		await browser.close();
-		return;
+		h.fixtureMissing('build/export-manifest.json — run against `npm run build` served by scripts/serve-build.cjs');
 	}
 	// what an export copies (exportBuilder.runtimeFiles, 63 PG1): minus the entry pages, and on a build with the slim
 	// play entry minus the files only the editor / kit page reach (`editorOnly`) — 64-int-rel, on v1.83.0

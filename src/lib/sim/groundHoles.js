@@ -127,3 +127,23 @@ export function groundSlabs(height, holes) {
 export function holesKey(holes) {
 	return holes.map((h) => [h.minX, h.maxX, h.minZ, h.maxZ, h.floorY].map((n) => (n == null ? 'n' : n.toFixed(3))).join(',')).join(';');
 }
+
+// mac-ground-slab-fix: THE WALKER'S FLOOR CLAMP READS THE LIVE HOLES HERE. physics.js cuts the ground with
+// waterHoles(...) and records the list it cut with; the walker asks onGroundSlab() whether (x, z) has the slab
+// under it. One holes source: whoever builds the ground (the stepping world or a guest's query world) sets it.
+/** @type {GroundHole[]} */
+let liveHoles = [];
+/** @param {GroundHole[] | null | undefined} holes the holes the live ground was just cut with ([] = whole or off) */
+export function setLiveGroundHoles(holes) {
+	liveHoles = holes ?? [];
+}
+/** @returns {GroundHole[]} */
+export function liveGroundHoles() {
+	return liveHoles;
+}
+/** is (x, z) over the solid ground square (inside GROUND_HALF, over no hole)?
+ * @param {number} x @param {number} z @param {GroundHole[]} [holes] */
+export function onGroundSlab(x, z, holes = liveHoles) {
+	if (!(Math.abs(x) < GROUND_HALF && Math.abs(z) < GROUND_HALF)) return false;
+	return !holes.some((h) => x > h.minX && x < h.maxX && z > h.minZ && z < h.maxZ);
+}

@@ -328,7 +328,7 @@ h.run(async () => {
 	h.check(landed.armCleared, 'the arm store was CONSUMED — a stale request cannot re-open this next mount');
 
 	// it really is the save path, not just an input: type and commit
-	await A.page.keyboard.press('Control+a');
+	await A.page.keyboard.press('ControlOrMeta+a');
 	await A.page.keyboard.type('Bootstrapped');
 	await A.page.keyboard.press('Enter');
 	await h.eventually(

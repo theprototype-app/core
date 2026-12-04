@@ -21,7 +21,7 @@ h.run(async () => {
 	await page.evaluate(() => window.__tp.test.v1.aiAssistantHidden.set(''));
 	const relay = await fakeRelay(page);
 	await installProvider(page);
-	await page.locator('#connect-claude-button').click();
+	await page.locator('#connect-claude-switch').click();
 	await h.eventually(() => connectorPhase(A), (p) => p === 'connected', 'connected', 15000);
 	let seq = 0;
 	const call = async (tool, args = {}, timeout = 60000) => {
@@ -144,6 +144,17 @@ h.run(async () => {
 	h.check(here?.result?.playing === true && here.result.here === true, `Play here starts under the same grant (${short(here)})`);
 	const stop2 = await call('play_mode', { do: 'stop' });
 	h.check(stop2?.result?.viewBack === true && JSON.stringify(await view()) === JSON.stringify(viewBefore), `after Play here the view is back too (${short(stop2)})`);
+	// play-start-choice: the AI may pass where THIS run starts (FREE, per run); it never writes the person's preference
+	const prefOf = () => page.evaluate(() => { let v; window.__tp.test.v1.playStart.playStartFrom.subscribe((x) => (v = x))(); return v; });
+	const prefBefore = await prefOf();
+	const look = await call('play_mode', { do: 'start', from: 'look' });
+	h.check(look?.result?.playing === true && look.result.from === 'look', `from: "look" starts this run where the view looks (${short(look)})`);
+	h.check((await prefOf()) === prefBefore, `the person's own "Play starts from" is untouched (${prefBefore})`);
+	// stopped by hand: the tool's own stop would be a 6th start/stop this minute (PLAY_PER_MINUTE) and pace the rows below
+	await h.leavePlay(A);
+	h.check((await locked(A)) !== true, 'the from: "look" round is left by hand');
+	const badFrom = await call('play_mode', { do: 'start', from: 'roof' });
+	h.check(/"start", "here", "look"|"start", "here" or "look"/.test(err(badFrom)) && (await locked(A)) !== true, `an unknown from is refused (${short(badFrom)})`);
 	await page.evaluate(() => window.__tp.test.v1.showGrants.revokeGrant('play', 'Claude'));
 	const again = await call('play_mode', { do: 'start' });
 	h.check(again?.result?.needsConfirm === true, 'after Revoke it asks again');

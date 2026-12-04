@@ -26,17 +26,46 @@ beforeEach(async () => {
 });
 
 describe('107b R1: set_quality low / hold / full', () => {
-	it('every level asks on the person\'s own screen first (Allow / Keep), nothing changes before', async () => {
+	// 110 (110-settings-ask): before, every level put its own Allow / Keep card up on every call. Now quality is one of
+	// this device's preferences: each level asks THE ONE preferences question (Always / This time / No) until the person
+	// has answered it for this app, and nothing changes before.
+	it('every level asks the one preferences question on the person\'s own screen first, nothing changes before', async () => {
 		for (const level of ['low', 'hold', 'full']) {
 			toastStore.set([]);
 			const r = await lookTool('set_quality', { level }, { by: 'Claude' });
 			expect(r.needsConfirm, level).toBe(true);
-			const card = get(toastStore).find((t) => /^Claude wants /.test(textOf(t)));
-			expect(card?.actions.map((a) => a.label)).toEqual(['Allow', 'Keep']);
+			const card = get(toastStore).find((t) => /^Let Claude change this device's preferences /.test(textOf(t)));
+			expect(card?.actions.map((a) => a.label)).toEqual(['Always', 'This time', 'No']);
 		}
 		expect(get(q.qualityPreset)).toBe('auto');
 		expect(get(q.qualityState).pinned).toBe(false);
 		expect(q.keepingFullQuality()).toBe(false);
+	});
+
+	it('110: one answer covers the app (the next level asks nothing); another app is asked again; a No stays a No', async () => {
+		toastStore.set([]);
+		const by = { by: 'Gemini' };
+		const asked = await lookTool('set_quality', { level: 'low' }, by);
+		expect(asked.needsConfirm).toBe(true);
+		get(toastStore).find((t) => /^Let Gemini change /.test(textOf(t))).actions.find((a) => a.label === 'This time').action();
+		const done = await lookTool('set_quality', { confirmId: asked.confirmId, wait: 1 }, by);
+		expect(done.updated).toEqual([{ quality: 'low', ok: true }]);
+		expect(get(q.qualityPreset)).toBe('low');
+		toastStore.set([]);
+		const next = await lookTool('set_quality', { level: 'medium' }, by);
+		expect(next.needsConfirm).toBeUndefined();
+		expect(get(q.qualityPreset)).toBe('medium');
+		expect(get(toastStore).some((t) => /^Let Gemini change /.test(textOf(t)))).toBe(false);
+		// another app holds no answer
+		const other = await lookTool('set_quality', { level: 'low' }, { by: 'Mistral' });
+		expect(other.needsConfirm).toBe(true);
+		expect(get(q.qualityPreset)).toBe('medium');
+		get(toastStore).find((t) => /^Let Mistral change /.test(textOf(t))).actions.find((a) => a.label === 'No').action();
+		const no = await lookTool('set_quality', { confirmId: other.confirmId, wait: 1 }, { by: 'Mistral' });
+		expect(no.cancelled).toBe(true);
+		const again = await lookTool('set_quality', { level: 'low' }, { by: 'Mistral' });
+		expect(again).toMatchObject({ refused: true, denied: true });
+		expect(get(q.qualityPreset)).toBe('medium');
 	});
 
 	it('low sets the preset; restore puts it back', async () => {

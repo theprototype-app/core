@@ -217,3 +217,10 @@ export function grantsList(kinds, always, session) {
 	}
 	return out;
 }
+
+/**
+ * 110-mesh-words: what other tool modules hand to ui_state. `editing` = the mesh open in Edit Mesh and the person's own
+ * pick as data (geometryTools registers `meshEditingView` when it loads; it is always loaded before a tool runs).
+ * @type {{editing: (() => Promise<any>) | null}}
+ */
+export const uiStateViews = { editing: null };

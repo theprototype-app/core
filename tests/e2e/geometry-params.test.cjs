@@ -78,6 +78,13 @@ h.run(async () => {
 		'late joiner got the editable params',
 		15000
 	);
+	// 80a K3: A created the sphere and still has it selected, so under the default "Lock while
+	// selected" A HOLDS it and refuses a peer's edit (lockreject + heal, lock-gate §2). A late
+	// joiner edits the sphere once A lets go of it, which is the claim this block is about.
+	const holder = (P) => P.page.evaluate((u) => window.__tp.test.v1.lockHeld.holderNow(u) ?? null, uuid);
+	await h.eventually(() => holder(C), (v) => v === A.id, 'premise: the late joiner learns that A holds the sphere');
+	await A.page.evaluate(() => window.__tp.test.v1.objectActions.deselectObject());
+	await h.eventually(() => holder(C), (v) => v === null, 'A lets go: the late joiner sees the sphere free');
 	await C.page.evaluate(
 		(uuid) => window.__tp.test.v1.geometryEdit.applyGeometry(uuid, { radius: 0.5 }),
 		uuid

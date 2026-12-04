@@ -1,4 +1,5 @@
 <script>
+	import { keyText } from '$lib/keyLabel.js'; // mac-shortcut-labels: Cmd / Option on a Mac
 	// 39 P1/P2 — what a drag-to-place shows beside the pointer: the item's name, and over the
 	// viewport its W × D × H (or "size unknown") with its triangles / download size, the turn,
 	// and the keys. Presentation only; the gesture and the 3D ghost are $lib/placeDrag.js.
@@ -44,7 +45,7 @@
 				{#if s.rotation}{s.rotation}° · {/if}{s.alt
 					? 'At the camera focus'
 					: s.pointerType === 'mouse'
-						? 'R / wheel turn · Shift free · Alt focus · Esc cancel'
+						? keyText('R / wheel turn · Shift free · Alt focus · Esc cancel')
 						: 'Lift to place · back to the Explorer to cancel'}
 			</span>
 		{:else if s.over === 'explorer'}

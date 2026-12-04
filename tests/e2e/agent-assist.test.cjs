@@ -184,7 +184,7 @@ h.run(async () => {
 		// name first, which section 4's 'this machine' row already covers; a run on a public name (theprototype.app:<port>) does
 		const publicName = !/^(localhost|127\.|\[?::1\]?$)/.test(new URL(BASE).hostname);
 		const reachable = publicName && (await A.page.evaluate((u) => fetch(u, { mode: 'no-cors' }).then(() => true, () => false), blockedUrl));
-		if (!publicName) console.log('   (no CORS row skipped: served from ' + new URL(BASE).hostname + ', a private name)');
+		if (!publicName) h.sectionNotRun('the no-CORS row', 'deck-local', 'served from ' + new URL(BASE).hostname + ', a private name: a Deck-local slot serves the public name');
 		await A.page.route('https://html.example.test/**', (route) => route.fulfill({ status: 200, headers: { 'access-control-allow-origin': '*', 'content-type': 'image/png' }, body: '<!doctype html><html>log in</html>' }));
 		const exec = (tool, args) => A.page.evaluate(([t, a]) => window.__tp.test.v1.aiTools.executeAiTool(t, a), [tool, args]);
 		const fromUrl = await exec('add_image', { url: 'https://images.example.test/swatch.jpg?token=SECRET', name: 'fetched', licence: 'CC0' });
@@ -210,7 +210,7 @@ h.run(async () => {
 		}
 
 		noCors.close();
-		if (!reachable) console.log('NOTE the no-CORS row did not run: the browser cannot reach this machine on a free port (remote slot)');
+		if (publicName && !reachable) h.sectionNotRun('the no-CORS row', 'deck-local', 'the browser cannot reach this machine on a free port (a remote / pc slot)');
 
 		console.log('\n=== 5. undo_last ===');
 		const a = await make('UndoMe', [6, 0.5, 0]);
@@ -276,7 +276,7 @@ h.run(async () => {
 			return false;
 		}
 	});
-	if (!devModules) console.log('SKIP 6: a built app serves no /src modules (dev-server section)');
+	if (!devModules) h.sectionNotRun('6 the /src module rows', 'dev', 'a built app serves no /src modules');
 	const tabResult = !devModules ? null : await tab.page.evaluate(async () => {
 		const { createConnectorAgent } = await import('/src/lib/agent/tpAgent.js');
 		const { startAgentRecorder } = await import('/src/lib/agentLogRecorder.js');

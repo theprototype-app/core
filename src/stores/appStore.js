@@ -4,6 +4,8 @@ import { notifyOn } from '../lib/notifyPrefs';
 import { mentionsIn, mergeChat } from '../lib/chatTokens'; // 37 R15 (a zero-import leaf)
 import { migrateChatKeys } from '../lib/chat/chatKeys.js'; // uir-chat (a zero-import leaf)
 import { queuePlayNotice, dropPlayNotice, apiSource, apiSourceLine } from '../lib/play/playNotices.js'; // mac-play-notices (a svelte/store leaf)
+import { apiOfferKind } from '../lib/agent/offerKinds.js'; // a zero-import leaf
+import { keyText } from '../lib/keyLabel.js'; // mac-shortcut-labels (a zero-import leaf): "Ctrl+Z" reads "Cmd+Z" on a Mac
 
 /** @type {import('svelte/store').Writable<any>} */
 export const settingsOpen = writable(null);
@@ -844,15 +846,24 @@ export function pushNotification(text, kind = 'info', source) {
  * @type {import('svelte/store').Writable<Record<string, {label: string, action: () => void}[]>>} */
 export const notificationActions = writable({});
 
+/** A toast row's `offer`: the explicit kind an agent page may answer (lib/agent/offerKinds.js). A toast with no
+ * kind is a question for a person. @param {any} row @param {any} opts @returns {any} the row */
+const withOffer = (row, opts) => {
+  if (row && typeof row === 'object' && typeof opts?.offer === 'string' && opts.offer) row.offer = opts.offer;
+  return row;
+};
+
 /**
  * F-5: a decision toast whose buttons ALSO live on its notification-history entry, so a
  * notice missed while the toast was up can still be acted on from the bell. Pressing a
  * button in either place answers both (the history entry loses its buttons).
  * @param {string} message @param {{label: string, action: () => void}[]} actions
- * @param {{play?: boolean | string}=} [opts] mac-play-notices: `play` = also a Play notice (see showToast)
+ * @param {{play?: boolean | string, offer?: string}=} [opts] mac-play-notices: `play` = also a Play notice (see showToast);
+ *   `offer` = the explicit kind an agent page may answer (see withOffer)
  * @returns {string} the history entry id
  */
 export function showLastingToast(message, actions, opts) {
+  message = keyText(message);
   /** @type {string} */
   let id = '';
   const answer = () => notificationActions.update((m) => {
@@ -864,7 +875,7 @@ export function showLastingToast(message, actions, opts) {
   const wrapped = actions.map((a) => ({ ...a, action: () => { answer(); a.action(); } }));
   /** @type {any} */
   const source = /** @type {any} */ (opts)?.[API_SOURCE];
-  const row = source ? { text: message, actions: wrapped, source } : { text: message, actions: wrapped };
+  const row = withOffer(source ? { text: message, actions: wrapped, source } : { text: message, actions: wrapped }, opts);
   toastStore.update((toast) => capPerSource([...toast, row], source));
   // mac-play-notices: a line a player must see is also queued for Play (the toast lives in #editor-chrome)
   if (opts?.play) queuePlayNotice({ key: 'lasting:' + message, text: message, actions: wrapped, row, ...playFrom(opts) });
@@ -883,9 +894,11 @@ export function showLastingToast(message, actions, opts) {
  * an error that stopped the game, a question that blocks play): it is ALSO queued for the Play notice surface
  * (lib/play/playNotices), since every toast lives in #editor-chrome, which Play hides. The toast and the
  * history are unchanged. Editor hints, offers and update notes never pass it.
- * @param {{keep?: boolean, play?: boolean | string}=} opts
+ * `opts.offer` = the explicit kind an agent page may answer (lib/agent/offerKinds.js); absent = a question for a person.
+ * @param {{keep?: boolean, play?: boolean | string, offer?: string}=} opts
  */
 export function showToast(message, actions, opts) {
+  message = keyText(message);
   if (actions?.length && opts?.keep) {
     showLastingToast(message, actions, opts);
     return;
@@ -893,7 +906,7 @@ export function showToast(message, actions, opts) {
   // mac-play-notices-3: a module's / plugin's / scene script's toast is a row that carries its source (apiToast)
   /** @type {any} */
   const source = /** @type {any} */ (opts)?.[API_SOURCE];
-  const row = source ? { text: message, actions: actions ?? [], source } : actions ? { text: message, actions } : message;
+  const row = source ? withOffer({ text: message, actions: actions ?? [], source }, opts) : actions ? withOffer({ text: message, actions }, opts) : message;
   toastStore.update((toast) => {
     // U-3: collapse duplicate plain-string toasts so a repeated message can't
     // spam the stack (action toasts are always distinct, never deduped)
@@ -922,11 +935,13 @@ const readSource = (source) => apiSource(typeof source === 'function' ? source()
  * - Play (`play` set): an API notice (lib/play/playNotices) — the source line, plain, at most one plain button,
  *   behind every app notice, capped.
  * @param {ApiSource | (() => ApiSource)} source
- * @returns {(message: string, actions?: {label: string, action: () => void}[], opts?: {keep?: boolean, play?: boolean | string}) => void}
+ * - `offer`: kept only from the plugin and only for a kind the table gives it (apiOfferKind); a module's or a script's is dropped.
+ * @returns {(message: string, actions?: {label: string, action: () => void}[], opts?: {keep?: boolean, play?: boolean | string, offer?: string}) => void}
  */
 export function apiToast(source) {
   return (message, actions, opts) => {
-    showToast(message, actions, /** @type {any} */ ({ keep: !!opts?.keep, play: !!opts?.play, [API_SOURCE]: readSource(source) }));
+    const src = readSource(source);
+    showToast(message, actions, /** @type {any} */ ({ keep: !!opts?.keep, play: !!opts?.play, offer: apiOfferKind(src, opts?.offer), [API_SOURCE]: src }));
   };
 }
 
@@ -967,10 +982,11 @@ export function apiToastLine(source) {
  * times in a row about one subject: the auto-quality notice used to stack a second "Lowered …"
  * card a few seconds after the first. Every call still lands in the notification history.
  * @param {string} id @param {string} message @param {{label: string, action: () => void}[]=} actions
- * @param {{play?: boolean | string}=} opts mac-play-notices: `play` = also a Play notice (see showToast)
+ * @param {{play?: boolean | string, offer?: string}=} opts mac-play-notices: `play` = also a Play notice (see showToast); `offer` see showToast
  */
 export function showToastById(id, message, actions, opts) {
-  const row = { id, text: message, actions: actions ?? [] };
+  message = keyText(message);
+  const row = withOffer({ id, text: message, actions: actions ?? [] }, opts);
   if (opts?.play) queuePlayNotice({ key: id, text: message, actions: actions ?? [], row, icon: playIcon(opts) });
   toastStore.update((list) => {
     const at = list.findIndex((entry) => entry && typeof entry === 'object' && entry.id === id);
@@ -1002,10 +1018,10 @@ export function clearToast(toast) {
  * @param {boolean=} noClose 15-P2: a genuine FORK renders no ✕ at all — a
  *   dismiss that silently picks one branch is the auto-decide trap in
  *   miniature; the user must click one of the actions (share-or-stash)
- * @param {{play?: boolean | string}=} opts mac-play-notices: `play` = mirrored into Play while the card is up
+ * @param {{play?: boolean | string, offer?: string}=} opts mac-play-notices: `play` = mirrored into Play while the card is up; `offer` see showToast
  */
 export function showInfoToast(id, text, actions, onDismiss, noClose, opts) {
-  const row = { id, text, actions: actions ?? [], kind: 'info', sticky: true, onDismiss, noClose: !!noClose };
+  const row = withOffer({ id, text, actions: actions ?? [], kind: 'info', sticky: true, onDismiss, noClose: !!noClose }, opts);
   // mac-play-notices: a sticky that a player must see mirrors into Play for as long as the card is up
   if (opts?.play) queuePlayNotice({ key: id, text, actions: actions ?? [], sticky: true, noClose: !!noClose, onDismiss, row, icon: playIcon(opts) });
   toastStore.update((list) => {
@@ -1025,6 +1041,76 @@ export function showInfoToast(id, text, actions, onDismiss, noClose, opts) {
 export function dismissToastById(id) {
   dropPlayNotice(id); // mac-play-notices: its Play half goes with it (a no-op when it has none)
   toastStore.update((list) => list.filter((entry) => !(entry && entry.id === id)));
+}
+
+// decision-toasts-sweep: A DECISION SOMEBODY ELSE WAITS ON (another device, an agent, the connector). A plain action
+// toast closes itself after 15 s (Toasts.svelte autoDismiss), which left the waiting side with nobody able to answer
+// (#768-3, the session proposal). An ask is one STICKY card per ask id (a second ask under the same id replaces it in
+// place) whose buttons also stay on its notification-history entry; only the answer (a press in either place) or the
+// asking side's withdrawal (withdrawAskToast) takes it away. The row carries `ask: true`: it is never an agent offer
+// (agents do not answer it; tpAgent passes it on as a notice). tests/unit/decisionToasts.test.js keeps every ask on it.
+/** @type {Map<string, string>} ask id -> its notification-history entry id */
+const askEntries = new Map();
+/** @param {string} id */
+function dropAskButtons(id) {
+  const entry = askEntries.get(id);
+  if (!entry) return;
+  askEntries.delete(id);
+  notificationActions.update((m) => {
+    if (!(entry in m)) return m;
+    const next = { ...m };
+    delete next[entry];
+    return next;
+  });
+}
+/**
+ * @param {string} id the ask's own id (one card per ask)
+ * @param {string} text @param {{label: string, action: () => void}[]} actions
+ * @param {(() => void)=} onDismiss the card's close (also runs on a press); the history buttons stay after a bare close
+ * @param {{play?: boolean | string}=} opts mac-play-notices: `play` = mirrored into Play while the card is up (never an offer: an ask is a person's)
+ */
+export function showAskToast(id, text, actions, onDismiss, opts) {
+  dropAskButtons(id);
+  const wrapped = actions.map((a) => ({
+    ...a,
+    action: () => {
+      dropAskButtons(id);
+      dismissToastById(id);
+      a.action();
+    }
+  }));
+  // ONE write, with the `ask` mark already on the row: tpAgent's toast subscriber turns an action card into an agent
+  // offer on the first write it sees, and an ask is the person's to answer, never an agent's (claude:9)
+  const row = { id, text, actions: wrapped, kind: 'info', sticky: true, ask: true, onDismiss, noClose: false };
+  if (opts?.play) queuePlayNotice({ key: id, text, actions: wrapped, sticky: true, noClose: false, onDismiss, row, icon: playIcon(opts) });
+  toastStore.update((list) => {
+    const at = list.findIndex((e) => e && e.id === id);
+    if (at === -1) return [...list, row];
+    const next = [...list];
+    next[at] = row;
+    return next;
+  });
+  const entry = pushNotification(text, 'action');
+  if (entry) {
+    askEntries.set(id, entry);
+    notificationActions.update((m) => ({ ...m, [entry]: wrapped }));
+  }
+}
+/** The asking side withdrew the ask (it stopped, left, expired, or the subject is gone): the card and its history
+ * buttons go, and `notice` (when given) says why as an ordinary toast. @param {string} id @param {string=} notice */
+export function withdrawAskToast(id, notice) {
+  dropAskButtons(id);
+  dismissToastById(id);
+  if (notice) showToast(notice);
+}
+/** May an agent page answer this toast row as an offer (tpAgent's pending_offers / accept_offer)? A sticky ask never:
+ * it is the person's (claude:9). @param {any} entry a toastStore row */
+export function agentMayAnswer(entry) {
+  return !(entry && typeof entry === 'object' && entry.ask === true);
+}
+/** is the ask `id` still on screen @param {string} id */
+export function askToastOpen(id) {
+  return get(toastStore).some((entry) => entry && typeof entry === 'object' && entry.id === id);
 }
 
 /** 26-B: the uuids of an inbound object batch still outstanding. Typed, because it is

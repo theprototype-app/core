@@ -42,7 +42,7 @@
   import Menu from './components/Menu.svelte'
   // 53 A3: the skip link, Esc out of the viewport, F6 between regions
   import KeyboardNav from './components/KeyboardNav.svelte'
-  import ConfirmModal from './components/menu/ConfirmModal.svelte'
+  import ConfirmModal from './components/menu/ConfirmModalLazy.svelte' // boot-diet-190: loaded on the first confirm
   // loose-scenes fix (bug 2a): importing something you already have. Importing this
   // module is ALSO what registers explorer.js's duplicate-resolver seam, which is why
   // the whole feature turns on here rather than inside the leaf.
@@ -86,7 +86,7 @@
   import PlayNotices from './components/play/PlayNotices.svelte' // mac-play-notices (was mac-play-stop-walls' WorldHeldNotice)
   import PlayBanner from './components/play/PlayBanner.svelte'
   import MomentHost from './components/moment/MomentHost.svelte' // 95 SM1/SM2: Share a moment (buffer + preview load lazily)
-  import CommandPalette from './components/menu/CommandPalette.svelte'
+  import CommandPalette from './components/menu/CommandPaletteLazy.svelte' // boot-diet-190: loaded on first open
   import TouchPlayControls from './components/play/TouchPlayControls.svelte'
   import DrawToolbar from './components/menu/DrawToolbar.svelte'
   import { vectorTool, vectorEditObject } from '$lib/vector/vectorGate.js' // 64-vector (boot leaf)
@@ -98,7 +98,7 @@
   import { view2d } from './lib/sprite2d/view2d.js' // 64-2d D6
   import CaptureBanner from './components/menu/CaptureBanner.svelte' // 78 F5
   import { startCaptureModes } from '$lib/captureModes' // 78 F5: the viewport capture stack
-  import UnderlayWindow from './components/menu/UnderlayWindow.svelte' // 60 Q5
+  import UnderlayWindow from './components/menu/UnderlayWindowLazy.svelte' // 60 Q5 (boot-diet-191: on first open)
   import { underlayDropMenu } from '$lib/underlays'
   import ModuleToolboxLayer from './components/ui/ModuleToolboxLayer.svelte'
   // 48 D1: the node graph debugger's panel (loaded the first time it opens)
@@ -231,15 +231,22 @@ import { startMusicToolbox } from './lib/musicToolbox'
   import { worthProbing } from '$lib/cinematic/cinematicOffer.js'
   import { initModules, disabledModules } from '$lib/moduleSDK'
   import { coreModules } from './modules/index.js'
-  import ModulesManager from './components/menu/ModulesManager.svelte'
+  import ModulesManager from './components/menu/ModulesManagerLazy.svelte' // boot-diet-190-fix: loaded on first open
   import PlaceDragOverlay from './components/menu/PlaceDragOverlay.svelte'
   // W9: the pref that decides whether the bottom dock RESIZES the viewport (default)
   // or overlays it. A local view preference — see the .viewport style below.
+  // the transform gizmo, static in the editor boot: a press right after boot never waits (boot-diet-190);
+  // Scene mounts it from this holder, /play loads it lazily
+  import GizmoControls from './components/GizmoControls.svelte'
+  import { gizmoComponent } from '$lib/gizmo/gizmoComponent.js'
+  gizmoComponent.set(GizmoControls)
   import { viewPrefs } from '$lib/viewPrefs'
 
   // before children mount: node components/effects must exist when the
-  // flow editor and runtime first look them up
-  initModules(coreModules.filter((mod) => !get(disabledModules).includes(mod.id)))
+  // flow editor and runtime first look them up. Not under the Node prerender: a module's
+  // register() may need a browser, and its "failed to load" toast would be baked into
+  // index.html for every visitor (check-prerender-toasts.cjs holds the built page to that)
+  if (typeof window !== 'undefined') initModules(coreModules.filter((mod) => !get(disabledModules).includes(mod.id)))
 
   // 54i c: asked BEFORE the markup mounts — three throws inside <Canvas> without a context, which
   // took the whole page down. The prerender (no document) answers yes.

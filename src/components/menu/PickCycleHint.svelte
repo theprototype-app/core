@@ -1,4 +1,5 @@
 <script>
+	import { keyText } from '$lib/keyLabel.js'; // mac-shortcut-labels: Cmd / Option on a Mac
 	// 36 F22 / S6 / S12 — the Alt+click cycle's chip ("2 of 4 · Fish orange") by the cursor:
 	// while Alt is held it previews what an Alt+click would select; after the click it confirms
 	// the pick for a moment. The polite live region announces each pick for screen readers.
@@ -20,7 +21,7 @@
 	>
 		<span class="pick-cycle-count">{$pickCycleHint.index + 1} of {$pickCycleHint.of}</span>
 		<span class="pick-cycle-name">{$pickCycleHint.name}</span>
-		{#if $pickCycleHint.mode === 'preview'}<span class="pick-cycle-key">Alt+click</span>{/if}
+		{#if $pickCycleHint.mode === 'preview'}<span class="pick-cycle-key">{keyText('Alt+click')}</span>{/if}
 	</div>
 {/if}
 <div id="pick-cycle-live" class="sr-only" role="status" aria-live="polite">{$pickCycleAnnouncement}</div>

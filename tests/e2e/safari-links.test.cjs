@@ -51,9 +51,8 @@ const REFUSE = [
 
 const avail = safari.available();
 if (!avail.ok) {
-	console.log(`SKIP ${SUITE}: ${avail.why} (a darwin-only suite)`);
-	console.log('ALL PASS');
-	process.exit(0);
+	// battery-host-skip.json keeps it off every other host (hostOnly darwin); run here anyway, it proved nothing
+	h.fixtureMissing(`Safari for ${SUITE}: ${avail.why} (a darwin-only suite)`);
 }
 
 h.run(async () => {
@@ -230,7 +229,7 @@ h.run(async () => {
 		}
 	} else
 		console.log(
-			'SKIP L3 (native input): see NOTE P2; the Explorer opens through panelToggles + activeFolder'
+			'L3 (native input): not driven here, see NOTE P2 (safari-smoke P2 holds native input); the Explorer opens through panelToggles + activeFolder'
 		);
 	if (openPath === 'store path')
 		await s.eval(() =>

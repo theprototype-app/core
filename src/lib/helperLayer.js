@@ -38,6 +38,7 @@
 import { derived, get, writable } from 'svelte/store';
 import { isLocked, editorCam, globalCamera, objectsGroup, editorMode } from '../stores/sceneStore';
 import { safeStorage } from './safeStorage';
+import { registerParkHook } from './parkHooks.js'; // fix-autosave-stamp-2
 
 export const HELPER_LAYER = 30;
 
@@ -106,6 +107,11 @@ export function markersAreHidden() {
  */
 export function setMarkersHidden(hidden) {
 	markersHidden = !!hidden;
+	hopMarkers(markersHidden);
+}
+
+/** the layer hop alone, the state untouched (the park hook below) @param {boolean} hidden */
+function hopMarkers(hidden) {
 	const group = get(objectsGroup);
 	if (!group?.traverse) return;
 	group.traverse((/** @type {any} */ node) => {
@@ -119,6 +125,18 @@ export function setMarkersHidden(hidden) {
 		}
 	});
 }
+
+// fix-autosave-stamp-2: a recording's hidden markers never reach a save. Layers ride toJSON
+// (`layers` = the mask) and ObjectLoader reads them back, so a session save taken while recording
+// wrote every camera marker onto the helper layer only, and after a reload the markers were gone
+// from the normal view. Back on layer 0 while a serialiser reads the scene.
+registerParkHook(() => {
+	if (!markersHidden) return null;
+	hopMarkers(false);
+	return () => {
+		if (markersHidden) hopMarkers(true);
+	};
+});
 
 /** Run one render with the markers hidden (captureThroughCamera), then put them back
  * the way they were. @template T @param {() => T} fn @returns {T} */

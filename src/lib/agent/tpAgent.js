@@ -23,13 +23,15 @@ import { whatCanYouDo, WHAT_CAN_YOU_DO_SCHEMA } from './voiceHelp.js';
 import { toolHelp, helpTools } from './toolHelp.js'; // 107 T0
 import { CONNECTOR_BLOCKED_TOOLS } from '$lib/connector/protocol.js'; // 107 T0: no help for a tool the connector never runs
 import { peerMeshReady, askMeshState, requestHostMesh } from './meshRelay.js';
-import { takeScreenshot, lastShot } from './screenshot.js';
+import { takeScreenshot, lastShot, shotAnswer } from './screenshot.js';
+import { referencePicture, referenceShotGate, wantsReferencePicture } from '$lib/ai/referenceTools.js'; // 110 row 1: a reference image's picture, behind its gate
 import { uvPicture } from '$lib/ai/lookTools.js'; // 108 V1: screenshot view uv (already in this graph through tools.js)
+import { lastChange } from '$lib/ai/changedProbe.js'; // 110: screenshot compare "undo" (already in this graph through tools.js)
 import { agentInbox } from './agentInbox.js';
 import { beginHistoryBatch, endHistoryBatch, undoStack } from '$lib/history';
 import { changesSince as changesSinceCore } from '$lib/historyWords.js'; // 107b H1 (pure)
 import { peerEditLog } from '$lib/peerFacts.js';
-import { peers, userdata, waitingForApproval, toastStore, dismissToastById, loading, loadingcount } from '../../stores/appStore.js';
+import { peers, userdata, waitingForApproval, toastStore, dismissToastById, loading, loadingcount, agentMayAnswer } from '../../stores/appStore.js';
 import { sceneLoad } from '$lib/sceneLoader.js';
 import { globalRenderer, objectsGroup } from '../../stores/sceneStore.js';
 import { agentBudgetReport } from '$lib/sceneBudget';
@@ -39,7 +41,7 @@ import { sessionHost, snapshotPending, peerJoinedAt } from '$lib/connectionState
 import { firstArrived } from '$lib/rosterTrust'; // 80a R3
 import { isAgentPeer } from '$lib/inviteStore';
 import { pingLog } from '$lib/pingLog.js';
-import { describePing } from '$lib/connector/whereAreUsers.js';
+import { describePing, peerContext } from '$lib/connector/whereAreUsers.js';
 import { requestConnect } from '$lib/peerApproval';
 import { rolesInfo } from '$lib/cloudHooks';
 import { dirtyPulse, dismissRestore, restoreAvailable } from '$lib/autosave';
@@ -49,6 +51,7 @@ import { safeStorage } from '$lib/safeStorage';
 import { APP_VERSION } from '$lib/version.js';
 import { peerScenes, myScene, amPrivate, elsewhereThan, PRIVATE_SCENE } from '$lib/peerScenes';
 import { currentLevel } from '$lib/levels';
+import { answerableOfferKind } from './offerKinds.js';
 
 /** Sticky cards that only NUDGE a person (save your scene, send perf reports): answered "not now". */
 export const NUDGE_TOAST_IDS = new Set(['shared-library-offer', 'perf-reports-offer']);
@@ -405,8 +408,8 @@ function agentTools(opts) {
 }
 
 /** A6: generate_mesh goes to the host's provider when this page has none
- * @param {string} name @param {any} args @param {{physics?: boolean, localSim?: boolean, by?: string, owner?: string}} [opts]
- *   `owner`: who the call is (a connector call's "connector:<grant>"): it goes on with the call, or the call's gates and
+ * @param {string} name @param {any} args @param {{physics?: boolean, localSim?: boolean, by?: string, owner?: string, personTab?: boolean}} [opts]
+ *   `personTab` (110-mesh-session): a connector call, run in the person's own tab. `owner`: who the call is (a connector call's "connector:<grant>"): it goes on with the call, or the call's gates and
  *   questions would take it for this tab's own assistant */
 async function agentRun(name, args, opts) {
 	const real = repairToolCall(name, args).name;
@@ -433,7 +436,7 @@ async function agentRun(name, args, opts) {
 		const { requestHostSim } = await import('./simRelay.js');
 		return requestHostSim(host, String(repairToolCall(name, args).args?.action ?? ''));
 	}
-	return executeAiTool(name, args, { physics: opts?.physics, by: opts?.by, ...(opts?.owner ? { owner: opts.owner } : {}) });
+	return executeAiTool(name, args, { physics: opts?.physics, by: opts?.by, ...(opts?.owner ? { owner: opts.owner } : {}), ...(opts?.personTab ? { personTab: true } : {}) });
 }
 
 /**
@@ -464,7 +467,8 @@ export function createTpAgent(extra = {}) {
 	 * tab's own assistant's) @param {import('./agentCore.js').AgentCall} [call] */
 	const ownerOfCall = (call) => (typeof call?.owner === 'string' && call.owner) || (extra.connector ? 'connector:' : undefined);
 	/** the tool options for one call: its own `by` and owner @param {import('./agentCore.js').AgentCall} [call] */
-	const optsFor = (call) => (extra.connector ? { physics: toolOpts.physics, localSim: toolOpts.localSim, by: byOf(call), owner: ownerOfCall(call) } : toolOpts);
+	// 110-mesh-session: personTab = the call runs in a person's own tab (edit_mesh {session} opens THEIR Edit Mesh)
+	const optsFor = (call) => (extra.connector ? { physics: toolOpts.physics, localSim: toolOpts.localSim, by: byOf(call), owner: ownerOfCall(call), personTab: true } : toolOpts);
 	/** @type {ReturnType<typeof createAgentCore>} */
 	let core;
 	const inbox = agentInbox();
@@ -511,14 +515,14 @@ export function createTpAgent(extra = {}) {
 			pending_offers: {
 				schema: {
 					description:
-						'List the questions the app is asking this page (an admin-role offer, "share or stash your scene"…), each with its buttons. Answer one with accept_offer.',
+						'List the questions the app is asking this page. The ones meant for you (a role offered to you, "share or stash your scene", a proposal to load a session) are answerable: true and list their buttons: answer one with accept_offer. Any other question is answerable: false: it is for a person and stays in the app.',
 					parameters: { type: 'object', properties: {} }
 				},
 				run: () => ({ offers: core.agent.pendingOffers() })
 			},
 			accept_offer: {
 				schema: {
-					description: 'Press a button on a pending offer (see pending_offers). action = the button label; omit for the first button.',
+					description: 'Press a button on a pending offer that is answerable: true (see pending_offers). action = the button label; omit for the first button. A question that is not meant for you is refused.',
 					parameters: { type: 'object', properties: { id: { type: 'string' }, action: { type: 'string' } }, required: ['id'] }
 				},
 				run: (/** @type {any} */ args) => core.agent.accept(String(args?.id ?? ''), args?.action)
@@ -576,7 +580,11 @@ export function createTpAgent(extra = {}) {
 			return st ? { scene: st.scene, hostScene: st.hostScene, withHost: st.withHost, following: st.following } : null;
 		},
 		waiting: () => (/** @type {any[]} */ (get(waitingForApproval)) ?? []).some((w) => Array.isArray(w) && w[1] === 'pending'),
-		openPeers: () => openPeerIds().map((id) => ({ id, name: nameOf(id) })),
+		// 110: each PERSON's selection and newest ping, so "this", "these five", "that wall" resolve (read-only)
+		openPeers: () => {
+			const ctx = peerContext();
+			return openPeerIds().map((id) => ({ id, name: nameOf(id), ...(isAgentPeer(id) ? {} : ctx(id)) }));
+		},
 		inVR: () => !!(/** @type {any} */ (get(globalRenderer))?.xr?.isPresenting),
 		missingTools: () =>
 			extra.missingTools?.() ??
@@ -601,7 +609,8 @@ export function createTpAgent(extra = {}) {
 				const row = (/** @type {any[]} */ (get(userdata)) ?? []).find((r) => Array.isArray(r) && r[0] === id);
 				return (row && row[1]) || 'someone (' + String(id).slice(0, 5).toUpperCase() + ')';
 			};
-			const mine = get(undoStack).filter((e) => !own.has(String(e?.by ?? '')));
+			// 110-defects (9): on an agent page (not a person's tab) every local step is the agent's own
+			const mine = extra.connector ? get(undoStack).filter((e) => !own.has(String(e?.by ?? ''))) : [];
 			return changesSinceCore(since, peerEditLog(), mine, { nameOf, peerName });
 		},
 		// mcp-diorama2 (19): a person's new ping wakes wait_for_edit, said the way where_are_users says it
@@ -618,7 +627,20 @@ export function createTpAgent(extra = {}) {
 				}
 			});
 		},
-		screenshot: (opts) => (extra.screenshot ?? ((/** @type {any} */ o) => takeScreenshot(o, { uvPicture })))(opts),
+		// 110 row 1: a reference image's picture passes the picture gate HERE, the one place the connector's tab and the agent
+		// page share, with the call's own identity (which app asks). Refused or still asked = no picture, and the answer is
+		// left where a shot's reason is read (lastShot)
+		screenshot: (opts, call) =>
+			(extra.screenshot ??
+				(async (/** @type {any} */ o) => {
+					if (!wantsReferencePicture(o)) return takeScreenshot(o, { uvPicture, lastChange });
+					const gate = await referenceShotGate(o, optsFor(call));
+					if ('answer' in gate) {
+						shotAnswer(gate.answer);
+						return null;
+					}
+					return takeScreenshot(o, 'one' in gate ? { uvPicture, referencePicture, lastChange } : { uvPicture, references: gate.references, lastChange });
+				}))(opts),
 		lastShot: () => lastShot,
 		leave: async () => {
 			// a goodbye of our own is not the host leaving us
@@ -757,16 +779,27 @@ export function startQuiet(core) {
 				// a version/module mismatch card whose only button opens the Modules window is a
 				// notice for an agent (status().missingModules + install_modules answer it)
 				const onlyOpensModules = actions.length > 0 && actions.every((/** @type {any} */ a) => a.label === 'Modules');
-				if (!actions.length || onlyOpensModules) {
+				// decision-toasts-sweep (claude:9): a sticky ask (appStore.showAskToast) is the person's to answer; it is
+				// never an offer an agent can press, only a notice
+				if (!actions.length || onlyOpensModules || !agentMayAnswer(entry)) {
 					if (fresh) core.notice(text);
 					continue;
 				}
 				if (!fresh && entry.id == null) continue;
 				const key = entry.id != null ? 'toast:' + entry.id : entry;
-				core.offers.put(key, text, actions, () => {
-					if (entry.id != null) dismissToastById(entry.id);
-					else toastStore.update((l) => l.filter((e) => e !== entry));
-				});
+				// answerable only with an explicit offer kind from the allow-list (offerKinds.js); any other
+				// question is listed for the agent with no button to press and stays in the app for a person
+				const kind = answerableOfferKind(entry);
+				core.offers.put(
+					key,
+					text,
+					kind ? actions : [],
+					() => {
+						if (entry.id != null) dismissToastById(entry.id);
+						else toastStore.update((l) => l.filter((e) => e !== entry));
+					},
+					kind
+				);
 			}
 			for (const id of seenIds) if (!ids.has(id)) core.offers.withdraw('toast:' + id);
 			seenIds = ids;

@@ -280,45 +280,37 @@ h.run(async () => {
 	// a DOM click: a Playwright click gives up after 10 s while the freshly reloaded page is still busy booting
 	await A.page.waitForSelector('#restore-session-restore', { timeout: 30000 });
 	await A.page.evaluate(() => /** @type {HTMLElement} */ (document.querySelector('#restore-session-restore')).click());
-	await A.page.waitForFunction(
-		() => {
-			let v;
-			window.__tp.test.v1.autosave.restoreAvailable.subscribe((x) => (v = x))();
-			return !v && !document.querySelector('#restore-session-modal[open]');
-		},
-		null,
-		{ timeout: 60000, polling: 100 }
+	// the gate is the restore's OWN end: autosave.restoreSettled() resolves once the answered offer's applyRestore has
+	// put every object back (the modal closes at the click, before the load even starts, so it measured nothing)
+	const settled = await A.page.evaluate(
+		(ms) =>
+			Promise.race([
+				window.__tp.test.v1.autosave.restoreSettled().then(() => true),
+				new Promise((r) => setTimeout(() => r(false), ms))
+			]),
+		90000
 	);
 	const restoreMs = Date.now() - t0;
-	// the waitForFunction above IS the gate (60 s); the time swings 10-30 s with machine load, so it is reported, not gated
-	h.check(true, `the restore finishes (${restoreMs} ms)`);
+	// the time swings with machine load, so it is reported, not gated (the gate is settled, 90 s)
+	h.check(settled, `the restore finishes (${restoreMs} ms)`);
 	console.log(`INFO restore with the painted maps took ${restoreMs} ms`);
-	const ballMap = () =>
-		A.page.evaluate(async () => {
-			const w = window.__tp.test.v1;
-			const g = await new Promise((r) => w.objectsGroup.subscribe(r)());
-			const o = g.getObjectByName('paint-ball');
-			if (!o) return null;
-			return w.meshPaint.mapHash(o.uuid, 0, 'roughness');
-		});
-	const tBall = Date.now();
-	await h.eventually(ballMap, (x) => !!x && x.hash === keep.hash, `after a reload the roughness pixels are the same (${keep?.hash})`, 40000);
-	// mac-test-health-3: the 40 s gate stays (a slow restore is the product's, carded); past it, MEASURE when the ball
-	// comes back, so the card has a number and section 8 runs on the object it is about
-	let back = await ballMap();
-	while (!(back && back.hash === keep.hash) && Date.now() - tBall < 120000) {
-		await A.page.waitForTimeout(500);
-		back = await ballMap();
-	}
-	const names = back ? '' : ' objects ' + JSON.stringify(await A.page.evaluate(async () => { const g = await new Promise((r) => window.__tp.test.v1.objectsGroup.subscribe(r)()); return g.children.map((c) => c.name || c.type); }));
-	console.log(`INFO after the restore the paint ball's roughness map matched after ${Date.now() - tBall} ms (${back ? 'present' : 'absent'}, ${back?.hash ?? null})${names}`);
+	// by UUID, not by name: the restore keeps uuids (the __uuid stamp), but 'paint-ball' was a raw o.name write in
+	// make() that never left A, so B's copy, which comes back when B rejoins after the reload, is still "Sphere".
+	// Whichever copy landed first (the restore skips a uuid that is already there) decided the name: the flake.
+	const reloaded = await h.eventually(
+		() => A.page.evaluate((uuid) => window.__tp.test.v1.meshPaint.mapHash(uuid, 0, 'roughness'), ball),
+		(x) => !!x && x.hash === keep.hash,
+		`after a reload the roughness pixels are the same (${keep?.hash})`,
+		20000
+	);
+	void reloaded;
 
 	// ---- 8. GLB export carries the new maps -------------------------------------------------------------------------
-	const gltf = await A.page.evaluate(async () => {
+	const gltf = await A.page.evaluate(async ({ ball, soft: softId }) => {
 		const w = window.__tp.test.v1;
 		const g = await new Promise((r) => w.objectsGroup.subscribe(r)());
-		const o = g.getObjectByName('paint-ball');
-		const soft = g.getObjectByName('paint-soft');
+		const o = g.getObjectByProperty('uuid', ball);
+		const soft = g.getObjectByProperty('uuid', softId);
 		const out = await w.fileHandler.gltfBytesFor([o, soft], { binary: false });
 		const text = typeof out === 'string' ? out : new TextDecoder().decode(out);
 		const json = JSON.parse(text);
@@ -328,7 +320,7 @@ h.run(async () => {
 			baseColor: mats.filter((m) => m.pbrMetallicRoughness?.baseColorTexture).length,
 			images: (json.images ?? []).length
 		};
-	});
+	}, { ball, soft });
 	h.check(gltf.metalRough >= 1, `the glTF export carries the painted roughness map (${gltf.metalRough} metallicRoughnessTexture)`);
 	h.check(gltf.baseColor >= 1, `and the painted colour map (${gltf.baseColor} baseColorTexture, ${gltf.images} images)`);
 

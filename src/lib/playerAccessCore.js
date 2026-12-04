@@ -264,7 +264,7 @@ export const MAX_CAPTIONS = 3;
 export const CAPTION_MS = 3000;
 export const CAPTION_MAX_CHARS = 200;
 
-/** @typedef {{id: number, text: string, source: string, at: number, until: number}} Caption */
+/** @typedef {{id: number, text: string, source: string, at: number, until: number, title?: boolean}} Caption */
 
 /** Clean a caption text: trimmed, one line, capped; '' = nothing to show. @param {any} text */
 export function cleanCaption(text) {
@@ -276,7 +276,7 @@ export function cleanCaption(text) {
 
 /**
  * Add a caption to the live list. Pure: returns the new list.
- * @param {Caption[]} list @param {{text: any, source?: string, ms?: number}} cap @param {number} now @param {number} id
+ * @param {Caption[]} list @param {{text: any, source?: string, ms?: number, title?: boolean}} cap @param {number} now @param {number} id
  * @returns {Caption[]}
  */
 export function pushCaption(list, cap, now, id) {
@@ -286,7 +286,8 @@ export function pushCaption(list, cap, now, id) {
 	const ms = Math.max(500, Math.min(15000, Number(cap.ms) || CAPTION_MS));
 	const same = live.find((c) => c.text === text);
 	if (same) return live.map((c) => (c === same ? { ...c, until: Math.max(c.until, now + ms) } : c));
-	const next = [...live, { id, text, source: String(cap.source ?? ''), at: now, until: now + ms }];
+	// 110-tour: a title (a sequence's text beat, a tour stop) shows to everyone watching, whatever the Captions setting
+	const next = [...live, { id, text, source: String(cap.source ?? ''), at: now, until: now + ms, ...(cap.title ? { title: true } : {}) }];
 	return next.slice(-MAX_CAPTIONS);
 }
 

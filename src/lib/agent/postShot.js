@@ -20,7 +20,7 @@ import { cameraPreview } from '$lib/cameraPreview';
 import { postStacks, resolvedDoc, POST_SCENE_KEY, postEnabledLocal, effectivePostStack, normalizeScenePost } from '$lib/scenePost';
 import { qualityOverrides, qualityState } from '$lib/qualityGovernor';
 import { postOffReason } from './postShotCore.js';
-import { createRenderTarget, readPixels } from '../render/renderTargets.js'; // 101 F3: the one factory
+import { createRenderTarget, readPixelsSync } from '../render/renderTargets.js'; // 101 F3: the one factory
 
 export { postOffReason, QUALITY_HOW } from './postShotCore.js';
 
@@ -55,9 +55,11 @@ export function postState() {
 /**
  * Render `scene` from `camera` through the given post entries into a w×h linear frame.
  * @param {any} renderer @param {any} scene @param {any} camera @param {number} w @param {number} h @param {any[]} entries
+ * @param {() => () => void} [hide] fix-autosave-stamp: hides what the shot leaves out, called only around
+ *   the synchronous render + read (after every await here), so nothing hidden is visible to a serialiser
  * @returns {Promise<{pixels: Float32Array | Uint8Array, float: boolean} | {error: string}>}
  */
-export async function renderWithPost(renderer, scene, camera, w, h, entries) {
+export async function renderWithPost(renderer, scene, camera, w, h, entries, hide) {
 	const [{ EffectComposer, RenderPass, CopyPass }, { compilePostStack, disposePostStack, loadN8ao }] = await Promise.all([import('postprocessing'), import('$lib/postEffects')]);
 	// 102-boot-diet-2: N8AO is a lazy chunk; the compile is synchronous, so an AO entry needs it loaded first
 	if (entries.some((/** @type {any} */ e) => e?.kind === 'ao')) await loadN8ao().catch(() => {});
@@ -85,9 +87,14 @@ export async function renderWithPost(renderer, scene, camera, w, h, entries) {
 			pass.setSize?.(w, h);
 		}
 		for (const instance of compiled.instances) instance.def?.resize?.(instance.object, w, h, dpr);
-		composer.render(1 / 60);
 		const pixels = float ? new Float32Array(w * h * 4) : new Uint8Array(w * h * 4);
-		await readPixels(renderer, target, 0, 0, w, h, pixels);
+		const unhide = hide?.();
+		try {
+			composer.render(1 / 60);
+			readPixelsSync(renderer, target, 0, 0, w, h, pixels);
+		} finally {
+			unhide?.();
+		}
 		return { pixels, float };
 	} catch (error) {
 		return { error: 'the post stack could not render this shot: ' + String(/** @type {any} */ (error)?.message ?? error) };

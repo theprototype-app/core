@@ -123,13 +123,15 @@ h.run(async () => {
 	// rather than the decision modal. That fork is the thing under test and stays unanswered.
 	await h.connect(B, A);
 
+	// the toast a person sees: the words are also in the screen-reader live region (.sr-only), and a bare
+	// getByText matched both, so isVisible() threw (strict mode) and the row read false while the ask was up
 	await h.eventually(
-		() => A.page.getByText(/Share your 2 objects/).isVisible().catch(() => false),
+		() => h.toastShown(A.page, /Share your 2 objects/),
 		(v) => v === true,
 		'A is asked about its 2 objects'
 	);
 	await h.eventually(
-		() => B.page.getByText(/Share your 1 object\b/).isVisible().catch(() => false),
+		() => h.toastShown(B.page, /Share your 1 object\b/),
 		(v) => v === true,
 		'B is asked about its 1 object'
 	);
@@ -138,10 +140,14 @@ h.run(async () => {
 	// Row 5 with no name on either side. The person is being asked to merge without being
 	// told the fact that decides it (an unsaved scene is not a room), and without being
 	// told that the ask is now what is holding both directions.
+	// a6f3cd77 (rooms, v1.8.0) corrected the first sentence: an unsaved scene is no longer
+	// "one shared room" but the SESSION'S own world, which you are standing in with them.
 	const ask = (await askOn(B)) ?? { text: '', labels: [] };
 	h.check(
-		ask.text.includes('unsaved') && ask.text.includes('one shared room'),
-		`the ask says the scene is unsaved and that unsaved scenes share a room (${JSON.stringify(ask.text)})`
+		// R22 round 36 corrected the first sentence (sessions.js: an unsaved scene is the SESSION'S world, not "one
+		// shared room"); this row pinned round 32's words and was red from then on
+		ask.text.includes('unsaved') && ask.text.includes('own world rather than one of your own'),
+		`the ask says the scene is unsaved and that you stand in the session's own world (${JSON.stringify(ask.text)})`
 	);
 	h.check(
 		ask.text.includes('Nothing of yours leaves this screen') && ask.text.includes('nothing of theirs arrives'),

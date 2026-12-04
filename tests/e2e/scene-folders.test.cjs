@@ -214,7 +214,7 @@ h.run(async () => {
 	// 21-G10 (fork 14): the name is typed INLINE in the grid now — the browser
 	// prompt this used to accept is gone (explorer-inline-input owns that contract)
 	await A.page.waitForTimeout(350);
-	await A.page.keyboard.press('Control+a');
+	await A.page.keyboard.press('ControlOrMeta+a');
 	await A.page.keyboard.type('Alpha');
 	await A.page.keyboard.press('Enter');
 	await h.eventually(
@@ -247,7 +247,7 @@ h.run(async () => {
 	await A.page.waitForTimeout(300);
 	await A.page.getByText('Save scene…', { exact: false }).click();
 	await A.page.waitForTimeout(350);
-	await A.page.keyboard.press('Control+a');
+	await A.page.keyboard.press('ControlOrMeta+a');
 	await A.page.keyboard.type('Delta');
 	await A.page.keyboard.press('Enter');
 	await h.eventually(
@@ -457,7 +457,7 @@ h.run(async () => {
 			`a built-in pack renames as well (${builtin.name})`
 		);
 	} else {
-		h.check(true, 'no default pack in this environment — the built-in rename is untested here');
+		h.check(false, 'premise: a default (built-in) pack is listed to rename (claude:9 S5: a real check, not a skip)');
 	}
 
 	await h.freshReload(A);

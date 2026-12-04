@@ -77,7 +77,8 @@ h.run(async () => {
 	await A.page.waitForTimeout(600);
 	let d = await drawerState(A);
 	h.check(d.open, 'the drawer opens');
-	h.check(/^Ready/.test(d.label), `alone with a live link the drawer says Ready, not Offline (${d.label})`);
+	// 1.92.1 E (owner, 4 Dec): the ready-and-alone words are now "Not in a session" (the dot says ready); never Offline
+	h.check(/^(Ready|Not in a session)/.test(d.label), `alone with a live link the drawer says Not in a session (ready), not Offline (${d.label})`);
 	h.check(d.stateRows === 0, 'the status is said once (no State row under the header)');
 	h.check(d.networkToggle && d.networkHidden === true, `Network is folded behind one row (hidden ${d.networkHidden})`);
 	h.check(d.summary.length > 0, `…with a one-line summary (${d.summary})`);

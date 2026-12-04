@@ -30,7 +30,7 @@ h.run(async () => {
 	const answer = (id, timeout = 60000) => relay.answer(id, timeout);
 	const call = (tool, args, scope) => answer(send(tool, args, scope));
 	const files = (args) => call('files', args);
-	const short = (x) => JSON.stringify(x).slice(0, 300);
+	const short = (x) => String(JSON.stringify(x) ?? x).slice(0, 300);
 	const PATH = 'Notes/agent-chat.md';
 	const text = async () => (await files({ action: 'read', path: PATH }))?.result?.text?.replace(/^ *\d+\| /gm, '');
 

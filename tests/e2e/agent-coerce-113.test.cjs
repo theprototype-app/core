@@ -56,6 +56,8 @@ h.run(async () => {
 		h.check(st?.joined === true, 'premise: the agent joined');
 
 		console.log('\n=== 1. list_scene {brief: "true"} ===');
+		const seed = await ask('create_objects', { objects: [{ kind: 'primitive', primitive: 'Box', params: [1, 1, 1], name: 'Seed113', position: [3, 0.5, 0] }] });
+		h.check(!!seed.created?.[0]?.uuid, 'premise: one box in the scene to list');
 		const full = await ask('list_scene', {});
 		const brief = await ask('list_scene', { brief: 'true' });
 		const row = (brief.objects ?? [])[0];

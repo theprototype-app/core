@@ -376,10 +376,11 @@ function changeableFile(args, verb) {
 /** the new text in, one undo line for the person, the writer kept for wait_for_edit
  * @param {any} item @param {string} old @param {string} next @param {string} by @param {string} verb */
 async function putText(item, old, next, by, verb) {
-	await updateItemBytes(item.id, next);
-	writes.note();
+	// the writer is known BEFORE the bytes land: a wait_for_edit {path} wakes on the store change and reads it at once
 	const version = await textVersion(next);
 	lastBy.set(item.id, { version, by });
+	await updateItemBytes(item.id, next);
+	writes.note();
 	const at = item.id;
 	offerUndo({
 		id: 'files-write',

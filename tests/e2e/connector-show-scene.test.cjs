@@ -4,7 +4,7 @@
 //        3. camera: Always is stored on this device; frame moves the view; a second move inside 2 s waits;
 //           refused in a headset, while the person types, while they play
 //        4. code: opens a file at a line with lines 2..3 selected; find selects the match
-//        5. No: refused for the rest of the page; rule 7's 6 a minute
+//        5. No: refused for the rest of the page; rule 7's pace (113: Normal, a close is free)
 //   scene 6. list: the scenes + which is open + unsaved
 //         7. unsaved + nothing said -> the person's dialog; Cancel = nothing changed (counterfactual for the guard)
 //         8. unsaved: "save" -> no dialog, saved through the normal save path, opened; the connector still answers,
@@ -138,14 +138,27 @@ h.run(async () => {
 	h.check(no2?.type === 'error' && /said no/.test(no2.error?.message ?? ''), `after No it is refused without asking again (${short(no2)})`);
 	await reset();
 	await page.evaluate(() => window.__tp.test.v1.showGrants.setAlways('panel', true, 'Claude'));
-	let paced = 0;
-	let lastPaced;
-	for (let i = 0; i < 7; i++) {
-		const r = await call('show', { action: 'panel', name: 'Objects', state: i % 2 ? 'close' : 'open' });
-		lastPaced = r;
-		if (r?.type === 'error' && /6 a minute/.test(r.error?.message ?? '')) paced = i + 1;
-	}
-	h.check(paced === 7, `rule 7: the 7th call in a minute waits (${paced}${paced ? '' : ', last: ' + short(lastPaced)})`);
+	// 113-show-pace: Normal (the default preset) = 8 back to back, then one per 4 s; a close is free (never counted).
+	// The burst runs in the tab through show's own entry (by = 'Claude'): one fake-relay round trip takes ~6 s on a loaded
+	// PC slot, longer than the refill, so a relay-driven burst never empties the bucket (connector-show-pace-113 does
+	// the rest of the pace rows through the relay). Even in the tab one select took ~4-6.5 s there (chain5, 4 Dec), so the
+	// bucket's clock is FROZEN for the burst (showToolClockForTest): the 9th call is paced whatever the page's speed.
+	await call('show', { action: 'panel', name: 'Objects', state: 'open' });
+	await reset();
+	const burst = await page.evaluate(async () => {
+		const st = window.__tp.test.v1.showTool;
+		st.showToolClockForTest(Date.now());
+		const out = [];
+		for (let i = 0; i < 12; i++) out.push(await st.showTool({ action: 'select', mode: 'clear' }, { by: 'Claude' }));
+		const close = await st.showTool({ action: 'panel', name: 'Objects', state: 'close' }, { by: 'Claude' });
+		st.showToolClockForTest(null);
+		return { out: out.map((r) => ({ error: r.error ?? null, remaining: r.remaining, retryAfterMs: r.retryAfterMs, pace: r.pace })), close: { error: close.error ?? null, state: close.state } };
+	});
+	h.check(burst.out[0].pace === 'normal' && burst.out[0].remaining === 7 && burst.out[0].retryAfterMs === 0, `113: every show answer carries remaining, retryAfterMs, pace (${short(burst.out[0])})`);
+	const paced = burst.out.findIndex((r) => /paced \(normal/.test(String(r.error ?? ''))) + 1;
+	h.check(paced === 9, `rule 7 (113 Normal): 8 back to back, then the 9th waits (paced at ${paced}, clock frozen)`);
+	h.check(/one every 4 s/.test(String(burst.out[paced - 1]?.error ?? '')), `113: the refusal names Normal's rate (${short(burst.out[paced - 1] ?? {})})`);
+	h.check(!burst.close.error && burst.close.state === 'closed', `113: a close is free while paced (${short(burst.close)})`);
 	await page.evaluate(() => window.__tp.test.v1.showGrants.setAlways('panel', false, 'Claude'));
 
 	// ---- 6 ----------------------------------------------------------------------------------------------------

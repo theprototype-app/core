@@ -148,6 +148,15 @@ async function panesState(p) {
 	return out;
 }
 
+/** 113 row 6: a panel's panes as rows: name, what it is, open, visible here (null = not mounted)
+ * @param {PanelDef} p @param {Record<string, boolean | null> | undefined} panes @param {boolean} shown the panel itself shows */
+function paneRows(p, panes, shown) {
+	return Object.entries(p.panes ?? {}).map(([name, is]) => {
+		const open = panes ? panes[name] ?? null : null;
+		return { name, is, open, visible: open === null ? null : shown && open };
+	});
+}
+
 /** one panel's read @param {string} id */
 export async function readPanel(id) {
 	const p = PANEL_BY_ID[id];
@@ -179,6 +188,8 @@ export async function readPanels() {
 			...s,
 			...(p.panes ? { paneNames: Object.keys(p.panes) } : {}),
 			...(panes ? { panes } : {}),
+			// 113 row 6: each pane, what it is and whether the person sees it on THIS screen ("the sidebars left and right")
+			...(p.panes ? { paneList: paneRows(p, panes, !!s.visible) } : {}),
 			...(sections.length ? { sections } : {})
 		});
 	}

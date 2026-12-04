@@ -9,16 +9,133 @@
 //   4 every action leaves a line the person can act on: "Claude moved your view · Back"          showTool.js
 //   5 no camera move in a headset (this release)                                                 showTool.js
 //   6 reduced motion: an instant cut (flyTo's motionMs)                                           objectActions.flyTo
-//   7 6 calls a minute, one camera move per 2 s, refused while the person drags or types          SHOW_PER_MINUTE / CAMERA_GAP_MS
+//   7 a pace per tab (113: one token bucket shared by every agent; the person's Settings ▸ AI preset), one camera
+//     move per 2 s (1 s in Tour), refused while the person drags or types                          PACES / createPaceBucket
 //   8 editing text stays files {write}: show {code} only opens, goes to a line and highlights     (no text argument)
 
 import { PANELS, panelOf, deniedPanel, normalName, blockedReason, BLOCKED } from './panelsCore.js';
 
 /** the kinds the person is asked about, once each */
 export const SHOW_KINDS = /** @type {const} */ (['panel', 'camera', 'code']);
+/** Calm's rate (today's limit before 113): 6 a minute */
 export const SHOW_PER_MINUTE = 6;
 export const CAMERA_GAP_MS = 2000;
 export const FLY_MS = 600;
+
+// ---------------------------------------------------------------- 113-show-pace: the pace, ONE table
+// The owner's numbers (113 Q1 approved 4 Dec; Normal's refill changed to 4 s = 15 a minute, owner 4 Dec): change only here.
+// burst = actions back to back, refillMs = one more every that long, cameraGapMs = one camera move per that long.
+/** @type {Readonly<Record<'calm' | 'normal' | 'tour', Readonly<{burst: number, refillMs: number, cameraGapMs: number}>>>} */
+export const PACES = Object.freeze({
+	calm: Object.freeze({ burst: 1, refillMs: 10_000, cameraGapMs: CAMERA_GAP_MS }),
+	normal: Object.freeze({ burst: 8, refillMs: 4000, cameraGapMs: CAMERA_GAP_MS }),
+	tour: Object.freeze({ burst: 8, refillMs: 1000, cameraGapMs: 1000 })
+});
+/** slowest first */
+export const PACE_ORDER = /** @type {const} */ (['calm', 'normal', 'tour']);
+export const DEFAULT_PACE = 'normal';
+/** Settings ▸ AI ▸ Camera moves: the flight time of a show camera move (the OS reduce-motion still forces a cut) */
+export const CAMERA_SPEEDS = Object.freeze({ slow: 1000, normal: FLY_MS, instant: 0 });
+export const DEFAULT_CAMERA_SPEED = 'normal';
+/** the person's own rows on this device (Settings ▸ AI). Person-only: never in prefsCore.PREFS, no grant covers them */
+export const PACE_KEY = 'tp:ai:show-pace';
+export const CAMERA_SPEED_KEY = 'tp:ai:camera-speed';
+/** a batch: at most this many steps, at most one camera move */
+export const STEPS_MAX = 8;
+
+/** @param {any} v */
+const paceName = (v) => (PACE_ORDER.includes(/** @type {any} */ (v)) ? /** @type {'calm' | 'normal' | 'tour'} */ (v) : DEFAULT_PACE);
+/** @param {{getItem: (k: string) => string | null} | null | undefined} storage */
+export const readPace = (storage) => paceName(safeGet(storage, PACE_KEY));
+/** @param {{getItem: (k: string) => string | null} | null | undefined} storage */
+export const readCameraSpeed = (storage) => {
+	const v = safeGet(storage, CAMERA_SPEED_KEY);
+	return v && Object.hasOwn(CAMERA_SPEEDS, v) ? /** @type {keyof typeof CAMERA_SPEEDS} */ (v) : DEFAULT_CAMERA_SPEED;
+};
+/** @param {any} storage @param {string} key */
+function safeGet(storage, key) {
+	try {
+		return storage?.getItem(key) ?? null;
+	} catch {
+		return null;
+	}
+}
+
+/**
+ * ONE token bucket per tab, shared by every agent: `take` spends one action (0 = go, else ms to wait); the
+ * preset is read on every call, so the person's Settings change applies at once (a lower one caps what is saved).
+ * @param {() => string} paceOf @param {() => number} [now]
+ */
+export function createPaceBucket(paceOf, now = () => Date.now()) {
+	let tokens = -1;
+	let at = 0;
+	const fill = () => {
+		const p = PACES[paceName(paceOf())];
+		const t = now();
+		if (tokens < 0) tokens = p.burst;
+		else tokens = Math.min(p.burst, tokens + (t - at) / p.refillMs);
+		at = t;
+		return p;
+	};
+	const waitMs = (/** @type {{refillMs: number}} */ p) => (tokens >= 1 ? 0 : Math.ceil((1 - tokens) * p.refillMs));
+	return {
+		/** @returns {{remaining: number, retryAfterMs: number, pace: string}} */
+		status() {
+			const p = fill();
+			return { remaining: Math.floor(tokens + 1e-9), retryAfterMs: waitMs(p), pace: paceName(paceOf()) };
+		},
+		/** @returns {number} 0 = spent one, else ms to wait */
+		take() {
+			const p = fill();
+			const w = waitMs(p);
+			if (!w) tokens -= 1;
+			return w;
+		},
+		reset() {
+			tokens = -1;
+		}
+	};
+}
+
+/** the pace an agent asks for, against the person's preset: lowering is free, raising is the person's (row 10)
+ * @param {string} person @param {any} asked @returns {{pace: string, error?: undefined} | {error: string, pace?: undefined}} */
+export function lowerPaceAnswer(person, asked) {
+	const want = String(asked ?? '').toLowerCase();
+	if (!PACE_ORDER.includes(/** @type {any} */ (want))) return { error: 'pace: calm, normal or tour' };
+	if (PACE_ORDER.indexOf(/** @type {any} */ (want)) > PACE_ORDER.indexOf(paceName(person)))
+		return { error: 'only the person raises it (Tour mode): their pace is ' + paceName(person) + ' (Settings ▸ AI ▸ Pace); you may only go slower' };
+	return { pace: want };
+}
+
+/** a step that adds or moves nothing (row 2): close, collapse, Back, reads, lowering the pace @param {any} a */
+export function isFreeShow(a) {
+	const act = String(a?.action ?? '');
+	const st = String(a?.state ?? '');
+	if (act === 'steps') return Array.isArray(a.steps) && a.steps.length > 0 && a.steps.every(isFreeShow);
+	if (['back', 'panels', 'pace', 'clear_guide_marks'].includes(act)) return true;
+	if ((act === 'layout' || act === 'view') && st === 'list') return true;
+	if (act === 'publish' && st === 'check') return true;
+	return act === 'panel' && (st === 'close' || st === 'collapse');
+}
+
+/** is this step a camera move (one per batch) @param {any} a */
+const movesCamera = (a) => a?.action === 'camera' || (a?.action === 'view' && !!a.name && String(a.state ?? '') !== 'save' && String(a.state ?? '') !== 'delete' && String(a.state ?? '') !== 'list') || (a?.action === 'select' && a.frame === true);
+
+/** why a batch is refused, naming the rule, or '' (row 4) @param {any} steps */
+export function stepsProblem(steps) {
+	if (!Array.isArray(steps) || !steps.length) return 'steps: a list of show actions, e.g. [{action: "panel", name: "Explorer", state: "open"}, {action: "reveal", path: "Notes/", open: true}]';
+	if (steps.length > STEPS_MAX) return 'at most ' + STEPS_MAX + ' steps in one batch (you sent ' + steps.length + '): split the tour';
+	const inner = steps.find((s) => !s || typeof s !== 'object' || ['steps', 'back', 'pace', 'panels', 'preference', 'publish', 'guide_marks', 'clear_guide_marks', 'arrange'].includes(String(s.action ?? '')));
+	if (inner) return 'not inside steps: ' + String(inner?.action ?? inner) + ' (call it on its own)';
+	if (steps.filter(movesCamera).length > 1) return 'at most one camera move per batch: send the next view in its own call';
+	return '';
+}
+
+/** row 3: the pace fields every show answer carries @param {any} r @param {{remaining: number, retryAfterMs: number, pace: string, tourUntil?: number}} st */
+export function paceFields(r, st) {
+	if (!r || typeof r !== 'object' || Array.isArray(r)) return r;
+	return { ...r, remaining: st.remaining, retryAfterMs: st.retryAfterMs, pace: st.pace, ...(st.tourUntil ? { tourUntil: st.tourUntil } : {}) };
+}
 
 /** 107: the actions that ride an existing kind's first-use answer (no new question) */
 export const MORE_KIND = /** @type {Record<string, string>} */ ({ reveal: 'panel', select: 'panel', flow: 'panel', preview: 'panel' });

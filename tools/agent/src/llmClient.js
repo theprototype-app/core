@@ -183,7 +183,7 @@ export function dropToolImages(messages) {
 	let any = false;
 	for (const m of messages) {
 		if (m.role !== 'user' || !Array.isArray(m.content) || m.content[0]?.text?.startsWith(SHOT_LEAD) !== true) continue;
-		m.content = '(a screenshot was taken here, but this model cannot see images: use the camera and frame text of the screenshot answer, or list_scene)';
+		m.content = '[screenshot] a picture was taken here, but this model cannot see images: use the camera and frame text of the screenshot answer, or list_scene';
 		any = true;
 	}
 	return any;

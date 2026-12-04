@@ -1,8 +1,9 @@
 // REPL mode, roadmap 56 C3/C4/C6: app messages are user turns, replies stream into the window, terminal
 // lines show "via terminal", Stop ends the turn. A fake engine + the stub OpenAI-compatible endpoint (SSE).
 // Run: node test/repl.test.mjs
-import { createReplSession } from '../src/repl.js';
-import { runChat, chatOnce } from '../src/llmClient.js';
+import { createReplSession, decideEyes, parseMaxSteps, DEFAULT_MAX_STEPS } from '../src/repl.js';
+import { runChat, chatOnce, modelTakesImages } from '../src/llmClient.js';
+import { bridgeTools, screenshotRequest } from '../src/mcpTools.js';
 import { startStubLlm } from './fixtures/stubLlm.mjs';
 
 let pass = 0;
@@ -133,6 +134,82 @@ await s5.terminal('hi');
 check('a terminal line releases the armed app wait', e5.chats.some((c) => c[0] === 'abortWait'));
 s5.stop();
 await Promise.race([loop5, tick(200)]);
+
+// --- agent-repl-eyes-steps: the MCP screenshot tool for a model that takes images; --max-steps ---
+class EyedEngine extends FakeEngine {
+	constructor(answer) {
+		super();
+		this.shots = [];
+		this.answer = answer ?? { data: 'iVBORw0KGgo=', mimeType: 'image/png', camera: { position: [4, 3, 4], target: [0, 0, 0], frame: 'a box on grass' } };
+	}
+	async screenshot(opts) {
+		this.shots.push(opts);
+		return this.answer;
+	}
+}
+const mcpShot = bridgeTools('browser').find((t) => t.name === 'screenshot');
+const cfgEye = { ...cfg, model: 'eye-1' };
+
+const vEye = await modelTakesImages(cfgEye);
+const vText = await modelTakesImages(cfg);
+const vNone = await modelTakesImages({ ...cfg, model: 'mystery-1' }, { timeoutMs: 1000 });
+check('eyes: the endpoint\'s model list says eye-1 takes images', vEye.images === true);
+check('eyes: ... and stub-1 does not', vText.images === false && /does not take images/.test(vText.why));
+check('eyes: an unlisted model is unknown, not offered', vNone.images === null && (await decideEyes(new EyedEngine(), { ...cfg, model: 'mystery-1' }, 'auto')).on === false);
+check('eyes: --vision on / off decide it; the wire engine has none', (await decideEyes(new EyedEngine(), cfg, 'on')).on === true && (await decideEyes(new EyedEngine(), cfgEye, 'off')).on === false && (await decideEyes(Object.assign(new FakeEngine(), { kind: 'wire' }), cfgEye, 'on')).on === false);
+
+const logsOn = [];
+const e6 = new EyedEngine();
+const s6 = createReplSession({ engine: e6, cfg: cfgEye, out: () => {}, log: (t) => logsOn.push(t), flushMs: 5, eyes: await decideEyes(e6, cfgEye) });
+const t6 = await s6.toolsFor();
+const shotTool = t6.find((t) => t.name === 'screenshot');
+check('eyes on: the repl offers screenshot, the same tool MCP mode lists (name, description, schema)', !!shotTool && shotTool.description === mcpShot.description && JSON.stringify(shotTool.parameters) === JSON.stringify(mcpShot.inputSchema));
+check('eyes on: said once in the log', logsOn.filter((l) => /^screenshot offered/.test(l)).length === 1);
+const before6 = llm.requests.length;
+await s6.terminal('look at the scene');
+const req6 = llm.requests.at(-1);
+check('eyes on: the call goes through engine.screenshot with MCP mode\'s own request', e6.shots.length === 1 && JSON.stringify(e6.shots[0]) === JSON.stringify(screenshotRequest({ view: 'iso', size: 256 })) && e6.calls.length === 0);
+const toolMsg6 = s6.history.find((m) => m.role === 'tool');
+check('eyes on: the tool answer carries the camera text, as MCP mode\'s', /"camera":\{"position":\[4,3,4\]/.test(toolMsg6?.content) && /a box on grass/.test(toolMsg6.content));
+check('eyes on: the picture reaches the model as an image_url part after the tool answer', llm.requests.length - before6 === 2 && req6.messages.at(-1).role === 'user' && req6.messages.at(-1).content.some((p) => p.type === 'image_url' && p.image_url.url === 'data:image/png;base64,iVBORw0KGgo='));
+check('eyes on: the model saw it', /I see 1 image\./.test(s6.history.at(-1).content));
+
+const e7 = new EyedEngine({ error: 'that picture needs the reference picture gate' });
+const s7 = createReplSession({ engine: e7, cfg: cfgEye, out: () => {}, log: () => {}, flushMs: 5, eyes: { on: true, why: 'test' } });
+await s7.terminal('look again');
+check('eyes on: a refused screenshot answers its reason and no picture', /reference picture gate/.test(s7.history.find((m) => m.role === 'tool')?.content) && !s7.history.some((m) => Array.isArray(m.content) && m.content.some((p) => p.type === 'image_url')));
+
+const logsOff = [];
+const e8 = new EyedEngine();
+const s8 = createReplSession({ engine: e8, cfg, out: () => {}, log: (t) => logsOff.push(t), flushMs: 5, eyes: await decideEyes(e8, cfg) });
+check('eyes off: a text-only model is not offered screenshot', !(await s8.toolsFor()).some((t) => t.name === 'screenshot'));
+check('eyes off: it says why, once', logsOff.length === 1 && /^screenshot not offered: stub-1 does not take images/.test(logsOff[0]));
+
+const blind2 = await startStubLlm({ noVision: true });
+const logs9 = [];
+const e9 = new EyedEngine();
+const s9 = createReplSession({ engine: e9, cfg: { ...cfgEye, apiUrl: blind2.url }, out: () => {}, log: (t) => logs9.push(t), flushMs: 5, eyes: { on: true, why: '--vision on' } });
+const r9 = await s9.terminal('look please');
+check('eyes wrongly on: a refused picture is dropped, the turn goes on, screenshot is withdrawn', r9 === 'done' && s9.eyes === false && logs9.some((l) => /refused the screenshot picture/.test(l)) && /I see 0 images/.test(s9.history.at(-1).content) && !blind2.requests.at(-1).tools.some((t) => t.function.name === 'screenshot'));
+await blind2.close();
+
+check('max-steps: default 12, a whole number from the flag, nonsense refused', DEFAULT_MAX_STEPS === 12 && parseMaxSteps(undefined) === 12 && parseMaxSteps('30') === 30 && [0, '0', 'x', '2.5', -3].every((v) => { try { parseMaxSteps(v); return false; } catch { return true; } }));
+const e10 = new FakeEngine();
+let out10 = '';
+const s10 = createReplSession({ engine: e10, cfg, out: (t) => (out10 += t), log: () => {}, flushMs: 5, maxSteps: 30 });
+const b10 = llm.requests.length;
+await s10.terminal('build 20 boxes');
+check('max-steps 30: a 20-call turn finishes', e10.calls.length === 20 && llm.requests.length - b10 === 21 && /Built 20\./.test(s10.history.at(-1).content) && !/step cap/.test(out10));
+const e11 = new FakeEngine();
+let out11 = '';
+const s11 = createReplSession({ engine: e11, cfg, out: (t) => (out11 += t), log: () => {}, flushMs: 5 });
+const b11 = llm.requests.length;
+await s11.terminal('build 20 boxes');
+const cap11 = textOf(replies(e11, (r) => r.via === 'cli' && r.prompt === undefined));
+check('default: the turn stops at 12 model calls', llm.requests.length - b11 === 12 && e11.calls.length === 12);
+check('default: it says it stopped at the cap and that continue goes on', /Stopped at the step cap: 12 model calls/.test(out11) && /Type continue to go on/.test(cap11));
+await s11.terminal('continue');
+check('continue: the turn goes on and finishes', e11.calls.length === 20 && /Built 20\./.test(s11.history.at(-1).content));
 
 await llm.close();
 console.log('\n' + pass + ' passed, ' + fail + ' failed');

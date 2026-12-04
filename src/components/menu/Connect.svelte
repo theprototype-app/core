@@ -1263,6 +1263,11 @@
 	.connect-wrap.peek {
 		z-index: calc(var(--z-popover) + 5);
 	}
+	/* 1.92.1: the peek covers the row's chrome anyway — it may take the window's width, so a field opened from the
+	   compact form's Join… shows whole with its Connect and close */
+	.connect-wrap.peek .connect-pill {
+		max-width: calc(100vw - 16px);
+	}
 	/* 43 K3: hidden from Edit positions / Customize — it takes no room and docks nothing */
 	.connect-wrap.cx-hidden {
 		display: none;
@@ -1481,7 +1486,12 @@
 	}
 	.connect-pill.cx-dialing .cx-input {
 		flex: 1 1 auto;
-		min-width: calc(24ch + 20px);
+		min-width: calc(24ch + 12px);
+		padding: 0 6px;
+	}
+	.connect-pill.cx-dialing .cx-btn,
+	.connect-pill.cx-dialing .cx-join-close {
+		padding: 0 8px;
 	}
 	/* 86 B2: the Claude connector chip — the setting-badge's shape, a status dot in front */
 	.cx-claude {

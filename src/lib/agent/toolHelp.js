@@ -24,6 +24,20 @@ function firstSentence(text) {
 	return m ? m[0] : t;
 }
 
+/**
+ * The part of a description about one action: from "<action> = " to the next "; x = " or ". x = " clause, or ''.
+ * @param {string} text @param {string} action
+ */
+export function actionPart(text, action) {
+	if (!/^[a-z_]+$/.test(action)) return '';
+	const m = new RegExp('(^|[;.] )' + action + ' = ').exec(text);
+	if (!m) return '';
+	const start = m.index + m[1].length;
+	const rest = text.slice(start + action.length + 3);
+	const end = /[;.] (?=[a-z_]+ = )/.exec(rest);
+	return text.slice(start, end ? start + action.length + 3 + end.index + 1 : undefined).trim();
+}
+
 /** @param {any} t a tool in the page's shape (OpenAI `{type: 'function', function}` or plain) */
 function plain(t) {
 	const fn = t?.type === 'function' && t.function ? t.function : t;
@@ -62,6 +76,11 @@ export function toolHelp(tools, args, families = FAMILY_ACTIONS, whole = []) {
 		};
 	}
 	const got = one(tool);
+	// 114: one action of a single tool whose text is written as "<action> = …" clauses (show): that action's part
+	if (got && action) {
+		const part = actionPart(got.help, action);
+		if (part) return { tool, action, help: part, fields: got.fields };
+	}
 	if (got) return { tool, ...got };
 	if (whole.includes(tool)) return { tool, note: 'The tool list already carries all of ' + tool + ': its description and fields there are complete.' };
 	const inFamily = new Set(Object.values(families).flatMap((f) => Object.values(f)));

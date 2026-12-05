@@ -442,5 +442,17 @@ check('catalog.json: 78 adds create_shape {path}, no new connector name', (() =>
 	check('113: the find detail is in the full text (what_can_you_do), not the listing', !/every node's code, the \.js files/.test(files.description));
 }
 
+// 114 (114-settings-map): every Settings row has one tier; the listing keeps one clause, the rows and tiers are one help call away
+{
+	const { toolHelp } = await import('../../../src/lib/agent/toolHelp.js');
+	const listedShow = committed.connector.tools.find((/** @type {any} */ t) => t.name === 'show');
+	check('114: the listing says preference in one short clause, without the row examples', /preference = a Settings row by name; name \+ value changes it if its tier allows;/.test(listedShow.description) && !/quality, controls, gizmo, layout rows/.test(listedShow.description));
+	const help = toolHelp(committed.tools, { tool: 'show', action: 'preference' });
+	check('114: what_can_you_do {tool: "show", action: "preference"} answers the tiers and nothing of show\'s other actions', help.action === 'preference' && /^preference = one Settings row by name; every row has ONE tier: ask once/.test(help.help) && /prepare \(you fill it, the person presses Apply/.test(help.help) && /never \(refused by name with its reason/.test(help.help) && /5 nearest rows/.test(help.help) && !/back = |guide_marks = /.test(help.help) && !!help.fields?.properties?.value);
+	const whole = toolHelp(committed.tools, { tool: 'show' });
+	check('114: what_can_you_do {tool: "show"} still answers the whole text', /panels = /.test(whole.help) && /preference = /.test(whole.help) && /back = /.test(whole.help));
+	check('114: an action with no part of its own answers the whole text', /back = /.test(toolHelp(committed.tools, { tool: 'show', action: 'nope' }).help));
+}
+
 console.log('\n' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);

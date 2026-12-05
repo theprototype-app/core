@@ -133,9 +133,15 @@ h.run(async () => {
 			await A.page.evaluate(() => window.__tp.test.v1.aiProviders.setAiAutoUnwrap(false));
 			const stored = await A.page.evaluate(() => localStorage.getItem('aiAutoUnwrap'));
 			h.check(stored === 'false', '3. premise: the host stored "Unwrap new meshes" off (' + stored + ')');
+			// ruling (r8, option c): the setting is the app's own assistant's; a connected AI says no per call (unwrap:false)
 			const off = json(await call(B.client, 'create_mesh', { vertices, faces, name: 'RawOff', position: [-3, 5, 0] }));
+			h.check(!off.error && off.created?.[0]?.unwrapped?.islands === 6, '3. a connected AI still unwraps with the host setting off (it asks per call): ' + short(off.created?.[0] ?? off));
+			const exec = (a) => A.page.evaluate((x) => window.__tp.test.v1.aiTools.executeAiTool('create_mesh', x), a);
+			const inOff = await exec({ vertices, faces, name: 'InAppOff', position: [3, 5, 0] });
+			h.check(!inOff?.error && inOff?.created?.[0] && !inOff.created[0].unwrapped, '3. the in-app assistant with "Unwrap new meshes" off leaves it without: ' + short(inOff?.created?.[0] ?? inOff));
 			await A.page.evaluate(() => window.__tp.test.v1.aiProviders.setAiAutoUnwrap(true));
-			h.check(!off.error && !off.created?.[0]?.unwrapped, '3. the host\'s "Unwrap new meshes" off leaves it without: ' + short(off.created?.[0] ?? off));
+			const inOn = await exec({ vertices, faces, name: 'InAppOn', position: [5, 5, 0] });
+			h.check(!inOn?.error && inOn?.created?.[0]?.unwrapped?.islands === 6, '3. counterfactual: setting on, the in-app assistant unwraps (6 islands): ' + short(inOn?.created?.[0] ?? inOn));
 		});
 	} finally {
 		await bounded(B.client.close().catch(() => {}), 10000);

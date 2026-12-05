@@ -1147,7 +1147,7 @@
 		{
 			"name": "create_tube",
 			"title": "Make a tube along a path",
-			"description": "A tube swept along a smooth 3D path — rail, pipe, cable, handrail, tentacle. path = [[x, y, z], …] in SCENE space, or in the group's own space with parentUuid (the object is placed at the path's centre); radius for all points or radii per point (tapers). Editable with set_geometry (path, radii, closed). Returns the uuid.",
+			"description": "A tube swept along a smooth 3D path — rail, pipe, cable, handrail, tentacle. path = [[x, y, z], …] in SCENE space, or in the group's own space with parentUuid (the object is placed at the path's centre); radius for all points or radii per point (tapers). ring = a closed ring from a few numbers, no point list. Editable with set_geometry (path, radii, closed). Returns the uuid.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -1163,6 +1163,14 @@
 						},
 						"minItems": 2,
 						"maxItems": 200
+					},
+					"ring": {
+						"type": "object",
+						"description": "no path: shape, size, at, axis, flatten. shape = ellipse | superellipse | roundedRect; size [w, h]; at = centre [x, y, z]; axis = its normal x | y | z (default z); flatten 0-0.9 = flat top; corner (roundedRect), power (superellipse)"
+					},
+					"tubularSegments": {
+						"type": "integer",
+						"description": "samples along the path"
 					},
 					"radius": {
 						"type": "number",
@@ -1209,10 +1217,7 @@
 						"type": "boolean",
 						"description": "shadows fall on it (on by default)"
 					}
-				},
-				"required": [
-					"path"
-				]
+				}
 			},
 			"annotations": {
 				"title": "Make a tube along a path",
@@ -11119,6 +11124,13 @@
 										"type": "array"
 									}
 								},
+								"ring": {
+									"type": "object",
+									"description": "no path: shape, size, at, axis…"
+								},
+								"tubularSegments": {
+									"description": "samples along the path"
+								},
 								"radius": {
 									"description": "metres, default 0.05"
 								},
@@ -11146,9 +11158,6 @@
 								"castShadow": {},
 								"receiveShadow": {}
 							},
-							"required": [
-								"path"
-							],
 							"description": "A tube swept along a smooth 3D path — rail, pipe, cable, handrail, tentacle. path = [[x, y, z], …] in SCENE space…"
 						},
 						"extrude": {

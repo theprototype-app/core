@@ -248,6 +248,41 @@ describe('G3 create_tube', () => {
 		expect(live(o.uuid)).toBeUndefined();
 	});
 
+	it('fw-mcp-enhance M5: a ring from a few numbers', () => {
+		const e = tubeRecordOf({ ring: { shape: 'ellipse', size: [0.6, 0.5], at: [1, 1.6, 0] }, radius: 0.03 });
+		expect(e.error).toBeUndefined();
+		expect(e.center).toEqual([1, 1.6, 0]);
+		expect(e.record.closed).toBe(true);
+		expect(e.record.points.length).toBe(12);
+		// on the wall (axis z): every point at z 0, 0.3 wide and 0.25 high from the centre
+		expect(e.record.points.every((p) => p.pos[2] === 0)).toBe(true);
+		expect(Math.max(...e.record.points.map((p) => p.pos[0]))).toBeCloseTo(0.3, 5);
+		expect(Math.max(...e.record.points.map((p) => p.pos[1]))).toBeCloseTo(0.25, 5);
+		// flatten cuts the top off as a flat edge, the bottom stays
+		const f = tubeRecordOf({ ring: { size: [0.6, 0.5], flatten: 0.2 } });
+		expect(Math.max(...f.record.points.map((p) => p.pos[1]))).toBeCloseTo(0.15, 5);
+		expect(Math.min(...f.record.points.map((p) => p.pos[1]))).toBeCloseTo(-0.25, 5);
+		// flat on the ground (axis y)
+		const g = tubeRecordOf({ ring: { shape: 'roundedRect', size: [2, 1], corner: 0.2, axis: 'y' } });
+		expect(g.record.points.length).toBe(12);
+		expect(g.record.points.every((p) => p.pos[1] === 0)).toBe(true);
+		const q = tubeRecordOf({ ring: { shape: 'superellipse', size: 1 } });
+		expect(q.record.points.length).toBe(16);
+		expect(tubeRecordOf({ ring: { shape: 'star', size: 1 } }).error).toMatch(/ring\.shape/);
+		expect(tubeRecordOf({ ring: { size: [1] } }).error).toMatch(/ring\.size/);
+		expect(tubeRecordOf({ ring: { size: 1 }, path: [[0, 0, 0], [1, 0, 0]] }).error).toMatch(/not with path/);
+	});
+
+	it('M5: samples follow the path length (a 24-point ring is not 12 a span)', () => {
+		const ring24 = Array.from({ length: 24 }, (_, i) => [0.27 * Math.cos((i / 24) * Math.PI * 2), 1.6 + 0.24 * Math.sin((i / 24) * Math.PI * 2), 0]);
+		const dense = tubeRecordOf({ path: ring24, closed: true, radius: 0.03 });
+		expect(dense.record.segmentsPerSpan).toBe(2);
+		// a long, sparse path keeps the old smoothness
+		expect(tubeRecordOf({ path: [[0, 0, 0], [2, 1, 0], [4, 0, 0]], radius: 0.05 }).record.segmentsPerSpan).toBe(12);
+		expect(tubeRecordOf({ path: ring24, closed: true, tubularSegments: 96 }).record.segmentsPerSpan).toBe(4);
+		expect(tubeRecordOf({ path: ring24, tubularSegments: 2 }).error).toMatch(/tubularSegments/);
+	});
+
 	it('refuses a bad path', () => {
 		expect(tubeRecordOf({ path: [[0, 0, 0]] }).error).toMatch(/at least 2/);
 		expect(tubeRecordOf({ path: [[0, 0, 0], [1, 1]] }).error).toMatch(/path\[1\]/);

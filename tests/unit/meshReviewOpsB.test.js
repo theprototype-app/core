@@ -793,7 +793,7 @@ describe('BUGS: other ops', () => {
 		expect(m.cTop, `cTop ${m.cTop} for ${live} live corners`).toBeLessThan(10 * live);
 	});
 
-	it.fails('BUG-B5: bisect leaves the back face of a double-sided sheet uncut (findEdge sees the front face\'s new cut edge)', () => {
+	it('BUG-B5: bisect leaves the back face of a double-sided sheet uncut (findEdge sees the front face\'s new cut edge)', () => {
 		const m = kernelOf(doubleSidedQuadPoly());
 		const r = bisect(m, { point: [0, 0, 0], normal: [1, 1, 0] }); // x + y = 0: through corners 1 (1,-1) and 3 (-1,1)
 		expect(m.validate()).toEqual([]);
@@ -807,7 +807,7 @@ describe('BUGS: other ops', () => {
 });
 
 describe('BUGS: loop cut / knife', () => {
-	it.fails('BUG-B6: a knife cut corner to corner along a quad\'s triangulation diagonal cuts nothing (returns null)', () => {
+	it('BUG-B6: a knife cut corner to corner along a quad\'s triangulation diagonal cuts nothing (returns null)', () => {
 		// a 3x3 grid; the line (0,0)-(3,3) crosses three quads corner to corner. The diagonal is a triangulation
 		// artifact (the editor hides it and dissolve refuses it), so the user sees quads and expects them split.
 		// The other diagonal (antiDiagonal in holds) does cut.

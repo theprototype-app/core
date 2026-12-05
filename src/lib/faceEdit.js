@@ -188,6 +188,7 @@ export {
 	meshEditOutline,
 	meshEditTriWire,
 	faceEditObject,
+	meshHealthLine,
 	faceEditHighlight,
 	faceEditOp,
 	faceEditAmount,
@@ -9004,7 +9005,7 @@ const KEEPS_SELECTION = new Set(['extrude', 'inset', 'move', 'flip']);
 /** the mesh-wide and region operators meshOpOnObject runs (the region ones read `triIndices`) */
 export const OBJECT_MESH_OPS = /** @type {const} */ (['loop_cut', 'bridge', 'solidify', 'symmetrize', 'merge', 'recalc_normals', 'triangulate', 'quads']);
 /** the ones that act on the whole mesh, whatever is selected */
-export const WHOLE_MESH_OPS = /** @type {const} */ (['symmetrize', 'merge', 'recalc_normals', 'triangulate', 'quads']);
+export const WHOLE_MESH_OPS = /** @type {const} */ (['symmetrize', 'merge', 'recalc_normals', 'triangulate', 'quads', 'repair', 'derive_marks']);
 
 /**
  * Run one of OBJECT_MESH_OPS on an object. Options: loop_cut {cuts 1-20, position 0.01-0.99 (one cut), across: the
@@ -9097,6 +9098,23 @@ export function meshOpOnObject(uuid, op, triIndices, options = {}) {
 		);
 		if ('error' in r) return r;
 		return { ok: true, triangles: count(), kept: null, note: 'mirrored ' + r.pairs + ' triangles across ' + axis.toUpperCase() + ', kept the ' + (keep > 0 ? '+' : '-') + ' side' };
+	}
+	// fw-mesh-features stage 3: Repair (weld, drop slivers, fix normals) and the derived marks, the toolbox's words
+	if (op === 'repair') {
+		const threshold = num(options.distance, 0.001);
+		if (!(threshold >= 0.0001 && threshold <= 1)) return { ok: false, error: 'repair: distance from 0.0001 to 1 m' };
+		const r = kernel((ops, om) => ops.repairMesh(om, { weld: (/** @type {any} */ o) => ops.mergeByDistance(o, threshold) }));
+		if ('error' in r) return r;
+		return { ok: true, triangles: count(), kept: null, note: editSession.ops.repairSentence(r), report: { welded: r.welded, slivers: r.slivers, flipped: r.flipped, health: r.after } };
+	}
+	if (op === 'derive_marks') {
+		const from = options.from ?? 'angle';
+		const angle = Math.min(Math.max(num(options.angle, 30), 0), 180);
+		if (!['angle', 'uv_islands', 'sharp'].includes(from)) return { ok: false, error: "derive_marks: from 'angle' (sharp where faces meet over angle°), 'uv_islands' (seams) or 'sharp' (crease the sharp edges)" };
+		const r = kernel((ops, om) => (from === 'uv_islands' ? ops.seamsFromIslands(om) : from === 'sharp' ? ops.creaseFromSharp(om) : ops.sharpFromAngle(om, angle, null)));
+		if ('error' in r) return r;
+		const what = from === 'uv_islands' ? ' seams along the UV island borders' : from === 'sharp' ? ' sharp edges creased' : ' edges marked sharp (faces meeting over ' + angle + '°)';
+		return { ok: true, triangles: count(), kept: null, note: r.changed + what };
 	}
 	if (op === 'merge') {
 		const threshold = num(options.distance, 0.001);
@@ -9305,6 +9323,32 @@ export function edgeOpOnObject(uuid, op, edgeKeys, options = {}) {
 		// op's own partition whenever the triangle count matches, which a slide's always does)
 		return commitMeshGeoTriple(uuid, stateOfTris(tris, readStoredFaces(geometry) ?? partition), after) ? null : 'the edit could not be committed';
 	};
+	// fw-mesh-features stage 3: crease {amount 0..1} / mark {sharp?, seam?} the picked edges (the Marks row's words)
+	if (op === 'crease' || op === 'mark') {
+		/** @type {{ crease?: number, sharp?: boolean, seam?: boolean }[]} */
+		const whats = [];
+		if (op === 'crease') {
+			const amount = num(options.amount, 1);
+			if (!(amount >= 0 && amount <= 1)) return { ok: false, error: 'crease: amount from 0 (clear) to 1 (fully sharp)' };
+			whats.push({ crease: amount });
+		} else {
+			if (typeof options.sharp === 'boolean') whats.push({ sharp: options.sharp });
+			if (typeof options.seam === 'boolean') whats.push({ seam: options.seam });
+			if (!whats.length) return { ok: false, error: 'mark: sharp true/false and/or seam true/false' };
+		}
+		const r = kernel((ops, om) => {
+			const pairs = ops.edgesOfKeys(om, keys);
+			let changed = 0;
+			for (const what of whats) {
+				const one = ops.markEdges(om, pairs, what);
+				if (one && 'error' in one) return one;
+				changed = Math.max(changed, one.changed);
+			}
+			return { changed };
+		});
+		if ('error' in r) return r;
+		return { ok: true, triangles: count(), keptEdges: keys, note: whats.map((w) => markSentence(r.changed, w)).join('; ') };
+	}
 	if (op === 'bevel') {
 		const wanted = Math.max(1, Math.min(Math.round(num(options.segments, 1)) || 1, 8));
 		const profile = Math.min(Math.max(num(options.profile, 0), -1), 1);

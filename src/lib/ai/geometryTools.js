@@ -702,7 +702,7 @@ const cutsAlong = (op) => op?.op === 'loop_cut' && (op.around !== undefined || o
  */
 function wordContext(object, tris, topo, parsed, slots, loops) {
 	const w = parsed.words;
-	/** @type {{toWorld?: (p: number[]) => number[], islandOfFace?: (f: number) => number, islands?: number, newLoops?: number[][]}} */
+	/** @type {{toWorld?: (p: number[]) => number[], islandOfFace?: (f: number) => number, islands?: number, newLoops?: number[][], markedEdges?: Set<number>}} */
 	const ctx = {};
 	object.updateWorldMatrix(true, false);
 	const m = object.matrixWorld;
@@ -720,6 +720,24 @@ function wordContext(object, tris, topo, parsed, slots, loops) {
 			ctx.islands = groups.length;
 			ctx.islandOfFace = (f) => ofTri.get(topo.faces[f].tris[0]) ?? -1;
 		}
+	}
+	if (w.marked) {
+		// the stored marks (corner-keyed: corner c's edge runs to the next corner of its triangle) as edge numbers
+		const st = object.geometry.userData?.__edges;
+		const bit = w.marked === 'crease' ? 255 : w.marked === 'sharp' ? 512 : 256;
+		/** @type {Set<number>} */
+		const set = new Set();
+		const n = Math.min(st?.at?.length ?? 0, st?.val?.length ?? 0);
+		for (let i = 0; i < n; i++) {
+			if (!(Number(st.val[i]) & bit)) continue;
+			const c = Number(st.at[i]);
+			const t = Math.floor(c / 3);
+			const a = tris[t]?.[c % 3];
+			const b = tris[t]?.[(c + 1) % 3];
+			const e = a && b ? topo.edgeAt.get(edgeKey(vertexKey(a), vertexKey(b))) : undefined;
+			if (e !== undefined) set.add(e);
+		}
+		ctx.markedEdges = set;
 	}
 	if (w.newLoop !== null) ctx.newLoops = loops.map((keys) => /** @type {number[]} */ (keys.map((k) => topo.edgeAt.get(k)).filter((i) => i !== undefined)));
 	return ctx;

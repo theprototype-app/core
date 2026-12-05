@@ -288,7 +288,7 @@ export function edgeChains(topo, edgeIndices) {
 // ---- the select: what was asked ---------------------------------------------------------------------------------
 
 const WORDS_HELP =
-	'select words: loop (true, or the number of the face / edge it runs through, or in faces mode the axis it goes around: "x", "y", "z"), ring (edges: the parallel rungs), border (true = the rim of the pick; or a direction word: the rim of the faces facing that way), grow: n, shrink: n, invert, linked, island: n (a UV island as uv_islands numbers them), world: {box: {min, max}} (a box in WORLD metres), like: n (elements like number n), newLoop: n (a loop the last loop_cut of this call made)';
+	'select words: loop (true, or the number of the face / edge it runs through, or in faces mode the axis it goes around: "x", "y", "z"), ring (edges: the parallel rungs), border (true = the rim of the pick; or a direction word: the rim of the faces facing that way), grow: n, shrink: n, invert, linked, island: n (a UV island as uv_islands numbers them), marked: crease | sharp | seam, world: {box: {min, max}} (a box in WORLD metres), like: n (elements like number n), newLoop: n (a loop the last loop_cut of this call made)';
 
 /** @param {any} v */
 const isIndex = (v) => Number.isInteger(v) && v >= 0;
@@ -298,7 +298,7 @@ const isIndex = (v) => Number.isInteger(v) && v >= 0;
  * (loop / ring: n, border, island, like, a world box) needs none.
  * @param {any} select @param {'faces'|'vertices'|'edges'} [as] the mode the select is read in when it names none
  *   (an edge op's select is an edge select)
- * @returns {{mode: 'faces'|'vertices'|'edges'|null, base: any, words: {loop: true|number|null, loopAxis: number|null, ring: true|number|null, border: boolean, borderNormal: number[]|null, grow: number, shrink: number, invert: boolean, linked: boolean, island: number[]|null, worldBox: {min: number[], max: number[]}|null, like: {index: number, by: string|null}|null, newLoop: number|'all'|null, angle: number}, wordy: boolean} | {error: string}}
+ * @returns {{mode: 'faces'|'vertices'|'edges'|null, base: any, words: {loop: true|number|null, loopAxis: number|null, ring: true|number|null, border: boolean, borderNormal: number[]|null, grow: number, shrink: number, invert: boolean, linked: boolean, island: number[]|null, marked: string|null, worldBox: {min: number[], max: number[]}|null, like: {index: number, by: string|null}|null, newLoop: number|'all'|null, angle: number}, wordy: boolean} | {error: string}}
  */
 export function parseSelectWords(select, as) {
 	if (!select || typeof select !== 'object' || Array.isArray(select)) return /** @type {{error: string}} */ (parseSelect(select));
@@ -306,7 +306,7 @@ export function parseSelectWords(select, as) {
 	const mode = select.mode ?? null;
 	const readAs = mode ?? as ?? 'faces';
 	/** @type {any} */
-	const words = { loop: null, loopAxis: null, ring: null, border: false, borderNormal: null, grow: 0, shrink: 0, invert: false, linked: false, island: null, worldBox: null, like: null, newLoop: null };
+	const words = { loop: null, loopAxis: null, ring: null, border: false, borderNormal: null, grow: 0, shrink: 0, invert: false, linked: false, island: null, marked: null, worldBox: null, like: null, newLoop: null };
 	if (select.newLoop !== undefined) {
 		if (select.newLoop !== 'all' && !isIndex(select.newLoop)) return { error: 'select.newLoop: which of the loops the last loop_cut of this call made, counted from 0 (around: from the low end of the axis), or "all"' };
 		words.newLoop = select.newLoop;
@@ -348,6 +348,11 @@ export function parseSelectWords(select, as) {
 		if (typeof select[k] !== 'boolean') return { error: 'select.' + k + ': true or false' };
 		words[k] = select[k];
 	}
+	// fw-mesh-features stage 3: the edges carrying a mark (Edit Mesh's Select creased / sharp / seam)
+	if (select.marked !== undefined) {
+		if (!['crease', 'sharp', 'seam'].includes(select.marked)) return { error: "select.marked: 'crease', 'sharp' or 'seam' (the edges carrying that mark)" };
+		words.marked = select.marked;
+	}
 	if (select.island !== undefined) {
 		const list = Array.isArray(select.island) ? select.island : [select.island];
 		if (!list.length || !list.every(isIndex)) return { error: 'select.island: a UV island number from uv_islands (or a list of them)' };
@@ -369,7 +374,7 @@ export function parseSelectWords(select, as) {
 		words.like = { index, by: by ?? null };
 	}
 	const filtered = select.all === true || select.indices !== undefined || select.normal !== undefined || localBox !== undefined || select.slot !== undefined || select.part !== undefined;
-	const started = words.newLoop !== null || isIndex(words.loop) || isIndex(words.ring) || words.borderNormal || words.island || words.worldBox || words.like || (words.border && !words.borderNormal);
+	const started = words.newLoop !== null || isIndex(words.loop) || isIndex(words.ring) || words.borderNormal || words.island || words.marked || words.worldBox || words.like || (words.border && !words.borderNormal);
 	if (!filtered && !started) return { error: 'select: give indices, normal, box, slot, part or all: true; or a word: ' + WORDS_HELP };
 	/** @type {any} */
 	let base = null;
@@ -377,7 +382,7 @@ export function parseSelectWords(select, as) {
 		base = parseSelect({ all: select.all, indices: select.indices, normal: select.normal, angle: select.angle, box: localBox, slot: select.slot, part: select.part });
 		if ('error' in base) return base;
 	} else if (select.angle !== undefined && (!Number.isFinite(Number(select.angle)) || Number(select.angle) < 0 || Number(select.angle) > 180)) return { error: 'select.angle: degrees, 0-180 (default 30)' };
-	const wordy = !!(words.newLoop !== null || words.loop !== null || words.ring !== null || words.border || words.grow || words.shrink || words.invert || words.linked || words.island || words.worldBox || words.like);
+	const wordy = !!(words.newLoop !== null || words.loop !== null || words.ring !== null || words.border || words.grow || words.shrink || words.invert || words.linked || words.island || words.marked || words.worldBox || words.like);
 	return { mode, base, words: { ...words, angle: select.angle === undefined ? 30 : Number(select.angle) }, wordy };
 }
 
@@ -413,7 +418,7 @@ const verticesOfEdges = (topo, edges) => {
 /**
  * What a parsed select picks on a mesh.
  * @param {Topo} topo @param {'faces'|'vertices'|'edges'} mode @param {ReturnType<typeof parseSelectWords>} parsed
- * @param {{toWorld?: (p: number[]) => number[], islandOfFace?: (f: number) => number, islands?: number, newLoops?: number[][]}} [ctx]
+ * @param {{toWorld?: (p: number[]) => number[], islandOfFace?: (f: number) => number, islands?: number, newLoops?: number[][], markedEdges?: Set<number>}} [ctx]
  *   toWorld = a local point in world metres (a world box needs it); islandOfFace = a face's UV island number;
  *   newLoops = the edge numbers of each loop the call's last loop_cut made
  * @returns {{picked: number[], outOfRange: number[], note?: string} | {error: string}} element numbers, ascending
@@ -495,6 +500,14 @@ export function pickByWords(topo, mode, parsed, ctx = {}) {
 		if (mode === 'faces') narrow(inIsland);
 		else if (mode === 'vertices') narrow((i) => topo.vertexFaces[i].some(inIsland));
 		else narrow((i) => topo.edges[i].faces.some(inIsland));
+	}
+	if (w.marked) {
+		const mine = ctx.markedEdges ?? new Set();
+		if (mode === 'edges') narrow((i) => mine.has(i));
+		else if (mode === 'vertices') {
+			const ends = verticesOfEdges(topo, mine);
+			narrow((i) => ends.has(i));
+		} else narrow((f) => topo.faceEdges[f].some((/** @type {number} */ e) => mine.has(e)));
 	}
 	if (w.like) {
 		const i = w.like.index;

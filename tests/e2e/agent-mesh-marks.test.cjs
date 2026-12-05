@@ -105,6 +105,10 @@ h.run(async () => {
 			const bad = json(await call(B.client, 'edit_mesh', { object: box, select: { mode: 'edges', normal: 'top' }, ops: [{ op: 'mark' }] }));
 			h.check(!!bad.error && /sharp/.test(bad.error), '2. op mark with nothing to mark is refused with the words: ' + short(bad));
 		});
+		await section('2b. select {marked}', async () => {
+			const r = json(await call(B.client, 'edit_mesh', { object: box, select: { mode: 'edges', marked: 'crease' }, ops: [] }));
+			h.check(!r.error && JSON.stringify(r).includes('"count":4'), '2b. select {mode: edges, marked: crease} picks the 4 creased edges: ' + short(r.picked ?? r));
+		});
 		await section('3. derive_marks from angle', async () => {
 			const r = json(await call(B.client, 'edit_mesh', { object: box, ops: [{ op: 'derive_marks', from: 'angle', angle: 30 }] }));
 			h.check(!r.error && /12/.test(String(r.updated?.[0]?.ops?.[0]?.note ?? '')), '3. derive_marks {from: angle} marks the 12 box edges sharp: ' + short(r));

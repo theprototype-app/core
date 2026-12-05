@@ -1,0 +1,140 @@
+// @ts-nocheck: scene fixtures built ad hoc (the checkJs rule for test fixtures)
+// fw-mesh-tools T1 (owner, 5 Dec): keepMode / view on edit_mesh {session}: the person's Edit Mesh stays in the mode
+// they chose, and view sets the mode tab. Harness of meshSession110 (real faceEdit session, real history).
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import * as THREE from 'three';
+import { get } from 'svelte/store';
+
+vi.mock('$lib/objectActions', () => ({ moveObjectToGroup: () => {}, duplicateObject: () => null }));
+vi.mock('$lib/geometries.svelte', async () =>
+	(await import('./helpers/geometriesStub.js')).geometriesStub()
+);
+vi.mock('$lib/physics', () => ({ setPhysicsFor: () => {}, physicsShapeChanged: () => {} }));
+
+const { objectsGroup, isLocked, globalScene, TControls } =
+	await import('../../src/stores/sceneStore');
+const { peers } = await import('../../src/stores/appStore');
+const history = await import('../../src/lib/history.js');
+const { stampGeometryParams } = await import('../../src/lib/geometryEdit.js');
+const { geometryTool, GEOMETRY_AI_TOOLS } = await import('../../src/lib/ai/geometryTools.js');
+const fe = await import('../../src/lib/faceEdit.js');
+const me = await import('../../src/lib/meshEdit.js');
+const words = await import('../../src/lib/ai/meshWordsCore.js');
+
+let group;
+
+beforeEach(async () => {
+	group = new THREE.Group();
+	objectsGroup.set(group);
+	// the vertex session needs the scene (its handles) and the gizmo it attaches: a stand-in that does nothing
+	const scene = new THREE.Scene();
+	scene.add(group);
+	globalScene.set(scene);
+	TControls.set(new Proxy({ dragging: false }, { get: (t, k) => (k in t ? t[k] : () => {}) }));
+	peers.set({ send: () => {}, peer: { id: 'me' } });
+	history.undoStack.set([]);
+	await fe.loadKernelOps();
+});
+afterEach(() => {
+	me.exitEditMode();
+	fe.exitFaceEdit();
+	isLocked.set(null);
+});
+
+function box(name = 'Crate') {
+	const m = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial());
+	m.name = name;
+	stampGeometryParams(m);
+	group.add(m);
+	return m;
+}
+/** one call, as agentCore runs one (a history batch); `person` = the connector in the person's tab */
+async function call(object, args, person = true) {
+	history.beginHistoryBatch();
+	try {
+		return await geometryTool('edit_mesh', { object: object.uuid, ...args }, () => null, {
+			person
+		});
+	} finally {
+		history.endHistoryBatch();
+	}
+}
+const topoOf = (o) => {
+	const { tris, partition } = fe.facePartitionOf(o.geometry);
+	return words.meshTopo(tris, partition);
+};
+const topFace = (o) => topoOf(o).faces.find((f) => f.normal[1] > 0.9);
+
+describe("fw-mesh-tools T1: keepMode and view in the person's Edit Mesh", () => {
+	it('without keepMode an edge op switches their tab to Edges (the behaviour the owner reported)', async () => {
+		const b = box();
+		await call(b, { session: 'open', select: { normal: 'top' }, ops: [] });
+		expect(get(fe.faceEditSubmode)).toBe('faces');
+		await call(b, {
+			session: 'keep',
+			select: { mode: 'edges', border: 'top' },
+			ops: [{ op: 'bevel', width: 0.05 }]
+		});
+		expect(get(fe.faceEditSubmode)).toBe('edges');
+	});
+
+	it('keepMode: an edge op runs, their tab stays on Faces and no edge pick is lit there', async () => {
+		const b = box();
+		await call(b, { session: 'open', select: { normal: 'top' }, ops: [] });
+		const r = await call(b, {
+			session: 'keep',
+			keepMode: true,
+			select: { mode: 'edges', border: 'top' },
+			ops: [{ op: 'bevel', width: 0.05 }]
+		});
+		expect(r.updated[0].ok).toBe(true);
+		expect(topoOf(b).faces.length).toBeGreaterThan(6);
+		expect(get(fe.faceEditObject)).toBe(b.uuid);
+		expect(get(fe.faceEditSubmode)).toBe('faces');
+		expect(get(fe.edgeEditSelected).length).toBe(0);
+		expect(r.session.mode).toBe('faces');
+	});
+
+	it('keepMode: a vertex transform runs without opening the vertex session (no dots on their screen)', async () => {
+		const b = box();
+		await call(b, { session: 'open', select: { normal: 'top' }, ops: [] });
+		const r = await call(b, {
+			session: 'keep',
+			keepMode: true,
+			select: { mode: 'vertices', box: { min: [-1, 0.4, -1], max: [1, 1, 1] } },
+			ops: [{ op: 'transform', offset: [0, 0.25, 0] }]
+		});
+		expect(r.error).toBeUndefined();
+		expect(get(me.editingObject)).toBeFalsy();
+		expect(get(fe.faceEditObject)).toBe(b.uuid);
+		expect(get(fe.faceEditSubmode)).toBe('faces');
+		expect(r.changed.bounds.after.max[1]).toBeCloseTo(0.75, 3);
+	});
+
+	it('view: "edges" with ops: [] switches their tab as the Edges tab does; a bad word is refused', async () => {
+		const b = box();
+		await call(b, { session: 'open', select: { normal: 'top' }, ops: [] });
+		const r = await call(b, { session: 'keep', view: 'edges', ops: [] });
+		expect(get(fe.faceEditSubmode)).toBe('edges');
+		expect(r.session.mode).toBe('edges');
+		const bad = await call(b, { session: 'keep', view: 'dots', ops: [] });
+		expect(bad.error).toMatch(/view: faces \| edges \| vertices/);
+	});
+
+	it('keepMode / view without a person (the local agent) change nothing about the edit', async () => {
+		const b = box();
+		const r = await call(
+			b,
+			{
+				session: 'keep',
+				keepMode: true,
+				view: 'faces',
+				select: { normal: 'top' },
+				ops: [{ op: 'extrude', distance: 0.2 }]
+			},
+			false
+		);
+		expect(r.updated[0].ok).toBe(true);
+		expect(get(fe.faceEditObject)).toBeFalsy();
+	});
+});

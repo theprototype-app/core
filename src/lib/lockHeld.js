@@ -12,6 +12,8 @@ import { peers, userdata } from '../stores/appStore';
 import { sessionNow } from './sessionClock';
 import { holderOf, LOCK_ROWS_PER_PEER, LOCK_RACE_MS } from './lockTrust';
 import { agentPinned, isAgentPinned, unpinAgentLocks, agentsField } from './agentLocks.js';
+// e2e seam (debugHooks lockHeld): which agent in a peer's tab holds a lock, as other tabs see it (113-consent row 6)
+export { remoteAgentOf } from './agentLocks.js';
 
 /** @type {import('svelte/store').Writable<Map<string, number>>} uuid -> when we took it */
 export const myLocks = writable(new Map());

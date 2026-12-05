@@ -17,14 +17,14 @@ import { beginHistoryBatch, endHistoryBatch } from '$lib/history';
 /** @typedef {import('./aiState.js').UiMessage} UiMessage */
 
 // 2.0-int: the stores live in the aiState leaf (the chat UI reads them on boot; this module loads on the first prompt)
-import { aiMessages, aiBusy, aiStatus, replySpeech } from './aiState.js';
+import { aiMessages, aiBusy, aiStatus, replySpeech, speakReplies, speaking, ttsHint } from './aiState.js';
 export { aiMessages, aiBusy, aiStatus };
 // fw-voice-replies: spoken replies ride THIS lazy chunk (the build is at its file ceiling, and both boots are at their
 // size budget: a chunk of their own would be a new build file). aiState `loadSpeech()` is the one way to them; nothing
 // else may import tts.js or ttsPlayback.js.
 import * as tts from './tts.js';
 import * as ttsPlayback from './ttsPlayback.js';
-export const speech = { tts, ttsPlayback };
+export const speech = { tts, ttsPlayback, state: { speakReplies, speaking, ttsHint } };
 
 /** @type {AbortController|null} */
 let controller = null;
@@ -36,6 +36,7 @@ const MAX_TRANSCRIPT = 40; // cap API turns so long sessions don't balloon token
 
 /** Cancel the in-flight run (commits whatever already applied). */
 export function stopAi() {
+	replySpeech.stop(); // fw-voice-replies: Stop cuts the voice too (here, not in aiState: off the boot)
 	if (controller) controller.abort();
 }
 
@@ -209,6 +210,7 @@ export async function runPrompt(text, images = []) {
 	const trimmed = (text || '').trim();
 	if (!trimmed && !images.length) return;
 	if (get(aiBusy)) return;
+	replySpeech.stop(); // fw-voice-replies: a new message from the person ends the voice of the last answer
 
 	if (explainMissing('assistant')) return; // 59 T5
 	const config = activeAiConfig();

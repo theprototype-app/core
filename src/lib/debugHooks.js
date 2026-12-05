@@ -307,8 +307,8 @@ export const DEBUG_HOOKS = [
 	['aiStt', () => import('./ai/stt.js')],
 	['sttCapture', () => import('./ai/sttCapture.js')],
 	// fw-voice-replies: spoken replies have no hook of their own (a hook's import() would make them a build file): the
-	// engines and the queue are aiAssistant.speech.tts / .ttsPlayback, the switch and its stores aiState.speakReplies / …
-	['aiState', () => import('./ai/aiState.js')],
+	// engines and the queue are aiAssistant.speech.tts / .ttsPlayback, the switch and its stores aiAssistant.speech.state.*
+	// (no ['aiState', import()] row: it would cost the boot a namespace object for a module that is bundled statically)
 	['faceEdit', () => import('./faceEdit')],
 	['meshToolParams', () => import('./meshToolParams')],
 	['avatarModel', () => import('./avatarModel')],

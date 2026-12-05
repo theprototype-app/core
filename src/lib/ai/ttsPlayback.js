@@ -310,6 +310,7 @@ function mayStart() {
  * @param {string} id the reply's own id @param {string} fullText @param {boolean} [final]
  */
 export function feedReply(id, fullText, final = false) {
+	fullText = String(fullText ?? '');
 	if (!id || !mayStart()) {
 		if (id) cutters.delete(id);
 		return;

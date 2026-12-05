@@ -204,11 +204,12 @@ export function applyAgentChatMessage(fromPeer, data) {
 	agentChatState.set(next);
 	const k = kindOf(data);
 	// fw-voice-replies: an agent's answer TO ME is spoken as it streams (its `ask` question too, never the option buttons)
+	// (the feed takes the raw fields: ttsPlayback.feedReply makes them strings, off the boot)
 	if ((k === 'reply' || k === 'ask') && samePeer(data.to, myPeerId())) {
-		replySpeech.feed('agent:' + String(data.id ?? ''), k === 'ask' ? String(data.ask?.question ?? '') : String(data.text ?? ''), !data.partial);
-	}
-	if ((k === 'reply' || k === 'ask') && !data.partial && samePeer(data.to, myPeerId()) && get(aiAssistantHidden) !== '' && notifyOn('agent')) {
-		showToast(peerLabel(fromPeer) + ' answered you in the AI assistant.', [{ label: 'Show', action: () => openChatInAssistant(data.chatId) }]);
+		replySpeech.feed('agent:' + data.id, data.ask?.question ?? data.text, !data.partial);
+		if (!data.partial && get(aiAssistantHidden) !== '' && notifyOn('agent')) {
+			showToast(peerLabel(fromPeer) + ' answered you in the AI assistant.', [{ label: 'Show', action: () => openChatInAssistant(data.chatId) }]);
+		}
 	}
 }
 

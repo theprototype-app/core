@@ -194,11 +194,11 @@ h.run(async () => {
 		v.aiAssistantHidden.set('');
 	}, origin);
 	await page.waitForSelector('#ai-speak', { state: 'visible', timeout: 20000 });
-	await h.eventually(() => page.evaluate(() => !!window.__tp.test.v1.aiAssistant?.speech?.ttsPlayback?.spokenLog && !!window.__tp.test.v1.aiState?.speakReplies), (ok) => ok === true, 'premise: the speech modules are loaded', 20000);
+	await h.eventually(() => page.evaluate(() => !!window.__tp.test.v1.aiAssistant?.speech?.ttsPlayback?.spokenLog && !!window.__tp.test.v1.aiAssistant?.speech?.state?.speakReplies), (ok) => ok === true, 'premise: the speech modules are loaded', 20000);
 
 	// ================= 1. Settings > AI > Voice =================
 	const fresh = await store(page, 'aiAssistant.speech.tts.ttsConfig');
-	const freshOn = await store(page, 'aiState.speakReplies');
+	const freshOn = await store(page, 'aiAssistant.speech.state.speakReplies');
 	h.check(freshOn === false && fresh.preset === 'browser', `spoken replies are off by default, on the browser voice (${freshOn}, ${fresh.preset})`);
 	h.check((await page.getAttribute('#ai-speak', 'aria-pressed')) === 'false', 'the AI window\'s Speak replies button reads off');
 	await openVoicePage(page);
@@ -210,7 +210,7 @@ h.run(async () => {
 	h.check((await page.locator('#row-tts-voice-en').count()) === 1 && (await page.locator('#row-tts-voice-ru').count()) === 1, 'a voice row per language: English and Russian');
 	h.check((await page.locator('#ai-tts-base').count()) === 0, 'the browser voice shows no server fields');
 	await page.locator('#ai-tts-speak').click();
-	await h.eventually(() => store(page, 'aiState.speakReplies'), (on) => on === true, 'the Settings switch turns spoken replies on', 5000);
+	await h.eventually(() => store(page, 'aiAssistant.speech.state.speakReplies'), (on) => on === true, 'the Settings switch turns spoken replies on', 5000);
 	h.check((await page.evaluate(() => localStorage.getItem('aiSpeak'))) === '1', 'the switch is persisted on this device (aiSpeak)');
 	h.check((await page.getAttribute('#ai-speak', 'aria-pressed')) === 'true', 'the AI window\'s button follows the same switch');
 	// the Test button speaks one sentence in that language through the chosen voice
@@ -233,7 +233,7 @@ h.run(async () => {
 	h.check(said[0]?.text === 'Added three trees by the fire.' && said[1]?.text === 'They are Cone shapes with id.', 'in order, one sentence per utterance, cleaned of the id and the code: ' + JSON.stringify(said.map((s) => s.text)));
 	h.check(said.every((s) => s.voice === 'fake-en' && s.lang === 'en-US'), 'an English reply takes the device\'s default English voice');
 	h.check(!said.some((s) => /secret|3f2504e0|```/.test(s.text)), 'no code and no id was read out');
-	await h.eventually(() => store(page, 'aiState.speaking'), (v) => v === false, 'speaking ends when the queue is empty', 5000);
+	await h.eventually(() => store(page, 'aiAssistant.speech.state.speaking'), (v) => v === false, 'speaking ends when the queue is empty', 5000);
 	await shot(page, 'desktop-ai-window-speaking-on');
 	// the whole reply, and the chosen voice and speed
 	await setTts(page, { length: 'full', speed: 1.5 });
@@ -260,7 +260,7 @@ h.run(async () => {
 	}, VOICES.filter((v) => !v.lang.startsWith('ru')));
 	aiText = 'Сделал куб красным. Он стоит в центре.';
 	await ask(page, 'сделай куб красным');
-	await h.eventually(() => store(page, 'aiState.ttsHint'), (t) => /no Russian voice/.test(t), 'with no Russian voice the hint says so', 8000);
+	await h.eventually(() => store(page, 'aiAssistant.speech.state.ttsHint'), (t) => /no Russian voice/.test(t), 'with no Russian voice the hint says so', 8000);
 	h.check((await spoken(page)).length === 0, 'and the Russian reply stays silent (never an English voice reading Russian)');
 	h.check(/no Russian voice/.test((await page.getAttribute('#ai-speak', 'title')) || ''), 'the button\'s tooltip carries the hint');
 	h.check((await page.locator('.tp-toast', { hasText: /voice/i }).count()) === 0, 'no error toast for a missing voice');
@@ -274,14 +274,14 @@ h.run(async () => {
 
 	// ================= 4. what stops the voice =================
 	const longReply = async (prompt) => {
-		await h.eventually(() => store(page, 'aiState.speaking'), (v) => v === false, 'premise: quiet before ' + prompt, 8000);
+		await h.eventually(() => store(page, 'aiAssistant.speech.state.speaking'), (v) => v === false, 'premise: quiet before ' + prompt, 8000);
 		await page.evaluate(() => {
 			window.__spoken.length = 0;
 			window.__utterMs = 30000;
 		});
 		aiText = 'This first sentence takes a long time to say. This second one must never be heard.';
 		await ask(page, prompt);
-		await h.eventually(() => store(page, 'aiState.speaking'), (v) => v === true, 'premise: the reply is being spoken (' + prompt + ')', 8000);
+		await h.eventually(() => store(page, 'aiAssistant.speech.state.speaking'), (v) => v === true, 'premise: the reply is being spoken (' + prompt + ')', 8000);
 		await h.eventually(() => spoken(page), (s) => s.length === 1, 'premise: the first sentence is in the air', 8000);
 		return cancels(page);
 	};
@@ -289,14 +289,14 @@ h.run(async () => {
 	let before = await longReply('long one');
 	await page.keyboard.press('Escape');
 	await sleep(150);
-	h.check((await store(page, 'aiState.speaking')) === false && (await cancels(page)) > before, 'Esc cuts the voice at once');
+	h.check((await store(page, 'aiAssistant.speech.state.speaking')) === false && (await cancels(page)) > before, 'Esc cuts the voice at once');
 	await sleep(700);
 	h.check((await spoken(page)).length === 1, 'the waiting second sentence was dropped, not spoken later');
 	// the mic
 	before = await longReply('long two');
 	await page.locator('#ai-mic').click();
 	await h.eventually(() => store(page, 'sttCapture.dictation'), (d) => d.state === 'recording', 'premise: the mic is listening', 10000);
-	h.check((await store(page, 'aiState.speaking')) === false && (await cancels(page)) > before, 'a mic press cuts the voice (listening and speaking never overlap)');
+	h.check((await store(page, 'aiAssistant.speech.state.speaking')) === false && (await cancels(page)) > before, 'a mic press cuts the voice (listening and speaking never overlap)');
 	await page.locator('#ai-mic').click();
 	await h.eventually(() => store(page, 'sttCapture.dictation'), (d) => d.state === 'idle', 'premise: the mic is off again', 15000);
 	await page.locator('#ai-assistant-window input[type="text"]').fill('');
@@ -312,7 +312,7 @@ h.run(async () => {
 	before = await longReply('long four');
 	await page.locator('#ai-speak').click();
 	await sleep(150);
-	h.check((await store(page, 'aiState.speakReplies')) === false && (await store(page, 'aiState.speaking')) === false && (await cancels(page)) > before, 'switching Speak replies off cuts the voice');
+	h.check((await store(page, 'aiAssistant.speech.state.speakReplies')) === false && (await store(page, 'aiAssistant.speech.state.speaking')) === false && (await cancels(page)) > before, 'switching Speak replies off cuts the voice');
 	await page.evaluate(() => {
 		window.__spoken.length = 0;
 		window.__utterMs = 120;
@@ -322,7 +322,7 @@ h.run(async () => {
 	await sleep(800);
 	h.check((await spoken(page)).length === 0, 'with the switch off a reply is text only');
 	await page.locator('#ai-speak').click();
-	h.check((await store(page, 'aiState.speakReplies')) === true, 'the button switches it back on');
+	h.check((await store(page, 'aiAssistant.speech.state.speakReplies')) === true, 'the button switches it back on');
 
 	// ================= 5. a custom OpenAI-style speech server =================
 	await openVoicePage(page);
@@ -365,7 +365,7 @@ h.run(async () => {
 	ttsCalls.length = 0;
 	aiText = 'Добавил три дерева у костра. Они стоят по кругу.';
 	await ask(page, 'сервер, по-русски');
-	await h.eventually(() => store(page, 'aiState.ttsHint'), (t) => /No Russian voice is set/.test(t), 'a Russian reply with no Russian voice set says so', 8000);
+	await h.eventually(() => store(page, 'aiAssistant.speech.state.ttsHint'), (t) => /No Russian voice is set/.test(t), 'a Russian reply with no Russian voice set says so', 8000);
 	h.check(ttsCalls.length === 0, 'and the server is not asked to read Russian with the English voice');
 	// its own model and voice
 	await page.evaluate(() => window.__tp.test.v1.aiAssistant.speech.tts.setTtsVoice('ru', { model: 'piper-irina', voice: 'irina' }));
@@ -374,16 +374,16 @@ h.run(async () => {
 	await ask(page, 'ещё раз по-русски');
 	await h.eventually(() => ttsCalls.length, (n) => n === 2, 'the Russian reply is fetched once a Russian voice is set', 15000);
 	h.check(ttsCalls.every((c) => c.body?.model === 'piper-irina' && c.body?.voice === 'irina' && c.auth === 'Bearer sk-lab'), 'with the Russian row\'s own model and voice, and the key as a bearer token');
-	await h.eventually(() => store(page, 'aiState.speaking'), (v) => v === false, 'the server voice finishes', 15000);
+	await h.eventually(() => store(page, 'aiAssistant.speech.state.speaking'), (v) => v === false, 'the server voice finishes', 15000);
 	// a server error: said once, the rest of the reply dropped
 	ttsCalls.length = 0;
 	ttsStatus = 400;
 	aiText = 'First sentence of four. Second sentence of four. Third sentence of four. Fourth sentence of four.';
 	await ask(page, 'break it');
-	await h.eventually(() => store(page, 'aiState.ttsHint'), (t) => /Spoken replies:/.test(t), 'a refusing server is named in the hint', 10000);
+	await h.eventually(() => store(page, 'aiAssistant.speech.state.ttsHint'), (t) => /Spoken replies:/.test(t), 'a refusing server is named in the hint', 10000);
 	await sleep(800);
 	h.check(ttsCalls.length <= 2, `the rest of the reply is not sent to a failing server (${ttsCalls.length} of 4 requests)`);
-	h.check((await store(page, 'aiState.speaking')) === false, 'and the queue is idle');
+	h.check((await store(page, 'aiAssistant.speech.state.speaking')) === false, 'and the queue is idle');
 	ttsStatus = 200;
 	// a server with no lists keeps free text
 	ttsLists = false;
@@ -394,17 +394,17 @@ h.run(async () => {
 
 	// ================= 6. the VR panel's speaker is the same switch =================
 	await page.evaluate(() => window.__tp.test.v1.vrAiPanel.handleAiAction('speak'));
-	h.check((await store(page, 'aiState.speakReplies')) === false, 'the VR panel\'s speaker button switches Speak replies off');
+	h.check((await store(page, 'aiAssistant.speech.state.speakReplies')) === false, 'the VR panel\'s speaker button switches Speak replies off');
 	h.check((await page.getAttribute('#ai-speak', 'aria-pressed')) === 'false', 'and the desktop button shows it');
 	await page.evaluate(() => window.__tp.test.v1.vrAiPanel.handleAiAction('speak'));
-	h.check((await store(page, 'aiState.speakReplies')) === true, 'and on again');
+	h.check((await store(page, 'aiAssistant.speech.state.speakReplies')) === true, 'and on again');
 
 	// ================= B. the agent package: a streamed reply is spoken =================
 	await page.evaluate(() => {
 		const v = window.__tp.test.v1;
 		v.aiAssistant.speech.tts.applyTtsPreset('browser');
 		v.aiAssistant.speech.tts.setTtsConfig({ length: 'full', speed: 1 });
-		v.aiState.speakReplies.set(true);
+		v.aiAssistant.speech.state.speakReplies.set(true);
 		window.__spoken.length = 0;
 		window.__utterMs = 400;
 	});
@@ -442,7 +442,7 @@ h.run(async () => {
 		const agentSaid = (await spoken(page)).map((s) => s.text);
 		h.check(agentSaid.join('|') === 'Planting three trees now.|They will stand by the fire|Done: three trees with uuid.', 'each sentence once, in order, the uuid never read out: ' + JSON.stringify(agentSaid));
 		// Esc empties the queue of an agent's reply too
-		await h.eventually(() => store(page, 'aiState.speaking'), (v) => v === false, 'premise: quiet again', 10000);
+		await h.eventually(() => store(page, 'aiAssistant.speech.state.speaking'), (v) => v === false, 'premise: quiet again', 10000);
 		await page.evaluate(() => {
 			window.__spoken.length = 0;
 			window.__utterMs = 30000;
@@ -465,7 +465,7 @@ h.run(async () => {
 		const c0 = await cancels(page);
 		await page.keyboard.press('Escape');
 		await sleep(700);
-		h.check((await cancels(page)) > c0 && (await spoken(page)).length === 1 && (await store(page, 'aiState.speaking')) === false, 'Esc empties the speech queue of an agent\'s reply');
+		h.check((await cancels(page)) > c0 && (await spoken(page)).length === 1 && (await store(page, 'aiAssistant.speech.state.speaking')) === false, 'Esc empties the speech queue of an agent\'s reply');
 		// a reply to SOMEBODY ELSE is never spoken here
 		await page.evaluate(() => {
 			window.__spoken.length = 0;

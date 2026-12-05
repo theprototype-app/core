@@ -67,7 +67,6 @@ export const speakReplies = {
 
 /** Send a prompt (loads the assistant on first use). @param {string} text @param {any[]} [images] */
 export async function runPrompt(text, images = []) {
-	replySpeech.stop(); // a new message from the person ends the voice of the last answer
 	const m = await load();
 	return m.runPrompt(text, images);
 }
@@ -82,7 +81,6 @@ export function setHandedRun(stop) {
 
 /** Cancel the in-flight run (a handed-over one too). Nothing else to cancel before the assistant has loaded. */
 export function stopAi() {
-	replySpeech.stop();
 	handedStop?.();
 	loaded?.stopAi();
 }

@@ -1977,7 +1977,9 @@ async function booleanObjectsTool(args) {
 	return {
 		updated: [{ uuid: target, ok: true, op, triangles: r.triangles, closed: !r.openEdges, ...(r.openEdges ? { openEdges: r.openEdges } : {}) }],
 		...(args.keepCutter ? {} : { deleted: [cutter] }),
-		...(notes.length ? { note: notes.join('; ') } : {})
+		...(notes.length ? { note: notes.join('; ') } : {}),
+		// fw-mesh-kernel K14: what the input guards did (inside out, mirrored, overlapping pieces), the toast's words
+		...(r.warnings?.length ? { warnings: r.warnings } : {})
 	};
 }
 

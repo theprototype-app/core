@@ -411,7 +411,7 @@ describe('holds', () => {
 
 // =====================================================================================================================
 describe('bugs (red at v1.92.1)', () => {
-	it.fails('BUG-C1: a MIRRORED operand (negative scale) gives the wrong solid — union of overlapping cubes has volume 0', () => {
+	it('BUG-C1: a MIRRORED operand (negative scale) gives the wrong solid — union of overlapping cubes has volume 0', () => {
 		const want = { union: 1.875, subtract: 0.875, intersect: 0.125 };
 		const got = [];
 		for (const fx of [mirroredCutter, mirroredTarget])
@@ -423,19 +423,25 @@ describe('bugs (red at v1.92.1)', () => {
 		expect(got).toEqual(got.map((x) => ({ case: x.case, vol: want[x.case.split(' ')[1]], open: 0 })));
 	});
 
-	it.fails('BUG-C2: an inside-out (negative-volume) operand is not detected or fixed — union gives volume 0, open', () => {
+	it('BUG-C2: an inside-out (negative-volume) operand is not detected or fixed — union gives volume 0, open', () => {
 		const r = run(invertedCutter(), 'union');
 		console.log('BUG-C2 invertedCutter union', JSON.stringify(shape(r)));
 		expect({ vol: +r.vol.toFixed(4), open: r.open }).toEqual({ vol: 1.875, open: 0 });
+		expect(r.g.userData.boolean.notes.join('; ')).toMatch(/cutter was inside out .*turned right way out/);
 	});
 
-	it.fails('BUG-C3: quantized (Int16 normalized) positions give the wrong solid', () => {
+	it('BUG-C3: quantized (Int16 normalized) positions give the wrong solid', () => {
 		const r = run(quantizedTarget(), 'subtract');
 		console.log('BUG-C3 quantizedTarget subtract', JSON.stringify(shape(r)));
-		expect(+r.vol.toFixed(6)).toBe(0.984375);
+		// K14: the exact volume of the QUANTIZED cube (round(+-0.5 * 32767) / 32767 is 16384 and -16383: the cube sits
+		// 1.5e-5 off centre), not of the float cube it was made from — 0.984372, where the float cube gives 0.984375.
+		// To 5 places: three-bvh-csg itself (either splitter) puts one cut corner 3e-5 off that 1.5e-5 offset (-1e-6 volume)
+		const hi = 16384 / 32767, lo = -16383 / 32767;
+		expect(r.vol).toBeCloseTo((hi - lo) ** 3 - (hi - 0.25) ** 3, 5);
+		expect(r.open).toBe(0);
 	});
 
-	it.fails('BUG-C4: chained cuts on closed inputs open the mesh — cracks, non-manifold edges and zero-area triangles accumulate', () => {
+	it('BUG-C4: chained cuts on closed inputs open the mesh — cracks, non-manifold edges and zero-area triangles accumulate', () => {
 		const chain = boredBlockChain();
 		for (const s of chain) console.log('BUG-C4 boredBlockChain', s.k, Math.round(s.ms) + 'ms', JSON.stringify({ n: s.n, vol: +s.vol.toFixed(5), open: s.open, minAngle: +s.minAngle.toFixed(3), zero: s.zero }));
 		const cdt = boredBlockChain(csgCDT);
@@ -443,26 +449,28 @@ describe('bugs (red at v1.92.1)', () => {
 		expect(chain.map((s) => s.open)).toEqual(chain.map(() => 0));
 	});
 
-	it.fails('BUG-C5: two closed 20k-triangle spheres give an open result (hundreds of open edges)', () => {
+	it('BUG-C5: two closed 20k-triangle spheres give an open result (hundreds of open edges)', () => {
 		const r = run(sphere20kPair(), 'subtract');
 		const c = run(sphere20kPair(), 'subtract', csgCDT);
 		console.log('BUG-C5 sphere20kPair subtract', Math.round(r.ms) + 'ms', JSON.stringify(shape(r)), 'CDT:', Math.round(c.ms) + 'ms', JSON.stringify(shape(c)));
 		expect({ open: r.open, zero: r.zero }).toEqual({ open: 0, zero: 0 });
 	});
 
-	it.fails('BUG-C6: a near-coplanar cutter (turned 1e-5 rad) gives an open result with 0-degree slivers', () => {
+	it('BUG-C6: a near-coplanar cutter (turned 1e-5 rad) gives an open result with 0-degree slivers', () => {
 		const r = run(nearCoplanarRotated(), 'subtract');
 		console.log('BUG-C6 nearCoplanarRotated subtract', JSON.stringify(shape(r)));
 		expect({ open: r.open, closed: r.closed }).toEqual({ open: 0, closed: true });
 	});
 
-	it.fails('BUG-C7: a self-intersecting cutter (two merged overlapping cubes) gives the wrong volume and holes, with no warning', () => {
+	it('BUG-C7: a self-intersecting cutter (two merged overlapping cubes) gives the wrong volume and holes, with no warning', () => {
 		const r = run(selfIntersectingCutter(), 'subtract');
 		console.log('BUG-C7 selfIntersectingCutter subtract', JSON.stringify(shape(r)));
 		expect({ vol: +r.vol.toFixed(3), open: r.open }).toEqual({ vol: 6.945, open: 0 });
+		// K14: and it SAYS so, in words a person and the agent can act on
+		expect(r.g.userData.boolean.notes.join('; ')).toMatch(/cutter is made of 2 overlapping pieces .*merged \(union\) first/);
 	});
 
-	it.fails('BUG-C8: 0.1 mm parts (1e-4) — the absolute 1e-4 weld / T-junction tolerance reports a closed union as open', () => {
+	it('BUG-C8: 0.1 mm parts (1e-4) — the absolute 1e-4 weld / T-junction tolerance reports a closed union as open', () => {
 		const r = run(tinyCubes(1e-4), 'union');
 		console.log('BUG-C8 tinyCubes(1e-4) union', JSON.stringify(shape(r)));
 		expect({ vol: +r.vol.toFixed(4), open: r.open }).toEqual({ vol: 1.875, open: 0 });
@@ -499,7 +507,7 @@ describe('bugs (red at v1.92.1)', () => {
 		expect(bad).toEqual([]);
 	});
 
-	it.fails('BUG-C11: wrapper — the stored n-gon partition of the UNTOUCHED parts is dropped (a cylinder cap n-gon is lost)', async () => {
+	it('BUG-C11: wrapper — the stored n-gon partition of the UNTOUCHED parts is dropped (a cylinder cap n-gon is lost)', async () => {
 		const a = sceneMesh(cylinderWithNgonCaps());
 		const b = sceneMesh(box(0.3), M(0.5, 0, 0)); // nicks the side wall only; both caps untouched
 		const r = await booleanObjectsResult(a.uuid, b.uuid, 'subtract');
@@ -524,14 +532,14 @@ describe('bugs (red at v1.92.1)', () => {
 		expect(bent).toEqual([]);
 	});
 
-	it.fails('BUG-C13: simplify — a flat-shaded INDEXED mesh is a silent no-op (every edge is a locked border)', async () => {
+	it('BUG-C13: simplify — a flat-shaded INDEXED mesh is a silent no-op (every edge is a locked border)', async () => {
 		await MeshoptSimplifier.ready;
 		const s = simp(flatShadedIndexedSphere, 50);
 		console.log('BUG-C13 flatShadedIndexedSphere 50%', JSON.stringify(s));
 		expect(s.after).toBeLessThanOrEqual(Math.ceil(s.want * 1.1));
 	});
 
-	it.fails('BUG-C14: simplify — a uv-seamed sphere at 1 % collapses (most of its volume gone, target missed 4x)', async () => {
+	it('BUG-C14: simplify — a uv-seamed sphere at 1 % collapses (most of its volume gone, target missed 4x)', async () => {
 		await MeshoptSimplifier.ready;
 		const s = simp(uvSphere, 1);
 		const w = simp(weldedSphere, 1);
@@ -539,7 +547,7 @@ describe('bugs (red at v1.92.1)', () => {
 		expect(Math.abs(s.volErr)).toBeLessThan(0.4);
 	});
 
-	it.fails('BUG-C15: simplify — the textured sphere as a soup at 1 % turns a closed mesh non-manifold', async () => {
+	it('BUG-C15: simplify — the textured sphere as a soup at 1 % turns a closed mesh non-manifold', async () => {
 		await MeshoptSimplifier.ready;
 		const s = simp(uvSphereSoup, 1);
 		console.log('BUG-C15 uvSphereSoup 1%', JSON.stringify(s));

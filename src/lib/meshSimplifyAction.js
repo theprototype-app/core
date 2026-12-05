@@ -8,7 +8,7 @@ import { simulating } from './physics';
 import { editingObject } from './meshEdit';
 import { faceEditObject } from './faceEditState';
 import { runWorker, floatsOf } from './decimate';
-import { simplifyJob, simplifyResult, simplifyRefusal, simplifyTarget } from './meshSimplify';
+import { simplifyJob, simplifyResult, simplifyRefusal, simplifyTarget, betterResult, NOTHING_TO_REMOVE } from './meshSimplify';
 import { installRebuild, modelLockedByOther, modelFileClips } from './modelReplace';
 import { hasAnimatedImport, animatedImportPayload, animatedImportKind, animationState, parseImportBytes } from './animatedImports';
 import { registerParkHook } from './parkHooks';
@@ -167,37 +167,55 @@ export async function computeSimplify(object, want) {
 	const meshes = meshesOf(object);
 	const counts = meshes.map((m) => trisOf(m.geometry));
 	const targets = meshTargets(counts, want);
-	/** @type {any[]} */
-	const jobs = [];
-	/** @type {ArrayBuffer[]} */
-	const transfer = [];
-	/** @type {string[][]} */
-	const dropped = [];
-	meshes.forEach((mesh, i) => {
-		if (targets[i] >= counts[i]) return;
-		const { job, dropped: d } = simplifyJob(geometryDataOf(mesh.geometry), targets[i], { key: String(i) });
-		dropped[i] = d;
-		jobs.push(job);
-		for (const key of ['positions', 'normals', 'uvs', 'colors', 'index']) if (job[key]?.buffer) transfer.push(job[key].buffer);
-		for (const extra of job.extras ?? []) if (extra.array?.buffer && !transfer.includes(extra.array.buffer)) transfer.push(extra.array.buffer);
-	});
+	/** @type {(any | null)[]} */
+	const datas = meshes.map((mesh, i) => (targets[i] < counts[i] ? geometryDataOf(mesh.geometry) : null));
+	/** one worker round over the meshes in `which`; K14: the plan stays here, the job goes
+	 * @param {number[]} which @param {boolean} keepSeams */
+	const round = async (which, keepSeams) => {
+		/** @type {any[]} */
+		const jobs = [];
+		/** @type {ArrayBuffer[]} */
+		const transfer = [];
+		/** @type {Record<string, {dropped: string[], plan: any}>} */
+		const side = {};
+		for (const i of which) {
+			const { job, dropped: d, plan } = simplifyJob(datas[i], targets[i], { key: String(i), keepSeams });
+			side[String(i)] = { dropped: d, plan };
+			jobs.push(job);
+			for (const key of ['positions', 'normals', 'uvs', 'colors', 'index']) if (job[key]?.buffer && !transfer.includes(job[key].buffer)) transfer.push(job[key].buffer);
+			for (const extra of job.extras ?? []) if (extra.array?.buffer && !transfer.includes(extra.array.buffer)) transfer.push(extra.array.buffer);
+		}
+		/** @type {Map<number, import('./meshSimplify').SimplifyResult>} */
+		const out = new Map();
+		if (!jobs.length) return out;
+		const { results } = await runWorker(jobs, transfer);
+		for (const r of results) out.set(Number(r.key), simplifyResult(r, side[r.key].dropped, side[r.key].plan));
+		return out;
+	};
+	const asked = datas.flatMap((d, i) => (d ? [i] : []));
+	const first = await round(asked, true);
+	// the seams themselves held a mesh back: once more with them welded, keep the better
+	const again = await round(asked.filter((i) => first.get(i)?.weldSeams), false);
 	/** @type {(any | null)[]} */
 	const geometries = meshes.map(() => null);
 	let error = 0;
+	let nothing = 0;
 	const lost = new Set();
-	if (jobs.length) {
-		const { results } = await runWorker(jobs, transfer);
-		for (const out of results) {
-			const i = Number(out.key);
-			const r = simplifyResult(out, dropped[i] ?? []);
-			geometries[i] = geometryFrom(meshes[i].geometry, r);
-			error = Math.max(error, r.error || 0);
-			for (const name of r.dropped) lost.add(name);
+	for (const [i, kept] of first) {
+		const retry = again.get(i);
+		const r = retry ? betterResult(kept, retry) : kept;
+		// K14: a mesh the simplifier could not reduce stays as it is — never a "success" that changed nothing
+		if (r.nothing) {
+			nothing++;
+			continue;
 		}
+		geometries[i] = geometryFrom(meshes[i].geometry, r);
+		error = Math.max(error, r.error || 0);
+		for (const name of r.dropped) lost.add(name);
 	}
 	const before = counts.reduce((a, b) => a + b, 0);
 	const after = geometries.reduce((n, g, i) => n + (g ? trisOf(g) : counts[i]), 0);
-	return { geometries, before, after, error, dropped: [...lost], meshes: meshes.length };
+	return { geometries, before, after, error, dropped: [...lost], meshes: meshes.length, ...(nothing ? { nothing } : {}) };
 }
 
 // ---- PREVIEW: local only, parked for every serializer ---------------------------------------
@@ -251,7 +269,7 @@ export async function previewSimplify(uuid, want) {
 		if (result.geometries[i]) m.geometry = result.geometries[i];
 	});
 	pokeScene();
-	const numbers = { uuid, before: result.before, after: result.after, dropped: result.dropped };
+	const numbers = { uuid, before: result.before, after: result.after, dropped: result.dropped, ...(result.nothing ? { nothing: true } : {}) };
 	simplifyPreview.set(numbers);
 	return numbers;
 }
@@ -343,7 +361,7 @@ export async function applySimplify(uuid, want, opts = {}) {
 	endSimplifyPreview(!reuse);
 	const result = reuse ?? (await computeSimplify(live, want));
 	if (objectOf(uuid) !== live) return { refused: 'That object changed while it was being simplified — try again.' };
-	if (!result.geometries.some(Boolean)) return { refused: simplifyRefusal({ mesh: true, triangles: 0 }) };
+	if (!result.geometries.some(Boolean)) return { refused: result.nothing ? NOTHING_TO_REMOVE : simplifyRefusal({ mesh: true, triangles: 0 }) };
 	const animated = hasAnimatedImport(uuid);
 	/** @type {any} */
 	let built;

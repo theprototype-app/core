@@ -14,7 +14,7 @@ import {
 import { editingObject } from './meshEdit';
 import { readStoredFaces, readStoredEdges } from './meshTopology';
 import { deleteObjectsByUuid } from './objectActions';
-import { booleanGeometry, openEdgeCount } from './meshBooleanCore';
+import { booleanGeometry, openEdgeCount, weldScaleOf } from './meshBooleanCore';
 // re-exported for the e2e debug hook (the suite measures results with the same rule)
 export { openEdgeCount } from './meshBooleanCore';
 import { canEditObject, warnViewerReadOnly } from './objectPermissions';
@@ -117,6 +117,8 @@ export async function booleanObjectsResult(targetUuid, cutterUuid, op, options =
 	const tris = readTriangles(result);
 	// DESIGN K-attr (BUG-C9): the result's colours (the target's, carried through the boolean), corner for corner
 	const resultColors = result.getAttribute('color')?.array ?? null;
+	/** @type {{source?: Int32Array | null, notes?: string[]}} K14: per-triangle sources + what the guards did */
+	const info = result.userData?.boolean ?? {};
 	result.dispose();
 	if (!tris.length) {
 		return {
@@ -133,7 +135,9 @@ export async function booleanObjectsResult(targetUuid, cutterUuid, op, options =
 	};
 	// one slot: the result wears the target's first material (the documented limit)
 	for (const t of tris) t.mi = 0;
-	const after = { positions: trisToPositions(tris), groups: null, uvs: trisToUVs(tris), faces: null, edges: null, ...(resultColors ? { colors: Array.from(resultColors) } : {}) };
+	// K14 (BUG-C11): a target with a stored n-gon partition keeps it — every output triangle knows its source face
+	const faces = before.faces && info.source ? facesFromSources(tris, info.source, before.faces, readStoredFaces(cutter.geometry)) : null;
+	const after = { positions: trisToPositions(tris), groups: null, uvs: trisToUVs(tris), faces, edges: null, ...(resultColors ? { colors: Array.from(resultColors) } : {}) };
 	const openIn = openEdgeCount(inputTris) + openEdgeCount(readTriangles(cutter.geometry));
 	const openOut = openEdgeCount(tris);
 	// 107b-small: inside an open batch (an agent call) the call's batch is the one step; beginHistoryBatch would flush it
@@ -160,6 +164,7 @@ export async function booleanObjectsResult(targetUuid, cutterUuid, op, options =
 		if (own) endHistoryBatch(LABEL[op] ?? 'Boolean');
 	}
 	if (!ok) return { ok: false, error: 'The result is too large to sync' };
+	const warnings = info.notes ?? [];
 	return {
 		ok: true,
 		note:
@@ -167,9 +172,79 @@ export async function booleanObjectsResult(targetUuid, cutterUuid, op, options =
 			' done — ' +
 			tris.length +
 			' triangles' +
-			(openOut ? ` (${openOut} open edges${openIn ? ': the inputs were not closed meshes' : ''})` : ''),
+			(openOut ? ` (${openOut} open edges${openIn ? ': the inputs were not closed meshes' : ''})` : '') +
+			(warnings.length ? '; ' + warnings.join('; ') : ''),
 		triangles: tris.length,
 		openEdges: openOut,
-		oneSlot
+		oneSlot,
+		...(warnings.length ? { warnings } : {})
 	};
+}
+
+/**
+ * K14 (BUG-C11): the result's face partition from each output triangle's SOURCE. Triangles that came from one
+ * source face (the target's stored partition; the cutter's stored partition, else one cutter plane) and touch
+ * across a welded edge are one face again — an untouched n-gon comes back whole, a cut one as its pieces.
+ * @param {any[]} tris the result @param {Int32Array} source per triangle: A triangle t -> t, B triangle t -> -(t + 1)
+ * @param {number[][]} facesA the target's stored partition @param {number[][] | null} facesB the cutter's
+ * @returns {number[][] | null}
+ */
+export function facesFromSources(tris, source, facesA, facesB) {
+	if (source.length !== tris.length) return null;
+	/** @param {number[][] | null} faces */
+	const faceOf = (faces) => {
+		/** @type {Map<number, number>} */
+		const m = new Map();
+		(faces ?? []).forEach((f, i) => f.forEach((t) => m.set(t, i)));
+		return m;
+	};
+	const ofA = faceOf(facesA);
+	const ofB = faceOf(facesB);
+	const key = (/** @type {number} */ i) => {
+		const s = source[i];
+		if (s >= 0) return 'a' + (ofA.get(s) ?? 't' + s);
+		return facesB ? 'b' + (ofB.get(-s - 1) ?? 't' + (-s - 1)) : 'p';
+	};
+	const keys = tris.map((_, i) => key(i));
+	const normals = tris.map((t) => new THREE.Vector3().crossVectors(t[1].clone().sub(t[0]), t[2].clone().sub(t[0])).normalize());
+	const inv = weldScaleOf(tris);
+	const vk = (/** @type {any} */ v) => `${Math.round(v.x * inv)},${Math.round(v.y * inv)},${Math.round(v.z * inv)}`;
+	const parent = tris.map((_, i) => i);
+	const find = (/** @type {number} */ a) => {
+		while (parent[a] !== a) a = parent[a] = parent[parent[a]];
+		return a;
+	};
+	/** @type {Map<string, number[]>} */
+	const edges = new Map();
+	tris.forEach((t, i) => {
+		for (let e = 0; e < 3; e++) {
+			const a = vk(t[e]);
+			const b = vk(t[(e + 1) % 3]);
+			const k = a < b ? a + '|' + b : b + '|' + a;
+			const list = edges.get(k);
+			if (list) list.push(i);
+			else edges.set(k, [i]);
+		}
+	});
+	for (const list of edges.values())
+		for (let x = 0; x < list.length; x++)
+			for (let y = x + 1; y < list.length; y++) {
+				const i = list[x];
+				const j = list[y];
+				if (keys[i] !== keys[j]) continue;
+				// a cutter with no stored partition: one face per plane
+				if (keys[i] === 'p' && normals[i].dot(normals[j]) < 1 - 1e-6) continue;
+				const a = find(i);
+				const b = find(j);
+				if (a !== b) parent[Math.max(a, b)] = Math.min(a, b);
+			}
+	/** @type {Map<number, number[]>} */
+	const groups = new Map();
+	tris.forEach((_, i) => {
+		const r = find(i);
+		const g = groups.get(r);
+		if (g) g.push(i);
+		else groups.set(r, [i]);
+	});
+	return [...groups.values()];
 }

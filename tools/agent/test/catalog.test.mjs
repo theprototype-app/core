@@ -442,5 +442,20 @@ check('catalog.json: 78 adds create_shape {path}, no new connector name', (() =>
 	check('113: the find detail is in the full text (what_can_you_do), not the listing', !/every node's code, the \.js files/.test(files.description));
 }
 
+// 113-consent (flag ai-together-3): the committed listing reaches every row, with no new tool name
+{
+	const cat = JSON.parse(fs.readFileSync(new URL('../catalog.json', import.meta.url), 'utf8'));
+	const fams = cat.connector.families;
+	const tools = Object.fromEntries(cat.connector.tools.map((t) => [t.name, t]));
+	const say = resolveFamilyCall(fams, 'run', { action: 'say', say: { to: 'chat', text: 'Done with the bridge' } });
+	check('113-consent row 5: run {say} reaches chat_say with to + text', JSON.stringify(say) === '{"tool":"chat_say","args":{"to":"chat","text":"Done with the bridge"}}');
+	check('113-consent row 5: flattened run {action: "say", to, text} too', resolveFamilyCall(fams, 'run', { action: 'say', to: 'chat', text: 'hi' })?.tool === 'chat_say');
+	check('113-consent row 3: run {ui} (the open dialogs ride ui_state) is ui_state', resolveFamilyCall(fams, 'run', { action: 'ui' })?.tool === 'ui_state');
+	const sp = tools.show?.inputSchema?.properties ?? {};
+	check('113-consent rows 1, 3, 4: show lists pace tour, action dialog + choice, state close_tab', sp.pace?.enum?.includes('tour') && sp.action?.enum?.includes('dialog') && JSON.stringify(sp.choice?.enum) === '["save","cancel","discard"]' && sp.state?.enum?.includes('close_tab'));
+	check('113-consent row 6: update_objects lists lock', /only you may change these objects/.test(tools.update_objects?.inputSchema?.properties?.lock?.description ?? ''));
+	check('113-consent: no new tool name (no dialog / chat / lock / tour / say tool)', !['dialog', 'chat', 'lock', 'tour', 'say', 'chat_say'].some((n) => n in tools));
+}
+
 console.log('\n' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);

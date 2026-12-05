@@ -597,7 +597,6 @@ function withLinearColors(args) {
  * vertex list, which the triangle soup on the wire no longer holds) @type {Map<string, any>} */
 const meshSources = new Map();
 
-/** @param {any} args */
 /**
  * The automatic unwrap of a mesh create_mesh is about to commit: a temporary geometry (positions + the face
  * partition) through the session worker's seam unwrap with its own seams. Null when the device turned it off
@@ -616,6 +615,7 @@ async function autoUnwrapData(data) {
 	return { uvs, answer: { islands: r.solved, ...(r.problems?.length ? { problems: r.problems.slice(0, 5) } : {}) } };
 }
 
+/** @param {any} args */
 async function createMeshTool(args) {
 	const lin = withLinearColors(args);
 	if ('error' in lin) return { error: lin.error };

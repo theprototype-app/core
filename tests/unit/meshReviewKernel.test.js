@@ -242,7 +242,7 @@ function faceUsesAnEdgeTwice(m, f) {
 // ---- the bugs (red at v1.92.1) -------------------------------------------------------------------
 
 describe('bugs', () => {
-	it.fails('BUG-K3: splitFace on a pinched face accepts two corners that are neighbours through the repeated vertex and makes a manifold disk non-manifold', () => {
+	it('BUG-K3: splitFace on a pinched face accepts two corners that are neighbours through the repeated vertex and makes a manifold disk non-manifold', () => {
 		const { m, a, c, f } = pinchedHexagon();
 		// a sits at corners 0 and 3; c (corner 2) is the neighbour of the SECOND a. indexOf only sees the first.
 		let threw = false;
@@ -256,7 +256,7 @@ describe('bugs', () => {
 		expect({ threw, valenceCA: m.edgeValence(m.findEdge(a, c)) }).toEqual({ threw: true, valenceCA: 1 });
 	});
 
-	it.fails('BUG-K2: fromMeshGeo with ids throws when a stored face falls back to triangles (pinched face) and a later face ID is taken', () => {
+	it('BUG-K2: fromMeshGeo with ids throws when a stored face falls back to triangles (pinched face) and a later face ID is taken', () => {
 		const { m, f, t } = pinchedPlusTriangle();
 		const msg = toMeshGeo(m, { ids: true });
 		let rebuilt = null;
@@ -270,7 +270,7 @@ describe('bugs', () => {
 		expect(Array.from(rebuilt.faceIds())).toEqual([f, t]);
 	});
 
-	it.fails('BUG-K2b: fromMeshGeo with ids throws the same way on a degenerate quad (a welded sliver kept for output)', () => {
+	it('BUG-K2b: fromMeshGeo with ids throws the same way on a degenerate quad (a welded sliver kept for output)', () => {
 		const { m, f0, f1 } = degenerateQuadPlusTriangle();
 		const sent = Array.from(m.faceIds({ degenerate: true }));
 		const msg = toMeshGeo(m, { ids: true });
@@ -292,16 +292,16 @@ describe('bugs', () => {
 		expect(Array.from(back.faceIds()).map((f) => back.faceMaterial(f))).toEqual([0, -1]);
 	});
 
-	it.fails('BUG-K5: triangulatePolygon flips a triangle on a square with a zero-width spike (a valid triangulation exists)', () => {
+	it('BUG-K5: triangulatePolygon flips a triangle on a square with a zero-width spike (a valid triangulation exists)', () => {
 		expect(triangulationStats(spikePolygon())).toMatchObject({ flipped: 0, covered: 4 });
 	});
 
-	it.fails('BUG-K5b: ... and on a slit (keyhole) square and a polygon that backtracks along its base', () => {
+	it('BUG-K5b: ... and on a slit (keyhole) square and a polygon that backtracks along its base', () => {
 		expect(triangulationStats(slitPolygon())).toMatchObject({ flipped: 0, covered: 16 });
 		expect(triangulationStats(backtrackPolygon())).toMatchObject({ flipped: 0, covered: 1 });
 	});
 
-	it.fails('BUG-K4: mergeVertices across a quad diagonal keeps a zero-area face that walks one edge twice', () => {
+	it('BUG-K4: mergeVertices across a quad diagonal keeps a zero-area face that walks one edge twice', () => {
 		const { m, v, f } = lonelyQuad();
 		m.mergeVertices(v[0], v[2]);
 		expect(m.validate()).toEqual([]);
@@ -310,7 +310,7 @@ describe('bugs', () => {
 		expect({ alive: m.hasFace(f), bad }).toEqual({ alive: false, bad: [] });
 	});
 
-	it.fails('BUG-K9: topologyReport calls a face that visits a vertex twice manifold (the pinch is a non-manifold vertex)', () => {
+	it('BUG-K9: topologyReport calls a face that visits a vertex twice manifold (the pinch is a non-manifold vertex)', () => {
 		const { m } = pinchedHexagon();
 		const r = m.topologyReport();
 		expect({ nonManifoldVertices: r.nonManifoldVertices, manifold: r.manifold }).toEqual({
@@ -335,7 +335,7 @@ describe('bugs', () => {
 		expect(len3(m.cornerAttribute(c, 'normal'))).toBeCloseTo(1, 6);
 	});
 
-	it.fails('BUG-K11: toArrays / toMeshGeo silently drop a wire edge and an isolated vertex (toTransfer keeps them)', () => {
+	it('BUG-K11: toArrays / toMeshGeo silently drop a wire edge and an isolated vertex (toTransfer keeps them)', () => {
 		const { m } = triangleWithWireAndLoose();
 		const back = fromMeshGeo(structuredClone(toMeshGeo(m, { ids: true }))).mesh;
 		expect({ vertices: back.stats().vertices, edges: back.stats().edges }).toEqual({
@@ -344,13 +344,13 @@ describe('bugs', () => {
 		});
 	});
 
-	it.fails('BUG-K12: a triangle drawn by two overlapping groups comes back drawn by one', () => {
+	it('BUG-K12: a triangle drawn by two overlapping groups comes back drawn by one', () => {
 		const { mesh } = overlappingGroups();
 		const groups = toArrays(mesh).groups;
 		expect(groups.map((g) => g.materialIndex).sort()).toEqual([0, 1]);
 	});
 
-	it.fails('BUG-K10: one degenerate face anywhere makes every mergeVertices / removeVertex scan every face (O(mesh) per edit)', () => {
+	it('BUG-K10: one degenerate face anywhere makes every mergeVertices / removeVertex scan every face (O(mesh) per edit)', () => {
 		const time = (withDegenerate) => {
 			const m = triGrid(316); // 199,712 triangles
 			if (withDegenerate) {

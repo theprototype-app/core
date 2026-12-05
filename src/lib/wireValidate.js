@@ -563,6 +563,13 @@ export const VALIDATORS = {
 		if (d.parameter === 'character') return isUuid(d.uuid) && !!d.character && typeof d.character === 'object' && !isArray(d.character);
 		// 57 M1: a model's clip-asset refs — a short array of {hash, name} (normalizeClipRefs
 		// trims the rest on apply)
+		// fw-mesh-features: subdivision property, {levels 1..3, uv} or null (off)
+		if (d.parameter === 'subdiv')
+			return (
+				isUuid(d.uuid) &&
+				(d.subdiv === null ||
+					(!!d.subdiv && typeof d.subdiv === 'object' && Number.isInteger(d.subdiv.levels) && d.subdiv.levels >= 0 && d.subdiv.levels <= 3 && (d.subdiv.uv === undefined || d.subdiv.uv === 'linear' || d.subdiv.uv === 'smooth')))
+			);
 		if (d.parameter === 'clipRefs')
 			return (
 				isUuid(d.uuid) &&

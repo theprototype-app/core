@@ -2,14 +2,15 @@
 	import { geometry as sidebarGeometry } from '$lib/sidebars'; // 42 I2
 	import { micActive, pttActive, toggleMic, speakingPeers } from '$lib/voiceChat';
 	import Icon from '../ui/Icon.svelte';
-	import PeerAvatar from '../ui/PeerAvatar.svelte'; // 78 PL33: one avatar everywhere
+	import ConnectAgentsList from './ConnectAgentsList.svelte'; // 1.93 O2: the one agent icon's list
+	import { sessionPeople } from '$lib/sessionPeople'; // 1.93 B1: one count everywhere
 	import { phoneShellActive } from '$lib/ui/phoneShell.js';
 	import { tours } from '$lib/tours/index.js'; // 76 FW1: the copy is the first-win quest's share step
 	import { SIGNALS } from '$lib/onboarding/quests.js';
 	import { funnelEvent } from '$lib/onboarding/funnel.js'; // 76 FW2: …and the funnel's first share
 	// 43 K3/K4: whether the pill is shown (Edit positions / Customize), and the top-row items it measures against
 	import { toolbarSlots } from '$lib/toolbarSlots';
-	import { peers, userdata, waitingForApproval, pendingApprovals, showToast, settingsOpen, settingsSection, connectDrawerOpen, connectDrawerTab, connectDrawerPinned, showRoomsButton, connectDocked, connectBarHeight, toastStore, toastsInDrawerOnly, touchTools, aiAssistantHidden, peersPanelOpen, peerListFocus } from '../../stores/appStore'
+	import { peers, userdata, waitingForApproval, pendingApprovals, showToast, settingsOpen, settingsSection, connectDrawerOpen, connectDrawerTab, connectDrawerPinned, showRoomsButton, connectDocked, connectBarHeight, toastStore, toastsInDrawerOnly, touchTools, aiAssistantHidden } from '../../stores/appStore'
 	import { onMount, tick, flushSync } from 'svelte';
 	import { createPeer, PeerConnection } from '$lib/peerHandler.svelte';
 	import { peerServerStatus, inviteServerParam } from '$lib/peerServer';
@@ -290,7 +291,7 @@
 	const COMPACT_W = 104;
 	/** 1.92.1: the compact form also carries Join (idle) and the status chips: a dot, the Claude icon, the agents */
 	function compactWidth() {
-		const icons = (connectorLine($connectorState) ? 1 : 0) + shownAgents.length + (moreAgents ? 1 : 0);
+		const icons = agentsIconShown ? 1 : 0;
 		return COMPACT_W + (connState === 'idle' ? 76 : 0) + ($connectBadge ? 24 : 0) + icons * 30;
 	}
 	/** what the full pill's width depends on */
@@ -307,12 +308,14 @@
 	/** the peek ends on a press outside the bar (or Escape) */
 	function onPeekDown(e: PointerEvent) {
 		if (tip && !(e.target as Element | null)?.closest?.('#connect-tip, #connect-group')) tip = null;
+		if (agentsListOpen && !(e.target as Element | null)?.closest?.('#connect-agents-list, #connect-agents')) agentsListOpen = false;
 		if (!peek) return;
 		if ((e.target as Element | null)?.closest?.('.connect-wrap')) return;
 		peek = false;
 	}
 	function onPeekKey(e: KeyboardEvent) {
 		if (tip && e.key === 'Escape') tip = null;
+		if (agentsListOpen && e.key === 'Escape') agentsListOpen = false;
 		if (peek && e.key === 'Escape') peek = false;
 	}
 
@@ -434,19 +437,25 @@
 	const squareRight = $derived(docked && !$phoneShellActive && $sidebarGeometry.wide && reachesBar($sidebarGeometry.right));
 	/** 44 M14: the squeezed form is drawn (not while a peek shows the full bar, never on the phone shell) */
 	const squeezedView = $derived(squeezed && !peek && !$phoneShellActive);
-	/** 1.92.1: every agent in the session (one round icon each, up to LAYOUT.agentIcons, then +N); the people are a
-	 *  count (you included) */
-	const agentPeers = $derived(
-		remoteOpen
-			.map((id) => {
-				const row = $userdata.find((u) => u[0] === id);
-				return { id, name: row ? displayName(row) : String(id), row: row ?? [id, ''], agent: kindOfRow(row) === 'agent' };
-			})
-			.filter((p) => p.agent)
+	/** 1.93 O1/B1 (owner, 5 Dec): the agents and the people come from ONE count (sessionPeople) — the bar, the drawer
+	 *  and the top-right toolbar say the same numbers. ONE agent icon stands for them all (and for Claude through this
+	 *  tab); its press opens one list (ConnectAgentsList). */
+	const agentPeers = $derived($sessionPeople.agents);
+	const peopleCount = $derived($sessionPeople.peopleCount);
+	const agentsIconShown = $derived(!!connectorLine($connectorState) || agentPeers.length > 0);
+	let agentsListOpen = $state(false);
+	let agentsBtn = $state<HTMLElement | null>(null);
+	$effect(() => {
+		if (!agentsIconShown) agentsListOpen = false;
+	});
+	const agentsLabel = $derived(
+		($sessionPeople.agentCount === 1 ? '1 AI connected' : $sessionPeople.agentCount + ' AI connected') +
+			(agentsListOpen ? ' — close the list' : ' — show who')
 	);
-	const shownAgents = $derived(agentPeers.slice(0, LAYOUT.agentIcons));
-	const moreAgents = $derived(Math.max(0, agentPeers.length - LAYOUT.agentIcons));
-	const peopleCount = $derived(remoteOpen.length - agentPeers.length + 1);
+	function toggleAgentsList() {
+		tip = null;
+		agentsListOpen = !agentsListOpen;
+	}
 	/** the status chips are dots / round icons (words when the window is wide) */
 	const pillsCompact = $derived(squeezedView || $phoneShellActive || vw < LAYOUT.compactPillsMax);
 	/** a compact chip's words: shown on the first press, the second press does what the chip does */
@@ -466,12 +475,6 @@
 		const t = tip;
 		tip = null;
 		t?.run();
-	}
-	/** C: an agent icon opens the peer list with THAT agent's row picked out; +N opens it at the Agents section */
-	function showInPeerList(focus: { id?: string; section?: 'agents' }) {
-		tip = null;
-		peerListFocus.set({ ...focus, at: Date.now() });
-		peersPanelOpen.set(true);
 	}
 	const selfSpeaking = $derived(!!$peers?.peer?.id && $speakingPeers.includes($peers.peer.id));
 
@@ -681,51 +684,30 @@
 					onclick={toggleInfo}><Icon name="users" size={16} aria-hidden="true" /><span>{peopleCount}</span></button
 				>
 			{/if}
-			{#if connectorLine($connectorState)}
-				<!-- 86 B2: Claude is connected through THIS tab — always visible while it is; a press opens the AI window
-				     (Disconnect is there). Words AND shape: filled dot = connected, ring = reconnecting. 1.92.1: narrow,
-				     it is the round agent icon (the one an invited agent wears), its words on a first press. -->
+			{#if agentsIconShown}
+				<!-- 1.93 O1 (owner): ONE round agent icon for every AI here — Claude through THIS tab (86 B2: always shown
+				     while it is; ring = reconnecting) and each connected agent; a badge counts them from two up. A press
+				     opens ONE list (O2): the AI assistant window's connection, then each agent with its status, Stop, Mute. -->
 				<button
 					type="button"
-					id="connect-claude-chip"
-					class="cx-claude"
-					class:cx-claude-icon={pillsCompact}
-					data-phase={$connectorState.phase}
-					class:cx-claude-warn={$connectorState.phase !== 'connected' || $connectorState.throttled}
-					title={($connectorState.who || 'Claude') + ' uses theprototype through this tab — keep it open. Open the AI assistant to disconnect.'}
-					aria-label={pillsCompact ? connectorLine($connectorState) : null}
-					onclick={() =>
-						chipPress(
-							'claude',
-							connectorLine($connectorState) + ' — ' + ($connectorState.who || 'Claude') + ' uses theprototype through this tab — keep it open. Open the AI assistant to disconnect.',
-							() => aiAssistantHidden.set('')
-						)}
-					>{#if pillsCompact}<span class="cx-claude-av" aria-hidden="true"><Icon name="bot" size={16} aria-hidden="true" /></span><span class="sr-only"
+					id="connect-agents"
+					class="cx-claude cx-claude-icon"
+					class:cx-claude-warn={!!connectorLine($connectorState) && ($connectorState.phase !== 'connected' || $connectorState.throttled)}
+					data-count={$sessionPeople.agentCount}
+					aria-haspopup="dialog"
+					aria-expanded={agentsListOpen}
+					aria-label={agentsLabel}
+					title={agentsLabel}
+					bind:this={agentsBtn}
+					onclick={toggleAgentsList}
+					><span class="cx-claude-av" aria-hidden="true"><Icon name="bot" size={16} aria-hidden="true" /></span
+					>{#if $sessionPeople.agentCount >= 2}<span class="cx-agents-n" aria-hidden="true">{$sessionPeople.agentCount}</span>{/if}{#if connectorLine($connectorState)}<span
+							id="connect-claude-chip"
+							class="sr-only"
+							data-phase={$connectorState.phase}
+							title={($connectorState.who || 'Claude') + ' uses theprototype through this tab — keep it open. Open the AI assistant to disconnect.'}
 							>{connectorLine($connectorState)}</span
-						>{:else}<span class="cx-claude-dot" aria-hidden="true"></span>{connectorLine($connectorState)}{/if}</button
-				>
-			{/if}
-			{#each shownAgents as p (p.id)}
-				<!-- C: one round icon per agent (its colour from its peer id); a press opens the peer list with its row
-				     picked out, and nothing on the bar moves -->
-				<button
-					type="button"
-					class="cx-agent"
-					data-peer-id={p.id}
-					title={p.name + ' (AI agent)'}
-					aria-label={p.name + ' (AI agent)'}
-					onclick={() => showInPeerList({ id: p.id })}
-					><PeerAvatar id={p.id} row={p.row} size={24} agentLetter /></button
-				>
-			{/each}
-			{#if moreAgents}
-				<button
-					type="button"
-					class="cx-agent cx-agent-more"
-					id="connect-agents-more"
-					title={'Agents (' + agentPeers.length + ')'}
-					aria-label={'Agents (' + agentPeers.length + ')'}
-					onclick={() => showInPeerList({ section: 'agents' })}>+{moreAgents}</button
+						>{/if}</button
 				>
 			{/if}
 		</span>
@@ -737,7 +719,7 @@
 	 re-enables them. Narrow screens drop the bar to its own row BELOW the logo
 	 (left) and the peers/profile chrome (right) instead of squeezing between them. -->
 <svelte:window bind:innerWidth={vw} onpointerdown={onPeekDown} onkeydown={onPeekKey} />
-<div class="connect-wrap" data-key-scope="keep" class:docked class:squeezed={squeezedView} class:cx-narrow={squeezedView && !docked} class:peek class:body-open={$connectDrawerOpen} class:cx-hidden={!pillShown} style:--cx-shift="{cxShift}px">
+<div class="connect-wrap" data-key-scope="keep" class:docked class:squeezed={squeezedView} class:cx-narrow={squeezedView && !docked} class:peek class:body-open={$connectDrawerOpen} class:cx-lift={!!tip} class:cx-hidden={!pillShown} style:--cx-shift="{cxShift}px">
 	<!-- 38 R8: one glass bar (styles/hud.css) — your invite id as a mono chip, the dial field
 	     with ONE primary button, status as a Badge, icon buttons for the rest. Every id,
 	     testid, placeholder and button name the suites and the tour read is unchanged. -->
@@ -962,6 +944,9 @@
 		<JoinNameAsk />
 	{/if}
 </div>
+{#if agentsListOpen && agentsIconShown}
+	<ConnectAgentsList anchor={agentsBtn} onclose={() => (agentsListOpen = false)} />
+{/if}
 {#if $inviteSheet}
 	<InviteSheet />
 {/if}
@@ -990,7 +975,9 @@
 	}
 	/* when the drawer BODY is open, lift the whole pill+drawer above the corner chrome
 	   (logo/profile/notifications/notes all sit at or below --z-menu) */
-	.connect-wrap.body-open {
+	.connect-wrap.body-open,
+	/* 1.93 B3: a compact chip's words sit above the top-right toolbar (same z, later in the DOM) while they show */
+	.connect-wrap.cx-lift {
 		z-index: calc(var(--z-popover) + 5);
 	}
 	/* 38 R8: the bar (hud-glass gives the surface, border, shadow, blur) */
@@ -1449,6 +1436,27 @@
 		border-radius: 50%;
 		color: var(--ink-good);
 		box-shadow: inset 0 0 0 2px var(--ink-good);
+	}
+	/* 1.93 O1: the one agent icon's count (two AIs and up) */
+	#connect-agents {
+		position: relative;
+	}
+	.cx-agents-n {
+		position: absolute;
+		top: -3px;
+		right: -5px;
+		min-width: 15px;
+		height: 15px;
+		padding: 0 3px;
+		box-sizing: border-box;
+		border-radius: var(--radius-pill, 999px);
+		background: var(--surface-2);
+		box-shadow: inset 0 0 0 1px var(--border);
+		color: var(--text);
+		font-size: var(--fs-badge);
+		line-height: 15px;
+		font-variant-numeric: tabular-nums;
+		text-align: center;
 	}
 	.cx-claude-warn .cx-claude-av {
 		color: var(--ink-warn);

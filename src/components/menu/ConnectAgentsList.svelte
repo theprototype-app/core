@@ -95,6 +95,8 @@
 <style>
 	.cal {
 		position: fixed;
+		/* above the top-right toolbar and the lifted Connect bar (1.93 B3) */
+		z-index: calc(var(--z-popover) + 6);
 		width: min(320px, calc(100vw - 16px));
 		max-height: calc(100vh - 80px);
 		overflow-y: auto;

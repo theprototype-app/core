@@ -19,6 +19,8 @@ import { EventEmitter } from 'node:events';
 import { createRequire } from 'node:module';
 import { spawn } from 'node:child_process';
 import { lookup } from 'node:dns/promises';
+import { existsSync, readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { parseLink, pageUrl, redactLink, redactText, isLocalOrigin, isLoopbackHost, isProductionHost, checkOrigin } from './link.js';
 
 const BOOT_TIMEOUT = 90000;
@@ -237,10 +239,36 @@ export async function localServer(origin, resolve = (h) => lookup(h, { all: true
 	}
 }
 
+/**
+ * Where playwright-core's CLI lives. Found through the package root, NOT by resolving the subpath playwright-core/cli.js:
+ * playwright-core's exports map does not list ./cli.js (1.64), so that subpath throws
+ * ERR_PACKAGE_PATH_NOT_EXPORTED and the bridge died at launch on a machine without Chromium.
+ * ./package.json is exported; its "bin" names the CLI.
+ * @param {{resolve: (id: string) => string}} [req] injectable for tests
+ */
+export function playwrightCli(req = createRequire(import.meta.url)) {
+	const pkgPath = req.resolve('playwright-core/package.json');
+	const root = dirname(pkgPath);
+	/** @type {any} */
+	let pkg = {};
+	try {
+		pkg = JSON.parse(readFileSync(pkgPath, 'utf8'));
+	} catch {
+		// unreadable package.json: fall back to the conventional cli.js
+	}
+	const bin = typeof pkg.bin === 'string' ? pkg.bin : (pkg.bin && pkg.bin['playwright-core']) || 'cli.js';
+	const cli = join(root, bin);
+	if (!existsSync(cli)) {
+		throw new Error(
+			'playwright-core ' + (pkg.version || '?') + ' has no CLI at ' + cli + ', so no browser can be downloaded: install one with: npx playwright-core install --only-shell chromium'
+		);
+	}
+	return cli;
+}
+
 /** @param {(m: string) => void} log */
 function installHeadlessShell(log) {
-	const require = createRequire(import.meta.url);
-	const cli = require.resolve('playwright-core/cli.js');
+	const cli = playwrightCli();
 	return new Promise((resolve, reject) => {
 		const child = spawn(process.execPath, [cli, 'install', '--only-shell', 'chromium'], { stdio: ['ignore', 2, 2] });
 		child.on('error', reject);

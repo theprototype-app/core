@@ -276,7 +276,7 @@
 	// 80a K1: an object another peer holds shows read-only, with who and Request control
 	import { myLocks, holderNow } from '$lib/lockHeld';
 	// fw-mesh-features: subdivision as an object property (levels 0-3, drawn live over the cage)
-	import { subdivOf, isSubdivisible, setSubdivision, applySubdivision, subdivDisplay, SUBDIV_MAX_LEVELS } from '$lib/subdivProp';
+	import { subdivOf, isSubdivisible, setSubdivision, applySubdivision, subdivDisplay, subdivCageOnly, SUBDIV_MAX_LEVELS } from '$lib/subdivProp';
 	import { heldReadOnly } from '$lib/ui/heldReadOnly';
 	import HeldBanner from './HeldBanner.svelte';
 	// 16-P3: grid + snapping prefs (LOCAL, like the clip planes)
@@ -4393,9 +4393,17 @@
 						>
 							Smooth UVs
 						</InsToggle>
+						<InsToggle
+							id="subdiv-cage-only"
+							checked={$subdivCageOnly}
+							title="While editing this mesh, draw the cage instead of the smooth surface (this device only)"
+							onchange={(/** @type {any} */ e) => subdivCageOnly.set(!!e.target.checked)}
+						>
+							Cage only while editing
+						</InsToggle>
 						{#if shown && shown.shown < shown.levels}
 							<p id="subdiv-held" class="rounded-sm bg-surface-inset px-2 py-1 text-[length:var(--fs-badge)] text-warn-text">
-								Showing level {shown.shown} on this device: {shown.why}
+								{shown.why ? shown.why.charAt(0).toUpperCase() + shown.why.slice(1) : `Showing level ${shown.shown} on this device`}
 							</p>
 						{/if}
 						<UiButton

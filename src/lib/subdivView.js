@@ -15,6 +15,17 @@ import { globalScene } from '../stores/sceneStore';
 import { fromBufferGeometry, storedPartition } from './meshKernel/geometry.js';
 import { derivedFacesOf } from './triFrame';
 import { buildRefiner, evaluate, computeNormals, cageCornerValues, evaluateCorners, refinerBytesEstimate } from './meshKernel/subdiv.js';
+import { frameTaps, keepingFullQuality, autoQuality } from './qualityGovernor';
+import { session as editSession } from './editSessionState';
+
+// Stage 2 (DESIGN 4.2 Edit Mesh, 8.2 step 2): LIVE CAGE EDITING. A change of the cage's POSITIONS only (a grab, a
+// vertex drag, a scrub writing in place) re-reads the moved cage columns, evaluates only the rows that read them
+// (refiner.affectedRows) and rewrites the surface buffers in place: no refiner rebuild. Anything else (index, stored
+// partition, uv, level, a weld that split) rebuilds. Edit tools pick and draw on the cage; the surface follows.
+// THE PREVIEW LOWERS ITSELF: the judged frames the quality governor sees (qualityGovernor.frameTaps) drive a small
+// governor here; frames over budget while a surface is drawn take the shown level down one (never below 1), calm
+// frames bring it back, with a hold between steps and a flap lock. Its words and toast are auto quality's
+// ("lowered to keep it smooth", subdivLowered -> AutoQualityNotice); "Keep full quality" and Auto quality off stop it.
 
 /** display budgets (DESIGN 4.3): refined quads per object, and the stencil memory cap */
 export const QUAD_BUDGET = { desktop: 160_000, light: 40_000 };
@@ -27,6 +38,12 @@ const entries = new Map();
 let renderDepth = 0;
 let frames = 0;
 let scanSoon = true;
+/** levels the preview governor takes off every shown level (0 = none) */
+let previewDrop = 0;
+/** @type {ReturnType<typeof createPreviewGovernor> | null} */
+let previewGov = null;
+/** test / bench counters: full refiner builds and incremental refreshes */
+const counts = { builds: 0, refreshes: 0, lastRefreshMs: 0, lastBuildMs: 0 };
 /** @type {any[]} cage geometries emptied for this render, with their counts */
 const hidden = [];
 /** @type {number | null} test / device-row override of the quad budget */
@@ -68,11 +85,108 @@ export function clampLevel(corners, levels, budget) {
 	return { shown, quads: shown > 0 ? quadsAt(shown) : 0, why: shown < levels ? `shown at level ${shown} on this device: ${why}` : '' };
 }
 
+/**
+ * The preview's own governor (PURE: no clock, no stores; the suite drives it). One judged frame at a time:
+ * `note(ms, t, {maxDrop, allowed})` -> `{drop, moved: 'down' | 'up' | null, reason}`. Over budget (median of the
+ * window) lowers one step, calm restores one, each step held `holdMs`; a lower within `flapMs` of a restore locks the
+ * level for `lockMs` ("held (flapped)", the governor's word). Not allowed (Keep full quality, Auto quality off) =
+ * drop back to 0 at once.
+ * @param {{ budgetMs?: number, calmMs?: number, window?: number, holdMs?: number, flapMs?: number, lockMs?: number }} [o]
+ */
+export function createPreviewGovernor(o = {}) {
+	const budgetMs = o.budgetMs ?? 1000 / 45;
+	const calmMs = o.calmMs ?? 1000 / 55;
+	const win = o.window ?? 30;
+	const holdMs = o.holdMs ?? 3000;
+	const flapMs = o.flapMs ?? 10000;
+	const lockMs = o.lockMs ?? 60000;
+	let drop = 0;
+	/** @type {number[]} */
+	let samples = [];
+	let lastMove = -Infinity;
+	let lastRestore = -Infinity;
+	let lockUntil = -Infinity;
+	return {
+		drop: () => drop,
+		forget() {
+			samples = [];
+		},
+		/** @param {number} ms @param {number} t @param {{ maxDrop: number, allowed: boolean }} c */
+		note(ms, t, c) {
+			if (!c.allowed) {
+				samples = [];
+				if (drop > 0) {
+					drop = 0;
+					lastMove = t;
+					return { drop, moved: /** @type {const} */ ('up'), reason: 'kept full quality' };
+				}
+				return { drop, moved: null, reason: 'kept full quality' };
+			}
+			if (drop > c.maxDrop) drop = Math.max(0, c.maxDrop);
+			samples.push(ms);
+			if (samples.length > win) samples.shift();
+			if (samples.length < win) return { drop, moved: null, reason: 'measuring' };
+			if (t - lastMove < holdMs) return { drop, moved: null, reason: 'held' };
+			const sorted = [...samples].sort((a, b) => a - b);
+			const median = sorted[sorted.length >> 1];
+			if (median > budgetMs && drop < c.maxDrop) {
+				drop++;
+				lastMove = t;
+				samples = [];
+				if (t - lastRestore < flapMs) lockUntil = t + lockMs;
+				return { drop, moved: /** @type {const} */ ('down'), reason: 'frames' };
+			}
+			if (median < calmMs && drop > 0) {
+				if (t < lockUntil) return { drop, moved: null, reason: 'held (flapped)' };
+				drop--;
+				lastMove = lastRestore = t;
+				samples = [];
+				return { drop, moved: /** @type {const} */ ('up'), reason: 'recovered' };
+			}
+			return { drop, moved: null, reason: 'steady' };
+		}
+	};
+}
+
+/** the drawn surfaces' highest shown level before the drop (what the governor may take away, keeping level 1) */
+function maxDropNow() {
+	let m = 0;
+	for (const e of entries.values()) if (e.surface?.visible && e.clampShown > 1) m = Math.max(m, e.clampShown - 1);
+	return m;
+}
+
+/** @param {number} ms @param {number} t */
+function onFrame(ms, t) {
+	if (!previewGov || !entries.size) return;
+	const maxDrop = maxDropNow();
+	if (maxDrop === 0 && previewDrop === 0) return previewGov.forget();
+	const allowed = get(autoQuality) && !keepingFullQuality();
+	const r = previewGov.note(ms, t, { maxDrop, allowed });
+	if (r.drop !== previewDrop) setPreviewDrop(r.drop);
+}
+
+/** @param {number} n */
+function setPreviewDrop(n) {
+	previewDrop = n;
+	for (const e of entries.values()) e.key = null;
+	deps?.subdivLowered?.set({ subdiv: n > 0 });
+}
+
 /** @param {any} d */
 export function start(d) {
 	deps = d;
 	installHooks();
 	globalScene.subscribe(() => installHooks());
+	previewGov ??= createPreviewGovernor();
+	frameTaps.add(onFrame);
+	d.subdivCageOnly?.subscribe(() => {
+		for (const e of entries.values()) e.key = null;
+	});
+}
+
+/** test seam: drive the preview governor's outcome directly (null = back to automatic) @param {number} n */
+export function setPreviewDropForTest(n) {
+	setPreviewDrop(Math.max(0, n | 0));
 }
 
 /** @param {any} object */
@@ -136,9 +250,85 @@ export function surfaceOf(uuid) {
 }
 
 /** @param {any} geometry */
-function geometryKey(geometry, levels, uv, budget) {
+/** everything but the cage positions: a change here rebuilds the refiner */
+function topologyKey(geometry, levels, uv, budget, drop, cageOnly) {
 	const p = geometry.attributes.position;
-	return `${geometry.uuid}:${p.version}:${geometry.index?.version ?? -1}:${levels}:${uv}:${budget}`;
+	const t = geometry.userData?.__topo;
+	return `${geometry.uuid}:${p.count}:${geometry.index?.version ?? -1}:${geometry.index?.count ?? -1}:${t?.counts?.length ?? -1}:${t?.tris?.length ?? -1}:${geometry.attributes.uv?.version ?? -1}:${levels}:${uv}:${budget}:${drop}:${cageOnly}`;
+}
+
+/**
+ * Which refiner cage column each cage-geometry vertex feeds (the kernel import welds EXACT positions, so a column is
+ * a set of coincident geometry vertices); -1 = none (a vertex no live face uses).
+ * @param {any} cageGeometry @param {any} R @param {any} mesh @returns {Int32Array}
+ */
+export function columnsOfSource(cageGeometry, R, mesh) {
+	const p = cageGeometry.attributes.position;
+	/** @type {Map<string, number>} */
+	const byKey = new Map();
+	for (let c = 0; c < R.cageVertexIds.length; c++) {
+		const v = R.cageVertexIds[c] * 3;
+		byKey.set(`${Math.fround(mesh.vPos[v])},${Math.fround(mesh.vPos[v + 1])},${Math.fround(mesh.vPos[v + 2])}`, c);
+	}
+	const out = new Int32Array(p.count).fill(-1);
+	for (let i = 0; i < p.count; i++) out[i] = byKey.get(`${p.getX(i)},${p.getY(i)},${p.getZ(i)}`) ?? -1;
+	return out;
+}
+
+/**
+ * Stage 2: bring a built surface up to date after a POSITION-only cage change, in place. Returns false when the
+ * change is not position-only after all (coincident vertices that moved apart = a weld split): rebuild instead.
+ * @param {any} live @param {any} cageGeometry @returns {boolean}
+ */
+export function refreshSurface(live, cageGeometry) {
+	const { R, srcCol, pos, nrm, geometry } = live;
+	const p = cageGeometry.attributes.position;
+	if (p.count !== srcCol.length) return false;
+	const cage = R.cage;
+	const seen = new Uint8Array(cage.length / 3);
+	/** @type {number[]} */
+	const moved = [];
+	for (let i = 0; i < srcCol.length; i++) {
+		const c = srcCol[i];
+		if (c < 0) continue;
+		const x = p.getX(i);
+		const y = p.getY(i);
+		const z = p.getZ(i);
+		const o = c * 3;
+		if (seen[c]) {
+			if (cage[o] !== x || cage[o + 1] !== y || cage[o + 2] !== z) return false;
+			continue;
+		}
+		seen[c] = 1;
+		if (cage[o] !== x || cage[o + 1] !== y || cage[o + 2] !== z) {
+			cage[o] = x;
+			cage[o + 1] = y;
+			cage[o + 2] = z;
+			moved.push(c);
+		}
+	}
+	if (!moved.length) return true;
+	const rows = R.affectedRows(moved);
+	evaluate(R, cage, pos, rows);
+	computeNormals(R, pos, nrm);
+	const P = geometry.attributes.position.array;
+	const N = geometry.attributes.normal.array;
+	const quads = R.quads;
+	for (let c = 0; c < quads.length; c++) {
+		const r = quads[c] * 3;
+		const o = c * 3;
+		P[o] = pos[r];
+		P[o + 1] = pos[r + 1];
+		P[o + 2] = pos[r + 2];
+		N[o] = nrm[r];
+		N[o + 1] = nrm[r + 1];
+		N[o + 2] = nrm[r + 2];
+	}
+	geometry.attributes.position.needsUpdate = true;
+	geometry.attributes.normal.needsUpdate = true;
+	geometry.computeBoundingSphere();
+	geometry.computeBoundingBox();
+	return true;
 }
 
 /**
@@ -201,7 +391,12 @@ export function buildSurfaceGeometry(cageGeometry, levels, uv, slots) {
 	g.setIndex(new THREE.BufferAttribute(index, 1));
 	g.computeBoundingSphere();
 	g.computeBoundingBox();
-	return { geometry: g, refiner: R, mesh, quads: nq };
+	return { geometry: g, refiner: R, mesh, quads: nq, pos, nrm };
+}
+
+/** is this object open in Edit Mesh (either element mode) right now? @param {any} object */
+function inEditMesh(object) {
+	return editSession.face.object === object || editSession.vertex.object === object;
 }
 
 /** @param {any} e */
@@ -210,20 +405,48 @@ function rebuild(e) {
 	const sd = deps.subdivOf(object);
 	const geo = object.geometry;
 	const budget = quadBudget();
-	const key = geometryKey(geo, sd.levels, sd.uv, budget);
-	if (e.key === key) return;
-	e.key = key;
+	const cageOnly = !!(deps.subdivCageOnly && get(deps.subdivCageOnly) && inEditMesh(object));
+	const topo = topologyKey(geo, sd.levels, sd.uv, budget, previewDrop, cageOnly);
+	const posVersion = geo.attributes.position.version;
+	if (e.key === topo && e.posVersion === posVersion) return;
+	// only with a STORED face partition: a derived one is re-derived from the moved positions on a rebuild (a corner
+	// pulled off its plane splits a quad), so an in-place refresh would draw quads a rebuild / Apply would not
+	if (e.key === topo && e.live && geo.userData?.__topo) {
+		// stage 2: positions only -> evaluate the affected rows in place
+		const t0 = performance.now();
+		if (refreshSurface(e.live, geo)) {
+			e.posVersion = posVersion;
+			counts.refreshes++;
+			counts.lastRefreshMs = performance.now() - t0;
+			return;
+		}
+	}
+	e.key = topo;
+	e.posVersion = posVersion;
+	e.live = null;
 	const corners = geo.index ? geo.index.count : geo.attributes.position.count; // an upper bound on cage corners
 	const clamp = clampLevel(corners, sd.levels, budget);
-	e.shown = clamp.shown;
+	e.clampShown = clamp.shown;
+	let shown = clamp.shown;
+	let why = clamp.why;
+	if (shown > 1 && previewDrop > 0) {
+		shown = Math.max(1, shown - previewDrop);
+		why = `shown at level ${shown} on this device: lowered to keep it smooth`;
+	}
+	if (cageOnly) {
+		shown = 0;
+		why = 'showing the cage while editing: Cage only is on';
+	}
+	e.shown = shown;
 	if (e.surface) {
 		e.surface.removeFromParent();
 		e.surface.geometry.dispose();
 		e.surface = null;
 	}
-	if (clamp.shown > 0) {
+	if (shown > 0) {
 		try {
-			const built = buildSurfaceGeometry(geo, clamp.shown, sd.uv, Array.isArray(object.material));
+			const t0 = performance.now();
+			const built = buildSurfaceGeometry(geo, shown, sd.uv, Array.isArray(object.material));
 			const surface = new THREE.Mesh(built.geometry, object.material);
 			surface.name = 'subdiv-surface';
 			surface.userData.__helper = true;
@@ -232,13 +455,16 @@ function rebuild(e) {
 			surface.raycast = () => {};
 			e.surface = surface;
 			e.quads = built.quads;
+			e.live = { R: built.refiner, pos: built.pos, nrm: built.nrm, geometry: built.geometry, srcCol: columnsOfSource(geo, built.refiner, built.mesh) };
+			counts.builds++;
+			counts.lastBuildMs = performance.now() - t0;
 		} catch (err) {
 			console.warn('[subdiv] surface build failed; the cage is drawn', err);
 			e.shown = 0;
-			clamp.why = 'could not be subdivided: the cage is shown';
+			why = 'could not be subdivided: the cage is shown';
 		}
 	}
-	deps.subdivDisplay.update((/** @type {any} */ m) => ({ ...m, [object.uuid]: { levels: sd.levels, shown: e.shown, why: clamp.why, quads: e.quads ?? 0 } }));
+	deps.subdivDisplay.update((/** @type {any} */ m) => ({ ...m, [object.uuid]: { levels: sd.levels, shown: e.shown, why, quads: e.shown > 0 ? (e.quads ?? 0) : 0 } }));
 }
 
 /** is `object` still under objectsGroup, and visible all the way up? @param {any} object @param {any} group */
@@ -315,6 +541,11 @@ function installHooks() {
 	scene.onBeforeRender = beforeRender;
 	scene.onAfterRender = afterRender;
 	hooked = scene;
+}
+
+/** test / bench seam: full builds vs in-place refreshes, and the preview drop */
+export function viewCounts() {
+	return { ...counts, previewDrop };
 }
 
 /** test seam */

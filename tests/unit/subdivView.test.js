@@ -1,10 +1,19 @@
 // fw-mesh-features stage 1: the derived surface (subdivView) and the property shape (subdivProp)
 import { describe, it, expect } from 'vitest';
 import * as THREE from 'three';
-import { buildSurfaceGeometry, clampLevel, QUAD_BUDGET } from '$lib/subdivView.js';
+import { buildSurfaceGeometry, clampLevel, QUAD_BUDGET, refreshSurface, columnsOfSource, createPreviewGovernor } from '$lib/subdivView.js';
+import { noticeText, newlyLowered } from '$lib/qualityNoticeCore.js';
+import { derivedFacesOf } from '$lib/triFrame';
+import { storedPartition } from '$lib/meshKernel/geometry.js';
 import { normalizeSubdiv } from '$lib/subdivProp.js';
 
 const cube = () => new THREE.BoxGeometry(2, 2, 2);
+/** a cage whose face partition is STORED (as every Edit Mesh swap leaves it), so moving a corner keeps its quads */
+const stored = (/** @type {any} */ g) => {
+	const faces = derivedFacesOf(g, storedPartition(g));
+	g.userData.__topo = { counts: faces.map((f) => f.length), tris: faces.flat() };
+	return g;
+};
 
 describe('subdivision surface', () => {
 	it('a cube at level 2: 96 quads in corner layout, inside the cage, outward normals', () => {
@@ -74,5 +83,115 @@ describe('subdivision in file exports', () => {
 		expect(cage.userData.subdiv).toEqual({ levels: 1, uv: 'linear' });
 		// a clone of the view (the origin bake's path) carries the surface
 		expect(vc.clone().geometry).toBe(surface);
+	});
+});
+
+// stage 2: live cage editing and the self-lowering preview
+/** a built surface plus its live state, as subdivView keeps it */
+function liveOf(cage, level) {
+	const b = buildSurfaceGeometry(cage, level, 'linear', false);
+	return { built: b, live: { R: b.refiner, pos: b.pos, nrm: b.nrm, geometry: b.geometry, srcCol: columnsOfSource(cage, b.refiner, b.mesh) } };
+}
+/** move every copy of the cage vertex at `at` by `d` (what Edit Mesh's welded handles do) */
+function moveWelded(cage, at, d) {
+	const p = cage.attributes.position;
+	const x = p.getX(at), y = p.getY(at), z = p.getZ(at);
+	let n = 0;
+	for (let i = 0; i < p.count; i++)
+		if (p.getX(i) === x && p.getY(i) === y && p.getZ(i) === z) {
+			p.setXYZ(i, x + d[0], y + d[1], z + d[2]);
+			n++;
+		}
+	p.needsUpdate = true;
+	return n;
+}
+const maxDiff = (a, b) => {
+	let m = 0;
+	for (let i = 0; i < a.length; i++) m = Math.max(m, Math.abs(a[i] - b[i]));
+	return m;
+};
+
+describe('live cage editing (stage 2)', () => {
+	it('every geometry vertex of a box maps to one of its 8 cage columns', () => {
+		const cage = cube();
+		const { live } = liveOf(cage, 2);
+		expect(live.R.cageVertexIds.length).toBe(8);
+		expect([...live.srcCol].every((c) => c >= 0 && c < 8)).toBe(true);
+		expect(new Set(live.srcCol).size).toBe(8);
+	});
+	it('a moved corner refreshes in place to exactly what a full rebuild draws', () => {
+		const cage = stored(cube());
+		const { built, live } = liveOf(cage, 2);
+		const before = Float32Array.from(built.geometry.attributes.position.array);
+		expect(moveWelded(cage, 0, [0.4, 0.3, -0.2])).toBe(3);
+		expect(refreshSurface(live, cage)).toBe(true);
+		const fresh = buildSurfaceGeometry(cage, 2, 'linear', false).geometry;
+		const P = built.geometry.attributes.position.array;
+		expect(maxDiff(P, fresh.attributes.position.array)).toBeLessThan(1e-5);
+		expect(maxDiff(built.geometry.attributes.normal.array, fresh.attributes.normal.array)).toBeLessThan(1e-4);
+		// counterfactual: the surface did move
+		expect(maxDiff(P, before)).toBeGreaterThan(0.05);
+	});
+	it('nothing moved = nothing rewritten; a split weld asks for a rebuild', () => {
+		const cage = cube();
+		const { live } = liveOf(cage, 1);
+		const v = live.geometry.attributes.position.version;
+		expect(refreshSurface(live, cage)).toBe(true);
+		expect(live.geometry.attributes.position.version).toBe(v);
+		const p = cage.attributes.position;
+		p.setX(0, p.getX(0) + 0.5); // one copy of a welded corner only
+		expect(refreshSurface(live, cage)).toBe(false);
+	});
+	it('a refresh is cheaper than a rebuild on a 2.5k-face cage at level 2', () => {
+		const cage = stored(new THREE.BoxGeometry(2, 2, 2, 20, 20, 20)); // 2400 quads
+		const t0 = performance.now();
+		const { live } = liveOf(cage, 2);
+		const build = performance.now() - t0;
+		moveWelded(cage, 5, [0.01, 0.02, 0]);
+		const t1 = performance.now();
+		expect(refreshSurface(live, cage)).toBe(true);
+		const refresh = performance.now() - t1;
+		console.log(`[bench] 2400-quad cage level 2: build ${build.toFixed(1)} ms, refresh ${refresh.toFixed(1)} ms`);
+		expect(refresh).toBeLessThan(build);
+	});
+});
+
+describe('the preview lowers itself (stage 2)', () => {
+	const run = (g, ms, n, t0, c) => {
+		let r;
+		for (let i = 0; i < n; i++) r = g.note(ms, t0 + i * 16, c);
+		return r;
+	};
+	const ok = { maxDrop: 2, allowed: true };
+	it('slow frames lower one step, held, then another; calm frames restore', () => {
+		const g = createPreviewGovernor({ window: 10, holdMs: 1000 });
+		expect(run(g, 40, 9, 0, ok).moved).toBe(null);
+		expect(g.note(40, 200, ok)).toMatchObject({ drop: 1, moved: 'down', reason: 'frames' });
+		expect(run(g, 40, 10, 300, ok)).toMatchObject({ drop: 1, reason: 'held' });
+		expect(g.note(40, 2000, ok)).toMatchObject({ drop: 2, moved: 'down' });
+		run(g, 40, 30, 4000, ok);
+		expect(g.drop()).toBe(2); // maxDrop: never below level 1
+		const calm = [];
+		for (let i = 0; i < 10; i++) calm.push(g.note(8, 6000 + i * 16, ok));
+		expect(calm.filter((r) => r.moved === 'up')).toEqual([{ drop: 1, moved: 'up', reason: 'recovered' }]);
+	});
+	it('a lower soon after a restore locks the level (flap)', () => {
+		const g = createPreviewGovernor({ window: 10, holdMs: 100, flapMs: 5000, lockMs: 60000 });
+		run(g, 40, 10, 0, ok);
+		run(g, 8, 10, 1000, ok); // restored
+		expect(run(g, 40, 10, 2000, ok)).toMatchObject({ drop: 1, moved: 'down' });
+		expect(run(g, 8, 10, 3000, ok)).toMatchObject({ drop: 1, reason: 'held (flapped)' });
+	});
+	it('Keep full quality / Auto quality off: back to the full level at once, and stays', () => {
+		const g = createPreviewGovernor({ window: 10, holdMs: 100 });
+		run(g, 40, 10, 0, ok);
+		expect(g.drop()).toBe(1);
+		expect(g.note(40, 500, { maxDrop: 2, allowed: false })).toMatchObject({ drop: 0, moved: 'up' });
+		expect(run(g, 40, 30, 600, { maxDrop: 2, allowed: false }).drop).toBe(0);
+	});
+	it('one behaviour with auto quality: the same toast words', () => {
+		expect(newlyLowered({}, { subdiv: true })).toEqual(['subdiv']);
+		expect(noticeText(['subdiv'])).toBe('Lowered subdivision preview to keep it smooth');
+		expect(noticeText(['water', 'subdiv', 'shadows'])).toBe('Lowered water quality, subdivision preview and shadows to keep it smooth');
 	});
 });

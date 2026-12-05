@@ -15,6 +15,7 @@ import { get, writable } from 'svelte/store';
 import { objectsGroup, pokeScene } from '../stores/sceneStore';
 import { peers, showToast } from '../stores/appStore';
 import { registerHistoryKind, recordEntry, beginHistoryBatch, endHistoryBatch, historyBatchOpen } from './history';
+import { safeStorage } from './safeStorage';
 
 export const SUBDIV_MAX_LEVELS = 3;
 
@@ -45,6 +46,22 @@ export function isSubdivisible(object) {
  */
 export const subdivDisplay = writable({});
 
+/**
+ * Stage 2: the live preview lowered itself because frames were over budget (subdivView's preview governor). The
+ * auto-quality notice reads it beside the governor's own toggles: one behaviour, one toast ("Lowered subdivision
+ * preview to keep it smooth · Keep full quality"). LOCAL, never saved or sent.
+ */
+export const subdivLowered = writable({ subdiv: false });
+
+/** Stage 2 (DESIGN 4.2 "a toggle shows cage only"): while editing a subdivided mesh, draw the cage instead of the
+ * surface. A LOCAL preference of this device. */
+export const subdivCageOnly = writable(safeStorage.getItem('subdivCageOnly') === 'true');
+subdivCageOnly.subscribe((on) => {
+	try {
+		safeStorage.setItem('subdivCageOnly', on ? 'true' : 'false');
+	} catch {}
+});
+
 /** @type {any} */
 let view = null;
 /** @type {Promise<any> | null} */
@@ -56,7 +73,7 @@ export function loadSubdivView() {
 	viewLoad ??= import('./meshOps/index.js').then(
 		(m) => {
 			view = m.subdivView;
-			view.start({ objectsGroup, subdivOf, isSubdivisible, subdivDisplay });
+			view.start({ objectsGroup, subdivOf, isSubdivisible, subdivDisplay, subdivLowered, subdivCageOnly });
 			return view;
 		},
 		(err) => {

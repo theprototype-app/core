@@ -174,7 +174,8 @@ h.run(async () => {
 
 	// ---------- 5. .vtt import + export through the menu ----------
 	const openCaptionsMenu = async () => {
-			await pa.locator('#timeline-seq-menu').click();
+		// uir-timeline: the sequence's menu is its row's ⋯ button in the Sequences pane
+		await pa.locator(`[data-seq-menu="${id}"]`).click();
 		await pa.locator('[role="menuitem"]', { hasText: /^\s*Captions/ }).first().hover();
 		await pa.waitForTimeout(250);
 	};

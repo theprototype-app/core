@@ -693,8 +693,11 @@ const OPS_OF = { faces: FACE_OPS, vertices: VERTEX_OPS, edges: EDGE_OPS };
 /** what an op left selected, for the next op that names no select: triangles, or welded edge / vertex keys
  * @typedef {{mode: MeshMode, tris?: number[], keys?: string[]} | null} Carry */
 
-/** a loop cut that runs ALONG its ring (110-mesh-words): it needs no pick of its own @param {any} op */
-const cutsAlong = (op) => op?.op === 'loop_cut' && (op.around !== undefined || op.through !== undefined);
+/** bisect's clear words: above / below the plane (the normal's side) or the kernel's own outer / inner @type {Record<string, string>} */
+const BISECT_CLEAR = { outer: 'outer', inner: 'inner', above: 'outer', below: 'inner' };
+/** a loop cut that runs ALONG its ring (110-mesh-words), or a bisect with no select (fw-mesh-tools T6: the whole mesh,
+ * as a whole-object cut is meant): it needs no pick of its own @param {any} op */
+const cutsAlong = (op) => (op?.op === 'loop_cut' && (op.around !== undefined || op.through !== undefined)) || (op?.op === 'bisect' && op.select === undefined);
 
 /**
  * What the words need beyond the mesh: world metres, UV islands, the loops the call's last loop cut made.
@@ -993,7 +996,7 @@ function runOp(fe, uuid, object, mode, op, picked, tris, topo) {
 			levels: op.levels,
 			point: op.point,
 			normal: op.normal,
-			clear: op.clear,
+			clear: op.clear === undefined ? undefined : BISECT_CLEAR[op.clear],
 			fill: op.fill
 		});
 		return r.ok ? { kept: r.kept } : r.error;
@@ -1283,13 +1286,18 @@ async function editMeshTool(args, opts) {
 		return { object: uuid, session: { open: false }, note: open ? 'Edit Mesh closed (Done): the session is one undo step' : 'Edit Mesh was not open on it; nothing changed' };
 	}
 	/** the person's Edit Mesh after the call (ui_state.editing's block), or closed */
-	const sessionAnswer = async () => {
+	/** @param {boolean} [rowsAbove] fw-mesh-tools T8: the answer already lists the rows: session.picked keeps its count only */
+	const sessionAnswer = async (rowsAbove = false) => {
 		if (!me) return tabNote ? { note: tabNote } : {};
 		if (sessionWord === 'close') {
 			await closeSession(fe, me);
 			return { session: { open: false } };
 		}
 		const view = await meshEditingView();
+		if (view && rowsAbove && view.picked && typeof view.picked === 'object') {
+			const { items: _i, more: _m, next: _n, ...rest } = /** @type {any} */ (view.picked);
+			view.picked = rest;
+		}
 		return { session: view ? { open: true, ...view } : { open: false } };
 	};
 	await fe.loadKernelOps(); // 99 K4: the face operators run on the lazy kernel chunk
@@ -1345,7 +1353,7 @@ async function editMeshTool(args, opts) {
 			const why = inMode(mode);
 			if (why) return { error: why };
 		}
-		if (!top) return { object: uuid, ...previewOf(faces, vertices, slots > 1, { from: args.from, limit: args.limit }), edgeCount: topo.edges.length, ...partsOfSummary(object, tris, partition, materialsOf(object)), note, ...(await sessionAnswer()) };
+		if (!top) return { object: uuid, ...previewOf(faces, vertices, slots > 1, { from: args.from, limit: args.limit }), edgeCount: topo.edges.length, ...partsOfSummary(object, tris, partition, materialsOf(object)), note, ...(await sessionAnswer(true)) };
 		const r = pickByWords(topo, mode, top, wordContext(object, tris, topo, top, slots, []));
 		if ('error' in r) return { error: r.error };
 		if (me && !r.outOfRange.length) light(mode, r.picked.map((i) => (mode === 'faces' ? faces : mode === 'edges' ? topo.edges : vertices)[i]));
@@ -1355,14 +1363,14 @@ async function editMeshTool(args, opts) {
 		// the pick as data (110-mesh-words): an edge pick, a pick by words and a paged read answer with it alone
 		if (mode === 'edges' || top.wordy || args.from !== undefined || args.limit !== undefined) {
 			if (r.outOfRange.length) return { error: 'select: ' + mode + ' ' + r.outOfRange.slice(0, 5).join(', ') + ' do not exist (the mesh has ' + (mode === 'faces' ? faces.length : mode === 'edges' ? topo.edges.length : vertices.length) + ')' };
-			return { object: uuid, picked: pick, ...counts, note: (r.note ? r.note + '. ' : '') + note, ...(await sessionAnswer()) };
+			return { object: uuid, picked: pick, ...counts, note: (r.note ? r.note + '. ' : '') + note, ...(await sessionAnswer(true)) };
 		}
 		const pf = applySelect(faces, top.base, (f) => f.centroid).picked;
 		// a slot is a face's: the vertices it picks are those of the picked faces
 		const corners = new Set(pf.flatMap((f) => f.tris.flatMap((/** @type {number} */ t) => tris[t].map((/** @type {any} */ c) => vertexKey(c)))));
 		const pv = top.base.slotIndex !== null ? vertices.filter((c) => corners.has(c.key)) : applySelect(vertices, top.base, (c) => c.position).picked;
 		const { items: _items, more: _more, next: _next, ...summary } = /** @type {any} */ (pick);
-		return { object: uuid, selected: previewOf(pf, pv, slots > 1, { from: args.from, limit: args.limit }), picked: summary, ...counts, note, ...(await sessionAnswer()) };
+		return { object: uuid, selected: previewOf(pf, pv, slots > 1, { from: args.from, limit: args.limit }), picked: summary, ...counts, note, ...(await sessionAnswer(true)) };
 	}
 	// 107: every op is checked BEFORE any runs (shape, select, the op's mode), so a typo changes nothing
 	/** @type {any[]} each op's parsed select (107b-faces: bound to this object's slots once) */
@@ -1393,6 +1401,10 @@ async function editMeshTool(args, opts) {
 			const t = parseTransform(op);
 			if ('error' in t) return { error: 'ops[' + i + '] ' + t.error };
 		}
+		// fw-mesh-tools T6: subdivide makes ONE cut; a cuts count used to be dropped without a word
+		if (op.op === 'subdivide' && op.cuts !== undefined && op.cuts !== 1)
+			return { error: 'ops[' + i + '] subdivide: one cut each time (' + (mode === 'edges' ? 'a vertex at the middle of each edge' : 'each quad into four') + '); cuts is not taken. Repeat the op for more (twice = each quad into 16), or loop_cut {cuts} for parallel cuts' };
+		if (op.op === 'bisect' && op.clear !== undefined && !BISECT_CLEAR[op.clear]) return { error: 'ops[' + i + '] bisect: clear is "above" (= "outer", the side the normal points to) or "below" (= "inner", behind it), got ' + JSON.stringify(op.clear).slice(0, 30) };
 		if (op.op === 'loop_cut') {
 			if (op.around !== undefined && !['x', 'y', 'z'].includes(String(op.around).toLowerCase())) return { error: 'ops[' + i + '] loop_cut: around is "x", "y" or "z" (the object\'s own axis the loops go around)' };
 			if (op.through !== undefined && !(Number.isInteger(op.through) && op.through >= 0)) return { error: 'ops[' + i + '] loop_cut: through is the number of an edge the loops cross (from a preview with select mode "edges")' };
@@ -1859,14 +1871,35 @@ async function booleanObjectsTool(args) {
 	const vecT = isVectorObject(objectOf(target));
 	const vecC = isVectorObject(objectOf(cutter));
 	if (vecT || vecC) return await vectorBoolean(target, cutter, op, vecT && vecC, !!args.keepCutter);
+	// fw-mesh-tools T7 (owner, 5 Dec): Edit Mesh open on either object = press Done first (the session's edits are KEPT,
+	// as one undo step) instead of a refusal that costs a call; refused while the person drags or plays
+	const done = await doneBeforeBoolean([target, cutter]);
+	if (typeof done === 'string') return { error: done, refused: true };
 	const { booleanObjectsResult } = await import('$lib/meshBoolean.js');
 	const r = await booleanObjectsResult(target, cutter, op, { keepCutter: !!args.keepCutter });
-	if (!r.ok) return { error: r.error };
+	if (!r.ok) return { error: r.error, ...(done ? { note: done.note } : {}) };
+	const notes = [done?.note, r.oneSlot ? 'the result wears the first material slot only' : null, r.openEdges ? 'not closed: ' + r.openEdges + ' open edges (edit_mesh {summary: true} says where; merge then fill can close small gaps)' : null].filter(Boolean);
 	return {
-		updated: [{ uuid: target, ok: true, op, triangles: r.triangles, ...(r.openEdges ? { openEdges: r.openEdges } : {}) }],
+		updated: [{ uuid: target, ok: true, op, triangles: r.triangles, closed: !r.openEdges, ...(r.openEdges ? { openEdges: r.openEdges } : {}) }],
 		...(args.keepCutter ? {} : { deleted: [cutter] }),
-		...(r.oneSlot ? { note: 'the result wears the first material slot only' } : {})
+		...(notes.length ? { note: notes.join('; ') } : {})
 	};
+}
+
+/**
+ * fw-mesh-tools T7: Done on an Edit Mesh session open on one of `uuids` (as the toolbox's Done: the session's edits stay,
+ * sealed into one undo step), so a boolean can run; a sentence when it cannot be pressed now; null when none is open.
+ * @param {string[]} uuids @returns {Promise<{note: string} | string | null>}
+ */
+async function doneBeforeBoolean(uuids) {
+	const fe = await import('$lib/faceEdit');
+	const me = await import('$lib/meshEdit');
+	const open = get(fe.faceEditObject) ?? get(me.editingObject);
+	if (!open || !uuids.includes(String(open))) return null;
+	if (get(isLocked) === true) return 'Edit Mesh is open on ' + nameOfObject(String(open)) + ' and the person is playing: nothing changed. Ask them to press Esc, then call again';
+	if (/** @type {any} */ (get(TControls))?.dragging) return 'the person is dragging in Edit Mesh on ' + nameOfObject(String(open)) + ': call again in a moment. Nothing changed';
+	await closeSession(fe, me);
+	return { note: 'Edit Mesh was open on ' + nameOfObject(String(open)) + ': pressed Done first (its edits are kept, one undo step)' };
 }
 
 /** 110-defects (2): boolean_objects on vector shapes @param {string} target @param {string} cutter @param {string} op @param {boolean} both @param {boolean} keepCutter */
@@ -2444,7 +2477,7 @@ export const GEOMETRY_AI_TOOLS = [
 		function: {
 			name: 'edit_mesh',
 			description:
-				'Model an existing mesh like Edit Mesh does: run ops on a selection of its faces, edges or vertices. Face ops: extrude {distance}, inset {distance m, or amount 0-1}, move {distance} along the normal, bevel {width, segments, profile}, subdivide (each quad into four, flat), subdivide_smooth {levels 1-3} (Catmull-Clark: rounds the picked faces off, an open border keeps its line; select all to smooth the whole mesh), bisect {point, normal, clear: inner|outer, fill} (cut the picked faces, or all of them, with a plane in the object\'s local coordinates (as the preview reports them); clear removes the side behind the normal (inner) or in front (outer), fill closes the cut), delete, flip, loop_cut {cuts 1-20, amount = where one cut sits 0-1} three ways: around: "x" | "y" | "z" = edge loops that go AROUND that axis of the object, through every picked quad whose edges run along it (no select = the whole mesh; "three loop cuts around the arm" = {op: "loop_cut", around: "x", cuts: 3} on an arm long in x), through: n = loops that cross edge number n and its ring, or neither = Edit Mesh\'s own Loop cut, which slices each quad of the loop through the picked quad across the way the loop runs (across = the other loop). The new band stays selected, and select {mode: "edges", newLoop: n} picks the n-th new loop (0 first, from the low end of the axis) for the next op, bridge {cuts 0-20, twist, invert} (two separate picked pieces joined by a tunnel), solidify {distance} (the picked surface gets a back that far in, - = out). Whole mesh, no select needed: symmetrize {axis x|y|z, keep + | -} (mirror one half onto the other), merge {distance} (vertices closer than that, default 0.001 m), recalc_normals (point every shell outward), triangulate, quads (pair triangles into quads), shading {smooth} (true = rounded, false = flat facets). Vertex ops: weld (to their centre), move {offset [x,y,z]}, shear {axis, along, amount, pivot} (also on faces: x += amount * (y - pivot.y) for axis x along y, in orientation), smooth {factor, iterations}, dissolve, bevel {width}, delete, connect (2 vertices), create_face (3-4 vertices). Edge ops (select mode "edges"): bevel {width in metres, segments 1-8, profile: 0 flat, about 0.3 round, - hollow} (a real edge bevel: the edge becomes a strip and the mesh keeps its size; edges that share vertices are bevelled as ONE run with mitered corners: "bevel the top edges" = select {mode: "edges", normal: "top"}; a cylinder\'s top rim = select {mode: "edges", border: "top"}), dissolve (remove an edge between two flat faces), slide {factor -1..1} (a loop along the edges either side), extrude {distance} (a border edge grows a strip), subdivide (a vertex at the middle), fill (close the hole the picked border edges ring), delete (the faces along them). Every mode: transform {scale: n or [x,y,z], rotate: {axis, angle in degrees}, offset [x,y,z], along: "normals" with distance, pivot: "center" (of the picked vertices, the default) | "origin" | [x,y,z]} moves the picked elements\' vertices: scale, then rotate, then the shifts ("pull the ring out" = scale [1, 1.5, 1.5] on a loop around x). A transform with falloff (a radius in metres, or {radius, curve: smooth | linear | sharp | root | sphere | constant, connected: true = along the edges}) is a SOFT move: the vertices around the pick go part of the way (soft = how many). play: true or {seconds (2), speed (1), step: true = wait for each Step} plays the ops in the person\'s view over time, one step per op (the mesh is the end shape at once: one undo step); play: "pause" | "resume" | "slower" | "faster" | "step" | "skip" | "replay" | "stop" (no ops) steers it, as the person\'s bar does. An op without its own select goes on with what the previous op left selected (after extrude / inset / move / flip / transform: the same faces; after a loop cut: the new band; after an edge extrude / slide / subdivide: the new edges), like Edit Mesh; otherwise the select is read again on the mesh as it is at that op (indices too). Call with ops: [] first to preview faces / vertices: each a count, a summary (faces by direction, the box) and 20 rows (index, normal, centre); limit (up to 100) and from page the rows; with a select it answers picked: what the select picks as data ({count, summary, items (20; limit up to 100, from = the next page), more, next}, its bounds (local and world), area or length, and the closed loops and open chains its edges or rim form). An edit answers changed: the faces / vertices / triangles and the world bounds before and after; read that to check the result, and take a picture only when looks matter. Afterwards the object counts as hand-edited (set_geometry then needs force). One undo step per call, all or nothing: when an op fails, the ops before it are taken back (onError: "skip" takes back that op alone, goes on and names it in skipped). NAMED PARTS (a selection saved on the mesh under a name, not a material: a face can be in several; vertices and edges of a part are those of its faces): {name, select} saves the faces the select picks (how: "replace" (default) | "add" | "remove"), {name, rename} renames, {forget: name} drops one, {parts: "suggest"} = the app\'s own guess (shells, else the regions creases bound, left / right by the mirror; nothing saved). select {part: name} works in every select (edit_mesh, set_material faces). Faces an op makes from a part\'s faces join it (inset, extrude, subdivide, bevel, loop cut), deleted ones leave it, an undo brings it back; an edit that does not carry parts (simplify, an older app) leaves partsLost, said in the preview. The preview (no select) lists parts {name, faces, triangles, area, bounds} and a slot list\'s slotNames. A named material slot is a part too (select {slot}). In the person\'s own tab (the connector), session works in THEIR Edit Mesh so they watch it: "open" opens Edit Mesh on the object in the select\'s mode (faces, edges or vertices), lights each op\'s pick as their own pick is lit, runs the op, leaves what it made selected and stays open (ops: [] = open it and show the pick); "keep" is the same, and with no select the ops start from what the PERSON has picked; "close" does the same and then presses Done (the session = one undo step; close alone = Done). select {picked: true, ...} = their pick (ui_state.editing shows it) as the start of the other words, e.g. {picked: true, grow: 1}. keepMode: true = their Edit Mesh stays in the mode THEY chose (an op in another mode still runs; nothing is lit or switched there); view: faces | edges | vertices = the mode tab it shows. The answer carries session {open, object, mode, picked, counts}. Refused, with nothing changed, while they play, wear a headset, drag or have Edit Mesh open on another object. Without session (and for the local agent) the edit is made without opening Edit Mesh. ' +
+				'Model an existing mesh like Edit Mesh does: run ops on a selection of its faces, edges or vertices. Face ops: extrude {distance}, inset {distance m, or amount 0-1}, move {distance} along the normal, bevel {width, segments, profile}, subdivide (each quad into four, flat; repeat for more), subdivide_smooth {levels 1-3} (Catmull-Clark: rounds the picked faces off, an open border keeps its line; select all to smooth the whole mesh), bisect {point, normal, clear: below|above, fill} (cut the picked faces, or with no select all of them, with a plane in the object\'s local coordinates (as the preview reports them); clear removes the side behind the normal (below = inner) or in front (above = outer), fill closes the cut), delete, flip, loop_cut {cuts 1-20, amount = where one cut sits 0-1} three ways: around: "x" | "y" | "z" = edge loops that go AROUND that axis of the object, through every picked quad whose edges run along it (no select = the whole mesh; "three loop cuts around the arm" = {op: "loop_cut", around: "x", cuts: 3} on an arm long in x), through: n = loops that cross edge number n and its ring, or neither = Edit Mesh\'s own Loop cut, which slices each quad of the loop through the picked quad across the way the loop runs (across = the other loop). The new band stays selected, and select {mode: "edges", newLoop: n} picks the n-th new loop (0 first, from the low end of the axis) for the next op, bridge {cuts 0-20, twist, invert} (two separate picked pieces joined by a tunnel), solidify {distance} (the picked surface gets a back that far in, - = out). Whole mesh, no select needed: symmetrize {axis x|y|z, keep + | -} (mirror one half onto the other), merge {distance} (vertices closer than that, default 0.001 m), recalc_normals (point every shell outward), triangulate, quads (pair triangles into quads), shading {smooth} (true = rounded, false = flat facets). Vertex ops: weld (to their centre), move {offset [x,y,z]}, shear {axis, along, amount, pivot} (also on faces: x += amount * (y - pivot.y) for axis x along y, in orientation), smooth {factor, iterations}, dissolve, bevel {width}, delete, connect (2 vertices), create_face (3-4 vertices). Edge ops (select mode "edges"): bevel {width in metres, segments 1-8, profile: 0 flat, about 0.3 round, - hollow} (a real edge bevel: the edge becomes a strip and the mesh keeps its size; edges that share vertices are bevelled as ONE run with mitered corners: "bevel the top edges" = select {mode: "edges", normal: "top"}; a cylinder\'s top rim = select {mode: "edges", border: "top"}), dissolve (remove an edge between two flat faces), slide {factor -1..1} (a loop along the edges either side), extrude {distance} (a border edge grows a strip), subdivide (a vertex at the middle), fill (close the hole the picked border edges ring), delete (the faces along them). Every mode: transform {scale: n or [x,y,z], rotate: {axis, angle in degrees}, offset [x,y,z], along: "normals" with distance, pivot: "center" (of the picked vertices, the default) | "origin" | [x,y,z]} moves the picked elements\' vertices: scale, then rotate, then the shifts ("pull the ring out" = scale [1, 1.5, 1.5] on a loop around x). A transform with falloff (a radius in metres, or {radius, curve: smooth | linear | sharp | root | sphere | constant, connected: true = along the edges}) is a SOFT move: the vertices around the pick go part of the way (soft = how many). play: true or {seconds (2), speed (1), step: true = wait for each Step} plays the ops in the person\'s view over time, one step per op (moves and transforms animate, extrude / inset appear at once; the mesh is the end shape at once: one undo step); play: "pause" | "resume" | "slower" | "faster" | "step" | "skip" | "replay" | "stop" (no ops) steers it, as the person\'s bar does. An op without its own select goes on with what the previous op left selected (after extrude / inset / move / flip / transform: the same faces; after a loop cut: the new band; after an edge extrude / slide / subdivide: the new edges), like Edit Mesh; otherwise the select is read again on the mesh as it is at that op (indices too). Call with ops: [] first to preview faces / vertices: each a count, a summary (faces by direction, the box) and 20 rows (index, normal, centre); limit (up to 100) and from page the rows; with a select it answers picked: what the select picks as data ({count, summary, items (20; limit up to 100, from = the next page), more, next}, its bounds (local and world), area or length, and the closed loops and open chains its edges or rim form). An edit answers changed: the faces / vertices / triangles and the world bounds before and after; read that to check the result, and take a picture only when looks matter. Afterwards the object counts as hand-edited (set_geometry then needs force). One undo step per call, all or nothing: when an op fails, the ops before it are taken back (onError: "skip" takes back that op alone, goes on and names it in skipped). NAMED PARTS (a selection saved on the mesh under a name, not a material: a face can be in several; vertices and edges of a part are those of its faces): {name, select} saves the faces the select picks (how: "replace" (default) | "add" | "remove"), {name, rename} renames, {forget: name} drops one, {parts: "suggest"} = the app\'s own guess (shells, else the regions creases bound, left / right by the mirror; nothing saved). select {part: name} works in every select (edit_mesh, set_material faces). Faces an op makes from a part\'s faces join it (inset, extrude, subdivide, bevel, loop cut), deleted ones leave it, an undo brings it back; an edit that does not carry parts (simplify, an older app) leaves partsLost, said in the preview. The preview (no select) lists parts {name, faces, triangles, area, bounds} and a slot list\'s slotNames. A named material slot is a part too (select {slot}). In the person\'s own tab (the connector), session works in THEIR Edit Mesh so they watch it: "open" opens Edit Mesh on the object in the select\'s mode (faces, edges or vertices), lights each op\'s pick as their own pick is lit, runs the op, leaves what it made selected and stays open (ops: [] = open it and show the pick); "keep" is the same, and with no select the ops start from what the PERSON has picked; "close" does the same and then presses Done (the session = one undo step; close alone = Done). select {picked: true, ...} = their pick (ui_state.editing shows it) as the start of the other words, e.g. {picked: true, grow: 1}. keepMode: true = their Edit Mesh stays in the mode THEY chose (an op in another mode still runs; nothing is lit or switched there); view: faces | edges | vertices = the mode tab it shows. The answer carries session {open, object, mode, picked, counts}. Refused, with nothing changed, while they play, wear a headset, drag or have Edit Mesh open on another object. Without session (and for the local agent) the edit is made without opening Edit Mesh. ' +
 				'summary: true answers what the mesh is MADE OF as facts, no lists: counts, quads / triangles / n-gons, size, area, faces by direction with their area, closed edge loops and face rings (where each lies), open borders, loose vertices (on a neighbouring face\'s edge: that face was not cut), sharp edges, pieces, symmetry, parts by name, shading. With ops it is the mesh AFTER them, in the same answer: use it in place of the full preview or a picture; every edit\'s answer also carries changed (size, box and counts before and after).',
 			parameters: {
 				type: 'object',
@@ -2489,7 +2522,7 @@ export const GEOMETRY_AI_TOOLS = [
 								levels: { type: 'integer', minimum: 1, maximum: 3, description: 'subdivide_smooth: Catmull-Clark levels' },
 								point: { ...V3, description: 'bisect: a point on the plane (object-local)' },
 								normal: { ...V3, description: 'bisect: the plane normal (object-local)' },
-								clear: { type: 'string', enum: ['inner', 'outer'], description: 'bisect: remove the side behind (inner) or in front of (outer) the normal' },
+								clear: { type: 'string', enum: ['inner', 'outer', 'below', 'above'], description: 'bisect: remove the side behind (inner = below) or in front of (outer = above) the normal' },
 								fill: { type: 'boolean', description: 'bisect: close the cut with a face (with clear)' },
 								cuts: { type: 'integer' },
 								across: { type: 'boolean' },
@@ -2545,7 +2578,7 @@ export const GEOMETRY_AI_TOOLS = [
 		function: {
 			name: 'boolean_objects',
 			description:
-				'Combine two MESH objects like Mesh ▸ Boolean (two vector shapes combine as a Shape op and stay vector shapes): subtract = cut the cutter out of the object (a window out of a wall), union = one solid, intersect = only where they overlap. The object keeps its uuid and first material; the cutter is deleted unless keepCutter. Closed meshes give clean results (the answer counts open edges). One undo step brings both back.',
+				'Combine two MESH objects like Mesh ▸ Boolean (two vector shapes combine as a Shape op and stay vector shapes): subtract = cut the cutter out of the object (a window out of a wall), union = one solid, intersect = only where they overlap. The object keeps its uuid and first material; the cutter is deleted unless keepCutter. Closed meshes give clean results (the answer says closed: true / false and counts open edges). Edit Mesh open on either is Done first (its edits kept). One undo step brings both back.',
 			parameters: {
 				type: 'object',
 				properties: {

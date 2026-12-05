@@ -908,7 +908,13 @@ export function parseTransform(op) {
 		const r = op.rotate;
 		axis = r && typeof r === 'object' && !Array.isArray(r) ? directionOf(r.axis) : null;
 		angle = Number(r?.angle);
-		if (!axis || !Number.isFinite(angle)) return { error: 'transform: rotate is {"axis": "x" | "y" | "z" | [x, y, z], "angle": degrees} about the pivot' };
+		// fw-mesh-tools T6 (owner, 5 Dec): {y: 45} = 45 degrees about y, the obvious first guess
+		const named = r && typeof r === 'object' && !Array.isArray(r) && r.axis === undefined ? ['x', 'y', 'z'].filter((k) => r[k] !== undefined) : [];
+		if (named.length === 1 && r.angle === undefined) {
+			axis = directionOf(named[0]);
+			angle = Number(r[named[0]]);
+		}
+		if (!axis || !Number.isFinite(angle)) return { error: 'transform: rotate is {"axis": "x" | "y" | "z" | [x, y, z], "angle": degrees} (or {"y": degrees}) about the pivot' };
 	}
 	let offset = null;
 	if (op.offset !== undefined) {

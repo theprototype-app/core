@@ -213,3 +213,53 @@ describe('fw-mesh-tools T11: a loop or ring by the name summary gives it', () =>
 		expect(p.picked.count).toBe(s.rings[0].faces);
 	});
 });
+
+describe('fw-mesh-tools T6: the small words', () => {
+	it('rotate {y: 45} turns as {axis: "y", angle: 45} does', async () => {
+		const a = box('A');
+		const b = box('B');
+		const ra = await edit(a, {
+			select: { normal: 'top' },
+			ops: [{ op: 'transform', rotate: { y: 45 } }]
+		});
+		const rb = await edit(b, {
+			select: { normal: 'top' },
+			ops: [{ op: 'transform', rotate: { axis: 'y', angle: 45 } }]
+		});
+		expect(ra.error).toBeUndefined();
+		expect(ra.changed.bounds.after).toEqual(rb.changed.bounds.after);
+		expect(ra.changed.bounds.after.max[0]).toBeGreaterThan(0.6);
+	});
+
+	it('bisect with no select cuts the whole mesh; clear "above" = outer', async () => {
+		const b = box();
+		const r = await edit(b, {
+			ops: [{ op: 'bisect', point: [0, 0, 0], normal: [0, 1, 0], clear: 'above', fill: true }]
+		});
+		expect(r.error).toBeUndefined();
+		expect(r.changed.bounds.after.max[1]).toBeCloseTo(0, 3);
+		const bad = await edit(box('C'), {
+			ops: [{ op: 'bisect', point: [0, 0, 0], normal: [0, 1, 0], clear: 'up' }]
+		});
+		expect(bad.error).toMatch(/clear is "above"/);
+	});
+
+	it('subdivide {cuts: 3} says it makes one cut instead of dropping the number', async () => {
+		const b = box();
+		const r = await edit(b, { select: { normal: 'top' }, ops: [{ op: 'subdivide', cuts: 3 }] });
+		expect(r.error).toMatch(/one cut each time/);
+		expect(faces(b)).toBe(6);
+		const one = await edit(b, { select: { normal: 'top' }, ops: [{ op: 'subdivide' }] });
+		expect(one.error).toBeUndefined();
+	});
+
+	it('a falloff given as a number is the radius (already so: pinned)', async () => {
+		const b = box();
+		const r = await edit(b, {
+			select: { mode: 'vertices', box: { min: [0.4, 0.4, 0.4], max: [0.6, 0.6, 0.6] } },
+			ops: [{ op: 'transform', offset: [0, 0.2, 0], falloff: 2 }]
+		});
+		expect(r.error).toBeUndefined();
+		expect(r.updated[0].ops[0].soft).toBeGreaterThan(0);
+	});
+});

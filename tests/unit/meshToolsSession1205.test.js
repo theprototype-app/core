@@ -5,7 +5,13 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import * as THREE from 'three';
 import { get } from 'svelte/store';
 
-vi.mock('$lib/objectActions', () => ({ moveObjectToGroup: () => {}, duplicateObject: () => null }));
+vi.mock('$lib/objectActions', () => ({
+	moveObjectToGroup: () => {},
+	duplicateObject: () => null,
+	// boolean_objects deletes its cutter through this
+	deleteObjectsByUuid: (ids) =>
+		ids.forEach((id) => globalThis.__fwGroup?.getObjectByProperty('uuid', id)?.removeFromParent())
+}));
 vi.mock('$lib/geometries.svelte', async () =>
 	(await import('./helpers/geometriesStub.js')).geometriesStub()
 );
@@ -25,6 +31,7 @@ let group;
 
 beforeEach(async () => {
 	group = new THREE.Group();
+	globalThis.__fwGroup = group;
 	objectsGroup.set(group);
 	// the vertex session needs the scene (its handles) and the gizmo it attaches: a stand-in that does nothing
 	const scene = new THREE.Scene();
@@ -136,5 +143,81 @@ describe("fw-mesh-tools T1: keepMode and view in the person's Edit Mesh", () => 
 		);
 		expect(r.updated[0].ok).toBe(true);
 		expect(get(fe.faceEditObject)).toBeFalsy();
+	});
+});
+
+describe('fw-mesh-tools T7: boolean_objects while Edit Mesh is open', () => {
+	const tool = async (name, args) => {
+		history.beginHistoryBatch();
+		try {
+			return await geometryTool(name, args, () => null, { person: true });
+		} finally {
+			history.endHistoryBatch();
+		}
+	};
+
+	it('presses Done first (the edits stay), runs the boolean and says both; the answer says closed', async () => {
+		const b = box('Wall');
+		const cutter = box('Hole');
+		cutter.scale.set(0.4, 0.4, 2);
+		cutter.updateMatrixWorld(true);
+		await call(b, {
+			session: 'keep',
+			select: { normal: 'top' },
+			ops: [{ op: 'extrude', distance: 0.2 }]
+		});
+		expect(get(fe.faceEditObject)).toBe(b.uuid);
+		const r = await tool('boolean_objects', {
+			object: b.uuid,
+			cutter: cutter.uuid,
+			op: 'subtract'
+		});
+		expect(r.error).toBeUndefined();
+		expect(r.note).toMatch(/pressed Done first/);
+		expect(get(fe.faceEditObject)).toBeFalsy();
+		expect(typeof r.updated[0].closed).toBe('boolean');
+		// the extrude the session made is still there under the cut
+		const box3 = new THREE.Box3().setFromObject(b);
+		expect(box3.max.y).toBeCloseTo(0.7, 3);
+	});
+
+	it('refused with nothing changed while the person drags in Edit Mesh', async () => {
+		const b = box('Wall');
+		const cutter = box('Hole');
+		await call(b, { session: 'open', select: { normal: 'top' }, ops: [] });
+		TControls.set(new Proxy({ dragging: true }, { get: (t, k) => (k in t ? t[k] : () => {}) }));
+		const r = await tool('boolean_objects', {
+			object: b.uuid,
+			cutter: cutter.uuid,
+			op: 'subtract'
+		});
+		expect(r.refused).toBe(true);
+		expect(get(fe.faceEditObject)).toBe(b.uuid);
+	});
+});
+
+describe('fw-mesh-tools T8: the session block does not repeat the rows', () => {
+	it('a preview with limit: 1 lists one row once; session.picked keeps its count', async () => {
+		const b = box();
+		const r = await call(b, {
+			session: 'open',
+			select: { normal: 'top', grow: 1 },
+			ops: [],
+			limit: 1
+		});
+		expect(r.picked.items.length).toBe(1);
+		expect(r.session.picked.count).toBe(r.picked.count);
+		expect(r.session.picked.items).toBeUndefined();
+	});
+
+	it('an edit answer (no rows above) keeps session.picked as it was', async () => {
+		const b = box();
+		const r = await call(b, {
+			session: 'keep',
+			select: { normal: 'top' },
+			ops: [{ op: 'inset', amount: 0.2 }]
+		});
+		expect(r.session.picked.count).toBeGreaterThan(0);
+		expect(Array.isArray(r.session.picked.items)).toBe(true);
 	});
 });

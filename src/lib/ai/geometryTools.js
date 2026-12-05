@@ -1751,13 +1751,25 @@ async function alignObjectsTool(args) {
 	const moved = distribute
 		? al.distributeSelection(/** @type {any} */ (axis), distribute, { uuids, drop })
 		: al.alignSelection(/** @type {any} */ (axis), edge, { uuids, drop, ...(to ? { to: 'active' } : {}) });
+	// fw-mcp-enhance M4: "axis x" read as "a row along x" by an agent; the answer says which it did, and names a
+	// field it did not know instead of dropping it in silence
+	const unknown = Object.keys(args).filter((k) => !ALIGN_FIELDS.includes(k));
 	return {
 		moved,
+		say: distribute
+			? 'spread along ' + axis + ' (even ' + distribute + '); the two outermost stayed'
+			: 'all given the same ' + axis + ' (their ' + edge + '): they now share one ' + axis + ' value, they are NOT spread out along ' + axis + ' (that is distribute, or along)',
+		...(unknown.length ? { ignored: unknown, ignoredNote: 'not fields of align: ' + unknown.map((k) => k + (ALIGN_HINTS[k] ? ' (' + ALIGN_HINTS[k] + ')' : '')).join(', ') } : {}),
 		...(moved ? { objects: uuids.map(where) } : { note: 'already in place: nothing moved' }),
 		changed: { objects: moved, bounds: { before, after: boundsOf(uuids) } },
 		...(skipped.length ? { skipped } : {})
 	};
 }
+
+/** M4: every field align_objects reads (and the three any edit takes) */
+const ALIGN_FIELDS = ['objects', 'axis', 'edge', 'to', 'distribute', 'drop', 'along', 'side', 'gap', 'spread', 'verbose', 'confirmId', 'wait'];
+/** @type {Record<string, string>} */
+const ALIGN_HINTS = { ground: 'drop: true rests each on what is below it', space: 'distribute: "centers" or "gaps" spreads three or more', spacing: 'distribute: "centers" or "gaps"', match: 'to: the uuid to line up with' };
 
 /** where an object stands now (rounded) @param {string} uuid */
 function where(uuid) {
@@ -1817,7 +1829,10 @@ async function convertToMeshTool(args) {
 	let refused = null;
 	/** @type {any} */
 	let made = null;
-	const uuid = await convertToMesh(ok, { select: false, refuse: (why) => (refused = why), report: (r) => (made = r) });
+	// fw-mcp-enhance M4: the result is named (name), else it keeps the first object's name, never "Merged mesh"
+	const first = objectOf(ok[0]);
+	const name = typeof args.name === 'string' && args.name.trim() ? args.name.trim().slice(0, 80) : ok.length > 1 && first?.name ? String(first.name) : undefined;
+	const uuid = await convertToMesh(ok, { select: false, ...(name ? { name } : {}), refuse: (why) => (refused = why), report: (r) => (made = r) });
 	if (!uuid || !made) return { error: refused ?? 'nothing was converted' };
 	return { created: [{ uuid, name: made.name, meshes: made.merged, ...(made.slots > 1 ? { materials: made.slots } : {}) }], deleted: ok };
 }
@@ -2479,7 +2494,7 @@ export const GEOMETRY_AI_TOOLS = [
 				'Merge a group, or two or more objects, into ONE new mesh like Convert to mesh: shapes baked where they stand, every material kept as a slot, the originals deleted (a new uuid; rigged models are refused). Needed before edit_mesh or a boolean on a group. One undo step.',
 			parameters: {
 				type: 'object',
-				properties: { objects: { type: 'array', items: { type: 'string' }, description: 'one group, or the objects to merge' } },
+				properties: { objects: { type: 'array', items: { type: 'string' }, description: 'one group, or the objects to merge' }, name: { type: 'string', description: 'the new mesh\'s name (default: the first object\'s name)' } },
 				required: ['objects']
 			}
 		}

@@ -271,7 +271,14 @@ export function endChanged(probe, args, result, baseOf) {
 	// the objects the arguments named, read the way they were read before
 	for (const [uuid, snap] of before) read(uuid, snap.cheap === true);
 	// new objects: one row per new tree (a model's parts are inside its row)
-	for (const [uuid, o] of now) if (!was.has(uuid) && !(o.parent && o.parent !== group && !was.has(o.parent.uuid))) read(uuid);
+	// fw-mcp-enhance M4: create_bones rebuilds the object under its own uuid; the skinned mesh and bones inside it are
+	// that object rigged, not a second object "added" with a uuid of its own
+	const rebuilt = probe.name === 'create_bones' && typeof result.uuid === 'string' ? result.uuid : '';
+	const inside = (/** @type {any} */ o) => {
+		for (let p = o.parent; p && p !== group; p = p.parent) if (p.uuid === rebuilt) return true;
+		return false;
+	};
+	for (const [uuid, o] of now) if (!was.has(uuid) && !(o.parent && o.parent !== group && !was.has(o.parent.uuid)) && !(rebuilt && inside(o))) read(uuid);
 	// gone objects: one row per removed tree, read off the detached object when the arguments did not name it
 	let gone = 0;
 	for (const [uuid, o] of was) {
@@ -295,6 +302,7 @@ export function endChanged(probe, args, result, baseOf) {
 	if (!failed(result)) {
 		// "updated: [{uuid, ok}]" = the tool says it changed that object, and a snapshot may not show how (a material value, physics)
 		for (const row of Array.isArray(result.updated) ? result.updated : []) if (row && typeof row.uuid === 'string' && row.ok !== false && !row.error) otherwise[row.uuid] = ['edited'];
+		if (rebuilt && now.has(rebuilt)) hints[rebuilt] = ['rigged'];
 		const word = HINTS[probe.name];
 		if (word) for (const uuid of [...before.keys(), typeof result.graph === 'string' ? result.graph : '']) if (now.has(uuid)) hints[uuid] = [word];
 	}

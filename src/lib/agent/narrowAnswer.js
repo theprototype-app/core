@@ -31,7 +31,7 @@ export const NARROW_ITEMS_MAX = 100;
 export const CHANGED_OBJECTS_MAX = 10;
 
 /** the words of `changed.objects[].what` */
-export const CHANGED_WHAT = /** @type {const} */ (['added', 'removed', 'moved', 'turned', 'resized', 'reshaped', 'recoloured', 'renamed', 'reparented', 'shown', 'hidden', 'keyed', 'wired', 'edited']);
+export const CHANGED_WHAT = /** @type {const} */ (['added', 'removed', 'moved', 'turned', 'resized', 'reshaped', 'recoloured', 'renamed', 'reparented', 'shown', 'hidden', 'keyed', 'wired', 'rigged', 'edited']);
 
 /** @param {number} n */
 const r3 = (n) => Math.round(n * 1000) / 1000 || 0;

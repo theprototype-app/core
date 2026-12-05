@@ -352,4 +352,21 @@ describe('fw-mcp-enhance M1: the short block by default', () => {
 		);
 		expect(r.changed.counts.after.triangles).toBe(12);
 	});
+	it('M4: create_bones says the object was rigged, not that a second one was added', () => {
+		const a = box('BoneArm');
+		const r = call(
+			'create_bones',
+			{ object: a.uuid, chains: [] },
+			() => {
+				const skin = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial());
+				skin.name = 'BoneArm';
+				a.add(skin);
+			},
+			{ ok: true, uuid: a.uuid, bones: ['arm1'] }
+		);
+		expect(r.changed.added).toBe(0);
+		expect(r.changed.objects.map((o) => o.uuid)).toEqual([a.uuid]);
+		expect(r.changed.objects[0].what).toContain('rigged');
+		expect(r.changed.say).toMatch(/rigged/);
+	});
 });

@@ -1828,6 +1828,10 @@
 							"type": "string"
 						},
 						"description": "one group, or the objects to merge"
+					},
+					"name": {
+						"type": "string",
+						"description": "the new mesh's name (default: the first object's name)"
 					}
 				},
 				"required": [
@@ -11972,7 +11976,8 @@
 							"properties": {
 								"objects": {
 									"type": "array"
-								}
+								},
+								"name": {}
 							},
 							"required": [
 								"objects"

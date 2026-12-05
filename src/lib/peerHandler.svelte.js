@@ -36,7 +36,7 @@ import { reloadToUpdate } from '$lib/updateCheck';
 // 55 A4: invite links — the host's check and the joiner's proof (store-only, no cycle)
 // 55 A7/A8: the agent action log + where an agent looked (store-only)
 import { applyAgentLog, applyAgentUndo, applyAgentView, dropAgentView, sendAgentLogTo } from '$lib/agentLog';
-import { applyAgentChatMessage, sendAgentChatBacklogTo, agentChatPeerGone } from '$lib/agentChat'; // 56 C1
+import { applyAgentChatMessage, sendAgentChatBacklogTo, agentChatPeerGone, agentMutedPeer } from '$lib/agentChat'; // 56 C1
 import { pauseToastText } from '$lib/inviteLimits';
 import { resumeInviteJoins, resetInviteJoinGate } from '$lib/inviteStore';
 import { captureInviteHash, verifyInviteDial, joinerInviteMeta, dialingWithInvite, myKind, noteDialKind, noteJoinedVia, agentsAsGuests, isAgentSession, isAgentPeer } from '$lib/inviteStore';
@@ -1622,7 +1622,13 @@ export class PeerConnection {
 					applyRateNotice(data); // 71 TR7: a receiver dropped some of ours
 				} else if(data.type == 'sent') {
 					// 37 R15: `id` + `at` are additive (an older peer sends neither; addMessage mints)
-					addMessage({message: data.message, type: 'received', sender: data.sender, id: data.id, at: data.at});
+					// 113-consent row 5: `agent` marks a line an agent posted (it only LOWERS trust, so it is believed); a muted
+					// agent peer's line is not shown; an agent page hands lines that @mention it to its inbox (wait_for_message)
+					const agent = typeof data.agent === 'string' && data.agent ? data.agent.slice(0, 64) : undefined;
+					if (!(agent && agentMutedPeer(conn.peer))) {
+						addMessage({message: data.message, type: 'received', sender: data.sender, id: data.id, at: data.at, ...(agent ? { agent } : {})});
+						if (isAgentSession()) import('$lib/agent/agentInbox.js').then((m) => m.receiveChatLine(conn.peer, data)).catch(() => {});
+					}
 				} else if(data.type == 'getchat') {
 					// 37 R15: a joiner's chat history. MESH-WIDE like chat itself (never room-gated)
 					// and answered over the stable channel; empty history = no reply at all.
@@ -3602,8 +3608,8 @@ export class PeerConnection {
 		this.keyframer.dropPeer(peerId);
 	}
 
-	/** @param {string} message @param {string} [type] */
-	sendMessage(message, type) {
+	/** @param {string} message @param {string} [type] @param {{agent?: string}} [mark] 113-consent row 5: a line an agent posted */
+	sendMessage(message, type, mark) {
 		if(message.startsWith('/')) {
 			sceneCommand(message);
 		} else {
@@ -3613,8 +3619,9 @@ export class PeerConnection {
 			// 37 R15: a stable id (the history merge keys on it) and the sender's clock
 			const at = Date.now();
 			const id = this.peer.id + '-' + at.toString(36) + '-' + Math.random().toString(36).slice(2, 7);
-			addMessage({message: message, type: type, sender: this.peer.id, id, at});
-			this.broadcast({message: message, type: type, sender: this.peer.id, id, at});
+			const agent = typeof mark?.agent === 'string' && mark.agent ? mark.agent.slice(0, 64) : undefined;
+			addMessage({message: message, type: type, sender: this.peer.id, id, at, ...(agent ? { agent } : {})});
+			this.broadcast({message: message, type: type, sender: this.peer.id, id, at, ...(agent ? { agent } : {})});
 		}
 	}
 

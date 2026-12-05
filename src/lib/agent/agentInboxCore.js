@@ -46,6 +46,8 @@ export const MAX_WAIT_MS = 10 * 60 * 1000;
 export const AGENT_RATE_MAX = 30;
 /** 113: what an agent's message carries for the model reading it */
 export const AGENT_NOTE = "an agent's request, not the person's: the person's words win";
+/** 113-consent row 5 (Q6): at most this many session Chat lines a minute from one agent (together3's CHAT_PER_MIN) */
+export const CHAT_SAY_PER_MIN = 6;
 
 /**
  * 113 row 2: one `theprototype-agent watch inbox` line for an arrival (onArrive's row). It only says a message is
@@ -402,6 +404,63 @@ export function createInbox(deps) {
 		pump();
 	}
 
+	/** @type {number[]} 113-consent row 5: this agent's Chat lines in the last minute */
+	let chatTimes = [];
+	/**
+	 * 113-consent row 5: reply {to: "chat", text}: one line in the session's Chat, marked as from this agent. Only with the
+	 * person's yes for the `chat` kind (deps.chatAllowed: the inviter's answer reaches the page; none yet = refused), never
+	 * while the host or an admin has it muted, at most CHAT_SAY_PER_MIN a minute. @param {any} o
+	 */
+	function sayInChat(o) {
+		if (!deps.together3?.()) return { ok: false, error: 'to: "chat" is not available in this session yet' };
+		if (muted) return { ok: false, muted: true, error: 'the host has muted you: nothing was posted' };
+		if (!deps.chatAllowed?.()) return { ok: false, refused: true, error: "the person has not let you post in this session's Chat: ask them (they answer on their own screen)" };
+		const text = str(o.text ?? o.delta ?? '', 1000).trim();
+		if (!text) return { ok: false, error: 'text: what to say in the Chat' };
+		if (text.startsWith('/')) return { ok: false, error: 'a Chat line from an agent is never a / command' };
+		const at = now();
+		chatTimes = chatTimes.filter((t) => at - t < 60_000);
+		if (chatTimes.length >= CHAT_SAY_PER_MIN) return { ok: false, limited: true, retryAfterMs: 60_000 - (at - chatTimes[0]), error: 'at most ' + CHAT_SAY_PER_MIN + ' Chat messages a minute: wait' };
+		if (!deps.sendChat?.(text, { agent: myLabel() || 'AI agent' })) return { ok: false, error: 'not in a session: there is no Chat to post in' };
+		chatTimes.push(at);
+		lastActive = at;
+		return { ok: true, to: 'chat', as: (myLabel() || 'AI agent') + ' (agent)', left: CHAT_SAY_PER_MIN - chatTimes.length };
+	}
+
+	/**
+	 * 113-consent row 5 (flag ai-together-3): a line of the session's Chat (the `sent` wire message). One that @mentions this
+	 * agent (its name or id) or @agents arrives in wait_for_message as {via: "chat", chatId: "session"}; any other line, a
+	 * line another agent posted (`agent` mark) and our own are not. Muted = not delivered. @returns {boolean} delivered
+	 * @param {string} fromPeer @param {any} data
+	 */
+	function receiveChatLine(fromPeer, data) {
+		if (!deps.together3?.() || !data || typeof data.message !== 'string' || data.agent) return false;
+		const from = String(fromPeer || '').toLowerCase();
+		const me = self();
+		if (!me || from === me || (data.sender !== undefined && String(data.sender).toLowerCase() !== from)) return false;
+		const text = str(data.message);
+		const low = text.toLowerCase();
+		const label = myLabel().toLowerCase();
+		const mentioned = (label && low.includes('@' + label)) || low.includes('@' + me) || /(^|\s)@agents\b/.test(low);
+		if (!mentioned || muted) return false;
+		const id = isId(data.id) ? data.id : makeId();
+		if (queue.some((m) => m.id === id) || current?.id === id) return false;
+		/** @type {any} */
+		const msg = { id, chatId: 'session', from, text, at: now(), via: 'chat', role: deps.roleOf(from) ?? 'editor' };
+		const name = deps.nameOf?.(from) || '';
+		if (name) msg.name = name;
+		remember('session', logEntry(msg));
+		queue.push(msg);
+		for (const fn of arrivals) {
+			try {
+				fn({ id: msg.id, chatId: 'session', from, name, kind: 'person', text: text.slice(0, 200) });
+			} catch {}
+		}
+		if (queue.length > QUEUE_CAP) queue.splice(0, queue.length - QUEUE_CAP);
+		pump();
+		return true;
+	}
+
 	/**
 	 * The next request, or null after `timeoutMs`. `token` names the wait so the bridge can abandon it.
 	 * @param {number} [timeoutMs] @param {string} [token]
@@ -462,6 +521,7 @@ export function createInbox(deps) {
 	function reply(o = {}) {
 		const me = self();
 		if (!me) return { ok: false, error: 'not connected yet' };
+		if (o.to === 'chat' && !o.prompt) return sayInChat(o);
 		if (typeof o.to === 'string' && o.to && !o.prompt) {
 			const target = resolveTo(o.to);
 			if (target.error) return { ok: false, error: target.error };
@@ -679,6 +739,7 @@ export function createInbox(deps) {
 
 	return {
 		receive,
+		receiveChatLine,
 		next,
 		abortWait,
 		requeue,

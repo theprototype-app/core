@@ -13,6 +13,7 @@ import { knownRoleOf, rolesInfo } from '$lib/cloudHooks';
 import { checkAgentName } from '../agentChatCore.js';
 import { agentChatState, agentNameOf } from '../agentChat.js';
 import { isAgentPeer } from '../inviteStore.js';
+import { together3On } from '../ai/together3.js';
 
 const chatStores = import.meta.glob('../chat/tpchatStore.js');
 
@@ -59,6 +60,14 @@ export function agentInbox() {
 		nameOf,
 		myName: () => nameOf(myId()),
 		send: (msg) => /** @type {any} */ (get(peers))?.send?.(msg),
+		together3: together3On, // 113-consent row 5: Chat lines that @mention this agent
+		sendChat: (text, mark) => {
+			const p = /** @type {any} */ (get(peers));
+			if (!p?.sendMessage) return false;
+			p.sendMessage(text, 'sent', mark);
+			return true;
+		},
+		// chatAllowed: not wired: who answers Q6 for an invited agent is the owner's question (STATUS); until then refused
 		readChat: async (chatId) => (await chatReader())?.(chatId) ?? null,
 		// 113: the other open peers, agents named as they named themselves (to: a name / "agents", the rename rule)
 		peerList: () => {
@@ -84,4 +93,9 @@ export function agentInbox() {
 /** peerHandler's `agentchat` line on an agent page @param {string} fromPeer @param {any} data */
 export function receiveAgentChat(fromPeer, data) {
 	agentInbox().receive(fromPeer, data);
+}
+
+/** 113-consent row 5: a session Chat line (peerHandler's `sent`, an agent page only) @param {string} fromPeer @param {any} data */
+export function receiveChatLine(fromPeer, data) {
+	return agentInbox().receiveChatLine(fromPeer, data);
 }

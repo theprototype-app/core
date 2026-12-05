@@ -203,7 +203,8 @@ export const VALIDATORS = {
 		typeof d.message === 'string' &&
 		d.message.length <= CHAT_TEXT_MAX &&
 		(d.id === undefined || (typeof d.id === 'string' && d.id.length <= 128)) &&
-		(d.at === undefined || Number.isFinite(d.at)),
+		(d.at === undefined || Number.isFinite(d.at)) &&
+		(d.agent === undefined || (typeof d.agent === 'string' && d.agent.length <= 64)), // 113-consent row 5
 	// 48 S2: a sequence document (normalized again on apply) / its delete / the full map
 	seq: (d) => typeof d.id === 'string' && d.id.length <= 64 && !!d.doc && typeof d.doc === 'object' && !Array.isArray(d.doc),
 	// 102 M3: a stamped mark (applyDecalStamp re-checks and clamps every field)

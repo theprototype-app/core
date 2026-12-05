@@ -117,7 +117,8 @@
 	const isMine = (m: any) => m.type === 'sent' || m.sender === $peers?.peer?.id;
 	const isNote = (m: any) => m.type === 'info' || m.type === 'system' || m.type === '';
 	// a saved line keeps the name its author had (they may have left, or come back under a new id)
-	const authorName = (m: any) => (m.sender === $peers?.peer?.id ? $username || 'You' : m.name || nameOf(m.sender));
+	// 113-consent row 5: a line an agent posted is marked as from the agent, also in the tab it was posted from
+	const authorName = (m: any) => (m.agent ? m.agent + ' (agent)' : m.sender === $peers?.peer?.id ? $username || 'You' : m.name || nameOf(m.sender));
 	const stamp = (m: any) => {
 		const t = m.at ?? m.ts;
 		if (!t) return '';

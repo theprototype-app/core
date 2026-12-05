@@ -22,7 +22,7 @@
 // and never uses a stored one (104-int: 89's app names x 104's show).
 
 import { get } from 'svelte/store';
-import { showToastById, specatorMode } from '../../stores/appStore';
+import { showToastById, specatorMode, peers as peersStore } from '../../stores/appStore';
 import { globalCamera, orbitControls, globalRenderer, objectsGroup, TControls, isLocked, selectedObjects, marqueeRect, isVRMode } from '../../stores/sceneStore';
 import { askPerson, askKnown } from './personAsk.js';
 import { SHOW_PANELS, SHOW_KINDS, KIND_WORDS, panelOf, deniedPanel, frameBox, isVec3, findRange, MORE_KIND, PACES, PACE_ORDER, CAMERA_SPEEDS, createPaceBucket, isFreeShow, lowerPaceAnswer, readPace, readCameraSpeed, stepsProblem, paceFields } from './showCore.js';
@@ -37,7 +37,7 @@ import { sessionAnswers, alwaysAllowed, setAlways, GRANT_KINDS, marksOffReason, 
 import * as L1M from './showLayout.js';
 import { preferenceAction } from './prefsTool.js'; // 110: this device's preferences (rides this chunk)
 import { PREFS_KIND, PREFS_PER_MINUTE } from './prefsCore.js';
-import { together3On, TOGETHER3_WORDS, createTour, tourChip, tourStopper, openDialogs, unsavedDialog } from './together3.js';
+import { together3On, TOGETHER3_WORDS, createTour, tourChip, tourStopper, openDialogs, unsavedDialog, CHAT_PER_MIN } from './together3.js';
 // 107b-small (S1): the view by voice (notes, saved views, relative moves, view mode, grid, snapping), in this chunk too
 import * as V from './showView.js';
 // 108 U1b: guide marks ride this chunk (no lazy chunk of their own); the layer mounts on the first set
@@ -1349,6 +1349,45 @@ export function marksGate(by, phase) {
 }
 
 /** unit / e2e: forget this page's answers and pacing */
+/** 113-consent row 5: the Chat lines each agent posted in the last minute, by its name @type {Map<string, number[]>} */
+const chatTimes = new Map();
+/** the most a Chat line from an agent carries */
+export const CHAT_SAY_MAX = 1000;
+/** the seam the session's Chat is sent through (peers.sendMessage); a suite swaps it @type {(text: string, mark: {agent: string}) => boolean} */
+let chatSend = (text, mark) => {
+	const p = /** @type {any} */ (get(peersStore));
+	if (!p?.sendMessage) return false;
+	p.sendMessage(text, 'sent', mark);
+	return true;
+};
+/** @param {typeof chatSend} fn */
+export const chatSendForTest = (fn) => (chatSend = fn);
+
+/**
+ * 113-consent row 5 (Q6, flag ai-together-3): the connector's run {action: "say", to: "chat"}: one line in this session's
+ * Chat, marked as from the agent ("<name> (agent)") for everyone. Its own `chat` question (Always / This time / No, per app;
+ * Revoke in Settings ▸ Privacy), at most CHAT_PER_MIN lines a minute per agent, counted when posted.
+ * @param {any} args {to: "chat", text} @param {{by?: string, owner?: string}} [ctx]
+ */
+export async function chatSayTool(args, ctx = {}) {
+	const by = String(ctx.by || 'The assistant');
+	if (!together3On()) return fail('say to the Chat is not available in this app yet', { refused: true });
+	if (String(args?.to ?? 'chat') !== 'chat') return fail('to: "chat" (this session\'s Chat; another agent is reached with its own reply / ask)');
+	const text = String(args?.text ?? '').trim().slice(0, CHAT_SAY_MAX);
+	if (!text && !(args?.confirmId)) return fail('text: what to say in the Chat');
+	if (text.startsWith('/')) return fail('a Chat line from an agent is never a / command');
+	const post = () => {
+		const now = clock();
+		const times = (chatTimes.get(by) ?? []).filter((t) => now - t < 60_000);
+		if (times.length >= CHAT_PER_MIN) return fail('at most ' + CHAT_PER_MIN + ' Chat messages a minute: wait', { limited: true, retryAfterMs: 60_000 - (now - times[0]) });
+		if (!chatSend(text, { agent: by.slice(0, 64) })) return fail('not in a session: there is no Chat to post in');
+		times.push(now);
+		chatTimes.set(by, times);
+		return { said: true, to: 'chat', as: by + ' (agent)', left: CHAT_PER_MIN - times.length };
+	};
+	return gateOwnKind('chat', 'chat_say', args, by, post, { owner: ctx.owner, tail: TOGETHER3_WORDS.chatTail(by) });
+}
+
 export function showToolResetForTest() {
 	clearMarks('reset');
 	markCalls.reset();
@@ -1358,6 +1397,7 @@ export function showToolResetForTest() {
 	ownBuckets.clear();
 	tour.reset();
 	tourBucket = null;
+	chatTimes.clear();
 	tourChip.set(null);
 	prefsPace.reset();
 	lastCameraAt = 0;

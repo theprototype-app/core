@@ -377,7 +377,8 @@ export const CONNECTOR_FAMILIES = Object.freeze({
 		// 107-ui-state: ui / stats are new ACTIONS on run, no new connector tool name
 		// 107b-nodes: debug = the person's node Debugger (breakpoints, step, watches); 107b-play: play / press; 107b-perf: record; 108 U1: tree / point
 		// 108 A1: assistant = the dispatcher's own assistant_task (a connector tab answers it)
-		actions: { inspect: 'inspect_runtime', validate: 'validate_scene', logs: 'logs', photo: 'take_photo', ui: 'ui_state', stats: 'scene_stats', debug: 'flow_debug', play: 'play_mode', press: 'press_game', record: 'perf_recording', tree: 'ui_tree', point: 'point_at', assistant: 'assistant_task' }
+		// 113-consent row 5: say {to: "chat", text} = one line in the session's Chat (flag ai-together-3; the `chat` kind)
+		actions: { inspect: 'inspect_runtime', validate: 'validate_scene', logs: 'logs', photo: 'take_photo', ui: 'ui_state', stats: 'scene_stats', debug: 'flow_debug', play: 'play_mode', press: 'press_game', record: 'perf_recording', tree: 'ui_tree', point: 'point_at', assistant: 'assistant_task', say: 'chat_say' }
 	},
 	assets: {
 		title: 'Images and assets',

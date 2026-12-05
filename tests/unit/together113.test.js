@@ -317,3 +317,104 @@ describe('113-consent row 4: show {action: "code", state: "close_tab", path}', (
 		expect(get(ws.codeTabs).map((/** @type {any} */ t) => t.id)).toEqual(['t2', 't3', 't4']);
 	});
 });
+
+// ---- row 5: the session Chat (Q6)
+import { createInbox, CHAT_SAY_PER_MIN } from '../../src/lib/agent/agentInboxCore.js';
+import { CHAT_PER_MIN } from '../../src/lib/ai/together3.js';
+import { validateWireMessage as validateWire } from '../../src/lib/wireValidate.js';
+
+describe('113-consent row 5: run {action: "say", to: "chat"} (connector, the person\'s tab)', () => {
+	/** @type {any[]} */ let lines;
+	beforeEach(async () => {
+		showToolResetForTest();
+		showToolClockForTest(9_000_000);
+		revokeGrant('chat', 'Claude');
+		lines = [];
+		(await import('../../src/lib/ai/showTool.js')).chatSendForTest((text, mark) => (lines.push({ text, ...mark }), true));
+	});
+	const say = async (/** @type {any} */ a) => (await import('../../src/lib/ai/showTool.js')).chatSayTool(a, { by: 'Claude' });
+	it('flag off: refused, nothing asked, nothing posted', async () => {
+		setTogether3ForTest(false);
+		const r = await say({ to: 'chat', text: 'hi' });
+		expect(r.error).toMatch(/not available/);
+		expect(r.needsConfirm).toBeUndefined();
+		expect(lines).toEqual([]);
+	});
+	it('asks the chat kind in Q6\'s words; then posts marked as from the agent', async () => {
+		setTogether3ForTest(true);
+		const r = await say({ to: 'chat', text: 'The bridge is done' });
+		expect(r.needsConfirm).toBe(true);
+		expect(r.summary).toBe(W.chat);
+		expect(lines).toEqual([]);
+		answerNewestAsk('This time');
+		const ok = await say({ to: 'chat', text: 'The bridge is done', confirmId: r.confirmId });
+		expect(ok).toMatchObject({ said: true, to: 'chat', as: 'Claude (agent)' });
+		expect(lines).toEqual([{ text: 'The bridge is done', agent: 'Claude' }]);
+	});
+	it(`at most ${CHAT_PER_MIN} a minute; never a / command; to must be "chat"`, async () => {
+		setTogether3ForTest(true);
+		setAlways('chat', true, 'Claude');
+		for (let i = 0; i < CHAT_PER_MIN; i++) expect((await say({ to: 'chat', text: 'line ' + i })).said).toBe(true);
+		const over = await say({ to: 'chat', text: 'one more' });
+		expect(over).toMatchObject({ limited: true });
+		expect(over.retryAfterMs).toBeGreaterThan(0);
+		expect(lines.length).toBe(CHAT_PER_MIN);
+		showToolClockForTest(9_000_000 + 60_001);
+		expect((await say({ to: 'chat', text: 'later' })).said).toBe(true);
+		expect((await say({ to: 'chat', text: '/clear' })).error).toMatch(/never a \/ command/);
+		expect((await say({ to: 'agent2', text: 'x' })).error).toMatch(/to: "chat"/);
+	});
+	it('the wire takes the agent mark (at most 64 characters)', () => {
+		expect(validateWire({ type: 'sent', message: 'hi', agent: 'Claude' })).toBe(true);
+		expect(validateWire({ type: 'sent', message: 'hi', agent: 'x'.repeat(65) })).toBe(false);
+	});
+});
+
+describe('113-consent row 5: the bridge (reply {to: "chat"}) and messages from the Chat in wait_for_message', () => {
+	function fake(over = {}) {
+		/** @type {any[]} */ const chat = [];
+		let t = 1000;
+		const roster = [{ id: 'host1', name: 'Alex', kind: 'person' }, { id: 'agent1', name: 'Claude', kind: 'agent' }];
+		const inbox = createInbox({
+			selfId: () => 'agent1', roleOf: () => 'editor', host: () => 'host1',
+			nameOf: (/** @type {string} */ id) => roster.find((r) => r.id === id)?.name ?? '',
+			myName: () => 'Claude', peerList: () => roster.filter((r) => r.id !== 'agent1'),
+			send: () => {}, now: () => t, setTimer: () => 0, clearTimer: () => {},
+			together3: () => true, sendChat: (/** @type {string} */ text, /** @type {any} */ mark) => (chat.push({ text, ...mark }), true),
+			...over
+		});
+		return { inbox, chat, tick: (/** @type {number} */ ms) => (t += ms) };
+	}
+	it('a Chat line that @mentions the agent (or @agents) arrives in wait_for_message; others, agents\' and muted ones do not', async () => {
+		const { inbox } = fake();
+		expect(inbox.receiveChatLine('host1', { type: 'sent', message: 'nice work everyone', sender: 'host1', id: 'host1-a-1' })).toBe(false);
+		expect(inbox.receiveChatLine('host1', { type: 'sent', message: 'hey @claude, make it red', sender: 'host1', id: 'host1-a-2' })).toBe(true);
+		expect(inbox.receiveChatLine('agent2', { type: 'sent', message: '@claude hi', sender: 'agent2', agent: 'Voice', id: 'agent2-a-3' })).toBe(false);
+		expect(inbox.receiveChatLine('host1', { type: 'sent', message: '@claude spoof', sender: 'someone-else', id: 'host1-a-4' })).toBe(false);
+		const m = await inbox.next(0);
+		expect(m).toMatchObject({ from: 'host1', text: 'hey @claude, make it red', via: 'chat', chatId: 'session' });
+		expect(inbox.receiveChatLine('host1', { type: 'sent', message: '@agents stop', sender: 'host1', id: 'host1-a-5' })).toBe(true);
+		inbox.receive('host1', { type: 'agentchat', from: 'host1', to: 'agent1', mute: true });
+		expect(inbox.receiveChatLine('host1', { type: 'sent', message: '@claude now', sender: 'host1', id: 'host1-a-6' })).toBe(false);
+	});
+	it('flag off: no Chat line is delivered', () => {
+		const { inbox } = fake({ together3: () => false });
+		expect(inbox.receiveChatLine('host1', { type: 'sent', message: '@claude hi', sender: 'host1', id: 'host1-b-1' })).toBe(false);
+	});
+	it('reply {to: "chat"} is refused without the person\'s yes (not wired yet), and while muted', () => {
+		const { inbox, chat } = fake();
+		expect(inbox.reply({ to: 'chat', text: 'hi' })).toMatchObject({ ok: false, refused: true });
+		inbox.receive('host1', { type: 'agentchat', from: 'host1', to: 'agent1', mute: true });
+		expect(inbox.reply({ to: 'chat', text: 'hi' })).toMatchObject({ ok: false, muted: true });
+		expect(chat).toEqual([]);
+	});
+	it(`with the yes: posts marked as from the agent, at most ${CHAT_SAY_PER_MIN} a minute`, () => {
+		const { inbox, chat, tick } = fake({ chatAllowed: () => true });
+		for (let i = 0; i < CHAT_SAY_PER_MIN; i++) expect(inbox.reply({ to: 'chat', text: 'l' + i }).ok).toBe(true);
+		expect(inbox.reply({ to: 'chat', text: 'more' })).toMatchObject({ ok: false, limited: true });
+		tick(60_001);
+		expect(inbox.reply({ to: 'chat', text: 'later' })).toMatchObject({ ok: true, as: 'Claude (agent)' });
+		expect(chat[0]).toEqual({ text: 'l0', agent: 'Claude' });
+		expect(CHAT_SAY_PER_MIN).toBe(CHAT_PER_MIN);
+	});
+});

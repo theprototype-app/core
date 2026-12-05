@@ -111,7 +111,7 @@ h.run(async () => {
 		});
 		await section('3. derive_marks from angle', async () => {
 			const r = json(await call(B.client, 'edit_mesh', { object: box, ops: [{ op: 'derive_marks', from: 'angle', angle: 30 }] }));
-			h.check(!r.error && /12/.test(String(r.updated?.[0]?.ops?.[0]?.note ?? '')), '3. derive_marks {from: angle} marks the 12 box edges sharp: ' + short(r));
+			h.check(!r.error && /\b8 edges marked sharp/.test(String(r.updated?.[0]?.ops?.[0]?.note ?? '')), '3. derive_marks {from: angle} marks the 8 box edges not yet sharp (4 already were): ' + short(r.updated?.[0]?.ops ?? r));
 			await h.eventually(() => onHost(A.page, box), (x) => x?.sharp === 12, '3. the host stores 12 sharp', 20000);
 		});
 		await section('4. repair', async () => {

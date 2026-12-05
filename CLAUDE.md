@@ -3118,6 +3118,17 @@ sub-entry with its line: grep the index for a word, then read this file from tha
   gates; other args are a new question (an old closure must never apply new args). status gains `access` (look-only |
   edit, from the call scope) and `openQuestions` (both gates' pending asks), so a lost confirmId is found, not re-asked.
   Suites: unit `grants107b`, e2e `connector-grants-107b`.
+- **102b — PLAN FIRST, A TURN IS ONE UNDO, MASS DELETE ON THE PERSON'S PRESS** (`agent/planCore.js` pure, `ai/planTurn.js`).
+  `undo_last {plan: {request, add, change, delete, clear, shots}}` changes nothing: the person answers the plan, read as ONE
+  sentence (`say`), in THEIR tab (personAsk: OK / Change / No) or, on an agent page, on the HOST's relayed confirm-gate card
+  (Allow / Deny, no new wire; no host = refused). OK opens a TURN per caller owner = the recorder's checkpoint `Before:
+  <request>`; plain `undo_last` (no count) restores it, all or nothing, only that caller's lines, a peer's edits stay; a turn
+  ends at the next plan or after `TURN_TTL_MS`. TIER (roadmap 110): `clear_scene` with anything in the scene and `delete_objects`
+  of more than `PLAN_DELETE_N` (10; joint/note/layer refs not counted) never run on the AI's own `confirm: true`: an OK'd plan
+  that lists them (clear: true / a delete budget) is the press, else `pressGate` asks on the call's own card. The re-run after
+  a press goes through a WeakSet of args objects only tools.js makes (never a flag an agent could send). Tool texts never say
+  needsConfirm / confirmId (consent fixture). AI: it is the AI path. Suites: vitest `agentPlan102b`; e2e `agent-plan-102b`
+  (agent package, host + agent page), `connector-plan-102b`.
 - **ROADMAP 85b (85-scene + 85-world + 85-runtime, 85b-int, 1.60) — AGENT TOOLS FOR THE GAME AROUND A SCENE.** Four tool
   modules in `lib/ai/`, each exporting `*_TOOL_NAMES` / `*_READ_TOOLS` / `*_AI_TOOLS` / `*_PROMPT` and one dispatcher that
   `tools.js` calls: `hudTools` (create_hud / edit_hud / list_hud / hud_panel; the first screen added to an EMPTY hud doc is

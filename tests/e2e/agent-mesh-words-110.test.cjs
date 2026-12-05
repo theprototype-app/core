@@ -123,7 +123,7 @@ h.run(async () => {
 		await h.eventually(() => onHost(A.page, cylId), (o) => o?.triangles === 64 && o.open === 0, 'premise: the host has the cylinder, 64 triangles, closed', 20000);
 
 		console.log('\n=== 2. request 1: "bevel the top edges of this box" ===');
-		const r1 = json(await call(B.client, 'edit_mesh', { object: boxId, select: { mode: 'edges', normal: 'top' }, ops: [{ op: 'bevel', width: 0.1, segments: 2 }] }));
+		const r1 = json(await call(B.client, 'edit_mesh', { object: boxId, select: { mode: 'edges', normal: 'top' }, ops: [{ op: 'bevel', width: 0.1, segments: 2 }], verbose: true }));
 		const op1 = r1.updated?.[0]?.ops?.[0];
 		h.check(op1?.op === 'bevel' && op1.edges === 4 && op1.note === 'bevelled 4 edges in 2 segments', '2. one call, in one try: 4 EDGES bevelled in 2 segments (it used to answer "faces": 1): ' + short(r1.error ?? op1));
 		h.check(same(r1.changed?.counts, { before: { faces: 6, vertices: 8, triangles: 12 }, after: { faces: 14, vertices: 16, triangles: 28 } }), '2. changed.counts: 6 faces / 8 vertices / 12 triangles before, 14 / 16 / 28 after: ' + short(r1.changed?.counts));

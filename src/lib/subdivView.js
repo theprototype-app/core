@@ -275,7 +275,21 @@ export function surfaceOf(uuid) {
 function topologyKey(geometry, levels, uv, budget, drop, cageOnly) {
 	const p = geometry.attributes.position;
 	const t = geometry.userData?.__topo;
-	return `${geometry.uuid}:${p.count}:${geometry.index?.version ?? -1}:${geometry.index?.count ?? -1}:${t?.counts?.length ?? -1}:${t?.tris?.length ?? -1}:${geometry.attributes.uv?.version ?? -1}:${levels}:${uv}:${budget}:${drop}:${cageOnly}`;
+	return `${geometry.uuid}:${p.count}:${geometry.index?.version ?? -1}:${geometry.index?.count ?? -1}:${t?.counts?.length ?? -1}:${t?.tris?.length ?? -1}:${geometry.attributes.uv?.version ?? -1}:${levels}:${uv}:${budget}:${drop}:${cageOnly}:${edgesKey(geometry)}`;
+}
+
+/** K9 marks as a short key (a crease / sharp change rebuilds; the channel is small, one entry per marked edge)
+ * @param {any} geometry */
+export function edgesKey(geometry) {
+	const ch = geometry.userData?.__edges;
+	const n = ch?.at?.length ?? 0;
+	if (!n) return '0';
+	let h = 2166136261;
+	for (let i = 0; i < n; i++) {
+		h = Math.imul(h ^ Number(ch.at[i]), 16777619);
+		h = Math.imul(h ^ Number(ch.val?.[i] ?? 0), 16777619);
+	}
+	return `${n}.${(h >>> 0).toString(36)}`;
 }
 
 /**

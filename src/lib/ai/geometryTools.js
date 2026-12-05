@@ -438,6 +438,9 @@ async function createTubeTool(args) {
 	if (!mesh) return { error: 'the tube could not be built' };
 	mesh.name = String(args.name || 'Tube').slice(0, 120);
 	group.add(mesh);
+	// fw-mcp-enhance: toJSON sends the MATRIX, and no frame has drawn yet: without this a peer got the tube at the
+	// origin (e2e agent-mcp-enhance 6 measured [0, 0, 0] on the host for a ring made at [0, 1.6, 3])
+	mesh.updateMatrix();
 	pokeScene();
 	recordObjectPresence('create', mesh);
 	broadcast({ type: 'object', element: mesh.toJSON() });

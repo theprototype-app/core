@@ -99,6 +99,9 @@ const NEVER = /** @type {[RegExp, string][]} */ ([
 	[/pay|billing|subscription|credit|purchase/, 'payment']
 ]);
 
+/** 114-docs-page: the refused surfaces by name, in this order (scripts/ai-can-do.mjs lists them on the public page) */
+export const NEVER_SURFACES = Object.freeze([...new Set(NEVER.map(([, surface]) => surface))]);
+
 /** the refused surface a name belongs to, or '' @param {unknown} name @returns {string} */
 export function neverSurface(name) {
 	const k = prefKey(name);

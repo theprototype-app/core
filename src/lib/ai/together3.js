@@ -143,3 +143,62 @@ export function createTour(now = () => Date.now()) {
 export const tourChip = writable(null);
 /** the chip's Stop (showTool sets it) @type {{stop: () => void}} */
 export const tourStopper = { stop: () => {} };
+
+// ---------------------------------------------------------------- row 3: the app's open modal dialogs (Q4)
+
+/** a dialog the agent never reads: sign-in, account, consent, permission (and the other never-tier surfaces) */
+const PRIVATE_DIALOG = /\b(sign[ -]?in|sign[ -]?up|log[ -]?in|password|account|consent|permission|allow|privacy|payment|pay|connected apps?|publish|share)\b/i;
+/** at most this many dialogs, and this much text each, in one answer */
+const DIALOGS_MAX = 8;
+const DIALOG_TEXT_MAX = 300;
+
+/** @param {Element} el */
+const shown = (el) => {
+	const h = /** @type {HTMLElement} */ (el);
+	if (h.hidden || h.closest?.('[hidden], [aria-hidden="true"]')) return false;
+	return h.isConnected !== false;
+};
+
+/**
+ * The modal dialogs open in this tab now, oldest first: {id, kind, title, text, buttons} for the app's own; a sign-in /
+ * consent / permission one only as {kind: "private", title: "a question only you can answer"} (no text, no buttons).
+ * @param {Document | null | undefined} doc
+ */
+export function openDialogs(doc) {
+	if (!doc?.querySelectorAll) return [];
+	/** @type {any[]} */
+	const out = [];
+	const els = [...doc.querySelectorAll('[role="dialog"], [role="alertdialog"], dialog[open], [aria-modal="true"]')];
+	for (const el of new Set(els)) {
+		if (!shown(el) || out.length >= DIALOGS_MAX) continue;
+		const text = String(/** @type {HTMLElement} */ (el).innerText ?? el.textContent ?? '').replace(/\s+/g, ' ').trim();
+		const label = el.getAttribute('aria-labelledby');
+		const title = String((label && doc.getElementById(label)?.textContent) || el.getAttribute('aria-label') || '').trim();
+		const mark = el.getAttribute('data-ai-dialog') ?? '';
+		if (mark === 'private' || (mark !== 'unsaved' && (PRIVATE_DIALOG.test(text) || PRIVATE_DIALOG.test(title) || el.querySelector('input[type="password"]')))) {
+			out.push({ kind: 'private', title: TOGETHER3_WORDS.dialogHidden });
+			continue;
+		}
+		const buttons = [...el.querySelectorAll('button')].map((b) => String(b.textContent ?? '').trim()).filter(Boolean).slice(0, 8);
+		out.push({
+			kind: mark === 'unsaved' ? 'unsaved' : 'other',
+			title: title.slice(0, 120),
+			...(mark === 'unsaved' ? { file: String(el.getAttribute('data-file') ?? ''), choices: ['save', 'cancel', 'discard'] } : {}),
+			text: text.slice(0, DIALOG_TEXT_MAX),
+			buttons
+		});
+	}
+	return out;
+}
+
+/**
+ * The app's own unsaved-changes dialog to answer: the one for `file`, else the newest. Never any other dialog.
+ * @param {Document | null | undefined} doc @param {string} [file]
+ * @returns {{el: Element, file: string} | null}
+ */
+export function unsavedDialog(doc, file) {
+	if (!doc?.querySelectorAll) return null;
+	const all = [...doc.querySelectorAll('[data-ai-dialog="unsaved"]')].filter(shown);
+	const hit = file ? all.find((el) => el.getAttribute('data-file') === file) : all[all.length - 1];
+	return hit ? { el: hit, file: String(hit.getAttribute('data-file') ?? '') } : null;
+}

@@ -37,7 +37,7 @@ import { sessionAnswers, alwaysAllowed, setAlways, GRANT_KINDS, marksOffReason, 
 import * as L1M from './showLayout.js';
 import { preferenceAction } from './prefsTool.js'; // 110: this device's preferences (rides this chunk)
 import { PREFS_KIND, PREFS_PER_MINUTE } from './prefsCore.js';
-import { together3On, TOGETHER3_WORDS, createTour, tourChip, tourStopper } from './together3.js';
+import { together3On, TOGETHER3_WORDS, createTour, tourChip, tourStopper, openDialogs, unsavedDialog } from './together3.js';
 // 107b-small (S1): the view by voice (notes, saved views, relative moves, view mode, grid, snapping), in this chunk too
 import * as V from './showView.js';
 // 108 U1b: guide marks ride this chunk (no lazy chunk of their own); the layer mounts on the first set
@@ -709,7 +709,39 @@ async function codeTarget(args) {
 }
 
 /** @param {any} args @param {string} by */
+/**
+ * 113-consent row 4 (Q5): the ONE open Code tab `path` (a file path, a tab title or a tabId) names, or why not: none, more
+ * than one, or one with unsaved changes (`blocked: "unsaved"` + the file: never closed, never discarded).
+ * @param {any} args @returns {Promise<{tab: any} | {error: string, [k: string]: any}>}
+ */
+async function closeTabTarget(args) {
+	const ws = await import('../codeWorkspace');
+	const tabs = /** @type {any[]} */ (get(ws.codeTabs));
+	const want = String(args.path ?? args.tabId ?? args.name ?? '').trim();
+	if (!want) return fail('close_tab: path (a file path or the tab\'s title) or tabId', { tabs: tabs.map((t) => t.title).slice(0, 20) });
+	const base = want.split('/').pop() ?? want;
+	const hits = tabs.filter((t) => t.id === want || t.title === want || t.title === base);
+	if (!hits.length) return fail('no open Code tab is "' + want.slice(0, 80) + '"', { tabs: tabs.map((t) => t.title).slice(0, 20) });
+	if (hits.length > 1) return fail('"' + want.slice(0, 80) + '" names ' + hits.length + ' tabs: send tabId', { tabs: hits.map((t) => ({ tabId: t.id, title: t.title })) });
+	if (isDirty(hits[0])) return fail(hits[0].title + ' has unsaved changes: it stays open (the person saves or discards it)', { blocked: 'unsaved', file: hits[0].title, refused: true });
+	return { tab: hits[0] };
+}
+
+/** close the tab closeTabTarget found (asked and paced already) @param {any} args @param {string} by */
+async function closeTabAction(args, by) {
+	const hit = await closeTabTarget(args);
+	if ('error' in hit) return hit;
+	const ws = await import('../codeWorkspace');
+	const tab = hit.tab;
+	const wasActive = get(ws.activeCodeTab) === tab.id;
+	// never forced: a tab that turned dirty since is refused by closeCodeTab itself
+	if (!ws.closeCodeTab(tab.id, { keepOpen: true })) return fail(tab.title + ' has unsaved changes: it stays open', { blocked: 'unsaved', file: tab.title, refused: true });
+	line(by + ' closed the Code tab ' + tab.title);
+	return { closed: tab.title, tabId: tab.id, wasActive, left: /** @type {any[]} */ (get(ws.codeTabs)).length };
+}
+
 async function codeAction(args, by) {
+	if (String(args.state ?? '') === 'close_tab' && together3On()) return closeTabAction(args, by);
 	const target = await codeTarget(args);
 	if ('error' in target) return fail(String(target.error));
 	const ws = await import('../codeWorkspace');
@@ -814,6 +846,35 @@ async function tourAsk(a, ctx, by) {
 	return r?.cancelled ? { ...r, note: 'The person said No: keep the pace you have. You cannot ask for Tour mode again on this page.' } : r;
 }
 
+/**
+ * 113-consent row 3 (Q4): Save / Cancel / Discard on the app's own unsaved-changes dialog, never any other dialog (sign-in,
+ * consent, permission, publish, share or delete-many questions are not this kind and are never pressed). Save and Cancel
+ * ride the `dialog` kind's ask-once; Discard asks each time (This time / No) and is never covered by an Always.
+ * @param {any} a @param {{owner?: string}} ctx @param {string} by
+ */
+async function dialogAction(a, ctx, by) {
+	const choice = String(a.choice ?? '').toLowerCase();
+	if (!['save', 'cancel', 'discard'].includes(choice)) return fail('choice: save, cancel or discard');
+	const doc = typeof document === 'undefined' ? null : document;
+	const confirm = a?.confirmId !== undefined && a?.confirmId !== null && a?.confirmId !== '';
+	const found = unsavedDialog(doc, a.file === undefined ? undefined : String(a.file));
+	if (!found && !confirm) {
+		const open = openDialogs(doc);
+		return fail('no "Save changes?" question of the app is open' + (a.file ? ' for ' + String(a.file) : '') + (open.length ? ': the open dialogs are not yours to answer' : ''), { dialogs: open });
+	}
+	const file = found?.file ?? String(a.file ?? '');
+	const press = () => {
+		const now = unsavedDialog(doc, file || undefined);
+		const btn = now?.el.querySelector('[data-choice="' + choice + '"]');
+		if (!btn) return fail('the "Save changes?" question for ' + (file || 'that file') + ' is not open any more: nothing was pressed', { gone: true });
+		/** @type {HTMLElement} */ (btn).click();
+		return { dialog: 'unsaved', file, choice, pressed: true, note: choice === 'save' ? 'Saved ' + file + '.' : choice === 'discard' ? 'The changes to ' + file + ' are gone.' : 'The question is closed; ' + file + ' stays open, unsaved.' };
+	};
+	if (choice === 'discard')
+		return gateOwnKind('dialog', 'show', a, by, press, { owner: ctx.owner, everyTime: true, prompt: TOGETHER3_WORDS.discardPrompt(by, file) });
+	return gateOwnKind('dialog', 'show', a, by, press, { owner: ctx.owner });
+}
+
 /** @param {any} a @param {{by?: string, owner?: string}} ctx @param {string} by */
 async function showToolInner(a, ctx, by) {
 	const raw = String(a.action ?? '');
@@ -836,6 +897,14 @@ async function showToolInner(a, ctx, by) {
 		return { pace: r.pace, personPace: personPace(), note: r.pace === personPace() ? 'You run at the person\'s pace.' : 'You run slower than the person\'s pace now; pace ' + personPace() + ' goes back to theirs.' };
 	}
 	if (raw === 'steps') return stepsAction(a, ctx, by);
+	// 113-consent row 3 (flag ai-together-3): answer the app's own "Save changes?" question (kind `dialog`; Discard asks each time)
+	if (raw === 'dialog' && together3On()) return dialogAction(a, ctx, by);
+	// 113-consent row 4: close ONE Code tab. Checked before anyone is asked: no such tab, or unsaved = refused here
+	if (raw === 'code' && String(a.state ?? '') === 'close_tab') {
+		if (!together3On()) return fail('state close_tab is not available in this app yet: ask the person to close the tab');
+		const hit = await closeTabTarget(a);
+		if ('error' in hit) return hit;
+	}
 	// 107-panels: the panel list only reads — no question, no pacing
 	if (raw === 'panels') {
 		const { readPanels } = await import('./panels.js');

@@ -44,8 +44,11 @@ const facts = (page, uuid) =>
 const pickTopLoop = (page, top = 0.5) =>
 	page.evaluate((top) => {
 		const fe = window.__tp.test.v1.faceEdit;
-		let o;
-		fe.faceEditObject.subscribe((v) => (o = v))();
+		let u;
+		let g;
+		fe.faceEditObject.subscribe((v) => (u = v))();
+		window.__tp.test.v1.objectsGroup.subscribe((v) => (g = v))();
+		const o = g.getObjectByProperty('uuid', u);
 		fe.setFaceSubmode('edges');
 		const keys = new Set();
 		for (const t of fe.readTriangles(o.geometry)) {
@@ -126,8 +129,11 @@ h.run(async () => {
 	// ---------------------------------------------------------------------- LOOP CUT
 	const cut = await A.page.evaluate(() => {
 		const fe = window.__tp.test.v1.faceEdit;
-		let o;
-		fe.faceEditObject.subscribe((v) => (o = v))();
+		let u;
+		let g;
+		fe.faceEditObject.subscribe((v) => (u = v))();
+		window.__tp.test.v1.objectsGroup.subscribe((v) => (g = v))();
+		const o = g.getObjectByProperty('uuid', u);
 		fe.setFaceSubmode('edges');
 		for (const t of fe.readTriangles(o.geometry))
 			for (let i = 0; i < 3; i++) {

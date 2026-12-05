@@ -468,7 +468,7 @@ describe('ops group A: bugs', () => {
 		near(areaWhere(om, () => true), 8, 1e-6);
 	});
 
-	it.fails('BUG-A4: edge bevel beside a concave n-gon offsets toward the face centroid, i.e. out of the face (cShapedPrism)', () => {
+	it('BUG-A4: edge bevel beside a concave n-gon offsets toward the face centroid, i.e. out of the face (cShapedPrism)', () => {
 		const c = cShapedPrism();
 		const om = build(c.P, c.F);
 		const r = ops.bevelEdges(om, [ek([0, 1, 2.6], [2.6, 1, 2.6])], { width: 0.1 });
@@ -479,7 +479,7 @@ describe('ops group A: bugs', () => {
 		near(volume(om), 3.28, 0.05); // a 0.1 bevel removes ~0.013
 	});
 
-	it.fails('BUG-A5: vertex bevel at a reflex corner (lShapedPrism top (1,1,1)) caps the wrong way', () => {
+	it('BUG-A5: vertex bevel at a reflex corner (lShapedPrism top (1,1,1)) caps the wrong way', () => {
 		const c = lShapedPrism();
 		const om = build(c.P, c.F);
 		const r = ops.bevelVertices(om, [keyOf([1, 1, 1])], { width: 0.2 });
@@ -547,7 +547,7 @@ describe('ops group A: bugs', () => {
 		expect(om.mesh.topologyReport().closed).toBe(true);
 	});
 
-	it.fails('BUG-A11: vertex bevel refuses a flat interior vertex (gridPlane 3x3, valence 4) with a misleading reason', () => {
+	it('BUG-A11: vertex bevel refuses a flat interior vertex (gridPlane 3x3, valence 4) with a misleading reason', () => {
 		const g = gridPlane(3);
 		const om = build(g.P, g.F);
 		const r = ops.bevelVertices(om, [keyOf([1, 0, 1])], { width: 0.2 });
@@ -575,7 +575,7 @@ describe('ops group A: bugs', () => {
 		expect(seamVerts(om)).toBe(0);
 	});
 
-	it.fails('BUG-A14: chain bevel keeps the ORIGINAL corner uv at slid points: new seams on a seamless mesh (cubeMesh, world uv)', () => {
+	it('BUG-A14: chain bevel keeps the ORIGINAL corner uv at slid points: new seams on a seamless mesh (cubeMesh, world uv)', () => {
 		const c = cubeMesh();
 		const om = build(c.P, c.F, { uv: 'world' });
 		const [out, r] = chain(om, [ek([-0.5, 1, -0.5], [0.5, 1, -0.5]), ek([0.5, 1, -0.5], [0.5, 1, 0.5])], { width: 0.1 });

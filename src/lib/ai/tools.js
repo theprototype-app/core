@@ -10,6 +10,8 @@ import { sceneFilter, cursorOffset, cursorAt, PAGE_MAX, SPATIAL_TESTS, nearGap, 
 import { placeObject, comfortRefusal, withBodyUnits, frontVector, FRONT_AXES, aimFront } from './placement.js';
 import { ASSIST_TOOL_NAMES, ASSIST_AI_TOOLS, ASSIST_PROMPT, assistTool } from './assistTools.js';
 import { foreignConfirm } from './personAsk.js';
+import { pressGate } from './planTurn.js'; // 102b
+import { PLAN_DELETE_N } from '../agent/planCore.js';
 import { aboutOriginPosition, originOf } from '$lib/objectOrigin';
 import { geometrySpec } from '$lib/geometryParams';
 import { createGeometry, createLight, createGroup } from '$lib/geometries.svelte.js';
@@ -1422,6 +1424,9 @@ async function runAiTool(rawName, rawArgs, opts) {
 	}
 }
 
+/** 102b: delete_objects args the person's press made (never an agent's) @type {WeakSet<object>} */
+const pressedDeletes = new WeakSet();
+
 /** the tools themselves @param {string} name @param {any} args @param {ToolOpts | undefined} opts @param {string} rawName @param {boolean} physics @returns {Promise<any>} */
 async function dispatchAiTool(name, args, opts, rawName, physics) {
 	try {
@@ -1504,6 +1509,16 @@ async function dispatchAiTool(name, args, opts, rawName, physics) {
 			}
 
 			case 'delete_objects': {
+				// 102b (roadmap 110 tier): more than PLAN_DELETE_N objects waits for the person's press (or an OK'd plan)
+				if (!pressedDeletes.has(args)) {
+					const asked = await pressGate('delete_objects', args, opts, () => {
+						// the person pressed: the same uuids, run once (an args object only this module makes: no call can forge it)
+						const again = { ...args, confirmId: undefined, wait: undefined };
+						pressedDeletes.add(again);
+						return dispatchAiTool('delete_objects', again, opts, rawName, physics);
+					});
+					if (asked) return asked;
+				}
 				const all = Array.isArray(args?.uuids) ? args.uuids : [];
 				// 107b-scene (I1): "joint:<id>" removes a joint (the Inspector's Delete this joint: replicated, undoable)
 				const jointRefs = all.filter((/** @type {any} */ u) => typeof u === 'string' && u.startsWith('joint:'));
@@ -1569,11 +1584,15 @@ async function dispatchAiTool(name, args, opts, rawName, physics) {
 			}
 
 			case 'clear_scene': {
-				if (!args?.confirm) return { error: 'clear_scene requires confirm: true' };
-				const group = get(objectsGroup);
-				const top = group ? group.children.map((/** @type {any} */ c) => c.uuid) : [];
-				const count = deleteObjectsByUuid(top);
-				return { cleared: count };
+				// 102b (roadmap 110 tier): the AI's own confirm no longer clears a scene with anything in it: the person's press
+				// in the tab does (an OK'd plan with clear: true, or this call's own card)
+				const clear = async () => {
+					const group = get(objectsGroup);
+					const top = group ? group.children.map((/** @type {any} */ c) => c.uuid) : [];
+					return { cleared: deleteObjectsByUuid(top) };
+				};
+				const asked = await pressGate('clear_scene', args, opts, clear);
+				return asked ?? (await clear());
 			}
 
 			case 'undo_last':
@@ -2065,10 +2084,10 @@ export const AI_TOOLS = [
 		type: 'function',
 		function: {
 			name: 'delete_objects',
-			description: 'Delete objects by uuid. A joint goes the same way: "joint:<id>" (the ids list_scene lists under joints) removes only that joint; "note:<id>" a note, "layer:<name>" a layer.',
+			description: 'Delete objects by uuid. More than ' + PLAN_DELETE_N + ' objects: the person presses Delete in the tab (or OKs a plan listing them, see undo_last). A joint goes the same way: "joint:<id>" (the ids list_scene lists under joints) removes only that joint; "note:<id>" a note, "layer:<name>" a layer.',
 			parameters: {
 				type: 'object',
-				properties: { uuids: { type: 'array', items: { type: 'string' } } },
+				properties: { uuids: { type: 'array', items: { type: 'string' } }, confirmId: { type: 'string' }, wait: { type: 'number' } },
 				required: ['uuids']
 			}
 		}
@@ -2092,11 +2111,10 @@ export const AI_TOOLS = [
 		type: 'function',
 		function: {
 			name: 'clear_scene',
-			description: 'Delete ALL objects in the scene. Requires confirm:true. Use only when the user clearly asks to start over.',
+			description: 'Delete ALL objects in the scene. Use only when the user clearly asks to start over. The person presses Clear in the tab (or OKs a plan with clear: true, see undo_last).',
 			parameters: {
 				type: 'object',
-				properties: { confirm: { type: 'boolean' } },
-				required: ['confirm']
+				properties: { confirm: { type: 'boolean' }, confirmId: { type: 'string' }, wait: { type: 'number' } }
 			}
 		}
 	},

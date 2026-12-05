@@ -22,6 +22,8 @@ import { lockSkip } from './lockNote.js';
 import { entryUuids, undoCount, conflictWords, personEntriesAbove, undoConflicts, UNDO_LAST_MAX, checkpointName, CHECKPOINT_MAX } from '$lib/undoLastCore.js';
 import { IMAGE_CANVAS_SCHEMA, IMAGE_LIMITS_TEXT } from './imageToolCore.js';
 import * as historyTool from './historyTool.js'; // 107b-int-1: static (one lazy file fewer for the export limit)
+import { isPlanCall, planTool, undoTurn, PLAN_RULE_WORDS } from './planTurn.js'; // 102b: plan first, a turn is one undo
+import { PLAN_SMALL } from '../agent/planCore.js';
 
 /** the tool names this module answers */
 export const ASSIST_TOOL_NAMES = ['undo_last', 'set_pivot', 'create_pivot', 'add_image'];
@@ -245,6 +247,12 @@ async function undoLastTool(args, opts) {
 		const h = historyTool;
 		return args.press !== undefined ? h.pressTool(args, { by: opts?.by, owner: opts?.owner }) : h.historyList(args);
 	}
+	// 102b: a plan (or its answer); with no count while an OK'd plan's turn is open, the whole turn
+	if (isPlanCall(args)) return planTool(args, opts);
+	if (args?.count === undefined && args?.preview !== true && args?.checkpoint === undefined && args?.restore === undefined && args?.checkpoints !== true) {
+		const turn = await undoTurn(opts);
+		if (turn) return turn;
+	}
 	const recorder = await import('$lib/agentLogRecorder.js');
 	if (args?.checkpoint !== undefined || args?.restore !== undefined || args?.checkpoints === true) return checkpointTool(args, recorder, opts);
 	const count = undoCount(args?.count);
@@ -285,6 +293,7 @@ export const ASSIST_AI_TOOLS = [
 				'Before a big change, save a checkpoint ({checkpoint: "before the roof"}); {restore: "before the roof"} goes back to it (up to ' +
 				CHECKPOINT_MAX +
 				' names). preview: true says what it would take back, changing nothing. ' +
+				'Before a change of more than ' + PLAN_SMALL + ' objects send plan first: the person answers OK / Change / No in the tab; after OK, undo_last with no count takes back the whole turn. ' + PLAN_RULE_WORDS + ' (an OK\'d plan that lists them counts). ' +
 				'history: true lists this tab\'s undo steps in words (what, who, when, id). press "undo" / "redo" presses the PERSON\'s own Undo / Redo, for "undo what I did" (count, or to: a step id = undo back to here; in order only, refused over someone else\'s newer change); the first time the person is asked (needsConfirm, then call again with confirmId).',
 			parameters: {
 				type: 'object',
@@ -301,6 +310,19 @@ export const ASSIST_AI_TOOLS = [
 						description: 'go back to a checkpoint you saved: takes back every one of your calls since it, in one call. With other people here the host is asked first (needsConfirm, then call again with confirmId)'
 					},
 					checkpoints: { type: 'boolean', description: 'true = list your checkpoints' },
+					plan: {
+						type: 'object',
+						description: 'what this turn will do, in plain words; nothing changes until the person says OK',
+						properties: {
+							request: { type: 'string', description: 'the person\'s request in a few words' },
+							add: { type: 'array', items: { type: 'string' }, description: 'names to add' },
+							change: { type: 'array', items: { type: 'string' } },
+							delete: { type: 'array', items: { type: 'string' } },
+							clear: { type: 'boolean', description: 'true = clear the whole scene' },
+							shots: { type: 'integer', minimum: 0, description: 'screenshots you mean to take' }
+						},
+						required: ['request']
+					},
 					confirmId: { type: 'string', description: 'with restore or press: the confirmId a needsConfirm answer gave' },
 					wait: { type: 'number', description: 'with confirmId: seconds to wait for the host\'s answer (at most 60)' }
 				}

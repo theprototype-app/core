@@ -98,7 +98,8 @@ export async function runHttp(args, deps) {
 		kind: deps.kind,
 		staticTools: deps.staticTools,
 		createEngine: (link) => deps.makeEngine(link, name || nameFromClient(bridge.server.getClientVersion())),
-		log: args.verbose ? log : () => {}
+		log: args.verbose ? log : () => {},
+		watch: args['no-watch'] ? false : 'serve :' + port
 	});
 	const http = await listenHttp(bridge, port);
 	if (deps.link) bridge.connect(deps.link).catch((/** @type {any} */ e) => log('connect failed: ' + e.message));

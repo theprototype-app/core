@@ -75,7 +75,9 @@ import {
 	findQueryProblem,
 	findHitRow,
 	FIND_TIME_MS,
-	capFindSources
+	capFindSources,
+	fileStamp,
+	fileEvent
 } from './filesCore.js';
 import { findRun } from './filesFind.js';
 
@@ -242,6 +244,23 @@ export async function readLibraryText(path) {
 	if (!blob) return { error: 'the bytes of "' + r.item.name + '" are not on this device yet: try again in a moment' };
 	if (blob.size > MAX_READ_BYTES) return { error: '"' + r.item.name + '" is larger than ' + MAX_READ_BYTES / 1024 + ' KB' };
 	return { text: await blob.text(), path: pathOfItem(r.item, folders) };
+}
+
+/**
+ * 113 row 2: `theprototype-agent watch file <path>` — emit each change of a Library file (created / changed /
+ * deleted), never its text. The Library as this page sees it (its own files and the ones shared here).
+ * @param {string} path @param {(ev: any) => void} emit @returns {() => void} stop watching
+ */
+export function watchLibraryFile(path, emit) {
+	let was = fileStamp(path, get(explorerFolders), get(explorerItems));
+	const check = () => {
+		const now = fileStamp(path, get(explorerFolders), get(explorerItems));
+		const ev = fileEvent(path, was, now);
+		was = now;
+		if (ev) emit(ev);
+	};
+	const offs = [explorerItems.subscribe(check), explorerFolders.subscribe(check)];
+	return () => offs.forEach((off) => off());
 }
 
 /** @param {any} args */

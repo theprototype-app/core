@@ -2,7 +2,7 @@
 // Run: node test/catalog.test.mjs
 import fs from 'node:fs';
 import { createHash } from 'node:crypto';
-import { buildCatalog, connectorInstructions, annotate, guidanceGaps, withGuidance, CATALOG_FORMAT, CONNECTOR_FAMILIES, CONNECTOR_STANDALONE, connectorView, listedTool, withConsent, helpCall, HELPED, CONSENT_TOOLS, resolveFamilyCall, sayFamilyNames, sayToolNames, familyNames, actionTier } from '../src/catalog.js';
+import { buildCatalog, connectorInstructions, annotate, guidanceGaps, withGuidance, CATALOG_FORMAT, CONNECTOR_FAMILIES, CONNECTOR_STANDALONE, connectorView, listedTool, withConsent, helpCall, HELPED, BRIDGE_ONLY_FIELDS, CONSENT_TOOLS, resolveFamilyCall, sayFamilyNames, sayToolNames, familyNames, actionTier } from '../src/catalog.js';
 import { BRIDGE_TOOL_NAMES } from '../src/mcpTools.js';
 import { DIET, LISTING_BUDGET, MORE, CONSENT, askFirstSchema, brief, consentSentences, dietSchema, leanSchema, repeatsName, sentences, shareFields, slimSchema } from '../src/listingDiet.js';
 import { CONNECTOR_BRIEF, ACTION_BRIEF, DESCRIBED_ACTIONS, FIELDS_KEPT } from '../src/listingBriefs.js';
@@ -273,7 +273,9 @@ check('catalog.json: 78 adds create_shape {path}, no new connector name', (() =>
 	const tier3 = [];
 	const same = (/** @type {any} */ fine, /** @type {any} */ shown, /** @type {string} */ where) => {
 		const got = paths(shown, '', new Map());
-		for (const [p, e] of paths(fine, '', new Map())) if (got.get(p) !== e) lost.push(where + p);
+		// 113: a bridge-only field (BRIDGE_ONLY_FIELDS: an agent of its own sets it, the AI in a person's tab is that person) is left out
+		const bridgeOnly = /** @type {Record<string, string[]>} */ (BRIDGE_ONLY_FIELDS)[where] ?? [];
+		for (const [p, e] of paths(fine, '', new Map())) if (got.get(p) !== e && !bridgeOnly.some((f) => p === '.' + f || p.startsWith('.' + f + '.'))) lost.push(where + p);
 	};
 	for (const t of list) {
 		const actions = v.families[t.name];
@@ -299,6 +301,8 @@ check('catalog.json: 78 adds create_shape {path}, no new connector name', (() =>
 		}
 	}
 	if (lost.length) console.log('     lost: ' + lost.slice(0, 12).join(', '));
+	const stConn = list.find((/** @type {any} */ t) => t.name === 'status');
+	check('113: status {name, task, model} is the bridge\'s (an agent of its own), not in the connector listing', !!fineBy.get('status')?.inputSchema.properties.model && !!fineBy.get('status')?.inputSchema.properties.name && !['name', 'task', 'model'].some((f) => stConn?.inputSchema?.properties?.[f]));
 	check('diet: no argument, enum value or required field of any tool or action is missing from the listing (tier 3: required + consent fields)', lost.length === 0);
 	console.log('     tier 3 (no fields listed): ' + tier3.length + ' actions: ' + tier3.join(', '));
 	check('tier3: the committed listing has third-tier actions, and every family text says how to read one', tier3.length > 0 && list.filter((/** @type {any} */ t) => v.families[t.name]).every((/** @type {any} */ t) => t.description.includes('or with no fields, wants what_can_you_do {"tool": "' + t.name + '", "action": "<action>"} first')));

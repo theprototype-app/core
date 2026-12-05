@@ -24,7 +24,8 @@ import {
 	chatRecord,
 	isChatWriter,
 	samePeer,
-	kindOf
+	kindOf,
+	checkAgentName
 } from './agentChatCore.js';
 import { chatList, readChat, saveChat, registerChatOpener } from './chat/tpchatStore.js';
 
@@ -61,6 +62,19 @@ export function peerLabel(id) {
  * The agents a person can address: connected peers whose roster row says `kind:'agent'`
  * (55 invite), with how they run when their status said (`mode`).
  */
+/**
+ * 113 row 4: the name an agent shows — the one it chose (status {name}) unless that is a person's name here,
+ * else its roster name. The " · agent" badge is the label's, always.
+ * @param {any[]} rows the roster @param {any} state agentChatState @param {string} id
+ */
+export function agentNameOf(rows, state, id) {
+	const row = (rows ?? []).find((r) => Array.isArray(r) && samePeer(r[0], id));
+	const st = Object.entries(state?.agents ?? {}).find(([k]) => samePeer(k, id))?.[1];
+	const people = (rows ?? []).filter((r) => Array.isArray(r) && r[6]?.kind !== 'agent').map((r) => String(r[1] ?? ''));
+	const chosen = st?.name ? checkAgentName(st.name, people).name : undefined;
+	return chosen || String(row?.[1] || 'AI agent');
+}
+
 export const agentTargets = derived([userdata, peers, agentChatState], ([$rows, $peers, $state]) => {
 	const open = /** @type {any} */ ($peers)?.openedPeers;
 	const online = (/** @type {string} */ id) => !open || [...open].some((p) => samePeer(p, id));
@@ -68,7 +82,7 @@ export const agentTargets = derived([userdata, peers, agentChatState], ([$rows, 
 		.filter((r) => Array.isArray(r) && r[6]?.kind === 'agent' && online(r[0]))
 		.map((r) => {
 			const st = Object.entries($state.agents).find(([k]) => samePeer(k, r[0]))?.[1];
-			const name = String(r[1] || 'AI agent');
+			const name = agentNameOf($rows, $state, r[0]);
 			// "Claude · agent via MCP" / "grok-3-mini · agent REPL" (the REPL names its model)
 			const label = st?.mode === 'repl' ? (st.model || name) + ' · agent REPL' : st?.mode === 'mcp' ? name + ' · agent via MCP' : name + ' · agent';
 			return { id: String(r[0]), name, label, status: st?.status ?? null, muted: !!st?.muted };
@@ -138,7 +152,7 @@ export function newChat() {
 /**
  * Send a person's message to an agent (C1). Returns false with nothing sent when there is no
  * agent or no link. `answers` = the ask this is a button press for.
- * @param {string} text @param {{agentId?: string, chatId?: string, images?: any[], answers?: string}} [opts]
+ * @param {string} text @param {{agentId?: string, chatId?: string, images?: any[], answers?: string, aiName?: string}} [opts]
  */
 export function sendToAgent(text, opts = {}) {
 	const agentId = opts.agentId ?? get(chatTarget)?.id;
@@ -152,8 +166,10 @@ export function sendToAgent(text, opts = {}) {
 	activeChatId.set(chatId);
 	/** @type {any} */
 	const msg = { id: newId(), chatId, from: me, to: agentId, text: String(text ?? ''), at: Date.now() };
-	const name = String(get(username) ?? '').trim();
+	const name = String(opts.aiName ?? get(username) ?? '').trim();
 	if (name) msg.name = name.slice(0, 32);
+	// 113: the person's own AI app speaking (connector run say): the agent reads it as an agent's words
+	if (opts.aiName) msg.via = 'ai';
 	if (opts.images?.length) msg.images = opts.images.slice(0, 4);
 	if (opts.answers) msg.answers = opts.answers;
 	applyOwn(msg);

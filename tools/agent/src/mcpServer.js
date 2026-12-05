@@ -64,6 +64,7 @@ export function catalogHostTools() {
  * @param {number} [opts.connectWaitMs]
  * @param {ImageSpool | null} [opts.spool] where chat images are written (null = no temp files)
  * @param {(m: string) => void} [opts.log]
+ * @param {boolean | string} [opts.watch] 113 row 2: serve `theprototype-agent watch` (a label for its list)
  */
 export function createBridgeServer(opts) {
 	const log = opts.log || (() => {});
@@ -100,6 +101,12 @@ export function createBridgeServer(opts) {
 		server.sendToolListChanged().catch(() => {}); // before the client initializes there is nobody to tell
 	};
 
+	// 113 row 2: `theprototype-agent watch inbox | file <path>` reaches this bridge's page through a local socket
+	const hub = opts.watch
+		? import('./watch.js')
+				.then((w) => w.startWatchHub({ engine: () => engine, label: opts.watch === true ? '' : String(opts.watch), log }))
+				.catch((/** @type {any} */ e) => (log('watch is off: ' + e.message), null))
+		: null;
 	const engineReady = () => !!engine && (engine.kind === 'wire' ? !!engine.bridge : engine.state === 'ready');
 
 	/** Re-read the host's tools; tell the client when the list it sees changed. */
@@ -155,6 +162,7 @@ export function createBridgeServer(opts) {
 			.then(() => {
 				// 56: the window labels the agent "via MCP" (an older page has no chat: fine)
 				if (engine === mine && mine.kind === 'browser') mine.chat?.('chatStatus', null, { mode: 'mcp' }).catch(() => {});
+				if (engine === mine) hub?.then((h) => h?.rearm());
 				return refreshTools();
 			})
 			.catch((/** @type {any} */ e) => log('connect failed: ' + e.message));
@@ -218,6 +226,13 @@ export function createBridgeServer(opts) {
 					if (guide) st.guide = guide;
 				}
 				return textResult(st, st.state === 'failed');
+			}
+			if (name === 'status' && (a.name !== undefined || a.task !== undefined || a.model !== undefined)) {
+				// 113 row 4: status {name, task, model} — the page owns the rule (own name only, the id fixed)
+				if (!engineReady()) return textResult({ error: 'the agent page is not up yet' }, true);
+				const r = await engine.chat('identity', { name: a.name, task: a.task, model: a.model });
+				if (!r?.ok) return textResult(r, true);
+				return textResult({ ...(await statusInfo()), identity: r });
 			}
 			if (name === 'status' || (name === 'get_status' && opts.kind === 'wire')) return textResult(await statusInfo());
 			if (!engine) return textResult({ error: 'not connected — join first', note: 'call connect with the session link first' }, true);
@@ -331,6 +346,7 @@ export function createBridgeServer(opts) {
 		closed = true;
 		spool?.cleanup();
 		if (poll) clearInterval(poll);
+		await hub?.then((h) => h?.close()).catch(() => {});
 		const e = engine;
 		engine = null;
 		if (e) await Promise.race([e.close().catch(() => {}), sleep(4000)]);
@@ -375,7 +391,8 @@ export async function runMcp(args, deps) {
 		kind: deps.kind,
 		staticTools: deps.staticTools,
 		createEngine: (link) => deps.makeEngine(link, name || nameFromClient(bridge.server.getClientVersion())),
-		log: args.verbose ? log : () => {}
+		log: args.verbose ? log : () => {},
+		watch: args['no-watch'] ? false : 'mcp'
 	});
 
 	let exiting = false;

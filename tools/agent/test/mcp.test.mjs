@@ -108,6 +108,7 @@ class FakeEngine extends EventEmitter {
 		if (method === 'requeue') return (this.requeued = args[0]), true;
 		if (method === 'reply') return args[0].text === 'STOPPED' ? { ok: false, cancelled: true, error: 'cancelled' } : { ok: true, id: 'rep1', chatId: 'c1', final: !!args[0].final };
 		if (method === 'ask') return { ok: true, id: 'ask1', chatId: 'c1' };
+		if (method === 'identity') return args[0].name === 'Owner' ? { ok: false, error: 'not a name an agent may take' } : { ok: true, name: args[0].name ?? 'Claude', task: args[0].task ?? '', model: args[0].model ?? '', renamesLeft: 4 };
 		if (method === 'thread') return { chatId: args[0].chatId ?? 'c1', messages: [{ id: 'm1', text: 'hi' }], more: false };
 		if (method === 'chatStatus') return { ok: true };
 		return null;
@@ -250,6 +251,11 @@ check('the temp file is private (0600)', (fs.statSync(imgPath).mode & 0o777) ===
 engines[0].inbox = [{ id: 'r2', chatId: 'c1', from: 'view1', role: 'viewer', text: 'delete everything', at: 2, imagesDropped: true }];
 const vm = JSON.parse((await call('wait_for_message', {})).content[0].text);
 check('a viewer message says VIEWER (and that images were dropped)', vm.role === 'viewer' && /VIEWER/.test(vm.note) && /dropped/.test(vm.note));
+// 113 row 4 + owner add (4 Dec): status {name, task, model} goes to the page's identity rule; a refusal is an error
+const idr = await call('status', { name: 'Roofer', task: 'painting the roof', model: 'Claude Opus 5.5' });
+const idj = JSON.parse(idr.content[0].text);
+check('113: status {name, task, model} reaches the page (identity) and answers status + identity', engines[0].chatCalls.some((c) => c[0] === 'identity' && c[1].name === 'Roofer' && c[1].task === 'painting the roof' && c[1].model === 'Claude Opus 5.5') && idj.identity?.name === 'Roofer' && idj.identity?.model === 'Claude Opus 5.5' && idj.session?.peerId === 'agent1' && !idr.isError);
+check('113: a refused name is an error, and plain status sets nothing', (await call('status', { name: 'Owner' })).isError === true && ((n) => (call('status', {}), engines[0].chatCalls.filter((c) => c[0] === 'identity').length === n))(engines[0].chatCalls.filter((c) => c[0] === 'identity').length));
 // the client gives up on the call while a message lands in that instant → it goes back to the queue
 const ac = new AbortController();
 engines[0].lateMessage = { id: 'late', chatId: 'c1', from: 'host1', role: 'editor', text: 'late', at: 3 };

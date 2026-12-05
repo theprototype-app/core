@@ -35,6 +35,50 @@ const OPTIONS_MAX = 6;
 
 export const STATUSES = /** @type {const} */ (['listening', 'working', 'away']);
 
+// 113 row 4: an agent names itself (its peer id never changes) and says what it is doing.
+/** an agent's own name, at most */
+export const AGENT_NAME_MAX = 32;
+/** the task line, at most */
+export const TASK_MAX = 80;
+/** renames one agent page may make in a session */
+export const RENAMES_MAX = 5;
+/** tool names an agent's status lists, at most (each at most 48 characters) */
+export const TOOLS_MAX = 120;
+/** names no agent may take (folded) */
+export const RESERVED_NAMES = ['you', 'owner', 'theprototype'];
+
+/** case and space folded: what "the same name" means @param {any} s */
+export const foldName = (s) => String(s ?? '').toLowerCase().replace(/\s+/g, '');
+
+/** one line of plain text: control and direction marks out, spaces collapsed @param {any} s */
+const oneLine = (s) =>
+	String(s ?? '')
+		.replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, '')
+		.replace(/\s+/g, ' ')
+		.trim();
+
+/**
+ * Is `name` one an agent may take here? Never a person's name in this session, never You / Owner /
+ * ThePrototype (case and space folded), 1-32 characters.
+ * @param {any} name @param {string[]} [people] the names of the people here
+ * @returns {{name: string, error?: undefined} | {error: string, name?: undefined}}
+ */
+export function checkAgentName(name, people = []) {
+	const n = oneLine(name);
+	if (!n) return { error: 'a name needs 1-' + AGENT_NAME_MAX + ' characters' };
+	if ([...n].length > AGENT_NAME_MAX) return { error: 'a name is at most ' + AGENT_NAME_MAX + ' characters' };
+	const f = foldName(n);
+	if (RESERVED_NAMES.includes(f)) return { error: '"' + n + '" is not a name an agent may take' };
+	if (people.some((p) => foldName(p) === f)) return { error: '"' + n + '" is the name of a person here: an agent may not take it' };
+	return { name: n };
+}
+
+/** a task line, cleaned (null = too long) @param {any} t */
+export function cleanTask(t) {
+	const s = oneLine(t);
+	return [...s].length > TASK_MAX ? null : s;
+}
+
 /** @param {any} v @param {number} [max] */
 const isId = (v, max = ID_MAX) => typeof v === 'string' && v.length > 0 && v.length <= max;
 /** @param {any} a @param {any} b */
@@ -172,7 +216,8 @@ export function mergeMessage(list, m) {
 function putMessage(state, m) {
 	const had = state.chats[m.chatId];
 	const agent = agentOf(m);
-	if (had && had.agent && agent && !samePeer(had.agent, agent)) return state; // one chat = one agent
+	// one chat = one agent; 113: another agent may write TO it there (two agents' dialog: the answers both ways)
+	if (had && had.agent && agent && !samePeer(had.agent, agent) && !(m.to && samePeer(had.agent, m.to))) return state;
 	const chat = had ?? { id: m.chatId, agent, messages: [], at: m.at };
 	const messages = mergeMessage(chat.messages, m);
 	if (had && messages === had.messages) return state;
@@ -212,8 +257,26 @@ export function applyAgentChat(state, fromPeer, d, now = Date.now()) {
 		const had = state.agents[d.from];
 		const mode = d.mode === 'mcp' || d.mode === 'repl' ? d.mode : had?.mode ?? null; // how it runs, for the picker label
 		const model = typeof d.model === 'string' && d.model.trim() ? d.model.trim().slice(0, 48) : had?.model ?? null; // a REPL's model name
-		const row = { status: d.status, muted: d.muted === true, chatId: isId(d.chatId) ? d.chatId : had?.chatId ?? null, mode, model, at: now };
-		if (had && had.status === row.status && had.muted === row.muted && had.chatId === row.chatId && had.mode === row.mode && had.model === row.model) return state;
+		// 113: its own name (the people check is the reader's: it holds the roster), task line and tool list
+		const named = d.name === undefined ? null : checkAgentName(d.name);
+		const name = named?.name ?? had?.name ?? null;
+		const task = d.task === undefined ? had?.task ?? null : typeof d.task === 'string' ? [...oneLine(d.task)].slice(0, TASK_MAX).join('') || null : had?.task ?? null;
+		const tools = Array.isArray(d.tools)
+			? d.tools.filter((/** @type {any} */ x) => typeof x === 'string' && x.length <= 48).slice(0, TOOLS_MAX)
+			: had?.tools ?? null;
+		const row = { status: d.status, muted: d.muted === true, chatId: isId(d.chatId) ? d.chatId : had?.chatId ?? null, mode, model, name, task, tools, at: now };
+		if (
+			had &&
+			had.status === row.status &&
+			had.muted === row.muted &&
+			had.chatId === row.chatId &&
+			had.mode === row.mode &&
+			had.model === row.model &&
+			had.name === row.name &&
+			had.task === row.task &&
+			String(had.tools) === String(row.tools)
+		)
+			return state;
 		return { ...state, agents: { ...state.agents, [d.from]: row } };
 	}
 	if (kind === 'mute') return state; // the AGENT obeys it and says so in its status — that is what we show

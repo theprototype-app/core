@@ -491,3 +491,26 @@ export function resolveVersionId(id, hashes) {
 	if (hits.length > 1) return { error: 'version: "' + v + '" matches ' + hits.length + ' versions, give more of the id' };
 	return { kind: 'saved', hash: hits[0] };
 }
+
+/**
+ * 113 row 2 (`theprototype-agent watch file <path>`): what a Library file is now, to compare with what it was.
+ * @param {string} path @param {FolderRow[]} folders @param {ItemRow[]} items @returns {{id: string, hash: string, size: number} | null}
+ */
+export function fileStamp(path, folders, items) {
+	const r = resolveRef({ path }, folders, items);
+	if (r.type !== 'file') return null;
+	const it = /** @type {any} */ (r.item);
+	return { id: String(it.id), hash: String(it.hash ?? ''), size: Number(it.size ?? 0) };
+}
+
+/**
+ * The event between two stamps of one path, or null when nothing changed. Never the text: files read has it.
+ * @param {string} path @param {{id: string, hash: string, size: number} | null} was @param {{id: string, hash: string, size: number} | null} now
+ */
+export function fileEvent(path, was, now) {
+	if (!was && !now) return null;
+	if (!was) return { event: 'file', change: 'created', path, size: /** @type {any} */ (now).size };
+	if (!now) return { event: 'file', change: 'deleted', path };
+	if (was.id === now.id && was.hash === now.hash) return null;
+	return { event: 'file', change: 'changed', path, size: now.size };
+}

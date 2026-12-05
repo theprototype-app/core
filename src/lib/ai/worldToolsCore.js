@@ -230,18 +230,44 @@ export function catmullClark(mesh, levels) {
 	return catmullClarkArrays(mesh, levels, MeshKernel);
 }
 
-/** how many vertices / faces a subdivision makes, BEFORE doing it (the cap is checked first) @param {{vertices: any[], faces: number[][]}} m @param {number} levels */
+/** how many vertices / faces a subdivision makes, BEFORE doing it (the cap is checked first). BUG-B3: exact for open
+ * meshes too: the edges are counted from the faces (a border edge has one face), then each level makes
+ * e' = 2e + corners, v' = v + e + f, f' = corners, corners' = 4 * corners. Faces of fewer than 3 corners and repeated
+ * indices count as given (the check before this one refuses them). @param {{vertices: any[], faces: number[][]}} m @param {number} levels */
 export function subdivisionSize(m, levels) {
 	let v = m.vertices.length;
-	let corners = m.faces.reduce((s, f) => s + f.length, 0);
+	let corners = 0;
+	const seen = new Set();
+	for (const face of m.faces) {
+		corners += face.length;
+		for (let i = 0; i < face.length; i++) {
+			const a = face[i], b = face[(i + 1) % face.length];
+			seen.add(a < b ? a + ',' + b : b + ',' + a);
+		}
+	}
+	let e = seen.size;
 	let f = m.faces.length;
 	for (let l = 0; l < levels; l++) {
-		const e = corners / 2; // a closed mesh; an open one has a little more — an upper bound either way is fine
-		v = v + Math.ceil(e) + f;
+		v = v + e + f;
+		e = 2 * e + corners;
 		f = corners;
 		corners = f * 4;
 	}
 	return { vertices: v, faces: f };
+}
+
+/** fw-mesh-tools (DESIGN 8.3): the triangles edit_mesh `subdivide_smooth` leaves, BEFORE it runs: the picked
+ * polygons (each given by its triangle count; n triangles = n + 2 corners) become corners * 4^(levels-1) quads of two
+ * triangles each; the rest of the mesh stays. @param {number} total triangles now @param {number[]} picked triangles
+ * per picked polygon @param {number} levels @returns {number} */
+export function smoothSubdivideTriangles(total, picked, levels) {
+	let pickedTris = 0;
+	let corners = 0;
+	for (const n of picked) {
+		pickedTris += n;
+		corners += n + 2;
+	}
+	return total - pickedTris + 2 * corners * 4 ** Math.max(0, levels - 1);
 }
 
 // ---------------------------------------------------------------- W1 asset search

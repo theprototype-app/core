@@ -17,6 +17,8 @@ export const FACTS_MAX_TRIANGLES = 60000;
 export const SHARP_DEG = 30;
 /** loops, rings and borders named one by one; the rest are counted */
 export const FACTS_LISTED = 12;
+/** fw-mesh-tools (DESIGN 8.3): face indices listed per fault */
+export const FAULTS_LISTED = 20;
 /** border edges searched for loose vertices */
 const LOOSE_MAX_EDGES = 1500;
 
@@ -68,12 +70,16 @@ export function meshFacts(tris, partition, info = {}) {
 	const faces = [];
 	/** @type {Map<string, {a: number, b: number, faces: number[], length: number}>} */
 	const edges = new Map();
+	/** fw-mesh-tools (DESIGN 8.3): per face, the way it runs each of its own edges (+1 = low id to high) @type {Map<string, number>[]} */
+	const runs = [];
 	for (let f = 0; f < partition.length; f++) {
 		const n = [0, 0, 0];
 		const c = [0, 0, 0];
 		let area = 0;
 		/** @type {Map<string, number>} */
 		const used = new Map();
+		/** @type {Map<string, number>} */
+		const run = new Map();
 		for (const ti of partition[f]) {
 			const t = tris[ti];
 			const ids3 = corner[ti];
@@ -94,7 +100,10 @@ export function meshFacts(tris, partition, info = {}) {
 			for (let k = 0; k < 3; k++) {
 				const a0 = ids3[k];
 				const b0 = ids3[(k + 1) % 3];
-				if (a0 !== b0) used.set(edgeKey(a0, b0), (used.get(edgeKey(a0, b0)) ?? 0) + 1);
+				if (a0 !== b0) {
+					used.set(edgeKey(a0, b0), (used.get(edgeKey(a0, b0)) ?? 0) + 1);
+					run.set(edgeKey(a0, b0), a0 < b0 ? 1 : -1);
+				}
 			}
 		}
 		const len = Math.hypot(n[0], n[1], n[2]) || 1;
@@ -108,6 +117,7 @@ export function meshFacts(tris, partition, info = {}) {
 			}
 			e.faces.push(f);
 		}
+		runs.push(new Map(own.map((k) => [k, /** @type {number} */ (run.get(k))])));
 		faces.push({ area, normal: n.map((v) => v / len), centre: c.map((v) => v / (area || 1)), edges: own, slot: info.slotOf ? info.slotOf(tris[partition[f][0]]) : 0 });
 	}
 	const area = faces.reduce((s, f) => s + f.area, 0);
@@ -160,6 +170,9 @@ export function meshFacts(tris, partition, info = {}) {
 	const big = tris.length > FACTS_MAX_TRIANGLES;
 	if (big) summary.note = 'over ' + FACTS_MAX_TRIANGLES + ' triangles: loops, borders, sharp edges and symmetry are not worked out';
 	else Object.assign(summary, topology(pos, faces, edges, min, max, info.keep));
+
+	const faults = badFaces(faces, edges, runs, size);
+	if (faults) summary.faults = faults;
 
 	summary.say = sayFacts(summary);
 	return narrowAnswer(faces, { summary, items: false });
@@ -387,6 +400,54 @@ function byAxis(list) {
 	return parts.join(', ');
 }
 
+/**
+ * fw-mesh-tools (DESIGN 8.3 step 1): the faces that are wrong, by index, so the next call can select them:
+ * flipped (wound against their neighbours: in each piece the smaller side of the winding, as recalc_normals would
+ * turn them), zero-area (degenerate), non-manifold (on an edge that has more than two faces). Each fault lists its
+ * count and the first FAULTS_LISTED indices; null when the mesh has none.
+ * @param {{area: number}[]} faces @param {Map<string, {faces: number[]}>} edges @param {Map<string, number>[]} runs
+ * @param {number[]} size @returns {any}
+ */
+function badFaces(faces, edges, runs, size) {
+	const scale = Math.max(size[0], size[1], size[2], 1e-3);
+	const zeroArea = [];
+	for (let f = 0; f < faces.length; f++) if (faces[f].area <= 1e-9 * scale * scale) zeroArea.push(f);
+	/** @type {Set<number>} */
+	const nm = new Set();
+	for (const e of edges.values()) if (e.faces.length > 2) for (const f of e.faces) nm.add(f);
+	// winding: walk each piece across its two-face edges; a neighbour that runs the shared edge the SAME way is
+	// wound against this face
+	const side = new Int8Array(faces.length);
+	const flipped = [];
+	for (let start = 0; start < faces.length; start++) {
+		if (side[start]) continue;
+		side[start] = 1;
+		const piece = [start];
+		for (let i = 0; i < piece.length; i++) {
+			const f = piece[i];
+			for (const [k, dir] of runs[f]) {
+				const e = edges.get(k);
+				if (!e || e.faces.length !== 2) continue;
+				const g = e.faces[0] === f ? e.faces[1] : e.faces[0];
+				if (side[g] || g === f) continue;
+				side[g] = runs[g].get(k) === dir ? -side[f] : side[f];
+				piece.push(g);
+			}
+		}
+		const minus = piece.filter((f) => side[f] < 0);
+		const fewer = minus.length * 2 <= piece.length ? minus : piece.filter((f) => side[f] > 0);
+		flipped.push(...fewer);
+	}
+	flipped.sort((a, b) => a - b);
+	const list = (/** @type {number[]} */ a) => ({ count: a.length, faces: a.slice(0, FAULTS_LISTED) });
+	const out = {
+		...(flipped.length ? { flipped: list(flipped) } : {}),
+		...(zeroArea.length ? { zeroArea: list(zeroArea) } : {}),
+		...(nm.size ? { nonManifold: list([...nm].sort((a, b) => a - b)) } : {})
+	};
+	return Object.keys(out).length ? out : null;
+}
+
 /** @param {any} s the summary */
 function sayFacts(s) {
 	const c = s.counts;
@@ -398,6 +459,11 @@ function sayFacts(s) {
 		if (s.loose.vertices) parts.push(s.loose.vertices + ' loose vertices on a neighbouring face\'s edge (that face was not cut)');
 		parts.push(s.sharp.edges + ' sharp edges');
 		if (s.symmetric.length) parts.push('symmetric across ' + s.symmetric.join(', '));
+	}
+	if (s.faults) {
+		const f = s.faults;
+		const say = (/** @type {any} */ x, /** @type {string} */ what) => (x ? x.count + ' ' + what + ' (faces ' + x.faces.join(', ') + (x.count > x.faces.length ? ' …' : '') + ')' : '');
+		parts.push('BAD FACES: ' + [say(f.flipped, 'flipped'), say(f.zeroArea, 'zero-area'), say(f.nonManifold, 'non-manifold')].filter(Boolean).join(', '));
 	}
 	if (s.shading) parts.push(s.shading + ' shaded');
 	parts.push(s.made.startsWith('primitive') ? 'still a ' + s.made.split(' ')[1] + ' primitive' : 'hand-edited');

@@ -41,7 +41,8 @@ import { shapePose, checkShapes, SHAPES_MAX, SHAPE_ACTIONS } from './shapeBatchC
 import { applyShadowFlags } from './shadowFlags.js';
 import { meshOffsetLocal, orientationOf } from './orientTransform.js';
 import { frameFromNormal } from '../gizmo/gizmoFrames.js';
-import { catmullClark, subdivisionSize } from './worldToolsCore.js';
+import { catmullClark, subdivisionSize, smoothSubdivideTriangles } from './worldToolsCore.js';
+import { MAX_SNAPSHOT } from '../meshBudget';
 import {
 	bindSlot,
 	bindPart,
@@ -986,6 +987,15 @@ function runOp(fe, uuid, object, mode, op, picked, tris, topo) {
 		if (name === 'inset' && op.distance !== undefined) {
 			if (typeof op.distance !== 'number' || !Number.isFinite(op.distance) || op.distance <= 0) return 'inset: distance is metres > 0 (or amount, a fraction 0-1)';
 			amount = insetFraction(tris, triIndices, op.distance);
+		}
+		// fw-mesh-tools (DESIGN 8.3): smooth subdivision's size is known before it runs; refuse with the numbers rather
+		// than spend seconds on a result too large to sync
+		if (name === 'subdivide_smooth') {
+			const levels = Math.max(1, Math.min(Math.round(Number(op.levels ?? 1)) || 1, 3));
+			const after = smoothSubdivideTriangles(tris.length, picked.map((f) => f.tris.length), levels);
+			const cap = Math.floor(MAX_SNAPSHOT / 9);
+			if (after > cap)
+				return 'subdivide_smooth: ' + levels + ' level' + (levels > 1 ? 's' : '') + ' on ' + picked.length + (picked.length === 1 ? ' face' : ' faces') + ' would make about ' + after + ' triangles; an edit syncs at most ' + cap + ' — pick fewer faces or fewer levels';
 		}
 		const r = fe.faceOpOnObject(uuid, name, triIndices, {
 			amount,

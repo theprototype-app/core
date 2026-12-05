@@ -25,9 +25,10 @@ import { get } from 'svelte/store';
 import { showToastById, specatorMode } from '../../stores/appStore';
 import { globalCamera, orbitControls, globalRenderer, objectsGroup, TControls, isLocked, selectedObjects, marqueeRect, isVRMode } from '../../stores/sceneStore';
 import { askPerson, askKnown } from './personAsk.js';
-import { SHOW_PANELS, SHOW_KINDS, SHOW_PER_MINUTE, CAMERA_GAP_MS, FLY_MS, KIND_WORDS, panelOf, deniedPanel, frameBox, isVec3, findRange, MORE_KIND } from './showCore.js';
+import { SHOW_PANELS, SHOW_KINDS, KIND_WORDS, panelOf, deniedPanel, frameBox, isVec3, findRange, MORE_KIND, PACES, PACE_ORDER, CAMERA_SPEEDS, createPaceBucket, isFreeShow, lowerPaceAnswer, readPace, readCameraSpeed, stepsProblem, paceFields } from './showCore.js';
 import { targetOf } from './panelsCore.js';
 import { createRateLimit, resolveRef, isTextName, extOf } from './filesCore.js';
+import * as SS from '../safeStorage';
 import { isDirty } from '../codeTabs';
 // 107b P1: play_mode / press_game ride this lazy chunk (no build file of their own)
 export { playModeTool, pressGameTool, playToolResetForTest, playToolDebug } from './playTool.js';
@@ -45,10 +46,61 @@ export { guideMarksDebug, setControlResolver };
 
 /** this page's answers: 'session' (This time) | 'no' — 107: kept in showGrants so Settings lists them with Revoke */
 const answers = sessionAnswers;
-const calls = createRateLimit(SHOW_PER_MINUTE);
 const prefsPace = createRateLimit(PREFS_PER_MINUTE);
 let lastCameraAt = 0;
-/** what `back` undoes, newest last @type {{label: string, undo: () => Promise<string> | string}[]} */
+
+// ---------------------------------------------------------------- 113-show-pace: the pace
+// ONE token bucket per tab, shared by every agent in it (it was a 6-a-minute window): the person's Settings ▸ AI ▸ Pace
+// preset (PACES, read on every call). An agent may only LOWER its own pace (show {action: "pace"}): then a bucket of its
+// own at that pace is spent too. Free actions (showCore.isFreeShow) spend nothing.
+const storage = () => ({ getItem: SS.getItem });
+const personPace = () => readPace(storage());
+/** the buckets' clock: e2e freezes it (showToolClockForTest) so a slow page's own call time is not counted as a refill */
+let clockAt = /** @type {number | null} */ (null);
+const clock = () => clockAt ?? Date.now();
+const calls = createPaceBucket(personPace, clock);
+/** an agent's own lower pace, by its name, for this page @type {Map<string, string>} */
+const ownPace = new Map();
+/** @type {Map<string, ReturnType<typeof createPaceBucket>>} */
+const ownBuckets = new Map();
+/** the pace this agent runs at now: the person's, or its own when that is lower @param {string} by */
+export function paceOf(by) {
+	const p = personPace();
+	const own = ownPace.get(by);
+	return own && PACE_ORDER.indexOf(/** @type {any} */ (own)) < PACE_ORDER.indexOf(p) ? own : p;
+}
+/** @param {string} by */
+function bucketsOf(by) {
+	if (paceOf(by) === personPace()) return [calls];
+	let b = ownBuckets.get(by);
+	if (!b) ownBuckets.set(by, (b = createPaceBucket(() => paceOf(by), clock)));
+	return [calls, b];
+}
+/** row 3: what every show answer carries @param {string} by */
+export function paceNow(by) {
+	const st = bucketsOf(by).map((b) => b.status());
+	return { remaining: Math.min(...st.map((x) => x.remaining)), retryAfterMs: Math.max(...st.map((x) => x.retryAfterMs)), pace: paceOf(by) };
+}
+/** the refusal when the bucket is empty, or null @param {string} by @param {string} [what] */
+function pacedFail(by, what = 'show') {
+	const ms = paceNow(by).retryAfterMs;
+	if (!ms) return null;
+	const p = PACES[/** @type {'normal'} */ (paceOf(by))];
+	const rate = p.burst > 1 ? p.burst + ' back to back, then one every ' + p.refillMs / 1000 + ' s' : 'one every ' + p.refillMs / 1000 + ' s';
+	return fail(what + ' is paced (' + paceOf(by) + ': ' + rate + '; the person sets it in Settings ▸ AI): wait ' + Math.ceil(ms / 1000) + ' s', { retryAfter: Math.ceil(ms / 1000), retryAfterMs: ms, paced: true });
+}
+/** @param {string} by */
+const spend = (by) => bucketsOf(by).forEach((b) => b.take());
+/** one camera move per this long, at this agent's pace @param {string} by */
+const cameraGap = (by) => PACES[/** @type {'normal'} */ (paceOf(by))].cameraGapMs;
+/** the flight time of a camera move: Settings ▸ AI ▸ Camera moves (flyTo's motionMs still cuts under reduced motion) */
+export const flyMs = () => CAMERA_SPEEDS[readCameraSpeed(storage())];
+
+/** who is acting now (113 row 8: each Back step is that agent's own) */
+let acting = 'The assistant';
+/** 113 row 4: a batch collects its steps' Back and lines into ONE @type {{undos: {label: string, undo: () => Promise<string> | string}[], lines: string[]} | null} */
+let batch = null;
+/** what `back` undoes, newest last @type {{label: string, undo: () => Promise<string> | string, by: string}[]} */
 let stack = [];
 const STACK_MAX = 10;
 const debug = { done: 0, back: 0, refused: 0, last: /** @type {any} */ (null) };
@@ -119,17 +171,25 @@ export function busyReason() {
 
 /** the line the person sees, with Back @param {string} text */
 function line(text) {
-	showToastById('show-line', text + '.', [{ label: 'Back', action: () => void back() }]);
+	if (batch) return void batch.lines.push(text);
+	// 113 row 8: the line names the agent (its text starts with it) and its Back undoes THAT agent's newest step
+	const who = acting;
+	showToastById('show-line', text + '.', [{ label: 'Back', action: () => void back(who) }]);
 }
 
 /** @param {string} label @param {() => Promise<string> | string} undo */
 function push(label, undo) {
-	stack = [...stack, { label, undo }].slice(-STACK_MAX);
+	if (batch) return void batch.undos.push({ label, undo });
+	stack = [...stack, { label, undo, by: acting }].slice(-STACK_MAX);
 }
 
-async function back() {
-	const top = stack.pop();
-	if (!top) return null;
+/** undo the newest step of this agent (113: never another agent's) @param {string} [by] */
+async function back(by) {
+	let i = stack.length - 1;
+	while (i >= 0 && by !== undefined && stack[i].by !== by) i--;
+	if (i < 0) return null;
+	const top = stack[i];
+	stack = [...stack.slice(0, i), ...stack.slice(i + 1)];
 	debug.back++;
 	const said = await top.undo();
 	showToastById('show-line', 'Back: ' + (said || top.label) + '.', []);
@@ -174,6 +234,19 @@ async function panelState(id) {
 	await P.waitFrames(2);
 	const r = await P.readPanel(id);
 	return r ? { where: r.where, visible: r.visible, front: r.front, ...(r.panes ? { panes: r.panes } : {}) } : {};
+}
+
+/** is this a phone (the bottom-sheet shell) */
+async function onPhone() {
+	const { phoneShell } = await import('../ui/phoneShell.js');
+	return !!get(phoneShell);
+}
+/** the person has a text field focused outside their assistant chat (113 row 7: their keyboard is up) */
+function editingElsewhere() {
+	if (typeof document === 'undefined') return false;
+	const el = /** @type {any} */ (document.activeElement);
+	if (!el || el.closest?.('#chat-window')) return false;
+	return !!(el.isContentEditable || el.tagName === 'TEXTAREA' || (el.tagName === 'INPUT' && /^(text|search|email|url|number|password|)$/i.test(el.type ?? '')));
 }
 
 /** why a panel that is open is still not visible, for the note @param {any} st */
@@ -372,6 +445,16 @@ async function panelAction(args, by) {
 		if ('error' in r) return fail(r.error, { opened: !was, panel: label });
 		st = await panelState(id);
 	}
+	// 113 row 7 (owner, on a phone): "open" brings the panel to the front, as focus does (a phone folds an open panel away),
+	// except while the person types in another panel: then it stays behind and the answer says so
+	let behind = '';
+	if (!st.visible && (state === 'open' || state === 'focus') && (await onPhone())) {
+		if (editingElsewhere()) behind = 'The person is typing in another panel: ' + label + ' opened behind it (not brought to the front). Call focus when they are done.';
+		else {
+			await P.bringForward(p);
+			st = await panelState(id);
+		}
+	}
 	const changed = !was || !before?.front || before?.where !== st.where || !!exitedFocus;
 	if (changed)
 		push((was ? 'brought ' + label + ' forward' : 'opened ' + label), async () => {
@@ -382,7 +465,7 @@ async function panelAction(args, by) {
 	if (changed) line(by + (was ? ' brought ' + label + ' forward' : ' opened ' + label));
 	const why = st.visible ? '' : hiddenWhy(st);
 	const ro = readOnlyNote(id);
-	const notes = [ro.note, why, exitedFocus ? 'Focus mode was hiding it: the person\'s layout is back (back re-enters focus mode).' : '', inVR() ? 'The person is in a headset: panels show when they take it off.' : ''].filter(Boolean);
+	const notes = [ro.note, behind || why, exitedFocus ? 'Focus mode was hiding it: the person\'s layout is back (back re-enters focus mode).' : '', inVR() ? 'The person is in a headset: panels show when they take it off.' : ''].filter(Boolean);
 	return {
 		panel: label,
 		...sameAs,
@@ -481,8 +564,8 @@ async function cameraAction(args, by) {
 	if (get(isLocked) === true) return fail('the person is playing (Play mode): their camera belongs to the game. Ask them to press Esc first.', { refused: true });
 	if (get(specatorMode)) return fail('the person is watching someone else\'s view: ask them to press Exit first.', { refused: true });
 	// 104-int (104-world x 104-show): a recording, Film on the phone or a sequence shot owns the view; moving it would cut the take
-	const wait = CAMERA_GAP_MS - (Date.now() - lastCameraAt);
-	if (wait > 0) return fail('one camera move at a time: wait ' + Math.ceil(wait / 1000) + ' s', { retryAfter: Math.ceil(wait / 1000) });
+	const wait = cameraGap(by) - (Date.now() - lastCameraAt);
+	if (wait > 0 && lastCameraAt) return fail('one camera move at a time: wait ' + Math.ceil(wait / 1000) + ' s', { retryAfter: Math.ceil(wait / 1000), retryAfterMs: wait });
 	const through = await busyCamera();
 	if (through) return fail(through, { refused: true, busy: true });
 	const { cameraPreview, startCameraPreview, stopCameraPreview } = await import('../cameraPreview');
@@ -531,7 +614,7 @@ async function cameraAction(args, by) {
 	if (viewed) goal = viewed.goal;
 	if (!goal) return fail('camera: nothing to look at');
 	const { flyTo, applySelectionSet } = await import('../objectActions');
-	flyTo(goal.position, goal.target, FLY_MS);
+	flyTo(goal.position, goal.target, flyMs());
 	// a saved view brings its lens (recallBookmark's rule); Back puts the old one back
 	const unlens = viewed?.lens ? await V.applyLens(viewed.lens) : null;
 	lastCameraAt = Date.now();
@@ -542,7 +625,7 @@ async function cameraAction(args, by) {
 		unlens?.();
 		if (select) applySelectionSet(prevSel, false);
 		if (preview?.uuid) startCameraPreview(preview.uuid);
-		else flyTo(before.position, before.target, FLY_MS);
+		else flyTo(before.position, before.target, flyMs());
 		return 'moved the view back';
 	});
 	line(by + (viewed ? ' ' + viewed.said : uuids.length ? ' showed you ' + (uuids.length === 1 ? nameOf(uuids[0]) : uuids.length + ' objects') : ' moved your view') + (select ? ' and selected ' + (uuids.length === 1 ? 'it' : 'them') : ''));
@@ -654,14 +737,32 @@ async function codeAction(args, by) {
  * @param {any} args @param {{by?: string, owner?: string}} [ctx] `owner`: the call's own identity (questions it may read)
  */
 export async function showTool(args, ctx = {}) {
-	const a = args && typeof args === 'object' ? args : {};
-	const raw = String(a.action ?? '');
 	const by = String(ctx.by || 'The assistant');
+	acting = by;
+	// 113 row 3: EVERY answer carries the pace (remaining, retryAfterMs, pace), refusals and questions too
+	return paceFields(await showToolInner(args && typeof args === 'object' ? args : {}, ctx, by), paceNow(by));
+}
+
+/** @param {any} a @param {{by?: string, owner?: string}} ctx @param {string} by */
+async function showToolInner(a, ctx, by) {
+	const raw = String(a.action ?? '');
+	// 113 row 2: Back undoes THIS agent's own newest step, never another agent's; free (not counted)
 	if (raw === 'back') {
-		if (!stack.length) return { back: false, note: 'nothing to put back: show has not changed anything yet (or it was all put back)' };
-		const said = await back();
-		return { back: true, did: said, left: stack.length };
+		if (!stack.some((s) => s.by === by))
+			return { back: false, note: 'nothing of yours to put back' + (stack.length ? ': the steps there are another agent\'s (the person or that agent puts them back)' : ': show has not changed anything yet (or it was all put back)') };
+		const said = await back(by);
+		return { back: true, did: said, left: stack.filter((s) => s.by === by).length };
 	}
+	// 113 row 10: an agent LOWERS its own pace (Free); raising is the person's (Settings ▸ AI ▸ Pace; Tour mode later)
+	if (raw === 'pace') {
+		const r = lowerPaceAnswer(personPace(), a.pace);
+		if (r.error !== undefined) return fail(r.error, { refused: true, personPace: personPace() });
+		if (r.pace === personPace()) ownPace.delete(by);
+		else ownPace.set(by, r.pace);
+		ownBuckets.delete(by);
+		return { pace: r.pace, personPace: personPace(), note: r.pace === personPace() ? 'You run at the person\'s pace.' : 'You run slower than the person\'s pace now; pace ' + personPace() + ' goes back to theirs.' };
+	}
+	if (raw === 'steps') return stepsAction(a, ctx, by);
 	// 107-panels: the panel list only reads — no question, no pacing
 	if (raw === 'panels') {
 		const { readPanels } = await import('./panels.js');
@@ -691,7 +792,7 @@ export async function showTool(args, ctx = {}) {
 	// 110: this device's own preferences. Its own kind and its own question (gatePrefsKind), never show's combined one
 	if (raw === 'preference') return preferenceAction(a, { by, owner: ctx.owner, fail, line, push, busy: busyReason, mayRead: allowed(PREFS_KIND, by), gate: gatePrefsKind });
 	// 107-select-files: reveal (Explorer), select (no camera), flow (Flow editor) ride the panel kind's answer (MORE_KIND)
-	if (!['panel', 'camera', 'code', 'layout', 'arrange', 'reveal', 'select', 'flow', 'view', 'preview', 'publish'].includes(raw)) return fail('action: panel, panels, layout, arrange, camera, code, reveal, select, flow, view, preview, publish, preference, guide_marks, clear_guide_marks or back');
+	if (!['panel', 'camera', 'code', 'layout', 'arrange', 'reveal', 'select', 'flow', 'view', 'preview', 'publish'].includes(raw)) return fail('action: panel, panels, layout, arrange, camera, code, reveal, select, flow, view, preview, publish, preference, guide_marks, clear_guide_marks, steps, pace or back');
 	// rule 2 first: a denied or unknown panel is refused without asking and without spending the minute's calls
 	if (raw === 'panel') {
 		const asked = String(a.name ?? a.panel ?? '');
@@ -709,17 +810,28 @@ export async function showTool(args, ctx = {}) {
 	if (busy) return fail(busy + ': show waits until they stop (try again in a moment)', { busy: true, retryAfter: 3 });
 	// the camera's own pacing first (it is synchronous): the checks below await
 	if (raw === 'camera' && answers.get(answerKey(action, by)) !== 'no') {
-		const gap = CAMERA_GAP_MS - (Date.now() - lastCameraAt);
-		if (gap > 0 && lastCameraAt) return fail('one camera move at a time: wait ' + Math.ceil(gap / 1000) + ' s', { retryAfter: Math.ceil(gap / 1000) });
+		const gap = cameraGap(by) - (Date.now() - lastCameraAt);
+		if (gap > 0 && lastCameraAt) return fail('one camera move at a time: wait ' + Math.ceil(gap / 1000) + ' s', { retryAfter: Math.ceil(gap / 1000), retryAfterMs: gap });
 	}
 	// 104-int: refused before the person is asked, so nobody says Always to a move that cannot happen now
 	const filming = action === 'camera' ? await busyCamera() : '';
 	if (filming) return fail(filming, { refused: true, busy: true });
 	if (answers.get(answerKey(action, by)) === 'no') return fail('the person said no to letting you ' + KIND_WORDS[action] + ' in this session: describe where to look instead', { refused: true, denied: true });
-	const wait = calls.check();
-	if (wait) return fail('show is paced (6 a minute): wait ' + wait + ' s', { retryAfter: wait });
+	// 113 row 2: close, collapse (and reads) add or move nothing: never counted
+	const free = isFreeShow(a);
+	const paced = free ? null : pacedFail(by);
+	if (paced) return paced;
 	const run = async () => {
-		calls.note();
+		if (!free) spend(by);
+		return dispatch(raw, a, by, ctx);
+	};
+	if (allowed(action, by)) return run();
+	return askKinds(action, a, by, ctx, run);
+}
+
+/** one show action, already allowed and paced @param {string} raw @param {any} a @param {string} by @param {{owner?: string}} ctx */
+async function dispatch(raw, a, by, ctx) {
+	{
 		debug.done++;
 		debug.last = { action: raw, at: Date.now() };
 		if (raw === 'layout') return layoutAction(a, by, ctx.owner);
@@ -736,8 +848,11 @@ export async function showTool(args, ctx = {}) {
 		const isOpenId = async (/** @type {string} */ id) => !!(await P.readPanel(id))?.open;
 		const more = await import('./showMore.js');
 		return more.showMore(raw, a, { by, fail, line, push, openPanel: openPanelId, isOpen: isOpenId, inVR, nameOf });
-	};
-	if (allowed(action, by)) return run();
+	}
+}
+
+/** rule 3: the first-use question, then `run` @param {string} action @param {any} a @param {string} by @param {{owner?: string}} ctx @param {() => Promise<any>} run */
+function askKinds(action, a, by, ctx, run) {
 	// rule 3: the first time, the person says whether (Always / This time / No). 107 (owner report): ONE question for
 	// every kind not answered yet — it names each kind it grants and never a refused surface; "Only this" keeps the
 	// narrow answer. Lifetimes as before: Always on this device, This time for this page. Only the person's buttons answer.
@@ -769,6 +884,84 @@ export async function showTool(args, ctx = {}) {
 		if (r?.cancelled) for (const k of kinds) answers.set(answerKey(k, by), 'no'); // No to the question = no to every kind it named
 		return r;
 	});
+}
+
+// ---------------------------------------------------------------- 113 row 4: steps, one action and one Back
+/** the kind a step asks under @param {any} s */
+const kindOfStep = (s) => {
+	const r = String(s?.action ?? '');
+	return r === 'view' ? 'camera' : r === 'layout' ? 'panel' : MORE_KIND[r] ?? r;
+};
+const STEP_ACTIONS = ['panel', 'camera', 'code', 'layout', 'reveal', 'select', 'flow', 'view', 'preview'];
+
+/**
+ * Several show actions in ONE call: one action of the pace (none when every step is free), ONE Back, all or nothing
+ * (Arrange's rule: a step that fails puts the ones before it back). Every device: each step takes its own phone path.
+ * @param {any} a @param {{owner?: string}} ctx @param {string} by
+ */
+async function stepsAction(a, ctx, by) {
+	const problem = stepsProblem(a.steps);
+	if (problem) return fail(problem + '. Nothing changed.', { refused: true });
+	/** @type {any[]} */
+	const steps = a.steps;
+	const bad = steps.findIndex((s) => !STEP_ACTIONS.includes(String(s.action ?? '')));
+	if (bad >= 0) return fail('step ' + (bad + 1) + ': action ' + STEP_ACTIONS.join(', ') + '. Nothing changed.', { step: bad + 1 });
+	const kinds = [...new Set(steps.map(kindOfStep))];
+	const no = kinds.find((k) => answers.get(answerKey(k, by)) === 'no');
+	if (no) return fail('the person said no to letting you ' + KIND_WORDS[no] + ' in this session: describe where to look instead', { refused: true, denied: true });
+	const busy = busyReason();
+	if (busy) return fail(busy + ': show waits until they stop (try again in a moment)', { busy: true, retryAfter: 3 });
+	if (kinds.some((k) => k === 'panel' || k === 'code')) {
+		const notNow = await panelsNotNow();
+		if (notNow) return fail(notNow.error, notNow.extra);
+	}
+	if (kinds.includes('camera')) {
+		if (inVR()) return fail('the person is in a VR headset: show does not move a headset\'s view (no camera step in a batch there)', { refused: true, vr: true });
+		const gap = cameraGap(by) - (Date.now() - lastCameraAt);
+		if (gap > 0 && lastCameraAt) return fail('one camera move at a time: wait ' + Math.ceil(gap / 1000) + ' s', { retryAfter: Math.ceil(gap / 1000), retryAfterMs: gap });
+		const filming = await busyCamera();
+		if (filming) return fail(filming, { refused: true, busy: true });
+	}
+	const free = isFreeShow(a);
+	const paced = free ? null : pacedFail(by);
+	if (paced) return paced;
+	const runAll = async () => {
+		const left = kinds.filter((k) => !allowed(k, by));
+		if (left.length) return fail('the person allowed only part of this batch: ' + left.map((k) => KIND_WORDS[k]).join(' and ') + ' was not. Nothing changed.', { refused: true });
+		if (!free) spend(by);
+		batch = { undos: [], lines: [] };
+		/** @type {any[]} */
+		const did = [];
+		let got = batch;
+		try {
+			for (let i = 0; i < steps.length; i++) {
+				const r = await dispatch(String(steps[i].action), steps[i], by, ctx);
+				if (r && typeof r === 'object' && 'error' in r) {
+					got = batch;
+					batch = null;
+					for (const u of [...got.undos].reverse()) await u.undo();
+					return fail('step ' + (i + 1) + ' (' + steps[i].action + '): ' + r.error + '. Nothing changed (the steps before it were put back).', { step: i + 1, putBack: got.undos.length > 0 });
+				}
+				did.push(r);
+			}
+			got = batch;
+		} finally {
+			batch = null;
+		}
+		const undos = got.undos;
+		if (undos.length)
+			push(undos.map((u) => u.label).join(', '), async () => {
+				const said = [];
+				for (const u of [...undos].reverse()) said.push(await u.undo());
+				return said.filter(Boolean).join(', ') || 'put back ' + undos.length + ' steps';
+			});
+		const words = got.lines.map((t) => (t.startsWith(by + ' ') ? t.slice(by.length + 1) : t));
+		if (words.length) line(by + ' ' + words.join(', then '));
+		return { steps: did, done: did.length, back: undos.length ? 'one Back puts every step back' : 'nothing to put back' };
+	};
+	const missing = kinds.filter((k) => !allowed(k, by));
+	if (!missing.length) return runAll();
+	return askKinds(missing[0], a, by, ctx, runAll);
 }
 
 // ---------------------------------------------------------------- 108 U1b: guide marks
@@ -848,10 +1041,10 @@ export async function gateShowKind(kind, args, by, run, owner) {
 	if (filming) return fail(filming, { refused: true, busy: true });
 	if (kind === 'camera' && inVR()) return fail('the person is in a VR headset: their view is not moved there', { refused: true });
 	if (answers.get(answerKey(kind, who)) === 'no') return fail('the person said no to letting you ' + KIND_WORDS[kind] + ' in this session: describe where to look instead', { refused: true, denied: true });
-	const wait = calls.check();
-	if (wait) return fail('show is paced (6 a minute): wait ' + wait + ' s', { retryAfter: wait });
+	const paced = pacedFail(who);
+	if (paced) return paced;
 	const go = async () => {
-		calls.note();
+		spend(who);
 		debug.done++;
 		return run();
 	};
@@ -977,9 +1170,18 @@ export function showToolResetForTest() {
 	markCalls.reset();
 	answers.clear();
 	calls.reset();
+	ownPace.clear();
+	ownBuckets.clear();
 	prefsPace.reset();
 	lastCameraAt = 0;
 	stack = [];
+	batch = null;
+	clockAt = null;
+}
+
+/** e2e: freeze the pace buckets' clock at this time (ms), or null for the real clock @param {number | null} at */
+export function showToolClockForTest(at) {
+	clockAt = at;
 }
 
 /** e2e: the marks' pacing only (the answers stay) */
@@ -989,5 +1191,5 @@ export function marksPaceResetForTest() {
 
 /** the suites' view */
 export function showToolDebug() {
-	return { ...debug, stack: stack.map((s) => s.label), answers: Object.fromEntries(answers) };
+	return { ...debug, stack: stack.map((s) => s.label), stackBy: stack.map((s) => s.by), answers: Object.fromEntries(answers), pace: paceNow(acting) };
 }

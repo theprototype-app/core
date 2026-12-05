@@ -372,6 +372,11 @@ h.run(async () => {
 			const v = g.getObjectByProperty('uuid', box).getWorldPosition(cam.position.clone()).project(cam);
 			return [v.x, v.y];
 		}, ids);
+		// 80a K3: an object a peer has selected is HELD by it, and an edit from anyone else is refused
+		// and healed back. A still has the camera selected from section 9's set-up, so it lets go first: the
+		// shared lens is shared between peers that do not hold the camera.
+		await page.evaluate(() => window.__tp.test.v1.objectActions.deselectObject());
+		await new Promise((r) => setTimeout(r, 500));
 		await B.page.evaluate(({ cam, pt }) => window.__stores.focusPick.focusAt(cam, pt[0], pt[1]), { cam: ids.cam, pt });
 	}
 	await h.eventually(() => specOf(page, ids.cam), (v) => v.focusTarget === ids.box, '9.5 a tap-to-focus on B moves the focus on A too (one shared lens)', 15000);

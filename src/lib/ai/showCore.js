@@ -224,3 +224,29 @@ export function findRange(text, find, fromLine = 1) {
 	const toC = inside.length === 1 ? fromC + needle.length : inside[inside.length - 1].length;
 	return { from: [fromL, fromC], to: [toL, toC] };
 }
+
+// ---------------------------------------------------------------- 114 (114-allow-all): "allow everything", master Q1's words verbatim
+
+/** @param {string[]} items */
+const listed = (items) => items.join(', ');
+
+/** Q1's words, ONE table: the question, its buttons, the Settings ▸ Privacy row */
+export const ALLOW_ALL_WORDS = Object.freeze({
+	/** @param {string} app the agent's name @param {string[]} groups the groups of the ask-once rows */
+	question: (app, groups) =>
+		'Let ' + app + ' change your preferences without asking each time? It covers: ' + listed(groups) +
+		', and opening your panels, moving your view and opening code. It never covers sign-in, account, privacy, payment, publishing or sharing; anything that needs your press still waits for you.',
+	buttons: Object.freeze({ session: 'This session', always: 'Always', no: 'No' }),
+	/** @param {string} app */
+	settingsRow: (app) => app + ': preferences and screen without asking',
+	/** what This session and Always last, as the Settings row says it */
+	settingsSession: 'Until that app disconnects or this page reloads.',
+	settingsAlways: 'For this app on this device, until you revoke it. Every change still leaves its line with Undo.'
+});
+
+/**
+ * Q1's two open points, as PROPOSED (pending the owner's answers, relayed by claude:2):
+ * laterRowsAskOnce — Always does not cover a row added in a later release: a new row asks once.
+ * overridesEarlierNo — the grant overturns an earlier No for one kind (the question lists everything it covers).
+ */
+export const ALLOW_ALL_OPEN = Object.freeze({ laterRowsAskOnce: true, overridesEarlierNo: true });

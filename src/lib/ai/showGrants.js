@@ -12,6 +12,8 @@ import { writable } from 'svelte/store';
 import { safeStorage } from '../safeStorage';
 import { grantsList } from './uiStateCore.js';
 import { LOOK_GRANT_KINDS } from '../agent/confirmCore.js';
+// 114: the Settings ▸ Privacy row of the `all` grant says Q1's words (one table, showCore)
+export { ALLOW_ALL_WORDS } from './showCore.js';
 
 /** show's first-use kinds (showCore.SHOW_KINDS; a unit test keeps them in step, this leaf imports neither), then 107b H1's
  * `undo` (undo_last {press}: the person's own Undo / Redo, asked on its own question, never folded into show's), then

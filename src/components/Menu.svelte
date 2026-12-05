@@ -4,6 +4,7 @@
 	import MeshGenWindow from './menu/MeshGenWindow.svelte';
 	import MeshJobsCard from './menu/MeshJobsCard.svelte';
 	import Toasts from './menu/Toasts.svelte';
+	import AllowAllCard from './menu/AllowAllCard.svelte';
 	import SessionPrompts from './menu/SessionPrompts.svelte';
 	import FramingGuide from './menu/FramingGuide.svelte';
 	import CameraPipWindow from './menu/CameraPipWindow.svelte';
@@ -157,6 +158,8 @@
 <!-- 41b H1: on a phone the content panels are dock tabs; the frame they sit in (+ the posture memory) -->
 <PhoneDockHost />
 <Toasts />
+<!-- 114: the "allow everything" question, a card of its own (never hidden with the toasts) -->
+<AllowAllCard />
 <SessionPrompts />
 <!-- 16-P5: letterbox bars while previewing a camera at a fixed aspect -->
 <FramingGuide />

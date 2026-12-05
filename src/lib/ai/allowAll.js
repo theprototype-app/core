@@ -14,8 +14,8 @@
 // THE WORDS ARE MASTER Q1, VERBATIM (roadmap 114, QUESTIONS for the owner): one table, ALLOW_ALL_WORDS. Nothing merges
 // before claude:2 relays the owner's OK on these words and his answers to Q1's two open points (ALLOW_ALL_OPEN).
 
-import { writable } from 'svelte/store';
 import { safeStorage } from '../safeStorage';
+import { allowAllCard } from '../../stores/appStore.js';
 import { PREFS } from './prefsCore.js';
 
 /** the grant kind (showGrants.GRANT_KINDS lists it) */
@@ -43,31 +43,11 @@ export function setAllowAllFlag(on) {
 	} catch {}
 }
 
-// ---------------------------------------------------------------- the words (master Q1, verbatim)
+// ---------------------------------------------------------------- the words (master Q1, verbatim): showCore.ALLOW_ALL_WORDS
+// (they live in showCore, the module of show's words, so Settings ▸ Privacy reads them through showGrants' chunk)
 
-/** @param {string[]} items */
-const listed = (items) => items.join(', ');
-
-/** Q1's words, ONE table: the question, its buttons, the Settings ▸ Privacy row */
-export const ALLOW_ALL_WORDS = Object.freeze({
-	/** @param {string} app the agent's name @param {string[]} groups the groups of the ask-once rows */
-	question: (app, groups) =>
-		'Let ' + app + ' change your preferences without asking each time? It covers: ' + listed(groups) +
-		', and opening your panels, moving your view and opening code. It never covers sign-in, account, privacy, payment, publishing or sharing; anything that needs your press still waits for you.',
-	buttons: Object.freeze({ session: 'This session', always: 'Always', no: 'No' }),
-	/** @param {string} app */
-	settingsRow: (app) => app + ': preferences and screen without asking',
-	/** what This session and Always last, as the Settings row says it */
-	settingsSession: 'Until that app disconnects or this page reloads.',
-	settingsAlways: 'For this app on this device, until you revoke it. Every change still leaves its line with Undo.'
-});
-
-/**
- * Q1's two open points, as PROPOSED (pending the owner's answers, relayed by claude:2):
- * laterRowsAskOnce — Always does not cover a row added in a later release: a new row asks once.
- * overridesEarlierNo — the grant overturns an earlier No for one kind (the question lists everything it covers).
- */
-export const ALLOW_ALL_OPEN = Object.freeze({ laterRowsAskOnce: true, overridesEarlierNo: true });
+import { ALLOW_ALL_WORDS, ALLOW_ALL_OPEN } from './showCore.js';
+export { ALLOW_ALL_WORDS, ALLOW_ALL_OPEN };
 
 // ---------------------------------------------------------------- what it covers
 
@@ -124,8 +104,8 @@ export function allowAllResetForTest() {
 
 // ---------------------------------------------------------------- the card (not a toast: toasts can be hidden)
 
-/** the open question on the person's screen, or null @type {import('svelte/store').Writable<{id: string, prompt: string, choices: {label: string, press: () => void}[]} | null>} */
-export const allowAllCard = writable(null);
+/** the open question on the person's screen, or null (the store lives in appStore so the card's boot cost is the store only) */
+export { allowAllCard };
 
 /** personAsk's `present`: put the card up; returns what takes it down @param {string} id @param {string} prompt @param {{label: string, action: () => void}[]} choices */
 export function presentAllowAll(id, prompt, choices) {

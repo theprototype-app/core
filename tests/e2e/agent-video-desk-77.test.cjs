@@ -43,6 +43,8 @@ setTimeout(() => {
 	process.exit(2);
 }, CAP_MS).unref();
 /** a promise that gives up after `ms` @param {Promise<any>} p @param {number} ms */
+const bounded = (p, ms) => Promise.race([p, new Promise((r) => setTimeout(r, ms).unref())]);
+const call = (client, name, args = {}) => client.callTool({ name, arguments: args }, undefined, { timeout: 150000 });
 
 h.run(async () => {
 	const browser = await h.launch();

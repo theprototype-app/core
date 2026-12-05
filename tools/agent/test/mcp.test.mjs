@@ -276,6 +276,10 @@ check('screenshot → an MCP image block', shot.content[0].type === 'image' && s
 check('screenshot options forwarded', engines[0].lastShot.view === 'top' && engines[0].lastShot.size === 512);
 const refusedShot = await call('screenshot', { view: 'camera' });
 check('a refused screenshot answers its reason, no picture (diorama2 26)', refusedShot.isError === true && /needs uuid/.test(json(refusedShot).error) && !refusedShot.content.some((c) => c.type === 'image'));
+// 113 row 4: a Library file is watched in the person's tab (the connector): the CLI says so and never waits on the page
+const editWaitsBefore = engines[0].calls.length;
+const fileWait = await call('wait_for_edit', { path: 'Notes/agent-chat.md' });
+check('113: wait_for_edit {path} on the CLI says a Library file is watched in the person\'s tab', fileWait.isError === true && /person's own tab, through the theprototype connector/.test(json(fileWait).error) && engines[0].calls.length === editWaitsBefore);
 const w = json(await call('wait_for_edit', { timeout_ms: 999999 }));
 check('wait_for_edit clamps its timeout', w.changed === true && w.waited === 120000);
 

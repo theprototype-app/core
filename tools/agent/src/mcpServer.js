@@ -257,6 +257,9 @@ export function createBridgeServer(opts) {
 				return { content };
 			}
 			if (name === 'wait_for_edit' && reserved.includes('wait_for_edit')) {
+				// 113 row 4: a Library file is watched in a person's own tab (files lives there); this page has none of theirs
+				if (typeof a.path === 'string' && a.path.trim())
+					return textResult({ error: 'wait_for_edit path: a Library file is watched in the person\'s own tab, through the theprototype connector, where files works; this agent page has no Library of theirs. Wait for the scene (no path) or for a message (wait_for_message).' }, true);
 				if (!engineReady()) return textResult({ error: 'the agent page is not up yet (' + engine.state + ')' }, true);
 				const ms = Math.max(1000, Math.min(WAIT_EDIT_MAX_MS, Number(a.timeout_ms) || 30000));
 				const r = await engine.waitForEdit(ms);

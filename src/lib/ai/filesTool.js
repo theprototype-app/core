@@ -63,6 +63,9 @@ import {
 	resolveRef,
 	readWindow,
 	spliceLines,
+	appendLines,
+	textVersion,
+	versionConflict,
 	byteLength,
 	createRateLimit,
 	usersOfFile,
@@ -256,6 +259,7 @@ async function readAction(args) {
 	return {
 		path: pathOfItem(item, folders),
 		id: item.id,
+		version: await textVersion(text), // 113: write {ifVersion} with it
 		lines: { from: win.from, to: win.to, total: win.total },
 		text: win.text,
 		...(win.next ? { more: { action: 'read', id: item.id, from: win.next } } : {}),
@@ -332,11 +336,32 @@ async function createAction(args, by) {
 	};
 }
 
-/** @param {any} args @param {string} by */
-async function writeAction(args, by) {
+// 113 row 2: ONE change at a time per file. agent.exec already queues a connector's calls, but the person's Assistant
+// and a handed-over run call files beside it: a write or an append reads the file and writes it back inside its turn,
+// so two at once never both start from the same text.
+/** @type {Map<string, Promise<any>>} */
+const fileTurns = new Map();
+/** @template T @param {string} id @param {() => Promise<T>} fn @returns {Promise<T>} */
+function inTurn(id, fn) {
+	const before = fileTurns.get(id) ?? Promise.resolve();
+	const job = before.then(fn, fn);
+	const after = job.catch(() => {});
+	fileTurns.set(id, after);
+	void after.then(() => {
+		if (fileTurns.get(id) === after) fileTurns.delete(id);
+	});
+	return job;
+}
+
+/** 113 row 4: who made a file's last change through files (wait_for_edit {path} names them); id -> {version, by} */
+/** @type {Map<string, {version: string, by: string}>} */
+const lastBy = new Map();
+
+/** the file a write or an append may change, or why not @param {any} args @param {string} verb */
+function changeableFile(args, verb) {
 	const { folders, items } = visibleRows();
 	const r = resolveRef(args, folders, items);
-	if (r.type === 'folder') return fail('that is a folder: write a file in it, e.g. "' + pathOfFolder(r.id, folders) + '/notes.md" with files {action: "create"}');
+	if (r.type === 'folder') return fail('that is a folder: ' + verb + ' a file in it, e.g. "' + pathOfFolder(r.id, folders) + '/notes.md" with files {action: "create"}');
 	if (r.type !== 'file') return fail(notFound(r, 'file') + ' (to make a new file use files {action: "create"})');
 	const item = r.item;
 	if (!isTextName(item.name)) return fail('"' + item.name + '" is not a text file: files writes text only');
@@ -345,23 +370,21 @@ async function writeAction(args, by) {
 	if (bound) return fail(bound, { refused: true });
 	const tab = dirtyTab(item);
 	if (tab) return fail('the person has unsaved edits to "' + item.name + '" open in the Code tab: ask them to save or discard first', { refused: true });
-	if (typeof args.text !== 'string') return fail('text: the new text (the whole file, or the lines given in lines: [from, to])');
-	const blob = await itemBlob(item.id);
-	const old = blob ? await blob.text() : '';
-	let next = args.text;
-	if (Array.isArray(args.lines)) {
-		const out = spliceLines(old, args.text, /** @type {[number, number]} */ (args.lines));
-		if ('error' in out) return fail(out.error);
-		next = out.text;
-	}
-	if (byteLength(next) > MAX_FILE_BYTES) return fail('the file would be over 256 KB, the most files writes');
-	if (next === old) return { written: false, path: pathOfItem(item, folders), id: item.id, note: 'the text was already that: nothing changed' };
+	return { item, folders };
+}
+
+/** the new text in, one undo line for the person, the writer kept for wait_for_edit
+ * @param {any} item @param {string} old @param {string} next @param {string} by @param {string} verb */
+async function putText(item, old, next, by, verb) {
+	// the writer is known BEFORE the bytes land: a wait_for_edit {path} wakes on the store change and reads it at once
+	const version = await textVersion(next);
+	lastBy.set(item.id, { version, by });
 	await updateItemBytes(item.id, next);
 	writes.note();
 	const at = item.id;
 	offerUndo({
 		id: 'files-write',
-		text: by + ' changed "' + item.name + '"',
+		text: by + ' ' + verb + ' "' + item.name + '"',
 		undo: async () => {
 			const now = itemById(at);
 			if (!now) return false;
@@ -369,7 +392,52 @@ async function writeAction(args, by) {
 			return true;
 		}
 	});
-	return { written: true, path: pathOfItem(item, folders), id: item.id, bytes: byteLength(next), lines: next.split('\n').length };
+	return version;
+}
+
+/** @param {any} args @param {string} by */
+async function writeAction(args, by) {
+	const f = changeableFile(args, 'write');
+	if ('error' in f) return f;
+	const { item, folders } = f;
+	if (typeof args.text !== 'string') return fail('text: the new text (the whole file, or the lines given in lines: [from, to])');
+	return inTurn(item.id, async () => {
+		const blob = await itemBlob(item.id);
+		const old = blob ? await blob.text() : '';
+		const now = await textVersion(old);
+		// 113 row 3: a write from an earlier read of a file that changed since is refused, never a silent overwrite
+		const stale = versionConflict(old, now, args.ifVersion);
+		if (stale) return { written: false, ...stale, path: pathOfItem(item, folders), id: item.id };
+		let next = args.text;
+		if (Array.isArray(args.lines)) {
+			const out = spliceLines(old, args.text, /** @type {[number, number]} */ (args.lines));
+			if ('error' in out) return fail(out.error);
+			next = out.text;
+		}
+		if (byteLength(next) > MAX_FILE_BYTES) return fail('the file would be over 256 KB, the most files writes');
+		if (next === old) return { written: false, path: pathOfItem(item, folders), id: item.id, version: now, note: 'the text was already that: nothing changed' };
+		const version = await putText(item, old, next, by, 'changed');
+		return { written: true, path: pathOfItem(item, folders), id: item.id, version, bytes: byteLength(next), lines: next.split('\n').length };
+	});
+}
+
+/** 113 row 2: text added at the end, read and written in one turn of the file (two at once keep both, in order)
+ * @param {any} args @param {string} by */
+async function appendAction(args, by) {
+	const f = changeableFile(args, 'append to');
+	if ('error' in f) return f;
+	const { item, folders } = f;
+	if (typeof args.text !== 'string' || !args.text) return fail('text: what to add at the end of the file');
+	return inTurn(item.id, async () => {
+		const blob = await itemBlob(item.id);
+		const old = blob ? await blob.text() : '';
+		const stale = versionConflict(old, await textVersion(old), args.ifVersion);
+		if (stale) return { appended: false, ...stale, path: pathOfItem(item, folders), id: item.id };
+		const out = appendLines(old, args.text);
+		if (byteLength(out.text) > MAX_FILE_BYTES) return fail('the file would be over 256 KB, the most files writes');
+		const version = await putText(item, old, out.text, by, 'added to');
+		return { appended: true, path: pathOfItem(item, folders), id: item.id, version, lines: { from: out.from, to: out.to, total: out.to }, bytes: byteLength(out.text) };
+	});
 }
 
 /** 107: the users of a file, in words for the answer (at most 20) @param {any} item */
@@ -833,6 +901,8 @@ export async function filesTool(args, ctx = {}) {
 			return createAction(a, by);
 		case 'write':
 			return writeAction(a, by);
+		case 'append':
+			return appendAction(a, by);
 		case 'rename':
 			return renameAction(a, by);
 		case 'move':
@@ -848,8 +918,58 @@ export async function filesTool(args, ctx = {}) {
 		case 'replace':
 			return replaceAction(a, by);
 		default:
-			return fail('action: one of list, read, find, create, write, save, rename, move, delete, restore, replace');
+			return fail('action: one of list, read, find, create, write, append, save, rename, move, delete, restore, replace');
 	}
+}
+
+/**
+ * 113 row 4 — wait_for_edit {path}: wakes when that Library file changes (the connector's dispatcher calls it). Answers
+ * {changed: true, path, version, by} (by = the agent / assistant that changed it through files, else the person, or the
+ * sharer for a file shared by someone else), {changed: true, gone: true} when it left the Library, or
+ * {changed: false, timedOut: true}. `onStop` receives the call that ends the wait early (a cancelled call).
+ * @param {string} path @param {number} ms @param {(stop: () => void) => void} [onStop]
+ * @returns {Promise<any>}
+ */
+export async function waitForFileEdit(path, ms, onStop) {
+	await loadExplorer();
+	const { folders, items } = visibleRows();
+	const r = resolveRef({ path }, folders, items);
+	if (r.type === 'folder') return fail('wait_for_edit path: that is a folder; give one text file in it (files {action: "list"} shows them)');
+	if (r.type !== 'file') return fail('wait_for_edit path: ' + notFound(r, 'file'));
+	const id = r.item.id;
+	const name = pathOfItem(r.item, folders);
+	const startHash = /** @type {any} */ (r.item).hash;
+	return new Promise((resolve) => {
+		let done = false;
+		/** @type {(() => void) | null} */
+		let off = null;
+		/** @param {any} result */
+		const finish = (result) => {
+			if (done) return;
+			done = true;
+			clearTimeout(timer);
+			off?.();
+			resolve(result);
+		};
+		const timer = setTimeout(() => finish({ changed: false, timedOut: true, path: name }), Math.max(0, ms));
+		onStop?.(() => finish({ changed: false, cancelled: true, path: name }));
+		/** @param {any} item */
+		const changed = async (item) => {
+			const blob = await itemBlob(id).catch(() => null);
+			const version = blob ? await textVersion(await blob.text()) : undefined;
+			const mine = lastBy.get(id);
+			const by = mine && mine.version === version ? mine.by : foreign(item) ? sharedByName(item) || 'the person who shared it' : 'the person';
+			finish({ changed: true, path: pathOfItem(item, get(explorerFolders)), ...(version ? { version } : {}), by });
+		};
+		const unsubscribe = explorerItems.subscribe((list) => {
+			if (done) return;
+			const item = /** @type {any[]} */ (list).find((i) => i.id === id);
+			if (!item) finish({ changed: true, gone: true, path: name, note: 'the file left the Library (deleted, or in the Deleted bin)' });
+			else if (item.hash !== startHash) void changed(item);
+		});
+		if (done) unsubscribe();
+		else off = unsubscribe;
+	});
 }
 
 /** unit / e2e: reset the per-page counters */

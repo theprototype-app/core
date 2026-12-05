@@ -428,5 +428,15 @@ check('catalog.json: 78 adds create_shape {path}, no new connector name', (() =>
 	check('102b: the listing brief says it too', /Unpublish are the person/i.test(CONNECTOR_BRIEF.show ?? ''));
 }
 
+// 113 (agents together): the connector listing carries files append + ifVersion and wait_for_edit {path}, no new name
+{
+	const listed = JSON.parse(fs.readFileSync(new URL('../catalog.json', import.meta.url), 'utf8')).connector.tools;
+	const files = listed.find((/** @type {any} */ t) => t.name === 'files');
+	const wait = listed.find((/** @type {any} */ t) => t.name === 'wait_for_edit');
+	check('113: files lists append and ifVersion, and its listing says what version does', files.inputSchema.properties.action.enum.includes('append') && !!files.inputSchema.properties.ifVersion && /ifVersion\} is refused, with the text now/.test(files.description));
+	check('113: wait_for_edit lists path', /Library file/.test(wait.inputSchema.properties.path?.description ?? ''));
+	check('113: the find detail is in the full text (what_can_you_do), not the listing', !/every node's code, the \.js files/.test(files.description));
+}
+
 console.log('\n' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);

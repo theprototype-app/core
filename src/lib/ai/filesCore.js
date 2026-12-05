@@ -18,7 +18,7 @@ export const WRITES_PER_MINUTE = 20;
 export const MAX_AGENT_FILES = 200;
 export const LIST_PAGE = 100;
 /** what `files` calls a write: everything that changes the Library */
-export const WRITE_ACTIONS = ['create', 'write', 'rename', 'move', 'delete', 'restore', 'save', 'replace']; // 107b F1: save, replace
+export const WRITE_ACTIONS = ['create', 'write', 'append', 'rename', 'move', 'delete', 'restore', 'save', 'replace']; // 107b F1: save, replace; 113: append
 export const READ_ACTIONS = ['list', 'read', 'find']; // 107b F1: find
 
 /** 107b F1 — find in files: the longest query, the hits an answer carries, and the matching switches */
@@ -315,6 +315,52 @@ export function spliceLines(old, text, range) {
 	const end = Math.min(all.length, Math.max(a - 1, b));
 	const next = [...all.slice(0, a - 1), ...String(text ?? '').split('\n'), ...all.slice(end)];
 	return { text: next.join('\n') };
+}
+
+// 113 rows 2 + 3 (owner, 4 Dec: two agents on one notes file lost a message body). append adds at the end, so it never
+// depends on line numbers from an earlier read; a version (the first VERSION_CHARS hex of the text's SHA-256) comes with
+// every read / write / append, and write {ifVersion} is refused, with the text as it is now, once the file changed.
+
+/** hex characters of a file's version */
+export const VERSION_CHARS = 12;
+
+/**
+ * `text` added at the end of `old`, on a line of its own; the lines it now holds. PURE.
+ * @param {string} old @param {string} text @returns {{text: string, from: number, to: number}}
+ */
+export function appendLines(old, text) {
+	const before = String(old ?? '');
+	const add = String(text ?? '');
+	const joined = before === '' || before.endsWith('\n') ? before + add : before + '\n' + add;
+	const to = joined.split('\n').length;
+	return { text: joined, from: to - add.split('\n').length + 1, to };
+}
+
+/** a file text's version: the first VERSION_CHARS hex characters of its SHA-256 (the same text = the same version)
+ * @param {string} text @returns {Promise<string>} */
+export async function textVersion(text) {
+	const digest = await globalThis.crypto.subtle.digest('SHA-256', new TextEncoder().encode(String(text ?? '')));
+	return Array.from(new Uint8Array(digest).slice(0, VERSION_CHARS / 2), (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+/**
+ * write {ifVersion}: null when it may go ahead (no ifVersion, or the file is still that version); else the refusal,
+ * with the text as it is now (numbered, as read gives it) and its version, so the caller merges and writes again. An
+ * ANSWER, not an error: a connector error carries one scrubbed message, and the point is the text it hands back. PURE.
+ * @param {string} text the file now @param {string} version its version @param {any} ifVersion what the caller read
+ */
+export function versionConflict(text, version, ifVersion) {
+	if (ifVersion === undefined || ifVersion === null || ifVersion === '' || String(ifVersion) === version) return null;
+	const win = readWindow(text);
+	return {
+		conflict: true,
+		note: 'the file changed since your read (version ' + String(ifVersion) + '; it is ' + version + ' now): nothing was written. Its text now is below: merge your change into it and write again with ifVersion: "' + version + '" (or add at the end with append).',
+		version,
+		yours: String(ifVersion),
+		lines: { from: win.from, to: win.to, total: win.total },
+		text: win.text,
+		...(win.next ? { more: { action: 'read', from: win.next } } : {})
+	};
 }
 
 /**

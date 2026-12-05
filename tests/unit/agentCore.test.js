@@ -64,6 +64,26 @@ describe('tools()', () => {
 	});
 });
 
+describe('exec(): 113 row 1, "20" / "true" from the agent package', () => {
+	it('reads them as the tool\'s schema wants and names them in coerced; a string field and a plain call are untouched', async () => {
+		const app = fakeApp({
+			getTools: () => [{ type: 'function', function: { name: 'list_scene', description: 'd', parameters: { type: 'object', properties: { brief: { type: 'boolean' }, limit: { type: 'number' }, name: { type: 'string' } } } } }]
+		});
+		app.state.role = 'editor';
+		const { agent } = createAgentCore(app.deps);
+		const res = await agent.exec('list_scene', { brief: 'true', limit: '20', name: '7' });
+		expect(app.log.at(-1)).toEqual(['run', 'list_scene', { brief: true, limit: 20, name: '7' }]);
+		expect(res.coerced).toEqual(['brief: "true" -> true', 'limit: "20" -> 20']);
+		const plain = await agent.exec('list_scene', { brief: false });
+		expect(plain.coerced).toBeUndefined();
+		// "yes" / "20px" are not guessed: refused before anything runs, naming the accepted form (the connector's words)
+		const runs = app.log.length;
+		const yes = await agent.exec('list_scene', { brief: 'yes', limit: '20px' });
+		expect(yes.error).toBe('Invalid arguments for list_scene — nothing ran. args.brief: expected boolean, got string "yes": write true or false, without quotes; args.limit: expected number, got string "20px": write the number alone, e.g. 20');
+		expect(app.log.length).toBe(runs);
+	});
+});
+
 describe('exec()', () => {
 	it('wraps a mutating call in ONE history batch labelled by the tool', async () => {
 		const app = fakeApp();

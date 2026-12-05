@@ -6,6 +6,17 @@
      rendering, so maintainer notes stay out of the user-facing window. No emoji from
      1.64 on (owner rule: no emoji in the UI); the app strips them from older entries. -->
 
+## 1.92.1 — Agent fixes and the Connect row
+
+- The refresh rate reads the same everywhere: status, ui state, the quality budget and the Profiler. <!-- #834 -->
+- Auto quality comes back on an emptied scene, and a held quality says why it is held and how to release it. <!-- #834 -->
+- Closing a window that asks "Save changes?" tells the AI the close was blocked and names the unsaved files. <!-- #834 -->
+- An AI's open question stays listed until the person answers or dismisses it; questions that do expire say when. <!-- #834 -->
+- On phones, Join on the Connect row is always reachable, floating and pinned, folded and unfolded; one Connect bar, no hidden layout switch. <!-- #840 -->
+- The Connect status is a dot and one round icon per agent (colour and initial, at most 3, then +N; words on a tap) that opens the peer list with that agent picked out; the peer list has an Agents (N) section, and the drawer header shows Hosting or Joined with people and agent counts. <!-- #840 -->
+- Letting someone in from a failed invite's Review gives them that invite's role (never more) when the link was only used up; the failed-invite notice names the link and why: already used, expired, revoked, cannot be confirmed on this device, or made on another device. <!-- #839 -->
+- A peer on 1.92.0 still joins and works with 1.92.1; no scene format change.
+
 ## 1.92.0 — AI hands and eyes
 
 ### Connected AI: modelling with you
